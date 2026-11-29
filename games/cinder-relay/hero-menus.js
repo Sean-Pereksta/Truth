@@ -13,7 +13,8 @@
     const select=(key,label,items,value)=>{
       const id='hero-'+key;
       const options=items.map(item=>'<option value="'+escape(item.id)+'"'+(String(value)===String(item.id)?' selected':'')+(item.disabled?' disabled':'')+'>'+escape(item.name)+'</option>').join('');
-      return '<label class="hero-field" for="'+id+'"><span>'+escape(label)+'</span><select id="'+id+'" data-hero-field="'+key+'">'+options+'</select></label>';
+      const details=key==='difficulty'?' aria-describedby="hero-difficulty-brief"':'';
+      return '<label class="hero-field" for="'+id+'"><span>'+escape(label)+'</span><select id="'+id+'" data-hero-field="'+key+'"'+details+'>'+options+'</select></label>';
     };
     const nameInput=(key,label,value,placeholder)=>'<label class="hero-field" for="hero-'+key+'"><span>'+escape(label)+'</span><input type="text" id="hero-'+key+'" data-hero-field="'+key+'" maxlength="'+HeroRoster.maxName+'" value="'+escape(value||'')+'" placeholder="'+escape(placeholder)+'" autocomplete="off"></label>';
     function message(value){
@@ -39,7 +40,7 @@
       setup={layout,mode,kit:ui.kit,contract:ui.contract,difficulty:defaults.difficulty,stage:defaults.startGate,mapId:defaults.startRegion,
         pilots:[0,1].map(i=>({heroId:i===0?firstHero:null,roleId:ui.kit,name:''}))};
       ui.screen='hero-setup';drawSetup(g);
-      document.getElementById('hero-layout')?.focus();
+      focusField('difficulty');
     }
     function focusedRole(g,p,i){
       const otherId=setup.layout==='solo'?null:setup.pilots[1-i].heroId;
@@ -58,11 +59,11 @@
     }
     function drawSetup(g){
       const rules=ExpeditionRules,region=rules.regions.find(r=>String(r.id)===String(setup.mapId))||rules.regions[0];
-      const challenge=rules.difficulties.find(v=>v.id===setup.difficulty)||rules.difficulties[0];
+      const challenge=rules.difficulty(setup.difficulty);
       const pilots=setup.pilots.slice(0,setup.layout==='solo'?1:2);
       const config='<div class="hero-fields hero-mission">'+select('layout','Pilots',modes,setup.layout)+
         select('difficulty','Difficulty',rules.difficulties,setup.difficulty)+select('gate','Starting gate',rules.gates,setup.stage)+select('region','Starting region',rules.regions,setup.mapId)+'</div>'+
-        '<p class="hero-brief">'+escape(challenge.description||'')+'</p>'+
+        '<p class="hero-brief" id="hero-difficulty-brief">'+escape(challenge.description)+'</p>'+
         (region.id==='auto'?'':vista(Number(region.id),'vista hero-region'))+
         '<p class="hero-brief">'+escape(region.description||'')+'</p>';
       const checkpoint=g.saved?'<p class="msg">Starting replaces your current expedition checkpoint.</p>':'';

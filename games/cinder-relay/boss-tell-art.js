@@ -101,7 +101,7 @@
     if(!b.signatureId||b.life<=0)return false;
     if(b.castToken?.cancelled)return true;
     if(b.kind!=='beam'&&b.kind!=='blast'&&(b.kind!=='muzzle'||!b.angles?.length))return false;
-    const color=flavors[(b.bossOwner||b.owner)?.id]||rim;
+    const color=b.secondary?'#ffc478':flavors[(b.bossOwner||b.owner)?.id]||rim;
     const armed=b.age>=b.warn,progress=clamp(b.age/Math.max(.001,b.warn),0,1);
     c.save();c.lineCap='round';c.lineJoin='round';c.setLineDash([]);
     if(b.kind==='beam')rail(c,b,progress,armed,color);
