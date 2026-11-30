@@ -63,7 +63,7 @@
     const legacy=options.legacy===true;
     if(legacy&&!(g.stage===1?g.room===1:g.room===0))return null;
     const oldLayout=(g.stage<=5?g.stage-1:(g.stage-1)+Math.max(0,g.mapId||0))%plans.length;
-    const plan=legacy?plans[oldLayout]:LevelTopology.make(g);
+    const plan=legacy?plans[oldLayout]:LevelTopology.make(g,options);
     const route=g.mapId||0,{rows,cols}=plan,cells=new Uint8Array(rows*cols);
     const materials=['dock','flora','forge','signal','signal','dock','flora','forge','signal','dock','forge'];
     const style=legacy?null:window.RegionTerrain?.labStyle?.(route);
@@ -96,7 +96,7 @@
       door.cells.push({cx:c,cy:r});doorTiles[r*cols+c]=1;
     }
     const lab={width:cols*tile,height:rows*tile,cols,rows,tile,cells,doorTiles,door,rooms,theme,style,layout:id,piers:plan.piers,
-      generation:legacy?1:2,layoutId:legacy?'legacy-'+oldLayout:plan.identity,scheme:plan.scheme,
+      generation:legacy?1:plan.expandedBoss?3:2,layoutId:legacy?'legacy-'+oldLayout:plan.identity,scheme:plan.scheme,
       seed:plan.seed||0,route,intro:!!plan.intro,cycles:plan.cycles,
       layoutName:plan.name,entry:point(plan.start),gate:point(plan.gate),cache:point(plan.cache),
       key:{...point(plan.key),taken:false},event:null,serial:0,nav:new Map(),image:null};

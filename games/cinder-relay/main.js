@@ -198,7 +198,7 @@
   function checkpointSummary() {
     if(checkpoint) g.saveInfo={stage:checkpoint.stage,room:checkpoint.room,mapId:checkpoint.mapId,screen:checkpoint.screen,
       elapsed:checkpoint.elapsed,level:checkpoint.player.level,coopLayout:checkpoint.coopLayout||'solo',
-      labName:checkpoint.labState?.layoutName,mode:checkpoint.expeditionMode};
+      labName:checkpoint.labState?.layoutName,mode:checkpoint.expeditionMode,difficulty:checkpoint.difficulty};
     else g.saveInfo=null;
     g.saved=!!checkpoint;
   }
@@ -246,7 +246,9 @@
     const positions=savedLab?g.players.map(p=>({x:p.x,y:p.y})):null;
     selectPilot();clearTransient();
     if(initial)saveAt('entry',entrySeed);
-    World.build(g,{legacy:!!savedLab&&(!savedLab.labState?.generation||savedLab.labState.generation===1)});g.roomDone=false;
+    // Chamber checkpoints keep their original geometry when resuming a mapped floor.
+    const savedGeneration=savedLab?.labState?.generation;
+    World.build(g,{legacy:!!savedLab&&(!savedGeneration||savedGeneration===1),originalBossVault:savedGeneration===2});g.roomDone=false;
     g.player.a=Number.isFinite(g.player.a)?g.player.a:0;
     aimVector={x:Math.cos(g.player.a),y:Math.sin(g.player.a)};
     if(g.coopLayout==='dual-pad')aiming='pad';

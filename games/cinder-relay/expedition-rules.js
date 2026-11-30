@@ -2,14 +2,21 @@
 (() => {
   'use strict';
   const difficulties=[
-    {id:'scout',name:'Scout',description:'Smaller patrols, lighter armor and 25% less incoming damage.',
-      wave:.70,hull:.78,damage:.75,packDelay:1.20,live:.78},
-    {id:'standard',name:'Standard',description:'The original enemy strength, wave size and reinforcement timing.',
-      wave:1,hull:1,damage:1,packDelay:1,live:1},
-    {id:'veteran',name:'Veteran',description:'28% larger waves, tougher enemies and 18% more incoming damage.',
-      wave:1.28,hull:1.18,damage:1.18,packDelay:.90,live:1.10},
-    {id:'nightmare',name:'Nightmare',description:'58% larger waves, rapid reinforcements and 40% more incoming damage.',
-      wave:1.58,hull:1.38,damage:1.40,packDelay:.77,live:1.20}
+    {id:'scout',name:'Scout',description:'Smaller squads, lighter hits, and more room to recover between boss attacks.',
+      wave:.80,hull:.78,damage:.75,packDelay:1.16,live:.82,
+      enemyCadence:1.10,alternateStart:3,alternateEvery:4,bossCadence:.96,bossArea:1.04,bossFollowups:0},
+    {id:'standard',name:'Standard',description:'Crowded opening rooms and mixed patrols. Bosses add follow-up attacks as the fight escalates.',
+      wave:1,hull:1,damage:1,packDelay:1,live:1,
+      enemyCadence:.98,alternateStart:1,alternateEvery:3,bossCadence:.84,bossArea:1.14,bossFollowups:1},
+    {id:'veteran',name:'Veteran',description:'Larger squads, quicker reinforcements, and wider boss patterns with earlier follow-ups.',
+      wave:1.23,hull:1.18,damage:1.18,packDelay:.88,live:1.12,
+      enemyCadence:.89,alternateStart:1,alternateEvery:3,bossCadence:.75,bossArea:1.24,bossFollowups:1},
+    {id:'nightmare',name:'Nightmare',description:'Dense waves and frequent enemy attack variants. Bosses chain multiple wide attacks.',
+      wave:1.48,hull:1.38,damage:1.40,packDelay:.77,live:1.25,
+      enemyCadence:.80,alternateStart:1,alternateEvery:2,bossCadence:.66,bossArea:1.34,bossFollowups:2},
+    {id:'cataclysm',name:'Cataclysm',description:'The largest waves and fastest reinforcements. Bosses add sweeping follow-ups from the opening phase.',
+      wave:1.72,hull:1.50,damage:1.55,packDelay:.68,live:1.40,
+      enemyCadence:.72,alternateStart:1,alternateEvery:2,bossCadence:.60,bossArea:1.44,bossFollowups:2}
   ];
   const byId=new Map(difficulties.map(t=>[t.id,t]));
   const difficulty=id=>byId.get(id)||byId.get('standard');

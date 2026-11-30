@@ -611,13 +611,13 @@
     // On boss sectors the route objective occupies the approach to the arena.
     const objectiveRoom=bossStage?2:3;
     const depth=Math.max(0,g.stage-1),crew=pilots(g).length>1;
-    const growth=8.5*Math.min(depth,9)+6.6*Math.min(20,Math.max(0,depth-9))+16*Math.sqrt(Math.max(0,depth-29));
+    const growth=9.2*Math.min(depth,9)+6.9*Math.min(20,Math.max(0,depth-9))+16*Math.sqrt(Math.max(0,depth-29));
     const challenge=window.ExpeditionRules?.difficulty(g.difficulty);
-    const baseLimit=Math.min(48,16+4*Math.min(depth,4)+Math.max(0,depth-4)*2)+(crew?8:0);
+    const baseLimit=Math.min(48,20+4*Math.min(depth,4)+Math.max(0,depth-4)*2)+(crew?8:0);
     const m=g.map={
       id,room,def,pal:themes[def.type],outline:decks[id],blockers:shapes(id,room,g.stage),boss,complete:false,left:false,age:0,
       wave:0,totalWaves:boss?1:3,arrivals:[],waveStarted:false,gap:.45,serial:0,
-      baseWaveSize:Math.floor(16+growth+room*3),crew,challenge,packSize:Math.min(15,5+Math.floor(g.stage/2))+(crew?2:0),
+      baseWaveSize:Math.floor(22+growth+room*3),crew,challenge,packSize:Math.min(15,6+Math.floor(g.stage/2))+(crew?2:0),
       liveLimit:Math.min(crew?56:48,Math.round(baseLimit*(challenge?.live??1))),
       waveSize:0,waveQueued:0,packDelay:0,packIndex:0,
       gate:point(873,271),side:null,nodes:[],route:hasRoute?(g.route||{}):{},task:"",command:null,
@@ -705,9 +705,10 @@
       }else{
         x=room.x+radius+(room.w-radius*2)*g.rng();y=room.y+radius+(room.h-radius*2)*g.rng();
       }
-      if(blocked(g,x,y,radius))continue;
-      const p={x,y};let gap=120;
-      for(const e of crowd)gap=Math.min(gap,Math.hypot(x-e.x,y-e.y)-(e.r||12)-radius);
+      const p={x,y};
+      if(!insideVault(room,p,radius)||blocked(g,x,y,radius))continue;
+      let gap=120;
+      for(const e of crowd)gap=Math.min(gap,Math.hypot(x-e.x,y-e.y)-(e.r??e.radius??12)-radius);
       const fromPilot=Math.min(...squad.map(pilot=>distance(p,pilot)));
       const sided=vector[0]*(x-center.x)/room.w+vector[1]*(y-center.y)/room.h;
       const value=Math.min(230,fromPilot)*.27-Math.max(0,105-fromPilot)*9+
@@ -809,15 +810,15 @@
         || g.stage>=20 && m.wave===2 && index===1;
       const offset=flank?j%2:surge?(j>=middle?2:0):(j%2)*2;
       const lane=(firstLane+offset)%4;
-      const fodderShare=Math.min(7,3+Math.floor(g.stage/6));
-      const rush=m.packIndex%3===0||(index+m.packIndex)%10<fodderShare;
+      const fodderShare=Math.min(6,2+Math.floor(g.stage/6));
+      const rush=(m.packIndex%3===0&&j%3===0)||(index+m.packIndex)%10<fodderShare;
       const signature=(flank||surge)&&(elite||j===0);
       const id=signature?m.def.enemies[elite?2:m.packIndex%2]:rush&&!elite?swarmType(m):chooseFoe(g,index);
       const delay=surge?.76+j*.07+(j>=middle?.32:0):.72+j*(rush?.075:.12);
       queueFoe(g,id,delay,{elite},"",lane);
     }
     m.waveQueued+=count;m.packIndex++;
-    m.packDelay=(g.stage===1&&m.room===0?1.5:Math.max(.56,1.6-g.stage*.07))*(m.challenge?.packDelay??1)*(surge?1.20:flank?.94:1);
+    m.packDelay=(g.stage===1&&m.room===0?1.34:Math.max(.52,1.45-g.stage*.066))*(m.challenge?.packDelay??1)*(surge?1.20:flank?.94:1);
   }
   function resolveArrivals(g,dt,squad,live) {
     const m=g.map;

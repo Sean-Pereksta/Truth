@@ -120,7 +120,7 @@
     };
     return {point,box};
   }
-  function regionalPlan(route,seed,run,stage,room,intro,boss) {
+  function regionalPlan(route,seed,run,stage,room,intro,boss,expandedBoss) {
     const roll=numbers(seed),rooms=[],halls=[],piers=[],sites=new Map();
     const variant=roll(0,2);
     function chamber(id,name,x,y,w,h,ambush=false) {
@@ -200,7 +200,8 @@
     }
 
     const [approachX,approachY]=approach.center;
-    const exitW=boss?roll(30,32):roll(14,18),exitH=boss?roll(19,22):roll(13,16);
+    const baseExitW=boss?roll(30,32):roll(14,18),baseExitH=boss?roll(19,22):roll(13,16);
+    const extra=expandedBoss?4:0,exitW=baseExitW+extra,exitH=baseExitH+extra;
     const exit=chamber('exit',boss?terminal+' core':terminal,approach.x+approach.w+6,
       approachY-Math.floor(exitH/2),exitW,exitH,!boss);
     // This hall is exactly three tiles wide where the bulkhead spans it.
@@ -209,16 +210,16 @@
     const flipX=!intro&&!!roll(0,1),flipY=!!roll(0,1),transpose=!intro&&!boss&&roll(0,2)===0;
     const {point,box}=orient(cols,rows,flipX,flipY,transpose);
     const [startX,startY]=sites.get('entry').center;
-    return {name,identity:'regional-1-'+route+'-'+run.toString(36)+'-'+stage+'-'+room,
-      scheme:variant,seed,boss,intro,cycles:1,cols:transpose?rows:cols,rows:transpose?cols:rows,
+    return {name,identity:'regional-'+(expandedBoss?'2':'1')+'-'+route+'-'+run.toString(36)+'-'+stage+'-'+room,
+      scheme:variant,seed,boss,expandedBoss,intro,cycles:1,cols:transpose?rows:cols,rows:transpose?cols:rows,
       rooms:rooms.map(([id,n,x,y,w,h,ambush])=>[id,n,...box([x,y,w,h]),ambush]),
       halls:halls.map(h=>h.points.map(point)),hallWidths:halls.map(h=>h.width),piers:piers.map(box),
       door:[...point([exit.x-3,approachY]),transpose?'y':'x'],start:point([startX+2,startY]),
       key:point(sites.get('key').center),cache:point(sites.get('cache').center),
       gate:point([exit.x+exit.w-4,approachY]),bossEntry:point([exit.x+5,approachY]),
-      bossSpawn:point([exit.x+exit.w-8,approachY])};
+      bossSpawn:point([exit.x+baseExitW-8,approachY])};
   }
-  function make(g) {
+  function make(g,options={}) {
     const stage=Math.max(1,Math.floor(g.stage||1)),room=Math.max(0,Math.floor(g.room||0));
     const route=Math.max(0,Math.floor(g.mapId||0)),run=Number(g.runSeed??g.seed??0)>>>0;
     const ordinal=(stage-1)*4+((room+route)%4),deck=mix(run^0xa0d75e03);
@@ -227,14 +228,16 @@
     const scheme=(deck+ordinal*(1+2*((deck>>>6)%16)))&31;
     const seed=mix(run^Math.imul(stage,0x6c8e9cf5)^Math.imul(room+1,0x27d4eb2d)^Math.imul(route+1,0x165667b1));
     const intro=stage===1&&room===0,boss=room===3&&(stage<=5||stage%5===0);
-    if(route===11||route===12)return regionalPlan(route,seed,run,stage,room,intro,boss);
+    const expandedBoss=boss&&!options.originalBossVault;
+    if(route===11||route===12)return regionalPlan(route,seed,run,stage,room,intro,boss,expandedBoss);
     const roll=numbers(seed),[name,footprint]=schemes[scheme],names=roomNames[route%roomNames.length];
     let mask=intro?['###','###']:footprint;
     if(boss&&mask[0].length>4)mask=Array.from({length:mask[0].length},(_,i)=>mask.map(row=>row[i]).join(''));
     const {sites,tunnels,entry,first,key,anchor,maxX,sitesInOrder}=network(mask,roll);
-    const maxY=Math.max(...sites.map(n=>n.y)),exitW=boss?roll(30,32):intro?13:roll(14,19);
-    const exitH=boss?roll(19,22):intro?10:roll(11,16);
-    const maxPitchX=Math.floor((110-exitW-9)/(maxX+1)),maxPitchY=Math.floor((70-(boss?4:0))/(maxY+1));
+    const maxY=Math.max(...sites.map(n=>n.y));
+    const baseExitW=boss?roll(30,32):intro?13:roll(14,19),baseExitH=boss?roll(19,22):intro?10:roll(11,16);
+    const extra=expandedBoss?4:0,exitW=baseExitW+extra,exitH=baseExitH+extra;
+    const maxPitchX=Math.floor((110-baseExitW-9)/(maxX+1)),maxPitchY=Math.floor((70-(boss?4:0))/(maxY+1));
     const pitchX=intro?15:roll(Math.min(16,maxPitchX),Math.min(21,maxPitchX));
     const pitchY=intro?13:roll(Math.min(15,maxPitchY),Math.min(20,maxPitchY));
     const ds=distances(sites,tunnels,entry),free=sitesInOrder.filter(i=>![entry,first,key].includes(i));
@@ -293,12 +296,12 @@
     const finalRooms=rooms.map(([id,n,x,y,w,h,f])=>[id,n,...box([x,y,w,h]),f]);
     const roleOrder=id=>{const i=roles.indexOf(id);return i===6?999:i===-1?7+Number(id.slice(6)):i;};
     finalRooms.sort((a,b)=>roleOrder(a[0])-roleOrder(b[0]));
-    return {name,identity:'2-'+run.toString(36)+'-'+stage+'-'+room+'-'+route+'-'+scheme,scheme,seed,
+    return {name,identity:(expandedBoss?'3':'2')+'-'+run.toString(36)+'-'+stage+'-'+room+'-'+route+'-'+scheme,scheme,seed,
       cols:transpose?rows:cols,rows:transpose?cols:rows,rooms:finalRooms,piers:clearPiers.map(box),
       halls:halls.map(h=>h.map(transform)),door:[...transform([lockX,exitPortalY]),transpose?'y':'x'],
       start:transform([startSite.cx+2,startSite.cy]),key:transform([keySite.cx,keySite.cy]),
       cache:transform([cacheSite.cx,cacheSite.cy]),gate:transform([gateX,gateY]),
-      boss,bossEntry:transform([ex+5,gateY]),bossSpawn:transform([ex+exitW-8,gateY]),
+      boss,expandedBoss,bossEntry:transform([ex+5,gateY]),bossSpawn:transform([ex+baseExitW-8,gateY]),
       intro,cycles:tunnels.length-sites.length+1};
   }
   window.LevelTopology={make,names:schemes.map(s=>s[0])};

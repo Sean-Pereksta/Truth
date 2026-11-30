@@ -107,10 +107,18 @@
     ['Bilge Bellows','recoil','pressure',68,15,65,145,4.6,'Backpedals after priming two expanding pressure waves. Duck behind a wall or run past their outer edge.'],
     ['Valveback Hauler','crank','ventline',103,17,53,144,4.7,'Advances in pumping strides. It pins three staggered steam vents down the lane it marked.']
   ];
+  const alternateAttacks = {
+    0:{id:'crossfire',wind:.75,desc:'Crossfire sends two staggered bursts down separate escape lanes.'},
+    7:{id:'doubleCrate',wind:.75,desc:'Twin Loader drops a pair of staggered crates around your position.'},
+    13:{id:'sporePockets',wind:.80,desc:'Spore Pockets leave three pools that briefly cut off nearby routes.'},
+    29:{id:'relayRails',wind:.88,desc:'Resonance Rails burn two parallel lanes and leave a gap in the middle.'},
+    43:{id:'backwash',wind:.75,desc:'Backwash sends five curling shots in a broad fan.'}
+  };
   const defs = profiles.map(([name,move,attack,hp,r,speed,range,interval,desc],id)=>{
     const fodder=id>=36&&id<=38;
     const faction=id>=42?4:id>=39?3:fodder?id-36:Math.floor(id/12);
-    return {id,name,move,attack,hp,r,speed,range,interval,desc,fodder,
+    const alternate=alternateAttacks[id];
+    return {id,name,move,attack,hp,r,speed,range,interval,desc:alternate?desc+' '+alternate.desc:desc,fodder,
       faction:factions[faction],color:signal[faction]};
   });
   // Firing range is deliberately independent of preferred movement range.
@@ -245,6 +253,7 @@
       if(g.blocked(from.x,from.y,0)&&!g.blocked(to.x,to.y,0))from=clipLab(g,to,from);
     }
     to=clipLab(g,from,to);
+    if(opt.signatureId&&dist(from,to)<thickness*2)return;
     return zone(g,e,'beam',from,thickness,warn,duration,{x2:to.x,y2:to.y,damage:13,...opt});
   }
   function seed(g,e,p){return zone(g,e,'nest',p,10,.9,4.2,{hp:16,damage:0});}
@@ -316,12 +325,54 @@
     }
     return points;
   }
+  function alternateEnd(g,from,to){
+    if(g.map?.lab)return clipLab(g,from,to);
+    const blocked=g.shotBlocked||g.blocked,steps=Math.ceil(dist(from,to)/8);
+    let last=from;
+    for(let i=1;i<=steps;i++){
+      const t=i/steps,p={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t};
+      if(blocked(p.x,p.y,1))break;
+      last=p;
+    }
+    return last;
+  }
+  function alternateGeometry(g,e,p,a,id){
+    const open=point=>insideRoom(e.chamber,point)&&(g.map?.lab?clearLab(g,e,point):canSee(g,e,point))&&
+      !(g.shotBlocked||g.blocked)(point.x,point.y,2);
+    const ray=(from,heading,length,slot)=>({from,to:alternateEnd(g,from,polar(from,heading,length)),heading,slot});
+    if(id==='crossfire')return [-.26,.26].map((offset,slot)=>ray({x:e.x,y:e.y},a+offset*e.turn,Math.min(250,dist(e,p)+26),slot));
+    if(id==='backwash')return [-.52,-.26,0,.26,.52].map((offset,slot)=>ray({x:e.x,y:e.y},a+offset,93,slot));
+    if(id==='relayRails')return [-32,32].map(offset=>polar(e,a+Math.PI/2,offset)).filter(open)
+      .map((from,slot)=>ray(from,a,Math.min(390,dist(e,p)+72),slot)).filter(({from,to})=>dist(from,to)>=34);
+    const positions=id==='doubleCrate'?[-34,34].map(offset=>polar(p,a+Math.PI/2,offset*e.turn)):
+      [p,polar(p,a+.78,57),polar(p,a-.78,57)];
+    return positions.map((point,slot)=>({point,slot})).filter(({point})=>open(point));
+  }
+  function fireAlternate(g,e){
+    const {id}=e.alternate,paths=e.windupGeometry;
+    for(const {from,to,heading,point,slot} of paths){
+      if(id==='crossfire'){
+        const volley=()=>fan(g,e,e,heading,3,.23,167,{shape:'dart'});
+        if(slot===0)volley();else event(e,.23,volley);
+      }else if(id==='doubleCrate'){
+        zone(g,e,'crate',point,20,.34+slot*.24,.20,{damage:14});
+      }else if(id==='sporePockets'){
+        zone(g,e,'acid',point,19,.32+slot*.13,1.45,{damage:7});
+      }else if(id==='relayRails'){
+        beam(g,e,from,to,.27+slot*.11,.34,5,{damage:12});
+      }else{
+        const curl=(2-slot)*.25;
+        bullet(g,e,e.x,e.y,heading,157,{curl,shape:'hook'});
+      }
+    }
+  }
   function fire(g,e){
     const t=aimPoint(g,e),a=e.lockA,p={x:e.tx,y:e.ty},now={x:e.x,y:e.y};
     e.salvo++;e.attackAge=0;e.recover=e.boss?.78:.44;e.pulse=.18;
     const shot=(ang=a,speed=147,opt={})=>bullet(g,e,e.x,e.y,ang,speed,opt);
     const direct=()=>shot(a,148);
-    switch(e.def.attack){
+    if(e.alternate){fireAlternate(g,e);e.alternate=null;}
+    else switch(e.def.attack){
       case 'bite':dash(e,a,e.id===38?202:171,.145,'bite');break;
       case 'burst':{
         const long=dist(e,t)>325,spread=long?.45:.82;
@@ -465,6 +516,8 @@
   }
   function bossFire(g,e,p,a) {
     const phase=e.phase,s=e.salvo,d=w=>({heavy:true,shape:w});
+    const area=bossBalance(g,e).area;
+    const radius=r=>r*area;
     const socket=(at,pad=12)=>arenaPoint(g,e,at,pad);
     const emit=(w,h,offset)=>{const x=socket(polar(e,a+Math.PI/2,offset),7);fan(g,e,x,angle(x,p),w,1.11,h,d('diamond'));};
     const rays=(count,curl,offset=0,speed=119)=>repeat(e,count,.13,i=>{
@@ -474,7 +527,7 @@
     const stamp=(count,span,delay=.23)=>{for(let i=0;i<count;i++){
       const center=polar(p,a+Math.PI/2,(i-(count-1)/2)*span);
       const start=polar(center,a,112),end=polar(center,a+Math.PI,112);
-      beam(g,e,start,end,.87+i*delay,.21,7.7,{color:'#ff9f67'});
+      beam(g,e,start,end,.87+i*delay,.21,radius(7.7),{color:'#ff9f67'});
     }};
     const dish=(side,rot=0)=>{
       const at=socket(polar(e,a+Math.PI/2,side*82));
@@ -510,8 +563,8 @@
         }break;
       case 2:
         if(phase===1){stamp(3,46);fitting('core',s%2?1:-1,Infinity,1.3);event(e,.34,()=>emit(6,143,e.turn*29));}
-        if(phase===2){for(let i=-1;i<=1;i++){const at=socket(polar(p,a+Math.PI/2,i*48),22);zone(g,e,'ingot',at,22,.88+Math.abs(i)*.18,.19);
-          const blast=zone(g,e,'blast',socket(polar(at,a,35),19),19,1.55+Math.abs(i)*.18,.19);
+        if(phase===2){for(let i=-1;i<=1;i++){const at=socket(polar(p,a+Math.PI/2,i*51),22);zone(g,e,'ingot',at,radius(22),.88+Math.abs(i)*.18,.19);
+          const blast=zone(g,e,'blast',socket(polar(at,a,35),19),radius(19),1.55+Math.abs(i)*.18,.19);
           if(i===0&&blast.life>0)event(e,1.54,()=>ring(g,e,blast,13,108,a,3,{shape:'diamond'}));}
         }
         if(phase===3){lane(g,e,a,115,0,-2,17);event(e,.76,()=>lane(g,e,a,114,0,0,17));event(e,1.45,()=>lane(g,e,a,114,0,2,17));}
@@ -525,7 +578,7 @@
         }
         if(phase===2){
           const a1=polar(p,a+.5,130),a2=polar(p,a+Math.PI+.5,130);
-          beam(g,e,a1,a2,.87,.40,6);const p2=polar(p,a+Math.PI/2,46);beam(g,e,polar(p2,a,98),polar(p2,a+Math.PI,98),1.36,.43,5);
+          beam(g,e,a1,a2,.87,.40,radius(6));const p2=polar(p,a+Math.PI/2,46);beam(g,e,polar(p2,a,98),polar(p2,a+Math.PI,98),1.36,.43,radius(5));
           event(e,.38,()=>emit(6,129,50*e.turn));
         }
         if(phase===3)for(let i=0;i<3;i++){const at=i===0?e:socket(polar(e,a+Math.PI/2,i===1?-68:68),11);
@@ -535,10 +588,10 @@
       case 4:
         if(phase===1){dish(-1);dish(1);brokenRing(19,a+.51*s,97);}
         if(phase===2){
-          for(const side of [-1,1]){const p2=polar(p,a+Math.PI/2,side*39);beam(g,e,polar(p2,a,107),polar(p2,a+Math.PI,107),.95,1.25,9);}
+          for(const side of [-1,1]){const p2=polar(p,a+Math.PI/2,side*39);beam(g,e,polar(p2,a,107),polar(p2,a+Math.PI,107),.95,1.25,radius(9));}
           event(e,.66,()=>fan(g,e,e,a-.42,5,.82,117,{shape:'hook',curl:.30}));
           event(e,1.0,()=>fan(g,e,e,a+.42,5,.82,126,{shape:'hook',curl:-.30}));}
-        if(phase===3){zone(g,e,'sweep',e,165,.88,1.15,{a:a-1.1,swing:1.94,damage:15});
+        if(phase===3){zone(g,e,'sweep',e,radius(165),.88,1.15,{a:a-1.1,swing:1.94,damage:15});
           brokenRing(17,a-.55,108);event(e,1.36,()=>rays(12,.23,-.8));e.recover=1.24;}
         break;
       case 5:
@@ -547,7 +600,7 @@
         if(phase===2){emit(5,130,-49);event(e,.55,()=>emit(7,132,52));stamp(1,0);}
         if(phase===3){
           const gap=polar(p,a+Math.PI/2,Math.sin(s)*32);
-          for(const side of [-1,1])beam(g,e,polar(gap,a+Math.PI/2,side*18),polar(gap,a+Math.PI/2,side*116),.86,.55,6);
+          for(const side of [-1,1])beam(g,e,polar(gap,a+Math.PI/2,side*22),polar(gap,a+Math.PI/2,side*116),.86,.55,radius(6));
           event(e,.78,()=>lane(g,e,a,110,0,e.turn*2,13));
         }
         break;
@@ -565,14 +618,24 @@
     }
     if(g.stage>=10 && ![5,6].includes(e.id) && s%3===0)event(e,1.12,()=>fan(g,e,e,a+e.turn*.41,3,.53,125));
   }
-  function signatureTools(g,e,pilot,token){
+  function bossBalance(g,e){
+    const challenge=g.map?.challenge,depth=clamp(((g.stage||1)-5)/36,0,1);
+    const cadence=challenge?.bossCadence??.84;
+    return {cadence,tempo:.62+cadence*.38,followups:challenge?.bossFollowups??1,
+      area:(challenge?.bossArea??1.14)+depth*.08+(e.phase-1)*.02};
+  }
+  function signatureTools(g,e,pilot,token,timing='main'){
     const room=e.chamber||{x:0,y:0,w:width(g),h:height(g),center:{x:width(g)/2,y:height(g)/2}};
     const at=(p,pad=12)=>arenaPoint(g,e,insideBounds(room,p,pad),pad);
+    const balance=bossBalance(g,e);
     const tag={signatureId:e.attackSerial,signatureName:e.attackName,castToken:token,
-      warningPilot:pilot,targetIndex:Math.max(0,pilots(g).indexOf(pilot))};
-    const delayOf=n=>clamp(n,.60,3.5);
+      warningPilot:pilot,targetIndex:Math.max(0,pilots(g).indexOf(pilot)),secondary:timing==='followup'};
+    const delayOf=n=>clamp(n*(timing==='main'?balance.tempo:1),.65,3.5);
     const count=b=>{
-      if(b?.life>0){token.count++;token.last=Math.max(token.last,b.warn);}
+      if(b?.life>0){
+        token.count++;token.first=Math.min(token.first,b.warn);token.last=Math.max(token.last,b.warn);
+        token.end=Math.max(token.end,b.warn+b.duration);
+      }
       return b;
     };
     const local=(p,r=0)=>dist(p,pilot)<275+r&&clearLab(g,pilot,p);
@@ -593,13 +656,16 @@
     return {
       room,phase:e.phase,turn:e.turn,point:at,angle,offset:polar,
       warnLine(from,to,delay,duration=.24,r=6,damage=13){
-        if(token.count>=14)return;r=clamp(r,2,15);
+        if(token.count>=14)return;
+        r=clamp(r*balance.area,2,21);
+        if(dist(from,to)<r*2)return;
         if(segmentDistance(pilot.x,pilot.y,from.x,from.y,to.x,to.y)>272+r)return;
         count(beam(g,e,from,to,delayOf(delay),clamp(duration,.12,1.45),r,{...tag,damage:clamp(damage,3,24)}));
       },
       warnDisk(center,r,delay,duration=.22,damage=14){
-        if(token.count>=14)return;r=clamp(r,7,88);
+        if(token.count>=14)return;
         const p=at(center,r);
+        r=clamp(r*balance.area,7,Math.min(91,Math.min(room.w,room.h)*.19));
         if(!local(p,r))return;
         count(zone(g,e,'blast',p,r,delayOf(delay),clamp(duration,.12,1.45),{...tag,damage:clamp(damage,3,24)}));
       },
@@ -613,9 +679,37 @@
       }
     };
   }
+  function bossCastToken(){return {count:0,first:Infinity,last:0,end:0,cancelled:false};}
+  function scheduleBossFollowups(g,e,pilot,target,token,balance){
+    if(!balance.followups||(e.phase===1&&balance.cadence>.81))return;
+    const api=signatureTools(g,e,pilot,token,'followup'),late=token.end+.29,early=token.first+.20;
+    const {room}=api;
+    const inward=dist(target,room.center)>45?angle(target,room.center):e.lockA+Math.PI/2;
+    const hand=e.turn*(e.salvo%2===0?1:-1),axis=inward+hand*.60;
+    const spot=api.point(polar(target,inward,69),29);
+    if(late<=3.5&&[0,2,5].includes(e.id)){
+      // Keep the middle gap open even where the longer rails hit chamber walls.
+      for(const side of [-1,1])api.warnLine(polar(spot,axis,side*36),polar(spot,axis,side*107),late,.25,8,13);
+    }else if(late<=3.5){
+      const offset=polar(spot,inward+Math.PI/2,hand*50);
+      api.warnDisk(api.point(offset,30),e.id===4?34:31,late,.28,14);
+    }
+    if(balance.followups<2)return;
+    // A short fan from one side can run alongside the main pattern. The socket
+    // must fit far enough away to leave time to dodge its actual projectile paths.
+    const shape=e.id===1||e.id===6?'seed':'dart';
+    for(const side of [hand,-hand]){
+      const socket=api.point(polar(target,inward+side*.78,134),12);
+      if(dist(socket,target)<92)continue;
+      api.volley(socket,angle(socket,target)-side*.15,e.phase===3?5:4,.67,146,early,{shape,damage:9,life:2.3});
+      break;
+    }
+  }
   function cancelBossCast(e){
     if(e.castToken)e.castToken.cancelled=true;
     if(e.interceptToken)e.interceptToken.cancelled=true;
+    for(const token of e.recentCasts||[])token.cancelled=true;
+    e.recentCasts=[];
     e.interceptToken=null;
     e.castToken=null;e.windup=0;e.events.length=0;e.volleyTarget=null;
     e.signatureIndex=null;e.attackName=null;e.attackRemote=false;
@@ -642,12 +736,12 @@
   function markCourse(g,e){
     if(!e.attackSerial||g.time<(e.nextIntercept||0))return;
     e.nextIntercept=g.time+.28;
-    const delay=.99-.065*(e.phase-1),token={count:0,last:0,cancelled:false},placed=[];
+    const delay=.99-.065*(e.phase-1),token=bossCastToken(),placed=[];
     for(const p of pilots(g)){
       if(!active(p)||!insideRoom(e.chamber,p)||!clearLab(g,e,p))continue;
       const predicted=readCourse(g,p,delay);
       if(!predicted)continue;
-      const api=signatureTools(g,e,p,token),spot=api.point(predicted,36);
+      const api=signatureTools(g,e,p,token,'course'),spot=api.point(predicted,36);
       if(dist(spot,predicted)>37||placed.some(other=>dist(other,spot)<110))continue;
       const count=token.count,damage=16+e.phase*2;
       if(e.id===0||e.id===3||e.id===5){
@@ -667,6 +761,7 @@
   function chooseBossMove(g,e,target){
     if(!clearLab(g,e,target))return false;
     const book=window.BossPatterns?.[e.id],moves=book?.moves||[];
+    const balance=bossBalance(g,e);
     const nearby=!g.map?.lab||(dist(e,target)<=290&&clearLab(g,target,e));
     // Cycle through every available signature and the current phase's original
     // attack. Each phase opens with a different entry; far casts skip body tells.
@@ -679,18 +774,21 @@
       e.attackSerial=(e.attackSerial||0)+1;e.volleyTarget=target;e.attackTarget=target;
       e.signatureIndex=spec?index:null;e.attackRemote=!!spec?.remote;
       e.attackName=spec?spec.name:e.def.phases[e.phase-1];e.tx=target.x;e.ty=target.y;e.a=e.lockA=angle(e,target);
-      let tell=.84-.045*(e.phase-1);
+      let tell=Math.max(.65,(.88-.045*(e.phase-1))*balance.tempo);
       if(spec){
-        const token={count:0,last:0,cancelled:false};e.castToken=token;
+        const token=bossCastToken();e.castToken=token;
         const history=field(g).history.get(target)||[],old=history[Math.max(0,history.length-3)];
         const age=old?Math.max(.1,g.time-old.time):1;
         const locked=Object.freeze({x:target.x,y:target.y,vx:old?clamp((target.x-old.x)/age,-210,210):0,
           vy:old?clamp((target.y-old.y)/age,-210,210):0});
         book.cast(index,g,e,locked,signatureTools(g,e,target,token));
-        if(!token.count){cancelBossCast(e);continue;}
-        tell=clamp(Math.max(spec.tell||.8,token.last),.60,3.6);
-        e.nextRecovery=clamp(spec.recovery??.47,.24,.85);
-      }else{e.castToken=null;e.nextRecovery=.55;}
+        if(!token.count){e.castToken=null;continue;}
+        tell=clamp(Math.max(token.first+.25,Math.max((spec.tell||.8)*balance.tempo,token.last)-(1-balance.cadence)*.75),.65,3.6);
+        scheduleBossFollowups(g,e,target,locked,token,balance);
+        token.expires=g.time+token.end;
+        (e.recentCasts??=[]).push(token);
+        e.nextRecovery=clamp((spec.recovery??.47)*balance.cadence,.24,.85);
+      }else{e.castToken=null;e.nextRecovery=.55*balance.cadence;}
       e.windup=e.windMax=tell;e.patternCursor=(offset+1)%deck.length;e.attackAge=0;
       g.sound('boss-windup',e.id);return true;
     }
@@ -710,7 +808,7 @@
       cancelBossCast(e);e.cd=.28;
     }
     if(t===e||!active(t)){
-      if(e.windup||e.events.length||e.castToken)cancelBossCast(e);
+      if(e.windup||e.events.length||e.castToken||e.recentCasts?.length)cancelBossCast(e);
       e.cd=Math.max(.3,e.cd);return;
     }
     const anchorBreak=e.breakAnchors?.some(b=>b.hp<=0);
@@ -734,10 +832,15 @@
       if(e.windup>0)return;
       e.salvo++;e.pulse=.22;e.recover=e.nextRecovery;
       if(e.signatureIndex==null)bossFire(g,e,{x:e.tx,y:e.ty},e.lockA);
-      e.recover=Math.min(.85,e.recover);e.cd=(.53-.105*(phase-1))*(.95+.1*g.rng());return;
+      const cadence=bossBalance(g,e).cadence;
+      e.recover=Math.min(.85*cadence,e.recover);e.cd=(.53-.105*(phase-1))*cadence*(.95+.1*g.rng());return;
     }
     e.a=angle(e,t);e.cd-=dt;
     if(e.cd>0||e.recover>0||e.events.length)return;
+    if(e.recentCasts?.length){
+      e.recentCasts=e.recentCasts.filter(token=>token.expires>g.time);
+      if(e.recentCasts.length>=2){e.cd=.10;return;}
+    }
     if(!chooseBossMove(g,e,bossVolleyTarget(g,e,t)))e.cd=.16;
   }
   function clearLab(g,from,to) {
@@ -819,7 +922,7 @@
     return r.point;
   }
   function walk(g,e,dt,t) {
-    if(e.windup>0&&regionAttacks.has(e.def.attack))return;
+    if(e.windup>0&&(e.alternate||regionAttacks.has(e.def.attack)))return;
     let speed=e.boss?35:e.def.speed;
     if(e.boss && e.id===1 && e.phase===3)speed=58;
     if(e.boss){
@@ -932,6 +1035,16 @@
     if(type==='sluicelunge')delay=.53;
     if(type==='pressure')delay=.74;
     e.windup=delay;e.windMax=delay;e.tx=t.x;e.ty=t.y;e.lockA=angle(e,t);e.a=e.lockA;e.loadDamage=0;
+    const challenge=g.map?.challenge,stage=g.stage||1,alternate=alternateAttacks[e.id];
+    const every=Math.max(2,(challenge?.alternateEvery??3)-(stage>=12?1:0));
+    const canAlternate=alternate&&stage>=(challenge?.alternateStart??1)&&(e.salvo+e.serial)%every===0;
+    const geometry=canAlternate?alternateGeometry(g,e,t,e.lockA,alternate.id):null;
+    e.alternate=geometry?.length?alternate:null;
+    if(e.alternate){
+      e.windup=e.windMax=alternate.wind;e.windupGeometry=geometry;
+      if(alternate.id==='relayRails')g.sound('lock',e.id);
+      return;
+    }
     if(type==='refraction')e.windupGeometry=refractionPaths(g,e,t);
     if(type==='facetgate')e.windupGeometry=facetStakes(g,e,t);
     if(type==='ventline')e.windupGeometry=ventPoints(g,e,t);
@@ -989,7 +1102,10 @@
       if(!canTelegraph(g,e,t)){e.windup=0;e.cd=.28;return;}
       if(e.def.attack==='rail' && e.windup>.28){e.tx=t.x;e.ty=t.y;e.lockA=angle(e,t);}
       e.a=e.lockA;
-      if(e.windup<=0){e.windup=0;fire(g,e);e.cd=(e.boss?2.3:e.def.interval)*(e.elite?.87:1)*(1-.009*Math.min(19,g.stage||1))*(.91+g.rng()*.18);}
+      if(e.windup<=0){
+        e.windup=0;fire(g,e);
+        e.cd=e.def.interval*(g.map?.challenge?.enemyCadence??1)*(e.elite?.87:1)*(1-.009*Math.min(19,g.stage||1))*(.91+g.rng()*.18);
+      }
       return;
     }
     e.a=angle(e,t);e.cd-=dt;
@@ -1118,7 +1234,7 @@
       if(!b.fired){
         b.fired=true;
         for(const a of b.angles)bullet(g,b.owner,b.x,b.y,a,b.velocity,{...b.shotOptions,
-          signatureId:b.signatureId,signatureName:b.signatureName,castToken:b.castToken});
+          signatureId:b.signatureId,signatureName:b.signatureName,castToken:b.castToken,secondary:b.secondary});
       }
       b.life=0;return;
     }
@@ -1374,11 +1490,26 @@
     if(e.arrive>0||e.coverTime>0){if(inView(v,e.x,e.y,e.r+47))return true;}
     if(e.link?.hp>0&&e.linkTime>0&&lineInView(v,e.x,e.y,e.link.x,e.link.y,3))return true;
     if(e.windup<=0)return false;
+    if(e.alternate)return e.windupGeometry.some(({from,to,point})=>point?inView(v,point.x,point.y,24):lineInView(v,from.x,from.y,to.x,to.y,6));
     const type=e.def.attack;
     const range=type==='rail'?518:type==='ram'?239:type==='wake'?178:type==='switchback'?199:
       type==='refraction'?224:type==='facetgate'?175:type==='ventline'?249:type==='pressure'?pressureReach:
       type==='sluicelunge'?124:type==='shardrush'?120:type==='bank'?189:['leap','prong'].includes(type)?109:e.boss?149:e.r+28;
     return inView(v,e.x,e.y,range)||inView(v,e.tx,e.ty,e.boss?135:21);
+  }
+  function alternateTell(c,e,frac){
+    const id=e.alternate.id,col=frac>.76?'#fff1be':e.def.color+'bd';
+    c.save();c.setLineDash(frac>.76?[]:[5,4]);
+    for(const {from,to,point} of e.windupGeometry){
+      if(point){
+        if(id==='doubleCrate')square(c,point.x,point.y,20,col,1.6);
+        else circle(c,point.x,point.y,19,col,1.6);
+        circle(c,point.x,point.y,4+10*(1-frac),col,1.1);
+      }else{
+        stroke(c,from.x,from.y,to.x,to.y,col,id==='relayRails'?2.25:1.55);
+      }
+    }
+    c.restore();
   }
   function regionTell(c,g,e,frac){
     const {attack,color}=e.def,a=e.lockA;
@@ -1455,7 +1586,8 @@
       }
       if(e.windup<=0)continue;
       const p={x:e.tx,y:e.ty},a=e.lockA,type=e.def.attack,frac=1-e.windup/e.windMax,col=e.def.color;
-      if(regionAttacks.has(type))regionTell(c,g,e,frac);
+      if(e.alternate)alternateTell(c,e,frac);
+      else if(regionAttacks.has(type))regionTell(c,g,e,frac);
       else if(type==='bite'){
         c.save();c.translate(e.x,e.y);c.rotate(a);
         const jaw=e.r+3+frac*2,spread=5-frac*3;

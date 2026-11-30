@@ -112,7 +112,7 @@
     byId('bay-kit-name').textContent=kit.name;byId('bay-record').textContent=String(g.meta.best||g.meta.deepest||0).padStart(2,'0');
     byId('bay-data').textContent=g.meta.data||0;portrait(byId('bay-kit'),'suit',kit.suit);
     const endless=Progress.endlessUnlocked(g.meta)?act('endless-setup','Endless expedition','secondary'):'';
-    byId('launch-actions').innerHTML=(g.saved?act('resumeSave','Resume expedition','primary big')+act('newrun','New solo run','secondary'):act('deploy','Deploy solo','primary big'))+act('coop-setup','2-player co-op','secondary')+act('configure-expedition','Configure expedition','secondary')+endless;
+    byId('launch-actions').innerHTML=(g.saved?act('resumeSave','Resume expedition','primary big')+act('newrun','New solo run','secondary'):act('deploy','Deploy solo','primary big'))+act('coop-setup','2-player co-op','secondary')+act('configure-expedition','Difficulty & setup','secondary')+endless;
     const saved=g.saveInfo, checkpoint=byId('checkpoint-summary');
     updateControlHints();
     checkpoint.hidden=!saved;
@@ -120,7 +120,7 @@
       const location=World.maps[saved.mapId]?.name||'Expedition';
       const position=saved.screen==='routes'?'Beacon':saved.screen==='junction'?'Refit junction':saved.screen==='lab'?(saved.labName||'Labyrinth checkpoint'):'Room '+(saved.room+1)+'/4';
       const crew=saved.coopLayout==='dual-pad'?'2 controllers':saved.coopLayout==='keyboard-pad'?'Keyboard + controller':'Solo';
-      checkpoint.textContent=(saved.mode==='endless'?'Endless · ':'')+crew+' · '+location+' · Gate '+saved.stage+' · '+position+' · Lv '+saved.level;
+      checkpoint.textContent=(saved.mode==='endless'?'Endless · ':'')+ExpeditionRules.difficulty(saved.difficulty).name+' · '+crew+' · '+location+' · Gate '+saved.stage+' · '+position+' · Lv '+saved.level;
     }
   }
   const bindings=[
@@ -139,7 +139,7 @@
     const layouts=[['keyboard-pad','Keyboard + controller','P1 uses keyboard and mouse or touch. P2 uses the first controller.'],['dual-pad','Two controllers','P1 uses the first controller. P2 uses the second.']];
     const options=layouts.map(([id,name,desc])=>'<button class="gear-card'+(id===ui.layout?' selected':'')+'" data-op="coop-layout" data-value="'+id+'" aria-pressed="'+(id===ui.layout)+'"><h3>'+name+'</h3><p>'+desc+'</p></button>').join('');
     const warning=g.saved?'<p class="msg">Deploying replaces your current checkpoint.</p>':'';
-    titled('LOCAL CO-OP',ui.endlessCrew?'Two-player endless expedition':'Two-player expedition','<div class="card-grid">'+options+'</div><p class="msg" id="pad-connection" aria-live="polite"></p><p class="detail-text">Press a button on each controller to connect. Use the D-pad or left stick to move through menus and A to select.</p><p class="detail-text">Each pilot drafts their own gear. If one pilot falls, stand beside them for two seconds to revive them.</p>'+warning+'<div class="panel-actions">'+act('deploy-coop','Deploy together','primary')+act('configure-crew','Choose heroes & expedition')+act('back',ui.endlessCrew?'Back':'Return to bay')+'</div>',{narrow:true});
+    titled('LOCAL CO-OP',ui.endlessCrew?'Two-player endless expedition':'Two-player expedition','<div class="card-grid">'+options+'</div><p class="msg" id="pad-connection" aria-live="polite"></p><p class="detail-text">Press a button on each controller to connect. Use the D-pad or left stick to move through menus and A to select.</p><p class="detail-text">Each pilot drafts their own gear. If one pilot falls, stand beside them for two seconds to revive them.</p>'+warning+'<div class="panel-actions">'+act('deploy-coop','Deploy together','primary')+act('configure-crew','Difficulty & heroes')+act('back',ui.endlessCrew?'Back':'Return to bay')+'</div>',{narrow:true});
     updatePadConnection();
   }
   function updatePadConnection(){
@@ -227,7 +227,7 @@
     const patterns=window.BossPatterns[id].moves.map(move=>
       '<section class="entry" tabindex="0"><div class="entry-copy"><div class="eyeline">FROM PHASE '+(move.minPhase||1)+'</div>'+
       '<h3>'+escape(move.name)+'</h3><p>'+escape(move.counter)+'</p></div></section>').join('');
-    titled('FIELD GUIDE / ATTACK PATTERNS',boss.name,'<p>Holding position or flying a steady course lets this boss mark your route. Once the floor lights up, the mark stays put. Change direction to leave it behind.</p><div class="entry-list">'+patterns+'</div>'+
+    titled('FIELD GUIDE / ATTACK PATTERNS',boss.name,'<p>Change direction when the boss marks your route. On higher difficulties, watch for amber follow-up marks while the main attack is still active. Marked areas stay in place after the next windup starts.</p><div class="entry-list">'+patterns+'</div>'+
       '<div class="panel-actions">'+act('back',ui.parent==='pause'?'Back to pause':'Back to bosses','primary')+'</div>');
     byId('panel').querySelector('.entry')?.focus();
   }
@@ -235,7 +235,7 @@
     const mapButton=g.map?.lab?act('survey','Exploration map'):'';
     const boss=g.map?.bossEntity;
     const bossButton=boss?.hp>0?act('boss-intel','Boss attack patterns','secondary',boss.id):'';
-    titled('EXPEDITION','Paused','<div class="pause-list">'+act('resume','Resume expedition','primary')+bossButton+mapButton+act('inventory','Equipment')+act('hero-roster','Save & manage heroes')+act('settings','Settings')+act('controls','Controls')+act('leave','Return to launch bay','quiet')+'</div>',{narrow:true});
+    titled('EXPEDITION / '+ExpeditionRules.difficulty(g.difficulty).name.toUpperCase(),'Paused','<div class="pause-list">'+act('resume','Resume expedition','primary')+bossButton+mapButton+act('inventory','Equipment')+act('hero-roster','Save & manage heroes')+act('settings','Settings')+act('controls','Controls')+act('leave','Return to launch bay','quiet')+'</div>',{narrow:true});
   }
   function survey(g){
     const lab=g.map.lab;
@@ -472,7 +472,7 @@
     else if(screen==='endless-setup')titled('LAUNCH BAY','Endless expedition',
       '<p>Take your starter kit into a random sector. Clear each gate to choose another route or extract. The gates keep coming for as long as you survive.</p>'+
       (g.saved?'<p class="msg">Deploying replaces your current checkpoint.</p>':'')+
-      '<div class="panel-actions">'+act('endless-solo','Deploy solo','primary')+act('endless-coop','2-player co-op')+act('configure-endless','Choose heroes & expedition')+act('back','Return to bay','quiet')+'</div>',{narrow:true});
+      '<div class="panel-actions">'+act('endless-solo','Deploy solo','primary')+act('endless-coop','2-player co-op')+act('configure-endless','Difficulty & heroes')+act('back','Return to bay','quiet')+'</div>',{narrow:true});
     else if(screen==='controls')controls();
     else if(screen==='survey')survey(g);
     else if(screen==='kits')kitPanel(g);
