@@ -63,6 +63,16 @@
   for (const weapon of window.CinderMythicGear.weapons) {
     guns.push({...weapon,id:guns.length,familyIndex:families.indexOf(weapon.family),magazine:weapon.mag,heat:!!weapon.heat});
   }
+  // Save files store numeric IDs. Keep new ordinary drops after all legacy forge rewards.
+  for(const [relicId,name,family,color,damage,rate,mag,reload,range,speed,desc] of [
+    ['dirge','Dirge Repeater','Assault','#ff849e',14,6,28,1.25,510,680,'Every fourth shot opens into three piercing notes that mark enemies for the crew.'],
+    ['rime','Rime Jaw','Scatter','#94f5ef',10,1.85,7,1.52,255,535,'Six icy teeth chill on impact. Against already frozen foes each tooth deals double damage.'],
+    ['gallows','Gallows Needle','Precision','#deacff',42,2.05,6,1.55,755,1080,'Pierce three bodies. Deal 65% extra damage to targets below one third hull, including bosses.'],
+    ['knell','Dead Bell','Ordnance','#ffcf69',30,1.25,5,1.75,415,460,'Ring the aimed spot three times. Each delayed blast reaches farther, covering retreat routes.'],
+    ['vigil','Split Vigil','Emitter','#ffab75',11,5.4,36,1.8,345,900,'Twin burning rays pierce ranks. Each pulse narrows their angle until they meet, then the cycle repeats.'],
+    ['reliquary','Moth Reliquary','Fabricator','#c6ed87',24,3.4,15,1.38,465,570,'Kills hatch a sentry at the fallen foe for five seconds. Up to three sentries hunt nearby enemies.']
+  ]) guns.push({id:guns.length,relicId,name,family,familyIndex:families.indexOf(family),color,damage,rate,
+    mag,magazine:mag,reload,range,speed,desc,heat:relicId==='vigil',pointTargeted:relicId==='knell'});
   const skillRows = [
     ['Repulsor Sweep','Push a cone of enemies and clear eight ordinary shots.',12,'#91efff','Wideband','Rebound'],
     ['Bastion Screen','Project a directional bullet barrier for 2.5 seconds.',20,'#a3e9ff','Stored Charge','Mobile Wall'],
@@ -99,6 +109,13 @@
   };
   function eligibleAffixes(id) {
     const d=guns[id];
+    if(d.relicId){
+      const prefix=d.heat?['Heavy-Bore','Cold-Jacket']:['Heavy-Bore','Shortstroke','Drumfed','Quickdraw'];
+      if(['dirge','gallows'].includes(d.relicId))prefix.push('Threaded','Longglass');
+      if(d.relicId==='rime')prefix.push('Splitcore','Braced');
+      if(d.relicId==='knell')prefix.push('Soft-Fused');
+      return {prefix,suffix:['of the Hunter','of Cinders','of Scavenging']};
+    }
     if(d.forgeTier){
       const prefix=d.heat?['Heavy-Bore','Cold-Jacket']:['Heavy-Bore','Shortstroke','Drumfed','Quickdraw'];
       return {prefix,suffix:['of the Hunter','of Cinders','of Scavenging']};
@@ -113,7 +130,8 @@
   }
   function compatibleChips(id) {
     const d=guns[id];
-    if(d.forgeTier||d.creatureId)return d.heat?['Condensate Coil']:d.family==='Ordnance'?['Split Fuse','Primer Cap']:d.family==='Fabricator'?['Relay Antenna','Primer Cap']:['Primer Cap'];
+    if(d.relicId==='knell')return ['Split Fuse'];
+    if(d.forgeTier||d.creatureId||d.relicId)return d.heat?['Condensate Coil']:d.family==='Ordnance'?['Split Fuse','Primer Cap']:d.family==='Fabricator'?['Relay Antenna','Primer Cap']:['Primer Cap'];
     return chips.filter(c=>c==='Condensate Coil'?d.heat:c==='Split Fuse'?d.family==='Ordnance':c==='Relay Antenna'?d.family==='Fabricator':c==='Primer Cap'||c==='Field Spool'?!d.heat:true);
   }
   const pick=(a,r)=>a[Math.min(a.length-1,Math.floor(r()*a.length))];
@@ -391,6 +409,9 @@
     const w=s.w,p=g.player;
     const marked=e.marked>0,burning=e.burn>0,hadPlate=e.shield>0||e.armor>0||e.guard>0;
     let dmg=s.damage, push=s.push||0;
+    if(w&&marked)dmg*=1+stat(g,'markedBonus');
+    if(s.reaper&&e.hp<e.maxHp/3)dmg*=1.65;
+    if(s.rime&&e.frozen>0)dmg*=2;
     if(s.firstMark)e.marked=3.8;
     if(s.element==='burn'){
       const power=w?weaponPower(w):1;
@@ -448,6 +469,10 @@
     if(!w)return;
     if(w.suffix==='of Breach'&&hadPlate&&!(e.shield>0||e.armor>0||e.guard>0))shards(g,e,s.a,3,s.color,7*weaponPower(w));
     if(!live(e)){
+      if(stat(g,'killShield')&&p.shield<p.maxShield&&(p.bellReady??0)<=g.time){
+        p.bellReady=g.time+2;p.shield=Math.min(p.maxShield,p.shield+stat(g,'killShield'));
+        field(g,'shieldPulse',p.x,p.y,23,.32,{color:'#ffcf69'});
+      }
       if(w.suffix==='of Triage'&&e.elite&&marked)p.shield=Math.min(p.maxShield,p.shield+7);
       if(w.suffix==='of Shrapnel'&&g.time>(w.procAt||0)){w.procAt=g.time+.38;shards(g,e,s.a,4,s.color,8*weaponPower(w));}
       if(w.suffix==='of Scavenging'&&e.elite&&w.scrapStage!==g.stage){w.scrapStage=g.stage;p.scrap=(p.scrap||0)+4;}
@@ -468,7 +493,8 @@
   }
   function rateFor(g,w) {
     const d=guns[w.id];
-    return d.rate*weaponCadence(w)*(1+stat(g,'fireRate'))*(g.combat?.overchargeUntil>g.time?1+g.combat.overchargeBoost:1)*(w.prefix==='Shortstroke'?1.12:w.prefix==='Heavy-Bore'?.88:1)
+    const lastStand=g.player.hp<g.player.maxHp*.5?stat(g,'lastStand'):0;
+    return d.rate*weaponCadence(w)*(1+stat(g,'fireRate')+lastStand)*(g.combat?.overchargeUntil>g.time?1+g.combat.overchargeBoost:1)*(w.prefix==='Shortstroke'?1.12:w.prefix==='Heavy-Bore'?.88:1)
       *(stat(g,'overclock')==='Heavy Core'?.86:1)*(g.combat?.redline>0?1.28:1)*(w.recall>0?1.15:1)/(d.charged&&w.prefix==='Capacitor'?1.12:1);
   }
   function blastRadius(g,w,r) {
@@ -675,7 +701,28 @@
       count+=(w.prefix==='Splitcore'?1:0)+(d.family==='Scatter'&&hand===3?1:0);
       for(let i=0;i<count;i++)spawn((i-(count-1)/2)*spread/Math.max(1,count-1)*spreadMod+noise(.019),{...extra,speed:speed*(.92+g.rng()*.13),shape:extra.shape||'pellet',r:extra.r||2});
     };
-    switch(id) {
+    switch(d.relicId??id) {
+      case 'dirge':
+        if(w.shots%4)spawn(noise(.026),{shape:'needle'});
+        else for(const offset of [-.21,0,.21])spawn(offset*spreadMod,{shape:'rift',firstMark:true,pierce:pierce+1});
+        break;
+      case 'rime':pellet(6,.52,{element:'chill',chill:.24,shape:'frost',rime:true,push:push*.55});break;
+      case 'gallows':spawn(0,{shape:'rail',r:3,pierce:pierce+2,reaper:true});break;
+      case 'knell':{
+        line(g,f,pt,d.color,2,.15);
+        for(let i=0;i<3;i++)field(g,'fuse',pt.x,pt.y,blastRadius(g,w,45+i*23),
+          (.17+i*.29)*(w.prefix==='Soft-Fused'?.72:1),{damage,color:d.color,w});
+        break;
+      }
+      case 'vigil':{
+        const spread=.28*(1-((w.shots-1)%6)/5);
+        for(const side of [-1,1]){
+          const ray=a+side*spread,end=forgeBeam(g,p,ray,range,base,4,'burn');
+          line(g,f,end,d.color,3,.14);
+        }
+        break;
+      }
+      case 'reliquary':spawn(noise(.02),{shape:'thorn',hatch:true});break;
       case 0:spawn(noise(.045),{shape:'tracer'});break;
       case 1:case 4:{
         const n=id===1?3:w.wound>=.98?6:1;
@@ -828,6 +875,10 @@
     if(s.id===14&&marked&&!s.redirect){s.a=p.a;s.redirect=true;s.pierce++;}
     if(s.pierce>0&&marked&&stat(g,'Second Address')&&!s.extraPierce){s.pierce++;s.extraPierce=true;}
     const dur=1+stat(g,'deployLife')+.15*(w?handling(g,guns[w.id]):0);
+    if(s.hatch&&!live(e)){
+      capField(g,'sentry',3);
+      field(g,'sentry',e.x,e.y,5,5*dur,{w,damage:s.damage*.48,color:s.color});
+    }
     if(s.id===31){
       capField(g,'sentry',3+(handling(g,guns[w.id])===3?1:0));field(g,'sentry',e.x,e.y,5,3.4*dur,{w,damage:s.damage*.42,color:s.color});
     }
@@ -1007,6 +1058,10 @@
   }
   function dashStart(g,c) {
     const p=g.player, w=currentGun(g);
+    if(stat(g,'frostDash')){
+      field(g,'shieldPulse',p.x,p.y,106,.35,{color:'#94f5ef'});
+      for(const e of g.enemies)if(forgeFoe(e)&&distance(e,p)<=106+e.r&&clearLab(g,p,e))chill(e,.85);
+    }
     if(c.overdrive>0&&c.overAug===1)c.redline=2;
     if(c.wake>0&&c.wakeLeft>0){c.wakeLeft--;c.leaveTrail=.24;}
     const closeBullet=g.hostile.some(h=>h.life>0&&distance(p,h)<65);
@@ -1565,6 +1620,11 @@
     const m=weaponMemory(w);if(w.id===15&&m.tags){for(let i=0;i<m.tags.length;i++){const v=m.tags[i];if(!live(v.e)||v.until<g.time)continue;ring(ctx,v.e.x,v.e.y,v.e.r+5,'#98ffdc',1.5,4);ctx.fillStyle='#effff2';ctx.font='bold 9px monospace';ctx.fillText(String(i+1),v.e.x+v.e.r+3,v.e.y-5);}}
     if(w.id===16&&m.stake&&m.stake.until>g.time){const s=m.stake;ring(ctx,s.x,s.y,7,'#98eaff',1.5,4);if(Math.abs(wrap(angle(p,s)-p.a))<.12){const a=s.flat?Math.PI-p.a:-p.a;path(ctx,[[s.x,s.y],[s.x+Math.cos(a)*75,s.y+Math.sin(a)*75]],'#8ee7ff77',1);}}
     if([18,21,22,33].includes(w.id)){const pt=targetPoint(g,guns[w.id].range);ring(ctx,pt.x,pt.y,9,'#efd7a47d',1,12);if(w.id===22)ring(ctx,(pt.x+p.x)/2,(pt.y+p.y)/2,6,'#efd7a47d',1,12);}
+    if(d.relicId==='knell'&&!p.downed){
+      const pt=targetPoint(g,d.range);
+      ring(ctx,pt.x,pt.y,8,d.color,1.5,12);
+      ring(ctx,pt.x,pt.y,blastRadius(g,w,45),d.color+'70',1,24);
+    }
     if(d.forgeId&&d.pointTargeted&&!p.downed){
       const pt=forgeTarget(g,d.range,d.forgeId==='seraph-foundry');
       ring(ctx,pt.x,pt.y,12,d.color+'bd',1.6,8);

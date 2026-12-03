@@ -37,6 +37,21 @@
     ['Sunken Turnpike', ['###.#','.####','..###']],
     ['Last Meridian', ['#.###','#####','.###.']]
   ];
+  // Four-by-four footprints leave room for wider ambush chambers even when
+  // the last hall leads to an expanded boss vault.
+  const nightmares = [
+    ['The Wailing Nave',['.##.','####','.##.','.##.'],'bone'],
+    ['Widow Nursery',['####','#..#','####','##.#'],'web'],
+    ['The Drowned Choir',['##..','.###','##.#','.###'],'tide'],
+    ['Ossuary Procession',['###.','#.#.','####','..##'],'bone'],
+    ['Silk Catacombs',['.###','##.#','.###','##.#'],'web'],
+    ['Undertow Morgue',['####','.#.#','####','#.#.'],'tide']
+  ];
+  const nightmareNames={
+    bone:['Bier lift','Rib chapel','Reliquary','Alms vault','Knuckle court','Jaw gallery','Last rites','Bone press','Choir stalls','Pall chamber','Ash crypt','Tithe pit','Bell loft','Skull mill'],
+    web:['Husk lift','Brood nave','Silk shrine','Spinner stores','Cocoon ring','Widow gallery','Hatching pit','Thread mill','Molt ward','Egg cellar','Larder','Spindle','Hook loft','Shedding pit'],
+    tide:['Salvage lift','Flood chapel','Salt shrine','Dry stores','Sluice pit','Wake gallery','Drowning bell','Morgue','Sounding well','Bilge','Keel chamber','Salt ward','Intake','Chain pit']
+  };
   const roomNames = [
     ['Freight lift','Sorting hall','Bonded stores','Repair annex','Drain exchange','Inspection gallery','Transfer chamber','Weighbridge','Shunting office','East quay','Cargo bypass'],
     ['Upper intake','Intake rotunda','Isolation vault','Instrument bay','Lower transfer','Bypass gallery','Terminal well','Root nursery','Grafting bay','Spore bank','Irrigation works'],
@@ -220,6 +235,21 @@
       bossSpawn:point([exit.x+baseExitW-8,approachY])};
   }
   function make(g,options={}) {
+    // Old checkpoints must rebuild precisely the deck on which they were saved.
+    const modern=!options.savedLayout||options.savedLayout.startsWith('dread4-');
+    const stage=Math.max(1,Math.floor(g.stage||1)),room=Math.max(0,Math.floor(g.room||0));
+    const run=Number(g.runSeed??g.seed??0)>>>0;
+    const night=modern&&(room===1||room===2)
+      ?nightmares[(mix(run)+2*(stage-1)+room-1)%nightmares.length]:null;
+    const plan=buildPlan(g,options,night);
+    if(modern){
+      plan.identity='dread4-'+plan.identity;
+      plan.horror=night?.[2]||null;
+      plan.access=room?['bells','wards','sweep'][(room+stage-2)%3]:null;
+    }
+    return plan;
+  }
+  function buildPlan(g,options,night) {
     const stage=Math.max(1,Math.floor(g.stage||1)),room=Math.max(0,Math.floor(g.room||0));
     const route=Math.max(0,Math.floor(g.mapId||0)),run=Number(g.runSeed??g.seed??0)>>>0;
     const ordinal=(stage-1)*4+((room+route)%4),deck=mix(run^0xa0d75e03);
@@ -229,8 +259,8 @@
     const seed=mix(run^Math.imul(stage,0x6c8e9cf5)^Math.imul(room+1,0x27d4eb2d)^Math.imul(route+1,0x165667b1));
     const intro=stage===1&&room===0,boss=room===3&&(stage<=5||stage%5===0);
     const expandedBoss=boss&&!options.originalBossVault;
-    if(route===11||route===12)return regionalPlan(route,seed,run,stage,room,intro,boss,expandedBoss);
-    const roll=numbers(seed),[name,footprint]=schemes[scheme],names=roomNames[route%roomNames.length];
+    if(!night&&(route===11||route===12))return regionalPlan(route,seed,run,stage,room,intro,boss,expandedBoss);
+    const roll=numbers(seed),[name,footprint]=night||schemes[scheme],names=night?nightmareNames[night[2]]:roomNames[route%roomNames.length];
     let mask=intro?['###','###']:footprint;
     if(boss&&mask[0].length>4)mask=Array.from({length:mask[0].length},(_,i)=>mask.map(row=>row[i]).join(''));
     const {sites,tunnels,entry,first,key,anchor,maxX,sitesInOrder}=network(mask,roll);
@@ -253,7 +283,7 @@
       const w=roll(Math.min(pitchX-3,fight?14:10),pitchX-3);
       const h=roll(Math.min(pitchY-3,fight?11:8),pitchY-3);
       const x=3+n.x*pitchX+roll(0,pitchX-w-3),y=5+n.y*pitchY+roll(0,pitchY-h-3);
-      const detail=role>=0?role:7+(+id.slice(6)-1)%4;
+      const detail=role>=0?role:7+(+id.slice(6)-1)%(names.length-7);
       n.cx=x+Math.floor(w/2);n.cy=y+Math.floor(h/2);n.w=w;n.h=h;n.left=x;n.top=y;
       const tuple=[id,names[detail],x,y,w,h,+fight];
       tuple.detail=detail;rooms.push(tuple);
@@ -304,5 +334,5 @@
       boss,expandedBoss,bossEntry:transform([ex+5,gateY]),bossSpawn:transform([ex+baseExitW-8,gateY]),
       intro,cycles:tunnels.length-sites.length+1};
   }
-  window.LevelTopology={make,names:schemes.map(s=>s[0])};
+  window.LevelTopology={make,names:[...schemes,...nightmares].map(s=>s[0])};
 })();

@@ -40,6 +40,13 @@
   ].map(([name,role,desc,color,mods],id) => ({id,name,role,desc,color,mods}));
 
   for (const suit of creatureGear.armors) suits.push({...suit,id:suits.length,mods:{}});
+  // Append after the animal sets to keep saved equipment IDs stable.
+  for (const [name,role,desc,color,mods] of [
+    ['Ossuary Plate','Last stand','Gain 18 hull. Below half hull, fire 24% faster. Move 5% slower.','#ff946e',{hull:18,move:-.05,lastStand:.24}],
+    ['Pallbearer Veil','Marked prey','Direct weapon hits deal 25% extra damage to marked enemies. Move 8% faster but lose 8 hull.','#e2a4ff',{markedBonus:.25,move:.08,hull:-8}],
+    ['Bell Keeper','Shield recovery','Gain 12 shield capacity. A direct weapon kill restores 4 shield, once every 2 seconds. Reload 8% slower.','#ffcf69',{shield:12,killShield:4,reload:-.08}],
+    ['Winter Shroud','Escape','Dashing chills nearby enemies through a burst of frost. Dash charges recover 15% faster. Lose 5 shield capacity.','#94f5ef',{frostDash:1,dashRecovery:.15,shield:-5}]
+  ]) suits.push({id:suits.length,name,role,desc,color,mods});
 
   const contracts = [
     {id:'glass',name:'Glass Cannon',cost:12,bonus:4,desc:'Deploy with 18 less maximum hull. Earn 4 extra Relay Data per gate.'},
@@ -607,6 +614,43 @@
     if (p.stats.armorMark==='of Reserves' && p.refundStage!==g.stage) {p.scrap+=4; p.refundStage=g.stage;}
     return true;
   }
+  const drawCost=30;
+  function scrapValue(w) {
+    const prices={Common:12,Uncommon:16,Rare:22,Epic:32,Legendary:50,Mythic:105,God:220};
+    return prices[Combat.rarityOf(w)]+4*Combat.rankOf(w);
+  }
+  function exchange(g,action,index) {
+    const p=g.player,offer=p.weaponOffer;
+    if(action==='draw'){
+      if(offer||p.scrap<drawCost)return false;
+      const pool=Combat.guns.filter(d=>!d.forgeTier&&!p.guns.some(w=>w.id===d.id));
+      if(!pool.length||!spend(g,drawCost))return false;
+      // Store the exact roll on this pilot before saving, even if they leave the station.
+      p.weaponOffer=Combat.makeGun(random(g,pool).id,()=>g.rng(),true);
+      return true;
+    }
+    if(action==='scrap'){
+      if(p.guns.length<=1||!validIndex(p.guns,index))return false;
+      const [old]=p.guns.splice(index,1);
+      if(old.chip)p.chips.push(old.chip);
+      p.scrap+=scrapValue(old);
+      p.ready=p.ready.map(i=>i===index?-1:i>index?i-1:i);
+      // Preserve the surviving ready slots, promoting a reserve into an empty slot.
+      for(let i=0;i<p.guns.length;i++)fillSlot(p.ready,i);
+      if(p.ready[p.selected]<0)p.selected=1-p.selected;
+      recalc(g);
+      return true;
+    }
+    if(!offer)return false;
+    if(action==='accept'){
+      const old=p.guns.length===4?p.guns[index]:null;
+      if(!take(g,{kind:'gun',id:offer.id,item:offer},index))return false;
+      if(old)p.scrap+=scrapValue(old);
+      offer.ammo=offer.capacity=Combat.capacity(g,offer);
+    }else if(action!=='decline')return false;
+    delete p.weaponOffer;
+    return true;
+  }
   function buyAffix(g,index,slot,name) {
     const w=g.player.guns[index];
     if (!w || !['prefix','suffix'].includes(slot) || w[slot]===name ||
@@ -954,6 +998,7 @@
   window.Progress={
     kits,suits,passives,contracts,overclocks,chipInfo,affixInfo,armorPrefixes,armorSuffixes,newPlayer,recalc,levelXP,addXP,
     draft,take,salvage,refit,installChip,rollAffix,buyAffix,repair,repairCost,equippedName,weaponDetail,
+    exchange,drawCost,scrapValue,
     onObjective,onElite,onDodge,onNearMiss,onGate,guardDamage,armorTick,armorDamage,armorHit,armorKill,drawArmorPulse,routes,routeMaps,
     loadMeta,saveMeta,unlockKit,unlockContract,unlockCosmetic,setSkin,observe,bankGate,finish,endlessUnlocked
   };

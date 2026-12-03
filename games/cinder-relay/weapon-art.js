@@ -16,6 +16,7 @@
     [19,-1],[14,-1],[15,0],[11,-8],[12,-1],[14,0],[13,0]];
 
   const creatureMuzzle={catLauncher:30,unicornSniper:36,unicornStream:28,rainbowLaser:30,rainbowExploder:33};
+  const relicMuzzle={dirge:[17,0],rime:[15,0],gallows:[22,0],knell:[14,0],vigil:[17,0],reliquary:[14,0]};
   const forgeMuzzle={starbreaker:[22,0],'red-dwarf':[19,0],thunderhead:[19,0],
     'winter-crown':[17,0],'seraph-foundry':[20,0],'god-gun':[22,0]};
 
@@ -81,6 +82,42 @@
     function vents(x,y,n,color,space=3){for(let k=0;k<n;k++)rect(x+k*space,y,1,2,color);}
     function tube(x,y,w,h,color,edge=silver){block(x,y,w,h,color,edge);}
     switch(id){
+      case 'dirge':
+        stock(17,4,violet);grip(-6);tube(-8,-3,26,7,charcoal,accent);
+        for(let i=0;i<4;i++){
+          const h=6+i*2;block(-7+i*4,-h,4,h-1,copper,bone);rect(-6+i*4,1-h,2,2,accent);
+        }
+        vents(-5,0,4,accent);block(10,-4,5,9,cast);break;
+      case 'rime':
+        grip(-6);drum(-5,0,9,7,cast,accent);
+        for(const s of [-1,1]){
+          plate([[-6,s*2],[1,s*8],[15,s*6],[10,s*1]],steel,accent);
+          for(let i=0;i<3;i++)line(3+i*4,s*5,6+i*4,s,accent,2);
+        }break;
+      case 'gallows':
+        stock(21,5,charcoal);grip(-9);tube(-9,-2,32,5,violet,accent);
+        block(-7,-8,12,5,cast);rect(3,-7,2,3,accent);
+        for(const s of [-1,1])plate([[5,s],[13,s*6],[21,s*4],[12,s*3]],bone,accent);
+        line(4,0,21,0,accent);break;
+      case 'knell':
+        grip(-7);tube(-14,-3,17,7,charcoal);
+        plate([[-8,-4],[1,-7],[9,-6],[14,-11],[14,11],[9,6],[1,7],[-8,4]],brass,bone);
+        block(11,-11,4,23,copper,accent);drum(0,0,5,5,charcoal);drum(0,0,3,3,accent);
+        rect(15,-2,3,5,accent);break;
+      case 'vigil':
+        grip(-6);drum(-6,0,8,8,copper);
+        for(const s of [-1,1]){
+          plate([[-7,0],[0,s*10],[9,s*9],[17,s*2],[6,s*5]],violet,bone);
+          line(1,s*7,15,s*2,accent,2);
+        }
+        drum(-5,0,4,4,charcoal);rect(-6,-1,3,3,accent);break;
+      case 'reliquary':
+        grip(-7);tube(-9,-2,24,5,cast,accent);
+        for(const s of [-1,1]){
+          plate([[-1,0],[-15,s*11],[-6,s*12],[4,s*6],[6,s]],'#647452',bone);
+          line(-9,s*9,0,s*4,accent);rect(-7,s*7,2,2,bone);
+        }
+        drum(1,0,6,6,brass);drum(1,0,4,4,charcoal);rect(0,-2,3,5,accent);break;
       case 0: // Linebreaker: carrying handle, straight box magazine, long gas block.
         stock(17,4);grip(-7);plate([[-11,-3],[-7,-5],[3,-5],[7,-3],[7,2],[-9,3]],steel);
         block(-1,1,6,7,cast);tube(6,-3,13,4,cast);block(2,-5,9,4,steel);
@@ -342,8 +379,8 @@
 
   function draw(ctx,def,x,y,scale=1,angle=0,item=null){
     if(def.creatureId){drawCreatureGun(ctx,def,x,y,scale,angle,item);return;}
-    const id=def.id,key=def.forgeId??id,sprite=cells[id]||(cells[id]=bake(key,def.color));
-    const [mx,my]=def.forgeId?forgeMuzzle[key]:muzzle[id];
+    const id=def.id,key=def.relicId??def.forgeId??id,sprite=cells[id]||(cells[id]=bake(key,def.color));
+    const [mx,my]=def.relicId?relicMuzzle[key]:def.forgeId?forgeMuzzle[key]:muzzle[id];
     ctx.save();ctx.imageSmoothingEnabled=false;ctx.translate(Math.round(x),Math.round(y));ctx.rotate(angle);
     ctx.scale(scale,Math.cos(angle)<0?-scale:scale);
     const firing=item?.flash>0;

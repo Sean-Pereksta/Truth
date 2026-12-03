@@ -241,7 +241,7 @@
     const lab=g.map.lab;
     const visited=lab.rooms.filter(r=>r.visited).length;
     const objective=g.objective||Labyrinth.goal(lab);
-    const keyState=lab.key.taken?'Key recovered':'Key missing';
+    const keyState=lab.access?Labyrinth.accessStatus(lab):lab.key.taken?'Key recovered':'Key missing';
     const lockState=lab.door.open?'Bulkhead open':'Bulkhead locked';
     const crew=g.players.length>1?' · P2 in orange':'';
     const legend='<div class="survey-legend">'+(g.map.side?'<span><b class="map-cache">▣</b> Supply cache</span>':'')+
@@ -380,6 +380,7 @@
         return '<article class="entry">'+art(v.artKind,v.id)+'<div class="entry-copy">'+header+'<h3>'+escape(v.name)+'</h3><p>'+escape(v.desc)+'</p><div class="item-meta">'+escape(v.detail)+'</div></div><div class="entry-actions">'+buttons+'</div></article>';
       }).join('')+'</div>';
       if(!safe)body+='<p class="msg">Refit at a junction or reward cache.</p>';
+      if(kind==='gun')body+='<p class="msg">Choose Scrap &amp; draw after clearing a sector to dismantle weapons or spend '+Progress.drawCost+' scrap on a draw.'+(p.weaponOffer?' You have an offer waiting.':'')+'</p>';
       if(safe&&kind==='armor')body+='<div class="panel-actions">'+act('appearance','Armor appearance')+'</div>';
     }
     titled('FIELD EQUIPMENT  /  '+Math.floor(p.scrap||0)+' SCRAP','Loadout',owners+'<div class="toolbar">'+tabs+'</div>'+body);
@@ -402,6 +403,46 @@
       return '<button data-op="skin" data-value="'+i+'" class="gear-card'+(wearing?' selected':'')+'"'+(!owned&&g.meta.data<6?' disabled':'')+'>'+art('suit',i,'card-art')+'<h3>'+escape(s.name)+'</h3><span class="card-action">'+(wearing?'Worn':owned?'Use appearance →':'Unlock · 6 data')+'</span></button>';
     }).join('');
     titled('FIELD EQUIPMENT  /  '+g.meta.data+' RELAY DATA','Armor appearance','<p>Choose how your trooper looks. Armor stats come from the suit in your loadout.</p><div class="toolbar">'+act('skin','Use equipped suit','filter','default',g.player.skin==null)+'</div><div class="card-grid">'+cards+'</div>');
+  }
+  function salvageButton(g){
+    return act('salvager',g.players.some(p=>p.weaponOffer)?'Scrap & draw · Offer waiting':'Scrap & draw');
+  }
+  function salvager(g){
+    const station=ui.salvager,{pilot,confirm}=station,p=g.players[pilot],offer=p.weaponOffer;
+    const view=g.forPilot(p),full=p.guns.length===4,cost=Progress.drawCost;
+    const heading='P'+(pilot+1)+'  /  '+p.scrap+' SCRAP';
+    const owners=g.players.length>1?'<div class="toolbar pilot-tabs">'+g.players.map((q,i)=>
+      act('yard-pilot','P'+(i+1)+(q.weaponOffer?' · Offer waiting':''),'filter'+(pilot===i?' on':''),i,pilot===i)).join('')+'</div>':'';
+    const row=(w,label,buttons='')=>{
+      const d=Combat.guns[w.id],traits=[w.prefix,w.suffix].map(a=>Progress.affixInfo[a]).filter(Boolean);
+      return '<article class="entry" data-rarity="'+escape(Combat.rarityOf(w))+'">'+art('gun',w.id)+
+        '<div class="entry-copy">'+gunMeta(w,label)+'<h3>'+escape(gunName(w))+'</h3><p>'+escape(d.desc)+'</p>'+
+        '<div class="item-meta">'+escape(Progress.weaponDetail(view,w))+'</div><p>'+escape(traits.join(' '))+
+        (w.chip?' · Chip '+escape(w.chip):'')+'</p>'+(buttons?'<div class="tool-row">'+buttons+'</div>':'')+'</div></article>';
+    };
+    if(confirm){
+      const w=p.guns[confirm.index],trade=confirm.action==='accept';
+      titled(heading,trade?'Accept and replace?':'Scrap this weapon?',
+        row(w,'Permanently dismantled')+(trade?row(offer,'Incoming'):'')+
+        '<p>Recover '+Progress.scrapValue(w)+' scrap. Any fitted chip returns to your inventory. This cannot be undone.</p>'+
+        '<div class="panel-actions">'+act('yard-cancel','Cancel','primary')+act('yard-confirm',trade?'Scrap and accept':'Confirm scrap')+'</div>',{narrow:true});
+      return;
+    }
+    const status=station.notice?'<p role="status">'+escape(station.notice)+'</p>':'';
+    const draw=offer?row(offer,'Your draw')+
+      '<p>Your offer stays here until you decide. Declining discards it without a refund.'+
+      (full?' Your pack is full. Choose a weapon below to scrap and replace.':'')+'</p>'+
+      '<div class="panel-actions">'+(full?'':act('yard-accept','Accept weapon','primary'))+act('yard-decline','Decline')+'</div>':
+      '<p>Draw one random weapon you aren’t carrying, from Common through Legendary. Pay when you draw, even if you decline.</p>'+
+      '<div class="panel-actions">'+act('yard-draw','Draw weapon · '+cost+' scrap','primary','',p.scrap<cost)+'</div>';
+    const items=p.guns.map((w,i)=>{
+      const slot=p.ready.indexOf(i),trade=full&&offer;
+      const label=slot<0?'Reserve':'Ready '+(slot+1)+(slot===p.selected?' · Equipped':'');
+      return row(w,label,act(trade?'yard-trade':'yard-scrap',(trade?'Replace':'Scrap')+' · +'+Progress.scrapValue(w)+' scrap','small-btn',i,p.guns.length===1));
+    }).join('');
+    titled(heading,'Scrap & draw',owners+status+draw+'<h3 class="subhead">Carried weapons · '+p.guns.length+'/4</h3>'+
+      '<p>Keep at least one weapon. Rarer and upgraded weapons yield more scrap. You keep installed chips.</p>'+
+      '<div class="entry-list">'+items+'</div><div class="panel-actions">'+act('back','Return to refit')+'</div>');
   }
   function forge(g){
     const {pilot,tier,selected,result}=ui.forge,p=g.players[pilot];
@@ -427,7 +468,7 @@
   }
   function junction(g){
     const p=g.player;const cost=Progress.repairCost?.(g)??12;
-    const body=vista(g.mapId)+'<p>'+escape(g.encounter||World.maps[g.mapId].name)+' secured. Refit your equipment before the next engagement.</p><div class="metrics">'+metric('HULL',Math.ceil(p.hp)+' / '+p.maxHp)+metric('SCRAP',p.scrap)+metric('LEVEL',p.level)+'</div><div class="panel-actions">'+act('next','Continue →','primary')+act('inventory','Refit equipment')+act('forge','Weapon forge')+act('repair','Repair +30 hull · '+cost+' scrap','secondary','',p.hp>=p.maxHp||p.scrap<cost)+'</div>';
+    const body=vista(g.mapId)+'<p>'+escape(g.encounter||World.maps[g.mapId].name)+' secured. Refit your equipment before the next engagement.</p><div class="metrics">'+metric('HULL',Math.ceil(p.hp)+' / '+p.maxHp)+metric('SCRAP',p.scrap)+metric('LEVEL',p.level)+'</div><div class="panel-actions">'+act('next','Continue →','primary')+act('inventory','Refit equipment')+salvageButton(g)+act('forge','Weapon forge')+act('repair','Repair +30 hull · '+cost+' scrap','secondary','',p.hp>=p.maxHp||p.scrap<cost)+'</div>';
     const owner=g.players?.length>1?'PLAYER '+((g.rewardOwner||0)+1)+'  /  ':'';
     titled(owner+'GATE '+String(g.stage).padStart(2,'0')+'  /  SAFE JUNCTION','Field refit',body+checkpointExit(g),{close:false});
   }
@@ -442,7 +483,7 @@
         '<p>'+escape(route.threat||route.desc)+'</p><span class="card-action">Enter sector →</span></button>';
     }).join('');
     const unlock=g.stage===5&&g.expeditionMode!=='endless';
-    const body='<p>'+(unlock?'Endless expeditions are now available in the launch bay. ':'')+'Keep your loadout and choose the next gate, or extract here.</p>'+(options?'<div class="card-grid">'+options+'</div>':'')+'<div class="panel-actions">'+act('inventory','Refit equipment')+act('forge','Weapon forge')+act('extract','Extract and bank','secondary')+'</div>';
+    const body='<p>'+(unlock?'Endless expeditions are now available in the launch bay. ':'')+'Keep your loadout and choose the next gate, or extract here.</p>'+(options?'<div class="card-grid">'+options+'</div>':'')+'<div class="panel-actions">'+act('inventory','Refit equipment')+salvageButton(g)+act('forge','Weapon forge')+act('extract','Extract and bank','secondary')+'</div>';
     titled('GATE '+String(g.stage).padStart(2,'0')+'  /  BEACON',unlock?'Aperture cleared':'Choose a destination',body+checkpointExit(g),{close:false});
   }
   function checkpointExit(g){
@@ -504,6 +545,10 @@
     else if(screen==='pause')pause(g);
     else if(screen==='inventory'){if(previous!=='inventory'){ui.inventory='gun';ui.reforge=null}inventory(g)}
     else if(screen==='draft'){ui.replacing=null;draft(g)}
+    else if(screen==='salvager'){
+      if(previous!=='salvager')ui.salvager={pilot:Math.max(0,g.players.findIndex(p=>p.weaponOffer))};
+      salvager(g);
+    }
     else if(screen==='forge'){
       if(previous!=='forge')ui.forge={pilot:0,tier:'Mythic',selected:[],result:null};
       if(data.forged)Object.assign(ui.forge,{selected:[],result:data.forged});
@@ -608,6 +653,7 @@
   function back(){
     const screen=ui.screen,g=ui.g;
     if(heroMenus.goBack())return;
+    if(screen==='salvager'&&ui.salvager.confirm){ui.salvager.confirm=null;return salvager(g);}
     if(screen==='boss-intel'){
       show(ui.parent==='pause'?'pause':'guide',g);
       byId('panel').querySelector('[data-op="boss-intel"][data-value="'+ui.bossId+'"]')?.focus();
@@ -649,6 +695,21 @@
       case 'repair':return Game.repair();
       case 'extract':return Game.extract();
       case 'route':return Game.route(Number(v));
+      case 'salvager':return Game.open('salvager');
+      case 'yard-pilot':ui.salvager={pilot:Number(v)};return salvager(g);
+      case 'yard-cancel':ui.salvager.confirm=null;return salvager(g);
+      case 'yard-scrap':case 'yard-trade':
+        ui.salvager.confirm={action:op==='yard-trade'?'accept':'scrap',index:Number(v)};
+        return salvager(g);
+      case 'yard-draw':case 'yard-decline':case 'yard-accept':case 'yard-confirm':{
+        const s=ui.salvager,q=g.players[s.pilot];
+        const {action,index}=op==='yard-confirm'?s.confirm:{action:op.slice(5)};
+        const sold=q.guns[index],gain=sold?'Recovered '+Progress.scrapValue(sold)+' scrap. ':'';
+        s.confirm=null;
+        s.notice=gain+(action==='accept'?'Added '+gunName(q.weaponOffer)+'.':action==='decline'?'Offer declined.':'');
+        if(!Game.exchange(s.pilot,action,index)){s.notice='Exchange unavailable.';salvager(g);}
+        return;
+      }
       case 'forge':return Game.open('forge');
       case 'forge-pilot':Object.assign(ui.forge,{pilot:Number(v),selected:[],result:null});return forge(g);
       case 'forge-tier':Object.assign(ui.forge,{tier:v,selected:[]});return forge(g);

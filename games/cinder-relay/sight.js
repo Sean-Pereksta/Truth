@@ -21,10 +21,12 @@
       cache.set(lab,s);
     }
     const open=!!lab.door?.open,sealed=!!lab.sealClosed;
-    if(s.doorOpen!==open||s.sealClosed!==sealed){
+    if(s.doorOpen!==open||s.sealClosed!==sealed||s.lockdown!==lab.lockdown){
+      s.lockdown=lab.lockdown;
       for(let i=0;i<s.opaque.length;i++)s.opaque[i]=lab.cells[i]?0:1;
       if(!open)for(const cell of lab.door?.cells||[])s.opaque[cell.cy*s.cols+cell.cx]=1;
       if(sealed)for(const cell of lab.sealCells||[])s.opaque[cell.cy*s.cols+cell.cx]=1;
+      if(lab.lockdown)for(const i of lab.lockdown.blocked)s.opaque[i]=1;
       // Long straight walls need rays only at bends, ends, and diagonal joins.
       s.cornerRows=Array.from({length:s.rows+1},()=>[]);
       for(let y=0;y<=s.rows;y++)for(let x=0;x<=s.cols;x++){
@@ -287,7 +289,7 @@
         ctx.strokeText(label,x,cy);ctx.fillText(label,x,cy);
       });
     }
-    if(known(lab.key)&&!lab.key.taken){
+    if(!lab.access&&known(lab.key)&&!lab.key.taken){
       const x=mapX(lab.key),y=mapY(lab.key);
       ctx.strokeStyle='#ffd47b';ctx.lineWidth=2.5;ctx.beginPath();
       ctx.arc(x-3,y-2,3,0,tau);ctx.moveTo(x-1,y);ctx.lineTo(x+5,y+6);
@@ -339,6 +341,21 @@
       }
       ctx.restore();
     }
+    const access=m.lab.access;
+    if(access){
+      const next=access.marks.find(mark=>!mark.done);
+      for(const mark of access.marks){
+        if(mark.done||!known(mark))continue;
+        const x=mapX(mark),y=mapY(mark);
+        ctx.save();ctx.fillStyle=access.kind!=='bells'||mark===next?'#ffcf76':'#b4a4c6';
+        ctx.beginPath();ctx.arc(x,y,large?7:2.4,0,tau);ctx.fill();
+        if(large){
+          ctx.fillStyle='#161623';ctx.textAlign='center';ctx.font='bold 11px monospace';
+          ctx.fillText(access.kind==='bells'?String(mark.number):access.kind==='wards'?'W':'!',x,y+4);
+        }
+        ctx.restore();
+      }
+    }
     for(const node of m.nodes||[])if(!node.done)symbol(node,'node');
     if(m.side&&m.side.state!=='claimed')symbol(m.side,'cache');
     if(m.lab.bossEntry&&!m.lab.bossDefeated)symbol(m.lab.bossEntry,'boss');
@@ -367,7 +384,7 @@
     ctx.drawImage(s.survey,left,top,s.width*scale,s.height*scale);
     surveyObjectives(ctx,g,mapX,mapY,known,box.labels);
     if(box.labels){chartDetails(ctx,g,scale,mapX,mapY,known);ctx.restore();return;}
-    if(known(lab.key)&&!lab.key.taken){
+    if(!lab.access&&known(lab.key)&&!lab.key.taken){
       const kx=mapX(lab.key),ky=mapY(lab.key);
       ctx.fillStyle='#ffcd73';ctx.fillRect(kx-2,ky-2,3,3);ctx.fillRect(kx,ky,4,1);ctx.fillRect(kx+2,ky,1,3);
     }

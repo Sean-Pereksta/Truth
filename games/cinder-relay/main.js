@@ -176,7 +176,7 @@
   }
   function showBase(screen,data) { screens.length=0; setScreen(screen,data); }
   function open(screen) {
-    if(screen==='forge'){
+    if(screen==='forge'||screen==='salvager'){
       if(g.screen!=='junction'&&g.screen!=='routes')return;
       screens.push(g.screen);setScreen(screen);return;
     }
@@ -248,7 +248,8 @@
     if(initial)saveAt('entry',entrySeed);
     // Chamber checkpoints keep their original geometry when resuming a mapped floor.
     const savedGeneration=savedLab?.labState?.generation;
-    World.build(g,{legacy:!!savedLab&&(!savedGeneration||savedGeneration===1),originalBossVault:savedGeneration===2});g.roomDone=false;
+    World.build(g,{legacy:!!savedLab&&(!savedGeneration||savedGeneration===1),
+      originalBossVault:savedGeneration===2,savedLayout:savedLab?.labState?.layoutId});g.roomDone=false;
     g.player.a=Number.isFinite(g.player.a)?g.player.a:0;
     aimVector={x:Math.cos(g.player.a),y:Math.sin(g.player.a)};
     if(g.coopLayout==='dual-pad')aiming='pad';
@@ -484,6 +485,14 @@
     const base=screens[0]||g.screen;
     if(base==='junction'||base==='routes') saveAt(base);
     UI.show(g.screen,g,data);UI.hud(g);
+  }
+  function exchange(owner,action,index) {
+    const pilot=g.players[owner];
+    if(g.screen!=='salvager'||!['junction','routes'].includes(screens[0])||
+      !Number.isInteger(owner)||!pilot||!Progress.exchange(forPilot(pilot),action,index))return false;
+    g.sound('equip');
+    refreshSafe();
+    return true;
   }
   function forge(owner,tier,indices) {
     const base=screens[0],pilot=g.players[owner];
@@ -1078,7 +1087,7 @@
     if(refresh)refreshSafe();return result;
   }
   window.Game={
-    state:g,start,startExpedition,saveHero,declineGun,forge,forgeRecipes,usesController:(index=0)=>CrewInput.usesController(g,index),
+    state:g,start,startExpedition,saveHero,declineGun,exchange,forge,forgeRecipes,usesController:(index=0)=>CrewInput.usesController(g,index),
     startCoop:(kit,contract,layout,mode)=>start(kit,contract,layout,mode),inspectPilot,resumeSave,action,choose,reroll,salvage,resume:back,next,extract,route,home,open,back,refit,repair,buyKit,setSetting,
     restart:()=>g.players.some(p=>p.heroId)||g.startGate>1||g.startRegion!=='auto'||g.difficulty!=='standard'?
       startExpedition({contract:g.contract,layout:g.coopLayout,mode:g.expeditionMode,difficulty:g.difficulty,startGate:g.startGate,startRegion:g.startRegion,pilots:g.players.map(p=>({heroId:p.heroId,roleId:p.kitId}))}):

@@ -45,6 +45,11 @@
     forge:{base:'#302629',floor:['#443c3b','#483f3b','#403937'],joint:'#342f30',rim:'#78675a',wall:'#443739',trim:'#c48350',lamp:'#ffbf77',shade:'#2a2027',material:'furnace'},
     signal:{base:'#222736',floor:['#383c50','#3b4051','#353a4b'],joint:'#2a3041',rim:'#677186',wall:'#303449',trim:'#a49bc0',lamp:'#d7d5ff',shade:'#1f2333',material:'lens'}
   };
+  const nightSkins={
+    bone:{...skins.forge,shade:'#16111b',wall:'#443039',floor:['#352b32','#392d35','#332a30'],joint:'#281e26',rim:'#876a68',trim:'#c28c75',lamp:'#ff9769'},
+    web:{...skins.flora,shade:'#100f20',wall:'#352941',floor:['#302c41','#332d45','#312b3d'],joint:'#242034',rim:'#746282',trim:'#b693c7',lamp:'#f894da'},
+    tide:{...skins.dock,shade:'#071923',wall:'#213846',floor:['#243945','#233643','#223841'],joint:'#1c303b',rim:'#517382',trim:'#75aaa4',lamp:'#8efae4'}
+  };
   const routeskins=[skins.dock,skins.flora,skins.forge,skins.signal,
     {...skins.signal,floor:['#34444d','#374851','#32424c'],rim:'#748a8c',trim:'#b4a277',lamp:'#e2d1a2',shade:'#1c2b34'},
     {...skins.dock,floor:['#29434a','#2c464c','#294249'],rim:'#638c8a',trim:'#80a99f',lamp:'#a5e0d2',shade:'#142c34'},
@@ -66,8 +71,8 @@
     const plan=legacy?plans[oldLayout]:LevelTopology.make(g,options);
     const route=g.mapId||0,{rows,cols}=plan,cells=new Uint8Array(rows*cols);
     const materials=['dock','flora','forge','signal','signal','dock','flora','forge','signal','dock','forge'];
-    const style=legacy?null:window.RegionTerrain?.labStyle?.(route);
-    const theme=style?.theme||(legacy?skins[materials[g.mapId]||'dock']:routeskins[route]||skins.dock);
+    const style=legacy||plan.horror?null:window.RegionTerrain?.labStyle?.(route);
+    const theme=nightSkins[plan.horror]||style?.theme||(legacy?skins[materials[g.mapId]||'dock']:routeskins[route]||skins.dock);
     const id=style?.layout??(legacy?oldLayout:[0,1,3,2,2,1,1,3,2,0,3][route]??0);
     const rooms=plan.rooms.map(([id,name,x,y,w,h,ambush])=>{
       for(let j=0;j<h;j++)for(let i=0;i<w;i++){
@@ -107,6 +112,8 @@
     lab.taskAnchors=['hall','gallery','loop'].map(id=>rooms.find(r=>r.id===id)).filter(Boolean)
       .map(r=>({...r.center,roomId:r.id}));
     for(const r of rooms)r.vents=r.vents.filter(p=>!blocked(lab,p.x,p.y,22));
+    lab.horror=plan.horror||null;
+    if(plan.access)lab.access=makeAccess(lab,plan.access);
     return lab;
   }
   function solid(lab,cx,cy){
@@ -116,7 +123,7 @@
       if(cx>=s.left&&cx<=s.right&&cy>=s.top&&cy<=s.bottom)return true;
     }
     const i=cy*lab.cols+cx;
-    return !lab.cells[i]||(!lab.door.open&&!!lab.doorTiles[i]);
+    return !lab.cells[i]||(!lab.door.open&&!!lab.doorTiles[i])||!!lab.lockdown?.blocked.has(i);
   }
   function blocked(lab,x,y,r=0){
     if(r<=0)return solid(lab,Math.floor(x/tile),Math.floor(y/tile));
@@ -214,8 +221,50 @@
     return best;
   }
   function emit(lab,kind,text){lab.event={serial:++lab.serial,kind,text};return text;}
+  function makeAccess(lab,kind){
+    const fights=lab.rooms.filter(r=>r.ambush&&r.id!=='exit');
+    const ids=kind==='sweep'?fights.map(r=>r.id):kind==='bells'?['loop','key','gallery']:['hall',fights[1]?.id||'key'];
+    const marks=ids.map((id,i)=>{
+      const room=lab.rooms.find(r=>r.id===id);
+      // Keep the floor mechanism away from mission consoles at room centers.
+      const p=[[-72,0],[72,0],[0,72],[0,-72],[0,0]].map(([x,y])=>({x:room.center.x+x,y:room.center.y+y}))
+        .find(p=>!blocked(lab,p.x,p.y,40));
+      return {...p,id,name:room.name,number:i+1,charge:0,done:false};
+    });
+    return {kind,marks};
+  }
+  const remaining=lab=>lab.access.marks.filter(m=>!m.done);
+  function accessStatus(lab){
+    const {kind,marks}=lab.access,pending=remaining(lab),next=pending[0];
+    if(!next)return 'Seal broken';
+    const count=(marks.length-pending.length)+'/'+marks.length;
+    if(kind==='sweep')return 'Clear '+next.name+' ('+count+')';
+    if(kind==='bells')return 'Touch bell '+next.number+' in '+next.name+' ('+count+')';
+    return 'Hold ward in '+next.name+' · '+Math.floor(next.charge*100)+'% ('+count+')';
+  }
+  function advanceAccess(lab,pilots,dt){
+    const {kind}=lab.access;
+    for(const m of remaining(lab)){
+      const near=pilots.some(p=>p&&p.hp>0&&Math.hypot(p.x-m.x,p.y-m.y)<46&&clearLine(lab,p,m));
+      if(kind==='sweep')m.done=lab.rooms.find(r=>r.id===m.id).state==='clear';
+      else if(kind==='wards'){
+        // Both pilots can work independently. Progress holds when dodging.
+        if(near)m.charge=Math.min(1,m.charge+dt/4);
+        m.done=m.charge>=1-1e-8;
+      }else m.done=near;
+      if(m.done){
+        m.charge=1;
+        if(!remaining(lab).length){
+          lab.door.open=true;lab.nav.clear();
+          emit(lab,'unlock','Seal broken · passage open');
+        }else emit(lab,'key',accessStatus(lab));
+      }
+      if(kind==='bells')break;
+    }
+  }
   function interact(lab,p){
     if(!p||p.hp===0)return '';
+    if(lab.access)return lab.door.open?'':accessStatus(lab);
     if(!lab.key.taken&&Math.hypot(p.x-lab.key.x,p.y-lab.key.y)<43&&clearLine(lab,p,lab.key)){
       lab.key.taken=true;return emit(lab,'key','Access key acquired');
     }
@@ -230,11 +279,12 @@
     }
     return '';
   }
-  function step(lab,pilots,allowStart=true){
+  function step(lab,pilots,allowStart=true,dt=0){
     let trigger=null;
+    if(lab.access&&!lab.door.open)advanceAccess(lab,pilots,dt);
     for(const p of pilots){
       if(!p||p.hp===0)continue;
-      interact(lab,p);
+      if(!lab.access)interact(lab,p);
       const room=roomAt(lab,p.x,p.y);
       if(!room)continue;
       room.visited=true;
@@ -244,12 +294,16 @@
   }
   function snapshot(lab){
     return {generation:lab.generation,layoutId:lab.layoutId,key:lab.key.taken,door:lab.door.open,seen:lab.rooms.filter(r=>r.visited).map(r=>r.id),
+      access:lab.access?.marks.map(m=>m.done?1:m.charge),
       cleared:lab.rooms.filter(r=>r.state==='clear').map(r=>r.id)};
   }
   function restore(lab,state){
     if(!state)return;
     if(state.layoutId&&state.layoutId!==lab.layoutId)return;
     lab.key.taken=!!state.key;lab.door.open=!!state.door;lab.nav.clear();
+    lab.access?.marks.forEach((m,i)=>{
+      m.charge=lab.door.open?1:Math.max(0,Math.min(1,+state.access?.[i]||0));m.done=m.charge===1;
+    });
     for(const r of lab.rooms){
       r.visited=!!state.seen?.includes(r.id);r.state=state.cleared?.includes(r.id)?'clear':'idle';
     }
@@ -258,14 +312,16 @@
     const active=lab.rooms.find(r=>r.state==='active');
     if(active)return active.center;
     if(lab.intro&&lab.firstRoom?.state==='idle')return lab.firstRoom.center;
-    if(!lab.key.taken)return lab.key;
+    if(lab.access&&!lab.door.open)return remaining(lab)[0];
+    if(!lab.access&&!lab.key.taken)return lab.key;
     if(!lab.door.open)return lab.door;
     const room=lab.rooms.find(r=>r.ambush&&r.state!=='clear');
     return room?room.center:lab.missionTarget||(lab.bossRoom&&!lab.bossDefeated?lab.bossEntry:lab.gate);
   }
   function goal(lab){
     if(lab.intro&&lab.firstRoom?.state==='idle')return 'Enter the '+lab.firstRoom.name.toLowerCase();
-    if(!lab.key.taken)return 'Find the amber access key';
+    if(lab.access&&!lab.door.open)return accessStatus(lab);
+    if(!lab.access&&!lab.key.taken)return 'Find the amber access key';
     if(!lab.door.open)return 'Unlock the amber bulkhead';
     const room=lab.rooms.find(r=>r.ambush&&r.state!=='clear');
     if(room)return 'Sweep the '+room.name.toLowerCase();
@@ -698,6 +754,69 @@
       else optic(c,x+w/2,y+h/2,Math.min(w,h)*.40,p,cy*.1);
     }
   }
+  // Pressed into the deck, these motifs stay below enemies, mission markers
+  // and the sight mask. Only the moving highlights are painted each frame.
+  function hauntedDeck(c,lab,r,index){
+    const p=lab.theme;
+    c.save();c.translate(r.center.x,r.center.y);
+    for(const side of [-1,1]){
+      c.save();c.translate(side*(r.w/2-50),28-r.h/2);c.scale(-side,1);
+      if(lab.horror==='bone'){
+        // Rib vaults and hanging death masks.
+        for(let j=0;j<7;j++){
+          const y=18+j*13,w=24+Math.sin(j*.5)*21;
+          const rib=[[0,y],[w*.65,y+4],[w,y+16],[w-5,y+28]];
+          stroke(c,rib,9,p.shade);stroke(c,rib,5,'#795a55');stroke(c,rib.slice(0,2),2,'#ba8c6c');
+          rect(c,-5,y,10,11,'#98736a');rect(c,-4,y,8,2,'#c99271');
+        }
+        ellipse(c,0,0,23,20,p.shade);ellipse(c,0,-2,19,16,'#ba9581');
+        plate(c,-12,1,24,18,5,'#967263');
+        for(const s of [-1,1])ellipse(c,8*s,1,6,6,p.shade);
+        polygon(c,[[0,6],[-3,11],[3,11]],p.shade);
+        for(let j=-8;j<=8;j+=4)rect(c,j,14,2,7,p.shade);
+      }else if(lab.horror==='web'){
+        // Sagging strands span the corner and suspend a wrapped silhouette.
+        const rays=[[-32,102],[10,121],[59,107],[98,62],[128,11],[95,-21]];
+        for(const end of rays)stroke(c,[[0,0],end],2,p.rim);
+        for(const k of [.24,.5,.79,1])for(let j=1;j<rays.length;j++){
+          const [x,y]=rays[j-1],[u,v]=rays[j];
+          stroke(c,[[x*k,y*k],[(x+u)*k*.45,(y+v)*k*.46+6],[u*k,v*k]],1.5,'#b39cb778');
+        }
+        stroke(c,[[0,-24],[0,8]],4,p.trim);
+        ellipse(c,0,26,16,32,p.shade);ellipse(c,0,26,13,28,p.rim);
+        for(let j=0;j<6;j++)stroke(c,[[-11,15+j*5],[11,23+j*5]],3,j%2?p.wall:p.trim);
+      }else{
+        // Slatted drains beneath brackish pools and a chain disappearing below.
+        ellipse(c,28,42,68,40,'#101e2acc');ellipse(c,29,41,54,26,'#101822');
+        for(let j=-4;j<=4;j++)rect(c,28+j*10,42-(22-j*j*.65),4,44-j*j*1.3,p.wall);
+        for(let j=0;j<7;j++){
+          const x=j*4,y=j*10-15,w=j%2?7:4;
+          ellipse(c,x,y,w,10,p.rim);ellipse(c,x,y,w-3,7,p.shade);
+        }
+        for(let j=0;j<12;j++){
+          const n=hash(index,j,lab.seed);rect(c,(n%89)-12,26+n%43,5+n%13,1,p.trim+'77');
+        }
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+  function haunt(c,lab,r,t){
+    for(const side of [-1,1]){
+      const x=r.center.x+side*(r.w/2-50),y=r.y+28;
+      if(lab.horror==='tide'){
+        const phase=(t*.36+r.x*.007)%1;
+        c.save();c.globalAlpha=.55*(1-phase);c.strokeStyle=lab.theme.lamp;c.lineWidth=1.5;
+        c.beginPath();c.ellipse(x-side*24,y+46,6+phase*48,2+phase*14,0,0,Math.PI*2);c.stroke();c.restore();
+      }else{
+        const bone=lab.horror==='bone',blink=Math.sin(t*.9+x*.13)<-.975;
+        if(blink)continue;
+        const glow=lab.theme.lamp;
+        haze(c,x,y+3,24+Math.sin(t*4+x)*4,glow);
+        for(const s of [-1,1])rect(c,x+s*(bone?8:4)-2,y+(bone?0:6),4,3,glow);
+      }
+    }
+  }
   function bake(lab){
     const c0=document.createElement('canvas');
     // Native pixel art is doubled on the 960×540 game surface.
@@ -728,6 +847,7 @@
     }
     lab.rooms.forEach((r,i)=>{
       if(!regional?.labRoom?.(c,lab,r,i))roomArt(c,lab,r,i);
+      if(lab.horror)hauntedDeck(c,lab,r,i);
     });
     for(let j=0;j<lab.rows;j++)for(let i=0;i<lab.cols;i++)if(!floor(i,j)){
       const near=[floor(i,j-1),floor(i+1,j),floor(i,j+1),floor(i-1,j)];
@@ -765,12 +885,14 @@
       const r=lab.rooms[i],x=r.x+r.w/2,y=r.y+10;
       if(v&&(x<v.x-110||x>v.x+v.sw/v.zoom+110||y<v.y-8||y>v.y+v.sh/v.zoom+8))continue;
       const phase=Math.floor((g.time||0)*1.5+i)%4;
+      if(lab.horror)haunt(c,lab,r,g.time||0);
       for(const side of [-1,1]){
         const xx=x+side*92;
         rect(c,xx-10,y-3,20,7,lab.theme.shade);
         for(let j=0;j<4;j++)rect(c,xx-8+j*4,y-1,3,3,j===phase?lab.theme.lamp:lab.theme.rim);
       }
     }
+    Lockdown.draw(c,lab,g.time||0);
     // The bulkhead is part of the solid deck. Sight reveals the face a beam
     // stops against; enemy and collectible sprites use the tighter actor mask.
     doorArt(c,lab.door,g.time||0);
@@ -816,9 +938,38 @@
     }
     c.restore();
   }
+  function accessArt(c,lab,t){
+    const {kind,marks}=lab.access,next=marks.find(m=>!m.done);
+    for(const m of marks){
+      const enabled=kind!=='bells'||m===next;
+      const color=m.done?'#80dfbc':enabled?'#ffd886':'#82788b';
+      c.save();c.translate(m.x,m.y);
+      if(enabled&&!m.done)haze(c,0,0,48+5*Math.sin(t*3),color);
+      if(kind==='wards'){
+        c.lineWidth=3;c.strokeStyle=color;c.beginPath();c.arc(0,0,46,0,Math.PI*2);c.stroke();
+        c.lineWidth=6;c.strokeStyle='#84ffda';c.beginPath();c.arc(0,0,39,-Math.PI/2,m.charge*2*Math.PI-Math.PI/2);c.stroke();
+        for(let j=0;j<8;j++){c.rotate(Math.PI/4);rect(c,-2,-50,4,7,color);}
+        polygon(c,[[0,-19],[14,0],[0,19],[-14,0]],color);
+        polygon(c,[[0,-10],[7,0],[0,10],[-7,0]],'#382e42');
+      }else if(kind==='bells'){
+        ellipse(c,0,13,21,9,'#111622');ellipse(c,0,10,5,5,color);
+        polygon(c,[[-18,8],[-11,0],[-9,-13],[0,-19],[9,-13],[11,0],[18,8]],color);
+        rect(c,-17,5,34,2,'#63424b');rect(c,-3,-22,6,5,color);
+      }else{
+        for(const x of [-10,0,10])stroke(c,[[x-5,-7],[x,6],[x+5,-7]],3,color);
+      }
+      if(!m.done){
+        const label=kind==='bells'?'BELL '+m.number:kind==='wards'?'HOLD '+Math.floor(m.charge*100)+'%':'CLEAR';
+        c.font='bold 13px monospace';c.textAlign='center';c.lineWidth=4;c.strokeStyle='#10131c';c.fillStyle=color;
+        const y=kind==='wards'?-56:-30;c.strokeText(label,0,y);c.fillText(label,0,y);
+      }
+      c.restore();
+    }
+  }
   function drawObjects(c,g){
     const lab=g.map.lab;
-    if(!lab.key.taken)keyArt(c,lab.key.x,lab.key.y,g.time||0);
+    if(lab.access)accessArt(c,lab,g.time||0);
+    else if(!lab.key.taken)keyArt(c,lab.key.x,lab.key.y,g.time||0);
     for(const r of lab.rooms)if(r.state==='active'){
       const intensity=(Math.sin((g.time||0)*3)+1)*.15+.28;
       c.save();c.globalAlpha=intensity;
@@ -827,5 +978,5 @@
     }
   }
   window.Labyrinth={create,preview,solid,blocked,clearLine,waypoint,roomAt,step,interact,goal,destination,bossReady,
-    snapshot,restore,draw,drawTerrain:draw,drawObjects};
+    accessStatus,snapshot,restore,draw,drawTerrain:draw,drawObjects};
 })();

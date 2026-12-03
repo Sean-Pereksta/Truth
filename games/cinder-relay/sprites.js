@@ -21,7 +21,10 @@
     ['#495d65','#9faea7','#ecebd2','#fd927e'], ['#695644','#a38056','#e1ba7d','#ffe29a'],
     ['#365d60','#588b86','#a1cdc0','#ffcf76'], ['#4d4369','#756590','#b29ac8','#e4bdff'],
     ['#573e52','#946978','#d2a0a3','#ff9878'], ['#594f43','#947657','#cbaa7e','#d4ef95'],
-    ['#3f5369','#63829b','#abc3cd','#ffc57a'], ['#3e655f','#769a8a','#c0d7bc','#aef1df']
+    ['#3f5369','#63829b','#abc3cd','#ffc57a'], ['#3e655f','#769a8a','#c0d7bc','#aef1df'],
+    null,null, // Cat and unicorn palettes are resolved by creature ID.
+    ['#54353b','#956357','#efdebc','#ff946e'], ['#352948','#68518a','#b795d5','#e2a4ff'],
+    ['#504234','#986540','#edb760','#ffcf69'], ['#274358','#428999','#c1eff2','#94f5ef']
   ];
   const creatureSuitColors = {
     catArmor: ['#412137','#70384b','#f59c57','#ff749f'],
@@ -103,7 +106,7 @@
     const [dark,mid,hi,light]=creatureSuitColors[creature]||suitColors[id]||suitColors[0];
     const {rect:r,line:l,oval:o,ell,limb,plate:p,poly,offset}=D;
     const step=walking?[0,2,0,-2][f]:0,bob=walking?(f%2):0;
-    const heavy=[2,3,7,9,13,15,17,18,19].includes(id), scout=[1,6,8,10,14,16].includes(id);
+    const heavy=[2,3,7,9,13,15,17,18,19,22,24].includes(id), scout=[1,6,8,10,14,16,23,25].includes(id);
     const shoulder=heavy?5:scout?2:3;
     const ceramic=id===0?'#e2dfc7':hi, trim=id===0?'#f29557':light;
     const lens=id===0?'#73e8db':light;
@@ -229,6 +232,31 @@
         prismBands.forEach((c,i)=>r(i-4,-3,1,3,c));
       }
       switch(id){
+        case 22: // Bone crown and overlapping ribs.
+          for(const side of [-1,1]){
+            p([[side*4,-16],[side*13,-23],[side*9,-14],[side*5,-12]],hi,light);
+            for(let i=0;i<3;i++)l(side*14,-7+i*4,side*4,-3+i*3,hi,2);
+          }
+          if(!back)for(let i=0;i<4;i++)r(i*2,-7,1,3,hi);
+          break;
+        case 23: // Veil, suspended eye and ragged pennants.
+          p([[-15,13],[-12,-9],[-6,-18],[1,-22],[9,-15],[-4,-14],[-9,6],[-12,3]],dark,hi);
+          o(-12,-10,4,4,INK);o(-12,-10,3,2,light);r(-12,-12,1,5,dark);
+          for(let i=0;i<3;i++)l(-14+i*3,2,-17+i*3+step,11+i*2,mid,2);
+          break;
+        case 24: // Bell hood and swinging bronze shoulder bells.
+          p([[-11,-13],[-6,-20],[0,-22],[7,-19],[11,-13]],mid,hi);r(-11,-15,22,2,light);
+          for(const x of [-13,12]){
+            p([[x-5,4],[x-3,-6],[x,-8],[x+3,-6],[x+5,4]],mid,hi);
+            r(x-4,2,9,2,light);r(x-1+step*.5,4,3,3,hi);
+          }break;
+        case 25: // Fan of glacial spines.
+          for(const side of [-1,1])for(let i=0;i<3;i++){
+            const x=side*(6+i*4);
+            p([[x-3,-8+i*3],[x+side*4,-24+i*5],[x+3,-7+i*3]],mid,hi);
+            l(x,-10+i*3,x+side*3,-20+i*5,light);
+          }
+          break;
         case 12: // Field Surgeon: ceramic trauma visor and an outsized white medical satchel.
           p([[-7,-16],[-4,-20],[2,-20],[6,-18],[9,-15],[7,-14],[-6,-14]],'#d2d4b9','#fff0d9');
           r(-2,-19,3,5,'#ce6458');r(-12,0,7,3,JOINT);
@@ -770,6 +798,54 @@
         r(-7,8,15,2,'#72829c');r(-5,10,10,1,c);break;
     }
   }
+  function unburied(D,id,f,wind){
+    const {rect:r,line:l,plate:p,ell,oval:o,limb}=D;
+    const bone=['#745b61','#bd9985','#f9e4ba'],veil=['#40253e','#733653','#be6082'];
+    const beat=[0,1,0,-1][f],light=wind?'#fff9d0':['#efb2ff','#ffe09e','#ff89b1','#efb581','#9effd2'][id-45];
+    function mask(x,y){
+      ell(x,y,5,5,bone);r(x-2,y+2,6,3,bone[1]);
+      for(const dx of [-2,2]){o(x+dx,y-1,1,1,INK);r(x+dx,y-1,1,1,light);}
+      for(const dx of [-1,1,3])r(x+dx,y+3,1,2,INK);
+      if(wind)r(x-3,y-1,7,1,light);
+    }
+    if(id===45){
+      const span=wind?18:14+beat*4;
+      for(const s of [-1,1]){
+        p([[0,1],[s*span,-13],[s*(span-2),0],[s*9,3],[s*12,11],[s*4,7]],'#684174',light);
+        o(s*8,-2,2,2,INK);r(s*8,-3,1,3,light);
+        l(s*3,-5,s*7,-10,light);
+      }
+      ell(0,3,4,8,veil);mask(0,-2);
+    }else if(id===46){
+      const swing=wind?0:beat*3;
+      o(0,-13,4,4,INK);o(0,-13,3,3,bone[1]);o(0,-13,1,1,INK);
+      p([[-8,-8],[0,-13],[8,-8],[10,4],[15,9],[-15,9],[-10,4]],'#895548',bone[2]);
+      for(const s of [-1,1])l(s*7,-5,s*9,5,bone[1],2);
+      o(0,8,13,3,INK);l(-11,6,11,6,light,2);
+      l(0,8,swing,12,bone[1],2);o(swing,12,3,3,INK);o(swing,12,2,2,light);
+      mask(0,-2);
+    }else if(id===47){
+      for(const s of [-1,1])for(let i=0;i<4;i++){
+        const stride=beat*(i%2?2:-2);
+        limb(0,0,s*(10+i),-11+i*5,s*(14+stride),-6+i*6,veil[1],bone[2],2);
+      }
+      ell(0,-4,7,8,veil);l(0,-11,0,-6,light,2);mask(1,4);
+      for(const s of [-1,1])l(1+s*3,6,1+s*2,11,light);
+    }else if(id===48){
+      for(const s of [-1,1]){
+        limb(s*6,6,s*8,10,s*9,15+s*beat,bone[0],bone[1],5);
+        limb(s*6,0,s*15,3,s*14,9-s*beat,veil[1],bone[2],5);
+      }
+      p([[-11,-10],[-5,-18],[5,-18],[11,-10],[7,12],[-7,12]],'#53323a',bone[2]);
+      for(const s of [-1,1])for(let i=0;i<3;i++)l(s*8,i*4,s*2,3+i*4,bone[1],2);
+      r(-1,-16,3,6,light);r(-3,-14,7,2,light);mask(1,-4);
+    }else{
+      for(const s of [-1,1])limb(0,1,s*5,2,s*(6+beat),6,veil[1],bone[1],2);
+      ell(0,1,5,5,veil);mask(1,0);
+      p([[-3,-5],[beat,-12],[1,-9],[3,-10],[3,-5]],'#43b998',light);
+      r(0,-8,2,4,light);
+    }
+  }
   function sprite(kind,id,f=0,wind=false,phase=1,back=false,walking=false,flash=false,exposed=false) {
     const key=[kind,id,f,+wind,phase,+back,+walking,+flash,+exposed].join('.');
     if(cache.has(key))return cache.get(key);
@@ -782,7 +858,8 @@
     else if(id<24)orchard(D,id-12,f,wind);
     else if(id<36)relay(D,id-24,f,wind);
     else if(id<39)fodder(D,id,f,wind);
-    else regionFoe(D,id,f,wind);
+    else if(id<45)regionFoe(D,id,f,wind);
+    else unburied(D,id,f,wind);
     if(flash){const c2=c.getContext('2d');c2.globalCompositeOperation='source-atop';c2.fillStyle='rgba(255,237,190,0.55)';c2.fillRect(0,0,c.width,c.height);c2.globalCompositeOperation='source-over';}
     cache.set(key,c);return c;
   }
@@ -846,7 +923,7 @@
     const creature=creatureSuit(suit),palette=creatureSuitColors[creature]||suitColors[suit];
     const frame=p.moving?Math.floor(p.walkCycle||0)%4:0;
     const img=sprite('suit',suit,frame,false,1,back,p.moving,!!(p.flash>.03));
-    const color=creature?palette?.[3]:keyColor[suit]||keyColor[0],item=p.guns?.[p.ready?.[p.selected??0]??0];
+    const color=creature?palette?.[3]:keyColor[suit]||palette?.[3]||keyColor[0],item=p.guns?.[p.ready?.[p.selected??0]??0];
     shadow(ctx,p.x,p.y+8,10,4);
     ctx.save();
     if(p.invuln>0&&p.dashTime<=0)ctx.globalAlpha*=.68+.32*Math.cos(t*45)**2;
@@ -868,15 +945,15 @@
   function enemy(ctx,e,t=0) {
     if(e.dead||e.hp<=0)return;
     const b=!!e.boss, id=e.id??0;
-    const fodder=!b&&id>=36&&id<39;
+    const fodder=!b&&((id>=36&&id<39)||id===49);
     const f=Math.floor(t*(b?4.5:fodder?12:id===40||id===42?9:6)+(e.serial||0))%4;
     const wind=e.windup>0,exposed=b&&(e.recover>.16||e.stagger>0);
     const img=sprite(b?'boss':'enemy',id,f,wind,b?e.phase||1:1,false,false,e.flash>.02,exposed);
     const mirror=Math.cos(e.a||0)<0;
-    const hover=b?(id===3||id===4||id===6):(id===19||(id>=24&&id<36)||id===38||id===40);
+    const hover=b?(id===3||id===4||id===6):(id===19||(id>=24&&id<36)||id===38||id===40||id===45||id===46);
     const y=e.y+(hover?Math.sin(t*3+(e.serial||0))*1.4-1:0);
     const scale=b?1.45:(e.elite?1.13:1.0);
-    const heavy=!b&&(id===41||id===44);
+    const heavy=!b&&(id===41||id===44||id===48);
     shadow(ctx,e.x,e.y+(b?13:fodder?5:7),b?25:heavy?15:fodder?7:id<12?11:9,b?7:3);
     ctx.save();
     if(e.arrive>0)ctx.globalAlpha*=Math.max(.48,1-e.arrive*.4);

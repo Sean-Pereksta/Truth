@@ -602,6 +602,7 @@
     return !!p&&p.x>=room.x+pad&&p.x<=room.x+room.w-pad&&p.y>=room.y+pad&&p.y<=room.y+room.h-pad;
   }
   function permitsRecall(g,dest){
+    if(g.map?.lab?.lockdown)return insideVault(g.map.lab.lockdown.room,dest,g.player.bodyR??g.player.r??10);
     return !g.map?.lab?.sealClosed||insideVault(g.map.bossRoom,dest,g.player.bodyR??g.player.r??10);
   }
   function build(g,options={}) {
@@ -631,6 +632,7 @@
       m.gate=m.lab.gate;m.blockers=[];m.totalWaves=m.lab.rooms.filter(r=>r.ambush).length;
       m.bossRoom=boss?m.lab.bossRoom:null;
       if(m.bossRoom)vaultThreshold(m.lab);
+      Lockdown.prepare(m.lab);
     }else if(!boss){
       const offset=(room%2)*52;
       m.posts=[[212+offset,206],[734-offset,321],[485,117],[479,424]].map(([x,y])=>({...freePoint(g,x,y,18),disabled:0}));
@@ -766,6 +768,11 @@
   ];
   function chooseFoe(g,index) {
     const m=g.map,roster=m.def.enemies;
+    if(m.lab?.horror&&index%3!==0){
+      const brood={bone:[48,46,49,45,49],web:[47,45,49,47,45],tide:[46,49,48,45,47]}[m.lab.horror];
+      return brood[(index+m.wave)%brood.length];
+    }
+    if(g.stage>1&&index%13===7)return 45+(m.id+m.wave+index)%5;
     if(g.stage===1&&!m.def.packStyle&&(m.id===0||!Number.isInteger(g.startRegion))){
       const candidates=openingPatrols[m.room]?.[m.wave-1];if(candidates)return candidates[index%candidates.length];
     }
@@ -806,19 +813,22 @@
     const middle=Math.ceil(count/2);
     for(let j=0;j<count;j++){
       const index=m.waveQueued+j;
-      const elite=m.room===2 && m.wave===m.totalWaves && index===0 && m.task!=="Hunt"
+      const seal=m.lab?.lockdown;
+      const elite=seal&&seal.round===seal.room.rounds&&index===0 || m.room===2 && m.wave===m.totalWaves && index===0 && m.task!=="Hunt"
         || g.stage>=20 && m.wave===2 && index===1;
       const offset=flank?j%2:surge?(j>=middle?2:0):(j%2)*2;
       const lane=(firstLane+offset)%4;
       const fodderShare=Math.min(6,2+Math.floor(g.stage/6));
       const rush=(m.packIndex%3===0&&j%3===0)||(index+m.packIndex)%10<fodderShare;
       const signature=(flank||surge)&&(elite||j===0);
-      const id=signature?m.def.enemies[elite?2:m.packIndex%2]:rush&&!elite?swarmType(m):chooseFoe(g,index);
+      const haunt=seal&&(elite||index%5===2);
+      const id=haunt?(elite?48:45+((seal.round+index+m.packIndex)%5)):signature?m.def.enemies[elite?2:m.packIndex%2]:rush&&!elite?swarmType(m):chooseFoe(g,index);
       const delay=surge?.76+j*.07+(j>=middle?.32:0):.72+j*(rush?.075:.12);
       queueFoe(g,id,delay,{elite},"",lane);
     }
     m.waveQueued+=count;m.packIndex++;
     m.packDelay=(g.stage===1&&m.room===0?1.34:Math.max(.52,1.45-g.stage*.066))*(m.challenge?.packDelay??1)*(surge?1.20:flank?.94:1);
+    if(m.lab?.lockdown)m.packDelay*=.76;
   }
   function resolveArrivals(g,dt,squad,live) {
     const m=g.map;
@@ -831,6 +841,7 @@
         const safe=spawnSpot(g,++m.serial,obj.opts.boss,obj.lane,obj,obj.room,radius);
         obj.x=safe.x;obj.y=safe.y;obj.remaining=obj.opts.boss?1.25:.72;continue;
       }
+      if(m.lab?.lockdown?.room===obj.room&&obj.room)obj.opts.chamber=obj.room;
       const e=g.spawn(obj.id,obj.x,obj.y,obj.opts);
       if(obj.room)e.chamberId=obj.room.id;
       live.push(e);
@@ -991,8 +1002,12 @@
     if(m.complete&&distance(pilot,m.gate)<64)return {title:m.room===3?"Open sector gate":"Enter transit gate",kind:"gate"};
     if(m.lab){
       const {key,door}=m.lab;
-      if(!key.taken&&distance(pilot,key)<44)return {title:"Collect access key",kind:"lab"};
-      if(!door.open&&distance(pilot,door)<58)return {title:key.taken?"Unlock bulkhead":"Bulkhead · access key required",kind:"lab"};
+      if(m.lab.access){
+        if(!door.open&&distance(pilot,door)<58)return {title:Labyrinth.accessStatus(m.lab),kind:"lab"};
+      }else{
+        if(!key.taken&&distance(pilot,key)<44)return {title:"Collect access key",kind:"lab"};
+        if(!door.open&&distance(pilot,door)<58)return {title:key.taken?"Unlock bulkhead":"Bulkhead · access key required",kind:"lab"};
+      }
     }
     const s=m.side;
     if(s && distance(pilot,s)<59){
@@ -1029,11 +1044,12 @@
   }
   function updateLab(g,dt,squad,live) {
     const m=g.map,lab=m.lab,event=lab.event?.serial;
-    const room=Labyrinth.step(lab,squad,!lab.activeRoom&&!m.complete);
+    if(lab.lockdown)Lockdown.rally(g);
+    const room=Labyrinth.step(lab,squad,!lab.activeRoom&&!m.complete,dt);
     labEvent(g,event);
     if(room){
       lab.activeRoom=room;room.state="active";beginWave(g);
-      g.toast?.(room.name+" · swarm inbound");g.sound("gate");
+      if(!Lockdown.start(g,room)){g.toast?.(room.name+" · swarm inbound");g.sound("gate");}
       if(m.route.modifier==="Sleeping Relays"&&!m.relayUsed){
         const pos=room.vents[0];m.modifierNode=Foes.objective(g,"portal",pos.x,pos.y,{hp:85,spawnId:24,goal:false});
         m.relayUsed=true;
@@ -1047,10 +1063,11 @@
     let remaining=0;
     if(active&&active!==m.bossRoom){
       remaining=m.waveSize-m.waveQueued;
-      for(const e of live)if(!e.sideGuard&&e.chamberId===active.id)remaining++;
+      for(const e of live)if((!e.sideGuard&&e.chamberId===active.id)||
+        (lab.lockdown&&Lockdown.inside(active,e)))remaining++;
       for(const a of m.arrivals)if(a.role!=="side"&&a.room===active)remaining++;
     }
-    if(active&&active!==m.bossRoom&&remaining===0){
+    if(active&&active!==m.bossRoom&&remaining===0&&Lockdown.finishWave(g)){
       const cleared=lab.activeRoom;cleared.state="clear";lab.activeRoom=null;m.waveStarted=false;
       if(m.modifierNode){m.modifierNode.life=0;m.modifierNode.hp=0;}
       g.toast?.(cleared.name+" secured");g.sound("reward");g.labSafe?.();
@@ -1068,9 +1085,10 @@
     lab.missionTarget=mission?(m.command?.hp>0?m.command:m.nodes.find(n=>!n.done))||null:null;
     if(lab.activeRoom&&lab.activeRoom===m.bossRoom)
       g.objective=m.bossEntity?"Defeat "+m.bossEntity.name:"Heavy contact inbound";
+    else if(lab.lockdown)g.objective=Lockdown.status(lab.lockdown,remaining||m.waveSize);
     else if(lab.activeRoom)g.objective=lab.activeRoom.name+" · Repel swarm ("+remaining+")";
     else if(m.side?.state==="fighting")g.objective="Secure the side cache";
-    else if(mission&&secure)g.objective=taskText(m);
+    else if(mission&&secure&&lab.door.open)g.objective=taskText(m);
     else if(m.bossRoom&&secure&&lab.door.open&&!lab.bossDefeated){
       const crew=pilots(g),down=crew.findIndex(p=>p.hp<=0);
       if(m.bossCountdown!=null)g.objective="Vault sealing · step back to cancel";

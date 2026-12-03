@@ -102,7 +102,10 @@
     const overclock=choices(v.overclock??'',['',...overclocks],'equipped overclock');
     const chips=array(v.chips??[],0,maxBytes,'spare chips').map(n=>choices(n,Combat.chips,'spare chip'));
     const skin=v.skin==null?null:catalogId(v.skin,Progress.suits,'armor appearance');
+    const offer=v.weaponOffer==null?null:readGun(v.weaponOffer,local);
+    if(offer&&(Combat.guns[offer.id].forgeTier||offer.chip||offer.upgradeLevel))invalid('pending weapon draw');
     return {kitId,level,xp,pendingLevels:integer(v.pendingLevels??0,0,level-1,'unspent level selections'),
+      ...(offer?{weaponOffer:offer}:{}),
       scrap:integer(v.scrap??0,0,maxInteger,'scrap'),guns,ready,selected,abilities,activeSlots,
       suits,suit,suitRolls,upgrades,keystones,keystoneSlots,overclocks,overclock,chips,skin,
       activeCaches:integer(v.activeCaches??0,0,maxInteger,'ability caches')};
@@ -180,6 +183,7 @@
     const b=hero.build,p=Progress.newPlayer(b.kitId);
     Object.assign(p,b,{heroId:id,heroName:hero.name,heroRevision:hero.revision});
     p.guns=b.guns.map(w=>Object.assign(Combat.makeGun(w.id),w));
+    if(b.weaponOffer)p.weaponOffer=Object.assign(Combat.makeGun(b.weaponOffer.id),b.weaponOffer);
     p.abilities=b.abilities.map(a=>Object.assign(Combat.makeAbility(a.id),a));
     Progress.recalc({player:p});
     p.hp=p.maxHp;p.shield=p.maxShield;

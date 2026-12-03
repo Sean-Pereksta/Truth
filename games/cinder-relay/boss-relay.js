@@ -183,4 +183,62 @@
       }
     }
   };
+  // Each final phase opens with a distinct score. All coordinates are frozen
+  // on the first beat and use the normal cancellable warning and damage paths.
+  const finales=[
+    ['Undertow','Cross the three shutters through their alternating openings.',({bar,s})=>{
+      for(let i=0;i<3;i++)bar(i*42,(i%2?-1:1)*s*44,1+i*.66);
+    }],
+    ['Funeral Bloom','Leave the heart, then slip between the six delayed petals.',({api,t,at})=>{
+      api.warnDisk(t,36,.97,.23,15);
+      for(let i=0;i<6;i++){
+        const a=i*TAU/6;
+        api.warnDisk(at(95*Math.cos(a),95*Math.sin(a)),23,1.55+i*.10,.27,13);
+      }
+      api.warnDisk(t,44,2.31,.22,16);
+    }],
+    ['Grave Stamp','Move off the stamping line before the two side presses fall.',({api,at})=>{
+      for(let i=0;i<4;i++)api.warnDisk(at(i*49,0),30,.96+i*.30,.28,16);
+      for(const side of [-1,1])api.warnLine(at(-70,side*65),at(173,side*65),2.23,.34,10,15);
+    }],
+    ['Dirge in Three','Step between the rotating spokes and leave their shared center.',({api,at,s})=>{
+      for(let i=0;i<3;i++){
+        const a=s*i*PI/3,x=147*Math.cos(a),y=147*Math.sin(a);
+        api.warnLine(at(-x,-y),at(x,y),1+i*.57,.28,7,15);
+      }
+    }],
+    ['Blind Iris','Leave the central mark and cut through the gap in each iris.',({api,t,at,s})=>{
+      api.warnDisk(t,29,.93,.19,14);
+      for(let i=0;i<2;i++){
+        const hub=at(51+i*43,s*(i?-61:61));
+        aimedGap(api,hub,t,14,4,139+i*19,1.34+i*.73,dart);
+      }
+    }],
+    ['Anvil Choir','Cross the first broken line, then dodge the paired diagonal volleys.',({api,t,at,s,bar})=>{
+      bar(0,45*s,.96);
+      for(const side of [-1,1]){
+        const origin=at(118,side*96);
+        api.volley(origin,api.angle(origin,t),5,1.1,155,side===s?1.47:2.11,iron);
+      }
+    }],
+    ['Last Molt','Move clear of the curved trail and watch for seeds from both wings.',({api,t,at,s})=>{
+      for(let i=0;i<5;i++)api.warnDisk(at(i*38,s*54*Math.sin(i*PI/4)),24,.94+i*.26,.26,14);
+      for(const side of [-1,1]){
+        const wing=at(64,side*130);
+        api.volley(wing,api.angle(wing,t),6,1.35,144,2.22,{...seed,curl:side*.35});
+      }
+    }]
+  ];
+  finales.forEach(([name,counter,play],id)=>{
+    const book=patterns[id];
+    if(!book)return;
+    const prior=book.cast,index=book.moves.length;
+    book.moves.push({name,counter,minPhase:3,finale:true,remote:true,tell:2.3,recovery:.64});
+    book.cast=function(i,g,e,t,api){
+      if(i!==index)return prior.call(this,i,g,e,t,api);
+      const axis=inward(t,e,api);
+      play({api,t,s:api.turn,at:(x,y)=>station(api,t,axis,x,y),
+        bar:(depth,gap,delay)=>gateBar(api,t,axis,depth,gap,delay)});
+    };
+  });
 })();

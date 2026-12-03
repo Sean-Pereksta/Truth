@@ -130,10 +130,30 @@
       nextBeat = now + .045; step = 0;
     }
     if (nextBeat < now - .2) nextBeat = now;
-    const eighth = boss ? .219-.012*(boss.phase||1) : live ? .258 : .36;
+    const sealed=live&&!!g.map?.lab?.lockdown;
+    const dread=live&&g.map?.lab?.horror&&!boss;
+    const eighth = boss ? .219-.012*(boss.phase||1) : sealed ? .205 : dread ? .33 : live ? .258 : .36;
     while (nextBeat < now + .12) {
       const at = nextBeat, beat = step % 16, root = roots[Math.floor(step/16) % roots.length] + [0,2,-2,5,0][((g.stage || 1)-1)%5];
-      if (g.settings.music > 0 && !document.hidden) {
+      if (g.settings.music > 0 && !document.hidden && dread) {
+        // Detuned drones and isolated, distant bell strikes leave space for attack cues.
+        if(beat===0||beat===8){
+          const low=hz(root);
+          tone(low,low*.986,eighth*10,'triangle',.15,score,at,.34);
+          tone(low*2.018,low*2,eighth*9,'sine',.09,score,at,.45);
+          hiss(410,eighth*7,.07,'lowpass',score,at);
+        }
+        if(beat===3||beat===13){
+          const bell=hz(root+(beat===3?37:30));
+          tone(bell,bell*.997,1.5,'sine',.057,score,at);
+          tone(bell*2.04,bell*2,.58,'sine',.021,score,at);
+        }
+        if(beat%(sealed?4:8)===0){
+          tone(94,35,.23,'sine',.28,score,at);
+          tone(74,38,.18,'sine',.18,score,at+.15);
+        }
+        if(sealed&&beat%4===2)hiss(1800,.09,.11,'bandpass',score,at);
+      } else if (g.settings.music > 0 && !document.hidden) {
         if (beat === 0 || beat === 8) {
           [0,7,14].forEach((n,i)=>tone(hz(root+n+12),hz(root+n+12)*.997,eighth*7,'sine',.055-i*.008,score,at,.19));
         }

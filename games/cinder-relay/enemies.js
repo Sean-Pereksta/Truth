@@ -105,7 +105,12 @@
     ['Facet Bailiff','guardwalk','facetgate',94,17,46,128,4.8,'Advances behind a frontal plate. Break either crystal stake to collapse its cutoff beam.'],
     ['Sluice Eel','slither','sluicelunge',42,11,109,47,2.68,'Weaves down corridors, pauses to show a straight channel, then surges through it.'],
     ['Bilge Bellows','recoil','pressure',68,15,65,145,4.6,'Backpedals after priming two expanding pressure waves. Duck behind a wall or run past their outer edge.'],
-    ['Valveback Hauler','crank','ventline',103,17,53,144,4.7,'Advances in pumping strides. It pins three staggered steam vents down the lane it marked.']
+    ['Valveback Hauler','crank','ventline',103,17,53,144,4.7,'Advances in pumping strides. It pins three staggered steam vents down the lane it marked.'],
+    ['Coffin Moth','flank','swoop',38,11,99,78,3.1,'Dives along the marked line, then scatters dust backward. Dodge sideways and stay off its wake.'],
+    ['Ossuary Bell','orbit','knell',65,14,53,164,4.6,'A toll marks your feet. Four more strikes spread out in a cross. Escape diagonally between the marks.'],
+    ['Veil Widow','retreat','loom',46,12,73,184,4.3,'Threads two crossing lines through your last position. The second strand burns after the first.'],
+    ['Pallbearer','advance','procession',117,17,43,125,4.5,'Heavy paired volleys leave the middle open. A faster final bolt closes that lane.'],
+    ['Candle Wretch','pack','wick',14,7,136,15,1.85,'Leaves a small burning footprint as it lunges. Sidestep the bite and keep moving.']
   ];
   const alternateAttacks = {
     0:{id:'crossfire',wind:.75,desc:'Crossfire sends two staggered bursts down separate escape lanes.'},
@@ -115,7 +120,9 @@
     43:{id:'backwash',wind:.75,desc:'Backwash sends five curling shots in a broad fan.'}
   };
   const defs = profiles.map(([name,move,attack,hp,r,speed,range,interval,desc],id)=>{
-    const fodder=id>=36&&id<=38;
+    const fodder=(id>=36&&id<=38)||id===49;
+    if(id>=45)return {id,name,move,attack,hp,r,speed,range,interval,desc,fodder,
+      faction:'The Unburied',color:['#efb2ff','#ffe09e','#ff89b1','#efb581','#9effd2'][id-45]};
     const faction=id>=42?4:id>=39?3:fodder?id-36:Math.floor(id/12);
     const alternate=alternateAttacks[id];
     return {id,name,move,attack,hp,r,speed,range,interval,desc:alternate?desc+' '+alternate.desc:desc,fodder,
@@ -126,10 +133,10 @@
   const reach = [760,635,865,266,190,720,380,427,760,375,385,405,
     119,650,525,176,425,365,645,640,229,370,490,675,
     730,575,680,645,495,715,685,490,293,475,680,415,30,33,32,
-    425,113,287,86,166,260];
+    425,113,287,86,166,260,127,285,320,415,35];
   const covering = new Set(['burst','fan','rail','wall','wake','prong','sapper','seedring','consume','bank','spiral','chord','hooks','echoes','gate','pane']);
   const responders = new Set([0,1,2,5,6,8,9,13,14,16,18,19,22,23,24,25,26,27,29,30,34,35]);
-  const dashAttacks = new Set(['leap','prong','ram','shardrush','sluicelunge']);
+  const dashAttacks = new Set(['leap','prong','ram','shardrush','sluicelunge','swoop']);
   const regionAttacks = new Set(['refraction','shardrush','facetgate','sluicelunge','pressure','ventline']);
   const pressureReach = 178;
   const bosses = [
@@ -373,6 +380,30 @@
     const direct=()=>shot(a,148);
     if(e.alternate){fireAlternate(g,e);e.alternate=null;}
     else switch(e.def.attack){
+      case 'swoop':dash(e,a,312,.42,'swoop');break;
+      case 'wick':
+        zone(g,e,'blast',now,13,.55,.55,{damage:5});
+        dash(e,a,188,.16,'bite');break;
+      case 'knell':
+        zone(g,e,'blast',p,26,.74,.22,{damage:11});
+        for(let i=0;i<4;i++){
+          const mark=polar(p,a+i*Math.PI/2,60);
+          if(!g.blocked(mark.x,mark.y,1))zone(g,e,'blast',mark,22,1.26,.22,{damage:10});
+        }
+        break;
+      case 'loom':
+        for(const side of [-1,1]){
+          const axis=a+side*.78;
+          beam(g,e,clipLab(g,p,polar(p,axis,-95)),clipLab(g,p,polar(p,axis,95)),
+            side===e.turn?.81:1.32,.30,4,{damage:11});
+        }
+        break;
+      case 'procession':
+        repeat(e,2,.34,i=>{
+          for(const side of [-1,1])shot(a+side*(.42-i*.21),143,{heavy:true,life:3.2});
+        });
+        event(e,.76,()=>shot(a,217,{shape:'lance',damage:12}));
+        break;
       case 'bite':dash(e,a,e.id===38?202:171,.145,'bite');break;
       case 'burst':{
         const long=dist(e,t)>325,spread=long?.45:.82;
@@ -620,7 +651,7 @@
   }
   function bossBalance(g,e){
     const challenge=g.map?.challenge,depth=clamp(((g.stage||1)-5)/36,0,1);
-    const cadence=challenge?.bossCadence??.84;
+    const cadence=(challenge?.bossCadence??.84)*(1-.055*(e.phase-1));
     return {cadence,tempo:.62+cadence*.38,followups:challenge?.bossFollowups??1,
       area:(challenge?.bossArea??1.14)+depth*.08+(e.phase-1)*.02};
   }
@@ -767,7 +798,8 @@
     // attack. Each phase opens with a different entry; far casts skip body tells.
     const deck=Array.from({length:moves.length},(_,i)=>i).filter(i=>(moves[i].minPhase||1)<=e.phase);
     if(deck.length)deck.splice(1,0,-1);else deck.push(-1);
-    const start=e.patternCursor??(e.phase-1);
+    const finale=deck.findIndex(i=>moves[i]?.finale);
+    const start=e.patternCursor??(finale>=0?finale:e.phase-1);
     for(let n=0;n<deck.length;n++){
       const offset=(start+n)%deck.length,index=deck[offset],spec=index<0?null:moves[index];
       if(!nearby&&!spec?.remote)continue;
@@ -784,7 +816,8 @@
         book.cast(index,g,e,locked,signatureTools(g,e,target,token));
         if(!token.count){e.castToken=null;continue;}
         tell=clamp(Math.max(token.first+.25,Math.max((spec.tell||.8)*balance.tempo,token.last)-(1-balance.cadence)*.75),.65,3.6);
-        scheduleBossFollowups(g,e,target,locked,token,balance);
+        // Keep the finale's advertised escape lanes free of unrelated hazards.
+        if(!spec.finale)scheduleBossFollowups(g,e,target,locked,token,balance);
         token.expires=g.time+token.end;
         (e.recentCasts??=[]).push(token);
         e.nextRecovery=clamp((spec.recovery??.47)*balance.cadence,.24,.85);
@@ -800,7 +833,7 @@
       cancelBossCast(e);
       for(const b of g.hostile)if(b.bossOwner===e)b.life=0;
       for(const p of pilots(g))if(active(p)&&p.stats?.['Clean Escape'])p.dashCharges=Math.min(2,p.dashCharges+1);
-      e.phase=phase;e.patternCursor=phase-1;e.cd=.44;e.recover=.28;e.turn*=-1;
+      e.phase=phase;e.patternCursor=null;e.cd=.44;e.recover=.28;e.turn*=-1;
       e.stagger=0;e.stun=0;e.interruptedUntil=0;e.breakAnchors=null;
       g.fx(e.x,e.y,e.def.color,19);g.sound('boss-phase',phase);
     }
@@ -1018,6 +1051,7 @@
     if(d.finish==='prong')fan(g,e,e,d.a,3,.87,132,{shape:'seed'});
     if(d.finish==='ram'){ring(g,e,e,13,115,d.a,3,{shape:'seed'});e.stagger=.66;g.fx(e.x,e.y,e.def.color,9);}
     if(d.finish==='leap')g.fx(e.x,e.y,e.def.color,5);
+    if(d.finish==='swoop')fan(g,e,e,d.a+Math.PI,4,1.12,119,{shape:'seed',life:1.45,damage:7});
     if(d.finish==='sluicelunge')g.fx(e.x,e.y,e.def.color,6);
     if(d.finish==='switch1')dash(e,d.a-.94*e.turn,235,.41,'switch2');
     if(d.finish==='switch2')dash(e,d.a+Math.PI,210,.38,'switch3');
@@ -1034,6 +1068,8 @@
     if(type==='facetgate'||type==='ventline')delay=.79;
     if(type==='sluicelunge')delay=.53;
     if(type==='pressure')delay=.74;
+    if(type==='wick')delay=.35;
+    if(type==='procession')delay=.85;
     e.windup=delay;e.windMax=delay;e.tx=t.x;e.ty=t.y;e.lockA=angle(e,t);e.a=e.lockA;e.loadDamage=0;
     const challenge=g.map?.challenge,stage=g.stage||1,alternate=alternateAttacks[e.id];
     const every=Math.max(2,(challenge?.alternateEvery??3)-(stage>=12?1:0));
@@ -1588,7 +1624,16 @@
       const p={x:e.tx,y:e.ty},a=e.lockA,type=e.def.attack,frac=1-e.windup/e.windMax,col=e.def.color;
       if(e.alternate)alternateTell(c,e,frac);
       else if(regionAttacks.has(type))regionTell(c,g,e,frac);
-      else if(type==='bite'){
+      else if(type==='swoop'||type==='procession'){
+        c.save();c.setLineDash([5,4]);
+        for(const offset of type==='swoop'?[0]:[-.42,-.21,0,.21,.42]){
+          const end=clipLab(g,e,polar(e,a+offset,type==='swoop'?131:110));
+          stroke(c,e.x,e.y,end.x,end.y,col,offset?1:2);
+        }
+        c.restore();
+      }else if(type==='knell'||type==='loom'){
+        circle(c,p.x,p.y,8+12*(1-frac),col,1.5);
+      }else if(type==='bite'||type==='wick'){
         c.save();c.translate(e.x,e.y);c.rotate(a);
         const jaw=e.r+3+frac*2,spread=5-frac*3;
         for(const side of [-1,1])stroke(c,jaw,side*spread,jaw+4,side*(spread-1),col,1.5);
