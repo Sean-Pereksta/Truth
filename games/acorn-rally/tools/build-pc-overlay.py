@@ -76,7 +76,7 @@ def build_sources(base):
     edit("horizon.js", "image.src='art/horizon-'+i+'.webp'",
          "image.src=window.AcornFileTextures?.['art/horizon-'+i+'.webp'] || 'art/horizon-'+i+'.webp'")
     edit("race.js", "i.src=src;fallbackImages[src]=i", "i.src=window.AcornFileTextures?.[src] || src;fallbackImages[src]=i")
-    edit("index.html", '  <script src="pc-download.js"></script>', '')
+    files["index.html"] = re.sub(rb'  <script src="pc-download\.js(?:\?[^"]*)?"></script>', b'', files["index.html"])
     edit("index.html", '<script src="data.js">',
          """<script>if(location.protocol==='file:')for(const file of ['file-textures.js','file-textures-update.js'])document.write('<script src="'+file+'"><\\/script>');</script>
   <script src="data.js">""")

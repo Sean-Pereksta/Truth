@@ -486,12 +486,14 @@
     let padPreset=controls.get(settings.padPreset);
     const padLabel=(action,compact=false)=>controls.buttonLabel(padPreset,action,settings.padStyle,compact);
     const mode=['trial','timeTrial','time-trial'].includes(options.mode)?'trial':options.mode||'race';
-    const seed=options.seed??(mode==='trial'?9110:(Date.now()>>>0));let st=Sim.create({...options,seed,mode,players});
-    const c=Sim.track(options.trackIndex),map=createMap(c),keysets=[Object.assign({},defaults,settings.bindings||{}),second,...moreKeys];
+    const battle=mode==='battle',arena=root.AcornBattle;
+    const seed=options.seed??(mode==='trial'?9110:(Date.now()>>>0));let st=(battle?arena:Sim).create({...options,seed,mode,players});
+    const c=Sim.track(options.trackIndex),map=battle?null:createMap(c),keysets=[Object.assign({},defaults,settings.bindings||{}),second,...moreKeys];
     const stage=document.createElement('div');stage.className='rr-stage';stage.tabIndex=-1;container.hidden=false;container.replaceChildren(stage);
     stage.innerHTML='<canvas class="rr-world" aria-label="Kart race"></canvas><canvas class="rr-hud" aria-hidden="true"></canvas><div class="rr-corner"><button class="rr-btn rr-sound" aria-label="Toggle race sound"></button><button class="rr-btn rr-pause" aria-label="Pause race" title="Pause (Esc)">'+svg('pause')+'</button></div><div class="rr-menu" role="dialog" aria-modal="true" aria-label="Race menu"><div class="rr-sheet"></div></div><div class="rr-touch"></div>';
     let wc=stage.querySelector('.rr-world'),hc=stage.querySelector('.rr-hud'),ctx=hc.getContext('2d'),renderer;
-    try{renderer=new root.AcornWorld.World(wc,c,options.kartTextures);}catch(error){console.info('Acorn Rally is using its canvas renderer.',error.message);const rep=wc.cloneNode();wc.replaceWith(rep);wc=rep;renderer=new CanvasWorld(wc,c);}
+    if(battle)wc.setAttribute("aria-label","Acorn Colosseum balloon battle");
+    try{renderer=new (battle?root.AcornBattleWorld:root.AcornWorld).World(wc,c,options.kartTextures);}catch(error){console.info('Acorn Rally is using its canvas renderer.',error.message);const rep=wc.cloneNode();wc.replaceWith(rep);wc=rep;renderer=battle?new root.AcornBattleHUD.CanvasWorld(wc,c):new CanvasWorld(wc,c);}
     const ghostKey='acorn-rally-ghost-'+c.index+(st.cc===100?'':'-'+st.cc);
     const sound=new Sound(settings.sound!==false),menu=stage.querySelector('.rr-menu'),sheet=stage.querySelector('.rr-sheet'),touchbar=stage.querySelector('.rr-touch'),keys=new Set(),touch=new Set(),listeners=[],loadedGhost=safeRead(ghostKey,null);
     const music=root.AcornMusic;
@@ -515,7 +517,7 @@
       if(v)makeMenu();else {stage.focus({preventScroll:true});sound.unlock();}if(net&&v)net.sendInput({steer:0,gas:0,brake:0,drift:false,item:false,ability:false,lookBack:false});}
     function makeMenu(){
       const binds=keysets[0];
-      const rows=touchDriving ? [
+      const rows=battle ? [['Steer',touchDriving?'Left / Right':label(binds.left)+' / '+label(binds.right)+' · Left stick'],['Accelerate',touchDriving?'Gas':label(binds.accelerate)+' · '+padLabel('accelerate')],['Brake / reverse',touchDriving?'Brake':label(binds.brake)+' · '+padLabel('brake')],['Tight turn',touchDriving?'Drift':label(binds.drift)+' · '+padLabel('drift')],['Fire',touchDriving?'Item':label(binds.item)+' · '+padLabel('item')]] : touchDriving ? [
         ['Steer','Left and right arrows'], ['Accelerate','Automatic'], ['Brake / reverse','Hold Brake'],
         ['Drift','Hold Drift while steering'], ['Item / ability','Tap Item or Skill']
       ] : [
@@ -525,10 +527,10 @@
         ['Item / ability',label(binds.item)+' / '+label(binds.ability)+' · '+padLabel('item')+' / '+padLabel('ability')],
         ['Look back',label(binds.lookBack)+' · '+padLabel('lookBack')]
       ];
-      sheet.replaceChildren();const small=document.createElement('small');small.textContent=[options.cupRoundLabel,c.name,Sim.normalizeCC(st.cc)+' cc',st.difficulty].filter(Boolean).join(' · ');const title=document.createElement('h2');title.textContent=help?'Controls':net?'Race menu':'Paused';sheet.append(small,title);
+      sheet.replaceChildren();const small=document.createElement('small');small.textContent=[options.cupRoundLabel,battle?'Acorn Colosseum':c.name,Sim.normalizeCC(st.cc)+' cc',st.difficulty].filter(Boolean).join(' · ');const title=document.createElement('h2');title.textContent=help?'Controls':net?'Race menu':'Paused';sheet.append(small,title);
       if(help){const list=document.createElement('dl');list.className='rr-help rr-keys';for(const [a,b] of rows){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=a;dd.textContent=b;list.append(dt,dd);}sheet.append(list);}
       const button=(name,fn)=>{const b=document.createElement('button');b.textContent=name;b.addEventListener('click',fn);sheet.append(b);return b;};
-      const first=button('Resume race',()=>togglePause(false));if(!help)button('Controls',()=>{help=true;makeMenu();});else button('Back',()=>{help=false;makeMenu();});
+      const first=button(battle?'Resume battle':'Resume race',()=>togglePause(false));if(!help)button('Controls',()=>{help=true;makeMenu();});else button('Back',()=>{help=false;makeMenu();});
       if(help){
         const presetButton=button('Controller preset · '+padPreset.name,()=>{
           const ids=Object.keys(controls.presets),index=ids.indexOf(settings.padPreset);
@@ -539,7 +541,7 @@
         });
         presetButton.dataset.preset='true';
         const hint=document.createElement('p');hint.className='rr-keys';
-        hint.textContent='Hold drift while turning. Release after the tires spark for a boost.';sheet.append(hint);
+        hint.textContent=battle?'Collect glowing items and fire in the direction you face. Each hit pops one balloon. Keep your last balloon to win.':'Hold drift while turning. Release after the tires spark for a boost.';sheet.append(hint);
       }
       if(!help){
         const graphicsButton=button('Graphics · '+(settings.graphics==='performance'?'Performance':'Full'),()=>{
@@ -550,12 +552,12 @@
         graphicsButton.dataset.graphics='true';
       }
       if(players===1&&root.AcornTouch.show())button('Edit touch controls',()=>{
-        root.AcornTouch.edit(()=>{if(alive){touchControls.update();makeMenu();}});
+        root.AcornTouch.edit(()=>{if(alive){touchControls.update();makeMenu();}},battle);
       });
-      if(!net)button('Restart race',()=>start(options));button('Leave race',()=>{stop();options.onExit?.();});first.focus({preventScroll:true});
+      if(!net)button(battle?'Restart battle':'Restart race',()=>start(options));button(battle?'Leave battle':'Leave race',()=>{stop();options.onExit?.();});first.focus({preventScroll:true});
     }
     on(stage.querySelector('.rr-pause'),'click',()=>togglePause());on(stage.querySelector('.rr-sound'),'click',()=>{sound.setEnabled(!sound.enabled);syncMusic();if(sound.enabled)sound.unlock();options.onSoundChange?.(sound.enabled);syncSound();});
-    const touchControls=root.AcornTouch.mount(touchbar,{single:players===1,press(action){
+    const touchControls=root.AcornTouch.mount(touchbar,{battle,single:players===1,press(action){
       if(paused)return;
       touchDriving=true;touch.add(action);sound.unlock();
     },release:action=>touch.delete(action)});
@@ -574,7 +576,8 @@
       const steer=-clamp(screenRight,-1,1);
       const brake=Math.max(use('brake')?1:0,controls.pressure(pad,padPreset.brake));
       if(single&&pad&&!touch.size&&(Math.abs(axis)>.15||pad.buttons.some(b=>b.pressed)))touchDriving=false;
-      const automatic=settings.autoAccel||settings.autoAcceleration||(i===0&&single&&touchDriving);
+      // The arena uses the Skill pad position for manual throttle.
+      const automatic=battle?(i===0&&touch.has('ability')):(settings.autoAccel||settings.autoAcceleration||(i===0&&single&&touchDriving));
       return {steer,gas:brake&&touchDriving?0:Math.max(use('accelerate')?1:0,controls.pressure(pad,padPreset.accelerate),automatic&&!brake?1:0),
         brake,drift:!!use('drift')||button(padPreset.drift),item:!!use('item')||button(padPreset.item),
         ability:!!use('ability')||button(padPreset.ability),lookBack:!!use('lookBack')||button(padPreset.lookBack)};
@@ -706,7 +709,7 @@
         }
       }else if(!paused){
         timeBank=Math.min(.13,timeBank+frame);
-        while(timeBank>=1/60){Sim.step(st,1/60,inputs);timeBank-=1/60;}
+        while(timeBank>=1/60){if(battle)arena.step(st,inputs,1/60);else Sim.step(st,1/60,inputs);timeBank-=1/60;}
         if(mode==='cup'&&st.classificationStart!=null&&!st.done){
           // Simulate the remaining finishers under a small per-frame CPU budget.
           const deadline=performance.now()+6;
@@ -715,8 +718,25 @@
       }
       const gridStatus=net?.gridStatus?.();
       const r=st.racers[seat]||st.racers[0],sounds=!paused&&sound.enabled;
-      const obstacles=root.AcornHazards.samples(c,st.time);
-      for(let i=0;i<players;i++){
+      const obstacles=battle?[]:root.AcornHazards.samples(c,st.time);
+      if(battle){
+        for(const driver of st.racers){
+          const last=driverCues.get(driver.seat);
+          if(last && driver.balloons<last.balloons){
+            if(sounds){
+              sound.tone(740,.085,.08,'triangle',76);
+              sound.tone(190,.12,.06,'sine',45,.035);
+              if(!driver.balloons)sound.tone(340,.38,.035,'triangle',85,.1);
+            }
+            try{padMap[driver.seat]?.vibrationActuator?.playEffect('dual-rumble',{duration:160,strongMagnitude:.45,weakMagnitude:.6})?.catch(()=>{});}catch{}
+          }
+          if(sounds&&last&&driver.seat<players){
+            if(driver.fireSeq!==last.fireSeq)sound.tone(390,.11,.035,'triangle',92);
+            if(driver.pickupSeq!==last.pickupSeq)sound.tone(780,.18,.04,'triangle',1320);
+          }
+          driverCues.set(driver.seat,{balloons:driver.balloons,fireSeq:driver.fireSeq,pickupSeq:driver.pickupSeq});
+        }
+      }else for(let i=0;i<players;i++){
         const driver=st.racers[net?seat:i];if(!driver)continue;
         const b=driver.contactSeq||0,h=driver.hazardHit,hit=h?.count||0,landing=driver.landingSeq||0,last=driverCues.get(driver.seat)||[0,0,0];
         if(!paused&&b!==last[0]&&driver.contactFx>.24)root.AcornCourseArt.feedback(sound,padMap[i],driver.contactKind,driver.contactForce,i>0);
@@ -753,30 +773,37 @@
          }
       }
       if(sounds){const count=gridStatus?4:Math.ceil(st.countdown);if(count!==lastCount&&count<4){sound.tone(count?420:780,count?.12:.38,.06,'sine',count?315:1100);}lastCount=count;
-        if(r.item>=0&&lastItem<0){sound.tone(780,.18,.04,'triangle',1320);}if(r.boost>0&&lastBoost<=0)sound.tone(180,.2,.024,'sawtooth',440);
+        if(!battle&&r.item>=0&&lastItem<0){sound.tone(780,.18,.04,'triangle',1320);}if(r.boost>0&&lastBoost<=0)sound.tone(180,.2,.024,'sawtooth',440);
         if(r.hit>0&&lastHit<=0&&!(r.contactFx>.33)&&!(r.hazardHit&&st.time-r.hazardHit.at<.40)){sound.tone(112,.18,.045,'triangle',48);try{padMap[0]?.vibrationActuator?.playEffect('dual-rumble',{duration:130,strongMagnitude:.28,weakMagnitude:.45})?.catch(()=>{});}catch{}}
          if(r.itemFx>lastUseFx+.2)root.AcornFeedback.cue(sound,r.usedItem);
          if(r.itemHitFx>lastHitFx+.15)root.AcornFeedback.impactCue(sound,r.itemHitKind===Sim.hawkItem?4:r.itemHitKind,r.itemBlocked);
         if(r.confirmSeq>lastConfirm){root.AcornFeedback.confirmCue(sound,r.confirmedBlocked);lastConfirm=r.confirmSeq;}
          if(r.fx>lastSkill+.09)sound.tone([490,170,540,285,660,310,120,185,580,640,523.25,174.6][r.driverIndex],.23,.038,'triangle',[830,85,1030,640,1050,890,66,410,990,1240,1046.5,87.3][r.driverIndex]);
         lastItem=r.item;lastBoost=r.boost;lastHit=r.hit;lastUseFx=r.itemFx||0;lastHitFx=r.itemHitFx||0;lastSkill=r.fx||0;}
-      sound.update(r,paused||st.countdown>0,r.branch?'wet':'dry');
+      sound.update(r,paused||(battle&&!r.balloons)||st.countdown>0,r.branch?'wet':'dry');
       const {w,h}=dimensions();ctx.setTransform(hudScale,0,0,hudScale,0,0);ctx.clearRect(0,0,w,h);const ghostKart=trial();
       const touchActive=players===1&&!touchbar.hidden;
       const viewState=remoteMotion?.view(st,seat,net.getMotionSnapshots?.(),now)??st;
       renderer.beginFrame?.();
       views(w,h).forEach((rect,i)=>{const id=net?seat:i;if(!st.racers[id])return;renderer.render(viewState,id,rect,drawScale,!!inputs[id]?.lookBack,ghostKart,frame,endDelay,obstacles);
         const b=keysets[i]||defaults,gamepad=!!padMap[i];
-        hud(ctx,st,c,id,rect,{map,obstacles,multi:players>1,localIndex:i,touch:touchActive,autoTouch:touchDriving,cupRoundLabel:options.cupRoundLabel,keyGas:gamepad?padLabel('accelerate',true):label(b.accelerate),keyAbility:gamepad?padLabel('ability',true):label(b.ability),keyItem:gamepad?padLabel('item',true):label(b.item),gridStatus});});
+        const hudOptions={lookBack:!!inputs[id]?.lookBack,map,obstacles,multi:players>1,localIndex:i,touch:touchActive,autoTouch:touchDriving,cupRoundLabel:options.cupRoundLabel,keyGas:gamepad?padLabel('accelerate',true):label(b.accelerate),keyAbility:gamepad?padLabel('ability',true):label(b.ability),keyItem:gamepad?padLabel('item',true):label(b.item),gridStatus};
+        if(battle){
+          ctx.save();ctx.translate(rect.x,rect.y);ctx.beginPath();ctx.rect(0,0,rect.w,rect.h);ctx.clip();
+          root.AcornBattleHUD.draw(ctx,st,id,rect.w,rect.h,hudOptions);ctx.restore();
+        }else hud(ctx,st,c,id,rect,hudOptions);
+      });
       if(!gridReadySignalled&&net?.gridReady&&st.racers[seat]){gridReadySignalled=true;net.gridReady();}
-      if(players===3){ctx.fillStyle='#1c291f';ctx.fillRect(w/2,h/2,w/2,h/2);txt(ctx,c.name.toUpperCase(),w*.75,h*.68,Math.max(20,w*.027),'#eee8d2','italic 900','Rally','center');drawMap(ctx,map,c,st,0,w*.57,h*.7,w*.36,h*.24);}
+      if(players===3&&battle){
+        ctx.save();ctx.translate(w/2,h/2);root.AcornBattleHUD.board(ctx,st,w/2,h/2);ctx.restore();
+      }else if(players===3){ctx.fillStyle='#1c291f';ctx.fillRect(w/2,h/2,w/2,h/2);txt(ctx,c.name.toUpperCase(),w*.75,h*.68,Math.max(20,w*.027),'#eee8d2','italic 900','Rally','center');drawMap(ctx,map,c,st,0,w*.57,h*.7,w*.36,h*.24);}
       if(!playSignalled&&!paused&&st.countdown<=0&&st.time>0){
         playSignalled=true;
         document.documentElement.dataset.catnmicePlaying='true';
         root.dispatchEvent(new Event('catnmice-game-started'));
       }
       if(st.done&&(!paused||net?.queueMode)){endDelay+=frame;if(endDelay>2.12){
-        const finalState=lastSnap?.done?lastSnap:st, data=Sim.result(finalState,seat);
+        const finalState=lastSnap?.done?lastSnap:st, data=battle?{mode,winner:st.winner,racers:st.racers,driverIndex:r.driverIndex,place:r.place,time:st.time}:Sim.result(finalState,seat);
         if(net?.queueMode&&!finalState.racers[seat]?.finish){data.dnf=true;data.time=null;}
         stop();options.onFinish?.(data);return;}}
       raf=requestAnimationFrame(run);

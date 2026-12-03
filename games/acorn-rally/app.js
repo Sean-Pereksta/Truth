@@ -22,7 +22,13 @@ let recordsClass=engineClass;
 let driver=drivers[savedDriver]&&driverAvailable(savedDriver)?savedDriver:0, track=0,page='hub',mode='race',players=1,laps=3,cupIndex=0,cup=null,modal=null,capture='',running=false;
 let records=read('records',{}),seats=[driver,...drivers.map((_,i)=>i).filter(i=>i!==driver).slice(0,3)],lastRun=null,toastTimer,shelfPos=0,roomSession=null;
 let draftGrid=null;
-const modeLabels={race:'Single race',cup:'Cup series',trial:'Time trial',local:'Split-screen'};
+const modeLabels={race:'Single race',cup:'Cup series',trial:'Time trial',local:'Split-screen',battle:'Battle'};
+let battleSize=8;
+const arenaName='Acorn Colosseum';
+const balloonMark='<span class="balloon-mark" aria-hidden="true"><i></i><i></i><i></i></span>';
+function arenaBanner(){
+ return `<div class="entry-course battle-banner"><span class="label">Battle Mode &middot; ${battleSize} drivers</span><h2>${arenaName}</h2>${balloonMark}</div>`;
+}
 const keys={accelerate:'Accelerate',brake:'Brake / reverse',left:'Steer left',right:'Steer right',drift:'Drift',item:'Use acorn item',ability:'Species ability',lookBack:'Look back'};
 const gamepadControls=window.AcornGamepad;
 function presetPicker(){
@@ -67,6 +73,7 @@ function hero(){const t=tracks[track];return `<div class="hero-image" style="bac
 function cards(){return tracks.map((t,i)=>`<button class="course ${i===track?'chosen':''}" data-track="${i}" aria-pressed="${i===track}" aria-label="Select ${t.name}"><span class="course-photo"><img src="art/course-${i}.webp" alt="" draggable="false"><span class="track-no">${pad2(i+1)}</span>${i===track?`<span class="selected-icon">${icon('check')}</span>`:''}</span><span class="card-info"><strong>${t.name}</strong><span class="card-place">${t.region}</span><span class="course-foot"><span class="level ${t.level.toLowerCase()}">${bars(t.level)}${t.level}</span>${mapIcon(t)}</span></span></button>`).join('')}
 function hub(){
  main.innerHTML=`<section class="hero" aria-label="Selected circuit">${hero()}</section>
+ <button class="battle-link" data-setup="battle">${balloonMark}<span><strong>Battle Mode</strong><small>${arenaName} &middot; 1&ndash;4 local players</small></span><span class="battle-tag">Keep your balloons. Pop theirs.</span>${icon('right')}</button>
  <section class="circuits" aria-labelledby="circuitsHeading"><div class="section-head"><span class="marks" aria-hidden="true"></span><h2 class="sec-title" id="circuitsHeading">Circuit select</h2><span class="count">${tracks.length} circuits</span><div class="shelf-buttons"><button data-action="prev" aria-label="Previous circuits">${icon('left')}</button><button data-action="next" aria-label="Next circuits">${icon('right')}</button></div></div><div class="course-shelf">${cards()}</div></section>
  <section class="mode-strip online-modes" aria-label="More race modes"><h2>Race modes</h2>${[['cup','trophy','Cup series',`${cups.length} championships`],['trial','clock','Time trial','Chase your best lap'],['local','users','Multiplayer','Split-screen & private rooms']].map(([m,i,n,d])=>`<button class="mode-shortcut" data-setup="${m}">${icon(i)}<span><strong>${n}</strong><small>${d}</small></span>${icon('right')}</button>`).join('')}<button class="mode-shortcut" data-action="rooms">${icon('globe')}<span><strong>Online servers</strong><small>Public list &amp; private codes</small></span>${icon('right')}</button></section>`;
  const shelf=one('.course-shelf');shelf.scrollLeft=shelfPos;shelf.addEventListener('scroll',()=>{shelfPos=shelf.scrollLeft;arrowState()},{passive:true});arrowState();
@@ -77,14 +84,14 @@ function shiftShelf(dir){const s=one('.course-shelf');const w=s.firstElementChil
 function beginDriverSelect(raceMode,fromSetup=false){
  const origin=page==='records'?'records':'hub';
  closeModal();mode=raceMode;
- draftGrid={choices:[...seats],seat:0,count:mode==='local'?Math.max(2,players):1,origin,fromSetup};
- if(mode==='local')openLocalGrid(draftGrid);
+ draftGrid={choices:[...seats],seat:0,count:mode==='local'?Math.max(2,players):mode==='battle'?players:1,origin,fromSetup};
+ if(draftGrid.count>1)openLocalGrid(draftGrid);
  nav('select');
  one('[data-pick-driver][aria-pressed="true"]')?.focus({preventScroll:true});
  window.KartViewer?.loadModels().catch(()=>{});
 }
 function driverSelect(){
- if(mode==='local'&&draftGrid?.ready){localGridScreen();return;}
+ if(draftGrid?.ready){localGridScreen();return;}
  const {choices,seat,count}=draftGrid,i=choices[seat],d=drivers[i],course=mode==='cup'?cups[cupIndex].tracks[0]:track;
  const eventName=mode==='cup'?cups[cupIndex].name:tracks[course].name;
  const courseHazard=window.AcornHazards.routes[course];
@@ -97,10 +104,18 @@ function driverSelect(){
    const taken=reserved!==-1,locked=!driverAvailable(n);
    return `<button type="button" class="driver-card grid-pick ${n===i?'active':''}" data-pick-driver="${n}" aria-label="${r.name} the ${r.species.toLowerCase()}${taken?' · Player '+(reserved+1):locked?' · '+championship.rewardRequirement(n):''}" aria-pressed="${n===i}" ${taken||locked?'disabled':''}><span class="driver-img"><img src="art/driver-${n}.webp" alt="">${n===i?`<span class="selected-icon">${icon('check')}</span>`:taken?`<span class="seat-number">P${reserved+1}</span>`:''}</span><span class="driver-copy"><strong>${r.name}</strong><small>${locked?lockProgress(n):r.species}</small></span></button>`;
  }).join('');
+ if(mode==='battle'){
+   main.innerHTML=`<section class="grid-select"><div class="select-top"><div><button class="select-back" data-action="selectBack">${icon('left')}Battle setup</button><h1>Choose your driver</h1></div><div class="entry-rules">${raceRules(mode)}</div></div>
+   <div class="select-layout"><div class="select-roster" aria-label="Choose a character">${portraits}</div>
+   <aside class="grid-entry" aria-label="Battle entry">${arenaBanner()}<div class="entry-driver" style="--driver-color:${d.color}"><strong class="entry-name">${d.name}</strong><span class="entry-kart">${d.kart}</span>
+   <p>Pick up an acorn, line up a rival and use your item. Hold drift to turn tighter.</p>
+   <button class="action primary confirm-driver" data-action="confirmDriver">${icon('play')}Start battle</button></div></aside></div></section>`;
+   return;
+ }
  main.innerHTML=`<section class="grid-select"><div class="select-top"><div><button class="select-back" data-action="selectBack">${icon('left')}${seat?'Previous player':draftGrid.fromSetup?'Race setup':'Circuit select'}</button><h1>${count>1?'Player '+(seat+1)+' · ':''}Choose your driver</h1></div><div class="entry-rules">${raceRules(mode)}</div></div><div class="select-layout"><div class="select-roster" aria-label="Choose a character">${portraits}</div><aside class="grid-entry" aria-label="Race entry"><div class="entry-course" style="background-image:linear-gradient(0deg,#10180ef5,transparent 100%),url('art/course-${course}.webp')"><span class="label">${modeLabels[mode]} &nbsp;·&nbsp; ${eventDetails}</span><h2>${eventName}</h2></div>${mode==='cup'?cupItinerary(cupIndex):`<div class="course-hazard"><b>${courseHazard.name}</b><small>${window.AcornHazards.tips[course]}</small>${realmReward}</div>`}<div class="entry-driver" style="--driver-color:${d.color}"><strong class="entry-name">${d.name}</strong><span class="entry-kart">${d.kart}</span><div class="entry-skill">${icon('bolt')}${d.ability}</div><p>${d.abilityText}</p><div class="entry-stats">${['Agility','Acceleration','Stability'].map((v,k)=>`<div class="stat">${v}<span class="segments" aria-label="${d.stats[k]} out of five">${[1,2,3,4,5].map(j=>`<i class="${j<=d.stats[k]?'on':''}"></i>`).join('')}</span></div>`).join('')}</div><button class="action primary confirm-driver" data-action="confirmDriver">${icon(remaining?'arrow':'play')}${remaining?'Choose player '+(seat+2):mode==='cup'?(championship.activeRun(cupIndex)?'Replace saved cup and start':'Start cup'):mode==='trial'?'Start time trial':'Start race'}</button></div></aside></div></section>`;
 }
 function pickGridDriver(i){
- if(mode==='local'&&draftGrid?.ready){localCursor(draftGrid.seat,i);return;}
+ if(draftGrid?.ready){localCursor(draftGrid.seat,i);return;}
  const {choices,seat}=draftGrid;
  if(!drivers[i]||!driverAvailable(i)||choices.slice(0,seat).includes(i))return;
  const other=choices.indexOf(i);
@@ -115,7 +130,7 @@ function driverSelectBack(){
  if(fromSetup)setup(mode);else one(`[data-track="${track}"]`)?.focus({preventScroll:true});
 }
 function confirmGridDriver(){
- if(mode==='local'&&draftGrid?.ready&&!running){localConfirm(draftGrid.seat,true);return;}
+ if(draftGrid?.ready&&!running){localConfirm(draftGrid.seat,true);return;}
  if(!draftGrid||running||!driverAvailable(draftGrid.choices[draftGrid.seat]))return;
  if(draftGrid.seat+1<draftGrid.count){draftGrid.seat++;driverSelect();one('[data-pick-driver][aria-pressed="true"]').focus({preventScroll:true});return}
  seats=[...draftGrid.choices];driver=seats[0];updateDriver();startSelection();
@@ -150,7 +165,7 @@ function modalView(kind,title,content){
 function summaryCard(i){return `<div class="summary-card"><img src="art/course-${i}.webp" alt=""><span><b>${tracks[i].name}</b><small>${tracks[i].place}</small></span></div>`}
 function segments(label,action,vals,current){return `<fieldset class="group"><legend>${label}</legend><div class="segmented">${vals.map(([v,l])=>`<button data-${action}="${v}" data-focus-id="${action}-${v}" class="${v===current?'active':''}" aria-pressed="${v===current}">${l}</button>`).join('')}</div></fieldset>`}
 function raceRules(m){
- return segments('Engine class','engine',engineChoices,engineClass)+(m==='trial'?'':segments('AI difficulty','skill',skillChoices,cpuLevel));
+ return segments('Engine class','engine',engineChoices,engineClass)+(m==='trial'||(m==='battle'&&battleSize===players)?'':segments('AI difficulty','skill',skillChoices,cpuLevel));
 }
 function saveRaceRules(){
  write('race-rules',{cc:engineClass,difficulty:cpuLevel});
@@ -178,6 +193,21 @@ function cupReward(index){
  return `<div class="cup-reward"><img src="art/driver-${reward}.webp" alt=""><div><strong>${racer.kart} · ${unlocked?'Unlocked':reward===championship.angelDriver?'Circuit mastery reward':'Cup reward'}</strong><span>${unlocked?`${racer.name} is available in the garage.`:requirement}</span></div></div>`;
 }
 function setup(m=mode){mode=m;
+ if(m==='battle'){
+   battleSize=Math.max(2,players,battleSize);
+   const sizes=Array.from({length:9-Math.max(2,players)},(_,i)=>Math.max(2,players)+i);
+   const bots=battleSize-players;
+   modalView('setup','Battle Mode',`${arenaBanner()}
+    <p class="battle-rules">Each driver starts with three balloons. Grab an item, aim your kart and fire to pop a balloon. Use ramps for high ground and pillars for cover. The last driver with a balloon wins.</p>
+    ${segments('Race mode','mode',Object.entries(modeLabels),m)}
+    ${segments('Local players','players',[[1,'Solo'],[2,'2'],[3,'3'],[4,'4']],players)}
+    ${players>1?'<div id="localDevices">'+localDevicesMarkup(players)+'</div>':''}
+    ${segments('Total drivers','battle-size',sizes.map(n=>[n,String(n)]),battleSize)}
+    <p class="form-note">${bots?bots+' computer driver'+(bots===1?'':'s')+' will join you.':'Local players only.'} Steering is fully manual. All drivers use arena items instead of species abilities.</p>
+    ${raceRules(m)}
+    <div class="modal-bottom"><button class="action primary" data-action="go">Choose ${players>1?'drivers':'driver'}${icon('arrow')}</button></div>`);
+   return;
+ }
  const cupMode=m==='cup',local=m==='local',saved=cupMode&&championship.activeRun(cupIndex);
  modalView('setup','Race setup',`${cupMode?'':summaryCard(track)}${segments('Race mode','mode',Object.entries(modeLabels),m)}
  ${cupMode?'':`<label class="field"><span>Circuit</span><select data-setup-track data-focus-id="setup-track">${tracks.map((t,i)=>`<option value="${i}" ${i===track?'selected':''}>${t.name}</option>`).join('')}</select></label>`}
@@ -230,7 +260,7 @@ function startSelection(){
    return;
  }
  cup=null;
- launch({trackIndex:track,cc:engineClass,difficulty:cpuLevel,driverIndex:driver,driverIndices:seats.slice(),padSeats:mode==='local'?draftGrid?.padSeats:undefined,mode:mode==='local'?'race':mode,players:mode==='local'?Math.max(2,players):1,laps:mode==='trial'?3:laps});
+ launch({trackIndex:mode==='battle'?0:track,cc:engineClass,difficulty:cpuLevel,driverIndex:driver,driverIndices:seats.slice(),padSeats:draftGrid?.padSeats,mode:mode==='local'?'race':mode,players:draftGrid.count,gridSize:mode==='battle'?battleSize:undefined,laps:mode==='trial'?3:laps});
 }
 function resumeCup(){
  const saved=championship.activeRun(cupIndex);
@@ -247,7 +277,7 @@ async function launch(options){
  if(running)return;
  if(!options.network&&!driverAvailable(options.driverIndex)){notice(championship.rewardRequirement(options.driverIndex)+' to unlock this driver.');return}
  lastRun=options;running=true;closeModal();race.hidden=false;app.inert=true;document.body.style.overflow='hidden';
- race.innerHTML=`<div class="grid-loading" style="background-image:linear-gradient(0deg,#121712ec,#12171233),url(art/course-${options.trackIndex}.webp)"><div><span class="hero-kicker eyebrow"><span class="checker"></span>${options.cupRoundLabel||'Preparing starting grid'}</span><h2>${tracks[options.trackIndex].name}</h2><p role="status">Loading kart graphics…</p><div class="load-progress"></div></div></div>`;
+ race.innerHTML=options.mode==='battle'?`<div class="grid-loading battle-banner"><div>${balloonMark}<h2>${arenaName}</h2><p role="status">Preparing the arena.</p><div class="load-progress"></div></div></div>`:`<div class="grid-loading" style="background-image:linear-gradient(0deg,#121712ec,#12171233),url(art/course-${options.trackIndex}.webp)"><div><span class="hero-kicker eyebrow"><span class="checker"></span>${options.cupRoundLabel||'Preparing starting grid'}</span><h2>${tracks[options.trackIndex].name}</h2><p role="status">Loading kart graphics…</p><div class="load-progress"></div></div></div>`;
  let kartTextures;
  try{
    kartTextures=await window.KartViewer.loadRaceGraphics();
@@ -291,6 +321,17 @@ function finishCup(result){
 }
 function finish(r){
  if(!running)return;
+ if(lastRun.mode==='battle'){
+   detachRace();
+   const board=r.racers.slice().sort((a,b)=>a.place-b.place),winner=board.find(a=>a.seat===r.winner);
+   const label=a=>(a.seat<lastRun.players?'P'+(a.seat+1):'CPU')+' &middot; '+safeName(a.name||drivers[a.driverIndex].name);
+   modalView('results','Battle results',`
+    ${winner?`<div class="result-podium"><img src="art/driver-${winner.driverIndex}.webp" alt=""><div><strong>${label(winner)} wins!</strong><span>${arenaName} &middot; ${time(r.time)}</span></div></div>`:'<p>Draw</p>'}
+    <table class="battle-board"><thead><tr><th>Place</th><th>Driver</th><th>Popped</th><th>Left</th></tr></thead>
+    <tbody>${board.map(a=>`<tr><td>${a.place}</td><th scope="row"><i style="background:${a.color}"></i>${label(a)}</th><td>${a.hits}</td><td>${a.balloons}</td></tr>`).join('')}</tbody></table>
+    <div class="modal-bottom"><button class="action secondary" data-action="resultHub">Race hub</button><button class="action secondary" data-setup="battle">Battle setup</button><button class="action primary" data-action="rematch">Rematch${icon('arrow')}</button></div>`);
+   return;
+ }
  updateResults(r);detachRace();
  if(cup){
    try{finishCup(r)}catch(err){console.error(err);notice('The round could not be scored. Resume the cup to retry this circuit.');resultHub()}
@@ -308,6 +349,7 @@ function finish(r){
  <div class="modal-bottom"><button class="action secondary" data-action="resultHub">Race hub</button><button class="action primary" data-action="${queueRace?'rooms':'rematch'}">${next}${icon('arrow')}</button></div>`);
 }
 function rematch(){
+ if(lastRun.mode==='battle'){launch({...lastRun});return}
  if(roomSession){returnRoom();return}
  if(!cup){beginDriverSelect(mode);return}
  if(cup.rounds.length<cups[cup.index].tracks.length){nextCupRace();return}
@@ -332,10 +374,11 @@ document.addEventListener('click',e=>{
  if(b.hasAttribute('data-pick-driver')){pickGridDriver(+b.dataset.pickDriver);return}
  if(b.hasAttribute('data-local-seat')&&draftGrid?.ready){draftGrid.seat=+b.dataset.localSeat;renderLocalGrid();return}
  if(b.hasAttribute('data-driver')){if(!driverAvailable(+b.dataset.driver))return;driver=+b.dataset.driver;updateDriver();garage();one(`[data-driver="${driver}"]`).focus({preventScroll:true});return}
- if(b.dataset.setup){setup(b.dataset.setup);return}
+ if(b.dataset.setup){if(modal==='results')resultHub();setup(b.dataset.setup);return}
  if(b.dataset.mode){setup(b.dataset.mode);return}
  if(b.hasAttribute('data-cup')){cupIndex=+b.dataset.cup;setup();return}
  if(b.dataset.players){players=+b.dataset.players;setup();return}
+ if(b.dataset.battleSize){battleSize=+b.dataset.battleSize;setup();return}
  if(b.dataset.laps){laps=+b.dataset.laps;if(page==='hub')one('.hero').innerHTML=hero();setup();return}
  if(b.dataset.bind){capture=b.dataset.bind;controlsPanel();return}
  ({recordTrial:()=>{engineClass=recordsClass;saveRaceRules();setup('trial')},start:()=>beginDriverSelect('race'),setup:()=>setup(),go:()=>beginDriverSelect(mode,true),selectBack:driverSelectBack,confirmDriver:confirmGridDriver,prev:()=>shiftShelf(-1),next:()=>shiftShelf(1),close:closeAction,touchLayout:()=>window.AcornTouch.edit(),bindings:controlsPanel,rooms:openRooms,resetKeys:()=>{capture='';settings.bindings={...defaults.bindings};pref();controlsPanel()},rematch,resultHub,resumeCup})[b.dataset.action]?.();
@@ -401,7 +444,7 @@ function menuGamepad(ts){
  const ps=settings.padStyle==='ps';
  const hint=ps?'D-pad · Move　 Cross · Select　 Circle · Back　 L1/R1 · Cycle':'D-pad · Move　 A · Select　 B · Back　 LB/RB · Cycle';
  if(padHint.textContent!==hint)padHint.textContent=hint;
- const hideHint=running||(!dialog.open&&page==='select'&&mode==='local');
+ const hideHint=running||(!dialog.open&&page==='select'&&!!draftGrid?.ready);
  if(padHint.hidden!==hideHint)padHint.hidden=hideHint;
  if(connected)document.documentElement.dataset.padNav='on';
  if(running||window.AcornTouch.editing)return;

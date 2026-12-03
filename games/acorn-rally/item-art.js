@@ -1,7 +1,7 @@
 'use strict';
 const colors=['#ffad3f','#eab14d','#97cf42','#d9ac60','#cba9f0','#db9158','#61dece','#ffc36c','#f0ee9a','#7bc9ff'];
-const descriptions=['Break free of a burr, regain grip and launch with a short blast from the rear wheels.','Aim down a rival’s lane. Sticky amber sap cuts their speed in half and drags on their motor for three seconds.','Plant a prickly burr behind you. Once it opens, it snags a wheel and makes steering sluggish.','Raise a six-second bark shield. Its plates shatter to absorb one incoming item.','Send a widening crosswind through the pack. It shoves each kart out of its lane. Steer into the gust to recover.','Each skip strikes a circle on the road. Catch a rival there or hit them directly to launch them and cut their speed. The strike is wider on stone.','Ride a four-second tailwind. The sustained speed boost helps you close a gap.','Draw in eighth place. Ride a hawk for 10% of a lap, sideswipe nearby rivals, and land at full speed.',
- 'Fire a quill that bends toward the nearest kart ahead on your route. A hit scrubs speed and pushes the kart sideways.',
+const descriptions=['Break free of a burr, regain grip and launch with a short blast from the rear wheels.','Fire straight along the nose of your kart. Sticky amber sap cuts their speed in half and drags on their motor for three seconds.','Plant a prickly burr behind you. Once it opens, it snags a wheel and makes steering sluggish.','Raise a six-second bark shield. Its plates shatter to absorb one incoming item.','Fire a widening gust straight ahead. It shoves each kart out of its lane. Steer into the gust to recover.','Fire straight ahead and bank off the edges. Each skip strikes a circle on the road. Catch a rival there or hit them directly to launch them and cut their speed. The strike is wider on stone.','Ride a four-second tailwind. The sustained speed boost helps you close a gap.','Draw in eighth place. Ride a hawk for 10% of a lap, sideswipe nearby rivals, and land at full speed.',
+ 'Fire a quill that bends toward the nearest kart in front of it. A hit scrubs speed and pushes the kart sideways.',
  'A rare draw in fifth place or lower. The storm pod hunts the front-running rival, marks an impact zone and spins out every exposed kart caught in the blast.'];
 const TAU=Math.PI*2;
 const {hawkItem,quillItem,stormItem,stormRadius,spinYaw,itemTimes:itemArtTimes}=window.AcornSim;
@@ -236,6 +236,11 @@ function tilt(ctx,s,x,branch) {
 
 function drawObject(ctx,o) {
  const p=ctx.sample(o.s,o.x,o.branch),distance=ctx.distance(p);
+ p.y+=o.floorLift||0;
+ if(Number.isFinite(o.heading)){
+  p.x=o.worldX;p.z=o.worldZ;
+  p.tx=Math.sin(o.heading);p.tz=Math.cos(o.heading);p.nx=p.tz;p.nz=-p.tx;
+ }
  if(distance>100)return;
  const stamp=ctx.stamp,yaw=Math.atan2(p.tx,p.tz),age=o.age,key=o.kind,near=distance<(ctx.split?27:46);
  const phase=o.id*.731,spin=age*4+phase;
@@ -269,9 +274,9 @@ function drawObject(ctx,o) {
    stamp('floss',local(p,side*(.65+span*(.31+.55*t)),h+.36*Math.sin(Math.PI*t),-.31*t),yaw+spin+t*3,.76+.32*t,.82*(1-t),side*t*1.36);
   }
  } else if(key===quillItem) {
-  const aim=yaw+Math.atan2(o.vx||0,o.v),h=o.height??.66;
+  const aim=o.heading??(yaw+Math.atan2(o.vx||0,o.v)),h=o.height??.66;
   stamp('trackingQuill',local(p,0,h),aim,1.12,1,spin*.8);
-  if(near)stamp('trackingQuill',local(p,-o.vx*.03,h,-.85),aim,1.05,.35,spin*.8,0,[.67,.67,1.25]);
+  if(near)stamp('trackingQuill',local(p,0,h,-.85),aim,1.05,.35,spin*.8,0,[.67,.67,1.25]);
  } else if(key===stormItem) {
   if(o.stage!=='burst'){
    const h=o.height??3.9;
@@ -300,15 +305,14 @@ function drawObject(ctx,o) {
  } else if(key===5) {
   const period=o.bouncePeriod??.42,t=(age%period)/period,hard=period>.45,apex=o.height??(.29+4*t*(1-t)*.68);
   stamp('cone',local(p,0,apex),yaw+spin,.95,1,.32,age*10);
-  const predictedTime=period*(1-t), edge=o.edge??p.w,projected=o.x+(o.vx||0)*predictedTime;
-  const nextX=projected>edge?2*edge-projected:projected< -edge?-2*edge-projected:projected;
-  const ns=o.nextLandingS??o.s+predictedTime*o.v;
-  const next=ctx.sample(ns,nextX,o.branch);
   const strikeRadius=o.landingRadius??(hard?1.95:1.55);
-  stamp('pineRing',local(next,0,.046),Math.atan2(next.tx,next.tz),strikeRadius/.54,.34+.46*t,0,tilt(ctx,ns,nextX,o.branch));
-  if(near&&age>period&&t<.55){
-   const touched=o.s-o.v*period*t,base=ctx.sample(touched,o.x-(o.vx||0)*period*t,o.branch);
-   stamp('pineRing',local(base,0,.075),Math.atan2(base.tx,base.tz),strikeRadius/.54*(.6+.73*t),.9*(1-t/.55),0,tilt(ctx,touched,o.x,o.branch));
+  if(o.nextLanding){
+   const m=o.nextLanding,next=ctx.sample(m.s,m.x,m.branch);next.y=m.y;
+   stamp('pineRing',local(next,0,.046),Math.atan2(next.tx,next.tz),strikeRadius/.54,.34+.46*t,0,tilt(ctx,m.s,m.x,m.branch));
+  }
+  if(near&&o.lastLanding&&t<.55){
+   const m=o.lastLanding,base=ctx.sample(m.s,m.x,m.branch);base.y=m.y;
+   stamp('pineRing',local(base,0,.075),Math.atan2(base.tx,base.tz),strikeRadius/.54*(.6+.73*t),.9*(1-t/.55),0,tilt(ctx,m.s,m.x,m.branch));
    for(let j=0;j<(ctx.split?3:5);j++){
     const a=phase+j*2.399,r=(.20+t*.98);
     stamp(hard?'stoneSpark':'soilClod',local(base,Math.sin(a)*r,.09+.44*Math.sin(t*Math.PI*1.8),Math.cos(a)*r),yaw+a,.92-t*.56,1-t*1.7,a*.43);
@@ -511,6 +515,7 @@ function drawKart2d(g,k,point,dim,time,foreground){
  g.restore();
 }
 function drawObject2d(g,o,pt,project){
+ if(o.floorLift)pt=project(o.s,o.x,o.floorLift,o.branch);
  if(o.kind===quillItem){
   drawItemIcon(g,quillItem,pt.x,pt.y-(o.height||.66)*pt.k,pt.k*.53,Math.atan2(o.vx||0,o.v));
   return;
