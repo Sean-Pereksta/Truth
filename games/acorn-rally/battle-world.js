@@ -20,16 +20,16 @@
     m.quad(p(-w,0,.48),p(-w,height,.48),p(w,height,.48),p(w,0,.48),'#462838');
     for(const side of [-1,1]){
       const x=side*span,X=side*w;
-      m.quad(p(x,0),p(X,0),p(X,base),p(x,base),'#cf9160');
-      m.quad(p(x,0),p(x,base),p(x,base,.48),p(x,0,.48),brick);
+      m.quad(p(x,0),p(X,0),p(X,base),p(x,base),'#cf9160',-4);
+      m.quad(p(x,0),p(x,base),p(x,base,.48),p(x,0,.48),brick,-4);
     }
     for(let j=0;j<12;j++){
       const q=(k,R)=>p(cos(k*Math.PI/12)*R,base+sin(k*Math.PI/12)*R,-.1);
       const cap=k=>p(cos(k*Math.PI/12)*(span+.49),height);
       m.quad(q(j,span),q(j+1,span),q(j+1,span+.49),q(j,span+.49),j%2?'#ecbb80':cream);
-      m.quad(q(j,span+.49),q(j+1,span+.49),cap(j+1),cap(j),'#c7875c');
+      m.quad(q(j,span+.49),q(j+1,span+.49),cap(j+1),cap(j),'#c7875c',-4);
     }
-    const pillar=(lo,hi,u,v,color)=>m.ring(p(-w,lo,-.2),p(-w,hi,-.2),u,v,color,10);
+    const pillar=(lo,hi,u,v,color)=>m.ring(p(-w,lo,-.2),p(-w,hi,-.2),u,v,color,10,-4);
     pillar(0,.45,.93,.93,cream);pillar(.45,height-.7,.68,.53,'#e7ae73');
     pillar(height-.7,height-.24,.57,.98,cream);pillar(height-.24,height,.99,.99,brick);
     sector(m,a-d/2,a+d/2,r-.98,r+2,y+height,y+height+.5,cream);
@@ -179,6 +179,7 @@
           }
           if(mat > -1.5){
             vec2 p=wp.xz;
+            result*=1.+1.24*paint(2.,p*.16);
             float grit=noise(p*14.),r=length(p);
             float ripple=sin(p.x*5.+p.y*2.+noise(p*.4)*5.);
             result*=.78+.22*noise(p*.18)+.12*grit+.035*ripple;
@@ -200,6 +201,7 @@
             result+=tint*.38*rim+vec3(.23,.16,.14)*rim+vec3(gloss+.85*glint);
             result+=vec3(.08,.10,.14)*smoothstep(.45,.7,reflection.y);
           }else if(mat > -4.5){
+            result*=1.+1.1*rockPaint(1.,wp*.19,norm);
             result*=.76+.23*abs(dot(norm,sun))+.1*noise((wp.xz+wp.y)*3.);
           }
           gl_FragColor=vec4(mix(result,fog,1.-exp(-depth*depth*.000011)),alpha);return;

@@ -228,6 +228,7 @@
     const skid=make('envSkid');skid.quad([-.06,0,-.5],[.08,0,-.5],[.06,0,.5],[-.05,0,.5],'#5a5548',2);
     for(const [i,col] of ['#aa956e','#d5a47a','#c9baa1','#93a18c'].entries()){const dust=make('envLand'+i);
       dust.blob(-.13,.095,0,.23,.105,.25,col,6);dust.blob(.16,.125,-.11,.18,.12,.21,col,6);}
+    if(courseIndex===21)root.AcornSpeedway.pitHazards(shapes,Mesh);
     return shapes;
   }
   function bullfrogPose(h,time,stamp){
@@ -379,7 +380,7 @@
     }
   }
   function cosmic(course,hazards,time,sample,stamp){
-    if(course.index===root.AcornMinecarts.courseIndex)root.AcornMinecarts.draw(course,hazards,time,sample,stamp);
+    if(course.index===root.AcornMinecarts.courseIndex||course.index===22)root.AcornMinecarts.draw(course,hazards,time,sample,stamp);
     if(course.index!==10&&course.index!==11)return;
     const group=hazards.filter(h=>h.id===(course.index===11?10:11));
     if(!group.length)return;
@@ -548,11 +549,12 @@
     }
     if(t<.7&&force>.33)emit('envSkid',r.s-.8-t*.6,r.x+side*.51,.028,side*.13,1,.31*(1-t),0,0,[1,1,.36+t*.9],r.branch);
   }
-  let geometry2d=null;
-  function fallbackMeshes(Mesh){
-    if(geometry2d)return geometry2d;
-    geometry2d={};
-    for(const [key,m] of Object.entries(build(Mesh,true))){
+  const fallbackCache=new Map();
+  function fallbackMeshes(Mesh,index){
+    const theme=index===21?21:undefined;
+    if(fallbackCache.has(theme))return fallbackCache.get(theme);
+    const geometry2d={};
+    for(const [key,m] of Object.entries(build(Mesh,true,true,true,true,true,theme))){
       const coords=[],map=new Map(),faces=[];
       for(let i=0;i<m.data.length;i+=30){const indices=[];
         for(let j=0;j<3;j++){const k=i+j*10,pos=m.data.slice(k,k+3),id=pos.map(n=>Math.round(n*10000)).join(',');
@@ -563,6 +565,7 @@
       }
       geometry2d[key]={coords,faces};
     }
+    fallbackCache.set(theme,geometry2d);
     return geometry2d;
   }
   function paint(ctx,library,P,name,s,x,height,yaw=0,size=1,opacity=1,roll=0,pitch=0,stretch=[1,1,1],branch=false,maxDepth=116){
@@ -644,3 +647,4 @@
   }
   root.AcornCourseArt={meshes:build,scene,cosmic,reaction,fallbackMeshes,paint,paintWorld,hud,feedback,approach};
 })(typeof globalThis==='object'?globalThis:this);
+

@@ -15,6 +15,8 @@
   const angelDriver = 10;
   const wolfDriver = 11;
   const darknessCircuit = 20;
+  // These courses can earn an Ultimate mark without changing existing unlocks.
+  const bonusCircuits = [21, 22];
   const circuits = cups.flatMap(cup => cup.tracks);
   const spectrumCup = cups.findIndex(cup => cup.id === 'spectrum');
   const prefix = 'acorn-rally-championship-v1-';
@@ -44,6 +46,7 @@
     const firstWin = !hasUltimateWin(track);
     if (firstWin) save('ultimate-first-' + track, true);
     if (track === darknessCircuit) return firstWin;
+    if (bonusCircuits.includes(track)) return false;
     if (!isDriverAvailable(angelDriver) && circuits.every(hasUltimateWin)) {
       save('angel-bear-unlocked', true);
       return true;
@@ -52,7 +55,7 @@
   }
   function recordUltimate(result, sharedGrid = false) {
     if (result.difficulty !== 'ultimate' || !['race','single','cup'].includes(result.mode) ||
-        (result.trackIndex !== darknessCircuit && !circuits.includes(result.trackIndex)) || !Array.isArray(result.standings) ||
+        (result.trackIndex !== darknessCircuit && !circuits.includes(result.trackIndex) && !bonusCircuits.includes(result.trackIndex)) || !Array.isArray(result.standings) ||
         !result.standings.some(row => !row.human)) return false;
     const winner = result.standings.find(row => row.position === 1);
     if (!winner?.human || !(winner.time > 0) || (!sharedGrid && winner.driverIndex !== result.driverIndex)) return false;
@@ -143,6 +146,7 @@
       if (ids[0] === run.driver) creditTrack(cup.tracks[round]);
     });
   });
-  root.AcornChampionship = {cups, points, rewardDriver, spectrumDriver, angelDriver, wolfDriver, darknessCircuit, hasUltimateWin, recordUltimate, goldLevel, qualifyingWins,
+  root.AcornChampionship = {cups, points, rewardDriver, spectrumDriver, angelDriver, wolfDriver, darknessCircuit, bonusCircuits, hasUltimateWin, recordUltimate, goldLevel, qualifyingWins,
     isDriverAvailable, rewardForCup, rewardRequirement, rewardProgress, activeRun, start, standings, record};
 })(typeof window !== 'undefined' ? window : globalThis);
+

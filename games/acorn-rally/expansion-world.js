@@ -12,7 +12,7 @@
     {sky:'#4b92ac',mist:'#8db7ac',soil:'#936851',edge:'#62605a',land:'#476660',wood:'#775744',accent:'#f6cf91',leaf:['#53754b','#819761','#577e6f'],water:'#346f75'},
     {sky:'#171b43',mist:'#3c3b52',soil:'#5f4b4d',edge:'#58453d',land:'#493a35',wood:'#665050',accent:'#8ceadf',leaf:['#486b74','#395164','#6764a1'],water:'#3d4e46'},
     {sky:'#303e61',mist:'#637282',soil:'#715c56',edge:'#614b40',land:'#334949',wood:'#60483c',accent:'#f8c78b',leaf:['#446966','#556776','#34575b'],water:'#526a79'}
-  ].concat(root.AcornMythicWorld?.palettes||[],root.AcornDarkWorld?[root.AcornDarkWorld.palette]:[]);
+  ].concat(root.AcornMythicWorld?.palettes||[],root.AcornDarkWorld?[root.AcornDarkWorld.palette]:[],root.AcornSpeedway?.palettes||[]);
   const roadMaterial = 20, lavaMaterial = 21, prismMaterial = 22, rockMaterial = 23;
   const peatMaterial = 24, spillwaterMaterial = 25, marshWaterMaterial = 26;
   const up = [0, 1, 0];
@@ -73,7 +73,7 @@
     }else{
       const planks=timberDeck(index,a.u,branch);
       const color=index===9?['#b07e59','#bc8c65','#b48a67','#ad7c58'][j%4]:index===13&&planks?'#9d7655':palette.soil;
-      strip(-a.w,a.w,-b.w,b.w,base,color,index===20?28:index>=16?27:planks?2:roadMaterial);
+      strip(-a.w,a.w,-b.w,b.w,base,color,index>=21?20:index===20?28:index>=16?27:planks?2:roadMaterial);
     }
     for(const side of [-1,1]){
       const aw=a.w*side,bw=b.w*side;
@@ -83,6 +83,7 @@
       if(!sharedEdge){
         strip(aw-side*.24,aw,bw-side*.24,bw,base+.014,j%8<6?cap:palette.edge,5);
         if(index>=16&&index<=19)root.AcornMythicWorld.verge(strip,side,aw,bw,base,j,index);
+        if(index>=21)root.AcornSpeedway.verge(strip,side,aw,bw,base,j,index);
         if(index===20&&j%7===3)strip(aw-side*.27,aw-side*.78,bw-side*.27,bw-side*.45,base+.021,'#99afa7',5);
         const fascia=index===14||index===15||index===13&&timberDeck(index,a.u,branch);
         m.quad(local(a,aw,base),local(b,bw,base),local(b,bw,base-.7),local(a,aw,base-.7),palette.edge,fascia?2:0);
@@ -98,7 +99,7 @@
         const extension=index===8||index===11?8:4.4;
         const slope=index===8||index===11?-.27:-.10;
         const outerA=local(a,aw+side*extension,slope),outerB=local(b,bw+side*extension,slope);
-        const shoulder=index>=16&&index<=19?29:index===15?2:index===14?peatMaterial:index===11||index===8?rockMaterial:0;
+        const shoulder=index===21?25:index===22?23:index>=16&&index<=19?29:index===15?2:index===14?peatMaterial:index===11||index===8?rockMaterial:0;
         m.quad(local(a,aw,-.05),local(b,bw,-.05),outerB,outerA,palette.edge,shoulder,up);
         if(index===14){
           const toe=(p,width)=>{
@@ -161,7 +162,7 @@
         m.quad(local(a,left,.078),local(b,left,.078),local(b,right,.078),local(a,right,.078),(j+row)%2?'#38364a':'#f7e9cc',0,up);
       }
     }
-    arch(m,at(2.1),q.w+1.2,6.9,index===12?spectrum:[pal.edge,pal.edge,pal.accent,pal.wood],.53,0,13);
+    if(index!==21)arch(m,at(2.1),q.w+1.2,index===22?9:6.9,index===12?spectrum:[pal.edge,pal.edge,pal.accent,pal.wood],.53,0,13);
     for(const side of [-1,1]){
       const pos=local(q,side*(q.w+.93),.2,-.6);
       m.ring(pos,move(pos,0,2.95,0),.25,.16,pal.wood,7);
@@ -467,7 +468,7 @@
 
   const sceneCache=new WeakMap();
   function scenery(c,sim){
-    if(c.index<13)return null;
+    if(c.index<13||c.index>=21)return null;
     if(sceneCache.has(c))return sceneCache.get(c);
     let seed=0xb165162f+c.index*137;
     const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
@@ -680,16 +681,21 @@
       }else roadSegment(m,a,b,index,pal,j);
     }
     const scene=scenery(c,sim);
-    if(index===20)root.AcornDarkWorld.build(m,Mesh,scene.darkness);
+    if(index>=21)root.AcornSpeedway.build(m,c,sim,clear);
+    else if(index===20)root.AcornDarkWorld.build(m,Mesh,scene.darkness);
     else if(index>=16)root.AcornMythicWorld.build(m,Mesh,scene);
     else [cave,sky,space,volcano,rainbow,spillway,mooncap,tempest][index-8]({m,c,at,rand,clear,scene});
-    if(index===root.AcornMinecarts.courseIndex){
+    if(index===root.AcornMinecarts.courseIndex||index===22){
       const sampleRoad=(s,x,branch)=>sim.sample(c,s,x,branch);
       for(const row of root.AcornMinecarts.railRows(c,root.AcornHazards.samples(c,0),sampleRoad)){
         for(const panel of row.panels)m.quad(...panel);
       }
     }
     grid(m,at,index,pal);turnBoards(m,c,at,pal);
+    for(const pad of c.boostPads||[]){
+      const deck=root.AcornRampArt.boostPadMesh(Mesh,c,pad);
+      for(const value of deck.data)m.data.push(value);
+    }
     for(const ramp of root.AcornRamps.list(c)){
       const deck=root.AcornRampArt.rampMesh(Mesh,c,ramp);
       for(let i=0;i<deck.data.length;i++){
@@ -725,7 +731,7 @@
       highlight+=.14*pow(max(0.,dot(reflect(-sun,norm),normalize(eye-wp))),14.);
     }else if(mat>22.5 && mat<23.5){
       float bedding=noise(vec2(wp.x*.24+wp.z*.33,wp.y*1.23));tex=.84+.16*bedding+.07*h(floor(wp.xz*3.+wp.y));
-    }else if(mat>23.5 && mat<24.5){
+    }else if(trackId<20.5 && mat>23.5 && mat<24.5){
       vec2 uvGround=wp.xz;
       float muddy=noise(uvGround*.49)*.54+noise(uvGround*1.9)*.30+noise(uvGround*9.2)*.16;
       float grit=noise(uvGround*19.);
@@ -735,7 +741,7 @@
         vec3 halfLight=normalize(normalize(eye-wp)+sun);
         highlight=pow(max(0.,dot(norm,halfLight)),19.)*smoothstep(.50,.75,muddy)*.22;
       }
-    }else if(mat>24.5 && mat<25.5){
+    }else if(trackId<20.5 && mat>24.5 && mat<25.5){
       vec2 current=wp.xz+vec2(clock*1.55,clock*.43);
       float eddies=noise(current*.19),crossWave=sin(dot(current,vec2(-.13,.87))+2.5*eddies);
       float wave=sin(dot(current,vec2(.69,.38))+crossWave*1.3);
@@ -745,13 +751,13 @@
       tint=mix(tint*.78,tint*1.27,.46+.23*wave+.16*crossWave);
       tint=mix(tint,vec3(.63,.83,.81),crest*.42+foam*.33);
       light=.93+fineWave*.06;
-    }else if(mat>25.5 && mat<26.5){
+    }else if(trackId<20.5 && mat>25.5 && mat<26.5){
       float shallows=noise(wp.xz*.115)*.78+noise(wp.xz*.62)*.22;
       float ripple=sin(dot(wp.xz,vec2(.23,1.03))+clock*.94+8.*shallows);
       tint=mix(tint*.72,vec3(.29,.22,.16),smoothstep(.28,.78,shallows));
       tint=mix(tint,vec3(.38,.48,.43),smoothstep(.73,1.,ripple)*.23);
       tex=.88+.12*noise(wp.xz*7.8);
-    }`+(root.AcornMythicWorld?.materials||'')+(root.AcornDarkWorld?.materials||'');
+    }`+(root.AcornMythicWorld?.materials||'')+(root.AcornDarkWorld?.materials||'')+(root.AcornSpeedway?.materials||'');
 
   function frogMeshes(Mesh){
     function frog(leap){
@@ -975,3 +981,4 @@
   }
   root.AcornExpansionWorld={build,palettes,materials,paintSky,themeHazards,scenery,frogMeshes,drawWildlife,paintFrog,paintScenery,paintShoulders,timberDeck};
 })(typeof globalThis==='object'?globalThis:this);
+

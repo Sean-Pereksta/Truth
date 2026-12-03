@@ -93,3 +93,12 @@ html[data-pad-nav="on"] :is(button,a[href],select,input,summary):not(.local-pick
   .battle-tag,.grid-entry .battle-banner .balloon-mark { display:none }
   .grid-entry .entry-course.battle-banner { padding-right:12px }
 }
+
+.new-circuits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:15px}
+.new-circuits button{display:flex;align-items:center;gap:14px;padding:0 15px 0 0;overflow:hidden;border:1px solid #675135;border-radius:7px;text-align:left;background:linear-gradient(110deg,#44321c,#22261f);color:#fff7e5}
+.new-circuits button:hover,.new-circuits button:focus-visible{border-color:var(--orange);background:#393326}
+.new-circuits img{width:30%;height:68px;object-fit:cover}
+.new-circuits small{display:block;font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:var(--orange)}
+.new-circuits strong{font:700 22px/1.1 var(--heading);text-transform:uppercase}
+.new-circuits .icon{margin-left:auto;flex:none}
+@media(max-width:680px){.new-circuits{grid-template-columns:1fr;gap:7px}.new-circuits img{height:54px}.new-circuits strong{font-size:19px}}

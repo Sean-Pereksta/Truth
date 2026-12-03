@@ -96,6 +96,49 @@
   }
   const fallbackImages={};
   function art(src){if(!fallbackImages[src]){const i=new Image();i.src=src;fallbackImages[src]=i;}return fallbackImages[src];}
+  // Cache tinted, mirrored tiles per renderer. Only the projection changes as
+  // the kart moves. Lights, markings and pickups retain their high contrast.
+  function canvasMaterials(ctx){
+    const path='art/rally-materials.webp',atlas=art(root.AcornFileTextures?.[path]||path),cache=new Map();
+    const size=128,period=size*2;
+    function pattern(tile,color,paving){
+      const key=tile+color+(paving?'-road':'');
+      if(cache.has(key))return cache.get(key);
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=period;
+      const g=canvas.getContext('2d'),w=atlas.naturalWidth/3,h=atlas.naturalHeight/3;
+      g.fillStyle=color;g.fillRect(0,0,period,period);
+      g.globalCompositeOperation='overlay';g.globalAlpha=paving?.38:.72;
+      for(const x of [1,-1])for(const y of [1,-1]){
+        g.setTransform(x,0,0,y,x<0?period:0,y<0?period:0);
+        g.drawImage(atlas,tile%3*w+3,Math.floor(tile/3)*h+3,w-6,h-6,0,0,size,size);
+      }
+      const result=ctx.createPattern(canvas,'repeat');
+      cache.set(key,result);
+      return result;
+    }
+    // Project a short road or wall strip with one affine transform. Anchor
+    // the pattern to course coordinates, including the reverse camera.
+    return (tile,color,p,q,r,t)=>{
+      if(!atlas.complete||!atlas.naturalWidth||p.z>88||p.s===undefined)return color;
+      const ds=Math.abs(q.s-p.s),wall=Math.abs(r.height-q.height)>Math.abs(r.lane-q.lane);
+      const u=ds&&wall?'s':'lane',v=ds&&!wall?'s':'height';
+      const du=q[u]-p[u],dv=q[v]-p[v],eu=t[u]-p[u],ev=t[v]-p[v],det=du*ev-dv*eu;
+      if(Math.abs(det)<1e-5)return color;
+      const dx=(q.x-p.x+r.x-t.x)/2,dy=(q.y-p.y+r.y-t.y)/2;
+      const ex=(t.x-p.x+r.x-q.x)/2,ey=(t.y-p.y+r.y-q.y)/2;
+      if(Math.abs(dx*ey-dy*ex)<40)return color;
+      const ax=(dx*ev-ex*dv)/det,ay=(dy*ev-ey*dv)/det;
+      const bx=(ex*du-dx*eu)/det,by=(ey*du-dy*eu)/det;
+      const paving=tile===6&&ds&&!wall&&p.height===0&&t.height===0;
+      const scale=(paving?3:tile===1?5:tile===6?8:4)/size,vertical=v==='height'?-scale:scale;
+      const cx=(p[u]+q[u]+r[u]+t[u])/4,cy=(p[v]+q[v]+r[v]+t[v])/4;
+      const fill=pattern(tile,color,paving);
+      if(!fill?.setTransform)return color;
+      fill.setTransform({a:scale*ax,b:scale*ay,c:vertical*bx,d:vertical*by,
+        e:(p.x+q.x+r.x+t.x)/4-ax*cx-bx*cy,f:(p.y+q.y+r.y+t.y)/4-ay*cx-by*cy});
+      return fill;
+    };
+  }
   const spectralBands=['#ed737c','#f0a777','#e8cc73','#84cb98','#71c5c9','#879be1','#ba8cdb'];
   function deckLandmark(ctx,id,P,s,side,width,mark){
     const lane=side*(width+1.3),pos=P(s,lane);
@@ -149,8 +192,14 @@
       const worldPoint=(x,y,z)=>{const ax=x-me.x,az=z-me.z,depth=(ax*me.tx+az*me.tz)*direction+6.3;
         return {x:w/2-((ax*me.nx+az*me.nz-r.x*.88)*direction)*f/Math.max(1,depth),y:horizon+(cameraY-y)*f/Math.max(1,depth),z:depth,k:f/Math.max(1,depth)};};
       root.AcornExpansionWorld.paintScenery(ctx,this.courseScenery,st.time,worldPoint,Math.atan2(me.tx,me.tz)+(back?Math.PI:0),w);
-      const P=(s,lane,dy=0,br=false)=>{const a=Sim.sample(c,s,lane,br);return worldPoint(a.x,a.y+dy,a.z);};
-      const quad=(a,b,d,e,col)=>{ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(d.x,d.y);ctx.lineTo(e.x,e.y);ctx.fillStyle=col;ctx.fill();};
+      if(c.index===5||c.index===21||c.index===22)this.materials||=canvasMaterials(ctx);
+      const P=(s,lane,dy=0,br=false)=>{
+        const a=Sim.sample(c,s,lane,br),point=worldPoint(a.x,a.y+dy,a.z);
+        if(this.materials){point.s=s;point.lane=lane;point.height=dy;}
+        return point;
+      };
+      const quad=(a,b,d,e,col,tile)=>{ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(d.x,d.y);ctx.lineTo(e.x,e.y);ctx.fillStyle=tile!==undefined&&this.materials?this.materials(tile,col,a,b,d,e):col;ctx.fill();};
+      const tunnelQuad=(a,b,d,e,col,mat=6)=>quad(a,b,d,e,col,mat===28?1:mat===6?0:undefined);
       this.skids||=new root.AcornDriftArt.SkidMarks(c);
       this.skids.update(st);const skidRows=this.skids.canvasRows(st,r.s,direction,worldPoint);
       const racers=st.racers.concat(ghost?[ghost]:[]);
@@ -169,7 +218,7 @@
         }
       }
       const railRows=new Map();
-      if(c.index===root.AcornMinecarts.courseIndex){
+      if(c.index===root.AcornMinecarts.courseIndex||c.index===22){
         this.mineRails||=root.AcornMinecarts.railRows(c,hazards,(s,x,branch)=>Sim.sample(c,s,x,branch));
         for(const segment of this.mineRails){
           const row=Math.floor(root.AcornSignatures.gap(r.s,segment.s,c.length)*direction/1.35);
@@ -203,11 +252,11 @@
           obstaclesByRow.get(row).push(stamp);
         });
       }
-      const courseStamp=(...stamp)=>{this.courseParts||=root.AcornCourseArt.fallbackMeshes(root.AcornWorld.Mesh);root.AcornCourseArt.paint(ctx,this.courseParts,P,...stamp);};
+      const courseStamp=(...stamp)=>{this.courseParts||=root.AcornCourseArt.fallbackMeshes(root.AcornWorld.Mesh,c.index);root.AcornCourseArt.paint(ctx,this.courseParts,P,...stamp);};
       const worldStamps=row=>{
         const stamps=worldByRow.get(row);
         if(!stamps)return;
-        this.courseParts||=root.AcornCourseArt.fallbackMeshes(root.AcornWorld.Mesh);
+        this.courseParts||=root.AcornCourseArt.fallbackMeshes(root.AcornWorld.Mesh,c.index);
         for(const stamp of stamps)root.AcornCourseArt.paintWorld(ctx,this.courseParts,worldPoint,...stamp);
       };
       const drawKart=(a,point,dim)=>{const iw=art('art/rear-'+a.driverIndex+'.webp'),groundHeight=groundLift(a),offGround=Math.max(0,lift(a)-groundHeight);
@@ -288,16 +337,16 @@
         const route=(z,l,height=0)=>P(z,l,height,branch),pt=route(s,0);
         if(pt.z<.5){worldStamps(i);continue;}
         if(c.index>=16){
-          const world=c.index===20?root.AcornDarkWorld:root.AcornMythicWorld;
+          const world=c.index>=21?root.AcornSpeedway:c.index===20?root.AcornDarkWorld:root.AcornMythicWorld;
           if(split)world.paintRoad(c,s,e,!branch,true,P,quad,ctx);
           world.paintRoad(c,s,e,branch,split,P,quad,ctx);
         }else{
-        if(!a.exposed&&!skyDeck&&c.index!==13&&c.index!==14)quad(route(s,-a.w*3),route(e,-a.w*3),route(e,a.w*3),route(s,a.w*3),i%4<2?p.land:p.edge);
+        if(!a.exposed&&!skyDeck&&c.index!==13&&c.index!==14)quad(route(s,-a.w*3),route(e,-a.w*3),route(e,a.w*3),route(s,a.w*3),i%4<2?p.land:p.edge,c.index===5?0:undefined);
         if(c.index===14||c.index===15)root.AcornExpansionWorld.paintShoulders(ctx,c.index,route,s,e,a,Sim.sample(c,e,0,branch),branch,split);
         if(split){const other=Sim.sample(c,s,0,!branch);quad(P(s,-other.w,.03,!branch),P(e,-other.w,.03,!branch),P(e,other.w,.03,!branch),P(s,other.w,.03,!branch),branch?p.soil:p.wood);}
         const timber=root.AcornExpansionWorld.timberDeck(c.index,a.u,branch);
         const roadColor=c.index===13&&timber?'#8a694d':branch&&![2,7].includes(c.index)?p.wood:p.soil;
-        quad(route(s,-a.w),route(e,-a.w),route(e,a.w),route(s,a.w),roadColor);
+        quad(route(s,-a.w),route(e,-a.w),route(e,a.w),route(s,a.w),roadColor,c.index===5?(branch?7:2):undefined);
         const decking=Math.floor(mod(s,c.length)/2.8);
         if(c.index===12)for(let band=0;band<7;band++){
           const left=a.w*(2*band/7-1),right=a.w*(2*(band+1)/7-1);
@@ -310,9 +359,10 @@
           quad(route(s,side*(a.w-.23)),route(e,side*(a.w-.23)),route(e,side*a.w),route(s,side*a.w),edge);
         }
         }
+        const tunnel=c.index===5&&root.AcornWorld.chimneySection(s,e,route,tunnelQuad);
         const spacing=expansion?(c.index===9?38:15):4.2,j=Math.floor(mod(s,c.length)/spacing),side=j%2?-1:1;
         const betweenDecks=!expansion&&split&&c.branchPoints&&side===(branch?-1:1);
-        if(Math.floor(mod(e,c.length)/spacing)!==j&&i>0&&!betweenDecks){const pt=route(s,side*(a.w+1.1+(j%4)*.9)),sz=pt.k;
+        if(Math.floor(mod(e,c.length)/spacing)!==j&&i>0&&!betweenDecks&&!tunnel){const pt=route(s,side*(a.w+1.1+(j%4)*.9)),sz=pt.k;
           if(expansion){if(c.index<13)deckLandmark(ctx,c.index,route,s,side,a.w,j);}
           else{
           ctx.fillStyle=p.wood;ctx.fillRect(pt.x-sz*.18,pt.y-sz*3,sz*.36,sz*3);
