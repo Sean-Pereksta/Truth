@@ -20,16 +20,38 @@ function menu(){
     document:{querySelector:element,querySelectorAll:()=>[],createElement:element,
       addEventListener:noop,body:element('body')},
     localStorage:{getItem:()=>null,setItem:key=>writes.push(key)},
-    AcornSim:require('../race-sim.js'),AcornHazards:{routes:[],tips:[]},
+    AcornSim:require('../race-sim.js'),AcornHazards:require('../hazards.js'),
     KartViewer:{stop:noop,loadModels:async()=>{},loadRaceGraphics:async()=>({})},
     AcornRace:{start:options=>starts.push(options),stop:noop}
   });
   context.window=context;
-  for(const file of ['data.js','championship.js','local-grid.js','app.js']){
+  for(const file of ['data.js','tracks-expansion.js','rally-course-scores.js','rally-music.js','championship.js','local-grid.js','app.js']){
     vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
   }
   return {element,writes,starts,run:code=>vm.runInContext(code,context)};
 }
+
+test('bonus circuits launch from the hub and retain their own records without changing cup unlocks',async()=>{
+  for(const [id,name] of [[21,'Crownring Speedway'],[22,'Emberdeep Tunnels']]){
+    const {element,starts,run}=menu();
+    assert.match(element('#main').innerHTML,new RegExp('data-new-track="'+id+'"'));
+    assert.equal(run('tracks['+id+'].name'),name);
+    assert.equal(run('AcornCourseScores['+id+'].bars.length'),16);
+    assert.equal(run('cups.flatMap(c=>c.tracks).length'),20);
+    assert.equal(run('cups.some(c=>c.tracks.includes('+id+'))'),false);
+    run('chooseTrack('+id+');confirmGridDriver()');
+    await new Promise(setImmediate);
+    assert.equal(starts[0].trackIndex,id);
+    assert.equal(starts[0].mode,'race');
+    assert.equal(run(`championship.recordUltimate({mode:'race',trackIndex:${id},difficulty:'ultimate',
+      driverIndex:0,standings:[{human:true,position:1,time:80,driverIndex:0},{human:false}]})`),false);
+    assert.equal(run('championship.hasUltimateWin('+id+')'),true);
+    assert.equal(run('championship.rewardProgress(championship.angelDriver)'),'0/20 Ultimate wins');
+    assert.equal(run('championship.isDriverAvailable(championship.wolfDriver)'),false);
+    run('updateResults({trackIndex:'+id+',cc:100,bestLap:52.25});showRecords()');
+    assert.match(element('#main').innerHTML,new RegExp(name+'.*?Ultimate win.*?0:52.250'));
+  }
+});
 
 test('solo battle, results and quick rematch stay separate from race progress',async()=>{
   const {element,writes,starts,run}=menu();

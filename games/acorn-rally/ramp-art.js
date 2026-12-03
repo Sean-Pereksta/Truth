@@ -13,7 +13,9 @@
     17:['#485d4a','#698367','#ffd799','#ffc5d7','#53684a'],
     18:['#3f303e','#58434e','#e98376','#ffe3a8','#554555'],
     19:['#38556e','#506d80','#e8bb66','#fff4ce','#667580'],
-    20:['#323644','#45495a','#ad8062','#b9f3db','#414856']
+    20:['#323644','#45495a','#ad8062','#b9f3db','#414856'],
+    21:['#153551','#244f7b','#ff413e','#fff3ab','#3f5267'],
+    22:['#452664','#673779','#f08b41','#7cffff','#513444']
   };
   function trampolineMesh(Mesh,c,r){
     const m=new Mesh();m.roadSections=[];
@@ -108,6 +110,10 @@
           const socket=at(-.08,.04,-.26),knuckle=at(.18,.26,-.04),tip=at(.27,.31,.28);
           m.ring(socket,knuckle,.18,.095,'#c7ae99',6,6);
           m.ring(knuckle,tip,.097,.005,'#f1d4b6',6,6);
+        }else if(c.index===21||c.index===22){
+          const base=at(0,.02,0),cap=at(0,.26,0);
+          m.ring(base,cap,.18,.16,metal,7,5);
+          m.ring(cap,at(0,.56,0),.13,c.index===21?.13:.005,thread,7,5);
         }else if(c.index===20){
           // A caged witchlight sits in a four-tined socket on each tension rail.
           const heel=at(.04,.02,0),bowl=at(.04,.19,0),wick=at(.04,.28,0),flame=at(.07,.65,.05);
@@ -233,9 +239,9 @@
   }
   function boostPadMesh(Mesh,c,pad){
     const m=new Mesh();m.roadSections=[];
-    const {s,halfLength,halfWidth,branch}=pad;
+    const {s,halfLength,halfWidth,branch,lane=0}=pad;
     const point=(s,x,lift)=>{
-      const q=root.AcornSim.groundSample(c,s,x,branch);
+      const q=root.AcornSim.groundSample(c,s,x+lane,branch);
       return [q.x,q.y+lift,q.z];
     };
     const span=2*halfLength/3;
@@ -260,7 +266,7 @@
   function drawing(Mesh,c){
     const result=[];
     const decks=root.AcornRamps.list(c).map(r=>({branch:r.branch,m:rampMesh(Mesh,c,r)}));
-    if(c.boostPad)decks.push({branch:c.boostPad.branch,m:boostPadMesh(Mesh,c,c.boostPad)});
+    for(const pad of c.boostPads||(c.boostPad?[c.boostPad]:[]))decks.push({branch:pad.branch,m:boostPadMesh(Mesh,c,pad)});
     for(const {branch,m} of decks){
       for(const seg of m.roadSections){
         const faces=[];
@@ -283,3 +289,4 @@
   }
   root.AcornRampArt={rampMesh,boostPadMesh,drawing,paint};
 })(typeof globalThis==='object'?globalThis:this);
+

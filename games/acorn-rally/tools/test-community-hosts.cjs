@@ -31,6 +31,20 @@ function fixture(visibility, name) {
   return { host, request };
 }
 
+test('the room host can select and start either bonus circuit', async t => {
+  for (const trackIndex of [21, 22]) {
+    const pub = fixture('public', 'Spring Run ' + trackIndex);
+    t.after(() => pub.host.close());
+    const joined = await pub.request('queue', { data: { token: 'b'.repeat(64), name: 'Driver' } });
+    const { room, token: key } = joined.body.admission;
+    const action = (path, data) => pub.request(room.code + '/' + path, { key, data });
+    await action('poll?after=-1&grid=' + hostGrid);
+    assert.equal((await action('config', { trackIndex })).body.room.trackIndex, trackIndex);
+    assert.equal((await action('start', {})).body.room.phase, 'loading');
+    assert.equal(pub.host.rooms.get(room.code).state.trackIndex, trackIndex);
+  }
+});
+
 test('public and code servers operate independently and handle polling through retirement', async t => {
   const pub = fixture('public', 'Walnut Cup');
   const locked = fixture('code', 'Kitchen GP');
@@ -333,3 +347,4 @@ test('a streamed player and a polling player share the same loading barrier and 
   await action('leave', rival.token, {});
   assert.equal(pub.host.status().phase, 'waiting');
 });
+

@@ -449,7 +449,7 @@
         this.pal=sceneRenderer.palette;
         sceneRenderer.build(bake);
       }else{
-        const courseParts=root.AcornCourseArt.meshes(Mesh,false,course.index===14,course.index===10||course.index===11,course.index===root.AcornMinecarts.courseIndex,course.index===15,course.index);
+        const courseParts=root.AcornCourseArt.meshes(Mesh,false,course.index===14,course.index===10||course.index===11,course.index===root.AcornMinecarts.courseIndex||course.index===22,course.index===15,course.index);
         if(course.index>=8)root.AcornExpansionWorld.themeHazards(courseParts,course.index);
         this.parts=Object.fromEntries(Object.entries({...extras(),...root.AcornSignatureArt.meshes(Mesh),...courseParts}).map(([key,m])=>[key,bake(m)]));
       }

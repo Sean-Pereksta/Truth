@@ -71,10 +71,17 @@ function hero(){const t=tracks[track];return `<div class="hero-image" style="bac
 <div class="hero-actions"><button class="action primary" data-action="start">${icon('flag')}Single race</button><button class="action primary cup-shortcut" data-setup="cup">${icon('trophy')}Cup series</button><button class="action secondary" data-action="liveJoin">${icon('globe')}Live Join</button><button class="action secondary" data-action="setup">${icon('tune')}Race setup</button></div></div>
 <div class="hero-ident" aria-label="Circuit ${track+1} of ${tracks.length}">${pad2(track+1)}<span class="slash">/</span><span class="total">${pad2(tracks.length)}</span></div>`}
 function cards(){return tracks.map((t,i)=>`<button class="course ${i===track?'chosen':''}" data-track="${i}" aria-pressed="${i===track}" aria-label="Select ${t.name}"><span class="course-photo"><img src="art/course-${i}.webp" alt="" draggable="false"><span class="track-no">${pad2(i+1)}</span>${i===track?`<span class="selected-icon">${icon('check')}</span>`:''}</span><span class="card-info"><strong>${t.name}</strong><span class="card-place">${t.region}</span><span class="course-foot"><span class="level ${t.level.toLowerCase()}">${bars(t.level)}${t.level}</span>${mapIcon(t)}</span></span></button>`).join('')}
+function newCircuits(){
+ const ids=championship.bonusCircuits.filter(i=>tracks[i]);
+ if(!ids.length)return '';
+ return '<div class="new-circuits" role="group" aria-label="New circuits">'+ids.map(i=>
+   `<button data-new-track="${i}"><img src="art/course-${i}.webp" alt=""><span><small>New circuit</small><strong>${tracks[i].name}</strong></span>${icon('right')}</button>`
+ ).join('')+'</div>';
+}
 function hub(){
  main.innerHTML=`<section class="hero" aria-label="Selected circuit">${hero()}</section>
  <button class="battle-link" data-setup="battle">${balloonMark}<span><strong>Battle Mode</strong><small>${arenaName} &middot; 1&ndash;4 local players</small></span><span class="battle-tag">Keep your balloons. Pop theirs.</span>${icon('right')}</button>
- <section class="circuits" aria-labelledby="circuitsHeading"><div class="section-head"><span class="marks" aria-hidden="true"></span><h2 class="sec-title" id="circuitsHeading">Circuit select</h2><span class="count">${tracks.length} circuits</span><div class="shelf-buttons"><button data-action="prev" aria-label="Previous circuits">${icon('left')}</button><button data-action="next" aria-label="Next circuits">${icon('right')}</button></div></div><div class="course-shelf">${cards()}</div></section>
+ <section class="circuits" aria-labelledby="circuitsHeading"><div class="section-head"><span class="marks" aria-hidden="true"></span><h2 class="sec-title" id="circuitsHeading">Circuit select</h2><span class="count">${tracks.length} circuits</span><div class="shelf-buttons"><button data-action="prev" aria-label="Previous circuits">${icon('left')}</button><button data-action="next" aria-label="Next circuits">${icon('right')}</button></div></div>${newCircuits()}<div class="course-shelf">${cards()}</div></section>
  <section class="mode-strip online-modes" aria-label="More race modes"><h2>Race modes</h2>${[['cup','trophy','Cup series',`${cups.length} championships`],['trial','clock','Time trial','Chase your best lap'],['local','users','Multiplayer','Split-screen & private rooms']].map(([m,i,n,d])=>`<button class="mode-shortcut" data-setup="${m}">${icon(i)}<span><strong>${n}</strong><small>${d}</small></span>${icon('right')}</button>`).join('')}<button class="mode-shortcut" data-action="rooms">${icon('globe')}<span><strong>Online servers</strong><small>Public list &amp; private codes</small></span>${icon('right')}</button></section>`;
  const shelf=one('.course-shelf');shelf.scrollLeft=shelfPos;shelf.addEventListener('scroll',()=>{shelfPos=shelf.scrollLeft;arrowState()},{passive:true});arrowState();
 }
@@ -149,7 +156,7 @@ function recordKey(trackIndex,cc){return cc===100?String(trackIndex):cc+'-'+trac
 function showRecords(){
  const rows=tracks.map((t,i)=>{
    const rec=records[recordKey(i,recordsClass)]||{};
-   return `<div class="record-row"><img src="art/course-${i}.webp" alt=""><b>${t.name}<small class="ultimate-mark">${championship.hasUltimateWin(i)?"✓ Ultimate win":"Ultimate win needed"}</small></b><time>${time(rec.lap)}</time><time>${time(rec.trial)}</time></div>`;
+   return `<div class="record-row"><img src="art/course-${i}.webp" alt=""><b>${t.name}<small class="ultimate-mark">${championship.hasUltimateWin(i)?"✓ Ultimate win":championship.bonusCircuits.includes(i)?"Bonus circuit":"Ultimate win needed"}</small></b><time>${time(rec.lap)}</time><time>${time(rec.trial)}</time></div>`;
  }).join('');
  main.innerHTML=`<div class="page-top"><div><h1>Track records</h1><p>Your fastest laps and Time Trials in each engine class. Aurel · ${championship.rewardProgress(championship.angelDriver)}.</p></div><button class="action primary" data-action="recordTrial">${icon('clock')}Time trial</button></div><div class="record-classes">${segments('Engine class','record-cc',engineChoices,recordsClass)}</div><section class="records" aria-label="${recordsClass} cc track records"><div class="record-row record-heading"><span>Track</span><span>Circuit</span><span>Best lap</span><span>3-lap trial</span></div>${rows}</section>`;
 }
@@ -370,6 +377,7 @@ document.addEventListener('click',e=>{
  if(b.dataset.engine){engineClass=simulation.normalizeCC(b.dataset.engine);refreshRuleControls('engine-'+engineClass);return}
  if(b.dataset.skill){cpuLevel=simulation.normalizeDifficulty(b.dataset.skill);refreshRuleControls('skill-'+cpuLevel);return}
  if(b.dataset.recordCc){recordsClass=simulation.normalizeCC(b.dataset.recordCc);showRecords();one(`[data-record-cc="${recordsClass}"]`)?.focus({preventScroll:true});return}
+ if(b.dataset.newTrack){chooseTrack(+b.dataset.newTrack);return}
  if(b.hasAttribute('data-track')){chooseTrack(+b.dataset.track);return}
  if(b.hasAttribute('data-pick-driver')){pickGridDriver(+b.dataset.pickDriver);return}
  if(b.hasAttribute('data-local-seat')&&draftGrid?.ready){draftGrid.seat=+b.dataset.localSeat;renderLocalGrid();return}

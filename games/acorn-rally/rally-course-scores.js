@@ -444,4 +444,47 @@ window.AcornCourseScores={
       ["C#2 G3 B3 E4","C#6 G5/E5 D5 C#5 G4 . C#4 -"]
     ]
   },
+  21:{
+    title:"Grandstand Gold",bpm:184,beats:4,lead:"brass",answer:"electric",backing:"mandolin",groove:"surf",
+    bars:[
+      ["D2 A3 D4 F#4","D5 . A4/D5 F#5 A5 - F#5 E5"],
+      ["G2 G3 B3 D4","G5 B4/D5 G5 . B5 A5/G5 D5 B4"],
+      ["B2 F#3 B3 D4","D5 . A4/D5 F#5 B5 - A5 F#5"],
+      ["A2 E3 G3 C#4","E5 C#5/E5 A5 . E5 F#5 G5 A5"],
+      ["D2 A3 D4 F#4","D6 - A5/F#5 D5 A4 D5 F#5 ."],
+      ["G2 G3 B3 D4","B4 D5 G5 . B5 A5/G5 D5 B4"],
+      ["E2 G3 B3 E4","E5 G5/B5 E6 - D6 B5 G5 E5"],
+      ["A2 G3 A3 C#4","A5 . A5 . G5/E5 C#5 E5 ./F#5"],
+      ["B2 F#3 B3 D4","B4 D5/F#5 B5 . F#5 D5 B4 ."],
+      ["A2 E3 A3 C#4","A4 C#5/E5 A5 . E5 C#5 A4 ."],
+      ["G2 G3 B3 D4","G4 B4/D5 G5 B5 A5 G5/F#5 E5 D5"],
+      ["A2 G3 A3 C#4","C#5 E5 A5 - . E5/F#5 G5 A5"],
+      ["D2 A3 D4 F#4","D5 . A4/D5 F#5 A5 - F#5 E5"],
+      ["G2 G3 B3 D4","G5 B4/D5 G5 . B5 A5/B5 D6 B5"],
+      ["A2 E3 G3 C#4","A5 . E5/A5 C#6 E6 D6/C#6 B5 A5"],
+      ["D2 A3 D4 F#4","D6 - A5 F#5 D5 . A4 ./A4"]
+    ]
+  },
+  22:{
+    title:"Echoes Below",bpm:158,beats:4,lead:"bell",answer:"reed",backing:"dulcimer",groove:"rush",
+    bars:[
+      ["E2 B3 D4 G4","E5 . B4/E5 . G5 F#5/E5 . B4"],
+      ["F2 C4 E4 A4","F5 . C5/F5 . A5 G5/F5 . C5"],
+      ["E2 B3 D4 G4","E5 . B4/E5 . B5 G5/F#5 E5 D5"],
+      ["B1 F#3 A3 D#4","D#5 . F#5/B5 A5 F#5 - . B4"],
+      ["E2 B3 D4 G4","E5 . B4/E5 . G5 F#5/E5 . B4"],
+      ["C2 G3 B3 E4","C5 E5/G5 . B5 G5 E5 . C5"],
+      ["A1 E3 G3 C4","A4 C5/E5 A5 . C6 B5/A5 G5 E5"],
+      ["B1 F#3 A3 D#4","F#5 . D#5/F#5 B5 . A5 F#5 D#5"],
+      ["C2 G3 B3 E4","E5 - G5 . B5 - G5/E5 C5"],
+      ["G1 D3 G3 B3","B4 - D5 . G5 - D5/B4 G4"],
+      ["F2 C4 E4 A4","A4 C5 F5 - E5/C5 A4 C5 F5"],
+      ["B1 F#3 A3 D#4","F#5 - . D#5 B4 D#5/F#5 A5 B5"],
+      ["E2 B3 D4 G4","E6 . B5/G5 . E5 F#5/G5 . B5"],
+      ["F2 C4 E4 A4","F6 . C6/A5 . F5 G5/A5 . C6"],
+      ["B1 F#3 A3 D#4","B5 A5/F#5 D#5 B4 F#5 D#5/F#5 A5 D#6"],
+      ["E2 B3 D4 G4","E6 - B5 G5 E5 . B4 ."]
+    ]
+  },
 };
+

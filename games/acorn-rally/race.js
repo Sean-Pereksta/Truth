@@ -169,7 +169,7 @@
         }
       }
       const railRows=new Map();
-      if(c.index===root.AcornMinecarts.courseIndex){
+      if(c.index===root.AcornMinecarts.courseIndex||c.index===22){
         this.mineRails||=root.AcornMinecarts.railRows(c,hazards,(s,x,branch)=>Sim.sample(c,s,x,branch));
         for(const segment of this.mineRails){
           const row=Math.floor(root.AcornSignatures.gap(r.s,segment.s,c.length)*direction/1.35);
@@ -203,11 +203,11 @@
           obstaclesByRow.get(row).push(stamp);
         });
       }
-      const courseStamp=(...stamp)=>{this.courseParts||=root.AcornCourseArt.fallbackMeshes(root.AcornWorld.Mesh);root.AcornCourseArt.paint(ctx,this.courseParts,P,...stamp);};
+      const courseStamp=(...stamp)=>{this.courseParts||=root.AcornCourseArt.fallbackMeshes(root.AcornWorld.Mesh,c.index);root.AcornCourseArt.paint(ctx,this.courseParts,P,...stamp);};
       const worldStamps=row=>{
         const stamps=worldByRow.get(row);
         if(!stamps)return;
-        this.courseParts||=root.AcornCourseArt.fallbackMeshes(root.AcornWorld.Mesh);
+        this.courseParts||=root.AcornCourseArt.fallbackMeshes(root.AcornWorld.Mesh,c.index);
         for(const stamp of stamps)root.AcornCourseArt.paintWorld(ctx,this.courseParts,worldPoint,...stamp);
       };
       const drawKart=(a,point,dim)=>{const iw=art('art/rear-'+a.driverIndex+'.webp'),groundHeight=groundLift(a),offGround=Math.max(0,lift(a)-groundHeight);
@@ -288,7 +288,7 @@
         const route=(z,l,height=0)=>P(z,l,height,branch),pt=route(s,0);
         if(pt.z<.5){worldStamps(i);continue;}
         if(c.index>=16){
-          const world=c.index===20?root.AcornDarkWorld:root.AcornMythicWorld;
+          const world=c.index>=21?root.AcornSpeedway:c.index===20?root.AcornDarkWorld:root.AcornMythicWorld;
           if(split)world.paintRoad(c,s,e,!branch,true,P,quad,ctx);
           world.paintRoad(c,s,e,branch,split,P,quad,ctx);
         }else{

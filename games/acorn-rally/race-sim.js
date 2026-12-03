@@ -155,8 +155,10 @@
       branchPoints=separatedBranch(points,separatedFork);
     }
     if(branchPoints)orientRoad(branchPoints,length);
-    const boostPad=index===canopyIndex?{s:.452*length,branch:true,halfLength:2.1,halfWidth:2.25}:null;
-    return cache[index]={index,name,length,points,branchPoints,branchA,branchB,bridgeS,boostPad,surface:extra?extra.surface:surfaces[index]};
+    const boostPad=index===canopyIndex?{s:.452*length,lane:0,branch:true,halfLength:2.1,halfWidth:2.25}:null;
+    const boostPads=boostPad?[boostPad]:(extra?.boosts||[]).map(({u,...pad})=>({...pad,s:u*length}));
+    return cache[index]={index,name,length,points,branchPoints,branchA,branchB,bridgeS,boostPad,boostPads,
+      pickupRows:extra?.pickupRows||[.145,.49,.835],surface:extra?extra.surface:surfaces[index]};
   }
   function sample(course,distance,lane=0,branch=false) {
     const u=mod(distance,course.length)/course.length, a=u*course.points.length, i=Math.floor(a),f=a-i;
@@ -366,21 +368,43 @@
     }
     st.racers.forEach(r=>r.motion=Rig.fresh(r));
     st.racers.slice().sort((a,b)=>b.s-a.s).forEach((r,i)=>r.rank=i+1);
-    if(!trial) for(const u of [.145,.49,.835]) for(const x of [-3.1,0,3.1]) st.pickups.push({s:u*c.length,x,cooldown:0});
+    if(!trial) for(const u of c.pickupRows) for(const x of [-3.1,0,3.1]) st.pickups.push({s:u*c.length,x,cooldown:0});
     return st;
   }
   function notify(r,msg){r.notice=msg;r.noticeTime=1.5;}
   function boost(r,time,power,style=''){Signatures.boost(r,time,power,style);}
   function boostPadStep(r,c,previous,burrowing){
-    const pad=c.boostPad;
-    if(!pad||r.branch!==pad.branch||previous.branch!==r.branch||r.air>0||r.flight||burrowing)return;
+    if(!c.boostPads.length||previous.branch!==r.branch||r.air>0||r.flight||burrowing)return;
     const advance=r.s-previous.progress;
-    const entry=Signatures.gap(previous.progress,pad.s-pad.halfLength,c.length);
-    if(entry<=0||entry>advance)return;
-    const lane=previous.lane+(r.x-previous.lane)*entry/advance;
-    if(Math.abs(lane)>pad.halfWidth)return;
-    boost(r,1.15,6.4,'pad');
-    notify(r,'Boost pad');
+    if(advance<=0)return;
+    for(const pad of c.boostPads){
+      if(r.branch!==pad.branch)continue;
+      const entry=Signatures.gap(previous.progress,pad.s-pad.halfLength,c.length);
+      if(entry<=0||entry>advance)continue;
+      const lane=previous.lane+(r.x-previous.lane)*entry/advance;
+      if(Math.abs(lane-pad.lane)>pad.halfWidth)continue;
+      boost(r,1.15,6.4,'pad');
+      notify(r,'Boost pad');
+      return;
+    }
+  }
+  function boostLine(c,r,target){
+    // Aim inside the strip without yanking the kart across the full road.
+    // Fork choice, ramp alignment and hazard avoidance take precedence.
+    if(c.boostPads.length<2||r.flight)return target;
+    const look=Math.max(12,r.v*1.2);
+    let best=Infinity,lane=target;
+    for(const pad of c.boostPads){
+      if(pad.branch!==r.branch)continue;
+      const d=Signatures.gap(r.s,pad.s-pad.halfLength,c.length);
+      if(d<0||d>look)continue;
+      const cost=d+.9*Math.abs(r.x-pad.lane);
+      if(cost>=best)continue;
+      best=cost;
+      const margin=pad.halfWidth*.38,aim=clamp(target,pad.lane-margin,pad.lane+margin);
+      lane=target+(aim-target)*clamp((look-d)/(look*.35),0,1);
+    }
+    return lane;
   }
   const driftRewards=[
     {charge:.42,time:.66,power:6.1,label:'Mini-turbo'},
@@ -752,6 +776,7 @@
       const side=obj.x>0?-1:1;
       target=obj.x+side*1.9;
     }
+    target=boostLine(c,r,target);
     // Take the quick deck unless a slower kart is blocking its entrance.
     const forkDistance=(c.branchA-here.u)*c.length;
     if(!r.branch&&forkDistance>0&&forkDistance<v*1.05){
@@ -784,6 +809,7 @@
     if(skill.charge)return raceLine(st,r,c,skill);
     const look=sample(c,r.s+skill.look*(1+faster),0,r.branch),here=sample(c,r.s,0,r.branch);
     let target=clamp(-look.curve*60,-2,2)+skill.wander*Math.sin(r.s*.019+r.linePhase);
+    target=boostLine(c,r,target);
     if(here.u>c.branchA-.035&&here.u<c.branchA+.014)target=(r.seat%3===1?2.9:-1.3);
     let nearRival=false;
     for(const other of st.racers){

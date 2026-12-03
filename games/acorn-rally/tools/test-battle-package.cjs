@@ -10,6 +10,14 @@ const {releaseContent}=require('../pc-download.js');
   const html=new TextDecoder().decode(files.get('index.html'));
   assert.match(html,/file-textures-current\.js/);
   assert.doesNotMatch(html,/src="pc-download\.js/);
+  const scenery=html.indexOf('src="speedway-world.js');
+  assert.ok(scenery>=0&&scenery<html.indexOf('src="expansion-world.js'));
+  assert.ok(files.get('speedway-world.js')?.length);
+  const textures=new TextDecoder().decode(files.get('file-textures-current.js'));
+  for(const id of [21,22]){
+    assert.ok(files.has('art/course-'+id+'.webp'));
+    assert.ok(textures.includes('art/horizon-'+id+'.webp'));
+  }
   for(const file of ['battle-sim.js','battle-world.js','battle-hud.js']){
     assert.ok(files.get(file)?.length);
     const at=html.indexOf('src="'+file);

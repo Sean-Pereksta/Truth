@@ -337,6 +337,85 @@
     ],
     tip:'Lanterns reveal the procession lane. At the middle crossing, take the gallows fork to skip the swinging bell or stay low to avoid its narrow jump. Center up before the final lantern bridge.'
   });
+  // These two standalone circuits share launch hardware. Keep the approach,
+  // far bank and racing line together when moving a jump along the spline.
+  function spring(id,name,u,lane,gap,branch=false){
+    return {id,name,u,lane,gap,branch,style:'trampoline',halfWidth:branch?2.85:3.55,
+      landingWidth:branch?3.35:4.25,runup:7.4,rise:.93,landingRise:.56,landingLength:43,minSpeed:8};
+  }
+  function kicker(id,name,u,lane){
+    return {id,name,u,lane,branch:false,style:'trestle',halfWidth:2.25,landingWidth:2.8,
+      runup:8.8,rise:1.88,gap:3.2,landingRise:.84,landingLength:34,minSpeed:6};
+  }
+  function strips(rows){
+    return rows.map(([u,lane,branch=false,halfWidth=1.85])=>({u,lane,branch,halfWidth,halfLength:2.7}));
+  }
+  const machinery={
+    1:{name:'Pit barrier',width:.46,length:.57,speed:.72,push:4.4,live:3.5},
+    3:{name:'Falling basalt',width:.81,length:.84,speed:.57,push:4.1,hop:.46,live:3.35},
+    5:{name:'Suspended tire stack',width:1.26,length:1.09,speed:.59,push:3.8,hop:.17,live:4.05},
+    12:{name:'Ore train crossing',width:.88,length:18,speed:0,push:4.4,hop:.43,live:6.6}
+  };
+  function obstacle(style,key,u,side,offset,name=machinery[style].name){
+    return {...machinery[style],style,key,u,side,offset,name,warn:1.85,period:machinery[style].live+4.65+(key%4)*.32};
+  }
+  courses.push({
+    name:'Crownring Speedway',line:['Crownring','Speedway'],region:'Crownring Motor Park',place:'Grandstand Circuit, Crownring Motor Park',
+    level:'Expert',length:1520,surface:'Racing asphalt',
+    feature:'Launch down the grandstand straight, slalom past pit barriers and race the elevated express lane. Save room to line up the last jump before the flag.',
+    anchors:[[-105,-78],[-105,-35],[-105,10],[-104,56],[-98,86],[-80,103],[-51,107],[-25,95],
+      [-14,76],[-19,56],[-12,38],[10,36],[31,53],[47,82],[64,93],[86,91],
+      [105,72],[110,44],[110,0],[110,-41],[108,-78],[93,-102],[68,-112],[42,-106],
+      [28,-86],[29,-59],[17,-42],[-7,-45],[-26,-64],[-40,-91],[-60,-106],[-88,-102]],
+    section:[[0,14,7],[.13,14,6.5],[.19,16,5.6],[.25,19,5.7],[.32,14,5.15],[.38,19,6],
+      [.445,19,6],[.495,15,6],[.54,17,5.65],[.63,17,5.65],[.69,13,5.5],[.752,15,6],
+      [.80,14,5.25],[.862,18,6],[.932,18,6],[.976,14,6.3],[1,14,7]],
+    fork:[.496,.668,17,2.5,3.6],bridge:.58,drops:[[.09,.126],[.39,.43],[.555,.613],[.877,.917]],
+    boosts:strips([[.024,-2.6],[.024,2.6],[.061,0],[.087,0,false,3],[.166,2.6],[.206,-1.8],
+      [.272,2.2],[.318,-2.25],[.366,1.6],[.388,.6,false,3],[.452,-2.4],[.534,1.9],
+      [.544,0,true],[.567,0,true,2.6],[.622,0,true],[.618,-2.4],[.682,2.3],[.723,-1.6],
+      [.78,2.25],[.846,-2.3],[.874,-.55,false,3],[.942,2.1],[.982,0]]),
+    hazard:obstacle(1,2101,.048,-1,2.3),
+    obstacles:[obstacle(5,2102,.185,1,4),obstacle(1,2103,.265,-1,.9),obstacle(1,2104,.300,1,5.6),
+      obstacle(5,2105,.346,-1,3.8),obstacle(1,2106,.475,1,1.2),obstacle(5,2107,.598,1,6),
+      obstacle(1,2108,.648,-1,2.7),obstacle(5,2109,.702,1,4.1),obstacle(1,2110,.799,-1,.5),
+      obstacle(5,2111,.853,1,5.1),obstacle(1,2112,.963,-1,2.2)],
+    ramps:[spring('crown-grid','Grandstand leap',.100,0,13),kicker('crown-apex','Apex kicker',.219,-1.8),
+      spring('crown-infield','Infield trench',.401,.6,15),kicker('crown-low','Pit lane ramp',.548,1.9),
+      spring('crown-high','Express lane vault',.580,0,14,true),kicker('crown-bend','Hairpin kicker',.736,-1.6),
+      spring('crown-flag','Finish chute leap',.887,-.55,14)],
+    tip:'Follow the broad boost strips into the spring pads. Watch the pit barriers and swinging tire stacks. The raised back straight trades an extra jump for three boosts.'
+  },{
+    name:'Emberdeep Tunnels',line:['Emberdeep','Tunnels'],region:'Emberdeep Mines',place:'Crystal workings, Emberdeep Mines',
+    level:'Master',length:1730,surface:'Basalt & mine decking',
+    feature:'Descend through crystal galleries, cross live ore lines and spring over molten fissures. The upper mine spur jumps a fourth gap above the freight road.',
+    anchors:[[-128,-79],[-130,-50],[-112,-29],[-83,-22],[-67,-3],[-71,21],[-94,33],[-122,47],
+      [-128,68],[-115,92],[-84,101],[-51,95],[-22,79],[-5,59],[-4,35],[13,21],[38,29],
+      [53,57],[76,79],[103,83],[123,65],[130,38],[130,8],[129,-24],[126,-60],[112,-80],
+      [86,-89],[65,-78],[56,-54],[39,-39],[21,-47],[7,-71],[-13,-99],[-37,-108],[-59,-95],
+      [-70,-74],[-88,-64],[-104,-82],[-118,-90]],
+    section:[[0,33,6.6],[.042,27,5.4],[.088,26,5.45],[.133,18,5.25],[.188,18,5.9],[.238,13,5.1],
+      [.27,17,5.35],[.325,17,5.65],[.37,24,4.9],[.436,30,5.4],[.483,31,5.35],[.53,24,5.6],
+      [.567,23,5.45],[.643,23,5.45],[.689,16,5.15],[.748,14,5.05],[.789,20,5.65],
+      [.848,20,5.6],[.88,25,5.45],[.923,27,5.3],[.957,31,5.2],[1,33,6.6]],
+    fork:[.526,.674,17,2.5,3.6],bridge:.60,drops:[[.149,.19],[.282,.32],[.576,.632],[.798,.843]],
+    boosts:strips([[.024,1.9],[.051,-1.65],[.109,2.15],[.148,-.45,false,2.95],[.197,-2.1],
+      [.248,2.15],[.28,.5,false,3],[.338,-2.2],[.381,2.05],[.437,-1.55],[.484,2.15],
+      [.555,1.6],[.564,0,true],[.590,0,true,2.65],[.636,0,true],[.641,-2.15],[.693,2.1],
+      [.763,-2.05],[.799,0,false,3],[.857,2.15],[.884,-1.6],[.94,2.05],[.981,0]]),
+    hazard:obstacle(3,2201,.038,1,2.1),
+    obstacles:[obstacle(12,2202,.098,-1,3.6),obstacle(3,2203,.125,1,5.3),obstacle(5,2204,.217,-1,.7,'Ore lift'),
+      obstacle(3,2205,.256,-1,4.25),obstacle(12,2206,.359,1,7.4),obstacle(3,2207,.413,1,1.4),
+      obstacle(5,2208,.503,-1,5.2,'Crystal hoist'),obstacle(12,2209,.616,1,1.9),
+      obstacle(3,2210,.682,1,3.7),obstacle(5,2211,.723,-1,4.6,'Ore lift'),
+      obstacle(3,2212,.774,1,2.8),obstacle(12,2213,.866,-1,8.1),obstacle(3,2214,.953,-1,.9)],
+    ramps:[kicker('ember-mouth','Mine entrance ramp',.063,-1.65),spring('ember-fault','Basalt fault',.160,-.45,14),
+      spring('ember-rift','Crystal rift',.292,.5,16),kicker('ember-gallery','Gallery ramp',.449,-1.55),
+      kicker('ember-freight','Freight ramp',.567,1.6),spring('ember-spur','High spur spring',.602,0,14,true),
+      spring('ember-furnace','Furnace leap',.811,0,15),kicker('ember-exit','Lift shaft ramp',.896,-1.6)],
+    pickupRows:[.119,.329,.491,.743,.929],
+    tip:'Watch the crossing signals and rockfall marks. Aim for the center of each spring to clear the lava. Take the upper spur to avoid the freight cart below.'
+  });
   // Project the real Catmull-Rom loop into the menu badge. Equivalent cubic
   // Bézier handles keep the tight hairpins and the orbital crossover visible.
   function outline(anchors) {
@@ -371,3 +450,4 @@
   }
   return {firstIndex,courses,section,exposed};
 });
+
