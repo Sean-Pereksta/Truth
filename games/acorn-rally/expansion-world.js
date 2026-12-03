@@ -12,7 +12,7 @@
     {sky:'#4b92ac',mist:'#8db7ac',soil:'#936851',edge:'#62605a',land:'#476660',wood:'#775744',accent:'#f6cf91',leaf:['#53754b','#819761','#577e6f'],water:'#346f75'},
     {sky:'#171b43',mist:'#3c3b52',soil:'#5f4b4d',edge:'#58453d',land:'#493a35',wood:'#665050',accent:'#8ceadf',leaf:['#486b74','#395164','#6764a1'],water:'#3d4e46'},
     {sky:'#303e61',mist:'#637282',soil:'#715c56',edge:'#614b40',land:'#334949',wood:'#60483c',accent:'#f8c78b',leaf:['#446966','#556776','#34575b'],water:'#526a79'}
-  ].concat(root.AcornMythicWorld?.palettes||[],root.AcornDarkWorld?[root.AcornDarkWorld.palette]:[],root.AcornSpeedway?.palettes||[]);
+  ].concat(root.AcornMythicWorld?.palettes||[],root.AcornDarkWorld?[root.AcornDarkWorld.palette]:[],root.AcornSpeedway?.palettes||[],root.AcornCloudWorld?[root.AcornCloudWorld.palette]:[]);
   const roadMaterial = 20, lavaMaterial = 21, prismMaterial = 22, rockMaterial = 23;
   const peatMaterial = 24, spillwaterMaterial = 25, marshWaterMaterial = 26;
   const up = [0, 1, 0];
@@ -176,6 +176,7 @@
     for(let s=12;s<c.length-14;s+=4){
       const a=at(s),b=at(s+6);
       if(s-last<spacing||Math.abs(b.curve)<.024)continue;
+      if(c.index===23&&root.AcornRamps.gapAt(c,s,false))continue;
       const side=-Math.sign(b.curve),x=side*(a.w+.75);
       if(a.u>c.branchA-.02&&a.u<c.branchB+.02&&side>0)continue;
       const prop=local(a,x,-.39);
@@ -662,7 +663,7 @@
       if(q.u>c.branchA&&q.u<c.branchB)lines.push(at(s,true));
     }
     const clear=(point,radius,anyHeight=false)=>lines.every(q=>(!anyHeight&&Math.abs(q.y-point[1])>13+radius)||Math.hypot(q.x-point[0],q.z-point[2])>q.w+radius);
-    for(let j=0;j<count;j++){
+    if(index!==23)for(let j=0;j<count;j++){
       const s=length*j/count,end=length*(j+1)/count,a=at(s),b=at(end);
       const fork=end>c.branchA*length&&s<c.branchB*length;
       if(index>=16){
@@ -681,7 +682,8 @@
       }else roadSegment(m,a,b,index,pal,j);
     }
     const scene=scenery(c,sim);
-    if(index>=21)root.AcornSpeedway.build(m,c,sim,clear);
+    if(index===23)root.AcornCloudWorld.build(m,c,sim,clear);
+    else if(index>=21)root.AcornSpeedway.build(m,c,sim,clear);
     else if(index===20)root.AcornDarkWorld.build(m,Mesh,scene.darkness);
     else if(index>=16)root.AcornMythicWorld.build(m,Mesh,scene);
     else [cave,sky,space,volcano,rainbow,spillway,mooncap,tempest][index-8]({m,c,at,rand,clear,scene});

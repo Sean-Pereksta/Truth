@@ -94,7 +94,7 @@ html[data-pad-nav="on"] :is(button,a[href],select,input,summary):not(.local-pick
   .grid-entry .entry-course.battle-banner { padding-right:12px }
 }
 
-.new-circuits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:15px}
+.new-circuits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:15px}
 .new-circuits button{display:flex;align-items:center;gap:14px;padding:0 15px 0 0;overflow:hidden;border:1px solid #675135;border-radius:7px;text-align:left;background:linear-gradient(110deg,#44321c,#22261f);color:#fff7e5}
 .new-circuits button:hover,.new-circuits button:focus-visible{border-color:var(--orange);background:#393326}
 .new-circuits img{width:30%;height:68px;object-fit:cover}
@@ -102,3 +102,15 @@ html[data-pad-nav="on"] :is(button,a[href],select,input,summary):not(.local-pick
 .new-circuits strong{font:700 22px/1.1 var(--heading);text-transform:uppercase}
 .new-circuits .icon{margin-left:auto;flex:none}
 @media(max-width:680px){.new-circuits{grid-template-columns:1fr;gap:7px}.new-circuits img{height:54px}.new-circuits strong{font-size:19px}}
+
+.aurora-entry{width:100%;display:flex;align-items:center;gap:14px;padding:13px 17px;margin-bottom:10px;text-align:left;color:#f1ffff;border:1px solid #539988;border-radius:8px;background:linear-gradient(90deg,#111d37 4%,#151935e6 32%,#081e32aa 75%,#191937bb),url('art/course-23.webp?v=aurora-1') center 45%/cover}
+.aurora-entry:hover,.aurora-entry:focus-visible{border-color:#9cffe4}
+.aurora-entry>.icon:first-child{width:32px;height:32px;color:#8ef5da}
+.aurora-entry>.icon:last-child{margin-left:auto}
+.aurora-entry small{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:#9cffe4}
+.aurora-entry strong{font:700 26px/1.1 var(--heading);text-transform:uppercase}
+.aurora-finale{font-size:13px;text-shadow:0 1px 3px #000}
+.group .segmented.cup-choices{display:grid;grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}
+.group .cup-choices button{min-width:0;white-space:normal}
+@media(max-width:680px){.aurora-finale{display:none}}
+@media(max-width:390px){.group .segmented.cup-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}

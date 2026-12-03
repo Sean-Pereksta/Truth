@@ -31,8 +31,8 @@ function fixture(visibility, name) {
   return { host, request };
 }
 
-test('the room host can select and start either bonus circuit', async t => {
-  for (const trackIndex of [21, 22]) {
+test('the room host can select and start all three new circuits', async t => {
+  for (const trackIndex of [21, 22, 23]) {
     const pub = fixture('public', 'Spring Run ' + trackIndex);
     t.after(() => pub.host.close());
     const joined = await pub.request('queue', { data: { token: 'b'.repeat(64), name: 'Driver' } });

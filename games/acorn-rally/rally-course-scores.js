@@ -486,5 +486,26 @@ window.AcornCourseScores={
       ["E2 B3 D4 G4","E6 - B5 G5 E5 . B4 ."]
     ]
   },
+  23:{
+    title:"Above the Last Star",bpm:188,beats:4,lead:"flute",answer:"synth",backing:"bell",groove:"glide",
+    bars:[
+      ["A2 E3 A3 C#4","E5 A5 - B5/C#6 E6 - C#6 B5"],
+      ["D2 A3 D4 F#4","A5 - F#5 E5 F#5/A5 B5 A5 ."],
+      ["F#2 C#3 A3 C#4","C#5 F#5 A5 - B5 C#6 E6/C#6 A5"],
+      ["E2 B3 D4 G#4","G#5 B5 - E6 D6 B5/G#5 E5 ."],
+      ["A2 E3 A3 C#4","E5 A5 - B5/C#6 E6 - C#6 B5"],
+      ["D2 A3 D4 F#4","A5 D6 - C#6 B5 A5/F#5 E5 ."],
+      ["B1 F#3 A3 D4","D5 F#5 A5 B5 D6 - C#6 B5"],
+      ["E2 B3 D4 G#4","E6 - B5 G#5 E5 - . C#5"],
+      ["F#2 C#3 F#3 A3","F#5 - C#6 . A5 B5/C#6 A5 ."],
+      ["D2 A3 C#4 F#4","F#5 - A5 . E6 C#6/A5 F#5 ."],
+      ["B1 F#3 A3 D4","B4 D5 F#5 A5 B5 - D6/C#6 A5"],
+      ["C#2 G#3 B3 F4","G#5 C#6 - G#5 F5 G#5 B5 ."],
+      ["F#2 C#3 A3 C#4","C#5 F#5 A5 - C#6 E6/C#6 A5 ."],
+      ["D2 A3 C#4 F#4","D5 A5 - F#5/B5 D6 - C#6 A5"],
+      ["E2 B3 D4 G#4","G#5 B5 E6 - D6 B5/G#5 E5 ."],
+      ["A2 E3 A3 C#4","A5 - E6 C#6 B5 A5 . E5"]
+    ]
+  },
 };
 

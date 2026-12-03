@@ -54,7 +54,7 @@
     ${scene?.vertexEffect||''}
     vec4 camera=view*world;depth=-camera.z;gl_Position=proj*camera;
   }`;
-  const fp=scene=>`precision highp float;varying vec3 wp,normal,col;varying float encodedMaterial,depth;varying vec2 uv;uniform vec3 fog,eye,driverPoint;uniform float clock,alpha,usingAtlas,trackId;uniform sampler2D kartAtlas,kartSurface,mythosAlbedo;uniform bool skidPass;
+  const fp=(scene,cloud)=>`precision highp float;varying vec3 wp,normal,col;varying float encodedMaterial,depth;varying vec2 uv;uniform vec3 fog,eye,driverPoint;uniform float clock,alpha,usingAtlas,trackId;uniform sampler2D kartAtlas,kartSurface,mythosAlbedo;uniform bool skidPass;uniform float night;
   ${root.AcornRig.wheelFragment}
   ${root.AcornSurfaces?.glsl||'vec3 materialGrain(vec3 wp,vec3 normal,float mat,float trackId){return vec3(1.);}'}
   float h(vec2 p){return fract(sin(dot(mod(p,256.),vec2(12.9898,78.233)))*437.58);}
@@ -158,7 +158,9 @@
     ${root.AcornExpansionWorld?.materials || ''}
     if(painted&&usingAtlas<.5)tint=finishSurface(tint,floor(mat+.5),norm);
     float canopy=1.;if((trackId<1.5||abs(trackId-6.)<.3)&&mat<3.5){vec2 ground=wp.xz+vec2(.5,.35)*wp.y;canopy=mix(.78,1.075,smoothstep(.32,.69,noise(ground*.105)*.79+noise(ground*.88)*.21));}
-    vec3 color=tint*(light*tex*canopy);color+=vec3(.035,.024,.007)*max(0.,dot(norm,sun))+vec3(highlight);float haze=1.-exp(-depth*depth*.000031);gl_FragColor=vec4(mix(color,fog,clamp(haze,0.,.94)),opacity);}`;
+    vec3 color=tint*(light*tex*canopy);color+=vec3(.035,.024,.007)*max(0.,dot(norm,sun))+vec3(highlight);
+    ${cloud?.surfaceShader||""}
+    float haze=1.-exp(-depth*depth*.000031);gl_FragColor=vec4(mix(color,fog,clamp(haze,0.,.94)),opacity);}`;
   const sv=`attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,.9999,1.);}`;
   const sf=`precision highp float;varying vec2 uv;uniform vec3 sky,fog;uniform float dir,aspect;
   ${root.AcornHorizon?.glsl||'vec3 backdrop(vec2 uv,float heading,float aspect,vec3 fallback){return fallback;}'}
@@ -553,6 +555,16 @@
     const distance=6.0+Math.min(1,Math.abs(r.v)/20)*.35,forward=sim.sample(course,r.s+7.5*sign,r.x,r.branch);
     const slope=clampValue((future.y-past.y)/3.6,-.30,.30);
     const floor=sim.groundLift(st,r),follow=capAir(sim.lift(st,r)-floor);
+    if(course.index===23){
+      // Keep the camera attached through long flights, including the apex.
+      // The normal six-metre follow cap would leave the kart above the frame.
+      const lift=r.fall?floor:sim.lift(st,r),air=Math.max(0,lift-floor);
+      const grade=clampValue((future.y-past.y)/3.6,-.48,.48)*sign;
+      const d=distance+Math.min(3,air*.17),height=road.y+lift;
+      const tilt=grade*(1-Math.min(1,air/10))-.32*Math.min(1,air/18);
+      return {eye:[road.x-v[0]*d*sign,height+2.82-tilt*d,road.z-v[2]*d*sign],
+        target:[road.x+v[0]*7.5*sign,height+.92+tilt*7.5,road.z+v[2]*7.5*sign],angle:Math.atan2(v[0],v[2])+(back?Math.PI:0)};
+    }
     const ahead=root.AcornRamps.surface(course,r.s+7.5*sign,r.x,r.branch);
     return {eye:[road.x-v[0]*distance*sign,road.y+floor+follow*.72+2.63-slope*distance*sign,road.z-v[2]*distance*sign],target:[road.x+v[0]*7.5*sign,forward.y+.75+floor*.54+ahead*.46+follow*.55,road.z+v[2]*7.5*sign],angle:Math.atan2(v[0],v[2])+(back?Math.PI:0)};
   }
@@ -564,11 +576,12 @@
       if(!gl)throw Error('WebGL unavailable');
       this.gl=gl;this.course=course;this.pal=palettes[course.index];this.buffers=[];
       this.sceneRenderer=sceneRenderer;
-      this.pr=shader(gl,vp(sceneRenderer),fp(sceneRenderer));this.sk=shader(gl,sv,sf);
+      this.cloud=course.index===23?root.AcornCloudWorld:null;
+      this.pr=shader(gl,vp(sceneRenderer),fp(sceneRenderer,this.cloud));this.sk=shader(gl,sv,this.cloud?.skyShader||sf);
       const attrs=(p,ns)=>Object.fromEntries(ns.map(n=>[n,gl.getAttribLocation(p,n)]));
       const uniforms=(p,ns)=>Object.fromEntries(ns.map(n=>[n,gl.getUniformLocation(p,n)]));
-      this.at=attrs(this.pr,['p','n','c','m','texCoord','skin']);this.un=uniforms(this.pr,['proj','view','model','fog','clock','alpha','eye','driverPoint','trackId','groundAtlas','rallyAtlas','kartAtlas','kartSurface','mythosAlbedo','usingAtlas','articulated','bones[0]','wheelExposure','skidPass']);
-      this.sa=attrs(this.sk,['p']);this.su=uniforms(this.sk,['sky','fog','dir','aspect','viewHorizon']);
+      this.at=attrs(this.pr,['p','n','c','m','texCoord','skin']);this.un=uniforms(this.pr,['proj','view','model','fog','clock','alpha','eye','driverPoint','trackId','night','groundAtlas','rallyAtlas','kartAtlas','kartSurface','mythosAlbedo','usingAtlas','articulated','bones[0]','wheelExposure','skidPass']);
+      this.sa=attrs(this.sk,['p']);this.su=uniforms(this.sk,['sky','fog','dir','aspect','viewHorizon','daySky','nightSky','clock','pitch','night']);
       this.screen=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.screen);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
       const bake=m=>{const b=gl.createBuffer();this.buffers.push(b);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,m.data instanceof Float32Array?m.data:new Float32Array(m.data),gl.STATIC_DRAW);let uv=null;
         if(m.uvs?.length===m.data.length/5){uv=gl.createBuffer();this.buffers.push(uv);gl.bindBuffer(gl.ARRAY_BUFFER,uv);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.uvs),gl.STATIC_DRAW);}
@@ -602,9 +615,13 @@
         const path='art/rally-materials.webp';
         load(root.AcornFileTextures?.[path]||path,5,[128,128,128,255]);
       }
-      const pavement=root.AcornMythicWorld?.surfacePath(course.index)||root.AcornDarkWorld?.surfacePath?.(course.index);
+      if(this.cloud){
+        load(this.cloud.source('day'),4,[149,208,246,255]);
+        load(this.cloud.source('night'),6,[17,28,66,255]);
+      }
+      const pavement=this.cloud?.files.road||root.AcornMythicWorld?.surfacePath(course.index)||root.AcornDarkWorld?.surfacePath?.(course.index);
       load(pavement&&(root.AcornFileTextures?.[pavement]||pavement),2,[128,128,128,0]);
-      if(root.AcornSurfaces)this.textures.push(root.AcornSurfaces.load(gl));if(root.AcornHorizon)this.textures.push(root.AcornHorizon.load(gl,course.index));gl.activeTexture(gl.TEXTURE0);
+      if(root.AcornSurfaces)this.textures.push(root.AcornSurfaces.load(gl));if(root.AcornHorizon&&!this.cloud)this.textures.push(root.AcornHorizon.load(gl,course.index));gl.activeTexture(gl.TEXTURE0);
       this.id=matrix();this.cameras={};this.canvas=canvas;this.poseFrame=0;this.poseCache=new Map();
       if(sceneRenderer)return;
       this.skids=new root.AcornDriftArt.SkidMarks(course);
@@ -620,13 +637,19 @@
       const gl=this.gl, c=this.course,p=this.pal,r=st.racers[seat]||st.racers[0];
       gl.enable(gl.SCISSOR_TEST);const v=[Math.round(rect.x*scale),Math.round((this.canvas.height/scale-rect.y-rect.h)*scale),Math.round(rect.w*scale),Math.round(rect.h*scale)];
       gl.viewport(...v);gl.scissor(...v);gl.clearColor(...rgb(p.mist),1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      const night=this.cloud?this.cloud.night(r.s/c.length):0,mist=this.cloud?this.cloud.fog(night):rgb(p.mist);
       const cam=this.sceneRenderer?this.sceneRenderer.camera(r,back,rect):camera(c,r,back,st);
       let smooth=this.cameras[seat];if(!smooth||smooth.back!==back||Math.abs(smooth.s-r.s)>9){smooth={eye:cam.eye.slice(),target:cam.target.slice(),back,s:r.s};this.cameras[seat]=smooth;}
       const follow=Math.min(1,1-Math.exp(-dt*27));for(let i=0;i<3;i++){smooth.eye[i]+=(cam.eye[i]-smooth.eye[i])*follow;smooth.target[i]+=(cam.target[i]-smooth.target[i])*follow;}smooth.s=r.s;
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.useProgram(this.sk);gl.bindBuffer(gl.ARRAY_BUFFER,this.screen);
       Object.values(this.at).forEach(i=>gl.disableVertexAttribArray(i));gl.enableVertexAttribArray(this.sa.p);gl.vertexAttribPointer(this.sa.p,2,gl.FLOAT,false,0,0);
+      if(this.cloud){
+        const pitch=Math.atan2(smooth.target[1]-smooth.eye[1],Math.hypot(smooth.target[0]-smooth.eye[0],smooth.target[2]-smooth.eye[2]));
+        gl.uniform1i(this.su.daySky,4);gl.uniform1i(this.su.nightSky,6);gl.uniform1f(this.su.clock,st.time);
+        gl.uniform1f(this.su.pitch,clampValue(pitch,-.18,.22));gl.uniform1f(this.su.night,night);
+      }
       gl.uniform3fv(this.su.sky,rgb(p.sky));gl.uniform3fv(this.su.fog,rgb(p.mist));gl.uniform1f(this.su.dir,cam.angle);gl.uniform1f(this.su.aspect,rect.w/rect.h);gl.uniform1i(this.su.viewHorizon,4);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
-      gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(this.pr);gl.uniformMatrix4fv(this.un.proj,false,project(rect.w/rect.h,Math.max(.88,Math.min(1.2,.95+(.12*(r.boost>0?1:0))+(rect.w/rect.h<1?.22:0)))));gl.uniformMatrix4fv(this.un.view,false,view(smooth.eye,smooth.target));gl.uniform3fv(this.un.fog,rgb(p.mist));gl.uniform1f(this.un.clock,st.time);gl.uniform1f(this.un.alpha,1);
+      gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(this.pr);gl.uniformMatrix4fv(this.un.proj,false,project(rect.w/rect.h,Math.max(.88,Math.min(1.2,.95+(.12*(r.boost>0?1:0))+(rect.w/rect.h<1?.22:0)))));gl.uniformMatrix4fv(this.un.view,false,view(smooth.eye,smooth.target));gl.uniform3fv(this.un.fog,mist);if(this.cloud)gl.uniform1f(this.un.night,night);gl.uniform1f(this.un.clock,st.time);gl.uniform1f(this.un.alpha,1);
       gl.uniform1i(this.un.kartAtlas,0);gl.uniform1i(this.un.kartSurface,1);gl.uniform1i(this.un.groundAtlas,3);gl.uniform1i(this.un.rallyAtlas,this.sceneRenderer||[5,21,22].includes(c.index)?5:3);gl.uniform1i(this.un.mythosAlbedo,2);gl.uniform1f(this.un.trackId,c.index);gl.uniform3fv(this.un.eye,smooth.eye);
       const focus=this.sceneRenderer?r:sim.sample(c,r.s,r.x,r.branch);gl.uniform3f(this.un.driverPoint,focus.x,focus.y+(this.sceneRenderer?0:sim.lift(st,r))+.86,focus.z);
       let bound=null,previousModel=null;const draw=(mesh,model,first=0,count=mesh.n)=>{if(mesh!==bound){gl.bindBuffer(gl.ARRAY_BUFFER,mesh.b);

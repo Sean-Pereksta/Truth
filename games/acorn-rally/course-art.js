@@ -2,6 +2,79 @@
   'use strict';
   const TAU=Math.PI*2, cap=(n,lo=0,hi=1)=>Math.max(lo,Math.min(hi,n));
   const contacts={front:'Front bumper',rear:'Rear bumper',side:'Side contact',glance:'Glancing bump',brace:'Bumper brace'};
+  // Keep the shoulders at the mesh origin so the wings stay attached while
+  // banking. The same articulated parts are projected by the Canvas renderer.
+  function gullMeshes(make,simple){
+    const ivory='#fff7de',snow='#ffffff',blue='#95b8cd',ink='#20364e',gold='#ffad3d';
+    const body=make('gullBody'),n=simple?5:9;
+    body.blob(0,0,0,.34,.32,.58,ivory,n);
+    body.blob(0,.14,-.06,.33,.22,.48,blue,n);
+    body.blob(0,.23,.36,.29,.30,.29,snow,n);
+    body.ring([0,.19,.53],[0,.16,.91],.123,.019,gold,6,5);
+    body.ring([0,.11,.56],[0,.135,.80],.072,.009,'#d87327',5);
+    for(const side of [-1,1]){
+      body.blob(side*.228,.29,.51,.045,.059,.05,ink,6);
+      if(!simple)body.blob(side*.254,.311,.538,.012,.013,.012,snow,5,5);
+      body.ring([side*.13,-.19,-.13],[side*.18,-.31,-.38],.036,.052,gold,5);
+      body.tri([0,.01,-.32],[side*.29,.06,-.79],[side*.18,.02,-.33],ivory);
+      body.tri([0,.01,-.32],[0,.045,-.72],[side*.29,.06,-.79],snow);
+      const wing=make(side>0?'gullPort':'gullStarboard');
+      const p=(x,y,z)=>[side*x,y,z];
+      // A swept leading edge, layered blue-gray coverts and dark flight feathers.
+      const shoulder=p(.13,.04,.17),elbow=p(.66,.19,.10),tip=p(1.37,.04,-.39);
+      const root=p(.15,.02,-.34),wrist=p(.68,.12,-.38);
+      wing.quad(shoulder,elbow,wrist,root,'#afc9d9');
+      wing.tri(elbow,tip,wrist,ink);
+      wing.quad(shoulder,root,p(.68,.075,-.38),elbow,ivory);
+      wing.tri(elbow,p(.68,.075,-.38),tip,blue);
+      wing.tri(shoulder,p(.69,.207,.11),p(.56,.17,-.18),snow,5);
+      wing.tri(p(.69,.207,.11),p(1.26,.087,-.29),p(.56,.17,-.18),blue);
+      for(let j=0;j<5;j++){
+        const x=.49+.142*j,y=.126-.008*j,z=-.16-.028*j;
+        const end=p(x+.26,y-.079,z-.40+.046*j);
+        wing.tri(p(x,y,z),end,p(x+.215,y+.008,z+.042),j<2?ivory:ink);
+        if(j>=2)wing.tri(end,p(x+.19,y-.06,z-.26+.046*j),p(x+.225,y-.047,z-.16+.046*j),snow,5);
+      }
+    }
+    const feather=make('gullFeather');
+    feather.tri([0,-.21,0],[-.075,.04,0],[.045,.23,0],ivory,5);
+    feather.tri([0,-.21,0],[.07,.065,.03],[.045,.23,0],blue,5);
+    const shade=make('envStormGullShadow'),mark=make('envStormGullMark');
+    const circle=(a,r)=>[Math.cos(a)*r,0,Math.sin(a)*r];
+    for(let j=0;j<24;j++){
+      const a=j*TAU/24,b=(j+1)*TAU/24;
+      shade.tri([0,0,0],circle(a,1),circle(b,1),'#182341',5);
+      mark.quad(circle(a,.99),circle(b,.99),circle(b,.78),circle(a,.78),ink,5);
+      if(j%3!==2)mark.quad(circle(a,1),circle(b,1),circle(b,.84),circle(a,.84),'#ff9a38',5);
+    }
+    // A dark outline preserves contrast on the white daytime road.
+    for(const side of [-1,1]){
+      mark.quad([.56,0,0],[-.04,0,side*.55],[-.59,0,side*.55],[0,0,0],ink,5);
+      mark.quad([.42,0,0],[-.08,0,side*.46],[-.39,0,side*.46],[.11,0,0],gold,5);
+    }
+  }
+  function gullScene(h,time,emit){
+    if(!h.active&&!h.warning&&h.phase!=='receding')return;
+    const t=time*10.4+h.key*.73,fade=h.phase==='receding'?1-smooth(h.progress):h.warning?smooth(h.progress*6):1;
+    const pulse=.88+.09*Math.sin(time*9),alt=(h.bottom+h.top)*.5-.045;
+    if(h.warning){
+      emit('envStormGullMark',h.baseS,h.targetX,.081,0,1,pulse,0,0,
+        [-h.sourceSide*h.halfWidth,1,h.halfLength+.22],h.branch);
+    }
+    if(fade<=.02)return;
+    if(Math.abs(h.x)<h.roadWidth){
+      const shadow=fade*cap(.57-alt*.055,.09,.53);
+      emit('envStormGullShadow',h.s,h.x,.075,0,1,shadow,0,0,[Math.min(h.halfWidth,h.roadWidth-Math.abs(h.x)),1,h.halfLength],h.branch);
+    }
+    const bank=h.sourceSide*(.17*Math.sin(time*2.8+h.key)+.09);
+    const pitch=h.warning?.27-.16*h.progress:h.active?.11*Math.cos(Math.PI*h.progress):-.11-.24*h.progress;
+    const glide=h.active?Math.sin(Math.PI*h.progress):0;
+    const flap=.14+(.66-.42*glide)*Math.sin(t)+.08*Math.sin(2*t);
+    const part=(name,roll)=>emit(name,h.s,h.x,alt+.04*Math.cos(t),h.heading,1,fade,roll,pitch,[1,1,1],h.branch);
+    part('gullStarboard',bank-flap);
+    part('gullPort',bank+flap);
+    part('gullBody',bank);
+  }
   function build(Mesh,simple=false,includeMarsh=true,includeCosmic=true,includeMines=true,includeStorm=true,courseIndex){
     const shapes={};
     if(includeMines)Object.assign(shapes,root.AcornMinecarts.meshes(Mesh,simple));
@@ -10,6 +83,7 @@
     if(courseIndex===undefined||courseIndex===20)
       Object.assign(shapes,root.AcornDarknessHazardsArt.meshes(Mesh,simple));
     const make=name=>shapes[name]=new Mesh();
+    if(courseIndex===23)gullMeshes(make,simple);
     const bar=(m,a,b,r,c,mat=2)=>m.ring(a,b,r,r,c,simple?4:6,mat);
     function disk(m,axis,radius,width,color,count=18){
       const p=(t,r)=>axis==='z'?[Math.cos(t)*r,Math.sin(t)*r,0]:[Math.cos(t)*r,.015,Math.sin(t)*r];
@@ -389,6 +463,7 @@
   }
 
   function scene(h,time,emit){
+    if(h.id===26)return gullScene(h,time,emit);
     if(h.id>=22&&h.id<=25)return root.AcornDarknessHazardsArt.scene(h,time,emit);
     if(h.id>=14&&h.id<=21)return root.AcornMythicHazardsArt.scene(h,time,emit);
     const {id,s,x,branch,sourceSide:side,anchorX,halfWidth:w,halfLength:l,bottom,top,progress:p,strength:k}=h;
@@ -533,7 +608,15 @@
       }
     }
     const age=h?st.time-h.at:1;
-    if(h&&age>=0&&age<.53){
+    if(h?.id===26&&age>=0&&age<.76){
+      const t=age/.76;
+      for(let j=0;j<8;j++){
+        const side=j%2?1:-1;
+        emit('gullFeather',r.s-.4-t*(1.2+j*.28),r.x+side*(.42+t*(1+j%3)),
+          .76+Math.sin(t*Math.PI)*(.65+j%4*.22)-t*.36,j+t*5,1,1-t,
+          side*(j+t*4),.27*Math.sin(j+9*t),[1,1,1],r.branch);
+      }
+    }else if(h&&age>=0&&age<.53){
       const t=age/.53,water=[2,6,7,8].includes(h.id);
       for(let j=0;j<5;j++){const dir=(j%2?1:-1),span=.37+t*(.49+(j%3)*.18);
         emit(water?'envFoam':h.id===4?'envCrystal':h.id===10?'lavaEmber':h.id===11?'ufoGroundRings':h.id===13?'envStormRipple':h.id===root.AcornMinecarts.id?'envScrape':'envPebble',r.s-.2-t*(1.15+j%2*.53),r.x+dir*span,
@@ -551,7 +634,7 @@
   }
   const fallbackCache=new Map();
   function fallbackMeshes(Mesh,index){
-    const theme=index===21?21:undefined;
+    const theme=index===21||index===23?index:undefined;
     if(fallbackCache.has(theme))return fallbackCache.get(theme);
     const geometry2d={};
     for(const [key,m] of Object.entries(build(Mesh,true,true,true,true,true,theme))){
@@ -610,6 +693,9 @@
       sound.tone(470,.074,(.004+f*.006)*gain,'sawtooth',278,.026);
     }else if(kind==='water'){
       sound.tone(135,.15,.019*gain,'sine',61);sound.tone(340,.105,.008*gain,'triangle',178,.04);
+    }else if(kind==='gull'){
+      sound.tone(890,.17,.020*gain,'triangle',370);
+      sound.tone(620,.13,.014*gain,'sine',290,.076);
     }else if(kind==='frog'){
       sound.tone(151,.18,.027*gain,'triangle',65);sound.tone(255,.075,.009*gain,'sine',114,.07);
     }else if(kind==='timber'){
@@ -642,7 +728,7 @@
       [[218,183,.19],[327,274,.17]],[[829,652,.12],[722,399,.16]],
       [[393,355,.21],[493,434,.19]],[[138,77,.20],[235,113,.13]],
       [[174,170,.30],[263,251,.28]],[[980,701,.18],[740,397,.24]]];
-    const signal=id>=14?mythCues[id-14]:id===13?[[503,619,.076],[741,840,.08]]:id===root.AcornMinecarts.id?[[337,434,.09],[337,434,.09]]:cues;
+    const signal=id===26?[[730,1180,.105],[1160,560,.19]]:id>=14?mythCues[id-14]:id===13?[[503,619,.076],[741,840,.08]]:id===root.AcornMinecarts.id?[[337,434,.09],[337,434,.09]]:cues;
     signal?.forEach(([tone,end,duration],i)=>sound.tone(tone,duration,i?.009:.014,id===4?'square':'triangle',end,i*.082));
   }
   root.AcornCourseArt={meshes:build,scene,cosmic,reaction,fallbackMeshes,paint,paintWorld,hud,feedback,approach};

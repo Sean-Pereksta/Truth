@@ -64,18 +64,24 @@ function soundIcon(){const b=one('#soundBtn');b.innerHTML=icon(settings.sound?'v
 function assignSeat(seat,index){const prior=seats[seat],other=seats.indexOf(index);if(other!==-1&&other!==seat)seats[other]=prior;seats[seat]=index}
 function updateDriver(){if(!driverAvailable(driver))driver=0;one('#profileName').textContent=drivers[driver].name;one('#profileImage').src=`art/driver-${driver}.webp`;write('driver',driver);assignSeat(0,driver)}
 function nav(next){window.KartViewer?.stop();page=next;if(page!=='select')draftGrid=null;const activePage=page==='select'?'hub':page;all('.main-nav button').forEach(b=>{b.classList.toggle('active',b.dataset.page===activePage);b.setAttribute('aria-current',b.dataset.page===activePage?'page':'false')});if(page==='garage')garage();else if(page==='records')showRecords();else if(page==='select')driverSelect();else hub();window.scrollTo(0,0)}
-function hero(){const t=tracks[track];return `<div class="hero-image" style="background-image:url('art/${track===0?'hero':'course-'+track}.webp')"></div><div class="hero-shade"></div>
+function courseArt(id){
+ const refreshed=(id>=13&&id<=19)||id===23;
+ return 'art/course-'+id+'.webp'+(refreshed?'?v=aurora-1':'');
+}
+function hero(){const t=tracks[track];return `<div class="hero-image" style="background-image:url('${track===0?'art/hero.webp':courseArt(track)}')"></div><div class="hero-shade"></div>
 <div class="hero-copy"><div class="hero-kicker eyebrow"><span class="checker"></span>${track===0?'Featured circuit':'Selected circuit'}</div>
 <h1 class="hero-title ${t.name.length>16?'long':''}"><span>${t.line[0]}</span><span>${t.line[1]}</span></h1>
 <p class="hero-location">${icon('pin')}${t.place}</p><div class="hero-tags"><span>${bars(t.level)}${t.level}</span><span>${icon('lap')}${laps} ${laps===1?'lap':'laps'}</span><span>${icon('road')}${t.surface}</span><span class="hero-class">${engineClass} cc</span></div>
 <div class="hero-actions"><button class="action primary" data-action="start">${icon('flag')}Single race</button><button class="action primary cup-shortcut" data-setup="cup">${icon('trophy')}Cup series</button><button class="action secondary" data-action="liveJoin">${icon('globe')}Live Join</button><button class="action secondary" data-action="setup">${icon('tune')}Race setup</button></div></div>
 <div class="hero-ident" aria-label="Circuit ${track+1} of ${tracks.length}">${pad2(track+1)}<span class="slash">/</span><span class="total">${pad2(tracks.length)}</span></div>`}
-function cards(){return tracks.map((t,i)=>`<button class="course ${i===track?'chosen':''}" data-track="${i}" aria-pressed="${i===track}" aria-label="Select ${t.name}"><span class="course-photo"><img src="art/course-${i}.webp" alt="" draggable="false"><span class="track-no">${pad2(i+1)}</span>${i===track?`<span class="selected-icon">${icon('check')}</span>`:''}</span><span class="card-info"><strong>${t.name}</strong><span class="card-place">${t.region}</span><span class="course-foot"><span class="level ${t.level.toLowerCase()}">${bars(t.level)}${t.level}</span>${mapIcon(t)}</span></span></button>`).join('')}
+function cards(){return tracks.map((t,i)=>`<button class="course ${i===track?'chosen':''}" data-track="${i}" aria-pressed="${i===track}" aria-label="Select ${t.name}"><span class="course-photo"><img src="${courseArt(i)}" alt="" draggable="false"><span class="track-no">${pad2(i+1)}</span>${i===track?`<span class="selected-icon">${icon('check')}</span>`:''}</span><span class="card-info"><strong>${t.name}</strong><span class="card-place">${t.region}</span><span class="course-foot"><span class="level ${t.level.toLowerCase()}">${bars(t.level)}${t.level}</span>${mapIcon(t)}</span></span></button>`).join('')}
 function newCircuits(){
  const ids=championship.bonusCircuits.filter(i=>tracks[i]);
  if(!ids.length)return '';
- return '<div class="new-circuits" role="group" aria-label="New circuits">'+ids.map(i=>
-   `<button data-new-track="${i}"><img src="art/course-${i}.webp" alt=""><span><small>New circuit</small><strong>${tracks[i].name}</strong></span>${icon('right')}</button>`
+ const aurora=cups.findIndex(c=>c.id==='aurora');
+ return `<button class="aurora-entry" data-cup="${aurora}">${icon('trophy')}<span><small>New championship</small><strong>Aurora Cup</strong></span><span class="aurora-finale">Four races ending above the clouds</span>${icon('right')}</button>`+
+ '<div class="new-circuits" role="group" aria-label="New circuits">'+ids.map(i=>
+   `<button data-new-track="${i}"><img src="${courseArt(i)}" alt=""><span><small>New circuit</small><strong>${tracks[i].name}</strong></span>${icon('right')}</button>`
  ).join('')+'</div>';
 }
 function hub(){
@@ -119,7 +125,7 @@ function driverSelect(){
    <button class="action primary confirm-driver" data-action="confirmDriver">${icon('play')}Start battle</button></div></aside></div></section>`;
    return;
  }
- main.innerHTML=`<section class="grid-select"><div class="select-top"><div><button class="select-back" data-action="selectBack">${icon('left')}${seat?'Previous player':draftGrid.fromSetup?'Race setup':'Circuit select'}</button><h1>${count>1?'Player '+(seat+1)+' · ':''}Choose your driver</h1></div><div class="entry-rules">${raceRules(mode)}</div></div><div class="select-layout"><div class="select-roster" aria-label="Choose a character">${portraits}</div><aside class="grid-entry" aria-label="Race entry"><div class="entry-course" style="background-image:linear-gradient(0deg,#10180ef5,transparent 100%),url('art/course-${course}.webp')"><span class="label">${modeLabels[mode]} &nbsp;·&nbsp; ${eventDetails}</span><h2>${eventName}</h2></div>${mode==='cup'?cupItinerary(cupIndex):`<div class="course-hazard"><b>${courseHazard.name}</b><small>${window.AcornHazards.tips[course]}</small>${realmReward}</div>`}<div class="entry-driver" style="--driver-color:${d.color}"><strong class="entry-name">${d.name}</strong><span class="entry-kart">${d.kart}</span><div class="entry-skill">${icon('bolt')}${d.ability}</div><p>${d.abilityText}</p><div class="entry-stats">${['Agility','Acceleration','Stability'].map((v,k)=>`<div class="stat">${v}<span class="segments" aria-label="${d.stats[k]} out of five">${[1,2,3,4,5].map(j=>`<i class="${j<=d.stats[k]?'on':''}"></i>`).join('')}</span></div>`).join('')}</div><button class="action primary confirm-driver" data-action="confirmDriver">${icon(remaining?'arrow':'play')}${remaining?'Choose player '+(seat+2):mode==='cup'?(championship.activeRun(cupIndex)?'Replace saved cup and start':'Start cup'):mode==='trial'?'Start time trial':'Start race'}</button></div></aside></div></section>`;
+ main.innerHTML=`<section class="grid-select"><div class="select-top"><div><button class="select-back" data-action="selectBack">${icon('left')}${seat?'Previous player':draftGrid.fromSetup?'Race setup':'Circuit select'}</button><h1>${count>1?'Player '+(seat+1)+' · ':''}Choose your driver</h1></div><div class="entry-rules">${raceRules(mode)}</div></div><div class="select-layout"><div class="select-roster" aria-label="Choose a character">${portraits}</div><aside class="grid-entry" aria-label="Race entry"><div class="entry-course" style="background-image:linear-gradient(0deg,#10180ef5,transparent 100%),url('${courseArt(course)}')"><span class="label">${modeLabels[mode]} &nbsp;·&nbsp; ${eventDetails}</span><h2>${eventName}</h2></div>${mode==='cup'?cupItinerary(cupIndex):`<div class="course-hazard"><b>${courseHazard.name}</b><small>${window.AcornHazards.tips[course]}</small>${realmReward}</div>`}<div class="entry-driver" style="--driver-color:${d.color}"><strong class="entry-name">${d.name}</strong><span class="entry-kart">${d.kart}</span><div class="entry-skill">${icon('bolt')}${d.ability}</div><p>${d.abilityText}</p><div class="entry-stats">${['Agility','Acceleration','Stability'].map((v,k)=>`<div class="stat">${v}<span class="segments" aria-label="${d.stats[k]} out of five">${[1,2,3,4,5].map(j=>`<i class="${j<=d.stats[k]?'on':''}"></i>`).join('')}</span></div>`).join('')}</div><button class="action primary confirm-driver" data-action="confirmDriver">${icon(remaining?'arrow':'play')}${remaining?'Choose player '+(seat+2):mode==='cup'?(championship.activeRun(cupIndex)?'Replace saved cup and start':'Start cup'):mode==='trial'?'Start time trial':'Start race'}</button></div></aside></div></section>`;
 }
 function pickGridDriver(i){
  if(draftGrid?.ready){localCursor(draftGrid.seat,i);return;}
@@ -156,7 +162,7 @@ function recordKey(trackIndex,cc){return cc===100?String(trackIndex):cc+'-'+trac
 function showRecords(){
  const rows=tracks.map((t,i)=>{
    const rec=records[recordKey(i,recordsClass)]||{};
-   return `<div class="record-row"><img src="art/course-${i}.webp" alt=""><b>${t.name}<small class="ultimate-mark">${championship.hasUltimateWin(i)?"✓ Ultimate win":championship.bonusCircuits.includes(i)?"Bonus circuit":"Ultimate win needed"}</small></b><time>${time(rec.lap)}</time><time>${time(rec.trial)}</time></div>`;
+   return `<div class="record-row"><img src="${courseArt(i)}" alt=""><b>${t.name}<small class="ultimate-mark">${championship.hasUltimateWin(i)?"✓ Ultimate win":championship.bonusCircuits.includes(i)?"Aurora Cup":"Ultimate win needed"}</small></b><time>${time(rec.lap)}</time><time>${time(rec.trial)}</time></div>`;
  }).join('');
  main.innerHTML=`<div class="page-top"><div><h1>Track records</h1><p>Your fastest laps and Time Trials in each engine class. Aurel · ${championship.rewardProgress(championship.angelDriver)}.</p></div><button class="action primary" data-action="recordTrial">${icon('clock')}Time trial</button></div><div class="record-classes">${segments('Engine class','record-cc',engineChoices,recordsClass)}</div><section class="records" aria-label="${recordsClass} cc track records"><div class="record-row record-heading"><span>Track</span><span>Circuit</span><span>Best lap</span><span>3-lap trial</span></div>${rows}</section>`;
 }
@@ -169,8 +175,8 @@ function modalView(kind,title,content){
  if(!already)dialog.showModal();document.body.style.overflow='hidden';
  if(focus)Array.from(dc.querySelectorAll('[data-focus-id]')).find(e=>e.dataset.focusId===focus)?.focus({preventScroll:true});
 }
-function summaryCard(i){return `<div class="summary-card"><img src="art/course-${i}.webp" alt=""><span><b>${tracks[i].name}</b><small>${tracks[i].place}</small></span></div>`}
-function segments(label,action,vals,current){return `<fieldset class="group"><legend>${label}</legend><div class="segmented">${vals.map(([v,l])=>`<button data-${action}="${v}" data-focus-id="${action}-${v}" class="${v===current?'active':''}" aria-pressed="${v===current}">${l}</button>`).join('')}</div></fieldset>`}
+function summaryCard(i){return `<div class="summary-card"><img src="${courseArt(i)}" alt=""><span><b>${tracks[i].name}</b><small>${tracks[i].place}</small></span></div>`}
+function segments(label,action,vals,current){return `<fieldset class="group"><legend>${label}</legend><div class="segmented${action==='cup'?' cup-choices':''}">${vals.map(([v,l])=>`<button data-${action}="${v}" data-focus-id="${action}-${v}" class="${v===current?'active':''}" aria-pressed="${v===current}">${l}</button>`).join('')}</div></fieldset>`}
 function raceRules(m){
  return segments('Engine class','engine',engineChoices,engineClass)+(m==='trial'||(m==='battle'&&battleSize===players)?'':segments('AI difficulty','skill',skillChoices,cpuLevel));
 }
@@ -184,7 +190,7 @@ function refreshRuleControls(key){
 }
 function cupItinerary(index){
  const cup=cups[index];
- return `<ol class="cup-itinerary" aria-label="${cup.name} race order">${cup.tracks.map((id,n)=>`<li><img src="art/course-${id}.webp" alt=""><span><small>Race ${n+1}</small><b>${tracks[id].name}</b></span></li>`).join('')}</ol>`;
+ return `<ol class="cup-itinerary" aria-label="${cup.name} race order">${cup.tracks.map((id,n)=>`<li><img src="${courseArt(id)}" alt=""><span><small>Race ${n+1}</small><b>${tracks[id].name}</b></span></li>`).join('')}</ol>`;
 }
 function cupSetup(){
  const c=cups[cupIndex],gold=championship.goldLevel(cupIndex);
@@ -196,6 +202,7 @@ function cupScoring(){
 }
 function cupReward(index){
  const reward=championship.rewardForCup(index),unlocked=driverAvailable(reward),racer=drivers[reward];
+ if(reward===championship.wolfDriver)return `<div class="cup-reward"><img src="art/driver-${reward}.webp" alt=""><div><strong>${racer.name} &middot; ${unlocked?'Unlocked':'Race 3 reward'}</strong><span>${unlocked?'Available in the garage.':'Win Realm of Darkness against Ultimate rivals to unlock this driver.'}</span></div></div>`;
  const requirement=championship.rewardRequirement(reward)+(reward!==championship.spectrumDriver?' · '+championship.rewardProgress(reward):'');
  return `<div class="cup-reward"><img src="art/driver-${reward}.webp" alt=""><div><strong>${racer.kart} · ${unlocked?'Unlocked':reward===championship.angelDriver?'Circuit mastery reward':'Cup reward'}</strong><span>${unlocked?`${racer.name} is available in the garage.`:requirement}</span></div></div>`;
 }
@@ -284,7 +291,7 @@ async function launch(options){
  if(running)return;
  if(!options.network&&!driverAvailable(options.driverIndex)){notice(championship.rewardRequirement(options.driverIndex)+' to unlock this driver.');return}
  lastRun=options;running=true;closeModal();race.hidden=false;app.inert=true;document.body.style.overflow='hidden';
- race.innerHTML=options.mode==='battle'?`<div class="grid-loading battle-banner"><div>${balloonMark}<h2>${arenaName}</h2><p role="status">Preparing the arena.</p><div class="load-progress"></div></div></div>`:`<div class="grid-loading" style="background-image:linear-gradient(0deg,#121712ec,#12171233),url(art/course-${options.trackIndex}.webp)"><div><span class="hero-kicker eyebrow"><span class="checker"></span>${options.cupRoundLabel||'Preparing starting grid'}</span><h2>${tracks[options.trackIndex].name}</h2><p role="status">Loading kart graphics…</p><div class="load-progress"></div></div></div>`;
+ race.innerHTML=options.mode==='battle'?`<div class="grid-loading battle-banner"><div>${balloonMark}<h2>${arenaName}</h2><p role="status">Preparing the arena.</p><div class="load-progress"></div></div></div>`:`<div class="grid-loading" style="background-image:linear-gradient(0deg,#121712ec,#12171233),url(${courseArt(options.trackIndex)})"><div><span class="hero-kicker eyebrow"><span class="checker"></span>${options.cupRoundLabel||'Preparing starting grid'}</span><h2>${tracks[options.trackIndex].name}</h2><p role="status">Loading kart graphics…</p><div class="load-progress"></div></div></div>`;
  let kartTextures;
  try{
    kartTextures=await window.KartViewer.loadRaceGraphics();
@@ -319,7 +326,7 @@ function finishCup(result){
  const subhead=round.complete?`${winner} wins with ${board[0].total} points · ${cup.cc} cc · ${skillLabel(cup.difficulty)}`:`${drivers[cup.driver].name} · +${championship.points[player.last-1]} pts · ${cup.cc} cc · ${skillLabel(cup.difficulty)}`;
  const unlocks=[];
  if(round.unlockedDriver!==null)unlocks.push(round.unlockedDriver);
- if(championship.recordUltimate(result))unlocks.push(championship.angelDriver);
+ if(championship.recordUltimate(result))unlocks.push(result.trackIndex===championship.darknessCircuit?championship.wolfDriver:championship.angelDriver);
  modalView('results',title,`<div class="result-podium"><img src="art/driver-${cup.driver}.webp" alt=""><div><strong>${podium}</strong><span>${subhead}</span></div></div>
  <div class="result-stats"><div><small>Race time</small><b>${time(result.time)}</b></div><div><small>Best lap</small><b>${time(result.bestLap)}</b></div><div><small>Your points</small><b>${player.total}</b></div></div>
  <table class="cup-table"><caption>${round.complete?'Final standings':'Cup standings'}</caption><thead><tr><th scope="col">Pos</th><th scope="col">Driver</th><th scope="col">Race ${number}</th><th scope="col">Points</th></tr></thead><tbody>${board.map((s,i)=>`<tr class="${s.driver===cup.driver?'human':''}"><td>${i+1}</td><th scope="row">${drivers[s.driver].name}${s.driver===cup.driver?' · You':''}</th><td>${ordinal(s.last)} <small>+${championship.points[s.last-1]}</small></td><td><b>${s.total}</b></td></tr>`).join('')}</tbody></table>
@@ -384,7 +391,7 @@ document.addEventListener('click',e=>{
  if(b.hasAttribute('data-driver')){if(!driverAvailable(+b.dataset.driver))return;driver=+b.dataset.driver;updateDriver();garage();one(`[data-driver="${driver}"]`).focus({preventScroll:true});return}
  if(b.dataset.setup){if(modal==='results')resultHub();setup(b.dataset.setup);return}
  if(b.dataset.mode){setup(b.dataset.mode);return}
- if(b.hasAttribute('data-cup')){cupIndex=+b.dataset.cup;setup();return}
+ if(b.hasAttribute('data-cup')){cupIndex=+b.dataset.cup;setup('cup');return}
  if(b.dataset.players){players=+b.dataset.players;setup();return}
  if(b.dataset.battleSize){battleSize=+b.dataset.battleSize;setup();return}
  if(b.dataset.laps){laps=+b.dataset.laps;if(page==='hub')one('.hero').innerHTML=hero();setup();return}

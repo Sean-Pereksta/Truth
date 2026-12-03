@@ -44,7 +44,7 @@ def build_sources(base):
         "ACORN RALLY — PC EDITION\r\n\r\n"
         'Extract this ZIP. On Windows, double-click "Start Acorn Rally.cmd" to open the game. '
         "The Windows x64 Node.js runtime and its license are included in runtime/.\r\n\r\n"
-        "Open Cup series to choose a four-race cup, engine class and AI difficulty. "
+        "Open Cup series to choose one of six four-race cups, engine class and AI difficulty. "
         "Win the original three cups on Hard or Ultimate to unlock Solstice. "
         "Win the Spectrum Cup on Ultimate to unlock the Aurora Runner. Settings, records and cups save in this browser.\r\n\r\n"
         "For solo or local play you can also open index.html. On macOS or Linux, use "
@@ -59,7 +59,7 @@ def build_sources(base):
     files["file-textures.js"] = texture_script
     additions = {}
     for name in sorted(files):
-        if not (name in ("art/trail-materials.webp", "art/rally-materials.webp") or name.startswith(("art/horizon-", "art/road-", "art/rear-"))):
+        if not (name in ("art/trail-materials.webp", "art/rally-materials.webp") or name.startswith(("art/horizon-", "art/road-", "art/rear-", "art/cloud-"))):
             continue
         mime = "image/" + Path(name).suffix[1:]
         url = data_url(GAME / name, mime)
