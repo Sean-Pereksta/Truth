@@ -10,7 +10,7 @@
   // Changes since the binary overlay was last rebuilt. The base still supplies
   // the launcher, compressed model pack, and unchanged assets.
   const releaseFiles = [
-    'index.html', 'style.css', 'rooms.css', 'community-servers.css', 'community-servers.js', 'app.js', 'network.js', 'local-grid.js', 'data.js', 'championship.js', 'garage-view.js',
+    'art/rally-materials.webp', 'index.html', 'style.css', 'rooms.css', 'community-servers.css', 'community-servers.js', 'app.js', 'network.js', 'local-grid.js', 'data.js', 'championship.js', 'garage-view.js',
     'kart-rig.js', 'aurora-kart.js', 'angel-kart.js', 'signature-kit.js', 'signature-art.js',
     'tracks-expansion.js', 'speedway-world.js', 'expansion-world.js', 'minecart-hazards.js', 'hazards.js', 'bullfrog-art.js', 'cosmic-hazards-art.js', 'course-art.js', 'rally-course-scores.js',
     'battle-sim.js', 'battle-world.js', 'battle-hud.js',
@@ -158,7 +158,7 @@
     edit('style.css', source => fontFiles.reduce((css, name) =>
       css.replace(`url(${name})`, `url(${dataUrl('font/ttf', files.get(name))})`), source));
     const textures = Object.fromEntries([...files]
-      .filter(([name]) => /^art\/(horizon|road|rear)-/.test(name))
+      .filter(([name]) => /^art\/(horizon|road|rear|rally)-/.test(name))
       .map(([name, bytes]) => [name, dataUrl('image/' + name.split('.').pop(), bytes)]));
     put('file-textures-current.js', 'Object.assign(window.AcornFileTextures,' + JSON.stringify(textures) + ');\n');
     put('Read Me.txt', [

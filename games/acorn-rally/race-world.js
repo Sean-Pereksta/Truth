@@ -59,6 +59,51 @@
   ${root.AcornSurfaces?.glsl||'vec3 materialGrain(vec3 wp,vec3 normal,float mat,float trackId){return vec3(1.);}'}
   float h(vec2 p){return fract(sin(dot(mod(p,256.),vec2(12.9898,78.233)))*437.58);}
   float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+  // Nine hand-painted grayscale surfaces share one mipmapped texture. Mirror
+  // each tile independently and keep the filter footprint inside its gutter.
+  uniform sampler2D rallyAtlas;
+  float paint(float tile,vec2 p){
+    vec2 cell=vec2(mod(tile,3.),floor(tile/3.));
+    vec2 f=abs(fract(.5*p)*2.-1.);
+    float value=texture2D(rallyAtlas,(cell+.037+.926*f)/3.).r;
+    return (value-.502)*(1.-smoothstep(48.,116.,depth));
+  }
+  float rockPaint(float tile,vec3 p,vec3 n){
+    vec3 w=n*n;w*=w;w/=max(.001,w.x+w.y+w.z);
+    return dot(w,vec3(paint(tile,p.zy),paint(tile,p.xz),paint(tile,p.xy)));
+  }
+  float lamp(vec3 d){return 1./(1.+.38*dot(d,d));}
+  vec3 finishSurface(vec3 base,float mat,vec3 n){
+    bool chalk=abs(trackId-5.)<.1,stadium=abs(trackId-21.)<.1;
+    float grain=0.;
+    if(mat==1.||mat==20.){
+      float tile=chalk?2.:(stadium?(mat==1.?4.:3.):6.);
+      float scale=chalk?.18:(stadium?.32:.125);
+      grain=paint(tile,wp.xz*scale)+.30*paint(tile,wp.zx*scale*.39+3.17);
+      grain*=chalk?.96:(stadium&&tile==3.?1.55:1.16);
+    }else if(mat==28.&&chalk){
+      grain=rockPaint(1.,wp*.19,n)*1.48;
+    }else if(mat==6.||mat==23.){
+      vec3 p=wp*vec3(.105,.15,.105);
+      grain=rockPaint(chalk?0.:6.,p,n)*1.6;
+    }else if(mat==27.)grain=paint(4.,wp.xz*.47)*1.23;
+    else if(mat==2.||mat==26.)grain=rockPaint(7.,wp*.36,n)*1.36;
+    else if(mat==24.||mat==25.)grain=rockPaint(mat==24.?8.:5.,wp*.27,n)*1.25;
+    base*=clamp(1.+grain,.36,1.65);
+    if(chalk && wp.x> -79. && wp.x< -22. && wp.z>25. && wp.z<50. && wp.y<16.){
+      // Warm pools around the three pairs of wall fixtures, fading at the portals.
+      vec3 p=wp-vec3(0.,12.06,0.);
+      float glow=lamp(p-vec3(-72.11,0.,42.07))
+                +lamp(p-vec3(-68.28,0.,29.52))
+                +lamp(p-vec3(-54.95,0.,45.27))
+                +lamp(p-vec3(-54.05,0.,32.18))
+                +lamp(p-vec3(-37.90,0.,44.93))
+                +lamp(p-vec3(-39.14,0.,31.87));
+      base+=vec3(.80,.39,.085)*glow*smoothstep(-79.,-72.,wp.x)*(1.-smoothstep(-31.,-22.,wp.x));
+    }
+    return base;
+  }
+
   void main(){float mat=encodedMaterial>=30.?encodedMaterial-30.:encodedMaterial;
     if(skidPass){
       // Only the skid pass interprets vertex colors as birth time, tread and load.
@@ -78,7 +123,8 @@
     if(usingAtlas>.5){tint=texture2D(kartAtlas,uv).rgb;vec3 surface=texture2D(kartSurface,uv).rgb;vec3 base=abs(norm.y)>.8?vec3(1.,0.,0.):normalize(cross(vec3(0.,1.,0.),norm));vec3 bv=cross(norm,base);norm=normalize(norm+(base*(surface.r-.5)+bv*(surface.g-.5))*.52);vec3 halfVector=normalize(normalize(eye-wp)+sun);highlight=pow(max(0.,dot(norm,halfVector)),mix(58.,8.,surface.b))*(1.-surface.b*.83)*.24;}
     if(tire.w>.5)tint=exposedPaint(tint);
     float light=.66+.33*max(0.,dot(norm,sun))+.075*max(0.,norm.y);
-    tint*=materialGrain(wp,norm,mat,trackId);
+    bool painted=abs(trackId-5.)<.1||abs(trackId-21.)<.1||abs(trackId-22.)<.1;
+    if(!painted)tint*=materialGrain(wp,norm,mat,trackId);
     float tex=1.;
     ${root.AcornSurfaces?'':`if(mat>.5&&mat<1.5){float a=noise(wp.xz*.9),b=noise(wp.xz*9.);tex=.88+.15*a+.11*b;}
     if(mat>1.5&&mat<2.5){tex=.87+.13*noise(vec2(wp.x+wp.z,wp.y*.13)*6.)+.1*noise(wp.xz*3.+wp.y*.25);}
@@ -110,6 +156,7 @@
       if(kind==12.){tint=mix(tint,vec3(.88,.94,.83),smoothstep(.45,.8,ripple)*.47);opacity*=.78;}
     }
     ${root.AcornExpansionWorld?.materials || ''}
+    if(painted&&usingAtlas<.5)tint=finishSurface(tint,floor(mat+.5),norm);
     float canopy=1.;if((trackId<1.5||abs(trackId-6.)<.3)&&mat<3.5){vec2 ground=wp.xz+vec2(.5,.35)*wp.y;canopy=mix(.78,1.075,smoothstep(.32,.69,noise(ground*.105)*.79+noise(ground*.88)*.21));}
     vec3 color=tint*(light*tex*canopy);color+=vec3(.035,.024,.007)*max(0.,dot(norm,sun))+vec3(highlight);float haze=1.-exp(-depth*depth*.000031);gl_FragColor=vec4(mix(color,fog,clamp(haze,0.,.94)),opacity);}`;
   const sv=`attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,.9999,1.);}`;
@@ -223,7 +270,7 @@
       panel(sign*10,7.14,sign*12,5.9,'#c18c66');
       panel(sign*12,5.9,sign*14,2.6,'#ac7857');
       panel(sign*14,2.6,sign*17,-11,'#987057');
-      for(let j=0;j<4;j++)panel(sign*6.65,-.6+j*1.1875,sign*6.65,-.6+(j+1)*1.1875,stone[(Math.floor(row/4)+j)%4]);
+      for(let j=0;j<4;j++)panel(sign*6.65,-.6+j*1.1875,sign*6.65,-.6+(j+1)*1.1875,stone[(Math.floor(row/4)+j)%4],28);
       panel(sign*6.62,.36,sign*6.62,.49,'#ffbd64',5);
       if(row%4===0){
         panel(sign*6.59,2.48,sign*6.59,3.32,'#513729');
@@ -231,14 +278,14 @@
       }
     }
     for(let i=0;i<16;i++)
-      quad(arch(a,i),arch(b,i),arch(b,i+1),arch(a,i+1),stone[(Math.floor(row/3)+Math.min(i,15-i))%4]);
+      quad(arch(a,i),arch(b,i),arch(b,i+1),arch(a,i+1),stone[(Math.floor(row/3)+Math.min(i,15-i))%4],28);
     // Paired sandstone portals with a pale block arch and a central keystone.
     for(const t of [tunnelStart,tunnelEnd]){
       if(t!==a&&t!==b)continue;
       const P=(x,y)=>point(t,x,y);
       for(const sign of [-1,1]){
         const x=sign*6.65;
-        quad(P(x,-1),P(x,4.15),P(sign*7.27,4.15),P(sign*7.27,-1),'#ebc18e');
+        quad(P(x,-1),P(x,4.15),P(sign*7.27,4.15),P(sign*7.27,-1),'#ebc18e',28);
         quad(P(sign*7.27,-11),P(sign*7.27,4.15),P(sign*10,7.14),P(sign*10,-11),'#bf8963');
         quad(P(sign*10,-11),P(sign*10,7.14),P(sign*12,5.9),P(sign*12,-11),'#b57f5a');
         quad(P(sign*12,-11),P(sign*12,5.9),P(sign*14,2.6),P(sign*17,-11),'#a57352');
@@ -247,7 +294,7 @@
         const top=j=>P(10*Math.cos(j*Math.PI/16),7.14);
         quad(arch(t,i,.62),arch(t,i+1,.62),top(i+1),top(i),'#bf8963');
         quad(arch(t,i),arch(t,i+1),arch(t,i+1,.62),arch(t,i,.62),
-          i===7||i===8?'#fff0bc':i%2?'#dfad76':'#f1cb96');
+          i===7||i===8?'#fff0bc':i%2?'#dfad76':'#f1cb96',28);
       }
     }
     return true;
@@ -520,7 +567,7 @@
       this.pr=shader(gl,vp(sceneRenderer),fp(sceneRenderer));this.sk=shader(gl,sv,sf);
       const attrs=(p,ns)=>Object.fromEntries(ns.map(n=>[n,gl.getAttribLocation(p,n)]));
       const uniforms=(p,ns)=>Object.fromEntries(ns.map(n=>[n,gl.getUniformLocation(p,n)]));
-      this.at=attrs(this.pr,['p','n','c','m','texCoord','skin']);this.un=uniforms(this.pr,['proj','view','model','fog','clock','alpha','eye','driverPoint','trackId','groundAtlas','kartAtlas','kartSurface','mythosAlbedo','usingAtlas','articulated','bones[0]','wheelExposure','skidPass']);
+      this.at=attrs(this.pr,['p','n','c','m','texCoord','skin']);this.un=uniforms(this.pr,['proj','view','model','fog','clock','alpha','eye','driverPoint','trackId','groundAtlas','rallyAtlas','kartAtlas','kartSurface','mythosAlbedo','usingAtlas','articulated','bones[0]','wheelExposure','skidPass']);
       this.sa=attrs(this.sk,['p']);this.su=uniforms(this.sk,['sky','fog','dir','aspect','viewHorizon']);
       this.screen=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.screen);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
       const bake=m=>{const b=gl.createBuffer();this.buffers.push(b);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,m.data instanceof Float32Array?m.data:new Float32Array(m.data),gl.STATIC_DRAW);let uv=null;
@@ -551,6 +598,10 @@
         else if(url){const im=new Image();im.onload=()=>upload(im);im.src=url;}};
       load(root.AcornKartTexture,0,[255,255,255,255],()=>{this.atlasReady=true;},kartTextures?.atlas);
       load(root.AcornKartSurface,1,[128,128,200,255],null,kartTextures?.surface);
+      if(sceneRenderer||[5,21,22].includes(course.index)){
+        const path='art/rally-materials.webp';
+        load(root.AcornFileTextures?.[path]||path,5,[128,128,128,255]);
+      }
       const pavement=root.AcornMythicWorld?.surfacePath(course.index)||root.AcornDarkWorld?.surfacePath?.(course.index);
       load(pavement&&(root.AcornFileTextures?.[pavement]||pavement),2,[128,128,128,0]);
       if(root.AcornSurfaces)this.textures.push(root.AcornSurfaces.load(gl));if(root.AcornHorizon)this.textures.push(root.AcornHorizon.load(gl,course.index));gl.activeTexture(gl.TEXTURE0);
@@ -576,7 +627,7 @@
       Object.values(this.at).forEach(i=>gl.disableVertexAttribArray(i));gl.enableVertexAttribArray(this.sa.p);gl.vertexAttribPointer(this.sa.p,2,gl.FLOAT,false,0,0);
       gl.uniform3fv(this.su.sky,rgb(p.sky));gl.uniform3fv(this.su.fog,rgb(p.mist));gl.uniform1f(this.su.dir,cam.angle);gl.uniform1f(this.su.aspect,rect.w/rect.h);gl.uniform1i(this.su.viewHorizon,4);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(this.pr);gl.uniformMatrix4fv(this.un.proj,false,project(rect.w/rect.h,Math.max(.88,Math.min(1.2,.95+(.12*(r.boost>0?1:0))+(rect.w/rect.h<1?.22:0)))));gl.uniformMatrix4fv(this.un.view,false,view(smooth.eye,smooth.target));gl.uniform3fv(this.un.fog,rgb(p.mist));gl.uniform1f(this.un.clock,st.time);gl.uniform1f(this.un.alpha,1);
-      gl.uniform1i(this.un.kartAtlas,0);gl.uniform1i(this.un.kartSurface,1);gl.uniform1i(this.un.groundAtlas,3);gl.uniform1i(this.un.mythosAlbedo,2);gl.uniform1f(this.un.trackId,c.index);gl.uniform3fv(this.un.eye,smooth.eye);
+      gl.uniform1i(this.un.kartAtlas,0);gl.uniform1i(this.un.kartSurface,1);gl.uniform1i(this.un.groundAtlas,3);gl.uniform1i(this.un.rallyAtlas,this.sceneRenderer||[5,21,22].includes(c.index)?5:3);gl.uniform1i(this.un.mythosAlbedo,2);gl.uniform1f(this.un.trackId,c.index);gl.uniform3fv(this.un.eye,smooth.eye);
       const focus=this.sceneRenderer?r:sim.sample(c,r.s,r.x,r.branch);gl.uniform3f(this.un.driverPoint,focus.x,focus.y+(this.sceneRenderer?0:sim.lift(st,r))+.86,focus.z);
       let bound=null,previousModel=null;const draw=(mesh,model,first=0,count=mesh.n)=>{if(mesh!==bound){gl.bindBuffer(gl.ARRAY_BUFFER,mesh.b);
         for(const [key,size,offset] of [['p',3,0],['n',3,12],['c',3,24],['m',1,36]]){const a=this.at[key];gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,size,gl.FLOAT,false,40,offset);}

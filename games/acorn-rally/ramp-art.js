@@ -32,7 +32,8 @@
       m.quad(point(s,x-width,h),point(t,y-width,h),point(t,y+width,h),point(s,x+width,h),co,5,[0,1,0]);
     }
     function strip(s,t,x,y,co,h=0){
-      m.quad(point(s,x,h),point(t,x,h),point(t,y,h),point(s,y,h),co,5,[0,1,0]);
+      const plate=(c.index===21||c.index===22)&&(co===warp||co===weft);
+      m.quad(point(s,x,h),point(t,x,h),point(t,y,h),point(s,y,h),co,plate?24:5,[0,1,0]);
     }
     const lane=r.lane, usable=r.halfWidth-r.shoulder, start=r.startS,lip=r.lipS;
     const station=u=>start+r.runup*u;
@@ -248,9 +249,9 @@
     for(let i=0;i<3;i++){
       const a=s-halfLength+i*span,b=a+span,mid=(a+b)/2;
       const inner=halfWidth-.17;
-      const strip=(x,y,color)=>m.quad(point(a,x,.07),point(b,x,.07),point(b,y,.07),point(a,y,.07),color,5,[0,1,0]);
+      const strip=(x,y,color,mat=5)=>m.quad(point(a,x,.07),point(b,x,.07),point(b,y,.07),point(a,y,.07),color,mat,[0,1,0]);
       let begin=m.data.length;
-      strip(-inner,inner,'#176c65');
+      strip(-inner,inner,'#176c65',c.index===21||c.index===22?24:5);
       strip(-halfWidth,-inner,'#e9b856');
       strip(inner,halfWidth,'#e9b856');
       m.roadSections.push({s:mid,begin,end:m.data.length});

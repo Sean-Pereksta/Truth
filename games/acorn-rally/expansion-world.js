@@ -99,7 +99,7 @@
         const extension=index===8||index===11?8:4.4;
         const slope=index===8||index===11?-.27:-.10;
         const outerA=local(a,aw+side*extension,slope),outerB=local(b,bw+side*extension,slope);
-        const shoulder=index>=16&&index<=19?29:index===15?2:index===14?peatMaterial:index===11||index===8?rockMaterial:0;
+        const shoulder=index===21?25:index===22?23:index>=16&&index<=19?29:index===15?2:index===14?peatMaterial:index===11||index===8?rockMaterial:0;
         m.quad(local(a,aw,-.05),local(b,bw,-.05),outerB,outerA,palette.edge,shoulder,up);
         if(index===14){
           const toe=(p,width)=>{
@@ -731,7 +731,7 @@
       highlight+=.14*pow(max(0.,dot(reflect(-sun,norm),normalize(eye-wp))),14.);
     }else if(mat>22.5 && mat<23.5){
       float bedding=noise(vec2(wp.x*.24+wp.z*.33,wp.y*1.23));tex=.84+.16*bedding+.07*h(floor(wp.xz*3.+wp.y));
-    }else if(mat>23.5 && mat<24.5){
+    }else if(trackId<20.5 && mat>23.5 && mat<24.5){
       vec2 uvGround=wp.xz;
       float muddy=noise(uvGround*.49)*.54+noise(uvGround*1.9)*.30+noise(uvGround*9.2)*.16;
       float grit=noise(uvGround*19.);
@@ -741,7 +741,7 @@
         vec3 halfLight=normalize(normalize(eye-wp)+sun);
         highlight=pow(max(0.,dot(norm,halfLight)),19.)*smoothstep(.50,.75,muddy)*.22;
       }
-    }else if(mat>24.5 && mat<25.5){
+    }else if(trackId<20.5 && mat>24.5 && mat<25.5){
       vec2 current=wp.xz+vec2(clock*1.55,clock*.43);
       float eddies=noise(current*.19),crossWave=sin(dot(current,vec2(-.13,.87))+2.5*eddies);
       float wave=sin(dot(current,vec2(.69,.38))+crossWave*1.3);
@@ -751,7 +751,7 @@
       tint=mix(tint*.78,tint*1.27,.46+.23*wave+.16*crossWave);
       tint=mix(tint,vec3(.63,.83,.81),crest*.42+foam*.33);
       light=.93+fineWave*.06;
-    }else if(mat>25.5 && mat<26.5){
+    }else if(trackId<20.5 && mat>25.5 && mat<26.5){
       float shallows=noise(wp.xz*.115)*.78+noise(wp.xz*.62)*.22;
       float ripple=sin(dot(wp.xz,vec2(.23,1.03))+clock*.94+8.*shallows);
       tint=mix(tint*.72,vec3(.29,.22,.16),smoothstep(.28,.78,shallows));

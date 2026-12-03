@@ -5,8 +5,18 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const B=require('../battle-sim.js'),Sim=require('../race-sim.js');
 const window={AcornBattle:B,AcornSim:Sim,AcornRig:require('../kart-rig.js')};
+const images=[];
+class Image {
+  set src(url){
+    images.push(url);
+    const bytes=fs.readFileSync(path.join(__dirname,'..',url));
+    assert.equal(bytes.toString('ascii',8,12),'WEBP');
+    this.width=this.height=1024;
+    this.onload();
+  }
+}
 for(const file of ['race-world.js','battle-world.js']){
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),{window},{filename:file});
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),{window,Image},{filename:file});
 }
 let vertices=0,draws=0;
 const finite=data=>assert.ok(data.every(Number.isFinite),'non-finite geometry or transform');
@@ -18,6 +28,7 @@ const gl=new Proxy({
   getExtension:()=>null
 },{get:(obj,key)=>obj[key]??(typeof key==='string'&&key===key.toUpperCase()?1:()=>0)});
 const world=new window.AcornBattleWorld.World({width:1280,height:720,getContext:()=>gl},Sim.track(0));
+assert.ok(images.includes('art/rally-materials.webp'));
 const st=B.create({players:2,seed:1});
 assert.ok(vertices>10000);
 st.shots.push({x:1,y:1,z:1,yaw:1});

@@ -14,6 +14,7 @@ const {releaseContent}=require('../pc-download.js');
   assert.ok(scenery>=0&&scenery<html.indexOf('src="expansion-world.js'));
   assert.ok(files.get('speedway-world.js')?.length);
   const textures=new TextDecoder().decode(files.get('file-textures-current.js'));
+  assert.ok(textures.includes("art/rally-materials.webp"));
   for(const id of [21,22]){
     assert.ok(files.has('art/course-'+id+'.webp'));
     assert.ok(textures.includes('art/horizon-'+id+'.webp'));
