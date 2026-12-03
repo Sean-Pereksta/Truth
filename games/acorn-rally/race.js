@@ -310,9 +310,10 @@
           quad(route(s,side*(a.w-.23)),route(e,side*(a.w-.23)),route(e,side*a.w),route(s,side*a.w),edge);
         }
         }
+        const tunnel=c.index===5&&root.AcornWorld.chimneySection(s,e,route,quad);
         const spacing=expansion?(c.index===9?38:15):4.2,j=Math.floor(mod(s,c.length)/spacing),side=j%2?-1:1;
         const betweenDecks=!expansion&&split&&c.branchPoints&&side===(branch?-1:1);
-        if(Math.floor(mod(e,c.length)/spacing)!==j&&i>0&&!betweenDecks){const pt=route(s,side*(a.w+1.1+(j%4)*.9)),sz=pt.k;
+        if(Math.floor(mod(e,c.length)/spacing)!==j&&i>0&&!betweenDecks&&!tunnel){const pt=route(s,side*(a.w+1.1+(j%4)*.9)),sz=pt.k;
           if(expansion){if(c.index<13)deckLandmark(ctx,c.index,route,s,side,a.w,j);}
           else{
           ctx.fillStyle=p.wood;ctx.fillRect(pt.x-sz*.18,pt.y-sz*3,sz*.36,sz*3);

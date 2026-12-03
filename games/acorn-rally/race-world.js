@@ -184,11 +184,97 @@
     if(index===5){m.ring([x,y,z],[x+.16,y+size*.87,z],size*.34,size*.095,'#d6b198',8,6);m.blob(x+.16,y+size*.9,z,size*.19,size*.11,size*.17,'#967e72',7,6);return;}
     if(index===7){for(let j=0;j<4;j++){const d=size*.2,h=size*(.4+r()*.49),a=j*tau/4;m.ring([x+Math.cos(a)*d,y,z+Math.sin(a)*d],[x+Math.cos(a)*d,y+h,z+Math.sin(a)*d],d*.85,d*.79,['#4d5556','#5f6767','#656d6a','#535d60'][j],6,6);}}
   }
+  // Chimney Spiral crosses itself. Cut the upper embankment back to the
+  // outside of the bore, retaining the rock above its crown and on both sides.
+  function cutRidge(mesh,vertices,axis,color){
+    const side=p=>(p[0]-axis.x)*axis.nx+(p[2]-axis.z)*axis.nz;
+    function clip(poly,distance){
+      const out=[];
+      for(let i=0;i<poly.length;i++){
+        const a=poly[i],b=poly[(i+1)%poly.length],u=distance(a),v=distance(b);
+        if(u>=0)out.push(a);
+        if((u>=0)!==(v>=0))out.push(a.map((x,k)=>x+(b[k]-x)*u/(u-v)));
+      }
+      return out;
+    }
+    function face(poly){
+      for(let i=2;i<poly.length;i++)mesh.tri(poly[0],poly[i-1],poly[i],color,1,[0,1,0]);
+    }
+    for(const sign of [-1,1])face(clip(vertices,p=>sign*side(p)-9.5));
+    const middle=clip(clip(vertices,p=>9.5-side(p)),p=>9.5+side(p));
+    face(clip(middle,p=>p[1]-16.15));
+  }
+
+  // The same cross sections feed the WebGL mesh and the depth-ordered canvas fallback.
+  const tunnelStart=155,tunnelEnd=207;
+  function chimneySection(s,e,point,quad){
+    const a=Math.max(tunnelStart,Math.min(s,e)),b=Math.min(tunnelEnd,Math.max(s,e));
+    if(b<=a)return false;
+    const arch=(t,i,flare=0)=>{
+      const angle=i*Math.PI/16;
+      return point(t,(6.65+flare)*Math.cos(angle),4.15+(2.22+flare)*Math.sin(angle));
+    };
+    const row=Math.floor((a+b)/4),stone=['#865c45','#92664d','#986c51','#825942'];
+    function panel(x,y,X,Y,col,mat=6){
+      quad(point(a,x,y),point(b,x,y),point(b,X,Y),point(a,X,Y),col,mat);
+    }
+    panel(-10,7.14,10,7.14,'#c59370');
+    for(const sign of [-1,1]){
+      panel(sign*10,7.14,sign*12,5.9,'#c18c66');
+      panel(sign*12,5.9,sign*14,2.6,'#ac7857');
+      panel(sign*14,2.6,sign*17,-11,'#987057');
+      for(let j=0;j<4;j++)panel(sign*6.65,-.6+j*1.1875,sign*6.65,-.6+(j+1)*1.1875,stone[(Math.floor(row/4)+j)%4]);
+      panel(sign*6.62,.36,sign*6.62,.49,'#ffbd64',5);
+      if(row%4===0){
+        panel(sign*6.59,2.48,sign*6.59,3.32,'#513729');
+        panel(sign*6.56,2.59,sign*6.56,3.21,'#ffdb81',5);
+      }
+    }
+    for(let i=0;i<16;i++)
+      quad(arch(a,i),arch(b,i),arch(b,i+1),arch(a,i+1),stone[(Math.floor(row/3)+Math.min(i,15-i))%4]);
+    // Paired sandstone portals with a pale block arch and a central keystone.
+    for(const t of [tunnelStart,tunnelEnd]){
+      if(t!==a&&t!==b)continue;
+      const P=(x,y)=>point(t,x,y);
+      for(const sign of [-1,1]){
+        const x=sign*6.65;
+        quad(P(x,-1),P(x,4.15),P(sign*7.27,4.15),P(sign*7.27,-1),'#ebc18e');
+        quad(P(sign*7.27,-11),P(sign*7.27,4.15),P(sign*10,7.14),P(sign*10,-11),'#bf8963');
+        quad(P(sign*10,-11),P(sign*10,7.14),P(sign*12,5.9),P(sign*12,-11),'#b57f5a');
+        quad(P(sign*12,-11),P(sign*12,5.9),P(sign*14,2.6),P(sign*17,-11),'#a57352');
+      }
+      for(let i=0;i<16;i++){
+        const top=j=>P(10*Math.cos(j*Math.PI/16),7.14);
+        quad(arch(t,i,.62),arch(t,i+1,.62),top(i+1),top(i),'#bf8963');
+        quad(arch(t,i),arch(t,i+1),arch(t,i+1,.62),arch(t,i,.62),
+          i===7||i===8?'#fff0bc':i%2?'#dfad76':'#f1cb96');
+      }
+    }
+    return true;
+  }
+
   function worldMeshes(course){
     if(course.index>=8)return root.AcornExpansionWorld.build(Mesh,course,sim);
     const index=course.index,pal=palettes[index],r=seeded(830483+index*143),m=new Mesh(),mov=[],p=course.points,count=p.length;
     const local=(a,x,y=0,forward=0)=>[a.x+a.nx*x+a.tx*forward,a.y+tides.crossfall(a.bank||0,x,a.w)+y,a.z+a.nz*x+a.tz*forward];
     const roadP=(s,x=0,br=false)=>sim.sample(course,s,x,br);
+    const crossing=index===5?roadP(180.5):null;
+    if(crossing){
+      const point=(s,x,y)=>local(roadP(s),x,y);
+      for(let s=tunnelStart;s<tunnelEnd;s+=2)
+        chimneySection(s,s+2,point,(a,b,c,d,color,mat=6)=>m.quad(a,b,c,d,color,mat));
+      // Weathered outcrops tie each portal into the hillside beyond the shoulder.
+      for(const t of [tunnelStart,tunnelEnd])for(const sign of [-1,1]){
+        const p=roadP(t),out=t===tunnelStart?-1:1;
+        for(let j=0;j<3;j++){
+          const [x,y,z]=local(p,sign*(11.6+j*3.7),0,out*(1.1+j*1.6));
+          const h=6.7-j*1.65+.6*sign;
+          m.ring([x,y-11,z],[x,y+h-1,z],4.3,2.5,'#b68462',9,6);
+          m.ring([x,y+h-1,z],[x,y+h,z],2.5,2.15,'#d5a378',9,6);
+          m.blob(x,y+h,z,2.2,.55,2.2,'#996e53',9,6);
+        }
+      }
+    }
     // Only paint the part of the bypass outside the shared junction. Its
     // collision surface stays full width so drivers can cross the seam.
     const forkEdge=(main,side)=>{
@@ -225,7 +311,8 @@
       for(const sign of [-1,1]) {
         if(!plank){strip(a,b,sign*w,sign*(w+2.7),-.025,-.31,tone(pal.edge,.92+.03*Math.sin(j*.22)),1);
           const outer=sign*(w+11+2.3*Math.sin(j*.11)),a1=local(a,sign*(w+2.7),-.32),b1=local(b,sign*(w+2.7),-.32),a2=local(a,outer),b2=local(b,outer);a2[1]=-.96;b2[1]=-.96;
-          m.quad(a1,b1,b2,a2,pal.land,1,[0,1,0]);}
+          if(crossing&&s>390&&s<490)cutRidge(m,[a1,b1,b2,a2],crossing,pal.land);
+          else m.quad(a1,b1,b2,a2,pal.land,1,[0,1,0]);}
         if(plank){const ap=local(a,sign*(w-.16),.24),bp=local(b,sign*(w-.16),.24);m.ring(ap,bp,.22,.22,pal.wood,7,2);if(j%4===0){const pt=local(a,sign*(w-.18));m.ring(pt,[pt[0],pt[1]+.94,pt[2]],.11,.075,pal.wood,6,2);}}
       }
       if(plank){
@@ -240,7 +327,8 @@
           if(j%7===0){for(const sign of [-1,1]){const pt=local(a,sign*(w-.3));m.ring([pt[0],-1.45,pt[2]],pt,.31,.27,pal.wood,7,2);}}
         }
       }else{
-        strip(a,b,-w,w,0,0,pal.soil,1);
+        const shade=crossing?clampValue(Math.min(s-tunnelStart,tunnelEnd-s)/5,0,1):0;
+        strip(a,b,-w,w,0,0,shade?tone(pal.soil,1-.38*shade):pal.soil,1);
         for(const sign of [-1,1]){strip(a,b,sign*(w-.53),sign*w,.018,.018,tone(pal.soil,.82),1);
           if([2,3,4,5,7].includes(index)&&Math.abs(a.curve)>.019&&j%4<2)strip(a,b,sign*(w-.47),sign*(w-.07),.035,.035,j%8<4?pal.accent:'#eee7cf',5);}
         if(j%3===0)for(let n=0;n<3;n++){const x=(r()-.5)*2*w,pt=local(a,x,.035,(r()-.5)*1.7),sz=.032+r()*.085;
@@ -628,5 +716,5 @@
     }
     dispose(){for(const b of this.buffers)this.gl.deleteBuffer(b);for(const tex of this.textures)this.gl.deleteTexture(tex);this.gl.deleteBuffer(this.screen);this.gl.deleteProgram(this.pr);this.gl.deleteProgram(this.sk);this.gl.getExtension('WEBGL_lose_context')?.loseContext();}
   }
-  root.AcornWorld={World,palettes,camera,worldMeshes,Mesh,matrix};
+  root.AcornWorld={World,chimneySection,palettes,camera,worldMeshes,Mesh,matrix};
 })(window);
