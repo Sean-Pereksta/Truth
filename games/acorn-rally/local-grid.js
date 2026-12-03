@@ -99,7 +99,7 @@ function openLocalGrid(grid) {
   grid.hostActions=false;
 }
 function localGridScreen() {
-  const g=draftGrid, selected=g.seat, course=tracks[track];
+  const g=draftGrid, selected=g.seat, course=tracks[track], battle=mode==='battle', event=battle?'battle':'race';
   const portraits=drivers.map((racer,id)=>{
     const cursors=g.choices.slice(0,g.count).map((d,i)=>d===id?i:-1).filter(i=>i>=0);
     const locked=!driverAvailable(id);
@@ -118,13 +118,13 @@ function localGridScreen() {
   const playStation=pad=>/dual|playstation|054c|wireless controller/i.test(pad?.id)||settings.padStyle==='ps';
   const confirmName=pad=>playStation(pad)?'Cross':'A';
   const bumpers=playStation(hostPad)?'L1/R1':'LB/RB';
-  let tip=allReady?'P1 starts the race'+(hostPad?' with '+confirmName(hostPad):'')+'.':
+  let tip=allReady?'P1 starts the '+event+(hostPad?' with '+confirmName(hostPad):'')+'.':
     confirmPad?'D-pad or stick to choose. '+confirmName(confirmPad)+' locks your driver.':'Select a player, choose a driver, then lock them in.';
-  if(hostPad)tip+=' P1 opens race options with '+bumpers+'.';
-  if(g.hostActions)tip='P1 race options · D-pad to move, '+confirmName(hostPad)+' to select, '+(playStation(hostPad)?'Circle':'B')+' to return to drivers.';
+  if(hostPad)tip+=' P1 opens '+event+' options with '+bumpers+'.';
+  if(g.hostActions)tip='P1 '+event+' options · D-pad to move, '+confirmName(hostPad)+' to select, '+(playStation(hostPad)?'Circle':'B')+' to return to drivers.';
   const hint='<p class="local-tip">'+tip+'</p>';
-  const action=allReady?'Start race':g.ready[selected]?'Change P'+(selected+1)+' driver':'Lock P'+(selected+1)+' driver';
-  main.innerHTML='<section class="grid-select local-grid"'+(g.hostActions?' data-host-actions':'')+'><div class="select-top"><div><button class="select-back" data-action="selectBack">'+icon('left')+'Race setup</button><h1>Choose your drivers</h1></div><div class="entry-rules">'+raceRules('local')+'</div></div>'+(g.hostActions?hint:'')+'<div class="select-layout"><div class="select-roster" aria-label="Choose characters">'+portraits+'</div><aside class="grid-entry"><div class="entry-course" style="background-image:linear-gradient(0deg,#10180ef5,transparent),url(art/course-'+track+'.webp)"><span class="label">Split-screen · '+engineClass+' cc</span><h2>'+course.name+'</h2></div><div class="local-team">'+seatsHtml+(g.hostActions?'':hint)+'<button class="action primary confirm-driver" data-action="confirmDriver">'+icon(allReady?'play':'check')+action+'</button></div></aside></div></section>';
+  const action=allReady?'Start '+event:g.ready[selected]?'Change P'+(selected+1)+' driver':'Lock P'+(selected+1)+' driver';
+  main.innerHTML='<section class="grid-select local-grid"'+(g.hostActions?' data-host-actions':'')+'><div class="select-top"><div><button class="select-back" data-action="selectBack">'+icon('left')+(battle?'Battle':'Race')+' setup</button><h1>Choose your drivers</h1></div><div class="entry-rules">'+raceRules(mode)+'</div></div>'+(g.hostActions?hint:'')+'<div class="select-layout"><div class="select-roster" aria-label="Choose characters">'+portraits+'</div><aside class="grid-entry">'+(battle?arenaBanner():'<div class="entry-course" style="background-image:linear-gradient(0deg,#10180ef5,transparent),url(art/course-'+track+'.webp)"><span class="label">Split-screen · '+engineClass+' cc</span><h2>'+course.name+'</h2></div>')+'<div class="local-team">'+seatsHtml+(g.hostActions?'':hint)+'<button class="action primary confirm-driver" data-action="confirmDriver">'+icon(allReady?'play':'check')+action+'</button></div></aside></div></section>';
 }
 function renderLocalGrid() {
   const active=document.activeElement;
@@ -167,7 +167,7 @@ function cycleLocalRule(step) {
   if(!g.hostActions) {
     g.hostActions=true;
     renderLocalGrid();
-    focusWithPad(main.querySelector(step>0?'[data-engine][aria-pressed=true]':'[data-skill][aria-pressed=true]'));
+    focusWithPad((step<0&&main.querySelector('[data-skill][aria-pressed=true]'))||main.querySelector('[data-engine][aria-pressed=true]'));
     return;
   }
   const buttons=localRuleActions();
@@ -178,7 +178,7 @@ function cycleLocalRule(step) {
 function handleLocalPads(devices,previousPads,ts) {
   const pads=devices.filter(p=>p&&p.connected!==false);
   const signature=JSON.stringify(pads.map(p=>[p.index,p.id]));
-  if(modal==='setup'&&mode==='local'&&!running) {
+  if(modal==='setup'&&(mode==='local'||mode==='battle')&&!running) {
     if(localSetupStamp!==signature){
       localSetupStamp=signature;
       const panel=one('#localDevices'),focus=document.activeElement?.dataset?.localDevice;
@@ -186,7 +186,7 @@ function handleLocalPads(devices,previousPads,ts) {
     }
     return false;
   }
-  if(running||modal||page!=='select'||mode!=='local'||!draftGrid?.ready)return false;
+  if(running||modal||page!=='select'||!draftGrid?.ready)return false;
   const g=draftGrid;
   g.padMap=LocalSeatPads.match(g.padSeats,pads);
   if(signature!==g.devices){

@@ -12,9 +12,9 @@
     try{const stored=JSON.parse(localStorage.getItem(key));if(stored&&typeof stored==='object')saved=stored;}catch{}
     return saved;
   }
-  function button(action){
+  function button(action,battle=false){
     const b=document.createElement('button');b.type='button';b.className='rally-touch-button';
-    b.dataset.touchAction=action;b.setAttribute('aria-label',actions[action]);b.textContent=marks[action];return b;
+    b.dataset.touchAction=action;b.setAttribute('aria-label',battle&&action==='ability'?'Accelerate':actions[action]);b.textContent=battle&&action==='ability'?'Gas':marks[action];return b;
   }
   function frame(plane,layout,action){
     const w=plane.clientWidth,h=plane.clientHeight;
@@ -34,7 +34,7 @@
       Object.assign(b.style,{left:x+'px',top:y+'px',width:size+'px',height:size+'px',fontSize:clamp(size*.245,11,20)+'px'});
     }
   }
-  function mount(plane,{single,press,release}){
+  function mount(plane,{single,press,release,battle=false}){
     const pointers=new Map();
     plane.classList.add('rally-live-pad','rally-touch-plane');
     function update(){plane.hidden=!(single&&show());if(!plane.hidden)position(plane,read()[orientation()]);}
@@ -44,7 +44,7 @@
       if(!Array.from(pointers.values()).includes(b)){b.classList.remove('on');release(b.dataset.touchAction);}
     }
     for(const action of Object.keys(actions)){
-      const b=button(action);plane.append(b);
+      const b=button(action,battle);plane.append(b);
       b.addEventListener('pointerdown',e=>{
         if(e.button!==0)return;
         e.preventDefault();b.setPointerCapture(e.pointerId);pointers.set(e.pointerId,b);
@@ -57,7 +57,7 @@
     window.addEventListener('resize',update);update();
     return {clear,update,dispose(){clear();observer.disconnect();window.removeEventListener('resize',update);}};
   }
-  function edit(onClose){
+  function edit(onClose,battle=false){
     if(editor)return;
     const source=read(),draft={portrait:{...source.portrait},landscape:{...source.landscape}};
     let selected='brake',drag=null,profile=orientation();
@@ -79,7 +79,7 @@
       draft[profile][action]={size:m.size,x:clamp(x/Math.max(1,m.w-m.size),0,1),y:clamp(y/Math.max(1,m.h-m.size),0,1)};paint();
     }
     for(const [action,name] of Object.entries(actions)){
-      select.add(new Option(name,action));const b=button(action);plane.append(b);
+      select.add(new Option(battle&&action==='ability'?'Accelerate':name,action));const b=button(action,battle);plane.append(b);
       b.addEventListener('pointerdown',e=>{
         if(drag||e.button!==0)return;e.preventDefault();b.focus({preventScroll:true});selected=action;paint();
         const box=b.getBoundingClientRect();drag={b,id:e.pointerId,dx:e.clientX-box.left,dy:e.clientY-box.top};b.setPointerCapture(e.pointerId);

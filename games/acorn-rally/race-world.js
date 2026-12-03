@@ -35,7 +35,8 @@
       this.quad(a,A,B,b,col,mat);this.quad(b,B,E,e,col,mat);this.quad(e,E,F,f,col,mat);this.quad(f,F,A,a,col,mat);this.quad(A,F,E,B,col,mat,[0,1,0]);
     }
   }
-  const vp=`attribute vec3 p;attribute vec3 n;attribute vec3 c;attribute float m;attribute vec2 texCoord,skin;
+  const vp=scene=>`attribute vec3 p;attribute vec3 n;attribute vec3 c;attribute float m;attribute vec2 texCoord,skin;
+  ${scene?.vertexUniforms||''}
   uniform mat4 proj,view,model,bones[16];uniform float articulated;varying vec3 wp,normal,col;varying float encodedMaterial,depth;varying vec2 uv;
   ${root.AcornRig.wheelVertex}
   void main(){
@@ -50,9 +51,10 @@
       point=transform*point;norm=mat3(transform)*exposedNormal(norm);
     }
     vec4 world=model*point;wp=world.xyz;normal=mat3(model)*norm;col=c;encodedMaterial=m;uv=m<7.8?texCoord:(m>=12.&&m<13.?vec2(p.z,p.y):p.xz);
+    ${scene?.vertexEffect||''}
     vec4 camera=view*world;depth=-camera.z;gl_Position=proj*camera;
   }`;
-  const fp=`precision highp float;varying vec3 wp,normal,col;varying float encodedMaterial,depth;varying vec2 uv;uniform vec3 fog,eye,driverPoint;uniform float clock,alpha,usingAtlas,trackId;uniform sampler2D kartAtlas,kartSurface,mythosAlbedo;uniform bool skidPass;
+  const fp=scene=>`precision highp float;varying vec3 wp,normal,col;varying float encodedMaterial,depth;varying vec2 uv;uniform vec3 fog,eye,driverPoint;uniform float clock,alpha,usingAtlas,trackId;uniform sampler2D kartAtlas,kartSurface,mythosAlbedo;uniform bool skidPass;
   ${root.AcornRig.wheelFragment}
   ${root.AcornSurfaces?.glsl||'vec3 materialGrain(vec3 wp,vec3 normal,float mat,float trackId){return vec3(1.);}'}
   float h(vec2 p){return fract(sin(dot(mod(p,256.),vec2(12.9898,78.233)))*437.58);}
@@ -68,6 +70,7 @@
       gl_FragColor=vec4(mix(vec3(.096,.078,.065),fog,smoothstep(48.,130.,depth)),ink);return;
     }
     vec3 norm=normalize(normal);vec3 sun=normalize(vec3(-.54,.91,-.43));vec3 tint=col;float highlight=0.;
+    ${scene?.fragmentEffect||''}
     if(depth<7.6&&(encodedMaterial>=30.||(mat>2.5&&mat<3.5)||(mat>1.5&&mat<2.5&&abs(norm.y)<.66)||(mat>5.5&&mat<6.5))){
       vec3 ray=driverPoint-eye,fromEye=wp-eye;float along=clamp(dot(fromEye,ray)/max(.1,dot(ray,ray)),0.,.97);
       if(length(fromEye-ray*along)<mix(2.15,.82,along))discard;
@@ -186,6 +189,30 @@
     const index=course.index,pal=palettes[index],r=seeded(830483+index*143),m=new Mesh(),mov=[],p=course.points,count=p.length;
     const local=(a,x,y=0,forward=0)=>[a.x+a.nx*x+a.tx*forward,a.y+tides.crossfall(a.bank||0,x,a.w)+y,a.z+a.nz*x+a.tz*forward];
     const roadP=(s,x=0,br=false)=>sim.sample(course,s,x,br);
+    // Only paint the part of the bypass outside the shared junction. Its
+    // collision surface stays full width so drivers can cross the seam.
+    const forkEdge=(main,side)=>{
+      const offset=(side.x-main.x)*main.nx+(side.z-main.z)*main.nz;
+      const align=Math.max(.15,main.nx*side.nx+main.nz*side.nz);
+      return Math.max(-side.w,Math.min(side.w,(main.w-offset-.12)/align));
+    };
+    function bypass(a,b,side,next,col){
+      const left=forkEdge(a,side),end=forkEdge(b,next),wood=index===0,mat=wood?2:6;
+      const rim=tone(col,.72);
+      const panel=(l,r,L,R,y,color)=>m.quad(local(side,l,y),local(next,L,y),local(next,R,y),local(side,r,y),color,mat,[0,1,0]);
+      panel(left,side.w,end,next.w,.037,col);
+      panel(Math.max(left,side.w-.22),side.w,Math.max(end,next.w-.22),next.w,.055,rim);
+      if(left>-side.w||end>-next.w)return;
+      panel(left,left+.22,end,end+.22,.055,rim);
+      // A timber fascia or sandstone retaining face gives the high road depth.
+      for(const sign of [-1,1]){
+        const top=local(side,sign*side.w,.035),far=local(next,sign*next.w,.035);
+        const base=wood?top[1]-.34:-1.36,foot=wood?far[1]-.34:-1.36;
+        const lip=wood?top:[top[0],top[1]-.55,top[2]],endLip=wood?far:[far[0],far[1]-.55,far[2]];
+        m.quad(lip,endLip,[far[0],foot,far[2]],[top[0],base,top[2]],wood?pal.wood:'#a76042',mat);
+        if(!wood)m.quad(top,far,endLip,lip,'#bd7950',mat);
+      }
+    }
     function strip(a,b,x1,x2,y1,y2,col,mat=1){
       const bank=a.bank||0;
       m.quad(local(a,x1,y1),local(b,x1,y1),local(b,x2,y2),local(a,x2,y2),col,mat,[-a.nx*bank,1,-a.nz*bank]);
@@ -222,8 +249,10 @@
       if(u>=course.branchA-.002&&u<course.branchB){
         const a1=roadP(s,0,true),b1=roadP(s+course.length/count,0,true);
         const col=[0,1,6].includes(index)?'#a58051':[2,4,7].includes(index)?pal.water:tone(pal.soil,1.12);
-        strip(a1,b1,-a1.w,a1.w,.037,.037,col,[0,1,6].includes(index)?2:4);
-        for(const sign of [-1,1]){strip(a1,b1,sign*(a1.w-.23),sign*a1.w,.055,.055,tone(col,.71),2);
+        const separate=index===0||index===3;
+        if(separate)bypass(a,b,a1,b1,col);
+        else strip(a1,b1,-a1.w,a1.w,.037,.037,col,[0,1,6].includes(index)?2:4);
+        for(const sign of [-1,1]){if(!separate)strip(a1,b1,sign*(a1.w-.23),sign*a1.w,.055,.055,tone(col,.71),2);
           if(a1.peak>.65&&j%6===0&&[0,1,6].includes(index)){const pt=local(a1,sign*a1.w);m.ring([pt[0],-.9,pt[2]],pt,.26,.23,pal.wood,6,2);}}
       }
     }
@@ -280,6 +309,9 @@
       if(Math.abs(u-course.bridgeS)<.05&&d<16)pt[1]=-1.4;
       if(index===7&&sg===1&&u>.25&&u<.6&&r()<.85)continue;
       const size=[13,10,8,11,5,13,13,9][index]*(.38+r()*.81);
+      // The widest sandstone layer reaches .55 of its height plus lean.
+      // Both ribbons, including the ledge landing, need the full footprint.
+      if(index===3&&clearance(pt[0],pt[2])<8+size*.58)continue;
       if(clearance(pt[0],pt[2])<a.w+4.4+size*([0,6].includes(index)?.43:.28))continue;
       regionProp(m,...pt,size,index,pal,r);
     }
@@ -308,9 +340,10 @@
       m.ring(local(a,-.65,3.85),local(a,-.65,4.22),.26,.11,'#ae8a4e',8);m.ring(local(a,.65,3.85),local(a,.65,4.22),.26,.11,'#ae8a4e',8);}}
     if(index===2){for(const u of [.19,.57,.72]){const a=roadP(u*course.length),pt=local(a,-a.w-9,-a.y);building(m,...pt,2.25,pal);mov.push({kind:'mill',x:pt[0],y:pt[1]+9.5,z:pt[2]+3.8});}}
     if(index===3||index===7){
-      const a=roadP(.7*course.length),rad=index===3?1.8:1.35;
+      const a=roadP((index===3?.725:.7)*course.length),rad=index===3?1.8:1.35;
+      const span=a.w+(index===3?6:1.9),height=index===3?12:9.3;
       for(let j=0;j<12;j++){const angle=(j/12)*Math.PI,b=(j+1)/12*Math.PI;
-        m.ring(local(a,(a.w+1.9)*Math.cos(angle),Math.sin(angle)*9.3-1.1),local(a,(a.w+1.9)*Math.cos(b),Math.sin(b)*9.3-1.1),rad*(1+Math.abs(Math.cos(angle))*.38),rad*(1+Math.abs(Math.cos(b))*.38),index===3?'#b96742':'#50585a',index===3?8:6,6);}}
+        m.ring(local(a,span*Math.cos(angle),Math.sin(angle)*height-1.1),local(a,span*Math.cos(b),Math.sin(b)*height-1.1),rad*(1+Math.abs(Math.cos(angle))*.38),rad*(1+Math.abs(Math.cos(b))*.38),index===3?'#b96742':'#50585a',index===3?8:6,6);}}
     if(index===5){for(let k=0;k<12;k++){const u=course.branchA+.03+k*.007,a=roadP(u*course.length,0,true);
       for(const sign of [-1,1]){const pt=local(a,sign*(a.w+.48));m.ring(pt,[pt[0],pt[1]+3.8,pt[2]],.19,.2,pal.wood,6,2);}
       m.ring(local(a,-a.w-.7,3.8),local(a,a.w+.7,3.8),.31,.28,pal.wood,7,2);
@@ -391,11 +424,12 @@
   const capAir=n=>Math.max(0,Math.min(6,n));
   function clampValue(v,a,b){return Math.max(a,Math.min(b,v));}
   class World {
-    constructor(canvas,course,kartTextures){
+    constructor(canvas,course,kartTextures,sceneRenderer=null){
       const gl=canvas.getContext('webgl',{alpha:false,antialias:true,depth:true,powerPreference:'high-performance'})||canvas.getContext('experimental-webgl');
       if(!gl)throw Error('WebGL unavailable');
       this.gl=gl;this.course=course;this.pal=palettes[course.index];this.buffers=[];
-      this.pr=shader(gl,vp,fp);this.sk=shader(gl,sv,sf);
+      this.sceneRenderer=sceneRenderer;
+      this.pr=shader(gl,vp(sceneRenderer),fp(sceneRenderer));this.sk=shader(gl,sv,sf);
       const attrs=(p,ns)=>Object.fromEntries(ns.map(n=>[n,gl.getAttribLocation(p,n)]));
       const uniforms=(p,ns)=>Object.fromEntries(ns.map(n=>[n,gl.getUniformLocation(p,n)]));
       this.at=attrs(this.pr,['p','n','c','m','texCoord','skin']);this.un=uniforms(this.pr,['proj','view','model','fog','clock','alpha','eye','driverPoint','trackId','groundAtlas','kartAtlas','kartSurface','mythosAlbedo','usingAtlas','articulated','bones[0]','wheelExposure','skidPass']);
@@ -405,12 +439,20 @@
         if(m.uvs?.length===m.data.length/5){uv=gl.createBuffer();this.buffers.push(uv);gl.bindBuffer(gl.ARRAY_BUFFER,uv);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.uvs),gl.STATIC_DRAW);}
         let skin=null;if(m.skin?.length===m.data.length/5){skin=gl.createBuffer();this.buffers.push(skin);gl.bindBuffer(gl.ARRAY_BUFFER,skin);gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(m.skin),gl.STATIC_DRAW);}
         return {b,n:m.data.length/10,uv,skin};};
-      const scene=worldMeshes(course);this.regions=bakeRegions(scene.mesh,bake);this.moving=scene.mov;
-      this.courseScenery=root.AcornExpansionWorld.scenery(course,sim);
+      if(!sceneRenderer){
+        const scene=worldMeshes(course);this.regions=bakeRegions(scene.mesh,bake);this.moving=scene.mov;
+        this.courseScenery=root.AcornExpansionWorld.scenery(course,sim);
+      }
       const model=(i,lod=false)=>{const a=root.AcornKartModels?.[i],groups=lod&&a?.lod?.length?a.lod:a?.groups;return (groups&&bakeDriver(gl,groups,this.buffers))||bake(kartMesh(i,lod));};
-      const courseParts=root.AcornCourseArt.meshes(Mesh,false,course.index===14,course.index===10||course.index===11,course.index===root.AcornMinecarts.courseIndex,course.index===15,course.index);
-      if(course.index>=8)root.AcornExpansionWorld.themeHazards(courseParts,course.index);
-      this.karts=sim.drivers.map((_,i)=>model(i));this.kartLOD=sim.drivers.map((_,i)=>root.AcornKartModels?.[i]?.lod?.length?model(i,true):this.karts[i]);this.parts=Object.fromEntries(Object.entries({...extras(),...root.AcornSignatureArt.meshes(Mesh),...courseParts}).map(([key,m])=>[key,bake(m)]));
+      this.karts=sim.drivers.map((_,i)=>model(i));this.kartLOD=sim.drivers.map((_,i)=>root.AcornKartModels?.[i]?.lod?.length?model(i,true):this.karts[i]);
+      if(sceneRenderer){
+        this.pal=sceneRenderer.palette;
+        sceneRenderer.build(bake);
+      }else{
+        const courseParts=root.AcornCourseArt.meshes(Mesh,false,course.index===14,course.index===10||course.index===11,course.index===root.AcornMinecarts.courseIndex,course.index===15,course.index);
+        if(course.index>=8)root.AcornExpansionWorld.themeHazards(courseParts,course.index);
+        this.parts=Object.fromEntries(Object.entries({...extras(),...root.AcornSignatureArt.meshes(Mesh),...courseParts}).map(([key,m])=>[key,bake(m)]));
+      }
       this.textures=[];this.atlasReady=false;
       const load=(url,unit,pixel,onload,image)=>{const tex=gl.createTexture();this.textures.push(tex);gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(pixel));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -425,6 +467,7 @@
       load(pavement&&(root.AcornFileTextures?.[pavement]||pavement),2,[128,128,128,0]);
       if(root.AcornSurfaces)this.textures.push(root.AcornSurfaces.load(gl));if(root.AcornHorizon)this.textures.push(root.AcornHorizon.load(gl,course.index));gl.activeTexture(gl.TEXTURE0);
       this.id=matrix();this.cameras={};this.canvas=canvas;this.poseFrame=0;this.poseCache=new Map();
+      if(sceneRenderer)return;
       this.skids=new root.AcornDriftArt.SkidMarks(course);
       this.skidMesh={b:gl.createBuffer(),n:0};this.buffers.push(this.skidMesh.b);
       gl.bindBuffer(gl.ARRAY_BUFFER,this.skidMesh.b);gl.bufferData(gl.ARRAY_BUFFER,this.skids.vertices.byteLength,gl.DYNAMIC_DRAW);
@@ -438,7 +481,7 @@
       const gl=this.gl, c=this.course,p=this.pal,r=st.racers[seat]||st.racers[0];
       gl.enable(gl.SCISSOR_TEST);const v=[Math.round(rect.x*scale),Math.round((this.canvas.height/scale-rect.y-rect.h)*scale),Math.round(rect.w*scale),Math.round(rect.h*scale)];
       gl.viewport(...v);gl.scissor(...v);gl.clearColor(...rgb(p.mist),1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      const cam=camera(c,r,back,st);
+      const cam=this.sceneRenderer?this.sceneRenderer.camera(r,back,rect):camera(c,r,back,st);
       let smooth=this.cameras[seat];if(!smooth||smooth.back!==back||Math.abs(smooth.s-r.s)>9){smooth={eye:cam.eye.slice(),target:cam.target.slice(),back,s:r.s};this.cameras[seat]=smooth;}
       const follow=Math.min(1,1-Math.exp(-dt*27));for(let i=0;i<3;i++){smooth.eye[i]+=(cam.eye[i]-smooth.eye[i])*follow;smooth.target[i]+=(cam.target[i]-smooth.target[i])*follow;}smooth.s=r.s;
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.useProgram(this.sk);gl.bindBuffer(gl.ARRAY_BUFFER,this.screen);
@@ -446,7 +489,7 @@
       gl.uniform3fv(this.su.sky,rgb(p.sky));gl.uniform3fv(this.su.fog,rgb(p.mist));gl.uniform1f(this.su.dir,cam.angle);gl.uniform1f(this.su.aspect,rect.w/rect.h);gl.uniform1i(this.su.viewHorizon,4);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(this.pr);gl.uniformMatrix4fv(this.un.proj,false,project(rect.w/rect.h,Math.max(.88,Math.min(1.2,.95+(.12*(r.boost>0?1:0))+(rect.w/rect.h<1?.22:0)))));gl.uniformMatrix4fv(this.un.view,false,view(smooth.eye,smooth.target));gl.uniform3fv(this.un.fog,rgb(p.mist));gl.uniform1f(this.un.clock,st.time);gl.uniform1f(this.un.alpha,1);
       gl.uniform1i(this.un.kartAtlas,0);gl.uniform1i(this.un.kartSurface,1);gl.uniform1i(this.un.groundAtlas,3);gl.uniform1i(this.un.mythosAlbedo,2);gl.uniform1f(this.un.trackId,c.index);gl.uniform3fv(this.un.eye,smooth.eye);
-      const focus=sim.sample(c,r.s,r.x,r.branch);gl.uniform3f(this.un.driverPoint,focus.x,focus.y+sim.lift(st,r)+.86,focus.z);
+      const focus=this.sceneRenderer?r:sim.sample(c,r.s,r.x,r.branch);gl.uniform3f(this.un.driverPoint,focus.x,focus.y+(this.sceneRenderer?0:sim.lift(st,r))+.86,focus.z);
       let bound=null,previousModel=null;const draw=(mesh,model,first=0,count=mesh.n)=>{if(mesh!==bound){gl.bindBuffer(gl.ARRAY_BUFFER,mesh.b);
         for(const [key,size,offset] of [['p',3,0],['n',3,12],['c',3,24],['m',1,36]]){const a=this.at[key];gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,size,gl.FLOAT,false,40,offset);}
         gl.uniform1f(this.un.usingAtlas,mesh.uv&&this.atlasReady?1:0);if(mesh.uv){gl.bindBuffer(gl.ARRAY_BUFFER,mesh.uv);gl.enableVertexAttribArray(this.at.texCoord);gl.vertexAttribPointer(this.at.texCoord,2,gl.FLOAT,false,0,0);}
@@ -456,6 +499,11 @@
         if(previousModel!==model){gl.uniformMatrix4fv(this.un.model,false,model);previousModel=model;}if(mesh.ix){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mesh.ix);gl.drawElements(gl.TRIANGLES,count,mesh.indexType,0);}else gl.drawArrays(gl.TRIANGLES,first,count);};
       const facing=dir(smooth.eye,smooth.target),horizontal=Math.hypot(facing[0],facing[2])||1,fx=facing[0]/horizontal,fz=facing[2]/horizontal;
       const split=rect.w*rect.h*scale*scale<this.canvas.width*this.canvas.height*.74;
+      if(this.sceneRenderer){
+        this.sceneRenderer.draw(this,draw,st,r,smooth.eye,dt,split);
+        gl.disable(gl.SCISSOR_TEST);
+        return;
+      }
       for(const reg of this.regions.draws){const dx=reg.x-smooth.eye[0],dz=reg.z-smooth.eye[2],d=dx*fx+dz*fz,side=Math.abs(dx*fz-dz*fx);
         if(reg.ground||(d+reg.r>-.4&&d-reg.r<(split?135:215)&&side<Math.max(0,d)*.65*rect.w/rect.h+reg.r*1.6))draw(this.regions.mesh,this.id,reg.first,reg.count);}
       this.skids.update(st);this.skids.upload(gl,this.skidMesh);

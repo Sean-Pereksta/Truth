@@ -37,21 +37,23 @@ function testLateEntry(trackIndex, fromBranch) {
 
 function testForkClearance(trackIndex) {
   const course = sim.track(trackIndex);
-  const [ramp] = ramps.list(course);
+  const highRamps = ramps.list(course).filter(r => r.branch);
   const pad = course.boostPad;
   const main = Array.from({ length: course.length * 2 }, (_, i) => sim.sample(course, i / 2));
   const deckGap = high => main.reduce((gap, low) =>
     Math.min(gap, Math.hypot(high.x - low.x, high.z - low.z) - high.w - low.w), Infinity);
 
-  if (pad) assert.ok(pad.s - pad.halfLength > ramp.endS, 'The pad starts beyond the trestle landing');
-  else assert.ok(course.branchA > course.bridgeS + .032, 'The fork starts past the main bridge rails');
+  if (pad) assert.ok(pad.s - pad.halfLength > highRamps.at(-1).endS, 'The pad starts beyond the trestle landing');
+  else if (trackIndex === 1) assert.ok(course.branchA > course.bridgeS + .032, 'The fork starts past the main bridge rails');
   for (let s = course.branchA * course.length; s < course.branchB * course.length; s += .5) {
     const high = sim.sample(course, s, 0, true);
     const low = sim.sample(course, s);
     const gap = deckGap(high);
     const forkProgress = (high.u - course.branchA) / (course.branchB - course.branchA);
-    if (ramp && s >= ramp.startS && s <= ramp.endS) assert.ok(gap > 1, 'The ramp clears the stone road');
-    if (!ramp && forkProgress >= .3 && forkProgress <= .7) assert.ok(gap > 2.5, 'Bamboo’s catwalk clears the main road');
+    for (const ramp of highRamps) {
+      if (s >= ramp.startS && s <= ramp.endS) assert.ok(gap > 1, ramp.name + ' clears the main road');
+    }
+    if (!highRamps.length && forkProgress >= .3 && forkProgress <= .7) assert.ok(gap > 2.5, 'Bamboo catwalk clears the main road');
     if (gap < 0) assert.ok(Math.abs(high.y - low.y) < .01, 'Overlapping junctions stay level');
     if (pad && Math.abs(s - pad.s) <= pad.halfLength) {
       assert.ok(gap > .5 && high.w > pad.halfWidth, 'The pad fits on the separate high road');
@@ -61,7 +63,7 @@ function testForkClearance(trackIndex) {
 
 function testForkDrive(trackIndex) {
   const course = sim.track(trackIndex);
-  const [ramp] = ramps.list(course);
+  const ramp = ramps.list(course).filter(r => r.branch).at(-1);
   for (const high of [false, true]) {
     const race = sim.create({ trackIndex, mode: 'trial', seed: 17 });
     const kart = race.racers[0];
@@ -139,7 +141,7 @@ for (const id of [1, 9, 12]) {
   testLateEntry(id, false);
   testLateEntry(id, true);
 }
-for (const id of [1, 6]) {
+for (const id of [0, 1, 3, 6]) {
   testForkClearance(id);
   testForkDrive(id);
 }
@@ -150,4 +152,4 @@ for (const [id, cc] of [[0, 100], [3, 150]]) {
   assert.ok(hard < .06, sim.track(id).name + ' Hard rivals dropped off the pace');
   assert.ok(ultimate < hard, sim.track(id).name + ' Ultimate rivals should challenge this driver more than Hard');
 }
-console.log('Route transfers, Bamboo and Cloudfall fork clearance, the Cloudfall boost pad, and four rival benchmarks passed.');
+console.log('Route transfers, four fork clearance and driving checks, the Cloudfall boost pad, and four rival benchmarks passed.');

@@ -51,7 +51,10 @@
   const canopyIndex=6;
   // Split, merge, spread, elevation change, and half-width of the separated deck.
   const separatedForks={
+    0:[.435,.675,21,2.4,3.1],
     1:[.475,.635,18,-.25,2.7],
+    // Hold a single crest through the hairpin, including the entire ledge landing.
+    3:[.49,.665,22,3,3.6,[.534,.555,.599,.621]],
     [canopyIndex]:[.30,.52,16,3.5,2.7]
   };
   const cache = [];
@@ -66,7 +69,7 @@
   function forkPeak(u,start,end){
     return Math.sin(Math.PI*clamp((u-start)/(end-start),0,1))**2;
   }
-  function separatedBranch(points,[start,end,spread,rise,halfWidth]){
+  function separatedBranch(points,[start,end,spread,rise,halfWidth,crest]){
     const offsetRoad=points.map((p,j)=>{
       const u=j/points.length;
       if(u<=start||u>=end)return {...p,peak:0};
@@ -88,7 +91,10 @@
       // Change elevation once the decks clear each other so both junctions stay level.
       let gap=Infinity;
       for(const q of points)gap=Math.min(gap,Math.hypot(x-q.x,z-q.z)-p.w-q.w);
-      const grade=clamp((gap-.8)/6,0,1);
+      const u=j/points.length;
+      const grade=crest
+        ?clamp(Math.min((u-crest[0])/(crest[1]-crest[0]),(crest[3]-u)/(crest[3]-crest[2])),0,1)
+        :clamp((gap-.8)/6,0,1);
       return {...p,x,y:p.y+rise*grade*grade*(3-2*grade),z};
     });
   }
@@ -498,20 +504,53 @@
     return st.racers.reduce((leader,r)=>r.seat!==owner&&!r.finish&&
       (!leader||r.s>leader.s||r.s===leader.s&&r.seat<leader.seat)?r:leader,null);
   }
+  // The road coordinates are for elevation and rendering only. Advancing s
+  // instead of a world vector would steer every shot around the next bend.
+  function moveShot(c,o,distance){
+    o.worldX+=Math.sin(o.heading)*distance;o.worldZ+=Math.cos(o.heading)*distance;
+    let q=projectRoute(c,o.s,o.worldX,o.worldZ,o.branch);
+    if(q.road.u<=c.branchA||q.road.u>=c.branchB)o.branch=false;
+    else if(Math.abs(q.x)>q.road.w-.5){
+      const alt=projectRoute(c,q.s,o.worldX,o.worldZ,!o.branch);
+      if(Math.abs(alt.x)<alt.road.w&&Math.abs(alt.road.y-q.road.y)<.65&&
+          Math.hypot(alt.road.x-o.worldX,alt.road.z-o.worldZ)<.08){
+        q=alt;o.branch=!o.branch;
+      }
+    }
+    const p=q.road;
+    if(Math.hypot(p.x-o.worldX,p.z-o.worldZ)>.15)return false;
+    o.s=q.s;o.x=q.x;o.ground=p.y;
+    const edge=p.w-(o.kind===5?.43:0);
+    if(Math.abs(q.x)>edge){
+      if(o.kind!==5)return false;
+      // Pinecones alone ricochet. Reflect the incoming world vector in the rail.
+      const normal=Math.atan2(p.nx,p.nz),side=Math.sign(q.x);
+      if(side*Math.cos(o.heading-normal)>0){
+        o.heading=2*normal+Math.PI-o.heading;o.v*=.96;
+      }
+      o.x=side*edge;
+      const rail=groundSample(c,o.s,o.x,o.branch);
+      o.worldX=rail.x;o.worldZ=rail.z;o.ground=rail.y;
+    }
+    o.vx=o.v*Math.sin(o.heading-Math.atan2(p.tx,p.tz));
+    return true;
+  }
   function steerQuill(st,o,c,dt){
-    let target=null,best=48;
+    let turn=0,best=48;
     for(const rival of st.racers){
-      const gap=Signatures.gap(o.s,rival.s,c.length);
-      if(rival.seat===o.owner||rival.finish||rival.fall||rival.hawk||rival.branch!==o.branch||gap<.2||gap>best)continue;
-      best=gap;target=rival;
+      if(rival.seat===o.owner||rival.finish||rival.fall||rival.hawk)continue;
+      const p=wheelPosition(c,rival,st),dx=p.x-o.worldX,dz=p.z-o.worldZ,d=Math.hypot(dx,dz);
+      const angle=Math.atan2(dx,dz)-o.heading,delta=Math.atan2(Math.sin(angle),Math.cos(angle));
+      if(d>=best||Math.abs(delta)>1.1||Math.abs(p.contactY-o.ground)>2+d*.32)continue;
+      best=d;turn=delta;
     }
-    if(target){
-      const seconds=best/Math.max(12,o.v-target.v);
-      const aim=target.x+target.vx*Math.min(.22,seconds*.5);
-      o.vx+=(clamp((aim-o.x)/Math.max(.15,seconds),-12,12)-o.vx)*Math.min(1,dt*13);
-    }
-    const u=sample(c,o.s,0).u;
-    if(o.branch&&!(u>c.branchA&&u<c.branchB))o.branch=false;
+    o.heading+=clamp(turn,-2.7*dt,2.7*dt);
+  }
+  function landing(o){return {s:o.s,x:o.x,branch:o.branch,y:o.ground,wx:o.worldX,wz:o.worldZ};}
+  function predictSkip(c,o,time){
+    const copy={...o},steps=Math.max(1,Math.ceil(time*60));
+    for(let i=0;i<steps;i++)if(!moveShot(c,copy,copy.v*time/steps))return null;
+    return landing(copy);
   }
   function advanceStorm(st,o,c,dt){
     o.age+=dt;o.life-=dt;
@@ -590,24 +629,20 @@
         life:16,height:3.9,stage:'seek',target:leader.seat});
     }
     else {
-      const road=sample(track(st.trackIndex),r.s,0,r.branch),hard=[2,3,4,5,7].includes(st.trackIndex)&&!r.branch;
-      const bouncePeriod=hard?.48:.365;
-      let lateral=it===2?0:clamp(r.yaw,-.48,.48)*(it===5?17:it===1?14:7);
-      if(it===1){
-        // A release assists the driver's line once. Targets can leave that line after firing.
-        const c=track(st.trackIndex),aim=lateral;let best=Infinity;
-        for(const target of st.racers){
-          if(target===r||target.finish||target.branch!==r.branch)continue;
-          const gap=mod(target.s-r.s+c.length/2,c.length)-c.length/2,flight=(gap-1.7)/Math.max(12,r.v+28-target.v);
-          if(gap<2.5||gap>32||Math.abs(target.x-r.x-aim*flight)>1.5+gap*.068)continue;
-          const miss=Math.abs(target.x-r.x-aim*flight),score=gap*.10+miss*1.4;
-          if(score<best){best=score;lateral=clamp((target.x-r.x+target.vx*.22*flight)/Math.max(.12,flight),-8.5,8.5);}
-        }
+      const c=track(st.trackIndex),p=wheelPosition(c,r,st),hard=[2,3,4,5,7].includes(st.trackIndex)&&!r.branch;
+      const o={id:++st.serial,kind:it,owner:r.seat,s:r.s,x:r.x,branch:r.branch,age:0,
+        life:it===2?9:it===5?(hard?3.7:2.6):it===4?2.25:it===quillItem?2.05:2,
+        v:it===2?0:Math.max(0,r.v)+(it===4?12:it===5?21:it===quillItem?32:28),
+        vx:0,radius:it===4?.58:it===2?.92:.73,height:it===2?.22:.66,hitSeats:[],
+        bouncePeriod:hard?.48:.365,armed:it!==2};
+      if(it===2)o.s-=1.7;
+      else{
+        o.heading=p.heading+spinYaw(r);o.worldX=p.x;o.worldZ=p.z;
+        o.launchLift=Math.max(0,p.contactY-groundSample(c,r.s,r.x,r.branch).y);
+        if(!moveShot(c,o,1.7))return;
+        if(it===5)o.nextLanding=predictSkip(c,o,o.bouncePeriod);
       }
-      st.objects.push({id:++st.serial,kind:it,owner:r.seat,s:r.s+(it===2?-1.7:1.7),x:r.x,branch:r.branch,age:0,
-        life:it===2?9:it===5?(hard?3.7:2.6):it===4?2.25:it===quillItem?2.05:2.0,v:it===2?0:r.v+(it===4?12:it===5?21:it===quillItem?32:28),
-        vx:lateral,radius:it===4?.58:it===2?.92:.73,height:it===2?.22:.66,hitSeats:[],
-        bouncePeriod,armed:it!==2,nextLandingS:r.s+1.7+(r.v+21)*bouncePeriod,edge:road.w});
+      st.objects.push(o);
     }
   }
   function flyHawk(r,c,dt){
@@ -1134,35 +1169,46 @@
       contacts(st,c,wheelStarts,dt);
       for(const o of st.objects){
         if(o.kind===stormItem){advanceStorm(st,o,c,dt);continue;}
-        if(o.kind===quillItem)steerQuill(st,o,c,dt);
-        o.age+=dt;o.life-=dt;o.s+=o.v*dt;o.x+=o.vx*dt;
-        if(o.kind===2)o.armed=o.age>=.55;
-        if(o.kind===4){o.radius=.68+o.age*1.28;o.height=.68+.12*Math.sin(o.age*4);}
+        o.age+=dt;o.life-=dt;
+        const trap=o.kind===2;
+        const startX=o.worldX,startZ=o.worldZ;
         let bounce=null;
-        if(o.kind===5){
-          const lane=sample(c,o.s,0,o.branch);o.edge=lane.w-.43;
-          if(Math.abs(o.x)>o.edge){const side=Math.sign(o.x);o.x=side*o.edge;o.vx=-side*Math.max(.8,Math.abs(o.vx)*.91);o.v*=.96;}
-          const period=o.bouncePeriod||.42,f=mod(o.age,period)/period;
-          o.height=.29+4*f*(1-f)*(.66+.16*(period>.45));o.nextLandingS=o.s+o.v*period*(1-f);
-          o.landingRadius=period>.45?1.95:1.55;
-          if(Math.floor(o.age/period)>Math.floor((o.age-dt)/period)){
-            const ageSinceBounce=f*period;
-            bounce={s:o.s-o.v*ageSinceBounce,x:o.x-o.vx*ageSinceBounce,radius:o.landingRadius};
+        if(trap){o.armed=o.age>=.55;if(!o.armed)continue;}
+        else{
+          if(o.kind===quillItem)steerQuill(st,o,c,dt);
+          let remaining=dt;
+          if(o.kind===5){
+            const period=o.bouncePeriod,f=mod(o.age,period)/period;
+            o.height=.29+4*f*(1-f)*(.66+.16*(period>.45));
+            o.landingRadius=period>.45?1.95:1.55;
+            if(Math.floor(o.age/period)>Math.floor((o.age-dt)/period)){
+              remaining=f*period;
+              if(!moveShot(c,o,o.v*(dt-remaining))){o.life=0;continue;}
+              bounce=o.lastLanding=landing(o);
+              o.nextLanding=predictSkip(c,o,period);
+            }
           }
+          if(!moveShot(c,o,o.v*remaining)){o.life=0;continue;}
+          if(o.kind===4){o.radius=.68+o.age*1.28;o.height=.68+.12*Math.sin(o.age*4);}
         }
+        const base=sample(c,o.s,o.x,o.branch),floor=trap?groundSample(c,o.s,o.x,o.branch).y:o.ground;
+        o.floorLift=floor-base.y+(o.launchLift||0)*Math.max(0,1-o.age/.38);
         for(const r of st.racers){
-          if(r.seat===o.owner||r.finish||r.fall||r.hawk||r.branch!==o.branch||(o.kind===2&&!o.armed)||(!r.flight&&r.air>.22)||(r.driverIndex===7&&r.active>0)||o.hitSeats?.includes(r.seat))continue;
-          const delta=mod(r.s-o.s+c.length*.5,c.length)-c.length*.5;
-          const direct=Math.abs(delta)<1.28&&Math.abs(r.x-o.x)<(o.radius??.78)+.43;
-          const onBounce=bounce&&Math.hypot(delta+o.s-bounce.s,r.x-bounce.x)<bounce.radius;
-          if(direct||onBounce){
-            const height=lift(st,r);
-            if(!(direct&&height<=(o.height??.68)+.30)&&!(onBounce&&height<.45))continue;
-            if(!damage(st,r,o.kind,Math.sign(r.x-o.x)||Math.sign(o.vx)||1))continue;
-             confirmHit(st,o,r.name,r.itemBlocked);
-            if(o.kind===4){(o.hitSeats||(o.hitSeats=[])).push(r.seat);continue;}
-            o.life=0;break;
-          }
+          if(r.seat===o.owner||r.finish||r.fall||r.hawk||o.hitSeats.includes(r.seat))continue;
+          const p=wheelPosition(c,r,st),dx=p.x-(o.worldX??base.x),dz=p.z-(o.worldZ??base.z);
+          const dy=p.contactY-base.y-o.floorLift;
+          // Sweep relative to the moving kart so fast shots cannot skip it
+          // between simulation ticks, including when driving toward a shot.
+          const old=wheelStarts[r.seat];
+          const sx=old.x-(startX??base.x),sz=old.z-(startZ??base.z);
+          const vx=dx-sx,vz=dz-sz,t=clamp(-(sx*vx+sz*vz)/(vx*vx+vz*vz||1),0,1);
+          const direct=Math.hypot(sx+t*vx,sz+t*vz)<o.radius+.55&&dy<=o.height+.30&&dy>=o.height-1.65;
+          const onBounce=bounce&&Math.hypot(p.x-bounce.wx,p.z-bounce.wz)<o.landingRadius&&Math.abs(p.contactY-bounce.y)<.45;
+          if(!direct&&!onBounce)continue;
+          if(!damage(st,r,o.kind,Math.sign(dx*p.nx+dz*p.nz)||Math.sign(o.vx)||1))continue;
+          confirmHit(st,o,r.name,r.itemBlocked);
+          if(o.kind===4){o.hitSeats.push(r.seat);continue;}
+          o.life=0;break;
         }
       }
       st.objects=st.objects.filter(o=>o.life>0);

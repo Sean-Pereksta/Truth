@@ -47,3 +47,49 @@ html[data-pad-nav="on"] :is(button,a[href],select,input,summary):not(.local-pick
 .pad-nav-hint[hidden] {display:none}
 .item-guide-row canvas {width:58px;height:58px;flex:none}
 @media(max-width:850px){footer:has(.pad-nav-hint:not([hidden])){flex-wrap:wrap;row-gap:6px}.pad-nav-hint{order:3;flex-basis:100%;text-align:center}}
+
+
+/* Arena entry, setup and standings */
+.battle-link,.battle-banner {
+  background:radial-gradient(ellipse at 80% 0%,#d878273b,transparent 65%),
+    repeating-linear-gradient(115deg,#ffffff04 0 20px,transparent 20px 40px),
+    linear-gradient(100deg,#3f1821,#732c29 65%,#43202b);
+}
+.battle-link {
+  width:100%; display:flex; align-items:center; gap:16px; margin-top:16px;
+  padding:10px 20px; text-align:left; border:1px solid #a86140; border-radius:9px;
+}
+.battle-link:hover { border-color:#ffc167; filter:brightness(1.14) }
+.battle-link strong { display:block; text-transform:uppercase; font:italic 900 27px/1.1 var(--display) }
+.battle-link small,.battle-tag { color:#ffe0be; font-weight:600 }
+.battle-tag { margin-left:auto; font-size:14px }
+.battle-link>.icon { color:#ffc167 }
+.balloon-mark { flex:none; display:inline-block; width:76px; height:54px; position:relative }
+.balloon-mark i {
+  --latex:#eb3739; position:absolute; top:12px; left:3px; width:28px; height:34px;
+  transform:rotate(-22deg); border-radius:52% 52% 48% 48% / 41% 41% 61% 61%;
+  background:radial-gradient(ellipse 16% 13% at 30% 22%,#fff,#fff8 55%,transparent 75%),
+    radial-gradient(circle at 34% 30%,#fff5,transparent 37%),
+    radial-gradient(ellipse at 36% 29%,transparent 22%,#0006 70%,#fff5 92%),var(--latex);
+  box-shadow:inset 0 1px 1px #fff9,0 3px 4px #0004;
+}
+.balloon-mark i::after { content:""; position:absolute; top:98%; left:38%; border:4px solid transparent; border-top:0; border-bottom:5px solid var(--latex) }
+.balloon-mark i:nth-child(2) { --latex:#ffbb20; left:24px; top:1px; transform:none; z-index:1 }
+.balloon-mark i:last-child { --latex:#20ade9; left:45px; transform:rotate(22deg) }
+.entry-course.battle-banner { position:relative; padding-right:98px; border-radius:6px }
+.entry-course.battle-banner .balloon-mark { position:absolute; top:50%; right:12px; transform:translateY(-50%) }
+.battle-rules { font-size:13px; color:#eee1d6; line-height:1.55 }
+.battle-board { border-collapse:collapse; width:100%; font-size:13px; text-align:left }
+.battle-board td,.battle-board th { padding:8px 5px; border-bottom:1px solid var(--line) }
+.battle-board thead { font-size:11px; color:var(--muted) }
+.battle-board tr>:nth-child(n+3) { text-align:right }
+.battle-board i { display:inline-block; width:10px; height:12px; border-radius:50%; margin-right:7px }
+.battle-board+.modal-bottom { flex-wrap:wrap }
+@media(max-width:640px) {
+  .battle-link { padding:10px; gap:7px }
+  .battle-link strong { font-size:22px }
+  .battle-link small { font-size:10px }
+  .battle-link>.icon { margin-left:auto }
+  .battle-tag,.grid-entry .battle-banner .balloon-mark { display:none }
+  .grid-entry .entry-course.battle-banner { padding-right:12px }
+}
