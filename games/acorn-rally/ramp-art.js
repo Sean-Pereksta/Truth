@@ -15,7 +15,8 @@
     19:['#38556e','#506d80','#e8bb66','#fff4ce','#667580'],
     20:['#323644','#45495a','#ad8062','#b9f3db','#414856'],
     21:['#153551','#244f7b','#ff413e','#fff3ab','#3f5267'],
-    22:['#452664','#673779','#f08b41','#7cffff','#513444']
+    22:['#452664','#673779','#f08b41','#7cffff','#513444'],
+    23:['#243482','#4159b4','#ffbf54','#92fff0','#5376b9']
   };
   function trampolineMesh(Mesh,c,r){
     const m=new Mesh();m.roadSections=[];
@@ -33,7 +34,8 @@
     }
     function strip(s,t,x,y,co,h=0){
       const plate=(c.index===21||c.index===22)&&(co===warp||co===weft);
-      m.quad(point(s,x,h),point(t,x,h),point(t,y,h),point(s,y,h),co,plate?24:5,[0,1,0]);
+      const fabric=c.index===23&&(co===warp||co===weft||co===stone);
+      m.quad(point(s,x,h),point(t,x,h),point(t,y,h),point(s,y,h),co,fabric?25:plate?24:5,[0,1,0]);
     }
     const lane=r.lane, usable=r.halfWidth-r.shoulder, start=r.startS,lip=r.lipS;
     const station=u=>start+r.runup*u;
@@ -111,6 +113,10 @@
           const socket=at(-.08,.04,-.26),knuckle=at(.18,.26,-.04),tip=at(.27,.31,.28);
           m.ring(socket,knuckle,.18,.095,'#c7ae99',6,6);
           m.ring(knuckle,tip,.097,.005,'#f1d4b6',6,6);
+        }else if(c.index===23){
+          const tail=at(.02,.04,0),tip=at(.12,1.06,0);
+          m.ring(tail,at(.12,.58,0),.026,.19,metal,6,5);
+          m.ring(at(.12,.58,0),tip,.19,.006,thread,6,5);
         }else if(c.index===21||c.index===22){
           const base=at(0,.02,0),cap=at(0,.26,0);
           m.ring(base,cap,.18,.16,metal,7,5);

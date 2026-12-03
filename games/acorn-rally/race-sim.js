@@ -280,9 +280,12 @@
         if(elastic&&launched){
           // The spring supplies lift independently of uphill grade. Account for
           // takeoff speed and the actual far bank, including elevated bypasses.
-          r.v=Math.max(r.v,ramp.minSpeed+8);
-          const travel=r.v*(r.branch?1+.17*base.peak:1);
-          const seconds=clamp((ramp.gap+7)/travel,.92,1.55);
+          // Cloud springs supply forward momentum too. Faster approaches
+          // carry farther up the landing, even on the elevated fork.
+          if(ramp.sky)r.flight.sky=true;
+          r.v=ramp.sky?32+clamp((r.v-ramp.minSpeed)*.29,0,9):Math.max(r.v,ramp.minSpeed+8);
+          const travel=r.v*(r.branch&&!ramp.sky?1+.17*base.peak:1);
+          const seconds=ramp.sky?(ramp.gap+13+(r.v-32)*1.25)/travel:clamp((ramp.gap+7)/travel,.92,1.55);
           const landing=groundSample(c,lip+travel*seconds,ramp.lane,r.branch);
           r.flight.spring=true;r.flight.vy=(landing.y-r.flight.y)/seconds+.5*gravity*seconds;
           r.hazardHop=null;
@@ -311,6 +314,10 @@
       targetPitch=clamp(-Math.atan2(f.vy,along)+Math.atan2(slope.rise,slope.run),-.55,.42);
       if(f.age>.02&&f.y<=below+.001&&fallSpeed>0){
         if(gap){leaveDeck(st,r,gap);return;}
+        if(f.sky){
+          if(Math.abs(r.x)>ground.w+.24){leaveDeck(st,r,ramp);return;}
+          r.contactCarry=Math.max(r.contactCarry||0,r.v);
+        }
         const catchLanding=ramp.style!=='trampoline'&&(r.catchShelf||r.s<landingStart-.02||(!Ramps.matchLanding(ramp,r.s,r.x)&&r.s<landingEnd&&r.s>=landingStart));
         if(catchLanding&&r.s<landingEnd)r.catchShelf={id:f.id,start:Math.min(r.s,landingStart)-.12,end:landingEnd,branch:r.branch};
         r.air=0;r.flight=null;
@@ -805,6 +812,7 @@
       item:attackItem(r,traffic,pickup,bend,edge),ability:raceAbility(r,traffic,bend,edge)};
   }
   function ai(st,r,c,motor){
+    if(r.flight?.sky)return {gas:1,steer:clamp(-r.x*.45-r.vx*.25,-1,1)};
     const skill=aiProfiles[st.difficulty]||aiProfiles.normal,faster=Math.max(0,motor.speed-1);
     if(skill.charge)return raceLine(st,r,c,skill);
     const look=sample(c,r.s+skill.look*(1+faster),0,r.branch),here=sample(c,r.s,0,r.branch);
@@ -970,6 +978,10 @@
     r.fall={age:0,duration,initialLift,side:Math.sign(r.x)||1};
     const c=track(st.trackIndex);
     pad=pad||Ramps.gapAt(c,r.s,r.branch)||Ramps.list(c).find(p=>p.style==='trampoline'&&p.id===r.flight?.id);
+    // A fall on the approach or just past the far lip must not respawn
+    // inside the gap or too close to the spring to reach takeoff speed.
+    if(!pad)pad=Ramps.list(c).find(p=>p.sky&&p.branch===r.branch&&
+      mod(r.s-p.startS,c.length)<=p.runup+p.gap+10);
     if(pad){
       // Give the kart enough run-up to clear the same gap even after a miss
       // at the far bank. Subsequent laps retain their absolute progress.
@@ -1017,6 +1029,7 @@
     if(inside&&previous.u<c.branchA&&r.v>0)r.branch=r.x>1;
     if(!inside&&r.branch)r.branch=false;
     let road=sample(c,r.s,r.x,r.branch);
+    if(r.flight?.sky)return road;
     const edge=r.branch?-r.x:r.x,sourceClear=road.w-Math.abs(r.x);
     let target=null;
     if(inside&&(edge>=road.w-.60||r.flight?.kind==='transfer')){
@@ -1128,20 +1141,22 @@
       const snagLoad=r.slip>0?clamp(r.burr/.4,0,1):0;
       const drag=1.1+.012*r.v*r.v+(verge&&r.air===0?5.5*car[4]:0)+(drifting&&r.active===0?1.1*Math.abs(steer):0)+4.3*snagLoad+(1.7+.15*Math.abs(r.v))*water;
       const thrust=r.boost>0?(r.boostStyle==='seed'?12:r.boostStyle==='tailwind'?7.4:9):0;
-      const airborne=!!r.flight;
-      r.v+=(thrust*motor.acceleration*(1-.96*engineLoad)+(gas*accel-brake*(r.v>0?23*motor.brakes:4.1))*(airborne?.075:1)-sgn*((airborne?.38:drag)+1.45*sapLoad))*dt;
-      if(!gas&&!brake&&r.boost===0&&Math.abs(r.v)<.22)r.v=0;
-      r.v=clamp(r.v,-3.8,top);
-      if(r.v>top-.2)r.v=top;
-      if(water>0)r.v=Breakwater.drag(r.v,water,top,dt);
+      const airborne=!!r.flight,gliding=r.flight?.sky;
+      if(!gliding){
+        r.v+=(thrust*motor.acceleration*(1-.96*engineLoad)+(gas*accel-brake*(r.v>0?23*motor.brakes:4.1))*(airborne?.075:1)-sgn*((airborne?.38:drag)+1.45*sapLoad))*dt;
+        if(!gas&&!brake&&r.boost===0&&Math.abs(r.v)<.22)r.v=0;
+        r.v=clamp(r.v,-3.8,top);
+        if(r.v>top-.2)r.v=top;
+        if(water>0)r.v=Breakwater.drag(r.v,water,top,dt);
+      }
       const needle=r.driverIndex===0&&r.active>0,grip=(slick&&!burrowing&&!needle?.8:1)*(1-.17*water);
       const targetX=steer*(drifting?11.7:8.85)*car[0]*(needle?1.46:1)*grip*clamp(Math.abs(r.v)/5,0,1)*sgn
-        -road.curve*r.v*r.v*(needle?.11:drifting?.24:.43)*car[2]+(r.puffSide||1)*12.8*clamp((r.puff||0)/.80,0,1)**1.35+r.spinSide*3*spinLoad
+        -(gliding?0:road.curve)*r.v*r.v*(needle?.11:drifting?.24:.43)*car[2]+(r.puffSide||1)*12.8*clamp((r.puff||0)/.80,0,1)**1.35+r.spinSide*3*spinLoad
         -(!airborne&&r.air===0?road.bank*3.3*clamp(Math.abs(r.v)/4,0,1):0);
       const impactGrip=r.contactFx>.23?1-.48*r.contactForce:1;
       r.vx+=(targetX-r.vx)*Math.min(1,dt*(airborne?.91:needle?car[3]*1.55:r.slip>0?1.35:drifting?car[3]*.47:car[3])*grip*impactGrip);
       if(r.burr>0&&r.slip>0)r.vx+=r.burrSide*Math.sin((itemTimes.burr-r.burr)*12)*2.9*dt;
-      const advanceScale=(verge?.925:1)*(r.branch?1+.17*road.peak:1);
+      const advanceScale=gliding?1:(verge?.925:1)*(r.branch?1+.17*road.peak:1);
       if(r.signature?.stage==='latched')Signatures.swing(st,r,dt,c.length,road,wheelStarts,advanceScale);
       r.x+=r.vx*dt;
       const heading=r.signature?.stage==='latched'?clamp(Math.atan2(r.vx,Math.max(6,r.v)),-.82,.82):steeringYaw(r,steer);

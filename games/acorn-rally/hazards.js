@@ -7,7 +7,7 @@
   'use strict';
   const cap=(x,a,b)=>Math.max(a,Math.min(b,x)),wrap=(x,p)=>((x%p)+p)%p;
   const smooth=x=>{const t=cap(x,0,1);return t*t*(3-2*t);};
-  const frog=8,timber=9,fireball=10,freezeBeam=11,lightning=13;
+  const frog=8,timber=9,fireball=10,freezeBeam=11,lightning=13,gull=26;
   const aimed=id=>id===fireball||id===freezeBeam||id===lightning;
   const mythic=id=>id>=14&&id<=21;
   const spectral=id=>id>=22&&id<=25;
@@ -83,7 +83,30 @@
     if(id===Minecarts.id)return Minecarts.sample(c,cfg,state,p,Math.floor((time+cfg.offset)/cfg.period));
     if(mythic(id))mythicPath(state,c,cfg,time);
     if(spectral(id))spectralPath(state,c,cfg,time);
+    if(id===gull)gullPath(state,c,cfg,time);
     return state;
+  }
+  // Render, collision and bot forecasts all use this same continuous dive.
+  function gullPath(h,c,cfg,time){
+    const road=h.branch?c.branchPoints:c.points;
+    h.roadWidth=road[Math.floor(cfg.u*road.length)].w;
+    const cycle=Math.floor((time+cfg.offset)/cfg.period);
+    const side=h.sourceSide=cycle%2?-cfg.side:cfg.side;
+    h.safeSide=-side;
+    h.mainX=h.targetX=side*h.roadWidth*.30;
+    const p=h.progress;
+    let d,rate;
+    if(h.warning){
+      d=4+7*(1-p);rate=-7/cfg.warn;h.bottom=2.8+5.2*(1-p);
+    }else if(h.active){
+      d=4-8*p;rate=-8/cfg.live;h.bottom=.25+2.55*(2*p-1)**2;
+    }else{
+      const away=h.phase==='clear'?1:p;
+      d=-4-7*away;rate=-7/.9;h.bottom=2.8+5.2*away;
+    }
+    h.x=h.targetX+side*d;h.s=h.baseS+d*.5;
+    h.shift=side*rate;h.forwardSpeed=rate*.5;
+    h.heading=Math.atan2(h.shift,h.forwardSpeed);h.top=h.bottom+1.18;
   }
   function spectralPath(h,c,cfg,time){
     const road=h.branch&&c.branchPoints?c.branchPoints:c.points;
@@ -329,7 +352,7 @@
       }
       return target;
     }
-    const realm=mythic(cfg.style)||spectral(cfg.style);
+    const realm=mythic(cfg.style)||spectral(cfg.style)||cfg.style===gull;
     const extra=cfg.style===frog||cfg.style===timber||aimed(cfg.style)||realm;
     const pathShift=cfg.style===frog?2.65:cfg.style===24?3.6:realm?2.8:0;
     if(distance<-(cfg.length+1.35+pathShift)||distance>v*horizon+cfg.length+2+pathShift)return target;
@@ -368,3 +391,4 @@
   }
   return {routes,tips,sample,samples,lift,avoid,contact};
 });
+

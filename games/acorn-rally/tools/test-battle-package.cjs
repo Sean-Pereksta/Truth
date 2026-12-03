@@ -15,6 +15,13 @@ const {releaseContent}=require('../pc-download.js');
   assert.ok(files.get('speedway-world.js')?.length);
   const textures=new TextDecoder().decode(files.get('file-textures-current.js'));
   assert.ok(textures.includes("art/rally-materials.webp"));
+  const sky=html.indexOf('src="cloud-world.js');
+  assert.ok(sky>=0&&sky<html.indexOf('src="expansion-world.js'));
+  assert.ok(files.get('cloud-world.js')?.length);
+  for(const id of [13,14,15,16,17,18,19,23])
+    assert.ok(files.has('art/course-'+id+'.webp'), 'missing menu tile '+id);
+  for(const name of ['cloud-day','cloud-night','road-23'])
+    assert.ok(textures.includes('art/'+name+'.webp'), 'missing offline texture '+name);
   for(const id of [21,22]){
     assert.ok(files.has('art/course-'+id+'.webp'));
     assert.ok(textures.includes('art/horizon-'+id+'.webp'));

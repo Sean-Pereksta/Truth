@@ -180,17 +180,19 @@
       const me=Sim.sample(c,r.s,0,r.branch), f=h*1.02, direction=back?-1:1;
       const horizon=h*.37,expansion=c.index>=8,skyDeck=c.index===9||c.index===10||c.index===12||c.index>=15;
       ctx.fillStyle=p.sky;ctx.fillRect(0,0,w,h);
-      if(expansion&&root.AcornExpansionWorld?.paintSky){
+      if(c.index===23)root.AcornCloudWorld.paintSky(ctx,w,h,Math.atan2(me.tx,me.tz)+(back?Math.PI:0),r.s/c.length,st.time);
+      else if(expansion&&root.AcornExpansionWorld?.paintSky){
         root.AcornExpansionWorld.paintSky(ctx,w,h,Math.atan2(me.tx,me.tz)+(back?Math.PI:0),c.index);
       }else{
         const bd=art('art/course-'+c.index+'.webp');if(bd.complete&&bd.naturalWidth){ctx.drawImage(bd,0,0,bd.naturalWidth,bd.naturalHeight*.6,0,0,w,h*.55);}
       }
       if(!skyDeck){ctx.fillStyle=p.land;ctx.fillRect(0,horizon,w,h-horizon);}
       const groundLift=kart=>Sim.groundLift(st,kart),lift=kart=>Sim.lift(st,kart);
-      const follow=groundLift(r)+Math.max(0,lift(r)-groundLift(r))*.72;
+      const follow=groundLift(r)+Math.max(0,lift(r)-groundLift(r))*(c.index===23?1:.72);
+      const grade=c.index===23?clamp((Sim.sample(c,r.s+2,0,r.branch).y-Sim.sample(c,r.s-2,0,r.branch).y)/4,-.5,.5)*direction:0;
       const cameraY=me.y+tides.crossfall(me.bank,r.x,me.w)+follow+2.65;
       const worldPoint=(x,y,z)=>{const ax=x-me.x,az=z-me.z,depth=(ax*me.tx+az*me.tz)*direction+6.3;
-        return {x:w/2-((ax*me.nx+az*me.nz-r.x*.88)*direction)*f/Math.max(1,depth),y:horizon+(cameraY-y)*f/Math.max(1,depth),z:depth,k:f/Math.max(1,depth)};};
+        return {x:w/2-((ax*me.nx+az*me.nz-r.x*.88)*direction)*f/Math.max(1,depth),y:horizon+(cameraY-y+grade*Math.max(0,depth-6.3))*f/Math.max(1,depth),z:depth,k:f/Math.max(1,depth)};};
       root.AcornExpansionWorld.paintScenery(ctx,this.courseScenery,st.time,worldPoint,Math.atan2(me.tx,me.tz)+(back?Math.PI:0),w);
       if(c.index===5||c.index===21||c.index===22)this.materials||=canvasMaterials(ctx);
       const P=(s,lane,dy=0,br=false)=>{
@@ -337,9 +339,9 @@
         const route=(z,l,height=0)=>P(z,l,height,branch),pt=route(s,0);
         if(pt.z<.5){worldStamps(i);continue;}
         if(c.index>=16){
-          const world=c.index>=21?root.AcornSpeedway:c.index===20?root.AcornDarkWorld:root.AcornMythicWorld;
-          if(split)world.paintRoad(c,s,e,!branch,true,P,quad,ctx);
-          world.paintRoad(c,s,e,branch,split,P,quad,ctx);
+          const world=c.index===23?root.AcornCloudWorld:c.index>=21?root.AcornSpeedway:c.index===20?root.AcornDarkWorld:root.AcornMythicWorld;
+          if(split)world.paintRoad(c,s,e,!branch,true,P,quad,ctx,r.s/c.length);
+          world.paintRoad(c,s,e,branch,split,P,quad,ctx,r.s/c.length);
         }else{
         if(!a.exposed&&!skyDeck&&c.index!==13&&c.index!==14)quad(route(s,-a.w*3),route(e,-a.w*3),route(e,a.w*3),route(s,a.w*3),i%4<2?p.land:p.edge,c.index===5?0:undefined);
         if(c.index===14||c.index===15)root.AcornExpansionWorld.paintShoulders(ctx,c.index,route,s,e,a,Sim.sample(c,e,0,branch),branch,split);
@@ -362,7 +364,7 @@
         const tunnel=c.index===5&&root.AcornWorld.chimneySection(s,e,route,tunnelQuad);
         const spacing=expansion?(c.index===9?38:15):4.2,j=Math.floor(mod(s,c.length)/spacing),side=j%2?-1:1;
         const betweenDecks=!expansion&&split&&c.branchPoints&&side===(branch?-1:1);
-        if(Math.floor(mod(e,c.length)/spacing)!==j&&i>0&&!betweenDecks&&!tunnel){const pt=route(s,side*(a.w+1.1+(j%4)*.9)),sz=pt.k;
+        if(Math.floor(mod(e,c.length)/spacing)!==j&&i>0&&!betweenDecks&&!tunnel&&c.index!==23){const pt=route(s,side*(a.w+1.1+(j%4)*.9)),sz=pt.k;
           if(expansion){if(c.index<13)deckLandmark(ctx,c.index,route,s,side,a.w,j);}
           else{
           ctx.fillStyle=p.wood;ctx.fillRect(pt.x-sz*.18,pt.y-sz*3,sz*.36,sz*3);
@@ -747,7 +749,7 @@
             if(r.fall){r.fall.age=Math.min(r.fall.duration,r.fall.age+dt);continue;}
             if(r.hawk&&!r.finish){Sim.flyHawk(r,c,dt);Sim.roll(c,r,dt,previous,st);continue;}
             if(!r.finish&&st.countdown<=0){
-              const runoff=Math.abs(r.x)>previous.w-.38&&!(r.driverIndex===7&&r.active>0),speed=r.v*(runoff?.925:1)*(r.branch?1+.17*previous.peak:1);
+              const runoff=Math.abs(r.x)>previous.w-.38&&!(r.driverIndex===7&&r.active>0),speed=r.v*(runoff?.925:1)*(r.branch&&!r.flight?.sky?1+.17*previous.peak:1);
               r.s+=speed*dt;r.x+=r.vx*dt;
                if(!r.flight)r.air=Math.max(0,r.air-dt);
                if(r.spin>0)r.spin=Math.max(0,r.spin-dt);
@@ -791,7 +793,7 @@
         const b=driver.contactSeq||0,h=driver.hazardHit,hit=h?.count||0,landing=driver.landingSeq||0,last=driverCues.get(driver.seat)||[0,0,0];
         if(!paused&&b!==last[0]&&driver.contactFx>.24)root.AcornCourseArt.feedback(sound,padMap[i],driver.contactKind,driver.contactForce,i>0);
         if(!paused&&hit!==last[1]&&h&&st.time-h.at<.4){
-          const kind=({8:'frog',9:'timber',10:'fireball',11:'beam',12:'minecart',13:'lightning'})[h.id]||([2,6,7].includes(h.id)?'water':'stone');
+          const kind=({8:'frog',9:'timber',10:'fireball',11:'beam',12:'minecart',13:'lightning',26:'gull'})[h.id]||([2,6,7].includes(h.id)?'water':'stone');
           root.AcornCourseArt.feedback(sound,padMap[i],kind,h.blocked?.24:.62,i>0);
         }
         if(!paused&&landing!==last[2]&&driver.landingFx>.32)root.AcornCourseArt.feedback(sound,padMap[i],'landing',Math.min(.65,driver.landingForce||.30),i>0);

@@ -416,6 +416,48 @@
     pickupRows:[.119,.329,.491,.743,.929],
     tip:'Watch the crossing signals and rockfall marks. Aim for the center of each spring to clear the lava. Take the upper spur to avoid the freight cart below.'
   });
+  // Broad takeoffs narrow into exposed ribbons between the four crossings.
+  // Each lip has a straight approach and a gently graded catch shelf.
+  function skyLaunch(id,name,u,gap,branch=false){
+    return {id:'sky-'+id,name,u,branch,gap,style:'trampoline',sky:true,lane:0,
+      halfWidth:branch?2.95:3.65,landingWidth:branch?3.05:4.05,runup:24,rise:5.6,
+      landingRise:1.1,landingLength:55,minSpeed:10};
+  }
+  const gulls=[.044,.167,.211,.269,.302,.340,.438,.482,.522,.623,.656,.704,.754,.816,.854,.968,.346,.436]
+    .map((u,i)=>({style:26,key:2300+i,name:'Diving gull',u,branch:i>=16,side:i%2?-1:1,
+      offset:(i*3.17)%7,period:7.3+(i%4)*.48,warn:1.9,live:2.65,width:1.22,length:.85,
+      speed:.69,push:4.15,hop:.28}));
+  courses.push({
+    name:'Aurora Cloudfall',line:['Aurora','Cloudfall'],region:'The Polar Sky',place:'Cloud sea, the Polar Sky',
+    level:'Ultra',length:2700,surface:'Cloud banks',
+    feature:'Climb the sunlit cloud banks, dive beneath the northern lights and spring across open sky. The high fork is faster but its landing is narrow.',
+    anchors:[[-145,-75],[-145,-25],[-145,25],[-145,75],[-132,101],[-105,111],[-76,94],[-68,59],
+      [-46,42],[-17,43],[18,53],[53,63],[88,73],[122,81],[143,64],[145,30],[145,-5],[145,-40],
+      [131,-63],[110,-66],[89,-54],[80,-30],[57,-18],[36,-26],[21,-54],[9,-83],[-6,-106],
+      [-33,-113],[-64,-113],[-95,-113],[-125,-108]],
+    section:[[0,66,7],[.027,78,6],[.049,55,5],[.083,102,5.3],[.092,105,4.8],[.119,103,4.75],
+      [.142,108,5.3],[.181,51,3.8],[.206,61,5.1],[.235,93,2.12],[.249,94,2.12],[.282,47,4.7],
+      // Shallow shared grades keep the overlapping roads flush while the
+      // bypass turns away from the main ribbon and again where they merge.
+      [.312,99,6.2],[.345,105,5],[.368,114,4.8],[.38,114,4.8],[.411,113,4.8],[.433,101,5],
+      [.468,95,5.8],[.481,95,4.6],[.498,75,2.28],[.509,67,2.28],[.54,105,5.4],[.555,107,4.85],
+      [.583,103,4.75],[.603,101,5.05],[.647,39,4.5],[.674,72,3.4],[.706,45,4.5],[.733,86,5.1],
+      [.771,47,2.05],[.783,48,2.05],[.815,96,4.8],[.849,137,4.35],[.88,148,5.5],[.891,148,4.7],
+      [.925,143,4.85],[.941,140,5.25],[.981,74,4.35],[1,66,7]],
+    fork:[.31,.47,26,14,3.35],bridge:.39,drops:[[0,1]],
+    boosts:strips([[.015,-2.6],[.015,2.6],[.053,0],[.071,-1.5],[.080,0,false,3.2],[.146,1.6],
+      [.193,-1.3],[.224,0,false,1.45],[.267,1.35],[.296,-1.7],[.331,1.3],[.348,-1.45],
+      [.366,0,false,3.1],[.328,0,true],[.353,0,true],[.364,0,true,2.6],[.429,0,true],
+      [.448,0,true],[.458,-1.6],[.484,0,false,1.4],[.529,1.55],[.543,0,false,3.2],
+      [.609,-1.5],[.637,1.4],[.681,0,false,1.55],[.715,-1.4],[.751,0,false,1.55],
+      [.797,0],[.833,1.6],[.861,-1.6],[.879,0,false,3.15],[.951,1.55],[.989,0]]),
+    ramps:[skyLaunch('dawn','Sunrise launch',.092,51),skyLaunch('shelf','Low cloud leap',.378,54),
+      skyLaunch('spire','High cloud leap',.376,66,true),skyLaunch('curtain','Aurora vault',.555,61),
+      skyLaunch('polar','Polar plunge',.891,74)],
+    pickupRows:[.036,.151,.292,.459,.536,.616,.728,.829,.958],
+    hazard:gulls[0],obstacles:gulls.slice(1),
+    tip:'Watch the gull shadows and pass on the clear side. Center up on each spring, then make small steering corrections in flight. Slow before the narrow cloud ridges.'
+  });
   // Project the real Catmull-Rom loop into the menu badge. Equivalent cubic
   // Bézier handles keep the tight hairpins and the orbital crossover visible.
   function outline(anchors) {

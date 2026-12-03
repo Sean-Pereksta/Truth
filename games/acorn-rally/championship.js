@@ -6,7 +6,8 @@
     { id: 'horizon', name: 'Horizon Cup', theme: 'Race across exposed sandstone, salt flats, chalk ridges and black sand.', tracks: [3, 4, 5, 7] },
     { id: 'expedition', name: 'Expedition Cup', theme: 'Four precision circuits through crystal caverns, open sky, orbit and lava.', tracks: [8, 9, 10, 11] },
     { id: 'spectrum', name: 'Spectrum Cup', theme: 'Race through the spillway, marsh and storm canopy, then finish on Prism Parade.', tracks: [13, 14, 15, 12] },
-    { id: 'mythos', name: 'Mythos Cup', theme: 'Master difficulty. Cross cloud gaps, thread the fairy court, escape the Maw and climb to the summit of Olympus.', tracks: [16, 17, 18, 19] }
+    { id: 'mythos', name: 'Mythos Cup', theme: 'Master difficulty. Cross cloud gaps, thread the fairy court, escape the Maw and climb to the summit of Olympus.', tracks: [16, 17, 18, 19] },
+    { id: 'aurora', name: 'Aurora Cup', theme: 'Start under the stadium lights, dive into Emberdeep and survive the Realm of Darkness. The finale takes you above the clouds, from daylight to the northern lights.', tracks: [21, 22, 20, 23] }
   ];
   const points = [12, 9, 7, 5, 4, 3, 2, 1];
   const levels = ['easy', 'normal', 'hard', 'ultimate'];
@@ -15,8 +16,9 @@
   const angelDriver = 10;
   const wolfDriver = 11;
   const darknessCircuit = 20;
-  // These courses can earn an Ultimate mark without changing existing unlocks.
-  const bonusCircuits = [21, 22];
+  // Keep Aurel's original 20 requirements stable as more championships arrive.
+  const masteryCircuits = cups.slice(0,5).flatMap(cup => cup.tracks);
+  const bonusCircuits = [21, 22, 23];
   const circuits = cups.flatMap(cup => cup.tracks);
   const spectrumCup = cups.findIndex(cup => cup.id === 'spectrum');
   const prefix = 'acorn-rally-championship-v1-';
@@ -46,8 +48,8 @@
     const firstWin = !hasUltimateWin(track);
     if (firstWin) save('ultimate-first-' + track, true);
     if (track === darknessCircuit) return firstWin;
-    if (bonusCircuits.includes(track)) return false;
-    if (!isDriverAvailable(angelDriver) && circuits.every(hasUltimateWin)) {
+    if (!masteryCircuits.includes(track)) return false;
+    if (!isDriverAvailable(angelDriver) && masteryCircuits.every(hasUltimateWin)) {
       save('angel-bear-unlocked', true);
       return true;
     }
@@ -55,7 +57,7 @@
   }
   function recordUltimate(result, sharedGrid = false) {
     if (result.difficulty !== 'ultimate' || !['race','single','cup'].includes(result.mode) ||
-        (result.trackIndex !== darknessCircuit && !circuits.includes(result.trackIndex) && !bonusCircuits.includes(result.trackIndex)) || !Array.isArray(result.standings) ||
+        !circuits.includes(result.trackIndex) || !Array.isArray(result.standings) ||
         !result.standings.some(row => !row.human)) return false;
     const winner = result.standings.find(row => row.position === 1);
     if (!winner?.human || !(winner.time > 0) || (!sharedGrid && winner.driverIndex !== result.driverIndex)) return false;
@@ -69,18 +71,19 @@
     return true;
   }
   function rewardForCup(index) {
+    if (cups[index]?.id === 'aurora') return wolfDriver;
     if (cups[index]?.id === 'mythos') return angelDriver;
     return index === spectrumCup ? spectrumDriver : rewardDriver;
   }
   function rewardRequirement(index) {
     if (index === wolfDriver) return 'Win Realm of Darkness against Ultimate rivals';
-    if (index === angelDriver) return 'Win all 20 cup circuits against Ultimate rivals';
+    if (index === angelDriver) return 'Win all 20 circuits in the first five cups against Ultimate rivals';
     if (index === spectrumDriver) return 'Win Spectrum Cup on Ultimate';
     return 'Win Forest, Horizon and Expedition on Hard or Ultimate';
   }
   function rewardProgress(index) {
     if (index === wolfDriver) return 'Realm of Darkness on Ultimate';
-    if (index === angelDriver) return circuits.filter(hasUltimateWin).length + '/' + circuits.length + ' Ultimate wins';
+    if (index === angelDriver) return masteryCircuits.filter(hasUltimateWin).length + '/' + masteryCircuits.length + ' Ultimate wins';
     return index === rewardDriver ? `${qualifyingWins()}/${spectrumCup} Hard cup wins` : 'Spectrum Cup on Ultimate';
   }
   function validGrid(ids, driver) {

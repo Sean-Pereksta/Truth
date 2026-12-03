@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {test}=require('node:test');
 
 // Exercise the real menu and driver selection logic without a graphics context.
-function menu(){
+function menu(saved=new Map()){
   const elements=new Map(),writes=[],starts=[];
   const noop=()=>{};
   const element=key=>{
@@ -19,7 +19,7 @@ function menu(){
     requestAnimationFrame:noop,scrollTo:noop,addEventListener:noop,
     document:{querySelector:element,querySelectorAll:()=>[],createElement:element,
       addEventListener:noop,body:element('body')},
-    localStorage:{getItem:()=>null,setItem:key=>writes.push(key)},
+    localStorage:{getItem:key=>saved.get(key)??null,setItem:(key,value)=>{writes.push(key);saved.set(key,value)}},
     AcornSim:require('../race-sim.js'),AcornHazards:require('../hazards.js'),
     KartViewer:{stop:noop,loadModels:async()=>{},loadRaceGraphics:async()=>({})},
     AcornRace:{start:options=>starts.push(options),stop:noop}
@@ -31,14 +31,14 @@ function menu(){
   return {element,writes,starts,run:code=>vm.runInContext(code,context)};
 }
 
-test('bonus circuits launch from the hub and retain their own records without changing cup unlocks',async()=>{
-  for(const [id,name] of [[21,'Crownring Speedway'],[22,'Emberdeep Tunnels']]){
+test('new circuits launch from the hub and retain their own records without changing existing unlocks',async()=>{
+  for(const [id,name] of [[21,'Crownring Speedway'],[22,'Emberdeep Tunnels'],[23,'Aurora Cloudfall']]){
     const {element,starts,run}=menu();
     assert.match(element('#main').innerHTML,new RegExp('data-new-track="'+id+'"'));
     assert.equal(run('tracks['+id+'].name'),name);
     assert.equal(run('AcornCourseScores['+id+'].bars.length'),16);
-    assert.equal(run('cups.flatMap(c=>c.tracks).length'),20);
-    assert.equal(run('cups.some(c=>c.tracks.includes('+id+'))'),false);
+    assert.equal(run('new Set(cups.flatMap(c=>c.tracks)).size'),24);
+    assert.equal(run('cups[5].tracks.includes('+id+')'),true);
     run('chooseTrack('+id+');confirmGridDriver()');
     await new Promise(setImmediate);
     assert.equal(starts[0].trackIndex,id);
@@ -51,6 +51,53 @@ test('bonus circuits launch from the hub and retain their own records without ch
     run('updateResults({trackIndex:'+id+',cc:100,bestLap:52.25});showRecords()');
     assert.match(element('#main').innerHTML,new RegExp(name+'.*?Ultimate win.*?0:52.250'));
   }
+});
+
+test('the hub, record list and cup itinerary use the new illustrations',()=>{
+  const {element,run}=menu();
+  const hub=element('#main').innerHTML;
+  assert.match(hub,/class="aurora-entry" data-cup="5"/);
+  run('showRecords()');
+  const records=element('#main').innerHTML;
+  for(const i of [13,14,15,16,17,18,19,23]){
+    const art='art/course-'+i+'.webp?v=aurora-1';
+    assert.ok(hub.includes(art)&&records.includes(art));
+    assert.ok(run('cupItinerary(cups.findIndex(c=>c.tracks.includes('+i+')))').includes(art));
+  }
+  run("cupIndex=5;setup('cup')");
+  const setup=element('#dialogContent').innerHTML;
+  assert.match(setup,/Aurora Cup/);
+  assert.match(setup,/Race 3 reward/);
+  assert.match(setup,/Aurora Cloudfall/);
+});
+
+test('Aurora Cup resumes after reload, credits Grimoire in round three and saves its own gold',async()=>{
+  const saved=new Map();
+  let page=menu(saved);
+  page.run("cupIndex=5;cpuLevel='ultimate';beginDriverSelect('cup');confirmGridDriver()");
+  const standings=Array.from({length:8},(_,i)=>({driverIndex:i,position:i+1,human:i===0,time:100+i}));
+  for(const [round,index] of [21,22,20,23].entries()){
+    await new Promise(setImmediate);
+    const race=page.starts.at(-1);
+    assert.equal(race.trackIndex,index);
+    assert.equal(race.mode,'cup');
+    race.onFinish({trackIndex:index,mode:'cup',difficulty:'ultimate',driverIndex:0,standings,position:1,time:100,bestLap:32});
+    if(round===2){
+      assert.match(page.element('#dialogContent').innerHTML,/Grimoire the Vile/);
+      assert.equal(page.run('driverAvailable(championship.wolfDriver)'),true);
+      assert.equal(page.run('driverAvailable(championship.angelDriver)'),false);
+    }
+    if(round===0){
+      page=menu(saved);
+      page.run('cupIndex=5;resumeCup()');
+    }else if(round<3)page.run('rematch()');
+  }
+  assert.match(page.element('#dialogContent').innerHTML,/Cup champion/);
+  page=menu(saved);
+  assert.equal(page.run('championship.goldLevel(5)'),'ultimate');
+  assert.equal(page.run('championship.activeRun(5)'),null);
+  assert.equal(page.run('championship.qualifyingWins()'),0);
+  assert.equal(page.run('championship.rewardProgress(championship.angelDriver)'),'0/20 Ultimate wins');
 });
 
 test('solo battle, results and quick rematch stay separate from race progress',async()=>{

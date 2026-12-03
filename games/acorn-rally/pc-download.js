@@ -12,7 +12,7 @@
   const releaseFiles = [
     'art/rally-materials.webp', 'index.html', 'style.css', 'rooms.css', 'community-servers.css', 'community-servers.js', 'app.js', 'network.js', 'local-grid.js', 'data.js', 'championship.js', 'garage-view.js',
     'kart-rig.js', 'aurora-kart.js', 'angel-kart.js', 'signature-kit.js', 'signature-art.js',
-    'tracks-expansion.js', 'speedway-world.js', 'expansion-world.js', 'minecart-hazards.js', 'hazards.js', 'bullfrog-art.js', 'cosmic-hazards-art.js', 'course-art.js', 'rally-course-scores.js',
+    'tracks-expansion.js', 'speedway-world.js', 'cloud-world.js', 'expansion-world.js', 'minecart-hazards.js', 'hazards.js', 'bullfrog-art.js', 'cosmic-hazards-art.js', 'course-art.js', 'rally-course-scores.js',
     'battle-sim.js', 'battle-world.js', 'battle-hud.js',
     'breakwater-tides.js', 'race-sim.js', 'race-world.js', 'online-motion.js', 'race.js', 'item-art.js', 'item-feedback.js',
     'mythic-world.js', 'mythic-hazards-art.js', 'ramps.js', 'ramp-art.js', 'cup-menu.css', 'horizon.js',
@@ -29,6 +29,7 @@
     'art/driver-11.webp', 'art/rear-11.webp', 'art/rear-mask-11.png',
     ...[16, 17, 18, 19, 20].map(id => `art/road-${id}.webp`),
     ...[13, 14, 15, 16, 17, 18, 19, 20, 21, 22].flatMap(id => [`art/course-${id}.webp`, `art/horizon-${id}.webp`]),
+    'art/course-23.webp', 'art/road-23.webp', 'art/cloud-day.webp', 'art/cloud-night.webp',
     ...fontFiles
   ];
   const crcTable = Uint32Array.from({length: 256}, (_, i) => {
@@ -158,7 +159,7 @@
     edit('style.css', source => fontFiles.reduce((css, name) =>
       css.replace(`url(${name})`, `url(${dataUrl('font/ttf', files.get(name))})`), source));
     const textures = Object.fromEntries([...files]
-      .filter(([name]) => /^art\/(horizon|road|rear|rally)-/.test(name))
+      .filter(([name]) => /^art\/(horizon|road|rear|rally|cloud)-/.test(name))
       .map(([name, bytes]) => [name, dataUrl('image/' + name.split('.').pop(), bytes)]));
     put('file-textures-current.js', 'Object.assign(window.AcornFileTextures,' + JSON.stringify(textures) + ');\n');
     put('Read Me.txt', [
@@ -167,10 +168,11 @@
       'For solo or local play, you can also open index.html directly.', '',
       'Choose Battle Mode for the Acorn Colosseum. Play with 1-4 local drivers and up to 8 drivers total.',
       'Collect acorns, aim your kart and use Item to fire. The last driver with a balloon wins.', '',
+      'The Aurora Cup ends on Aurora Cloudfall. Use the boost lanes, line up the long jumps and watch for birds.',
       'Try Crownring Speedway and Emberdeep Tunnels from the race hub. Line up with the spring pads before each gap.',
-      'Choose from five cups. Win the original three cups on Hard or Ultimate to unlock Solstice.',
-      'Finish first on all twenty cup circuits against Ultimate rivals to unlock Aurel and the Sunward Chariot.',
-      'Win the standalone Realm of Darkness on Ultimate to unlock Grimoire the Vile and the Blackletter Hearse.',
+      'Choose from six cups. Win the original three cups on Hard or Ultimate to unlock Solstice.',
+      'Finish first on the original twenty circuits in the first five cups against Ultimate rivals to unlock Aurel and the Sunward Chariot.',
+      'Win Realm of Darkness on Ultimate to unlock Grimoire the Vile and the Blackletter Hearse.',
       'Win the Spectrum Cup on Ultimate to unlock the Aurora Runner. Settings, records and cups save in your browser.', '',
       'For one always-on room, open server/Start Acorn Rally Lobby.cmd on Windows.',
       'On macOS or Linux, use node server/lobby-supervisor.cjs with Node.js 18 or newer.',

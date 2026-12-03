@@ -62,7 +62,7 @@ test('Aurel requires distinct Ultimate wins against rivals and stays unlocked af
   const saved = new Map();
   let championship = loadChampionship(saved);
   const angel = championship.angelDriver;
-  const tracks = championship.cups.flatMap(cup => cup.tracks);
+  const tracks = championship.cups.slice(0,5).flatMap(cup => cup.tracks);
   const first = { position: 1, human: true, driverIndex: 0, time: 75 };
   const second = { position: 2, human: false, driverIndex: 1, time: 79 };
   const result = { trackIndex: tracks[0], mode: 'race', difficulty: 'ultimate', driverIndex: 0, standings: [first, second] };
@@ -86,3 +86,4 @@ test('Aurel requires distinct Ultimate wins against rivals and stays unlocked af
   }
   assert.ok(championship.isDriverAvailable(angel));
 });
+
