@@ -170,7 +170,7 @@
             if (!outcome) return false;
             const winner=outcome.winner ?? -1;
             const field=seat===0?'hostVote':'guestVote';
-            if (r[field] === noVote) {
+            if (r[field] !== winner) {
               tx.update(ref,{[field]:winner,revision:increment(1),updatedAt:serverTimestamp()});
               return true;
             }
@@ -287,7 +287,7 @@
       const cached=active.get(id);
       if (cmd.op==='act' && ['place','undo'].includes(cmd.action?.type)) return localOrder(cmd,cached);
       const ref=roomRef(id);
-      const expectedRound=cached?.data.guest ? replay(cached.data).round : null;
+      const expectedRound=cached?.data.guest && cached.data.revision === cmd.revision ? replay(cached.data).round : null;
       const committedDraft=getDraft(id);
       return runTransaction(db,async tx=>{
         const snap=await tx.get(ref);
