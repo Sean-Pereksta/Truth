@@ -73,7 +73,7 @@ const FrontierGazette = (() => {
     return regions[(start + battle - 1) % regions.length];
   }
   function edition({region, outcome, battleOutcome = outcome, issue, final = false, surrender = false,
-                    summary, figures, fronts = []}) {
+                    summary, figures, fronts = [], battlePanel = ''}) {
     const story = region[battleOutcome];
     const heading = surrender ? (outcome === 'victory' ? 'Opposing command surrenders' : 'Command orders surrender')
       : final ? (outcome === 'draw' ? 'Campaign ends in stalemate' : 'Campaign ends in ' + labels[outcome].toLowerCase())
@@ -88,7 +88,7 @@ const FrontierGazette = (() => {
       <div class="gz-lead"><span class="gz-verdict">${labels[outcome]}</span><h2>${escape(heading)}</h2></div>
       <div class="gz-columns"><div class="gz-story"><figure><img src="${plate}" alt="${escape(outcome === 'draw' ? 'Painted view of a river bridge' : region[outcome][0] + ' at ' + region.name)}"><figcaption>${escape(caption)}</figcaption></figure>
       ${final && !surrender ? '<h3>' + escape(story[0]) + '</h3>' : ''}
-      <p><strong class="gz-dateline">${escape(region.name)} — </strong>${escape(text)}</p></div>
+      <p><strong class="gz-dateline">${escape(region.name)} — </strong>${escape(text)}</p>${battlePanel}</div>
       <aside class="gz-ledger"><h3>From the field wire</h3><p>${escape(summary)}</p>
       <dl>${figures.map(([name,value]) => '<div><dt>' + escape(name) + '</dt><dd>' + escape(value) + '</dd></div>').join('')}</dl>
       ${fronts.length ? `<h3>Front returns</h3><table><thead><tr><th scope="col">Front</th><th scope="col">You</th><th scope="col">Foe</th></tr></thead>
