@@ -20,6 +20,7 @@
   const catalog = () => window.TripleFrontierCatalog;
   const cards = () => catalog().CARDS;
   const cardName = id => cards()[id]?.n || 'Unknown unit';
+  const battleArt = id => A[id] || A[id === 'bunker' ? 'outpost' : id === 'shockmortar' ? 'mortar' : id];
   const roomCode = v => String(v || '').trim().toUpperCase();
   const millis = v => v?.toMillis?.() ?? new Date(v || 0).getTime();
   function stored(key, fallback = '') {
@@ -42,7 +43,8 @@
     ? 'Win five battles to take the campaign. Between battles, both commanders choose one of three cards to add to their deck.'
     : 'Play one seven-turn battle. Control two of the three fronts to win.';
   let connecting = false, live = false, busy = false, retryPayload = null, waitRevision = 0;
-  let profileOff, listOff, roomOff, refreshTimer, lastFx = -1, profileLoaded = false;
+  let profileOff, listOff, roomOff, refreshTimer, profileLoaded = false;
+  let presentationKey = '', battlePresentation = null, battleBeats = [], lastTurnTimer, lastTurnUntil = 0;
   let connectionFailure = false, listFailure = false, roomFailure = false;
   let viewFromCache = false, activeRoomAtOpen = true, clockNow = Date.now(), focusAfterDialog;
   const stripCode = error => String(error?.code || '').split('/').pop();
@@ -106,8 +108,10 @@
   const deckTitle = id => deck(id)?.name || id;
   const muted = (label, small = false) => '<p class="tf-muted' + (small ? ' tf-small' : '') + '">' + html(label) + '</p>';
   const icon = (mark, label) => '<span class="tf-glyph" aria-hidden="true">' + mark + '</span>' + html(label);
-  function button(act, label, { key = '', cls = '', disabled = false, title = '' } = {}) {
+  function button(act, label, { key = '', cls = '', disabled = false, title = '', fieldUnit } = {}) {
     return '<button type="button" class="tf-btn ' + cls + '" data-tfon="' + act + '" data-key="' + html(key) + '"' +
+      (fieldUnit ? ' data-battle-card="' + html(key) + '" data-battle-unit="' + html(fieldUnit.id) +
+        '" data-battle-seat="' + fieldUnit.seat + '"' : '') +
       (disabled ? ' disabled' : '') + (title ? ' title="' + html(title) + '"' : '') + '>' + label + '</button>';
   }
   const img = (id, extra = '') => '<img data-tf-art="' + html(id) + '" class="tf-art ' + extra + '" alt="" draggable="false">';
@@ -122,6 +126,7 @@
     profileOff?.(); listOff?.(); roomOff?.();
     profileOff = listOff = roomOff = null;
     clearInterval(refreshTimer);
+    clearTimeout(lastTurnTimer);
   }
   function close() {
     session++;
@@ -194,8 +199,10 @@
   function watchRoom(id) {
     if (!SDK) return;
     roomOff?.();
-    page = 'room'; roomId = id; room = battle = selected = panel = null; fxLanes.clear();
-    draftIndex = null; garrisonMask = 0; notice = ''; retryPayload = null; lastFx = -1; waitRevision = 0; roomFailure = false;
+    page = 'room'; roomId = id; room = battle = selected = panel = null;
+    presentationKey = ''; battlePresentation = null; battleBeats = []; lastTurnUntil = 0;
+    clearTimeout(lastTurnTimer);
+    draftIndex = null; garrisonMask = 0; notice = ''; retryPayload = null; waitRevision = 0; roomFailure = false;
     const token = session;
     roomOff = SDK.watchRoom(id, (data, metadata) => {
       if (token !== session || id !== roomId || page !== 'room') return;
@@ -211,15 +218,15 @@
       if (room.revision >= waitRevision) waitRevision = 0;
       if (!battle?.hand?.some(c => c.u === selected)) selected = null;
       if (previousView?.campaign?.battle !== battle?.campaign?.battle) {
-        lastFx = -1; fxLanes.clear(); selected = null; panel = null;
+        selected = null; panel = null;
       }
       if (previousView?.phase !== battle?.phase || battle?.campaign?.pick) draftIndex = null;
       const promptKey = v => v?.prompt?.kind === 'garrison' ?
         JSON.stringify([v.campaign?.battle, v.round, v.prompt.message, v.prompt.options.map(o => o.u)]) : null;
       if (promptKey(previousView) !== promptKey(battle)) garrisonMask = 0;
       if (previous && previous.status !== room.status && panel?.kind === 'confirm') panel = null;
+      if (battle) syncBattlePresentation(previousView);
       draw();
-      if (battle) animateEvents(battle.events || []);
     }, e => {
       if (token !== session || id !== roomId || page !== 'room') return;
       roomFailure = true; notice = errorText(e); draw();
@@ -361,12 +368,13 @@
       '</div><small>First to ' + html(c.target) + '</small></div>';
   }
   function artWindow(id) { return '<span class="tf-art-window">' + img(id) + '</span>'; }
-  function unitSlot(unit, ordered = false) {
+  function unitSlot(unit, ordered = false, seat) {
     if (!unit.id) return '<span class="tf-hidden" role="img" aria-label="Hidden enemy order" title="Hidden enemy order">✦</span>';
     const name = cardName(unit.id);
     return button('inspect', artWindow(unit.id) + '<b>' + (ordered ? '◷' : html(unit.power)) +
       '</b><span class="tf-sr">' + html(name) + '</span>', {key:unit.id,cls:'tf-unit' + (ordered ? ' tf-order' : ''),
-      title:name + (ordered ? ' · order queued' : ' · ' + unit.power + ' power')});
+      title:name + (ordered ? ' · order queued' : ' · ' + unit.power + ' power'),
+      fieldUnit:ordered ? undefined : {id:unit.u,seat}});
   }
   function forces(side, index, mine) {
     const own = side === mine;
@@ -374,7 +382,7 @@
     const orders = (own ? battle.queued : battle.enemyOrders).filter(u => u.lane === index);
     return '<div class="tf-forces ' + (own ? 'friendly' : 'hostile') + '" aria-label="' +
       (own ? 'Your forces' : 'Enemy forces') + ' at ' + fronts[index] + '" data-tf-scroll="forces-' + side + '-' + index + '">' +
-      units.map(u => unitSlot(u)).join('') + orders.map(u => unitSlot(u,true)).join('') + '</div>';
+      units.map(u => unitSlot(u,false,side)).join('') + orders.map(u => unitSlot(u,true)).join('') + '</div>';
   }
   function lane(index, mine, theirs, selectedUnit, canPlan) {
     const v = battle;
@@ -387,10 +395,11 @@
     const destination = !selectedUnit || !canPlan ? '' : button('place', legal ? 'Deploy here' : blocked ? 'Suppressed' : 'Unavailable',
       {key:index,cls:'tf-place',disabled:!legal || unavailable(),title:'Deploy ' + cardName(selectedUnit.id) + ' to ' + fronts[index]});
     return '<section class="tf-front ' + advantage + (legal ? ' target' : '') + '" data-tf-lane="' + index +
+      '" data-battle-control="' + (advantage === 'neutral' ? 'contested' : advantage) +
       '" style="--tf-terrain:var(--tf-' + terrain[index] + ')" aria-label="' + fronts[index] + '">' +
       '<button type="button" data-tfon="front" data-key="' + index + '" class="tf-lane-header" title="Inspect ' + fronts[index] + '">' +
       '<span class="tf-lane-name">' + fronts[index] + '</span><span class="tf-control ' + advantage +
-      '"><i aria-hidden="true"></i>' + state + '</span></button>' + forces(theirs,index,mine) +
+      '">' + state + '</span></button>' + forces(theirs,index,mine) +
       '<div class="tf-front-score" aria-label="Your power ' + html(own) + ', enemy power ' + html(foe) + '">' +
       '<strong class="friendly" title="Your power">' + html(own) + '</strong><i aria-hidden="true">/</i>' +
       '<strong class="hostile" title="Enemy power">' + html(foe) + '</strong></div>' +
@@ -498,7 +507,8 @@
       : room.players[winner].name + ' takes this battle. Both commanders return to the draft.';
     const paper = FrontierGazette.edition({
       region: campaignRegion(), outcome, final, surrender, summary, figures, issue: 'Battle ' + c.battle,
-      fronts: surrender ? [] : fronts.map((name,lane) => [name, battle.totals[me][lane], battle.totals[opponent][lane]])
+      fronts: surrender ? [] : fronts.map((name,lane) => [name, battle.totals[me][lane], battle.totals[opponent][lane]]),
+      battlePanel: surrender ? '' : FrontierBattleEffects.gazette(battlePresentation, battleFrame(), fronts, battleArt, outcome)
     });
     const actions = final ? button('field-info','Battle record') + button('lobby','Return to lobby',{cls:'tf-primary'})
       : button('read-edition','Choose a reinforcement',{cls:'tf-primary'});
@@ -519,6 +529,9 @@
     if (!room) return '<div class="tf-wait tf-panel"><h2>' + (roomFailure ? 'Match unavailable' : 'Loading match…') + '</h2>' + button('lobby','Return to lobby') + '</div>';
     if (room.status === 'open') return waitingRoom();
     if (room.status === 'cancelled') return '<section class="tf-panel tf-wait"><h2>Room closed</h2>' + button('lobby','Return to lobby') + '</section>';
+    if (battle && Date.now()<lastTurnUntil && battle.reason!=='resign') {
+      return '<div class="tf-arena" data-tf-scroll="battle">' + board() + '</div>';
+    }
     if (battle?.campaign) {
       if (room.status === 'finished' && room.result) return campaignPaper(true);
       if (room.status === 'playing' && battle.phase === 'reward' && !battle.campaign.pick && readEdition !== editionKey())
@@ -602,7 +615,7 @@
       '<div class="tf-sr" aria-live="polite">' + html(busy ? 'Sending order' : waitRevision ? 'Synchronizing match' : '') + '</div>';
     for (const image of root.querySelectorAll('[data-tf-art]')) {
       const id = image.dataset.tfArt;
-      const art = A[id] || A[id === 'bunker' ? 'outpost' : id === 'shockmortar' ? 'mortar' : id];
+      const art = battleArt(id);
       if (art) image.src = art;
     }
     for (const item of root.querySelectorAll('[data-tf-scroll]')) {
@@ -615,28 +628,44 @@
       target.focus({preventScroll:true});
       if (focus.input && target.type === 'text' && focus.start !== null) target.setSelectionRange(focus.start,focus.end);
     } else if (panel) root.querySelector('.tf-dialog button')?.focus({preventScroll:true});
-    for (const [l, burst] of fxLanes) {
-      if (burst.until > Date.now()) root.querySelector('[data-tf-lane="' + l + '"]')?.classList.add(burst.cls);
-      else fxLanes.delete(l);
-    }
+    if (battlePresentation) FrontierBattleEffects.paint(root,battlePresentation,battleBeats,
+      {selector:'[data-tf-lane]',enabled:fx && !matchMedia('(prefers-reduced-motion: reduce)').matches,art:battleArt});
   }
-  const fxLanes = new Map();
-  function animateEvents(events) {
-    const end = events.reduce((v,e) => Math.max(v,e.seq), 0);
-    const newEvents = lastFx < 0 ? [] : events.filter(e => e.seq > lastFx);
-    lastFx = Math.max(lastFx,end);
-    if (typeof fx !== 'undefined' && !fx || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const blasts = new Set(['destroy','blast','suppress']);
-    for (const e of newEvents) {
-      if (!Number.isInteger(e.lane) || e.lane < 0 || e.lane > 2 || e.kind === 'draw') continue;
-      const l = root?.querySelector('[data-tf-lane="' + e.lane + '"]');
-      if (!l) continue;
-      const previous = fxLanes.get(e.lane);
-      const cls = blasts.has(e.kind) || previous?.cls === 'tf-blast' && previous.until > Date.now() ? 'tf-blast' : 'tf-reveal';
-      l.classList.remove('tf-reveal','tf-blast'); void l.offsetWidth; l.classList.add(cls);
-      fxLanes.set(e.lane,{cls,until:Date.now()+660});
+  function battleFrame(round = battle.round) {
+    return {mine:room.seat,round,board:battle.board,totals:battle.totals};
+  }
+  function syncBattlePresentation(previous) {
+    const key = roomId + '/' + room.seat + '/' + (battle.campaign?.battle ?? 0);
+    const historical = key !== presentationKey || viewFromCache;
+    if (key !== presentationKey) {
+      presentationKey = key;
+      battlePresentation = FrontierBattleEffects.load(key);
+      battleBeats = [];
     }
-    if (newEvents.some(e => e.kind === 'reveal' || blasts.has(e.kind))) soundCue('reveal');
+    const latest = (battle.events || []).filter(event=>event.seq>battlePresentation.seq);
+    // A destructive reveal can emit an announcement and then its actual targets.
+    const resolved = latest.flatMap((event,index)=>{
+      if (event.kind==='blast' && latest[index+1]?.kind==='destroy' && latest[index+1].lane===event.lane) return [];
+      if (event.kind!=='destroy') return [event];
+      const before = previous?.board[event.seat]?.[event.lane] || [];
+      const remaining = battle.board[event.seat]?.[event.lane] || [];
+      const slot = before.findIndex(unit=>unit.id===event.card && !remaining.some(current=>current.u===unit.u));
+      const source = latest.slice(0,index).reverse().find(entry=>entry.lane===event.lane && ['blast','reveal'].includes(entry.kind));
+      return [{...event,slot,source:source?.card}];
+    });
+    const round = previous && !historical ? previous.round : battle.round;
+    const fresh = FrontierBattleEffects.absorb(battlePresentation,resolved,battleFrame(round),
+      {historical,checkControl:battle.phase!=='resolve'});
+    const now = Date.now();
+    battleBeats = [...battleBeats.filter(beat=>beat.expires>now),...fresh];
+    if (fresh.length && previous?.phase!==battle.phase && ['reward','finished'].includes(battle.phase) &&
+        fx && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      lastTurnUntil = Math.max(...fresh.map(beat=>beat.expires));
+      clearTimeout(lastTurnTimer);
+      lastTurnTimer = setTimeout(draw,lastTurnUntil-now);
+    }
+    if (latest.length || fresh.length || battle.phase!==previous?.phase) FrontierBattleEffects.save(key,battlePresentation);
+    if (fresh.some(beat=>['enter','strike','barrage'].includes(beat.type))) soundCue('reveal');
   }
   function openPanel(kind,key) {
     if (!panel) focusAfterDialog = {act:document.activeElement?.dataset.tfon,key:document.activeElement?.dataset.key};
