@@ -81,14 +81,14 @@
     ["sherman", "Sherman", "A", 6, 4, "When revealed, Destroy an enemy Ground Unit here with 3 or more Power."],
     ["cruiser", "Cruiser", "A", 4, 2, "When revealed, Draw 3 cards."],
     ["sweeper", "Sweeper", "A", 4, 2, "When revealed, The enemy discards 2 cards."],
-    ["bunker", "Field Bunker", "A", 3, 2, "When revealed, you may remove a friendly Ground Unit here and add its current Power to this Bunker."],
+    ["bunker", "Field Bunker", "A", 3, 2, "When revealed, choose any number of friendly Ground Units here. Remove them and add their combined current Power to this Bunker."],
     ["shockmortar", "Mortar Shock Troop", "G", 3, 2, "When revealed, the enemy cannot deploy units here next turn."]
   ];
   const CARDS = Object.fromEntries(rows.map(([id, n, t, c, p, a]) => [id, {id, n, t, c, p, a}]));
   const DECKS = [
     {
       id: "vanguard", name: "Vanguard Infantry",
-      description: "Build a ground formation around Drill Sergeant and General. Field Bunker turns the strength of a single unit into a fortified position.",
+      description: "Build a ground formation around Drill Sergeant and General. Garrison Field Bunker with the troops you choose.",
       cards: "infantry infantry officer rifle medic machine drill commander rifle escort artillery anti footman reinforce bunker truck".split(' ')
     },
     {

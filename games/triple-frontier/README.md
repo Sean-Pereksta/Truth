@@ -1,6 +1,6 @@
 # Triple Frontier
 
-A three-front tactical card game by **Jay Johnson**. Take a deck through the fifteen-operation single-player campaign, or challenge another commander in a seven-turn online match.
+A three-front tactical card game by **Jay Johnson**. Take a deck through the fifteen-operation solo campaign, play a single online Duel, or race another commander to five battle wins in multiplayer Campaign.
 
 [Play Triple Frontier](https://sean-pereksta.github.io/Truth/games/triple-frontier/) · [Cat’N Mice lobby](https://catnmice.com/lobby/lobby.html)
 
@@ -8,9 +8,11 @@ A three-front tactical card game by **Jay Johnson**. Take a deck through the fif
 
 Select a card, then a front to deploy it. You can undo an order before locking it in. Tap a front to inspect its units. The settings menu includes fullscreen and audio controls. Solo progress is saved in the current browser.
 
-In multiplayer, select one of six premade decks and create a room or join an open table. A room code lets a friend find the same match. Returning with the same browser profile restores your seat and Elo record.
+In multiplayer, select one of six premade decks. Choose **Duel** or **Campaign** when creating a room. A friend can join the open room or enter its code. Returning with the same browser profile restores your seat, your deck and your Elo record.
 
-The 78-card collection includes Field Bunker, which can absorb the power of a friendly ground unit at its front, and Mortar Shock Troop, which prevents opposing deployments there for the next turn.
+Each multiplayer Campaign battle lasts seven turns. Win five battles to win the series. After each battle that leaves the series open, each player picks one of three different cards to add to their own deck. Both decks are reshuffled for the next battle. A draw gives each player a draft pick and adds no win. Elo is awarded once for the series. Surrendering concedes the whole series.
+
+The 78-card collection includes Field Bunker, which lets you select any number of friendly ground troops at its front and absorb their combined power, and Mortar Shock Troop, which prevents opposing deployments there for the next turn.
 
 ## Ranked matches
 

@@ -1,4 +1,4 @@
-/* Ranked multiplayer for Triple Frontier. Loaded after the offline campaign. */
+/* Ranked multiplayer for Triple Frontier. Loaded after the solo game. */
 (() => {
   'use strict';
 
@@ -33,6 +33,11 @@
   let profile = null, rooms = [], room = null, battle = null, roomId = '';
   let name = stored('name', 'Commander'), serverName = '', codeInput = '';
   let deckId = stored('deck'), selected = null, panel = null, notice = '';
+  let hostMode = 'duel', draftIndex = null, garrisonMask = 0;
+  const modeLabel = mode => mode === 'campaign' ? 'Campaign' : 'Duel';
+  const modeHelp = mode => mode === 'campaign'
+    ? 'Win five battles to take the campaign. Between battles, both commanders choose one of three cards to add to their deck.'
+    : 'Play one seven-turn battle. Control two of the three fronts to win.';
   let connecting = false, live = false, busy = false, retryPayload = null, waitRevision = 0;
   let profileOff, listOff, roomOff, refreshTimer, lastFx = -1, profileLoaded = false;
   let connectionFailure = false, listFailure = false, roomFailure = false;
@@ -112,7 +117,10 @@
     root = document.createElement('div');
     root.className = 'tf-online';
     root.tabIndex = -1;
-    for (const id of terrain) root.style.setProperty('--tf-' + id, 'url("' + new URL(A[id], document.baseURI).href + '")');
+    for (const id of terrain) {
+      const art = new URL('./assets/fronts/' + id + '.webp', document.baseURI);
+      root.style.setProperty('--tf-' + id, 'url("' + art.href + '")');
+    }
     host.replaceChildren(root);
     document.body.classList.add('tf-online-open');
     if (!deck(deckId)) deckId = decks()[0].id;
@@ -166,7 +174,7 @@
     if (!SDK) return;
     roomOff?.();
     page = 'room'; roomId = id; room = battle = selected = panel = null; fxLanes.clear();
-    notice = ''; retryPayload = null; lastFx = -1; waitRevision = 0; roomFailure = false;
+    draftIndex = null; garrisonMask = 0; notice = ''; retryPayload = null; lastFx = -1; waitRevision = 0; roomFailure = false;
     const token = session;
     roomOff = SDK.watchRoom(id, (data, metadata) => {
       if (token !== session || id !== roomId || page !== 'room') return;
@@ -175,12 +183,19 @@
         if (!viewFromCache) { roomFailure = true; notice = 'This match is unavailable for the current commander.'; }
         draw(); return;
       }
-      const previous = room;
+      const previous = room, previousView = battle;
       room = data; roomFailure = false;
       try { battle = room.viewJson ? JSON.parse(room.viewJson) : null; }
       catch { battle = null; roomFailure = true; notice = 'Unable to read this battle. Reconnect to load the latest turn.'; }
       if (room.revision >= waitRevision) waitRevision = 0;
-      if (!battle?.hand.some(c => c.u === selected)) selected = null;
+      if (!battle?.hand?.some(c => c.u === selected)) selected = null;
+      if (previousView?.campaign?.battle !== battle?.campaign?.battle) {
+        lastFx = -1; fxLanes.clear(); selected = null; panel = null;
+      }
+      if (previousView?.phase !== battle?.phase || battle?.campaign?.pick) draftIndex = null;
+      const promptKey = v => v?.prompt?.kind === 'garrison' ?
+        JSON.stringify([v.campaign?.battle, v.round, v.prompt.message, v.prompt.options.map(o => o.u)]) : null;
+      if (promptKey(previousView) !== promptKey(battle)) garrisonMask = 0;
       if (previous && previous.status !== room.status && panel?.kind === 'confirm') panel = null;
       draw();
       if (battle) animateEvents(battle.events || []);
@@ -216,7 +231,7 @@
     } catch (e) {
       if (token !== session) return;
       notice = errorText(e);
-      if (['network-request-failed', 'deadline-exceeded', 'unavailable', 'internal'].includes(stripCode(e)) || e instanceof TypeError)
+      if (['network-request-failed', 'deadline-exceeded', 'unavailable', 'internal', 'campaign-history-permission'].includes(stripCode(e)) || e instanceof TypeError)
         retryPayload = packet;
     } finally {
       if (token === session) { busy = false; draw(); }
@@ -231,7 +246,10 @@
     if (op === 'join') {
       payload.roomId = roomCode(id);
       if (!/^[A-HJ-NP-Z2-9]{7}$/.test(payload.roomId)) { notice = 'Enter the seven-character room code.'; draw(); return; }
-    } else if (serverName.trim()) payload.roomName = serverName.trim();
+    } else {
+      payload.mode = hostMode;
+      if (serverName.trim()) payload.roomName = serverName.trim().slice(0, hostMode === 'campaign' ? 29 : 40);
+    }
     send(payload);
   }
   function act(action) {
@@ -279,15 +297,17 @@
       deckPicker() + '<div class="tf-lobby-grid"><section class="tf-panel"><div class="tf-section-title"><h2>Open rooms</h2>' +
       '<span class="tf-count">' + available.length + '</span></div><div class="tf-room-list">' +
       (available.map(r => '<div class="tf-room-row"><div><b>' + html(r.roomName) + '</b><small>' +
-        html(r.hostName) + ' · ' + html(r.hostRank) + ' · 1/2</small></div>' +
+        modeLabel(r.mode) + ' · ' + html(r.hostName) + ' · ' + html(r.hostRank) + ' · 1/2</small></div>' +
         button('join', 'Join', {key:r.roomId, disabled:paused || !!active}) + '</div>').join('') ||
         muted(live && !listFailure ? 'No open rooms. Create one to host the next match.' :
           (connecting ? 'Checking for open rooms…' : 'Room list unavailable.'))) +
       '</div><form class="tf-form" data-tf-form="join"><label>Room code<input data-tf-input="code" value="' + html(codeInput) +
       '" maxlength="7" placeholder="7-character code" autocapitalize="characters" spellcheck="false"></label>' +
       '<button type="submit" class="tf-btn"' + (paused || active ? ' disabled' : '') + '>Join by code</button></form></section>' +
-      '<section class="tf-panel"><h2>Host a match</h2>' + muted('Both commanders plan in secret. Control two of the three fronts after seven turns to win.') +
-      '<form class="tf-form" data-tf-form="create"><label>Room name<input maxlength="40" data-tf-input="server" value="' +
+      '<section class="tf-panel"><h2>Host a match</h2>' + '<div class="tf-modes" role="group" aria-label="Match format">' +
+      ['duel','campaign'].map(mode => '<button type="button" class="tf-btn" data-tfon="mode" data-key="' + mode +
+        '" aria-pressed="' + (mode === hostMode) + '">' + modeLabel(mode) + '</button>').join('') + '</div>' + muted(modeHelp(hostMode)) +
+      '<form class="tf-form" data-tf-form="create"><label>Room name<input maxlength="' + (hostMode === 'campaign' ? 29 : 40) + '" data-tf-input="server" value="' +
       html(serverName) + '" placeholder="Your command room"></label><button type="submit" class="tf-btn tf-primary"' +
       (paused || active ? ' disabled' : '') + '>Create room</button></form></section></div>' +
       (profile?.lastRoom && !active ? button('resume','View last match',{key:profile.lastRoom}) : '') +
@@ -295,92 +315,160 @@
   }
   function waitingRoom() {
     const p = room.players[0];
-    return '<section class="tf-wait tf-panel"><small class="tf-kicker">RANKED MULTIPLAYER</small><h2>Waiting for a challenger</h2>' +
+    return '<section class="tf-wait tf-panel"><small class="tf-kicker">RANKED ' + modeLabel(room.mode).toUpperCase() + '</small><h2>Waiting for a challenger</h2>' +
       '<p>' + html(p.name) + ' · ' + html(deckTitle(p.deckId)) + '</p><div class="tf-code" aria-label="Room code">' + html(roomId) +
       '</div><div class="tf-buttons">' + button('copy','Copy room code') + button('lobby','Browse lobby') + '</div>' +
-      muted('A second commander can join from the room list or enter this code. The battle starts when they join.') +
+      muted(modeHelp(room.mode)) + muted('A second commander can join from the room list or enter this code. The battle starts when they join.') +
       button('confirm','Cancel room',{key:'cancel',cls:'tf-subtle',disabled: unavailable()}) + '</section>';
   }
   function linePlayer(p, me) {
-    return '<span class="tf-player ' + (me ? 'friendly' : 'hostile') + '"><strong>' + html(p?.name) + '</strong>' +
-      (me ? ' <small>(you)</small>' : '') + '<small>' + html(deckTitle(p?.deckId)) + '</small></span>';
+    return '<div class="tf-player ' + (me ? 'friendly' : 'hostile') + '">' +
+      '<small>' + (me ? 'Your forces' : 'Opponent') + '</small><strong>' + html(p?.name) + '</strong></div>';
   }
-  function unitSlot(unit) {
-    return button('inspect', img(unit.id) + '<b>' + html(unit.power) + '</b>', {
-      key:unit.id, cls:'tf-unit', title:cardName(unit.id) + ' · ' + unit.power + ' power'
-    });
+  function seriesBar() {
+    const c = battle.campaign;
+    if (!c) return '';
+    const scores = [room.seat, 1 - room.seat].map((s,i) =>
+      '<span class="tf-series-side ' + (i ? 'hostile' : 'friendly') + '"><b data-tf-wins="' + s + '">' +
+        html(c.wins[s]) + '</b> ' + (i ? 'opponent' : 'you') + ' <small>· <span data-tf-deck-size="' + s + '">' +
+        html(c.deckSizes[s]) + '</span> cards</small></span>');
+    return '<div class="tf-series" data-tf-series data-tf-battle="' + html(c.battle) +
+      '" aria-label="Campaign score"><strong>Campaign <span>· Battle ' + html(c.battle) +
+      '</span></strong><div>' + scores.join('<span class="tf-versus">/</span>') +
+      '</div><small>First to ' + html(c.target) + '</small></div>';
+  }
+  function artWindow(id) { return '<span class="tf-art-window">' + img(id) + '</span>'; }
+  function unitSlot(unit, ordered = false) {
+    if (!unit.id) return '<span class="tf-hidden" role="img" aria-label="Hidden enemy order" title="Hidden enemy order">✦</span>';
+    const name = cardName(unit.id);
+    return button('inspect', artWindow(unit.id) + '<b>' + (ordered ? '◷' : html(unit.power)) +
+      '</b><span class="tf-sr">' + html(name) + '</span>', {key:unit.id,cls:'tf-unit' + (ordered ? ' tf-order' : ''),
+      title:name + (ordered ? ' · order queued' : ' · ' + unit.power + ' power')});
+  }
+  function forces(side, index, mine) {
+    const own = side === mine;
+    const units = battle.board[side][index];
+    const orders = (own ? battle.queued : battle.enemyOrders).filter(u => u.lane === index);
+    return '<div class="tf-forces ' + (own ? 'friendly' : 'hostile') + '" aria-label="' +
+      (own ? 'Your forces' : 'Enemy forces') + ' at ' + fronts[index] + '" data-tf-scroll="forces-' + side + '-' + index + '">' +
+      units.map(u => unitSlot(u)).join('') + orders.map(u => unitSlot(u,true)).join('') + '</div>';
   }
   function lane(index, mine, theirs, selectedUnit, canPlan) {
     const v = battle;
-    const placed = v.queued.filter(u => u.lane === index);
-    const scouted = v.enemyOrders.filter(u => u.lane === index);
-    const own = v.board[mine][index], enemy = v.board[theirs][index];
-    const isBlocked = v.blocked[mine][index] === v.round;
+    const blocked = v.blocked[mine][index] === v.round;
     const legal = canPlan && selectedUnit?.legalLanes.includes(index);
-    const power = v.totals[mine][index], foe = v.totals[theirs][index];
-    const state = power === foe ? 'Contested' : power > foe ? 'Yours' : 'Enemy';
-    const order = (id, hidden) => hidden ? '<span class="tf-hidden" aria-label="Hidden enemy order">✦</span>' :
-      button('inspect', img(id) + '<i>◷</i>', {key:id, cls:'tf-unit tf-order', title:cardName(id) + ' · ordered'});
-    const fill = n => '<span class="tf-empty" aria-hidden="true"></span>'.repeat(Math.max(0, 5 - n));
-    const modifier = v.mods?.[index]?.n;
-    return '<section class="tf-front' + (legal ? ' target' : '') + '" data-tf-lane="' + index + '"><button type="button" data-tfon="front" data-key="' + index +
-      '" title="Inspect ' + fronts[index] + '" class="tf-lane-header"' +
-      ' style="--tf-terrain:var(--tf-' + terrain[index] + ')"><small>FRONT ' + (index + 1) + '</small><h3>' + fronts[index] +
-      '</h3><span class="tf-control ' + (power === foe ? '' : power > foe ? 'friendly' : 'hostile') + '">' + state + '</span><i aria-hidden="true">⌕</i></button>' +
-      '<div class="tf-line hostile"><span title="Enemy power">▼ ' + html(foe) + '</span><div>' + enemy.map(unitSlot).join('') +
-      scouted.map(o => order(o.id, !o.id)).join('') + fill(enemy.length + scouted.length) + '</div></div>' +
-      '<div class="tf-line friendly"><span title="Your power">▲ ' + html(power) + '</span><div>' + own.map(unitSlot).join('') +
-      placed.map(o => order(o.id,false)).join('') + fill(own.length + placed.length) + '</div></div>' +
-      (modifier ? '<small class="tf-mod">' + html(modifier) + '</small>' : '') +
-      button('place', isBlocked ? 'Suppressed' : legal ? 'Place here' : selectedUnit ? 'Unavailable' : 'Select a card', {
-        key:index, cls:'tf-place', disabled:!legal || unavailable()
-      }) + '</section>';
+    const own = v.totals[mine][index], foe = v.totals[theirs][index];
+    const advantage = own > foe ? 'friendly' : own < foe ? 'hostile' : 'neutral';
+    const state = own > foe ? 'You lead' : own < foe ? 'Enemy leads' : own ? 'Contested' : 'Unclaimed';
+    const mod = v.mods?.[index]?.n;
+    const destination = !selectedUnit || !canPlan ? '' : button('place', legal ? 'Deploy here' : blocked ? 'Suppressed' : 'Unavailable',
+      {key:index,cls:'tf-place',disabled:!legal || unavailable(),title:'Deploy ' + cardName(selectedUnit.id) + ' to ' + fronts[index]});
+    return '<section class="tf-front ' + advantage + (legal ? ' target' : '') + '" data-tf-lane="' + index +
+      '" style="--tf-terrain:var(--tf-' + terrain[index] + ')" aria-label="' + fronts[index] + '">' +
+      '<button type="button" data-tfon="front" data-key="' + index + '" class="tf-lane-header" title="Inspect ' + fronts[index] + '">' +
+      '<span class="tf-lane-name">' + fronts[index] + '</span><span class="tf-control ' + advantage +
+      '"><i aria-hidden="true"></i>' + state + '</span></button>' + forces(theirs,index,mine) +
+      '<div class="tf-front-score" aria-label="Your power ' + html(own) + ', enemy power ' + html(foe) + '">' +
+      '<strong class="friendly" title="Your power">' + html(own) + '</strong><i aria-hidden="true">/</i>' +
+      '<strong class="hostile" title="Enemy power">' + html(foe) + '</strong></div>' +
+      forces(mine,index,mine) + ((mod || blocked || destination) ? '<div class="tf-lane-foot">' +
+      (blocked && !destination ? '<small>Suppressed</small>' : '') + (mod ? '<small>' + html(mod) + '</small>' : '') +
+      destination + '</div>' : '') + '</section>';
+  }
+  function cardStats(d) {
+    return '<span class="tf-card-stats"><span title="Supply cost"><i aria-hidden="true">◆</i> ' +
+      html(d.c) + '<span class="tf-sr"> supply</span></span><span title="Power"><i aria-hidden="true">✦</i> ' +
+      html(d.p) + '<span class="tf-sr"> power</span></span></span>';
   }
   function hand(canPlan) {
     const v = battle, current = v.hand.find(c => c.u === selected);
     const shortfall = current ? cards()[current.id].c - (v.supply - v.spent) : 0;
-    const hint = !current ? 'Tap a card to inspect or deploy' : shortfall > 0 ? 'Needs ' + shortfall + ' more supply' :
-      !current.legalLanes.length ? 'No eligible fronts' : 'Tap a highlighted front';
+    const hint = current ? shortfall > 0 ? 'Needs ' + shortfall + ' more supply' :
+      !current.legalLanes.length ? 'No eligible fronts' : 'Choose a highlighted front' :
+      canPlan ? 'Select a card to deploy' : 'Tap a card for details';
     return '<section class="tf-handarea"><div class="tf-section-title"><h2>Your hand <small>' + v.hand.length +
-      '</small></h2><p>' + html(hint) + (current ? ' · ' + button('inspect','Details',{key:current.id,cls:'tf-text'}) : '') +
-      '</p></div><div class="tf-hand" data-tf-scroll="hand">' + (v.hand.map(c => {
+      '</small></h2><div class="tf-hand-hint">' + html(hint) + (current ? button('inspect','Details',{key:current.id,cls:'tf-text'}) : '') +
+      '</div></div><div class="tf-hand" data-tf-scroll="hand">' + (v.hand.map(c => {
         const d = cards()[c.id];
         return '<button type="button" data-tfon="select" data-key="' + c.u + '" class="tf-hand-card' +
           (c.u === selected ? ' chosen' : '') + (canPlan && !c.legalLanes.length ? ' unfunded' : '') +
           '" aria-pressed="' + (c.u === selected) + '" aria-label="' + html(d.n + ', ' + d.c + ' supply, ' + d.p + ' power') + '">' +
-          img(c.id) + '<span><b>' + html(d.n) + '</b><small>' + html(d.c) + ' supply · ' + html(d.p) + ' power</small></span></button>';
+          artWindow(c.id) + '<span class="tf-card-title">' + html(d.n) + '</span>' + cardStats(d) + '</button>';
       }).join('') || muted('Your hand is empty.')) + '</div></section>';
+  }
+  function garrisonPrompt(p) {
+    const chosen = p.options.filter((o,i) => garrisonMask & (1 << i));
+    const sum = chosen.reduce((power,o) => power + o.power, 0);
+    return '<section class="tf-prompt tf-garrison" aria-label="Garrison the Bunker">' +
+      '<div class="tf-section-title"><div><h2>Garrison the Bunker</h2><p>Choose any number of ground troops at this front.</p></div></div>' +
+      '<div class="tf-garrison-options">' + p.options.map((o,i) =>
+        '<button type="button" class="tf-btn tf-troop-choice" data-tfon="bunker-troop" data-key="' + i +
+        '" aria-pressed="' + Boolean(garrisonMask & (1 << i)) + '"' + (unavailable() ? ' disabled' : '') + '>' +
+        artWindow(o.id) + '<span><b>' + html(cardName(o.id)) + '</b><small>Unit ' + html(o.u) + ' · ' + html(o.power) +
+        ' power</small></span><i aria-hidden="true">' + (garrisonMask & (1 << i) ? '✓' : '+') + '</i></button>').join('') + '</div>' +
+      '<div class="tf-garrison-actions"><div class="tf-buttons">' + button('bunker-all','Select all',{cls:'tf-text',disabled:unavailable()}) +
+      button('bunker-clear','Clear',{cls:'tf-text',disabled:!garrisonMask || unavailable()}) + '</div>' +
+      '<strong aria-live="polite">' + chosen.length + ' selected · ' + (sum >= 0 ? '+' : '') + html(sum) + ' power</strong>' +
+      button('bunker-confirm',chosen.length ? 'Garrison ' + chosen.length + (chosen.length === 1 ? ' troop' : ' troops') : 'Keep all troops',
+        {cls:'tf-primary',disabled:unavailable()}) + '</div></section>';
   }
   function promptPanel() {
     const p = battle.prompt;
     if (!p) return '';
-    return '<section class="tf-prompt" aria-label="Choose a card effect"><strong>' + icon('✦',p.message) + '</strong><div>' +
-      p.options.map((o,i) => button('choose', (o.id ? img(o.id) : '') + html(o.label), {key:i,disabled:unavailable()})).join('') +
-      (p.skip ? button('choose','Skip',{key:-1, disabled:unavailable()}) : '') + '</div></section>';
+    if (p.kind === 'garrison') return garrisonPrompt(p);
+    return '<section class="tf-prompt" aria-label="Choose a card effect"><strong>' + icon('✦',p.message) + '</strong><div class="tf-effect-options">' +
+      p.options.map((o,i) => button('choose',(o.id ? artWindow(o.id) : '') + html(o.label),{key:i,disabled:unavailable()})).join('') +
+      (p.skip ? button('choose','Skip',{key:-1,disabled:unavailable()}) : '') + '</div></section>';
   }
   function board() {
     const v = battle, mine = room.seat, theirs = 1 - mine;
     const canPlan = v.phase === 'plan' && !v.committed[mine] && room.status === 'playing';
     const sel = v.hand.find(c => c.u === selected);
-    const message = room.awaitingAgreement ? 'Final score ready · waiting for both confirmations' : v.phase === 'finished' || room.status === 'finished' ? 'Battle complete' :
-      v.prompt ? 'Choose your effect' : v.waitingChoiceSeat === theirs ? 'Opponent choosing an effect' :
+    const message = room.awaitingAgreement ? 'Waiting for score confirmation' : v.phase === 'finished' || room.status === 'finished' ?
+      'Battle complete' : v.prompt ? 'Choose your effect' : v.waitingChoiceSeat === theirs ? 'Opponent choosing an effect' :
       v.committed[mine] ? 'Orders locked · waiting for opponent' : v.committed[theirs] ? 'Opponent ready · plan your orders' : 'Plan your orders';
-    return '<div class="tf-battle"><div class="tf-matchbar">' + linePlayer(room.players[mine],true) +
-      '<div class="tf-round"><small>TURN</small><b>' + html(v.round) + ' / 7</b></div>' + linePlayer(room.players[theirs],false) + '</div>' +
-      '<div class="tf-orders"><div><b>' + icon('▧', Math.max(0,v.supply - v.spent) + ' supply') +
-      '</b><small>' + html(message) + '</small></div><div class="tf-buttons">' +
+    return '<div class="tf-battle">' + seriesBar() + '<div class="tf-matchbar">' + linePlayer(room.players[mine],true) +
+      '<div class="tf-round"><small>Turn</small> <b>' + html(v.round) + ' / 7</b></div>' + linePlayer(room.players[theirs],false) + '</div>' +
+      '<div class="tf-orders"><div><strong>' + icon('◆', Math.max(0,v.supply - v.spent) + ' supply') +
+      '</strong><small>' + html(message) + '</small></div><div class="tf-buttons">' +
       button('undo','Undo',{disabled:!canPlan || !v.queued.length || unavailable()}) +
       button('commit',v.committed[mine] ? 'Locked' : 'Lock orders',{cls:'tf-primary',disabled:!canPlan || unavailable()}) +
       button('field-info','Intel',{title:'Battle log, discard piles, and match options'}) + '</div></div>' +
-      promptPanel() + '<div class="tf-fronts">' + fronts.map((_, l) => lane(l, mine, theirs, sel, canPlan)).join('') +
+      promptPanel() + '<div class="tf-fronts">' + fronts.map((_,l) => lane(l,mine,theirs,sel,canPlan)).join('') +
       '</div>' + hand(canPlan) + '</div>';
   }
+  function draftScreen() {
+    const c = battle.campaign, me = room.seat;
+    const conclusion = c.lastWinner === -1 ? 'Battle drawn' : c.lastWinner === me ? 'Battle won' : 'Battle lost';
+    const picked = c.pick, chosen = c.offers?.[draftIndex];
+    const options = (c.offers || []).map((id,i) => {
+      const d = cards()[id];
+      return '<button type="button" class="tf-reward-card" data-tfon="reward" data-key="' + i +
+        '" data-card-id="' + html(id) + '" aria-pressed="' + (draftIndex === i) + '"' + (unavailable() ? ' disabled' : '') + '>' +
+        artWindow(id) + '<span class="tf-reward-print"><small>' + html(types[d.t]) + '</small><strong>' + html(d.n) + '</strong>' +
+        cardStats(d) + '<span class="tf-ability">' + html(d.a || 'Adds its power to the front where it is deployed.') + '</span></span></button>';
+    }).join('');
+    return '<div class="tf-draft" data-tf-draft>' + seriesBar() + '<section class="tf-reward-panel"><div class="tf-draft-heading">' +
+      '<small class="tf-kicker">' + html(conclusion) + ' · Battle ' + html(c.battle) + '</small><h2>' +
+      (picked ? 'Reinforcement secured' : 'Choose a reinforcement') + '</h2>' +
+      (picked ? '' : '<p>Add one card to your deck for the rest of the campaign.</p>') + '</div>' +
+      (picked ? '<div class="tf-draft-picked" data-tf-picked="' + html(picked) + '">' + artWindow(picked) +
+        '<div><strong>' + html(cardName(picked)) + '</strong><p>Added to your campaign deck.</p></div></div>' :
+        '<div class="tf-rewards">' + options + '</div>') +
+      '<div class="tf-draft-footer"><p role="status">' + (picked ? c.ready[1-me] ? 'Preparing the next battle…' :
+        'Waiting for your opponent to choose.' : c.ready[1-me] ? 'Your opponent has chosen.' : 'Both commanders are drafting.') +
+      '</p><div class="tf-buttons">' + button('field-info','Intel') + (picked ? '' :
+        button('confirm-reward',chosen ? 'Add ' + html(cardName(chosen)) : 'Add to deck',{cls:'tf-primary',disabled:!chosen || unavailable()})) +
+      '</div></div></section></div>';
+  }
   function result() {
-    const r = room.result, m = room.seat, row = r?.ratings?.[m];
-    const drawMatch = r?.winner == null || r.winner === -1;
-    const title = drawMatch ? 'Stalemate' : r.winner === m ? 'Victory' : 'Defeat';
-    return '<section class="tf-panel tf-results"><div><small class="tf-kicker">AFTER-ACTION REPORT</small><h2>' + title +
-      '</h2>' + (r?.reason === 'forfeit' ? '<p>Match ended by surrender.</p>' : '<p>Seven turns complete.</p>') + '</div>' +
+    const r = room.result, me = room.seat, row = r?.ratings?.[me];
+    const isCampaign = room.mode === 'campaign' || !!battle?.campaign;
+    const tied = r?.winner == null || r.winner === -1;
+    const title = tied ? 'Stalemate' : r.winner === me ? 'Victory' : 'Defeat';
+    return '<section class="tf-panel tf-results"><div><small class="tf-kicker">' + (isCampaign ? 'CAMPAIGN COMPLETE' : 'AFTER-ACTION REPORT') +
+      '</small><h2>' + title + '</h2>' + (r?.reason === 'forfeit' ? '<p>Match ended by surrender.</p>' :
+        isCampaign ? '<p>' + html(room.players[r.winner]?.name || 'The winning commander') + ' won five battles.</p>' : '<p>Seven turns complete.</p>') + '</div>' +
       (row ? '<div class="tf-result-rating">' + rankBadge({...row, elo:row.after}) + '<strong>' + html(row.after) + ' Elo</strong> <span>' +
       (row.delta > 0 ? '+' : '') + html(row.delta) + '</span></div>' : '') + '<div class="tf-buttons">' +
       button('lobby','Return to lobby',{cls:'tf-primary'}) + (battle ? button('field-info','Battle record') : '') + '</div></section>';
@@ -389,8 +477,9 @@
     if (!room) return '<div class="tf-wait tf-panel"><h2>' + (roomFailure ? 'Match unavailable' : 'Loading match…') + '</h2>' + button('lobby','Return to lobby') + '</div>';
     if (room.status === 'open') return waitingRoom();
     if (room.status === 'cancelled') return '<section class="tf-panel tf-wait"><h2>Room closed</h2>' + button('lobby','Return to lobby') + '</section>';
-    return '<div class="tf-arena" data-tf-scroll="battle">' + (room.status === 'finished' ? result() : '') +
-      (battle ? board() : room.status === 'playing' ? muted('Retrieving the battlefield…') : '') + '</div>';
+    const field = battle ? battle.phase === 'reward' && room.status === 'playing' ? draftScreen() : board() :
+      room.status === 'playing' ? muted('Retrieving the battlefield…') : '';
+    return '<div class="tf-arena" data-tf-scroll="battle">' + (room.status === 'finished' ? result() : '') + field + '</div>';
   }
   function deckArt(d) {
     return ({vanguard:'commander',airwing:'warblimp',armored:'goliath',raiders:'dingo',siege:'shockmortar',signals:'scanner'})[d.id] || d.cards[0];
@@ -436,15 +525,17 @@
         '<div><b>' + (i ? 'Opponent' : 'Your forces') + '</b><p>' + battle.handCounts[s] + ' in hand · ' +
         battle.pileCounts[s] + ' in deck</p>' + button('discard','Discard pile · ' + battle.discard[s].length,{key:s}) +
         '</div>').join('') + '</div><h3>Battle log</h3><ol class="tf-log">' +
-        battle.logs.map(l => '<li>' + html(l) + '</li>').join('') + '</ol>' + (room.status === 'playing' ?
-        button('confirm','Surrender match',{key:'forfeit',cls:'tf-danger',disabled:unavailable()}) : '');
+        battle.logs.map(l => '<li>' + html(l) + '</li>').join('') + '</ol>' +
+        (battle.campaign?.additions.length ? '<details class="tf-reinforcements"><summary>Your reinforcements · ' +
+          battle.campaign.additions.length + '</summary><div class="tf-roster">' + unitList(battle.campaign.additions) + '</div></details>' : '') +
+        (room.status === 'playing' ? button('confirm',battle.campaign ? 'Surrender campaign' : 'Surrender match',{key:'forfeit',cls:'tf-danger',disabled:unavailable()}) : '');
     } else if (kind === 'discard') {
       title = (Number(key) === room.seat ? 'Your' : 'Opponent’s') + ' discard pile';
       content = '<div class="tf-roster">' + unitList(battle.discard[Number(key)].map(u => u.id)) + '</div>';
     } else if (kind === 'confirm') {
       const surrender = key === 'forfeit';
-      title = surrender ? 'Surrender this match?' : 'Close this waiting room?';
-      content = '<p>' + (surrender ? 'Your opponent wins and both Elo ratings update.' :
+      title = surrender ? (battle?.campaign ? 'Surrender this campaign?' : 'Surrender this match?') : 'Close this waiting room?';
+      content = '<p>' + (surrender ? (battle?.campaign ? 'Your opponent wins the entire campaign and both Elo ratings update.' : 'Your opponent wins and both Elo ratings update.') :
         'The room code will close and your commander can host another match.') +
         '</p><div class="tf-buttons">' + button('dismiss','Keep playing') +
         button('confirm-op',surrender ? 'Surrender' : 'Close room',{key,cls:'tf-danger',disabled: unavailable()}) + '</div>';
@@ -530,6 +621,27 @@
       case 'lobby': lobby(); break;
       case 'reconnect': connect(); break;
       case 'retry-action': if (retryPayload) send(retryPayload,true); break;
+      case 'mode':
+        if (k === 'duel' || k === 'campaign') {
+          hostMode = k; serverName = serverName.slice(0, k === 'campaign' ? 29 : 40); draw();
+        }
+        break;
+      case 'reward':
+        if (battle?.phase === 'reward' && !battle.campaign.pick && battle.campaign.offers[n]) { draftIndex = n; draw(); }
+        break;
+      case 'confirm-reward':
+        if (battle?.phase === 'reward' && !battle.campaign.pick && battle.campaign.offers[draftIndex]) act({type:'choose',option:draftIndex});
+        break;
+      case 'bunker-troop':
+        if (battle?.prompt?.kind === 'garrison' && battle.prompt.options[n]) { garrisonMask ^= 1 << n; draw(); }
+        break;
+      case 'bunker-all':
+        if (battle?.prompt?.kind === 'garrison') { garrisonMask = (1 << battle.prompt.options.length) - 1; draw(); }
+        break;
+      case 'bunker-clear': garrisonMask = 0; draw(); break;
+      case 'bunker-confirm':
+        if (battle?.prompt?.kind === 'garrison') act({type:'choose',option:32 + garrisonMask});
+        break;
       case 'deck': if (deck(k)) { deckId = k; save('deck',k); draw(); } break;
       case 'deck-info': openPanel('deck',k); break;
       case 'join': submitOp('join',k); break;
