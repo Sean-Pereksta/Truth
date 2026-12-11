@@ -217,7 +217,7 @@ test('Node and browser peers replay a seeded battle, including Scout, through a 
   assert.deepEqual(resultOf(nodeGame),JSON.parse(JSON.stringify(browser.resultOf(browserGame))));
 });
 
-test('custom starters remain fixed through replay and support a mixed premade seat', () => {
+test('legacy custom starters remain fixed through replay and support a mixed premade seat', () => {
   const custom = {id:'abc01234567890123456',name:'River Patrol',cards:Array(16).fill('rifle')};
   const setup = {seed:'public-library',mode:'campaign'};
   const game = createGame([custom,'siege'],setup);
@@ -228,4 +228,20 @@ test('custom starters remain fixed through replay and support a mixed premade se
   assert.deepEqual(viewFor(game,0).campaign.deckSizes,[16,16]);
   assert.throws(()=>createGame([{cards:Array(16).fill('unknown')},'siege'],setup));
   assert.throws(()=>createGame([{cards:['rifle']},'siege'],setup));
+});
+
+test('custom deck values match Firestore and all six starter decks fit', () => {
+  const {CARDS, DECKS, DECK_BUDGET, MAX_COPIES, deckTotals, customDeckProblem} = require('../engine/catalog');
+  const rules = require('node:fs').readFileSync(require('node:path').join(__dirname,'../firestore.threefronts.rules'),'utf8');
+  const map = rules.split('function tfDeckValues()')[1].split('};')[0];
+  const firestoreValues = Object.fromEntries([...map.matchAll(/'(\w+)':(\d+)/g)].map(([,id,v])=>[id,Number(v)]));
+  assert.deepEqual(firestoreValues,Object.fromEntries(Object.values(CARDS).map(c=>[c.id,c.deckValue])));
+  assert.equal(DECK_BUDGET,36);
+  assert.equal(MAX_COPIES,2);
+  for (const deck of DECKS) assert.equal(customDeckProblem(deck.cards),'',deck.name);
+  const exact=DECKS.find(d=>d.id==='siege').cards;
+  assert.equal(deckTotals(exact).value,36);
+  assert.match(customDeckProblem(exact.map(id=>id==='infantry'?'firefly':id)),/Reduce deck value by 1 /);
+  assert.match(customDeckProblem(Array(16).fill('infantry')),/14 extra copies of Infantry/);
+  assert.match(customDeckProblem(exact.slice(1)),/16 cards/);
 });

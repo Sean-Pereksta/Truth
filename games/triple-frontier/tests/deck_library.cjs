@@ -6,6 +6,7 @@ const {initializeApp,deleteApp} = require('firebase/app');
 const authAPI = require('firebase/auth');
 const dbAPI = require('firebase/firestore');
 const transport = require('../client/firestore-game');
+const {DECKS} = require('../engine/catalog');
 
 async function guest() {
   const app = initializeApp({projectId:'magic-servers-1ca0c',apiKey:'local'},randomUUID());
@@ -22,7 +23,7 @@ async function guest() {
   try {
     const published=[];
     for (let i=0;i<23;i++) {
-      const draft={id:owner.store.newDeckId(),name:'Reserve River '+i,cards:Array(16).fill('infantry'),version:0};
+      const draft={id:owner.store.newDeckId(),name:'Reserve River '+i,cards:DECKS.find(d=>d.id==='vanguard').cards,version:0};
       const saved=await owner.store.publishDeck(draft,'Captain');
       published.push(saved.id);
       if (i===0) assert.equal((await owner.store.publishDeck(draft,'Captain')).version,1);
@@ -40,7 +41,16 @@ async function guest() {
     await assert.rejects(dbAPI.updateDoc(ref,{version:2,updatedAt:dbAPI.serverTimestamp()}),denied);
     const own=dbAPI.doc(owner.db,'threeFrontsDecks',published[0]);
     await assert.rejects(dbAPI.updateDoc(own,{cards:['infantry'],version:2,updatedAt:dbAPI.serverTimestamp()}),denied);
-    const revision={id:published[0],name:'South Air Wing',cards:Array(16).fill('rifle'),version:1};
+    const atBudget=DECKS.find(d=>d.id==='siege').cards;
+    const oneOver=atBudget.map(id=>id==='infantry' ? 'firefly' : id);
+    const threeCopies=[...DECKS[0].cards];
+    threeCopies[15]='infantry';
+    for (const cards of [oneOver,threeCopies,atBudget.map(id=>id==='mine' ? 'unknown' : id)]) {
+      await assert.rejects(dbAPI.updateDoc(own,{cards,version:2,updatedAt:dbAPI.serverTimestamp()}),denied);
+      await assert.rejects(owner.store.publishDeck({id:published[0],name:'Reserve',cards,version:1},'Captain'),
+        e=>e.code==='invalid-argument');
+    }
+    const revision={id:published[0],name:'South Air Wing',cards:DECKS.find(d=>d.id==='siege').cards,version:1};
     assert.equal((await owner.store.publishDeck(revision,'Captain')).version,2);
     assert.deepEqual((await visitor.store.listDecks({search:'wing'})).decks.map(d=>d.id),[revision.id]);
     await assert.rejects(owner.store.publishDeck({...revision,name:'Outdated edit'},'Captain'),e=>e.code==='failed-precondition');

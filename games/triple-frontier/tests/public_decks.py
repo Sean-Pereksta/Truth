@@ -2,6 +2,18 @@
 from playwright.sync_api import expect
 
 
+HOST_CARDS = {'infantry':'Infantry', 'officer':'Officer', 'rifle':'Rifle-Man', 'hawker':'Hawker',
+              'firefly':'FireFly', 'tank':'Heavy Tank', 'light':'Light Tank', 'machine':'Machine Gunner'}
+GUEST_CARDS = {'harley':'Harley', 'jeep':'Jeep', 'anti':'Anti-Tank Team', 'mad':'Mad-Gunner',
+               'fighter':'Fighter Pilot', 'huntsman':'Huntsman', 'interceptor':'Interceptor', 'scout':'Scout'}
+
+
+def change_pair(page, action, card_id):
+    button = page.locator(f'[data-dk={action}][data-key={card_id}]')
+    button.click()
+    button.click()
+
+
 def builder(page):
     page.locator('[data-tfon=deckbuilder]').click()
     expect(page.get_by_role('dialog')).to_be_visible()
@@ -9,9 +21,21 @@ def builder(page):
 
 def public_decks_before_room(host, guest):
     builder(host)
-    add = host.locator('[data-dk=add][data-key=infantry]')
-    for _ in range(16):
-        add.click()
+    expensive = ['goliath', 'deployer', 'warblimp']
+    for card_id in expensive:
+        change_pair(host, 'add', card_id)
+    expect(host.locator('.dk-budget')).to_contain_text('36 / 36')
+    expect(host.locator('[data-dk=add][data-key=firefly]')).to_be_disabled()
+    free = host.locator('[data-dk=add][data-key=infantry]')
+    expect(free).to_be_enabled()
+    change_pair(host, 'add', 'infantry')
+    expect(free).to_be_disabled()
+    for card_id in expensive:
+        change_pair(host, 'remove', card_id)
+    expect(host.locator('.dk-budget')).to_contain_text('0 / 36')
+    for card_id in HOST_CARDS:
+        if card_id != 'infantry':
+            change_pair(host, 'add', card_id)
     host.locator('[data-dk-input=name]').fill('Northern Bridge Guard')
     host.locator('[data-dk=close]').click()
     builder(host)
@@ -47,10 +71,10 @@ def revise_host_deck(host, guest, deck_id):
     host.locator('[data-dk=tab][data-key=mine]').click()
     host.locator(f'[data-dk=preview][data-key="{deck_id}"]').click()
     host.locator('[data-dk=edit]').click()
-    for _ in range(16):
-        host.locator('[data-dk=remove][data-key=infantry]').click()
-    for _ in range(16):
-        host.locator('[data-dk=add][data-key=rifle]').click()
+    for card_id in HOST_CARDS:
+        change_pair(host, 'remove', card_id)
+    for card_id in GUEST_CARDS:
+        change_pair(host, 'add', card_id)
     host.locator('[data-dk=publish]').click()
     expect(host.get_by_role('dialog')).to_have_count(0)
     host.locator('[data-tfon=resume]').first.click()
@@ -65,6 +89,8 @@ def revise_host_deck(host, guest, deck_id):
 
 
 def check_starting_hands(host, guest):
-    for page, card in [(host,'Infantry'),(guest,'Rifle-Man')]:
-        expect(page.locator('.tf-card-title')).to_have_text([card]*5)
+    for page, roster in [(host, HOST_CARDS), (guest, GUEST_CARDS)]:
+        hand = page.locator('.tf-card-title')
+        expect(hand).to_have_count(5)
+        assert set(hand.all_text_contents()) <= set(roster.values())
     print('Published and copied a public deck, found it by partial name, verified ownership, refreshed a stale selection, and played independent seat snapshots.',flush=True)
