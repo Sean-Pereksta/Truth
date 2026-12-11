@@ -2,6 +2,8 @@
 // FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node tests/campaign-history.cjs
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const {initializeApp,deleteApp} = require('firebase/app');
 const dbAPI = require('firebase/firestore');
 const transport = require('../client/firestore-game.js');
@@ -43,13 +45,21 @@ function emulatorValue(value) {
   if (typeof value==='string') return {stringValue:value};
   return {mapValue:{fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,emulatorValue(v)]))}};
 }
-async function seedHistory(id,events) {
+async function seedHistory(id,events,revision) {
   // Seed legal tie battles locally so the test exercises the costly 257th
   // action, the immutable archive, and reconnects without 256 network turns.
   const path='http://127.0.0.1:'+port+'/v1/projects/'+project+'/databases/(default)/documents/threeFrontsRooms/'+id;
-  const fields={events:emulatorValue(events),revision:emulatorValue(257)};
+  const fields={events:emulatorValue(events),revision:emulatorValue(revision)};
   const r=await fetch(path+'?updateMask.fieldPaths=events&updateMask.fieldPaths=revision',{
     method:'PATCH',headers:{Authorization:'Bearer owner','content-type':'application/json'},body:JSON.stringify({fields})
+  });
+  assert.equal(r.status,200,await r.text());
+}
+async function setEmulatorRules(file) {
+  const r=await fetch('http://127.0.0.1:'+port+'/emulator/v1/projects/'+project+':securityRules',{
+    method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({
+      rules:{files:[{name:'firestore.rules',content:fs.readFileSync(file,'utf8')}]}
+    })
   });
   assert.equal(r.status,200,await r.text());
 }
@@ -73,7 +83,7 @@ const denied = p=>assert.rejects(p,e=>e.code==='permission-denied');
     engine.applyAction(refGame,move.seat,move);
     events.push({...move,orders:[],requestId:randomUUID()});
   }
-  await seedHistory(id,events);
+  await seedHistory(id,events,257);
   a.watch(id); b.watch(id);
   await synced(a,b,257);
   assert.equal(a.room.mode,'campaign');
@@ -94,6 +104,19 @@ const denied = p=>assert.rejects(p,e=>e.code==='permission-denied');
   await denied(tryForged(raw.events.slice(1)));
   await denied(dbAPI.updateDoc(writerRef,{archive:'p257',events:[first],revision:258,updatedAt:dbAPI.serverTimestamp()}));
   const roll={roomId:id,revision:257,action:first,requestId:first.requestId};
+  // Optional migration check against a saved copy of the previously deployed
+  // rules. This changes only the loopback emulator, then restores its rules.
+  if (process.env.CAMPAIGN_PREVIOUS_RULES) {
+    await setEmulatorRules(process.env.CAMPAIGN_PREVIOUS_RULES);
+    try {
+      await assert.rejects(writer.command('act',roll),e=>e.code==='campaign-history-permission');
+      const saved=(await dbAPI.getDocFromServer(roomRef)).data();
+      assert.deepEqual(saved.events,raw.events);
+      assert.equal(saved.revision,257);
+    } finally {
+      await setEmulatorRules(path.join(__dirname,'../firestore.rules'));
+    }
+  }
   await writer.command('act',roll);
   engine.applyAction(refGame,first.seat,first);
   await synced(a,b,258);
@@ -118,10 +141,32 @@ const denied = p=>assert.rejects(p,e=>e.code==='permission-denied');
   engine.applyAction(refGame,next.seat,next);
   await synced(a,resumed,259);
   assert.deepEqual(resumed.view,projected(1));
+  const secondPage=(await dbAPI.getDocFromServer(roomRef)).data().events;
+  while (secondPage.length<256) {
+    const move=nextMove();
+    engine.applyAction(refGame,move.seat,move);
+    secondPage.push({...move,orders:[],requestId:randomUUID()});
+  }
+  await seedHistory(id,secondPage,513);
+  await synced(a,resumed,513);
+  const boundary=nextMove();
+  await (boundary.seat?resumed:a).command('act',{roomId:id,revision:513,action:boundary});
+  engine.applyAction(refGame,boundary.seat,boundary);
+  await synced(a,resumed,514);
+  const page2=(await dbAPI.getDocFromServer(dbAPI.doc(roomRef,'campaignPages','p513'))).data();
+  assert.equal(page2.previous,'p257');
+  assert.deepEqual(page2.events,secondPage);
+  const cold=seat(a.uid);
+  cold.watch(id);
+  await synced(cold,resumed,514);
+  assert.deepEqual(cold.view,projected(0));
+  assert.ok(cold.view.campaign.battle>15);
+  const oldest=events.find(e=>e.seat===0);
+  assert.equal((await cold.command('act',{roomId:id,revision:1,requestId:oldest.requestId,action:{type:'commit'}})).revision,514);
   const profile=(await dbAPI.getDocFromServer(dbAPI.doc(a.db,'threeFrontsPlayers',a.uid))).data();
   assert.equal(profile.activeRoom,id);
   assert.deepEqual([profile.elo,profile.wins,profile.losses,profile.draws],[1000,0,0,0]);
-  console.log('PASS: 256 legal campaign events, accumulated decks, archive rollover, replay after reconnect, idempotent retries, unchanged Elo, and immutable member-only history.');
+  console.log('PASS: 513 legal campaign events, accumulated decks, chained rollovers, replay after reconnect, idempotent retries, unchanged Elo, and immutable member-only history.');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
   for (const a of accounts) {a.stop?.();await dbAPI.terminate(a.db);await deleteApp(a.app);}
 });

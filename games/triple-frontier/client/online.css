@@ -107,6 +107,8 @@
 .tf-online .tf-tier-3>span {background:#d6d9e9}
 .tf-online .tf-tier-4>span,.tf-online .tf-tier-5>span {background:#eac879}
 .tf-online .tf-tier-6>span {background:#ffe69b}
+.tf-online .tf-reinforcements {margin:8px 0 12px}
+.tf-online .tf-reinforcements summary {cursor:pointer;min-height:40px;padding:8px 0;color:var(--tf-gold)}
 .tf-online .tf-front-detail {margin-top:13px}
 .tf-online .tf-front-detail h3 {margin-bottom:6px}
 .tf-online::after {content:"";position:absolute;pointer-events:none;z-index:-1;inset:0;opacity:.55;
