@@ -10,6 +10,8 @@ Select a card, then a front to deploy it. You can undo an order before locking i
 
 In multiplayer, select one of six premade decks. Choose **Duel** or **Campaign** when creating a room. A friend can join the open room or enter its code. Returning with the same browser profile restores your seat, your deck and your Elo record.
 
+From **Multiplayer → Deckbuilder & library**, build a named 16-card deck from the card collection or a starter deck. Repeated cards are allowed. Unfinished edits are saved in the browser. **Publish & equip** adds the deck to the shared library and selects it for your next Duel or Campaign. Search the public library by deck name or the beginning of a word, inspect the roster, then equip it or build a copy. **My decks** lets the original guest profile edit its published decks. Each seat keeps the version it selected when entering the room.
+
 Each multiplayer Campaign battle lasts seven turns. Win five battles to win the series. After each battle that leaves the series open, each player picks one of three different cards to add to their own deck. Both decks are reshuffled for the next battle. A draw gives each player a draft pick and adds no win. Elo is awarded once for the series. Surrendering concedes the whole series.
 
 The 78-card collection includes Field Bunker, which lets you select any number of friendly ground troops at its front and absorb their combined power, and Mortar Shock Troop, which prevents opposing deployments there for the next turn.

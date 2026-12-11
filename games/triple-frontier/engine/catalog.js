@@ -117,5 +117,8 @@
       cards: "infantry planner scrapper scanner repellant sweeper supplyplane foxtrot abrahm rescue hellcat cruiser sweeper recon huntsman sniper".split(' ')
     },
   ];
-  return {CARDS, DECKS};
+  const DECK_SIZE = 16;
+  const validDeckCards = cards => Array.isArray(cards) && cards.length === DECK_SIZE &&
+    cards.every(id => typeof id === 'string' && Object.hasOwn(CARDS,id));
+  return {CARDS, DECKS, DECK_SIZE, validDeckCards};
 });

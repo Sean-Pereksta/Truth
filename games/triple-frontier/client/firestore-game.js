@@ -87,6 +87,44 @@
     const player = id => doc(db,'threeFrontsPlayers',id);
     const roomRef = id => doc(db,'threeFrontsRooms',id);
     const lobby = id => doc(db,'threeFrontsLobbies',id);
+    const publishedDecks = collection(db,'threeFrontsDecks');
+    const deckRef = id => doc(publishedDecks,id);
+    const validDeckId = id => typeof id === 'string' && /^[A-Za-z0-9]{20}$/.test(id);
+
+    async function publishDeck(draft, author) {
+      if (!validDeckId(draft.id) || !engine.validDeckCards(draft.cards))
+        fail('invalid-argument','Choose 16 cards from the collection.');
+      const name = textLabel(draft.name,40,'deck name');
+      const callsign = textLabel(author,28,'commander name');
+      const cards = [...draft.cards], lower = name.toLowerCase();
+      const prefixes = new Set();
+      for (const word of [lower,...lower.split(/\s+/u)]) {
+        let prefix = '';
+        for (const ch of word) { prefix += ch; prefixes.add(prefix); }
+      }
+      const ref = deckRef(draft.id);
+      return runTransaction(db,async tx => {
+        const snap = await tx.get(ref), prior = snap.data();
+        if (prior && prior.ownerUid !== uid) fail('permission-denied','Only the author can edit this deck.');
+        // A retried save after a lost acknowledgement must return the same version.
+        if (prior?.version === draft.version + 1 && prior.name === name && prior.author === callsign &&
+            JSON.stringify(prior.cards) === JSON.stringify(cards)) return {...prior,id:ref.id};
+        if ((prior?.version || 0) !== draft.version)
+          fail('failed-precondition','This deck changed on another device. Reopen it in My decks or save a copy.');
+        const data = {ownerUid:uid,name,author:callsign,cards,prefixes:[...prefixes],version:draft.version+1,updatedAt:serverTimestamp()};
+        tx.set(ref,data);
+        return {id:ref.id,name,author:callsign,cards,ownerUid:uid,version:data.version};
+      });
+    }
+    async function listDecks({mine=false,search='',after=null}) {
+      const term = search.trim().normalize('NFC').toLowerCase();
+      const clauses = mine ? [where('ownerUid','==',uid)] : term ? [where('prefixes','array-contains',term)] : [orderBy('updatedAt','desc')];
+      if (after) clauses.push(dbAPI.startAfter(after));
+      const snap = await dbAPI.getDocsFromServer(query(publishedDecks,...clauses,limit(21)));
+      const page = snap.docs.slice(0,20);
+      return {decks:page.map(d=>({...d.data(),id:d.id})),after:snap.size>20 ? page.at(-1) : null};
+    }
+
     const drafts = new Map();
     const active = new Map();
     const observers = new Map();
@@ -126,7 +164,7 @@
       // the full prefix before extending a cache so rollbacks also replay correctly.
       const fingerprints = r.events.map(e=>JSON.stringify(e));
       const compatible = prior && prior.source.seed===r.seed && prior.source.archive===r.archive
-        && prior.source.hostDeck===r.hostDeck && prior.source.guestDeck===r.guestDeck
+        && JSON.stringify(prior.source.hostDeck)===JSON.stringify(r.hostDeck) && JSON.stringify(prior.source.guestDeck)===JSON.stringify(r.guestDeck)
         && prior.fingerprints.length<=fingerprints.length
         && prior.fingerprints.every((f,i)=>f===fingerprints[i]);
       const start = compatible ? prior.state : prefix ? prefix.state : initialState(r);
@@ -175,8 +213,8 @@
     }
     function render(r) {
       const seat = seatOf(r,uid);
-      const players = [{name:r.hostName,deckId:r.hostDeck,elo:r.hostElo,...rank(r.hostElo)}];
-      if (r.guest) players.push({name:r.guestName,deckId:r.guestDeck,elo:r.guestElo,...rank(r.guestElo)});
+      const players = [{name:r.hostName,deckId:r.hostDeck.id || r.hostDeck,deckName:r.hostDeck.name,elo:r.hostElo,...rank(r.hostElo)}];
+      if (r.guest) players.push({name:r.guestName,deckId:r.guestDeck.id || r.guestDeck,deckName:r.guestDeck.name,elo:r.guestElo,...rank(r.guestElo)});
       let view = null;
       if (r.guest) {
         const g = replay(r);
@@ -307,7 +345,8 @@
       },error);
     }
     async function enter(cmd) {
-      if (!engine.DECKS.some(d=>d.id===cmd.deckId)) fail('invalid-argument','Select a premade deck.');
+      const premade = engine.DECKS.some(d=>d.id===cmd.deckId);
+      if (!premade && !validDeckId(cmd.deckId)) fail('invalid-argument','Select a multiplayer deck.');
       const name=textLabel(cmd.name,28,'commander name');
       const creating=cmd.op==='create';
       const id=creating ? await codeFor(uid,cmd.requestId) : cmd.roomId;
@@ -325,6 +364,13 @@
           if (resume.exists() && (resume.data().host===uid || resume.data().guest===uid)) return response(resume.data());
         }
         if (p.activeRoom) fail('failed-precondition','Resume or leave your current room first.');
+        let startingDeck = cmd.deckId;
+        if (!premade) {
+          const published = (await tx.get(deckRef(cmd.deckId))).data();
+          if (!published || published.version !== cmd.deckVersion || !engine.validDeckCards(published.cards))
+            fail('failed-precondition','Your selected deck has changed. Select its latest version in the public library.');
+          startingDeck = {id:cmd.deckId,name:published.name,cards:published.cards};
+        }
         let r;
         if (creating) {
           const maxName = 40 - (campaign ? campaignLabel.length : 0);
@@ -333,7 +379,7 @@
           if (!campaign && label.startsWith(campaignLabel)) fail('invalid-argument','Choose Campaign to use that room name prefix.');
           const roomName=(campaign ? campaignLabel : '')+label;
           r={roomId:id,roomName,status:'open',host:uid,guest:'',hostName:name,guestName:'',
-            hostDeck:cmd.deckId,guestDeck:'',hostElo:p.elo,guestElo:1000,seed,revision:0,
+            hostDeck:startingDeck,guestDeck:'',hostElo:p.elo,guestElo:1000,seed,revision:0,
             events:[],hostVote:noVote,guestVote:noVote,winner:noVote,reason:'',
             createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
           tx.set(ref,r);
@@ -346,7 +392,7 @@
           }
           r=match.data();
           if (r.status!=='open' || r.host===uid) fail('failed-precondition','This seat is unavailable.');
-          const changes={guest:uid,guestName:name,guestDeck:cmd.deckId,guestElo:p.elo,status:'playing',
+          const changes={guest:uid,guestName:name,guestDeck:startingDeck,guestElo:p.elo,status:'playing',
             revision:r.revision+1,updatedAt:serverTimestamp()};
           tx.update(ref,changes); tx.delete(lobby(id));
           r={...r,...changes};
@@ -435,7 +481,7 @@
       if (['act','cancel','forfeit'].includes(cmd.op)) return write(cmd);
       fail('invalid-argument','Unknown command.');
     }
-    return {call,watchProfile,watchLobbies,watchRoom};
+    return {call,watchProfile,watchLobbies,watchRoom,uid,listDecks,publishDeck,newDeckId:()=>doc(publishedDecks).id};
   }
   return {create};
 });

@@ -181,7 +181,7 @@ button,[data-front-detail]{touch-action:manipulation}
 .tf-focus .warboard .wb-top .enemy-hand{align-items:center;justify-content:center;display:flex}
 @media(min-width:761px) and (min-height:561px){.tf-focus #app .warboard{grid-template-rows:42px minmax(0,1fr) clamp(128px,21vh,180px)}}
 
-</style><link rel="stylesheet" href="./client/online.css?v=campaign-board-2"><link rel="stylesheet" href="./client/gazette.css?v=1"><script src="./client/gazette.js?v=1"></script></head><body><div id="app"></div><dialog class="field-guide" aria-labelledby="guide-name">
+</style><link rel="stylesheet" href="./client/online.css?v=campaign-board-2"><link rel="stylesheet" href="./client/gazette.css?v=1"><script src="./client/gazette.js?v=1"></script><link rel="stylesheet" href="./client/deckbuilder.css?v=1"></head><body><div id="app"></div><dialog class="field-guide" aria-labelledby="guide-name">
 <form method="dialog"><h2 id="guide-name">Campaign field guide</h2><button class="btn" autofocus>Close</button></form>
 <figure><picture><source media="(orientation:landscape) and (max-height:540px)" srcset="./assets/field-guide/board-landscape.webp">
 <source media="(max-width:600px) and (orientation:portrait)" srcset="./assets/field-guide/board-portrait.webp">
@@ -599,8 +599,9 @@ document.addEventListener('click', event => {
   if (event.target.closest('[data-field-guide]')) document.querySelector('.field-guide').showModal();
 });
 start();restoreCampaign();if(new URLSearchParams(location.search).get("solo")==="1"){mainMenu=false;render()}
-</script><script src="./engine/catalog.js?v=campaign-board-2"></script>
-<script src="./engine/index.js?v=campaign-board-2"></script>
-<script src="./client/firestore-game.js?v=campaign-board-2"></script>
-<script src="./client/online.js?v=campaign-gazette-1"></script>
+</script><script src="./engine/catalog.js?v=deck-library-1"></script>
+<script src="./engine/index.js?v=deck-library-1"></script>
+<script src="./client/firestore-game.js?v=deck-library-1"></script>
+<script src="./client/deckbuilder.js?v=1"></script>
+<script src="./client/online.js?v=deck-library-1"></script>
 </body></html>

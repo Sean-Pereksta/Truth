@@ -108,6 +108,9 @@ def main(options):
 
         host = commander('Northstar', 'vanguard', False)
         guest = commander('Ironclad', 'siege', True)
+        if options.custom_decks:
+            from public_decks import public_decks_before_room, revise_host_deck, check_starting_hands
+            public_id = public_decks_before_room(host, guest)
         if options.campaign:
             host.locator('[data-tfon=mode][data-key=campaign]').click()
         host.locator('[data-tf-input=server]').fill('River Crossing')
@@ -122,12 +125,16 @@ def main(options):
             take(guest, 'triple-frontier-online-lobby.png')
             guest.set_viewport_size({'width':390,'height':844})
             take(guest, 'triple-frontier-online-lobby-mobile.png')
+        if options.custom_decks:
+            revise_host_deck(host, guest, public_id)
         entry.tap()
 
         for page in (host, guest):
             expect(page.locator('.tf-round')).to_be_visible(timeout=15000)
         guest.reload()
         expect(guest.locator('.tf-round')).to_be_visible(timeout=15000)
+        if options.custom_decks:
+            check_starting_hands(host, guest)
         check_outsider(room)
         print('Both anonymous players connected. Guest resumed after reload. Outsider checks passed.', flush=True)
 
@@ -222,4 +229,5 @@ if __name__ == '__main__':
     parser.add_argument('--chromium', help='Path to an existing Chromium executable')
     parser.add_argument('--sdk-cache', help='Optional directory of unmodified Firebase CDN modules for restricted CI')
     parser.add_argument('--screenshots', help='Optional folder for screenshots of the actual game')
+    parser.add_argument('--custom-decks',action='store_true',help='Play with published custom deck snapshots')
     main(parser.parse_args())

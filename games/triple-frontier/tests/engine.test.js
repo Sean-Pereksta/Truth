@@ -216,3 +216,16 @@ test('Node and browser peers replay a seeded battle, including Scout, through a 
   assert.ok(sawScout);
   assert.deepEqual(resultOf(nodeGame),JSON.parse(JSON.stringify(browser.resultOf(browserGame))));
 });
+
+test('custom starters remain fixed through replay and support a mixed premade seat', () => {
+  const custom = {id:'abc01234567890123456',name:'River Patrol',cards:Array(16).fill('rifle')};
+  const setup = {seed:'public-library',mode:'campaign'};
+  const game = createGame([custom,'siege'],setup);
+  const restored = createGame(JSON.parse(JSON.stringify([custom,'siege'])),setup);
+  custom.cards.fill('infantry');
+  assert.ok(viewFor(game,0).hand.every(card=>card.id==='rifle'));
+  assert.deepEqual(viewFor(game,0),viewFor(restored,0));
+  assert.deepEqual(viewFor(game,0).campaign.deckSizes,[16,16]);
+  assert.throws(()=>createGame([{cards:Array(16).fill('unknown')},'siege'],setup));
+  assert.throws(()=>createGame([{cards:['rifle']},'siege'],setup));
+});

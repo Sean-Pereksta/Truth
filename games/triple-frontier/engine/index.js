@@ -75,11 +75,16 @@
     while (number-- > 0 && g.pile[seat].length) g.hand[seat].push(g.pile[seat].pop());
   }
 
+  function starterCards(deck) {
+    if (typeof deck === 'string') return DECKS.find(d => d.id === deck)?.cards;
+    if (deck && catalog.validDeckCards(deck.cards)) return deck.cards;
+  }
+
   function createGame(deckIds, options = {}) {
     if (!Array.isArray(deckIds) || deckIds.length !== 2) throw new Error('Choose a deck for each seat.');
-    if (!deckIds.every(id => DECKS.some(d => d.id === id))) throw new Error('Unknown premade deck.');
+    if (!deckIds.every(deck => starterCards(deck))) throw new Error('Unknown or incomplete starting deck.');
     const seed = seedValue(options.seed);
-    const g = {schema: 2, seed, rngState: seed, decks:[...deckIds], seq:0};
+    const g = {schema: 2, seed, rngState: seed, decks:deckIds.map(d => typeof d === 'string' ? d : {id:d.id,name:d.name,cards:[...d.cards]}), seq:0};
     if (options.mode === 'campaign') {
       g.campaign = {
         battle:1, wins:[0,0], additions:[[],[]], offers:[[],[]], picks:[null,null], lastWinner:null
@@ -93,7 +98,7 @@
     let next = 0;
     const units = {};
     const pile = g.decks.map((deckId, seat) => {
-      const starter = DECKS.find(d => d.id === deckId).cards;
+      const starter = starterCards(deckId);
       const ids = starter.concat(g.campaign?.additions[seat] || []);
       return shuffle(ids.map(id => {
         const u = ++next;
@@ -564,10 +569,10 @@
     }) : [];
     const c = g.campaign;
     return {
-      seat:s,round:g.round,phase:g.phase,winner:g.winner,reason:g.reason,decks:[...g.decks],
+      seat:s,round:g.round,phase:g.phase,winner:g.winner,reason:g.reason,decks:g.decks.map(d => d.id || d),
       campaign:c ? {
         battle:c.battle,target:CAMPAIGN_WINS,wins:[...c.wins],lastWinner:c.lastWinner,
-        deckSizes:g.decks.map((id,seat) => DECKS.find(d => d.id === id).cards.length+c.additions[seat].length),
+        deckSizes:g.decks.map((id,seat) => starterCards(id).length+c.additions[seat].length),
         additions:[...c.additions[s]],offers:[...c.offers[s]],ready:c.picks.map(p => p!==null),pick:c.picks[s]
       } : null,
       supply:g.supply[s],spent:g.spent[s],committed:[...g.committed],handCounts,
@@ -585,7 +590,7 @@
   }
 
   return {
-    DECKS,CARDS,createGame,applyAction,viewFor,
+    DECKS,CARDS,validDeckCards:catalog.validDeckCards,createGame,applyAction,viewFor,
     createMatch:(a,b,options)=>createGame([a,b],options),
     resultOf:g=>g.phase==='finished' ? {winner:g.winner===-1?null:g.winner} : null
   };

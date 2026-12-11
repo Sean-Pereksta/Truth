@@ -83,7 +83,23 @@
     }
     return initPromise;
   }
-  function decks() { return Object.values(catalog().DECKS); }
+  let libraryDeck = null;
+  try {
+    const cached = JSON.parse(stored('library-deck','null'));
+    if (cached && typeof cached.name === 'string' && /^[A-Za-z0-9]{20}$/.test(cached.id) && catalog().validDeckCards(cached.cards))
+      libraryDeck = cached;
+  } catch { /* Premade decks remain available with an empty browser cache. */ }
+  function decks() { return libraryDeck ? [...catalog().DECKS,libraryDeck] : catalog().DECKS; }
+  function openDeckbuilder() {
+    TripleFrontierDeckbuilder.open({
+      store:firebaseSession, author:() => name.trim() || 'Commander', art:id => A[id], html,
+      equip(deck) {
+        libraryDeck = {id:deck.id,name:deck.name,cards:deck.cards,version:deck.version,description:'Public deck by ' + deck.author};
+        deckId = deck.id;
+        save('deck',deckId); save('library-deck',JSON.stringify(libraryDeck)); draw();
+      }
+    });
+  }
   const deck = id => decks().find(d => d.id === id);
   const deckTitle = id => deck(id)?.name || id;
   const muted = (label, small = false) => '<p class="tf-muted' + (small ? ' tf-small' : '') + '">' + html(label) + '</p>';
@@ -246,6 +262,7 @@
     if (!label) { notice = 'Enter a commander name first.'; draw(); root.querySelector('[data-tf-input="name"]')?.focus(); return; }
     save('name', label); save('deck', deckId);
     const payload = { op, name: label, deckId };
+    if (libraryDeck?.id === deckId) payload.deckVersion = libraryDeck.version;
     if (op === 'join') {
       payload.roomId = roomCode(id);
       if (!/^[A-HJ-NP-Z2-9]{7}$/.test(payload.roomId)) { notice = 'Enter the seven-character room code.'; draw(); return; }
@@ -284,7 +301,8 @@
   }
   function deckPicker() {
     return '<section class="tf-panel"><div class="tf-section-title"><h2>Select a deck</h2>' +
-      button('deck-info', 'View deck', {key:deckId}) + '</div><div class="tf-decks" data-tf-scroll="decks">' +
+      '<div class="tf-buttons">' + button('deck-info','View deck',{key:deckId}) +
+      button('deckbuilder','Deckbuilder &amp; library',{cls:'tf-primary'}) + '</div></div><div class="tf-decks" data-tf-scroll="decks">' +
       decks().map(d => '<button class="tf-deck' + (d.id === deckId ? ' chosen' : '') + '" data-tfon="deck" data-key="' +
         html(d.id) + '" aria-pressed="' + (d.id === deckId) + '">' + img(deckArt(d)) +
         '<span><b>' + html(d.name) + '</b><small>' + html(d.cards.length) + ' cards</small></span></button>').join('') +
@@ -319,7 +337,7 @@
   function waitingRoom() {
     const p = room.players[0];
     return '<section class="tf-wait tf-panel"><small class="tf-kicker">RANKED ' + modeLabel(room.mode).toUpperCase() + '</small><h2>Waiting for a challenger</h2>' +
-      '<p>' + html(p.name) + ' · ' + html(deckTitle(p.deckId)) + '</p><div class="tf-code" aria-label="Room code">' + html(roomId) +
+      '<p>' + html(p.name) + ' · ' + html(p.deckName || deckTitle(p.deckId)) + '</p><div class="tf-code" aria-label="Room code">' + html(roomId) +
       '</div><div class="tf-buttons">' + button('copy','Copy room code') + button('lobby','Browse lobby') + '</div>' +
       muted(modeHelp(room.mode)) + muted('A second commander can join from the room list or enter this code. The battle starts when they join.') +
       button('confirm','Cancel room',{key:'cancel',cls:'tf-subtle',disabled: unavailable()}) + '</section>';
@@ -675,6 +693,7 @@
       case 'bunker-confirm':
         if (battle?.prompt?.kind === 'garrison') act({type:'choose',option:32 + garrisonMask});
         break;
+      case 'deckbuilder': openDeckbuilder(); break;
       case 'deck': if (deck(k)) { deckId = k; save('deck',k); draw(); } break;
       case 'deck-info': openPanel('deck',k); break;
       case 'join': submitOp('join',k); break;
