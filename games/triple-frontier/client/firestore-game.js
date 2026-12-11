@@ -9,6 +9,17 @@
   const codeChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const noVote = -2;
   const maxEvents = 256;
+  // A readable mode label also works in lobbies using the original Firestore schema.
+  const campaignLabel = 'Campaign · ';
+  const campaignSeedTag = 'ca6fa197';
+  function roomMode(r) {
+    return r.roomName.startsWith(campaignLabel) && (!r.seed || r.seed.startsWith(campaignSeedTag)) ? 'campaign' : 'duel';
+  }
+  function publicRoom(r) {
+    const mode = roomMode(r);
+    return {mode,roomName:mode==='campaign' ? r.roomName.slice(campaignLabel.length) : r.roomName};
+  }
+  function battleNumber(g) { return g.campaign?.battle || 1; }
   const tiers = [[0,'Recruit','◇'],[900,'Corporal','❯'],[1100,'Sergeant','❯❯'],
     [1300,'Lieutenant','✦'],[1500,'Captain','✦✦'],[1700,'Colonel','✪'],[1900,'Marshal','♜']];
   function rank(elo) {
@@ -59,9 +70,11 @@
       engine.applyAction(state,event.seat,{type:'choose',option:event.option});
     } else throw Error('Unknown event.');
   }
-  function replay(r) {
-    let state = engine.createGame([r.hostDeck,r.guestDeck],{seed:r.seed});
-    for (const event of r.events) {
+  function initialState(r) {
+    return engine.createGame([r.hostDeck,r.guestDeck],{seed:r.seed,mode:roomMode(r)});
+  }
+  function replayEvents(state, events) {
+    for (const event of events) {
       // Partial placement from an invalid event must never affect the position.
       const next = structuredClone(state);
       try { applyEvent(next,event); state = next; } catch { /* Ignore illegal orders on both devices. */ }
@@ -79,6 +92,59 @@
     const observers = new Map();
     const settling = new Set();
     const recheckAgreement = new Set();
+    const pages = new Map();
+    const tails = new Map();
+    const pageKey = (roomId, key) => roomId+'/'+key;
+    const archiveRef = (roomId,key) => doc(roomRef(roomId),'campaignPages',key);
+
+    // Every archived page is immutable. Rejoining either seat reconstructs the
+    // series from Firestore alone, then reuses the replayed prefix for live turns.
+    async function loadPrefix(r) {
+      let key = r.archive || '';
+      const missing = [];
+      while (key && !pages.has(pageKey(r.roomId,key))) {
+        const snap = await getDocFromServer(archiveRef(r.roomId,key));
+        if (snap.metadata.hasPendingWrites) fail('unavailable','Waiting for the campaign history to synchronize.');
+        if (!snap.exists()) fail('data-loss','A campaign history page is missing.');
+        const data = snap.data();
+        missing.push({key,data});
+        key = data.previous;
+      }
+      let base = key ? pages.get(pageKey(r.roomId,key)).state : null;
+      for (const {key,data} of missing.reverse()) {
+        base = replayEvents(base || initialState(r),data.events);
+        const receipts = new Set(data.events.map(e=>e.seat+':'+e.requestId));
+        pages.set(pageKey(r.roomId,key),{state:base,previous:data.previous,receipts});
+      }
+    }
+    function replay(r) {
+      const prefix = r.archive ? pages.get(pageKey(r.roomId,r.archive)) : null;
+      if (r.archive && !prefix) fail('unavailable','Loading campaign history. Please retry.');
+      const prior = tails.get(r.roomId);
+      if (prior?.source===r) return structuredClone(prior.state);
+      // Firestore can deliver cache, optimistic and confirmed snapshots. Verify
+      // the full prefix before extending a cache so rollbacks also replay correctly.
+      const fingerprints = r.events.map(e=>JSON.stringify(e));
+      const compatible = prior && prior.source.seed===r.seed && prior.source.archive===r.archive
+        && prior.source.hostDeck===r.hostDeck && prior.source.guestDeck===r.guestDeck
+        && prior.fingerprints.length<=fingerprints.length
+        && prior.fingerprints.every((f,i)=>f===fingerprints[i]);
+      const start = compatible ? prior.state : prefix ? prefix.state : initialState(r);
+      const offset = compatible ? prior.fingerprints.length : 0;
+      const state = replayEvents(start,r.events.slice(offset));
+      tails.set(r.roomId,{source:r,fingerprints,state});
+      return structuredClone(state);
+    }
+    function alreadyApplied(r,seat,requestId) {
+      if (r.events.some(e=>e.seat===seat && e.requestId===requestId)) return true;
+      let key = r.archive;
+      while (key) {
+        const page = pages.get(pageKey(r.roomId,key));
+        if (page.receipts.has(seat+':'+requestId)) return true;
+        key = page.previous;
+      }
+      return false;
+    }
     function draftKey(id) { return 'threefronts.orders.v1.'+uid+'.'+id; }
     function getDraft(id) {
       if (!drafts.has(id)) {
@@ -96,7 +162,7 @@
     }
     function withDraft(r, g, seat) {
       const draft = getDraft(r.roomId);
-      if (r.status !== 'playing' || g.phase !== 'plan' || g.committed[seat] || draft?.round !== g.round) return [];
+      if (r.status !== 'playing' || g.phase !== 'plan' || g.committed[seat] || draft?.round !== g.round || (draft.battle || 1) !== battleNumber(g)) return [];
       const orders = Array.isArray(draft.orders) ? draft.orders.slice(0,12) : [];
       const applied = [];
       for (const order of orders) {
@@ -124,7 +190,7 @@
         winner:r.winner === -1 ? null : r.winner, reason:r.reason, ratings:ratings(r,r.winner),
       } : null;
       return {
-        ...response(r),roomName:r.roomName,updatedAt:r.updatedAt,seat,players,result,
+        ...response(r),...publicRoom(r),updatedAt:r.updatedAt,seat,players,result,
         viewJson:view ? JSON.stringify(view) : null,
         awaitingAgreement:r.status === 'playing' && view?.phase === 'finished',
       };
@@ -166,6 +232,7 @@
             if (!snap.exists()) return false;
             const r=snap.data(), seat=seatOf(r,uid);
             if (r.status !== 'playing') return false;
+            await loadPrefix(r);
             const outcome=engine.resultOf(replay(r));
             if (!outcome) return false;
             const winner=outcome.winner ?? -1;
@@ -197,13 +264,20 @@
       checkId(id);
       const marker={next,error};
       observers.set(id,marker);
-      const stop=onSnapshot(roomRef(id),{includeMetadataChanges:true},snap=>{
+      let serial = 0;
+      const stop=onSnapshot(roomRef(id),{includeMetadataChanges:true},async snap=>{
+        const snapshotNumber = ++serial;
         try {
           if (!snap.exists()) {
             if (!snap.metadata.fromCache) fail('not-found','This room could not be found.');
             return;
           }
           const data=snap.data();
+          // A rejected optimistic batch can temporarily expose a forged archive
+          // in the SDK's local cache. Only trust a server-confirmed new page.
+          if (snap.metadata.hasPendingWrites || (snap.metadata.fromCache && data.archive && !pages.has(pageKey(id,data.archive)))) return;
+          await loadPrefix(data);
+          if (snapshotNumber !== serial || observers.get(id)!==marker) return;
           active.set(id,{data,fromCache:snap.metadata.fromCache});
           const projection=render(data);
           next(projection,{fromCache:snap.metadata.fromCache});
@@ -211,11 +285,16 @@
           if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites && projection.awaitingAgreement) {
             agree(id).catch(error);
           }
-        } catch (err) { error(err); }
+        } catch (err) { if (snapshotNumber === serial && observers.get(id)===marker) error(err); }
       },error);
       return () => {
         stop();
-        if (observers.get(id)===marker) { observers.delete(id); active.delete(id); }
+        if (observers.get(id)===marker) {
+          observers.delete(id);
+          active.delete(id);
+          tails.delete(id);
+          for (const key of pages.keys()) if (key.startsWith(id+'/')) pages.delete(key);
+        }
       };
     }
     function watchProfile(next,error) {
@@ -224,7 +303,7 @@
     function watchLobbies(next,error) {
       return onSnapshot(query(collection(db,'threeFrontsLobbies'),where('expiresAt','>',new Date()),
         orderBy('expiresAt','desc'),limit(50)),snap=>{
-        next(snap.docs.map(d=>{const r=d.data();return {...r,roomId:d.id,hostRank:rank(r.hostElo).rank};}),snap.metadata);
+        next(snap.docs.map(d=>{const r=d.data();return {...r,...publicRoom(r),roomId:d.id,hostRank:rank(r.hostElo).rank};}),snap.metadata);
       },error);
     }
     async function enter(cmd) {
@@ -233,7 +312,10 @@
       const creating=cmd.op==='create';
       const id=creating ? await codeFor(uid,cmd.requestId) : cmd.roomId;
       checkId(id);
-      const seed=creating ? randomSeed() : null;
+      if (creating && cmd.mode != null && !['duel','campaign'].includes(cmd.mode)) fail('invalid-argument','Select a game mode.');
+      const campaign=creating && cmd.mode==='campaign';
+      const random=creating ? randomSeed() : '';
+      const seed=campaign ? campaignSeedTag + random.slice(campaignSeedTag.length) : random;
       return runTransaction(db,async tx=>{
         const me=player(uid), pSnap=await tx.get(me);
         if (!pSnap.exists()) fail('failed-precondition','Reconnect to initialize your commander profile.');
@@ -245,7 +327,11 @@
         if (p.activeRoom) fail('failed-precondition','Resume or leave your current room first.');
         let r;
         if (creating) {
-          const roomName=cmd.roomName ? textLabel(cmd.roomName,40,'room name') : name+'’s table';
+          const maxName = 40 - (campaign ? campaignLabel.length : 0);
+          const defaultName=(name+'’s table').slice(0,maxName);
+          const label=cmd.roomName ? textLabel(cmd.roomName,maxName,'room name') : defaultName;
+          if (!campaign && label.startsWith(campaignLabel)) fail('invalid-argument','Choose Campaign to use that room name prefix.');
+          const roomName=(campaign ? campaignLabel : '')+label;
           r={roomId:id,roomName,status:'open',host:uid,guest:'',hostName:name,guestName:'',
             hostDeck:cmd.deckId,guestDeck:'',hostElo:p.elo,guestElo:1000,seed,revision:0,
             events:[],hostVote:noVote,guestVote:noVote,winner:noVote,reason:'',
@@ -277,7 +363,7 @@
       engine.applyAction(g,seat,cmd.action);
       if (cmd.action.type==='undo') orders.pop();
       else orders.push({unit:cmd.action.unit,lane:cmd.action.lane});
-      storeDraft(r.roomId,{round:g.round,orders});
+      storeDraft(r.roomId,{battle:battleNumber(g),round:g.round,orders});
       emit(r.roomId);
       return response(r);
     }
@@ -287,42 +373,60 @@
       const cached=active.get(id);
       if (cmd.op==='act' && ['place','undo'].includes(cmd.action?.type)) return localOrder(cmd,cached);
       const ref=roomRef(id);
-      const expectedRound=cached?.data.guest && cached.data.revision === cmd.revision ? replay(cached.data).round : null;
+      const origin=cached?.data.guest && cached.data.revision===cmd.revision ? replay(cached.data) : null;
       const committedDraft=getDraft(id);
-      return runTransaction(db,async tx=>{
-        const snap=await tx.get(ref);
-        if (!snap.exists()) fail('not-found','This room could not be found.');
-        const r=snap.data(), seat=seatOf(r,uid);
-        if (cmd.op==='cancel') {
-          if (r.status==='cancelled' && seat===0) return response(r);
-          if (r.status!=='open' || seat!==0) fail('failed-precondition','Only the waiting host can close this room.');
-          tx.update(ref,{status:'cancelled',revision:r.revision+1,updatedAt:serverTimestamp()});
-          tx.delete(lobby(id));
-          tx.update(player(uid),{activeRoom:'',lastRoom:id});
-          return response({...r,status:'cancelled',revision:r.revision+1});
-        }
-        if (cmd.op==='forfeit') {
-          if (r.status==='finished' && r.reason==='forfeit' && r.winner===1-seat) return response(r);
+      let rolling=false;
+      try {
+        return await runTransaction(db,async tx=>{
+          const snap=await tx.get(ref);
+          if (!snap.exists()) fail('not-found','This room could not be found.');
+          const r=snap.data(), seat=seatOf(r,uid);
+          if (cmd.op==='cancel') {
+            if (r.status==='cancelled' && seat===0) return response(r);
+            if (r.status!=='open' || seat!==0) fail('failed-precondition','Only the waiting host can close this room.');
+            tx.update(ref,{status:'cancelled',revision:r.revision+1,updatedAt:serverTimestamp()});
+            tx.delete(lobby(id));
+            tx.update(player(uid),{activeRoom:'',lastRoom:id});
+            return response({...r,status:'cancelled',revision:r.revision+1});
+          }
+          if (cmd.op==='forfeit') {
+            if (r.status==='finished' && r.reason==='forfeit' && r.winner===1-seat) return response(r);
+            if (r.status!=='playing') fail('failed-precondition','This match is already over.');
+            return response(finish(tx,r,1-seat,'forfeit'));
+          }
+          await loadPrefix(r);
+          if (alreadyApplied(r,seat,cmd.requestId)) return response(r);
           if (r.status!=='playing') fail('failed-precondition','This match is already over.');
-          return response(finish(tx,r,1-seat,'forfeit'));
-        }
-        if (r.events.some(e=>e.seat===seat && e.requestId===cmd.requestId)) return response(r);
-        if (r.status!=='playing') fail('failed-precondition','This match is already over.');
-        if (r.events.length>=maxEvents) fail('resource-exhausted','This room has reached its order limit.');
-        const state=replay(r);
-        const committing=cmd.action?.type==='commit';
-        if (!committing && cmd.action?.type!=='choose') fail('invalid-argument','Unknown battle order.');
-        // A simultaneous opposing commit does not invalidate our own prepared turn.
-        if (r.revision!==cmd.revision && !(committing && expectedRound===state.round && state.phase==='plan' && !state.committed[seat])) {
-          fail('aborted','The battlefield has changed. Check the current orders and try again.');
-        }
-        const event={seat,requestId:cmd.requestId,type:committing?'commit':'choose',
-          orders:committing && committedDraft?.round===state.round ? committedDraft.orders : [],
-          option:committing?-1:cmd.action.option};
-        applyEvent(state,event);
-        tx.update(ref,{events:arrayUnion(event),revision:increment(1),updatedAt:serverTimestamp()});
-        return response({...r,revision:r.revision+1});
-      });
+          rolling = r.events.length >= maxEvents;
+          if (rolling && roomMode(r)!=='campaign') fail('resource-exhausted','This room has reached its order limit.');
+          const state=replay(r);
+          const committing=cmd.action?.type==='commit';
+          if (!committing && cmd.action?.type!=='choose') fail('invalid-argument','Unknown battle order.');
+          // A simultaneous opposing commit does not invalidate our own prepared turn.
+          const sameBattle = origin && battleNumber(origin)===battleNumber(state);
+          const simultaneousOrder = sameBattle && committing && origin.round===state.round && state.phase==='plan' && !state.committed[seat];
+          const simultaneousDraft = sameBattle && !committing && origin.phase==='reward' && state.phase==='reward' && state.campaign.picks[seat]===null;
+          if (r.revision!==cmd.revision && !simultaneousOrder && !simultaneousDraft) {
+            fail('aborted','The battlefield has changed. Check the current orders and try again.');
+          }
+          const event={seat,requestId:cmd.requestId,type:committing?'commit':'choose',
+            orders:committing && committedDraft?.round===state.round && (committedDraft.battle || 1)===battleNumber(state) ? committedDraft.orders : [],
+            option:committing?-1:cmd.action.option};
+          applyEvent(state,event);
+          if (rolling) {
+            const archive = 'p'+r.revision;
+            tx.set(archiveRef(id,archive),{previous:r.archive || '',events:r.events});
+            tx.update(ref,{archive,events:[event],revision:increment(1),updatedAt:serverTimestamp()});
+          } else {
+            tx.update(ref,{events:arrayUnion(event),revision:increment(1),updatedAt:serverTimestamp()});
+          }
+          return response({...r,revision:r.revision+1});
+        });
+      } catch (error) {
+        if (rolling && error.code==='permission-denied') fail('campaign-history-permission',
+          'This long campaign needs the updated Firestore history rules. Your match is saved. Retry this order after the project owner publishes the rules.');
+        throw error;
+      }
     }
     async function call(cmd) {
       if (cmd?.op==='profile') return profile();

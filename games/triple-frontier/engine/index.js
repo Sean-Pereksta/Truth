@@ -9,6 +9,8 @@
 
   const LANES = [0, 1, 2];
   const SEATS = [0, 1];
+  const CAMPAIGN_WINS = 5;
+  const GARRISON_MASK_BASE = 32;
   const MODIFIERS = [
     {t:'G', p:1, n:'Ground +1 Power'}, {t:'A', p:-2, n:'Armor −2 Power'},
     {t:'F', p:1, n:'Aircraft +1 Power'}, {t:'G', p:-1, n:'Ground −1 Power'},
@@ -75,31 +77,40 @@
 
   function createGame(deckIds, options = {}) {
     if (!Array.isArray(deckIds) || deckIds.length !== 2) throw new Error('Choose a deck for each seat.');
-    const decks = deckIds.map(id => {
-      const deck = DECKS.find(d => d.id === id);
-      if (!deck) throw new Error('Unknown premade deck.');
-      return deck;
-    });
+    if (!deckIds.every(id => DECKS.some(d => d.id === id))) throw new Error('Unknown premade deck.');
     const seed = seedValue(options.seed);
-    const g = {schema: 2, seed, rngState: seed};
+    const g = {schema: 2, seed, rngState: seed, decks:[...deckIds], seq:0};
+    if (options.mode === 'campaign') {
+      g.campaign = {
+        battle:1, wins:[0,0], additions:[[],[]], offers:[[],[]], picks:[null,null], lastWinner:null
+      };
+    }
+    beginBattle(g, options.tactical);
+    return g;
+  }
+
+  function beginBattle(g, tactical) {
     let next = 0;
     const units = {};
-    const pile = decks.map(deck => shuffle(deck.cards.map(id => {
-      const u = ++next;
-      units[u] = {u, id, bonus:0, ready:false};
-      return u;
-    }), g));
+    const pile = g.decks.map((deckId, seat) => {
+      const starter = DECKS.find(d => d.id === deckId).cards;
+      const ids = starter.concat(g.campaign?.additions[seat] || []);
+      return shuffle(ids.map(id => {
+        const u = ++next;
+        units[u] = {u, id, bonus:0, ready:false};
+        return u;
+      }), g);
+    });
     Object.assign(g, {
-      decks:[...deckIds], units, pile, hand:[[],[]], discard:[[],[]],
+      units, pile, hand:[[],[]], discard:[[],[]],
       board:[[[],[],[]],[[],[],[]]], orders:[[],[]], played:[[],[]], delayed:[],
       blocked:[[0,0,0],[0,0,0]], blockStarts:[[0,0,0],[0,0,0]], supply:[0,0], extra:[0,0], spent:[0,0],
-      committed:[false,false], todo:[], prompt:null, events:[], logs:[], seq:0,
+      committed:[false,false], todo:[], prompt:null, events:[], logs:[],
       round:1, phase:'plan', winner:null, reason:null,
-      mods:options.tactical ? shuffle(MODIFIERS,g).slice(0,3) : [null,null,null]
+      mods:tactical ? shuffle(MODIFIERS,g).slice(0,3) : [null,null,null]
     });
     SEATS.forEach(s => draw(g,s,5));
     openPlanning(g);
-    return g;
   }
 
   function openPlanning(g) {
@@ -324,11 +335,19 @@
         break;
       case 'transport': addFirst(g,{kind:'transportPrompt',s,l,left:2}); break;
       case 'mine': chooseTarget(g,s,l,u,enemyType('A').filter(v=>played(1-s,'A',v))); break;
-      case 'bunker':
-        ask(g,s,'Absorb a friendly Ground Unit into the bunker?',a.filter(v=>ofType(g,v,'G')).map(v=>({
-          ...unitChoice(g,v,{kind:'absorb',s,l,u,target:v}), label:card(g,v).n+' · '+power(g,v,s,l)+' power'
-        })),true);
+      case 'bunker': {
+        const options = a.filter(v => ofType(g,v,'G')).map(v => {
+          const strength = power(g,v,s,l);
+          return {
+            ...unitChoice(g,v,{kind:'absorb',s,l,u,target:v}),
+            u:v, power:strength, label:card(g,v).n+' · '+strength+' power'
+          };
+        });
+        if (options.length) {
+          g.prompt = {s, kind:'garrison', message:'Choose ground troops for the Field Bunker', options, skip:true};
+        }
         break;
+      }
       case 'shockmortar':
         if (g.blocked[1-s][l] < g.round) g.blockStarts[1-s][l]=g.round+1;
         g.blocked[1-s][l]=g.round+1;
@@ -350,6 +369,29 @@
     g.reason='score';
     effect(g,'score',g.winner,-1);
     log(g,'Final fronts · '+wins[0]+' to '+wins[1]+'.');
+    const c = g.campaign;
+    if (!c) return;
+    c.lastWinner = g.winner;
+    if (g.winner !== -1 && ++c.wins[g.winner] === CAMPAIGN_WINS) return;
+    g.phase = 'reward';
+    g.winner = null;
+    g.reason = null;
+    const pool = Object.keys(CARDS);
+    c.offers = SEATS.map(() => shuffle(pool,g).slice(0,3));
+    c.picks = [null,null];
+  }
+
+  function draftReward(g, s, index) {
+    const c = g.campaign;
+    if (!Number.isInteger(index) || index < 0 || index >= c.offers[s].length) throw new Error('Choose an offered card.');
+    if (c.picks[s] !== null) throw new Error('You already chose a card for this battle.');
+    c.picks[s] = c.offers[s][index];
+    if (c.picks.some(p => p === null)) return;
+    SEATS.forEach(seat => c.additions[seat].push(c.picks[seat]));
+    c.battle++;
+    c.offers = [[],[]];
+    c.picks = [null,null];
+    beginBattle(g,g.mods.some(Boolean));
   }
 
   function task(g,t) {
@@ -372,11 +414,12 @@
         log(g,card(g,u).n+' rescued.');
         break;
       case 'absorb': {
-        const p=power(g,t.target,s,l);
-        remove(g.board[s][l],t.target);
-        unit(g,u).bonus+=p;
+        const targets = t.targets || [t.target];
+        const strength = targets.reduce((sum,v) => sum + power(g,v,s,l), 0);
+        for (const v of targets) remove(g.board[s][l],v);
+        unit(g,u).bonus+=strength;
         effect(g,'fortify',s,l,u);
-        log(g,'Field Bunker absorbed '+card(g,t.target).n+' ('+p+' power).');
+        log(g,'Field Bunker absorbed '+targets.map(v => card(g,v).n).join(', ')+' ('+strength+' power).');
         break;
       }
       case 'discardPrompt':
@@ -457,12 +500,26 @@
       log(g,'A commander conceded the battle.');
       return g;
     }
+    if (g.phase === 'reward') {
+      if (action.type !== 'choose') throw new Error('Choose a card before the next battle.');
+      draftReward(g,s,action.option);
+      return g;
+    }
     if (action.type==='choose') {
       const p=g.prompt, i=action.option;
       if (g.phase!=='resolve' || !p || p.s!==s) throw new Error('No decision is pending for this seat.');
-      if (!Number.isInteger(i) || i < (p.skip ? -1 : 0) || i>=p.options.length) throw new Error('Choose one of the available options.');
+      if (!Number.isInteger(i)) throw new Error('Choose one of the available options.');
+      if (p.kind === 'garrison' && i >= GARRISON_MASK_BASE) {
+        // Single option indexes below 32 remain valid for previously recorded battles.
+        const mask = i - GARRISON_MASK_BASE;
+        if (mask >= 2 ** p.options.length) throw new Error('Choose troops at this front.');
+        const targets = p.options.filter((_,index) => mask & (1 << index)).map(o => o.action.target);
+        if (targets.length) addFirst(g,{...p.options[0].action,targets});
+      } else {
+        if (i < (p.skip ? -1 : 0) || i>=p.options.length) throw new Error('Choose one of the available options.');
+        if (i>=0) addFirst(g,p.options[i].action);
+      }
       g.prompt=null;
-      if (i>=0) addFirst(g,p.options[i].action);
       run(g);
       return g;
     }
@@ -505,8 +562,14 @@
       // Only the Spy Plane sees enemy orders during simultaneous planning.
       return scanned ? [{lane,id:unit(g,u).id}] : [];
     }) : [];
+    const c = g.campaign;
     return {
       seat:s,round:g.round,phase:g.phase,winner:g.winner,reason:g.reason,decks:[...g.decks],
+      campaign:c ? {
+        battle:c.battle,target:CAMPAIGN_WINS,wins:[...c.wins],lastWinner:c.lastWinner,
+        deckSizes:g.decks.map((id,seat) => DECKS.find(d => d.id === id).cards.length+c.additions[seat].length),
+        additions:[...c.additions[s]],offers:[...c.offers[s]],ready:c.picks.map(p => p!==null),pick:c.picks[s]
+      } : null,
       supply:g.supply[s],spent:g.spent[s],committed:[...g.committed],handCounts,
       pileCounts:g.pile.map(p=>p.length),discard:g.discard.map(p=>p.map(visible)),
       board:g.board.map((lanes,seat)=>lanes.map((row,l)=>row.map(u=>({...visible(u),power:power(g,u,seat,l)})))),
@@ -515,7 +578,7 @@
         ? LANES.filter(l=>canDeploy(g,s,u,l,true)) : []})),
       queued:planning ? g.orders[s].map(({u,lane})=>({...visible(u),lane})) : [],
       enemyOrders, blocked:g.blocked.map(row=>[...row]),mods:g.mods.map(m=>m?{...m}:null),
-      prompt:ownPrompt ? {message:ownPrompt.message,skip:ownPrompt.skip,options:ownPrompt.options.map(({action,...o})=>o)} : null,
+      prompt:ownPrompt ? {kind:ownPrompt.kind,message:ownPrompt.message,skip:ownPrompt.skip,options:ownPrompt.options.map(({action,...o})=>o)} : null,
       waitingChoiceSeat:g.prompt?.s ?? null,logs:g.logs.filter(x=>x.audience==null || x.audience===s).map(x=>x.message),
       events:g.events.map(e=>({...e}))
     };

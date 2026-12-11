@@ -6,6 +6,7 @@ by the web client (magic-servers-1ca0c), then run:
   python -m pip install playwright
   python -m playwright install chromium
   python tests/ranked_browser.py
+  python tests/ranked_browser.py --campaign
 
 The browser allows only the local test server, the two emulators, and the
 official Firebase JavaScript CDN. No production requests or credentials.
@@ -59,6 +60,10 @@ def main(options):
 
     def take(page, filename):
         if pictures:
+            page.evaluate('''async () => {
+                await document.fonts.ready;
+                await Promise.all([...document.querySelectorAll('.tf-online img')].map(im => im.decode().catch(() => {})));
+            }''')
             page.screenshot(path=str(pictures / filename), animations='disabled')
 
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(QuietHandler, directory=str(site)))
@@ -103,11 +108,15 @@ def main(options):
 
         host = commander('Northstar', 'vanguard', False)
         guest = commander('Ironclad', 'siege', True)
+        if options.campaign:
+            host.locator('[data-tfon=mode][data-key=campaign]').click()
         host.locator('[data-tf-input=server]').fill('River Crossing')
         host.get_by_role('button', name='Create room').click()
-        entry = guest.locator('[data-tfon=join]').first
+        code = host.locator('.tf-code')
+        expect(code).to_be_visible(timeout=15000)
+        room = code.inner_text().strip()
+        entry = guest.locator(f'[data-tfon=join][data-key="{room}"]')
         expect(entry).to_be_visible(timeout=15000)
-        room = entry.get_attribute('data-key')
         if pictures:
             guest.set_viewport_size({'width':1220,'height':760})
             take(guest, 'triple-frontier-online-lobby.png')
@@ -128,10 +137,21 @@ def main(options):
         host.reload()
         expect(host.locator('.tf-round')).to_be_visible(timeout=15000)
         expect(host.locator('[data-tfon=commit]')).to_be_disabled()
+        if options.campaign:
+            from campaign_browser import play_campaign
+            play_campaign(host, guest, take, viewport_ok)
+            assert not errors, errors
+            assert not blocked, f'Client attempted external non-SDK traffic: {set(blocked)}'
+            return
+
         captured_match, placements = False, 0
         for cycle in range(150):
             for seat, page in enumerate((host, guest)):
                 if page.locator('.tf-results').count():
+                    continue
+                bunker = page.locator('[data-tfon=bunker-confirm]:enabled')
+                if bunker.count():
+                    bunker.click()
                     continue
                 choices = page.locator('[data-tfon=choose]:enabled')
                 if choices.count():
@@ -156,7 +176,7 @@ def main(options):
                 break
             rounds = host.locator('.tf-round b').all_text_contents()
             if not captured_match and rounds and rounds[0].startswith(('3','4','5','6')):
-                if host.locator('.tf-line .tf-unit').count() >= 4:
+                if host.locator('.tf-front .tf-unit').count() >= 4:
                     take(host, 'triple-frontier-online-match.png')
                     take(guest, 'triple-frontier-online-match-mobile.png')
                     captured_match = True
@@ -198,6 +218,7 @@ def check_outsider(room):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--campaign', action='store_true', help='Play a first-to-five online Campaign')
     parser.add_argument('--chromium', help='Path to an existing Chromium executable')
     parser.add_argument('--sdk-cache', help='Optional directory of unmodified Firebase CDN modules for restricted CI')
     parser.add_argument('--screenshots', help='Optional folder for screenshots of the actual game')
