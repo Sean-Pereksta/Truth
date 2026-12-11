@@ -23,6 +23,10 @@
 .tf-studio nav {margin:0;padding:8px 20px;border-bottom:1px solid #515f51;background:#273329}
 .tf-studio button[aria-pressed=true] {border-color:#e8cb84;color:#f7d693;background:#39463a}
 .dk-message:not(:empty) {padding:7px 20px;background:#443e2c;color:#fff2d0}
+.dk-budget {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 14px;padding:6px 12px;background:#253026;border-bottom:1px solid #586551;font:13px/1.25 Arial,sans-serif;color:#d9ddcc}
+.dk-budget strong,.dk-budget strong span {color:#f0d195}
+.dk-value {display:block;width:fit-content;margin-bottom:4px;padding:2px 5px;border:1px solid #81744f;border-radius:3px;color:#f5d491;font:600 12px/1.2 Arial,sans-serif}
+.tf-studio .dk-over {color:#ffc3a5}
 .dk-body {flex:1;min-height:0;overflow:auto}
 .dk-work {display:grid;height:100%;grid-template-columns:minmax(0,1.75fr) minmax(260px,.95fr)}
 .dk-pool,.dk-roster {overflow:auto;min-width:0;overscroll-behavior:contain;padding:16px}
@@ -41,6 +45,7 @@
 .dk-card h3,.dk-library-card h3 {font-size:18px;margin:3px 0 5px;overflow-wrap:anywhere}
 .dk-card small,.dk-units small,.dk-roster-foot small,.dk-library-card p {color:#ced1bc;font-size:12px}
 .dk-card p {font-size:12px;line-height:1.32}
+.dk-card .dk-why {margin-top:6px;color:#e0d5b7;border-top:1px solid #52604f;padding-top:5px}
 .dk-card button,.dk-library-card>button {margin:0 7px 7px}
 .dk-units {list-style:none;margin:10px 0;padding:0}
 .dk-units li {display:flex;align-items:center;gap:8px;border-bottom:1px solid #53604f;padding:5px 0}

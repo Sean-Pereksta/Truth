@@ -86,8 +86,10 @@
   let libraryDeck = null;
   try {
     const cached = JSON.parse(stored('library-deck','null'));
-    if (cached && typeof cached.name === 'string' && /^[A-Za-z0-9]{20}$/.test(cached.id) && catalog().validDeckCards(cached.cards))
-      libraryDeck = cached;
+    if (cached && typeof cached.name === 'string' && /^[A-Za-z0-9]{20}$/.test(cached.id)) {
+      if (!catalog().customDeckProblem(cached.cards)) libraryDeck = cached;
+      else if (deckId === cached.id) notice = 'Your previous deck needs an edit. Open My decks to update it for multiplayer.';
+    }
   } catch { /* Premade decks remain available with an empty browser cache. */ }
   function decks() { return libraryDeck ? [...catalog().DECKS,libraryDeck] : catalog().DECKS; }
   function openDeckbuilder() {

@@ -92,8 +92,9 @@
     const validDeckId = id => typeof id === 'string' && /^[A-Za-z0-9]{20}$/.test(id);
 
     async function publishDeck(draft, author) {
-      if (!validDeckId(draft.id) || !engine.validDeckCards(draft.cards))
-        fail('invalid-argument','Choose 16 cards from the collection.');
+      if (!validDeckId(draft.id)) fail('invalid-argument','Invalid deck ID.');
+      const problem = engine.customDeckProblem(draft.cards);
+      if (problem) fail('invalid-argument',problem);
       const name = textLabel(draft.name,40,'deck name');
       const callsign = textLabel(author,28,'commander name');
       const cards = [...draft.cards], lower = name.toLowerCase();
@@ -367,8 +368,10 @@
         let startingDeck = cmd.deckId;
         if (!premade) {
           const published = (await tx.get(deckRef(cmd.deckId))).data();
-          if (!published || published.version !== cmd.deckVersion || !engine.validDeckCards(published.cards))
+          if (!published || published.version !== cmd.deckVersion)
             fail('failed-precondition','Your selected deck has changed. Select its latest version in the public library.');
+          const problem = engine.customDeckProblem(published.cards);
+          if (problem) fail('failed-precondition',problem + ' Update the deck in the deckbuilder before playing.');
           startingDeck = {id:cmd.deckId,name:published.name,cards:published.cards};
         }
         let r;
@@ -392,6 +395,8 @@
           }
           r=match.data();
           if (r.status!=='open' || r.host===uid) fail('failed-precondition','This seat is unavailable.');
+          if (typeof r.hostDeck !== 'string' && engine.customDeckProblem(r.hostDeck.cards))
+            fail('failed-precondition','The host must open a new room with a deck that meets the current limits.');
           const changes={guest:uid,guestName:name,guestDeck:startingDeck,guestElo:p.elo,status:'playing',
             revision:r.revision+1,updatedAt:serverTimestamp()};
           tx.update(ref,changes); tx.delete(lobby(id));

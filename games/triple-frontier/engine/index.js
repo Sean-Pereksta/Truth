@@ -590,7 +590,7 @@
   }
 
   return {
-    DECKS,CARDS,validDeckCards:catalog.validDeckCards,createGame,applyAction,viewFor,
+    DECKS,CARDS,customDeckProblem:catalog.customDeckProblem,validDeckCards:catalog.validDeckCards,createGame,applyAction,viewFor,
     createMatch:(a,b,options)=>createGame([a,b],options),
     resultOf:g=>g.phase==='finished' ? {winner:g.winner===-1?null:g.winner} : null
   };
