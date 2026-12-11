@@ -46,8 +46,16 @@ def play_campaign(host, guest, take, check_width):
     last_turn = [None, None]
     deadline = monotonic() + 420
     while monotonic() < deadline:
-        if all(p.locator('.tf-results').count() for p in pages):
+        if all(p.locator('.gazette').count() and not p.locator('[data-tfon=read-edition]').count() for p in pages):
             break
+        if all(p.locator('[data-tfon=read-edition]').count() for p in pages):
+            datelines = [p.locator('.gz-dateline').inner_text() for p in pages]
+            assert datelines[0] == datelines[1]
+            for p in pages:
+                check_width(p)
+                assert p.locator('.gazette img').evaluate('im => im.decode().then(() => im.naturalWidth > 0)')
+                p.locator('[data-tfon=read-edition]').click()
+            continue
         if all(p.locator('[data-tf-draft]').count() for p in pages):
             expect(host.locator('[data-tfon=reward]')).to_have_count(3)
             expect(guest.locator('[data-tfon=reward]')).to_have_count(3)
@@ -85,7 +93,7 @@ def play_campaign(host, guest, take, check_width):
             continue
 
         for seat, page in enumerate(pages):
-            if page.locator('.tf-results, [data-tf-draft]').count():
+            if page.locator('.gazette, [data-tf-draft]').count():
                 continue
             bunker = page.locator('[data-tfon=bunker-confirm]:enabled')
             if bunker.count():
@@ -121,7 +129,7 @@ def play_campaign(host, guest, take, check_width):
                     placed += 1
                     continue
             commit.click()
-        if not captured and not host.locator('[data-tf-draft], .tf-results').count():
+        if not captured and not host.locator('[data-tf-draft], .gazette').count():
             if host.locator('.tf-forces .tf-unit:not(.tf-order)').count() >= 4:
                 check_width(host)
                 check_width(guest)
@@ -141,18 +149,28 @@ def play_campaign(host, guest, take, check_width):
     else:
         raise AssertionError(f'Campaign did not finish. Last score {previous_score}, drafts {draft_count}')
 
-    final_score = scores(host)
+    def printed_score(page, seat):
+        figures = page.locator('.gz-ledger dd').all_text_contents()
+        score = [int(figures[0]), int(figures[1])]
+        return score if seat == 0 else score[::-1]
+
+    final_score = printed_score(host, 0)
     assert max(final_score) == 5 and min(final_score) < 5
-    assert scores(guest) == final_score
+    assert printed_score(guest, 1) == final_score
     assert draft_count >= 4 and placed > 0
     assert not any(p.locator('[data-tf-draft]').count() for p in pages)
     for seat, page in enumerate(pages):
-        expected = '1016' if final_score[seat] == 5 else '984'
+        won = final_score[seat] == 5
+        expected = '1016' if won else '984'
+        expect(page.locator('.gz-verdict')).to_have_text('Victory' if won else 'Defeat')
+        assert expected in page.locator('.gz-ledger').inner_text()
+        assert page.locator('.gazette img').evaluate('im => im.decode().then(() => im.naturalWidth > 0)')
+        check_width(page)
         page.get_by_role('button', name='Return to lobby').click()
         expect(page.locator('.tf-rating')).to_contain_text(expected)
         page.locator('[data-tfon=resume]').first.click()
-        expect(page.locator('.tf-results')).to_be_visible()
-        assert scores(page) == final_score
+        expect(page.locator('.gazette')).to_be_visible()
+        assert printed_score(page, seat) == final_score
         page.get_by_role('button', name='Return to lobby').click()
         expect(page.locator('.tf-rating')).to_contain_text(expected)
     print(f'PASS: Campaign ended {final_score}, {draft_count} drafts, {placed} deployments, one Elo settlement.', flush=True)
