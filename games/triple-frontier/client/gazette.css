@@ -1,0 +1,64 @@
+/* The result page is printed in black ink. The controls belong to the game. */
+.gz-reader {
+  flex: 1; min-height: 0; width: 100%; overflow: auto; overscroll-behavior: contain;
+  background: #252525; padding: clamp(10px, 2.5vw, 30px) max(8px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-bottom));
+}
+.gazette, .gz-actions {width: min(920px,100%); margin: 0 auto}
+.gazette {
+  background: #f5f5f3; color: #171717; padding: clamp(12px, 3.2vw, 39px); text-align: left;
+  box-shadow: 0 5px 24px #0006; font: 17px/1.45 Georgia, 'Times New Roman', serif;
+}
+.gazette .gz-mast {
+  border-top: 5px solid; text-align: center; white-space: nowrap; color: #111;
+  font: 900 clamp(24px, 7.8vw, 78px)/1.04 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.065em; padding: .09em 0 .14em; border-bottom: 4px double;
+}
+.gz-folio, .gz-verdict, .gazette figcaption, .gz-ledger dl, .gz-ledger table {
+  font-family: Arial, sans-serif;
+}
+.gz-folio {display: flex; align-items: center; justify-content: space-between; gap: 5px; border-bottom: 1px solid;
+  text-transform: uppercase; font-size: clamp(9px,1.2vw,12px); letter-spacing: .08em; padding: 5px 0}
+.gz-lead {padding: 12px 0 13px; border-bottom: 1px solid; margin-bottom: 12px}
+.gz-verdict {display:inline-block; background: #171717; color: white; font-size: 11px; font-weight: 700;
+  letter-spacing: .17em; text-transform:uppercase; padding: 3px 8px}
+.gazette .gz-lead h2 {font: 900 clamp(31px,5.8vw,64px)/1 Georgia,serif; color: #111; text-transform: none;
+  letter-spacing: -.045em; margin: 6px 0 0; text-shadow: none; text-wrap: balance}
+.gz-columns {display: grid; grid-template-columns: minmax(0,1.95fr) minmax(175px,1fr); gap: clamp(14px,2vw,24px)}
+.gz-story, .gz-ledger {min-width: 0}
+.gazette figure {margin: 0 0 11px}
+.gazette figure img {display:block; width:100%; aspect-ratio:5/3; object-fit:cover; filter:grayscale(1); border:1px solid #444}
+.gazette figcaption {font-size:11px; line-height:1.35; color:#333; padding:5px 0; border-bottom:1px solid #888}
+.gazette .gz-columns h3 {font: bold 20px/1.12 Georgia,serif; color:#151515; letter-spacing:-.025em; margin:0 0 6px; text-transform:none}
+.gazette .gz-columns p {font: 17px/1.45 Georgia,serif; margin:0; color:#191919}
+.gz-dateline {font-variant:small-caps}
+.gz-ledger {border-left:1px solid #777; padding-left:clamp(12px,2vw,22px)}
+.gz-ledger dl {margin:12px 0 19px; font-size:13px}
+.gz-ledger dl div {display:flex; justify-content:space-between; gap:10px; padding:4px 0; border-bottom:1px solid #bbb}
+.gz-ledger dd {font-weight:700; margin:0; text-align:right}
+.gz-ledger table {width:100%; border-collapse:collapse; font-size:12px; color:inherit}
+.gz-ledger table :is(td,th) {padding:4px 0; text-align:right; border-bottom:1px solid #bdbdbd; background:none; color:inherit}
+.gz-ledger table th:first-child {text-align:left}
+.gz-actions {display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:10px; padding:12px 0}
+.tf-online .gz-reader {padding-inline:max(8px,2vw)}
+@media(max-width:600px) {
+  .gz-columns {grid-template-columns:1fr;gap:15px}
+  .gz-ledger {padding:12px 0 0;border-left:0;border-top:3px double}
+  .gz-folio {letter-spacing:0}
+  .gazette .gz-columns p {font-size:16px}
+}
+/* Carry the painted scene behind both sides' units in the solo campaign. */
+.warboard .wb-front {background-position:center; background-size:cover; background-repeat:no-repeat}
+.warboard .wb-zone.enemy {background:linear-gradient(#251b1794,#261f1a4a)}
+.warboard .wb-zone.ally {background:linear-gradient(#152a2738,#1527279c)}
+.warboard .wb-terrain {background:transparent}
+.warboard .wb-terrain h2,.warboard .wb-terrain>span {text-shadow:none}
+.warboard .wb-zone .slot.empty {background:#18191435;border-color:#f0e6d259}
+.field-guide {padding:0;border:1px solid #8d856e;border-radius:6px;background:#202820;color:#f4ebd5;
+  width:min(790px,94vw);max-height:90dvh;overflow:auto}
+.field-guide::backdrop {background:#10150fe0}
+.field-guide form {position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;
+  gap:8px;padding:8px 14px;background:#202820;border-bottom:1px solid #727662}
+.field-guide h2,.field-guide p {margin:0}
+.field-guide figure {margin:14px}
+.field-guide img {display:block;max-width:100%;max-height:62dvh;margin:6px auto;object-fit:contain}
+.field-guide figcaption {font:15px/1.45 Georgia,serif}

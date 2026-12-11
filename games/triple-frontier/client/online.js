@@ -34,6 +34,9 @@
   let name = stored('name', 'Commander'), serverName = '', codeInput = '';
   let deckId = stored('deck'), selected = null, panel = null, notice = '';
   let hostMode = 'duel', draftIndex = null, garrisonMask = 0;
+  let readEdition = stored('read-edition');
+  const editionKey = () => roomId + '/' + battle.campaign.battle;
+  const campaignRegion = () => FrontierGazette.rankedRegion(roomId, battle.campaign.battle);
   const modeLabel = mode => mode === 'campaign' ? 'Campaign' : 'Duel';
   const modeHelp = mode => mode === 'campaign'
     ? 'Win five battles to take the campaign. Between battles, both commanders choose one of three cards to add to their deck.'
@@ -334,7 +337,7 @@
         html(c.deckSizes[s]) + '</span> cards</small></span>');
     return '<div class="tf-series" data-tf-series data-tf-battle="' + html(c.battle) +
       '" aria-label="Campaign score"><strong>Campaign <span>· Battle ' + html(c.battle) +
-      '</span></strong><div>' + scores.join('<span class="tf-versus">/</span>') +
+      ' · ' + html(campaignRegion().name) + '</span></strong><div>' + scores.join('<span class="tf-versus">/</span>') +
       '</div><small>First to ' + html(c.target) + '</small></div>';
   }
   function artWindow(id) { return '<span class="tf-art-window">' + img(id) + '</span>'; }
@@ -461,14 +464,33 @@
         button('confirm-reward',chosen ? 'Add ' + html(cardName(chosen)) : 'Add to deck',{cls:'tf-primary',disabled:!chosen || unavailable()})) +
       '</div></div></section></div>';
   }
+  function campaignPaper(final) {
+    const c = battle.campaign, me = room.seat, opponent = 1 - me;
+    const winner = final ? room.result.winner : c.lastWinner;
+    const surrender = final && room.result.reason === 'forfeit';
+    const outcome = winner == null || winner === -1 ? 'draw' : winner === me ? 'victory' : 'defeat';
+    const row = final && room.result.ratings?.[me];
+    const figures = [['Your battle wins', c.wins[me]], ['Opponent wins', c.wins[opponent]]];
+    if (row) figures.push(['Your Elo', row.after + ' (' + (row.delta > 0 ? '+' : '') + row.delta + ')']);
+    const summary = surrender ? room.players[1 - winner].name + ' conceded the series in battle ' + c.battle + '.'
+      : final ? (outcome === 'draw' ? 'The series has ended level.' : room.players[winner].name + ' reached ' + c.target + ' battle wins and took the campaign.')
+      : outcome === 'draw' ? 'The series score holds. Both commanders may draw reinforcements.'
+      : room.players[winner].name + ' takes this battle. Both commanders return to the draft.';
+    const paper = FrontierGazette.edition({
+      region: campaignRegion(), outcome, final, surrender, summary, figures, issue: 'Battle ' + c.battle,
+      fronts: surrender ? [] : fronts.map((name,lane) => [name, battle.totals[me][lane], battle.totals[opponent][lane]])
+    });
+    const actions = final ? button('field-info','Battle record') + button('lobby','Return to lobby',{cls:'tf-primary'})
+      : button('read-edition','Choose a reinforcement',{cls:'tf-primary'});
+    return '<main class="gz-reader" data-tf-scroll="gazette-' + c.battle + (final ? '-final' : '') + '">' +
+      paper + '<div class="gz-actions">' + actions + '</div></main>';
+  }
   function result() {
     const r = room.result, me = room.seat, row = r?.ratings?.[me];
-    const isCampaign = room.mode === 'campaign' || !!battle?.campaign;
     const tied = r?.winner == null || r.winner === -1;
     const title = tied ? 'Stalemate' : r.winner === me ? 'Victory' : 'Defeat';
-    return '<section class="tf-panel tf-results"><div><small class="tf-kicker">' + (isCampaign ? 'CAMPAIGN COMPLETE' : 'AFTER-ACTION REPORT') +
-      '</small><h2>' + title + '</h2>' + (r?.reason === 'forfeit' ? '<p>Match ended by surrender.</p>' :
-        isCampaign ? '<p>' + html(room.players[r.winner]?.name || 'The winning commander') + ' won five battles.</p>' : '<p>Seven turns complete.</p>') + '</div>' +
+    return '<section class="tf-panel tf-results"><div><small class="tf-kicker">AFTER-ACTION REPORT</small><h2>' + title + '</h2>' +
+      (r?.reason === 'forfeit' ? '<p>Match ended by surrender.</p>' : '<p>Seven turns complete.</p>') + '</div>' +
       (row ? '<div class="tf-result-rating">' + rankBadge({...row, elo:row.after}) + '<strong>' + html(row.after) + ' Elo</strong> <span>' +
       (row.delta > 0 ? '+' : '') + html(row.delta) + '</span></div>' : '') + '<div class="tf-buttons">' +
       button('lobby','Return to lobby',{cls:'tf-primary'}) + (battle ? button('field-info','Battle record') : '') + '</div></section>';
@@ -477,6 +499,11 @@
     if (!room) return '<div class="tf-wait tf-panel"><h2>' + (roomFailure ? 'Match unavailable' : 'Loading match…') + '</h2>' + button('lobby','Return to lobby') + '</div>';
     if (room.status === 'open') return waitingRoom();
     if (room.status === 'cancelled') return '<section class="tf-panel tf-wait"><h2>Room closed</h2>' + button('lobby','Return to lobby') + '</section>';
+    if (battle?.campaign) {
+      if (room.status === 'finished' && room.result) return campaignPaper(true);
+      if (room.status === 'playing' && battle.phase === 'reward' && !battle.campaign.pick && readEdition !== editionKey())
+        return campaignPaper(false);
+    }
     const field = battle ? battle.phase === 'reward' && room.status === 'playing' ? draftScreen() : board() :
       room.status === 'playing' ? muted('Retrieving the battlefield…') : '';
     return '<div class="tf-arena" data-tf-scroll="battle">' + (room.status === 'finished' ? result() : '') + field + '</div>';
@@ -624,6 +651,12 @@
       case 'mode':
         if (k === 'duel' || k === 'campaign') {
           hostMode = k; serverName = serverName.slice(0, k === 'campaign' ? 29 : 40); draw();
+        }
+        break;
+      case 'read-edition':
+        if (battle?.campaign && battle.phase === 'reward') {
+          readEdition = editionKey(); save('read-edition',readEdition); draw();
+          root.querySelector('[data-tfon=reward]')?.focus({preventScroll:true});
         }
         break;
       case 'reward':
