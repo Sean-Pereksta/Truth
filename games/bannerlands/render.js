@@ -1,3 +1,4 @@
+import {drawTrain,drawCamp,trainPortrait,drawTimberFall} from './siege-art.js';
 import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
 import {DirectionalPalette} from './directional-palette.js';
@@ -1095,6 +1096,7 @@ export class Renderer{
     c.putImageData(pixels,0,0);this.sprites.set(key,a);return a;
   }
   drawTroopPortrait(canvas,type,house){
+    if(UNIT_DEFS[type]?.train)return trainPortrait(canvas,type,house);
     if(type==='dragon'){
       if(!this.dragonIcon)return;
       const c=canvas.getContext('2d'),im=this.dragonIcon;
@@ -1183,6 +1185,7 @@ export class Renderer{
     if(roof){polygon(c,[[x-w-3,y-h-4],[x,y-h-22],[x+w+3,y-h-4],[x,y-h+1]],color);polygon(c,[[x,y-h-22],[x+w+3,y-h-4],[x,y-h+1]],'#263d42');}
   }
   building(c,b,g){
+    if(b.type==='siege_camp')return drawCamp(c,b,g,iso(b.x,b.y));
     const team=g.teams[b.team];if(!team)return;const keep=b.type==='keep',tower=b.type==='tower',artType=b.restoredCastle&&this.conquestArtReady?'restored_castle':b.type,level=keep||tower?clamp(b.level||1,1,3):1,f=this.getStructureFrame(artType,team.sigil,level);if(!f)return;
     const p=iso(b.x,b.y),color=team.color,sprite=this.structureSprite(artType,color,team.sigil,level),t=g.time,w=f.drawWidth,h=f.drawHeight;
     const size=keep&&!f.campaign?[0,.85,1,1.16][level]:1;
@@ -1387,7 +1390,9 @@ export class Renderer{
     const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
     const pose=zoom>=.5?combatPose(u,g,definition,moving):null;
     const braced=zoom>.6&&u.braceDir&&(u.braceTime||0)>=.45&&!(u.knockT>0);
-    const drawn=this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,phase,dragon?0:pose?.hitX,dragon?0:pose?.hitY);
+    const train=definition?.train;
+    if(train)drawTrain(c,u,team,p,g.time,moving);
+    const drawn=train||this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,phase,dragon?0:pose?.hitX,dragon?0:pose?.hitY);
     const painted=drawn?null:this.getPaintedTroop(u.type,team.sigil);
     if(painted){
       const screenFacing=iso(direction.x,direction.y),facing=screenFacing.x<-.03?-1:1;
@@ -1584,6 +1589,7 @@ export class Renderer{
   }
   effects(c,g,lowDetail=false,bounds,effects=visibleCombatEffects(g,bounds,lowDetail)){
     for(const {f,p} of effects){
+      if(f.type==='timberFall'){drawTimberFall(c,p,f);continue;}
       if(isSiegeEarthImpact(f)){
         drawSiegeEarthImpact(c,f,p,g.tileAt?.(f.x,f.y),lowDetail,false);
         continue;

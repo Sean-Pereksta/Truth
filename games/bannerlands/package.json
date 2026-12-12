@@ -34,5 +34,5 @@
     "test:multiplayer-latency": "node source/tests/multiplayer-latency.mjs",
     "test:battlefield-slice": "node source/tests/battlefield-slice.mjs"
   },
-  "version": "0.3.0-battlefield-preview.2"
+  "version": "0.4.0-age-of-sieges.1"
 }

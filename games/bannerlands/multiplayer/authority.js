@@ -9,7 +9,7 @@ const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const isObject=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const FORMATIONS=['line','spread','wedge','pike','shield','loose'];
 const MODES=['move','attack','hold'];
-const allowedMethods=new Set(['command','idle','advance','setFacingLock','attackNearest','attackTarget','hold','retreat','patrol','expand','setTrebuchetDeployment','setRally','clearRally','recruit','build','upgrade','useHousePower','upgradeTownHall','upgradeTower','callTeamOrder','plantStandard','retrieveStandard','refitStandard','reforgeStandard','cancelStandard','placeFormation']);
+const allowedMethods=new Set(['bannerCommand','fortify','siegeCommand','command','idle','advance','setFacingLock','attackNearest','attackTarget','hold','retreat','patrol','expand','setTrebuchetDeployment','setRally','clearRally','recruit','build','upgrade','useHousePower','upgradeTownHall','upgradeTower','callTeamOrder','plantStandard','retrieveStandard','refitStandard','reforgeStandard','cancelStandard','placeFormation']);
 
 export function createPrivateHomePermutation(config,randomIndex=randomInt){
   const count=config.enemies+1,paired=!!GAME_MODES[config.mode]?.teams;
@@ -77,6 +77,39 @@ export function executePlayerCommand(game,team,type,args){
   try{
     let response;
     switch(type){
+      case 'bannerCommand':{
+        const list=ids(args[0],{empty:true}),action=args[1],data=args[2]??{};
+        if(!['create','edit','disband','assign','hold','advance','charge','regroup'].includes(action)||!isObject(data))invalid('Invalid company command.');
+        if(data.point!=null)point(data.point.x,data.point.y);
+        response=game.bannerCommand(list,action,data,team);break;
+      }
+      case 'fortify':{
+        const order=args[0];
+        if(!isObject(order))invalid('Choose a castle.');
+        const [keepId]=ids([order.keepId],{buildings:true});
+        if(game.byId.get(keepId).type!=='keep'||typeof order.action!=='string')invalid('Choose an owned castle.');
+        const payload={keepId,action:order.action};
+        if(order.sectionId!=null){
+          const [id]=ids([order.sectionId],{buildings:true});
+          if(game.byId.get(id).fort!==keepId)invalid('Choose a section of this castle.');
+          payload.sectionId=id;
+        }
+        if(order.ids!=null)payload.ids=ids(order.ids,{empty:true});
+        if(order.points!=null){
+          if(!Array.isArray(order.points)||order.points.length>9)invalid('Choose up to nine sections.');
+          payload.points=order.points.map(p=>point(p?.x,p?.y));
+        }
+        for(const key of ['kind','preset'])if(order[key]!=null){
+          if(typeof order[key]!=='string'||order[key].length>36)invalid('Invalid fortification setting.');
+          payload[key]=order[key];
+        }
+        response=game.fortify(payload,team);break;
+      }
+      case 'siegeCommand':{
+        const [army,action,keepId,targetId]=args;
+        if(action!=='withdraw'&&!Number.isSafeInteger(keepId)||targetId!=null&&!Number.isSafeInteger(targetId))invalid('Choose a valid siege objective.');
+        response=game.siegeCommand(ids(army),action,keepId,targetId,team);break;
+      }
       case 'command':{
         const list=ids(args[0]),p=point(args[1],args[2]),mode=args[3]??'attack',f=formation(args[4]);if(!MODES.includes(mode))invalid('Unknown order.');
         let facing=null;if(args[5]!=null){if(!isObject(args[5])||!Number.isFinite(args[5].x)||!Number.isFinite(args[5].y)||Math.hypot(args[5].x,args[5].y)<.001||Math.abs(args[5].x)>10000||Math.abs(args[5].y)>10000)invalid('Invalid facing.');facing={x:args[5].x,y:args[5].y};}
