@@ -1039,8 +1039,7 @@ body:is(.placing,.forming,.drawer-open) :is(#companyToggle,#companyRoster) {disp
 @media (max-height:500px){
  #companyRoster {top:calc(6px + env(safe-area-inset-top,0px));max-height:calc(100dvh - 80px - env(safe-area-inset-bottom,0px));z-index:31;}
  #fieldCommands #mobileOptionsMenu {grid-template-columns:1fr 1fr;width:218px;}
- #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) #siegeMenuButton {position:absolute;bottom:calc(100% + 5px);left:0;width:54px;background:var(--hud-surface);pointer-events:auto;}
- #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) {grid-template-columns:2fr 1fr!important;}
+
 }
 #topbar #pauseButton {font-size:0;}
 #topbar #pauseButton::before {content:'';display:inline-block;width:11px;height:15px;box-sizing:border-box;border-inline:4px solid #efd190;}
@@ -1055,4 +1054,42 @@ body:is(.placing,.forming,.drawer-open) :is(#companyToggle,#companyRoster) {disp
  #companyToggle {top:calc(126px + env(safe-area-inset-top,0px));}
  #fieldCommands #compactTroopSelection {min-height:36px}
  #fieldCommands #compactTroopSelection #locateSelection {height:36px;min-height:36px}
+}
+
+
+/* Keep the siege toggle in the same thumb position after opening the orders.
+   Deployment is available again by dismissing the panel. */
+#siegeOrders {overscroll-behavior:contain;touch-action:pan-y;}
+#siegeOrders :is(select,button) {min-height:44px;}
+#siegeOrders header button {width:44px;flex-shrink:0;}
+#fieldCommands:has(#siegeOrders:not([hidden])) #trebuchetOrders,
+body:is(.placing,.forming,.drawer-open) #siegeOrders,
+#gameShell:has(:is(#fortPanel,#fortQuote):not([hidden])) :is(#companyToggle,#companyRoster) {display:none;}
+#companyEditor header>div {min-width:0;overflow-wrap:anywhere;}
+#companyEditor .companyFields label {min-width:0;}
+#companyEditor :is(input,select) {scroll-margin-block:80px;}
+#companyEditor #companyDone,#companyRoster #companyClose {min-width:44px;}
+@media (pointer:coarse) and (max-height:500px) and (orientation:landscape) {
+ #gameShell:has(#fortQuick:not([hidden])) #companyToggle {top:calc(var(--hud-top) + 116px);}
+ #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) {
+   grid-template-columns:minmax(176px,4fr) minmax(88px,2fr) minmax(44px,1fr)!important;
+ }
+ #fieldCommands #fieldArmyControls #siegeMenuButton:not([hidden]) {grid-area:1/3; width:100%;}
+ #fieldCommands #trebuchetOrders {position:absolute;bottom:calc(100% + 4px);left:0;max-width:min(400px,100%);}
+ #siegeOrders:not([hidden]) {
+   left:72px;width:min(480px,calc(100% - 72px));padding:6px;
+   max-height:calc(100dvh - var(--hud-top) - var(--hud-bottom) - 114px);
+   display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:4px;
+ }
+ #siegeOrders header {font-size:14px;}
+ #siegeOrders header strong {overflow-wrap:anywhere;}
+ #siegeOrders select {margin:0;min-width:0;}
+ #siegeOrders :is(div,output),#siegeOrders:has(select:first-of-type:not([hidden])) header {grid-column:1/-1;}
+ #siegeOrders div {grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;}
+ #siegeOrders button[data-operation] {font-size:12px;padding:2px;}
+ #siegeOrders button:last-child[data-operation] {grid-column:auto;}
+ #siegeOrders output {padding:0;min-height:0;font-size:11px;}
+}
+@media (pointer:coarse) and (max-height:500px) and (orientation:landscape) and (max-width:590px) {
+ #siegeOrders:not([hidden]) {max-height:calc(100dvh - var(--hud-top) - var(--hud-bottom) - 166px);}
 }
