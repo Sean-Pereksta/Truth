@@ -11,177 +11,177 @@
   },
   "runtime": {
     "file": "hearthmouse-giant-models.mjs",
-    "sha256": "51915c9277a2ed5151d980fafa9b744d8dbaa121fea6d24393be22ab1ec7f07b",
-    "bytes": 23906
+    "sha256": "6c89954697d148917e3192e412cd7b50fbc993ef0d30e36e4f47bb6ad71fead3",
+    "bytes": 43852
   },
   "models": {
     "living": {
       "name": "Mulberry tufted ottoman",
       "file": "furniture/living.glb",
-      "triangles": 1548,
-      "bytes": 93048,
-      "sha256": "fe31c7ef405ba652092dc838daf9a538247a770540837bd953da8fddc127796f"
+      "triangles": 1180,
+      "bytes": 73200,
+      "sha256": "141507c48249b7b987d4cb3323ab5e8743d842c694e5e0dc39c1cb20eddf17bb"
     },
     "kitchen": {
       "name": "Sea glass butcher block",
       "file": "furniture/kitchen.glb",
-      "triangles": 1160,
-      "bytes": 73560,
-      "sha256": "7b12695daa772339141c34caf5a61ce534c518f578d67e57214caa6908763263"
+      "triangles": 1092,
+      "bytes": 70152,
+      "sha256": "41818cf54750171f3f0cfcd742431349f386487f1e6e2422f31ebad9b9029cb9"
     },
     "pantry": {
       "name": "Preserves rack",
       "file": "furniture/pantry.glb",
-      "triangles": 1644,
-      "bytes": 98524,
-      "sha256": "8fc07681a992759a73ac94f1fbde05057e5b0e824c6a729c3f29303d629d471d"
+      "triangles": 1838,
+      "bytes": 117692,
+      "sha256": "e7bc702ba73e250e60ea602a05a1d4780d37d8ed5136f9bd9b95a1c6a819563d"
     },
     "dining": {
       "name": "Damask sideboard",
       "file": "furniture/dining.glb",
-      "triangles": 1012,
-      "bytes": 64016,
-      "sha256": "d178c3087f24c88d56558624342b816b0041af32d1f05fb0bc8a890e882a4989"
+      "triangles": 1352,
+      "bytes": 90296,
+      "sha256": "6487387524dfd372f149a044b0d8c79b1a997a797a85f3830129510ee14d116f"
     },
     "hallway": {
       "name": "Art deco radio",
       "file": "furniture/hallway.glb",
-      "triangles": 1376,
-      "bytes": 84676,
-      "sha256": "a6b695b6f9fab1b952cc0c3be55227a8cf48cc3654ad968e61310464bfd4a292"
+      "triangles": 1060,
+      "bytes": 64540,
+      "sha256": "0d8c5e8a5f4fea9f70e31db94adc18d3dba989ca74a1427d3f7fe2d4ca299fd6"
     },
     "bathroom": {
       "name": "Seafoam linen cabinet",
       "file": "furniture/bathroom.glb",
-      "triangles": 1648,
-      "bytes": 101924,
-      "sha256": "9842c4cc7f1ca00adc8452bc6a2c28cc919d96be7fb5ed6cf6245bbd7a84d946"
+      "triangles": 1742,
+      "bytes": 115392,
+      "sha256": "de77f974ecc858e42aab25edcba5df570a33ea4acd9b4e1f40e7bb5ef85c3092"
     },
     "bedroom": {
       "name": "Cedar dresser",
       "file": "furniture/bedroom.glb",
-      "triangles": 1352,
-      "bytes": 80692,
-      "sha256": "d383c13a958e7b8dc1674d0a87a09415a14cf287f17ce01a0c44dd322c08d7d7"
+      "triangles": 1497,
+      "bytes": 90596,
+      "sha256": "ed11d4c27a2ad829310db6fe546d9725982a832c47788e2f459124e9482ed37f"
     },
     "children": {
       "name": "Little engine toy chest",
       "file": "furniture/children.glb",
-      "triangles": 1208,
-      "bytes": 72108,
-      "sha256": "72f2a4ea4aab07d104a6c28a4c5686f1a17e146bb99a70ffd3f4e7e9e5973951"
+      "triangles": 1368,
+      "bytes": 83628,
+      "sha256": "25403a60971883042d9b58bc51f19b3f4a50b8c2ff9d86e9824c12fbc040af6f"
     },
     "laundry": {
       "name": "Enamel washing machine",
       "file": "furniture/laundry.glb",
-      "triangles": 1028,
-      "bytes": 59684,
-      "sha256": "e1e36b3e5c2fa9a720a684bbe7bd63d7553036c5b6fadab6ce0145b114612671"
+      "triangles": 838,
+      "bytes": 51044,
+      "sha256": "6885ed9c4d29afed000af95b06007e6de2ea19e4fefd31bf5f182183fe160b16"
     },
     "utility": {
       "name": "Fuse locker",
       "file": "furniture/utility.glb",
-      "triangles": 836,
-      "bytes": 54072,
-      "sha256": "a7aa10715ab48d3b51807301df031975b8108cf5579506ac4db3540d43201833"
+      "triangles": 656,
+      "bytes": 42312,
+      "sha256": "b8da7be1fb53db8c16586c73e865aefb75730d77bc5bf1e2512ed1f9a9148280"
     },
     "mudroom": {
       "name": "Wellington boot bench",
       "file": "furniture/mudroom.glb",
-      "triangles": 1536,
-      "bytes": 94052,
-      "sha256": "2aace8d505e005a2cb5e52ea565d100491c19288352f81ff2582fc41b90eab54"
+      "triangles": 1588,
+      "bytes": 101624,
+      "sha256": "79ecad19bb823ed652cae994d9a26a3fd9ed5c09ec48d231e9c6267e4453de47"
     },
     "basement-access": {
       "name": "Travel cases",
       "file": "furniture/basement-access.glb",
-      "triangles": 1860,
-      "bytes": 115900,
-      "sha256": "94f61cc99cc523f6758fde06026c5fdd3fa2131b9723f57fd4b3853610acb80d"
+      "triangles": 2004,
+      "bytes": 123964,
+      "sha256": "0889044ca31ec4c7eaf831b74e4dffc91c37b13787bf8f5ea927e1ab8dd607dd"
     },
     "basement": {
       "name": "Cider cask",
       "file": "furniture/basement.glb",
-      "triangles": 1476,
-      "bytes": 85028,
-      "sha256": "8c2def3c50531d56fb64fa641c2f159d9670dbd0de8b7f18147472c70dd855ed"
+      "triangles": 1628,
+      "bytes": 99260,
+      "sha256": "3e38b8e1228fb904dd20e0a3a46f31f013376957b1302c4293ddc92ba6fe9e81"
     },
     "garage": {
       "name": "Rolling tool chest",
       "file": "furniture/garage.glb",
-      "triangles": 1288,
-      "bytes": 79836,
-      "sha256": "207e22f18d725bad10613839fd1680238a808886483ce1d5e958f25db3f4d53c"
+      "triangles": 1440,
+      "bytes": 89388,
+      "sha256": "1f7596166384e5fa42ae8ea4086892c811fde43fcaa448ea3d264db8897fee55"
     },
     "study": {
       "name": "Gilt library",
       "file": "furniture/study.glb",
-      "triangles": 1320,
-      "bytes": 85776,
-      "sha256": "a2f99d15b6e221449426ac8a8a9be3c1362ab80109412453cbdbed3a09b69e87"
+      "triangles": 1612,
+      "bytes": 102472,
+      "sha256": "fd6c50716193d18d38cd9ef88bb1002f6df7eec4dad4fee057800cd0962ec69a"
     },
     "attic": {
       "name": "Brass steamer trunk",
       "file": "furniture/attic.glb",
-      "triangles": 1056,
-      "bytes": 65848,
-      "sha256": "61cab70632e05eb887f770005c2095c12247a2659516a7ea037779a3910edf33"
+      "triangles": 1274,
+      "bytes": 78256,
+      "sha256": "4ef93bbc390125834ea1463f53fa76f2b4da7bb92082b279c366c68b4fd3c0ba"
     },
     "greenhouse": {
       "name": "Seedling bench",
       "file": "outdoors/greenhouse.glb",
-      "triangles": 1840,
-      "bytes": 112544,
-      "sha256": "c2a92cdb21f29c8fc272c2f235bf65c9efbbb14f896b2cff1f4660f1cd59a2ab"
+      "triangles": 1259,
+      "bytes": 87548,
+      "sha256": "ac61566297f9c70fc420ab0bc240a75ed63ac67be23866bf061eb771b2167290"
     },
     "backyard": {
       "name": "Mossy woodpile",
       "file": "outdoors/backyard.glb",
-      "triangles": 2784,
-      "bytes": 160568,
-      "sha256": "0222a94d73ab6ff5782cd82358a1160639417052c25fa60d24d9c08d0d588d43"
+      "triangles": 1538,
+      "bytes": 94408,
+      "sha256": "8fafde79dc5dca47750c73333ab74cdbc27cc8fa958a4c9a95ddc4156d046416"
     },
     "cache": {
       "name": "Orchard picnic",
       "file": "food/cache.glb",
-      "triangles": 888,
-      "bytes": 54628,
-      "sha256": "5e3a414a0656bd14a5edb4b338a2efa982f4206ae44812d40a9c19d8753b2be3"
+      "triangles": 571,
+      "bytes": 34820,
+      "sha256": "c55d2e66fee3a2aeac6de7d252b9109f610b2bab9f8ef31723e0ab9b43598b39"
     },
     "nest": {
       "name": "Woven thimble nest",
       "file": "nest/nest.glb",
-      "triangles": 1132,
-      "bytes": 73260,
-      "sha256": "23c343b3a45a6fedd4e538fb5e046ae610cd6359601a5d07ca328b9f3a4028b0"
+      "triangles": 974,
+      "bytes": 63912,
+      "sha256": "8ddefdce6f5f2f65a58be10a60fc61db4e3bafd097af48e0d2e43120ef1a7a59"
     },
     "shelf": {
       "name": "Bracketed wall ledge",
       "file": "architecture/shelf.glb",
-      "triangles": 544,
-      "bytes": 34336,
-      "sha256": "b355f2bba77b57ae01e6d7f70b5487bec0232074e5bd5cfd2fac726857590dea"
+      "triangles": 290,
+      "bytes": 19064,
+      "sha256": "ce0b5f8a74aed4743c8ddb1b5e83795579f249b0671878c4b7d641ce1dba51d4"
     },
     "books": {
       "name": "Pocket editions",
       "file": "props/books.glb",
-      "triangles": 1056,
-      "bytes": 67880,
-      "sha256": "5ac5d9b685b1e83278f05773e2c346dba8b88cec248f55ac90c6e3235f5db1a0"
+      "triangles": 630,
+      "bytes": 43124,
+      "sha256": "767cdcb06eaa6b369c641211139ce67dc72716a118e7c3aea04aef2bbcd22ff7"
     },
     "crate": {
       "name": "Produce crate",
       "file": "props/crate.glb",
-      "triangles": 908,
-      "bytes": 57628,
-      "sha256": "439065b0ea750fc2f0045073ddf112b6141acc29e7e27d61c97d5dee0f5c2c0a"
+      "triangles": 542,
+      "bytes": 32268,
+      "sha256": "a9b8c34245eb1c86aeca7742a57a83313866a14a265ab7e7aa8cc09fd1cc8bdd"
     },
     "ladder": {
       "name": "Twine ladder",
       "file": "architecture/ladder.glb",
-      "triangles": 876,
-      "bytes": 56712,
-      "sha256": "7471f4bb3431e3b52fcd88bef6aa151dea61106274562727ee5349b187674db6"
+      "triangles": 603,
+      "bytes": 40168,
+      "sha256": "ffb337d45494b6319ee0b97dd7e78d3cc45edd4ffca28ddde45f8431dbb4166b"
     }
   }
 }
