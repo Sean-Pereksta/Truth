@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {SIEGE_TRAIN} from '../../siege.js';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS} from '../../core.js';
@@ -48,7 +49,8 @@ function fixture({house=0,realMenu=false}={}){
   const canvas=element('battleCanvas'),win=new Element('window'),ui={selected:new Set(),selectedBuildings:new Set(),formation:'line',formationOptions:{ranks:2,width:null,lockFacing:false},formMode:false,formPreview:null,advanceMode:false,buildMode:null,rallyMode:false,teamOrderMode:null,facingMode:false,facingPreview:null,drag:null,hover:null};
   element('resultOverlay').hidden=true;
   element('mobileOptionsMenu').hidden=true;
-  const context={console,Math,Map,Set,String,Array,HOUSES,HERO_PROFILES,heroProfile,UNIT_DEFS,BUILD_DEFS,isPassableTile,worldToScreen,screenToWorld,unitPresentationMix,regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked,formationPreview,formationRole,placeFormation,game,canvas,window:win,performance:{now:()=>100},standardTapBlock:null,
+  const context={console,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,
+    fortPanel:{cancel(){},key:()=>false,tap:()=>false},bannerBar:{key:()=>false,tap:()=>false,hit:()=>false},HERO_PROFILES,heroProfile,UNIT_DEFS,BUILD_DEFS,isPassableTile,worldToScreen,screenToWorld,unitPresentationMix,regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked,formationPreview,formationRole,placeFormation,game,canvas,window:win,performance:{now:()=>100},standardTapBlock:null,
     troopFilter:createTroopSelectionFilter(),troopFilterShortcut,isLivingSelectedUnit:id=>{const u=game.byId.get(id);return !!(u&&u.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type]);},
     ui,view:{x:0,y:840,w:800,h:600,zoom:1},battleHud:{open(){},close(){},isOpen:false,touchSelect:false,syncSelection(){}},started:true,menuOpen:false,orderMode:'attack',tab:'army',allSelected:false,allBuildingsSelected:false,
     pointers:new Map(),keys:new Set(),groups:new Map(),gesture:null,pinch:null,edgeMouse:null,
@@ -344,9 +346,9 @@ test('All sixteen houses retain their original menus while eligible houses gain 
   for(let house=0;house<HOUSES.length;house++){
     const f=fixture({house,realMenu:true}),sigil=HOUSES[house].sigil,regiment=expectedRegiments[sigil]||null,building=regimentBuildingForHouse(sigil),original=f.game.houseContent(0);
     assert.equal(regimentForHouse(sigil),regiment);f.context.buildActionLists();const rows=f.refreshMenu();
-    assert.deepEqual(rows.recruit.map(button=>button.dataset.recruit),['infantry','archer','cavalry',sigil==='sun'?'sun_horse_archer':'siege',original.unit,...regimentsForHouse(sigil).filter(type=>type!=='sun_horse_archer')].filter(type=>houseCanRecruit(type,sigil)));
+    assert.deepEqual(rows.recruit.map(button=>button.dataset.recruit),['infantry','archer','cavalry',sigil==='sun'?'sun_horse_archer':'siege',original.unit,...regimentsForHouse(sigil).filter(type=>type!=='sun_horse_archer'),...Object.keys(SIEGE_TRAIN)].filter(type=>houseCanRecruit(type,sigil)));
     assert.deepEqual(rows.build.map(button=>button.dataset.build),['barracks','range','stables','tower',sigil==='sun'?'sunbow_corral':'workshop',original.building,...regimentBuildingsForHouse(sigil).filter(type=>type!=='sunbow_corral')].filter(type=>houseCanBuild(type,sigil)));
-    assert.equal(rows.recruit.length,regiment?6:5);assert.equal(rows.build.length,regiment?7:6);
+    assert.equal(rows.recruit.length,(regiment?6:5)+Object.keys(SIEGE_TRAIN).length);assert.equal(rows.build.length,regiment?7:6);
     assert.equal(rows.recruit[4].attributes.has('data-special-recruit'),true);assert.equal(rows.build[5].attributes.has('data-special-build'),true);
     assert.equal(rows.recruit[4].getAttribute('aria-keyshortcuts'),'Shift+5');assert.equal(rows.build[5].getAttribute('aria-keyshortcuts'),'Shift+H');
     f.context.showTab('army');assert.ok(f.element('menuShortcutHint').textContent.startsWith('Shift+1–'+(regiment?6:5)));
@@ -391,7 +393,7 @@ await testAsync('Play Solo waits for critical art and a load failure offers a re
     const f=fixture({realMenu:true}),loads=[],errors=[],effects=[];
     f.context.console={warn(){},error:(...args)=>errors.push(args)};f.context.renderer={};f.context.lastArtworkFailure=()=>null;
     f.context.renderer.refreshLandscape=()=>{assert.equal(f.context.renderer.deferLandscapeRefresh,false);effects.push('landscape');};
-    for(const method of ['loadTroops','loadDirectionalSheets','loadDragonArt','loadStructures','loadCampaignArt','loadTerrain','loadHouseArt','loadRegimentArt','loadRegimentBuildings','loadConquestArt','loadReinforcementArt','loadHouseEmblems','loadBridgeArt','loadPaintedBridge','loadCavalryCharge','loadBattlefieldProjectiles','loadPaintedTroops','loadPikeBuildings','loadPaintedHeroes','loadLandsArt','loadLandsGround','loadRiverMaterials','loadHighlandCrags','loadCartway','loadBattlefieldArt'])f.context.renderer[method]=(...args)=>{loads.push({method,args});return method===failed?Promise.reject(new Error('Missing test artwork')):Promise.resolve();};
+    for(const method of ['loadTroops','loadDirectionalSheets','loadDragonArt','loadStructures','loadCampaignArt','loadTerrain','loadHouseArt','loadRegimentArt','loadRegimentBuildings','loadConquestArt','loadReinforcementArt','loadHouseEmblems','loadBridgeArt','loadPaintedBridge','loadCavalryCharge','loadBattlefieldProjectiles','loadPaintedTroops','loadPikeBuildings','loadPaintedHeroes','loadLandsArt','loadCountryArt','loadLandsGround','loadRiverMaterials','loadHighlandCrags','loadCartway','loadBattlefieldArt'])f.context.renderer[method]=(...args)=>{loads.push({method,args});return method===failed?Promise.reject(new Error('Missing test artwork')):Promise.resolve();};
     for(const name of ['paintBuildingIcons','paintHousePreview','paintTownHall','fitMap','updateHud'])f.context[name]=()=>effects.push(name);
     f.context.online=null;f.context.performance={mark:()=>{}};f.context.frame=()=>{};f.context.requestAnimationFrame=()=>effects.push('frame');
     for(const prefix of ['const HOUSE_ART_SOURCES=','const REGIMENT_ART_SOURCES=','const CONQUEST_ART_SOURCES=','const REINFORCEMENT_ART_SOURCES=','const PAINTED_TROOP_SOURCES=','const HERO_ART_SOURCES=']){const line=source.split('\n').find(line=>line.startsWith(prefix));assert.ok(line);vm.runInContext(line,f.context);}

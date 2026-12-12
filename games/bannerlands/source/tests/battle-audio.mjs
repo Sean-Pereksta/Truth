@@ -28,3 +28,43 @@ g.effects.push(event(26,'explosion'));g.projectiles.push({type:'arrow',sx:26,sy:
 audio.update(g,view,1240);assert.equal(heard.length,4,'Friendly projectiles and impacts also obey location-only fog');
 g.paused=true;audio.update(g,view,1600);assert.equal(heard.length,4);
 console.log('PASS six-voice ceiling, order feedback reservation, stereo positioning, event deduplication, paused time, mute and coordinate-based fog.');
+
+// Visibility must govern the score and the ambient mix as well as one-shots.
+// A hostile player under fog must not be detectable by a musical change.
+const mix=new BattleAudio(context);
+const soundLog=[],beds={},score=[];
+mix.play=(cue,pan,level)=>{soundLog.push({cue,pan,level});return true;};
+mix.bed=(cue,level)=>{beds[cue]=level;};
+mix.score.schedule=(_,intensity)=>score.push(intensity);
+const world={
+  config:{fogOfWar:true},time:10,playerTeam:0,isVisibleTo:g.isVisibleTo,
+  teams:[{companies:[]},{companies:[{id:17,x:20,y:20,routing:true,routedAt:10}]}],
+  buildings:[{type:'keep',x:26,y:20,hp:500,maxHp:2000,stage:4},{type:'keep',x:20,y:20,hp:500,maxHp:2000,remembered:true}],
+  effects:[event(26,'explosion')],projectiles:[{type:'rock',sx:26,sy:20,t:.05}],
+  fireZones:[{x:26,y:20}],hash:{visit(){}}
+};
+mix.update(world,view,10000);
+assert.equal(beds.fire,0);assert.equal(beds.crowd,0);
+assert.equal(score.at(-1),0);assert.equal(soundLog.length,0);
+world.time=10.5;
+world.teams[0].companies=[{id:1,x:17,y:20,routing:true,routedAt:10.45}];
+world.buildings[0].x=20;world.buildings[0].stage=1;
+world.projectiles.push({type:'rock',sx:21,sy:20,t:.01});
+mix.update(world,view,10500);
+assert.ok(score.at(-1)>.6);
+const outpost=beds.crowd;
+assert.ok(outpost>0);
+assert.ok(soundLog.some(e=>e.cue==='launch'&&e.pan>0));
+assert.ok(soundLog.some(e=>e.cue==='recall'&&e.pan<0));
+world.time=10.98;
+world.teams[0].companies=structuredClone(world.teams[0].companies);
+world.buildings[0].stage=4;
+world.effects.push({type:'explosion',x:20,y:20,life:1.08,maxLife:1.1});
+mix.update(world,view,11000);
+assert.ok(soundLog.some(e=>e.cue==='collapse'));
+assert.equal(soundLog.filter(e=>e.cue==='recall').length,1);
+assert.ok(beds.crowd>outpost);assert.ok(score.at(-1)>.85);
+const capital=beds.crowd;
+mix.update(world,{...view,zoom:.25},11500);
+assert.ok(beds.crowd<capital*.5);
+console.log('PASS camera attenuation, stage-dependent city sounds, company rout, siege music, collapse, and silent hidden contacts.');

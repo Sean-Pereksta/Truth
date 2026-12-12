@@ -137,10 +137,13 @@ function frontMeleeContact(g,c,members,defs){
 }
 
 function updateDirectedAdvance(g,c,members,defs,dt){
+  // The new Advance command pauses for a fight and resumes when clear.
+  // Legacy/manual advances keep their original halt-on-contact behavior.
+  if(c.drill&&c.stopped==='Engaged'&&!frontMeleeContact(g,c,members,defs))c.stopped=null;
   if(c.stopped)return {speed:0,status:c.stopped};
   const pace=advancePace(g,members,defs),radius=Math.max(.6,c.halfWidth,c.halfDepth);
   const delta=Math.atan2(Math.sin(c.marchAngle-c.angle),Math.cos(c.marchAngle-c.angle));
-  const turn=clamp(pace/radius,.4,.65)*dt;
+  const turn=clamp(pace/radius,.4,.65)*dt*(c.drill==='pike'?.72:1);
   if(Math.abs(delta)>.002){
     c.angle+=clamp(delta,-turn,turn);
     c.formingUntil=g.time+1.2;
@@ -151,6 +154,11 @@ function updateDirectedAdvance(g,c,members,defs,dt){
   else if(distance(c,c.destination)<=.01)c.stopped='Holding';
   if(c.stopped)return {speed:0,status:c.stopped};
   if(waitForRanks(g,c,members))return {speed:0,status:'Forming'};
+  if(c.drill&&c.discipline==='tight'&&!c.crossing){
+    const lagging=members.filter(u=>distance(u,u.order)>1.5).length;
+    if(lagging>members.length*.25&&(c.pauseUntil||0)+3<g.time)c.pauseUntil=g.time+1;
+    if(c.pauseUntil>g.time)return {speed:0,status:'Forming'};
+  }
   return marchToward(g,c,c.destination,pace,dt);
 }
 
@@ -181,12 +189,17 @@ export function startFormationAdvance(g,ids,formation,defs,options={},point){
     const angle=Math.hypot(fx,fy)>.01?Math.atan2(fy,fx):0;
     const useSettings=Object.keys(options).length>0,previous=members.every(u=>u.order?.placementId===members[0].order?.placementId&&Number.isFinite(u.order?.slotIndex));
     const cohort={...center,id,team,angle,radius:.2,members:members.map(u=>u.id),seekAt:0,target:null,count:members.length,columns:Math.max(3,Math.ceil(Math.sqrt(members.length)*1.45)),lockFacing:options.lockFacing===true};
+    if(options.drill){
+      cohort.drill=options.drill;
+      cohort.discipline=options.discipline;
+    }
     if(destination){
       cohort.destination=destination;
       cohort.marchAngle=distance(average,point)>.01?Math.atan2(point.y-average.y,point.x-average.x):angle;
     }
+    if(cohort.drill&&cohort.lockFacing)cohort.marchAngle=options.angle;
     members.sort((a,b)=>formationRole(g,a,defs)-formationRole(g,b,defs)||(previous?a.order.slotIndex-b.order.slotIndex:a.id-b.id));
-    const placed=previous?g.placedFormations?.get(members[0].order.placementId):null;
+    const placed=previous&&!options.drill?g.placedFormations?.get(members[0].order.placementId):null;
     const assigned=useSettings&&!placed?formationPreview(g,members,{...options,...center,angle,preset:formation},defs):null;
     const layout=placed||assigned;
     if(layout){cohort.columns=layout.columns;cohort.ranks=layout.ranks;cohort.width=layout.width;cohort.preset=layout.preset;}
@@ -258,12 +271,13 @@ export function updateFormationAdvances(g,dt,defs){
     releaseFormationSlots(g,c,members);
     fitPassage(g,c,members);
     const {speed,status}=c.destination?updateDirectedAdvance(g,c,members,defs,dt):updateSeekingAdvance(g,c,members,defs,dt,forcesByTeam);
-    if(status==='Advancing')fillFormationGaps(g,c,members,'advanceIndex');
+    if(status==='Advancing'||c.drill&&['Engaged','Holding'].includes(status))fillFormationGaps(g,c,members,'advanceIndex');
     c.status=status;
     const fx=Math.cos(c.angle),fy=Math.sin(c.angle),marchPace=Math.min(...members.map(v=>defs[v.type].speed))*.9;
     for(const u of members){
       const o=u.order,goal=g.bound({x:c.x-fy*o.marchSide-fx*o.marchBack,y:c.y+fx*o.marchSide-fy*o.marchBack});
       const safe=g.isWalkable(goal.x,goal.y)?goal:g.navigation.nearestPassable(goal)||u;
+      if(o.recoverBanner)continue;
       o.x=safe.x;o.y=safe.y;o.groupX=c.x;o.groupY=c.y;o.facingX=fx;o.facingY=fy;o.advanceSpeed=speed;o.advancePace=marchPace;o.advanceStatus=status;
     }
   }

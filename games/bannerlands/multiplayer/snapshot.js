@@ -11,10 +11,12 @@ const fields=text=>text.split(' ');
 const TILE=fields('x y terrain feature featureAxis height value variation');
 const IDENTITY=fields('id name motto sigil color dark trait houseColor alliance teamColor teamName house castleName playstyle advantages weaknesses specialist production power');
 const PRIVATE_TEAM=fields('gold income count cap tiles alive kills upgrades home rally heroTimer powerReadyAt buffs kingId dragonId keeps value banners heroStandardIssued');
-const UNIT=fields('id team type x y radius hp maxHp vx vy motionVX motionVY facingX facingY backpedaling attackAnim phase cooldown charging chargeSpeed chargeRunup chargeTravel chargeCooldown chargeElapsed chargeBlockedUntil momentum knockT spawn hit shieldType shieldGuard shieldGuardTime shieldLowerUntil spearState spearReadiness braceTime elite isKing royalReinforcement setupProgress trebuchetState trebuchetRemaining berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil heroProfile heroMode standardId standardBlocked crossbowState reloading aiming');
-const BUILDING=fields('id team type x y radius hp maxHp level castleId restoredCastle remembered lastSeen hit progress spawnTimer cooldown musterCooldown');
+const UNIT=fields('pennant onWall deployment workingUntil id team type x y radius hp maxHp vx vy motionVX motionVY facingX facingY backpedaling attackAnim phase cooldown charging chargeSpeed chargeRunup chargeTravel chargeCooldown chargeElapsed chargeBlockedUntil momentum knockT spawn hit shieldType shieldGuard shieldGuardTime shieldLowerUntil spearState spearReadiness braceTime elite isKing royalReinforcement setupProgress trebuchetState trebuchetRemaining berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil heroProfile heroMode standardId standardBlocked crossbowState reloading aiming');
+const BUILDING=fields('fort axis open repairing stage breaches ladderUntil ladderTeam id team type x y radius hp maxHp level castleId restoredCastle remembered lastSeen hit progress spawnTimer cooldown musterCooldown');
 const STANDARD=fields('id type team owner heroId carrierId x y facingX facingY hp maxHp radius state dormant handlingHeroId bornAt destroyedAt plantedAt');
-const ORDER=fields('setupOnArrival x y mode formation facingX facingY groupX groupY retreat regroup placementId formationPreset lockFacing slotIndex slotSide slotBack slotBlocked advanceId advanceIndex marchSide marchBack advanceStatus');
+const OWN_UNIT=fields('companyId stamina experience grade spirit integrity cargo');
+const OWN_BUILDING=fields('upgrading upgradeLeft overrideUntil manned investment castellan threatened supply blockaded siegeStage expires');
+const ORDER=fields('postId defendId siegeKeep siegeAction siegeObjective bannerOrder tactic setupOnArrival x y mode formation facingX facingY groupX groupY retreat regroup placementId formationPreset lockFacing slotIndex slotSide slotBack slotBlocked advanceId advanceIndex marchSide marchBack advanceStatus');
 const VISUAL=fields('at elapsed cycle faceX faceY dx dy distance action blocked');
 const RELOAD=fields('stage progress duration total completed');
 const STANDARD_ACTION=fields('kind phase progress duration targetId standardId keepId x y fallen startedAt');
@@ -35,7 +37,7 @@ const SLOT=fields('index x y side back rank blocked unitId');
 const PUBLIC_ORDER=fields('mode formation facingX facingY lockFacing formationPreset');
 const PUBLIC_STANDARD_ACTION=fields('kind phase progress duration');
 const PUBLIC_STANDARD_VISUAL=fields('kind phase fromProgress progress duration until fallen');
-const QUANTIZED=new Set(fields('x y sx sy tx ty groupX groupY facingX facingY vx vy motionVX motionVY phase attackAnim hit life maxLife t dx dy at elapsed cycle distance progress fromProgress duration cooldown setupProgress trebuchetRemaining braceTime shieldGuardTime chargeElapsed chargeSpeed chargeTravel chargeRunup chargeCooldown momentum berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil'));
+const QUANTIZED=new Set(fields('stamina experience spirit integrity supply deployment cargo x y sx sy tx ty groupX groupY facingX facingY vx vy motionVX motionVY phase attackAnim hit life maxLife t dx dy at elapsed cycle distance progress fromProgress duration cooldown setupProgress trebuchetRemaining braceTime shieldGuardTime chargeElapsed chargeSpeed chargeTravel chargeRunup chargeCooldown momentum berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil'));
 const transientIds=new WeakMap();
 const renderNumber=value=>Math.round(value*1000)/1000;
 
@@ -122,6 +124,7 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
     const out=publicUnit(game,value);
     // Aiming animations use a boolean; the simulation's crossbowAim embeds a
     // private target reference and must never be serialized wholesale.
+    if(own)Object.assign(out,pick(value,OWN_UNIT,true));
     if(value.order)out.order=pick(value.order,own?ORDER:PUBLIC_ORDER,true);
     if(targetKnown)out.targetId=value.target.id;
     if(value.standardAction&&(own||value.standardAction.phase==='handling'))out.standardAction=pick(value.standardAction,own?STANDARD_ACTION:PUBLIC_STANDARD_ACTION,true);
@@ -145,6 +148,7 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
       const known=!fog||game.allied(team,value.id),out={...(projection?.game===game?projection.teams.get(value.id):pick(value,IDENTITY)),intelKnown:known,alive:true};
       if(known){
         Object.assign(out,pick(value,PRIVATE_TEAM));
+        if(value.id===team&&value.companies)out.companies=safeValue(value.companies);
         if(value.aiPlan){out.aiPlan=pick(value.aiPlan,fields('role label phase roleReason'));if(value.aiPlan.production)out.aiPlan.production=pick(value.aiPlan.production,fields('status label reason'));}
       }
       else{const king=units.find(unit=>unit.team===value.id&&unit.isKing);if(king)out.kingId=king.id;}
@@ -154,7 +158,7 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
       return out;
     }),
     units:units.map(serializeUnit),
-    buildings:buildings.map(value=>({...(!value.remembered&&projection?.game===game?projection.buildings.get(value.id):visibleCombatState(game,value,BUILDING)),...(ownEntity(value)?{rally:point(value.rally)}:{})})),
+    buildings:buildings.map(value=>({...(!value.remembered&&projection?.game===game?projection.buildings.get(value.id):visibleCombatState(game,value,BUILDING)),...(ownEntity(value)?{...pick(value,OWN_BUILDING,true),rally:point(value.rally)}:{})})),
     standards:standards.map(value=>{const out=pick(value,STANDARD,true);for(const key of ['heroId','carrierId','handlingHeroId'])if(out[key]!=null&&!knownIds.has(out[key]))out[key]=null;return out;}),
     standardRemains:(game.standardRemains||[]).filter(value=>allied(value)||visible(value)).map(value=>({...pick(value,STANDARD),inert:true})),
     placedFormations:[...(game.placedFormations?.values()||[])].filter(value=>value.members?.some(id=>game.allied(team,game.byId.get(id)?.team))).map(value=>({...pick(value,COHORT),slots:(value.slots||[]).map(slot=>pick(slot,SLOT)),standardAnchor:point(value.standardAnchor)})),

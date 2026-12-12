@@ -79,6 +79,13 @@ try{
     if(document.getElementById('startButton')?.textContent==='RETRY BATTLE ART')return 'failed';
   },undefined,{timeout:120000});
   assert.equal(await artwork.jsonValue(),'ready',artworkErrors.join('\n')||'The Windows hosting pack could not load its battle artwork.');
+  const expansion=await host.evaluate(async()=>{
+    const {renderer,game}=window.__bannerlands;
+    const sheet=renderer.levies.request('crossbow2');
+    await sheet.ready;
+    return {atlas:sheet.img?.width===sheet.w,orders:[game.bannerCommand,game.siegeCommand,game.fortify].every(f=>typeof f==='function')};
+  });
+  assert.deepEqual(expansion,{atlas:true,orders:true});
   assert.ok(await host.locator('[data-pane="host"] button[type="submit"]').isEnabled());
   assert.equal(await host.locator('.online-download').isVisible(),false);
 

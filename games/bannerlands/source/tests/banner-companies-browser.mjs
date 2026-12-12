@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const require=createRequire(import.meta.url);
+let chromium;
+try{({chromium}=require('playwright'));}catch{({chromium}=require(path.join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES,'playwright')));}
+const root=path.resolve(fileURLToPath(new URL('../..',import.meta.url)));
+const executablePath=process.env.BANNERLANDS_BROWSER||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
+const browser=await chromium.launch({headless:true,executablePath,args:['--no-sandbox','--disable-dev-shm-usage']});
+try{
+  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,serviceWorkers:'block'});
+  const errors=[];page.on('pageerror',err=>errors.push(err.message));
+  await page.route('http://localhost/**',route=>{
+    const url=new URL(route.request().url()),file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));
+    return file.startsWith(root+path.sep)&&fs.existsSync(file)?route.fulfill({path:file}):route.fulfill({status:404,body:''});
+  });
+  await page.goto('http://localhost/');
+  await page.waitForFunction(()=>window.__bannerlands&&!document.querySelector('#startButton').disabled,null,{timeout:60000});
+  await page.evaluate(()=>{
+    const api=window.__bannerlands;
+    document.getElementById('scaleSelect').value='standard';
+    document.getElementById('landscapeSelect').value='open';
+    document.getElementById('enemySelect').value='1';
+    api.start();api.game.paused=true;api.selectArmy();
+  });
+  const tap=selector=>page.locator(selector).tap({timeout:5000});
+  const field=key=>page.locator('#companyForm [name="'+key+'"]');
+  const selected=()=>page.evaluate(()=>window.__bannerlands.ui.selected.size);
+  const initial=await selected();
+  assert.ok(initial>0);
+  assert.deepEqual(await page.locator('[data-banner-action]').allTextContents(),['Hold','Advance','Charge','Regroup']);
+  await tap('#companyToggle');await tap('#companyCreate');
+  await field('name').fill('The Blue Watch');await field('color').selectOption('3');
+  await field('auto').check();await field('drill').selectOption('square');
+  await tap('#companyForm button[type="submit"]');
+  await page.waitForSelector('.companyCard',{timeout:4000});
+  assert.equal(await page.locator('.cardMain b').textContent(),'The Blue Watch');
+  assert.equal(await page.locator('.companyBars strong').count(),4);
+  await tap('#companyClose');await tap('#quickHoldButton');
+  assert.ok(await page.evaluate(()=>window.__bannerlands.game.units.filter(u=>u.team===0).every(u=>u.order.tactic==='square'&&u.order.bannerOrder==='hold')));
+  await tap('#quickRetreatButton');
+  assert.ok(await page.evaluate(()=>window.__bannerlands.game.units.filter(u=>u.team===0).every(u=>u.order.bannerOrder==='regroup')));
+  await tap('#mobileOptions');await tap('#mobileClear');assert.equal(await selected(),0);
+  await tap('#companyToggle');await tap('.cardMain');assert.equal(await selected(),initial);
+  await tap('.cardEdit');assert.equal(await field('drill').inputValue(),'square');
+  await field('name').fill('King’s Watch');await tap('#companyForm button[type="submit"]');
+  assert.equal(await page.locator('.cardMain b').textContent(),'King’s Watch');
+  await tap('#companyClose');
+  const hold=await page.locator('#quickHoldButton').boundingBox();
+  await page.mouse.move(hold.x+15,hold.y+15);await page.mouse.down();
+  await page.waitForSelector('#companyEditor[open]',{timeout:2500});await page.mouse.up();
+  assert.equal(await page.locator('#companyHeading').textContent(),'Hold tactics');
+  await tap('#companyPoint');assert.equal(await page.evaluate(()=>window.__bannerlands.ui.bannerTarget),'hold');
+  await tap('#cancelBuild');assert.equal(await page.evaluate(()=>window.__bannerlands.ui.bannerTarget),null);
+  await tap('#companyToggle');await tap('.cardEdit');await tap('#companyDisband');await tap('#companyDisband');
+  assert.equal(await page.locator('.companyCard').count(),0);
+  assert.equal(await selected(),initial);assert.deepEqual(errors,[]);
+  console.log('PASS mobile company creation, orders, roster recall, saved preferences, hold targeting and disband');
+}finally{await browser.close();}

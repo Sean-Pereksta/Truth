@@ -1,7 +1,8 @@
+import {drawTrain,crewActivity,drawEngineCrew} from '../../siege-art.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {UNIT_DEFS,HOUSES} from '../../core.js';
-import {atlasPose,atlasPoses,attackFacing,attackFacingRow,directionalAnchor,facingRow,stableFacingRow} from '../../directional-art.js';
+import {dragonLift,atlasPose,atlasPoses,attackFacing,attackFacingRow,directionalAnchor,facingRow,stableFacingRow} from '../../directional-art.js';
 import {directionalSheets} from '../../directional-sheets.js';
 
 const headings=[[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1]];
@@ -18,7 +19,25 @@ assert.equal(stableFacingRow(...bearing(-.53),0),0);
 assert.equal(stableFacingRow(...bearing(-.65),0),7);
 assert.equal(stableFacingRow(...bearing(3),0),3);
 assert.equal(stableFacingRow(0,0,6),6);
+// The siege train uses projected geometry. Verify all eight orientations
+// actually draw and contain only finite coordinates.
+function trace(paint){
+  const calls=[];
+  const c=new Proxy({}, {get:(_,method)=>(...args)=>{
+    for(const v of args)if(typeof v==='number')assert.ok(Number.isFinite(v),String(method));
+    calls.push([method,...args]);
+  }});
+  paint(c);
+  assert.ok(calls.some(x=>x[0]==='fill'));
+  return JSON.stringify(calls);
+}
 for(const type of Object.keys(UNIT_DEFS)){
+  if(UNIT_DEFS[type].train){
+    const poses=headings.map(([facingX,facingY])=>trace(c=>drawTrain(c,
+      {id:1,type,hp:10,maxHp:10,spawn:0,facingX,facingY,phase:1,deployment:.5},HOUSES[0],{x:0,y:0},2,true)));
+    assert.ok(new Set(poses).size>=2,type+' changes facing');
+    continue;
+  }
   assert.ok(Object.keys(directionalSheets).some(id=>id===type||id.startsWith(type+'-')),type);
 }
 for(const h of HOUSES)assert.ok(directionalSheets['hero-'+h.sigil],h.sigil);
@@ -71,3 +90,23 @@ const hovering={...dragon,attackVisual:null};
 const wingPhases=[0,.31,.61,.91].map(time=>atlasPose(hovering,{time},false));
 assert.equal(new Set(wingPhases).size,4,'All four wing poses animate while hovering');
 console.log(Object.keys(directionalSheets).length+' troop and hero sheets checked across eight facings.');
+
+const engine={id:1,type:'trebuchet',trebuchetState:'settingUp'};
+const activity=progress=>trace(c=>drawEngineCrew(c,engine,HOUSES[0],{x:0,y:0},3,false,progress,false));
+assert.notEqual(activity(.15),activity(.66));
+assert.equal(activity(.66),activity(.66),'pause freezes the crew');
+assert.equal(crewActivity(engine,2,.25).height,.25);
+engine.trebuchetState='takingDown';
+assert.equal(crewActivity(engine,2,.25).height,.75);
+engine.trebuchetState='deployed';
+engine.attackVisual={at:5,cycle:7.5};engine.cooldown=3.75;
+assert.equal(crewActivity(engine,5.12,1).firing,true);
+assert.equal(crewActivity(engine,8.75,1).reload,.5);
+engine.cooldown=0;
+assert.equal(crewActivity(engine,12.5,1).recovery,false);
+
+assert.equal(dragonLift({...hovering,spawn:0},{time:0}),0);
+assert.ok(dragonLift(hovering,{time:2.3})>dragonLift(dragon,{time:2.3}),'dives on the replicated strike');
+assert.equal(dragonLift({...hovering,order:{bannerOrder:'hold'}},{time:3}),0);
+assert.equal(atlasPose({...hovering,hitVisual:{at:1.9}},{time:2},false),'hit');
+assert.equal(dragonLift({...hovering,hp:0},{time:3}),0);

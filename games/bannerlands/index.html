@@ -5,7 +5,7 @@
 
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101b20"><meta name="description" content="Command armies, conquer the grid, and unite the realm. An animated isometric strategy game.">
-<title>Bannerlands · The War of Crowns</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="hud.css">
+<title>Bannerlands · War of Crowns — The Age of Sieges</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="hud.css">
 <link rel="stylesheet" href="multiplayer/lobby.css"><link rel="icon" href="assets/bannerlands.ico"></head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -119,7 +119,15 @@
   <div class="terrain-readout" id="terrainReadout">Hover ground to inspect its terrain</div><div class="camera-controls"><button id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button><span id="zoomLabel">100%</span><button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button><span class="vertical-sep"></span><button id="fitButton" title="See the whole realm · Tab" aria-label="Fit whole map"><svg><use href="#i-eye"/></svg></button><button id="homeButton" title="Your keep · Home" aria-label="Go to your keep"><svg><use href="#i-castle"/></svg></button><button id="gridButton" class="active" title="Toggle grid · G" aria-label="Toggle grid">▦</button></div>
 
   </div>
-  <div data-hud-pane="settings" class="hud-settings" hidden><div class="section-label">GAME CONTROLS <span id="clock">00:00</span></div><div class="settings-actions"><button id="mobilePause">Pause / Resume</button><label class="setting-control">Game speed <button id="speedButton" title="Change game speed" aria-label="Change game speed">1×</button></label><label class="setting-control">Sound <button id="soundButton" title="Toggle sound" aria-label="Toggle sound">♫</button></label><button id="helpButton" title="Controls and rules" aria-label="Controls and rules">Controls &amp; rules</button><button id="fullscreenButton" title="Fullscreen" aria-label="Fullscreen">Fullscreen ⛶</button></div><p class="panel-note">Pause and issue orders at any time. Open Menu to resume or start a campaign.</p><button id="settingsMenuButton">Campaign menu</button></div>
+  <div data-hud-pane="settings" class="hud-settings" hidden><div class="section-label">GAME CONTROLS <span id="clock">00:00</span></div><div class="settings-actions"><button id="mobilePause">Pause / Resume</button><label class="setting-control">Game speed <button id="speedButton" title="Change game speed" aria-label="Change game speed">1×</button></label><label class="setting-control">Sound <button id="soundButton" title="Toggle sound" aria-label="Toggle sound">♫</button></label><button id="helpButton" title="Controls and rules" aria-label="Controls and rules">Controls &amp; rules</button><button id="fullscreenButton" title="Fullscreen" aria-label="Fullscreen">Fullscreen ⛶</button></div>
+<fieldset class="battle-mix"><legend>Sound mix</legend>
+<label>Music<input aria-label="Music volume" type="range" min="0" max="100" step="1" data-audio-bus="music"><output></output></label>
+<label>Combat<input aria-label="Combat volume" type="range" min="0" max="100" step="1" data-audio-bus="combat"><output></output></label>
+<label>Ambience<input aria-label="Ambience volume" type="range" min="0" max="100" step="1" data-audio-bus="ambient"><output></output></label>
+<label>Orders &amp; UI<input aria-label="Orders &amp; UI volume" type="range" min="0" max="100" step="1" data-audio-bus="command"><output></output></label>
+<label class="voices"><input type="checkbox" id="commandVoices"> Spoken orders</label>
+</fieldset>
+<p class="panel-note">Pause and issue orders at any time. Open Menu to resume or start a campaign.</p><button id="settingsMenuButton">Campaign menu</button></div>
   </div>
  </aside>
  <div id="touchControls"><button id="touchModeButton" aria-pressed="false" title="Switch between dragging the map and box-selecting soldiers">Drag: Pan</button></div>
@@ -158,7 +166,7 @@
   <header class="campaign-menu-header">
    <img class="campaign-painting" src="assets/battlefield-slice/campaign-menu.webp" alt="" fetchpriority="high">
    <div class="campaign-frontispiece">
-    <p class="campaign-subtitle">The War of Crowns</p>
+    <p class="campaign-subtitle">War of Crowns · The Age of Sieges</p>
     <h1 id="campaignMenuTitle">Bannerlands</h1>
     <div class="campaign-menu-actions">
      <button id="resumeButton" type="button" hidden>Return to the battlefield</button>
@@ -211,7 +219,9 @@
      <label><span id="factionCountLabel">Rival houses</span><select id="enemySelect"><option value="1">1 · Duel</option><option value="3" selected>3 · War of four houses</option><option value="5">5 · Grand campaign</option><option value="7">7 · Eight-house war</option><option value="11">11 · Great host</option><option value="15">15 · Sixteen-house total war</option></select></label>
      <label>Difficulty<select id="difficultySelect"><option value="relaxed">Easy</option><option value="standard" selected>Normal</option><option value="veteran">Hard</option><option value="warlord">Warlord</option></select></label>
      <label>Map size<select id="scaleSelect"><option value="standard">Standard · 112 × 96</option><option value="epic" selected>Epic · 160 × 128</option><option value="continent">Continent · 224 × 176</option></select></label>
-     <label>Graphics<select id="qualitySelect"><option value="auto" selected>Adaptive quality</option><option value="high">High detail</option><option value="performance">Performance</option></select></label>
+     <label>Graphics<select id="qualitySelect"><option value="auto" selected>Automatic</option><option value="performance">Performance</option><option value="mobile">Mobile</option><option value="balanced">Balanced</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+     <label>Weather<select id="weatherSelect"><option value="dynamic" selected>Changing weather</option><option value="clear">Clear</option><option value="overcast">Overcast</option><option value="wind">Wind</option><option value="fog">Fog</option><option value="rain">Rain</option><option value="downpour">Heavy rain</option><option value="snow">Snow</option><option value="storm">Thunderstorm</option></select></label>
+     <label>Lighting<select id="lightSelect"><option value="cycle" selected>Day and night</option><option value="dawn">Dawn</option><option value="morning">Morning</option><option value="afternoon">Afternoon</option><option value="sunset">Sunset</option><option value="night">Night</option></select></label>
      <label for="fogSelect" class="fog-config"><strong>Fog of War</strong><select id="fogSelect" aria-describedby="fogHelp"><option value="off" selected>Off · full map</option><option value="on">On · scouting</option></select><small id="fogHelp">On: scout to reveal enemy armies. Terrain and last-seen buildings stay visible; rivals use the same rules.</small></label>
      <label class="landscape-config">Landscape<select id="landscapeSelect"></select></label>
     </div>

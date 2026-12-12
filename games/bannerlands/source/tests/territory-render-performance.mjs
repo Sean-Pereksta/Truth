@@ -51,7 +51,7 @@ test('High graphics depth-sort swaying trees with soldiers; Performance uses cac
   const ctx={
     globalAlpha:1,save(){alpha.push(this.globalAlpha);},restore(){this.globalAlpha=alpha.pop();},
     setTransform(){},translate(){},scale(){},fillRect(){},transform(){},beginPath(){},
-    moveTo(){},lineTo(){},stroke(){},createRadialGradient:()=>({addColorStop(){}}),
+    moveTo(){},lineTo(){},stroke(){},ellipse(){},fill(){},createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}}),
     drawImage(image){if(image==='tree'||image==='cached scenery')calls.push([image,this.globalAlpha]);}
   };
   const units=[{id:1,hp:100,x:5,y:5},{id:2,hp:100,x:6,y:6}];

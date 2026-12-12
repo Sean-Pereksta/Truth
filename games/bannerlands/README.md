@@ -2,6 +2,17 @@
 
 Command armies, conquer the grid, and unite the realm in an isometric real-time strategy game.
 
+## The Age of Sieges
+
+Select a force and use **Hold**, **Advance**, **Charge** or **Regroup**. Open
+**Companies** to give soldiers a banner and assign replacements. Tap a keep to
+develop districts, plan walls and post guards. Lead a company within 18 tiles
+of a visible enemy castle to open **Siege**.
+
+See [Banner commands](docs/Banner-Commands.md) for touch and keyboard controls
+and [The Age of Sieges](docs/Age-of-Sieges.md) for settlement and siege rules,
+game captures, test results and the release checklist.
+
 ## Full-game multiplayer preview
 
 The Windows preview adds **Host Lobby**, **Browse Lobbies**, and **Join by
@@ -29,13 +40,13 @@ handling. Shift+J keeps its existing building shortcut.
 
 All sixteen heroes and flags use generated painted raster artwork, including
 house heraldry, carrying, interaction, weapon handling, and standalone flag
-states. Artwork uses the same two views as the other troops: screen-right and
-its horizontal mirror. Precise combat facing remains independent. See
+states. The game selects directional sheets for battle and retains the painted
+portrait and fallback art. Combat facing remains independent. See
 `docs/Heroes-and-Standards.md` for benefits, controls, and validation.
 
 Press Z to place a formation with chosen width, ranks, position and facing.
 Line, Pike Block, Shield Wall, Wedge and Loose presets support a visible facing
-lock. Press W or tap Advance, then choose a point on the battlefield. The ranks
+lock. For a manual advance, press W and choose a point on the battlefield. The ranks
 turn toward it and halt at the point or when the front melee rank makes contact.
 A releases troops to charge independently. A plain
 right-click moves immediately; right-drag chooses the final front. D opens

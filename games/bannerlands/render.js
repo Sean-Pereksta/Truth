@@ -1,7 +1,11 @@
-import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
+import {LevyRenderer,levyKit} from './levy-art.js';
+import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
+import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew} from './siege-art.js';
+import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonLift,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
 import {DirectionalPalette} from './directional-palette.js';
 import {drawDragonBreath,createScorchBed,createGroundFlameFrame} from './dragon-flame.js';
+import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
 import {queueArtwork} from './asset-loader.js';
 import {BUILD_DEFS,UNIT_DEFS} from './core.js';
 import {corpseOpacity} from './aftermath.js';
@@ -106,15 +110,16 @@ export class Renderer{
     this.directionalRows=new Map();
     this.directionalFacings=new WeakMap();
     this.directionalPalette=new DirectionalPalette();
+    this.levies=new LevyRenderer(loadBattlefieldSheet,this.directionalPalette);
     for(const [id,d] of Object.entries(directionalSheets)){
       const poses=atlasPoses(d.kit,id.startsWith('hero-'));
       this.directionalRows.set(id,{...d,columns:new Map(poses.map((pose,i)=>[pose,i]))});
     }
     // Decode the companies in this battle first. Reinforcements request their
     // own painting on first appearance, so unused houses cost no image memory.
-    const initial=new Set((game?.units||[]).map(u=>this.directionalRow(u.type,game.teams[u.team]?.sigil)));
+    const initial=new Set((game?.units||[]).filter(u=>!levyKit(u)).map(u=>this.directionalRow(u.type,game.teams[u.team]?.sigil)));
     if(game?.teams?.some(team=>team.sigil==='dragon'))initial.add(this.directionalRow('dragon'));
-    await Promise.all([...initial].filter(Boolean).map(row=>this.loadDirectionalRow(row)));
+    await Promise.all([this.levies.prime(game?.units),...[...initial].filter(Boolean).map(row=>this.loadDirectionalRow(row))]);
   }
   directionalRow(type,sigil){
     return this.directionalRows?.get(type+'-'+sigil)||this.directionalRows?.get(type);
@@ -137,6 +142,7 @@ export class Renderer{
     return angle;
   }
   drawDirectional(c,u,g,sigil,color,p,direction,moving,windup=0,phase=u.phase,hitX=0,hitY=0){
+    if(this.levies?.draw(this,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY))return true;
     const row=this.directionalRow(u.type,sigil);
     if(!row)return false;
     if(!row.img){
@@ -156,11 +162,12 @@ export class Renderer{
     }
     const breath=u.type==='dragon'&&u.hp>0?dragonBreathAge(u,g):Infinity;
     const breathing=breath>=0&&breath<DRAGON_BREATH_SECONDS;
-    if(breathing&&angle>=5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame);
+    const airborne=u.type==='dragon'?dragonLift(u,g):0;
+    if(breathing&&angle>=5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame,airborne);
     // The painted strike already carries the forward lean. Keep its ground
     // pivot with the selection ring, and reserve displacement for hit reaction.
-    c.drawImage(img,sx,sy,w,h,p.x+(left-ax)*scale+hitX,p.y+(top-ay)*scale+hitY,worldW*scale,worldH*scale);
-    if(breathing&&angle<5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame);
+    c.drawImage(img,sx,sy,w,h,p.x+(left-ax)*scale+hitX,p.y+(top-ay)*scale+hitY-airborne,worldW*scale,worldH*scale);
+    if(breathing&&angle<5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame,airborne);
     return true;
   }
   async loadDragonArt(spireSrc,portraitSrc,flameSrc){
@@ -185,7 +192,7 @@ export class Renderer{
     const angle=this.directionalFacing(u,g,{x:u.facingX??vx,y:u.facingY??vy},windup,false);
     const anchor=directionalAnchor(row,angle,col),key=angle*row.columns.size+col;
     const px=(point.x-groundPoint.x)/zoom/scale+(anchor?.x??row.ax);
-    const py=((point.y-groundPoint.y)/zoom+lift)/scale+(anchor?.y??row.ay);
+    const py=((point.y-groundPoint.y)/zoom+lift+dragonLift(u,g))/scale+(anchor?.y??row.ay);
     if(px<0||py<0||px>=row.w||py>=row.h)return false;
     const masks=row.hitMasks??=new Map();
     let mask=masks.get(key);
@@ -659,6 +666,21 @@ export class Renderer{
     else this.sliceGround=frames;
     this.refreshLandscape();return names;
   }
+  async loadCountryArt(groundSrc,scenerySrc){
+    const [ground,scenery]=await Promise.all([loadBattlefieldSheet(groundSrc),loadBattlefieldSheet(scenerySrc)]);
+    this.countryGround=Array.from({length:6},(_,i)=>{
+      const frame=makeCanvas(256,256);
+      frame.getContext('2d').drawImage(ground,i%3*256,Math.floor(i/3)*256,256,256,0,0,256,256);
+      softenMaterialSeam(frame);
+      return frame;
+    });
+    this.countryArt=scenery;
+    this.reducedMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches??false;
+    this.refreshLandscape();
+  }
+  updateQuality(ui,fps,dt,playing){
+    return updateQuality(ui,fps,dt,playing);
+  }
   async loadHighlandCrags(src){
     const atlas=await loadBattlefieldSheet(src);
     this.highlandCrags=highlandRockWidths.map((width,i)=>{
@@ -812,7 +834,10 @@ export class Renderer{
     this.fieldTiles=roadsideFields(g);
     this.bridgeArtwork?.clearSpans?.();
     this.paintedGround=preparePaintedGround(g,this);
-    const highland=g.landscape?.id==='highlands',river=g.landscape?.id==='riverlands',crags=highland&&this.highlandCrags;
+    addBiomes(this.paintedGround,g,this.countryGround);
+    this.countryChunks=this.countryArt?prepareWorld(g,this.fieldTiles,this.paintedGround):null;
+    const highland=['highlands','mountain-crown'].includes(g.landscape?.id),
+      river=['riverlands','four-rivers','twin-lakes','coast'].includes(g.landscape?.id),crags=highland&&this.highlandCrags;
     if(crags)placeHighlandCrags(g,this.decor);
     for(const t of g.tiles){const r=hash(t.x,t.y),i=(t.y*g.W+t.x)*4,color=t.feature==='bridge'?[218,197,142]:t.feature==='ford'?[131,174,169]:t.feature==='road'?[180,159,108]:t.feature==='pass'?[177,168,136]:t.terrain==='mountain'?[102,105,101]:t.terrain==='water'?[35,100,116]:t.terrain==='forest'?[48,71,37]:t.terrain==='hill'?[114,105,75]:[91,115,52];miniData.data.set([...color,255],i);if(t.feature||t.terrain==='water')continue;
       if(t.terrain==='mountain'){
@@ -835,7 +860,7 @@ export class Renderer{
         if(r>(crags ? .87 : .58))this.decor.push({x:t.x+.2,y:t.y+.15,kind:'rock',variant:Math.floor(r*3),scale:.48+r*.45});
       }else if(r>.94&&!onPaintedApproach(this.paintedGround,t.x+.05,t.y+.08)){this.decor.push({x:t.x+.05,y:t.y+.08,kind:'bush',variant:0,scale:.6+r*.2});}
     }
-    if(this.sliceDetails&&(river||highland))this.addPaintedScenery(g,river);
+    if(this.sliceDetails)this.addPaintedScenery(g,river);
     if(this.bridgeArtwork?.spanReady)this.decor=this.bridgeArtwork.clearDecor(g,this.decor);
     for(const mark of g.landmarks||[]){if(mark.kind==='pass'||mark.kind==='road')this.decor.push({x:mark.x+.48,y:mark.y-.48,kind:mark.kind==='pass'?'pass':'waymarker',variant:0,scale:.7});}
     miniCtx.putImageData(miniData,0,0);this.miniFeaturePixels=makeCanvas(g.W,g.H);const fc=this.miniFeaturePixels.getContext('2d'),fd=fc.createImageData(g.W,g.H);for(const t of g.tiles)if(t.feature){const i=(t.y*g.W+t.x)*4;fd.data.set(miniData.data.subarray(i,i+4),i);}fc.putImageData(fd,0,0);this.ownerPixels=makeCanvas(g.W,g.H);this.ownerImageData=this.ownerPixels.getContext('2d').createImageData(g.W,g.H);this.clearBuildingSites(g);this.territoryTime=-1;this.buildOverview(g);this.updateTerritory(g);
@@ -858,6 +883,7 @@ export class Renderer{
   drawFog(c,g){const fog=this.fogPixels(g);if(!fog)return;c.save();c.imageSmoothingEnabled=false;c.transform(HW,HH,-HW,HH,0,0);c.drawImage(fog,0,0);c.restore();}
   rememberedBuilding(c,b,g){
     c.save();c.globalAlpha=.53;c.filter='saturate(.2)';this.building(c,{...b,hit:0},g);c.restore();
+    if(b.fort)return;
     const p=iso(b.x,b.y);c.save();c.textAlign='center';c.font='bold 8px Segoe UI';c.strokeStyle='#132c30';c.lineWidth=3;c.strokeText('LAST SEEN',p.x,p.y+50);c.fillStyle='#bac8c2';c.fillText('LAST SEEN',p.x,p.y+50);c.restore();
   }
   clearBuildingSites(g){
@@ -936,10 +962,43 @@ export class Renderer{
   drawGround(c,g,v,bounds,range,layerScenery=v.zoom>=.75){
     // At close zoom, sample the original material at a higher density. A full
     // set of 24 detailed chunks stays below 85 MiB of RGBA pixel storage.
-    const density=this.paintedGround&&!this.lowDetail&&v.zoom*this.dpr>=1.4?1.5:1;
-    if(v.zoom<.75)c.drawImage(this.terrainOverview,this.left,this.top,this.mapW,this.mapH);
-    else for(let cy=Math.floor(range.y0/16);cy<=Math.floor(range.y1/16);cy++)for(let cx=Math.floor(range.x0/16);cx<=Math.floor(range.x1/16);cx++){
-      const x0=cx*16,y0=cy*16,x1=Math.min(g.W,x0+16),y1=Math.min(g.H,y0+16),left=(x0-y1)*HW,right=(x1-y0)*HW,top=(x0+y0)*HH,bottom=(x1+y1)*HH+6;if(right<bounds.left||left>bounds.right||bottom<bounds.top||top>bounds.bottom)continue;const ch=this.terrainChunk(g,cx,cy,density);c.drawImage(ch.image,ch.left,ch.top,ch.width,ch.height);
+    const density=this.paintedGround&&!this.lowDetail&&this.qualityLevel>=2&&v.zoom*this.dpr>=1.4?1.5:1;
+    const chunks=[];
+    if(v.zoom>=.75)for(let cy=Math.floor(range.y0/16);cy<=Math.floor(range.y1/16);cy++)for(let cx=Math.floor(range.x0/16);cx<=Math.floor(range.x1/16);cx++){
+      const x0=cx*16,y0=cy*16,x1=Math.min(g.W,x0+16),y1=Math.min(g.H,y0+16);
+      const left=(x0-y1)*HW,right=(x1-y0)*HW,top=(x0+y0)*HH,bottom=(x1+y1)*HH+6;
+      if(right<bounds.left||left>bounds.right||bottom<bounds.top||top>bounds.bottom)continue;
+      chunks.push({cx,cy,key:cx+','+cy+'@'+density,distance:((left+right)/2-v.x)**2+((top+bottom)/2-v.y)**2});
+    }
+    // Preserve the overview underneath a newly exposed region and refine a
+    // bounded number of central chunks per frame. Never evict the visible set
+    // repeatedly when a high-resolution monitor spans more than the cache.
+    const max=this.maxTerrainChunks;
+    const overflow=chunks.length>max;
+    const budget=this.countryArt?(this.qualityLevel<2?1:2):max;
+    if(overflow)chunks.sort((a,b)=>a.distance-b.distance).length=max;
+    const missing=[];
+    for(const ch of chunks){
+      const cached=this.terrainChunkCache.get(ch.key);
+      if(!cached){missing.push(ch);continue;}
+      // Promote the entire visible set before the first insertion can evict
+      // another visible chunk, even when several cameras share the cache.
+      this.terrainChunkCache.delete(ch.key);
+      this.terrainChunkCache.set(ch.key,cached);
+    }
+    if(v.zoom<.75||overflow||missing.length>budget)
+      c.drawImage(this.terrainOverview,this.left,this.top,this.mapW,this.mapH);
+    if(missing.length>budget){
+      missing.sort((a,b)=>a.distance-b.distance);
+      for(let i=budget;i<missing.length;i++)missing[i].defer=true;
+    }
+    // The same world coordinates must composite in the same order on cold
+    // and warm frames, regardless of the current cache contents.
+    if(overflow)chunks.sort((a,b)=>a.cy-b.cy||a.cx-b.cx);
+    for(const {cx,cy,defer} of chunks){
+      if(defer)continue;
+      const ch=this.terrainChunk(g,cx,cy,density);
+      c.drawImage(ch.image,ch.left,ch.top,ch.width,ch.height);
     }
     if(!this.paintedGround&&v.zoom>.48&&!this.lowDetail)for(let y=range.y0;y<=range.y1;y++)for(let x=range.x0;x<=range.x1;x++){const t=g.tiles[y*g.W+x];if(t.terrain!=='water'||t.feature||hash(x,y)<.55)continue;const p=iso(x+.5,y+.5),drift=Math.sin(g.time*.7+x+y)*3;c.globalAlpha=.12+Math.sin(g.time*.8+x*.4+y*.7)*.06;line(c,p.x-5+drift,p.y,p.x+6+drift,p.y-.7,'#c5e6d9',.8);c.globalAlpha=1;}
     c.save();c.globalAlpha=.16;c.imageSmoothingEnabled=false;c.transform(HW,HH,-HW,HH,0,0);c.drawImage(this.ownerPixels,0,0);c.restore();
@@ -1095,6 +1154,7 @@ export class Renderer{
     c.putImageData(pixels,0,0);this.sprites.set(key,a);return a;
   }
   drawTroopPortrait(canvas,type,house){
+    if(UNIT_DEFS[type]?.train)return trainPortrait(canvas,type,house);
     if(type==='dragon'){
       if(!this.dragonIcon)return;
       const c=canvas.getContext('2d'),im=this.dragonIcon;
@@ -1182,10 +1242,14 @@ export class Renderer{
     c.fillStyle='#223c3d';c.fillRect(x+w*.3,y-h+9,2.5,7);line(c,x+w*.3,y-h+9,x+w*.3+2,y-h+8,'#b1b49a',.7);
     if(roof){polygon(c,[[x-w-3,y-h-4],[x,y-h-22],[x+w+3,y-h-4],[x,y-h+1]],color);polygon(c,[[x,y-h-22],[x+w+3,y-h-4],[x,y-h+1]],'#263d42');}
   }
+  cityHitbox(b,frame){return cityHitbox(b,frame);}
+  wallLift(g,u){return wallFoot(g,u,{y:0});}
   building(c,b,g){
+    if((this.cityDistricts??=new CityDistricts()).drawStructure(c,this,b,g))return;
+    if(b.type==='siege_camp')return drawCamp(c,b,g,iso(b.x,b.y));
     const team=g.teams[b.team];if(!team)return;const keep=b.type==='keep',tower=b.type==='tower',artType=b.restoredCastle&&this.conquestArtReady?'restored_castle':b.type,level=keep||tower?clamp(b.level||1,1,3):1,f=this.getStructureFrame(artType,team.sigil,level);if(!f)return;
     const p=iso(b.x,b.y),color=team.color,sprite=this.structureSprite(artType,color,team.sigil,level),t=g.time,w=f.drawWidth,h=f.drawHeight;
-    const size=keep&&!f.campaign?[0,.85,1,1.16][level]:1;
+    const size=keep&&!f.campaign?[0,.85,1,1.16][level]:b.type==='range'||b.type==='barracks'?.72:1;
     c.save();c.translate(p.x,p.y);c.save();c.scale(size,size);
     const foundation=this.sliceDetails?.foundation;
     if(keep&&foundation&&['riverlands','highlands'].includes(g.landscape?.id)){
@@ -1210,6 +1274,7 @@ export class Renderer{
     }
     if(!b.remembered&&(b.dragonBurnUntil||g.dragonBurns?.size))this.drawBurningVictim(c,g,b,0,12-h*.28,true);
     const health=clamp(b.hp/b.maxHp,0,1);
+    if(health<.78)damagedFacade(c,b,t,w,h,this.lowDetail);
     if(health<.45){for(let k=0;k<(this.lowDetail?1:3);k++){const z=(t*.42+k*.32)%1;c.save();c.globalAlpha*=(1-z)*.32;ellipse(c,Math.sin(t+k)*5,12-h*.55-z*26,2+z*7,3+z*6,'#4b4e49');c.restore();}}
     c.restore();
     if(keep||tower){const bw=keep?52+level*8:66,y=f.campaign?20:level>1?42:24;
@@ -1358,7 +1423,10 @@ export class Renderer{
     if(this.bridgeArtwork?.spanReady)p.y-=this.bridgeArtwork.deckLift(g,worldX,worldY);
     if(dragon){
       if(this.lowDetail)ellipse(c,p.x,p.y+1,31,12,'rgba(17,18,21,.24)');
-      else this.groundShadow(c,p.x,p.y+1,38,16);
+      else {
+        const lift=dragonLift(u,g);
+        this.groundShadow(c,p.x+lift*.18,p.y+1,38-lift*.27,16-lift*.13);
+      }
     }else if(shadows){
       this.groundShadow(c,p.x,p.y+1,mounted?13:unitClass==='siege'?17:8,mounted?5:unitClass==='siege'?7:3.5);
     }
@@ -1387,7 +1455,9 @@ export class Renderer{
     const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
     const pose=zoom>=.5?combatPose(u,g,definition,moving):null;
     const braced=zoom>.6&&u.braceDir&&(u.braceTime||0)>=.45&&!(u.knockT>0);
-    const drawn=this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,phase,dragon?0:pose?.hitX,dragon?0:pose?.hitY);
+    const train=definition?.train;
+    if(train)drawTrain(c,u,team,p,g.time,moving);
+    const drawn=train||this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,phase,dragon?0:pose?.hitX,dragon?0:pose?.hitY);
     const painted=drawn?null:this.getPaintedTroop(u.type,team.sigil);
     if(painted){
       const screenFacing=iso(direction.x,direction.y),facing=screenFacing.x<-.03?-1:1;
@@ -1422,13 +1492,15 @@ export class Renderer{
       const duration=state?TREBUCHET_TIMES[takingDown?'takedown':'setup']:UNIT_DEFS.trebuchet.setupSeconds;
       const remaining=state?u.trebuchetRemaining||0:duration-(u.setupProgress||0);
       const ready=state?state==='deployed':remaining<=0;
+      const progress=clamp(1-remaining/duration,0,1);
+      const crew=drawEngineCrew(c,u,team,p,g.time,moving,progress,this.lowDetail);
       if(!packed){
-        const progress=clamp(1-remaining/duration,0,1);
         c.fillStyle='#142c2c';c.fillRect(p.x-20,p.y-97,40,4);
-        c.fillStyle=ready?'#b8d4a0':'#d6b773';c.fillRect(p.x-20,p.y-97,40*progress,4);
+        c.fillStyle=ready?'#b8d4a0':'#d6b773';
+        c.fillRect(p.x-20,p.y-97,40*(crew.recovery?crew.reload:crew.firing?0:progress),4);
       }
       if(selected){
-        const label=ready?'DEPLOYED':packed?(u.order?.setupOnArrival?'SET UP QUEUED':'PACKED'):`${takingDown?'TAKEDOWN':'SETUP'} ${Math.ceil(remaining)}s`;
+        const label=ready?(crew.firing?'FIRING':crew.recovery?'RELOADING':'DEPLOYED'):packed?(u.order?.setupOnArrival?'SET UP QUEUED':'PACKED'):`${takingDown?'TAKEDOWN':'SETUP'} ${Math.ceil(remaining)}s`;
         c.font='bold 8px Segoe UI';c.textAlign='center';c.fillStyle='#f2deac';c.fillText(label,p.x,p.y-101);
       }
     }
@@ -1455,7 +1527,7 @@ export class Renderer{
       if((u.specialGuardUntil||0)>g.time){c.beginPath();c.ellipse(p.x,p.y,10,4.4,0,0,TAU);c.strokeStyle='#b6dbe5';c.lineWidth=1;c.stroke();}
       if((u.berserkUntil||0)>g.time||u.type==='freefolk_berserker'&&u.hp<u.maxHp*.4){line(c,p.x-7,p.y-9,p.x-5,p.y-18,'#ef9a69',1.2);line(c,p.x+6,p.y-8,p.x+8,p.y-17,'#ef9a69',1.2);}
     }
-    if(!this.lowDetail&&(this.meleeArcs??0)<36&&u.attackAnim>.64&&!dragon&&!definition?.ranged&&unitClass!=='archer'&&unitClass!=='siege'){
+    if(!this.lowDetail&&!levyKit(u)&&(this.meleeArcs??0)<36&&u.attackAnim>.64&&!dragon&&!definition?.ranged&&unitClass!=='archer'&&unitClass!=='siege'){
       this.meleeArcs=(this.meleeArcs??0)+1;
       const front=attackFacing(u,g,direction),axis=iso(front.x,front.y);
       const angle=Math.atan2(axis.y,axis.x),sweep=(1-u.attackAnim)*2,opacity=c.globalAlpha;
@@ -1465,7 +1537,7 @@ export class Renderer{
     const showHealth=selected?(dragon||!markers||u.hp<u.maxHp):u.hp<u.maxHp*.7;
     if(u.type!=='hero'&&showHealth&&zoom>(dragon?.26:.57)){
       const row=dragon?this.directionalRow('dragon'):null;
-      const w=dragon?52:12,h=dragon?4:2,barY=p.y-(row?row.ay*(row.worldScale??.5)+4:u.type==='trebuchet'?89:unitClass==='siege'?64:unitClass==='cavalry'?49:34);
+      const w=dragon?52:12,h=dragon?4:2,barY=p.y-(row?row.ay*(row.worldScale??.5)+4+dragonLift(u,g):u.type==='trebuchet'?89:unitClass==='siege'?64:unitClass==='cavalry'?49:34);
       c.fillStyle='#15302f';c.fillRect(p.x-w/2,barY,w,h);c.fillStyle=(g.allied?.(u.team,(g.playerTeam??0))??u.team===(g.playerTeam??0))?'#b9d9a1':'#d4a18a';c.fillRect(p.x-w/2,barY,w*clamp(u.hp/u.maxHp,0,1),h);
     }
     if(u.isKing){c.save();if(zoom>.57){c.fillStyle='#15302f';c.fillRect(p.x-8,p.y-29,16,3);c.fillStyle='#f3d77d';c.fillRect(p.x-8,p.y-29,16*clamp(u.hp/u.maxHp,0,1),3);}c.lineWidth=1.6;c.strokeStyle='#f0d78b';c.beginPath();c.ellipse(p.x,p.y+1,14,6,0,0,TAU);c.stroke();
@@ -1584,6 +1656,7 @@ export class Renderer{
   }
   effects(c,g,lowDetail=false,bounds,effects=visibleCombatEffects(g,bounds,lowDetail)){
     for(const {f,p} of effects){
+      if(f.type==='timberFall'){drawTimberFall(c,p,f);continue;}
       if(isSiegeEarthImpact(f)){
         drawSiegeEarthImpact(c,f,p,g.tileAt?.(f.x,f.y),lowDetail,false);
         continue;
@@ -1637,8 +1710,10 @@ export class Renderer{
     if(!this.terrainReady)return;
     this.directionalDisplayScale=v.zoom*(v.dpr||1);
     const scene=this.fogScene(g);
-    const lowDetail=ui.quality==='performance'||ui.quality!=='high'&&(!!ui.lowDetail||v.zoom<.75);
-    const layerScenery=!lowDetail&&v.zoom>=(ui.quality==='high'?.55:.75);
+    this.sky=worldClimate(g);
+    const level=this.qualityLevel=ui.qualityLevel??({performance:0,mobile:1,balanced:2,high:3,ultra:4}[ui.quality]??(ui.lowDetail?0:2));
+    const lowDetail=level===0||level===1&&v.zoom<1||level===2&&v.zoom<.75;
+    const layerScenery=!lowDetail&&v.zoom>=(level>=3?.55:.75);
     this.lowDetail=lowDetail;
     this.burningCells?.clear();
     if(!this.w||!this.h)this.resize(v.w,v.h,v.dpr||1);if(this.cachedGame!==g)this.prepare(g);if(this.lastBuildingCount!==g.buildings.length||this.lastBuildingId!==(g.buildings.at(-1)?.id||0))this.clearBuildingSites(g);if(g.config?.fogOfWar&&this.territoryVisionRevision!==g.vision.revision){this.updateTerritory(g);this.territoryVisionRevision=g.vision.revision;const signature=scene.buildings.map(b=>b.id).join(',')+'|'+scene.castles.map(b=>b.id).join(',');if(signature!==this.fogSiteSignature){this.clearBuildingSites(g);this.fogSiteSignature=signature;}}if(g.time-this.territoryTime>(lowDetail?.55:.35)||this.territoryTime<0)this.updateTerritory(g);
@@ -1650,9 +1725,12 @@ export class Renderer{
     const range=this.visibleWorldRange(g,bounds);this.lastVisibleRange=range;
     for(let i=0;i<(lowDetail?22:44);i++){const x=this.left+hash(i,4)*(this.mapW),y=-60+hash(i,8)*this.mapH;if(x<bounds.left||x>bounds.right||y<bounds.top||y>bounds.bottom)continue;const wave=Math.sin(g.time*.8+i)*3;line(c,x+wave,y,x+8+wave,y,'rgba(106,152,159,.16)',.8);if(!lowDetail)line(c,x+4+wave,y+3,x+15+wave,y+3,'rgba(106,152,159,.10)',.7);}
     this.drawGround(c,g,v,bounds,range,layerScenery);
+    drawWorldSurface(c,this,g,v,bounds,range,scene,combatEffects);
     for(const {f,p} of combatEffects){
       if(isSiegeEarthImpact(f))drawSiegeEarthImpact(c,f,p,g.tileAt?.(f.x,f.y),lowDetail,true);
     }
+    const cityDistricts=this.cityDistricts??=new CityDistricts();
+    cityDistricts.layout(c,g,scene,bounds,v.zoom,lowDetail,!!ui.buildMode);
     this.heroStandardGround(c,g,ui,v.zoom);
     for(const objective of [...scene.objectives,...scene.castles.filter(site=>site.ruined)]){const p=iso(objective.x,objective.y),radius=(objective.radius||4)*HW*1.5;if(p.x+radius>bounds.left&&p.x-radius<bounds.right&&p.y+radius>bounds.top&&p.y-radius<bounds.bottom)this.objectiveGround(c,objective,g,v.zoom);}
     if(ui.showGrid||ui.buildMode||ui.facingPreview){
@@ -1662,6 +1740,7 @@ export class Renderer{
       c.restore();
     }
     if(v.zoom>.32)for(let y=range.y0;y<=range.y1;y++)for(let x=range.x0;x<=range.x1;x++){const t=g.tiles[y*g.W+x];if(t.claim<0||!t.capture||t.capture>.999||g.config?.fogOfWar&&!g.isVisibleTo((g.playerTeam??0),{x:x+.5,y:y+.5}))continue;const p=iso(t.x+.5,t.y+.5);if(p.x<bounds.left||p.x>bounds.right||p.y<bounds.top||p.y>bounds.bottom)continue;const color=g.teams[t.claim]?.color||'#dac589';c.globalAlpha=.08+Math.sin(g.time*4)*.03;diamond(c,p.x,p.y,HW,HH,color);c.globalAlpha=1;c.fillStyle='rgba(10,35,32,.7)';c.fillRect(p.x-11,p.y+5,22,2);c.fillStyle=color;c.fillRect(p.x-11,p.y+5,22*t.capture,2);}
+    this.levies?.begin(c,g,bounds,lowDetail);
     this.drawAftermath(c,g,bounds);
     this.fireZones(c,g,bounds,v.zoom);
     // Rally markers belong to the selected production posts, never army orders.
@@ -1687,7 +1766,8 @@ export class Renderer{
         }
       }
     }
-    for(const b of scene.buildings){if(b.hp<=0)continue;const p=iso(b.x,b.y);if(p.x>bounds.left&&p.x<bounds.right&&p.y>bounds.top&&p.y<bounds.bottom)items.push({depth:p.y,kind:1,obj:b});}
+    for(const b of scene.buildings){if(b.hp<=0)continue;const p=iso(b.x,b.y);if(p.x>bounds.left&&p.x<bounds.right&&p.y>bounds.top&&p.y<bounds.bottom+(b.type==='keep'?110:0))items.push({depth:p.y,kind:1,obj:b});}
+    for(const plot of cityDistricts.drawList)items.push(plot);
     const poseMix=ui.localPoseMix;
     for(const u of scene.units){if(u.hp<=0)continue;
       let x=u.x,y=u.y;
@@ -1699,7 +1779,9 @@ export class Renderer{
       const p=iso(x,y);
       const pad=u.type==='dragon'?Math.max(110,(u.attackVisual?.distance||0)*40):0;
       if(p.x>bounds.left-pad&&p.x<bounds.right+pad&&p.y>bounds.top-pad&&p.y<bounds.bottom+pad){
-        items.push({depth:p.y,kind:2,obj:u,p,x,y,phase:unitPresentationPhase(g,u,mix)});
+        const unitDepth=p.y+(u.onWall?9:0);
+        if(u.onWall)wallFoot(g,u,p);
+        items.push({depth:unitDepth,kind:2,obj:u,p,x,y,phase:unitPresentationPhase(g,u,mix)});
         visibleTroops.push(u);
         if(layerScenery&&ui.selected?.has(u.id)){
           const column=Math.floor(p.x/48);
@@ -1722,7 +1804,7 @@ export class Renderer{
     if(this.bridgeArtwork?.spanReady)this.bridgeArtwork.queueParapets(items,visibleTroops,g);
     items.sort((a,b)=>a.depth-b.depth||a.kind-b.kind);
     const selectionMarkers=this.selectionMarkers(visibleTroops,ui.selected,v.zoom);
-    const shadows=!lowDetail&&v.zoom>=.75&&visibleTroops.length<=180;
+    const shadows=!lowDetail&&v.zoom>=.75&&visibleTroops.length<=[0,70,140,210,320][level];
     for(const it of items){if(it.kind===0){
       const z=it.obj,image=this.treeSprite(z.kind,z.variant),s=it.scale,p=it.p;
       if(!image)continue;
@@ -1734,12 +1816,16 @@ export class Renderer{
         for(let column=Math.floor((p.x-reach)/48);column<=Math.floor((p.x+reach)/48)&&!overSelection;column++){
           overSelection=selectedColumns.get(column)?.some(foot=>foot.y<p.y&&foot.y>=p.y-90*s&&Math.abs(foot.x-p.x)<reach);
         }
-        const wind=.014*Math.sin(g.time*1.3+z.x*.37+z.y*.23)+.008*Math.sin(g.time*.57+z.y*.41);
+        const wind=(this.reducedMotion?0:.6+this.sky.wind*1.7)*(.014*Math.sin(g.time*1.3+z.x*.37+z.y*.23)+.008*Math.sin(g.time*.57+z.y*.41));
+        if(level>=2){
+          const shadow=1+Math.max(this.sky.dawn,this.sky.sunset);
+          ellipse(c,p.x+8*s*shadow,p.y+1,19*s*shadow,7*s,'rgba(19,31,22,.16)');
+        }
         c.save();c.translate(p.x,p.y);c.transform(1,0,wind,1,0,0);
         c.globalAlpha=overSelection?.42:1;
         c.drawImage(image,-48*s,-100*s,96*s,112*s);c.restore();
       }else c.drawImage(image,p.x-48*s,p.y-100*s,96*s,112*s);
-    }else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
+    }else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
     (this.formationBannerLayer??=new FormationBannerLayer()).draw(c,visibleTroops,g.teams,{source:g,time:g.time,zoom:v.zoom,bounds,selected:ui.selected,lowDetail,visible:u=>!g.config?.fogOfWar||g.isVisibleTo((g.playerTeam??0),u),drawCrest:(ctx,team,x,y,size)=>this.drawHouseCrest(ctx,team,x,y,size)});
     this.projectiles(c,g,bounds);this.effects(c,g,lowDetail,bounds,combatEffects);this.drawFog(c,g);
     this.drawSelectedProduction(c,g,ui,v,bounds);
@@ -1749,6 +1835,7 @@ export class Renderer{
     if(ui.hover&&ui.hover.x>=0&&ui.hover.y>=0&&ui.hover.x<g.W&&ui.hover.y<g.H){const tx=Math.floor(ui.hover.x),ty=Math.floor(ui.hover.y),p=iso(tx+.5,ty+.5),tile=g.tiles[ty*g.W+tx];c.lineWidth=1.2;diamond(c,p.x,p.y,HW,HH,null,ui.buildMode?(tile.owner===(g.playerTeam??0)&&g.isWalkable(tx+.5,ty+.5)&&!['bridge','ford','pass'].includes(tile.feature)?'#e8d38a':'#e28a71'):'rgba(229,223,174,.6)');if(ui.buildMode){c.globalAlpha=.55;this.building(c,{type:ui.buildMode,x:tx+.5,y:ty+.5,team:(g.playerTeam??0),hp:1,maxHp:1},g);c.globalAlpha=1;}}
     if(ui.advancePreview)this.advancePreview(c,ui.advancePreview,v.zoom);
     c.restore();
+    drawWorldSky(c,this,g,v);
     c.fillStyle=lighting.vignette;c.fillRect(0,0,v.w,v.h);
     if(ui.drag){const r=ui.drag,x=Math.min(r.x0,r.x1),y=Math.min(r.y0,r.y1),w=Math.abs(r.x1-r.x0),h=Math.abs(r.y1-r.y0);c.fillStyle='rgba(221,208,140,.08)';c.fillRect(x,y,w,h);c.strokeStyle='#e0cc83';c.lineWidth=1;c.setLineDash([4,3]);c.strokeRect(x+.5,y+.5,w,h);c.setLineDash([]);}
   }

@@ -1,0 +1,251 @@
+// Full-body, depth-tested 3D poses baked offline. Animation depends exclusively
+// on simulation time, motion and combat events, never on local frame rate.
+import {levySheets} from './levy-sheets.js';
+import {facingRow} from './directional-art.js';
+
+const sets={
+  infantry:['blade0','blade1','blade2'], archer:['bow0','bow1','bow2'], cavalry:['knight0','knight1','knight2'],
+  winter_guard:'guard2', gilded_crossbow:'crossbow2', dragonfire_acolyte:'pitch1', storm_rider:'knight1',
+  thorn_lancer:'knight2', dune_skirmisher:'dart1', ironborn_reaver:'axes1', vale_sentinel:'crossbow2',
+  dread_pike:'pike1', bridge_warden:'warden1', bear_mauler:'maul2', river_ranger:'bow2',
+  crannog_hunter:'bow1', hill_huntsman:'bow0', freefolk_berserker:'axe0', shield_bearer:'tower2',
+  winter_pikeman:'pike1', thornwall_pikeman:'pike1', lance_champion:'knight2', giant:'club0',
+  sharpshooter:'crossbow2', stormbreaker:'maul2', saltwind_axethrower:'throwaxe0', tollhouse_crossbow:'crossbow2',
+  crannog_spearhand:'spear0', hornhill_halberdier:'glaive2', sun_horse_archer:'horsebow1'
+};
+
+export function levyKit(u){
+  const set=sets[u.type];
+  if(!Array.isArray(set))return set;
+  // Stable per soldier from birth through the final pose. Ponies have three
+  // distinct coats, foot troops change helm, face, tabard and shield.
+  return set[u.grade>=4||u.elite?2:((u.id||0)>>>0)%3];
+}
+
+const IDLE=0,BREATHE=1,LOOK=2,GUARD=3,BRACE=4,BLOCK=5,HIT=6,RECOVER=7,
+      TIRED=8,CHEER=9,ORDER=10,LOWER=11,LOAD=12,SEAT=13,RAISE=14,
+      MARCH=15,RUN=23,CUT=31,FALL=46;
+const reloadFrames={lower:LOWER,span:LOAD,retrieve:LOAD,seat:SEAT,raise:RAISE};
+const turn=Math.PI*2;
+function swing(u,at,event){
+  if(event?.action==='charge'||u.charging||u.spearState==='braced')return 2;
+  if(event?.action==='swing')return 1;
+  // Return a straight counter after a block. In close ranks favour a vertical
+  // cut or a thrust. The same strike time drives anticipation and contact.
+  if(u.hitVisual?.blocked&&at-u.hitVisual.at<.56)return 2;
+  const cycle=Math.max(.3,event?.cycle||u.attackVisual?.cycle||.83);
+  const sequence=(u.id||0)+Math.round(at/cycle);
+  if(u.order?.bannerOrder==='hold'&&u.integrity>70)return sequence%2?0:2;
+  return sequence%3;
+}
+export function levyPose(u,g,moving,windup=0,phase=u.phase,reduced=false){
+  const now=g.time||0,id=u.id||0;
+  if(u.hp<=0){
+    const age=now-(u.bornAt??now);
+    return FALL+((u.variant??id)%3)*3+(age<.16?0:age<.38?1:2);
+  }
+  if(g.winner!=null&&g.winner>=0&&(g.winner===u.team||g.allied?.(u.team,g.winner)))return CHEER;
+  const event=u.attackVisual,age=event?(event.elapsed??now-event.at):Infinity;
+  const impact=u.hitVisual,hitAge=impact?now-impact.at:Infinity;
+  // Strike and arrow release take precedence on their actual simulation tick.
+  if(age>=0&&age<.095)return CUT+swing(u,event.at,event)*5+2;
+  if(hitAge>=0&&hitAge<.2)return impact.blocked?BLOCK:HIT;
+  if(u.knockT>0)return HIT;
+  if(hitAge>=.2&&hitAge<.31&&!moving&&!windup)return RECOVER;
+  if(!moving&&u.reloading&&u.reload)return reloadFrames[u.reload.stage]??LOAD;
+  if(age>=0&&age<.325&&(!moving||event.action!=='fire')){
+    return CUT+swing(u,event.at,event)*5+(age<.197?3:4);
+  }
+  if(windup>0||u.crossbowAim||u.aiming||u.pendingShot){
+    return CUT+swing(u,now+(u.cooldown||0))*5+(windup>0&&windup<.44?0:1);
+  }
+  if(u.spearState==='braced')return BRACE;
+  if(u.spearState==='lowering')return LOWER;
+  if(moving){
+    const run=u.charging||u.order?.bannerOrder==='charge'||u.order?.mode==='retreat'||u.momentum>.38;
+    const step=Math.floor((phase||0)*8/turn)&7;
+    const gait=u.backpedaling?7-step:step;
+    return (run?RUN:MARCH)+(reduced?gait&6:gait);
+  }
+  if(u.shieldGuard==='guard'||u.shieldGuard==='raising'||u.order?.bannerOrder==='hold')return GUARD;
+  if(u.stamina<22||u.spirit<19)return TIRED;
+  const rhythm=(Math.floor(now*2)+id*7)%24;
+  if(u.pennant&&rhythm<2)return ORDER;
+  if(reduced)return IDLE;
+  if(rhythm>21)return LOOK;
+  return rhythm%5>=3?BREATHE:IDLE;
+}
+
+// Each page is shared with the older hero/engine palette. Eviction there
+// removes our entries too. Source ImageData is transient, never kept per pose.
+function tint(artist,sheet,frame,angle,color,small,worn){
+  const palette=artist.palette;
+  const idx=frame*8+angle;
+  const key=((idx*3+worn)*2+Number(small))*16777216+color;
+  const cached=sheet.cache.get(key);
+  if(cached){cached.page.last=++palette.clock;return cached;}
+  const f=sheet.frames,k=idx*6,sw=f[k+2],sh=f[k+3];
+  const w=small?Math.ceil(sw/2):sw,h=small?Math.ceil(sh/2):sh;
+  const ctx=palette.reader,canvas=palette.scratch;
+  if(canvas.width<w)canvas.width=Math.max(w,256);
+  if(canvas.height<h)canvas.height=Math.max(h,224);
+  ctx.clearRect(0,0,w,h);
+  ctx.drawImage(sheet.img,f[k],f[k+1],sw,sh,0,0,w,h);
+  const pixels=ctx.getImageData(0,0,w,h),data=pixels.data;
+  const red=color>>16,green=(color>>8)&255,blue=color&255;
+  for(let i=0;i<data.length;i+=4){
+    if(!data[i+3])continue;
+    const r=data[i],g=data[i+1],b=data[i+2];
+    if(b>r*1.54&&b>g*1.23){
+      const shade=b/182;
+      data[i]=red*shade;data[i+1]=green*shade;data[i+2]=blue*shade;
+    }
+    if(worn){
+      // Dust settles low on the boots and cloth. Deeper wear also chips the
+      // edges of metal and painted shields. No second overlay sprite.
+      const y=Math.floor((i>>2)/w),x=(i>>2)-y*w;
+      const scuff=((x+y*3)*(x-2*y))&31;
+      if(y>h*(worn===2?.53:.72)&&scuff<12){
+        data[i]=data[i]*.63+39;data[i+1]=data[i+1]*.63+24;data[i+2]=data[i+2]*.63+12;
+      }else if(worn===2&&scuff===9&&b>88){data[i]=80;data[i+1]=65;data[i+2]=53;}
+    }
+  }
+  const page=palette.allocate(w,h),x=page.x,y=page.y;
+  // Reading a page while adding the next pose forces a full-page copy on
+  // software compositors. Stage this tick's new poses on small reusable
+  // canvases, then upload the batch once, before the following draw pass.
+  const stage=artist.pool.pop()||document.createElement('canvas');
+  if(stage.width<w||stage.height<h||stage.height===150){
+    stage.width=Math.ceil(w/32)*32;stage.height=Math.ceil(h/32)*32;
+  }
+  stage.getContext('2d').putImageData(pixels,0,0);
+  const cell={page,x,y,w,h,sw,sh,ax:f[k+4],ay:f[k+5],stage,key,sheet,pixels};
+  artist.pending.push(cell);
+  sheet.cache.set(key,cell);
+  page.entries.push([sheet.cache,key]);
+  page.x+=w+2;page.line=Math.max(page.line,h);page.last=++palette.clock;
+  return cell;
+}
+
+export class LevyRenderer{
+  constructor(load,palette){
+    this.load=load;this.palette=palette;
+    this.sheets=new Map();
+    this.trails=[];this.pending=[];this.pool=[];
+    this.footfalls=new WeakMap();
+  }
+  request(kit){
+    const cached=this.sheets.get(kit);
+    if(cached)return cached;
+    const sheet={...levySheets[kit],cache:new Map()};
+    sheet.ready=this.load(sheet.src).then(async img=>{
+      if(img.width!==sheet.w||img.height!==sheet.h)throw Error('Invalid levy artwork: '+kit);
+      // Keep a decoded frame source, even on browsers that otherwise decode
+      // a large WebP again on every cropped readback.
+      try{sheet.img=await globalThis.createImageBitmap(img);}catch{sheet.img=img;}
+    }).catch(()=>{sheet.failed=true;});
+    this.sheets.set(kit,sheet);
+    return sheet;
+  }
+  async prime(units){
+    // One uniform per active class first. Variants are queued only on sight,
+    // and a matching alternate is visible while each later download completes.
+    const selected=new Set();
+    for(const u of units||[]){
+      const setsForType=sets[u.type];
+      const kit=Array.isArray(setsForType)?setsForType[0]:setsForType;
+      if(kit)selected.add(kit);
+    }
+    await Promise.all([...selected].map(kit=>this.request(kit).ready));
+  }
+  draw(renderer,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY){
+    const kit=levyKit(u);
+    if(!kit)return false;
+    let sheet=this.request(kit);
+    if(!sheet.img&&Array.isArray(sets[u.type]))sheet=this.sheets.get(sets[u.type][0])||sheet;
+    if(!sheet.img)return false;
+    const reduced=renderer.lowDetail,small=renderer.directionalDisplayScale<1.37;
+    const frame=levyPose(u,g,moving,windup,phase,reduced);
+    let angle;
+    const event=u.attackVisual;
+    if(frame>=CUT&&frame<FALL&&(frame-CUT)%5>=2&&Number.isFinite(event?.dx)&&Number.isFinite(event?.dy)){
+      angle=facingRow(event.dx,event.dy);
+    }else if(frame===BLOCK&&Number.isFinite(u.hitVisual?.dx))angle=facingRow(-u.hitVisual.dx,-u.hitVisual.dy);
+    else angle=renderer.directionalFacing(u,g,direction,windup);
+    const mounted=kit.startsWith('knight')||kit==='horsebow1';
+    const scale=kit==='club0'?.69:mounted?.449:.395;
+    const worn=reduced||!u.maxHp||u.hp<=0?0:u.hp<u.maxHp*.28?2:u.hp<u.maxHp*.57?1:0;
+    const rgb=parseInt((color||'#aab3ae').slice(1),16);
+    const f=tint(this,sheet,frame,angle,rgb,small,worn);
+    c.drawImage(f.stage||f.page.canvas,f.stage?0:f.x,f.stage?0:f.y,f.w,f.h,p.x+hitX-f.ax*scale,p.y+hitY-f.ay*scale,f.sw*scale,f.sh*scale);
+    if(!reduced&&u.hp>0&&renderer.directionalDisplayScale>=.95){
+      if(moving&&u.onWall==null)this.track(renderer,u,g,p,mounted,phase);
+      if(u.hitVisual)this.sparks(c,u,g,p,mounted);
+    }
+    return true;
+  }
+  begin(c,g,bounds,low){
+    for(const f of this.pending){
+      if(f.sheet.cache.get(f.key)===f){
+        f.page.ctx.putImageData(f.pixels,f.x,f.y);
+      }
+      if(this.pool.length<96)this.pool.push(f.stage);
+      f.stage=null;f.pixels=null;
+    }
+    this.pending.length=0;
+    this.particles=0;this.steps=0;
+    if(this.game!==g){this.game=g;this.trails.length=0;}
+    if(low){this.trails.length=0;return;}
+    const marks=this.trails,now=g.time;
+    let count=0;
+    c.save();
+    for(const m of marks){
+      const age=now-m.at;
+      if(age<0||age>m.life)continue;
+      marks[count++]=m;
+      if(m.x<bounds.left||m.y<bounds.top||m.x>bounds.right||m.y>bounds.bottom)continue;
+      if(g.config?.fogOfWar&&!g.vision?.isVisible(g.playerTeam??0,m.wx,m.wy))continue;
+      const t=age/m.life;
+      c.globalAlpha=(1-t)*(m.water?.52:.38);
+      c.fillStyle=m.water?'#d6f5f1':m.mud?'#433326':'#373420';
+      if(m.water){
+        c.beginPath();c.ellipse(m.x,m.y,1+t*8,.5+t*3,0,0,turn);
+        c.lineWidth=.8;c.strokeStyle='#eaf8ef';c.stroke();
+      }else{
+        c.beginPath();c.ellipse(m.x,m.y,m.horse?1.95:1.2,m.horse?1.1:.68,m.axis,0,turn);c.fill();
+      }
+      if((m.mud||m.water)&&age<.32){
+        const lift=age*(.32-age)*190;
+        for(let i=-1;i<=1;i++)c.fillRect(m.x+i*age*18,m.y-lift*(i===0?1.4:1),1,1);
+      }
+    }
+    c.restore();marks.length=count;
+  }
+  track(renderer,u,g,p,horse,phase){
+    if(this.steps>=9||this.trails.length>=176||!Number.isFinite(phase))return;
+    const step=Math.floor(phase/Math.PI);
+    if(this.footfalls.get(u)===step)return;
+    this.footfalls.set(u,step);
+    const tile=g.tileAt?.(u.x,u.y);
+    if(!tile||tile.feature==='bridge')return;
+    const side=step%2?1:-1,dx=(u.vx||0)-(u.vy||0),dy=((u.vx||0)+(u.vy||0))*.5;
+    const axis=Math.atan2(dy,dx),water=tile.feature==='ford'||tile.terrain==='water';
+    this.steps++;
+    this.trails.push({x:p.x-side*2*Math.sin(axis),y:p.y+side*Math.cos(axis),wx:u.x,wy:u.y,axis,
+      horse,water,mud:tile.terrain==='forest'||renderer.sky?.rain>.2,at:g.time,life:water?.52:horse?3.1:2.2});
+  }
+  sparks(c,u,g,p,horse){
+    const impact=u.hitVisual,age=g.time-impact.at;
+    if(!impact.blocked||age<0||age>.185||this.particles>=14)return;
+    this.particles++;
+    const x=p.x-(impact.dx-impact.dy)*5,y=p.y-(impact.dx+impact.dy)*2.5-(horse?30:18);
+    const alpha=c.globalAlpha,t=age/.185;
+    c.globalAlpha=(1-t)*alpha;c.strokeStyle='#ffedb9';c.lineWidth=1.15;
+    c.beginPath();
+    for(let i=0;i<5;i++){
+      const a=u.id+i*2.4,dx=Math.cos(a)*10,dy=Math.sin(a)*9;
+      c.moveTo(x+dx*t,y+dy*t+t*t*4);c.lineTo(x+dx*(t+.33),y+dy*(t+.33)+t*t*4);
+    }
+    c.stroke();c.globalAlpha=alpha;
+  }
+}

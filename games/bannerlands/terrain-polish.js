@@ -117,7 +117,7 @@ function paintRouteWeather(c,weather,range,overview){
 // Roadside field boundaries belong to the map. Their placement must not depend
 // on a living faction, a discovered building or any hidden settlement state.
 export function roadsideFields(g){
-  if(!['riverlands','highlands'].includes(g.landscape?.id))return null;
+  if(!g.landscape?.id||g.landscape.id==='open')return null;
   const fields=new Uint8Array(g.W*g.H);
   for(let y=2;y+4<g.H;y+=5)for(let x=2;x+5<g.W;x+=6){
     if(terrainPolishHash(x,y,52)<.22)continue;
@@ -263,7 +263,7 @@ const paintCanvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.h
 
 export function preparePaintedGround(g,renderer){
   const ground=renderer.sliceGround,highland=g.landscape?.id==='highlands';
-  if(!ground||(!highland&&g.landscape?.id!=='riverlands'))return null;
+  if(!ground)return null;
   const river=renderer.riverMaterials,lands=renderer.landsGroundFrames;
   const materials=[
     highland?ground.hillPasture:ground.riverPasture,renderer.groundFrames?.forest||ground.riverPasture,
@@ -396,8 +396,8 @@ function paintWheelTracks(c,surface,range,scale){
   }
 }
 
-function materialMasks(surface,x0,y0,x1,y1){
-  const {width,height,ids,bridgeApproaches}=surface,res=MASK_RESOLUTION;
+function materialMasks(surface,x0,y0,x1,y1,res){
+  const {width,height,ids,bridgeApproaches}=surface;
   const mw=(x1-x0)*res+2,mh=(y1-y0)*res+2,active=new Set();
   let hasApproach=false;
   for(let y=Math.max(0,y0-1);y<Math.min(height,y1+1);y++)for(let x=Math.max(0,x0-1);x<Math.min(width,x1+1);x++){
@@ -409,11 +409,16 @@ function materialMasks(surface,x0,y0,x1,y1){
   if(wet){active.add(BANK);active.add(SHALLOWS);}
   active.delete(PASTURE);
   const kinds=[...active].sort((a,b)=>a-b);
-  const masks=kinds.map(()=>new Uint8ClampedArray(mw*mh)),weights=new Float32Array(9);
+  const masks=kinds.map(()=>new Uint8ClampedArray(mw*mh)),weights=new Float32Array(surface.materials.length);
+  // Warp the contour by less than a tenth of a tile. Both neighboring
+  // chunks sample the same world-coordinate curve at their shared edge.
+  const wobble=q=>.071*Math.sin(q*2.13)+.025*Math.sin(q*9.61);
+  const wobbleX=Float32Array.from({length:mw},(_,i)=>wobble(x0+(i-.5)/res));
+  const wobbleY=Float32Array.from({length:mh},(_,i)=>wobble(y0+(i-.5)/res));
   for(let py=0;py<mh;py++)for(let px=0;px<mw;px++){
     const wx=x0+(px-.5)/res,wy=y0+(py-.5)/res;
-    const sx=Math.max(0,Math.min(width-1,wx-.5));
-    const sy=Math.max(0,Math.min(height-1,wy-.5));
+    const sx=Math.max(0,Math.min(width-1,wx-.5+wobbleY[py]));
+    const sy=Math.max(0,Math.min(height-1,wy-.5+wobbleX[px]));
     const ix=Math.floor(sx),iy=Math.floor(sy),nx=Math.min(ix+1,width-1),ny=Math.min(iy+1,height-1);
     const fx=sx-ix,fy=sy-iy;
     weights.fill(0);
@@ -430,7 +435,9 @@ function materialMasks(surface,x0,y0,x1,y1){
         kind===RIVER?coverage(weights[RIVER],.67,.81):
         kind===ROAD&&strip?approachCoverage(strip,wx,wy,coverage(weights[ROAD],.42,.64),Math.min(1,weights[ROAD]+weights[PASTURE])):
         kind===ROAD||kind===PASS?coverage(weights[kind],.42,.64):
-        kind===FIELD?coverage(weights[kind],.44,.59):coverage(weights[kind],.40,.62);
+        kind===FIELD?coverage(weights[kind],.44,.59):
+        kind>RIVER?coverage(weights[kind],.24,.83)*(1-coverage(water,.16,.42)/255):
+        coverage(weights[kind],.40,.62);
     }
   }
   return {kinds,masks,mw,mh};
@@ -441,8 +448,19 @@ function materialMasks(surface,x0,y0,x1,y1){
 // and color through intersections, shallow banks and forest transitions.
 export function bakePaintedGround(ctx,surface,range,overview=false,density=1){
   const {x0,y0,x1,y1}=range,spanX=x1-x0,spanY=y1-y0,scale=overview?9:Math.round(34*density);
-  const out=paintCanvas(spanX*scale,spanY*scale),outCtx=out.getContext('2d');
-  const {uniform,kinds,masks,mw,mh}=materialMasks(surface,x0,y0,x1,y1);
+  // A single reusable working set per map. The chunk cache owns the final
+  // projected pixels, never these intermediate multi-megabyte paint layers.
+  const buffers=surface.buffers??={};
+  const buffer=(id,w,h)=>{
+    const image=buffers[id]??=paintCanvas(w,h);
+    if(image.width!==w)image.width=w;
+    if(image.height!==h)image.height=h;
+    return image;
+  };
+  const out=buffer('out',spanX*scale,spanY*scale),outCtx=out.getContext('2d');
+  outCtx.clearRect(0,0,out.width,out.height);
+  const resolution=overview?3:MASK_RESOLUTION;
+  const {uniform,kinds,masks,mw,mh}=materialMasks(surface,x0,y0,x1,y1,resolution);
   function fill(target,kind){
     const frame=surface.materials[kind],repeat=kind===FIELD?4:kind===ROAD?6:kind===RIVER?6:5;
     target.save();
@@ -462,8 +480,8 @@ export function bakePaintedGround(ctx,surface,range,overview=false,density=1){
   }
   fill(outCtx,uniform??PASTURE);
   if(kinds.length){
-    const layer=paintCanvas(out.width,out.height),lc=layer.getContext('2d');
-    const mask=paintCanvas(mw,mh),mc=mask.getContext('2d'),alpha=mc.createImageData(mw,mh);
+    const layer=buffer('layer',out.width,out.height),lc=layer.getContext('2d');
+    const mask=buffer('mask',mw,mh),mc=mask.getContext('2d'),alpha=mc.createImageData(mw,mh);
     for(let k=0;k<kinds.length;k++){
       const coverage=masks[k];let maximum=0,minimum=255;
       for(let i=0;i<coverage.length;i++){const a=coverage[i];alpha.data[4*i+3]=a;maximum=Math.max(maximum,a);minimum=Math.min(minimum,a);}
@@ -471,10 +489,13 @@ export function bakePaintedGround(ctx,surface,range,overview=false,density=1){
       if(minimum===255){fill(outCtx,kinds[k]);continue;}
       mc.putImageData(alpha,0,0);
       lc.clearRect(0,0,layer.width,layer.height);fill(lc,kinds[k]);
-      const pad=scale/MASK_RESOLUTION;
+      const pad=scale/resolution;
       lc.globalCompositeOperation='destination-in';lc.drawImage(mask,-pad,-pad,layer.width+2*pad,layer.height+2*pad);
       lc.globalCompositeOperation='source-over';outCtx.drawImage(layer,0,0);
     }
+  }
+  if(surface.light){
+    outCtx.drawImage(surface.light,x0-1,y0-1,spanX+2,spanY+2,-scale,-scale,(spanX+2)*scale,(spanY+2)*scale);
   }
   ctx.save();ctx.transform(28,14,-28,14,0,0);
   // Fractional overlap covers filtering seams between two independently baked

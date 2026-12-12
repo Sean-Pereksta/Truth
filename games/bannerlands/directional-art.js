@@ -80,7 +80,9 @@ export function atlasPose(u,g,moving,windup=0,phase=u.phase){
   if(u.type==='dragon'){
     const age=dragonBreathAge(u,g);
     if(age>=0&&age<dragonRecoveryEnd)return age<DRAGON_BREATH_SECONDS?'strike':'recover';
+    if(u.hitVisual&&g.time-u.hitVisual.at>=0&&g.time-u.hitVisual.at<.21)return 'hit';
     if(windup>0)return 'wind';
+    if(!moving&&(u.order?.bannerOrder||u.order?.mode)==='hold'&&!u.target)return 'idle';
     const wing=Math.floor((g.time||0)*(moving?4.6:3.3)+(u.id||0))&3;
     return 'walk'+wing;
   }
@@ -119,4 +121,23 @@ export function atlasPose(u,g,moving,windup=0,phase=u.phase){
   }
   if(u.type==='trebuchet'&&(u.trebuchetState==='deployed'||!u.trebuchetState&&u.setupProgress>=15))return 'deployed';
   return carry?'carry':'idle';
+}
+
+// Altitude is derived from replicated state. Use the same value for artwork,
+// the mouth of a breath plume, health bars and the alpha-based click mask.
+export function dragonLift(u,g){
+  if(u.hp<=0)return 0;
+  const t=g.time||0,elapsed=t-(u.spawn??-1);
+  const ease=v=>{v=Math.min(1,Math.max(0,v));return v*v*(3-2*v);};
+  const vx=u.motionVX??u.vx??0,vy=u.motionVY??u.vy??0;
+  const speed=Math.hypot(vx,vy),pace=ease(speed/1.7);
+  const turning=Math.min(1,Math.abs(vx*(u.facingY||0)-vy*(u.facingX||0)));
+  const beat=t*(3.3+pace*1.3)+(u.id||0);
+  const air=(9+pace*11+turning*4+Math.sin(Math.PI*.5*(beat-.65))*2.8)*ease(elapsed/1.16);
+  const breath=dragonBreathAge(u,g);
+  const dive=ease(breath/.24)*(1-ease((breath-.57)/.85));
+  const grounded=(u.order?.bannerOrder||u.order?.mode)==='hold'&&!u.target;
+  const hit=t-(u.hitVisual?.at??-1);
+  const recoil=hit>=0&&hit<.37?Math.sin(hit*Math.PI/.37)*5:0;
+  return Math.max(0,air*(1-dive*.86)*(grounded?pace:1)-recoil);
 }

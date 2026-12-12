@@ -109,7 +109,11 @@ try{
   assert.equal(await visible(page,'#buildBanner'),true);
   const destination=await advancePoint(page);assert.ok(destination);await page.mouse.click(destination.x,destination.y);await hidden(page,'#buildBanner');
   assert.ok(await page.evaluate(()=>[...window.__bannerlands.ui.selected].some(id=>window.__bannerlands.game.byId.get(id)?.order?.mode==='advance')));
-  await page.locator('#quickHoldButton').click();assert.ok(await page.evaluate(()=>[...window.__bannerlands.ui.selected].every(id=>window.__bannerlands.game.byId.get(id)?.order?.mode==='hold')));
+  await page.locator('#quickHoldButton').click();
+  assert.ok(await page.evaluate(()=>[...window.__bannerlands.ui.selected].every(id=>{
+   const order=window.__bannerlands.game.byId.get(id)?.order;
+   return order?.bannerOrder==='hold'&&(order.mode==='hold'||order.mode==='move'&&order.placementId!=null);
+  })),'Hold sends every soldier to a defensive slot or braces them in place.');
   await page.locator('#locateSelection').click();assert.ok(await page.locator('#fieldTypes').textContent());
   const footprint=await page.evaluate(()=>{
    const visible=['#topbar','#fieldArmyControls','#gameplayDock','#minimapDock','#quickStandardOrders','#toast.visible','#battleAlert:not([hidden])','#connectionStatus:not([hidden])','#orderReceipt:not([hidden])'];
