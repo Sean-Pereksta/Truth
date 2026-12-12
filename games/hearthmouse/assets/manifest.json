@@ -27,13 +27,18 @@
     },
     {
       "file": "hearthmouse-planting.mjs",
-      "sha256": "c39ddb801967a2b79cf112e80962728d03acea78c3cebfa526dc80f96c4f1abd",
-      "bytes": 4835
+      "sha256": "9efa55d5e73ff97dee9a5ef601162d3645e4e0e9f393620987775cd4883faf52",
+      "bytes": 4892
     },
     {
       "file": "hearthmouse-house-finishes.mjs",
       "sha256": "3bb0f970a485421ff7d64fbbd5d5c2d564a6e14fa7cf5977be5cc4df264e1943",
       "bytes": 9632
+    },
+    {
+      "file": "hearthmouse-hunter-models.mjs",
+      "sha256": "fb869a93ae19c86ff41364d9aceffbc7f773e9a1e9bb251151e5e2b598aa4c31",
+      "bytes": 18616
     }
   ],
   "models": {
