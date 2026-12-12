@@ -49,6 +49,18 @@ try{
   });
   await page.touchscreen.tap(180,372);
   await page.locator('#fortPanel').waitFor();
+  const thumbnails=await page.evaluate(()=>{
+    const canvas=document.querySelector('#fortArt'),select=document.querySelector('#fortKind');
+    const original=select.value,icons=new Set();
+    for(const option of select.options){
+      select.value=option.value;select.dispatchEvent(new Event('change'));
+      const rgba=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+      if(rgba.some((a,i)=>i%4===3&&a>96))icons.add(canvas.toDataURL());
+    }
+    select.value=original;select.dispatchEvent(new Event('change'));
+    return icons.size;
+  });
+  assert.equal(thumbnails,18,'Each fortification has its own visible thumbnail');
   await reachable(['[data-fort=fold]','[data-fort=perimeter]']);
   await action('perimeter');
   await reachable(['[data-fort=cancel]','[data-fort=confirm]']);

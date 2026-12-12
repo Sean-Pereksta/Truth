@@ -1,4 +1,4 @@
-import {drawTrain,crewActivity,drawEngineCrew} from '../../siege-art.js';
+import {drawTrain,crewActivity,drawEngineCrew,trainPortrait} from '../../siege-art.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {UNIT_DEFS,HOUSES} from '../../core.js';
@@ -41,6 +41,28 @@ for(const type of Object.keys(UNIT_DEFS)){
   assert.ok(Object.keys(directionalSheets).some(id=>id===type||id.startsWith(type+'-')),type);
 }
 for(const h of HOUSES)assert.ok(directionalSheets['hero-'+h.sigil],h.sigil);
+// A late wagon crew sheet must only touch wagon icons. Engineers and
+// escort portraits have already been painted by the time it arrives.
+{
+  let image;
+  globalThis.window={};
+  globalThis.Image=class {constructor(){image=this;this.width=704;this.height=1280;}};
+  try{
+    const paints={},icons=['engineers','siege_escort','supply_wagon'];
+    const palette={frame:()=>({page:{},cell:{left:0,top:0},w:10,h:10})};
+    for(const type of icons){
+      paints[type]=0;
+      const c=new Proxy({},{get:(_,method)=>()=>{if(method==='clearRect')paints[type]++;}});
+      trainPortrait({width:96,height:96,isConnected:true,dataset:{unitIcon:type},getContext:()=>c},type,HOUSES[0],palette);
+    }
+    image.onload();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(paints,{engineers:1,siege_escort:1,supply_wagon:2});
+  }finally{
+    delete globalThis.Image;
+    delete globalThis.window;
+  }
+}
 for(const [id,d] of Object.entries(directionalSheets)){
   const poses=atlasPoses(d.kit,id.startsWith('hero-'));
   for(const name of ['idle','walk0','walk1','walk2','walk3','wind','strike','recover'])assert.ok(poses.includes(name),id+' '+name);

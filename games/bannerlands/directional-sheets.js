@@ -587,6 +587,7 @@ const horizontalAnchors={
   beacon_engineer:{
     0:{idle:-17,walk1:-14,walk2:-8,walk3:-13,recover:-12},
     1:{idle:-15,walk1:-18,walk2:-19},
+    2:{walk0:22,walk1:-22,walk2:-26,walk3:10},
     3:{idle:15,walk1:18},
     4:{idle:17,walk1:14,walk2:9,walk3:12,recover:12},
     5:{idle:-40},

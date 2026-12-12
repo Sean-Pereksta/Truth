@@ -1,3 +1,5 @@
+import {ASSET_VERSION} from './multiplayer/protocol.js';
+
 const requests=[];
 const decodes=[];
 let activeRequests=0;
@@ -11,6 +13,9 @@ export function lastArtworkFailure(){return lastFailure;}
 
 function requestSource(source){
   const page=globalThis.location;
+  // A previously installed worker may still serve crops from the old layout
+  // on first launch. Keep local filesystem paths and embedded data URLs intact.
+  if(page&&/^assets\/((levies|turns)\/.+|directions\/hero-[a-z]+|world\/cities|portraits\/(regiments|train-crew))\.webp$/.test(source))source+='?v='+ASSET_VERSION;
   const worker=globalThis.navigator?.serviceWorker?.controller;
   if(!globalThis.bannerlandsHost||!page||worker?.scriptURL!==new URL('./sw.js',page.href).href)return source;
   const url=new URL(source,page.href);

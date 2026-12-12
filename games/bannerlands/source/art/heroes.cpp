@@ -65,8 +65,23 @@ struct Hero {
     if(hood){
       pipe(at(-4,0,8),at(-16,0,14),8,.4,primary);
       for(double s:{-1.,1.})pipe(at(2,s*8,6),at(-4,s*9,-12),4.1,4.8,primary);
-      if(id=="frog")for(double s:{-1.,1.})ball(at(5,s*6,11),3.6,3.4,3.4,accent);
-      else for(int i=0;i<3;i++)pipe(at(-3,6,10),at(-21+i*4,11,15+i*5),2.75,.3,i==1?ivory:primary);
+      if(id=="frog"){
+        body(at(-3,0,8),f*15,r*15,h*8,primary);
+        for(double s:{-1.,1.}){
+          ball(at(5,s*9,14),6,6,6,shadow);
+          ball(at(8,s*9,15),4.8,4.8,4.8,accent);
+          ball(at(11,s*9,16),2.9,3.6,1.8,coal);
+        }
+      }else{
+        // The marshal's three long white fletchings rise above the short
+        // red feather and broad hat of a regular Hill Huntsman.
+        for(int i=0;i<3;i++){
+          V root=at(-3,7,9),tip=at(-34+i*10-motion,24-i*4,19+i*10);
+          V mid=mix(root,tip,.48);
+          pipe(root,mid,2,5.2,primary);
+          pipe(mid,tip,5.2,.25,i==1?accent:ivory);
+        }
+      }
       return;
     }
     pipe(at(0,0,3.6),at(0,0,7),11,11.2,accent);
@@ -74,35 +89,82 @@ struct Hero {
     for(double s:{-1.,1.}){
       V a=at(0,s*8,7);
       if(id=="stag"){
-        V b=at(-4,s*18,16),m=at(-7,s*17,29);
-        pipe(a,b,3,2.3,brass);pipe(b,m,2.3,.8,gold);pipe(b,at(5,s*11,21),2,.2,ivory);
-        pipe(mix(b,m,.35),at(-11,s*25,24),1.7,.2,ivory);
+        V b=at(-4,s*24,18),m=at(-9,s*22,33);
+        pipe(a,b,5,4,coal);pipe(b,m,4,2.8,coal);pipe(b,at(8,s*15,31),3,.2,gold);
+        pipe(mix(b,m,.35),at(-15,s*32,31),3,.2,gold);
+        pipe(m,at(-16,s*19,41),3,.2,ivory);
+        pipe(m,at(-2,s*20,39),2.4,.2,gold);
       }else if(id=="wolf"||id=="bear"){
-        if(id=="wolf")pipe(a,at(-1,s*10,22),5.4,.2,steel);
-        else ball(at(-3,s*8,13),5.4,4.9,5.2,mane);
+        if(id=="wolf"){
+          pipe(a,at(-6,s*16,29),7,.2,rim);
+          pipe(a+f*2,at(-3,s*15,25),4.6,.2,iron);
+          pipe(a,at(-19,s*16,-6),6,.25,ivory);
+        }else{
+          ball(at(-3,s*11,15),7.8,7.5,7.6,mane);
+          ball(at(1,s*12,16),4.9,4.8,4.9,boot);
+          pipe(at(4,s*10,8),at(6,s*11,-6),3,.2,ivory);
+        }
         for(int j=0;j<4;j++)pipe(at(-3,s*8,4-2*j),at(-8-j*2,s*12,3-4*j),3,.3,mane);
-      }else if(id=="falcon"||id=="dragon"||id=="fish"){
-        for(int j=0;j<4;j++)pipe(a+f*(j*1.9),at(-20+j*6,s*(14-j*.7),14+j*4),3.4,.3,
-            id=="dragon"?j%2?primary:iron:j%2?accent:rim);
+      }else if(id=="dragon"){
+        V bend=at(-15,s*17,20);
+        pipe(a,bend,6,4.5,coal);pipe(bend,at(-22,s*14,36),4.5,.15,accent);
+        pipe(a,at(-23,s*15,9),4.1,.2,primary);
+      }else if(id=="falcon"||id=="fish"){
+        bool bird=id=="falcon";
+        for(int j=0;j<4;j++){
+          V tip=bird?at(-25+j*5,s*(19-j*2),10+j*5):at(-21+j*4,s*(13-j),6+j*3);
+          pipe(a+f*(j*1.9),tip,4.5,.3,j%2?accent:rim);
+        }
       }else if(id=="bone"||id=="kraken"){
-        V b=at(0,s*17,11);pipe(a,b,4.1,2.9,ivory);
-        pipe(b,at(8,s*19,id=="bone"?26:-4),3,.1,id=="bone"?ivory:brass);
+        V b=at(-4,s*23,12);
+        pipe(a,b,6,4.8,ivory);
+        if(id=="bone"){
+          pipe(b,at(7,s*26,37),5,.1,ivory);
+          pipe(a,at(-9,s*11,26),4,.2,linen);
+        }else{
+          V coil=at(8,s*25,1);
+          pipe(b,coil,5,3.9,brass);
+          pipe(coil,at(14,s*17,9),3.9,.1,gold);
+        }
       }else if(id=="bridge"){
-        pipe(a,at(0,s*8,17),4,3.5,steel,1,5);
-        for(int i:{-1,1})pipe(at(i*2,s*8,16),at(i*2,s*8,20),1.6,1.4,ivory);
+        V top=at(0,s*11,23);
+        pipe(a,top,6.8,6.5,steel,1,8);
+        ring(a,top,.76,7.3,brass,3.5);
+        for(int i:{-1,1})pipe(top+f*(i*3),top+f*(i*3)+h*6,2.7,2.7,ivory,1,4);
       }else if(id=="sun"){
-        for(int j=0;j<=3;j++)pipe(at(0,s*8,7),at(-3,s*(19-j*5),8+6*j),2.3,.2,gold);
+        for(int j=0;j<=4;j++){
+          V tip=at(-4,s*(34-j*8),8+7*j);
+          pipe(a,tip,5,.2,gold);
+          pipe(mix(a,tip,.64),tip,3.6,.1,j%2?ivory:primary);
+        }
       }else if(id=="lion"){
-        for(int i=-1;i<2;i++)pipe(at(i*6,s*(i?6:9),6),at(i*7,s*(i?7:11),i?17:22),3.7,.1,gold);
-      }else if(id=="flayed")pipe(a,at(8,s*13,21),3.5,.1,iron);
-      else if(id=="rose"){
-        for(int j=0;j<5;j++)ball(at(-1+cos(j*1.26)*4,s*10,10+sin(j*1.26)*4),3,2.8,3,0xc43348);
-        ball(at(-1,s*13,10),2.8,2.2,2.8,gold);
+        for(int i=-1;i<2;i++)pipe(at(i*6,s*(i?6:9),6),at(i*8,s*(i?8:13),i?20:29),4.7,.1,gold,1,4);
+      }else if(id=="flayed"){
+        V tip=at(3,s*22,33);
+        pipe(at(-3,-s*7,6),tip,4.7,.1,coal,1,4);
+        rod(at(5,-s*6,7),tip,1.25,primary);
+      }else if(id=="rose"){
+        for(int j=0;j<5;j++)ball(at(-1+cos(j*1.26)*6,s*11,11+sin(j*1.26)*6),4.3,4,4.4,0xf02c51);
+        ball(at(-1,s*15,11),3.6,3.1,3.6,gold);
+        pipe(a,at(-17,s*19,26),5,.2,primary);
       }
     }
+    if(id=="wolf"||id=="bear"){
+      body(at(5,0,10),f*10,r*9,h*5,id=="wolf"?rim:linen);
+      body(at(14,0,12),f*3,r*5,h*3,coal);
+      for(int s:{-1,1})pipe(at(9,s*7,9),at(12,s*8,-1),2.6,.2,ivory);
+    }
+    if(id=="lion"||id=="rose"||id=="fish"){
+      // A vertical brush stays legible in profile where a crown turns edge-on.
+      uint32_t plume=id=="rose"?ivory:id=="fish"?0xf0704b:primary;
+      V base=at(-3,0,12),peak=at(-12,0,35),tail=at(-29-motion,0,18+motion);
+      pipe(base,peak,4,7,plume);ball(peak,7,7,7,plume);
+      pipe(peak,tail,7,.3,plume);
+      ring(base,peak,.2,6,gold,3);
+    }
     if(id=="beacon"){
-      pipe(at(0,0,13),at(0,0,18),3.5,5,brass);
-      for(int j=-1;j<=1;j++)pipe(at(j*2,0,18),at(j*3-4-motion,0,29-abs(j)*4),3.2,.2,j?0xf55c21:0xffda5c);
+      pipe(at(0,0,11),at(0,0,19),7,11,brass);
+      for(int j=-1;j<=1;j++)pipe(at(0,j*5,19),at(-5-motion,j*8,40-abs(j)*8),6,.2,j?0xff641e:0xffda5c);
     }
     if(id=="dragon"||id=="flayed"||id=="beacon"||id=="stag"){
       pipe(at(1,0,-8),at(1,0,.9),7,9.3,armor);
@@ -110,6 +172,72 @@ struct Hero {
       for(int i=-2;i<=2;i++)rod(at(10-i*i*.18,i*1.8,-.5),at(8.5-i*i*.2,i*1.8,-6),.55,coal);
     }
     ball(at(10.4,0,6.2),1.8,1.95,1.9,primary);
+  }
+  // The commander wears a paired mantle even when the standard is planted.
+  // Shoulder ornaments pivot with the torso and leave the cape badge clear.
+  void mantle(V shoulder,V out,double sway){
+    V crest=shoulder+Z*7,edge=shoulder+out*10;
+    if(wild){
+      uint32_t fur=id=="wolf"?rim:id=="bear"?hair:boot;
+      ball(shoulder,13,13,12,fur);
+      for(int j=-2;j<=2;j++){
+        V top=crest+X*(j*5),claw=edge+X*(j*5-3)+out*(4-j*j)-Z*5;
+        pipe(top,claw,6.3,4.2,fur);
+        pipe(claw,claw-X*4-Z*(17-j*j*2),4.2,.3,id=="wolf"?rim:ivory);
+      }
+      if(id=="bone")pipe(crest,edge+out*7+Z*22,6,.2,linen);
+    }else if(id=="dragon"||id=="falcon"||id=="flayed"){
+      bool bird=id=="falcon";
+      for(int j=0;j<4;j++){
+        V root=crest-X*(j*3)-Z*(j*3);
+        V tip=edge-X*(19+j*6+sway)+out*(11-j*2)+Z*(26-j*11);
+        V keel=mix(root,tip,.4);
+        pipe(root,keel,4.4,6,bird?primary:coal);
+        pipe(keel,tip,6,.1,bird?rim:id=="dragon"?j%2?accent:primary:j%2?shadow:coal);
+      }
+    }else if(id=="frog"||id=="huntsman"){
+      for(int j=-2;j<=2;j++){
+        V root=crest+X*(j*4),leaf=edge-X*(18+sway-j*7)-Z*(21-3*abs(j));
+        pipe(root,leaf,7,.15,j%2?primary:shadow);
+        rod(root,mix(root,leaf,.87),1.4,accent);
+      }
+    }else if(id=="rose"){
+      V bud=crest+out*4;
+      for(int j=0;j<6;j++){
+        double t=j*pi/3;
+        V ray=X*cos(t)+out*sin(t);
+        ball(bud+ray*6,6,6,5,j%2?0xcc143e:0xff4a60);
+        pipe(shoulder,shoulder+ray*17-Z*7,7,.1,primary);
+      }
+      ball(bud+Z*3,5,5,5,gold);
+    }else if(id=="kraken"){
+      for(int j=-1;j<=1;j++){
+        V root=crest+X*(j*7),bend=edge+X*(j*8)-Z*(23-abs(j)*6);
+        pipe(root,bend,7,4,j?primary:shadow);
+        pipe(bend,bend+out*8+Z*9,4,.1,gold);
+        ring(root,bend,.6,5.8,brass,2);
+      }
+    }else{
+      // Stacked enamel lames, with a broad contrasting edge in the top view.
+      uint32_t plate=id=="stag"?coal:id=="lion"?gold:id=="fish"||id=="sun"?primary:steel;
+      for(int j=0;j<3;j++){
+        V top=crest+out*(j*3)-Z*(j*4);
+        body(top,X*12,out*10,Z*5,plate);
+        body(top+Z*2,X*13,out*11,Z*1.5,id=="fish"?rim:brass);
+      }
+      if(id=="beacon"||id=="bridge"){
+        for(int j=-1;j<=1;j++){
+          V top=crest+X*(j*8)+out*5;
+          pipe(top,top+Z*(id=="beacon"?13-abs(j)*5:8),3.7,id=="beacon"?.15:3.7,accent,1,4);
+        }
+      }else if(id=="lion"||id=="sun"){
+        for(int j=-2;j<=2;j++)
+          pipe(crest+X*(j*4),edge+out*5+X*(j*6)-Z*(18-j*j*2),4,.1,j%2?gold:primary);
+      }
+    }
+    V brooch=shoulder+X*11;
+    ball(brooch,4,5,5,gold);
+    ball(brooch+X*3,2.5,3.5,3.5,primary);
   }
   void flag(V hand,V axis,double curl,bool planted){
     V low=hand-axis*(planted?hand.z/axis.z:46.);
@@ -169,11 +297,16 @@ struct Hero {
     }
     auto hem=[&](int j,double d){
       double wave=sin(1.74*j+march+breath);
-      return neck+V{-12.-d*(14+tilt+fast*12+movement*4)+wave*2.1,(j-6)*(3.1+d*.67)+movement*d*4,
-        3.-d*(kneel||dying?36.:tired?54:64)+wave*d*3+d*fast*10};
+      double cut=wild?j%2*8:id=="bridge"?abs(j-6)<2?15:0:
+          id=="dragon"||id=="flayed"||id=="stag"?j%3==0?0:12:
+          id=="fish"||id=="falcon"?14-abs(j-6)*2:abs(j-6)*1.8;
+      return neck+V{-12.-d*(14+tilt+fast*12+movement*4)+wave*2.1,(j-6)*(3.1+d*1.72)+movement*d*4,
+        3.-d*(kneel||dying?36.:tired?54:64)+wave*d*3+d*fast*10+cut*d*d};
     };
     for(int j=0;j<12;j++){
       quad(hem(j,0),hem(j+1,0),hem(j+1,1),hem(j,1),j%4==0?shadow:primary);
+      quad(hem(j,.84)-X*2,hem(j+1,.84)-X*2,hem(j+1,1)-X,hem(j,1)-X,shadow);
+      rod(hem(j,.84)-X*2,hem(j+1,.84)-X*2,1.35,gold);
       rod(hem(j,1),hem(j+1,1),1.44,accent);
       if(j==0||j==11)rod(hem(j?12:0,0),hem(j?12:0,1),1.3,brass);
       double a=j*pi/6,b=a+pi/6;
@@ -192,8 +325,7 @@ struct Hero {
     for(double s:{1.,-1.}){
       V a=neck+lateral*(s*16.);
       rod(a+X*4,neck+V{14,0,-14},1.3,gold);
-      if(wild)for(int z=0;z<6;z++)pipe(a+V{8.-3*z,0,8},a+V{7.-3*z,9*s,-6.-(z%2)*4},5.2,1,id=="wolf"?linen:id=="bear"?hair:ivory);
-      ball(a+X*8,2.65,3,3,gold);
+      mantle(a,lateral*s,movement*3+fast*5);
     }
     ball(neck+V{14,0,-14},2.8,4,4,accent);
     helmet(neck+V{1+tilt*.25,0,14},watch?.96:movement*.15,tilt*.018-victory*.46,2*liftLeg);

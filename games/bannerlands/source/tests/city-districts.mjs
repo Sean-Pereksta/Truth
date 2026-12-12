@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {citySheets} from '../../city-sheets.js';
 import {createRequire} from 'node:module';
 import {Game,HOUSES} from '../../core.js';
 import {FORTS} from '../../fortifications.js';
@@ -39,6 +41,28 @@ assert.ok(cityHitbox(section,null).drawHeight>=34);
 assert.ok(cityHitbox({type:'moat'},null).drawHeight<cityHitbox(section,null).drawHeight);
 console.log('PASS district growth, deterministic roads and plots, structure clearance, house identities and battlement heights');
 
+const path=new URL('../../assets/world/cities.webp',import.meta.url);
+const bytes=readFileSync(path),houseTypes=[...Object.keys(FORTS),'outpost','house','hall','forge','watch','beacon'];
+assert.equal(bytes.readUIntLE(24,3)+1,citySheets.width);
+assert.equal(bytes.readUIntLE(27,3)+1,citySheets.height);
+const count=houseTypes.length+Object.values(FORTS).filter(def=>def.gate).length;
+assert.equal(Object.keys(citySheets.frames).length,HOUSES.length*count);
+const registry=new CityAtlas();
+assert.equal(registry.install({width:1,height:1},citySheets),false);
+assert.equal(registry.install({width:citySheets.width,height:citySheets.height},citySheets),true);
+for(const team of HOUSES)for(const type of houseTypes){
+  for(const open of FORTS[type]?.gate?[false,true]:[false]){
+    const cell=registry.frame(team,type,open);
+    assert.ok(cell,team.sigil+' '+type);
+    const {left,top,width,height,ax,ay}=cell;
+    assert.ok(left>=2&&top>=2&&width>20&&height>20);
+    assert.ok(left+width<citySheets.width&&top+height<citySheets.height);
+    assert.ok(ax>0&&ax<width&&ay>0&&ay<height);
+    assert.ok(ax<=96&&width-ax<=96&&ay<=222&&height-ay<=54,'in world bounds');
+  }
+}
+console.log('PASS all 16 houses have 18 defenses, three open gates and six settlement models within bounds');
+
 const require=createRequire(import.meta.url);let raster;
 try{raster=require(process.env.LANDS_CANVAS_MODULE||'@napi-rs/canvas');}
 catch{console.log('SKIP city raster checks: set LANDS_CANVAS_MODULE.');process.exit(0);}
@@ -60,6 +84,23 @@ const paint=b=>{
   assert.equal(renderer.drawStructure(c,{},b,game),true);
   return digest(art);
 };
+const fallback=paint(section);
+const cityImage=await raster.loadImage(bytes);
+assert.ok(renderer.atlas.install(cityImage,citySheets));
+assert.notEqual(paint(section),fallback,'The field uses the baked model after loading');
+const sheet=raster.createCanvas(cityImage.width,cityImage.height),ctx=sheet.getContext('2d');
+ctx.drawImage(cityImage,0,0);
+for(const team of HOUSES){
+  const hashes=new Set();
+  for(const type of houseTypes)for(const open of FORTS[type]?.gate?[false,true]:[false]){
+    const {left,top,width,height}=renderer.atlas.frame(team,type,open);
+    const data=ctx.getImageData(left,top,width,height).data;
+    assert.ok(data.some((v,i)=>i%4===3&&v>180),type);
+    hashes.add(createHash('sha256').update(data).digest('hex'));
+  }
+  assert.equal(hashes.size,count,team.sigil+' has distinct buildings and gate states');
+}
+console.log('PASS 432 nonempty 3D structure crops, distinct roles and raised/lowered drawbridges');
 const states=[0,.33,.66,.95,1].map(progress=>paint({...section,progress}));
 assert.equal(new Set(states).size,states.length);
 const damaged=paint({...section,hp:130});

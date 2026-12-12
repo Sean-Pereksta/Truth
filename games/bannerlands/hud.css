@@ -900,6 +900,9 @@ body.placing #fieldArmyControls,body.forming #fieldArmyControls,body.drawer-open
 #fortPanel header b { font:18px Georgia,serif;color:#efd392; }
 #fortPanel.underAttack { border-color:#ec9368; }
 #fortPanel small, #fortQuote small { display:block;color:#c5d4c9;font-size:11px;margin:3px 0 9px; }
+#fortPanel .fortSpec { display:flex;align-items:center;gap:8px;margin:4px 0 8px; }
+#fortPanel #fortArt { flex:none;width:56px;height:48px;background:#0e1b1f;border:1px solid #a9956452;border-radius:5px; }
+#fortPanel #fortRole { margin:0;line-height:1.35; }
 #fortPanel label { display:block;margin:10px 0 6px;color:#cab990; }
 #fortPanel button, #fortQuick button, #fortQuote button, #fortPanel select, #fortDrawer button {
  font:600 12px/1.2 'Segoe UI',Arial,sans-serif; color:#e0e6d9; min-height:44px; padding:5px;

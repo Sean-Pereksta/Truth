@@ -27,7 +27,8 @@ const ZONE=fields('team x y radius life');
 const SITE=fields('id name x y radius required progress controller contested team buildingId ruined captures remembered lastSeen');
 const OBJECTIVE=fields('id name x y radius required progress controller contested cooldownUntil captures expiresAt wave consumed');
 const OBJECTIVE_PUBLIC=fields('id name x y radius required expiresAt wave');
-const BODY=fields('id team type kind x y facingX facingY heroMode standardId bornAt pose variant isKing color dark trim sigil skin armor');
+const BODY=fields('id team type kind x y facingX facingY heroMode standardId bornAt pose variant isKing elite color dark trim sigil skin armor');
+const OWN_BODY=[...BODY,'grade'];
 const LANDMARK=fields('id name kind x y axis width length');
 const CONFIG=fields('house houses humanTeams enemies difficulty scale mode landscape fogOfWar multiplayer');
 const MATCH_MODE=fields('id label teams objectiveGoal kingSurvival fixedArmies flagWaves flagRequired flagReinforcements flagInterval controlGoal flagPriority flagCooldown');
@@ -182,7 +183,7 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
     objectiveScores:score(game.objectiveScores),controlScores:score(game.controlScores),
     teamOrders:game.teamOrders.filter(value=>value.alliance===alliance).map(value=>pick(value,ORDER_FIELDS)),
     events:game.events.filter(value=>value.team===-1||game.allied(team,value.team)).map(value=>pick(value,fields('id text team time x y'))),
-    aftermath:{time:game.aftermath.time,bodies:game.aftermath.bodies.filter(value=>visible({x:value.x,y:value.y})).map(value=>pick(value,BODY))},
+    aftermath:{time:game.aftermath.time,bodies:game.aftermath.bodies.filter(value=>visible({x:value.x,y:value.y})).map(value=>pick(value,allied(value)?OWN_BODY:BODY))},
     territory:{owners:encodeRuns(owners),captures},
     fog:fog?{visible:encodeRuns(data.current),explored:encodeRuns(data.explored)}:null,
     stats:{battles:units.filter(value=>value.attackAnim>.7).length},nextFlagWaveAt:game.nextFlagWaveAt,flagWave:game.flagWave

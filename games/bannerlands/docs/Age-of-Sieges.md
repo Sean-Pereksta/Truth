@@ -1,14 +1,47 @@
 # The Age of Sieges
 
-This branch updates the existing solo campaign and host simulation. It targets game version `0.4.0-age-of-sieges.3` and asset version `age-of-sieges.3`. Hosts and guests need the same versions. On short landscape displays, **Find selection** now zooms out to leave space for an order. The new roster persists for the life of a match and reconnects to a running host. The game does not provide a campaign save on disk or host migration.
+This branch updates the existing solo campaign and host simulation. It targets game version `0.4.0-age-of-sieges.4` and asset version `age-of-sieges.4`. Hosts and guests need the same versions. On short landscape displays, **Find selection** now zooms out to leave space for an order. The new roster persists for the life of a match and reconnects to a running host. The game does not provide a campaign save on disk or host migration.
+
+## Reading a formation
+
+The house and recruitment menus show the same uniforms worn on the field. Look above the front rank for a regiment’s identifying shape. Cloaks, tabards, shields and saddlecloths carry the player's color. Fur, enamel, feathers and bright metal keep their own colors.
+
+| House | Specialist | Other troops |
+| --- | --- | --- |
+| Stark | Winter Guard wear silver wolf pelts and carry round wolf shields | Winter Pikemen have swept ice crests and pointed shoulder plates |
+| Lannister | Gilded Crossbows wear a wide gold fan | Shield Bearers carry tall lion shields and wear a deep red brush |
+| Targaryen | Dragonfire Acolytes have black and ember wings | A flying dragon casts a moving shadow |
+| Baratheon | Storm Riders have branching antlers and black mounts | Stormbreakers wear black and gold with broad antlers |
+| Tyrell | Thorn Lancers wear sweeping crimson plumes on ivory horses | Thornwall Pikemen have red blooms and green leaf mantles |
+| Martell | Dune Skirmishers wear wound white linen and long scarves | Lance Champions wear a sunburst. Sun Horse Archers trail orange silk |
+| Greyjoy | Ironborn Reavers have dark sea helms with copper horns | Saltwind Axethrowers have curled, pale sea-green horns |
+| Arryn | Vale Sentinels wear tall white pinions | Lance Champions have swept wings on a silver mount |
+| Bolton | Dread Pikes have split black crests and scarlet straps | Trebuchets carry dark house hangings |
+| Frey | Bridge Wardens carry twin-tower shields | Tollhouse Crossbows wear crenellated caps and paired back towers |
+| Mormont | Bear Maulers have a broad brown pelt and ivory claws | Lance Champions wear a crowned bearskin on a chestnut mount |
+| Tully | River Rangers have turquoise wave crests | Sharpshooters have a forked scarlet crest |
+| Reed | Crannog Hunters wear wide straw hats | Crannog Spearhands wear green frog hoods |
+| Hightower | Beacon Engineers have a flaming helm | Trebuchets carry tower hangings |
+| Tarly | Hill Huntsmen wear green caps with a red feather | Horn Hill Halberdiers wear tall orange plumes |
+| Free Folk | Berserkers wear skull masks with flame-colored manes | Giants wear tusked shoulders and topknots |
+
+Ordinary infantry, archers and cavalry each have three variations. Engineers carry rolled canvas on a tool pack. Siege escorts carry chevron shields. The gold elite star sits above a soldier's headgear.
+
+## Recognizing a settlement
+
+The outpost has its own model and house crest. When it becomes a town, the ancestral keep takes the center. Stone sentry towers flank the city. A capital adds paired wings and standards. Look for twin towers at a river crossing, gold-ribbed domes in the south, and snow-covered roofs in the north.
+
+Select a keep, open Fortifications, and choose an item under **All structures**. The thumbnail uses the same house artwork as the battlefield. The timber watchtower, single-roof archer tower and paired turrets of the guard tower distinguish three defensive tiers. Open gates reveal the road. The drawbridge lies flat when open and stands upright when barred.
+
+The shared texture contains 432 crops across 16 houses. Each house has 18 defenses, three additional open gate or bridge states, an outpost, a house, a hall, a forge, a watch post and a beacon. The game draws each crop directly from the texture. Troop positions use the existing walkable deck heights. Missing artwork falls back to the original district painter and house castles.
 
 ## Smooth turns
 
-Troops and heroes now have 32 movement headings, 11.25° apart. All eight march and run phases for the 36 soldier kits share the original ground pivots. The 16 heroes keep their standards and command poses through turns. Combat, reloads and other living actions use a 16-heading grid. Fallen units, dragons and the original artillery sprites retain their eight painted angles. Projected siege trains and crews take the continuous angle.
+Troops and heroes now have 32 movement headings, 11.25° apart. All eight march and run phases for the 40 soldier kits share the original ground pivots. The 16 heroes keep their standards and command poses through turns. Combat, reloads and other living actions use a 16-heading grid. Fallen units, dragons and the original artillery sprites retain their eight painted angles. Projected siege trains and crews take the continuous angle.
 
 Direction changes follow a bounded arc with a gentler finish. A small margin around each direction boundary prevents rapid alternation. Starts and stops filter out single-tick collision corrections, and backpedalling reverses the gait from its current step. The presentation keeps unit positions, orders, hit timing and damage under simulation control. Guests interpolate across the angle seam, preserve the sense of a full reversal and adapt their playback rate gradually to packet timing.
 
-The 104 supplemental WebPs contain 35,392 extra frames (65,603,624 bytes). The renderer requests visible kits as needed and reserves at most 192 MiB for these decoded sources, including pending replacements. Distant formations use smaller copies. The base sheets cover loading, decode failures and exhausted memory budgets. The offline edition includes every source.
+The 112 supplemental WebPs contain 38,016 extra frames (81,719,162 bytes). The renderer requests visible kits as needed and reserves at most 192 MiB for these decoded sources, including pending replacements. Distant formations use smaller copies. The base sheets cover loading, decode failures and exhausted memory budgets. The offline edition includes every source.
 
 ## Playing the expansion
 
@@ -42,7 +75,7 @@ The captures use the game simulation and campaign renderer. The field battle use
 | 2. Controls | Four field orders, long-press options, touch targeting, short-screen camera fitting and saved bindings | Check physical phone ergonomics |
 | 3. Companies | Named rosters, standards, rally points, replacements and recovery | Test a full campaign with frequent roster changes |
 | 4. Formations | Automatic role selection, 15 manual drills, crossing compression and file replacement | Test crowded choke points with multiple opposing armies |
-| 5. Soldier art | 36 kits with 55 poses in eight directions each (15,840 frames). Each of the 27 specialist roles has its own kit | The same role uses its kit across houses with the appropriate colors |
+| 5. Soldier art | 40 kits with 55 poses in eight directions each (17,600 frames), including three different Lance Champions | Check visibility on low-resolution displays |
 | 6. Combat | 16 distinct house heroes with 56 poses in eight directions (7,168 frames), standard transfers, command gestures, strikes, defense and fatigue | Review motion at different screen sizes |
 | 7. Discipline | Morale, stamina, integrity, routing, six experience grades and fresh replacements | Balance prolonged fatigue and promotion rates |
 | 8. Cities | Four stages, house-specific keeps, procedural districts, roads, activity and lighting | Review district placement across unusual terrain |
@@ -112,6 +145,6 @@ BANNERLANDS_MOBILE_CPU=2 BANNERLANDS_MOBILE_AUTO=1 node source/tests/mobile-sieg
 
 To capture a fresh encounter, set `BANNERLANDS_SHOTS` to an existing output directory when running `node source/tests/siege-browser.mjs`. To record a new mix, set `BANNERLANDS_AUDIO_RECORDING` to a WebM path when running `node source/tests/soundscape-browser.mjs`.
 
-Run `bash source/art/bake.sh` followed by `bash source/art/bake-heroes.sh` and `bash source/art/bake-turns.sh` with a C++17 compiler and libwebp.so.7 for the soldier and hero sheets. Run `node source/art/pack-portraits.mjs` with `@napi-rs/canvas` to repack the original PNGs. Use `node source/build-world-art.mjs` for terrain and scenery. Use `python source/build-soundbank.py` with NumPy, SciPy and FFmpeg with Flite and libmp3lame for audio. Generated assets are checked in. Playing the game requires none of the build tools.
+Run `bash source/art/bake.sh` followed by `bash source/art/bake-heroes.sh` and `bash source/art/bake-turns.sh` with a C++17 compiler and libwebp.so.7 for the soldier and hero sheets. Run `bash source/art/bake-crew.sh` to refresh the 176 crew poses. After baking the soldiers, run `node source/art/pack-regiment-portraits.mjs` with `@napi-rs/canvas` to refresh the 34 recruitment poses. Use `node source/art/pack-portraits.mjs` to repack the original PNGs. Use `node source/art/bake-cities.mjs` to rebuild `city-sheets.js` and `assets/world/cities.webp` with the same compiler and libwebp. Use `node source/build-world-art.mjs` for terrain and scenery. Use `python source/build-soundbank.py` with NumPy, SciPy and FFmpeg with Flite and libmp3lame for audio. Generated assets are checked in. Playing the game requires none of the build tools.
 
-The offline build embeds 67 modules and 271 images. The launcher test starts a staged local host, loads three specialist kits, a full hero sheet and all 39 portrait rows, checks the campaign command handlers and guest view, and restarts on the same port. The local staged run used a Linux Node runtime. The Windows workflow checks the packaged host against its pinned runtimes. The Magic pack builder verifies the staged source files and version before indexing a release. Published download hashes must come from the new release packages.
+The offline build embeds the new troop sheets, recruitment poses and siege attendants alongside the existing artwork. The launcher test starts a staged local host, loads three specialist kits, a full hero sheet and all 39 portrait rows, checks the campaign command handlers and guest view, and restarts on the same port. The local staged run used a Linux Node runtime. The Windows workflow checks the packaged host against its pinned runtimes. The Magic pack builder verifies the staged source files and version before indexing a release. Published download hashes must come from the new release packages.

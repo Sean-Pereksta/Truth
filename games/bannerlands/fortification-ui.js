@@ -8,7 +8,7 @@ const element=(parent,tag,id,markup)=>{
  const el=document.createElement(tag);
  el.id=id;el.hidden=true;el.innerHTML=markup;parent.appendChild(el);return el;
 };
-export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,project,selected,buildingAt}){
+export function createFortPanel({field,gameOf,paintFort,ready,toast,reset,redraw,view,project,selected,buildingAt}){
  const sheet=element(field,'section','fortPanel',
   '<header><b id="fortName"></b>'+button('fold','−')+'</header>'+
   '<small id="fortStatus"></small>'+
@@ -20,7 +20,7 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
    button('upgrade','Upgrade defenses')+button('custom','Custom wall')+button('gate','Add gatehouse')+button('tower','Add tower')+
    button('repair','Repair defenses')+button('clear','Clear rubble')+'</div>'+
    '<label>All structures<select id="fortKind">'+options(Object.keys(FORTS))+'</select></label>'+
-   '<small id="fortRole"></small>'+button('place','Place structure')+button('remove','Remove selected section')+
+   '<div class="fortSpec"><canvas id="fortArt" width="112" height="96" aria-hidden="true"></canvas><small id="fortRole"></small></div>'+button('place','Place structure')+button('remove','Remove selected section')+
   '</div>'+
   '<div id="fortDefense"><label id="fortCompanyLabel">Defending company<select id="fortCompany"></select></label><div class="fortGrid">'+
    button('man','Man the walls')+button('close','Close gates')+button('open','Open gates')+
@@ -38,7 +38,16 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
  const drawer=element(document.getElementById('buildingOrders'),'div','fortDrawer',button('show','Fortifications & defense'));
  const $=id=>document.getElementById(id),control=a=>sheet.querySelector('[data-fort="'+a+'"]');
  let current=null,section=null,tab='build',folded=false,plan=null,draft=null,lastGame=null;
- let companyKey=null,pressed=null;
+ let companyKey=null,pressed=null,artKey=null;
+ function showStructure(){
+  if(!current)return;
+  const team=gameOf().teams[current.team],type=$('fortKind').value;
+  const key=team.sigil+'|'+team.color+'|'+type;
+  if(artKey===key)return;
+  status($('fortRole'),FORTS[type].role);
+  paintFort($('fortArt'),type,team);
+  artKey=key;
+ }
  const status=(el,text)=>{if(el.textContent!==text)el.textContent=text;};
  function cancel(){draft=null;plan=null;quote.hidden=true;}
  function send(order){
@@ -101,7 +110,7 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
   status(control('close'),gate?'Close gate':'Close gates');status(control('open'),gate?'Open gate':'Open gates');
   $('fortCastellan').value=keep.castellan||'Manual';
   status($('fortControl'),keep.castellan&&keep.castellan!=='Manual'?'Your orders override the Castellan for 15 seconds.':'Tap a wall with soldiers selected to assign guards. Select a policy for automatic defense.');
-  status($('fortRole'),FORTS[$('fortKind').value].role);
+  if(tab==='build')showStructure();
  }
  function preview(){
   const g=gameOf(),k=current;
@@ -163,7 +172,7 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
   el.addEventListener('pointercancel',()=>{pressed=null;});
   el.addEventListener('click',click);
  }
- $('fortKind').addEventListener('change',()=>status($('fortRole'),FORTS[$('fortKind').value].role));
+ $('fortKind').addEventListener('change',showStructure);
  $('fortCastellan').addEventListener('change',e=>send({keepId:current.id,action:'appoint',preset:e.target.value}));
  return {
   sync,cancel,
