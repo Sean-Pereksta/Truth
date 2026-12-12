@@ -23,7 +23,7 @@ const effects={
 // Priority order, gain and cooldown in milliseconds. The resulting mix is
 // bounded by the density of the soundfield, not the population of the realm.
 const combat={
-  collapse:[.63,750],dragon:[.43,1500],siege:[.53,300],heavy:[.41,220],
+  recall:[.29,3400],collapse:[.63,750],dragon:[.43,1500],siege:[.53,300],heavy:[.41,220],
   block:[.36,190],launch:[.34,440],bolt:[.27,300],volley:[.27,265],steel:[.29,215],
   cry:[.27,5200],hooves:[.32,340],march:[.23,480],mail:[.16,1360],
   wheels:[.22,1120],wing:[.23,1420],cheer:[.31,5400]
@@ -84,6 +84,7 @@ export class BattleAudio {
   resetBattle(){
     this.seen=new WeakSet();this.strikes=new WeakMap();this.last={};
     this.lastMarch=-Infinity;this.lastLandscape=-Infinity;this.heat=0;
+    this.march=0;this.siege=0;this.routeTimes=new Map();
     this.score.step=0;this.score.next=0;
   }
 
@@ -187,7 +188,11 @@ export class BattleAudio {
     if(kind==='click')return this.click('command',0,hz,gain*1.7);
     if(!this.mix.command)return false;
     const result=kind==='victory'||kind==='defeat';
-    if(result)this.quiet(true);
+    if(result){
+      // A full combat pool cannot suppress the final fanfare. Release the
+      // outgoing scene and reserve its slots for the victory or defeat cue.
+      this.quiet(true);this.voices.clear();
+    }
     const signal=signals[kind];
     let played=false;
     if(signal&&(result||now-(this.last.signal??-Infinity)>2.9)){
@@ -256,12 +261,13 @@ export class BattleAudio {
       const pos=locate(b.x,b.y);
       if(!pos)continue;
       if(b.type==='keep'){
-        if(!town||town.level<pos.level)town=pos;
+        const activity=pos.level*(.55+.19*(b.stage||1));
+        if(!town||town.level<activity)town={pan:pos.pan,level:activity};
         if(now>3400&&night<.6)consider('bells',pos);
       }
       if(b.type==='stables'&&now>5300)consider('horse',pos);
-      if((b.type==='workshop'||b.type==='dragonfire_foundry'||b.type==='smithy')&&night<.72)consider('smith',pos);
-      if(b.progress<1)consider('build',pos);
+      if((b.type==='workshop'||b.type==='dragonfire_foundry'||b.type==='smithy'||b.type==='repair_yard')&&night<.72)consider('smith',pos);
+      if(b.progress<1||b.repairing||b.upgrading)consider('build',pos);
       if((b.hp<b.maxHp*.31||b.dragonBurnUntil>g.time)&&(!fire||fire.level<pos.level))fire=pos;
     }
     for(const f of g.fireZones||[]){
@@ -316,6 +322,18 @@ export class BattleAudio {
       const cue=p.type==='arrow'?'volley':p.type==='bolt'?'bolt':'launch';
       consider(cue,locate(p.sx,p.sy));
     }
+    // Only the viewer's companies can sound a retreat. Consume the signal
+    // even off screen so panning back or receiving the next snapshot cannot
+    // replay a failed morale check.
+    const companies=g.teams?.[g.playerTeam??0]?.companies;
+    if(companies?.length)for(const c of companies){
+      if(!c.routing||!Number.isFinite(c.routedAt)||this.routeTimes.get(c.id)===c.routedAt)continue;
+      this.routeTimes.set(c.id,c.routedAt);
+      if(g.time-c.routedAt<.65)consider('recall',locate(c.x,c.y));
+    }
+    if(this.routeTimes.size>64){
+      for(const [id,at] of this.routeTimes)if(g.time-at>1)this.routeTimes.delete(id);
+    }
     if(now-this.lastMarch>=290){
       this.lastMarch=now;
       const center=screenToWorld(view.w/2,view.h/2,view);
@@ -341,6 +359,13 @@ export class BattleAudio {
         else{consider('march',pos);consider('mail',pos);}
       });
     }
+    // Marching companies bring in a distant pulse. A visible siege brings
+    // in the full rhythm section even when its heavy shots are infrequent.
+    const foot=candidates.get('march')?.count||0;
+    const riders=candidates.get('hooves')?.count||0;
+    this.march=Math.max(this.march*.92,.25*clamp((foot+2*riders)/18));
+    this.siege=Math.max(this.siege*.971,candidates.has('collapse')?.9:
+      candidates.has('siege')||candidates.has('launch')?.66:0);
     this.heat=clamp(this.heat*.953+Math.min(.35,contacts*.045));
     if(contacts>=5||contacts>0&&this.heat>.57){
       const front=candidates.get('steel')||candidates.get('heavy')||candidates.get('block')||candidates.get('siege');
@@ -358,6 +383,6 @@ export class BattleAudio {
       const level=point.level*Math.min(1.55,.83+.18*Math.log2(point.count+1));
       if(this.play(kind,point.pan,level))this.last[kind]=now;
     }
-    this.score.schedule(this,this.heat,climate.night);
+    this.score.schedule(this,Math.max(this.heat,this.march,this.siege),climate.night);
   }
 }

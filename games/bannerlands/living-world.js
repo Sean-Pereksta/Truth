@@ -93,6 +93,23 @@ export function addBiomes(surface,g,frames){
   const {ids,materials,bridgeApproaches}=surface;
   const map=g.landscape?.id,seed=g.config?.seed||0,cold=map==='highlands'||map==='mountain-crown';
   const coastal=map==='coast',wet=['riverlands','four-rivers','twin-lakes'].includes(map);
+  // Soft, map-scale washes break up repeated brush marks. Sample the entire
+  // map with a shared origin so differently sized chunk edges line up.
+  if(globalThis.document?.createElement){
+    const wash=surface.light=document.createElement('canvas');
+    wash.width=g.W;wash.height=g.H;
+    const c=wash.getContext('2d'),pixels=c.createImageData(g.W,g.H);
+    for(let i=0;i<ids.length;i++){
+      const {x,y}=g.tiles[i];
+      const v=noise(x*.11,y*.13,seed^81)-.5+.45*(noise(x*.32,y*.25,seed^448)-.5);
+      const light=v>0;
+      pixels.data[i*4]=light?243:22;
+      pixels.data[i*4+1]=light?211:42;
+      pixels.data[i*4+2]=light?126:65;
+      pixels.data[i*4+3]=Math.abs(v)*(light?70:106);
+    }
+    c.putImageData(pixels,0,0);
+  }
   materials.push(...frames.slice(0,5));
   if(roads.has(map)){
     materials[4]=frames[5];surface.cartway=null;
@@ -129,38 +146,42 @@ function cartRoute(g,x,y,axis){
 // a moving camera never scans all tiles for waves, settlements or wildlife.
 export function prepareWorld(g,fields,surface){
   const chunks=new Map(),seed=g.config?.seed||0,map=g.landscape?.id;
-  const anchor=(kind,x,y,tile,variant,scale=1,route=null)=>{
+  const anchor=(kind,x,y,variant,scale=1,route=null)=>{
     const key=(x>>4)+(y>>4)*256;
     if(!chunks.has(key))chunks.set(key,[]);
-    chunks.get(key).push({kind,x:x+.5,y:y+.5,tile,variant,scale,route,phase:hash(x,y,seed+22)*40});
+    const phase=hash(x,y,seed+22)*40;
+    const px=x+.5,py=y+.5;
+    const scatter=kind==='grass'||kind==='wave'?.6:0;
+    chunks.get(key).push({kind,x:px+scatter*(hash(x,y,seed+4)-.5),y:py+scatter*(hash(x,y,seed+5)-.5),variant,scale,route,phase});
   };
   for(let i=0;i<g.tiles.length;i++){
     const tile=g.tiles[i],{x,y,terrain,feature}=tile,r=hash(x,y,seed+97);
     if(feature){
       if(feature==='road'&&r>.989){
         const route=cartRoute(g,x,y,tile.featureAxis);
-        if(route)anchor('merchant',x,y,tile,r>.995?13:12,.33,route);
+        if(route)anchor('merchant',x,y,r>.995?13:12,.33,route);
       }
       continue;
     }
     if(terrain==='water'){
-      const bank=(tileAt(g,x-1,y)?.terrain==='hill'||tileAt(g,x,y-1)?.terrain==='hill');
+      const west=tileAt(g,x-1,y)?.terrain==='hill',north=tileAt(g,x,y-1)?.terrain==='hill';
+      const bank=west||north;
       if(bank&&x>1&&y>1&&x<g.W-2&&y<g.H-2&&r>(map==='coast'?.34:.78)&&
          axes.every(([u,v])=>!tileAt(g,x+u,y+v)?.feature)){
-        anchor('rock',x,y,tile,r>.87?5:4,.59+r*.2);
-      }else if(r>.46)anchor('wave',x,y,tile,0);
+        anchor('rock',x-(west?.34:0),y-(north?.34:0),r>.87?5:4,.59+r*.2);
+      }else if(r>.55)anchor('wave',x,y,0);
       continue;
     }
     if(terrain==='mountain')continue;
     if(terrain==='forest'){
-      if(r>.966)anchor('birds',x,y,tile,0);
+      if(r>.966)anchor('birds',x,y,0);
       continue;
     }
     if(surface?.bridgeApproaches.has(i))continue;
     if(fields?.[i]&1&&fields[i]&8){
       const variant=r<.37?14:r<.68?0:1;
-      anchor('farm',x+1,y+1,tile,variant,variant===14?.67:.61);
-      anchor('fold',x+2,y+1,tile,3,.67);
+      anchor('farm',x+1,y+1,variant,variant===14?.67:.61);
+      anchor('fold',x+2,y+1,3,.67);
       continue;
     }
     if(fields?.[i])continue;
@@ -168,10 +189,10 @@ export function prepareWorld(g,fields,surface){
       const neighbor=tileAt(g,x+u,y+v);
       return neighbor&&neighbor.terrain!=='water'&&!neighbor.feature;
     })){
-      if(terrain==='hill')anchor('ruin',x,y,tile,2,.55);
-      else anchor('farm',x,y,tile,r>.998?0:1,.6);
-    }else if(r<.20&&surface?.ids[i]!==snowfield&&surface?.ids[i]!==beach){
-      anchor('grass',x,y,tile,surface?.ids[i]===marsh?6:7,.24+r*.52);
+      if(terrain==='hill')anchor('ruin',x,y,2,.55);
+      else anchor('farm',x,y,r>.998?0:1,.6);
+    }else if(r<.15&&surface?.ids[i]!==snowfield&&surface?.ids[i]!==beach){
+      anchor('grass',x,y,surface?.ids[i]===marsh||r<.084?6:7,.16+hash(x,y,seed+9)*.24);
     }
   }
   return chunks;
@@ -191,7 +212,7 @@ function farmland(c,atlas,p,X,Y,time,sky,level,visible,alarmed){
   blit(c,atlas,variant,X,Y,96*scale);
   if(variant===14){
     // Windmill axle is fixed on the tower. Only the sails rotate.
-    c.save();c.translate(X,Y-34*scale);c.rotate(time*.72+p.phase);
+    c.save();c.translate(X,Y-34*scale);c.rotate((visible?time*.72:0)+p.phase);
     blit(c,atlas,15,0,27*scale*.78,96*scale*.78);c.restore();
   }else if(visible&&level>0){
     const sx=X+(variant===0?-8:3),sy=Y-(variant===0?23:20);
@@ -252,11 +273,12 @@ export function drawWorldSurface(c,r,g,v,bounds,range,scene,effects){
       if(kind==='wave'){
         if(waveBudget<=0||v.zoom<.52||!visibleAt(g,x,y))continue;
         waveBudget--;
-        const drift=(t*.34)%1,a=.08+.26*Math.sin(drift*Math.PI);
+        const drift=(t*.34)%1,a=.045+.20*Math.sin(drift*Math.PI);
+        const width=2+4*(1+Math.sin(p.phase*4));
         const xx=X+(drift-.5)*19,yy=Y+Math.sin(x+y)*4;
         c.globalAlpha=a;c.strokeStyle='#bcffff';c.lineWidth=.9;
-        c.beginPath();c.moveTo(xx-10,yy);c.quadraticCurveTo(xx-2,yy-2,xx+4,yy);
-        c.moveTo(xx,yy+3);c.lineTo(xx+5,yy+2);c.stroke();c.globalAlpha=1;
+        c.beginPath();c.moveTo(xx-width,yy);c.quadraticCurveTo(xx-2,yy-.95,xx+width*.53,yy-.3);
+        if(width>7){c.moveTo(xx,yy+3);c.lineTo(xx+5,yy+2);}c.stroke();c.globalAlpha=1;
         continue;
       }
       if(kind==='grass'){

@@ -448,7 +448,17 @@ function materialMasks(surface,x0,y0,x1,y1,res){
 // and color through intersections, shallow banks and forest transitions.
 export function bakePaintedGround(ctx,surface,range,overview=false,density=1){
   const {x0,y0,x1,y1}=range,spanX=x1-x0,spanY=y1-y0,scale=overview?9:Math.round(34*density);
-  const out=paintCanvas(spanX*scale,spanY*scale),outCtx=out.getContext('2d');
+  // A single reusable working set per map. The chunk cache owns the final
+  // projected pixels, never these intermediate multi-megabyte paint layers.
+  const buffers=surface.buffers??={};
+  const buffer=(id,w,h)=>{
+    const image=buffers[id]??=paintCanvas(w,h);
+    if(image.width!==w)image.width=w;
+    if(image.height!==h)image.height=h;
+    return image;
+  };
+  const out=buffer('out',spanX*scale,spanY*scale),outCtx=out.getContext('2d');
+  outCtx.clearRect(0,0,out.width,out.height);
   const resolution=overview?3:MASK_RESOLUTION;
   const {uniform,kinds,masks,mw,mh}=materialMasks(surface,x0,y0,x1,y1,resolution);
   function fill(target,kind){
@@ -470,8 +480,8 @@ export function bakePaintedGround(ctx,surface,range,overview=false,density=1){
   }
   fill(outCtx,uniform??PASTURE);
   if(kinds.length){
-    const layer=paintCanvas(out.width,out.height),lc=layer.getContext('2d');
-    const mask=paintCanvas(mw,mh),mc=mask.getContext('2d'),alpha=mc.createImageData(mw,mh);
+    const layer=buffer('layer',out.width,out.height),lc=layer.getContext('2d');
+    const mask=buffer('mask',mw,mh),mc=mask.getContext('2d'),alpha=mc.createImageData(mw,mh);
     for(let k=0;k<kinds.length;k++){
       const coverage=masks[k];let maximum=0,minimum=255;
       for(let i=0;i<coverage.length;i++){const a=coverage[i];alpha.data[4*i+3]=a;maximum=Math.max(maximum,a);minimum=Math.min(minimum,a);}
@@ -483,6 +493,9 @@ export function bakePaintedGround(ctx,surface,range,overview=false,density=1){
       lc.globalCompositeOperation='destination-in';lc.drawImage(mask,-pad,-pad,layer.width+2*pad,layer.height+2*pad);
       lc.globalCompositeOperation='source-over';outCtx.drawImage(layer,0,0);
     }
+  }
+  if(surface.light){
+    outCtx.drawImage(surface.light,x0-1,y0-1,spanX+2,spanY+2,-scale,-scale,(spanX+2)*scale,(spanY+2)*scale);
   }
   ctx.save();ctx.transform(28,14,-28,14,0,0);
   // Fractional overlap covers filtering seams between two independently baked
