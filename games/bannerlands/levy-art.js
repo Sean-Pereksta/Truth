@@ -78,14 +78,14 @@ export function levyPose(u,g,moving,windup=0,phase=u.phase,reduced=false){
 
 // Each page is shared with the older hero/engine palette. Eviction there
 // removes our entries too. Source ImageData is transient, never kept per pose.
-function tint(artist,sheet,idx,color,small,worn){
+function tint(artist,sheet,idx,color,divisor,worn){
   const palette=artist.palette;
   // Close-up versions must replace any earlier upscaled compact crops.
-  const key=((idx*3+worn)*4+Number(small)*2+(sheet.compact?1:0))*16777216+color;
+  const key=((idx*3+worn)*6+(divisor-1)*2+(sheet.compact?1:0))*16777216+color;
   const cached=sheet.cache.get(key);
   if(cached){cached.page.last=++palette.clock;return cached;}
   const f=sheet.frames,k=idx*6,sw=f[k+2],sh=f[k+3];
-  const w=small?Math.ceil(sw/2):sw,h=small?Math.ceil(sh/2):sh;
+  const w=Math.ceil(sw/divisor),h=Math.ceil(sh/divisor);
   const ctx=palette.reader,canvas=palette.scratch;
   if(canvas.width<w)canvas.width=Math.max(w,256);
   if(canvas.height<h)canvas.height=Math.max(h,224);
@@ -190,7 +190,11 @@ export class LevyRenderer{
     const scale=kit==='club0'?.69:mounted?.449:.395;
     const worn=reduced||!u.maxHp||u.hp<=0?0:u.hp<u.maxHp*.28?2:u.hp<u.maxHp*.57?1:0;
     const rgb=parseInt((color||'#aab3ae').slice(1),16);
-    const f=tint(this,sheet,index,rgb,small,worn);
+    // On a distant, reduced-detail battlefield an ordinary soldier occupies
+    // about a third of the source dimensions. Tint only the needed pixels,
+    // retaining the original scale, anchor and every intermediate heading.
+    const divisor=reduced&&renderer.directionalDisplayScale<.9&&scale<.6?3:small?2:1;
+    const f=tint(this,sheet,index,rgb,divisor,worn);
     c.drawImage(f.stage||f.page.canvas,f.stage?0:f.x,f.stage?0:f.y,f.w,f.h,p.x+hitX-f.ax*scale,p.y+hitY-f.ay*scale,f.sw*scale,f.sh*scale);
     if(!reduced&&u.hp>0&&renderer.directionalDisplayScale>=.95){
       if(moving&&u.onWall==null)this.track(renderer,u,g,p,mounted,phase);
