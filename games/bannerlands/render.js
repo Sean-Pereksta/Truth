@@ -4,6 +4,7 @@ import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacing
 import {directionalSheets} from './directional-sheets.js';
 import {DirectionalPalette} from './directional-palette.js';
 import {drawDragonBreath,createScorchBed,createGroundFlameFrame} from './dragon-flame.js';
+import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
 import {queueArtwork} from './asset-loader.js';
 import {BUILD_DEFS,UNIT_DEFS} from './core.js';
 import {corpseOpacity} from './aftermath.js';
@@ -878,6 +879,7 @@ export class Renderer{
   drawFog(c,g){const fog=this.fogPixels(g);if(!fog)return;c.save();c.imageSmoothingEnabled=false;c.transform(HW,HH,-HW,HH,0,0);c.drawImage(fog,0,0);c.restore();}
   rememberedBuilding(c,b,g){
     c.save();c.globalAlpha=.53;c.filter='saturate(.2)';this.building(c,{...b,hit:0},g);c.restore();
+    if(b.fort)return;
     const p=iso(b.x,b.y);c.save();c.textAlign='center';c.font='bold 8px Segoe UI';c.strokeStyle='#132c30';c.lineWidth=3;c.strokeText('LAST SEEN',p.x,p.y+50);c.fillStyle='#bac8c2';c.fillText('LAST SEEN',p.x,p.y+50);c.restore();
   }
   clearBuildingSites(g){
@@ -1223,11 +1225,14 @@ export class Renderer{
     c.fillStyle='#223c3d';c.fillRect(x+w*.3,y-h+9,2.5,7);line(c,x+w*.3,y-h+9,x+w*.3+2,y-h+8,'#b1b49a',.7);
     if(roof){polygon(c,[[x-w-3,y-h-4],[x,y-h-22],[x+w+3,y-h-4],[x,y-h+1]],color);polygon(c,[[x,y-h-22],[x+w+3,y-h-4],[x,y-h+1]],'#263d42');}
   }
+  cityHitbox(b,frame){return cityHitbox(b,frame);}
+  wallLift(g,u){return wallFoot(g,u,{y:0});}
   building(c,b,g){
+    if((this.cityDistricts??=new CityDistricts()).drawStructure(c,this,b,g))return;
     if(b.type==='siege_camp')return drawCamp(c,b,g,iso(b.x,b.y));
     const team=g.teams[b.team];if(!team)return;const keep=b.type==='keep',tower=b.type==='tower',artType=b.restoredCastle&&this.conquestArtReady?'restored_castle':b.type,level=keep||tower?clamp(b.level||1,1,3):1,f=this.getStructureFrame(artType,team.sigil,level);if(!f)return;
     const p=iso(b.x,b.y),color=team.color,sprite=this.structureSprite(artType,color,team.sigil,level),t=g.time,w=f.drawWidth,h=f.drawHeight;
-    const size=keep&&!f.campaign?[0,.85,1,1.16][level]:1;
+    const size=keep&&!f.campaign?[0,.85,1,1.16][level]:b.type==='range'||b.type==='barracks'?.72:1;
     c.save();c.translate(p.x,p.y);c.save();c.scale(size,size);
     const foundation=this.sliceDetails?.foundation;
     if(keep&&foundation&&['riverlands','highlands'].includes(g.landscape?.id)){
@@ -1252,6 +1257,7 @@ export class Renderer{
     }
     if(!b.remembered&&(b.dragonBurnUntil||g.dragonBurns?.size))this.drawBurningVictim(c,g,b,0,12-h*.28,true);
     const health=clamp(b.hp/b.maxHp,0,1);
+    if(health<.78)damagedFacade(c,b,t,w,h,this.lowDetail);
     if(health<.45){for(let k=0;k<(this.lowDetail?1:3);k++){const z=(t*.42+k*.32)%1;c.save();c.globalAlpha*=(1-z)*.32;ellipse(c,Math.sin(t+k)*5,12-h*.55-z*26,2+z*7,3+z*6,'#4b4e49');c.restore();}}
     c.restore();
     if(keep||tower){const bw=keep?52+level*8:66,y=f.campaign?20:level>1?42:24;
@@ -1701,6 +1707,8 @@ export class Renderer{
     for(const {f,p} of combatEffects){
       if(isSiegeEarthImpact(f))drawSiegeEarthImpact(c,f,p,g.tileAt?.(f.x,f.y),lowDetail,true);
     }
+    const cityDistricts=this.cityDistricts??=new CityDistricts();
+    cityDistricts.layout(c,g,scene,bounds,v.zoom,lowDetail,!!ui.buildMode);
     this.heroStandardGround(c,g,ui,v.zoom);
     for(const objective of [...scene.objectives,...scene.castles.filter(site=>site.ruined)]){const p=iso(objective.x,objective.y),radius=(objective.radius||4)*HW*1.5;if(p.x+radius>bounds.left&&p.x-radius<bounds.right&&p.y+radius>bounds.top&&p.y-radius<bounds.bottom)this.objectiveGround(c,objective,g,v.zoom);}
     if(ui.showGrid||ui.buildMode||ui.facingPreview){
@@ -1735,7 +1743,8 @@ export class Renderer{
         }
       }
     }
-    for(const b of scene.buildings){if(b.hp<=0)continue;const p=iso(b.x,b.y);if(p.x>bounds.left&&p.x<bounds.right&&p.y>bounds.top&&p.y<bounds.bottom)items.push({depth:p.y,kind:1,obj:b});}
+    for(const b of scene.buildings){if(b.hp<=0)continue;const p=iso(b.x,b.y);if(p.x>bounds.left&&p.x<bounds.right&&p.y>bounds.top&&p.y<bounds.bottom+(b.type==='keep'?110:0))items.push({depth:p.y,kind:1,obj:b});}
+    for(const plot of cityDistricts.drawList)items.push(plot);
     const poseMix=ui.localPoseMix;
     for(const u of scene.units){if(u.hp<=0)continue;
       let x=u.x,y=u.y;
@@ -1747,7 +1756,9 @@ export class Renderer{
       const p=iso(x,y);
       const pad=u.type==='dragon'?Math.max(110,(u.attackVisual?.distance||0)*40):0;
       if(p.x>bounds.left-pad&&p.x<bounds.right+pad&&p.y>bounds.top-pad&&p.y<bounds.bottom+pad){
-        items.push({depth:p.y,kind:2,obj:u,p,x,y,phase:unitPresentationPhase(g,u,mix)});
+        const unitDepth=p.y+(u.onWall?9:0);
+        if(u.onWall)wallFoot(g,u,p);
+        items.push({depth:unitDepth,kind:2,obj:u,p,x,y,phase:unitPresentationPhase(g,u,mix)});
         visibleTroops.push(u);
         if(layerScenery&&ui.selected?.has(u.id)){
           const column=Math.floor(p.x/48);
@@ -1791,7 +1802,7 @@ export class Renderer{
         c.globalAlpha=overSelection?.42:1;
         c.drawImage(image,-48*s,-100*s,96*s,112*s);c.restore();
       }else c.drawImage(image,p.x-48*s,p.y-100*s,96*s,112*s);
-    }else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
+    }else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
     (this.formationBannerLayer??=new FormationBannerLayer()).draw(c,visibleTroops,g.teams,{source:g,time:g.time,zoom:v.zoom,bounds,selected:ui.selected,lowDetail,visible:u=>!g.config?.fogOfWar||g.isVisibleTo((g.playerTeam??0),u),drawCrest:(ctx,team,x,y,size)=>this.drawHouseCrest(ctx,team,x,y,size)});
     this.projectiles(c,g,bounds);this.effects(c,g,lowDetail,bounds,combatEffects);this.drawFog(c,g);
     this.drawSelectedProduction(c,g,ui,v,bounds);

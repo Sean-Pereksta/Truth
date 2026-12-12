@@ -885,3 +885,39 @@ body.placing #fieldArmyControls,body.forming #fieldArmyControls,body.drawer-open
 #commandPanel .battle-mix input[type=range] { width: 100%; height: 44px; touch-action: pan-y; }
 #commandPanel .battle-mix label.voices { display: flex; gap: 9px; cursor: pointer; }
 #commandPanel .battle-mix input[type=checkbox] { width: 19px; height: 19px; }
+
+
+/* Settlement command, folded while placing works so the center stays clear. */
+#fortPanel, #fortQuick, #fortQuote {
+ position:absolute; top:calc(var(--hud-top) + 58px); left:calc(var(--hud-edge) + env(safe-area-inset-left,0px));
+ z-index:24; width:min(298px,calc(100vw - 24px)); border:1px solid #a99564a6; border-radius:9px;
+ background:linear-gradient(130deg,#213639f7,#101e24fb); color:#eee5cd;
+ box-shadow:0 6px 22px #030b104a; font:12px/1.4 'Segoe UI',Arial,sans-serif;
+ max-height:calc(100dvh - 210px); overflow:auto; overscroll-behavior:contain;
+ scrollbar-width:thin; padding:10px;
+}
+#fortPanel header { display:flex;align-items:center;justify-content:space-between;gap:6px; }
+#fortPanel header b { font:18px Georgia,serif;color:#efd392; }
+#fortPanel.underAttack { border-color:#ec9368; }
+#fortPanel small, #fortQuote small { display:block;color:#c5d4c9;font-size:11px;margin:3px 0 9px; }
+#fortPanel label { display:block;margin:10px 0 6px;color:#cab990; }
+#fortPanel button, #fortQuick button, #fortQuote button, #fortPanel select, #fortDrawer button {
+ font:600 12px/1.2 'Segoe UI',Arial,sans-serif; color:#e0e6d9; min-height:44px; padding:5px;
+ border:1px solid #66735d99; border-radius:5px; background:#ffffff06; width:100%;
+}
+#fortPanel [data-fort="fold"] { width:44px; font-size:19px; }
+#fortPanel select { background:#132427; margin-top:4px; }
+#fortPanel nav, #fortPanel .fortGrid { display:grid;grid-template-columns:1fr 1fr;gap:4px; }
+#fortPanel nav { border-bottom:1px solid #506056;padding-bottom:8px;margin-bottom:8px; }
+#fortPanel [aria-pressed="true"], #fortPanel button:hover, #fortQuick button, #fortDrawer button {
+ background:#cfb4701a; border-color:#d1b36f99;color:#f8d796;
+}
+#fortPanel [data-fort="remove"] { margin-top:6px; color:#ecac8b; }
+#fortQuote { width:min(325px,calc(100vw - 24px)); }
+#fortQuote b { color:#f6d593; }
+#fortQuote div { display:flex;gap:5px; }
+#fortQuote [data-fort="confirm"] { background:#e0c27f;color:#182626; }
+#fortQuick { padding:3px; width:133px; }
+@media(max-height:520px) {
+ #fortPanel, #fortQuote { max-height:calc(100dvh - 125px);width:min(264px,42vw); }
+}

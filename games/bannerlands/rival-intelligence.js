@@ -4,6 +4,17 @@ const clamp=(n,min=0,max=100)=>Math.max(min,Math.min(max,n));
 const distance2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
 const histories=new WeakMap();
 const routeSurveys=new WeakMap();
+const terrainSurveys=new WeakMap();
+function terrainSurvey(game){
+  if(!game.fortObstacles)return game.navigation;
+  // Strategic planning sees the public terrain even when a hidden faction has
+  // shut its gates. Only on contact can the army respond to a real obstruction.
+  if(!terrainSurveys.has(game)){
+    const {W,H,tiles}=game;
+    terrainSurveys.set(game,new game.navigation.constructor({W,H,tiles}));
+  }
+  return terrainSurveys.get(game);
+}
 const confidence=(entity,time,unit=false)=>!entity.remembered?1:Math.exp(-Math.max(0,time-entity.lastSeen)/(unit?45:180));
 
 // Campaign candidates share an origin. One existing terrain field surveys all
@@ -11,7 +22,7 @@ const confidence=(entity,time,unit=false)=>!entity.remembered?1:Math.exp(-Math.m
 // post. Costs are symmetric; reversing its links gives legal outward routes.
 // Both caches contain public static geography only, never hostile state.
 export function campaignRoute(game,from,to,movement='infantry'){
-  const navigation=game.navigation,origin=navigation.nearestPassable(from),goal=navigation.nearestPassable(to),empty={points:[],distance:Infinity,cost:Infinity,reachable:false,crossings:[]};
+  const navigation=terrainSurvey(game),origin=navigation.nearestPassable(from),goal=navigation.nearestPassable(to),empty={points:[],distance:Infinity,cost:Infinity,reachable:false,crossings:[]};
   if(!origin||!goal)return empty;
   const start=navigation.index(origin),target=navigation.index(goal),kind=navigation.kind(movement);
   if(navigation.regions[start]!==navigation.regions[target])return empty;

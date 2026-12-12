@@ -34,6 +34,8 @@ export class LandsNavigation {
   invalidate(){
     this.version++;this.fields.clear();this.routes.clear();this.costs=new Map();
     this.walkable=Uint8Array.from(this.game.tiles,tile=>isPassableTile(tile)?1:0);
+    // No terrain mutations. The same grid drives swept motion and routing.
+    if(this.game.fortObstacles)for(const i of this.game.fortObstacles.keys())this.walkable[i]=0;
     // Static terrain lets an entire swept rectangle be certified in four reads.
     // Near shores and blocked corners we still use the precise swept checks below.
     const stride=this.W+1;this.obstacleStride=stride;this.obstacles=new Uint32Array(stride*(this.H+1));
