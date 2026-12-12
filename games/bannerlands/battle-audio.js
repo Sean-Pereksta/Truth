@@ -1,83 +1,363 @@
 import {worldToScreen,screenToWorld} from './render.js';
+import {worldClimate} from './living-world.js';
+import {readSoundSettings} from './sound-settings.js';
+import {CrownScore} from './battle-score.js';
+import {SOUNDBANK} from './soundbank.js';
 
-const cues={
-  block:{hz:1020,end:280,duration:.085,gain:.019,wave:'triangle'},
-  volley:{hz:2900,end:850,duration:.10,gain:.029,noise:true},
-  hooves:{hz:98,end:47,duration:.19,gain:.042,wave:'triangle'},
-  siege:{hz:270,end:46,duration:.27,gain:.075,noise:true}
+// Bank offsets are seconds, independent of the device's output sample rate.
+const bankFor=new Map();
+for(const [name,bank] of Object.entries(SOUNDBANK))for(const cue of Object.keys(bank.clips)){
+  if(name!=='voice')bankFor.set(cue,name);
+}
+const clamp=n=>Math.max(0,Math.min(1,n));
+const signals={
+  charge:'horn',regroup:'recall',rally:'horn',retreat:'recall',withdraw:'recall',
+  hold:'signal',assault:'horn',bombard:'signal',siegeOrder:'signal',blockade:'signal',
+  victory:'fanfare',defeat:'dirge'
 };
+const effects={
+  blockImpact:'block',hit:'steel',braceImpact:'block',chargeImpact:'heavy',
+  hammerImpact:'heavy',breach:'collapse',collapse:'collapse',wallBreak:'collapse',
+  ramImpact:'heavy',specialHit:'steel'
+};
+// Priority order, gain and cooldown in milliseconds. The resulting mix is
+// bounded by the density of the soundfield, not the population of the realm.
+const combat={
+  collapse:[.63,750],dragon:[.43,1500],siege:[.53,300],heavy:[.41,220],
+  block:[.36,190],launch:[.34,440],bolt:[.27,300],volley:[.27,265],steel:[.29,215],
+  cry:[.27,5200],hooves:[.32,340],march:[.23,480],mail:[.16,1360],
+  wheels:[.22,1120],wing:[.23,1420],cheer:[.31,5400]
+};
+const field={
+  thunder:[.47,5200],bells:[.12,31000],horse:[.14,18600],smith:[.135,7600],
+  build:[.19,2420],birds:[.085,5600]
+};
+function ease(param,value,at,time=.047){
+  if(param.setTargetAtTime)param.setTargetAtTime(value,at,time);
+  else param.value=value;
+}
 
 export class BattleAudio {
-  constructor(context){
-    this.context=context;this.voices=new Set();this.seen=new WeakSet();this.lastHooves=-Infinity;
-    this.master=context.createGain();this.master.connect(context.destination);
-  }
-  mute(muted){this.master.gain.value=muted?0:1;}
-  noiseBuffer(){
-    if(this.noise)return this.noise;
-    const ctx=this.context,buffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.3),ctx.sampleRate);
-    const data=buffer.getChannelData(0);let seed=937;
-    for(let i=0;i<data.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;data[i]=seed/2147483648-1;}
-    return this.noise=buffer;
-  }
-  play(kind,pan=0,level=1,clickHz=240,clickGain=.025){
-    const ctx=this.context,click=kind==='click';
-    // Six simultaneous voices in total. Two remain available for order feedback.
-    if(ctx.state!=='running'||this.master.gain.value===0||this.voices.size>=(click?6:4))return false;
-    const def=click?{hz:clickHz,end:clickHz*.55,duration:.16,gain:clickGain,wave:'sine'}:cues[kind];
-    if(!def)return false;
-    const t=ctx.currentTime,end=t+def.duration,gain=ctx.createGain(),nodes=[gain];
-    let source;
-    if(def.noise){
-      source=ctx.createBufferSource();source.buffer=this.noiseBuffer();
-      const filter=ctx.createBiquadFilter();filter.type=kind==='volley'?'bandpass':'lowpass';
-      filter.frequency.setValueAtTime(def.hz,t);filter.frequency.exponentialRampToValueAtTime(def.end,end);
-      source.connect(filter).connect(gain);nodes.push(filter);
-    }else{
-      source=ctx.createOscillator();source.type=def.wave;
-      source.frequency.setValueAtTime(def.hz,t);source.frequency.exponentialRampToValueAtTime(def.end,end);source.connect(gain);
+  constructor(context,mix=readSoundSettings()){
+    this.context=context;
+    this.master=context.createGain();
+    // Catch the rare instant when a breach, orders and percussion all peak.
+    if(context.createDynamicsCompressor){
+      const limiter=context.createDynamicsCompressor();
+      limiter.threshold.value=-8;limiter.knee.value=7;limiter.ratio.value=12;
+      this.master.connect(limiter).connect(context.destination);
+    }else this.master.connect(context.destination);
+    this.buses={};
+    for(const key of ['music','ambient','combat','command']){
+      const bus=context.createGain();bus.connect(this.master);this.buses[key]=bus;
     }
-    const peak=Math.max(.0002,level*def.gain);
-    gain.gain.setValueAtTime(.0001,t);gain.gain.linearRampToValueAtTime(peak,t+.005);
-    if(kind==='hooves'){gain.gain.exponentialRampToValueAtTime(.0001,t+.061);gain.gain.linearRampToValueAtTime(peak*.65,t+.077);}
-    gain.gain.exponentialRampToValueAtTime(.0001,end);
-    if(ctx.createStereoPanner&&pan!==0){
-      const stereo=ctx.createStereoPanner();stereo.pan.value=pan;gain.connect(stereo).connect(this.master);nodes.push(stereo);
-    }else gain.connect(this.master);
-    this.voices.add(source);
-    source.onended=()=>{this.voices.delete(source);source.disconnect();for(const node of nodes)node.disconnect();};
-    source.start(t);source.stop(end+.005);return true;
+    this.voices=new Set();this.notes=new Set();this.environment=new Set();
+    this.loops=new Map();this.buffers={};this.indices={};
+    this.score=new CrownScore();
+    this.setMix(mix);
+    this.resetBattle();
+    this.ready=this.load();
   }
-  update(g,view,now){
-    if(g.paused||g.winner!=null||this.master.gain.value===0||this.context.state!=='running')return;
-    const candidates=new Map();
-    const consider=(kind,x,y)=>{
-      const pos=worldToScreen(x,y,view),pan=2*pos.x/view.w-1,vertical=2*pos.y/view.h-1;
-      if(Math.abs(pan)>1||Math.abs(vertical)>1||g.config?.fogOfWar&&!g.isVisibleTo(g.playerTeam??0,{x,y}))return;
-      const level=1-Math.min(.84,Math.hypot(pan,vertical)*.58);
-      if(!candidates.has(kind)||candidates.get(kind).level<level)candidates.set(kind,{pan,level});
+
+  async load(){
+    if(!this.context.decodeAudioData)return;
+    // Decode lazily after a gesture, one sprite at a time. At the bank's
+    // native rate the four mono PCM buffers together take about 15 MB.
+    let decoder=this.context;
+    try{decoder=new OfflineAudioContext(1,1,24000);}catch{}
+    for(const name of ['battle','voice','score','field']){
+      try{
+        const encoded=SOUNDBANK[name].data;
+        const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(encoded):
+          Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+        this.buffers[name]=await decoder.decodeAudioData(bytes.buffer);
+      }catch{
+        // A codec failure must never stop the game. Retain tonal feedback.
+      }
+    }
+  }
+
+  detach(){
+    this.quiet(true);this.game=null;this.resetBattle();
+  }
+
+  resetBattle(){
+    this.seen=new WeakSet();this.strikes=new WeakMap();this.last={};
+    this.lastMarch=-Infinity;this.lastLandscape=-Infinity;this.heat=0;
+    this.score.step=0;this.score.next=0;
+  }
+
+  setMix(mix){
+    this.mix={...mix};
+    for(const key of Object.keys(this.buses))ease(this.buses[key].gain,clamp(mix[key]/100),this.context.currentTime);
+    this.mute(mix.muted);
+    if(!mix.voices&&this.orderVoice)this.stop(this.orderVoice);
+  }
+
+  mute(muted){
+    this.muted=!!muted;
+    ease(this.master.gain,muted?0:1,this.context.currentTime,.018);
+    if(muted)this.quiet(true);
+  }
+
+  stop(source){
+    if(source._stopping)return;
+    source._stopping=true;
+    const now=this.context.currentTime;
+    source._gain.gain.cancelScheduledValues?.(now);
+    ease(source._gain.gain,0,now,.012);
+    source.stop(now+.06);
+  }
+
+  quiet(includeOrders=false){
+    for(const pool of [this.voices,this.notes,this.environment]){
+      for(const source of pool)if(includeOrders||source._bus!=='command')this.stop(source);
+    }
+    for(const loop of this.loops.values())this.stop(loop);
+    this.loops.clear();
+  }
+
+  // All one-shots, music notes and ambience use the same reusable buffers.
+  // Six foreground slots (four battle plus two reserved for the player).
+  // Background music and environmental sounds have their own small budgets.
+  sample(cue,bus,{pan=0,level=1,rate=1,at=this.context.currentTime,duration,voice=false,loop=false}={}){
+    if(this.muted||!this.mix[bus]||this.context.state!=='running'||level<=0)return null;
+    const pool=bus==='music'?this.notes:bus==='ambient'?this.environment:this.voices;
+    const cap=bus==='music'?10:bus==='ambient'?4:bus==='combat'?4:6;
+    if(!loop&&pool.size>=cap)return null;
+    const name=voice?'voice':bankFor.get(cue),buffer=this.buffers[name];
+    if(!buffer)return null;
+    const variants=SOUNDBANK[name].clips[cue];
+    const key=voice?'voice-'+cue:cue,index=this.indices[key]??0;
+    this.indices[key]=(index+1)%variants.length;
+    const [offset,len]=variants[index];
+    const source=this.context.createBufferSource();
+    source.buffer=buffer;source.playbackRate.value=rate;
+    const gain=this.connect(source,bus,pan,loop?null:pool);
+    if(loop){
+      source.loop=true;
+      source.loopStart=offset;source.loopEnd=offset+len;
+      gain.setValueAtTime(0,at);ease(gain,level,at,.23);
+      source.start(at,offset);
+    }else{
+      const length=Math.min(len/rate,duration??Infinity);
+      gain.setValueAtTime(level,at);
+      if(duration){
+        gain.setValueAtTime(level,at+length*.78);
+        gain.linearRampToValueAtTime(0,at+length);
+      }
+      source.start(at,offset,len);source.stop(at+length);
+    }
+    return source;
+  }
+
+  connect(source,bus,pan,pool){
+    const ctx=this.context,gain=ctx.createGain(),stereo=ctx.createStereoPanner?.();
+    source._bus=bus;source._gain=gain;source._stereo=stereo;
+    source.connect(gain);
+    if(stereo){
+      stereo.pan.value=pan;gain.connect(stereo).connect(this.buses[bus]);
+    }else gain.connect(this.buses[bus]);
+    pool?.add(source);
+    source.onended=()=>{
+      pool?.delete(source);source.disconnect();gain.disconnect();stereo?.disconnect();
+      if(this.orderVoice===source)this.orderVoice=null;
     };
-    // New transient events are appended in both the local simulation and the
-    // filtered guest snapshot. Old or newly discovered shots never replay.
-    for(let i=g.effects.length-1;i>=Math.max(0,g.effects.length-48);i--){
-      const e=g.effects[i],kind=e.type==='blockImpact'?'block':e.type==='explosion'?'siege':null;
-      if(!kind||e.maxLife-e.life>.2||this.seen.has(e))continue;
-      this.seen.add(e);consider(kind,e.x,e.y);
+    return gain.gain;
+  }
+
+  // Click feedback is available even before asynchronous sample decoding.
+  click(bus,pan,hz,level){
+    const ctx=this.context;
+    if(!this.mix[bus]||this.voices.size>=(bus==='command'?6:4))return false;
+    const source=ctx.createOscillator(),at=ctx.currentTime;
+    const gain=this.connect(source,bus,pan,this.voices);
+    source.type='triangle';
+    source.frequency.setValueAtTime(hz,at);
+    source.frequency.exponentialRampToValueAtTime(hz*.58,at+.09);
+    gain.setValueAtTime(.0001,at);
+    gain.linearRampToValueAtTime(Math.max(.0002,level),at+.005);
+    gain.exponentialRampToValueAtTime(.0001,at+.14);
+    source.start(at);source.stop(at+.15);
+    return true;
+  }
+
+  order(kind,hz,gain){
+    const now=this.context.currentTime;
+    if(kind==='click')return this.click('command',0,hz,gain*1.7);
+    if(!this.mix.command)return false;
+    const result=kind==='victory'||kind==='defeat';
+    if(result)this.quiet(true);
+    const signal=signals[kind];
+    let played=false;
+    if(signal&&(result||now-(this.last.signal??-Infinity)>2.9)){
+      played=!!this.sample(signal,'command',{level:result?.34:.19,pan:-.1});
+      if(played)this.last.signal=now;
+    }
+    if(this.mix.voices&&(result||now-(this.last.spoken??-Infinity)>1.32)){
+      if(this.orderVoice)this.stop(this.orderVoice);
+      this.orderVoice=this.sample(kind,'command',{voice:true,at:now+(played?.2:0),level:.42});
+      if(this.orderVoice){this.last.spoken=now;played=true;}
+    }
+    if(kind==='victory')this.sample('cheer','combat',{level:.3,at:now+.52});
+    return played||this.click('command',0,hz,gain*1.7);
+  }
+
+  play(kind,pan=0,level=1,clickHz=240,clickGain=.025){
+    if(this.context.state!=='running'||this.muted)return false;
+    if(kind==='lay')kind='siegeOrder';
+    if(kind==='click'||Object.hasOwn(SOUNDBANK.voice.clips,kind))return this.order(kind,clickHz,clickGain);
+    const def=combat[kind]||field[kind];
+    if(!def)return false;
+    const bus=field[kind]?'ambient':'combat';
+    if(!this.buffers[bankFor.get(kind)]){
+      return bus==='combat'&&this.click('combat',pan,kind==='block'?930:kind==='volley'?1460:126,level*.04);
+    }
+    return !!this.sample(kind,bus,{pan,level:level*def[0],rate:.91+Math.random()*.18});
+  }
+
+  bed(name,level,pan=0,rate=1){
+    const source=this.loops.get(name);
+    if(level<.005||!this.mix.ambient){
+      if(source){this.stop(source);this.loops.delete(name);}
+    }else if(source){
+      const at=this.context.currentTime;
+      ease(source._gain.gain,level,at,.21);
+      if(source._stereo)ease(source._stereo.pan,pan,at,.19);
+    }else{
+      const active=this.sample(name,'ambient',{loop:true,level,pan,rate});
+      if(active)this.loops.set(name,active);
+    }
+  }
+
+  landscape(g,view,climate,locate,consider,now){
+    const {night,rain,wind,snow}=climate;
+    const hills=['highlands','mountain-crown'].includes(g.landscape?.id);
+    const coast=g.landscape?.id==='coast';
+    const space=1-.58*this.heat;
+    this.bed('wind',(.032+wind*.091+(hills?.045:0)+snow*.021)*space,0,hills?.81:1);
+    this.bed('rain',rain*.18*space);
+    // A constant sample grid avoids walking the map or the tile array.
+    let water,forest,fire,town;
+    for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
+      const p=screenToWorld(view.w*(.5+i*.142),view.h*(.5+j*.142),view);
+      const tile=g.tileAt?.(p.x,p.y);
+      if(!tile||tile.terrain!=='water'&&tile.terrain!=='forest')continue;
+      const pos=locate(p.x,p.y);
+      if(!pos)continue;
+      if(tile.terrain==='water'&&(!water||water.level<pos.level))water=pos;
+      if(tile.terrain==='forest'&&(!forest||forest.level<pos.level))forest=pos;
+    }
+    const level=1-.72*night;
+    if(forest&&rain<.4&&night<.68&&now>2500)consider('birds',forest);
+    this.bed('water',(water?.level||0)*space*(coast?.21:.15),water?.pan,coast?.73:1);
+    for(const b of g.buildings||[]){
+      if(b.hp<=0||b.remembered)continue;
+      const pos=locate(b.x,b.y);
+      if(!pos)continue;
+      if(b.type==='keep'){
+        if(!town||town.level<pos.level)town=pos;
+        if(now>3400&&night<.6)consider('bells',pos);
+      }
+      if(b.type==='stables'&&now>5300)consider('horse',pos);
+      if((b.type==='workshop'||b.type==='dragonfire_foundry'||b.type==='smithy')&&night<.72)consider('smith',pos);
+      if(b.progress<1)consider('build',pos);
+      if((b.hp<b.maxHp*.31||b.dragonBurnUntil>g.time)&&(!fire||fire.level<pos.level))fire=pos;
+    }
+    for(const f of g.fireZones||[]){
+      const pos=locate(f.x,f.y);
+      if(pos&&(!fire||fire.level<pos.level))fire=pos;
+    }
+    this.bed('crowd',(town?.level||0)*.137*level*space,town?.pan);
+    this.bed('fire',(fire?.level||0)*.18,fire?.pan);
+  }
+
+  update(g,view,now){
+    if(g.paused||g.winner!=null||this.muted||this.context.state!=='running'){
+      this.quiet();return;
+    }
+    if(this.game!==g){
+      if(this.game)this.quiet(true);
+      this.game=g;this.resetBattle();
+    }
+    const zoom=.2+.8*clamp(view.zoom),candidates=new Map();
+    const locate=(x,y)=>{
+      if(!Number.isFinite(x)||!Number.isFinite(y))return null;
+      const pos=worldToScreen(x,y,view),pan=2*pos.x/view.w-1,vertical=2*pos.y/view.h-1;
+      // Check just the coordinates. A friendly source or a remembered enemy
+      // building must not reveal a hidden destination with audio or music.
+      if(Math.abs(pan)>1||Math.abs(vertical)>1||g.config?.fogOfWar&&!g.isVisibleTo(g.playerTeam??0,{x,y}))return null;
+      return {pan,level:zoom*(1-Math.min(.86,Math.hypot(pan,vertical)*.6))};
+    };
+    let contacts=0;
+    const consider=(kind,pos)=>{
+      if(!pos)return;
+      const old=candidates.get(kind);
+      if(!old)candidates.set(kind,{...pos,count:1});
+      else{
+        old.count++;
+        if(old.level<pos.level){old.pan=pos.pan;old.level=pos.level;}
+      }
+      if(['block','steel','heavy','volley','bolt','siege','dragon','collapse','launch'].includes(kind))contacts++;
+    };
+    for(let i=g.effects.length-1;i>=Math.max(0,g.effects.length-64);i--){
+      const e=g.effects[i];
+      if(this.seen.has(e)||e.maxLife-e.life>.23)continue;
+      this.seen.add(e);
+      let kind=effects[e.type];
+      if(e.type==='explosion')kind=e.maxLife===1.1&&!e.radius?'collapse':'siege';
+      if(e.type==='capture'&&e.maxLife>1)kind='cheer';
+      if(kind)consider(kind,locate(e.x,e.y));
     }
     for(let i=g.projectiles.length-1;i>=Math.max(0,g.projectiles.length-48);i--){
       const p=g.projectiles[i];
-      if(!['arrow','bolt'].includes(p.type)||p.t>.14||this.seen.has(p))continue;
-      this.seen.add(p);consider('volley',p.sx,p.sy);
+      if(p.t>.17||this.seen.has(p))continue;
+      this.seen.add(p);
+      const cue=p.type==='arrow'?'volley':p.type==='bolt'?'bolt':'launch';
+      consider(cue,locate(p.sx,p.sy));
     }
-    if(now-this.lastHooves>=290){
-      this.lastHooves=now;
+    if(now-this.lastMarch>=290){
+      this.lastMarch=now;
       const center=screenToWorld(view.w/2,view.h/2,view);
       g.hash?.visit(center.x,center.y,6,u=>{
-        if(u.hp>0&&(u.charging||u.momentum>.35))consider('hooves',u.x,u.y);
+        if(u.hp<=0)return;
+        const moving=u.charging||u.momentum>.35||Math.hypot(u.motionVX??u.vx??0,u.motionVY??u.vy??0)>.14;
+        const swing=u.attackVisual;
+        const fresh=swing&&(swing.elapsed??g.time-swing.at)<.3&&this.strikes.get(u)!==swing.at;
+        if(!moving&&!fresh)return;
+        if(fresh)this.strikes.set(u,swing.at);
+        const pos=locate(u.x,u.y);
+        if(!pos)return;
+        const role=g.unitClass?.(u)??u.type;
+        if(fresh){
+          if(swing.action==='dragonBreath')consider('dragon',pos);
+          else if(u.type==='ram'||u.type==='giant')consider('heavy',pos);
+          else if(swing.action!=='fire'&&role!=='siege')consider('steel',pos);
+        }
+        if(!moving)return;
+        if(u.type==='dragon')consider('wing',pos);
+        else if(role==='cavalry'||u.charging||u.momentum>.35)consider('hooves',pos);
+        else if(role==='siege'||['ram','siege_tower','supply_wagon','mantlet'].includes(u.type))consider('wheels',pos);
+        else{consider('march',pos);consider('mail',pos);}
       });
     }
-    for(const kind of ['siege','block','volley','hooves']){
-      const candidate=candidates.get(kind);if(candidate)this.play(kind,candidate.pan,candidate.level);
+    this.heat=clamp(this.heat*.953+Math.min(.35,contacts*.045));
+    if(contacts>=5||contacts>0&&this.heat>.57){
+      const front=candidates.get('steel')||candidates.get('heavy')||candidates.get('block')||candidates.get('siege');
+      if(front)consider('cry',front);
     }
+    const climate=worldClimate(g);
+    if(climate.thunder>.025)consider('thunder',{pan:.43*Math.sin(g.time),level:.9});
+    if(now-this.lastLandscape>=450){
+      this.lastLandscape=now;
+      this.landscape(g,view,climate,locate,consider,now);
+    }
+    for(const group of [combat,field])for(const kind of Object.keys(group)){
+      const point=candidates.get(kind);
+      if(!point||now-(this.last[kind]??-Infinity)<group[kind][1])continue;
+      const level=point.level*Math.min(1.55,.83+.18*Math.log2(point.count+1));
+      if(this.play(kind,point.pan,level))this.last[kind]=now;
+    }
+    this.score.schedule(this,this.heat,climate.night);
   }
 }

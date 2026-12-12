@@ -119,7 +119,15 @@
   <div class="terrain-readout" id="terrainReadout">Hover ground to inspect its terrain</div><div class="camera-controls"><button id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button><span id="zoomLabel">100%</span><button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button><span class="vertical-sep"></span><button id="fitButton" title="See the whole realm · Tab" aria-label="Fit whole map"><svg><use href="#i-eye"/></svg></button><button id="homeButton" title="Your keep · Home" aria-label="Go to your keep"><svg><use href="#i-castle"/></svg></button><button id="gridButton" class="active" title="Toggle grid · G" aria-label="Toggle grid">▦</button></div>
 
   </div>
-  <div data-hud-pane="settings" class="hud-settings" hidden><div class="section-label">GAME CONTROLS <span id="clock">00:00</span></div><div class="settings-actions"><button id="mobilePause">Pause / Resume</button><label class="setting-control">Game speed <button id="speedButton" title="Change game speed" aria-label="Change game speed">1×</button></label><label class="setting-control">Sound <button id="soundButton" title="Toggle sound" aria-label="Toggle sound">♫</button></label><button id="helpButton" title="Controls and rules" aria-label="Controls and rules">Controls &amp; rules</button><button id="fullscreenButton" title="Fullscreen" aria-label="Fullscreen">Fullscreen ⛶</button></div><p class="panel-note">Pause and issue orders at any time. Open Menu to resume or start a campaign.</p><button id="settingsMenuButton">Campaign menu</button></div>
+  <div data-hud-pane="settings" class="hud-settings" hidden><div class="section-label">GAME CONTROLS <span id="clock">00:00</span></div><div class="settings-actions"><button id="mobilePause">Pause / Resume</button><label class="setting-control">Game speed <button id="speedButton" title="Change game speed" aria-label="Change game speed">1×</button></label><label class="setting-control">Sound <button id="soundButton" title="Toggle sound" aria-label="Toggle sound">♫</button></label><button id="helpButton" title="Controls and rules" aria-label="Controls and rules">Controls &amp; rules</button><button id="fullscreenButton" title="Fullscreen" aria-label="Fullscreen">Fullscreen ⛶</button></div>
+<fieldset class="battle-mix"><legend>Sound mix</legend>
+<label>Music<input aria-label="Music volume" type="range" min="0" max="100" step="1" data-audio-bus="music"><output></output></label>
+<label>Combat<input aria-label="Combat volume" type="range" min="0" max="100" step="1" data-audio-bus="combat"><output></output></label>
+<label>Ambience<input aria-label="Ambience volume" type="range" min="0" max="100" step="1" data-audio-bus="ambient"><output></output></label>
+<label>Orders &amp; UI<input aria-label="Orders &amp; UI volume" type="range" min="0" max="100" step="1" data-audio-bus="command"><output></output></label>
+<label class="voices"><input type="checkbox" id="commandVoices"> Spoken orders</label>
+</fieldset>
+<p class="panel-note">Pause and issue orders at any time. Open Menu to resume or start a campaign.</p><button id="settingsMenuButton">Campaign menu</button></div>
   </div>
  </aside>
  <div id="touchControls"><button id="touchModeButton" aria-pressed="false" title="Switch between dragging the map and box-selecting soldiers">Drag: Pan</button></div>
