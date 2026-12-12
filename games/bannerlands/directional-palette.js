@@ -6,6 +6,7 @@ export class DirectionalPalette {
   constructor(){
     this.sources=new WeakMap();
     this.pages=[];
+    this.bins=[];
     this.clock=0;
     this.scratch=document.createElement('canvas');
     this.reader=this.scratch.getContext('2d',{willReadFrequently:true});
@@ -43,11 +44,15 @@ export class DirectionalPalette {
     cell.pixels=pixels;cell.mask=mask;return cell;
   }
   allocate(width,height){
-    let page=this.pages.at(-1);
+    // A tall mounted pose leaves dead space over a whole row of foot
+    // troops. Give similar heights their own shelves in the same 16 pages.
+    const bin=height<=32?0:height<=48?1:height<=72?2:height<=105?3:4;
+    let page=this.bins[bin];
     if(page&&page.x+width+1>PAGE_SIZE){page.x=1;page.y+=page.line+2;page.line=0;}
     if(!page||page.y+height+1>PAGE_SIZE){
       if(this.pages.length===MAX_PAGES){
         page=this.pages.reduce((oldest,p)=>p.last<oldest.last?p:oldest);
+        if(this.bins[page.bin]===page)this.bins[page.bin]=null;
         this.pages.splice(this.pages.indexOf(page),1);
         for(const [colors,color] of page.entries)colors.delete(color);
         page.ctx.clearRect(0,0,PAGE_SIZE,PAGE_SIZE);
@@ -55,6 +60,7 @@ export class DirectionalPalette {
         const canvas=document.createElement('canvas');canvas.width=canvas.height=PAGE_SIZE;
         page={canvas,ctx:canvas.getContext('2d')};
       }
+      page.bin=bin;this.bins[bin]=page;
       page.x=1;page.y=1;page.line=0;page.entries=[];this.pages.push(page);
     }
     return page;

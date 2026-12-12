@@ -19,10 +19,20 @@ release frame. Windlass and belt strokes follow the completed spanning stage.
 The renderer coalesces visible impacts and draws at most 48 simultaneous bursts
 in High or 24 in low detail. Hoof dust has its own 24- or 10-patch limit.
 
+The impacts sheet packs 23 animations at 16 frames each. They follow the
+simulation clock and use one sprite per visible burst. Catapult and trebuchet
+impacts keep the crater below the ranks and throw terrain-specific debris
+above them. A ford splashes, while a mountain pass throws chips of stone.
+Painted arrows and bolts carry short wakes. Low detail uses a compact
+silhouette for ordinary volleys. Smoke, sparks and dust use the same cap
+at every army size. Rebuild the sheet with node source/build-impacts.mjs
+using @napi-rs/canvas.
+
 Short positional cues accompany visible blocks, volleys, hoofbeats and heavy
-impacts. Their horizontal position and level follow the camera. The six-voice
-mixer reserves two voices for orders. The existing sound control mutes the
-mix. Run node source/tests/battle-audio.mjs to check budget and fog behavior.
+impacts. Their horizontal position and level follow the camera. The mixer reserves two
+of six foreground slots for orders. Fifteen bugle calls have two takes
+each. A changed order fades the previous melody and repeated orders let
+it finish. The Bugle calls switch leaves the rest of the mix intact. Run node source/tests/battle-audio.mjs to check budget and fog behavior.
 
 Reproduce the scene review with node source/tests/battlefield-slice.mjs.
 Set LANDS_CANVAS_MODULE to an installation of @napi-rs/canvas. Set

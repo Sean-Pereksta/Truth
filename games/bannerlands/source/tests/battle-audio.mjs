@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import {BattleAudio} from '../../battle-audio.js';
+import {SOUNDBANK} from '../../soundbank.js';
+import {readSoundSettings} from '../../sound-settings.js';
 
 const param=()=>({value:1,setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}});
-const node=()=>({connect(target){return target;},disconnect(){},start(){},stop(){},gain:param(),frequency:param(),pan:param()});
+const node=()=>({connect(target){return target;},disconnect(){},start(){},stop(){},gain:param(),frequency:param(),pan:param(),playbackRate:param()});
 const context={state:'running',currentTime:0,sampleRate:8000,destination:node(),createGain:node,createOscillator:node,
   createBiquadFilter:node,createBufferSource:node,createStereoPanner:node,
   createBuffer:(_channels,samples)=>({getChannelData:()=>new Float32Array(samples)})};
@@ -68,3 +70,53 @@ const capital=beds.crowd;
 mix.update(world,{...view,zoom:.25},11500);
 assert.ok(beds.crowd<capital*.5);
 console.log('PASS camera attenuation, stage-dependent city sounds, company rout, siege music, collapse, and silent hidden contacts.');
+
+// An older saved mix preserves its levels and opt-out on the first run.
+const storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+try{
+  const saved={voices:false,music:35,command:70,muted:true};
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>JSON.stringify(saved)}});
+  assert.deepEqual(readSoundSettings(),{music:35,combat:80,ambient:62,command:70,muted:true,bugles:false});
+  saved.bugles=true;
+  assert.equal(readSoundSettings().bugles,true);
+}finally{
+  if(storage)Object.defineProperty(globalThis,'localStorage',storage);
+  else delete globalThis.localStorage;
+}
+
+const orders=new BattleAudio(context);
+orders.buffers.bugle={};
+assert.equal('voice' in SOUNDBANK,false);
+for(const kind of ['charge','hold','advance','regroup','move','attack','retreat','rally','siegeOrder','bombard','assault','blockade','withdraw','victory','defeat']){
+  assert.equal(SOUNDBANK.bugle.clips[kind].length,2);
+  assert.ok(orders.play(kind));
+  assert.equal(orders.bugle.buffer,orders.buffers.bugle);
+  assert.equal(orders.bugle._call,kind);
+  orders.bugle.onended();
+}
+for(const kind of ['block','volley','siege','hooves','click','click'])assert.ok(orders.play(kind));
+assert.ok(orders.play('move'));
+assert.ok(orders.play('lay'));
+assert.equal(orders.voices.size,6);
+[...orders.voices].at(-1).onended();
+const first=orders.bugle;
+assert.equal(first._call,'siegeOrder');
+assert.ok(orders.play('lay'));
+assert.ok(!first._stopping);
+for(let i=0;i<40;i++)assert.ok(orders.play(i%2?'withdraw':'attack'));
+assert.equal(orders.voices.size,6);
+assert.ok(first._stopping);
+first.onended();
+assert.equal(orders.bugle._call,'withdraw');
+assert.equal(orders.voices.size,6);
+orders.play('victory');
+assert.equal(orders.bugle._call,'victory');
+orders.play('rally');
+orders.setMix({...orders.mix,bugles:false});
+orders.bugle.onended();
+assert.equal(orders.bugle,null);
+assert.ok(orders.play('move'),'Ordinary click feedback remains available');
+assert.equal(orders.bugle,null);
+orders.mute(true);
+assert.equal(orders.play('move'),false);
+console.log('PASS bugle cues, legacy preferences, rapid orders with a full foreground pool, outcome priority and opt-out.');

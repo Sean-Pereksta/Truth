@@ -10,6 +10,7 @@ import {DirectionalPalette} from './directional-palette.js';
 import {drawDragonBreath,createScorchBed,createGroundFlameFrame} from './dragon-flame.js';
 import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
 import {queueArtwork} from './asset-loader.js';
+import {drawImpact,validImpactSheet} from './battle-effects.js';
 import {citySheets} from './city-sheets.js';
 import {BUILD_DEFS,UNIT_DEFS} from './core.js';
 import {corpseOpacity} from './aftermath.js';
@@ -106,6 +107,62 @@ function compactAtlasFrame(frame,scale){
   const width=Math.max(1,Math.ceil(frame.width*scale)),height=Math.max(1,Math.ceil(frame.height*scale)),image=makeCanvas(width+4,height+4),c=image.getContext('2d');
   c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.drawImage(frame.image,frame.left,frame.top,frame.width,frame.height,2,2,width,height);
   return {image,left:2,top:2,width,height,sourceBounds:{left:frame.left,top:frame.top,right:frame.image.width-frame.left-frame.width,bottom:frame.image.height-frame.top-frame.height,cellWidth:frame.image.width,cellHeight:frame.image.height}};
+}
+
+// Precompose the painted shaft, fletching and wake so an entire volley costs
+// one blit per shot. The anchor remains at the centre of the original sprite.
+function prepareFlightArt(frames){
+  function sprite(kind,size,phase=0){
+    const fire=kind==='firepot',stone=kind==='rock',half=size/2;
+    const behind=fire?35:stone?20:half+18,above=fire?11:stone?9:5;
+    const width=behind+half+1,height=above*2;
+    const image=makeCanvas(width*3,height*3),c=image.getContext('2d');
+    c.scale(3,3);c.translate(behind,above);
+    if(fire){
+      const flicker=Math.sin(phase*TAU),length=21+4*Math.cos(phase*TAU);
+      const glow=c.createRadialGradient(-7,0,0,-7,0,8);
+      glow.addColorStop(0,'#fff6ad');glow.addColorStop(.34,'#ff9e3499');glow.addColorStop(1,'#ec481000');
+      ellipse(c,-7,0,8,8,glow);
+      const plume=c.createLinearGradient(-length,0,-5,0);
+      plume.addColorStop(0,'#69311800');plume.addColorStop(.5,'#ef6b13cc');plume.addColorStop(1,'#ffef92');
+      polygon(c,[[-5,0],[-10,-2.2],[-16,-1+flicker],[-length,-3*flicker],[-14,1+flicker],[-9,2]],plume);
+      polygon(c,[[-4,-1],[-8,-1.3],[-14,flicker],[-8,.3]],'#fff8c4');
+      for(let i=0;i<6;i++){
+        const t=(phase+i/6)%1,x=-8-24*t,y=Math.sin(i*2.4)*7*t;
+        line(c,x,y,x+1.5,y*.84,i%2?'#f7aa49':'#ffe295',1.15-t);
+      }
+      // Keep the painted fuse upstream as the shot follows its arc.
+      c.rotate(-1.25);
+    }else{
+      const wake=c.createLinearGradient(-behind,0,0,0);
+      wake.addColorStop(0,'#f9dfb100');wake.addColorStop(.68,stone?'#fff1c25c':'#fff1c28c');wake.addColorStop(1,'#fff4d326');
+      if(stone){
+        for(const side of [-1,1]){
+          const edge=half*side;
+          polygon(c,[[-behind,edge*.73],[-half,edge],[0,edge*.92],[-half,edge*.84]],wake);
+        }
+      }else{
+        polygon(c,[[-behind,0],[-half-3,-.75],[-half+3,0],[-half-3,.75]],wake);
+        polygon(c,[[-behind+6,-1.1],[-half,-2],[-half+1,-1.35]],wake);
+        line(c,-half+2,0,half-3,0,'#251e17',kind==='bolt'?2.6:2.1);
+      }
+    }
+    const f=frames[kind],h=size*f.height/f.width;
+    c.drawImage(f.image,f.left,f.top,f.width,f.height,-half,-h/2,size,h);
+    if(!stone&&!fire){
+      line(c,-half+3,-.45,half-4,-.45,'#ffe3b6c9',.78);
+      line(c,half-3,-1.25,half,0,'#e5f0f1',.9);
+    }
+    return {image,x:-behind,y:-above,width,height};
+  }
+  const shadow=makeCanvas(48,24),c=shadow.getContext('2d');
+  c.scale(2,1);
+  const shade=c.createRadialGradient(12,12,2,12,12,12);
+  shade.addColorStop(0,'#19150999');shade.addColorStop(1,'#19150900');
+  c.fillStyle=shade;c.fillRect(0,0,24,24);
+  return {arrow:sprite('arrow',22),bolt:sprite('bolt',16),heavy:sprite('bolt',26),
+    rock:sprite('rock',10),boulder:sprite('rock',15),shadow,
+    firepot:Array.from({length:8},(_,i)=>sprite('firepot',9,i/8))};
 }
 
 export class Renderer{
@@ -309,6 +366,17 @@ export class Renderer{
     const source=typeof image.src==='string'?(image.src.startsWith('data:')?'embedded PNG atlas':image.src):'troops-atlas.png';
     this.troopAtlasInfo={source,width,height,columns:8,rows:5,frames:40,format:'RGBA',walkColumns:[0,1,2,3],attackColumns:[4,5,6,7],classes:types};
     this.rasterSpritesReady=true;this.assetError=null;return this.troopAtlasInfo;
+  }
+  loadBattleEffects(src){
+    return new Promise(resolve=>{
+      const image=new Image();
+      image.onload=()=>{
+        this.impactAtlas=validImpactSheet(image)?image:null;
+        resolve(!!this.impactAtlas);
+      };
+      image.onerror=()=>{this.impactAtlas=null;resolve(false);};
+      queueArtwork(image,src);
+    });
   }
   loadCityArt(src){
     const district=this.cityDistricts??=new CityDistricts();
@@ -741,6 +809,7 @@ export class Renderer{
       frames[kind]=compactAtlasFrame(cell,Math.min(1,96/Math.max(cell.width,cell.height)));
     }
     this.projectileFrames=frames;
+    this.flightArt=prepareFlightArt(frames);
   }
   battlefieldTile(g,t){
     const river=g.landscape?.id==='riverlands';if(!river&&g.landscape?.id!=='highlands')return null;
@@ -1657,22 +1726,36 @@ export class Renderer{
     c.restore();
   }
   projectiles(c,g,bounds){
+    const art=this.flightArt;
     for(const b of g.projectiles||[]){
       const p=iso(b.x,b.y);
-      if(bounds&&(p.x<bounds.left-16||p.x>bounds.right+16||p.y<bounds.top-16||p.y>bounds.bottom+120))continue;
+      if(bounds&&(p.x<bounds.left-36||p.x>bounds.right+36||p.y<bounds.top-36||p.y>bounds.bottom+145))continue;
       if(g.config?.fogOfWar&&!g.isVisibleTo((g.playerTeam??0),{x:b.x,y:b.y}))continue;
       const kind=projectileKind(b),{height,angle}=projectileDrawPose(b,kind);
+      const heavy=b.sourceType==='beacon_engineer',boulder=b.sourceType==='trebuchet';
+      const compact=this.lowDetail&&!heavy&&(kind==='arrow'||kind==='bolt');
+      const flight=compact?null:kind==='firepot'?art?.firepot[Math.floor((g.time??0)*24)%8]:
+        heavy?art?.heavy:boulder?art?.boulder:art?.[kind];
+      if(art&&kind==='rock'){
+        const lift=clamp(height/120,0,1),radius=(boulder?10:7)*(1+.45*lift);
+        const alpha=c.globalAlpha;
+        c.globalAlpha=alpha*(.9-.58*lift);
+        c.drawImage(art.shadow,p.x-radius,p.y-radius*.5,radius*2,radius);
+        c.globalAlpha=alpha;
+      }
       c.save();c.translate(p.x,p.y-height);c.rotate(angle);
-      if(kind==='arrow'||kind==='bolt'){
-        const bolt=kind==='bolt',half=b.sourceType==='beacon_engineer'?13:bolt?7:10;
-        line(c,-half,0,half,0,'#271f19',bolt?2.5:2);
-        line(c,-half,0,half-3,0,bolt?'#d4b980':'#eed2a0',1);
-        if(!this.lowDetail){
-          c.beginPath();c.moveTo(-half-1,-2.4);c.lineTo(-half+4,-.65);c.lineTo(-half+4,.65);c.lineTo(-half-1,2.4);c.closePath();
-          c.fillStyle=bolt?'#996357':'#e8ddbb';c.fill();
-        }
-        c.beginPath();c.moveTo(half-4,-2.3);c.lineTo(half+1,0);c.lineTo(half-4,2.3);c.closePath();
-        c.fillStyle=bolt?'#9daaaf':'#d1d9d6';c.fill();
+      if(flight){
+        c.drawImage(flight.image,flight.x,flight.y,flight.width,flight.height);
+      }else if(kind==='arrow'||kind==='bolt'){
+        // A single glint, tip and feather silhouette avoids filtering hundreds
+        // of tiny rotating textures on software and mobile canvas renderers.
+        const bolt=kind==='bolt',h=heavy?13:bolt?7:10;
+        c.fillStyle='#281e1a';c.fillRect(-h,-1,h*2,2);
+        c.fillStyle=bolt?'#d4ad7d':'#f4e3bc';
+        c.beginPath();c.moveTo(h-3,-2);c.lineTo(h+1,0);c.lineTo(h-3,2);
+        c.lineTo(h-3,-.2);c.lineTo(-h+3,-.2);c.lineTo(-h-1,2.1);
+        c.lineTo(-h,0);c.lineTo(-h-1,-2.1);c.lineTo(-h+3,-1);
+        c.lineTo(h-3,-1);c.closePath();c.fill();
       }else{
         const sprite=this.projectileFrames?.[kind];
         const width=kind==='rock'?(b.sourceType==='trebuchet'?15:10):kind==='javelin'?20:kind==='axe'?12:9;
@@ -1739,6 +1822,7 @@ export class Renderer{
   effects(c,g,lowDetail=false,bounds,effects=visibleCombatEffects(g,bounds,lowDetail)){
     for(const {f,p} of effects){
       if(f.type==='timberFall'){drawTimberFall(c,p,f);continue;}
+      if(this.impactAtlas&&drawImpact(c,this.impactAtlas,f,p,isSiegeEarthImpact(f)?g.tileAt?.(f.x,f.y):null))continue;
       if(isSiegeEarthImpact(f)){
         drawSiegeEarthImpact(c,f,p,g.tileAt?.(f.x,f.y),lowDetail,false);
         continue;

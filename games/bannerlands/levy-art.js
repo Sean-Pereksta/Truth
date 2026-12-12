@@ -221,7 +221,9 @@ export class LevyRenderer{
       if(f.sheet.cache.get(f.key)===f){
         f.page.ctx.putImageData(f.pixels,f.x,f.y);
       }
-      if(this.pool.length<96)this.pool.push(f.stage);
+      // Reserve additional small staging surfaces for massed formations.
+      // Larger close-up poses retain the previous limit.
+      if(this.pool.length<96||(this.pool.length<224&&f.stage.width*f.stage.height<=4096))this.pool.push(f.stage);
       f.stage=null;f.pixels=null;
     }
     this.pending.length=0;
