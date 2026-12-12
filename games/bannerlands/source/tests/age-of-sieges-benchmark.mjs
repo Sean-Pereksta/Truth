@@ -1,5 +1,5 @@
 // Reproducible, bounded simulation-only workloads. Run with
-// node source/tests/age-of-sieges-benchmark.mjs [infantry|mixed|cavalry|sieges|bridge|campaign]
+// node source/tests/age-of-sieges-benchmark.mjs [infantry|mixed|cavalry|sieges|bridge|campaign|endurance]
 // No rendering, network transport or frame throttling is included.
 import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
@@ -178,12 +178,19 @@ function bridge(){
   for(const f of fronts)assert.ok(f.min<f.width&&f.expanded&&f.crossed===80,'Bridge compression and reformation: '+JSON.stringify(fronts));
   return {kind:'bridge',...timing,fronts};
 }
-function campaign(){
+function campaign(seconds=120){
   const g=new Game({seed,scale:'standard',landscape:'crownlands',enemies:3,humanTeams:[],difficulty:'veteran'});
   assert.ok(g.teams.every(s=>!g.isHuman(s.id)));
   const initial=g.buildings.length,initialTerritory=g.teams.map(s=>s.tiles);
   let peakUnits=0,peakStructures=0,peakDefenses=0;
-  const timing=simulate(g,120,()=>{
+  let siegeSamples=0,peakBreaches=0,sampledUnits=0;
+  const timing=simulate(g,seconds,tick=>{
+    if(tick%30===0){
+      const keeps=g.buildings.filter(b=>b.type==='keep');
+      if(keeps.some(k=>k.siegeStage))siegeSamples++;
+      peakBreaches=Math.max(peakBreaches,keeps.reduce((n,k)=>n+(k.breaches?.length||0),0));
+      sampledUnits=Math.max(sampledUnits,g.units.length);
+    }
     peakUnits=Math.max(peakUnits,g.units.length);
     peakStructures=Math.max(peakStructures,g.buildings.length);
     peakDefenses=Math.max(peakDefenses,g.buildings.filter(b=>b.fort).length);
@@ -194,11 +201,13 @@ function campaign(){
   assert.ok(peakDefenses>0,'Rivals budget for fortifications during their opening');
   assert.ok(g.teams.every((s,i)=>s.tiles>initialTerritory[i]),'All houses expand their territory');
   assert.ok(castellans>=g.teams.length,'Rivals appoint autonomous defenders');
-  return {kind:'campaign',...timing,peakUnits,initial,peakStructures,peakDefenses,castellans,attacks:g.stats.battles};
+  if(seconds>=300)assert.ok(siegeSamples>0&&peakBreaches>0,'Rivals launched a siege and opened a breach');
+  return {kind:seconds>=300?'endurance':'campaign',...timing,peakUnits,sampledUnits,siegeSamples,peakBreaches,initial,peakStructures,peakDefenses,castellans,attacks:g.stats.battles};
 }
 
 const cases={infantry:()=>field('infantry',100),mixed:()=>field('mixed',500),cavalry:()=>field('cavalry',100),sieges,bridge,campaign};
 const requested=process.argv.slice(2);
+if(requested.includes('endurance'))cases.endurance=()=>campaign(300);
 console.log(JSON.stringify({runtime:process.version,seed,simulationHz:30,includesColdTicks:true,rendering:false}));
 for(const id of requested.length?requested:Object.keys(cases)){
   assert.ok(Object.hasOwn(cases,id),'Unknown benchmark case');
