@@ -14,6 +14,28 @@
     "sha256": "6c89954697d148917e3192e412cd7b50fbc993ef0d30e36e4f47bb6ad71fead3",
     "bytes": 43852
   },
+  "procedural": [
+    {
+      "file": "hearthmouse-character-sculpt.mjs",
+      "sha256": "0b87c3f1cb5fce5a34b3ad330d8791dfb56f0a78f698dbd6cd47f734674f75fe",
+      "bytes": 21747
+    },
+    {
+      "file": "hearthmouse-furnishings.mjs",
+      "sha256": "d12fd5e42b190dafe52380cf97ab9c9d673f8b05c600cae6b2585e97aeed941a",
+      "bytes": 19185
+    },
+    {
+      "file": "hearthmouse-planting.mjs",
+      "sha256": "c39ddb801967a2b79cf112e80962728d03acea78c3cebfa526dc80f96c4f1abd",
+      "bytes": 4835
+    },
+    {
+      "file": "hearthmouse-house-finishes.mjs",
+      "sha256": "3bb0f970a485421ff7d64fbbd5d5c2d564a6e14fa7cf5977be5cc4df264e1943",
+      "bytes": 9632
+    }
+  ],
   "models": {
     "living": {
       "name": "Mulberry tufted ottoman",

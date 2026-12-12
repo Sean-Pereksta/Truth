@@ -91,11 +91,18 @@ function glb(name, {positions,normals,colors,indices}) {
 
 const file = 'hearthmouse-giant-models.mjs';
 const bytes = readFileSync(join(root,file));
+// The animated parts and room-sized batches consume the engine's Three.js
+// primitives. Keep them as generator source, alongside the exportable props.
+const art = ['character-sculpt','furnishings','planting','house-finishes'].map(name => {
+  const file = 'hearthmouse-' + name + '.mjs';
+  return {file, data:readFileSync(join(root,file))};
+});
 const sync = process.argv.indexOf('--sync-magic');
 if(sync!==-1) {
   const dir=process.argv[sync+1];
   assert(dir && !dir.startsWith('--'),'Pass the path to Magic/game/hearthmouse after --sync-magic');
   output(join(dir,file),bytes);
+  for (const part of art) output(join(dir,part.file),part.data);
 }
 
 const manifest = {
@@ -103,6 +110,7 @@ const manifest = {
   version: 1,
   axes: {front:'+Z',up:'+Y',origin:'bottom center',width:1,height:1,depth:1},
   runtime: {file,sha256:hash(bytes),bytes:bytes.length},
+  procedural: art.map(({file,data}) => ({file,sha256:hash(data),bytes:data.length})),
   models: {},
 };
 for (const [id,name] of Object.entries(giantDesigns)) {
