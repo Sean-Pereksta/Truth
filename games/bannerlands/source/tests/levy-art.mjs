@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {levySheets} from '../../levy-sheets.js';
-import {levyKit,levyPose} from '../../levy-art.js';
-import {directionalSheets} from '../../directional-sheets.js';
+import {levyKit,levyPose,LevyRenderer,tintLevyPixels} from '../../levy-art.js';
+import {HOUSES} from '../../core.js';
+import {regimentsForHouse} from '../../regiments.js';
+import {regimentPortraits} from '../../regiment-portraits.js';
 for(const [id,s] of Object.entries(levySheets)){
   const bytes=fs.readFileSync(new URL('../../'+s.src,import.meta.url));
   assert.equal(bytes.toString('ascii',12,16),'VP8X');
@@ -15,30 +17,50 @@ for(const [id,s] of Object.entries(levySheets)){
     assert.ok(Number.isInteger(ax)&&Number.isInteger(ay));
   }
 }
-// All houses use the same kit for a given troop type. Different types
-// must not point to identical sheets or recolors of the same poses.
-const owners=new Map(), silhouettes=new Map();
-for(const id of Object.keys(directionalSheets)){
-  if(/^(hero-|siege|dragon$|beacon_engineer|trebuchet)/.test(id))continue;
-  const type=id.split('-')[0];
-  for(let i=0;i<3;i++){
-    const kit=levyKit({type,id:i}),sheet=levySheets[kit];
-    assert.ok(sheet,type);
-    if(owners.has(kit)){
-      assert.equal(owners.get(kit),type,'Two unit types share '+kit);
-      continue;
-    }
-    owners.set(kit,type);
-    // The baker derives the bounds from the projected body geometry.
-    // Discard the packing coordinates before comparing complete pose sets.
-    const bounds=sheet.frames.filter((_,j)=>j%6>=2).join(',');
-    // Identical extents are expected for coat variants of a single breed.
-    const previous=silhouettes.get(bounds);
-    if(previous)assert.equal(owners.get(previous),type,kit+' duplicates '+previous);
-    silhouettes.set(bounds,kit);
+// Walk the actual recruitment lists. A shared troop can have house variants,
+// but two types or champion houses must never collapse to the same rig.
+const owners=new Map(),silhouettes=new Set(),portraits=new Set();
+function checkKit(type,id=0,sigil){
+  const owner=type==='lance_champion'?type+'-'+sigil:type;
+  const kit=levyKit({type,id},sigil),sheet=levySheets[kit];
+  assert.ok(sheet,owner);
+  assert.equal(levyKit({type,id,sigil,hp:0}),kit,'fallen '+owner);
+  assert.ok(!owners.has(kit),owner+' shared by '+owners.get(kit));
+  owners.set(kit,owner);
+  const bounds=sheet.frames.filter((_,j)=>j%6>=2).join(',');
+  assert.ok(!silhouettes.has(bounds),'duplicate geometry '+kit);
+  silhouettes.add(bounds);
+  if(!id)portraits.add(kit);
+}
+for(const {sigil,specialist} of HOUSES){
+  for(const type of [specialist,...regimentsForHouse(sigil)]){
+    if(!['dragon','trebuchet','beacon_engineer'].includes(type))checkKit(type,0,sigil);
   }
 }
+for(const type of ['infantry','cavalry','archer'])for(let id=0;id<3;id++)checkKit(type,id);
+checkKit('engineers');checkKit('siege_escort');
 assert.equal(owners.size,Object.keys(levySheets).length,'Every baked kit has an in-game owner');
+const {size,columns,rows,slots}=regimentPortraits;
+assert.deepEqual(new Set(Object.keys(slots)),portraits);
+assert.deepEqual(Object.values(slots).sort((a,b)=>a-b),Array.from({length:portraits.size},(_,i)=>i));
+const bytes=fs.readFileSync(new URL('../../assets/portraits/regiments.webp',import.meta.url));
+assert.equal(bytes.readUIntLE(24,3)+1,size*columns);
+assert.equal(bytes.readUIntLE(27,3)+1,size*rows);
+const crew=fs.readFileSync(new URL('../../assets/portraits/train-crew.webp',import.meta.url));
+assert.equal(crew.readUIntLE(24,3)+1,64*11);
+assert.equal(crew.readUIntLE(27,3)+1,80*16);
+const champions=['bear','falcon','sun'].map(sigil=>({sigil}));
+const sheets=new LevyRenderer(async src=>{
+  const {w:width,h:height}=Object.values(levySheets).find(row=>row.src===src);
+  return {width,height};
+});
+await sheets.prime(champions.map((_,team)=>({type:'lance_champion',team})),champions);
+assert.equal(sheets.sheets.size,3);
+for(const {sigil} of champions)assert.ok(sheets.sheets.get(levyKit({type:'lance_champion'},sigil))?.img);
+const pigment=new Uint8ClampedArray([21,69,182,255, 255,207,120,255, 52,200,177,255, 12,45,172,0]);
+tintLevyPixels(pigment,4,1,0xd6286c);
+assert.deepEqual([...pigment],[214,40,108,255, 255,207,120,255, 52,200,177,255, 12,45,172,0]);
+assert.equal(levyPose({type:'engineers',hp:50,workingUntil:1},{time:.25},false),33);
 for(const type of ['infantry','cavalry','archer']){
   const styles=new Set(),attacks=new Set(),deaths=new Set();
   for(let id=0;id<3;id++){

@@ -14,7 +14,9 @@ import {createFortPanel} from './fortification-ui.js';
 import {FORMATION_PRESETS,formationSettings,formationPreview,formationRole,placeFormation,formationStatus,drawFormationGround} from './formation-placement.js';
 import {HERO_PROFILES,heroProfile} from './heroes.js';
 import {setupMultiplayer} from './multiplayer/menu.js';
-import {lastArtworkFailure} from './asset-loader.js';
+import {lastArtworkFailure,queueArtwork} from './asset-loader.js';
+import {levyKit,tintLevyPixels} from './levy-art.js';
+import {regimentPortraits} from './regiment-portraits.js';
 import {HOST_CONNECTION_MESSAGE} from './multiplayer/lobby-ui.js';
 import {createTroopSelectionFilter,troopFilterShortcut} from './troop-selection.js';
 
@@ -31,7 +33,7 @@ let standardTapBlock=null;
 const troopFilter=createTroopSelectionFilter();
 const updateSiegeOrders=siegePanel(()=>game,()=>selected(),BUILD_DEFS,tone,toast);
 const isLivingSelectedUnit=id=>{const u=game.byId.get(id);return !!(u&&u.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type]);};
-let online=null,artworkReady=false;
+let online=null,artworkReady=false,regimentAtlas=null;
 const audioMix=readSoundSettings();
 let audio=null,sound=!audioMix.muted,lastSfx=0,lastBattle=0,tab='army';
 const icons={infantry:'shield',archer:'bow',cavalry:'horse',siege:'siege',barracks:'shield',range:'bow',stables:'horse',tower:'castle',workshop:'siege',weapons:'swords',armor:'shield',economy:'coin'};
@@ -192,8 +194,28 @@ function paintStructurePortrait(canvas,type,house){
   ctx.clearRect(0,0,96,96);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
   ctx.drawImage(sprite,(70-frame.drawWidth/2)*2,(146-frame.drawHeight)*2,frame.drawWidth*2,frame.drawHeight*2,(96-w)/2,(96-h)/2,w,h);
 }
+function loadRegimentPortraits(){
+ // Optional. Keep the existing portraits during loading or if the atlas is missing.
+ const image=new Image(),{size,columns,rows}=regimentPortraits;
+ image.onload=()=>{
+  if(image.width!==size*columns||image.height!==size*rows)return;
+  regimentAtlas=image;
+  if(artworkReady){paintBuildingIcons();paintHousePreview();}
+ };
+ queueArtwork(image,'assets/portraits/regiments.webp');
+}
 function paintTroopPortrait(canvas,type,house){
- if(UNIT_DEFS[type]?.regiment){renderer.drawTroopPortrait(canvas,type,house);return;}
+ const {size,columns,slots}=regimentPortraits,slot=slots[levyKit({type},house.sigil)];
+ if(regimentAtlas&&slot!==undefined){
+  const ctx=canvas.getContext('2d',{willReadFrequently:true}),w=canvas.width,h=canvas.height;
+  ctx.clearRect(0,0,w,h);
+  ctx.drawImage(regimentAtlas,slot%columns*size,Math.floor(slot/columns)*size,size,size,0,0,w,h);
+  const pixels=ctx.getImageData(0,0,w,h);
+  tintLevyPixels(pixels.data,w,h,parseInt(house.color.slice(1),16));
+  ctx.putImageData(pixels,0,0);
+  return;
+ }
+ if(UNIT_DEFS[type]?.regiment||UNIT_DEFS[type]?.train){renderer.drawTroopPortrait(canvas,type,house);return;}
  const row=renderer.getTroopFrame(type,house.sigil),frame=row?.frames[0];if(!frame)return;
  const ctx=canvas.getContext('2d'),scale=Math.min(88/frame.width,88/frame.height),w=frame.width*scale,h=frame.height*scale;
  ctx.clearRect(0,0,96,96);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(frame.image,frame.left,frame.top,frame.width,frame.height,(96-w)/2,(96-h)/2,w,h);
@@ -1097,4 +1119,5 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
   }).catch(()=>{});
  }else navigator.serviceWorker.register(script,{type:'module'}).catch(()=>{});
 }
+loadRegimentPortraits();
 boot();

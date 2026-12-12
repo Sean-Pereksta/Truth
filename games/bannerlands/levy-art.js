@@ -4,6 +4,7 @@ import {levySheets} from './levy-sheets.js';
 import {turnCell,actionCell} from './turn-art.js';
 
 const sets={
+  engineers:'engineer1', siege_escort:'escort2',
   infantry:['blade0','blade1','blade2'], archer:['bow0','bow1','bow2'], cavalry:['knight0','knight1','knight2'],
   winter_guard:'guard2', gilded_crossbow:'crossbow2', dragonfire_acolyte:'pitch1', storm_rider:'knightstorm1',
   thorn_lancer:'knightrose2', dune_skirmisher:'dart1', ironborn_reaver:'axes1', vale_sentinel:'falcon2',
@@ -14,7 +15,12 @@ const sets={
   crannog_spearhand:'spear0', hornhill_halberdier:'glaive2', sun_horse_archer:'horsebow1'
 };
 
-export function levyKit(u){
+// A champion's mount and harness belong to its house, including fallen units.
+export function levyKit(u,sigil=u.sigil){
+  if(u.type==='lance_champion'){
+    if(sigil==='falcon')return 'knightfalcon2';
+    if(sigil==='sun')return 'knightsun1';
+  }
   const set=sets[u.type];
   if(!Array.isArray(set))return set;
   // Stable per soldier from birth through the final pose. Ponies have three
@@ -59,6 +65,7 @@ export function levyPose(u,g,moving,windup=0,phase=u.phase,reduced=false){
   if(windup>0||u.crossbowAim||u.aiming||u.pendingShot){
     return CUT+swing(u,now+(u.cooldown||0))*5+(windup>0&&windup<.44?0:1);
   }
+  if(!moving&&u.type==='engineers'&&u.workingUntil>now)return CUT+Math.floor(now*8)%5;
   if(u.spearState==='braced')return BRACE;
   if(u.spearState==='lowering')return LOWER;
   if(moving){
@@ -76,22 +83,8 @@ export function levyPose(u,g,moving,windup=0,phase=u.phase,reduced=false){
   return rhythm%5>=3?BREATHE:IDLE;
 }
 
-// Each page is shared with the older hero/engine palette. Eviction there
-// removes our entries too. Source ImageData is transient, never kept per pose.
-function tint(artist,sheet,idx,color,divisor,worn){
-  const palette=artist.palette;
-  // Close-up versions must replace any earlier upscaled compact crops.
-  const key=((idx*3+worn)*6+(divisor-1)*2+(sheet.compact?1:0))*16777216+color;
-  const cached=sheet.cache.get(key);
-  if(cached){cached.page.last=++palette.clock;return cached;}
-  const f=sheet.frames,k=idx*6,sw=f[k+2],sh=f[k+3];
-  const w=Math.ceil(sw/divisor),h=Math.ceil(sh/divisor);
-  const ctx=palette.reader,canvas=palette.scratch;
-  if(canvas.width<w)canvas.width=Math.max(w,256);
-  if(canvas.height<h)canvas.height=Math.max(h,224);
-  ctx.clearRect(0,0,w,h);
-  ctx.drawImage(sheet.img,f[k]*sheet.sx,f[k+1]*sheet.sy,sw*sheet.sx,sh*sheet.sy,0,0,w,h);
-  const pixels=ctx.getImageData(0,0,w,h),data=pixels.data;
+// Use the same cloth mask for portraits and battlefield sprites.
+export function tintLevyPixels(data,w,h,color,worn=0){
   const red=color>>16,green=(color>>8)&255,blue=color&255;
   for(let i=0;i<data.length;i+=4){
     if(!data[i+3])continue;
@@ -110,6 +103,25 @@ function tint(artist,sheet,idx,color,divisor,worn){
       }else if(worn===2&&scuff===9&&b>88){data[i]=80;data[i+1]=65;data[i+2]=53;}
     }
   }
+}
+
+// Each page is shared with the older hero/engine palette. Eviction there
+// removes our entries too. Source ImageData is transient, never kept per pose.
+function tint(artist,sheet,idx,color,divisor,worn){
+  const palette=artist.palette;
+  // Close-up versions must replace any earlier upscaled compact crops.
+  const key=((idx*3+worn)*6+(divisor-1)*2+(sheet.compact?1:0))*16777216+color;
+  const cached=sheet.cache.get(key);
+  if(cached){cached.page.last=++palette.clock;return cached;}
+  const f=sheet.frames,k=idx*6,sw=f[k+2],sh=f[k+3];
+  const w=Math.ceil(sw/divisor),h=Math.ceil(sh/divisor);
+  const ctx=palette.reader,canvas=palette.scratch;
+  if(canvas.width<w)canvas.width=Math.max(w,256);
+  if(canvas.height<h)canvas.height=Math.max(h,224);
+  ctx.clearRect(0,0,w,h);
+  ctx.drawImage(sheet.img,f[k]*sheet.sx,f[k+1]*sheet.sy,sw*sheet.sx,sh*sheet.sy,0,0,w,h);
+  const pixels=ctx.getImageData(0,0,w,h),data=pixels.data;
+  tintLevyPixels(data,w,h,color,worn);
   const page=palette.allocate(w,h),x=page.x,y=page.y;
   // Reading a page while adding the next pose forces a full-page copy on
   // software compositors. Stage this tick's new poses on small reusable
@@ -151,24 +163,26 @@ export class LevyRenderer{
     this.sheets.set(kit,sheet);
     return sheet;
   }
-  async prime(units){
+  async prime(units,teams){
     // One uniform per active class first. Variants are queued only on sight,
     // and a matching alternate is visible while each later download completes.
     const selected=new Set();
     for(const u of units||[]){
       const setsForType=sets[u.type];
-      const kit=Array.isArray(setsForType)?setsForType[0]:setsForType;
+      const kit=Array.isArray(setsForType)?setsForType[0]:levyKit(u,teams?.[u.team]?.sigil);
       if(kit)selected.add(kit);
     }
     await Promise.all([...selected].map(kit=>this.request(kit).ready));
   }
-  draw(renderer,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY,motion){
-    const kit=levyKit(u);
+  draw(renderer,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY,motion,sigil){
+    const kit=levyKit(u,sigil);
     if(!kit)return false;
     let sheet=this.request(kit);
     if(!sheet.img&&Array.isArray(sets[u.type]))sheet=this.sheets.get(sets[u.type][0])||sheet;
     if(!sheet.img)return false;
-    const reduced=renderer.lowDetail,small=renderer.directionalDisplayScale<1.37;
+    // Giants occupy nearly twice the normal footprint. Avoid enlarging a
+    // half-resolution crop at ordinary battle zoom.
+    const reduced=renderer.lowDetail,small=renderer.directionalDisplayScale<(kit==='club0'?.82:1.37);
     let frame=levyPose(u,g,moving,windup,phase,reduced&&renderer.directionalDisplayScale<.9);
     // At headings only present on the finer grid, a breathing cycle would
     // turn a stationary soldier back and forth for no change of orders.
