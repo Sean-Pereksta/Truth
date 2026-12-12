@@ -82,3 +82,88 @@ assert.ok(seen[0]<seen[1]&&seen[1]<seen[2]);assert.equal(unit.x,20);assert.equal
 assert.throws(()=>motion.draw(game,325,()=>{throw Error('aborted draw');}),/aborted draw/);
 assert.equal(unit.x,20);assert.equal(fx.x,5);
 console.log('PASS interpolation restores authoritative state even on draw errors and never extrapolates hidden or stale movement.');
+
+// Keep position fixed so a turn must use the display clock, independent of gait.
+const turns=new PresentationBuffer({delay:.2});
+const soldier=(id,facingX,facingY)=>({id,x:4,y:2,facingX,facingY});
+const heading=(id,angle)=>soldier(id,Math.cos(angle),Math.sin(angle));
+const start=[
+ soldier(1,1,0),soldier(2,-1,-0),heading(3,0),heading(4,0),heading(5,Math.PI-.2),
+ soldier(6,1,-1),soldier(7,0,0),soldier(8,1,NaN),soldier(9,Infinity,1),{id:10},
+ soldier(11,1,0),soldier(12,1,0)
+];
+const finish=[
+ soldier(1,-1,-0),soldier(2,1,0),heading(3,Math.PI-.001),heading(4,-Math.PI+.001),heading(5,-Math.PI+.2),
+ soldier(6,1,1),soldier(7,0,1),soldier(8,0,1),soldier(9,0,-1),{id:10},
+ soldier(11,0,1),soldier(12,0,1)
+];
+const formation={id:1,faceX:0,faceY:-1};
+const view={time:1.1,units:structuredClone(finish),placedFormations:new Map([[1,{...formation}]])};
+Object.freeze(view.units[10]);
+view.units[11]={id:12,x:4,y:2}; // Heading absent from the current authoritative entity.
+const original=structuredClone(view);
+turns.push({sequence:1,time:1,units:start,placedFormations:[{id:1,faceX:0,faceY:1}]},1000);
+turns.push({sequence:2,time:1.1,units:finish,placedFormations:[formation]},1100);
+const closeTo=(value,want)=>assert.ok(Math.abs(value-want)<1e-10,`Expected ${want}, saw ${value}`);
+function checkTurn(t){
+ closeTo(view.time,1+t*.1);
+ const angles=[Math.PI*t,Math.PI*(1+t),(Math.PI-.001)*t,(-Math.PI+.001)*t,Math.PI-.2+.4*t,-Math.PI/4+Math.PI/2*t];
+ for(const [i,angle] of angles.entries()){
+  const length=i===5?Math.SQRT2:1;
+  closeTo(view.units[i].facingX,Math.cos(angle)*length);
+  closeTo(view.units[i].facingY,Math.sin(angle)*length);
+ }
+ assert.deepEqual(view.units.slice(6),original.units.slice(6),'No partial blends, fabricated headings or writes to frozen units');
+ closeTo(view.placedFormations.get(1).faceX,-Math.sin(Math.PI*t));
+ closeTo(view.placedFormations.get(1).faceY,Math.cos(Math.PI*t));
+}
+for(const t of [0,.25,.5,.75,1]){
+ const now=1200+t*100;
+ if(t===.5)assert.throws(()=>turns.draw(view,now,()=>{checkTurn(t);throw Error('turn interrupted');}),/turn interrupted/);
+ turns.draw(view,now,()=>checkTurn(t));
+ assert.deepEqual(view.units,original.units);
+ assert.deepEqual(view.placedFormations,original.placedFormations);
+ assert.equal(view.time,original.time);
+}
+console.log('PASS guest turns follow the shortest arc through reversals and angle seams, preserving complete headings on interrupted draws.');
+
+// A steady ten-tick host on a jittery link. Once the buffer fills, a packet
+// arriving 50 ms late must not freeze five frames then skip five to catch up.
+const jitter=new PresentationBuffer();
+const arrivals=[0,100,200,300,440,500,650,710,850,900,1000,1100,1200];
+const runner={id:1,y:0,vx:2,vy:0},road={units:[runner]};
+let next=0,previous;
+for(let now=0;now<=1200;now+=10){
+ if(arrivals[next]===now){
+  road.time=next/10;runner.x=road.time*2;runner.phase=6+runner.x*9;
+  jitter.push({...road,sequence:++next},now);
+ }
+ jitter.draw(road,now,()=>{
+  if(now>=300)assert.ok(road.time-previous>.0084&&road.time-previous<.0116,'Pace corrections across delayed packets');
+  previous=road.time;
+  closeTo(runner.x,road.time*2);
+  closeTo(unitPresentationPhase(road,runner),6+runner.x*9);
+ });
+}
+closeTo(previous,1.05);
+jitter.draw(road,1600,()=>closeTo(road.time,1.2));
+
+// The first cavalry sample has no motionVX yet. Its first stride passes 2π,
+// then a stationary collision correction shifts the rider without another step.
+const rider=new PresentationBuffer({delay:.3});
+const march=[
+ {id:2,x:0,y:0,vx:0,vy:0,phase:6},
+ {id:2,x:.1,y:0,vx:2,vy:0,motionVX:2,motionVY:0,phase:6.9},
+ {id:2,x:.2,y:0,vx:0,vy:0,motionVX:0,motionVY:0,phase:7.8},
+ {id:2,x:.2,y:.04,vx:0,vy:0,motionVX:0,motionVY:0,phase:7.8}
+];
+for(const [i,u] of march.entries())rider.push({time:i/10,sequence:i+1,units:[u]},i*100);
+const horse={...march.at(-1)},field={time:.3,units:[horse]};
+for(const [now,x,y,speed] of [[300,0,0,0],[350,.05,0,1],[400,.1,0,2],[450,.15,0,1],[500,.2,0,0],[550,.2,.02,0],[600,.2,.04,0]]){
+ rider.draw(field,now,()=>{
+  closeTo(horse.x,x);closeTo(horse.y,y);closeTo(horse.motionVX,speed);
+  closeTo(unitPresentationPhase(field,horse),6+9*x);
+ });
+ assert.deepEqual(horse,march.at(-1));
+}
+console.log('PASS remote stride and position stay together across arrival jitter, starts, stops and collision corrections.');

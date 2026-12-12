@@ -3,11 +3,11 @@
 // a unit. No external model loader or additional draw loop.
 const tau=2*Math.PI;
 const oak=['#58351f','#92603a','#d4a268'],iron=['#25323b','#58676a','#b1bbb1'];
-export function drawTrain(c,u,team,p,t,moving=false,portrait=false){
+export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase=u.phase||0){
   const type=u.type,scale=portrait?1:Math.min(1,.7+Math.max(0,t-u.spawn)*1.5)||1;
-  const angle=portrait?-.42:Math.round((Math.atan2(u.facingY||0,u.facingX||1e-8)+Math.PI/4)*8/tau)*tau/8;
+  const angle=portrait?-.42:bearing??(Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4);
   const a=Math.cos(angle),b=Math.sin(angle),flip=a<0?-1:1;
-  const phase=u.phase||0,step=moving?Math.sin(phase*2):0;
+  const step=moving?Math.sin(phase*2):0;
   const attack=Math.sin(Math.PI*(u.attackAnim||0)),deploy=portrait?1:u.deployment||0;
   const dye=[team.dark||'#273549',team.color||'#4f7fa0','#f0cd8a'];
   const P=(x,y,z)=>[x*a-y*b,(x*b+y*a)*.49-z];
@@ -188,11 +188,11 @@ export function crewActivity(u,now,progress){
   return {height,working,folding,packed,firing,recovery,reload,beat,recoil};
 }
 
-export function drawEngineCrew(c,u,team,p,time,moving,progress,lowDetail){
+export function drawEngineCrew(c,u,team,p,time,moving,progress,lowDetail,bearing,phase=u.phase||0){
   const job=crewActivity(u,time,progress);
   const advance=job.height;
   const color=team.color||'#bfbc97',dark=team.dark||'#26374c';
-  const angle=Math.round((Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4)*8/tau)*tau/8;
+  const angle=bearing??(Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4);
   const across=Math.abs(Math.cos(angle));
   const span=19+across*9+advance*5;
   c.save();c.translate(p.x,p.y);c.lineJoin='round';c.lineCap='round';
@@ -218,7 +218,7 @@ export function drawEngineCrew(c,u,team,p,time,moving,progress,lowDetail){
   for(const sign of [-1,1]){
     const beat=job.beat*tau+sign*1.73;
     const reach=job.working||job.recovery?.5+.5*Math.sin(beat):0;
-    const walk=moving?Math.sin((u.phase||0)*1.3+sign)*2.7:0;
+    const walk=moving?Math.sin(phase*1.3+sign)*2.7:0;
     const pace=(job.working?Math.sin(beat*.22)*4:job.recovery?Math.cos(job.reload*tau)*4:0);
     const drift=Math.cos(angle)*Math.sin(angle)*6*sign;
     const x=sign*(span+pace+job.recoil*4),y=6+drift;

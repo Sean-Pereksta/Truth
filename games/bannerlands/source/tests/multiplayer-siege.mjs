@@ -93,9 +93,16 @@ try{
   const revision=server.getLobby().revision;
   await Promise.all(clients.map(c=>c.ready(true,revision,true)));
   await clients[0].start(revision);
-  await Promise.all(clients.map(c=>c.poll(true)));
-  await Promise.all(clients.map(c=>c.synchronize()));
-  await Promise.all(clients.map(c=>c.poll(true)));
+  // A shared in-flight poll may still return the lobby from before start.
+  // Acknowledge each client's first match snapshot as the online menu does.
+  const deadline=performance.now()+8000;
+  while(!clients.every(c=>c.lobby?.status==='in-progress')){
+    assert.ok(performance.now()<deadline,'Timed out synchronizing the four seats');
+    await Promise.all(clients.map(async c=>{
+      await c.poll(true);
+      if(c.lobby?.status==='starting')await c.synchronize();
+    }));
+  }
   assert.equal(server.getLobby().status,'in-progress');
   world=server.game;
   for(const c of clients)initialTerrain.set(c,c.snapshot.terrain);
