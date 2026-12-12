@@ -1,3 +1,4 @@
+import {loadPortraitAtlas} from './portrait-atlas.js';
 import {LevyRenderer,levyKit} from './levy-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
 import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew} from './siege-art.js';
@@ -489,9 +490,9 @@ export class Renderer{
       width:Math.max(...frames.map(f=>f.width*f.scale)),height:Math.max(...frames.map(f=>f.height*f.scale))});
     this.paintedPalettes?.clear();this.paintedSpriteCache?.clear();
   }
-  async loadPaintedHeroes(sources=null,ids=null){
-    this.heroArtReady=false;const rows=new Map();
-    await Promise.all(Object.values(PAINTED_HEROES).filter(d=>!ids||ids.includes(d.house)).map(async d=>{
+  async loadPaintedHeroes(sources=null,ids=null,packed=false){
+    this.heroArtReady=false;const rows=packed?await loadPortraitAtlas(true):new Map();
+    if(!packed)await Promise.all(Object.values(PAINTED_HEROES).filter(d=>!ids||ids.includes(d.house)).map(async d=>{
       const source=sources?.[d.house]||d.file,image=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('Missing painted hero artwork: '+d.house));queueArtwork(im,source);});
       const width=image.naturalWidth||image.width,height=image.naturalHeight||image.height,atlas=makeCanvas(width,height),ctx=atlas.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
       const imageData=ctx.getImageData(0,0,width,height),pixels=imageData.data,rowCounts=new Uint32Array(height);
@@ -542,9 +543,9 @@ export class Renderer{
     const p=iso(standard.x,standard.y),direction=iso(standard.facingX??1,standard.facingY??0),facing=direction.x<-.03?-1:1;
     this.drawPaintedTroop(c,row,selectStandardFrame(standard,g),facing,p.x,p.y);
   }
-  async loadPaintedTroops(sources=null,ids=null){
-    const rows=new Map();
-    await Promise.all(Object.values(PAINTED_TROOPS).filter(d=>!ids||ids.includes(d.id)).map(async d=>{
+  async loadPaintedTroops(sources=null,ids=null,packed=false){
+    const rows=packed?await loadPortraitAtlas(false):new Map();
+    if(!packed)await Promise.all(Object.values(PAINTED_TROOPS).filter(d=>!ids||ids.includes(d.id)).map(async d=>{
       const src=sources?.[d.id]||d.file,image=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('Missing painted troop artwork: '+d.id));queueArtwork(im,src);});
       const width=image.naturalWidth||image.width,height=image.naturalHeight||image.height,frames=[];
       for(let row=0;row<d.rows;row++){

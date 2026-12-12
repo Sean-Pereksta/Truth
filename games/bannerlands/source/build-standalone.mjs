@@ -42,14 +42,8 @@ function collect(name){
 collect('app.js');
 
 const {HOUSES}=await import('../core.js');
-const {HERO_PROFILES}=await import('../heroes.js');
 const replacements={HOUSE_ART_SOURCES:{troops:Object.fromEntries(HOUSES.map(h=>[h.sigil,imageData(`assets/houses/${h.sigil}-troops.png`)])),castles:imageData('assets/house-castles.png'),production:imageData('assets/house-production.png')}};
-replacements.HERO_ART_SOURCES=Object.fromEntries(Object.values(HERO_PROFILES).map(p=>[p.sigil,imageData(p.artwork)]));
-const paintedModule=path.join(dist,'painted-troops.js');
-if(fs.existsSync(paintedModule)){
-  const {PAINTED_TROOPS}=await import(pathToFileURL(paintedModule));
-  replacements.PAINTED_TROOP_SOURCES=Object.fromEntries(Object.entries(PAINTED_TROOPS).map(([id,definition])=>[id,imageData(definition.file)]));
-}
+// The regular client and the offline build use the same prepacked portraits.
 const ids=new Map([...modules.keys()].map((name,index)=>[name,'m'+index]));
 function importBinding({clause,dependency}){
   const reference='__modules.'+ids.get(dependency);
@@ -70,7 +64,7 @@ for(const [name,module]of modules){
   }
   // The app passes embedded sources to all loaders. Keep module defaults and
   // provenance filenames readable instead of duplicating every large atlas.
-  if(name==='app.js'||name==='directional-sheets.js'||name==='levy-sheets.js')code=embedImageLiterals(code);
+  if(name==='app.js'||name==='directional-sheets.js'||name==='levy-sheets.js'||name==='portrait-sheets.js')code=embedImageLiterals(code);
   if(/^\s*(?:import|export)\s/m.test(code))throw new Error('Unsupported module syntax in '+name);
   const imports=module.imports.map(importBinding).join('\n');
   const asyncEntry=name==='app.js';

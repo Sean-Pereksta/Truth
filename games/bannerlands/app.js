@@ -990,8 +990,8 @@ async function boot(){
    renderer.loadPaintedBridge('assets/battlefield-slice/river-bridge.png','assets/battlefield-slice/broad-bridge.png'),
    renderer.loadBattlefieldProjectiles('assets/battlefield-slice/projectiles.png'),
    renderer.loadCavalryCharge('assets/battlefield-slice/cavalry-charge.png','assets/battlefield-slice/cavalry-directions.png'),
-   renderer.loadPaintedTroops(PAINTED_TROOP_SOURCES),
-   renderer.loadPaintedHeroes(HERO_ART_SOURCES)
+   renderer.loadPaintedTroops(PAINTED_TROOP_SOURCES,null,true),
+   renderer.loadPaintedHeroes(HERO_ART_SOURCES,null,true)
   ];
   await Promise.all(critical.map(async task=>{
    await task;
