@@ -6,7 +6,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p assets/levies
 g++ -O3 -std=c++17 source/art/levies.cpp -l:libwebp.so.7 -o "$tmp/paint"
-sheets=(blade0 blade1 blade2 bow0 bow1 bow2 knight0 knight1 knight2 horsebow1 guard2 tower2 pike1 spear0 warden1 glaive2 crossbow2 dart1 axes1 axe0 maul2 pitch1 club0 throwaxe0)
+sheets=(blade0 blade1 blade2 bow0 bow1 bow2 knight0 knight1 knight2 horsebow1 guard2 tower2 pike1 spear0 warden1 glaive2 crossbow2 dart1 axes1 axe0 maul2 pitch1 club0 throwaxe0
+  knightstorm1 knightrose2 knightcrown0 hill0 reed1 river2 falcon2 skiff1 gate0 winter2 thorn2 thunder0)
 printf '%s\n' "${sheets[@]}" | xargs -P 3 -I{} bash -ec '
   name="$2"; "$1/paint" "${name%?}" "${name: -1}" "$name" > "$1/$name"
 ' _ "$tmp" '{}'

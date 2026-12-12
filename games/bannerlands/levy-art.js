@@ -5,12 +5,12 @@ import {facingRow} from './directional-art.js';
 
 const sets={
   infantry:['blade0','blade1','blade2'], archer:['bow0','bow1','bow2'], cavalry:['knight0','knight1','knight2'],
-  winter_guard:'guard2', gilded_crossbow:'crossbow2', dragonfire_acolyte:'pitch1', storm_rider:'knight1',
-  thorn_lancer:'knight2', dune_skirmisher:'dart1', ironborn_reaver:'axes1', vale_sentinel:'crossbow2',
-  dread_pike:'pike1', bridge_warden:'warden1', bear_mauler:'maul2', river_ranger:'bow2',
-  crannog_hunter:'bow1', hill_huntsman:'bow0', freefolk_berserker:'axe0', shield_bearer:'tower2',
-  winter_pikeman:'pike1', thornwall_pikeman:'pike1', lance_champion:'knight2', giant:'club0',
-  sharpshooter:'crossbow2', stormbreaker:'maul2', saltwind_axethrower:'throwaxe0', tollhouse_crossbow:'crossbow2',
+  winter_guard:'guard2', gilded_crossbow:'crossbow2', dragonfire_acolyte:'pitch1', storm_rider:'knightstorm1',
+  thorn_lancer:'knightrose2', dune_skirmisher:'dart1', ironborn_reaver:'axes1', vale_sentinel:'falcon2',
+  dread_pike:'pike1', bridge_warden:'warden1', bear_mauler:'maul2', river_ranger:'river2',
+  crannog_hunter:'reed1', hill_huntsman:'hill0', freefolk_berserker:'axe0', shield_bearer:'tower2',
+  winter_pikeman:'winter2', thornwall_pikeman:'thorn2', lance_champion:'knightcrown0', giant:'club0',
+  sharpshooter:'skiff1', stormbreaker:'thunder0', saltwind_axethrower:'throwaxe0', tollhouse_crossbow:'gate0',
   crannog_spearhand:'spear0', hornhill_halberdier:'glaive2', sun_horse_archer:'horsebow1'
 };
 
