@@ -1,6 +1,6 @@
 import {LevyRenderer,levyKit} from './levy-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
-import {drawTrain,drawCamp,trainPortrait,drawTimberFall} from './siege-art.js';
+import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew} from './siege-art.js';
 import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
 import {DirectionalPalette} from './directional-palette.js';
@@ -974,15 +974,28 @@ export class Renderer{
     // repeatedly when a high-resolution monitor spans more than the cache.
     const max=this.maxTerrainChunks;
     const overflow=chunks.length>max;
-    let budget=this.countryArt?(this.qualityLevel<2?1:2):max;
-    if(overflow||this.countryArt&&chunks.some(ch=>!this.terrainChunkCache.has(ch.key))){
-      chunks.sort((a,b)=>a.distance-b.distance);
-      if(overflow)chunks.length=max;
+    const budget=this.countryArt?(this.qualityLevel<2?1:2):max;
+    if(overflow)chunks.sort((a,b)=>a.distance-b.distance).length=max;
+    const missing=[];
+    for(const ch of chunks){
+      const cached=this.terrainChunkCache.get(ch.key);
+      if(!cached){missing.push(ch);continue;}
+      // Promote the entire visible set before the first insertion can evict
+      // another visible chunk, even when several cameras share the cache.
+      this.terrainChunkCache.delete(ch.key);
+      this.terrainChunkCache.set(ch.key,cached);
     }
-    if(v.zoom<.75||overflow||chunks.some(ch=>!this.terrainChunkCache.has(ch.key)))
+    if(v.zoom<.75||overflow||missing.length>budget)
       c.drawImage(this.terrainOverview,this.left,this.top,this.mapW,this.mapH);
-    for(const {cx,cy,key} of chunks){
-      if(!this.terrainChunkCache.has(key)&&budget--<=0)continue;
+    if(missing.length>budget){
+      missing.sort((a,b)=>a.distance-b.distance);
+      for(let i=budget;i<missing.length;i++)missing[i].defer=true;
+    }
+    // The same world coordinates must composite in the same order on cold
+    // and warm frames, regardless of the current cache contents.
+    if(overflow)chunks.sort((a,b)=>a.cy-b.cy||a.cx-b.cx);
+    for(const {cx,cy,defer} of chunks){
+      if(defer)continue;
       const ch=this.terrainChunk(g,cx,cy,density);
       c.drawImage(ch.image,ch.left,ch.top,ch.width,ch.height);
     }
@@ -1475,13 +1488,15 @@ export class Renderer{
       const duration=state?TREBUCHET_TIMES[takingDown?'takedown':'setup']:UNIT_DEFS.trebuchet.setupSeconds;
       const remaining=state?u.trebuchetRemaining||0:duration-(u.setupProgress||0);
       const ready=state?state==='deployed':remaining<=0;
+      const progress=clamp(1-remaining/duration,0,1);
+      const crew=drawEngineCrew(c,u,team,p,g.time,moving,progress,this.lowDetail);
       if(!packed){
-        const progress=clamp(1-remaining/duration,0,1);
         c.fillStyle='#142c2c';c.fillRect(p.x-20,p.y-97,40,4);
-        c.fillStyle=ready?'#b8d4a0':'#d6b773';c.fillRect(p.x-20,p.y-97,40*progress,4);
+        c.fillStyle=ready?'#b8d4a0':'#d6b773';
+        c.fillRect(p.x-20,p.y-97,40*(crew.recovery?crew.reload:crew.firing?0:progress),4);
       }
       if(selected){
-        const label=ready?'DEPLOYED':packed?(u.order?.setupOnArrival?'SET UP QUEUED':'PACKED'):`${takingDown?'TAKEDOWN':'SETUP'} ${Math.ceil(remaining)}s`;
+        const label=ready?(crew.firing?'FIRING':crew.recovery?'RELOADING':'DEPLOYED'):packed?(u.order?.setupOnArrival?'SET UP QUEUED':'PACKED'):`${takingDown?'TAKEDOWN':'SETUP'} ${Math.ceil(remaining)}s`;
         c.font='bold 8px Segoe UI';c.textAlign='center';c.fillStyle='#f2deac';c.fillText(label,p.x,p.y-101);
       }
     }

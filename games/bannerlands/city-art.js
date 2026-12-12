@@ -1,7 +1,7 @@
 // A small, procedurally painted sprite atlas. Buildings are in the same
 // isometric projection as the map. Baked cells are shared across the realm.
 const TAU=Math.PI*2;
-const ink='#28282a',gold='#edc67b',timber='#94613d';
+const ink='#302321',gold='#edc67b',timber='#94613d';
 const styles={
   // stone, slate, timber, roof silhouette, favourite civic plot
   wolf:['#858481','#475765','#926241','snow','hall'],
@@ -62,7 +62,7 @@ function face(c,x,y,dir,fn){
   c.save();c.transform(dir,.5,0,1,x,y);fn();c.restore();
 }
 function masonry(c,w,h,color,light,r){
-  c.fillStyle=shade(color,.46*light);c.fillRect(0,-h,w,h);
+  c.fillStyle=shade(color,.40*light);c.fillRect(0,-h,w,h);
   const rows=Math.ceil(h/3.2),size=h/rows;
   for(let j=0;j<rows;j++){
     let x=0;
@@ -108,7 +108,17 @@ function roof(c,s,w,d,h,r){
   const high=s.style==='steeple'||s.style==='spike',snow=s.style==='snow';
   if(s.style==='dome'){
     oval(c,0,-w/2,w,w/2,'#48353a');
-    oval(c,0,-w*.59,w*.93,w*.77,ramp(c,-w,0,w*2,0,shade(s.roof,.85),gold,s.roof,shade(s.roof,.45)));
+    const y=-w*.48;
+    const dome=ramp(c,-w,0,w*2,0,shade(s.roof,.64),gold,s.roof,shade(s.roof,.45));
+    c.beginPath();c.arc(0,y,w*.86,Math.PI,0);
+    c.bezierCurveTo(w*.72,y+w*.49,-w*.72,y+w*.49,-w*.86,y);c.fillStyle=dome;c.fill();
+    for(const i of [-3,-2,-1,0,1,2,3]){
+      c.beginPath();c.moveTo(0,y-w*.86);c.quadraticCurveTo(i*w*.32,y-w*.64,i*w*.26,y+w*.31-Math.abs(i)*w*.07);
+      c.strokeStyle='#fff1a3aa';c.lineWidth=.48;c.stroke();
+    }
+    oval(c,0,y+w*.16,w*.96,w*.28,shade(s.roof,.6));
+    oval(c,0,y+w*.1,w*.96,w*.24,gold);
+    for(let j=-3;j<=3;j++)line(c,j*w*.24,y+w*.15,j*w*.24,y+w*.4-Math.abs(j)*w*.05,shade(s.roof,.65),1.2);
     line(c,0,-w,0,-w*1.8,gold,1);oval(c,0,-w*1.8,1,1,gold);return;
   }
   h*=high?1.35:1;
@@ -145,7 +155,7 @@ function cottage(c,s,r,large=false,forge=false){
     line(c,0,-h+1,d,-h+1,'#3b241d',2);
   });
   place(c,0,-h,()=>roof(c,s,w+1,d+1,large?11:8,r));
-  if(forge||r()<.33)place(c,d-6,-h-d/2+1,()=>box(c,3,3,13,'#84644d',r));
+  if(s.style!=='dome'&&(forge||r()<.33))place(c,d-6,-h-d/2+1,()=>box(c,3,3,13,'#84644d',r));
   if(forge){door(c,-4,-1,6,6,true);glow(c,-4,-4,8,'#ff9827af');}
 }
 function crenells(c,w,d,h,s,r){
@@ -170,7 +180,7 @@ function turret(c,s,r,w,h,style){
 }
 function curtain(c,s,r,h,reinforced){
   const d=reinforced?10:8;
-  c.translate(9,-d*.5);
+  c.translate(14.5-d/2,7.25+d/4);
   box(c,29,d,h,s.stone,r);
   face(c,-29,-14.5,1,()=>{
     for(const x of [6,21])door(c,x,-h+10,1.5,5);
@@ -230,9 +240,13 @@ function moat(c,r,open,bridge){
   }
 }
 function tent(c,s){
-  oval(c,0,0,13,4,'#615036');poly(c,[[-13,0],[0,-18],[13,0],[0,5]],'#c09c6d');
+  oval(c,0,0,13,4,'#615036');poly(c,[[-13,0],[0,-18],[13,0],[0,5]],ramp(c,-13,0,26,0,'#805436','#fff2be','#86654e'));
   poly(c,[[-13,0],[0,-18],[-2,4]],'#f4e7b9',null);
   poly(c,[[0,-18],[7,2],[13,0]],'#866448',null);
+  for(const sign of [-1,1]){
+    for(let x=3;x<12;x+=3)line(c,0,-18,x*sign,4-x*.3,'#6c481c6b',.68);
+    line(c,0,-18,sign*14,1,'#e7c48a',.68);line(c,sign*14,-1,sign*14,3,'#624120',1.4);
+  }
   poly(c,[[-4,3],[0,-9],[3,4]],'#423325');line(c,0,-18,0,-23,timber,1);
   poly(c,[[0,-24],[8,-22],[0,-20]],s.cloth,gold,.3);
 }
@@ -317,8 +331,16 @@ export function battlementLift(g,u){
 }
 function sprite(c,type,s,open,r){
   const h=deckHeights[type];
-  if(type!=='moat'&&type!=='drawbridge'){
-    oval(c,3,1,18,7,'#22172442');oval(c,0,0,14,5.5,'#211a2052');
+  if(type!=='moat'&&type!=='drawbridge'&&type!=='breach'){
+    const wall=type.endsWith('_wall')||type.endsWith('palisade')||type.endsWith('gatehouse');
+    if(wall){
+      line(c,-15,-5,14,10,'#20141040',7);line(c,-15,-6,14,9,'#21130f50',3);
+    }else{
+      const x=h?16:14;
+      const shadow=c.createRadialGradient(0,0,0,0,0,x*1.55);
+      shadow.addColorStop(0,'#19141b9a');shadow.addColorStop(.64,'#19121466');shadow.addColorStop(1,'#23131900');
+      c.save();c.scale(1,.48);oval(c,0,0,x*1.55,x*1.55,shadow);c.restore();
+    }
   }
   switch(type){
     case 'stone_wall':case 'inner_wall':case 'reinforced_wall':curtain(c,s,r,h,type!=='stone_wall');break;
@@ -326,7 +348,10 @@ function sprite(c,type,s,open,r){
     case 'gatehouse':case 'great_gatehouse':gate(c,s,r,h===28,open);break;
     case 'moat':case 'drawbridge':moat(c,r,open,type==='drawbridge');break;
     case 'fort_watchtower':case 'archer_tower':case 'guard_tower':case 'signal_tower':
-      turret(c,s,r,13,h-2,type==='fort_watchtower'?'timber':'open');
+      place(c,0,5,()=>{
+        box(c,16,16,8,s.stone,r);
+        turret(c,s,r,14,h+3,type==='fort_watchtower'?'timber':'open');
+      });
       if(type==='signal_tower')oval(c,0,-h-6,6,3,'#483430');
       if(type==='archer_tower')for(const x of [-9,9])line(c,x,-h-3,x,-h-10,'#735031',1.2);
       break;
@@ -338,6 +363,8 @@ function sprite(c,type,s,open,r){
     case 'storehouse':case 'hall':case 'house':
       cottage(c,s,r,type!=='house');break;
     case 'watch':case 'beacon':turret(c,s,r,9,26,type==='watch'?'steeple':'open');break;
+    case 'picket':
+      palisade(c,5,s,r,false);break;
     case 'tent':tent(c,s);break;
     case 'garden':garden(c,s,r);break;
     case 'market':market(c,s,r);break;
@@ -361,6 +388,13 @@ export class CityAtlas{
     cell.width=64*3;cell.height=(large?92:72)*3;
     const c=cell.getContext('2d');c.scale(3,3);c.translate(32,cell.height/3-18);
     c.lineJoin='round';sprite(c,type,cityStyle(team),open,dice(type.length*431));
+    // Stipple in local coordinates to break up large sunlit planes. The
+    // source-atop blend never creates pixels outside the sprite silhouette.
+    c.globalCompositeOperation='source-atop';const brush=dice(1783+type.length);
+    for(let i=0;i<(large?340:140);i++){
+      const x=brush()*42-21,y=brush()*(large?61:44)-(large?51:33);
+      c.fillStyle=i%2?'#fff6be2b':'#17162430';c.fillRect(x,y,.45+brush()*1.4,.32+brush()*.53);
+    }
     // Bounded across long campaigns, including house and team changes.
     if(this.cells.size>=176)this.cells.delete(this.cells.keys().next().value);
     this.cells.set(key,cell);return cell;

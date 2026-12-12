@@ -11,7 +11,7 @@ const names=['','OUTPOST','TOWN','CITY','CAPITAL'];
 const groundOkay=t=>t&&!t.feature&&!['mountain','water','forest'].includes(t.terrain);
 const gates=new Set(['gatehouse','great_gatehouse','drawbridge']);
 const sharedYards=['market','house','house','garden','tent','hall','house','forge','market','watch','house'];
-const armedYards=['tent','crates','fire','tent','watch','target','paddock'];
+const armedYards=['tent','crates','picket','tent','watch','picket','paddock'];
 const siteYards={
   range:['target','crates'],barracks:['tent','crates'],stables:['paddock','crates'],
   workshop:['forge','crates'],tower:['fire','crates'],dragonspire:['fire','forge']
@@ -47,7 +47,7 @@ export function planDistrict(g,k,buildings){
   }
   for(const b of [...posts,...gateways])if(square(k,b)<(radius+1.5)**2)road(k,b,.76);
   if(stage>=2){
-    const reach=stage===4?3.15:2.15;
+    const reach=stage===4?3.42:2.48;
     for(const side of [-1,1]){
       road({x:k.x-reach,y:k.y+side*reach},{x:k.x+reach,y:k.y+side*reach},.68);
       road({x:k.x+side*reach,y:k.y-reach},{x:k.x+side*reach,y:k.y+reach},.68);
@@ -72,7 +72,7 @@ export function planDistrict(g,k,buildings){
       if(put(p,type,.88))break;
     }
   }
-  const special=stage===1?['fire','watch','tent']:stage===2?['market','watch',style.plot,'forge']:
+  const special=stage===1?['fire','watch','tent','picket','picket','tent']:stage===2?['market','watch',style.plot,'forge']:
     stage===3?['market','forge','house','hall',style.plot,'watch','paddock']:
     ['fountain','monument','garden',style.plot,'market','market','hall','forge','garden','watch','garden',style.plot];
   const candidates=[];
@@ -92,7 +92,21 @@ export function planDistrict(g,k,buildings){
     if(n>=[0,7,17,30,51][stage])break;
     const types=stage===1?armedYards:sharedYards;
     const type=special[n]||types[Math.floor(r()*types.length)];
+    // Keep tall buildings away from the front of the central entrance.
+    if(Math.abs(p.x-k.x-p.y+k.y)<.65&&p.x+p.y>k.x+k.y&&square(k,p)<10){
+      put(p,stage===1?'fire':'garden',.78);continue;
+    }
     if(put(p,type,.87+r()*.24))n++;
+  }
+  const mainRoads=roads.slice();
+  for(const plot of plots){
+    let best=3.6,end=null;
+    for(const {a,b}of mainRoads){
+      const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((plot.x-a.x)*dx+(plot.y-a.y)*dy)/(dx*dx+dy*dy||1));
+      const dest={x:a.x+t*dx,y:a.y+t*dy},cost=square(plot,dest);
+      if(cost<best){best=cost;end=dest;}
+    }
+    if(end)road(plot,end,.37);
   }
   return {plots,roads,stage,radius};
 }
@@ -103,6 +117,18 @@ function bakeRoads(k,plan){
   c.translate(span,span/2);c.scale(1,.5);c.lineCap='round';
   const xy=p=>{const a=iso(p.x-k.x,p.y-k.y);a.y*=2;return a;};
   const stone=plan.stage>=3;
+  // Worn earth and uneven cobbles join individual paths into little courts.
+  for(const point of [{x:k.x,y:k.y,keep:true},...plan.plots]){
+    const p=xy(point),extent=point.keep?72:stone?32:25;
+    const dust=c.createRadialGradient(p.x,p.y,0,p.x,p.y,extent);
+    dust.addColorStop(0,stone?'#b8a48aef':'#b49263dd');
+    dust.addColorStop(.67,stone?'#8f7a5a92':'#aa935887');dust.addColorStop(1,'#bba47800');
+    oval(c,p.x,p.y,extent,extent,dust);
+    for(let j=0;j<(stone?45:21);j++){
+      const x=p.x+(r()-.5)*extent*1.6,y=p.y+(r()-.5)*extent*1.6;
+      c.fillStyle=r()<.5?'#48362750':'#ffda9454';c.fillRect(x,y,1+r()*4,.76+r()*2);
+    }
+  }
   for(const {a,b,width}of plan.roads){
     const p=xy(a),q=xy(b),length=Math.hypot(q.x-p.x,q.y-p.y),w=(stone?17:13)*width;
     c.save();c.translate(p.x,p.y);c.rotate(Math.atan2(q.y-p.y,q.x-p.x));
@@ -124,7 +150,7 @@ function bakeRoads(k,plan){
   for(const plot of plan.plots){
     const p=xy(plot);
     const g=c.createRadialGradient(p.x,p.y,1,p.x,p.y,21*plot.scale);
-    g.addColorStop(0,'#6d522bcc');g.addColorStop(.57,'#927347a6');g.addColorStop(1,'#967a4900');
+    g.addColorStop(0,'#694d2b86');g.addColorStop(.57,'#92734739');g.addColorStop(1,'#967a4900');
     oval(c,p.x,p.y,23,23,g);
   }
   return surface;
@@ -244,7 +270,7 @@ export class CityDistricts{
     this.night=worldClimate(g).night;this.building=building;
     this.zoom=zoom;
     if(this.far)return;
-    const visible=scene.buildings;
+    const visible=scene.buildings,municipal=new Set();
     for(const k of visible){
       if(k.type!=='keep'||k.hp<=0)continue;
       const p=iso(k.x,k.y);
@@ -253,7 +279,11 @@ export class CityDistricts{
       // Cache geometry, never transient damage or hidden enemy positions.
       let stamp=(k.stage||1)+'|'+k.team+'|'+k.x+'|'+k.y+'|'+(k.breaches?.length||0);
       for(const b of visible){
-        if(b.hp>0&&square(k,b)<121)stamp+='|'+b.id+','+b.type+','+b.x+','+b.y;
+        const distance=square(k,b);
+        if(b.hp>0&&distance<121){
+          stamp+='|'+b.id+','+b.type+','+b.x+','+b.y;
+          if(!b.fort&&b.team===k.team&&distance<(districtRadius[k.stage||1]+1.5)**2)municipal.add(b.id);
+        }
       }
       let d=this.districts.get(k.id);
       if(!d||d.stamp!==stamp){
@@ -292,6 +322,30 @@ export class CityDistricts{
           }
         }
         c.restore();
+      }
+    }
+    // Forward posts outside a keep's district still receive a working yard.
+    // Only inspect the immediate neighbours of posts inside the viewport.
+    if(!low){
+      const posts=visible.filter(b=>!municipal.has(b.id)&&!b.fort&&b.type!=='keep'&&b.hp>0&&inBounds(iso(b.x,b.y),bounds,50));
+      if(posts.length){
+        const occupied=new Set(),cell=(x,y)=>Math.floor(y)*g.W+Math.floor(x);
+        for(const b of visible)if(b.hp>0)occupied.add(cell(b.x,b.y));
+        for(const item of this.drawList)if(item.plot)occupied.add(cell(item.plot.x,item.plot.y));
+        for(const b of posts){
+          const types=siteYards[b.type]||(/stabl|paddock|corral/.test(b.type)?['paddock']:['crates']);
+          for(const [index,type]of types.entries()){
+            for(let i=0;i<4;i++){
+              const angle=(i+index+b.id%4)*Math.PI*.5;
+              const x=b.x+Math.cos(angle)*1.24,y=b.y+Math.sin(angle)*1.24;
+              if(occupied.has(cell(x,y))||!groundOkay(g.tileAt(x,y)))continue;
+              occupied.add(cell(x,y));
+              const p=iso(x,y),plot={type,id:index,x,y,scale:.97,flip:index===0,seed:b.id};
+              this.drawList.push({depth:p.y,kind:21,plot,p,team:g.teams[b.team],k:b});
+              break;
+            }
+          }
+        }
       }
     }
   }
@@ -340,7 +394,7 @@ export class CityDistricts{
     }
     c.save();
     if(progress<1){
-      c.beginPath();c.rect(-28,5-progress*(h+24),56,80);c.clip();
+      c.beginPath();c.rect(-28,5-progress*(h+30),56,110);c.clip();
     }else if(h>4)damagedOutline(c,b,32,h+8,4);
     if((b.type==='drawbridge'||b.type.endsWith('gatehouse'))&&active){
       let state=this.transitions.get(b.id);
@@ -382,7 +436,8 @@ export class CityDistricts{
     c.restore();
   }
   keep(c,r,b,g,team){
-    const stage=b.stage||1,frame=r.houseKeepFrames[team.sigil];
+    const stage=b.stage||1;
+    const frame=stage===1&&r.houseProductionFrames?.[team.sigil]?r.houseProductionFrames[team.sigil]:r.houseKeepFrames[team.sigil];
     const t=b.remembered?(b.lastSeen||0):g.time,p=iso(b.x,b.y),color=team.teamColor||team.color;
     const w=dimensions[stage],h=Math.min(w*1.1,w*frame.height/frame.width);
     const health=clamp(b.hp/b.maxHp);
@@ -390,6 +445,12 @@ export class CityDistricts{
     oval(c,4,-1,w*.61,w*.2,'#1d161e57');oval(c,0,0,w*.5,w*.17,'#23141a65');
     // The ancestral keep, in its original painted house livery. At higher
     // stages add enclosed halls, elevated bastions and twin royal standards.
+    if(stage===1){
+      for(const side of [-1,1]){
+        c.save();c.translate(24*side,3);c.scale(-side,1);
+        paintCell(c,this.atlas.get(team,'picket'),.96);c.restore();
+      }
+    }
     if(stage>=2){
       for(const side of [-1,1]){
         c.save();c.translate(w*.41*side,-w*.14);
@@ -398,7 +459,7 @@ export class CityDistricts{
       }
     }
     if(stage===4){
-      const f=r.houseProductionFrames[team.sigil];
+      const f=r.houseProductionFrames?.[team.sigil];
       if(f)for(const side of [-1,1]){
         c.save();c.translate(w*.49*side,-w*.06);c.scale(side,1);
         c.drawImage(f.image,f.left,f.top,f.width,f.height,-30,-60*f.height/f.width,60,60*f.height/f.width);
@@ -425,7 +486,7 @@ export class CityDistricts{
     if(b.repairing)scaffold(c,h*.45,t,!this.low);
     if(!b.remembered&&(b.dragonBurnUntil||g.dragonBurns?.size))r.drawBurningVictim(c,g,b,0,10-h*.34,true);
     if(!this.far){
-      const y=18;
+      const y=-h-(stage===4?37:26);
       c.fillStyle='#12232aeb';c.fillRect(-38,y,76,15);
       c.textAlign='center';c.font='bold 8px Segoe UI';c.fillStyle='#fae4ae';
       c.fillText(names[stage]+' · '+Math.ceil(b.hp),0,y+9);
@@ -445,8 +506,8 @@ export class CityDistricts{
 }
 export function cityHitbox(b,frame){
   if(Object.hasOwn(deckHeights,b.type))return {drawWidth:33,drawHeight:deckHeights[b.type]+25};
-  if(b.type==='keep'&&b.stage)return {drawWidth:dimensions[b.stage],drawHeight:dimensions[b.stage]*1.1};
-  if(b.type==='range'||b.type==='barracks')return {drawWidth:frame.drawWidth*.72,drawHeight:frame.drawHeight*.72};
+  if(b.type==='keep')return {drawWidth:dimensions[b.stage||1],drawHeight:dimensions[b.stage||1]*1.1};
+  if(frame&&(b.type==='range'||b.type==='barracks'))return {drawWidth:frame.drawWidth*.72,drawHeight:frame.drawHeight*.72};
   return frame;
 }
 export function wallFoot(g,u,p){

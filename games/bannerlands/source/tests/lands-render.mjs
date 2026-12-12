@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {Game} from '../../core.js';
@@ -13,6 +14,20 @@ const require=createRequire(import.meta.url);
 let raster;
 try{raster=require(process.env.LANDS_CANVAS_MODULE||'@napi-rs/canvas');}
 catch{console.log('SKIP raster renderer checks: install @napi-rs/canvas or set LANDS_CANVAS_MODULE.');process.exit(0);}
+// Some native canvas builds retain raster copies until process teardown.
+// Keep all related bridge checks together, then test each complete landscape
+// in its own process, so nine unrelated worlds never share native buffers.
+const group=process.argv.find(arg=>arg.startsWith('--land-test='))?.slice('--land-test='.length);
+if(!group){
+  for(const id of ['crossings',...LAND_MAPS.map(map=>map.id)]){
+    const child=spawnSync(process.execPath,[fileURLToPath(import.meta.url),'--land-test='+id],{stdio:'inherit'});
+    if(child.error)throw child.error;
+    if(child.signal)throw new Error('Raster test '+id+' terminated by '+child.signal);
+    if(child.status!==0)process.exit(child.status??1);
+  }
+  console.log('All crossing checks and '+LAND_MAPS.length+' landscape raster suites passed.');
+  process.exit(0);
+}
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const output=process.env.LANDS_RENDER_OUT?path.resolve(process.env.LANDS_RENDER_OUT):null;
 if(output)fs.mkdirSync(output,{recursive:true});
@@ -35,6 +50,7 @@ const save=(name,c)=>{if(output)fs.writeFileSync(path.join(output,name),c.toBuff
 const ui={selected:new Set(),selectedBuildings:new Set(),quality:'high',formation:'line',showGrid:false,hover:null};
 const view=(g,zoom=.3,x=g.W*.5,y=g.H*.5)=>({x:(x-y)*28,y:(x+y)*14,w:1400,h:900,dpr:1,zoom});
 
+if(group==='crossings'){
 test('All eight landscape sprites extract nonempty artwork within their atlas cells',()=>{
   assert.equal(Object.keys(renderer.landsFrames).length,8);
   for(const f of Object.values(renderer.landsFrames)){
@@ -111,7 +127,8 @@ test('Sixty real soldiers cross on the drawn deck throughout the movement simula
   assert.ok(force.filter(u=>u.x>53).length>=45,'Most of the company reaches the opposite bank.');
 });
 
-for(const map of LAND_MAPS)test(map.label+' renders terrain, landmarks, armies and minimap at overview and close range',()=>{
+}
+for(const map of LAND_MAPS.filter(m=>m.id===group))test(map.label+' renders terrain, landmarks, armies and minimap at overview and close range',()=>{
   const g=new Game({landscape:map.id,scale:'standard',enemies:3,seed:628410}),v=view(g,.31);
   renderer.cachedGame=null;renderer.draw(g,v,ui);save(map.id+'-overview.png',renderer.canvas);
   const landmark=g.landmarks.find(l=>l.kind==='pass')||g.landmarks.find(l=>l.kind==='bridge')||g.teams[0].home;
@@ -121,7 +138,7 @@ for(const map of LAND_MAPS)test(map.label+' renders terrain, landmarks, armies a
   assert.ok(renderer.terrainTileSprites.size>5);assert.ok(renderer.decor.length>50);
   assert.equal(renderer.assetError,null);
 });
-console.log(cases+' raster landscape rendering checks passed.');
+assert.ok(cases>0,'Missing native raster test group '+group);
 if(output)console.log('Saved landscape previews to '+output);
 // Native canvas can keep image-decoder worker handles alive after rendering.
 process.exit(0);

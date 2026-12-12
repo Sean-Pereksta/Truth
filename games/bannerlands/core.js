@@ -760,7 +760,7 @@ export class Game {
       }
       // H stops travel without discarding the stable lane, preset or facing
       // preference of a placed formation. Explicit attack targets are cancelled.
-      u.order={...previous,x:u.x,y:u.y,mode:'hold',formation:previous.formation||'line',...facing};delete u.order.targetId;
+      u.order={...previous,x:u.x,y:u.y,mode:'hold',formation:previous.formation||'line',...facing};delete u.order.targetId;delete u.order.siegeKeep;delete u.order.siegeObjective;delete u.order.siegeAction;if(previous.bannerOrder)u.order.bannerOrder='hold';
       if(previous.advanceId!=null){
         delete u.order.advanceId;delete u.order.advanceIndex;delete u.order.advanceStatus;
         delete u.order.advancePace;delete u.order.advanceSpeed;delete u.order.marchSide;delete u.order.marchBack;

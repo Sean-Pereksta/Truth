@@ -78,7 +78,8 @@ export function levyPose(u,g,moving,windup=0,phase=u.phase,reduced=false){
 
 // Each page is shared with the older hero/engine palette. Eviction there
 // removes our entries too. Source ImageData is transient, never kept per pose.
-function tint(palette,sheet,frame,angle,color,small,worn){
+function tint(artist,sheet,frame,angle,color,small,worn){
+  const palette=artist.palette;
   const idx=frame*8+angle;
   const key=((idx*3+worn)*2+Number(small))*16777216+color;
   const cached=sheet.cache.get(key);
@@ -110,8 +111,16 @@ function tint(palette,sheet,frame,angle,color,small,worn){
     }
   }
   const page=palette.allocate(w,h),x=page.x,y=page.y;
-  page.ctx.putImageData(pixels,x,y);
-  const cell={page,x,y,w,h,sw,sh,ax:f[k+4],ay:f[k+5]};
+  // Reading a page while adding the next pose forces a full-page copy on
+  // software compositors. Stage this tick's new poses on small reusable
+  // canvases, then upload the batch once, before the following draw pass.
+  const stage=artist.pool.pop()||document.createElement('canvas');
+  if(stage.width<w||stage.height<h||stage.height===150){
+    stage.width=Math.ceil(w/32)*32;stage.height=Math.ceil(h/32)*32;
+  }
+  stage.getContext('2d').putImageData(pixels,0,0);
+  const cell={page,x,y,w,h,sw,sh,ax:f[k+4],ay:f[k+5],stage,key,sheet,pixels};
+  artist.pending.push(cell);
   sheet.cache.set(key,cell);
   page.entries.push([sheet.cache,key]);
   page.x+=w+2;page.line=Math.max(page.line,h);page.last=++palette.clock;
@@ -122,16 +131,18 @@ export class LevyRenderer{
   constructor(load,palette){
     this.load=load;this.palette=palette;
     this.sheets=new Map();
-    this.trails=[];
+    this.trails=[];this.pending=[];this.pool=[];
     this.footfalls=new WeakMap();
   }
   request(kit){
     const cached=this.sheets.get(kit);
     if(cached)return cached;
     const sheet={...levySheets[kit],cache:new Map()};
-    sheet.ready=this.load(sheet.src).then(img=>{
+    sheet.ready=this.load(sheet.src).then(async img=>{
       if(img.width!==sheet.w||img.height!==sheet.h)throw Error('Invalid levy artwork: '+kit);
-      sheet.img=img;
+      // Keep a decoded frame source, even on browsers that otherwise decode
+      // a large WebP again on every cropped readback.
+      try{sheet.img=await globalThis.createImageBitmap(img);}catch{sheet.img=img;}
     }).catch(()=>{sheet.failed=true;});
     this.sheets.set(kit,sheet);
     return sheet;
@@ -165,15 +176,23 @@ export class LevyRenderer{
     const scale=kit==='club0'?.69:mounted?.449:.395;
     const worn=reduced||!u.maxHp||u.hp<=0?0:u.hp<u.maxHp*.28?2:u.hp<u.maxHp*.57?1:0;
     const rgb=parseInt((color||'#aab3ae').slice(1),16);
-    const f=tint(this.palette,sheet,frame,angle,rgb,small,worn);
-    c.drawImage(f.page.canvas,f.x,f.y,f.w,f.h,p.x+hitX-f.ax*scale,p.y+hitY-f.ay*scale,f.sw*scale,f.sh*scale);
+    const f=tint(this,sheet,frame,angle,rgb,small,worn);
+    c.drawImage(f.stage||f.page.canvas,f.stage?0:f.x,f.stage?0:f.y,f.w,f.h,p.x+hitX-f.ax*scale,p.y+hitY-f.ay*scale,f.sw*scale,f.sh*scale);
     if(!reduced&&u.hp>0&&renderer.directionalDisplayScale>=.95){
       if(moving&&u.onWall==null)this.track(renderer,u,g,p,mounted,phase);
-      if(u.hitVisual)this.sparks(renderer,c,u,g,p,mounted);
+      if(u.hitVisual)this.sparks(c,u,g,p,mounted);
     }
     return true;
   }
   begin(c,g,bounds,low){
+    for(const f of this.pending){
+      if(f.sheet.cache.get(f.key)===f){
+        f.page.ctx.putImageData(f.pixels,f.x,f.y);
+      }
+      if(this.pool.length<96)this.pool.push(f.stage);
+      f.stage=null;f.pixels=null;
+    }
+    this.pending.length=0;
     this.particles=0;this.steps=0;
     if(this.game!==g){this.game=g;this.trails.length=0;}
     if(low){this.trails.length=0;return;}
@@ -213,9 +232,9 @@ export class LevyRenderer{
     const axis=Math.atan2(dy,dx),water=tile.feature==='ford'||tile.terrain==='water';
     this.steps++;
     this.trails.push({x:p.x-side*2*Math.sin(axis),y:p.y+side*Math.cos(axis),wx:u.x,wy:u.y,axis,
-      horse,water,mud:tile.terrain==='forest'||g.weather==='rain',at:g.time,life:water?.52:horse?3.1:2.2});
+      horse,water,mud:tile.terrain==='forest'||renderer.sky?.rain>.2,at:g.time,life:water?.52:horse?3.1:2.2});
   }
-  sparks(renderer,c,u,g,p,horse){
+  sparks(c,u,g,p,horse){
     const impact=u.hitVisual,age=g.time-impact.at;
     if(!impact.blocked||age<0||age>.185||this.particles>=14)return;
     this.particles++;

@@ -171,3 +171,94 @@ export function drawTimberFall(c,p,f){
   }
   c.restore();
 }
+
+// Presentation of the authoritative timer. Later replay snapshots need no
+// separate crew clock, animation states or extra entities.
+export function crewActivity(u,now,progress){
+  const packed=u.trebuchetState==='packed';
+  const folding=u.trebuchetState==='takingDown';
+  const height=packed?0:folding?1-progress:progress;
+  const working=!packed&&progress<1;
+  const age=u.attackVisual?now-u.attackVisual.at:Infinity;
+  const firing=!working&&!packed&&age>=0&&age<.64;
+  const recovery=!packed&&!working&&!firing&&u.cooldown>0&&age>=.64&&age<12;
+  const reload=recovery?Math.min(1,Math.max(0,1-u.cooldown/(u.attackVisual.cycle||7.5))):1;
+  const beat=working?progress*(folding?6:11):recovery?reload*8:0;
+  const recoil=firing?Math.sin(Math.PI*age/.64):0;
+  return {height,working,folding,packed,firing,recovery,reload,beat,recoil};
+}
+
+export function drawEngineCrew(c,u,team,p,time,moving,progress,lowDetail){
+  const job=crewActivity(u,time,progress);
+  const advance=job.height;
+  const color=team.color||'#bfbc97',dark=team.dark||'#26374c';
+  const angle=Math.round((Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4)*8/tau)*tau/8;
+  const across=Math.abs(Math.cos(angle));
+  const span=19+across*9+advance*5;
+  c.save();c.translate(p.x,p.y);c.lineJoin='round';c.lineCap='round';
+  function line(x,y,a,b,w,col){
+    c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.strokeStyle=col;c.lineWidth=w;c.stroke();
+  }
+  function oval(x,y,w,h,col){
+    c.beginPath();c.ellipse(x,y,w,h,0,0,tau);c.fillStyle=col;c.fill();
+  }
+  if(advance>.04){
+    // Heraldry is furled as the team packs up.
+    const x=span-2,h=9+advance*27,y=3-h,wave=Math.sin(time*4+u.id);
+    line(x,2,x,y,1.8,'#462f22');line(x-.5,1,x-.5,y,.6,'#c0945a');
+    oval(x,y-1,1.4,1.6,'#f1c56d');
+    if(advance>.3){
+      const w=12*advance;
+      c.beginPath();c.moveTo(x,y);c.lineTo(x+w*.6,y+wave);c.lineTo(x+w,y+wave-.9);
+      c.lineTo(x+w*.72,y+wave+3.1);c.lineTo(x+w,y+wave+6.8);c.lineTo(x,y+6);
+      c.closePath();c.fillStyle=color;c.fill();c.strokeStyle=dark;c.lineWidth=.7;c.stroke();
+      line(x,y+.8,x+w*.74,y+wave+1,.8,'#f2d399');oval(x+w*.36,y+3,.94,1.18,'#fff3cd');
+    }
+  }
+  for(const sign of [-1,1]){
+    const beat=job.beat*tau+sign*1.73;
+    const reach=job.working||job.recovery?.5+.5*Math.sin(beat):0;
+    const walk=moving?Math.sin((u.phase||0)*1.3+sign)*2.7:0;
+    const pace=(job.working?Math.sin(beat*.22)*4:job.recovery?Math.cos(job.reload*tau)*4:0);
+    const drift=Math.cos(angle)*Math.sin(angle)*6*sign;
+    const x=sign*(span+pace+job.recoil*4),y=6+drift;
+    const crouch=reach*(job.working?5:3)+job.recoil*3;
+    oval(x,y+.5,7,2.4,'rgba(20,20,18,.39)');
+    c.save();c.translate(x,y);c.scale(-sign,1);
+    for(const side of [-1,1]){
+      const ankle=side*(3+walk);
+      line(side*1.7,-9+crouch*.55,ankle,-1,3.1,'#242127');
+      line(ankle,-.8,ankle+1.5,-.8,2,'#473126');
+    }
+    c.translate(reach*2-job.recoil*2,crouch-Math.abs(walk)*.43);
+    oval(0,-11,4.6,6.7,dark);
+    oval(.3,-11,3.9,5.7,color);
+    line(-3,-9,3.1,-9.5,1.5,'#704029');oval(.8,-9.5,1,1,'#f5c279');
+    oval(1,-17,2.8,3.4,'#ca8756');
+    oval(.6,-19,3.9,3.1,'#313237');
+    oval(.5,-19.8,3.1,2.3,'#909fa1');
+    line(-3.6,-18.1,4.3,-18.6,1.3,'#cda460');
+    line(-.5,-21.4,1.4,-20.7,.9,'#ecf3dc');
+    const hand=6+reach*2.2-job.recoil*3,grip=-12+reach*3.5-job.recoil*4;
+    line(-2,-14,1,-10,3.5,'#3b3631');line(1,-10,hand,grip,2.7,'#604630');
+    oval(-2,-14.1,2.4,2.3,'#808885');oval(hand,grip,1.7,1.8,'#d7a271');
+    if(job.recovery&&sign<0){
+      oval(hand,grip-2,3.8,3.5,'#41454a');oval(hand-1,grip-3,2.1,1.6,'#a39881');
+    }else if(job.working){
+      const endX=hand+reach*5-2,endY=grip-9+reach*6;
+      line(hand,grip,endX,endY,1.6,'#996441');
+      line(endX-2.3,endY+1,endX+2.3,endY-1,2.9,'#33343c');
+      line(endX-2.3,endY+.3,endX+2.3,endY-1.7,.89,'#c8c8ac');
+    }
+    c.restore();
+    if(!lowDetail&&job.recoil>0){
+      for(let i=0;i<4;i++){
+        c.globalAlpha=job.recoil*.28;
+        oval(sign*(span*.6+4*i+job.recoil*4),3-i*job.recoil,3+i,2+i,'#dfc498');
+      }
+      c.globalAlpha=1;
+    }
+  }
+  c.restore();
+  return job;
+}

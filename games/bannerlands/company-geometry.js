@@ -13,7 +13,7 @@ export function chooseDrill(g,troops,defs,threats,pref='auto'){
   for(const u of troops){
     const d=defs[u.type],kind=g.unitClass(u);
     const key=kind==='hero'?'hero':kind==='siege'?'escort':kind==='cavalry'?(d.ranged?'loose':'wedge'):
-      d.crossbow?'stagger':kind==='archer'||d.ranged?'firing':d.shieldType||d.shieldBearer?'shield':
+      d.crossbow?'stagger':kind==='archer'||d.ranged?'firing':d.shieldType==='heavy'||d.shieldBearer?'shield':
       d.spearBrace||d.spearWeapon?(/pike/i.test(u.type+d.label)?'pike':'spear'):d.hp>=190?'dense':'line';
     counts[key]=(counts[key]||0)+1;
   }

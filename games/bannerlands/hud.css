@@ -890,7 +890,7 @@ body.placing #fieldArmyControls,body.forming #fieldArmyControls,body.drawer-open
 /* Settlement command, folded while placing works so the center stays clear. */
 #fortPanel, #fortQuick, #fortQuote {
  position:absolute; top:calc(var(--hud-top) + 58px); left:calc(var(--hud-edge) + env(safe-area-inset-left,0px));
- z-index:24; width:min(298px,calc(100vw - 24px)); border:1px solid #a99564a6; border-radius:9px;
+ z-index:28; width:min(298px,calc(100vw - 24px)); border:1px solid #a99564a6; border-radius:9px;
  background:linear-gradient(130deg,#213639f7,#101e24fb); color:#eee5cd;
  box-shadow:0 6px 22px #030b104a; font:12px/1.4 'Segoe UI',Arial,sans-serif;
  max-height:calc(100dvh - 210px); overflow:auto; overscroll-behavior:contain;
@@ -940,7 +940,7 @@ body.placing #fieldArmyControls,body.forming #fieldArmyControls,body.drawer-open
 #fieldCommands #quickFormationOrders [aria-pressed=true] {background:#524734;box-shadow:inset 0 -2px #e9c080}
 #fieldCommands #mobileTroopControls {display:flex;align-items:center;position:relative;}
 #fieldCommands #mobileOptionsMenu {position:absolute;right:0;bottom:49px;display:grid;width:160px;gap:3px;background:var(--hud-surface);padding:6px;border:1px solid var(--hud-border);}
-#fieldCommands #mobileOptionsMenu button {min-height:38px;font-size:12px}
+#fieldCommands #mobileOptionsMenu button {min-height:44px;font-size:12px}
 #fieldCommands #mobileOptionsMenu[hidden],#fieldCommands #mobileOptionsMenu [hidden],
 #fieldCommands #siegeMenuButton[hidden],#companyToggle[hidden],#companyRoster[hidden],
 body:is(.placing,.forming,.drawer-open) :is(#companyToggle,#companyRoster) {display:none!important;}
@@ -1041,4 +1041,18 @@ body:is(.placing,.forming,.drawer-open) :is(#companyToggle,#companyRoster) {disp
  #fieldCommands #mobileOptionsMenu {grid-template-columns:1fr 1fr;width:218px;}
  #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) #siegeMenuButton {position:absolute;bottom:calc(100% + 5px);left:0;width:54px;background:var(--hud-surface);pointer-events:auto;}
  #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) {grid-template-columns:2fr 1fr!important;}
+}
+#topbar #pauseButton {font-size:0;}
+#topbar #pauseButton::before {content:'';display:inline-block;width:11px;height:15px;box-sizing:border-box;border-inline:4px solid #efd190;}
+#topbar #pauseButton[aria-label="Resume game"]::before {border:8px solid transparent;border-right:none;border-left:13px solid #efd190;}
+#companyRoster:not([hidden]) ~ #companyToggle {display:none;}
+#companyToggle[aria-expanded=true] {visibility:hidden;}
+#companyCards .companyBars strong {font-weight:500;}
+@media (orientation:portrait){
+ body:has(#heroHudButton:not([hidden])) #toast {top:calc(66px + env(safe-area-inset-top,0px));pointer-events:none;}
+ body:has(#heroHudButton:not([hidden])) #buildBanner {top:calc(68px + env(safe-area-inset-top,0px));}
+ body.placing:has(#heroHudButton:not([hidden])) #toast {top:calc(136px + env(safe-area-inset-top,0px));}
+ #companyToggle {top:calc(126px + env(safe-area-inset-top,0px));}
+ #fieldCommands #compactTroopSelection {min-height:36px}
+ #fieldCommands #compactTroopSelection #locateSelection {height:36px;min-height:36px}
 }

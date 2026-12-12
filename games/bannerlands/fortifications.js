@@ -181,7 +181,7 @@ export function fortPlan(g,k,order={}){
  const valid=plan.sites.filter(p=>!p.reason);
  if(!valid.length)return {...no(plan.sites[0]?.reason||'No eligible sections.'),...plan};
  if(valid.length+parts.length-valid.filter(p=>p.replace||p.repair).length>128)return {...no('Limit of 128 defenses per settlement.'),...plan};
- if(!['repair','emergency','upgrade'].includes(action)&&!preservesAccess(g,k,valid))
+ if(action!=='upgrade'&&!preservesAccess(g,k,valid.filter(p=>!p.repair)))
   return {...no('This would seal a passage. Add a gate or leave an opening.'),...plan};
  const cost=valid.reduce((sum,p)=>sum+(p.cost??Math.max(3,FORTS[p.type].cost-(p.replace?Math.floor(FORTS[g.byId.get(p.replace).type].cost*.7):0))),0);
  const seconds=Math.max(...valid.map(p=>p.repair?Math.ceil((g.byId.get(p.repair).maxHp-g.byId.get(p.repair).hp)/36):FORTS[p.type].seconds));
@@ -323,7 +323,7 @@ function descend(g,u,goal){
 }
 function assignPost(g,u,b,slot){
  let route=walkRoute(g,u,b);
- if(!route&&u.onWall){descend(g,u,b);route=walkRoute(g,u,b);}
+ if(!route&&u.onWall){descend(g,u,g.byId.get(b.fort));route=walkRoute(g,u,b);}
  if(!route)return false;
  g.interruptAction(u);u.target=null;u.seek=0;u.aggroAnchor=null;
  const away=(slot-(FORTS[b.type].slots-1)/2)*.25;
@@ -335,7 +335,11 @@ function assignPost(g,u,b,slot){
 export function advanceGuard(g,u,dt){
  const o=u.order,post=g.byId.get(o?.postId);
  if(!done(post)||!post?.fort||post.team!==u.team||!Array.isArray(o.walk)){
-  if(u.onWall)descend(g,u,o||u);
+  if(u.onWall){
+   const home=g.byId.get(g.byId.get(u.onWall)?.fort);
+   if(home&&g.isHuman(u.team)&&!o?.defendId)home.overrideUntil=g.time+15;
+   descend(g,u,o||u);
+  }
   if(o?.postId)g.idle([u.id]);
   return;
  }
@@ -409,9 +413,9 @@ function defense(g,k,parts,order,auto){
   k.breaches=[];world(g).dirty=true;return ok('Rubble cleared.');
  }
  const selected=new Set(ids);
- const troops=g.units.filter(u=>u.hp>0&&u.team===k.team&&['infantry','archer'].includes(g.unitClass(u))
+ const troops=g.units.filter(u=>u.hp>0&&u.team===k.team&&!g.unitDefinition(u)?.train&&(['infantry','archer'].includes(g.unitClass(u))||action==='sally'&&g.unitClass(u)==='cavalry')
   &&(ids.length?selected.has(u.id):near2(k,u)<(action==='reserves'?324:121))
-  &&(!auto||u.order?.defendId===k.id&&!u.order?.postId||!u.order?.defendId&&['idle','hold'].includes(u.order?.mode)&&!u.order?.advanceId&&!u.order?.placementId));
+  &&(!auto||u.order?.defendId===k.id&&(!u.order?.postId||action==='fallback'||action==='sally')||!u.order?.defendId&&['idle','hold'].includes(u.order?.mode)&&!u.order?.advanceId&&!u.order?.placementId));
  const stationed=troops.filter(u=>u.order?.defendId===k.id);
  const reserve=troops.filter(u=>!u.order?.postId);
  switch(action){
@@ -526,7 +530,7 @@ function response(g,k,parts){
  const send=action=>defense(g,k,parts,{action},true);
  if(!(k.sallyUntil>g.time))gateOrder(g,parts,!enemy);
  const conservative=preset==='Conservative',defensive=preset==='Defensive';
- if(s.gold>(defensive?120:220)&&parts.some(b=>b.hp<b.maxHp&&!b.repairing)||!enemy&&k.breaches?.length)
+ if(s.gold>(defensive?120:220)&&(parts.some(b=>done(b)&&b.hp<b.maxHp&&!b.repairing)||!enemy&&k.breaches?.length))
   build(g,k,{action:enemy&&defensive?'emergency':'repair'},true);
  if(!enemy){
   if(defensive&&k.manned<6)send('man');
@@ -569,6 +573,7 @@ export function updateForts(g,dt){
     b.progress=Math.min(1,b.progress+dt*rate/d.seconds);
     b.hp=Math.min(b.maxHp,b.hp+.78*b.maxHp*(b.progress-old));
     if(b.progress===1){
+     if(b.maxHp-b.hp<1e-5)b.hp=b.maxHp;
      b.repairing=false;b.emergency=false;w.dirty=true;
      if(d.temporary)b.expiresAt=g.time+d.temporary;
     }

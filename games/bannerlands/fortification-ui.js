@@ -22,7 +22,7 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
    '<label>All structures<select id="fortKind">'+options(Object.keys(FORTS))+'</select></label>'+
    '<small id="fortRole"></small>'+button('place','Place structure')+button('remove','Remove selected section')+
   '</div>'+
-  '<div id="fortDefense"><div class="fortGrid">'+
+  '<div id="fortDefense"><label id="fortCompanyLabel">Defending company<select id="fortCompany"></select></label><div class="fortGrid">'+
    button('man','Man the walls')+button('close','Close gates')+button('open','Open gates')+
    button('reserves','Call reserves')+button('breach','Defend breach')+button('fallback','Fall back')+
    button('sally','Sally out')+button('alarm','Sound alarm')+button('emergency','Emergency repair')+
@@ -30,6 +30,7 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
    '<label>Castellan<select id="fortCastellan">'+PRESETS.map(p=>'<option>'+p+'</option>').join('')+'</select></label>'+
    '<small id="fortControl"></small></div>');
  sheet.setAttribute('aria-label','Settlement command');
+ sheet.querySelector('[data-fort=fold]').setAttribute('aria-label','Minimize fortifications');
  const quick=element(field,'div','fortQuick',button('show','Fortifications'));
  const quote=element(field,'section','fortQuote','<b id="fortCost"></b><small id="fortHint"></small><div>'+
   button('cancel','Cancel')+button('undo','Undo')+button('confirm','Build')+'</div>');
@@ -37,6 +38,7 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
  const drawer=element(document.getElementById('buildingOrders'),'div','fortDrawer',button('show','Fortifications & defense'));
  const $=id=>document.getElementById(id),control=a=>sheet.querySelector('[data-fort="'+a+'"]');
  let current=null,section=null,tab='build',folded=false,plan=null,draft=null,lastGame=null;
+ let companyKey=null,pressed=null;
  const status=(el,text)=>{if(el.textContent!==text)el.textContent=text;};
  function cancel(){draft=null;plan=null;quote.hidden=true;}
  function send(order){
@@ -55,6 +57,18 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
    lastGame=g;
   }
   current=keep;section=b?.fort?b:null;
+  const roster=g.teams[keep?.team]?.companies||[];
+  if(keep&&tab==='defense'){
+   const key=JSON.stringify(roster.map(c=>[c.id,c.name]));
+   $('fortCompanyLabel').hidden=!roster.length;
+   if(key!==companyKey){
+    const list=$('fortCompany'),old=list.value;
+    list.replaceChildren(new Option('Nearby defenders',''));
+    for(const c of roster)list.add(new Option(c.name,String(c.id)));
+    if(roster.some(c=>String(c.id)===old))list.value=old;
+    companyKey=key;
+   }
+  }
   drawer.hidden=!keep;
   quick.hidden=!keep||!ready()||!!draft||!folded;
   sheet.hidden=!keep||!ready()||!!draft||folded;
@@ -105,7 +119,12 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
   sheet.hidden=true;quick.hidden=true;quote.hidden=false;
  }
  function click(e){
-  const action=e.target.closest('[data-fort]')?.dataset.fort;
+  const source=e.target.closest('[data-fort]'),action=source?.dataset.fort;
+  // Some touch browsers send a click to the NEW control under a finger
+  // after the battlefield's pointerup selected a keep. Require the matching
+  // press. Keyboard and assistive activation have detail zero.
+  if(e.detail&&source!==pressed){e.preventDefault();return;}
+  pressed=null;
   if(!current||!action)return;
   if(action==='fold'){folded=true;redraw();return;}
   if(action==='show'){reset();folded=false;redraw();return;}
@@ -121,6 +140,11 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
    send(draft);return;
   }
   const order={keepId:current.id,action};
+  const company=Number($('fortCompany').value);
+  if(tab==='defense'&&company&&['man','sally','reserves','withdraw','breach','fallback'].includes(action)){
+   order.ids=gameOf().units.filter(u=>u.team===current.team&&u.hp>0&&u.companyId===company).map(u=>u.id);
+   if(!order.ids.length){toast('No surviving company members.',true);return;}
+  }
   if(section&&(['remove','upgrade','repair','withdraw','man'].includes(action)||FORTS[section.type].gate&&['open','close'].includes(action)))order.sectionId=section.id;
   if(['custom','place','gate','tower','perimeter','expand','upgrade','repair','emergency'].includes(action)){
    reset();
@@ -133,7 +157,11 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
   }
   send(order);
  }
- for(const el of [quote,sheet,quick,drawer])el.addEventListener('click',click);
+ for(const el of [quote,sheet,quick,drawer]){
+  el.addEventListener('pointerdown',e=>{pressed=e.target.closest('[data-fort]');});
+  el.addEventListener('pointercancel',()=>{pressed=null;});
+  el.addEventListener('click',click);
+ }
  $('fortKind').addEventListener('change',()=>status($('fortRole'),FORTS[$('fortKind').value].role));
  $('fortCastellan').addEventListener('change',e=>send({keepId:current.id,action:'appoint',preset:e.target.value}));
  return {
