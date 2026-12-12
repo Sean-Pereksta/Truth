@@ -1,3 +1,4 @@
+import {bindWorldSettings} from './living-world.js';
 import {SIEGE_TRAIN} from './siege.js';
 import {siegePanel} from './siege-panel.js';
 import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS,HOUSE_CONTENT} from './core.js';
@@ -16,6 +17,7 @@ import {HOST_CONNECTION_MESSAGE} from './multiplayer/lobby-ui.js';
 import {createTroopSelectionFilter,troopFilterShortcut} from './troop-selection.js';
 
 const $=id=>document.getElementById(id),canvas=$('battleCanvas'),field=$('battlefield');
+bindWorldSettings(document);
 const hudMarkup=new WeakMap();
 function setHudHTML(element,markup){if(hudMarkup.get(element)!==markup){element.innerHTML=markup;hudMarkup.set(element,markup);}}
 const renderer=new Renderer(canvas),view={x:0,y:0,zoom:1,w:800,h:600,dpr:Math.min(window.devicePixelRatio||1,2)};
@@ -895,7 +897,7 @@ function drawBattlePresentation(){
 }
 function frame(now){
  const dt=Math.min(.1,(now-lastNow)/1000);lastNow=now;frameMs=frameMs*.95+Math.max(.001,dt*1000)*.05;fps=1000/frameMs;
- ui.lowDetail=ui.quality==='auto'&&fps<46;
+ renderer.updateQuality?.(ui,fps,dt,started&&!menuOpen);
  const advancingLocally=started&&!menuOpen&&!game.remote&&!game.paused&&game.winner===null;
  ui.localPoseMix=null;
  if(!advancingLocally){
@@ -994,6 +996,7 @@ async function boot(){
  // terrain and overview once when the complete set of results is known.
  renderer.deferLandscapeRefresh=true;
  const details=[
+  renderer.loadCountryArt('assets/world/ground.webp','assets/world/country.webp'),
   renderer.loadLandsArt('assets/lands-atlas.png'),
   renderer.loadLandsGround('assets/lands-ground.png'),
   renderer.loadRiverMaterials('assets/battlefield-slice/river.png'),
