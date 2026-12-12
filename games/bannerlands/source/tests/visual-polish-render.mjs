@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {Game,HOUSES} from '../../core.js';
+import {drawBurst,drawStrike,drawChargeWake} from '../../battle-effects.js';
 import {Renderer} from '../../render.js';
 import {WarVision} from '../../vision.js';
 
@@ -43,6 +44,25 @@ const ui={selected:new Set(),selectedBuildings:new Set(),quality:'high',showGrid
 const view=(x,y,w=1100,h=760,zoom=1.1)=>({x:(x-y)*28,y:(x+y)*14,w,h,zoom,dpr:1});
 let checks=0;
 const test=(name,fn)=>{fn();checks++;console.log('PASS '+name);};
+test('Burst frames follow terrain, age, and direction while keeping transforms and alpha isolated',()=>{
+  const frame=canvas(196,196),ctx=frame.getContext('2d'),p={x:98,y:98};
+  const blank=digest(frame);
+  const sample=draw=>{
+    ctx.clearRect(0,0,196,196);draw();
+    const m=ctx.getTransform();
+    assert.deepEqual([m.a,m.b,m.c,m.d,m.e,m.f,ctx.globalAlpha],[1,0,0,1,0,0,1]);
+    return digest(frame);
+  };
+  const burst=(patch={},tile={},low=false)=>sample(()=>drawBurst(ctx,{type:'explosion',kind:'trebuchet',life:.84,maxLife:1,x:3,y:5,...patch},p,tile,low));
+  const early=burst();
+  assert.notEqual(early,blank);assert.equal(early,burst());
+  assert.equal(burst({life:0}),blank);
+  assert.equal(new Set([early,burst({}, {feature:'ford'}),burst({}, {terrain:'forest'}),burst({life:.55}),burst({}, {},true)]).size,5);
+  assert.notEqual(burst({type:'chargeImpact',dx:1,dy:0}),burst({type:'chargeImpact',dx:-1,dy:0}));
+  const strike=(spearWeapon,hammer)=>sample(()=>drawStrike(ctx,p,{x:1,y:0},{id:1,attackAnim:.85},{spearWeapon,hammer},false));
+  assert.equal(new Set([blank,strike(false,false),strike(true,false),strike(false,true)]).size,4);
+  assert.notEqual(sample(()=>drawChargeWake(ctx,p,1,0,.5,false)),sample(()=>drawChargeWake(ctx,p,1,0,.5,true)));
+});
 await r.loadBattlefieldProjectiles(asset('battlefield-slice/projectiles.png'));
 test('All six projectile visuals are distinct and respect fog and camera bounds',()=>{
   const shots=[{type:'arrow'},{type:'bolt',crossbow:true},{type:'javelin',sourceType:'dune_skirmisher'},{type:'axe'},{type:'rock'},{type:'rock',sourceType:'dragonfire_acolyte'}];

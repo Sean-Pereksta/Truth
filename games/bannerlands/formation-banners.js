@@ -6,6 +6,8 @@ const bannerPoint=(x,y)=>({x:(x-y)*BANNER_HW,y:(x+y)*BANNER_HH});
 const bannerDirections=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
 const bannerClamp=(value,low,high)=>Math.max(low,Math.min(high,value));
 const formationCues=new Map([
+  ['column',[-3,-3,-3,3,3,-3,3,3]],
+  ['dense',[-5,-2,5,-2,-5,2,5,2]],
   ['pike',[-5,2,-5,-2,0,2,0,-3,5,2,5,-2]],
   ['shield',[-7,-2,-7,1,-7,1,7,1,7,1,7,-2]],
   ['wedge',[-6,2,0,-2,0,-2,6,2]]

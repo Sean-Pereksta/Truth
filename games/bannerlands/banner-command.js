@@ -1,5 +1,6 @@
 // Thin client. The match owner validates all edits and resolves all orders.
 import {BANNER_MARKS,BANNER_DYES,VETERANCY,moraleName,integrityName} from './companies.js';
+import {formationSettings} from './formation-placement.js';
 import {DRILLS} from './company-geometry.js';
 
 const $=id=>document.getElementById(id);
@@ -109,7 +110,14 @@ export function installBannerCommands({getGame,ui,view,selected,toast,tone,focus
   }
   function doOrder(key,options={}){
     if(!selected().length)return;
-    if(key==='advance'){aim(key,options);return;}
+    if(key==='advance'){
+      // Saved company tactics still take precedence in the simulation.
+      if(!options.tactics&&ui.flickShape){
+        const layout=formationSettings(selected().filter(u=>!u.companyId).length,ui.flickShape);
+        options={tactics:{drill:layout.preset,files:layout.columns<=64?layout.columns:0,depth:layout.ranks}};
+      }
+      aim(key,options);return;
+    }
     reset();expand(false);send(key,options);updateHud();canvas.focus();
   }
   function place(p,enemy){

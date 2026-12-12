@@ -1,12 +1,12 @@
-import {companyGeometry} from './company-geometry.js';
+import {companyGeometry,compactFiles,MAX_RANKS} from './company-geometry.js';
 // Formation geometry belongs to the simulation. Nothing here selects a new
 // character-facing image; the renderer continues to use its existing two views.
 import {trebuchetOrderLocked} from './regiments.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-export const FORMATION_PRESETS=Object.freeze({line:'Line',pike:'Pike Block',shield:'Shield Wall',wedge:'Wedge',loose:'Loose'});
-const FORMATION_SPACING=Object.freeze({line:.56,pike:.52,shield:.48,wedge:.58,loose:.78});
+export const FORMATION_PRESETS=Object.freeze({line:'Line',pike:'Pike Block',shield:'Shield Wall',wedge:'Wedge',loose:'Loose',dense:'Block',column:'Column'});
+const FORMATION_SPACING=Object.freeze({line:.56,pike:.52,shield:.48,wedge:.58,loose:.78,dense:.48,column:.52});
 export function marchSlot(index,count,columns,formation){
   const spacing=FORMATION_SPACING[formation==='spread'?'loose':formation]??FORMATION_SPACING.line,rank=Math.floor(index/columns),rows=Math.ceil(count/columns);
   if(formation==='wedge'&&count>1){
@@ -17,12 +17,12 @@ export function marchSlot(index,count,columns,formation){
   return {rank,side:(index%columns-(inRank-1)/2)*spacing,back:(rank-(rows-1)/2)*spacing};
 }
 export function formationSettings(count,options={}){
-  const preset=FORMATION_PRESETS[options.preset]?options.preset:options.preset==='spread'?'loose':'line';
+  const preset=Object.hasOwn(FORMATION_PRESETS,options.preset)?options.preset:options.preset==='spread'?'loose':'line';
   const spacing=FORMATION_SPACING[preset],n=Math.max(1,count|0);
-  const requestedRanks=clamp(Math.round(options.ranks||(preset==='pike'?4:preset==='shield'?2:2)),1,Math.min(4,n));
-  // Width controls the column count, while the selected rank count bounds depth.
-  const minColumns=Math.ceil(n/Math.min(4,n)),maxColumns=n;
-  const columns=Number.isFinite(options.width)?clamp(Math.round(options.width/spacing)+1,minColumns,maxColumns):Math.ceil(n/requestedRanks);
+  const requestedRanks=clamp(Math.round(options.ranks||(preset==='pike'?4:2)),1,Math.min(MAX_RANKS,n));
+  const automatic=!options.ranks&&(preset==='column'||preset==='dense');
+  const columns=Number.isFinite(options.width)?clamp(Math.round(options.width/spacing)+1,Math.ceil(n/MAX_RANKS),n):
+    automatic?compactFiles(n,preset):Math.ceil(n/requestedRanks);
   const ranks=Math.ceil(n/columns),width=(Math.min(n,columns)-1)*spacing;
   return {preset,spacing,columns,ranks,width,depth:(ranks-1)*spacing,lockFacing:options.lockFacing!==false};
 }
@@ -142,6 +142,23 @@ export function formationPreview(g,troops,options={},defs={}){
   }
   return {...settings,...center,angle,faceX:fx,faceY:fy,standardAnchor:options.standardAnchor||null,slots,blocked:slots.filter(s=>s.blocked).length};
 }
+// A quick order can trade width for depth around a shoreline or structure.
+// Try a fixed number of alternatives, leave the center and bearing untouched,
+// and commit the resulting width so the server receives the identical shape.
+export function fitQuickFormation(g,troops,options,defs){
+  let best=formationPreview(g,troops,options,defs);
+  if(!best.blocked||options.ranks||Number.isFinite(options.width)||!['column','dense'].includes(best.preset))return best;
+  const base=best.columns,seen=new Set([base]);
+  for(const factor of [.8,1.2,.6,1.4]){
+    const files=clamp(Math.round(base*factor),Math.ceil(troops.length/MAX_RANKS),troops.length);
+    if(seen.has(files))continue;
+    seen.add(files);
+    const candidate=formationPreview(g,troops,{...options,width:(files-1)*best.spacing},defs);
+    if(candidate.blocked<best.blocked)best=candidate;
+    if(!best.blocked)break;
+  }
+  return best;
+}
 export function placeFormation(g,ids,options,defs){
   const troops=[...new Set(ids||[])].map(id=>g.byId.get(id)).filter(u=>u?.hp>0&&defs[u.type]&&g.teams[u.team]?.alive&&!trebuchetOrderLocked(u));
   if(!troops.length)return {ok:false,message:'Select soldiers first.'};
@@ -151,6 +168,11 @@ export function placeFormation(g,ids,options,defs){
   troops.sort((a,b)=>formationRole(g,a,defs)-formationRole(g,b,defs)||(same?a.order.slotIndex-b.order.slotIndex:a.id-b.id));
   const preview=formationPreview(g,troops,options,defs);
   if(preview.slots.every(s=>s.blocked))return {ok:false,message:'Forming: blocked or unreachable ground. Move or narrow the footprint.'};
+  if(!same&&!options.drill&&['dense','column'].includes(preview.preset)){
+    const center=troops.reduce((p,u)=>({x:p.x+u.x/troops.length,y:p.y+u.y/troops.length}),{x:0,y:0});
+    const ordered=assignFormationSlots(g,troops,preview.slots,center,preview.angle,defs);
+    troops.splice(0,troops.length,...ordered);
+  }
   const id=g.nextPlacementId=(g.nextPlacementId||0)+1;
   g.placedFormations??=new Map();
   const formation=preview.preset==='loose'?'spread':preview.preset==='wedge'?'wedge':'line';
@@ -216,5 +238,5 @@ export function drawFormationGround(c,preview,project,{slots=true,handles=true}=
   c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.moveTo(middle.x,middle.y);c.lineTo(arrow.x,arrow.y);c.stroke();
   const angle=Math.atan2(arrow.y-middle.y,arrow.x-middle.x);c.beginPath();c.moveTo(arrow.x,arrow.y);c.lineTo(arrow.x-Math.cos(angle-.5)*10,arrow.y-Math.sin(angle-.5)*10);c.moveTo(arrow.x,arrow.y);c.lineTo(arrow.x-Math.cos(angle+.5)*10,arrow.y-Math.sin(angle+.5)*10);c.stroke();
   if(handles){for(const q of [p(-half,0),p(half,0)]){c.fillStyle='#12292b';c.fillRect(q.x-6,q.y-6,12,12);c.strokeRect(q.x-6,q.y-6,12,12);}c.beginPath();c.arc(arrow.x,arrow.y,8,0,Math.PI*2);c.stroke();}
-  c.font='600 11px Segoe UI';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#10282d';c.fillStyle='#f7e4bc';const text=`${preview.ranks} rank${preview.ranks===1?'':'s'} · ${FORMATION_PRESETS[preview.preset]||'Formation'}${preview.blocked?' · blocked '+preview.blocked:''}`;c.strokeText(text,middle.x,middle.y-14);c.fillText(text,middle.x,middle.y-14);c.restore();
+  c.font='600 11px Segoe UI';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#10282d';c.fillStyle='#f7e4bc';const text=`${FORMATION_PRESETS[preview.preset]||'Formation'} · ${preview.columns} × ${preview.ranks}${preview.blocked?' · blocked '+preview.blocked:''}`;c.strokeText(text,middle.x,middle.y-14);c.fillText(text,middle.x,middle.y-14);c.restore();
 }
