@@ -114,6 +114,13 @@ test('a Targaryen guest sees Dragonspire readiness, weighted supply and the drag
   assert.equal(breath.dx,1);assert.equal(breath.dy,0);
   assert.ok(remote.fireZones.some(z=>z.team===1&&z.life>0));
   for(const id of [victim.id,guard.id])assert.ok(remote.byId.get(id).dragonBurnUntil>remote.time);
+  const panicked=remote.byId.get(guard.id);
+  assert.ok(panicked.dragonPanicUntil>remote.time&&panicked.dragonPanicUntil<panicked.dragonBurnUntil);
+  assert.equal(remote.byId.get(victim.id).dragonPanicUntil,undefined);
+  assert.equal(panicked.flight,undefined);assert.equal(panicked.heat,undefined);
+  world.time+=2;synchronize();
+  assert.equal(panicked.dragonPanicUntil,undefined);
+  assert.ok(panicked.dragonBurnUntil>remote.time);
   const hidden=match.snapshot(0).teams[1];
   assert.equal(hidden.count,undefined);assert.equal(hidden.dragonId,undefined);
   world.damage(dragon,dragon.hp*100,{team:0});

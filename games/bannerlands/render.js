@@ -4,10 +4,10 @@ import {TurnArt} from './turn-art.js';
 import {LevyRenderer,levyKit} from './levy-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
 import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew,drawEngineLivery} from './siege-art.js';
-import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonLift,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
+import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonLift,dragonWing,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
 import {DirectionalPalette} from './directional-palette.js';
-import {drawDragonBreath,createScorchBed,createGroundFlameFrame} from './dragon-flame.js';
+import {drawDragonBreath,createScorchBed,createGroundFlameFrame,drawPackedFlame} from './dragon-flame.js';
 import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
 import {queueArtwork} from './asset-loader.js';
 import {drawImpact,validImpactSheet} from './battle-effects.js';
@@ -190,7 +190,7 @@ export class Renderer{
   loadDirectionalRow(row){
     if(!row.loading){
       row.loading=loadBattlefieldSheet(row.src).then(img=>{
-        if(img.width!==row.w*row.columns.size||img.height!==row.h*8)throw Error('Invalid directional sheet: '+row.src);
+        if(img.width!==(row.packed?.width??row.w*row.columns.size)||img.height!==(row.packed?.height??row.h*8))throw Error('Invalid directional sheet: '+row.src);
         row.img=img;
       }).catch(error=>{row.failed=true;throw error;});
     }
@@ -213,6 +213,27 @@ export class Renderer{
       return false;
     }
     const pose=atlasPose(u,g,moving,windup,phase);
+    if(row.packed){
+      const step=motion?.action??2*this.directionalFacing(u,g,direction,windup);
+      const key=this.dragonCell(row,step,pose,u,g);
+      // The compact sheet is always usable while a closer view decodes.
+      const page=((step+2)&15)>>2;
+      const detail=this.directionalDisplayScale>1.45&&!this.lowDetail;
+      const entry=detail&&this.dragonPages?.get(page);
+      if(detail&&!entry)this.loadDragonPage(page);
+      if(entry)entry.last=this.frame;
+      const high=entry?.image&&row.details[page];
+      const bank=high||row.packed,s=bank.scale;
+      const index=high?((step+2)&3)*row.columns.size+key%row.columns.size:key;
+      const [sx,sy,w,h,ax,ay,jaw]=bank.cells[index];
+      const air=dragonLift(u,g),age=dragonBreathAge(u,g);
+      const breathing=u.hp>0&&age>=0&&age<DRAGON_BREATH_SECONDS;
+      const fire=()=>drawDragonBreath(c,p,u.attackVisual,Math.round(step/2)%8,age,this.lowDetail,this.dragonFlame,air,jaw);
+      if(breathing&&step>8)fire();
+      c.drawImage(high?entry.image:row.img,sx,sy,w,h,p.x-ax*s,p.y-ay*s-air,w*s,h*s);
+      if(breathing&&step<=8)fire();
+      return true;
+    }
     const col=row.columns.get(pose)??row.columns.get(pose==='block'?'hit':'idle');
     const scale=row.worldScale??.5;
     if(motion&&u.type==='hero'&&this.turnArt.hero(c,'hero-'+sigil,pose,motion,p.x+hitX,p.y+hitY,scale,this.directionalDisplayScale<1))return true;
@@ -225,15 +246,10 @@ export class Renderer{
       img=frame.page.canvas;sx=frame.x;sy=frame.y;w=frame.w;h=frame.h;
       left=frame.cell.left;top=frame.cell.top;worldW=frame.cell.width;worldH=frame.cell.height;
     }
-    const breath=u.type==='dragon'&&u.hp>0?dragonBreathAge(u,g):Infinity;
-    const breathing=breath>=0&&breath<DRAGON_BREATH_SECONDS;
-    const airborne=u.type==='dragon'?dragonLift(u,g):0;
-    if(breathing&&angle>=5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame,airborne);
     // The painted strike already carries the forward lean. Keep its ground
     // pivot with the selection ring, and reserve displacement for hit reaction.
-    c.drawImage(img,sx,sy,w,h,p.x+(left-ax)*scale+hitX,p.y+(top-ay)*scale+hitY-airborne,worldW*scale,worldH*scale);
+    c.drawImage(img,sx,sy,w,h,p.x+(left-ax)*scale+hitX,p.y+(top-ay)*scale+hitY,worldW*scale,worldH*scale);
     if(u.hp>0&&(u.type==='beacon_engineer'||u.type==='trebuchet'||u.type==='siege'))drawEngineLivery(c,u,g.teams[u.team],p,angle,col,hitX,hitY);
-    if(breathing&&angle<5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame,airborne);
     return true;
   }
   async loadDragonArt(spireSrc,portraitSrc,flameSrc){
@@ -246,6 +262,34 @@ export class Renderer{
     this.fireSprites?.clear();
     this.structureSprites.clear();
   }
+  // Store only the current and previous bank. A quick pivot or several
+  // dragons on screen must not cause an endless download/eviction cycle.
+  loadDragonPage(page){
+    const row=this.directionalRow('dragon'),pages=this.dragonPages??=new Map();
+    const prior=pages.get(page);
+    if(prior)return prior.ready;
+    if(pages.size>=(this.dragonDetailLimit??2)){
+      let oldest=null;
+      for(const entry of pages.values()){
+        if(!entry.loading&&this.frame-entry.last>45&&(!oldest||oldest.last>entry.last))oldest=entry;
+      }
+      if(!oldest)return;
+      pages.delete(oldest.page);
+    }
+    const entry={page,last:this.frame,loading:true};
+    pages.set(page,entry);
+    entry.ready=loadBattlefieldSheet(row.detailSources[page]).then(img=>{
+      const bank=row.details[page];
+      if(img.width!==bank.width||img.height!==bank.height)return false;
+      entry.image=img;
+      return true;
+    }).catch(()=>false).finally(()=>{entry.loading=false;});
+    return entry.ready;
+  }
+  dragonCell(row,step,pose,u,g){
+    const col=row.columns.get(pose)??0;
+    return step*row.columns.size+col+(pose==='strike'?dragonWing(u,g):0);
+  }
   dragonContainsScreenPoint(u,g,groundPoint,point,zoom){
     const row=this.directionalRow('dragon');
     if(!row?.img||u.hp<=0||!(zoom>0))return false;
@@ -254,21 +298,21 @@ export class Renderer{
     const vx=u.motionVX??u.vx??0,vy=u.motionVY??u.vy??0;
     const moving=Math.hypot(vx,vy)>.07;
     const windup=zoom>=.5?combatPose(u,g,UNIT_DEFS.dragon,moving)?.windup:0;
-    const col=row.columns.get(atlasPose(u,g,moving,windup))??0;
-    const angle=this.directionalFacing(u,g,{x:u.facingX??vx,y:u.facingY??vy},windup,false);
-    const anchor=directionalAnchor(row,angle,col),key=angle*row.columns.size+col;
-    const px=(point.x-groundPoint.x)/zoom/scale+(anchor?.x??row.ax);
-    const py=((point.y-groundPoint.y)/zoom+lift+dragonLift(u,g))/scale+(anchor?.y??row.ay);
-    if(px<0||py<0||px>=row.w||py>=row.h)return false;
+    const step=this.motion?.states.get(u)?.action??2*this.directionalFacing(u,g,{x:u.facingX??vx,y:u.facingY??vy},windup,false);
+    const key=this.dragonCell(row,step,atlasPose(u,g,moving,windup),u,g);
+    const [sx,sy,sw,sh,ax,ay]=row.packed.cells[key];
+    const px=(point.x-groundPoint.x)/zoom/scale+ax;
+    const py=((point.y-groundPoint.y)/zoom+lift+dragonLift(u,g))/scale+ay;
+    if(px<0||py<0||px>=sw||py>=sh)return false;
     const masks=row.hitMasks??=new Map();
     let mask=masks.get(key);
     if(!mask){
-      const w=Math.ceil(row.w/4),h=Math.ceil(row.h/4),canvas=makeCanvas(w,h);
+      const w=Math.ceil(sw/4),h=Math.ceil(sh/4),canvas=makeCanvas(w,h);
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
-      ctx.drawImage(row.img,col*row.w,angle*row.h,row.w,row.h,0,0,w,h);
+      ctx.drawImage(row.img,sx,sy,sw,sh,0,0,w,h);
       mask=ctx.getImageData(0,0,w,h);masks.set(key,mask);
     }
-    const x=Math.floor(px/row.w*mask.width),y=Math.floor(py/row.h*mask.height);
+    const x=Math.floor(px/sw*mask.width),y=Math.floor(py/sh*mask.height);
     return mask.data[(y*mask.width+x)*4+3]>=88;
   }
   async loadBridgeArt(src='./assets/bridges/stone-edges.png'){
@@ -1556,10 +1600,11 @@ export class Renderer{
     const planted=u.spearState==='braced'||u.spearState==='lowering';
     const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
     const pose=zoom>=.5?combatPose(u,g,definition,speed2>.07**2):null;
-    const motion=!dragon&&u.hp>0?this.motion?.sample(u,g,ui.localPoseMix,direction,speed2,phase,mounted,pose?.windup):null;
+    const motion=u.hp>0?this.motion?.sample(u,g,ui.localPoseMix,dragon?attackFacing(u,g,direction):direction,speed2,phase,mounted,pose?.windup):null;
     const moving=motion?.moving??(speed2>.07**2);
     if(this.bridgeArtwork?.spanReady)p.y-=this.bridgeArtwork.deckLift(g,worldX,worldY);
     if(dragon){
+      this.flushBurns(c);
       if(this.lowDetail)ellipse(c,p.x,p.y+1,31,12,'rgba(17,18,21,.24)');
       else {
         const lift=dragonLift(u,g);
@@ -1769,29 +1814,34 @@ export class Renderer{
     }
   }
   fireZones(c,g,bounds,zoom){
-    const zones=g.fireZones||[];let visible=0;
-    for(let index=zones.length-1;index>=0&&visible<24;index--){const z=zones[index];if(!(z.life>0)||g.config?.fogOfWar&&!g.isVisibleTo((g.playerTeam??0),{x:z.x,y:z.y}))continue;const p=iso(z.x,z.y),radius=clamp(z.radius||1,.3,3),rw=radius*40,rh=radius*20;if(p.x+rw<bounds.left||p.x-rw>bounds.right||p.y+rh<bounds.top||p.y-rh-45>bounds.bottom)continue;visible++;
-      const fade=Math.min(1,z.life/.7),heat=.45+.55*clamp(z.life/(z.maxLife||4),0,1);
+    const zones=g.fireZones||[];
+    let visible=0;
+    for(let index=zones.length-1;index>=0&&visible<24;index--){
+      const z=zones[index];
+      if(!(z.life>0)||g.config?.fogOfWar&&!g.isVisibleTo(g.playerTeam??0,{x:z.x,y:z.y}))continue;
+      const p=iso(z.x,z.y),radius=clamp(z.radius||1,.3,3),rw=radius*40,rh=radius*20;
+      if(p.x+rw<bounds.left||p.x-rw>bounds.right||p.y+rh<bounds.top||p.y-rh-56>bounds.bottom)continue;
+      visible++;
+      const age=clamp(1-z.life/(z.maxLife||4),0,1),fade=Math.min(1,z.life/.7);
+      const heat=.38+.62*(1-age),grow=Math.min(1,.34+age*10);
       const count=zoom<.3?3:this.lowDetail?5:10;
       const seed=Math.round(z.x*59)+Math.round(z.y*71)*31,spin=hash(seed)*TAU;
       c.save();c.globalAlpha*=fade;
       this.scorchBed??=createScorchBed();
       c.drawImage(this.scorchBed,p.x-rw,p.y-rh,rw*2,rh*2);
       for(let k=0;k<count;k++){
-        const angle=spin+k*2.399963,dist=radius*Math.sqrt((k+.5)/count)*.88;
-        const foot=iso(z.x+Math.cos(angle)*dist,z.y+Math.sin(angle)*dist);
-        const noise=hash(seed,k),phase=g.time*(9+noise*4)+k*3.7+spin;
-        const height=(20+22*noise)*(1+.1*Math.sin(phase*.55))*heat;
-        const width=height*(.66+.29*hash(k,seed));
-        const sprite=this.fireSprite(Math.floor(phase)&15,k%3);
-        c.drawImage(sprite,foot.x-width*.5,foot.y-height*.83,width,height);
-        if(!this.lowDetail&&zoom>.35&&k%3===0){
-          const rise=(g.time*(.65+noise*.3)+noise)%1;
-          const x=foot.x+rise*(4+noise*8)+Math.sin(rise*7+k)*2,y=foot.y-height*.53-rise*17;
-          c.save();c.globalAlpha*=(1-rise)*.85;line(c,x,y,x+.8,y-1.6,'#ffc573',1.05);c.restore();
-        }
-      }c.restore();
+        const angle=spin+k*2.399963,dist=Math.sqrt((k+.5)/count)*.86*grow;
+        const x=p.x+Math.cos(angle)*dist*rw,y=p.y+Math.sin(angle)*dist*rh;
+        const noise=hash(seed,k),phase=g.time*(13+noise*5)+k*3.7+spin;
+        const h=(31+25*noise)*(1+.08*Math.sin(phase*.55))*heat;
+        this.drawFireCluster(c,x,y,h*(.71+.26*hash(k,seed)),h,Math.floor(phase),k%3);
+      }
+      c.restore();
     }
+  }
+  drawFireCluster(c,x,y,w,h,frame,variant){
+    if(drawPackedFlame(c,this.dragonFlame,frame,variant,x,y,w,h))return;
+    c.drawImage(this.fireSprite(frame,variant%3),x-w*.5,y-h*.83,w,h);
   }
   fireSprite(frame,variant=0){
     if(!this.dragonFlame)return this.scorchBed??=createScorchBed();
@@ -1804,20 +1854,41 @@ export class Renderer{
     const remaining=(entity.dragonBurnUntil??g.dragonBurns?.get(entity.id)?.until??0)-g.time;
     if(remaining<=0)return;
     const low=this.lowDetail,cells=this.burningCells??=new Set();
-    const size=low?1.7:.65,key=Math.floor(entity.x/size)*65536+Math.floor(entity.y/size);
-    if(cells.size>=(low?10:28)||cells.has(key))return;
+    const size=low?1.05:.48,key=Math.floor(entity.x/size)*65536+Math.floor(entity.y/size);
+    if(cells.size>=(low?18:48)||cells.has(key))return;
     cells.add(key);
-    const variety=hash(entity.id,41),phase=g.time*(10+3*variety)+entity.id;
-    const height=(building?31:16)*(1+.47*variety)*(.8+.2*Math.min(1,remaining));
-    const width=height*(building?.83:.64);
+    const panic=entity.dragonPanicUntil>g.time;
+    const variety=hash(entity.id,41),phase=g.time*(13+5*variety)+entity.id;
+    const height=(building?54:panic?62:48)*(.90+.26*variety)*(.64+.36*Math.min(1,remaining));
+    const width=height*(building?.85:.56);
+    const opacity=Math.min(1,remaining*3)*(panic?.96:.84);
     x+=(variety-.5)*(building?16:6);
-    c.save();c.globalAlpha*=Math.min(1,remaining*3)*.85;
-    c.drawImage(this.fireSprite(Math.floor(phase)&15,entity.id%3),x-width*.5,y-height*.83,width,height);
-    if(!low){
-      const t=phase*.068%1,sparkX=x+Math.sin(phase*.35)*4;
-      c.globalAlpha*=1-t;line(c,sparkX,y-height*.55-t*9,sparkX+1.4,y-height*.55-t*9-2.2,'#ffc77d',1);
-    }
-    c.restore();
+    // The tips lean opposite the soldier's screen-space motion while the
+    // flame roots stay attached at waist level. No per-unit particles.
+    const drift=panic&&!low?clamp(((entity.motionVX??entity.vx??0)-(entity.motionVY??entity.vy??0))*.075,-.32,.32):0;
+    const variant=(building?0:3)+entity.id%3,frame=Math.floor(phase);
+    if(!building&&this.collectBurns){
+      // Draw visible shoulder fires above overlapping ranks, under airborne
+      // dragons and fog. Keep buildings in their own local transform.
+      this.burnQueue.push(x,y,width,height,frame,variant,opacity,drift);
+    }else this.paintBurn(c,x,y,width,height,frame,variant,opacity,drift);
+  }
+  flushBurns(c){
+    this.collectBurns=false;
+    const q=this.burnQueue;
+    if(!q?.length)return;
+    for(let i=0;i<q.length;i+=8)this.paintBurn(c,q[i],q[i+1],q[i+2],q[i+3],q[i+4],q[i+5],q[i+6],q[i+7]);
+    q.length=0;
+  }
+  paintBurn(c,x,y,width,height,frame,variant,opacity,drift){
+    const alpha=c.globalAlpha;
+    c.globalAlpha=alpha*opacity;
+    if(Math.abs(drift)>.015){
+      c.save();c.translate(x,y);c.transform(1,0,drift,1,0,0);
+      this.drawFireCluster(c,0,0,width,height,frame,variant);
+      c.restore();
+    }else this.drawFireCluster(c,x,y,width,height,frame,variant);
+    c.globalAlpha=alpha;
   }
   effects(c,g,lowDetail=false,bounds,effects=visibleCombatEffects(g,bounds,lowDetail)){
     for(const {f,p} of effects){
@@ -1895,8 +1966,15 @@ export class Renderer{
     const layerScenery=!lowDetail&&v.zoom>=(level>=3?.55:.75);
     this.lowDetail=lowDetail;
     this.burningCells?.clear();
+    this.collectBurns=true;
+    (this.burnQueue??=[]).length=0;
     if(!this.w||!this.h)this.resize(v.w,v.h,v.dpr||1);if(this.cachedGame!==g)this.prepare(g);if(this.lastBuildingCount!==g.buildings.length||this.lastBuildingId!==(g.buildings.at(-1)?.id||0))this.clearBuildingSites(g);if(g.config?.fogOfWar&&this.territoryVisionRevision!==g.vision.revision){this.updateTerritory(g);this.territoryVisionRevision=g.vision.revision;const signature=scene.buildings.map(b=>b.id).join(',')+'|'+scene.castles.map(b=>b.id).join(',');if(signature!==this.fogSiteSignature){this.clearBuildingSites(g);this.fogSiteSignature=signature;}}if(g.time-this.territoryTime>(lowDetail?.55:.35)||this.territoryTime<0)this.updateTerritory(g);
     this.frame++;if(this.turnArt)this.turnArt.frame=this.frame;
+    if(this.dragonPages?.size&&this.frame%120===0){
+      for(const [page,entry] of this.dragonPages){
+        if(!entry.loading&&this.frame-entry.last>480)this.dragonPages.delete(page);
+      }
+    }
     const c=this.ctx,d=this.dpr;c.setTransform(d,0,0,d,0,0);
     const lighting=this.battlefieldLighting(c,v);c.fillStyle=lighting.glow;c.fillRect(0,0,v.w,v.h);
     c.save();c.translate(v.w/2-v.x*v.zoom,v.h/2-v.y*v.zoom);c.scale(v.zoom,v.zoom);
@@ -1964,7 +2042,7 @@ export class Renderer{
         (u.type==='infantry'||u.type==='archer'||u.type==='cavalry');
       const side=compact?-76:pad,top=compact?-48:pad;
       if(p.x>bounds.left-side&&p.x<bounds.right+side&&p.y>bounds.top-top&&p.y<bounds.bottom+pad){
-        const unitDepth=p.y+(u.onWall?9:0);
+        const unitDepth=p.y+(u.onWall?9:0)+(u.type==='dragon'?this.mapH+512:0);
         if(u.onWall)wallFoot(g,u,p);
         items.push({depth:unitDepth,kind:2,obj:u,p,x,y,phase:unitPresentationPhase(g,u,mix)});
         visibleTroops.push(u);
@@ -2013,6 +2091,7 @@ export class Renderer{
         c.drawImage(image,-48*s,-100*s,96*s,112*s);c.restore();
       }else c.drawImage(image,p.x-48*s,p.y-100*s,96*s,112*s);
     }else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
+    this.flushBurns(c);
     (this.formationBannerLayer??=new FormationBannerLayer()).draw(c,visibleTroops,g.teams,{source:g,time:g.time,zoom:v.zoom,bounds,selected:ui.selected,lowDetail,visible:u=>!g.config?.fogOfWar||g.isVisibleTo((g.playerTeam??0),u),drawCrest:(ctx,team,x,y,size)=>this.drawHouseCrest(ctx,team,x,y,size)});
     c.imageSmoothingEnabled=smoothing;
     this.projectiles(c,g,bounds);this.effects(c,g,lowDetail,bounds,combatEffects);this.drawFog(c,g);

@@ -45,9 +45,10 @@ try{
   const dragonArt=await page.evaluate(async()=>{
     const {renderer}=window.__bannerlands,row=renderer.directionalRow('dragon');
     await renderer.loadDirectionalRow(row);
-    return [row.img,renderer.dragonspireFrame.image,renderer.dragonIcon,renderer.dragonFlame].map(img=>img.complete&&img.naturalWidth>0&&img.src.startsWith('data:image/webp;'));
+    await renderer.loadDragonPage(0);
+    return [row.img,renderer.dragonspireFrame.image,renderer.dragonIcon,renderer.dragonFlame,renderer.dragonPages.get(0).image].map(img=>img.complete&&img.naturalWidth>0&&img.src.startsWith('data:image/webp;'));
   });
-  assert.deepEqual(dragonArt,[true,true,true,true],'Dragon, Dragonspire, recruitment portrait and breath frames load offline.');
+  assert.deepEqual(dragonArt,[true,true,true,true,true],'Dragon, Dragonspire, recruitment portrait, breath frames and close views load offline.');
   await page.waitForFunction(()=>performance.getEntriesByName('bannerlands-detail-art-finished').length>0,null,{timeout:120000});
   const expansion=await page.evaluate(async()=>{
     const {renderer:r,game:g}=window.__bannerlands;

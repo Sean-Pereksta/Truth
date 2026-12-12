@@ -507,7 +507,10 @@ export class Game {
   eliminate(team,reason='castle',location=null){
     const s=this.teams[team];if(!s?.alive)return;s.alive=false;s.count=0;s.tiles=0;s.value=0;s.banners=0;s.keeps=0;s.income=0;s.heroTimer=0;s.rally=null;
     delete s.dragonId;
-    if(this.dragonBurns)for(const [id,burn] of this.dragonBurns)if(burn.team===team||this.byId.get(id)?.team===team)this.dragonBurns.delete(id);
+    if(this.dragonBurns)for(const [id,burn] of this.dragonBurns)if(burn.team===team||this.byId.get(id)?.team===team){
+      const foe=this.byId.get(id);if(foe&&burn.flight)foe.dragonPanicUntil=0;
+      this.dragonBurns.delete(id);
+    }
     BattleStandards.eliminateStandards(this,team);
     for(const b of this.buildings)if(b.type==='keep'&&b.team===team)Forts.destroyFort(this,b);
     for(const u of this.units)if(u.team===team){u.hp=0;u.target=null;u.order=null;}
@@ -1107,7 +1110,7 @@ export class Game {
   updateSpecialists(dt){
     for(const u of this.units){if(u.hp<=0)continue;const poison=u.crannogPoison;
       if(poison&&poison.until>this.time&&this.hostile(poison.team,u.team)){this.damage(u,poison.dps*dt,{team:poison.team,type:poison.sourceType,sourceId:poison.sourceId,secondary:true});if(u.hp<=0)continue;}
-      if(u.type!=='river_ranger'||(u.riverMendAt||0)>this.time)continue;u.riverMendAt=this.time+4;
+      if(u.type!=='river_ranger'||u.dragonPanicUntil>this.time||(u.riverMendAt||0)>this.time)continue;u.riverMendAt=this.time+4;
       let target=null,wounded=0;this.hash.visit(u.x,u.y,3,v=>{if(v===u||v.team!==u.team||v.hp<=0||(v.riverMendedUntil||0)>this.time||ds(u,v)>=9)return;const missing=1-v.hp/v.maxHp;if(missing>wounded){wounded=missing;target=v;}});
       if(target){target.hp=Math.min(target.maxHp,target.hp+target.maxHp*.06);target.riverMendedUntil=this.time+4;u.supportVisual={at:this.time,targetId:target.id};this.specialCue('heal',target,u.team);}
     }
@@ -1120,8 +1123,26 @@ export class Game {
     candidates.filter(({target})=>this.combatTerrain.canShoot({x:p.sx,y:p.sy},target)).slice(0,3).forEach(({target},index)=>{const amount=p.siegeBaseDamage*(BUILD_DEFS[target.type]?3:1)*.7**index;this.damage(target,amount,source);this.specialCue('pierce',target,p.team);});
   }
   addFireZone(team,x,y,radius,life,dps){
-    const near=this.fireZones.find(z=>z.team===team&&(z.x-x)**2+(z.y-y)**2<.16);if(near){near.life=Math.max(near.life,life);near.maxLife=Math.max(near.maxLife,life);near.radius=Math.max(near.radius,radius);near.dps=Math.max(near.dps,dps);return;}
-    if(this.fireZones.length>=24)this.fireZones.shift();this.fireZones.push({team,x,y,radius,life,maxLife:life,dps});
+    const near=this.fireZones.find(z=>z.team===team&&(z.x-x)**2+(z.y-y)**2<.16);if(near){near.life=Math.max(near.life,life);near.maxLife=Math.max(near.maxLife,life);near.radius=Math.max(near.radius,radius);near.dps=Math.max(near.dps,dps);return near;}
+    if(this.fireZones.length>=24)this.fireZones.shift();
+    const zone={team,x,y,radius,life,maxLife:life,dps};this.fireZones.push(zone);return zone;
+  }
+  dragonCanScatter(u){
+    if(u.onWall||u.order?.postId||u.type==='giant'||UNIT_DEFS[u.type]?.train)return false;
+    const kind=this.unitClass(u);
+    return kind==='infantry'||kind==='archer'||kind==='cavalry';
+  }
+  scatterFromFire(foe,burn,dx,dy){
+    // A stable, splayed heading per soldier. No new campaign RNG calls, orders,
+    // path fields or changes to the formation's assigned slots.
+    const seed=(Math.imul(foe.id,0x9e3779b1)>>>0)/4294967296;
+    const angle=Math.atan2(dy,dx)+(seed-.5)*1.13;
+    const duration=Math.min(burn.until-this.time,1.22+.46*seed);
+    burn.flight={x:Math.cos(angle),y:Math.sin(angle)};
+    foe.dragonPanicUntil=this.time+duration;
+    this.interruptAction(foe);
+    foe.target=null;foe.seek=0;
+    if(this.unitClass(foe)==='cavalry')this.stopCharge(foe);
   }
   breatheFire(u,target,baseDamage){
     const d=UNIT_DEFS.dragon,breath=u.attackVisual;
@@ -1132,11 +1153,27 @@ export class Game {
     const team=u.team,source={team,type:u.type,sourceId:u.id,impactKind:'fire'};
     const weaponScale=this.upgradeMultiplier('weapons',this.teams[team].upgrades.weapons);
     const scorch=(foe,damage)=>{
-      this.damage(foe,damage*(BUILD_DEFS[foe.type]?1.65:1),source);
+      if(foe.hp<=0||!this.hostile(team,foe.team))return;
+      const previous=this.dragonBurns?.get(foe.id);
+      const old=previous?.until>this.time?previous:null;
+      const scatter=!old&&this.dragonCanScatter(foe);
+      // A full hit exceeds many soldiers' entire health bar. Split that same
+      // hit across the flash and a short surge of heat so the ranks can break.
+      const heat=scatter?{source,at:this.time,damage:0,paid:0}:null;
+      this.damage(foe,damage*(BUILD_DEFS[foe.type]?1.65:1),source,heat);
       if(foe.hp<=0||foe.type==='standard')return;
       this.dragonBurns??=new Map();
-      const old=this.dragonBurns.get(foe.id),dps=d.burnDps*weaponScale;
-      this.dragonBurns.set(foe.id,{team:old&&old.dps>dps?old.team:team,dps:Math.max(dps,old?.dps||0),until:this.time+d.burnSeconds});
+      const burn=old||{},dps=d.burnDps*weaponScale;
+      if(!old||burn.dps<=dps){burn.team=team;burn.dps=dps;}
+      burn.until=this.time+d.burnSeconds;
+      this.dragonBurns.set(foe.id,burn);
+      if(scatter){
+        if(heat.damage>0)burn.heat=heat;
+        // The two sides of a formation peel away from the center of the cone.
+        const lateral=(foe.y-u.y)*dx-(foe.x-u.x)*dy;
+        const side=Math.abs(lateral)>.1?Math.sign(lateral):foe.id%2?1:-1;
+        this.scatterFromFire(foe,burn,dx*.56-dy*side,dy*.56+dx*side);
+      }
     };
     const splash=foe=>{
       if(foe===target||foe.hp<=0||!this.hostile(team,foe.team))return;
@@ -1149,14 +1186,44 @@ export class Game {
     scorch(target,baseDamage);
     this.hash.visit((u.x+target.x)/2,(u.y+target.y)/2,length/2+radius+.25,splash);
     for(const building of this.buildings)splash(building);
-    this.addFireZone(team,target.x,target.y,radius,d.burnSeconds,d.burnDps*weaponScale);
+    const zone=this.addFireZone(team,target.x,target.y,radius,d.burnSeconds,d.burnDps*weaponScale);
+    zone.dragonUntil=this.time+d.burnSeconds;
+    zone.dragonDps=d.burnDps*weaponScale;
   }
   updateHouseEffects(dt){
     if(!this.fireZones.length&&!this.dragonBurns?.size)return;
-    const burning=new Map();for(const z of this.fireZones){z.life-=dt;if(z.life<=0)continue;this.hash.visit(z.x,z.y,z.radius,u=>{if(this.hostile(u.team,z.team)&&u.hp>0&&ds(u,z)<z.radius*z.radius){const old=burning.get(u.id);if(!old||old.dps<z.dps)burning.set(u.id,{u,dps:z.dps,team:z.team});}});}
+    const burning=new Map();
+    for(const z of this.fireZones){
+      z.life-=dt;if(z.life<=0)continue;
+      this.hash.visit(z.x,z.y,z.radius,u=>{
+        if(u.hp<=0||!this.hostile(u.team,z.team)||ds(u,z)>=z.radius*z.radius)return;
+        const old=burning.get(u.id);if(!old||old.dps<z.dps)burning.set(u.id,{u,dps:z.dps,team:z.team});
+        // Crossing the scorch can ignite a new soldier once. No contagion or
+        // extra time from normal fire pots, even when the two zones merge.
+        if(z.dragonUntil>this.time&&!this.dragonBurns?.has(u.id)&&this.dragonCanScatter(u)){
+          const burn={team:z.team,dps:z.dragonDps,until:z.dragonUntil};
+          this.dragonBurns??=new Map();this.dragonBurns.set(u.id,burn);
+          this.scatterFromFire(u,burn,u.x-z.x,u.y-z.y);
+        }
+      });
+    }
     if(this.dragonBurns)for(const [id,burn] of this.dragonBurns){
       const u=this.byId.get(id);
-      if(!u||u.hp<=0||burn.until<=this.time||!this.teams[burn.team]?.alive){this.dragonBurns.delete(id);continue;}
+      if(!u||u.hp<=0||!this.teams[burn.team]?.alive||!this.hostile(u.team,burn.team)){
+        this.dragonBurns.delete(id);continue;
+      }
+      if(burn.heat){
+        const h=burn.heat;
+        // Integrate from elapsed time, even if a tick spans the end of the
+        // surge. The outstanding hit is separate from strongest-only burn DPS.
+        const fraction=clamp((this.time-h.at)/1.7,0,1)**3;
+        if(fraction>h.paid&&this.teams[h.source.team]?.alive&&this.hostile(u.team,h.source.team)){
+          this.applyResolvedDamage(u,h.damage*(fraction-h.paid),h.source);
+        }
+        h.paid=fraction;
+        if(fraction===1)burn.heat=null;
+      }
+      if(u.hp<=0||burn.until<=this.time){this.dragonBurns.delete(id);continue;}
       if((burning.get(id)?.dps||0)<burn.dps)burning.set(id,{u,dps:burn.dps,team:burn.team});
     }
     for(const {u,dps,team}of burning.values())this.damage(u,dps*dt*heroBurnMultiplier(this,team,u),{team});this.fireZones=this.fireZones.filter(z=>z.life>0);
@@ -1194,15 +1261,25 @@ export class Game {
     if(s.sigil==='falcon'){let threatened=false;for(const b of this.buildings)if(b.team===s.id&&b.type==='tower'&&b.hp>0)this.hash.visit(b.x,b.y,7,u=>{if(this.hostile(s.id,u.team)&&u.hp>0&&ds(b,u)<49&&(!this.config.fogOfWar||this.isVisibleTo(s.id,u)))threatened=true;});if(threatened){this.useHousePower([],s.id);return;}}
     const lead=army.find(u=>u.target&&u.target.hp>0&&this.hostile(s.id,u.target.team)&&(!this.config.fogOfWar||this.isVisibleTo(s.id,u.target)))||army.find(u=>u.hp<u.maxHp*.75);if(!lead)return;const local=army.filter(u=>ds(u,lead)<36);this.useHousePower(local.map(u=>u.id),s.id);
   }
-  damage(target,amount,source){
+  damage(target,amount,source,heat=null){
     if(target.hp<=0||!Number.isFinite(amount)||amount<=0)return;source=source||{team:-1};if(this.allied(source.team,target.team)||source.team>=0&&!this.teams[source.team]?.alive)return;if(target.type==='standard'){BattleStandards.damageStandard(this,target,amount,source);return;}if(target.screenUntil>this.time&&source.projectileType)amount*=.56;
     if(target.escortedUntil>this.time)amount*=.74;
     if(source.type==='ram'&&BUILD_DEFS[target.type])amount*=({gatehouse:15,great_gatehouse:15,drawbridge:15})[target.type]||6;
     if(target.onWall||target.type==='keep')amount*=Forts.rangedCover(this,target,source);
-    amount=this.specialistDamage(target,amount,source)*Companies.damageFactor(this,target,source);amount*=heroDamageTakenMultiplier(this,target,source);if(!source.projectileType&&(source.impactKind==='brace'||source.impactKind==='weapon'&&!source.secondary)){const striker=this.sourceUnit(source);if(striker)amount*=heroWeaponMultiplier(this,striker,target,{brace:source.impactKind==='brace'&&source.bracedContact===true});}const facingFactor=this.facingDamageMultiplier(target,source),shieldFactor=shieldFacingMultiplier(target,source,this.unitDefinition(target)?.shieldType||null);amount*=facingFactor*shieldFactor;if(UNIT_DEFS[target.type])amount*=this.combatTerrain.coverMultiplier(target,source.projectileType);amount*=target.bearUntil>this.time?.7:1;amount*=1-this.specialistGuard(target,source);if(this.hostile(source.team,target.team)&&target.order?.mode==='expand')this.interruptExpansion(target,source);const dealt=Math.min(target.hp,amount);target.hp-=amount;target.hit=.16;
+    amount=this.specialistDamage(target,amount,source)*Companies.damageFactor(this,target,source);amount*=heroDamageTakenMultiplier(this,target,source);if(!source.projectileType&&(source.impactKind==='brace'||source.impactKind==='weapon'&&!source.secondary)){const striker=this.sourceUnit(source);if(striker)amount*=heroWeaponMultiplier(this,striker,target,{brace:source.impactKind==='brace'&&source.bracedContact===true});}const facingFactor=this.facingDamageMultiplier(target,source),shieldFactor=shieldFacingMultiplier(target,source,this.unitDefinition(target)?.shieldType||null);amount*=facingFactor*shieldFactor;if(UNIT_DEFS[target.type])amount*=this.combatTerrain.coverMultiplier(target,source.projectileType);amount*=target.bearUntil>this.time?.7:1;amount*=1-this.specialistGuard(target,source);if(this.hostile(source.team,target.team)&&target.order?.mode==='expand')this.interruptExpansion(target,source);
+    // Determine cover and formation protection once at the initial impact.
+    // A later heat tick cannot trigger another guard reaction or roll for cover.
+    if(heat){
+      const flash=Math.min(amount,target.maxHp*.32);
+      heat.damage=amount-flash;amount=flash;
+    }
+    this.applyResolvedDamage(target,amount,source,shieldFactor<1||facingFactor<1);
+  }
+  applyResolvedDamage(target,amount,source,blocked=false){
+    const dealt=Math.min(target.hp,amount);target.hp-=amount;target.hit=.16;
     Companies.onHit(this,target,source,dealt,UNIT_DEFS);
     if(UNIT_DEFS[target.type]&&!source.secondary&&Number.isFinite(source.originX)&&Number.isFinite(source.originY)){
-      const dx=target.x-source.originX,dy=target.y-source.originY,length=Math.hypot(dx,dy)||1,blocked=shieldFactor<1||facingFactor<1;
+      const dx=target.x-source.originX,dy=target.y-source.originY,length=Math.hypot(dx,dy)||1;
       target.hitVisual={at:this.time,dx:dx/length,dy:dy/length,blocked};
       if(blocked&&this.effects.length<180)this.effects.push({x:target.x,y:target.y,type:'blockImpact',life:.2,maxLife:.2,team:target.team,dx:dx/length,dy:dy/length});
     }
@@ -1257,7 +1334,7 @@ export class Game {
     const ordered=['move','advance','expand','patrol','retreat'].includes(u.order?.mode)&&Math.hypot(u.x-u.order.x,u.y-u.order.y)>.22;
     // Collision jitter does not erase a loading stage; meaningful displacement,
     // commanded travel and knockback do. Work never advances while walking.
-    const moving=ordered||Math.hypot(u.vx||0,u.vy||0)>.18||u.knockT>0||u.shockUntil>this.time||drift>.06;
+    const moving=ordered||Math.hypot(u.vx||0,u.vy||0)>.18||u.knockT>0||u.shockUntil>this.time||u.dragonPanicUntil>this.time||drift>.06;
     u.reloadX=u.x;u.reloadY=u.y;u.reloading=!moving;
     if(moving)checkpointReload(u.reload);
     else if(advanceReload(u.reload,dt*heroActionRate(this,u,'reload'))){u.reload=null;u.reloading=false;u.cooldown=0;u.crossbowState='loaded';return;}
@@ -1273,7 +1350,7 @@ export class Game {
     if(aim.elapsed>=.12)this.attack(u,target,true);
   }
   attack(u,target,release=false){
-    if(u.standardAction?.phase==='handling'||u.type==='supply_wagon'||u.type==='mantlet'||u.type==='ram'&&target.fort&&!(u.deployment>=1))return;
+    if(u.dragonPanicUntil>this.time||u.standardAction?.phase==='handling'||u.type==='supply_wagon'||u.type==='mantlet'||u.type==='ram'&&target.fort&&!(u.deployment>=1))return;
     if(u.hp<=0||target.hp<=0||target.remembered||!this.hostile(u.team,target.team)||!this.isVisibleTo(u.team,target)||u.shockUntil>this.time||!this.canAttackFacing(u,target)||(this.isRanged(u)||u.type==='beacon_engineer'||UNIT_DEFS[u.type].lanceChampion)&&!this.combatTerrain.canShoot(u,target))return;
     const d=this.unitDefinition(u);
     if(d.setupSeconds){
@@ -1352,7 +1429,7 @@ export class Game {
     let vx=facingX*nextSpeed,vy=facingY*nextSpeed;
     if(u.x<=1.23&&vx<0||u.x>=this.W-1.23&&vx>0)vx=0;if(u.y<=1.23&&vy<0||u.y>=this.H-1.23&&vy>0)vy=0;
     if(nextSpeed<.002){vx=0;vy=0;}
-    u.motionVX=vx;u.motionVY=vy;u.motionSpeed=Math.hypot(vx,vy);if(!this.hasFacingOrder(u)){u.facingX=facingX;u.facingY=facingY;}
+    u.motionVX=vx;u.motionVY=vy;u.motionSpeed=Math.hypot(vx,vy);if(!this.hasFacingOrder(u)||u.dragonPanicUntil>this.time){u.facingX=facingX;u.facingY=facingY;}
     return {x:vx,y:vy};
   }
 
@@ -1495,7 +1572,7 @@ export class Game {
   updateDefensiveReadiness(u,dt){
     const d=this.unitDefinition(u);if(!d.spearBrace&&!d.shieldType||u.standardAction?.phase==='handling')return;
     const o=u.order||{},speed=Math.hypot(u.vx||0,u.vy||0),drift=Math.hypot(u.x-(u.readinessX??u.x),u.y-(u.readinessY??u.y));
-    const disrupted=u.knockT>0||u.shockUntil>this.time||drift>.1;
+    const disrupted=u.knockT>0||u.shockUntil>this.time||u.dragonPanicUntil>this.time||drift>.1;
     const desired=this.hasFacingOrder(u)?{x:o.facingX,y:o.facingY}:d.spearBrace&&u.braceDir;
     const aligned=!desired||(u.facingX*desired.x+u.facingY*desired.y)>.985;
     const planted=this.formationSettled(u)&&speed<.18&&aligned&&!disrupted;
@@ -1655,7 +1732,8 @@ export class Game {
         u.setupProgress=moving?0:Math.min(d.setupSeconds,(u.setupProgress||0)+dt*heroActionRate(this,u,'setup'));u.setupX=u.x;u.setupY=u.y;
       }
       if(u.poisonUntil>this.time&&this.hostile(u.poisonTeam,u.team)){this.damage(u,3*dt,{team:u.poisonTeam});if(u.hp<=0)continue;}if(u.resolveUntil>this.time)u.hp=Math.min(u.maxHp,u.hp+u.maxHp*.008*dt);
-      if(d.spearBrace&&!this.isHuman(u.team)){
+      const flight=u.dragonPanicUntil>this.time&&!u.onWall&&this.dragonBurns?.get(u.id)?.flight;
+      if(!flight&&d.spearBrace&&!this.isHuman(u.team)){
         // Rival spear factions prepare a line against an approaching gallop;
         // human spearmen follow the player's Hold order instead.
         let threat=null,nearest=7.2**2;this.hash.visit(u.x,u.y,7.2,e=>{if(!this.hostile(e.team,u.team)||e.hp<=0||!this.isVisibleTo(u.team,e)||this.unitClass(e)!=='cavalry'||e.order?.mode!=='attack')return;const dx=u.x-e.x,dy=u.y-e.y,distance=dx*dx+dy*dy,speed=Math.hypot(e.vx||0,e.vy||0);if(distance<nearest&&speed>.5&&((e.vx||0)*dx+(e.vy||0)*dy)/(speed*Math.sqrt(distance)||1)>.7){threat=e;nearest=distance;}},u.team);
@@ -1663,13 +1741,16 @@ export class Game {
         else if(u.order?.aiTask==='spearBrace'&&this.time-(u.spearThreatAt||0)>2){u.order=u.spearResumeOrder||{x:u.x,y:u.y,mode:'hold'};u.spearResumeOrder=null;u.braceDir=null;u.braceTime=0;}
       }
       if(!u.order)this.idle([u.id]);
-      const order=u.order,mode=order.mode,locked=this.hasFacingOrder(u),autonomous=this.autonomousAggro(u);u.backpedaling=false;
+      // Panic redirects this tick's movement only. A new player command
+      // during the scramble is still the order followed when it ends.
+      const order=u.order,mode=flight?'panic':order.mode,locked=!flight&&this.hasFacingOrder(u),autonomous=!flight&&this.autonomousAggro(u);u.backpedaling=false;
       const preciseSlot=mode==='advance'||(mode==='move'&&order.placementId!=null&&!order.slotBlocked),arrival=preciseSlot?.075:.16;
-      if(locked)this.turnFacing(u,order.facingX,order.facingY,dt);else if(d.spearBrace&&u.braceDir&&this.formationSettled(u))this.turnFacing(u,u.braceDir.x,u.braceDir.y,dt);
+      if(locked)this.turnFacing(u,order.facingX,order.facingY,dt);else if(!flight&&d.spearBrace&&u.braceDir&&this.formationSettled(u))this.turnFacing(u,u.braceDir.x,u.braceDir.y,dt);
       const stagger=(u.knockT||0)>0;if(this.unitClass(u)==='cavalry'&&(mode!=='attack'||stagger&&u.charging))this.stopCharge(u);
       if(!u.target&&u.hit===0&&u.hp<u.maxHp){const recovery=this.recoveryRate(u,mode);if(this.tileAt(u.x,u.y)?.owner===u.team||u.houseAura&&(team.sigil==='bear'||team.sigil==='fish'))u.hp=Math.min(u.maxHp,u.hp+u.maxHp*recovery*dt);}
-      if(!autonomous)u.aggroAnchor=null;
-      if(autonomous){
+      if(!autonomous&&!flight)u.aggroAnchor=null;
+      if(flight)u.target=null;
+      else if(autonomous){
         const anchor=u.aggroAnchor,leash=this.aggroRange(u)+2;
         if(anchor&&(ds(anchor,u)>leash*leash||u.target&&ds(anchor,u.target)>leash*leash)){u.target=null;anchor.returning=true;}
         if(u.target&&(!this.hostile(u.team,u.target.team)||!this.isVisibleTo(u.team,u.target)))u.target=null;
@@ -1713,13 +1794,16 @@ export class Game {
       if(team.sigil==='sun'&&this.isRanged(u)&&mode==='attack'){let danger=null,nearest=1.7**2;this.hash.visit(u.x,u.y,1.7,e=>{if(this.hostile(e.team,u.team)&&e.hp>0&&this.isVisibleTo(u.team,e)&&this.unitClass(e)!=='archer'&&this.unitClass(e)!=='siege'){const dd=ds(u,e);if(dd<nearest){nearest=dd;danger=e;}}},u.team);if(danger){const away=Math.sqrt(nearest)||1;tx=u.x+(u.x-danger.x)/away;ty=u.y+(u.y-danger.y)/away;moving=true;}}
       if(u.disciplineUntil>this.time&&mode==='attack'&&order&&Math.hypot(order.x-u.x,order.y-u.y)>.16){tx=order.x;ty=order.y;moving=true;}
       if(u.charging){tx=u.x+u.chargeDir.x;ty=u.y+u.chargeDir.y;moving=true;}
-      if(d.crossbow&&(u.reload||u.crossbowAim)&&!['move','advance','expand','patrol','retreat'].includes(mode)){moving=false;tx=u.x;ty=u.y;}
+      if(!flight&&d.crossbow&&(u.reload||u.crossbowAim)&&!['move','advance','expand','patrol','retreat'].includes(mode)){moving=false;tx=u.x;ty=u.y;}
       if(moving&&!u.charging&&!this.isHuman(u.team)&&this.unitClass(u)==='cavalry'&&!d.noCharge&&mode==='attack'&&!locked&&target){
         const approach=this.aiCavalryApproach(u,target);
         if(approach!==target){tx=approach.x;ty=approach.y;}
       }
+      if(flight){tx=u.x+flight.x*3;ty=u.y+flight.y*3;moving=true;}
       if(trebuchetLocked||u.onWall)moving=false;
-      if(moving&&!u.charging){const goal={x:tx,y:ty},waypoint=this.navigation.steer(u,this.fortObstacles?Forts.nearBank(this,u,goal):goal,this.unitClass(u));tx=waypoint.x;ty=waypoint.y;if(waypoint.blocked)moving=false;}
+      // Local flight uses the same separation and swept terrain constraints as
+      // every other movement, without plotting a route through a closed gate.
+      if(moving&&!u.charging&&!flight){const goal={x:tx,y:ty},waypoint=this.navigation.steer(u,this.fortObstacles?Forts.nearBank(this,u,goal):goal,this.unitClass(u));tx=waypoint.x;ty=waypoint.y;if(waypoint.blocked)moving=false;}
       let mx=0,my=0;
       if(moving){const dx=tx-u.x,dy=ty-u.y,len=Math.hypot(dx,dy)||1;let speed=d.speed*this.movementMultiplier(u)*this.specialistSpeed(u)*(d.lanceChampion&&mode==='move'?d.withdrawSpeed:1);
         if(d.lanceChampion&&mode==='move'){
@@ -1733,12 +1817,12 @@ export class Game {
         if(this.unitClass(u)!=='cavalry'&&!['bridge','ford','pass'].includes(tile?.feature)&&!(u.rushUntil>this.time)&&!(u.disciplineUntil>this.time)&&!(u.pathsUntil>this.time&&tile?.terrain==='forest')&&!target&&mode==='attack'&&tile&&tile.owner!==u.team&&this.canCapture(tile,u.team)&&tile.capture<.95){speed*=.16;u.sweepWait=(u.sweepWait||0)+dt;if(u.sweepWait>3)speed=d.speed*.65;}
         else u.sweepWait=0;
         if(locked&&!u.charging){const alignment=(dx*u.facingX+dy*u.facingY)/len;if(alignment<-.25){speed*=.55;u.backpedaling=true;}else if(alignment<.5)speed*=.8;}
-        if(u.charging)speed*=1+.85*u.momentum;if(stagger)speed*=.1;
+        if(flight)speed*=1.25;if(u.charging)speed*=1+.85*u.momentum;if(stagger)speed*=.1;
         if(preciseSlot&&tx===order.x&&ty===order.y)speed=Math.min(speed,len/dt);
         mx=dx/len*speed;my=dy/len*speed;
       }
       if(!locked&&!target&&this.unitClass(u)!=='cavalry'&&moving)this.turnFacing(u,mx,my,dt);
-      if(this.unitClass(u)==='cavalry'){const motion=this.applyCavalryMotion(u,mx,my,dt,u.aggroAnchor?.returning?u.aggroAnchor:null);mx=motion.x;my=motion.y;}
+      if(this.unitClass(u)==='cavalry'){const motion=this.applyCavalryMotion(u,mx,my,dt,flight?{x:tx,y:ty}:u.aggroAnchor?.returning?u.aggroAnchor:null);mx=motion.x;my=motion.y;}
       // Give allied files room to pass and fight on open ground. Troops in
       // the same formation use their slots for spacing, while troops at a
       // choke use body clearance so the rear can follow through the gap.

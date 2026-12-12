@@ -2,12 +2,43 @@ import {DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {dragonMouthOffsets} from './dragon-art.js';
 import {HALF_TILE_WIDTH,HALF_TILE_HEIGHT} from './projectile-flight.js';
 
+// Layout shared with source/art/bake-fire.py. The older square grid of
+// sixteen breath frames remains usable during a service worker update.
+const jetW=448,jetH=200,flameW=112,flameH=160;
+function packed(sheet){
+  return sheet?.width===jetW*4&&sheet.height===4*jetH+6*flameH;
+}
+
+// Upright flames, soot and sparks are one precomposed sprite. Rows 0–2
+// burn at ground level. Rows 3–5 wrap around a moving soldier's shoulders.
+export function drawPackedFlame(c,sheet,frame,variant,x,y,w,h){
+  if(!packed(sheet))return false;
+  c.drawImage(sheet,(frame&15)*flameW,jetH*4+variant*flameH,flameW,flameH,x-w*.5,y-h*.825,w,h);
+  return true;
+}
+
+let radiance;
+function glow(c,x,y,rx,ry){
+  if(!radiance){
+    radiance=document.createElement('canvas');
+    radiance.width=radiance.height=96;
+    const ctx=radiance.getContext('2d');
+    const halo=ctx.createRadialGradient(48,48,0,48,48,47);
+    halo.addColorStop(0,'#fffccadc');
+    halo.addColorStop(.16,'#ffbe3d99');
+    halo.addColorStop(.47,'#fa711442');
+    halo.addColorStop(1,'#f1410000');
+    ctx.fillStyle=halo;ctx.fillRect(0,0,96,96);
+  }
+  c.drawImage(radiance,x-rx,y-ry,rx*2,ry*2);
+}
+
 export function createScorchBed(){
   const tile=document.createElement('canvas');
   tile.width=tile.height=96;
   const c=tile.getContext('2d');
   const shade=c.createRadialGradient(48,48,0,48,48,47);
-  shade.addColorStop(0,'rgba(88,42,26,.36)');
+  shade.addColorStop(0,'rgba(108,43,20,.50)');
   shade.addColorStop(.52,'rgba(72,40,28,.31)');
   shade.addColorStop(.84,'rgba(43,30,22,.18)');
   shade.addColorStop(1,'rgba(43,30,22,0)');
@@ -21,6 +52,12 @@ export function createScorchBed(){
     coal.addColorStop(1,'rgba(137,44,18,0)');
     c.fillStyle=coal;c.fillRect(x-radius,y-radius,2*radius,2*radius);
   }
+  // Fragments of char and ember flecks across the cooling edge.
+  for(let i=1;i<=72;i++){
+    const a=i*2.39996,r=10+((i*47)%31),x=48+Math.cos(a)*r,y=48+Math.sin(a)*r;
+    c.fillStyle=i%4?'#39201764':'#ffc151bd';
+    c.fillRect(x,y,.75+i%3,1+i%2);
+  }
   return tile;
 }
 
@@ -30,6 +67,11 @@ export function createScorchBed(){
 // every ground contact or burning soldier with no per-frame gradients.
 export function createGroundFlameFrame(sheet,frame,variant){
   const tile=document.createElement('canvas');
+  if(packed(sheet)){
+    tile.width=flameW;tile.height=flameH;
+    drawPackedFlame(tile.getContext('2d'),sheet,frame,variant,flameW/2,132,flameW,flameH);
+    return tile;
+  }
   tile.width=88;tile.height=104;
   const c=tile.getContext('2d'),w=sheet.width/4,h=sheet.height/4;
   const tongues=variant===1?2:3;
@@ -62,61 +104,86 @@ export function createGroundFlameFrame(sheet,frame,variant){
 
 // Sixteen looping frames contain the hot jet, turbulent flame and softer
 // smoke at its rim. Bend narrow strips along an arc from jaw to impact.
-export function drawDragonBreath(c,ground,attack,row,age,lowDetail,sheet,airborne=0){
+export function drawDragonBreath(c,ground,attack,row,age,lowDetail,sheet,airborne=0,jaw=dragonMouthOffsets[row]){
   if(!sheet||!(age>=0&&age<DRAGON_BREATH_SECONDS&&attack.distance>0))return;
-  const [jawX,jawY]=dragonMouthOffsets[row];
+  const [jawX,jawY]=jaw;
   const x=ground.x+jawX,y=ground.y+jawY-airborne;
   const endX=ground.x+(attack.dx-attack.dy)*attack.distance*HALF_TILE_WIDTH;
   const endY=ground.y+(attack.dx+attack.dy)*attack.distance*HALF_TILE_HEIGHT-4;
   const dx=endX-x,dy=endY-y,length=Math.hypot(dx,dy)||1;
   const nx=-dy/length,ny=dx/length;
-  const width=Math.min(1/Math.hypot(nx/62,ny/31),length*.42+16);
-  const lift=Math.min(29,10+length*.12,Math.abs(dx)*.42+length*.19);
+  const texture=packed(sheet);
+  const width=Math.min(1/Math.hypot(nx/75,ny/42),length*.44+18);
+  // The core reaches the enemy first, then the billowing wake expands.
+  const pulse=.85+.13*Math.sin(11*age)+.055*Math.sin(30*age+row);
+  // At close quarters the snout can already project past the target.
+  // Direct the short blast down instead of looping back up over the face.
+  const lift=Math.min(29,10+length*.12,Math.abs(dx)*.42+length*.19)*Math.min(1,attack.distance/2.5);
   const front=Math.min(1,age/.15);
   const tail=Math.max(0,(age-(DRAGON_BREATH_SECONDS-.15))/.15);
   const span=front-tail;
   if(span<=0)return;
-  const scaleY=2*width/(sheet.height/4);
+  const plume=width*pulse*(.58+.42*front);
   const frame=Math.floor(age*23+(attack.at||0)*7)&15;
-  const w=sheet.width/4,h=sheet.height/4,sx=(frame%4)*w,sy=(frame>>2)*h;
+  const w=sheet.width/4,h=texture?jetH:sheet.height/4,sx=(frame%4)*w,sy=(frame>>2)*h;
+  const scaleY=2*plume/h;
   const segments=lowDetail?3:7;
   c.save();c.globalAlpha*=Math.min(1,age*32,(DRAGON_BREATH_SECONDS-age)*15);
+  if(tail===0)glow(c,x,y,15+8*pulse,14+7*pulse);
+  if(!lowDetail){
+    const heat=.46*(1-tail);
+    for(let j=1;j<=3;j++){
+      const t=tail+j*.25*span;
+      const r=11+plume*t;
+      glow(c,x+dx*t,y+dy*t-lift*4*t*(1-t),r*(1+heat),r);
+    }
+  }
   for(let i=0;i<segments;i++){
     const s0=i/segments,s1=(i+1)/segments;
     const t0=tail+s0*span,t1=tail+s1*span;
     const x0=x+dx*t0,y0=y+dy*t0-lift*4*t0*(1-t0);
     const x1=x+dx*t1,y1=y+dy*t1-lift*4*t1*(1-t1);
-    const crop=w*(s1-s0),overlap=i<segments-1?.65:0;
+    const crop=w*(s1-s0);
+    // Preserve a subpixel overlap when a steep descent foreshortens the jet.
+    const overlap=i<segments-1?Math.min(crop*.14,.54*crop/(Math.hypot(x1-x0,y1-y0)||1)):0;
     c.save();
-    c.transform((x1-x0)/crop,(y1-y0)/crop,nx*scaleY,ny*scaleY,x0-nx*width,y0-ny*width);
+    c.transform((x1-x0)/crop,(y1-y0)/crop,nx*scaleY,ny*scaleY,x0-nx*plume,y0-ny*plume);
     c.drawImage(sheet,sx+w*s0,sy,crop+overlap,h,0,0,crop+overlap,h);
     c.restore();
   }
-  if(front>.95){
-    // Spread the impact over the ground and let tongues roll upward. This
-    // keeps the landing legible when looking down the length of the plume.
-    const flares=lowDetail?2:4,opacity=c.globalAlpha;
-    for(let i=0;i<flares;i++){
-      const strand=(i/(flares-1)-.5)*2;
-      const wave=.5+.5*Math.sin(age*17+i*1.9);
-      const radius=(10+wave*7)*(1-Math.abs(strand)*.2);
-      c.save();c.globalAlpha=opacity*(.58+.16*wave);
-      c.translate(endX+strand*width*.50,endY-Math.abs(strand)*1.8);
-      c.rotate(-Math.PI*.5+strand*.78);
-      c.drawImage(sheet,sx,sy,w,h,0,-radius*.22,radius,radius*.43);
-      c.restore();
+  // Debris fans out and cools on landing. Keep the turbulent wake on the
+  // target even in a head-on view where the projected jet is very short.
+  if(front>.82){
+    const spread=Math.min(1,(age-.12)/.25);
+    const flares=lowDetail?2:5,opacity=c.globalAlpha;
+    glow(c,endX,endY,36+39*spread,21+17*spread);
+    if(texture)for(let i=0;i<flares;i++){
+      const side=2*i/(flares-1)-1;
+      const heat=.72+.21*Math.sin(age*17+i*1.9);
+      const height=(27+heat*21)*(1-.24*Math.abs(side));
+      c.globalAlpha=opacity*heat;
+      drawPackedFlame(c,sheet,frame+i*5,i%3,endX+side*spread*36,endY+5*Math.cos(i*2.4),height*.82,height);
     }
+    c.globalAlpha=opacity;
+    c.strokeStyle='#ffac37c2';c.lineCap='round';c.lineWidth=1.05;c.beginPath();
+    for(let i=0;i<(lowDetail?4:17);i++){
+      const phase=(age*1.84+i*.618034)%1,theta=i*2.39996+row;
+      const x1=endX+Math.cos(theta)*phase*47*spread,y1=endY+Math.sin(theta)*phase*19-145*phase*(1-phase);
+      c.moveTo(x1,y1);
+      c.lineTo(x1-Math.cos(theta)*1.8,y1+3.6*(1-phase*2));
+    }
+    c.stroke();
   }
   // Embers move independently of the flame texture. One batched stroke
   // renders them and no particles enter the simulation or network snapshot.
-  c.strokeStyle='#ffce72';c.lineWidth=lowDetail?1.4:1.15;c.beginPath();
-  const sparks=lowDetail?4:18,seed=(attack.at||0)*3.17+row;
+  c.strokeStyle='#ffdc86cd';c.lineCap='round';c.lineWidth=lowDetail?1.17:.84;c.beginPath();
+  const sparks=lowDetail?5:22,seed=(attack.at||0)*3.17+row;
   for(let i=0;i<sparks;i++){
     const s=(age*1.4+i*.618034)%1,t=tail+s*span;
     const offset=Math.sin(i*2.39996+seed)*width*s*(.65+.42*Math.sin(i*3.3+age));
     const px=x+dx*t+nx*offset;
     const py=y+dy*t-lift*4*t*(1-t)+ny*offset-s*s*(7+(i%5)*5);
-    c.moveTo(px,py);c.lineTo(px+dx/length*(2+s*3),py+dy/length*2-1.5*s);
+    c.moveTo(px,py);c.lineTo(px+dx/length*(.4+s*3),py+dy/length*1.8-1.6*s);
   }
   c.stroke();c.restore();
 }

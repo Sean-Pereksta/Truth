@@ -63,6 +63,10 @@ export const engineKits=new Set(['catapult','ballista','trebuchet','firepot']);
 // Columns are compact per kit. Only animations the kit uses occupy atlas space.
 export function atlasPoses(kit,hero=false){
   if(hero)return heroFrames;
+  if(kit==='dragon'){
+    const phases=prefix=>Array.from({length:12},(_,i)=>prefix+i);
+    return ['idle',...phases('walk'),'wind','strike',...phases('breath').slice(1),'recover','hit','fall','down'];
+  }
   const common=['idle','walk0','walk1','walk2','walk3','wind','strike','recover','hit','fall','down'];
   if(engineKits.has(kit))return [...common,'deploy1','deploy2','deployed'];
   const extra=[];
@@ -71,6 +75,11 @@ export function atlasPoses(kit,hero=false){
   if(['bow','crossbow','horse-bow'].includes(kit))extra.push('aim','load0','load1','load2','load3','load4');
   return [...common,...extra];
 }
+
+// Continuous even across movement changes. A new order cannot reset the
+// wings halfway through a downstroke. Guests and replays use the same clock.
+function flightCycle(u,g){return (g.time||0)*.94+(u.id||0)*.173;}
+export function dragonWing(u,g){return Math.floor(flightCycle(u,g)*12)%12;}
 
 export function atlasPose(u,g,moving,windup=0,phase=u.phase){
   if(u.type==='hero')return heroPose(u,g,moving,windup,phase);
@@ -84,8 +93,7 @@ export function atlasPose(u,g,moving,windup=0,phase=u.phase){
     if(u.hitVisual&&g.time-u.hitVisual.at>=0&&g.time-u.hitVisual.at<.21)return 'hit';
     if(windup>0)return 'wind';
     if(!moving&&(u.order?.bannerOrder||u.order?.mode)==='hold'&&!u.target)return 'idle';
-    const wing=Math.floor((g.time||0)*(moving?4.6:3.3)+(u.id||0))&3;
-    return 'walk'+wing;
+    return 'walk'+dragonWing(u,g);
   }
   if(u.type==='trebuchet'){
     const state=u.trebuchetState;
@@ -128,7 +136,7 @@ export function dragonLift(u,g){
   const vx=u.motionVX??u.vx??0,vy=u.motionVY??u.vy??0;
   const speed=Math.hypot(vx,vy),pace=ease(speed/1.7);
   const turning=Math.min(1,Math.abs(vx*(u.facingY||0)-vy*(u.facingX||0)));
-  const beat=t*(3.3+pace*1.3)+(u.id||0);
+  const beat=flightCycle(u,g)*4;
   const air=(9+pace*11+turning*4+Math.sin(Math.PI*.5*(beat-.65))*2.8)*ease(elapsed/1.16);
   const breath=dragonBreathAge(u,g);
   const dive=ease(breath/.24)*(1-ease((breath-.57)/.85));
