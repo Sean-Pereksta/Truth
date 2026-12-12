@@ -1,3 +1,4 @@
+import * as Companies from './companies.js';
 import {registerSiege,siegeCommand,updateSieges,siegeFacility} from './siege.js';
 import {checkpointReload,advanceReload,sweptWeaponContact} from './tactical-combat.js';
 import {projectileFlightDuration} from './projectile-flight.js';
@@ -537,7 +538,7 @@ export class Game {
   isRanged(value){return this.unitClass(value)==='archer'||!!this.unitDefinition(value)?.ranged;}
   nearCommander(point,team,radius){let nearby=false;this.hash.visit(point.x,point.y,radius,u=>{if(u.team===team&&this.unitClass(u)==='hero'&&u.hp>0&&ds(u,point)<radius*radius)nearby=true;});return nearby;}
   nearBuilding(point,team,radius,predicate){return this.buildings.some(b=>b.team===team&&b.hp>0&&predicate(b)&&ds(b,point)<radius*radius);}
-  movementMultiplier(u){return this.houseMovementMultiplier(u)*heroMovementMultiplier(this,u);}
+  movementMultiplier(u){return this.houseMovementMultiplier(u)*heroMovementMultiplier(this,u)*Companies.movement(u);}
   houseMovementMultiplier(u){
     const s=this.teams[u.team],tile=this.tileAt(u.x,u.y),kind=this.unitClass(u),mode=u.order?.mode;
     switch(s.sigil){
@@ -701,6 +702,9 @@ export class Game {
       let goal=this.bound({x:x+sideX*side-fx*back,y:y+sideY*side-fy*back});if(!this.isWalkable(goal.x,goal.y))goal=this.navigation.nearestPassable(goal)||destination;if(!this.navigation.isClearPoint(goal.x,goal.y,u.radius))goal={x:Math.floor(goal.x)+.5,y:Math.floor(goal.y)+.5};if(this.unitClass(u)==='cavalry'&&(mode!=='attack'||u.charging&&((goal.x-u.x)*u.chargeDir.x+(goal.y-u.y)*u.chargeDir.y)<0||locked&&fx*u.chargeDir.x+fy*u.chargeDir.y<.5))this.stopCharge(u);u.championRegroup=null;u.championCyclePending=false;this.interruptAction(u);u.order={...goal,mode,formation,groupX:x,groupY:y,...attackLane,...(locked?{facingX:fx,facingY:fy}:{})};u.braceTime=0;u.braceDir=null;u.target=null;u.aggroAnchor=null;u.seek=0;u.sweepWait=0;if(UNIT_DEFS[u.type].setupSeconds&&Math.hypot(goal.x-u.x,goal.y-u.y)>.16)u.setupProgress=0;
       if(marchTogether)u.order.marchTogether=true;
     });
+  }
+  bannerCommand(ids,action,data={},team=this.playerTeam??0){
+    return Companies.command(this,ids,action,data,team,UNIT_DEFS);
   }
   advance(ids,formation='line',options={},point){return startFormationAdvance(this,ids,formation,UNIT_DEFS,options,point);}
   setFacingLock(ids,locked){
@@ -963,6 +967,7 @@ export class Game {
     }
     for(let i=0;i<n&&team.count+(definition.supply||1)<=team.cap;i++){const angle=this.random()*Math.PI*2,r=Math.max(.85,this.buildingRadius(origin)+definition.radius+.3)+this.random()*.45;const u=this.addUnit(origin.team,type,origin.x+Math.cos(angle)*r,origin.y+Math.sin(angle)*r);if(definition.lanceChampion)u.spawnOriginId=origin.id;spawned.push(u.id);}
     if(spawned.length){if(definition.musterSeconds){origin.musterCooldown=definition.musterSeconds;origin.spawnTimer=0;}const rally=this.isHuman(origin.team)?origin.rally:team.rally;if(rally&&(this.isHuman(origin.team)||ds(origin,rally)>2.5))this.command(spawned,rally.x,rally.y,'attack','spread');else this.idle(spawned);}
+    if(spawned.length)Companies.reinforce(this,team,spawned,origin);
     return spawned.length;
   }
   productionStatus(b){
@@ -1194,7 +1199,8 @@ export class Game {
     if(target.escortedUntil>this.time)amount*=.74;
     if(source.type==='ram'&&BUILD_DEFS[target.type])amount*=({gatehouse:15,great_gatehouse:15,drawbridge:15})[target.type]||6;
     if(target.onWall||target.type==='keep')amount*=Forts.rangedCover(this,target,source);
-    amount=this.specialistDamage(target,amount,source);amount*=heroDamageTakenMultiplier(this,target,source);if(!source.projectileType&&(source.impactKind==='brace'||source.impactKind==='weapon'&&!source.secondary)){const striker=this.sourceUnit(source);if(striker)amount*=heroWeaponMultiplier(this,striker,target,{brace:source.impactKind==='brace'&&source.bracedContact===true});}const facingFactor=this.facingDamageMultiplier(target,source),shieldFactor=shieldFacingMultiplier(target,source,this.unitDefinition(target)?.shieldType||null);amount*=facingFactor*shieldFactor;if(UNIT_DEFS[target.type])amount*=this.combatTerrain.coverMultiplier(target,source.projectileType);amount*=target.bearUntil>this.time?.7:1;amount*=1-this.specialistGuard(target,source);if(this.hostile(source.team,target.team)&&target.order?.mode==='expand')this.interruptExpansion(target,source);const dealt=Math.min(target.hp,amount);target.hp-=amount;target.hit=.16;
+    amount=this.specialistDamage(target,amount,source)*Companies.damageFactor(this,target,source);amount*=heroDamageTakenMultiplier(this,target,source);if(!source.projectileType&&(source.impactKind==='brace'||source.impactKind==='weapon'&&!source.secondary)){const striker=this.sourceUnit(source);if(striker)amount*=heroWeaponMultiplier(this,striker,target,{brace:source.impactKind==='brace'&&source.bracedContact===true});}const facingFactor=this.facingDamageMultiplier(target,source),shieldFactor=shieldFacingMultiplier(target,source,this.unitDefinition(target)?.shieldType||null);amount*=facingFactor*shieldFactor;if(UNIT_DEFS[target.type])amount*=this.combatTerrain.coverMultiplier(target,source.projectileType);amount*=target.bearUntil>this.time?.7:1;amount*=1-this.specialistGuard(target,source);if(this.hostile(source.team,target.team)&&target.order?.mode==='expand')this.interruptExpansion(target,source);const dealt=Math.min(target.hp,amount);target.hp-=amount;target.hit=.16;
+    Companies.onHit(this,target,source,dealt,UNIT_DEFS);
     if(UNIT_DEFS[target.type]&&!source.secondary&&Number.isFinite(source.originX)&&Number.isFinite(source.originY)){
       const dx=target.x-source.originX,dy=target.y-source.originY,length=Math.hypot(dx,dy)||1,blocked=shieldFactor<1||facingFactor<1;
       target.hitVisual={at:this.time,dx:dx/length,dy:dy/length,blocked};
@@ -1218,7 +1224,7 @@ export class Game {
     this.hash.visit(u.x,u.y,range,e=>{
       if(e.hp<=0)return;
       const distance=ds(u,e);if(distance>range2||deployed&&distance>reach2||!this.hostile(e.team,u.team))return;
-      const enemyKind=this.unitClass(e);let score=distance;
+      const enemyKind=this.unitClass(e);let score=distance*(u.order?.priority===enemyKind?.42:1);
       if(kind==='cavalry'&&enemyKind==='archer')score*=.58;
       if(aiCavalry){
         const approach=((u.x-e.x)*(e.facingX||0)+(u.y-e.y)*(e.facingY||0))/(Math.sqrt(distance)||1);
@@ -1603,6 +1609,7 @@ export class Game {
     return best;
   }
   updateUnits(dt){
+    Companies.update(this,dt,UNIT_DEFS);
     this.updateExpansionOrders();this.updatePatrolOrders();this.updateSpecialists(dt);updateFormationAdvances(this,dt,UNIT_DEFS);
     const collisionBuildings=this.buildingCollisionGrid(),emptyBuildings=[];
     for(const u of this.units)if(u.hp>0&&u.standardAction&&(u.knockT>0||u.shockUntil>this.time||u.stunUntil>this.time))BattleStandards.cancelStandard(this,u.id,true,'The standard interaction was interrupted.');
@@ -2004,6 +2011,7 @@ export class Game {
     if(!troops.length)return;
     this.command(troops.map(u=>u.id),point.x,point.y,mode,task==='raid'?'spread':'line');
     for(const u of troops)if(u.order)Object.assign(u.order,{aiTask:task,...extra});
+    Companies.rivalOrders(this,troops,task,UNIT_DEFS);
   }
   aiTaskOf(u){return u.order?.aiTask==='spearBrace'?u.spearResumeOrder?.aiTask:u.order?.aiTask;}
   aiFogTarget(s,plan){

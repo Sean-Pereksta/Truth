@@ -921,3 +921,124 @@ body.placing #fieldArmyControls,body.forming #fieldArmyControls,body.drawer-open
 @media(max-height:520px) {
  #fortPanel, #fortQuote { max-height:calc(100dvh - 125px);width:min(264px,42vw); }
 }
+
+/* The four commands sit in the existing selection dock on both input types. */
+#fieldCommands #quickFormationOrders button, #fieldCommands #quickFormButton,
+#fieldCommands #mobileOptions, #fieldCommands #siegeMenuButton {
+  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;
+  min-width:46px;min-height:44px;padding:3px 6px;font:600 11px/1 var(--hud-text);
+  background:transparent;border:0;border-radius:2px;color:var(--hud-ink);
+}
+#fieldCommands #quickFormationOrders button svg, #fieldCommands #quickFormButton svg,
+#companyToggle svg,#fieldCommands #siegeMenuButton svg {
+  width:19px;height:19px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.5;color:#e5c78b;
+}
+#fieldCommands #quickHoldButton svg {color:#a7cce2}
+#fieldCommands #mobileAttack svg {color:#f49c7c}
+#fieldCommands #quickRetreatButton svg {color:#b7d2a2}
+#fieldCommands #mobileOptions span {line-height:19px;letter-spacing:2px;}
+#fieldCommands #quickFormationOrders [aria-pressed=true] {background:#524734;box-shadow:inset 0 -2px #e9c080}
+#fieldCommands #mobileTroopControls {display:flex;align-items:center;position:relative;}
+#fieldCommands #mobileOptionsMenu {position:absolute;right:0;bottom:49px;display:grid;width:160px;gap:3px;background:var(--hud-surface);padding:6px;border:1px solid var(--hud-border);}
+#fieldCommands #mobileOptionsMenu button {min-height:38px;font-size:12px}
+#fieldCommands #mobileOptionsMenu[hidden],#fieldCommands #mobileOptionsMenu [hidden],
+#fieldCommands #siegeMenuButton[hidden],#companyToggle[hidden],#companyRoster[hidden],
+body:is(.placing,.forming,.drawer-open) :is(#companyToggle,#companyRoster) {display:none!important;}
+#fieldCommands #siegeMenuButton {border-left:1px solid var(--hud-border);color:#f6c695;}
+#fieldCommands #fieldArmyControls {gap:3px;}
+#fieldCommands #compactTroopSelection {max-width:360px}
+#companyToggle,#companyRoster,#companyEditor {
+  color:var(--hud-ink);font:13px/1.3 var(--hud-text);background:var(--hud-surface);
+  border:1px solid #9f824e;border-radius:5px;box-shadow:0 4px 16px #120f0a66;
+}
+#companyToggle,#companyRoster {
+  position:absolute;z-index:26;left:calc(8px + env(safe-area-inset-left,0px));pointer-events:auto;
+}
+#companyToggle {
+  display:grid;grid-template-columns:20px auto;align-items:center;gap:3px;min-height:44px;min-width:46px;
+  top:max(74px,26%);padding:5px 8px;font:600 12px var(--hud-text);color:#ead4a7;
+}
+#companyToggle b {font-size:14px;color:#fff7d1;}
+#companyToggle span {grid-row:2;grid-column:1/-1;font-size:10px;}
+#companyRoster {
+  top:calc(66px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;
+  width:min(354px,calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
+  max-height:calc(100dvh - 226px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  padding:5px;gap:5px;background:#152629fa;
+}
+#companyRoster header,#companyRoster footer,#companyEditor header,#companyEditor footer {display:flex;align-items:center;justify-content:space-between;gap:4px;}
+#companyRoster header strong {padding-left:7px;font:17px var(--hud-title);flex:1;color:#f5d697}
+#companyRoster button,#companyEditor button {min-width:38px;min-height:38px;padding:6px 8px;font:600 12px var(--hud-text);}
+#companyRoster footer button,#companyEditor footer button {flex:1;}
+#companyRoster #companyCreate {color:#ffe2a6;flex:1.7}
+#companyRoster [aria-pressed=true] {background:#393d32;box-shadow:inset 0 0 0 1px #cda767;color:#fff4ce}
+#companyCards {overflow:auto;overscroll-behavior:contain;min-height:64px;scrollbar-width:thin;}
+#companyCards:empty::after {content:'Select soldiers, then create a company. Tap a banner to select its troops. Tap twice to find them.';display:block;color:#cdd9cc;font-size:12px;padding:8px;}
+#companyRoster .companyCard {display:grid;grid-template-columns:26px minmax(0,1fr) 34px;background:#1d3032;margin-bottom:4px;}
+#companyRoster .cardMain {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;text-align:left;border:0;padding:7px 5px;user-select:none;-webkit-user-select:none;}
+#companyRoster .cardMain i {font:20px/29px Georgia;color:#172524;min-width:24px;text-align:center;clip-path:polygon(0 0,100% 0,100% 80%,50% 100%,0 80%);}
+#companyRoster .cardMain em {font:600 12px var(--hud-text);font-variant-numeric:tabular-nums;color:#efcf90;}
+#companyRoster .cardMain b,#companyRoster .cardMain small {display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;}
+#companyRoster .cardMain b {font:15px var(--hud-title);color:#fff0ca;}
+#companyRoster .cardMain small {font:10px var(--hud-text);color:#bfcbbd;text-transform:capitalize;}
+#companyRoster :is(.cardHandle,.cardEdit) {min-width:0;padding:2px;font-size:16px;border:0;background:transparent;color:#c7bb9d;}
+#companyRoster .cardHandle {cursor:grab;touch-action:none;}
+#companyRoster .moving {outline:1px dashed #d9c796;}
+.companyBars {grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;}
+.companyBars span {--ink:#91c88f;display:block;font:9px var(--hud-text);color:#e4eadf;white-space:nowrap;}
+.companyBars span:nth-child(2){--ink:#ecc66f}
+.companyBars span:nth-child(3){--ink:#89bfe2}
+.companyBars span:nth-child(4){--ink:#d2b1e4}
+.companyBars span::after {content:'';display:block;height:3px;margin-top:3px;background:linear-gradient(to right,var(--ink) var(--fill),#0e171a var(--fill));}
+.companyBars span.critical {--ink:#eb8264}
+#companyEditor {width:min(450px,calc(100vw - 20px));max-height:calc(100dvh - 20px);padding:0;background:#142629;overscroll-behavior:contain;}
+#companyEditor::backdrop {background:#06121488;}
+#companyEditor form {padding:0 12px 8px;}
+#companyEditor header,#companyEditor footer {position:sticky;top:0;padding:10px 0;background:#142629;border-bottom:1px solid #a48c5b66;z-index:2;}
+#companyEditor footer {top:auto;bottom:0;border-top:1px solid #a48c5b66;border-bottom:0;}
+#companyEditor h2 {margin:3px 0 0;font:23px/1.1 var(--hud-title);color:#f9dfac;overflow-wrap:anywhere;}
+#companyEditor header small {font-size:10px;letter-spacing:.14em;color:#cab482;text-transform:uppercase;}
+#companyEditor #companyDone,#companyRoster #companyClose {font-size:20px;}
+#companyEditor .companyFields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px 0;align-items:end;}
+#companyEditor .wide {grid-column:1/-1;}
+#companyEditor label {color:#cdcdbd;font:12px/1.3 var(--hud-text);letter-spacing:normal;text-transform:none;}
+#companyEditor :is(select,input:not([type=checkbox])) {display:block;color:#fff3d6;background:#203437;border:1px solid #667061;border-radius:4px;margin-top:4px;padding:7px;width:100%;min-width:0;height:38px;font:14px var(--hud-text);}
+#companyEditor input[type=checkbox] {accent-color:#e2bf74;vertical-align:middle;width:18px;height:18px;}
+#companyEditor summary {cursor:pointer;font:15px var(--hud-title);padding:10px 0;color:#ecd295;}
+#companyEditor p {margin:0;color:#bccabf;font:12px/1.35 var(--hud-text);}
+#companyEditor #companyDisband {color:#edb39a}
+#companyEditor button.primary {color:#1d2c26;background:#e9c781;}
+#topbar #foldResources {font:20px/1 Georgia;min-width:24px;padding:0;height:38px;color:#e6c589;}
+#topbar.folded :is(.top-stats,.hud-territory) {display:none!important;}
+@media (pointer:coarse),(max-width:780px){
+ #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) {grid-template-columns:minmax(0,4fr) minmax(0,2fr) minmax(44px,1fr)!important;}
+ #fieldCommands #mobileTroopControls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;}
+ #fieldCommands #quickFormationOrders button,#fieldCommands #mobileOptions,#fieldCommands #quickFormButton,
+ #fieldCommands #siegeMenuButton {width:100%;padding:2px 0;font-size:10px;min-width:44px;}
+ #fieldCommands #quickFormationOrders button {letter-spacing:-.03em;}
+ #fieldCommands #compactTroopSelection {max-width:none;}
+ #companyToggle {padding:4px 6px;}
+ #companyToggle span {font-size:9px;}
+ #companyEditor button,#companyRoster header button,#companyRoster footer button {min-height:44px;}
+ #companyEditor :is(select,input:not([type=checkbox])) {font-size:16px;height:44px;}
+ #topbar .top-actions {display:flex!important;}
+ #topbar #campaignMenuButton {display:none;}
+ #topbar #pauseButton {min-width:32px;padding:1px;}
+ #topbar #foldResources {min-width:20px;}
+}
+@media (max-width:490px){
+ #topbar .hud-territory,#topbar #fieldObjective small {display:none!important;}
+ #topbar:not(.folded) #fieldObjective {max-width:70px;overflow:hidden;}
+ #topbar:not(.folded) #fieldObjective b {text-overflow:ellipsis;overflow:hidden;white-space:nowrap;}
+ #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) {grid-template-columns:2fr 1fr!important;}
+ #fieldCommands #fieldArmyControls #siegeMenuButton:not([hidden]) {grid-row:1;grid-column:2;justify-self:end;width:48px;}
+ #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) #compactTroopSelection {grid-row:1;padding-right:52px;}
+ #fieldCommands #fieldTypes {font-size:10px;}
+ .companyBars span {font-size:8px;}
+}
+@media (max-height:500px){
+ #companyRoster {top:calc(6px + env(safe-area-inset-top,0px));max-height:calc(100dvh - 80px - env(safe-area-inset-bottom,0px));z-index:31;}
+ #fieldCommands #mobileOptionsMenu {grid-template-columns:1fr 1fr;width:218px;}
+ #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) #siegeMenuButton {position:absolute;bottom:calc(100% + 5px);left:0;width:54px;background:var(--hud-surface);pointer-events:auto;}
+ #fieldCommands #fieldArmyControls:has(#siegeMenuButton:not([hidden])) {grid-template-columns:2fr 1fr!important;}
+}

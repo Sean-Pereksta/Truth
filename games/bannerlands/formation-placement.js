@@ -1,3 +1,4 @@
+import {companyGeometry} from './company-geometry.js';
 // Formation geometry belongs to the simulation. Nothing here selects a new
 // character-facing image; the renderer continues to use its existing two views.
 import {trebuchetOrderLocked} from './regiments.js';
@@ -110,15 +111,17 @@ export function fillFormationGaps(g,c,members,slotKey){
 export function formationPreview(g,troops,options={},defs={}){
   const settings=formationSettings(troops.length,options),angle=Number.isFinite(options.angle)?options.angle:0,fx=Math.cos(angle),fy=Math.sin(angle);
   const center={x:options.x??0,y:options.y??0},slots=[];
+  const bannerSlots=companyGeometry(g,troops,options,settings);
   const planningTeam=troops[0]?.team??g.playerTeam??0;
   // A footprint may avoid observed and remembered structures, but cannot use
   // a hidden enemy post as a placement oracle. Physical collision still uses
   // the complete authoritative building list when troops reach that ground.
   const buildings=(g.config?.fogOfWar&&g.knownBuildings?g.knownBuildings(planningTeam):g.buildings||[]).filter(b=>b.hp>0).map(b=>({x:b.x,y:b.y,radius:g.buildingRadius?.(b)??b.radius??.6}));
   for(let i=0;i<troops.length;i++){
-    const rank=Math.floor(i/settings.columns),inRank=Math.min(settings.columns,troops.length-rank*settings.columns);
+    let rank=Math.floor(i/settings.columns),inRank=Math.min(settings.columns,troops.length-rank*settings.columns);
     let side=(i%settings.columns-(inRank-1)/2)*settings.spacing,back=(rank-(settings.ranks-1)/2)*settings.spacing;
-    if(settings.preset==='wedge')back+=Math.abs(side)*.7;
+    if(bannerSlots)({side,back,rank}=bannerSlots[i]);
+    else if(settings.preset==='wedge')back+=Math.abs(side)*.7;
     // A hero standard is an order anchor, never a front-rank soldier. Preserve
     // the chosen columns/ranks and open a real central lane around its pole.
     const anchor=options.standardAnchor;
@@ -171,6 +174,7 @@ export function updatePlacedFormations(g,dt,defs){
     fillFormationGaps(g,c,living,'slotIndex');
     for(const u of living){
       const o=u.order;
+      if(o.recoverBanner)continue;
       if(o.mode==='idle')o.mode='hold';
       if(o.mode==='hold'&&!c.lockFacing){delete o.facingX;delete o.facingY;}
       if(o.mode==='hold'&&!o.slotBlocked&&!(u.knockT>0)&&distance(u,o)>.25){o.mode='move';u.target=null;u.aggroAnchor=null;}
