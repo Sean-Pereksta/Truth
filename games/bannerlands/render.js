@@ -1,3 +1,4 @@
+import {LevyRenderer,levyKit} from './levy-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
 import {drawTrain,drawCamp,trainPortrait,drawTimberFall} from './siege-art.js';
 import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
@@ -109,15 +110,16 @@ export class Renderer{
     this.directionalRows=new Map();
     this.directionalFacings=new WeakMap();
     this.directionalPalette=new DirectionalPalette();
+    this.levies=new LevyRenderer(loadBattlefieldSheet,this.directionalPalette);
     for(const [id,d] of Object.entries(directionalSheets)){
       const poses=atlasPoses(d.kit,id.startsWith('hero-'));
       this.directionalRows.set(id,{...d,columns:new Map(poses.map((pose,i)=>[pose,i]))});
     }
     // Decode the companies in this battle first. Reinforcements request their
     // own painting on first appearance, so unused houses cost no image memory.
-    const initial=new Set((game?.units||[]).map(u=>this.directionalRow(u.type,game.teams[u.team]?.sigil)));
+    const initial=new Set((game?.units||[]).filter(u=>!levyKit(u)).map(u=>this.directionalRow(u.type,game.teams[u.team]?.sigil)));
     if(game?.teams?.some(team=>team.sigil==='dragon'))initial.add(this.directionalRow('dragon'));
-    await Promise.all([...initial].filter(Boolean).map(row=>this.loadDirectionalRow(row)));
+    await Promise.all([this.levies.prime(game?.units),...[...initial].filter(Boolean).map(row=>this.loadDirectionalRow(row))]);
   }
   directionalRow(type,sigil){
     return this.directionalRows?.get(type+'-'+sigil)||this.directionalRows?.get(type);
@@ -140,6 +142,7 @@ export class Renderer{
     return angle;
   }
   drawDirectional(c,u,g,sigil,color,p,direction,moving,windup=0,phase=u.phase,hitX=0,hitY=0){
+    if(this.levies?.draw(this,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY))return true;
     const row=this.directionalRow(u.type,sigil);
     if(!row)return false;
     if(!row.img){
@@ -1505,7 +1508,7 @@ export class Renderer{
       if((u.specialGuardUntil||0)>g.time){c.beginPath();c.ellipse(p.x,p.y,10,4.4,0,0,TAU);c.strokeStyle='#b6dbe5';c.lineWidth=1;c.stroke();}
       if((u.berserkUntil||0)>g.time||u.type==='freefolk_berserker'&&u.hp<u.maxHp*.4){line(c,p.x-7,p.y-9,p.x-5,p.y-18,'#ef9a69',1.2);line(c,p.x+6,p.y-8,p.x+8,p.y-17,'#ef9a69',1.2);}
     }
-    if(!this.lowDetail&&(this.meleeArcs??0)<36&&u.attackAnim>.64&&!dragon&&!definition?.ranged&&unitClass!=='archer'&&unitClass!=='siege'){
+    if(!this.lowDetail&&!levyKit(u)&&(this.meleeArcs??0)<36&&u.attackAnim>.64&&!dragon&&!definition?.ranged&&unitClass!=='archer'&&unitClass!=='siege'){
       this.meleeArcs=(this.meleeArcs??0)+1;
       const front=attackFacing(u,g,direction),axis=iso(front.x,front.y);
       const angle=Math.atan2(axis.y,axis.x),sweep=(1-u.attackAnim)*2,opacity=c.globalAlpha;
@@ -1718,6 +1721,7 @@ export class Renderer{
       c.restore();
     }
     if(v.zoom>.32)for(let y=range.y0;y<=range.y1;y++)for(let x=range.x0;x<=range.x1;x++){const t=g.tiles[y*g.W+x];if(t.claim<0||!t.capture||t.capture>.999||g.config?.fogOfWar&&!g.isVisibleTo((g.playerTeam??0),{x:x+.5,y:y+.5}))continue;const p=iso(t.x+.5,t.y+.5);if(p.x<bounds.left||p.x>bounds.right||p.y<bounds.top||p.y>bounds.bottom)continue;const color=g.teams[t.claim]?.color||'#dac589';c.globalAlpha=.08+Math.sin(g.time*4)*.03;diamond(c,p.x,p.y,HW,HH,color);c.globalAlpha=1;c.fillStyle='rgba(10,35,32,.7)';c.fillRect(p.x-11,p.y+5,22,2);c.fillStyle=color;c.fillRect(p.x-11,p.y+5,22*t.capture,2);}
+    this.levies?.begin(c,g,bounds,lowDetail);
     this.drawAftermath(c,g,bounds);
     this.fireZones(c,g,bounds,v.zoom);
     // Rally markers belong to the selected production posts, never army orders.
