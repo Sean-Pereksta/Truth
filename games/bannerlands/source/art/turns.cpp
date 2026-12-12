@@ -13,11 +13,11 @@ const vector<string> leaderPoses={
     "carry","carryGuard","carry0","carry1","carry2","carry3","command","carryCommand","rally","carryRally"
 };
 
-// Frame index = pose * 24 + 3 * octant + intermediate (0 through 2).
-// The eight multiples of pi/4 are already present in the base sheets.
-template<class Draw> void renderTurns(vector<Frame>& cells, const string& name, Draw draw){
+// Motion has three intermediate views per octant. Actions add just the
+// midpoint. Both stay pose-major and leave the eight original views alone.
+template<class Draw> void renderTurns(vector<Frame>& cells, const string& name, bool action, Draw draw){
     for(int a=1;a<32;++a){
-        if(a%4==0)continue;
+        if(action ? a%4!=2 : a%4==0)continue;
         lx=ty=N;rx=by=0;
         heading=a*pi/16;
         fall=sideFall=lift=0;
@@ -27,7 +27,7 @@ template<class Draw> void renderTurns(vector<Frame>& cells, const string& name, 
     }
 }
 
-void pack(vector<Frame>& cells,const string& key,const string& dest){
+void pack(vector<Frame>& cells,const string& key,const string& dest,float quality){
     // Leave a one-pixel gutter on all sides of every pose. Sort references
     // instead of the source frames to preserve the runtime's lookup order.
     vector<Frame*> shelves;
@@ -79,11 +79,11 @@ void pack(vector<Frame>& cells,const string& key,const string& dest){
         for(int j=0;j<f.h;j++)memcpy(&pixels[((f.y+j)*w+f.x)*4],&f.data[j*f.w*4],4*f.w);
         if(i%6==0)cout<<"    ";
         cout<<f.x<<","<<f.y<<","<<f.w<<","<<f.h<<","<<f.ax<<","<<f.ay<<",";
-        if(i%6==5)cout<<"\n";
+        if(i%6==5||i+1==cells.size())cout<<"\n";
     }
     cout<<"  ]},\n";
     uint8_t* packed=nullptr;
-    const size_t bytes=WebPEncodeRGBA(pixels.data(),w,h,4*w,78,&packed);
+    const size_t bytes=WebPEncodeRGBA(pixels.data(),w,h,4*w,quality,&packed);
     if(!bytes||!packed)throw runtime_error("WebP encoding failed for "+key);
     const string path=dest+"/"+key+".webp";
     FILE* fp=fopen(path.c_str(),"wb");
@@ -94,8 +94,11 @@ void pack(vector<Frame>& cells,const string& key,const string& dest){
 }
 
 int main(int argc,char** argv){
-    if(argc!=3)return 2;
+    if(argc<3)return 2;
     const string key=argv[1];
+    // Passing the hero pose list selects the action pass. Keep these poses
+    // in original rig order, removing existing turns and stationary deaths.
+    const bool action=argc>3;
     vector<Frame> cells;
     for(auto& p:paint)p.z=-999;
     if(key.rfind("hero-",0)==0){
@@ -103,18 +106,32 @@ int main(int argc,char** argv){
         if(found==end(houses))throw runtime_error("Unknown hero "+key);
         Hero hero(*found);
         scale=.67;
-        for(auto& pose:leaderPoses)renderTurns(cells,pose,[&](){hero.pose(pose);});
+        auto draw=[&](const string& name){
+            renderTurns(cells,name,action,[&](){hero.pose(name);});
+        };
+        if(action){
+            for(int i=3;i<argc;i++){
+                const string name=argv[i];
+                if(name=="fall"||name=="down"||name=="carryFall"||name=="carryDown")continue;
+                if(find(leaderPoses.begin(),leaderPoses.end(),name)==leaderPoses.end())draw(name);
+            }
+        }else for(auto& name:leaderPoses)draw(name);
     }else{
         if(key.empty()||!isdigit(key.back()))throw runtime_error("Missing style for "+key);
         Character model(key.substr(0,key.size()-1),key.back()-'0');
         scale=model.mounted?.74:.88;
         const auto poses=sequence();
-        for(auto& name:levyPoses){
+        if(action){
+            for(auto& pose:poses){
+                if(pose.death>=0||find(levyPoses.begin(),levyPoses.end(),pose.name)!=levyPoses.end())continue;
+                renderTurns(cells,pose.name,true,[&](){model.soldier(pose);});
+            }
+        }else for(auto& name:levyPoses){
             auto pose=find_if(poses.begin(),poses.end(),[&](auto& p){return p.name==name;});
             if(pose==poses.end())throw runtime_error("Missing levy pose "+name);
-            renderTurns(cells,name,[&](){model.soldier(*pose);});
+            renderTurns(cells,name,false,[&](){model.soldier(*pose);});
         }
     }
-    pack(cells,key,argv[2]);
+    pack(cells,action?key+"-action":key,argv[2],action?75:78);
     return 0;
 }
