@@ -8,15 +8,17 @@ const commands=[
   ['withdraw','Withdraw','Pack engines and return to friendly ground.']
 ];
 export function siegePanel(getGame,selection,defs,tone,toast){
-  let panel,trigger,choices,info,chosenKeep,activeGame;
+  let panel,trigger,castles,choices,info,chosenKeep,activeGame;
   function init(button){
     trigger=button;
     panel=document.createElement('section');
     panel.id='siegeOrders';panel.hidden=true;
     panel.setAttribute('aria-label','Siege orders');
     panel.innerHTML='<header><strong></strong><button type="button" aria-label="Close siege orders">×</button></header>'+
-      '<select aria-label="Siege objective"></select><div></div><output></output>';
-    choices=panel.querySelector('select');info=panel.querySelector('output');
+      '<select aria-label="Enemy settlement" hidden></select><select aria-label="Siege objective"></select><div></div><output></output>';
+    [castles,choices]=panel.querySelectorAll('select');
+    castles.onchange=()=>{chosenKeep=Number(castles.value);update();};
+    info=panel.querySelector('output');
     const grid=panel.querySelector('div');
     for(const [action,label,description] of commands){
       const b=document.createElement('button');
@@ -51,7 +53,7 @@ export function siegePanel(getGame,selection,defs,tone,toast){
       init(button);
     }
     const g=getGame(),team=g.playerTeam??0,army=selection();
-    if(g!==activeGame){activeGame=g;panel.hidden=true;chosenKeep=null;}
+    if(g!==activeGame){activeGame=g;panel.hidden=true;chosenKeep=null;delete castles.dataset.options;delete choices.dataset.options;}
     const near=army.length?g.buildings.filter(k=>k.hp>0&&k.type==='keep'&&!k.remembered&&g.hostile(team,k.team)&&g.isVisibleTo(team,k)&&army.some(u=>distance(u,k)<=18)):[];
     const ongoing=army.some(u=>u.order?.siegeKeep);
     trigger.hidden=!near.length&&!ongoing;
@@ -60,6 +62,15 @@ export function siegePanel(getGame,selection,defs,tone,toast){
     if(panel.hidden)return;
     const current=near.find(k=>k.id===chosenKeep)??near.sort((a,b)=>distance(army[0],a)-distance(army[0],b))[0];
     chosenKeep=current?.id;
+    castles.hidden=near.length<2;
+    if(!castles.hidden){
+      const key=near.map(k=>k.id).join();
+      if(castles.dataset.options!==key&&!castles.matches(':focus')){
+        castles.replaceChildren(...near.map(k=>new Option(g.teams[k.team].castleName+' · '+Math.floor(k.x)+', '+Math.floor(k.y),String(k.id))));
+        castles.dataset.options=key;
+      }
+      if(!castles.matches(':focus'))castles.value=String(chosenKeep);
+    }
     const units=army.filter(u=>u.type==='siege'||u.type==='trebuchet');
     const targets=current?g.buildings.filter(b=>(b.fort===current.id||b===current)&&!b.remembered&&b.hp>0&&g.isVisibleTo(team,b)):[];
     const title=panel.querySelector('strong');
@@ -73,11 +84,11 @@ export function siegePanel(getGame,selection,defs,tone,toast){
       choices.dataset.options=signature;
     }
     choices.disabled=!current;
-    const blocked=army.filter(u=>u.order?.siegeAction==='blockade'&&current&&distance(u,current)<11).length;
+    const blocked=army.filter(u=>u.order?.siegeAction==='blockade'&&current&&u.order.siegeKeep===current.id&&distance(u,current)<11).length;
     for(const b of panel.querySelectorAll('[data-operation]')){
       const action=b.dataset.operation;
       b.disabled=action!=='withdraw'&&(!current||action==='bombard'&&!units.length);
-      b.setAttribute('aria-pressed',String(army.some(u=>u.order?.siegeAction===action)));
+      b.setAttribute('aria-pressed',String(army.some(u=>u.order?.siegeAction===action&&u.order.siegeKeep===chosenKeep)));
       if(action==='blockade')b.textContent=blocked>=4?'Cut supply':blocked?'Blockade '+blocked+'/4':'Blockade';
     }
   }

@@ -46,6 +46,17 @@ try{
   });
   assert.deepEqual(dragonArt,[true,true,true,true],'Dragon, Dragonspire, recruitment portrait and breath frames load offline.');
   await page.waitForFunction(()=>performance.getEntriesByName('bannerlands-detail-art-finished').length>0,null,{timeout:120000});
+  const expansion=await page.evaluate(async()=>{
+    const {renderer:r,game:g}=window.__bannerlands;
+    const kits=['blade0','knight0','bow0','crossbow2','glaive2'];
+    for(const kit of kits)await r.levies.request(kit).ready;
+    return {kits:kits.every(kit=>{
+      const sheet=r.levies.sheets.get(kit);
+      return sheet.img?.width===sheet.w&&sheet.src.startsWith('data:image/webp;');
+    }),country:!!r.countryArt&&r.countryGround?.length===6,
+      orders:[g.bannerCommand,g.siegeCommand,g.fortify].every(f=>typeof f==='function')};
+  });
+  assert.deepEqual(expansion,{kits:true,country:true,orders:true},'Embedded soldier kits, landscapes and command handlers');
   const landscapeArt=await page.evaluate(()=>{
     const r=window.__bannerlands.renderer;
     return {bridge:r.bridgeArtwork?.spanReady,gallop:r.cavalryChargeFrames?.length,crags:r.highlandCrags?.length,
