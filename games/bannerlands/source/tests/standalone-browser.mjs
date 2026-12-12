@@ -60,6 +60,15 @@ try{
       orders:[g.bannerCommand,g.siegeCommand,g.fortify].every(f=>typeof f==='function')};
   });
   assert.deepEqual(expansion,{kits:true,country:true,orders:true},'Embedded soldier kits, landscapes and command handlers');
+  const turns=await page.evaluate(async()=>{
+    const {renderer:r}=window.__bannerlands;
+    return Promise.all(['knight0','hero-wolf','blade0-action','hero-lion-action'].map(async id=>{
+      const sheet=r.turnArt.request(id);
+      await sheet.ready;
+      return !!(sheet.img&&sheet.frames.length>0&&sheet.src.startsWith('data:image/webp;'));
+    }));
+  });
+  assert.deepEqual(turns,[true,true,true,true],'Mounted, melee and hero turn art decodes with the network disabled.');
   const landscapeArt=await page.evaluate(()=>{
     const r=window.__bannerlands.renderer;
     return {bridge:r.bridgeArtwork?.spanReady,gallop:r.cavalryChargeFrames?.length,crags:r.highlandCrags?.length,

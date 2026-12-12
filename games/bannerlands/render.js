@@ -1,4 +1,6 @@
 import {loadPortraitAtlas} from './portrait-atlas.js';
+import {TroopMotion} from './turn-motion.js';
+import {TurnArt} from './turn-art.js';
 import {LevyRenderer,levyKit} from './levy-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
 import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew} from './siege-art.js';
@@ -110,6 +112,8 @@ export class Renderer{
   async loadDirectionalSheets(game){
     this.directionalRows=new Map();
     this.directionalFacings=new WeakMap();
+    this.motion=new TroopMotion();
+    this.turnArt=new TurnArt(loadBattlefieldSheet);
     this.directionalPalette=new DirectionalPalette();
     this.levies=new LevyRenderer(loadBattlefieldSheet,this.directionalPalette);
     for(const [id,d] of Object.entries(directionalSheets)){
@@ -142,8 +146,8 @@ export class Renderer{
     if(remember&&u.hp>0&&angle!==previous)this.directionalFacings?.set(u,angle);
     return angle;
   }
-  drawDirectional(c,u,g,sigil,color,p,direction,moving,windup=0,phase=u.phase,hitX=0,hitY=0){
-    if(this.levies?.draw(this,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY))return true;
+  drawDirectional(c,u,g,sigil,color,p,direction,moving,windup=0,phase=u.phase,hitX=0,hitY=0,motion=null){
+    if(this.levies?.draw(this,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY,motion))return true;
     const row=this.directionalRow(u.type,sigil);
     if(!row)return false;
     if(!row.img){
@@ -152,7 +156,9 @@ export class Renderer{
     }
     const pose=atlasPose(u,g,moving,windup,phase);
     const col=row.columns.get(pose)??row.columns.get(pose==='block'?'hit':'idle');
-    const angle=this.directionalFacing(u,g,direction,windup),anchor=directionalAnchor(row,angle,col),scale=row.worldScale??.5;
+    const scale=row.worldScale??.5;
+    if(motion&&u.type==='hero'&&this.turnArt.hero(c,'hero-'+sigil,pose,motion,p.x+hitX,p.y+hitY,scale,this.directionalDisplayScale<1))return true;
+    const angle=motion?.row??this.directionalFacing(u,g,direction,windup),anchor=directionalAnchor(row,angle,col);
     const ax=anchor?.x??row.ax,ay=anchor?.y??row.ay;
     let img=row.img,sx=col*row.w,sy=angle*row.h,w=row.w,h=row.h,worldW=w,worldH=h,left=0,top=0;
     const small=this.directionalDisplayScale<=1&&scale<=.5;
@@ -1452,8 +1458,13 @@ export class Renderer{
     const p=point??iso(worldX,worldY),team=g.teams[u.team];if(!team)return;
     const definition=UNIT_DEFS[u.type],unitClass=g.unitClass?.(u)||definition?.class||u.type;
     const vx=Number.isFinite(u.motionVX)?u.motionVX:(u.vx||0),vy=Number.isFinite(u.motionVY)?u.motionVY:(u.vy||0);
-    const selected=ui.selected?.has(u.id),moving=vx*vx+vy*vy>.07*.07;
+    const selected=ui.selected?.has(u.id),speed2=vx*vx+vy*vy;
     const dragon=u.type==='dragon',mounted=unitClass==='cavalry'||u.type==='sun_horse_archer';
+    const planted=u.spearState==='braced'||u.spearState==='lowering';
+    const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
+    const pose=zoom>=.5?combatPose(u,g,definition,speed2>.07**2):null;
+    const motion=!dragon&&u.hp>0?this.motion?.sample(u,g,ui.localPoseMix,direction,speed2,phase,mounted,pose?.windup):null;
+    const moving=motion?.moving??(speed2>.07**2);
     if(this.bridgeArtwork?.spanReady)p.y-=this.bridgeArtwork.deckLift(g,worldX,worldY);
     if(dragon){
       if(this.lowDetail)ellipse(c,p.x,p.y+1,31,12,'rgba(17,18,21,.24)');
@@ -1485,13 +1496,10 @@ export class Renderer{
       ellipse(c,p.x,p.y+1,rx,ry,'rgba(224,215,144,.19)');c.beginPath();c.ellipse(p.x,p.y+1,rx,ry,0,0,TAU);c.strokeStyle='#f6d986';c.lineWidth=dragon?1.6:1;c.stroke();
     }
     if(u.type==='hero'){c.beginPath();c.ellipse(p.x,p.y+1,11,5,0,0,TAU);c.strokeStyle='#e5cb74';c.lineWidth=1.5;c.stroke();}
-    const planted=u.spearState==='braced'||u.spearState==='lowering';
-    const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
-    const pose=zoom>=.5?combatPose(u,g,definition,moving):null;
     const braced=zoom>.6&&u.braceDir&&(u.braceTime||0)>=.45&&!(u.knockT>0);
     const train=definition?.train;
-    if(train)drawTrain(c,u,team,p,g.time,moving);
-    const drawn=train||this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,phase,dragon?0:pose?.hitX,dragon?0:pose?.hitY);
+    if(train)drawTrain(c,u,team,p,g.time,moving,false,motion?this.motion.radians(motion):undefined,phase);
+    const drawn=train||this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.hitX,dragon?0:pose?.hitY,motion);
     const painted=drawn?null:this.getPaintedTroop(u.type,team.sigil);
     if(painted){
       const screenFacing=iso(direction.x,direction.y),facing=screenFacing.x<-.03?-1:1;
@@ -1527,7 +1535,7 @@ export class Renderer{
       const remaining=state?u.trebuchetRemaining||0:duration-(u.setupProgress||0);
       const ready=state?state==='deployed':remaining<=0;
       const progress=clamp(1-remaining/duration,0,1);
-      const crew=drawEngineCrew(c,u,team,p,g.time,moving,progress,this.lowDetail);
+      const crew=drawEngineCrew(c,u,team,p,g.time,moving,progress,this.lowDetail,motion?this.motion.radians(motion):undefined,phase);
       if(!packed){
         c.fillStyle='#142c2c';c.fillRect(p.x-20,p.y-97,40,4);
         c.fillStyle=ready?'#b8d4a0':'#d6b773';
@@ -1751,7 +1759,8 @@ export class Renderer{
     this.lowDetail=lowDetail;
     this.burningCells?.clear();
     if(!this.w||!this.h)this.resize(v.w,v.h,v.dpr||1);if(this.cachedGame!==g)this.prepare(g);if(this.lastBuildingCount!==g.buildings.length||this.lastBuildingId!==(g.buildings.at(-1)?.id||0))this.clearBuildingSites(g);if(g.config?.fogOfWar&&this.territoryVisionRevision!==g.vision.revision){this.updateTerritory(g);this.territoryVisionRevision=g.vision.revision;const signature=scene.buildings.map(b=>b.id).join(',')+'|'+scene.castles.map(b=>b.id).join(',');if(signature!==this.fogSiteSignature){this.clearBuildingSites(g);this.fogSiteSignature=signature;}}if(g.time-this.territoryTime>(lowDetail?.55:.35)||this.territoryTime<0)this.updateTerritory(g);
-    this.frame++;const c=this.ctx,d=this.dpr;c.setTransform(d,0,0,d,0,0);
+    this.frame++;if(this.turnArt)this.turnArt.frame=this.frame;
+    const c=this.ctx,d=this.dpr;c.setTransform(d,0,0,d,0,0);
     const lighting=this.battlefieldLighting(c,v);c.fillStyle=lighting.glow;c.fillRect(0,0,v.w,v.h);
     c.save();c.translate(v.w/2-v.x*v.zoom,v.h/2-v.y*v.zoom);c.scale(v.zoom,v.zoom);
     const bounds={left:v.x-v.w/v.zoom/2-140,right:v.x+v.w/v.zoom/2+140,top:v.y-v.h/v.zoom/2-110,bottom:v.y+v.h/v.zoom/2+80};

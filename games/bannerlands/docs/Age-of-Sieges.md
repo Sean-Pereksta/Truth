@@ -1,6 +1,14 @@
 # The Age of Sieges
 
-This branch updates the existing solo campaign and host simulation. It targets game version `0.4.0-age-of-sieges.2` and asset version `age-of-sieges.2`. Hosts and guests need the same versions. On short landscape displays, **Find selection** now zooms out to leave space for an order. The new roster persists for the life of a match and reconnects to a running host. The game does not provide a campaign save on disk or host migration.
+This branch updates the existing solo campaign and host simulation. It targets game version `0.4.0-age-of-sieges.3` and asset version `age-of-sieges.3`. Hosts and guests need the same versions. On short landscape displays, **Find selection** now zooms out to leave space for an order. The new roster persists for the life of a match and reconnects to a running host. The game does not provide a campaign save on disk or host migration.
+
+## Smooth turns
+
+Troops and heroes now have 32 movement headings, 11.25° apart. All eight march and run phases for the 36 soldier kits share the original ground pivots. The 16 heroes keep their standards and command poses through turns. Combat, reloads and other living actions use a 16-heading grid. Fallen units, dragons and the original artillery sprites retain their eight painted angles. Projected siege trains and crews take the continuous angle.
+
+Direction changes follow a bounded arc with a gentler finish. A small margin around each direction boundary prevents rapid alternation. Starts and stops filter out single-tick collision corrections, and backpedalling reverses the gait from its current step. The presentation keeps unit positions, orders, hit timing and damage under simulation control. Guests interpolate across the angle seam, preserve the sense of a full reversal and adapt their playback rate gradually to packet timing.
+
+The 104 supplemental WebPs contain 35,392 extra frames (65,603,624 bytes). The renderer requests visible kits as needed and reserves at most 192 MiB for these decoded sources, including pending replacements. Distant formations use smaller copies. The base sheets cover loading, decode failures and exhausted memory budgets. The offline edition includes every source.
 
 ## Playing the expansion
 
@@ -52,11 +60,11 @@ The captures use the game simulation and campaign renderer. The field battle use
 
 The ten WebP sheets for portraits, planted standards and fallback poses contain 1,394 frames. The game now requests 10,984,164 bytes for those sheets, down from 81,732,075 bytes for the source PNGs. A frame is cropped only on first use. The editable PNGs remain in the source tree. These figures describe one group of assets, not total download size.
 
-### Browser rendering
+### Browser rendering before the smooth-turn update
 
 Headless Chromium 158 used the SwiftShader software renderer. The Riverlands test starts with 1,000 mixed troops, 16 houses and a dragon. It uses a 1280 × 800 viewport, 0.82 zoom and seed 44277. After 50 warmup frames, it measures 120 animation frames and 60 simulation ticks. Both runs ended with 890 survivors and 592 visible troops.
 
-| Metric | Initial expansion | Current build |
+| Metric | Initial expansion | Age of Sieges .2 |
 | --- | ---: | ---: |
 | Median time between frames | 50.0 ms | 33.3 ms |
 | 95th percentile time between frames | 66.8 ms | 50.1 ms |
@@ -104,6 +112,6 @@ BANNERLANDS_MOBILE_CPU=2 BANNERLANDS_MOBILE_AUTO=1 node source/tests/mobile-sieg
 
 To capture a fresh encounter, set `BANNERLANDS_SHOTS` to an existing output directory when running `node source/tests/siege-browser.mjs`. To record a new mix, set `BANNERLANDS_AUDIO_RECORDING` to a WebM path when running `node source/tests/soundscape-browser.mjs`.
 
-Run `bash source/art/bake.sh` and `bash source/art/bake-heroes.sh` with a C++17 compiler and libwebp.so.7 for the soldier and hero sheets. Run `node source/art/pack-portraits.mjs` with `@napi-rs/canvas` to repack the original PNGs. Use `node source/build-world-art.mjs` for terrain and scenery. Use `python source/build-soundbank.py` with NumPy, SciPy and FFmpeg with Flite and libmp3lame for audio. Generated assets are checked in. Playing the game requires none of the build tools.
+Run `bash source/art/bake.sh` followed by `bash source/art/bake-heroes.sh` and `bash source/art/bake-turns.sh` with a C++17 compiler and libwebp.so.7 for the soldier and hero sheets. Run `node source/art/pack-portraits.mjs` with `@napi-rs/canvas` to repack the original PNGs. Use `node source/build-world-art.mjs` for terrain and scenery. Use `python source/build-soundbank.py` with NumPy, SciPy and FFmpeg with Flite and libmp3lame for audio. Generated assets are checked in. Playing the game requires none of the build tools.
 
-The offline build embeds 63 modules and 167 images. The launcher test starts a staged local host, loads three specialist kits, a full hero sheet and all 39 portrait rows, checks the campaign command handlers and guest view, and restarts on the same port. The local staged run used a Linux Node runtime. The Windows workflow checks the packaged host against its pinned runtimes. The Magic pack builder verifies the staged source files and version before indexing a release. Published download hashes must come from the new release packages.
+The offline build embeds 67 modules and 271 images. The launcher test starts a staged local host, loads three specialist kits, a full hero sheet and all 39 portrait rows, checks the campaign command handlers and guest view, and restarts on the same port. The local staged run used a Linux Node runtime. The Windows workflow checks the packaged host against its pinned runtimes. The Magic pack builder verifies the staged source files and version before indexing a release. Published download hashes must come from the new release packages.

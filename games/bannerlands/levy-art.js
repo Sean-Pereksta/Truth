@@ -1,7 +1,7 @@
 // Full-body, depth-tested 3D poses baked offline. Animation depends exclusively
 // on simulation time, motion and combat events, never on local frame rate.
 import {levySheets} from './levy-sheets.js';
-import {facingRow} from './directional-art.js';
+import {turnCell,actionCell} from './turn-art.js';
 
 const sets={
   infantry:['blade0','blade1','blade2'], archer:['bow0','bow1','bow2'], cavalry:['knight0','knight1','knight2'],
@@ -78,19 +78,19 @@ export function levyPose(u,g,moving,windup=0,phase=u.phase,reduced=false){
 
 // Each page is shared with the older hero/engine palette. Eviction there
 // removes our entries too. Source ImageData is transient, never kept per pose.
-function tint(artist,sheet,frame,angle,color,small,worn){
+function tint(artist,sheet,idx,color,divisor,worn){
   const palette=artist.palette;
-  const idx=frame*8+angle;
-  const key=((idx*3+worn)*2+Number(small))*16777216+color;
+  // Close-up versions must replace any earlier upscaled compact crops.
+  const key=((idx*3+worn)*6+(divisor-1)*2+(sheet.compact?1:0))*16777216+color;
   const cached=sheet.cache.get(key);
   if(cached){cached.page.last=++palette.clock;return cached;}
   const f=sheet.frames,k=idx*6,sw=f[k+2],sh=f[k+3];
-  const w=small?Math.ceil(sw/2):sw,h=small?Math.ceil(sh/2):sh;
+  const w=Math.ceil(sw/divisor),h=Math.ceil(sh/divisor);
   const ctx=palette.reader,canvas=palette.scratch;
   if(canvas.width<w)canvas.width=Math.max(w,256);
   if(canvas.height<h)canvas.height=Math.max(h,224);
   ctx.clearRect(0,0,w,h);
-  ctx.drawImage(sheet.img,f[k],f[k+1],sw,sh,0,0,w,h);
+  ctx.drawImage(sheet.img,f[k]*sheet.sx,f[k+1]*sheet.sy,sw*sheet.sx,sh*sheet.sy,0,0,w,h);
   const pixels=ctx.getImageData(0,0,w,h),data=pixels.data;
   const red=color>>16,green=(color>>8)&255,blue=color&255;
   for(let i=0;i<data.length;i+=4){
@@ -118,7 +118,11 @@ function tint(artist,sheet,frame,angle,color,small,worn){
   if(stage.width<w||stage.height<h||stage.height===150){
     stage.width=Math.ceil(w/32)*32;stage.height=Math.ceil(h/32)*32;
   }
-  stage.getContext('2d').putImageData(pixels,0,0);
+  const staging=stage.getContext('2d');
+  // Clear the previous pose's edge pixels before resampling this scratch
+  // canvas at a fractional camera zoom.
+  staging.clearRect(0,0,w+1,h+1);
+  staging.putImageData(pixels,0,0);
   const cell={page,x,y,w,h,sw,sh,ax:f[k+4],ay:f[k+5],stage,key,sheet,pixels};
   artist.pending.push(cell);
   sheet.cache.set(key,cell);
@@ -137,7 +141,7 @@ export class LevyRenderer{
   request(kit){
     const cached=this.sheets.get(kit);
     if(cached)return cached;
-    const sheet={...levySheets[kit],cache:new Map()};
+    const sheet={...levySheets[kit],kit,cache:new Map(),sx:1,sy:1};
     sheet.ready=this.load(sheet.src).then(async img=>{
       if(img.width!==sheet.w||img.height!==sheet.h)throw Error('Invalid levy artwork: '+kit);
       // Keep a decoded frame source, even on browsers that otherwise decode
@@ -158,25 +162,39 @@ export class LevyRenderer{
     }
     await Promise.all([...selected].map(kit=>this.request(kit).ready));
   }
-  draw(renderer,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY){
+  draw(renderer,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY,motion){
     const kit=levyKit(u);
     if(!kit)return false;
     let sheet=this.request(kit);
     if(!sheet.img&&Array.isArray(sets[u.type]))sheet=this.sheets.get(sets[u.type][0])||sheet;
     if(!sheet.img)return false;
     const reduced=renderer.lowDetail,small=renderer.directionalDisplayScale<1.37;
-    const frame=levyPose(u,g,moving,windup,phase,reduced);
-    let angle;
-    const event=u.attackVisual;
-    if(frame>=CUT&&frame<FALL&&(frame-CUT)%5>=2&&Number.isFinite(event?.dx)&&Number.isFinite(event?.dy)){
-      angle=facingRow(event.dx,event.dy);
-    }else if(frame===BLOCK&&Number.isFinite(u.hitVisual?.dx))angle=facingRow(-u.hitVisual.dx,-u.hitVisual.dy);
-    else angle=renderer.directionalFacing(u,g,direction,windup);
+    let frame=levyPose(u,g,moving,windup,phase,reduced&&renderer.directionalDisplayScale<.9);
+    // At headings only present on the finer grid, a breathing cycle would
+    // turn a stationary soldier back and forth for no change of orders.
+    if((motion?.step&1)&&(frame===BREATHE||frame===LOOK))frame=IDLE;
+    const angle=motion?.row??renderer.directionalFacing(u,g,direction,windup);
+    let index=frame*8+angle;
+    if(motion){
+      // Keep every footfall at the same point of the cycle when crossing
+      // from an original heading to an intermediate one and back again.
+      const pose=frame>=MARCH&&frame<CUT?2+frame-MARCH:frame===GUARD?1:frame===IDLE?0:-1;
+      // The additional combat rows preserve base pose order with the
+      // movement poses removed (idle, guard and sixteen gait frames).
+      const action=frame<CUT?frame-(frame<GUARD?1:2):frame-18;
+      const cell=pose>=0?turnCell(pose,motion.step):actionCell(action,motion.action);
+      const turns=renderer.turnArt.request(pose>=0?sheet.kit:sheet.kit+'-action',small);
+      if(cell>=0&&turns?.img){sheet=turns;index=cell;}
+    }
     const mounted=kit.startsWith('knight')||kit==='horsebow1';
     const scale=kit==='club0'?.69:mounted?.449:.395;
     const worn=reduced||!u.maxHp||u.hp<=0?0:u.hp<u.maxHp*.28?2:u.hp<u.maxHp*.57?1:0;
     const rgb=parseInt((color||'#aab3ae').slice(1),16);
-    const f=tint(this,sheet,frame,angle,rgb,small,worn);
+    // On a distant, reduced-detail battlefield an ordinary soldier occupies
+    // about a third of the source dimensions. Tint only the needed pixels,
+    // retaining the original scale, anchor and every intermediate heading.
+    const divisor=reduced&&renderer.directionalDisplayScale<.9&&scale<.6?3:small?2:1;
+    const f=tint(this,sheet,index,rgb,divisor,worn);
     c.drawImage(f.stage||f.page.canvas,f.stage?0:f.x,f.stage?0:f.y,f.w,f.h,p.x+hitX-f.ax*scale,p.y+hitY-f.ay*scale,f.sw*scale,f.sh*scale);
     if(!reduced&&u.hp>0&&renderer.directionalDisplayScale>=.95){
       if(moving&&u.onWall==null)this.track(renderer,u,g,p,mounted,phase);

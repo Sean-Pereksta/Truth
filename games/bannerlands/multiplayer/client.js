@@ -11,10 +11,27 @@ const cloneArgs=value=>JSON.parse(JSON.stringify(value,(_key,v)=>v instanceof Se
 const clock=()=>globalThis.performance?.now()??Date.now();
 export class ConnectionError extends Error{constructor(message,status=0,data=null){super(message);this.status=status;this.data=data;}}
 
+// A component-wise blend stops at (0,0) midway through a reversal. Cache the
+// arc once per snapshot pair, including for stationary units turning in place.
+function prepareTurn(turns,entity,a,b,x,y){
+ const ax=a[x],ay=a[y],bx=b[x],by=b[y];
+ if(ax===bx&&ay===by&&ax===entity[x]&&ay===entity[y])return;
+ if(!Number.isFinite(entity[x])||!Number.isFinite(entity[y]))return;
+ const from=Math.hypot(ax,ay),to=Math.hypot(bx,by);
+ if(!from||!to||!Number.isFinite(from)||!Number.isFinite(to))return;
+ const start=Math.atan2(ay,ax);
+ let sweep=Math.atan2(by,bx)-start;
+ if(sweep>Math.PI)sweep-=2*Math.PI;
+ if(sweep<-Math.PI)sweep+=2*Math.PI;
+ // Signed zero and rounding at the angle seam must agree on half turns.
+ if(Math.abs(Math.abs(sweep)-Math.PI)<=2*Number.EPSILON*Math.PI)sweep=Math.PI;
+ turns.push({entity,x,y,ax,ay,bx,by,start,sweep,from,to,oldX:0,oldY:0});
+}
+
 // Interpolation only touches the presentation during a synchronous draw. UI
 // queries and commands always read the latest authoritative coordinates.
 export class PresentationBuffer{
- constructor({delay=.15}={}){this.baseDelay=delay;this.delay=delay;this.interval=.1;this.renderTime=-Infinity;this.samples=[];this.frame=null;}
+ constructor({delay=.15}={}){this.baseDelay=delay;this.delay=delay;this.interval=.1;this.renderTime=-Infinity;this.lastDrawAt=-Infinity;this.rebuffering=false;this.samples=[];this.frame=null;}
  push(snapshot,receivedAt=clock()){
   const last=this.samples.at(-1);if(last&&snapshot.sequence<=last.sequence)return;
   if(last){const interval=Math.max(snapshot.time-last.time,(receivedAt-last.receivedAt)/1000);this.interval=this.interval*.8+Math.min(1,interval)*.2;this.delay=Math.max(this.baseDelay,Math.min(.75,this.interval*1.25));}
@@ -41,30 +58,50 @@ export class PresentationBuffer{
   // entities once, and only touch fields which differ from the live snapshot.
   // Keep hot interpolation data packed. A large battle can change tens of
   // thousands of fields, so reuse arrays across display frames for the tick pair.
-  const changedEntities=[],fields=[],ranges=[];
+  const changedEntities=[],fields=[],ranges=[],turns=[];
+  function addField(entity,field,start,end){
+   if(!Number.isFinite(start)||!Number.isFinite(end)||(start===end&&start===entity[field]))return;
+   const difference=end-start;
+   const delta=field==='angle'||field==='flightAngle'?Math.atan2(Math.sin(difference),Math.cos(difference)):difference;
+   changedEntities.push(entity);
+   fields.push(field);
+   ranges.push(start,delta);
+  }
   for(const key of presentationKeys){
    const first=before.entities[key],second=after.entities[key];
    for(const entity of items(game[key])){
     const a=first.get(entity.id),b=second.get(entity.id);
-    if(!a||!b)continue;
+    if(!a||!b||Object.isFrozen(entity))continue;
+    // Cavalry acquires its motion velocity after spawn. Mirror the renderer's
+    // ordinary velocity fallback until both samples carry the new fields.
+    if(Number.isFinite(entity.motionVX))addField(entity,'motionVX',a.motionVX??a.vx,b.motionVX??b.vx);
+    if(Number.isFinite(entity.motionVY))addField(entity,'motionVY',a.motionVY??a.vy,b.motionVY??b.vy);
     for(const field in a){
-     const start=a[field],end=b[field];
-     if(!Number.isFinite(end)||(start===end&&start===entity[field]))continue;
-     const difference=end-start;
-     const delta=field==='angle'||field==='flightAngle'?Math.atan2(Math.sin(difference),Math.cos(difference)):difference;
-     changedEntities.push(entity);
-     fields.push(field);
-     ranges.push(start,delta);
+     if(field==='facingX'){prepareTurn(turns,entity,a,b,'facingX','facingY');continue;}
+     if(field==='faceX'){prepareTurn(turns,entity,a,b,'faceX','faceY');continue;}
+     if(field==='facingY'||field==='faceY'||field==='motionVX'||field==='motionVY')continue;
+     addField(entity,field,a[field],b[field]);
     }
    }
   }
   // Sample gait only for drawn units, outside the per-field interpolation loop.
   const stride={previous:before.unitPhases,next:after.unitPhases,mix:1};
-  return {game,before,after,changedEntities,fields,ranges,originals:new Array(fields.length),stride,active:false};
+  return {game,before,after,changedEntities,fields,ranges,turns,originals:new Array(fields.length),stride,active:false};
  }
  draw(game,now,callback){
   const last=this.samples.at(-1);if(!last)return callback();
-  const target=this.renderTime=Math.max(this.renderTime,Math.min(last.time,last.time+Math.max(0,now-last.receivedAt)/1000-this.delay));
+  // Arrival jitter changes the ideal delay even when the host is stepping at
+  // a steady rate. Correct small offsets by pacing the clock within 15% of
+  // real time. Re-anchor after a long pause or a large resynchronization.
+  const dt=Math.max(0,now-this.lastDrawAt)/1000;
+  this.lastDrawAt=Math.max(now,this.lastDrawAt);
+  let target=Math.min(last.time,last.time+Math.max(0,now-last.receivedAt)/1000-this.delay);
+  if(target>this.renderTime)this.rebuffering=false;
+  if(!this.rebuffering&&dt<.25&&Math.abs(target-this.renderTime-dt)<.25){
+   target=Math.max(this.renderTime+dt*.85,Math.min(this.renderTime+dt*1.15,target));
+  }
+  target=this.renderTime=Math.max(this.renderTime,Math.min(last.time,target));
+  if(target===last.time)this.rebuffering=true;
   let before=this.samples[0],after=last;
   for(const sample of this.samples){if(sample.time<=target)before=sample;else{after=sample;break;}}
   const mix=after.time>before.time?Math.max(0,Math.min(1,(target-before.time)/(after.time-before.time))):1;
@@ -75,16 +112,27 @@ export class PresentationBuffer{
   frame.stride.mix=mix;
   game.unitStrideBlend=frame.stride;
   frame.active=true;
-  const {changedEntities,fields,ranges,originals}=frame;
+  const {changedEntities,fields,ranges,originals,turns}=frame;
   for(let i=0;i<fields.length;i++){
    const entity=changedEntities[i],field=fields[i];
    originals[i]=entity[field];
    entity[field]=ranges[i*2]+ranges[i*2+1]*mix;
   }
+  for(const turn of turns){
+   const {entity,x,y,ax,ay,bx,by}=turn;
+   turn.oldX=entity[x];turn.oldY=entity[y];
+   if(mix===0||ax===bx&&ay===by){entity[x]=ax;entity[y]=ay;}
+   else if(mix===1){entity[x]=bx;entity[y]=by;}
+   else{
+    const angle=turn.start+turn.sweep*mix,length=turn.from+(turn.to-turn.from)*mix;
+    entity[x]=Math.cos(angle)*length;entity[y]=Math.sin(angle)*length;
+   }
+  }
   game.time=Math.max(before.time,Math.min(last.time,target));
   try{return callback();}finally{
    game.time=oldTime;
    game.unitStrideBlend=oldStride;
+   for(const turn of turns){turn.entity[turn.x]=turn.oldX;turn.entity[turn.y]=turn.oldY;}
    for(let i=0;i<fields.length;i++)changedEntities[i][fields[i]]=originals[i];
    frame.active=false;
   }
