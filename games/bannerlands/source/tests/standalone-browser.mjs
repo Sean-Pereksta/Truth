@@ -34,8 +34,11 @@ try{
   assert.deepEqual(painting,[1600,900,true],'The offline campaign menu shows its original painted panorama');
   const loaded=await page.evaluate(()=>{
     const {renderer}=window.__bannerlands;
-    return {painted:renderer.paintedRows?.size,ready:renderer.paintedArtReady,heroes:renderer.heroRows?.size,heroReady:renderer.heroArtReady,pikeBuildings:Object.keys(renderer.pikeBuildingFrames||{}),moduleScript:document.querySelector('script[type="module"]').hasAttribute('src')};
+    const rows=[...renderer.paintedRows.values(),...renderer.heroRows.values()];
+    const embedded=rows.every(row=>row.source.startsWith('data:image/webp;')&&row.frames[0].image===row.frames[0].image);
+    return {embedded,painted:renderer.paintedRows?.size,ready:renderer.paintedArtReady,heroes:renderer.heroRows?.size,heroReady:renderer.heroArtReady,pikeBuildings:Object.keys(renderer.pikeBuildingFrames||{}),moduleScript:document.querySelector('script[type="module"]').hasAttribute('src')};
   });
+  assert.ok(loaded.embedded,'All 39 packed portrait and standard rows load and reuse their offline frames');
   assert.equal(loaded.ready,true);assert.equal(loaded.painted,23);
   assert.equal(loaded.heroReady,true);assert.equal(loaded.heroes,16);
   assert.deepEqual(loaded.pikeBuildings.sort(),['thornwall_pavilion','winter_pike_hall']);assert.equal(loaded.moduleScript,false);

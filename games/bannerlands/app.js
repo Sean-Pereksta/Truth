@@ -1,5 +1,5 @@
 import {installBannerCommands} from './banner-command.js';
-import {bindWorldSettings} from './living-world.js';
+import {bindWorldSettings,battlefieldPixelRatio} from './living-world.js';
 import {SIEGE_TRAIN} from './siege.js';
 import {siegePanel} from './siege-panel.js';
 import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS,HOUSE_CONTENT} from './core.js';
@@ -408,7 +408,22 @@ $('touchMapDetails').onclick=()=>battleHud.open('map');
 $('locateSelection').onclick=()=>{
  const troops=selected();if(!troops.length)return;
  let x=0,y=0;for(const troop of troops){x+=troop.x;y+=troop.y;}
- focusPoint(x/troops.length,y/troops.length);
+ x/=troops.length;y/=troops.length;
+ // Leave room to tap a destination around a selected formation, especially
+ // when the landscape HUD and safe areas take up most of a short screen.
+ let zoom=view.zoom;
+ if(view.h<500&&view.w>view.h&&troops.length>1){
+   const center=iso({x,y});
+   let rx=0,ry=0;
+   for(const u of troops){
+     const p=iso(u);
+     rx=Math.max(rx,Math.abs(center.x-p.x));
+     ry=Math.max(ry,Math.abs(center.y-p.y));
+   }
+   // Distant detachments must not zoom the player out to the whole map.
+   zoom=Math.min(zoom,Math.max(.72,Math.min((view.w-100)/(2*rx+152),(view.h-108)/(2*ry+96))));
+ }
+ focusPoint(x,y,zoom);
 };
 $('battleAlert').onclick=()=>{
  const alert=$('battleAlert');if(!alert.hidden)focusPoint(Number(alert.dataset.x),Number(alert.dataset.y));
@@ -923,6 +938,8 @@ function drawBattlePresentation(){
 function frame(now){
  const dt=Math.min(.1,(now-lastNow)/1000);lastNow=now;frameMs=frameMs*.95+Math.max(.001,dt*1000)*.05;fps=1000/frameMs;
  renderer.updateQuality?.(ui,fps,dt,started&&!menuOpen);
+ const ratio=battlefieldPixelRatio(ui.qualityLevel,window.devicePixelRatio);
+ if(view.dpr!==ratio){view.dpr=ratio;resize();}
  const advancingLocally=started&&!menuOpen&&!game.remote&&!game.paused&&game.winner===null;
  ui.localPoseMix=null;
  if(!advancingLocally){

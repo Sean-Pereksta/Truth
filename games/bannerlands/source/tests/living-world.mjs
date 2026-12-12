@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {LAND_MAPS,generateLands} from '../../lands.js';
-import {addBiomes,prepareWorld,worldClimate,updateQuality,drawWorldSurface,drawWorldSky} from '../../living-world.js';
+import {addBiomes,prepareWorld,worldClimate,updateQuality,battlefieldPixelRatio,drawWorldSurface,drawWorldSky} from '../../living-world.js';
 import {preparePaintedGround,roadsideFields,bakePaintedGround} from '../../terrain-polish.js';
 
 const settings={weather:'dynamic',light:'cycle'};
@@ -103,3 +103,6 @@ if(canvas){
   }
   console.log('PASS WebP decoding, terrain work buffer reuse and all eight weather options');
 }
+
+assert.deepEqual([0,1,2,3,4].map(level=>battlefieldPixelRatio(level,3)),[1,1.25,1.75,2,2]);
+assert.ok([0,1,2,3,4].every(level=>battlefieldPixelRatio(level,1)===1));

@@ -35,6 +35,12 @@ export function bindWorldSettings(doc){
 
 // Several seconds of headroom are required to add detail back, so the terrain
 // caches don't oscillate when a device is close to its frame budget.
+// Scale only the battlefield backing store. HUD text and pointer positions
+// stay in CSS pixels, including when automatic detail changes during combat.
+export function battlefieldPixelRatio(level,deviceRatio){
+  return Math.min(deviceRatio||1,[1,1.25,1.75,2,2][level]??2);
+}
+
 export function updateQuality(ui,fps,dt,playing=true){
   let level=qualityNames.indexOf(ui.quality);
   if(level<0){

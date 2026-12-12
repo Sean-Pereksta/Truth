@@ -81,11 +81,16 @@ try{
   assert.equal(await artwork.jsonValue(),'ready',artworkErrors.join('\n')||'The Windows hosting pack could not load its battle artwork.');
   const expansion=await host.evaluate(async()=>{
     const {renderer,game}=window.__bannerlands;
-    const sheet=renderer.levies.request('crossbow2');
-    await sheet.ready;
-    return {atlas:sheet.img?.width===sheet.w,orders:[game.bannerCommand,game.siegeCommand,game.fortify].every(f=>typeof f==='function')};
+    const sheets=['crossbow2','knightstorm1','glaive2'].map(kit=>renderer.levies.request(kit));
+    const hero=renderer.directionalRow('hero','wolf');
+    await Promise.all([renderer.loadDirectionalRow(hero),...sheets.map(sheet=>sheet.ready)]);
+    const rows=[...renderer.heroRows.values(),...renderer.paintedRows.values()];
+    return {atlas:sheets.every(sheet=>sheet.img?.width===sheet.w),
+      hero:hero.columns.size===56&&hero.img.height===hero.h*8,
+      packed:rows.length===39&&rows.every(row=>row.source.startsWith('assets/portraits/')),
+      orders:[game.bannerCommand,game.siegeCommand,game.fortify].every(f=>typeof f==='function')};
   });
-  assert.deepEqual(expansion,{atlas:true,orders:true});
+  assert.deepEqual(expansion,{atlas:true,hero:true,packed:true,orders:true});
   assert.ok(await host.locator('[data-pane="host"] button[type="submit"]').isEnabled());
   assert.equal(await host.locator('.online-download').isVisible(),false);
 

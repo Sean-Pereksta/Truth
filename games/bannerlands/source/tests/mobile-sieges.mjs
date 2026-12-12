@@ -94,6 +94,7 @@ try{
     await tap('#mobileOptions');
     console.log('PASS Siege targets, repeat taps and popup switching at '+width+'×'+height);
   }
+  assert.equal(await page.evaluate(()=>window.__bannerlands.view.dpr),1.25,'Mobile caps battlefield pixels without shrinking controls');
   const before=await page.evaluate(()=>window.__bannerlands.view.zoom);
   await touch('touchStart',[[92,310],[228,310]]);
   await touch('touchMove',[[72,310],[248,310]]);
@@ -106,8 +107,13 @@ try{
   if(process.env.BANNERLANDS_MOBILE_CPU){
     const rate=Number(process.env.BANNERLANDS_MOBILE_CPU);
     await session.send('Emulation.setCPUThrottlingRate',{rate});
-    const metrics=await page.evaluate(async()=>{
+    const metrics=await page.evaluate(async adaptive=>{
       const api=window.__bannerlands,intervals=[];api.game.paused=false;
+      if(adaptive){
+        api.ui.quality='auto';
+        const begin=performance.now();
+        while(performance.now()-begin<3500)await new Promise(requestAnimationFrame);
+      }
       let previous=0;
       for(let i=0;i<71;i++){
         const t=await new Promise(requestAnimationFrame);
@@ -115,8 +121,9 @@ try{
       }
       api.game.paused=true;
       intervals.sort((a,b)=>a-b);
-      return {troops:api.game.units.length,medianMs:intervals[29],p95Ms:intervals[56],dpr:devicePixelRatio};
-    });
+      return {troops:api.game.units.length,medianMs:intervals[29],p95Ms:intervals[56],dpr:devicePixelRatio,renderRatio:api.view.dpr,
+        preset:api.ui.quality,level:api.ui.qualityLevel};
+    },process.env.BANNERLANDS_MOBILE_AUTO==='1');
     console.log('Emulated CPU sample',rate,metrics);
   }
   assert.deepEqual(errors,[]);

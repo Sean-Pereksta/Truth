@@ -21,3 +21,34 @@ r.decor=[];r.clearBuildingSites({config:{fogOfWar:false},buildings:[],units:[],c
 assert.equal(r.strategicSceneryComposite,null);assert.equal(r.strategicSceneryView,null);frame();assert.equal(paints,12,'Building-site invalidation immediately draws current scenery.');
 r.strategicSceneryCacheThresholdMs=1e9;for(let i=0;i<8;i++)frame();assert.equal(paints,20);assert.equal(r.strategicSceneryComposite,null,'Already-cheap drawing keeps the original path without a composite.');
 console.log(`PASS strategic scenery cache preserves pixels (max channel difference ${maxDelta}, ${changed} changed channels), bounded memory, camera motion, site invalidation and the cheap-renderer path.`);
+
+// The combined ground pass must wait for the last detail chunk and invalidate
+// on a change to zoom, site visibility, borders, detail level or viewport.
+const v={x:0,y:0,zoom:.7,w:240,h:160};
+r.lowDetail=r.paintedGround=true;
+r.qualityLevel=1;
+let visits=0;
+r.paintGround=ctx=>{
+  visits++;
+  ctx.fillStyle=visits<3?'red':'green';
+  ctx.fillRect(20,20,80,80);
+  return visits>=3;
+};
+const ground=()=>{
+  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,240,160);
+  c.setTransform(.7,0,0,.7,2,5);
+  r.drawGround(c,{},v,{},{},false);
+  assert.equal(c.getTransform().e,2);
+  return [...c.getImageData(30,32,1,1).data];
+};
+ground();ground();
+assert.deepEqual(ground(),[0,128,0,255]);
+ground();ground();assert.equal(visits,3);
+for(const change of [()=>v.zoom+=.04,()=>v.x+=12,()=>v.w++,()=>r.qualityLevel--,
+  ()=>r.minimapRevision=21,()=>r.decorChunks=new Map(),()=>r.dpr=1.25]){
+  const before=visits;
+  change();ground();ground();ground();
+  assert.equal(visits,before+2);
+}
+r.lowDetail=false;ground();assert.equal(r.groundBuffer,null);
+console.log('PASS strategic ground waits for refinement, invalidates and releases its temporary canvas');

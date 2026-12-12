@@ -961,6 +961,38 @@ export class Renderer{
     }
   }
   drawGround(c,g,v,bounds,range,layerScenery=v.zoom>=.75){
+    // A stationary strategic camera can reuse terrain, borders and distant
+    // foliage in one pass. Weather, water effects, troops, structures, fog
+    // and parapets are still composited live. Limit storage to 16 MiB.
+    const w=this.canvas.width,h=this.canvas.height;
+    if(!this.lowDetail||!this.paintedGround||!w||!h||w*h>4*1024*1024||!c.getTransform){
+      this.flatGround=this.groundBuffer=null;
+      this.paintGround(c,g,v,bounds,range,layerScenery);
+      return;
+    }
+    const key=[v.x,v.y,v.zoom,v.w,v.h,w,h,this.dpr,this.qualityLevel,this.minimapRevision,layerScenery,this.bridgeArtwork?.ready,this.bridgeArtwork?.spanReady].join('|');
+    const scene=this.flatGround;
+    if(!scene||scene.chunks!==this.decorChunks||scene.key!==key){
+      // Pan and pinch directly until this position repeats.
+      this.flatGround={chunks:this.decorChunks,key};
+      this.paintGround(c,g,v,bounds,range,layerScenery);
+      return;
+    }
+    if(!scene.ready){
+      let image=scene.image=this.groundBuffer;
+      if(!image||image.width!==w||image.height!==h)image=scene.image=this.groundBuffer=makeCanvas(w,h);
+      const buffer=image.getContext('2d');
+      buffer.setTransform(1,0,0,1,0,0);buffer.clearRect(0,0,w,h);
+      const t=c.getTransform();
+      buffer.setTransform(t.a,t.b,t.c,t.d,t.e,t.f);
+      buffer.imageSmoothingEnabled=c.imageSmoothingEnabled;
+      buffer.imageSmoothingQuality=c.imageSmoothingQuality;
+      // Keep drawing until all progressively loaded chunks are present.
+      scene.ready=this.paintGround(buffer,g,v,bounds,range,layerScenery);
+    }
+    c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(scene.image,0,0);c.restore();
+  }
+  paintGround(c,g,v,bounds,range,layerScenery){
     // At close zoom, sample the original material at a higher density. A full
     // set of 24 detailed chunks stays below 85 MiB of RGBA pixel storage.
     const density=this.paintedGround&&!this.lowDetail&&this.qualityLevel>=2&&v.zoom*this.dpr>=1.4?1.5:1;
@@ -1013,6 +1045,7 @@ export class Renderer{
     if(this.bridgeArtwork?.spanReady)this.bridgeArtwork.drawSpans(c,g,range);
     else if(this.bridgeArtwork?.ready){this.drawBridgeArchitecture(c,g,range,'back');this.drawBridgeArchitecture(c,g,range,'front');}
     else this.drawBridgeArchitecture(c,g,range);
+    return missing.length<=budget;
   }
   drawBridgeArchitecture(c,g,range,layer='all'){
     // Bridge masonry is static. Rasterize each occupied chunk once instead of
@@ -1779,7 +1812,12 @@ export class Renderer{
       }
       const p=iso(x,y);
       const pad=u.type==='dragon'?Math.max(110,(u.attackVisual?.distance||0)*40):0;
-      if(p.x>bounds.left-pad&&p.x<bounds.right+pad&&p.y>bounds.top-pad&&p.y<bounds.bottom+pad){
+      // The larger margin covers engines, command banners and elevated
+      // troops. Rank-and-file troops have a smaller horizontal footprint.
+      const compact=lowDetail&&!u.onWall&&!u.pennant&&!ui.selected?.has(u.id)&&
+        (u.type==='infantry'||u.type==='archer'||u.type==='cavalry');
+      const side=compact?-76:pad,top=compact?-48:pad;
+      if(p.x>bounds.left-side&&p.x<bounds.right+side&&p.y>bounds.top-top&&p.y<bounds.bottom+pad){
         const unitDepth=p.y+(u.onWall?9:0);
         if(u.onWall)wallFoot(g,u,p);
         items.push({depth:unitDepth,kind:2,obj:u,p,x,y,phase:unitPresentationPhase(g,u,mix)});
@@ -1804,6 +1842,8 @@ export class Renderer{
     }
     if(this.bridgeArtwork?.spanReady)this.bridgeArtwork.queueParapets(items,visibleTroops,g);
     items.sort((a,b)=>a.depth-b.depth||a.kind-b.kind);
+    const smoothing=c.imageSmoothingEnabled;
+    if(lowDetail&&this.directionalDisplayScale<1)c.imageSmoothingEnabled=false;
     const selectionMarkers=this.selectionMarkers(visibleTroops,ui.selected,v.zoom);
     const shadows=!lowDetail&&v.zoom>=.75&&visibleTroops.length<=[0,70,140,210,320][level];
     for(const it of items){if(it.kind===0){
@@ -1828,6 +1868,7 @@ export class Renderer{
       }else c.drawImage(image,p.x-48*s,p.y-100*s,96*s,112*s);
     }else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
     (this.formationBannerLayer??=new FormationBannerLayer()).draw(c,visibleTroops,g.teams,{source:g,time:g.time,zoom:v.zoom,bounds,selected:ui.selected,lowDetail,visible:u=>!g.config?.fogOfWar||g.isVisibleTo((g.playerTeam??0),u),drawCrest:(ctx,team,x,y,size)=>this.drawHouseCrest(ctx,team,x,y,size)});
+    c.imageSmoothingEnabled=smoothing;
     this.projectiles(c,g,bounds);this.effects(c,g,lowDetail,bounds,combatEffects);this.drawFog(c,g);
     this.drawSelectedProduction(c,g,ui,v,bounds);
     if(g.config?.fogOfWar)for(const standard of g.standards||[]){if(standard.team===(g.playerTeam??0)&&standard.carrierId==null&&!g.isVisibleTo((g.playerTeam??0),standard)&&!(standard.handlingHeroId!=null&&heroOwnsVisibleStandard(g.byId?.get(standard.handlingHeroId),g)))this.battleStandard(c,standard,g);}

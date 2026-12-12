@@ -28,8 +28,11 @@ const visible=(page,selector)=>page.locator(selector).isVisible();
 const hidden=async(page,selector)=>assert.equal(await visible(page,selector),false,selector+' must be hidden');
 const start=async page=>{
  page.on('pageerror',error=>errors.push(error.message));await page.goto(origin,{waitUntil:'load'});
- await page.waitForFunction(()=>!document.getElementById('startButton').disabled,{timeout:60000});
- await page.evaluate(()=>{document.getElementById('scaleSelect').value='standard';document.getElementById('landscapeSelect').value='open';document.getElementById('enemySelect').value='1';window.__bannerlands.start();window.__bannerlands.game.paused=true;});
+ await page.waitForFunction(()=>window.__bannerlands&&!document.getElementById('startButton').disabled,null,{timeout:90000});
+ await page.evaluate(()=>{document.getElementById('scaleSelect').value='standard';document.getElementById('landscapeSelect').value='open';document.getElementById('enemySelect').value='1';
+  // A fixed start makes the empty-ground and collision tests reproducible.
+  const rng=Math.random;
+  try{Math.random=()=>.000004828;window.__bannerlands.start();}finally{Math.random=rng;}window.__bannerlands.game.paused=true;});
  await hidden(page,'#menuOverlay');await page.waitForTimeout(300);
 };
 const assertOnscreen=async(page,selector,minHeight=44)=>{

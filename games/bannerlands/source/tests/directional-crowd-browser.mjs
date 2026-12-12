@@ -37,7 +37,7 @@ try{
     catch{await route.fulfill({status:404,body:''});}
   });
   await page.goto('https://bannerlands.test/index.html',{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(()=>document.querySelector('#startButton')?.disabled===false,null,{timeout:120000,polling:100});
+  await page.waitForFunction(()=>window.__bannerlands&&document.querySelector('#startButton')?.disabled===false,null,{timeout:120000,polling:100});
   const result=await page.evaluate(async({army,warmup,samples,zoom,dragon})=>{
     const {Game}=await import('./core.js'),r=window.__bannerlands.renderer;
     const g=new Game({scale:'continent',landscape:'riverlands',enemies:15,seed:44277,difficulty:'warlord',fogOfWar:false});

@@ -1,3 +1,4 @@
+import {battlefieldPixelRatio} from '../../living-world.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -15,11 +16,11 @@ let cases=0;
 const test=(name,fn)=>{fn();cases++;console.log('PASS '+name);};
 
 function fixture({speed=1,tickCost=0}={}){
-  const elements=new Map(),calls={ticks:[],draws:0,minimaps:0,hud:0,frames:0};
+  const elements=new Map(),calls={ticks:[],resizes:0,draws:0,minimaps:0,hud:0,frames:0};
   const context={
-    console,Math,Map,Set,WeakMap,performance:{now:()=>context.clock},clock:0,tickCost,
+    battlefieldPixelRatio,window:{devicePixelRatio:1},resize(){calls.resizes++;},console,Math,Map,Set,WeakMap,performance:{now:()=>context.clock},clock:0,tickCost,
     lastNow:0,frameMs:16.7,fps:60,ui:{quality:'auto'},menuOpen:false,started:true,
-    speed,accumulator:0,view:{x:0,y:0,w:1000,h:700,zoom:1},keys:new Set(),edgeMouse:null,
+    speed,accumulator:0,view:{x:0,y:0,dpr:1,w:1000,h:700,zoom:1},keys:new Set(),edgeMouse:null,
     sound:false,soundscape:null,lastBattle:0,lastSfx:0,lastEvent:0,lastHud:0,lastMini:0,toastUntil:0,
     game:{paused:false,winner:null,time:0,stats:{battles:0},units:[],events:[],teams:[{alive:true}],
       update(dt){calls.ticks.push(dt);this.time+=dt;context.clock+=context.tickCost;},allied:()=>true},
@@ -32,6 +33,13 @@ function fixture({speed=1,tickCost=0}={}){
   vm.createContext(context);vm.runInContext(frameSource,context,{filename:'app.js:frame'});
   return {context,calls,frame(now){context.clock=now;context.frame(now);}};
 }
+
+test('Adaptive scaling resizes only on density changes and keeps logical dimensions',()=>{
+  const f=fixture();f.context.window.devicePixelRatio=3;f.context.ui.qualityLevel=1;
+  f.frame(17);f.frame(33);assert.equal(f.context.view.dpr,1.25);assert.equal(f.calls.resizes,1);
+  f.context.ui.qualityLevel=0;f.frame(50);assert.equal(f.context.view.dpr,1);assert.equal(f.calls.resizes,2);
+  assert.equal(f.context.view.w,1000);assert.equal(f.context.view.h,700);
+});
 
 test('Ordinary 60 FPS frames maintain fixed 30 Hz simulation at 1x and 2x speed',()=>{
   for(const speed of [1,2]){
