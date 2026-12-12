@@ -165,10 +165,18 @@ vector<Pose> sequence(){
     return poses;
 }
 struct Character{
-    string kit;
+    // Shape of the equipment follows the role. Dress and mounts follow
+    // the regiment, so an archer keeps the same silhouette in every pose.
+    string kit,regiment;
     int style;
     bool heavy,shield,mounted,archer,crossbow,pole,throwing,axe,giant;
-    Character(string k,int s):kit(k),style(s){
+    Character(string k,int s):regiment(k),style(s){
+        if(k=="knightstorm"||k=="knightrose"||k=="knightcrown")k="knight";
+        if(k=="hill"||k=="reed"||k=="river")k="bow";
+        if(k=="falcon"||k=="skiff"||k=="gate")k="crossbow";
+        if(k=="winter"||k=="thorn")k="pike";
+        if(k=="thunder")k="maul";
+        kit=k;
         mounted=k=="knight"||k=="horsebow";
         crossbow=k=="crossbow";
         archer=k=="bow"||k=="horsebow"||crossbow;
@@ -178,6 +186,113 @@ struct Character{
         throwing=k=="dart"||k=="pitch"||k=="throwaxe";
         axe=k=="axes"||k=="axe"||k=="maul"||k=="glaive"||k=="throwaxe";
         giant=k=="club";
+    }
+    bool rose()const{return regiment=="thorn"||regiment=="knightrose";}
+    bool stag()const{return regiment=="thunder"||regiment=="knightstorm";}
+    bool pelt()const{return regiment=="winter"||regiment=="maul";}
+    bool specialist()const{return regiment!=kit||kit=="crossbow"||kit=="maul"||kit=="pike";}
+
+    // Crests are rigidly attached to the helmet axes, while feather tips
+    // and pennons trail the motion of the wearer.
+    void crest(V p,V f,V r,V up,double flow){
+        auto at=[&](double x,double y,double z){return p+f*x+r*y+up*z;};
+        if(stag()){
+            for(int s:{-1,1}){
+                V tine=at(-1,s*13,17);
+                pipe(at(0,s*6,7),tine,2.6,1.9,brass);
+                pipe(tine,at(-8,18*s,28),2.2,.1,gold);
+                pipe(mix(tine,at(-8,18*s,28),.42),at(2,16*s,27),1.5,.1,ivory);
+                pipe(mix(at(0,s*6,7),tine,.71),at(6,12*s,21),1.7,.1,gold);
+            }
+            ball(at(8,0,6),2,2.5,2.7,brass);
+        }else if(rose()){
+            for(int s:{-1,1}){
+                V root=at(0,s*8,5);
+                for(int j=-2;j<=2;j++){
+                    double a=j*.64;
+                    V tip=root+f*(5*cos(a))+up*(5*sin(a))+r*(1.7*s);
+                    ball(tip,2.95,2.95,3.2,j%2?gold:brass);
+                }
+                ball(root+r*(3.*s),3,3,3,0xc33b44);
+                V tip=at(-13,11*s,17),stem=at(-5,9*s,9);
+                pipe(root,stem,2,1.8,gold);pipe(stem,tip,2.5,.15,ivory);
+            }
+            for(int j=-1;j<=1;j++){
+                V a=at(-2,0,11),b=at(-8,5*j,24-3*abs(j)),c=at(-18-flow,7*j,19+flow-5*abs(j));
+                pipe(a,b,1.5,3.6,j?team:ivory);pipe(b,c,3.6,.2,j?fold:ivory);
+            }
+        }else if(pelt()){
+            bool wolf=regiment=="winter";
+            for(int s:{-1,1}){
+                V root=at(-3,7*s,9);
+                if(wolf){
+                    pipe(root,at(-7,11*s,19),4.7,.2,iron);
+                    pipe(root+f*2,at(-6,11*s,17),2.8,.1,linen);
+                }else ball(root,4.5,5,5.1,boot);
+                for(int j=0;j<4;j++){
+                    V top=at(-4+j*2.75,s*7,5-j);
+                    pipe(top,top+r*(4*s)-up*(13+(j%2)*4),4.6,.2,
+                         wolf?(j%2?ivory:steel):(j%2?hair:leather));
+                }
+            }
+            body(at(5,0,8),f*7.6,r*6.5,up*4.5,wolf?steel:leather);
+            ball(at(12,0,8),2.2,2.85,2,coal);
+        }else if(regiment=="gate"){
+            // A squared and crenellated guard's cap.
+            pipe(at(0,0,6),at(0,0,14),10,11,iron,1,8);
+            pipe(at(0,0,13),at(0,0,15),11.7,11.7,rim,1,8);
+            for(int j=0;j<8;j++){
+                double t=j*pi/4;
+                V q=at(9*cos(t),9*sin(t),14);
+                pipe(q,q+up*5,2.45,2.4,steel,1,4);
+            }
+        }else if(regiment=="falcon"){
+            for(int s:{-1,1})for(int j=0;j<4;j++){
+                V a=at(4-3*j,s*7,5),b=at(-6-j*4,s*(20-j*2),26-j*5);
+                pipe(a,mix(a,b,.45),1.6,3.1,brass);
+                pipe(mix(a,b,.45),b,3.1,.1,ivory);
+            }
+            pipe(at(8,0,6),at(14,0,.6),3,.1,gold);
+        }else if(regiment=="reed"){
+            // Marsh grass sewn around the hood and trailing along its peak.
+            for(int j=-4;j<=4;j++){
+                V a=at(-3,2*j,9-.22*j*j);
+                pipe(a,at(-16-j%3*4-2*flow,2.9*j,17+j%3*4),2.7,0,j%2?0x979451:0x727440);
+            }
+            pipe(at(0,0,-7),at(2,0,-1),7,7.8,fold);
+        }else if(regiment=="hill"){
+            pipe(at(0,0,3),at(0,0,6),14,10,leather);
+            pipe(at(0,0,6),at(0,0,13),10,6.7,boot);
+            for(int j=0;j<2;j++){
+                V root=at(1,9,6),mid=at(-5-j*4,11,16-j*4);
+                pipe(root,mid,1,3.6,j?team:ivory);
+                pipe(mid,at(-17-j*4-flow,12,24-j*9+flow),3.6,.2,j?fold:ivory);
+            }
+        }else if(regiment=="river"||regiment=="skiff"){
+            for(int j=0;j<4;j++){
+                V tip=at(1-6*j,0,21-j*j*1.3);
+                face(at(6,0,8),tip,at(-5-4*j,0,17-j*j),j%2?team:ivory);
+                rod(at(6,0,8),tip,.9,brass);
+            }
+            if(regiment=="skiff")for(int s:{-1,1})
+                pipe(at(-1,6*s,9),at(-7,12*s,18),3.3,.1,steel);
+        }else if(regiment=="pike"){
+            for(int j=-2;j<=2;j++)
+                pipe(at(-3,4*j,9),at(-12+abs(j)*5,9*j,25-3*abs(j)),3.5,.05,iron);
+            for(int s:{-1,1})face(at(8,s*2,4),at(5,s*8,6),at(7,s*6,-9),0x772a33);
+        }else if(regiment=="knightcrown"||regiment=="crossbow"){
+            pipe(at(0,0,8),at(0,0,13),9,10,brass);
+            for(int j=0;j<6;j++){
+                V radial=f*cos(j*pi/3)+r*sin(j*pi/3),base=at(0,0,11)+radial*8;
+                V tip=base+up*(9-j%2*3)+radial*3;
+                pipe(base,tip,3.8,.6,gold,1,4);
+                ball(tip,1.6,1.6,1.6,ivory);
+            }
+            if(mounted)for(int s:{-1,1}){
+                V a=at(-3,s*3,14),b=at(-9,s*6,25);
+                pipe(a,b,2,4.6,team);pipe(b,at(-24-flow,8*s,14+flow),4.6,0,fold);
+            }
+        }
     }
     void head(V p,double turn,double pitch,double flow){
         V f=X*cos(turn)+Y*sin(turn),r=Y*cos(turn)-X*sin(turn),up=Z*cos(pitch)+f*sin(pitch);
@@ -198,7 +313,8 @@ struct Character{
             for(int i=-2;i<=2;i++)pipe(at(-5,i*3,5),at(-9,i*4,-12+abs(i)*3),3.8,.4,beard);
             return;
         }
-        bool hood=archer&&style!=2;
+        bool hood=archer&&style!=2&&regiment!="gate";
+        if(specialist())crest(p,f,r,up,flow);
         body(at(-.9,0,4),f*9.2,r*9,up*8.4,hood?team:steel);
         if(hood){
             pipe(at(-3,0,6),at(-12,0,12),7,1,fold);
@@ -219,7 +335,7 @@ struct Character{
             rod(at(0,0,12.6),at(7,0,8.3),.95,brass);
             rod(at(7,0,8.3),at(8,0,4.4),.95,gold);
         }
-        if(heavy||style==2){
+        if(!specialist()&&(heavy||style==2)){
             rod(at(0,0,10),at(.3,0,16),1.8,brass);
             for(int j=-1;j<=1;j++){
                 V a=at(0,0,16),b=at(-8,j*1.7,21+j),c=at(-16-flow,j*2,11+flow+j*2);
@@ -280,6 +396,9 @@ struct Character{
     }
     void horse(double a,double b,double stride,bool run,double jump,double stagger,double liftY){
         uint32_t coat=style==0?0x925539:style==1?0x473434:0xd1ad88;
+        if(stag())coat=0x282637;
+        if(rose())coat=0xe1d9c6;
+        if(regiment=="knightcrown")coat=0x803927;
         V rump={-29,0,58+b*2},shoulder={24,0,61+liftY};
         for(int side:{-1,1})for(int front:{-1,1}){
             V hip=(front==1?shoulder:rump)+Y*(side*9);
@@ -332,8 +451,24 @@ struct Character{
                 rod(neck+V{11,s*6.,4},nose+V{5,s*3.,4},1.45,brass);
                 face(neck+V{11,s*6.,4},nose+V{5,s*3.,4},neck+V{14,0,5},iron);
             }
+            if(specialist()){
+                bool champion=regiment=="knightcrown";
+                for(int j=0;j<(champion?5:3);j++){
+                    V a=mix(shoulder,neck,.22+.16*j)+Y*(s*(15.-1.33*j));
+                    V upper=a+V{-11,-3.*s,9},lower=a+V{6,0,-10};
+                    quad(upper,a+V{6,0,7},lower,upper-Z*16,rose()?team:champion?steel:iron);
+                    rod(upper-Z*16,lower,1.4,champion?gold:brass);
+                }
+                V front=neck+V{10,s*4.,6};
+                face(front,neck+V{12,0,9},nose+V{6,0,4},champion?gold:steel);
+                if(stag())pipe(neck+V{-5,6.*s,8},neck+V{-11,13.*s,25},3.5,.1,brass);
+            }
             V t=spine+V{0,18.*s,10};
             V c=t+X*25-Z*35,d=t-X*29-Z*32;
+            if(specialist()){
+                d.x-=6+(run?7.:2.)+a*2;d.z+=stag()?10:-5;c.z-=rose()?7:2;
+                if(regiment=="knightcrown")d.z-=5;
+            }
             quad(t+X*25,t-X*26,d,c,fold);
             for(int j=0;j<5;j++){
                 V lo=mix(c,d,j/5.),hi=mix(c,d,(j+1)/5.),pt=mix(lo,hi,.5)-Z*6+Y*s;
@@ -341,6 +476,19 @@ struct Character{
                 rod(lo,pt,1.1,brass);rod(pt,hi,1.1,brass);
                 V pleat=mix(lo,hi,.5)+Y*s,top=pleat+Z*29;
                 quad(lo,pleat,top,lo+Z*29,team);
+                if(specialist()){
+                    V badge=pleat+Y*(s*2)+Z*11;
+                    if(rose()){
+                        for(int k=0;k<5;k++)ball(badge+X*(3.5*cos(k*2*pi/5))+Z*(3.5*sin(k*2*pi/5)),2,2,2,ivory);
+                        ball(badge+Y*(1.5*s),2.3,2,2.3,brass);
+                    }else if(stag()){
+                        rod(badge+Z*6-X*4,badge,1.7,ivory);
+                        rod(badge,badge+X*4+Z*7,1.7,ivory);rod(badge,badge-Z*6,1.7,ivory);
+                    }else{
+                        pipe(badge-Z*6,badge+Z*4,4.9,5.35,j%2?gold:steel,1,5);
+                        ball(badge+Y*(s*5),1.6,1.6,1.6,ivory);
+                    }
+                }
             }
         }
         ball(spine+Z*18,23,19,7,boot);
@@ -434,7 +582,13 @@ struct Character{
         V cape=torso-X*14;
         auto hem=[&](int j,double t){
             double h=sin(j*2.73);
-            return cape+V{h*1.6-t*(13+lean+run*12+b*4), (j-4)*(3.8+.75*t)+a*4*t,3-t*(heavy?59:archer?37:51)+t*(h*2+run*6)};
+            double length=heavy?59:archer?37:51;
+            if(stag())length-=abs(j-4)<=1?20:2;
+            if(rose())length-=10*abs(cos(j*pi*.5));
+            if(regiment=="pike"||regiment=="reed")length-=abs(h*12);
+            if(regiment=="falcon"||regiment=="river")length+=18-abs(j-4)*4;
+            if(regiment=="hill")length+=13;
+            return cape+V{h*1.6-t*(13+lean+run*12+b*4), (j-4)*(3.8+.75*t)+a*4*t,3-t*length+t*(h*2+run*6)};
         };
         for(int j=0;j<8;j++){
             quad(hem(j,0),hem(j+1,0),hem(j+1,1),hem(j,1),j%3==0?fold:team);
@@ -448,6 +602,20 @@ struct Character{
             for(int j=0;j<5;j++){
                 V p=q+V{(j%2)*4.-2,(j/2)*2.-2,0},end=p+V{-2,8,8.+(j%3)*2.};
                 rod(p,end,.8,oak);rod(mix(p,end,.63),end,1.55,ivory);
+            }
+        }
+        if(regiment=="gate"){
+            // A back board with two tower motifs and an arched gate.
+            V lo=hem(4,1.16)-X*5,top=hem(4,-.15)-X*7;
+            for(int s:{-1,1}){
+                V side=Y*(13.*s);
+                quad(top,top+side,lo+side*.86,lo,fold);
+                rod(top+side,lo+side*.86,1.55,brass);
+                rod(top,top+side,1.55,brass);
+                V c=mix(top,lo,.3)+side*.49-X*2;
+                pipe(c,c-Z*17,4,3.6,ivory,1,6);
+                ring(c,c-Z*17,0,5,brass,4);
+                rod(c-Z*7,c-Z*7-side*.49,1.7,ivory);
             }
         }
         // Embroidered heraldry follows the cape as it lifts during a gallop.
@@ -542,6 +710,21 @@ struct Character{
             V elbow=mix(arm,hand,.5)+perp*sqrt(max(1.,16.*16.-bendAxis.dot(bendAxis)*.25));
             pipe(arm,elbow,6.3,4.45,mail?leather:fold);
             ball(arm,8.3,7.7,7.3,mail?oak:archer?leather:steel);
+            if(pelt()||regiment=="reed"){
+                bool wolf=regiment=="winter",grass=regiment=="reed";
+                for(int j=-3;j<=3;j++){
+                    V top=arm+X*(3*j)+V{-2,2.*s,8.-abs(j)};
+                    V tip=top+V{-7.+a*2,8.*s,-13.-3*abs(j%3)};
+                    auto tint=grass?(j%2?0x878d51:0x66633c):wolf?(j%2?ivory:steel):(j%2?leather:boot);
+                    pipe(top,tip,grass?3.1:4.5,.28,tint);
+                }
+            }else if(stag()||regiment=="pike"||regiment=="falcon"||rose()){
+                for(int j=0;j<3;j++){
+                    V top=arm+V{-j*4.,(6.-j)*s,3.};
+                    V tip=top+V{-13.+j*3.,s*(9.-j),8.-4*j};
+                    pipe(top,tip,4.7,.3,stag()?brass:rose()?gold:regiment=="falcon"?ivory:iron);
+                }
+            }
             ring(arm,elbow,.26,7.62,brass,1.6);
             ring(arm,elbow,.45,6.74,iron,2.6);
             ring(arm,elbow,.58,6.28,gold,.9);
@@ -625,8 +808,8 @@ int main(int argc,char** argv){
     }
     cout<<"]},\n";
     uint8_t* packed;
-    size_t bytes=WebPEncodeRGBA(pixels.data(),w,h,4*w,86,&packed);
+    size_t bytes=WebPEncodeRGBA(pixels.data(),w,h,4*w,model.specialist()?79:86,&packed);
     string file="assets/levies/"+string(argv[3])+".webp";
     FILE* fp=fopen(file.c_str(),"wb");if(!fp||!bytes)return 1;
-    fwrite(packed,1,bytes,fp);fclose(fp);WebPFree(packed);
+    fwrite(packed,1,bytes,fp);fclose(fp);WebPFree(packed);return 0;
 }

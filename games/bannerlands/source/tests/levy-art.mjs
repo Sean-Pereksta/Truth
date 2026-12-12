@@ -15,11 +15,30 @@ for(const [id,s] of Object.entries(levySheets)){
     assert.ok(Number.isInteger(ax)&&Number.isInteger(ay));
   }
 }
+// All houses use the same kit for a given troop type. Different types
+// must not point to identical sheets or recolors of the same poses.
+const owners=new Map(), silhouettes=new Map();
 for(const id of Object.keys(directionalSheets)){
   if(/^(hero-|siege|dragon$|beacon_engineer|trebuchet)/.test(id))continue;
   const type=id.split('-')[0];
-  for(let i=0;i<3;i++)assert.ok(levySheets[levyKit({type,id:i})],type);
+  for(let i=0;i<3;i++){
+    const kit=levyKit({type,id:i}),sheet=levySheets[kit];
+    assert.ok(sheet,type);
+    if(owners.has(kit)){
+      assert.equal(owners.get(kit),type,'Two unit types share '+kit);
+      continue;
+    }
+    owners.set(kit,type);
+    // The baker derives the bounds from the projected body geometry.
+    // Discard the packing coordinates before comparing complete pose sets.
+    const bounds=sheet.frames.filter((_,j)=>j%6>=2).join(',');
+    // Identical extents are expected for coat variants of a single breed.
+    const previous=silhouettes.get(bounds);
+    if(previous)assert.equal(owners.get(previous),type,kit+' duplicates '+previous);
+    silhouettes.set(bounds,kit);
+  }
 }
+assert.equal(owners.size,Object.keys(levySheets).length,'Every baked kit has an in-game owner');
 for(const type of ['infantry','cavalry','archer']){
   const styles=new Set(),attacks=new Set(),deaths=new Set();
   for(let id=0;id<3;id++){

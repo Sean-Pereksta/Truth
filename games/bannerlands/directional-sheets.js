@@ -1,4 +1,5 @@
 import {atlasPoses} from './directional-art.js';
+import {heroGeometry} from './hero-geometry.js';
 
 // Painted battlefield sheets. Anchors and dimensions are source pixels.
 export const directionalSheets={
@@ -41,145 +42,81 @@ export const directionalSheets={
   "hero-wolf": {
     "src": "assets/directions/hero-wolf.webp",
     "kit": "sword",
-    "w": 175,
-    "h": 119,
-    "ax": 85,
-    "ay": 117,
     "tint": false
   },
   "hero-lion": {
     "src": "assets/directions/hero-lion.webp",
     "kit": "sword",
-    "w": 159,
-    "h": 105,
-    "ax": 78,
-    "ay": 103,
     "tint": false
   },
   "hero-dragon": {
     "src": "assets/directions/hero-dragon.webp",
     "kit": "greatsword",
-    "w": 144,
-    "h": 104,
-    "ax": 73,
-    "ay": 102,
     "tint": false
   },
   "hero-stag": {
     "src": "assets/directions/hero-stag.webp",
     "kit": "hammer",
-    "w": 156,
-    "h": 108,
-    "ax": 69,
-    "ay": 106,
     "tint": false
   },
   "hero-rose": {
     "src": "assets/directions/hero-rose.webp",
     "kit": "glaive",
-    "w": 152,
-    "h": 112,
-    "ax": 76,
-    "ay": 110,
     "tint": false
   },
   "hero-sun": {
     "src": "assets/directions/hero-sun.webp",
     "kit": "spear-shield",
-    "w": 156,
-    "h": 104,
-    "ax": 78,
-    "ay": 102,
     "tint": false
   },
   "hero-kraken": {
     "src": "assets/directions/hero-kraken.webp",
     "kit": "axes",
-    "w": 130,
-    "h": 113,
-    "ax": 65,
-    "ay": 111,
     "tint": false
   },
   "hero-falcon": {
     "src": "assets/directions/hero-falcon.webp",
     "kit": "crossbow",
-    "w": 108,
-    "h": 88,
-    "ax": 54,
-    "ay": 86,
     "tint": false
   },
   "hero-flayed": {
     "src": "assets/directions/hero-flayed.webp",
     "kit": "greatsword",
-    "w": 156,
-    "h": 103,
-    "ax": 78,
-    "ay": 101,
     "tint": false
   },
   "hero-bridge": {
     "src": "assets/directions/hero-bridge.webp",
     "kit": "crossbow",
-    "w": 137,
-    "h": 98,
-    "ax": 68,
-    "ay": 96,
     "tint": false
   },
   "hero-bear": {
     "src": "assets/directions/hero-bear.webp",
     "kit": "axe",
-    "w": 160,
-    "h": 107,
-    "ax": 80,
-    "ay": 105,
     "tint": false
   },
   "hero-fish": {
     "src": "assets/directions/hero-fish.webp",
     "kit": "sword",
-    "w": 146,
-    "h": 104,
-    "ax": 73,
-    "ay": 102,
     "tint": false
   },
   "hero-frog": {
     "src": "assets/directions/hero-frog.webp",
     "kit": "spear",
-    "w": 188,
-    "h": 109,
-    "ax": 94,
-    "ay": 107,
     "tint": false
   },
   "hero-beacon": {
     "src": "assets/directions/hero-beacon.webp",
     "kit": "hammer",
-    "w": 164,
-    "h": 105,
-    "ax": 82,
-    "ay": 103,
     "tint": false
   },
   "hero-huntsman": {
     "src": "assets/directions/hero-huntsman.webp",
     "kit": "bow",
-    "w": 134,
-    "h": 105,
-    "ax": 72,
-    "ay": 103,
     "tint": false
   },
   "hero-bone": {
     "src": "assets/directions/hero-bone.webp",
     "kit": "club",
-    "w": 148,
-    "h": 97,
-    "ax": 80,
-    "ay": 95,
     "tint": false
   },
   "winter_guard": {
@@ -539,120 +476,6 @@ const horizontalAnchors={
     6:{idle:-10,walk2:-5},
     7:{walk1:4,walk2:10,strike:4},
   },
-  'hero-wolf':{
-    0:{walk1:-5,walk2:-8,walk3:-5,strike:11,guard:-9,block:-9,lower:4,brace:-9,load0:4},
-    1:{carryWind:-18},
-    2:{walk0:8,walk2:-3,walk3:4},
-    3:{carryWind:18},
-    4:{walk1:5,walk2:8,walk3:5,strike:-10,guard:9,block:9,lower:-4,brace:9,load0:-4},
-    6:{walk0:-3,walk1:5,walk2:8},
-  },
-  'hero-lion':{
-    0:{walk0:-7,walk2:-4,wind:-10,hit:-5,guard:-6,block:-6,brace:-6},
-    1:{carryWind:-15},
-    2:{walk0:6,walk1:5,walk2:-7,walk3:4,hit:-3,carry0:4,carry2:-6},
-    3:{carryWind:15},
-    4:{walk0:8,walk2:5,wind:11,hit:6,guard:7,block:7,brace:7},
-    6:{walk0:-3,walk2:4,carry0:-4,carry2:6,carryStrike:-8},
-  },
-  'hero-dragon':{
-    0:{walk0:-10,walk1:-12,walk2:-10,walk3:-12,strike:14,recover:4,carry:-10,carry0:-10,carry1:-10,carry2:-8,carry3:-8,carryStrike:-9},
-    1:{carryWind:-10},
-    2:{walk0:6,walk2:-8},
-    3:{carry2:4,carryWind:10},
-    4:{walk0:11,walk1:12,walk2:10,walk3:12,strike:-14,recover:-4,carry:10,carry0:10,carry1:10,carry2:7,carry3:7,carryStrike:9},
-    6:{walk0:-4,walk2:7},
-  },
-  'hero-stag':{
-    0:{walk0:-13,walk1:-12,walk2:-15,walk3:-12,strike:-9,recover:-14,guard:-13,block:-13,brace:-13,aim:3,load2:4,load3:-12},
-    1:{carryWind:-17},
-    2:{walk0:7,walk2:-3,load4:4},
-    3:{carryWind:17},
-    4:{walk0:12,walk1:11,walk2:14,walk3:11,strike:8,recover:13,guard:12,block:12,brace:12,aim:-4,load0:-3,load2:-5,load3:10,load4:-4},
-    6:{walk0:-3,walk2:10},
-  },
-  'hero-rose':{
-    0:{walk0:-8,walk1:-14,walk2:3,walk3:-14,wind:-16,recover:-6,lower:-5,aim:-16,load0:-5,load1:-10,load2:-11,load3:-13},
-    1:{walk0:4,walk2:-4},
-    3:{walk0:-4,walk2:3},
-    4:{walk0:8,walk1:14,walk2:-4,walk3:14,wind:16,recover:5,lower:5,aim:16,load0:5,load1:10,load2:12,load3:13},
-  },
-  'hero-sun':{
-    0:{walk0:6,walk1:-5,walk3:-5,lower:14,aim:11,load0:14,load1:14,load2:14,load4:13,carry3:8},
-    2:{walk2:-10},
-    4:{walk0:-6,walk1:5,walk3:5,hit:-6,lower:-14,aim:-11,load0:-14,load1:-14,load2:-14,load4:-13,carry2:-10,carry3:-8},
-    6:{walk0:-4,carry0:-8},
-  },
-  'hero-kraken':{
-    0:{walk0:-15,walk1:-17,walk2:-10,walk3:-17,recover:3,lower:-12,load0:-12,load1:-8,load2:-5,load3:-8,carry3:-14,carryWind:-10,carryStrike:-10},
-    1:{carryWind:-14},
-    2:{walk0:14,walk2:-4,walk3:13},
-    3:{carryWind:14},
-    4:{walk0:15,walk1:16,walk2:10,walk3:16,recover:-3,lower:12,load0:12,load1:8,load2:5,load3:8,carry3:14,carryWind:10,carryStrike:10},
-    6:{walk0:-14},
-  },
-  'hero-falcon':{
-    0:{walk0:-11,walk1:-13,walk2:-12,walk3:-13,guard:-4,block:-4,brace:-4,load3:-7,load4:-9},
-    2:{walk0:6,walk1:6,walk2:-9,walk3:5,hit:5,load0:5,load1:6,load2:6,load3:5,load4:5},
-    4:{walk0:11,walk1:14,walk2:12,walk3:14,guard:4,block:4,brace:4,load3:8,load4:10},
-    6:{walk0:-10},
-  },
-  'hero-flayed':{
-    0:{walk1:-15,walk2:-13,walk3:-15,hit:-5,lower:-8,load0:-8,load2:-10,load3:-16,load4:-14,carry:-12,carry0:-12,carry1:-10,carry2:-12,carry3:-8,carryWind:-14,carryStrike:-10},
-    1:{carryWind:-10},
-    2:{walk2:-10},
-    3:{carryWind:10},
-    4:{walk1:14,walk2:12,walk3:14,recover:-3,hit:5,lower:8,load0:8,load2:10,load3:16,load4:14,carry:11,carry0:11,carry1:9,carry2:11,carry3:7,carryWind:13,carryStrike:9},
-    6:{carryWind:10},
-  },
-  'hero-bridge':{
-    0:{walk1:6,walk2:-8,walk3:6,wind:-10,strike:15,recover:-8,hit:-5,guard:6,block:6,lower:-7,brace:6,aim:8,load0:-7,load1:4,load2:4,load3:3},
-    2:{walk1:-5,walk2:-14},
-    4:{walk1:-6,walk2:8,walk3:-6,wind:10,strike:-15,recover:8,hit:5,guard:-6,block:-6,lower:7,brace:-6,aim:-8,load0:7,load1:-4,load2:-4,load3:-3},
-    6:{walk2:13},
-  },
-  'hero-bear':{
-    0:{walk0:-14,walk1:-5,walk2:-11,walk3:-5,wind:-15,strike:9,recover:9,hit:-8,lower:-4,load0:-4,load3:-4,carry2:-6,carryWind:-5},
-    1:{carry1:3,carry3:3},
-    2:{walk0:17,walk2:-4},
-    3:{carry0:-3,carry1:-3,carry3:-3},
-    4:{walk0:14,walk1:5,walk2:10,walk3:5,wind:16,strike:-9,recover:-9,hit:8,lower:4,aim:5,load0:4,load3:4,carry2:6,carryWind:5},
-    6:{carryWind:10},
-  },
-  'hero-fish':{
-    0:{walk0:5,walk1:6,walk3:6,lower:10,load0:10,load1:10,load2:11,load3:13,load4:12},
-    1:{walk0:6,walk2:-3,carry0:8,carryStrike:12},
-    2:{walk2:-5},
-    3:{walk0:-6,walk2:3,carry0:-8,carryStrike:-12},
-    4:{walk0:-5,walk1:-6,walk3:-6,lower:-10,load0:-10,load1:-10,load2:-11,load3:-13,load4:-12},
-    5:{carry0:4},
-    6:{carryStrike:-8},
-    7:{carry0:-5},
-  },
-  'hero-frog':{
-    0:{walk1:-17,walk2:-12,walk3:-17,wind:-10,lower:-13,load0:-13,load1:-13,load2:-14,load3:-15,load4:-13,carry1:-8,carryWind:-16},
-    1:{walk2:-4},
-    3:{walk2:4},
-    4:{walk1:16,walk2:12,walk3:16,wind:10,lower:14,load0:14,load1:13,load2:14,load3:15,load4:12,carry1:8,carryWind:16},
-  },
-  'hero-beacon':{
-    0:{walk0:-3,walk1:-11,walk2:-8,walk3:-11,wind:-13,strike:11,recover:9,hit:-10,lower:3,load0:3,carry2:-14},
-    1:{walk0:14,walk2:-3},
-    2:{walk0:5,walk3:5},
-    3:{walk0:-14,walk2:3},
-    4:{walk1:10,walk2:7,walk3:10,wind:12,strike:-12,recover:-10,hit:10,lower:-4,load0:-4,carry2:13},
-    6:{walk0:-4},
-  },
-  'hero-huntsman':{
-    0:{walk0:-15,walk1:-14,walk2:-16,walk3:-14},
-    2:{walk0:10,walk2:-3},
-    4:{walk0:15,walk1:14,walk2:16,walk3:14},
-  },
-  'hero-bone':{
-    0:{walk0:-14,walk1:-12,walk2:-8,walk3:-12,recover:7,lower:-3,load0:-3,load2:-3,load3:-4},
-    2:{walk0:13,walk2:-3,carry2:-8},
-    4:{walk0:14,walk1:12,walk2:8,walk3:12,recover:-7,load2:3,load3:4},
-  },
   winter_guard:{
     0:{walk1:8,walk2:10,recover:4},
     1:{strike:5},
@@ -945,4 +768,13 @@ for(const [id,headings] of Object.entries(horizontalAnchors)){
       if(offset)row[column]={x:definition.ax+offset,y:definition.ay};
     }
   }
+}
+
+// The hero rig follows the moving hand, cape and standard. Cropped cells
+// preserve the ground pivot on each heading, including during a fall.
+for(const [house,[w,h,ground]] of Object.entries(heroGeometry)){
+  const d=directionalSheets['hero-'+house],count=ground.length/8;
+  const anchors=Array.from({length:8},(_,heading)=>
+    ground.slice(heading*count,(heading+1)*count).map(xy=>({x:xy>>8,y:xy&255})));
+  Object.assign(d,{w,h,ax:anchors[0][0].x,ay:anchors[0][0].y,worldScale:.615,anchors});
 }

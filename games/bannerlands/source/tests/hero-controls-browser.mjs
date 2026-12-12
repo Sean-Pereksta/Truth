@@ -33,12 +33,22 @@ async function checkHeroBeacon(page){
  const hit=await page.locator('#heroHudButton').evaluate(e=>{const r=e.getBoundingClientRect(),top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {left:r.x,top:r.y,right:r.right,bottom:r.bottom,hit:top===e||e.contains(top)};});assert.ok(hit.left>=0&&hit.top<64&&hit.hit);assert.match(await page.locator('#heroHudHealth').textContent(),/800 \/ 800 HP/);
  await page.locator('#heroHudButton').click();await page.waitForTimeout(280);assert.equal(await page.evaluate(()=>window.__bannerlands.ui.selected.has(window.__bannerlands.game.heroFor(0).id)),true);if(await page.evaluate(()=>matchMedia('(pointer:coarse)').matches)){await page.locator('#mobileOptions').tap();assert.ok(await page.locator('#mobileStandard').isVisible());await page.locator('#mobileOptions').tap();}else assert.ok(await page.locator('#quickStandardOrders').isVisible());
 }
-async function paintedCalls(page,{unseen=false}={}){
+async function heroDrawCalls(page,{unseen=false}={}){
  return page.evaluate(({unseen})=>{
   const {renderer:r,game:g,view,ui}=window.__bannerlands,draw=r.drawPaintedTroop,visibility=g.isVisibleTo,fog=g.config.fogOfWar,calls=[];
+  const directional=r.drawDirectional;
+  r.drawDirectional=function(c,u,world,house,...args){
+    if(u.type!=='hero')return directional.call(this,c,u,world,house,...args);
+    const original=c.drawImage,atlas=r.directionalRow(u.type,house);
+    c.drawImage=function(img,x,y,...rest){
+      if(img===atlas.img)calls.push({house,index:x/atlas.w,heading:y/atlas.h,pose:[...atlas.columns.keys()][x/atlas.w]});
+      return original.call(this,img,x,y,...rest);
+    };
+    try{return directional.call(this,c,u,world,house,...args);}finally{c.drawImage=original;}
+  };
   r.drawPaintedTroop=function(c,row,index,...args){if(row.type==='hero')calls.push({house:row.house,index});return draw.call(this,c,row,index,...args);};
   if(unseen){g.config.fogOfWar=true;g.isVisibleTo=function(team,object){return object?.type==='standard'?false:visibility.call(this,team,object);};}
-  try{r.draw(g,view,ui);}finally{r.drawPaintedTroop=draw;g.isVisibleTo=visibility;g.config.fogOfWar=fog;}
+  try{r.draw(g,view,ui);}finally{r.drawDirectional=directional;r.drawPaintedTroop=draw;g.isVisibleTo=visibility;g.config.fogOfWar=fog;}
   return calls;
  },{unseen});
 }
@@ -49,8 +59,8 @@ async function checkHeroArtwork(page){
   for(const row of rows){const canvas=document.createElement('canvas');canvas.width=96;canvas.height=96;if(!r.drawHeroPortrait(canvas,row.house))throw new Error('Missing portrait '+row.house);const bytes=canvas.getContext('2d').getImageData(0,0,96,96).data;let hash=2166136261,pixels=0;for(let i=0;i<bytes.length;i++){hash=Math.imul(hash^bytes[i],16777619)>>>0;if(i%4===3&&bytes[i]>48)pixels++;}portraits.push({house:row.house,hash,pixels});}
   return {ready:r.heroArtReady,rows:rows.map(row=>({house:row.house,frames:row.frames.length,facings:row.facings,painted:row.painted})),portraits};
  });assert.equal(art.ready,true);assert.equal(art.rows.length,16);assert.ok(art.rows.every(row=>row.frames===64&&row.facings===2&&row.painted));assert.ok(art.portraits.every(p=>p.pixels>150));assert.equal(new Set(art.portraits.map(p=>p.hash)).size,16,'Every faction has a distinct painted portrait.');
- const calls=await paintedCalls(page);assert.equal(calls.filter(call=>call.house==='wolf'&&call.index<56).length,1,'The actual battlefield hero uses its painted row.');assert.equal(calls.filter(call=>call.index>=56).length,0,'A carrying hero has no second world standard.');
- console.log('PASS All 16 heroes have 64 painted frames, exactly 2 facings, unique nonempty portraits and actual painted world rendering.');
+ const calls=await heroDrawCalls(page);assert.equal(calls.filter(call=>call.house==='wolf'&&call.pose?.startsWith('carry')&&call.heading>=0&&call.heading<8).length,1,'The actual battlefield hero uses its eight-direction carrying pose.');assert.equal(calls.filter(call=>call.index>=56).length,0,'A carrying hero has no second world standard.');
+ console.log('PASS All 16 heroes have 64 painted frames, unique nonempty portraits and directional battlefield rendering.');
 }
 try{
  const desktop=await browser.newContext({viewport:{width:1440,height:900}}),page=await setup(desktop);
@@ -58,21 +68,21 @@ try{
  await checkHeroArtwork(page);
  await page.keyboard.press('j');assert.equal(await page.evaluate(()=>!!window.__bannerlands.ui.standardMode),true);
  const at=await page.evaluate(()=>window.__point(30,30));await page.mouse.click(at.x,at.y);await page.evaluate(()=>window.__heroTick(1.5));
- if(process.env.BANNERLANDS_SKIP_HERO_ART!=='1'){const calls=await paintedCalls(page);assert.equal(calls.length,1);assert.ok(calls[0].index>=8&&calls[0].index<=15,'Planting draws one complete authored interaction, with no spare pole.');}
+ if(process.env.BANNERLANDS_SKIP_HERO_ART!=='1'){const calls=await heroDrawCalls(page);assert.equal(calls.length,1);assert.ok(calls[0].pose==='kneel','Planting draws one complete authored interaction, with no spare pole.');}
  await page.evaluate(()=>window.__heroTick(1.4));
  assert.equal(await page.evaluate(()=>window.__bannerlands.game.standardFor(0).carrierId!=null),true);await page.keyboard.press('Escape');
  assert.equal(await page.evaluate(()=>window.__bannerlands.game.standardFor(0).state),'carrying');
- if(process.env.BANNERLANDS_SKIP_HERO_ART!=='1'){const calls=await paintedCalls(page);assert.equal(calls.length,1);assert.ok([32,33].includes(calls[0].index),'Cancellation draws the authored planting abort.');}
+ if(process.env.BANNERLANDS_SKIP_HERO_ART!=='1'){const calls=await heroDrawCalls(page);assert.equal(calls.length,1);assert.ok(calls[0].pose==='plant','Cancellation draws the authored planting abort.');}
  await page.keyboard.press('j');await page.mouse.click(at.x,at.y);await page.evaluate(()=>window.__heroTick(3.3));
  assert.equal(await page.evaluate(()=>window.__bannerlands.game.standardFor(0).state),'planted');assert.equal(await page.evaluate(()=>window.__bannerlands.game.standards.filter(s=>s.team===0).length),1);
- if(process.env.BANNERLANDS_SKIP_HERO_ART!=='1'){const calls=await paintedCalls(page);assert.equal(calls.filter(call=>call.index<56).length,1);assert.equal(calls.filter(call=>[56,57].includes(call.index)).length,1,'The released standard renders once as a world object.');const fogCalls=await paintedCalls(page,{unseen:true});assert.equal(fogCalls.filter(call=>call.index>=56).length,1,'Owner knowledge through fog renders the same standard exactly once.');}
+ if(process.env.BANNERLANDS_SKIP_HERO_ART!=='1'){const calls=await heroDrawCalls(page);assert.equal(calls.filter(call=>call.pose&&!call.pose.startsWith('carry')).length,1);assert.equal(calls.filter(call=>[56,57].includes(call.index)).length,1,'The released standard renders once as a world object.');const fogCalls=await heroDrawCalls(page,{unseen:true});assert.equal(fogCalls.filter(call=>call.index>=56).length,1,'Owner knowledge through fog renders the same standard exactly once.');}
  await page.keyboard.press('o');await page.waitForTimeout(260);assert.equal(await page.locator('#heroPanel').isVisible(),true);assert.match(await page.locator('#heroName').textContent(),/Winter Marshal/);assert.match(await page.locator('#heroBenefitName').textContent(),/Winter Holds/);assert.match(await page.locator('#standardButton').textContent(),/Retrieve/);await capture(page,'hero-controls-desktop');
  await page.locator('#battleCanvas').focus();await page.keyboard.press('Escape');
  await page.evaluate(()=>{const g=window.__bannerlands.game,h=g.heroFor(0);g.standardFor(0).hp=177;g.command([h.id],34,30,'move','spread');window.__heroTick(3);});
  await page.keyboard.press('j');assert.equal(await page.evaluate(()=>window.__bannerlands.game.heroFor(0).standardAction.phase),'travel');
  await page.evaluate(()=>window.__heroTick(.2));assert.equal(await page.evaluate(()=>window.__bannerlands.game.standardFor(0).carrierId),null);
  await page.evaluate(()=>window.__heroTick(2.5));
- if(process.env.BANNERLANDS_SKIP_HERO_ART!=='1'){const calls=await paintedCalls(page);assert.equal(calls.length,1);assert.ok(calls[0].index>=24&&calls[0].index<=31,'Pickup draws one complete authored grasp/pull/lift interaction.');}
+ if(process.env.BANNERLANDS_SKIP_HERO_ART!=='1'){const calls=await heroDrawCalls(page);assert.equal(calls.length,1);assert.ok(['plant','kneel','raise'].includes(calls[0].pose),'Pickup draws one complete authored grasp/pull/lift interaction.');}
  await page.evaluate(()=>window.__heroTick(3.1));assert.equal(await page.evaluate(()=>window.__bannerlands.game.standardFor(0).state),'carrying');assert.equal(await page.evaluate(()=>window.__bannerlands.game.standardFor(0).hp),177);
  await page.keyboard.press('Shift+j');assert.equal(await page.evaluate(()=>window.__bannerlands.ui.buildMode),'winter_pike_hall');await page.keyboard.press('Escape');
  console.log('PASS Real keyboard/canvas planting, 2.9s cancellation, retrieve travel, health persistence, hero benefit panel and preserved Shift+J.');await desktop.close();

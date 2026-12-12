@@ -9,6 +9,10 @@ const commands=[
 ];
 export function siegePanel(getGame,selection,defs,tone,toast){
   let panel,trigger,castles,choices,info,chosenKeep,activeGame;
+  function close(){
+    panel.hidden=true;
+    trigger.setAttribute('aria-expanded','false');
+  }
   function init(button){
     trigger=button;
     panel=document.createElement('section');
@@ -31,15 +35,20 @@ export function siegePanel(getGame,selection,defs,tone,toast){
         info.textContent=result.message;
         if(!result.ok){toast(result.message,true);return;}
         tone(300,action==='lay'?'siegeOrder':action);
-        if(action==='withdraw')panel.hidden=true;
+        if(action==='withdraw')close();
       };
       grid.append(b);
     }
-    panel.querySelector('header button').onclick=()=>{panel.hidden=true;trigger.focus();};
+    panel.querySelector('header button').onclick=()=>{close();trigger.focus();};
+    // Changing order modes must not leave an invisible tray capturing touches.
+    byId('fieldCommands').addEventListener('click',e=>{
+      if(!panel.hidden&&!trigger.contains(e.target)&&!panel.contains(e.target))close();
+    });
     trigger.onclick=()=>{
       const roster=byId('companyRoster');
       if(roster)roster.hidden=true;
       panel.hidden=!panel.hidden;
+      panel.scrollTop=0;
       info.textContent=commands[0][2];
       update();
     };

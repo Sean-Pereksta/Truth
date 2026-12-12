@@ -147,6 +147,7 @@ function issue(g,s,c,troops,action,data,defs){
   if(result?.ok===false)return result;
   for(const u of troops){
     const o=u.order;if(!o)continue;
+    if(u.type==='hero')u.heroCommandAt=g.time;
     Object.assign(o,{bannerOrder:action,tactic,priority:settings.priority,discipline:settings.discipline,
       pursuit:settings.pursuit,started:g.time});
     if(action==='charge'){

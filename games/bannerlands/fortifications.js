@@ -361,10 +361,14 @@ export function advanceGuard(g,u,dt){
  }
 }
 function sentries(g,k,parts,troops,priority){
- const usage=new Map();
- for(const u of g.units)if(u.hp>0&&u.order?.postId&&!troops.includes(u))usage.set(u.order.postId,(usage.get(u.order.postId)||0)+1);
+ if(!troops.length)return fail('No available defenders.');
+ const usage=new Map(),moving=new Set(troops);
+ for(const u of g.units)if(u.hp>0&&u.order?.postId&&!moving.has(u))usage.set(u.order.postId,(usage.get(u.order.postId)||0)+1);
  const posts=parts.filter(b=>done(b)&&FORTS[b.type].slots);
- const score=b=>b===priority?-1e3:priority?near2(priority,b):FORTS[b.type].tower?-5:FORTS[b.type].gate?-3:near2(k,b)*.01;
+ // Prefer posts on the threatened face. Staff ranged towers before an
+ // equivalent stretch of wall and leave existing guards in position.
+ const score=b=>b===priority?-1e3:(priority?near2(priority,b):near2(k,b)*.01)
+  -(FORTS[b.type].tower?5:FORTS[b.type].gate?3:0);
  posts.sort((a,b)=>score(a)-score(b)||a.id-b.id);
  troops.sort((a,b)=>Number(g.isRanged(b))-Number(g.isRanged(a))||near2(a,k)-near2(b,k));
  let count=0;
@@ -400,6 +404,13 @@ function alarm(g,k){
  if(g.mode.teams)g.callTeamOrder('defend',k.x,k.y,k.team);
  return ok('Alarm sounded. Nearby allies alerted.');
 }
+function availableGuard(u,k,action){
+ const o=u.order;
+ if(!o||o.siegeKeep||o.retreat||u.standardAction)return false;
+ if(o.defendId)return o.defendId===k.id&&(!o.postId||action==='fallback'||action==='sally');
+ if(o.advanceId||o.placementId||!['idle','hold'].includes(o.mode))return false;
+ return !['assault','raid','pressure','objective','team','retreat'].includes(o.aiTask);
+}
 function defense(g,k,parts,order,auto){
  const {action,ids=[],sectionId}=order,section=parts.find(p=>p.id===sectionId);
  if(sectionId&&!section)return fail('Choose one of this settlement’s defenses.');
@@ -415,11 +426,14 @@ function defense(g,k,parts,order,auto){
  const selected=new Set(ids);
  const troops=g.units.filter(u=>u.hp>0&&u.team===k.team&&!g.unitDefinition(u)?.train&&(['infantry','archer'].includes(g.unitClass(u))||action==='sally'&&g.unitClass(u)==='cavalry')
   &&(ids.length?selected.has(u.id):near2(k,u)<(action==='reserves'?324:121))
-  &&(!auto||u.order?.defendId===k.id&&(!u.order?.postId||action==='fallback'||action==='sally')||!u.order?.defendId&&['idle','hold'].includes(u.order?.mode)&&!u.order?.advanceId&&!u.order?.placementId));
+  &&(!auto||availableGuard(u,k,action)));
  const stationed=troops.filter(u=>u.order?.defendId===k.id);
  const reserve=troops.filter(u=>!u.order?.postId);
  switch(action){
-  case 'man':return sentries(g,k,parts,ids.length?troops:reserve.slice(0,auto?12:64),section);
+  case 'man':{
+   if(auto)reserve.sort((a,b)=>Number(g.isRanged(b))-Number(g.isRanged(a))||near2(a,k)-near2(b,k));
+   return sentries(g,k,parts,ids.length?troops:reserve.slice(0,auto?12:64),auto?order.focus:section);
+  }
   case 'reserves':return reinforcements(g,k,k,reserve.sort((a,b)=>near2(k,b)-near2(k,a)).slice(0,18));
   case 'breach':{
    const breach=k.breaches?.at(-1);
@@ -507,17 +521,29 @@ export function fortify(g,order,team=0){
 }
 function aiBuild(g,k,parts){
  const s=g.teams[k.team],style=s.aiPlan?.style;
- if(!k.castellan)k.castellan=style==='defensive'?'Defensive':style==='raider'?'Aggressive':'Balanced';
+ if(!k.castellan)k.castellan=style==='defensive'?'Defensive':style==='raider'?'Aggressive':
+  style==='objective'?'Economic':style==='siege'?'Conservative':'Balanced';
  if((k.nextWorks||0)>g.time||k.threatened)return;
  k.nextWorks=g.time+17+(k.id%7);
  if(!parts.length){
   if(s.gold<225||!build(g,k,{action:'perimeter'},true).ok)k.nextWorks=g.time+3;
   return;
  }
+ // Recover lost ground before making expensive upgrades. Never choose
+ // improvements that would spend the strategic production reserve.
+ if(k.breaches?.length){
+  if(s.gold>110)build(g,k,{action:'repair'},true);
+  return;
+ }
  if(s.gold<225)return;
  if(parts.some(b=>!done(b)||b.upgrading))return;
- if(k.stage>=2&&s.gold>480&&parts.some(b=>FORTS[b.type].next))build(g,k,{action:'upgrade'},true);
- else if(k.stage>=3&&s.gold>780&&!parts.some(b=>radius(b,k)>4))build(g,k,{action:'expand',kind:'stone_wall'},true);
+ if(k.stage>=3&&s.gold>780&&!parts.some(b=>radius(b,k)>4)&&build(g,k,{action:'expand',kind:'stone_wall'},true).ok)return;
+ if(k.stage>=2&&s.gold>480&&parts.some(b=>FORTS[b.type].next)){
+  if(build(g,k,{action:'upgrade'},true).ok)return;
+  // A large ring may cost more than the treasury can hold in reserve.
+  const section=parts.find(b=>FORTS[b.type].gate&&FORTS[b.type].next)||parts.find(b=>FORTS[b.type].next);
+  build(g,k,{action:'upgrade',sectionId:section.id},true);
+ }
 }
 function response(g,k,parts){
  develop(g,k,parts);
@@ -534,7 +560,7 @@ function response(g,k,parts){
  const preset=k.castellan;
  if(!preset||preset==='Manual'||k.overrideUntil>g.time||k.nextDefense>g.time)return;
  k.nextDefense=g.time+4;
- const send=action=>defense(g,k,parts,{action},true);
+ const send=action=>defense(g,k,parts,{action,focus:enemy},true);
  if(!(k.sallyUntil>g.time))gateOrder(g,parts,!enemy);
  const conservative=preset==='Conservative',defensive=preset==='Defensive';
  if(s.gold>(defensive?120:220)&&(parts.some(b=>done(b)&&b.hp<b.maxHp&&!b.repairing)||!enemy&&k.breaches?.length))
@@ -549,11 +575,14 @@ function response(g,k,parts){
  if(preset==='Aggressive'&&number<9&&!(k.sallyUntil>g.time)){send('sally');return;}
  if(preset==='Economic'){
   const target=g.buildings.filter(b=>b.team===k.team&&!b.fort&&b!==k&&b.hp>0&&near2(k,b)<49).sort((a,b)=>near2(a,enemy)-near2(b,enemy))[0];
-  if(target)reinforcements(g,k,target,g.units.filter(u=>u.team===k.team&&u.hp>0&&u.order?.mode==='idle'&&near2(k,u)<81&&!u.onWall&&g.unitClass(u)==='infantry').slice(0,6),'attack');
+  if(target)reinforcements(g,k,target,g.units.filter(u=>u.team===k.team&&u.hp>0&&u.order?.mode==='idle'&&availableGuard(u,k,'reserves')&&near2(k,u)<81&&!u.onWall&&!g.unitDefinition(u)?.train&&g.unitClass(u)==='infantry').slice(0,6),'attack');
  }
- if(k.breaches?.length&&!conservative)send('breach');
- if(!conservative&&number>8&&k.manned<4)send('reserves');
+ // Staff first. Previously the next order could pull the same relief
+ // company straight back off the breach or away from its reserve station.
+ if(enemy&&near2(k,enemy)<9&&parts.some(b=>done(b)&&FORTS[b.type].inner)){send('fallback');return;}
  send('man');
+ if(k.breaches?.length&&!conservative)send('breach');
+ else if(!conservative&&number>8&&k.manned<4)send('reserves');
 }
 
 export function updateForts(g,dt){
@@ -574,7 +603,7 @@ export function updateForts(g,dt){
   for(const b of structures){
    const d=FORTS[b.type];
    if(b.expiresAt<=g.time){b.hp=0;w.dirty=true;continue;}
-   const rate=(k.supply<18?.45:1)*(b.emergency?2:1);
+   const rate=(k.supply<35?.45:1)*(b.emergency?2:1);
    if(b.progress<1){
     const old=b.progress;
     b.progress=Math.min(1,b.progress+dt*rate/d.seconds);
