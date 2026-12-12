@@ -109,3 +109,27 @@ for(const house of [0,HOUSES.findIndex(h=>h.sigil==='sun')]){
 const blind=createAuthority({...config,fogOfWar:true},{humanTeams:[0,1]}),enemy=blind.game.buildings.find(b=>b.team===1&&b.type==='keep');
 denied(blind.command(0,{v:PROTOCOL_VERSION,seq:1,type:'siegeCommand',args:[[blind.game.group(0)[0].id],'lay',enemy.id]}));
 console.log('PASS All seven crew types require the correct facility, hidden castles reject orders');
+
+// An AI siege train must start at its workshop and travel to the field.
+{
+  const world=new Game({...config,fogOfWar:false,humanTeams:[0]});
+  const target=world.buildings.find(b=>b.team===0&&b.type==='keep'),enemy=world.teams[1];
+  world.teams[0].gold=3000;
+  good(world.fortify({keepId:target.id,action:'perimeter',kind:'palisade'},0));
+  for(const b of world.buildings)if(b.fort===target.id){b.progress=1;b.open=false;}
+  enemy.gold=1000;
+  world.addBuilding(1,'workshop',enemy.home.x+2,enemy.home.y+2);
+  const dir=target.x<world.W/2?1:-1;
+  for(const u of world.group(0)){u.x=world.W/2;u.y=world.H/2;}
+  const invaders=world.group(1).filter(u=>u.type==='infantry').slice(0,15);
+  for(const [i,u]of invaders.entries()){u.x=target.x+dir*(8+i%3);u.y=target.y+Math.floor(i/3)-2;}
+  world.hash.rebuild(world.units);
+  world.time=55;
+  updateSieges(world,.5);
+  const reinforcements=world.group(1).find(u=>u.type==='ram');
+  assert.ok(reinforcements&&enemy.gold<=810);
+  assert.ok(Math.hypot(reinforcements.x-target.x,reinforcements.y-target.y)>14);
+  assert.equal(reinforcements.order.trainDestination,target.id);
+  assert.equal(reinforcements.order.mode,'move');
+  console.log('PASS Rival pays for a ram at home and dispatches it toward the besieged gate');
+}

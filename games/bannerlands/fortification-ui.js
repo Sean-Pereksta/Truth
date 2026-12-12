@@ -52,7 +52,7 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
   const keep=b?.type==='keep'?b:b?.fort?g.byId.get(b.fort):null;
   if(g!==lastGame||!keep||current?.id!==keep.id||section?.id!==(b?.fort?b.id:undefined)){
    cancel();folded=false;
-   tab=keep?.threatened?'defense':'build';
+   tab=keep?.threatened||keep?.siegeStage?'defense':'build';
    if(keep)$('fortMaterial').value=keep.stage>=3?'stone_wall':'palisade';
    lastGame=g;
   }
@@ -84,9 +84,10 @@ export function createFortPanel({field,gameOf,ready,toast,reset,redraw,view,proj
   const info=settlementInfo(g,keep,parts),post=FORTS[section?.type],next=FORTS[post?.next];
   const gate=post?.gate,progress=section?.progress<1?Math.round(section.progress*100)+'% built · ':'';
   status($('fortName'),post?.label||STAGES[info.stage]);
-  status($('fortStatus'),(keep.threatened?'Under attack · ':'')+(section?progress+Math.ceil(section.hp)+' HP · '+(gate?(section.open?'Open · ':'Shut · '):''):'')+
+  const danger=keep.siegeStage||(keep.threatened?'Under attack':'');
+  status($('fortStatus'),(danger?danger+' · ':'')+(keep.blockaded&&danger!=='Blockaded'?'Blockaded · ':'')+(section?progress+Math.ceil(section.hp)+' HP · '+(gate?(section.open?'Open · ':'Shut · '):''):'')+
    guards.length+' on duty · '+Math.floor(keep.supply??100)+'% supply'+(keep.breaches?.length?' · '+keep.breaches.length+' breaches':''));
-  sheet.classList.toggle('underAttack',!!keep.threatened);
+  sheet.classList.toggle('underAttack',!!danger);
   $('fortWorks').hidden=tab!=='build';$('fortDefense').hidden=tab!=='defense';
   for(const key in tabs)control(key).setAttribute('aria-pressed',String(tab===key));
   status($('fortGrowth'),info.goal?'Development '+info.score+'/'+info.goal+' · Next, '+STAGES[info.stage+1]:'Royal capital · Fully developed');

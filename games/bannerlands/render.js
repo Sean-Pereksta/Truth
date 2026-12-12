@@ -1,7 +1,7 @@
 import {LevyRenderer,levyKit} from './levy-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
 import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew} from './siege-art.js';
-import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
+import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonLift,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
 import {DirectionalPalette} from './directional-palette.js';
 import {drawDragonBreath,createScorchBed,createGroundFlameFrame} from './dragon-flame.js';
@@ -162,11 +162,12 @@ export class Renderer{
     }
     const breath=u.type==='dragon'&&u.hp>0?dragonBreathAge(u,g):Infinity;
     const breathing=breath>=0&&breath<DRAGON_BREATH_SECONDS;
-    if(breathing&&angle>=5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame);
+    const airborne=u.type==='dragon'?dragonLift(u,g):0;
+    if(breathing&&angle>=5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame,airborne);
     // The painted strike already carries the forward lean. Keep its ground
     // pivot with the selection ring, and reserve displacement for hit reaction.
-    c.drawImage(img,sx,sy,w,h,p.x+(left-ax)*scale+hitX,p.y+(top-ay)*scale+hitY,worldW*scale,worldH*scale);
-    if(breathing&&angle<5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame);
+    c.drawImage(img,sx,sy,w,h,p.x+(left-ax)*scale+hitX,p.y+(top-ay)*scale+hitY-airborne,worldW*scale,worldH*scale);
+    if(breathing&&angle<5)drawDragonBreath(c,p,u.attackVisual,angle,breath,this.lowDetail,this.dragonFlame,airborne);
     return true;
   }
   async loadDragonArt(spireSrc,portraitSrc,flameSrc){
@@ -191,7 +192,7 @@ export class Renderer{
     const angle=this.directionalFacing(u,g,{x:u.facingX??vx,y:u.facingY??vy},windup,false);
     const anchor=directionalAnchor(row,angle,col),key=angle*row.columns.size+col;
     const px=(point.x-groundPoint.x)/zoom/scale+(anchor?.x??row.ax);
-    const py=((point.y-groundPoint.y)/zoom+lift)/scale+(anchor?.y??row.ay);
+    const py=((point.y-groundPoint.y)/zoom+lift+dragonLift(u,g))/scale+(anchor?.y??row.ay);
     if(px<0||py<0||px>=row.w||py>=row.h)return false;
     const masks=row.hitMasks??=new Map();
     let mask=masks.get(key);
@@ -1422,7 +1423,10 @@ export class Renderer{
     if(this.bridgeArtwork?.spanReady)p.y-=this.bridgeArtwork.deckLift(g,worldX,worldY);
     if(dragon){
       if(this.lowDetail)ellipse(c,p.x,p.y+1,31,12,'rgba(17,18,21,.24)');
-      else this.groundShadow(c,p.x,p.y+1,38,16);
+      else {
+        const lift=dragonLift(u,g);
+        this.groundShadow(c,p.x+lift*.18,p.y+1,38-lift*.27,16-lift*.13);
+      }
     }else if(shadows){
       this.groundShadow(c,p.x,p.y+1,mounted?13:unitClass==='siege'?17:8,mounted?5:unitClass==='siege'?7:3.5);
     }
@@ -1533,7 +1537,7 @@ export class Renderer{
     const showHealth=selected?(dragon||!markers||u.hp<u.maxHp):u.hp<u.maxHp*.7;
     if(u.type!=='hero'&&showHealth&&zoom>(dragon?.26:.57)){
       const row=dragon?this.directionalRow('dragon'):null;
-      const w=dragon?52:12,h=dragon?4:2,barY=p.y-(row?row.ay*(row.worldScale??.5)+4:u.type==='trebuchet'?89:unitClass==='siege'?64:unitClass==='cavalry'?49:34);
+      const w=dragon?52:12,h=dragon?4:2,barY=p.y-(row?row.ay*(row.worldScale??.5)+4+dragonLift(u,g):u.type==='trebuchet'?89:unitClass==='siege'?64:unitClass==='cavalry'?49:34);
       c.fillStyle='#15302f';c.fillRect(p.x-w/2,barY,w,h);c.fillStyle=(g.allied?.(u.team,(g.playerTeam??0))??u.team===(g.playerTeam??0))?'#b9d9a1':'#d4a18a';c.fillRect(p.x-w/2,barY,w*clamp(u.hp/u.maxHp,0,1),h);
     }
     if(u.isKing){c.save();if(zoom>.57){c.fillStyle='#15302f';c.fillRect(p.x-8,p.y-29,16,3);c.fillStyle='#f3d77d';c.fillRect(p.x-8,p.y-29,16*clamp(u.hp/u.maxHp,0,1),3);}c.lineWidth=1.6;c.strokeStyle='#f0d78b';c.beginPath();c.ellipse(p.x,p.y+1,14,6,0,0,TAU);c.stroke();

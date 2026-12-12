@@ -2,7 +2,7 @@ import {drawTrain,crewActivity,drawEngineCrew} from '../../siege-art.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {UNIT_DEFS,HOUSES} from '../../core.js';
-import {atlasPose,atlasPoses,attackFacing,attackFacingRow,directionalAnchor,facingRow,stableFacingRow} from '../../directional-art.js';
+import {dragonLift,atlasPose,atlasPoses,attackFacing,attackFacingRow,directionalAnchor,facingRow,stableFacingRow} from '../../directional-art.js';
 import {directionalSheets} from '../../directional-sheets.js';
 
 const headings=[[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1]];
@@ -104,3 +104,9 @@ assert.equal(crewActivity(engine,5.12,1).firing,true);
 assert.equal(crewActivity(engine,8.75,1).reload,.5);
 engine.cooldown=0;
 assert.equal(crewActivity(engine,12.5,1).recovery,false);
+
+assert.equal(dragonLift({...hovering,spawn:0},{time:0}),0);
+assert.ok(dragonLift(hovering,{time:2.3})>dragonLift(dragon,{time:2.3}),'dives on the replicated strike');
+assert.equal(dragonLift({...hovering,order:{bannerOrder:'hold'}},{time:3}),0);
+assert.equal(atlasPose({...hovering,hitVisual:{at:1.9}},{time:2},false),'hit');
+assert.equal(dragonLift({...hovering,hp:0},{time:3}),0);

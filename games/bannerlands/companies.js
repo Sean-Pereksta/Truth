@@ -1,7 +1,7 @@
 // Banner commands run on the simulation owner. Records contain IDs and
 // points only, never live entity references, for saves and reconnects.
 import {chooseDrill,DRILLS} from './company-geometry.js';
-import {placeFormation} from './formation-placement.js';
+import {placeFormation,formationRole} from './formation-placement.js';
 import {trebuchetOrderLocked} from './regiments.js';
 
 export const BANNER_MARKS=['✦','♜','♞','✠','✶','◆','♛','☀'];
@@ -54,6 +54,7 @@ function configure(g,s,c,raw){
 function enlist(g,s,c,troops){
   for(const u of troops){
     if(u.companyId===c.id)continue;
+    finishRecovery(u);
     const previous=getCompany(s,u.companyId);
     if(previous){
       if(u.id===previous.bearer){delete u.pennant;previous.bearer=null;}
@@ -183,7 +184,7 @@ export function command(g,ids,action,data,team,defs){
     const c=getCompany(s,data.id);
     if(!c)return invalid('Choose one of your companies.');
     if(action==='disband'){
-      for(const u of members(g,s,c)){delete u.companyId;delete u.pennant;delete u.spirit;delete u.integrity;}
+      for(const u of members(g,s,c)){finishRecovery(u);delete u.companyId;delete u.pennant;delete u.spirit;delete u.integrity;}
       s.companies.splice(s.companies.indexOf(c),1);
       return success('Company released. Troops remain under your command.');
     }
@@ -325,6 +326,11 @@ export function onHit(g,target,source,dealt,defs){
   }
 }
 
+function finishRecovery(u){
+  if(!u?.previousBannerOrder)return;
+  if(u.order?.recoverBanner)u.order=u.previousBannerOrder;
+  delete u.previousBannerOrder;
+}
 function updateStandard(g,c,troops){
   const bearer=g.byId.get(c.bearer);
   if(!bearer||bearer.hp<=0||bearer.companyId!==c.id){
@@ -335,17 +341,20 @@ function updateStandard(g,c,troops){
     const elapsed=g.time-c.dropped.at;
     if(distance(candidate,c.dropped)<1||elapsed>10){
       setBearer(c,[candidate]);
-      if(candidate.order?.recoverBanner&&candidate.previousBannerOrder){
-        candidate.order=candidate.previousBannerOrder;
-        delete candidate.previousBannerOrder;
-      }
+      finishRecovery(g.byId.get(c.recoverer));
+      c.recoverer=0;
       c.morale=clamp(c.morale+3);return;
     }
+    if(c.recoverer&&!eligible(g.byId.get(c.recoverer),candidate.team))c.recoverer=0;
     if(!c.recoverer&&distance(candidate,c.dropped)<5&&candidate.order&&!candidate.standardAction){
       c.recoverer=candidate.id;
       candidate.previousBannerOrder={...candidate.order};
       const goal=g.navigation.nearestPassable(c.dropped);
-      if(goal)Object.assign(candidate.order,{...pos(goal),mode:'move',recoverBanner:true});
+      if(goal){
+        // Keep advance membership while the bearer steps out of file.
+        Object.assign(candidate.order,{...pos(goal),mode:candidate.order.advanceId?'advance':'move',recoverBanner:true});
+        candidate.target=null;
+      }
     }
     return;
   }
@@ -377,6 +386,32 @@ function updateSoldier(g,u,dt,defs){
   }
 }
 
+// Place a replacement into an actual vacancy rather than reissuing the
+// company's command. This preserves a moving front's current pace and heading.
+function joinRanks(g,u,banner,defs){
+  const lead=banner.order;
+  if(!lead||lead.recoverBanner)return;
+  const marching=lead.mode==='advance';
+  const cohort=marching?g.formationAdvances?.get(lead.advanceId):g.placedFormations?.get(lead.placementId);
+  if(!cohort)return;
+  const role=formationRole(g,u,defs);
+  const slot=cohort.slots.find(s=>s.role===role&&s.unitId==null&&!s.blocked);
+  if(!slot)return;
+  cohort.members.push(u.id);
+  slot.unitId=u.id;
+  if(cohort.gaps)cohort.gaps=cohort.gaps.filter(gap=>gap.slot!==slot);
+  const fx=Math.cos(cohort.angle),fy=Math.sin(cohort.angle);
+  u.order={
+    mode:marching?'advance':'move',groupX:cohort.x,groupY:cohort.y,
+    x:cohort.x-fy*slot.side-fx*slot.back,y:cohort.y+fx*slot.side-fy*slot.back,
+    slotSide:slot.side,slotBack:slot.back,facingX:fx,facingY:fy,
+    bannerOrder:lead.bannerOrder,tactic:lead.tactic,priority:lead.priority,
+    formation:lead.formation,formationPreset:lead.formationPreset,lockFacing:lead.lockFacing,
+    ...(marching?{advanceId:cohort.id,advanceIndex:slot.index,marchSide:slot.side,marchBack:slot.back}:
+      {placementId:cohort.id,slotIndex:slot.index})
+  };
+  u.target=null;u.seek=0;
+}
 function updateCompany(g,s,c,troops,dt,defs){
   if(!troops.length){c.health=0;c.living=0;c.engaged=false;return;}
   Object.assign(c,average(troops));
@@ -394,7 +429,7 @@ function updateCompany(g,s,c,troops,dt,defs){
   for(const u of troops){
     let o=u.order;
     if(o?.joinBanner&&banner&&o.mode!=='advance'){
-      if(distance(u,banner)<1.5){delete o.joinBanner;}
+      if(distance(u,banner)<1.5){delete o.joinBanner;joinRanks(g,u,banner,defs);o=u.order;}
       else if(distance(o,banner)>2){g.command([u.id],banner.x,banner.y,'move','line');u.order.joinBanner=c.id;o=u.order;}
     }
     endurance+=u.stamina;health+=u.hp;maximum+=u.maxHp;xp+=u.experience||0;

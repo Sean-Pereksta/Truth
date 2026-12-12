@@ -62,10 +62,10 @@ export function createGroundFlameFrame(sheet,frame,variant){
 
 // Sixteen looping frames contain the hot jet, turbulent flame and softer
 // smoke at its rim. Bend narrow strips along an arc from jaw to impact.
-export function drawDragonBreath(c,ground,attack,row,age,lowDetail,sheet){
+export function drawDragonBreath(c,ground,attack,row,age,lowDetail,sheet,airborne=0){
   if(!sheet||!(age>=0&&age<DRAGON_BREATH_SECONDS&&attack.distance>0))return;
   const [jawX,jawY]=dragonMouthOffsets[row];
-  const x=ground.x+jawX,y=ground.y+jawY;
+  const x=ground.x+jawX,y=ground.y+jawY-airborne;
   const endX=ground.x+(attack.dx-attack.dy)*attack.distance*HALF_TILE_WIDTH;
   const endY=ground.y+(attack.dx+attack.dy)*attack.distance*HALF_TILE_HEIGHT-4;
   const dx=endX-x,dy=endY-y,length=Math.hypot(dx,dy)||1;

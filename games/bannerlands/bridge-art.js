@@ -236,7 +236,11 @@ function bakeSpan(g,span){
     for(let k=0;k<=count;k++)ctx.drawImage(parts[1],k*p.joint.dx,k*p.joint.dy);
     ctx.drawImage(parts[2],dx,dy);
   }
-  paint(whole,'whole');paint(front,'front');buryAbutments(g,span,whole,front,left,top,scale);
+  paint(whole,'whole');paint(front,'front');
+  // The artwork transform (including reflection for Y crossings) applies only
+  // while painting. Bank occlusion reads and writes device-space pixels.
+  for(const layer of [whole,front])layer.getContext('2d').setTransform(1,0,0,1,0,0);
+  buryAbutments(g,span,whole,front,left,top,scale);
   const lips=[],steps=Math.ceil(span.length),startX=p.lip[0][0],endX=p.lip.at(-1)[0]+dx;
   for(let i=0;i<steps;i++){
     const u=i/steps,v=(i+1)/steps,a=(startX+(endX-startX)*u)*worldScale,b=(startX+(endX-startX)*v)*worldScale;

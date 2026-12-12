@@ -451,7 +451,11 @@ function build(g,k,order,auto){
  const s=g.teams[k.team],plan=fortPlan(g,k,order);
  if(!plan.ok)return plan;
  if(s.gold<plan.cost)return fail('You need '+plan.cost+' gold.');
- if(auto&&s.gold-plan.cost<Math.max(100,s.aiPlan?.economyReserve||0))return fail('Reserved for recruitment.');
+ // The first defensible ring is itself a capital investment. Reserving the
+ // full cost of another project here starved even wealthy rivals of gates.
+ const firstRing=order.action==='perimeter'&&!ownedParts(g,k).length;
+ const reserve=firstRing?100:Math.max(100,s.aiPlan?.economyReserve||0);
+ if(auto&&s.gold-plan.cost<reserve)return fail('Reserved for recruitment.');
  s.gold-=plan.cost;
  const emergency=order.action==='emergency';
  for(const p of plan.sites){
@@ -506,8 +510,11 @@ function aiBuild(g,k,parts){
  if(!k.castellan)k.castellan=style==='defensive'?'Defensive':style==='raider'?'Aggressive':'Balanced';
  if((k.nextWorks||0)>g.time||k.threatened)return;
  k.nextWorks=g.time+17+(k.id%7);
+ if(!parts.length){
+  if(s.gold<225||!build(g,k,{action:'perimeter'},true).ok)k.nextWorks=g.time+3;
+  return;
+ }
  if(s.gold<225)return;
- if(!parts.length){build(g,k,{action:'perimeter'},true);return;}
  if(parts.some(b=>!done(b)||b.upgrading))return;
  if(k.stage>=2&&s.gold>480&&parts.some(b=>FORTS[b.type].next))build(g,k,{action:'upgrade'},true);
  else if(k.stage>=3&&s.gold>780&&!parts.some(b=>radius(b,k)>4))build(g,k,{action:'expand',kind:'stone_wall'},true);

@@ -189,7 +189,7 @@ function updateSupply(g,k,dt){
   const food=.55+Math.min(1.2,s.tiles/180)+.18*(k.stage||1)+stores*.55+Math.min(.5,(s.keeps-1)*.2);
   const rate=k.blockaded?-(1.35+Math.min(1.45,blockade*.04)+Math.min(.8,garrison*.015))/(1+stores*.22):food*(besiegers?.28:1);
   k.supply=Math.max(0,Math.min(100,supply+dt*rate));
-  if(supply>=20&&k.supply<20)g.event('Low provisions. Recruitment and repairs are slowing.',k.team,k);
+  if(supply>=35&&k.supply<35)g.event('Low provisions. Recruitment and repairs are slowing.',k.team,k);
   if(k.supply<35||k._rationing){
     k._rationing=k.supply<35;
     for(const b of g.buildings)if(b.team===k.team&&sq(k,b)<64)b.rationedUntil=k._rationing?g.time+1:0;
@@ -206,7 +206,6 @@ function think(g,s,keeps){
   const field=army.filter(u=>!u.isKing&&!u.onWall&&!u.order?.defendId&&sq(u,k)<14**2);
   if(field.length<7)return;
   const walls=footprint(g,s.id,k);
-  if(s.gold>450&&walls.length&&!army.some(u=>u.type==='ram'))g.recruit('ram',s.id);
   const health=field.reduce((sum,u)=>sum+u.hp/u.maxHp,0)/field.length;
   const known=g.knownUnits(s.id).filter(u=>g.hostile(s.id,u.team)&&sq(u,k)<64);
   const ids=field.map(u=>u.id);
@@ -214,6 +213,24 @@ function think(g,s,keeps){
   const action=health<.4||known.length>field.length*2.2?'withdraw':
     first&&posture&&walls.length?'lay':!walls.length||k.breaches?.length?'assault':
       posture&&known.length>=field.length*.65?'blockade':'assault';
+  if(action!=='withdraw'&&walls.length){
+    // Stage at the near side of the keep. Use the real production building,
+    // prices and routes. Keep the treasury available for home defense.
+    const choices=[walls.some(b=>gate(b)&&!b.open)?'ram':null,posture?'siege_tower':'ladders',
+      'siege_escort','engineers',posture?'mantlet':null,'supply_wagon'];
+    const needed=choices.find(type=>type&&!army.some(u=>u.type===type));
+    if(needed&&s.gold>450&&!keeps.some(b=>b.team===s.id&&b.threatened)){
+      const before=g.units.length;
+      if(g.recruit(needed,s.id).ok)army.push(...g.units.slice(before));
+    }
+    const train=army.filter(u=>Object.hasOwn(SIEGE_TRAIN,u.type)&&!u.onWall&&
+      !u.order?.defendId&&!u.order?.retreat&&sq(u,k)>=14**2&&u.order?.trainDestination!==k.id);
+    if(train.length){
+      const rally=approach(g,nearest(field,s.home),k,8);
+      g.command(train.map(u=>u.id),rally.x,rally.y,'move','spread');
+      for(const u of train)if(u.order)u.order.trainDestination=k.id;
+    }
+  }
   siegeCommand(g,ids,action,k.id,null,s.id);
   if(action==='blockade'&&field.some(gun))siegeCommand(g,ids,'bombard',k.id,null,s.id);
 }
@@ -244,7 +261,9 @@ export function updateSieges(g,dt){
       continue;
     }
     const k=g.byId.get(u.order.siegeKeep);
-    if(!k||k.hp<=0){delete u.order.siegeAction;delete u.order.siegeKeep;continue;}
+    if(!k||k.hp<=0||!g.hostile(u.team,k.team)){
+      delete u.order.siegeAction;delete u.order.siegeKeep;delete u.order.siegeObjective;continue;
+    }
     if(!g.isVisibleTo(u.team,k))continue;
     let target=g.byId.get(u.order.siegeObjective);
     if(action!=='bombard'&&action!=='assault')continue;
