@@ -93,7 +93,7 @@ const file = 'hearthmouse-giant-models.mjs';
 const bytes = readFileSync(join(root,file));
 // The animated parts and room-sized batches consume the engine's Three.js
 // primitives. Keep them as generator source, alongside the exportable props.
-const art = ['character-sculpt','furnishings','planting','house-finishes'].map(name => {
+const art = ['character-sculpt','furnishings','planting','house-finishes','hunter-models'].map(name => {
   const file = 'hearthmouse-' + name + '.mjs';
   return {file, data:readFileSync(join(root,file))};
 });
