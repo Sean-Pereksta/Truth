@@ -25,7 +25,10 @@ struct V {
 };
 V mix(V a,V b,double t){return a*(1-t)+b*t;}
 V X={1,0,0},Y={0,1,0},Z={0,0,1};
-constexpr int SS=3, N=368*SS;
+#ifndef RIG_FRAME_SIZE
+#define RIG_FRAME_SIZE 368
+#endif
+constexpr int SS=3, N=RIG_FRAME_SIZE*SS;
 struct Pixel{float z,r,g,b;};
 Pixel paint[N*N];
 int lx,rx,ty,by;

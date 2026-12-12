@@ -1,6 +1,6 @@
 # The Age of Sieges
 
-This branch updates the existing solo campaign and host simulation. It targets game version `0.4.0-age-of-sieges.5` and asset version `age-of-sieges.5`. Hosts and guests need the same versions. On short landscape displays, **Find selection** now zooms out to leave space for an order. The new roster persists for the life of a match and reconnects to a running host. The game does not provide a campaign save on disk or host migration.
+This branch updates the existing solo campaign and host simulation. It targets game version `0.4.0-age-of-sieges.6` and asset version `age-of-sieges.6`. Hosts and guests need the same versions. On short landscape displays, **Find selection** now zooms out to leave space for an order. The new roster persists for the life of a match and reconnects to a running host. The game does not provide a campaign save on disk or host migration.
 
 ## Reading a formation
 
@@ -52,6 +52,14 @@ The 112 supplemental WebPs contain 38,016 extra frames (81,719,162 bytes). The r
 - **Lay siege.** A forward camp costs 65 gold. It takes six seconds to finish and lasts 150 seconds. If there is no safe site or insufficient gold the line can still form. Maintain four troops on Blockade within 11 tiles to cut supply. Storehouses slow depletion. Below 35% the defenders take longer to train and repair. A supply wagon can replenish a besieged friendly keep.
 - **Bombard and assault.** Bombard directs the selected artillery while the rest of the army continues its orders. A packed trebuchet needs ten seconds to deploy. On Assault, rams seek gates, ladder crews and siege towers approach walls and infantry follow the objective. Engineers maintain nearby equipment, escorts protect engines and stationary mobile barricades provide cover. A breach opens the route, leaving rubble to clear. Withdraw packs engines and sends survivors back to friendly ground.
 - **Set the scene.** Choose automatic graphics or a fixed level from Performance through Ultra. Weather and the nine-minute day cycle affect the presentation only. Music builds around the visible fighting. Adjust music, combat, ambience and order volume in Settings. The Bugle calls switch toggles the distinct melodies for field orders, siege orders and battle outcomes. Sound preferences stay on the device.
+
+## Dragon flight and fire
+
+The dragon uses the same 3D baker and lighting as the other regiments. Sixteen headings share a continuous twelve-frame wing cycle in flight and during a dive. The jet starts at the jaw projected for the current pose. The battlefield uses one compact sheet. Close views can load two higher-resolution sections at a time. If a detail section is unavailable the same pose remains visible at the base resolution.
+
+Dragon breath leaves a scorched patch for five seconds. On the first hit, mobile foot troops and riders take up to 32% of maximum health immediately and the remaining impact damage over 1.7 seconds. The hit still respects protection. Burning soldiers scatter for about 1.2–1.7 seconds and can lose a charge. Survivors resume their latest orders, including ones given during the scramble. A soldier crossing the hot ground can catch fire for the patch's remaining lifetime. Flames cannot jump between soldiers. Heroes, giants, engines and troops posted on walls stay at their posts.
+
+Run `bash source/art/bake-dragon.sh` for the dragon, portrait, close views and ground and jaw anchors. Run `python3 source/art/bake-fire.py` with Pillow, NumPy and SciPy for the jet, ground fire and burning troops.
 
 ## Captures from the game
 

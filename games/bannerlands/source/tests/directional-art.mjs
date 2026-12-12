@@ -2,7 +2,7 @@ import {drawTrain,crewActivity,drawEngineCrew,trainPortrait} from '../../siege-a
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {UNIT_DEFS,HOUSES} from '../../core.js';
-import {dragonLift,atlasPose,atlasPoses,attackFacing,attackFacingRow,directionalAnchor,facingRow,stableFacingRow} from '../../directional-art.js';
+import {dragonLift,dragonWing,atlasPose,atlasPoses,attackFacing,attackFacingRow,directionalAnchor,facingRow,stableFacingRow} from '../../directional-art.js';
 import {directionalSheets} from '../../directional-sheets.js';
 
 const headings=[[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1]];
@@ -68,6 +68,30 @@ for(const [id,d] of Object.entries(directionalSheets)){
   for(const name of ['idle','walk0','walk1','walk2','walk3','wind','strike','recover'])assert.ok(poses.includes(name),id+' '+name);
   const data=fs.readFileSync(new URL('../../'+d.src,import.meta.url));
   assert.equal(data.toString('ascii',12,16),'VP8X');
+  if(d.packed){
+    assert.equal(id,'dragon');
+    assert.equal(poses.length,30);
+    assert.equal(d.details.length,4);
+    for(const [index,bank] of [d.packed,...d.details].entries()){
+      const bytes=index?fs.readFileSync(new URL('../../'+d.detailSources[index-1],import.meta.url)):data;
+      assert.equal(bytes.readUIntLE(24,3)+1,bank.width);
+      assert.equal(bytes.readUIntLE(27,3)+1,bank.height);
+      assert.ok(bank.width<=4096&&bank.height<=4096);
+      assert.equal(bank.cells.length,(index?4:16)*poses.length);
+      for(const [i,[x,y,w,h,ax,ay,jaw]] of bank.cells.entries()){
+        assert.ok(x>0&&y>0&&w>0&&h>0&&x+w<bank.width&&y+h<bank.height);
+        assert.ok(jaw.every(Number.isFinite));
+        const [jx,jy]=jaw.map(n=>n/bank.scale);
+        assert.ok(ax+jx>=0&&ax+jx<=w&&ay+jy>=0&&ay+jy<=h,'Projected jaw falls inside the pose');
+        if(index){
+          const step=((index-1)*4+14+Math.floor(i/poses.length))%16;
+          const base=d.packed.cells[step*poses.length+i%poses.length];
+          assert.deepEqual(jaw,base[6],'Every detail level follows the same mouth');
+        }
+      }
+    }
+    continue;
+  }
   assert.equal(data.readUIntLE(24,3)+1,d.w*poses.length,id+' columns');
   assert.equal(data.readUIntLE(27,3)+1,d.h*8,id+' directions');
   for(const [row,anchors] of Object.entries(d.anchors??{})){
@@ -109,8 +133,15 @@ assert.deepEqual(attackFacing(dragon,{time:2.8},turning),{x:-1,y:-1});
 assert.equal(atlasPose(dragon,{time:2.95},false),'recover');
 assert.deepEqual(attackFacing(dragon,{time:3.1},turning),turning);
 const hovering={...dragon,attackVisual:null};
-const wingPhases=[0,.31,.61,.91].map(time=>atlasPose(hovering,{time},false));
-assert.equal(new Set(wingPhases).size,4,'All four wing poses animate while hovering');
+const wingPhases=new Set();
+for(let i=0;i<12;i++){
+  const clock={time:i/(.94*12)};
+  const frame=atlasPose(hovering,clock,false);
+  assert.equal(frame,atlasPose(hovering,clock,true));
+  assert.equal(frame,'walk'+dragonWing(hovering,clock));
+  wingPhases.add(frame);
+}
+assert.equal(wingPhases.size,12,'All twelve wing beats animate without a speed-change jump');
 console.log(Object.keys(directionalSheets).length+' troop and hero sheets checked across eight facings.');
 
 const engine={id:1,type:'trebuchet',trebuchetState:'settingUp'};

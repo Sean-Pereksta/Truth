@@ -85,6 +85,7 @@ function visibleCombatState(game,value,keys){
 }
 function publicUnit(game,value){
   const out=visibleCombatState(game,value,UNIT);
+  if(out.dragonBurnUntil&&value.dragonPanicUntil>game.time)out.dragonPanicUntil=renderNumber(value.dragonPanicUntil);
   if(value.chargeDir)out.chargeDir=point(value.chargeDir);if(value.braceDir)out.braceDir=point(value.braceDir);
   if(value.attackVisual)out.attackVisual=pick(value.attackVisual,VISUAL,true);if(value.hitVisual)out.hitVisual=pick(value.hitVisual,VISUAL,true);
   if(value.reload)out.reload=pick(value.reload,RELOAD,true);

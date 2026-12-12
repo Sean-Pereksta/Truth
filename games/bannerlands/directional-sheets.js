@@ -1,4 +1,5 @@
 import {atlasPoses} from './directional-art.js';
+import {dragonFrames,dragonDetails} from './dragon-frames.js';
 import {heroGeometry} from './hero-geometry.js';
 
 // Painted battlefield sheets. Anchors and dimensions are source pixels.
@@ -428,11 +429,16 @@ export const directionalSheets={
   "dragon": {
     "src": "assets/directions/dragon.webp",
     "kit": "dragon",
-    "w": 252,
-    "h": 253,
-    "ax": 126.0,
-    "ay": 172.5,
-    "worldScale": 0.6666666666666666,
+    "packed": dragonFrames,
+    "details": dragonDetails,
+    "detailSources": [
+      'assets/dragon/dragon-detail-0.webp',
+      'assets/dragon/dragon-detail-1.webp',
+      'assets/dragon/dragon-detail-2.webp',
+      'assets/dragon/dragon-detail-3.webp'
+    ],
+    "worldScale": dragonFrames.scale,
+    "ay": 206,
     "tint": false
   }
 };

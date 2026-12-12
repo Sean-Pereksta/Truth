@@ -329,6 +329,95 @@ test('Dragon breath hits its target, cone and splash rim; surviving enemies cont
   assert.equal(cone.hp,finalHP);assert.equal(friend.hp,hp);
 });
 
+test('Dragonfire scatters both flanks, interrupts a charge and leaves held slots intact',()=>{
+  const g=fixture('dragon'),dragon=g.addUnit(0,'dragon',30,30);
+  const left=g.addUnit(1,'infantry',34,29.4),right=g.addUnit(1,'infantry',34,30.6);
+  const horse=g.addUnit(1,'cavalry',33,30),target=g.addUnit(1,'archer',35,30);
+  g.hold([left.id,right.id,dragon.id]);
+  const slot=left.order;left.order.facingX=-1;left.order.facingY=0;
+  horse.charging=true;horse.momentum=1;
+  dragon.facingX=1;dragon.facingY=0;g.hash.rebuild(g.units);
+  g.attack(dragon,target);
+  assert.equal(horse.charging,false);
+  for(const u of [left,right,horse,target]){
+    assert.ok(u.dragonPanicUntil>g.time+1&&u.hp>0);
+    assert.ok(g.dragonBurns.has(u.id));
+  }
+  const hp=dragon.hp;g.attack(target,dragon);
+  assert.equal(dragon.hp,hp,'A fleeing archer must not attack.');
+  for(let i=0;i<20;i++){step(g,1/30);g.updateHouseEffects(1/30);}
+  assert.ok(left.y<29.05&&right.y>30.95);
+  assert.equal(left.order,slot);
+  assert.equal(slot.mode,'hold');
+  assert.ok(target.hp>0&&Math.hypot(target.x-35,target.y-30)>.5);
+  for(let i=0;i<36;i++){step(g,1/30);g.updateHouseEffects(1/30);}
+  assert.ok(target.hp<=0,'Escaping the impact point does not erase the rest of the original hit.');
+});
+
+test('Survivors recover, follow their latest command, and never panic twice from the same fire',()=>{
+  const g=fixture('dragon'),dragon=g.addUnit(0,'dragon',30,30),guard=g.addUnit(1,'shield_bearer',35,30);
+  g.hold([guard.id,dragon.id]);dragon.cooldown=30;dragon.attackVisual={at:0};
+  g.hash.rebuild(g.units);g.breatheFire(dragon,guard,8);
+  const first=guard.dragonPanicUntil;
+  for(let i=0;i<12;i++){step(g,1/30);g.updateHouseEffects(1/30);}
+  assert.equal(guard.shieldGuard,'disrupted');
+  g.command([guard.id],43,30,'move');const latest=guard.order;
+  g.breatheFire(dragon,guard,8);
+  assert.equal(guard.dragonPanicUntil,first);
+  for(let i=0;i<96;i++){step(g,1/30);g.updateHouseEffects(1/30);}
+  assert.equal(guard.order,latest);assert.equal(guard.order.mode,'move');
+  assert.ok(guard.dragonPanicUntil<g.time&&guard.hp>0&&guard.vx>.5);
+  assert.ok(g.dragonBurns.get(guard.id).until>g.time);
+});
+
+test('Only the remaining dragon scorch ignites new arrivals and wall crews stay on station',()=>{
+  const g=fixture('dragon'),dragon=g.addUnit(0,'dragon',30,30),tower=g.addBuilding(1,'tower',35,30);
+  const post=g.addUnit(1,'infantry',34,30),engine=g.addUnit(1,'trebuchet',34.7,30.4);
+  post.onWall=tower.id;engine.trebuchetState='deployed';
+  g.hash.rebuild(g.units);dragon.attackVisual={at:0};
+  g.breatheFire(dragon,tower,10);
+  for(const u of [tower,post,engine]){
+    assert.ok(g.dragonBurns.has(u.id));assert.equal(u.dragonPanicUntil,undefined);
+  }
+  const late=g.addUnit(1,'infantry',35,31),ally=g.addUnit(0,'infantry',35,29.5);
+  const normal=g.addUnit(1,'infantry',42,34);
+  g.addFireZone(0,42,34,1,4,9);
+  g.hash.rebuild(g.units);g.time+=.25;g.updateHouseEffects(.25);
+  assert.equal(g.dragonBurns.get(late.id).until,5);
+  assert.equal(late.hp,late.maxHp-7,'No stacking with the original dragon zone.');
+  assert.equal(ally.hp,ally.maxHp);
+  assert.ok(normal.hp<normal.maxHp&&!g.dragonBurns.has(normal.id));
+  late.x=38;g.hash.rebuild(g.units);g.time+=.25;g.updateHouseEffects(.25);
+  assert.equal(late.hp,late.maxHp-14);
+  g.eliminate(0);assert.ok(!(late.dragonPanicUntil>g.time));assert.equal(g.dragonBurns.size,0);
+});
+
+test('A fire panic cannot cross a river, and its heat surge conserves the original damage',()=>{
+  const g=fixture('dragon'),dragon=g.addUnit(0,'dragon',30,30),guard=g.addUnit(1,'lance_champion',35,30);
+  for(const tile of g.tiles)if(tile.y===31||tile.y===29)tile.terrain='water';
+  g.navigation.invalidate();
+  g.hold([guard.id,dragon.id]);dragon.cooldown=30;dragon.attackVisual={at:0};
+  g.hash.rebuild(g.units);g.breatheFire(dragon,guard,150);
+  for(let i=0;i<60;i++){
+    step(g,1/30);g.updateHouseEffects(1/30);
+    assert.ok(g.navigation.isClearPoint(guard.x,guard.y,guard.radius));
+    assert.equal(Math.floor(guard.y),30);
+  }
+  assert.ok(Math.abs(guard.maxHp-guard.hp-150-56)<.001);
+});
+
+test('A dragon heat surge keeps the initial protection and triggers one guard reaction',()=>{
+  const g=fixture('dragon'),dragon=g.addUnit(0,'dragon',30,30),victim=g.addUnit(1,'lance_champion',35,30);
+  const warden=g.addUnit(1,'bridge_warden',36.72,30);
+  g.hold([warden.id]);g.hash.rebuild(g.units);dragon.attackVisual={at:0};
+  const raw=190,initial=g.stats.specialistProcs||0;
+  g.breatheFire(dragon,victim,raw);
+  assert.equal(g.stats.specialistProcs,initial+1);
+  for(let i=0;i<60;i++){g.time+=1/30;g.updateHouseEffects(1/30);}
+  assert.equal(g.stats.specialistProcs,initial+1);
+  assert.ok(Math.abs(victim.maxHp-victim.hp-raw*.85-56)<.001);
+});
+
 test('Old Targaryen guards become swordsmen and their foundries start fresh Dragonspire incubations',()=>{
   const g=fixture('dragon'),guard=g.addUnit(0,'shield_bearer',30,30),spire=g.addBuilding(0,'dragonspire',31,27);
   guard.hp=guard.maxHp/2;g.command([guard.id],34,30,'move');
