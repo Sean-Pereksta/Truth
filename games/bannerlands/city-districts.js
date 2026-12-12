@@ -247,6 +247,17 @@ function damagedOutline(c,b,w,h,base){
   c.lineTo(dir*w,h);c.lineTo(-dir*w,h);c.closePath();c.clip();
 }
 function paintCell(c,cell,scale=1){
+  if(cell.image){
+    const {image,left,top,width,height,ax,ay,wall}=cell;
+    const u=scale/3;
+    if(wall)line(c,-14*scale,-5*scale,14*scale,9*scale,'#24161960',8*scale);
+    else if(!cell.water){
+      oval(c,2*scale,0,width*u*.52,width*u*.21,'#1c151b40');
+      oval(c,0,0,width*u*.4,width*u*.15,'#21162250');
+    }
+    c.drawImage(image,left,top,width,height,-ax*u,-ay*u,width*u,height*u);
+    return;
+  }
   const h=cell.height/3;
   c.drawImage(cell,-32*scale,(18-h)*scale,64*scale,h*scale);
 }
@@ -260,6 +271,21 @@ export class CityDistricts{
   constructor(){
     this.atlas=new CityAtlas();this.districts=new Map();this.transitions=new Map();
     this.drawList=[];this.workers=0;this.night=0;this.far=false;
+  }
+  portrait(canvas,type,team){
+    const cell=this.atlas.get(team,type),c=canvas.getContext('2d');
+    const {width:w,height:h}=canvas;
+    c.clearRect(0,0,w,h);
+    c.imageSmoothingQuality='high';
+    if(cell.image){
+      const {image,left,top,width,height}=cell,s=Math.min((w-8)/width,(h-8)/height);
+      c.drawImage(image,left,top,width,height,(w-width*s)/2,(h-height*s)/2,width*s,height*s);
+    }else{
+      // The fallback painter uses centered 3x canvases.
+      const top=deckHeights[type]+19,scale=Math.min((w-6)/53,(h-6)/(top+14));
+      c.save();c.translate(w/2,h/2+(top-14)*scale/2);
+      paintCell(c,cell,scale);c.restore();
+    }
   }
   layout(c,g,scene,bounds,zoom,low,building){
     if(g!==this.source){
@@ -394,7 +420,10 @@ export class CityDistricts{
     }
     c.save();
     if(progress<1){
-      c.beginPath();c.rect(-28,5-progress*(h+30),56,110);c.clip();
+      // Grow to the actual finial, so tall roofs never pop in at completion.
+      const cell=this.atlas.frame(team,b.type,!!b.open);
+      const top=cell?cell.ay/3:h+25;
+      c.beginPath();c.rect(-32,12-progress*(top+12),64,110);c.clip();
     }else if(h>4)damagedOutline(c,b,32,h+8,4);
     if((b.type==='drawbridge'||b.type.endsWith('gatehouse'))&&active){
       let state=this.transitions.get(b.id);
@@ -437,9 +466,11 @@ export class CityDistricts{
   }
   keep(c,r,b,g,team){
     const stage=b.stage||1;
-    const frame=stage===1&&r.houseProductionFrames?.[team.sigil]?r.houseProductionFrames[team.sigil]:r.houseKeepFrames[team.sigil];
+    // Keep a new outpost visually separate from the recruitment hall.
+    const frame=(stage===1&&this.atlas.frame(team,'outpost'))||r.houseKeepFrames[team.sigil];
     const t=b.remembered?(b.lastSeen||0):g.time,p=iso(b.x,b.y),color=team.teamColor||team.color;
-    const w=dimensions[stage],h=Math.min(w*1.1,w*frame.height/frame.width);
+    const h=Math.min(dimensions[stage]*1.1,dimensions[stage]*frame.height/frame.width);
+    const w=h*frame.width/frame.height;
     const health=clamp(b.hp/b.maxHp);
     c.save();c.translate(p.x,p.y);
     oval(c,4,-1,w*.61,w*.2,'#1d161e57');oval(c,0,0,w*.5,w*.17,'#23141a65');
@@ -470,6 +501,7 @@ export class CityDistricts{
     damagedOutline(c,b,w,h,10);
     c.drawImage(frame.image,frame.left,frame.top,frame.width,frame.height,-w/2,10-h,w,h);
     c.restore();
+    if(stage===1&&frame.ax&&health>.49)r.drawHouseCrest(c,team,0,10-h*.48,w*.21);
     if(health>.49){
       if(!this.low)flag(c,r,team,t,0,22-h,stage===4?1.15:.55+stage*.08);
       else r.flag(c,0,21-h,color,t,.48);
@@ -505,7 +537,7 @@ export class CityDistricts{
   }
 }
 export function cityHitbox(b,frame){
-  if(Object.hasOwn(deckHeights,b.type))return {drawWidth:33,drawHeight:deckHeights[b.type]+25};
+  if(Object.hasOwn(deckHeights,b.type))return {drawWidth:b.type.endsWith('gatehouse')?40:33,drawHeight:deckHeights[b.type]+(b.type==='inner_keep'?28:25)};
   if(b.type==='keep')return {drawWidth:dimensions[b.stage||1],drawHeight:dimensions[b.stage||1]*1.1};
   if(frame&&(b.type==='range'||b.type==='barracks'))return {drawWidth:frame.drawWidth*.72,drawHeight:frame.drawHeight*.72};
   return frame;

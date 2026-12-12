@@ -10,6 +10,7 @@ import {DirectionalPalette} from './directional-palette.js';
 import {drawDragonBreath,createScorchBed,createGroundFlameFrame} from './dragon-flame.js';
 import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
 import {queueArtwork} from './asset-loader.js';
+import {citySheets} from './city-sheets.js';
 import {BUILD_DEFS,UNIT_DEFS} from './core.js';
 import {corpseOpacity} from './aftermath.js';
 import {combatPose,drawCombatAccents,drawSiegeEarthImpact,isSiegeEarthImpact,visibleCombatEffects} from './combat-visuals.js';
@@ -308,6 +309,15 @@ export class Renderer{
     const source=typeof image.src==='string'?(image.src.startsWith('data:')?'embedded PNG atlas':image.src):'troops-atlas.png';
     this.troopAtlasInfo={source,width,height,columns:8,rows:5,frames:40,format:'RGBA',walkColumns:[0,1,2,3],attackColumns:[4,5,6,7],classes:types};
     this.rasterSpritesReady=true;this.assetError=null;return this.troopAtlasInfo;
+  }
+  loadCityArt(src){
+    const district=this.cityDistricts??=new CityDistricts();
+    return new Promise(resolve=>{
+      const image=new Image();
+      image.onload=()=>resolve(district.atlas.install(image,citySheets));
+      image.onerror=()=>resolve(false);
+      queueArtwork(image,src);
+    });
   }
   async loadStructures(src='./assets/structures-atlas.png'){
     this.structuresReady=false;
@@ -1325,8 +1335,11 @@ export class Renderer{
     }else if(health<1){const bw=35;c.fillStyle='#10292a';c.fillRect(-bw/2,15,bw,3);c.fillStyle=(g.allied?.(b.team,(g.playerTeam??0))??b.team===(g.playerTeam??0))?'#a2c8a1':'#d39b7f';c.fillRect(-bw/2,15,bw*health,3);}
     c.restore();
   }
-  drawTownHallPortrait(canvas,team,level=1){
-    this.drawStructurePortrait(canvas,'keep',team,level);
+  drawFortPortrait(canvas,type,team){
+    (this.cityDistricts??=new CityDistricts()).portrait(canvas,type,team);
+  }
+  drawTownHallPortrait(canvas,team,level=1,stage=1){
+    this.drawStructurePortrait(canvas,'keep',team,level,stage);
   }
   drawSelectedProduction(c,g,ui,v,bounds){
     if(!ui.selectedBuildings?.size||!g.productionStatus)return;
@@ -1351,8 +1364,18 @@ export class Renderer{
   drawTowerPortrait(canvas,team,level=1){
     this.drawStructurePortrait(canvas,'tower',team,level);
   }
-  drawStructurePortrait(canvas,type,team,level=1){
-    if(!canvas||!team)return;const f=this.getStructureFrame(type,team.sigil,level);if(!f)return;const c=canvas.getContext('2d'),width=canvas.width||96,height=canvas.height||96,scale=Math.min((width-8)/f.drawWidth,(height-8)/f.drawHeight),w=f.drawWidth*scale,h=f.drawHeight*scale;
+  drawStructurePortrait(canvas,type,team,level=1,stage=2){
+    if(!canvas||!team)return;
+    if(type==='keep'&&this.houseKeepFrames?.[team.sigil]){
+      const frame=(stage===1&&this.cityDistricts?.atlas.frame(team,'outpost'))||this.houseKeepFrames[team.sigil];
+      const c=canvas.getContext('2d'),scale=Math.min((canvas.width-8)/frame.width,(canvas.height-8)/frame.height);
+      const w=frame.width*scale,h=frame.height*scale;
+      c.clearRect(0,0,canvas.width,canvas.height);
+      c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+      c.drawImage(frame.image,frame.left,frame.top,frame.width,frame.height,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+      return;
+    }
+    const f=this.getStructureFrame(type,team.sigil,level);if(!f)return;const c=canvas.getContext('2d'),width=canvas.width||96,height=canvas.height||96,scale=Math.min((width-8)/f.drawWidth,(height-8)/f.drawHeight),w=f.drawWidth*scale,h=f.drawHeight*scale;
     c.clearRect(0,0,width,height);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';const sprite=this.structureSprite(type,team.color,team.sigil,level);if(!sprite)return;
     if(f.campaign)c.drawImage(sprite,(width-w)/2,(height-h)/2,w,h);
     else c.drawImage(sprite,(70-f.drawWidth/2)*2,(146-f.drawHeight)*2,f.drawWidth*2,f.drawHeight*2,(width-w)/2,(height-h)/2,w,h);

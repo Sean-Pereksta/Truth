@@ -77,6 +77,7 @@ function drawHull(c,key,paint){
   c.drawImage(tile,-31,-64,62,76);
 }
 
+const onFoot=type=>type==='engineers'||type==='siege_escort';
 export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase=u.phase||0,palette){
   const type=u.type;
   const scale=portrait?1:(type==='siege_tower'?1.14:1.34)*Math.min(1,.7+Math.max(0,t-(u.spawn??t-1))*1.5);
@@ -147,7 +148,7 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
     c.restore();
   };
   c.save();c.translate(p.x,p.y);c.scale(scale,scale);c.lineJoin='round';c.lineCap='round';
-  const foot=type==='engineers'||type==='siege_escort';
+  const foot=onFoot(type);
   dot([1,1],foot?6:19,'#15202642',foot?2.6:7);
   if(!foot)dot([0,0],14,'#291e1947',4.8);
   if(foot)crew(0,0,1.2);
@@ -295,10 +296,12 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
   c.restore();
 }
 export function trainPortrait(canvas,type,team,palette){
-  if(palette&&!carriers.img)requestCarriers()?.then(ready=>{
+  // The two foot roles get their finished icons from the regiment atlas.
+  // A later carrier decode must never repaint them with these placeholders.
+  if(palette&&!onFoot(type)&&!carriers.img)requestCarriers()?.then(ready=>{
     if(ready&&canvas.isConnected&&canvas.dataset.unitIcon===type)trainPortrait(canvas,type,team,palette);
   });
-  const c=canvas.getContext('2d'),size=Math.min(canvas.width,canvas.height)/96*(type==='siege_tower'?1.21:['engineers','siege_escort'].includes(type)?2.86:1.52);
+  const c=canvas.getContext('2d'),size=Math.min(canvas.width,canvas.height)/96*(type==='siege_tower'?1.21:onFoot(type)?2.86:1.52);
   c.clearRect(0,0,canvas.width,canvas.height);
   c.save();c.translate(canvas.width/2,canvas.height*.84);c.scale(size,size);
   drawTrain(c,{type,id:0,hp:1,maxHp:1},team,{x:0,y:0},0,false,true,undefined,0,palette);c.restore();

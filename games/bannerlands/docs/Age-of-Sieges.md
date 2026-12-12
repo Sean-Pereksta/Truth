@@ -27,6 +27,14 @@ The house and recruitment menus show the same uniforms worn on the field. Look a
 
 Ordinary infantry, archers and cavalry each have three variations. Engineers carry rolled canvas on a tool pack. Siege escorts carry chevron shields. The gold elite star sits above a soldier's headgear.
 
+## Recognizing a settlement
+
+The outpost has its own model and house crest. When it becomes a town, the ancestral keep takes the center. Stone sentry towers flank the city. A capital adds paired wings and standards. Look for twin towers at a river crossing, gold-ribbed domes in the south, and snow-covered roofs in the north.
+
+Select a keep, open Fortifications, and choose an item under **All structures**. The thumbnail uses the same house artwork as the battlefield. The timber watchtower, single-roof archer tower and paired turrets of the guard tower distinguish three defensive tiers. Open gates reveal the road. The drawbridge lies flat when open and stands upright when barred.
+
+The shared texture contains 432 crops across 16 houses. Each house has 18 defenses, three additional open gate or bridge states, an outpost, a house, a hall, a forge, a watch post and a beacon. The game draws each crop directly from the texture. Troop positions use the existing walkable deck heights. Missing artwork falls back to the original district painter and house castles.
+
 ## Smooth turns
 
 Troops and heroes now have 32 movement headings, 11.25° apart. All eight march and run phases for the 40 soldier kits share the original ground pivots. The 16 heroes keep their standards and command poses through turns. Combat, reloads and other living actions use a 16-heading grid. Fallen units, dragons and the original artillery sprites retain their eight painted angles. Projected siege trains and crews take the continuous angle.
@@ -137,6 +145,6 @@ BANNERLANDS_MOBILE_CPU=2 BANNERLANDS_MOBILE_AUTO=1 node source/tests/mobile-sieg
 
 To capture a fresh encounter, set `BANNERLANDS_SHOTS` to an existing output directory when running `node source/tests/siege-browser.mjs`. To record a new mix, set `BANNERLANDS_AUDIO_RECORDING` to a WebM path when running `node source/tests/soundscape-browser.mjs`.
 
-Run `bash source/art/bake.sh` followed by `bash source/art/bake-heroes.sh` and `bash source/art/bake-turns.sh` with a C++17 compiler and libwebp.so.7 for the soldier and hero sheets. Run `bash source/art/bake-crew.sh` to refresh the 176 crew poses. After baking the soldiers, run `node source/art/pack-regiment-portraits.mjs` with `@napi-rs/canvas` to refresh the 34 recruitment poses. Use `node source/art/pack-portraits.mjs` to repack the original PNGs. Use `node source/build-world-art.mjs` for terrain and scenery. Use `python source/build-soundbank.py` with NumPy, SciPy and FFmpeg with Flite and libmp3lame for audio. Generated assets are checked in. Playing the game requires none of the build tools.
+Run `bash source/art/bake.sh` followed by `bash source/art/bake-heroes.sh` and `bash source/art/bake-turns.sh` with a C++17 compiler and libwebp.so.7 for the soldier and hero sheets. Run `bash source/art/bake-crew.sh` to refresh the 176 crew poses. After baking the soldiers, run `node source/art/pack-regiment-portraits.mjs` with `@napi-rs/canvas` to refresh the 34 recruitment poses. Use `node source/art/pack-portraits.mjs` to repack the original PNGs. Use `node source/art/bake-cities.mjs` to rebuild `city-sheets.js` and `assets/world/cities.webp` with the same compiler and libwebp. Use `node source/build-world-art.mjs` for terrain and scenery. Use `python source/build-soundbank.py` with NumPy, SciPy and FFmpeg with Flite and libmp3lame for audio. Generated assets are checked in. Playing the game requires none of the build tools.
 
 The offline build embeds the new troop sheets, recruitment poses and siege attendants alongside the existing artwork. The launcher test starts a staged local host, loads three specialist kits, a full hero sheet and all 39 portrait rows, checks the campaign command handlers and guest view, and restarts on the same port. The local staged run used a Linux Node runtime. The Windows workflow checks the packaged host against its pinned runtimes. The Magic pack builder verifies the staged source files and version before indexing a release. Published download hashes must come from the new release packages.

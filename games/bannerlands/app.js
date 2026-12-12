@@ -73,7 +73,9 @@ const houseAdvantages=h=>Array.isArray(h.advantages)&&h.advantages.length?h.adva
 const houseWeaknesses=h=>Array.isArray(h.weaknesses)?h.weaknesses:[];
 const powerData=h=>h.power||{name:'House power',description:'Your house has a unique battlefield power.',cooldown:45,cost:0};
 
-const fortPanel=createFortPanel({field,gameOf:()=>game,ready:()=>started&&!menuOpen&&game.winner===null&&!battleHud.isOpen&&!ui.formMode&&!ui.buildMode&&!ui.standardMode&&!ui.rallyMode&&!ui.teamOrderMode&&!ui.advanceMode&&!ui.facingMode,
+const fortPanel=createFortPanel({field,gameOf:()=>game,
+ paintFort:(canvas,type,team)=>renderer.drawFortPortrait(canvas,type,team),
+ ready:()=>started&&!menuOpen&&game.winner===null&&!battleHud.isOpen&&!ui.formMode&&!ui.buildMode&&!ui.standardMode&&!ui.rallyMode&&!ui.teamOrderMode&&!ui.advanceMode&&!ui.facingMode,
  reset:()=>{cancelBuild();battleHud.close();},toast,redraw:updateHud,view,project:worldToScreen,selected,buildingAt});
 function resize(){const r=field.getBoundingClientRect();view.w=r.width;view.h=r.height;renderer.resize(view.w,view.h,view.dpr);}
 new ResizeObserver(resize).observe(field);resize();
@@ -750,8 +752,9 @@ function updateSelectedTower(buildings){
 }
 function paintTownHall(){
  const details=game.townHallDetails?.((game.playerTeam??0)),team=game.teams[game.playerTeam??0];if(!details||!renderer.structuresReady)return;
- const key=team.sigil+':'+details.level+':'+(team.teamColor||team.color)+':'+!!renderer.campaignArtReady;if(key===townHallPortraitKey&&renderer.houseArtReady)return;
- const portrait=$('townHallArt');if(typeof renderer.drawTownHallPortrait==='function')renderer.drawTownHallPortrait(portrait,team,details.level);else paintStructurePortrait(portrait,'keep',team);townHallPortraitKey=key;
+ const stage=game.buildings.find(b=>b.type==='keep'&&b.team===(game.playerTeam??0)&&b.hp>0)?.stage||1;
+ const key=team.sigil+':'+stage+':'+details.level+':'+(team.teamColor||team.color)+':'+!!renderer.campaignArtReady+':'+!!renderer.cityDistricts?.atlas.frames;if(key===townHallPortraitKey&&renderer.houseArtReady)return;
+ const portrait=$('townHallArt');if(typeof renderer.drawTownHallPortrait==='function')renderer.drawTownHallPortrait(portrait,team,details.level,stage);else paintStructurePortrait(portrait,'keep',team);townHallPortraitKey=key;
 }
 function updateObjectivesHud(){
  const s=game.teams[game.playerTeam??0],mode=game.mode||{},teamMode=!!mode.teams,controlGoal=mode.controlGoal||0,goal=mode.objectiveGoal||0,waves=!!mode.flagWaves;
@@ -1017,6 +1020,7 @@ async function boot(){
    renderer.loadDirectionalSheets(game),
    renderer.loadDragonArt('assets/dragon/dragonspire.webp','assets/dragon/dragon-icon.webp','assets/dragon/fire-breath.webp'),
    renderer.loadStructures('assets/structures-atlas.png'),
+   renderer.loadCityArt('assets/world/cities.webp'),
    renderer.loadTerrain('assets/ground-textures.png','assets/terrain-props.png'),
    renderer.loadCampaignArt('assets/campaign-structures.png'),
    renderer.loadHouseArt(HOUSE_ART_SOURCES).then(()=>paintHousePreview()),

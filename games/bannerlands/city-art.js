@@ -381,7 +381,24 @@ function sprite(c,type,s,open,r){
 }
 export class CityAtlas{
   constructor(){this.cells=new Map();}
+  // The atlas shares one decoded texture across the map. Keep the small
+  // procedural cells for ornaments and as a fallback on missing artwork.
+  install(image,sheet){
+    if(image.width!==sheet.width||image.height!==sheet.height)return false;
+    this.frames=new Map();
+    for(const [key,[left,top,width,height,ax,ay]] of Object.entries(sheet.frames)){
+      const wall=/_wall$|palisade$|barricade$|gatehouse(_open)?$/.test(key);
+      const water=/_moat$|_drawbridge(_open)?$/.test(key);
+      this.frames.set(key,{image,left,top,width,height,ax,ay,wall,water});
+    }
+    return true;
+  }
+  frame(team,type,open=false){
+    return this.frames?.get(team.sigil+'_'+type+(open?'_open':''));
+  }
   get(team,type,open=false){
+    const frame=this.frame(team,type,open);
+    if(frame)return frame;
     const key=team.sigil+'|'+team.color+'|'+type+'|'+Number(open);
     if(this.cells.has(key))return this.cells.get(key);
     const cell=document.createElement('canvas'),large=type in deckHeights;
