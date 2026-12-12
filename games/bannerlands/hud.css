@@ -1096,3 +1096,19 @@ body:is(.placing,.forming,.drawer-open) #siegeOrders,
 @media (pointer:coarse) and (max-height:500px) and (orientation:landscape) and (max-width:590px) {
  #siegeOrders:not([hidden]) {max-height:calc(100dvh - var(--hud-top) - var(--hud-bottom) - 166px);}
 }
+
+/* Formation silhouettes show the front at the top of each button. */
+#formShapes {display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:6px 0}
+#formShapes button {display:grid;justify-items:center;gap:3px;padding:5px 1px;border-radius:6px;font-size:12px;color:var(--hud-ink)}
+#formShapes svg {width:36px;height:24px;fill:currentColor}
+#formShapes button[aria-pressed=true] {color:#ffdf99;border-color:#e3c895;background:#70562e70}
+#formDetails summary {cursor:pointer;padding:8px 2px;color:var(--hud-muted)}
+#formationSheet {max-height:calc(100dvh - 165px);overflow:auto;overscroll-behavior:contain}
+#formationSheet .form-width {display:grid;grid-template-columns:auto 1fr;align-items:center}
+.form-width output {text-align:right}
+.form-width input {grid-column:1/-1}
+#formPreviewStatus {line-height:1.45}
+@media (max-height:540px){
+ #formationSheet {bottom:calc(var(--hud-bottom, 8px) + 50px);max-height:calc(100dvh - 84px)}
+ #formationSheet #formShapes button {min-height:42px}
+}

@@ -172,6 +172,13 @@ test('rally, hero standard, formation and alliance actions share validation',()=
   const hero=game.heroFor(1),home=game.teams[1].home,building=game.buildings.find(value=>value.team===1);
   assert.equal(command(1,'setRally',[hero.x,hero.y,0,[building.id]]).ok,true);assert.deepEqual(building.rally,{x:hero.x,y:hero.y});
   assert.equal(command(1,'clearRally',[0,[building.id]]).ok,true);assert.equal(building.rally,null);
+  for(const preset of ['column','dense']){
+    const options={x:hero.x,y:hero.y,preset,angle:.2,ranks:32,width:0,lockFacing:true};
+    assert.equal(command(1,'placeFormation',[[hero.id],options]).ok,true);
+    const order=hero.order;
+    for(const ranks of [0,1.3,33])assert.equal(command(1,'placeFormation',[[hero.id],{...options,ranks}]).ok,false);
+    assert.equal(hero.order,order);
+  }
   assert.equal(command(1,'placeFormation',[[hero.id],{x:hero.x,y:hero.y,preset:'line',ranks:1,angle:0}]).ok,true);
   assert.equal(command(1,'advance',[[hero.id],'line',{ranks:1,lockFacing:true}]).ok,true);
   assert.equal(command(1,'setFacingLock',[[hero.id],false]).ok,true);assert.equal(hero.order.lockFacing,false);

@@ -10,7 +10,7 @@ import {DirectionalPalette} from './directional-palette.js';
 import {drawDragonBreath,createScorchBed,createGroundFlameFrame,drawPackedFlame} from './dragon-flame.js';
 import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
 import {queueArtwork} from './asset-loader.js';
-import {drawImpact,validImpactSheet} from './battle-effects.js';
+import {drawImpact,validImpactSheet,drawBurst,drawStrike,drawChargeWake} from './battle-effects.js';
 import {citySheets} from './city-sheets.js';
 import {BUILD_DEFS,UNIT_DEFS} from './core.js';
 import {corpseOpacity} from './aftermath.js';
@@ -1626,6 +1626,7 @@ export class Renderer{
         const beat=((phase||0)/TAU*2)%1,distance=6+beat*11;
         const ground=!this.lowDetail&&g.tileAt?.(worldX,worldY);
         const wet=ground&&(ground.terrain==='water'||ground.feature==='ford'||ground.feature==='bridge');
+        if(u.charging&&!this.lowDetail)drawChargeWake(c,p,dx,dy,beat,wet);
         const dust=wet?'#9baba1':ground?.terrain==='forest'?'#a39475':'#c9b993';
         c.save();c.globalAlpha=(1-beat)*.48*clamp(u.momentum??.7,0,1);
         ellipse(c,p.x-dx*distance,p.y-dy*distance-beat*3,2.5+beat*4,1.3+beat*1.7,dust);c.restore();
@@ -1717,12 +1718,10 @@ export class Renderer{
       if((u.specialGuardUntil||0)>g.time){c.beginPath();c.ellipse(p.x,p.y,10,4.4,0,0,TAU);c.strokeStyle='#b6dbe5';c.lineWidth=1;c.stroke();}
       if((u.berserkUntil||0)>g.time||u.type==='freefolk_berserker'&&u.hp<u.maxHp*.4){line(c,p.x-7,p.y-9,p.x-5,p.y-18,'#ef9a69',1.2);line(c,p.x+6,p.y-8,p.x+8,p.y-17,'#ef9a69',1.2);}
     }
-    if(!this.lowDetail&&!levyKit(u)&&(this.meleeArcs??0)<36&&u.attackAnim>.64&&!dragon&&!definition?.ranged&&unitClass!=='archer'&&unitClass!=='siege'){
+    if(!this.lowDetail&&zoom>.38&&(this.meleeArcs??0)<36&&u.attackAnim>.48&&!dragon&&!definition?.ranged&&unitClass!=='archer'&&unitClass!=='siege'){
       this.meleeArcs=(this.meleeArcs??0)+1;
       const front=attackFacing(u,g,direction),axis=iso(front.x,front.y);
-      const angle=Math.atan2(axis.y,axis.x),sweep=(1-u.attackAnim)*2,opacity=c.globalAlpha;
-      c.beginPath();c.ellipse(p.x,p.y-(unitClass==='cavalry'?28:16),15,7,0,angle-1.1+sweep,angle+.22+sweep);
-      c.globalAlpha=opacity*u.attackAnim*.7;c.strokeStyle='#f8e29c';c.lineWidth=1.4;c.stroke();c.globalAlpha=opacity;
+      drawStrike(c,p,axis,u,definition,mounted);
     }
     const showHealth=selected?(dragon||!markers||u.hp<u.maxHp):u.hp<u.maxHp*.7;
     if(u.type!=='hero'&&showHealth&&zoom>(dragon?.26:.57)){
@@ -1771,7 +1770,7 @@ export class Renderer{
     c.restore();
   }
   projectiles(c,g,bounds){
-    const art=this.flightArt;
+    const art=this.flightArt;let glints=0;
     for(const b of g.projectiles||[]){
       const p=iso(b.x,b.y);
       if(bounds&&(p.x<bounds.left-36||p.x>bounds.right+36||p.y<bounds.top-36||p.y>bounds.bottom+145))continue;
@@ -1789,6 +1788,11 @@ export class Renderer{
         c.globalAlpha=alpha;
       }
       c.save();c.translate(p.x,p.y-height);c.rotate(angle);
+      if(!this.lowDetail&&glints<40&&(kind==='arrow'||kind==='bolt'||kind==='firepot')){
+        glints++;
+        c.fillStyle=kind==='firepot'?'#ffaf4c99':kind==='bolt'?'#c1e4ff80':'#fff2c568';
+        c.beginPath();c.moveTo(-5,-.85);c.lineTo(kind==='firepot'?-27:-19,0);c.lineTo(-5,.85);c.fill();
+      }
       if(flight){
         c.drawImage(flight.image,flight.x,flight.y,flight.width,flight.height);
       }else if(kind==='arrow'||kind==='bolt'){
@@ -1891,9 +1895,16 @@ export class Renderer{
     c.globalAlpha=alpha;
   }
   effects(c,g,lowDetail=false,bounds,effects=visibleCombatEffects(g,bounds,lowDetail)){
+    let bursts=0;
     for(const {f,p} of effects){
       if(f.type==='timberFall'){drawTimberFall(c,p,f);continue;}
-      if(this.impactAtlas&&drawImpact(c,this.impactAtlas,f,p,isSiegeEarthImpact(f)?g.tileAt?.(f.x,f.y):null))continue;
+      const tile=isSiegeEarthImpact(f)?g.tileAt?.(f.x,f.y):null;
+      const painted=this.impactAtlas&&drawImpact(c,this.impactAtlas,f,p,tile);
+      if(bursts<(lowDetail?6:16)&&(f.type==='explosion'&&f.strength>=1||f.type==='chargeImpact'||f.type==='braceImpact'||
+         !lowDetail&&(f.type==='blockImpact'||f.type==='hammerImpact'))){
+        drawBurst(c,f,p,tile,lowDetail);bursts++;
+      }
+      if(painted)continue;
       if(isSiegeEarthImpact(f)){
         drawSiegeEarthImpact(c,f,p,g.tileAt?.(f.x,f.y),lowDetail,false);
         continue;

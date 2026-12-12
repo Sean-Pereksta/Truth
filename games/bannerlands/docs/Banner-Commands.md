@@ -11,6 +11,14 @@ Select soldiers by tapping them, dragging a box with the mouse, or holding and d
 
 The original Orders drawer, keyboard actions and manual formation tools are still available. Form or Z opens the placement sheet. A manual W advance keeps its original halt-on-contact behavior. Hold a field command to save a named local preset or assign a single-letter shortcut. Clear that shortcut to restore the original action. A locked heading uses world coordinates, with zero degrees along increasing X.
 
+## Quick formations
+
+Select at least two soldiers. On a touchscreen, double-tap open ground and flick on the second touch. The first tap sets the center. Drag toward the direction the soldiers should face, then lift to commit. Slide back to the start of the flick before lifting to cancel. Pinching cancels the gesture too. A single ground tap still moves the selection after a brief wait for the second tap.
+
+The first flick uses **Column**. Open **Form** or press **Z** to pick Line, Block, Column or Wedge. Tap the ground to position the formation. Confirm to reuse that shape on later flicks. The numbers show soldiers across and ranks deep. With 100 soldiers, an automatic block is 10 across by 10 deep, while a column is 8 across by 13 deep with a centered final row of four. A flick can adjust automatic columns and blocks to avoid obstacles while keeping the center and facing fixed. Red crosses mark blocked positions.
+
+Open **More shapes & fine tuning** for Pike Block, Shield Wall, Loose, rotation, facing lock and up to 32 ranks. A manual width overrides automatic sizing. Tap a shape again to restore automatic sizing. Advance uses your selected shape for troops outside companies. A company's saved tactics still apply to banner orders.
+
 ## Permanent companies
 
 1. Select troops, open **Companies** and choose **Create company**.

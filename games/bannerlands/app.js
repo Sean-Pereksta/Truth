@@ -11,7 +11,8 @@ import {LAND_MAPS,isPassableTile,tileTravelCost} from './lands.js';
 import {regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked} from './regiments.js';
 import {createBattleHud} from './hud.js';
 import {createFortPanel} from './fortification-ui.js';
-import {FORMATION_PRESETS,formationSettings,formationPreview,formationRole,placeFormation,formationStatus,drawFormationGround} from './formation-placement.js';
+import {MAX_RANKS} from './company-geometry.js';
+import {FORMATION_PRESETS,fitQuickFormation,formationPreview,formationRole,placeFormation,formationStatus,drawFormationGround} from './formation-placement.js';
 import {HERO_PROFILES,heroProfile} from './heroes.js';
 import {setupMultiplayer} from './multiplayer/menu.js';
 import {lastArtworkFailure,queueArtwork} from './asset-loader.js';
@@ -255,7 +256,7 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.datas
 $('recruitList').addEventListener('click',e=>{const b=e.target.closest('[data-recruit]');if(!b||b.disabled||!started||menuOpen)return;const r=game.recruit(b.dataset.recruit);toast(r.message,!r.ok);if(r.ok)tone(360);updateHud();});
 $('buildList').addEventListener('click',e=>{const b=e.target.closest('[data-build]');if(!b||b.disabled||!started||menuOpen)return;cancelBuild();ui.buildMode=b.dataset.build;$('buildBanner').firstChild.textContent=`Place ${BUILD_DEFS[ui.buildMode].label} on your land `;$('repeatBuild').checked=false;$('repeatBuildLabel').hidden=false;battleHud.close();$('buildBanner').hidden=false;document.body.classList.add('placing');toast(`Place ${BUILD_DEFS[ui.buildMode].label.toLowerCase()} on your land.`);});
 $('upgradeList').addEventListener('click',e=>{const b=e.target.closest('[data-upgrade]');if(!b||b.disabled||!started||menuOpen)return;const r=game.upgrade(b.dataset.upgrade);toast(r.message,!r.ok);if(r.ok)tone(480);updateHud();});
-function cancelBuild(){ui.bannerTarget=null;ui.buildMode=null;ui.standardMode=null;ui.standardPreview=null;fortPanel.cancel();ui.formStandard=null;ui.rallyMode=false;ui.teamOrderMode=null;ui.advanceMode=false;ui.advancePreview=null;ui.facingMode=false;ui.facingPreview=null;ui.formMode=false;ui.formPreview=null;ui.faceInPlace=false;$('formationSheet').hidden=true;$('buildBanner').hidden=true;$('buildBanner').firstChild.textContent='Choose a clear tile in your territory ';document.body.classList.remove('placing','forming');$('repeatBuildLabel').hidden=true;}
+function cancelBuild(){cancelFlick();ui.bannerTarget=null;ui.buildMode=null;ui.standardMode=null;ui.standardPreview=null;fortPanel.cancel();ui.formStandard=null;ui.rallyMode=false;ui.teamOrderMode=null;ui.advanceMode=false;ui.advancePreview=null;ui.facingMode=false;ui.facingPreview=null;ui.formMode=false;ui.formPreview=null;ui.faceInPlace=false;$('formationSheet').hidden=true;$('buildBanner').hidden=true;$('buildBanner').firstChild.textContent='Choose a clear tile in your territory ';document.body.classList.remove('placing','forming');$('repeatBuildLabel').hidden=true;}
 $('cancelBuild').onclick=()=>{cancelBuild();updateHud();};
 function beginTeamOrder(kind){
  if(!started||menuOpen||game.winner!==null||!game.teams[game.playerTeam??0].alive)return;
@@ -272,7 +273,7 @@ $('objectiveList').addEventListener('click',e=>{const button=e.target.closest('[
 $('castleList').addEventListener('click',e=>{const button=e.target.closest('[data-castle]');if(!button)return;const site=(game.castles||[]).find(o=>String(o.id)===button.dataset.castle);if(site){focusPoint(site.x,site.y,Math.max(view.zoom,.9));battleHud.close();}});
 function setMode(mode){orderMode=mode;document.querySelectorAll('[data-order]').forEach(b=>b.classList.toggle('active',b.dataset.order===mode));}
 document.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{setMode(b.dataset.order);battleHud.close();toast(orderMode==='attack'?'Conquer: fight and capture along your route.':'Move: march directly to your destination.');});
-document.querySelectorAll('[data-formation]').forEach(b=>b.onclick=()=>{ui.formation=b.dataset.formation;ui.formationOptions={...(ui.formationOptions||{}),width:null,ranks:b.dataset.formation==='pike'?4:2};document.querySelectorAll('[data-formation]').forEach(z=>z.classList.toggle('active',z===b));if(ui.selected.size)toast(`${FORMATION_PRESETS[b.dataset.formation]||b.dataset.formation} on your next order.`);});
+document.querySelectorAll('[data-formation]').forEach(b=>b.onclick=()=>{chooseShape(b.dataset.formation);ui.flickShape={preset:ui.formation,...ui.formationOptions};document.querySelectorAll('[data-formation]').forEach(z=>z.classList.toggle('active',z===b));if(ui.selected.size)toast(`${FORMATION_PRESETS[b.dataset.formation]||b.dataset.formation} on your next order.`);});
 function filterTroops(kind){
  if(!started||menuOpen||game.winner!==null)return;
  const next=troopFilter.apply(kind,ui.selected,isLivingSelectedUnit,id=>game.unitClass(game.byId.get(id)));
@@ -290,7 +291,7 @@ function selectTroopType(type,add=false){troopFilter.reset();
 function commandGroup(number,assign=false,add=false){
  const key=String(number);if(!/^[1-9]$/.test(key))return;
  if(assign){const ids=add?new Set(groups.get(key)||[]):new Set();for(const u of selected())ids.add(u.id);const living=[...ids].filter(id=>{const u=game.byId.get(id);return u?.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type];});groups.settings??=new Map();if(living.length){groups.set(key,living);groups.settings.set(key,{preset:ui.formation,...ui.formationOptions});}else{groups.delete(key);groups.settings.delete(key);}toast(living.length?`Group ${key} saved · ${living.length} soldiers.`:`Group ${key} cleared.`);}
- else{const ids=groups.get(key);if(!ids?.length){toast(`Select troops, then Ctrl+${key} to save this group.`);return;}troopFilter.reset();cancelBuild();clearBuildingSelection();if(!add)ui.selected.clear();for(const id of ids){const u=game.byId.get(id);if(u?.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type])ui.selected.add(id);}const settings=groups.settings?.get(key);if(settings){const {preset,...preferences}=settings;ui.formation=preset;ui.formationOptions=preferences;}allSelected=false;}
+ else{const ids=groups.get(key);if(!ids?.length){toast(`Select troops, then Ctrl+${key} to save this group.`);return;}troopFilter.reset();cancelBuild();clearBuildingSelection();if(!add)ui.selected.clear();for(const id of ids){const u=game.byId.get(id);if(u?.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type])ui.selected.add(id);}const settings=groups.settings?.get(key);if(settings){const {preset,...preferences}=settings;ui.formation=preset;ui.formationOptions=preferences;ui.flickShape={...settings};}allSelected=false;}
  updateHud();
 }
 function beginFacing(){
@@ -298,25 +299,46 @@ function beginFacing(){
  if(!selected().length)return toast('Select soldiers before setting a facing.');clearBuildingSelection();ui.facingMode=true;
  battleHud.close();$('buildBanner').firstChild.textContent='Drag from the destination toward the direction to face ';document.body.classList.add('placing');$('buildBanner').hidden=false;canvas.focus();updateHud();
 }
+function chooseShape(preset){
+ ui.formation=preset;
+ ui.formationOptions={lockFacing:!!ui.formationOptions.lockFacing};
+ refreshFormationPreview();
+}
+for(let i=1;i<=MAX_RANKS;i++)$('formRanks').add(new Option(i,i));
+for(const [key,rows] of Object.entries({line:[8,8],dense:[5,5,5,5],column:[3,3,3,3,3,3],wedge:[1,3,5,7]})){
+ const button=document.createElement('button');
+ button.dataset.shape=key;
+ const dots=rows.map((n,r)=>Array.from({length:n},(_,i)=>
+  `<rect x="${16.5+(i-(n-1)/2)*4}" y="${10.5+(r-(rows.length-1)/2)*4}" width="3" height="3" rx=".7"/>`).join('')).join('');
+ button.innerHTML=`<svg viewBox="0 0 36 24" aria-hidden="true">${dots}</svg>${FORMATION_PRESETS[key]}`;
+ button.onclick=()=>chooseShape(key);
+ $('formShapes').append(button);
+}
 function refreshFormationPreview(){
  if(!ui.formMode||!ui.formPreview)return;
  const troops=selected().filter(u=>!trebuchetOrderLocked(u)&&(!ui.formStandard||u.type!=='hero')).sort((a,b)=>formationRole(game,a,UNIT_DEFS)-formationRole(game,b,UNIT_DEFS)||a.id-b.id);
- ui.formPreview=formationPreview(game,troops,{...ui.formationOptions,...ui.formPreview,preset:ui.formation,...ui.formationOptions,standardAnchor:ui.formStandard},UNIT_DEFS);
- const settings=ui.formPreview;$('formPreset').value=settings.preset;$('formRanks').value=settings.ranks;$('formWidth').min=Math.ceil(troops.length/4);$('formWidth').max=Math.max(1,troops.length);$('formWidth').value=settings.columns;$('formWidthValue').textContent=`${settings.columns} wide · ${settings.ranks} ranks`;$('formLockFacing').checked=ui.formationOptions.lockFacing;
- $('formPreviewStatus').textContent=settings.blocked?`${settings.blocked} blocked or unreachable slots`:`${troops.length} slots · ${ui.formStandard?'standard lane kept clear':'drag the square handles to resize'}`;
+ const {x,y,angle}=ui.formPreview;
+ ui.formPreview=formationPreview(game,troops,{x,y,angle,preset:ui.formation,...ui.formationOptions,standardAnchor:ui.formStandard},UNIT_DEFS);
+ for(const b of document.querySelectorAll('[data-shape]'))b.setAttribute('aria-pressed',String(b.dataset.shape===ui.formation));
+ const settings=ui.formPreview;$('formPreset').value=settings.preset;$('formRanks').value=Number.isFinite(ui.formationOptions.width)?settings.ranks:ui.formationOptions.ranks||'';$('formWidth').min=Math.max(1,Math.ceil(troops.length/MAX_RANKS));$('formWidth').max=Math.max(1,troops.length);$('formWidth').value=settings.columns;$('formWidthValue').textContent=`${settings.columns} wide · ${settings.ranks} ranks`;$('formLockFacing').checked=ui.formationOptions.lockFacing;
+ $('formPreviewStatus').textContent=settings.blocked?`${settings.blocked} blocked or unreachable slots`:`${settings.columns} wide × ${settings.ranks} deep · ${ui.formStandard?'Standard lane clear':FORMATION_PRESETS[settings.preset]}`;
 }
 function beginForm(faceInPlace=false){
  if(!started||menuOpen)return;const troops=selected().filter(u=>!trebuchetOrderLocked(u));if(!troops.length)return toast('Select mobile soldiers before forming up.');
  cancelBuild();clearBuildingSelection();battleHud.close();const center=troops.reduce((p,u)=>({x:p.x+u.x/troops.length,y:p.y+u.y/troops.length}),{x:0,y:0});
  const fx=troops.reduce((n,u)=>n+(u.order?.facingX??u.facingX??1),0),fy=troops.reduce((n,u)=>n+(u.order?.facingY??u.facingY??0),0);
  ui.formMode=true;ui.faceInPlace=faceInPlace;ui.formPreview={...center,angle:Math.atan2(fy,fx)};ui.formationOptions??={ranks:2,width:null,lockFacing:false};
+ $('formDetails').open=view.w>820&&view.h>600;
  $('formationSheet').hidden=false;$('formationSheetTitle').textContent=faceInPlace?'Face in place':'Form up';document.body.classList.add('forming');refreshFormationPreview();canvas.focus();updateHud();
 }
 function confirmFormation(){
  if(!ui.formMode||!ui.formPreview)return;
  const participants=selected().filter(u=>!trebuchetOrderLocked(u)&&(!ui.formStandard||u.type!=='hero')).map(u=>u.id);
- const result=(game.remote?(_game,ids,options)=>game.placeFormation(ids,options):placeFormation)(game,participants,{...ui.formPreview,...ui.formationOptions,preset:ui.formation,faceInPlace:ui.faceInPlace,standardAnchor:ui.formStandard},UNIT_DEFS);toast(result.message,!result.ok);
- if(result.ok){ui.formationOptions={ranks:result.formation.ranks,width:result.formation.width,lockFacing:result.formation.lockFacing};ui.orderMarker={x:result.formation.x,y:result.formation.y,time:game.time,pending:!!game.remote,seq:game.lastPendingCommand,mode:'move'};cancelBuild();tone(330);}updateHud();
+ const {x,y,angle,ranks,width,lockFacing}=ui.formPreview;
+ const options={x,y,angle,ranks,width,lockFacing,preset:ui.formation,faceInPlace:ui.faceInPlace,standardAnchor:ui.formStandard};
+ const result=game.remote?game.placeFormation(participants,options):placeFormation(game,participants,options,UNIT_DEFS);
+ toast(result.message,!result.ok);
+ if(result.ok){ui.flickShape={preset:ui.formation,...ui.formationOptions};ui.orderMarker={x:result.formation.x,y:result.formation.y,time:game.time,pending:!!game.remote,seq:game.lastPendingCommand,mode:'move'};cancelBuild();tone(330);}updateHud();
 }
 function formPointer(point,initial=false){
  const preview=ui.formPreview;if(!preview)return;
@@ -333,8 +355,8 @@ function formPointer(point,initial=false){
  refreshFormationPreview();
 }
 $('formUpButton').onclick=()=>beginForm();$('faceInPlaceButton').onclick=()=>beginForm(true);$('formConfirmButton').onclick=confirmFormation;$('formCancelButton').onclick=()=>{cancelBuild();updateHud();};
-$('formPreset').onchange=e=>{ui.formation=e.target.value;ui.formationOptions.width=null;ui.formationOptions.ranks=ui.formation==='pike'?4:2;refreshFormationPreview();};
-$('formRanks').onchange=e=>{ui.formationOptions.ranks=+e.target.value;ui.formationOptions.width=null;refreshFormationPreview();};
+$('formPreset').onchange=e=>chooseShape(e.target.value);
+$('formRanks').onchange=e=>{ui.formationOptions.ranks=+e.target.value||undefined;ui.formationOptions.width=null;refreshFormationPreview();};
 $('formWidth').oninput=e=>{ui.formationOptions.width=(+e.target.value-1)*ui.formPreview.spacing;refreshFormationPreview();};
 $('formLockFacing').onchange=e=>{ui.formationOptions.lockFacing=e.target.checked;refreshFormationPreview();};
 $('lockFacingButton').onclick=()=>{ui.formationOptions.lockFacing=!ui.formationOptions.lockFacing;game.setFacingLock([...ui.selected],ui.formationOptions.lockFacing);updateHud();};
@@ -491,7 +513,8 @@ function placeAdvance(x,y){
  if(!ui.advanceMode||!started||menuOpen||game.winner!==null||!game.teams[game.playerTeam??0].alive)return;
  const troops=selected();if(!troops.length){cancelBuild();updateHud();return;}
  if(!isPassableTile(game.tileAt(x,y)))return toast('Choose reachable ground, a bridge, a ford or a pass.',true);
- const result=game.advance(troops.map(u=>u.id),ui.formation,ui.formationOptions,{x,y});
+ const options=Object.fromEntries(Object.entries(ui.formationOptions).filter(([,value])=>value!=null));
+ const result=game.advance(troops.map(u=>u.id),ui.formation,options,{x,y});
  toast(result.message,!result.ok);
  if(result.ok){ui.orderMarker={x,y,time:game.time,pending:!!game.remote,seq:game.lastPendingCommand,mode:'advance'};cancelBuild();tone(290,'advance');}
  updateHud();
@@ -631,19 +654,72 @@ function mousePan(){
 // Arm edge scrolling only after actual mouse input. A synthetic pointerenter at (0, 0) can pan a touch viewport off the map.
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('wheel',e=>{e.preventDefault();const p=pointerPos(e);zoomAt(Math.exp(-e.deltaY*.0013),p.x,p.y);},{passive:false});
+// Defer only multi-soldier ground taps. Never send a speculative move to
+// the simulation or server while the second touch can still change the order.
+function cancelFlick(){
+ if(ui.groundTap){clearTimeout(ui.groundTap.timer);ui.groundTap=null;}
+ if(gesture?.flick)gesture=null;
+ ui.flickPreview=null;
+}
+function queueGroundTap(p,anchor){
+ const tap={p,anchor,game,ids:[...ui.selected],time:performance.now()};
+ ui.groundTap=tap;
+ tap.timer=setTimeout(()=>{
+  if(ui.groundTap!==tap)return;
+  ui.groundTap=null;
+  if(!menuOpen&&started&&game.winner===null&&sameSelection(tap))issue(anchor.x,anchor.y,'move');
+ },285);
+}
+function sameSelection(tap){
+ return game===tap.game&&tap.ids.length===ui.selected.size&&tap.ids.every(id=>ui.selected.has(id));
+}
+function flickFootprint(z,p){
+ if(Math.hypot(p.x-z.x0,p.y-z.y0)<18)return null;
+ z.aimed=true;
+ const w=screenToWorld(p.x,p.y,view),angle=Math.atan2(w.y-z.anchor.y,w.x-z.anchor.x);
+ const troops=selected().filter(u=>!trebuchetOrderLocked(u)).sort((a,b)=>formationRole(game,a,UNIT_DEFS)-formationRole(game,b,UNIT_DEFS)||a.id-b.id);
+ return fitQuickFormation(game,troops,{...z.flick.anchor,...(ui.flickShape||{preset:'column'}),angle,lockFacing:true},UNIT_DEFS);
+}
+function finishFlick(z,p){
+ if(!sameSelection(z.flick)||game.winner!==null)return;
+ const preview=flickFootprint(z,p);
+ if(!preview){
+  if(!z.aimed)issue(z.flick.anchor.x,z.flick.anchor.y,'move');
+  return;
+ }
+ const {x,y,angle,preset,ranks,width,lockFacing}=preview;
+ const options={x,y,angle,preset,ranks,width,lockFacing};
+ const result=game.remote?game.placeFormation(z.flick.ids,options):placeFormation(game,z.flick.ids,options,UNIT_DEFS);
+ if(!result.ok){toast(result.message,true);return;}
+ if(preview.blocked)toast(`${preview.blocked} blocked slots · troops will seek open ground.`);
+  ui.flickShape??={preset:'column'};
+ const {preset:shape,...dimensions}=ui.flickShape;
+ ui.formation=shape;ui.formationOptions={...dimensions,lockFacing:true};
+ ui.orderMarker={x,y,time:game.time,pending:!!game.remote,seq:game.lastPendingCommand,mode:'move'};
+ tone(330);updateHud();
+}
+document.addEventListener('pointerdown',e=>{if(e.target!==canvas)cancelFlick();},true);
+window.addEventListener('keydown',cancelFlick,true);
 canvas.addEventListener('pointerdown',e=>{
  rememberMouse(e);if(menuOpen||!started)return;e.preventDefault();initAudio();canvas.focus();canvas.setPointerCapture(e.pointerId);const p=pointerPos(e);pointers.set(e.pointerId,p);
+ const tap=ui.groundTap;
+ cancelFlick();
+ if(pointers.size>2)return;
  if(pointers.size===2){const [a,b]=[...pointers.values()];pinch={dist:Math.hypot(a.x-b.x,a.y-b.y),zoom:view.zoom,anchor:screenToWorld((a.x+b.x)/2,(a.y+b.y)/2,view)};gesture=null;ui.drag=null;ui.facingPreview=null;return;}
  const dismissOnly=battleHud.isOpen||!$('mobileOptionsMenu').hidden;battleHud.close();$('mobileOptionsMenu').hidden=true;$('mobileOptions').setAttribute('aria-expanded','false');
  if(ui.formMode&&e.button!==1){gesture={id:e.pointerId,button:e.button,x0:p.x,y0:p.y,x:p.x,y:p.y,form:true,moved:false};if(e.button!==2)formPointer(p,true);return;}
  const touch=e.pointerType==='touch',advance=ui.advanceMode,facing=!advance&&(e.button===2||touch&&ui.facingMode);
  gesture={id:e.pointerId,button:e.button,x0:p.x,y0:p.y,x:p.x,y:p.y,anchor:screenToWorld(p.x,p.y,view),advance,facing,camX:view.x,camY:view.y,shift:e.shiftKey,moved:false,touch,downAt:performance.now(),pan:touch&&!facing,dismissOnly};
+ if(tap&&touch&&!advance&&!facing&&!dismissOnly&&sameSelection(tap)&&performance.now()-tap.time<=285&&Math.hypot(p.x-tap.p.x,p.y-tap.p.y)<34){
+  gesture.flick=tap;gesture.pan=false;
+ }
  ui.hover=screenToWorld(p.x,p.y,view);
 });
 canvas.addEventListener('pointermove',e=>{
  rememberMouse(e);const p=pointerPos(e);ui.hover=screenToWorld(p.x,p.y,view);if(pointers.has(e.pointerId))pointers.set(e.pointerId,p);
  if(pinch&&pointers.size>=2){const[a,b]=[...pointers.values()],sx=(a.x+b.x)/2,sy=(a.y+b.y)/2;view.zoom=clamp(pinch.zoom*Math.hypot(a.x-b.x,a.y-b.y)/Math.max(10,pinch.dist),minZoom(),2.6);const q=iso(pinch.anchor);view.x=q.x-(sx-view.w/2)/view.zoom;view.y=q.y-(sy-view.h/2)/view.zoom;boundCamera();return;}
  if(!gesture||gesture.id!==e.pointerId)return;gesture.x=p.x;gesture.y=p.y;if(Math.hypot(p.x-gesture.x0,p.y-gesture.y0)>6){if(!gesture.moved&&gesture.touch&&!gesture.facing&&!gesture.advance&&!ui.buildMode&&!ui.rallyMode&&!ui.teamOrderMode&&!ui.standardMode&&!gesture.dismissOnly&&performance.now()-gesture.downAt>=350)gesture.pan=false;gesture.moved=true;}
+ if(gesture.flick){ui.flickPreview=flickFootprint(gesture,p);return;}
  if(gesture.form){if(gesture.button!==2)formPointer(p);return;}
  if(gesture.facing){if(gesture.moved){const end=screenToWorld(p.x,p.y,view),dx=end.x-gesture.anchor.x,dy=end.y-gesture.anchor.y,length=Math.hypot(dx,dy);if(length>.001)ui.facingPreview={...gesture.anchor,faceX:dx/length,faceY:dy/length,formation:ui.formation,count:selected().length};}}
  else if(gesture.button===1||gesture.pan){if(gesture.moved){view.x=gesture.camX-(p.x-gesture.x0)/view.zoom;view.y=gesture.camY-(p.y-gesture.y0)/view.zoom;boundCamera();}}else if(gesture.moved&&!gesture.advance){ui.drag={x0:gesture.x0,y0:gesture.y0,x1:p.x,y1:p.y};}
@@ -689,7 +765,8 @@ function unitAt(point,enemy=false,dragonOnly=false,reach=22,center=9){
 }
 function finishPointer(e,cancel=false){
  pointers.delete(e.pointerId);if(pinch){if(pointers.size<2)pinch=null;gesture=null;ui.drag=null;ui.facingPreview=null;return;}
- if(!gesture||gesture.id!==e.pointerId)return;const z=gesture;gesture=null;ui.drag=null;ui.facingPreview=null;if(cancel||menuOpen||!started)return;const p=pointerPos(e),w=screenToWorld(p.x,p.y,view);
+ if(!gesture||gesture.id!==e.pointerId)return;const z=gesture;gesture=null;ui.drag=null;ui.facingPreview=null;ui.flickPreview=null;if(cancel||menuOpen||!started)return;const p=pointerPos(e),w=screenToWorld(p.x,p.y,view);
+ if(z.flick){finishFlick(z,p);return;}
  if(z.advance&&ui.bannerTarget){
   if(z.button===2){cancelBuild();updateHud();}
   else if(z.button===0&&!z.moved)bannerBar.place(w,ui.bannerTarget==='charge'?(unitAt(p,true)||buildingAt(p,true)):null);
@@ -709,7 +786,7 @@ function finishPointer(e,cancel=false){
  if(z.moved){troopFilter.reset();cancelBuild();clearBuildingSelection();if(!z.shift)ui.selected.clear();const x0=Math.min(z.x0,p.x),x1=Math.max(z.x0,p.x),y0=Math.min(z.y0,p.y),y1=Math.max(z.y0,p.y);for(const u of game.units){if(u.team!==(game.playerTeam??0)||u.hp<=0)continue;const s=unitScreenFoot(u);if(s.x>=x0&&s.x<=x1&&s.y>=y0&&s.y<=y1)ui.selected.add(u.id);}allSelected=false;tone(420);updateHud();return;}
  const closest=unitAt(p),building=buildingAt(p);if(building&&!(closest?.type==='dragon'&&closest.x+closest.y>=building.x+building.y)){troopFilter.reset();ui.selected.clear();allSelected=false;allBuildingsSelected=false;if(!z.shift)ui.selectedBuildings.clear();if(z.shift&&ui.selectedBuildings.has(building.id))ui.selectedBuildings.delete(building.id);else ui.selectedBuildings.add(building.id);tone(430);updateHud();return;}
  if(closest){troopFilter.reset();clearBuildingSelection();if(!z.shift)ui.selected.clear();if(z.shift&&ui.selected.has(closest.id))ui.selected.delete(closest.id);else ui.selected.add(closest.id);if(z.touch){const previous=ui.lastTouchTap,now=performance.now();if(previous&&previous.type===closest.type&&now-previous.time<450&&Math.hypot(p.x-previous.x,p.y-previous.y)<35){ui.selected=new Set(game.units.filter(u=>u.team===(game.playerTeam??0)&&u.hp>0&&u.type===closest.type).map(u=>u.id));ui.lastTouchTap=null;}else ui.lastTouchTap={type:closest.type,time:now,x:p.x,y:p.y};}allSelected=false;tone(430);updateHud();}
- else if(ui.selected.size){const enemy=z.touch&&(unitAt(p,true)||buildingAt(p,true));if(enemy)issueTarget(enemy);else issue(w.x,w.y,z.touch?'move':orderMode);}
+ else if(ui.selected.size){const enemy=z.touch&&(unitAt(p,true)||buildingAt(p,true));if(enemy)issueTarget(enemy);else if(z.touch&&!z.facing&&ui.selected.size>1)queueGroundTap(p,w);else issue(w.x,w.y,z.touch?'move':orderMode);}
  else{clearBuildingSelection();updateHud();const t=game.tileAt(w.x,w.y);if(t)toast(terrainDescription(t)+(knownOwner(t)>=0?' · '+game.teams[knownOwner(t)].name:''));}
 }
 canvas.addEventListener('pointerup',e=>finishPointer(e));canvas.addEventListener('pointercancel',e=>{edgeMouse=null;finishPointer(e,true);});canvas.addEventListener('pointerleave',()=>{edgeMouse=null;ui.hover=null;});
@@ -738,8 +815,8 @@ window.addEventListener('keydown',e=>{
  if(k===' '||k==='p')togglePause();else if(k==='w'){e.preventDefault();advanceAttack();}else if(k==='a'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();attackNearest();}else if(k==='t'){e.preventDefault();expandNearby();}else if(k==='n'){e.preventDefault();patrolBorder();}else if(k==='e'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();useHousePower();}else if(k==='q')selectArmy();else if(k==='f')findHero();else if(k==='h')hold();else if(k==='z'){e.preventDefault();beginForm();}else if(k==='d'){e.preventDefault();if(e.shiftKey)beginForm(true);else beginFacing();}else if(k==='r'){e.preventDefault();selectAllBuildings();}else if(k==='v')retreat();else if(k==='g')toggleGrid();else if(k==='tab')fitMap();else if(k==='home')home();else if(k==='+'||k==='=')zoomAt(1.2);else if(k==='-')zoomAt(1/1.2);else if(k==='x')setMode(orderMode==='attack'?'move':'attack');
  else if(digit&&!e.shiftKey)commandGroup(digit);
 });
-window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>{edgeMouse=null;keys.clear();gesture=null;ui.drag=null;ui.facingPreview=null;pointers.clear();pinch=null;});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)edgeMouse=null;if(document.hidden&&started&&!menuOpen&&game.winner===null){game.paused=true;updatePause();}lastNow=performance.now();accumulator=0;});
+window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>{cancelFlick();edgeMouse=null;keys.clear();gesture=null;ui.drag=null;ui.facingPreview=null;pointers.clear();pinch=null;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){edgeMouse=null;cancelFlick();}if(document.hidden&&started&&!menuOpen&&game.winner===null){game.paused=true;updatePause();}lastNow=performance.now();accumulator=0;});
 
 let townHallPortraitKey='';
 let towerPortraitKey='';
@@ -958,7 +1035,7 @@ function drawBattlePresentation(){
  renderer.draw(game,view,ui);
  if(!menuOpen&&renderer.ctx)bannerBar.draw(renderer.ctx);
  if(!menuOpen&&renderer.ctx)fortPanel.draw(renderer.ctx);
- if(!menuOpen&&(ui.formPreview||game.placedFormations?.size)&&renderer.ctx){const c=renderer.ctx;c.save();c.setTransform(view.dpr,0,0,view.dpr,0,0);if(ui.formPreview)drawFormationGround(c,ui.formPreview,(x,y)=>worldToScreen(x,y,view));else{const troop=selected().find(u=>u.order?.placementId),cohort=game.placedFormations?.get(troop?.order?.placementId);if(cohort)drawFormationGround(c,cohort,(x,y)=>worldToScreen(x,y,view),{slots:false,handles:false});}c.restore();}
+ if(!menuOpen&&(ui.flickPreview||ui.formPreview||game.placedFormations?.size)&&renderer.ctx){const c=renderer.ctx;c.save();c.setTransform(view.dpr,0,0,view.dpr,0,0);if(ui.flickPreview||ui.formPreview)drawFormationGround(c,ui.flickPreview||ui.formPreview,(x,y)=>worldToScreen(x,y,view),{handles:!ui.flickPreview});else{const troop=selected().find(u=>u.order?.placementId),cohort=game.placedFormations?.get(troop?.order?.placementId);if(cohort)drawFormationGround(c,cohort,(x,y)=>worldToScreen(x,y,view),{slots:false,handles:false});}c.restore();}
 }
 function frame(now){
  const dt=Math.min(.1,(now-lastNow)/1000);lastNow=now;frameMs=frameMs*.95+Math.max(.001,dt*1000)*.05;fps=1000/frameMs;

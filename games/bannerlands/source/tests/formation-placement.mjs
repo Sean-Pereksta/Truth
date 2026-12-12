@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {Game,UNIT_DEFS} from '../../core.js';
-import {FORMATION_PRESETS,formationSettings,formationPreview,placeFormation,updatePlacedFormations,formationStatus} from '../../formation-placement.js';
+import {FORMATION_PRESETS,fitQuickFormation,formationSettings,formationPreview,placeFormation,updatePlacedFormations,formationStatus} from '../../formation-placement.js';
 
 let checks=0;const test=(name,fn)=>{fn();checks++;console.log('PASS '+name);};
 function fixture(){
@@ -14,11 +14,46 @@ function fixture(){
 const company=(g,n=24,type='winter_pikeman')=>Array.from({length:n},(_,i)=>{const u=g.addUnit(0,type,30-Math.floor(i/6)*.48,40+(i%6-2.5)*.48);u.facingX=1;u.facingY=0;return u;});
 const tick=(g,seconds)=>{for(let i=0;i<Math.ceil(seconds*60);i++)g.update(1/60);};
 
-test('Five presets and one to four ranks preserve count and derive consistent width/depth',()=>{
- assert.deepEqual(Object.keys(FORMATION_PRESETS),['line','pike','shield','wedge','loose']);
+test('Seven presets and up to 32 ranks preserve count and derive consistent width/depth',()=>{
+ assert.deepEqual(Object.keys(FORMATION_PRESETS),['line','pike','shield','wedge','loose','dense','column']);
  for(const ranks of [1,2,3,4]){const s=formationSettings(24,{ranks});assert.equal(s.ranks,ranks);assert.equal(s.columns*ranks,24);assert.equal(s.width,(s.columns-1)*s.spacing);}
- const narrow=formationSettings(25,{width:0});assert.equal(narrow.ranks,4);assert.equal(narrow.columns,7);
+ const narrow=formationSettings(25,{width:0});assert.equal(narrow.ranks,25);assert.equal(narrow.columns,1);
  const wide=formationSettings(25,{width:500});assert.equal(wide.ranks,1);assert.equal(wide.columns,25);
+});
+
+test('Columns and blocks resize automatically and preserve unique, centered files when marching',()=>{
+ for(const [count,columns,ranks] of [[1,1,1],[24,4,6],[100,8,13],[200,10,20],[512,16,32],[600,19,32]]){
+  const s=formationSettings(count,{preset:'column'});
+  assert.deepEqual([s.columns,s.ranks],[columns,ranks]);
+  assert.ok(formationSettings(count,{preset:'dense'}).columns>=columns);
+ }
+ const g=fixture(),troops=company(g,100),ids=troops.map(u=>u.id);
+ const {formation:f}=placeFormation(g,ids,{x:42,y:40,preset:'column',angle:0},UNIT_DEFS);
+ assert.equal(new Set(f.slots.map(s=>s.x+','+s.y)).size,100);
+ for(let row=0;row<f.ranks;row++){
+  const line=f.slots.filter(s=>s.rank===row);
+  assert.ok(Math.abs(line.reduce((sum,s)=>sum+s.side,0))<1e-6);
+ }
+ assert.equal(g.advance(ids,'column',{}, {x:56,y:40}).ok,true);
+ const advance=g.formationAdvances.get(troops[0].order.advanceId);
+ assert.deepEqual([advance.columns,advance.ranks],[8,13]);
+ assert.equal(g.bannerCommand(ids,'hold',{tactics:{drill:'column'}}).ok,true);
+ const held=g.placedFormations.get(troops[0].order.placementId);
+ assert.deepEqual([held.preset,held.columns,held.ranks],['column',8,13]);
+ assert.equal(g.bannerCommand(ids,'advance',{tactics:{drill:'column',files:12},point:{x:52,y:40}}).ok,true);
+ assert.equal(g.formationAdvances.get(troops[0].order.advanceId).columns,12);
+});
+
+test('Flick adapts a blocked column without moving the anchor or overriding manual dimensions',()=>{
+ const g=fixture(),troops=company(g,72),options={x:40,y:39.7,angle:0,preset:'column'};
+ for(const u of troops)u.y-=3;
+ for(let x=1;x<g.W-1;x++)g.tileAt(x,41).terrain='water';
+ g.navigation.invalidate();
+ const before=formationPreview(g,troops,options),fitted=fitQuickFormation(g,troops,options);
+ assert.ok(before.blocked>fitted.blocked);
+ assert.deepEqual([fitted.x,fitted.y,fitted.angle],[40,39.7,0]);
+ assert.deepEqual(formationPreview(g,troops,{...options,width:fitted.width}).slots,fitted.slots);
+ assert.deepEqual(fitQuickFormation(g,troops,{...options,width:before.width}).slots,before.slots);
 });
 
 test('Placement uses precise logical angles, mixed roles, and stable soldier lanes',()=>{

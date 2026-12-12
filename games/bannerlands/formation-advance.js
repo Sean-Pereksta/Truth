@@ -187,7 +187,7 @@ export function startFormationAdvance(g,ids,formation,defs,options={},point){
     // through a new heading merely because W was pressed.
     const fx=members.reduce((n,u)=>n+(u.order?.facingX??u.facingX??1),0),fy=members.reduce((n,u)=>n+(u.order?.facingY??u.facingY??0),0);
     const angle=Math.hypot(fx,fy)>.01?Math.atan2(fy,fx):0;
-    const useSettings=Object.keys(options).length>0,previous=members.every(u=>u.order?.placementId===members[0].order?.placementId&&Number.isFinite(u.order?.slotIndex));
+    const useSettings=Object.keys(options).length>0||formation==='column'||formation==='dense',previous=members.every(u=>u.order?.placementId===members[0].order?.placementId&&Number.isFinite(u.order?.slotIndex));
     const cohort={...center,id,team,angle,radius:.2,members:members.map(u=>u.id),seekAt:0,target:null,count:members.length,columns:Math.max(3,Math.ceil(Math.sqrt(members.length)*1.45)),lockFacing:options.lockFacing===true};
     if(options.drill){
       cohort.drill=options.drill;

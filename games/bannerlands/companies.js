@@ -114,7 +114,7 @@ function issue(g,s,c,troops,action,data,defs){
   const ids=troopIds(troops),center=average(troops);
   const settings=c?.tactics||tactics(data.tactics||{}),threat=situation(g,s.id,center);
   const tactic=chooseDrill(g,troops,defs,threat,settings.drill);
-  const preset=['shield','pike','wedge','loose'].includes(tactic)?tactic:'line';
+  const preset=['shield','pike','wedge','loose','column','dense'].includes(tactic)?tactic:'line';
   const atPoint=data.point,aim=atPoint||center;
   let result;
   if(action==='charge'){

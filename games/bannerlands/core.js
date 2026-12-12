@@ -14,6 +14,7 @@ import {WarVision} from './vision.js';
 import {evaluateRivals,observedStrength,campaignRoute} from './rival-intelligence.js';
 import {BattleAftermath} from './aftermath.js';
 import {startFormationAdvance,updateFormationAdvances} from './formation-advance.js';
+import {compactFiles} from './company-geometry.js';
 import {assignFormationSlots,marchSlot} from './formation-placement.js';
 import {registerRegiments,regimentForHouse,regimentAllowed,regimentRequiredBuilding,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,houseCanRecruit,houseCanBuild,shieldFacingMultiplier,migrateLegacyRegiments,TREBUCHET_TIMES,trebuchetAnchored,trebuchetOrderLocked} from './regiments.js';
 export const HOUSES = [
@@ -694,7 +695,7 @@ export class Game {
     // Keep ranged fighters at the rear instead of collapsing the whole army onto one point.
     const rank=u=>this.unitClass(u)==='siege'?4:this.unitClass(u)==='archer'?3:UNIT_DEFS[u.type].spearBrace?0:UNIT_DEFS[u.type].shieldBearer?.5:1;
     arr.sort((a,b)=>rank(a)-rank(b)||a.id-b.id);
-    const cols=Math.max(3,Math.ceil(Math.sqrt(arr.length)*1.45));
+    const cols=formation==='column'||formation==='dense'?compactFiles(arr.length,formation):Math.max(3,Math.ceil(Math.sqrt(arr.length)*1.45));
     const slots=arr.map((_,i)=>marchSlot(i,arr.length,cols,formation));
     // Keep nearby soldiers in nearby files so a fresh order does not send
     // both sides of the line through one another as they get underway.

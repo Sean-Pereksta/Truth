@@ -37,5 +37,5 @@
     "test:sieges-browser": "node source/tests/banner-companies-browser.mjs && node source/tests/siege-browser.mjs && node source/tests/soundscape-browser.mjs && node source/tests/mobile-sieges.mjs",
     "benchmark:sieges": "node source/tests/age-of-sieges-benchmark.mjs"
   },
-  "version": "0.4.0-age-of-sieges.6"
+  "version": "0.4.0-age-of-sieges.7"
 }

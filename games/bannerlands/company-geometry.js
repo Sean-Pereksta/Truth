@@ -27,13 +27,20 @@ export function chooseDrill(g,troops,defs,threats,pref='auto'){
   return sorted[0];
 }
 const fit=(x,min,max)=>Math.min(max,Math.max(min,x));
+export const MAX_RANKS=32;
+// Keep a broad front as the force grows. A column is about twice as deep
+// as it is wide, while the block aims for a square footprint.
+export function compactFiles(count,kind){
+  const width=Math.ceil(Math.sqrt(count*(kind==='column'?.5:1)));
+  return Math.min(count,Math.max(2,width,Math.ceil(count/MAX_RANKS)));
+}
 const DEPTH={shield:1.8,line:2.2,pike:1.03,spear:1.32,dense:1,wedge:1.5,loose:1.7,firing:2.1,stagger:1.5,escort:1.3,infantry:1.5,reserve:1};
-const SPACING={shield:.46,pike:.49,dense:.48,loose:.84,stagger:.66,firing:.65,wedge:.62};
+const SPACING={shield:.46,pike:.49,column:.52,dense:.48,loose:.84,stagger:.66,firing:.65,wedge:.62};
 export function companyGeometry(g,troops,options,settings){
   const n=troops.length,kind=options.drill;
   if(!kind||!n)return null;
   const spacing=(SPACING[kind]||.56)*(options.spacing||1);
-  const columns=fit(options.files||(options.depth?Math.ceil(n/options.depth):kind==='column'?3:Math.ceil(Math.sqrt(n)*(DEPTH[kind]||1.45))),1,n);
+  const columns=fit(options.files||(options.depth?Math.ceil(n/options.depth):kind==='column'||kind==='dense'?compactFiles(n,kind):Math.ceil(Math.sqrt(n)*(DEPTH[kind]||1.45))),1,n);
   const rows=Math.ceil(n/columns),points=[];
   for(let i=0;i<n;i++){
     const rank=Math.floor(i/columns),file=i%columns,num=Math.min(columns,n-rank*columns);

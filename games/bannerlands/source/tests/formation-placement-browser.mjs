@@ -46,7 +46,40 @@ try{
   for(const selector of ['#quickFormButton','#quickHoldButton','#quickAdvanceButton','#quickRetreatButton']){
    const hit=await mobile.locator(selector).evaluate(e=>{const r=e.getBoundingClientRect(),top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {visible:r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,hit:top===e||e.contains(top),height:r.height};});assert.ok(hit.visible&&hit.hit,selector+' is reachable at '+JSON.stringify(size));
   }
+  if(size.width===390){
+   const session=await context.newCDPSession(mobile);
+   const touch=(type,...touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints});
+   const center={x:264,y:278},end={x:324,y:308};
+   await mobile.evaluate(()=>{
+    const {game:g}=window.__bannerlands,command=g.command;
+    window.__issued=0;
+    g.command=function(...args){window.__issued++;return command.apply(this,args);};
+   });
+   const aim=async()=>{
+    await touch('touchStart',center);await touch('touchEnd');
+    await touch('touchStart',center);await touch('touchMove',end);
+   };
+   await aim();
+   const preview=await mobile.evaluate(()=>[window.__issued,window.__bannerlands.ui.flickPreview?.preset]);
+   assert.deepEqual(preview,[0,'column']);
+   await touch('touchEnd');
+   const actual=await mobile.evaluate(()=>{
+    const {game:g,view}=window.__bannerlands,formation=g.placedFormations.get(g.units[0].order.placementId);
+    return [window.__issued,formation.columns,formation.ranks,formation.lockFacing,Math.round(formation.faceX),Math.round(formation.faceY),view.x,view.y];
+   });
+   assert.deepEqual(actual,[1,4,6,true,1,0,-280,980]);
+   await aim();await touch('touchMove',center);await touch('touchEnd');
+   await aim();await touch('touchCancel');
+   await aim();await touch('touchStart',end,{x:170,y:330});await touch('touchEnd');
+   await mobile.waitForTimeout(350);
+   assert.deepEqual(await mobile.evaluate(()=>[window.__issued,window.__bannerlands.ui.flickPreview]),[1,null]);
+   await mobile.touchscreen.tap(center.x,center.y);await mobile.waitForTimeout(400);
+   assert.equal(await mobile.evaluate(()=>window.__issued),2);
+   console.log('PASS Tap-flick commits once, tracks isometric facing, cancels on reversal, interruption and pinch, and preserves single taps.');
+  }
   const view=await mobile.evaluate(()=>({x:window.__bannerlands.view.x,y:window.__bannerlands.view.y}));await mobile.locator('#quickFormButton').tap();assert.equal(await mobile.locator('#formationSheet').isVisible(),true);
+  await mobile.locator('[data-shape="dense"]').tap();
+  assert.deepEqual(await mobile.evaluate(()=>{const p=window.__bannerlands.ui.formPreview;return [p.preset,p.columns,p.ranks];}),['dense',5,5]);
   const tap={x:Math.round(size.width*.7),y:Math.round(size.height*.34)};await mobile.touchscreen.tap(tap.x,tap.y);
   assert.deepEqual(await mobile.evaluate(()=>({x:window.__bannerlands.view.x,y:window.__bannerlands.view.y})),view,'Touch placement does not pan the camera.');
   await mobile.locator('#formConfirmButton').tap();assert.equal(await mobile.locator('#formationSheet').isVisible(),false);

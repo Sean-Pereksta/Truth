@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {RELOAD_STAGES} from '../../tactical-combat.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -82,13 +83,16 @@ try{
       window.__step(.45);
       window.__crossbow=u.id;window.__shotsAt=g.stats.battles;window.__bannerlands.ui.selected.add(u.id);
     },type);
-    assert.ok(await page.evaluate(()=>window.__bannerlands.game.byId.get(window.__crossbow).reload.progress>.2));
+    const beforeMove=await page.evaluate(()=>window.__bannerlands.game.byId.get(window.__crossbow).reload);
+    assert.ok(beforeMove.progress>.2);
+    // Completed stages survive movement. Only unfinished progress is lost.
+    const checkpoint=(RELOAD_STAGES[beforeMove.completedStage]?.end??0)*beforeMove.duration;
     const destination=await page.evaluate(()=>window.__point(28,40));await page.mouse.click(destination.x,destination.y,{button:'right'});
     const moving=await page.evaluate(()=>{window.__step(.3);const u=window.__bannerlands.game.byId.get(window.__crossbow);return {x:u.x,reloading:u.reloading,progress:u.reload.progress};});
-    assert.ok(moving.x<29.8);assert.equal(moving.reloading,false);assert.equal(moving.progress,0);
+    assert.ok(moving.x<29.8);assert.equal(moving.reloading,false);assert.equal(moving.progress,checkpoint);
     await page.keyboard.press('a');
     const stopped=await page.evaluate(()=>{const g=window.__bannerlands.game,u=g.byId.get(window.__crossbow),before=u.x;window.__step(.3);return {travel:Math.abs(u.x-before),progress:u.reload.progress,reloading:u.reloading,shots:g.stats.battles,original:window.__shotsAt,duration:u.reload.duration};});
-    assert.ok(stopped.travel<.001);assert.equal(stopped.reloading,true);assert.ok(stopped.progress>.2);assert.equal(stopped.shots,stopped.original);
+    assert.ok(stopped.travel<.001);assert.equal(stopped.reloading,true);assert.ok(stopped.progress>checkpoint+.2);assert.equal(stopped.shots,stopped.original);
     assert.equal(await page.evaluate(seconds=>{window.__step(seconds);return window.__bannerlands.game.stats.battles>window.__shotsAt;},stopped.duration+.3),true);
     console.log('PASS '+type+' real move interrupts reload; A stops and reloads before the next shot.');
   }

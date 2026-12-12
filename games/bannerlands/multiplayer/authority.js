@@ -1,13 +1,14 @@
 import {Game,UNIT_DEFS,BUILD_DEFS,GAME_MODES,AI_DIFFICULTIES} from '../core.js';
 import {LAND_MAPS} from '../lands.js';
-import {placeFormation} from '../formation-placement.js';
+import {MAX_RANKS} from '../company-geometry.js';
+import {placeFormation,FORMATION_PRESETS} from '../formation-placement.js';
 import {PROTOCOL_VERSION,MAX_HUMANS,MAX_COMMAND_IDS,protocolError} from './protocol.js';
 import {snapshotWorld,prepareSnapshotProjection} from './snapshot.js';
 import {randomInt} from 'node:crypto';
 
 const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const isObject=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
-const FORMATIONS=['line','spread','wedge','pike','shield','loose'];
+const FORMATIONS=[...Object.keys(FORMATION_PRESETS),'spread'];
 const MODES=['move','attack','hold'];
 const allowedMethods=new Set(['bannerCommand','fortify','siegeCommand','command','idle','advance','setFacingLock','attackNearest','attackTarget','hold','retreat','patrol','expand','setTrebuchetDeployment','setRally','clearRally','recruit','build','upgrade','useHousePower','upgradeTownHall','upgradeTower','callTeamOrder','plantStandard','retrieveStandard','refitStandard','reforgeStandard','cancelStandard','placeFormation']);
 
@@ -71,7 +72,7 @@ export function executePlayerCommand(game,team,type,args){
       }else invalid('Unsupported formation setting.');
     }
     if(output.width!==undefined&&(output.width<0||output.width>game.W))invalid('Invalid formation width.');
-    if(output.ranks!==undefined&&(!Number.isInteger(output.ranks)||output.ranks<1||output.ranks>4))invalid('Choose one to four ranks.');
+    if(output.ranks!==undefined&&(!Number.isInteger(output.ranks)||output.ranks<1||output.ranks>MAX_RANKS))invalid(`Choose 1 to ${MAX_RANKS} ranks.`);
     return output;
   };
   try{
