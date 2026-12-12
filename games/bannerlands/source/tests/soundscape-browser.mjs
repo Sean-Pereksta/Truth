@@ -117,10 +117,16 @@ try{
     console.log('PASS Captured game output. '+bytes.length+' bytes.');
   }
   await page.evaluate(()=>{
+    // Exercise a real Web Audio fade, including orders issued in one frame.
+    mixer.play('hold');mixer.play('bombard');mixer.play('lay');
+  });
+  await page.waitForFunction(()=>mixer.bugle?._call==='siegeOrder');
+  assert.equal(await page.evaluate(()=>[...mixer.voices].filter(s=>s.buffer===mixer.buffers.bugle).length),1);
+  await page.evaluate(()=>{
     document.getElementById('soundButton').click();
     const level=document.querySelector('[data-audio-bus="music"]');
     level.value=31;level.dispatchEvent(new Event('input',{bubbles:true}));
-    document.getElementById('commandVoices').click();
+    document.getElementById('commandBugles').click();
   });
   await page.waitForTimeout(400);
   const muted=await page.evaluate(async()=>{
@@ -129,10 +135,12 @@ try{
   });
   assert.equal(muted.mix.muted,true);
   assert.equal(muted.mix.music,31);
-  assert.equal(muted.mix.voices,false);
+  assert.equal(muted.mix.bugles,false);
   assert.ok(muted.peak<.00001&&muted.active===0,JSON.stringify(muted));
   await page.evaluate(()=>document.getElementById('soundButton').click());
   await page.waitForFunction(()=>capture.peak()>.001);
+  await page.evaluate(()=>document.getElementById('commandBugles').click());
+  await page.waitForFunction(()=>mixer.bugle?._call==='rally');
   assert.deepEqual(errors,[]);
-  console.log('PASS Gameplay output, saved volume and voice choices, master mute, cleanup, recovery.');
+  console.log('PASS Gameplay output, saved volume and bugle choices, master mute, cleanup, recovery.');
 }finally{await browser.close();}

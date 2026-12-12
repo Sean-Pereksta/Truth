@@ -547,7 +547,7 @@ wireSoundSettings(audioMix,changed=>{
  sound=!audioMix.muted;
  if(sound)initAudio();
  soundscape?.setMix(audioMix);
- if(changed==='muted'||changed==='voices')tone(390,changed==='voices'&&audioMix.voices?'rally':'click');
+ if(changed==='muted'||changed==='bugles')tone(390,changed==='bugles'&&audioMix.bugles?'rally':'click');
 });
 // The online lobby may finish loading between gestures. Unlock on the next
 // real input, including keyboard and HUD interaction on a touch device.
@@ -1021,6 +1021,7 @@ async function boot(){
    renderer.loadDragonArt('assets/dragon/dragonspire.webp','assets/dragon/dragon-icon.webp','assets/dragon/fire-breath.webp'),
    renderer.loadStructures('assets/structures-atlas.png'),
    renderer.loadCityArt('assets/world/cities.webp'),
+   renderer.loadBattleEffects('assets/world/impacts.webp'),
    renderer.loadTerrain('assets/ground-textures.png','assets/terrain-props.png'),
    renderer.loadCampaignArt('assets/campaign-structures.png'),
    renderer.loadHouseArt(HOUSE_ART_SOURCES).then(()=>paintHousePreview()),

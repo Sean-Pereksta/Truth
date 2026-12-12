@@ -46,7 +46,6 @@ const test=(name,fn)=>{fn();checks++;console.log('PASS '+name);};
 await r.loadBattlefieldProjectiles(asset('battlefield-slice/projectiles.png'));
 test('All six projectile visuals are distinct and respect fog and camera bounds',()=>{
   const shots=[{type:'arrow'},{type:'bolt',crossbow:true},{type:'javelin',sourceType:'dune_skirmisher'},{type:'axe'},{type:'rock'},{type:'rock',sourceType:'dragonfire_acolyte'}];
-  const names=['arrow','bolt','javelin','axe','rock','firepot'];
   const g={teams:[{sigil:'wolf'}],projectiles:shots.map(s=>({...s,x:2,y:2,sx:1,sy:1,tx:3,ty:3,t:.1,duration:.3,team:0})),config:{fogOfWar:true},isVisibleTo:()=>true};
   const frame=canvas(128,160),context=frame.getContext('2d'),images=[];
   context.translate(64,60);
@@ -59,7 +58,27 @@ test('All six projectile visuals are distinct and respect fog and camera bounds'
     const pixels=digest(frame);assert.notEqual(pixels,blank);visuals.push(pixels);
   }
   assert.equal(new Set(visuals).size,6);
-  assert.deepEqual(images,names.slice(2).map(name=>r.projectileFrames[name].image));
+  const art=r.flightArt,expected=[art.arrow.image,art.bolt.image,r.projectileFrames.javelin.image,
+    r.projectileFrames.axe.image,art.shadow,art.rock.image,art.firepot[0].image];
+  assert.equal(images.length,expected.length);
+  images.forEach((image,i)=>assert.equal(image,expected[i]));
+  images.length=0;
+  r.projectiles(context,{...g,time:.125,projectiles:[
+    ...g.projectiles.slice(0,2),{...g.projectiles[1],sourceType:'beacon_engineer'},
+    {...g.projectiles[4],sourceType:'trebuchet'},g.projectiles[5]
+  ]});
+  assert.equal(images.length,6);
+  [art.arrow.image,art.bolt.image,art.heavy.image,art.shadow,art.boulder.image,art.firepot[3].image]
+    .forEach((image,i)=>assert.equal(images[i],image));
+  r.lowDetail=true;images.length=0;
+  const reduced=g.projectiles.slice(0,2).map(shot=>{
+    context.clearRect(-64,-60,128,160);
+    r.projectiles(context,{...g,projectiles:[shot]});
+    return digest(frame);
+  });
+  assert.equal(images.length,0);
+  assert.equal(new Set([blank,...reduced]).size,3);
+  r.lowDetail=false;
   context.clearRect(-64,-60,128,160);
   g.isVisibleTo=()=>false;r.projectiles(context,g);assert.equal(digest(frame),blank);
   g.isVisibleTo=()=>true;r.projectiles(context,g,{top:-500,bottom:-400,left:500,right:600});assert.equal(digest(frame),blank);

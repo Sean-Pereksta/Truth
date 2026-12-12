@@ -7,14 +7,9 @@ import {SOUNDBANK} from './soundbank.js';
 // Bank offsets are seconds, independent of the device's output sample rate.
 const bankFor=new Map();
 for(const [name,bank] of Object.entries(SOUNDBANK))for(const cue of Object.keys(bank.clips)){
-  if(name!=='voice')bankFor.set(cue,name);
+  bankFor.set(cue,name);
 }
 const clamp=n=>Math.max(0,Math.min(1,n));
-const signals={
-  charge:'horn',regroup:'recall',rally:'horn',retreat:'recall',withdraw:'recall',
-  hold:'signal',assault:'horn',bombard:'signal',siegeOrder:'signal',blockade:'signal',
-  victory:'fanfare',defeat:'dirge'
-};
 const effects={
   blockImpact:'block',hit:'steel',braceImpact:'block',chargeImpact:'heavy',
   hammerImpact:'heavy',breach:'collapse',collapse:'collapse',wallBreak:'collapse',
@@ -65,7 +60,7 @@ export class BattleAudio {
     // native rate the four mono PCM buffers together take about 15 MB.
     let decoder=this.context;
     try{decoder=new OfflineAudioContext(1,1,24000);}catch{}
-    for(const name of ['battle','voice','score','field']){
+    for(const name of ['bugle','battle','score','field']){
       try{
         const encoded=SOUNDBANK[name].data;
         const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(encoded):
@@ -92,7 +87,10 @@ export class BattleAudio {
     this.mix={...mix};
     for(const key of Object.keys(this.buses))ease(this.buses[key].gain,clamp(mix[key]/100),this.context.currentTime);
     this.mute(mix.muted);
-    if(!mix.voices&&this.orderVoice)this.stop(this.orderVoice);
+    if(!mix.bugles||!mix.command){
+      this.nextCall=null;
+      if(this.bugle)this.stop(this.bugle);
+    }
   }
 
   mute(muted){
@@ -111,6 +109,7 @@ export class BattleAudio {
   }
 
   quiet(includeOrders=false){
+    if(includeOrders)this.nextCall=null;
     for(const pool of [this.voices,this.notes,this.environment]){
       for(const source of pool)if(includeOrders||source._bus!=='command')this.stop(source);
     }
@@ -121,16 +120,16 @@ export class BattleAudio {
   // All one-shots, music notes and ambience use the same reusable buffers.
   // Six foreground slots (four battle plus two reserved for the player).
   // Background music and environmental sounds have their own small budgets.
-  sample(cue,bus,{pan=0,level=1,rate=1,at=this.context.currentTime,duration,voice=false,loop=false}={}){
+  sample(cue,bus,{pan=0,level=1,rate=1,at=this.context.currentTime,duration,loop=false}={}){
     if(this.muted||!this.mix[bus]||this.context.state!=='running'||level<=0)return null;
     const pool=bus==='music'?this.notes:bus==='ambient'?this.environment:this.voices;
     const cap=bus==='music'?10:bus==='ambient'?4:bus==='combat'?4:6;
     if(!loop&&pool.size>=cap)return null;
-    const name=voice?'voice':bankFor.get(cue),buffer=this.buffers[name];
+    const name=bankFor.get(cue),buffer=this.buffers[name];
     if(!buffer)return null;
     const variants=SOUNDBANK[name].clips[cue];
-    const key=voice?'voice-'+cue:cue,index=this.indices[key]??0;
-    this.indices[key]=(index+1)%variants.length;
+    const index=this.indices[cue]??0;
+    this.indices[cue]=(index+1)%variants.length;
     const [offset,len]=variants[index];
     const source=this.context.createBufferSource();
     source.buffer=buffer;source.playbackRate.value=rate;
@@ -162,7 +161,8 @@ export class BattleAudio {
     pool?.add(source);
     source.onended=()=>{
       pool?.delete(source);source.disconnect();gain.disconnect();stereo?.disconnect();
-      if(this.orderVoice===source)this.orderVoice=null;
+      if(this.bugle===source)this.bugle=null;
+      if(this.nextCall&&pool===this.voices)this.startCall();
     };
     return gain.gain;
   }
@@ -183,35 +183,40 @@ export class BattleAudio {
     return true;
   }
 
-  order(kind,hz,gain){
-    const now=this.context.currentTime;
+  startCall(){
+    if(this.bugle||this.voices.size>=6)return;
+    const kind=this.nextCall;
+    this.nextCall=null;
+    const result=kind==='victory'||kind==='defeat';
+    this.bugle=this.sample(kind,'command',{level:result ? .44 : .36});
+    if(this.bugle)this.bugle._call=kind;
+  }
+
+  order(kind,hz=240,gain=.025){
+    if(!this.mix.command||this.muted||this.context.state!=='running')return false;
     if(kind==='click')return this.click('command',0,hz,gain*1.7);
-    if(!this.mix.command)return false;
     const result=kind==='victory'||kind==='defeat';
     if(result){
-      // A full combat pool cannot suppress the final fanfare. Release the
-      // outgoing scene and reserve its slots for the victory or defeat cue.
-      this.quiet(true);this.voices.clear();
+      // Reserve the outcome even with a full combat pool.
+      this.quiet(true);this.voices.clear();this.bugle=null;
     }
-    const signal=signals[kind];
-    let played=false;
-    if(signal&&(result||now-(this.last.signal??-Infinity)>2.9)){
-      played=!!this.sample(signal,'command',{level:result?.34:.19,pan:-.1});
-      if(played)this.last.signal=now;
-    }
-    if(this.mix.voices&&(result||now-(this.last.spoken??-Infinity)>1.32)){
-      if(this.orderVoice)this.stop(this.orderVoice);
-      this.orderVoice=this.sample(kind,'command',{voice:true,at:now+(played?.2:0),level:.42});
-      if(this.orderVoice){this.last.spoken=now;played=true;}
-    }
-    if(kind==='victory')this.sample('cheer','combat',{level:.3,at:now+.52});
-    return played||this.click('command',0,hz,gain*1.7);
+    if(kind==='victory')this.sample('cheer','combat',{level:.3,at:this.context.currentTime+.52});
+    if(!this.mix.bugles||!this.buffers.bugle||!Object.hasOwn(SOUNDBANK.bugle.clips,kind))
+      return this.click('command',0,hz,gain*1.7);
+
+    // A repeat leaves the phrase intact. On a change fade it out, keeping
+    // just the latest order until its slot frees up (usually within 60 ms).
+    if(this.bugle?._call===kind&&!this.bugle._stopping)return true;
+    this.nextCall=kind;
+    if(this.bugle)this.stop(this.bugle);
+    else this.startCall();
+    return true;
   }
 
   play(kind,pan=0,level=1,clickHz=240,clickGain=.025){
     if(this.context.state!=='running'||this.muted)return false;
     if(kind==='lay')kind='siegeOrder';
-    if(kind==='click'||Object.hasOwn(SOUNDBANK.voice.clips,kind))return this.order(kind,clickHz,clickGain);
+    if(kind==='click'||Object.hasOwn(SOUNDBANK.bugle.clips,kind))return this.order(kind,clickHz,clickGain);
     const def=combat[kind]||field[kind];
     if(!def)return false;
     const bus=field[kind]?'ambient':'combat';
@@ -329,7 +334,7 @@ export class BattleAudio {
     if(companies?.length)for(const c of companies){
       if(!c.routing||!Number.isFinite(c.routedAt)||this.routeTimes.get(c.id)===c.routedAt)continue;
       this.routeTimes.set(c.id,c.routedAt);
-      if(g.time-c.routedAt<.65)consider('recall',locate(c.x,c.y));
+      if(!this.bugle&&g.time-c.routedAt<.65)consider('recall',locate(c.x,c.y));
     }
     if(this.routeTimes.size>64){
       for(const [id,at] of this.routeTimes)if(g.time-at>1)this.routeTimes.delete(id);

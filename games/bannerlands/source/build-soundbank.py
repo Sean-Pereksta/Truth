@@ -1,8 +1,8 @@
-"""Rebuild the local audio sprites with Python, NumPy, SciPy and FFmpeg (flite/libmp3lame).
+"""Rebuild the local audio sprites with Python, NumPy, SciPy and FFmpeg (libmp3lame).
 
-These are original synthesized instruments, field effects and text-to-speech calls,
-not downloads. The generated ES module travels through the same standalone,
-desktop and hosted module graph as the game. The runtime needs only Web Audio.
+The instruments, field effects and bugle calls are synthesized here. The generated
+ES module ships with the standalone, desktop and hosted versions of the game.
+The runtime needs only Web Audio.
 """
 import base64
 import json
@@ -171,18 +171,53 @@ def shouts(count, cheering):
     return space(env(t,.1,.34)*a,.53,.32)
 
 
-def calls(text, voice):
-    data = subprocess.check_output(['ffmpeg','-loglevel','error','-f','lavfi','-i',
-            f'flite=text={text}!:voice={voice}', '-ar',str(RATE),'-f','f32le','-'])
-    y = np.frombuffer(data, dtype='<f4').astype(float)
-    where = np.flatnonzero(np.abs(y)>.004)
-    y = y[max(0,where[0]-480):where[-1]+1200]
-    y = signal.sosfilt(signal.butter(2,(90,5500),fs=RATE,btype='bandpass',output='sos'),y)
-    y = np.tanh(6.3*y)
-    a = np.pad(y,(0,round(.19*RATE)))
-    for delay, ratio in ((.064,.13),(.128,.08)):
-        add(a,delay,ratio*y)
-    return space(a,.46,.23)
+# Natural bugle in B flat. Each pair gives a partial and its beat length.
+# Keep the contour and rhythm fixed across takes so orders are recognizable.
+CALLS = {
+    'charge':     [(3,1),(3,1),(3,1),(4,2),(5,1),(6,3)],
+    'hold':       [(4,3),(4,1.5)],
+    'advance':    [(3,2),(4,1),(3,1),(4,3)],
+    'regroup':    [(5,1),(4,1),(3,2),(4,2)],
+    'move':       [(3,1),(4,2)],
+    'attack':     [(4,1),(4,1),(6,2.5)],
+    'retreat':    [(6,1.5),(5,1.5),(4,1.5),(3,3)],
+    'rally':      [(3,1),(5,2),(4,1),(6,3)],
+    'siegeOrder': [(2,2),(3,2),(4,3)],
+    'bombard':    [(3,1),(3,1),(3,1),(5,2.5)],
+    'assault':    [(4,1),(5,1),(6,1.5),(6,2)],
+    'blockade':   [(3,2),(2,1),(3,3)],
+    'withdraw':   [(4,1),(4,1),(3,2),(2,3)],
+    'victory':    [(4,2),(3,1),(4,1),(5,3),(4,1),(5,1),(6,6)],
+    'defeat':     [(4,3),(3,3),(2,8)]
+}
+
+
+def bugle(notes, take):
+    beat = (.107, .114)[take]
+    out = np.zeros_like(times(beat*sum(length for _,length in notes)))
+    breath = np.random.default_rng(325+take)
+    hiss = signal.butter(2, (850, 5900), 'bandpass', fs=RATE, output='sos')
+    at = 0
+    for i, (partial, length) in enumerate(notes):
+        t = times(length*beat - (.008 if i == len(notes)-1 else .019))
+        # Tongued onset, lip pitch settling, then a slight fall as air runs out.
+        hz = 116.54 * partial * breath.uniform(.998, 1.002)
+        pressure = env(t, .017, min(.068, t[-1]*.32))
+        vibrato = np.sin(2*pi*5.3*t) * np.minimum(1, 3*t)
+        pitch = 1 - .054*np.exp(-88*t) - .012*np.exp(52*(t-t[-1])) + .0038*vibrato
+        phase = 2*pi*hz*np.cumsum(pitch)/RATE
+        # Stronger upper partials on accented notes. Bell resonance brightens
+        # the midrange, while the breath and the high harmonics fade first.
+        accent = 1 if i in (0,len(notes)-1) else breath.uniform(.79,.95)
+        pressure *= accent*(.91 + .11*np.exp(-9*t) + .022*vibrato)
+        buzz = np.zeros_like(t)
+        for k in range(1, min(20, int(10500/hz))+1):
+            bell = .56 + .72*np.exp(-((k*hz-1350)/900)**2)
+            buzz += bell * np.sin(k*phase + .16*k**1.39) * np.exp(-(k-1)*(.69-.43*pressure)) / k**.37
+        air = signal.sosfilt(hiss, breath.standard_normal(len(t)))
+        add(out, at, pressure * (buzz + (.014+.11*np.exp(-78*t))*air))
+        at += length*beat
+    return space(out, .46, .115)
 
 
 def room():
@@ -197,18 +232,9 @@ def room():
 
 
 def make_bank():
-    for i in range(2):
-        for key, names in {
-            'charge':('Charge','Ride them down'), 'hold':('Hold the line','Stand fast'),
-            'advance':('Advance','Forward march'), 'regroup':('Regroup','Rally to me'),
-            'move':('On the move','We march'), 'attack':('Attack','To battle'),
-            'retreat':('Fall back','Retreat'), 'rally':('To the banner','Form ranks'),
-            'siegeOrder':('Lay siege','Surround them'), 'bombard':('Bombard the walls','Loose'),
-            'assault':('Storm the gate','To the breach'), 'blockade':('Cut their supplies','Block the roads'),
-            'withdraw':('Withdraw','Fall back'), 'victory':('Victory','The crown is ours'),
-            'defeat':('We are defeated','The banner has fallen')
-        }.items():
-            yield 'voice',key,calls(names[i], 'awb' if i==0 else 'rms')
+    for take in range(2):
+        for key, notes in CALLS.items():
+            yield 'bugle',key,bugle(notes, take)
     for i in range(2):
         yield 'battle','march',gallop(False)
         yield 'battle','hooves',gallop(True)
