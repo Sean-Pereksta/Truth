@@ -209,3 +209,38 @@ function settlement(fog=false){
  assert.ok(rival.gold>rival.aiPlan.economyReserve);
  console.log('PASS Rival prioritizes development at home and stronger defenses at a frontier castle');
 }
+{
+ const {g,k,order,build}=settlement();
+ build();
+ assert.ok(order('close').ok);
+ const target={x:k.x+12,y:k.y};
+ const enemy={x:target.x,y:target.y,team:1},ally={x:k.x-1.9,y:k.y,team:0};
+ const closed=g.navigation.forTeam(1),friendly=g.navigation.forTeam(0);
+ assert.ok(g.navigation.route(ally,target).reachable);
+ assert.equal(g.navigation.route(enemy,k).reachable,false);
+ assert.equal(closed.clearSegment(k,target,.15),false);
+ assert.equal(friendly.clearSegment(k,target,.15),true);
+ assert.equal(friendly.clearSegment(k,{x:k.x+4,y:k.y+4},.15),false);
+ g.upgradeTownHall(0);g.upgradeTownHall(0);
+ const lead=g.addUnit(0,'infantry',ally.x,ally.y);
+ g.command([lead.id],target.x,target.y,'move','spread');
+ const march=seconds=>{
+  for(let i=0;i<20*seconds;i++){
+   g.time+=.05;g.hash.rebuild(g.units);g.updateUnits(.05);
+  }
+ };
+ march(12);
+ assert.ok(lead.x>k.x+6,'A direct route through the keep steers around its footprint.');
+ const posts=g.buildings.filter(b=>b.team===0&&!b.fort);
+ for(const post of posts)g.spawnBatch(post,'infantry',13);
+ const recruits=g.group(0).filter(u=>u!==lead);
+ assert.equal(recruits.length,39);
+ assert.ok(recruits.every(u=>friendly.isClearPoint(u.x,u.y,u.radius)),'Recruits never spawn inside the new walls.');
+ g.command(recruits.map(u=>u.id),target.x,target.y,'move','line');
+ march(15);
+ assert.ok(recruits.every(u=>u.x>k.x+4),'Recruits can leave a crowded, fortified courtyard.');
+ assert.equal(g.navigation.route(enemy,k).reachable,false);
+ assert.ok(order('open').ok);
+ assert.ok(g.navigation.route(enemy,k).reachable);
+ console.log('PASS Allied passage through barred gates, hostile exclusion and head-on keep avoidance');
+}

@@ -146,3 +146,30 @@ console.log('PASS unique files and exact facing survive immediate Advance for 4â
   assert.ok(c.x<39);assert.ok(army.every(u=>u.facingX<-.95));
   console.log('PASS major reversals turn before advancing');
 }
+{
+  // The angled approach across the corner used to remap all 320 slots to
+  // a single file stretching behind the keep, leaving the rear inside town.
+  const g=new Game({humanTeams:[0,1],landscape:'open',enemies:1,scale:'standard',fogOfWar:false,seed:44277});
+  const keep=g.buildings.find(b=>b.team===0&&b.type==='keep');
+  const fortify=action=>g.fortify({action,keepId:keep.id});
+  g.teams[0].gold=10000;
+  assert.ok(fortify('perimeter').ok);tick(g,12.2);
+  assert.ok(fortify('close').ok);tick(g,.2);
+  const army=g.group(0);
+  for(let i=army.length;i<320;i++){
+    army.push(g.addUnit(0,i%3?'infantry':'archer',keep.x+(i%12-6)*.35,keep.y+(Math.floor(i/12)%12-6)*.35));
+  }
+  const angle=Math.atan2(g.H/2-keep.y,g.W/2-keep.x),fx=Math.cos(angle),fy=Math.sin(angle);
+  const before=army.map(u=>u.x*fx+u.y*fy);
+  const f=place(g,army,'column',angle);
+  assert.ok(Math.hypot(f.x-keep.x,f.y-keep.y)>g.buildingRadius(keep));
+  const c=march(g,army);
+  assert.ok(c.passageColumns>=10);
+  tick(g,20);
+  const moved=army.filter((u,i)=>u.x*fx+u.y*fy-before[i]>1);
+  const stranded=army.filter(u=>Math.max(Math.abs(u.x-keep.x),Math.abs(u.y-keep.y))<3);
+  assert.ok(moved.length>315,'Forward progress: '+moved.length);
+  assert.ok(stranded.length<4,'Still inside the fort: '+stranded.length);
+  assert.ok(c.passageColumns===f.columns,'Full width recovered');
+  console.log('PASS mixed 320-troop column exits a completed fort and regains width');
+}

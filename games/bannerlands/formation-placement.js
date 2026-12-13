@@ -5,6 +5,42 @@ import {trebuchetOrderLocked} from './regiments.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+export const formationNavigation=(g,team)=>g.navigation.forTeam?.(team)??g.navigation;
+
+// A terrain tile can be passable while the exact slot overlaps a wall,
+// building or bank. Pick the closest clear point on the soldier's side.
+// The slot offsets stay unchanged so the file reforms beyond the obstacle.
+export function accessibleSlot(nav,u,goal,buildings,anchor){
+  const area=nav.regions?.[nav.index(u)],radius=u.radius||.2;
+  function clear(p){
+    if(area>=0&&nav.regions[nav.index(p)]!==area||!nav.isClearPoint(p.x,p.y,Math.min(.44,radius)))return false;
+    for(const b of buildings){
+      const r=b.radius+radius;
+      if(Math.abs(p.x-b.x)<r&&Math.abs(p.y-b.y)<r&&(p.x-b.x)**2+(p.y-b.y)**2<r*r)return false;
+    }
+    return true;
+  }
+  if(clear(goal))return goal;
+  let best=null,score=Infinity;
+  const x=Math.floor(goal.x)+.5,y=Math.floor(goal.y)+.5;
+  for(let r=0;r<=2&&r*r<=score;r++){
+    for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
+      if(Math.max(Math.abs(i),Math.abs(j))!==r)continue;
+      const p={x:x+i,y:y+j},d=(p.x-goal.x)**2+(p.y-goal.y)**2;
+      if(d<score&&clear(p)){best=p;score=d;}
+    }
+  }
+  if(best)return best;
+  if(anchor&&clear(anchor))return anchor;
+  return u;
+}
+
+// Passable gate mouths must remain available for the company to file out.
+export function formationObstacles(g,team,nav){
+  const visible=g.config?.fogOfWar&&g.knownBuildings?g.knownBuildings(team):g.buildings||[];
+  return visible.filter(b=>b.hp>0&&(!b.fort||!nav.walkable[nav.index(b)]))
+    .map(b=>({x:b.x,y:b.y,radius:g.buildingRadius?.(b)??b.radius??.6}));
+}
 export const FORMATION_PRESETS=Object.freeze({line:'Line',pike:'Pike Block',shield:'Shield Wall',wedge:'Wedge',loose:'Loose',dense:'Block',column:'Assault Column'});
 const FORMATION_SPACING=Object.freeze({line:.56,pike:.52,shield:.48,wedge:.58,loose:.78,dense:.48,column:.52});
 export function marchSlot(index,count,columns,formation){
@@ -79,6 +115,32 @@ export function assignFormationSlots(g,troops,slots,center,angle,defs,preset){
     if(!byRole.has(role))byRole.set(role,[]);
     byRole.get(role).push(u);roles.push(role);
   }
+  if(troops.length>=300){
+    // Match depth bands within each role, then assign left to right within
+    // each rank. Both sorts have deterministic ties, including piled spawns.
+    const seats=new Map(),assigned=new Array(troops.length);
+    for(let i=0;i<slots.length;i++){
+      const role=roles[i];
+      if(!seats.has(role))seats.set(role,[]);
+      seats.get(role).push(i);
+    }
+    const bySide=(a,b)=>a.side-b.side||a.u.id-b.u.id;
+    for(const [role,group] of byRole){
+      const files=seats.get(role).sort((a,b)=>slots[a].rank-slots[b].rank||slots[a].side-slots[b].side||a-b);
+      const people=group.map(u=>{
+        const dx=u.x-center.x,dy=u.y-center.y;
+        return {u,side:dy*fx-dx*fy,back:-dx*fx-dy*fy};
+      }).sort((a,b)=>a.back-b.back||bySide(a,b));
+      for(let i=0;i<files.length;){
+        let end=i+1;
+        while(end<files.length&&slots[files[end]].rank===slots[files[i]].rank)end++;
+        const band=people.slice(i,end).sort(bySide);
+        for(let j=i;j<end;j++)assigned[files[j]]=band[j-i].u;
+        i=end;
+      }
+    }
+    return assigned;
+  }
   return slots.map(({side,back},i)=>{
     const x=center.x-fy*side-fx*back,y=center.y+fx*side-fy*back;
     const candidates=byRole.get(roles[i]);
@@ -130,7 +192,7 @@ export function fillFormationGaps(g,c,members,slotKey){
       }
       const cost=(u.x-goal.x)**2+(u.y-goal.y)**2;
       if(cost<best||cost===best&&u.id<next.id){
-        if(g.navigation.clearSegment(u,goal,u.radius)){next=u;best=cost;}
+        if(formationNavigation(g,u.team).clearSegment(u,goal,u.radius)){next=u;best=cost;}
         else waiting=true;
       }
     }
@@ -152,20 +214,19 @@ export function fillFormationGaps(g,c,members,slotKey){
 // water should land on the bank reachable by most of the selected soldiers.
 export function formationCenter(g,troops){
   if(!troops.length)return null;
-  const center={x:0,y:0},counts=new Map(),nav=g.navigation;
+  const center={x:0,y:0},counts=new Map(),nav=formationNavigation(g,troops[0].team);
   let region,most=0;
   for(const u of troops){
-    center.x+=u.x;center.y+=u.y;
+    center.x+=u.x/troops.length;center.y+=u.y/troops.length;
     const area=nav.regions?.[nav.index(u)];
     if(area==null||area<0)continue;
     const n=(counts.get(area)||0)+1;
     counts.set(area,n);
     if(n>most){region=area;most=n;}
   }
-  center.x/=troops.length;center.y/=troops.length;
-  const buildings=g.knownBuildings(troops[0].team);
+  const buildings=formationObstacles(g,troops[0].team,nav);
   const clear=p=>(region===undefined||nav.regions[nav.index(p)]===region)&&nav.isClearPoint(p.x,p.y,.22)&&
-    !buildings.some(b=>b.hp>0&&(b.x-p.x)**2+(b.y-p.y)**2<(g.buildingRadius(b)+.35)**2);
+    !buildings.some(b=>(b.x-p.x)**2+(b.y-p.y)**2<(b.radius+.35)**2);
   if(clear(center))return center;
   let best=null,cost=Infinity;
   const check=p=>{
@@ -189,7 +250,7 @@ export function formationPreview(g,troops,options={},defs={}){
   // A footprint may avoid observed and remembered structures, but cannot use
   // a hidden enemy post as a placement oracle. Physical collision still uses
   // the complete authoritative building list when troops reach that ground.
-  const buildings=(g.config?.fogOfWar&&g.knownBuildings?g.knownBuildings(planningTeam):g.buildings||[]).filter(b=>b.hp>0).map(b=>({x:b.x,y:b.y,radius:g.buildingRadius?.(b)??b.radius??.6}));
+  const nav=formationNavigation(g,planningTeam),buildings=formationObstacles(g,planningTeam,nav);
   for(let i=0;i<troops.length;i++){
     let rank=Math.floor(i/settings.columns),inRank=Math.min(settings.columns,troops.length-rank*settings.columns);
     let side=(i%settings.columns-(inRank-1)/2)*settings.spacing,back=(rank-(settings.ranks-1)/2)*settings.spacing;
@@ -207,9 +268,9 @@ export function formationPreview(g,troops,options={},defs={}){
     }
     const x=center.x-fy*side-fx*back,y=center.y+fx*side-fy*back;
     const radius=troops[i]?.radius||.2,buildingBlocked=buildings.some(b=>{const dx=x-b.x,dy=y-b.y,r=b.radius+radius;return Math.abs(dx)<r&&Math.abs(dy)<r&&dx*dx+dy*dy<r*r;});
-    const walkable=!buildingBlocked&&g.isWalkable(x,y)&&g.navigation.isClearPoint(x,y,radius);
+    const walkable=!buildingBlocked&&g.isWalkable(x,y)&&nav.isClearPoint(x,y,Math.min(.44,radius));
     // A passable island across water is still unreachable from the soldier.
-    const regions=g.navigation.regions,origin=g.navigation.index(troops[i]),destination=g.navigation.index({x,y});
+    const regions=nav.regions,origin=nav.index(troops[i]),destination=nav.index({x,y});
     const reachable=walkable&&(!regions||origin>=0&&destination>=0&&regions[origin]===regions[destination]);
     slots.push({index:i,x,y,side,back,rank,blocked:!reachable});
   }
@@ -252,8 +313,9 @@ export function placeFormation(g,ids,options,defs){
   const formation=preview.preset==='loose'?'spread':preview.preset==='wedge'?'wedge':'line';
   g.command(troops.map(u=>u.id),preview.x,preview.y,'move',formation,{x:preview.faceX,y:preview.faceY});
   const cohort={...preview,id,members:troops.map(u=>u.id),slots:preview.slots.map(s=>({...s,unitId:troops[s.index].id,role:formationRole(g,troops[s.index],defs)})),checkAt:0,faceInPlace:!!options.faceInPlace};
+  const nav=formationNavigation(g,troops[0].team),obstacles=formationObstacles(g,troops[0].team,nav);
   troops.forEach((u,i)=>{
-    const s=cohort.slots[i],safe=s.blocked?g.navigation.nearestPassable(s)||u:s;
+    const s=cohort.slots[i],safe=accessibleSlot(nav,u,s,obstacles,cohort);
     Object.assign(u.order,{x:safe.x,y:safe.y,groupX:preview.x,groupY:preview.y,placementId:id,formationPreset:preview.preset,lockFacing:preview.lockFacing,slotIndex:i,slotSide:s.side,slotBack:s.back,slotBlocked:s.blocked});
     if(BATTLE_FORMS.includes(preview.preset))u.order.tactic=preview.preset;
     u.braceTime=0;u.braceDir=null;

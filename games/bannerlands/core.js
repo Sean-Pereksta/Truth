@@ -16,7 +16,7 @@ import {evaluateRivals,observedStrength,campaignRoute} from './rival-intelligenc
 import {BattleAftermath} from './aftermath.js';
 import {startFormationAdvance,updateFormationAdvances} from './formation-advance.js';
 import {compactFiles} from './company-geometry.js';
-import {assignFormationSlots,marchSlot} from './formation-placement.js';
+import {accessibleSlot,assignFormationSlots,marchSlot} from './formation-placement.js';
 import {registerRegiments,regimentForHouse,regimentAllowed,regimentRequiredBuilding,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,houseCanRecruit,houseCanBuild,shieldFacingMultiplier,migrateLegacyRegiments,TREBUCHET_TIMES,trebuchetAnchored,trebuchetOrderLocked} from './regiments.js';
 export const HOUSES = [
   {name:'House Stark',motto:'Winter is coming',sigil:'wolf',color:'#8ac9e8',dark:'#234c61',trait:'Steadfast in the North'},
@@ -221,13 +221,19 @@ class SpatialHash {
   rebuild(units){
     // Large worlds are mostly empty. Reset only buckets populated on the last
     // pass, preserving insertion order for identical combat and separation.
-    for(const b of this.occupied)b.length=0;this.occupied.length=0;
+    for(const b of this.occupied){b.length=0;if(b.riders)b.riders.length=0;}
+    this.occupied.length=0;this.hasRiders=false;
     let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
     for(const u of units)if(u.hp>0){
       const x=clamp(Math.floor(u.x/this.size),0,this.w-1),y=clamp(Math.floor(u.y/this.size),0,this.h-1),bucket=this.buckets[y*this.w+x];
       if(!bucket.length){this.occupied.push(bucket);bucket.onlyTeam=u.team;}
       else if(bucket.onlyTeam!==u.team)bucket.onlyTeam=null;
       bucket.push(u);
+      // Spear ranks check for charging cavalry each tick. Index riders in
+      // the same order as the full query, checking their live orders later.
+      if(u.type==='cavalry'||UNIT_DEFS[u.type]?.class==='cavalry'){
+        this.hasRiders=true;(bucket.riders??=[]).push(u);
+      }
       if(u.radius>REGULAR_UNIT_RADIUS){
         minX=Math.min(minX,u.x);maxX=Math.max(maxX,u.x);
         minY=Math.min(minY,u.y);maxY=Math.max(maxY,u.y);
@@ -242,13 +248,15 @@ class SpatialHash {
   bodyRadiusNear(x,y){
     return x>=this.largeLeft&&x<=this.largeRight&&y>=this.largeTop&&y<=this.largeBottom?MAX_UNIT_RADIUS:REGULAR_UNIT_RADIUS;
   }
-  visit(x,y,r,fn,excludedTeam=-1){
+  visit(x,y,r,fn,excludedTeam=-1,ridersOnly=false){
+    if(ridersOnly&&!this.hasRiders)return;
     const x0=clamp(Math.floor((x-r)/this.size),0,this.w-1),x1=clamp(Math.floor((x+r)/this.size),0,this.w-1);
     const y0=clamp(Math.floor((y-r)/this.size),0,this.h-1),y1=clamp(Math.floor((y+r)/this.size),0,this.h-1);
     for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++){
       const bucket=this.buckets[yy*this.w+xx];
       if(bucket.onlyTeam===excludedTeam)continue;
-      for(let i=0;i<bucket.length;i++)fn(bucket[i]);
+      const list=ridersOnly?bucket.riders:bucket;
+      if(list)for(let i=0;i<list.length;i++)fn(list[i]);
     }
   }
 }
@@ -701,7 +709,10 @@ export class Game {
     if(!arr.length)return troops.length?result(false,packTrebuchetsMessage):undefined;
     if(!Number.isFinite(x)||!Number.isFinite(y))return;
     x=clamp(x,1.4,this.W-1.4);y=clamp(y,1.4,this.H-1.4);
-    const destination=this.navigation.nearestPassable({x,y});if(!destination)return;x=destination.x;y=destination.y;
+    const nav=this.navigation.forTeam(arr[0].team);
+    const destination=nav.nearestPassable({x,y});
+    if(!destination)return result(false,'No reachable destination.');
+    x=destination.x;y=destination.y;
     const center=arr.reduce((o,u)=>({x:o.x+u.x/arr.length,y:o.y+u.y/arr.length}),{x:0,y:0});
     const facingLength=Math.hypot(facing?.x||0,facing?.y||0),locked=Number.isFinite(facing?.x)&&Number.isFinite(facing?.y)&&facingLength>.001;
     const angle=locked?Math.atan2(facing.y,facing.x):Math.atan2(y-center.y,x-center.x),fx=Math.cos(angle),fy=Math.sin(angle),sideX=-fy,sideY=fx;
@@ -715,8 +726,20 @@ export class Game {
     const ordered=arr.length>1&&(mode==='move'||mode==='attack')?assignFormationSlots(this,arr,slots,center,angle,UNIT_DEFS):arr;
     const attackLane=mode==='attack'&&formation!=='spread'&&arr.length>1?{attackSideX:sideX,attackSideY:sideY}:null;
     const marchTogether=mode==='move'&&arr.length>1;
+    // A tap beside a settlement can put several destination files inside
+    // its buildings. Resolve those slots once, before the soldiers set out.
+    // Explicit placement supplies its own terrain-checked footprint.
+    const posts=mode==='move'&&!locked?this.buildings.filter(b=>b.hp>0&&!b.fort&&this.allied(arr[0].team,b.team))
+      .map(b=>({x:b.x,y:b.y,radius:this.buildingRadius(b)})):[];
     ordered.forEach((u,i)=>{const {side,back}=slots[i];
-      let goal=this.bound({x:x+sideX*side-fx*back,y:y+sideY*side-fy*back});if(!this.isWalkable(goal.x,goal.y))goal=this.navigation.nearestPassable(goal)||destination;if(!this.navigation.isClearPoint(goal.x,goal.y,u.radius))goal={x:Math.floor(goal.x)+.5,y:Math.floor(goal.y)+.5};if(this.unitClass(u)==='cavalry'&&(mode!=='attack'||u.charging&&((goal.x-u.x)*u.chargeDir.x+(goal.y-u.y)*u.chargeDir.y)<0||locked&&fx*u.chargeDir.x+fy*u.chargeDir.y<.5))this.stopCharge(u);u.championRegroup=null;u.championCyclePending=false;this.interruptAction(u);u.order={...goal,mode,formation,groupX:x,groupY:y,...attackLane,...(locked?{facingX:fx,facingY:fy}:{})};u.braceTime=0;u.braceDir=null;u.target=null;u.aggroAnchor=null;u.seek=0;u.sweepWait=0;if(UNIT_DEFS[u.type].setupSeconds&&Math.hypot(goal.x-u.x,goal.y-u.y)>.16)u.setupProgress=0;
+      let goal=this.bound({x:x+sideX*side-fx*back,y:y+sideY*side-fy*back});
+      if(!nav.isOpen(goal.x,goal.y))goal=nav.nearestPassable(goal)||destination;
+      if(!nav.isClearPoint(goal.x,goal.y,u.radius))goal={x:Math.floor(goal.x)+.5,y:Math.floor(goal.y)+.5};
+      if(posts.length&&u.type!=='dragon'){
+        const safe=accessibleSlot(nav,u,goal,posts,destination);
+        if(safe!==goal&&safe!==u)goal={x:safe.x,y:safe.y};
+      }
+      if(this.unitClass(u)==='cavalry'&&(mode!=='attack'||u.charging&&((goal.x-u.x)*u.chargeDir.x+(goal.y-u.y)*u.chargeDir.y)<0||locked&&fx*u.chargeDir.x+fy*u.chargeDir.y<.5))this.stopCharge(u);u.championRegroup=null;u.championCyclePending=false;this.interruptAction(u);u.order={...goal,mode,formation,groupX:x,groupY:y,...attackLane,...(locked?{facingX:fx,facingY:fy}:{})};u.braceTime=0;u.braceDir=null;u.target=null;u.aggroAnchor=null;u.seek=0;u.sweepWait=0;if(UNIT_DEFS[u.type].setupSeconds&&Math.hypot(goal.x-u.x,goal.y-u.y)>.16)u.setupProgress=0;
       if(marchTogether)u.order.marchTogether=true;
     });
   }
@@ -982,7 +1005,27 @@ export class Game {
       if(origin.type!=='dragonspire'||!this.productionStatus(origin)?.ready)return 0;
       n=Math.min(n,1);
     }
-    for(let i=0;i<n&&team.count+(definition.supply||1)<=team.cap;i++){const angle=this.random()*Math.PI*2,r=Math.max(.85,this.buildingRadius(origin)+definition.radius+.3)+this.random()*.45;const u=this.addUnit(origin.team,type,origin.x+Math.cos(angle)*r,origin.y+Math.sin(angle)*r);if(definition.lanceChampion)u.spawnOriginId=origin.id;spawned.push(u.id);}
+    const nav=this.fortObstacles&&this.navigation.forTeam(origin.team);
+    for(let i=0;i<n&&team.count+(definition.supply||1)<=team.cap;i++){
+      const angle=this.random()*Math.PI*2,r=Math.max(.85,this.buildingRadius(origin)+definition.radius+.3)+this.random()*.45;
+      let x=origin.x+Math.cos(angle)*r,y=origin.y+Math.sin(angle)*r;
+      // A newly completed curtain can cover a recruitment post's spawn ring.
+      // Rotate around the same post without drawing more match random numbers.
+      if(nav){
+        const margin=Math.min(.44,definition.radius);
+        for(let j=1;j<16&&!nav.clearSegmentXY(origin.x,origin.y,x,y,margin);j++){
+          x=origin.x+Math.cos(angle+j*2.399963)*r;
+          y=origin.y+Math.sin(angle+j*2.399963)*r;
+        }
+        if(!nav.clearSegmentXY(origin.x,origin.y,x,y,margin)){
+          const p=nav.nearestPassable(origin);
+          if(p){x=p.x;y=p.y;}
+        }
+      }
+      const u=this.addUnit(origin.team,type,x,y);
+      if(definition.lanceChampion)u.spawnOriginId=origin.id;
+      spawned.push(u.id);
+    }
     if(spawned.length){if(definition.musterSeconds){origin.musterCooldown=definition.musterSeconds;origin.spawnTimer=0;}const rally=this.isHuman(origin.team)?origin.rally:team.rally;if(rally&&(this.isHuman(origin.team)||ds(origin,rally)>2.5))this.command(spawned,rally.x,rally.y,'attack','spread');else this.idle(spawned);}
     if(spawned.length)Companies.reinforce(this,team,spawned,origin);
     return spawned.length;
@@ -1330,10 +1373,19 @@ export class Game {
     const lane=u.order?.mode==='attack'&&Number.isFinite(u.order.attackSideX)?u.order:null;
     const kind=this.unitClass(u),aiCavalry=kind==='cavalry'&&!this.isHuman(u.team)&&!UNIT_DEFS[u.type].noCharge;
     const range2=range*range,reach2=(reach+.07)**2,deployed=u.trebuchetState==='deployed';
+    // No later candidate can improve the score beyond this radius. Include
+    // every possible preference discount (priority, role and exposed flank).
+    // Lane and guard penalties only increase a score. Keep bucket iteration
+    // order and a small margin so exact ties resolve identically.
+    const priority=u.order?.priority,crossbow=kind==='archer'&&UNIT_DEFS[u.type].crossbow;
+    const roleFloor=kind==='cavalry' ? (aiCavalry ? .58*.6 : .58) :
+      kind==='archer' ? (crossbow ? .54 : .73) : kind==='infantry' ? .75 : 1;
+    const scoreFloor=(priority ? .42 : 1)*roleFloor;
+    let limit=deployed?Math.min(range2,reach2):range2;
     this.hash.visit(u.x,u.y,range,e=>{
-      if(e.hp<=0)return;
-      const distance=ds(u,e);if(distance>range2||deployed&&distance>reach2||!this.hostile(e.team,u.team))return;
-      const enemyKind=this.unitClass(e);let score=distance*(u.order?.priority===enemyKind?.42:1);
+      const distance=ds(u,e);
+      if(distance>limit||e.team===u.team||e.hp<=0||!this.hostile(e.team,u.team))return;
+      const enemyKind=this.unitClass(e);let score=distance*(priority===enemyKind?.42:1);
       if(kind==='cavalry'&&enemyKind==='archer')score*=.58;
       if(aiCavalry){
         const approach=((u.x-e.x)*(e.facingX||0)+(u.y-e.y)*(e.facingY||0))/(Math.sqrt(distance)||1);
@@ -1341,7 +1393,7 @@ export class Game {
         else if(UNIT_DEFS[e.type].shieldType){if(approach<-.5)score*=.6;else if(approach>.5&&e.shieldGuard==='guard')score*=1.5;}
       }
       if(kind==='archer'){
-        if(this.unitDefinition(u).crossbow){
+        if(crossbow){
           if(enemyKind==='cavalry'||e.type==='dragon')score*=.54;
           else if(UNIT_DEFS[e.type].shieldType==='heavy'||e.forgedArmor||e.elite)score*=.72;
         }else if(enemyKind==='archer'||enemyKind==='infantry'&&!UNIT_DEFS[e.type].shieldType)score*=.73;
@@ -1349,12 +1401,23 @@ export class Game {
       if(kind==='infantry'&&enemyKind==='cavalry')score*=.75;
       // A formed attack-move prefers enemies in each soldier's own file.
       if(lane&&distance>reach2)score+=Math.min(4,((e.x-lane.x)*lane.attackSideX+(e.y-lane.y)*lane.attackSideY)**2)*.75;
-      if(score<bestScore&&this.isVisibleTo(u.team,e)&&this.canAttackFacing(u,e)&&(!direct||this.combatTerrain.canShoot(u,e))&&(!autonomous||this.canAggro(u,e))){best=e;bestScore=score;}
+      if(score<bestScore&&this.isVisibleTo(u.team,e)&&this.canAttackFacing(u,e)&&(autonomous?this.canAggro(u,e):!direct||this.combatTerrain.canShoot(u,e))){
+        best=e;bestScore=score;limit=Math.min(limit,score/scoreFloor+1e-9);
+      }
     },u.team);
     // Guards and patrols ignore forts; expanders defending an actual attack
     // may retaliate against nearby structures within the same pursuit leash.
     if(autonomous&&u.order?.mode!=='expand')return best;
-    for(const b of this.buildings){if(!this.hostile(b.team,u.team)||b.hp<=0||!this.teams[b.team]?.alive||!this.isVisibleTo(u.team,b))continue;const distance=ds(u,b);if(distance>(range+.6)**2||!this.canAttackFacing(u,b)||u.trebuchetState==='deployed'&&!this.trebuchetTargetInRange(u,b))continue;const score=distance*(this.unitClass(u)==='siege'?.32:1.7);if(score<bestScore&&(!direct||this.combatTerrain.canShoot(u,b))&&(!autonomous||this.canAggro(u,b))){best=b;bestScore=score;}}
+    const buildingRange2=(range+.6)**2,weight=kind==='siege'?.32:1.7;
+    for(const b of this.buildings){
+      const distance=ds(u,b),score=distance*weight;
+      if(distance>buildingRange2||score>=bestScore||b.hp<=0||!this.hostile(b.team,u.team)||
+        !this.teams[b.team]?.alive||!this.isVisibleTo(u.team,b)||!this.canAttackFacing(u,b)||
+        deployed&&!this.trebuchetTargetInRange(u,b))continue;
+      if(autonomous?this.canAggro(u,b):!direct||this.combatTerrain.canShoot(u,b)){
+        best=b;bestScore=score;
+      }
+    }
     return best;
   }
   migrateLegacyRegiments(){migrateLegacyRegiments(this,UNIT_DEFS);return this;}
@@ -1900,7 +1963,14 @@ export class Game {
       if(!flight&&d.spearBrace&&!this.isHuman(u.team)){
         // Rival spear factions prepare a line against an approaching gallop;
         // human spearmen follow the player's Hold order instead.
-        let threat=null,nearest=7.2**2;this.hash.visit(u.x,u.y,7.2,e=>{if(!this.hostile(e.team,u.team)||e.hp<=0||!this.isVisibleTo(u.team,e)||this.unitClass(e)!=='cavalry'||e.order?.mode!=='attack')return;const dx=u.x-e.x,dy=u.y-e.y,distance=dx*dx+dy*dy,speed=Math.hypot(e.vx||0,e.vy||0);if(distance<nearest&&speed>.5&&((e.vx||0)*dx+(e.vy||0)*dy)/(speed*Math.sqrt(distance)||1)>.7){threat=e;nearest=distance;}},u.team);
+        let threat=null,nearest=7.2**2;
+        this.hash.visit(u.x,u.y,7.2,e=>{
+          if(e.order?.mode!=='attack'||e.hp<=0||!this.hostile(e.team,u.team))return;
+          const dx=u.x-e.x,dy=u.y-e.y,distance=dx*dx+dy*dy;
+          if(distance>=nearest||!this.isVisibleTo(u.team,e))return;
+          const speed=Math.hypot(e.vx||0,e.vy||0);
+          if(speed>.5&&((e.vx||0)*dx+(e.vy||0)*dy)/(speed*Math.sqrt(distance)||1)>.7){threat=e;nearest=distance;}
+        },u.team,true);
         if(threat){u.spearThreatAt=this.time;if(u.order?.mode!=='hold'&&u.order?.aiTask!=='spearBrace'){u.spearResumeOrder=u.order?{...u.order}:null;this.hold([u.id]);const dx=threat.x-u.x,dy=threat.y-u.y,length=Math.hypot(dx,dy)||1;u.braceDir={x:dx/length,y:dy/length};u.order.aiTask='spearBrace';}}
         else if(u.order?.aiTask==='spearBrace'&&this.time-(u.spearThreatAt||0)>2){u.order=u.spearResumeOrder||{x:u.x,y:u.y,mode:'hold'};u.spearResumeOrder=null;u.braceDir=null;u.braceTime=0;}
       }
@@ -2020,7 +2090,25 @@ export class Game {
           const distance=Math.sqrt(dd),force=(min-distance)/min*(widen?4.5:friendlyRoom?4.1:2.6)*(u.charging&&this.hostile(o.team,u.team)?.12:d.lanceChampion&&mode==='move'?.4:anchored?.3:1);
           pushX+=dx/distance*force;pushY+=dy/distance*force;
         });
-        for(const b of collisionBuildings.bins.get(Math.floor(u.y/collisionBuildings.size)*collisionBuildings.stride+Math.floor(u.x/collisionBuildings.size))||emptyBuildings){if(b.hp<=0)continue;const rad=this.buildingRadius(b)+d.radius,dx=u.x-b.x,dy=u.y-b.y,dd=dx*dx+dy*dy;if(dd<rad*rad&&dd>.000001){const len=Math.sqrt(dd),force=(rad-len)/rad*3.5;pushX+=dx/len*force;pushY+=dy/len*force;}}
+        for(const b of collisionBuildings.bins.get(Math.floor(u.y/collisionBuildings.size)*collisionBuildings.stride+Math.floor(u.x/collisionBuildings.size))||emptyBuildings){
+          if(b.hp<=0||u.type==='dragon'&&moving&&this.allied(u.team,b.team))continue;
+          const rad=this.buildingRadius(b)+d.radius,dx=u.x-b.x,dy=u.y-b.y,dd=dx*dx+dy*dy;
+          if(dd>=rad*rad||dd<=.000001)continue;
+          const len=Math.sqrt(dd),nx=dx/len,ny=dy/len,force=(rad-len)/rad*3.5;
+          pushX+=nx*force;pushY+=ny*force;
+          // A straight march into a keep used to cancel out its repulsion
+          // exactly. Deflect toward the nearest clear side of the footprint.
+          const inward=-(mx*nx+my*ny);
+          if(inward>.01&&moving&&this.allied(u.team,b.team)&&ds(order,b)>rad*rad){
+            const lateral=my*nx-mx*ny;
+            let side=Math.abs(lateral)>.01?Math.sign(lateral):u.id%2?1:-1;
+            if(this.fortObstacles){
+              const nav=this.navigation.forTeam(u.team),margin=Math.min(.44,d.radius);
+              if(!nav.isClearPoint(u.x-ny*side*.32,u.y+nx*side*.32,margin))side=-side;
+            }
+            pushX-=ny*side*inward*.82;pushY+=nx*side*inward*.82;
+          }
+        }
         mx+=pushX;my+=pushY;const speed=Math.hypot(mx,my),limit=(u.charging?d.speed*(1+.9*u.momentum):d.speed*1.3*(d.lanceChampion&&mode==='move'?d.withdrawSpeed:1))*this.specialistSpeed(u);if(speed>limit){mx*=limit/speed;my*=limit/speed;}
       }
       if(stagger){const fade=trebuchetLocked?0:u.knockT/(u.knockDuration||.34);mx+=(u.knockVX||0)*fade;my+=(u.knockVY||0)*fade;u.knockT=Math.max(0,u.knockT-dt);if(!u.knockT){u.knockVX=0;u.knockVY=0;}}

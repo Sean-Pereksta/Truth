@@ -30,6 +30,18 @@ function assertGoal(troops,x,y){
   for(const u of troops){assert.equal(u.order.groupX,x);assert.equal(u.order.groupY,y);assert.ok(['move','idle'].includes(u.order.mode));}
 }
 
+test('A large move beside a friendly castle leaves no ground destination inside the keep',()=>{
+  const {g,troops,ids}=fixture(500);
+  const keep=g.buildings.find(b=>b.team===0&&b.type==='keep');
+  g.command(ids,keep.x+1,keep.y,'move');
+  for(const u of troops){
+    const distance=Math.hypot(keep.x-u.order.x,keep.y-u.order.y);
+    assert.ok(distance>=g.buildingRadius(keep)+u.radius);
+    assert.equal(u.order.mode,'move');
+    assert.ok(g.navigation.isClearPoint(u.order.x,u.order.y,u.radius));
+  }
+});
+
 test('Repeated Move commands replace Hold for all 320 troops and the newest destination starts advancing',()=>{
   const {g,troops,ids}=fixture();g.hold(ids);
   const oldOrders=troops.map(u=>u.order),before=troops.map(u=>({x:u.x,y:u.y}));

@@ -26,6 +26,8 @@ import {HALF_TILE_WIDTH as HW,HALF_TILE_HEIGHT as HH,projectileKind,projectileDr
 import {unitPresentationMix,unitPresentationPhase} from './local-presentation.js';
 
 const TAU=Math.PI*2;
+// Probe the local cell first. Large columns usually share a nearby marker.
+const markerCells=[0,-1,1,-65536,65536,-65537,-65535,65535,65537];
 const HOUSE_ART_ORDER=['wolf','lion','dragon','stag','rose','sun','kraken','falcon','flayed','bridge','bear','fish','frog','beacon','huntsman','bone'];
 const HOUSE_UNIT_CLASSES={wolf:'infantry',lion:'archer',dragon:'siege',stag:'cavalry',rose:'cavalry',sun:'archer',kraken:'infantry',falcon:'archer',flayed:'infantry',bridge:'infantry',bear:'infantry',fish:'archer',frog:'archer',beacon:'siege',huntsman:'archer',bone:'infantry'};
 const REGIMENT_ART_TYPES=['shield_bearer','lance_champion'];
@@ -1582,24 +1584,50 @@ export class Renderer{
     }
     c.restore();
   }
+  drawTileGrid(c,{x0,x1,y0,y1}){
+    // Every tile shares its leading edges with the previous row and column.
+    // Trace each family as continuous lines, keeping the original double
+    // coverage inside the map and a single pass along its outer boundary.
+    c.strokeStyle='rgba(197,211,174,.11)';c.lineWidth=.65;
+    for(let side=0;side<=1;side++){
+      c.beginPath();
+      for(let x=x0+side;x<=x1+side;x++){
+        c.moveTo((x-y0)*HW,(x+y0)*HH);
+        c.lineTo((x-y1-1)*HW,(x+y1+1)*HH);
+      }
+      for(let y=y0+side;y<=y1+side;y++){
+        c.moveTo((x0-y)*HW,(x0+y)*HH);
+        c.lineTo((x1+1-y)*HW,(x1+y+1)*HH);
+      }
+      c.stroke();
+    }
+  }
   selectionMarkers(visibleTroops,selected,zoom){
     if(!selected||selected.size<=12)return null;
     // Sample the visible, fog-filtered selection in screen space. Neighboring
     // soldiers share a cue, except when their orders lock different fronts.
     const markers=new Set(),cells=new Map(),width=90/zoom,height=52/zoom;
+    let lastX,lastY,lastHeading;
     for(const lockedFirst of [true,false])for(const u of visibleTroops){
       if(u.hp<=0||!selected.has(u.id))continue;
       const o=u.order,locked=Number.isFinite(o?.facingX)&&Number.isFinite(o?.facingY);
       if(locked!==lockedFirst)continue;
-      const heading=locked?(Math.round(Math.atan2(o.facingY,o.facingX)*4/Math.PI)+8)%8:-1;
-      const p=iso(u.x,u.y),x=p.x/width,y=p.y/height,bx=Math.floor(x),by=Math.floor(y);
+      if(locked&&(lastX!==o.facingX||lastY!==o.facingY)){
+        lastX=o.facingX;lastY=o.facingY;
+        lastHeading=(Math.round(Math.atan2(lastY,lastX)*4/Math.PI)+8)%8;
+      }
+      const heading=locked?lastHeading:-1;
+      const x=(u.x-u.y)*HW/width,y=(u.x+u.y)*HH/height,key=Math.floor(y)*65536+Math.floor(x);
       let covered=false;
-      for(let dy=-1;dy<=1&&!covered;dy++)for(let dx=-1;dx<=1&&!covered;dx++){
-        const nearby=cells.get((by+dy)*65536+bx+dx);
-        covered=!!nearby?.some(m=>m.team===u.team&&(heading<0||heading===m.heading)&&(x-m.x)**2+(y-m.y)**2<1);
+      for(let n=0;n<markerCells.length&&!covered;n++){
+        const nearby=cells.get(key+markerCells[n]);if(!nearby)continue;
+        for(let i=0;i<nearby.length;i++){
+          const m=nearby[i];
+          if(m.team===u.team&&(heading<0||heading===m.heading)&&(x-m.x)**2+(y-m.y)**2<1){covered=true;break;}
+        }
       }
       if(covered)continue;
-      markers.add(u.id);const key=by*65536+bx;
+      markers.add(u.id);
       let bucket=cells.get(key);if(!bucket)cells.set(key,bucket=[]);
       bucket.push({x,y,heading,team:u.team});
     }
@@ -2060,7 +2088,7 @@ export class Renderer{
     for(const objective of [...scene.objectives,...scene.castles.filter(site=>site.ruined)]){const p=iso(objective.x,objective.y),radius=(objective.radius||4)*HW*1.5;if(p.x+radius>bounds.left&&p.x-radius<bounds.right&&p.y+radius>bounds.top&&p.y-radius<bounds.bottom)this.objectiveGround(c,objective,g,v.zoom);}
     if(ui.showGrid||ui.buildMode||ui.facingPreview){
       c.save();c.globalAlpha=ui.buildMode||ui.facingPreview?1:.24;
-      if(v.zoom>.48){c.lineWidth=.65;for(let y=range.y0;y<=range.y1;y++)for(let x=range.x0;x<=range.x1;x++){const p=iso(x+.5,y+.5);if(p.x<bounds.left||p.x>bounds.right||p.y<bounds.top||p.y>bounds.bottom)continue;diamond(c,p.x,p.y,HW,HH,null,'rgba(197,211,174,.11)');}}
+      if(v.zoom>.48)this.drawTileGrid(c,range);
       else{for(let x=Math.ceil(range.x0/4)*4;x<=range.x1;x+=4){const a=iso(x,range.y0),b=iso(x,range.y1+1);line(c,a.x,a.y,b.x,b.y,'rgba(197,211,174,.10)',.65/v.zoom);}for(let y=Math.ceil(range.y0/4)*4;y<=range.y1;y+=4){const a=iso(range.x0,y),b=iso(range.x1+1,y);line(c,a.x,a.y,b.x,b.y,'rgba(197,211,174,.10)',.65/v.zoom);}}
       c.restore();
     }

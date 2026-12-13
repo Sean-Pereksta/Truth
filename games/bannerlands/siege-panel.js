@@ -55,15 +55,15 @@ export function siegePanel(getGame,selection,defs,tone,toast){
     trigger.setAttribute('aria-controls',panel.id);
     byId('fieldCommands').append(panel);
   }
-  function update(){
+  function update(army=selection()){
     if(!panel){
       const button=byId('siegeMenuButton');
       if(!button)return;
       init(button);
     }
-    const g=getGame(),team=g.playerTeam??0,army=selection();
+    const g=getGame(),team=g.playerTeam??0;
     if(g!==activeGame){activeGame=g;panel.hidden=true;chosenKeep=null;delete castles.dataset.options;delete choices.dataset.options;}
-    const near=army.length?g.buildings.filter(k=>k.hp>0&&k.type==='keep'&&!k.remembered&&g.hostile(team,k.team)&&g.isVisibleTo(team,k)&&army.some(u=>distance(u,k)<=18)):[];
+    const near=army.length?g.buildings.filter(k=>k.hp>0&&k.type==='keep'&&!k.remembered&&g.hostile(team,k.team)&&g.isVisibleTo(team,k)&&army.some(u=>(u.x-k.x)**2+(u.y-k.y)**2<=324)):[];
     const ongoing=army.some(u=>u.order?.siegeKeep);
     trigger.hidden=!near.length&&!ongoing;
     if(trigger.hidden)panel.hidden=true;

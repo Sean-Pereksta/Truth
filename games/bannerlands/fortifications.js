@@ -373,7 +373,7 @@ export function interceptWall(g,u,target){
 // Pick the attacker's bank of a blocked tile. Reachable breaches and open
 // entrances always use the normal flow field; only a sealed route comes here.
 export function nearBank(g,u,goal){
- const n=g.navigation,from=n.index(u),to=n.index(goal);
+ const n=g.navigation.forTeam(u.team),from=n.index(u),to=n.index(goal);
  if(!g.fortObstacles||from<0||to<0||n.regions[from]===n.regions[to])return goal;
  const region=n.regions[from],dx=u.x-goal.x,dy=u.y-goal.y,steps=Math.min(25,Math.ceil(Math.hypot(dx,dy)*2));
  if(region<0)return goal;

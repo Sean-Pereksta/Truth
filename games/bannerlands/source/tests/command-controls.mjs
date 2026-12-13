@@ -560,4 +560,67 @@ test('The persistent hero portrait reports health, return countdown and irreplac
   f.game.mode={kingSurvival:true};f.context.updateHeroBeacon();assert.equal(f.element('heroHudHealth').textContent,'Fallen · one life');assert.doesNotMatch(f.element('heroHudHealth').textContent,/return/i);
 });
 
+test('A large touch selection keeps its move through deaths, new recruits and slight finger drift',()=>{
+  const f=fixture(),army=Array.from({length:500},(_,i)=>f.game.addUnit(0,'infantry',15+i%25*.5,15+Math.floor(i/25)*.5));
+  const old=army.map(u=>u.id);
+  f.ui.selected=new Set(old);
+  let fire;f.context.setTimeout=callback=>{fire=callback;return 1;};
+  const touch=(x,y)=>f.event({pointerType:'touch',button:0,clientX:x,clientY:y});
+  f.canvas.dispatch('pointerdown',touch(400,300));
+  f.canvas.dispatch('pointermove',touch(407,304));
+  f.canvas.dispatch('pointerup',touch(407,304));
+  assert.ok(f.ui.groundTap);assert.equal(f.commands.length,0);
+  army[12].hp=0;f.ui.selected.delete(old[12]);
+  f.game.byId.delete(old[13]);f.ui.selected.delete(old[13]);
+  const reinforcement=f.game.addUnit(0,'archer',21,14);
+  f.ui.selected.add(reinforcement.id);
+  fire();
+  assert.equal(f.commands.length,1);
+  assert.deepEqual([...f.commands[0][0]],old.filter(id=>id!==old[12]&&id!==old[13]));
+  assert.ok(army.every((u,i)=>i===12||i===13||u.order.mode==='move'));
+  assert.equal(f.context.view.x,0);
+});
+
+test('An immediate camera pan after a march tap keeps the original destination and sends only once',()=>{
+  const f=fixture(),a=f.game.addUnit(0,'infantry',17,18),b=f.game.addUnit(0,'infantry',17,19);
+  let fire;f.context.setTimeout=callback=>{fire=callback;return 1;};
+  f.ui.selected=new Set([a.id,b.id]);
+  f.context.queueGroundTap({x:400,y:300},{x:30,y:30});
+  const touch=x=>f.event({pointerType:'touch',button:0,clientX:x,clientY:350});
+  f.canvas.dispatch('pointerdown',touch(500));
+  f.canvas.dispatch('pointermove',touch(530));
+  f.canvas.dispatch('pointermove',touch(550));
+  f.canvas.dispatch('pointerup',touch(550));
+  fire();
+  assert.equal(f.commands.length,1);
+  assert.deepEqual(f.commands[0].slice(1,4),[30,30,'move']);
+});
+
+test('A deliberate change of army cancels a pending tap and never orders the replacement group',()=>{
+  const f=fixture(),a=f.game.addUnit(0,'infantry',17,18),b=f.game.addUnit(0,'infantry',17,19);
+  let fire;f.context.setTimeout=callback=>{fire=callback;return 1;};
+  f.ui.selected=new Set([a.id,b.id]);
+  f.context.queueGroundTap({x:400,y:300},{x:30,y:30});
+  f.ui.selected=new Set([a.id]);
+  fire();
+  assert.equal(f.commands.length,0);
+});
+
+test('Touch orders pass between soldiers and through transparent castle corners, while direct taps still select',()=>{
+  const f=fixture(),a=f.game.addUnit(0,'infantry',20,20),b=f.game.addUnit(0,'infantry',21,20);
+  f.ui.selected=new Set([a.id,b.id]);
+  const keep=f.game.addBuilding(0,'keep',30,30);
+  const tap=(x,y)=>{
+    const e=f.event({pointerType:'touch',button:0,clientX:x,clientY:y});
+    f.canvas.dispatch('pointerdown',e);f.canvas.dispatch('pointerup',e);
+  };
+  // Inside the artwork rectangle, outside the center of the keep.
+  tap(427,246);assert.ok(f.ui.groundTap);assert.equal(f.ui.selected.size,2);
+  f.context.cancelFlick();
+  const foot=worldToScreen(a.x,a.y,f.context.view);
+  tap(foot.x-18,foot.y-9);assert.ok(f.ui.groundTap);assert.equal(f.ui.selected.size,2);
+  f.context.cancelFlick();
+  tap(400,290);assert.ok(f.ui.selectedBuildings.has(keep.id));
+});
+
 console.log(`${cases} command control checks passed.`);

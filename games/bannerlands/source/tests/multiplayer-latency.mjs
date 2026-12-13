@@ -22,7 +22,18 @@ try{
  for(const [i,c]of clients.entries()){c.game.recruit('infantry');c.game.hold(c.game.units.filter(u=>u.team===i).map(u=>u.id));}
  const deadline=Date.now()+20000;while(accepted.some(results=>results.length<2)&&Date.now()<deadline)await sleep(100);
  for(const results of accepted){assert.equal(results.length,2);assert.ok(results.every(r=>r.ok));assert.equal(results[0].duplicate,true);}
- await sleep(3000);await Promise.all(clients.map(c=>c.poll(true)));
+ await sleep(3000);
+ // A faster guest can land its final explicit poll on the fourth, deliberately
+ // dropped response. Verify that the very next poll catches up in that case.
+ await Promise.all(clients.map(async c=>{
+   const previous=c.snapshot.sequence;
+   try{await c.poll(true);}
+   catch(error){
+     if(error.message!=='Simulated lost world response')throw error;
+     await c.poll(true);
+     assert.ok(c.snapshot.sequence>previous,'The guest recovered the missed world update');
+   }
+ }));
  for(const c of clients){assert.equal(c.session.team,c.game.playerTeam);assert.equal(c.metrics.commands,2);assert.ok(c.game.units.every(u=>Number.isFinite(u.x)&&Number.isFinite(u.y)));}
  for(let i=0;i<4;i++)assert.equal(clients[0].game.units.filter(u=>u.team===i).length,initialCounts[i]+8,'A lost purchase acknowledgement must not duplicate troops');
  assert.equal(server.getLobby().players.length,4);assert.ok(droppedStates>0);assert.equal(droppedCommands,4);

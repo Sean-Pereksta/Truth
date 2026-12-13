@@ -39,8 +39,8 @@ export function installBannerCommands({getGame,ui,view,selected,toast,tone,focus
   const roster=()=>team()?.companies||[];
   const owner=id=>roster().find(c=>c.id===id);
   const chosen=()=>Array.from(ui.selected);
-  const companyForSelection=()=>{
-    const troops=selected(),id=troops[0]?.companyId;
+  const companyForSelection=(troops=selected())=>{
+    const id=troops[0]?.companyId;
     return id&&troops.every(u=>u.companyId===id)?owner(id):null;
   };
   const cards=new Map(),spots=[];
@@ -182,7 +182,7 @@ export function installBannerCommands({getGame,ui,view,selected,toast,tone,focus
       currentGame=g;tray.replaceChildren();cards.clear();selectionOrder=[];lastTap=null;multi=false;expand(false);
       $('companyMulti').setAttribute('aria-pressed','false');
     }
-    const list=roster(),c=companyForSelection();
+    const list=roster(),c=companyForSelection(troops);
     toggle.hidden=!ready()||!!ui.advanceMode||!!ui.buildMode||!!ui.rallyMode||!!ui.standardMode;
     if(toggle.hidden)expand(false);
     toggle.querySelector('b').textContent=list.length||'+';

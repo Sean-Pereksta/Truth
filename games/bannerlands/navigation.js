@@ -24,18 +24,42 @@ class MinHeap {
 
 /** Static terrain navigation. Call invalidate after editing terrain at runtime. */
 export class LandsNavigation {
-  constructor(game){
+  constructor(game,root=null,alliance=null){
+    this.root=root||this;this.alliance=alliance;
     this.game=game;this.W=game.W;this.H=game.H;this.version=0;
     this.maxFields=64;this.maxRoutes=256;this.fields=new Map();this.routes=new Map();
     this.fieldWorkBudget=8000;this.fieldWorkRemaining=Infinity;this.fieldWorkTime=NaN;
     this.stats={fieldBuilds:0,routeSearches:0,fieldHits:0,fieldSteps:0,fieldBudgetStops:0};this.invalidate();
+  }
+  // A barred gate is still a passage for the garrison and allied armies.
+  // Build a private grid only for alliances with a closed gate. All grids
+  // share one field quota and one bounded cache, even with sixteen houses.
+  forTeam(team){
+    if(!this.gates?.size)return this;
+    const alliance=this.game.teams?.[team]?.alliance;
+    if(!this.gates.has(alliance))return this;
+    let nav=this.gates.get(alliance);
+    if(!nav){
+      nav=new LandsNavigation(this.game,this,alliance);
+      nav.stats=this.stats;
+      this.gates.set(alliance,nav);
+    }
+    return nav;
   }
   beginUpdate(workBudget=this.fieldWorkBudget){this.fieldWorkRemaining=Math.max(1,workBudget);this.fieldWorkTime=this.game.time;}
   invalidate(){
     this.version++;this.fields.clear();this.routes.clear();this.costs=new Map();
     this.walkable=Uint8Array.from(this.game.tiles,tile=>isPassableTile(tile)?1:0);
     // No terrain mutations. The same grid drives swept motion and routing.
-    if(this.game.fortObstacles)for(const i of this.game.fortObstacles.keys())this.walkable[i]=0;
+    this.gates=null;
+    if(this.game.fortObstacles)for(const [i,b]of this.game.fortObstacles){
+      if(b.type==='gatehouse'||b.type==='great_gatehouse'||b.type==='drawbridge'){
+        const owner=this.game.teams[b.team].alliance;
+        if(this===this.root)(this.gates??=new Map()).set(owner,null);
+        else if(owner===this.alliance)continue;
+      }
+      this.walkable[i]=0;
+    }
     // Static terrain lets an entire swept rectangle be certified in four reads.
     // Near shores and blocked corners we still use the precise swept checks below.
     const stride=this.W+1;this.obstacleStride=stride;this.obstacles=new Uint32Array(stride*(this.H+1));
@@ -88,30 +112,30 @@ export class LandsNavigation {
   }
   createField(target,kind,origin){
     if(origin>=0&&this.regions[origin]!==this.regions[target])return null;
-    if(origin>=0&&Number.isFinite(this.game.time)&&this.fieldWorkTime!==this.game.time)this.beginUpdate();
+    if(origin>=0&&Number.isFinite(this.game.time)&&this.root.fieldWorkTime!==this.game.time)this.root.beginUpdate();
     // A spent search budget must also stop allocations. Otherwise a large set
     // of new goals evicts every unfinished field without advancing any of them.
-    if(origin>=0&&this.fieldWorkRemaining<=0){this.stats.fieldBudgetStops++;return null;}
+    if(origin>=0&&this.root.fieldWorkRemaining<=0){this.stats.fieldBudgetStops++;return null;}
     const {values}=this.costGrid(kind),distance=new Float32Array(this.walkable.length),next=new Int32Array(this.walkable.length),heap=new MinHeap(),settled=new Uint8Array(this.walkable.length);
     distance.fill(Infinity);next.fill(-1);distance[target]=0;heap.push(target,0);
     this.stats.fieldBuilds++;return {distance,next,target,kind,values,heap,settled,complete:false};
   }
   field(goal,kind,origin=-1){
     const target=this.index(goal);if(target<0||!this.walkable[target])return null;
-    kind=this.kind(kind);const key=`${kind}:${target}`;
-    let field=this.fields.get(key);
-    if(field){this.stats.fieldHits++;this.remember(this.fields,key,field,this.maxFields);}else{
+    kind=this.kind(kind);const key=`${this.alliance}:${kind}:${target}`;
+    let field=this.root.fields.get(key);
+    if(field){this.stats.fieldHits++;this.remember(this.root.fields,key,field,this.maxFields);}else{
       field=this.createField(target,kind,origin);if(!field)return null;
-      this.remember(this.fields,key,field,this.maxFields);
+      this.remember(this.root.fields,key,field,this.maxFields);
     }
     if(field.complete||origin>=0&&field.settled[origin])return field;
     // Expand only as far as this company needs, preserving the heap for the next
     // soldier. A nearby home order no longer floods the entire continent.
     const {distance,next,values,heap,settled}=field;
     if(origin>=0&&this.regions[origin]!==this.regions[target])return null;
-    if(origin>=0&&Number.isFinite(this.game.time)&&this.fieldWorkTime!==this.game.time)this.beginUpdate();
+    if(origin>=0&&Number.isFinite(this.game.time)&&this.root.fieldWorkTime!==this.game.time)this.root.beginUpdate();
     while(heap.length){
-      if(origin>=0){if(this.fieldWorkRemaining<=0){this.stats.fieldBudgetStops++;return field;}this.fieldWorkRemaining--;}
+      if(origin>=0){if(this.root.fieldWorkRemaining<=0){this.stats.fieldBudgetStops++;return field;}this.root.fieldWorkRemaining--;}
       this.stats.fieldSteps++;
       const i=heap.pop(),base=distance[i];if(settled[i]||heap.score>base+1e-4)continue;settled[i]=1;
       const offset=i*8;for(let d=0;d<8;d++){const neighbor=this.neighbors[offset+d];if(neighbor<0)continue;const cost=base+neighborLength[d]*(values[i]+values[neighbor])*.5;if(cost<distance[neighbor]-1e-5){distance[neighbor]=cost;next[neighbor]=i;heap.push(neighbor,distance[neighbor]);}}
@@ -120,12 +144,14 @@ export class LandsNavigation {
     field.complete=true;field.heap=null;return field;
   }
   route(from,to,kind='infantry',options={}){
+    const nav=this.forTeam(from?.team);
+    if(nav!==this)return nav.route(from,to,kind,options);
     const origin=this.nearestPassable(from),goal=this.nearestPassable(to),empty={points:[],distance:Infinity,cost:Infinity,reachable:false,crossings:[]};
     if(!origin||!goal)return empty;
-    const start=this.index(origin),target=this.index(goal),className=this.kind(kind),key=`${className}:${start}:${target}`;
+    const start=this.index(origin),target=this.index(goal),className=this.kind(kind),key=`${this.alliance}:${className}:${start}:${target}`;
     if(this.regions[start]!==this.regions[target])return empty;
-    let path=this.routes.get(key);
-    if(path){this.remember(this.routes,key,path,this.maxRoutes);}else{
+    let path=this.root.routes.get(key);
+    if(path){this.remember(this.root.routes,key,path,this.maxRoutes);}else{
       this.stats.routeSearches++;
       const {values,minimum}=this.costGrid(className),distance=new Float32Array(this.walkable.length),previous=new Int32Array(this.walkable.length),heap=new MinHeap();
       distance.fill(Infinity);previous.fill(-1);distance[start]=0;
@@ -138,7 +164,7 @@ export class LandsNavigation {
       }
       if(!found)return empty;
       const indices=[];for(let i=target;i>=0;i=previous[i]){indices.push(i);if(i===start)break;}
-      indices.reverse();path={indices,cost:distance[target]};this.remember(this.routes,key,path,this.maxRoutes);
+      indices.reverse();path={indices,cost:distance[target]};this.remember(this.root.routes,key,path,this.maxRoutes);
     }
     const points=[origin,...path.indices.slice(1,-1).map(i=>this.point(i)),goal],crossings=[];
     if(start!==target&&path.indices.length===2)points.splice(1,0,this.point(start),this.point(target));
@@ -177,18 +203,32 @@ export class LandsNavigation {
     return true;
   }
   steer(unit,goal,kind='infantry'){
+    const nav=this.forTeam(unit.team);
+    if(nav!==this)return nav.steer(unit,goal,kind);
     const destination=this.nearestPassable(goal);if(!destination)return {x:unit.x,y:unit.y,blocked:true};
     const originIndex=this.index(unit);if(originIndex<0||!this.walkable[originIndex])return this.nearestPassable(unit)||{x:unit.x,y:unit.y,blocked:true};
-    const distance=Math.hypot(destination.x-unit.x,destination.y-unit.y),order=unit.order,radius=unit.radius||.1;
+    const distance=Math.hypot(destination.x-unit.x,destination.y-unit.y),order=unit.order,radius=Math.min(.44,unit.radius||.1);
     const followsOrder=order&&Number.isFinite(order.groupX)&&Number.isFinite(order.groupY)&&Math.hypot(goal.x-order.x,goal.y-order.y)<.2;
-    // Nearby pursuits and the final formation alignment should stay responsive.
+    // Keep marching directly toward a clear slot instead of turning back
+    // to a company center behind the soldier or inside a sealed courtyard.
     if(distance<8&&this.clearSegment(unit,destination,radius))return destination;
     let shared=destination;
     if(followsOrder){
-      if(Math.hypot(unit.x-order.groupX,unit.y-order.groupY)>3)shared=this.nearestPassable({x:order.groupX,y:order.groupY})||destination;
-      else if(this.clearSegment(unit,destination,radius))return destination;
+      const cx=order.groupX-unit.x,cy=order.groupY-unit.y;
+      const offset=Math.hypot(destination.x-order.groupX,destination.y-order.groupY);
+      if(distance>=8&&distance<offset+5&&this.clearSegment(unit,destination,radius))return destination;
+      if(cx*cx+cy*cy>9&&cx*(destination.x-unit.x)+cy*(destination.y-unit.y)>0){
+        const center=this.nearestPassable({x:order.groupX,y:order.groupY});
+        if(center&&this.regions[this.index(center)]===this.regions[originIndex])shared=center;
+      }
     }
-    const field=this.field(shared,kind,originIndex);if(!field||!field.settled[originIndex])return {x:unit.x,y:unit.y,blocked:true};
+    const field=this.field(shared,kind,originIndex);
+    if(!field||!field.settled[originIndex]){
+      // A new order needn't wait for a continent-wide field when the whole
+      // swept route is already clear. Never step toward a blocked segment.
+      if(distance>=8&&this.clearSegment(unit,destination,radius))return destination;
+      return {x:unit.x,y:unit.y,blocked:true};
+    }
     if(originIndex===field.target){if(this.clearSegment(unit,destination,radius))return destination;return this.point(originIndex);}
     const next=field.next[originIndex];if(next<0)return {x:unit.x,y:unit.y,blocked:true};
     let point=this.point(next);
@@ -215,7 +255,9 @@ export class LandsNavigation {
   /** Returns true when any part of the attempted displacement hit solid terrain. */
   constrain(unit,oldX,oldY){
     if(!Number.isFinite(unit.x)||!Number.isFinite(unit.y)){unit.x=oldX;unit.y=oldY;return true;}
-    const radius=unit.radius||.1;
+    const nav=this.forTeam(unit.team);
+    if(nav!==this)return nav.constrain(unit,oldX,oldY);
+    const radius=Math.min(.44,unit.radius||.1);
     if(this.openRectangle(Math.min(oldX,unit.x)-radius,Math.min(oldY,unit.y)-radius,Math.max(oldX,unit.x)+radius,Math.max(oldY,unit.y)+radius))return false;
     const start={x:oldX,y:oldY};
     if(!this.isClearPoint(oldX,oldY)){

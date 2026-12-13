@@ -1,5 +1,5 @@
 // Commands open above a persistent corner minimap; the battlefield stays full size.
-export function createBattleHud({navigate,onClose=()=>{}}){
+export function createBattleHud({navigate,onOpen=()=>{},onClose=()=>{}}){
  const $=id=>document.getElementById(id),panel=$('commandPanel');
  const titles={build:'Build',army:'Muster',orders:'Orders',map:'Map',council:'Council',realm:'Realm & objectives',settings:'Settings'};
  const keys={build:'B',army:'U',orders:'O',map:'M',council:'C'};
@@ -28,7 +28,7 @@ export function createBattleHud({navigate,onClose=()=>{}}){
  }
  function open(name){
   if(!titles[name])return;
-  pane=name;sync();$('commandScroll').scrollTop=0;$('closeDrawer').focus({preventScroll:true});
+  pane=name;sync();onOpen();$('commandScroll').scrollTop=0;$('closeDrawer').focus({preventScroll:true});
  }
  for(const button of document.querySelectorAll('[data-drawer]'))button.addEventListener('click',()=>{
   const active=pane===button.dataset.drawer||button.dataset.drawer==='council'&&['realm','settings'].includes(pane);

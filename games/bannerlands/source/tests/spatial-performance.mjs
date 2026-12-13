@@ -52,6 +52,41 @@ test('Hostile queries skip friendly-only buckets and keep mixed bucket order',()
   }
 });
 
+test('Spear threat queries retain only live riders in the original search order',()=>{
+  const hash=new Hash(40,40);
+  const troops=['cavalry','archer','storm_rider','thorn_lancer','infantry','sun_horse_archer','lance_champion'].map((type,id)=>({
+    id,type,team:id===0?0:1,x:4+id%3,y:4+id%2,hp:150
+  }));
+  for(let frame=0;frame<4;frame++){
+    hash.rebuild(troops);
+    const riders=[],all=[];
+    hash.visit(5,5,7.2,u=>{if(!['infantry','archer'].includes(u.type))all.push(u.id);},0);
+    hash.visit(5,5,7.2,u=>riders.push(u.id),0,true);
+    assert.deepEqual(riders,all);
+    if(frame===0){troops[2].x=24;troops[3].hp=0;}
+    if(frame===1)for(const u of troops)if(u.type!=='archer')u.hp=0;
+    if(frame===2)troops[3].hp=150;
+  }
+});
+
+test('Scoring bounds preserve a farther priority target and stable ties',()=>{
+  const g=new Game({scale:'standard',enemies:1,landscape:'open',seed:44277});
+  g.units=[];g.buildings=[];g.byId.clear();
+  for(const t of g.tiles)t.terrain='grass';
+  g.navigation.invalidate();
+  const shooter=g.addUnit(0,'tollhouse_crossbow',30,30);
+  shooter.order={mode:'attack',priority:'cavalry'};
+  const first=g.addUnit(1,'infantry',30,29);
+  const second=g.addUnit(1,'infantry',30,31);
+  const preferred=g.addUnit(1,'thorn_lancer',30,32);
+  g.hash.rebuild(g.units);
+  assert.equal(g.findTarget(shooter),preferred);
+  shooter.order.priority=null;
+  assert.equal(g.findTarget(shooter),first);
+  first.hp=0;
+  assert.equal(g.findTarget(shooter),second);
+});
+
 console.log(`${cases} spatial performance regression checks passed.`);
 if(process.argv.includes('--benchmark')){
   const troops=Array.from({length:1120},(_,id)=>({id,hp:100,x:10+id%40*.4,y:10+Math.floor(id/40)*.4}));

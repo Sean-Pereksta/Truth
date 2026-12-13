@@ -46,6 +46,22 @@ test('Passability, palette, new maps and replaced pixel buffers invalidate cache
   const other=fixture();other.g.tiles[1].owner=1;r.updateTerritory(other.g);assert.deepEqual(f.pixel(0),[0,0,0,0]);assert.deepEqual(f.pixel(1),[160,176,192,255]);
 });
 
+test('The close grid batches strokes and covers shared tile edges twice without drawing outside the map',()=>{
+  const segments=[];
+  let strokes=0,start;
+  const c={beginPath(){},moveTo(x,y){start=[x,y];},lineTo(x,y){segments.push([...start,x,y]);},stroke(){strokes++;}};
+  const r=new Renderer({getContext:()=>c});
+  r.drawTileGrid(c,{x0:1,x1:2,y0:1,y1:2});
+  assert.deepEqual(segments,[
+    [0,28,-56,56],[28,42,-28,70],[0,28,56,56],[-28,42,28,70],
+    [28,42,-28,70],[56,56,0,84],[-28,42,28,70],[-56,56,0,84]
+  ]);
+  segments.length=strokes=0;
+  r.drawTileGrid(c,{x0:0,x1:159,y0:0,y1:127});
+  assert.equal(strokes,2);
+  assert.equal(segments.length,2*(160+128));
+});
+
 test('High graphics depth-sort swaying trees with soldiers; Performance uses cached scenery',()=>{
   const calls=[],alpha=[];
   const ctx={

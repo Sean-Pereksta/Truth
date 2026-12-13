@@ -47,6 +47,26 @@ test('Disconnected destinations are rejected without repeated searches or alloca
   crossing.feature=null;nav.invalidate();assert.equal(nav.route(from,to).reachable,false);
 });
 
+test('A clear long move starts immediately even if the field budget is spent',()=>{
+  const g=fixture(),nav=new LandsNavigation(g),goal={x:87.5,y:58.5};
+  nav.beginUpdate(1);
+  for(let i=0;i<1000;i++){
+    const unit={x:4.5+i%25*.4,y:5.5+Math.floor(i/25)*.4,radius:.14,order:{...goal,groupX:goal.x,groupY:goal.y}};
+    assert.deepEqual(nav.steer(unit,goal),goal);
+  }
+  assert.equal(nav.stats.fieldSteps,1);
+});
+
+test('A sealed company center cannot strand troops with reachable slots',()=>{
+  const g=fixture();
+  for(let y=1;y<g.H-1;y++)g.tiles[y*g.W+40].terrain='water';
+  const nav=new LandsNavigation(g),goal={x:38.5,y:40.5};
+  const unit={x:14.5,y:40.5,radius:.16,order:{...goal,groupX:41.5,groupY:40.5}};
+  const step=nav.steer(unit,goal);
+  assert.ok(!step.blocked&&step.x>unit.x&&step.x<40);
+  assert.equal(nav.stats.fieldBuilds,1);
+});
+
 console.log(`${cases} navigation contention checks passed.`);
 
 if(process.argv.includes('--benchmark')){

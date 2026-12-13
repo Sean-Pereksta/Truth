@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MultiplayerClient} from '../../multiplayer/client.js';
 import {createMatchServer} from '../multiplayer-server.mjs';
+import {createSnapshotDelta,applySnapshotDelta} from '../../multiplayer/transport-delta.js';
 const storage=()=>{const values=new Map();return {getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};};
 const gate=()=>{let release;const promise=new Promise(resolve=>{release=resolve;});return {promise,release};};
 const until=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,20));}throw new Error('Lifecycle condition timed out.');};
@@ -25,6 +26,49 @@ test('formation commands provide pending feedback without mutating the remote wo
   client.session={token:'private',team:1};client.running=true;client.lobby={matchId:'match-1',status:'in-progress'};client.game={units:[unit]};client.lastGood=client.now();client.attachCommands(client.game);
   const before=JSON.stringify(unit),result=client.game.placeFormation([7],{x:20,y:20,preset:'line',width:4,ranks:2,faceX:1,faceY:0});
   assert.equal(result.pending,true);assert.equal(JSON.stringify(unit),before);assert.equal(client.queue[0].matchId,'match-1');assert.equal(result.formation.x,20);client.close();waiting.release();await new Promise(resolve=>setImmediate(resolve));
+});
+
+test('march and rotation updates reuse large slot lists until casualties or reassignments',()=>{
+  for(const key of ['placedFormations','formationAdvances']){
+    const members=Array.from({length:1000},(_,i)=>i+1);
+    const slots=members.map((unitId,index)=>({index,unitId,side:index%20,back:Math.floor(index/20)}));
+    const first={sequence:1,[key]:[{id:4,angle:0,x:12,y:15,members,slots}]};
+    const next=structuredClone(first);
+    next.sequence=2;next[key][0].angle=.5;next[key][0].x=12.1;
+    const delta=createSnapshotDelta(first,next,1,2);
+    assert.ok(JSON.stringify(delta).length<300);
+    assert.deepEqual(applySnapshotDelta(first,delta),next);
+    const changed=structuredClone(next);
+    changed.sequence=3;changed[key][0].members.shift();changed[key][0].slots[0].unitId=null;
+    const casualty=createSnapshotDelta(next,changed,2,3);
+    assert.deepEqual(applySnapshotDelta(next,casualty),changed);
+    assert.equal(first[key][0].slots[0].unitId,1);
+  }
+});
+
+test('queued group orders preserve the IDs and tactics selected at tap time',async()=>{
+  const client=new MultiplayerClient({origin:'http://localhost',storage:storage()});
+  client.session={team:1};client.running=true;client.lobby={matchId:'match-1',status:'in-progress'};
+  client.game={};client.lastGood=client.now();client.attachCommands(client.game);
+  client.sending=true;
+  const selected=Array.from({length:1000},(_,i)=>i+1),options={tactics:{drill:'shield'}};
+  assert.ok(client.game.bannerCommand(selected,'advance',options).pending);
+  selected.length=0;options.tactics.drill='wedge';
+  assert.equal(client.queue[0].args[0].length,1000);
+  assert.equal(client.queue[0].args[2].tactics.drill,'shield');
+  client.close();
+});
+
+test('guest polling includes elapsed transfer time and avoids redundant session writes',async t=>{
+  let now=0,delay=35,writes=0,wait=0;
+  const client=new MultiplayerClient({origin:'http://localhost',storage:{setItem(){writes++;}},now:()=>now});
+  client.running=true;client.session={team:1};client.lobby={matchId:'match-1',status:'in-progress'};
+  client.request=async()=>{now+=delay;return {session:{team:1,lastSeq:0}};};
+  t.mock.method(globalThis,'setTimeout',(_,ms)=>{wait=ms;});
+  await client.poll(true);assert.equal(wait,65);
+  delay=200;await client.poll(true);assert.equal(wait,25);
+  assert.equal(writes,1);
+  client.close();
 });
 
 test('four private sessions retain houses across end/restart and reject a delayed prior-match command',async()=>{

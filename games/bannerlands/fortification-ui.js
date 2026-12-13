@@ -197,7 +197,7 @@ export function createFortPanel({field,gameOf,paintFort,ready,toast,reset,redraw
    if(z.moved||z.shift||z.button!==0||!ready())return false;
    const troops=selected();
    if(!troops.length)return false;
-   const b=buildingAt(p);
+   const b=buildingAt(p,false,z.touch&&troops.length>1);
    if(!b?.fort||!FORTS[b.type].slots||b.progress<1)return false;
    send({keepId:b.fort,sectionId:b.id,action:'man',ids:troops.map(u=>u.id)});
    return true;

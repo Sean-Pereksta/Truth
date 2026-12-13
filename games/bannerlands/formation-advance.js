@@ -1,6 +1,6 @@
 // Cohorts share a destination, front and pace. Individual soldiers retain their
 // slot and may strike nearby enemies, but never choose where the cohort turns.
-import {assignFormationSlots,formationPreview,formationRole,sortFormationTroops,marchSlot,releaseFormationSlots,fillFormationGaps,updatePlacedFormations} from './formation-placement.js';
+import {accessibleSlot,formationCenter,formationNavigation,formationObstacles,assignFormationSlots,formationPreview,formationRole,sortFormationTroops,marchSlot,releaseFormationSlots,fillFormationGaps,updatePlacedFormations} from './formation-placement.js';
 import {BATTLE_FORMS} from './company-geometry.js';
 import {trebuchetOrderLocked} from './regiments.js';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -83,30 +83,45 @@ function fitPassage(g,c,members){
   if((c.passageAt||0)>g.time)return;
   c.passageAt=g.time+.3;
   const fx=Math.cos(c.angle),fy=Math.sin(c.angle),half=c.halfWidth;
-  const depth=Math.max(c.halfDepth,(Math.ceil(c.count/(c.passageColumns||c.columns))-1)*.215);
+  const nav=formationNavigation(g,c.team);
+  // Look at the intended footprint. Feeding the compressed depth back into
+  // this test could keep a wall behind 250 troops in range for 50+ tiles.
+  const depth=c.halfDepth;
   const normalColumns=Math.min(c.columns,c.count);
   let columns=normalColumns;
   // Look ahead before the first rank reaches a choke, and retain the narrow
   // column until the rear clears it. Soldiers then regain their original slots.
   for(let along=-depth-.4;along<=depth+4;along+=.75){
     const point={x:c.x+fx*along,y:c.y+fy*along};
-    if(!g.isWalkable(point.x,point.y))continue;
+    if(!nav.isClearPoint(point.x,point.y,.19))continue;
     let left=0,right=0;
-    for(let side=.215;side<=half+.22;side+=.215){if(!g.navigation.isClearPoint(point.x-fy*side,point.y+fx*side,.19))break;left=side;}
-    for(let side=.215;side<=half+.22;side+=.215){if(!g.navigation.isClearPoint(point.x+fy*side,point.y-fx*side,.19))break;right=side;}
+    for(let side=.215;side<=half+.22;side+=.215){if(!nav.isClearPoint(point.x-fy*side,point.y+fx*side,.19))break;left=side;}
+    for(let side=.215;side<=half+.22;side+=.215){if(!nav.isClearPoint(point.x+fy*side,point.y-fx*side,.19))break;right=side;}
     columns=Math.min(columns,Math.max(1,Math.floor((left+right)/.43)+1));
   }
+  // Let local routing funnel troops through a gate. Recasting an entire
+  // army as one long file sends the rear ranks backwards through the town.
+  const maxRows=Math.ceil(c.count/normalColumns)+6;
+  columns=Math.max(columns,Math.ceil(c.count/maxRows));
   const rows=Math.ceil(c.count/columns);
   c.passageColumns=columns;
   c.crossing=columns<normalColumns;
   for(const u of members){const o=u.order,i=o.advanceIndex;
-    o.marchSide=c.crossing?(i%columns-(columns-1)/2)*.43:o.slotSide;
+    const width=Math.min(columns,c.count-Math.floor(i/columns)*columns);
+    o.marchSide=c.crossing?(i%columns-(width-1)/2)*.43:o.slotSide;
     o.marchBack=c.crossing?(Math.floor(i/columns)-(rows-1)/2)*.43:o.slotBack;
   }
 }
 
-function advancePace(g,members,defs){
-  return Math.min(...members.map(u=>defs[u.type].speed*g.movementMultiplier(u)*g.specialistSpeed(u)))*.7;
+function advancePace(g,members,defs,c){
+  if(c?.paceAt>g.time&&c.paceCount===members.length)return c.pace;
+  const speeds=members.map(u=>defs[u.type].speed*g.movementMultiplier(u)*g.specialistSpeed(u));
+  if(!c)return Math.min(...speeds)*.7;
+  // An isolated snared soldier or a single siege engine can catch up to
+  // the main body. A predominantly slow formation still marches together.
+  speeds.sort((a,b)=>a-b);
+  c.paceCount=members.length;c.paceAt=g.time+.25;
+  return c.pace=speeds[Math.floor(members.length*.12)]*.7;
 }
 
 function waitForRanks(g,c,members){
@@ -118,8 +133,9 @@ function waitForRanks(g,c,members){
 }
 
 function marchToward(g,c,aim,pace,dt){
-  const clear=c.destination&&g.navigation.openRectangle(Math.min(c.x,aim.x)-c.radius,Math.min(c.y,aim.y)-c.radius,Math.max(c.x,aim.x)+c.radius,Math.max(c.y,aim.y)+c.radius);
-  const waypoint=clear?aim:g.navigation.steer(c,aim,'infantry'),dx=waypoint.x-c.x,dy=waypoint.y-c.y,len=Math.hypot(dx,dy);
+  const nav=formationNavigation(g,c.team);
+  const clear=c.destination&&nav.openRectangle(Math.min(c.x,aim.x)-c.radius,Math.min(c.y,aim.y)-c.radius,Math.max(c.x,aim.x)+c.radius,Math.max(c.y,aim.y)+c.radius);
+  const waypoint=clear?aim:nav.steer(c,aim,'infantry'),dx=waypoint.x-c.x,dy=waypoint.y-c.y,len=Math.hypot(dx,dy);
   if(waypoint.blocked||len<=.01)return {speed:0,status:'Blocked'};
   if(c.forward){
     // A detour at a crossing also costs speed. Retain the commanded
@@ -149,7 +165,7 @@ function frontMeleeContact(g,c,members,defs){
       const dx=enemy.x-u.x,dy=enemy.y-u.y,along=dx*fx+dy*fy,lateral=-dx*fy+dy*fx;
       if(along<=Math.abs(lateral)*.4||dx*dx+dy*dy>range*range||!g.isVisibleTo(c.team,enemy))return;
       if((defs[u.type].lanceChampion||u.type==='beacon_engineer')&&!g.combatTerrain.canShoot(u,enemy))return;
-      contact=g.navigation.clearSegment(u,enemy,.05);
+      contact=formationNavigation(g,c.team).clearSegment(u,enemy,.05);
     },c.team);
     if(contact)return true;
   }
@@ -186,20 +202,21 @@ export function startFormationAdvance(g,ids,formation,defs,options={},point){
   const troops=[...new Set(ids||[])].map(id=>g.byId.get(id)).filter(u=>u?.hp>0&&defs[u.type]&&g.teams[u.team]?.alive&&!trebuchetOrderLocked(u));
   if(!troops.length)return {ok:false,message:'Select soldiers first.',count:0};
   const unreachable={ok:false,message:'Choose reachable ground for the advance.',count:0};
+  const nav=formationNavigation(g,troops[0].team);
   let destination;
   if(point!==undefined){
     if(!Number.isFinite(point?.x)||!Number.isFinite(point?.y)||point.x<0||point.y<0||point.x>=g.W||point.y>=g.H)return unreachable;
-    destination=g.navigation.nearestPassable(g.bound({...point}));
+    destination=nav.nearestPassable(g.bound({...point}));
     if(!destination)return unreachable;
-    if(!g.navigation.isClearPoint(destination.x,destination.y,.2))destination=g.navigation.point(g.navigation.index(destination));
+    if(!nav.isClearPoint(destination.x,destination.y,.2))destination=nav.point(nav.index(destination));
   }
   const teams=new Map();for(const u of troops){if(!teams.has(u.team))teams.set(u.team,[]);teams.get(u.team).push(u);}
   const groups=[...teams].map(([team,members])=>{
-    const average=members.reduce((p,u)=>({x:p.x+u.x/members.length,y:p.y+u.y/members.length}),{x:0,y:0}),center=g.navigation.nearestPassable(average)||average;
+    const average=members.reduce((p,u)=>({x:p.x+u.x/members.length,y:p.y+u.y/members.length}),{x:0,y:0}),center=formationCenter(g,members);
     return {team,members,average,center};
   });
-  const regions=g.navigation.regions;
-  if(destination&&groups.some(({center})=>regions[g.navigation.index(center)]!==regions[g.navigation.index(destination)]))return unreachable;
+  const regions=nav.regions;
+  if(destination&&groups.some(({center})=>regions[nav.index(center)]!==regions[nav.index(destination)]))return unreachable;
   g.formationAdvances??=new Map();
   for(const {team,members,average,center} of groups){
     const id=g.nextFormationAdvanceId=(g.nextFormationAdvanceId||0)+1;
@@ -250,7 +267,7 @@ export function startFormationAdvance(g,ids,formation,defs,options={},point){
     cohort.halfDepth=Math.max(.215,...cohort.slots.map(s=>Math.abs(s.back)));
     // On the initial order only, give soldiers crossing over into their new
     // files a short head start. Later losses never restart this interval.
-    cohort.formingUntil=g.time+1.2;
+    cohort.formingUntil=g.time+(cohort.forward?.28:1.2);
     g.formationAdvances.set(id,cohort);
   }
   updateFormationAdvances(g,0,defs);
@@ -339,7 +356,7 @@ function updateForwardAdvance(g,c,members,defs,dt){
     if(alignment<.09)c.checkBearingUntil=0;
   }
   if(waitForRanks(g,c,members))return {speed:0,status:'Forming'};
-  const pace=advancePace(g,members,defs);
+  const pace=advancePace(g,members,defs,c);
   if(c.target&&!c.lockFacing){
     const desired=Math.atan2(c.target.y-c.y,c.target.x-c.x);
     const delta=Math.atan2(Math.sin(desired-c.angle),Math.cos(desired-c.angle));
@@ -353,9 +370,17 @@ function updateForwardAdvance(g,c,members,defs,dt){
   }
   if(!c.target)c.turn=0;
   const fx=Math.cos(c.angle),fy=Math.sin(c.angle);
-  const edge=g.bound({x:c.x+fx*(c.halfDepth+.25),y:c.y+fy*(c.halfDepth+.25)});
-  if((edge.x-c.x)*fx+(edge.y-c.y)*fy<c.halfDepth+.2)return {speed:0,status:'Holding'};
-  const aim=g.bound({x:c.x+fx*7,y:c.y+fy*7});
+  const edge=g.bound({x:c.x+fx*.4,y:c.y+fy*.4});
+  if((edge.x-c.x)*fx+(edge.y-c.y)*fy<.1)return {speed:0,status:'Holding'};
+  const nav=formationNavigation(g,c.team),area=nav.regions[nav.index(c)];
+  // Do not point the flow field at an isolated island or the far side of
+  // an impassable bank. Approach the reachable part of the bearing instead.
+  let aim=null;
+  for(let step=7;step>.1;step-=.5){
+    const p=g.bound({x:c.x+fx*step,y:c.y+fy*step});
+    if(nav.regions[nav.index(p)]===area&&nav.isClearPoint(p.x,p.y,.2)){aim=p;break;}
+  }
+  if(!aim)return {speed:0,status:'Blocked'};
   return marchToward(g,c,aim,pace*turnPace(Math.max(c.turn||0,alignment)),dt);
 }
 
@@ -379,10 +404,16 @@ export function updateFormationAdvances(g,dt,defs){
     const {speed,status}=c.forward?updateForwardAdvance(g,c,members,defs,dt):c.destination?updateDirectedAdvance(g,c,members,defs,dt):updateSeekingAdvance(g,c,members,defs,dt,forcesByTeam);
     if(!c.crossing&&(status==='Advancing'||c.drill&&['Engaged','Holding'].includes(status)))fillFormationGaps(g,c,members,'advanceIndex');
     c.status=status;
+    const nav=formationNavigation(g,c.team);
+    if(!c.obstacleAt||c.obstacleAt<=g.time||c.navigationVersion!==nav.version){
+      const reach=c.halfWidth+c.halfDepth+6;
+      c.obstacles=formationObstacles(g,c.team,nav).filter(b=>Math.abs(b.x-c.x)<reach&&Math.abs(b.y-c.y)<reach);
+      c.obstacleAt=g.time+.5;c.navigationVersion=nav.version;
+    }
     const fx=Math.cos(c.angle),fy=Math.sin(c.angle),marchPace=Math.min(...members.map(v=>defs[v.type].speed))*.9;
     for(const u of members){
       const o=u.order,goal=g.bound({x:c.x-fy*o.marchSide-fx*o.marchBack,y:c.y+fx*o.marchSide-fy*o.marchBack});
-      const safe=g.isWalkable(goal.x,goal.y)?goal:g.navigation.nearestPassable(goal)||u;
+      const safe=accessibleSlot(nav,u,goal,c.obstacles,c);
       if(o.recoverBanner)continue;
       // Ranged files may stop to aim and reload while their escort closes.
       // Rejoin immediately once the shot is lost, or the front pulls away.

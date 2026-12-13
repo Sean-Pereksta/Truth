@@ -7,7 +7,14 @@ const COMMANDS=new Set(['bannerCommand','fortify','siegeCommand','command','setF
 const finiteFields=['x','y','motionVX','motionVY','vx','vy','facingX','facingY','faceX','faceY','angle','attackAnim','hit','life','t','flightHeight','flightAngle'];
 const presentationKeys=['units','buildings','projectiles','effects','standards','placedFormations','formationAdvances'];
 const items=value=>value instanceof Map?value.values():value||[];
-const cloneArgs=value=>JSON.parse(JSON.stringify(value,(_key,v)=>v instanceof Set?[...v]:v));
+const cloneData=value=>JSON.parse(JSON.stringify(value,(_key,v)=>v instanceof Set?[...v]:v));
+function cloneArgs(args){
+ // Freeze the selection for retries without stringifying thousands of IDs
+ // through a JSON replacer before the request is even queued.
+ const ids=args[0];
+ return Array.isArray(ids)&&ids.every(Number.isSafeInteger)
+   ?[ids.slice(),...cloneData(args.slice(1))]:cloneData(args);
+}
 const clock=()=>globalThis.performance?.now()??Date.now();
 export class ConnectionError extends Error{constructor(message,status=0,data=null){super(message);this.status=status;this.data=data;}}
 
@@ -230,12 +237,19 @@ export class MultiplayerClient{
  }
  async pollOnce(generation){
   if(!this.running)return;
+  const started=this.now();let received=false;
   try{
-   const data=await this.request('/api/state'+(!this.snapshot?'?initial=1':'?since='+this.snapshot.sequence),{etag:this.etag});if(!this.running||generation!==this.generation)return;this.lastGood=this.now();
+   const data=await this.request('/api/state'+(!this.snapshot?'?initial=1':'?since='+this.snapshot.sequence),{etag:this.etag});if(!this.running||generation!==this.generation)return;this.lastGood=this.now();received=true;
    if(!data.unchanged){
     const nextLobby=data.lobby||this.lobby;
     if(this.lobby?.matchId!==nextLobby?.matchId){this.game=null;this.snapshot=null;this.etag=null;this.presentation=new PresentationBuffer();this.queue.length=0;this.sequence=0;this.commandEpoch++;this.sending=false;for(const controller of this.commandControllers)controller.abort();}
-    this.lobby=nextLobby;if(data.session){Object.assign(this.session,data.session);this.sequence=Math.max(this.sequence,data.session.lastSeq||0);this.remember();}
+    this.lobby=nextLobby;
+    if(data.session){
+     this.sequence=Math.max(this.sequence,data.session.lastSeq||0);
+     if(Object.keys(data.session).some(key=>data.session[key]!==this.session[key])){
+      Object.assign(this.session,data.session);this.remember();
+     }
+    }
     if(data.delta){
      try{data.snapshot=applySnapshotDelta(this.snapshot,data.delta);}catch{this.snapshot=null;this.etag=null;this.metrics.resyncs++;return;}
     }
@@ -251,11 +265,20 @@ export class MultiplayerClient{
    this.onStatus('connected',this.lobby?.status==='in-progress'?'Connected · host runs the battle':'Connected · waiting in the lobby');
   }catch(error){
    if(generation!==this.generation||!this.running)return;
+   received=false;
    this.lastError=error.message;this.metrics.pollFailures++;
    if(error.status===401||error.status===410||error.status===409){this.running=false;this.forget();this.onStatus('closed',error.message);}
    else this.onStatus('reconnecting','Reconnecting to the host. Your house remains reserved; the battle continues.');
    throw error;
-  }finally{if(this.running&&generation===this.generation){clearTimeout(this.timer);this.timer=setTimeout(()=>this.poll(),this.now()-this.lastGood>5000?1000:100);}}
+  }finally{
+   if(this.running&&generation===this.generation){
+    // The host publishes every 100ms. Count transit and decoding toward that
+    // interval, leaving time for input and drawing after a slow response.
+    const now=this.now(),busy=received&&this.lobby?.status==='in-progress';
+    const wait=now-this.lastGood>5000?1000:busy?Math.max(25,100-(now-started)):100;
+    clearTimeout(this.timer);this.timer=setTimeout(()=>this.poll(),wait);
+   }
+  }
  }
  ready(ready,revision,assetsReady){return this.request('/api/ready',{method:'POST',body:{ready,revision,assetsReady}});}
  chooseHouse(team){return this.request('/api/house',{method:'POST',body:{team}});}
