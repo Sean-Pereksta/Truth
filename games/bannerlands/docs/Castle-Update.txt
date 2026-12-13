@@ -4,22 +4,46 @@ CASTLE REALMS
 Standard: 3 neutral ruins. Epic: 5. Continent: 6.
 Starting castles are additional to these neutral ruins.
 
-Hold at least 90% of living troops inside a ruin's four-tile capture ring for
-60 seconds. The same alliance dominance rules as flags apply. Empty or contested
-time pauses each alliance's saved progress. The house with the strongest local
-presence receives the castle when its alliance completes the capture.
+Control at least 90% of the troops in the four-tile ring for 60 seconds.
+Progress pauses when the site is empty or contested. The house with the most
+local troops receives the castle when its alliance wins control. Restoration
+claims passable ground within eight tiles while preserving allied territory.
 
-Every house begins with 280 troop capacity and its opening castle. Each
-additional held castle adds 60 capacity: one castle allows 280 troops, two allow
-340, three allow 400. Owned land, completed Bannerlands, production buildings
-and upgrades do not increase troop capacity. Territory still supplies income
-and structure slots. Restoring a castle immediately claims passable tiles
-within an eight-tile radius, preserving allied territory. Restored castles
-train and defend like keeps.
+The first castle is included in the starting capacity of 280. Each additional
+castle adds 60 supply. Every City upgrade adds 15 more at that castle. Losing
+a castle removes its bonuses. Surviving troops stay in the army even if this
+puts the house above capacity. Recruitment resumes when enough supply opens.
+
+CASTLE COMMANDS
+Tap a friendly castle. Each purchase applies to that castle. Use Recruit to
+open the roster, Rally to set a destination, or Repair to restore the keep
+and damaged sections. Repairs include breaches where rebuilding is possible.
+Works opens individual building plans, gate controls and garrison orders.
+
+City upgrades cost 185, 320, 525 and 825 gold. Each adds 10% of base training
+speed within seven tiles, excluding dragon incubation. Nearby posts use the
+best local city. These are the total bonuses for each castle.
+
+Level  City       Gold/s   Supply   Extra troops per keep training cycle
+  1    Village       0         0    None
+  2    Township      1        15    1 archer
+  3    Borough       2.25     30    2 archers
+  4    City          3.75     45    2 archers and 1 house specialist
+  5    Capital       5.5      60    2 archers and 2 house specialists
+
+A level 4 city can also muster paid house specialists. Exclusive regiments
+still need their own production facilities.
+
+Defenses cost 360, 480, 675 and 945 gold. The first purchase starts a ring
+around an unfortified keep where the ground allows. Further levels strengthen
+walls and gates, improve garrison cover, and increase the health, range, damage
+and firing speed of nearby towers. Upgraded ring towers fire at half speed
+until soldiers man them. The shield beside the city name shows defense level.
+The two upgrades are independent. District construction in Works and town
+hall improvements in Council remain available alongside them.
 
 A destroyed castle becomes a neutral ruin and can be captured again. Losing an
-additional castle removes its 60 capacity immediately; existing excess troops
-survive, but further recruitment waits for supply. Losing the opening capital
+additional castle removes its 60 capacity immediately. Losing the opening capital
 moves home to another surviving castle. Your faction falls only when its last
 castle is destroyed.
 Flag and Dominion victory conditions still apply in their respective modes.

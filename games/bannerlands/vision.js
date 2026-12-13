@@ -1,4 +1,8 @@
 import {heroSightMultiplier} from './hero-benefits.js';
+// Keep the map legend public while withholding ownership, the purse and timers.
+function publicFlag({id,name,x,y,radius,required,expiresAt,wave,kind,perk,reward,stipend}){
+  return {id,name,x,y,radius,required,expiresAt,wave,kind,perk,reward,stipend};
+}
 // Shared alliance sight and deliberately stale observations. Terrain is public;
 // enemy armies and changing structures are intelligence, never global truth.
 export class WarVision {
@@ -14,7 +18,13 @@ export class WarVision {
   exploredFor(team){if(!this.enabled)return null;this.update();return this.dataFor(team).explored;}
   ownersFor(team){if(!this.enabled)return null;this.update();return this.dataFor(team).owners;}
   sightRadius(entity){
-    if(entity.fort)return entity.progress<1?2:entity.type==='fort_watchtower'?12:entity.type==='signal_tower'?14:entity.manned?7:2;
+    if(entity.ownerAlliance!=null)return entity.perk==='watch'&&!entity.contested?12:5;
+    if(entity.fort){
+      if(entity.progress<1)return 2;
+      if(entity.type==='signal_tower')return 14;
+      if(entity.type==='fort_watchtower'||entity.defenseLevel>=2&&['archer_tower','guard_tower'].includes(entity.type))return 12;
+      return entity.manned?7:2;
+    }
     if(entity.type==='tower')return 12+Math.max(0,(entity.level||1)-1)*3;
     if(entity.type==='keep')return 9+Math.max(0,(entity.level||1)-1);
     const kind=this.game.unitClass(entity);
@@ -29,13 +39,16 @@ export class WarVision {
     const g=this.game,r=this.sightRadius(entity),rr=r*r,x0=Math.max(0,Math.floor(entity.x-r)),x1=Math.min(g.W-1,Math.floor(entity.x+r)),y0=Math.max(0,Math.floor(entity.y-r)),y1=Math.min(g.H-1,Math.floor(entity.y+r));
     for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if((x+.5-entity.x)**2+(y+.5-entity.y)**2<=rr){const index=y*g.W+x;data.current[index]=1;data.explored[index]=1;}
   }
-  buildingSnapshot(b){return Object.freeze({id:b.id,type:b.type,team:b.team,x:b.x,y:b.y,hp:b.hp,maxHp:b.maxHp,level:b.level,radius:b.radius,castleId:b.castleId,fort:b.fort,axis:b.axis,open:b.open,progress:b.progress,stage:b.stage,repairing:b.repairing,restoredCastle:b.restoredCastle,remembered:true,lastSeen:this.game.time});}
+  buildingSnapshot(b){return Object.freeze({id:b.id,type:b.type,team:b.team,x:b.x,y:b.y,hp:b.hp,maxHp:b.maxHp,level:b.level,radius:b.radius,castleId:b.castleId,fort:b.fort,axis:b.axis,open:b.open,progress:b.progress,stage:b.stage,cityLevel:b.cityLevel,defenseLevel:b.defenseLevel,repairing:b.repairing,restoredCastle:b.restoredCastle,remembered:true,lastSeen:this.game.time});}
   unitSnapshot(u){return Object.freeze({id:u.id,type:u.type,team:u.team,x:u.x,y:u.y,hp:u.hp,maxHp:u.maxHp,isKing:!!u.isKing,remembered:true,lastSeen:this.game.time});}
   castleSnapshot(site){return Object.freeze({...site,progress:Object.freeze([...(site.progress||[])]),remembered:true,lastSeen:this.game.time});}
   update(force=false){
     if(!this.enabled)return;const g=this.game;if(!force&&g.time<this.nextUpdate)return;this.nextUpdate=g.time+.2;
     for(const s of g.teams)this.dataFor(s.id);
     for(const data of this.alliances.values())data.current.fill(0);
+    for(const flag of g.objectives)if(flag.ownerAlliance!=null&&this.alliances.has(flag.ownerAlliance)){
+      this.mark(this.alliances.get(flag.ownerAlliance),flag);
+    }
     for(const entity of [...g.units,...g.buildings])if(entity.hp>0&&g.teams[entity.team]?.alive)this.mark(this.dataFor(entity.team),entity);
     const units=new Map(g.units.filter(u=>u.hp>0).map(u=>[u.id,u])),buildings=new Map(g.buildings.filter(b=>b.hp>0).map(b=>[b.id,b])),castles=new Map((g.castles||[]).map(site=>[site.id,site]));
     for(const [alliance,data]of this.alliances){
@@ -68,7 +81,7 @@ export class WarVision {
       }
       const objectives=new Map(g.objectives.map(value=>[value.id,value]));
       for(const [id,memory]of data.objectives)if(!objectives.has(id)&&(visible(memory)||memory.expiresAt<=g.time))data.objectives.delete(id);
-      for(const value of objectives.values())if(visible(value))data.objectives.set(value.id,Object.freeze({...value,progress:Object.freeze([...(value.progress||[])])}));else if(!data.objectives.has(value.id))data.objectives.set(value.id,Object.freeze({id:value.id,name:value.name,x:value.x,y:value.y,radius:value.radius,required:value.required,expiresAt:value.expiresAt,wave:value.wave}));
+      for(const value of objectives.values())if(visible(value))data.objectives.set(value.id,Object.freeze({...value,progress:Object.freeze([...(value.progress||[])])}));else if(!data.objectives.has(value.id))data.objectives.set(value.id,Object.freeze(publicFlag(value)));
       data.campaignEvents=data.campaignEvents.filter(event=>g.time-event.time<=120).slice(-256);
     }
     this.revision++;
@@ -98,7 +111,7 @@ export class WarVision {
     // Read queries never change intelligence. Otherwise extra guest polls
     // could refresh an allied bot's memory between its strategic turns.
     // Publicly announced new waves may appear before the next sight refresh.
-    const values=[...data.objectives.values()];for(const value of game.objectives)if(!data.objectives.has(value.id))values.push({id:value.id,name:value.name,x:value.x,y:value.y,radius:value.radius,required:value.required,expiresAt:value.expiresAt,wave:value.wave});
-    return values.filter(value=>!(value.expiresAt<=game.time)&&(!visible(value)||current.has(value.id))).map(value=>visible(value)?current.get(value.id)||value:{id:value.id,name:value.name,x:value.x,y:value.y,radius:value.radius,required:value.required,expiresAt:value.expiresAt,wave:value.wave,progress:[],controller:null,contested:false,cooldownUntil:0,unseen:true});
+    const values=[...data.objectives.values()];for(const value of game.objectives)if(!data.objectives.has(value.id))values.push(publicFlag(value));
+    return values.filter(value=>!(value.expiresAt<=game.time)&&(!visible(value)||current.has(value.id))).map(value=>visible(value)?current.get(value.id)||value:{...publicFlag(value),progress:[],controller:null,contested:false,cooldownUntil:0,unseen:true});
   }
 }

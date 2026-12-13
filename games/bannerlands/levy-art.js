@@ -57,6 +57,7 @@ export function levyPose(u,g,moving,windup=0,phase=u.phase,reduced=false){
   if(age>=0&&age<.095)return CUT+swing(u,event.at,event)*5+2;
   if(hitAge>=0&&hitAge<.2)return impact.blocked?BLOCK:HIT;
   if(u.knockT>0)return HIT;
+  if(u.shieldBraceUntil>now&&u.shieldGuard==='guard')return BRACE;
   if(hitAge>=.2&&hitAge<.31&&!moving&&!windup)return RECOVER;
   if(!moving&&u.reloading&&u.reload)return reloadFrames[u.reload.stage]??LOAD;
   if(age>=0&&age<.325&&(!moving||event.action!=='fire')){

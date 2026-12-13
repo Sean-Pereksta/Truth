@@ -12,15 +12,15 @@ function fixture(){
   g.navigation.invalidate();return g;
 }
 function step(g,seconds){for(let i=0;i<Math.ceil(seconds/.025);i++){g.time+=.025;g.hash.rebuild(g.units);g.updateUnits(.025);g.updateProjectiles(.025);}}
-function pair(type,targetType='infantry',distance=4.8){
+function pair(type,targetType='infantry',distance=3.6){
   const g=fixture(),u=g.addUnit(0,type,30,30),v=g.addUnit(1,targetType,30+distance,30);
   v.hp=v.maxHp=10000;v.cooldown=1e9;g.hold([u.id,v.id]);v.facingX=0;v.facingY=1;v.order.facingX=0;v.order.facingY=1;u.cooldown=0;g.hash.rebuild(g.units);return {g,u,v};
 }
 
-test('Every crossbow fires real bolts beyond its former range, with higher impact and a cavalry bonus',()=>{
-  for(const [type,oldRange,oldDamage]of [['gilded_crossbow',4.05,23],['tollhouse_crossbow',4.25,28],['sharpshooter',6.25,42]]){
-    const {g,u,v}=pair(type,'cavalry',oldRange+.35),d=UNIT_DEFS[type];
-    assert.ok(d.range>oldRange);assert.ok(d.damage>oldDamage);step(g,.2);
+test('Line crossbows trade reach for heavy bolts, while long-range sharpshooters keep their specialty',()=>{
+  for(const type of types){
+    const d=UNIT_DEFS[type],{g,u,v}=pair(type,'cavalry',d.range-.05);
+    assert.ok(type==='sharpshooter'?d.range>UNIT_DEFS.archer.range:d.range<UNIT_DEFS.archer.range);assert.ok(d.damage>2*UNIT_DEFS.archer.damage);step(g,.2);
     assert.equal(g.projectiles.length,1);assert.equal(g.projectiles[0].type,'bolt');
     assert.equal(v.hp,v.maxHp,'Damage belongs to projectile contact, not release.');
     g.updateProjectiles(2);assert.ok(Math.abs(v.maxHp-v.hp-d.damage*d.cavalryBonus)<1e-6);
@@ -66,7 +66,7 @@ test('Knockback interrupts a partially completed reload and cannot silently relo
 });
 
 test('A genuine displacement cannot finish the last reload fraction, while completed stages survive',()=>{
-  const {g,u,v}=pair('gilded_crossbow','infantry',4);g.attack(u,v);step(g,.2);
+  const {g,u,v}=pair('gilded_crossbow','infantry',3.75);g.attack(u,v);step(g,.2);
   u.reload.progress=u.reload.duration-.02;u.reloadX=u.x-.12;u.knockT=.1;
   g.updateCrossbowReload(u,.06);
   assert.ok(u.reload);assert.equal(u.reload.stage,'raise');assert.ok(Math.abs(u.reload.progress-u.reload.duration*.9)<1e-7);assert.equal(u.reloading,false);

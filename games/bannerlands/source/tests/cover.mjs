@@ -77,7 +77,7 @@ test('Player and rival archers obey the same forest cover and blocked-sightline 
 });
 
 test('High-ground archers gain modest range and actually fire from a hill at an otherwise unreachable enemy',()=>{
-  const g=fixture(),archer=g.addUnit(0,'archer',30.5,30.5),target=g.addUnit(1,'infantry',34.45,30.5);
+  const g=fixture(),archer=g.addUnit(0,'archer',30.5,30.5),target=g.addUnit(1,'infantry',30.5+UNIT_DEFS.archer.range+.3,30.5);
   archer.order={x:archer.x,y:archer.y,mode:'hold'};target.order={x:target.x,y:target.y,mode:'hold'};archer.cooldown=0;archer.seek=0;g.hash.rebuild(g.units);
   assert.equal(g.unitRange(archer),UNIT_DEFS.archer.range);g.updateUnits(.01);assert.equal(g.projectiles.length,0);
   tile(g,30,30).terrain='hill';assert.equal(g.unitRange(archer),UNIT_DEFS.archer.range+.6);archer.cooldown=0;archer.seek=0;g.hash.rebuild(g.units);g.updateUnits(.01);assert.equal(g.projectiles.length,1);

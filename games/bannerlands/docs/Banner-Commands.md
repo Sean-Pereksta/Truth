@@ -2,22 +2,33 @@
 
 Select soldiers by tapping them, dragging a box with the mouse, or holding and dragging on a touchscreen. Drag open ground to pan and pinch to zoom. Tap a visible enemy with troops selected to focus it. The four field commands are available for any selection, including troops outside a permanent company.
 
-| Command | Tap | Hold the button |
+## Form, face and advance
+
+1. Select an army and tap **Form**. On a touchscreen, you can also double-tap open ground and hold the second tap for a quarter of a second.
+2. Release, then choose **Shield Wall**, **Assault Column** or **Wedge**. A translucent outline shows the footprint and the gold arrow shows its facing. Coral marks indicate obstructed positions.
+3. Tap in the direction the army should face. The soldiers organize around their current center. If that center falls in water or a building, the game looks for nearby clear ground reachable by the largest group.
+4. Tap **Advance** to move immediately along that bearing. Tap **Hold** to stop.
+
+| Formation | Use | How it forms |
 | --- | --- | --- |
-| Hold | Form a defensive front at the army's center and face a nearby threat. Soldiers move into place, then brace. | Choose a defensive point or set a facing. |
-| Advance | Tap a destination. The army wheels, compresses at narrow crossings and resumes after front-line contact clears. | Change drill, width, ranks, spacing, reserves and discipline. |
-| Charge | Move aggressively toward the nearest known enemy. Cancel with Hold or Regroup. | Choose a visible target or destination, preferred target class and pursuit distance. |
-| Regroup | Withdraw to the company rally or a friendly castle and recover. | Choose a different temporary regroup point. |
+| Shield Wall | Resist frontal attacks and cavalry | Shields lead, pikes support them, riders take the wings and archers stay back. The wall turns and marches slowly. |
+| Assault Column | Push forward through a narrow front | Heavy infantry leads deep ranks. A force of 100 stands eight across and 13 deep. |
+| Wedge | Lead a fast assault or prepare a charge | Riders take the point. Each rank broadens toward the rear. Protect the exposed flanks. |
 
-The original Orders drawer, keyboard actions and manual formation tools are still available. Form or Z opens the placement sheet. A manual W advance keeps its original halt-on-contact behavior. Hold a field command to save a named local preset or assign a single-letter shortcut. Clear that shortcut to restore the original action. A locked heading uses world coordinates, with zero degrees along increasing X.
+Frontage and depth scale with the selection. A quick order can combine several companies while preserving their permanent membership and settings. For best results let the front settle before charging. Support from nearby troops, facing and position in the formation affect its strength.
 
-## Quick formations
+## Field orders
 
-Select at least two soldiers. On a touchscreen, double-tap open ground and flick on the second touch. The first tap sets the center. Drag toward the direction the soldiers should face, then lift to commit. Slide back to the start of the flick before lifting to cancel. Pinching cancels the gesture too. A single ground tap still moves the selection after a brief wait for the second tap.
+| Command | Effect |
+| --- | --- |
+| Hold | Stop an existing formation in place. Loose troops form a defensive front facing a nearby threat. |
+| Advance | March forward and wheel toward an enemy group within 30 degrees on either side. Continue straight if no group is ahead. |
+| Charge | Break ranks and pursue an enemy. A cohesive wedge gives riders a stronger opening charge. |
+| Retreat | Withdraw to the rally point or a friendly castle to recover. |
 
-The first flick uses **Column**. Open **Form** or press **Z** to pick Line, Block, Column or Wedge. Tap the ground to position the formation. Confirm to reuse that shape on later flicks. The numbers show soldiers across and ranks deep. With 100 soldiers, an automatic block is 10 across by 10 deep, while a column is 8 across by 13 deep with a centered final row of four. A flick can adjust automatic columns and blocks to avoid obstacles while keeping the center and facing fixed. Red crosses mark blocked positions.
+A turning army slows down. Large formations take longer to wheel, and troops reversing direction turn before stepping off. Ranks narrow at crossings, then reopen. Ranged troops can pause to fire while their escorts close. The front stops in contact and resumes when clear. Any new movement order replaces the advance.
 
-Open **More shapes & fine tuning** for Pike Block, Shield Wall, Loose, rotation, facing lock and up to 32 ranks. A manual width overrides automatic sizing. Tap a shape again to restore automatic sizing. Advance uses your selected shape for troops outside companies. A company's saved tactics still apply to banner orders.
+For a specific destination, **W** starts the manual advance. **Z** opens detailed placement. These controls retain the additional historical formations and fine tuning. On a touchscreen, a quick second-tap flick still positions a formation at the first tap. Hold a field command to access tactics and shortcuts.
 
 ## Permanent companies
 
@@ -31,4 +42,4 @@ A card tracks current and maximum strength, health, morale, stamina and integrit
 
 Companies below 15 morale begin a withdrawal and clear the routing state once morale reaches 35. Regroup early to protect veterans. Individual combat experience progresses through Recruit, Trained, Experienced, Veteran, Elite and Royal Guard. Replacement troops start fresh and a company's displayed rank reflects its current members.
 
-Run `node source/tests/banner-companies.mjs` for the simulation and reconnect assertions and `node source/tests/banner-companies-browser.mjs` for touch controls in Playwright. The browser test accepts a Chromium executable path through `BANNERLANDS_BROWSER`.
+Run `node source/tests/forward-orders.mjs` for the formation and advance checks, `node source/tests/banner-companies.mjs` for the simulation and reconnect assertions and `node source/tests/banner-companies-browser.mjs` for touch controls in Playwright. The browser test accepts a Chromium executable path through `BANNERLANDS_BROWSER`.

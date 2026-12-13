@@ -43,7 +43,7 @@ export function combatPose(u,g,definition={},moving=false){
     // their mount or feet for the rest of a reload.
     if(!moving||age<.12||!ranged){
       const dir=iso(event.dx,event.dy),len=Math.hypot(dir.x,dir.y)||1;
-      const lunge=ranged?-1.5*contact:hammer?2.8*contact:definition.spearWeapon?2.5*contact:1.5*contact;
+      const lunge=crossbow?-3.1*contact:ranged?-1.5*contact:hammer?2.8*contact:definition.spearWeapon?2.5*contact:1.5*contact;
       pose={frame,attack:true,contact,recovery,dx:dir.x/len*lunge,dy:dir.y/len*lunge,tilt:ranged?0:hammer?-.035*contact:.018*contact,event,crossbow,ranged,hammer};
     }
   }else if(reload){
@@ -201,7 +201,7 @@ export function visibleCombatEffects(g,bounds,lowDetail=false){
     const key=[Math.floor(p.x/cell),Math.floor(p.y/cell),f.type,f.kind||'',f.team].join('|');
     const prior=bursts.get(key);
     if(!prior||f.life/(f.maxLife||1)>prior.f.life/(prior.f.maxLife||1)){
-      bursts.set(key,{f,p,priority:isSiegeEarthImpact(f)?-1:f.type==='dust'?2:f.type==='hit'?1:0,distance:(p.x-cx)**2+(p.y-cy)**2});
+      bursts.set(key,{f,p,priority:f.gold!=null?-2:isSiegeEarthImpact(f)?-1:f.type==='dust'?2:f.type==='hit'?1:0,distance:(p.x-cx)**2+(p.y-cy)**2});
     }
   }
   const chosen=[...bursts.values()];

@@ -4,9 +4,26 @@ Command armies, conquer the grid, and unite the realm in an isometric real-time 
 
 ## The Age of Sieges
 
-Select a force and use **Hold**, **Advance**, **Charge** or **Regroup**. Open
-**Companies** to give soldiers a banner and assign replacements. Tap a keep to
-develop districts, plan walls and post guards. Lead a company within 18 tiles
+Select troops and tap **Form**, or double-tap open ground and hold the second
+tap for a quarter second. Pick **Shield Wall**, **Assault Column** or **Wedge**,
+then tap a direction. The force faces that way around its current position.
+**Advance** marches ahead and steers toward groups within 30° on either side.
+**Hold** stops the march. **Charge** commits to an attack and **Retreat** sends
+the force back to safety. Open **Companies** to manage permanent groups.
+
+Tap a friendly keep for **City**, **Defenses**, **Repair**, **Recruit** and
+**Rally**. **Works** opens individual wall placement and garrison controls.
+City and defense levels progress independently from I through V. City raises
+income, supply and local training speed. Defenses strengthen gates, walls and
+towers. The first defensive upgrade builds a perimeter where space permits.
+
+Send ground troops to the flags. A first capture pays 75–250 gold and each
+secure 10 seconds earns another payment. Allies share the proceeds. Contesting
+a flag suspends its income. A rapid recapture pays less until the previous
+owner has held it for 60 uncontested seconds. Check the realm panel for perks.
+Scenario progress toward reinforcements and victory uses a separate clock.
+
+ Lead a company within 18 tiles
 of a visible enemy castle to open **Siege**.
 
 See [Banner commands](docs/Banner-Commands.md) for touch and keyboard controls
@@ -105,8 +122,7 @@ Ruined castles are major campaign objectives: Standard maps have 3 neutral ruins
 Epic maps 5 and Continent maps 6. Hold a ruin with 90% local troop dominance for
 60 seconds to restore it. Contested or empty rings pause saved capture progress.
 Every house starts with 280 troop capacity and one castle. Each additional held
-castle adds 60: two castles allow 340 troops, three allow 400. Land, completed
-Bannerlands, production buildings and upgrades do not raise troop capacity.
+castle adds 60. Each City level above I adds 15 more supply.
 Territory still provides income and structure slots. Restoring a castle also
 immediately claims passable land within 8 tiles. Destroyed castles
 become neutral ruins again. A faction survives while it has at least one castle,
@@ -188,18 +204,16 @@ The top strip shows gold and income, troop supply, territory, hero health and
 the current objective. Click the hero to find them, or the objective for the
 realm panel. The bottom command bar opens Build, Muster, Orders, Map and Council.
 On touch, Map toggles the minimap and its Map details button opens the drawer.
-Select troops for a count by type and quick Advance and Hold controls. Tap
-Advance, then tap the battlefield to choose where to march and face.
-Click the selected count to center the camera on that formation. A loss alert
+Tap Advance to march forward. Use Advance to point in Orders for a specific
+destination. Tap the selected count above More on phones to find the formation
+or view additional orders. The top chevron folds resources and, on portrait
+phones with troops selected, hides the lower navigation strip. A loss alert
 with a location marker takes you to the affected area.
 
-With the drawer closed and a mixed army selected, the visible HUD covered
-12.38% of a 1366×768 viewport and 6.26% at 1920×1080 in Chrome. The measurement
-included the minimap and a temporary order confirmation. Players could locate
-the formation and issue Advance or Hold directly. The painted command bar
+The painted command bar
 shows shortcuts on desktop. On a horizontal phone it sits under the right
 thumb, with six orders in a single row at the lower left. Open Orders to see
-the formation status and troop roster, or Options to find the selected army.
+the formation status and troop roster, or More to find the selected army.
 Chrome touch emulation covered 320×740, 390×844, 667×375, 740×320, 844×390
 and 1536×688. The three landscape phone sizes used 32-pixel side insets and
 an 8-pixel bottom inset. Drawer dismissal, 44-pixel command targets, minimap
@@ -207,8 +221,8 @@ toggling, pan, pinch and issuing an order on the exposed field passed.
 
 Drag to pan, pinch to zoom, hold briefly and drag to box-select, or double-tap a
 troop to select all living troops of that exact type. With troops selected, tap
-ground to move or a visible enemy to target it. Attack and Options buttons
-appear at bottom left; Options includes nearby expansion, cavalry patrol and the
+ground to move or a visible enemy to target it. Charge and More buttons
+appear at bottom left. More includes nearby expansion, cavalry patrol and the
 selected hero's flag action. More orders retains formations, groups, rallies and
 all advanced controls. Construction and rally targeting keep drag-to-pan
 available. Desktop controls are unchanged.

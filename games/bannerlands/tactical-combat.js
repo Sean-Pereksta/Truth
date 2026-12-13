@@ -65,6 +65,7 @@ export function directionalShieldMultiplier(target,source,shieldType){
   const length=Math.hypot(dx,dy),fl=Math.hypot(target.facingX,target.facingY);
   if(!(length>.001&&fl>.5))return 1;
   const dot=(dx*target.facingX+dy*target.facingY)/(length*fl),heavy=shieldType==='heavy';
+  if(source.impactKind==='charge'&&source.chargeGuard!=null)return source.chargeGuard;
   if(dot<-.5)return heavy?1.5:1.25;
   if(dot<.5)return 1;
   if(target.shieldGuard!=='guard'||target.knockT>0||target.spearState==='disrupted')return 1;

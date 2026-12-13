@@ -30,7 +30,7 @@ try{
   const selected=()=>page.evaluate(()=>window.__bannerlands.ui.selected.size);
   const initial=await selected();
   assert.ok(initial>0);
-  assert.deepEqual(await page.locator('[data-banner-action]').allTextContents(),['Hold','Advance','Charge','Regroup']);
+  assert.deepEqual(await page.locator('[data-banner-action]').allTextContents(),['Hold','Advance','Charge','Retreat']);
   await tap('#companyToggle');await tap('#companyCreate');
   await field('name').fill('The Blue Watch');await field('color').selectOption('3');
   await field('auto').check();await field('drill').selectOption('square');

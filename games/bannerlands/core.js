@@ -1,3 +1,4 @@
+import {flagSite,hasFlagPerk,updateFlag,chooseFlag} from './flag-economy.js';
 import * as Companies from './companies.js';
 import {registerSiege,siegeCommand,updateSieges,siegeFacility} from './siege.js';
 import {checkpointReload,advanceReload,sweptWeaponContact} from './tactical-combat.js';
@@ -59,7 +60,7 @@ for(const h of HOUSES)Object.assign(h,HOUSE_IDENTITIES[h.sigil],{weaknesses:HOUS
 
 export const UNIT_DEFS = {
   infantry:{label:'Swordsmen',cost:100,batch:8,hp:132,damage:13,range:.64,speed:1.42,rate:.83,radius:.145,role:'Armored frontline · vulnerable to full charges'},
-  archer:{label:'Archers',cost:130,batch:8,hp:80,damage:12,range:3.65,speed:1.38,rate:1.2,radius:.13,role:'Ranged volleys · counters infantry'},
+  archer:{label:'Archers',cost:130,batch:8,hp:80,damage:16,range:4.65,speed:1.38,rate:1.4,radius:.13,role:'High volleys over allies · strong against light troops'},
   cavalry:{label:'Cavalry',cost:180,batch:6,hp:175,damage:24,range:.73,speed:2.25,rate:1.15,radius:.195,role:'Fast flanks · counters archers'},
   siege:{label:'Catapults',cost:240,batch:2,hp:194,damage:82,range:5.4,speed:.88,rate:3.1,radius:.24,role:'Area bombardment · destroys buildings'},
   hero:{label:'Commander',cost:0,batch:1,hp:800,damage:28,range:.85,speed:1.72,rate:.7,radius:.2,role:'A resilient rallying champion'}
@@ -96,7 +97,7 @@ for(const h of HOUSES){const c=HOUSE_CONTENT[h.sigil];h.advantages=[...h.advanta
 
 UNIT_DEFS.winter_guard={"label":"Winter Guard","class":"infantry","house":"wolf","cost":240,"batch":4,"hp":212,"damage":20,"range":0.78,"speed":1.25,"rate":0.95,"radius":0.15,"role":"House elite frontline · counters cavalry"};
 BUILD_DEFS.winter_hall={"label":"Winter Hall","house":"wolf","cost":360,"hp":1000,"interval":34,"batch":3,"unit":"winter_guard","radius":0.58,"role":"Trains 3 winter guard every 34 seconds before house bonuses"};
-UNIT_DEFS.gilded_crossbow={"label":"Gilded Crossbows","class":"archer","house":"lion","cost":240,"batch":4,"hp":118,"damage":60,"range":5.5,"speed":1.32,"rate":3,"radius":0.15,"crossbow":true,"reloadStyle":"belt","cavalryBonus":1.8,"projectile":"bolt","role":"Long-range bolts · strong cavalry impact · stationary belt reload"};
+UNIT_DEFS.gilded_crossbow={"label":"Gilded Crossbows","class":"archer","house":"lion","cost":240,"batch":4,"hp":118,"damage":60,"range":3.85,"speed":1.12,"rate":3,"radius":0.15,"crossbow":true,"reloadStyle":"belt","cavalryBonus":1.8,"projectile":"bolt","role":"Armor-piercing bolts · strong cavalry impact · stationary belt reload"};
 BUILD_DEFS.mercenary_guild={"label":"Mercenary Guild","house":"lion","cost":380,"hp":1000,"interval":36,"batch":3,"unit":"gilded_crossbow","radius":0.58,"role":"Trains 3 gilded crossbows every 36 seconds before house bonuses"};
 UNIT_DEFS.dragonfire_acolyte={"label":"Dragonfire Acolytes","class":"siege","house":"dragon","cost":300,"batch":2,"hp":170,"damage":48,"range":4.25,"speed":1.22,"rate":3.15,"radius":0.23,"role":"House elite bombardment · destroys buildings"};
 BUILD_DEFS.dragonfire_foundry={"label":"Dragonfire Foundry","house":"dragon","cost":440,"hp":1000,"interval":48,"batch":1,"unit":"dragonfire_acolyte","radius":0.58,"role":"Trains 1 dragonfire acolytes every 48 seconds before house bonuses"};
@@ -108,7 +109,7 @@ UNIT_DEFS.dune_skirmisher={"label":"Dune Skirmishers","class":"archer","house":"
 BUILD_DEFS.sunspear_yard={"label":"Sunspear Yard","house":"sun","cost":350,"hp":1000,"interval":32,"batch":3,"unit":"dune_skirmisher","radius":0.58,"role":"Trains 3 dune skirmishers every 32 seconds before house bonuses"};
 UNIT_DEFS.ironborn_reaver={"label":"Ironborn Reavers","class":"infantry","house":"kraken","cost":230,"batch":5,"hp":178,"damage":25,"range":0.75,"speed":1.815,"rate":1,"radius":0.15,"role":"House elite frontline · counters cavalry"};
 BUILD_DEFS.raider_longhall={"label":"Raider Longhall","house":"kraken","cost":360,"hp":1000,"interval":34,"batch":3,"unit":"ironborn_reaver","radius":0.58,"role":"Trains 3 ironborn reavers every 34 seconds before house bonuses"};
-UNIT_DEFS.vale_sentinel={"label":"Vale Sentinels","class":"archer","house":"falcon","cost":250,"batch":4,"hp":145,"damage":64,"range":4.3,"speed":1.3,"rate":3.2,"crossbow":true,"reloadStyle":"compact-lever","cavalryBonus":1.9,"projectile":"bolt","radius":0.15,"role":"House elite ranged troops · counters infantry"};
+UNIT_DEFS.vale_sentinel={"label":"Vale Sentinels","class":"archer","house":"falcon","cost":250,"batch":4,"hp":145,"damage":64,"range":3.8,"speed":1.15,"rate":3.2,"crossbow":true,"reloadStyle":"compact-lever","cavalryBonus":1.9,"projectile":"bolt","radius":0.15,"role":"House elite ranged troops · counters infantry"};
 BUILD_DEFS.falcon_roost={"label":"Falcon Roost","house":"falcon","cost":400,"hp":1000,"interval":39,"batch":3,"unit":"vale_sentinel","radius":0.58,"role":"Trains 3 vale sentinels every 39 seconds before house bonuses"};
 UNIT_DEFS.dread_pike={"label":"Dread Pikes","class":"infantry","house":"flayed","cost":230,"batch":5,"hp":198,"damage":25,"range":1,"speed":1.35,"rate":1.1,"radius":0.15,"role":"House elite frontline · counters cavalry"};
 BUILD_DEFS.dreadfort_yard={"label":"Dreadfort Yard","house":"flayed","cost":370,"hp":1000,"interval":35,"batch":3,"unit":"dread_pike","radius":0.58,"role":"Trains 3 dread pikes every 35 seconds before house bonuses"};
@@ -156,8 +157,12 @@ Object.assign(UNIT_DEFS.dread_pike,{spearWeapon:true,weaponKind:'pike',weaponRea
 Object.assign(UNIT_DEFS.bridge_warden,{spearWeapon:true,weaponKind:'spear',weaponReach:1.65,range:1.65,interception:.8});
 for(const type of ['cavalry','storm_rider','thorn_lancer','lance_champion'])UNIT_DEFS[type].weaponKind='lance';
 UNIT_DEFS.dune_skirmisher.projectile='javelin';
-UNIT_DEFS.gilded_crossbow.impact='60-damage bolts; 108 against cavalry. A belt-assisted reload needs 3 seconds of stationary work. Completed stages survive movement.';
+UNIT_DEFS.gilded_crossbow.impact='Bolts hit for 60 damage, or 108 against cavalry. Reload for 3 seconds while stationary. Completed stages survive movement.';
 
+for(const d of Object.values(UNIT_DEFS)){
+  if(!d.crossbow)continue;
+  d.impact+=' Clear lanes improve accuracy. Bolts pierce 55% of armor upgrades and push survivors back slightly.';
+}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ds=(a,b)=> (a.x-b.x)**2+(a.y-b.y)**2;
 const MAX_UNIT_RADIUS=Math.max(...Object.values(UNIT_DEFS).map(unit=>unit.radius||0));
@@ -358,23 +363,24 @@ export class Game {
   knownCastleSites(team){return this.config.fogOfWar&&this.vision?this.vision.knownCastleSites(team):this.castles;}
   knownObjectives(team){return this.config.fogOfWar&&this.vision?this.vision.knownObjectives(team):this.objectives;}
   buildingRadius(b){return b?.radius||BUILD_DEFS[b?.type]?.radius||.5;}
+  castleDetails(id,team=this.playerTeam??0){return Forts.castleDetails(this,id,team);}
   townHallDetails(team=0){
     const hall=this.buildings.find(b=>b.team===team&&b.type==='keep'&&b.hp>0),level=hall?.level||1,d=HALL_LEVELS[level],next=HALL_LEVELS[level+1];
-    return {level,max:3,label:d.label,hp:hall?.hp||0,maxHp:hall?.maxHp||d.hp,damage:d.damage,range:d.range,radius:d.radius,cost:next?.cost||0,nextLevel:next?level+1:null,nextHp:next?.hp||d.hp,maxed:!next,alive:!!hall&&this.teams[team]?.alive};
+    return {level,max:3,label:d.label,hp:hall?.hp||0,maxHp:hall?.maxHp||d.hp,damage:Forts.defensiveDamage(hall,d.damage),range:Forts.defensiveRange(hall,d.range),radius:d.radius,cost:next?.cost||0,nextLevel:next?level+1:null,nextHp:Forts.defensiveHP(hall,next?.hp||d.hp),maxed:!next,alive:!!hall&&this.teams[team]?.alive};
   }
   upgradeTownHall(team=0){
     const s=this.teams[team],d=this.townHallDetails(team);if(!d.alive)return result(false,'Your town hall has fallen.');if(d.maxed)return result(false,'Your Royal Citadel is already level 3.');if(s.gold<d.cost)return result(false,`You need ${d.cost} gold.`);
-    const hall=this.buildings.find(b=>b.team===team&&b.type==='keep'&&b.hp>0),next=HALL_LEVELS[d.nextLevel],fraction=hall.hp/hall.maxHp;s.gold-=d.cost;hall.level=d.nextLevel;hall.maxHp=next.hp;hall.hp=next.hp*fraction;hall.radius=next.radius;
-    this.event(`${s.name} upgraded to a level ${hall.level} ${next.label}.`,team);return result(true,`${next.label} complete: level ${hall.level}, ${next.hp.toLocaleString()} maximum health.`);
+    const hall=this.buildings.find(b=>b.team===team&&b.type==='keep'&&b.hp>0),next=HALL_LEVELS[d.nextLevel],fraction=hall.hp/hall.maxHp;s.gold-=d.cost;hall.level=d.nextLevel;hall.maxHp=Forts.defensiveHP(hall,next.hp);hall.hp=hall.maxHp*fraction;hall.radius=next.radius;
+    this.event(`${s.name} upgraded to a level ${hall.level} ${next.label}.`,team);return result(true,`${next.label} complete: level ${hall.level}, ${hall.maxHp.toLocaleString()} maximum health.`);
   }
   towerDetails(id,team=0){
     const entity=this.byId.get(id),tower=entity?.type==='tower'?entity:null,level=clamp(tower?.level||1,1,3),d=TOWER_LEVELS[level],next=TOWER_LEVELS[level+1];
-    return {id:tower?.id??id,level,max:3,label:d.label,hp:tower?.hp||0,maxHp:tower?.maxHp||d.hp,radius:d.radius,damage:d.damage,range:d.range,cost:next?.cost||0,nextLevel:next?level+1:null,nextHp:next?.hp||d.hp,maxed:!next,alive:!!tower&&tower.team===team&&tower.hp>0&&!!this.teams[team]?.alive};
+    return {id:tower?.id??id,level,max:3,label:d.label,hp:tower?.hp||0,maxHp:tower?.maxHp||d.hp,radius:d.radius,damage:Forts.defensiveDamage(tower,d.damage),range:Forts.defensiveRange(tower,d.range),cost:next?.cost||0,nextLevel:next?level+1:null,nextHp:Forts.defensiveHP(tower,next?.hp||d.hp),maxed:!next,alive:!!tower&&tower.team===team&&tower.hp>0&&!!this.teams[team]?.alive};
   }
   upgradeTower(id,team=0){
     const details=this.towerDetails(id,team),s=this.teams[team];if(!details.alive)return result(false,'Select one of your living watchtowers.');if(details.maxed)return result(false,'This Royal Bastion is already level 3.');if(s.gold<details.cost)return result(false,`You need ${details.cost} gold.`);
-    const tower=this.byId.get(id),next=TOWER_LEVELS[details.nextLevel],fraction=clamp(tower.hp/tower.maxHp,0,1);s.gold-=details.cost;tower.level=details.nextLevel;tower.maxHp=next.hp;tower.hp=next.hp*fraction;tower.radius=next.radius;
-    this.event(`${s.name} upgraded a tower to a level ${tower.level} ${next.label}.`,team);return result(true,`${next.label} complete: level ${tower.level}, ${next.hp.toLocaleString()} maximum health.`);
+    const tower=this.byId.get(id),next=TOWER_LEVELS[details.nextLevel],fraction=clamp(tower.hp/tower.maxHp,0,1);s.gold-=details.cost;tower.level=details.nextLevel;tower.maxHp=Forts.defensiveHP(tower,next.hp);tower.hp=tower.maxHp*fraction;tower.radius=next.radius;
+    this.event(`${s.name} upgraded a tower to a level ${tower.level} ${next.label}.`,team);return result(true,`${next.label} complete: level ${tower.level}, ${tower.maxHp.toLocaleString()} maximum health.`);
   }
   callTeamOrder(kind,x,y,team=0){
     const s=this.teams[team],tile=this.tileAt(x,y);if(!s?.alive||!this.mode.teams)return result(false,'Coordinated orders require a living house in a team campaign.');if(!['assault','defend'].includes(kind)||!Number.isFinite(x)||!Number.isFinite(y)||!isPassableTile(tile))return result(false,'Choose open ground, a bridge or a mountain pass for your allies.');
@@ -389,7 +395,7 @@ export class Game {
   }
   createObjectives(){
     if(this.mode.flagWaves)return;
-    const count=this.objectiveScores.length,spots=this.mode.controlGoal?[[.5,.5]]:[[.5,.5],[.34,.34],[.66,.66]],names=['Crown Standard','Western Standard','Eastern Standard'];
+    const count=this.objectiveScores.length,spots=this.mode.controlGoal?[[.5,.5]]:[[.5,.5],[.34,.34],[.66,.66]];
     for(let i=0;i<spots.length;i++){
       const anchor={x:Math.floor(this.W*spots[i][0])+.5,y:Math.floor(this.H*spots[i][1])+.5};let p=null,best=Infinity;
       // Validate the final location: snapping away from water must never move a flag into a starting army.
@@ -400,7 +406,8 @@ export class Game {
         if(room<21)continue;p=candidate;best=score;
       }
       p=p||this.navigation.nearestPassable(anchor);
-      this.objectives.push({id:i,name:names[i],...p,radius:this.mode.controlGoal?5:4,required:this.mode.controlGoal||this.mode.flagRequired||30,progress:Array(count).fill(0),controller:null,contested:false,cooldownUntil:0,captures:0});
+      const site=flagSite(this.config.seed,i);
+      this.objectives.push({id:i,...site,name:this.mode.controlGoal?'Crown Standard':site.label,...p,radius:this.mode.controlGoal?5:4,required:this.mode.controlGoal||this.mode.flagRequired||30,progress:Array(count).fill(0),controller:null,contested:false,cooldownUntil:0,captures:0});
     }
   }
   kingFor(team){const king=this.byId.get(this.teams[team]?.kingId);return king?.hp>0&&king.isKing?king:null;}
@@ -412,17 +419,17 @@ export class Game {
         let room=0;for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++)if(x*x+y*y<=9&&this.isWalkable(p.x+x,p.y+y))room++;if(room<21)continue;point=p;best=score;
       }
       if(!point)continue;
-      this.objectives.push({id:this.nextFlagId++,name:`Crown Reinforcement ${i+1}`,...point,radius:4,required:this.mode.flagRequired,progress:Array(this.objectiveScores.length).fill(0),controller:null,contested:false,cooldownUntil:0,captures:0,expiresAt:this.time+this.mode.flagInterval,wave:this.flagWave});
+      this.objectives.push({id:this.nextFlagId++,...flagSite(this.config.seed,i,true),name:`Crown Reinforcement ${i+1}`,...point,radius:4,required:this.mode.flagRequired,progress:Array(this.objectiveScores.length).fill(0),controller:null,contested:false,cooldownUntil:0,captures:0,expiresAt:this.time+this.mode.flagInterval,wave:this.flagWave});
     }
     this.nextFlagWaveAt=this.time+this.mode.flagInterval;this.event(`Central flag wave ${this.flagWave}: capture a standard for ${this.mode.flagReinforcements} reinforcements at your king.`,this.config.multiplayer?-1:0);
   }
   updateObjectives(dt){
     if(this.mode.flagWaves){if(this.time>=this.nextFlagWaveAt)this.spawnRoyalFlags();this.objectives=this.objectives.filter(flag=>flag.expiresAt>this.time&&!flag.consumed);}
+    for(const team of this.teams)team.flagIncome=0;
     for(const flag of this.objectives){
-      if(this.time<flag.cooldownUntil){flag.controller=null;flag.contested=false;continue;}
-      const counts=Array(this.objectiveScores.length).fill(0);let total=0;
-      this.hash.visit(flag.x,flag.y,flag.radius,u=>{if(u.hp>0&&this.teams[u.team].alive&&ds(u,flag)<=flag.radius**2){counts[this.teams[u.team].alliance]++;total++;}});
-      const dominant=total?counts.findIndex(n=>n>0&&n/total>=.9):-1;flag.controller=dominant<0?null:dominant;flag.contested=total>0&&dominant<0;
+      const dominant=updateFlag(this,flag,dt);
+      if(this.time<flag.cooldownUntil){flag.controller=null;continue;}
+      flag.controller=dominant<0?null:dominant;
       if(dominant<0)continue;
       if(this.mode.controlGoal){this.controlScores[dominant]=Math.min(this.mode.controlGoal,this.controlScores[dominant]+dt);flag.progress[dominant]=this.controlScores[dominant];if(this.controlScores[dominant]>=this.mode.controlGoal-1e-7){this.winner=this.teams.find(s=>s.alive&&s.alliance===dominant).id;this.victoryReason=`Held the Crown Standard for ${this.mode.controlGoal} seconds`;this.event(`${this.teams[this.winner].name} controls the crown.`,this.winner);return;}continue;}
       flag.progress[dominant]=Math.min(flag.required,flag.progress[dominant]+dt);
@@ -437,7 +444,7 @@ export class Game {
       for(let i=0;i<this.mode.flagReinforcements;i++){const angle=i*2.399963,goal=this.navigation.nearestPassable(this.bound({x:king.x+Math.cos(angle)*(1+i%3*.35),y:king.y+Math.sin(angle)*(1+i%3*.35)}));if(!goal)continue;const u=this.addUnit(team.id,types[i%types.length],goal.x,goal.y);u.royalReinforcement=true;this.idle([u.id]);}
       this.event(`${team.name} secured ${flag.name}: ${this.mode.flagReinforcements} reinforcements join its king!`,team.id);return;
     }
-    this.objectiveScores[alliance]++;flag.captures++;flag.progress[alliance]=0;flag.cooldownUntil=this.time+(this.mode.flagCooldown||20);flag.controller=null;flag.contested=false;
+    this.objectiveScores[alliance]++;flag.captures++;flag.progress[alliance]=0;flag.cooldownUntil=this.time+(this.mode.flagCooldown||20);flag.controller=null;
     for(let i=0;i<8;i++){const s=members[i%members.length],hall=this.buildings.find(b=>b.team===s.id&&b.type==='keep'&&b.hp>0);if(!hall)continue;const a=i*2.399963,u=this.addUnit(s.id,this.houseContent(s.id).unit,hall.x+Math.cos(a)*(this.buildingRadius(hall)+.65),hall.y+Math.sin(a)*(this.buildingRadius(hall)+.65));u.elite=true;u.maxHp*=1.5;u.hp=u.maxHp;this.idle([u.id]);}
     this.event(`${members[0].teamName} secured ${flag.name}: 8 Royal Guard reinforcements!`,members[0].id);
     if(this.mode.objectiveGoal&&this.objectiveScores[alliance]>=this.mode.objectiveGoal){this.winner=members.find(s=>s.id===0)?.id??members[0].id;this.victoryReason=`Secured ${this.mode.objectiveGoal} standards`;}
@@ -506,7 +513,7 @@ export class Game {
     else this.eliminate(keep.team,'castle',keep);
   }
   eliminate(team,reason='castle',location=null){
-    const s=this.teams[team];if(!s?.alive)return;s.alive=false;s.count=0;s.tiles=0;s.value=0;s.banners=0;s.keeps=0;s.income=0;s.heroTimer=0;s.rally=null;
+    const s=this.teams[team];if(!s?.alive)return;s.alive=false;s.count=0;s.tiles=0;s.value=0;s.banners=0;s.keeps=0;s.cityIncome=0;s.citySupply=0;s.income=0;s.heroTimer=0;s.rally=null;
     delete s.dragonId;
     if(this.dragonBurns)for(const [id,burn] of this.dragonBurns)if(burn.team===team||this.byId.get(id)?.team===team){
       const foe=this.byId.get(id);if(foe&&burn.flight)foe.dragonPanicUntil=0;
@@ -568,8 +575,10 @@ export class Game {
   trainingRate(b){
     if(b.type==='dragonspire')return 1;
     const s=this.teams[b.team];let rate=(s.sigil==='rose'?1+Math.min(.2,s.banners*.02):s.sigil==='lion'?.9:1)*(BUILD_DEFS[b.type]?.trainingFactor||1)*heroTrainingMultiplier(this,b,BUILD_DEFS);
+    rate*=1+.1*((b.cityLevel||b.districtLevel||1)-1);
     if(b.type==='workshop')rate*=s.sigil==='beacon'?1.25:s.sigil==='rose'?.75:s.sigil==='frog'?.8:1;
     if(b.type==='range'&&s.sigil==='huntsman')rate*=.85;
+    if(this.unitClass(BUILD_DEFS[b.type]?.unit)==='cavalry'&&hasFlagPerk(this,b.team,'stables'))rate*=1.2;
     if(b.type!==this.houseContent(b.team)?.building)return rate;
     if(s.sigil==='wolf'&&this.nearBuilding(b,b.team,6,p=>p.type==='keep'))rate*=1.15;
     if(s.sigil==='dragon'&&s.upgrades.weapons>=1)rate*=1.15;
@@ -600,13 +609,17 @@ export class Game {
       if(this.isHuman(team))u.trebuchetState='packed';
       else{u.setupProgress=0;u.setupX=u.x;u.setupY=u.y;}
     }if(type==='hero')BattleStandards.attachHero(this,u);
+    if(!['dragon','hero','siege'].includes(this.unitClass(u))&&hasFlagPerk(this,team,'forge'))u.forgedArmor=true;
     if(type==='dragon'){
       s.dragonId=u.id;
       for(const b of this.buildings)if(b.team===team&&b.type==='dragonspire')b.spawnTimer=0;
     }
     return u;
   }
-  addBuilding(team,type,x,y){const d=BUILD_DEFS[type],rally=this.teams[team]?.rally,b={id:this.nextId++,team,type,x,y,hp:d.hp,maxHp:d.hp,level:type==='keep'||type==='tower'?1:undefined,radius:d.radius,spawnTimer:0,cooldown:this.random(),hit:0,progress:1,rally:rally?{...rally}:null};this.bound(b);this.buildings.push(b);this.byId.set(b.id,b);if(type==='keep'){const site=this.castles.find(c=>c.ruined&&ds(c,b)<.01)||this.createCastleSite(b,team,b.id);Object.assign(site,{team,buildingId:b.id,ruined:false});b.castleId=site.id;b.stage=1;b.breaches=[];}return b;}
+  addBuilding(team,type,x,y){const d=BUILD_DEFS[type],rally=this.teams[team]?.rally,b={id:this.nextId++,team,type,x,y,hp:d.hp,maxHp:d.hp,level:type==='keep'||type==='tower'?1:undefined,radius:d.radius,spawnTimer:0,cooldown:this.random(),hit:0,progress:1,rally:rally?{...rally}:null};this.bound(b);this.buildings.push(b);this.byId.set(b.id,b);if(type==='keep'){const site=this.castles.find(c=>c.ruined&&ds(c,b)<.01)||this.createCastleSite(b,team,b.id);Object.assign(site,{team,buildingId:b.id,ruined:false});b.castleId=site.id;b.stage=1;b.cityLevel=1;b.defenseLevel=1;b.breaches=[];}
+    else if(type==='tower'||d.unit)Forts.localBenefits(b,this.buildings.filter(p=>p.type==='keep'&&p.hp>0),d.hp);
+    return b;
+  }
   group(team){return this.units.filter(u=>u.team===team&&u.hp>0);}
   beginTrebuchetTransition(u,deploy){
     this.interruptAction(u);
@@ -943,7 +956,7 @@ export class Game {
       if(s.sigil==='beacon'&&this.buildings.filter(b=>b.team===team&&b.hp>0&&b.type==='workshop').length>=2)multiplier*=.85;
       if(s.sigil==='bone'&&s.tiles<100)batch+=2;
     }
-    const requiredBuilding=d.train?siegeFacility(s.sigil):d.regiment?regimentRequiredBuilding(type,s.sigil):special?HOUSE_CONTENT[d.house]?.building:null,unlocked=houseCanRecruit(type,s.sigil)&&(!d.regiment||regimentAllowed(type,s.sigil))&&(!special||d.house===s.sigil)&&(!requiredBuilding||this.buildings.some(b=>b.team===team&&b.type===requiredBuilding&&b.hp>0));
+    const requiredBuilding=d.train?siegeFacility(s.sigil):d.regiment?regimentRequiredBuilding(type,s.sigil):special?HOUSE_CONTENT[d.house]?.building:null,unlocked=houseCanRecruit(type,s.sigil)&&(!d.regiment||regimentAllowed(type,s.sigil))&&(!special||d.house===s.sigil)&&(!requiredBuilding||this.buildings.some(b=>b.team===team&&(b.type===requiredBuilding||special&&!d.regiment&&b.type==='keep'&&b.cityLevel>=4)&&b.hp>0));
     const origin=this.recruitmentOrigin(team,type),incubation=type==='dragon'&&origin?this.productionStatus(origin):null;
     const remaining=incubation?.remaining??(d.musterSeconds?Math.max(0,origin?.musterCooldown||0):0);
     multiplier*=heroRecruitmentMultiplier(this,team,origin);
@@ -958,9 +971,9 @@ export class Game {
     if(d.blocked==='unique')return result(false,'Your army already fields a dragon.');
     if(d.remaining>0)return result(false,type==='dragon'?`Dragon hatches in ${Math.ceil(d.remaining)} seconds.`:`${d.label} need ${Math.ceil(d.remaining)} more seconds to muster at their camp.`);
     const origin=this.recruitmentOrigin(team,type);if(!origin)return result(false,'A recruitment building is required.');
-    if(s.count+d.supplyRequired>s.cap)return result(false,type==='dragon'?'A dragon requires 50 free supply.':'Supply limit. Capture another castle to field a larger army.');
+    if(s.count+d.supplyRequired>s.cap)return result(false,type==='dragon'?'A dragon requires 50 free supply.':'Supply limit. Upgrade a city or capture another castle.');
     if(s.gold<d.cost)return result(false,`You need ${d.cost} gold.`);
-    s.gold-=d.cost;const anchor=s.rally||s.home,twins=!d.train&&s.sigil==='bridge'?this.buildings.filter(b=>b.team===team&&b.hp>0&&!b.fort&&(!d.house&&!d.regiment||b.type===d.requiredBuilding)).sort((a,b)=>ds(a,anchor)-ds(b,anchor)).slice(0,2):[];if(twins.length===2){this.spawnBatch(twins[0],type,Math.ceil(d.batch/2));this.spawnBatch(twins[1],type,Math.floor(d.batch/2));}else this.spawnBatch(origin,type,d.batch);return result(true,`${d.batch} ${d.label.toLowerCase()} join your banner.`);
+    s.gold-=d.cost;const anchor=s.rally||s.home,twins=!d.train&&s.sigil==='bridge'?this.buildings.filter(b=>b.team===team&&b.hp>0&&!b.fort&&(!d.house&&!d.regiment||b.type===d.requiredBuilding||d.house&&!d.regiment&&b.type==='keep'&&b.cityLevel>=4)).sort((a,b)=>ds(a,anchor)-ds(b,anchor)).slice(0,2):[];if(twins.length===2){this.spawnBatch(twins[0],type,Math.ceil(d.batch/2));this.spawnBatch(twins[1],type,Math.floor(d.batch/2));}else this.spawnBatch(origin,type,d.batch);return result(true,`${d.batch} ${d.label.toLowerCase()} join your banner.`);
   }
   spawnBatch(origin,type,n){
     const team=this.teams[origin.team],spawned=[],definition=UNIT_DEFS[type];
@@ -1000,7 +1013,7 @@ export class Game {
     s.gold-=d.cost;const built=this.addBuilding(team,type,x,y);if(s.sigil==='falcon'&&type==='tower')this.spawnBatch(built,'archer',3);return result(true,`${d.label} established. ${slots.count+1}/${slots.cap} structure slots used.`);
   }
   upgradeMultiplier(kind,level=0){const bounded=clamp(Number.isFinite(level)?level:0,0,500);return 1+(kind==='economy'?.12*Math.sqrt(bounded):bounded*.02);}
-  incomeFor(team=0){const s=this.teams[team];if(!s)return 0;return (4+1.1*Math.log2(1+Math.max(0,s.value)/49)+.18*Math.log2(1+Math.max(0,s.banners)))*this.upgradeMultiplier('economy',s.upgrades.economy);}
+  incomeFor(team=0){const s=this.teams[team];if(!s)return 0;return (4+1.1*Math.log2(1+Math.max(0,s.value)/49)+.18*Math.log2(1+Math.max(0,s.banners)))*this.upgradeMultiplier('economy',s.upgrades.economy)+(s.cityIncome||0);}
   upgradeDetails(kind,team=0){
     const s=this.teams[team],valid=['weapons','armor','economy'].includes(kind),level=s?.upgrades[kind]||0,max=500,currentBonus=this.upgradeMultiplier(kind,level)-1,nextBonus=this.upgradeMultiplier(kind,Math.min(max,level+1))-1,bonusPerLevel=kind==='economy'?nextBonus-currentBonus:.02;
     const penalty=s?.sigil==='fish'&&kind==='weapons'?1.15:s?.sigil==='bone'&&kind==='armor'?1.2:1,cost=valid?Math.ceil((200+level*160+level*level*8)*penalty-1e-9):Infinity;
@@ -1016,7 +1029,7 @@ export class Game {
   recruitmentOrigin(team=0,type=null){
     const s=this.teams[team],buildings=this.buildings.filter(b=>b.team===team&&b.hp>0&&!b.fort);if(!s||!buildings.length)return null;const anchor=s.rally||s.home;
     if(UNIT_DEFS[type]?.train)return buildings.find(b=>b.type===siegeFacility(s.sigil))||null;
-    if(UNIT_DEFS[type]?.house&&!UNIT_DEFS[type]?.regiment){const required=HOUSE_CONTENT[UNIT_DEFS[type].house].building;return buildings.filter(b=>b.type===required).sort((a,b)=>ds(a,anchor)-ds(b,anchor))[0]||null;}
+    if(UNIT_DEFS[type]?.house&&!UNIT_DEFS[type]?.regiment){const required=HOUSE_CONTENT[UNIT_DEFS[type].house].building;return buildings.filter(b=>b.type===required||b.type==='keep'&&b.cityLevel>=4).sort((a,b)=>ds(a,anchor)-ds(b,anchor))[0]||null;}
     if(UNIT_DEFS[type]?.regiment){const required=regimentRequiredBuilding(type,s.sigil);return buildings.filter(b=>b.type===required).sort((a,b)=>(type==='dragon'?(b.spawnTimer||0)-(a.spawnTimer||0):UNIT_DEFS[type].musterSeconds?Math.max(0,a.musterCooldown||0)-Math.max(0,b.musterCooldown||0):0)||ds(a,anchor)-ds(b,anchor))[0]||null;}
     return s.sigil==='lion'?buildings.sort((a,b)=>ds(a,anchor)-ds(b,anchor))[0]:buildings.find(b=>b.type==='keep')||buildings[0];
   }
@@ -1081,7 +1094,10 @@ export class Game {
   specialistDamage(target,amount,source){
     if(this.allied(target.team,source.team)||!source.impactKind||source.secondary)return amount;
     const troop=!!UNIT_DEFS[target.type];
-    if(source.projectileType==='bolt'&&(source.crossbow||UNIT_DEFS[source.type]?.crossbow)&&this.unitClass(target)==='cavalry')amount*=source.cavalryBonus||UNIT_DEFS[source.type]?.cavalryBonus||1;
+    if(source.projectileType==='bolt'&&(source.crossbow||UNIT_DEFS[source.type]?.crossbow)){
+      if(this.unitClass(target)==='cavalry')amount*=source.cavalryBonus||UNIT_DEFS[source.type]?.cavalryBonus||1;
+      if(target.type==='dragon')amount*=1.1;
+    }
     if(source.type==='gilded_crossbow'&&troop&&this.teams[target.team].upgrades.armor>0)amount*=1.35;
     if(source.type==='ironborn_reaver'&&BUILD_DEFS[target.type])amount*=1.5;
     // All crossbow cavalry bonuses are applied once above, including Vale bolts.
@@ -1262,12 +1278,24 @@ export class Game {
     if(s.sigil==='falcon'){let threatened=false;for(const b of this.buildings)if(b.team===s.id&&b.type==='tower'&&b.hp>0)this.hash.visit(b.x,b.y,7,u=>{if(this.hostile(s.id,u.team)&&u.hp>0&&ds(b,u)<49&&(!this.config.fogOfWar||this.isVisibleTo(s.id,u)))threatened=true;});if(threatened){this.useHousePower([],s.id);return;}}
     const lead=army.find(u=>u.target&&u.target.hp>0&&this.hostile(s.id,u.target.team)&&(!this.config.fogOfWar||this.isVisibleTo(s.id,u.target)))||army.find(u=>u.hp<u.maxHp*.75);if(!lead)return;const local=army.filter(u=>ds(u,lead)<36);this.useHousePower(local.map(u=>u.id),s.id);
   }
+  armorFactor(target,source){
+    // Armor upgrades grant extra HP. Discount only that extra health, never
+    // the base body, shield facing, cover or company cohesion.
+    const bolt=source.projectileType==='bolt'&&(source.crossbow||UNIT_DEFS[source.type]?.crossbow);
+    const pierce=bolt?.55:source.projectileType==='arrow'?.1:0;
+    const forged=target.forgedArmor?1-.06*(1-pierce):1;
+    if(!pierce)return forged;
+    const extra=this.upgradeMultiplier('armor',this.teams[target.team].upgrades.armor)-1;
+    return forged*(1+extra)/(1+extra*(1-pierce));
+  }
   damage(target,amount,source,heat=null){
     if(target.hp<=0||!Number.isFinite(amount)||amount<=0)return;source=source||{team:-1};if(this.allied(source.team,target.team)||source.team>=0&&!this.teams[source.team]?.alive)return;if(target.type==='standard'){BattleStandards.damageStandard(this,target,amount,source);return;}if(target.screenUntil>this.time&&source.projectileType)amount*=.56;
     if(target.escortedUntil>this.time)amount*=.74;
+    if(target.chargeBlockedUntil>this.time&&source.impactKind==='weapon'&&!source.secondary)amount*=1.18;
     if(source.type==='ram'&&BUILD_DEFS[target.type])amount*=({gatehouse:15,great_gatehouse:15,drawbridge:15})[target.type]||6;
     if(target.onWall||target.type==='keep')amount*=Forts.rangedCover(this,target,source);
-    amount=this.specialistDamage(target,amount,source)*Companies.damageFactor(this,target,source);amount*=heroDamageTakenMultiplier(this,target,source);if(!source.projectileType&&(source.impactKind==='brace'||source.impactKind==='weapon'&&!source.secondary)){const striker=this.sourceUnit(source);if(striker)amount*=heroWeaponMultiplier(this,striker,target,{brace:source.impactKind==='brace'&&source.bracedContact===true});}const facingFactor=this.facingDamageMultiplier(target,source),shieldFactor=shieldFacingMultiplier(target,source,this.unitDefinition(target)?.shieldType||null);amount*=facingFactor*shieldFactor;if(UNIT_DEFS[target.type])amount*=this.combatTerrain.coverMultiplier(target,source.projectileType);amount*=target.bearUntil>this.time?.7:1;amount*=1-this.specialistGuard(target,source);if(this.hostile(source.team,target.team)&&target.order?.mode==='expand')this.interruptExpansion(target,source);
+    if(target.defenseLevel>1&&(source.projectileType==='rock'||source.type==='ram'||source.impactKind==='siege'))amount*=1-.05*(target.defenseLevel-1);
+    amount=this.specialistDamage(target,amount,source)*Companies.damageFactor(this,target,source);amount*=heroDamageTakenMultiplier(this,target,source);if(!source.projectileType&&(source.impactKind==='brace'||source.impactKind==='weapon'&&!source.secondary)){const striker=this.sourceUnit(source);if(striker)amount*=heroWeaponMultiplier(this,striker,target,{brace:source.impactKind==='brace'&&source.bracedContact===true});}const facingFactor=this.facingDamageMultiplier(target,source),shieldFactor=shieldFacingMultiplier(target,source,this.unitDefinition(target)?.shieldType||null);amount*=facingFactor*shieldFactor;if(UNIT_DEFS[target.type])amount*=this.combatTerrain.coverMultiplier(target,source.projectileType)*this.armorFactor(target,source);amount*=target.bearUntil>this.time?.7:1;amount*=1-this.specialistGuard(target,source);if(this.hostile(source.team,target.team)&&target.order?.mode==='expand')this.interruptExpansion(target,source);
     // Determine cover and formation protection once at the initial impact.
     // A later heat tick cannot trigger another guard reaction or roll for cover.
     if(heat){
@@ -1285,6 +1313,9 @@ export class Game {
       if(blocked&&this.effects.length<180)this.effects.push({x:target.x,y:target.y,type:'blockImpact',life:.2,maxLife:.2,team:target.team,dx:dx/length,dy:dy/length});
     }
     const attacker=this.teams[source.team],attackerUnit=this.sourceUnit(source);if(this.unitClass(source)==='infantry'&&attacker?.sigil==='flayed'&&attackerUnit?.hp>0){if(attackerUnit.harvestUntil>this.time)attackerUnit.hp=Math.min(attackerUnit.maxHp,attackerUnit.hp+dealt*.25);if(target.hp<=0&&UNIT_DEFS[target.type])attackerUnit.hp=Math.min(attackerUnit.maxHp,attackerUnit.hp+8);}
+    if(source.crossbow&&source.projectileType==='bolt'&&UNIT_DEFS[target.type]&&target.hp>0){
+      this.boltImpact(target,source,blocked);
+    }
     this.specialistHit(target,amount,source);
     if(target.hp<=0){
       if(UNIT_DEFS[target.type]?.train||target.type==='siege'||target.type==='trebuchet'||target.type==='siege_camp'){
@@ -1309,7 +1340,12 @@ export class Game {
         if(UNIT_DEFS[e.type].spearBrace&&e.spearState==='braced'&&approach>Math.SQRT1_2)score*=4;
         else if(UNIT_DEFS[e.type].shieldType){if(approach<-.5)score*=.6;else if(approach>.5&&e.shieldGuard==='guard')score*=1.5;}
       }
-      if(kind==='archer'&&enemyKind==='infantry')score*=.78;
+      if(kind==='archer'){
+        if(this.unitDefinition(u).crossbow){
+          if(enemyKind==='cavalry'||e.type==='dragon')score*=.54;
+          else if(UNIT_DEFS[e.type].shieldType==='heavy'||e.forgedArmor||e.elite)score*=.72;
+        }else if(enemyKind==='archer'||enemyKind==='infantry'&&!UNIT_DEFS[e.type].shieldType)score*=.73;
+      }
       if(kind==='infantry'&&enemyKind==='cavalry')score*=.75;
       // A formed attack-move prefers enemies in each soldier's own file.
       if(lane&&distance>reach2)score+=Math.min(4,((e.x-lane.x)*lane.attackSideX+(e.y-lane.y)*lane.attackSideY)**2)*.75;
@@ -1327,7 +1363,7 @@ export class Game {
     if(['guard','raising'].includes(u.shieldGuard))u.shieldLowerUntil=this.time+.14;
     if(u.reload){checkpointReload(u.reload);u.reloading=false;u.cooldown=u.reload.duration-u.reload.progress;}
     u.crossbowAim=null;u.tacticalFlank=null;u.tacticalApproachAt=0;u.attackVisual=null;u.attackAnim=0;u.braceTime=0;u.spearState=this.unitDefinition(u).spearBrace?'moving':undefined;
-    u.shieldGuard='lowered';u.shieldGuardTime=0;
+    u.shieldGuard='lowered';u.shieldGuardTime=0;u.shieldBraceUntil=0;
   }
   updateCrossbowReload(u,dt){
     if(!u.reload){u.reloading=false;u.crossbowState=u.crossbowAim?'aiming':'loaded';return;}
@@ -1340,6 +1376,24 @@ export class Game {
     if(moving)checkpointReload(u.reload);
     else if(advanceReload(u.reload,dt*heroActionRate(this,u,'reload'))){u.reload=null;u.reloading=false;u.cooldown=0;u.crossbowState='loaded';return;}
     u.crossbowState=u.reloading?u.reload.stage:'unloaded';u.cooldown=Math.max(0,u.reload.duration-u.reload.progress);
+  }
+  rangedMiss(u,target,d){
+    if(!UNIT_DEFS[target.type])return false;
+    let risk=0;
+    if(d.crossbow&&!u.onWall&&target.type!=='dragon'){
+      // Resolve at release only. The same bucket query handles allied armies
+      // and narrow gaps, without checking all sight lines every frame.
+      const dx=target.x-u.x,dy=target.y-u.y,len=Math.hypot(dx,dy)||1;
+      this.hash.visit(u.x+dx/2,u.y+dy/2,len/2+.3,ally=>{
+        if(risk>=.5||ally===u||ally.hp<=0||ally.onWall||!this.allied(u.team,ally.team))return;
+        const ax=ally.x-u.x,ay=ally.y-u.y,along=(ax*dx+ay*dy)/len;
+        if(along>.12&&along<len-.12&&Math.abs(ax*dy-ay*dx)<len*ally.radius*.85)risk+=.25;
+      });
+    }else if(!d.crossbow&&Math.hypot(u.vx,u.vy)>.18)risk=.12;
+    if(!risk)return false;
+    // A local sequence keeps missed shots independent of world/AI randomness.
+    u.riskyShots=(u.riskyShots||0)+1;
+    return ((Math.imul(u.id,0x9e3779b1)+Math.imul(u.riskyShots,0x6c8e9cf5))>>>0)/4294967296<risk;
   }
   updateCrossbowAim(u,dt){
     const aim=u.crossbowAim;if(!aim)return;
@@ -1365,13 +1419,21 @@ export class Game {
     if(d.crossbow){if(!u.crossbowAim)return;u.crossbowAim=null;}
     const s=this.teams[u.team],heroWeapon=this.isRanged(u)||this.unitClass(u)==='siege'?heroWeaponMultiplier(this,u,target,{projectile:true}):1;let amount=d.damage*this.upgradeMultiplier('weapons',s.upgrades.weapons)*(u.elite?1.35:1)*heroWeapon,counter=1;this.stats.battles++;
     if(this.unitClass(u)==='infantry'&&this.unitClass(target)==='cavalry')counter=d.spearBrace?(d.weaponKind==='pike'?2.5:u.type==='bridge_warden'?2.15:2):d.spearWeapon?2:1.55;
-    if(this.isRanged(u)&&!d.crossbow&&this.unitClass(target)==='infantry')counter=1.3;
+    if(this.isRanged(u)&&!d.crossbow&&this.unitClass(target)==='infantry'){
+      counter=u.type==='archer'&&UNIT_DEFS[target.type].shieldType?(UNIT_DEFS[target.type].shieldBearer?.72:1):1.3;
+    }
     if(this.unitClass(u)==='cavalry'&&!d.ranged&&this.unitClass(target)==='archer')counter=1.65;
     // Impact is resolved by swept physical contact, separately from weapon strikes.
     // A rider can strike while galloping, spending momentum on each weapon attack.
     if(this.unitClass(u)==='cavalry'&&u.charging)u.momentum=Math.max(0,u.momentum-.04);
     const building=!!BUILD_DEFS[target.type];if(building)amount*=this.unitClass(u)==='siege'?3:this.isRanged(u)?.5:.8;
     const disciplined=s.sigil==='huntsman'&&this.unitClass(u)==='infantry'&&u.order?.formation==='line',woodland=s.sigil==='frog'&&this.unitClass(u)==='archer'&&this.tileAt(u.x,u.y)?.terrain==='forest';amount*=counter;if(d.hammer&&!building&&this.isSpearBraced(target,{x:target.x-u.x,y:target.y-u.y}))amount*=1.25;u.cooldown=d.rate/(!d.crossbow&&(disciplined||woodland)?1.15:1);u.attackAnim=1;
+    // Formed, stationary archers release in a shared cadence. The first
+    // arrow is immediate and subsequent reloads converge on the next volley.
+    if(u.type==='archer'&&(u.order?.mode==='hold'||this.hasFacingOrder(u))&&Math.hypot(u.vx,u.vy)<.18){
+      const ready=this.time+u.cooldown;
+      u.cooldown+=Math.min(.35,Math.ceil((ready-.05)/d.rate)*d.rate-ready);
+    }
     const visualDX=target.x-u.x,visualDY=target.y-u.y,visualDistance=Math.hypot(visualDX,visualDY)||1;u.attackVisual={at:this.time,elapsed:0,faceX:u.facingX,faceY:u.facingY,cycle:u.cooldown,dx:visualDX/visualDistance,dy:visualDY/visualDistance,distance:visualDistance,action:d.crossbow||this.isRanged(u)?'fire':d.weaponKind==='halberd'?((u.weaponSwings=(u.weaponSwings||0)+1)%2===0?'swing':'thrust'):'thrust'};
     if(d.crossbow){u.reload={progress:0,duration:u.cooldown,baseDuration:d.rate,stage:'lower',completedStage:-1};u.reloading=true;u.crossbowState='fire';u.reloadX=u.x;u.reloadY=u.y;}
     if(u.type==='dragon'){
@@ -1381,7 +1443,9 @@ export class Game {
     if(this.isRanged(u)||this.unitClass(u)==='siege'){
       const type=d.projectile||(u.type==='beacon_engineer'?'bolt':this.unitClass(u)==='siege'?'rock':'arrow');
       const duration=projectileFlightDuration(type,u.type,Math.sqrt(ds(u,target)));
-      this.projectiles.push({sx:u.x,sy:u.y,x:u.x,y:u.y,tx:target.x,ty:target.y,t:0,duration,type,team:u.team,target:target.id,sourceId:u.id,sourceType:u.type,crossbow:!!d.crossbow,cavalryBonus:d.cavalryBonus||1,held:u.order?.mode==='hold',weaponScale:this.upgradeMultiplier('weapons',s.upgrades.weapons),damage:amount,siegeBaseDamage:d.damage*this.upgradeMultiplier('weapons',s.upgrades.weapons)*(u.elite?1.35:1)*heroWeapon,venom:this.isRanged(u)&&u.venomUntil>this.time,piercing:u.type==='beacon_engineer',splash:this.unitClass(u)==='siege'&&u.type!=='beacon_engineer'?(d.splashRadius||1.3):0});
+      const miss=(d.crossbow||type==='arrow')&&this.rangedMiss(u,target,d);
+      const offset=miss?(u.id%2?1:-1)*(.4+(target.radius||0)):0;
+      this.projectiles.push({sx:u.x,sy:u.y,x:u.x,y:u.y,tx:target.x-offset*visualDY/visualDistance,ty:target.y+offset*visualDX/visualDistance,t:0,duration,type,team:u.team,target:miss?null:target.id,sourceId:u.id,sourceType:u.type,crossbow:!!d.crossbow,cavalryBonus:d.cavalryBonus||1,held:u.order?.mode==='hold',weaponScale:this.upgradeMultiplier('weapons',s.upgrades.weapons),damage:amount,siegeBaseDamage:d.damage*this.upgradeMultiplier('weapons',s.upgrades.weapons)*(u.elite?1.35:1)*heroWeapon,venom:this.isRanged(u)&&u.venomUntil>this.time,piercing:u.type==='beacon_engineer',splash:this.unitClass(u)==='siege'&&u.type!=='beacon_engineer'?(d.splashRadius||1.3):0});
     }else{const source=this.unitSource(u);if(u.type==='bear_mauler'){u.maulSwings=(u.maulSwings||0)+1;source.cleaveReady=u.maulSwings%3===0;}this.damage(target,amount,source);if(d.hammer)this.hammerImpact(u,target);if(u.type==='giant'){
       const center={x:target.x,y:target.y},radius=d.splashRadius;
       const shove=(foe,travel)=>{
@@ -1396,6 +1460,21 @@ export class Game {
     }if(this.effects.length<180&&this.random()<.35)this.effects.push({x:(u.x+target.x)/2,y:(u.y+target.y)/2,type:'hit',life:.22,maxLife:.22,team:u.team});}
   }
 
+  boltImpact(u,source,blocked){
+    const dx=source.travelX,dy=source.travelY,length=Math.hypot(dx,dy);
+    if(!(length>.001))return;
+    if(!blocked&&this.effects.length<180){
+      this.effects.push({type:'boltImpact',x:u.x,y:u.y,dx:dx/length,dy:dy/length,team:source.team,life:.18,maxLife:.18});
+    }
+    // Brief physical displacement, independent of stun and charge state.
+    // A simultaneous volley cannot stack pushes or replace a heavier impact.
+    if(u.knockT>0||u.boltRecoilUntil>this.time||u.onWall||u.order?.postId||trebuchetAnchored(u)||u.type==='dragon'||UNIT_DEFS[u.type].train)return;
+    const kind=this.unitClass(u),mass=u.type==='giant'?.22:kind==='hero'||kind==='siege'?.35:kind==='cavalry'?.55:1;
+    const front=dx*u.facingX+dy*u.facingY<-.5*length;
+    const travel=.145*mass*(blocked?.28:1)*this.knockbackFactor(u,front);
+    u.boltRecoil={x:dx/length*travel,y:dy/length*travel,remaining:.15};
+    u.boltRecoilUntil=this.time+.4;
+  }
   hammerImpact(attacker,target){
     const dx=target.x-attacker.x,dy=target.y-attacker.y,length=Math.hypot(dx,dy)||1;
     if(this.effects.length<230)this.effects.push({x:target.x,y:target.y,type:'hammerImpact',life:.48,maxLife:.48,team:attacker.team,dx:dx/length,dy:dy/length});
@@ -1448,6 +1527,37 @@ export class Game {
     for(const [id,time]of u.chargeHits)if(this.time-time>2.8)u.chargeHits.delete(id);
     if(u.spearContacts)for(const [id,time]of u.spearContacts)if(this.time-time>2.8)u.spearContacts.delete(id);
   }
+  shieldContact(e,dir,dot){
+    if(this.unitClass(e)!=='infantry'||!UNIT_DEFS[e.type].shieldType||e.knockT>0||e.shockUntil>this.time||e.dragonPanicUntil>this.time)return null;
+    if(dot>.5)return {guard:.9}; // 10% off normal rear charge damage
+    if(dot>-.5)return null;
+    if(e.shieldGuard!=='guard')return e.shieldGuard==='raising'?{guard:.65}:null;
+    const ready=this.formationSettled(e)&&Math.hypot(e.vx,e.vy)<.18;
+    const wall=e.order?.tactic==='shield'||e.order?.formationPreset==='shield';
+    const supports=[];
+    if(ready&&e.order?.formation!=='spread'&&(e.integrity??100)>=50){
+      this.hash.visit(e.x,e.y,.85,ally=>{
+        if(ally===e||ally.team!==e.team||ally.hp<=0||ally.shieldGuard!=='guard'||ally.knockT>0||
+          this.unitClass(ally)!=='infantry'||!this.formationSettled(ally)||ds(e,ally)>.85**2||
+          ally.facingX*dir.x+ally.facingY*dir.y>-.7)return;
+        // A file of lone swordsmen is not a wall. Neighbours must physically
+        // cover one of the defender's shoulders, in a common rank.
+        const ax=ally.x-e.x,ay=ally.y-e.y;
+        if(Math.abs(ax*dir.x+ay*dir.y)<.32&&Math.abs(ax*dir.y-ay*dir.x)>.22)supports.push(ally);
+      });
+    }
+    if(!supports.length)return {guard:ready?.45:.65,loss:UNIT_DEFS[e.type].shieldBearer?.34:.06};
+    const braced=wall&&dot<=-Math.SQRT1_2&&e.shieldBraceUntil>this.time;
+    return {guard:braced?.1:.25,loss:braced?1:.57,braced,supports};
+  }
+  repelCharge(horse,guard,dir){
+    this.stopCharge(horse);
+    horse.chargeBlockedUntil=this.time+1.05;horse.shockUntil=this.time+.42;
+    horse.motionVX=horse.motionVY=0;
+    horse.knockVX=-dir.x*1.7;horse.knockVY=-dir.y*1.7;
+    horse.knockT=horse.knockDuration=.24;
+    if(this.effects.length<220)this.effects.push({type:'braceImpact',team:guard.team,x:guard.x,y:guard.y,dx:dir.x,dy:dir.y,life:.45,maxLife:.45});
+  }
   chargeContact(u,oldX,oldY,dt){
     if(!u.charging)return;this.interceptSpears(u,oldX,oldY);if(!u.charging)return;const dx=u.x-oldX,dy=u.y-oldY,length2=dx*dx+dy*dy,dir=u.chargeDir;
     const alongPoint=p=>length2>1e-9?clamp(((p.x-oldX)*dx+(p.y-oldY)*dy)/length2,0,1):0;
@@ -1471,20 +1581,33 @@ export class Game {
       const power=u.momentum,ex=e.braceDir?.x??e.facingX??0,ey=e.braceDir?.y??e.facingY??0,faceLength=Math.hypot(ex,ey)||1,dot=(ex*dir.x+ey*dir.y)/faceLength;
       const frontal=dot<-.4,rear=dot>.5,flank=!frontal&&!rear;
       const braced=this.unitClass(e)==='infantry'&&this.formationSettled(e)&&Math.hypot(e.vx||0,e.vy||0)<.45&&frontal,lancer=u.type==='thorn_lancer';
-      const resistance=braced?.78:this.unitClass(e)==='hero'?.6:this.unitClass(e)==='siege'?.65:this.unitClass(e)==='cavalry'?.78:this.unitClass(e)==='archer'?1.12:.95;
+      const shield=this.shieldContact(e,dir,dot);
+      const resistance=shield?1:braced?.78:this.unitClass(e)==='hero'?.6:this.unitClass(e)==='siege'?.65:this.unitClass(e)==='cavalry'?.78:this.unitClass(e)==='archer'?1.12:.95;
       const cost=(braced?.2:this.unitClass(e)==='infantry'?.16:this.unitClass(e)==='hero'?.4:this.unitClass(e)==='siege'?.35:this.unitClass(e)==='cavalry'?.28:.105)*(rear?.45:flank?.75:1)*(this.teams[u.team].sigil==='stag'?.75:1)*(u.stormUntil>this.time?.75:1)*(lancer?.65:1);
-      const firstLance=champion&&u.lanceFirstStrike,amount=(24+62*power)*this.upgradeMultiplier('weapons',this.teams[u.team].upgrades.weapons)*resistance*(UNIT_DEFS[e.type].shieldType?1:rear?1.45:flank?1.15:1)*(lancer?1.2:1)*(lancer&&braced?1.25:1)*(champion?(firstLance?1.8:.5):1);
+      const firstLance=champion&&u.lanceFirstStrike,amount=(24+62*power)*this.upgradeMultiplier('weapons',this.teams[u.team].upgrades.weapons)*resistance*(rear&&shield?1.45:UNIT_DEFS[e.type].shieldType?1:rear?1.45:flank?1.15:1)*(lancer?1.2:1)*(lancer&&braced&&!shield?.supports?1.25:1)*(champion?(firstLance?1.8:.5):1);
       if(champion){u.lanceFirstStrike=false;u.championChargeHit=true;}
-      u.chargeHits.set(e.id,this.time);this.damage(e,amount,{...this.unitSource(u,'charge'),originX:e.x-dir.x,originY:e.y-dir.y});this.stats.chargeImpacts++;
+      const impact={...this.unitSource(u,'charge'),originX:e.x-dir.x,originY:e.y-dir.y,chargeGuard:shield?.guard};
+      const before=e.hp;
+      u.chargeHits.set(e.id,this.time);this.damage(e,amount,impact);this.stats.chargeImpacts++;
+      if(shield?.supports){
+        const share=(before-Math.max(0,e.hp))*.16/shield.supports.length;
+        for(const ally of shield.supports)this.damage(ally,share,{...impact,secondary:true});
+      }
       if(u.type==='cavalry')u.attackVisual={at:this.time,elapsed:0,faceX:u.facingX,faceY:u.facingY,cycle:.4,dx:dir.x,dy:dir.y,distance:Math.hypot(e.x-u.x,e.y-u.y),action:'charge'};
-      if(u.type==='storm_rider'&&e.hp>0){e.shockUntil=this.time+.65;this.specialCue('shock',e,u.team);}
-      const distance=(braced?.6+.5*power:this.unitClass(e)==='archer'?1.1+1.05*power:this.unitClass(e)==='infantry'?.8+.85*power:this.unitClass(e)==='hero'?.35+.3*power:this.unitClass(e)==='siege'?.3+.2*power:.7+.65*power)*this.knockbackFactor(e,frontal)*(this.teams[u.team].sigil==='stag'?1.2:1)*(lancer?1.3:1)*(firstLance?1.5:1)*(UNIT_DEFS[e.type].shieldType&&e.shieldGuard==='guard'&&frontal?(UNIT_DEFS[e.type].shieldType==='heavy'?.45:.8):1);
+      if(u.type==='storm_rider'&&e.hp>0&&!shield?.braced){e.shockUntil=this.time+.65;this.specialCue('shock',e,u.team);}
+      const distance=(braced?.6+.5*power:this.unitClass(e)==='archer'?1.1+1.05*power:this.unitClass(e)==='infantry'?.8+.85*power:this.unitClass(e)==='hero'?.35+.3*power:this.unitClass(e)==='siege'?.3+.2*power:.7+.65*power)*this.knockbackFactor(e,frontal)*(this.teams[u.team].sigil==='stag'?1.2:1)*(lancer?1.3:1)*(firstLance?1.5:1)*(shield?shield.guard:UNIT_DEFS[e.type].shieldType&&e.shieldGuard==='guard'&&frontal?.8:1);
       const lateral=(e.x-u.x)*-dir.y+(e.y-u.y)*dir.x,side=Math.abs(lateral)>.04?Math.sign(lateral):e.id%2?1:-1,scatter=braced?.45:this.unitClass(e)==='archer'?.9:this.unitClass(e)==='infantry'?.72:.45;
       const kickX=dir.x-dir.y*side*scatter,kickY=dir.y+dir.x*side*scatter,kickLength=Math.hypot(kickX,kickY);
       const duration=.5,kick=Math.min(11,distance*2/duration),blend=e.knockT>0?.6:1;
-      {e.knockVX=(e.knockVX||0)*(1-blend)+kickX/kickLength*kick*blend;e.knockVY=(e.knockVY||0)*(1-blend)+kickY/kickLength*kick*blend;e.knockT=duration;e.knockDuration=duration;}
+      if(!shield?.braced){e.knockVX=(e.knockVX||0)*(1-blend)+kickX/kickLength*kick*blend;e.knockVY=(e.knockVY||0)*(1-blend)+kickY/kickLength*kick*blend;e.knockT=duration;e.knockDuration=duration;}
       if(this.unitClass(e)==='cavalry'&&e.charging)this.stopCharge(e);
-      u.momentum=Math.max(0,u.momentum-cost);u.attackAnim=Math.max(u.attackAnim,.8);
+      if(shield?.braced&&e.hp>0){
+        // A shield stops a body at contact. Unlike a pike, there is no
+        // interception or retaliation at reach.
+        this.repelCharge(u,e,dir);
+        break;
+      }
+      u.momentum=Math.max(0,u.momentum-cost-(shield?.loss||0));u.attackAnim=Math.max(u.attackAnim,.8);
       if(this.effects.length<220)this.effects.push({type:'chargeImpact',x:e.x,y:e.y,dx:dir.x,dy:dir.y,life:.48,maxLife:.48,team:u.team,strength:power});
       if(u.momentum<.18)this.stopCharge(u);
     }
@@ -1516,7 +1639,19 @@ export class Game {
     const dx=horse.x-oldX,dy=horse.y-oldY,speed=Math.hypot(dx,dy);if(speed<1e-7)return;
     const dir={x:dx/speed,y:dy/speed},hits=[];horse.spearContacts??=new Map();
     this.hash.visit((oldX+horse.x)/2,(oldY+horse.y)/2,2.6+speed,e=>{
-      const d=UNIT_DEFS[e.type];if(!d?.spearBrace||e.hp<=0||!this.hostile(e.team,horse.team)||(horse.spearContacts.get(e.id)??-Infinity)>this.time-2.8)return;
+      const d=UNIT_DEFS[e.type];
+      if(e.hp<=0||!this.hostile(e.team,horse.team))return;
+      if(d?.shieldType&&this.unitClass(e)==='infantry'&&!d.spearBrace){
+        const ax=e.x-oldX,ay=e.y-oldY;
+        // Reuse the swept charge query. Only a rider actually bearing down
+        // on this rank can trigger the automatic brace.
+        if(ax*dir.x+ay*dir.y>0&&Math.abs(ax*dir.y-ay*dir.x)<1.1&&ax*ax+ay*ay<2.65**2&&
+          e.facingX*dir.x+e.facingY*dir.y<-.5&&!e.knockT&&!(e.shockUntil>this.time)&&this.isVisibleTo(e.team,horse)){
+          if(!(e.shieldBraceUntil>this.time)&&this.effects.length<150)this.effects.push({type:'dust',x:e.x,y:e.y,team:e.team,life:.3,maxLife:.3});
+          e.shieldBraceUntil=this.time+.28;
+        }
+      }
+      if(!d?.spearBrace||(horse.spearContacts.get(e.id)??-Infinity)>this.time-2.8)return;
       if((e.facingX*dir.x+e.facingY*dir.y)>-Math.SQRT1_2||e.knockT>0||e.shockUntil>this.time)return;
       const full=this.isSpearBraced(e,dir),presented=full||e.spearState==='lowering'||e.order?.mode==='advance'||e.backpedaling;
       if(!presented)return;
@@ -1584,7 +1719,8 @@ export class Game {
       else{u.braceDir={x:u.facingX,y:u.facingY};const settling=heroSettleDuration(this,u,.5);u.braceTime=Math.min(settling,(u.braceTime||0)+dt);u.spearState=u.braceTime>=settling-1e-7?'braced':'lowering';}
     }
     if(d.shieldType){
-      const spearBusy=d.spearBrace&&['lowering','braced'].includes(u.spearState),guard=planted&&d.authoredGuard&&!spearBusy&&!u.reloading&&!u.crossbowAim;
+      const autoBrace=u.shieldBraceUntil>this.time&&speed<.18&&aligned&&!disrupted&&!o.slotBlocked;
+      const spearBusy=d.spearBrace&&['lowering','braced'].includes(u.spearState),guard=(planted||autoBrace)&&d.authoredGuard&&!spearBusy&&!u.reloading&&!u.crossbowAim;
       const guardSeconds=heroSettleDuration(this,u,.3);u.shieldGuardTime=guard?Math.min(guardSeconds,(u.shieldGuardTime||0)+dt):0;
       const nextGuard=disrupted?'disrupted':guard?(u.shieldGuardTime>=guardSeconds?'guard':'raising'):'lowered';
       if(['guard','raising'].includes(u.shieldGuard)&&!['guard','raising'].includes(nextGuard))u.shieldLowerUntil=this.time+.14;
@@ -1610,6 +1746,29 @@ export class Game {
     if(this.cleanClock>=.4){this.units=this.units.filter(u=>u.hp>0);this.buildings=this.buildings.filter(b=>b.hp>0);for(const [id,e]of this.byId)if(e.hp<=0)this.byId.delete(id);this.cleanClock=0;}
   }
 
+  fireTower(b,d,s,watch){
+    const defense=b.type==='keep'?HALL_LEVELS[b.level||1]:b.type==='tower'?TOWER_LEVELS[b.level||1]:d;
+    const falcon=s.sigil==='falcon'&&b.type==='tower',guard=falcon&&s.buffs.falconUntil>this.time;
+    const range=Forts.defensiveRange(b,defense.range)+(falcon?.7:0)+(guard?1.2:0);
+    let target=null,best=range*range;
+    this.hash.visit(b.x,b.y,range,u=>{
+      if(!this.hostile(u.team,b.team)||u.hp<=0||!this.isVisibleTo(b.team,u))return;
+      const distance=ds(b,u);
+      if(distance<best&&this.combatTerrain.canShoot(b,u)){target=u;best=distance;}
+    },b.team);
+    if(!target)return;
+    const damage=Forts.defensiveDamage(b,defense.damage)*this.upgradeMultiplier('weapons',s.upgrades.weapons);
+    this.projectiles.push({sx:b.x,sy:b.y,x:b.x,y:b.y,tx:target.x,ty:target.y,t:0,duration:.34,type:'arrow',sourceType:b.type,team:b.team,target:target.id,damage,splash:0});
+    b.cooldown=d.rate*(watch?2:1)/(guard?1.4:1)/(1+.08*((b.defenseLevel||1)-1));
+  }
+  trainCompany(b,d){
+    if(!this.spawnBatch(b,d.unit,d.batch))return;
+    b.spawnTimer=0;
+    // Larger garrisons muster from this castle, respecting supply and rally.
+    if(b.type!=='keep'||!(b.cityLevel>=2))return;
+    this.spawnBatch(b,'archer',b.cityLevel>=3?2:1);
+    if(b.cityLevel>=4)this.spawnBatch(b,this.houseContent(b.team).unit,b.cityLevel===5?2:1);
+  }
   updateBuildings(dt){
     // Resolve hatching before other ready Targaryen companies. If exactly 50
     // supply opens, building creation order cannot starve a ready Dragonspire.
@@ -1620,15 +1779,19 @@ export class Game {
         if(b.spawnTimer>=d.interval-1e-7&&s.cap-s.count>=(UNIT_DEFS[d.unit].supply||1)&&!(b.musterCooldown>0)){
           if(s.sigil==='dragon'&&d.unit!=='dragon'){
             (waitingCompanies??=[]).push(b);
-          }else if(this.spawnBatch(b,d.unit,d.batch))b.spawnTimer=0;
+          }else this.trainCompany(b,d);
         }
       }
-      const defense=b.type==='keep'?HALL_LEVELS[b.level||1]:b.type==='tower'?TOWER_LEVELS[b.level||1]:null;const falcon=s.sigil==='falcon'&&b.type==='tower',guard=falcon&&s.buffs.falconUntil>this.time,towerRange=(defense?.range||d.range||0)+(falcon?.7:0)+(guard?1.2:0);
-      if(d.range&&b.cooldown<=0&&(!b.fort||b.manned&&b.progress>=1)){let target=null,best=towerRange*towerRange;this.hash.visit(b.x,b.y,towerRange,u=>{if(this.hostile(u.team,b.team)&&u.hp>0&&this.isVisibleTo(b.team,u)){const dd=ds(b,u);if(dd<best&&this.combatTerrain.canShoot(b,u)){target=u;best=dd;}}},b.team);if(target){this.projectiles.push({sx:b.x,sy:b.y,x:b.x,y:b.y,tx:target.x,ty:target.y,t:0,duration:.34,type:'arrow',sourceType:b.type,team:b.team,target:target.id,damage:(defense?.damage||d.damage)*this.upgradeMultiplier('weapons',s.upgrades.weapons),splash:0});b.cooldown=d.rate/(guard?1.4:1);}}
+      // The defense track pays for a small standing watch. Assigning troops
+      // doubles its firing speed. Ordinary unstaffed wall posts stay silent.
+      if(d.range&&b.cooldown<=0&&(!b.fort||b.progress>=1)){
+        const watch=b.fort&&!b.manned&&d.tower&&b.defenseLevel>=2;
+        if(!b.fort||b.manned||watch)this.fireTower(b,d,s,watch);
+      }
       if(b.type==='keep'&&b.hp<b.maxHp&&this.time%1<dt&&!(b.rationedUntil>this.time))b.hp=Math.min(b.maxHp,b.hp+2);
     }
     if(waitingCompanies)for(const b of waitingCompanies){
-      const d=BUILD_DEFS[b.type];if(this.spawnBatch(b,d.unit,d.batch))b.spawnTimer=0;
+      this.trainCompany(b,BUILD_DEFS[b.type]);
     }
   }
   buildingCollisionGrid(){
@@ -1745,7 +1908,8 @@ export class Game {
       // Panic redirects this tick's movement only. A new player command
       // during the scramble is still the order followed when it ends.
       const order=u.order,mode=flight?'panic':order.mode,locked=!flight&&this.hasFacingOrder(u),autonomous=!flight&&this.autonomousAggro(u);u.backpedaling=false;
-      const preciseSlot=mode==='advance'||(mode==='move'&&order.placementId!=null&&!order.slotBlocked),arrival=preciseSlot?.075:.16;
+      const preciseSlot=mode==='advance'||(mode==='move'&&order.placementId!=null&&!order.slotBlocked);
+      const arrival=mode==='advance'&&order.forward ? .009 : preciseSlot ? .075 : .16;
       if(locked)this.turnFacing(u,order.facingX,order.facingY,dt);else if(!flight&&d.spearBrace&&u.braceDir&&this.formationSettled(u))this.turnFacing(u,u.braceDir.x,u.braceDir.y,dt);
       const stagger=(u.knockT||0)>0;if(this.unitClass(u)==='cavalry'&&(mode!=='attack'||stagger&&u.charging))this.stopCharge(u);
       if(!u.target&&u.hit===0&&u.hp<u.maxHp){const recovery=this.recoveryRate(u,mode);if(this.tileAt(u.x,u.y)?.owner===u.team||u.houseAura&&(team.sigil==='bear'||team.sigil==='fish'))u.hp=Math.min(u.maxHp,u.hp+u.maxHp*recovery*dt);}
@@ -1802,6 +1966,7 @@ export class Game {
       }
       if(flight){tx=u.x+flight.x*3;ty=u.y+flight.y*3;moving=true;}
       if(trebuchetLocked||u.onWall)moving=false;
+      if(!flight&&u.shieldBraceUntil>this.time&&(mode==='idle'||mode==='advance'&&order.formationPreset==='shield'))moving=false;
       // Local flight uses the same separation and swept terrain constraints as
       // every other movement, without plotting a route through a closed gate.
       if(moving&&!u.charging&&!flight){const goal={x:tx,y:ty},waypoint=this.navigation.steer(u,this.fortObstacles?Forts.nearBank(this,u,goal):goal,this.unitClass(u));tx=waypoint.x;ty=waypoint.y;if(waypoint.blocked)moving=false;}
@@ -1819,7 +1984,12 @@ export class Game {
         else u.sweepWait=0;
         if(locked&&!u.charging){const alignment=(dx*u.facingX+dy*u.facingY)/len;if(alignment<-.25){speed*=.55;u.backpedaling=true;}else if(alignment<.5)speed*=.8;}
         if(flight)speed*=1.25;if(u.charging)speed*=1+.85*u.momentum;if(stagger)speed*=.1;
-        if(preciseSlot&&tx===order.x&&ty===order.y)speed=Math.min(speed,len/dt);
+        // Proportional catch-up keeps the inside files moving continuously
+        // during a wheel. The longer outside arc naturally gets more speed.
+        if(preciseSlot&&tx===order.x&&ty===order.y){
+          speed=Math.min(speed,len/dt);
+          if(mode==='advance'&&order.forward)speed=Math.min(speed,len*9);
+        }
         mx=dx/len*speed;my=dy/len*speed;
       }
       if(!locked&&!target&&this.unitClass(u)!=='cavalry'&&moving)this.turnFacing(u,mx,my,dt);
@@ -1854,6 +2024,16 @@ export class Game {
         mx+=pushX;my+=pushY;const speed=Math.hypot(mx,my),limit=(u.charging?d.speed*(1+.9*u.momentum):d.speed*1.3*(d.lanceChampion&&mode==='move'?d.withdrawSpeed:1))*this.specialistSpeed(u);if(speed>limit){mx*=limit/speed;my*=limit/speed;}
       }
       if(stagger){const fade=trebuchetLocked?0:u.knockT/(u.knockDuration||.34);mx+=(u.knockVX||0)*fade;my+=(u.knockVY||0)*fade;u.knockT=Math.max(0,u.knockT-dt);if(!u.knockT){u.knockVX=0;u.knockVY=0;}}
+      if(u.boltRecoil){
+        const push=u.boltRecoil;
+        if(!stagger&&!trebuchetLocked&&dt>0){
+          // Integrate the exact deceleration curve even on slow frames.
+          const before=push.remaining;push.remaining=Math.max(0,before-dt);
+          const fade=(before*before-push.remaining*push.remaining)/(.15*.15*dt);
+          mx+=push.x*fade;my+=push.y*fade;
+        }
+        if(stagger||trebuchetLocked||!push.remaining)u.boltRecoil=null;
+      }
       const oldX=u.x,oldY=u.y;u.x+=mx*dt;u.y+=my*dt;this.bound(u);
       if(this.navigation.constrain(u,oldX,oldY)&&u.charging)this.stopCharge(u);
       if(u.charging){this.chargeContact(u,oldX,oldY,dt);this.navigation.constrain(u,oldX,oldY);}
@@ -1934,13 +2114,26 @@ export class Game {
     }
   }
   recount(){
-    for(const s of this.teams){s.tiles=0;s.count=0;s.value=0;s.banners=0;s.keeps=0;if(s.sigil==='dragon')s.dragonId=null;}
+    for(const s of this.teams){s.tiles=0;s.count=0;s.value=0;s.banners=0;if(s.sigil==='dragon')s.dragonId=null;}
     for(const t of this.tiles)if(t.owner>=0){this.teams[t.owner].tiles++;this.teams[t.owner].value+=t.value;}
     for(const u of this.units)if(u.hp>0){const team=this.teams[u.team];team.count+=UNIT_DEFS[u.type].supply||1;if(u.type==='dragon')team.dragonId=u.id;}
     for(let y=1;y<this.H-4;y+=4)for(let x=1;x<this.W-4;x+=4){const team=this.tiles[y*this.W+x].owner;if(team<0)continue;let owned=true;for(let yy=y;yy<y+4&&owned;yy++)for(let xx=x;xx<x+4;xx++)if(this.tiles[yy*this.W+xx].owner!==team){owned=false;break;}if(owned)this.teams[team].banners++;}
-    for(const b of this.buildings)if(b.type==='keep'&&b.hp>0)this.teams[b.team].keeps++;
-    // The starting castle is included in 280; only additional standing castles raise army capacity.
-    for(const s of this.teams){s.cap=280+Math.max(0,s.keeps-1)*60;s.income=this.incomeFor(s.id);}
+    this.recountCastles();
+  }
+  recountCastles(){
+    for(const s of this.teams){s.keeps=0;s.cityIncome=0;s.citySupply=0;}
+    const keeps=[];
+    for(const b of this.buildings)if(b.type==='keep'&&b.hp>0){
+      keeps.push(b);
+      const s=this.teams[b.team];
+      s.keeps++;s.cityIncome+=Forts.cityIncome(b);s.citySupply+=Forts.citySupply(b);
+    }
+    for(const b of this.buildings)if(b.hp>0&&!b.fort&&(b.type==='tower'||BUILD_DEFS[b.type].unit)){
+      const hp=b.type==='tower'?TOWER_LEVELS[b.level||1].hp:BUILD_DEFS[b.type].hp;
+      Forts.localBenefits(b,keeps,hp);
+    }
+    // The first castle is included in starting capacity. City bonuses stack per keep.
+    for(const s of this.teams){s.cap=280+Math.max(0,s.keeps-1)*60+s.citySupply;s.income=this.incomeFor(s.id);}
   }
   checkVictory(){
     if(this.winner!==null)return;
@@ -2017,7 +2210,7 @@ export class Game {
   aiGuardCastles(s,plan,army,committed){
     const keeps=this.buildings.filter(b=>b.hp>0&&b.team===s.id&&b.type==='keep'&&ds(b,s.home)>64),budget=Math.max(0,Math.floor(army.length*.16));let used=0;
     for(const keep of keeps){
-      const count=Math.min(6,budget-used);if(count<3)break;
+      const count=Math.min(6+2*((keep.cityLevel||1)-1),budget-used);if(count<3)break;
       const guards=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.55&&!['assault','raid','objective','team','scout','frontier','pressure','retreat'].includes(this.aiTaskOf(u))).sort((a,b)=>ds(a,keep)-ds(b,keep)).slice(0,count);
       for(const u of guards){committed.add(u.id);if(u.order?.aiCastle!==keep.id||ds(u.order,keep)>25)this.aiIssue([u],keep,'move','castleGuard',{aiCastle:keep.id});}used+=guards.length;
     }
@@ -2076,12 +2269,16 @@ export class Game {
     const entry=this.aiCampaignAssessment(s,plan).rivals.flatMap(r=>r.targets).find(t=>t.target.id===target.id),average=pool.reduce((n,u)=>n+observedStrength(this,u),0)/Math.max(1,pool.length),prepared=entry?Math.ceil(entry.expectedResistance*.95/Math.max(.5,average)):0;
     return Math.min(pool.length,Math.max(plan.min,Math.floor(pool.length*plan.fraction),prepared));
   }
+  flagWorthTaking(s,o){
+    if(this.mode.flagPriority||this.mode.objectiveGoal)return !(o.cooldownUntil>this.time);
+    return o.ownerAlliance!==s.alliance||o.contested;
+  }
   aiObjectiveDefense(s,plan,army,committed){
-    if(!(this.mode.flagPriority||this.mode.objectiveGoal))return;
+    if(!(this.mode.flagPriority||this.mode.objectiveGoal||this.objectives.some(o=>o.ownerAlliance===s.alliance)))return;
     const visible=this.knownUnits(s.id).filter(u=>this.hostile(s.id,u.team));
     for(const objective of this.objectives){
-      if(!this.isVisibleTo(s.id,objective)||objective.controller!==s.alliance)continue;
-      const enemies=visible.filter(u=>ds(u,objective)<121);if(enemies.length<5)continue;
+      if(!this.isVisibleTo(s.id,objective)||objective.controller!==s.alliance&&objective.ownerAlliance!==s.alliance)continue;
+      const enemies=visible.filter(u=>ds(u,objective)<121);if(enemies.length<(objective.ownerAlliance===s.alliance?1:5))continue;
       const defenders=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.5&&ds(u,objective)<900&&!['assault','raid','team','retreat','pressure'].includes(this.aiTaskOf(u))).sort((a,b)=>ds(a,objective)-ds(b,objective)).slice(0,Math.min(22,Math.ceil(enemies.length*1.5)+6));
       for(const u of defenders){committed.add(u.id);if(u.order?.aiObjectiveDefend!==objective.id)this.aiIssue([u],objective,'attack','objectiveDefense',{aiObjectiveDefend:objective.id});}
     }
@@ -2094,7 +2291,8 @@ export class Game {
   aiIssue(troops,point,mode,task,extra={}){
     troops=troops.filter(u=>!u.standardAction||task==='retreat');
     if(!troops.length)return;
-    this.command(troops.map(u=>u.id),point.x,point.y,mode,task==='raid'?'spread':'line');
+    if(!Companies.deployRival(this,troops,point,mode,task,UNIT_DEFS))
+      this.command(troops.map(u=>u.id),point.x,point.y,mode,task==='raid'?'spread':'line');
     for(const u of troops)if(u.order)Object.assign(u.order,{aiTask:task,...extra});
     Companies.rivalOrders(this,troops,task,UNIT_DEFS);
   }
@@ -2353,7 +2551,7 @@ export class Game {
     let army=this.group(s.id),visibleEnemies=this.knownUnits(s.id).filter(u=>u.hp>0&&this.hostile(s.id,u.team)),danger=visibleEnemies.filter(u=>ds(u,home)<121).length>4;
     this.aiEconomy(s,plan,army,danger);army=this.group(s.id);this.aiHousePower(s,army);if(!army.length)return;
     const committed=new Set(army.filter(u=>u.championRegroup||u.order?.siegeKeep||u.order?.defendId).map(u=>u.id));
-    const wounded=army.filter(u=>u.hp<u.maxHp*.25&&this.aiTaskOf(u)!=='retreat');this.aiIssue(wounded,home,'move','retreat');
+    const wounded=army.filter(u=>u.hp<u.maxHp*(u.type==='dragon'?.4:.25)&&this.aiTaskOf(u)!=='retreat');this.aiIssue(wounded,home,'move','retreat');
     for(const u of army){if(this.aiTaskOf(u)==='retreat'&&u.hp<u.maxHp*.6)committed.add(u.id);else if(this.aiTaskOf(u)==='retreat')this.idle([u.id]);}
     this.aiGuardCastles(s,plan,army,committed);
     let threatenedKeep=null,threats=[],severity=0;
@@ -2401,7 +2599,7 @@ export class Game {
     if(!coordinated&&plan.phase==='objective'){
       const castle=plan.objectiveKind==='castle',objective=(castle?this.knownCastleSites(s.id):this.knownObjectives(s.id).filter(o=>this.isVisibleTo(s.id,o)||this.vision?.exploredFor(s.id)?.[Math.floor(o.y)*this.W+Math.floor(o.x)])).find(o=>o.id===plan.objectiveId),force=(plan.cohort||[]).map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='objective');
       const observing=objective&&this.isVisibleTo(s.id,objective);
-      if(!objective||castle&&!objective.ruined||observing&&objective.cooldownUntil>this.time||force.length<Math.max(7,plan.initialSize*.35)||this.time-plan.startedAt>(castle?300:180)){this.aiIssue(force,home,'move','muster');Object.assign(plan,{phase:'regroup',startedAt:this.time,nextAttackAt:this.time+plan.rest,cohort:[]});}
+      if(!objective||castle&&!objective.ruined||observing&&objective.cooldownUntil>this.time&&!this.flagWorthTaking(s,objective)||force.length<Math.max(7,plan.initialSize*.35)||this.time-plan.startedAt>(castle?300:180)){this.aiIssue(force,home,'move','muster');Object.assign(plan,{phase:'regroup',startedAt:this.time,nextAttackAt:this.time+plan.rest,cohort:[]});}
       else for(const u of force)if(ds(u,objective)<(objective.radius*.8)**2&&u.order?.mode!=='idle'&&u.order?.aiTask!=='spearBrace'){this.idle([u.id]);u.order.aiTask='objective';}for(const u of force)committed.add(u.id);
     }
     this.aiPressureFront(s,plan,army,committed,garrison,!!threatenedKeep);
@@ -2414,10 +2612,10 @@ export class Game {
     }
     const available=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.6&&!u.target),pool=available.filter(u=>ds(u,home)<225);
     if(!coordinated&&!threatenedKeep&&plan.phase==='muster'&&this.time>=plan.nextAttackAt&&this.time>=(plan.rebuildUntil||0)&&pool.length>=Math.max(plan.min,this.aiRules.minArmy*.55)){
-      const castle=this.aiFogCastleTarget(s),target=this.aiPreparedTarget(s,plan,this.aiFogTarget(s,plan),pool),explored=this.vision?.exploredFor(s.id),flags=this.knownObjectives(s.id).filter(o=>explored?.[Math.floor(o.y)*this.W+Math.floor(o.x)]&&(!this.isVisibleTo(s.id,o)||!(o.cooldownUntil>this.time)));
+      const castle=this.aiFogCastleTarget(s),target=this.aiPreparedTarget(s,plan,this.aiFogTarget(s,plan),pool),explored=this.vision?.exploredFor(s.id),flags=this.knownObjectives(s.id).filter(o=>explored?.[Math.floor(o.y)*this.W+Math.floor(o.x)]&&(!this.isVisibleTo(s.id,o)||this.flagWorthTaking(s,o)));
       if(castle&&!this.mode.flagPriority){const force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));this.aiIssue(force,castle,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'castle',objectiveId:castle.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});}
-      else if(flags.length&&(this.mode.flagPriority||plan.style==='objective'||plan.role==='objective'||this.mode.objectiveGoal)){
-        const flag=[...flags].sort((a,b)=>campaignRoute(this,home,a).cost-campaignRoute(this,home,b).cost)[0],force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));this.aiIssue(force,flag,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'flag',objectiveId:flag.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});
+      else if(flags.length&&(this.mode.flagPriority||plan.style==='objective'||plan.style==='raider'||plan.role==='objective'||this.mode.objectiveGoal||s.gold<150)){
+        const flag=chooseFlag(this,s,flags,o=>campaignRoute(this,home,o).cost),force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));this.aiIssue(force,flag,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'flag',objectiveId:flag.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});
       }else if(this.aiAttackReady(s,plan,target)){
         const force=[...pool].sort((a,b)=>plan.style==='raider'?(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||ds(a,home)-ds(b,home):ds(a,home)-ds(b,home)).slice(0,this.aiWaveSize(s,plan,pool,target)),distance=Math.sqrt(ds(home,target));
         Object.assign(plan,{phase:'advance',targetId:target.id,targetCastleId:target.castleId??null,targetTeam:target.team,role:plan.role==='counterweight'?'counterweight':target.type!=='keep'?'raider':plan.style==='siege'?'siege':'invader',roleUntil:this.time+this.aiRules.commitment,attackKind:target.type!=='keep'?'raid':'assault',cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time,timeout:70+(plan.targetRoute?.cost||distance)*2.5,stage:'strike'});
@@ -2469,7 +2667,7 @@ export class Game {
     let army=this.group(s.id);const ownThreats=this.units.filter(u=>u.hp>0&&this.hostile(s.id,u.team)&&ds(u,home)<121);
     this.aiEconomy(s,plan,army,ownThreats.length>4);army=this.group(s.id);this.aiHousePower(s,army);if(!army.length)return;
     const committed=new Set(army.filter(u=>u.championRegroup||u.order?.siegeKeep||u.order?.defendId).map(u=>u.id));
-    const wounded=army.filter(u=>u.hp<u.maxHp*.25&&this.aiTaskOf(u)!=='retreat');
+    const wounded=army.filter(u=>u.hp<u.maxHp*(u.type==='dragon'?.4:.25)&&this.aiTaskOf(u)!=='retreat');
     this.aiIssue(wounded,home,'move','retreat');
     for(const u of army){if(this.aiTaskOf(u)==='retreat'&&u.hp<u.maxHp*.6)committed.add(u.id);else if(this.aiTaskOf(u)==='retreat')this.idle([u.id]);}
     this.aiGuardCastles(s,plan,army,committed);
@@ -2545,7 +2743,7 @@ export class Game {
     }
     if(!coordinated&&plan.phase==='objective'){
       const castleMission=plan.objectiveKind==='castle',objective=(castleMission?this.castles:this.objectives||[]).find(o=>o.id===plan.objectiveId),force=plan.cohort.map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='objective');
-      if(!objective||castleMission&&!objective.ruined||objective.cooldownUntil>this.time||force.length<Math.max(7,plan.initialSize*.35)||this.time-plan.startedAt>(castleMission?300:180)){
+      if(!objective||castleMission&&!objective.ruined||objective.cooldownUntil>this.time&&!this.flagWorthTaking(s,objective)||force.length<Math.max(7,plan.initialSize*.35)||this.time-plan.startedAt>(castleMission?300:180)){
         this.aiIssue(force,home,'move','muster');plan.phase='regroup';plan.startedAt=this.time;plan.nextAttackAt=this.time+plan.rest;plan.cohort=[];
       }else{
         const arrived=force.filter(u=>ds(u,objective)<(objective.radius*.8)**2);
@@ -2568,15 +2766,15 @@ export class Game {
     }
     const available=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.6&&!u.target),pool=available.filter(u=>ds(u,home)<225);
     if(!coordinated&&!threatenedKeep&&plan.phase==='muster'&&this.time>=plan.nextAttackAt&&this.time>=(plan.rebuildUntil||0)&&pool.length>=Math.max(plan.min,this.aiRules.minArmy*.55)){
-      const objectives=(this.objectives||[]).filter(o=>!(o.cooldownUntil>this.time)),castle=this.aiCastleTarget(s);
+      const objectives=(this.objectives||[]).filter(o=>this.flagWorthTaking(s,o)),castle=this.aiCastleTarget(s);
       const seekCastle=!this.mode.flagPriority&&castle&&(!this.mode?.objectiveGoal||plan.style!=='objective'||s.cap-s.count<40||this.random()<.6);
-      const seekObjective=objectives.length&&(this.mode.flagPriority||plan.style==='objective'||plan.role==='objective'||this.mode?.objectiveGoal||this.random()<.3);
+      const seekObjective=objectives.length&&(this.mode.flagPriority||plan.style==='objective'||plan.role==='objective'||this.mode?.objectiveGoal||s.gold<150||this.random()<(plan.style==='raider'?.45:.3));
       if(seekCastle){
         const force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));
         this.aiIssue(force,castle,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'castle',objectiveId:castle.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});
         this.event(`${s.name} marches to restore ${castle.name} and secure another realm.`,s.id);
       }else if(seekObjective){
-        const objective=[...objectives].sort((a,b)=>campaignRoute(this,home,a).cost-campaignRoute(this,home,b).cost-(a.progress?.[s.alliance]||0)*.8+(b.progress?.[s.alliance]||0)*.8)[0];
+        const objective=chooseFlag(this,s,objectives,o=>campaignRoute(this,home,o).cost);
         const force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));
         this.aiIssue(force,objective,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'flag',objectiveId:objective.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});
       }else{

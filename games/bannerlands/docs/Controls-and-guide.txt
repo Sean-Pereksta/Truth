@@ -173,7 +173,8 @@ Move orders march directly. Hold defends the current position. Retreat returns t
 Q selects your entire army; F selects and centers your commander.
 H holds; V retreats; R selects all buildings; X switches Conquer/Move.
 E activates your house's signature power on the selected troops. The always-visible House power button shows readiness; Council explains its effects and cost.
-Press W or tap Advance, then click or tap a point on the battlefield. The formation faces toward that point and advances in ranks. It holds at the destination or when its front melee rank reaches an enemy. Troops can fight in reach while holding their places. Escape or Cancel dismisses targeting.
+Tap Form or double-tap open ground and hold the second touch. Choose Shield Wall, Assault Column or Wedge, then tap the direction to face. Advance marches forward, steering toward enemy groups within a 60-degree sector. Hold stops the march.
+Press W or use Advance to point in Orders, then click or tap a point on the battlefield. The formation faces toward that point and advances in ranks. It holds at the destination or when its front melee rank reaches an enemy. Troops can fight in reach while holding their places. Escape or Cancel dismisses targeting.
 A breaks formation and gives each selected soldier its own attack-move order toward the nearest known living enemy troop or building by distance. Spread-out troops engage separate local fronts. With fog enabled, remembered enemy buildings are valid destinations without revealing hidden changes. Normal local combat targeting continues along the way. Press A again to choose from current known enemy positions. The Break & charge button gives the same order.
 Ctrl+1 through Ctrl+9 saves a group; 1 through 9 recalls it.
 Ctrl+Shift+1 through 9 adds selected soldiers to an existing group.
@@ -399,11 +400,10 @@ Difficulty changes strategic decisions. Starting resources stay equal, while eve
 
 CONQUEST
 All houses start with 70 soldiers, 700 gold and equal territory.
-Army capacity starts at 280 with one castle. Each additional held castle adds
-60: two castles allow 340 troops, three allow 400. Territory produces income
-and structure slots, but never increases army capacity. Completed Bannerlands,
-production buildings and upgrades do not increase it either. Capture is
-connected and contested.
+Army capacity starts at 280 with one castle. Each additional castle adds 60.
+Tap a friendly castle and choose City for 15 more supply per level, income
+and faster training. Choose Defenses to strengthen its walls and towers.
+Works gives you manual control of construction, gates and garrisons.
 Infantry counters cavalry, cavalry counters archers, archers counter infantry.
 Catapults bombard groups and inflict heavy building damage. Their area impact knocks nearby troops outward, with damage and push fading near the blast edge.
 Buildings automatically recruit over time. Buy extra companies in Muster.

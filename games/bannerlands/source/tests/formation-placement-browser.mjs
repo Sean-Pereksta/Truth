@@ -77,14 +77,37 @@ try{
    assert.equal(await mobile.evaluate(()=>window.__issued),2);
    console.log('PASS Tap-flick commits once, tracks isometric facing, cancels on reversal, interruption and pinch, and preserves single taps.');
   }
-  const view=await mobile.evaluate(()=>({x:window.__bannerlands.view.x,y:window.__bannerlands.view.y}));await mobile.locator('#quickFormButton').tap();assert.equal(await mobile.locator('#formationSheet').isVisible(),true);
-  await mobile.locator('[data-shape="dense"]').tap();
-  assert.deepEqual(await mobile.evaluate(()=>{const p=window.__bannerlands.ui.formPreview;return [p.preset,p.columns,p.ranks];}),['dense',5,5]);
+  const view=await mobile.evaluate(()=>({x:window.__bannerlands.view.x,y:window.__bannerlands.view.y}));
+  if(size.width===390){
+   const session=await context.newCDPSession(mobile);
+   const touch=(type,...touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints});
+   const ground={x:265,y:277};
+   const before=await mobile.evaluate(()=>window.__issued);
+   await touch('touchStart',ground);await touch('touchEnd');
+   await touch('touchStart',ground);await mobile.waitForTimeout(350);await touch('touchEnd');
+   await mobile.locator('#fieldWheel button').first().waitFor({timeout:3000});
+   assert.equal(await mobile.evaluate(()=>window.__issued),before,'No premature movement');
+   assert.equal(await mobile.locator('#fieldWheel button').count(),3);
+   await mobile.locator('[data-choice=shield]').tap();
+   assert.equal(await mobile.evaluate(()=>window.__bannerlands.ui.flickPreview.preset),'shield');
+   await mobile.touchscreen.tap(305,477);
+   assert.equal(await mobile.evaluate(()=>window.__issued),before+1);
+   await mobile.locator('#quickAdvanceButton').tap();
+   assert.equal(await mobile.evaluate(()=>window.__bannerlands.game.units.every(u=>u.order.mode==='advance')),true);
+   await mobile.locator('#quickHoldButton').tap();
+   assert.equal(await mobile.evaluate(()=>window.__bannerlands.game.units.every(u=>u.order.mode==='hold')),true);
+   console.log('PASS Hold second tap, choose Shield Wall, face, advance and stop without extra orders.');
+  }
+  await mobile.locator('#quickFormButton').tap();
+  assert.equal(await mobile.locator('#formationSheet').isVisible(),false);
+  assert.deepEqual(await mobile.locator('#fieldWheel button').allTextContents(),['Shield Wall','Assault Column','Wedge']);
+  await mobile.locator('[data-choice="wedge"]').tap();
+  assert.equal(await mobile.evaluate(()=>window.__bannerlands.ui.flickPreview.preset),'wedge');
   const tap={x:Math.round(size.width*.7),y:Math.round(size.height*.34)};await mobile.touchscreen.tap(tap.x,tap.y);
-  assert.deepEqual(await mobile.evaluate(()=>({x:window.__bannerlands.view.x,y:window.__bannerlands.view.y})),view,'Touch placement does not pan the camera.');
-  await mobile.locator('#formConfirmButton').tap();assert.equal(await mobile.locator('#formationSheet').isVisible(),false);
+  assert.deepEqual(await mobile.evaluate(()=>({x:window.__bannerlands.view.x,y:window.__bannerlands.view.y})),view,'Facing order does not pan the camera.');
+  assert.equal(await mobile.locator('#directionCue').isVisible(),false);
   assert.equal(await mobile.evaluate(()=>window.__bannerlands.game.units.every(u=>u.order.placementId)),true);
-  console.log('PASS Touch Form/Hold/Advance/Retreat and compact placement sheet at '+size.width+'×'+size.height);await context.close();
+  console.log('PASS Touch Form/Hold/Advance/Retreat and compact formation choices at '+size.width+'×'+size.height);await context.close();
  }
  assert.deepEqual(errors,[]);console.log('Formation placement browser checks passed.');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

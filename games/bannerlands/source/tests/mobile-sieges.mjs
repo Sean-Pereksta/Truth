@@ -48,6 +48,9 @@ try{
     api.game.paused=true;api.game.teams[0].gold=5000;api.home();
   });
   await page.touchscreen.tap(180,372);
+  await page.locator('#fieldWheel button').first().waitFor();
+  assert.ok(await page.locator('#fortPanel').isHidden());
+  await tap('[data-choice=works]');
   await page.locator('#fortPanel').waitFor();
   const thumbnails=await page.evaluate(()=>{
     const canvas=document.querySelector('#fortArt'),select=document.querySelector('#fortKind');

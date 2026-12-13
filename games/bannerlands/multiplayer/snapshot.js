@@ -10,9 +10,9 @@ import {PROTOCOL_VERSION,GAME_VERSION,ASSET_VERSION,compatible} from './protocol
 const fields=text=>text.split(' ');
 const TILE=fields('x y terrain feature featureAxis height value variation');
 const IDENTITY=fields('id name motto sigil color dark trait houseColor alliance teamColor teamName house castleName playstyle advantages weaknesses specialist production power');
-const PRIVATE_TEAM=fields('gold income count cap tiles alive kills upgrades home rally heroTimer powerReadyAt buffs kingId dragonId keeps value banners heroStandardIssued');
-const UNIT=fields('heroCommandAt pennant onWall deployment workingUntil id team type x y radius hp maxHp vx vy motionVX motionVY facingX facingY backpedaling attackAnim phase cooldown charging chargeSpeed chargeRunup chargeTravel chargeCooldown chargeElapsed chargeBlockedUntil momentum knockT spawn hit shieldType shieldGuard shieldGuardTime shieldLowerUntil spearState spearReadiness braceTime elite isKing royalReinforcement setupProgress trebuchetState trebuchetRemaining berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil heroProfile heroMode standardId standardBlocked crossbowState reloading aiming');
-const BUILDING=fields('fort axis open repairing stage breaches ladderUntil ladderTeam id team type x y radius hp maxHp level castleId restoredCastle remembered lastSeen hit progress spawnTimer cooldown musterCooldown');
+const PRIVATE_TEAM=fields('gold income cityIncome citySupply flagIncome count cap tiles alive kills upgrades home rally heroTimer powerReadyAt buffs kingId dragonId keeps value banners heroStandardIssued');
+const UNIT=fields('heroCommandAt pennant onWall deployment workingUntil id team type x y radius hp maxHp vx vy motionVX motionVY facingX facingY backpedaling attackAnim phase cooldown charging chargeSpeed chargeRunup chargeTravel chargeCooldown chargeElapsed chargeBlockedUntil momentum knockT spawn hit shieldType shieldBraceUntil shieldGuard shieldGuardTime shieldLowerUntil spearState spearReadiness braceTime elite isKing royalReinforcement setupProgress trebuchetState trebuchetRemaining berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil heroProfile heroMode standardId standardBlocked crossbowState reloading aiming');
+const BUILDING=fields('fort axis open repairing stage breaches ladderUntil ladderTeam id team type x y radius hp maxHp level cityLevel defenseLevel districtLevel castleId restoredCastle remembered lastSeen hit progress spawnTimer cooldown musterCooldown');
 const STANDARD=fields('id type team owner heroId carrierId x y facingX facingY hp maxHp radius state dormant handlingHeroId bornAt destroyedAt plantedAt');
 const OWN_UNIT=fields('companyId stamina experience grade spirit integrity cargo');
 const OWN_BUILDING=fields('upgrading upgradeLeft overrideUntil manned investment castellan threatened supply blockaded siegeStage expires');
@@ -22,18 +22,18 @@ const RELOAD=fields('stage progress duration total completed');
 const STANDARD_ACTION=fields('kind phase progress duration targetId standardId keepId x y fallen startedAt');
 const STANDARD_VISUAL=fields('kind phase fromProgress progress duration until fallen x y');
 const PROJECTILE=fields('sx sy x y tx ty t duration type team sourceType crossbow');
-const EFFECT=fields('type kind x y dx dy life maxLife team radius strength');
+const EFFECT=fields('type kind x y dx dy life maxLife team radius strength gold');
 const ZONE=fields('team x y radius life');
 const SITE=fields('id name x y radius required progress controller contested team buildingId ruined captures remembered lastSeen');
-const OBJECTIVE=fields('id name x y radius required progress controller contested cooldownUntil captures expiresAt wave consumed');
-const OBJECTIVE_PUBLIC=fields('id name x y radius required expiresAt wave');
+const OBJECTIVE_PUBLIC=fields('id name x y radius required expiresAt wave kind perk reward stipend');
+const OBJECTIVE=[...OBJECTIVE_PUBLIC,...fields('progress controller contested cooldownUntil captures consumed ownerAlliance claimant capture neutralize capturedAt')];
 const BODY=fields('id team type kind x y facingX facingY heroMode standardId bornAt pose variant isKing elite color dark trim sigil skin armor');
 const OWN_BODY=[...BODY,'grade'];
 const LANDMARK=fields('id name kind x y axis width length');
 const CONFIG=fields('house houses humanTeams enemies difficulty scale mode landscape fogOfWar multiplayer');
 const MATCH_MODE=fields('id label teams objectiveGoal kingSurvival fixedArmies flagWaves flagRequired flagReinforcements flagInterval controlGoal flagPriority flagCooldown');
 const ORDER_FIELDS=fields('id alliance kind x y issuer createdAt launchAt expiresAt');
-const COHORT=fields('id x y angle faceX faceY width depth spacing columns ranks preset lockFacing faceInPlace members count radius team status');
+const COHORT=fields('id x y angle faceX faceY width depth spacing columns ranks preset lockFacing faceInPlace forward members count radius team status');
 const SLOT=fields('index x y side back rank blocked unitId');
 const PUBLIC_ORDER=fields('mode formation facingX facingY lockFacing formationPreset');
 const PUBLIC_STANDARD_ACTION=fields('kind phase progress duration');
@@ -207,7 +207,7 @@ function validateSnapshot(snapshot,initial=false){
   for(const key of ['units','buildings','standards','standardRemains','placedFormations','formationAdvances','projectiles','effects','fireZones','castles','objectives','teamOrders','events'])if(!Array.isArray(snapshot[key])||snapshot[key].length>30000)throw new Error('Invalid entity snapshot.');
   if(initial&&(!snapshot.terrain||!Array.isArray(snapshot.terrain.tiles)||snapshot.terrain.tiles.length!==snapshot.W*snapshot.H))throw new Error('Initial terrain synchronization is required.');
   if(typeof snapshot.mode?.id!=='string'||!Object.hasOwn(GAME_MODES,snapshot.mode.id)||snapshot.config?.mode!==snapshot.mode.id)throw new Error('Invalid campaign mode.');
-  const numericTeam=fields('gold income count cap tiles kills heroTimer powerReadyAt keeps value banners');
+  const numericTeam=fields('gold income cityIncome citySupply flagIncome count cap tiles kills heroTimer powerReadyAt keeps value banners');
   for(let id=0;id<snapshot.teams.length;id++){
     const team=snapshot.teams[id];if(team.id!==id||!Number.isInteger(team.house)||!HOUSES[team.house]||!Number.isInteger(team.alliance)||team.alliance<0||team.alliance>=snapshot.teams.length)throw new Error('Invalid house identity.');
     for(const key of numericTeam)if(team[key]!==undefined&&!Number.isFinite(team[key]))throw new Error('Invalid house counters.');
@@ -218,8 +218,23 @@ function validateSnapshot(snapshot,initial=false){
     const ids=new Set(),defs=key==='units'?UNIT_DEFS:BUILD_DEFS;
     for(const item of snapshot[key]){
       if(!Number.isSafeInteger(item.id)||ids.has(item.id)||!Object.hasOwn(defs,item.type)||!Number.isInteger(item.team)||!snapshot.teams[item.team]||!Number.isFinite(item.x)||!Number.isFinite(item.y)||!Number.isFinite(item.hp)||!Number.isFinite(item.maxHp))throw new Error('Invalid battlefield entity.');
+      if(key==='buildings')for(const field of ['cityLevel','defenseLevel','districtLevel']){
+        const level=item[field];
+        if(level!==undefined&&(!Number.isInteger(level)||level<1||level>5))throw new Error('Invalid settlement level.');
+      }
       ids.add(item.id);
     }
+  }
+  for(const o of snapshot.objectives){
+    for(const key of ['ownerAlliance','claimant']){
+      const id=o[key];
+      if(id!=null&&(!Number.isInteger(id)||id<0||id>=snapshot.teams.length))throw new Error('Invalid flag alliance.');
+    }
+    for(const key of ['capture','neutralize']){
+      const ratio=o[key];
+      if(ratio!==undefined&&(!Number.isFinite(ratio)||ratio<0||ratio>1))throw new Error('Invalid flag capture progress.');
+    }
+    for(const key of ['reward','stipend'])if(o[key]!==undefined&&(!Number.isFinite(o[key])||o[key]<0))throw new Error('Invalid flag value.');
   }
   for(const key of ['castles','objectives'])for(const item of snapshot[key])if(item.progress!==undefined&&(!Array.isArray(item.progress)||item.progress.length>16||item.progress.some(value=>!Number.isFinite(value))))throw new Error('Invalid objective progress.');
 }
@@ -243,7 +258,7 @@ export function createRemoteGame(snapshot){
   // Query defaults follow the assigned seat, while mutation methods are
   // replaced by the transport's command facade before input is enabled.
   for(const name of ['townHallDetails','houseContent','heroFor','standardFor','buildingStatus','incomeFor','powerStatus'])game[name]=(team=game.playerTeam)=>Game.prototype[name].call(game,team);
-  for(const name of ['towerDetails','recruitDetails','upgradeDetails','recruitmentOrigin'])game[name]=(value,team=game.playerTeam)=>Game.prototype[name].call(game,value,team);
+  for(const name of ['castleDetails','towerDetails','recruitDetails','upgradeDetails','recruitmentOrigin'])game[name]=(value,team=game.playerTeam)=>Game.prototype[name].call(game,value,team);
   return game;
 }
 export function applySnapshot(game,snapshot){

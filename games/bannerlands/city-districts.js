@@ -7,7 +7,10 @@ const square=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
 const clamp=x=>Math.max(0,Math.min(1,x));
 const districtRadius=[0,3.1,4.25,5.25,6.45];
 const dimensions=[0,76,96,118,140];
-const names=['','OUTPOST','TOWN','CITY','CAPITAL'];
+const names=['','VILLAGE','TOWNSHIP','BOROUGH','CITY','CAPITAL'];
+const cityRadius=b=>districtRadius[b.stage||1]+((b.cityLevel||1)-1)*.15;
+const keepSize=b=>dimensions[b.stage||1]+((b.cityLevel||1)-1)*4;
+const royalCourt=['monument','fountain','market','forge','hall','garden','market','house','hall'];
 const groundOkay=t=>t&&!t.feature&&!['mountain','water','forest'].includes(t.terrain);
 const gates=new Set(['gatehouse','great_gatehouse','drawbridge']);
 const sharedYards=['market','house','house','garden','tent','hall','house','forge','market','watch','house'];
@@ -31,7 +34,7 @@ function roadClear(g,a,b){
 // A pure plan built from the player's known structures and public geography.
 // Plots are cosmetic and are vacated when a real building occupies the site.
 export function planDistrict(g,k,buildings){
-  const stage=k.stage||1,radius=districtRadius[stage],style=cityStyle(g.teams[k.team]);
+  const stage=k.stage||1,level=k.cityLevel||1,radius=cityRadius(k),style=cityStyle(g.teams[k.team]);
   const plots=[],roads=[],r=dice(k.id*37+Math.round(k.x*13+k.y*73));
   const footprints=buildings.filter(b=>b.hp>0&&square(k,b)<121);
   const posts=footprints.filter(b=>b.team===k.team&&b.id!==k.id&&!b.fort&&b.type!=='keep'&&square(k,b)<(radius+1.5)**2);
@@ -75,6 +78,7 @@ export function planDistrict(g,k,buildings){
   const special=stage===1?['fire','watch','tent','picket','picket','tent']:stage===2?['market','watch',style.plot,'forge']:
     stage===3?['market','forge','house','hall',style.plot,'watch','paddock']:
     ['fountain','monument','garden',style.plot,'market','market','hall','forge','garden','watch','garden',style.plot];
+  if(level>1)special.unshift(...(level===5?royalCourt:['market','house','forge',style.plot]));
   const candidates=[];
   const reach=Math.ceil(radius);
   for(let dx=-reach;dx<=reach;dx++)for(let dy=-reach;dy<=reach;dy++){
@@ -89,7 +93,7 @@ export function planDistrict(g,k,buildings){
   candidates.sort((a,b)=>a.order-b.order);
   let n=0;
   for(const {p}of candidates){
-    if(n>=[0,7,17,30,51][stage])break;
+    if(n>=[0,7,17,30,51][stage]+(level-1)*3)break;
     const types=stage===1?armedYards:sharedYards;
     const type=special[n]||types[Math.floor(r()*types.length)];
     // Keep tall buildings away from the front of the central entrance.
@@ -303,12 +307,12 @@ export class CityDistricts{
       if(!inBounds(p,bounds,300))continue;
       const team=g.teams[k.team];if(!team)continue;
       // Cache geometry, never transient damage or hidden enemy positions.
-      let stamp=(k.stage||1)+'|'+k.team+'|'+k.x+'|'+k.y+'|'+(k.breaches?.length||0);
+      let stamp=(k.stage||1)+'|'+(k.cityLevel||1)+'|'+k.team+'|'+k.x+'|'+k.y+'|'+(k.breaches?.length||0);
       for(const b of visible){
         const distance=square(k,b);
         if(b.hp>0&&distance<121){
           stamp+='|'+b.id+','+b.type+','+b.x+','+b.y;
-          if(!b.fort&&b.team===k.team&&distance<(districtRadius[k.stage||1]+1.5)**2)municipal.add(b.id);
+          if(!b.fort&&b.team===k.team&&distance<(cityRadius(k)+1.5)**2)municipal.add(b.id);
         }
       }
       let d=this.districts.get(k.id);
@@ -326,7 +330,7 @@ export class CityDistricts{
         if(inBounds(point,bounds))this.drawList.push({depth:point.y,kind:21,plot,p:point,team,k});
       }
       if(!low&&!k.remembered&&k.hp>k.maxHp*.3){
-        for(let i=0;i<Math.min(d.stage+1,d.roads.length);i++){
+        for(let i=0;i<Math.min(d.stage+(k.cityLevel||1),d.roads.length);i++){
           const {a,b}=d.roads[i],t=g.time+i*4+k.id;
           const f=.64+.31*Math.sin(t*.27);
           const point=iso(a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f);
@@ -465,31 +469,32 @@ export class CityDistricts{
     c.restore();
   }
   keep(c,r,b,g,team){
-    const stage=b.stage||1;
+    const stage=b.stage||1,city=b.cityLevel||1,defense=b.defenseLevel||1,size=keepSize(b);
     // Keep a new outpost visually separate from the recruitment hall.
     const frame=(stage===1&&this.atlas.frame(team,'outpost'))||r.houseKeepFrames[team.sigil];
     const t=b.remembered?(b.lastSeen||0):g.time,p=iso(b.x,b.y),color=team.teamColor||team.color;
-    const h=Math.min(dimensions[stage]*1.1,dimensions[stage]*frame.height/frame.width);
+    const h=Math.min(size*1.1,size*frame.height/frame.width);
     const w=h*frame.width/frame.height;
     const health=clamp(b.hp/b.maxHp);
     c.save();c.translate(p.x,p.y);
     oval(c,4,-1,w*.61,w*.2,'#1d161e57');oval(c,0,0,w*.5,w*.17,'#23141a65');
     // The ancestral keep, in its original painted house livery. At higher
     // stages add enclosed halls, elevated bastions and twin royal standards.
-    if(stage===1){
+    if(stage===1&&defense===1){
       for(const side of [-1,1]){
         c.save();c.translate(24*side,3);c.scale(-side,1);
         paintCell(c,this.atlas.get(team,'picket'),.96);c.restore();
       }
     }
-    if(stage>=2){
+    if(stage>=2||defense>=2){
       for(const side of [-1,1]){
         c.save();c.translate(w*.41*side,-w*.14);
-        paintCell(c,this.atlas.get(team,stage===2?'watch':'inner_keep'),stage===4?1.25:.95);
+        const post=defense>=4?'guard_tower':defense>=3?'archer_tower':defense===2?'fort_watchtower':stage===2?'watch':'inner_keep';
+        paintCell(c,this.atlas.get(team,post),(stage===4?1.25:.95)+(defense-1)*.06);
         c.restore();
       }
     }
-    if(stage===4){
+    if(city===5){
       const f=r.houseProductionFrames?.[team.sigil];
       if(f)for(const side of [-1,1]){
         c.save();c.translate(w*.49*side,-w*.06);c.scale(side,1);
@@ -506,7 +511,18 @@ export class CityDistricts{
       if(!this.low)flag(c,r,team,t,0,22-h,stage===4?1.15:.55+stage*.08);
       else r.flag(c,0,21-h,color,t,.48);
     }
-    if(stage===4&&!this.low)for(const side of [-1,1])flag(c,r,team,t+side,w*.42*side,-w*.43,.62);
+    if(defense>=2){
+      // Wing walls are part of the keep sprite. Freestanding defenses use
+      // their own world positions, collisions and health bars.
+      const masonry=defense===2?'reinforced_palisade':defense===3?'stone_wall':'reinforced_wall';
+      for(const side of [-1,1]){
+        c.save();c.translate(w*.29*side,6);c.scale(-side,1);
+        paintCell(c,this.atlas.get(team,masonry),.62+w/480);
+        c.restore();
+      }
+      if(defense===5)paintCell(c,this.atlas.get(team,'great_gatehouse',true),.77+w/400);
+    }
+    if((city===5||defense>=4)&&!this.low)for(const side of [-1,1])flag(c,r,team,t+side,w*.42*side,-w*.43,.62);
     damagedFacade(c,b,t,w,h,this.low);
     if(!b.remembered&&!this.low){
       for(const side of [-1,1]){
@@ -519,10 +535,12 @@ export class CityDistricts{
     if(!b.remembered&&(b.dragonBurnUntil||g.dragonBurns?.size))r.drawBurningVictim(c,g,b,0,10-h*.34,true);
     if(!this.far){
       const y=-h-(stage===4?37:26);
-      c.fillStyle='#12232aeb';c.fillRect(-38,y,76,15);
+      c.fillStyle='#10202cec';c.fillRect(-44,y,88,16);
       c.textAlign='center';c.font='bold 8px Segoe UI';c.fillStyle='#fae4ae';
-      c.fillText(names[stage]+' · '+Math.ceil(b.hp),0,y+9);
-      c.fillStyle='#55372a';c.fillRect(-37,y+12,74,2);c.fillStyle=color;c.fillRect(-37,y+12,74*health,2);
+      c.fillText(names[city]+' · '+Math.ceil(b.hp),-5,y+9);
+      poly(c,[[29,y+2],[41,y+2],[40,y+9],[35,y+12],[30,y+9]],'#253745','#edcf8c',.9);
+      c.fillStyle='#fff6d9';c.fillText(defense,35,y+9);
+      c.fillStyle='#55372a';c.fillRect(-43,y+13,86,2);c.fillStyle=color;c.fillRect(-43,y+13,86*health,2);
     }
     c.restore();
   }
@@ -530,7 +548,7 @@ export class CityDistricts{
     const team=g.teams[b.team];
     if(!team)return false;
     if(Object.hasOwn(deckHeights,b.type)){this.fort(c,r,b,g,team);return true;}
-    if(b.type==='keep'&&r.houseKeepFrames?.[team.sigil]&&(!b.restoredCastle||b.stage>1)){
+    if(b.type==='keep'&&r.houseKeepFrames?.[team.sigil]&&(!b.restoredCastle||b.stage>1||b.defenseLevel>1)){
       this.keep(c,r,b,g,team);return true;
     }
     return false;
@@ -538,7 +556,7 @@ export class CityDistricts{
 }
 export function cityHitbox(b,frame){
   if(Object.hasOwn(deckHeights,b.type))return {drawWidth:b.type.endsWith('gatehouse')?40:33,drawHeight:deckHeights[b.type]+(b.type==='inner_keep'?28:25)};
-  if(b.type==='keep')return {drawWidth:dimensions[b.stage||1],drawHeight:dimensions[b.stage||1]*1.1};
+  if(b.type==='keep')return {drawWidth:keepSize(b),drawHeight:keepSize(b)*1.1};
   if(frame&&(b.type==='range'||b.type==='barracks'))return {drawWidth:frame.drawWidth*.72,drawHeight:frame.drawHeight*.72};
   return frame;
 }

@@ -17,6 +17,9 @@ async function swipe(session,from,to){
     const point={x:from.x+(to.x-from.x)*step/5,y:from.y+(to.y-from.y)*step/5};
     await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[point]});
   }
+  // Lift after the drag settles. A synthetic five-event fling can consume the
+  // next tap to stop momentum instead of activating the button under it.
+  await new Promise(resolve=>setTimeout(resolve,160));
   await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
 }
 
@@ -43,8 +46,14 @@ try{
       const safe={left,right:width-right,bottom:height-bottom};
       assert.ok(await page.evaluate(()=>matchMedia('(pointer:coarse) and (orientation:landscape)').matches));
       assert.equal(await page.locator('#menuOverlay').evaluate(el=>parseFloat(getComputedStyle(el).paddingLeft)),left);
-      for(const selector of ['#startButton','#browseLobbiesButton','#joinInviteButton','#menuHouseTab','#menuCampaignTab','[data-house="0"]','[data-house="15"]','#compareHousesButton'])await assertTapTarget(page,selector,safe);
+      for(const selector of ['#menuSoundButton','#startButton','#browseLobbiesButton','#managedLiveJoin','#hostLobbyButton','#managedServerBrowser','#joinInviteButton','#menuHouseTab','#menuCampaignTab','[data-house="0"]','[data-house="15"]','#compareHousesButton'])await assertTapTarget(page,selector,safe);
       if(output)await page.screenshot({path:path.join(output,`phone-menu-${width}.png`)});
+      const sound=page.locator('#menuSoundButton');
+      await sound.tap();
+      assert.equal(await sound.getAttribute('aria-pressed'),'false');
+      assert.equal(await page.locator('#soundButton').getAttribute('aria-pressed'),'false');
+      await sound.tap();
+      assert.equal(await sound.getAttribute('aria-pressed'),'true');
       await page.locator('[data-house="15"]').tap();
       assert.equal(await page.locator('[data-house="15"]').getAttribute('aria-pressed'),'true');
       const panel=await page.locator('#menuSetupContent').boundingBox();

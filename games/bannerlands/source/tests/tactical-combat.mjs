@@ -15,7 +15,7 @@ function fixture(){
   g.navigation.invalidate();g.regimentSchemaVersion=2;return g;
 }
 function step(g,seconds,dt=.025){for(let i=0;i<Math.ceil(seconds/dt);i++){g.time+=dt;g.hash.rebuild(g.units);g.updateUnits(dt);g.updateProjectiles(dt);}}
-function pair(type){const g=fixture(),u=g.addUnit(0,type,30,30),v=g.addUnit(1,'cavalry',34,30);v.hp=v.maxHp=10000;v.cooldown=1e9;g.hold([u.id,v.id]);v.facingX=0;v.facingY=1;v.order.facingX=0;v.order.facingY=1;u.cooldown=0;g.hash.rebuild(g.units);return {g,u,v};}
+function pair(type){const g=fixture(),u=g.addUnit(0,type,30,30),v=g.addUnit(1,'cavalry',33.6,30);v.hp=v.maxHp=10000;v.cooldown=1e9;g.hold([u.id,v.id]);v.facingX=0;v.facingY=1;v.order.facingX=0;v.order.facingY=1;u.cooldown=0;g.hash.rebuild(g.units);return {g,u,v};}
 const specs=[['gilded_crossbow',60,3,1.8],['tollhouse_crossbow',72,3.6,2],['sharpshooter',100,5,2],['vale_sentinel',64,3.2,1.9]];
 
 test('Bow arrows arc and pitch into their descent while crossbow bolts arrive sooner on a flatter path',()=>{

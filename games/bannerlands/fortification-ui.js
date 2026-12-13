@@ -60,7 +60,7 @@ export function createFortPanel({field,gameOf,paintFort,ready,toast,reset,redraw
   const g=gameOf(),b=active&&buildings.length===1?buildings[0]:null;
   const keep=b?.type==='keep'?b:b?.fort?g.byId.get(b.fort):null;
   if(g!==lastGame||!keep||current?.id!==keep.id||section?.id!==(b?.fort?b.id:undefined)){
-   cancel();folded=false;
+   cancel();folded=b?.type==='keep';
    tab=keep?.threatened||keep?.siegeStage?'defense':'build';
    if(keep)$('fortMaterial').value=keep.stage>=3?'stone_wall':'palisade';
    lastGame=g;
@@ -92,21 +92,21 @@ export function createFortPanel({field,gameOf,paintFort,ready,toast,reset,redraw
   const parts=g.buildings.filter(p=>p.fort===keep.id&&p.hp>0),guards=g.units.filter(u=>u.hp>0&&u.onWall&&g.byId.get(u.onWall)?.fort===keep.id);
   const info=settlementInfo(g,keep,parts),post=FORTS[section?.type],next=FORTS[post?.next];
   const gate=post?.gate,progress=section?.progress<1?Math.round(section.progress*100)+'% built · ':'';
-  status($('fortName'),post?.label||STAGES[info.stage]);
+  status($('fortName'),post?.label||'City '+(keep.cityLevel||1)+' · Defenses '+(keep.defenseLevel||1));
   const danger=keep.siegeStage||(keep.threatened?'Under attack':'');
   status($('fortStatus'),(danger?danger+' · ':'')+(keep.blockaded&&danger!=='Blockaded'?'Blockaded · ':'')+(section?progress+Math.ceil(section.hp)+' HP · '+(gate?(section.open?'Open · ':'Shut · '):''):'')+
    guards.length+' on duty · '+Math.floor(keep.supply??100)+'% supply'+(keep.breaches?.length?' · '+keep.breaches.length+' breaches':''));
   sheet.classList.toggle('underAttack',!!danger);
   $('fortWorks').hidden=tab!=='build';$('fortDefense').hidden=tab!=='defense';
   for(const key in tabs)control(key).setAttribute('aria-pressed',String(tab===key));
-  status($('fortGrowth'),info.goal?'Development '+info.score+'/'+info.goal+' · Next, '+STAGES[info.stage+1]:'Royal capital · Fully developed');
+  status($('fortGrowth'),info.goal?'District '+info.score+'/'+info.goal+' · Next, '+STAGES[info.stage+1]:'District complete');
   control('invest').hidden=!info.cost;
   status(control('invest'),'Fund district · '+info.cost+'g');
   control('invest').disabled=g.teams[keep.team].gold<info.cost;
   control('remove').hidden=!section;
   control('clear').disabled=!keep.breaches?.length;
   control('upgrade').disabled=!!post&&(!next||section.progress<1||!!section.upgrading);
-  status(control('upgrade'),post?section.upgrading?'Upgrading…':next?'Upgrade to '+next.label:'Fully upgraded':'Upgrade defenses');
+  status(control('upgrade'),post?section.upgrading?'Upgrading…':next?'Upgrade to '+next.label:'Fully upgraded':'Improve wall sections');
   status(control('close'),gate?'Close gate':'Close gates');status(control('open'),gate?'Open gate':'Open gates');
   $('fortCastellan').value=keep.castellan||'Manual';
   status($('fortControl'),keep.castellan&&keep.castellan!=='Manual'?'Your orders override the Castellan for 15 seconds.':'Tap a wall with soldiers selected to assign guards. Select a policy for automatic defense.');
@@ -176,6 +176,8 @@ export function createFortPanel({field,gameOf,paintFort,ready,toast,reset,redraw
  $('fortCastellan').addEventListener('change',e=>send({keepId:current.id,action:'appoint',preset:e.target.value}));
  return {
   sync,cancel,
+  fold(){folded=true;},
+  open(){folded=false;redraw();},
   key(e){
    if(!draft||e.key!=='Escape')return false;
    e.preventDefault();cancel();redraw();return true;

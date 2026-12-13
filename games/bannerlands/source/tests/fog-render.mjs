@@ -76,11 +76,19 @@ test('Fog keeps terrain transparent, dims explored ground gently and leaves curr
 
 test('Hidden flag control, projectiles, explosions and fire zones do not disclose an unseen battle',()=>{
   const {g}=fixture();const before=draw(g),map=digest(mini(g)),flag=g.objectives[0];
-  Object.assign(flag,{controller:1,progress:[0,29,0,0],contested:true,cooldownUntil:70,captures:5});
+  Object.assign(flag,{ownerAlliance:1,claimant:2,neutralize:.7,capturedAt:17,controller:1,progress:[0,29,0,0],contested:true,cooldownUntil:70,captures:5});
   g.projectiles.push({x:37,y:31,sx:36,sy:30,tx:38,ty:32,t:.2,duration:1,type:'rock',team:1});g.effects.push({x:37,y:31,type:'explosion',life:.5,maxLife:1,team:1,radius:1.5});g.fireZones.push({x:37,y:31,life:4,maxLife:5,radius:2,team:1});
   assert.equal(draw(g),before);assert.equal(digest(mini(g)),map);
-  const publicFlag=r.fogScene(g).objectives[0];assert.equal(publicFlag.controller,null);assert.equal(publicFlag.contested,false);assert.deepEqual(publicFlag.progress,[]);
+  const publicFlag=r.fogScene(g).objectives[0];assert.equal(publicFlag.ownerAlliance,null);assert.equal(publicFlag.claimant,null);assert.equal(publicFlag.neutralize,0);assert.equal(publicFlag.controller,null);assert.equal(publicFlag.contested,false);assert.deepEqual(publicFlag.progress,[]);
   g.effects.push({x:13.5,y:22.5,type:'explosion',life:.5,maxLife:1,team:0});assert.notEqual(draw(g),before,'Effects inside sight still render.');
+});
+
+test('Securing a visible flag changes the minimap banner and plays a transient gold effect',()=>{
+  const {g}=fixture(),flag=g.objectives[0];
+  g.addUnit(0,'infantry',flag.x-2,flag.y);refresh(g);draw(g);
+  const neutral=digest(mini(g));g.updateObjectives(12);refresh(g);
+  assert.equal(flag.ownerAlliance,0);assert.notEqual(digest(mini(g)),neutral);
+  const awarded=draw(g);g.effects=[];assert.notEqual(draw(g),awarded);
 });
 
 test('Territory overlays preserve last-seen enemy ownership instead of reading hidden transfers',()=>{

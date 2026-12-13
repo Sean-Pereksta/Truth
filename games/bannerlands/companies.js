@@ -1,7 +1,7 @@
 // Banner commands run on the simulation owner. Records contain IDs and
 // points only, never live entity references, for saves and reconnects.
-import {chooseDrill,DRILLS} from './company-geometry.js';
-import {placeFormation,formationRole} from './formation-placement.js';
+import {chooseDrill,DRILLS,BATTLE_FORMS} from './company-geometry.js';
+import {placeFormation,formationRole,formationCenter} from './formation-placement.js';
 import {trebuchetOrderLocked} from './regiments.js';
 
 export const BANNER_MARKS=['✦','♜','♞','✠','✶','◆','♛','☀'];
@@ -113,7 +113,10 @@ function issue(g,s,c,troops,action,data,defs){
   if(!troops.length)return invalid("No mobile soldiers.");
   const ids=troopIds(troops),center=average(troops);
   const settings=c?.tactics||tactics(data.tactics||{}),threat=situation(g,s.id,center);
-  const tactic=chooseDrill(g,troops,defs,threat,settings.drill);
+  const deployed=troops[0].order?.formationPreset;
+  const formed=BATTLE_FORMS.includes(deployed)&&troops.every(u=>u.order?.formationPreset===deployed);
+  const tactic=formed&&action==='charge'?deployed:chooseDrill(g,troops,defs,threat,settings.drill);
+  const cohesion=action==='charge'&&tactic==='wedge'?new Map(troops.map(u=>[u.id,formationStrength(g,u)])):null;
   const preset=['shield','pike','wedge','loose','column','dense'].includes(tactic)?tactic:'line';
   const atPoint=data.point,aim=atPoint||center;
   let result;
@@ -151,6 +154,7 @@ function issue(g,s,c,troops,action,data,defs){
     Object.assign(o,{bannerOrder:action,tactic,priority:settings.priority,discipline:settings.discipline,
       pursuit:settings.pursuit,started:g.time});
     if(action==='charge'){
+      if(cohesion)o.launchCohesion=cohesion.get(u.id);
       o.initialX=u.x;o.initialY=u.y;o.chargeOrigin={x:o.groupX,y:o.groupY};
       o.expires=g.time+Math.max(9,distance(u,o)/Math.max(.5,defs[u.type].speed)+7);
       u.stamina=clamp((u.stamina??100)-3);
@@ -199,6 +203,24 @@ export function command(g,ids,action,data,team,defs){
       return success('Company orders saved.');
     }
     return invalid('Unknown company action.');
+  }
+  // A forward order applies to the selected front as a whole, even when
+  // its soldiers belong to several companies. Keep permanent tactics intact.
+  if(action==='advance'&&data.point==null){
+    const mobile=troops.filter(u=>!trebuchetOrderLocked(u));
+    if(!mobile.length)return invalid('Select mobile soldiers. Pack deployed engines first.');
+    const deployed=mobile[0].order?.formationPreset,preferred=data.tactics?.drill;
+    const preset=BATTLE_FORMS.includes(deployed)&&mobile.every(u=>u.order?.formationPreset===deployed)?deployed:
+      BATTLE_FORMS.includes(preferred)?preferred:'column';
+    const result=g.advance(troopIds(mobile),preset,{lockFacing:false});
+    if(!result.ok)return result;
+    for(const u of mobile){
+      if(u.type==='hero')u.heroCommandAt=g.time;
+      u.order.bannerOrder='advance';
+      const c=getCompany(s,u.companyId);
+      if(c){c.order=action;c.tactic=preset;}
+    }
+    return success('Advancing · '+DRILLS[preset],mobile.length);
   }
   // Each company's identity, footprint and advanced preferences survive
   // multi-selection. Arrange parallel fronts instead of stacking destinations.
@@ -251,6 +273,29 @@ export function reinforce(g,s,spawned,origin){
   }
 }
 
+// Preserve the campaign's chosen objective. Organize the approach and let
+// the existing individual assault behavior take over near the destination.
+export function deployRival(g,troops,point,mode,task,defs){
+  if(troops.length<8||mode!=='attack'||g.isHuman(troops[0].team)||!['assault','defend'].includes(task))return false;
+  const center=formationCenter(g,troops),team=troops[0].team;
+  if(task==='defend'){
+    let horse=null,best=12;
+    g.hash.visit(center.x,center.y,best,foe=>{
+      if(foe.hp<=0||!g.hostile(team,foe.team)||g.unitClass(foe)!=='cavalry'||!g.isVisibleTo(team,foe))return;
+      const d=distance(center,foe);
+      if(d<best){horse=foe;best=d;}
+    },team);
+    if(!horse||!troops.some(u=>defs[u.type].shieldType||defs[u.type].spearBrace))return false;
+    const angle=Math.atan2(horse.y-center.y,horse.x-center.x);
+    return placeFormation(g,troopIds(troops),{...center,preset:'shield',angle,lockFacing:true,faceInPlace:true},defs).ok;
+  }
+  if(distance(center,point)<14)return false;
+  const riders=troops.filter(u=>g.unitClass(u)==='cavalry'&&!g.isRanged(u)).length;
+  const shape=riders>troops.length*.5?'wedge':'column';
+  const result=g.advance(troopIds(troops),shape,{drill:shape,rival:true},pos(point));
+  return result.ok;
+}
+
 // Existing AI strategy chooses an objective and issues orders. Wrap sizable
 // missions in persistent companies without revealing unobserved opponents or
 // replacing the strategy's task identifiers, target selection or economy.
@@ -265,17 +310,31 @@ export function rivalOrders(g,troops,task,defs){
   }
   const tactic=chooseDrill(g,troops,defs,situation(g,s.id,average(troops)));
   for(const u of troops)if(u.order&&u.companyId){
-    u.order.tactic=tactic;
+    u.order.tactic=u.order.formationPreset||tactic;
     u.order.priority=['raid','kingGuard'].includes(task)?'archer':task==='defend'?'siege':'near';
     if(task==='raid')u.order.bannerOrder='charge';
   }
 }
 
-const PACE={shield:.86,pike:.9,square:.77,dense:.9,combined:.94,column:1.08,reserve:1.09};
+const PACE={shield:.86,pike:.9,square:.77,dense:.9,combined:.94,column:1,wedge:1.13,reserve:1.09};
 export function movement(u){
   const o=u.order,stamina=u.stamina??100;
   return (stamina>=40?1:.76+stamina*.006)*(o?.bannerOrder==='charge'?1.19:1)*(PACE[o?.tactic]||1)*
     (o?.discipline==='tight'?.94:o?.discipline==='free'?1.04:1);
+}
+// Temporary groups need the same checks as named companies. Bonuses fade
+// with gaps, facing error and distance from the assigned file.
+function formationStrength(g,u){
+  const o=u.order;
+  if(!o||u.knockT>0||u.shockUntil>g.time||o.slotBlocked)return 0;
+  let support=0;
+  g.hash.visit(u.x,u.y,1.2,ally=>{
+    if(ally===u||ally.hp<=0||ally.team!==u.team||support>=2)return;
+    if(ally.order?.tactic===o.tactic&&distance(u,ally)<=1.2)support++;
+  });
+  const heading=Number.isFinite(o.facingX)?clamp(u.facingX*o.facingX+u.facingY*o.facingY,0,1):1;
+  const position=o.placementId||o.advanceId||o.mode==='hold'?clamp(1-distance(u,o)/1.2,0,1):1;
+  return heading*position*Math.min(1,support*.65);
 }
 export function damageFactor(g,target,source){
   const u=g.sourceUnit(source),tactic=target.order?.tactic;
@@ -283,7 +342,8 @@ export function damageFactor(g,target,source){
   if(u){
     const o=u.order,attacking=clamp(((u.integrity??75)-20)/70,0,1);
     factor*=1+(u.grade||0)*.018-clamp((40-(u.stamina??100))*.004,0,.16)-clamp((50-(u.spirit??80))*.004,0,.2);
-    if(source.impactKind==='charge'&&o?.tactic==='wedge')factor*=1+.16*attacking;
+    if(source.impactKind==='charge'&&o?.tactic==='wedge')factor*=1+.2*attacking*Math.min(o.launchCohesion??1,formationStrength(g,u));
+    if(source.impactKind==='weapon'&&o?.tactic==='column')factor*=1+.08*attacking*formationStrength(g,u);
     if(source.impactKind==='brace'&&['spear','pike'].includes(o?.tactic))factor*=1+.12*attacking;
     if(o?.tactic==='reserve')factor*=.94;
     if(['line','infantry','stagger','firing'].includes(o?.tactic)&&u.order.mode!=='move')factor*=1+.045*attacking;
@@ -291,11 +351,12 @@ export function damageFactor(g,target,source){
   if(!tactic)return factor;
   const cohesion=clamp(((target.integrity??75)-20)/70,0,1);
   const front=(source.originX-target.x)*target.facingX+(source.originY-target.y)*target.facingY>0;
-  if(tactic==='shield'&&front)factor*=1-.17*cohesion;
+  if(tactic==='shield'&&front&&source.impactKind!=='charge')factor*=1-.17*cohesion*formationStrength(g,target);
+  if(tactic==='column'&&front)factor*=1-.075*cohesion*formationStrength(g,target);
   if(tactic==='square')factor*=1-.12*cohesion;
   if(tactic==='dense'||tactic==='combined'||tactic==='escort')factor*=1-.07*cohesion;
   if(tactic==='loose'&&source.projectileType)factor*=1-.1*cohesion;
-  if(tactic==='column'||tactic==='wedge'&&!front)factor*=1.06;
+  if((tactic==='column'||tactic==='wedge')&&!front)factor*=1.06;
   if(target.order?.bannerOrder==='charge')factor*=1.06;
   return factor;
 }

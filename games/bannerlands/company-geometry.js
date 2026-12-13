@@ -5,7 +5,7 @@ export const DRILLS=Object.freeze({
   spear:'Spear formation',dense:'Heavy block',wedge:'Wedge',loose:'Loose',
   firing:'Firing ranks',stagger:'Staggered ranks',infantry:'Combined infantry',
   combined:'Combined arms',escort:'Siege escort',square:'Defensive square',
-  column:'Marching column',reserve:'Reserve'
+  column:'Assault column',reserve:'Reserve'
 });
 export function chooseDrill(g,troops,defs,threats,pref='auto'){
   if(pref!=='auto'&&Object.hasOwn(DRILLS,pref))return pref;
@@ -34,10 +34,35 @@ export function compactFiles(count,kind){
   const width=Math.ceil(Math.sqrt(count*(kind==='column'?.5:1)));
   return Math.min(count,Math.max(2,width,Math.ceil(count/MAX_RANKS)));
 }
+export const BATTLE_FORMS=Object.freeze(['shield','column','wedge']);
+
+// A complete wedge of N ranks has 1 + 3 + … + (2N−1) troops. Scale
+// cumulative row counts for other sizes so the rear stays broad. Distribute
+// a wall's short files across the back ranks instead of a lone final file.
+export function battleRanks(n,preset){
+  if(preset==='wedge'){
+    const ranks=Math.max(1,Math.round(Math.sqrt(n)));
+    const end=r=>Math.round(n*r*r/(ranks*ranks));
+    return Array.from({length:ranks},(_,r)=>end(r+1)-end(r));
+  }
+  if(preset==='shield'){
+    const ranks=Math.min(Math.ceil(n/4),Math.max(3,Math.ceil(Math.sqrt(n)/2)));
+    return Array.from({length:ranks},(_,r)=>Math.floor(n/ranks)+(r<n%ranks?1:0));
+  }
+}
 const DEPTH={shield:1.8,line:2.2,pike:1.03,spear:1.32,dense:1,wedge:1.5,loose:1.7,firing:2.1,stagger:1.5,escort:1.3,infantry:1.5,reserve:1};
 const SPACING={shield:.46,pike:.49,column:.52,dense:.48,loose:.84,stagger:.66,firing:.65,wedge:.62};
 export function companyGeometry(g,troops,options,settings){
   const n=troops.length,kind=options.drill;
+  if(settings.rowWidths&&n){
+    const points=[],spacing=settings.spacing;
+    const offset=settings.rowWidths.reduce((total,width,i)=>total+width*i,0)/n;
+    settings.frontDepth=offset*spacing;
+    settings.rowWidths.forEach((num,rank)=>{
+      for(let file=0;file<num;file++)points.push({rank,side:(file-(num-1)*.5)*spacing,back:(rank-offset)*spacing});
+    });
+    return points;
+  }
   if(!kind||!n)return null;
   const spacing=(SPACING[kind]||.56)*(options.spacing||1);
   const columns=fit(options.files||(options.depth?Math.ceil(n/options.depth):kind==='column'||kind==='dense'?compactFiles(n,kind):Math.ceil(Math.sqrt(n)*(DEPTH[kind]||1.45))),1,n);

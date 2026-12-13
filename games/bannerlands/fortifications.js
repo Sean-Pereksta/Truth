@@ -40,6 +40,116 @@ const ok=message=>result(true,message);
 const opened=b=>FORTS[b.type]?.gate&&b.open;
 const wallKinds=['palisade','reinforced_palisade','stone_wall','reinforced_wall','inner_wall','moat','barricade'];
 
+// Development belongs to the selected castle. The older Hall level, district
+// score and custom wall editor still work, including on existing campaigns.
+const cityNames=['','Village','Township','Borough','City','Capital'];
+const defenseNames=['','Wooden Fortifications','Reinforced Walls','Stone Battlements','Fortress','Citadel'];
+const cityPrices=[0,0,185,320,525,825],defensePrices=[0,0,360,480,675,945];
+const revenue=[0,0,1,2.25,3.75,5.5];
+export function cityIncome(k){return revenue[k.cityLevel||1];}
+export function citySupply(k){return 15*((k.cityLevel||1)-1);}
+const armorFactor=level=>1+.16*(level-1);
+export function defensiveHP(b,hp){return Math.round(hp*armorFactor(b?.defenseLevel||1));}
+export function defensiveDamage(b,damage){return Math.round(damage*(1+.11*((b?.defenseLevel||1)-1)));}
+export function defensiveRange(b,range){return range+.25*((b?.defenseLevel||1)-1);}
+function setStrength(b,level,base){
+ const fraction=b.hp/b.maxHp;
+ b.defenseLevel=level;
+ b.maxHp=defensiveHP(b,base);
+ b.hp=b.maxHp*fraction;
+}
+
+// Nearby production posts and independent watchtowers benefit from the best
+// standing keep in range. Never multiply bonuses from overlapping districts.
+export function localBenefits(b,keeps,baseHP){
+ if(b.type==='keep'||b.fort)return;
+ let city=1,defense=1;
+ for(const k of keeps)if(k.team===b.team&&near2(k,b)<=49){
+  city=Math.max(city,k.cityLevel||1);
+  defense=Math.max(defense,k.defenseLevel||1);
+ }
+ b.districtLevel=city;
+ if(b.type==='tower'&&(b.defenseLevel||1)!==defense)setStrength(b,defense,baseHP);
+}
+
+const walls=['palisade','reinforced_palisade','stone_wall','reinforced_wall'];
+const towers=['fort_watchtower','archer_tower','guard_tower'];
+function reinforce(k,b){
+ const level=k.defenseLevel||1;
+ if(!b.upgrading){
+  // Preserve gates, manual improvements, and active construction contracts.
+  const wall=walls.indexOf(b.type),tower=towers.indexOf(b.type);
+  if(wall>=0)b.type=walls[Math.max(wall,Math.min(3,level-1))];
+  if(tower>=0)b.type=towers[Math.max(tower,Math.min(2,level-1))];
+  if(b.type==='gatehouse'&&level>=3)b.type='great_gatehouse';
+ }
+ setStrength(b,level,FORTS[b.type].hp);
+}
+
+function upgradeQuote(s,k,city){
+ const level=(city?k.cityLevel:k.defenseLevel)||1,maxed=level>=5;
+ const names=city?cityNames:defenseNames,cost=(city?cityPrices:defensePrices)[level+1]||0;
+ const extra=level===3?' · House troops':level===4?' · Elite garrison':'';
+ const description=maxed?'Fully developed':city?
+  '+'+(revenue[level+1]-revenue[level])+' gold/s · +15 supply · +10% local training'+extra:
+  (level===1?'Build a ring on clear land · ':'')+'Stronger walls, gates and towers · +16% health';
+ return {label:names[level],next:names[level+1]||null,cost,level,maxed,description,available:!maxed&&s.gold>=cost};
+}
+
+function repairQuote(g,k){
+ const parts=ownedParts(g,k);
+ const hasDamage=k.breaches?.length||parts.some(p=>done(p)&&p.hp<p.maxHp&&!p.repairing);
+ const works=hasDamage?fortPlan(g,k,{action:'repair'}):null;
+ const hall=k.repairing?0:Math.ceil(Math.max(0,k.maxHp-k.hp)/14);
+ const cost=hall+(works?.ok?works.cost:0);
+ return {cost,hall,works};
+}
+export function castleDetails(g,id,team){
+ const k=g.byId.get(id),s=g.teams[team];
+ if(!s?.alive||k?.team!==team||k.type!=='keep'||k.hp<=0)return null;
+ const {cost,works}=repairQuote(g,k);
+ return {city:upgradeQuote(s,k,true),defenses:upgradeQuote(s,k,false),
+  repair:{label:'Repair',cost,level:0,maxed:!cost,available:cost>0&&s.gold>=cost,
+   description:cost?'Restore the keep and damaged defenses':works?.message||'No repairs needed'}};
+}
+
+function restoreCastle(g,k){
+ const s=g.teams[k.team],{cost,hall,works}=repairQuote(g,k);
+ if(!cost)return fail(works?.message||'No repairs needed.');
+ if(s.gold<cost)return fail('You need '+cost+' gold.');
+ s.gold-=cost;
+ if(works?.ok)startWorks(g,k,{action:'repair'},works);
+ if(hall){
+  k.repairing=true;
+  k.repairUntil=g.time+15+(k.maxHp-k.hp)/9;
+ }
+ return ok('Repairs ordered · '+cost+' gold.');
+}
+
+function developCastle(g,k,city){
+ const s=g.teams[k.team],quote=upgradeQuote(s,k,city);
+ if(quote.maxed)return fail(quote.label+' is fully developed.');
+ if(!quote.available)return fail('You need '+quote.cost+' gold.');
+ const level=quote.level+1;
+ s.gold-=quote.cost;
+ if(city){
+  k.cityLevel=level;
+  k.stage=Math.max(k.stage||1,Math.min(4,level));
+ }else{
+  const parts=ownedParts(g,k);
+  // Rescale the current Hall independently of its legacy upgrades.
+  setStrength(k,level,Math.round(k.maxHp/armorFactor(quote.level)));
+  for(const b of parts)reinforce(k,b);
+  if(level===2&&!parts.length&&!k.breaches?.length){
+   const ring=fortPlan(g,k,{action:'perimeter'});
+   if(ring.ok)startWorks(g,k,{action:'perimeter'},ring);
+  }
+ }
+ g.recountCastles();
+ g.event(s.name+' completed '+quote.next+'.',k.team,k);
+ return ok(quote.next+' · '+quote.cost+' gold.');
+}
+
 export function settlementInfo(g,k,parts=ownedParts(g,k)){
  const s=g.teams[k.team],stage=k.stage||1;
  let buildings=0;
@@ -234,7 +344,10 @@ export function fortSpeed(g,u){
  return b?.ladderUntil>g.time?.48:1;
 }
 export function rangedCover(g,b,source){
- if(b.onWall)return source.projectileType==='rock'?.95:.65;
+ if(b.onWall){
+  const rank=(g.byId.get(b.onWall)?.defenseLevel||1)-1;
+  return (source.projectileType==='rock'?.95:.65)*(1-.065*rank);
+ }
  if(b.type!=='keep'||!g.fortObstacles)return 1;
  const attacker=g.byId.get(source.sourceId);
  if(!attacker)return 1;
@@ -471,6 +584,9 @@ function build(g,k,order,auto){
  const reserve=firstRing?100:Math.max(100,s.aiPlan?.economyReserve||0);
  if(auto&&s.gold-plan.cost<reserve)return fail('Reserved for recruitment.');
  s.gold-=plan.cost;
+ return startWorks(g,k,order,plan);
+}
+function startWorks(g,k,order,plan){
  const emergency=order.action==='emergency';
  for(const p of plan.sites){
   if(p.reason)continue;
@@ -485,6 +601,7 @@ function build(g,k,order,auto){
   }
   const b=g.addBuilding(k.team,p.type,p.x,p.y);
   Object.assign(b,{fort:k.id,axis:p.axis,open:!!d.gate,progress:0,hp:d.hp*.22,emergency,repairing:order.action==='repair'||emergency});
+  if(k.defenseLevel>1)reinforce(k,b);
   if(k.breaches)k.breaches=k.breaches.filter(r=>near2(r,b)>.5);
  }
  world(g).dirty=true;
@@ -497,6 +614,8 @@ export function fortify(g,order,team=0){
   const u=g.byId.get(id);return !u||!Number.isSafeInteger(id)||u.team!==team||u.hp<=0||!g.unitDefinition(u);
  })))return fail('Select living soldiers of your own house.');
  if(order.sectionId!=null&&(!Number.isSafeInteger(order.sectionId)||g.byId.get(order.sectionId)?.fort!==k.id))return fail('Select a section of this keep.');
+ if(order.action==='developCity'||order.action==='developDefenses')return developCastle(g,k,order.action==='developCity');
+ if(order.action==='restoreCastle')return restoreCastle(g,k);
  if(order.action==='invest'){
   const {cost}=settlementInfo(g,k);
   if(!cost)return fail('This settlement is already a royal capital.');
@@ -523,6 +642,23 @@ function aiBuild(g,k,parts){
  const s=g.teams[k.team],style=s.aiPlan?.style;
  if(!k.castellan)k.castellan=style==='defensive'?'Defensive':style==='raider'?'Aggressive':
   style==='objective'?'Economic':style==='siege'?'Conservative':'Balanced';
+ // Fortify captured outposts and threatened towns first. A quiet home
+ // develops the economy first, keeping the production planner's gold intact.
+ if((k.nextInvestment||0)<=g.time){
+  const frontier=k.restoredCastle||near2(k,s.home)>64;
+  const cityFirst=!k.threatened&&(k.cityLevel||1)<(k.defenseLevel||1)+(frontier||style==='defensive'?0:1);
+  const reserve=Math.max(120,s.aiPlan?.economyReserve||0);
+  k.nextInvestment=g.time+7;
+  for(const city of [cityFirst,!cityFirst]){
+   if(city&&k.threatened)continue;
+   const quote=upgradeQuote(s,k,city);
+   if(quote.maxed||s.gold-quote.cost<reserve)continue;
+   if(developCastle(g,k,city).ok){
+    k.nextInvestment=g.time+32+k.id%8;
+    return;
+   }
+  }
+ }
  if((k.nextWorks||0)>g.time||k.threatened)return;
  k.nextWorks=g.time+17+(k.id%7);
  if(!parts.length){
@@ -599,6 +735,11 @@ export function updateForts(g,dt){
   if(b.type==='inner_keep'&&done(b))k.innerGuard=true;
  }
  for(const k of keeps){
+  if(k.repairing){
+   const speed=(k.supply<35?.45:1)*(k.hasRepairYard?2:1);
+   k.hp=Math.min(k.maxHp,k.hp+36*dt*speed);
+   if(k.hp>=k.maxHp||k.repairUntil<=g.time)k.repairing=false;
+  }
   const structures=parts.get(k.id)||[];
   for(const b of structures){
    const d=FORTS[b.type];
@@ -619,7 +760,9 @@ export function updateForts(g,dt){
      const next=FORTS[b.upgrading];
      b.hp*=next.hp/b.maxHp;b.maxHp=next.hp;b.type=b.upgrading;
      if(next.gate&&!d.gate)b.open=true;
-     delete b.upgrading;delete b.upgradeLeft;w.dirty=true;
+     delete b.upgrading;delete b.upgradeLeft;
+     if(k.defenseLevel>1)reinforce(k,b);
+     w.dirty=true;
     }
    }else if(b.repairing){
     b.hp=Math.min(b.maxHp,b.hp+36*dt*rate*(k.hasRepairYard?2:1));

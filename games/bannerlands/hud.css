@@ -1112,3 +1112,79 @@ body:is(.placing,.forming,.drawer-open) #siegeOrders,
  #formationSheet {bottom:calc(var(--hud-bottom, 8px) + 50px);max-height:calc(100dvh - 84px)}
  #formationSheet #formShapes button {min-height:42px}
 }
+
+/* One contextual wheel, anchored inside the field even at a screen edge. */
+#fieldWheel {
+  position:absolute;z-index:39;width:1px;height:1px;pointer-events:none;
+  --wheel-rim:#d6b371;--wheel-ink:#fff1ce;
+}
+#fieldWheel[hidden],#gameShell[data-wheel] :is(#fortQuick,#fortPanel,#companyRoster,#siegeOrders) {
+  display:none!important;
+}
+#fieldWheel[data-mode=castle]::before {
+  content:"";position:absolute;inset:-82px;border-radius:50%;
+  border:1px solid #f5d594b0;background:radial-gradient(#12171620 30%,#111f25a8);
+  box-shadow:0 0 0 4px #14191640,inset 0 0 0 4px #14191640;
+}
+#fieldWheel button {
+  position:absolute;top:var(--dy);left:var(--dx);transform:translate(-50%,-24px);
+  display:flex;align-items:center;flex-direction:column;justify-content:flex-start;
+  width:74px;min-width:0;padding:0;border:0;background:none;box-shadow:none;
+  pointer-events:auto;touch-action:manipulation;text-transform:none;letter-spacing:0;
+  font:600 11px/1.2 var(--hud-text);color:var(--wheel-ink);
+}
+#fieldWheel i {
+  display:grid;place-items:center;box-sizing:border-box;width:48px;height:48px;
+  background:linear-gradient(150deg,#364950,#111e25 70%);
+  border:1.5px solid var(--wheel-rim);border-radius:50%;color:#f1d399;
+  box-shadow:inset 0 0 0 3px #132327,inset 0 0 0 4px #d4b36c59,0 4px 10px #05090880;
+}
+#fieldWheel svg {width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+#fieldWheel svg.drillSign {width:34px;height:28px;fill:currentColor;stroke:none}
+#fieldWheel span,#fieldWheel small {
+  padding:2px 5px 3px;border-radius:5px;background:#0f1c21f7;
+  box-shadow:0 1px 6px #0005;white-space:nowrap;
+}
+#fieldWheel span {margin-top:-3px}
+#fieldWheel small {font-size:10px;color:#ffe09c;margin-top:-2px;padding-top:0}
+#fieldWheel small:empty {display:none}
+#fieldWheel button:disabled {filter:saturate(.18);opacity:.76}
+#fieldWheel button:is(:focus-visible,:enabled:hover) i {border-color:#ffedbe;color:white;background:#415c63}
+#fieldWheel button:enabled:active i {transform:scale(.92)}
+@media (prefers-reduced-motion:no-preference){
+  #fieldWheel button {animation:unfold-order .16s ease-out;}
+  @keyframes unfold-order {from {opacity:0;transform:translate(calc(-50% - var(--dx)*.6),calc(-24px - var(--dy)*.6)) scale(.74)}}
+}
+#directionCue {
+  position:absolute;z-index:36;left:50%;top:calc(64px + env(safe-area-inset-top,0px));
+  transform:translateX(-50%);padding:0 0 0 12px;border-radius:24px;
+  background:#101f26ed;color:#ffe6ae;white-space:nowrap;font:600 12px/1 var(--hud-text);
+  box-shadow:0 3px 12px #0004;
+}
+#directionCue button {padding:0;min-width:44px;height:44px;font-size:20px;border:none;background:transparent;color:#fff3cf}
+#gameShell :is(#fieldArmyControls,#gameplayDock,#topbar) {border-radius:13px;border:1px solid #d1b57961;box-shadow:0 3px 14px #03090940,inset 0 1px #ffffff0e;background:linear-gradient(150deg,#213338f5,#101c23f5)}
+#fieldCommands #quickFormationOrders button,#fieldCommands #quickFormButton,#fieldCommands #mobileOptions {border-radius:9px}
+#fieldCommands #quickFormationOrders button[aria-pressed=true],#fieldCommands #quickFormButton[aria-pressed=true] {box-shadow:inset 0 0 0 1px #e9c08099;background:#574936;color:#ffe4b5}
+#fieldCommands #quickAdvanceButton svg {color:#8ee0c1}
+#fieldCommands #quickFormButton {border-left:1px solid #dbbe7c33;}
+#topbar #fieldObjective #flagSummary {display:block!important;white-space:nowrap}
+
+/* Leave the center clear and avoid posting a hint behind the direction cue. */
+#gameShell[data-wheel] :is(#selectionDock,#companyToggle,#toast),
+#gameShell:has(#directionCue:not([hidden])) :is(#toast,#companyToggle),
+body[data-selection-kind="building"][data-has-selection="true"] #companyToggle {display:none!important}
+#gameShell:has(#fortPanel:not([hidden])) #selectionDock {display:none!important}
+#fieldCommands #mobileOptions span {color:var(--hud-brass);font-variant-numeric:tabular-nums;letter-spacing:0;font-size:12px}
+#gameShell #toast.visible {width:max-content;max-width:calc(100% - 48px);border-radius:14px;padding:7px 12px}
+@media (pointer:coarse) and (orientation:portrait) and (max-width:600px) {
+  /* The selection count doubles as the More trigger. Keep the six actions
+     in one row. The full breakdown and filters stay available in Orders. */
+  #fieldCommands #fieldArmyControls:not(:has(#siegeMenuButton:not([hidden]))) #compactTroopSelection {display:none}
+  #gameShell #mobileFindSelection {display:block}
+  body[data-selection-kind="army"][data-has-selection="true"] #ordersSelectionSummary {display:block}
+  #gameShell:has(#topbar.folded) #fieldCommands:has(#quickFormationOrders:not([hidden])) #gameplayDock {display:none}
+  #fieldCommands #mobileOptionsMenu {width:min(280px,calc(100vw - 32px));grid-template-columns:1fr 1fr;bottom:50px;border-radius:12px}
+}
+@media (pointer:coarse) and (orientation:landscape) {
+  #gameShell #toast.visible {max-width:min(300px,48vw)}
+}

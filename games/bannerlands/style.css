@@ -76,289 +76,309 @@
 @media(max-width:900px){.menu-story{position:static}.terrain-readout{max-width:calc(100% - 190px);font-size:8px;left:18px}.map-heading{max-width:70%}.map-heading #objective{max-width:350px}.map-meta #landsStatus{display:none}}
 @media(max-width:650px){.landscape-preview{height:88px}.terrain-readout{bottom:130px;max-width:calc(100% - 125px);padding:6px 7px;font-size:7px}.map-meta #battleCount{display:none}.map-heading{max-width:78%}.map-heading #objective{font-size:8px}.terrain-legend{gap:4px 6px;font-size:6px}.menu-story h1{font-size:60px}.menu-story>p{font-size:16px}.lands-badge{padding:6px 9px}.landscape-description{font-size:9px}}
 
-/* The campaign frontispiece and setup share one scroll surface on compact displays. */
+/* Campaign setup. In landscape on touch screens the roster scrolls beside the launch controls. */
 #menuOverlay {
-  --menu-paper:#ebe3d3;
-  --menu-muted:#b5b5a6;
-  --menu-brass:#d5b77e;
-  --menu-rule:#ac9a744a;
-  --menu-width:1256px;
-  --menu-gutter:clamp(22px,5vw,84px);
-  padding:0;
+  --paper:#f8f1e0;
+  --muted:#aebfc2;
+  --brass:#f6cd88;
+  --rule:#b8cece2b;
+  --gutter:clamp(22px,6vw,132px);
+  --content:min(1350px,100% - 2 * var(--gutter));
+  --ui:system-ui,'Segoe UI',sans-serif;
   display:block;
-  overflow:auto;
-  background:#1b201e;
-  color:var(--menu-paper);
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+  overflow:hidden;
+  color:var(--paper);
+  background:#0b151d;
+  font:14px/1.4 var(--ui);
   backdrop-filter:none;
-  scrollbar-width:thin;
-  scrollbar-color:#6f7466 #1b201e;
 }
 #menuOverlay[hidden],#menuOverlay [hidden] { display:none!important; }
 #menuOverlay .campaign-menu {
   display:block;
-  width:100%;
-  max-width:none;
-  height:100%;
-  min-height:0;
-  padding:0;
-  margin:0;
+  width:100%; max-width:none; height:100%; margin:0; padding:0;
+  background:radial-gradient(ellipse at 75% 32%,#243a40,transparent 66%),#0b151d;
   overflow:auto;
+  overscroll-behavior:contain;
   scrollbar-width:thin;
-  scrollbar-color:#6f7466 #1b201e;
-  background:linear-gradient(145deg,#242922,#1c211e 56%,#171c19);
+  scrollbar-color:#6c8589 #0b151d;
 }
+#menuOverlay button,#menuOverlay a { font:inherit; text-decoration:none; touch-action:manipulation; }
+#menuOverlay :is(button,a,select,summary):focus-visible { outline:2px solid var(--brass); outline-offset:2px; }
 #menuOverlay .campaign-menu-header {
-  position:relative;
-  isolation:isolate;
+  position:relative; isolation:isolate; display:flex; align-items:center;
+  min-height:clamp(300px,100dvh - 516px,55dvh);
   overflow:hidden;
-  display:flex;
-  align-items:center;
-  min-height:clamp(286px,40vh,430px);
-  background:#202926;
-  border-bottom:1px solid #9b8963;
 }
 #menuOverlay .campaign-painting {
-  pointer-events:none;
-  position:absolute;
-  inset:0 0 0 auto;
-  z-index:-2;
-  width:78%;
-  height:100%;
-  object-fit:cover;
-  object-position:50% 43%;
+  position:absolute; inset:0; width:100%; height:100%;
+  z-index:-2; pointer-events:none; object-fit:cover; object-position:68% 42%;
 }
 #menuOverlay .campaign-menu-header::before {
-  content:"";
-  position:absolute;
-  inset:0;
-  z-index:-1;
-  background:linear-gradient(90deg,#202926 16%,#202926 22%,#202926d4 32%,#1d241b45 55%,transparent 76%);
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:linear-gradient(0deg,#0d1a22 0%,#0d1a2282 18%,transparent 52%),
+    linear-gradient(90deg,#07141cf5 0%,#091922c9 27%,#0d17234a 50%,transparent 69%);
 }
+#menuOverlay .menu-utilities {
+  position:absolute; top:clamp(18px,3vh,38px); right:max(var(--gutter),50% - 675px);
+  display:flex; gap:6px;
+}
+#menuOverlay .menu-utilities :is(a,button) {
+  display:grid; place-items:center;
+  width:44px; height:44px; min-height:0; margin:0; padding:0; border-radius:50%;
+  color:var(--paper); border:1px solid #fbe7bb5c; background:#0a1b24bd;
+  box-shadow:0 3px 8px #040a1426;
+}
+#menuOverlay .menu-utilities :is(a,button):hover { border-color:var(--brass); background:#0c1c25; color:var(--brass); }
+#menuSoundButton[aria-pressed="true"] .menu-silent,#menuSoundButton[aria-pressed="false"] .menu-audible { display:none; }
 #menuOverlay .campaign-frontispiece,#menuOverlay .campaign-setup-bar,#menuOverlay .campaign-menu-body {
-  width:min(var(--menu-width),calc(100% - 2 * var(--menu-gutter)));
-  margin-inline:auto;
+  width:var(--content); margin-inline:auto;
 }
-#menuOverlay .campaign-frontispiece { padding:36px 0 27px; }
+#menuOverlay .campaign-frontispiece { padding:clamp(40px,5vh,64px) 0 24px; }
 #menuOverlay .campaign-subtitle {
-  margin:0 0 8px 4px;
-  font:600 10px/1.4 'Segoe UI',sans-serif;
-  letter-spacing:.35em;
-  text-transform:uppercase;
-  color:#e8d19c;
+  display:flex; gap:11px; align-items:center; margin:0 0 4px;
+  font:600 clamp(11px,.95vw,15px)/1 var(--ui); text-transform:uppercase;
+  letter-spacing:.35em; color:var(--brass); text-shadow:0 1px 8px #080f14;
 }
+#menuOverlay .campaign-subtitle .icon { width:28px; height:22px; }
+#menuOverlay .campaign-subtitle::after { content:""; width:75px; height:1px; background:linear-gradient(90deg,#f6cd887a,transparent); }
 #menuOverlay h1 {
-  margin:0 0 26px -3px;
-  font:400 clamp(64px,7.3vw,108px)/.98 Georgia,serif;
-  letter-spacing:-.062em;
-  color:#fff1cf;
-  text-shadow:0 2px 12px #11190f60;
+  margin:0 0 clamp(20px,3.3vh,40px) -.04em;
+  color:#fff4d8; text-shadow:0 3px 18px #020b1280;
+  font:400 clamp(58px,7.3vw,115px)/1.06 Georgia,'Times New Roman',serif;
+  font-variant:small-caps; letter-spacing:-.008em;
 }
 #menuOverlay .campaign-menu-actions,#menuOverlay .online-menu-actions { display:flex; align-items:center; flex-wrap:wrap; }
-#menuOverlay .campaign-menu-actions { gap:9px; }
+#menuOverlay .campaign-menu-actions { gap:10px; }
 #menuOverlay .campaign-menu-actions button {
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  gap:24px;
-  width:auto;
-  min-height:45px;
-  margin:0;
-  padding:10px 22px;
-  border:1px solid #d1bd91a6;
-  border-radius:2px;
-  color:#f4e8ce;
-  background:#20271fe6;
-  font:500 15px/1.15 'Segoe UI',sans-serif;
-  letter-spacing:0;
+  display:inline-flex; align-items:center; justify-content:center;
+  gap:10px; width:auto; min-width:174px; min-height:52px;
+  margin:0; padding:8px 21px; border:1px solid #f2dfb1a3; border-radius:8px;
+  color:var(--paper); background:#0c1c28c9; box-shadow:0 6px 20px #08141c52;
+  font:600 15px/1.15 var(--ui); letter-spacing:0;
 }
-#menuOverlay .campaign-menu-actions button:hover { border-color:#ffe1aa; background:#404237; }
-#menuOverlay #startButton { min-width:149px; border-color:#e4c798; background:#d8ba81; color:#271f15; font-weight:700; font-size:12px; letter-spacing:.07em; }
-#menuOverlay #startButton:hover { background:#e8ce9a; }
-#menuOverlay #startButton:disabled { opacity:1; color:#272218; background:#b7a783; cursor:wait; }
-#menuOverlay #startButton span { font-size:20px; }
-#menuOverlay .online-menu-actions { gap:16px; margin:6px 0 0; }
-#menuOverlay .online-menu-actions button,#menuOverlay .online-download,#menuOverlay .compare-houses-link {
-  min-height:36px;
-  margin:0;
-  padding:6px 0;
-  border:0;
-  border-radius:0;
-  color:#e6d2a7;
-  background:transparent;
-  font:500 13px/1.25 'Segoe UI',sans-serif;
+#menuOverlay .campaign-menu-actions button:hover { border-color:var(--brass); background:#233843; }
+#menuOverlay #startButton { gap:20px; font:700 13px/1.2 var(--ui); letter-spacing:.09em; }
+#menuOverlay #resumeButton,#menuOverlay #resumeButton[hidden]+#startButton {
+  color:#2a1d0c; border-color:#ffe2a0;
+  background:linear-gradient(#ffdf98,#e6ad56); box-shadow:inset 0 1px #fff1cb,0 5px 22px #18100266;
 }
-#menuOverlay .online-menu-actions button:hover,#menuOverlay .online-download:hover,#menuOverlay .compare-houses-link:hover { color:#fff1cf; text-decoration:underline; text-underline-offset:3px; }
-#menuOverlay :is(button,a,select,summary):focus-visible { outline:2px solid #ffe1a4; outline-offset:3px; }
-#menuOverlay .campaign-setup-bar { display:flex; justify-content:space-between; align-items:center; gap:12px; border-bottom:1px solid var(--menu-rule); }
-#menuOverlay .campaign-menu-tabs { display:flex; gap:clamp(16px,2.3vw,34px); }
+#menuOverlay #resumeButton:hover,#menuOverlay #resumeButton[hidden]+#startButton:hover { background:#ffe3a1; }
+#menuOverlay #startButton:disabled { opacity:.8; cursor:wait; }
+#menuOverlay #startButton span { font:24px/1 var(--ui); transition:transform .15s; }
+#menuOverlay #startButton:hover span { transform:translateX(3px); }
+#menuOverlay .online-menu-actions { gap:0 24px; margin:5px 0 0; }
+#menuOverlay .online-menu-actions :is(button,a),#menuOverlay .compare-houses-link {
+  display:inline-flex; gap:6px; align-items:center; padding:0; min-height:44px;
+  border:0; color:#f4eee2; background:none;
+  font:500 13px/1.3 var(--ui); text-shadow:0 1px 4px #000;
+}
+#menuOverlay .online-menu-actions :is(button,a):hover,#menuOverlay .compare-houses-link { color:var(--brass); }
+#menuOverlay .online-menu-actions svg { color:var(--brass); width:17px; height:17px; }
+#menuOverlay #offlineHostError { color:var(--paper); font:13px var(--ui); }
+#menuOverlay #offlineHostError a { color:var(--brass); text-decoration:underline; }
+#menuOverlay .campaign-setup-bar {
+  display:flex; align-items:center; justify-content:space-between;
+  border-block:1px solid var(--rule); gap:12px;
+}
+#menuOverlay .campaign-menu-tabs { display:flex; gap:clamp(17px,3vw,44px); }
 #menuOverlay .campaign-menu-tabs button {
-  position:relative; padding:17px 0 16px; min-height:48px; border:0; border-radius:0;
-  background:transparent; color:var(--menu-muted); font:500 14px/1.2 'Segoe UI',sans-serif;
+  display:flex; align-items:center; gap:9px; min-height:56px; padding:0; border:0;
+  font:600 14px/1.2 var(--ui); background:none; color:var(--muted);
 }
-#menuOverlay .campaign-menu-tabs button[aria-selected="true"] { color:#f1d39a; box-shadow:inset 0 -2px #c9aa6e; }
-#menuOverlay .campaign-menu-tabs button:hover { color:#f8e9cb; }
-#menuOverlay .online-download { width:auto; gap:7px; font-size:12px; color:var(--menu-muted); }
-#menuOverlay .campaign-menu-body { padding:clamp(19px,2.5vw,36px) 0 32px; }
-#menuOverlay .menu-house-panel { display:grid; grid-template-columns:minmax(0,1.52fr) minmax(270px,1fr); gap:clamp(24px,4vw,65px); }
+#menuOverlay .campaign-menu-tabs button[aria-selected="true"] { color:var(--brass); box-shadow:inset 0 -2px var(--brass); }
+#menuOverlay .campaign-menu-tabs button:hover { color:var(--paper); }
+#menuOverlay .menu-summary { display:flex; align-items:center; gap:14px; font:500 13px var(--ui); color:var(--muted); }
+#menuOverlay #menuSelectedHouse { color:var(--banner-color); }
+#menuOverlay #menuMatch { border-left:1px solid var(--rule); padding-left:14px; }
+#menuOverlay .campaign-menu-body { padding:clamp(22px,3vh,44px) 0; }
+#menuOverlay .menu-house-panel,#menuOverlay .campaign-settings-columns {
+  display:grid; grid-template-columns:minmax(0,1.65fr) minmax(320px,1fr); gap:clamp(20px,3vw,48px);
+}
 #menuOverlay[data-menu-tab="campaign"] #menuHousePanel,#menuOverlay:not([data-menu-tab="campaign"]) #menuCampaignPanel { display:none; }
 #menuOverlay .menu-panel { min-width:0; }
-#menuOverlay .menu-panel-heading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
-#menuOverlay .menu-panel h2 { margin:0; color:var(--menu-paper); font:400 clamp(25px,2.5vw,36px)/1.05 Georgia,serif; letter-spacing:-.045em; }
-#menuOverlay #houseCountPromise { color:var(--menu-muted); white-space:nowrap; font:12px/1.3 'Segoe UI',sans-serif; }
-#menuOverlay #houseChoices { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; max-height:none; overflow:visible; padding:0; margin:19px 0 0; }
+#menuOverlay .menu-panel-heading { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:6px; }
+#menuOverlay .menu-panel h2 { margin:0; font:400 clamp(26px,2.1vw,38px)/1.1 Georgia,serif; letter-spacing:-.03em; }
+#menuOverlay #houseCountPromise { color:var(--muted); font-size:12px; }
+#menuOverlay #houseChoices {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding:0;
+  max-height:none; overflow:visible; margin:18px 0 0;
+}
 #menuOverlay .house-choice {
-  display:flex; align-items:center; justify-content:flex-start; gap:8px;
-  min-width:0; min-height:57px; padding:5px 9px; text-align:left;
-  background:#242a25; border:1px solid #938b7242; border-radius:2px;
-  color:#deded1; font:13px/1.14 'Segoe UI',sans-serif;
+  position:relative; display:flex; align-items:center; gap:9px;
+  min-width:0; min-height:clamp(55px,7.4vh,84px); padding:4px 8px;
+  border:1px solid var(--rule); border-radius:8px;
+  color:#dbe5e6; background:#182932;
+  background:linear-gradient(110deg,color-mix(in srgb,var(--color) 13%,#10202a),#15242e);
+  font:500 clamp(12px,.98vw,16px)/1.2 var(--ui);
 }
-#menuOverlay .house-choice .house-sigil-art { flex:0 0 auto; width:38px; height:38px; margin:0; }
-#menuOverlay .house-choice:hover { border-color:#beac81; background:#30352b; }
-#menuOverlay .house-choice.active { border-color:#d7b779; background:#424337; color:#fff0c8; }
-#menuOverlay .house-selection-footer { display:flex; align-items:center; justify-content:space-between; margin-top:8px; }
-#menuOverlay #menuHouseStyle { display:none; color:var(--menu-muted); font:14px/1.3 Georgia,serif; }
-#menuOverlay .compare-houses-link::after { content:" →"; }
-#menuOverlay .selected-house-profile { border-left:1px solid var(--menu-rule); padding-left:clamp(22px,3vw,44px); }
-#menuOverlay .selected-house-heading { display:flex; align-items:center; gap:13px; }
-#menuOverlay #chosenHouseEmblem { width:64px; height:64px; flex:0 0 64px; }
-#menuOverlay .selected-house-heading h2 { font-size:clamp(25px,2.3vw,34px); }
-#menuOverlay #chosenTrait { margin:4px 0 0; color:#c9c5ae; font:italic 15px/1.3 Georgia,serif; }
-#menuOverlay #chosenPlaystyle { display:block; margin:12px 0 5px; color:#e5d7b7; font:15px/1.4 Georgia,serif; }
-#menuOverlay .chosen-house-assets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:0; padding:3px 0 11px; border-bottom:1px solid var(--menu-rule); }
+#menuOverlay .house-sigil-art {
+  clip-path:polygon(5% 10%,22% 10%,37% 6%,50% 0,63% 6%,78% 10%,95% 10%,94% 44%,90% 62%,82% 75%,67% 89%,50% 99%,33% 89%,18% 75%,10% 62%,6% 44%);
+}
+#menuOverlay .house-choice .house-sigil-art { flex:none; width:clamp(34px,3.3vw,56px); height:auto; aspect-ratio:1; margin:0; filter:drop-shadow(0 3px 4px #040e1859); }
+#menuOverlay .house-choice:hover { border-color:var(--color); color:white; }
+#menuOverlay .house-choice.active {
+  border-color:var(--brass); color:#fff3cf;
+  background:#374145;
+  background:linear-gradient(110deg,color-mix(in srgb,var(--color) 30%,#162630),#243239);
+  box-shadow:inset 0 0 0 1px #f3c97554;
+}
+#menuOverlay .house-choice.active::after {
+  content:""; position:absolute; top:5px; right:6px; width:6px; height:6px;
+  background:var(--brass); transform:rotate(45deg); box-shadow:0 0 6px #f6cd8866;
+}
+#menuOverlay .house-selection-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:4px; }
+#menuOverlay #menuHouseStyle { color:var(--muted); font:13px/1.3 var(--ui); }
+#menuOverlay .compare-houses-link { flex:none; }
+#menuOverlay .compare-houses-link::after { content:"→"; font-size:17px; }
+#menuOverlay .compare-houses-link:hover { color:#fff1cf; }
+#menuOverlay .selected-house-profile {
+  position:relative; align-self:start; padding:clamp(16px,1.6vw,26px);
+  border:1px solid var(--rule); border-radius:12px;
+  background:#14232c;
+  background:radial-gradient(ellipse at top left,color-mix(in srgb,var(--banner-color) 16%,#0f1e27),transparent 70%),#10202a;
+}
+#menuOverlay .selected-house-heading { display:flex; align-items:center; gap:14px; }
+#menuOverlay #chosenHouseEmblem { width:70px; aspect-ratio:1; flex:none; filter:drop-shadow(0 4px 6px #0006); }
+#menuOverlay #chosenTrait { min-height:0; border:0; margin:4px 0 0; padding:0; color:var(--banner-color); font:italic 15px/1.3 Georgia,serif; overflow-wrap:anywhere; }
+#menuOverlay #chosenPlaystyle { display:none; }
+#menuOverlay .chosen-house-assets { gap:6px; margin:12px 0 0; padding:8px 0 14px; border-block:1px solid var(--rule); }
 #menuOverlay .chosen-house-assets>div { min-width:0; padding:0; background:none; border:0; }
-#menuOverlay .chosen-house-assets canvas { width:65px; height:65px; }
-#menuOverlay .chosen-house-assets span { min-height:0; color:#ccd0c1; font:12px/1.3 'Segoe UI',sans-serif; }
-#menuOverlay .menu-power-label { margin:15px 0 4px; color:var(--menu-brass); font:600 10px/1.3 'Segoe UI',sans-serif; text-transform:uppercase; letter-spacing:.12em; }
-#menuOverlay .chosen-house-power { border:0; padding:0; font:13px/1.4 'Segoe UI',sans-serif; }
-#menuOverlay .chosen-house-power b { font:17px/1.25 Georgia,serif; color:var(--menu-paper); }
-#menuOverlay .chosen-house-power span,#menuOverlay .chosen-house-power small { color:var(--menu-muted); }
-#menuOverlay .chosen-house-power small { font-size:12px; }
-#menuOverlay .campaign-settings-columns { display:grid; grid-template-columns:minmax(0,1.52fr) minmax(270px,1fr); gap:clamp(24px,4vw,65px); margin-top:18px; }
-#menuOverlay .config-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
-#menuOverlay .config-grid label { min-width:0; color:#d4d4c6; font:13px/1.3 'Segoe UI',sans-serif; }
-#menuOverlay .config-grid .mode-config { grid-column:span 2; }
+#menuOverlay .chosen-house-assets canvas { width:clamp(58px,7.8vh,86px); height:auto; }
+#menuOverlay .chosen-house-assets span { display:block; min-height:0; color:#dee6e4; font:500 12px/1.2 var(--ui); text-align:center; text-wrap:balance; }
+#menuOverlay .menu-power-label { margin:15px 0 4px; color:var(--brass); font:600 10px/1.2 var(--ui); text-transform:uppercase; letter-spacing:.16em; }
+#menuOverlay .chosen-house-power { border:0; padding:0; font:13px/1.4 var(--ui); }
+#menuOverlay .chosen-house-power b { font:19px/1.2 Georgia,serif; color:var(--paper); }
+#menuOverlay .chosen-house-power span,#menuOverlay .chosen-house-power small { color:#d0dbdc; font:13px/1.4 var(--ui); }
+#menuOverlay .chosen-house-power small { color:var(--muted); font-size:12px; }
+#menuOverlay .campaign-settings-columns { margin-top:18px; }
+#menuOverlay .config-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+#menuOverlay .config-grid label { min-width:0; color:#c9d4d7; font:500 13px/1.3 var(--ui); }
+#menuOverlay .config-grid .mode-config,#menuOverlay .config-grid .fog-config { grid-column:span 2; }
 #menuOverlay .config-grid .landscape-config { grid-column:1; grid-row:3; }
-#menuOverlay .config-grid .fog-config { grid-column:span 2; }
-#menuOverlay .config-grid select { min-height:37px; width:100%; margin-top:4px; padding:6px; background:#2b3029; color:#eee9d9; border-color:#87826a; font:13px 'Segoe UI',sans-serif; }
-#menuOverlay .fog-config strong { font-weight:400; }
-#menuOverlay .fog-config small { display:block; color:var(--menu-muted); font:12px/1.45 'Segoe UI',sans-serif; margin-top:6px; }
-#menuOverlay .landscape-preview { height:clamp(120px,15.5vw,220px); margin:0; border:1px solid var(--menu-rule); border-radius:2px; }
+#menuOverlay .config-grid select { min-height:44px; width:100%; margin-top:6px; padding:8px; border-radius:7px; background:#1c303b; color:#fff4dc; border-color:#47606b; font:14px var(--ui); }
+#menuOverlay .config-grid select:hover { border-color:var(--brass); }
+#menuOverlay .fog-config strong { font-weight:500; }
+#menuOverlay .fog-config small { display:block; margin-top:7px; font-size:12px; color:var(--muted); }
+#menuOverlay .landscape-preview { height:clamp(120px,15.5vw,240px); margin:0; border:1px solid var(--rule); border-radius:10px; }
 #menuOverlay .landscape-preview canvas { object-fit:cover; }
-#menuOverlay .landscape-preview>span { font:24px/1.15 Georgia,serif; }
-#menuOverlay .landscape-description,#menuOverlay .difficulty-note { color:var(--menu-muted); padding:0; margin:10px 0; font:13px/1.5 'Segoe UI',sans-serif; }
-#menuOverlay .campaign-note-details summary { color:var(--menu-brass); cursor:pointer; padding:9px 0; font:13px/1.4 'Segoe UI',sans-serif; }
-@media(min-width:1550px) {
-  #menuOverlay .campaign-painting { width:max(76%,1500px); object-position:50% 44%; }
-  #menuOverlay .campaign-menu-header::before { background:linear-gradient(90deg,#202926 14%,#202926e8 27%,#17201b82 49%,transparent 70%); }
+#menuOverlay .landscape-preview>span { font:26px/1.15 Georgia,serif; }
+#menuOverlay .landscape-description,#menuOverlay .difficulty-note { color:var(--muted); padding:0; margin:10px 0; font:14px/1.5 var(--ui); }
+#menuOverlay .campaign-note-details summary { color:var(--brass); cursor:pointer; padding:12px 0; font:14px/1.4 var(--ui); }
+@media(min-width:1151px) and (max-height:780px){
+  #menuOverlay .campaign-menu-header { min-height:clamp(245px,100dvh - 455px,310px); }
+  #menuOverlay .campaign-frontispiece { padding:24px 0 10px; }
+  #menuOverlay .campaign-painting { object-position:68% 37%; }
+  #menuOverlay h1 { margin-bottom:16px; font-size:clamp(70px,6.7vw,96px); }
+  #menuOverlay .campaign-menu-tabs button { min-height:50px; }
+  #menuOverlay .campaign-menu-body { padding:16px 0; }
+  #menuOverlay .selected-house-profile { padding:16px; }
 }
-@media(max-width:1020px) {
-  #menuOverlay .menu-house-panel,#menuOverlay .campaign-settings-columns { grid-template-columns:minmax(0,1.35fr) minmax(245px,1fr); gap:23px; }
-  #menuOverlay .house-choice { flex-direction:column; justify-content:center; gap:3px; padding:6px 3px; min-height:64px; }
-  #menuOverlay .menu-panel-heading { align-items:flex-start; flex-direction:column; gap:6px; }
-  #menuOverlay .selected-house-profile { padding-left:22px; }
-  #menuOverlay #houseChoices { margin-top:12px; }
+@media(max-width:1150px){
+  #menuOverlay { --gutter:4vw; }
+  #menuOverlay .house-choice { flex-direction:column; justify-content:center; gap:3px; padding:6px 2px; min-height:68px; }
+  #menuOverlay .menu-house-panel,#menuOverlay .campaign-settings-columns { grid-template-columns:minmax(0,1.45fr) minmax(292px,1fr); }
+  #menuOverlay .config-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px 10px; }
+  #menuOverlay .config-grid .mode-config,#menuOverlay .config-grid .landscape-config { grid-column:1/-1; grid-row:auto; }
+  #menuOverlay #menuSelectedHouse { display:none; }
+  #menuOverlay #menuMatch { border:0; padding:0; }
 }
-@media(max-width:690px) {
-  #menuOverlay { --menu-gutter:18px; }
-  #menuOverlay .campaign-menu-header { min-height:253px; }
-  #menuOverlay .campaign-frontispiece { padding:34px 0 16px; }
-  #menuOverlay .campaign-painting { width:100%; object-position:73% 44%; }
-  #menuOverlay .campaign-menu-header::before { background:linear-gradient(90deg,#12201b9e,transparent 93%),linear-gradient(0deg,#171d19d9,#171d1933 66%,transparent); }
-  #menuOverlay .campaign-subtitle { font-size:9px; margin-left:2px; }
-  #menuOverlay h1 { font-size:clamp(54px,12.4vw,72px); margin-bottom:20px; text-shadow:0 2px 10px #182019ab; }
-  #menuOverlay .campaign-menu-actions { gap:6px; }
-  #menuOverlay .campaign-menu-actions button { min-height:43px; padding:9px 13px; font-size:14px; gap:8px; }
-  #menuOverlay #startButton { min-width:117px; }
-  #menuOverlay .online-menu-actions { gap:15px; margin-top:0; }
-  #menuOverlay .online-menu-actions button { min-height:40px; }
-  #menuOverlay .campaign-menu-tabs { gap:18px; }
-  #menuOverlay .campaign-menu-tabs button { font-size:13px; min-height:48px; }
-  #menuOverlay .online-download { min-height:44px; font-size:12px; }
-  #menuOverlay .campaign-menu-body { padding:20px 0 28px; }
-  #menuOverlay .menu-house-panel,#menuOverlay .campaign-settings-columns { grid-template-columns:1fr; gap:17px; }
-  #menuOverlay .menu-panel-heading { flex-direction:row; align-items:baseline; }
-  #menuOverlay .menu-panel h2 { font-size:26px; }
+@media(max-width:770px){
+  #menuOverlay .campaign-menu-header { min-height:265px; }
+  #menuOverlay .campaign-painting { object-position:78% 40%; }
+  #menuOverlay .campaign-menu-header::before {
+    background:linear-gradient(0deg,#0d1a22,#0d1a22cc 25%,transparent 86%),linear-gradient(90deg,#07141cba,transparent 92%);
+  }
+  #menuOverlay .menu-utilities { top:10px; gap:4px; }
+  #menuOverlay .campaign-frontispiece { padding:72px 0 10px; }
+  #menuOverlay .campaign-subtitle { font-size:10px; letter-spacing:.26em; gap:8px; }
+  #menuOverlay .campaign-subtitle .icon { width:22px; height:18px; }
+  #menuOverlay h1 { font-size:clamp(40px,12vw,68px); margin-bottom:21px; }
+  #menuOverlay .campaign-menu-actions { gap:8px; }
+  #menuOverlay .campaign-menu-actions button { min-width:0; min-height:48px; padding:6px 13px; font-size:14px; gap:6px; }
+  #menuOverlay #startButton { gap:8px; font-size:12px; }
+  #menuOverlay .online-menu-actions { gap:0 16px; }
+  #menuOverlay .online-menu-actions :is(button,a) { font-size:12px; gap:4px; }
+  #menuOverlay .online-menu-actions svg { width:15px; height:15px; }
+  #menuOverlay .campaign-setup-bar { display:block; }
+  #menuOverlay .campaign-menu-tabs { justify-content:space-around; gap:4px; }
+  #menuOverlay .campaign-menu-tabs button { font-size:13px; gap:6px; min-height:50px; }
+  #menuOverlay .menu-summary { display:none; }
+  #menuOverlay .campaign-menu-body { padding:19px 0 28px; }
+  #menuOverlay .menu-house-panel,#menuOverlay .campaign-settings-columns { grid-template-columns:minmax(0,1fr); gap:12px; }
+  #menuOverlay .menu-panel h2 { font-size:24px; }
   #menuOverlay #houseCountPromise { font-size:11px; }
   #menuOverlay #houseChoices { gap:5px; margin-top:13px; }
   #menuOverlay .house-choice { font-size:12px; min-height:64px; }
-  #menuOverlay .house-choice .house-sigil-art { width:36px; height:36px; }
-  #menuOverlay .house-selection-footer { margin:3px 0 0; }
-  #menuOverlay #menuHouseStyle { display:block; }
-  #menuOverlay #chosenPlaystyle { display:none; }
-  #menuOverlay .compare-houses-link { min-height:44px; }
-  #menuOverlay .selected-house-profile { padding:16px 0 0; border-left:0; border-top:1px solid var(--menu-rule); }
-  #menuOverlay .config-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px 10px; }
-  #menuOverlay .config-grid .mode-config,#menuOverlay .config-grid .landscape-config { grid-column:1/-1; grid-row:auto; }
-  #menuOverlay .config-grid select { min-height:44px; }
-  #menuOverlay .landscape-preview { height:140px; }
+  #menuOverlay .house-choice .house-sigil-art { width:36px; }
+  #menuOverlay #menuHouseStyle { font-size:12px; }
+  #menuOverlay .landscape-preview { height:150px; }
 }
-@media(max-width:350px) {
-  #menuOverlay { --menu-gutter:13px; }
-  #menuOverlay .campaign-setup-bar { gap:5px; }
-  #menuOverlay .campaign-menu-tabs { gap:11px; }
-  #menuOverlay .menu-panel-heading { flex-direction:column; }
+@media(max-width:480px){
+  #menuOverlay .campaign-menu-actions button { flex:1; padding:6px 4px; font-size:13px; }
+  #menuOverlay .campaign-menu-actions button svg { width:16px; height:16px; }
+  #menuOverlay #startButton { flex:1.12; letter-spacing:.055em; }
+  #menuOverlay #browseLobbiesButton>span { text-transform:capitalize; }
+  #menuOverlay .wide-label,#menuOverlay #startButton span { display:none; }
+  #menuOverlay .campaign-menu-actions #resumeButton { flex-basis:100%; }
+  #menuOverlay .online-menu-actions { display:grid; grid-template-columns:repeat(2,1fr); gap:0 6px; }
+  #menuOverlay .online-menu-actions :is(button,a) { justify-content:center; font-size:13px; gap:8px; }
+  #menuOverlay :is(#offlineHostError,#leaveOnlineButton) { grid-column:1/-1; }
+  #menuOverlay .campaign-subtitle::after { width:32px; }
 }
-@media (orientation:landscape) and (pointer:coarse) and (max-height:500px) and (max-width:1024px) {
-  #menuOverlay {
-    padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
-    overflow:hidden;
-  }
+@media(max-width:380px){
+  #menuOverlay .campaign-menu-actions button { font-size:13px; }
+  #menuOverlay #startButton { font-size:11px; }
+  #menuOverlay .house-choice { font-size:11px; }
+  #menuOverlay .menu-panel-heading h2 { font-size:21px; }
+  #menuOverlay .campaign-menu-tabs button svg { width:16px; }
+}
+@media (orientation:landscape) and (pointer:coarse) and (max-height:510px) and (max-width:1100px) {
   #menuOverlay .campaign-menu {
-    display:grid;
-    grid-template-columns:clamp(194px,32%,292px) minmax(0,1fr);
-    grid-template-rows:auto minmax(0,1fr);
-    gap:0;
-    overflow:hidden;
+    display:grid; grid-template-columns:clamp(194px,32%,298px) minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr); gap:0; overflow:hidden;
   }
   #menuOverlay .campaign-menu-header {
-    grid-area:1 / 1 / 3 / 2;
-    align-items:flex-end;
-    min-height:0;
-    border-bottom:0;
-    border-right:1px solid var(--menu-rule);
+    grid-area:1 / 1 / 3 / 2; display:block; min-height:0;
+    border-right:1px solid var(--rule); overflow-y:auto;
   }
-  #menuOverlay .campaign-painting { width:100%; object-position:76% 50%; }
-  #menuOverlay .campaign-menu-header::before { background:linear-gradient(0deg,#17201df5 3%,#17201de0 29%,#17201d91 60%,#17201d20 100%); }
-  #menuOverlay .campaign-frontispiece { width:100%; padding:12px clamp(10px,2vw,20px) 9px; }
-  #menuOverlay .campaign-subtitle { margin:0 0 4px; font-size:9px; letter-spacing:.2em; }
-  #menuOverlay h1 { margin:0 0 15px -1px; font-size:clamp(35px,5.3vw,49px); }
+  #menuOverlay .campaign-painting { object-position:80% 50%; }
+  #menuOverlay .campaign-menu-header::before { background:linear-gradient(0deg,#0d1a22 0%,#0d1a22e0 49%,#0d1a2266 80%,transparent); }
+  #menuOverlay .menu-utilities { position:relative; top:auto; right:auto; padding:5px 10px; gap:4px; }
+  #menuOverlay .campaign-frontispiece { width:100%; padding:clamp(4px,100dvh - 394px,64px) 10px 4px; }
+  #menuOverlay .campaign-subtitle { font-size:9px; letter-spacing:.15em; }
+  #menuOverlay .campaign-subtitle::after { display:none; }
+  #menuOverlay h1 { margin:0 0 9px; font-size:clamp(28px,4.2vw,42px); }
   #menuOverlay .campaign-menu-actions { display:grid; gap:5px; }
-  #menuOverlay .campaign-menu-actions button { width:100%; min-width:0; min-height:44px; padding:5px 8px; font-size:13px; white-space:normal; }
+  #menuOverlay .campaign-menu-actions button { min-height:44px; min-width:0; width:100%; padding:4px; gap:6px; font-size:13px; }
   #menuOverlay #startButton { min-width:0; font-size:11px; }
-  #menuOverlay .online-menu-actions { justify-content:flex-start; gap:0 13px; margin-top:2px; }
-  #menuOverlay .online-menu-actions button { min-height:44px; padding:3px 0; font-size:12px; }
-  #menuOverlay .campaign-setup-bar { grid-area:1 / 2; width:100%; padding:0 13px; gap:6px; }
-  #menuOverlay .campaign-menu-tabs { gap:16px; }
-  #menuOverlay .campaign-menu-tabs button,#menuOverlay .online-download { min-height:44px; padding:8px 0; font-size:12px; white-space:nowrap; }
+  #menuOverlay .online-menu-actions { display:grid; grid-template-columns:1fr 1fr; gap:0 6px; margin-top:0; }
+  #menuOverlay :is(#offlineHostError,#leaveOnlineButton) { grid-column:1/-1; }
+  #menuOverlay .online-menu-actions :is(button,a) { font-size:11px; justify-content:center; }
+  #menuOverlay .online-menu-actions svg,#menuOverlay .menu-summary { display:none; }
+  #menuOverlay .campaign-setup-bar { grid-area:1 / 2; display:block; width:100%; padding:0 13px; }
+  #menuOverlay .campaign-menu-tabs { gap:18px; justify-content:flex-start; }
+  #menuOverlay .campaign-menu-tabs button { min-height:44px; font-size:13px; }
   #menuOverlay .campaign-menu-body {
-    grid-area:2 / 2;
-    overflow:auto;
-    overscroll-behavior:contain;
-    width:100%;
-    min-height:0;
-    margin:0;
-    padding:12px 13px 16px;
-    scrollbar-width:thin;
-    scrollbar-color:#727563 transparent;
+    grid-area:2 / 2; overflow:auto; overscroll-behavior:contain;
+    width:100%; min-height:0; margin:0; padding:10px 12px 16px;
+    scrollbar-width:thin; scrollbar-color:#6c8589 transparent;
   }
-  #menuOverlay .menu-house-panel,#menuOverlay .campaign-settings-columns { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
-  #menuOverlay[data-menu-tab="campaign"] #menuHousePanel { display:none; }
-  #menuOverlay .menu-panel-heading { flex-direction:row; align-items:baseline; }
-  #menuOverlay .menu-panel h2 { font-size:24px; }
+  #menuOverlay .menu-house-panel,#menuOverlay .campaign-settings-columns { grid-template-columns:minmax(0,1fr); gap:8px; }
+  #menuOverlay .menu-panel h2 { font-size:22px; }
   #menuOverlay #houseCountPromise { font-size:11px; }
   #menuOverlay #houseChoices { gap:4px; margin-top:8px; }
-  #menuOverlay .house-choice { flex-direction:row; justify-content:flex-start; gap:6px; min-height:45px; padding:3px 5px; font-size:12px; }
-  #menuOverlay .house-choice .house-sigil-art { width:27px; height:27px; }
+  #menuOverlay .house-choice { flex-direction:row; gap:4px; min-height:45px; padding:3px; font-size:11px; }
+  #menuOverlay .house-choice .house-sigil-art { width:25px; }
   #menuOverlay .house-selection-footer { margin-top:0; }
-  #menuOverlay #menuHouseStyle { display:block; }
-  #menuOverlay #chosenPlaystyle { display:none; }
-  #menuOverlay .compare-houses-link { min-height:44px; }
-  #menuOverlay .selected-house-profile { border-left:0; border-top:1px solid var(--menu-rule); padding:12px 0 0; }
   #menuOverlay .campaign-settings-columns { margin-top:10px; }
-  #menuOverlay .config-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-  #menuOverlay .config-grid .mode-config,#menuOverlay .config-grid .landscape-config { grid-column:1/-1; grid-row:auto; }
-  #menuOverlay .config-grid select { min-height:44px; }
+  #menuOverlay .config-grid { gap:8px; }
   #menuOverlay .landscape-preview { height:135px; }
+}
+
+@media(prefers-reduced-motion:no-preference){
+  #menuOverlay .campaign-frontispiece,#menuOverlay [role="tabpanel"] { animation:menu-appear .24s ease-out; }
+  @keyframes menu-appear { from { opacity:0; transform:translateY(5px); } }
 }
 
 /* Formation facing and saved companies. */

@@ -108,3 +108,104 @@ function settlement(fog=false){
  assert.equal(guest.byId.get(k.id).stage,k.stage);
  console.log('PASS Visible-threat response, manual override, command authority and reconnect');
 }
+{
+ const {g,k,s,parts,order}=settlement(),other=g.teams[1];
+ const base={income:s.income,cap:s.cap,hp:k.maxHp},barracks=g.buildings.find(b=>b.type==='barracks');
+ const initialRate=g.trainingRate(barracks),specialist=g.houseContent(0).unit;
+ const site=g.castles.find(c=>c.ruined);
+ g.captureCastle(site,0);
+ const remote=g.byId.get(site.buildingId),income=s.income;
+ assert.equal(g.castleDetails(k.id,1),null);
+ const initialGold=other.gold;
+ assert.equal(executePlayerCommand(g,1,'fortify',[{keepId:k.id,action:'developCity'}]).ok,false);
+ assert.equal(other.gold,initialGold);
+ s.gold=g.castleDetails(k.id).city.cost-1;
+ assert.equal(order('developCity').ok,false);assert.equal(k.cityLevel,1);
+ s.gold=10000;
+ for(let level=2;level<=5;level++){
+  const q=g.castleDetails(k.id).city,gold=s.gold;
+  assert.ok(q.available);
+  assert.ok(executePlayerCommand(g,0,'fortify',[{keepId:k.id,action:'developCity'}]).ok);
+  assert.equal(s.gold,gold-q.cost);assert.equal(k.cityLevel,level);
+  assert.equal(k.maxHp,base.hp);assert.equal(k.defenseLevel,1);assert.equal(parts().length,0);
+  assert.equal(remote.cityLevel,1);assert.equal(remote.defenseLevel,1);
+  assert.equal(g.recruitDetails(specialist,0).unlocked,level>=4);
+  assert.equal(s.cap,base.cap+60+15*(level-1));assert.ok(s.income>income);
+  assert.ok(g.trainingRate(barracks)>initialRate);assert.equal(g.trainingRate(remote),1);
+ }
+ assert.equal(s.income,income+5.5);
+ const gold=s.gold;
+ assert.equal(order('developCity').ok,false);assert.equal(s.gold,gold);
+ assert.ok(g.recruit(specialist,0).ok);
+ const before=g.units.length;
+ k.spawnTimer=18;g.updateBuildings(.05);
+ assert.equal(g.units.length,before+7);
+ assert.equal(g.units.slice(before).filter(u=>u.type===specialist).length,2);
+ const guest=createRemoteGame(snapshotWorld(g,0,{initial:true}));
+ assert.deepEqual(guest.castleDetails(k.id),g.castleDetails(k.id));
+ assert.equal(guest.trainingRate(guest.byId.get(barracks.id)),g.trainingRate(barracks));
+ g.damage(k,1e6,{team:1});
+ assert.equal(s.cityIncome,0);assert.equal(s.cap,base.cap);assert.equal(g.trainingRate(barracks),initialRate);
+ assert.equal(g.recruitDetails(specialist,0).unlocked,false);
+ console.log('PASS City upgrades affect one castle, nearby recruitment, supply, house troops, reconnect and loss');
+}
+{
+ const {g,k,s,parts,order,run}=settlement(true);
+ const tower=g.addBuilding(0,'tower',k.x+1.5,k.y+1.5),outside=g.addBuilding(0,'tower',k.x+10,k.y+1.5);
+ const old=g.towerDetails(tower.id);
+ k.hp=k.maxHp*.6;tower.hp=tower.maxHp*.5;
+ for(let level=2;level<=5;level++){
+  const price=g.castleDetails(k.id).defenses.cost,gold=s.gold;
+  assert.ok(order('developDefenses').ok);
+  assert.equal(s.gold,gold-price);
+  assert.equal(k.defenseLevel,level);assert.equal(k.cityLevel,1);
+  assert.equal(k.hp/k.maxHp,.6);assert.equal(tower.hp/tower.maxHp,.5);
+  assert.ok(tower.maxHp>old.maxHp);assert.equal(outside.maxHp,old.maxHp);
+ }
+ const gold=s.gold;
+ assert.equal(order('developDefenses').ok,false);assert.equal(s.gold,gold);
+ assert.ok(g.upgradeTownHall(0).ok);assert.equal(k.maxHp,7380);
+ assert.ok(g.upgradeTower(tower.id).ok);assert.equal(tower.maxHp,3280);
+ assert.ok(g.towerDetails(tower.id).damage>old.damage);assert.ok(g.towerDetails(tower.id).range>old.range);
+ const walls=parts().filter(p=>p.type==='reinforced_wall');
+ assert.equal(walls.length,16);
+ assert.equal(parts().filter(p=>p.type==='great_gatehouse').length,4);
+ assert.equal(parts().filter(p=>p.type==='guard_tower').length,4);
+ run(22);
+ assert.ok(parts().every(p=>p.hp===p.maxHp));
+ const watch=parts().find(b=>b.type==='guard_tower');
+ const invader=g.addUnit(1,'infantry',watch.x+1,watch.y+1);
+ g.hash.rebuild(g.units);g.vision.update(true);
+ watch.cooldown=0;g.updateBuildings(.01);
+ assert.ok(g.projectiles.some(p=>p.sourceType==='guard_tower'&&p.target===invader.id));
+ const unmanned=watch.cooldown;
+ watch.cooldown=0;watch.manned=1;g.updateBuildings(.01);
+ assert.equal(watch.cooldown*2,unmanned);
+ invader.hp=0;
+ const wall=walls[0];
+ g.damage(wall,100,{team:1,projectileType:'rock'});
+ assert.equal(wall.maxHp-wall.hp,80);
+ g.damage(walls[1],1e6,{team:1});
+ const quote=g.castleDetails(k.id).repair,before=s.gold;
+ assert.ok(quote.available);assert.ok(order('restoreCastle').ok);
+ assert.equal(s.gold,before-quote.cost);assert.equal(order('restoreCastle').ok,false);
+ assert.equal(k.breaches.length,0);assert.equal(k.repairing,true);
+ const guest=createRemoteGame(snapshotWorld(g,0,{initial:true}));
+ assert.deepEqual(guest.castleDetails(k.id),g.castleDetails(k.id));
+ run(25);assert.equal(wall.hp,wall.maxHp);assert.equal(parts().length,24);
+ assert.ok(k.hp>k.maxHp*.6);assert.ok(parts().every(p=>p.defenseLevel===5));
+ console.log('PASS Castle defenses build a ring, reinforce towers and gates, reduce siege damage and repair breaches');
+}
+{
+ const g=new Game({seed:44277,scale:'standard',landscape:'open',enemies:1}),rival=g.teams[1];
+ const home=g.buildings.find(b=>b.type==='keep'&&b.team===1),site=g.castles.find(c=>c.ruined);
+ g.captureCastle(site,1);
+ const frontier=g.byId.get(site.buildingId);
+ rival.gold=10000;rival.aiClock=100;rival.aiPlan={style:'objective',economyReserve:200};
+ g.time=30;
+ g.update(1/30);
+ assert.equal(home.cityLevel,2);assert.equal(home.defenseLevel,1);
+ assert.equal(frontier.defenseLevel,2);assert.equal(frontier.cityLevel,1);
+ assert.ok(rival.gold>rival.aiPlan.economyReserve);
+ console.log('PASS Rival prioritizes development at home and stronger defenses at a frontier castle');
+}

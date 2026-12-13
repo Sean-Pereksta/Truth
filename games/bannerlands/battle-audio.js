@@ -11,7 +11,7 @@ for(const [name,bank] of Object.entries(SOUNDBANK))for(const cue of Object.keys(
 }
 const clamp=n=>Math.max(0,Math.min(1,n));
 const effects={
-  blockImpact:'block',hit:'steel',braceImpact:'block',chargeImpact:'heavy',
+  blockImpact:'block',boltImpact:'steel',hit:'steel',braceImpact:'block',chargeImpact:'heavy',
   hammerImpact:'heavy',breach:'collapse',collapse:'collapse',wallBreak:'collapse',
   ramImpact:'heavy',specialHit:'steel'
 };
@@ -19,7 +19,7 @@ const effects={
 // bounded by the density of the soundfield, not the population of the realm.
 const combat={
   recall:[.29,3400],collapse:[.63,750],dragon:[.43,1500],siege:[.53,300],heavy:[.41,220],
-  block:[.36,190],launch:[.34,440],bolt:[.27,300],volley:[.27,265],steel:[.29,215],
+  block:[.36,190],launch:[.34,440],bolt:[.36,265],volley:[.27,265],steel:[.29,215],
   cry:[.27,5200],hooves:[.32,340],march:[.23,480],mail:[.16,1360],
   wheels:[.22,1120],wing:[.23,1420],cheer:[.31,5400]
 };
@@ -317,7 +317,14 @@ export class BattleAudio {
       this.seen.add(e);
       let kind=effects[e.type];
       if(e.type==='explosion')kind=e.maxLife===1.1&&!e.radius?'collapse':'siege';
-      if(e.type==='capture'&&e.maxLife>1)kind='cheer';
+      if(e.type==='capture'&&e.maxLife>1){
+        kind='cheer';
+        // A short victory phrase leaves orders and the match-ending call intact.
+        if(e.gold!=null&&this.mix.bugles&&!this.bugle&&g.teams?.[e.team]?.alliance===g.teams?.[g.playerTeam??0]?.alliance){
+          const pos=locate(e.x,e.y);
+          if(pos)this.bugle=this.sample('victory','command',{pan:pos.pan,level:.28*pos.level,duration:1.15});
+        }
+      }
       if(kind)consider(kind,locate(e.x,e.y));
     }
     for(let i=g.projectiles.length-1;i>=Math.max(0,g.projectiles.length-48);i--){

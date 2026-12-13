@@ -130,6 +130,85 @@ test('a Targaryen guest sees Dragonspire readiness, weighted supply and the drag
   assert.equal(status().remaining,120);assert.equal(status().blocked,'');
   assert.equal(remote.byId.get(victim.id).dragonBurnUntil,undefined);
 });
+test('a guest can develop and repair its castle exactly once per order with host pricing',()=>{
+  const match=createAuthority({...config,fogOfWar:true},{humanTeams:[0,1],privateHomePermutation:[0,1,2,3]});
+  const g=match.game,team=g.teams[1],keep=g.buildings.find(b=>b.team===1&&b.type==='keep');
+  team.gold=10000;
+  const send=(seq,action,id=keep.id)=>match.command(1,{v:PROTOCOL_VERSION,seq,type:'fortify',args:[{keepId:id,action,cost:0,level:5},0]});
+  const guest=createRemoteGame(match.snapshot(1,{initial:true}));
+  assert.equal(send(1,'developDefenses',g.buildings.find(b=>b.team===0&&b.type==='keep').id).ok,false);
+  let seq=1;
+  for(const [action,panel] of [['developCity','city'],['developDefenses','defenses'],['restoreCastle','repair']]){
+    if(action==='restoreCastle')keep.hp-=250;
+    applySnapshot(guest,match.snapshot(1));
+    const before=team.gold,price=guest.castleDetails(keep.id)[panel].cost;
+    assert.ok(price>0);
+    assert.equal(price,g.castleDetails(keep.id,1)[panel].cost);
+    const result=send(++seq,action);
+    assert.ok(result.ok,result.message);
+    assert.ok(send(seq,action).duplicate);
+    assert.equal(team.gold,before-price);
+    applySnapshot(guest,match.snapshot(1,{projection:match.projection()}));
+    assert.equal(guest.teams[1].gold,team.gold);
+    assert.equal(guest.byId.get(keep.id).hp,keep.hp);
+    assert.equal(guest.castleDetails(keep.id).city.level,2);
+    assert.equal(guest.castleDetails(keep.id).defenses.level,action==='developCity'?1:2);
+  }
+  assert.ok(guest.teams[1].cityIncome>0&&guest.teams[1].citySupply>0);
+  assert.equal(match.snapshot(0).teams[1].cityIncome,undefined);
+  assert.equal(match.snapshot(0).teams[1].citySupply,undefined);
+});
+test('all three in-place drills advance on a guest bearing without a destination',()=>{
+  const match=createAuthority({...config,landscape:'open'},{humanTeams:[0,1],privateHomePermutation:[0,1,2,3]});
+  const g=match.game,troops=g.group(1).filter(u=>u.type==='infantry').slice(0,12),ids=troops.map(u=>u.id);
+  const x=g.W/2,y=g.H/2,angle=.4;
+  for(const [i,u] of troops.entries())Object.assign(u,{x:x+Math.floor(i/3)-1.5,y:y+i%3-1});
+  g.hash.rebuild(g.units);
+  const guest=createRemoteGame(match.snapshot(1,{initial:true}));
+  let seq=0;
+  const send=(type,args)=>match.command(1,{v:PROTOCOL_VERSION,seq:++seq,type,args});
+  for(const preset of ['shield','column','wedge']){
+    const place=send('placeFormation',[ids,{x,y,angle,preset,lockFacing:true,faceInPlace:true}]);
+    assert.ok(place.ok,place.message);
+    applySnapshot(guest,match.snapshot(1));
+    const placed=guest.placedFormations.get(guest.byId.get(ids[0]).order.placementId);
+    assert.ok(placed.faceInPlace&&placed.lockFacing);
+    assert.equal(placed.preset,preset);
+    const result=send('bannerCommand',[ids,'advance',{tactics:{drill:preset}}]);
+    assert.ok(result.ok,result.message);
+    applySnapshot(guest,match.snapshot(1));
+    const advancing=guest.formationAdvances.get(guest.byId.get(ids[0]).order.advanceId);
+    assert.ok(advancing.forward);
+    assert.deepEqual(new Set(advancing.members),new Set(ids));
+    assert.ok(Math.abs(advancing.angle-angle)<.001);
+    assert.equal(guest.byId.get(ids[0]).order.formationPreset,preset);
+  }
+});
+test('guests receive capture pay, shield bracing and flag progress across deltas with fog privacy',()=>{
+  const match=createAuthority({...config,fogOfWar:true},{humanTeams:[0,1],privateHomePermutation:[0,1,2,3]});
+  const g=match.game,flag=g.objectives.find(f=>!g.isVisibleTo(0,f)&&!g.isVisibleTo(1,f));
+  const baseline=match.snapshot(1,{initial:true,sequence:1}),guest=createRemoteGame(baseline);
+  const guard=g.addUnit(1,'infantry',flag.x,flag.y);
+  guard.shieldBraceUntil=4;
+  Object.assign(flag,{ownerAlliance:g.teams[1].alliance,claimant:2,capture:.3,neutralize:.15,capturedAt:1});
+  g.teams[1].flagIncome=1;
+  g.effects.push({type:'capture',team:1,x:flag.x,y:flag.y,life:1,gold:75});
+  g.vision.update(true);
+  const next=match.snapshot(1,{sequence:2}),delta=createSnapshotDelta(baseline,next,1,2);
+  applySnapshot(guest,applySnapshotDelta(baseline,delta));
+  const seen=guest.objectives.find(f=>f.id===flag.id),opponent=match.snapshot(0),hidden=opponent.objectives.find(f=>f.id===flag.id);
+  for(const key of ['kind','perk','reward','stipend']){
+    assert.equal(seen[key],flag[key]);assert.equal(hidden[key],flag[key]);
+  }
+  for(const key of ['ownerAlliance','claimant','capture','neutralize','capturedAt']){
+    assert.equal(seen[key],flag[key]);assert.equal(hidden[key],undefined);
+  }
+  assert.equal(guest.byId.get(guard.id).shieldBraceUntil,4);
+  assert.equal(guest.teams[1].flagIncome,1);
+  assert.equal(guest.effects.at(-1).gold,75);
+  assert.equal(opponent.teams[1].flagIncome,undefined);
+  assert.ok(!opponent.effects.some(f=>f.gold===75));
+});
 test('coordinates, enums and unexposed mutation methods are rejected',()=>{
   const ids=[game.heroFor(1).id];
   for(const coordinate of [NaN,Infinity,-1,game.W])assert.equal(command(1,'command',[ids,coordinate,4]).ok,false);

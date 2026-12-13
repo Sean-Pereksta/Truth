@@ -125,10 +125,35 @@ test('All sixteen painted house choices update the selected profile and accessib
   for(let i=0;i<HOUSES.length;i++){
     f.context.chooseHouse(i);assert.equal(f.context.chosenHouse,i);assert.equal(f.element('chosenHouseName').textContent,HOUSES[i].name);
     assert.equal(f.element('menuSelectedHouse').textContent,HOUSES[i].name);
+    assert.equal(f.element('menuOverlay').style['--banner-color'],HOUSES[i].color);
     assert.equal(f.element('chosenHouseEmblem').style.backgroundPosition,`${i%4*100/3}% ${Math.floor(i/4)*100/3}%`);
     for(let j=0;j<f.buttons.length;j++){assert.equal(f.buttons[j].classList.contains('active'),j===i);assert.equal(f.buttons[j].getAttribute('aria-pressed'),String(j===i));}
     assert.ok(f.element('chosenPlaystyle').textContent);assert.ok(f.element('chosenTrait').textContent.includes(HOUSES[i].motto));
   }
+});
+
+test('Campaign summary uses the selected mode, map and difficulty without resetting the roster',()=>{
+  const f=fixture();
+  f.context.chooseHouse(7);
+  vm.runInContext(extract('summarizeCampaign'),f.context);
+  for(const [id,label]of [['modeSelect','Dominion · control 65% of the realm'],['landscapeSelect','Riverlands'],['difficultySelect','Hard']]){
+    f.element(id).selectedOptions=[{textContent:label}];
+  }
+  f.context.summarizeCampaign();
+  assert.equal(f.element('menuMatch').textContent,'Dominion · Riverlands · Hard');
+  assert.equal(f.element('menuSelectedHouse').textContent,HOUSES[7].name);
+});
+
+test('Main menu shows the device sound state before and after muting',()=>{
+  const f=fixture();f.context.audioMix={muted:false};
+  vm.runInContext(extract('showMenuSound'),f.context);
+  const sound=f.element('menuSoundButton');
+  f.context.showMenuSound();
+  assert.equal(sound.getAttribute('aria-pressed'),'true');
+  f.context.audioMix.muted=true;
+  f.context.showMenuSound();
+  assert.equal(sound.getAttribute('aria-pressed'),'false');
+  assert.equal(sound.title,'Turn sound on');
 });
 
 test('Compact house profiles retain complete bonuses, weaknesses and powers in the house guide',()=>{

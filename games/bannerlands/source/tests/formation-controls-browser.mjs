@@ -74,9 +74,9 @@ try{
   assert.equal(await page.evaluate(()=>window.__bannerlands.ui.buildMode),'workshop');await page.keyboard.press('Escape');
   console.log('PASS Shift+W still opens siege-works placement.');
 
-  for(const type of ['gilded_crossbow','tollhouse_crossbow','sharpshooter']){
+  for(const type of ['gilded_crossbow','tollhouse_crossbow','vale_sentinel','sharpshooter']){
     await page.evaluate(type=>{
-      const g=window.__prepare(),u=g.addUnit(0,type,30,40),v=g.addUnit(1,'infantry',34.8,40);
+      const g=window.__prepare(),u=g.addUnit(0,type,30,40),v=g.addUnit(1,'infantry',33.1,40);
       v.hp=v.maxHp=10000;v.cooldown=1e9;g.hold([u.id,v.id]);u.cooldown=0;u.facingX=1;u.facingY=0;g.hash.rebuild(g.units);g.attack(u,v);
       // A crossbow first completes its authored aim, then starts reload work.
       // Keep this reload/control fixture beyond that existing aiming stage.

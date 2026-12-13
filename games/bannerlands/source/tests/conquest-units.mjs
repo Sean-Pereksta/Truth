@@ -249,7 +249,7 @@ test('Dragonspires incubate for 120 seconds, wait for 50 supply, and share one l
   g.damage(archer,1e6,{team:other.id});
   g.updateBuildings(.04);
   const dragon=g.byId.get(team.dragonId);
-  assert.equal(dragon.type,'dragon');assert.equal(dragon.hp,5400);
+  assert.equal(dragon.type,'dragon');assert.equal(dragon.hp,5400*.85);
   assert.equal(team.count,50);assert.equal(team.gold,gold);
   assert.equal(g.units.filter(u=>u.type==='dragon'&&u.hp>0).length,1);
   assert.deepEqual(g.productionStatus(b),{unit:'dragon',remaining:120,ready:false,blocked:'unique'});

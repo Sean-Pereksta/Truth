@@ -1,11 +1,11 @@
-import {companyGeometry,compactFiles,MAX_RANKS} from './company-geometry.js';
+import {companyGeometry,compactFiles,MAX_RANKS,battleRanks,BATTLE_FORMS} from './company-geometry.js';
 // Formation geometry belongs to the simulation. Nothing here selects a new
 // character-facing image; the renderer continues to use its existing two views.
 import {trebuchetOrderLocked} from './regiments.js';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-export const FORMATION_PRESETS=Object.freeze({line:'Line',pike:'Pike Block',shield:'Shield Wall',wedge:'Wedge',loose:'Loose',dense:'Block',column:'Column'});
+export const FORMATION_PRESETS=Object.freeze({line:'Line',pike:'Pike Block',shield:'Shield Wall',wedge:'Wedge',loose:'Loose',dense:'Block',column:'Assault Column'});
 const FORMATION_SPACING=Object.freeze({line:.56,pike:.52,shield:.48,wedge:.58,loose:.78,dense:.48,column:.52});
 export function marchSlot(index,count,columns,formation){
   const spacing=FORMATION_SPACING[formation==='spread'?'loose':formation]??FORMATION_SPACING.line,rank=Math.floor(index/columns),rows=Math.ceil(count/columns);
@@ -19,6 +19,12 @@ export function marchSlot(index,count,columns,formation){
 export function formationSettings(count,options={}){
   const preset=Object.hasOwn(FORMATION_PRESETS,options.preset)?options.preset:options.preset==='spread'?'loose':'line';
   const spacing=FORMATION_SPACING[preset],n=Math.max(1,count|0);
+  const rowWidths=!Number.isFinite(options.width)&&!options.ranks&&!options.files&&!options.depth&&!options.standardAnchor&&
+    (!options.drill||options.drill===preset)&&battleRanks(n,preset);
+  if(rowWidths){
+    const columns=Math.max(...rowWidths),ranks=rowWidths.length;
+    return {preset,spacing,columns,ranks,rowWidths,width:(columns-1)*spacing,depth:(ranks-1)*spacing,lockFacing:options.lockFacing!==false};
+  }
   const requestedRanks=clamp(Math.round(options.ranks||(preset==='pike'?4:2)),1,Math.min(MAX_RANKS,n));
   const automatic=!options.ranks&&(preset==='column'||preset==='dense');
   const columns=Number.isFinite(options.width)?clamp(Math.round(options.width/spacing)+1,Math.ceil(n/MAX_RANKS),n):
@@ -30,12 +36,46 @@ export function formationRole(g,u,defs){
   const d=defs[u.type]||{},kind=g.unitClass(u);
   return kind==='siege'?5:kind==='archer'||d.crossbow||d.ranged?4:kind==='cavalry'?3:d.spearBrace||d.spearWeapon?0:d.shieldBearer||d.shieldType?1:2;
 }
+// Use the same role order for previews, first placement and a fresh advance.
+// A shield front keeps cavalry on its wings. A wedge leads with the riders.
+export function sortFormationTroops(g,troops,defs,options,same=false){
+  const shape=options.preset;
+  const priority=u=>{
+    const role=formationRole(g,u,defs);
+    if(!BATTLE_FORMS.includes(shape))return role;
+    if(shape==='wedge'&&role===3)return -1;
+    if(role===1){
+      if(defs[u.type].shieldType==='heavy')return -.5;
+      return shape==='shield'||defs[u.type].hp>=190?0:1.5;
+    }
+    if(role===2&&defs[u.type].hp>=190)return shape==='shield'?1.5:.5;
+    return role===0?1:role;
+  };
+  troops.sort((a,b)=>same?a.order.slotIndex-b.order.slotIndex:priority(a)-priority(b)||a.id-b.id);
+  if(same||shape!=='shield')return;
+  const rows=formationSettings(troops.length,options).rowWidths;
+  if(!rows)return;
+  const riders=troops.filter(u=>formationRole(g,u,defs)===3);
+  if(!riders.length)return;
+  const seats=[];
+  for(const width of rows)for(let i=0;i<width;i++)seats.push({index:seats.length,edge:Math.min(i,width-i-1)});
+  seats.sort((a,b)=>a.edge-b.edge||a.index-b.index);
+  const wing=new Set(seats.slice(0,riders.length).map(s=>s.index));
+  const foot=troops.filter(u=>formationRole(g,u,defs)!==3);
+  let horse=0,soldier=0;
+  for(let i=0;i<troops.length;i++)troops[i]=wing.has(i)?riders[horse++]:foot[soldier++];
+}
 // Each slot keeps its assigned role. Find a nearby soldier of that role so a
 // new order does not send the whole front through neighboring occupied files.
-export function assignFormationSlots(g,troops,slots,center,angle,defs){
+export function assignFormationSlots(g,troops,slots,center,angle,defs,preset){
   const fx=Math.cos(angle),fy=Math.sin(angle),byRole=new Map(),roles=[];
   for(const u of troops){
-    const role=formationRole(g,u,defs);
+    let role=formationRole(g,u,defs);
+    if(BATTLE_FORMS.includes(preset)){
+      if(role===2&&defs[u.type].hp>=190)role=6;
+      if(role===1&&defs[u.type].shieldType==='heavy')role=7;
+      if(role===1&&defs[u.type].hp>=190)role=8;
+    }
     if(!byRole.has(role))byRole.set(role,[]);
     byRole.get(role).push(u);roles.push(role);
   }
@@ -108,6 +148,39 @@ export function fillFormationGaps(g,c,members,slotKey){
     next.braceTime=0;next.braceDir=null;
   }
 }
+// Only consider structures visible to the ordering house. A center over
+// water should land on the bank reachable by most of the selected soldiers.
+export function formationCenter(g,troops){
+  if(!troops.length)return null;
+  const center={x:0,y:0},counts=new Map(),nav=g.navigation;
+  let region,most=0;
+  for(const u of troops){
+    center.x+=u.x;center.y+=u.y;
+    const area=nav.regions?.[nav.index(u)];
+    if(area==null||area<0)continue;
+    const n=(counts.get(area)||0)+1;
+    counts.set(area,n);
+    if(n>most){region=area;most=n;}
+  }
+  center.x/=troops.length;center.y/=troops.length;
+  const buildings=g.knownBuildings(troops[0].team);
+  const clear=p=>(region===undefined||nav.regions[nav.index(p)]===region)&&nav.isClearPoint(p.x,p.y,.22)&&
+    !buildings.some(b=>b.hp>0&&(b.x-p.x)**2+(b.y-p.y)**2<(g.buildingRadius(b)+.35)**2);
+  if(clear(center))return center;
+  let best=null,cost=Infinity;
+  const check=p=>{
+    const d=(center.x-p.x)**2+(center.y-p.y)**2;
+    if(d<cost&&clear(p)){cost=d;best=p;}
+  };
+  const x=Math.floor(center.x)+.5,y=Math.floor(center.y)+.5;
+  for(let r=0;r<=Math.max(g.W,g.H)&&r*r<=cost;r++){
+    for(let i=-r;i<=r;i++){
+      check({x:x+i,y:y+r});check({x:x+i,y:y-r});
+      check({x:x+r,y:y+i});check({x:x-r,y:y+i});
+    }
+  }
+  return best||nav.nearestPassable(center)||center;
+}
 export function formationPreview(g,troops,options={},defs={}){
   const settings=formationSettings(troops.length,options),angle=Number.isFinite(options.angle)?options.angle:0,fx=Math.cos(angle),fy=Math.sin(angle);
   const center={x:options.x??0,y:options.y??0},slots=[];
@@ -164,13 +237,14 @@ export function placeFormation(g,ids,options,defs){
   if(!troops.length)return {ok:false,message:'Select soldiers first.'};
   if(!Number.isFinite(options.x)||!Number.isFinite(options.y)||!g.isWalkable(options.x,options.y))return {ok:false,message:'Choose reachable ground for the formation center.'};
   // Keep a surviving soldier's lane when a group is rotated or repositioned.
-  const same=troops.every(u=>u.order?.placementId===troops[0].order?.placementId&&Number.isFinite(u.order?.slotIndex));
-  troops.sort((a,b)=>formationRole(g,a,defs)-formationRole(g,b,defs)||(same?a.order.slotIndex-b.order.slotIndex:a.id-b.id));
+  const previous=g.placedFormations?.get(troops[0].order?.placementId);
+  const same=previous&&previous.preset===options.preset&&previous.slots.length===troops.length&&troops.every(u=>u.order?.placementId===previous.id&&Number.isFinite(u.order.slotIndex));
+  sortFormationTroops(g,troops,defs,options,same);
   const preview=formationPreview(g,troops,options,defs);
   if(preview.slots.every(s=>s.blocked))return {ok:false,message:'Forming: blocked or unreachable ground. Move or narrow the footprint.'};
-  if(!same&&!options.drill&&['dense','column'].includes(preview.preset)){
+  if(!same&&(!options.drill||BATTLE_FORMS.includes(options.drill))&&['dense',...BATTLE_FORMS].includes(preview.preset)){
     const center=troops.reduce((p,u)=>({x:p.x+u.x/troops.length,y:p.y+u.y/troops.length}),{x:0,y:0});
-    const ordered=assignFormationSlots(g,troops,preview.slots,center,preview.angle,defs);
+    const ordered=assignFormationSlots(g,troops,preview.slots,center,preview.angle,defs,preview.preset);
     troops.splice(0,troops.length,...ordered);
   }
   const id=g.nextPlacementId=(g.nextPlacementId||0)+1;
@@ -181,6 +255,7 @@ export function placeFormation(g,ids,options,defs){
   troops.forEach((u,i)=>{
     const s=cohort.slots[i],safe=s.blocked?g.navigation.nearestPassable(s)||u:s;
     Object.assign(u.order,{x:safe.x,y:safe.y,groupX:preview.x,groupY:preview.y,placementId:id,formationPreset:preview.preset,lockFacing:preview.lockFacing,slotIndex:i,slotSide:s.side,slotBack:s.back,slotBlocked:s.blocked});
+    if(BATTLE_FORMS.includes(preview.preset))u.order.tactic=preview.preset;
     u.braceTime=0;u.braceDir=null;
   });
   g.placedFormations.set(id,cohort);
@@ -233,8 +308,37 @@ export function drawFormationGround(c,preview,project,{slots=true,handles=true}=
   if(!preview)return;
   const p=(side,back)=>project(preview.x-preview.faceY*side-preview.faceX*back,preview.y+preview.faceX*side-preview.faceY*back);
   c.save();c.strokeStyle='#f1d592';c.fillStyle='#f1d592';c.lineWidth=1.8;
+  if(!handles&&BATTLE_FORMS.includes(preview.preset)){
+    // Keep the quick preview legible over moving troops at both zoom limits.
+    // Draw the footprint and a single arrow, leaving room for the tap cue.
+    const edge=.24,front=-(preview.frontDepth??preview.depth/2)-edge,back=front+preview.depth+edge*2;
+    const half=preview.width/2+edge,middle=p(0,front),tip=p(0,front-1.35);
+    const points=preview.preset==='wedge'?[middle,p(half,back),p(-half,back)]:
+      [p(-half,front),p(half,front),p(half,back),p(-half,back)];
+    c.lineJoin='round';c.lineCap='round';
+    c.beginPath();c.moveTo(points[0].x,points[0].y);
+    for(const q of points.slice(1))c.lineTo(q.x,q.y);
+    c.closePath();c.fillStyle='rgba(95,213,191,.12)';c.fill();
+    c.lineWidth=1.3;c.strokeStyle='rgba(158,238,220,.8)';c.stroke();
+    if(slots){
+      const size=preview.slots.length>200?2:3;
+      for(const slot of preview.slots){
+        const q=project(slot.x,slot.y);
+        c.beginPath();c.ellipse(q.x,q.y,size,size*.61,0,0,Math.PI*2);
+        c.fillStyle=slot.blocked?'#ff9075':'rgba(200,255,235,.65)';c.fill();
+      }
+    }
+    const angle=Math.atan2(tip.y-middle.y,tip.x-middle.x);
+    c.beginPath();c.moveTo(middle.x,middle.y);c.lineTo(tip.x,tip.y);
+    for(const side of [-.55,.55]){
+      c.moveTo(tip.x,tip.y);c.lineTo(tip.x-Math.cos(angle+side)*9,tip.y-Math.sin(angle+side)*9);
+    }
+    c.lineWidth=5;c.strokeStyle='rgba(20,33,38,.8)';c.stroke();
+    c.lineWidth=2.5;c.strokeStyle='#ffdf91';c.stroke();
+    c.restore();return;
+  }
   if(slots)for(const slot of preview.slots){const q=project(slot.x,slot.y);c.beginPath();c.ellipse(q.x,q.y,4,2.2,0,0,Math.PI*2);c.fillStyle=slot.blocked?'#ee8a79':'#b6ddc3';c.fill();if(slot.blocked){c.moveTo(q.x-4,q.y-4);c.lineTo(q.x+4,q.y+4);c.moveTo(q.x+4,q.y-4);c.lineTo(q.x-4,q.y+4);c.stroke();}}
-  const front=-(preview.depth/2+.35),half=Math.max(.3,preview.width/2),a=p(-half,front),b=p(half,front),middle=p(0,front),arrow=p(0,front-1.1);
+  const front=-((preview.frontDepth??preview.depth/2)+.35),half=Math.max(.3,preview.width/2),a=p(-half,front),b=p(half,front),middle=p(0,front),arrow=p(0,front-1.1);
   c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.moveTo(middle.x,middle.y);c.lineTo(arrow.x,arrow.y);c.stroke();
   const angle=Math.atan2(arrow.y-middle.y,arrow.x-middle.x);c.beginPath();c.moveTo(arrow.x,arrow.y);c.lineTo(arrow.x-Math.cos(angle-.5)*10,arrow.y-Math.sin(angle-.5)*10);c.moveTo(arrow.x,arrow.y);c.lineTo(arrow.x-Math.cos(angle+.5)*10,arrow.y-Math.sin(angle+.5)*10);c.stroke();
   if(handles){for(const q of [p(-half,0),p(half,0)]){c.fillStyle='#12292b';c.fillRect(q.x-6,q.y-6,12,12);c.strokeRect(q.x-6,q.y-6,12,12);}c.beginPath();c.arc(arrow.x,arrow.y,8,0,Math.PI*2);c.stroke();}

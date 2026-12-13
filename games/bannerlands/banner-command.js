@@ -1,6 +1,5 @@
 // Thin client. The match owner validates all edits and resolves all orders.
 import {BANNER_MARKS,BANNER_DYES,VETERANCY,moraleName,integrityName} from './companies.js';
-import {formationSettings} from './formation-placement.js';
 import {DRILLS} from './company-geometry.js';
 
 const $=id=>document.getElementById(id);
@@ -11,7 +10,7 @@ const dye=(id,team)=>DYES[id]||team.color;
 const OPTIONS=(values,current)=>Object.entries(values).map(([key,value])=>
   `<option value="${esc(key)}" ${String(current)===key?'selected':''}>${esc(value)}</option>`).join('');
 const SELECT=(label,key,values,current)=>`<label>${label}<select name="${key}">${OPTIONS(values,current)}</select></label>`;
-const ACTIONS={hold:['Hold','shield','Hold here and face the nearest threat'],advance:['Advance','flag','Pick a destination and march in formation'],charge:['Charge','horse','Break ranks and engage the nearest threat'],regroup:['Regroup','crown','Disengage and reform at your rally or a friendly castle']};
+const ACTIONS={hold:['Hold','shield','Hold here and face the nearest threat'],advance:['Advance','flag','March forward and engage enemies in a 60° arc'],charge:['Charge','horse','Break ranks and engage the nearest threat'],regroup:['Retreat','crown','Disengage and reform at your rally or a friendly castle']};
 
 function longPress(button,press,click){
   let timer=0,triggered=false;
@@ -110,15 +109,18 @@ export function installBannerCommands({getGame,ui,view,selected,toast,tone,focus
   }
   function doOrder(key,options={}){
     if(!selected().length)return;
-    if(key==='advance'){
-      // Saved company tactics still take precedence in the simulation.
-      if(!options.tactics&&ui.flickShape){
-        const layout=formationSettings(selected().filter(u=>!u.companyId).length,ui.flickShape);
-        options={tactics:{drill:layout.preset,files:layout.columns<=64?layout.columns:0,depth:layout.ranks}};
-      }
-      aim(key,options);return;
+    const troops=selected();
+    if(key==='advance'&&!options.tactics&&ui.flickShape){
+      options={tactics:{drill:ui.flickShape.preset}};
     }
-    reset();expand(false);send(key,options);updateHud();canvas.focus();
+    reset();expand(false);
+    // An existing front should stop where it is, without selecting a new drill.
+    if(key==='hold'&&!options.tactics&&troops.every(u=>u.order?.placementId||u.order?.advanceId)){
+      const result=getGame().hold(chosen());
+      if(result?.ok===false)toast(result.message,true);
+      else{tone(260,'hold');if(!getGame().remote)toast('Holding position');}
+    }else send(key,options);
+    updateHud();canvas.focus();
   }
   function place(p,enemy){
     const key=ui.bannerTarget;
@@ -191,7 +193,7 @@ export function installBannerCommands({getGame,ui,view,selected,toast,tone,focus
       $('fieldTypes').title=moraleName(c.morale)+' · '+integrityName(c.integrity)+' · '+VETERANCY[c.grade||0];
     }
     for(const [key,button] of Object.entries(quick)){
-      const on=troops.length>0&&troops.every(u=>u.order?.bannerOrder===key);
+      const on=troops.length>0&&troops.every(u=>u.order?.bannerOrder===key||u.order?.mode===key);
       button.setAttribute('aria-pressed',String(on||ui.bannerTarget===key));
     }
     if(panel.hidden)return;
@@ -266,7 +268,7 @@ export function installBannerCommands({getGame,ui,view,selected,toast,tone,focus
       </details>
       <footer>
         ${c&&!key?'<button id="companyDisband" type="button">Disband</button>':''}
-        ${key&&key!=='advance'?'<button id="companyPoint" type="button">Choose point</button>':''}
+        ${key?'<button id="companyPoint" type="button">Choose point</button>':''}
         <button class="primary" type="submit">${key?ACTIONS[key][0]:create?'Create company':'Save changes'}</button>
       </footer>
     </form>`;
@@ -328,7 +330,7 @@ export function installBannerCommands({getGame,ui,view,selected,toast,tone,focus
       else{updateHud();expand(true);}
     };
     formEl.onsubmit=e=>{e.preventDefault();submit();};
-    if(key&&key!=='advance')$('companyPoint').onclick=()=>submit(true);
+    if(key)$('companyPoint').onclick=()=>submit(true);
     dialog.showModal();
   }
   function chooseForRally(c){
@@ -405,5 +407,5 @@ export function installBannerCommands({getGame,ui,view,selected,toast,tone,focus
   }
   const hit=p=>spots.find(s=>Math.abs(s.x-p.x)<18&&Math.abs(s.y-p.y)<16);
   const tap=(p,add)=>{const spot=hit(p);if(!spot)return false;choose(spot.id,add);return true;};
-  return {sync,draw,hit,tap,place,key};
+  return {sync,draw,hit,tap,place,key,close:()=>expand(false)};
 }

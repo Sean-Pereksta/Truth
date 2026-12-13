@@ -1,12 +1,10 @@
 CROSSBOWS AND FORMATION ADVANCE
 
-W — ADVANCE IN FORMATION
-Select soldiers, choose a formation, then press W or tap Advance. Click or
-tap a point on the battlefield to set the destination and facing. The ranks
-retain their slots and strike enemies in reach. The formation halts at the
-destination or when the front melee rank reaches an enemy, and holds there
-until your next order. Use a broad Line to bring more spear points into contact.
-At narrow crossings, the formation narrows to pass, then restores its ranks.
+ADVANCE IN FORMATION
+Tap Form, pick a shape and tap the direction to face. Advance seeks a force inside the
+60-degree sector ahead, turns more slowly on a sharp bend and keeps marching
+when the way is clear. The front rank engages on contact. Hold stops the
+advance. W lets you choose a specific destination instead. At narrow crossings, the formation narrows and restores its ranks.
 
 A — BREAK AND CHARGE
 Press A or click Break & charge to release the ranks. Each selected soldier
@@ -23,23 +21,32 @@ troops can turn toward travel. Right-drag sets a destination and explicit
 facing for an orderly march; backing away with weapons forward is slower.
 Right-clicking a visible enemy building still focuses attacks on that building.
 
-CROSSBOW CLASSES
-Class                Range  Base impact  Cavalry multiplier  Reload mechanism
-Gilded Crossbows      5.5        34             1.65          Belt pull
-Tollhouse Crossbows   5.8        40             1.75          Foot-stirrup lever
-Sharpshooters         7.5        54             1.80          Windlass crank
+BOWS AND CROSSBOWS
+Regiment              Range  Base hit  Cavalry multiplier  Recovery
+Archers               4.65       16           1.0          1.4 s
+Gilded Crossbows      3.85       60           1.8          3.0 s
+Tollhouse Crossbows   3.95       72           2.0          3.6 s
+Sharpshooters         7.50      100           2.0          5.0 s
+Vale Sentinels        3.80       64           1.9          3.2 s
 
-Range is measured in map cells, before terrain bonuses. Weapon upgrades,
-house effects, target defenses and cover still affect final damage. Gilded
-Bolts retains its bonus against houses with armor upgrades. Tollhouse crews
-retain their faster reload after setting position. Direct bolts obey line of
-sight and inflict their damage on impact.
+Ranges use map cells before terrain, hold and wall bonuses. Vale Sentinels
+gain another cell while holding. Tully Sharpshooters specialize in distance.
 
-REAL STATIONARY RELOADS
-After firing, a crossbowman remains stationary through a mechanical sequence
-of lowering the weapon, drawing the string, placing a bolt and raising it.
-The three classes use different moving reload mechanisms and timing.
-A movement command interrupts the reload immediately. No reload progress is
-earned while walking. After arrival, or on the next attack command when
-stationary, the crossbowman restarts the full reload before firing again.
-Protect the crews with a spear line while they prepare the next volley.
+Archers fire over friendly troops and synchronize their volleys while
+stationary in formation. Moving reduces accuracy. Keep crossbows in open
+lanes or on walls. Allied troops in the line of fire reduce their accuracy.
+Arrows bypass 10% of armor upgrades and crossbow bolts bypass 55%.
+Gilded Crossbows retain a separate bonus against houses with armor upgrades.
+
+Crossbows have to stop to aim and reload. Moving costs the current reload
+stage, but completed stages carry over. Damage and a small push happen on
+impact. Simultaneous hits cannot stack pushes. Shields, heavy troops and
+settled ranks resist the push. Dragons take 10% extra crossbow damage and
+are immune to the push. Their base health is 4,590.
+
+SHIELD WALL
+Face the charge, leave time to raise shields, and maintain shoulder contact.
+A settled guard absorbs 55% of frontal charge damage. Adjacent aligned
+shields absorb 75%. A braced Shield Wall absorbs 90%, stops the rider and
+leaves the rider briefly vulnerable. Gaps, flanks and rear attacks bypass
+this protection. Long pikes can intercept cavalry before body contact.
