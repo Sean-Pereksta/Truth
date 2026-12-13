@@ -268,9 +268,11 @@ int main(int argc,char** argv){
     using namespace drake;
     if(argc!=3)return 2;
     int page=stoi(argv[2]);
-    const bool hd=page>=0;
-    const double pixels=hd?2.46:1.405;
-    string key=hd?"dragon-detail-"+to_string(page):"dragon";
+    const bool hd=page>=0, mobile=page==-2;
+    // Keep every pose and jaw position. Rerasterize the rig directly at
+    // the smaller scale so the all-direction sheet fits a 2048 texture.
+    const double pixels = hd ? 2.46 : (mobile ? 0.69 : 1.405);
+    string key=hd?"dragon-detail-"+to_string(page):mobile?"dragon-flight":"dragon";
     const string out=argv[1];
     for(auto &p:paint)p.z=-999;
     vector<Frame> poses;
@@ -296,7 +298,7 @@ int main(int argc,char** argv){
     vector<Frame*> cells;
     for(auto& f:poses)cells.push_back(&f);
     stable_sort(cells.begin(),cells.end(),[](auto a,auto b){return a->h>b->h;});
-    int x=1,y=1,line=0,width=4096;
+    int x=1,y=1,line=0,width=mobile?2048:4096;
     for(auto f:cells){
         if(x+f->w+1>width){x=1;y+=line+2;line=0;}
         f->x=x;f->y=y;
@@ -304,7 +306,7 @@ int main(int argc,char** argv){
     }
     int height=y+line+1;
     cerr<<"Packed "<<poses.size()<<" frames at "<<width<<" x "<<height<<endl;
-    if(height>4096)throw runtime_error("Dragon sheet exceeds mobile texture limit.");
+    if(height>width)throw runtime_error("Dragon sheet exceeds mobile texture limit.");
     vector<uint8_t> image(width*height*4);
     ofstream data(out+"/"+key+".cells");
     data<<fixed<<setprecision(2);

@@ -7,6 +7,7 @@ import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,update
 import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew,drawEngineLivery} from './siege-art.js';
 import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonLift,dragonWing,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
+import {flightFrames} from './dragon-flight.js';
 import {DirectionalPalette} from './directional-palette.js';
 import {drawDragonBreath,createScorchBed,createGroundFlameFrame,drawPackedFlame} from './dragon-flame.js';
 import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
@@ -181,11 +182,59 @@ export class Renderer{
       const poses=atlasPoses(d.kit,id.startsWith('hero-'));
       this.directionalRows.set(id,{...d,columns:new Map(poses.map((pose,i)=>[pose,i]))});
     }
+    this.dragonPages?.clear();
+    this.dragonQuality=null;
+    this.selectDragonQuality('auto');
     // Decode the companies in this battle first. Reinforcements request their
     // own painting on first appearance, so unused houses cost no image memory.
     const initial=new Set((game?.units||[]).filter(u=>!levyKit(u)).map(u=>this.directionalRow(u.type,game.teams[u.team]?.sigil)));
-    if(game?.teams?.some(team=>team.sigil==='dragon'))initial.add(this.directionalRow('dragon'));
+    // The menu's placeholder match includes House Targaryen. Only prewarm
+    // the packed sheet for deployed dragons or actual incubators.
+    if(game?.buildings?.some(b=>b.type==='dragonspire'))initial.add(this.directionalRow('dragon'));
     await Promise.all([this.levies.prime(game?.units,game?.teams),...[...initial].filter(Boolean).map(row=>this.loadDirectionalRow(row))]);
+  }
+  selectDragonQuality(quality){
+    const current=this.directionalRow('dragon');
+    if(!current||quality===this.dragonQuality)return;
+    this.dragonQuality=quality;
+    // Zoom and automatic FPS changes must never start new dragon decodes.
+    // All 480 poses live in one <=2048 texture on Auto, Mobile and Performance.
+    const base=directionalSheets.dragon;
+    const full=quality==='balanced'||quality==='high'||quality==='ultra';
+    if(quality!=='ultra'){
+      this.dragonPages?.clear();
+      this.dragonCloseup=null;
+    }
+    const packed=full?base.packed:flightFrames;
+    if(current.packed===packed)return;
+    const row={...base,columns:current.columns,packed,worldScale:packed.scale,
+      ay:base.ay*base.worldScale/packed.scale,src:full?base.src:'assets/dragon/dragon-flight.webp'};
+    if(!current.loading&&!current.img){
+      this.directionalRows.set('dragon',row);
+      return;
+    }
+    // A setting change keeps the current sprite and hit mask until the new
+    // coordinates and their matching image can be swapped in together.
+    this.loadDirectionalRow(row).then(()=>{
+      if(this.dragonQuality===quality&&this.directionalRow('dragon')===current)this.directionalRows.set('dragon',row);
+    }).catch(()=>{ /* Leave the usable sheet in place on a failed upgrade. */ });
+  }
+  dragonCloseupPage(page){
+    // Explicit Ultra can request a sharp close-up. Do not stream 4K sheets
+    // while turning, or evict a bank another dragon was using a moment ago.
+    if(this.dragonQuality!=='ultra'||this.lowDetail||this.directionalDisplayScale<2)return null;
+    const ready=this.dragonPages?.get(page);
+    if(ready){ready.last=this.frame;return ready;}
+    let request=this.dragonCloseup;
+    if(!request||request.page!==page||this.frame-request.last>1){
+      request=this.dragonCloseup={page,since:this.frame,last:this.frame};
+    }
+    request.last=this.frame;
+    if(this.frame-request.since>=30&&this.frame>=(this.nextDragonPage??0)){
+      this.nextDragonPage=this.frame+180;
+      this.loadDragonPage(page);
+    }
+    return null;
   }
   directionalRow(type,sigil){
     return this.directionalRows?.get(type+'-'+sigil)||this.directionalRows?.get(type);
@@ -219,19 +268,15 @@ export class Renderer{
     if(row.packed){
       const step=motion?.action??2*this.directionalFacing(u,g,direction,windup);
       const key=this.dragonCell(row,step,pose,u,g);
-      // The compact sheet is always usable while a closer view decodes.
       const page=((step+2)&15)>>2;
-      const detail=this.directionalDisplayScale>1.45&&!this.lowDetail;
-      const entry=detail&&this.dragonPages?.get(page);
-      if(detail&&!entry)this.loadDragonPage(page);
-      if(entry)entry.last=this.frame;
+      const entry=this.dragonCloseupPage(page);
       const high=entry?.image&&row.details[page];
       const bank=high||row.packed,s=bank.scale;
       const index=high?((step+2)&3)*row.columns.size+key%row.columns.size:key;
       const [sx,sy,w,h,ax,ay,jaw]=bank.cells[index];
       const air=dragonLift(u,g),age=dragonBreathAge(u,g);
       const breathing=u.hp>0&&age>=0&&age<DRAGON_BREATH_SECONDS;
-      const fire=()=>drawDragonBreath(c,p,u.attackVisual,Math.round(step/2)%8,age,this.lowDetail,this.dragonFlame,air,jaw);
+      const fire=()=>drawDragonBreath(c,p,u.attackVisual,Math.round(step/2)%8,age,this.compactFire||this.lowDetail,this.dragonFlame,air,jaw);
       if(breathing&&step>8)fire();
       c.drawImage(high?entry.image:row.img,sx,sy,w,h,p.x-ax*s,p.y-ay*s-air,w*s,h*s);
       if(breathing&&step<=8)fire();
@@ -1883,7 +1928,10 @@ export class Renderer{
       visible++;
       const age=clamp(1-z.life/(z.maxLife||4),0,1),fade=Math.min(1,z.life/.7);
       const heat=.38+.62*(1-age),grow=Math.min(1,.34+age*10);
-      const count=zoom<.3?3:this.lowDetail?5:10;
+      // Keep every visible scorch bed. As fires accumulate, reduce the
+      // number of overlapping tongues without skipping whole impact sites.
+      const light=this.compactFire||this.lowDetail;
+      const count=visible>4?(light?2:3):zoom<.3?3:light?5:10;
       const seed=Math.round(z.x*59)+Math.round(z.y*71)*31,spin=hash(seed)*TAU;
       c.save();c.globalAlpha*=fade;
       this.scorchBed??=createScorchBed();
@@ -1912,7 +1960,7 @@ export class Renderer{
   drawBurningVictim(c,g,entity,x,y,building){
     const remaining=(entity.dragonBurnUntil??g.dragonBurns?.get(entity.id)?.until??0)-g.time;
     if(remaining<=0)return;
-    const low=this.lowDetail,cells=this.burningCells??=new Set();
+    const low=this.compactFire||this.lowDetail,cells=this.burningCells??=new Set();
     const size=low?1.05:.48,key=Math.floor(entity.x/size)*65536+Math.floor(entity.y/size);
     if(cells.size>=(low?18:48)||cells.has(key))return;
     cells.add(key);
@@ -2054,12 +2102,14 @@ export class Renderer{
   draw(g,v,ui={}){
     if(!this.terrainReady)return;
     this.directionalDisplayScale=v.zoom*(v.dpr||1);
+    this.selectDragonQuality(ui.quality||'auto');
     const scene=this.fogScene(g);
     this.sky=worldClimate(g);
     const level=this.qualityLevel=ui.qualityLevel??({performance:0,mobile:1,balanced:2,high:3,ultra:4}[ui.quality]??(ui.lowDetail?0:2));
     const lowDetail=level===0||level===1&&v.zoom<1||level===2&&v.zoom<.75;
     const layerScenery=!lowDetail&&v.zoom>=(level>=3?.55:.75);
     this.lowDetail=lowDetail;
+    this.compactFire=lowDetail||level<=1;
     this.burningCells?.clear();
     this.collectBurns=true;
     (this.burnQueue??=[]).length=0;

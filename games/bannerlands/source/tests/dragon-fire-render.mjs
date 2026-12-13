@@ -107,31 +107,73 @@ console.log('PASS One draw per visible burning unit within the crowd cap, with f
 const {directionalSheets}=await import('../../directional-sheets.js');
 const {atlasPoses,dragonLift}=await import('../../directional-art.js');
 const definition=directionalSheets.dragon;
-const base=await raster.loadImage(fileURLToPath(new URL('../../'+definition.src,import.meta.url)));
 const poses=atlasPoses('dragon');
-const row={...definition,img:base,columns:new Map(poses.map((pose,i)=>[pose,i]))};
-renderer.directionalRows=new Map([['dragon',row]]);
-renderer.directionalFacings=new WeakMap();
-renderer.motion={states:new WeakMap()};
-renderer.directionalDisplayScale=1;renderer.lowDetail=false;
-const dragon={type:'dragon',id:32,x:10,y:10,hp:500,facingX:1,facingY:-1};
-const foot={x:275,y:257},clock={time:3};
-const hashes=new Set();
-for(let step=0;step<16;step++){
-  const motion={action:step};
-  renderer.motion.states.set(dragon,motion);
-  clear();
-  renderer.drawDirectional(c,dragon,clock,'dragon','#ff0000',foot,{x:1,y:-1},true,0,0,0,0,motion);
-  hashes.add(digest());
-  const rgba=pixels(),wing={x:0,y:0};
-  for(let y=2;y<410&&!wing.x;y+=2)for(let x=2;x<555;x+=2){
-    if(rgba[(y*560+x)*4+3]===255&&Math.abs(x-foot.x)>25&&
-       renderer.dragonContainsScreenPoint(dragon,clock,foot,{x,y},1))Object.assign(wing,{x,y});
-    if(wing.x)break;
+const columns=new Map(poses.map((pose,i)=>[pose,i]));
+const detailRequests=[];
+renderer.loadDragonPage=page=>detailRequests.push(page);
+for(const quality of ['high','auto']){
+  renderer.directionalRows=new Map([['dragon',{...definition,columns}]]);
+  renderer.selectDragonQuality(quality);
+  const row=renderer.directionalRow('dragon');
+  row.img=await raster.loadImage(fileURLToPath(new URL('../../'+row.src,import.meta.url)));
+  const bank=row.packed;
+  assert.equal(row.img.width,bank.width);
+  assert.equal(row.img.height,bank.height);
+  assert.equal(bank.cells.length,480);
+  if(quality==='auto'){
+    assert.ok(bank.width<=2048&&bank.height<=2048);
+    for(const [index,[x,y,w,h,ax,ay,jaw]] of bank.cells.entries()){
+      assert.ok(x>0&&y>0&&w>0&&h>0&&x+w<bank.width&&y+h<bank.height);
+      assert.deepEqual(jaw,definition.packed.cells[index][6]);
+      assert.ok(ax+jaw[0]/bank.scale>=0&&ax+jaw[0]/bank.scale<=w);
+      assert.ok(ay+jaw[1]/bank.scale>=0&&ay+jaw[1]/bank.scale<=h);
+    }
   }
-  assert.ok(wing.x,'Wing is clickable at heading '+step);
-  assert.equal(renderer.dragonContainsScreenPoint(dragon,clock,foot,{x:5,y:5},1),false);
-  assert.ok(dragonLift(dragon,clock)>0);
+  renderer.directionalFacings=new WeakMap();
+  renderer.motion={states:new WeakMap()};
+  renderer.directionalDisplayScale=3;renderer.lowDetail=false;
+  const dragon={type:'dragon',id:32,x:10,y:10,hp:500,facingX:1,facingY:-1};
+  const foot={x:275,y:257},clock={time:3};
+  const hashes=new Set();
+  for(let step=0;step<16;step++){
+    const motion={action:step};
+    renderer.motion.states.set(dragon,motion);
+    clear();
+    renderer.drawDirectional(c,dragon,clock,'dragon','#ff0000',foot,{x:1,y:-1},true,0,0,0,0,motion);
+    hashes.add(digest());
+    const rgba=pixels(),wing={x:0,y:0};
+    for(let y=2;y<410&&!wing.x;y+=2)for(let x=2;x<555;x+=2){
+      if(rgba[(y*560+x)*4+3]===255&&Math.abs(x-foot.x)>25&&
+         renderer.dragonContainsScreenPoint(dragon,clock,foot,{x,y},1))Object.assign(wing,{x,y});
+      if(wing.x)break;
+    }
+    assert.ok(wing.x,'Wing is clickable at heading '+step);
+    assert.equal(renderer.dragonContainsScreenPoint(dragon,clock,foot,{x:5,y:5},1),false);
+    assert.ok(dragonLift(dragon,clock)>0);
+  }
+  assert.equal(hashes.size,16);
+  console.log('PASS '+quality+' dragon has 16 distinct headings with clickable airborne wings.');
 }
-assert.equal(hashes.size,16);
-console.log('PASS All 16 rendered dragon directions are distinct and have airborne selection masks.');
+const compact=renderer.directionalRow('dragon');
+for(const quality of ['mobile','performance','auto']){
+  renderer.selectDragonQuality(quality);
+  assert.equal(renderer.directionalRow('dragon'),compact);
+  for(let i=0;i<240;i++){renderer.frame++;renderer.dragonCloseupPage(i%4);}
+}
+assert.deepEqual(detailRequests,[]);
+renderer.dragonQuality='ultra';
+for(let i=0;i<160;i++){renderer.frame++;renderer.dragonCloseupPage(i%4);}
+assert.deepEqual(detailRequests,[]);
+for(let i=0;i<45;i++){renderer.frame++;renderer.dragonCloseupPage(2);}
+assert.deepEqual(detailRequests,[2]);
+console.log('PASS Rapid turns and automatic quality shifts never fetch close-ups. Ultra waits for a steady heading.');
+
+renderer.compactFire=true;
+let clusters=0,beds=0;
+renderer.drawFireCluster=()=>clusters++;
+const countBeds={save(){},restore(){},globalAlpha:1,drawImage(){beds++;}};
+const zones=Array.from({length:24},()=>game.fireZones[0]);
+renderer.fireZones(countBeds,{...game,fireZones:zones},bounds,1.6);
+assert.equal(beds,24);
+assert.equal(clusters,60);
+console.log('PASS Mobile fire keeps all 24 impact sites with at most 60 ground flame draws.');

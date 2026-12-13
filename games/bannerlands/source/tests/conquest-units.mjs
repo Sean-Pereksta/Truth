@@ -329,6 +329,30 @@ test('Dragon breath hits its target, cone and splash rim; surviving enemies cont
   assert.equal(cone.hp,finalHP);assert.equal(friend.hp,hp);
 });
 
+test('Dragonfire alerts nearby expanders without repeating an army range scan for every burning soldier',()=>{
+  const g=fixture('dragon'),dragon=g.addUnit(0,'dragon',30,30);
+  const front=Array.from({length:64},(_,i)=>g.addUnit(1,'infantry',34.65+i%8*.1,29.65+Math.floor(i/8)*.1));
+  const rear=Array.from({length:400},(_,i)=>g.addUnit(1,'infantry',70+i%20*.5,30+Math.floor(i/20)*.5));
+  const shooter=g.addUnit(1,'sharpshooter',44,30),foot=g.addUnit(1,'infantry',44,30);
+  const force=[...front,...rear,shooter,foot];
+  assert.ok(g.expand(force.map(u=>u.id)).ok);
+  const orders=force.map(u=>u.order),range=g.aggroRange.bind(g);
+  let queries=0;
+  g.aggroRange=u=>{queries++;return range(u);};
+  dragon.attackVisual={at:0};g.hash.rebuild(g.units);g.breatheFire(dragon,front[36],10);
+  assert.equal(g.dragonBurns.size,front.length);
+  assert.ok(front.every(u=>u.order.defending));
+  assert.ok(!shooter.order.defending&&!foot.order.defending,'The initial hit rallies around the visible attacker.');
+  assert.ok(queries<=2*force.length,'The entire cone should share one scan.');
+  queries=0;g.time+=1/30;g.updateHouseEffects(1/30);
+  assert.ok(queries<=2*force.length,'All lingering fire should share one scan per tick.');
+  assert.ok(shooter.order.defending&&!foot.order.defending,'Local burns use each responder’s own range around the victim.');
+  assert.ok(rear.every(u=>!u.order.defending));
+  rear[0].x=41;g.hash.rebuild(g.units);g.time+=1/30;g.updateHouseEffects(1/30);
+  assert.ok(rear[0].order.defending,'A new arrival must be eligible on the next tick.');
+  assert.ok(force.every((u,i)=>u.order===orders[i]));
+});
+
 test('Dragonfire scatters both flanks, interrupts a charge and leaves held slots intact',()=>{
   const g=fixture('dragon'),dragon=g.addUnit(0,'dragon',30,30);
   const left=g.addUnit(1,'infantry',34,29.4),right=g.addUnit(1,'infantry',34,30.6);

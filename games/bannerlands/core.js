@@ -930,15 +930,34 @@ export class Game {
       }
     }
   }
-  interruptExpansion(target,source={}){
+  interruptExpansion(target,source={},responses=null){
     if(target.order?.mode!=='expand')return;
     const attacker=this.byId.get(source.sourceId??source.id),origin=attacker?.hp>0&&this.isVisibleTo(target.team,attacker)?attacker:Number.isFinite(source.originX)&&Number.isFinite(source.originY)?{x:source.originX,y:source.originY}:target;
+    // Keep every frontier assignment. A hit recruits local expanders only.
     let engaged=false;
-    for(const u of this.units){
-      if(u.hp<=0||u.team!==target.team||u.order?.mode!=='expand'||ds(u,origin)>this.aggroRange(u)**2)continue;
-      // Preserve each frontier assignment. A hit recruits local expanders only,
-      // never everyone who happened to receive the same expansion command.
-      if(!u.order.defending){u.order.defending=true;u.aggroAnchor={x:u.x,y:u.y};u.seek=0;engaged=true;}
+    const respond=u=>{
+      if(u.hp<=0||u.team!==target.team||u.order?.mode!=='expand'||u.order.defending||ds(u,origin)>this.aggroRange(u)**2)return;
+      u.order.defending=true;u.aggroAnchor={x:u.x,y:u.y};u.seek=0;engaged=true;
+    };
+    if(!responses){
+      for(const u of this.units)respond(u);
+    }else{
+      // Breath and lingering flames can hit entire ranks. Troops don't move
+      // during a damage pass. Record possible responders once per house and
+      // recheck their live status in hit order (a hero may die between hits).
+      let candidates=responses.get(target.team);
+      if(!candidates){
+        candidates=[];
+        for(const u of this.units){
+          if(u.team!==target.team||u.hp<=0||u.order?.mode!=='expand'||u.order.defending)continue;
+          candidates.push({u,x:u.x,y:u.y,range2:this.aggroRange(u)**2});
+        }
+        responses.set(target.team,candidates);
+      }
+      const {x,y}=origin;
+      for(const c of candidates){
+        if((c.x-x)**2+(c.y-y)**2<=c.range2)respond(c.u);
+      }
     }
     if(engaged)this.event('Nearby expanding troops defend the attack, then resume claiming land.',target.team);
   }
@@ -1212,6 +1231,7 @@ export class Game {
     breath.faceX=breath.dx=u.facingX=dx;breath.faceY=breath.dy=u.facingY=dy;breath.distance=length;
     const team=u.team,source={team,type:u.type,sourceId:u.id,impactKind:'fire'};
     const weaponScale=this.upgradeMultiplier('weapons',this.teams[team].upgrades.weapons);
+    const responses=new Map();
     const scorch=(foe,damage)=>{
       if(foe.hp<=0||!this.hostile(team,foe.team))return;
       const previous=this.dragonBurns?.get(foe.id);
@@ -1220,7 +1240,7 @@ export class Game {
       // A full hit exceeds many soldiers' entire health bar. Split that same
       // hit across the flash and a short surge of heat so the ranks can break.
       const heat=scatter?{source,at:this.time,damage:0,paid:0}:null;
-      this.damage(foe,damage*(BUILD_DEFS[foe.type]?1.65:1),source,heat);
+      this.damage(foe,damage*(BUILD_DEFS[foe.type]?1.65:1),source,heat,responses);
       if(foe.hp<=0||foe.type==='standard')return;
       this.dragonBurns??=new Map();
       const burn=old||{},dps=d.burnDps*weaponScale;
@@ -1286,7 +1306,9 @@ export class Game {
       if(u.hp<=0||burn.until<=this.time){this.dragonBurns.delete(id);continue;}
       if((burning.get(id)?.dps||0)<burn.dps)burning.set(id,{u,dps:burn.dps,team:burn.team});
     }
-    for(const {u,dps,team}of burning.values())this.damage(u,dps*dt*heroBurnMultiplier(this,team,u),{team});this.fireZones=this.fireZones.filter(z=>z.life>0);
+    const responses=new Map();
+    for(const {u,dps,team}of burning.values())this.damage(u,dps*dt*heroBurnMultiplier(this,team,u),{team},null,responses);
+    this.fireZones=this.fireZones.filter(z=>z.life>0);
   }
   houseProjectileImpact(p){
     if(p.type==='rock'&&this.teams[p.team]?.sigil==='dragon'){const special=p.sourceType==='dragonfire_acolyte';this.addFireZone(p.team,p.tx,p.ty,special?1.2:.95,special?4:3,special?8*(p.weaponScale||1):6);}
@@ -1331,14 +1353,14 @@ export class Game {
     const extra=this.upgradeMultiplier('armor',this.teams[target.team].upgrades.armor)-1;
     return forged*(1+extra)/(1+extra*(1-pierce));
   }
-  damage(target,amount,source,heat=null){
+  damage(target,amount,source,heat=null,responses=null){
     if(target.hp<=0||!Number.isFinite(amount)||amount<=0)return;source=source||{team:-1};if(this.allied(source.team,target.team)||source.team>=0&&!this.teams[source.team]?.alive)return;if(target.type==='standard'){BattleStandards.damageStandard(this,target,amount,source);return;}if(target.screenUntil>this.time&&source.projectileType)amount*=.56;
     if(target.escortedUntil>this.time)amount*=.74;
     if(target.chargeBlockedUntil>this.time&&source.impactKind==='weapon'&&!source.secondary)amount*=1.18;
     if(source.type==='ram'&&BUILD_DEFS[target.type])amount*=({gatehouse:15,great_gatehouse:15,drawbridge:15})[target.type]||6;
     if(target.onWall||target.type==='keep')amount*=Forts.rangedCover(this,target,source);
     if(target.defenseLevel>1&&(source.projectileType==='rock'||source.type==='ram'||source.impactKind==='siege'))amount*=1-.05*(target.defenseLevel-1);
-    amount=this.specialistDamage(target,amount,source)*Companies.damageFactor(this,target,source);amount*=heroDamageTakenMultiplier(this,target,source);if(!source.projectileType&&(source.impactKind==='brace'||source.impactKind==='weapon'&&!source.secondary)){const striker=this.sourceUnit(source);if(striker)amount*=heroWeaponMultiplier(this,striker,target,{brace:source.impactKind==='brace'&&source.bracedContact===true});}const facingFactor=this.facingDamageMultiplier(target,source),shieldFactor=shieldFacingMultiplier(target,source,this.unitDefinition(target)?.shieldType||null);amount*=facingFactor*shieldFactor;if(UNIT_DEFS[target.type])amount*=this.combatTerrain.coverMultiplier(target,source.projectileType)*this.armorFactor(target,source);amount*=target.bearUntil>this.time?.7:1;amount*=1-this.specialistGuard(target,source);if(this.hostile(source.team,target.team)&&target.order?.mode==='expand')this.interruptExpansion(target,source);
+    amount=this.specialistDamage(target,amount,source)*Companies.damageFactor(this,target,source);amount*=heroDamageTakenMultiplier(this,target,source);if(!source.projectileType&&(source.impactKind==='brace'||source.impactKind==='weapon'&&!source.secondary)){const striker=this.sourceUnit(source);if(striker)amount*=heroWeaponMultiplier(this,striker,target,{brace:source.impactKind==='brace'&&source.bracedContact===true});}const facingFactor=this.facingDamageMultiplier(target,source),shieldFactor=shieldFacingMultiplier(target,source,this.unitDefinition(target)?.shieldType||null);amount*=facingFactor*shieldFactor;if(UNIT_DEFS[target.type])amount*=this.combatTerrain.coverMultiplier(target,source.projectileType)*this.armorFactor(target,source);amount*=target.bearUntil>this.time?.7:1;amount*=1-this.specialistGuard(target,source);if(this.hostile(source.team,target.team)&&target.order?.mode==='expand')this.interruptExpansion(target,source,responses);
     // Determine cover and formation protection once at the initial impact.
     // A later heat tick cannot trigger another guard reaction or roll for cover.
     if(heat){
