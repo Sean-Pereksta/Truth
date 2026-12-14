@@ -23,6 +23,9 @@ export function createBattleHud({navigate,onOpen=()=>{},onClose=()=>{}}){
   }
  }
  function close(restoreFocus=false){
+  // Every battlefield press dismisses drawers. An already closed panel
+  // must not rewrite every tab before the next drag event reads layout.
+  if(pane===null)return;
   const previous=pane;pane=null;sync();onClose();
   if(restoreFocus){const key=['realm','settings'].includes(previous)?'council':previous;document.querySelector(`[data-drawer="${key}"]`)?.focus({preventScroll:true});}
  }
@@ -42,8 +45,11 @@ export function createBattleHud({navigate,onOpen=()=>{},onClose=()=>{}}){
  });
  sync();
  return {open,close,get isOpen(){return pane!==null;},get touchSelect(){return touchSelect;},syncSelection(kind,count){
-  document.body.dataset.hasSelection=String(count>0);document.body.dataset.selectionKind=kind;
-  $('selectionCommands').textContent=kind==='building'?'Rally / upgrade (O)':'Commands (O)';
-  $('selectionCommands').setAttribute('aria-expanded',String(pane==='orders'));
+  const state=document.body.dataset,has=String(count>0);
+  if(state.hasSelection!==has)state.hasSelection=has;
+  if(state.selectionKind!==kind)state.selectionKind=kind;
+  const button=$('selectionCommands'),label=kind==='building'?'Rally / upgrade (O)':'Commands (O)',expanded=String(pane==='orders');
+  if(button.textContent!==label)button.textContent=label;
+  if(button.getAttribute('aria-expanded')!==expanded)button.setAttribute('aria-expanded',expanded);
  }};
 }

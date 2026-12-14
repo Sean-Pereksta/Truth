@@ -54,6 +54,20 @@ test('Selection state distinguishes rally controls and disappears when nothing i
  f.hud.close();f.hud.syncSelection('army',0);assert.equal(f.body.dataset.hasSelection,'false');assert.equal(f.element('selectionCommands').getAttribute('aria-expanded'),'false');
 });
 
+test('Repeated taps on the field leave closed drawers and unchanged selection labels alone',()=>{
+  const f=fixture(),panel=f.element('commandPanel'),button=f.element('selectionCommands');
+  let queries=0,writes=0;
+  panel.querySelectorAll=()=>{queries++;return f.panes;};
+  const set=button.setAttribute.bind(button);
+  button.setAttribute=(key,value)=>{writes++;set(key,value);};
+  f.hud.syncSelection('army',1);writes=0;
+  for(let i=1;i<=100;i++){f.hud.close();f.hud.syncSelection('army',i);}
+  assert.equal(queries,0);assert.equal(writes,0);assert.equal(f.closed,0);
+  f.hud.open('orders');f.hud.syncSelection('army',10);
+  assert.equal(button.getAttribute('aria-expanded'),'true');
+  f.hud.close();assert.equal(f.closed,1);
+});
+
 test('Pan is the default and touch selection requires an explicit toggle',()=>{
  const f=fixture();assert.equal(f.hud.touchSelect,false);
  f.element('touchModeButton').click();assert.equal(f.hud.touchSelect,true);assert.equal(f.element('touchModeButton').getAttribute('aria-pressed'),'true');

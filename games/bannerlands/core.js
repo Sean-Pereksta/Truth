@@ -191,6 +191,22 @@ const ALLY_BODY_CLEARANCE=.46;
 const ALLY_BODY_GAP=.10;
 const meleeApproachAngles=[1.1,1.55].map(angle=>({back:Math.cos(angle),side:Math.sin(angle),cost:angle*.01}));
 const cavalryApproachAngles=[.42,.66].map(angle=>({back:Math.cos(angle),side:Math.sin(angle),cost:angle*.01}));
+// The same nearby files are evaluated for each possible approach. Keep the
+// exact floating-point accumulation order and stop when no route can win.
+function crowdCost(crowd,count,x,y,limit=Infinity){
+  const length2=x*x+y*y;
+  let cost=0;
+  for(let i=0;i<count;i+=3){
+    const ax=crowd[i],ay=crowd[i+1],clearance=crowd[i+2];
+    const along=clamp((ax*x+ay*y)/length2,0,1);
+    const gap2=(ax-x*along)**2+(ay-y*along)**2;
+    if(gap2<clearance**2){
+      cost+=clearance-Math.sqrt(gap2);
+      if(cost>=limit)return cost;
+    }
+  }
+  return cost;
+}
 function keepingAssignedSpacing(u,other){
   const a=u.order,b=other.order;
   if(a?.mode==='hold'&&b?.mode==='hold')return a.formation!=='spread'&&b.formation!=='spread';
@@ -274,7 +290,9 @@ class SpatialHash {
     // pair because relaxation may displace it in the middle of this scan.
     if(u.onWall)return;
     const r=Math.max(spacing,radius+this.bodyRadiusNear(u.x,u.y)+ALLY_BODY_GAP);
-    const maxContact2=Math.max(spacing,radius+MAX_UNIT_RADIUS+ALLY_BODY_GAP)**2;
+    // The large-body bounds include entire edge buckets, so this query's
+    // own radius already bounds every possible contact in its buckets.
+    const maxContact2=r*r;
     const x0=clamp(Math.floor((u.x-r)/this.size),0,this.w-1),x1=clamp(Math.floor((u.x+r)/this.size),0,this.w-1);
     const y0=clamp(Math.floor((u.y-r)/this.size),0,this.h-1),y1=clamp(Math.floor((u.y+r)/this.size),0,this.h-1);
     for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
@@ -972,18 +990,42 @@ export class Game {
     this.expansionPlanAt=0;this.updateExpansionOrders();
     return result(true,'Expand nearby: troops keep claiming connected land, defend nearby attacks and resume until given another order.');
   }
+  expansionFrontier(team,owners){
+    // Only the four neighbors of known allied land can be captured. Read
+    // the alliance's fog memory directly, never the real owner behind it.
+    const tiles=this.tiles,w=this.W,len=tiles.length,frontier=[];
+    const marked=this.expansionMarks??=new Uint8Array(len);
+    const consider=i=>{
+      if(marked[i]||this.allied(owners?owners[i]:tiles[i].owner,team)||!isPassableTile(tiles[i]))return;
+      marked[i]=1;frontier.push({index:i,x:tiles[i].x+.5,y:tiles[i].y+.5});
+    };
+    for(let i=0;i<len;i++){
+      const owner=owners?owners[i]:tiles[i].owner;
+      if(owner<0||!this.allied(owner,team))continue;
+      if(i>=w)consider(i-w);
+      if(i%w)consider(i-1);
+      if(i%w<w-1)consider(i+1);
+      if(i+w<len)consider(i+w);
+    }
+    // Equal scores used to resolve in row-major order.
+    for(const p of frontier)marked[p.index]=0;
+    return frontier.sort((a,b)=>a.index-b.index);
+  }
   updateExpansionOrders(){
     if((this.expansionPlanAt||0)>this.time)return;this.expansionPlanAt=this.time+.75;
     const teams=new Map();for(const u of this.units)if(u.hp>0&&u.order?.mode==='expand'){if(!teams.has(u.team))teams.set(u.team,[]);teams.get(u.team).push(u);}
     for(const [team,troops]of teams){
-      // One frontier scan per team and planning tick, rather than one map scan per soldier.
-      const owners=this.planningOwners(team),frontier=[],reserved=new Map();for(let i=0;i<this.tiles.length;i++){const tile=this.tiles[i];if(isPassableTile(tile)&&(owners?owners[i]:tile.owner)!==team&&this.canPlanCapture(tile,team,owners))frontier.push({index:i,x:tile.x+.5,y:tile.y+.5});}
+      const owners=this.planningOwners(team),reserved=new Map(),unassigned=[];
       const valid=u=>{const index=u.order.expandTile,tile=this.tiles[index];return index!==null&&isPassableTile(tile)&&(owners?owners[index]:tile.owner)!==team&&this.canPlanCapture(tile,team,owners);};
       // Finish a contested tile before choosing another; reservations keep companies spread out.
-      for(const u of troops)if(valid(u)){const index=u.order.expandTile;reserved.set(index,(reserved.get(index)||0)+1);}
       for(const u of troops){
-        if(u.order.defending)continue;
-        if(valid(u))continue;let best=null,bestScore=Infinity;
+        if(valid(u)){const index=u.order.expandTile;reserved.set(index,(reserved.get(index)||0)+1);}
+        else if(!u.order.defending)unassigned.push(u);
+      }
+      if(!unassigned.length)continue;
+      const frontier=this.expansionFrontier(team,owners);
+      for(const u of unassigned){
+        let best=null,bestScore=Infinity;
         for(const candidate of frontier){const score=ds(u,candidate)+(reserved.get(candidate.index)||0)*9;if(score<bestScore){best=candidate;bestScore=score;}}
         if(best){u.order.x=best.x;u.order.y=best.y;u.order.expandTile=best.index;reserved.set(best.index,(reserved.get(best.index)||0)+1);}
         else{u.order.x=u.x;u.order.y=u.y;u.order.expandTile=null;}
@@ -2022,38 +2064,36 @@ export class Game {
     if(distance<=reach||distance>reach+2.1||u.charging||u.knockT>0||u.order?.advanceId!=null||
       u.order?.placementId!=null||tightFormationGround(this,u)||tightFormationGround(this,target))return target;
     const dx=(target.x-u.x)/distance,dy=(target.y-u.y)/distance;
-    const riders=this.unitClass(u)==='cavalry',radius=this.unitDefinition(u).radius,crowd=[];
+    const riders=this.unitClass(u)==='cavalry',radius=this.unitDefinition(u).radius;
+    // One scratch buffer per simulation. No ally objects outlive this query.
+    const crowd=this.meleeCrowd??=[];
+    let count=0;
     this.hash.visit(u.x,u.y,1.75,ally=>{
       if(ally===u||ally.hp<=0||!this.allied(u.team,ally.team))return;
       const x=ally.x-u.x,y=ally.y-u.y,forward=x*dx+y*dy;
-      if(forward>.04&&forward<distance)crowd.push({x,y,clearance:radius+ally.radius+.16});
+      if(forward>.04&&forward<distance){
+        crowd[count++]=x;crowd[count++]=y;crowd[count++]=radius+ally.radius+.16;
+      }
     });
-    if(!crowd.length)return target;
+    if(!count)return target;
 
     // Offer a side route around the bodies already between us and the target.
     // Check the path as well as the ending position so two units can pass.
-    const crowdCost=(x,y)=>{
-      const length2=x*x+y*y;
-      let cost=0;
-      for(const ally of crowd){
-        const along=clamp((ally.x*x+ally.y*y)/length2,0,1);
-        const gap2=(ally.x-x*along)**2+(ally.y-y*along)**2;
-        if(gap2<ally.clearance**2)cost+=ally.clearance-Math.sqrt(gap2);
-      }
-      return cost;
-    };
     const ring=reach-.055,forward=distance-ring;
-    let best=target,bestCost=crowdCost(dx*forward,dy*forward);
+    let best=target,bestCost=crowdCost(crowd,count,dx*forward,dy*forward);
     if(bestCost<.05)return target;
     // Horse approaches use shallower turns to let riders build a real run-up.
     const firstSide=u.id%2?1:-1;
     for(const angle of (riders?cavalryApproachAngles:meleeApproachAngles)){
-      for(const side of [firstSide,-firstSide]){
+      for(let attempt=0;attempt<2;attempt++){
+        if(angle.cost>=bestCost-.025)break;
+        const side=attempt===0?firstSide:-firstSide;
         const depth=distance-ring*angle.back,lateral=ring*angle.side*side;
         const x=dx*depth-dy*lateral,y=dy*depth+dx*lateral;
-        const cost=crowdCost(x,y)+angle.cost;
+        const cost=crowdCost(crowd,count,x,y,bestCost-.025)+angle.cost;
+        if(cost>=bestCost-.025)continue;
         const end={x:u.x+x,y:u.y+y};
-        if(cost<bestCost-.025&&this.navigation.clearSegment(u,end,radius)){
+        if(this.navigation.clearSegment(u,end,radius)){
           bestCost=cost;best=end;
         }
       }
@@ -2323,18 +2363,47 @@ export class Game {
   }
   canCapture(tile,team){if(tile.owner===team)return true;if(this.allied(tile.owner,team))return false;const x=tile.x,y=tile.y;return (x>0&&this.allied(this.tiles[y*this.W+x-1].owner,team))||(x<this.W-1&&this.allied(this.tiles[y*this.W+x+1].owner,team))||(y>0&&this.allied(this.tiles[(y-1)*this.W+x].owner,team))||(y<this.H-1&&this.allied(this.tiles[(y+1)*this.W+x].owner,team));}
   capture(dt){
-    const len=this.tiles.length,power=this.capturePower;power.fill(0);const bonus=this.heroCapturePower?.length===power.length?this.heroCapturePower:(this.heroCapturePower=new Float32Array(power.length));bonus.fill(0);
+    const len=this.tiles.length,power=this.capturePower;
+    const bonus=this.heroCapturePower?.length===power.length?this.heroCapturePower:(this.heroCapturePower=new Float32Array(power.length));
     // Only occupied or decaying tiles need faction comparisons. Keep ascending
     // tile order so connected captures and seeded rewards match the full scan.
-    const marked=this.captureMarked?.length===len?this.captureMarked:(this.captureMarked=new Uint8Array(len)),touched=this.captureTouched;touched.length=0;marked.fill(0);
-    for(const u of this.units){if(u.hp<=0)continue;const x=Math.floor(u.x),y=Math.floor(u.y),strength=this.unitClass(u)==='hero'?1.7:1,captureExtra=heroCaptureMultiplier(this,u)-1;for(let yy=y-1;yy<=y+1;yy++)for(let xx=x-1;xx<=x+1;xx++){if(xx<1||yy<1||xx>=this.W-1||yy>=this.H-1)continue;const dd=(u.x-(xx+.5))**2+(u.y-(yy+.5))**2;if(dd<1.3){const i=yy*this.W+xx;const contribution=strength*Math.max(.15,1-dd*.65);power[u.team*len+i]+=contribution;bonus[u.team*len+i]+=contribution*captureExtra;if(!marked[i]){marked[i]=1;touched.push(i);}}}}
-    for(let i=0;i<len;i++){const tile=this.tiles[i];if(!isPassableTile(tile))continue;if(tile.capture>0&&!marked[i])touched.push(i);else if(!marked[i]&&tile.capture===0)tile.claim=-1;}
+    // A bit means this house's cell is live for this pass. Initialize on
+    // first touch instead of clearing two continent-sized grids per house.
+    const marked=this.captureMarked??=new Uint16Array(len),touched=this.captureTouched;
+    touched.length=0;marked.fill(0);
+    for(const u of this.units){
+      if(u.hp<=0)continue;
+      const x=Math.floor(u.x),y=Math.floor(u.y),strength=this.unitClass(u)==='hero'?1.7:1;
+      const captureExtra=heroCaptureMultiplier(this,u)-1,bit=1<<u.team,offset=u.team*len;
+      for(let yy=y-1;yy<=y+1;yy++)for(let xx=x-1;xx<=x+1;xx++){
+        if(xx<1||yy<1||xx>=this.W-1||yy>=this.H-1)continue;
+        const dd=(u.x-(xx+.5))**2+(u.y-(yy+.5))**2;
+        if(dd>=1.3)continue;
+        const i=yy*this.W+xx,k=offset+i,contribution=strength*Math.max(.15,1-dd*.65);
+        if(!(marked[i]&bit)){
+          if(!marked[i])touched.push(i);
+          marked[i]|=bit;power[k]=0;bonus[k]=0;
+        }
+        power[k]+=contribution;bonus[k]+=contribution*captureExtra;
+      }
+    }
+    for(let i=0;i<len;i++){
+      const tile=this.tiles[i];
+      if(marked[i]||(tile.capture===0&&tile.claim===-1)||!isPassableTile(tile))continue;
+      if(tile.capture>0)touched.push(i);else if(tile.capture===0)tile.claim=-1;
+    }
     touched.sort((a,b)=>a-b);
     const alliancePower=Array(this.objectiveScores.length).fill(0);
     for(const i of touched){const tile=this.tiles[i];if(!isPassableTile(tile))continue;alliancePower.fill(0);let best=-1,max=0,second=0,strongest=0;
-      for(let t=0;t<this.teams.length;t++)if(this.teams[t].alive)alliancePower[this.teams[t].alliance]+=power[t*len+i];
+      for(let bits=marked[i];bits;bits&=bits-1){
+        const t=31-Math.clz32(bits&-bits),team=this.teams[t];
+        if(team.alive)alliancePower[team.alliance]+=power[t*len+i];
+      }
       let leading=-1;for(let a=0;a<alliancePower.length;a++){const v=alliancePower[a];if(v>max){second=max;max=v;leading=a;}else if(v>second)second=v;}
-      for(let t=0;t<this.teams.length;t++)if(this.teams[t].alive&&this.teams[t].alliance===leading&&power[t*len+i]>strongest){best=t;strongest=power[t*len+i];}
+      for(let bits=marked[i];bits;bits&=bits-1){
+        const t=31-Math.clz32(bits&-bits),team=this.teams[t];
+        if(team.alive&&team.alliance===leading&&power[t*len+i]>strongest){best=t;strongest=power[t*len+i];}
+      }
       if(best<0||max<.12||max<=second*1.15||best===tile.owner||!this.canCapture(tile,best)){tile.capture=Math.max(0,tile.capture-dt*.16);if(tile.capture===0)tile.claim=-1;continue;}
       if(tile.claim!==best){tile.capture=Math.max(0,tile.capture-dt*.55);if(tile.capture>0)continue;tile.claim=best;}
       const rate=(tile.owner===-1?.39:.24)*Math.min(2.1,Math.sqrt(Math.max(.1,max-second*.75)));tile.capture+=dt*rate*(1+(bonus[best*len+i]||0)/(power[best*len+i]||1));
@@ -2842,8 +2911,10 @@ export class Game {
   aiFogProductionSite(s,type){
     if(type==='tower'){const watch=this.aiFogTowerSite(s);return watch?{x:watch.x,y:watch.y}:null;}
     const d=BUILD_DEFS[type],buildings=this.knownBuildings(s.id).filter(b=>b.hp>0),sites=this.knownCastleSites(s.id),enemies=this.knownUnits(s.id).filter(u=>u.hp>0&&this.hostile(s.id,u.team)),owners=this.vision?.ownersFor(s.id);let best=null,score=Infinity;
-    for(const tile of this.tiles){
-      if((owners?.[tile.y*this.W+tile.x]??tile.owner)!==s.id||!isPassableTile(tile))continue;const p={x:tile.x+.5,y:tile.y+.5};
+    for(let i=0;i<this.tiles.length;i++){
+      if((owners?owners[i]:this.tiles[i].owner)!==s.id)continue;
+      const tile=this.tiles[i];if(!isPassableTile(tile))continue;
+      const p={x:tile.x+.5,y:tile.y+.5};
       if(!this.buildingGround(type,p.x,p.y)||buildings.some(b=>ds(b,p)<(this.buildingRadius(b)+d.radius+.45)**2)||sites.some(c=>c.ruined&&ds(c,p)<(BUILD_DEFS.keep.radius+d.radius+.45)**2)||enemies.some(u=>ds(u,p)<(this.unitClass(u)==='siege'?8:6.5)**2))continue;
       if(buildings.some(b=>this.hostile(s.id,b.team)&&['keep','tower'].includes(b.type)&&ds(b,p)<((b.type==='keep'?5.5+(b.level||1)*.5:4.6+(b.level||1)*.5)+d.radius+1)**2))continue;
       const value=ds(p,s.home)*.02+(tile.terrain==='forest'?.2:0);if(value<score){best=p;score=value;}
@@ -2852,8 +2923,11 @@ export class Game {
   aiFogTowerSite(s){
     const plan=this.aiPlanFor(s);if(plan.watchSiteAt>this.time)return plan.watchSite;
     const buildings=this.knownBuildings(s.id).filter(b=>b.hp>0),sites=this.knownCastleSites(s.id),enemies=this.knownUnits(s.id).filter(u=>u.hp>0&&this.hostile(s.id,u.team)),watch=buildings.filter(b=>this.allied(s.id,b.team)&&['keep','tower'].includes(b.type)),grid=this.vision?.gridFor(s.id),owners=this.vision?.ownersFor(s.id),radius=12;let best=null,score=-Infinity;
-    for(const tile of this.tiles){
-      if((owners?.[tile.y*this.W+tile.x]??tile.owner)!==s.id||tile.x%2||tile.y%2||!isPassableTile(tile))continue;const p={x:tile.x+.5,y:tile.y+.5};
+    for(let y=0;y<this.H;y+=2)for(let x=0;x<this.W;x+=2){
+      const i=y*this.W+x;
+      if((owners?owners[i]:this.tiles[i].owner)!==s.id)continue;
+      const tile=this.tiles[i];if(!isPassableTile(tile))continue;
+      const p={x:tile.x+.5,y:tile.y+.5};
       if(!this.buildingGround('tower',p.x,p.y)||watch.some(b=>ds(b,p)<(b.type==='tower'?10:8)**2)||buildings.some(b=>ds(b,p)<(this.buildingRadius(b)+BUILD_DEFS.tower.radius+.45)**2)||sites.some(c=>c.ruined&&ds(c,p)<(BUILD_DEFS.keep.radius+BUILD_DEFS.tower.radius+.45)**2)||enemies.some(u=>ds(u,p)<64))continue;
       let gain=0;for(let yy=-radius;yy<=radius;yy+=4)for(let xx=-radius;xx<=radius;xx+=4){if(xx*xx+yy*yy>radius*radius)continue;const t=this.tileAt(p.x+xx,p.y+yy);if(t&&isPassableTile(t)&&!grid?.[t.y*this.W+t.x])gain++;}
       const value=gain-ds(p,s.home)*.002+(tile.terrain==='hill'?2:0);if(gain>=8&&value>score){score=value;best={...p,gain};}

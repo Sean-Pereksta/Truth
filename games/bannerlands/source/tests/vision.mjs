@@ -18,6 +18,27 @@ test('Fog is optional and disabled games retain complete combat and structure kn
   assert.equal(g.isVisibleTo(0,u),true);assert.ok(g.knownUnits(0).includes(u));assert.ok(g.knownBuildings(0).includes(b));assert.equal(g.vision.gridFor(0),null);
 });
 
+test('Shared territory scan respects all 16 observers, owner knowledge, event order and lapsed sight',()=>{
+  const g=fixture({enemies:15}),all=g.teams.map(s=>g.addUnit(s.id,'infantry',28.5,30.5));
+  const first=30*g.W+28,second=first+1,remote=65*g.W+70;
+  g.tiles[first].owner=1;g.tiles[second].owner=2;g.tiles[remote].owner=15;
+  refresh(g);
+  for(const u of all){
+    const d=g.vision.dataFor(u.team);
+    assert.equal(d.owners[remote],u.team===15?15:-1);
+    assert.equal(d.current[remote],0);
+    assert.equal(d.owners[first],1);assert.equal(d.owners[second],2);
+  }
+  g.tiles[first].owner=15;g.tiles[second].owner=3;
+  all[0].x=50.5;g.time++;refresh(g);
+  for(const u of all){
+    const d=g.vision.dataFor(u.team);
+    assert.equal(d.owners[first],u.team?15:1);
+    assert.equal(d.territoryCounts[15],u.team===15?2:u.team?1:0);
+    assert.deepEqual(d.campaignEvents.map(e=>e.team),u.team?[15,3]:[]);
+  }
+});
+
 test('Factions only see enemies inside their own sight and cavalry scouts see farther',()=>{
   const g=fixture(),foot=g.addUnit(0,'infantry',20.5,20.5),enemy=g.addUnit(1,'infantry',27.5,20.5);refresh(g);
   assert.equal(g.isVisibleTo(0,enemy),false);assert.equal(g.isVisibleTo(1,foot),false);assert.equal(g.knownUnits(0).some(u=>u.id===enemy.id),false);

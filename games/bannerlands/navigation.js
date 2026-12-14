@@ -153,8 +153,14 @@ export class LandsNavigation {
     let path=this.root.routes.get(key);
     if(path){this.remember(this.root.routes,key,path,this.maxRoutes);}else{
       this.stats.routeSearches++;
-      const {values,minimum}=this.costGrid(className),distance=new Float32Array(this.walkable.length),previous=new Int32Array(this.walkable.length),heap=new MinHeap();
-      distance.fill(Infinity);previous.fill(-1);distance[start]=0;
+      const {values,minimum}=this.costGrid(className);
+      // Only completed paths are cached. Synchronous A* searches share a
+      // workspace across alliances, separate from resumable steering fields.
+      const {distance,previous,heap}=this.root.routeWork??={
+        distance:new Float32Array(this.walkable.length),previous:new Int32Array(this.walkable.length),heap:new MinHeap()
+      };
+      heap.ids.length=heap.scores.length=0;
+      distance.fill(Infinity);distance[start]=0;previous[start]=-1;
       const tx=target%this.W,ty=Math.floor(target/this.W),heuristic=i=>{const dx=Math.abs(i%this.W-tx),dy=Math.abs(Math.floor(i/this.W)-ty);return minimum*(Math.max(dx,dy)+(SQRT2-1)*Math.min(dx,dy));};
       heap.push(start,heuristic(start));let found=false,visited=0;
       while(heap.length){

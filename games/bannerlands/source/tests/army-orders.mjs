@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {Game} from '../../core.js';
+import {isPassableTile} from '../../lands.js';
 
 let checks=0;
 const test=(name,fn)=>{fn();checks++;console.log('PASS '+name);};
@@ -81,6 +82,21 @@ test('Infantry keep shoulder room while closing into melee range',()=>{
   advance(g,360);
   assert.ok(infantry.filter(u=>defenders.some(foe=>distance(u,foe)<=g.unitRange(u)+.07)).length>=26);
   assert.ok(infantry.filter(u=>infantry.some(ally=>ally!==u&&distance(u,ally)<.35)).length<=3,'Melee pressure should not pack most friendly troops shoulder to shoulder.');
+});
+
+test('Expansion matches a full frontier scan with allies, fog and map edges',()=>{
+  const g=new Game({mode:'team-conquest',scale:'standard',landscape:'riverlands',enemies:3,fogOfWar:true,seed:881});
+  for(const tile of g.tiles)tile.owner=tile.x%7===0?1:tile.y%9===0?0:tile.x%5===2?3:-1;
+  g.vision.update(true);
+  for(const team of [0,2,1,3])for(const owners of [null,g.vision.ownersFor(team)]){
+    const expected=[];
+    for(const [i,t] of g.tiles.entries())if(isPassableTile(t)&&(owners?owners[i]:t.owner)!==team&&g.canPlanCapture(t,team,owners))expected.push(i);
+    assert.deepEqual(g.expansionFrontier(team,owners).map(p=>p.index),expected);
+  }
+  const u=g.group(0).find(unit=>unit.type==='infantry');
+  g.expand([u.id]);assert.ok(Number.isInteger(u.order.expandTile));
+  g.expansionFrontier=()=>assert.fail('A valid assignment needs no frontier scan');
+  g.expansionPlanAt=0;g.updateExpansionOrders();
 });
 
 console.log(`${checks} large-army movement checks passed.`);

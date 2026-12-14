@@ -64,7 +64,16 @@ function pick(value,keys,quantize=false){
 }
 function point(value){return value&&Number.isFinite(value.x)&&Number.isFinite(value.y)?{x:renderNumber(value.x),y:renderNumber(value.y)}:null;}
 function transientId(game,value){let state=transientIds.get(game);if(!state){state={ids:new WeakMap(),next:1};transientIds.set(game,state);}let id=state.ids.get(value);if(!id){id=state.next++;state.ids.set(value,id);}return id;}
-export function encodeRuns(values){const result=[];let previous,count=0;for(const value of values){if(count&&value===previous)count++;else{if(count)result.push(previous,count);previous=value;count=1;}}if(count)result.push(previous,count);return result;}
+export function encodeRuns(values){
+  if(!Number.isSafeInteger(values.length))values=Array.from(values);
+  const result=[];
+  for(let i=0;i<values.length;){
+    const start=i,value=values[i++];
+    while(i<values.length&&values[i]===value)i++;
+    result.push(value,i-start);
+  }
+  return result;
+}
 export function decodeRuns(values,length,ArrayType=Int16Array){
   if(!Array.isArray(values)||values.length%2||values.length>length*2)throw new Error('Invalid replicated grid.');
   const result=new ArrayType(length);let index=0;
@@ -101,7 +110,25 @@ function publicUnit(game,value){
 // Its caller supplies an authority revision so commands made between ticks
 // invalidate it as well. Fog filtering and private orders are applied later.
 export function prepareSnapshotProjection(game){
-  return {game,unitViews:new Map(),unitPatchCache:new WeakMap(),buildings:new Map(game.buildings.map(value=>[value.id,visibleCombatState(game,value,BUILDING)])),teams:new Map(game.teams.map(value=>[value.id,pick(value,IDENTITY)]))};
+  return {game,grids:new Map(),unitViews:new Map(),unitPatchCache:new WeakMap(),buildings:new Map(game.buildings.map(value=>[value.id,visibleCombatState(game,value,BUILDING)])),teams:new Map(game.teams.map(value=>[value.id,pick(value,IDENTITY)]))};
+}
+
+// A revision can serve several clients. Only share an encoded map between
+// seats using the exact same vision buffer, or when fog is disabled (null).
+function projectGrid(game,data,cache){
+  const revision=game.vision?.revision;
+  const cached=cache?.get(data);
+  if(cached&&cached.revision===revision)return cached;
+  const owners=data?data.owners:new Int16Array(game.tiles.length),captures=[];
+  for(let i=0;i<game.tiles.length;i++){
+    const tile=game.tiles[i];
+    if(!data)owners[i]=tile.owner;
+    if(tile.capture>0&&(!data||data.current[i]))captures.push([i,tile.claim,tile.capture]);
+  }
+  const grid={revision,territory:{owners:encodeRuns(owners),captures},
+    fog:data?{visible:encodeRuns(data.current),explored:encodeRuns(data.explored)}:null};
+  cache?.set(data,grid);
+  return grid;
 }
 
 export function snapshotWorld(game,team,{initial=false,sequence=0,projection=null}={}){
@@ -112,7 +139,8 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
   const units=game.units.filter(value=>value.hp>0&&(allied(value)||visible(value)));
   const buildings=(fog?game.knownBuildings(team):game.buildings).filter(value=>value.hp>0);
   const standards=game.standards.filter(value=>allied(value)||visible(value));
-  const knownIds=new Set([...units,...buildings,...standards].map(value=>value.id));
+  const knownIds=new Set();
+  for(const group of [units,buildings,standards])for(const item of group)knownIds.add(item.id);
   const ownEntity=value=>allied(value);
   const serializeUnit=value=>{
     // The only seat-specific decisions on a visible soldier are allied orders
@@ -136,9 +164,7 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
     if(views)views[visibility]=out;
     return out;
   };
-  const data=fog?game.vision.dataFor(team):null,len=game.W*game.H;
-  const owners=fog?data.owners:Int16Array.from(game.tiles,value=>value.owner);
-  const captures=[];for(let i=0;i<len;i++){const value=game.tiles[i];if(value.capture>0&&(!fog||data.current[i]))captures.push([i,value.claim,value.capture]);}
+  const grid=projectGrid(game,fog?game.vision.dataFor(team):null,projection?.game===game?projection.grids:null);
   const objectives=knownObjectives(game,team,fog),alliance=game.teams[team].alliance;
   // Existing Bannerlands rules publish earned flag scores and cumulative crown
   // control to every council, including AI councils (rival-intelligence.js).
@@ -188,8 +214,7 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
     teamOrders:game.teamOrders.filter(value=>value.alliance===alliance).map(value=>pick(value,ORDER_FIELDS)),
     events:game.events.filter(value=>value.team===-1||game.allied(team,value.team)).map(value=>pick(value,fields('id text team time x y'))),
     aftermath:{time:game.aftermath.time,bodies:game.aftermath.bodies.filter(value=>visible({x:value.x,y:value.y})).map(value=>pick(value,allied(value)?OWN_BODY:BODY))},
-    territory:{owners:encodeRuns(owners),captures},
-    fog:fog?{visible:encodeRuns(data.current),explored:encodeRuns(data.explored)}:null,
+    territory:grid.territory,fog:grid.fog,
     stats:{battles:units.filter(value=>value.attackAnim>.7).length},nextFlagWaveAt:game.nextFlagWaveAt,flagWave:game.flagWave
   };
   if(initial)snapshot.terrain={tiles:game.tiles.map(value=>pick(value,TILE)),landmarks:(game.landmarks||[]).map(value=>pick(value,LANDMARK)),landscape:pick(game.landscape,fields('id label description')),landsStats:pick(game.landsStats,fields('roads bridges fords passes water mountains')),playable:game.playable};
@@ -201,9 +226,26 @@ class ViewSpatialHash{
   rebuild(units){this.buckets.clear();for(const value of units){const key=Math.floor(value.x/this.size)+','+Math.floor(value.y/this.size);let bucket=this.buckets.get(key);if(!bucket)this.buckets.set(key,bucket=[]);bucket.push(value);}}
   visit(x,y,radius,fn){for(let yy=Math.floor((y-radius)/this.size);yy<=Math.floor((y+radius)/this.size);yy++)for(let xx=Math.floor((x-radius)/this.size);xx<=Math.floor((x+radius)/this.size);xx++)for(const value of this.buckets.get(xx+','+yy)||[])fn(value);}
 }
-function reconcile(previous,next){
-  const objects=new Map((previous||[]).map(value=>[value.id,value]));
-  return next.map(value=>{const object=objects.get(value.id)||{};for(const key of Object.keys(object))if(!key.startsWith('_')&&!Object.prototype.hasOwnProperty.call(value,key))delete object[key];Object.assign(object,value);return object;});
+function reconcile(previous,next,units=false){
+  // Most entities keep their array index. Allocate an ID lookup only when
+  // additions, removals or visibility changes disturb that order.
+  let objects;
+  return next.map((value,i)=>{
+    let object=previous?.[i];
+    if(!object||object.id!==value.id){
+      if(!objects){
+        objects=new Map();
+        for(const old of previous||[])objects.set(old.id,old);
+      }
+      object=objects.get(value.id);
+      if(!object)return {...value};
+    }
+    // Unit target links are local references rebound below after all groups
+    // arrive. Deleting and re-adding them churns every soldier's object shape.
+    for(const key in object)if(!(units&&key==='target')&&!key.startsWith('_')&&!Object.hasOwn(value,key))delete object[key];
+    Object.assign(object,value);
+    return object;
+  });
 }
 function validateSnapshot(snapshot,initial=false){
   if(!compatible(snapshot)||!Number.isSafeInteger(snapshot.sequence)||snapshot.sequence<0||!Number.isInteger(snapshot.W)||!Number.isInteger(snapshot.H)||snapshot.W<8||snapshot.H<8||snapshot.W>224||snapshot.H>176||!Number.isInteger(snapshot.team)||!Array.isArray(snapshot.teams)||snapshot.teams.length<2||snapshot.teams.length>16||!snapshot.teams[snapshot.team]||!Number.isFinite(snapshot.time))throw new Error('Incompatible or malformed world snapshot.');
@@ -282,11 +324,11 @@ export function applySnapshot(game,snapshot){
   const len=game.W*game.H,owners=decodeRuns(snapshot.territory?.owners,len),visible=snapshot.fog?decodeRuns(snapshot.fog.visible,len,Uint8Array):null,explored=snapshot.fog?decodeRuns(snapshot.fog.explored,len,Uint8Array):null;
   Object.assign(game,{sequence:snapshot.sequence,time:snapshot.time,commandSeq:snapshot.commandSeq??0,config:{...snapshot.config},mode:{...GAME_MODES[snapshot.mode.id]},mapName:snapshot.mapName,winner:snapshot.winner,victoryReason:snapshot.victoryReason,paused:snapshot.paused,stats:{...snapshot.stats},nextFlagWaveAt:snapshot.nextFlagWaveAt,flagWave:snapshot.flagWave});
   game.teams=snapshot.teams.map(value=>displayTeam(value,game.mode));game.humanTeams=new Set(game.config.humanTeams||[]);
-  for(const key of ['units','buildings','standards','projectiles','effects','fireZones','castles','objectives','farms','teamOrders','events'])game[key]=reconcile(game[key],snapshot[key]);
+  for(const key of ['units','buildings','standards','projectiles','effects','fireZones','castles','objectives','farms','teamOrders','events'])game[key]=reconcile(game[key],snapshot[key],key==='units');
   game.standardRemains=reconcile(game.standardRemains,snapshot.standardRemains);
   for(const key of ['placedFormations','formationAdvances'])game[key]=new Map(reconcile([...(game[key]?.values()||[])],snapshot[key]).map(value=>[value.id,value]));
   game.objectiveScores=[...snapshot.objectiveScores];game.controlScores=[...snapshot.controlScores];game.aftermath={time:snapshot.aftermath?.time??game.time,bodies:reconcile(game.aftermath?.bodies,snapshot.aftermath?.bodies||[])};
-  game.byId.clear();for(const entity of [...game.units,...game.buildings,...game.standards])game.byId.set(entity.id,entity);
+  game.byId.clear();for(const group of [game.units,game.buildings,game.standards])for(const entity of group)game.byId.set(entity.id,entity);
   for(const value of game.units)value.target=value.targetId===undefined?null:game.byId.get(value.targetId)||null;
   for(let i=0;i<len;i++){const tile=game.tiles[i];tile.owner=owners[i];tile.claim=-1;tile.capture=0;}
   if(!Array.isArray(snapshot.territory.captures)||snapshot.territory.captures.length>len)throw new Error('Invalid capture grid.');

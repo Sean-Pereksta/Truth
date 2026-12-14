@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {Game,GAME_MODES,HOUSES,UNIT_DEFS} from '../../core.js';
 import {createAuthority,validateCampaignConfig,createPrivateHomePermutation} from '../../multiplayer/authority.js';
-import {snapshotWorld,createRemoteGame,applySnapshot,decodeRuns} from '../../multiplayer/snapshot.js';
+import {snapshotWorld,createRemoteGame,applySnapshot,decodeRuns,encodeRuns} from '../../multiplayer/snapshot.js';
 import {PROTOCOL_VERSION,GAME_VERSION,ASSET_VERSION,MAX_HUMANS,compatible} from '../../multiplayer/protocol.js';
 import {formationPreview} from '../../formation-placement.js';
 import {createSnapshotDelta,applySnapshotDelta} from '../../multiplayer/transport-delta.js';
@@ -343,6 +343,48 @@ test('shared host projections preserve fog filtering and refresh after commands'
   assert.equal(match.projection(),projection);assert.ok(!snapshot.units.some(value=>value.team===2));
   const hero=match.game.heroFor(1),exactX=hero.x;assert.ok(Math.abs(snapshot.units.find(value=>value.id===hero.id).x-exactX)<=.000501);assert.equal(match.game.heroFor(1).x,exactX);
   assert.equal(match.command(1,{v:1,seq:1,type:'useHousePower',args:[]}).ok,true);assert.notEqual(match.projection(),projection);match.step();assert.notEqual(match.projection(),projection);
+});
+test('synchronized maps reuse only identical vision and retain ordered claims and owner runs',()=>{
+  assert.deepEqual(encodeRuns(new Set([1,3,0])),[1,1,3,1,0,1]);
+  assert.deepEqual(encodeRuns(new Int16Array([-1,-1,4,1,1,1,-1])),[-1,2,4,1,1,3,-1,1]);
+  for(const fogOfWar of [false,true]){
+    const match=createAuthority({...config,mode:'team-conquest',fogOfWar},{humanTeams:[0,1,2,3]});
+    const g=match.game,home=g.teams[0].home,i=Math.floor(home.y)*g.W+Math.floor(home.x);
+    Object.assign(g.tiles[i],{capture:.625,claim:1});
+    g.vision.update(true);
+    const projection=match.projection(),snap=team=>match.snapshot(team,{projection});
+    const ours=snap(0),ally=snap(1),rival=snap(2);
+    assert.equal(ours.territory,ally.territory);
+    assert.ok(ours.territory.captures.some(([j,claim,capture])=>j===i&&claim===1&&capture===.625));
+    assert.equal(rival.territory===ours.territory,!fogOfWar);
+    assert.equal(rival.territory.captures.some(([j])=>j===i),!fogOfWar);
+    assert.deepEqual([...decodeRuns(ours.territory.owners,g.tiles.length)],fogOfWar?[...g.vision.dataFor(0).owners]:g.tiles.map(t=>t.owner));
+    if(fogOfWar){
+      assert.notEqual(ours.fog,rival.fog);
+      assert.deepEqual(decodeRuns(rival.fog.visible,g.tiles.length,Uint8Array),g.vision.dataFor(2).current);
+      g.vision.update(true);
+      assert.notEqual(snap(0).territory,ours.territory);
+    }
+    match.step();
+    assert.notEqual(match.snapshot(0,{projection:match.projection()}).territory,ours.territory);
+  }
+});
+test('guest entity identities and target links survive reordering, removals and new arrivals',()=>{
+  const match=createAuthority({...config,fogOfWar:false},{humanTeams:[0,1]});
+  const g=match.game,hero=g.heroFor(0),target=g.heroFor(1);
+  hero.target=target;hero.attackVisual={at:0};
+  const view=createRemoteGame(match.snapshot(0,{initial:true,sequence:1}));
+  const local=view.byId.get(hero.id),enemy=view.byId.get(target.id);
+  assert.equal(local.target,enemy);
+  const unit=g.addUnit(0,'infantry',hero.x,hero.y);g.units.reverse();hero.attackVisual=null;
+  applySnapshot(view,match.snapshot(0,{sequence:2}));
+  assert.equal(view.units[0].id,unit.id);
+  assert.equal(view.byId.get(hero.id),local);assert.equal(local.target,enemy);
+  assert.ok(!Object.hasOwn(local,'attackVisual'));
+  target.hp=0;
+  applySnapshot(view,match.snapshot(0,{sequence:3}));
+  assert.equal(view.byId.get(hero.id),local);assert.equal(local.target,null);
+  assert.ok(!view.byId.has(target.id)&&!Object.hasOwn(local,'targetId'));
 });
 test('shared unit views and patches exactly match independently filtered guest snapshots',()=>{
   for(const fogOfWar of [false,true]){

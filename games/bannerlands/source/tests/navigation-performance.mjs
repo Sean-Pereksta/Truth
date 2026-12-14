@@ -74,6 +74,16 @@ test('Pending planning holds safely without inventing a route through a river',(
   assert.equal(nav.clearSegment(u,goal,u.radius),false);
 });
 
+test('A cancelled route search cannot contaminate another route or its cached return path',()=>{
+  const g=fixture(),nav=new LandsNavigation(g),a={x:3.5,y:4.5},b={x:41.5,y:27.5};
+  assert.equal(nav.route(a,b,'infantry',{maxVisited:1}).reachable,false);
+  const work=nav.routeWork;
+  const rally=nav.route(b,a,'cavalry');
+  assert.deepEqual(rally,new LandsNavigation(g).route(b,a,'cavalry'));
+  assert.deepEqual(nav.route(a,b),new LandsNavigation(g).route(a,b));
+  assert.equal(nav.routeWork,work);assert.deepEqual(nav.route(b,a,'cavalry'),rally);
+});
+
 console.log(`${cases} navigation performance regression checks passed.`);
 
 if(process.argv.includes('--benchmark')){

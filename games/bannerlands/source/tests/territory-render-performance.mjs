@@ -46,6 +46,57 @@ test('Passability, palette, new maps and replaced pixel buffers invalidate cache
   const other=fixture();other.g.tiles[1].owner=1;r.updateTerritory(other.g);assert.deepEqual(f.pixel(0),[0,0,0,0]);assert.deepEqual(f.pixel(1),[160,176,192,255]);
 });
 
+test('Fog reuses one pixel buffer, uploading only actual changes for the active viewer',()=>{
+  const saved=globalThis.document,uploads=[];
+  let allocations=0;
+  const ctx={
+    createImageData(w,h){allocations++;return {data:new Uint8ClampedArray(w*h*4)};},
+    putImageData(image){uploads.push([...image.data]);}
+  };
+  globalThis.document={createElement:()=>({getContext:()=>ctx})};
+  try{
+    const r=new Renderer({getContext:()=>ctx}),visible=[[1,0,0],[0,0,1]],explored=[[1,1,0],[0,0,1]];
+    const g={W:3,H:1,config:{fogOfWar:true},vision:{revision:1,gridFor:i=>visible[i],exploredFor:i=>explored[i]}};
+    const image=r.fogPixels(g);
+    assert.deepEqual(uploads[0],[23,35,43,0,23,35,43,72,23,35,43,119]);
+    for(let i=0;i<20;i++){g.vision.revision++;assert.equal(r.fogPixels(g),image);}
+    assert.equal(uploads.length,1);
+    visible[0][1]=1;g.vision.revision++;r.fogPixels(g);
+    assert.equal(uploads[1][7],0);
+    g.playerTeam=1;r.fogPixels(g);
+    assert.deepEqual(uploads[2],[23,35,43,119,23,35,43,119,23,35,43,0]);
+    assert.equal(allocations,1);
+    assert.notEqual(r.fogPixels({...g}),image);
+    assert.equal(allocations,2);
+  }finally{
+    if(saved===undefined)delete globalThis.document;else globalThis.document=saved;
+  }
+});
+
+test('Construction and fog discoveries clear exact footprints and preserve untouched scenery caches',()=>{
+  const r=new Renderer({getContext:()=>({})}),point=(x,y)=>({x,y});
+  const hidden={...point(16,16),id:4,hp:100,type:'tower'},seen=[];
+  const g={W:64,H:64,config:{fogOfWar:true},buildings:[hidden],knownBuildings:()=>seen,knownCastleSites:()=>[point(30,45)],
+    knownUnits:()=>[],isVisibleTo:()=>true,objectives:[point(5,6)],farms:[point(12,3)]};
+  const corner=[point(15.6,15.6),point(16.4,15.6),point(15.6,16.4),point(16.4,16.4)];
+  const safe=[point(31,47),point(15,16.5),point(54,37)];
+  r.decor=[point(30,46),...corner,point(5,5),point(12,4),...safe];
+  r.clearBuildingSites(g);
+  assert.deepEqual(r.decor,[...corner,...safe],'Hidden towers cannot reveal themselves through cleared foliage.');
+  for(const key of r.decorChunks.keys()){r.sceneryChunkCache??=new Map();r.sceneryChunkCache.set(key,{bytes:100});r.sceneryChunkBytes+=100;}
+  const distant=r.sceneryChunkCache.get('3,2');
+  r.strategicSceneryComposite={};r.flatGround={};r.decorOverviewDirty=false;
+  r.clearBuildingSites(g);
+  assert.ok(r.strategicSceneryComposite&&r.flatGround);assert.equal(r.decorOverviewDirty,false);
+  seen.push(hidden);r.clearBuildingSites(g);
+  assert.deepEqual(r.decor,safe,'The tower overlaps four chunks and leaves the exact radius boundary intact.');
+  assert.equal(r.sceneryChunkCache.get('3,2'),distant);assert.equal(r.sceneryChunkBytes,200);
+  assert.equal(r.strategicSceneryComposite,null);assert.equal(r.flatGround,null);assert.equal(r.decorOverviewDirty,true);
+  assert.deepEqual(r.decorChunks.get('0,1'),[safe[1]]);
+  assert.ok(!r.decorChunks.has('1,1'));
+  seen.push({...safe[1],hp:0,type:'keep'});r.clearBuildingSites(g);assert.deepEqual(r.decor,safe);
+});
+
 test('The close grid batches strokes and covers shared tile edges twice without drawing outside the map',()=>{
   const segments=[];
   let strokes=0,start;

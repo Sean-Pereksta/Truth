@@ -15,6 +15,63 @@ assert.ok(helperStart>=0,'The production HUD cache helper must be available.');
 let cases=0;
 const test=(name,fn)=>{fn();cases++;console.log('PASS '+name);};
 
+function productionFunction(name){
+  const start=source.indexOf('function '+name+'(');
+  assert.ok(start>=0,name);
+  const first=source.slice(start,source.indexOf('\n',start));
+  return first.endsWith('}')?first:source.slice(start,source.indexOf('\n}',start)+2);
+}
+
+test('Battlefield commands skip hidden drawers, but direct shortcuts recheck their costs synchronously',()=>{
+  const elements=new Map(),actions=[],noop=()=>{};
+  const $=id=>{
+    if(!elements.has(id))elements.set(id,{dataset:{},classList:{toggle:noop},getAttribute:noop,setAttribute:noop,querySelector:$});
+    return elements.get(id);
+  };
+  const button={disabled:true,click(){actions.push('mustered');}};
+  const panel=$('commandPanel'),team={manpower:30,manpowerCap:360,manpowerRate:.22,tiles:49,gold:0,income:12};
+  const context={
+    $,hudMarkup:new WeakMap(),document:{body:{dataset:{}},querySelector:()=>button},
+    game:{teams:[team],mode:{id:'conquest'},time:30},ui:{selected:new Set(),selectedBuildings:new Set()},
+    fieldWheel:{open:false},started:true,menuOpen:false,allSelected:false,allBuildingsSelected:false,
+    num:String,percent:()=>2,compactGold:String,updateHeroBeacon:noop,updateHeroHud:noop,
+    formationStatus:()=>'Ready',filterCategory:noop,selected:()=>[],selectedBuildings:()=>[],
+    updateSiegeOrders:noop,updateTrebuchetHud:noop,isLivingSelectedUnit:noop,UNIT_DEFS:{},
+    troopFilter:{sync:noop},battleHud:{isOpen:false,syncSelection:noop},bannerBar:{sync:noop},fortPanel:{sync:noop},
+    tab:'army',BUILD_HOTKEYS:{b:'spear'},MENU_TAB_KEYS:{b:'build'},MENU_ACTIONS:{army:['spearmen'],build:['spear']},
+    updateMusterHud:s=>{actions.push('army');button.disabled=s.gold<90;},
+    updateBuildHud:()=>{actions.push('build');button.disabled=false;},updateOrdersHud:()=>actions.push('orders'),
+    updateRealmHud:()=>actions.push('realm'),updateCouncilHud:()=>actions.push('council'),
+    showTab(name){context.battleHud.isOpen=true;panel.dataset.pane=name;context.updateHud();},
+    toast:()=>actions.push('blocked')
+  };
+  vm.createContext(context);
+  for(const name of ['setHudText','setHudHTML','updateHud','activateMenuAction','handleMenuHotkey'])vm.runInContext(productionFunction(name),context);
+  for(let i=0;i<30;i++)context.updateHud();
+  assert.deepEqual(actions,[]);assert.match($('manpower').innerHTML,/360/);
+  for(const pane of ['orders','realm','council','army','build']){
+    context.showTab(pane);assert.deepEqual(actions.splice(0),[pane]);
+  }
+  context.battleHud.isOpen=false;
+  const shift=(key,code)=>context.handleMenuHotkey({key,code,shiftKey:true,preventDefault:noop});
+  shift('!','Digit1');assert.deepEqual(actions.splice(0),['army','blocked']);
+  team.gold=90;shift('!','Digit1');assert.deepEqual(actions.splice(0),['army','mustered']);
+  shift('B','KeyB');assert.deepEqual(actions.splice(0),['build','mustered']);
+});
+
+test('Center-pointer frames avoid DOM hit tests and edge scrolling still respects overlays',()=>{
+  let tests=0,overlay=false;
+  const canvas={getBoundingClientRect:()=>({left:20,top:40,width:800,height:600})};
+  const context={canvas,edgeMouse:{clientX:420,clientY:340},started:true,menuOpen:false,fieldWheel:{},ui:{},
+    gesture:null,pinch:null,pointers:new Map(),miniDragging:false,$:()=>({hidden:true}),
+    document:{hasFocus:()=>true,elementFromPoint(){tests++;return overlay?{}:canvas;}}};
+  vm.createContext(context);vm.runInContext(productionFunction('mousePan'),context);
+  for(let i=0;i<100;i++)assert.equal(context.mousePan().x,0);
+  assert.equal(tests,0);
+  context.edgeMouse.clientX=36;assert.equal(context.mousePan().x,-.5);
+  overlay=true;assert.equal(context.mousePan().x,0);assert.equal(tests,2);
+});
+
 function fixture({speed=1,tickCost=0}={}){
   const elements=new Map(),calls={ticks:[],resizes:0,draws:0,minimaps:0,hud:0,frames:0};
   const context={

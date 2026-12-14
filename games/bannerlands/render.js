@@ -1063,11 +1063,25 @@ export class Renderer{
   }
   fogPixels(g){
     if(!g.config?.fogOfWar||!g.vision)return null;
-    if(this.fogGame===g&&this.fogRevision===g.vision.revision)return this.fogImage;
-    if(this.fogGame!==g){this.fogImage=makeCanvas(g.W,g.H);this.fogGame=g;}
-    const c=this.fogImage.getContext('2d'),pixels=c.createImageData(g.W,g.H),visible=g.vision.gridFor((g.playerTeam??0)),explored=g.vision.exploredFor((g.playerTeam??0));
-    for(let i=0;i<g.W*g.H;i++){const p=i*4;pixels.data[p]=23;pixels.data[p+1]=35;pixels.data[p+2]=43;pixels.data[p+3]=visible[i]?0:explored[i]?72:119;}
-    c.putImageData(pixels,0,0);this.fogRevision=g.vision.revision;return this.fogImage;
+    const team=g.playerTeam??0;
+    if(this.fogGame===g&&this.fogTeam===team&&this.fogRevision===g.vision.revision)return this.fogImage;
+    // A vision refresh may only update remembered buildings or owners. Reuse
+    // the texture and skip the upload when its actual visible cells agree.
+    let changed=this.fogGame!==g;
+    if(changed){
+      this.fogGame=g;
+      this.fogImage=makeCanvas(g.W,g.H);
+      this.fogData=this.fogImage.getContext('2d').createImageData(g.W,g.H);
+      const data=this.fogData.data;
+      for(let p=0;p<data.length;p+=4){data[p]=23;data[p+1]=35;data[p+2]=43;}
+    }
+    const data=this.fogData.data,visible=g.vision.gridFor(team),explored=g.vision.exploredFor(team);
+    for(let i=0,p=3;i<visible.length;i++,p+=4){
+      const alpha=visible[i]?0:explored[i]?72:119;
+      if(data[p]!==alpha){data[p]=alpha;changed=true;}
+    }
+    if(changed)this.fogImage.getContext('2d').putImageData(this.fogData,0,0);
+    this.fogTeam=team;this.fogRevision=g.vision.revision;return this.fogImage;
   }
   drawFog(c,g){const fog=this.fogPixels(g);if(!fog)return;c.save();c.imageSmoothingEnabled=false;c.transform(HW,HH,-HW,HH,0,0);c.drawImage(fog,0,0);c.restore();}
   rememberedBuilding(c,b,g){
@@ -1075,12 +1089,49 @@ export class Renderer{
     if(b.fort)return;
     const p=iso(b.x,b.y);c.save();c.textAlign='center';c.font='bold 8px Segoe UI';c.strokeStyle='#132c30';c.lineWidth=3;c.strokeText('LAST SEEN',p.x,p.y+50);c.fillStyle='#bac8c2';c.fillText('LAST SEEN',p.x,p.y+50);c.restore();
   }
-  clearBuildingSites(g){
-    const scene=this.fogScene(g);
-    this.decor=this.decor.filter(z=>!scene.buildings.some(b=>b.hp>0&&(z.x-b.x)**2+(z.y-b.y)**2<(b.type==='keep'?5:1.25))&&!(g.objectives||[]).some(o=>(z.x-o.x)**2+(z.y-o.y)**2<1.7)&&!farmFootprint(g,z.x,z.y)&&!scene.castles.some(o=>(z.x-o.x)**2+(z.y-o.y)**2<5));
+  clearBuildingSites(g,scene=this.fogScene(g)){
     this.lastBuildingCount=g.buildings.length;this.lastBuildingId=g.buildings.at(-1)?.id||0;
-    this.decorChunks=new Map();for(const z of this.decor){const key=Math.floor(z.x/16)+','+Math.floor(z.y/16);if(!this.decorChunks.has(key))this.decorChunks.set(key,[]);this.decorChunks.get(key).push(z);}
-    this.sceneryChunkCache?.clear();this.sceneryChunkBytes=0;this.strategicSceneryComposite=null;this.strategicSceneryView=null;this.strategicSceneryProbe=null;
+    // Farm footprints are fixed for this map. Build the scenery index once,
+    // then look only in the 16-tile chunks touched by each known site.
+    const fresh=this.siteDecor!==this.decor||this.siteFarms!==g.farms?.[0];
+    if(fresh){
+      this.siteFarms=g.farms?.[0];
+      this.decor=this.decor.filter(z=>!farmFootprint(g,z.x,z.y));
+      this.decorChunks=new Map();
+      for(const z of this.decor){
+        const key=Math.floor(z.x/16)+','+Math.floor(z.y/16);
+        if(!this.decorChunks.has(key))this.decorChunks.set(key,[]);
+        this.decorChunks.get(key).push(z);
+      }
+      this.sceneryChunkCache?.clear();this.sceneryChunkBytes=0;
+    }
+    const removed=new Set(),dirty=new Set();
+    const clear=(site,r2)=>{
+      const r=Math.sqrt(r2),right=Math.floor((site.x+r)/16),bottom=Math.floor((site.y+r)/16);
+      for(let cy=Math.floor((site.y-r)/16);cy<=bottom;cy++)for(let cx=Math.floor((site.x-r)/16);cx<=right;cx++){
+        const key=cx+','+cy,chunk=this.decorChunks.get(key);
+        if(!chunk)continue;
+        for(const z of chunk)if((z.x-site.x)**2+(z.y-site.y)**2<r2){removed.add(z);dirty.add(key);}
+      }
+    };
+    for(const b of scene.buildings)if(b.hp>0)clear(b,b.type==='keep'?5:1.25);
+    for(const o of g.objectives||[])clear(o,1.7);
+    for(const site of scene.castles)clear(site,5);
+    if(!fresh&&!removed.size)return;
+    // Preserve the original draw order. A tower in one province must not
+    // evict every other province's artwork or rebuild an unchanged overview.
+    if(removed.size){
+      const keep=z=>!removed.has(z);
+      this.decor=this.decor.filter(keep);
+      for(const key of dirty){
+        const remaining=this.decorChunks.get(key).filter(keep);
+        if(remaining.length)this.decorChunks.set(key,remaining);else this.decorChunks.delete(key);
+        this.sceneryChunkBytes-=this.sceneryChunkCache?.get(key)?.bytes||0;
+        this.sceneryChunkCache?.delete(key);
+      }
+    }
+    this.siteDecor=this.decor;this.flatGround=null;
+    this.strategicSceneryComposite=null;this.strategicSceneryView=null;this.strategicSceneryProbe=null;
     this.decorOverviewDirty=true;
   }
   buildOverview(g){
@@ -2134,7 +2185,17 @@ export class Renderer{
     this.burningCells?.clear();
     this.collectBurns=true;
     (this.burnQueue??=[]).length=0;
-    if(!this.w||!this.h)this.resize(v.w,v.h,v.dpr||1);if(this.cachedGame!==g)this.prepare(g);if(this.lastBuildingCount!==g.buildings.length||this.lastBuildingId!==(g.buildings.at(-1)?.id||0))this.clearBuildingSites(g);if(g.config?.fogOfWar&&this.territoryVisionRevision!==g.vision.revision){this.updateTerritory(g);this.territoryVisionRevision=g.vision.revision;const signature=scene.buildings.map(b=>b.id).join(',')+'|'+scene.castles.map(b=>b.id).join(',');if(signature!==this.fogSiteSignature){this.clearBuildingSites(g);this.fogSiteSignature=signature;}}if(g.time-this.territoryTime>(lowDetail?.55:.35)||this.territoryTime<0)this.updateTerritory(g);
+    if(!this.w||!this.h)this.resize(v.w,v.h,v.dpr||1);
+    if(this.cachedGame!==g)this.prepare(g);
+    let sitesChanged=this.lastBuildingCount!==g.buildings.length||this.lastBuildingId!==(g.buildings.at(-1)?.id||0);
+    if(g.config?.fogOfWar&&this.territoryVisionRevision!==g.vision.revision){
+      this.updateTerritory(g);this.territoryVisionRevision=g.vision.revision;
+      const signature=scene.buildings.map(b=>b.id).join(',')+'|'+scene.castles.map(b=>b.id).join(',');
+      sitesChanged||=signature!==this.fogSiteSignature;
+      this.fogSiteSignature=signature;
+    }
+    if(sitesChanged)this.clearBuildingSites(g,scene);
+    if(g.time-this.territoryTime>(lowDetail?.55:.35)||this.territoryTime<0)this.updateTerritory(g);
     this.frame++;if(this.turnArt)this.turnArt.frame=this.frame;
     if(this.dragonPages?.size&&this.frame%120===0){
       for(const [page,entry] of this.dragonPages){
