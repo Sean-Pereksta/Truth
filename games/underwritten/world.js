@@ -1,12 +1,13 @@
 import * as T from "./vendor/three.mjs";
-import {makeOffice} from "./office.js";
-import {makePerson} from "./people.js";
+import {makeOffice} from "./office.js?v=desk2";
+import {makePerson} from "./people.js?v=desk2";
+import {deskControls} from "./desk-controls.js";
 
 const clamp=(x,a,b)=>Math.min(b,Math.max(x,a)), dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const turn=(a,b,k)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*k;
 const yawTo=(a,b)=>Math.atan2(b.x-a.x,b.z-a.z);
 const stage=document.querySelector('#stage');
-export function makeWorld({state,visit,near,hint,tick,canWalk,sound}){
+export function makeWorld({state,visit,near,hint,tick,canWalk,sound,onDesk}){
  const renderer=new T.WebGLRenderer({canvas:stage,antialias:true,alpha:false,powerPreference:'high-performance'});
  const scene=new T.Scene(), cam=new T.PerspectiveCamera(45,1,.085,180);
  scene.background=new T.Color(0xb6e5f3);
@@ -17,7 +18,7 @@ export function makeWorld({state,visit,near,hint,tick,canWalk,sound}){
  const office=makeOffice(T,scene),{stations,blocks,bounds}=office;
  const actors={}, labels={}, hero=makePerson(T,'McGoofy');
  scene.add(hero);
- const pos=hero.position, v=new T.Vector3(), ray=new T.Raycaster(), ground=new T.Plane(new T.Vector3(0,1,0),0);
+ const pos=new T.Vector3(), v=new T.Vector3(), ray=new T.Raycaster(), ground=new T.Plane(new T.Vector3(0,1,0),0);
  for(const [name,s] of Object.entries(stations)){
    if(name!=='Desk'&&name!=='Shop'){
      let a=actors[name]=makePerson(T,name);
@@ -29,6 +30,9 @@ export function makeWorld({state,visit,near,hint,tick,canWalk,sound}){
    document.querySelector('#pins').append(label);
  }
  let keys=new Set(),stick={x:0,z:0}, target='', destination='', path=[], mode='title', talk='', busy=false;
+ let loadout='',seated=false,deskSide=1,typing=true;
+ const desk=office.desk;
+ const handles=deskControls({T,stage,desk,cam,scene,mode:()=>mode,signal:onDesk,hint,sound});
  let az=0, pitch=.416, zoom=7.5, t=0, lastNear, lastFoot=0, velocity=0, cheer=0, dirty=true, desiredFps=60;
  let pxLimit=1.75;
  const solid=blocks.map(b=>({...b}));for(let [name,s] of Object.entries(stations)) if(actors[name])solid.push({x:s.x,z:s.z,w:.42,d:.42});
@@ -65,7 +69,7 @@ export function makeWorld({state,visit,near,hint,tick,canWalk,sound}){
    let p=state.pos;
    if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)||!free(p.x,p.z))p={x:0,z:3};
    pos.set(p.x,0,p.z);hero.rotation.y=p.yaw??Math.PI;az=p.az||0;
-   updateOffice();
+   updateOffice();desk.load(state.deskLayout||{});
  }
  function updateOffice(){
    actors.Beam.visible=!!state.assistant;
@@ -86,7 +90,7 @@ export function makeWorld({state,visit,near,hint,tick,canWalk,sound}){
  function errands(dt){
    for(const a of commuters){
      let p=a.obj.position;
-     a.obj.visible=dist(p,pos)>1.05&&(!talk||dist(p,stations[talk])>2.8);
+     a.obj.visible=dist(p,pos)>1.05&&(!talk||dist(p,stations[talk])>2.8)&&(!seated||dist(p,stations.Desk)>4);
      let speed=0;
      if((a.wait-=dt)<=0){
        if(!a.path.length){
@@ -200,12 +204,27 @@ export function makeWorld({state,visit,near,hint,tick,canWalk,sound}){
  const focus=new T.Vector3(),aim=new T.Vector3(),eye=new T.Vector3();
  function camera(dt){
    let title=mode==='title',s=stations[talk],wide=cam.aspect>1.1;
-   hero.visible=!s;
+   hero.visible=!s&&mode!=='edit';
    if(title){
      hero.position.set(0,0,3);hero.rotation.y=.10+Math.sin(t*.48)*.12;
      const x=wide?-1.04:0;
      aim.set(x,wide?.98:.72,3);eye.set(x+.44+Math.sin(t*.17)*.25,wide?1.63:1.62,wide?6.04:5.96);
+   }else if(seated){
+     const {seat,surface}=desk;
+     hero.position.set(seat.x,seat.y,seat.z);hero.rotation.y=seat.yaw;
+     const work=mode==='work';
+     if(mode==='edit'){
+       const r=Math.max(innerHeight<530?4.7:4.15,2.52/(Math.tan(cam.fov*Math.PI/360)*cam.aspect));
+       aim.set(surface.x,surface.y,surface.z-.49);
+       eye.set(aim.x,aim.y+r*.944,aim.z+r*.33);
+     }else{
+       const r=cam.aspect<.9?Math.max(3.85,1.28/(Math.tan(cam.fov*Math.PI/360)*cam.aspect)):3.36;
+       const padding=work&&wide?Math.min(1.2,cam.aspect*.62):0;
+       aim.set(seat.x+.61*padding,1.29,seat.z-.53-deskSide*.79*padding);
+       eye.set(aim.x+deskSide*r*.72,aim.y+r*.56,aim.z+r*.51);
+     }
    }else{
+     hero.position.copy(pos);
      let a=az,h=pitch,r=zoom,ox=0;
      aim.copy(pos);aim.y=.9;
      if(s&&talk!=='Shop'){
@@ -252,7 +271,7 @@ export function makeWorld({state,visit,near,hint,tick,canWalk,sound}){
    velocity+=(speed-velocity)*(1-Math.exp(-14*dt));
    if(mode!=='title')savePos();
    camera(dt);
-   hero.userData.animate(t,velocity,t<cheer?'cheer':busy?'panic':'idle');
+   hero.userData.animate(t,velocity,seated?'sit':mode==='title'?'idle':loadout||(t<cheer?'cheer':busy?'panic':'idle'),typing);
    for(let [name,obj] of Object.entries(actors)){
      if(!obj.visible)continue;
      let s=stations[name],isTalk=name===talk;
@@ -263,9 +282,25 @@ export function makeWorld({state,visit,near,hint,tick,canWalk,sound}){
    errands(paused?0:dt);office.update(t,dt,cam,pos);markers();renderer.render(scene,cam);
  }
  requestAnimationFrame(frame);
- return {walk,stop,updateOffice,stations,spot,route,closest,
+ return {walk,stop,updateOffice,stations,spot,route,closest,desk,handles,
+  switchSide(){deskSide*=-1},
+  carry(kind){
+    // Step away from the counter facing the aisle so the handoff is visible.
+    if(kind==='parcel'&&kind!==loadout&&mode==='play')hero.rotation.y=az-.54;
+    loadout=kind;
+  },
   setTarget(n){target=n},recenter(){az=0;pitch=.416;zoom=7.5},
-  view(m,n=''){if(mode==='title'&&m!=='title'){reset();dirty=true}mode=m;talk=n;stop()},
+  view(m,n=''){
+    if(mode==='title'&&m!=='title'){reset();dirty=true}
+    if(m==='edit'||mode==='edit')dirty=true;
+    mode=m;talk=n;stop();handles.clear();
+    seated=['desk','edit','work'].includes(m);
+    if(seated){
+      const kb=desk.layout().keyboard;
+      typing=Math.hypot(kb.x-desk.seat.x,kb.z+.435)<.18&&Math.abs(Math.sin(kb.rotation))<.1;
+    }
+    desk.setSeated(seated);desk.setEditing(m==='edit');
+  },
   cheer(){cheer=t+1.5},panic(b){busy=b},reset,
   place(){return {x:pos.x,z:pos.z}}
  }

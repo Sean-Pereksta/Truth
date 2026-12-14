@@ -7,7 +7,8 @@
 <title>Underwritten • McGoofy’s first day</title>
 <link rel="icon" href="./badge.svg">
 <link rel="preload" href="./vendor/nunito.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="./game.css">
+<link rel="stylesheet" href="./game.css?v=desk2">
+<link rel="stylesheet" href="./shift.css">
 </head><body>
 <canvas id="stage" aria-label="Bangkok office. Tap a colleague to walk over."></canvas>
 <div id="pins" hidden></div>
@@ -30,10 +31,11 @@
   <div id="interact"></div>
 </main>
 <section id="modal" hidden></section>
+<section id="deskView" hidden aria-label="My desk"></section>
 <div id="toast" role="status" aria-live="polite"></div>
 <input type="file" accept=".json,application/json" id="restore" hidden>
 <script type="module">
- import('./main.js').catch(e=>{
+ import('./main.js?v=desk2').catch(e=>{
    console.error(e);
    const s=document.getElementById('startup');
    s.textContent='The 3D office could not start. Enable hardware graphics in a recent browser and reload. ';

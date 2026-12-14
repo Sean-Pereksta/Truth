@@ -1,7 +1,8 @@
-import {early} from './early.js';
-import {late} from './late.js';
-import {cases,boards,extra} from './cases.js';
-import {expert} from './expert.js';
+import {early} from './early.js?v=desk2';
+import {late} from './late.js?v=desk2';
+import {cases,boards,extra} from './cases.js?v=desk2';
+import {expert} from './expert.js?v=desk2';
+import {validJob} from './errands.js';
 export const ranks=['Trainee','Junior underwriter','Underwriter','Benefits specialist','Senior underwriter','Team lead','Chief underwriter'];
 export const chapters=['Where the money goes','Everyday math','What the plan pays','Counting people','The submission','Reliable data','Reading claims','Funding risk','Specific stop-loss','Aggregate loss','Contract periods','Contract complications','Medical gap','Benefit design','Unpaid claims','Forecasting','Pricing','Risk above the threshold','Renewals','Broker negotiation','Judgment and authority','Binding and amendments','Portfolio performance','Mentoring'];
 const lessons=[...early,...late];
@@ -101,6 +102,8 @@ export function retry(s){
 }
 export function valid(s){
  const num=n=>Number.isSafeInteger(n)&&n>=0;
+ if(!validJob(s?.errand)||s?.errand?.story&&s.errand.story!==s.i)return false;
+ if(s?.jobsDone!==undefined&&!num(s.jobsDone))return false;
  if(!s||s.version!==1||!['study','career'].includes(s.mode)||![1,1.5,2].includes(s.pace)||!num(s.i)||s.i>150||![s.shift,s.finished,s.points,s.calc,s.seed,s.stream,s.next].every(num)||s.calc>3||![s.marks,s.jobs,s.owned,s.equipped,s.history,s.files].every(Array.isArray)||!s.errors||!s.tools||!s.files.length||s.files.length>6)return false;
  if(!s.marks.every(num)||s.jobs.some(j=>!j||!num(j.id)||!Number.isFinite(j.left))||s.history.some(x=>!x||!num(x.amount)||!num(x.shift)))return false;
  return s.files.every(f=>f&&num(f.id)&&num(f.index)&&num(f.part)&&num(f.stage)&&f.stage<=6&&num(f.seed)&&num(f.level)&&['main','additional'].includes(f.kind)&&(f.kind!=='main'||f.index===s.i&&s.i<150)&&fileData(f)?.steps?.[f.part]&&(!f.total||num(f.total)&&Number.isFinite(f.left)));

@@ -1,12 +1,15 @@
-import {makeWorld} from './world.js';
+import {makeWorld} from './world.js?v=desk2';
+import {makeShift} from './shift.js';
+import {visual,wireVisual} from './visuals.js';
 import {makeAudio} from './audio.js';
 import {makeTools} from './tools.js';
 import {glossary} from './glossary.js';
-import {ranks,chapters,course,rank,level,fresh,fileData,advance,ensure,current,elapse,retry,valid} from './career.js';
+import {ranks,chapters,course,rank,level,fresh,fileData,advance,ensure,current,elapse,retry,valid} from './career.js?v=desk2';
 
 const $=id=>document.getElementById(id);
 const escape=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const paths={
+ desk:'M2 12h20v3H2zM4 15v7m16-7v7M6 2h12v7H6zM12 9v3',
  go:'M4 12h16m-7-7 7 7-7 7',close:'M6 6l12 12M6 18 18 6',
  calc:'M5 2h14v20H5zM8 6h8M9 11h.2M15 11h.2M9 15h.2M15 15h.2M9 19h.2M15 19h.2',
  notes:'M5 3h15v18H5zM3 7h4M3 12h4M3 17h4M11 8h5M11 12h5',
@@ -56,7 +59,7 @@ addEventListener('pagehide',persist);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persist()});
 document.addEventListener('pointerdown',()=>sound('start'),{passive:true});
 const tools=makeTools({state,save,sound});
-const world=makeWorld({state,visit,near:k=>{nearby=k;interact()},hint,tick,canWalk:()=>inGame&&!panel&&!tools.isOpen(),sound});
+const world=makeWorld({state,visit,near:k=>{nearby=k;interact()},hint,tick,canWalk:()=>inGame&&!panel&&!tools.isOpen(),sound,onDesk:(...args)=>shift.signal(...args)});
 const dossier=()=>review||current(s);
 const assignment=()=>fileData(dossier());
 function stepFor(f,part=f.part){
@@ -71,20 +74,35 @@ function stepFor(f,part=f.part){
 }
 const question=()=>stepFor(dossier());
 const getRank=()=>ranks[rank(s)]+(s.i>=150?' • Lv '+level(s):'');
-const target=()=>question().who;
+const target=()=>shift.job()?.target||question().who;
 const dest=n=>n==='Shop'?'Supplies':n==='Desk'?'My desk':n;
 const go=(n=target())=>{leave();world.walk(n)};
 const bar=(str,x='files')=>'<div class="small">'+ico(x)+str+'</div>';
 const helpButtons=()=>btn('calc',ico('calc')+'Calc')+btn('notes',ico('notes')+'Notes')+btn('terms',ico('book')+'Terms')+btn('files',ico('files')+'Inbox');
+let seated=false;
+function sit(type,back){
+ panel=type;closeAction=back;seated=true;
+ $('hud').hidden=$('modal').hidden=$('pins').hidden=true;
+ $('modal').innerHTML='';$('deskView').hidden=false;
+ world.view(type);persist();
+}
+const shift=makeShift({s,world,dossier,btn,ico,row,money,roles,dest,show,sit,leave,go,hint,sound,persist,
+ openTool:name=>tools.open(name),files:inbox,atDesk:()=>seated,
+ work:f=>{if(f){review=null;s.active=f.id;persist()}return question()}
+});
+const desk=shift.desk;
 function show(type,title,body,opts={}){
- panel=type;closeAction=opts.back||null;
- $('modal').className=opts.talk?'talk':'';
+ if(type==='errand'||type==='receipt'||type==='visit'){clearTimeout(notifyTimer);$('toast').textContent=''}
+ seated=!!opts.seated||(seated&&!opts.talk&&!['fired','import','restart'].includes(type));
+ panel=type;closeAction=opts.back||(seated?desk:null);
+ $('deskView').hidden=true;
+ $('modal').className=opts.talk||seated&&!opts.wide?'talk':'';
  $('modal').innerHTML='<div class="panel '+(opts.wide?'wide':'')+'" role="dialog" aria-label="'+escape(title)+'"><div class="bar">'+bar(escape(title),opts.icon||'files')+(opts.block?'':btn('close',ico('close'),'slim','Close'))+'</div><div class="body stack">'+body+'</div>'+(opts.foot?'<div class="foot">'+opts.foot+'</div>':'')+'</div>';
  $('modal').hidden=false;$('hud').hidden=true;$('pins').hidden=true;
- if(inGame)world.view(opts.talk?'dialog':'pause',opts.talk||'');
+ if(inGame)world.view(seated?'work':opts.talk?'dialog':'pause',seated?'':opts.talk||'');
 }
 function leave(){
- tools.close();panel='';closeAction=null;$('modal').hidden=true;$('modal').innerHTML='';
+ tools.close();panel='';seated=false;$('deskView').hidden=true;closeAction=null;$('modal').hidden=true;$('modal').innerHTML='';
  $('cover').hidden=inGame;$('hud').hidden=$('pins').hidden=!inGame;
  world.view(inGame?'play':'title');if(inGame)hud()
 }
@@ -103,15 +121,22 @@ function start(mode){
  }else hint('Welcome back, McGoofy.');
 }
 function interact(){
+ const j=shift.job();
+ if(j&&nearby===j.target){
+  $('interact').innerHTML=btn('walk:'+nearby,(j.stage==='pickup'?(j.action==='pack'?'Pack order':'Collect mail'):j.stage==='desk'?'Sit and work':'Hand to '+j.to)+ico('go'),'dark');
+  return;
+ }
  $('interact').innerHTML=nearby?btn('walk:'+nearby,(nearby==='Shop'?'Browse supplies':nearby==='Desk'?'Sit at desk':'Talk to '+nearby)+' '+ico('go'),'dark'):''
 }
 function hud(){
  const f=dossier(),d=assignment(),q=question(),n=target();
- world.setTarget(n);
+ const j=shift.job();
+ world.setTarget(n);world.carry(j?.carry||'');
  $('identity').innerHTML='<div class="idmark">M</div><div>McGoofy<small>'+getRank()+'</small></div>'+money(s.points);
  $('right').innerHTML=[['files','files','Inbox'],['camera','cam','Reset camera'],['menu','menu','Save and settings']].map(([a,i,label])=>btn(a,ico(i),'round',label)).join('');
  $('mission').innerHTML=btn('walk:'+n,'<div><small>'+(review?'Practice':d.type+' '+d.num)+' &nbsp; / &nbsp; '+(d.steps.length>1?(f.part+1)+' of '+d.steps.length:'Meet '+n)+'</small><strong>'+escape(d.steps.length>1?n+' • '+q.title:d.title)+'</strong></div><b>'+ico('go')+'</b>','box','Go to '+n);
- $('dock').innerHTML=[['map','map','Team'],['binder','book','Course'],['notes','notes','Notes'],['calc','calc','Calc'],['walk:Shop','bag','Shop']].map(([a,i,x])=>btn(a,ico(i)+x)).join('');
+ if(j)$('mission').innerHTML=btn('walk:'+n,'<div><small>'+dest(n)+' • '+(n==='Desk'?'Workspace':roles[n])+'</small><strong>'+j.title+'</strong></div><b>'+ico('go')+'</b>','box','Go to '+dest(n));
+ $('dock').innerHTML=[['map','map','Team'],['walk:Desk','desk','Desk'],['binder','book','Course'],['notes','notes','Notes'],['calc','calc','Calc'],['walk:Shop','bag','Shop']].map(([a,i,x])=>btn(a,ico(i)+x)).join('');
  refreshClocks();interact()
 }
 function timer(f){
@@ -126,7 +151,7 @@ function refreshClocks(){
 function tick(dt){
  if(!inGame||s.fired||document.hidden)return;
  const learning=review||current(s).kind==='main'&&course[current(s).index].type==='Lesson';
- if(!panel||panel==='task'||panel==='assistant'||panel==='desk'||panel==='inbox'){
+ if(!panel||panel==='task'||panel==='assistant'||panel==='inbox'){
    const live=!learning&&s.files.some(f=>f.total&&!f.late),rush=live&&s.files.some(f=>f.left&&f.left<=40);
    if(rush!==prevRush){sound(rush?'rush':'calm');world.panic(rush);prevRush=rush}
    let events=learning?[]:elapse(s,dt);
@@ -159,6 +184,12 @@ function tick(dt){
  }
 }
 function visit(n){
+ const j=shift.job();
+ if(j&&j.target===n)return shift.visitJob();
+ if(j&&j.carry&&!['Shop','Desk','Beam'].includes(n)){
+  const msg=j.stage==='desk'?'You’ll want your desk first. '+j.ask:'That’s addressed to '+j.to+'. You’ll find '+j.to+' in '+roles[j.to]+'.';
+  return show('visit',roles[n],'<h2>'+n+'</h2><p>'+msg+'</p>'+btn('next',j.title+ico('go'),'primary'),{talk:n});
+ }
  if(n===target())return task();
  if(n==='Shop')return shop();
  if(n==='Beam')return beam();
@@ -177,15 +208,12 @@ function visit(n){
  };
  show('visit',roles[n],'<h2>'+n+'</h2><p>'+words[n]+'</p>'+(other?btn('open:'+other.id,'Work on '+escape(fileData(other).title),'primary'):btn('next','Find '+target()+ico('go'),'primary')),{talk:n});
 }
-function desk(){
- show('desk','Underwriting • My desk','<h2>Good to see you, McGoofy.</h2><p class="faint">Shift '+s.shift+' • '+getRank()+'</p><div class="grid">'+tile('notes','My notebook','Draw, type or flip through pages','notes')+tile('calc','Calculator',['Pocket','Tape','Analyst','Pricing'][s.calc],'calc')+tile('files','In tray',s.files.length+' active','files')+tile('binder','Training binder',Math.min(s.i,150)+' / 150 completed','book')+tile('walk:Shop','Office supplies',s.points+' points','bag')+tile('beam','Beam',s.assistant?'Delegate work':'Junior assistant','person')+'</div>'+btn('next','Go to '+target()+' '+ico('go'),'primary'),{icon:'pen'});
-}
 function team(){
  show('team','Office directory','<h2>Who do you need?</h2><p class="faint">Pick a destination to walk there. Drag the view to look around. Tap the floor to walk, or use WASD and the arrow keys. Space interacts nearby.</p><div class="grid">'+Object.keys(roles).map(n=>tile('walk:'+n,dest(n),roles[n],target()===n?'star':n==='Shop'?'bag':n==='Desk'?'pen':'person')).join('')+'</div>',{icon:'map',wide:true})
 }
 function inbox(){
  show('inbox','Shift '+s.shift+' • '+(s.mode==='study'?'Study':'Career'),'<div class="row between"><h2>In tray</h2>'+money(s.points)+'</div><p class="faint">'+(s.mode==='study'?'Take your time. Study mode has no deadlines.':s.marks.length+' of 3 marks in five shifts. '+(s.marks.length?'Next mark expires at shift '+(s.marks[0]+5)+'.':'Deadlines begin on practiced work.'))+'</p>'+
- (review?btn('exitReview','Leave practice','dark'):'')+
+ shift.button()+(review?btn('exitReview','Leave practice','dark'):'')+
  s.files.map(f=>{let d=fileData(f);return btn('open:'+f.id,'<span class="no">'+f.id+'</span><div class="grow"><strong>'+escape(d.title)+'</strong><small>'+d.type+' • '+d.steps[f.part].who+' • Step '+(f.part+1)+'/'+d.steps.length+'</small></div>'+timer(f),'tile')}).join('')+
  (s.assistant?btn('beam','Beam’s work tray • '+s.jobs.length,'light'):'')+
  '<details><summary>Recently completed</summary>'+s.history.map(h=>'<p class="row between">'+escape(h.name)+' <b>+'+Number(h.amount)+'</b></p>').join('')+'</details>',{icon:'files'})
@@ -198,15 +226,24 @@ function worksheet(f,q){
  return j.left?btn('beam','Beam is working • <span data-job="'+j.id+'">'+clock(j.left)+'</span>','light'):'<div class="good"><b>Beam’s worksheet</b><br>'+escape(q.helper.work)+'<br>'+escape(q.helper.result)+'</div>'
 }
 function task(){
+ if(shift.job())return go();
  clearTimeout(notifyTimer);$('toast').textContent='';
  const f=dossier(),d=assignment(),q=question();
+ f.briefed=f.part;save();
+ const num=d.type==='Lesson'?d.num:0,art=visual(num);
+ const scene=art?'<div id="questVisual">'+art+'</div>':'<div class="doc">'+escape(q.scene)+'</div>';
  const sub=d.type+' '+d.num+(d.steps.length>1?' / '+(f.part+1)+' of '+d.steps.length:'');
  const choices=q.options?'<div class="choices">'+q.options.map((opt,j)=>btn('ans:'+j,'<span class="letter">'+String.fromCharCode(65+j)+'</span>'+escape(opt))).join('')+'</div>':
  '<form class="answer" id="math"><input id="number" inputmode="decimal" autocomplete="off" placeholder="Your answer" aria-label="Your answer" value="'+escape(f.draft)+'" required><b>'+escape(q.unit)+'</b><button type="submit" class="primary">Submit</button></form>';
  const helper=worksheet(f,q)+(d.type==='Lesson'?btn('lab',ico('pen')+'Try a hands-on example','light'):'');
- const special=d.type==='Lesson'&&d.num===1?'<div class="row note">'+ico('files')+'Sort the mail • Choose the right tray</div>':'';
- show('task',q.who+' • '+roles[q.who],'<div class="row between"><div class="small note">'+(review?'Practice • ':'')+sub+'</div>'+timer(f)+'</div><h2>'+escape(q.title)+'</h2><p>'+escape(q.teach)+'</p><div class="doc">'+escape(q.scene)+'</div>'+special+'<h3 class="question">'+escape(q.q)+'</h3>'+choices+'<div id="result" class="stack" hidden></div>'+helper+
- row(btn('hint','Need a hint?','light slim'),btn('away','Step away','slim'))+'<div class="faint" id="clue" '+(f.hinted?'':'hidden')+'>'+escape(q.hint)+'</div>',{talk:q.who,icon:'person',foot:helpButtons()});
+ const location=seated?'At my desk • '+q.who+'’s file':q.who+' • '+roles[q.who];
+ show('task',location,'<div class="row between"><div class="small note">'+(review?'Practice • ':'')+sub+'</div>'+timer(f)+btn('jump','See question ↓','jump')+'</div><h2>'+escape(q.title)+'</h2><p class="brief">'+escape(q.teach)+'</p>'+scene+
+ '<div class="response"><div class="small note">Your answer</div><h3 class="question">'+escape(q.q)+'</h3>'+choices+'</div><div id="result" class="stack" hidden></div>'+
+ row(btn('hint','Need a hint?','light slim'),seated?btn('desk','Back to desk','slim'):btn('walk:Desk',ico('desk')+'Work at desk','slim'))+'<div class="faint" id="clue" '+(f.hinted?'':'hidden')+'>'+escape(q.hint)+'</div>'+helper,
+ {seated,talk:seated?'':q.who,icon:'person',foot:helpButtons()});
+ if(art)wireVisual($('questVisual'),num);
+ const body=document.querySelector('.panel .body');
+ body.querySelector('.jump').hidden=body.scrollHeight<=body.clientHeight+10;
  if(f.total){
   const rivals=s.files.filter(x=>x.id!==f.id&&x.total);
   if(rivals.length)document.querySelector('.panel .bar').insertAdjacentHTML('afterend','<div class="row others">'+rivals.map(x=>btn('open:'+x.id,'#'+x.id+timer(x),'slim')).join('')+'</div>');
@@ -229,15 +266,19 @@ function answer(value){
  }
  const outcome=review?{amount:0,partial:f.part+1<d.steps.length}:advance(s,f);
  let reviewed=!!review;
+ if(!reviewed&&f.kind==='main'&&!outcome.partial)shift.assign(s.i);
  if(review){if(outcome.partial)review.part++;else review=null}
  const correct=q.options?q.options[q.answer]:q.answer.toLocaleString('en-US')+' '+q.unit;
+ const welcome=!reviewed&&f.kind==='main'&&s.i===1&&!s.owned.includes('plant');
+ if(welcome){s.owned.push('plant');s.equipped.push('plant')}
+ if(welcome||outcome.promotion){world.updateOffice();s.deskLayout=world.desk.layout()}
  sound(outcome.promotion||outcome.upgrade?'level':'ok');world.cheer();persist();
  const milestone=outcome.promotion||outcome.upgrade;
  const top=milestone?getRank():outcome.partial?'Step complete':reviewed?'Practice complete':d.type==='Field case'?'Chapter stamped!':'Nicely done!';
  const desc=outcome.promotion?[null,'Your first timed files arrive after training. Watch your inbox.','You can now hire Beam from Supplies.','You’ve joined the Benefits team.','Your gold desk plaque is here.','Beam can queue a second file.','Your career continues forever. Four client files earn a level. Watch for overlapping deadlines and increasingly complex work.'][rank(s)]:outcome.upgrade?'Expect more clients and tighter deadlines.':'';
- const next=target();
- show('feedback',milestone?'Promotion day':'File review','<div class="row between"><h2>'+escape(top)+'</h2>'+(outcome.amount?money(outcome.amount):ico('tick'))+'</div><div class="good"><b>'+escape(correct)+'</b></div><p>'+escape(q.why)+'</p>'+(desc?'<p class="alert">'+desc+'</p>':'')+(outcome.bonus?'<div class="note">Includes 20 points for meeting the deadline</div>':'')+'<div class="note">Next • '+escape(question().title)+'</div>'+row(btn('next','Go to '+next+' '+ico('go'),'primary grow'),btn('close','Office','light'))+(s.i===1&&!s.owned.includes('plant')?btn('gift','Collect your starter plant','sun'):''),
- {talk:q.who,icon:'tick',foot:btn('notes',ico('notes')+'Notes')+btn('files',ico('files')+'In tray')+btn('binder',ico('book')+'Course')});
+ const next=target(),lead=reviewed?'':shift.lead(q);
+ show('feedback',milestone?'Promotion day':'File review','<div class="row between"><h2>'+escape(top)+'</h2>'+(outcome.amount?money(outcome.amount):ico('tick'))+'</div><div class="good"><b>'+escape(correct)+'</b></div><p>'+escape(q.why)+'</p>'+(desc?'<p class="alert">'+desc+'</p>':'')+(outcome.bonus?'<div class="note">Includes 20 points for meeting the deadline</div>':'')+(lead||'<div class="note">Next • '+escape(question().title)+'</div>'+row(btn('next','Go to '+next+' '+ico('go'),'primary grow'),btn('close',seated?'Desk':'Office','light')))+(welcome?'<p class="note">Mali left a welcome plant on your desk. Try Desk → Arrange to move it.</p>':''),
+ {seated,talk:seated?'':q.who,icon:'tick',foot:btn('notes',ico('notes')+'Notes')+btn('files',ico('files')+'In tray')+btn('binder',ico('book')+'Course')});
 }
 function delegate(){
  const f=current(s),q=question();
@@ -284,7 +325,7 @@ function shop(){
  let y=document.querySelector('#modal .body')?.scrollTop||0;
  show('shop','Office supplies','<div class="row between"><h2>Your workspace</h2>'+money(s.points)+'</div><h3>Equipment & team</h3><div class="grid">'+
  (nc<=3?tile('buy:calc',['','Tape calculator','Analyst calculator','Pricing workstation'][nc],['','250 • Memory & history','900 • Powers & date spans','1,600 • Compare projections'][nc],'calc'):'<div class="good">Pricing workstation ✓</div>')+
- (s.trained?'<div class="good">Trained assistant ✓</div>':tile('buy:assistant',s.assistant?'Train Beam':'Hire Beam',s.assistant?'1,200 • 25% quicker • Specialist':'600 • After promotion 2','person'))+'</div><h3>Desk collection</h3><p class="faint">Tap an owned item to display it or put it away. Items have dedicated spots at your desk.</p><div class="grid">'+stock.map(([id,name,price])=>tile('buy:'+id,name,s.equipped.includes(id)?'On display • Store':s.owned.includes(id)?'Owned • Display':price+' points',s.equipped.includes(id)?'tick':'bag')).join('')+'</div>'+btn('walk:Desk','See my desk','primary'),{icon:'bag',wide:true});
+ (s.trained?'<div class="good">Trained assistant ✓</div>':tile('buy:assistant',s.assistant?'Train Beam':'Hire Beam',s.assistant?'1,200 • 25% quicker • Specialist':'600 • After promotion 2','person'))+'</div><h3>Desk collection</h3><p class="faint">Tap an owned item to display it or put it away. Sit at your desk and choose Arrange to move things around.</p><div class="grid">'+stock.map(([id,name,price])=>tile('buy:'+id,name,s.equipped.includes(id)?'On display • Store':s.owned.includes(id)?'Owned • Display':price+' points',s.equipped.includes(id)?'tick':'bag')).join('')+'</div>'+btn('walk:Desk','See my desk','primary'),{icon:'bag',wide:true});
  document.querySelector('#modal .body').scrollTop=y
 }
 function buy(id){
@@ -296,7 +337,7 @@ function buy(id){
  s.points-=cost;
  if(id==='calc')s.calc++;else if(id==='assistant'){if(s.assistant)s.trained=true;else s.assistant=true}
  else{if(cost)s.owned.push(id);if(s.equipped.includes(id))s.equipped=s.equipped.filter(x=>x!==id);else s.equipped.push(id)}
- world.updateOffice();persist();sound('coin');shop()
+ world.updateOffice();s.deskLayout=world.desk.layout();persist();sound('coin');shop()
 }
 function fired(){
  tools.close();sound('fire');persist();review=null;
@@ -330,6 +371,8 @@ function replace(v){
  world.reset();pending=null;start();if(s.mute)audio('off')
 }
 const commands={
+ jump:()=>document.querySelector('.response')?.scrollIntoView({block:'start',behavior:s.reduced?'auto':'smooth'}),
+ ...shift.commands,supplies:shop,solve:task,
  lab:async()=>{
   const back=panel==='task'?task:binder;
   const c=assignment().c??9;
@@ -343,11 +386,10 @@ const commands={
  calc:()=>tools.open('calc'),notes:()=>tools.open('notes'),camera:()=>world.recenter(),map:team,files:inbox,binder,terms,menu,beam,delegate,buy,
  hint:()=>{dossier().hinted=true;$('clue').hidden=false;$('clue').scrollIntoView({block:'nearest'});save()},
  ans:answer,
- open:id=>{if(!s.files.some(f=>f.id===Number(id)))return;s.active=Number(id);review=null;save();go()},
+ open:id=>{if(s.errand&&!s.errand.story){hint('Deliver this job or return it to the board to resume files.');return shift.commands.requests()}if(!s.files.some(f=>f.id===Number(id)))return;s.active=Number(id);review=null;save();go()},
  main:()=>commands.open(s.files.find(f=>f.kind==='main').id),
  review:i=>{review={kind:'main',index:Number(i),part:0,id:-1,attempts:0};go()},
  exitReview:()=>{review=null;leave()},
- gift:()=>{if(!s.owned.includes('plant')){s.owned.push('plant');s.equipped.push('plant');world.updateOffice();persist();sound('coin');hint('Your plant is on your desk.')}leave()},
  save:()=>hint(persist()?'Career saved on this device.':'Export your career to keep a backup.'),
  export:download,load:()=>$('restore').click(),apply:()=>{if(pending)replace(pending)},
  title:()=>{persist();sound('calm');title()},
@@ -368,7 +410,8 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(panel)commands.close();else if(inGame)menu();return}
  if(!inGame||e.target.matches('input,select,textarea'))return;
  if(e.key==='Backspace')e.preventDefault();
- if(!panel||panel==='task'){if(e.code==='KeyC')tools.open('calc');if(e.code==='KeyN')tools.open('notes')}
+ if(panel==='edit'&&e.key.startsWith('Arrow')){e.preventDefault();commands.nudge(e.key.slice(5).toLowerCase());return}
+ if(!panel||panel==='task'||panel==='desk'){if(e.code==='KeyC')tools.open('calc');if(e.code==='KeyN')tools.open('notes')}
  if(!panel){if(e.code==='KeyM')team();if(e.code==='KeyF')go()}
 });
 title();

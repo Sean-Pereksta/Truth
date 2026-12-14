@@ -319,6 +319,84 @@ function resources(T) {
   }),material:new T.MeshStandardMaterial({vertexColors:true,roughness:.79,metalness:0})};
 }
 
+// Both deliveries are physical, two-sided models with a readable silhouette
+// from above as well as the overhead chase view. Flatten each to one draw.
+function deliveryGeometry(T, parcel) {
+  const positions=[],colors=[],faces=[];
+  const navy=0x243c62,red=0xe8413e,ivory=0xfff8df,teal=0x118583;
+  function polygon(hex,...points) {
+    const c=new T.Color(hex),base=positions.length/3;
+    for(const p of points){positions.push(...p);colors.push(c.r,c.g,c.b)}
+    for(let k=2;k<points.length;k++)faces.push(base,base+k-1,base+k);
+  }
+  function block(hex,x,y,z,w,h,d) {
+    const a=x-w/2,b=x+w/2,l=y-h/2,t=y+h/2,f=z+d/2,r=z-d/2;
+    polygon(hex,[a,l,f],[b,l,f],[b,t,f],[a,t,f]);
+    polygon(hex,[b,l,r],[a,l,r],[a,t,r],[b,t,r]);
+    polygon(hex,[b,l,f],[b,l,r],[b,t,r],[b,t,f]);
+    polygon(hex,[a,l,r],[a,l,f],[a,t,f],[a,t,r]);
+    polygon(hex,[a,t,f],[b,t,f],[b,t,r],[a,t,r]);
+    polygon(hex,[a,l,r],[b,l,r],[b,l,f],[a,l,f]);
+  }
+  function disc(hex,x,y,z,r) {
+    polygon(hex,...Array.from({length:18},(_,j)=>[x+r*cos(tau*j/18),y+r*sin(tau*j/18),z]));
+  }
+  function label(x,y,z,side=1) {
+    block(ivory,x,y,z,.258,.138,.003);
+    block(teal,x-.059,y+.037,z+.003*side,.107,.018,.003);
+    for(let j=0;j<3;j++)block(navy,x-.046-j*.008,y+.009-.021*j,z+.003*side,.136-.016*j,.008,.003);
+    for(let j=0;j<9;j++)block(navy,x+.042+j*.009,y,z+.003*side,j%3?.003:.006,.082,.003);
+  }
+  if(parcel){
+    // Corrugated carton, folded flaps, gummed tape, routing slip and "this way up".
+    block(0xc78747,0,0,0,.505,.311,.325);
+    block(0x9f562a,0,.107,0,.51,.016,.33);
+    block(0xe5ad66,0,.135,0,.513,.05,.332);
+    block(0x804925,0,.161,0,.514,.004,.009);
+    block(0xffce70,0,.103,0,.071,.124,.337);
+    block(0xffce70,0,-.118,0,.071,.077,.333);
+    block(0xf9cd74,0,-.012,0,.514,.038,.334);
+    label(-.067,.012,.171);
+    for(const s of [-1,1]){
+      block(navy,.17+s*.031,.004,.17,.019,.102,.006);
+      polygon(navy,[.143+s*.031,.041,.174],[.197+s*.031,.041,.174],[.17+s*.031,.083,.174]);
+      block(red,s*.26,.029,.093,.006,.087,.084);
+      block(ivory,s*.261,.134,0,.005,.048,.111);
+      block(teal,s*.174,.162,-.077,.077,.005,.069);
+    }
+    block(navy,.17,-.056,.17,.102,.012,.006);
+    block(ivory,-.14,.166,.024,.144,.004,.171);
+    for(let j=0;j<6;j++)block(navy,-.155,.17,-.037+.013*j,.08,.003,j%2?.003:.008);
+  }else{
+    // Two envelopes. Cream airmail border, tucked flap, wax seal and address.
+    block(0xb77938,-.028,.029,-.04,.777,.488,.025);
+    block(0xffc34b,-.029,.034,-.035,.77,.492,.025);
+    block(0xd19b55,0,0,0,.799,.482,.046);
+    block(ivory,0,.005,0,.789,.474,.05);
+    for(let j=0;j<16;j++){
+      const x=-.38+j*.049;
+      for(const y of [-.228,.213])block(j%2?red:navy,x,y,0,.03,.021,.052);
+    }
+    polygon(0xc98938,[-.391,.206,.028],[0,-.121,.028],[.391,.206,.028]);
+    polygon(0xffd682,[-.391,.214,.03],[0,-.102,.03],[.391,.214,.03]);
+    disc(0xb12b34,0,-.06,.032,.079);
+    disc(red,0,-.05,.034,.071);
+    disc(0xff9868,0,-.05,.036,.053);
+    disc(0xce3531,0,-.05,.038,.041);
+    polygon(ivory,[-.025,-.06,.04],[.025,-.06,.04],[0,-.022,.04]);
+    label(.231,-.117,.031);
+    label(-.055,-.027,-.056,-1);
+    block(red,.28,.193,-.056,.092,.096,.003);
+    block(ivory,.28,.192,-.06,.055,.066,.003);
+    block(teal,.28,.192,-.064,.044,.043,.003);
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setIndex(faces);geo.computeVertexNormals();
+  return geo;
+}
+
 export function makePerson(T,name='McGoofy') {
   if(!shared.has(T))shared.set(T,resources(T));
   const cache=shared.get(T),person=new T.Group();
@@ -343,15 +421,29 @@ export function makePerson(T,name='McGoofy') {
   shadow.raycast=()=>{};
   person.add(shadow,mesh);
   const {hip,body,head,mouth,tie,tag}=byName,offset=seed%67;
-  let past=null,phase=0,move=0,sit=0,talk=0,write=0,cheer=0,panic=0;
+  let past=null,phase=0,move=0,sit=0,talk=0,write=0,cheer=0,panic=0,carry=0,parcel=0,keys=0;
+  const deliveries={};
+  function shown(mode) {
+    if(!deliveries[mode]){
+      if(!cache[mode])cache[mode]=deliveryGeometry(T,mode==='parcel');
+      const prop=new T.Mesh(cache[mode],cache.material);
+      prop.name=mode==='parcel'?'Dispatch box':'Stamped letters';
+      body.add(prop);
+      deliveries[mode]=prop;
+    }
+    return deliveries[mode];
+  }
   const home=key==='McGoofy';
   const wave=key==='Mali'?1.35:1;
-  person.userData.animate=(time,speed=0,mode='idle')=>{
+  person.userData.animate=(time,speed=0,mode='idle',keyboardUnderHands=true)=>{
     const dt=past===null?.09:min(.12,max(0,time-past)),ease=1-Math.exp(-15*dt);
     past=time;
     sit+=(Number(mode==='sit')-sit)*ease;
+    keys+=(Number(!!keyboardUnderHands)-keys)*ease;
     talk+=(Number(mode==='talk')-talk)*ease;
-    write+=(Number(mode==='write'||mode==='sit')-write)*ease;
+    write+=(Number(mode==='write')-write)*ease;
+    parcel+=(Number(mode==='parcel')-parcel)*ease;
+    carry+=(Number(mode==='carry')-carry)*ease;
     cheer+=(Number(mode==='cheer')-cheer)*ease;
     panic+=(Number(mode==='panic')-panic)*ease;
     move+=(sat(speed)*(1-sit)-move)*ease;
@@ -359,15 +451,35 @@ export function makePerson(T,name='McGoofy') {
     const t=time+offset*.75,breathe=sin(t*2.73),stride=cos(phase)*move;
     const bounce=cheer*(.115*Math.abs(sin(t*8))),nervous=panic*sin(t*31);
     const dip=-.006-.055*stride*stride;
-    hip.position.y=.533+dip+bounce-.101*sit;
+    // Keep the root anchored to the floor at the chair's center. The seat is
+    // .656 high, desktop 1.023, keyboard 1.099, in local +Z at .435.
+    hip.position.y=(.533+dip+bounce)*(1-sit)+.763*sit;
     hip.position.x=.014*move*sin(phase)+.006*nervous;
-    body.rotation.set(.09*move+.104*write+.012*breathe,-.12*stride+.042*talk*sin(t*5),-.047*stride);
+    hip.position.z=.043*sit;
+    body.rotation.set(.09*move+.104*write+.012*breathe+.123*sit,-.12*stride+.042*talk*sin(t*5),-.047*stride);
     body.scale.y=1+.013*breathe;
-    head.rotation.set(-.128-.039*breathe-.088*move+.26*write-.1*cheer+.069*talk*sin(t*8.8)+.026*nervous,
-      .13*stride+.093*sin(t*1.18)*(1-move),.04*sin(t*2.1)+.063*stride+.13*talk*sin(t*3));
+    const glance=sit*Math.pow(max(0,cos(t*1.42)),3);
+    head.rotation.set(-.128-.039*breathe-.088*move+.26*write-.1*cheer+.069*talk*sin(t*8.8)+.026*nervous+
+      .186*sit-.164*glance+.046*sit*sin(t*3.67),
+      .13*stride+.093*sin(t*1.18)*(1-move)+.414*glance*cos(t*.71),
+      .04*sin(t*2.1)+.063*stride+.13*talk*sin(t*3)+.048*glance);
     tag.rotation.set(-.08-.124*move*Math.abs(sin(phase)),0,.097*stride+.035*sin(t*4.5));
     tie.rotation.set(-.02-.25*move*Math.abs(cos(phase))-.124*cheer,0,(home?-.154:.02)+stride*.144);
     mouth.scale.y=.068+.66*talk*(.56+.44*sin(t*21))+.74*cheer+.85*panic;
+    if(carry>.025){
+      const letters=shown('carry');
+      letters.visible=true;
+      letters.position.set(.403,.09,-.012);
+      letters.rotation.set(-.275,2.115,-.17+.035*stride,'YXZ');
+      letters.scale.setScalar(carry);
+    }else if(deliveries.carry)deliveries.carry.visible=false;
+    if(parcel>.025){
+      const box=shown('parcel');
+      box.visible=true;
+      box.position.set(0,.21,.36);
+      box.rotation.x=-.08+.03*stride;
+      box.scale.setScalar(parcel);
+    }else if(deliveries.parcel)deliveries.parcel.visible=false;
     const blink=1-.94*max(0,1-16*Math.abs((t%(3.31+(seed%7)*.23))-.92));
     for(let i=0;i<2;i++){
       const s=2*i-1;
@@ -379,15 +491,22 @@ export function makePerson(T,name='McGoofy') {
       const lift=max(0,-s*sin(phase))*move;
       const z=s*stride*.218,d=.44+dip-.108*lift;
       const angle=Math.atan2(z,d),bend=Math.acos(sat(Math.hypot(z,d)/.44));
-      byName['leg'+i].rotation.x=-(angle+bend)*(1-sit)-sit*1.46;
-      byName['shin'+i].rotation.x=2*bend*(1-sit)+1.46*sit;
-      byName['foot'+i].rotation.set(angle*(1-sit)+.12*lift,s*.095,0);
+      const swing=.048*sin(t*2.35+s)*sit;
+      byName['leg'+i].rotation.x=-(angle+bend)*(1-sit)-sit*1.54;
+      byName['shin'+i].rotation.x=2*bend*(1-sit)+1.49*sit+swing;
+      byName['foot'+i].rotation.set(angle*(1-sit)+.12*lift+.185*sit-swing,s*.095,0);
       const gest=talk*(i?.29:.85)*wave*(.83+.17*sin(t*6.1));
-      byName['arm'+i].rotation.set(.106+s*stride*.632-gest*.37-write*.45-.18*panic,
-        s*write*.35,s*(.03+.048*breathe+.052*move+.31*gest+cheer*(2.35+.151*sin(t*12))+.34*panic));
-      byName['elbow'+i].rotation.x=-.223-.39*move-gest-.92*panic-write*(.79+.095*sin(t*18+i*Math.PI));
+      const hold=i?carry:0,free=1-sit-parcel-hold;
+      const tap=.038*max(0,sin(t*15.72+s*1.3))*sit*keys;
+      byName['arm'+i].rotation.set((.106+s*stride*.632-gest*.37-write*.45-.18*panic)*free
+          -1.116*sit-.59*parcel+.121*hold,
+        s*(write*.35-.426*sit),
+        s*((.03+.048*breathe+.052*move+.31*gest+cheer*(2.35+.151*sin(t*12))+.34*panic)*free+
+          .067*sit+.134*parcel+1.225*hold));
+      byName['elbow'+i].rotation.x=(-.223-.39*move-gest-.92*panic-write*(.79+.095*sin(t*18+i*Math.PI)))*free
+        -(.54+.461*keys)*sit-tap-.823*parcel-.875*hold;
     }
-    shadow.scale.setScalar(1-bounce*.9);
+    shadow.scale.setScalar((1-bounce*.9)*(1-sit));
   };
   person.userData.animate(0,0,'idle');
   // Shared buffer geometries and materials stay alive for the next hires.
