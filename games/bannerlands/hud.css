@@ -1196,12 +1196,15 @@ body[data-selection-kind="building"][data-has-selection="true"] #companyToggle {
 /* Match economy */
 #topbar #manpowerButton {display:flex;align-items:center;min-height:40px;padding:0 2px;background:none;border:0;box-shadow:none;text-align:left;color:#99d6bc}
 #topbar #manpowerButton b {color:#bdeed9}
+#topbar #manpowerButton #manpower {white-space:nowrap}
+#topbar #manpowerButton #manpower i {margin-left:2px;font-style:normal}
 #topbar #manpowerButton.scarce b,#farmList .contested small,#recruitList .needs-recruits .action-copy small {color:#ffab7d}
 #farmSection {scroll-margin-top:8px}
 #farmFilter {background:#14262a;border:1px solid #b69657aa;color:#ffe7b9;border-radius:6px;width:100%;padding:7px 10px;margin-top:6px;font:600 12px/1.2 var(--hud-text)}
 #farmList {max-height:min(36vh,310px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#917d53 transparent}
 #farmLedger,#recruitReserve {display:grid;grid-template-columns:1fr auto;gap:5px 6px;padding:10px 12px;border:1px solid #6187776b;background:linear-gradient(110deg,#243e39,#182c2c);border-radius:8px;color:#f3e4bf;font:12px/1.4 var(--hud-text);margin:4px 0 9px}
-#farmLedger strong,#farmList .producing small {color:#a0e6bd}
+#farmLedger strong,#recruitReserve strong,#farmList .producing small {color:#a0e6bd}
+#farmLedger .capacity-line {color:#f1d49c;border-bottom:1px solid #68877a66;padding-bottom:6px}
 #farmLedger span,#recruitReserve small {grid-column:1/-1;font:11px/1.35 var(--hud-text);color:#d0d8cf}
 #farmList {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));gap:5px;margin:8px 0 14px}
 #farmList button {min-width:0;min-height:44px;background:#13292a;border:1px solid #93845666;border-radius:6px;padding:6px 8px;text-align:left;display:grid;gap:2px}

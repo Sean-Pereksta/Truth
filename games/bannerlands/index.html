@@ -48,9 +48,9 @@
    <div class="resource gold" aria-label="Gold and income"><i class="command-art art-gold" aria-hidden="true"></i><span><b id="gold">1,200</b><small id="income">+0 / sec</small></span></div>
    <button class="resource" id="manpowerButton" aria-label="Manpower and farm locations">
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="12" cy="6.5" r="3.6"/><circle cx="4.4" cy="9" r="2.6"/><circle cx="19.6" cy="9" r="2.6"/><path d="M6.7 13Q1 11 0 17v2h4.4q0-4 2.3-6m10.6 0q5.7-2 6.7 4v2h-4.4q0-4-2.3-6M5.8 20v-2a6.2 6.2 0 1 1 12.4 0v2z"/></svg>
-    <span><b id="manpower">30</b><small>Manpower</small></span>
+    <span><b id="manpower">30<i>/360</i></b><small>Manpower</small></span>
    </button>
-   <div class="resource" title="Army supply used / capacity"><svg><use href="#i-swords"/></svg><span><b id="army">70 <i>/ 180</i></b><small>Supply</small></span></div>
+   <div class="resource" title="Army supply used / capacity"><svg><use href="#i-swords"/></svg><span><b id="army">70 <i>/ 280</i></b><small>Supply</small></span></div>
 
   </div>
   <div class="resource hud-territory" title="Territory held"><svg aria-hidden="true"><use href="#i-flag"/></svg><span><b id="fieldTerritory">0%</b><small>Territory</small></span></div>
@@ -126,7 +126,7 @@
   <section id="farmSection" class="objective-section">
    <div class="section-label">MANPOWER <span id="farmCount"></span></div>
    <div id="farmLedger"></div>
-   <p class="objective-rule">Hold a farm for 6 seconds with ground troops to earn +0.18 Manpower/s for each ally. The first five farms speed training. Secure all three farms in a village for an extra +0.24/s. Contested farms stop producing.</p>
+   <p class="objective-rule">Hold a farm for 6 seconds to earn +0.18 Manpower/s per ally. The first five speed training. All three farms in a village give +0.24/s and +60 capacity. Fighting pauses income. Losing a field removes the village’s capacity.</p>
    <select id="farmFilter" aria-label="Find farms and villages"><option value="near">Nearest farms</option><option value="villages">Villages</option><option value="contested">Contested farms</option><option value="held">Farms we hold</option><option value="all">All farms</option></select>
    <div id="farmList"></div>
   </section>

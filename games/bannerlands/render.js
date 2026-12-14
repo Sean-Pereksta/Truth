@@ -14,6 +14,7 @@ import {flightFrames} from './dragon-flight.js';
 import {DirectionalPalette} from './directional-palette.js';
 import {prepareFireArt,drawGroundFire,drawDragonBreath,createScorchBed,createGroundFlameFrame,drawPackedFlame} from './dragon-flame.js';
 import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
+import {spearCampFrame} from './city-art.js';
 import {queueArtwork} from './asset-loader.js';
 import {drawImpact,validImpactSheet,drawBurst,drawStrike,drawChargeWake} from './battle-effects.js';
 import {citySheets} from './city-sheets.js';
@@ -618,6 +619,7 @@ export class Renderer{
     return {troops:6,troopFrames:48,buildings:6};
   }
   getStructureFrame(type,houseSigil=null,level=1){
+    if(type==='spear_camp')return houseSigil==='bone'?(this.spearCamp??=spearCampFrame()):null;
     if(type==='dragonspire'){
       const row=this.directionalRow('dragon');
       if(row&&!row.loading)this.loadDirectionalRow(row).catch(error=>{this.assetError=error.message;});
@@ -1505,7 +1507,7 @@ export class Renderer{
     }
     if(sprite){if(f.campaign)c.drawImage(sprite,-w/2,12-h,w,h);else c.drawImage(sprite,-70,-134,140,160);}
     // The painted structure is a genuine PNG; lightweight overlays animate its life.
-    const flagPin={keep:[.045,.84,.65],barracks:[.15,.76,.43],range:[.11,.8,.42],stables:[-.15,.68,.35],tower:[0,.84,.56],workshop:[-.25,.65,.35]}[b.type]||[.12,.83,.4];
+    const flagPin={keep:[.045,.84,.65],barracks:[.15,.76,.43],spear_camp:[-.08,.8,.4],range:[.11,.8,.42],stables:[-.15,.68,.35],tower:[0,.84,.56],workshop:[-.25,.65,.35]}[b.type]||[.12,.83,.4];
     if(!f.campaign&&b.type!=='dragonspire')this.flag(c,w*flagPin[0],12-h*flagPin[1],team.teamColor||color,t,flagPin[2]);
     else this.houseBadge(c,team,-w*.34,3-h*.12,keep?15:11);
     const pulse=.72+Math.sin(t*10.5+(b.id||0)*.7)*.12+Math.sin(t*17.3)*.08;

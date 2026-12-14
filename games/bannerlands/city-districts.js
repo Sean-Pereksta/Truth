@@ -17,6 +17,7 @@ const gates=new Set(['gatehouse','great_gatehouse','drawbridge']);
 const sharedYards=['market','house','house','garden','tent','hall','house','forge','market','watch','house'];
 const armedYards=['tent','crates','picket','tent','watch','picket','paddock'];
 const siteYards={
+  spear_camp:['picket','tent'],warband_camp:['target','crates'],
   range:['target','crates'],barracks:['tent','crates'],stables:['paddock','crates'],
   workshop:['forge','crates'],tower:['fire','crates'],dragonspire:['fire','forge']
 };

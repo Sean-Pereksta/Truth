@@ -250,6 +250,101 @@ function tent(c,s){
   poly(c,[[-4,3],[0,-9],[3,4]],'#423325');line(c,0,-18,0,-23,timber,1);
   poly(c,[[0,-24],[8,-22],[0,-20]],s.cloth,gold,.3);
 }
+// This is a production sprite, so both the build card and the battlefield
+// use the same painted frame. Leave the same lower margin as the regular
+// structure atlas and keep the lodge low so it clears the stronghold gate.
+export function spearCampFrame(){
+  const image=document.createElement('canvas'),w=76,h=64,res=3;
+  image.width=w*res;image.height=h*res;
+  const c=image.getContext('2d'),r=dice(514);
+  c.scale(res,res);c.translate(w/2,h-12);c.lineJoin=c.lineCap='round';
+  oval(c,1,-2,36,13,'#221b21aa');
+  oval(c,-1,-3,34,12,ramp(c,-25,-14,40,22,'#936e44','#b99265','#59412f'));
+  for(let i=0;i<145;i++){
+    const a=r()*TAU,d=Math.sqrt(r());
+    oval(c,33*d*Math.cos(a)-1,11*d*Math.sin(a)-3,.35+r()*1.6,.3+r()*.5,i%2?'#60452e70':'#f4d8a16e');
+  }
+  // Rough pickets curve behind the lodge.
+  for(let i=0;i<13;i++){
+    const a=i*Math.PI/12,x=30*Math.cos(a),y=-4-11*Math.sin(a),top=y-9-r()*5;
+    poly(c,[[x-2,y],[x-2,top],[x,top-3],[x+2,top],[x+2,y]],'#633f2c');
+    line(c,x-1,y,x-1,top,'#c79358',1.2);
+  }
+  // Faceted hide panels with a russet border, seams and rawhide lacing.
+  const crown=[-6,-40],hem=[[-31,-6],[-25,0],[-16,3],[-4,5],[7,2],[15,-2],[20,-8]];
+  const skins=['#c98c55','#e4b37d','#ffe3b3','#e1b184','#ac7850','#926446'];
+  for(let i=0;i<skins.length;i++){
+    const a=hem[i],b=hem[i+1],hide=skins[i];
+    const seam=([x,y],t)=>[x+(crown[0]-x)*t,y+(crown[1]-y)*t];
+    poly(c,[crown,a,b],ramp(c,0,-36,0,39,shade(hide,1.12),hide,shade(hide,.52)));
+    poly(c,[seam(a,.16),seam(b,.16),seam(b,.26),seam(a,.26)],shade('#ad4023',1.1-i*.09));
+    line(c,...seam(a,.26),...seam(b,.26),gold,.8);
+    for(let t=.33;t<.87;t+=.085){
+      const [x,y]=seam(a,t);
+      line(c,x-1,y,x+1,y-.8,'#412925',1.3);line(c,x-.8,y,x+.8,y-.8,'#ffecc2',.65);
+    }
+    line(c,...crown,...a,'#422c24',1.1);
+    line(c,crown[0]+.4,crown[1],a[0]+.6,a[1],'#e3b77b',.55);
+  }
+  for(const dx of [-6,0,6]){
+    const x=-6+dx,y=-46-(dx?0:2);
+    line(c,-6,-37,x,y,'#533527',2.4);
+    line(c,-6.5,-37,x-.5,y,'#bf8950',.8);
+    oval(c,x,y,1.1,.6,'#deb278');
+  }
+  for(let i=0;i<4;i++)line(c,-8-i*.35,-40+i,-4+i*.35,-40+i,i%2?'#965832':'#f1be78',1);
+  poly(c,[[-21,2],[-10,-21],[-2,5]],ramp(c,0,-19,0,24,'#100f15','#332022','#e58c3a'),ink,1.4);
+  poly(c,[[-10,-21],[-22,1],[-26,-3]],'#f2ce97');
+  poly(c,[[-10,-21],[-2,5],[3,0]],'#916143');
+  for(let i=0;i<8;i++){
+    line(c,-12-i*1.66,-18+i*2.25,-10-i*1.68,-17+i*2.25,'#815437',.5);
+    line(c,-10+i*1.48,-19+i*2.58,-12+i*1.48,-18+i*2.58,'#f9d484',.55);
+  }
+  // A pale antler crest makes the dark doorway legible at map scale.
+  for(const s of [-1,1]){
+    line(c,-10,-20,-10+s*8,-25,'#583421',3.1);
+    line(c,-10,-20,-10+s*8,-25,'#f6e6be',1.9);
+    for(let i=0;i<2;i++)line(c,-10+s*(4+i*4),-22-i*3,-10+s*(5+i*4),-26-i*3,'#f6e6be',1.3);
+  }
+  poly(c,[[-14,-22],[-6,-22],[-9,-15],[-11,-15]],'#ffebbf');
+  for(const x of [-12,-8])oval(c,x,-20,.9,1.2,ink);
+  // The fan of tall wooden spears gives a distinct silhouette alongside
+  // the slingers' Warband Camp. It is painted once, including the shadows.
+  for(let i=4;i>=0;i--){
+    const x=11+i*4,y=4-i*2,dx=(i-2)*3,height=39-Math.abs(i-2)*4;
+    place(c,x,y,()=>{
+      c.transform(1,0,-dx/height,1,0,0);
+      line(c,0,0,0,-height,ink,2.6);
+      line(c,-.3,0,-.3,-height,'#d29551',1.35);
+      poly(c,[[-2.3,-height],[0,-height-8],[2.3,-height],[0,3-height]],'#ad743c',ink,.9);
+      poly(c,[[-1.9,-height],[0,-height-7],[0,2-height]],'#ffdc90',null);
+      for(let k=0;k<3;k++)line(c,-1,2-height+k,1,2-height+k,k%2?'#d04a26':'#ffb562',.9);
+    });
+  }
+  for(const x of [8,30]){
+    const y=10-x*.5;
+    line(c,x,y,x,y-16,ink,4);line(c,x-.4,y,x-.4,y-16,'#b77945',2);
+  }
+  for(const y of [-4,3]){
+    line(c,6,y,32,y-13,ink,3.8);line(c,6,y-.45,32,y-13.45,'#c58a54',1.6);
+    for(const x of [8,30]){
+      const j=y-(x-6)*.5;
+      for(let k=-1;k<2;k++)line(c,x-1.7+k,j-1.7,x+1+k,j+1.3,'#f7dfa6',.66);
+    }
+  }
+  glow(c,-2,1,10,'#fa772eb3');
+  for(let i=0;i<12;i++)oval(c,-2+6*Math.cos(i*.52),3+3*Math.sin(i*.52),1.7,1.3,i%2?'#756253':'#433833');
+  poly(c,[[-6,3],[-5,-3],[-3,0],[-2,-7],[0,-1],[2,-4],[1,3]],'#f16a24');
+  poly(c,[[-4,3],[-2,-3],[0,3]],'#ffe77a',null);
+  c.globalCompositeOperation='source-atop';
+  for(let i=0;i<1200;i++){
+    const x=r()*w-w/2,y=12-r()*h;
+    c.fillStyle=i%2?'#ffe7a345':'#2617223b';
+    c.fillRect(x,y,.3+r()*1.45,.35+r()*.6);
+  }
+  const scale=68/image.width;
+  return {image,left:0,top:0,width:image.width,height:image.height,scale,drawWidth:68,drawHeight:image.height*scale,house:'bone'};
+}
 function market(c,s,r){
   for(const x of [-11,10])line(c,x,0,x,-15,timber,1.5);
   poly(c,[[-11,-5],[9,-5],[9,1],[-11,1]],'#976340');

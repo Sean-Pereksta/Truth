@@ -1,5 +1,5 @@
 import {flagSite,hasFlagPerk,updateFlag,chooseFlag} from './flag-economy.js';
-import {farmFootprint,placeFarms,updateFarms,recountManpower,trainingFactor,sendForagers,MANPOWER_CAP} from './farms.js';
+import {farmFootprint,placeFarms,updateFarms,recountManpower,trainingFactor,sendForagers} from './farms.js';
 import * as Companies from './companies.js';
 import {registerSiege,siegeCommand,updateSieges,siegeFacility,SIEGE_TRAIN} from './siege.js';
 import {checkpointReload,advanceReload,sweptWeaponContact} from './tactical-combat.js';
@@ -18,7 +18,7 @@ import {BattleAftermath} from './aftermath.js';
 import {startFormationAdvance,updateFormationAdvances} from './formation-advance.js';
 import {compactFiles} from './company-geometry.js';
 import {accessibleSlot,assignFormationSlots,marchSlot} from './formation-placement.js';
-import {registerRegiments,regimentForHouse,regimentAllowed,regimentRequiredBuilding,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,houseCanRecruit,houseCanBuild,shieldFacingMultiplier,migrateLegacyRegiments,REGIMENT_SCHEMA,FREE_FOLK,TREBUCHET_TIMES,trebuchetAnchored,trebuchetOrderLocked} from './regiments.js';
+import {registerRegiments,regimentForHouse,regimentAllowed,regimentRequiredBuilding,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,houseCanRecruit,houseCanBuild,shieldFacingMultiplier,migrateLegacyRegiments,REGIMENT_SCHEMA,FREE_FOLK,FREE_FOLK_BUILDINGS,TREBUCHET_TIMES,trebuchetAnchored,trebuchetOrderLocked} from './regiments.js';
 export const HOUSES = [
   {name:'House Stark',motto:'Winter is coming',sigil:'wolf',color:'#8ac9e8',dark:'#234c61',trait:'Steadfast in the North'},
   {name:'House Lannister',motto:'Hear me roar',sigil:'lion',color:'#ef7165',dark:'#672e31',trait:'The pride of the West'},
@@ -93,7 +93,7 @@ export const HOUSE_CONTENT = {
   frog:{"unit":"crannog_hunter","building":"marsh_hideout","castleName":"Greywater Watch","movement":"Troops move 20% faster in forests.","recruitment":"Marsh Hideouts built in forests train 20% faster."},
   beacon:{"unit":"beacon_engineer","building":"engineers_college","castleName":"The Hightower","movement":"Siege troops move 14% faster.","recruitment":"Paid Beacon Engineer companies cost 15% less while 2 regular siege workshops survive."},
   huntsman:{"unit":"hill_huntsman","building":"huntsman_lodge","castleName":"Horn Hill","movement":"Infantry and archers in Line formation move 12% faster.","recruitment":"Huntsman Lodges train 15% faster after both weapons and armor reach level 1."},
-  bone:{unit:'freefolk_slinger',building:'warband_camp',castleName:'Free Folk Stronghold',movement:'Troops move 15% faster in forests and hills.',recruitment:'Strongholds train spears, Warband Camps train slingers and ranges train archers.'},
+  bone:{unit:'freefolk_slinger',building:'warband_camp',castleName:'Free Folk Stronghold',movement:'Troops move 15% faster in forests and hills.',recruitment:'Spear Camps and strongholds train Hide Spearmen. Warband Camps train slingers and ranges train archers.'},
 };
 for(const h of HOUSES){const c=HOUSE_CONTENT[h.sigil];h.advantages=[...h.advantages,c.movement,c.recruitment];h.specialist=c.unit;h.production=c.building;h.castleName=c.castleName;}
 
@@ -130,6 +130,7 @@ BUILD_DEFS.huntsman_lodge={"label":"Huntsman Lodge","house":"huntsman","cost":39
 UNIT_DEFS.freefolk_spear={label:'Hide Spearmen',class:'infantry',house:'bone',levy:true,cost:90,batch:8,hp:94,damage:11,range:1.08,speed:1.91,rate:.9,radius:.135,spearWeapon:true,spearBrace:true,weaponKind:'spear',weaponReach:1.08,interception:.4,role:'Wooden spears · light hide armor · fast front line',impactName:'Hunting Spears',impact:'Double damage against cavalry. A settled frontal brace takes 40% of the force out of a charge.'};
 UNIT_DEFS.freefolk_slinger={label:'Stone Slingers',class:'archer',house:'bone',cost:105,batch:7,hp:68,damage:12,range:3.1,speed:1.97,rate:.95,radius:.13,projectile:'sling',role:'Fast skirmishers · short range'};
 UNIT_DEFS.freefolk_archer={label:'Hunter Archers',class:'archer',house:'bone',levy:true,cost:135,batch:6,hp:72,damage:15,range:4.85,speed:1.74,rate:1.4,radius:.13,role:'Hunting bows · long-range volleys from behind the spears'};
+BUILD_DEFS.spear_camp={label:'Spear Camp',house:'bone',cost:180,hp:740,interval:18,batch:4,unit:'freefolk_spear',radius:.52,role:'Trains 4 Hide Spearmen every 18 seconds at full training speed'};
 BUILD_DEFS.warband_camp={label:'Warband Camp',house:'bone',cost:210,hp:760,interval:22,batch:4,unit:'freefolk_slinger',radius:.58,role:'Trains 4 stone slingers every 22 seconds before house bonuses'};
 
 const SPECIALIST_IMPACTS={
@@ -164,6 +165,7 @@ export function houseRoster(sigil){
     .filter(type=>type&&houseCanRecruit(type,sigil));
 }
 export function houseBuildings(sigil){
+  if(sigil==='bone')return [...FREE_FOLK_BUILDINGS];
   return ['barracks','range','stables','tower',siegeFacility(sigil),HOUSE_CONTENT[sigil]?.building,
     ...regimentBuildingsForHouse(sigil).filter(type=>type!=='sunbow_corral')]
     .filter(type=>type&&houseCanBuild(type,sigil));
@@ -365,6 +367,7 @@ export class Game {
       this.addBuilding(t,'keep',home.x,home.y);
       this.addBuilding(t,team.sigil==='bone'?'warband_camp':'barracks',home.x+1.65,home.y+.2);
       this.addBuilding(t,'range',home.x-.2,home.y+1.65);
+      if(team.sigil==='bone')this.addBuilding(t,'spear_camp',home.x+1.65,home.y+1.82);
     }
     // All buildings exist before any soldiers are placed, so a later house can
     // never put a new structure underneath a previously mustered army.
@@ -420,6 +423,7 @@ export class Game {
   upgradeTownHall(team=0){
     const s=this.teams[team],d=this.townHallDetails(team);if(!d.alive)return result(false,'Your town hall has fallen.');if(d.maxed)return result(false,'Your Royal Citadel is already level 3.');if(s.gold<d.cost)return result(false,`You need ${d.cost} gold.`);
     const hall=this.buildings.find(b=>b.team===team&&b.type==='keep'&&b.hp>0),next=HALL_LEVELS[d.nextLevel],fraction=hall.hp/hall.maxHp;s.gold-=d.cost;hall.level=d.nextLevel;hall.maxHp=Forts.defensiveHP(hall,next.hp);hall.hp=hall.maxHp*fraction;hall.radius=next.radius;
+    this.recountCastles();
     this.event(`${s.name} upgraded to a level ${hall.level} ${next.label}.`,team);return result(true,`${next.label} complete: level ${hall.level}, ${hall.maxHp.toLocaleString()} maximum health.`);
   }
   towerDetails(id,team=0){
@@ -564,6 +568,7 @@ export class Game {
   }
   eliminate(team,reason='castle',location=null){
     const s=this.teams[team];if(!s?.alive)return;s.alive=false;s.count=0;s.tiles=0;s.value=0;s.banners=0;s.keeps=0;s.cityIncome=0;s.citySupply=0;s.income=0;s.heroTimer=0;s.rally=null;
+    s.manpower=s.manpowerCap=s.manpowerRate=s.castleUpgrades=0;
     delete s.dragonId;
     if(this.dragonBurns)for(const [id,burn] of this.dragonBurns)if(burn.team===team||this.byId.get(id)?.team===team){
       const foe=this.byId.get(id);if(foe&&burn.flight)foe.dragonPanicUntil=0;
@@ -1151,8 +1156,8 @@ export class Game {
   build(type,x,y,team=0){
     const s=this.teams[team],d=BUILD_DEFS[type],tile=this.tileAt(x,y);if(d?.fortification)return result(false,'Select a keep and open Fortifications.');if(!s?.alive||!d||type==='keep')return result(false,'Choose a building.');
     if(type==='siege_camp')return result(false,'Select an army near a hostile castle and choose Lay siege.');
-    if(!houseCanBuild(type,s.sigil))return result(false,s.sigil==='bone'?'The Free Folk build ranges, watchtowers, Warband Camps and Giant Camps.':'Martell cannot build siege works. Build a Sunbow Corral for horse archers.');
     if(d.house&&d.house!==s.sigil)return result(false,'Only this house can build its specialist production structure.');
+    if(!houseCanBuild(type,s.sigil))return result(false,s.sigil==='bone'?'The Free Folk build Spear Camps, ranges, watchtowers, Warband Camps and Giant Camps.':'Martell cannot build siege works. Build a Sunbow Corral for horse archers.');
     if(!tile||tile.owner!==team)return result(false,'Build on territory owned by your house.');
     if(!this.buildingGround(type,x,y))return result(false,'Leave roads, crossings and passes open. Buildings need clear, solid ground.');
     if(s.gold<d.cost)return result(false,`You need ${d.cost} gold.`);
@@ -1179,6 +1184,13 @@ export class Game {
   recruitmentOrigin(team=0,type=null){
     const s=this.teams[team],buildings=this.buildings.filter(b=>b.team===team&&b.hp>0&&!b.fort);if(!s||!buildings.length)return null;const anchor=s.rally||s.home;
     if(UNIT_DEFS[type]?.train)return buildings.find(b=>b.type===siegeFacility(s.sigil))||null;
+    // A camp can field paid levies near the front. Keep stronghold recruitment
+    // available when all camps fall or an older campaign has none yet.
+    if(type==='freefolk_spear'&&s.sigil==='bone'){
+      let camp=null;
+      for(const b of buildings)if(b.type==='spear_camp'&&(!camp||ds(b,anchor)<ds(camp,anchor)))camp=b;
+      if(camp)return camp;
+    }
     if(UNIT_DEFS[type]?.house&&!UNIT_DEFS[type]?.regiment&&!UNIT_DEFS[type].levy){const required=HOUSE_CONTENT[UNIT_DEFS[type].house].building;return buildings.filter(b=>b.type===required||b.type==='keep'&&b.cityLevel>=4).sort((a,b)=>ds(a,anchor)-ds(b,anchor))[0]||null;}
     if(UNIT_DEFS[type]?.regiment){const required=regimentRequiredBuilding(type,s.sigil);return buildings.filter(b=>b.type===required).sort((a,b)=>(type==='dragon'?(b.spawnTimer||0)-(a.spawnTimer||0):UNIT_DEFS[type].musterSeconds?Math.max(0,a.musterCooldown||0)-Math.max(0,b.musterCooldown||0):0)||ds(a,anchor)-ds(b,anchor))[0]||null;}
     return s.sigil==='lion'?buildings.sort((a,b)=>ds(a,anchor)-ds(b,anchor))[0]:buildings.find(b=>b.type==='keep')||buildings[0];
@@ -1910,7 +1922,7 @@ export class Game {
     if(this.regimentSchemaVersion!==REGIMENT_SCHEMA)this.migrateLegacyRegiments();
     if(this.paused)return;dt=clamp(dt,0,.06);this.updateAftermath(dt);if(this.winner!==null)return;this.time+=dt;this.navigation.beginUpdate();this.hash.rebuild(this.units);this.vision?.update();
     for(const s of this.teams)if(s.alive){
-      s.manpower=Math.min(MANPOWER_CAP,s.manpower+s.manpowerRate*dt);
+      s.manpower=Math.min(s.manpowerCap,s.manpower+s.manpowerRate*dt);
       s.gold+=s.income*dt;if(!this.isHuman(s.id)){s.aiClock-=dt;if(s.aiClock<=0){this.ai(s);s.aiClock=this.aiRules.decision;}}
       if(s.heroTimer>0&&!this.mode.kingSurvival){s.heroTimer-=dt;if(s.heroTimer<=0){const keep=this.buildings.find(b=>b.team===s.id&&b.type==='keep'&&b.hp>0);if(keep){this.addUnit(s.id,'hero',keep.x+this.buildingRadius(keep)+.5,keep.y);this.event(`${heroProfile(s).name} returns.`,s.id);}}}
     }
@@ -2337,12 +2349,13 @@ export class Game {
     this.recountCastles();
   }
   recountCastles(){
-    for(const s of this.teams){s.keeps=0;s.cityIncome=0;s.citySupply=0;}
+    for(const s of this.teams){s.keeps=0;s.cityIncome=0;s.citySupply=0;s.castleUpgrades=0;}
     const keeps=[];
     for(const b of this.buildings)if(b.type==='keep'&&b.hp>0){
       keeps.push(b);
       const s=this.teams[b.team];
       s.keeps++;s.cityIncome+=Forts.cityIncome(b);s.citySupply+=Forts.citySupply(b);
+      s.castleUpgrades+=(b.level||1)+(b.cityLevel||1)+(b.defenseLevel||1)-3;
     }
     for(const b of this.buildings)if(b.hp>0&&!b.fort&&(b.type==='tower'||BUILD_DEFS[b.type].unit)){
       const hp=b.type==='tower'?TOWER_LEVELS[b.level||1].hp:BUILD_DEFS[b.type].hp;
@@ -2999,13 +3012,16 @@ export class Game {
     const target=Math.max(total,Math.min(slots.cap-1,total+Math.ceil(Math.max(0,desired-current)/Math.max(.1,current/Math.max(1,total+1))))),previous=plan.production,options=[];
     const reasonFor=(type,kind,rebuild)=>rebuild?`Rebuild lost ${BUILD_DEFS[type].label.toLowerCase()} training.`:counter==='archers'&&kind==='cavalry'?'Scouted archers call for more cavalry training.':counter==='cavalry'&&kind==='infantry'?'Enemy cavalry calls for a stronger infantry screen.':counter==='infantry'&&kind==='archer'?'Scouted infantry calls for more ranged volleys.':counter==='artillery'&&kind==='cavalry'?'Train riders to hunt enemy artillery.':counter==='forts'&&kind==='siege'?'Scouted enemy forts require more siege support.':(type===content?.building||BUILD_DEFS[type].regimentBuilding||BUILD_DEFS[type].conquestBuilding)&&!sites[type]?`Unlock ${UNIT_DEFS[BUILD_DEFS[type].unit].label.toLowerCase()} and strengthen the ${kind} force.`:plan.productionLossRate>.25?'Expand training to replace battlefield losses.':`Add ${kind} training for the ${plan.label.toLowerCase()}.`;
     const reserveAfterPurchase=100;
-    for(const type of ['barracks','range','stables','workshop',content?.building,...regimentBuildingsForHouse(s.sigil)].filter(type=>type&&houseCanBuild(type,s.sigil))){
+    for(const type of houseBuildings(s.sigil)){
+      if(!BUILD_DEFS[type].unit)continue;
       // Establish ordinary artillery before saving for a unique, two-minute hatch.
       // A rich opening can afford the spire outright; one spire serves the whole army.
       if(type==='dragonspire'&&(sites[type]||!sites.workshop&&!sites.dragonfire_foundry&&s.gold<BUILD_DEFS[type].cost+reserveAfterPurchase))continue;
       if(type==='giant_camp'&&(sites[type]||0)>=Math.max(1,s.keeps||1))continue;
-      // Both camps and ranges feed the same hunter line. Fund another only
-      // when there are recruits to sustain it, keeping gold for spear levies.
+      // Preserve funding for giants and replacement camps when current
+      // training can already use the village network's entire output.
+      if(type==='spear_camp'&&sites[type]&&manpowerDemand>=s.manpowerRate)continue;
+      // Both slingers and archers fill the same ranged role.
       if(s.sigil==='bone'&&(type==='warband_camp'||type==='range')&&sites[type]){
         if(manpowerDemand>=s.manpowerRate||sites[type]>(sites[type==='warband_camp'?'range':'warband_camp']||0))continue;
       }

@@ -54,12 +54,14 @@ export function regimentBuildingsForHouse(sigil){return [REGIMENT_BUILDINGS[sigi
 export function regimentBuildingForHouse(sigil){return regimentBuildingsForHouse(sigil)[0]||null;}
 export function regimentRequiredBuilding(type,sigil){return [...Object.values(REGIMENT_BUILDINGS),...Object.values(CONQUEST_BUILDINGS),...Object.values(FRONTIER_BUILDINGS)].find(b=>b.house===sigil&&b.unit===type)?.type||null;}
 export const FREE_FOLK=Object.freeze(['freefolk_spear','freefolk_slinger','freefolk_archer','giant']);
-const folkBuildings=['range','tower','warband_camp','giant_camp'];
+export const FREE_FOLK_BUILDINGS=Object.freeze(['spear_camp','range','tower','warband_camp','giant_camp']);
 export function houseCanRecruit(type,sigil){
   return sigil==='bone'?FREE_FOLK.includes(type):!(sigil==='sun'&&type==='siege')&&!FREE_FOLK.includes(type);
 }
 export function houseCanBuild(type,sigil){
-  return sigil==='bone'?folkBuildings.includes(type):!(sigil==='sun'&&type==='workshop')&&type!=='warband_camp'&&type!=='giant_camp';
+  if(type==='range'||type==='tower')return true;
+  if(sigil==='bone')return FREE_FOLK_BUILDINGS.includes(type);
+  return !(sigil==='sun'&&type==='workshop')&&!FREE_FOLK_BUILDINGS.includes(type);
 }
 export function shieldFacingMultiplier(target,source,equipment=undefined){
   const shieldType=equipment===undefined?(target?.shieldType||(target?.type==='shield_bearer'?'heavy':null)):equipment;
@@ -90,7 +92,7 @@ export function migrateLegacyRegiments(state,definitions,buildings){
   }
   for(const b of state.buildings||[]){
     if(state.teams[b.team]?.sigil==='bone'&&['barracks','stables','workshop'].includes(b.type)){
-      const type=b.type==='stables'?'range':'warband_camp',d=buildings?.[type];
+      const type=b.type==='barracks'?'spear_camp':b.type==='stables'?'range':'warband_camp',d=buildings?.[type];
       if(d){const scale=d.hp/(buildings[b.type]?.hp||b.maxHp);b.hp*=scale;b.maxHp*=scale;b.radius=d.radius;}
       b.type=type;
     }

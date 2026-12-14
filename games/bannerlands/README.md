@@ -19,7 +19,23 @@ your alliance controls all three. A rival can cut that bonus by disputing one fi
 
 Every allied house earns the full farm income. A starting keep and a complete
 village together produce one recruit per second. Houses start with 30 Manpower
-and can bank 120. Automatic and paid companies use one per recruit. Event
+and space for 360, above the initial 280 army supply. Tap **Manpower** to see
+what contributes to your current limit.
+
+| Source | Manpower capacity |
+| --- | ---: |
+| Army supply limit | Full limit, including new castles and City upgrades |
+| Base reserve | +40 |
+| Each standing castle, including the first | +40 |
+| Each Town Hall, City, or Defenses upgrade | +20 |
+| Each complete village held by your alliance | +60 |
+
+A second castle adds 100 capacity including its 60 supply. Each City upgrade
+adds 35 including its 15 supply. A contested field pauses income but retains
+storage until it changes hands. Lost capacity immediately removes excess
+reserves. Existing troops remain in the field.
+
+Automatic and paid companies use one Manpower per recruit. Event
 reinforcements, commander returns, house powers and dragon hatching are exempt.
 Supply still limits how many troops can be in the field. Completed companies
 retain their training progress while waiting for recruits or supply.
@@ -35,7 +51,11 @@ or use the arrow keys to turn the model. Home restores the starting angle.
 Select a troop for stats or compare all houses in the guide.
 
 The Free Folk open with 38 Hide Spearmen, 16 Stone Slingers, 15 Hunter Archers
-and their commander. The stronghold trains spearmen, the Warband Camp trains
+and their commander. They start with a Spear Camp, Warband Camp and range.
+Choose **Build → Spear Camp** or press **Shift+B** to add another for 180 gold.
+Each camp trains four Hide Spearmen every 18 seconds at full speed. Paid
+spearmen arrive at the camp nearest your rally point. The stronghold also
+trains spearmen and can muster them if all camps fall. The Warband Camp trains
 slingers and the range trains archers. Watchtowers and Giant Camps round out
 their construction options. Wild Muster calls up 20 extra spearmen.
 

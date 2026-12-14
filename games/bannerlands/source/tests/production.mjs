@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import {Game,HOUSES,BUILD_DEFS} from '../../core.js';
 import {CONQUEST_BUILDINGS} from '../../regiments.js';
-import {MANPOWER_CAP} from '../../farms.js';
 
 let cases=0;
 const test=(name,fn)=>{fn();cases++;console.log(`PASS ${name}`);};
@@ -157,7 +156,7 @@ test('Expanded wealthy realms can build duplicate facilities beyond the old fift
   s.upgrades.economy=500;g.recount();s.gold=30000;g.time=100;
   // This fixture advances the planning clock directly, skipping Game.update.
   // Include the recruits generated during each eight-second decision window.
-  for(let i=0;i<22;i++){tick(state);g.time+=8;s.manpower=Math.min(MANPOWER_CAP,s.manpower+s.manpowerRate*8);}
+  for(let i=0;i<22;i++){tick(state);g.time+=8;s.manpower=Math.min(s.manpowerCap,s.manpower+s.manpowerRate*8);}
   const network=factories(g,s),counts={};for(const b of network)counts[b.type]=(counts[b.type]||0)+1;
   assert.ok(network.length>15,`Expected more than15 factories, found ${network.length}`);assert.ok(Object.values(counts).some(n=>n>3));assert.ok(s.gold>=0);
   for(const b of network.filter(b=>b.spawnTimer===0))assert.equal(g.tileAt(b.x,b.y).owner,s.id);

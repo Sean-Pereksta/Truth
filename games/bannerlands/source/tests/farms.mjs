@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Game,BUILD_DEFS} from '../../core.js';
 import {LAND_MAPS} from '../../lands.js';
-import {updateFarms,trainingFactor,MANPOWER_CAP,farmVillages,villageOwner,sendForagers} from '../../farms.js';
+import {updateFarms,trainingFactor,farmVillages,villageOwner,sendForagers} from '../../farms.js';
 import {settleAppearance} from '../../fortifications.js';
 import {snapshotWorld,applySnapshot,createRemoteGame} from '../../multiplayer/snapshot.js';
 import {createSnapshotDelta,applySnapshotDelta} from '../../multiplayer/transport-delta.js';
@@ -59,12 +59,50 @@ test('farms need six seconds on the ground, pay allies and stop during a fight',
 });
 test('castle income, city investment, farm loss and reserve limits',()=>{
  const g=make(),s=g.teams[0],keep=g.buildings[0];s.gold=5000;
+ assert.equal(s.cap,280);assert.equal(s.manpowerCap,360);
  assert.ok(g.fortify({action:'developCity',keepId:keep.id}).ok);assert.equal(s.manpowerRate,.27);
+ assert.equal(s.cap,295);assert.equal(s.manpowerCap,395);
  g.captureCastle(g.castles.find(c=>c.ruined),0);assert.equal(s.manpowerRate,.49);
+ assert.equal(s.cap,355);assert.equal(s.manpowerCap,495);
  const site=g.farms[0],u=capture(g,site);assert.equal(s.manpowerRate,.67);
- s.manpower=MANPOWER_CAP;g.update(.05);assert.equal(s.manpower,MANPOWER_CAP);
- u.hp=0;capture(g,site,1);assert.equal(s.manpowerRate,.49);assert.equal(s.manpower,MANPOWER_CAP);
+ s.manpower=494.999;g.update(.05);assert.equal(s.manpower,495);
+ u.hp=0;capture(g,site,1);assert.equal(s.manpowerRate,.49);assert.equal(s.manpower,495);
  s.manpower=0;g.paused=true;g.update(.05);assert.equal(s.manpower,0);
+});
+test('each paid castle level adds storage once and losing an upgraded keep clamps banked recruits',()=>{
+ const g=make(),s=g.teams[0],home=g.buildings[0];
+ s.gold=20000;
+ assert.ok(g.upgradeTownHall().ok);assert.equal(s.manpowerCap,380);
+ assert.ok(g.fortify({action:'developDefenses',keepId:home.id}).ok);assert.equal(s.manpowerCap,400);
+ assert.ok(g.captureCastle(g.castles.find(c=>c.ruined),0));
+ const second=g.buildings.find(b=>b.team===0&&b.type==='keep'&&b!==home);
+ assert.equal(s.manpowerCap,500);
+ assert.ok(g.fortify({action:'developCity',keepId:second.id}).ok);
+ assert.ok(g.fortify({action:'developDefenses',keepId:second.id}).ok);
+ g.recount();g.recount();assert.equal(s.castleUpgrades,4);
+ assert.equal(s.manpowerCap,555);assert.equal(s.manpower,30);
+ s.manpower=s.manpowerCap;home.hp=0;g.ruinCastle(home);
+ assert.equal(s.cap,295);assert.equal(s.castleUpgrades,2);
+ assert.equal(s.manpowerCap,415);assert.equal(s.manpower,415);
+ assert.equal(g.teams[1].manpowerCap,360);
+});
+test('a village shares storage with allies and keeps it during a raid until a field changes hands',()=>{
+ const g=make({mode:'team-conquest',enemies:3}),v=farmVillages(g)[0],s=g.teams[0],ally=g.teams[1];
+ const guards=v.farms.map((f,i)=>capture(g,f,i%2));
+ for(const team of [s,ally]){
+  assert.equal(team.manpowerCap,420);team.manpower=417;
+ }
+ assert.equal(g.teams[2].manpowerCap,360);
+ const first=v.farms[0];
+ g.addUnit(2,'infantry',first.x,first.y);g.hash.rebuild(g.units);updateFarms(g,8);
+ assert.equal(s.villageCount,0);assert.equal(s.heldVillages,1);
+ assert.equal(s.manpowerCap,420);assert.equal(s.manpower,417);
+ guards[0].hp=0;updateFarms(g,5.99);assert.equal(s.manpowerCap,420);
+ updateFarms(g,.01);
+ for(const team of [s,ally]){
+  assert.equal(team.heldVillages,0);assert.equal(team.manpowerCap,360);
+  assert.equal(team.manpower,360);assert.ok(team.manpowerCap>team.cap);
+ }
 });
 test('paid and passive recruitment charge once, wait at zero and resume fairly',()=>{
  const g=make(),s=g.teams[0],a=g.buildings[1],b=g.buildings[0],before=s.gold;
@@ -102,12 +140,16 @@ test('farm control, manpower and stable architecture survive network deltas with
  assert.ok(!g.isVisibleTo(0,f));capture(g,f,1);
  const a=snapshotWorld(g,0,{sequence:1,initial:true}),remote=createRemoteGame(a);
  assert.equal(remote.teams[1].manpower,undefined);assert.equal(remote.farms[f.id].ownerAlliance,undefined);
+ assert.equal(remote.teams[1].manpowerCap,undefined);assert.equal(remote.teams[1].castleUpgrades,undefined);
+ assert.equal(remote.teams[0].manpowerCap,360);
  assert.ok(remote.farms[f.id].unseen);
  assert.equal(farmVillages(remote).length,farmVillages(g).length);
  const site=g.farms[0];capture(g,site);g.teams[0].manpower=11;
+ g.teams[0].gold=1000;assert.ok(g.upgradeTownHall().ok);
  const b=snapshotWorld(g,0,{sequence:2}),delta=createSnapshotDelta(a,b,1,2);
  applySnapshot(remote,applySnapshotDelta(a,delta));
  assert.equal(remote.teams[0].manpower,11);assert.equal(remote.teams[0].manpowerRate,.40);
+ assert.equal(remote.teams[0].manpowerCap,380);assert.equal(remote.teams[0].castleUpgrades,1);
  assert.equal(remote.farms[0].ownerAlliance,0);assert.equal(remote.farms[f.id].ownerAlliance,undefined);
  assert.deepEqual(remote.buildings[0].appearance,g.buildings[0].appearance);
 });
@@ -124,6 +166,7 @@ test('a full village pays a bonus until any field is contested, including on gue
  const next=snapshotWorld(g,0,{sequence:2});
  applySnapshot(remote,applySnapshotDelta(before,createSnapshotDelta(before,next,1,2)));
  assert.equal(villageOwner(remote,cluster,0),null);assert.equal(remote.teams[0].villageCount,0);
+ assert.equal(remote.teams[0].manpowerCap,420);assert.equal(remote.teams[0].heldVillages,1);
 });
 test('Warlord routes a successful party through a village without recalling the main army',()=>{
  const g=make({difficulty:'warlord'}),s=g.teams[1],v=farmVillages(g)[0],army=g.group(1);

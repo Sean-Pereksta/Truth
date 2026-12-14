@@ -358,11 +358,16 @@ test('All sixteen houses have matching recruitment, structures and keyboard shor
     assert.equal(regimentForHouse(sigil),regiment);f.context.buildActionLists();const rows=f.refreshMenu();
     if(sigil==='bone'){
       assert.deepEqual(rows.recruit.map(b=>b.dataset.recruit),['freefolk_spear','freefolk_slinger','freefolk_archer','giant']);
-      assert.deepEqual(rows.build.map(b=>b.dataset.build),['range','tower','warband_camp','giant_camp']);
-      assert.match(rows.build[0].title,/Hunter Archers/);
-      assert.match(rows.build[2].title,/Stone Slingers/);
+      assert.deepEqual(rows.build.map(b=>b.dataset.build),['spear_camp','range','tower','warband_camp','giant_camp']);
+      assert.match(rows.build[0].title,/Hide Spearmen/);
+      assert.match(rows.build[1].title,/Hunter Archers/);
+      assert.match(rows.build[3].title,/Stone Slingers/);
       assert.deepEqual(rows.recruit.map(b=>b.getAttribute('aria-keyshortcuts')),['Shift+1','Shift+2','Shift+3','Shift+4']);
-      assert.deepEqual(rows.build.map(b=>b.getAttribute('aria-keyshortcuts')),['Shift+A','Shift+T','Shift+H','Shift+J']);
+      assert.deepEqual(rows.build.map(b=>b.getAttribute('aria-keyshortcuts')),['Shift+B','Shift+A','Shift+T','Shift+H','Shift+J']);
+      f.win.dispatch('keydown',f.event({key:'B',code:'KeyB',shiftKey:true}));
+      assert.equal(f.ui.buildMode,'spear_camp');
+      f.context.showTab('army');
+      assert.equal(f.ui.buildMode,null);
       f.game.addBuilding(0,'warband_camp',40.5,40.5);f.game.teams[0].gold=1000;
       f.win.dispatch('keydown',f.event({key:'@',code:'Digit2',shiftKey:true}));
       assert.equal(f.game.group(0).length,9);

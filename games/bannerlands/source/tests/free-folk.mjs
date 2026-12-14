@@ -6,7 +6,7 @@ import {SIEGE_TRAIN} from '../../siege.js';
 const bone=HOUSES.findIndex(h=>h.sigil==='bone');
 const campaign=(options={})=>new Game({house:bone,enemies:1,landscape:'open',scale:'standard',seed:44277,...options});
 const roster=['freefolk_spear','freefolk_slinger','freefolk_archer','giant'];
-const structures=['range','tower','warband_camp','giant_camp'];
+const structures=['spear_camp','range','tower','warband_camp','giant_camp'];
 const counts=units=>Object.fromEntries(Object.entries(Object.groupBy(units,u=>u.type)).map(([type,list])=>[type,list.length]));
 
 assert.deepEqual(houseRoster('bone'),roster);
@@ -22,6 +22,8 @@ assert.ok(UNIT_DEFS.freefolk_archer.speed>UNIT_DEFS.archer.speed);
 for(const {sigil} of HOUSES){
   if(sigil==='bone')continue;
   for(const type of roster)assert.equal(houseCanRecruit(type,sigil),false);
+  assert.equal(houseCanBuild('spear_camp',sigil),false);
+  assert.ok(!houseBuildings(sigil).includes('spear_camp'));
   assert.ok(houseBuildings(sigil).length>structures.length);
   assert.ok(houseRoster(sigil).every(type=>!roster.includes(type)));
 }
@@ -31,8 +33,8 @@ console.log('PASS Free Folk own a compact, lightly armed, faster roster.');
   const g=campaign(),s=g.teams[0];
   assert.deepEqual(counts(g.group(0)),{hero:1,freefolk_spear:38,freefolk_slinger:16,freefolk_archer:15});
   const posts=g.buildings.filter(b=>b.team===0);
-  assert.deepEqual(posts.map(b=>b.type),['keep','warband_camp','range']);
-  assert.deepEqual(posts.map(b=>g.productionStatus(b).unit),roster.slice(0,3));
+  assert.deepEqual(posts.map(b=>b.type),['keep','warband_camp','range','spear_camp']);
+  assert.deepEqual(posts.map(b=>g.productionStatus(b).unit),[...roster.slice(0,3),'freefolk_spear']);
   s.gold=10000;s.manpower=100;
   for(const type of ['infantry','cavalry','archer','siege','lance_champion','freefolk_berserker',...Object.keys(SIEGE_TRAIN)]){
     assert.equal(g.recruit(type).ok,false,type);
@@ -55,7 +57,7 @@ console.log('PASS Free Folk own a compact, lightly armed, faster roster.');
   posts[0].cityLevel=5;
   for(const b of posts)b.spawnTimer=BUILD_DEFS[b.type].interval;
   g.updateBuildings(.01);
-  assert.deepEqual(counts(g.units.slice(before)),{freefolk_spear:3,freefolk_slinger:6,freefolk_archer:6});
+  assert.deepEqual(counts(g.units.slice(before)),{freefolk_spear:7,freefolk_slinger:6,freefolk_archer:6});
   const limit=g.units.length;
   assert.equal(g.useHousePower([],0).ok,true);
   assert.deepEqual(counts(g.units.slice(limit)),{freefolk_spear:20});
@@ -65,6 +67,40 @@ console.log('PASS Free Folk own a compact, lightly armed, faster roster.');
   assert.equal(g.recruitDetails('freefolk_archer').unlocked,true);
 }
 console.log('PASS Starting forces, paid recruits, upgrades, Wild Muster and facility loss respect the roster.');
+
+{
+  const g=campaign(),s=g.teams[0],keep=g.buildings[0],camp=g.buildings.find(b=>b.type==='spear_camp');
+  const d=BUILD_DEFS.spear_camp,original=s.gold;
+  assert.equal(g.recruitmentOrigin(0,'freefolk_spear'),camp);
+  assert.ok(g.buildingGround(camp.type,camp.x,camp.y));
+  for(const b of g.buildings)if(b!==camp)assert.ok(Math.hypot(camp.x-b.x,camp.y-b.y)>=camp.radius+b.radius+.45);
+  assert.ok(g.units.every(u=>Math.hypot(camp.x-u.x,camp.y-u.y)>camp.radius+u.radius));
+  const x=s.home.x-2,y=s.home.y-2;
+  assert.equal(g.build('spear_camp',x,y,1).ok,false);
+  assert.equal(g.build('spear_camp',x,y).ok,true);
+  assert.equal(s.gold,original-d.cost);
+  const second=g.buildings.at(-1);
+  assert.equal(second.type,'spear_camp');
+  s.rally=second.rally={x:x-2,y:y-2};
+  assert.equal(g.recruitmentOrigin(0,'freefolk_spear'),second);
+  const before=g.units.length;
+  second.spawnTimer=d.interval;
+  s.manpower=d.batch-1;
+  g.updateBuildings(.01);
+  assert.equal(g.productionStatus(second).blocked,'manpower');
+  assert.equal(g.units.length,before);
+  s.manpower=d.batch;
+  g.updateBuildings(.01);
+  assert.equal(s.manpower,0);
+  assert.deepEqual(counts(g.units.slice(before)),{freefolk_spear:4});
+  assert.ok(g.units.slice(before).every(u=>u.order.groupX===s.rally.x&&u.order.groupY===s.rally.y));
+  second.hp=0;
+  assert.equal(g.recruitmentOrigin(0,'freefolk_spear'),camp);
+  camp.hp=0;
+  assert.equal(g.recruitmentOrigin(0,'freefolk_spear'),keep);
+  assert.equal(g.productionStatus(keep).unit,'freefolk_spear');
+}
+console.log('PASS Repeatable Spear Camps train only spearmen, consume Manpower, honor rallies and fall back to the stronghold.');
 
 {
   const g=campaign({mode:'defend-king'}),before=g.units.length;
@@ -94,7 +130,9 @@ console.log('PASS Hunters fire single-target stones or arrows and woodland cover
 {
   const g=campaign({houses:[0,bone]}),s=g.teams[1],plan=g.aiPlanFor(s);
   const start=g.units.length;
+  const original=g.buildings.find(b=>b.type==='spear_camp');
   for(let i=0;i<8;i++){
+    if(i===1)original.hp=0;
     s.gold=2500;s.manpower=50;
     g.time+=10;plan.economyAt=0;
     g.aiEconomy(s,plan,g.group(s.id),false);
@@ -102,6 +140,7 @@ console.log('PASS Hunters fire single-target stones or arrows and woodland cover
     assert.equal(plan.production.ratios.cavalry+plan.production.ratios.siege,0);
   }
   assert.ok(g.units.length>start);
+  assert.ok(g.buildings.some(b=>b.team===1&&b.type==='spear_camp'&&b.hp>0&&b!==original));
   assert.ok(g.units.slice(start).every(u=>roster.includes(u.type)));
   assert.ok(g.buildings.filter(b=>b.team===1&&b.type!=='keep').every(b=>structures.includes(b.type)));
 }
@@ -115,6 +154,6 @@ console.log('PASS Rival spending, construction and reinforcements obey the same 
   assert.equal(g.regimentSchemaVersion,REGIMENT_SCHEMA);
   assert.equal(rider.type,'freefolk_slinger');assert.equal(rider.hp/rider.maxHp,.25);
   assert.equal(legacy.type,'freefolk_spear');assert.equal(legacy.hp/legacy.maxHp,.5);
-  assert.equal(post.type,'warband_camp');assert.equal(post.hp/post.maxHp,.5);
+  assert.equal(post.type,'spear_camp');assert.equal(post.hp/post.maxHp,.5);
 }
 console.log('PASS Older Free Folk forces convert without healing or losing their units.');

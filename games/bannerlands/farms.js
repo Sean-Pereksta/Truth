@@ -6,7 +6,13 @@ export const FARM_YIELD=.18;
 export const FARM_BONUS=.24;
 export const KEEP_YIELD=.22;
 export const CITY_YIELD=.05;
-export const MANPOWER_CAP=120;
+// Storage is in addition to the army's supply limit. Only a change of
+// ownership can remove a village's storage. A contest pauses its yield.
+export const MANPOWER_RESERVE=Object.freeze({base:40,castle:40,level:20,village:60});
+export function manpowerLimit(s){
+  const r=MANPOWER_RESERVE;
+  return s.cap+r.base+s.keeps*r.castle+s.castleUpgrades*r.level+s.heldVillages*r.village;
+}
 export const BASE_TRAINING=.70;
 const distance=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
 const names=['Amberfield','Honeybrook','Fox Hollow','Wheatcross','Red Orchard','High Pasture','Briar Mill','Hayford','Mossbank','Bellacre','Golden Vale','Shepherd’s Rest','Oakridge','Bracken Hill','Clover Bend','Southwind','Thistlewood','Appleby','Rye Meadow','Old Hops','Cornhill','Ashford','Windmill Hill','Greenbank'];
@@ -25,12 +31,12 @@ export function farmVillages(g){
   groups.set(key,all);
   return all;
 }
-export function villageOwner(g,v,team){
+export function villageOwner(g,v,team,requireSecure=true){
   if(!v||v.farms.length!==3)return null;
   let owner=null;
   for(const site of v.farms){
     const f=team==null?site:farmView(g,site,team);
-    if(f.contested||f.ownerAlliance==null||owner!=null&&f.ownerAlliance!==owner)return null;
+    if((requireSecure&&f.contested)||f.ownerAlliance==null||owner!=null&&f.ownerAlliance!==owner)return null;
     owner=f.ownerAlliance;
   }
   return owner;
@@ -149,16 +155,21 @@ export function trainingFactor(team){
 }
 
 export function recountManpower(g){
-  const held=new Uint16Array(16),secured=new Uint16Array(16);
+  const held=new Uint16Array(16),secured=new Uint16Array(16),owned=new Uint16Array(16);
   for(const f of g.farms||[])if(!f.contested&&f.ownerAlliance!=null)held[f.ownerAlliance]++;
   for(const v of farmVillages(g)){
-    const owner=villageOwner(g,v);
-    if(owner!=null)secured[owner]++;
+    const owner=villageOwner(g,v,undefined,false);
+    if(owner==null)continue;
+    owned[owner]++;
+    if(!v.farms.some(f=>f.contested))secured[owner]++;
   }
   for(const s of g.teams){
-    s.manpower??=30;
     s.farmCount=held[s.alliance];
     s.villageCount=secured[s.alliance];
+    s.heldVillages=owned[s.alliance];
+    s.manpowerCap=s.alive?manpowerLimit(s):0;
+    // A lost castle or field reduces storage immediately, even between ticks.
+    s.manpower=Math.min(s.manpower??30,s.manpowerCap);
     s.manpowerRate=s.alive?Math.round(100*(s.keeps*KEEP_YIELD+s.citySupply/15*CITY_YIELD+s.farmCount*FARM_YIELD+s.villageCount*FARM_BONUS))/100:0;
   }
 }

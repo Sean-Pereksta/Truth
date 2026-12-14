@@ -7,6 +7,7 @@ import {Game,HOUSES} from '../../core.js';
 import {FORTS} from '../../fortifications.js';
 import {CityAtlas,cityStyle,deckHeights} from '../../city-art.js';
 import {CityDistricts,planDistrict,cityHitbox,wallFoot} from '../../city-districts.js';
+import {Renderer} from '../../render.js';
 
 const game=new Game({seed:17,enemies:1,scale:'standard',landscape:'open'});
 const k=game.buildings[0],posts=game.buildings.filter(b=>b.team===0);
@@ -68,6 +69,27 @@ try{raster=require(process.env.LANDS_CANVAS_MODULE||'@napi-rs/canvas');}
 catch{console.log('SKIP city raster checks: set LANDS_CANVAS_MODULE.');process.exit(0);}
 globalThis.document={createElement:()=>raster.createCanvas(1,1)};
 const atlas=new CityAtlas(),typeHashes=new Set(),digest=c=>createHash('sha256').update(c.toBuffer('image/png')).digest('hex');
+{
+  const team=HOUSES.find(h=>h.sigil==='bone'),card=raster.createCanvas(96,96),field=raster.createCanvas(120,120);
+  const r=new Renderer(field),post={id:48,type:'spear_camp',team:0,x:0,y:0,hp:500,maxHp:500};
+  r.houseArtReady=true;r.houseProductionFrames.bone={house:'bone'};
+  const frame=r.getStructureFrame(post.type,'bone');
+  assert.equal(r.getStructureFrame('warband_camp','bone'),r.houseProductionFrames.bone);
+  assert.notEqual(frame,r.houseProductionFrames.bone);
+  assert.equal(r.getStructureFrame(post.type,'wolf'),null);
+  assert.ok(frame.drawHeight<60,'The camp fits in front of the Free Folk gate');
+  const blank=digest(card);
+  r.drawStructurePortrait(card,post.type,team);
+  assert.notEqual(digest(card),blank);
+  const sprite=r.structureSprite(post.type,team.color,team.sigil);
+  const ctx=field.getContext('2d');ctx.translate(60,88);
+  r.building(ctx,post,{teams:[team],time:1});
+  const pixels=ctx.getImageData(26,43,68,57).data;
+  assert.ok(pixels.filter((v,i)=>i%4===0&&v>50&&pixels[i+3]>128).length>1000);
+  assert.equal(r.getStructureFrame(post.type,'bone'),frame);
+  assert.equal(r.structureSprite(post.type,team.color,team.sigil),sprite);
+  console.log('PASS Spear Camp has a distinct cached model for its build card and the battlefield');
+}
 for(const type of Object.keys(FORTS)){
   const cell=atlas.get(game.teams[0],type);
   assert.equal(atlas.get(game.teams[0],type),cell);

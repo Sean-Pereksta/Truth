@@ -1,7 +1,7 @@
 // A protocol major or game/asset version mismatch is rejected before a seat can
 // enter battle. Preview versions deliberately require an exact match.
 export const PROTOCOL_VERSION=1;
-export const GAME_VERSION='0.5.0-fields-of-power.1';
+export const GAME_VERSION='0.5.0-fields-of-power.2';
 export const ASSET_VERSION='fields-of-power.1';
 export const MAX_HUMANS=4;
 export const MAX_COMMAND_IDS=12000;

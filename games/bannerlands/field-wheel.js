@@ -1,4 +1,5 @@
 import {FORTS,fortPlan} from './fortifications.js';
+import {MANPOWER_RESERVE} from './farms.js';
 
 // Display prices from the simulation. Only the match owner executes purchases.
 const shapes = {
@@ -35,7 +36,7 @@ export function structureQuote(g,id,team=g.playerTeam??0){
   const b=g.byId.get(id),owner=g.teams[team];
   if(!owner?.alive||!b||b.team!==team||b.hp<=0||g.winner!=null)return null;
   const priced=d=>({...d,available:d.alive&&!d.maxed&&owner.gold>=d.cost,
-    next:d.maxed?'Maximum level':'Level '+d.nextLevel+' · '+d.nextHp+' maximum HP'});
+    next:d.maxed?'Maximum level':'Level '+d.nextLevel+' · '+d.nextHp+' maximum HP'+(b.type==='keep'?' · +'+MANPOWER_RESERVE.level+' Manpower capacity':'')});
   if(b.type==='keep'){
     const details=g.castleDetails(id,team);
     if(!details)return null;

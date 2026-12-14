@@ -37,5 +37,5 @@
     "test:sieges-browser": "node source/tests/banner-companies-browser.mjs && node source/tests/siege-browser.mjs && node source/tests/soundscape-browser.mjs && node source/tests/mobile-sieges.mjs",
     "benchmark:sieges": "node source/tests/age-of-sieges-benchmark.mjs"
   },
-  "version": "0.5.0-fields-of-power.1"
+  "version": "0.5.0-fields-of-power.2"
 }
