@@ -13,7 +13,7 @@ const k=game.buildings[0],posts=game.buildings.filter(b=>b.team===0);
 const originalSeed=game.seed;
 const layouts=[];
 for(let stage=1;stage<=4;stage++){
-  k.stage=stage;
+  k.stage=stage;k.appearance={stage,city:1,defense:1,at:0};
   const plan=planDistrict(game,k,posts);
   assert.deepEqual(plan,planDistrict(game,k,posts),'Plot placement is deterministic');
   assert.ok(plan.roads.length>=4&&plan.plots.length>5);

@@ -18,7 +18,7 @@ const members=(g,type)=>g.units.filter(u=>u.type===type&&u.hp>0);
 test('Only the requested houses gain shield or lance regiments and existing spears stay exclusive',()=>{
   assert.deepEqual(SHIELD_HOUSES,['lion']);assert.deepEqual(PIKE_HOUSES,['wolf','rose']);assert.deepEqual(CHAMPION_HOUSES,['bear','sun','falcon']);
   assert.equal(UNIT_DEFS.shield_bearer.class,'infantry');assert.equal(UNIT_DEFS.lance_champion.class,'cavalry');
-  assert.deepEqual(Object.keys(UNIT_DEFS).filter(type=>UNIT_DEFS[type].spearBrace).sort(),['bridge_warden','crannog_spearhand','dread_pike','hornhill_halberdier','thornwall_pikeman','winter_pikeman']);
+  assert.deepEqual(Object.keys(UNIT_DEFS).filter(type=>UNIT_DEFS[type].spearBrace).sort(),['bridge_warden','crannog_spearhand','dread_pike','freefolk_spear','hornhill_halberdier','thornwall_pikeman','winter_pikeman']);
   for(const house of HOUSES){
     const expected=PIKE_HOUSES.includes(house.sigil)?(house.sigil==='wolf'?'winter_pikeman':'thornwall_pikeman'):SHIELD_HOUSES.includes(house.sigil)?'shield_bearer':CHAMPION_HOUSES.includes(house.sigil)?'lance_champion':CONQUEST_BUILDINGS[house.sigil]?.unit||FRONTIER_BUILDINGS[house.sigil]?.unit||null;
     assert.equal(regimentForHouse(house.sigil),expected);
@@ -38,7 +38,7 @@ test('Only the requested houses gain shield or lance regiments and existing spea
 });
 
 test('Requested raiders and rangers gain ten percent speed without compounding registration',()=>{
-  const expected={river_ranger:1.672,freefolk_berserker:1.738,ironborn_reaver:1.815};
+  const expected={river_ranger:1.672,ironborn_reaver:1.815};
   for(const [type,speed]of Object.entries(expected))assert.equal(UNIT_DEFS[type].speed,speed);
   const copy={...Object.fromEntries(Object.entries(expected).map(([type,speed])=>[type,{speed}]))};registerRegiments(copy);registerRegiments(copy);
   for(const [type,speed]of Object.entries(expected))assert.equal(copy[type].speed,speed);

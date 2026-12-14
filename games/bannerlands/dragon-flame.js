@@ -5,15 +5,18 @@ import {HALF_TILE_WIDTH,HALF_TILE_HEIGHT} from './projectile-flight.js';
 // Layout shared with source/art/bake-fire.py. The older square grid of
 // sixteen breath frames remains usable during a service worker update.
 const jetW=448,jetH=200,flameW=112,flameH=160;
-function packed(sheet){
-  return sheet?.width===jetW*4&&sheet.height===4*jetH+6*flameH;
+function packedScale(sheet){
+  if(!sheet)return 0;
+  const scale=sheet.width/(jetW*4);
+  return (scale===1||scale===.5)&&sheet.height===(4*jetH+6*flameH)*scale?scale:0;
 }
 
 // Upright flames, soot and sparks are one precomposed sprite. Rows 0–2
 // burn at ground level. Rows 3–5 wrap around a moving soldier's shoulders.
 export function drawPackedFlame(c,sheet,frame,variant,x,y,w,h){
-  if(!packed(sheet))return false;
-  c.drawImage(sheet,(frame&15)*flameW,jetH*4+variant*flameH,flameW,flameH,x-w*.5,y-h*.825,w,h);
+  const scale=packedScale(sheet);
+  if(!scale)return false;
+  c.drawImage(sheet,(frame&15)*flameW*scale,(jetH*4+variant*flameH)*scale,flameW*scale,flameH*scale,x-w*.5,y-h*.825,w,h);
   return true;
 }
 
@@ -61,13 +64,61 @@ export function createScorchBed(){
   return tile;
 }
 
+// Build these once while loading the artwork. A compact resident sheet avoids
+// resampling the 3.15 MP WebP for every shoulder, every frame. The sixteen
+// ground frames include the char, embers and differently timed fire tongues.
+const patchW=192,patchH=144;
+async function bakedTexture(canvas){
+  // Immutable snapshots let the renderer reuse one texture instead of
+  // synchronizing a writable source canvas at every crop.
+  if(globalThis.createImageBitmap){
+    try{return await globalThis.createImageBitmap(canvas);}catch{/* Older webviews can draw the canvas directly. */}
+  }
+  return canvas;
+}
+export async function prepareFireArt(sheet){
+  const scorchBed=createScorchBed();
+  if(packedScale(sheet)!==1)return {scorchBed,dragonFlame:sheet,compactFlame:null,groundFire:null};
+  const half=document.createElement('canvas');
+  half.width=sheet.width/2;half.height=sheet.height/2;
+  half.getContext('2d').drawImage(sheet,0,0,half.width,half.height);
+  const compactFlame=await bakedTexture(half);
+  const groundFire=document.createElement('canvas');
+  groundFire.width=4*patchW;groundFire.height=4*patchH;
+  const c=groundFire.getContext('2d');
+  for(let frame=0;frame<16;frame++){
+    const x=(frame%4)*patchW+96,y=(frame>>2)*patchH+96;
+    c.drawImage(scorchBed,x-66,y-33,132,66);
+    // Back row first. All tongues stay inside their frame, even at full lift.
+    for(let i=0;i<9;i++){
+      const column=i%3,row=(i/3)|0;
+      const px=x+(column-1)*(row===1?46:32)+5*Math.sin(i*4.5);
+      const py=y+(row-1)*17+4*Math.cos(i*2.3);
+      const phase=frame*Math.PI/8+i*2.4;
+      const h=47+9*Math.cos(i*2.4)+6*Math.sin(phase);
+      drawPackedFlame(c,compactFlame,frame+i*5,(column+row)%3,px+3*Math.sin(phase),py,h*.92,h);
+    }
+  }
+  const [dragonFlame,atlas]=await Promise.all([bakedTexture(sheet),bakedTexture(groundFire)]);
+  return {scorchBed,dragonFlame,compactFlame,groundFire:atlas};
+}
+
+export function drawGroundFire(c,atlas,x,y,rx,ry,frame,heat,grow){
+  // Match the scorch footprint to the damaging radius even as the fire dies.
+  const w=rx*patchW/66,h=ry*patchH/33;
+  const alpha=c.globalAlpha;
+  c.globalAlpha=alpha*(.6+.4*heat)*(.68+.32*grow);
+  c.drawImage(atlas,(frame&3)*patchW,((frame&15)>>2)*patchH,patchW,patchH,x-w*.5,y-h*(2/3),w,h);
+  c.globalAlpha=alpha;
+}
+
 // Bake a few upright tongues from different moments of the same flame atlas.
 // Cropping the incandescent middle produces a broad burning base while the
 // original frayed end remains free to roll upward. Reuse the baked frame at
 // every ground contact or burning soldier with no per-frame gradients.
 export function createGroundFlameFrame(sheet,frame,variant){
   const tile=document.createElement('canvas');
-  if(packed(sheet)){
+  if(packedScale(sheet)){
     tile.width=flameW;tile.height=flameH;
     drawPackedFlame(tile.getContext('2d'),sheet,frame,variant,flameW/2,132,flameW,flameH);
     return tile;
@@ -112,7 +163,7 @@ export function drawDragonBreath(c,ground,attack,row,age,lowDetail,sheet,airborn
   const endY=ground.y+(attack.dx+attack.dy)*attack.distance*HALF_TILE_HEIGHT-4;
   const dx=endX-x,dy=endY-y,length=Math.hypot(dx,dy)||1;
   const nx=-dy/length,ny=dx/length;
-  const texture=packed(sheet);
+  const texture=packedScale(sheet);
   const width=Math.min(1/Math.hypot(nx/75,ny/42),length*.44+18);
   // The core reaches the enemy first, then the billowing wake expands.
   const pulse=.85+.13*Math.sin(11*age)+.055*Math.sin(30*age+row);
@@ -125,18 +176,14 @@ export function drawDragonBreath(c,ground,attack,row,age,lowDetail,sheet,airborn
   if(span<=0)return;
   const plume=width*pulse*(.58+.42*front);
   const frame=Math.floor(age*23+(attack.at||0)*7)&15;
-  const w=sheet.width/4,h=texture?jetH:sheet.height/4,sx=(frame%4)*w,sy=(frame>>2)*h;
+  const w=sheet.width/4,h=texture?jetH*texture:sheet.height/4,sx=(frame%4)*w,sy=(frame>>2)*h;
   const scaleY=2*plume/h;
-  const segments=lowDetail?3:7;
+  const segments=length*span<36?1:lowDetail?2:4;
   c.save();c.globalAlpha*=Math.min(1,age*32,(DRAGON_BREATH_SECONDS-age)*15);
   if(tail===0)glow(c,x,y,15+8*pulse,14+7*pulse);
   if(!lowDetail){
-    const heat=.46*(1-tail);
-    for(let j=1;j<=3;j++){
-      const t=tail+j*.25*span;
-      const r=11+plume*t;
-      glow(c,x+dx*t,y+dy*t-lift*4*t*(1-t),r*(1+heat),r);
-    }
+    const t=tail+.64*span,r=13+plume*t;
+    glow(c,x+dx*t,y+dy*t-lift*4*t*(1-t),r*1.46,r);
   }
   for(let i=0;i<segments;i++){
     const s0=i/segments,s1=(i+1)/segments;
@@ -155,7 +202,7 @@ export function drawDragonBreath(c,ground,attack,row,age,lowDetail,sheet,airborn
   // target even in a head-on view where the projected jet is very short.
   if(front>.82){
     const spread=Math.min(1,(age-.12)/.25);
-    const flares=lowDetail?2:5,opacity=c.globalAlpha;
+    const flares=lowDetail?0:2,opacity=c.globalAlpha;
     glow(c,endX,endY,36+39*spread,21+17*spread);
     if(texture)for(let i=0;i<flares;i++){
       const side=2*i/(flares-1)-1;
@@ -165,8 +212,9 @@ export function drawDragonBreath(c,ground,attack,row,age,lowDetail,sheet,airborn
       drawPackedFlame(c,sheet,frame+i*5,i%3,endX+side*spread*36,endY+5*Math.cos(i*2.4),height*.82,height);
     }
     c.globalAlpha=opacity;
+    if(lowDetail){c.restore();return;}
     c.strokeStyle='#ffac37c2';c.lineCap='round';c.lineWidth=1.05;c.beginPath();
-    for(let i=0;i<(lowDetail?4:17);i++){
+    for(let i=0;i<6;i++){
       const phase=(age*1.84+i*.618034)%1,theta=i*2.39996+row;
       const x1=endX+Math.cos(theta)*phase*47*spread,y1=endY+Math.sin(theta)*phase*19-145*phase*(1-phase);
       c.moveTo(x1,y1);
@@ -177,7 +225,7 @@ export function drawDragonBreath(c,ground,attack,row,age,lowDetail,sheet,airborn
   // Embers move independently of the flame texture. One batched stroke
   // renders them and no particles enter the simulation or network snapshot.
   c.strokeStyle='#ffdc86cd';c.lineCap='round';c.lineWidth=lowDetail?1.17:.84;c.beginPath();
-  const sparks=lowDetail?5:22,seed=(attack.at||0)*3.17+row;
+  const sparks=lowDetail?3:9,seed=(attack.at||0)*3.17+row;
   for(let i=0;i<sparks;i++){
     const s=(age*1.4+i*.618034)%1,t=tail+s*span;
     const offset=Math.sin(i*2.39996+seed)*width*s*(.65+.42*Math.sin(i*3.3+age));

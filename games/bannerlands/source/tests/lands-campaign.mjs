@@ -7,7 +7,7 @@ const started=performance.now();
 const test=(name,fn)=>{fn();cases++;console.log(`PASS ${name}`);};
 const fixture=(mode='conquest')=>{
   const g=new Game({landscape:'open',scale:'standard',enemies:3,mode,seed:44277});
-  g.units=[];g.buildings=[];g.byId.clear();g.time=100;g.objectives=[];
+  g.units=[];g.buildings=[];g.byId.clear();g.time=100;g.objectives=[];g.farms=[];
   for(const t of g.tiles){t.terrain=t.x===0||t.y===0||t.x===g.W-1||t.y===g.H-1?'water':'grass';t.feature=null;t.featureAxis=null;t.owner=-1;t.claim=-1;t.capture=0;t.value=1;}
   for(const s of g.teams){s.count=0;s.tiles=0;s.aiPlan=null;s.alive=true;s.gold=10000;s.cap=260;s.powerReadyAt=1e9;}
   g.navigation.invalidate();g.hash.rebuild(g.units);return g;

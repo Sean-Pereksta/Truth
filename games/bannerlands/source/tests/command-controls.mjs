@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {SIEGE_TRAIN} from '../../siege.js';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS} from '../../core.js';
+import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS,houseRoster,houseBuildings} from '../../core.js';
 import {isPassableTile} from '../../lands.js';
 import {worldToScreen,screenToWorld} from '../../render.js';
 import {unitPresentationMix} from '../../local-presentation.js';
@@ -11,6 +11,7 @@ import {MAX_RANKS} from '../../company-geometry.js';
 import {FORMATION_PRESETS,fitQuickFormation,formationPreview,formationRole,placeFormation} from '../../formation-placement.js';
 import {HERO_PROFILES,heroProfile} from '../../heroes.js';
 import {createTroopSelectionFilter,troopFilterShortcut} from '../../troop-selection.js';
+import {structureQuote} from '../../field-wheel.js';
 
 const source=fs.readFileSync(new URL('../../app.js',import.meta.url),'utf8');
 let cases=0;
@@ -33,7 +34,14 @@ class Element{
   setAttribute(name,value){this.attributes.set(name,String(value));}
   getAttribute(name){return this.attributes.get(name)??null;}
   click(){this.clicks++;}
-  querySelector(selector){return selector==='.menu-hotkey'?this.children.find(child=>child.className==='menu-hotkey')||null:selector==='.action-title'?this:null;}
+  querySelector(selector){
+    if(this.id==='troopTypeButtons'||this.id==='troopFilterCavalry'){
+      this.parts??=new Map();
+      if(!this.parts.has(selector))this.parts.set(selector,new Element());
+      return this.parts.get(selector);
+    }
+    return selector==='.menu-hotkey'?this.children.find(child=>child.className==='menu-hotkey')||null:selector==='.action-title'?this:null;
+  }
   append(child){this.children.push(child);}
   focus(){}
   scrollIntoView(){}
@@ -50,7 +58,7 @@ function fixture({house=0,realMenu=false}={}){
   const canvas=element('battleCanvas'),win=new Element('window'),ui={selected:new Set(),selectedBuildings:new Set(),formation:'line',formationOptions:{ranks:2,width:null,lockFacing:false},formMode:false,formPreview:null,advanceMode:false,buildMode:null,rallyMode:false,teamOrderMode:null,facingMode:false,facingPreview:null,drag:null,hover:null};
   element('resultOverlay').hidden=true;
   element('mobileOptionsMenu').hidden=true;
-  const context={console,MAX_RANKS,FORMATION_PRESETS,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,
+  const context={console,MAX_RANKS,FORMATION_PRESETS,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,houseRoster,houseBuildings,
     fieldWheel:{open:false,close(){},show(){}},fortPanel:{fold(){},cancel(){},key:()=>false,tap:()=>false},bannerBar:{key:()=>false,tap:()=>false,hit:()=>false},HERO_PROFILES,heroProfile,UNIT_DEFS,BUILD_DEFS,isPassableTile,worldToScreen,screenToWorld,unitPresentationMix,regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked,fitQuickFormation,formationPreview,formationRole,placeFormation,game,canvas,window:win,performance:{now:()=>100},standardTapBlock:null,
     troopFilter:createTroopSelectionFilter(),troopFilterShortcut,isLivingSelectedUnit:id=>{const u=game.byId.get(id);return !!(u&&u.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type]);},
     ui,view:{x:0,y:840,w:800,h:600,zoom:1},battleHud:{open(){},close(){},isOpen:false,touchSelect:false,syncSelection(){}},started:true,menuOpen:false,orderMode:'attack',tab:'army',allSelected:false,allBuildingsSelected:false,
@@ -68,6 +76,7 @@ function fixture({house=0,realMenu=false}={}){
   }
   const actionsStart=source.indexOf('const MENU_ACTIONS='),actionsEnd=source.indexOf('\n};',actionsStart);vm.runInContext(source.slice(actionsStart,actionsEnd+3),context);
   for(const name of ['cancelFlick','queueGroundTap','sameSelection','flickFootprint','finishFlick','filterTroops','clearBuildingSelection','selectTroopType','commandGroup','cancelBuild','showTab','activateMenuAction','handleMenuHotkey','beginFacing','beginForm','refreshFormationPreview','confirmFormation','formPointer','patrolBorder','issue','issueTarget','unitScreenFoot','unitAt','buildingAt','standardAt','selectedHero','standardCommand','performStandardAction','placeStandard','cancelStandardInteraction','beginFormAtStandard','setSelectedRally','pointerPos','rememberMouse','finishPointer','bonusText','upgradeSummary','specialistTooltip','labelMenuHotkeys','buildActionLists'])vm.runInContext(extract(name),context);
+  for(const name of ['configureArmySelection','filterCategory','buildDescription'])vm.runInContext(extract(name),context);
   vm.runInContext(listener('canvas','pointerdown'),context);vm.runInContext(listener('canvas','pointermove'),context);vm.runInContext(listener('window','keydown'),context);
   const cancelLine=source.split('\n').find(line=>line.startsWith("canvas.addEventListener('pointerup'"));vm.runInContext(cancelLine,context);
   const blurLine=source.split('\n').find(line=>line.startsWith("window.addEventListener('keyup'"));vm.runInContext(blurLine,context);
@@ -342,11 +351,29 @@ test('Alt-type hotkeys and Ctrl command groups avoid menu and battle key conflic
   f.ui.selected.clear();f.win.dispatch('keydown',f.event({key:'9',code:'Digit9'}));assert.deepEqual(ids(f.ui.selected),ids([archer.id,horse.id,spear.id]));assert.equal(f.effects.length,0);assert.equal(f.commands.length,0);
 });
 
-test('All sixteen houses retain their original menus while eligible houses gain the sixth regiment and seventh building shortcuts',()=>{
+test('All sixteen houses have matching recruitment, structures and keyboard shortcuts',()=>{
   const expectedRegiments={wolf:'winter_pikeman',lion:'shield_bearer',dragon:'dragon',rose:'thornwall_pikeman',bear:'lance_champion',sun:'lance_champion',falcon:'lance_champion',flayed:'trebuchet',beacon:'trebuchet',bone:'giant',fish:'sharpshooter',stag:'stormbreaker',kraken:'saltwind_axethrower',bridge:'tollhouse_crossbow',frog:'crannog_spearhand',huntsman:'hornhill_halberdier'};
   for(let house=0;house<HOUSES.length;house++){
     const f=fixture({house,realMenu:true}),sigil=HOUSES[house].sigil,regiment=expectedRegiments[sigil]||null,building=regimentBuildingForHouse(sigil),original=f.game.houseContent(0);
     assert.equal(regimentForHouse(sigil),regiment);f.context.buildActionLists();const rows=f.refreshMenu();
+    if(sigil==='bone'){
+      assert.deepEqual(rows.recruit.map(b=>b.dataset.recruit),['freefolk_spear','freefolk_slinger','freefolk_archer','giant']);
+      assert.deepEqual(rows.build.map(b=>b.dataset.build),['range','tower','warband_camp','giant_camp']);
+      assert.match(rows.build[0].title,/Hunter Archers/);
+      assert.match(rows.build[2].title,/Stone Slingers/);
+      assert.deepEqual(rows.recruit.map(b=>b.getAttribute('aria-keyshortcuts')),['Shift+1','Shift+2','Shift+3','Shift+4']);
+      assert.deepEqual(rows.build.map(b=>b.getAttribute('aria-keyshortcuts')),['Shift+A','Shift+T','Shift+H','Shift+J']);
+      f.game.addBuilding(0,'warband_camp',40.5,40.5);f.game.teams[0].gold=1000;
+      f.win.dispatch('keydown',f.event({key:'@',code:'Digit2',shiftKey:true}));
+      assert.equal(f.game.group(0).length,9);
+      assert.ok(f.game.group(0).every(u=>u.type==='freefolk_slinger'));
+      f.game.addUnit(0,'freefolk_archer',42,40);
+      f.win.dispatch('keydown',f.event({key:'c',code:'KeyC',altKey:true}));
+      assert.equal(f.ui.selected.size,9);
+      f.win.dispatch('keydown',f.event({key:'a',code:'KeyA',altKey:true}));
+      assert.equal(f.ui.selected.size,1);
+      continue;
+    }
     assert.deepEqual(rows.recruit.map(button=>button.dataset.recruit),['infantry','archer','cavalry',sigil==='sun'?'sun_horse_archer':'siege',original.unit,...regimentsForHouse(sigil).filter(type=>type!=='sun_horse_archer'),...Object.keys(SIEGE_TRAIN)].filter(type=>houseCanRecruit(type,sigil)));
     assert.deepEqual(rows.build.map(button=>button.dataset.build),['barracks','range','stables','tower',sigil==='sun'?'sunbow_corral':'workshop',original.building,...regimentBuildingsForHouse(sigil).filter(type=>type!=='sunbow_corral')].filter(type=>houseCanBuild(type,sigil)));
     assert.equal(rows.recruit.length,(regiment?6:5)+Object.keys(SIEGE_TRAIN).length);assert.equal(rows.build.length,regiment?7:6);
@@ -396,6 +423,7 @@ await testAsync('Play Solo waits for critical art and a load failure offers a re
     f.context.renderer.refreshLandscape=()=>{assert.equal(f.context.renderer.deferLandscapeRefresh,false);effects.push('landscape');};
     for(const method of ['loadTroops','loadDirectionalSheets','loadDragonArt','loadStructures','loadCityArt','loadBattleEffects','loadCampaignArt','loadTerrain','loadHouseArt','loadRegimentArt','loadRegimentBuildings','loadConquestArt','loadReinforcementArt','loadHouseEmblems','loadBridgeArt','loadPaintedBridge','loadCavalryCharge','loadBattlefieldProjectiles','loadPaintedTroops','loadPikeBuildings','loadPaintedHeroes','loadLandsArt','loadCountryArt','loadLandsGround','loadRiverMaterials','loadHighlandCrags','loadCartway','loadBattlefieldArt'])f.context.renderer[method]=(...args)=>{loads.push({method,args});return method===failed?Promise.reject(new Error('Missing test artwork')):Promise.resolve();};
     for(const name of ['paintBuildingIcons','paintHousePreview','paintTownHall','fitMap','updateHud'])f.context[name]=()=>effects.push(name);
+    f.context.campaignArmy={paint:()=>effects.push('roster')};
     f.context.online=null;f.context.performance={mark:()=>{}};f.context.frame=()=>{};f.context.requestAnimationFrame=()=>effects.push('frame');
     for(const prefix of ['const HOUSE_ART_SOURCES=','const REGIMENT_ART_SOURCES=','const CONQUEST_ART_SOURCES=','const REINFORCEMENT_ART_SOURCES=','const PAINTED_TROOP_SOURCES=','const HERO_ART_SOURCES=']){const line=source.split('\n').find(line=>line.startsWith(prefix));assert.ok(line);vm.runInContext(line,f.context);}
     vm.runInContext(extract('boot'),f.context);const boot=f.context.boot();assert.equal(f.element('startButton').disabled,true);assert.ok(f.element('startButton').textContent.includes('PREPARING'));
@@ -407,7 +435,7 @@ await testAsync('Play Solo waits for critical art and a load failure offers a re
     assert.deepEqual(loads.find(load=>load.method==='loadDragonArt')?.args,['assets/dragon/dragonspire.webp','assets/dragon/dragon-icon.webp','assets/dragon/fire-breath.webp']);
     assert.equal(Object.keys(loads.find(load=>load.method==='loadPaintedHeroes')?.args[0]||{}).length,16);
     if(failed){assert.equal(f.element('startButton').disabled,false);assert.equal(f.element('startButton').textContent,'RETRY BATTLE ART');assert.equal(typeof f.element('startButton').onclick,'function');assert.equal(errors.length,1);assert.equal(effects.includes('frame'),false);}
-    else{assert.equal(f.element('startButton').disabled,false);assert.ok(f.element('startButton').innerHTML.includes('PLAY SOLO'));assert.equal(errors.length,0);assert.equal(effects.includes('frame'),true);}
+    else{assert.equal(f.element('startButton').disabled,false);assert.ok(f.element('startButton').innerHTML.includes('PLAY SOLO'));assert.equal(errors.length,0);assert.equal(effects.includes('roster'),true);assert.equal(effects.includes('frame'),true);}
   }
 });
 
@@ -621,6 +649,44 @@ test('Touch orders pass between soldiers and through transparent castle corners,
   tap(foot.x-18,foot.y-9);assert.ok(f.ui.groundTap);assert.equal(f.ui.selected.size,2);
   f.context.cancelFlick();
   tap(400,290);assert.ok(f.ui.selectedBuildings.has(keep.id));
+});
+
+test('Tower clicks and fort taps show the correct wheel and upgrade only that structure',()=>{
+  const f=fixture(),g=f.game,shown=[];
+  f.context.structureQuote=structureQuote;
+  vm.runInContext(extract('structureOrder'),f.context);
+  f.context.fieldWheel={
+    open:false,show(p,id,mode){this.open=true;this.structureId=id;shown.push([id,mode]);},
+    close(){this.open=false;this.structureId=null;}
+  };
+  const tap=(b,pointerType='mouse',shiftKey=false)=>{
+    const {x,y}=worldToScreen(b.x,b.y,f.context.view);
+    const e=f.event({pointerType,button:0,clientX:x,clientY:y-8,shiftKey});
+    f.canvas.dispatch('pointerdown',e);f.canvas.dispatch('pointerup',e);
+  };
+  const keep=g.addBuilding(0,'keep',28,32),tower=g.addBuilding(0,'tower',32,28);
+  const wall=Object.assign(g.addBuilding(0,'palisade',30,30),{fort:keep.id,progress:1});
+  const post=Object.assign(g.addBuilding(0,'archer_tower',32,32),{fort:keep.id,progress:1});
+  const barracks=g.addBuilding(0,'barracks',28,28);
+  g.teams[0].gold=3000;
+  tap(keep);tap(tower,'touch');
+  assert.deepEqual(shown,[[keep.id,'castle'],[tower.id,'tower']]);
+  f.context.structureOrder(tower.id,'upgrade');
+  assert.equal(tower.level,2);assert.equal(keep.level,1);
+  tap(wall);tap(post,'touch');
+  assert.deepEqual(shown.slice(-2),[[wall.id,'fort'],[post.id,'fort']]);
+  f.context.structureOrder(wall.id,'upgrade');
+  assert.ok(!wall.upgrading,'stale actions cannot target a prior selection');
+  f.context.structureOrder(post.id,'upgrade');
+  assert.equal(post.upgrading,'guard_tower');assert.ok(!wall.upgrading);
+  tap(wall,'mouse',true);
+  assert.deepEqual(ids(f.ui.selectedBuildings),ids([post.id,wall.id]));
+  assert.equal(shown.length,4);
+  tap(barracks);
+  assert.deepEqual(ids(f.ui.selectedBuildings),[barracks.id]);
+  assert.equal(shown.length,4);
+  tap(keep);f.context.structureOrder(keep.id,'hall');
+  assert.equal(keep.level,2);
 });
 
 console.log(`${cases} command control checks passed.`);

@@ -70,6 +70,6 @@ export function directionalShieldMultiplier(target,source,shieldType){
   if(dot<.5)return 1;
   if(target.shieldGuard!=='guard'||target.knockT>0||target.spearState==='disrupted')return 1;
   if(source.impactKind==='charge')return heavy?.45:.8;
-  if(['arrow','bolt','axe','javelin'].includes(source.projectileType))return heavy?.25:.6;
+  if(['arrow','bolt','axe','javelin','sling'].includes(source.projectileType))return heavy?.25:.6;
   return heavy?.35:.75;
 }

@@ -58,8 +58,10 @@ test('Every house can recruit and evaluate its power without a default player ra
   for(let house=0;house<HOUSES.length;house++){
     const g=new Game({landscape:'open',house,enemies:1,scale:'standard',seed:44277}),s=g.teams[0],content=HOUSE_CONTENT[s.sigil];
     s.gold=100000;s.cap=10000;
-    g.addBuilding(0,content.building,s.home.x+4,s.home.y+4);g.addBuilding(0,'workshop',s.home.x-4,s.home.y-4);g.addBuilding(0,'tower',s.home.x+4,s.home.y-4);
-    assert.equal(g.recruit('infantry').ok,true,`${s.name} infantry`);
+    if(!g.buildings.some(b=>b.team===0&&b.type===content.building))g.addBuilding(0,content.building,s.home.x+4,s.home.y+4);
+    if(s.sigil==='beacon')g.addBuilding(0,'workshop',s.home.x-4,s.home.y-4);
+    g.addBuilding(0,'tower',s.home.x+4,s.home.y-4);
+    assert.equal(g.recruit(s.sigil==='bone'?'freefolk_spear':'infantry').ok,true,`${s.name} infantry`);
     assert.equal(g.recruit(content.unit).ok,true,`${s.name} specialist`);
     const power=g.useHousePower(g.group(0).map(u=>u.id));assert.equal(typeof power.ok,'boolean');
     assert.equal(s.rally,null,`${s.name} default remains unset`);

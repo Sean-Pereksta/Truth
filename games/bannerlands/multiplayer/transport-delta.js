@@ -2,7 +2,7 @@
 // unchanged soldier order avoid being serialized on every network update.
 // A marching cohort can turn or move each tick without resending its full
 // slot geometry and member list. Reassignments still publish both fields.
-const entityKeys=new Set(['units','buildings','teams','standards','projectiles','effects','fireZones','castles','objectives','events','placedFormations','formationAdvances']);
+const entityKeys=new Set(['units','buildings','teams','standards','projectiles','effects','fireZones','farms','castles','objectives','events','placedFormations','formationAdvances']);
 const objectKeys=new Set(['territory','fog','aftermath']);
 function same(a,b){
   if(a===b)return true;

@@ -52,7 +52,7 @@ test('Tully building protection applies at actual siege impact, with no carried 
   const {g,s}=fixture('fish','planted');const post=g.addBuilding(0,'barracks',42,40),before=post.hp;g.siegeImpact({team:1,sourceType:'siege',tx:42,ty:40,siegeBaseDamage:100,splash:1});close(before-post.hp,270);post.hp=before;s.state='carrying';s.carrierId=g.heroFor(0).id;g.siegeImpact({team:1,sourceType:'siege',tx:42,ty:40,siegeBaseDamage:100,splash:1});close(before-post.hp,300);
 });
 test('Frey nearest production and Hightower setup advance the existing physical clocks',()=>{
-  const {g}=fixture('bridge','planted');const post=g.addBuilding(0,'barracks',42,40);close(g.trainingRate(post),1.1);post.x=46;close(g.trainingRate(post),1);
+  const {g}=fixture('bridge','planted');const post=g.addBuilding(0,'barracks',42,40);close(g.trainingRate(post),.70*1.1);post.x=46;close(g.trainingRate(post),.70);
   const beacon=fixture('beacon'),engine=beacon.g.addUnit(0,'trebuchet',41,40);beacon.g.hold([engine.id]);engine.cooldown=1e9;beacon.g.setTrebuchetDeployment([engine.id],true);beacon.g.updateUnits(.025);close(engine.trebuchetRemaining,10-.027);
 });
 console.log(`${checks} live hero integration checks passed.`);

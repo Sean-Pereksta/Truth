@@ -1121,10 +1121,15 @@ body:is(.placing,.forming,.drawer-open) #siegeOrders,
 #fieldWheel[hidden],#gameShell[data-wheel] :is(#fortQuick,#fortPanel,#companyRoster,#siegeOrders) {
   display:none!important;
 }
-#fieldWheel[data-mode=castle]::before {
+#fieldWheel:not([data-mode=formation])::before {
   content:"";position:absolute;inset:-82px;border-radius:50%;
   border:1px solid #f5d594b0;background:radial-gradient(#12171620 30%,#111f25a8);
   box-shadow:0 0 0 4px #14191640,inset 0 0 0 4px #14191640;
+}
+#fieldWheel[data-mode=tower]::before { inset:-72px; }
+#fieldWheel button[hidden] { display:none!important; }
+#fieldWheel [data-choice=upgrade]:enabled i {
+  color:#ffdf9b; background:linear-gradient(155deg,#856737,#35281e); border-color:#ffdf9b;
 }
 #fieldWheel button {
   position:absolute;top:var(--dy);left:var(--dx);transform:translate(-50%,-24px);
@@ -1187,4 +1192,37 @@ body[data-selection-kind="building"][data-has-selection="true"] #companyToggle {
 }
 @media (pointer:coarse) and (orientation:landscape) {
   #gameShell #toast.visible {max-width:min(300px,48vw)}
+}
+/* Match economy */
+#topbar #manpowerButton {display:flex;align-items:center;min-height:40px;padding:0 2px;background:none;border:0;box-shadow:none;text-align:left;color:#99d6bc}
+#topbar #manpowerButton b {color:#bdeed9}
+#topbar #manpowerButton.scarce b,#farmList .contested small,#recruitList .needs-recruits .action-copy small {color:#ffab7d}
+#farmSection {scroll-margin-top:8px}
+#farmFilter {background:#14262a;border:1px solid #b69657aa;color:#ffe7b9;border-radius:6px;width:100%;padding:7px 10px;margin-top:6px;font:600 12px/1.2 var(--hud-text)}
+#farmList {max-height:min(36vh,310px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#917d53 transparent}
+#farmLedger,#recruitReserve {display:grid;grid-template-columns:1fr auto;gap:5px 6px;padding:10px 12px;border:1px solid #6187776b;background:linear-gradient(110deg,#243e39,#182c2c);border-radius:8px;color:#f3e4bf;font:12px/1.4 var(--hud-text);margin:4px 0 9px}
+#farmLedger strong,#farmList .producing small {color:#a0e6bd}
+#farmLedger span,#recruitReserve small {grid-column:1/-1;font:11px/1.35 var(--hud-text);color:#d0d8cf}
+#farmList {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));gap:5px;margin:8px 0 14px}
+#farmList button {min-width:0;min-height:44px;background:#13292a;border:1px solid #93845666;border-radius:6px;padding:6px 8px;text-align:left;display:grid;gap:2px}
+#farmList button:hover,#farmList button:focus-visible {border-color:#e9cc85;background:#233839}
+#farmList span {color:#f1d49c;font:600 12px/1.2 var(--hud-text)}
+#farmList small {color:#c2ccc4;font:10px/1.2 var(--hud-text)}
+#farmList .producing {border-color:#6eb78b91}
+@media(max-width:620px) {
+ #topbar .top-stats {gap:7px}
+ #topbar .resource:not(.gold) svg {display:none}
+ #topbar #manpowerButton {padding:0}
+ #topbar:not(.folded) #fieldObjective {min-width:34px;max-width:58px}
+ #topbar #manpowerButton small {letter-spacing:0;font-size:9px}
+}
+@media(max-width:400px) {
+ #topbar .resource.gold .command-art {display:none}
+ #topbar #heroHudButton {padding:0 1px;min-width:36px}
+ #topbar:not(.folded) #fieldObjective {padding:0 2px;max-width:48px}
+ #topbar .resource b,#topbar .resource i {font-size:11px}
+ #topbar .top-stats {gap:5px}
+}
+@media(max-width:350px) {
+ #topbar:not(.folded) #fieldObjective {display:none}
 }

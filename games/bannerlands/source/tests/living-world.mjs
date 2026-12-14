@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
 import {LAND_MAPS,generateLands} from '../../lands.js';
 import {addBiomes,prepareWorld,worldClimate,updateQuality,battlefieldPixelRatio,drawWorldSurface,drawWorldSky} from '../../living-world.js';
 import {preparePaintedGround,roadsideFields,bakePaintedGround} from '../../terrain-polish.js';
@@ -83,7 +83,7 @@ catch{console.log('SKIP optional terrain raster checks without @napi-rs/canvas.'
 if(canvas){
   const {createCanvas,loadImage}=canvas;
   globalThis.document={createElement:()=>createCanvas(1,1)};
-  const src=name=>fileURLToPath(new URL('../../assets/world/'+name+'.webp',import.meta.url));
+  const src=name=>readFileSync(new URL('../../assets/world/'+name+'.webp',import.meta.url));
   const ground=await loadImage(src('ground')),country=await loadImage(src('country'));
   assert.equal(ground.width,768);assert.equal(ground.height,512);
   assert.equal(country.width,768);assert.equal(country.height,768);

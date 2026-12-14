@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {Game,HOUSES,BUILD_DEFS} from '../../core.js';
 import {CONQUEST_BUILDINGS} from '../../regiments.js';
+import {MANPOWER_CAP} from '../../farms.js';
 
 let cases=0;
 const test=(name,fn)=>{fn();cases++;console.log(`PASS ${name}`);};
@@ -133,12 +134,30 @@ test('Training throughput avoids redundant factories and resumes growth with a l
   s.upgrades.economy=500;g.recount();g.time+=8;tick(state);assert.equal(p.production.status,'saving');assert.ok(p.production.target>p.production.total);
 });
 
+test('An exhausted manpower pool pauses new factories until a farm can feed the queues',()=>{
+  const state=setup(),{g,s,p}=state,before=factories(g,s).length;
+  s.gold=0;tick(state);assert.equal(p.production.status,'saving');
+  s.gold=3000;s.manpower=0;
+  for(let i=0;i<4;i++){
+    g.time+=8;tick(state);
+    assert.equal(p.production.status,'manpower');assert.equal(p.production.reserved,0);
+    assert.equal(factories(g,s).length,before);
+  }
+  for(const f of g.farms.slice(0,3))f.ownerAlliance=s.alliance;
+  g.recount();
+  g.time+=8;tick(state);
+  assert.equal(p.production.status,'built');assert.equal(factories(g,s).length,before+1);
+});
+
 test('Expanded wealthy realms can build duplicate facilities beyond the old fifteen-building ceiling',()=>{
   const state=setup('mass'),{g,s,p}=state;
   for(const tile of g.tiles)if(tile.terrain!=='water'&&tile.x>20&&tile.x<100&&tile.y>20&&tile.y<85)tile.owner=s.id;
   for(const u of g.units)if(g.hostile(s.id,u.team)){u.x=2;u.y=2;}
+  for(const farm of g.farms)farm.ownerAlliance=s.alliance;
   s.upgrades.economy=500;g.recount();s.gold=30000;g.time=100;
-  for(let i=0;i<22;i++){tick(state);g.time+=8;}
+  // This fixture advances the planning clock directly, skipping Game.update.
+  // Include the recruits generated during each eight-second decision window.
+  for(let i=0;i<22;i++){tick(state);g.time+=8;s.manpower=Math.min(MANPOWER_CAP,s.manpower+s.manpowerRate*8);}
   const network=factories(g,s),counts={};for(const b of network)counts[b.type]=(counts[b.type]||0)+1;
   assert.ok(network.length>15,`Expected more than15 factories, found ${network.length}`);assert.ok(Object.values(counts).some(n=>n>3));assert.ok(s.gold>=0);
   for(const b of network.filter(b=>b.spawnTimer===0))assert.equal(g.tileAt(b.x,b.y).owner,s.id);

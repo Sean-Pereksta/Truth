@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS,HOUSE_CONTENT} from '../../core.js';
 import {LAND_MAPS} from '../../lands.js';
 import {heroProfile} from '../../heroes.js';
+import {armyCatalog} from '../../army-catalog.js';
 
 const source=fs.readFileSync(new URL('../../app.js',import.meta.url),'utf8');
 const html=fs.readFileSync(new URL('../../index.html',import.meta.url),'utf8');
@@ -30,6 +31,7 @@ function fixture(){
   const elements=new Map(),buttons=[];
   const element=id=>{if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);};
   const context={console,Math,Map,Set,String,Array,HOUSES,heroProfile,UNIT_DEFS,BUILD_DEFS,HOUSE_CONTENT,troopFilter:{reset(){}},
+    armyCatalog,campaignArmy:{select(h){context.selectedCatalog=armyCatalog(h);}},
     chosenHouse:0,started:false,menuOpen:true,wasPaused:false,edgeMouse:null,battleHud:{open(){},close(){}},
     ui:{selected:new Set(),selectedBuildings:new Set(),quality:'auto'},groups:new Map(),keys:new Set(),
     allSelected:false,allBuildingsSelected:false,lastResult:null,lastEvent:0,lastBattle:0,accumulator:0,speed:1,
@@ -46,6 +48,7 @@ function fixture(){
   vm.runInContext(emblemLine,context);
   const buttonLine=source.split('\n').find(line=>line.startsWith("$('houseChoices').innerHTML="));assert.ok(buttonLine,'The production house choices must be rendered.');
   vm.runInContext(buttonLine,context);
+  element('houseChoices').querySelectorAll=context.document.querySelectorAll;
   for(const match of element('houseChoices').innerHTML.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)){
     const button=new Element();for(const attribute of match[1].matchAll(/([\w-]+)="([^"]*)"/g)){button.setAttribute(attribute[1],attribute[2]);if(attribute[1]==='data-house')button.dataset.house=attribute[2];if(attribute[1]==='class')for(const name of attribute[2].split(' '))button.classes.add(name);}
     button.innerHTML=match[2];buttons.push(button);
@@ -124,6 +127,7 @@ test('All sixteen painted house choices update the selected profile and accessib
   assert.equal(new Set(f.buttons.map(b=>b.innerHTML.match(/background-position:([^\"]+)/)?.[1])).size,16,'Each house uses its own cell in the shared painted atlas.');
   for(let i=0;i<HOUSES.length;i++){
     f.context.chooseHouse(i);assert.equal(f.context.chosenHouse,i);assert.equal(f.element('chosenHouseName').textContent,HOUSES[i].name);
+    assert.equal(f.context.selectedCatalog.leader.sigil,HOUSES[i].sigil);
     assert.equal(f.element('menuSelectedHouse').textContent,HOUSES[i].name);
     assert.equal(f.element('menuOverlay').style['--banner-color'],HOUSES[i].color);
     assert.equal(f.element('chosenHouseEmblem').style.backgroundPosition,`${i%4*100/3}% ${Math.floor(i/4)*100/3}%`);

@@ -131,7 +131,7 @@ function settlement(fog=false){
   assert.equal(remote.cityLevel,1);assert.equal(remote.defenseLevel,1);
   assert.equal(g.recruitDetails(specialist,0).unlocked,level>=4);
   assert.equal(s.cap,base.cap+60+15*(level-1));assert.ok(s.income>income);
-  assert.ok(g.trainingRate(barracks)>initialRate);assert.equal(g.trainingRate(remote),1);
+  assert.ok(g.trainingRate(barracks)>initialRate);assert.equal(g.trainingRate(remote),initialRate);
  }
  assert.equal(s.income,income+5.5);
  const gold=s.gold;

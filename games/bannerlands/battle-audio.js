@@ -331,7 +331,7 @@ export class BattleAudio {
       const p=g.projectiles[i];
       if(p.t>.17||this.seen.has(p))continue;
       this.seen.add(p);
-      const cue=p.type==='arrow'?'volley':p.type==='bolt'?'bolt':'launch';
+      const cue=p.type==='arrow'||p.type==='sling'?'volley':p.type==='bolt'?'bolt':'launch';
       consider(cue,locate(p.sx,p.sy));
     }
     // Only the viewer's companies can sound a retreat. Consume the signal

@@ -27,6 +27,11 @@ export function projectileDrawPose(projectile,kind=projectileKind(projectile)){
     arc=Math.min(55,17+distance*8);
     if(sourceType==='tower'||sourceType==='keep')startHeight=34;
     if(sourceType==='sun_horse_archer')startHeight=20;
+  }else if(kind==='sling'){
+    // A quick, shallow cast from the raised hand. The full-height siege
+    // stone would obscure the slinger on release.
+    startHeight=29;
+    arc=Math.min(13,5+distance*2);
   }else if(kind==='bolt'){
     arc=Math.min(2.8,distance*.5);
   }else if(kind==='rock'){

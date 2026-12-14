@@ -1,16 +1,17 @@
+import {farmView,farmVillages,trainingFactor,MANPOWER_CAP,KEEP_YIELD,CITY_YIELD,FARM_YIELD,FARM_BONUS} from './farms.js';
 import {FLAG_PERKS} from './flag-economy.js';
-import {createFieldWheel} from './field-wheel.js';
+import {createFieldWheel,structureQuote} from './field-wheel.js';
 import {installBannerCommands} from './banner-command.js';
 import {bindWorldSettings,battlefieldPixelRatio} from './living-world.js';
-import {SIEGE_TRAIN} from './siege.js';
+
 import {siegePanel} from './siege-panel.js';
-import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS,HOUSE_CONTENT} from './core.js';
+import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS,HOUSE_CONTENT,houseRoster,houseBuildings} from './core.js';
 import {unitPresentationMix} from './local-presentation.js';
 import {Renderer,worldToScreen,screenToWorld} from './render.js';
 import {BattleAudio} from './battle-audio.js';
 import {readSoundSettings,wireSoundSettings} from './sound-settings.js';
 import {LAND_MAPS,isPassableTile,tileTravelCost} from './lands.js';
-import {regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked} from './regiments.js';
+import {regimentForHouse,regimentRequiredBuilding,trebuchetOrderLocked} from './regiments.js';
 import {createBattleHud} from './hud.js';
 import {createFortPanel} from './fortification-ui.js';
 import {MAX_RANKS} from './company-geometry.js';
@@ -19,9 +20,11 @@ import {HERO_PROFILES,heroProfile} from './heroes.js';
 import {setupMultiplayer} from './multiplayer/menu.js';
 import {lastArtworkFailure,queueArtwork} from './asset-loader.js';
 import {levyKit,tintLevyPixels} from './levy-art.js';
+import {folkKit} from './folk-art.js';
 import {regimentPortraits} from './regiment-portraits.js';
 import {HOST_CONNECTION_MESSAGE} from './multiplayer/lobby-ui.js';
 import {createTroopSelectionFilter,troopFilterShortcut} from './troop-selection.js';
+import {installArmyCatalog,armyCatalog} from './army-catalog.js';
 
 const $=id=>document.getElementById(id),canvas=$('battleCanvas'),field=$('battlefield');
 bindWorldSettings(document);
@@ -80,17 +83,35 @@ const fortPanel=createFortPanel({field,gameOf:()=>game,
  paintFort:(canvas,type,team)=>renderer.drawFortPortrait(canvas,type,team),
  ready:()=>started&&!menuOpen&&game.winner===null&&!battleHud.isOpen&&!ui.formMode&&!ui.buildMode&&!ui.standardMode&&!ui.rallyMode&&!ui.teamOrderMode&&!ui.advanceMode&&!ui.facingMode,
  reset:()=>{cancelBuild();battleHud.close();},toast,redraw:updateHud,view,project:worldToScreen,selected,buildingAt});
-const fieldWheel=createFieldWheel({shell:$('gameShell'),canvas,pickShape,castleOrder});
+const fieldWheel=createFieldWheel({shell:$('gameShell'),canvas,pickShape,structureOrder});
 $('directionCue').querySelector('button').onclick=()=>{cancelBuild();updateHud();};
-function castleOrder(keepId,choice){
+function structureOrder(id,choice){
  const team=game.playerTeam??0;
- if(!started||menuOpen||game.winner!==null||!ui.selectedBuildings.has(keepId)||!game.castleDetails(keepId,team))return;
- if(choice==='works')return fortPanel.open();
- if(choice==='rally')return beginRally();
- if(choice==='recruit')return showTab('army');
- const action={city:'developCity',defenses:'developDefenses',repair:'restoreCastle'}[choice];
- if(!action)return;
- const result=game.fortify({keepId,action},team);
+ if(!started||menuOpen||game.winner!==null||ui.selectedBuildings.size!==1||!ui.selectedBuildings.has(id))return;
+ const details=structureQuote(game,id,team),b=game.byId.get(id);
+ if(!details)return;
+ if(Object.hasOwn(details,choice)&&!details[choice]?.available)return updateHud();
+ let result;
+ if(b.type==='tower'){
+  if(choice==='details')return battleHud.open('orders');
+  if(choice!=='upgrade')return;
+  result=game.upgradeTower(id,team);
+ }else if(b.fort){
+  if(choice==='works'||choice==='defense')return fortPanel.open(choice==='works'?'build':'defense');
+  const action=choice==='gate'?(b.open?'close':'open'):choice;
+  if(!['upgrade','repair','open','close'].includes(action))return;
+  result=game.fortify({keepId:b.fort,sectionId:b.id,action},team);
+ }else{
+  if(choice==='works')return fortPanel.open('build');
+  if(choice==='rally')return beginRally();
+  if(choice==='recruit')return showTab('army');
+  if(choice==='hall')result=game.upgradeTownHall(team);
+  else{
+   const action={city:'developCity',defenses:'developDefenses',repair:'restoreCastle'}[choice];
+   if(!action)return;
+   result=game.fortify({keepId:id,action},team);
+  }
+ }
  if(result.message)toast(result.message,!result.ok);
  if(result.ok)tone(470);
  updateHud();
@@ -116,15 +137,31 @@ function initAudio(){
 }
 function tone(freq=240,kind='click',gain=.025){if(sound)soundscape?.play(kind,0,1,freq,gain);}
 
+const campaignArmy=installArmyCatalog({paintTroop:paintTroopPortrait,paintHero:(canvas,sigil)=>renderer.drawHeroPortrait(canvas,sigil),escapeHTML});
 function chooseHouse(index){
- chosenHouse=index;const h=HOUSES[index],power=powerData(h);document.querySelectorAll('.house-choice').forEach((b,i)=>{b.classList.toggle('active',i===index);b.setAttribute('aria-pressed',String(i===index));});$('chosenTrait').textContent=`“${h.motto}.”`;
+ chosenHouse=index;
+ const h=HOUSES[index],power=powerData(h);
+ $('houseChoices').querySelectorAll('.house-choice').forEach((button,i)=>{
+  button.classList.toggle('active',i===index);
+  button.setAttribute('aria-pressed',String(i===index));
+  button.tabIndex=i===index?0:-1;
+ });
+ $('chosenTrait').textContent=`“${h.motto}.”`;
  $('menuOverlay').style.setProperty('--banner-color',h.color);
  $('chosenHouseName').textContent=h.name;$('menuSelectedHouse').textContent=h.name;$('chosenHouseEmblem').style.backgroundPosition=`${index%4*100/3}% ${Math.floor(index/4)*100/3}%`;$('chosenHouseEmblem').setAttribute('aria-label',h.name+' heraldry');
  $('chosenPlaystyle').textContent=h.playstyle||h.trait;$('menuHouseStyle').textContent=$('chosenPlaystyle').textContent;$('chosenAdvantages').innerHTML=houseAdvantages(h).map(text=>`<li>${escapeHTML(text)}</li>`).join('');
  $('chosenWeaknesses').innerHTML=houseWeaknesses(h).map(text=>`<li>${escapeHTML(text)}</li>`).join('');
  $('chosenPower').innerHTML=`<b>${escapeHTML(power.name)}</b><span>${escapeHTML(power.description)}</span><small>${power.cost?`${power.cost} gold · `:''}${power.cooldown}s cooldown · Activate with E</small>`;
- $('compareHousesButton').textContent='House details';$('compareHousesCouncilButton').textContent=`Compare all ${HOUSES.length} houses →`;$('houseCountPromise').textContent=`${HOUSES.length} houses · Equal starts`;labelMenuHotkeys();paintHousePreview();
+ $('compareHousesButton').textContent='Compare houses';$('compareHousesCouncilButton').textContent=`Compare all ${HOUSES.length} houses →`;$('houseCountPromise').textContent=`${index+1} / ${HOUSES.length}`;
+ campaignArmy.select(h);labelMenuHotkeys();paintHousePreview();
 }
+$('previousBanner').onclick=()=>chooseHouse((chosenHouse+HOUSES.length-1)%HOUSES.length);
+$('nextBanner').onclick=()=>chooseHouse((chosenHouse+1)%HOUSES.length);
+$('backToBanners').onclick=()=>{
+ $('menuSetupContent').scrollTop=0;
+ $('menuOverlay').firstElementChild.scrollTop=0;
+ $('menuHouseTab').focus({preventScroll:true});
+};
 function chooseMenuTab(tab,focus=false){
  const selected=tab==='campaign'?'campaign':'house';$('menuOverlay').dataset.menuTab=selected;$('menuSetupContent').scrollTop=0;
  for(const [name,id]of [['house','menuHouseTab'],['campaign','menuCampaignTab']]){const button=$(id),active=name===selected;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;if(active&&focus)button.focus();}
@@ -136,6 +173,14 @@ for(const [name,id]of [['house','menuHouseTab'],['campaign','menuCampaignTab']])
 chooseMenuTab('house');
 $('houseChoices').innerHTML=HOUSES.map((h,i)=>`<button class="house-choice${i===0?' active':''}" data-house="${i}" title="${h.motto}" style="--color:${h.color}">${houseEmblem(i)}${short(h.name)}</button>`).join('');
 $('houseChoices').addEventListener('click',e=>{const b=e.target.closest('[data-house]');if(b)chooseHouse(+b.dataset.house);});chooseHouse(0);
+$('houseChoices').addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return;
+ const delta={ArrowLeft:-1,ArrowRight:1,ArrowUp:-4,ArrowDown:4,Home:-chosenHouse,End:HOUSES.length-1-chosenHouse}[e.key];
+ if(!Number.isInteger(delta))return;
+ e.preventDefault();e.stopPropagation();
+ chooseHouse((chosenHouse+delta+HOUSES.length)%HOUSES.length);
+ $('houseChoices').querySelector('.active')?.focus();
+});
 const roleLabels={invader:'Opportunistic invader',counterweight:'Counterweight',expansionist:'Expansionist',raider:'Raider',siege:'Siege commander',defender:'Defender & counterattacker',objective:'Objective commander',rebuild:'Rebuilding'};
 const difficultyDescriptions={relaxed:'Easy · Later, less coordinated plans give you time to prepare.',standard:'Normal · Rivals defend, pursue objectives and exploit clear openings.',veteran:'Hard · Rivals assess developing powers sooner, scout weak fronts and prepare stronger attacks.',warlord:'Warlord · Sustained adaptive pressure, with coordinated fronts when troops and defenses permit. Equal resources and the same fog rules.'};
 function updateDifficultyDescription(){$('difficultyDescription').textContent=difficultyDescriptions[$('difficultySelect').value]||difficultyDescriptions.standard;}
@@ -184,19 +229,50 @@ function terrainDescription(t){
  const foot=tileTravelCost(t,'infantry'),horse=tileTravelCost(t,'cavalry');return label+(horse>foot+.1?' · cavalry moves slower':' · passable');
 }
 function knownOwner(t){return !t?-1:game.config?.fogOfWar?game.vision.ownersFor((game.playerTeam??0))[t.y*game.W+t.x]:t.owner;}
-function buildActionLists(){
- const house=game.houseContent((game.playerTeam??0)),sigil=game.teams[game.playerTeam??0].sigil,regiment=regimentForHouse(sigil),regimentBuilding=regimentBuildingForHouse(sigil),regiments=regimentsForHouse(sigil),facilities=regimentBuildingsForHouse(sigil);
- const dragonHouse=sigil==='dragon';
- $('selectDragon').hidden=!dragonHouse;
- $('selectShieldBearers').hidden=dragonHouse;
- if(dragonHouse){TYPE_HOTKEYS.d='dragon';delete TYPE_HOTKEYS.b;}
+function configureArmySelection(sigil){
+ const folk=sigil==='bone',dragon=sigil==='dragon';
+ $('selectDragon').hidden=!dragon;
+ $('selectShieldBearers').hidden=dragon||folk;
+ $('patrolButton').hidden=$('mobilePatrol').hidden=folk;
+ $('troopTypeButtons').querySelector('[data-select-type="lance_champion"]').hidden=folk;
+ if(dragon){TYPE_HOTKEYS.d='dragon';delete TYPE_HOTKEYS.b;}
  else{TYPE_HOTKEYS.b='shield_bearer';delete TYPE_HOTKEYS.d;}
- $('recruitList').innerHTML=['infantry','archer','cavalry',sigil==='sun'?'sun_horse_archer':'siege',house.unit,...regiments.filter(type=>type!=='sun_horse_archer'),...Object.keys(SIEGE_TRAIN)].filter(type=>houseCanRecruit(type,sigil)).map(type=>{const d=UNIT_DEFS[type],special=type===house.unit,drawn=special||d.regiment;return `<button class="action-card${drawn?' house-special-card':''}" data-recruit="${type}"${special?' data-special-recruit':''}${d.regiment?(type==='sun_horse_archer'?' data-horse-recruit':' data-regiment-recruit'):''} title="${escapeHTML(specialistTooltip(type))}"><span class="building-art" aria-hidden="true"><canvas data-unit-icon="${type}" width="96" height="96"></canvas></span><span class="action-copy"><span class="action-title"><b>${d.label}<span id="recruitBatch-${type}" class="recruit-batch"> ×${d.batch}</span></b></span><small>${special?`Requires ${BUILD_DEFS[house.building].label}`:d.regiment?`Requires ${BUILD_DEFS[regimentRequiredBuilding(type,sigil)].label}`:d.role}</small></span><span class="cost" id="recruitCost-${type}">${d.automatic?d.supply:d.cost}<small>${d.automatic?'SUPPLY':'GOLD'}</small></span></button>`;}).join('');
- $('buildList').innerHTML=['barracks','range','stables','tower',sigil==='sun'?'sunbow_corral':'workshop',house.building,...facilities.filter(type=>type!=='sunbow_corral')].filter(type=>houseCanBuild(type,sigil)).map(type=>{const d=BUILD_DEFS[type];return `<button class="action-card building-card${type===house.building||(d.regimentBuilding||d.conquestBuilding||d.frontierBuilding)?' house-special-card':''}" data-build="${type}"${type===house.building?' data-special-build':''}${(d.regimentBuilding||d.conquestBuilding||d.frontierBuilding)?(type==='sunbow_corral'?' data-horse-build':' data-regiment-build'):''} title="${d.role}"><span class="building-art" aria-hidden="true"><canvas data-building-icon="${type}" width="96" height="96"></canvas></span><span class="action-copy"><span class="action-title"><b>${d.label}</b></span><small>${d.role.replace(' · ',' / ')}</small></span><span class="cost">${d.cost}<small>GOLD</small></span></button>`;}).join('');
+ // Keep command keys and the existing touch targets in sync when changing houses.
+ for(const [key,type,label,folkType,folkLabel] of [
+  ['a','archer','Archers','freefolk_archer','Archers'],
+  ['c','cavalry','Cavalry','freefolk_slinger','Slingers'],
+  ['g','siege','Siege','giant','Giants']
+ ]){
+  const button=$('troopTypeButtons').querySelector('[aria-keyshortcuts="Alt+'+key.toUpperCase()+'"]');
+  TYPE_HOTKEYS[key]=button.dataset.selectType=folk?folkType:type;
+  button.firstChild.nodeValue=(folk?folkLabel:label)+' ';
+  button.title='Select all '+(folk?folkLabel:label).toLowerCase()+' · Alt+'+key.toUpperCase();
+ }
+ const third=$('troopFilterCavalry'),path=third.querySelector('path');
+ path.dataset.mounted??=path.getAttribute('d');
+ path.setAttribute('d',folk?'M3 3l7 12 6-10M8 13q2 6 4 0M14 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0':path.dataset.mounted);
+ third.title=(folk?'Slingers':'Cavalry')+' · Shift+3';
+ third.setAttribute('aria-label','Select '+(folk?'slingers':'cavalry')+' from this group (Shift+3)');
+}
+function buildDescription(type){
+ const d=BUILD_DEFS[type];
+ if(!d.unit||d.unit==='dragon')return d.role;
+ const team=game.playerTeam??0,unit=game.productionUnit({type,team}),base=game.trainingRate({type,team,x:-999,y:-999});
+ return `${d.batch} ${UNIT_DEFS[unit].label} every ${Math.ceil(d.interval/base)}s · ${d.batch} Manpower per batch before local bonuses`;
+}
+function buildActionLists(){
+ const house=game.houseContent((game.playerTeam??0)),sigil=game.teams[game.playerTeam??0].sigil;
+ configureArmySelection(sigil);
+ $('recruitList').innerHTML=houseRoster(sigil).map(type=>{const d=UNIT_DEFS[type],special=type===house.unit,drawn=special||d.regiment;return `<button class="action-card${drawn?' house-special-card':''}" data-recruit="${type}"${special?' data-special-recruit':''}${d.regiment?(type==='sun_horse_archer'?' data-horse-recruit':' data-regiment-recruit'):''} title="${escapeHTML(specialistTooltip(type))}"><span class="building-art" aria-hidden="true"><canvas data-unit-icon="${type}" width="96" height="96"></canvas></span><span class="action-copy"><span class="action-title"><b>${d.label}<span id="recruitBatch-${type}" class="recruit-batch"> ×${d.batch}</span></b></span><small>${special?`Requires ${BUILD_DEFS[house.building].label}`:d.regiment?`Requires ${BUILD_DEFS[regimentRequiredBuilding(type,sigil)].label}`:d.role}</small></span><span class="cost" id="recruitCost-${type}">${d.automatic?d.supply:d.cost}<small>${d.automatic?'SUPPLY':'GOLD'}</small></span></button>`;}).join('');
+ $('buildList').innerHTML=houseBuildings(sigil).map(type=>{const d=BUILD_DEFS[type];return `<button class="action-card building-card${type===house.building||(d.regimentBuilding||d.conquestBuilding||d.frontierBuilding)?' house-special-card':''}" data-build="${type}"${type===house.building?' data-special-build':''}${(d.regimentBuilding||d.conquestBuilding||d.frontierBuilding)?(type==='sunbow_corral'?' data-horse-build':' data-regiment-build'):''} title="${escapeHTML(buildDescription(type))}"><span class="building-art" aria-hidden="true"><canvas data-building-icon="${type}" width="96" height="96"></canvas></span><span class="action-copy"><span class="action-title"><b>${d.label}</b></span><small>${escapeHTML(buildDescription(type))}</small></span><span class="cost">${d.cost}<small>GOLD</small></span></button>`;}).join('');
  $('upgradeList').innerHTML=[['weapons','Tempered steel'],['armor','Reinforced armor'],['economy','Royal treasury']].map(([type,label])=>`<button class="action-card" data-upgrade="${type}">${icon(icons[type])}<span class="action-copy"><span class="action-title"><b>${label}</b></span><small id="upgradeEffect-${type}">${upgradeSummary(type,game.upgradeDetails(type,(game.playerTeam??0)))}</small></span><span class="cost" id="cost-${type}">200<small>0 / 500</small></span></button>`).join('');
  MENU_ACTIONS.army=['[data-recruit="infantry"]','[data-recruit="archer"]','[data-recruit="cavalry"]',sigil==='sun'?'[data-horse-recruit]':'[data-recruit="siege"]','[data-special-recruit]','[data-regiment-recruit]'];
  MENU_ACTIONS.build=['[data-build="barracks"]','[data-build="range"]','[data-build="stables"]','[data-build="tower"]',sigil==='sun'?'[data-horse-build]':'[data-build="workshop"]','[data-special-build]','[data-regiment-build]'];
  BUILD_HOTKEYS.w=sigil==='sun'?'[data-horse-build]':'[data-build="workshop"]';
+ if(sigil==='bone'){
+  MENU_ACTIONS.army=houseRoster(sigil).map(type=>'[data-recruit="'+type+'"]');
+  MENU_ACTIONS.build=[BUILD_HOTKEYS.a,BUILD_HOTKEYS.t,BUILD_HOTKEYS.h,BUILD_HOTKEYS.j];
+ }
  labelMenuHotkeys();
 }
 function labelMenuHotkeys(){
@@ -233,6 +309,7 @@ function loadRegimentPortraits(){
  queueArtwork(image,'assets/portraits/regiments.webp');
 }
 function paintTroopPortrait(canvas,type,house){
+ if(folkKit(type))return renderer.drawTroopPortrait(canvas,type,house);
  const {size,columns,slots}=regimentPortraits,slot=slots[levyKit({type},house.sigil)];
  if(regimentAtlas&&slot!==undefined){
   const ctx=canvas.getContext('2d',{willReadFrequently:true}),w=canvas.width,h=canvas.height;
@@ -254,9 +331,10 @@ function paintHousePreview(){
  $('chosenSpecialistImpact').textContent=content.impact?`${content.impactName}: ${content.impact}`:'';
  if(!renderer.houseArtReady)return;
  paintTroopPortrait($('chosenTroopArt'),content.unit,house);paintStructurePortrait($('chosenProductionArt'),content.building,house);paintStructurePortrait($('chosenCastleArt'),'keep',house);
+ if(artworkReady)campaignArmy.paint();
 }
 buildActionLists();
-function showTab(name){if(!MENU_ACTIONS[name])return;cancelBuild();tab=name;document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-selected',String(b.dataset.tab===name));});['army','build','council'].forEach(n=>$(n+'Tab').hidden=n!==name);$('menuShortcutHint').textContent=name==='build'?'Shift + B / A / S / T / W / H / J: buildings':`Shift+1–${name==='army'&&!regimentForHouse(game.teams[game.playerTeam??0].sigil)?5:MENU_ACTIONS[name].length}: ${name==='army'?'recruit companies':'Council actions'} · ⇧ means Shift`;battleHud.open(name);}
+function showTab(name){if(!MENU_ACTIONS[name])return;cancelBuild();tab=name;document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===name);b.setAttribute('aria-selected',String(b.dataset.tab===name));});['army','build','council'].forEach(n=>$(n+'Tab').hidden=n!==name);$('menuShortcutHint').textContent=name==='build'?game.teams[game.playerTeam??0].sigil==='bone'?'Shift + A / T / H / J · buildings':'Shift + B / A / S / T / W / H / J: buildings':`Shift+1–${name==='army'&&!regimentForHouse(game.teams[game.playerTeam??0].sigil)?5:MENU_ACTIONS[name].length}: ${name==='army'?'recruit companies':'Council actions'} · ⇧ means Shift`;battleHud.open(name);}
 function activateMenuAction(selector){
  updateHud();const button=selector?document.querySelector(selector):null;
  if(!button)toast('No item is assigned to that shortcut.');
@@ -301,15 +379,19 @@ document.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{setMode(b.da
 document.querySelectorAll('[data-formation]').forEach(b=>b.onclick=()=>{chooseShape(b.dataset.formation);ui.flickShape={preset:ui.formation,...ui.formationOptions};document.querySelectorAll('[data-formation]').forEach(z=>z.classList.toggle('active',z===b));if(ui.selected.size)toast(`${FORMATION_PRESETS[b.dataset.formation]||b.dataset.formation} on your next order.`);});
 function filterTroops(kind){
  if(!started||menuOpen||game.winner!==null)return;
- const next=troopFilter.apply(kind,ui.selected,isLivingSelectedUnit,id=>game.unitClass(game.byId.get(id)));
+ const next=troopFilter.apply(filterCategory(kind),ui.selected,isLivingSelectedUnit,id=>{
+  const unit=game.byId.get(id);
+  return unit.type==='freefolk_slinger'?'freefolk_slinger':game.unitClass(unit);
+ });
  if(!next)return;
  ui.selected=next;allSelected=false;updateHud();
 }
+function filterCategory(kind){return kind==='cavalry'?TYPE_HOTKEYS.c:kind;}
 for(const [id,kind] of [['troopFilterInfantry','infantry'],['troopFilterArchers','archer'],['troopFilterCavalry','cavalry'],['troopFilterAll','all']])$(id).onclick=()=>filterTroops(kind);
 function clearBuildingSelection(){ui.selectedBuildings.clear();allBuildingsSelected=false;}
 function selectArmy(){troopFilter.reset();cancelBuild();clearBuildingSelection();ui.selected=new Set(game.units.filter(u=>u.team===(game.playerTeam??0)&&u.hp>0).map(u=>u.id));allSelected=true;battleHud.close();tone(400);updateHud();}
 function selectTroopType(type,add=false){troopFilter.reset();
- const matches=game.units.filter(u=>u.team===(game.playerTeam??0)&&u.hp>0&&(type==='spears'?(game.unitClass(u)==='infantry'&&(UNIT_DEFS[u.type].spearBrace||UNIT_DEFS[u.type].spearWeapon)):['shield_bearer','lance_champion','dragon'].includes(type)?u.type===type:game.unitClass(u)===type));
+ const matches=game.units.filter(u=>u.team===(game.playerTeam??0)&&u.hp>0&&(type==='spears'?(game.unitClass(u)==='infantry'&&(UNIT_DEFS[u.type].spearBrace||UNIT_DEFS[u.type].spearWeapon)):UNIT_DEFS[type]?.class?u.type===type:game.unitClass(u)===type));
  cancelBuild();clearBuildingSelection();if(!add)ui.selected.clear();for(const u of matches)ui.selected.add(u.id);allSelected=false;
  battleHud.close();toast(matches.length?`${matches.length} ${type==='spears'?'spearmen and pikemen':type==='hero'?'commanders':UNIT_DEFS[type]?.label.toLowerCase()||type} selected.`:'No living troops of that type.');updateHud();
 }
@@ -514,6 +596,15 @@ $('reforgeStandardButton').onclick=()=>performStandardAction('reforge');$('cance
 $('locateStandardButton').onclick=locateStandard;$('formAtStandardButton').onclick=beginFormAtStandard;$('formTroopsAtStandardButton').onclick=beginFormAtStandard;
 $('heroHudButton').onclick=findHero;
 $('fieldObjective').onclick=()=>battleHud.open('realm');
+$('manpowerButton').onclick=()=>{battleHud.open('realm');$('farmSection').scrollIntoView?.({block:'start'});};
+$('farmFilter').addEventListener('change',()=>{updateFarmLedger(game.teams[game.playerTeam??0]);$('farmList').scrollTop=0;});
+$('farmList').addEventListener('click',e=>{
+ const row=e.target.closest('[data-farm],[data-village]');
+ if(!row)return;
+ const village=row.dataset.village;
+ const f=village?farmVillages(game)[Number(village)-1]:game.farms[Number(row.dataset.farm)];
+ if(f){focusPoint(f.x,f.y,village?Math.min(1,view.w/560):Math.max(view.zoom,.95));battleHud.close();}
+});
 $('touchMapDetails').onclick=()=>battleHud.open('map');
 $('locateSelection').onclick=()=>{
  const troops=selected();if(!troops.length)return;
@@ -661,8 +752,26 @@ function closeHelp(){$('helpDialog').close();game.paused=helpWasPaused;updatePau
 $('helpButton').onclick=showHelp;$('closeHelp').onclick=closeHelp;$('helpDone').onclick=closeHelp;$('helpDialog').addEventListener('cancel',e=>{e.preventDefault();closeHelp();});
 let housesWasPaused=false;
 function renderHouseGuide(){
- $('houseGuideGrid').innerHTML=HOUSES.map((h,i)=>{const p=powerData(h),specialist=HOUSE_CONTENT[h.sigil];return `<article class="house-guide-card" data-house-guide="${i}" style="--house-accent:${h.color}"><div class="guide-house-heading"><span>${icon(h.sigil)}</span><div><h3>${escapeHTML(h.name)}</h3><p>${escapeHTML(h.playstyle||h.trait)}</p></div></div><div class="specialist-impact"><b>${escapeHTML(UNIT_DEFS[specialist.unit].label)} · ${escapeHTML(specialist.impactName||'House specialist')}</b><p>${escapeHTML(specialist.impact||'')}</p></div><div class="house-trait-label">BONUSES</div><ul>${houseAdvantages(h).map(a=>`<li>${escapeHTML(a)}</li>`).join('')}</ul><div class="house-trait-label weakness-label">WEAKNESSES</div><ul class="house-weaknesses">${houseWeaknesses(h).map(a=>`<li>${escapeHTML(a)}</li>`).join('')}</ul><div class="guide-house-power"><b>${escapeHTML(p.name)}</b><p>${escapeHTML(p.description)}</p><small>${p.cost?`${p.cost} gold · `:''}${p.cooldown}s cooldown · E</small></div></article>`;}).join('');
+ $('houseGuideGrid').innerHTML=HOUSES.map((h,i)=>{
+  const p=powerData(h),specialist=HOUSE_CONTENT[h.sigil],{field,train}=armyCatalog(h);
+  const names=units=>units.map(u=>escapeHTML(u.label)).join(' · ');
+  return `<article class="house-guide-card" data-house-guide="${i}" style="--house-accent:${h.color}">
+    <div class="guide-house-heading"><span>${icon(h.sigil)}</span><div><h3>${escapeHTML(h.name)}</h3><p>${escapeHTML(h.playstyle||h.trait)}</p></div></div>
+    <div class="specialist-impact"><b>${escapeHTML(UNIT_DEFS[specialist.unit].label)} · ${escapeHTML(specialist.impactName||'House specialist')}</b><p>${escapeHTML(specialist.impact||'')}</p></div>
+    <div class="guide-muster"><b>Commander &amp; troops</b> ${names(field)}${train.length?`<b>Siege train</b> ${names(train)}`:''}</div>
+    <div class="house-trait-label">BONUSES</div><ul>${houseAdvantages(h).map(a=>`<li>${escapeHTML(a)}</li>`).join('')}</ul>
+    <div class="house-trait-label weakness-label">WEAKNESSES</div><ul class="house-weaknesses">${houseWeaknesses(h).map(a=>`<li>${escapeHTML(a)}</li>`).join('')}</ul>
+    <div class="guide-house-power"><b>${escapeHTML(p.name)}</b><p>${escapeHTML(p.description)}</p><small>${p.cost?`${p.cost} gold · `:''}${p.cooldown}s cooldown · E</small></div>
+    ${menuOpen?`<button type="button" data-choose-banner="${i}">Choose ${escapeHTML(h.name)}</button>`:''}
+   </article>`;
+ }).join('');
 }
+$('houseGuideGrid').addEventListener('click',event=>{
+ const button=event.target.closest('[data-choose-banner]');
+ if(!button||!menuOpen)return;
+ chooseHouse(Number(button.dataset.chooseBanner));closeHouses();
+ $('houseChoices').querySelector('.active')?.focus();
+});
 function showHouses(){housesWasPaused=game.paused;if(!game.remote)game.paused=true;keys.clear();renderHouseGuide();$('housesDialog').showModal();updatePause();}
 function closeHouses(){$('housesDialog').close();game.paused=housesWasPaused;updatePause();if(started&&!menuOpen)canvas.focus();}
 function showChosenHouse(){showHouses();$('houseGuideGrid').querySelector(`[data-house-guide="${chosenHouse}"]`)?.scrollIntoView({block:'start'});}
@@ -797,8 +906,9 @@ canvas.addEventListener('pointerdown',e=>{
  if(pointers.size>2)return;
  if(pointers.size===2){if(ui.aimShape||fieldWheel.open)cancelBuild();const [a,b]=[...pointers.values()];pinch={dist:Math.hypot(a.x-b.x,a.y-b.y),zoom:view.zoom,anchor:screenToWorld((a.x+b.x)/2,(a.y+b.y)/2,view)};gesture=null;ui.drag=null;ui.facingPreview=null;return;}
  const dismissWheel=fieldWheel.open;
- if(dismissWheel){fieldWheel.close();if(e.button===0)clearBuildingSelection();}
- const dismissOnly=dismissWheel||battleHud.isOpen||!$('mobileOptionsMenu').hidden;battleHud.close();$('mobileOptionsMenu').hidden=true;$('mobileOptions').setAttribute('aria-expanded','false');
+ const switchBuilding=dismissWheel&&fieldWheel.structureId!=null&&e.button===0&&(e.shiftKey||!!buildingAt(p));
+ if(dismissWheel){fieldWheel.close();if(e.button===0&&!e.shiftKey)clearBuildingSelection();}
+ const dismissOnly=(dismissWheel&&!switchBuilding)||battleHud.isOpen||!$('mobileOptionsMenu').hidden;battleHud.close();$('mobileOptionsMenu').hidden=true;$('mobileOptions').setAttribute('aria-expanded','false');
  if(ui.formMode&&e.button!==1){gesture={id:e.pointerId,button:e.button,x0:p.x,y0:p.y,x:p.x,y:p.y,form:true,moved:false};if(e.button!==2)formPointer(p,true);return;}
  const touch=e.pointerType==='touch',advance=ui.advanceMode,facing=!advance&&(e.button===2||touch&&ui.facingMode);
  gesture={id:e.pointerId,button:e.button,x0:p.x,y0:p.y,x:p.x,y:p.y,anchor:screenToWorld(p.x,p.y,view),advance,facing,camX:view.x,camY:view.y,shift:e.shiftKey,moved:false,touch,downAt:performance.now(),pan:touch&&!facing,dismissOnly};
@@ -909,10 +1019,10 @@ function finishPointer(e,cancel=false){
  // the ranks at low zoom. A deliberate hit still selects a single soldier.
  const closest=unitAt(p,false,false,commanding?clamp(11*view.zoom,7,16):22),building=buildingAt(p,false,commanding);
  if(building&&!(closest?.type==='dragon'&&closest.x+closest.y>=building.x+building.y)){troopFilter.reset();ui.selected.clear();allSelected=false;allBuildingsSelected=false;if(!z.shift)ui.selectedBuildings.clear();if(z.shift&&ui.selectedBuildings.has(building.id))ui.selectedBuildings.delete(building.id);else ui.selectedBuildings.add(building.id);
-  if(building.type==='keep'&&!z.shift&&game.winner===null){
+  if((building.type==='keep'||building.type==='tower'||building.fort)&&!z.shift&&game.winner===null){
    fortPanel.fold();
    const anchor=worldToScreen(building.x,building.y,view);
-   fieldWheel.show({x:anchor.x,y:anchor.y-25*view.zoom},building.id);
+   fieldWheel.show({x:anchor.x,y:anchor.y-25*view.zoom},building.id,building.fort?'fort':building.type==='tower'?'tower':'castle');
   }
   tone(430);updateHud();return;}
  if(closest){troopFilter.reset();clearBuildingSelection();if(!z.shift)ui.selected.clear();if(z.shift&&ui.selected.has(closest.id))ui.selected.delete(closest.id);else ui.selected.add(closest.id);if(z.touch){const previous=ui.lastTouchTap,now=performance.now();if(previous&&previous.type===closest.type&&now-previous.time<450&&Math.hypot(p.x-previous.x,p.y-previous.y)<35){ui.selected=new Set(game.units.filter(u=>u.team===(game.playerTeam??0)&&u.hp>0&&u.type===closest.type).map(u=>u.id));ui.lastTouchTap=null;}else ui.lastTouchTap={type:closest.type,time:now,x:p.x,y:p.y};}allSelected=false;tone(430);updateHud();}
@@ -964,8 +1074,45 @@ function paintTownHall(){
  const key=team.sigil+':'+stage+':'+details.level+':'+(team.teamColor||team.color)+':'+!!renderer.campaignArtReady+':'+!!renderer.cityDistricts?.atlas.frames;if(key===townHallPortraitKey&&renderer.houseArtReady)return;
  const portrait=$('townHallArt');if(typeof renderer.drawTownHallPortrait==='function')renderer.drawTownHallPortrait(portrait,team,details.level,stage);else paintStructurePortrait(portrait,'keep',team);townHallPortraitKey=key;
 }
+const farmLedgers=new WeakMap();
+function updateFarmLedger(s){
+ const rate=s.manpowerRate.toFixed(2),speed=Math.round(trainingFactor(s)*100);
+ $('farmCount').textContent=s.farmCount+' / '+game.farms.length+' ACTIVE';
+ setHudHTML($('farmLedger'),`<b>${Math.floor(s.manpower)} / ${MANPOWER_CAP} Manpower</b><strong>+${rate}/s</strong>
+  <span>Castles +${(s.keeps*KEEP_YIELD).toFixed(2)} · Cities +${(s.citySupply/15*CITY_YIELD).toFixed(2)}/s</span>
+  <span>Farms +${(s.farmCount*FARM_YIELD).toFixed(2)} · Villages +${(s.villageCount*FARM_BONUS).toFixed(2)}/s</span>
+  <span>Training speed ${speed}% before house and local bonuses</span>`);
+ const home=s.home,dist=f=>(f.x-home.x)**2+(f.y-home.y)**2;
+ let ledgerSort=farmLedgers.get(game);
+ if(!ledgerSort){
+   ledgerSort=game.farms.map(f=>f.id).sort((a,b)=>dist(game.farms[a])-dist(game.farms[b]));
+   farmLedgers.set(game,ledgerSort);
+   $('farmFilter').value='near';
+ }
+ const filter=$('farmFilter').value;
+ if(filter==='villages'){
+   const sites=farmVillages(game).slice().sort((a,b)=>dist(a)-dist(b));
+   setHudHTML($('farmList'),sites.map(v=>{
+     const held=v.farms.filter(f=>f.ownerAlliance===s.alliance&&!f.contested).length;
+     const disputed=v.farms.some(f=>farmView(game,f,s.id).contested);
+     return `<button type="button" data-village="${v.id}" class="${disputed?'contested':held===3?'producing':''}"><span>${escapeHTML(v.name)}</span><small>${held}/3 · ${disputed?'Contested':held===3?'Bonus +0.24/s':Math.round(Math.sqrt(dist(v)))+' tiles'}</small></button>`;
+   }).join(''));
+   return;
+ }
+ const rows=[];
+ for(const id of ledgerSort){
+   const f=farmView(game,game.farms[id],s.id),mine=f.ownerAlliance===s.alliance;
+   if(filter==='held'&&!mine||filter==='contested'&&!f.contested)continue;
+   const owner=game.teams.find(t=>t.alliance===f.ownerAlliance);
+   const label=f.unseen?'Scout to reveal':f.contested?'Contested':f.capture?'Capturing '+Math.floor(f.capture*100)+'%':mine?'Held · +0.18/s':owner?short(owner.teamName):'Neutral';
+   rows.push(`<button type="button" data-farm="${f.id}" class="${f.contested?'contested':mine?'producing':''}"><span>${escapeHTML(f.name)}</span><small>${Math.round(Math.sqrt(dist(f)))} tiles · ${escapeHTML(label)}</small></button>`);
+   if(filter==='near'&&rows.length===6)break;
+ }
+ setHudHTML($('farmList'),rows.join('')||'<small>No matching farms</small>');
+}
 function updateObjectivesHud(){
  const s=game.teams[game.playerTeam??0],mode=game.mode||{},teamMode=!!mode.teams,controlGoal=mode.controlGoal||0,goal=mode.objectiveGoal||0,waves=!!mode.flagWaves;
+ if($('commandPanel').dataset.pane==='realm')updateFarmLedger(s);
  const objectives=(game.objectives||[]).map(o=>game.config?.fogOfWar&&!game.isVisibleTo((game.playerTeam??0),o)?{...o,progress:[],controller:null,contested:false,cooldownUntil:0,unseen:true}:o);
  $('objectiveSection').hidden=!objectives.length&&!waves;$('objectiveGoal').textContent=controlGoal?'FIRST TO '+controlGoal+'s':goal?'FIRST TO '+goal:waves?'CENTRAL FLAG WAVES':'GOLD & GUARDS';
  $('flagWaveStatus').hidden=!waves;$('flagWaveStatus').textContent=waves?'Next flag wave in '+Math.max(0,Math.ceil((game.nextFlagWaveAt||0)-game.time))+'s · '+objectives.length+' active':'';
@@ -1032,6 +1179,9 @@ function updateProductionTimers(buildings){
   let note=unit.label;
   if(status.blocked==='unique'){
    state='Dragon afield';
+  }else if(status.blocked==='manpower'){
+   state='Waiting';
+   note+=' · Needs '+status.manpowerCost+' Manpower';
   }else if(status.ready){
    state='Ready';
    if(status.blocked==='supply')note+=unit.supply>1?` · Needs ${unit.supply} free supply`:' · Waiting for free supply';
@@ -1045,6 +1195,10 @@ function updateProductionTimers(buildings){
 }
 function updateHud(periodic=false){
  const s=game.teams[game.playerTeam??0];$('gold').textContent=compactGold(s.gold);$('gold').title=num(s.gold)+' gold';$('income').textContent=`+${(s.income+(s.flagIncome||0)).toFixed(1)}/s`;setHudHTML($('army'),`${num(s.count)} <i>/ ${s.cap}</i>`);setHudHTML($('land'),`${num(s.tiles)} <i>tiles</i>`);$('landPercent').textContent=`${percent(s)}% OF THE REALM`;
+ const stock=Math.floor(s.manpower),rate=s.manpowerRate.toFixed(2);
+ $('manpower').textContent=stock;
+ $('manpowerButton').title=`${stock}/${MANPOWER_CAP} Manpower · +${rate}/s · ${s.farmCount} active farms. Locate farms.`;
+ $('manpowerButton').classList.toggle('scarce',stock<5);
  const held=(game.objectives||[]).filter(o=>o.ownerAlliance===s.alliance).length;
  const flags=held+'/'+(game.objectives?.length||0)+' flags';
  $('flagSummary').textContent=game.objectives?.length?flags:'Objective';
@@ -1075,15 +1229,15 @@ function updateHud(periodic=false){
  const more=$('mobileOptions'),badge=more.querySelector('span');
  badge.textContent=num(troops.length);
  more.setAttribute('aria-label','More troop commands · '+num(troops.length)+' selected');
- for(const [id,kind] of [['troopFilterInfantry','infantry'],['troopFilterArchers','archer'],['troopFilterCavalry','cavalry'],['troopFilterAll','all']]){const active=troopFilter.active===kind;$(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',String(active));}
+ for(const [id,kind] of [['troopFilterInfantry','infantry'],['troopFilterArchers','archer'],['troopFilterCavalry','cavalry'],['troopFilterAll','all']]){const active=troopFilter.active===filterCategory(kind);$(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',String(active));}
  $('mobileStandard').hidden=!troops.some(u=>u.type==='hero');$('mobilePatrol').disabled=!troops.some(u=>game.unitClass(u)==='cavalry');if(!troops.length){$('mobileOptionsMenu').hidden=true;$('mobileOptions').setAttribute('aria-expanded','false');}
  if(fieldWheel.open){
-  const id=fieldWheel.keepId;
-  if(menuOpen||game.winner!==null||!s.alive||(id==null?!troops.length:!ui.selectedBuildings.has(id)))fieldWheel.close();
-  else if(id!=null)fieldWheel.quote(game.castleDetails(id,s.id));
+  const id=fieldWheel.structureId;
+  if(menuOpen||game.winner!==null||!s.alive||(id==null?!troops.length:buildings.length!==1||!ui.selectedBuildings.has(id)))fieldWheel.close();
+  else if(id!=null)fieldWheel.quote(structureQuote(game,id,s.id));
  }
  if(ui.aimShape&&(!troops.length||game.winner!==null||!s.alive))cancelBuild();
- $('quickFormButton').setAttribute('aria-pressed',String(!!ui.aimShape||fieldWheel.open&&fieldWheel.keepId==null));
+ $('quickFormButton').setAttribute('aria-pressed',String(!!ui.aimShape||fieldWheel.open&&fieldWheel.structureId==null));
  if(ui.formMode)refreshFormationPreview();document.querySelectorAll('[data-formation]').forEach(button=>button.classList.toggle('active',button.dataset.formation===ui.formation));
  const fieldState=formationStatus(troops,UNIT_DEFS);
  $('formationStatus').textContent=fieldState;$('fieldFormation').textContent=fieldState.split(' · ')[0];
@@ -1115,19 +1269,22 @@ function updateHud(periodic=false){
  // Don't rescan every production building and visible enemy for closed
  // drawers. Opening a drawer and keyboard shortcuts refresh immediately.
  if(periodic===true&&!battleHud.isOpen)return;
+ setHudHTML($('recruitReserve'),`<b>${stock} Manpower · +${rate}/s</b><small>One per recruit, including automatic training. Hold farms to train faster.</small>`);
  document.querySelectorAll('[data-recruit]').forEach(b=>{
   const type=b.dataset.recruit,d=game.recruitDetails(type,game.playerTeam??0);
   const supply=d.supplyRequired??d.batch,shortSupply=s.count+supply>s.cap,fielded=d.blocked==='unique';
   const batch=$('recruitBatch-'+type),batchText=` ×${d.batch}`;
   if(batch.textContent!==batchText)batch.textContent=batchText;
   setHudHTML($('recruitCost-'+type),d.automatic?`${supply}<small>SUPPLY</small>`:`${d.cost}<small>GOLD</small>`);
-  b.disabled=s.gold<d.cost||shortSupply||fielded||!s.alive||!d.unlocked||d.remaining>0;
-  if(!d.requiredBuilding)return;
+  const shortManpower=s.manpower<d.manpowerCost;
+  b.disabled=s.gold<d.cost||shortSupply||shortManpower||fielded||!s.alive||!d.unlocked||d.remaining>0;
+  b.classList.toggle('needs-recruits',shortManpower&&d.unlocked);
   let detail=d.role;
   if(!d.unlocked)detail=d.automatic?`Hatches automatically at the ${BUILD_DEFS[d.requiredBuilding].label}`:d.house&&!d.regiment?`Build ${BUILD_DEFS[d.requiredBuilding].label} or reach City level 4`:`Build ${BUILD_DEFS[d.requiredBuilding].label} to unlock`;
   else if(fielded)detail='Dragon afield · One per army';
   else if(d.remaining>0)detail=d.automatic?`Hatches automatically in ${Math.ceil(d.remaining)}s`:`Musters in ${Math.ceil(d.remaining)}s`;
   else if(d.automatic)detail=shortSupply?`Ready to hatch · Needs ${supply} free supply`:'Ready to hatch';
+  if(d.manpowerCost)detail=(shortManpower?'Need ':'')+d.manpowerCost+' Manpower · '+detail;
   const caption=b.querySelector('.action-copy>small');
   if(caption.textContent!==detail)caption.textContent=detail;
  });
@@ -1137,7 +1294,12 @@ function updateHud(periodic=false){
  $('structureCapacity').title=`16 base slots + 1 per 8 owned tiles, including your keep. ${nextStructureSlot} No fixed ceiling.`;
  $('structureHint').textContent=structures.count>structures.cap?'Land lost: existing structures stay. Reclaim land or lose structures before building more.':atStructureLimit?nextStructureSlot:'16 base slots + 1 per 8 owned tiles. No fixed ceiling. Build on your land; leave room between structures.';
  $('structureHint').hidden=!atStructureLimit;
- document.querySelectorAll('[data-build]').forEach(b=>b.disabled=s.gold<BUILD_DEFS[b.dataset.build].cost||!s.alive||atStructureLimit);
+ document.querySelectorAll('[data-build]').forEach(b=>{
+   const type=b.dataset.build;
+   b.disabled=s.gold<BUILD_DEFS[type].cost||!s.alive||atStructureLimit;
+   const caption=b.querySelector('.action-copy>small'),description=buildDescription(type);
+   if(caption&&caption.textContent!==description){caption.textContent=description;b.title=description;}
+ });
  document.querySelectorAll('[data-upgrade]').forEach(b=>{const kind=b.dataset.upgrade,details=game.upgradeDetails(kind,(game.playerTeam??0)),l=details.level,max=details.max,cost=details.cost;$('cost-'+kind).innerHTML=l>=max?`MAX<small>${max} / ${max}</small>`:`${compactGold(cost)}<small>${l} / ${max}</small>`;$('upgradeEffect-'+kind).textContent=upgradeSummary(kind,details);b.title=upgradeTooltip(kind,details);b.disabled=l>=max||s.gold<cost||!s.alive;});
  const h=houseData((game.playerTeam??0)),fallback=powerData(h),status=typeof game.powerStatus==='function'?game.powerStatus((game.playerTeam??0)):{...fallback,remaining:0,ready:false};
  $('housePowerName').textContent=status.name||fallback.name;$('housePowerDescription').textContent=status.description||fallback.description;$('housePowerCost').textContent=status.cost?`${status.cost} gold`:'No gold cost';
@@ -1165,7 +1327,7 @@ function updateHud(periodic=false){
   if(privateOpponent){const spotted=spottedByHouse.get(t.id)||0;return `<div class="roster-row" title="Enemy strength and plans require scouting" style="--color:${t.teamColor||t.color}"><span class="roster-dot"></span><b>${short(t.name)}<small>${spotted?'Spotted nearby':'Beyond current sight'}</small></b><span class="army-total">${spotted||'?'}</span><span class="roster-percent">Unknown</span></div>`;}
 
   const h=HOUSES[t.house]||t,ally=game.mode?.teams&&game.allied((game.playerTeam??0),t.id),strategy=roleLabels[t.aiPlan?.role]||t.aiPlan?.label||(typeof t.strategy==='string'?t.strategy:t.strategy?.label||t.strategy?.name||''),phase=({muster:'Gathering',advance:'Invading',objective:'Securing flag',regroup:'Regrouping',defend:'Defending',coordinate:'Coordinating',counter:'Counterattack'})[t.aiPlan?.phase]||t.aiState?.phase||t.strategy?.phase||t.phase||(t.id===(game.playerTeam??0)?'':'Preparing'),plan=[strategy,phase].filter(Boolean).join(' · '),production=t.aiPlan?.production;
-  const productionText=!production?'':production.status==='built'?'Built '+production.label:production.status==='saving'?'Saving for '+production.label:production.status==='blocked'?'Needs building space':production.status==='supply'?'Army supply full':production.status==='threat'?'Recruiting defenders':'Production ready';
+  const productionText=!production?'':production.status==='built'?'Built '+production.label:production.status==='saving'?'Saving for '+production.label:production.status==='blocked'?'Needs building space':production.status==='supply'?'Army supply full':production.status==='manpower'?'Waiting for Manpower':production.status==='threat'?'Recruiting defenders':'Production ready';
   const title=(h.playstyle||h.trait)+'. Bonuses: '+houseAdvantages(h).join(' ')+' Weaknesses: '+houseWeaknesses(h).join(' ')+' Power: '+powerData(h).name+(plan?' · Plan: '+plan:'')+(t.aiPlan?.roleReason?' · '+t.aiPlan.roleReason:'')+(t.aiPlan?.label?' · House tendency: '+t.aiPlan.label:'')+(productionText?' · '+productionText+'. '+(production.reason||''):'');
   return `<div class="roster-row${t.id===(game.playerTeam??0)?' you':''}${ally?' ally':''}" title="${escapeHTML(title)}" style="--color:${t.teamColor||t.color};opacity:${t.alive?1:.3}"><span class="roster-dot"></span><b>${short(t.name)}${t.id===(game.playerTeam??0)?' · You':ally?' · Ally':''}${plan&&t.id!==(game.playerTeam??0)?'<small>'+escapeHTML(plan)+'</small>':''}${t.id!==(game.playerTeam??0)&&t.alive&&productionText?'<small class="production-plan" title="'+escapeHTML(production.reason||'')+'">'+escapeHTML(productionText)+'</small>':''}</b><span class="army-total">${t.count}</span><span class="roster-percent">${t.alive?percent(t)+'%':'Fallen'}</span></div>`;
  }).join(''));
@@ -1290,6 +1452,7 @@ async function boot(){
   if(game.remote)home();else fitMap();
   updateHud();
   artworkReady=true;
+  campaignArmy.paint();
   online?.assetsReady();
   button.disabled=false;
   button.innerHTML='PLAY SOLO <span aria-hidden="true">→</span>';

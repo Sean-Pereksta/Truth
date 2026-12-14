@@ -1,3 +1,4 @@
+import {farmFootprint} from './farms.js';
 import {CityAtlas,cityStyle,dice,line,oval,poly,glow,deckHeights,battlementLift} from './city-art.js';
 import {HALF_TILE_WIDTH as HW,HALF_TILE_HEIGHT as HH} from './projectile-flight.js';
 import {worldClimate} from './living-world.js';
@@ -8,8 +9,8 @@ const clamp=x=>Math.max(0,Math.min(1,x));
 const districtRadius=[0,3.1,4.25,5.25,6.45];
 const dimensions=[0,76,96,118,140];
 const names=['','VILLAGE','TOWNSHIP','BOROUGH','CITY','CAPITAL'];
-const cityRadius=b=>districtRadius[b.stage||1]+((b.cityLevel||1)-1)*.15;
-const keepSize=b=>dimensions[b.stage||1]+((b.cityLevel||1)-1)*4;
+const cityRadius=b=>districtRadius[b.appearance?.stage||b.stage||1]+((b.appearance?.city||b.cityLevel||1)-1)*.15;
+const keepSize=b=>dimensions[b.appearance?.stage||b.stage||1]+((b.appearance?.city||b.cityLevel||1)-1)*4;
 const royalCourt=['monument','fountain','market','forge','hall','garden','market','house','hall'];
 const groundOkay=t=>t&&!t.feature&&!['mountain','water','forest'].includes(t.terrain);
 const gates=new Set(['gatehouse','great_gatehouse','drawbridge']);
@@ -34,8 +35,10 @@ function roadClear(g,a,b){
 // A pure plan built from the player's known structures and public geography.
 // Plots are cosmetic and are vacated when a real building occupies the site.
 export function planDistrict(g,k,buildings){
-  const stage=k.stage||1,level=k.cityLevel||1,radius=cityRadius(k),style=cityStyle(g.teams[k.team]);
-  const plots=[],roads=[],r=dice(k.id*37+Math.round(k.x*13+k.y*73));
+  const stage=k.appearance?.stage||k.stage||1,level=k.appearance?.city||k.cityLevel||1,radius=cityRadius(k),style=cityStyle(g.teams[k.team]);
+  const plots=[],roads=[],seed=k.id*37+Math.round(k.x*13+k.y*73);
+  // A changed footprint must not reroll the rest of the neighborhood.
+  const plotSeed=p=>seed+Math.round(p.x*100)*4099+Math.round(p.y*100)*19;
   const footprints=buildings.filter(b=>b.hp>0&&square(k,b)<121);
   const posts=footprints.filter(b=>b.team===k.team&&b.id!==k.id&&!b.fort&&b.type!=='keep'&&square(k,b)<(radius+1.5)**2);
   const breaches=k.breaches||[],gateways=footprints.filter(b=>b.fort===k.id&&gates.has(b.type));
@@ -58,11 +61,11 @@ export function planDistrict(g,k,buildings){
   }
   function put(p,type,scale,nearRoad=false){
     const tile=g.tileAt(p.x,p.y);
-    if(!groundOkay(tile)||plots.some(a=>square(a,p)<(.39*(scale+a.scale)+.18)**2)
+    if(!groundOkay(tile)||farmFootprint(g,p.x,p.y)||plots.some(a=>square(a,p)<(.39*(scale+a.scale)+.18)**2)
       ||footprints.some(a=>square(a,p)<((a.type==='keep'?1.14:(a.radius||.5))+.36*scale)**2)
       ||breaches.some(a=>square(a,p)<1.1)
       ||!nearRoad&&roads.some(({a,b,width})=>nearby(p,a,b)<(.17*width+.21*scale)**2))return false;
-    const id=plots.length;
+    const id=plots.length,r=dice(plotSeed(p));
     plots.push({...p,type,id,scale,flip:r()<.5,seed:r()*18});
     return true;
   }
@@ -83,7 +86,7 @@ export function planDistrict(g,k,buildings){
   const reach=Math.ceil(radius);
   for(let dx=-reach;dx<=reach;dx++)for(let dy=-reach;dy<=reach;dy++){
     if(Math.hypot(dx,dy)>radius||Math.hypot(dx,dy)<1.55)continue;
-    const p={x:k.x+dx+r()*.32-.16,y:k.y+dy+r()*.32-.16};
+    const r=dice(seed+dx*4567+dy*257),p={x:k.x+dx+r()*.32-.16,y:k.y+dy+r()*.32-.16};
     const water=style.plot==='quay'||style.plot==='waterwheel'||style.plot==='crossing';
     if(water&&stage>=2&&[[1,0],[0,-1],[-1,0],[0,1]].some(([x,y])=>g.tileAt(p.x+x,p.y+y)?.terrain==='water')){
       if(put(p,style.plot,1.15))continue;
@@ -93,6 +96,7 @@ export function planDistrict(g,k,buildings){
   candidates.sort((a,b)=>a.order-b.order);
   let n=0;
   for(const {p}of candidates){
+    const r=dice(plotSeed(p)+221);
     if(n>=[0,7,17,30,51][stage]+(level-1)*3)break;
     const types=stage===1?armedYards:sharedYards;
     const type=special[n]||types[Math.floor(r()*types.length)];
@@ -273,7 +277,7 @@ function inBounds(p,bounds,border=0){
 // multiplayer snapshot can replace a complete building object every tick.
 export class CityDistricts{
   constructor(){
-    this.atlas=new CityAtlas();this.districts=new Map();this.transitions=new Map();
+    this.atlas=new CityAtlas();this.districts=new Map();this.transitions=new Map();this.facades=new Map();
     this.drawList=[];this.workers=0;this.night=0;this.far=false;
   }
   portrait(canvas,type,team){
@@ -293,7 +297,7 @@ export class CityDistricts{
   }
   layout(c,g,scene,bounds,zoom,low,building){
     if(g!==this.source){
-      this.source=g;this.districts.clear();this.transitions.clear();
+      this.source=g;this.districts.clear();this.transitions.clear();this.facades.clear();
     }
     this.drawList.length=0;
     this.workers=low?0:38;this.low=low;this.far=zoom<.28;
@@ -307,7 +311,7 @@ export class CityDistricts{
       if(!inBounds(p,bounds,300))continue;
       const team=g.teams[k.team];if(!team)continue;
       // Cache geometry, never transient damage or hidden enemy positions.
-      let stamp=(k.stage||1)+'|'+(k.cityLevel||1)+'|'+k.team+'|'+k.x+'|'+k.y+'|'+(k.breaches?.length||0);
+      let stamp=(k.appearance?.stage||k.stage||1)+'|'+(k.appearance?.city||k.cityLevel||1)+'|'+k.team+'|'+k.x+'|'+k.y+'|'+(k.breaches?.length||0);
       for(const b of visible){
         const distance=square(k,b);
         if(b.hp>0&&distance<121){
@@ -318,19 +322,31 @@ export class CityDistricts{
       let d=this.districts.get(k.id);
       if(!d||d.stamp!==stamp){
         const plan=planDistrict(g,k,visible);
-        d={...plan,stamp,surface:bakeRoads(k,plan)};
+        // Preserve the character of surviving plots when walls fall or a
+        // neighboring workshop is lost. A new growth phase may add buildings.
+        if(d){
+          const old=new Map(d.plots.map(p=>[p.x+'|'+p.y,p]));
+          for(const p of plan.plots){
+            const prior=old.get(p.x+'|'+p.y);
+            if(prior){
+              if(d.stage===plan.stage&&d.city===(k.appearance?.city||k.cityLevel||1))p.type=prior.type;
+              p.born=prior.born;
+            }else p.born=g.time;
+          }
+        }
+        d={...plan,city:k.appearance?.city||k.cityLevel||1,stamp,surface:bakeRoads(k,plan)};
         if(this.districts.size>=30)this.districts.delete(this.districts.keys().next().value);
         this.districts.set(k.id,d);
       }
       c.save();if(k.remembered)c.globalAlpha*=.36;
       c.drawImage(d.surface,p.x-d.surface.width*.5,p.y-d.surface.height*.5);c.restore();
       for(const plot of d.plots){
-        if(low&&plot.id>=12&&plot.id%2)continue;
+        // Adaptive quality can simplify motion, never change the town layout.
         const point=iso(plot.x,plot.y);
         if(inBounds(point,bounds))this.drawList.push({depth:point.y,kind:21,plot,p:point,team,k});
       }
       if(!low&&!k.remembered&&k.hp>k.maxHp*.3){
-        for(let i=0;i<Math.min(d.stage+(k.cityLevel||1),d.roads.length);i++){
+        for(let i=0;i<Math.min(d.stage+d.city,d.roads.length);i++){
           const {a,b}=d.roads[i],t=g.time+i*4+k.id;
           const f=.64+.31*Math.sin(t*.27);
           const point=iso(a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f);
@@ -389,6 +405,7 @@ export class CityDistricts{
       if(selectedColumns.get(x)?.some(a=>a.y<=p.y&&a.y>p.y-45&&Math.abs(a.x-p.x)<24)){blocked=true;break;}
     }
     if(blocked||k.remembered)c.globalAlpha*=.33;
+    if(plot.born!=null)c.globalAlpha*=clamp((g.time-plot.born)*.55);
     c.scale(plot.flip?-plot.scale:plot.scale,plot.scale);
     if(live&&plot.type==='paddock')horse(c,t);
     paintCell(c,this.atlas.get(team,plot.type));
@@ -469,11 +486,20 @@ export class CityDistricts{
     c.restore();
   }
   keep(c,r,b,g,team){
-    const stage=b.stage||1,city=b.cityLevel||1,defense=b.defenseLevel||1,size=keepSize(b);
+    const stage=b.appearance?.stage||b.stage||1,city=b.appearance?.city||b.cityLevel||1,defense=b.appearance?.defense||b.defenseLevel||1;
+    const size=keepSize(b),at=b.appearance?.at??0;
+    let model=this.facades.get(b.id);
+    if(!model||model.at!==at){
+      const previous=model;
+      model={size,stage,at,from:previous?.size??size,fromStage:previous?.stage??stage,damage:previous?.damage||0};
+      this.facades.set(b.id,model);
+    }
+    const fraction=clamp((g.time-at)/2.8),fade=fraction*fraction*(3-2*fraction);
+    const width=model.from+(size-model.from)*fade;
     // Keep a new outpost visually separate from the recruitment hall.
     const frame=(stage===1&&this.atlas.frame(team,'outpost'))||r.houseKeepFrames[team.sigil];
     const t=b.remembered?(b.lastSeen||0):g.time,p=iso(b.x,b.y),color=team.teamColor||team.color;
-    const h=Math.min(size*1.1,size*frame.height/frame.width);
+    const h=Math.min(width*1.1,width*frame.height/frame.width);
     const w=h*frame.width/frame.height;
     const health=clamp(b.hp/b.maxHp);
     c.save();c.translate(p.x,p.y);
@@ -503,11 +529,23 @@ export class CityDistricts{
       }
     }
     c.save();
-    damagedOutline(c,b,w,h,10);
+    // Repairs can hover at half health. Only change the missing masonry
+    // once the keep has moved well past the previous damage threshold.
+    model.damage=health<.24||model.damage===2&&health<.32?2:health<.5||model.damage>0&&health<.61?1:0;
+    if(model.damage)damagedOutline(c,{id:b.id,hp:model.damage===2?.2:.4,maxHp:1},w,h,10);
+    if(model.fromStage===1&&stage>1&&fade<1){
+      const old=this.atlas.frame(team,'outpost');
+      if(old){
+        const alpha=c.globalAlpha;
+        c.globalAlpha=alpha*(1-fade);
+        c.drawImage(old.image,old.left,old.top,old.width,old.height,-w/2,10-h,w,h);
+        c.globalAlpha=alpha*fade;
+      }
+    }
     c.drawImage(frame.image,frame.left,frame.top,frame.width,frame.height,-w/2,10-h,w,h);
     c.restore();
-    if(stage===1&&frame.ax&&health>.49)r.drawHouseCrest(c,team,0,10-h*.48,w*.21);
-    if(health>.49){
+    if(stage===1&&frame.ax&&!model.damage)r.drawHouseCrest(c,team,0,10-h*.48,w*.21);
+    if(!model.damage){
       if(!this.low)flag(c,r,team,t,0,22-h,stage===4?1.15:.55+stage*.08);
       else r.flag(c,0,21-h,color,t,.48);
     }
@@ -537,9 +575,9 @@ export class CityDistricts{
       const y=-h-(stage===4?37:26);
       c.fillStyle='#10202cec';c.fillRect(-44,y,88,16);
       c.textAlign='center';c.font='bold 8px Segoe UI';c.fillStyle='#fae4ae';
-      c.fillText(names[city]+' · '+Math.ceil(b.hp),-5,y+9);
+      c.fillText(names[b.cityLevel||1]+' · '+Math.ceil(b.hp),-5,y+9);
       poly(c,[[29,y+2],[41,y+2],[40,y+9],[35,y+12],[30,y+9]],'#253745','#edcf8c',.9);
-      c.fillStyle='#fff6d9';c.fillText(defense,35,y+9);
+      c.fillStyle='#fff6d9';c.fillText(b.defenseLevel||1,35,y+9);
       c.fillStyle='#55372a';c.fillRect(-43,y+13,86,2);c.fillStyle=color;c.fillRect(-43,y+13,86*health,2);
     }
     c.restore();
@@ -548,7 +586,7 @@ export class CityDistricts{
     const team=g.teams[b.team];
     if(!team)return false;
     if(Object.hasOwn(deckHeights,b.type)){this.fort(c,r,b,g,team);return true;}
-    if(b.type==='keep'&&r.houseKeepFrames?.[team.sigil]&&(!b.restoredCastle||b.stage>1||b.defenseLevel>1)){
+    if(b.type==='keep'&&r.houseKeepFrames?.[team.sigil]&&(!b.restoredCastle||(b.appearance?.stage||b.stage)>1||(b.appearance?.defense||b.defenseLevel)>1)){
       this.keep(c,r,b,g,team);return true;
     }
     return false;

@@ -261,7 +261,7 @@ function think(g,s,keeps){
       trainActive=true;
     }
     if(u.isKing||u.onWall||u.standardAction||u.championRegroup||o?.defendId||o?.postId||
-       o?.retreat||['retreat','team','kingGuard','defend','castleGuard','objectiveDefense','spearBrace'].includes(o?.aiTask))continue;
+       o?.retreat||['retreat','team','kingGuard','defend','castleGuard','forage','objective','objectiveDefense','spearBrace'].includes(o?.aiTask))continue;
     if(target&&o?.aiTarget===target.id)marching.push(u);
     // Assign each soldier to exactly one visible objective. Stick with a
     // committed front until recalled or until the destination disappears.
@@ -298,11 +298,15 @@ function think(g,s,keeps){
     const broken=(k.breaches||[]).some(b=>g.isVisibleTo(s.id,b));
     const clear=open&&(broken||walls.some(b=>gate(b)&&b.open&&sq(b,leader)<25));
     const goal=clear?k:reachable.find(b=>b.id===f.goal&&!b.open)||resolveObjective(reachable,k,leader);
-    if(f.goal!==goal.id||goal.hp<f.hp-1){f.progress=g.time;f.hp=goal.hp;f.goal=goal.id;}
+    const damaging=f.goal===goal.id&&goal.hp<f.hp-1;
+    if(f.goal!==goal.id||damaging){f.progress=g.time;f.hp=goal.hp;f.goal=goal.id;}
     let foes=0;
     g.hash.visit(k.x,k.y,10,u=>{
       if(u.hp>0&&g.hostile(s.id,u.team)&&sq(k,u)<100&&g.isVisibleTo(s.id,u))foes++;
     },s.id);
+    // Fighting through the garrison counts as progress even before a breach.
+    if(foes<f.foes)f.progress=g.time;
+    f.foes=foes;
     const health=field.reduce((sum,u)=>sum+u.hp/u.maxHp,0)/field.length;
     const exhausted=field.filter(u=>u.stamina<18).length>field.length*.6;
     f.peak=Math.max(f.peak,field.length);
@@ -310,7 +314,8 @@ function think(g,s,keeps){
     const waiting=g.time-f.start;
     const stalled=g.time-f.progress>(raiding?22:slow?56:38);
     const overwhelmed=foes>field.length*(raiding?1.7:2.4)&&!guns.length;
-    if(health<.38||field.length<f.peak*.32||stalled||overwhelmed||exhausted&&foes>field.length){
+    const advantage=field.length>=foes*1.25&&(health>=.38||damaging||goal.hp<goal.maxHp*.3);
+    if(!advantage&&(health<.38||field.length<f.peak*.32)||stalled||overwhelmed||exhausted&&foes>field.length){
       armyOrders(g,s.id,k,field,'withdraw',k);fronts.delete(k.id);continue;
     }
     const entrenched=goal!==k&&slow;

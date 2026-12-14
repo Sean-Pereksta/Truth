@@ -109,7 +109,7 @@ export function heroDamageTakenMultiplier(g,target,source){
   if(!target||!source||source.secondary)return 1;
   const a=activeHeroBenefit(g,target.team,target);if(!a)return 1;
   if(a.profile.sigil!=='fish')return 1;
-  if(a.mode==='carried'&&troop(g,target)&&source.impactKind==='weapon'&&['arrow','bolt','axe','javelin'].includes(source.projectileType))return .95;
+  if(a.mode==='carried'&&troop(g,target)&&source.impactKind==='weapon'&&['arrow','bolt','axe','javelin','sling'].includes(source.projectileType))return .95;
   if(a.mode==='planted'&&g.buildings.some(b=>b===target)&&(source.impactKind==='siege'||source.projectileType==='rock'))return .9;
   return 1;
 }

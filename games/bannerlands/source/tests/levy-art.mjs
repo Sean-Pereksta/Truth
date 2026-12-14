@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {levySheets} from '../../levy-sheets.js';
 import {levyKit,levyPose,LevyRenderer,tintLevyPixels} from '../../levy-art.js';
+import {folkKit} from '../../folk-art.js';
 import {HOUSES} from '../../core.js';
 import {regimentsForHouse} from '../../regiments.js';
 import {regimentPortraits} from '../../regiment-portraits.js';
@@ -34,12 +35,14 @@ function checkKit(type,id=0,sigil){
 }
 for(const {sigil,specialist} of HOUSES){
   for(const type of [specialist,...regimentsForHouse(sigil)]){
-    if(!['dragon','trebuchet','beacon_engineer'].includes(type))checkKit(type,0,sigil);
+    if(!folkKit(type)&&!['dragon','trebuchet','beacon_engineer'].includes(type))checkKit(type,0,sigil);
   }
 }
 for(const type of ['infantry','cavalry','archer'])for(let id=0;id<3;id++)checkKit(type,id);
 checkKit('engineers');checkKit('siege_escort');
-assert.equal(owners.size,Object.keys(levySheets).length,'Every baked kit has an in-game owner');
+// Retain the old Free Folk kit for fallen units in legacy battlefields.
+checkKit('freefolk_berserker');
+assert.equal(owners.size,Object.keys(levySheets).length,'Every baked kit has a current or legacy owner');
 const {size,columns,rows,slots}=regimentPortraits;
 assert.deepEqual(new Set(Object.keys(slots)),portraits);
 assert.deepEqual(Object.values(slots).sort((a,b)=>a-b),Array.from({length:portraits.size},(_,i)=>i));

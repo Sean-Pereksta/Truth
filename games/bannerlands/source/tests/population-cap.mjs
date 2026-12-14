@@ -5,7 +5,8 @@ let checks=0;
 const test=(name,fn)=>{fn();checks++;console.log('PASS '+name);};
 const make=(options={})=>new Game({landscape:'open',scale:'standard',enemies:3,seed:44277,...options});
 const keepFor=(g,team)=>g.buildings.find(b=>b.team===team&&b.type==='keep'&&b.hp>0);
-function fill(g,team,count){while(g.teams[team].count<count)g.addUnit(team,'infantry',g.teams[team].home.x+4,g.teams[team].home.y+4);}
+const footman=team=>team.sigil==='bone'?'freefolk_spear':'infantry';
+function fill(g,team,count){while(g.teams[team].count<count)g.addUnit(team,footman(g.teams[team]),g.teams[team].home.x+4,g.teams[team].home.y+4);}
 
 test('All sixteen selected houses and rival houses begin with exactly 280 population capacity',()=>{
   const seen=new Set();
@@ -73,13 +74,13 @@ test('Paid recruitment and automatic training obey the fixed cap for players, ri
   for(const house of [0,HOUSES.findIndex(h=>h.sigil==='bone')]){
     const g=make({house,enemies:1});
     for(const s of g.teams){
-      s.gold=100000;const details=g.recruitDetails('infantry',s.id);fill(g,s.id,280-details.batch);
-      assert.equal(g.recruit('infantry',s.id).ok,true);assert.equal(s.count,280);assert.equal(s.cap,280);
-      const gold=s.gold;assert.equal(g.recruit('infantry',s.id).ok,false);assert.equal(s.gold,gold);
+      s.gold=100000;const type=footman(s),details=g.recruitDetails(type,s.id);fill(g,s.id,280-details.batch);
+      assert.equal(g.recruit(type,s.id).ok,true);assert.equal(s.count,280);assert.equal(s.cap,280);
+      const gold=s.gold;assert.equal(g.recruit(type,s.id).ok,false);assert.equal(s.gold,gold);
     }
     for(const b of g.buildings)if(BUILD_DEFS[b.type].unit)b.spawnTimer=BUILD_DEFS[b.type].interval;
     g.updateBuildings(.01);assert.ok(g.teams.every(s=>s.count===280));
-    const victim=g.group(0).find(u=>u.type==='infantry');g.damage(victim,1e6,{team:1});assert.equal(g.teams[0].count,279);
+    const victim=g.group(0).find(u=>u.type===footman(g.teams[0]));g.damage(victim,1e6,{team:1});assert.equal(g.teams[0].count,279);
     g.updateBuildings(.01);assert.equal(g.teams[0].count,280,'A training batch must truncate to the single remaining place.');
     assert.equal(g.teams[1].count,280);assert.ok(g.teams.every(s=>s.cap===280));
   }

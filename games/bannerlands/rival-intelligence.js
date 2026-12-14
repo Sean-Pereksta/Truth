@@ -138,11 +138,17 @@ export function evaluateRivals(game,teamOrState,plan={}){
     const progress=publicProgress(game,opponent.id,territory),recent=events.filter(event=>event.team===opponent.id).reduce((n,event)=>n+event.amount*(event.kind==='victory'?8:.025)*Math.exp(-(time-event.time)/60),0);
     const strategicThreat=clamp(military+land+castles+progress*38+clamp(20-nearest*.24,0,10)+clamp(recent,0,12)+Math.min(8,immediateDanger*.12));
     for(const target of known.buildings){
-      const production=target.type!=='keep'&&target.type!=='tower';
-      if(target.type!=='keep'&&!production)continue;
+      // A curtain wall is a tactical obstacle, not an independent campaign.
+      // Avoid surveying a route for every wall section, post and siege camp.
+      const production=target.type!=='keep';
+      if(production&&!game.productionUnit(target))continue;
       const route=campaignRoute(game,state.home,target,movement);if(!route.reachable)continue;
-      let guards=0;
-      for(const ally of game.teams)if(game.allied(opponent.id,ally.id))for(const u of byTeam[ally.id].units)if(distance2(u,target)<100)guards+=power(u);
+      let guards=0,reserves=0;
+      for(const ally of game.teams)if(game.allied(opponent.id,ally.id))for(const u of byTeam[ally.id].units){
+        const d=distance2(u,target);
+        if(d<100)guards+=power(u);
+        else if(d<15**2)reserves+=power(u)*(225-d)/125;
+      }
       const towers=forts.filter(b=>b.type==='tower'&&game.allied(opponent.id,b.team)&&distance2(b,target)<81).reduce((n,b)=>n+confidence(b,time),0);
       const targetConfidence=confidence(target,time),uncertainty=fog?7+(1-targetConfidence)*(12+availableStrength*.12):0;
       const health=clamp(target.hp/Math.max(1,target.maxHp),0,1),expectedResistance=guards+towers*9+(target.type==='keep'?18:4)*health+uncertainty;
@@ -154,7 +160,7 @@ export function evaluateRivals(game,teamOrState,plan={}){
       const costRisk=clamp(travelRisk+expectedResistance/Math.max(12,availableStrength)*36+defenseLoad+immediateDanger*.15);
       const feasible=availableStrength>=Math.max(8,expectedResistance*.9)&&costRisk<80;
       const invasionOpportunity=clamp(62+(availableStrength-expectedResistance)/Math.max(16,availableStrength)*34-travelRisk*.65-defenseLoad*.5-immediateDanger*.2+(production&&plan.style==='raider'?10:0)-(1-targetConfidence)*16);
-      const entry={team:opponent.id,target,route,guards,towers,expectedResistance,costRisk,invasionOpportunity,confidence:targetConfidence,feasible};targets.push(entry);
+      const entry={team:opponent.id,target,route,guards,reserves,towers,expectedResistance,costRisk,invasionOpportunity,confidence:targetConfidence,feasible};targets.push(entry);
       if(fog&&(target.remembered||expectedResistance>availableStrength*.8))scoutTargets.push({x:target.x,y:target.y,team:opponent.id,targetId:target.id,priority:strategicThreat+(1-targetConfidence)*25,confidence:targetConfidence});
     }
     targets.sort((a,b)=>b.invasionOpportunity-a.invasionOpportunity||a.target.id-b.target.id);

@@ -2,6 +2,7 @@
 // on simulation time, motion and combat events, never on local frame rate.
 import {levySheets} from './levy-sheets.js';
 import {turnCell,actionCell} from './turn-art.js';
+import {folkKit,folkFrame} from './folk-art.js';
 
 const sets={
   engineers:'engineer1', siege_escort:'escort2',
@@ -17,6 +18,7 @@ const sets={
 
 // A champion's mount and harness belong to its house, including fallen units.
 export function levyKit(u,sigil=u.sigil){
+  if(folkKit(u.type))return u.type;
   if(u.type==='lance_champion'){
     if(sigil==='falcon')return 'knightfalcon2';
     if(sigil==='sun')return 'knightsun1';
@@ -121,9 +123,12 @@ function tint(artist,sheet,idx,color,divisor,worn){
   if(canvas.height<h)canvas.height=Math.max(h,224);
   ctx.clearRect(0,0,w,h);
   ctx.drawImage(sheet.img,f[k]*sheet.sx,f[k+1]*sheet.sy,sw*sheet.sx,sh*sheet.sy,0,0,w,h);
-  const pixels=ctx.getImageData(0,0,w,h),data=pixels.data;
-  tintLevyPixels(data,w,h,color,worn);
-  const page=palette.allocate(w,h),x=page.x,y=page.y;
+  return stagePose(artist,sheet,key,ctx.getImageData(0,0,w,h),color,worn,sw,sh,f[k+4],f[k+5]);
+}
+function stagePose(artist,sheet,key,pixels,color,worn,sw,sh,ax,ay){
+  const {width:w,height:h}=pixels;
+  tintLevyPixels(pixels.data,w,h,color,worn);
+  const palette=artist.palette,page=palette.allocate(w,h),x=page.x,y=page.y;
   // Reading a page while adding the next pose forces a full-page copy on
   // software compositors. Stage this tick's new poses on small reusable
   // canvases, then upload the batch once, before the following draw pass.
@@ -136,12 +141,61 @@ function tint(artist,sheet,idx,color,divisor,worn){
   // canvas at a fractional camera zoom.
   staging.clearRect(0,0,w+1,h+1);
   staging.putImageData(pixels,0,0);
-  const cell={page,x,y,w,h,sw,sh,ax:f[k+4],ay:f[k+5],stage,key,sheet,pixels};
+  const cell={page,x,y,w,h,sw,sh,ax,ay,stage,key,sheet,pixels};
   artist.pending.push(cell);
   sheet.cache.set(key,cell);
   page.entries.push([sheet.cache,key]);
   page.x+=w+2;page.line=Math.max(page.line,h);page.last=++palette.clock;
   return cell;
+}
+
+// A large formation can turn into many unseen headings together. Keep its
+// previous frame for a tick if the upload budget is exhausted. Never borrow
+// another soldier's pose, flash an idle pose on death or retain evicted cells.
+function folkKey(frame,step,color,divisor,worn){
+  return (((frame*32+step)*3+worn)*3+divisor)*16777216+color;
+}
+function northernPose(artist,sheet,u,frame,step,color,divisor,worn){
+  let key=folkKey(frame,step,color,divisor,worn);
+  let cell=sheet.cache.get(key);
+  if(!cell&&artist.bakeBudget<=0){
+    const previous=u.hp>0?artist.lastFolkKey.get(u):undefined;
+    if(previous!==undefined)cell=sheet.cache.get(previous);
+    // Camera jumps and mass casualties can expose many uncached models
+    // together. Share compact quarter turns until the exact pose is ready.
+    if(!cell){
+      if(u.hp<=0&&u.trim)color=parseInt(u.trim.slice(1),16);
+      frame=u.hp>0?0:48;step=(step+4)&24;divisor=3;worn=0;
+      key=folkKey(frame,step,color,divisor,worn);
+      cell=sheet.cache.get(key);
+    }
+  }
+  if(!cell){
+    const {data,w,h,ax,ay}=folkFrame(sheet.kit,frame,step,divisor);
+    cell=stagePose(artist,sheet,key,new ImageData(data,w,h),color,worn,w*divisor,h*divisor,ax*divisor,ay*divisor);
+    artist.bakeBudget-=divisor===1?3:1;
+  }else cell.page.last=++artist.palette.clock;
+  if(u.hp>0)artist.lastFolkKey.set(u,cell.key);
+  return cell;
+}
+
+const folkPortraits=new Map();
+export function drawFolkPortrait(canvas,type,house){
+  let source=folkPortraits.get(type);
+  if(!source||source.tint!==house.color){
+    const {data,w,h}=folkFrame(type,type==='freefolk_slinger'?32:0,type==='freefolk_slinger'?6:3,.6);
+    tintLevyPixels(data,w,h,parseInt(house.color.slice(1),16));
+    source=document.createElement('canvas');
+    source.width=w;source.height=h;source.tint=house.color;
+    source.getContext('2d').putImageData(new ImageData(data,w,h),0,0);
+    folkPortraits.set(type,source);
+  }
+  const {width:w,height:h}=source;
+  const c=canvas.getContext('2d'),fit=.96*Math.min(canvas.width/w,canvas.height/h);
+  c.clearRect(0,0,canvas.width,canvas.height);
+  c.save();c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+  c.drawImage(source,(canvas.width-w*fit)/2,(canvas.height-h*fit)/2,w*fit,h*fit);
+  c.restore();
 }
 
 export class LevyRenderer{
@@ -150,10 +204,16 @@ export class LevyRenderer{
     this.sheets=new Map();
     this.trails=[];this.pending=[];this.pool=[];
     this.footfalls=new WeakMap();
+    this.lastFolkKey=new WeakMap();this.bakeBudget=9;
   }
   request(kit){
     const cached=this.sheets.get(kit);
     if(cached)return cached;
+    if(folkKit(kit)){
+      const sheet={kit,cache:new Map(),procedural:true};
+      this.sheets.set(kit,sheet);
+      return sheet;
+    }
     const sheet={...levySheets[kit],kit,cache:new Map(),sx:1,sy:1};
     sheet.ready=this.load(sheet.src).then(async img=>{
       if(img.width!==sheet.w||img.height!==sheet.h)throw Error('Invalid levy artwork: '+kit);
@@ -180,17 +240,21 @@ export class LevyRenderer{
     if(!kit)return false;
     let sheet=this.request(kit);
     if(!sheet.img&&Array.isArray(sets[u.type]))sheet=this.sheets.get(sets[u.type][0])||sheet;
-    if(!sheet.img)return false;
+    if(!sheet.img&&!sheet.procedural)return false;
     // Giants occupy nearly twice the normal footprint. Avoid enlarging a
     // half-resolution crop at ordinary battle zoom.
     const reduced=renderer.lowDetail,small=renderer.directionalDisplayScale<(kit==='club0'?.82:1.37);
-    let frame=levyPose(u,g,moving,windup,phase,reduced&&renderer.directionalDisplayScale<.9);
+    // A single sweep can scatter an entire formation into new headings and
+    // through both wear thresholds at once. Reuse clean poses while flames
+    // cover the cloth instead of reading and tinting each wear level anew.
+    const aflame=u.hp>0&&(u.dragonPanicUntil>g.time||u.dragonBurnUntil>g.time||u.hit>0&&g.dragonBurns?.has(u.id));
+    let frame=levyPose(u,g,moving,windup,phase,reduced&&renderer.directionalDisplayScale<.9||aflame&&renderer.compactFire);
     // At headings only present on the finer grid, a breathing cycle would
     // turn a stationary soldier back and forth for no change of orders.
     if((motion?.step&1)&&(frame===BREATHE||frame===LOOK))frame=IDLE;
     const angle=motion?.row??renderer.directionalFacing(u,g,direction,windup);
     let index=frame*8+angle;
-    if(motion){
+    if(motion&&!sheet.procedural){
       // Keep every footfall at the same point of the cycle when crossing
       // from an original heading to an intermediate one and back again.
       const pose=frame>=MARCH&&frame<CUT?2+frame-MARCH:frame===GUARD?1:frame===IDLE?0:-1;
@@ -198,26 +262,31 @@ export class LevyRenderer{
       // movement poses removed (idle, guard and sixteen gait frames).
       const action=frame<CUT?frame-(frame<GUARD?1:2):frame-18;
       const cell=pose>=0?turnCell(pose,motion.step):actionCell(action,motion.action);
-      const turns=renderer.turnArt.request(pose>=0?sheet.kit:sheet.kit+'-action',small);
-      if(cell>=0&&turns?.img){sheet=turns;index=cell;}
+      if(cell>=0){
+        const turns=renderer.turnArt.request(pose>=0?sheet.kit:sheet.kit+'-action',small);
+        if(turns?.img){sheet=turns;index=cell;}
+      }
     }
     const mounted=kit.startsWith('knight')||kit==='horsebow1';
     const scale=kit==='club0'?.69:mounted?.449:.395;
-    const worn=reduced||!u.maxHp||u.hp<=0?0:u.hp<u.maxHp*.28?2:u.hp<u.maxHp*.57?1:0;
+    const worn=reduced||aflame||!u.maxHp||u.hp<=0?0:u.hp<u.maxHp*.28?2:u.hp<u.maxHp*.57?1:0;
     const rgb=parseInt((color||'#aab3ae').slice(1),16);
     // On a distant, reduced-detail battlefield an ordinary soldier occupies
     // about a third of the source dimensions. Tint only the needed pixels,
     // retaining the original scale, anchor and every intermediate heading.
     const divisor=reduced&&renderer.directionalDisplayScale<.9&&scale<.6?3:small?2:1;
-    const f=tint(this,sheet,index,rgb,divisor,worn);
+    const f=sheet.procedural?
+      northernPose(this,sheet,u,frame,frame>=CUT?(motion?.action??angle*2)*2:motion?.step??angle*4,rgb,divisor,worn):
+      tint(this,sheet,index,rgb,divisor,worn);
     c.drawImage(f.stage||f.page.canvas,f.stage?0:f.x,f.stage?0:f.y,f.w,f.h,p.x+hitX-f.ax*scale,p.y+hitY-f.ay*scale,f.sw*scale,f.sh*scale);
-    if(!reduced&&u.hp>0&&renderer.directionalDisplayScale>=.95){
+    if(!reduced&&!aflame&&u.hp>0&&renderer.directionalDisplayScale>=.95){
       if(moving&&u.onWall==null)this.track(renderer,u,g,p,mounted,phase);
       if(u.hitVisual)this.sparks(c,u,g,p,mounted);
     }
     return true;
   }
   begin(c,g,bounds,low){
+    this.bakeBudget=9;
     for(const f of this.pending){
       if(f.sheet.cache.get(f.key)===f){
         f.page.ctx.putImageData(f.pixels,f.x,f.y);

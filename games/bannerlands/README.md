@@ -2,6 +2,52 @@
 
 Command armies, conquer the grid, and unite the realm in an isometric real-time strategy game.
 
+## Farms and villages
+
+Tap **Manpower** to find nearby farms, whole villages, contested sites or holdings.
+Send ground troops into the ring around a windmill for six uncontested seconds.
+You keep a farm after moving on. Enemies inside interrupt production. The three
+windmills linked by paths to a village square give an additional bonus while
+your alliance controls all three. A rival can cut that bonus by disputing one field.
+
+| Source | Manpower per second |
+| --- | ---: |
+| Each standing castle | 0.22 |
+| Each additional City level | 0.05 |
+| Each secure farm | 0.18 |
+| All three farms in a village | 0.24 extra |
+
+Every allied house earns the full farm income. A starting keep and a complete
+village together produce one recruit per second. Houses start with 30 Manpower
+and can bank 120. Automatic and paid companies use one per recruit. Event
+reinforcements, commander returns, house powers and dragon hatching are exempt.
+Supply still limits how many troops can be in the field. Completed companies
+retain their training progress while waiting for recruits or supply.
+
+Base training runs at 70% of its previous speed. Each of the first five secure
+farms adds seven percentage points. Standard, Epic and Continent maps target
+40, 72 and 126 farms respectively. The layout adapts to roads and waterways.
+
+## Command and strategy
+
+Select a banner in the campaign menu to see the full roster. Drag the commander
+or use the arrow keys to turn the model. Home restores the starting angle.
+Select a troop for stats or compare all houses in the guide.
+
+The Free Folk open with 38 Hide Spearmen, 16 Stone Slingers, 15 Hunter Archers
+and their commander. The stronghold trains spearmen, the Warband Camp trains
+slingers and the range trains archers. Watchtowers and Giant Camps round out
+their construction options. Wild Muster calls up 20 extra spearmen.
+
+Tap a tower, wall or gate to open its circular commands. A castle's wheel
+includes the Town Hall upgrade on the primary keep. Upgrade benefits apply
+immediately. The keep combines changes into one building phase after a quiet
+spell, with at least 42 seconds between major changes in appearance.
+
+Hard and Warlord opponents scout for exposed castles, consider reserves and
+escort siege engines. Winning armies keep pushing through weakened fronts,
+hold ruins for restoration and send small parties to secure village bonuses.
+
 ## The Age of Sieges
 
 Select troops and tap **Form**, or double-tap open ground and hold the second
@@ -133,9 +179,9 @@ Select a player-controlled trebuchet and choose **Set up** (10 seconds), or
 right-click a destination and **Shift-click Set up** to deploy on arrival.
 Group orders leave a committed engine alone. **Take down** cancels a queued
 deployment or packs a setting-up/deployed engine in 5 seconds.
-Free Folk Giant Camps muster one
-high-health giant with splash damage and knockback per 130 seconds; paid and automatic mustering
-share each camp's cadence. Tully Sharpshooter Lodges train marksmen with longer
+Free Folk Giant Camps muster one giant with splash damage and knockback at a
+time. Paid and automatic giants share a minimum 130-second cooldown at each
+camp. Tully Sharpshooter Lodges train marksmen with longer
 range and slower attacks than archers. Build these facilities with Shift+J and
 recruit the extra regiment with U, Shift+6. Rival armies use the same facilities,
 seek ruins, hold capture companies in place, and defend their castle network.
@@ -166,8 +212,8 @@ shortcuts, nine command groups and letter-based building shortcuts are listed
 in `docs/Combat-Update.txt`.
 
 Lannister trains Shield Bearers at the Gilded Guard Hall. Mormont, Martell and
-Arryn can train Lance Champions at their mounted academies. River Rangers,
-Free Folk Berserkers and Ironborn Reavers move 10% faster.
+Arryn can train Lance Champions at their mounted academies. River Rangers
+and Ironborn Reavers move 10% faster.
 
 Targaryen's Dragonspire hatches one dragon per army. Hatching takes 120 seconds
 and requires 50 free supply at the moment the dragon emerges. A completed egg

@@ -1,3 +1,4 @@
+import {farmView} from '../farms.js';
 import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS,GAME_MODES} from '../core.js';
 import {LandsNavigation} from '../navigation.js';
 import {CombatTerrain} from '../cover.js';
@@ -10,9 +11,10 @@ import {PROTOCOL_VERSION,GAME_VERSION,ASSET_VERSION,compatible} from './protocol
 const fields=text=>text.split(' ');
 const TILE=fields('x y terrain feature featureAxis height value variation');
 const IDENTITY=fields('id name motto sigil color dark trait houseColor alliance teamColor teamName house castleName playstyle advantages weaknesses specialist production power');
-const PRIVATE_TEAM=fields('gold income cityIncome citySupply flagIncome count cap tiles alive kills upgrades home rally heroTimer powerReadyAt buffs kingId dragonId keeps value banners heroStandardIssued');
+const PRIVATE_TEAM=fields('gold income manpower manpowerRate farmCount villageCount cityIncome citySupply flagIncome count cap tiles alive kills upgrades home rally heroTimer powerReadyAt buffs kingId dragonId keeps value banners heroStandardIssued');
+const FARM_FIELDS=fields('id name village cx cy villageName x y radius ownerAlliance claimant capture contested unseen');
 const UNIT=fields('heroCommandAt pennant onWall deployment workingUntil id team type x y radius hp maxHp vx vy motionVX motionVY facingX facingY backpedaling attackAnim phase cooldown charging chargeSpeed chargeRunup chargeTravel chargeCooldown chargeElapsed chargeBlockedUntil momentum knockT spawn hit shieldType shieldBraceUntil shieldGuard shieldGuardTime shieldLowerUntil spearState spearReadiness braceTime elite isKing royalReinforcement setupProgress trebuchetState trebuchetRemaining berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil heroProfile heroMode standardId standardBlocked crossbowState reloading aiming');
-const BUILDING=fields('fort axis open repairing stage breaches ladderUntil ladderTeam id team type x y radius hp maxHp level cityLevel defenseLevel districtLevel castleId restoredCastle remembered lastSeen hit progress spawnTimer cooldown musterCooldown');
+const BUILDING=fields('fort axis open repairing stage appearance breaches ladderUntil ladderTeam id team type x y radius hp maxHp level cityLevel defenseLevel districtLevel castleId restoredCastle remembered lastSeen hit progress spawnTimer cooldown musterCooldown');
 const STANDARD=fields('id type team owner heroId carrierId x y facingX facingY hp maxHp radius state dormant handlingHeroId bornAt destroyedAt plantedAt');
 const OWN_UNIT=fields('companyId stamina experience grade spirit integrity cargo');
 const OWN_BUILDING=fields('upgrading upgradeLeft overrideUntil manned investment castellan threatened supply blockaded siegeStage expires');
@@ -181,6 +183,7 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
     effects:game.effects.filter(value=>visible({x:value.x,y:value.y})).map(value=>({...pick(value,EFFECT,true),id:transientId(game,value)})),
     fireZones:(game.fireZones||[]).filter(value=>visible({x:value.x,y:value.y})).map(value=>({...pick(value,ZONE,true),id:transientId(game,value)})),
     castles:(fog?game.knownCastleSites(team):game.castles).map(value=>pick(value,SITE)),objectives,
+    farms:game.farms.map(f=>pick(farmView(game,f,team),FARM_FIELDS)),
     objectiveScores:score(game.objectiveScores),controlScores:score(game.controlScores),
     teamOrders:game.teamOrders.filter(value=>value.alliance===alliance).map(value=>pick(value,ORDER_FIELDS)),
     events:game.events.filter(value=>value.team===-1||game.allied(team,value.team)).map(value=>pick(value,fields('id text team time x y'))),
@@ -204,10 +207,10 @@ function reconcile(previous,next){
 }
 function validateSnapshot(snapshot,initial=false){
   if(!compatible(snapshot)||!Number.isSafeInteger(snapshot.sequence)||snapshot.sequence<0||!Number.isInteger(snapshot.W)||!Number.isInteger(snapshot.H)||snapshot.W<8||snapshot.H<8||snapshot.W>224||snapshot.H>176||!Number.isInteger(snapshot.team)||!Array.isArray(snapshot.teams)||snapshot.teams.length<2||snapshot.teams.length>16||!snapshot.teams[snapshot.team]||!Number.isFinite(snapshot.time))throw new Error('Incompatible or malformed world snapshot.');
-  for(const key of ['units','buildings','standards','standardRemains','placedFormations','formationAdvances','projectiles','effects','fireZones','castles','objectives','teamOrders','events'])if(!Array.isArray(snapshot[key])||snapshot[key].length>30000)throw new Error('Invalid entity snapshot.');
+  for(const key of ['units','buildings','standards','standardRemains','placedFormations','formationAdvances','projectiles','effects','fireZones','castles','objectives','farms','teamOrders','events'])if(!Array.isArray(snapshot[key])||snapshot[key].length>30000)throw new Error('Invalid entity snapshot.');
   if(initial&&(!snapshot.terrain||!Array.isArray(snapshot.terrain.tiles)||snapshot.terrain.tiles.length!==snapshot.W*snapshot.H))throw new Error('Initial terrain synchronization is required.');
   if(typeof snapshot.mode?.id!=='string'||!Object.hasOwn(GAME_MODES,snapshot.mode.id)||snapshot.config?.mode!==snapshot.mode.id)throw new Error('Invalid campaign mode.');
-  const numericTeam=fields('gold income cityIncome citySupply flagIncome count cap tiles kills heroTimer powerReadyAt keeps value banners');
+  const numericTeam=fields('gold income manpower manpowerRate farmCount villageCount cityIncome citySupply flagIncome count cap tiles kills heroTimer powerReadyAt keeps value banners');
   for(let id=0;id<snapshot.teams.length;id++){
     const team=snapshot.teams[id];if(team.id!==id||!Number.isInteger(team.house)||!HOUSES[team.house]||!Number.isInteger(team.alliance)||team.alliance<0||team.alliance>=snapshot.teams.length)throw new Error('Invalid house identity.');
     for(const key of numericTeam)if(team[key]!==undefined&&!Number.isFinite(team[key]))throw new Error('Invalid house counters.');
@@ -218,12 +221,23 @@ function validateSnapshot(snapshot,initial=false){
     const ids=new Set(),defs=key==='units'?UNIT_DEFS:BUILD_DEFS;
     for(const item of snapshot[key]){
       if(!Number.isSafeInteger(item.id)||ids.has(item.id)||!Object.hasOwn(defs,item.type)||!Number.isInteger(item.team)||!snapshot.teams[item.team]||!Number.isFinite(item.x)||!Number.isFinite(item.y)||!Number.isFinite(item.hp)||!Number.isFinite(item.maxHp))throw new Error('Invalid battlefield entity.');
+      if(item.appearance){
+        const {stage,city,defense,at}=item.appearance;
+        if(![stage,city,defense].every(n=>Number.isInteger(n)&&n>=1&&n<=5)||stage>4||!Number.isFinite(at))throw new Error('Invalid castle appearance.');
+      }
       if(key==='buildings')for(const field of ['cityLevel','defenseLevel','districtLevel']){
         const level=item[field];
         if(level!==undefined&&(!Number.isInteger(level)||level<1||level>5))throw new Error('Invalid settlement level.');
       }
       ids.add(item.id);
     }
+  }
+  if(snapshot.farms.length>128)throw new Error('Invalid farm count.');
+  for(const [id,f] of snapshot.farms.entries()){
+    if(f.id!==id||typeof f.name!=='string'||!Number.isFinite(f.x)||!Number.isFinite(f.y)||f.x<0||f.x>=snapshot.W||f.y<0||f.y>=snapshot.H||
+      (!f.unseen&&(!Number.isFinite(f.capture)||f.capture<0||f.capture>1)))throw new Error('Invalid farm site.');
+    if(f.village!=null&&(!Number.isInteger(f.village)||f.village<1||f.village>30||!Number.isFinite(f.cx)||!Number.isFinite(f.cy)||typeof f.villageName!=='string'))throw new Error('Invalid farming village.');
+    for(const side of [f.ownerAlliance,f.claimant])if(side!=null&&(!Number.isInteger(side)||!snapshot.teams.some(s=>s.alliance===side)))throw new Error('Invalid farm alliance.');
   }
   for(const o of snapshot.objectives){
     for(const key of ['ownerAlliance','claimant']){
@@ -268,7 +282,7 @@ export function applySnapshot(game,snapshot){
   const len=game.W*game.H,owners=decodeRuns(snapshot.territory?.owners,len),visible=snapshot.fog?decodeRuns(snapshot.fog.visible,len,Uint8Array):null,explored=snapshot.fog?decodeRuns(snapshot.fog.explored,len,Uint8Array):null;
   Object.assign(game,{sequence:snapshot.sequence,time:snapshot.time,commandSeq:snapshot.commandSeq??0,config:{...snapshot.config},mode:{...GAME_MODES[snapshot.mode.id]},mapName:snapshot.mapName,winner:snapshot.winner,victoryReason:snapshot.victoryReason,paused:snapshot.paused,stats:{...snapshot.stats},nextFlagWaveAt:snapshot.nextFlagWaveAt,flagWave:snapshot.flagWave});
   game.teams=snapshot.teams.map(value=>displayTeam(value,game.mode));game.humanTeams=new Set(game.config.humanTeams||[]);
-  for(const key of ['units','buildings','standards','projectiles','effects','fireZones','castles','objectives','teamOrders','events'])game[key]=reconcile(game[key],snapshot[key]);
+  for(const key of ['units','buildings','standards','projectiles','effects','fireZones','castles','objectives','farms','teamOrders','events'])game[key]=reconcile(game[key],snapshot[key]);
   game.standardRemains=reconcile(game.standardRemains,snapshot.standardRemains);
   for(const key of ['placedFormations','formationAdvances'])game[key]=new Map(reconcile([...(game[key]?.values()||[])],snapshot[key]).map(value=>[value.id,value]));
   game.objectiveScores=[...snapshot.objectiveScores];game.controlScores=[...snapshot.controlScores];game.aftermath={time:snapshot.aftermath?.time??game.time,bodies:reconcile(game.aftermath?.bodies,snapshot.aftermath?.bodies||[])};

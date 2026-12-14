@@ -141,7 +141,7 @@ function roof(c,s,w,d,h,r){
     }
   }
 }
-function cottage(c,s,r,large=false,forge=false){
+export function cottage(c,s,r,large=false,forge=false){
   const w=large?15:11,d=large?20:14,h=large?19:13,wood=['logs','stilt','prows','snow'].includes(s.style);
   if(s.style==='stilt'){
     for(const x of [-w+1,0,d-1])line(c,x,-Math.abs(x)/2,x,-6-Math.abs(x)/2,s.wood,1.6);

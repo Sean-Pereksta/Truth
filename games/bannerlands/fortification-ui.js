@@ -60,7 +60,7 @@ export function createFortPanel({field,gameOf,paintFort,ready,toast,reset,redraw
   const g=gameOf(),b=active&&buildings.length===1?buildings[0]:null;
   const keep=b?.type==='keep'?b:b?.fort?g.byId.get(b.fort):null;
   if(g!==lastGame||!keep||current?.id!==keep.id||section?.id!==(b?.fort?b.id:undefined)){
-   cancel();folded=b?.type==='keep';
+   cancel();folded=!!keep;
    tab=keep?.threatened||keep?.siegeStage?'defense':'build';
    if(keep)$('fortMaterial').value=keep.stage>=3?'stone_wall':'palisade';
    lastGame=g;
@@ -177,7 +177,7 @@ export function createFortPanel({field,gameOf,paintFort,ready,toast,reset,redraw
  return {
   sync,cancel,
   fold(){folded=true;},
-  open(){folded=false;redraw();},
+  open(panel){if(panel==='build'||panel==='defense')tab=panel;folded=false;redraw();},
   key(e){
    if(!draft||e.key!=='Escape')return false;
    e.preventDefault();cancel();redraw();return true;

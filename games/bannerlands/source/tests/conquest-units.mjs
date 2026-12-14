@@ -203,7 +203,8 @@ test('A giant attacking a building shoves nearby enemy defenders while the struc
 test('Giant Camps muster only one giant per very long production interval and respect supply',()=>{
   const g=fixture('bone'),camp=g.addBuilding(0,'giant_camp',20,20),definition=BUILD_DEFS.giant_camp;
   assert.equal(definition.interval,130);assert.equal(definition.batch,1);
-  g.updateBuildings(129.99);assert.equal(g.units.length,0);
+  const delay=definition.interval/g.trainingRate(camp);assert.ok(delay>130);
+  g.updateBuildings(delay-.01);assert.equal(g.units.length,0);
   g.updateBuildings(.02);assert.equal(g.units.length,1);assert.equal(g.units[0].type,'giant');
   g.teams[0].cap=1;g.updateBuildings(260);assert.equal(g.units.length,1);
   g.teams[0].cap=2;g.updateBuildings(.01);assert.equal(g.units.length,2);
@@ -216,7 +217,8 @@ test('Paid giants cannot bypass the slow camp muster and share its automatic tra
   assert.equal(g.recruit('giant').ok,true);assert.equal(g.units.length,1);assert.equal(camp.spawnTimer,0);
   const gold=g.teams[0].gold;assert.equal(g.recruit('giant').ok,false);assert.equal(g.teams[0].gold,gold);assert.equal(g.recruitDetails('giant').remaining,130);
   g.updateBuildings(129.99);assert.equal(g.units.length,1);assert.equal(g.recruit('giant').ok,false);
-  g.updateBuildings(.02);assert.equal(g.units.length,2);assert.equal(g.recruit('giant').ok,false,'An automatic giant also restarts the camp cooldown.');
+  g.updateBuildings(.02);assert.equal(g.units.length,1,'The paid cooldown ends before automatic training without farms.');
+  g.updateBuildings(g.productionStatus(camp).remaining+.01);assert.equal(g.units.length,2);assert.equal(g.recruit('giant').ok,false,'An automatic giant also restarts the camp cooldown.');
   const second=g.addBuilding(0,'giant_camp',28,20);assert.equal(g.recruit('giant').ok,true);assert.equal(g.units.length,3);
   assert.equal(second.musterCooldown,130);assert.equal(g.recruit('giant').ok,false,'Each camp keeps its own single-giant muster cadence.');
 });

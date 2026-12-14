@@ -45,7 +45,7 @@ export function registerRegiments(definitions,buildings=null){
   if(buildings)for(const {type,...definition}of [...Object.values(REGIMENT_BUILDINGS),...Object.values(CONQUEST_BUILDINGS),...Object.values(FRONTIER_BUILDINGS)])buildings[type]={...definition};
   // Use the original base values so registration stays safe to repeat in tests
   // and cannot accidentally compound a faction's speed bonus.
-  for(const [type,speed]of [['river_ranger',1.52],['freefolk_berserker',1.58],['ironborn_reaver',1.65]])if(definitions[type])definitions[type].speed=Math.round(speed*1.1*1000)/1000;
+  for(const [type,speed]of [['river_ranger',1.52],['ironborn_reaver',1.65]])if(definitions[type])definitions[type].speed=Math.round(speed*1.1*1000)/1000;
 }
 export function regimentsForHouse(sigil){return [PIKE_HOUSES.includes(sigil)?(sigil==='wolf'?'winter_pikeman':'thornwall_pikeman'):SHIELD_HOUSES.includes(sigil)?'shield_bearer':CHAMPION_HOUSES.includes(sigil)?'lance_champion':CONQUEST_BUILDINGS[sigil]?.unit,FRONTIER_BUILDINGS[sigil]?.unit].filter(Boolean);}
 export function regimentForHouse(sigil){return regimentsForHouse(sigil)[0]||null;}
@@ -53,16 +53,32 @@ export function regimentAllowed(type,sigil){return !!type&&regimentsForHouse(sig
 export function regimentBuildingsForHouse(sigil){return [REGIMENT_BUILDINGS[sigil]?.type,CONQUEST_BUILDINGS[sigil]?.type,FRONTIER_BUILDINGS[sigil]?.type].filter(Boolean);}
 export function regimentBuildingForHouse(sigil){return regimentBuildingsForHouse(sigil)[0]||null;}
 export function regimentRequiredBuilding(type,sigil){return [...Object.values(REGIMENT_BUILDINGS),...Object.values(CONQUEST_BUILDINGS),...Object.values(FRONTIER_BUILDINGS)].find(b=>b.house===sigil&&b.unit===type)?.type||null;}
-export function houseCanRecruit(type,sigil){return !(sigil==='sun'&&type==='siege');}
-export function houseCanBuild(type,sigil){return !(sigil==='sun'&&type==='workshop');}
+export const FREE_FOLK=Object.freeze(['freefolk_spear','freefolk_slinger','freefolk_archer','giant']);
+const folkBuildings=['range','tower','warband_camp','giant_camp'];
+export function houseCanRecruit(type,sigil){
+  return sigil==='bone'?FREE_FOLK.includes(type):!(sigil==='sun'&&type==='siege')&&!FREE_FOLK.includes(type);
+}
+export function houseCanBuild(type,sigil){
+  return sigil==='bone'?folkBuildings.includes(type):!(sigil==='sun'&&type==='workshop')&&type!=='warband_camp'&&type!=='giant_camp';
+}
 export function shieldFacingMultiplier(target,source,equipment=undefined){
   const shieldType=equipment===undefined?(target?.shieldType||(target?.type==='shield_bearer'?'heavy':null)):equipment;
   return directionalShieldMultiplier(target,source,shieldType);
 }
 
-export function migrateLegacyRegiments(state,definitions){
+export const REGIMENT_SCHEMA=4;
+export function migrateLegacyRegiments(state,definitions,buildings){
   if(!state||!Array.isArray(state.teams))return state;
   for(const u of state.units||[]){
+    if(state.teams[u.team]?.sigil==='bone'&&u.type!=='hero'&&!FREE_FOLK.includes(u.type)){
+      // Keep IDs, orders, health fraction, armor upgrades and elite health.
+      const old=definitions[u.type]?.hp||(u.type==='freefolk_berserker'?194:u.maxHp);
+      const type=u.type==='archer'?'freefolk_archer':['siege','cavalry'].includes(u.type)?'freefolk_slinger':'freefolk_spear';
+      const d=definitions[type],scale=old>0?d.hp/old:1;
+      Object.assign(u,{type,radius:d.radius,hp:u.hp*scale,maxHp:u.maxHp*scale,shieldType:null,shieldGuard:'lowered',braceTime:0,
+        charging:false,charge:0,momentum:0,chargeHits:null,spearState:d.spearBrace?'forming':undefined});
+      continue;
+    }
     if(u.type!=='shield_bearer')continue;
     const sigil=state.teams[u.team]?.sigil;
     if(sigil!=='dragon'&&!PIKE_HOUSES.includes(sigil))continue;
@@ -73,6 +89,11 @@ export function migrateLegacyRegiments(state,definitions){
     if(d.spearBrace)u.spearState='forming';else delete u.spearState;
   }
   for(const b of state.buildings||[]){
+    if(state.teams[b.team]?.sigil==='bone'&&['barracks','stables','workshop'].includes(b.type)){
+      const type=b.type==='stables'?'range':'warband_camp',d=buildings?.[type];
+      if(d){const scale=d.hp/(buildings[b.type]?.hp||b.maxHp);b.hp*=scale;b.maxHp*=scale;b.radius=d.radius;}
+      b.type=type;
+    }
     if(b.type==='dragonshield_foundry'){
       const spire=CONQUEST_BUILDINGS.dragon,health=b.maxHp>0?Math.max(0,Math.min(1,b.hp/b.maxHp)):1;
       b.type=spire.type;b.maxHp=spire.hp;b.hp=health*spire.hp;b.radius=spire.radius;b.spawnTimer=0;
@@ -80,5 +101,5 @@ export function migrateLegacyRegiments(state,definitions){
     if(b.type==='winter_shield_hall')b.type='winter_pike_hall';
     if(b.type==='rose_guard_pavilion')b.type='thornwall_pavilion';
   }
-  state.regimentSchemaVersion=3;return state;
+  state.regimentSchemaVersion=REGIMENT_SCHEMA;return state;
 }

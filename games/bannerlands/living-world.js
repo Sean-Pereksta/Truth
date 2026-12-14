@@ -1,3 +1,4 @@
+import {farmFootprint} from './farms.js';
 // The sky follows campaign time, including pauses and reconnections. Settings
 // are private to the display. Nothing here mutates a tile or advances game RNG.
 const forecasts={
@@ -153,6 +154,7 @@ function cartRoute(g,x,y,axis){
 export function prepareWorld(g,fields,surface){
   const chunks=new Map(),seed=g.config?.seed||0,map=g.landscape?.id;
   const anchor=(kind,x,y,variant,scale=1,route=null)=>{
+    if((kind==='farm'||kind==='fold'||kind==='ruin')&&farmFootprint(g,x+.5,y+.5))return;
     const key=(x>>4)+(y>>4)*256;
     if(!chunks.has(key))chunks.set(key,[]);
     const phase=hash(x,y,seed+22)*40;
@@ -185,7 +187,8 @@ export function prepareWorld(g,fields,surface){
     }
     if(surface?.bridgeApproaches.has(i))continue;
     if(fields?.[i]&1&&fields[i]&8){
-      const variant=r<.37?14:r<.68?0:1;
+      // Rotating windmills identify functioning capture sites only.
+      const variant=!g.farms?.length&&r<.37?14:r<.68?0:1;
       anchor('farm',x+1,y+1,variant,variant===14?.67:.61);
       anchor('fold',x+2,y+1,3,.67);
       continue;

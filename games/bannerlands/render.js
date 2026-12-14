@@ -1,15 +1,18 @@
+import {farmGround,farmMill,farmMap} from './farm-art.js';
+import {farmFootprint} from './farms.js';
 import {FLAG_PERKS} from './flag-economy.js';
 import {loadPortraitAtlas} from './portrait-atlas.js';
 import {TroopMotion} from './turn-motion.js';
 import {TurnArt} from './turn-art.js';
-import {LevyRenderer,levyKit} from './levy-art.js';
+import {LevyRenderer,levyKit,drawFolkPortrait} from './levy-art.js';
+import {folkKit} from './folk-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
 import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew,drawEngineLivery} from './siege-art.js';
 import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonLift,dragonWing,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
 import {flightFrames} from './dragon-flight.js';
 import {DirectionalPalette} from './directional-palette.js';
-import {drawDragonBreath,createScorchBed,createGroundFlameFrame,drawPackedFlame} from './dragon-flame.js';
+import {prepareFireArt,drawGroundFire,drawDragonBreath,createScorchBed,createGroundFlameFrame,drawPackedFlame} from './dragon-flame.js';
 import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
 import {queueArtwork} from './asset-loader.js';
 import {drawImpact,validImpactSheet,drawBurst,drawStrike,drawChargeWake} from './battle-effects.js';
@@ -165,7 +168,7 @@ function prepareFlightArt(frames){
   shade.addColorStop(0,'#19150999');shade.addColorStop(1,'#19150900');
   c.fillStyle=shade;c.fillRect(0,0,24,24);
   return {arrow:sprite('arrow',22),bolt:sprite('bolt',16),heavy:sprite('bolt',26),
-    rock:sprite('rock',10),boulder:sprite('rock',15),shadow,
+    sling:sprite('rock',5),rock:sprite('rock',10),boulder:sprite('rock',15),shadow,
     firepot:Array.from({length:8},(_,i)=>sprite('firepot',9,i/8))};
 }
 
@@ -276,7 +279,7 @@ export class Renderer{
       const [sx,sy,w,h,ax,ay,jaw]=bank.cells[index];
       const air=dragonLift(u,g),age=dragonBreathAge(u,g);
       const breathing=u.hp>0&&age>=0&&age<DRAGON_BREATH_SECONDS;
-      const fire=()=>drawDragonBreath(c,p,u.attackVisual,Math.round(step/2)%8,age,this.compactFire||this.lowDetail,this.dragonFlame,air,jaw);
+      const fire=()=>drawDragonBreath(c,p,u.attackVisual,Math.round(step/2)%8,age,this.compactFire||this.lowDetail,this.fireSheet??this.dragonFlame,air,jaw);
       if(breathing&&step>8)fire();
       c.drawImage(high?entry.image:row.img,sx,sy,w,h,p.x-ax*s,p.y-ay*s-air,w*s,h*s);
       if(breathing&&step<=8)fire();
@@ -306,7 +309,10 @@ export class Renderer{
     const scale=Math.min(122/width,140/height);
     this.dragonspireFrame={image:spire,left:0,top:0,width,height,drawWidth:width*scale,drawHeight:height*scale,house:'dragon'};
     this.dragonIcon=portrait;
-    this.dragonFlame=flame;
+    const art=await prepareFireArt(flame);
+    this.compactFlame?.close?.();this.groundFire?.close?.();this.dragonFlame?.close?.();
+    Object.assign(this,art);
+    this.fireSheet=this.compactFlame||this.dragonFlame;
     this.fireSprites?.clear();
     this.structureSprites.clear();
   }
@@ -1067,7 +1073,7 @@ export class Renderer{
   }
   clearBuildingSites(g){
     const scene=this.fogScene(g);
-    this.decor=this.decor.filter(z=>!scene.buildings.some(b=>b.hp>0&&(z.x-b.x)**2+(z.y-b.y)**2<(b.type==='keep'?5:1.25))&&!(g.objectives||[]).some(o=>(z.x-o.x)**2+(z.y-o.y)**2<1.7)&&!scene.castles.some(o=>(z.x-o.x)**2+(z.y-o.y)**2<5));
+    this.decor=this.decor.filter(z=>!scene.buildings.some(b=>b.hp>0&&(z.x-b.x)**2+(z.y-b.y)**2<(b.type==='keep'?5:1.25))&&!(g.objectives||[]).some(o=>(z.x-o.x)**2+(z.y-o.y)**2<1.7)&&!farmFootprint(g,z.x,z.y)&&!scene.castles.some(o=>(z.x-o.x)**2+(z.y-o.y)**2<5));
     this.lastBuildingCount=g.buildings.length;this.lastBuildingId=g.buildings.at(-1)?.id||0;
     this.decorChunks=new Map();for(const z of this.decor){const key=Math.floor(z.x/16)+','+Math.floor(z.y/16);if(!this.decorChunks.has(key))this.decorChunks.set(key,[]);this.decorChunks.get(key).push(z);}
     this.sceneryChunkCache?.clear();this.sceneryChunkBytes=0;this.strategicSceneryComposite=null;this.strategicSceneryView=null;this.strategicSceneryProbe=null;
@@ -1366,6 +1372,7 @@ export class Renderer{
     c.putImageData(pixels,0,0);this.sprites.set(key,a);return a;
   }
   drawTroopPortrait(canvas,type,house){
+    if(folkKit(type))return drawFolkPortrait(canvas,type,house);
     if(UNIT_DEFS[type]?.train)return trainPortrait(canvas,type,house,this.directionalPalette);
     if(type==='dragon'){
       if(!this.dragonIcon)return;
@@ -1907,7 +1914,7 @@ export class Renderer{
         c.lineTo(h-3,-1);c.closePath();c.fill();
       }else{
         const sprite=this.projectileFrames?.[kind];
-        const width=kind==='rock'?(b.sourceType==='trebuchet'?15:10):kind==='javelin'?20:kind==='axe'?12:9;
+        const width=kind==='sling'?5:kind==='rock'?(b.sourceType==='trebuchet'?15:10):kind==='javelin'?20:kind==='axe'?12:9;
         if(sprite){
           const heightPx=width*sprite.height/sprite.width;
           c.drawImage(sprite.image,sprite.left,sprite.top,sprite.width,sprite.height,-width/2,-heightPx/2,width,heightPx);
@@ -1928,11 +1935,17 @@ export class Renderer{
       visible++;
       const age=clamp(1-z.life/(z.maxLife||4),0,1),fade=Math.min(1,z.life/.7);
       const heat=.38+.62*(1-age),grow=Math.min(1,.34+age*10);
-      // Keep every visible scorch bed. As fires accumulate, reduce the
-      // number of overlapping tongues without skipping whole impact sites.
-      const light=this.compactFire||this.lowDetail;
+      const seed=Math.round(z.x*59)+Math.round(z.y*71)*31;
+      if(this.groundFire){
+        const alpha=c.globalAlpha;
+        c.globalAlpha=alpha*fade;
+        drawGroundFire(c,this.groundFire,p.x,p.y,rw,rh,Math.floor(g.time*16)+seed,heat,grow);
+        c.globalAlpha=alpha;
+        continue;
+      }
+      // Compatibility with the legacy jet-only sheet in old offline packs.
+      const light=this.compactFire||this.lowDetail,spin=hash(seed)*TAU;
       const count=visible>4?(light?2:3):zoom<.3?3:light?5:10;
-      const seed=Math.round(z.x*59)+Math.round(z.y*71)*31,spin=hash(seed)*TAU;
       c.save();c.globalAlpha*=fade;
       this.scorchBed??=createScorchBed();
       c.drawImage(this.scorchBed,p.x-rw,p.y-rh,rw*2,rh*2);
@@ -1947,7 +1960,7 @@ export class Renderer{
     }
   }
   drawFireCluster(c,x,y,w,h,frame,variant){
-    if(drawPackedFlame(c,this.dragonFlame,frame,variant,x,y,w,h))return;
+    if(drawPackedFlame(c,this.fireSheet??this.dragonFlame,frame,variant,x,y,w,h))return;
     c.drawImage(this.fireSprite(frame,variant%3),x-w*.5,y-h*.83,w,h);
   }
   fireSprite(frame,variant=0){
@@ -1958,11 +1971,13 @@ export class Renderer{
     this.fireSprites.set(key,sprite);return sprite;
   }
   drawBurningVictim(c,g,entity,x,y,building){
+    const low=this.compactFire||this.lowDetail;
+    if(this.burningCells?.size>=(this.fireLimit??(low?18:48)))return;
     const remaining=(entity.dragonBurnUntil??g.dragonBurns?.get(entity.id)?.until??0)-g.time;
     if(remaining<=0)return;
-    const low=this.compactFire||this.lowDetail,cells=this.burningCells??=new Set();
-    const size=low?1.05:.48,key=Math.floor(entity.x/size)*65536+Math.floor(entity.y/size);
-    if(cells.size>=(low?18:48)||cells.has(key))return;
+    const cells=this.burningCells??=new Set();
+    const size=low?1.35:.83,key=Math.floor(entity.x/size)*65536+Math.floor(entity.y/size);
+    if(cells.has(key))return;
     cells.add(key);
     const panic=entity.dragonPanicUntil>g.time;
     const variety=hash(entity.id,41),phase=g.time*(13+5*variety)+entity.id;
@@ -1972,7 +1987,7 @@ export class Renderer{
     x+=(variety-.5)*(building?16:6);
     // The tips lean opposite the soldier's screen-space motion while the
     // flame roots stay attached at waist level. No per-unit particles.
-    const drift=panic&&!low?clamp(((entity.motionVX??entity.vx??0)-(entity.motionVY??entity.vy??0))*.075,-.32,.32):0;
+    const drift=panic&&!low&&cells.size<=12?clamp(((entity.motionVX??entity.vx??0)-(entity.motionVY??entity.vy??0))*.075,-.32,.32):0;
     const variant=(building?0:3)+entity.id%3,frame=Math.floor(phase);
     if(!building&&this.collectBurns){
       // Draw visible shoulder fires above overlapping ranks, under airborne
@@ -1991,7 +2006,7 @@ export class Renderer{
     const alpha=c.globalAlpha;
     c.globalAlpha=alpha*opacity;
     if(Math.abs(drift)>.015){
-      c.save();c.translate(x,y);c.transform(1,0,drift,1,0,0);
+      c.save();c.transform(1,0,drift,1,x,y);
       this.drawFireCluster(c,0,0,width,height,frame,variant);
       c.restore();
     }else this.drawFireCluster(c,x,y,width,height,frame,variant);
@@ -2110,6 +2125,8 @@ export class Renderer{
     const layerScenery=!lowDetail&&v.zoom>=(level>=3?.55:.75);
     this.lowDetail=lowDetail;
     this.compactFire=lowDetail||level<=1;
+    this.fireSheet=this.compactFlame&&(this.compactFire||level<=2||this.directionalDisplayScale<1.3)?this.compactFlame:this.dragonFlame;
+    this.fireLimit=this.compactFire?10:level>=3?32:20;
     this.burningCells?.clear();
     this.collectBurns=true;
     (this.burnQueue??=[]).length=0;
@@ -2134,6 +2151,8 @@ export class Renderer{
     }
     const cityDistricts=this.cityDistricts??=new CityDistricts();
     cityDistricts.layout(c,g,scene,bounds,v.zoom,lowDetail,!!ui.buildMode);
+    const items=[];
+    farmGround(c,g,v,bounds,items,lowDetail);
     this.heroStandardGround(c,g,ui,v.zoom);
     for(const objective of [...scene.objectives,...scene.castles.filter(site=>site.ruined)]){const p=iso(objective.x,objective.y),radius=(objective.radius||4)*HW*1.5;if(p.x+radius>bounds.left&&p.x-radius<bounds.right&&p.y+radius>bounds.top&&p.y-radius<bounds.bottom)this.objectiveGround(c,objective,g,v.zoom);}
     if(ui.showGrid||ui.buildMode||ui.facingPreview){
@@ -2154,7 +2173,7 @@ export class Renderer{
     for(const p of rallies.values()){c.save();c.strokeStyle='#f4d38b';c.lineWidth=1.8/v.zoom;c.beginPath();c.ellipse(p.x,p.y,13,6,0,0,TAU);c.stroke();this.flag(c,p.x,p.y-2,'#e8c377',g.time,.7);c.restore();}
     if(ui.orderMarker){const m=ui.orderMarker,wall=globalThis.performance?.now()??Date.now(),age=g.remote?(wall-(m.wallStartedAt??=wall))/1000:g.time-m.time;if(age<1.7&&age>=0){const p=iso(m.x,m.y),a=1-age/1.7;c.globalAlpha=a;c.beginPath();c.ellipse(p.x,p.y,13+age*9,6+age*4,0,0,TAU);c.strokeStyle=m.mode==='move'?'#c2e0ce':'#edca78';c.lineWidth=2;if(m.pending)c.setLineDash([4/v.zoom,4/v.zoom]);c.stroke();c.setLineDash([]);line(c,p.x-4,p.y,p.x+4,p.y,'#ead89c',1.5);line(c,p.x,p.y-4,p.x,p.y+4,'#ead89c',1.5);c.globalAlpha=1;}}
     if(ui.facingPreview)this.facingPreview(c,g,ui.facingPreview,v.zoom);
-    const items=[],visibleTroops=[];
+    const visibleTroops=[];
     this.hoofCells?.clear();
     this.meleeArcs=0;
     const selectedColumns=new Map();
@@ -2235,7 +2254,7 @@ export class Renderer{
         c.globalAlpha=overSelection?.42:1;
         c.drawImage(image,-48*s,-100*s,96*s,112*s);c.restore();
       }else c.drawImage(image,p.x-48*s,p.y-100*s,96*s,112*s);
-    }else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
+    }else if(it.kind===22)farmMill(c,g,it,v.zoom,lowDetail);else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
     this.flushBurns(c);
     (this.formationBannerLayer??=new FormationBannerLayer()).draw(c,visibleTroops,g.teams,{source:g,time:g.time,zoom:v.zoom,bounds,selected:ui.selected,lowDetail,visible:u=>!g.config?.fogOfWar||g.isVisibleTo((g.playerTeam??0),u),drawCrest:(ctx,team,x,y,size)=>this.drawHouseCrest(ctx,team,x,y,size)});
     c.imageSmoothingEnabled=smoothing;
@@ -2258,6 +2277,7 @@ export class Renderer{
     this.minimapTransform={scale,ox,oy,width:w,height:h};
     if(!this.miniBase||this.miniBase.width!==Math.round(w*d)||this.miniBase.height!==Math.round(h*d)||this.miniRevision!==this.minimapRevision){this.miniBase=makeCanvas(Math.round(w*d),Math.round(h*d));const m=this.miniBase.getContext('2d');m.scale(d,d);m.fillStyle='#10272c';m.fillRect(0,0,w,h);m.imageSmoothingEnabled=false;m.transform(HW*scale,HH*scale,-HW*scale,HH*scale,ox,oy);m.drawImage(this.miniTerrainPixels,0,0);m.globalAlpha=.78;m.drawImage(this.ownerPixels,0,0);m.globalAlpha=1;m.drawImage(this.miniFeaturePixels,0,0);this.miniRevision=this.minimapRevision;}
     c.drawImage(this.miniBase,0,0,w,h);const fog=this.fogPixels(g);if(fog){c.save();c.imageSmoothingEnabled=false;c.transform(HW*scale,HH*scale,-HW*scale,HH*scale,ox,oy);c.drawImage(fog,0,0);c.restore();}
+    farmMap(c,g,scale,ox,oy);
     for(const b of scene.buildings){if(b.hp<=0||b.type!=='keep'&&!(g.config?.fogOfWar&&b.type==='tower'))continue;const p=iso(b.x,b.y),x=p.x*scale+ox,y=p.y*scale+oy,size=2+(b.level||1)*.5;c.globalAlpha=b.remembered?.45:1;c.fillStyle=g.teams[b.team]?.teamColor||g.teams[b.team]?.color||'#f3e4b0';c.fillRect(x-size,y-size,size*2,size*2);c.strokeStyle='#eee3bc';c.lineWidth=.65;c.strokeRect(x-size,y-size,size*2,size*2);}c.globalAlpha=1;
     for(const site of scene.castles){if(!site.ruined)continue;const p=iso(site.x,site.y),x=p.x*scale+ox,y=p.y*scale+oy;c.globalAlpha=site.remembered?.45:1;c.fillStyle=site.contested?'#efab7c':'#d6c59b';c.strokeStyle='#172f31';c.lineWidth=1;polygon(c,[[x,y-4],[x+4,y],[x,y+4],[x-4,y]],c.fillStyle,c.strokeStyle);}c.globalAlpha=1;
     for(const u of scene.units){if(u.hp<=0)continue;const p=iso(u.x,u.y),x=p.x*scale+ox,y=p.y*scale+oy;c.fillStyle=g.teams[u.team]?.color||'#ddd';c.globalAlpha=.9;c.fillRect(x-1,y-1,2,2);if(u.isKing){c.globalAlpha=1;polygon(c,[[x,y-5],[x+4,y],[x,y+5],[x-4,y]],g.teams[u.team]?.color||'#ddd','#f3d782');}}c.globalAlpha=1;

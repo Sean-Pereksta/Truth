@@ -1,6 +1,7 @@
 import {flagSite,hasFlagPerk,updateFlag,chooseFlag} from './flag-economy.js';
+import {farmFootprint,placeFarms,updateFarms,recountManpower,trainingFactor,sendForagers,MANPOWER_CAP} from './farms.js';
 import * as Companies from './companies.js';
-import {registerSiege,siegeCommand,updateSieges,siegeFacility} from './siege.js';
+import {registerSiege,siegeCommand,updateSieges,siegeFacility,SIEGE_TRAIN} from './siege.js';
 import {checkpointReload,advanceReload,sweptWeaponContact} from './tactical-combat.js';
 import {projectileFlightDuration} from './projectile-flight.js';
 import {heroProfile} from './heroes.js';
@@ -17,7 +18,7 @@ import {BattleAftermath} from './aftermath.js';
 import {startFormationAdvance,updateFormationAdvances} from './formation-advance.js';
 import {compactFiles} from './company-geometry.js';
 import {accessibleSlot,assignFormationSlots,marchSlot} from './formation-placement.js';
-import {registerRegiments,regimentForHouse,regimentAllowed,regimentRequiredBuilding,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,houseCanRecruit,houseCanBuild,shieldFacingMultiplier,migrateLegacyRegiments,TREBUCHET_TIMES,trebuchetAnchored,trebuchetOrderLocked} from './regiments.js';
+import {registerRegiments,regimentForHouse,regimentAllowed,regimentRequiredBuilding,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,houseCanRecruit,houseCanBuild,shieldFacingMultiplier,migrateLegacyRegiments,REGIMENT_SCHEMA,FREE_FOLK,TREBUCHET_TIMES,trebuchetAnchored,trebuchetOrderLocked} from './regiments.js';
 export const HOUSES = [
   {name:'House Stark',motto:'Winter is coming',sigil:'wolf',color:'#8ac9e8',dark:'#234c61',trait:'Steadfast in the North'},
   {name:'House Lannister',motto:'Hear me roar',sigil:'lion',color:'#ef7165',dark:'#672e31',trait:'The pride of the West'},
@@ -34,7 +35,7 @@ export const HOUSES = [
   {name:'House Reed',motto:'Through the hidden paths',sigil:'frog',color:'#b2c365',dark:'#4d5b2e',trait:'Masters of the greenwood'},
   {name:'House Hightower',motto:'We light the way',sigil:'beacon',color:'#c6c6df',dark:'#50536e',trait:'Engineers of conquest'},
   {name:'House Tarly',motto:'First in battle',sigil:'huntsman',color:'#b88d68',dark:'#64432f',trait:'Discipline wins battles'},
-  {name:'Free Folk',motto:'We do not kneel',sigil:'bone',color:'#ded2b4',dark:'#655d48',trait:'Strength in numbers'}
+  {name:'Free Folk',motto:'We do not kneel',sigil:'bone',color:'#ded2b4',dark:'#655d48',trait:'Swift hunters of the highlands'}
 ];
 
 const HOUSE_IDENTITIES={
@@ -53,9 +54,10 @@ const HOUSE_IDENTITIES={
  frog:{playstyle:'Forest ambushes',advantages:['Archers in forests gain 1 extra cell of range and fire 15% faster.','Use woodland paths for fast, uninterrupted flanking marches.'],power:{name:'Hidden Paths',description:'For 12 seconds, selected troops ignore forest penalties, gain 30% forest movement speed, and march through forest capture points without stopping.',cooldown:45,cost:0}},
  beacon:{playstyle:'A siege production network',advantages:['Siege workshops train catapults 25% faster.','Call engineers to repair workshops and deploy an extra siege company.'],power:{name:'Engineering Corps',description:'Spend 120 gold to deploy 2 catapults at a siege workshop and repair your workshops by 20%. Requires 2 free supply.',cooldown:65,cost:120}},
  huntsman:{playstyle:'Disciplined infantry advances',advantages:['Swordsmen in Line formation attack 15% faster.','Advance and strike without breaking the march.'],power:{name:'Disciplined Advance',description:'For 10 seconds, selected infantry attacks while advancing along its order and captures without stopping.',cooldown:45,cost:0}},
- bone:{playstyle:'Massed war bands',advantages:['Paid infantry and archer companies contain 2 additional soldiers.','Muster a large war band to overwhelm a front.'],power:{name:'Wild Muster',description:'Spend 150 gold to muster 20 swordsmen at your main recruitment post. Requires 20 free supply.',cooldown:60,cost:150}}
+ bone:{playstyle:'Fast foot raids',advantages:['Spearmen in animal hides screen fast slingers and long-range archers.','Paid spear, sling and bow companies bring 2 extra warriors.'],power:{name:'Wild Muster',description:'Spend 150 gold to muster 20 Hide Spearmen at your main recruitment post. Requires 20 free supply.',cooldown:60,cost:150}}
 };
 const HOUSE_WEAKNESSES={wolf:['Cavalry needs 25% more time to prepare a charge.'],lion:['Automatic recruitment runs 10% slower.'],dragon:['Paid catapult companies cost 25% more.'],stag:['Paid cavalry companies cost 15% more.'],rose:['Automatic catapult training runs 25% slower.'],sun:['Paid infantry companies cost 15% more.','Cannot build siege works or recruit catapults; horse archers are poor against fortifications.'],kraken:['Passive recovery on owned ground is 50% slower.'],falcon:['Paid catapult companies cost 20% more.'],flayed:['Paid archer companies cost 20% more.'],bridge:['Paid cavalry companies cost 20% more.'],bear:['All paid reinforcement companies cost 10% more.'],fish:['Weapons upgrades cost 15% more.'],frog:['Automatic catapult training runs 20% slower.'],beacon:['Paid cavalry companies cost 20% more.'],huntsman:['Automatic archer training runs 15% slower.'],bone:['Armor upgrades cost 20% more.']};
+HOUSE_WEAKNESSES.bone.push('Lightly protected. No cavalry or siege engines. Send giants against strongholds.');
 for(const h of HOUSES)Object.assign(h,HOUSE_IDENTITIES[h.sigil],{weaknesses:HOUSE_WEAKNESSES[h.sigil]});
 
 export const UNIT_DEFS = {
@@ -91,7 +93,7 @@ export const HOUSE_CONTENT = {
   frog:{"unit":"crannog_hunter","building":"marsh_hideout","castleName":"Greywater Watch","movement":"Troops move 20% faster in forests.","recruitment":"Marsh Hideouts built in forests train 20% faster."},
   beacon:{"unit":"beacon_engineer","building":"engineers_college","castleName":"The Hightower","movement":"Siege troops move 14% faster.","recruitment":"Paid Beacon Engineer companies cost 15% less while 2 regular siege workshops survive."},
   huntsman:{"unit":"hill_huntsman","building":"huntsman_lodge","castleName":"Horn Hill","movement":"Infantry and archers in Line formation move 12% faster.","recruitment":"Huntsman Lodges train 15% faster after both weapons and armor reach level 1."},
-  bone:{"unit":"freefolk_berserker","building":"warband_camp","castleName":"Free Folk Stronghold","movement":"Troops move 15% faster in forests and hills.","recruitment":"Paid Berserker companies gain 2 additional warriors while you own fewer than 100 tiles."},
+  bone:{unit:'freefolk_slinger',building:'warband_camp',castleName:'Free Folk Stronghold',movement:'Troops move 15% faster in forests and hills.',recruitment:'Strongholds train spears, Warband Camps train slingers and ranges train archers.'},
 };
 for(const h of HOUSES){const c=HOUSE_CONTENT[h.sigil];h.advantages=[...h.advantages,c.movement,c.recruitment];h.specialist=c.unit;h.production=c.building;h.castleName=c.castleName;}
 
@@ -125,8 +127,10 @@ UNIT_DEFS.beacon_engineer={"label":"Beacon Engineers","class":"siege","house":"b
 BUILD_DEFS.engineers_college={"label":"Engineers College","house":"beacon","cost":460,"hp":1000,"interval":50,"batch":1,"unit":"beacon_engineer","radius":0.58,"role":"Trains 1 beacon engineers every 50 seconds before house bonuses"};
 UNIT_DEFS.hill_huntsman={"label":"Hill Huntsmen","class":"archer","house":"huntsman","cost":250,"batch":4,"hp":132,"damage":27,"range":4.7,"speed":1.48,"rate":1.7,"radius":0.15,"role":"House elite ranged troops · counters infantry"};
 BUILD_DEFS.huntsman_lodge={"label":"Huntsman Lodge","house":"huntsman","cost":390,"hp":1000,"interval":38,"batch":3,"unit":"hill_huntsman","radius":0.58,"role":"Trains 3 hill huntsmen every 38 seconds before house bonuses"};
-UNIT_DEFS.freefolk_berserker={"label":"Free Folk Berserkers","class":"infantry","house":"bone","cost":200,"batch":6,"hp":194,"damage":23,"range":0.78,"speed":1.738,"rate":1,"radius":0.15,"role":"House elite frontline · counters cavalry"};
-BUILD_DEFS.warband_camp={"label":"Warband Camp","house":"bone","cost":300,"hp":1000,"interval":32,"batch":4,"unit":"freefolk_berserker","radius":0.58,"role":"Trains 4 free folk berserkers every 32 seconds before house bonuses"};
+UNIT_DEFS.freefolk_spear={label:'Hide Spearmen',class:'infantry',house:'bone',levy:true,cost:90,batch:8,hp:94,damage:11,range:1.08,speed:1.91,rate:.9,radius:.135,spearWeapon:true,spearBrace:true,weaponKind:'spear',weaponReach:1.08,interception:.4,role:'Wooden spears · light hide armor · fast front line',impactName:'Hunting Spears',impact:'Double damage against cavalry. A settled frontal brace takes 40% of the force out of a charge.'};
+UNIT_DEFS.freefolk_slinger={label:'Stone Slingers',class:'archer',house:'bone',cost:105,batch:7,hp:68,damage:12,range:3.1,speed:1.97,rate:.95,radius:.13,projectile:'sling',role:'Fast skirmishers · short range'};
+UNIT_DEFS.freefolk_archer={label:'Hunter Archers',class:'archer',house:'bone',levy:true,cost:135,batch:6,hp:72,damage:15,range:4.85,speed:1.74,rate:1.4,radius:.13,role:'Hunting bows · long-range volleys from behind the spears'};
+BUILD_DEFS.warband_camp={label:'Warband Camp',house:'bone',cost:210,hp:760,interval:22,batch:4,unit:'freefolk_slinger',radius:.58,role:'Trains 4 stone slingers every 22 seconds before house bonuses'};
 
 const SPECIALIST_IMPACTS={
  wolf:['Winter Bulwark','While holding, protects other allies within 1.6 tiles from 20% of melee and charge damage. Guard auras do not stack.'],
@@ -144,13 +148,26 @@ const SPECIALIST_IMPACTS={
  frog:['Crannog Toxins','Arrow hits poison troops for 3 seconds, dealing 5 weapon-scaled damage per second. Poison does not stack and weaker toxins cannot replace stronger ones.'],
  beacon:['Piercing Ballista','Bolts pierce up to 3 enemies in a narrow line, losing 30% damage per target. Buildings take triple damage.'],
  huntsman:['Hunter’s Finish','Arrow hits deal 40% more damage to enemy troops below 35% health.'],
- bone:['Blood Fury','Below 40% health, gains 30% melee damage and 15% movement speed. A melee kill sustains this fury for 4 seconds without stacking.']
+ bone:['Sling Barrage','Fling a stone every 0.95 seconds within 3.1 tiles. Use speed to close on bows or circle the shield line.']
 };
 for(const h of HOUSES){const c=HOUSE_CONTENT[h.sigil],[impactName,impact]=SPECIALIST_IMPACTS[h.sigil];Object.assign(c,{impactName,impact});Object.assign(UNIT_DEFS[c.unit],{impactName,impact,role:UNIT_DEFS[c.unit].role.split(' · ')[0]+' · '+impactName});h.specialistImpact=impactName+': '+impact;}
 for(const type of ['dread_pike','bridge_warden']){UNIT_DEFS[type].spearBrace=true;UNIT_DEFS[type].role=type==='dread_pike'?'House pikemen · fixed frontal charge counter':'House spearmen · fixed frontal charge counter';}
 registerRegiments(UNIT_DEFS,BUILD_DEFS);
 Object.assign(BUILD_DEFS,Forts.FORTS);
 registerSiege(UNIT_DEFS,BUILD_DEFS);
+// The house guide, paid recruitment and build controls must agree with the simulation.
+export function houseRoster(sigil){
+  if(sigil==='bone')return [...FREE_FOLK];
+  const special=HOUSE_CONTENT[sigil]?.unit;
+  return ['infantry','archer','cavalry',sigil==='sun'?'sun_horse_archer':'siege',special,
+    ...regimentsForHouse(sigil).filter(type=>type!=='sun_horse_archer'),...Object.keys(SIEGE_TRAIN)]
+    .filter(type=>type&&houseCanRecruit(type,sigil));
+}
+export function houseBuildings(sigil){
+  return ['barracks','range','stables','tower',siegeFacility(sigil),HOUSE_CONTENT[sigil]?.building,
+    ...regimentBuildingsForHouse(sigil).filter(type=>type!=='sunbow_corral')]
+    .filter(type=>type&&houseCanBuild(type,sigil));
+}
 for(const type of ['infantry','cavalry','winter_guard','storm_rider','thorn_lancer','bridge_warden','lance_champion'])Object.assign(UNIT_DEFS[type],{shieldType:'small',authoredGuard:true});
 UNIT_DEFS.shield_bearer.authoredGuard=true;
 Object.assign(UNIT_DEFS.dread_pike,{spearWeapon:true,weaponKind:'pike',weaponReach:2.1,range:2.1,interception:.9});
@@ -248,6 +265,28 @@ class SpatialHash {
   bodyRadiusNear(x,y){
     return x>=this.largeLeft&&x<=this.largeRight&&y>=this.largeTop&&y<=this.largeBottom?MAX_UNIT_RADIUS:REGULAR_UNIT_RADIUS;
   }
+  visitBodies(u,radius,spacing,pairsOnly,contact){
+    // Most occupants of an adjacent bucket cannot make contact. Filter them
+    // here, before dispatching the expensive formation and terrain checks.
+    // Keep the bucket order and re-read the moving body's position for each
+    // pair because relaxation may displace it in the middle of this scan.
+    if(u.onWall)return;
+    const r=Math.max(spacing,radius+this.bodyRadiusNear(u.x,u.y)+ALLY_BODY_GAP);
+    const maxContact2=Math.max(spacing,radius+MAX_UNIT_RADIUS+ALLY_BODY_GAP)**2;
+    const x0=clamp(Math.floor((u.x-r)/this.size),0,this.w-1),x1=clamp(Math.floor((u.x+r)/this.size),0,this.w-1);
+    const y0=clamp(Math.floor((u.y-r)/this.size),0,this.h-1),y1=clamp(Math.floor((u.y+r)/this.size),0,this.h-1);
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+      const bucket=this.buckets[y*this.w+x];
+      for(let i=0;i<bucket.length;i++){
+        const o=bucket[i];
+        if(pairsOnly?o.id<=u.id:o===u)continue;
+        const dx=u.x-o.x,dy=u.y-o.y,dd=dx*dx+dy*dy;
+        if(dd>=maxContact2||o.hp<=0||o.onWall)continue;
+        const body=radius+UNIT_DEFS[o.type].radius,clearance=Math.max(spacing,body+ALLY_BODY_GAP);
+        if(dd<clearance*clearance)contact(o,dx,dy,dd,body,clearance);
+      }
+    }
+  }
   visit(x,y,r,fn,excludedTeam=-1,ridersOnly=false){
     if(ridersOnly&&!this.hasRiders)return;
     const x0=clamp(Math.floor((x-r)/this.size),0,this.w-1),x1=clamp(Math.floor((x+r)/this.size),0,this.w-1);
@@ -275,7 +314,7 @@ export class Game {
     if(!MAP_SIZES[this.config.scale])this.config.scale='epic';
     const map=MAP_SIZES[this.config.scale];this.W=map.width;this.H=map.height;this.mapName=map.name;
     this.seed=(Number(this.config.seed)||44277)>>>0;this.time=0;this.paused=false;this.winner=null;this.units=[];this.buildings=[];this.projectiles=[];this.effects=[];this.events=[];this.tiles=[];this.teams=[];this.nextId=1;this.eventId=0;this.captureClock=0;this.economyClock=0;this.cleanClock=0;this.byId=new Map();this.stats={battles:0,captured:0,dead:0,chargeImpacts:0};
-    this.standards=[];this.standardRemains=[];this.regimentSchemaVersion=3;
+    this.standards=[];this.standardRemains=[];this.regimentSchemaVersion=REGIMENT_SCHEMA;
     this.aftermath=new BattleAftermath();this.controlScores=[];this.nextFlagWaveAt=this.mode.flagWaves?15:null;this.flagWave=0;this.nextFlagId=1000000;
     this.hash=new SpatialHash(this.W,this.H);this.capturePower=new Float32Array(this.W*this.H*(this.config.enemies+1));this.captureTouched=[];this.playable=0;
     const terrainSeed=this.seed;
@@ -324,14 +363,16 @@ export class Game {
       }
       for(let yy=Math.floor(home.y)-3;yy<=Math.floor(home.y)+3;yy++)for(let xx=Math.floor(home.x)-3;xx<=Math.floor(home.x)+3;xx++){const tile=this.tileAt(xx+.5,yy+.5);if(isPassableTile(tile)){tile.owner=t;tile.value=1;}}
       this.addBuilding(t,'keep',home.x,home.y);
-      this.addBuilding(t,'barracks',home.x+1.65,home.y+.2);
+      this.addBuilding(t,team.sigil==='bone'?'warband_camp':'barracks',home.x+1.65,home.y+.2);
       this.addBuilding(t,'range',home.x-.2,home.y+1.65);
     }
     // All buildings exist before any soldiers are placed, so a later house can
     // never put a new structure underneath a previously mustered army.
     for(let t=0;t<n;t++){
       const home=homes[t];
-      const composition=['hero',...Array(40).fill('infantry'),...Array(8).fill('cavalry'),...Array(20).fill('archer'),this.teams[t].sigil==='sun'?'sun_horse_archer':'siege'];
+      const composition=this.teams[t].sigil==='bone'
+        ? ['hero',...Array(38).fill('freefolk_spear'),...Array(16).fill('freefolk_slinger'),...Array(15).fill('freefolk_archer')]
+        : ['hero',...Array(40).fill('infantry'),...Array(8).fill('cavalry'),...Array(20).fill('archer'),this.teams[t].sigil==='sun'?'sun_horse_archer':'siege'];
       const heading=Math.atan2(this.H/2-home.y,this.W/2-home.x),fx=Math.cos(heading),fy=Math.sin(heading),sideX=-fy,sideY=fx;
       const slots=[];
       // A broad, center-facing mustering field keeps troops outside the capital.
@@ -358,7 +399,7 @@ export class Game {
     this.fireZones=[];this.stats.housePowerUses=0;this.stats.siegeImpacts=0;
     for(const team of this.teams){team.powerReadyAt=0;team.buffs={};}
     this.controlScores=Array(this.objectiveScores.length).fill(0);
-    this.navigation.invalidate();this.createObjectives();this.createCastleRuins();this.recount();this.hash.rebuild(this.units);this.vision=new WarVision(this);this.vision.update(true);this.event(`${this.landscape.label}: ${this.mode.label}. `+(this.mode.kingSurvival?'Protect your king. Central flags bring reinforcements; the first wave arrives in 15 seconds.':'Start with 280 troop capacity. Hold castle ruins for 60 seconds; each additional castle adds 60.'),this.config.multiplayer?-1:0);
+    this.navigation.invalidate();this.createObjectives();this.createCastleRuins();this.farms=placeFarms(this);this.recount();this.hash.rebuild(this.units);this.vision=new WarVision(this);this.vision.update(true);this.event(`${this.landscape.label}: ${this.mode.label}. `+(this.mode.kingSurvival?'Protect your king. Central flags bring reinforcements; the first wave arrives in 15 seconds.':'Start with 280 troop capacity. Hold castle ruins for 60 seconds; each additional castle adds 60.'),this.config.multiplayer?-1:0);
   }
 
   isHuman(team){return this.humanTeams?.has(team)??team===0;}
@@ -423,7 +464,7 @@ export class Game {
     this.objectives=[];this.flagWave++;const radius=Math.min(this.W,this.H)*.1;
     for(let i=0;i<3;i++){
       const angle=i*Math.PI*2/3+this.flagWave*Math.PI/6,anchor={x:this.W/2+Math.cos(angle)*radius,y:this.H/2+Math.sin(angle)*radius};let point=null,best=Infinity;
-      for(const tile of this.tiles){if(!isPassableTile(tile))continue;const p={x:tile.x+.5,y:tile.y+.5},score=ds(p,anchor);if(score>=best||Math.abs(p.x-this.W/2)>this.W*.22||Math.abs(p.y-this.H/2)>this.H*.22||this.teams.some(s=>ds(s.home,p)<14**2)||this.objectives.some(o=>ds(o,p)<8**2)||this.buildings.some(b=>b.hp>0&&ds(b,p)<5**2))continue;
+      for(const tile of this.tiles){if(!isPassableTile(tile))continue;const p={x:tile.x+.5,y:tile.y+.5},score=ds(p,anchor);if(score>=best||Math.abs(p.x-this.W/2)>this.W*.22||Math.abs(p.y-this.H/2)>this.H*.22||this.teams.some(s=>ds(s.home,p)<14**2)||this.farms.some(f=>ds(f,p)<49)||this.objectives.some(o=>ds(o,p)<8**2)||this.buildings.some(b=>b.hp>0&&ds(b,p)<5**2))continue;
         let room=0;for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++)if(x*x+y*y<=9&&this.isWalkable(p.x+x,p.y+y))room++;if(room<21)continue;point=p;best=score;
       }
       if(!point)continue;
@@ -448,7 +489,8 @@ export class Game {
   awardObjective(flag,alliance){
     const members=this.teams.filter(s=>s.alive&&s.alliance===alliance);if(!members.length)return;
     if(this.mode.kingSurvival){
-      const team=members[0],king=this.kingFor(team.id);if(!king||flag.consumed)return;flag.consumed=true;this.objectiveScores[alliance]++;const types=['infantry','infantry','archer','cavalry'];
+      const team=members[0],king=this.kingFor(team.id);if(!king||flag.consumed)return;flag.consumed=true;this.objectiveScores[alliance]++;
+      const types=team.sigil==='bone'?['freefolk_spear','freefolk_spear','freefolk_archer','freefolk_slinger']:['infantry','infantry','archer','cavalry'];
       for(let i=0;i<this.mode.flagReinforcements;i++){const angle=i*2.399963,goal=this.navigation.nearestPassable(this.bound({x:king.x+Math.cos(angle)*(1+i%3*.35),y:king.y+Math.sin(angle)*(1+i%3*.35)}));if(!goal)continue;const u=this.addUnit(team.id,types[i%types.length],goal.x,goal.y);u.royalReinforcement=true;this.idle([u.id]);}
       this.event(`${team.name} secured ${flag.name}: ${this.mode.flagReinforcements} reinforcements join its king!`,team.id);return;
     }
@@ -583,7 +625,7 @@ export class Game {
   trainingRate(b){
     if(b.type==='dragonspire')return 1;
     const s=this.teams[b.team];let rate=(s.sigil==='rose'?1+Math.min(.2,s.banners*.02):s.sigil==='lion'?.9:1)*(BUILD_DEFS[b.type]?.trainingFactor||1)*heroTrainingMultiplier(this,b,BUILD_DEFS);
-    rate*=1+.1*((b.cityLevel||b.districtLevel||1)-1);
+    rate*=trainingFactor(s)*(1+.1*((b.cityLevel||b.districtLevel||1)-1));
     if(b.type==='workshop')rate*=s.sigil==='beacon'?1.25:s.sigil==='rose'?.75:s.sigil==='frog'?.8:1;
     if(b.type==='range'&&s.sigil==='huntsman')rate*=.85;
     if(this.unitClass(BUILD_DEFS[b.type]?.unit)==='cavalry'&&hasFlagPerk(this,b.team,'stables'))rate*=1.2;
@@ -600,7 +642,7 @@ export class Game {
   random(){this.seed=(Math.imul(1664525,this.seed)+1013904223)>>>0;return this.seed/4294967296;}
   tileAt(x,y){const xx=Math.floor(x),yy=Math.floor(y);return xx<0||yy<0||xx>=this.W||yy>=this.H?null:this.tiles[yy*this.W+xx];}
   isWalkable(x,y){return Number.isFinite(x)&&Number.isFinite(y)&&isPassableTile(this.tileAt(x,y));}
-  buildingGround(type,x,y){const radius=(BUILD_DEFS[type]?.radius||.5)+.12;for(const [dx,dy]of [[0,0],[-radius,0],[radius,0],[0,-radius],[0,radius],[-radius,-radius],[radius,radius],[-radius,radius],[radius,-radius]]){const tile=this.tileAt(x+dx,y+dy);if(!isPassableTile(tile)||['bridge','ford','pass','road'].includes(tile.feature))return false;}return true;}
+  buildingGround(type,x,y){if(farmFootprint(this,x,y))return false;const radius=(BUILD_DEFS[type]?.radius||.5)+.12;for(const [dx,dy]of [[0,0],[-radius,0],[radius,0],[0,-radius],[0,radius],[-radius,-radius],[radius,radius],[-radius,radius],[radius,-radius]]){const tile=this.tileAt(x+dx,y+dy);if(!isPassableTile(tile)||['bridge','ford','pass','road'].includes(tile.feature))return false;}return true;}
   bound(p){p.x=clamp(p.x,1.22,this.W-1.22);p.y=clamp(p.y,1.22,this.H-1.22);return p;}
   event(text,team=-1,location=null){
     const event={id:++this.eventId,text,team,time:this.time};
@@ -613,7 +655,20 @@ export class Game {
       if(existing?.hp>0)return existing;
       if(!s.alive||s.sigil!=='dragon'||s.count+UNIT_DEFS.dragon.supply>s.cap)return null;
     }
-    const d=UNIT_DEFS[type],s=this.teams[team],armor=this.upgradeMultiplier('armor',s.upgrades.armor),angle=Math.atan2(this.H/2-y,this.W/2-x);const u={id:this.nextId++,team,type,x,y,radius:d.radius,hp:d.hp*armor,maxHp:d.hp*armor,vx:0,vy:0,facingX:Math.cos(angle),facingY:Math.sin(angle),backpedaling:false,attackAnim:0,phase:this.random()*6.28,cooldown:this.random()*d.rate,seek:this.random()*.2,target:null,order:null,charge:0,momentum:0,charging:false,chargeSpeed:0,chargeDir:{x:1,y:0},chargeRunup:0,chargeTravel:0,chargeCooldown:0,chargeElapsed:0,chargeHits:this.unitClass(type)==='cavalry'?new Map():null,knockT:0,knockVX:0,knockVY:0,alive:true,spawn:this.time,hit:0,shieldType:d.shieldType,shieldGuard:'lowered',shieldGuardTime:0,spearState:d.spearBrace?'moving':undefined};this.bound(u);if(!this.isWalkable(u.x,u.y))Object.assign(u,this.navigation.nearestPassable(u));this.units.push(u);this.byId.set(u.id,u);s.count+=d.supply||1;if(d.setupSeconds){
+    const d=UNIT_DEFS[type],s=this.teams[team],armor=this.upgradeMultiplier('armor',s.upgrades.armor),angle=Math.atan2(this.H/2-y,this.W/2-x);
+    // Keep a consistent layout across a whole formation. Otherwise hits,
+    // orders, fatigue and first movement each add properties in a different
+    // order and make the hottest collision loops polymorphic mid-battle.
+    // Unset values remain absent from JSON and retain the original defaults.
+    const u={id:this.nextId++,team,type,x,y,radius:d.radius,hp:d.hp*armor,maxHp:d.hp*armor,vx:0,vy:0,facingX:Math.cos(angle),facingY:Math.sin(angle),backpedaling:false,attackAnim:0,phase:this.random()*6.28,cooldown:this.random()*d.rate,seek:this.random()*.2,target:null,order:null,charge:0,momentum:0,charging:false,chargeSpeed:0,chargeDir:{x:1,y:0},chargeRunup:0,chargeTravel:0,chargeCooldown:0,chargeElapsed:0,chargeHits:this.unitClass(type)==='cavalry'?new Map():null,knockT:0,knockVX:0,knockVY:0,alive:true,spawn:this.time,hit:0,shieldType:d.shieldType,shieldGuard:'lowered',shieldGuardTime:0,spearState:d.spearBrace?'moving':undefined,
+      aggroAnchor:undefined,lastCombat:undefined,hitVisual:undefined,stamina:undefined,experience:undefined,grade:undefined,
+      attackVisual:undefined,riskyShots:undefined,sweepWait:undefined,readinessX:undefined,readinessY:undefined,
+      motionBraking:undefined,motionVX:undefined,motionVY:undefined,motionSpeed:undefined,
+      tacticalFlank:undefined,tacticalApproachAt:undefined,tacticalApproachTarget:undefined,braceDir:undefined,braceTime:undefined,
+      championRegroup:undefined,championCyclePending:undefined,shieldBraceUntil:undefined,crossbowAim:undefined,
+      previousRenderX:undefined,previousRenderY:undefined,previousRenderPhase:undefined,knockDuration:undefined
+    };
+    this.bound(u);if(!this.isWalkable(u.x,u.y))Object.assign(u,this.navigation.nearestPassable(u));this.units.push(u);this.byId.set(u.id,u);s.count+=d.supply||1;if(d.setupSeconds){
       if(this.isHuman(team))u.trebuchetState='packed';
       else{u.setupProgress=0;u.setupX=u.x;u.setupY=u.y;}
     }if(type==='hero')BattleStandards.attachHero(this,u);
@@ -624,7 +679,7 @@ export class Game {
     }
     return u;
   }
-  addBuilding(team,type,x,y){const d=BUILD_DEFS[type],rally=this.teams[team]?.rally,b={id:this.nextId++,team,type,x,y,hp:d.hp,maxHp:d.hp,level:type==='keep'||type==='tower'?1:undefined,radius:d.radius,spawnTimer:0,cooldown:this.random(),hit:0,progress:1,rally:rally?{...rally}:null};this.bound(b);this.buildings.push(b);this.byId.set(b.id,b);if(type==='keep'){const site=this.castles.find(c=>c.ruined&&ds(c,b)<.01)||this.createCastleSite(b,team,b.id);Object.assign(site,{team,buildingId:b.id,ruined:false});b.castleId=site.id;b.stage=1;b.cityLevel=1;b.defenseLevel=1;b.breaches=[];}
+  addBuilding(team,type,x,y){const d=BUILD_DEFS[type],rally=this.teams[team]?.rally,b={id:this.nextId++,team,type,x,y,hp:d.hp,maxHp:d.hp,level:type==='keep'||type==='tower'?1:undefined,radius:d.radius,spawnTimer:0,cooldown:this.random(),hit:0,progress:1,rally:rally?{...rally}:null};this.bound(b);this.buildings.push(b);this.byId.set(b.id,b);if(type==='keep'){const site=this.castles.find(c=>c.ruined&&ds(c,b)<.01)||this.createCastleSite(b,team,b.id);Object.assign(site,{team,buildingId:b.id,ruined:false});b.castleId=site.id;b.stage=1;b.cityLevel=1;b.defenseLevel=1;b.breaches=[];b.appearance={stage:1,city:1,defense:1,at:this.time};}
     else if(type==='tower'||d.unit)Forts.localBenefits(b,this.buildings.filter(p=>p.type==='keep'&&p.hp>0),d.hp);
     return b;
   }
@@ -696,7 +751,7 @@ export class Game {
     if(this.unitDefinition(target)?.shieldType)return 1;
     if(!UNIT_DEFS[target.type]||source.secondary||source.impactKind!=='weapon'||!Number.isFinite(source.originX)||!Number.isFinite(source.originY))return 1;
     const dx=source.originX-target.x,dy=source.originY-target.y,length=Math.hypot(dx,dy);if(length<.001)return 1;
-    const facing=target.braceDir||{x:target.facingX||0,y:target.facingY||0};if(Math.hypot(facing.x,facing.y)<.5)return 1;const dot=(dx*facing.x+dy*facing.y)/length,kind=this.unitClass(source),missile=source.projectileType==='arrow'||source.projectileType==='bolt'||source.projectileType==='axe';
+    const facing=target.braceDir||{x:target.facingX||0,y:target.facingY||0};if(Math.hypot(facing.x,facing.y)<.5)return 1;const dot=(dx*facing.x+dy*facing.y)/length,kind=this.unitClass(source),missile=source.projectileType==='arrow'||source.projectileType==='bolt'||source.projectileType==='axe'||source.projectileType==='sling';
     if(!missile&&['infantry','cavalry','hero'].includes(kind)){if(dot<-.5)return 1.3;if(Math.abs(dot)<.35)return 1.12;}
     const guarded=this.unitClass(target)==='infantry'&&target.order?.formation!=='spread'&&(target.order?.mode==='hold'||this.hasFacingOrder(target))&&this.formationSettled(target)&&!(target.knockT>0)&&!UNIT_DEFS[target.type].spearBrace;
     if(guarded&&dot>.5&&!UNIT_DEFS[target.type].shieldBearer)return missile?.65:.7;
@@ -942,21 +997,38 @@ export class Game {
     if(!responses){
       for(const u of this.units)respond(u);
     }else{
-      // Breath and lingering flames can hit entire ranks. Troops don't move
-      // during a damage pass. Record possible responders once per house and
-      // recheck their live status in hit order (a hero may die between hits).
-      let candidates=responses.get(target.team);
-      if(!candidates){
-        candidates=[];
+      // The cone and each lingering patch tend to hit the same few cells.
+      // Index expanders once per damage pass, even for separate fire fronts.
+      // Exact ranges and live status still decide each individual response.
+      const stride=Math.ceil(this.W/8)+2;
+      let index=responses.get(target.team);
+      if(!index){
+        index={regions:new Map(),radius:0};
         for(const u of this.units){
           if(u.team!==target.team||u.hp<=0||u.order?.mode!=='expand'||u.order.defending)continue;
-          candidates.push({u,x:u.x,y:u.y,range2:this.aggroRange(u)**2});
+          const key=Math.floor(u.x/8)+Math.floor(u.y/8)*stride;
+          let cell=index.regions.get(key);
+          if(!cell)index.regions.set(key,cell=[]);
+          const range=this.aggroRange(u);
+          index.radius=Math.max(index.radius,range);
+          cell.push({u,range2:range*range});
         }
-        responses.set(target.team,candidates);
+        responses.set(target.team,index);
       }
-      const {x,y}=origin;
-      for(const c of candidates){
-        if((c.x-x)**2+(c.y-y)**2<=c.range2)respond(c.u);
+      const {regions,radius}=index;
+      const x0=Math.max(0,Math.floor((origin.x-radius)/8)),x1=Math.min(stride-1,Math.floor((origin.x+radius)/8));
+      const y0=Math.max(0,Math.floor((origin.y-radius)/8)),y1=Math.floor((origin.y+radius)/8);
+      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+        const near=regions.get(y*stride+x);
+        if(!near?.length)continue;
+        let remaining=0;
+        for(const candidate of near){
+          const {u,range2}=candidate;
+          if(u.order?.defending||u.hp<=0)continue;
+          if(ds(u,origin)<=range2)respond(u);
+          if(!u.order?.defending)near[remaining++]=candidate;
+        }
+        near.length=remaining;
       }
     }
     if(engaged)this.event('Nearby expanding troops defend the attack, then resume claiming land.',target.team);
@@ -985,7 +1057,7 @@ export class Game {
     return siegeCommand(this,ids,action,keepId,objectiveId,team);
   }
   recruitDetails(type,team=0){
-    const d=UNIT_DEFS[type],s=this.teams[team];if(!d||!s)return null;const kind=this.unitClass(type),special=!!d.house;let multiplier=1;
+    const d=UNIT_DEFS[type],s=this.teams[team];if(!d||!s)return null;const kind=this.unitClass(type),special=!!d.house&&!d.levy;let multiplier=1;
     if(s.sigil==='bear')multiplier=1.1;else if(s.sigil==='dragon'&&kind==='siege')multiplier=1.25;else if(s.sigil==='stag'&&kind==='cavalry')multiplier=1.15;else if(s.sigil==='sun'&&kind==='infantry')multiplier=1.15;else if(s.sigil==='falcon'&&kind==='siege'||s.sigil==='flayed'&&kind==='archer'||s.sigil==='bridge'&&kind==='cavalry'||s.sigil==='beacon'&&kind==='cavalry')multiplier=1.2;
     let batch=d.batch+(!d.fixedBatch&&s.sigil==='bone'&&['infantry','archer'].includes(kind)?2:0);
     if(special){
@@ -996,17 +1068,16 @@ export class Game {
       if(s.sigil==='kraken')multiplier*=1-Math.min(.2,s.kills*.01);
       if(s.sigil==='flayed'&&s.count<s.cap*.5)batch++;
       if(s.sigil==='beacon'&&this.buildings.filter(b=>b.team===team&&b.hp>0&&b.type==='workshop').length>=2)multiplier*=.85;
-      if(s.sigil==='bone'&&s.tiles<100)batch+=2;
     }
     const requiredBuilding=d.train?siegeFacility(s.sigil):d.regiment?regimentRequiredBuilding(type,s.sigil):special?HOUSE_CONTENT[d.house]?.building:null,unlocked=houseCanRecruit(type,s.sigil)&&(!d.regiment||regimentAllowed(type,s.sigil))&&(!special||d.house===s.sigil)&&(!requiredBuilding||this.buildings.some(b=>b.team===team&&(b.type===requiredBuilding||special&&!d.regiment&&b.type==='keep'&&b.cityLevel>=4)&&b.hp>0));
     const origin=this.recruitmentOrigin(team,type),incubation=type==='dragon'&&origin?this.productionStatus(origin):null;
     const remaining=incubation?.remaining??(d.musterSeconds?Math.max(0,origin?.musterCooldown||0):0);
     multiplier*=heroRecruitmentMultiplier(this,team,origin);
-    return {...d,cost:Math.max(0,Math.ceil(d.cost*multiplier-1e-9)),batch,requiredBuilding,unlocked,remaining,supplyRequired:batch*(d.supply||1),blocked:incubation?.blocked||''};
+    return {...d,cost:Math.max(0,Math.ceil(d.cost*multiplier-1e-9)),batch,requiredBuilding,unlocked,remaining,manpowerCost:type==='dragon'?0:batch,supplyRequired:batch*(d.supply||1),blocked:incubation?.blocked||''};
   }
   recruit(type,team=0){
     const s=this.teams[team],d=this.recruitDetails(type,team);if(!s||!s.alive||!d||this.unitClass(type)==='hero')return result(false,'Choose a regiment to recruit.');
-    if(!houseCanRecruit(type,s.sigil))return result(false,'Martell replaces catapults with Sun Horse Archers. Build a Sunbow Corral.');
+    if(!houseCanRecruit(type,s.sigil))return result(false,s.sigil==='bone'?'The Free Folk recruit spearmen, slingers, archers and giants.':'Martell replaces catapults with Sun Horse Archers. Build a Sunbow Corral.');
     if(d.house&&d.house!==s.sigil)return result(false,'Only this house can recruit its own specialist troops.');
     if(d.regiment&&!regimentAllowed(type,s.sigil))return result(false,'This regiment is not available to your house.');
     if(!d.unlocked)return result(false,`Build a ${BUILD_DEFS[d.requiredBuilding].label} to recruit ${d.label.toLowerCase()}.`);
@@ -1015,7 +1086,13 @@ export class Game {
     const origin=this.recruitmentOrigin(team,type);if(!origin)return result(false,'A recruitment building is required.');
     if(s.count+d.supplyRequired>s.cap)return result(false,type==='dragon'?'A dragon requires 50 free supply.':'Supply limit. Upgrade a city or capture another castle.');
     if(s.gold<d.cost)return result(false,`You need ${d.cost} gold.`);
-    s.gold-=d.cost;const anchor=s.rally||s.home,twins=!d.train&&s.sigil==='bridge'?this.buildings.filter(b=>b.team===team&&b.hp>0&&!b.fort&&(!d.house&&!d.regiment||b.type===d.requiredBuilding||d.house&&!d.regiment&&b.type==='keep'&&b.cityLevel>=4)).sort((a,b)=>ds(a,anchor)-ds(b,anchor)).slice(0,2):[];if(twins.length===2){this.spawnBatch(twins[0],type,Math.ceil(d.batch/2));this.spawnBatch(twins[1],type,Math.floor(d.batch/2));}else this.spawnBatch(origin,type,d.batch);return result(true,`${d.batch} ${d.label.toLowerCase()} join your banner.`);
+    if(s.manpower<d.manpowerCost)return result(false,`You need ${d.manpowerCost} Manpower. Hold farms to replenish it.`);
+    const anchor=s.rally||s.home,twins=!d.train&&s.sigil==='bridge'?this.buildings.filter(b=>b.team===team&&b.hp>0&&!b.fort&&(!d.house&&!d.regiment||b.type===d.requiredBuilding||d.house&&!d.regiment&&b.type==='keep'&&b.cityLevel>=4)).sort((a,b)=>ds(a,anchor)-ds(b,anchor)).slice(0,2):[];
+    const joined=twins.length===2?this.spawnBatch(twins[0],type,Math.ceil(d.batch/2))+this.spawnBatch(twins[1],type,Math.floor(d.batch/2)):this.spawnBatch(origin,type,d.batch);
+    if(!joined)return result(false,'No troops could muster here.');
+    s.gold-=d.cost;
+    if(d.manpowerCost)s.manpower-=joined;
+    return result(true,`${joined} ${d.label.toLowerCase()} join your banner.`);
   }
   spawnBatch(origin,type,n){
     const team=this.teams[origin.team],spawned=[],definition=UNIT_DEFS[type];
@@ -1049,12 +1126,23 @@ export class Game {
     if(spawned.length)Companies.reinforce(this,team,spawned,origin);
     return spawned.length;
   }
+  productionUnit(b){
+    if(this.teams[b?.team]?.sigil==='bone'){
+      if(b.type==='keep')return 'freefolk_spear';
+      if(b.type==='range')return 'freefolk_archer';
+    }
+    return BUILD_DEFS[b?.type]?.unit;
+  }
   productionStatus(b){
     const d=b&&BUILD_DEFS[b.type],team=b&&this.teams[b.team];
-    if(!d?.unit||!team?.alive||b.hp<=0||!houseCanRecruit(d.unit,team.sigil))return null;
-    if(d.unit==='dragon'&&this.byId.get(team.dragonId)?.hp>0)return {unit:d.unit,remaining:d.interval,ready:false,blocked:'unique'};
+    const unit=this.productionUnit(b);
+    if(!unit||!team?.alive||b.hp<=0||!houseCanRecruit(unit,team.sigil))return null;
+    if(unit==='dragon'&&this.byId.get(team.dragonId)?.hp>0)return {unit,remaining:d.interval,ready:false,blocked:'unique'};
     const remaining=Math.max(0,(d.interval-(b.spawnTimer||0))/this.trainingRate(b),b.musterCooldown||0),ready=remaining<=1e-7;
-    return {unit:d.unit,remaining:ready?0:remaining,ready,blocked:ready&&team.cap-team.count<(UNIT_DEFS[d.unit].supply||1)?'supply':''};
+    const manpowerCost=this.trainingCost(b,d,unit);
+    const status={unit,remaining:ready?0:remaining,ready,blocked:ready&&team.cap-team.count<(UNIT_DEFS[unit].supply||1)?'supply':ready&&team.manpower<manpowerCost?'manpower':''};
+    if(status.blocked==='manpower')status.manpowerCost=manpowerCost;
+    return status;
   }
   buildingStatus(team=0){
     const tiles=this.teams[team]?.tiles||0;
@@ -1063,7 +1151,7 @@ export class Game {
   build(type,x,y,team=0){
     const s=this.teams[team],d=BUILD_DEFS[type],tile=this.tileAt(x,y);if(d?.fortification)return result(false,'Select a keep and open Fortifications.');if(!s?.alive||!d||type==='keep')return result(false,'Choose a building.');
     if(type==='siege_camp')return result(false,'Select an army near a hostile castle and choose Lay siege.');
-    if(!houseCanBuild(type,s.sigil))return result(false,'Martell cannot build siege works. Build a Sunbow Corral for horse archers.');
+    if(!houseCanBuild(type,s.sigil))return result(false,s.sigil==='bone'?'The Free Folk build ranges, watchtowers, Warband Camps and Giant Camps.':'Martell cannot build siege works. Build a Sunbow Corral for horse archers.');
     if(d.house&&d.house!==s.sigil)return result(false,'Only this house can build its specialist production structure.');
     if(!tile||tile.owner!==team)return result(false,'Build on territory owned by your house.');
     if(!this.buildingGround(type,x,y))return result(false,'Leave roads, crossings and passes open. Buildings need clear, solid ground.');
@@ -1091,7 +1179,7 @@ export class Game {
   recruitmentOrigin(team=0,type=null){
     const s=this.teams[team],buildings=this.buildings.filter(b=>b.team===team&&b.hp>0&&!b.fort);if(!s||!buildings.length)return null;const anchor=s.rally||s.home;
     if(UNIT_DEFS[type]?.train)return buildings.find(b=>b.type===siegeFacility(s.sigil))||null;
-    if(UNIT_DEFS[type]?.house&&!UNIT_DEFS[type]?.regiment){const required=HOUSE_CONTENT[UNIT_DEFS[type].house].building;return buildings.filter(b=>b.type===required||b.type==='keep'&&b.cityLevel>=4).sort((a,b)=>ds(a,anchor)-ds(b,anchor))[0]||null;}
+    if(UNIT_DEFS[type]?.house&&!UNIT_DEFS[type]?.regiment&&!UNIT_DEFS[type].levy){const required=HOUSE_CONTENT[UNIT_DEFS[type].house].building;return buildings.filter(b=>b.type===required||b.type==='keep'&&b.cityLevel>=4).sort((a,b)=>ds(a,anchor)-ds(b,anchor))[0]||null;}
     if(UNIT_DEFS[type]?.regiment){const required=regimentRequiredBuilding(type,s.sigil);return buildings.filter(b=>b.type===required).sort((a,b)=>(type==='dragon'?(b.spawnTimer||0)-(a.spawnTimer||0):UNIT_DEFS[type].musterSeconds?Math.max(0,a.musterCooldown||0)-Math.max(0,b.musterCooldown||0):0)||ds(a,anchor)-ds(b,anchor))[0]||null;}
     return s.sigil==='lion'?buildings.sort((a,b)=>ds(a,anchor)-ds(b,anchor))[0]:buildings.find(b=>b.type==='keep')||buildings[0];
   }
@@ -1136,7 +1224,7 @@ export class Game {
     }else if(s.sigil==='huntsman'){
       units=units.filter(u=>this.unitClass(u)==='infantry');if(!units.length)return result(false,'Select infantry for Disciplined Advance.');for(const u of units)u.disciplineUntil=this.time+10;
     }else if(s.sigil==='bone'){
-      const origin=this.recruitmentOrigin(team);if(!origin||s.cap-s.count<20)return result(false,'Wild Muster needs a recruitment post and 20 free supply.');this.spawnBatch(origin,'infantry',20);
+      const origin=this.recruitmentOrigin(team);if(!origin||s.cap-s.count<20)return result(false,'Wild Muster needs a recruitment post and 20 free supply.');this.spawnBatch(origin,'freefolk_spear',20);
     }
     s.gold-=status.cost;s.powerReadyAt=this.time+status.cooldown;this.stats.housePowerUses++;this.event(`${s.name}: ${status.name}!`,team);return result(true,`${status.name} activated.`);
   }
@@ -1145,8 +1233,7 @@ export class Game {
   }
   sourceUnit(source){const u=this.byId.get(source.sourceId??source.id);return u&&UNIT_DEFS[u.type]&&u.team===source.team&&u.type===source.type?u:null;}
   specialCue(kind,point,team){if(this.effects.length<220)this.effects.push({type:'specialHit',kind,x:point.x,y:point.y,team,life:.55,maxLife:.55});this.stats.specialistProcs=(this.stats.specialistProcs||0)+1;}
-  bloodFury(u){return u.type==='freefolk_berserker'&&(u.hp<u.maxHp*.4||(u.berserkUntil||0)>this.time);}
-  specialistSpeed(u){let factor=this.bloodFury(u)?1.15:1;if(u.crippledUntil>this.time)factor*=.75;if(u.snaredUntil>this.time)factor*=.15;if(u.shockUntil>this.time)factor*=.1;return factor;}
+  specialistSpeed(u){let factor=1;if(u.crippledUntil>this.time)factor*=.75;if(u.snaredUntil>this.time)factor*=.15;if(u.shockUntil>this.time)factor*=.1;return factor;}
   specialistGuard(target,source){
     if(!UNIT_DEFS[target.type]||this.allied(target.team,source.team)||!source.impactKind||source.secondary)return 0;
     const melee=['infantry','cavalry','hero'].includes(this.unitClass(source)),r=1.8;let guard=0;
@@ -1164,7 +1251,7 @@ export class Game {
     if(source.type==='ironborn_reaver'&&BUILD_DEFS[target.type])amount*=1.5;
     // All crossbow cavalry bonuses are applied once above, including Vale bolts.
     if(source.type==='hill_huntsman'&&troop&&target.hp<target.maxHp*.35){amount*=1.4;this.specialCue('finish',target,source.team);}
-    const attacker=this.sourceUnit(source);if(source.type==='freefolk_berserker'&&attacker?.hp>0&&this.bloodFury(attacker))amount*=1.3;
+    const attacker=this.sourceUnit(source);
     return amount;
   }
   specialistHit(target,amount,source){
@@ -1184,7 +1271,6 @@ export class Game {
       }
     }
     if(target.hp<=0&&source.type==='ironborn_reaver'&&BUILD_DEFS[target.type]&&!target.reaverLootPaid){target.reaverLootPaid=true;this.teams[source.team].gold+=15;this.specialCue('loot',target,source.team);}
-    if(target.hp<=0&&troop&&source.type==='freefolk_berserker'&&alive){attacker.berserkUntil=this.time+4;this.specialCue('fury',attacker,source.team);}
   }
   updateSpecialists(dt){
     for(const u of this.units){if(u.hp<=0)continue;const poison=u.crannogPoison;
@@ -1277,7 +1363,9 @@ export class Game {
       z.life-=dt;if(z.life<=0)continue;
       this.hash.visit(z.x,z.y,z.radius,u=>{
         if(u.hp<=0||!this.hostile(u.team,z.team)||ds(u,z)>=z.radius*z.radius)return;
-        const old=burning.get(u.id);if(!old||old.dps<z.dps)burning.set(u.id,{u,dps:z.dps,team:z.team});
+        // Reuse the strongest source, with one entry per victim even where
+        // several blasts overlap. No new damage record per soldier per tick.
+        const old=burning.get(u);if(!old||old.dps<z.dps)burning.set(u,z);
         // Crossing the scorch can ignite a new soldier once. No contagion or
         // extra time from normal fire pots, even when the two zones merge.
         if(z.dragonUntil>this.time&&!this.dragonBurns?.has(u.id)&&this.dragonCanScatter(u)){
@@ -1304,11 +1392,13 @@ export class Game {
         if(fraction===1)burn.heat=null;
       }
       if(u.hp<=0||burn.until<=this.time){this.dragonBurns.delete(id);continue;}
-      if((burning.get(id)?.dps||0)<burn.dps)burning.set(id,{u,dps:burn.dps,team:burn.team});
+      if((burning.get(u)?.dps||0)<burn.dps)burning.set(u,burn);
     }
-    const responses=new Map();
-    for(const {u,dps,team}of burning.values())this.damage(u,dps*dt*heroBurnMultiplier(this,team,u),{team},null,responses);
-    this.fireZones=this.fireZones.filter(z=>z.life>0);
+    const responses=new Map(),sources=[];
+    for(const [u,{dps,team}] of burning){
+      this.damage(u,dps*dt*heroBurnMultiplier(this,team,u),sources[team]??={team},null,responses);
+    }
+    if(this.fireZones.some(z=>z.life<=0))this.fireZones=this.fireZones.filter(z=>z.life>0);
   }
   houseProjectileImpact(p){
     if(p.type==='rock'&&this.teams[p.team]?.sigil==='dragon'){const special=p.sourceType==='dragonfire_acolyte';this.addFireZone(p.team,p.tx,p.ty,special?1.2:.95,special?4:3,special?8*(p.weaponScale||1):6);}
@@ -1371,6 +1461,7 @@ export class Game {
   }
   applyResolvedDamage(target,amount,source,blocked=false){
     const dealt=Math.min(target.hp,amount);target.hp-=amount;target.hit=.16;
+    if(target.type==='keep'||target.fort){const keep=target.fort?this.byId.get(target.fort):target;if(keep)keep.quietAfter=this.time+18;}
     Companies.onHit(this,target,source,dealt,UNIT_DEFS);
     if(UNIT_DEFS[target.type]&&!source.secondary&&Number.isFinite(source.originX)&&Number.isFinite(source.originY)){
       const dx=target.x-source.originX,dy=target.y-source.originY,length=Math.hypot(dx,dy)||1;
@@ -1442,7 +1533,7 @@ export class Game {
     }
     return best;
   }
-  migrateLegacyRegiments(){migrateLegacyRegiments(this,UNIT_DEFS);return this;}
+  migrateLegacyRegiments(){migrateLegacyRegiments(this,UNIT_DEFS,BUILD_DEFS);return this;}
   interruptAction(u){
     if(u.standardAction)BattleStandards.cancelStandard(this,u.id);
     if(['guard','raising'].includes(u.shieldGuard))u.shieldLowerUntil=this.time+.14;
@@ -1505,7 +1596,7 @@ export class Game {
     const s=this.teams[u.team],heroWeapon=this.isRanged(u)||this.unitClass(u)==='siege'?heroWeaponMultiplier(this,u,target,{projectile:true}):1;let amount=d.damage*this.upgradeMultiplier('weapons',s.upgrades.weapons)*(u.elite?1.35:1)*heroWeapon,counter=1;this.stats.battles++;
     if(this.unitClass(u)==='infantry'&&this.unitClass(target)==='cavalry')counter=d.spearBrace?(d.weaponKind==='pike'?2.5:u.type==='bridge_warden'?2.15:2):d.spearWeapon?2:1.55;
     if(this.isRanged(u)&&!d.crossbow&&this.unitClass(target)==='infantry'){
-      counter=u.type==='archer'&&UNIT_DEFS[target.type].shieldType?(UNIT_DEFS[target.type].shieldBearer?.72:1):1.3;
+      counter=(u.type==='archer'||u.type==='freefolk_archer'||u.type==='freefolk_slinger')&&UNIT_DEFS[target.type].shieldType?(UNIT_DEFS[target.type].shieldBearer?.72:1):1.3;
     }
     if(this.unitClass(u)==='cavalry'&&!d.ranged&&this.unitClass(target)==='archer')counter=1.65;
     // Impact is resolved by swept physical contact, separately from weapon strikes.
@@ -1515,7 +1606,7 @@ export class Game {
     const disciplined=s.sigil==='huntsman'&&this.unitClass(u)==='infantry'&&u.order?.formation==='line',woodland=s.sigil==='frog'&&this.unitClass(u)==='archer'&&this.tileAt(u.x,u.y)?.terrain==='forest';amount*=counter;if(d.hammer&&!building&&this.isSpearBraced(target,{x:target.x-u.x,y:target.y-u.y}))amount*=1.25;u.cooldown=d.rate/(!d.crossbow&&(disciplined||woodland)?1.15:1);u.attackAnim=1;
     // Formed, stationary archers release in a shared cadence. The first
     // arrow is immediate and subsequent reloads converge on the next volley.
-    if(u.type==='archer'&&(u.order?.mode==='hold'||this.hasFacingOrder(u))&&Math.hypot(u.vx,u.vy)<.18){
+    if((u.type==='archer'||u.type==='freefolk_archer')&&(u.order?.mode==='hold'||this.hasFacingOrder(u))&&Math.hypot(u.vx,u.vy)<.18){
       const ready=this.time+u.cooldown;
       u.cooldown+=Math.min(.35,Math.ceil((ready-.05)/d.rate)*d.rate-ready);
     }
@@ -1528,7 +1619,7 @@ export class Game {
     if(this.isRanged(u)||this.unitClass(u)==='siege'){
       const type=d.projectile||(u.type==='beacon_engineer'?'bolt':this.unitClass(u)==='siege'?'rock':'arrow');
       const duration=projectileFlightDuration(type,u.type,Math.sqrt(ds(u,target)));
-      const miss=(d.crossbow||type==='arrow')&&this.rangedMiss(u,target,d);
+      const miss=(d.crossbow||type==='arrow'||type==='sling')&&this.rangedMiss(u,target,d);
       const offset=miss?(u.id%2?1:-1)*(.4+(target.radius||0)):0;
       this.projectiles.push({sx:u.x,sy:u.y,x:u.x,y:u.y,tx:target.x-offset*visualDY/visualDistance,ty:target.y+offset*visualDX/visualDistance,t:0,duration,type,team:u.team,target:miss?null:target.id,sourceId:u.id,sourceType:u.type,crossbow:!!d.crossbow,cavalryBonus:d.cavalryBonus||1,held:u.order?.mode==='hold',weaponScale:this.upgradeMultiplier('weapons',s.upgrades.weapons),damage:amount,siegeBaseDamage:d.damage*this.upgradeMultiplier('weapons',s.upgrades.weapons)*(u.elite?1.35:1)*heroWeapon,venom:this.isRanged(u)&&u.venomUntil>this.time,piercing:u.type==='beacon_engineer',splash:this.unitClass(u)==='siege'&&u.type!=='beacon_engineer'?(d.splashRadius||1.3):0});
     }else{const source=this.unitSource(u);if(u.type==='bear_mauler'){u.maulSwings=(u.maulSwings||0)+1;source.cleaveReady=u.maulSwings%3===0;}this.damage(target,amount,source);if(d.hammer)this.hammerImpact(u,target);if(u.type==='giant'){
@@ -1816,9 +1907,11 @@ export class Game {
 
   updateAftermath(dt){if(!this.paused&&Number.isFinite(dt)&&dt>0)this.aftermath.update(this.aftermath.time+dt);}
   update(dt){
-    if(this.regimentSchemaVersion!==3)this.migrateLegacyRegiments();
+    if(this.regimentSchemaVersion!==REGIMENT_SCHEMA)this.migrateLegacyRegiments();
     if(this.paused)return;dt=clamp(dt,0,.06);this.updateAftermath(dt);if(this.winner!==null)return;this.time+=dt;this.navigation.beginUpdate();this.hash.rebuild(this.units);this.vision?.update();
-    for(const s of this.teams)if(s.alive){s.gold+=s.income*dt;if(!this.isHuman(s.id)){s.aiClock-=dt;if(s.aiClock<=0){this.ai(s);s.aiClock=this.aiRules.decision;}}
+    for(const s of this.teams)if(s.alive){
+      s.manpower=Math.min(MANPOWER_CAP,s.manpower+s.manpowerRate*dt);
+      s.gold+=s.income*dt;if(!this.isHuman(s.id)){s.aiClock-=dt;if(s.aiClock<=0){this.ai(s);s.aiClock=this.aiRules.decision;}}
       if(s.heroTimer>0&&!this.mode.kingSurvival){s.heroTimer-=dt;if(s.heroTimer<=0){const keep=this.buildings.find(b=>b.team===s.id&&b.type==='keep'&&b.hp>0);if(keep){this.addUnit(s.id,'hero',keep.x+this.buildingRadius(keep)+.5,keep.y);this.event(`${heroProfile(s).name} returns.`,s.id);}}}
     }
     updateSieges(this,dt);
@@ -1826,7 +1919,7 @@ export class Game {
     this.updateBuildings(dt);if(this.winner!==null)return;this.updateUnits(dt);if(this.winner!==null)return;this.updateProjectiles(dt);if(this.winner!==null)return;this.updateHouseEffects(dt);this.updateStandards(dt);this.updateObjectives(dt);if(this.winner!==null)return;this.updateCastles(dt);this.teamOrders=this.teamOrders.filter(o=>o.expiresAt>this.time);
     for(const f of this.effects)f.life-=dt;this.effects=this.effects.filter(f=>f.life>0);if(this.effects.length>240)this.effects.splice(0,this.effects.length-240);
     this.captureClock+=dt;this.economyClock+=dt;this.cleanClock+=dt;
-    if(this.captureClock>=.2){this.capture(this.captureClock);this.captureClock=0;}
+    if(this.captureClock>=.2){this.capture(this.captureClock);updateFarms(this,this.captureClock);this.captureClock=0;}
     if(this.economyClock>=1){this.recount();this.checkVictory();this.economyClock=0;}
     if(this.cleanClock>=.4){this.units=this.units.filter(u=>u.hp>0);this.buildings=this.buildings.filter(b=>b.hp>0);for(const [id,e]of this.byId)if(e.hp<=0)this.byId.delete(id);this.cleanClock=0;}
   }
@@ -1846,24 +1939,35 @@ export class Game {
     this.projectiles.push({sx:b.x,sy:b.y,x:b.x,y:b.y,tx:target.x,ty:target.y,t:0,duration:.34,type:'arrow',sourceType:b.type,team:b.team,target:target.id,damage,splash:0});
     b.cooldown=d.rate*(watch?2:1)/(guard?1.4:1)/(1+.08*((b.defenseLevel||1)-1));
   }
+  trainingCost(b,d,unit){
+    if(unit==='dragon')return 0;
+    const extra=b.type==='keep'?(b.cityLevel||1)-1:0;
+    return Math.max(0,Math.min(d.batch+extra,Math.floor((this.teams[b.team].cap-this.teams[b.team].count)/(UNIT_DEFS[unit].supply||1))));
+  }
   trainCompany(b,d){
-    if(!this.spawnBatch(b,d.unit,d.batch))return;
-    b.spawnTimer=0;
-    // Larger garrisons muster from this castle, respecting supply and rally.
-    if(b.type!=='keep'||!(b.cityLevel>=2))return;
-    this.spawnBatch(b,'archer',b.cityLevel>=3?2:1);
-    if(b.cityLevel>=4)this.spawnBatch(b,this.houseContent(b.team).unit,b.cityLevel===5?2:1);
+    const s=this.teams[b.team],unit=this.productionUnit(b);
+    if(this.trainingCost(b,d,unit)>s.manpower)return;
+    let joined=this.spawnBatch(b,unit,d.batch);
+    if(!joined)return;
+    b.spawnTimer=0;b.readySince=null;
+    if(b.type==='keep'&&b.cityLevel>=2){
+      joined+=this.spawnBatch(b,s.sigil==='bone'?'freefolk_archer':'archer',b.cityLevel>=3?2:1);
+      if(b.cityLevel>=4)joined+=this.spawnBatch(b,this.houseContent(b.team).unit,b.cityLevel===5?2:1);
+    }
+    if(unit!=='dragon')s.manpower-=joined;
   }
   updateBuildings(dt){
     // Resolve hatching before other ready Targaryen companies. If exactly 50
     // supply opens, building creation order cannot starve a ready Dragonspire.
     let waitingCompanies;
     for(const b of this.buildings){if(b.hp<=0)continue;const d=BUILD_DEFS[b.type],s=this.teams[b.team];b.hit=Math.max(0,b.hit-dt);b.cooldown-=dt;if(b.musterCooldown>0)b.musterCooldown=Math.max(0,b.musterCooldown-dt);
-      if(d.unit&&houseCanRecruit(d.unit,s.sigil)&&!(d.unit==='dragon'&&this.byId.get(s.dragonId)?.hp>0)){
-        b.spawnTimer=Math.min(d.interval,(b.spawnTimer||0)+dt*this.trainingRate(b)*(b.rationedUntil>this.time?.42:1));
-        if(b.spawnTimer>=d.interval-1e-7&&s.cap-s.count>=(UNIT_DEFS[d.unit].supply||1)&&!(b.musterCooldown>0)){
-          if(s.sigil==='dragon'&&d.unit!=='dragon'){
-            (waitingCompanies??=[]).push(b);
+      const unit=this.productionUnit(b);
+      if(unit&&houseCanRecruit(unit,s.sigil)&&!(unit==='dragon'&&this.byId.get(s.dragonId)?.hp>0)){
+        if(b.spawnTimer<d.interval||b.spawnTimer==null)b.spawnTimer=Math.min(d.interval,(b.spawnTimer||0)+dt*this.trainingRate(b)*(b.rationedUntil>this.time?.42:1));
+        if(b.spawnTimer>=d.interval-1e-7&&s.cap-s.count>=(UNIT_DEFS[unit].supply||1)&&!(b.musterCooldown>0)){
+          if(unit!=='dragon'){
+            b.readySince??=this.time;
+            if(s.manpower>=1)(waitingCompanies??=[]).push(b);
           }else this.trainCompany(b,d);
         }
       }
@@ -1875,8 +1979,18 @@ export class Game {
       }
       if(b.type==='keep'&&b.hp<b.maxHp&&this.time%1<dt&&!(b.rationedUntil>this.time))b.hp=Math.min(b.maxHp,b.hp+2);
     }
-    if(waitingCompanies)for(const b of waitingCompanies){
-      this.trainCompany(b,BUILD_DEFS[b.type]);
+    if(waitingCompanies){
+      // Serve the oldest finished company per house first. Cheap batches
+      // cannot continually take the last recruits from a larger company.
+      let waiting=0;
+      waitingCompanies.sort((a,b)=>a.readySince-b.readySince||a.id-b.id);
+      for(const b of waitingCompanies){
+        if(waiting&(1<<b.team))continue;
+        const s=this.teams[b.team],d=BUILD_DEFS[b.type],unit=this.productionUnit(b);
+        if(s.cap-s.count<(UNIT_DEFS[unit].supply||1))continue;
+        if(s.manpower<this.trainingCost(b,d,unit))waiting|=1<<b.team;
+        else this.trainCompany(b,d);
+      }
     }
   }
   buildingCollisionGrid(){
@@ -2094,11 +2208,7 @@ export class Game {
         const tightGround=tightFormationGround(this,u);
         const anchored=this.unitClass(u)==='infantry'&&order.formation!=='spread'&&this.formationSettled(u)&&!stagger;
         let pushX=0,pushY=0;
-        this.hash.visit(u.x,u.y,Math.max(ALLY_CLEARANCE,d.radius+this.hash.bodyRadiusNear(u.x,u.y)+ALLY_BODY_GAP),o=>{
-          if(o===u||o.hp<=0||o.onWall)return;
-          let dx=u.x-o.x,dy=u.y-o.y,dd=dx*dx+dy*dy;
-          const body=d.radius+UNIT_DEFS[o.type].radius,allyClearance=Math.max(ALLY_CLEARANCE,body+ALLY_BODY_GAP);
-          if(dd>=allyClearance**2)return;
+        this.hash.visitBodies(u,d.radius,ALLY_CLEARANCE,false,(o,dx,dy,dd,body,allyClearance)=>{
           const friendlyRoom=!tightGround&&this.allied(u.team,o.team)&&!sameFormation(order,o.order)&&!tightFormationGround(this,o);
           // Preserve the spacing of a held line or soldiers following the
           // same march order, including when the first ranks have arrived.
@@ -2168,11 +2278,7 @@ export class Game {
     for(const u of this.units){
       if(u.hp<=0)continue;
       const tightGround=tightFormationGround(this,u),radius=UNIT_DEFS[u.type].radius;
-      this.hash.visit(u.x,u.y,Math.max(ALLY_BODY_CLEARANCE,radius+this.hash.bodyRadiusNear(u.x,u.y)+ALLY_BODY_GAP),o=>{
-      if(o.id<=u.id||o.hp<=0||o.onWall||u.onWall)return;
-      let dx=u.x-o.x,dy=u.y-o.y,dd=dx*dx+dy*dy;
-      const body=radius+UNIT_DEFS[o.type].radius,allyBodyClearance=Math.max(ALLY_BODY_CLEARANCE,body+ALLY_BODY_GAP);
-      if(dd>=allyBodyClearance**2)return;
+      this.hash.visitBodies(u,radius,ALLY_BODY_CLEARANCE,true,(o,dx,dy,dd,body,allyBodyClearance)=>{
       const friendlyRoom=!tightGround&&this.allied(u.team,o.team)&&!sameFormation(u.order,o.order)&&!tightFormationGround(this,o);
       const min=friendlyRoom?(keepingAssignedSpacing(u,o)?body+.055:allyBodyClearance):body*.92;
       if(dd>=min*min)return;
@@ -2244,6 +2350,7 @@ export class Game {
     }
     // The first castle is included in starting capacity. City bonuses stack per keep.
     for(const s of this.teams){s.cap=280+Math.max(0,s.keeps-1)*60+s.citySupply;s.income=this.incomeFor(s.id);}
+    recountManpower(this);
   }
   checkVictory(){
     if(this.winner!==null)return;
@@ -2321,23 +2428,245 @@ export class Game {
     const keeps=this.buildings.filter(b=>b.hp>0&&b.team===s.id&&b.type==='keep'&&ds(b,s.home)>64),budget=Math.max(0,Math.floor(army.length*.16));let used=0;
     for(const keep of keeps){
       const count=Math.min(6+2*((keep.cityLevel||1)-1),budget-used);if(count<3)break;
-      const guards=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.55&&!['assault','raid','objective','team','scout','frontier','pressure','retreat'].includes(this.aiTaskOf(u))).sort((a,b)=>ds(a,keep)-ds(b,keep)).slice(0,count);
+      const guards=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.55&&!['assault','raid','objective','team','scout','frontier','pressure','forage','retreat'].includes(this.aiTaskOf(u))).sort((a,b)=>ds(a,keep)-ds(b,keep)).slice(0,count);
       for(const u of guards){committed.add(u.id);if(u.order?.aiCastle!==keep.id||ds(u.order,keep)>25)this.aiIssue([u],keep,'move','castleGuard',{aiCastle:keep.id});}used+=guards.length;
     }
   }
   aiPressureFront(s,plan,army,committed,garrison,emergency=false){
     const existing=plan.secondary;
     if(!existing&&(emergency||this.aiRules.fronts<2||plan.phase!=='advance'||army.length<90||this.time<(plan.pressureAt||0)||this.time<(plan.rebuildUntil||0)))return;
-    const known=this.knownBuildings(s.id),enemies=this.knownUnits(s.id).filter(u=>this.hostile(s.id,u.team));
+    const known=this.config.fogOfWar?new Map(this.knownBuildings(s.id).map(b=>[b.id,b])):this.byId;
     if(existing){
-      const force=existing.cohort.map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='pressure'),target=known.find(b=>b.id===existing.targetId),near=force[0]&&enemies.filter(u=>ds(u,force[0])<81).length;
-      if(emergency||this.time<(plan.rebuildUntil||0)||!target||target.hp<=0||!this.hostile(s.id,target.team)||force.length<existing.initial*.55||near>force.length*1.5||this.time>existing.until){this.aiIssue(force,s.home,'move','muster');plan.secondary=null;plan.pressureAt=this.time+plan.rest;}
+      const force=existing.cohort.map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='pressure'),target=known.get(existing.targetId);
+      let near=0;
+      if(force.length)this.hash.visit(force[0].x,force[0].y,9,u=>{
+        if(u.hp>0&&this.hostile(s.id,u.team)&&ds(u,force[0])<81&&this.isVisibleTo(s.id,u))near++;
+      },s.id);
+      const depleted=force.length<existing.initial*.55||this.time<(plan.rebuildUntil||0);
+      if(emergency||!target||target.hp<=0||!this.hostile(s.id,target.team)||near>force.length*1.5||
+         this.time>existing.until||depleted&&!this.aiFieldAdvantage(s,force,target)){
+        this.aiIssue(force,s.home,'move','muster');plan.secondary=null;plan.pressureAt=this.time+plan.rest;
+      }
       for(const u of force)committed.add(u.id);
     }
     if(plan.secondary||emergency||this.aiRules.fronts<2||plan.phase!=='advance'||army.length<90||this.time<(plan.pressureAt||0)||this.time<(plan.rebuildUntil||0))return;
-    const report=this.aiCampaignAssessment(s,plan),options=report.rivals.flatMap(r=>r.targets||[]).filter(t=>t.target.id!==plan.targetId&&t.feasible&&t.invasionOpportunity>=55&&t.target.type!=='keep'&&t.confidence>=.6).sort((a,b)=>b.invasionOpportunity-a.invasionOpportunity||a.target.id-b.target.id),choice=options[0];if(!choice)return;
-    const force=army.filter(u=>!committed.has(u.id)&&!garrison.includes(u)&&u.hp>=u.maxHp*.8&&['cavalry','infantry','archer'].includes(this.unitClass(u))&&ds(u,s.home)<225).sort((a,b)=>(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||a.id-b.id).slice(0,Math.min(18,Math.floor(army.length*.14)));
-    if(force.length<12||force.reduce((n,u)=>n+observedStrength(this,u),0)<choice.expectedResistance*.9)return;this.aiIssue(force,choice.target,'attack','pressure',{aiTarget:choice.target.id});for(const u of force)committed.add(u.id);plan.secondary={targetId:choice.target.id,cohort:force.map(u=>u.id),initial:force.length,until:this.time+Math.min(100,30+choice.route.cost*2)};plan.pressureAt=this.time+35;
+    // A second front should disrupt enemy reinforcements, not blindly send
+    // riders at the first production building a full army could defeat.
+    plan.pressureAt=this.time+this.aiRules.review;
+    const force=army.filter(u=>!committed.has(u.id)&&!garrison.includes(u)&&this.aiTaskOf(u)!=='forage'&&u.hp>=u.maxHp*.8&&['cavalry','infantry','archer'].includes(this.unitClass(u))&&ds(u,s.home)<225).sort((a,b)=>(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||a.id-b.id).slice(0,Math.min(18,Math.floor(army.length*.14)));
+    if(force.length<12)return;
+    const power=force.reduce((n,u)=>n+observedStrength(this,u),0);
+    let choice=null,best=-Infinity;
+    for(const rival of this.aiCampaignAssessment(s,plan).rivals)for(const t of rival.targets){
+      const b=known.get(t.target.id);
+      if(!b||b.hp<=0||b.id===plan.targetId||b.team!==t.team||b.type==='keep'||!t.feasible||t.invasionOpportunity<55||
+         b.remembered&&this.time-b.lastSeen>35||power<t.expectedResistance+t.reserves*.5)continue;
+      const priority=b.type==='dragonspire'||b.type==='workshop'||BUILD_DEFS[b.type]?.house;
+      const score=t.invasionOpportunity-t.costRisk*.3+(priority?12:0)+(b.team===plan.targetTeam?15:0);
+      if(score>best){choice=t;best=score;}
+    }
+    if(!choice)return;
+    this.aiIssue(force,choice.target,'attack','pressure',{aiTarget:choice.target.id});
+    for(const u of force)committed.add(u.id);
+    plan.secondary={targetId:choice.target.id,cohort:force.map(u=>u.id),initial:force.length,until:this.time+Math.min(100,30+choice.route.cost*2)};
+    plan.pressureAt=this.time+35;
+  }
+  aiIncursion(s){
+    const advanced=this.aiRules.review<=5,radius=advanced?(this.aiRules.fronts>1?16:14):11;
+    let threatenedKeep=null,threats=[],severity=0,danger=false;
+    for(const keep of this.buildings){
+      if(keep.hp<=0||keep.type!=='keep'||!this.allied(s.id,keep.team))continue;
+      let power=0,artillery=0;
+      const nearby=[];
+      this.hash.visit(keep.x,keep.y,radius,u=>{
+        if(u.hp<=0||!this.hostile(s.id,u.team)||ds(u,keep)>=radius**2||!this.isVisibleTo(s.id,u))return;
+        const gun=advanced&&this.unitClass(u)==='siege';
+        // Beyond the usual alarm radius react only to inbound formations or
+        // artillery, not a scout crossing a distant border.
+        if(ds(u,keep)>=121&&!gun&&(u.x-keep.x)*u.vx+(u.y-keep.y)*u.vy>=-2)return;
+        nearby.push(u);power+=advanced?observedStrength(this,u):1;
+        if(gun)artillery++;
+      },s.id);
+      if(nearby.length<5&&(!advanced||artillery<2&&power<6))continue;
+      if(keep.team===s.id&&ds(keep,s.home)<4)danger=true;
+      const value=(power+artillery*2)*((keep.team===s.id?1.8:1)+(1-keep.hp/keep.maxHp)*2);
+      if(value>severity){threatenedKeep=keep;threats=nearby;severity=value;}
+    }
+    return {threatenedKeep,threats,danger};
+  }
+  aiDefenseForce(army,committed,garrison,keep,threats,emergency){
+    const counter=this.aiRules.review<=5&&threats.some(u=>this.unitClass(u)==='siege');
+    const ready=army.filter(u=>u.hp>=u.maxHp*.3&&this.aiTaskOf(u)!=='retreat'&&
+      (emergency||(!committed.has(u.id)||garrison.includes(u)||u.order?.aiCastle===keep.id)&&
+       !['assault','raid','objective','team'].includes(this.aiTaskOf(u))));
+    const score=u=>ds(u,keep)-(counter&&this.unitClass(u)==='cavalry'&&!this.isRanged(u)?49:0);
+    return ready.sort((a,b)=>score(a)-score(b)).slice(0,Math.ceil(threats.length*1.7)+14);
+  }
+  aiDefendApproach(s,plan,defenders,threats,keep){
+    const focus={x:0,y:0};
+    let artillery=null;
+    for(const u of threats){
+      focus.x+=u.x/threats.length;focus.y+=u.y/threats.length;
+      if(this.unitClass(u)==='siege'&&(!artillery||ds(u,keep)<ds(artillery,keep)))artillery=u;
+    }
+    const advanced=this.aiRules.review<=5;
+    const riders=advanced&&artillery&&defenders.length>=10?
+      defenders.filter(u=>this.unitClass(u)==='cavalry'&&!this.isRanged(u))
+        .slice(0,Math.min(this.aiRules.fronts>1?8:5,Math.floor(defenders.length/3))):[];
+    // Hold the line inside tower range instead of dragging every defender
+    // out to a distant, potentially decoying, approach.
+    if(advanced&&(!artillery||riders.length>=2)&&ds(focus,keep)>36){
+      const scale=6/Math.sqrt(ds(focus,keep));
+      focus.x=keep.x+(focus.x-keep.x)*scale;focus.y=keep.y+(focus.y-keep.y)*scale;
+    }
+    if(plan.defensePoint&&ds(plan.defensePoint,focus)<=9&&plan.defenseGun===artillery?.id&&this.time<=(plan.defenseAt||0))return;
+    plan.defenseGun=artillery?.id;
+    if(riders.length>=2){
+      this.aiIssue(riders,artillery,'attack','defend',{aiDefend:keep.id,aiTarget:artillery.id});
+      defenders=defenders.filter(u=>!riders.includes(u));
+    }
+    this.aiIssue(defenders,focus,'attack','defend',{aiDefend:keep.id});
+    plan.defensePoint=focus;plan.defenseAt=this.time+(advanced?3:5);
+  }
+  aiRecallNeeded(s,plan,keep,threats,army){
+    if(!keep||keep.team!==s.id&&keep.hp>=keep.maxHp*.55)return false;
+    if(keep.hp<keep.maxHp*.55||!['advance','objective','coordinate'].includes(plan.phase))return true;
+    // A raid at home should draw the reserve, not reverse an entire invasion
+    // that's already across the map. Recall it if the reserve cannot cope.
+    let away=0,guard=0;
+    for(const u of army){
+      if(['assault','raid','objective','team'].includes(this.aiTaskOf(u))){
+        if(ds(u,keep)>18**2)away++;
+      }else if(ds(u,keep)<14**2&&u.hp>=u.maxHp*.3)guard+=observedStrength(this,u);
+    }
+    return away<3||guard<threats.reduce((n,u)=>n+observedStrength(this,u),0)*1.2;
+  }
+  aiAllianceOrder(s,plan){
+    const busy=plan.phase==='advance'||plan.phase==='objective';
+    return this.teamOrders.filter(o=>o.alliance===s.alliance&&o.expiresAt>this.time&&
+      // The launching house already has its orders. Do not call it home to
+      // assemble a second time, or let automatic requests cancel a live push.
+      (this.isHuman(o.issuer)||!busy&&o.issuer!==s.id))
+      .sort((a,b)=>Number(this.isHuman(b.issuer))-Number(this.isHuman(a.issuer))||(b.kind==='defend')-(a.kind==='defend')||b.id-a.id)[0];
+  }
+  aiFieldAdvantage(s,force,point,ruin=false){
+    // Compare survivors actually at the front with defenders in sight.
+    // A column still at home, or scattered stragglers, cannot hold a breach.
+    let near=0,power=0,resistance=0;
+    for(const u of force)if(ds(u,point)<18**2&&!u.championRegroup){
+      near++;power+=observedStrength(this,u);
+    }
+    if(near<(ruin?1:4)||near<force.length*.4)return false;
+    this.hash.visit(point.x,point.y,12,u=>{
+      if(u.hp>0&&this.hostile(s.id,u.team)&&ds(u,point)<144&&this.isVisibleTo(s.id,u))
+        resistance+=observedStrength(this,u);
+    },s.id);
+    return power>=resistance*1.15;
+  }
+  aiBreakthrough(s,plan,force,target){
+    // The battle may have been won on the road, beyond sight of the keep.
+    // Give survivors one renewed march, conditional on forward progress.
+    if(force.length<7)return false;
+    const center={x:0,y:0};
+    let veterans=0;
+    for(const u of force){
+      center.x+=u.x/force.length;center.y+=u.y/force.length;
+      if(this.time-u.lastCombat<=10)veterans++;
+    }
+    const distance=Math.sqrt(ds(center,target));
+    if(distance<18||ds(center,s.home)<18**2||!this.aiFieldAdvantage(s,force,center))return false;
+    if(plan.breakthrough?.start!==plan.startedAt){
+      if(veterans<3)return false;
+      plan.breakthrough={start:plan.startedAt,distance,at:this.time};
+      plan.timeout=Math.max(plan.timeout,this.time-plan.startedAt+35+distance*2);
+    }else if(distance<plan.breakthrough.distance-1){
+      plan.breakthrough.distance=distance;plan.breakthrough.at=this.time;
+    }
+    return this.time-plan.breakthrough.at<25;
+  }
+  aiPressOn(s,plan,force){
+    // After a raid or capture, exploit nearby openings from here, without
+    // drawing the next levy or the home guard away from their own missions.
+    if(force.length<4||this.mode.flagPriority||this.mode.objectiveGoal)return false;
+    const center=force.reduce((p,u)=>({x:p.x+u.x/force.length,y:p.y+u.y/force.length}),{x:0,y:0});
+    if(ds(center,s.home)<12**2)return false;
+    const choices=[...this.knownCastleSites(s.id).filter(c=>c.ruined),
+      ...this.knownBuildings(s.id).filter(b=>b.type==='keep'&&this.hostile(s.id,b.team))];
+    const next=choices.filter(b=>!b.remembered&&ds(center,b)<18**2)
+      .sort((a,b)=>ds(center,a)-ds(center,b)||a.id-b.id)
+      .find(b=>this.aiFieldAdvantage(s,force,b,b.ruined)&&campaignRoute(this,b,center).reachable);
+    if(!next)return false;
+    const common={cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time};
+    if(next.ruined){
+      this.aiIssue(force,next,'attack','objective');
+      Object.assign(plan,common,{phase:'objective',objectiveKind:'castle',objectiveId:next.id});
+    }else{
+      this.aiIssue(force,next,'attack','assault',{aiTarget:next.id});
+      Object.assign(plan,common,{phase:'advance',targetId:next.id,targetCastleId:next.castleId,
+        targetTeam:next.team,attackKind:'assault',stage:'strike',timeout:90});
+    }
+    return true;
+  }
+  aiFinishMission(s,plan,force,won=false){
+    if(won&&this.aiPressOn(s,plan,force))return;
+    if(won&&force.length){
+      // Secure the borders of a captured province while the bulk regroups.
+      const scouts=force.filter(u=>this.unitClass(u)==='infantry'&&!u.onWall&&!u.standardAction)
+        .slice(0,Math.min(6,Math.floor(force.length/3)));
+      if(scouts.length&&this.expand(scouts.map(u=>u.id)).ok){
+        for(const u of scouts)u.order.aiTask='frontier';
+        force=force.filter(u=>!scouts.includes(u));
+      }
+    }
+    this.aiIssue(force,s.home,'move','muster');
+    Object.assign(plan,{phase:'regroup',startedAt:this.time,nextAttackAt:this.time+plan.rest,cohort:[]});
+  }
+  aiAdvanceMission(s,plan,committed){
+    const force=plan.cohort.map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&['assault','raid'].includes(this.aiTaskOf(u)));
+    for(const u of force)committed.add(u.id);
+    // Frozen last-seen observations keep a hidden change from cancelling an invasion.
+    const target=this.knownBuildings(s.id).find(b=>b.id===plan.targetId);
+    const ruin=this.knownCastleSites(s.id).find(c=>c.id===plan.targetCastleId&&c.ruined);
+    if(ruin&&(force.length>=Math.max(7,plan.initialSize*.4)||this.aiFieldAdvantage(s,force,ruin,true))){
+      this.aiIssue(force,ruin,'attack','objective');
+      Object.assign(plan,{phase:'objective',objectiveKind:'castle',objectiveId:ruin.id,initialSize:force.length,startedAt:this.time});
+      return;
+    }
+    if(!target||target.hp<=0||!this.hostile(s.id,target.team)){
+      this.aiFinishMission(s,plan,force,plan.attackKind==='raid');return;
+    }
+    const depleted=force.length<Math.max(7,plan.initialSize*.4),expired=this.time-plan.startedAt>plan.timeout;
+    if(depleted||expired){
+      const winning=this.aiFieldAdvantage(s,force,target)||this.aiBreakthrough(s,plan,force,target);
+      // A winning company gets time to finish. Do not extend an immobile
+      // siege indefinitely if it has dealt no damage since its last chance.
+      const previous=plan.lastPush;
+      if(!winning||expired&&previous?.start===plan.startedAt&&target.hp>=previous.hp){
+        this.aiFinishMission(s,plan,force);return;
+      }
+      if(expired){plan.lastPush={start:plan.startedAt,hp:target.hp};plan.timeout+=40;}
+    }
+    if(plan.stage==='flank'&&(force.filter(u=>ds(u,plan.waypoint)<49).length>=force.length*.5||this.time-plan.stageAt>plan.flankTimeout)){
+      this.aiIssue(force,target,'attack','raid',{aiTarget:target.id});plan.stage='strike';
+    }
+    if(!this.aiReconsiderAttack(s,plan,target,force))this.aiEscortSiege(s,plan,force);
+  }
+  aiObjectiveMission(s,plan,committed){
+    const castle=plan.objectiveKind==='castle';
+    const objective=(castle?this.knownCastleSites(s.id):this.knownObjectives(s.id)).find(o=>o.id===plan.objectiveId);
+    const force=plan.cohort.map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='objective');
+    for(const u of force)committed.add(u.id);
+    if(castle&&objective&&!objective.ruined){
+      this.aiFinishMission(s,plan,force,this.allied(s.id,objective.team));return;
+    }
+    if(!objective||this.isVisibleTo(s.id,objective)&&objective.cooldownUntil>this.time&&!this.flagWorthTaking(s,objective)||
+       this.time-plan.startedAt>(castle?300:180)||
+       force.length<Math.max(7,plan.initialSize*.35)&&!(castle&&this.aiFieldAdvantage(s,force,objective,true))){
+      this.aiFinishMission(s,plan,force);return;
+    }
+    for(const u of force)if(ds(u,objective)<(objective.radius*.8)**2&&u.order?.mode!=='idle'&&u.order?.aiTask!=='spearBrace'){
+      this.idle([u.id]);u.order.aiTask='objective';
+    }
   }
   aiReconsiderAttack(s,plan,target,force){
     if(!target||!force.length||this.time<(plan.reconsiderAt||0)||this.time-plan.startedAt<12)return false;plan.reconsiderAt=this.time+5;
@@ -2347,7 +2676,7 @@ export class Game {
     const visible=this.knownUnits(s.id).filter(u=>this.hostile(s.id,u.team)),center=force.reduce((p,u)=>({x:p.x+u.x/force.length,y:p.y+u.y/force.length}),{x:0,y:0}),close=visible.filter(u=>ds(u,center)<100),guards=visible.filter(u=>this.allied(u.team,target.team)&&ds(u,target)<100);
     const siege=force.filter(u=>this.unitClass(u)==='siege'),health=force.reduce((n,u)=>n+u.hp/u.maxHp,0)/force.length;
     const trapped=plan.style==='raider'&&close.length>force.length*1.45,unsupported=plan.style==='siege'&&siege.length===0&&guards.length>force.length*.9,untenable=health<.5&&guards.length>force.length;
-    if(!(trapped||unsupported||untenable))return false;
+    if(!(trapped||unsupported||untenable)||!trapped&&this.aiFieldAdvantage(s,force,target))return false;
     this.aiIssue(force,s.home,'move','retreat');Object.assign(plan,{phase:'regroup',cohort:[],startedAt:this.time,nextAttackAt:this.time+plan.rest,role:'rebuild',roleReason:'observed attack became untenable',roleUntil:this.time+this.aiRules.recovery,rebuildUntil:this.time+this.aiRules.recovery});return true;
   }
   aiAttackReady(s,plan,target,pool=null){
@@ -2375,6 +2704,76 @@ export class Game {
     for(const candidate of options)if(this.aiAttackReady(s,plan,candidate.target,pool)){plan.targetRoute={distance:candidate.route.distance,cost:candidate.route.cost,crossings:candidate.route.crossings};return candidate.target;}
     return null;
   }
+  aiStrikePlan(s,plan,pool){
+    const rules=this.aiRules,normal=Math.max(plan.min,rules.minArmy*.55);
+    if(plan.phase!=='muster'||this.time<plan.nextAttackAt||this.time<(plan.rebuildUntil||0))return null;
+    if(rules.review>5)return pool.length>=normal?{}:null;
+    const warlord=rules.fronts>1,urgent=this.mode.flagPriority||this.mode.objectiveGoal;
+    if(pool.length<Math.ceil(normal*(warlord?.62:.78)))return null;
+
+    // Reuse the strategic survey. One pass over its observations replaces
+    // a second map scan, route searches and repeated per-target army scans.
+    const report=this.aiCampaignAssessment(s,plan);
+    const power=pool.reduce((n,u)=>n+observedStrength(this,u),0);
+    const guns=pool.some(u=>this.unitClass(u)==='siege');
+    const visible=this.config.fogOfWar?new Map(this.knownBuildings(s.id).map(b=>[b.id,b])):this.byId;
+    let best=-Infinity,choice=null;
+    for(const rival of report.rivals)for(const entry of rival.targets){
+      const b=visible.get(entry.target.id);
+      if(!entry.feasible||!b||b.hp<=0||b.team!==rival.team||!this.hostile(s.id,b.team))continue;
+      if(b.remembered&&this.time-b.lastSeen>45){
+        if(!plan.uncertainTarget)plan.uncertainTarget={x:b.x,y:b.y,id:b.id};
+        continue;
+      }
+      const keep=b.type==='keep',health=b.hp/b.maxHp;
+      // Distinguish a genuinely thin front from a garrison waiting just
+      // outside the walls. The strongest commanders plan for faster relief.
+      const relief=entry.reserves*(warlord?.65:.4);
+      const need=entry.expectedResistance+relief;
+      if(power<need*(warlord?1.08:1)||keep&&entry.towers&&plan.style==='siege'&&!guns)continue;
+      const exposed=!b.remembered&&entry.guards+relief<power*.25&&power>=need*1.35;
+      const retaliate=plan.counterattackTeam===b.team&&this.time-s.lastThreat<30;
+      const cutOff=!keep&&(b.type==='workshop'||b.type==='dragonspire'||BUILD_DEFS[b.type]?.house);
+      const finish=keep&&rival.knownKeeps===1;
+      const exploit=!!(!urgent&&exposed&&(health<.65||retaliate||
+        entry.route.cost<(warlord?65:48)&&(keep||cutOff||plan.style==='raider')));
+      if(pool.length<normal&&!exploit)continue;
+      const score=entry.invasionOpportunity-entry.costRisk*.42-need/Math.max(1,power)*25+
+        (exposed?12:0)+(1-health)*18+(retaliate?16:0)+
+        (plan.role==='counterweight'&&plan.intentTeam===b.team?20:0)+
+        (keep?(finish?27:18)+(guns&&entry.towers?5:0):(cutOff?10:0)+(plan.style==='raider'?20:0));
+      if(score>best){best=score;choice={advanced:true,target:b,need,exploit,route:entry.route};}
+    }
+    if(!choice){
+      plan.preparationReason='Assemble enough healthy troops to overcome the garrison and nearby reserves.';
+      return pool.length>=normal?{advanced:true}:null;
+    }
+    plan.preparationReason=null;
+    return choice;
+  }
+  aiStrikeCompany(s,plan,pool,target,strike){
+    if(!strike.advanced)return [...pool].sort((a,b)=>plan.style==='raider'?(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||ds(a,s.home)-ds(b,s.home):ds(a,s.home)-ds(b,s.home)).slice(0,this.aiWaveSize(s,plan,pool,target));
+    const {distance,cost,crossings}=strike.route;
+    plan.targetRoute={distance,cost,crossings};
+    const raid=target.type!=='keep',warlord=this.aiRules.fronts>1;
+    const size=Math.min(pool.length,Math.max(raid?14:plan.min,Math.ceil(pool.length*(raid?.45:plan.fraction))));
+    // Select a mixed column from the uncommitted pool. Reserve room for a
+    // siege train on a keep attack and prefer mobile raiders on supply runs.
+    const first=[],second=[],rest=[];
+    for(const u of pool){
+      const kind=this.unitClass(u);
+      if(kind===(raid?'cavalry':'siege')&&first.length<Math.ceil(size*(raid?.6:.15)))first.push(u);
+      else if(kind==='infantry'&&second.length<Math.ceil(size*.4))second.push(u);
+      else rest.push(u);
+    }
+    let power=0;
+    const force=[];
+    for(const u of [...first,...second,...rest]){
+      force.push(u);power+=observedStrength(this,u);
+      if(force.length>=size&&power>=strike.need*(warlord?1.32:1.16))break;
+    }
+    return force;
+  }
   aiWaveSize(s,plan,pool,target){
     const entry=this.aiCampaignAssessment(s,plan).rivals.flatMap(r=>r.targets).find(t=>t.target.id===target.id),average=pool.reduce((n,u)=>n+observedStrength(this,u),0)/Math.max(1,pool.length),prepared=entry?Math.ceil(entry.expectedResistance*.95/Math.max(.5,average)):0;
     return Math.min(pool.length,Math.max(plan.min,Math.floor(pool.length*plan.fraction),prepared));
@@ -2389,7 +2788,7 @@ export class Game {
     for(const objective of this.objectives){
       if(!this.isVisibleTo(s.id,objective)||objective.controller!==s.alliance&&objective.ownerAlliance!==s.alliance)continue;
       const enemies=visible.filter(u=>ds(u,objective)<121);if(enemies.length<(objective.ownerAlliance===s.alliance?1:5))continue;
-      const defenders=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.5&&ds(u,objective)<900&&!['assault','raid','team','retreat','pressure'].includes(this.aiTaskOf(u))).sort((a,b)=>ds(a,objective)-ds(b,objective)).slice(0,Math.min(22,Math.ceil(enemies.length*1.5)+6));
+      const defenders=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.5&&ds(u,objective)<900&&!['assault','raid','team','retreat','pressure','forage'].includes(this.aiTaskOf(u))).sort((a,b)=>ds(a,objective)-ds(b,objective)).slice(0,Math.min(22,Math.ceil(enemies.length*1.5)+6));
       for(const u of defenders){committed.add(u.id);if(u.order?.aiObjectiveDefend!==objective.id)this.aiIssue([u],objective,'attack','objectiveDefense',{aiObjectiveDefend:objective.id});}
     }
   }
@@ -2472,7 +2871,7 @@ export class Game {
     if(danger)return;
     const desired=(plan.style==='defensive'?2:plan.style==='raider'?4:3)+(this.aiRules.fronts>1?1:0);
     if(scouts.length<desired&&this.time>=(plan.scoutAt||0)){
-      const candidates=army.filter(u=>!committed.has(u.id)&&u.hp>u.maxHp*.65&&['cavalry','infantry'].includes(this.unitClass(u))&&!['assault','raid','objective','team','pressure','retreat'].includes(this.aiTaskOf(u))).sort((a,b)=>(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||a.id-b.id).slice(0,desired-scouts.length);
+      const candidates=army.filter(u=>!committed.has(u.id)&&u.hp>u.maxHp*.65&&['cavalry','infantry'].includes(this.unitClass(u))&&!['assault','raid','objective','team','pressure','forage','retreat'].includes(this.aiTaskOf(u))).sort((a,b)=>(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||a.id-b.id).slice(0,desired-scouts.length);
       for(const u of candidates){
         if(plan.style==='defensive'&&!this.mode.kingSurvival&&this.patrol&&this.unitClass(u)==='cavalry'&&!(plan.uncertainTarget&&scouts.length===0)){const result=this.patrol([u.id],s.id);if(result?.ok&&u.order)u.order.aiTask='scout';else continue;}
         else{const point=this.aiFogScoutGoal(s,plan,u,scouts.length);if(!point)continue;this.aiIssue([u],point,'move','scout');}
@@ -2558,7 +2957,17 @@ export class Game {
     const profiles={mass:[.57,.27,.11,.05],raider:[.32,.23,.4,.05],siege:[.4,.3,.12,.18],defensive:[.5,.35,.1,.05],objective:[.4,.39,.16,.05]};
     const ratios=Object.fromEntries(kinds.map((k,i)=>[k,(profiles[plan.style]||profiles.mass)[i]])),counts=Object.fromEntries(kinds.map(k=>[k,0])),throughput={...counts},sites={};
     for(const u of army){const kind=this.unitClass(u);if(kind in counts)counts[kind]+=weights[kind];}
-    for(const b of owned){sites[b.type]=(sites[b.type]||0)+1;const d=BUILD_DEFS[b.type],kind=this.unitClass(d.unit);if(d.unit&&kind in throughput)throughput[kind]+=d.batch/d.interval*this.trainingRate(b)*weights[kind];}
+    // Compare like units: cavalry and artillery carry strategic weights,
+    // but the recruit pool pays for actual bodies, including city bonuses.
+    let manpowerDemand=0;
+    for(const b of owned){
+      sites[b.type]=(sites[b.type]||0)+1;
+      const d=BUILD_DEFS[b.type],unit=this.productionUnit(b);
+      if(!unit||!houseCanRecruit(unit,s.sigil))continue;
+      const kind=this.unitClass(unit),cycles=this.trainingRate(b)/d.interval;
+      if(kind in throughput)throughput[kind]+=d.batch*cycles*weights[kind];
+      if(unit!=='dragon')manpowerDemand+=(d.batch+(b.type==='keep'?(b.cityLevel||1)-1:0))*cycles;
+    }
     // Coarse scout coverage remembers what our troops and outposts could actually observe.
     const sight=new Set();for(const p of [...army,...owned]){const x=Math.floor(p.x/8),y=Math.floor(p.y/8);for(let yy=-1;yy<=1;yy++)for(let xx=-1;xx<=1;xx++)sight.add(`${x+xx},${y+yy}`);}
     const mix={...Object.fromEntries(kinds.map(k=>[k,0]))};let observed=0,forts=0;
@@ -2574,9 +2983,18 @@ export class Game {
     }
     if(intel.forts>=2){ratios.siege+=.09;ratios.infantry-=.05;ratios.archer-=.04;if(!counter)counter='forts';}
     const sum=kinds.reduce((n,k)=>n+Math.max(.03,ratios[k]),0);for(const k of kinds)ratios[k]=Math.max(.03,ratios[k])/sum;
+    if(s.sigil==='bone'){
+      // Giants cover the breach role. Hunters cover what other houses spend on horsemen.
+      ratios.infantry+=ratios.siege;
+      ratios.archer+=ratios.cavalry;
+      ratios.cavalry=ratios.siege=0;
+    }
     const previousIds=plan.productionArmyIds||[],elapsed=Math.max(1,this.time-(plan.productionSampleAt??this.time-8)),lost=previousIds.filter(id=>!this.byId.get(id)||this.byId.get(id).hp<=0).length;
     plan.productionLossRate=(plan.productionLossRate||0)*.65+lost/elapsed*.35;plan.productionSampleAt=this.time;plan.productionArmyIds=army.map(u=>u.id);
-    const spare=Math.max(0,s.cap-s.count),income=Math.max(0,s.income||this.incomeFor(s.id)),desired=Math.min(s.cap/24,.65+Math.sqrt(Math.max(0,s.tiles))/28+income*.12+plan.productionLossRate*1.5),current=kinds.reduce((n,k)=>n+throughput[k],0);
+    // Farm speed changes the entire network. Scale the desired rate too so
+    // a slower start doesn't turn every missing counter into more infantry.
+    const spare=Math.max(0,s.cap-s.count),income=Math.max(0,s.income||this.incomeFor(s.id)),desired=trainingFactor(s)*Math.min(s.cap/24,.65+Math.sqrt(Math.max(0,s.tiles))/28+income*.12+plan.productionLossRate*1.5),current=kinds.reduce((n,k)=>n+throughput[k],0);
+    const shortOnRecruits=s.manpower<8&&manpowerDemand>=s.manpowerRate;
     const total=owned.filter(b=>b.type!=='keep'&&BUILD_DEFS[b.type].unit).length,slots=this.buildingStatus(s.id),value=kinds.reduce((n,k)=>n+counts[k],0),forceValue=value+spare*.8;
     const target=Math.max(total,Math.min(slots.cap-1,total+Math.ceil(Math.max(0,desired-current)/Math.max(.1,current/Math.max(1,total+1))))),previous=plan.production,options=[];
     const reasonFor=(type,kind,rebuild)=>rebuild?`Rebuild lost ${BUILD_DEFS[type].label.toLowerCase()} training.`:counter==='archers'&&kind==='cavalry'?'Scouted archers call for more cavalry training.':counter==='cavalry'&&kind==='infantry'?'Enemy cavalry calls for a stronger infantry screen.':counter==='infantry'&&kind==='archer'?'Scouted infantry calls for more ranged volleys.':counter==='artillery'&&kind==='cavalry'?'Train riders to hunt enemy artillery.':counter==='forts'&&kind==='siege'?'Scouted enemy forts require more siege support.':(type===content?.building||BUILD_DEFS[type].regimentBuilding||BUILD_DEFS[type].conquestBuilding)&&!sites[type]?`Unlock ${UNIT_DEFS[BUILD_DEFS[type].unit].label.toLowerCase()} and strengthen the ${kind} force.`:plan.productionLossRate>.25?'Expand training to replace battlefield losses.':`Add ${kind} training for the ${plan.label.toLowerCase()}.`;
@@ -2585,6 +3003,12 @@ export class Game {
       // Establish ordinary artillery before saving for a unique, two-minute hatch.
       // A rich opening can afford the spire outright; one spire serves the whole army.
       if(type==='dragonspire'&&(sites[type]||!sites.workshop&&!sites.dragonfire_foundry&&s.gold<BUILD_DEFS[type].cost+reserveAfterPurchase))continue;
+      if(type==='giant_camp'&&(sites[type]||0)>=Math.max(1,s.keeps||1))continue;
+      // Both camps and ranges feed the same hunter line. Fund another only
+      // when there are recruits to sustain it, keeping gold for spear levies.
+      if(s.sigil==='bone'&&(type==='warband_camp'||type==='range')&&sites[type]){
+        if(manpowerDemand>=s.manpowerRate||sites[type]>(sites[type==='warband_camp'?'range':'warband_camp']||0))continue;
+      }
       const d=BUILD_DEFS[type],kind=this.unitClass(d.unit),gap=desired*ratios[kind]-throughput[kind],rebuild=(plan.productionKnown?.[type]||0)>0&&!sites[type];
       if(gap<=desired*.025&&!rebuild)continue;
       const rate=d.batch/d.interval*weights[kind]*(d.trainingFactor||1),deficit=Math.max(0,forceValue*ratios[kind]-counts[kind])/Math.max(12,forceValue*ratios[kind]);
@@ -2598,13 +3022,17 @@ export class Game {
       if(watch&&(sites.tower||0)<desiredWatch){const existing=options.find(o=>o.type==='tower'),score=(plan.style==='defensive'?2:1.05)+Math.min(1,watch.gain/35);if(existing){existing.score=Math.max(existing.score,score);existing.reason='Extend the watchtower sight network into unobserved territory.';}else options.push({type:'tower',label:BUILD_DEFS.tower.label,cost:BUILD_DEFS.tower.cost,score,reason:'Extend the watchtower sight network into unobserved territory.',kind:'defense'});}
     }
     options.sort((a,b)=>b.score-a.score||a.cost-b.cost||a.type.localeCompare(b.type));
-    let chosen=options[0];
+    // Towers and a dragon hatch do not consume manpower. Keep those available
+    // even when existing training queues are enough to use every new recruit.
+    const affordable=o=>!shortOnRecruits||o.kind==='defense'||o.type==='dragonspire';
+    let chosen=options.find(affordable);
     const retained=options.find(o=>o.type===previous?.type),changedCounter=previous?.counter!==counter&&intel.observed>=6;
-    if(retained&&['saving','blocked'].includes(previous.status)&&!changedCounter&&!chosen.rebuild&&chosen.score<retained.score*1.5+.2)chosen=retained;
+    if(retained&&affordable(retained)&&['saving','blocked'].includes(previous.status)&&!changedCounter&&!chosen.rebuild&&chosen.score<retained.score*1.5+.2)chosen=retained;
     plan.productionKnown={...plan.productionKnown};for(const [type,count] of Object.entries(sites))plan.productionKnown[type]=Math.max(plan.productionKnown[type]||0,count);
     const state={type:chosen?.type||null,label:chosen?.label||'Balanced training',reason:chosen?.reason||'Existing training covers the current army plan.',status:'enough',target:chosen?Math.max(target,total+Number(chosen.type!=='tower')):target,total,cost:chosen?.cost||0,reserved:0,throughput:current,desiredThroughput:desired,ratios,counts,spare,counter,options:options.map(({type,label,cost,reason,score})=>({type,label,cost,reason,score}))};
     if(threatened){state.status='threat';state.reason='Capital under attack: spend on immediate defenders.';}
     else if(spare<Math.max(16,s.cap*.1)&&!(this.config.fogOfWar&&chosen?.type==='tower')){state.status='supply';state.reason='Army supply is nearly full; resume construction after losses or capturing another castle.';}
+    else if(shortOnRecruits&&!chosen){state.status='manpower';state.target=total;state.reason='Secure farms to supply the existing training queues.';}
     else if(chosen&&slots.count>=slots.cap){state.status='blocked';state.reason='All land-based structure slots are occupied; capture more land.';}
     else if(chosen){state.status='saving';state.reserved=chosen.cost+reserveAfterPurchase;state.decidedAt=previous?.type===chosen.type?previous.decidedAt:this.time;}
     plan.production=state;return state;
@@ -2634,7 +3062,7 @@ export class Game {
     }
     const factoryReserve=production.reserved,hall=this.townHallDetails?.(s.id),canUpgradeHall=!threatened&&army.length>48&&hall&&hall.level<(hall.max||3)&&this.time>(plan.style==='defensive'?45:85);
     let reserve=factoryReserve,upgradedHall=false;
-    if(canUpgradeHall&&['enough','supply','blocked'].includes(production.status))reserve=Math.max(reserve,hall.cost+180);
+    if(canUpgradeHall&&['enough','supply','blocked','manpower'].includes(production.status))reserve=Math.max(reserve,hall.cost+180);
     // Useful production has first claim on savings. Capital upgrades use surplus, never a permanent lock.
     if(canUpgradeHall&&s.gold>=hall.cost+factoryReserve+180){upgradedHall=this.upgradeTownHall(s.id).ok;if(upgradedHall)reserve=factoryReserve;}
     plan.economyReserve=reserve;
@@ -2649,71 +3077,59 @@ export class Game {
       const key=preferred.sort((a,b)=>s.upgrades[a]-s.upgrades[b]).find(k=>{const next=this.upgradeDetails(k,s.id);return next.level<next.max&&s.gold-next.cost>=reserve+180;});if(key)this.upgrade(key,s.id);
     }
     if(s.count>=s.cap-8)return;
-    const candidates=['infantry','archer','cavalry','siege'].filter(type=>houseCanRecruit(type,s.sigil)),weights={infantry:1,archer:1.05,cavalry:1.35,siege:3.2},total=candidates.reduce((n,k)=>n+(counts[k]||0)*weights[k],0);
+    const candidates=s.sigil==='bone'?['infantry','archer']:['infantry','archer','cavalry','siege'].filter(type=>houseCanRecruit(type,s.sigil)),weights={infantry:1,archer:1.05,cavalry:1.35,siege:3.2},total=candidates.reduce((n,k)=>n+(counts[k]||0)*weights[k],0);
     let type=candidates.sort((a,b)=>(production.ratios[b]*(total+18)-(counts[b]||0)*weights[b])/weights[b]-(production.ratios[a]*(total+18)-(counts[a]||0)*weights[a])/weights[a])[0];
     const regiment=regimentsForHouse(s.sigil).filter(type=>this.recruitDetails(type,s.id)?.unlocked).sort((a,b)=>army.filter(u=>u.type===a).length-army.filter(u=>u.type===b).length)[0],regimentDetails=regiment?this.recruitDetails(regiment,s.id):null;
     if(regimentDetails?.unlocked&&!regimentDetails.remaining&&!regimentDetails.blocked&&regimentDetails.supplyRequired<=s.cap-s.count&&this.unitClass(regiment)===type&&army.filter(u=>u.type===regiment).length+regimentDetails.batch<=Math.max(regimentDetails.batch,army.length*.12)&&s.gold>=regimentDetails.cost+reserve)type=regiment;
     else if(content){const special=this.recruitDetails(content.unit,s.id);if(special.unlocked&&this.unitClass(content.unit)===type&&army.filter(u=>u.type===content.unit).length<army.length*.22&&s.gold>=special.cost+reserve)type=content.unit;}
+    if(s.sigil==='bone'){
+      if(type==='infantry')type='freefolk_spear';
+      if(type==='archer')type='freefolk_archer';
+    }
     const purchase=this.recruitDetails(type,s.id);if(s.gold>=purchase.cost+reserve)this.recruit(type,s.id);
   }
   aiFog(s){
     if(!s.alive)return;const plan=this.aiPlanFor(s),home=s.home;s.rally={...home};
-    let army=this.group(s.id),visibleEnemies=this.knownUnits(s.id).filter(u=>u.hp>0&&this.hostile(s.id,u.team)),danger=visibleEnemies.filter(u=>ds(u,home)<121).length>4;
+    const {threatenedKeep,threats,danger}=this.aiIncursion(s);
+    let army=this.group(s.id);
     this.aiEconomy(s,plan,army,danger);army=this.group(s.id);this.aiHousePower(s,army);if(!army.length)return;
     const committed=new Set(army.filter(u=>u.championRegroup||u.order?.siegeKeep||u.order?.defendId).map(u=>u.id));
     const wounded=army.filter(u=>u.hp<u.maxHp*(u.type==='dragon'?.4:.25)&&this.aiTaskOf(u)!=='retreat');this.aiIssue(wounded,home,'move','retreat');
     for(const u of army){if(this.aiTaskOf(u)==='retreat'&&u.hp<u.maxHp*.6)committed.add(u.id);else if(this.aiTaskOf(u)==='retreat')this.idle([u.id]);}
     this.aiGuardCastles(s,plan,army,committed);
-    let threatenedKeep=null,threats=[],severity=0;
-    for(const keep of this.buildings){
-      if(keep.hp<=0||keep.type!=='keep'||!this.allied(s.id,keep.team))continue;
-      const nearby=visibleEnemies.filter(u=>ds(u,keep)<121),value=nearby.length*(keep.team===s.id?1.8:1)+(1-keep.hp/keep.maxHp)*nearby.length*2;
-      if(nearby.length>4&&value>severity){threatenedKeep=keep;threats=nearby;severity=value;}
-    }
-    const emergency=!!threatenedKeep&&(threatenedKeep.team===s.id||threatenedKeep.hp<threatenedKeep.maxHp*.55);
+    const emergency=this.aiRecallNeeded(s,plan,threatenedKeep,threats,army);
     this.aiFogScouts(s,plan,army,committed,!!threatenedKeep);
-    const reserveCount=Math.max(10,Math.ceil(army.length*plan.reserve)),garrison=army.filter(u=>!committed.has(u.id)&&!['assault','raid','objective','team','frontier','scout','castleGuard','pressure'].includes(this.aiTaskOf(u))).sort((a,b)=>(this.unitClass(a)==='hero'?-25:0)+ds(a,home)-(this.unitClass(b)==='hero'?-25:0)-ds(b,home)).slice(0,reserveCount);
+    const reserveCount=Math.max(10,Math.ceil(army.length*plan.reserve)),garrison=army.filter(u=>!committed.has(u.id)&&!['assault','raid','objective','team','frontier','scout','castleGuard','pressure','forage'].includes(this.aiTaskOf(u))).sort((a,b)=>(this.unitClass(a)==='hero'?-25:0)+ds(a,home)-(this.unitClass(b)==='hero'?-25:0)-ds(b,home)).slice(0,reserveCount);
     for(const u of garrison)committed.add(u.id);
     if(threatenedKeep){
-      const defenders=army.filter(u=>u.hp>=u.maxHp*.3&&this.aiTaskOf(u)!=='retreat'&&(emergency||!committed.has(u.id)&&!['assault','raid','objective','team'].includes(this.aiTaskOf(u)))).sort((a,b)=>ds(a,threatenedKeep)-ds(b,threatenedKeep)).slice(0,Math.min(army.length,Math.ceil(threats.length*1.7)+14));
-      const focus=threats.reduce((p,u)=>({x:p.x+u.x/threats.length,y:p.y+u.y/threats.length}),{x:0,y:0});
-      if(!plan.defensePoint||ds(plan.defensePoint,focus)>9||this.time>(plan.defenseAt||0)){this.aiIssue(defenders,focus,'attack','defend',{aiDefend:threatenedKeep.id});plan.defensePoint=focus;plan.defenseAt=this.time+5;}
+      const defenders=this.aiDefenseForce(army,committed,garrison,threatenedKeep,threats,emergency);
+      this.aiDefendApproach(s,plan,defenders,threats,threatenedKeep);
       for(const u of defenders)committed.add(u.id);s.lastThreat=this.time;plan.counterattackTeam=threats[0]?.team;
       if(this.mode.teams&&this.time>=(s.defenseCallAt||0)){this.callTeamOrder('defend',threatenedKeep.x,threatenedKeep.y,s.id);s.defenseCallAt=this.time+28;}
       if(emergency){plan.role='defender';plan.roleReason='visible capital emergency';const recalled=army.filter(u=>['assault','raid','objective','team','scout'].includes(this.aiTaskOf(u))&&!defenders.includes(u));this.aiIssue(recalled,home,'move','muster');for(const u of recalled)committed.add(u.id);Object.assign(plan,{phase:'defend',cohort:[],teamCohort:[],coordinationId:null,teamLaunched:false,nextAttackAt:Math.max(plan.nextAttackAt,this.time+16)});}
     }else{
-      for(const u of army)if(this.aiTaskOf(u)==='defend')this.aiIssue([u],home,'move','muster');plan.defensePoint=null;if(plan.phase==='defend')Object.assign(plan,{phase:'regroup',cohort:[],startedAt:this.time,role:'counterweight',roleReason:'limited counterattack after defending',intentTeam:plan.counterattackTeam,nextAttackAt:Math.min(plan.nextAttackAt,this.time+10)});
+      for(const u of army)if(this.aiTaskOf(u)==='defend')this.aiIssue([u],home,'move','muster');plan.defensePoint=null;if(plan.phase==='defend')Object.assign(plan,{phase:'regroup',cohort:[],startedAt:this.time,role:'counterweight',roleReason:'limited counterattack after defending',intentTeam:plan.counterattackTeam,nextAttackAt:Math.min(plan.nextAttackAt,this.time+Math.min(10,this.aiRules.review*1.3))});
     }
-    const activeOrder=this.teamOrders.filter(o=>o.alliance===s.alliance&&o.expiresAt>this.time).sort((a,b)=>(b.kind==='defend')-(a.kind==='defend')||b.id-a.id)[0],coordinated=activeOrder&&!emergency;
+    const activeOrder=this.aiAllianceOrder(s,plan),coordinated=activeOrder&&!emergency;
     if(coordinated){
       const order=activeOrder;
       if(plan.coordinationId!==order.id){
         const force=army.filter(u=>u.hp>=u.maxHp*.4&&this.aiTaskOf(u)!=='retreat'&&!garrison.includes(u)).slice(0,Math.max(8,Math.floor(army.length*plan.fraction))),chosen=new Set(force.map(u=>u.id)),released=army.filter(u=>!chosen.has(u.id)&&['assault','raid','objective','team'].includes(this.aiTaskOf(u)));
-        this.aiIssue(released,home,'move','muster');Object.assign(plan,{cohort:[],coordinationId:order.id,teamCohort:force.map(u=>u.id),teamLaunched:false,phase:'coordinate'});this.aiIssue(force,home,'move','team',{aiOrder:order.id});
+        this.aiIssue(released,home,'move','muster');Object.assign(plan,{cohort:[],coordinationId:order.id,coordinationKind:order.kind,teamCohort:force.map(u=>u.id),teamLaunched:false,phase:'coordinate'});this.aiIssue(force,home,'move','team',{aiOrder:order.id});
       }
       const force=(plan.teamCohort||[]).map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)!=='retreat');
       if((this.time>=order.launchAt||order.kind==='defend')&&!plan.teamLaunched){this.aiIssue(force,order,'attack','team',{aiOrder:order.id});plan.teamLaunched=true;}for(const u of force)committed.add(u.id);
     }else if(plan.coordinationId!=null){
-      const force=(plan.teamCohort||[]).map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='team');this.aiIssue(force,home,'move','muster');Object.assign(plan,{coordinationId:null,teamCohort:[],phase:'regroup',startedAt:this.time,nextAttackAt:this.time+plan.rest});for(const u of force)committed.add(u.id);
-    }
-    if(!coordinated&&plan.phase==='advance'){
-      // All hostile facts come from observations or frozen last-seen records.
-      // A hidden death or move cannot cancel or redirect a committed invasion.
-      const target=this.knownBuildings(s.id).find(b=>b.id===plan.targetId),force=(plan.cohort||[]).map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&['assault','raid'].includes(this.aiTaskOf(u))),ruin=this.knownCastleSites(s.id).find(c=>c.id===plan.targetCastleId&&c.ruined);
-      if(ruin&&force.length>=Math.max(7,plan.initialSize*.4)){this.aiIssue(force,ruin,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'castle',objectiveId:ruin.id,startedAt:this.time});}
-      else if(!target||target.hp<=0||!this.hostile(s.id,target.team)||force.length<Math.max(7,plan.initialSize*.4)||this.time-plan.startedAt>plan.timeout){this.aiIssue(force,home,'move','muster');Object.assign(plan,{phase:'regroup',startedAt:this.time,nextAttackAt:this.time+plan.rest,cohort:[]});}
-      else if(plan.stage==='flank'&&(force.filter(u=>ds(u,plan.waypoint)<49).length>=force.length*.5||this.time-plan.stageAt>plan.flankTimeout)){this.aiIssue(force,target,'attack','raid',{aiTarget:target.id});plan.stage='strike';}
-      if(plan.phase==='advance'&&!this.aiReconsiderAttack(s,plan,target,force))this.aiEscortSiege(s,plan,force);
+      const force=(plan.teamCohort||[]).map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='team');
       for(const u of force)committed.add(u.id);
+      plan.coordinationId=null;plan.teamCohort=[];
+      if(plan.coordinationKind!=='assault'||!plan.teamLaunched||!this.aiPressOn(s,plan,force))this.aiFinishMission(s,plan,force);
     }
-    if(!coordinated&&plan.phase==='objective'){
-      const castle=plan.objectiveKind==='castle',objective=(castle?this.knownCastleSites(s.id):this.knownObjectives(s.id).filter(o=>this.isVisibleTo(s.id,o)||this.vision?.exploredFor(s.id)?.[Math.floor(o.y)*this.W+Math.floor(o.x)])).find(o=>o.id===plan.objectiveId),force=(plan.cohort||[]).map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='objective');
-      const observing=objective&&this.isVisibleTo(s.id,objective);
-      if(!objective||castle&&!objective.ruined||observing&&objective.cooldownUntil>this.time&&!this.flagWorthTaking(s,objective)||force.length<Math.max(7,plan.initialSize*.35)||this.time-plan.startedAt>(castle?300:180)){this.aiIssue(force,home,'move','muster');Object.assign(plan,{phase:'regroup',startedAt:this.time,nextAttackAt:this.time+plan.rest,cohort:[]});}
-      else for(const u of force)if(ds(u,objective)<(objective.radius*.8)**2&&u.order?.mode!=='idle'&&u.order?.aiTask!=='spearBrace'){this.idle([u.id]);u.order.aiTask='objective';}for(const u of force)committed.add(u.id);
-    }
+    if(!coordinated&&plan.phase==='advance')this.aiAdvanceMission(s,plan,committed);
+    if(!coordinated&&plan.phase==='objective')this.aiObjectiveMission(s,plan,committed);
     this.aiPressureFront(s,plan,army,committed,garrison,!!threatenedKeep);
     this.aiObjectiveDefense(s,plan,army,committed);
+    sendForagers(this,s,plan,army,committed,garrison,!!threatenedKeep||coordinated);
     if(plan.phase==='regroup'&&this.time>=plan.nextAttackAt)plan.phase='muster';
     const expansion=army.filter(u=>this.aiTaskOf(u)==='frontier'&&u.order?.mode==='expand');for(const u of expansion)committed.add(u.id);
     if(!coordinated&&!threatenedKeep&&this.time>=plan.frontierAt&&expansion.length<Math.floor(army.length*plan.expansion)){
@@ -2721,13 +3137,14 @@ export class Game {
       if(scouts.length){this.expand(scouts.map(u=>u.id));for(const u of scouts){u.order.aiTask='frontier';committed.add(u.id);}}
     }
     const available=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.6&&!u.target),pool=available.filter(u=>ds(u,home)<225);
-    if(!coordinated&&!threatenedKeep&&plan.phase==='muster'&&this.time>=plan.nextAttackAt&&this.time>=(plan.rebuildUntil||0)&&pool.length>=Math.max(plan.min,this.aiRules.minArmy*.55)){
-      const castle=this.aiFogCastleTarget(s),target=this.aiPreparedTarget(s,plan,this.aiFogTarget(s,plan),pool),explored=this.vision?.exploredFor(s.id),flags=this.knownObjectives(s.id).filter(o=>explored?.[Math.floor(o.y)*this.W+Math.floor(o.x)]&&(!this.isVisibleTo(s.id,o)||this.flagWorthTaking(s,o)));
+    const strike=!coordinated&&!threatenedKeep&&this.aiStrikePlan(s,plan,pool);
+    if(strike){
+      const castle=!strike.exploit&&!this.mode.flagPriority&&this.aiFogCastleTarget(s),target=strike.advanced?strike.target:this.aiPreparedTarget(s,plan,this.aiFogTarget(s,plan),pool),explored=this.vision?.exploredFor(s.id),flags=this.knownObjectives(s.id).filter(o=>explored?.[Math.floor(o.y)*this.W+Math.floor(o.x)]&&(!this.isVisibleTo(s.id,o)||this.flagWorthTaking(s,o)));
       if(castle&&!this.mode.flagPriority){const force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));this.aiIssue(force,castle,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'castle',objectiveId:castle.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});}
-      else if(flags.length&&(this.mode.flagPriority||plan.style==='objective'||plan.style==='raider'||plan.role==='objective'||this.mode.objectiveGoal||s.gold<150)){
+      else if(!strike.exploit&&flags.length&&(this.mode.flagPriority||plan.style==='objective'||plan.style==='raider'||plan.role==='objective'||this.mode.objectiveGoal||s.gold<150)){
         const flag=chooseFlag(this,s,flags,o=>campaignRoute(this,home,o).cost),force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));this.aiIssue(force,flag,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'flag',objectiveId:flag.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});
-      }else if(this.aiAttackReady(s,plan,target)){
-        const force=[...pool].sort((a,b)=>plan.style==='raider'?(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||ds(a,home)-ds(b,home):ds(a,home)-ds(b,home)).slice(0,this.aiWaveSize(s,plan,pool,target)),distance=Math.sqrt(ds(home,target));
+      }else if(target){
+        const force=this.aiStrikeCompany(s,plan,pool,target,strike),distance=Math.sqrt(ds(home,target));
         Object.assign(plan,{phase:'advance',targetId:target.id,targetCastleId:target.castleId??null,targetTeam:target.team,role:plan.role==='counterweight'?'counterweight':target.type!=='keep'?'raider':plan.style==='siege'?'siege':'invader',roleUntil:this.time+this.aiRules.commitment,attackKind:target.type!=='keep'?'raid':'assault',cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time,timeout:70+(plan.targetRoute?.cost||distance)*2.5,stage:'strike'});
         if(plan.style==='raider'||plan.attackKind==='raid'){const dx=(target.x-home.x)/(distance||1),dy=(target.y-home.y)/(distance||1),side=s.id%2?1:-1,bend=Math.min(14,distance*.2),waypoint=this.navigation.nearestPassable(this.bound({x:home.x+(target.x-home.x)*.58-dy*bend*side,y:home.y+(target.y-home.y)*.58+dx*bend*side})),route=this.navigation.route(home,waypoint,'cavalry');if(route.reachable&&this.navigation.route(waypoint,target,'cavalry').reachable){Object.assign(plan,{waypoint,stage:'flank',stageAt:this.time,flankTimeout:15+route.cost*2.2});this.aiIssue(force,waypoint,'attack','raid',{aiTarget:target.id});}else this.aiIssue(force,target,'attack','raid',{aiTarget:target.id});}
         else this.aiIssue(force,target,'attack','assault',{aiTarget:target.id});s.assault=this.time;
@@ -2744,12 +3161,13 @@ export class Game {
       const danger=threats[0],dx=king.x-danger.x,dy=king.y-danger.y,length=Math.hypot(dx,dy)||1,point=this.navigation.nearestPassable(this.bound({x:king.x+dx/length*5,y:king.y+dy/length*5}));
       if(point){this.command([king.id],point.x,point.y,'move','spread');king.order.aiTask='kingWithdraw';s.kingWithdrawAt=this.time+5;}
     }else if(king.order?.mode!=='hold'&&king.order?.mode!=='move')this.hold([king.id]);
-    const soldiers=army.filter(u=>!u.isKing),guardCount=Math.min(soldiers.length,Math.max(10,Math.ceil(soldiers.length*(threats.length?.4:.24)))),guards=soldiers.filter(u=>!['scout','retreat'].includes(this.aiTaskOf(u))).sort((a,b)=>ds(a,king)-ds(b,king)).slice(0,guardCount),guardIds=new Set(guards.map(u=>u.id));
+    const soldiers=army.filter(u=>!u.isKing),guardCount=Math.min(soldiers.length,Math.max(10,Math.ceil(soldiers.length*(threats.length?.4:.24)))),guards=soldiers.filter(u=>!['scout','retreat','forage'].includes(this.aiTaskOf(u))).sort((a,b)=>ds(a,king)-ds(b,king)).slice(0,guardCount),guardIds=new Set(guards.map(u=>u.id));
     for(const u of guards){
       if(threats.length){const target=threats[0];if(u.order?.aiTask!=='kingGuard'||u.order?.aiTarget!==target.id||ds(u.order,target)>9)this.aiIssue([u],target,'attack','kingGuard',{aiTarget:target.id});}
       else if(ds(u,king)>6**2||u.order?.aiTask!=='kingGuard'){const angle=u.id*2.399963,point=this.navigation.nearestPassable(this.bound({x:king.x+Math.cos(angle)*3,y:king.y+Math.sin(angle)*3}));if(point)this.aiIssue([u],point,'move','kingGuard');}
     }
     const committed=new Set([king.id,...guardIds]);if(this.config.fogOfWar)this.aiFogScouts(s,plan,army,committed,threats.length>3);
+    sendForagers(this,s,plan,soldiers,committed,guards,threats.length>3);
     const flags=this.knownObjectives(s.id).filter(o=>!o.consumed&&!(o.cooldownUntil>this.time)),enemyKings=known.filter(u=>u.isKing&&u.hp>0&&this.hostile(s.id,u.team)).sort((a,b)=>ds(a,king)-ds(b,king)),force=soldiers.filter(u=>!committed.has(u.id)),hunters=this.time>=90?Math.ceil(force.length*.35):0;
     for(let i=0;i<force.length;i++){
       const u=force[i],hunt=enemyKings[0]&&(i<hunters||!flags.length&&this.flagWave>0&&this.time>=this.nextFlagWaveAt-this.mode.flagInterval+12);
@@ -2774,8 +3192,9 @@ export class Game {
     const plan=this.aiPlanFor(s),home=s.home;
     // Recruits always muster at home. An invasion is a fixed company, never a recruitment route.
     s.rally={...home};
-    let army=this.group(s.id);const ownThreats=this.units.filter(u=>u.hp>0&&this.hostile(s.id,u.team)&&ds(u,home)<121);
-    this.aiEconomy(s,plan,army,ownThreats.length>4);army=this.group(s.id);this.aiHousePower(s,army);if(!army.length)return;
+    const {threatenedKeep,threats,danger}=this.aiIncursion(s);
+    let army=this.group(s.id);
+    this.aiEconomy(s,plan,army,danger);army=this.group(s.id);this.aiHousePower(s,army);if(!army.length)return;
     const committed=new Set(army.filter(u=>u.championRegroup||u.order?.siegeKeep||u.order?.defendId).map(u=>u.id));
     const wounded=army.filter(u=>u.hp<u.maxHp*(u.type==='dragon'?.4:.25)&&this.aiTaskOf(u)!=='retreat');
     this.aiIssue(wounded,home,'move','retreat');
@@ -2783,22 +3202,13 @@ export class Game {
     this.aiGuardCastles(s,plan,army,committed);
     // Keep an actual home guard. Heroes and ranged troops anchor the capital while waves deploy.
     const reserveCount=Math.max(10,Math.ceil(army.length*plan.reserve));
-    const garrison=army.filter(u=>!committed.has(u.id)&&!['assault','raid','objective','team','frontier','scout','castleGuard','pressure'].includes(this.aiTaskOf(u))).sort((a,b)=>(this.unitClass(a)==='hero'?-25:0)+ds(a,home)-(this.unitClass(b)==='hero'?-25:0)-ds(b,home)).slice(0,reserveCount);
+    const garrison=army.filter(u=>!committed.has(u.id)&&!['assault','raid','objective','team','frontier','scout','castleGuard','pressure','forage'].includes(this.aiTaskOf(u))).sort((a,b)=>(this.unitClass(a)==='hero'?-25:0)+ds(a,home)-(this.unitClass(b)==='hero'?-25:0)-ds(b,home)).slice(0,reserveCount);
     for(const u of garrison)committed.add(u.id);
-    let threatenedKeep=null,threats=[],danger=0;
-    for(const keep of this.buildings){
-      if(keep.hp<=0||keep.type!=='keep'||!this.allied(s.id,keep.team))continue;
-      const enemies=[];this.hash.visit(keep.x,keep.y,11,u=>{if(u.hp>0&&this.hostile(s.id,u.team)&&ds(u,keep)<121)enemies.push(u);});
-      const severity=enemies.length*(keep.team===s.id?1.8:1)+(1-keep.hp/keep.maxHp)*enemies.length*2;
-      if(enemies.length>4&&severity>danger){threatenedKeep=keep;threats=enemies;danger=severity;}
-    }
+    const emergencyDefense=this.aiRecallNeeded(s,plan,threatenedKeep,threats,army);
     if(threatenedKeep){
-      const emergency=threatenedKeep.team===s.id||threatenedKeep.hp<threatenedKeep.maxHp*.55;
-      const defenders=army.filter(u=>u.hp>=u.maxHp*.3&&this.aiTaskOf(u)!=='retreat'&&(emergency||!committed.has(u.id)&&!['assault','raid','objective','team'].includes(this.aiTaskOf(u)))).sort((a,b)=>ds(a,threatenedKeep)-ds(b,threatenedKeep)).slice(0,Math.min(army.length,Math.ceil(threats.length*1.7)+14));
-      const focus=threats.reduce((p,u)=>({x:p.x+u.x/threats.length,y:p.y+u.y/threats.length}),{x:0,y:0});
-      if(!plan.defensePoint||ds(plan.defensePoint,focus)>9||this.time>(plan.defenseAt||0)){
-        this.aiIssue(defenders,focus,'attack','defend',{aiDefend:threatenedKeep.id});plan.defensePoint=focus;plan.defenseAt=this.time+5;
-      }
+      const emergency=emergencyDefense;
+      const defenders=this.aiDefenseForce(army,committed,garrison,threatenedKeep,threats,emergency);
+      this.aiDefendApproach(s,plan,defenders,threats,threatenedKeep);
       for(const u of defenders)committed.add(u.id);s.lastThreat=this.time;plan.counterattackTeam=threats[0]?.team;
       if(this.mode?.teams&&this.time>=(s.defenseCallAt||0)){
         this.callTeamOrder('defend',threatenedKeep.x,threatenedKeep.y,s.id);s.defenseCallAt=this.time+28;
@@ -2812,10 +3222,9 @@ export class Game {
       }
     }else{
       for(const u of army)if(this.aiTaskOf(u)==='defend')this.aiIssue([u],home,'move','muster');
-      plan.defensePoint=null;if(plan.phase==='defend'){plan.phase='regroup';plan.cohort=[];plan.startedAt=this.time;plan.role='counterweight';plan.roleReason='limited counterattack after defending';plan.intentTeam=plan.counterattackTeam;plan.nextAttackAt=Math.min(plan.nextAttackAt,this.time+10);}
+      plan.defensePoint=null;if(plan.phase==='defend'){plan.phase='regroup';plan.cohort=[];plan.startedAt=this.time;plan.role='counterweight';plan.roleReason='limited counterattack after defending';plan.intentTeam=plan.counterattackTeam;plan.nextAttackAt=Math.min(plan.nextAttackAt,this.time+Math.min(10,this.aiRules.review*1.3));}
     }
-    const emergencyDefense=threatenedKeep&&(threatenedKeep.team===s.id||threatenedKeep.hp<threatenedKeep.maxHp*.55);
-    const activeOrder=(this.teamOrders||[]).filter(o=>o.alliance===s.alliance&&o.expiresAt>this.time).sort((a,b)=>(b.kind==='defend')-(a.kind==='defend')||b.id-a.id)[0];
+    const activeOrder=this.aiAllianceOrder(s,plan);
     if(activeOrder&&!emergencyDefense){
       const order=activeOrder,launch=this.time>=order.launchAt||order.kind==='defend';
       if(plan.coordinationId!==order.id){
@@ -2824,7 +3233,7 @@ export class Game {
         const chosen=new Set(force.map(u=>u.id)),released=army.filter(u=>!chosen.has(u.id)&&['assault','raid','objective','team'].includes(this.aiTaskOf(u)));
         this.aiIssue(released,home,'move','muster');for(const u of released)committed.add(u.id);
         plan.cohort=[];
-        plan.coordinationId=order.id;plan.teamCohort=force.map(u=>u.id);plan.teamLaunched=false;plan.phase='coordinate';
+        plan.coordinationId=order.id;plan.coordinationKind=order.kind;plan.teamCohort=force.map(u=>u.id);plan.teamLaunched=false;plan.phase='coordinate';
         this.aiIssue(force,home,'move','team',{aiOrder:order.id});
       }
       const force=(plan.teamCohort||[]).map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)!=='retreat');
@@ -2832,37 +3241,16 @@ export class Game {
       for(const u of force)committed.add(u.id);
     }else if(plan.coordinationId!==null){
       const force=(plan.teamCohort||[]).map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='team');
-      this.aiIssue(force,home,'move','muster');plan.coordinationId=null;plan.teamCohort=[];plan.phase='regroup';plan.startedAt=this.time;plan.nextAttackAt=this.time+plan.rest;
+      plan.coordinationId=null;plan.teamCohort=[];
+      if(plan.coordinationKind!=='assault'||!plan.teamLaunched||!this.aiPressOn(s,plan,force))this.aiFinishMission(s,plan,force);
       for(const u of force)committed.add(u.id);
     }
     const coordinated=activeOrder&&!emergencyDefense;
-    if(!coordinated&&plan.phase==='advance'){
-      const target=this.byId.get(plan.targetId),force=plan.cohort.map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&['assault','raid'].includes(this.aiTaskOf(u)));
-      const ruin=this.castles.find(c=>c.id===plan.targetCastleId&&c.ruined),canRestore=ruin&&force.length>=Math.max(7,plan.initialSize*.4);
-      const failed=!target||target.hp<=0||!this.hostile(s.id,target.team)||force.length<Math.max(7,plan.initialSize*.4)||this.time-plan.startedAt>plan.timeout;
-      if(canRestore){
-        this.aiIssue(force,ruin,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'castle',objectiveId:ruin.id,startedAt:this.time});
-      }else if(failed){
-        this.aiIssue(force,home,'move','muster');plan.phase='regroup';plan.startedAt=this.time;plan.nextAttackAt=this.time+plan.rest;plan.cohort=[];
-      }else if(plan.stage==='flank'){
-        const arrived=force.filter(u=>ds(u,plan.waypoint)<49).length>=force.length*.5;
-        if(arrived||this.time-plan.stageAt>plan.flankTimeout){this.aiIssue(force,target,'attack','raid',{aiTarget:target.id});plan.stage='strike';}
-      }
-      if(plan.phase==='advance'&&!this.aiReconsiderAttack(s,plan,target,force))this.aiEscortSiege(s,plan,force);
-      for(const u of force)committed.add(u.id);
-    }
-    if(!coordinated&&plan.phase==='objective'){
-      const castleMission=plan.objectiveKind==='castle',objective=(castleMission?this.castles:this.objectives||[]).find(o=>o.id===plan.objectiveId),force=plan.cohort.map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='objective');
-      if(!objective||castleMission&&!objective.ruined||objective.cooldownUntil>this.time&&!this.flagWorthTaking(s,objective)||force.length<Math.max(7,plan.initialSize*.35)||this.time-plan.startedAt>(castleMission?300:180)){
-        this.aiIssue(force,home,'move','muster');plan.phase='regroup';plan.startedAt=this.time;plan.nextAttackAt=this.time+plan.rest;plan.cohort=[];
-      }else{
-        const arrived=force.filter(u=>ds(u,objective)<(objective.radius*.8)**2);
-        for(const u of arrived)if(u.order?.mode!=='idle'&&u.order?.aiTask!=='spearBrace'){this.idle([u.id]);u.order.aiTask='objective';}
-      }
-      for(const u of force)committed.add(u.id);
-    }
+    if(!coordinated&&plan.phase==='advance')this.aiAdvanceMission(s,plan,committed);
+    if(!coordinated&&plan.phase==='objective')this.aiObjectiveMission(s,plan,committed);
     this.aiPressureFront(s,plan,army,committed,garrison,!!threatenedKeep);
     this.aiObjectiveDefense(s,plan,army,committed);
+    sendForagers(this,s,plan,army,committed,garrison,!!threatenedKeep||coordinated);
     if(plan.phase==='regroup'&&this.time>=plan.nextAttackAt)plan.phase='muster';
     // Only a small, persistent scouting company expands. The main army waits for its planned wave.
     const expansion=army.filter(u=>this.aiTaskOf(u)==='frontier'&&u.order?.mode==='expand');for(const u of expansion)committed.add(u.id);
@@ -2875,10 +3263,11 @@ export class Game {
       }
     }
     const available=army.filter(u=>!committed.has(u.id)&&u.hp>=u.maxHp*.6&&!u.target),pool=available.filter(u=>ds(u,home)<225);
-    if(!coordinated&&!threatenedKeep&&plan.phase==='muster'&&this.time>=plan.nextAttackAt&&this.time>=(plan.rebuildUntil||0)&&pool.length>=Math.max(plan.min,this.aiRules.minArmy*.55)){
-      const objectives=(this.objectives||[]).filter(o=>this.flagWorthTaking(s,o)),castle=this.aiCastleTarget(s);
+    const strike=!coordinated&&!threatenedKeep&&this.aiStrikePlan(s,plan,pool);
+    if(strike){
+      const objectives=(this.objectives||[]).filter(o=>this.flagWorthTaking(s,o)),castle=!strike.exploit&&!this.mode.flagPriority&&this.aiCastleTarget(s);
       const seekCastle=!this.mode.flagPriority&&castle&&(!this.mode?.objectiveGoal||plan.style!=='objective'||s.cap-s.count<40||this.random()<.6);
-      const seekObjective=objectives.length&&(this.mode.flagPriority||plan.style==='objective'||plan.role==='objective'||this.mode?.objectiveGoal||s.gold<150||this.random()<(plan.style==='raider'?.45:.3));
+      const seekObjective=!strike.exploit&&objectives.length&&(this.mode.flagPriority||strike.advanced&&!strike.target||plan.style==='objective'||plan.role==='objective'||this.mode?.objectiveGoal||s.gold<150||this.random()<(plan.style==='raider'?.45:.3));
       if(seekCastle){
         const force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));
         this.aiIssue(force,castle,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'castle',objectiveId:castle.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});
@@ -2888,9 +3277,9 @@ export class Game {
         const force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));
         this.aiIssue(force,objective,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'flag',objectiveId:objective.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});
       }else{
-        const target=this.aiPreparedTarget(s,plan,this.aiTarget(s,plan),pool);
+        const target=strike.advanced?strike.target:this.aiPreparedTarget(s,plan,this.aiTarget(s,plan),pool);
         if(target){
-          const force=[...pool].sort((a,b)=>plan.style==='raider'?(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||ds(a,home)-ds(b,home):ds(a,home)-ds(b,home)).slice(0,this.aiWaveSize(s,plan,pool,target));
+          const force=this.aiStrikeCompany(s,plan,pool,target,strike);
           const distance=Math.sqrt(ds(home,target));Object.assign(plan,{phase:'advance',targetId:target.id,targetCastleId:target.castleId??null,targetTeam:target.team,role:plan.role==='counterweight'?'counterweight':target.type!=='keep'?'raider':plan.style==='siege'?'siege':'invader',roleUntil:this.time+this.aiRules.commitment,attackKind:target.type!=='keep'?'raid':'assault',cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time,timeout:70+(plan.targetRoute?.cost||distance)*2.5,stage:'strike'});
           if(plan.style==='raider'||plan.attackKind==='raid'){
             const dx=(target.x-home.x)/(distance||1),dy=(target.y-home.y)/(distance||1),side=(s.id%2?1:-1),bend=Math.min(14,distance*.2);

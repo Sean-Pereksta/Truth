@@ -1,3 +1,4 @@
+import {farmFootprint} from './farms.js';
 import {isPassableTile} from './lands.js';
 
 // Forts are normal damageable world entities. Planning is pure so a guest can
@@ -224,7 +225,7 @@ function checkPlan(g,k,parts,list){
   if(existing&&p.replace!==existing.id)continue;
   if(!t||!isPassableTile(t)||['bridge','ford','pass'].includes(t.feature)||t.feature==='road'&&!FORTS[p.type].gate)p.reason='Keep terrain and crossings clear';
   else if(t.owner!==k.team)p.reason='Claim this territory first';
-  else if(g.castles.some(c=>c.ruined&&near2(c,p)<3)||g.objectives.some(o=>near2(o,p)<1.5))p.reason='Leave objectives clear';
+  else if(farmFootprint(g,p.x,p.y)||g.castles.some(c=>c.ruined&&near2(c,p)<3)||g.objectives.some(o=>near2(o,p)<1.5))p.reason='Leave objectives clear';
   else if(g.buildings.some(b=>b.hp>0&&b.id!==p.replace&&near2(p,b)<(g.buildingRadius(b)+.49)**2))p.reason='Obstructed building';
   else if(g.units.some(u=>u.hp>0&&g.hostile(k.team,u.team)&&near2(u,p)<1&&g.isVisibleTo(k.team,u)))p.reason='Enemy present';
   if(p.reason)invalid++;
@@ -681,6 +682,18 @@ function aiBuild(g,k,parts){
   build(g,k,{action:'upgrade',sectionId:section.id},true);
  }
 }
+// Combat and purchases still affect stats immediately. Architecture changes
+// only after a quiet spell, folding several upgrades into one building phase.
+export function settleAppearance(g,k){
+ const a=k.appearance??={stage:1,city:1,defense:1,at:g.time};
+ if(k.threatened||k.siegeStage||k.hit>0)k.quietAfter=g.time+18;
+ const city=k.cityLevel||1,defense=k.defenseLevel||1,stage=k.stage||1;
+ if(a.stage===stage&&a.city===city&&a.defense===defense)return;
+ k.growAfter??=g.time+7;
+ if(g.time<Math.max(k.growAfter,a.at+42,k.quietAfter||0))return;
+ k.appearance={stage,city,defense,at:g.time};
+ k.growAfter=null;
+}
 function response(g,k,parts){
  develop(g,k,parts);
  const s=g.teams[k.team];
@@ -692,6 +705,7 @@ function response(g,k,parts){
  },k.team);
  k.threatened=!!enemy;
  if(!g.isHuman(k.team)&&g.time>28+k.team*.75)aiBuild(g,k,parts);
+ settleAppearance(g,k);
  if(enemy&&parts.some(b=>done(b)&&b.type==='signal_tower'))alarm(g,k);
  const preset=k.castellan;
  if(!preset||preset==='Manual'||k.overrideUntil>g.time||k.nextDefense>g.time)return;
