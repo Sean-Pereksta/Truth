@@ -1424,7 +1424,7 @@ async function boot(){
   const critical=[
    renderer.loadHouseEmblems('assets/house-emblems.png'),
    renderer.loadTroops('assets/troops-atlas.png'),
-   renderer.loadDirectionalSheets(game),
+   renderer.loadDirectionalSheets(game,'assets/dragon/dragon-flight.webp'),
    renderer.loadDragonArt('assets/dragon/dragonspire.webp','assets/dragon/dragon-icon.webp','assets/dragon/fire-breath.webp'),
    renderer.loadStructures('assets/structures-atlas.png'),
    renderer.loadCityArt('assets/world/cities.webp'),

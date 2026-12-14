@@ -174,7 +174,9 @@ function prepareFlightArt(frames){
 
 export class Renderer{
   constructor(canvas){this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});this.sprites=new Map();this.treeSprites=new Map();this.structureSprites=new Map();this.structureFrames={};this.structuresReady=false;this.houseArtReady=false;this.houseTroopFrames={};this.houseKeepFrames={};this.houseProductionFrames={};this.regimentArtReady=false;this.regimentTroopFrames={};this.regimentBuildingsReady=false;this.regimentBuildingFrames={};this.campaignArtReady=false;this.campaignFrames={keep:[],tower:[],flag:[]};this.campaignSprites=new Map();this.cachedGame=null;this.territoryTime=-1;this.frame=0;this.minimapTransform=null;this.rasterSpritesReady=false;this.troopFrames={};this.assetError=null;this.terrainReady=false;this.terrainChunkCache=new Map();this.maxTerrainChunks=24;this.terrainChunkSize=16;this.terrainTileSprites=new Map();}
-  async loadDirectionalSheets(game){
+  async loadDirectionalSheets(game,flightSource='assets/dragon/dragon-flight.webp'){
+    // The standalone entry supplies the embedded compact atlas here too.
+    this.dragonFlightSource=flightSource;
     this.directionalRows=new Map();
     this.directionalFacings=new WeakMap();
     this.motion=new TroopMotion();
@@ -211,7 +213,7 @@ export class Renderer{
     const packed=full?base.packed:flightFrames;
     if(current.packed===packed)return;
     const row={...base,columns:current.columns,packed,worldScale:packed.scale,
-      ay:base.ay*base.worldScale/packed.scale,src:full?base.src:'assets/dragon/dragon-flight.webp'};
+      ay:base.ay*base.worldScale/packed.scale,src:full?base.src:this.dragonFlightSource};
     if(!current.loading&&!current.img){
       this.directionalRows.set('dragon',row);
       return;

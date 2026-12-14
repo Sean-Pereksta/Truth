@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {UNIT_DEFS,HOUSES} from '../../core.js';
 import {dragonLift,dragonWing,atlasPose,atlasPoses,attackFacing,attackFacingRow,directionalAnchor,facingRow,stableFacingRow} from '../../directional-art.js';
 import {directionalSheets} from '../../directional-sheets.js';
+import {folkKit,folkFrame} from '../../folk-art.js';
 
 const headings=[[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1]];
 assert.deepEqual(headings.map(([x,y])=>facingRow(x,y)),[0,1,2,3,4,5,6,7]);
@@ -32,6 +33,16 @@ function trace(paint){
   return JSON.stringify(calls);
 }
 for(const type of Object.keys(UNIT_DEFS)){
+  if(folkKit(type)){
+    // Free Folk use live geometry on the same view compass as baked troops.
+    const views=headings.map((_,i)=>{
+      const {w,h,data}=folkFrame(type,0,i*4);
+      assert.ok(w>8&&h>8&&data.length===w*h*4&&data.includes(255));
+      return Buffer.from(data).toString('base64');
+    });
+    assert.equal(new Set(views).size,8,type+' has eight distinct facing views');
+    continue;
+  }
   if(UNIT_DEFS[type].train){
     const poses=headings.map(([facingX,facingY])=>trace(c=>drawTrain(c,
       {id:1,type,hp:10,maxHp:10,spawn:0,facingX,facingY,phase:1,deployment:.5},HOUSES[0],{x:0,y:0},2,true)));

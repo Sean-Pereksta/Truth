@@ -46,9 +46,13 @@ try{
     const {renderer}=window.__bannerlands,row=renderer.directionalRow('dragon');
     await renderer.loadDirectionalRow(row);
     await renderer.loadDragonPage(0);
-    return [row.img,renderer.dragonspireFrame.image,renderer.dragonIcon,renderer.dragonFlame,renderer.dragonPages.get(0).image].map(img=>img.complete&&img.naturalWidth>0&&img.src.startsWith('data:image/webp;'));
+    const embedded=[row.img,renderer.dragonspireFrame.image,renderer.dragonIcon,renderer.dragonPages.get(0).image].every(img=>img.complete&&img.naturalWidth>0&&img.src.startsWith('data:image/webp;'));
+    // Breath and ground flames are baked into reusable ImageBitmaps at load.
+    // These have dimensions but no URL, unlike the source HTMLImageElement.
+    const fire=[renderer.dragonFlame,renderer.compactFlame,renderer.groundFire].map(img=>[img?.width,img?.height]);
+    return {embedded,fire};
   });
-  assert.deepEqual(dragonArt,[true,true,true,true,true],'Dragon, Dragonspire, recruitment portrait, breath frames and close views load offline.');
+  assert.deepEqual(dragonArt,{embedded:true,fire:[[1792,1760],[896,880],[768,576]]},'Dragon, Dragonspire, portrait, all fire textures and close views load offline.');
   await page.waitForFunction(()=>performance.getEntriesByName('bannerlands-detail-art-finished').length>0,null,{timeout:120000});
   const expansion=await page.evaluate(async()=>{
     const {renderer:r,game:g}=window.__bannerlands;
