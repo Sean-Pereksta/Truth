@@ -21,6 +21,7 @@ const css = `
 .awlab .labtiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 .awlab .labtiles button{padding:3px;min-height:50px;flex-direction:column;gap:0;background:var(--sun);font-size:13px;box-shadow:inset 0 -4px 0 #16354822}
 .awlab .labtiles span{font-size:11px}
+.awlab .labtiles button[aria-pressed=true]{background:var(--teal);color:white}
 .awlab .labdates{display:grid;grid-template-columns:1fr 4fr 1fr;gap:2px;font-size:12px;text-align:center;font-weight:900}
 .awlab .labmonths{display:grid;grid-template-columns:repeat(18,1fr);gap:1px}
 .awlab .labmonths b{height:23px;display:grid;place-items:center;background:#e0e6e7;border-radius:3px;font-size:12px}

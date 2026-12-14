@@ -58,7 +58,18 @@ document.addEventListener('pointerdown',()=>sound('start'),{passive:true});
 const tools=makeTools({state,save,sound});
 const world=makeWorld({state,visit,near:k=>{nearby=k;interact()},hint,tick,canWalk:()=>inGame&&!panel&&!tools.isOpen(),sound});
 const dossier=()=>review||current(s);
-const assignment=()=>fileData(dossier()), question=()=>assignment().steps[dossier().part];
+const assignment=()=>fileData(dossier());
+function stepFor(f,part=f.part){
+ const q=fileData(f).steps[part];
+ // Beam can prepare a complete routine calculation once trained. The player
+ // still checks the result, handles the other step, and owns every decision.
+ if(s.trained&&f.kind==='additional'&&!f.hard&&!q.options&&!q.helper){
+   const seconds=part===0?30:55;
+   return {...q,helper:{label:'Prepare the calculation',seconds,work:q.why,result:'Check my figure • '+q.answer.toLocaleString('en-US')+' '+q.unit}};
+ }
+ return q
+}
+const question=()=>stepFor(dossier());
 const getRank=()=>ranks[rank(s)]+(s.i>=150?' • Lv '+level(s):'');
 const target=()=>question().who;
 const dest=n=>n==='Shop'?'Supplies':n==='Desk'?'My desk':n;
@@ -113,11 +124,12 @@ function refreshClocks(){
  (running?btn('beam','Beam • <span data-job="'+running.id+'">'+(running.left?clock(running.left):'Ready')+'</span>','dark'):'');
 }
 function tick(dt){
- if(!inGame||s.fired||review||document.hidden||current(s).kind==='main'&&course[current(s).index].type==='Lesson')return;
+ if(!inGame||s.fired||document.hidden)return;
+ const learning=review||current(s).kind==='main'&&course[current(s).index].type==='Lesson';
  if(!panel||panel==='task'||panel==='assistant'||panel==='desk'||panel==='inbox'){
-   const live=s.files.some(f=>f.total&&!f.late),rush=s.files.some(f=>f.left&&f.left<=40);
+   const live=!learning&&s.files.some(f=>f.total&&!f.late),rush=live&&s.files.some(f=>f.left&&f.left<=40);
    if(rush!==prevRush){sound(rush?'rush':'calm');world.panic(rush);prevRush=rush}
-   let events=elapse(s,dt);
+   let events=learning?[]:elapse(s,dt);
    if(events.length){
      sound('bell');persist();if(s.fired)return fired();
      hint(events.join('  •  '));refreshClocks();if(panel==='inbox')inbox();if(panel==='assistant')beam();
@@ -130,7 +142,7 @@ function tick(dt){
        }
      }
    }
-   if(live||s.jobs.length){
+   if(!learning&&(live||s.jobs.length)){
     lastTicker+=dt;
     if(lastTicker>.28){
      lastTicker=0;
@@ -237,7 +249,7 @@ function delegate(){
 function beam(){
  const work=s.jobs.map(j=>{
   let f=s.files.find(x=>x.id===j.id);if(!f)return '';
-  let h=fileData(f).steps[j.part]?.helper;if(!h)return '';
+  let h=stepFor(f,j.part).helper;if(!h)return '';
   return '<div class="doc"><b>#'+j.id+' • '+escape(h.label)+'</b><br>'+(j.left?'<span data-job="'+j.id+'">'+clock(j.left)+'</span> of work remaining':escape(h.work)+'<br>'+escape(h.result))+'</div>'+btn('open:'+j.id,'Go to file','light')
  }).join('');
  show('assistant','Assistant • Beam','<h2>Work tray</h2>'+(s.assistant?'<p>Send me a worksheet from a case with the “Ask Beam” button. I’ll show my figures. You make the decision.</p>'+ (work||'<p class="doc">All clear. One assignment per file.</p>'):'<p>Hire Beam after the second promotion for help with routine calculations.</p>'+btn('walk:Shop','Visit Supplies','primary')),{icon:'person'})
