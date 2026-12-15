@@ -30,14 +30,14 @@ test('six difficulties and per-slot presets',()=>{
   assert.ok(roster('elite').every(b=>b.team===0 || SKILL[b.difficulty].reaction<=.26));
 });
 test('bot variants cover all equipment without replacing player selections',()=>{
-  const roster=Array.from({length:4},(_,i)=>botKit(i));
+  const roster=Array.from({length:6},(_,i)=>botKit(i));
   assert.ok(roster.every(validKit));
   const ids=roster.flatMap(kit=>[0,1,2].map(slot=>slotWeapon(kit,slot)));
   assert.deepEqual(new Set(ids),new Set(WEAPONS.keys()));
-  const settings={map:getMap(),count:7,humans:2,kits:[presetCode(4),presetCode(2)],seed:262};
+  const settings={map:getMap(),count:8,humans:2,kits:[presetCode(4),presetCode(2)],seed:262};
   const m=new Match(settings);
   assert.deepEqual(m.players.slice(0,2).map(p=>p.kit),settings.kits);
-  assert.deepEqual(m.players.slice(2,6).map(p=>p.kit),roster);
+  assert.deepEqual(m.players.slice(2,8).map(p=>p.kit),roster);
   assert.ok(new Match({...settings,mode:'gun'}).players.every(p=>!p.kit && !p.weapon));
 });
 test('bot choices respond to movement, current frost, separation and mode restrictions',()=>{
@@ -55,6 +55,15 @@ test('bot choices respond to movement, current frost, separation and mode restri
   assert.equal(choice(1,8),9);
   q.chill=1;
   assert.equal(choice(1,8),10);
+  q.maxHp=q.hp=110;
+  assert.equal(choice(3,2),11);
+  assert.equal(choice(4,2),14);
+  assert.equal(choice(4,11),12);
+  q.hp=55;
+  assert.equal(choice(4,11),16);
+  assert.equal(choice(5,2),17);
+  assert.equal(choice(5,8),15);
+  assert.equal(choice(5,14),13);
   m.restriction=0;
   assert.equal(choice(1,8),9);
   m.mode='gun';
@@ -135,10 +144,10 @@ test('routes distinguish overhead cover, crawl space and an opened gate',()=>{
   gate.base=2.4;
   assert.equal(r.clear(a,b),true);
 });
-for(const id of Object.keys(ARENAS)) {
-  test(id+' parkour checkpoints reachable with normal controls and stamina',()=>{
+for(const id of Object.keys(ARENAS))for(const difficulty of id==='bazaar'?['normal','recruit']:['normal']){
+  test(id+' parkour checkpoints reachable on '+difficulty+' with normal controls and stamina',()=>{
     const m=scene(getMap(id)),p=m.players[1];
-    m.mode='race';
+    m.mode='race';p.difficulty=difficulty;
     Object.assign(p,m.map.spawns[4]);
     let index=0;
     m.goal=()=>m.map.checkpoints[index];

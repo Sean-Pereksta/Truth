@@ -1,6 +1,7 @@
 // Only the host runs the horde, station transactions and encounter clocks.
 // zstate is the small public portion. horde keeps navigation and combat data
 // out of room packets. The active roster has a stable bounded set of IDs.
+import {BASE_HP} from './equipment.js';
 import {resetMotion,blockTime,canStand} from './movement.js';
 
 // Name, first wave, health, speed, damage, visual scale, attack interval.
@@ -50,7 +51,7 @@ function event(m,z,type) {
 function updateTraits(m,p) {
   const base=p.hordeTraits, speed=has(p,'Hermes')?1.13:1;
   const healing=(has(p,'Apollo')?1.5:1)*(m.zstate.variant==='nightmare'?.38:1);
-  p.maxHp=has(p,'Hercules')?150:100;
+  p.maxHp=BASE_HP+(has(p,'Hercules')?50:0);
   p.passives={...base,walk:base.walk*speed,sprint:base.sprint*speed,
     regenDelay:base.regenDelay+(healing<1?2:healing>1?-1:0),regenRate:base.regenRate*healing};
 }

@@ -8,7 +8,11 @@ const finishes = {
   gardens:   {stone:[174,177,143], soil:[122,106,70],  trim:[51,107,83],   scale:.95,  dust:.08, moss:.66},
   colosseum: {stone:[197,160,124], soil:[189,141,92],  trim:[136,60,42],   scale:1.09, dust:.16, moss:.00},
   valley:    {stone:[214,177,123], soil:[223,173,103], trim:[45,94,116],   scale:1.3,  dust:.26, moss:.00},
-  village:   {stone:[178,153,122], soil:[155,119,76],  trim:[114,68,48],   scale:.66,  dust:.30, moss:.15}
+  village:   {stone:[178,153,122], soil:[155,119,76],  trim:[114,68,48],   scale:.66,  dust:.30, moss:.15},
+  forge:     {stone:[131,123,121], soil:[86,74,73],    trim:[100,43,30],   scale:1.23, dust:.12, moss:0},
+  oracle:    {stone:[161,169,201], soil:[145,138,158], trim:[69,53,122],   scale:1.15, dust:.01, moss:.13},
+  bazaar:    {stone:[207,159,110], soil:[212,155,90],  trim:[142,45,69],   scale:.84,  dust:.19, moss:0},
+  frost:     {stone:[139,158,176], soil:[228,237,247], trim:[32,84,136],   scale:1.17, dust:.18, moss:0}
 };
 
 function random(seed) {
@@ -105,7 +109,7 @@ const ivory=[234,208,155], copper=[163,90,51], gold=[222,158,70], slate=[66,60,5
 
 // Set the compass rose in rings of individual pieces of cut stone. The two
 // halves of each point use differently coloured tesserae like a real inlay.
-function mosaic(radius,angle,trim) {
+function mosaic(radius,angle,trim,id) {
   const spoke=angle*16, side=spoke-Math.round(spoke);
   const reach=Math.round(spoke)%2 ? 2.01 : 3.06;
   if(radius>3.65 || radius>3.11 && radius<3.19 || radius<.2) return gold;
@@ -116,6 +120,25 @@ function mosaic(radius,angle,trim) {
     return diamond<.82 ? (Math.round(key)%2 ? ivory : gold) : trim;
   }
   if(radius<.40) return copper;
+  // A crescent, six-arm ice crystal, interwoven petals and toothed wheel.
+  if(id==='oracle'){
+    const x=radius*Math.cos(angle*2*Math.PI), z=radius*Math.sin(angle*2*Math.PI);
+    if((x+.23)**2+z*z<4.75 && (x-.57)**2+(z-.44)**2>3.86)return ivory;
+    return Math.abs(radius-2.75)<.05 || (radius>2.37 && Math.abs(side)<.095) ? gold : trim;
+  }
+  if(id==='frost'){
+    const a=(angle*6-Math.round(angle*6))*Math.PI/3;
+    const x=radius*Math.cos(a),z=radius*Math.abs(Math.sin(a));
+    return z<.11 || Math.abs(x-z-1.39)<.14 && z<.76 || Math.abs(x-z-2)<.14 && z<.49 ? ivory : trim;
+  }
+  if(id==='bazaar'){
+    const petal=radius-1.97, t=Math.cos(angle*16*Math.PI);
+    return Math.abs(petal-.87*t)<.14 ? gold : Math.abs(petal+.87*t)<.14 ? ivory : trim;
+  }
+  if(id==='forge'){
+    const tooth=radius<2.42 || Math.abs(side)<.26;
+    return tooth && (radius>1.96 || Math.abs(side)<.12) ? copper : radius<.9 ? gold : slate;
+  }
   if(Math.abs(side)<.48*(reach-radius)/(reach-.43)) return side<0 ? gold : ivory;
   return radius<1.02 ? copper : trim;
 }
@@ -200,7 +223,19 @@ function paving(map,options,n,field,length,low,aniso) {
         const chip=field[(Math.floor(band)*length)+(Math.floor(arc*3)&mask)];
         miner=1+f*.19+grit*.1+chip*.38;
         warm=0;
-        surface=mosaic(radius,angle,trim);
+        surface=mosaic(radius,angle,trim,map.id);
+      } else {
+        // Paired stone borders guide players around the outer circuit.
+        // Bake them into the paving so they wear and shade with it.
+        const axis=Math.max(Math.abs(x),Math.abs(z)),depth=map.size*.5-axis;
+        const offset=Math.min(Math.abs(depth-.94),Math.abs(depth-9.5));
+        if(offset<.34) {
+          const unit=Math.min(Math.abs(x),Math.abs(z))/.88;
+          const diamond=Math.abs(unit-Math.round(unit))*2+offset*4.2;
+          surface=offset>.29 ? slate : offset>.22 ? ivory : diamond<.68 ? gold : trim;
+          edge=Math.min(edge,Math.abs(offset-.22)+.02*f);
+          warm=0;
+        }
       }
       const fault=u-slab.crack-slab.slope*(v-.5)+.19*g+.12*f;
       const crack=Math.min(Math.abs(fault),v>.58 ? Math.abs(fault+.54*(v-.58)) : 1)*scale;
@@ -256,7 +291,7 @@ export function groundMaterial(map,quality='high',options={}) {
       .replace('#include <map_fragment>',`
         vec4 stone=texture2D(map,vMapUv);
         vec4 relief=texture2D(normalMap,vNormalMapUv);
-        vec4 mineral=texture2D(aggregateMap,vMapUv*26.0);
+        vec4 mineral=texture2D(aggregateMap,vMapUv*35.0);
         float grain=mix(mineral.b,mineral.a,stone.a);
         diffuseColor.rgb *= stone.rgb * (0.25+1.50*grain);
       `)

@@ -1,13 +1,8 @@
 import {slotWeapon,startSlot,WEAPONS} from './loadouts.js';
 
 export const warriors=['Leon','Darius','Nuru','Kyra'];
-export const armors=['Bronze','Iron','Jade','Royal'];
-export const abilities={
-  wind:['Gale','up','Gain a burst of speed.'],
-  ward:['Ward','team','Take less damage for a short time.'],
-  renew:['Renew','heart','Recover lost health.'],
-  echo:['Echo','compass','Hear movement farther away.']
-};
+import {armors,abilities} from './equipment.js';
+export {armors,abilities};
 export const talents={
   goat:['Mountain Goat','up','Pull yourself over ledges faster.'],
   feather:['Featherfoot','feather','Make less noise while moving.'],
@@ -57,7 +52,7 @@ export function restoreCareer(old,maps,levels,date=new Date()){
       const b=old?.builds?.[i], init=defaultBuild(i);
       return {
         warrior:[0,1,2,3].includes(b?.warrior)?b.warrior:init.warrior,
-        armor:[0,1,2,3].includes(b?.armor)&&(b.armor!==3||prestige)?b.armor:init.armor,
+        armor:Number.isInteger(b?.armor)&&b.armor>=0&&b.armor<armors.length&&(b.armor!==3||prestige)?b.armor:init.armor,
         ability:typeof b?.ability==='string'&&Object.hasOwn(abilities,b.ability)?b.ability:init.ability,
         perk:typeof b?.perk==='string'&&Object.hasOwn(talents,b.perk)?b.perk:''
       };

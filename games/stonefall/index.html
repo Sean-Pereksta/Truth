@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0d181b">
-<meta name="description" content="Enter six ancient arenas and face the Fallen. Play solo, on split-screen or in a private room with friends.">
+<meta name="description" content="Enter ten ancient arenas and face the Fallen. Play solo, on split-screen or in a private room with friends.">
 <title>Stonefall · Rise of the Fallen</title>
 <link rel="icon" href="./crest.svg">
 <link rel="preload" href="./cinzel.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="preload" href="./barlow.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="./game.css?v=4">
-<link rel="stylesheet" href="./hud.css?v=4">
-<link rel="stylesheet" href="./armory.css?v=4">
+<link rel="stylesheet" href="./game.css?v=5">
+<link rel="stylesheet" href="./hud.css?v=5">
+<link rel="stylesheet" href="./armory.css?v=5">
+<link rel="stylesheet" href="./controller.css?v=5">
 </head>
 <body>
 <canvas id="view" aria-label="Stonefall arena"></canvas>
@@ -60,7 +61,7 @@
     </section>
     <aside id="map">
       <button class="frame" id="prevMap" aria-label="Previous arena"><i data-icon="prev"></i></button>
-      <div><small id="mapIndex"></small><strong id="mapName"></strong></div>
+      <div><button id="chooseMap" aria-haspopup="dialog"><small id="mapIndex"></small><strong id="mapName"></strong></button></div>
       <button class="frame" id="nextMap" aria-label="Next arena"><i data-icon="next"></i></button>
     </aside>
     <div id="partyBar" hidden></div>
@@ -98,41 +99,44 @@
 <script type="importmap">
 {
   "imports": {
-    "./main.js": "./main.js?v=4",
-    "./render.js": "./render.js?v=4",
-    "./figures.js": "./figures.js?v=4",
-    "./hud.js": "./hud.js?v=4",
-    "./input.js": "./input.js?v=4",
-    "./lobby.js": "./lobby.js?v=4",
-    "./party.js": "./party.js?v=4",
-    "./sync.js": "./sync.js?v=4",
-    "./bots.js": "./bots.js?v=4",
-    "./movement.js": "./movement.js?v=4",
-    "./match.js": "./match.js?v=4",
-    "./maps.js": "./maps.js?v=4",
-    "./bounce.js": "./bounce.js?v=4",
-    "./daylight.js": "./daylight.js?v=4",
-    "./sky.js": "./sky.js?v=4",
-    "./surfaces.js": "./surfaces.js?v=4",
-    "./ground.js": "./ground.js?v=4",
-    "./warrior-surface.js": "./warrior-surface.js?v=4",
-    "./fallen-material.js": "./fallen-material.js?v=4",
-    "./world.js": "./world.js?v=4",
-    "./audio.js": "./audio.js?v=4",
-    "./armory.js": "./armory.js?v=4",
-    "./loadouts.js": "./loadouts.js?v=4",
-    "./icons.js": "./icons.js?v=4",
-    "./objectives.js": "./objectives.js?v=4",
-    "./pads.js": "./pads.js?v=4",
-    "./zombies.js": "./zombies.js?v=4",
-    "./fallenaudio.js": "./fallenaudio.js?v=4",
-    "./fallen.js": "./fallen.js?v=4",
-    "./arenaFx.js": "./arenaFx.js?v=4",
-    "./setup.js": "./setup.js?v=4",
-    "./career.js": "./career.js?v=4",
-    "./menu-pad.js": "./menu-pad.js?v=4",
-    "./district.js": "./district.js?v=4",
-    "./build.js": "./build.js?v=4"
+    "./main.js": "./main.js?v=5",
+    "./render.js": "./render.js?v=5",
+    "./figures.js": "./figures.js?v=5",
+    "./hud.js": "./hud.js?v=5",
+    "./input.js": "./input.js?v=5",
+    "./lobby.js": "./lobby.js?v=5",
+    "./party.js": "./party.js?v=5",
+    "./sync.js": "./sync.js?v=5",
+    "./bots.js": "./bots.js?v=5",
+    "./movement.js": "./movement.js?v=5",
+    "./match.js": "./match.js?v=5",
+    "./maps.js": "./maps.js?v=5",
+    "./bounce.js": "./bounce.js?v=5",
+    "./daylight.js": "./daylight.js?v=5",
+    "./sky.js": "./sky.js?v=5",
+    "./surfaces.js": "./surfaces.js?v=5",
+    "./ground.js": "./ground.js?v=5",
+    "./warrior-surface.js": "./warrior-surface.js?v=5",
+    "./fallen-material.js": "./fallen-material.js?v=5",
+    "./world.js": "./world.js?v=5",
+    "./audio.js": "./audio.js?v=5",
+    "./armory.js": "./armory.js?v=5",
+    "./loadouts.js": "./loadouts.js?v=5",
+    "./icons.js": "./icons.js?v=5",
+    "./objectives.js": "./objectives.js?v=5",
+    "./pads.js": "./pads.js?v=5",
+    "./zombies.js": "./zombies.js?v=5",
+    "./fallenaudio.js": "./fallenaudio.js?v=5",
+    "./fallen.js": "./fallen.js?v=5",
+    "./arenaFx.js": "./arenaFx.js?v=5",
+    "./setup.js": "./setup.js?v=5",
+    "./career.js": "./career.js?v=5",
+    "./menu-pad.js": "./menu-pad.js?v=5",
+    "./district.js": "./district.js?v=5",
+    "./landmarks.js": "./landmarks.js?v=5",
+    "./controller.js": "./controller.js?v=5",
+    "./equipment.js": "./equipment.js?v=5",
+    "./build.js": "./build.js?v=5"
   }
 }
 </script>

@@ -1,8 +1,10 @@
 import {botConfig,PERSONALITIES} from './bots.js';
 import {WEAPONS} from './loadouts.js';
 
-export const arenas={citadel:'Sunspire Citadel',harbor:'Tyrian Harbor',gardens:'Hanging Gardens',colosseum:'The Great Colosseum',valley:'Valley of the Kings',village:'The Forgotten Village'};
-export const haunted={...arenas,citadel:'The Cursed Citadel',harbor:'Harbor of the Damned'};
+import {ARENAS} from './maps.js';
+export const arenas=ARENAS;
+export const haunted={...arenas,citadel:'The Cursed Citadel',harbor:'Harbor of the Damned',
+  forge:'Furnace of Souls',oracle:'Oracle of the Hollow Moon',bazaar:'Midnight Bazaar',frost:'The Frozen Watch'};
 export const levels={recruit:'Recruit',easy:'Easy',normal:'Regular',hard:'Hardened',veteran:'Veteran',legendary:'Legendary'};
 export const modes={
   team:['Team Deathmatch','Work together to reach the elimination target.','team',30],

@@ -12,13 +12,14 @@ export const SKILL = {
 };
 export const PERSONALITIES=['aggressive','hunter','defender','flanker','acrobat','protector','objective','survivor'];
 // Bot-only variant choices. Build them with the same validation and neutral
-// modifiers as a fresh kit. The first four warriors cover the whole roster.
+// modifiers as a fresh kit. The first six warriors cover the whole roster.
 const rotations=[
-  [2,2,2],[3,3,0],[0,1,1],[1,0,2],
-  [2,3,1],[3,2,2],[1,3,0],[0,1,1]
+  [2,2,2],[3,3,0],[0,1,1],[1,0,3],
+  [4,5,4],[5,4,5],[1,3,0],[0,1,1]
 ].map(row=>row.reduce((kit,variant,slot)=>change(kit,slot,'variant',variant),0));
 export const botKit=index=>rotations[Math.max(0,index|0)%rotations.length];
-const SUN_DISC=6, STORM_SLING=7, FROST_ORB=9, TWIN_COMETS=10;
+const SUN_DISC=6, STORM_SLING=7, FROST_ORB=9, TWIN_COMETS=10,
+  EMBER_SEED=12, WHISPER_SLING=13, STARFALL=15, DAYBREAK_SLING=16;
 const ranks=Object.keys(SKILL);
 export function botConfig(preset,difficulty,index,team) {
   const i=Math.max(0,index|0), rank=ranks.indexOf(difficulty);
@@ -129,7 +130,14 @@ export class Routes {
         if(!room(a.blocks,top,height) || !room(b.blocks,top,height)) continue;
         if(di && dj && (!room(this.cell(a.i+di,a.j).blocks,top,height) ||
                         !room(this.cell(a.i,a.j+dj).blocks,top,height))) continue;
-        if(rise>STEP+EPS) {
+        // A grid edge can span two shallow treads. Follow the stair run
+        // only uphill, never jump onto a side where the next riser blocks
+        // the mantle landing. Keep the coarser grid for large arenas.
+        const stairs=wall?.kind==='step' && rise>STEP+EPS;
+        if(stairs) {
+          if(di&&dj || !cell.blocks.some(w=>w.kind==='step' && w.h>a.y && w.h-a.y<=STEP+EPS &&
+              b.y-w.h<=STEP+EPS && (wall.x-w.x)*di+(wall.z-w.z)*dj>0))continue;
+        } else if(rise>STEP+EPS) {
           if(wall?.noClimb || profile==='shamble'||profile==='crawl'||(di && dj)) continue;
           if(!room(a.blocks,a.y,height+rise)) continue;
           const ladder=wall?.ladder, face=di===1?'west':di===-1?'east':dj===1?'north':'south';
@@ -140,7 +148,7 @@ export class Routes {
         const gap=a.wall && b.wall && a.wall!==b.wall && Math.abs(rise)<=STEP+EPS &&
           ![.25,.5,.75].every(t=>[a.wall,b.wall].some(w=>contains(w,a.x+di*CELL*t,a.z+dj*CELL*t,R-.03)));
         if(gap && profile!=='walk') continue;
-        edges.push({to:b,cost:(di&&dj?1.414:1)+(rise>STEP+EPS?3+rise:rise<-.36||gap?1:0),gap:!!gap});
+        edges.push({to:b,stairs,cost:(di&&dj?1.414:1)+(rise>STEP+EPS&&!stairs?3+rise:rise<-.36||gap?1:0),gap:!!gap});
       }
       // A narrow break in an elevated walkway can be jumped in one run.
       if(profile!=='walk' || a.y<.75 || floor || di&&dj) continue;
@@ -226,7 +234,7 @@ export class Routes {
       const link=tree.get(n);
       if(!link) break;
       const dest=link.to;
-      if(dest.y-n.y>STEP+EPS || link.gap) {
+      if((dest.y-n.y>STEP+EPS && !link.stairs) || link.gap) {
         if(k>0 && dist(start,n)>.56) break;
         const dx=dest.i-n.i,dz=dest.j-n.j;
         if(!link.gap && dest.wall.base && contains(dest.wall,start.x,start.z,R+.02)) {
@@ -237,6 +245,12 @@ export class Routes {
       }
       if(k && !this.clear(start,dest,height)) break;
       next=n=dest;
+    }
+    // Aim inside the receiving ledge when dropping down. The node's
+    // clearance margin can extend past the actual landing surface.
+    if(next.wall && start.y-next.y>STEP && !contains(next.wall,next.x,next.z,R-.02)){
+      const w=next.wall;
+      return {x:clamp(next.x,w.x0,w.x1),y:next.y,z:clamp(next.z,w.z0,w.z1)};
     }
     return point(next);
   }
@@ -311,6 +325,9 @@ function chooseSlot(m,p,q,d) {
   if(stone===FROST_ORB) return !q.chill && d<(running?13:9) ? 0 : 1;
   if(sling===TWIN_COMETS && d<10) return 1;
   if(sling===STORM_SLING && (d>10 || running && d>6)) return 1;
+  if(stone===EMBER_SEED && q.hp>q.maxHp*.75 && d<13) return 0;
+  if(sling===DAYBREAK_SLING && d>=10) return 1;
+  if(stone===STARFALL) return d<10 ? 0 : 1;
   if(stone===SUN_DISC) return d<11 ? 0 : 1;
   return d>13 || p.role%3===1 ? 1 : 0;
 }
@@ -457,7 +474,8 @@ export function bot(p,dt) {
     // Skilled bots sometimes use the same timed input as players. Timing
     // error narrows by difficulty. Both cooldown and release stay in Match.
     if(fire && !p.charge && skill.reaction<=.375 && d>6 &&
-        (p.weapon===SUN_DISC || p.weapon===STORM_SLING || p.weapon===TWIN_COMETS) &&
+        (p.weapon===SUN_DISC || p.weapon===STORM_SLING || p.weapon===TWIN_COMETS ||
+          p.weapon===STARFALL || p.weapon===WHISPER_SLING && p.stamina<60) &&
         m.random()<.62) {
       b.releaseAt=.55+(m.random()-.5)*skill.error*4;
       charge=true;

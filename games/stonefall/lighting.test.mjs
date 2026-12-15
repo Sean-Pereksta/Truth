@@ -32,13 +32,15 @@ test('each arena owns its materials but shares tiled maps within the arena',()=>
 
 test('solid roofs reduce skylight, moving gates do not leave shadows and fire stays local',()=>{
   const roof={x:0,z:0,w:4,d:4,base:2,h:3};
-  const get=(tex,x,y,z,c=0)=>tex.image.data[2*(x+56+112*(z+56)+112*112*y)+c];
+  const get=({image:{data,width:w}},x,y,z,c=0)=>data[2*(x+w/2+w*(z+w/2)+w*w*y)+c];
   const t=bakeLight([roof],[{x:0,y:1,z:0,k:1}]);
   assert.ok(get(t,0,2,0)<get(t,15,2,0));
   assert.ok(get(t,0,2,0,1)>150);
   assert.equal(get(t,15,2,0,1),0);
   assert.equal(get(bakeLight([{...roof,station:0}],[]),0,2,0),255);
   assert.equal(get(bakeLight([{...roof,disabled:true}],[]),0,2,0),255);
+  const wing=bakeLight([{...roof,x:-31,z:31}],[{x:-31,y:1,z:31}],64);
+  assert.ok(get(wing,-62,2,62)<255 && get(wing,-62,2,62,1)>150);
 });
 
 test('the volume hook preserves surface shaders and frees the shared atlas',()=>{

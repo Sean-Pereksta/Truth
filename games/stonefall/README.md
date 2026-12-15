@@ -4,7 +4,13 @@
 
 ## Rise of the Fallen
 
-Choose Play for eleven arena modes or Zombies for five co-op operations. All six maps support both. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.
+Choose Play for eleven arena modes or Zombies for five co-op operations. All ten maps support both. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.
+
+### Arenas and movement
+
+Select the arena name for a grid of all ten layouts. Each arena measures 64 × 64 metres, up from 48 × 48. The original six have new outer routes and longer checkpoint courses. Cross the foundry bridges in Ashen Forge, climb the terraces at Oracle of the Moon, take the rooftops of Saffron Bazaar or reach the towers above Frostwatch Pass.
+
+Warriors start with 110 HP. Walking and sprinting are 7.5% faster. Tap Slide while moving to carry your momentum for up to 0.65 seconds. Steer with the movement stick or keys. Sprint first for extra distance. Each slide costs 15 stamina and recovers in 1.45 seconds, or 1.05 in Dune Silk. Aqua chevrons mark low shortcuts near each base. Hold the same button to crouch.
 
 ### Shared-screen play
 
@@ -18,12 +24,14 @@ Player 1 owns local progression. Guest seats borrow one of the six saved loadout
 
 ### Controls
 
+Open **Settings → Map controller** before a match or from the pause menu. Choose a player, select an action, release held buttons and press the desired button. If another action already uses it, the two swap. **Test buttons** shows the actions as you press them. Move and look dead zones, stick swapping and inverted vertical look are independent for each player. **Reset layout** restores defaults for that player and can be undone. Layouts save in this browser by local player number. Menus always use the standard buttons below.
+
 | Action | Controller | Desktop | Touch |
 | --- | --- | --- | --- |
 | Move and look | Left and right sticks | WASD and mouse or arrows | Drag left and right sides |
 | Sprint | Left stick press | Shift | Push forward fully |
 | Jump and climb | A | Space | Jump |
-| Crouch or slide while sprinting | B | C | Slide |
+| Crouch or slide while moving | B | C | Slide |
 | Attack | RT | Left mouse or F | Attack |
 | Focus | LT | Right mouse or E | Tap crosshair |
 | Cycle equipment | Y | Q, wheel or 1–3 | Tap equipment |
@@ -42,7 +50,7 @@ Jump toward a ledge and hold forward to pull up. Pull back to release. Low obsta
 | --- | --- |
 | Team Deathmatch | Reach the team elimination target. |
 | Deathmatch | Reach the individual target. |
-| Gun Game | Earn one elimination with each of 11 weapons, ending with Twin Comets. Loadout perks and modifiers are disabled. |
+| Gun Game | Earn one elimination with each of 18 weapons, ending with Eclipse Hammer. Loadout perks and modifiers are disabled. |
 | King of the Hill | Hold the central zone uncontested on the correct floor. |
 | Domination | Capture and hold A, B and C for points. |
 | Capture the Relic | Carry the opposing relic home. A fallen carrier loses it. |
@@ -62,11 +70,31 @@ Earn Obols during the run. Use stations to open doors, repair barricades, purcha
 
 Major encounters begin at waves 10, 15, 20 and 30. Watch for charges, sandstorms, flooded lanes and fissures. The Hydra requires two five-second holds at the central altar. Night maps use the same traversal geometry with different atmosphere, stations and gates. Lower passages are covered lanes at the lowest walkable elevation.
 
+### Armor and abilities
+
+In **Warriors → Inspect in 3D**, turn the model, cycle through sets and equip one. Each set has its own helmet, chest, shoulders and cuffs. Royal requires prestige. Armor bonuses stay off in Gun Game and Parkour Race.
+
+| Set | Effect |
+| --- | --- |
+| Bronze and Royal | Restore 8 stamina on a successful guard. |
+| Iron | Guard for 0.31 seconds. |
+| Jade | Recover 4 extra HP per second during healing. |
+| Dune Silk | Shorten slide recovery by 0.4 seconds. |
+| Tideguard | Spend half the stamina to guard. |
+| Cinderplate | Reduce hits of 55 damage or more by 12%. |
+| Thornhide | Reduce melee damage by 12%. |
+| Moonveil | Halve the duration of cast noise on radar. |
+| Sunforged | Recharge powers in 30 seconds instead of 35. |
+| Frostscale | Halve chill duration. |
+| Obsidian | Reduce incoming damage by 15% below half health. |
+
+Choose one active ability in **Loadouts → Customize**. Flow restores stamina and removes movement costs for six seconds. Quickening shortens equipment cooldowns. Rally heals and restores stamina for nearby allies and yourself. Soul Link heals on direct hits. Cold Snap chills nearby visible enemies. Stillness increases the window for a perfect release. Gale, Ward, Renew and Echo remain available.
+
 ### Loadouts and progression
 
 Keep six customizable setups. Select Stone, Sling or Club and then choose its variant, rune, charm and starting slot. Choose one passive, an active ability, a warrior and armor. A change from the pause menu takes effect on your next spawn. Career tracks arena and undead results separately in this browser. Progress through 55 ranks, optional prestige, daily challenges and 25 mastery levels per equipment variant.
 
-In **Loadouts**, select **Customize**, choose a slot, then select its current name to open the list. **Start with** sets the opening slot. Each of the five new variants is available immediately and keeps the slot's rune and charm.
+In **Loadouts**, select **Customize**, choose a slot, then select its current name to open the list. **Start with** sets the opening slot. Each family has six variants. Switching keeps the slot's rune and charm.
 
 | Slot | New variant | Special effect |
 | --- | --- | --- |
@@ -75,6 +103,13 @@ In **Loadouts**, select **Customize**, choose a slot, then select its current na
 | Sling | Storm Sling | A perfect release gives a 40% damage bonus. |
 | Sling | Twin Comets | Sends out two projectiles. Perfect timing brings them closer together. |
 | Club | Dawn Maul | The shockwave from a hit reaches one nearby enemy for half damage. Cover blocks it. |
+| Club | Tidebreaker | Restore 18 stamina and reset slide recovery on a hit. |
+| Stone | Ember Seed | Deal 35% more damage above 75% enemy health. |
+| Sling | Whisper Sling | Cast silently and recover 20 stamina on a perfect hit. |
+| Club | Thorn Scepter | Heal up to 9 HP on a hit. |
+| Stone | Starfall | A perfect release sends out two additional stars at 35% power. |
+| Sling | Daybreak Sling | Gain up to 40% damage over 24 metres. |
+| Club | Eclipse Hammer | Deal 35% more damage when either fighter is below half health. |
 
 ### Graphics
 
@@ -90,9 +125,9 @@ Private matches load [PeerJS 1.5.5](https://github.com/peers/peerjs/tree/v1.5.5)
 
 Serve this directory on localhost and open it in a WebGL 2 browser. No build step is required. Run `node --test *.test.mjs` on Node 22.12 or later. Browser-free tests cover the simulation, local input, render layout, controller disconnects, progression, navigation, private rooms and snapshot validation. Peer transport and graphics calls are simulated in the test suite.
 
-- `main.js` coordinates a single 60 Hz simulation. `pads.js` and `input.js` collect seat-specific controls.
+- `main.js` coordinates a single 60 Hz simulation. `controller.js`, `pads.js` and `input.js` collect seat-specific controls.
 - `match.js`, `movement.js`, `bots.js`, `objectives.js` and `zombies.js` implement the host rules.
-- `maps.js`, `world.js` and `district.js` share solids with navigation, including the base and upper surface of each slab.
+- `maps.js`, `world.js`, `landmarks.js` and `district.js` share solids with navigation, including the base and upper surface of each slab.
 - `ground.js`, `surfaces.js`, `warrior-surface.js` and `fallen-material.js` produce surface textures. `daylight.js`, `bounce.js` and `sky.js` handle sky lighting, local light and atmospheric effects.
 - `render.js` advances the scene once and draws each camera in its scissor region. `figures.js`, `fallen.js` and `arenaFx.js` provide animated models and effects.
 - `party.js` and `sync.js` handle versioned private rooms and independent snapshots. Horde caps are 15, 25 or 40 based on host graphics quality.

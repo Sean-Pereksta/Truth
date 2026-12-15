@@ -16,7 +16,21 @@ export const WEAPONS = [
   {name:'Frost Orb',      damage:43, cooldown:.64, speed:26, range:34,
     effect:'Chills enemies and slows their movement.'},
   {name:'Twin Comets',    damage:33, cooldown:.77, speed:43, range:45,
-    effect:'Two shots per cast. Perfect releases tighten the spread.'}
+    effect:'Two shots per cast. Perfect releases tighten the spread.'},
+  {name:'Tidebreaker',    damage:61, cooldown:.54, speed:0, range:2.95,
+    effect:'A hit restores 18 stamina and resets your slide.'},
+  {name:'Ember Seed',     damage:36, cooldown:.49, speed:36, range:42,
+    effect:'Deals 35% more damage to enemies above 75% health.'},
+  {name:'Whisper Sling',  damage:49, cooldown:.66, speed:56, range:61,
+    effect:'Silent casts. Perfect hits restore 20 stamina.'},
+  {name:'Thorn Scepter',  damage:48, cooldown:.46, speed:0, range:2.55,
+    effect:'A hit heals you for up to 9 HP.'},
+  {name:'Starfall',       damage:42, cooldown:.65, speed:40, range:48,
+    effect:'Perfect releases cast two extra stars for 35% damage each.'},
+  {name:'Daybreak Sling', damage:54, cooldown:.84, speed:58, range:72,
+    effect:'Gains up to 40% damage over 24 m of flight.'},
+  {name:'Eclipse Hammer', damage:73, cooldown:.78, speed:0, range:2.83,
+    effect:'Deals 35% more damage below half health, yours or theirs.'}
 ];
 export const RUNES=[
   {name:'No rune',icon:'empty',color:'#bcc8cb',effect:'Base attributes'},
@@ -37,11 +51,12 @@ export const PERKS=[
   {name:'Pathfinder',icon:'compass',effect:'+10% walk speed, −5 HP per second while healing',walk:5.5,sprint:7,regenDelay:4,regenRate:16}
 ];
 
-// Keep the original 19 bits intact. Bits 19-21 give each family one extra
-// variant bit, so saved loadouts keep their original gear and attachments.
-export const slotWeapon = (code,slot) => slot+3*((code>>(5*slot)&1)+2*(code>>(19+slot)&1));
-export const validKit = code => Number.isInteger(code) && code>=0 && code<2**22 &&
-  (code>>15&3)<3 && slotWeapon(code,2)<WEAPONS.length;
+// Keep all existing kit bits stable. Each family uses one bit in its original
+// slot, one in bits 19–21 and one in 22–24. Reject unassigned IDs 18–23.
+export const slotWeapon = (code,slot) => slot+3*((code>>(5*slot)&1)+2*(code>>(19+slot)&1)+4*(code>>(22+slot)&1));
+export const validKit = code => Number.isInteger(code) && code>=0 && code<2**25 &&
+  (code>>15&3)<3 && slotWeapon(code,0)<WEAPONS.length &&
+  slotWeapon(code,1)<WEAPONS.length && slotWeapon(code,2)<WEAPONS.length;
 export const startSlot = code => code>>15&3;
 export const perkIndex = code => code>>17&3;
 export const traits = code => PERKS[perkIndex(code)];
@@ -62,12 +77,13 @@ const stats = WEAPONS.map((base,weapon)=>pairs.map(({rune,charm})=>{
 export const weaponStats = (code,weapon) => !code ? WEAPONS[weapon] : stats[weapon][code>>(5*(weapon%3)+1)&15];
 
 export function change(code,slot,field,value) {
-  const fields={variant:[5*slot,3],rune:[5*slot+1,3],charm:[5*slot+3,3],start:[15,3],perk:[17,3]};
+  const fields={variant:[5*slot,5],rune:[5*slot+1,3],charm:[5*slot+3,3],start:[15,3],perk:[17,3]};
   if(!validKit(code)||!Number.isInteger(slot)||slot<0||slot>2||!Object.hasOwn(fields,field)) return code;
   const [shift,mask]=fields[field];
   if(!Number.isInteger(value)||value<0||value>mask)return code;
   const next=field==='variant'
-    ? (code&~((1<<shift)|(1<<(19+slot))))|((value&1)<<shift)|((value>>1)<<(19+slot))
+    ? (code&~((1<<shift)|(1<<(19+slot))|(1<<(22+slot))))|
+      ((value&1)<<shift)|((value>>1&1)<<(19+slot))|((value>>2)<<(22+slot))
     : (code&~(mask<<shift))|(value<<shift);
   return validKit(next)?next:code;
 }

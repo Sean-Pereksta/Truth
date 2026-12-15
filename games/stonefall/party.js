@@ -3,8 +3,8 @@ import {cleanBuild} from './build.js';
 import {validKit} from './loadouts.js';
 
 // Room IDs isolate incompatible snapshot layouts before a guest joins.
-// Version 4 carries extended kits, per-weapon totals and chill timers.
-const PREFIX = 'stonefall-v4-';
+// Version 5 includes 25-bit kits, ten maps and slide recovery.
+const PREFIX = 'stonefall-v5-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';

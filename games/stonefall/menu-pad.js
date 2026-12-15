@@ -1,6 +1,7 @@
 // Menu focus stays inside an open dialog. D-pad up/down visits every
 // control, including controls below the fold. Left/right adjust fields.
 import {pads as connectedPads} from './pads.js';
+import {pollMapping} from './controller.js';
 function key(p){
   const press=i=>p.buttons[i]?.pressed;
   if(press(0))return 'accept';
@@ -32,6 +33,7 @@ function adjust(el,delta){
 }
 export function pollMenu(lobby,now){
   const pads=connectedPads();
+  if(pollMapping(lobby,pads,now))return;
   const counter=document.getElementById('padCount');
   if(counter&&counter.dataset.found!==String(pads.length)){
     counter.dataset.found=String(pads.length);

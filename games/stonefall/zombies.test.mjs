@@ -31,9 +31,11 @@ function buy(m,p,type) {
 
 test('the host reuses a bounded horde independent of its human roster',()=>{
   for (const [quality,cap] of [['low',15],['medium',25],['high',40],['ultra',40]]) {
-    const m=run({quality,count:4});
+    // Hold all four players still so a bot kill cannot change the pool count.
+    const m=run({quality,count:4,humans:4});
+    const idle=[{},{},{},{}];
     m.horde.queue=cap+5;
-    for (let i=0;i<cap+3;i++) {m.horde.next=0;ticks(m,1);}
+    for (let i=0;i<cap+3;i++) {m.horde.next=0;ticks(m,1,idle);}
     assert.equal(m.zombies.length,cap);
     assert.equal(m.players.length,4);
     assert.ok(m.zombies.every(z=>z.team===1 && z.id>=100 && z.id<100+cap));
@@ -41,7 +43,7 @@ test('the host reuses a bounded horde independent of its human roster',()=>{
     hit(m,m.players[0],first);
     assert.equal(m.players[0].obols,595);
     assert.equal(m.players[0].kills,1);
-    ticks(m,75);
+    ticks(m,75,idle);
     assert.ok(m.zombies.includes(first) && first.hp>0);
     assert.equal(new Set(m.zombies.map(z=>z.id)).size,cap);
     assert.equal(m.zstate.remaining,cap+4);
@@ -115,7 +117,7 @@ test('gate purchases change collision and purchases are edge-triggered',()=>{
   assert.equal(p.upgrade,1);
   for (let i=0;i<5;i++) {m.time=i*3;buy(m,p,'blessing');}
   assert.deepEqual(p.blessings,['Hermes','Athena','Apollo','Zeus']);
-  assert.equal(p.maxHp,100);
+  assert.equal(p.maxHp,110);
   assert.ok(p.passives.walk>p.hordeTraits.walk);
 });
 

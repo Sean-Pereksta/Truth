@@ -7,9 +7,14 @@ import {SKILL,Routes,bot,botKit} from './bots.js';
 import {eye,walk,move,resetMotion,blockTime,bodyHeight} from './movement.js';
 import {initZombies,stepZombies,zombieAction,zombieDamage,zombieKill} from './zombies.js';
 import {objectives,tickObjectives,goal} from './objectives.js';
+import {BASE_HP,activate,armorOf,chill,heal,perfectWindow,replenish} from './equipment.js';
 import {cleanBuild} from './build.js';
 
 const NAMES = ['Nysa','Maron','Ione','Krios','Zeno','Thera','Attis','Kyra','Orion','Tyro','Aster','Melek'];
+// Give computer-controlled fighters recognizable silhouettes without a
+// random draw that could change spawns. Royal remains a prestige reward.
+const botArmor=[5,4,8,6,7,10,11,9,1,2,0];
+const botPowers=['flow','wind','focus','ward','siphon','frost','haste','rally','ward','renew','wind'];
 const BODY = .38, SHOT = .064, DROP = 10, ZONE = 3.8;
 const clamp = (a,lo,hi) => Math.min(hi,Math.max(lo,a));
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -65,7 +70,10 @@ export class Match {
       const selected=mode!=='gun' && validKit(kits?.[id]);
       const kit=selected ? kits[id] : id>=this.humans && mode!=='gun' && mode!=='race' ? botKit(id-this.humans) : 0;
       const config=options.bots?.[id]||{};
-      const build=cleanBuild(options.builds?.[id]);
+      const botIndex=(id-this.humans)%botArmor.length;
+      const build=cleanBuild(options.builds?.[id]??(id<this.humans?null:{
+        armor:botArmor[botIndex],ability:botPowers[botIndex],warrior:id%4
+      }));
       const p={
         ...build, nextBuild:build, human:id<this.humans, abilityTime:0, active:0,
         shots:0,hits:0,objectiveTime:0,captures:0,revives:0,climbs:0,distance:0,bosses:0,waves:0,weaponKills:Array(WEAPONS.length).fill(0),
@@ -152,7 +160,7 @@ export class Match {
     }
     Object.assign(p,{
       x:at.x,y:at.y||0,z:at.z,yaw:this.entrance(at),pitch:0,
-      vx:0,vy:0,vz:0,speed:0,hp:100,cooldown:0,shield:1.5,respawn:0,
+      vx:0,vy:0,vz:0,speed:0,hp:BASE_HP,maxHp:BASE_HP,cooldown:0,shield:1.5,respawn:0,
       active:0,guard:0,guardWait:0,charge:0,perfect:0,stun:0,chill:0,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
       brain:{think:this.random()*.13, way:null, target:-1, seen:false,
         wait:0,errorX:0,errorY:0,strafe:p.role%2 ? -1 : 1, shift:0}
@@ -163,14 +171,12 @@ export class Match {
 
   action(p,input,dt){
     for(const k of ['guard','guardWait','active','abilityTime','stun','perfect','swap','chill'])p[k]=Math.max(0,(p[k]||0)-dt);
-    if(input.guard&&!p.guardHeld&&!p.guardWait&&p.stamina>=12&&!p.stun&&!p.climb){
-      p.guard=.24;p.guardWait=.8;p.stamina-=12;p.rest=.8;
+    const armor=armorOf(this,p), guardCost=armor===5?6:12;
+    if(input.guard&&!p.guardHeld&&!p.guardWait&&p.stamina>=guardCost&&!p.stun&&!p.climb){
+      p.guard=armor===1?.31:.24;p.guardWait=.8;p.stamina-=guardCost;p.rest=.8;
     }
     p.guardHeld=!!input.guard;
-    if(input.ability&&!p.abilityHeld&&p.ability&&!p.abilityTime&&!p.stun){
-      p.abilityTime=35;p.active=6;
-      if(p.ability==='renew')p.hp=Math.min(p.maxHp||100,p.hp+35);
-    }
+    if(input.ability&&!p.abilityHeld&&p.ability&&!p.abilityTime&&!p.stun)activate(this,p);
     p.abilityHeld=!!input.ability;
     p.moveScale=(p.active&&p.ability==='wind'?1.22:1)*(this.mode==='infected'&&p.team?1.2:1)*(p.chill?.68:1);
     const slot=this.mode==='infected'&&p.team?2:this.restriction>=0?this.restriction:input.weapon;
@@ -193,14 +199,17 @@ export class Match {
       if(p.charge<1.15)return;
     }
     if((input.fire||release||p.charge>0)&&!p.cooldown){
-      const timed=ranged&&p.charge>=.48&&p.charge<=.64;
+      const [early,late]=perfectWindow(p);
+      const timed=ranged&&p.charge>=early&&p.charge<=late;
       if(timed)p.perfect=.65;
       this.fire(p,timed);p.charge=0;
     }
   }
   fire(p,timed=false) {
     const weapon=p.weapon, w=this.stats(p);
-    p.cooldown=w.cooldown;p.noise=.95;p.shots++;
+    p.cooldown=w.cooldown*(p.active&&p.ability==='haste'?.75:1);
+    if(weapon!==13)p.noise=Math.max(p.noise,armorOf(this,p)===8?.475:.95);
+    p.shots++;
     p.shield=0;
     const x=p.x,y=p.y+eye(p),z=p.z;
     this.events.push({type:'shot',by:p.id,weapon,x,y,z});
@@ -218,6 +227,10 @@ export class Match {
       if (target) {
         const hp=target.hp;
         this.hit(p,target,weapon,false,target.x,target.y+1.25,target.z,w.damage);
+        if(target.hp<hp&&p.hp){
+          if(weapon===11){replenish(p,18);p.slideCooldown=0;}
+          if(weapon===14)heal(p,Math.min(9,hp-target.hp));
+        }
         // A blocked strike cannot trigger the shockwave. A promotion in
         // Gun Game retires the previous item's effects immediately.
         if(weapon===8 && target.hp<hp && p.weapon===weapon && !this.over) {
@@ -237,14 +250,15 @@ export class Match {
     // values fixed even if the owner switches slots before impact.
     const {yaw,pitch}=p;
     const planar=w.speed*Math.cos(pitch);
-    const count=weapon===10?2:1;
+    const count=weapon===10?2:weapon===15&&timed?3:1;
     p.shots+=count-1;
     for(let i=0;i<count;i++){
-      const heading=yaw+(count===2?(i?1:-1)*(timed?.007:.026):0);
-      const damage=w.damage*(timed?(weapon===7?1.4:1.15):1);
+      const heading=yaw+(count===2?(i?1:-1)*(timed?.007:.026):count===3?(i-1)*.068:0);
+      const damage=w.damage*(timed?(weapon===7?1.4:1.15):1)*(count===3&&i!==1?.35:1);
       p.lastCast=++this.serial;
       this.projectiles.push({id:p.lastCast,owner:p.id,weapon,x,y,z,damage,
-        refund:timed&&weapon===6?w.cooldown*.5:0,
+        refund:timed&&weapon===6?p.cooldown*.5:0,quietBonus:timed&&weapon===13,
+        originX:x,originZ:z,
         vx:-Math.sin(heading)*planar,vy:Math.sin(pitch)*w.speed,vz:-Math.cos(heading)*planar,left:w.range/w.speed});
     }
   }
@@ -280,9 +294,11 @@ export class Match {
     if (t<=1) {
       if (target && !target.shield) {
         const hp=target.hp;
-        this.hit(by,target,weapon,headshot,s.x,s.y,s.z,s.damage);
+        const boost=weapon===16?1+Math.min(24,Math.hypot(s.x-s.originX,s.z-s.originZ))/60:1;
+        this.hit(by,target,weapon,headshot,s.x,s.y,s.z,s.damage*boost);
         if(target.hp<hp){
-          if(weapon===9&&target.hp)target.chill=Math.max(target.chill||0,target.boss?.38:1.1);
+          if(weapon===9)chill(this,target,1.1);
+          if(s.quietBonus&&by.hp&&by.lastCast===s.id)replenish(by,20);
           if(s.refund&&by.lastCast===s.id&&by.weapon===weapon)by.cooldown=Math.max(0,by.cooldown-s.refund);
         }
       }
@@ -296,14 +312,26 @@ export class Match {
     if(q.guard>0&&dist(p,q)<=3.4&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
       p.stun=.45;p.cooldown=Math.max(.45,p.cooldown||0);
       q.guard=0;q.guardWait=.38;q.parried=this.time;
+      if([0,3].includes(armorOf(this,q)))replenish(q,8);
       return;
     }
     let power=baseDamage*(headshot?1.5:1);
+    const armor=armorOf(this,q);
+    if(!this.horde?.magic){
+      if(weapon===12&&q.hp>q.maxHp*.75)power*=1.35;
+      if(weapon===17&&(p.hp<p.maxHp*.5||q.hp<q.maxHp*.5))power*=1.35;
+    }
+    if(armor===6&&power>=55)power*=.88;
+    if(armor===7&&weapon%3===2)power*=.88;
+    if(armor===11&&q.hp<q.maxHp*.5)power*=.85;
     if(q.active&&q.ability==='ward')power*=.6;
     if(this.mode==='zombies')power=zombieDamage(this,p,q,power,headshot);
     if(!(power>0))return;
     const damage=Math.min(q.hp,Math.round(power));
-    if(!p.isZombie&&!this.horde?.magic&&!secondary)p.hits++;
+    if(!p.isZombie&&!this.horde?.magic&&!secondary){
+      p.hits++;
+      if(p.active&&p.ability==='siphon')heal(p,Math.round(damage*.15));
+    }
     q.hp-=damage;
     q.lastHit=this.time;
     q.attacker=p.id;
@@ -420,9 +448,9 @@ export class Match {
       }
       p.shield=Math.max(0,p.shield-dt);
       p.cooldown=Math.max(0,p.cooldown-dt);
-      if (this.time-p.lastHit>p.passives.regenDelay && p.hp<(p.maxHp||100)) {
-        p.regen+=p.passives.regenRate*dt;
-        p.hp=Math.min(p.maxHp||100,p.hp+Math.floor(p.regen));
+      if (this.time-p.lastHit>p.passives.regenDelay && p.hp<p.maxHp) {
+        p.regen+=(p.passives.regenRate+(armorOf(this,p)===2?4:0))*dt;
+        p.hp=Math.min(p.maxHp,p.hp+Math.floor(p.regen));
         p.regen%=1;
       }
       const input=request ?? (p.id ? this.bot(p,dt) : {});

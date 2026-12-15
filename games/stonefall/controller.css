@@ -1,0 +1,27 @@
+/* A single, scrollable dialog keeps remapping usable on a short landscape screen. */
+#panel:has(.controller-map){width:min(630px,100%);overscroll-behavior:contain;scroll-padding-block:72px 16px}
+#panel:has(.controller-map)>h2{padding-right:36px;font-size:clamp(23px,5vw,30px);margin:0 0 12px}
+.controller-map{--edge:#b9d3d430;--ink:#0b181d}
+.pad-players,.pad-sticks,.pad-buttons,.pad-bottom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.controller-map label{display:grid;grid-template-columns:1fr auto;gap:4px;border:0;padding:0;color:var(--faint);font:600 16px/1.2 var(--strong);letter-spacing:.02em}
+.controller-map select,.controller-map input{grid-column:1/-1;width:100%;min-height:40px;padding-inline:8px;color:var(--cream);font:16px/1.2 Arial,sans-serif}
+.controller-map output{color:var(--gold)}
+#padDevice{display:block;font-size:13px;margin:8px 0 0;color:var(--teal);overflow-wrap:anywhere}
+.controller-map p{margin:8px 0;color:var(--faint)}
+.pad-state{display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;z-index:1;min-height:44px;padding:7px 11px;background:#14272c;border-left:3px solid var(--teal);font-size:14px;box-shadow:0 6px 18px #07101460}
+.controller-map.listening .pad-state{background:#443221;border-color:var(--gold)}
+#padCancel{min-height:36px;white-space:nowrap;padding:0 12px;border:1px solid var(--gold);color:var(--gold)}
+.pad-buttons{margin:12px 0 16px}
+.pad-buttons button{min-height:46px;padding:7px 10px;border:1px solid var(--edge);background:linear-gradient(110deg,#26383d,var(--ink));gap:8px;justify-content:space-between;line-height:1.15;text-align:left}
+.pad-buttons b{font:700 17px/1.1 var(--strong);color:var(--gold);background:#0a151a;border:1px solid #ecdebd55;border-radius:5px;min-width:34px;padding:4px 6px;text-align:center;white-space:nowrap;box-shadow:0 2px #0a151c}
+#padTest{justify-content:center;color:var(--teal);border-color:#63efde7d}
+.pad-buttons button.testing,.pad-buttons button.listening{opacity:1;border-color:var(--teal);box-shadow:inset 4px 0 var(--teal);background:#214a48}
+.pad-buttons button.listening{border-color:var(--gold);box-shadow:inset 4px 0 var(--gold);background:#483826}
+.pad-bottom button{padding-inline:4px}
+@media(max-width:540px){
+  #panel:has(.controller-map){padding:16px 12px}
+  .pad-buttons{grid-template-columns:1fr;gap:6px}
+  .pad-players,.pad-sticks,.pad-bottom{gap:8px}
+  .controller-map select{padding-inline:4px}
+  .pad-bottom button{font-size:16px}
+}

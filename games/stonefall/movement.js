@@ -1,6 +1,7 @@
 // All heights are measured from a player's feet. A block fills [base, h].
 // Rocks, floors and hanging platforms use the same solid for movement and sight.
 const R=.38, HEIGHT=1.9, STEP=.35, EPS=1e-6;
+const WARRIOR_PACE=1.075, SLIDE_TIME=.65, SLIDE_COST=15;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const axis=v=>Number.isFinite(v)?clamp(v,-1,1):0;
 const approach=(v,w,d)=>v+clamp(w-v,-d,d);
@@ -74,7 +75,8 @@ export function floorAt(match,x,z,ceiling=Infinity) {
 export function resetMotion(p) {
   Object.assign(p,{
     stamina:100, rest:0, winded:false, climb:null, climbProgress:0, grounded:true, landing:0,
-    crouch:false, slide:0, heldCrouch:false, heldJump:false, noise:0, roll:0,
+    crouch:false, slide:0, slideSpeed:0, slideCooldown:0, slideBuffer:0,
+    heldCrouch:false, heldJump:false, noise:0, roll:0,
     takeoff:p.y, jumpWindow:0, fatigue:0, momentum:0,
     climbs:p.climbs??0, distance:p.distance??0
   });
@@ -121,9 +123,46 @@ export function move(p,dx,dz) {
   }
 }
 
-const pay=(p,cost)=>{p.stamina=Math.max(0,p.stamina-cost);p.rest=.8;};
+const flowing=p=>p.active>0 && p.ability==='flow';
+const canPay=(p,cost)=>p.stamina>=cost || flowing(p);
+function pay(p,cost) {
+  if (flowing(p)) return;
+  p.stamina=Math.max(0,p.stamina-cost);
+  p.rest=.8;
+}
 function noise(p,seconds) {
   p.noise=Math.max(p.noise,p.perk==='feather' ? seconds*.35 : seconds);
+}
+
+function startSlide(match,p,duck,moving,scale) {
+  // Accept a movement key and slide tap on the same frame, but wait for
+  // ground speed. Crouching in place never arms a slide for a later step.
+  if (p.slideCooldown>EPS || !p.grounded || p.downed || p.stun || p.isZombie ||
+      !canPay(p,SLIDE_COST)) {
+    p.slideBuffer=0;
+    return;
+  }
+  if (duck && (moving || p.speed>=2.25)) p.slideBuffer=.11;
+  if (!p.slideBuffer || !(p.speed>=2.25)) return;
+  pay(p,SLIDE_COST);
+  p.slideBuffer=0;
+  p.slide=SLIDE_TIME;
+  p.slideCooldown=p.armor===4 && match.mode!=='gun' && match.mode!=='race' ? 1.05 : 1.45;
+  // Keep speed in base units so slows and boosts still apply mid-slide.
+  p.slideSpeed=Math.min(p.passives.sprint*1.78,p.speed/scale+5.3);
+  p.momentum=0;
+  noise(p,.55);
+}
+
+function steerSlide(p,dx,dz,scale,dt) {
+  // Turn the existing velocity gradually, even if the player looks away.
+  // Without directional input the initial heading is preserved.
+  const x=p.vx/p.speed, z=p.vz/p.speed;
+  const turn=(x*dz-z*dx)*1.65*dt, c=Math.cos(turn), s=Math.sin(turn);
+  const pace=p.slideSpeed*scale*(.42+.58*p.slide/SLIDE_TIME);
+  p.vx=(x*c-z*s)*pace;
+  p.vz=(x*s+z*c)*pace;
+  return pace;
 }
 function ledge(match,p,dx,dz) {
   let best=null, reach=.46;
@@ -229,7 +268,9 @@ export function walk(p,input,dt) {
   p.heldCrouch=!!input.crouch;
   p.landing=Math.max(0,p.landing-dt);
   p.noise=Math.max(0,p.noise-dt);
-  p.slide=p.downed ? 0 : Math.max(0,p.slide-dt);
+  p.slide=p.downed || p.stun || !p.speed ? 0 : Math.max(0,p.slide-dt);
+  p.slideCooldown=Math.max(0,p.slideCooldown-dt);
+  p.slideBuffer=Math.max(0,p.slideBuffer-dt);
   p.roll=duck ? .21 : Math.max(0,p.roll-dt);
   p.rest=Math.max(0,p.rest-dt);
   p.fatigue=Math.max(0,p.fatigue-.55*dt);
@@ -239,21 +280,15 @@ export function walk(p,input,dt) {
     p.grounded=p.vy===0 && Math.abs(floorAt(this,p.x,p.z,p.y)-p.y)<EPS;
     if (p.grounded) p.takeoff=p.y;
     p.aim=!!input.aim && !p.downed;
-    if (duck && p.grounded && p.sprint && p.speed>=4 && p.stamina>=15 && !p.downed) {
-      pay(p,15);
-      p.slide=.47;
-      p.slideX=p.vx*1.25;
-      p.slideZ=p.vz*1.25;
-      p.momentum=0;
-      noise(p,.45);
-    }
+    const scale=(p.moveScale??1)*(p.isZombie ? 1 : WARRIOR_PACE);
+    startSlide(this,p,duck,f*f+r*r>.36,scale);
     p.crouch=!!(input.crouch || p.slide || prone(p) || !canStand(this,p.x,p.y,p.z));
     const c=Math.cos(p.yaw), s=Math.sin(p.yaw), length=Math.max(1,Math.hypot(f,r));
     const dx=(c*r-s*f)/length, dz=(-s*r-c*f)/length;
     const takeoff=jump && p.grounded && !p.slide;
     if (!p.crouch && f>.1 && (takeoff || p.jumpWindow>0 || p.kind==='climber')) {
       const target=ledge(this,p,dx,dz);
-      if (target && p.stamina>=target.cost) {
+      if (target && canPay(p,target.cost)) {
         p.climb=target;
         p.climbProgress=0;
         p.jumpWindow=0;
@@ -261,7 +296,7 @@ export function walk(p,input,dt) {
       }
     }
     if (!p.climb) {
-      if (takeoff && !p.downed && p.stamina>=8) {
+      if (takeoff && !p.downed && canPay(p,8)) {
         pay(p,8);
         p.vy=5.94*(1-.23*p.fatigue);
         p.fatigue=Math.min(1,p.fatigue+.75);
@@ -272,7 +307,7 @@ export function walk(p,input,dt) {
       // between single sprint ticks and the stamina cooldown.
       if (p.stamina<=EPS) p.winded=true;
       if (p.stamina>=12) p.winded=false;
-      p.sprint=!!input.sprint && f>.1 && !p.aim && !p.crouch && !input.fire && !p.winded;
+      p.sprint=!!input.sprint && f>.1 && !p.aim && !p.crouch && !input.fire && (!p.winded || flowing(p));
       if (p.sprint && p.grounded) {
         pay(p,dt*(p.perk==='marathon' ? 4 : 6));
         p.momentum=Math.min(1,p.momentum+dt*1.5);
@@ -280,12 +315,12 @@ export function walk(p,input,dt) {
       const {walk,sprint}=p.passives;
       const carry=!p.grounded && f>.1 ? p.momentum*(sprint-walk) : 0;
       const speed=p.downed ? 1.35 : (p.sprint ? sprint : walk+carry) *
-        (p.crouch && !prone(p) ? .53 : p.aim ? .63 : 1)*(p.moveScale??1);
+        (p.crouch && !prone(p) ? .53 : p.aim ? .63 : 1)*scale;
       const pace=speed*(1-Math.max(0,p.landing-.1)*2);
       const accel=dt*(p.grounded ? 49 : p.momentum>.3 && f<.1 ? 6 : 23);
+      let slidePace=0;
       if (p.slide) {
-        p.vx=p.slideX*(.36+.64*p.slide/.47);
-        p.vz=p.slideZ*(.36+.64*p.slide/.47);
+        slidePace=steerSlide(p,dx,dz,scale,dt);
       } else {
         p.vx=approach(p.vx,dx*pace,accel);
         p.vz=approach(p.vz,dz*pace,accel);
@@ -295,6 +330,12 @@ export function walk(p,input,dt) {
       p.vx=(p.x-x)/dt;
       p.vz=(p.z-z)/dt;
       p.speed=Math.hypot(p.vx,p.vz);
+      if (p.slide) {
+        // A direct impact ends the slide. On a glancing hit keep only the
+        // velocity along the wall, so collisions cannot restore momentum.
+        if (!p.grounded || p.speed<slidePace*.5 || p.speed<1) p.slide=0;
+        else p.slideSpeed*=Math.min(1,p.speed/slidePace);
+      }
       if (p.grounded && p.speed>1.5 && !p.crouch) noise(p,p.sprint ? .38 : .12);
       if (!p.rest) p.stamina=Math.min(100,p.stamina+dt*(p.perk==='gladiator' ? 24 : 16));
     }

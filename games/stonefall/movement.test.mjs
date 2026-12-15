@@ -133,7 +133,9 @@ test('a sprint jump carries momentum and can catch the edge of a wide gap',()=>{
   const {p,run}=trial(ledge(3,{z0:5.5,z1:13}),ledge(3));
   p.z=11;
   p.y=3;
-  run(51,{forward:1,sprint:true});
+  // Launch at the edge instead of relying on a particular running speed.
+  for(let i=0;i<60 && p.z>5.4;i++) run(1,{forward:1,sprint:true});
+  assert.ok(p.grounded && p.z<=5.4);
   run(1,{jump:true,forward:1});
   run(28,{forward:1});
   assert.ok(p.speed>6.95);
@@ -150,4 +152,125 @@ test('exhaustion preserves walking and recovers into a sustained sprint',()=>{
   assert.ok(!p.sprint && p.stamina>1 && p.speed>4.99);
   run(50,input);
   assert.ok(p.sprint && p.stamina>8 && p.speed>6.99);
+});
+
+test('warriors move 7.5% faster without speeding up the horde',()=>{
+  for(const isZombie of [false,true]) {
+    const {p,run}=trial();
+    p.isZombie=isZombie;
+    const scale=isZombie ? 1 : 1.075;
+    run(20,{forward:1});
+    assert.ok(Math.abs(p.speed-5*scale)<1e-6);
+    run(20,{forward:1,sprint:true});
+    assert.ok(Math.abs(p.speed-7*scale)<1e-6);
+  }
+});
+
+test('a moving crouch tap slides from walking or sprinting, coasts and loses speed',()=>{
+  const distance=sprint=>{
+    const {p,run}=trial();
+    run(20,{forward:1,sprint});
+    const {z,speed,stamina}=p;
+    run(1,{crouch:true});
+    assert.equal(p.stamina,stamina-15);
+    assert.ok(p.slide && p.crouch && bodyHeight(p)===1.18 && p.speed>speed);
+    for(let i=1;i<39;i++) {
+      const before=p.speed;
+      run(1,{yaw:Math.PI});
+      assert.ok(p.slide && p.speed<before && p.vz<0 && p.x===0);
+    }
+    const d=z-p.z;
+    run(1);
+    assert.ok(!p.slide && !p.crouch && p.slideCooldown>0);
+    return d;
+  };
+  const walk=distance(false), sprint=distance(true);
+  assert.ok(walk>5 && walk<5.5 && sprint>walk+.75 && sprint<6.5);
+});
+
+test('side slides steer gradually, respond to slows and stop at walls',()=>{
+  const {p,run}=trial();
+  run(15,{right:1});
+  run(1,{crouch:true,forward:1});
+  assert.ok(p.slide && p.vx>10 && p.vz<0 && p.vz>-.5);
+  run(15,{forward:1});
+  assert.ok(p.vx>5 && p.vz< -2);
+  const before=p.speed;
+  p.moveScale=.68;
+  run(1);
+  assert.ok(p.speed<before*.68 && p.speed>before*.6);
+  const wall=trial(ledge(4,{z0:-2.04,z1:-2}));
+  wall.run(12,{forward:1});
+  wall.run(1,{crouch:true});
+  assert.ok(wall.p.slide);
+  wall.run(12,{forward:1});
+  assert.ok(!wall.p.slide && wall.p.slideCooldown && wall.p.speed===0);
+  assert.equal(wall.p.z,-2+.38);
+});
+
+test('a slide fits under low cover and stays crouched until the exit',()=>{
+  const {p,run}=trial(ledge(3,{base:1.2,z0:-7,z1:-2}));
+  run(15,{forward:1});
+  run(1,{crouch:true});
+  run(43,{forward:1});
+  assert.ok(!p.slide && p.crouch && p.z< -5 && p.z> -7);
+  run(65,{forward:1});
+  assert.ok(!p.crouch && p.z< -7.38);
+});
+
+test('a stationary hold crouches, a simultaneous directional tap is buffered and cannot chain',()=>{
+  const {p,run}=trial();
+  run(1,{crouch:true});
+  run(12,{forward:1,crouch:true});
+  assert.ok(p.crouch && !p.slide && p.stamina===100);
+  run(12);
+  run(1,{right:1,crouch:true});
+  run(4,{right:1});
+  assert.ok(p.slide && p.vx>7);
+  run(45,{right:1});
+  run(1,{right:1,crouch:true});
+  assert.ok(!p.slide && p.slideCooldown>0);
+  run(45,{right:1,crouch:true});
+  assert.ok(!p.slide && !p.slideCooldown);
+  run(4,{right:1});
+  run(1,{right:1,crouch:true});
+  assert.ok(p.slide);
+  resetMotion(p);
+  assert.ok(!p.slide && !p.slideCooldown);
+});
+
+test('Dune Silk recovers sooner outside fixed competitions',()=>{
+  for(const mode of ['team','gun','race','zombies']) {
+    const {m,p,run}=trial();
+    m.mode=mode;
+    p.armor=4;
+    run(12,{forward:1});
+    run(1,{crouch:true});
+    assert.equal(p.slideCooldown,mode==='team'||mode==='zombies' ? 1.05 : 1.45);
+  }
+});
+
+test('Flow bypasses stamina limits only while active, including at exhaustion',()=>{
+  const useFlow=p=>Object.assign(p,{ability:'flow',active:1,stamina:0,rest:.8,winded:true});
+  const {p,run}=trial();
+  useFlow(p);
+  run(18,{forward:1,sprint:true});
+  assert.ok(p.sprint && p.stamina===0);
+  run(1,{crouch:true});
+  assert.ok(p.slide && p.stamina===0);
+  const gap=trial();
+  useFlow(gap.p);
+  gap.run(1,{jump:true});
+  assert.ok(gap.p.vy>0);
+  const wall=trial(ledge(2.1,{handhold:true}));
+  useFlow(wall.p);
+  wall.run(1,{forward:1,jump:true});
+  assert.ok(wall.p.climb);
+  const tired=trial();
+  useFlow(tired.p);
+  tired.p.active=0;
+  tired.run(18,{forward:1,sprint:true});
+  assert.ok(!tired.p.sprint);
+  tired.run(1,{crouch:true,jump:true});
+  assert.ok(!tired.p.slide && tired.p.grounded);
 });

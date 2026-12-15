@@ -30,7 +30,7 @@ function fixture() {
 
 test('each enchanted release and impact has a distinct, bounded, reusable sample',()=>{
   const {sound,played} = fixture();
-  for (const kind of ['shot','impact']) for (let weapon=6; weapon<=10; weapon++) {
+  for (const kind of ['shot','impact']) for (let weapon=6; weapon<=17; weapon++) {
     sound.play(kind,{weapon});
     const {buffer} = played.at(-1);
     const {samples,rate} = buffer;
@@ -45,9 +45,10 @@ test('each enchanted release and impact has a distinct, bounded, reusable sample
     sound.ctx.currentTime+=1;
     sound.play(kind,{weapon});
     assert.equal(played.at(-1).buffer,buffer);
+    played.at(-1).stop();played.at(-2).stop();
   }
-  assert.equal(played.length,20);
-  assert.equal(new Set(played.map(s=>s.buffer)).size,10);
+  assert.equal(played.length,48);
+  assert.equal(new Set(played.map(s=>s.buffer)).size,24);
 });
 
 test('Twin Comets uses one spatial voice, coexists with a second player and obeys mute',()=>{

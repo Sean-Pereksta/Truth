@@ -70,17 +70,17 @@ test('eliminations, respawns, and final scoreboard replace remote state', () => 
   const p = host.players[0], q = host.players[1];
   assert.ok(replica.receive(frame()));
   guest.events.length = 0;
-  host.hit(p, q, 5, false, q.x, 1, q.z);
+  host.hit(p, q, 5, false, q.x, 1, q.z, q.maxHp);
   assert.ok(replica.receive(frame()));
   assert.equal(guest.players[1].hp, 0);
   assert.equal(guest.players[1].respawn, 2.8);
   assert.deepEqual(guest.events.map(e => e.type), ['hit', 'kill']);
-  assert.equal(guest.events[0].damage, 100);
+  assert.equal(guest.events[0].damage, 110);
   assert.equal(guest.events[1].streak, 1);
   host.spawn(q);
   assert.ok(replica.receive(frame()));
   assert.equal(guest.players[1].x, q.x);
-  assert.equal(guest.players[1].hp, 100);
+  assert.equal(guest.players[1].hp, 110);
   p.x += .3;
   host.finish(0);
   assert.ok(replica.receive(frame()));
@@ -143,7 +143,7 @@ test('replicas only equip the host-approved kit when a new life begins', () => {
 test('invalid loadout codes and mismatched equipment cannot mutate the replica', () => {
   const {guest, replica, frame} = pair();
   const f = frame();
-  for (const kit of [undefined, null, NaN, -1, 1.4, 3 << 15, 1 << 22, (1 << 21) | (1 << 10), '1', {speed:999}]) {
+  for (const kit of [undefined, null, NaN, -1, 1.4, 3 << 15, 1 << 25, (1 << 21) | (1 << 24), '1', {speed:999}]) {
     f.players[0][23] = kit;
     assert.equal(replica.receive(f), false);
   }
@@ -154,16 +154,16 @@ test('invalid loadout codes and mismatched equipment cannot mutate the replica',
   assert.equal(replica.seq, 0);
 });
 
-test('all eleven Gun Game stages and the final elimination replicate in order', () => {
+test('all eighteen Gun Game stages and the final elimination replicate in order', () => {
   const {host, guest, replica, frame} = pair('gun');
   const [p, target] = host.players;
-  assert.equal(host.limit, 11);
+  assert.equal(host.limit, 18);
   assert.ok(replica.receive(frame()));
   for (let weapon = 0; weapon < host.limit; weapon++) {
     assert.equal(guest.players[0].weapon, weapon);
     assert.equal(guest.players[0].kit, 0);
     host.spawn(target);
-    host.hit(p, target, weapon, false, target.x, 1, target.z, 100);
+    host.hit(p, target, weapon, false, target.x, 1, target.z, target.maxHp);
     assert.ok(replica.receive(frame()));
     assert.equal(guest.events.at(-1).type, 'kill');
     assert.equal(guest.events.at(-1).weapon, weapon);
@@ -171,14 +171,14 @@ test('all eleven Gun Game stages and the final elimination replicate in order', 
     assert.equal(guest.over, weapon === host.limit - 1);
   }
   assert.equal(guest.winner, p.id);
-  assert.equal(guest.players[0].kills, 11);
-  assert.deepEqual(guest.players[0].weaponKills, Array(11).fill(1));
+  assert.equal(guest.players[0].kills, 18);
+  assert.deepEqual(guest.players[0].weaponKills, Array(18).fill(1));
 });
 
 test('extended kits, high-speed shots and player chill survive quantization', () => {
   const {host, guest, replica, frame} = pair();
   const p = host.players[1], copy = guest.players[1];
-  for (let weapon = 6; weapon <= 10; weapon++) {
+  for (let weapon = 6; weapon < WEAPONS.length; weapon++) {
     const slot = weapon % 3;
     const variant = change(0, slot, 'variant', Math.floor(weapon / 3));
     p.nextKit = change(change(variant, slot, 'rune', 3), slot, 'charm', 3);

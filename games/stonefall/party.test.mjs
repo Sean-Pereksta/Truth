@@ -224,15 +224,15 @@ test('private rooms keep extended kit bits and accept only family slots from gue
   const sun = change(0, 0, 'variant', 2);
   const frost = change(sun, 0, 'variant', 3);
   const comets = change(frost, 1, 'variant', 3);
-  const kit = change(comets, 2, 'variant', 2);
-  assert.deepEqual([0, 1, 2].map(i => slotWeapon(kit, i)), [9, 10, 8]);
+  const kit = change(change(comets, 0, 'variant', 5), 2, 'variant', 2);
+  assert.deepEqual([0, 1, 2].map(i => slotWeapon(kit, i)), [15, 10, 8]);
   host.setKit(sun);
   guest.setKit(kit);
   await guest.join('Visitor', await host.host('Owner'));
   assert.deepEqual(guest.roster.map(p => p.kit), [sun, kit]);
   assert.deepEqual(host.roster, guest.roster);
-  guest.link.send({type: 'kit', kit: 1 << 22});
-  guest.link.send({type: 'kit', kit: kit | (1 << 10)});
+  guest.link.send({type: 'kit', kit: 1 << 25});
+  guest.link.send({type: 'kit', kit: kit | (1 << 24)});
   await delay(0);
   assert.equal(host.roster[guest.id].kit, kit);
   host.start({count: 2, mode: 'team'});
@@ -241,7 +241,7 @@ test('private rooms keep extended kit bits and accept only family slots from gue
   await delay(0);
   assert.equal(host.inputs[guest.id].kit, kit);
   assert.equal(host.inputs[guest.id].weapon, 1);
-  guest.link.send({type: 'input', round: host.round, input: {weapon: 10, kit: 1 << 22}});
+  guest.link.send({type: 'input', round: host.round, input: {weapon: 10, kit: 1 << 25}});
   await delay(0);
   assert.equal(host.inputs[guest.id].weapon, 0);
   assert.ok(!('kit' in host.inputs[guest.id]));

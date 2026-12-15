@@ -135,6 +135,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
   const {pale,sandstone,granite,blue,oxblood,brass,cedar,oak}=palette;
   const {box,turn,face}=stone;
   const {id}=map, gardens=id==='gardens', village=id==='village', harbor=id==='harbor';
+  const edge=map.size/2, bazaar=id==='bazaar',oracle=id==='oracle';
   const rotors=[], liquid=batch(new T.MeshPhongMaterial({vertexColors:true,side:T.DoubleSide,
     specular:0x74fff5,shininess:54,transparent:true,opacity:.84}));
   function brazier(x,y,z,wall=0,k=1) {
@@ -225,7 +226,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
     }
   }
   function arcade(x,z,s) {
-    const pane=harbor||village;
+    const pane=harbor||village||bazaar;
     const frame=pane?wood:stone,beam=pane?oak:sandstone;
     // Shallow, blocked niches and shutters do not imply an open route.
     for(let j=-1;j<=1;j++) {
@@ -345,16 +346,16 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
     if(b.ladder) ladder(b);
     if(w===7.5 && d===.6 && kind!=='tomb') arcade(x,z,Math.sign(z)*(Math.abs(z)<5.5?-1:1));
     if(w===8.5 && d===6) {
-      const beam=harbor||village?wood:stone;
+      const beam=harbor||village||bazaar?wood:stone;
       for(let i=0;i<6;i++) {
         const a=x+(i-2.5)*1.41;
-        beam.box(a,base-.14,z,.21,.15,d+.34,harbor||village?oak:granite);
-        for(const s of sides) beam.box(a,base-.26,z+s*2.3,.295,.146,.43,harbor||village?cedar:sandstone);
+        beam.box(a,base-.14,z,.21,.15,d+.34,beam===wood?oak:granite);
+        for(const s of sides) beam.box(a,base-.26,z+s*2.3,.295,.146,.43,beam===wood?cedar:sandstone);
       }
     }
     switch(kind) {
       case 'step': case 'seating': case 'buttress':
-        bricks.box(x,base,z,w,dy-.08,d,0xdbbe92);
+        bricks.box(x,base,z,w,dy-.08,d,id==='forge'||id==='frost'||oracle?pale:0xdbbe92);
         box(x,h-.08,z,w,.08,d,kind==='seating'?pale:sandstone);
         if(kind==='seating') {
           const f=z-Math.sign(z)*d/2;
@@ -459,7 +460,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
           box(x,h-.21,z,w,.21,d,brass);
           box(x,h-.48,z,w+.04,.14,d+.04,blue);
         }
-        if(w>1) glyphs(x,base,z,w,d,dy);
+        if(w>1 && !oracle) glyphs(x,base,z,w,d,dy);
         cornice(x,h-.2,z,w,d,blue);
         break;
       case 'garden': case 'aqueduct': {
@@ -542,7 +543,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
   // Dress the skyline beyond the collision boundary. Local coordinates keep
   // the curved Colosseum arcade and its arches aligned at every angle.
   function colosseum(s) {
-    const radius=35,span=radius*Math.tan(Math.PI/44);
+    const radius=edge*Math.SQRT2+2,span=radius*Math.tan(Math.PI/44);
     for(let i=-11;i<11;i++) {
       const a=i*TAU/44,u=s*Math.sin(a),v=s*Math.cos(a);
       const p=(x,y,d)=>[u*(radius-d)+v*x,y,v*(radius-d)-u*x];
@@ -588,11 +589,11 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
       brazier(s*10.51,1.02,s*5.5+t*2.54,s,.85);
       brazier(s*18.49,1.16,s*5.5+t*1.5,s,.83);
       hanging(s*10.88,2.56,s*5.5+t*2.54,.78,.38,accent(s),true);
-      brazier(t*6,harbor&&s<0?1.94:3.64,s*24.6,0,1.36);
+      brazier(t*edge/5,harbor&&s<0?1.46:3.64,s*(edge+.6),0,1.36);
     }
     if(id==='valley') {
       for(const t of [-1,0,1]) {
-        const count=t?21:32,x=26*t,z=(t?51:44)*s;
+        const count=t?21:32,x=(edge+2)*t,z=(edge+(t?27:20))*s;
         for(let i=0;i<count;i++) {
           const w=(count-i)*1.07;
           distant.box(x,i*.65,z,w,.65,w,i===count-1?brass:i%3===0?0xd4a168:0xe6b878,1-.91/w);
@@ -600,7 +601,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
         distant.box(x,.65*count,z,1.02,1.35,1.02,brass,.01);
       }
       for(const t of sides) {
-        const x=t*8,z=27*s;
+        const x=t*8,z=(edge+3)*s;
         distant.box(x,0,z,4,1.7,4,0xc99559,.85);
         distant.box(x,1.7,z,2.43,9.83,2.43,0xd8a16a,.71);
         distant.box(x,11.53,z,1.76,1.72,1.76,brass,.008);
@@ -610,13 +611,13 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
           distant.box(x,y+.35,f,.7,.103,.084,0x684932);
         }
       }
-      for(const x of [-14,14]) palm(x,29*s,9.5);
+      for(const x of [-14,14]) palm(x,(edge+5)*s,9.5);
     } else if(id==='colosseum') {
       colosseum(s);
     } else if(village) {
-      for(let i=0;i<13;i++) cypress((i-6)*3.89,s*(28+r()*4),6+r()*8);
+      for(let i=0;i<13;i++) cypress((i-6)*edge/6,s*(edge+4+r()*4),6+r()*8);
       for(let i=-2;i<=2;i++) {
-        const x=i*9,z=34*s,h=5.1+r()*4.3;
+        const x=i*9,z=(edge+10)*s,h=5.1+r()*4.3;
         distant.box(x,0,z,7.18,h,5.7,0xdfaf7a);
         distant.box(x+2.15,h,z,1.12,2.03,1.19,0xb57657);
         for(const t of sides) {
@@ -629,29 +630,29 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
       }
     } else if(gardens) {
       for(let i=0;i<4;i++) {
-        const w=38-i*6,y=i*3.25,f=(26.5+i)*s;
-        distant.box(0,y,34*s,w,3.25,15-i*2,0xd69e5c);
-        distant.box(0,y+2.74,34*s,w+.71,.32,15.58-i*2,0x427a6b);
-        distant.box(0,y+3.06,34*s,w+.87,.2,15.75-i*2,0x8fa04d);
+        const w=38-i*6,y=i*3.25,f=(edge+2.5+i)*s;
+        distant.box(0,y,(edge+10)*s,w,3.25,15-i*2,0xd69e5c);
+        distant.box(0,y+2.74,(edge+10)*s,w+.71,.32,15.58-i*2,0x427a6b);
+        distant.box(0,y+3.06,(edge+10)*s,w+.87,.2,15.75-i*2,0x8fa04d);
         for(let j=-w/2+1;j<w/2;j+=2.2) {
           distant.box(j,y+.04,f,.44,2.69,.61,sandstone);
           if(!low) ivy(j,y+3.26,f-.51*s,-s,.66+r()*1.6);
           fronds(j,y+3.24,f-.17*s,1.73);
         }
       }
-      for(let i=-3;i<=3;i++) palm(i*5,27*s,8+r()*6);
+      for(let i=-3;i<=3;i++) palm(i*5,(edge+3)*s,8+r()*6);
     } else if(harbor) {
-      fires.push({x:s*19,y:13.6,z:-32,k:2.85});
-      if(s<0) for(let i=-4;i<=3;i++) {
-        const p=(u,h)=>[(i+u)*6,1.64-.61*Math.sin(Math.PI*u)+h,-24.58];
+      fires.push({x:s*19,y:13.6,z:-edge-8,k:2.85});
+      if(s<0) for(let i=-5;i<5;i++) {
+        const p=(u,h)=>[(i+u)*edge/5,1.64-.61*Math.sin(Math.PI*u)+h,-edge-.58];
         for(let j=0;j<8;j++) {
           const u=j/8,v=(j+1)/8;
           distant.face(p(u,0),p(u,.072),p(v,.072),p(v,0),0x996939);
         }
       }
-    } else {
+    } else if(id==='citadel') {
       for(const t of sides) {
-        const x=18*t,z=31*s;
+        const x=18*t,z=(edge+7)*s;
         distant.box(x,0,z,6.3,7.58,6.3,0xc69262,.84);
         distant.box(x,7.58,z,6.1,.67,6.1,pale);
         for(const u of sides) for(const v of sides) {
@@ -664,9 +665,9 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
         hanging(x,7.91,z-3.26*s,1.81,3.82,accent(z));
       }
     }
-    if(cursed) for(let i=-3;i<=3;i++) {
-      const x=s*24.6,z=i*6,sea=harbor&&s===1;
-      brazier(x,sea?1.94:4.24,z,0,sea?1.3:2.08);
+    if(cursed) for(let i=-4;i<=4;i++) {
+      const x=s*(edge+.6),z=i*edge/5,sea=harbor&&s===1;
+      brazier(x,sea?1.46:4.24,z,0,sea?1.3:2.08);
     }
   }
   const time={value:0};
@@ -852,12 +853,12 @@ export function stationModels(root,map,batch,surface=matte) {
   };
 }
 
-export function skyEffects({root,r,low,key,scene,weather,cursed,port}) {
+export function skyEffects({root,r,low,key,scene,weather,cursed,port,edge,forge,frost}) {
   const sand=weather==='sand', rain=weather==='rain'||weather==='storm';
   const base=key.intensity, fog=scene.fog, density=fog.density;
   const natural=fog.color.clone(), sandColor=new T.Color(cursed?0x873f26:0xd49a52);
-  const count=(low?480:1300)*(rain||sand?2:1);
-  const positions=Float32Array.from({length:count*3},(_,i)=>i%3===1?r()*15:r()*50-25);
+  const count=(low?560:1650)*(rain||sand||frost?2:1),span=edge+1;
+  const positions=Float32Array.from({length:count*3},(_,i)=>i%3===1?r()*15:(r()*2-1)*span);
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.BufferAttribute(positions,3));
   const mat=new T.PointsMaterial({color:0xffd78a,size:.04,transparent:true,opacity:.64,depthWrite:false});
@@ -866,13 +867,15 @@ export function skyEffects({root,r,low,key,scene,weather,cursed,port}) {
     shader.uniforms.uClock=clock;
     shader.uniforms.uWind=velocity;
     shader.uniforms.uRain=streak;
+    shader.uniforms.uRadius={value:span};
     const fields='uniform float uRain; varying float vScatter; varying vec2 vDir;\n';
-    shader.vertexShader=fields+'uniform float uClock; uniform vec3 uWind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader=fields+'uniform float uClock, uRadius; uniform vec3 uWind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       vec3 transformed=position;
       vScatter=.5+.5*sin(position.x*17.4+position.z*8.1);
       transformed+=uClock*uWind*(.78+.39*vScatter);
       transformed.xz+=.25*vec2(sin(position.y+uClock),cos(position.x+uClock*.72))*(1.-uRain);
-      transformed=mod(transformed+vec3(25.,0.,25.),vec3(50.,15.,50.))-vec3(25.,0.,25.);
+      vec3 offset=vec3(uRadius,0.,uRadius);
+      transformed=mod(transformed+offset,offset*2.+vec3(0.,15.,0.))-offset;
       vec2 dir=(viewMatrix*vec4(uWind,0.)).xy*vec2(1.,-1.);
       vDir=dir/max(.001,length(dir));
     `).replace('#include <worldpos_vertex>',`
@@ -895,12 +898,13 @@ export function skyEffects({root,r,low,key,scene,weather,cursed,port}) {
     const state=m?.zstate, dust=sand||state?.boss==='The Fallen Pharaoh';
     const gale=cursed&&port?Math.max(0,Math.sin(t*.32)):0;
     clock.value=t;
-    mat.color.set(dust?0xffc870:rain?0xbce1ff:cursed?0xff7850:0xffdb93);
+    mat.color.set(dust?0xffc870:rain?0xbce1ff:frost?0xecfaff:forge||cursed?0xff7850:0xffdb93);
     streak.value=rain&&!dust?1:0;
-    mat.size=dust?.071:rain?.238:.041;
+    mat.size=dust?.071:rain?.238:frost?.103:.041;
     if(dust) velocity.value.set(4.3,-.68,.87);
     else if(rain) velocity.value.set(1.6,-10.8,.5);
-    else velocity.value.set(.52,cursed?.59:-.11,.31);
+    else if(frost) velocity.value.set(.85,-1.48,.42);
+    else velocity.value.set(.52,forge?.91:cursed?.59:-.11,.31);
     fog.color.copy(natural).lerp(sandColor,dust?.91:0);
     fog.density=density+(dust?.014:0)+gale*.012+.0015*Math.sin(.8*t);
     const flash=(rain||cursed) && Math.cos(.46*t+1)>.997 ? Math.max(0,Math.cos(33*t)) : 0;

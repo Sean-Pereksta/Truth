@@ -1,3 +1,6 @@
+import {pressed,readLayout,releaseMenu} from './controller.js';
+
+const heldActions=['jump','crouch','use','guard','ability','fire','sprint'];
 // Controller indexes can be sparse and can be reused after a reconnect.
 // Keep the binding for every occupied seat while another pad is unplugged.
 export function pads(){
@@ -10,7 +13,6 @@ export function stick(x,y,threshold=.16){
   const gain=(Math.min(norm,1)-threshold)/(1-threshold)/norm;
   return [x*gain,y*gain];
 }
-const pressed=(pad,i)=>pad.buttons[i]?.pressed||pad.buttons[i]?.value>.45;
 export class Seats {
   constructor(ids,keyboard,profile,keyboardControls,action){
     this.profile=profile;
@@ -30,6 +32,8 @@ export class Seats {
     }
     for(let i=0;i<this.seats.length;i++){
       const s=this.seats[i];
+      // Refresh when resuming from Settings, never inside the frame loop.
+      s.layout=readLayout(i);
       // Solo supports switching freely between keyboard and one pad.
       if(!i&&this.keyboard&&this.seats.length>1)continue;
       if(s.index==null){
@@ -68,20 +72,22 @@ export class Seats {
       if(!s.armed){s.prev=now;s.armed=true;}
       for(const k of now)if(!s.prev.has(k))s.pending.add(k);
       s.prev=now;
-      if(s.pending.has(9)||s.pending.has(8)){
-        this.action(s.pending.has(9)?'pause':'scores');return null;
+      const {buttons:b,moveZone,lookZone,swap,invert}=s.layout;
+      if(s.pending.has(b.pause)||s.pending.has(b.scores)){
+        releaseMenu();
+        this.action(s.pending.has(b.pause)?'pause':'scores');return null;
       }
-      const [x,y]=stick(pad.axes[0],pad.axes[1]);
-      const [rx,ry]=stick(pad.axes[2],pad.axes[3],.13);
+      const move=swap?2:0,turn=swap?0:2;
+      const [x,y]=stick(pad.axes[move],pad.axes[move+1],moveZone/100);
+      const [rx,ry]=stick(pad.axes[turn],pad.axes[turn+1],lookZone/100);
       if(x||y){input.forward=-y;input.right=x;}
       const down=j=>now.has(j)||s.pending.has(j);
-      input.aim=look.aim=!!input.aim||down(6);
+      input.aim=look.aim=!!input.aim||down(b.aim);
       const speed=dt*3.65*this.profile.sensitivity*(look.aim?.54:1);
       input.yaw=look.yaw-=rx*(.44+.56*Math.abs(rx))*speed;
-      input.pitch=look.pitch=Math.max(-1.43,Math.min(1.43,look.pitch-ry*(.38+.42*Math.abs(ry))*speed));
-      for(const [k,j] of [['jump',0],['crouch',1],['use',2],['guard',4],['ability',5],['fire',7],['sprint',10]])
-        input[k]=!!input[k]||down(j);
-      if(s.pending.delete(3)&&!this.controls.gun){
+      input.pitch=look.pitch=Math.max(-1.43,Math.min(1.43,look.pitch+(invert?ry:-ry)*(.38+.42*Math.abs(ry))*speed));
+      for(const k of heldActions)input[k]=!!input[k]||down(b[k]);
+      if(s.pending.delete(b.switch)&&!this.controls.gun){
         input.weapon=s.weapon=(input.weapon+1)%3;
         if(i===0)this.controls.weapon=s.weapon;
         this.action('switch');

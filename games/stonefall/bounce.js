@@ -3,8 +3,10 @@ import * as T from './three.module.js';
 // Bake the playable district into half-metre cells. The red channel is
 // skylight access, green is brazier light. Each split view samples the same
 // volume in world space. Gates and props can move, so omit them from the bake.
-const width=112,height=24,layer=width*width;
-export function bakeLight(blocks,fires){
+const height=24;
+export function bakeLight(blocks,fires,size=64){
+  // Extend four metres beyond each wall for outlying lamps and edge samples.
+  const width=(size+8)*2,layer=width*width;
   const solids=new Uint8Array(layer*height);
   const bytes=new Uint8Array(layer*height*2);
   const cell=x=>Math.max(0,Math.min(width,Math.round(width*.5+2*x)));
@@ -28,7 +30,7 @@ export function bakeLight(blocks,fires){
     bytes[k*2]=Math.max(75,255-shadow*18);
   }
   for(const fire of fires){
-    const cx=56+2*fire.x,cz=56+2*fire.z,cy=2*fire.y+.62,r=6*(fire.k||1);
+    const cx=width/2+2*fire.x,cz=width/2+2*fire.z,cy=2*fire.y+.62,r=6*(fire.k||1);
     for(let y=Math.max(0,Math.floor(cy-r));y<Math.min(height,cy+r);y++)
       for(let z=Math.max(0,Math.floor(cz-r));z<Math.min(width,cz+r);z++)
         for(let x=Math.max(0,Math.floor(cx-r));x<Math.min(width,cx+r);x++){
@@ -45,8 +47,8 @@ export function bakeLight(blocks,fires){
   return t;
 }
 
-export function bounceLight(root,blocks,fires,night,cursed,clock){
-  const texture=bakeLight(blocks,fires);
+export function bounceLight(root,blocks,fires,night,cursed,clock,size){
+  const texture=bakeLight(blocks,fires,size);
   const tint=new T.Color(cursed?0x57caff:0xff832e).multiplyScalar(night?1.75:.58);
   const seen=new Set();
   root.traverse(o=>{
@@ -58,6 +60,7 @@ export function bounceLight(root,blocks,fires,night,cursed,clock){
     mat.onBeforeCompile=function(shader,renderer){
       decorate.call(this,shader,renderer);
       shader.uniforms.bounceField={value:texture};
+      shader.uniforms.roomScale={value:new T.Vector3(2/texture.image.width,2/texture.image.height,2/height)};
       shader.uniforms.flameTint={value:tint};
       shader.uniforms.flickerClock=clock;
       shader.vertexShader='varying vec3 vDistrict;\n'+shader.vertexShader.replace('#include <project_vertex>',`
@@ -65,12 +68,13 @@ export function bounceLight(root,blocks,fires,night,cursed,clock){
         #include <project_vertex>`);
       shader.fragmentShader=`
         uniform highp sampler3D bounceField;
+        uniform vec3 roomScale;
         uniform vec3 flameTint;
         uniform float flickerClock;
         varying vec3 vDistrict;
       `+shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec3 pRoom=vDistrict+.49*inverseTransformDirection(normal,viewMatrix);
-        vec3 uvRoom=(pRoom.xzy+vec3(28.,28.,0.))/vec3(56.,56.,12.);
+        vec3 uvRoom=pRoom.xzy*roomScale+vec3(.5,.5,0.);
         vec2 localLight=texture(bounceField,uvRoom).rg;
         float pulse=.94+.08*sin(flickerClock*9.6+pRoom.x)+.056*sin(15.*flickerClock+pRoom.z);
         outgoingLight*=mix(.24,1.,localLight.x);

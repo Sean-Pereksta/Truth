@@ -114,6 +114,27 @@ function sample(ctx, kind, variant) {
         });
         break;
       }
+      case 11: case 14: case 17: {
+        const hz=variant===11?188:variant===14?337:104;
+        noise(0,.34,.78,hz*3,.9,.038);
+        tone(.02,.38,.33,hz*1.4,hz*.45,.022);
+        if(impact)bronze(.03,hz*1.7,.5);
+        if(variant===11)noise(.09,.42,.55,1700,.62,.055);
+        if(variant===14)grit(.035,.48);
+        break;
+      }
+      case 12: case 13: case 15: case 16: {
+        const hz=variant===12?312:variant===13?721:variant===15?1320:894;
+        const level=variant===13&&!impact?.34:1;
+        noise(0,.23,.68*level,hz*2,.9,.018);
+        for(let i=0;i<(variant===15?3:2);i++){
+          const f=hz*(1+i*.333);
+          tone(i*.042,.29,.14*level,f,impact?f*.38:f*1.6,.009);
+        }
+        if(variant===12)grit(.024,.56);
+        if(variant===16)bronze(.04,hz,.39);
+        break;
+      }
       case 10: { // Twin Comets. Two staggered, crossing glides in the same sample.
         const gap = impact ? .043 : .072;
         noise(0,.23,.74,720,.85,.016);
@@ -392,7 +413,7 @@ export class Soundscape {
     const now = this.ctx.currentTime;
     const priority = PRIORITY.has(kind);
     if (!priority && this.voices.size >= 24) return;
-    const id = clamp(weapon|0, 0, 10);
+    const id = clamp(weapon|0, 0, 17);
     const variant = kind === 'shot' || (kind === 'impact' && id>=6) ? id : kind === 'hit' && headshot ? 1 : 0;
     const throttle = variant>=6 ? kind+'/'+variant : kind;
     if (now - this.last.get(throttle) < (kind === 'hover' ? .07 : priority ? .008 : .019)) return;

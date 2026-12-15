@@ -112,7 +112,7 @@ test('co-op guests see Frost Orb hits, undead chill and extended weapon totals',
   host.hit(player,boss,9,false,boss.x,boss.y+1,boss.z);
   receive();
   assert.equal(guest.players[0].weaponKills[9],1);
-  assert.equal(guest.players[0].weaponKills.length,11);
+  assert.equal(guest.players[0].weaponKills.length,18);
   assert.ok(guest.events.some(e=>e.type==='kill'&&e.weapon===9&&e.target===boss.id));
 });
 
@@ -136,7 +136,7 @@ test('reject malformed horde rows and fields before applying any player changes'
     bad.players[0][2]=1;
     alter(bad);
     assert.equal(replica.receive(bad),false);
-    assert.equal(guest.players[0].hp,100);
+    assert.equal(guest.players[0].hp,110);
     assert.equal(guest.zombies.length,0);
     assert.equal(replica.seq,0);
   }

@@ -70,9 +70,9 @@ test('malformed saved choices are repaired independently',()=>{
   assert.equal(p.selected,0);
   assert.deepEqual(p.loadouts[0],{name:'Kora',code:0});
   assert.deepEqual(p.loadouts.slice(1),PRESETS.slice(1));
-  for(const [field,n] of [['variant',4],['perk',-1],['start',3],['rune',4],['charm',1.2],['aim',1]])
+  for(const [field,n] of [['variant',6],['perk',-1],['start',3],['rune',4],['charm',1.2],['aim',1]])
     assert.equal(change(57,0,field,n),57);
-  assert.equal(change(57,2,'variant',3),57);
-  assert.equal(validKit(1<<22),false);
-  assert.equal(validKit((1<<21)|(1<<10)),false);
+  assert.equal(change(57,2,'variant',6),57);
+  assert.equal(validKit(1<<25),false);
+  assert.equal(validKit((1<<21)|(1<<24)),false);
 });

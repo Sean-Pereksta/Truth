@@ -14,7 +14,8 @@ const TAU=Math.PI*2;
 const clip=x=>Math.max(0,Math.min(1,x));
 const Y=new T.Vector3(0,1,0);
 const colors=[0x32f3e5,0xff5536,0xffc553];
-const radiance=[0xffbb35,0x53baff,0xff8145,0x69f5fa,0xff5d5c];
+const radiance=[0xffbb35,0x53baff,0xff8145,0x69f5fa,0xff5d5c,
+  0x37e7bf,0xff6521,0x75f0a6,0xcb5cff,0xad95ff,0xffcf45,0x9851ef];
 const glowOf=(weapon,id)=>weapon===10&&id%2?0xae70ff:radiance[weapon-6];
 const shotCapacity=96;
 const relics=['Thunderstone','Phoenix Sling','Club of Atlas','Obsidian Meteor',
@@ -149,11 +150,11 @@ export class ArenaView {
     this.scale=1;
     this.resize();
   }
-  showHero(dt,gear,kit=0,armory=false,roster=[]) {
+  showHero(dt,gear,kit=0,armory=false,roster=[],inspection=null) {
     this.load(this.settings.map);
     const t=this.clock+=dt, cam=this.cam;
     const profile=this.settings,cursed=profile.mode==='zombies';
-    const count=armory?1:Math.min(4,Math.max(1,roster?.length||profile.locals||1));
+    const count=armory||inspection?1:Math.min(4,Math.max(1,roster?.length||profile.locals||1));
     const flash=cursed?Math.pow(Math.max(0,Math.cos(t*.96)),81)*Math.max(0,Math.cos(32*t)):0;
     this.rim.color.set(cursed?0x55cfff:0xffbf62);this.rim.intensity=cursed?3.8+flash*6:2.2;
     this.dust.material.color.set(cursed?0x6ee7ff:0xffce6f);
@@ -162,11 +163,12 @@ export class ArenaView {
       const slot=i?profile.localSlots?.[i-1]??i:profile.selected;
       const member=i?roster?.[i]:null;
       const style=member?.build??(profile.builds?.[slot]?buildFor(profile,slot):{warrior:i});
-      const warrior=this.model(this.lineup,i,style,0,this.portrait,!i);
+      const warrior=this.model(this.lineup,i,inspection?{...style,armor:inspection.armor}:style,0,this.portrait,!i);
       const code=i?member?.kit??profile.loadouts[slot].code:kit;
       const weapon=i?slotWeapon(code,startSlot(code)):gear;
       warrior.root.position.set(i?i===3?-1.24:i===2?.74:-.64:0,0,i?i===3?-1.05:-.69:0);
       warrior.root.rotation.y=Math.PI-.45+Math.sin(t*.37+i)*.075+(cursed?.39*Math.sin(.67*t):0);
+      if(inspection)warrior.root.rotation.y=Math.PI+inspection.angle;
       warrior.update({time:t+i,weapon,kit:code,speed:0,mastery:i?style.mastery:masteryLevel(profile.mastery?.[gear])},dt);
     }
     this.dust.rotation.y=t*.12;
@@ -181,6 +183,16 @@ export class ArenaView {
     const shiftX=armory?(portrait?.16:compact?.29:.225):(portrait?0:compact?.09:.17);
     const shiftY=portrait?(armory?-.196:.076):0;
     cam.setViewOffset(innerWidth,innerHeight,-shiftX*innerWidth,-shiftY*innerHeight,innerWidth,innerHeight);
+    if(inspection){
+      // Reserve room for the controls below the model or to its right.
+      const tall=innerHeight>=innerWidth;
+      const room=tall?Math.max(.35,1-255/innerHeight):1;
+      cam.fov=40;
+      cam.position.set(0,1.28,3.45/room);
+      cam.lookAt(0,1.1,0);
+      cam.setViewOffset(innerWidth,innerHeight,tall?0:innerWidth*.198,
+        tall?innerHeight*(1-room)*.5:0,innerWidth,innerHeight);
+    }
     // Downsample the moving camp on the GPU. The portrait still draws at full
     // resolution while the wind, torches and sparring pair update less often.
     if(this.repaint||t>=this.nextCamp) {
@@ -210,7 +222,7 @@ export class ArenaView {
     this.renderer.render(this.portrait,cam);
   }
   model(list,i,p,team,parent,hero=false,hands=false) {
-    const key=(p.warrior&3)+4*(p.armor&3)+16*team;
+    const key=(p.warrior&3)+4*(p.armor??0)+64*team;
     let unit=list[i];
     if(unit?.key!==key){
       if(unit)retireModel(unit);
@@ -380,6 +392,7 @@ export class ArenaView {
     renderer.clear();
     const v=this.views[me.id]??={jog:0,aim:0,height:eye(me)};
     v.jog+=dt*me.speed*2.05;
+    v.glide=(v.glide||0)+(Number(!!me.slide)-(v.glide||0))*(1-Math.exp(-15*dt));
     v.aim+=(Number(!!look.aim)-v.aim)*(1-Math.exp(-15*dt));
     const bump=this.bumps[me.id],kick=this.attacks[me.id],dead=this.falls[me.id];
     const bob=me.grounded&&!me.slide?.023*Math.sin(v.jog)*me.speed/7:0;
@@ -389,9 +402,9 @@ export class ArenaView {
     const sink=me.landing?Math.min(1,me.landing*5)*.091:0;
     cam.position.set(me.x,me.y+Math.max(.29,v.height+bob-sink-1.04*dead),me.z);
     cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009-.066*climb,
-      look.yaw??me.yaw,.05*bump+.16*dead+(me.slide?.046:0)+.036*climb,'YXZ');
+      look.yaw??me.yaw,.05*bump+.16*dead+.052*v.glide+.036*climb,'YXZ');
     const aspect=w/h;
-    const fov=65-15*v.aim+(me.sprint?4:0)+Math.min(14,Math.max(0,(1.13-aspect)*24));
+    const fov=65-15*v.aim+Math.max(me.sprint?4:0,6*v.glide)*(1-v.aim)+Math.min(14,Math.max(0,(1.13-aspect)*24));
     if(Math.abs(cam.fov-fov)>.01||cam.aspect!==aspect) {
       cam.aspect=this.handcam.aspect=aspect;
       cam.fov=this.handcam.fov=fov;

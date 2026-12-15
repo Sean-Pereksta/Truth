@@ -2,12 +2,13 @@
 // previous packet, so Party can drop intermediate frames on a slow connection.
 import {WEAPONS, slotWeapon, traits, validKit} from './loadouts.js';
 
+import {BASE_HP} from './equipment.js';
 import {cleanBuild} from './build.js';
 import {undeadKinds} from './zombies.js';
 
 // Positional rows avoid repeating key names for every member of a horde.
-const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill'.split(' ');
-const extra=p=>[numeric.map(k=>round(p[k]??(k==='maxHp'?100:0))),Boolean(p.crouch),Boolean(p.climb),
+const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill slideCooldown'.split(' ');
+const extra=p=>[numeric.map(k=>round(p[k]??(k==='maxHp'?BASE_HP:0))),Boolean(p.crouch),Boolean(p.climb),
   Boolean(p.grounded),p.weaponKills.slice(),cleanBuild(p),p.relic||'',p.blessings?.slice()||[],p.prompt||'',p.reward||''];
 const undead=(z,time)=>[z.id,z.kind,z.name,z.hp,z.maxHp,z.scale,z.boss,z.hidden,z.action,z.phase,
   ...[z.x,z.y,z.z,radians(z.yaw),z.speed,z.climbProgress,z.noise,z.head,z.wind,z.rush,z.stun,
@@ -66,7 +67,7 @@ const velocity = value => int(value, -96000, 96000);
 
 function validPlayer(p, last) {
   return row(p, 24) && typeof p[0] === 'string' && p[0].length <= 64 &&
-    int(p[1], 0, 1) && int(p[2], 0, 150) && stat(p[3]) && stat(p[4]) &&
+    int(p[1], 0, 1) && int(p[2], 0, BASE_HP+50) && stat(p[3]) && stat(p[4]) &&
     stat(p[5]) && stat(p[6]) && weapon(p[7]) && stat(p[8]) && stat(p[9]) &&
     stat(p[10]) && int(p[11], -100000, 86401000) && int(p[12], -1, last) &&
     int(p[13], 0, 3) && coord(p[14]) && int(p[15], 0, 48000) && coord(p[16]) &&
@@ -86,7 +87,7 @@ const str=x=>typeof x==='string'&&x.length<=180;
 const flag=x=>typeof x==='boolean';
 const list=(a,n,ok)=>row(a,n)&&Array.from(a).every(ok);
 function validExtra(a){
-  return row(a,10)&&list(a[0],numeric.length,(x,i)=>between(x,0,numeric[i]==='chill'?2:1e8))&&
+  return row(a,10)&&list(a[0],numeric.length,(x,i)=>between(x,0,numeric[i]==='chill'?2:numeric[i]==='slideCooldown'?1.45:numeric[i]==='maxHp'?BASE_HP+50:1e8))&&
     flag(a[1])&&flag(a[2])&&flag(a[3])&&list(a[4],WEAPONS.length,stat)&&
     str(a[6])&&Array.isArray(a[7])&&a[7].length<=4&&a[7].every(str)&&str(a[8])&&str(a[9]);
 }

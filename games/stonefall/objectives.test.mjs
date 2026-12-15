@@ -27,14 +27,14 @@ test('carrying the relic, homecoming and a round defeat are independent of kills
   assert.equal(local.state.carriers[1],0);
   place(p,m.state.bases[0]);run(m,1);assert.equal(m.winner,0);
   const a=game('last',2),[winner,victim]=a.players;
-  a.hit(winner,victim,5,false,0,1,0);run(a,1);
+  a.hit(winner,victim,5,false,0,1,0,110);run(a,1);
   assert.equal(a.scores[0],1);assert.ok(a.state.intermission>0);
-  run(a,190);assert.equal(victim.hp,100);assert.equal(a.state.round,2);
-  a.hit(winner,victim,5,false,0,1,0);run(a,1);assert.equal(a.winner,0);
+  run(a,190);assert.equal(victim.hp,110);assert.equal(a.state.round,2);
+  a.hit(winner,victim,5,false,0,1,0,110);run(a,1);assert.equal(a.winner,0);
 });
 test('infection converts the last survivor and siege has a defender time victory',()=>{
   const m=game('infected'),[p,q]=m.players;
-  m.hit(q,p,5,false,0,1,0);run(m,1);assert.equal(m.winner,1);
+  m.hit(q,p,5,false,0,1,0,110);run(m,1);assert.equal(m.winner,1);
   const s=game('siege');place(s.players[0],s.map.zone);
   run(s,1550);assert.equal(s.winner,0);
   const e=game('siege');e.endOnTime();assert.equal(e.winner,1);
@@ -51,8 +51,8 @@ test('guards use stamina and reward timing, focus release rewards the gold inter
   const m=game('duel'),[p,q]=m.players;
   place(p,{x:0,z:1});place(q,{x:0,z:-1});p.yaw=0;
   run(m,1,{guard:true});assert.equal(p.stamina,88);
-  m.hit(q,p,2,false,0,1,1);assert.equal(p.hp,100);assert.ok(q.stun>0);
-  run(m,60);m.hit(q,p,2,false,0,1,1);assert.equal(p.hp,32);
+  m.hit(q,p,2,false,0,1,1);assert.equal(p.hp,110);assert.ok(q.stun>0);
+  run(m,60);m.hit(q,p,2,false,0,1,1);assert.equal(p.hp,42);
   run(m,32,{aim:true,charge:true,fire:true});assert.equal(p.shots,0);
   run(m,1,{aim:true});assert.equal(p.shots,1);assert.ok(p.perfect>0);
   assert.ok(m.projectiles[0].damage>m.stats(p).damage);

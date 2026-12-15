@@ -76,7 +76,7 @@ export class ArenaEffects {
     this.fields=pool(parent,new T.CircleGeometry(1,36),24,.35);
     this.rims=pool(parent,new T.RingGeometry(.942,1,36),40,.85);
     this.sparks=pool(parent,new T.OctahedronGeometry(1),320,.79);
-    this.flood=shape(parent,new T.PlaneGeometry(48,48),{transparent:true,opacity:.5,
+    this.flood=shape(parent,new T.PlaneGeometry(1,1),{transparent:true,opacity:.5,
       color:0x2d929e,depthWrite:false,side:T.DoubleSide});
     this.flood.rotation.x=-PI/2;
   }
@@ -109,7 +109,7 @@ export class ArenaEffects {
     const {fields,rims,sparks,flood}=this;
     fields.count=rims.count=sparks.count=0;
     flood.visible=!!m.zstate?.flood;
-    if(flood.visible)flood.position.y=m.zstate.flood+.037*sin(t*2);
+    if(flood.visible){flood.scale.setScalar(m.map.size);flood.position.y=m.zstate.flood+.037*sin(t*2);}
     for(const f of m.zstate?.hazards||[]){
       const c=spells[f.kind]??0xffc030, y=f.y+.043;
       instance(fields,f.x,y,f.z,f.r,f.r,1,c,-PI/2);
@@ -125,7 +125,8 @@ export class ArenaEffects {
       }
     }
     for(const p of m.players)if(p.active>0||p.help>0||p.guard>0){
-      const c=p.help>0?0xff5943:p.guard>0?0xffe4a0:({echo:0xffc768,renew:0x67ff80,wind:0xd8fbff,ward:0x58b1ff})[p.ability];
+      const c=p.help>0?0xff5943:p.guard>0?0xffe4a0:({echo:0xffc768,renew:0x67ff80,wind:0xd8fbff,ward:0x58b1ff,
+        flow:0x40efe1,haste:0xff9330,rally:0xffdc56,siphon:0xdb5aff,frost:0x70eaff,focus:0xc3abff})[p.ability];
       instance(rims,p.x,p.y+.042,p.z,.74,.74,1,c,-PI/2);
       for(let j=0;j<5;j++){
         const a=t*4+j*1.26;

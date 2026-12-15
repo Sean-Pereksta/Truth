@@ -4,6 +4,20 @@ import * as T from './three.module.js';
 import {ARENAS,getMap} from './maps.js';
 import {buildWorld} from './world.js';
 import {Match} from './match.js';
+import {canStand,resetMotion} from './movement.js';
+
+test('ten distinct 64 m arenas have flank routes beyond the old boundary',()=>{
+  const ids=Object.keys(ARENAS);
+  assert.equal(ids.length,10);
+  const plans=ids.map(id=>{
+    const map=getMap(id);
+    assert.equal(map.size,64);
+    assert.ok(map.checkpoints.length>=8 && map.checkpoints.some(p=>Math.abs(p.x)>=24));
+    assert.ok(map.blocks.every(b=>Math.abs(b.x)+b.w/2<=32 && Math.abs(b.z)+b.d/2<=32));
+    return JSON.stringify(map.blocks.map(({x,z,w,d,h,base})=>[x,z,w,d,h,base]));
+  });
+  assert.equal(new Set(plans).size,ids.length);
+});
 
 for(const id of Object.keys(ARENAS)) {
   test(id+' has supported objectives, usable spawn points and non-overlapping solids',()=>{
@@ -31,6 +45,25 @@ for(const id of Object.keys(ARENAS)) {
     for(const type of ['gate','district','barricade']){
       const s=stations.findIndex(q=>q.type===type);
       assert.ok(s>=0 && blocks.some(b=>b.station===s && b.disabled===(type==='barricade')));
+    }
+  });
+  test(id+' has clear spawn lanes and a slide passage on both approaches',()=>{
+    const m=new Match({map:getMap(id),mode:'team',count:2,seed:4});
+    for(const at of m.map.spawns) {
+      const yaw=m.entrance(at);
+      const ahead={x:at.x-10*Math.sin(yaw),z:at.z-10*Math.cos(yaw)};
+      assert.ok(m.routes.clear(at,ahead) && canStand(m,ahead.x,0,ahead.z));
+    }
+    const passages=m.blocks.filter(b=>b.slide);
+    assert.equal(passages.length,2);
+    for(const {x,z} of passages) {
+      const dir=Math.sign(z), p=m.players[0];
+      assert.ok(!canStand(m,x,0,z));
+      Object.assign(p,{x,y:0,z:z+dir*4.5,yaw:dir>0?0:Math.PI,vx:0,vy:0,vz:0,speed:0});
+      resetMotion(p);
+      for(let i=0;i<14;i++)m.walk(p,{forward:1,sprint:true},1/60);
+      for(let i=0;i<35;i++)m.walk(p,{forward:1,crouch:i===0},1/60);
+      assert.ok((z-p.z)*dir>1.3 && p.slide>0,'slide clears the far side');
     }
   });
   test(id+' has a connected arena route to each team, race and station position',()=>{

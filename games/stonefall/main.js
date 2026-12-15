@@ -224,7 +224,7 @@ function handleEvents(r) {
       r.seats.reset(player,player.weapon%3);
       if(match.time>0)sound.play('spawn');
     }
-    if(e.type==='shot'||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});
+    if((e.type==='shot'&&(self||e.weapon!==13))||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});
     if(e.type==='hit'&&e.weapon>=6)sound.play('impact',{weapon:e.weapon,distance,pan});
     if(e.type==='hit' || e.type==='kill'){
       if(self)sound.play(e.type,{headshot:e.headshot});
@@ -297,9 +297,9 @@ function frame(now) {
   previous=now;
   if(!round||round.done||round.paused)lobby.pollPads(now);
   if(!round){
-    if(!lobby.dialog || view.repaint) menuTime+=dt;
+    if(!lobby.dialog || lobby.inspection || view.repaint) menuTime+=dt;
     if(menuTime>=1/30-.001) {
-      view.showHero(Math.min(.14,menuTime),lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory',party?.roster);
+      view.showHero(Math.min(.14,menuTime),lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory',party?.roster,lobby.inspection);
       menuTime=0;
     }
   } else if(!round.done && (!round.paused||party))advance(round,dt);

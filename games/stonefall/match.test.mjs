@@ -37,7 +37,7 @@ test('swept shots stop at thin cover before reaching a fighter',()=>{
   const m=session('team',[{x:0,z:.55,w:3,d:.01,h:2}]);
   assert.equal(m.visible(m.players[0],m.players[1]),false);
   play(m,25,{weapon:1,fire:true});
-  assert.equal(m.players[1].hp,100);
+  assert.equal(m.players[1].hp,110);
   assert.equal(m.projectiles.length,0);
   const impact=m.events.find(e=>e.type==='impact');
   assert.ok(impact.z>.55 && impact.z<.65);
@@ -49,16 +49,16 @@ test('a teammate in front takes no damage, opponent can recover after cover',()=
   const [p,q,ally]=m.players;
   Object.assign(ally,{x:0,z:2});
   play(m,24,{fire:true});
-  assert.equal(q.hp,100-WEAPONS[0].damage);
-  assert.equal(ally.hp,100);
+  assert.equal(q.hp,110-WEAPONS[0].damage);
+  assert.equal(ally.hp,110);
   const h=m.events.find(e=>e.type==='hit');
   assert.equal(h.by,p.id);
   assert.equal(h.target,q.id);
   assert.equal(h.headshot,false);
   play(m,200);
-  assert.equal(q.hp,65);
+  assert.equal(q.hp,75);
   play(m,180);
-  assert.equal(q.hp,100);
+  assert.equal(q.hp,110);
 });
 
 test('touch, focus and obsolete input flags all preserve exact manual direction',()=>{
@@ -71,7 +71,7 @@ test('touch, focus and obsolete input flags all preserve exact manual direction'
     assert.equal(shot.vy,Math.sin(pitch)*WEAPONS[0].speed-10*dt);
     assert.equal(shot.vz,-Math.cos(yaw)*(WEAPONS[0].speed*Math.cos(pitch)));
     play(m,23);
-    assert.equal(m.players[1].hp,100);
+    assert.equal(m.players[1].hp,110);
     assert.equal(m.players[0].yaw,yaw);
     assert.equal(m.players[0].pitch,pitch);
   }
@@ -82,7 +82,7 @@ test('touch shots do not track a crossing target and accurate shots still count'
   const [p,q]=m.players;
   q.vx=5;
   play(m,24,{fire:true,assist:true},{1:{right:-1}});
-  assert.ok(q.x>1.8 && q.hp===100);
+  assert.ok(q.x>1.8 && q.hp===110);
   const next=session('ffa');
   next.players[1].z=2;
   play(next,10,{fire:true,assist:true});
@@ -95,7 +95,7 @@ test('legacy touch input cannot widen a melee strike',()=>{
     const m=session();
     m.players[1].z=3;
     play(m,1,{weapon:2,yaw:.88,fire:true,assist});
-    assert.equal(m.players[1].hp,100);
+    assert.equal(m.players[1].hp,110);
   }
 });
 
@@ -175,7 +175,7 @@ test('attachment effects apply to all slots and persist on a launched projectile
       m.equip(p);
       play(m,32,{weapon:(slot+1)%3});
     }
-    assert.equal(q.hp,Math.max(0,100-Math.round(w.damage)));
+    assert.equal(q.hp,Math.max(0,110-Math.round(w.damage)));
   }
 });
 
@@ -196,7 +196,7 @@ test('custom range modifiers affect both travel lifetime and melee reach',()=>{
     p.cooldown=0;
     q.z=p.z-2.6;
     play(m,1,{weapon:2,fire:true});
-    assert.equal(q.hp<100,kit===long);
+    assert.equal(q.hp<110,kit===long);
   }
 });
 
@@ -205,9 +205,9 @@ test('movement and health recovery use the equipped passive',()=>{
     const kit=presetCode(i), m=session('team',[],[kit]), p=m.players[0];
     const t=traits(kit);
     play(m,20,{forward:1});
-    assert.ok(Math.abs(p.speed-t.walk)<1e-6);
+    assert.ok(Math.abs(p.speed-t.walk*1.075)<1e-6);
     play(m,20,{forward:1,sprint:true});
-    assert.ok(Math.abs(p.speed-t.sprint)<1e-6);
+    assert.ok(Math.abs(p.speed-t.sprint*1.075)<1e-6);
     p.hp=20;
     p.lastHit=m.time-t.regenDelay+.05;
     play(m,2);
@@ -223,9 +223,9 @@ test('spawn protection, scoring, streak, respawn and shield break on fire',()=>{
   const [p,q]=m.players;
   q.shield=1;
   play(m,23,{fire:true});
-  assert.equal(q.hp,100);
+  assert.equal(q.hp,110);
   play(m,40);
-  play(m,75,{fire:true});
+  play(m,100,{fire:true});
   assert.equal(q.hp,0);
   assert.equal(q.deaths,1);
   assert.equal(p.streak,1);
@@ -234,7 +234,7 @@ test('spawn protection, scoring, streak, respawn and shield break on fire',()=>{
   assert.deepEqual(m.scores,[1,0]);
   assert.ok(m.events.some(e=>e.type==='kill' && e.target===1 && e.streak===1));
   play(m,168);
-  assert.equal(q.hp,100);
+  assert.equal(q.hp,110);
   assert.ok(q.shield>0);
   play(m,1,{},{1:{fire:true}});
   assert.equal(q.shield,0);
@@ -246,10 +246,10 @@ test('club only registers within reach and never across a barrier',()=>{
     const m=session('ffa',blocked ? [wall] : []);
     const [p,q]=m.players;
     play(m,1,{weapon:2,fire:true});
-    assert.equal(q.hp,100);
+    assert.equal(q.hp,110);
     q.z=3;
     play(m,35,{weapon:2,fire:true});
-    assert.equal(q.hp,blocked ? 100 : 32);
+    assert.equal(q.hp,blocked ? 110 : 42);
     assert.equal(p.weapon,2);
   }
 });
@@ -258,7 +258,7 @@ test('gun game locks equipment and needs a kill with each item in order',()=>{
   const m=session('gun');
   const [p,q]=m.players;
   for (let index=0;index<WEAPONS.length;index++) {
-    Object.assign(q,{hp:100,x:0,z:3,shield:0,respawn:0});
+    Object.assign(q,{hp:110,x:0,z:3,shield:0,respawn:0});
     assert.equal(p.weapon,index);
     for (let i=0; i<200 && p.kills===index; i++) play(m,1,{weapon:2,fire:true});
     assert.equal(p.kills,index+1);
@@ -317,7 +317,7 @@ for (const [mapId,mode] of [['citadel','team'],['harbor','ffa'],['citadel','gun'
       if (m.events.some(e=>e.type==='kill')) firstKill=Math.min(firstKill,m.time);
       m.events.length=0;
       if (i%60===0) for (const p of m.players) {
-        assert.ok(Math.abs(p.x)<24 && Math.abs(p.z)<24 && Number.isFinite(p.yaw));
+        assert.ok(Math.abs(p.x)<m.edge && Math.abs(p.z)<m.edge && Number.isFinite(p.yaw));
         assert.ok(!m.blocks.some(b=>!b.disabled&&p.y<b.h-.001&&p.y+(p.crouch||p.slide?1.18:1.9)>b.base+.001&&Math.abs(p.x-b.x)<b.w/2+.379 && Math.abs(p.z-b.z)<b.d/2+.379));
       }
     }

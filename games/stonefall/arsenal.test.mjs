@@ -40,8 +40,8 @@ test('an existing six-item career preserves scores and records new mastery',()=>
   loadouts.loadouts[0].code=kitFor(10);
   const old=[2,14,7,19,42,50];
   const p={...loadouts,...restoreCareer({mastery:old,weaponKills:old},Object.keys(arenas),Object.keys(levels))};
-  assert.deepEqual(p.mastery,old.concat([0,0,0,0,0]));
-  const kills=Array(11).fill(0);kills[10]=50;
+  assert.deepEqual(p.mastery,old.concat(Array(WEAPONS.length-old.length).fill(0)));
+  const kills=Array(WEAPONS.length).fill(0);kills[10]=50;
   recordMatch(p,{map:{id:'citadel'},mode:'team',difficulty:'normal'},{kills:50,weaponKills:kills},false);
   assert.equal(buildFor(p).mastery,5);
   assert.equal(p.weaponKills[10],50);
@@ -57,7 +57,7 @@ test('Sun Disc only refunds the latest perfect cast on a successful hit',()=>{
     if(flag==='stale')m.fire(p,true);
     m.advance(shot,.09);
     assert.equal(p.cooldown,WEAPONS[6].cooldown*(flag==='perfect'?.5:1));
-    assert.equal(q.hp===100,flag==='blocked');
+    assert.equal(q.hp===q.maxHp,flag==='blocked');
   }
 });
 
@@ -78,9 +78,9 @@ test('Dawn Maul shockwave requires an unblocked hit and only reaches the nearest
     if(testCase==='guard'){q.guard=.2;q.yaw=Math.PI;}
     if(testCase==='shield')foe.shield=1;
     m.fire(p);
-    assert.equal(ally.hp,100);
-    assert.equal(q.hp,testCase==='guard'?100:21);
-    assert.equal(foe.hp,testCase==='open'?60:100);
+    assert.equal(ally.hp,110);
+    assert.equal(q.hp,testCase==='guard'?110:31);
+    assert.equal(foe.hp,testCase==='open'?70:110);
     assert.equal(p.hits,testCase==='guard'?0:1);
   }
 });
@@ -107,7 +107,7 @@ test('Twin Comets count both projectiles but share one cooldown and a single cas
   assert.notEqual(a.id,b.id);
   assert.equal(p.cooldown,WEAPONS[10].cooldown);
   for(const shot of [a,b])m.advance(shot,.1);
-  assert.equal(q.hp,34);
+  assert.equal(q.hp,44);
   assert.equal(p.hits,2);
   m.fire(p,true);
   assert.ok(Math.abs(m.projectiles[2].vx)<Math.abs(a.vx));

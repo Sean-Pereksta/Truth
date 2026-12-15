@@ -5,6 +5,7 @@ import {reflectionSky,sea} from './daylight.js';
 import {skyDome} from './sky.js';
 import {groundMaterial} from './ground.js';
 import {grove,buildDistrict,stationModels,skyEffects} from './district.js';
+import {districtPalette,landmarks} from './landmarks.js';
 
 const PI = Math.PI, TAU = PI * 2;
 function random(seed) {
@@ -77,42 +78,45 @@ function batch(material) {
 
 export function buildWorld(scene,map,quality='high',options={}) {
   const root=new T.Group(), port=map.id==='harbor', low=quality==='low';
+  const edge=map.size/2, frost=map.id==='frost', forge=map.id==='forge';
+  const palette=districtPalette(map.id), {pale,sandstone,granite,blue,oxblood,brass,cedar,oak}=palette;
   const cursed=options.mode==='zombies', night=cursed || options.timeOfDay==='night';
   const dusk=!night && options.timeOfDay==='sunset', weather=options.weather;
   const storm=weather==='storm' || weather==='rain', mist=weather==='fog';
   const r=random(port?1091:3781);
   scene.add(root);
-  const haze=night?(cursed?0x431c32:0x203351):dusk?0xdb8464:storm?0x94adc3:port?0xdad8c2:0xe3cca8;
+  const haze=night?(cursed?0x431c32:0x203351):dusk?0xdb8464:storm?0x94adc3:palette.haze;
   const bg=scene.background, previousFog=scene.fog;
   scene.background=new T.Color(haze);
   scene.fog=new T.FogExp2(haze,mist?.039:storm?.026:night?.019:port?.011:.0115);
   const previousEnv=scene.environment;
 
-  const key=new T.DirectionalLight(night?0x9ec7ff:storm?0xd6e6ff:dusk?0xffad63:port?0xfff2df:0xffe5bb,
+  const key=new T.DirectionalLight(night?0x9ec7ff:storm?0xd6e6ff:dusk?0xffad63:palette.sun,
     night?1.72:storm?1.37:dusk?3.05:3.13);
-  key.position.set(...(night?[11,14,-30]:[19,dusk?12:31,-23]));
+  key.position.set(...(night?[11,14,-30]:[19,dusk?12:31,-23])).setLength(map.size);
   key.castShadow=!low;
   const shadowSize=quality==='ultra'?3072:quality==='high'?2048:1024;
   key.shadow.mapSize.set(shadowSize,shadowSize);
   key.shadow.normalBias=.021; key.shadow.bias=-.00014;
-  Object.assign(key.shadow.camera,{left:-35,right:35,top:35,bottom:-35,near:.1,far:102});
+  // Cover the full diagonal when the light points toward a corner.
+  const reach=Math.ceil(edge*Math.SQRT2+2);
+  Object.assign(key.shadow.camera,{left:-reach,right:reach,top:reach,bottom:-reach,near:.1,far:map.size*2});
   key.shadow.camera.updateProjectionMatrix();
   const fill=new T.DirectionalLight(cursed?0xff6042:night?0x9996ff:dusk?0xd9b8ff:0xffe7c1,cursed?1.11:night?.39:.37);
   fill.position.set(-12,7,17);
   const sky=new T.HemisphereLight(night?0x86afff:storm?0xb4d1f1:0xb1d2ff,
-    night?0xb96270:dusk?0xff9460:0xf6bb82,(night?.98:storm?1.64:1.13)+(low?.25:0));
+    night?0xb96270:dusk?0xff9460:palette.bounce,(night?.98:storm?1.64:1.13)+(low?.25:0));
   root.add(key,fill,sky);
   const environment=low?null:reflectionSky({key,night,dusk,storm,cursed});
   scene.environment=environment;
-  const floor=new T.Mesh(new T.PlaneGeometry(48,48),groundMaterial(map,quality,options));
+  const floor=new T.Mesh(new T.PlaneGeometry(map.size,map.size),groundMaterial(map,quality,options));
   floor.rotation.x=-PI/2; floor.receiveShadow=true;
   root.add(floor);
   const surface=materialFactory(quality,storm);
   const stone=batch(surface('stone')),bricks=batch(surface('masonry')),wood=batch(surface('wood'));
   const plants=batch(surface('foliage')),flags=batch(surface('cloth')),metal=batch(surface('bronze'));
   const distant=batch(new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true,map:surface('stone').map}));
-  const pale=0xfffffa, sandstone=port?0xf0d7ac:0xeebc87, granite=0x8a7462;
-  const blue=0x216675, oxblood=0xa13824, brass=0xf9bb60, cedar=0x965c39, oak=0x653b26;
+  const luminous=batch(new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true}));
   const accent=z=>z>=0?blue:oxblood;
   const {box,turn,face}=stone;
 
@@ -128,7 +132,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
     const drum=(h-1.75)/count;
     for(let j=0;j<count;j++){
       const base=.87+j*drum,lo=rad*(1-.15*j/count),hi=lo-.15*rad/count;
-      turn(x,base,z,lo,hi,drum-.015,j%3?0xfaf5e7:pale,segments,.069);
+      turn(x,base,z,lo,hi,drum-.015,j%3?palette.drum:pale,segments,.069);
       turn(x,base+drum-.015,z,hi*.985,hi*.985,.015,0x806f5b,segments,.069);
     }
     if(!low) {
@@ -206,11 +210,13 @@ export function buildWorld(scene,map,quality='high',options={}) {
     box(x,h+3.72,z,1.3,.43,1.3,pale);
     turn(x,h+4.15,z,.45,.04,1.65,brass);
   }
-  if(map.id==='citadel'||map.id==='gardens') temple(0,-30,22,10.6);
-  if(port||map.id==='citadel') temple(port?-9:0,32,port?15:20,port?7:9);
-  for(let i=0;i<44;i++) {
-    const a=i*2.4,rad=36+r()*16,x=Math.cos(a)*rad,z=Math.sin(a)*rad;
-    if(port && (x>22||z< -23)) continue;
+  if(map.id==='citadel') temple(0,-edge-6,22,10.6);
+  if(port||map.id==='citadel') temple(port?-9:0,edge+8,port?15:20,port?7:9);
+  // Distant buildings must clear the corners as well as the straight walls.
+  const houses=forge||frost||map.id==='oracle'?0:44;
+  for(let i=0;i<houses;i++) {
+    const a=i*2.4,rad=edge*Math.SQRT2+8+r()*14,x=Math.cos(a)*rad,z=Math.sin(a)*rad;
+    if(port && (x>edge-2||z<1-edge)) continue;
     const h=r()*9+3,w=4+r()*5;
     distant.box(x,-2,z,w,h+2,6,i%3?0xe6bf95:0xe0d1b0);
     distant.box(x,h-.19,z,w+.16,.19,6.15,0x603d2f);
@@ -240,7 +246,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   // The harbor's seaward edges are marked by a low stone parapet.
   let water;
   if(port) {
-    water=sea(root,{key,night,storm,dusk,haze});
+    water=sea(root,{key,night,storm,dusk,haze,edge});
     function ship(x,z,scale) {
       const point=(u,v,t)=>[x+scale*u,scale*v-1,z+scale*t];
       for(const s of [-1,1]) {
@@ -263,9 +269,9 @@ export function buildWorld(scene,map,quality='high',options={}) {
         flags.face(p(i,j+1),p(i+1,j+1),p(i+1,j),p(i,j),i===-3||i===2?oxblood:0xffefd5);
       }
     }
-    ship(6,-39,1.48); ship(-13,-45,.87); ship(35,-18,1.2); ship(41,4,1);
+    ship(6,-edge-15,1.48); ship(-13,-edge-21,.87); ship(edge+11,-18,1.2); ship(edge+17,4,1);
     for(const s of [-1,1]) {
-      const x=s*19,z=-32;
+      const x=s*19,z=-edge-8;
       bricks.box(x,-1,z,6,7,6,sandstone,.83);
       bricks.box(x,6,z,5,7,5,pale,.79);
       box(x,13,z,5,.5,5,sandstone);
@@ -305,7 +311,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
     }
   }
   for(const s of [-1,1]) {
-    const paint=accent(s), a=s*24.6;
+    const paint=accent(s), a=s*(edge+.6);
     for(const alongZ of [false,true]) {
       const sea=port&&(alongZ?s===1:s===-1);
       const h=sea?.87:(alongZ?3.65:3.05);
@@ -313,22 +319,23 @@ export function buildWorld(scene,map,quality='high',options={}) {
         if(alongZ) mat.box(a,y,pos,depth,height,len,tint);
         else mat.box(pos,y,a,len,height,depth,tint);
       };
-      wall(0,-1,49,h+1,1.19,pale,bricks);
-      wall(0,h-.34,49,.19,1.29,sea?granite:paint);
-      wall(0,h-.15,49,.15,1.42,sandstone);
-      for(let i=-24;i<=24;i+=6) {
+      wall(0,-1,map.size+1,h+1,1.19,pale,bricks);
+      wall(0,h-.34,map.size+1,.19,1.29,sea?granite:paint);
+      wall(0,h-.15,map.size+1,.15,1.42,sandstone);
+      for(let j=-5;j<=5;j++) {
+        const i=edge*j/5;
         wall(i,0,1.4,h+.38,1.45,sandstone);
         wall(i,h+.38,1.53,.21,1.53,pale);
         if(sea) {
           wall(i,h+.59,.48,.48,.55,oak);
           continue;
         }
-        if(alongZ || i!==0) {
-          const px=alongZ?s*26.5:i, pz=alongZ?i:s*26.5;
-          if(port || i%12===0) palm(px,pz,7+r()*3);
+        if((alongZ || i!==0) && !frost && !forge) {
+          const px=alongZ?s*(edge+2.5):i, pz=alongZ?i:s*(edge+2.5);
+          if((port || j%3===0) && map.id!=='oracle') palm(px,pz,7+r()*3);
           else cypress(px,pz);
         }
-        if(i%12===0) {
+        if(j%2===0) {
           if(alongZ) hanging(a-s*.99,h+.28,i,1.22,2.76,accent(i),true);
           else hanging(i,h+.3,a-s*.99,1.22,2.68,paint);
         }
@@ -365,8 +372,9 @@ export function buildWorld(scene,map,quality='high',options={}) {
   }
   function cargo(x,z,w,d,h) {
     const cols=Math.max(1,Math.round(w/1.8)),rows=Math.max(1,Math.round(d/1.95));
-    const a=w/cols-.045,b=d/rows-.045,c=1.32;
-    for(let u=0;u<cols;u++) for(let v=0;v<rows;v++) for(let j=0;j<h-.2;j+=1.35) {
+    const layers=Math.max(1,Math.round(h/1.35)),a=w/cols-.045,b=d/rows-.045,c=h/layers-.03;
+    for(let u=0;u<cols;u++) for(let v=0;v<rows;v++) for(let n=0;n<layers;n++) {
+      const j=n*h/layers;
       const px=x+(u+.5-cols/2)*w/cols,pz=z+(v+.5-rows/2)*d/rows;
       wood.box(px,j,pz,a-.11,c,b-.11,r()>.5?0xc88b54:0xe7a36b);
       for(const s of [-1,1]) {
@@ -402,7 +410,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   }
   function rubble(x,z) {
     const u=r();
-    if(u<.53) {
+    if(u<.53 && !frost && !forge) {
       const h=.12+r()*.22;
       for(let i=0;i<7;i++) {
         const dx=(r()-.5)*.38, dz=(r()-.5)*.38;
@@ -410,7 +418,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
       }
     } else {
       const t=.032+r()**2*.112;
-      stone.turn(x,-.014,z,t,t*.61,t*.71,r()<.4?0xae9478:0xd9c9a6,5,.3);
+      stone.turn(x,-.014,z,t,t*.61,t*.71,r()<.4?granite:sandstone,5,.3);
     }
   }
 
@@ -422,10 +430,13 @@ export function buildWorld(scene,map,quality='high',options={}) {
         box(x,0,z,w,.55,d,granite); box(x,.55,z,w,.4,d,sandstone,.8);
         box(x,.95,z,w*.79,h-1.91,d*.79,pale,.7);
         box(x,h-.96,z,w*.57,.15,d*.57,paint);
-        box(x,h-.81,z,w*.57,.81,d*.57,brass,0);
+        box(x,h-.81,z,w*.57,.81,d*.57,brass,.01);
         for(let s=0;s<4;s++) for(let i=0;i<6;i++){
           const dx=Math.cos(s*PI/2),dz=Math.sin(s*PI/2);
-          const p=(a,b)=>[x+dx*(.697-(i*.5+b)*.054)+dz*a,1.38+i*.5+b,z+dz*(.697-(i*.5+b)*.054)-dx*a];
+          const p=(a,b)=>{
+            const y=1.38+i*.5+b, radius=.395*w*(1-.3*(y-.95)/(h-1.91))+.015;
+            return [x+dx*radius+dz*a,y,z+dz*radius-dx*a];
+          };
           face(p(0,.19),p(.14,0),p(0,-.19),p(-.14,0),paint);
         }
         break;
@@ -440,17 +451,19 @@ export function buildWorld(scene,map,quality='high',options={}) {
     }
   }
   const fires=[];
+  landmarks({map,edge,palette,accent,low,r,stone,wood,distant,flags,metal,luminous,fires});
   const district=buildDistrict({map,root,batch,surface,fires,stone,bricks,wood,flags,plants,distant,
-    palette:{pale,sandstone,granite,blue,oxblood,brass,cedar,oak},accent,hanging,palm,
+    palette,accent,hanging,palm,
     frieze,cypress,r,low,cursed});
   const stations=cursed?stationModels(root,map,batch,surface):null;
-  const weatherUpdate=skyEffects({root,r,low,key,scene,weather,cursed,port});
+  const weatherUpdate=skyEffects({root,r,low,key,scene,weather,cursed,port,edge,forge,frost});
   for(let i=0;i<(low?60:165);i++) {
-    const a=23.9-r()*.43,b=(r()-.5)*47;
+    const a=edge-.1-r()*.43,b=(r()-.5)*(map.size-1);
     rubble(i%2?a:-a,b);rubble(b,i%2?a:-a);
   }
 
   metal.finish(root,true); stone.finish(root,true); bricks.finish(root,true); wood.finish(root,true);
+  luminous.finish(root,false);
   distant.finish(root,false); const leaves=plants.finish(root,false);
   const cloth=flags.finish(root,true);
   // Vary the wind in the vertex shader; the static buffers never re-upload.
@@ -465,7 +478,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
     `);
   };
 
-  const freeLight=low?null:bounceLight(root,map.blocks,fires,night,cursed,clock);
+  const freeLight=low?null:bounceLight(root,map.blocks,fires,night,cursed,clock,map.size);
   const flock=batch(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
   for(let i=0;i<16;i++) {
     const x=34+r()*5, y=11+r()*7,z=(r()-.5)*29;

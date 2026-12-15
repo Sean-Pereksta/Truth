@@ -3,6 +3,9 @@ import {Armory} from './armory.js';
 import {restoreLoadouts, activeCode, startSlot, slotWeapon, WEAPONS} from './loadouts.js';
 import {warriors,armors,abilities,talents,rank,rankName,challenges,rewards,restoreCareer,refreshDay,masteryLevel,recordMatch,prestige} from './career.js';
 import {restoreSetup,chooseMode,gameSettings,setupIssue,configure,arenas,haunted,modes,variants,levels} from './setup.js';
+import {armorSets} from './equipment.js';
+import {mapController} from './controller.js';
+import {getMap} from './maps.js';
 import {pollMenu} from './menu-pad.js';
 export {validGame,gameSettings} from './setup.js';
 export {buildFor} from './career.js';
@@ -23,6 +26,22 @@ export function loadProfile(){
       (globalThis.matchMedia?.('(pointer:coarse)').matches?'low':'high')
   };
 }
+// The glyphs match the distinguishing silhouette of each set.
+const armorMarks=[
+  'M7 7Q6 1 18 2L15 6M5 20V10Q12 1 19 10V20L14 17V13H10V17ZM6 11L12 13L18 11',
+  'M5 4H19L20 18L12 22L4 18ZM4 9H20M8 13H16M10 16V18M14 16V18',
+  'M2 6L4 9L12 4L20 9L22 6M4 9H20M6 9L4 17L12 21L20 17L18 9M9 12L12 16L15 12',
+  'M3 6L8 11L12 3L16 11L21 6L18 19H6ZM6 15H18',
+  'M4 13Q1 6 12 3Q22 4 20 12L8 17L4 14L3 21M4 11L17 5M8 17L16 21L20 12',
+  'M2 4L4 15L12 21L20 15L22 4L15 8L12 3L9 8ZM3 9L12 16L21 9M12 10V21',
+  'M6 13Q-1 9 5 3L10 7H14L19 3Q25 9 18 13M6 8L7 18L12 22L17 18L18 8M9 12H15M11 16V18M14 16V18',
+  'M2 3L4 9L9 12M6 3L7 8H4M22 3L20 9L15 12M18 3L17 8H20M7 13L12 9L17 13L12 22Z',
+  'M12 2Q3 5 3 19L12 22L21 19Q21 5 12 2ZM7 16Q12 5 17 16L12 19Z',
+  'M12 1V5M4 4L7 7M20 4L17 7M1 12H5M23 12H19M4 20L7 17M20 20L17 17M12 7L17 12L12 22L7 12Z',
+  'M2 7L8 11L12 2L16 11L22 7L19 17L12 22L5 17ZM12 2V22M6 13L12 17L18 13',
+  'M3 6L8 8L15 2L18 10L22 11L12 22L5 16ZM8 8L12 22L15 2M6 13L11 15L19 12'
+];
+const armorMark=i=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+armorMarks[i]+'"/></svg>';
 function save(p) {
   try {localStorage.setItem(key,JSON.stringify(p));return true;} catch{return false;}
 }
@@ -63,6 +82,7 @@ export class Lobby {
     $('start').onclick=()=>action('start');
     $('setup').onclick=()=>configure(this);
     $('split').onclick=()=>configure(this,true);
+    $('chooseMap').onclick=()=>this.chooseMap();
     $('chooseMode').onclick=()=>this.choose();
     $('settings').onclick=$('rename').onclick=()=>this.settings();
     $('social').onclick=()=>this.friends();
@@ -94,6 +114,30 @@ export class Lobby {
     });
     selected('modeList',zombie?p.variant:p.mode);
   }
+  chooseMap(){
+    if(this.waiting)return;
+    const p=this.p,zombie=p.mode==='zombies';
+    const palette=['#f6c475','#67dfd2','#a9d87c','#ef9873','#ecb36f','#dbba82','#ff7554','#c2a7ff','#ffbe54','#95d9ff'];
+    const list=Object.entries(zombie?haunted:arenas).map(([id,name],i)=>{
+      const map=getMap(id,p), half=map.size/2;
+      // Draw the plan from the same solids used in the match.
+      const plan=map.blocks.filter(b=>!b.disabled).map(b=>
+        '<rect x="'+(b.x-b.w/2)+'" y="'+(b.z-b.d/2)+'" width="'+b.w+'" height="'+b.d+'" opacity="'+Math.min(.95,.23+b.h/8)+'"/>').join('');
+      return '<button data-arena="'+id+'" aria-pressed="'+(id===p.map)+'" style="--ink:'+palette[i]+'">'+
+        '<svg aria-hidden="true" viewBox="-'+half+' -'+half+' '+map.size+' '+map.size+'">'+plan+
+        '<circle r="3.5" fill="none" stroke="currentColor" stroke-width="1"/></svg>'+
+        '<span><small>'+String(i+1).padStart(2,'0')+' · '+map.size+' × '+map.size+' m</small><b>'+name+'</b>'+
+        map.checkpoints.length+' checkpoints</span></button>';
+    }).join('');
+    this.modal('maps','Select arena','<div class="arena-grid">'+list+'</div>');
+    for(const el of $('panel').querySelectorAll('[data-arena]'))el.onclick=()=>{
+      const changed=p.map!==el.dataset.arena;
+      p.map=el.dataset.arena;
+      this.close();this.refresh();if(changed)this.action('map');
+      $('chooseMap').focus({preventScroll:true});
+    };
+    $('panel').querySelector('[aria-pressed=true]')?.focus();
+  }
   get heroKit(){return this.tab==='armory'||this.p.mode!=='gun'||this.waiting ? activeCode(this.p) : 0;}
   get heroWeapon(){
     if(this.tab==='armory')return this.armory.weapon;
@@ -120,8 +164,8 @@ export class Lobby {
     $('split').hidden=!!party;
     $('split').querySelector('b').textContent=p.locals>1?p.locals+' players':p.keyboard?'Solo':'1 controller';
     $('mapName').textContent=(zombie?haunted:arenas)[p.map];
-    $('mapIndex').textContent='Arena 0'+(Object.keys(arenas).indexOf(p.map)+1)+' / 06';
-    mode.disabled=$('setup').disabled=$('start').disabled=$('nextMap').disabled=$('prevMap').disabled=guest;
+    $('mapIndex').textContent='Maps · '+String(Object.keys(arenas).indexOf(p.map)+1).padStart(2,'0')+' / '+Object.keys(arenas).length+' ▾';
+    mode.disabled=$('chooseMap').disabled=$('setup').disabled=$('start').disabled=$('nextMap').disabled=$('prevMap').disabled=guest;
     $('start').querySelector('span').textContent=guest?'Waiting for host':party?'Start room':zombie?'Begin night':'Start match';
     $('partyBar').hidden=!party;
     $('partyBar').textContent=party?'Room '+party.code+' · '+party.roster.length+' / '+(zombie?4:p.mode==='duel'?2:8)+' online':'';
@@ -153,11 +197,16 @@ export class Lobby {
   }
   warriors(){
     const p=this.p,b=p.builds[p.selected], root=$('warriors');
-    const pick=(field,list)=>'<div class="kit-tabs">'+list.map((name,i)=>
-      '<button data-'+field+'="'+i+'" aria-pressed="'+(b[field]===i)+'"'+(field==='armor'&&i===3&&!p.prestige?' disabled':'')+'>'+name+'</button>').join('')+'</div>';
+    const pick=(field,list)=>'<div class="'+(field==='armor'?'armor-grid':'kit-tabs')+'">'+list.map((name,i)=>{
+      const armor=field==='armor',locked=armor&&i===3&&!p.prestige;
+      const finish=armor?' style="--metal:'+armorSets[i][1]+'" title="'+armorSets[i][2]+'"':'';
+      return '<button data-'+field+'="'+i+'" aria-pressed="'+(b[field]===i)+'"'+finish+(locked?' disabled':'')+'>'+
+        (armor?armorMark(i):'')+name+(locked?' · 55':'')+'</button>';
+    }).join('')+'</div>';
     const labels=abilities[b.ability],talent=talents[b.perk];
     root.innerHTML='<div class="report"><small>Equipped loadout</small><h2></h2><h3>Warrior</h3>'+pick('warrior',warriors)+
-      '<h3>Armor</h3>'+pick('armor',armors)+(!p.prestige?'<p>Enter prestige at rank 55 to unlock Royal armor.</p>':'')+
+      '<div class="armor-heading"><h3>Armor</h3><button class="frame" id="inspect">Inspect in 3D '+icon('next')+'</button></div>'+pick('armor',armors)+'<div class="armor-note" aria-live="polite"><b>'+armors[b.armor]+'</b> · '+armorSets[b.armor][2]+'</div>'+
+      (['race','gun'].includes(p.mode)?'<p>Armor is cosmetic in Parkour Race and Gun Game.</p>':'')+(!p.prestige?'<p>Enter prestige at rank 55 to unlock Royal armor.</p>':'')+
       '<div class="row">'+icon(labels[1])+'<b>'+labels[0]+'</b><span>'+labels[2]+'</span></div>'+
       (talent?'<div class="row">'+icon(talent[1])+'<b>'+talent[0]+'</b><span>'+talent[2]+'</span></div>':'')+
       '</div>'+primary('editBuild','Edit loadout');
@@ -167,7 +216,38 @@ export class Lobby {
       b[field]=i;this.refresh();this.action('kit');
       root.querySelectorAll('[data-'+field+']')[i].focus({preventScroll:true});
     };
+    $('inspect').onclick=()=>this.inspectArmor();
     $('editBuild').onclick=()=>{this.show('armory');this.armory.open(true);};
+  }
+  inspectArmor(){
+    const build=this.p.builds[this.p.selected];
+    this.modal('inspect','Armor',
+      '<div class="inspection"><div class="set-switch">'+
+      '<button class="frame" id="priorSet" aria-label="Previous armor">'+icon('prev')+'</button>'+
+      '<strong id="setTitle" aria-live="polite"></strong>'+
+      '<button class="frame" id="nextSet" aria-label="Next armor">'+icon('next')+'</button></div>'+
+      '<p id="setPower"></p><div class="set-actions">'+
+      '<button class="frame" id="turnSet">'+icon('reset')+' Rotate</button>'+
+      '<button class="primary" id="wearSet">Equip</button></div></div>');
+    const state=this.inspection={armor:build.armor,angle:-.24};
+    const show=delta=>{
+      state.armor=(state.armor+delta+armors.length)%armors.length;
+      const i=state.armor,locked=i===3&&!this.p.prestige;
+      $('setTitle').textContent=armors[i];
+      $('setTitle').style.color=armorSets[i][1];
+      $('setPower').textContent=locked?'Enter prestige at rank 55 to equip Royal.':armorSets[i][2];
+      $('wearSet').disabled=locked;
+      $('wearSet').textContent=locked?'Locked':build.armor===i?'Done':'Equip';
+    };
+    $('priorSet').onclick=()=>show(-1);
+    $('nextSet').onclick=()=>show(1);
+    $('turnSet').onclick=()=>{state.angle+=Math.PI/4;};
+    $('wearSet').onclick=()=>{
+      build.armor=state.armor;
+      this.close();this.refresh();this.action('kit');
+      $('inspect').focus({preventScroll:true});
+    };
+    show(0);$('nextSet').focus();
   }
   challenges(){
     const p=this.p;
@@ -218,12 +298,17 @@ export class Lobby {
     this.toaster=setTimeout(()=>$('toast').hidden=true,3600);
   }
   close(){
+    this.inspection=null;
     this.dialog=null;
     $('overlay').hidden=true;
     $('panel').replaceChildren();
   }
   dismiss(){
     if(!this.dialog || this.dialog==='result') return;
+    if(this.dialog==='controls'||this.dialog==='inControls'){
+      if(this.cancelMapping?.())return;
+      return this.settings(this.dialog==='inControls');
+    }
     if(this.dialog==='pause'||this.dialog==='scores') this.action('resume');
     else if(this.dialog==='inSettings'||this.dialog==='kitPause') this.action('pause');
     else {
@@ -232,6 +317,7 @@ export class Lobby {
     }
   }
   modal(id,title,body,canClose=true){
+    this.inspection=null;
     this.dialog=id;
     $('overlay').hidden=false;
     $('panel').classList.remove('match-config');
@@ -246,11 +332,13 @@ export class Lobby {
       (!inGame?select('quality','Graphics',{low:'Low',medium:'Medium',high:'High',ultra:'Ultra'}):'')+
       '<label>Look sensitivity<input id="sensitivity" type="range" min=".35" max="2.5" step=".05"></label>'+
       '<label>Sound<input id="volume" type="range" min="0" max="1" step=".05"></label>'+
+      secondary('remap','Map controller')+
       '<details open><summary>Controls</summary>'+
-      '<p><b>Controllers</b> · Move with the left stick and look with the right. L3 sprints, A jumps, B crouches or slides, X interacts or revives, Y switches gear. RT attacks, LT focuses, LB defends and RB uses your ability. View shows scores. Start pauses.</p>'+
+      '<p><b>Default controller</b> · Move with the left stick and look with the right. L3 sprints, A jumps, B crouches or slides, X interacts or revives, Y switches gear. RT attacks, LT focuses, LB defends and RB uses your ability. View shows scores. Start pauses.</p>'+
       '<p><b>Menus</b> · D-pad up and down move focus. Left and right adjust choices. A selects, B returns and the bumpers switch tabs.</p>'+
       '<p><b>Touch</b> · Drag left to move and right to look. Push the stick fully forward to sprint. Hold attack and drag to aim. Tap the crosshair to focus or gear to switch.</p>'+
       '<p><b>Desktop</b> · WASD moves. Mouse or arrows look. Left click or F attacks. Right click or E focuses. Space jumps, Shift sprints, C crouches or slides. Use 1–3 or Q to switch gear, G to defend and V for your ability. Tab shows scores. Esc pauses.</p>'+
+      '<p><b>Slide</b> · Tap C, B or Slide while moving. Steer with movement, or sprint first for a longer slide. Hold to crouch. Look for low passages near each base.</p>'+
       '<p><b>Timing</b> · Hold focus and attack together. Release attack on gold. Jump toward a ledge and hold forward to pull up, or pull back to drop.</p>'+
       '<p><b>Zombies</b> · Press R or X at a station. Blessings cycle at shrines. Call for help when down, or hold Interact beside a teammate to revive.</p></details>'+
       primary('done','Done')+(!inGame?'<a class="secondary" href="https://www.catnmice.com/lobby/lobby.html">Cat’N Mice lobby</a>':''));
@@ -265,6 +353,7 @@ export class Lobby {
         this.refresh();
       };
     }
+    $('remap').onclick=()=>mapController(this,inGame);
     $('done').onclick=()=>this.dismiss();
   }
   friends(){

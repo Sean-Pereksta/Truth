@@ -3,6 +3,7 @@ import { WEAPONS, weaponStats, attachments, RUNES, CHARMS } from './loadouts.js'
 
 const byId=id=>document.getElementById(id);
 import {objectiveLabel} from './objectives.js';
+import {perfectWindow} from './equipment.js';
 import {abilities} from './career.js';
 const names={dom:'Domination',relic:'Capture the Relic',last:'Last Warrior',duel:'Gladiator Duel',infected:'Infected',race:'Parkour Race',siege:'Siege',zombies:'Rise of the Fallen',team:'Team Deathmatch',ffa:'Deathmatch',hill:'King of the Hill',gun:'Gun Game'};
 const teal='#63efde',red='#ff7562',gold='#f4ca7c';
@@ -234,12 +235,13 @@ export class HUD {
     }else if(['infected','siege'].includes(match.mode))label(this.target,match.mode==='infected'?'Alive':'Temple');
     const powerName=abilities[me.ability]?.[0];
     const info=[s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
-      powerName?powerName+(me.abilityTime>0?' '+Math.ceil(me.abilityTime)+'s':' ready'):''];
+      powerName?powerName+(me.active>0?' active':me.abilityTime>0?' '+Math.ceil(me.abilityTime)+'s':' ready'):''];
     label(this.statusLine,info.filter(Boolean).join('  ·  '));
-    const ready=me.charge>=.48&&me.charge<=.64;
+    const [early,late]=perfectWindow(me);
+    const ready=me.charge>=early&&me.charge<=late;
     this.reticle.style.color=ready?gold:me.charge?'#83e2fc':'';
     label(this.prompt,me.reward||me.prompt||(me.reviveProgress?'Reviving '+Math.floor(me.reviveProgress*100)+'%':
-      match.time-me.parried<.65?'Parry':me.guard?'Guard':me.perfect?'Perfect release':ready?'Release':me.charge?'Focus':''));
+      match.time-me.parried<.65?'Parry':me.guard?'Guard':me.perfect?'Perfect release':ready?'Release':me.charge?'Focus':me.slide?'Sliding':''));
     this.energy.style.transform='scaleX('+me.stamina/100+')';
     this.scan-=dt;
     if(this.scan<=0 && this.ctx) {
@@ -250,7 +252,7 @@ export class HUD {
       this.feed.lastElementChild.remove();
 
     label(this.hp,me.hp);
-    this.health.style.transform='scaleX('+me.hp/(me.maxHp||100)+')';
+    this.health.style.transform='scaleX('+me.hp/me.maxHp+')';
     this.life.classList.toggle('low',me.hp<=30);
     label(this.protection,me.shield>0 ? 'Protected' : me.chill>0 ? 'Chilled' : me.streak>1 ? me.streak+' streak' : '');
     if(this.current!==me.weapon || this.kit!==me.kit) {

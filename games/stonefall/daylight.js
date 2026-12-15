@@ -46,7 +46,7 @@ export function lightHands(light,ambient,world,camera,state,dt,blocks){
   ambient.intensity=sky.intensity*(1.26+.26*state.sun);
 }
 
-export function sea(root,{key,night,storm,dusk,haze}){
+export function sea(root,{key,night,storm,dusk,haze,edge}){
   const geometry=new T.PlaneGeometry(184,184);
   geometry.rotateX(-Math.PI/2);
   const material=new T.ShaderMaterial({
@@ -54,7 +54,7 @@ export function sea(root,{key,night,storm,dusk,haze}){
       clock:{value:0},sun:{value:key.position.clone().normalize()},
       lightTint:{value:key.color},mist:{value:new T.Color(haze)},
       tint:{value:new T.Color(night?0x06122a:storm?0x193d54:dusk?0x19586b:0x096776)},
-      gust:{value:storm?1.9:1}
+      gust:{value:storm?1.9:1},quay:{value:edge+1}
     },
     vertexShader:`
       varying vec3 point;
@@ -64,7 +64,7 @@ export function sea(root,{key,night,storm,dusk,haze}){
       }`,
     fragmentShader:`
       uniform vec3 sun,lightTint,mist,tint;
-      uniform float clock,gust;
+      uniform float clock,gust,quay;
       varying vec3 point;
       void main(){
         vec3 look=cameraPosition-point;
@@ -82,7 +82,7 @@ export function sea(root,{key,night,storm,dusk,haze}){
         vec3 sky=mix(mist,tint,clamp(refl.y*1.4,0.,.91));
         float spark=max(dot(refl,sun),0.);
         vec3 col=mix(tint*(.92+.14*b+.15*c),sky,fr)+lightTint*(pow(spark,134.)*3.8+pow(spark,21.)*.33);
-        float shore=smoothstep(.95,1.18,.86*a+.27*d+.41*b)*exp(-.15*abs(max(abs(p.x),abs(p.y))-25.));
+        float shore=smoothstep(.95,1.18,.86*a+.27*d+.41*b)*exp(-.15*abs(max(abs(p.x),abs(p.y))-quay));
         col=mix(col,mist,.62*shore);
         gl_FragColor=vec4(mix(col,mist,smoothstep(22.,123.,length(look))),1.);
         #include <tonemapping_fragment>

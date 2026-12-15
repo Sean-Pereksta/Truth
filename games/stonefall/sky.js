@@ -158,7 +158,7 @@ function ranges(r, {low,quality,port,map}) {
       const x = Math.cos(angle), z = Math.sin(angle);
       const fold = spurs[k], summit = peaks[k];
       const ridge = cliff ? Math.min(.21,summit)+.11*T.MathUtils.smoothstep(summit,.02,.12) : summit;
-      const height = crest*(1+ridge)*(port ? .65+.48*z : 1);
+      const height = crest*(1+ridge)*(port ? .65+.48*z : map.id==='frost' ? 1.73 : map.id==='forge' ? 1.38 : 1);
       const radius = base*(1+.09*fold-(.17+fold*.16)*t);
       const y = height*(1-t)*(1+t*fold)-4*t;
       points[3*at] = x*radius;
@@ -215,6 +215,10 @@ const ridgeFragment = `
     float light = clamp(dot(n,source)+.36*(grain.g-.48),0.,1.);
     vec3 cliff = mix(shadow,rock,light);
     cliff *= .27+.62*grain.r+.41*beds+.32*grain.g+.23*n.y-.15*n.x;
+    #ifdef FROST_RANGE
+      float drift = strata.y + .78*grain.r + .51*beds + .54*n.y;
+      cliff = mix(cliff,mix(air,rock,.24+.67*light),smoothstep(1.53,1.8,drift));
+    #endif
     float depth = distanceToEye*(.0044+.006*storm+.022*mist+.009*dust);
     float foot = exp(-max(strata.y,0.)*1.65);
     float haze = clamp(1.-exp(-depth)+.28*foot,0.,.98);
@@ -233,22 +237,24 @@ export function skyDome(root,r,options) {
   const mood = cursed ? 0 : night ? 1 : storm ? 2 : dusk ? 3 : 4;
   const tone = (...palette)=>({value:new T.Color(palette[mood])});
   const green = port || map.id==='gardens' || map.id==='village';
+  const forge=map.id==='forge',frost=map.id==='frost',moon=map.id==='oracle';
   const uniforms = {
     atlas:{value:atlas}, source:{value:source}, time:{value:0},
-    cover:{value:storm ? .39 : night ? .52 : .536}, storm:{value:storm?1:0},
+    cover:{value:storm ? .39 : forge ? .452 : night ? .52 : .536}, storm:{value:storm?1:0},
     mist:{value:mist?1:0}, dust:{value:weather==='sand'?1:0}, flash:{value:0},
     air:{value:root.parent.fog.color},
-    zenith:tone(0x090816,0x050922,0x2e475e,0x152e55,port?0x11517e:0x173f72),
-    midSky:tone(0x6d1837,0x20345d,0x7795ae,0xce6661,port?0x52add0:0x548fc3),
+    zenith:tone(0x090816,0x050922,0x2e475e,0x152e55,forge?0x503044:moon?0x2d2971:port?0x11517e:0x173f72),
+    midSky:tone(0x6d1837,0x20345d,0x7795ae,0xce6661,forge?0xd27a56:moon?0x8582d3:port?0x52add0:0x548fc3),
     halo:tone(0xe74923,0x669bea,0x677786,0xff8838,0xffe9ba),
     disc:tone(0xffad65,0xe8f6ff,0xdceafa,0xffe885,0xffffee),
-    bright:tone(0x9f373b,0x4e648d,0xb7c4cf,0xffbe85,0xfffceb),
-    shade:tone(0x1d1028,0x12172e,0x405264,0x774762,0x8297b1),
-    rock:tone(0xc45844,0x667dac,0x7b8683,0xd38356,green?0x9b9578:0xe1ab7a),
-    shadow:tone(0x201025,0x0e142a,0x32495a,0x432d45,green?0x324b50:0x674b4b)
+    bright:tone(0x9f373b,0x4e648d,0xb7c4cf,0xffbe85,forge?0xffca88:0xfffceb),
+    shade:tone(0x1d1028,0x12172e,0x405264,0x774762,forge?0x513843:0x8297b1),
+    rock:tone(0xc45844,0x667dac,0x7b8683,0xd38356,frost?0xf5fcff:moon?0xada1cd:forge?0xa45e42:green?0x9b9578:0xe1ab7a),
+    shadow:tone(0x201025,0x0e142a,0x32495a,0x432d45,frost?0x335677:moon?0x413760:forge?0x42273a:green?0x324b50:0x674b4b)
   };
   const mountain = new T.Mesh(terrain,new T.ShaderMaterial({
     uniforms,vertexShader:ridgeVertex,fragmentShader:ridgeFragment,
+    defines:{FROST_RANGE:frost},
     side:T.DoubleSide,toneMapped:false
   }));
   const sky = new T.Mesh(new T.SphereGeometry(1,24,12),new T.ShaderMaterial({
