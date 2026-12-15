@@ -277,7 +277,12 @@ test('four human seats and twelve AI houses preserve sixteen-house capacity',()=
   const match=createAuthority({...config,enemies:15,scale:'continent'},{humanTeams:Array.from({length:MAX_HUMANS},(_,i)=>i)});
   assert.equal(match.game.teams.length,16);assert.equal(new Set(match.game.units.map(value=>value.id)).size,match.game.units.length);
   let calls=0;match.game.ai=()=>calls++;for(const team of match.game.teams)team.aiClock=-1;match.step();assert.equal(calls,12);
-  assert.ok(match.game.teams.every(value=>value.cap===280));assert.equal(match.game.units.length,16*70);
+  // This Continent map assigns one hamlet to every starting castle.
+  for(const s of match.game.teams){
+    assert.equal(match.game.farms.filter(f=>f.ownerTeam===s.id&&f.village).length,3);
+    assert.equal(s.farmSupply,5);assert.equal(s.cap,285);assert.equal(s.count,70);
+  }
+  assert.equal(match.game.units.length,16*70);
   assert.throws(()=>createAuthority({...config,enemies:15},{humanTeams:[0,1,2,3,4]}),'a fifth human seat is unsupported');
 });
 test('campaign settings preserve mode army counts and participating houses',()=>{
@@ -452,7 +457,9 @@ test('recovering the public terrain LCG does not recover private house starts',(
 test('private starts retain house identities, alliance pairs and validated permutations',()=>{
   const settings=validateCampaignConfig({...config,enemies:15,mode:'team-conquest'}),permutation=createPrivateHomePermutation(settings,()=>0),match=createAuthority(settings,{humanTeams:[0,1,2,3],privateHomePermutation:permutation});
   assert.equal(new Set(permutation).size,16);for(let team=0;team<16;team+=2)assert.equal(Math.floor(permutation[team]/2),Math.floor(permutation[team+1]/2));
-  assert.deepEqual(match.game.teams.map(value=>value.house),Array.from({length:16},(_,index)=>index));assert.ok(match.game.teams.every(value=>value.cap===280));assert.equal(match.game.units.length,1120);
+  // On the crowded Standard map every village belongs to a neutral ruin.
+  assert.deepEqual(match.game.teams.map(value=>value.house),Array.from({length:16},(_,index)=>index));
+  assert.ok(match.game.teams.every(value=>value.farmSupply===0&&value.cap===280));assert.equal(match.game.units.length,1120);
   assert.throws(()=>createAuthority({...config,mode:'team-conquest'},{privateHomePermutation:[0,2,1,3]}));assert.throws(()=>createAuthority(config,{privateHomePermutation:[0,0,1,2]}));
 });
 test('fixed private starts reproduce exact simulation regardless of guest reads',()=>{

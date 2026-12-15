@@ -154,7 +154,15 @@ export function executePlayerCommand(game,team,type,args){
         // the current holder can spend, even if a guest still sees old flags.
         const [id,kind]=args;
         if(!Number.isSafeInteger(id)||game.farms[id]?.ownerTeam!==team)invalid('Choose one of your farms.');
-        if(typeof kind!=='string'||!own(FARM_UPGRADES,kind))invalid('Choose a farm improvement.');
+        if(args.length>4||args.length>=3&&args[2]!==team)invalid('Invalid settlement order.');
+        if(typeof kind!=='string'||kind!=='level'&&kind!=='levies'&&kind!=='rebuild'&&!own(FARM_UPGRADES,kind))invalid('Choose a farm improvement.');
+        if(args.length===4){
+          if(kind==='rebuild'){
+            if(args[3]!==game.farms[id].recoveryUntil)invalid('Recovery changed. Check the current price.');
+          }else if(args[3]!==game.farms[id].level)invalid('Settlement level changed. Check the current price.');
+        }
+        // The simulation quotes the price at execution. The guest's observed
+        // state above can invalidate an action, never set its price or effect.
         response=game.upgradeFarm(id,kind,team);break;
       }
       case 'build':{if(typeof args[0]!=='string'||!own(BUILD_DEFS,args[0]))invalid('Unknown building.');const p=point(args[1],args[2]);response=game.build(args[0],p.x,p.y,team);break;}

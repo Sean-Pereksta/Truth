@@ -1,6 +1,7 @@
 import {flagSite,hasFlagPerk,updateFlag,chooseFlag} from './flag-economy.js';
 import {farmFootprint,placeFarms,updateFarms,recountManpower,trainingFactor,improveFarm,refreshManpowerRate} from './farms.js';
 import {sendForagers,manageDistricts,castleHarvest} from './farm-strategy.js';
+import {CASTLE_RECRUITS,CASTLE_RECRUIT_COOLDOWN} from './settlement.js';
 import * as Companies from './companies.js';
 import {manpowerCost,refreshRecruitment,queueCompany,trainQueuedCompanies,MAX_RESERVE,RECRUIT_POLICIES} from './recruitment.js';
 import {registerSiege,siegeCommand,updateSieges,siegeFacility,SIEGE_TRAIN} from './siege.js';
@@ -574,11 +575,23 @@ export class Game {
     const keep=this.addBuilding(team,'keep',site.x,site.y);keep.restoredCastle=true;
     site.captures++;site.progress.fill(0);site.controller=null;site.contested=false;
     for(const tile of this.tiles){if(!isPassableTile(tile)||ds({x:tile.x+.5,y:tile.y+.5},site)>8**2||this.allied(tile.owner,team)&&tile.owner!==team)continue;tile.owner=team;tile.claim=-1;tile.capture=0;}
-    this.recount();this.event(`${this.teams[team].name} restored ${site.name}: ${this.teams[team].keeps>1?'+60 troop capacity and ':''}the surrounding realm claimed.`,team);
+    this.recount();
+    const owner=this.teams[team];
+    let recruits=0;
+    // Only hostile changes of control pay. The timer belongs to the site,
+    // which survives the loss of the keep, so quick recaptures cannot farm it.
+    if(site.previousRuler!=null&&this.hostile(team,site.previousRuler)&&this.time>=(site.recruitsAt||0)){
+      recruits=Math.min(CASTLE_RECRUITS,owner.manpowerCap-owner.manpower);
+      owner.manpower+=recruits;
+      site.recruitsAt=this.time+CASTLE_RECRUIT_COOLDOWN;
+      refreshManpowerRate(owner);
+    }
+    this.event(owner.name+' restored '+site.name+' and claimed its lands.'+(recruits?' +'+Number(recruits.toFixed(1))+' Manpower.':''),team,site);
     this.effects.push({x:site.x,y:site.y,type:'capture',life:1.6,maxLife:1.6,team});return true;
   }
   ruinCastle(keep){
     const site=this.castles.find(c=>c.id===keep.castleId)||this.createCastleSite(keep,keep.team,keep.id);
+    site.previousRuler=keep.team;
     site.team=-1;site.buildingId=null;site.ruined=true;site.progress.fill(0);site.controller=null;site.contested=false;
     const s=this.teams[keep.team],remaining=this.buildings.filter(b=>b.team===keep.team&&b.type==='keep'&&b.hp>0);
     if(remaining.length){
@@ -601,7 +614,7 @@ export class Game {
     for(const b of this.buildings)if(b.team===team)b.hp=0;
     // Keep persistent map sites consistent even when a scenario eliminates a
     // faction directly, rather than damaging each of its keeps first.
-    for(const site of this.castles)if(site.team===team){site.team=-1;site.buildingId=null;site.ruined=true;site.progress.fill(0);site.controller=null;site.contested=false;}
+    for(const site of this.castles)if(site.team===team){site.previousRuler=team;site.team=-1;site.buildingId=null;site.ruined=true;site.progress.fill(0);site.controller=null;site.contested=false;}
     for(const tile of this.tiles){if(tile.owner===team)tile.owner=-1;if(tile.claim===team){tile.claim=-1;tile.capture=0;}}
     this.recountCastles();
     this.projectiles=this.projectiles.filter(p=>p.team!==team);this.fireZones=this.fireZones.filter(z=>z.team!==team);this.event(reason==='king'?`${s.name}'s king has fallen. Its army is eliminated.`:`${s.name}'s last castle has fallen. Its faction is wiped out.`,team,location);
@@ -1136,7 +1149,7 @@ export class Game {
     if(d.blocked==='unique')return result(false,'Your army already fields a dragon.');
     if(d.remaining>0)return result(false,type==='dragon'?`Dragon hatches in ${Math.ceil(d.remaining)} seconds.`:`${d.label} need ${Math.ceil(d.remaining)} more seconds to muster at their camp.`);
     const origin=this.recruitmentOrigin(team,type);if(!origin)return result(false,'A recruitment building is required.');
-    if(s.count+d.supplyRequired>s.cap)return result(false,type==='dragon'?'A dragon requires 50 free supply.':'Supply limit. Upgrade a city or capture another castle.');
+    if(s.count+d.supplyRequired>s.cap)return result(false,type==='dragon'?'A dragon requires 50 free supply.':'Supply limit. Upgrade a farm, village or city, or capture a castle.');
     if(s.gold<d.cost)return result(false,`You need ${d.cost} gold.`);
     if(s.manpower<d.manpowerCost)return result(false,`You need ${d.manpowerCost} Manpower. Protect your farms to replenish it.`);
     const anchor=s.rally||s.home,twins=!d.train&&s.sigil==='bridge'?this.buildings.filter(b=>b.team===team&&b.hp>0&&!b.fort&&(!d.house&&!d.regiment||b.type===d.requiredBuilding||d.house&&!d.regiment&&b.type==='keep'&&b.cityLevel>=4)).sort((a,b)=>ds(a,anchor)-ds(b,anchor)).slice(0,2):[];
@@ -2493,7 +2506,6 @@ export class Game {
       Forts.localBenefits(b,keeps,hp);
     }
     // The first castle is included in starting capacity. City bonuses stack per keep.
-    for(const s of this.teams)s.cap=280+Math.max(0,s.keeps-1)*60+s.citySupply;
     recountManpower(this);
     refreshRecruitment(this);
     for(const s of this.teams)s.manpowerDemand=this.trainingDemand(s.id);
@@ -3224,14 +3236,14 @@ export class Game {
     if(canUpgradeHall&&['enough','supply','blocked','manpower'].includes(production.status))reserve=Math.max(reserve,hall.cost+180);
     // Useful production has first claim on savings. Capital upgrades use surplus, never a permanent lock.
     if(canUpgradeHall&&s.gold>=hall.cost+factoryReserve+180){upgradedHall=this.upgradeTownHall(s.id).ok;if(upgradedHall)reserve=factoryReserve;}
-    plan.economyReserve=reserve;
     if(!threatened&&!upgradedHall&&army.length>48&&this.time>=(plan.towerInvestAt||0)&&typeof this.towerDetails==='function'&&typeof this.upgradeTower==='function'){
       const defensive=plan.style==='defensive'&&hall?.level>=2,towers=owned.filter(b=>b.type==='tower').map(b=>({b,d:this.towerDetails(b.id,s.id)})).filter(({d})=>d.alive&&!d.maxed&&d.level<(d.max||3));
       towers.sort((a,b)=>(a.d.level-b.d.level)*24+(Math.sqrt(ds(a.b,s.home))-Math.sqrt(ds(b.b,s.home)))*(defensive?.6:.15));
       const next=towers[0],budget=reserve+(defensive?180:250);
       if(next&&s.gold>=next.d.cost+budget&&this.upgradeTower(next.b.id,s.id).ok)plan.towerInvestAt=this.time+(defensive?40:70);
     }
-    manageDistricts(this,s,plan,owned,army,threatened,reserve);
+    reserve=manageDistricts(this,s,plan,owned,army,threatened,reserve)??reserve;
+    plan.economyReserve=reserve;
     if(!threatened&&s.gold>reserve+420&&army.length>55){
       const preferred=plan.style==='defensive'?['armor','economy','weapons']:plan.style==='siege'?['weapons','economy','armor']:['economy','weapons','armor'];
       const key=preferred.sort((a,b)=>s.upgrades[a]-s.upgrades[b]).find(k=>{const next=this.upgradeDetails(k,s.id);return next.level<next.max&&s.gold-next.cost>=reserve+180;});if(key)this.upgrade(key,s.id);

@@ -1,8 +1,9 @@
+import {settlementTier,settlementQuote,PROSPERITY_SECONDS,REBUILD_SECONDS,LEVY_COOLDOWN} from './settlement.js';
 // Farm locations are public. Ownership, improvements and raids respect fog.
 // All economic constants are per minute. Game.update consumes manpowerRate/s.
 export const FARM_RADIUS=2.75;
 export const RAID_SECONDS=12;
-export const RECOVERY_SECONDS=60;
+export const RECOVERY_SECONDS=REBUILD_SECONDS;
 export const RAID_GOLD=50;
 export const SUPPLY_GRACE_SECONDS=20;
 export const FARM_YIELD=2;
@@ -13,15 +14,15 @@ export const FARM_UPGRADES=Object.freeze({
   fields:{label:'Farmland',cost:260,short:'+4/min',singleShort:'+1/min',description:'Adds 4 Manpower per minute to a village or 1 to a single farm before supply penalties.'},
   market:{label:'Market',cost:220,short:'+1.5g/s',singleShort:'+0.5g/s',description:'Earns 1.5 gold per second in villages or 0.5 at a farm, scaled by supply.'},
   watch:{label:'Watchtower',cost:240,short:'Guard',description:'Reveals nearby enemies and fires arrows while the settlement stands.'},
-  palisade:{label:'Palisade',cost:160,short:'+6s raid',description:'Raiders must hold this place for 18 seconds instead of 12.'},
+  palisade:{label:'Palisade',cost:160,short:'+6s raid',description:'Raiders must hold this place for six extra seconds at any level.'},
   hall:{label:'Muster Hall',cost:300,short:'+20%',description:'Supplied halls speed up local automatic training by 20%. One bonus per castle.'}
 });
-// Storage is in addition to the army's supply limit. Only a change of
-// ownership can remove a village's storage. A contest pauses its yield.
+// Settlement storage already accounts for its local troops. Count castle
+// supply only here so a Level 5 village adds exactly 140 to the stockpile.
 export const MANPOWER_RESERVE=Object.freeze({base:40,castle:40,level:20,village:60});
 export function manpowerLimit(s){
   const r=MANPOWER_RESERVE;
-  return s.cap+r.base+s.keeps*r.castle+s.castleUpgrades*r.level+s.heldVillages*r.village;
+  return s.cap-s.farmSupply+r.base+s.keeps*r.castle+s.castleUpgrades*r.level+s.farmStorage;
 }
 export const BASE_TRAINING=.70;
 const distance=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
@@ -93,7 +94,8 @@ export function placeFarms(g){
     const suffix=singles<names.length?'':' '+(1+Math.floor(singles/names.length));
     const name=group?group.name+' '+['Mill','Croft','Fields'][index]:names[singles++%names.length]+suffix;
     const f={id,name,x:p.x,y:p.y,radius:FARM_RADIUS,ownerTeam:null,ownerAlliance:null,claimant:null,capture:0,contested:false,
-      upgrades:[],recoveryUntil:0,cut:false,cutAt:null,excess:false,yieldRate:0};
+      upgrades:[],level:1,prosperous:false,prosperitySince:null,recoveryUntil:0,recoveryBoosted:false,
+      cut:false,cutAt:null,excess:false,yieldRate:0};
     if(group)Object.assign(f,{village:group.id,cx:group.x,cy:group.y,villageName:group.name});
     farms.push(f);
     // Only candidates near the new site need a spacing update.
@@ -215,6 +217,7 @@ function farmMap(g){
     for(const field of fields){
       field.castleId=district.site.id;
       field.upgrades=f.upgrades;
+      field.level=f.level||1;
     }
     plots.push(plot);
     district.plots.push(plot);
@@ -259,7 +262,7 @@ function mirrorRaid(p){
   for(let i=1;i<p.fields.length;i++){
     const other=p.fields[i];
     other.contested=f.contested;other.capture=f.capture;other.claimant=f.claimant;
-    other.recoveryUntil=f.recoveryUntil;
+    other.recoveryUntil=f.recoveryUntil;other.recoveryBoosted=f.recoveryBoosted;
   }
 }
 
@@ -278,8 +281,9 @@ function settleOwnership(g,map){
         field.contested=false;field.capture=0;field.claimant=null;
         // Upgrades and damage persist when the castle changes hands.
         field.cutAt=null;field.cut=!!keep;
+        field.prosperitySince=null;field.prosperous=false;
       }
-      p.watch.cooldown=0;
+      p.watch.cooldown=0;p.warnAt=0;
     }
   }
   if(dirty)supplyGraph(g,map);
@@ -307,15 +311,16 @@ export function refreshManpowerRate(s){
 }
 
 function supplyPriority(a,b){
-  return Number(a.f.cut)-Number(b.f.cut)||b.fields.length-a.fields.length||
+  return Number(!!a.f.recoveryUntil)-Number(!!b.f.recoveryUntil)||
+    Number(a.f.cut)-Number(b.f.cut)||b.fields.length-a.fields.length||b.f.level-a.f.level||
     Number(b.f.upgrades.includes('fields'))-Number(a.f.upgrades.includes('fields'))||a.dist-b.dist||a.f.id-b.f.id;
 }
 
 export function recountManpower(g){
   const map=farmMap(g);
   settleOwnership(g,map);
-  const totals=g.teams.map(()=>({income:0,fields:0,connected:0,held:0,villages:0,capacity:0}));
-  for(const s of g.teams)s.marketIncome=0;
+  const totals=g.teams.map(()=>({income:0,fields:0,connected:0,held:0,villages:0,capacity:0,storage:0}));
+  for(const s of g.teams){s.marketIncome=0;s.farmSupply=0;s.levyReadyAt??=0;}
   for(const d of map.districts){
     const keep=d.keep;
     if(!keep){
@@ -330,21 +335,30 @@ export function recountManpower(g){
     for(const p of d.plots){
       const {f,fields}=p,n=fields.length,village=n===3;
       if(village)t.held++;
-      const excess=slots<n;
-      if(!excess)slots-=n;
-      const active=!f.contested&&!(f.recoveryUntil>g.time);
+      const tier=settlementTier(f),burnt=f.recoveryUntil>g.time;
+      const excess=!burnt&&slots<n;
+      if(!burnt){
+        if(!excess)slots-=n;
+        s.farmSupply+=tier.supply;
+        t.storage+=tier.storage;
+      }
+      if(!p.linked||burnt)f.prosperitySince=null;
+      else f.prosperitySince??=g.time;
+      f.prosperous=f.prosperitySince!=null&&g.time-f.prosperitySince>=PROSPERITY_SECONDS;
+      const active=!f.contested&&!burnt;
       const factor=active?(excess?.25:1)*(f.cut?.25:1):0;
-      const rate=(n*FARM_YIELD+(village?FARM_BONUS:0)+(f.upgrades.includes('fields')?(village?4:1):0))*factor;
+      const rate=(tier.rate+(f.upgrades.includes('fields')?(village?4:1):0))*factor*(f.prosperous?1.15:1);
       if(active){
         t.income+=rate;t.fields+=n;
         if(p.linked)t.connected+=n;
         if(village)t.villages++;
-        if(f.upgrades.includes('market'))s.marketIncome+=(village?1.5:.5)*factor;
+        if(f.upgrades.includes('market'))s.marketIncome+=(village?1.5:.5)*factor*(f.prosperous?1.1:1);
         if(factor===1&&f.upgrades.includes('hall'))keep.hallBonus=true;
       }
       for(const field of fields){
         field.yieldRate=rate;field.excess=excess;
         field.cut=f.cut;field.cutAt=f.cutAt;
+        field.prosperitySince=f.prosperitySince;field.prosperous=f.prosperous;
       }
     }
   }
@@ -353,8 +367,11 @@ export function recountManpower(g){
     const t=totals[s.alliance];
     s.farmCount=t.fields;s.villageCount=t.villages;s.heldVillages=t.held;
     s.farmCapacity=t.capacity;s.connectedFarms=t.connected;
+    s.farmStorage=t.storage;
+    s.cap=280+Math.max(0,s.keeps-1)*60+s.citySupply+s.farmSupply;
     s.manpowerCap=s.alive?manpowerLimit(s):0;
     s.manpower=Math.min(s.manpower??20,s.manpowerCap);
+    s.manpowerReserve=Math.min(s.manpowerReserve||0,s.manpowerCap);
     s.manpowerGross=s.alive?((s.keeps?KEEP_YIELD+(s.keeps-1)*3:0)+s.citySupply/15*CITY_YIELD+t.income):0;
     refreshManpowerRate(s);
     s.income=s.alive?g.incomeFor(s.id):0;
@@ -363,13 +380,38 @@ export function recountManpower(g){
 
 export function improveFarm(g,id,kind,team){
   const f=Number.isInteger(id)&&g.farms[id],s=g.teams[team];
+  if(kind==='level'||kind==='levies'||kind==='rebuild'){
+    const quote=settlementQuote(g,f,team,kind);
+    if(!quote.available)return {ok:false,message:quote.message};
+    const name=f.villageName||f.name;
+    s.gold-=quote.cost;
+    if(kind==='levies'){
+      const amount=Math.min(settlementTier(f).levy,s.manpowerCap-s.manpower);
+      s.manpower+=amount;s.levyReadyAt=g.time+LEVY_COOLDOWN;
+      refreshManpowerRate(s);
+      return {ok:true,message:name+' · +'+Number(amount.toFixed(1))+' Manpower.'};
+    }
+    const fields=f.village?farmVillages(g)[f.village-1].farms:[f];
+    if(kind==='rebuild'){
+      const left=(f.recoveryUntil-g.time)/2;
+      for(const field of fields){field.recoveryBoosted=true;field.recoveryUntil=g.time+left;}
+      return {ok:true,message:name+' · Double speed · '+Math.ceil(left)+'s remaining.'};
+    }
+    const level=f.level+1;
+    for(const field of fields)field.level=level;
+    g.recountCastles();
+    const tier=settlementTier(f);
+    return {ok:true,message:name+' · Level '+level+' '+tier.label+' · +'+tier.supply+' supply total.'};
+  }
   const option=typeof kind==='string'&&Object.hasOwn(FARM_UPGRADES,kind)&&FARM_UPGRADES[kind];
-  if(!option||!s?.alive||f?.ownerTeam!==team||!f)return {ok:false,message:'Choose a farm governed by your castle.'};
+  if(!option||!s?.alive||g.winner!=null||f?.ownerTeam!==team||!f)return {ok:false,message:'Choose a farm governed by your castle.'};
   if(f.contested||f.recoveryUntil>g.time)return {ok:false,message:'Wait for the settlement to recover.'};
   if(f.upgrades.includes(kind)||f.upgrades.length>=2)return {ok:false,message:'Choose up to two different improvements.'};
   if(s.gold<option.cost)return {ok:false,message:'You need '+option.cost+' gold.'};
   s.gold-=option.cost;
-  f.upgrades.push(kind);
+  const built=[...f.upgrades,kind];
+  if(f.village)for(const field of farmVillages(g)[f.village-1].farms)field.upgrades=built;
+  else f.upgrades=built;
   g.recountCastles();
   return {ok:true,message:(f.villageName||f.name)+' · '+option.label+' complete.'};
 }
@@ -399,7 +441,7 @@ export function updateFarms(g,dt){
     const {f,watch}=p;
     if(f.recoveryUntil){
       if(f.recoveryUntil>g.time)continue;
-      f.recoveryUntil=0;mirrorRaid(p);changed=true;
+      f.recoveryUntil=0;f.recoveryBoosted=false;mirrorRaid(p);changed=true;
       // Require a fresh raid, even when raiders stay on the site.
       continue;
     }
@@ -418,14 +460,19 @@ export function updateFarms(g,dt){
     }
     if(!mixed&&hostile){
       if(f.claimant!==side){f.claimant=side;f.capture=0;}
-      f.capture+=dt/(RAID_SECONDS+(f.upgrades.includes('palisade')?6:0));
+      f.capture+=dt/(settlementTier(f).raid+(f.upgrades.includes('palisade')?6:0));
       if(f.capture>=1-1e-7){
         const owner=g.teams[f.ownerTeam];
         const gold=f.village?Math.min(RAID_GOLD,Math.max(0,Math.floor(owner.gold))):0;
         owner.gold-=gold;g.teams[raider].gold+=gold;
-        f.recoveryUntil=g.time+RECOVERY_SECONDS;
+        const cleared=[];
+        for(const field of p.fields){
+          field.level=1;field.upgrades=cleared;
+          field.prosperous=false;field.prosperitySince=null;
+        }
+        f.recoveryUntil=g.time+RECOVERY_SECONDS;f.recoveryBoosted=false;
         f.contested=false;f.capture=0;f.claimant=null;
-        const msg=p.name+' burned. Production stops for '+RECOVERY_SECONDS+'s.';
+        const msg=p.name+' burned. Production stops for 3 min. Level reset to 1.';
         g.event(msg+(gold?' Lost '+gold+' gold.':''),f.ownerTeam,p);
         g.event(msg+(gold?' Took '+gold+' gold.':''),raider,p);
         changed=true;

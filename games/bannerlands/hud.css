@@ -1136,6 +1136,19 @@ body:is(.placing,.forming,.drawer-open) #siegeOrders,
   box-shadow:0 2px 5px #0a111666;
 }
 #fieldWheel[data-mode=producer] strong {top:-124px}
+#fieldWheel[data-mode=farm] strong {
+  top:-144px;max-width:min(276px,96vw);box-sizing:border-box;
+  padding:3px 9px;white-space:pre;text-align:center;
+  font:500 11px/14px var(--hud-text);color:#bce1c8;border-radius:9px;
+  font-variant-numeric:tabular-nums;
+}
+#fieldWheel[data-mode=farm] strong::first-line {font-weight:700;color:#ffe4aa}
+#fieldWheel[data-mode=farm] [data-choice=more] i {
+  color:#c7e5cf;background:linear-gradient(145deg,#345849,#142626);
+}
+#fieldWheel[data-mode=farm] [data-choice=rebuild]:enabled i {
+  color:#ffddae;border-color:#ffa76f;background:linear-gradient(155deg,#974627,#482421);
+}
 #fieldWheel input {
   position:absolute;transform:translate(-50%,-50%);width:76px;height:46px;
   border-radius:24px;border:2px solid var(--wheel-rim);background:#102026;
@@ -1146,7 +1159,7 @@ body:is(.placing,.forming,.drawer-open) #siegeOrders,
 #fieldWheel input:focus-visible {outline:2px solid #fff1ce;outline-offset:2px}
 #fieldWheel input:invalid {border-color:#e97b5d}
 #fieldWheel button[hidden] { display:none!important; }
-#fieldWheel [data-choice=upgrade]:enabled i {
+#fieldWheel :is([data-choice=upgrade],[data-choice=level]):enabled i {
   color:#ffdf9b; background:linear-gradient(155deg,#856737,#35281e); border-color:#ffdf9b;
 }
 #fieldWheel button {

@@ -7,6 +7,7 @@ import {createAuthority} from '../../multiplayer/authority.js';
 import {PROTOCOL_VERSION} from '../../multiplayer/protocol.js';
 import {snapshotWorld,createRemoteGame} from '../../multiplayer/snapshot.js';
 import {FARM_UPGRADES} from '../../farms.js';
+import {settlementTier,MAX_SETTLEMENT_LEVEL} from '../../settlement.js';
 
 const config={scale:'standard',landscape:'open',seed:44277,enemies:1};
 test('only the primary keep offers a hall upgrade and only eligible towers can be upgraded',()=>{
@@ -105,6 +106,83 @@ test('a guest sees only their own farm, reserve and recruitment choices',()=>{
   assert.equal(quote(f.id,'farm').watch.available,false);
 });
 
+test('settlement wheels show all five level prices, benefits, prosperity and levy limits',()=>{
+  const g=new Game(config),s=g.teams[0];
+  const single=g.farms.find(f=>!f.village&&f.ownerTeam===0);
+  const village=g.farms.find(f=>f.village&&f.ownerTeam===0);
+  const quote=f=>structureQuote(g,f.id,0,'farm');
+  for(const f of [single,village]){
+    for(let lv=1;lv<MAX_SETTLEMENT_LEVEL;lv++){
+      f.level=lv;
+      const tier=settlementTier(f),next=settlementTier(f,lv+1);
+      s.gold=next.cost-1;
+      assert.equal(quote(f).level.available,false);
+      s.gold=next.cost;
+      const q=quote(f);
+      assert.ok(q.level.available);
+      assert.equal(q.level.cost,next.cost);
+      assert.ok(q.level.caption.includes(next.cost+'g'));
+      assert.equal(q.level.status,'+'+(next.rate-tier.rate)+' MP/min · +'+(next.supply-tier.supply)+' supply');
+      assert.ok(q.heading.includes('Lv '+lv+'/5'));
+      assert.ok(q.detailHeading.includes(tier.raid+'s raid'));
+    }
+    f.level=5;
+    assert.equal(quote(f).level.available,false);
+    assert.equal(quote(f).level.status,'MAX LEVEL');
+    assert.equal(quote(f).level.caption,f.village?'Market Town':'Estate');
+    f.prosperous=true;f.cut=f.excess=false;f.cutAt=null;
+    assert.match(quote(f).heading,/Prosperous/);
+  }
+  assert.equal(quote(single).levies,null);
+  s.gold=1000;
+  for(const [level,cost,levy] of [[2,0,0],[3,100,8],[4,125,12],[5,150,16]]){
+    village.level=level;
+    const q=quote(village).levies;
+    assert.equal(q.available,level>=3);
+    assert.equal(q.status,levy?cost+'g · +'+levy+' MP':'Level 3');
+  }
+  s.levyReadyAt=g.time+93;
+  assert.equal(quote(village).levies.status,'93s cooldown');
+  assert.ok(!quote(village).levies.available);
+  g.time+=93;
+  village.cut=true;
+  assert.ok(!quote(village).levies.available);
+  village.cut=false;
+  s.manpower=s.manpowerCap;
+  assert.ok(!quote(village).levies.available);
+  s.manpower-=3.5;
+  assert.equal(quote(village).levies.status,'150g · +3.5 MP');
+});
+
+test('rebuild quotes track the remaining cost and show both timers until paid',()=>{
+  const g=new Game(config),s=g.teams[0];
+  for(const village of [false,true]){
+    const f=g.farms.find(f=>!!f.village===village&&f.ownerTeam===s.id);
+    const q=()=>structureQuote(g,f.id,0,'farm');
+    assert.equal(q().rebuild,null);
+    f.recoveryUntil=g.time+180;
+    s.gold=1000;
+    const full=q().rebuild;
+    assert.ok(full.available);
+    assert.equal(q().level,null);
+    assert.equal(full.status,'180s → 90s');
+    assert.ok(full.caption.includes(full.cost+'g'));
+    s.gold=full.cost-1;
+    assert.equal(q().rebuild.available,false);
+    g.time+=90;
+    assert.ok(q().rebuild.cost<full.cost);
+    assert.equal(q().rebuild.status,'90s → 45s');
+    f.recoveryBoosted=true;
+    f.recoveryUntil=g.time+45;
+    assert.equal(q().rebuild.available,false);
+    assert.equal(q().rebuild.status,'Already paid');
+    assert.match(q().heading,/2× rebuilding · 45s/);
+    g.time+=45;
+    assert.equal(q().rebuild,null);
+    assert.ok(q().level);
+  }
+});
+
 test('a wheel clamps to a phone screen, respects quoted availability and ignores the opening finger',()=>{
   function element(){
     return {children:[],style:{setProperty(){}},dataset:{},lastChild:{},label:{},focus(){},attrs:{},
@@ -144,9 +222,33 @@ test('a wheel clamps to a phone screen, respects quoted availability and ignores
     wheel.show({x:999,y:0},f.id,'farm');
     assert.ok(parseFloat(panel.style.left)<=180&&parseFloat(panel.style.top)>=140);
     wheel.quote(structureQuote(g,f.id,0,'farm'));
+    assert.equal(choice('levies').hidden,true);
+    assert.equal(choice('district').hidden,false);
     assert.ok(choice('fields').lastChild.textContent.includes(FARM_UPGRADES.fields.cost+'g'));
     choose('fields');
     assert.deepEqual(orders.at(-1),[f.id,'farm','fields',null]);
+    const village=g.farms.find(f=>f.village&&f.ownerTeam===0);
+    const refresh=()=>wheel.quote(structureQuote(g,village.id,0,'farm'));
+    const openVillage=()=>{wheel.show({x:150,y:145},village.id,'farm');refresh();};
+    openVillage();
+    assert.equal(choice('district').hidden,true);
+    assert.equal(choice('levies').disabled,true);
+    assert.equal(choice('level').hidden,false);
+    assert.equal(choice('rebuild').hidden,true);
+    choose('more');
+    assert.equal(choice('district').hidden,false);
+    assert.ok(choice('hall').lastChild.textContent.includes(FARM_UPGRADES.hall.cost+'g'));
+    choose('back');choose('level');
+    assert.deepEqual(orders.at(-1),[village.id,'farm','level',null]);
+    village.level=3;village.cut=village.excess=false;village.cutAt=null;
+    openVillage();choose('levies');
+    assert.deepEqual(orders.at(-1),[village.id,'farm','levies',null]);
+    openVillage();
+    village.recoveryUntil=g.time+180;refresh();
+    assert.equal(choice('level').hidden,true);
+    assert.equal(choice('rebuild').hidden,false);
+    choose('rebuild');
+    assert.deepEqual(orders.at(-1),[village.id,'farm','rebuild',null]);
     wheel.show({x:100,y:100},null,'reserve');
     wheel.quote(structureQuote(g,null,0,'reserve'));
     assert.equal(choice('0').getAttribute('aria-pressed'),'true');

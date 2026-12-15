@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Game,BUILD_DEFS} from '../../core.js';
 import {LAND_MAPS} from '../../lands.js';
-import {updateFarms,trainingFactor,farmVillages,villageOwner,stockEfficiency,RAID_GOLD,FARM_UPGRADES} from '../../farms.js';
+import {RECOVERY_SECONDS,updateFarms,trainingFactor,farmVillages,villageOwner,stockEfficiency,RAID_GOLD,FARM_UPGRADES} from '../../farms.js';
+import {settlementQuote,settlementTier,PROSPERITY_SECONDS,CASTLE_RECRUIT_COOLDOWN} from '../../settlement.js';
 import {settleAppearance} from '../../fortifications.js';
 import {snapshotWorld,applySnapshot,createRemoteGame} from '../../multiplayer/snapshot.js';
 import {createSnapshotDelta,applySnapshotDelta} from '../../multiplayer/transport-delta.js';
@@ -61,7 +62,7 @@ test('farm landmarks survive private seat permutations, with balanced opening ra
  }
 });
 
-test('castle ownership alone transfers farms, preserving improvements and existing raid recovery',()=>{
+test('castle ownership transfers burned fields without clearing recovery or restoring upgrades',()=>{
  const {g,v,s}=realm(),site=g.castles.find(c=>c.id===v.farms[0].castleId);
  const newKeep=g.castles.find(c=>c.ruined);
  const neutral=g.farms.find(f=>f.castleId===newKeep.id);
@@ -75,10 +76,10 @@ test('castle ownership alone transfers farms, preserving improvements and existi
  assert.equal(villageOwner(g,v),null);assert.ok(s.manpowerCap<cap);assert.equal(s.manpower,s.manpowerCap);
  assert.ok(g.captureCastle(site,1));
  for(const f of v.farms){
-   assert.equal(f.ownerTeam,1);assert.equal(f.ownerAlliance,1);assert.deepEqual(f.upgrades,['market']);
-   assert.equal(f.yieldRate,0);assert.equal(f.recoveryUntil,g.time+60);
+   assert.equal(f.ownerTeam,1);assert.equal(f.ownerAlliance,1);assert.deepEqual(f.upgrades,[]);
+   assert.equal(f.yieldRate,0);assert.equal(f.recoveryUntil,g.time+RECOVERY_SECONDS);
  }
- advance(g,60);assert.equal(villageOwner(g,v),1);assert.ok(v.farms[0].yieldRate>0);
+ advance(g,RECOVERY_SECONDS);assert.equal(villageOwner(g,v),1);assert.ok(v.farms[0].yieldRate>0);
 });
 test('one village pays at most 50 gold from the victim, once per recovery, including simultaneous raids',()=>{
  assert.equal(RAID_GOLD,50);
@@ -92,13 +93,13 @@ test('one village pays at most 50 gold from the victim, once per recovery, inclu
  assert.ok(v.farms.every(f=>f.contested&&f.capture===0&&f.yieldRate===0));
  guard.hp=0;advance(g,11.99);assert.equal(s.gold,defender);
  advance(g,.01);assert.equal(foe.gold,before+50);assert.equal(s.gold,defender-50);
- assert.ok(v.farms.every(f=>f.recoveryUntil===g.time+60&&!f.contested&&f.ownerTeam===0));
- assert.equal(s.manpowerCap,cap);assert.equal(villageOwner(g,v),null);
- advance(g,59.99);assert.equal(foe.gold,before+50);assert.equal(v.farms[1].yieldRate,0);
+ assert.ok(v.farms.every(f=>f.recoveryUntil===g.time+RECOVERY_SECONDS&&!f.contested&&f.ownerTeam===0));
+ assert.equal(s.manpowerCap,cap-60);assert.equal(villageOwner(g,v),null);
+ advance(g,RECOVERY_SECONDS-.01);assert.equal(foe.gold,before+50);assert.equal(v.farms[1].yieldRate,0);
  advance(g,.01);assert.ok(v.farms[1].yieldRate>0);assert.equal(v.farms[1].capture,0);
  s.gold=17.75;advance(g,11);assert.equal(s.gold,17.75);advance(g,1);
  assert.equal(s.gold,.75);assert.equal(foe.gold,before+67);
- advance(g,60);advance(g,12);assert.equal(foe.gold,before+67);assert.equal(s.gold,.75);
+ advance(g,RECOVERY_SECONDS);advance(g,12);assert.equal(foe.gold,before+67);assert.equal(s.gold,.75);
 });
 test('single farms deny production without stealing gold and interrupted raids must start over',()=>{
  const {g,s,f}=realm(),money=s.gold;
@@ -107,7 +108,7 @@ test('single farms deny production without stealing gold and interrupted raids m
  attacker.x+=9;g.hash.rebuild(g.units);advance(g,1);assert.equal(f.capture,0);assert.ok(f.yieldRate>0);
  attacker.x-=9;g.hash.rebuild(g.units);advance(g,2);assert.equal(f.recoveryUntil,0);
  advance(g,10);assert.equal(s.gold,money);assert.equal(f.yieldRate,0);assert.equal(f.ownerTeam,0);
- advance(g,60);assert.ok(f.yieldRate>0);
+ advance(g,RECOVERY_SECONDS);assert.ok(f.yieldRate>0);
 });
 
 test('isolated supplies earn a quarter and a broken connection has twenty seconds of grace',()=>{
@@ -137,7 +138,7 @@ test('allies share fields, territory links and village storage but only the gove
 test('each city level serves three additional farms, raises generation and storage, and reduces overflow',()=>{
  const {g,s,k}=realm({scale:'continent'});
  link(g);s.gold=30000;
- assert.equal(s.farmCapacity,6);assert.equal(s.cap,280);const start=s.manpowerCap;
+ assert.equal(s.farmCapacity,6);assert.equal(s.cap,280+5*s.heldVillages);const start=s.manpowerCap;
  assert.ok(g.farms.some(f=>f.excess&&f.ownerTeam===0));
  for(let i=1;i<=4;i++){
    const before=s.manpowerGross;
@@ -162,7 +163,7 @@ test('stockpiles slow at 40, 80 and 150 and city and castle relief stops at ten 
  s.manpower=s.manpowerCap-.0001;g.update(.05);assert.equal(s.manpower,s.manpowerCap);
  s.manpower=0;g.paused=true;g.update(.05);assert.equal(s.manpower,0);
 });
-test('improvements are shared, cost gold once, and suspend their effects while burnt',()=>{
+test('improvements are shared, cost gold once, and are destroyed when raiders burn a settlement',()=>{
  const {g,s,v,k}=realm();link(g);s.gold=4000;
  const before=s.income,rate=g.trainingRate(k);
  assert.ok(g.upgradeFarm(v.farms[0].id,'market').ok);close(s.income,before+1.5);
@@ -172,7 +173,8 @@ test('improvements are shared, cost gold once, and suspend their effects while b
  assert.equal(s.gold,4000-FARM_UPGRADES.market.cost-FARM_UPGRADES.hall.cost);
  occupy(g,v);advance(g,12);close(s.income,before);close(g.trainingRate(k),rate);
  assert.equal(g.upgradeFarm(v.farms[0].id,'watch').ok,false);
- advance(g,60);close(s.income,before+1.5);close(g.trainingRate(k),rate*1.2);
+ advance(g,RECOVERY_SECONDS);close(s.income,before);close(g.trainingRate(k),rate);
+ assert.ok(v.farms.every(f=>f.upgrades.length===0&&f.level===1));
 });
 test('watchtowers reveal raiders and fire until burned, and palisades require eighteen seconds',()=>{
  const {g,v}=realm({fogOfWar:true});
@@ -181,9 +183,113 @@ test('watchtowers reveal raiders and fire until burned, and palisades require ei
  assert.ok(g.isVisibleTo(0,target));advance(g,12);
  assert.ok(g.projectiles.some(p=>p.target===target.id&&p.sourceType==='village_watch'));
  assert.ok(f.contested&&f.recoveryUntil===0);
- advance(g,6);assert.equal(f.recoveryUntil,g.time+60);
+ advance(g,6);assert.equal(f.recoveryUntil,g.time+RECOVERY_SECONDS);
  g.vision.update(true);assert.ok(!g.isVisibleTo(0,target));
  const shots=g.projectiles.length;advance(g,10);assert.equal(g.projectiles.length,shots);
+});
+test('all five levels charge the quoted price and pay one base rate per farm or village',()=>{
+ const {g,s,v,f}=realm({enemies:3});s.gold=20000;link(g);
+ for(const [sites,rates,prices,storage] of [
+  [v.farms,[10,11,13,15,20],[0,200,350,550,850],[60,75,90,110,140]],
+  [[f],[2,3,4,5,6],[0,90,140,220,320],[0,10,15,25,35]]
+ ]){
+   const prev=s.manpowerCap-storage[0],before=s.manpowerGross-rates[0];
+   for(let i=0;i<5;i++){
+     const site=sites[i%sites.length];
+     if(i){
+       const gold=s.gold;
+       assert.equal(settlementQuote(g,site,0,'level').cost,prices[i]);
+       assert.ok(g.upgradeFarm(site.id,'level').ok);
+       assert.equal(s.gold,gold-prices[i]);
+     }
+     assert.ok(sites.every(field=>field.level===i+1&&field.yieldRate===rates[i]));
+     assert.equal(s.manpowerGross,before+rates[i]);
+     assert.equal(s.manpowerCap,prev+storage[i]);
+   }
+   const gold=s.gold;
+   assert.equal(g.upgradeFarm(sites[0].id,'level').ok,false);
+   assert.equal(s.gold,gold);
+ }
+});
+test('only the owner can pay to double the remaining recovery and the price falls with time',()=>{
+ assert.equal(RECOVERY_SECONDS,180);
+ for(const village of [true,false]){
+   const {g,s,v,f}=realm({enemies:3}),sites=village?v.farms:[f],site=sites[0];
+   const price=()=>settlementQuote(g,site,0,'rebuild').cost;
+   s.gold=10000;
+   assert.ok(!g.upgradeFarm(site.id,'rebuild').ok);
+   for(let i=0;i<4;i++)assert.ok(g.upgradeFarm(site.id,'level').ok);
+   for(const kind of ['fields','palisade'])assert.ok(g.upgradeFarm(site.id,kind).ok);
+   const duration=village?32:26;
+   const u=occupy(g,site);
+   advance(g,duration-1);assert.equal(site.recoveryUntil,0);
+   assert.ok(!g.upgradeFarm(site.id,'levies').ok);
+   advance(g,1);u.hp=0;
+   assert.ok(sites.every(p=>p.level===1&&p.upgrades.length===0&&p.recoveryUntil===g.time+180));
+   assert.equal(price(),village?180:120);
+   assert.ok(!g.upgradeFarm(site.id,'rebuild',1).ok);
+   advance(g,60);assert.equal(price(),village?120:80);
+   advance(g,30);assert.equal(price(),village?90:60);
+   s.gold=price()-1;assert.ok(!g.upgradeFarm(site.id,'rebuild').ok);
+   assert.equal(site.recoveryUntil,g.time+90);
+   s.gold=price()+500;
+   assert.ok(g.upgradeFarm(sites.at(-1).id,'rebuild').ok);
+   for(const p of sites){
+     assert.ok(p.recoveryBoosted);assert.equal(p.recoveryUntil,g.time+45);
+     assert.ok(!g.upgradeFarm(p.id,'rebuild').ok);assert.ok(!g.upgradeFarm(p.id,'level').ok);
+   }
+   assert.equal(s.gold,500);
+   advance(g,44);assert.equal(site.yieldRate,0);
+   advance(g,1);assert.ok(site.yieldRate>0);
+   assert.ok(sites.every(p=>!p.recoveryBoosted&&p.recoveryUntil===0));
+   assert.ok(g.upgradeFarm(site.id,'level').ok);
+ }
+});
+test('levies need a working village, use a single kingdom timer and cannot overflow the stockpile',()=>{
+ const {g,s,v,f}=realm({scale:'continent'}),other=farmVillages(g).find(q=>q!==v&&q.farms[0].ownerTeam===0);
+ s.gold=20000;
+ for(const q of [v,other]){
+   assert.ok(!g.upgradeFarm(q.farms[0].id,'levies').ok);
+   for(let n=0;n<2;n++)assert.ok(g.upgradeFarm(q.farms[0].id,'level').ok);
+ }
+ const id=v.farms[0].id;
+ assert.ok(!g.upgradeFarm(id,'levies').ok);
+ link(g);assert.ok(!g.upgradeFarm(f.id,'levies').ok);
+ for(const [amount,cost] of [[8,100],[12,125],[16,150]]){
+   if(amount>8)assert.ok(g.upgradeFarm(id,'level').ok);
+   const gold=s.gold;
+   s.manpower=0;assert.ok(g.upgradeFarm(id,'levies').ok);
+   assert.equal(s.manpower,amount);assert.equal(s.gold,gold-cost);
+   g.time+=119;assert.ok(!g.upgradeFarm(other.farms[1].id,'levies').ok);
+   assert.equal(s.gold,gold-cost);g.time++;
+ }
+ s.manpower=s.manpowerCap;assert.ok(!g.upgradeFarm(id,'levies').ok);
+ s.manpower-=3;assert.ok(g.upgradeFarm(id,'levies').ok);
+ assert.equal(s.manpower,s.manpowerCap);
+});
+test('prosperity requires five minutes of connected land and boosts markets as well as Manpower',()=>{
+ const {g,s,v}=realm({enemies:3}),f=v.farms[0];link(g);
+ assert.equal(PROSPERITY_SECONDS,300);
+ assert.ok(g.upgradeFarm(f.id,'market').ok);
+ g.time=299.99;g.recount();assert.equal(f.prosperous,false);close(s.marketIncome,1.5);
+ g.time=300;g.recount();close(s.marketIncome,1.65);
+ assert.ok(v.farms.every(p=>p.prosperous&&p.yieldRate===11.5));
+ g.tileAt(s.home.x,s.home.y).owner=1;
+ g.recount();assert.equal(f.prosperitySince,null);assert.ok(!f.prosperous);
+ link(g);assert.equal(f.prosperitySince,300);close(f.yieldRate,10);
+ g.time+=300;g.recount();assert.ok(f.prosperous);
+ occupy(g,v);advance(g,settlementTier(f).raid);
+ assert.ok(v.farms.every(p=>!p.prosperous&&p.prosperitySince==null));
+});
+test('only restoring a former enemy castle can grant 15 recruits, with a per-site cooldown',()=>{
+ const {g,s}=realm(),site=g.castles.find(c=>c.ruined),foe=g.teams[1];
+ const take=t=>{assert.ok(g.captureCastle(site,t));};
+ const destroy=()=>g.damage(g.byId.get(site.buildingId),1e6,{team:site.team===0?1:0});
+ take(0);assert.equal(s.manpower,20);
+ destroy();take(0);assert.equal(s.manpower,20);
+ destroy();take(1);assert.equal(foe.manpower,35);
+ destroy();take(0);assert.equal(s.manpower,20);
+ destroy();g.time+=CASTLE_RECRUIT_COOLDOWN;take(1);assert.equal(foe.manpower,50);
 });
 test('paid and passive recruitment charge once, wait at zero and resume fairly',()=>{
  const g=make(),s=g.teams[0],a=g.buildings[1],b=g.buildings[0],before=s.gold;

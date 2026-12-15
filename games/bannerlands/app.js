@@ -852,7 +852,7 @@ function updateKingHud(){
  const enabled=!!game.mode?.kingSurvival;$('kingSection').hidden=!enabled;
  setHudHTML($('heroButton'),enabled?'Find king <kbd>F</kbd>':'Find hero <kbd>F</kbd>');$('heroButton').title=enabled?'Find your king · F':'Find '+heroProfile(game.teams[game.playerTeam??0].sigil).name+' · F';
  $('capitalRule').textContent='Tap a castle to improve its city or defenses. '+(enabled?'Your king has one life.':'Keep one castle standing to survive.');
- $('castleRule').textContent='Restore a ruin by controlling its ring for 60 seconds with 90% of the troops. Supply starts at 280. Each extra castle adds 60 and each city upgrade adds 15.';
+ $('castleRule').textContent='Restore a ruin by controlling its ring for 60 seconds with 90% of the troops. Base supply is 280. Each extra castle adds 60 and each city upgrade adds 15. Farms and villages add up to 8 and 30 each.';
  if(!enabled)return;
  setHudHTML($('kingList'),game.teams.map(team=>{
   const king=game.kingFor?.(team.id),friendly=team.id===(game.playerTeam??0)||game.allied((game.playerTeam??0),team.id),known=friendly||!game.config?.fogOfWar||king&&game.isVisibleTo((game.playerTeam??0),king),vitality=!known?'Unseen · scout for the king':king?Math.ceil(king.hp)+' / '+Math.ceil(king.maxHp)+' HP':'Fallen · army defeated',health=king&&known?Math.max(0,Math.min(100,king.hp/king.maxHp*100)):null;
@@ -1158,9 +1158,10 @@ function updateFarmLedger(s){
  setHudHTML($('farmLedger'),`<b>${Math.floor(s.manpower)} / ${s.manpowerCap} Manpower</b><strong>${s.manpower>=s.manpowerCap?'Full':'+'+fmt(income)+'/min'}</strong>
   <span class="capacity-line">Demand ${fmt(demand)}/min · Net ${net>0?'+':''}${fmt(net)}/min · ${forecast}</span>
   <span>Castles +${keeps} · Cities +${cities} · Farms +${fmt(Math.max(0,s.manpowerGross-keeps-cities))}/min</span>
-  <span>${Math.round(s.manpowerEfficiency*1000)/10}% efficiency · ${s.heldVillages} villages · ${s.farmCapacity} farm slots</span>`);
+  <span>${Math.round(s.manpowerEfficiency*1000)/10}% efficiency · ${s.heldVillages} village${s.heldVillages===1?'':'s'} · ${s.farmCapacity} farm slots</span>
+  <span>Settlements · +${s.farmSupply} army supply · +${s.farmStorage} storage</span>`);
  setHudText($('reserveWheelButton'),'Reserve · '+reserve);
- setHudText($('farmBreakdown'),`Capacity includes ${s.cap} supply, ${r.base} base, ${s.keeps*r.castle} from castles, ${s.castleUpgrades*r.level} from upgrades and ${s.heldVillages*r.village} from villages. Training speed is ${speed}% before local bonuses.`);
+ setHudText($('farmBreakdown'),`Storage includes ${s.cap-s.farmSupply} base and city supply, ${r.base} reserve, ${s.keeps*r.castle} from castles, ${s.castleUpgrades*r.level} from upgrades and ${s.farmStorage} from allied settlements. Training speed is ${speed}% before local bonuses.`);
  $('supplyOverlayButton').setAttribute('aria-pressed',String(!!game.supplyOverlay));
  $('supplyKey').hidden=!game.supplyOverlay;
  const home=s.home,dist=f=>(f.x-home.x)**2+(f.y-home.y)**2;
@@ -1175,17 +1176,18 @@ function updateFarmLedger(s){
  const rows=[];
  for(const site of ledger.sites){
    const v=site.farms;
-   if(filter==='villages'&&!v)continue;
+   if(filter==='villages'&&!v||filter==='farms'&&v)continue;
    let f=farmView(game,v?v[0]:site,s.id);
    if(v&&f.unseen)for(const other of v){f=farmView(game,other,s.id);if(!f.unseen)break;}
    const mine=f.ownerAlliance===s.alliance,burnt=f.recoveryUntil>game.time,alert=f.contested||burnt;
    if(filter==='held'&&!mine||filter==='contested'&&!alert||filter==='cut'&&(!mine||!f.cut&&!f.excess&&f.cutAt==null))continue;
    const castle=castles.find(c=>c.id===f.castleId);
-   const label=f.unseen?'Scout to reveal':burnt?'Recovering · '+Math.ceil(f.recoveryUntil-game.time)+'s':
+   const prefix=f.unseen?'':(f.prosperous?'★ ':'')+'Lv '+f.level+' · ';
+   const label=f.unseen?'Scout to reveal':burnt?(f.recoveryBoosted?'2× rebuild · ':'Recovering · ')+Math.ceil(f.recoveryUntil-game.time)+'s':
      f.contested?'Raid · '+Math.floor(f.capture*100)+'%':mine?
        (f.cut?'Cut off':f.excess?'Over limit':f.cutAt!=null?'Link at risk':f.ownerTeam===s.id?'Linked':'Allied')+' · +'+fmt(f.yieldRate)+'/min':
        f.ownerTeam==null?'Restore castle':short(game.teams[f.ownerTeam].name);
-   rows.push(`<button type="button" data-${v?'village':'farm'}="${site.id}" class="${alert?'contested':mine?(f.cut||f.excess?'isolated':'producing'):''}"><span>${escapeHTML(site.name)}</span><small>${escapeHTML(label)}</small><small>${escapeHTML(castle?.name||Math.round(Math.sqrt(dist(site)))+' tiles away')}</small></button>`);
+   rows.push(`<button type="button" data-${v?'village':'farm'}="${site.id}" class="${alert?'contested':mine?(f.cut||f.excess?'isolated':'producing'):''}"><span>${prefix}${escapeHTML(site.name)}</span><small>${escapeHTML(label)}</small><small>${escapeHTML(castle?.name||Math.round(Math.sqrt(dist(site)))+' tiles away')}</small></button>`);
    if(filter==='near'&&rows.length===6)break;
  }
  setHudHTML($('farmList'),rows.join('')||'<small>No matching farms</small>');

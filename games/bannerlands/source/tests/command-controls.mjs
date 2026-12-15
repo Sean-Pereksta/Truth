@@ -731,9 +731,23 @@ test('Farm and village taps open shared upgrades without consuming troop orders'
   g.upgradeFarm=(id,key,team)=>{requested={id,key,team};return {ok:true};};
   f.context.economyOrder(field.id,'farm','watch');
   assert.deepEqual(requested,{id:field.id,key:'watch',team:0});
+  f.context.economyOrder(field.id,'farm','level');
+  assert.deepEqual(requested,{id:field.id,key:'level',team:0});
+  Object.assign(field,{level:3,cut:false,excess:false,cutAt:null});
+  f.context.economyOrder(field.id,'farm','levies');
+  assert.deepEqual(requested,{id:field.id,key:'levies',team:0});
   requested=null;
-  field.recoveryUntil=60;
+  field.recoveryUntil=g.time+180;
+  // A raid can complete between opening the wheel and releasing its button.
+  f.context.economyOrder(field.id,'farm','level');
+  f.context.economyOrder(field.id,'farm','levies');
   f.context.economyOrder(field.id,'farm','market');
+  assert.equal(requested,null);
+  f.context.economyOrder(field.id,'farm','rebuild');
+  assert.deepEqual(requested,{id:field.id,key:'rebuild',team:0});
+  requested=null;
+  field.recoveryBoosted=true;
+  f.context.economyOrder(field.id,'farm','rebuild');
   assert.equal(requested,null);
   f.context.economyOrder(field.id,'farm','district');
   assert.deepEqual(shown.at(-1),[keep.id,'castle']);

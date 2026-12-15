@@ -1,5 +1,6 @@
 import {FORTS,fortPlan} from './fortifications.js';
 import {MANPOWER_RESERVE,FARM_UPGRADES,farmVillages} from './farms.js';
+import {settlementTier,settlementQuote,MAX_SETTLEMENT_LEVEL,PROSPERITY_SECONDS,LEVY_COOLDOWN} from './settlement.js';
 import {MAX_RESERVE,RECRUIT_RADIUS,RECRUIT_POLICIES} from './recruitment.js';
 
 // Display prices from the simulation. Only the match owner executes purchases.
@@ -35,13 +36,21 @@ const structureActions={
     ['district','Manpower','castle',66,36]
   ],
   farm:[
-    ['fields','Farmland','wheat',0,-82],
-    ['market','Market','coin',-90,-42],
-    ['hall','Muster hall','swords',90,-42],
+    ['level','Upgrade','upgrade',0,-82],
+    ['rebuild','2× Rebuild','repair',0,-82],
+    ['fields','Farmland','wheat',-90,-42],
+    ['market','Market','coin',90,-42],
     ['palisade','Palisade','shield',-90,43],
     ['watch','Watchtower','eye',90,43],
+    ['levies','Raise levies','levies',0,82],
     ['district','Find castle','castle',0,82],
-    ['dismiss','Close','close',0,0]
+    ['more','More','crest',0,0]
+  ],
+  farmDetails:[
+    ['hall','Muster Hall','swords',0,-82],
+    ['district','Find castle','castle',-78,40],
+    ['dismiss','Close','close',78,40],
+    ['back','Back','back',0,0]
   ],
   reserve:[
     ['0','None','0',-84,-42],
@@ -67,6 +76,9 @@ const structureActions={
 const wheelTitles={formation:'Choose a formation',castle:'Castle actions',tower:'Tower actions',
   fort:'Fortification actions',farm:'Farm upgrades',producer:'Training post',recruitment:'Castle recruitment',reserve:'Manpower reserve'};
 const wheelPaths={
+  crest:'M12 2 3 5v7q1 6 9 10 8-4 9-10V5zM7 11l5-5 5 5m-8-1v5h6v-5m-3 3v2',
+  levies:'M8 4a3 3 0 1 0 0 6 3 3 0 1 0 0-6M2 20v-3q0-5 6-5t6 5v3M18 6v8m-4-4h8',
+  back:'M4 11h10q6 0 6 6v2M10 5l-6 6 6 6',
   pause:'M8 5h2v14H8zM14 5h2v14h-2z',play:'M6 4l13 8-13 8z',
   equal:'M4 9h16M4 15h16',low:'M4 4l8 8 8-8M4 13l8 8 8-8',
   reserve:'M3 10h18v10H3zM3 10V7l3-3h12l3 3v3M10 10v4h4v-4M6 10v10m12-10v10',
@@ -122,15 +134,48 @@ function farmQuote(g,id,owner){
   const f=g.farms[id];
   if(!f||f.ownerTeam!==owner.id)return null;
   const built=f.upgrades||[],recovery=Math.ceil(f.recoveryUntil-g.time);
-  const blocked=recovery>0?'Rebuilding · '+recovery+'s':f.contested?'Under attack':'';
+  const blocked=recovery>0?(f.recoveryBoosted?'2× rebuilding':'Rebuilding')+' · '+recovery+'s remaining':f.contested?'Under attack':'';
   const site=g.castles.find(c=>c.id===f.castleId);
-  const rate='+'+Number((f.yieldRate||0).toFixed(2))+' MP/min';
-  const penalty=f.cut?' · Cut off':f.excess?' · Over limit':'';
+  const level=f.level||1,tier=settlementTier(f),next=settlementTier(f,level+1);
+  const upgrade=settlementQuote(g,f,owner.id,'level');
+  const rate='+'+Number((f.yieldRate||0).toFixed(2))+' MP/min · +'+tier.supply+' supply';
+  const state=f.cut?'Cut off':f.excess?'Over limit':f.cutAt!=null?'Link at risk':f.prosperous?'Prosperous':'';
+  const prosperity=f.prosperous?'Prosperous':f.prosperitySince!=null?
+    'Prosperity in '+Math.max(0,Math.ceil(f.prosperitySince+PROSPERITY_SECONDS-g.time))+'s':'';
+  const raid=tier.raid+(built.includes('palisade')?6:0);
+  const place=(f.villageName||f.name)+' · Lv '+level+'/'+MAX_SETTLEMENT_LEVEL;
   const info={
-    heading:(f.villageName||f.name)+' · '+(blocked||rate+penalty),
-    dismiss:option(built.length+' / 2 built','Two improvements per '+(f.village?'village':'farm')),
+    heading:place+' · '+tier.label+'\n'+(blocked||[rate,state].filter(Boolean).join(' · ')),
+    detailHeading:place+' · '+tier.label+'\n'+(blocked||[tier.storage+' storage',raid+'s raid',prosperity].filter(Boolean).join(' · ')),
+    level:recovery>0?null:{
+      caption:next?'Upgrade · '+upgrade.cost+'g':tier.label,
+      status:next?'+'+(next.rate-tier.rate)+' MP/min · +'+(next.supply-tier.supply)+' supply':'MAX LEVEL',
+      cost:upgrade.cost,available:upgrade.available,
+      next:next?'Level '+(level+1)+' '+next.label+' · Base '+next.rate+' Manpower per minute · '+next.supply+' supply · '+next.storage+' storage':'',
+      description:upgrade.message||'A raid resets this settlement to level 1 and removes its improvements.'
+    },
+    rebuild:null,levies:null,
+    more:option(built.length+' / 2 built','Muster Hall, castle and settlement details'),
+    back:option('','Back to upgrades'),
+    dismiss:option('','Close settlement menu'),
     district:site?.team===owner.id?option('','Locate '+site.name):null
   };
+  if(recovery>0){
+    const speed=settlementQuote(g,f,owner.id,'rebuild');
+    info.rebuild={available:speed.available,cost:speed.cost,selected:!!f.recoveryBoosted,
+      caption:f.recoveryBoosted?'2× Rebuild':'2× Rebuild · '+speed.cost+'g',
+      status:f.recoveryBoosted?'Already paid':recovery+'s → '+Math.ceil(recovery/2)+'s',
+      description:speed.message||'Halve the remaining recovery time. The price falls as repairs progress.'};
+  }
+  if(f.village){
+    const levy=settlementQuote(g,f,owner.id,'levies'),wait=Math.ceil((owner.levyReadyAt||0)-g.time);
+    const locked=!tier.levy?'Level 3':blocked?'Unavailable':f.cut||f.cutAt!=null?'Link fields':
+      f.excess?'Need slots':wait>0?wait+'s cooldown':owner.manpower>=owner.manpowerCap?'Full':'';
+    const gain=Math.min(tier.levy,Math.max(0,owner.manpowerCap-owner.manpower));
+    info.levies={cost:levy.cost,available:levy.available,
+      status:locked||levy.cost+'g · +'+Number(gain.toFixed(1))+' MP',
+      description:levy.message||'Add up to '+tier.levy+' Manpower now. Shared '+LEVY_COOLDOWN+'s cooldown across your kingdom.'};
+  }
   for(const [key,d] of Object.entries(FARM_UPGRADES)){
     const selected=built.includes(key),full=built.length>=2;
     const effect=(!f.village&&d.singleShort)||d.short;
@@ -207,12 +252,13 @@ export function createFieldWheel({shell,canvas,pickShape,structureOrder,economyO
   wheel.setAttribute('role','group');
   wheel.hidden=true;
   shell.append(wheel);
-  let anchor,pressed,structureId,heading,amount;
+  let anchor,pressed,structureId,heading,amount,farmDetails;
   const choices=new Map();
   function close(){
     wheel.hidden=true;
     pressed=null;
     structureId=null;
+    farmDetails=null;
     delete shell.dataset.wheel;
   }
   function position(){
@@ -220,7 +266,7 @@ export function createFieldWheel({shell,canvas,pickShape,structureOrder,economyO
     const structure=wheel.dataset.mode!=='formation';
     const w=shell.clientWidth,h=shell.clientHeight;
     const margin=heading?Math.min(142,w/2):118;
-    const top=heading?140:structure?110:86,bottom=structure?135:54;
+    const top=wheel.dataset.mode==='farm'?146:heading?140:structure?110:86,bottom=structure?135:54;
     const reserve=Math.max(0,Math.min(58,(h-top-bottom)/2));
     const x=Math.min(w-margin,Math.max(margin,anchor.x));
     const y=Math.min(h-bottom-reserve,Math.max(top+reserve,anchor.y));
@@ -238,7 +284,7 @@ export function createFieldWheel({shell,canvas,pickShape,structureOrder,economyO
     wheel.append(b);
     return b;
   }
-  function show(p,id=null,mode=id==null?'formation':'castle'){
+  function show(p,id=null,mode=id==null?'formation':'castle',more=false){
     close();
     anchor=p;
     structureId=id;
@@ -262,7 +308,7 @@ export function createFieldWheel({shell,canvas,pickShape,structureOrder,economyO
       wheel.append(amount);
     }
     if(mode!=='formation'){
-      for(const [key,label,icon,x,y] of structureActions[mode]){
+      for(const [key,label,icon,x,y] of structureActions[more?'farmDetails':mode]){
         add(key,label,wheelIcon(icon),x,y);
       }
     }else{
@@ -275,14 +321,19 @@ export function createFieldWheel({shell,canvas,pickShape,structureOrder,economyO
   }
   function quote(details){
     if(!details)return close();
-    if(heading&&heading.textContent!==details.heading)heading.textContent=details.heading;
+    const farm=wheel.dataset.mode==='farm',summary=farm&&choices.has('more');
+    if(farm)farmDetails=details;
+    const titleText=farm&&!summary?details.detailHeading:details.heading;
+    if(heading&&heading.textContent!==titleText)heading.textContent=titleText;
     if(amount){
       if(!amount.max)amount.value=String(details.custom.value);
       if(amount.max!==String(details.custom.limit))amount.max=String(details.custom.limit);
     }
     for(const key of Object.keys(details)){
       if(key==='heading')continue;
-      const b=choices.get(key),info=details[key];
+      // The lower spoke is shared. Villages can call levies while single
+      // farms offer the castle shortcut here as well as under More.
+      const b=choices.get(key),info=summary&&key==='district'&&details.levies?null:details[key];
       if(!b)continue;
       if(b.hidden!==!info)b.hidden=!info;
       if(!info)continue;
@@ -310,6 +361,12 @@ export function createFieldWheel({shell,canvas,pickShape,structureOrder,economyO
     const b=e.target.closest('button');
     if(wheel.hidden||!b||b.hidden||b.disabled||e.detail&&b!==pressed)return;
     const id=structureId,key=b.dataset.choice,mode=wheel.dataset.mode;
+    if(mode==='farm'&&(key==='more'||key==='back')){
+      const latest=farmDetails;
+      show(anchor,id,mode,key==='more');
+      quote(latest);
+      return;
+    }
     if(key==='custom'&&!amount.reportValidity())return;
     const value=key==='custom'?amount.valueAsNumber:null;
     close();

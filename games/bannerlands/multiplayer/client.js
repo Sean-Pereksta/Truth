@@ -192,6 +192,13 @@ export class MultiplayerClient{
  attachCommands(game){
   game.remote=true;
   for(const type of COMMANDS)Object.defineProperty(game,type,{configurable:true,value:(...args)=>{
+   // Bind upgrades to the observed tier and a rebuild to the current raid.
+   // A second tap before sync must not buy a later, more expensive upgrade.
+   if(type==='upgradeFarm'&&(args[1]==='level'||args[1]==='levies'||args[1]==='rebuild')){
+    args[2]??=game.playerTeam;
+    const farm=game.farms[args[0]];
+    args[3]=args[1]==='rebuild'?farm?.recoveryUntil:farm?.level;
+   }
    const result=this.send(type,args);
    return type==='placeFormation'&&result.ok?{...result,formation:args[1]}:result;
   }});

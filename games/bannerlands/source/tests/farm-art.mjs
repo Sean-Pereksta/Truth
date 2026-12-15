@@ -76,14 +76,37 @@ test('Farm improvements and damage use distinct cached sprites, with one village
       for(const kind of Object.keys(FARM_UPGRADES))hashes.add(draw({upgrades:[kind]}));
       assert.equal(hashes.size,Object.keys(FARM_UPGRADES).length+1);
       const burnt=draw({upgrades:[],recoveryUntil:g.time+RECOVERY_SECONDS});
-      assert.notEqual(burnt,normal);assert.match(captions[0],/Recovering 60s/);
+      assert.notEqual(burnt,normal);assert.match(captions[0],/Recovering 180s/);
       const warm=allocations;
       assert.equal(draw({}),burnt);
       assert.equal(draw({recoveryUntil:g.time}),normal);
       for(const kind of Object.keys(FARM_UPGRADES))draw({upgrades:[kind]},.48);
       assert.equal(allocations,warm,'All zoom variants reuse the same small set of baked cells');
+      const stages=new Set();
+      for(let level=1;level<=5;level++){
+        // At this zoom labels and sails are absent, so the art itself must differ.
+        const art=draw({level,upgrades:[],prosperous:false},.48);
+        stages.add(art);
+        assert.equal(captions.length,0);
+        draw({});
+        assert.equal(captions.length,1);
+        assert.ok(captions[0].includes('Lv '+level));
+        assert.notEqual(draw({prosperous:true},.48),art);
+        draw({});
+        assert.match(captions[0],/★/);
+      }
+      assert.equal(stages.size,5);
+      assert.equal(draw({recoveryUntil:g.time+RECOVERY_SECONDS,upgrades:['watch','market']}),burnt,
+        'Burnt art suppresses higher tiers, improvements and prosperity');
+      draw({recoveryUntil:g.time+RECOVERY_SECONDS/2,recoveryBoosted:true});
+      assert.match(captions[0],/2× .*Recovering 90s/);
+      draw({recoveryUntil:g.time+15});
+      assert.equal(draw({recoveryUntil:0,level:1,upgrades:[],prosperous:false,recoveryBoosted:false}),normal);
+      const expanded=allocations;
+      for(let level=1;level<=5;level++)for(const zoom of [.48,1,1.55])draw({level,prosperous:true},zoom);
+      assert.equal(allocations,expanded,'All stages stay cached across zoom changes');
       const unknown=draw({ownerTeam:1,ownerAlliance:1});
-      assert.equal(draw({upgrades:['palisade','watch'],recoveryUntil:g.time+60}),unknown);
+      assert.equal(draw({level:1,prosperous:false,upgrades:['palisade','watch'],recoveryUntil:g.time+60}),unknown);
     }
   }finally{globalThis.document=previous;}
 });

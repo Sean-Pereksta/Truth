@@ -116,6 +116,7 @@ function settlement(fog=false){
  const localRate=b=>g.trainingRate(b)/trainingFactor(s);
  const initialRate=localRate(barracks),specialist=g.houseContent(0).unit;
  const site=g.castles.find(c=>c.ruined);
+ const estate=5*new Set(g.farms.filter(f=>f.castleId===site.id&&f.village).map(f=>f.village)).size;
  g.captureCastle(site,0);
  const remote=g.byId.get(site.buildingId),income=s.income;
  assert.equal(g.castleDetails(k.id,1),null);
@@ -133,7 +134,7 @@ function settlement(fog=false){
   assert.equal(k.maxHp,base.hp);assert.equal(k.defenseLevel,1);assert.equal(parts().length,0);
   assert.equal(remote.cityLevel,1);assert.equal(remote.defenseLevel,1);
   assert.equal(g.recruitDetails(specialist,0).unlocked,level>=4);
-  assert.equal(s.cap,base.cap+60+15*(level-1));assert.ok(s.income>income);
+  assert.equal(s.cap,base.cap+60+estate+15*(level-1));assert.ok(s.income>income);
   assert.ok(localRate(barracks)>initialRate);assert.equal(localRate(remote),initialRate);
  }
  assert.equal(s.income,income+5.5);
@@ -147,9 +148,11 @@ function settlement(fog=false){
  assert.equal(g.units.slice(before).filter(u=>u.type===specialist).length,2);
  const guest=createRemoteGame(snapshotWorld(g,0,{initial:true}));
  assert.deepEqual(guest.castleDetails(k.id),g.castleDetails(k.id));
+ assert.equal(guest.teams[0].cap,s.cap);
+ assert.equal(guest.teams[0].farmSupply,s.farmSupply);
  assert.equal(guest.trainingRate(guest.byId.get(barracks.id)),g.trainingRate(barracks));
  g.damage(k,1e6,{team:1});
- assert.equal(s.cityIncome,0);assert.equal(s.cap,base.cap);assert.equal(localRate(barracks),initialRate);
+ assert.equal(s.cityIncome,0);assert.equal(s.cap,280+estate);assert.equal(localRate(barracks),initialRate);
  assert.equal(g.recruitDetails(specialist,0).unlocked,false);
  console.log('PASS City upgrades affect one castle, nearby recruitment, supply, house troops, reconnect and loss');
 }

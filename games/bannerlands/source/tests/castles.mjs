@@ -6,6 +6,7 @@ const test=(name,fn)=>{fn();passed++;console.log('PASS '+name);};
 const make=(config={})=>new Game({landscape:'open',scale:'standard',enemies:3,seed:44277,...config});
 const empty=g=>{g.units=[];for(const s of g.teams)s.count=0;g.hash.rebuild(g.units);};
 const occupy=(g,site,team,n)=>{for(let i=0;i<n;i++)g.addUnit(team,'infantry',site.x+(i%3)*.1,site.y+Math.floor(i/3)*.1);g.hash.rebuild(g.units);};
+const hamletSupply=(g,site)=>5*new Set(g.farms.filter(f=>f.castleId===site.id&&f.village).map(f=>f.village)).size;
 
 test('Castle ruins stay sparse, reachable and clear on every landscape and map size with sixteen factions',()=>{
   for(const {id:landscape}of LAND_MAPS)for(const [scale,count]of [['standard',3],['epic',5],['continent',6]]){
@@ -14,12 +15,16 @@ test('Castle ruins stay sparse, reachable and clear on every landscape and map s
     for(const c of ruins){assert.ok(isPassableTile(g.tileAt(c.x,c.y)));assert.ok(g.teams.some(s=>g.navigation.route(s.home,c).reachable));assert.ok(g.teams.every(s=>Math.hypot(s.home.x-c.x,s.home.y-c.y)>=14));assert.ok(g.objectives.every(o=>Math.hypot(o.x-c.x,o.y-c.y)>=9));assert.ok(ruins.every(o=>o===c||Math.hypot(o.x-c.x,o.y-c.y)>=18));assert.equal(c.progress.length,g.objectiveScores.length);}
   }
 });
-test('A full minute restores a castle, raises the fixed 280 cap by 60 and claims an eight-tile realm',()=>{
+test('A full minute restores a castle, adds 60 supply plus its hamlets and claims an eight-tile realm',()=>{
   const g=make(),site=g.castles.find(c=>c.ruined);empty(g);
   for(const tile of g.tiles)if(isPassableTile(tile))tile.owner=0;
   const inside=g.tileAt(site.x+7,site.y),outside=g.tileAt(site.x+9,site.y);inside.owner=1;outside.owner=1;g.recount();const cap=g.teams[0].cap;
-  occupy(g,site,0,3);g.updateCastles(59.9);assert.equal(site.ruined,true);g.updateCastles(.1);
-  assert.equal(site.ruined,false);assert.equal(site.team,0);assert.equal(g.teams[0].keeps,2);assert.equal(cap,280);assert.equal(g.teams[0].cap,cap+60);assert.equal(g.teams[0].cap,340);assert.equal(inside.owner,0);assert.equal(outside.owner,1);
+  const home=hamletSupply(g,g.castles.find(c=>c.team===0)),estate=hamletSupply(g,site);
+  assert.equal(cap,280+home);
+  occupy(g,site,0,3);g.updateCastles(59.9);assert.equal(site.ruined,true);assert.equal(g.teams[0].cap,cap);g.updateCastles(.1);
+  assert.equal(site.ruined,false);assert.equal(site.team,0);assert.equal(g.teams[0].keeps,2);
+  assert.equal(g.teams[0].cap,cap+60+estate);assert.equal(g.teams[0].farmSupply,home+estate);
+  assert.equal(inside.owner,0);assert.equal(outside.owner,1);
   const keep=g.byId.get(site.buildingId);assert.equal(keep.type,'keep');assert.equal(keep.restoredCastle,true);assert.equal(keep.castleId,site.id);
 });
 test('Contested and absent armies pause castle capture exactly like flags; 90 percent counts',()=>{
@@ -39,9 +44,26 @@ test('A faction survives its capital loss, moves home to a remaining castle, and
   empty(g);occupy(g,ruin,1,4);g.updateCastles(60);assert.equal(ruin.team,1);assert.equal(g.castles.length,sites);assert.equal(g.teams[1].keeps,2);
   g.damage(second,1e6,{team:1});assert.equal(g.teams[0].alive,false);assert.equal(g.winner,1);assert.equal(g.victoryReason,'Your last castle was destroyed');assert.equal(site.ruined,true);
 });
-test('Destroyed castles remove 60 supply immediately; excess surviving troops are retained',()=>{
+test('Destroyed castles immediately remove their supply and estate slots while retaining surviving troops',()=>{
   const g=make(),site=g.castles.find(c=>c.ruined);g.captureCastle(site,0);const keep=g.byId.get(site.buildingId);for(const tile of g.tiles)if(isPassableTile(tile))tile.owner=0;g.recount();const cap=g.teams[0].cap;
-  while(g.teams[0].count<cap)g.addUnit(0,'infantry',site.x+3,site.y+3);g.damage(keep,1e6,{team:1});assert.equal(g.teams[0].cap,cap-60);assert.equal(g.teams[0].count,cap);assert.equal(g.teams[0].alive,true);
+  while(g.teams[0].count<cap)g.addUnit(0,'infantry',site.x+3,site.y+3);g.damage(keep,1e6,{team:1});assert.equal(g.teams[0].cap,cap-60-hamletSupply(g,site));assert.equal(g.teams[0].count,cap);assert.equal(g.teams[0].alive,true);
+});
+test('Capturing an intact estate transfers upgraded farm and village supply exactly once',()=>{
+  const g=make(),site=g.castles.find(c=>c.ruined&&hamletSupply(g,c)&&g.farms.some(f=>f.castleId===c.id&&!f.village));
+  const fields=g.farms.filter(f=>f.castleId===site.id);
+  const [owner,rival]=g.teams,home=owner.cap,foe=rival.cap;
+  owner.gold=5000;
+  assert.ok(g.captureCastle(site,0));
+  for(const f of [fields.find(f=>f.village),fields.find(f=>!f.village)]){
+    for(let level=2;level<=5;level++)assert.ok(g.upgradeFarm(f.id,'level',0).ok);
+  }
+  const bonus=60+hamletSupply(g,site)+(30-5)+8;
+  assert.equal(owner.cap,home+bonus);assert.equal(rival.cap,foe);
+  g.damage(g.byId.get(site.buildingId),1e6,{team:1});
+  assert.equal(owner.cap,home);assert.equal(rival.cap,foe);
+  assert.ok(g.captureCastle(site,1));assert.equal(rival.cap,foe+bonus);
+  assert.equal(g.captureCastle(site,1),false);g.recount();
+  assert.equal(owner.cap,home);assert.equal(rival.cap,foe+bonus);
 });
 test('Direct faction elimination turns all owned castle sites into recapturable ruins',()=>{
   const g=make(),site=g.castles.find(c=>c.ruined);g.captureCastle(site,1);const owned=g.castles.filter(c=>c.team===1);assert.equal(owned.length,2);g.eliminate(1);

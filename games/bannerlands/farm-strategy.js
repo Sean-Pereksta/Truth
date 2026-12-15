@@ -1,4 +1,5 @@
-import {farmView,farmVillages,FARM_UPGRADES,FARM_YIELD,FARM_BONUS} from './farms.js';
+import {farmView,farmVillages,FARM_UPGRADES,RECOVERY_SECONDS} from './farms.js';
+import {settlementQuote,settlementTier} from './settlement.js';
 
 const dist=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
 const expert=g=>g.config.difficulty==='warlord';
@@ -35,16 +36,22 @@ function survey(g,s){
       if(f.recoveryUntil>g.time)report.burnedAt=g.time;
       report.at=g.time;report.castleId=f.castleId;
       report.ownerTeam=f.ownerTeam;report.ownerAlliance=f.ownerAlliance;
-      report.contested=f.contested;report.recoveryUntil=f.recoveryUntil;
-      report.cut=f.cut;report.cutAt=f.cutAt;report.excess=f.excess;
+      report.contested=f.contested;report.capture=f.capture||0;report.recoveryUntil=f.recoveryUntil;
+      report.level=f.level||1;report.prosperous=!!f.prosperous;
+      // A scouted village reveals its buildings, not its owner's supply graph.
+      const local=!sight||f.ownerAlliance===s.alliance;
+      report.cut=local&&f.cut;report.cutAt=local?f.cutAt:null;report.excess=local&&f.excess;
       report.fields=f.upgrades?.includes('fields');report.watch=f.upgrades?.includes('watch');
-      report.palisade=f.upgrades?.includes('palisade');report.yieldRate=f.yieldRate||0;
+      report.palisade=f.upgrades?.includes('palisade');report.improvements=f.upgrades?.length||0;
+      const tier=settlementTier(report);
+      // Use productive potential, since actual output is zero during a raid.
+      const harvest=(tier.rate+(report.fields?(v?4:1):0))*(report.prosperous?1.15:1);
+      report.value=harvest+tier.supply*.45+report.improvements*2;
       intel.sites.set(site.id,report);
       f=report;
     }
     if(f.castleId!=null){
-      const harvest=(v?3*FARM_YIELD+FARM_BONUS:FARM_YIELD)+(f.fields?(v?4:1):0);
-      intel.castles.set(f.castleId,(intel.castles.get(f.castleId)||0)+harvest);
+      intel.castles.set(f.castleId,(intel.castles.get(f.castleId)||0)+f.value);
     }
   }
   return intel;
@@ -55,7 +62,23 @@ function survey(g,s){
 export function castleHarvest(g,s,id){
   if(id==null||!g.farms?.length||g.config.difficulty==='relaxed')return 0;
   const value=survey(g,s).castles.get(id)||0;
-  return Math.min(14,value*.6)*(advanced(g)?1:.6)*(s.manpower<12?1:.75);
+  return 14*value/(value+19)*(advanced(g)?1:.6)*(s.manpower<12?1:.75);
+}
+
+// One levy clock is shared across the kingdom. Choose the largest useful
+// draft, and keep the budget already committed to a barracks or town hall.
+function emergencyLevies(g,s,budget){
+  if(s.levyReadyAt>g.time||s.manpower>=10||s.count>=s.cap||s.gold<=budget)return;
+  let best,score=0;
+  for(const f of survey(g,s).sites.values()){
+    if(f.ownerTeam!==s.id||!f.village||f.level<3)continue;
+    const site=g.farms[f.id],offer=settlementQuote(g,site,s.id,'levies');
+    if(!offer.available||s.gold-offer.cost<budget)continue;
+    const need=Math.min(s.cap-s.count,s.manpowerCap-s.manpower,settlementTier(site).levy);
+    const value=need-offer.cost/40;
+    if(value>score){best=site;score=value;}
+  }
+  if(best)g.upgradeFarm(best.id,'levies',s.id);
 }
 
 // Keep a small reserve when the field army is intact. Release it as soon as
@@ -76,15 +99,32 @@ export function manageDistricts(g,s,plan,owned,army,threatened,budget){
       if((k.recruitPolicy||'normal')!==policy)g.setRecruitment(k.id,policy,s.id);
     }
   }
-  if(danger||g.config.difficulty==='relaxed'||g.time<(plan.investAt??(hard?30:75)))return;
+  if(danger||hard&&army.length<40&&plan.role==='rebuild'){
+    emergencyLevies(g,s,budget);
+    return;
+  }
+  if(g.config.difficulty==='relaxed'||g.time<(plan.investAt??(hard?30:75)))return;
   const spare=s.gold-budget-180;
   if(spare<=0)return;
   const intel=survey(g,s),scarce=s.manpower<18||s.manpowerDemand>s.manpowerRate*60;
+  const tight=s.cap-s.count<Math.max(18,s.cap*.1);
+  const savings=hard&&!budget?Math.min(500,s.income*60):0;
   let best,score=-Infinity;
   const cityCosts=new Map();
   for(const f of intel.sites.values()){
-    if(f.ownerTeam!==s.id||f.contested||f.recoveryUntil>g.time||f.cut)continue;
-    const upgrades=g.farms[f.id].upgrades;
+    if(f.ownerTeam!==s.id||f.contested||f.cut||f.cutAt!=null)continue;
+    const site=g.farms[f.id],upgrades=site.upgrades;
+    if(f.recoveryUntil>g.time){
+      // Rebuild while there is enough time left to repay the investment.
+      // Let remote and almost-repaired sites finish for free.
+      const remaining=(f.recoveryUntil-g.time)/RECOVERY_SECONDS;
+      if(!f.excess&&!site.recoveryBoosted&&remaining>.25&&(scarce||tight||spare>500)){
+        const offer=settlementQuote(g,site,s.id,'rebuild');
+        const value=(f.village?16:6)+remaining*8;
+        if(offer.available&&offer.cost<=spare&&value>score){best={id:f.id,kind:'rebuild'};score=value;}
+      }
+      continue;
+    }
     const k=keeps.find(k=>k.castleId===f.castleId);
     if(f.excess){
       if(k&&(k.cityLevel||1)<5){
@@ -94,12 +134,22 @@ export function manageDistricts(g,s,plan,owned,army,threatened,budget){
       }
       continue;
     }
-    if(upgrades.length>=2)continue;
     const raided=g.time-f.burnedAt<120;
-    const exposed=raided||dist(s.home,center(f))>26**2;
+    const exposed=raided||dist(k||s.home,center(f))>26**2;
     const defense=plan.style==='defensive'||raided;
-    const values={fields:scarce?10:6,market:spare<400?7:4,
-      watch:raided?12:exposed||defense?8:3,palisade:exposed&&defense?7:2,hall:!scarce&&s.manpower>35?9:1};
+    // Settlement levels are independent of the two improvement slots.
+    // Prefer unlocking levies and protecting valuable border towns.
+    const tier=settlementTier(f),next=settlementTier(f,f.level+1);
+    if(next&&next.cost<=spare+savings){
+      const levyBonus=next.levy&&!tier.levy?4:0;
+      const value=6+(f.village?4:0)+(next.rate-tier.rate)*(scarce?1.5:1)+
+        (next.supply-tier.supply)*(tight?2:.25)+levyBonus+(f.prosperous?2:0);
+      if(value>score){best={id:f.id,kind:'level',cost:next.cost};score=value;}
+    }
+    if(upgrades.length>=2)continue;
+    const protect=raided||exposed&&f.level>=3;
+    const values={fields:f.village?(scarce?10:6):4,market:spare<400?7:4,
+      watch:protect?14:exposed||defense?8:3,palisade:protect?12:exposed&&defense?7:2,hall:!scarce&&s.manpower>35?9:1};
     for(const kind of Object.keys(values)){
       if(upgrades.includes(kind)||spare<FARM_UPGRADES[kind].cost||kind==='hall'&&k?.hallBonus)continue;
       const value=values[kind]+(f.village?5:0);
@@ -107,6 +157,9 @@ export function manageDistricts(g,s,plan,owned,army,threatened,budget){
     }
   }
   if(!best)return;
+  // The caller protects this sum from discretionary purchases. Reassess it
+  // next council tick so a raid, emergency or better project can release it.
+  if(best.cost>spare)return budget+best.cost+180;
   const result=best.keep!=null?g.fortify({action:'developCity',keepId:best.keep},s.id):
     g.upgradeFarm(best.id,best.kind,s.id);
   if(result.ok)plan.investAt=g.time+(expert(g)?20:hard?30:50);
@@ -139,7 +192,9 @@ function openLane(g,s,sites,plan){
     if(f.ownerTeam!==s.id||(!f.cut&&f.cutAt==null)||f.contested)continue;
     const fields=f.village?farmVillages(g)[f.village-1].farms:[f];
     for(const k of keeps)for(const field of fields){
-      const cost=Math.sqrt(dist(field,k))-(f.village?13:0)+(f.excess?18:0)+(f.id===plan.lastLane?20:0);
+      const downtime=Math.max(0,f.recoveryUntil-g.time);
+      const cost=Math.sqrt(dist(field,k))-Math.min(28,f.value)+(f.excess?18:0)+
+        (f.id===plan.lastLane?20:0)+downtime*.15;
       if(cost<score){best={k,f,field};score=cost;}
     }
   }
@@ -187,21 +242,41 @@ function connectFields(g,s,plan,army,committed,sites,emergency){
   for(const u of party)committed.add(u.id);
 }
 
-function selectRaid(g,s,plan,sites,from,size,defense){
+// When a strike has broken through, spare the farms the army can inherit.
+// Test only the active target, using a sight report in fog. A marching force
+// far from a damaged keep is not enough evidence to abandon the raid.
+function preserveEstate(g,s,plan){
+  if(plan.phase==='objective'&&plan.objectiveKind==='castle')return plan.objectiveId;
+  if(plan.phase!=='advance'||plan.targetCastleId==null||plan.cohort.length<4)return;
+  const k=g.config.fogOfWar?g.vision.dataFor(s.id).buildings.get(plan.targetId):g.byId.get(plan.targetId);
+  if(!k||k.castleId!==plan.targetCastleId||k.hp<=0||!g.isVisibleTo(s.id,k))return;
+  if(k.hp/k.maxHp>(expert(g)?.7:advanced(g)?.5:.25))return;
+  const force=[];
+  for(const id of plan.cohort){
+    const u=g.byId.get(id);
+    if(u?.hp>0&&u.team===s.id)force.push(u);
+  }
+  if(g.aiFieldAdvantage(s,force,k))return k.castleId;
+}
+
+function selectRaid(g,s,plan,sites,from,size,defense,preserve){
   const hard=advanced(g);
   let best=null,score=-Infinity;
   for(const f of sites.values()){
     const own=f.ownerAlliance===s.alliance;
     if(own!==defense||f.ownerAlliance==null||f.recoveryUntil>g.time)continue;
+    if(!own&&preserve!=null&&preserve===f.castleId)continue;
     if(own?!f.contested:f.contested||plan.lastForage===f.id&&plan.retryFarmAt>g.time)continue;
     const p=center(f),d=Math.sqrt(dist(p,from));
     if(!own&&d>(expert(g)?95:hard?72:36))continue;
-    let value=(f.village?25:4)+Math.min(12,f.yieldRate*2)-d;
+    // A successful raid destroys all levels and local improvements. Losing
+    // a built-up estate is now more costly than losing an untouched hamlet.
+    let value=(f.village?14:4)+f.value*(hard?1.8:1.2)-d;
+    if(own)value+=f.capture*12;
     if(hard&&!own){
       if(plan.phase==='advance'&&plan.targetTeam===f.ownerTeam)value+=30;
       if(f.palisade)value-=6;
       if(f.watch)value-=12;
-      if(f.fields)value+=7;
       if(f.cut||f.excess)value-=9;
     }
     if(value<=score)continue;
@@ -215,7 +290,7 @@ function selectRaid(g,s,plan,sites,from,size,defense){
     value-=enemies*(own?1:4);
     if(value>score){
       const point=own&&threat?{x:threat.x,y:threat.y}:p;
-      best={id:f.id,defense,x:point.x,y:point.y};score=value;
+      best={id:f.id,defense,x:point.x,y:point.y,hold:settlementTier(f).raid+(f.palisade?6:0)};score=value;
     }
   }
   return best;
@@ -251,15 +326,17 @@ export function sendForagers(g,s,plan,army,committed,garrison,emergency){
   const sites=survey(g,s).sites,hard=advanced(g);
   for(const u of garrison)committed.add(u.id);
   const mission=plan.foraging;
+  const preserve=mission&&!emergency?preserveEstate(g,s,plan):null;
   if(mission){
     const troops=assigned(g,mission,committed),f=sites.get(mission.id);
-    const done=f?.recoveryUntil>g.time||f?.ownerAlliance==null||f.ownerAlliance===s.alliance;
+    const done=f?.recoveryUntil>g.time||f?.ownerAlliance==null||f.ownerAlliance===s.alliance||
+      preserve!=null&&preserve===f.castleId;
     if(emergency||done||troops.length<2||g.time>=mission.until){
       plan.lastForage=mission.id;plan.retryFarmAt=g.time+22;
       const next=!emergency&&done&&hard&&troops.length>=4&&
-        mission.stops<(expert(g)?2:1)&&selectRaid(g,s,plan,sites,mission,troops.length,false);
+        mission.stops<(expert(g)?2:1)&&selectRaid(g,s,plan,sites,mission,troops.length,false,preserve);
       if(next&&dist(mission,next)<26**2){
-        Object.assign(mission,next,{stops:mission.stops+1,until:g.time+70,retry:g.time+6});
+        Object.assign(mission,next,{stops:mission.stops+1,until:g.time+58+next.hold,retry:g.time+6});
         g.aiIssue(troops,next,'attack','forage');
       }else{
         g.aiIssue(troops,s.home,'move','muster');
@@ -280,7 +357,7 @@ export function sendForagers(g,s,plan,army,committed,garrison,emergency){
   const ready=army.reduce((n,u)=>n+(!committed.has(u.id)&&!u.target&&dist(u,s.home)<225?1:0),0);
   if(plan.phase!=='advance'&&ready-size<Math.max(plan.min||0,g.aiRules.minArmy*.55))return;
   plan.nextForage=g.time+(hard?6:14);
-  const goal=selectRaid(g,s,plan,sites,s.home,size,false);
+  const goal=selectRaid(g,s,plan,sites,s.home,size,false,preserveEstate(g,s,plan));
   if(!goal)return;
   const party=chooseTroops(g,army,committed,goal,size,true);
   if(party.length<3)return;
@@ -288,5 +365,5 @@ export function sendForagers(g,s,plan,army,committed,garrison,emergency){
   if(!route.reachable)return;
   g.aiIssue(party,goal,'attack','forage');
   for(const u of party)committed.add(u.id);
-  plan.foraging={...goal,ids:party.map(u=>u.id),stops:0,until:g.time+35+route.cost*2,retry:g.time+5};
+  plan.foraging={...goal,ids:party.map(u=>u.id),stops:0,until:g.time+23+goal.hold+route.cost*2,retry:g.time+5};
 }

@@ -1,4 +1,5 @@
 import {farmView,FARM_UPGRADES} from '../farms.js';
+import {MAX_SETTLEMENT_LEVEL} from '../settlement.js';
 import {MAX_RESERVE,RECRUIT_POLICIES} from '../recruitment.js';
 import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS,GAME_MODES} from '../core.js';
 import {LandsNavigation} from '../navigation.js';
@@ -13,9 +14,9 @@ const fields=text=>text.split(' ');
 const TILE=fields('x y terrain feature featureAxis height value variation');
 const IDENTITY=fields('id name motto sigil color dark trait houseColor alliance teamColor teamName house castleName playstyle advantages weaknesses specialist production power');
 const PRIVATE_TEAM=fields('gold income manpower manpowerCap manpowerRate farmCount villageCount heldVillages castleUpgrades cityIncome citySupply flagIncome count cap tiles alive kills upgrades home rally heroTimer powerReadyAt buffs kingId dragonId keeps value banners heroStandardIssued');
-const ECONOMY=fields('manpowerReserve manpowerEfficiency manpowerGross manpowerDemand farmCapacity connectedFarms marketIncome');
+const ECONOMY=fields('manpowerReserve manpowerEfficiency manpowerGross manpowerDemand farmCapacity connectedFarms marketIncome farmSupply farmStorage levyReadyAt');
 const FARM_MAP=fields('id name village cx cy villageName x y radius unseen');
-const VISIBLE_FARM=[...FARM_MAP,...fields('ownerTeam ownerAlliance claimant capture contested recoveryUntil upgrades')];
+const VISIBLE_FARM=[...FARM_MAP,...fields('ownerTeam ownerAlliance claimant capture contested recoveryUntil recoveryBoosted upgrades level prosperous')];
 const DISTRICT_FARM=[...VISIBLE_FARM,...fields('cut cutAt excess yieldRate')];
 const UNIT=fields('heroCommandAt pennant onWall deployment workingUntil id team type x y radius hp maxHp vx vy motionVX motionVY facingX facingY backpedaling attackAnim phase cooldown charging chargeSpeed chargeRunup chargeTravel chargeCooldown chargeElapsed chargeBlockedUntil momentum knockT spawn hit shieldType shieldBraceUntil shieldGuard shieldGuardTime shieldLowerUntil spearState spearReadiness braceTime elite isKing royalReinforcement setupProgress trebuchetState trebuchetRemaining berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil heroProfile heroMode standardId standardBlocked crossbowState reloading aiming');
 const BUILDING=fields('fort axis open repairing stage appearance breaches ladderUntil ladderTeam id team type x y radius hp maxHp level cityLevel defenseLevel districtLevel castleId restoredCastle remembered lastSeen hit progress spawnTimer cooldown musterCooldown');
@@ -178,6 +179,9 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
     const f=farmView(game,site,team);
     if(f.unseen)return pick(f,FARM_MAP);
     const out=pick(f,!fog||f.ownerAlliance===alliance?DISTRICT_FARM:VISIBLE_FARM);
+    // A prosperity marker is visible on the map. Only allied seats need the
+    // start time. Stable timestamps avoid transmitting ticking counters.
+    if(f.ownerAlliance===alliance)out.prosperitySince=f.prosperitySince??null;
     if(f.castleId!=null&&(!fog||seenCastles.has(f.castleId)))out.castleId=f.castleId;
     return out;
   };
@@ -273,6 +277,8 @@ function validateSnapshot(snapshot,initial=false){
     for(const key of numericTeam)if(team[key]!==undefined&&!Number.isFinite(team[key]))throw new Error('Invalid house counters.');
     if(team.manpowerReserve!==undefined&&(!Number.isInteger(team.manpowerReserve)||team.manpowerReserve<0||team.manpowerReserve>MAX_RESERVE))throw new Error('Invalid Manpower reserve.');
     if(team.manpowerEfficiency<0||team.manpowerEfficiency>1)throw new Error('Invalid Manpower efficiency.');
+    for(const key of ['farmSupply','farmStorage'])if(team[key]!==undefined&&(!Number.isSafeInteger(team[key])||team[key]<0))throw new Error('Invalid settlement capacity.');
+    if(team.levyReadyAt<0)throw new Error('Invalid levy cooldown.');
     if(team.upgrades)for(const key of ['weapons','armor','economy'])if(!Number.isInteger(team.upgrades[key])||team.upgrades[key]<0||team.upgrades[key]>500)throw new Error('Invalid upgrade counters.');
   }
   for(const key of ['objectiveScores','controlScores'])if(!Array.isArray(snapshot[key])||snapshot[key].length>16||snapshot[key].some(value=>value!==null&&!Number.isFinite(value)))throw new Error('Invalid objective scores.');
@@ -306,6 +312,15 @@ function validateSnapshot(snapshot,initial=false){
     if(f.ownerTeam!=null&&(!Number.isInteger(f.ownerTeam)||!snapshot.teams[f.ownerTeam]||
       snapshot.teams[f.ownerTeam].alliance!==f.ownerAlliance))throw new Error('Invalid farm owner.');
     if(f.castleId!=null&&!Number.isSafeInteger(f.castleId))throw new Error('Invalid farm castle.');
+    if(f.unseen){
+      if(f.level!==undefined||f.recoveryBoosted!==undefined||f.prosperous!==undefined||f.prosperitySince!==undefined)throw new Error('Hidden settlement data.');
+    }else{
+      if(!Number.isInteger(f.level)||f.level<1||f.level>MAX_SETTLEMENT_LEVEL)throw new Error('Invalid farm level.');
+      if(typeof f.recoveryBoosted!=='boolean')throw new Error('Invalid farm recovery.');
+      if(typeof f.prosperous!=='boolean')throw new Error('Invalid prosperity state.');
+    }
+    if(f.prosperitySince!==undefined&&f.ownerAlliance!==snapshot.teams[snapshot.team].alliance||
+       f.prosperitySince!=null&&(!Number.isFinite(f.prosperitySince)||f.prosperitySince<0||f.prosperitySince>snapshot.time))throw new Error('Invalid prosperity state.');
     if(f.upgrades!==undefined&&(!Array.isArray(f.upgrades)||f.upgrades.length>2||
       f.upgrades.some(key=>typeof key!=='string'||!Object.hasOwn(FARM_UPGRADES,key))||
       f.upgrades.length===2&&f.upgrades[0]===f.upgrades[1]))throw new Error('Invalid farm improvements.');

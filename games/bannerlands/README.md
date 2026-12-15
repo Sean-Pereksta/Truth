@@ -14,8 +14,8 @@ recovery. Tap a location in the list to find it. Fog still hides enemy activity.
 | First castle | 4 |
 | Each additional castle | 3 |
 | Each City level above 1 | 1 |
-| Single farm | 2 |
-| Three-field village | 10 total |
+| Single farm | 2–6 by level |
+| Three-field village | 10–20 total by level |
 | Expanded Farmland | +1 at a farm or +4 in a village |
 
 Each castle site governs fixed holdings. Restore a ruin to take its entire
@@ -32,25 +32,65 @@ whole villages get priority. Excess holdings earn a quarter of their remaining
 output. Training starts at 70% speed and each of the first five connected,
 active fields adds seven percentage points.
 
-### Raiding and improving settlements
+### Developing the countryside
 
-Hold a hostile field or village square with ground troops for 12 uninterrupted
-seconds. Dragons and siege engines cannot raid. Defenders interrupt the timer.
-Attacks suspend production. A successful raid burns the whole settlement for
-60 seconds and leaves ownership and storage intact. A village raid transfers
-**up to 50 gold** from the owner to the raider. A lone field yields no gold.
-Recovery must finish before another raid can start. Tap the raid warning to
-jump to the threatened site.
+With no troops selected, tap an owned field or village square. Choose **Upgrade**
+at the top of its wheel. Any of the three village fields opens the same menu.
+A standalone farm has its own level and improvements. The prices below are for
+the next purchase, and the benefits are totals at that level. Supply belongs
+to the ruling house. Allied houses share storage and agricultural Manpower.
 
-Tap an owned field or village square with no troops selected. Each settlement
-has two improvement slots shared across all of its fields.
+| Level | Village | Gold to reach | Manpower/min | Supply | Storage | Raid time |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Hamlet | — | 10 | 5 | 60 | 12s |
+| 2 | Village | 200 | 11 | 10 | 75 | 15s |
+| 3 | Large Village | 350 | 13 | 15 | 90 | 18s |
+| 4 | Township | 550 | 15 | 20 | 110 | 22s |
+| 5 | Market Town | 850 | 20 | 30 | 140 | 26s |
+
+| Level | Individual farm | Gold to reach | Manpower/min | Supply | Storage | Raid time |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Smallholding | — | 2 | 0 | 0 | 12s |
+| 2 | Homestead | 90 | 3 | 2 | 10 | 14s |
+| 3 | Farmstead | 140 | 4 | 4 | 15 | 16s |
+| 4 | Grange | 220 | 5 | 6 | 25 | 18s |
+| 5 | Estate | 320 | 6 | 8 | 35 | 20s |
+
+Five minutes of continuous connection grant prosperity, marked with a star.
+This adds 15% to agricultural output and 10% to market income. A broken
+connection or a successful raid resets the clock.
+
+Use **Raise Levies** at a connected village with enough administrative slots.
+Levels 3, 4 and 5 grant up to 8, 12 and 16 Manpower for 100, 125 and 150 gold.
+All villages of a house share a two-minute cooldown. Restoring a castle
+previously held by a rival grants up to 15 Manpower. Each site has a
+five-minute cooldown. Neutral ruins and friendly restorations give no bonus.
+
+### Raiding and recovery
+
+Hold a hostile field or village square with ground troops. Dragons and siege
+engines cannot raid. Defenders interrupt the raid timer. Attacks suspend
+production. A successful raid resets the whole settlement to Level 1, destroys
+both improvements and removes its supply and storage during recovery. Troops
+already in the field survive. A village raid transfers **up to 50 gold** from
+the owner to the raider. A standalone field yields no gold.
+
+Recovery takes **three minutes**. Tap the burned site and choose **2× Rebuild**
+to halve the remaining time once. The price starts at 180 gold in a village
+or 120 on a farm and falls with time remaining, rounded up to whole gold.
+With 90 seconds left, a village costs 90 gold and a farm costs 60. Both finish
+in 45 seconds. Capture transfers the remaining repair time and any speedup.
+A new raid cannot start before recovery finishes.
+
+Each settlement also has two improvement slots independent of its level.
+Use the center crest for more details, the Muster Hall and the ruling castle.
 
 | Improvement | Gold | Benefit |
 | --- | ---: | --- |
 | Farmland | 260 | Adds Manpower before penalties |
 | Market | 220 | +0.5 gold/s per farm or +1.5 gold/s per village before penalties |
 | Watchtower | 240 | Provides sight and defensive arrows |
-| Palisade | 160 | Raises raid time to 18 seconds |
+| Palisade | 160 | Adds six seconds to the raid time |
 | Muster Hall | 300 | Full supply grants 20% faster local training, once per castle |
 
 ### Reserves and recruitment
@@ -62,11 +102,12 @@ relief stops at 10 points and production never exceeds 100%.
 
 | Capacity source | Added storage |
 | --- | ---: |
-| Army supply limit | Full limit, including new castles and City upgrades |
+| Castle supply | 280 plus additional castles and City upgrades |
 | Base reserve | +40 |
 | Each standing castle | +40 |
 | Each Town Hall, City or Defenses upgrade | +20 |
-| Each village held by your alliance | +60 |
+| Each unburned allied village | +60 to +140 |
+| Each unburned allied standalone farm | +0 to +35 |
 
 Losing a castle immediately clamps stored Manpower to the new limit. Existing
 troops remain in the field. Supply limits the deployed army separately.
@@ -228,8 +269,8 @@ three-capture campaign. See `docs/Kings-and-Battlefields.txt` for the rules.
 Ruined castles are major campaign objectives: Standard maps have 3 neutral ruins,
 Epic maps 5 and Continent maps 6. Hold a ruin with 90% local troop dominance for
 60 seconds to restore it. Contested or empty rings pause saved capture progress.
-Every house starts with 280 troop capacity and one castle. Each additional held
-castle adds 60. Each City level above I adds 15 more supply.
+Base troop capacity is 280 plus the supply from intact farm and village holdings.
+Each additional castle adds 60. Each City level above I adds 15 more supply.
 Territory still provides income and structure slots. Restoring a castle also
 immediately claims passable land within 8 tiles. Destroyed castles
 become neutral ruins again. A faction survives while it has at least one castle,
