@@ -38,6 +38,30 @@ test('first frame uses host spawns, names, objective and event state', () => {
   assert.equal(guest.events.length, guest.players.length);
 });
 
+test('private rooms carry the chosen melee animation even after a dropped attack',()=>{
+  const {host,guest,replica,frame}=pair();
+  assert.ok(replica.receive(frame()));
+  const p=host.players[0];
+  p.weapon=2;
+  host.fire(p,false,{right:1});
+  frame();
+  p.ability='haste';p.active=1;
+  host.fire(p,false,{aim:true});
+  const event=host.events.at(-1);
+  const data=frame();
+  const bad=structuredClone(data);
+  bad.events[0][11]=3;
+  assert.equal(replica.receive(bad),false);
+  bad.events[0][11]=2;
+  bad.events[0][12]=0;
+  assert.equal(replica.receive(bad),false);
+  assert.ok(replica.receive(data));
+  const copy=guest.events.at(-1);
+  assert.equal(copy.swing,2);
+  assert.equal(copy.swingMs,event.swingMs);
+  assert.ok(copy.swingMs>0 && copy.swingMs<400);
+});
+
 test('blend movement and projectiles across frames, turning via the shortest arc', () => {
   const {host, guest, replica, frame} = pair();
   const p = host.players[1], copy = guest.players[1];

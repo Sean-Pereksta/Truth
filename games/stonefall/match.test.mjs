@@ -205,9 +205,9 @@ test('movement and health recovery use the equipped passive',()=>{
     const kit=presetCode(i), m=session('team',[],[kit]), p=m.players[0];
     const t=traits(kit);
     play(m,20,{forward:1});
-    assert.ok(Math.abs(p.speed-t.walk*1.075)<1e-6);
+    assert.ok(Math.abs(p.speed-t.walk*1.2)<1e-6);
     play(m,20,{forward:1,sprint:true});
-    assert.ok(Math.abs(p.speed-t.sprint*1.075)<1e-6);
+    assert.ok(Math.abs(p.speed-t.sprint*1.2)<1e-6);
     p.hp=20;
     p.lastHit=m.time-t.regenDelay+.05;
     play(m,2);
@@ -267,6 +267,36 @@ test('Vanguard can sprint through a missed swing and catch a retreating opponent
   play(m,110,chase,retreat);
   assert.equal(p.kills,1);
   assert.deepEqual(m.events.filter(e=>e.type==='hit').map(e=>e.damage),[75,75]);
+});
+
+test('neutral swings cycle only on real attacks and reset on respawn',()=>{
+  const m=session('team',[],[presetCode(0)]),p=m.players[0];
+  const neutral={fire:true,weapon:2};
+  play(m,1,neutral);
+  const first=m.events.at(-1);
+  assert.equal(first.type,'shot');
+  assert.equal(first.swing,0);
+  assert.equal(first.swingMs,Math.round(m.stats(p).cooldown*960));
+  play(m,3,{...neutral,aim:true});
+  assert.equal(p.swing,0);
+  play(m,75,neutral);
+  assert.deepEqual(m.events.filter(e=>e.type==='shot').map(e=>e.swing),[0,1,2,0]);
+  m.spawn(p);
+  play(m,1,neutral);
+  assert.equal(p.swing,0);
+});
+
+test('direction and focus select a swing on each melee model without changing damage',()=>{
+  for(let variant=0;variant<6;variant++)for(const [right,aim,swing] of [[-1,false,0],[1,false,1],[-1,true,2]]){
+    const m=session('ffa',[],[change(0,2,'variant',variant)]),[p,q]=m.players;
+    q.z=3;
+    play(m,1,{weapon:2,fire:true,right,aim,charge:aim});
+    const event=m.events.find(e=>e.type==='shot');
+    assert.equal(event.swing,swing);
+    assert.equal(event.weapon,2+3*variant);
+    assert.equal(q.hp,150-m.stats(p).damage);
+    assert.equal(p.cooldown,m.stats(p).cooldown);
+  }
 });
 
 test('ranged attacks still interrupt sprint and require sustained body hits',()=>{

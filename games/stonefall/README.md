@@ -12,7 +12,9 @@ Select the arena name for a grid of all ten layouts. Each arena measures 64 × 6
 
 Warriors start with 150 HP, rising to 200 with Hercules in Zombies. Ranged attacks deal about 10% less base damage. You can keep sprinting while swinging a melee weapon. The Vanguard Club deals 75 damage per hit against an unguarded opponent without damage reduction.
 
-Walking and sprinting are 7.5% faster. Tap Slide while moving to carry your momentum for up to 0.65 seconds. Steer with the movement stick or keys. Sprint first for extra distance. Each slide costs 15 stamina and recovers in 1.45 seconds, or 1.05 in Dune Silk. Aqua chevrons mark low shortcuts near each base. Hold the same button to crouch.
+Balanced warriors walk at 6 m/s and sprint at 8.4 m/s. Tap Slide while moving to carry your momentum for up to 0.65 seconds. Steer with the movement stick or keys. Sprint first for extra distance. Each slide costs 15 stamina and recovers in 1.45 seconds, or 1.05 in Dune Silk. Aqua chevrons mark low shortcuts near each base. Hold the same button to crouch.
+
+Hold **Attack** with any melee weapon to cycle through a leftward swing, a rightward swing and an overhead strike. Strafe left or right to choose the direction of the next swing, or use **Focus + Attack** to swing overhead. The direction changes the animation for you and other players. Damage, reach and cooldown still come from your loadout.
 
 ### Shared-screen play
 

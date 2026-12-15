@@ -48,10 +48,12 @@ export function pack(match, events = [], countdown = 0) {
       s.id, s.owner, s.weapon, milli(s.x), milli(s.y), milli(s.z),
       milli(s.vx), milli(s.vy), milli(s.vz), milli(s.left),
     ]),
-    events: events.slice(-128).map(e => [
-      e.type, e.by, e.weapon, milli(e.x), milli(e.y), milli(e.z),
-      e.target ?? -1, Number(!!e.headshot), e.damage ?? 0, e.hp ?? 0, e.streak ?? 0,
-    ]),
+    events: events.slice(-128).map(e => {
+      const data=[e.type, e.by, e.weapon, milli(e.x), milli(e.y), milli(e.z),
+        e.target ?? -1, Number(!!e.headshot), e.damage ?? 0, e.hp ?? 0, e.streak ?? 0];
+      if(e.swing!=null)data.push(e.swing,e.swingMs);
+      return data;
+    }),
   };
 }
 
@@ -76,7 +78,9 @@ function validPlayer(p, last) {
 }
 
 function validEvent(e, last) {
-  if (!row(e, 11) || !['shot', 'hit', 'impact', 'spawn', 'kill'].includes(e[0])) return false;
+  const swing=Array.isArray(e)&&e[0]==='shot'&&e[1]<100&&e[2]%3===2;
+  if (!row(e, swing?13:11) || !['shot', 'hit', 'impact', 'spawn', 'kill'].includes(e[0])) return false;
+  if (swing && (!int(e[11],0,2) || !int(e[12],100,520))) return false;
   const needsTarget = e[0] !== 'shot' && e[0] !== 'impact';
   return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && altitude(e[4]) &&
     coord(e[5]) && int(e[6], needsTarget ? 0 : -1, last) && int(e[7], 0, 1) &&
@@ -176,12 +180,13 @@ function validFrame(f, match) {
   return true;
 }
 
-function unpackEvent([type, by, weapon, x, y, z, target, headshot, damage, hp, streak]) {
+function unpackEvent([type, by, weapon, x, y, z, target, headshot, damage, hp, streak, swing, swingMs]) {
   const event = {type, by, weapon, x:x/1000, y:y/1000, z:z/1000};
   if (target >= 0) event.target = target;
   if (type === 'hit' || type === 'kill') event.headshot = !!headshot;
   if (type === 'hit') Object.assign(event, {damage, hp});
   if (type === 'kill') event.streak = streak;
+  if (swing!=null) Object.assign(event,{swing,swingMs});
   return event;
 }
 

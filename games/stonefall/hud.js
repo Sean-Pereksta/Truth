@@ -19,6 +19,39 @@ function zoneColor(match,me) {
   return match.zoneTeam<0 ? gold : match.zoneTeam===me.team ? teal : red;
 }
 
+// Bake the fixed plan once per match. All split-screen seats share it, while
+// open gates and barricades still follow the live simulation.
+const plans=new WeakMap();
+function plan(match){
+  if(plans.has(match))return plans.get(match);
+  const h=match.map.size/2, canvas=document.createElement('canvas'),gates=[];
+  canvas.width=canvas.height=(match.map.size+2)*8;
+  const ctx=canvas.getContext('2d');
+  ctx.translate(canvas.width/2,canvas.height/2);
+  ctx.scale(8,8);
+  ctx.fillStyle='#65898943';
+  ctx.fillRect(-h,-h,h*2,h*2);
+  ctx.lineWidth=.22;
+  ctx.strokeStyle='#c2e9ea19';
+  ctx.beginPath();
+  for(let i=-h;i<=h;i+=6) {
+    ctx.moveTo(-h,i);ctx.lineTo(h,i);
+    ctx.moveTo(i,-h);ctx.lineTo(i,h);
+  }
+  ctx.stroke();
+  ctx.strokeStyle='#f6e2ac88';
+  ctx.strokeRect(-h,-h,h*2,h*2);
+  for(const b of match.blocks) {
+    if(b.station!=null){gates.push(b);continue;}
+    if(b.disabled)continue;
+    ctx.fillStyle=b.h>1.6 ? '#bbbaaa9c' : '#a6b7b477';
+    ctx.fillRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
+  }
+  const result={canvas,gates};
+  plans.set(match,result);
+  return result;
+}
+
 // A player-centred radar. Rotate the whole plan into view space before
 // drawing symbols, so the upper edge always points down the reticle.
 function radar(ctx,match,me,yaw,memory) {
@@ -35,21 +68,9 @@ function radar(ctx,match,me,yaw,memory) {
   ctx.rotate(yaw);
   ctx.scale(scale,scale);
   ctx.translate(-me.x,-me.z);
-  const h=map.size/2;
-  ctx.fillStyle='#65898943';
-  ctx.fillRect(-h,-h,h*2,h*2);
-  ctx.lineWidth=.22;
-  ctx.strokeStyle='#c2e9ea19';
-  ctx.beginPath();
-  for(let i=-h;i<=h;i+=6) {
-    ctx.moveTo(-h,i);ctx.lineTo(h,i);
-    ctx.moveTo(i,-h);ctx.lineTo(i,h);
-  }
-  ctx.stroke();
-  ctx.strokeStyle='#f6e2ac88';
-  ctx.strokeRect(-h,-h,h*2,h*2);
-  for(const b of match.blocks) {
-    if(b.disabled)continue;
+  const {canvas,gates}=plan(match),size=map.size+2;
+  ctx.drawImage(canvas,-size/2,-size/2,size,size);
+  for(const b of gates)if(!b.disabled){
     ctx.fillStyle=b.h>1.6 ? '#bbbaaa9c' : '#a6b7b477';
     ctx.fillRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
   }

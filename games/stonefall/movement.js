@@ -1,7 +1,7 @@
 // All heights are measured from a player's feet. A block fills [base, h].
 // Rocks, floors and hanging platforms use the same solid for movement and sight.
 const R=.38, HEIGHT=1.9, STEP=.35, EPS=1e-6;
-const WARRIOR_PACE=1.075, SLIDE_TIME=.65, SLIDE_COST=15;
+const WARRIOR_PACE=1.2, WARRIOR_RESPONSE=1.12, SLIDE_TIME=.65, SLIDE_COST=15;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const axis=v=>Number.isFinite(v)?clamp(v,-1,1):0;
 const approach=(v,w,d)=>v+clamp(w-v,-d,d);
@@ -319,7 +319,9 @@ export function walk(p,input,dt) {
       const speed=p.downed ? 1.35 : (p.sprint ? sprint : walk+carry) *
         (p.crouch && !prone(p) ? .53 : p.aim ? .63 : 1)*scale;
       const pace=speed*(1-Math.max(0,p.landing-.1)*2);
-      const accel=dt*(p.grounded ? 49 : p.momentum>.3 && f<.1 ? 6 : 23);
+      // Preserve the time to reach full stride and reverse direction at the faster pace.
+      const response=p.isZombie || p.downed ? 1 : WARRIOR_RESPONSE;
+      const accel=dt*response*(p.grounded ? 49 : p.momentum>.3 && f<.1 ? 6 : 23);
       let slidePace=0;
       if (p.slide) {
         slidePace=steerSlide(p,dx,dz,scale,dt);

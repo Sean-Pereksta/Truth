@@ -3,8 +3,8 @@ import {cleanBuild} from './build.js';
 import {validKit} from './loadouts.js';
 
 // Room IDs isolate incompatible snapshot layouts before a guest joins.
-// Version 6 raises the player health limit to 150, or 200 with Hercules.
-const PREFIX = 'stonefall-v6-';
+// Version 7 carries the host's melee angle and animation duration.
+const PREFIX = 'stonefall-v7-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';

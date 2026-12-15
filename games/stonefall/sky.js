@@ -265,7 +265,9 @@ export function skyDome(root,r,options) {
   sky.frustumCulled = false;
   sky.renderOrder = 20;
   sky.material.addEventListener('dispose',()=>atlas.dispose());
+  mountain.renderOrder=12;
   root.add(mountain,sky);
+  options.tileScenery?.(mountain,256);
   return (time,match)=>{
     uniforms.time.value = time;
     uniforms.dust.value = weather==='sand' || match?.zstate?.boss==='The Fallen Pharaoh' ? 1 : 0;

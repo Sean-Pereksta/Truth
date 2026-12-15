@@ -4,7 +4,7 @@ import {WEAPONS, validKit, slotWeapon, startSlot, weaponStats, traits} from './l
 export {WEAPONS};
 
 import {SKILL,Routes,bot,botKit} from './bots.js';
-import {eye,walk,move,resetMotion,blockTime,bodyHeight} from './movement.js';
+import {eye,walk,move,resetMotion,blockTime,bodyHeight,nearBlocks} from './movement.js';
 import {initZombies,stepZombies,zombieAction,zombieDamage,zombieKill} from './zombies.js';
 import {objectives,tickObjectives,goal} from './objectives.js';
 import {BASE_HP,activate,armorOf,chill,heal,perfectWindow,replenish} from './equipment.js';
@@ -19,6 +19,21 @@ const BODY = .38, SHOT = .064, DROP = 10, ZONE = 3.8;
 const clamp = (a,lo,hi) => Math.min(hi,Math.max(lo,a));
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const angle = a => Math.atan2(Math.sin(a),Math.cos(a));
+// The collision grid includes a 1.5 m margin around each cell. Sampling
+// the midpoint of spans up to 2.8 m covers both ends, even across corners.
+// Always check the original, unsplit segment against candidate blocks.
+function clearLine(match,x,y,z,dx,dy,dz) {
+  const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dz))/2.8));
+  let previous;
+  for (let i=0;i<steps;i++) {
+    const t=(i+.5)/steps;
+    const blocks=nearBlocks(match,x+t*dx,z+t*dz);
+    if (blocks===previous) continue;
+    previous=blocks;
+    for (const b of blocks) if (blockTime(b,x,y,z,dx,dy,dz)!==Infinity) return false;
+  }
+  return true;
+}
 function bodyTime(x,y,z,dx,dy,dz,r,base,top) {
   const a=dx*dx+dz*dz, b=x*dx+z*dz, c=x*x+z*z-r*r;
   const det=b*b-a*c;
@@ -107,9 +122,7 @@ export class Match {
   visible(a,b) {
     if(b.hidden)return false;
     const from=a.y+(a.isZombie?1.46*a.scale:eye(a)), to=b.y+(b.isZombie?1.46*b.scale:eye(b));
-    for (const wall of this.blocks)
-      if (!wall.disabled&&blockTime(wall,a.x,from,a.z,b.x-a.x,to-from,b.z-a.z,0)!==Infinity) return false;
-    return true;
+    return clearLine(this,a.x,from,a.z,b.x-a.x,to-from,b.z-a.z);
   }
   // Face an open lane on arrival, favoring routes towards the centre.
   entrance(at) {
@@ -160,7 +173,7 @@ export class Match {
     }
     Object.assign(p,{
       x:at.x,y:at.y||0,z:at.z,yaw:this.entrance(at),pitch:0,
-      vx:0,vy:0,vz:0,speed:0,hp:BASE_HP,maxHp:BASE_HP,cooldown:0,shield:1.5,respawn:0,
+      vx:0,vy:0,vz:0,speed:0,hp:BASE_HP,maxHp:BASE_HP,cooldown:0,shield:1.5,respawn:0,swing:-1,
       active:0,guard:0,guardWait:0,charge:0,perfect:0,stun:0,chill:0,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
       brain:{think:this.random()*.13, way:null, target:-1, seen:false,
         wait:0,errorX:0,errorY:0,strafe:p.role%2 ? -1 : 1, shift:0}
@@ -202,18 +215,25 @@ export class Match {
       const [early,late]=perfectWindow(p);
       const timed=ranged&&p.charge>=early&&p.charge<=late;
       if(timed)p.perfect=.65;
-      this.fire(p,timed);p.charge=0;
+      this.fire(p,timed,input);p.charge=0;
     }
   }
-  fire(p,timed=false) {
+  fire(p,timed=false,input) {
     const weapon=p.weapon, w=this.stats(p);
     p.cooldown=w.cooldown*(p.active&&p.ability==='haste'?.75:1);
     if(weapon!==13)p.noise=Math.max(p.noise,armorOf(this,p)===8?.475:.95);
     p.shots++;
     p.shield=0;
     const x=p.x,y=p.y+eye(p),z=p.z;
-    this.events.push({type:'shot',by:p.id,weapon,x,y,z});
+    const shot={type:'shot',by:p.id,weapon,x,y,z};
+    this.events.push(shot);
     if (!w.speed) {
+      // Sample the direction at the start of a real swing, never on a
+      // cooldown tick. Neutral attacks cycle through all three animations.
+      const side=input?.right||0;
+      p.swing=input?.aim?2:side<-.45?0:side>.45?1:(p.swing+1)%3;
+      shot.swing=p.swing;
+      shot.swingMs=Math.round(Math.min(.52,p.cooldown*.96)*1000);
       let closest=w.range, target=null;
       for (const q of this.actors()) {
         if (!q.hp || !this.isEnemy(p,q) || q.shield) continue;
@@ -221,7 +241,7 @@ export class Match {
         if (d>closest || Math.abs(angle(Math.atan2(x-q.x,z-q.z)-p.yaw))>.79) continue;
         if (Math.hypot(d,p.y-q.y)>w.range||!this.visible(p,q)) continue;
         const origin=p.y+bodyHeight(p)*.5;
-        if(this.blocks.some(b=>!b.disabled&&blockTime(b,x,origin,z,q.x-x,q.y+bodyHeight(q)*.5-origin,q.z-z,0)!==Infinity))continue;
+        if(!clearLine(this,x,origin,z,q.x-x,q.y+bodyHeight(q)*.5-origin,q.z-z))continue;
         closest=d; target=q;
       }
       if (target) {
@@ -273,7 +293,11 @@ export class Match {
     let t=y+dy<=SHOT ? (SHOT-y)/dy : Infinity;
     if (Math.abs(x+dx)>=this.edge) t=Math.min(t,(Math.sign(dx)*this.edge-x)/dx);
     if (Math.abs(z+dz)>=this.edge) t=Math.min(t,(Math.sign(dz)*this.edge-z)/dz);
-    for (const b of this.blocks) if(!b.disabled)t=Math.min(t,blockTime(b,x,y,z,dx,dy,dz,SHOT));
+    // A normal 60 Hz step and its radius fit inside one padded grid query.
+    // Retain the complete sweep on unusually large steps.
+    const blocks=Math.max(Math.abs(dx),Math.abs(dz))<=2.8
+      ? nearBlocks(this,x+dx*.5,z+dz*.5) : this.blocks;
+    for (const b of blocks) t=Math.min(t,blockTime(b,x,y,z,dx,dy,dz,SHOT));
     let target=null,headshot=false;
     for (const q of this.actors()) {
       if (!q.hp || !this.isEnemy(by,q)) continue;

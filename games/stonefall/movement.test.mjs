@@ -90,9 +90,10 @@ test('roof stops jumping, blocks unsafe mantles and forces crouch until clear',(
   const tunnel=trial(ledge(5,{base:1.25}));
   tunnel.run(20,{forward:1});
   assert.equal(tunnel.p.z,.38);
+  tunnel.run(1,{crouch:true}); // Crouch before walking to avoid buffering a slide.
   tunnel.run(30,{forward:1,crouch:true});
   tunnel.run(30,{forward:1});
-  assert.ok(tunnel.p.z<0 && tunnel.p.crouch);
+  assert.ok(tunnel.p.z<0 && tunnel.p.crouch && !tunnel.p.slide);
   tunnel.run(70,{forward:1});
   assert.ok(!tunnel.p.crouch);
 });
@@ -130,15 +131,16 @@ test('climbers pursue roof occupants, crawlers fit below low covers',()=>{
 });
 
 test('a sprint jump carries momentum and can catch the edge of a wide gap',()=>{
-  const {p,run}=trial(ledge(3,{z0:5.5,z1:13}),ledge(3));
-  p.z=11;
+  // A 5.5 m gap can now be cleared without touching the edge.
+  const {p,run}=trial(ledge(3,{z0:6.2,z1:13}),ledge(3));
+  p.z=12.2;
   p.y=3;
   // Launch at the edge instead of relying on a particular running speed.
-  for(let i=0;i<60 && p.z>5.4;i++) run(1,{forward:1,sprint:true});
-  assert.ok(p.grounded && p.z<=5.4);
+  for(let i=0;i<60 && p.z>6.1;i++) run(1,{forward:1,sprint:true});
+  assert.ok(p.grounded && p.z<=6.1);
   run(1,{jump:true,forward:1});
   run(28,{forward:1});
-  assert.ok(p.speed>6.95);
+  assert.ok(p.speed>8.3);
   run(36,{forward:1});
   assert.equal(p.y,3);
   assert.equal(p.climbs,1);
@@ -154,16 +156,32 @@ test('exhaustion preserves walking and recovers into a sustained sprint',()=>{
   assert.ok(p.sprint && p.stamina>8 && p.speed>6.99);
 });
 
-test('warriors move 7.5% faster without speeding up the horde',()=>{
+test('warriors reach 6 m/s walking and 8.4 m/s sprinting without speeding up the horde',()=>{
   for(const isZombie of [false,true]) {
     const {p,run}=trial();
     p.isZombie=isZombie;
-    const scale=isZombie ? 1 : 1.075;
+    const scale=isZombie ? 1 : 1.2;
     run(20,{forward:1});
     assert.ok(Math.abs(p.speed-5*scale)<1e-6);
     run(20,{forward:1,sprint:true});
     assert.ok(Math.abs(p.speed-7*scale)<1e-6);
   }
+});
+
+test('faster sprints take ten ticks to reach full speed or stop and still respect analog input',()=>{
+  const {p,run}=trial();
+  run(9,{forward:1,sprint:true});
+  assert.ok(p.speed<8.4);
+  run(1,{forward:1,sprint:true});
+  assert.ok(Math.abs(p.speed-8.4)<1e-6);
+  run(9);
+  assert.ok(p.speed>0);
+  run(1);
+  assert.equal(p.speed,0);
+  run(10,{right:.5});
+  assert.ok(Math.abs(p.vx-3)<1e-6);
+  run(15,{forward:1,right:1,sprint:true});
+  assert.ok(Math.abs(p.speed-8.4)<1e-6);
 });
 
 test('a moving crouch tap slides from walking or sprinting, coasts and loses speed',()=>{
@@ -185,7 +203,7 @@ test('a moving crouch tap slides from walking or sprinting, coasts and loses spe
     return d;
   };
   const walk=distance(false), sprint=distance(true);
-  assert.ok(walk>5 && walk<5.5 && sprint>walk+.75 && sprint<6.5);
+  assert.ok(walk>5.7 && walk<5.8 && sprint>6.8 && sprint<7);
 });
 
 test('side slides steer gradually, respond to slows and stop at walls',()=>{

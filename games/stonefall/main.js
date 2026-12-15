@@ -219,10 +219,12 @@ function handleEvents(r) {
     },me);
     const dx=e.x-ear.x,dz=e.z-ear.z,distance=Math.hypot(dx,dz);
     const pan=(dx*Math.cos(ear.yaw)-dz*Math.sin(ear.yaw))/Math.max(1,distance);
-    if(e.type==='spawn' && self) {
+    // start() has already aligned the seats. A queued opening spawn must
+    // not overwrite a slot picked during the countdown before the first draw.
+    if(e.type==='spawn' && self && match.time>0) {
       const player=match.actor(e.by);
       r.seats.reset(player,player.weapon%3);
-      if(match.time>0)sound.play('spawn');
+      sound.play('spawn');
     }
     if((e.type==='shot'&&(self||e.weapon!==13))||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});
     if(e.type==='hit'&&e.weapon>=6)sound.play('impact',{weapon:e.weapon,distance,pan});

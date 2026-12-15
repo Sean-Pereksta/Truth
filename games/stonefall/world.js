@@ -12,6 +12,48 @@ function random(seed) {
   return () => ((seed = Math.imul(seed,1664525)+1013904223 >>> 0) / 4294967296);
 }
 
+// Group nearby triangles once, when the arena loads. Each tile shares the
+// material, vertex attributes and sorted index buffer. Its own draw range and
+// bounds let Three cull it separately for each player and for the sun camera.
+export function tileScenery(mesh,size) {
+  const g=mesh?.geometry;
+  if(!g || g.index.count<12000)return;
+  const pos=g.attributes.position.array, indices=g.index.array;
+  const n=indices.length>90000?5:3;
+  const tiles=Array.from({length:n*n},()=>({faces:[],bounds:new T.Box3()}));
+  const cell=sum=>Math.max(0,Math.min(n-1,Math.floor((sum/(3*size)+.5)*n)));
+  const v=new T.Vector3();
+  for(let i=0;i<indices.length;i+=3) {
+    const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+    const x=cell(pos[a]+pos[b]+pos[c]), z=cell(pos[a+2]+pos[b+2]+pos[c+2]);
+    const tile=tiles[x+z*n];
+    tile.faces.push(indices[i],indices[i+1],indices[i+2]);
+    // Bound whole faces, including long beams crossing a tile boundary.
+    tile.bounds.expandByPoint(v.fromArray(pos,a));
+    tile.bounds.expandByPoint(v.fromArray(pos,b));
+    tile.bounds.expandByPoint(v.fromArray(pos,c));
+  }
+  let offset=0;
+  for(const {faces,bounds} of tiles) {
+    if(!faces.length)continue;
+    indices.set(faces,offset);
+    const part=offset?new T.BufferGeometry():g;
+    if(offset){
+      for(const [key,attribute] of Object.entries(g.attributes))part.setAttribute(key,attribute);
+      part.setIndex(g.index);
+      const child=new T.Mesh(part,mesh.material);
+      child.castShadow=mesh.castShadow;
+      child.receiveShadow=mesh.receiveShadow;
+      child.renderOrder=mesh.renderOrder;
+      mesh.parent.add(child);
+    }
+    part.setDrawRange(offset,faces.length);
+    part.boundingBox=bounds.expandByScalar(.05); // Cloth and leaf wind.
+    part.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
+    offset+=faces.length;
+  }
+}
+
 // One indexed buffer per surface class instead of a draw call per piece of stone.
 function batch(material) {
   const points=[], uvs=[], colors=[], index=[];
@@ -111,6 +153,9 @@ export function buildWorld(scene,map,quality='high',options={}) {
   scene.environment=environment;
   const floor=new T.Mesh(new T.PlaneGeometry(map.size,map.size),groundMaterial(map,quality,options));
   floor.rotation.x=-PI/2; floor.receiveShadow=true;
+  // Resolve near walls first so hidden floor and skyline fragments can
+  // fail the depth test before their more expensive shading work.
+  floor.renderOrder=4;
   root.add(floor);
   const surface=materialFactory(quality,storm);
   const stone=batch(surface('stone')),bricks=batch(surface('masonry')),wood=batch(surface('wood'));
@@ -120,7 +165,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   const accent=z=>z>=0?blue:oxblood;
   const {box,turn,face}=stone;
 
-  const updateSky=skyDome(root,random(8531),{port,low,night,dusk,cursed,weather,key,quality,map});
+  const updateSky=skyDome(root,random(8531),{port,low,night,dusk,cursed,weather,key,quality,map,tileScenery});
   const {palm,cypress}=grove({distant,plants,wood,r,low});
   function pillar(x,z,h,rad,paint) {
     box(x,0,z,rad*2.85,.31,rad*2.85,granite);
@@ -462,10 +507,13 @@ export function buildWorld(scene,map,quality='high',options={}) {
     rubble(i%2?a:-a,b);rubble(b,i%2?a:-a);
   }
 
-  metal.finish(root,true); stone.finish(root,true); bricks.finish(root,true); wood.finish(root,true);
+  for(const surface of [metal,stone,bricks,wood])tileScenery(surface.finish(root,true),map.size);
   luminous.finish(root,false);
-  distant.finish(root,false); const leaves=plants.finish(root,false);
+  tileScenery(distant.finish(root,false),map.size*1.5);
+  const leaves=plants.finish(root,false);
   const cloth=flags.finish(root,true);
+  tileScenery(leaves,map.size);
+  tileScenery(cloth,map.size);
   // Vary the wind in the vertex shader; the static buffers never re-upload.
   const clock={value:0};
   for(const clothMesh of [cloth,leaves]) if(clothMesh) clothMesh.material.onBeforeCompile=shader=>{

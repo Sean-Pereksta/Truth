@@ -1,4 +1,4 @@
-import {eye} from './movement.js';
+import {eye,nearBlocks} from './movement.js';
 import {change,slotWeapon,weaponStats} from './loadouts.js';
 // Perception, decisions and navigation. Bots return the same controls as a
 // human. They never set their coordinates, health, equipment or damage.
@@ -65,7 +65,11 @@ export class Routes {
   clear(a,b,height=1.9) {
     const y=a.y||0, dx=b.x-a.x,dz=b.z-a.z, r=R-EPS;
     if(Math.abs((b.y||0)-y)>EPS) return false;
-    for(const wall of this.blocks) {
+    // Short waypoint probes fit within one padded collision bin. The
+    // midpoint is at most 1.1 m from each end, plus the 0.38 m footprint.
+    const walls=Math.max(Math.abs(dx),Math.abs(dz))<=2.2
+      ? nearBlocks(this,a.x+dx*.5,a.z+dz*.5) : this.blocks;
+    for(const wall of walls) {
       if(wall.disabled || wall.h<=y+EPS || (wall.base||0)>=y+height-EPS) continue;
       const l=wall.x0-r,h=wall.x1+r,n=wall.z0-r,s=wall.z1+r;
       if((a.x<=l && b.x<=l)||(a.x>=h && b.x>=h)||(a.z<=n && b.z<=n)||(a.z>=s && b.z>=s)) continue;
@@ -77,7 +81,7 @@ export class Routes {
       const steps=Math.ceil(Math.hypot(dx,dz)/.18);
       for(let i=1;i<steps;i++) {
         const x=a.x+dx*i/steps,z=a.z+dz*i/steps;
-        if(!this.blocks.some(w=>!w.disabled && Math.abs(w.h-y)<EPS && contains(w,x,z,R-.15))) return false;
+        if(!nearBlocks(this,x,z).some(w=>!w.disabled && Math.abs(w.h-y)<EPS && contains(w,x,z,R-.15))) return false;
       }
     }
     return true;
@@ -88,7 +92,7 @@ export class Routes {
     const id=(i+half)+(j+half)*this.width;
     if(this.cells[id]) return this.cells[id];
     const x=i*CELL,z=j*CELL;
-    const blocks=this.blocks.filter(b=>!b.disabled && contains(b,x,z,R+.015));
+    const blocks=nearBlocks(this,x,z).filter(b=>!b.disabled && contains(b,x,z,R+.015));
     const nodes=[];
     const add=(y,wall)=>{
       if(!room(blocks,y,.7) || nodes.some(n=>n.y===y)) return;

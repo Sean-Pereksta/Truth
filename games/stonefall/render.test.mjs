@@ -44,6 +44,26 @@ test('split panels keep independent first-person poses, self hiding and scissor 
   assert.ok(v.views[1].aim>0);
 });
 
+test('a solo view animates just the hands and cancels the old arc on a gear change',()=>{
+  const p={id:0,x:0,y:0,z:0,hp:150,weapon:2,grounded:true,yaw:0};
+  const m={actors:()=>[p],blocks:[],zombies:[],players:[p]};
+  const v=Object.assign(Object.create(ArenaView.prototype),{
+    clock:0,views:[],quality:'medium',strikes:[],units:[],
+    attacks:new Float32Array(1),bumps:new Float32Array(1),falls:new Float32Array(1),
+    tmp:new T.Object3D(),shade:{setMatrixAt(){}},horde:{update(){}},world:{update(){}},arena:{update(){}}
+  });
+  v.effect({type:'shot',weapon:2,by:0,swing:1,swingMs:400});
+  v.animate(m,[p],.1);
+  assert.equal(v.units.length,0);
+  assert.equal(v.soloPose.swing,1);
+  assert.equal(v.soloPose.attack,.75);
+  p.weapon=0;
+  v.animate(m,[p],.01);
+  assert.equal(v.soloPose.attack,0);
+  v.effect({type:'spawn',by:0});
+  assert.equal(v.strikes[0],null);
+});
+
 test('all horde kinds can animate at both detail levels and release their slots',()=>{
   const root=new T.Group(),h=new HordeView(root);
   const kinds='forgotten ravenous crawler climber legionary screamer brute plaguebearer shadow warden minotaur pharaoh hydra underworld'.split(' ');
