@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { getMap } from './maps.js';
+import { Match } from './match.js';
+import { Replica, pack } from './sync.js';
+
+function pair(mode = 'team') {
+  const settings = {mode, map:getMap('harbor'), count:4};
+  const host = new Match({...settings, seed:22});
+  const guest = new Match({...settings, seed:57});
+  const replica = new Replica(guest);
+  function frame(countdown) {
+    return JSON.parse(JSON.stringify(pack(host, host.events.splice(0), countdown)));
+  }
+  return {host, guest, replica, frame};
+}
+
+test('first frame uses host spawns, names, objective and event state', () => {
+  const {host, guest, replica, frame} = pair('hill');
+  host.players[2].name = '<Heléna>&';
+  host.zoneTeam = 0;
+  host.zoneProgress[0] = .6;
+  host.scores[0] = 17;
+  assert.deepEqual(guest.events, []);
+  const initial = frame(3);
+  assert.equal(replica.receive(initial), true);
+  assert.equal(replica.countdown, 3);
+  assert.equal(guest.events.length, guest.players.length);
+  assert.equal(guest.players[2].name, 'Heléna');
+  assert.deepEqual(guest.scores, [17, 0]);
+  assert.deepEqual(guest.zoneProgress, [.6, 0]);
+  assert.equal(guest.zoneTeam, 0);
+  for (const p of guest.players) assert.equal(p.x, host.players[p.id].x);
+  assert.ok(replica.receive(frame(2.9)));
+  assert.equal(replica.countdown, 2.9);
+  assert.equal(replica.receive(initial), false);
+  assert.equal(guest.events.length, guest.players.length);
+});
+
+test('blend movement and projectiles across frames, turning via the shortest arc', () => {
+  const {host, guest, replica, frame} = pair();
+  const p = host.players[1], copy = guest.players[1];
+  Object.assign(p, {x: 1, yaw: 3.1, speed: 1});
+  host.projectiles.push({id:1, owner:1, weapon:0, x:1, y:2, z:1, vx:30, vy:-1, vz:0, left:1});
+  assert.ok(replica.receive(frame()));
+  Object.assign(p, {x:1.4, yaw:-3.1, speed:5, aim:true, hp:65});
+  host.time = .066;
+  host.projectiles[0].x = 3;
+  assert.ok(replica.receive(frame()));
+  assert.equal(copy.hp, 65);
+  assert.equal(copy.aim, true);
+  assert.equal(copy.x, 1);
+  replica.advance(.033);
+  assert.equal(copy.x, 1.2);
+  assert.equal(copy.speed, 3);
+  assert.ok(Math.abs(copy.yaw - Math.PI) < .001);
+  assert.equal(guest.projectiles[0].x, 2);
+  replica.advance(.5);
+  assert.equal(copy.x, 1.4);
+  assert.equal(guest.projectiles[0].x, 3);
+  host.projectiles.length = 0;
+  host.time += .066;
+  assert.ok(replica.receive(frame()));
+  assert.deepEqual(guest.projectiles, []);
+});
+
+test('eliminations, respawns, and final scoreboard replace remote state', () => {
+  const {host, guest, replica, frame} = pair('ffa');
+  const p = host.players[0], q = host.players[1];
+  assert.ok(replica.receive(frame()));
+  guest.events.length = 0;
+  host.hit(p, q, 5, false, q.x, 1, q.z);
+  assert.ok(replica.receive(frame()));
+  assert.equal(guest.players[1].hp, 0);
+  assert.equal(guest.players[1].respawn, 2.8);
+  assert.deepEqual(guest.events.map(e => e.type), ['hit', 'kill']);
+  assert.equal(guest.events[0].damage, 100);
+  assert.equal(guest.events[1].streak, 1);
+  host.spawn(q);
+  assert.ok(replica.receive(frame()));
+  assert.equal(guest.players[1].x, q.x);
+  assert.equal(guest.players[1].hp, 100);
+  p.x += .3;
+  host.finish(0);
+  assert.ok(replica.receive(frame()));
+  assert.equal(guest.players[0].x, p.x);
+  assert.equal(guest.players[0].bestStreak, 1);
+  assert.equal(guest.over, true);
+  assert.equal(guest.winner, 0);
+});
+
+test('malformed and stale frames are ignored without mutating the match', () => {
+  const {host, guest, replica, frame} = pair('gun');
+  const valid = frame();
+  host.time += 1;
+  const current = frame();
+  for (const alter of [
+    f => f.players.pop(), f => f.players[0][14] = Infinity,
+    f => f.players[0][0] = {}, f => f.players[0][7] = 6,
+    f => f.events[0][1] = -1, f => f.events[0][0] = 'other',
+    f => f.projectiles.push([500,99,0,0,0,0,0,0,0,0]), f => f.winner = 999,
+  ]) {
+    const bad = structuredClone(valid);
+    alter(bad);
+    assert.equal(replica.receive(bad), false);
+    assert.equal(replica.seq, 0);
+    assert.equal(guest.events.length, 0);
+  }
+  assert.ok(replica.receive(current));
+  assert.equal(replica.receive(valid), false);
+  assert.equal(replica.receive(current), false);
+  assert.equal(guest.time, 1);
+});

@@ -4,6 +4,7 @@ Current playable editions imported from the supplied desktop game folders. Each 
 
 | Game | Play | Local entry |
 | --- | --- | --- |
+| Stonefall | [Play](https://sean-pereksta.github.io/Truth/games/stonefall/) · [Private rooms](https://sean-pereksta.github.io/Truth/games/stonefall/?online=1) | [`stonefall/index.html`](stonefall/) |
 | Bannerlands · The War of Crowns | [Play](https://sean-pereksta.github.io/Truth/games/bannerlands/) | `bannerlands/index.html` |
 | Monster Mall — Expanded Edition | [Play](https://sean-pereksta.github.io/Truth/games/monster-mall-expanded/) | `monster-mall-expanded/index.html` |
 | Pac-Man: Blackout | [Play](https://sean-pereksta.github.io/Truth/games/pacman/) | `pacman/index.html` |
