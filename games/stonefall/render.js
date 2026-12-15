@@ -1,5 +1,10 @@
 import * as T from './three.module.js';
-import {createWarrior,createHands} from './figures.js';
+import {createWarrior,createHands,retireModel} from './figures.js';
+import {buildFor,masteryLevel} from './career.js';
+import {startSlot,slotWeapon} from './loadouts.js';
+import {eye,floorAt} from './movement.js';
+import {HordeView} from './fallen.js';
+import {ArenaEffects} from './arenaFx.js';
 import {buildWorld} from './world.js';
 import {getMap} from './maps.js';
 
@@ -7,12 +12,19 @@ const TAU=Math.PI*2;
 const clip=x=>Math.max(0,Math.min(1,x));
 const Y=new T.Vector3(0,1,0);
 const colors=[0x32f3e5,0xff5536,0xffc553];
+const relics=['Thunderstone','Phoenix Sling','Club of Atlas','Obsidian Meteor',
+  'Frostbound Stone','Echoing Fang',"Sun God\'s Wrath",'The Eye of Ra'];
+const quality={low:[1,680000,9],medium:[1.2,1200000,14],high:[1.75,2350000,19],ultra:[2,4000000,26]};
 
-function mesh(parent,geometry,material) {
-  const m=new T.Mesh(geometry,material);
-  parent.add(m);
-  return m;
+export function panels(n,layout,w,h) {
+  const across=n>2||n===2&&layout!=='horizontal'?2:1;
+  const down=n>2||n===2&&layout==='horizontal'?2:1;
+  return Array.from({length:n},(_,i)=>{
+    const x=i%across,y=Math.floor(i/across);
+    return {x:w*x/across,y:h*(down-y-1)/down,w:w/across,h:h/down};
+  });
 }
+
 function pool(parent,shape,mat,count) {
   const m=new T.InstancedMesh(shape,mat,count);
   m.frustumCulled=false; m.count=0; parent.add(m);
@@ -30,40 +42,40 @@ function halo() {
 export class ArenaView {
   constructor(canvas,settings) {
     this.settings=settings;
-    const renderer=this.renderer=new T.WebGLRenderer({canvas,antialias:settings.quality==='high',powerPreference:'high-performance',alpha:false});
+    const renderer=this.renderer=new T.WebGLRenderer({canvas,antialias:['high','ultra'].includes(settings.quality),powerPreference:'high-performance',alpha:false});
     renderer.shadowMap.type=T.PCFSoftShadowMap;
     renderer.autoClear=false;
     this.scene=new T.Scene();
     this.cam=new T.PerspectiveCamera(65,1,.035,320);
     this.cam.rotation.order='YXZ';
-    this.hero=createWarrior(0,0,true);
     this.portrait=new T.Scene();
-    this.portrait.add(this.hero.root);
+    this.lineup=[];
+    this.camp=new T.Group();
+    this.scene.add(this.camp);
+    this.soldiers=[];
+    this.undead=new HordeView(this.camp);
     const soft=new T.PointLight(0xffe7c5,6.1,4);
     soft.position.set(.5,2.26,1.5);
     const back=new T.DirectionalLight(0xffedbf,4.75);
     back.position.set(2,2,-3);
     this.portrait.add(soft,back,new T.HemisphereLight(0xd7e8ff,0xf0ac80,1.42));
-    this.characters=new Map();
+    this.units=[];
+    this.local=[];
     this.actors=new T.Group();
     this.scene.add(this.actors);
-    this.hands=createHands();
     this.foreground=new T.Scene();
     this.handcam=new T.PerspectiveCamera(65,1,.022,5);
     const light=new T.DirectionalLight(0xffe0b9,2.8);
     light.position.set(-2,4,1);
-    this.foreground.add(this.hands.root,light,new T.HemisphereLight(0xfff2e0,0xdebd98,1.78));
+    this.foreground.add(light,new T.HemisphereLight(0xfff2e0,0xdebd98,1.78));
     this.rim=new T.DirectionalLight(0xffbf62,2.2);
     this.rim.position.set(-3,1,-3);
     this.portrait.add(this.rim);
-    this.ring=mesh(this.actors,new T.RingGeometry(3.55,3.8,80),new T.MeshBasicMaterial({side:T.DoubleSide}));
-    this.ring.position.y=.042;
-    this.ring.rotation.x=-Math.PI/2;
-    this.column=mesh(this.actors,new T.CylinderGeometry(3.8,3.8,.66,80,1,true),new T.MeshBasicMaterial({transparent:true,depthWrite:false,opacity:.15,side:T.DoubleSide}));
-    this.column.position.y=.34;
+    this.arena=new ArenaEffects(this.actors);
+    this.horde=new HordeView(this.actors);
     this.marker=pool(this.actors,new T.OctahedronGeometry(.095),new T.MeshBasicMaterial(),12);
     this.shade=pool(this.actors,new T.PlaneGeometry(1.52,1.26),
-      new T.MeshBasicMaterial({map:halo(),color:0x1d130a,transparent:true,depthWrite:false,opacity:.64}),12);
+      new T.MeshBasicMaterial({map:halo(),color:0x1d130a,transparent:true,depthWrite:false,opacity:.64}),56);
     this.rocks=pool(this.actors,new T.IcosahedronGeometry(.092,1),new T.MeshLambertMaterial({color:0x605247,flatShading:true}),64);
     this.trails=pool(this.actors,new T.ConeGeometry(.046,1,6),new T.MeshBasicMaterial({transparent:true,opacity:.54,depthWrite:false}),64);
     this.specks=pool(this.actors,new T.TetrahedronGeometry(.045),new T.MeshBasicMaterial(),192);
@@ -78,42 +90,68 @@ export class ArenaView {
     this.portrait.add(this.dust);
     this.clock=0;
     this.scale=1;
+    this.attacks=new Float32Array(144);
+    this.falls=new Float32Array(144);
+    this.bumps=new Float32Array(12);
+    this.thumb=new T.WebGLRenderTarget(1,1,{minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+    this.thumb.texture.colorSpace=T.SRGBColorSpace;
     this.resize();
   }
   resize() {
     this.repaint=true;
     const w=innerWidth,h=innerHeight;
-    const hi=this.settings.quality==='high';
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio,hi?1.75:1.15,Math.sqrt((hi?2350000:980000)/(w*h)))*this.scale);
+    const [dpr,pixels]=quality[this.settings.quality]||quality.medium;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,dpr,Math.sqrt(pixels/(w*h)))*this.scale);
     this.renderer.setSize(w,h,false);
+    const thumb=Math.min(w,innerWidth/2,720);
+    this.thumb.setSize(Math.max(1,Math.round(thumb)),Math.max(1,Math.round(thumb*h/w)));
     for(const cam of [this.cam,this.handcam]) {
       cam.aspect=w/h;
       cam.updateProjectionMatrix();
     }
   }
-  load(id) {
-    if(this.map===id && this.quality===this.settings.quality) return;
+  load(id,options=this.settings) {
+    const key=[id,this.settings.quality,options.mode==='zombies',options.weather,options.timeOfDay].join('|');
+    if(this.sceneKey===key)return;
+    this.sceneKey=key;
     this.map=id;
     this.quality=this.settings.quality;
     this.world?.dispose();
-    this.renderer.shadowMap.enabled=this.quality==='high';
-    this.world=buildWorld(this.scene,getMap(id),this.quality);
+    this.renderer.shadowMap.enabled=['high','ultra'].includes(this.quality);
+    this.world=buildWorld(this.scene,getMap(id,options),this.quality,options);
     this.scale=1;
     this.resize();
   }
   lobby(id) {
     this.load(id);
     this.actors.visible=false;
-    this.hero.root.visible=this.dust.visible=true;
-    this.rim.intensity=2.2;
+    this.camp.visible=true;
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0,0,innerWidth,innerHeight);
     this.cam.clearViewOffset();
     this.scale=1;
     this.resize();
   }
-  showHero(dt,gear,kit=0,armory=false) {
+  showHero(dt,gear,kit=0,armory=false,roster=[]) {
+    this.load(this.settings.map);
     const t=this.clock+=dt, cam=this.cam;
-    this.hero.root.rotation.y=Math.PI-.45+Math.sin(t*.37)*.075;
-    this.hero.update({time:t,weapon:gear,kit,speed:0},dt);
+    const profile=this.settings,cursed=profile.mode==='zombies';
+    const count=armory?1:Math.min(4,Math.max(1,roster?.length||profile.locals||1));
+    const flash=cursed?Math.pow(Math.max(0,Math.cos(t*.96)),81)*Math.max(0,Math.cos(32*t)):0;
+    this.rim.color.set(cursed?0x55cfff:0xffbf62);this.rim.intensity=cursed?3.8+flash*6:2.2;
+    this.dust.material.color.set(cursed?0x6ee7ff:0xffce6f);
+    for(const p of this.lineup)p.root.visible=false;
+    for(let i=0;i<count;i++){
+      const slot=i?profile.localSlots?.[i-1]??i:profile.selected;
+      const member=i?roster?.[i]:null;
+      const style=member?.build??(profile.builds?.[slot]?buildFor(profile,slot):{warrior:i});
+      const warrior=this.model(this.lineup,i,style,0,this.portrait,!i);
+      const code=i?member?.kit??profile.loadouts[slot].code:kit;
+      const weapon=i?slotWeapon(code,startSlot(code)):gear;
+      warrior.root.position.set(i?i===3?-1.24:i===2?.74:-.64:0,0,i?i===3?-1.05:-.69:0);
+      warrior.root.rotation.y=Math.PI-.45+Math.sin(t*.37+i)*.075+(cursed?.39*Math.sin(.67*t):0);
+      warrior.update({time:t+i,weapon,kit:code,speed:0,mastery:i?style.mastery:masteryLevel(profile.mastery?.[gear])},dt);
+    }
     this.dust.rotation.y=t*.12;
     this.dust.position.y=1.6+.23*Math.sin(t*.63);
     const portrait=cam.aspect<=1 || (innerWidth<=660 && innerHeight>560);
@@ -126,56 +164,70 @@ export class ArenaView {
     const shiftX=armory?(portrait?.16:compact?.29:.225):(portrait?0:compact?.09:.17);
     const shiftY=portrait?(armory?-.196:.076):0;
     cam.setViewOffset(innerWidth,innerHeight,-shiftX*innerWidth,-shiftY*innerHeight,innerWidth,innerHeight);
-    // Cache the arena behind the animated fighter on map/viewport changes.
-    // A single soft-focus pass keeps the menu light on phone GPUs.
-    if(this.repaint) {
+    // Downsample the moving camp on the GPU. The portrait still draws at full
+    // resolution while the wind, torches and sparring pair update less often.
+    if(this.repaint||t>=this.nextCamp) {
       this.repaint=false;
-      this.draw(false);
-      const image=document.createElement('canvas'), ctx=image.getContext('2d');
-      image.width=Math.min(1200,innerWidth);
-      image.height=Math.round(image.width/cam.aspect);
-      ctx.filter='blur(3px) saturate(.78) brightness(.87)';
-      ctx.drawImage(this.renderer.domElement,-8,-8,image.width+16,image.height+16);
-      this.portrait.background?.dispose();
-      const photo=this.portrait.background=new T.CanvasTexture(image);
-      photo.colorSpace=T.SRGBColorSpace;
+      const interval=this.quality==='low'?.14:.074;
+      this.nextCamp=t+interval;
+      for(const s of this.soldiers)s.root.visible=false;
+      if(!cursed)for(let i=0;i<2;i++){
+        const s=this.model(this.soldiers,i,{warrior:i+1},i,this.camp);
+        s.root.position.set(-2.85+i*1.65,0,-3.63+.22*Math.sin(t+i));
+        s.root.rotation.y=i?Math.PI/2:-Math.PI/2;
+        s.update({time:t,weapon:2,attack:(t*.81+i*.5)%1,speed:.24},interval);
+      }
+      this.undead.update(cursed?Array.from({length:5},(_,i)=>({
+        id:i,hp:1,kind:i===3?'brute':'forgotten',scale:i===3?1.35:1,
+        x:-3+i*1.39,y:0,z:-3.15-.47*i+.73*Math.sin(.58*t+i),yaw:Math.PI,speed:1.6
+      })):[],[{x:0,z:0}],t,11,this.attacks);
+      this.world.update(t,null);
+      this.renderer.setRenderTarget(this.thumb);
+      this.renderer.clear();
+      this.renderer.shadowMap.needsUpdate=true;
+      this.renderer.render(this.scene,cam);
+      this.renderer.setRenderTarget(null);
+      this.portrait.background=this.thumb.texture;
     }
     this.renderer.clear();
     this.renderer.render(this.portrait,cam);
   }
-  start(match,me) {
-    this.load(match.map.id);
-    this.hero.root.visible=this.dust.visible=false;
-    this.portrait.background?.dispose();
+  model(list,i,p,team,parent,hero=false,hands=false) {
+    const key=(p.warrior&3)+4*(p.armor&3)+16*team;
+    let unit=list[i];
+    if(unit?.key!==key){
+      if(unit)retireModel(unit);
+      unit=list[i]=hands?createHands(p.warrior,p.armor,team):createWarrior(team,p.warrior,hero,p.armor);
+      unit.key=key;
+      parent.add(unit.root);
+    }
+    unit.root.visible=true;
+    return unit;
+  }
+  start(match) {
+    this.load(match.map.id,match);
+    this.camp.visible=false;
     this.portrait.background=null;
     this.cam.clearViewOffset();
     this.cam.aspect=innerWidth/innerHeight;
     this.actors.visible=true;
     this.nextShadow=0;
-    this.ring.visible=this.column.visible=match.mode==='hill';
-    this.units=[];
-    this.attacks=new Float32Array(12);
-    this.falls=new Float32Array(12);
+    this.views=[];
+    this.attacks.fill(0);
+    this.falls.fill(0);
+    this.bumps.fill(0);
     this.bits=[];
-    this.aim=this.bump=this.jog=this.elapsed=this.frames=0;
-    for(const u of this.characters.values()) u.root.visible=false;
-    for(const p of match.players) {
-      if(p===me) continue;
-      const team=+match.isEnemy(p,me), key=team+'-'+p.id;
-      let u=this.characters.get(key);
-      if(!u) {
-        u=createWarrior(team,p.id);
-        this.characters.set(key,u);
-        this.actors.add(u.root);
-      }
-      this.units[p.id]=u;
-      u.root.visible=true;
-    }
+    this.elapsed=this.frames=0;
+    for(const u of this.units)u.root.visible=false;
+    for(const h of this.local)h.root.visible=false;
   }
-  effect(e,me) {
+  effect(e) {
     if(e.type==='shot') this.attacks[e.by]=1;
-    if(e.type==='hit' && e.target===me.id) this.bump=1;
+    if(e.type==='hit') this.bumps[e.target]=1;
+    if(e.type==='spawn') this.falls[e.by]=this.attacks[e.by]=0;
+    if(e.type==='climb'||e.type==='land')e={...e,type:'impact'};
     if(e.type!=='hit' && e.type!=='impact') return;
+    if(!Number.isFinite(e.x+e.y+e.z))return;
     const impact=e.type==='impact';
     for(let i=0;i<(impact?8:12) && this.bits.length<192;i++){
       this.bits.push({x:e.x,y:e.y,z:e.z,vx:Math.random()*5-2.5,vy:Math.random()*3.4,vz:Math.random()*5-2.5,life:.18+Math.random()*.32,color:impact?0xdfbd90:Math.random()<.5?0xfff5b7:0xff9b32});
@@ -198,7 +250,8 @@ export class ArenaView {
       tmp.position.addScaledVector(dir,-.51);
       tmp.updateMatrix();
       trails.setMatrixAt(n,tmp.matrix);
-      trails.setColorAt(n,tint.set(match.isEnemy(match.players[b.owner],me)?0xff7849:0xffde8d));
+      const owner=match.actor(b.owner);
+      trails.setColorAt(n,tint.set(owner&&match.isEnemy(owner,me)?0xff7849:0xffde8d));
       n++;
     }
     rocks.count=trails.count=n;
@@ -220,83 +273,143 @@ export class ArenaView {
       if(m.instanceColor) m.instanceColor.needsUpdate=true;
     }
   }
-  play(match,me,look,dt) {
+  pose(p,t,match) {
+    const state={
+      time:t,speed:clip((p.speed||0)/7),kit:p.kit,weapon:p.weapon,
+      attack:this.attacks[p.id],dead:this.falls[p.id],aim:+!!p.aim,pitch:p.pitch,
+      crouch:p.crouch,slide:p.slide,climb:p.climb,climbProgress:p.climbProgress,
+      air:p.grounded===false,landing:p.landing,guard:p.guard,downed:p.downed,
+      reviving:p.reviveProgress>0,mastery:p.mastery,relic:relics.indexOf(p.relic),
+      win:match.over&&match.winner===(match.teamMode?p.team:p.id)
+    };
+    if(!state.air&&!p.climb&&p.hp) {
+      const dx=.165*Math.cos(p.yaw),dz=-.165*Math.sin(p.yaw);
+      state.feet=[-1,1].map(s=>clip(floorAt(match,p.x+dx*s,p.z+dz*s,p.y+.35)-p.y)*1.68);
+    }
+    return state;
+  }
+  animate(match,players,dt) {
     const t=this.clock+=dt;
-    const cam=this.cam;
-    this.jog+=dt*me.speed*2.05;
-    this.aim+=(Number(look.aim)-this.aim)*(1-Math.exp(-15*dt));
-    this.bump=Math.max(0,this.bump-dt*4.5);
-    const bob=me.y===0?.023*Math.sin(this.jog)*me.speed/7:0;
-    const kick=this.attacks[me.id];
+    const range=(quality[this.quality]||quality.medium)[2];
+    this.world.update(t,match);
+    let n=0;
+    for(const p of match.actors()) {
+      const id=p.id;
+      this.attacks[id]=Math.max(0,this.attacks[id]-dt/.45);
+      this.falls[id]=p.hp||p.downed?0:clip(this.falls[id]+dt/(p.isZombie?.81:.45));
+      if(!p.isZombie){
+        this.bumps[id]=Math.max(0,this.bumps[id]-dt*4.5);
+        const u=this.model(this.units,id,p,match.teamMode?p.team:1,this.actors);
+        u.pose=this.pose(p,t,match);
+        u.pose.far=players.every(q=>(p.x-q.x)**2+(p.z-q.z)**2>range*range);
+        u.show=!!(p.hp||p.downed||this.falls[id]<1||p.respawn>1.15);
+        u.root.position.set(p.x,p.y,p.z);
+        const turn=p.yaw-u.root.rotation.y;
+        u.root.rotation.y=u.shown&&dt?u.root.rotation.y+Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-23*dt)):p.yaw;
+        u.shown=u.show;
+        if(u.show)u.update(u.pose,dt);
+        if(p.climb&&!u.climbing)this.effect({type:'climb',x:p.x,y:p.y+.99,z:p.z});
+        u.climbing=!!p.climb;
+      }
+      if((!p.hp&&!p.downed)||p.hidden||n>=56)continue;
+      const y=floorAt(match,p.x,p.z,p.y);
+      this.tmp.position.set(p.x,y+.021,p.z);
+      this.tmp.scale.setScalar(Math.max(.24,1-(p.y-y)*.32)*Math.max(1,p.scale||1));
+      this.tmp.rotation.set(-Math.PI/2,0,0);
+      this.tmp.updateMatrix();
+      this.shade.setMatrixAt(n++,this.tmp.matrix);
+    }
+    this.shade.count=n;
+    this.horde.update(match.zombies,players,match.time,range,this.attacks,this.falls);
+    this.arena.update(match,t);
+  }
+  drawPanel(match,me,look,dt,panel,index) {
+    const t=this.clock,cam=this.cam,renderer=this.renderer;
+    const {x,y,w,h}=panel, ratio=renderer.getPixelRatio();
+    // Three floors logical coordinates after DPR multiplication. Quantize both
+    // ends at the same boundary, so odd window sizes leave no unpainted seam.
+    const span=(a,b)=> (Math.floor(b*ratio)-Math.floor(a*ratio)+.001)/ratio;
+    renderer.setViewport(x,y,span(x,x+w),span(y,y+h));
+    renderer.setScissor(x,y,span(x,x+w),span(y,y+h));
+    renderer.clear();
+    const v=this.views[me.id]??={jog:0,aim:0,height:eye(me)};
+    v.jog+=dt*me.speed*2.05;
+    v.aim+=(Number(!!look.aim)-v.aim)*(1-Math.exp(-15*dt));
+    const bump=this.bumps[me.id],kick=this.attacks[me.id],dead=this.falls[me.id];
+    const bob=me.grounded&&!me.slide?.023*Math.sin(v.jog)*me.speed/7:0;
+    const climb=me.climb?Math.sin((me.climbProgress||0)*Math.PI):0;
+    const height=eye(me);
+    v.height=Math.min(height+.09,v.height+(height-v.height)*(1-Math.exp(-18*dt)));
+    const sink=me.landing?Math.min(1,me.landing*5)*.091:0;
+    cam.position.set(me.x,me.y+Math.max(.29,v.height+bob-sink-1.04*dead),me.z);
+    cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009-.066*climb,
+      look.yaw??me.yaw,.05*bump+.16*dead+(me.slide?.046:0)+.036*climb,'YXZ');
+    const aspect=w/h;
+    const fov=65-15*v.aim+(me.sprint?4:0)+Math.min(14,Math.max(0,(1.13-aspect)*24));
+    if(Math.abs(cam.fov-fov)>.01||cam.aspect!==aspect) {
+      cam.aspect=this.handcam.aspect=aspect;
+      cam.fov=this.handcam.fov=fov;
+      cam.updateProjectionMatrix();this.handcam.updateProjectionMatrix();
+    }
     let n=0;
     for(const p of match.players) {
-      const i=p.id;
-      const attack=this.attacks[i]=Math.max(0,this.attacks[i]-dt/.45);
-      const dead=this.falls[i]=p.hp?0:clip(this.falls[i]+dt/.45);
-      const state={time:t,speed:Math.min(1,p.speed/7),kit:p.kit,weapon:p.weapon,attack,dead,aim:i===me.id?this.aim:+p.aim,pitch:p.pitch,aspect:cam.aspect};
-      if(p===me) {
-        cam.position.set(p.x,p.y+1.57+bob-1.04*dead,p.z);
-        cam.rotation.set(look.pitch+this.bump*.02+Math.sin(kick*TAU)*.009,look.yaw,.05*this.bump+.16*dead,'YXZ');
-        const fov=65-15*this.aim+(p.sprint?4:0);
-        if(Math.abs(cam.fov-fov)>.01) {
-          cam.fov=this.handcam.fov=fov;
-          cam.updateProjectionMatrix(); this.handcam.updateProjectionMatrix();
-        }
-        this.hands.update(state,dt);
-      } else {
-        const u=this.units[i];
-        u.root.visible=p.hp>0 || p.respawn>1.15;
-        if(!u.root.visible) continue;
-        u.root.position.set(p.x,p.y,p.z);
-        u.root.rotation.y=p.yaw;
-        u.update(state,dt);
-        if(!p.hp) continue;
-        const ally=!match.isEnemy(me,p);
-        this.tmp.position.set(p.x,.025,p.z);
-        this.tmp.scale.setScalar(1-p.y*.35);
-        this.tmp.rotation.set(-Math.PI/2,0,0);
-        this.tmp.updateMatrix();
-        this.shade.setMatrixAt(n,this.tmp.matrix);
-        this.tmp.position.set(p.x,p.y+2.28,p.z);
-        this.tmp.scale.set(1,1.45,1);
-        this.tmp.rotation.set(0,t*1.8,0);
-        this.tmp.updateMatrix();
-        this.marker.setMatrixAt(n,this.tmp.matrix);
-        this.marker.setColorAt(n++,this.tint.set(p.shield>0?0xffedb7:colors[+!ally]));
-      }
+      const u=this.units[p.id];
+      u.root.visible=u.show&&p!==me&&!(match.mode==='race'&&Math.hypot(me.x-p.x,me.y-p.y,me.z-p.z)<.8);
+      if(!u.root.visible||(!p.hp&&!p.downed))continue;
+      const enemy=match.isEnemy(me,p);
+      if(enemy&&!match.visible(me,p))continue;
+      this.tmp.position.set(p.x,p.y+eye(p)+.72,p.z);
+      const k=p.help?.195*Math.sin(t*8)+1.45:1;
+      this.tmp.scale.set(k,1.45*k,k);
+      this.tmp.rotation.set(0,t*1.8,0);
+      this.tmp.updateMatrix();
+      this.marker.setMatrixAt(n,this.tmp.matrix);
+      this.marker.setColorAt(n++,this.tint.set(p.downed?0xffa12e:p.shield>0?0xffedb7:colors[+enemy]));
     }
     this.marker.count=n;
-    this.shade.count=n;
-    if(this.ring.visible) {
-      this.ring.material.color.set(colors[match.zoneTeam<0?2:+(match.zoneTeam!==me.team)]);
-      this.column.material.color.copy(this.ring.material.color);
-      this.column.material.opacity=.13+.05*Math.sin(t*4);
-    }
-    this.effects(match,me,dt);
-    this.draw(me.hp>0);
-    // Avoid sustained fill-rate pressure on smaller GPUs.
-    this.elapsed+=dt; this.frames++;
-    if(this.elapsed>2.5) {
-      const rate=this.frames/this.elapsed;
-      const scale=Math.max(.68,Math.min(1,this.scale+(rate<34?-.12:rate>55?.04:0)));
-      if(this.scale!==scale) {this.scale=scale; this.resize();}
-      this.frames=this.elapsed=0;
-    }
-  }
-  draw(hands) {
-    this.world.update(this.clock);
-    this.renderer.clear();
-    // Refresh moving shadows at a lower rate than the main view.
-    const shadows=this.renderer.shadowMap;
+    this.arena.objectives(match,me,t);
+    this.effects(match,me,index?0:dt);
+    const shadows=renderer.shadowMap;
     shadows.autoUpdate=false;
-    if(!this.actors.visible || this.nextShadow===undefined || this.clock>=this.nextShadow) {
-      this.nextShadow=this.clock+1/30;
+    if(index===0&&t>=this.nextShadow) {
+      this.nextShadow=t+(this.quality==='ultra'?1/45:1/24);
       shadows.needsUpdate=true;
     }
-    this.renderer.render(this.scene,this.cam);
-    if(hands) {
-      this.renderer.clearDepth();
-      this.renderer.render(this.foreground,this.handcam);
+    renderer.render(this.scene,cam);
+    if(me.hp||me.downed){
+      for(const h of this.local)if(h)h.root.visible=false;
+      const h=this.model(this.local,index,me,match.teamMode?me.team:0,this.foreground,false,true);
+      const mastery=this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
+      h.update({...this.units[me.id].pose,aim:v.aim,aspect,mastery},dt);
+      renderer.clearDepth();
+      renderer.render(this.foreground,this.handcam);
+    }
+  }
+  play(match,meOrIds,lookOrArray,dt,layout='vertical') {
+    const players=Array.isArray(meOrIds)?meOrIds.map(p=>typeof p==='number'?match.players[p]:p):[meOrIds];
+    const looks=Array.isArray(lookOrArray)?lookOrArray:[lookOrArray];
+    const renderer=this.renderer;
+    const tiles=panels(players.length,layout,innerWidth,innerHeight);
+    // Advance shared rigs, weather and effects exactly once. Each player keeps
+    // independent look, stance, recoil, view model and sighted team markers.
+    this.animate(match,players,dt);
+    if(players.length===3){
+      renderer.setScissorTest(false);
+      renderer.clear();
+    }
+    renderer.setScissorTest(players.length>1);
+    for(let i=0;i<players.length;i++){
+      this.drawPanel(match,players[i],looks[i]||players[i],dt,tiles[i],i);
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0,0,innerWidth,innerHeight);
+    this.elapsed+=dt;this.frames++;
+    if(this.elapsed>2.5) {
+      const rate=this.frames/this.elapsed;
+      const target=this.quality==='low'?30:this.quality==='medium'?45:60;
+      const scale=Math.max(.62,Math.min(1,this.scale+(rate<target*.84?-.1:rate>target*.96?.04:0)));
+      if(this.scale!==scale){this.scale=scale;this.resize();}
+      this.frames=this.elapsed=0;
     }
   }
 }

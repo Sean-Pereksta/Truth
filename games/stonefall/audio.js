@@ -277,7 +277,7 @@ export class Soundscape {
     this.tide.frequency.setTargetAtTime(harbor ? .164 : .102, now, .45);
     this.swell.gain.setTargetAtTime(gain * (harbor ? .77 : .48), now, .24);
     this.breeze.gain.setTargetAtTime(gain, now, .24);
-    this.music.gain.setTargetAtTime(mode === 'menu' ? 1 : 0, now, .09);
+    this.music.gain.setTargetAtTime((mode === 'menu'||mode==='haunted') ? 1 : 0, now, .09);
     this.beat = 0;
     this.next = now + .15;
   }
@@ -288,13 +288,13 @@ export class Soundscape {
       this._voice('bird', 0, now, .11, rand() * .88, .79 + rand() * .24);
       this.birdAt = now + 11 + Math.random() * 13;
     }
-    if (this.mode !== 'menu') return;
+    if (this.mode !== 'menu' && this.mode!=='haunted') return;
     if (this.next < now) this.next = now;
     while (this.next < now + .39) {
       const beat = this.beat % 64, drum = RHYTHM.get(beat % 16);
       if (drum) this._voice('drum', 0, this.next, drum, -.13, .93 + .06*rand(), this.music);
       if (NOTES.has(beat)) {
-        this._voice('lyre', NOTES.get(beat), this.next, .28 + .04*rand(), .36*rand(), 1, this.music);
+        this._voice('lyre', NOTES.get(beat), this.next, .28 + .04*rand(), .36*rand(), this.mode==='haunted'?.59:1, this.music);
       }
       this.next += .364;
       this.beat++;

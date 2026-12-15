@@ -2,53 +2,85 @@
 
 [Play](https://sean-pereksta.github.io/Truth/games/stonefall/) · [Private rooms](https://sean-pereksta.github.io/Truth/games/stonefall/?online=1) · [Cat’N Mice](https://www.catnmice.com/lobby/lobby.html)
 
-Fight in Sunspire Citadel or Tyrian Harbor. Choose a mode, set the number of fighters and bot difficulty, then start. Select a saved loadout from Play or open Loadouts to customize one. Career saves your results, best streak and XP in this browser.
+## Rise of the Fallen
 
-| Mode | Win condition |
+Choose Play for eleven arena modes or Zombies for five co-op operations. All six maps support both. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.
+
+### Shared-screen play
+
+1. Connect standard gamepads and press a button on each one so the browser detects them.
+2. Open **Split-screen** on Play or Zombies. Set **Seats** to two, three or four. Player 1 can use a keyboard and mouse, touch, or a controller. Every additional player uses a separate controller. The browser assigns controllers in device index order.
+3. Choose side by side or top and bottom for two players. Three players share a 2×2 grid with a scoreboard in the last panel. Four players get a full grid.
+4. Under Warriors, choose each guest's loadout and assign teams where applicable. Select Apply and start the match. Set Total fighters to the number of seats to play without bots. Duel takes two fighters. Zombies supports up to four warriors including AI.
+5. Start on any controller pauses the local match. An unplugged pad pauses play too. Activate a replacement pad and resume. Other players keep their controllers.
+
+Player 1 owns local progression. Guest seats borrow one of the six saved loadouts. Online rooms support one human per device. They run separately from local split-screen.
+
+### Controls
+
+| Action | Controller | Desktop | Touch |
+| --- | --- | --- | --- |
+| Move and look | Left and right sticks | WASD and mouse or arrows | Drag left and right sides |
+| Sprint | Left stick press | Shift | Push forward fully |
+| Jump and climb | A | Space | Jump |
+| Crouch or slide while sprinting | B | C | Slide |
+| Attack | RT | Left mouse or F | Attack |
+| Focus | LT | Right mouse or E | Tap crosshair |
+| Cycle equipment | Y | Q, wheel or 1–3 | Tap equipment |
+| Guard | LB | G | Guard |
+| Active ability | RB | V | Power |
+| Interact, revive or call for help | X | R | Use |
+| Scoreboard and pause | View and Start | Tab and Esc | List and pause |
+
+Menu controls use D-pad up and down to move, left and right to adjust choices, A to select, B to return and bumpers to change tabs. Controller names follow standard Xbox-style mapping. Pressing a button in the browser may be necessary before sound or controller input is available.
+
+Jump toward a ledge and hold forward to pull up. Pull back to release. Low obstacles can be vaulted. Ladders and marked handholds allow longer climbs. Crouch before landing for a shorter recovery. Sprinting, climbing, sliding and guarding use stamina, shown in gold below health. Aiming is manual on every device. Focus and hold attack with ranged gear to charge. Release when the reticle turns gold for a timing bonus. Block just before a close hit to briefly interrupt the opponent. Enemies fade from radar when lost, while arcs indicate nearby noise.
+
+### Arena rules
+
+| Mode | Winning condition |
 | --- | --- |
-| Team Deathmatch | Reach 30 eliminations as a team. |
-| Deathmatch | Reach 15 eliminations individually. |
-| Gun Game | Earn one elimination with each of six weapons in order, ending with the war club. |
-| King of the Hill | Accumulate 90 seconds of uncontested control of the central ring. |
+| Team Deathmatch | Reach the team elimination target. |
+| Deathmatch | Reach the individual target. |
+| Gun Game | Earn one elimination with each of six stages. Loadout perks and modifiers are disabled. |
+| King of the Hill | Hold the central zone uncontested on the correct floor. |
+| Domination | Capture and hold A, B and C for points. |
+| Capture the Relic | Carry the opposing relic home. A fallen carrier loses it. |
+| Last Warrior | Win single-life team rounds. |
+| Gladiator Duel | Win a head-to-head match. |
+| Infected | Outlast the infected or convert every survivor. |
+| Parkour Race | Finish the selected laps in checkpoint order. |
+| Siege | Gold captures the central temple. Crimson protects it until time expires. |
 
-Rounds last up to five minutes. Teal marks allies and red marks opponents. A gold marker indicates temporary spawn protection.
+Setup includes duration, targets, weather, time of day, equipment limits, individual bot settings and team composition. The six difficulties vary perception and decision-making. Personalities affect how each bot moves and pursues objectives.
 
-## Loadouts
+### Zombies
 
-Choose any of the six presets, then select **Customize**. Select Stone, Sling or Club, tap the item name to choose a variant and use the star to pick the starter. Each slot keeps its own rune and charm when switching variants. The picker shows the resulting stats for each option. The perk affects movement or recovery across all three slots.
+Survival is endless. Last Stand and Siege end after 15 waves, with Siege also requiring a standing temple. Expedition requires opening the gate and district, activating the fountain, holding the altar and clearing at least ten waves. Nightmare increases pressure and limits healing. In Survival and Nightmare, use the central altar during the intermission after wave 15 to extract or stay for more waves.
 
-The pencil renames the current loadout. Restore preset resets only that loadout. Changes save in this browser when local storage is available. The pause menu lets you queue another saved loadout for the next respawn in Team Deathmatch, Deathmatch and King of the Hill. Gun Game gives all players the same six stages with no attachments or perks.
+Earn Obols during the run. Use stations to open doors, repair barricades, purchase a random relic, gain a blessing or upgrade your equipment. The shrine cycles every three seconds. A fifth blessing replaces the oldest of four. Solo players start with an emergency revival. A downed warrior has 25 seconds to crawl to safety or call for help. Hold Use nearby for 2.5 seconds to revive an ally, or 1.5 seconds with Survivor. Eliminated allies return at the next wave.
 
-## Controls
+Major encounters begin at waves 10, 15, 20 and 30. Watch for charges, sandstorms, flooded lanes and fissures. The Hydra requires two five-second holds at the central altar. Night maps use the same traversal geometry with different atmosphere, stations and gates. Lower passages are covered lanes at the lowest walkable elevation.
 
-| Action | Desktop | Touch |
-| --- | --- | --- |
-| Move | WASD, Shift to sprint | Drag on the left. Push all the way forward to sprint. |
-| Look | Mouse or arrow keys | Drag on the right. |
-| Attack | Left mouse or F | Hold the attack button. Slide to adjust aim. |
-| Focus | Hold right mouse or E | Toggle the crosshair button. |
-| Switch gear | 1–3, wheel or Q | Tap the weapon name. |
-| Jump | Space | Double chevron button |
-| Scores | Tab | List button |
-| Pause | Esc or P | Pause button |
+### Loadouts and progression
 
-Aiming is manual on desktop and touch. Focus narrows the field of view and slows movement. Click inside the arena to recapture the pointer. If pointer lock is unavailable, drag to look. Gun Game advances equipment automatically.
+Keep six customizable setups. Select Stone, Sling or Club and then choose its variant, rune, charm and starting slot. Choose one passive, an active ability, a warrior and armor. A change from the pause menu takes effect on your next spawn. Career tracks arena and undead results separately in this browser. Progress through 55 ranks, optional prestige, daily challenges and 25 mastery levels per equipment variant.
 
-## Private matches
+### Private rooms
 
-Everyone should reload the game after the loadout update so room versions match. Choose Friends and share the six-character room code with up to seven guests. The host starts the round. Team slots alternate in join order. Bots fill open positions, and the host runs the authoritative simulation. Keep the host tab active throughout the match. The pause menu leaves online play running. Return to the lobby between rounds to invite more players.
+Reload before playing so everyone uses the same version. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between rounds to invite more players.
 
 Private matches load [PeerJS 1.5.5](https://github.com/peers/peerjs/tree/v1.5.5) from jsDelivr on demand and use PeerServer Cloud for signaling. Join people you trust. WebRTC connects devices directly and can disclose network addresses to peers. Restrictive networks can prevent connections. Rooms end when the host leaves. Solo games require no signaling or account.
 
-## Development
+### Development
 
-Serve this directory on localhost with `python -m http.server 8000`. No build or package installation is needed. Use a modern WebGL browser. Run the loadout, simulation, room and synchronization tests with `node --test *.test.mjs` on Node 22.12 or newer. Room tests simulate the peer transport locally.
+Serve this directory on localhost and open it in a WebGL 2 browser. No build step is required. Run `node --test *.test.mjs` on Node 22.12 or later. Browser-free tests cover the simulation, local input, render layout, controller disconnects, progression, navigation, private rooms and snapshot validation. Peer transport and graphics calls are simulated in the test suite.
 
-- `maps.js`, `world.js` and `figures.js` generate scenery, materials, rigged characters and first-person models.
-- `loadouts.js` defines presets, modifiers and saved selections. `armory.js` and `armory.css` handle loadout selection and customization.
-- `match.js` owns navigation, collisions, combat, respawns and scoring. The simulation runs at 60 steps per second.
-- `party.js` and `sync.js` handle invitations, input validation and host snapshots. The guest view interpolates between updates.
-- `main.js` coordinates the menu, controls, rendering, HUD and synthesized audio.
-- The Magic catalog entry lives in `lobby/lobby.html` and its tile in `lobby/assets/game-tiles/stonefall.webp`.
+- `main.js` coordinates a single 60 Hz simulation. `pads.js` and `input.js` collect seat-specific controls.
+- `match.js`, `movement.js`, `bots.js`, `objectives.js` and `zombies.js` implement the host rules.
+- `maps.js`, `world.js` and `district.js` share solids with navigation, including the base and upper surface of each slab.
+- `render.js` advances the scene once and draws each camera in its scissor region. `figures.js`, `fallen.js` and `arenaFx.js` provide animated models and effects.
+- `party.js` and `sync.js` handle versioned private rooms and independent snapshots. Horde caps are 15, 25 or 40 based on host graphics quality.
+- The Magic catalog entry remains at `lobby/lobby.html`.
 
 Three.js r160 is distributed under [MIT](THREE-LICENSE.txt). [Cinzel](cinzel-OFL.txt) and [Barlow Condensed](barlowcondensed-OFL.txt) use the SIL Open Font License.

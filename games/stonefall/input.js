@@ -13,6 +13,7 @@ export class Controls {
     const hud=$('hud');
     const key=(e,down)=>{
       if(!this.enabled || e.defaultPrevented) return;
+      if(this.padOnly&&!['Tab','Escape','KeyP'].includes(e.code))return;
       if(['Tab','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
       if(down===this.keys.has(e.code)) return;
       if(!down) {this.keys.delete(e.code);return;}
@@ -21,6 +22,9 @@ export class Controls {
       if(e.code==='Tab') action('scores');
       if(e.code==='KeyQ') this.swap();
       if(e.code==='Space') this.tapJump=true;
+      if(e.code==='KeyF')this.tapFire=true;
+      const latch={KeyC:'crouch',KeyG:'guard',KeyV:'ability',KeyR:'use'}[e.code];
+      if(latch)this.tapped.add(latch);
       if(/^Digit[1-3]$/.test(e.code)) this.swap(+e.code[5]-1);
     };
     addEventListener('keydown',e=>key(e,true));
@@ -44,7 +48,7 @@ export class Controls {
       if(this.enabled && this.locked) this.rotate(e.movementX,e.movementY,false);
     });
     hud.addEventListener('pointerdown',e=>{
-      if(!this.enabled || e.target.closest('#actions,#weapon')) return;
+      if(this.padOnly||!this.enabled || e.target.closest('#actions,#weapon')) return;
       const touch=e.pointerType!=='mouse';
       if(touch!==this.touch) {
         this.touch=touch;
@@ -64,6 +68,7 @@ export class Controls {
         $('pad').style.left=point.x+'px'; $('pad').style.top=point.y+'px';
         $('pad').classList.add('drag');
       }
+      if(['guard','crouch','ability','use'].includes(bind))this.tapped.add(bind);
       if(bind==='jump') this.tapJump=true;
       if(bind==='fire') this.tapFire=true;
       if(touch && bind==='aim') this.focus=!this.focus;
@@ -78,7 +83,7 @@ export class Controls {
         const scale=Math.max(1,Math.hypot(x,y)/42);
         this.stickX=x/scale/42; this.stickY=-y/scale/42;
         $('pad').firstElementChild.style.transform='translate('+x/scale+'px,'+y/scale+'px)';
-      } else if(a.bind!=='jump') {
+      } else if(['fire','aim','look'].includes(a.bind)) {
         this.rotate(x,y,a.touch); a.x=e.clientX;a.y=e.clientY;
       }
     });
@@ -110,6 +115,7 @@ export class Controls {
   clear(){
     this.pointers.clear();
     this.keys.clear();
+    this.tapped=new Set();
     this.tapFire=this.tapJump=this.focus=this.look.aim=false;
     this.fireButton?.classList.remove('pressed');
     this.resetPad();
@@ -125,7 +131,7 @@ export class Controls {
     this.action('switch');
   }
   lock(){
-    if(this.touch || document.pointerLockElement || !this.enabled) return;
+    if(this.padOnly || this.touch || document.pointerLockElement || !this.enabled) return;
     try{$('hud').requestPointerLock?.()?.catch(()=>{});}catch{}
   }
   release(){
@@ -134,7 +140,7 @@ export class Controls {
   enable(yes){
     this.clear();
     this.enabled=yes;
-    $('hud').classList.toggle('mobile',this.touch);
+    $('hud').classList.toggle('mobile',this.touch&&!this.padOnly);
     if(yes) this.lock();
     else this.release();
   }
@@ -152,7 +158,10 @@ export class Controls {
     const data={...this.look,forward:down('KeyW')-down('KeyS')+this.stickY,right:down('KeyD')-down('KeyA')+this.stickX,
       sprint:down('ShiftLeft')||this.stickY>.91,fire:firing||this.tapFire||down('KeyF'),jump:jumping||this.tapJump,
       weapon:this.weapon,kit:this.gun?0:activeCode(this.settings)};
-    if(consume) this.tapFire=this.tapJump=false;
+    for(const [k,code] of [['ability','KeyV'],['guard','KeyG'],['crouch','KeyC'],['use','KeyR']])
+      data[k]=down(code)||this.tapped.has(k)||[...this.pointers.values()].some(p=>p.bind===k);
+    data.charge=data.aim&&data.fire;
+    if(consume){this.tapFire=this.tapJump=false;this.tapped.clear();}
     return data;
   }
 }

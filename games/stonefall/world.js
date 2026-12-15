@@ -1,4 +1,5 @@
 import * as T from './three.module.js';
+import {buildDistrict,stationModels,skyEffects} from './district.js';
 
 const PI = Math.PI, TAU = PI * 2;
 function random(seed) {
@@ -134,7 +135,8 @@ function courtyard(map, low, r) {
     c.fillRect(r()*48-24,r()*48-24,r()*.07+.01,r()*.04+.01);
   }
   // Contact shadows remain at the lower graphics preset, even without a shadow map.
-  for(const {x,z,w,d,h} of map.blocks) {
+  for(const {x,z,w,d,base,station} of map.blocks) {
+    if(base || station!=null) continue;
     for(let i=1;i<=10;i++) {
       let p=i*.1;
       c.fillStyle='#3c261318'; c.beginPath();
@@ -144,7 +146,8 @@ function courtyard(map, low, r) {
   }
   if(low) {
     c.fillStyle='#372e425c'; c.beginPath();
-    for(const {x,z,w,d,h} of map.blocks) {
+    for(const {x,z,w,d,h,station} of map.blocks) {
+      if(station!=null) continue;
       const u=x-w/2,v=z-d/2, dx=-h*19/31,dz=h*23/31;
       c.moveTo(u,v); c.lineTo(u+w,v); c.lineTo(u+w,v+d); c.lineTo(u+w+dx,v+d+dz);
       c.lineTo(u+dx,v+d+dz); c.lineTo(u+dx,v+dz); c.closePath();
@@ -212,13 +215,13 @@ function batch(material) {
   return {box,turn,face,finish};
 }
 
-function skyDome(root,r,port,low) {
+function skyDome(root,r,port,low,night,dusk,cursed) {
   const w=low?1024:2048, h=w/2;
   const c=surface(w,h), grad=c.createLinearGradient(0,0,0,h);
-  grad.addColorStop(0,port?'#125b8a':'#154476');
-  grad.addColorStop(.35,port?'#68b9dc':'#79b6d9');
-  grad.addColorStop(.49,port?'#f4e9cd':'#ffe4bc');
-  grad.addColorStop(.56,'#e3b78c');
+  grad.addColorStop(0,night?'#05061c':dusk?'#162b4a':port?'#125b8a':'#154476');
+  grad.addColorStop(.35,night?(cursed?'#551332':'#192e5b'):dusk?'#b35855':port?'#68b9dc':'#79b6d9');
+  grad.addColorStop(.49,night?(cursed?'#bf4138':'#496394'):dusk?'#ffcb7b':port?'#f4e9cd':'#ffe4bc');
+  grad.addColorStop(.56,night?'#161c44':'#e3b78c');
   c.fillStyle=grad; c.fillRect(0,0,w,h);
   // Render the cloud layer once. Six octaves of periodic noise give the
   // wisps fine, broken edges while keeping the dome seam continuous.
@@ -247,12 +250,20 @@ function skyDome(root,r,port,low) {
     vapor.data[i+3]=Math.sin(y*PI)**.5*opacity*206;
   }
   cloud.putImageData(vapor,0,0);
+  c.globalAlpha=night?.1:dusk?.38:1;
   c.drawImage(cloud.canvas,0,.05*h,w,.45*h);
+  c.globalAlpha=1;
   c.scale(w,w);
-  const u=1-Math.atan2(23,-19)/TAU, v=.25-Math.atan2(31,Math.hypot(19,23))/TAU;
+  if(night) for(let i=0;i<760;i++){
+    c.fillStyle=i%4?'#ecfaff8c':'#ffffff';
+    const size=.0003+r()*.001;
+    c.fillRect(r(),r()*.195,size,size);
+  }
+  const u=night?.758:1-Math.atan2(23,-19)/TAU, v=night?.18:dusk?.21:.25-Math.atan2(31,Math.hypot(19,23))/TAU;
   const glow=c.createRadialGradient(u,v,0,u,v,.18);
-  glow.addColorStop(0,'#ffffff'); glow.addColorStop(.024,'#fffdec');
-  glow.addColorStop(.035,'#fff6bfbd'); glow.addColorStop(.14,'#fff2c258'); glow.addColorStop(1,'#ffe6be00');
+  glow.addColorStop(0,cursed?'#f15135':'#ffffff'); glow.addColorStop(night?.075:.024,cursed?'#ffab6a':'#fffdec');
+  glow.addColorStop(night?.08:.035,cursed?'#ff482481':'#fff6bfbd');
+  glow.addColorStop(.14,cursed?'#ff343d58':'#fff2c258'); glow.addColorStop(1,'#ffe6be00');
   c.fillStyle=glow; c.fillRect(u-.18,v-.18,.36,.36);
   const sky=new T.Mesh(new T.SphereGeometry(155,48,24),
     new T.MeshBasicMaterial({side:T.BackSide,map:texture(c),fog:false,depthWrite:false}));
@@ -260,28 +271,33 @@ function skyDome(root,r,port,low) {
   root.add(sky);
 }
 
-export function buildWorld(scene,map,quality='high') {
+export function buildWorld(scene,map,quality='high',options={}) {
   const root=new T.Group(), port=map.id==='harbor', low=quality==='low';
+  const cursed=options.mode==='zombies', night=cursed || options.timeOfDay==='night';
+  const dusk=!night && options.timeOfDay==='sunset', weather=options.weather;
+  const storm=weather==='storm' || weather==='rain', mist=weather==='fog';
   const r=random(port?1091:3781);
   scene.add(root);
-  const haze=port?0xdad8c2:0xf1daba;
+  const haze=night?(cursed?0x532339:0x25395d):dusk?0xdb8464:storm?0x94adc3:port?0xdad8c2:0xf1daba;
   const bg=scene.background, previousFog=scene.fog;
   scene.background=new T.Color(haze);
-  scene.fog=new T.FogExp2(haze,port?.012:.013);
-  skyDome(root,random(8531),port,low);
+  scene.fog=new T.FogExp2(haze,mist?.039:storm?.026:night?.021:port?.012:.013);
+  skyDome(root,random(8531),port,low,night,dusk,cursed);
 
-  const key=new T.DirectionalLight(port?0xffefd9:0xffe8c8,port?2.94:3.09);
-  key.position.set(19,31,-23); key.castShadow=!low;
-  key.shadow.mapSize.set(2048,2048);
+  const key=new T.DirectionalLight(night?0x9cbfff:dusk?0xffb267:port?0xffefd9:0xffe8c8,night?1.26:storm?1.56:3.04);
+  key.position.set(19,dusk?12:31,-23); key.castShadow=!low;
+  const shadowSize=quality==='ultra'?3072:quality==='high'?2048:1024;
+  key.shadow.mapSize.set(shadowSize,shadowSize);
   key.shadow.normalBias=.028; key.shadow.bias=-.00018;
   Object.assign(key.shadow.camera,{left:-36,right:36,top:36,bottom:-36,near:.5,far:100});
   key.shadow.camera.updateProjectionMatrix();
-  const fill=new T.DirectionalLight(0xfff5dd,.83);
+  const fill=new T.DirectionalLight(cursed?0xff6250:night?0xa6a5fc:0xfff5dd,night?.55:.83);
   fill.position.set(-8,12,17);
-  root.add(key,fill,new T.HemisphereLight(0xc9e1ff,0xffc994,1.44));
+  root.add(key,fill,new T.HemisphereLight(night?0x95b9ff:0xc9e1ff,night?0xab757f:0xffc994,night?1.04:1.44));
 
   const floor=new T.Mesh(new T.PlaneGeometry(48,48),new T.MeshLambertMaterial({map:courtyard(map,low,random(451))}));
   floor.rotation.x=-PI/2; floor.receiveShadow=true;
+  floor.material.color.set(({gardens:0xd6e4ca,village:0xc6ba80,valley:0xffdb98,colosseum:0xf6d5b6})[map.id]||0xffffff);
   root.add(floor);
 
   const surfaceMat=map=>new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map});
@@ -295,7 +311,11 @@ export function buildWorld(scene,map,quality='high') {
       diffuseColor.rgb *= (0.20 + 1.44 * grit);
     `);
   };
-  const stone=batch(surfaceMat(pores)), bricks=batch(surfaceMat(masonry(r)));
+  const wallMap=masonry(r);
+  const wallMaterial=quality==='ultra'||quality==='high' ?
+    new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,map:wallMap,bumpMap:wallMap,bumpScale:.043,roughness:.87})
+    :surfaceMat(wallMap);
+  const stone=batch(surfaceMat(pores)), bricks=batch(wallMaterial);
   const wood=batch(surfaceMat(timber(r))), plants=batch(surfaceMat(null));
   const distant=batch(surfaceMat(null)), flags=batch(surfaceMat(null));
   const pale=0xfffffa, sandstone=port?0xf0d7ac:0xeebc87, granite=0x8a7462;
@@ -404,8 +424,8 @@ export function buildWorld(scene,map,quality='high') {
     box(x,h+3.72,z,1.3,.43,1.3,pale);
     turn(x,h+4.15,z,.45,.04,1.65,brass);
   }
-  if(!port) temple(0,-30,22,10.6);
-  temple(port?-9:0,32,port?15:20,port?7:9);
+  if(map.id==='citadel'||map.id==='gardens') temple(0,-30,22,10.6);
+  if(port||map.id==='citadel') temple(port?-9:0,32,port?15:20,port?7:9);
   for(let i=0;i<44;i++) {
     const a=i*2.4,rad=36+r()*16,x=Math.cos(a)*rad,z=Math.sin(a)*rad;
     if(port && (x>22||z< -23)) continue;
@@ -429,7 +449,7 @@ export function buildWorld(scene,map,quality='high') {
       c.fillRect(r()*512,r()*512,1+r()**3*54,r()*2+.4);
     }
     const mapTex=texture(c,7);
-    water=new T.Mesh(new T.PlaneGeometry(180,180),new T.MeshBasicMaterial({map:mapTex}));
+    water=new T.Mesh(new T.PlaneGeometry(180,180),new T.MeshPhongMaterial({map:mapTex,specular:0x98e3ff,shininess:54,side:T.DoubleSide}));
     water.rotation.x=-PI/2;water.position.y=-1;root.add(water);
     function ship(x,z,scale) {
       const point=(u,v,t)=>[x+scale*u,scale*v-1,z+scale*t];
@@ -517,45 +537,6 @@ export function buildWorld(scene,map,quality='high') {
       for(let i=0;i<Math.floor(d/.55);i++) box(x+s*w/2,h+.04,z-d/2+.29+i*.55,.05,.16,.16,brass);
     }
   }
-  function shrine(x,z,w,d,h,paint,store) {
-    bricks.box(x,0,z,w-.2,h-.55,d-.2,store?sandstone:pale);
-    box(x,0,z,w,.33,d,granite);
-    box(x,.33,z,w-.02,.12,d-.02,sandstone);
-    for(const side of [-1,1]) {
-      for(const u of [-1,1]) {
-        const a=x+u*(w/2-.37),b=z+side*(d/2-.37);
-        box(a,.35,b,.74,h-.91,.74,pale);
-        box(a,h-.9,b,.82,.25,.82,sandstone);
-      }
-      const front=z+side*(d/2-.05);
-      wood.box(x,.16,front,2.13,2.78,.15,cedar);
-      for(const u of [-1,1]) {
-        box(x+1.21*u,.02,front,.28,2.92,.28,granite);
-        wood.box(x+.98*u,.08,front+side*.1,.14,2.77,.14,oak);
-        box(x+.17*u,1.32,front+side*.14,.095,.22,.095,brass);
-      }
-      for(const y of [.26,1.98,2.54]) wood.box(x,y,front+side*.11,2.1,.17,.09,oak);
-      box(x,2.91,front,2.98,.27,.37,pale);
-      box(x,3.18,front,2.65,.12,.28,paint);
-      const ex=x+side*(w/2-.02);
-      if(!store) hanging(ex+side*.21,h-.85,z,1.7,2.75,paint,true);
-      else for(const u of [-1,1]) {
-        box(ex,1.65,z+u, .17,1.33,1.35,0x433734);
-        box(ex,1.54,z+u, .43,.14,1.55,pale);
-        for(let j=-2;j<=2;j++) wood.box(ex+side*.1,1.62,z+u+j*.26,.1,1.39,.1,oak);
-      }
-    }
-    frieze(x,z,w,d,h-.76,paint);
-    box(x,h-.49,z,w+.12,.19,d+.12,sandstone);
-    box(x,h-.3,z,w+.31,.3,d+.31,pale);
-    if(store) {
-      for(const q of [-1,1]) {
-        bricks.box(x+q*w*.33,h,z,.72,.59,1.2,sandstone);
-        box(x+q*w*.33,h+.59,z,.79,.14,1.29,granite);
-        wood.box(x+q*w*.33,h+.73,z,.49,.36,.89,0xae6240);
-      }
-    } else pediment(x,h,z,w+.22,d+.21,1.23);
-  }
   function amphora(x,y,z,k,paint) {
     const pot=0xd68554;
     const parts=[[0,.14,pot],[.15,.22,pot],[.41,.3,paint],[.52,.3,pot],[.63,.27,pot],[.72,.103,pot],[.88,.095,paint],[.91,.136,pot]];
@@ -599,9 +580,9 @@ export function buildWorld(scene,map,quality='high') {
     for(let i=0;i<count;i++) {
       const a=z+(i/count-.5)*(d+.7),b=a+(d+.7)/count;
       for(const s of [-1,1]) {
-        const u=x+s*(w/2+.68),v=h-.49;
+        const u=x+s*(w/2+.08),v=h-.14;
         const tint=i%2?paint:0xffe9bd;
-        flags.face([x,h+.36,a],[u,v,a],[u,v,b],[x,h+.36,b],tint);
+        flags.face([x,h,a],[u,v,a],[u,v,b],[x,h,b],tint);
         flags.face([u,v,a],[u,v-.22,a],[u,v-.36,(a+b)/2],[u,v-.22,b],tint);
         flags.face([u,v,a],[u,v-.22,b],[u,v,b],null,tint);
       }
@@ -621,7 +602,7 @@ export function buildWorld(scene,map,quality='high') {
     }
   }
 
-  for(const {x,z,w,d,h,kind} of map.blocks) {
+  for(const {x,z,w,d,h,kind,base,station} of map.blocks) {
     const paint=accent(z);
     switch(kind) {
       case 'column': pillar(x,z,h,w/2.85,paint); break;
@@ -637,38 +618,31 @@ export function buildWorld(scene,map,quality='high') {
         }
         break;
       case 'cargo': cargo(x,z,w,d,h); break;
-      case 'store': case 'shrine': shrine(x,z,w,d,h,paint,kind==='store'); break;
       case 'awning': market(x,z,w,d,h,paint); break;
-      default:
-        bricks.box(x,0,z,w-.12,h-.18,d-.12,pale);
-        box(x,0,z,w,.17,d,granite);
-        box(x,h-.19,z,w,.19,d,sandstone);
-        if(kind==='wall') {
-          frieze(x,z,w,d,h-.49,paint);
-          for(const s of [-1,1]) for(const t of [-1,1]) box(x+s*(w/2-.2),.16,z+t*(d/2-.2),.39,h-.7,.39,sandstone);
-        }
     }
+    if(base || station!=null || kind==='step') continue;
     for(let i=0;i<(low?9:18);i++) {
       const s=r()<.5?-1:1, shift=.09+r()**2*1.2;
       if(i%2===0) rubble(x+s*(w/2+shift),z+(r()-.5)*d);
       else rubble(x+(r()-.5)*w,z+s*(d/2+shift));
     }
   }
-  if(!port) for(const s of [-1,1]) {
-    beam(0,5.6,s*3.6,11.67,1.83,accent(s));
-    for(const t of [-1,1]) hanging(4.9*t,6.26,3.6*s-1.09,1.05,2.53,accent(s));
-  }
+  const district=buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,distant,
+    palette:{pale,sandstone,granite,blue,oxblood,brass,cedar,oak},accent,hanging,palm,
+    frieze,cypress,r,low,cursed});
+  const stations=cursed?stationModels(root,map,batch):null;
+  const weatherUpdate=skyEffects({root,r,low,key,scene,weather,cursed,port});
   for(let i=0;i<(low?60:165);i++) {
     const a=23.9-r()*.43,b=(r()-.5)*47;
     rubble(i%2?a:-a,b);rubble(b,i%2?a:-a);
   }
 
   stone.finish(root,true); bricks.finish(root,true); wood.finish(root,true);
-  distant.finish(root,false); plants.finish(root,false);
+  distant.finish(root,false); const leaves=plants.finish(root,false);
   const cloth=flags.finish(root,true);
   // Vary the wind in the vertex shader; the static buffers never re-upload.
   const clock={value:0};
-  if(cloth) cloth.material.onBeforeCompile=shader=>{
+  for(const clothMesh of [cloth,leaves]) if(clothMesh) clothMesh.material.onBeforeCompile=shader=>{
     shader.uniforms.uTime=clock;
     shader.vertexShader='uniform float uTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       vec3 transformed = position;
@@ -685,7 +659,10 @@ export function buildWorld(scene,map,quality='high') {
   }
   const birds=flock.finish(root,false);
   return {
-    update(time) {
+    update(time,match) {
+      weatherUpdate(time,match);
+      district(time);
+      stations?.(time,match?.zstate);
       clock.value=time;
       if(water) water.material.map.offset.x=time*.016;
       birds.rotation.y=time*.1; birds.position.y=Math.sin(time*.81);
@@ -694,7 +671,7 @@ export function buildWorld(scene,map,quality='high') {
       scene.remove(root);
       scene.background=bg; scene.fog=previousFog;
       root.traverse(o=>{
-        if(o.isMesh) {
+        if(o.isMesh || o.isPoints || o.isSprite) {
           o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose();
         }
       });

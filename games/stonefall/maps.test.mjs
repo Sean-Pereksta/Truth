@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from './three.module.js';
+import {ARENAS,getMap} from './maps.js';
+import {buildWorld} from './world.js';
+import {Match} from './match.js';
+
+for(const id of Object.keys(ARENAS)) {
+  test(id+' has supported objectives, usable spawn points and non-overlapping solids',()=>{
+    const map=getMap(id,{mode:'zombies'});
+    const {blocks,spawns,bases,points,stations,checkpoints}=map;
+    assert.equal(points.length,3);
+    assert.equal(bases.length,2);
+    assert.ok(new Set(checkpoints.map(p=>p.y)).size>=2);
+    assert.ok(blocks.some(b=>b.ladder));
+    for(const [i,a] of blocks.entries()) {
+      assert.ok(a.w>0 && a.d>0 && a.h>a.base);
+      for(const b of blocks.slice(0,i)) {
+        assert.ok(Math.abs(a.x-b.x)>=(a.w+b.w)/2-1e-5 ||
+          Math.abs(a.z-b.z)>=(a.d+b.d)/2-1e-5 ||
+          Math.max(a.base,b.base)>=Math.min(a.h,b.h)-1e-5,
+          a.kind+' '+a.x+','+a.z+' overlaps '+b.kind+' '+b.x+','+b.z);
+      }
+    }
+    for(const p of [...spawns,...bases,...points,...stations,...checkpoints]) {
+      const under=blocks.filter(b=>Math.abs(p.x-b.x)<b.w/2+.38 && Math.abs(p.z-b.z)<b.d/2+.38);
+      assert.ok(!under.some(b=>p.y<b.h-1e-5 && p.y+1.9>b.base+1e-5),'clearance '+JSON.stringify(p));
+      if(p.y) assert.ok(under.some(b=>Math.abs(p.y-b.h)<1e-5),'support '+JSON.stringify(p));
+    }
+    assert.equal(stations.filter(s=>s.type==='chest').length,2);
+    for(const type of ['gate','district','barricade']){
+      const s=stations.findIndex(q=>q.type===type);
+      assert.ok(s>=0 && blocks.some(b=>b.station===s && b.disabled===(type==='barricade')));
+    }
+  });
+  test(id+' has a connected arena route to each team, race and station position',()=>{
+    const map=getMap(id);
+    const {routes}=new Match({map,mode:'race',count:2,seed:91});
+    const queue=[routes.nearest(map.spawns[0])], reached=new Set(queue);
+    for(const at of queue) for(const {to} of routes.links(at,'walk')) {
+      if(reached.has(to)) continue;
+      reached.add(to);
+      queue.push(to);
+    }
+    for(const p of [...map.spawns,...map.bases,...map.points,...map.stations,...map.checkpoints]) {
+      const node=routes.nearest(p);
+      assert.ok(reached.has(node) && Math.abs(node.y-p.y)<.01,'unreachable '+JSON.stringify(p));
+    }
+  });
+}
+
+// Exercise the real Three scene graph in Node, substituting only the 2D
+// texture drawing surface. GPU behaviour is outside this test.
+function canvas() {
+  const bytes=(w,h)=>({data:new Uint8ClampedArray(w*h*4)});
+  const el={};
+  const ctx=new Proxy({canvas:el,createImageData:bytes,getImageData:(x,y,w,h)=>bytes(w,h),
+    createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}})},
+    {get:(target,name)=>target[name]??(()=>{})});
+  el.getContext=()=>ctx;
+  return el;
+}
+
+test('all themed worlds animate and release scene objects on map changes',()=>{
+  const previous=globalThis.document;
+  globalThis.document={createElement:canvas};
+  try {
+    const scene=new T.Scene();
+    for(const [i,id] of Object.keys(ARENAS).entries()) {
+      const map=getMap(id,{mode:'zombies'});
+      const world=buildWorld(scene,map,i%2?'low':'high',{mode:'zombies',weather:['rain','sand','fog'][i%3]});
+      const before=[],after=[];
+      world.update(2,{zstate:{open:[7],chest:3,wave:1}});
+      scene.traverse(o=>{
+        if(o.isSprite && o.visible) before.push(o.position.x);
+        if(o.geometry) {
+          o.geometry.computeBoundingSphere();
+          assert.ok(Number.isFinite(o.geometry.boundingSphere.radius));
+        }
+      });
+      world.update(4,{zstate:{open:[0,1],chest:8,wave:20}});
+      scene.traverse(o=>{if(o.isSprite && o.visible) after.push(o.position.x);});
+      assert.ok(before.includes(6) && !before.includes(-6));
+      assert.ok(after.includes(-6) && !after.includes(6));
+      world.dispose();
+      assert.equal(scene.children.length,0);
+      assert.equal(scene.fog,null);
+    }
+  } finally {
+    if(!previous) delete globalThis.document;
+    else globalThis.document=previous;
+  }
+});

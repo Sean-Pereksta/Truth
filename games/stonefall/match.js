@@ -3,42 +3,17 @@
 import {WEAPONS, validKit, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
 export {WEAPONS};
 
-const SKILL = {
-  easy:   {turn:3,   reaction:.78, error:.15,  lead:.34, delay:.85, pace:.73},
-  normal: {turn:4.5, reaction:.48, error:.087, lead:.62, delay:.49, pace:.88},
-  hard:   {turn:6.8, reaction:.23, error:.044, lead:.83, delay:.19, pace:1}
-};
+import {SKILL,Routes,bot} from './bots.js';
+import {eye,walk,move,resetMotion,blockTime,bodyHeight} from './movement.js';
+import {initZombies,stepZombies,zombieAction,zombieDamage,zombieKill} from './zombies.js';
+import {objectives,tickObjectives,goal} from './objectives.js';
+import {cleanBuild} from './build.js';
+
 const NAMES = ['Nysa','Maron','Ione','Krios','Zeno','Thera','Attis','Kyra','Orion','Tyro','Aster','Melek'];
-const EYE = 1.57, BODY = .38, SHOT = .064, DROP = 10, ZONE = 3.8;
+const BODY = .38, SHOT = .064, DROP = 10, ZONE = 3.8;
 const clamp = (a,lo,hi) => Math.min(hi,Math.max(lo,a));
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const angle = a => Math.atan2(Math.sin(a),Math.cos(a));
-const approach = (a,b,max) => a + clamp(b-a,-max,max);
-const moveInput = v => Number.isFinite(v) ? clamp(v,-1,1) : 0;
-
-// First fraction at which a segment enters a solid; Infinity for a miss.
-// The same primitive tests cover, movement clearance and fast projectiles.
-function blockTime(b,x,y,z,dx,dy,dz,r) {
-  const minX=b.x0-r, maxX=b.x1+r, minZ=b.z0-r, maxZ=b.z1+r, top=b.h+r;
-  if ((x<minX && x+dx<minX) || (x>maxX && x+dx>maxX) ||
-      (z<minZ && z+dz<minZ) || (z>maxZ && z+dz>maxZ) ||
-      (y>top && y+dy>top)) return Infinity;
-  let enter=0, exit=1;
-  if (dx) {
-    const a=(minX-x)/dx, c=(maxX-x)/dx;
-    enter=Math.max(enter,Math.min(a,c));
-    exit=Math.min(exit,Math.max(a,c));
-  }
-  if (dz) {
-    const a=(minZ-z)/dz, c=(maxZ-z)/dz;
-    enter=Math.max(enter,Math.min(a,c));
-    exit=Math.min(exit,Math.max(a,c));
-  }
-  if (dy<0) enter=Math.max(enter,(top-y)/dy);
-  else if (dy>0) exit=Math.min(exit,(top-y)/dy);
-  return enter<=exit ? enter : Infinity;
-}
-
 function bodyTime(x,y,z,dx,dy,dz,r,base,top) {
   const a=dx*dx+dz*dz, b=x*dx+z*dz, c=x*x+z*z-r*r;
   const det=b*b-a*c;
@@ -53,67 +28,23 @@ function bodyTime(x,y,z,dx,dy,dz,r,base,top) {
   return start<=end ? start : Infinity;
 }
 
-// Cache walking distances between obstacle corners. Bots only query the next
-// visible waypoint at decision time, without rebuilding a grid every frame.
-class Routes {
-  constructor(blocks) {
-    this.blocks=blocks;
-    const corners=this.corners=[];
-    for (const b of blocks) {
-      for (const x of [b.x0-.64,b.x1+.64]) for (const z of [b.z0-.64,b.z1+.64]) {
-        if (this.clear({x,z},{x,z})) corners.push({x,z});
-      }
-    }
-    const n=corners.length;
-    const costs=this.costs=Array.from({length:n},() => new Float32Array(n).fill(Infinity));
-    for (let i=0;i<n;i++) {
-      costs[i][i]=0;
-      for (let j=0;j<i;j++) if (this.clear(corners[i],corners[j]))
-        costs[i][j]=costs[j][i]=dist(corners[i],corners[j]);
-    }
-    for (let k=0;k<n;k++) for (let i=0;i<n;i++) {
-      const via=costs[i][k];
-      if (via===Infinity) continue;
-      for (let j=0;j<n;j++) {
-        const d=via+costs[k][j];
-        if (d<costs[i][j]) costs[i][j]=d;
-      }
-    }
-  }
-  clear(a,b) {
-    for (const wall of this.blocks)
-      if (blockTime(wall,a.x,0,a.z,b.x-a.x,0,b.z-a.z,BODY-.001)!==Infinity) return false;
-    return true;
-  }
-  next(start,goal) {
-    if (this.clear(start,goal)) return goal;
-    const {corners,costs}=this, ends=[];
-    for (let j=0;j<corners.length;j++) if (this.clear(goal,corners[j]))
-      ends.push({j,cost:dist(corners[j],goal)});
-    let best=Infinity, next=goal;
-    for (let i=0;i<corners.length;i++) {
-      if (!this.clear(start,corners[i])) continue;
-      const first=dist(start,corners[i]);
-      for (const end of ends) {
-        const total=first+costs[i][end.j]+end.cost;
-        if (total<best) {best=total; next=corners[i];}
-      }
-    }
-    return next;
-  }
-}
-
 export class Match {
-  constructor({map,mode='team',difficulty='normal',count=8,name='You',weapon=0,kits=[],seed=Math.random()*4294967296}) {
+  constructor(options) {
+    const {map,mode='team',difficulty='normal',count=8,name='You',weapon=0,kits=[],seed=Math.random()*4294967296}=options;
     this.map=map;
     this.mode=mode;
     this.difficulty=difficulty;
     this.skill=SKILL[difficulty] || SKILL.normal;
     this.seed=seed>>>0;
-    this.teamMode=mode==='team' || mode==='hill';
-    this.limit={team:30,ffa:15,gun:6,hill:90}[mode];
+    this.teamMode=['team','hill','dom','relic','last','siege','infected','zombies'].includes(mode);
+    this.state=objectives(map,count);
+    this.restriction=[0,1,2].includes(options.restriction)?options.restriction:-1;
+    this.zombies=[];
+    this.humans=options.humans??1;
+    this.weather=options.weather;this.timeOfDay=options.timeOfDay;
+    this.limit=mode==='gun'?6:options.limit||{team:30,ffa:15,hill:90,dom:150,relic:3,last:3,duel:10,race:1,siege:100,infected:count,zombies:15}[mode];
     this.time=0;
-    this.duration=this.remaining=300;
+    this.duration=this.remaining=options.duration||300;
     this.scores=[0,0];
     this.zoneRadius=ZONE;
     this.zoneTeam=-1;
@@ -126,15 +57,21 @@ export class Match {
     this.projectiles=[];
     this.serial=0;
     this.edge=map.size/2;
-    this.blocks=map.blocks.map(({x,z,w,d,h})=>({x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2,h}));
-    this.routes=new Routes(this.blocks);
+    this.blocks=map.blocks.map(b=>({...b,x0:b.x-b.w/2,x1:b.x+b.w/2,z0:b.z-b.d/2,z1:b.z+b.d/2,
+      base:b.base||0,disabled:b.station!=null ? mode!=='zombies'||map.stations[b.station].type==='barricade' : !!b.disabled}));
+    this.routes=new Routes(this.blocks,map);
     const names=NAMES.filter(n=>n!==name);
     for (let id=0;id<count;id++) {
       const selected=mode!=='gun' && validKit(kits?.[id]);
       const kit=selected ? kits[id] : 0;
+      const config=options.bots?.[id]||{};
+      const build=cleanBuild(options.builds?.[id]);
       const p={
+        ...build, nextBuild:build, human:id<this.humans, abilityTime:0, active:0,
+        shots:0,hits:0,objectiveTime:0,captures:0,revives:0,climbs:0,distance:0,bosses:0,waves:0,weaponKills:Array(6).fill(0),
+        difficulty:config.difficulty||difficulty,personality:config.personality||'aggressive',
         id, name:id ? names.splice(Math.floor(this.random()*names.length),1)[0] : name,
-        team:this.teamMode ? id%2 : Number(id!==0),
+        team:mode==='zombies'?0:mode==='infected'?Number(id===count-1):this.teamMode ? (config.team??id%2) : Number(id!==0),
         role:this.teamMode ? Math.floor(id/2) : id,
         kills:0, deaths:0, streak:0, bestStreak:0,
         weapon:0, kit, nextKit:kit
@@ -143,7 +80,15 @@ export class Match {
       this.spawn(p,initial);
       this.players.push(p);
     }
+    if(mode==='race'){
+      // Start each runner on the same approach. Racers can pass through each other.
+      const at=map.checkpoints[0], origin=map.spawns.reduce((a,b)=>dist(a,at)<dist(b,at)?a:b);
+      for(const p of this.players)Object.assign(p,{x:origin.x,z:origin.z,yaw:Math.atan2(origin.x-at.x,origin.z-at.z)});
+    }
+    if(mode==='zombies')initZombies(this,options);
   }
+  actors(){return this.zombies.length?this.players.concat(this.zombies):this.players;}
+  actor(id){return id>=100?this.zombies.find(z=>z.id===id):this.players[id];}
   random() {
     this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;
     return this.seed/4294967296;
@@ -152,8 +97,10 @@ export class Match {
     return a.id!==b.id && (!this.teamMode || a.team!==b.team);
   }
   visible(a,b) {
+    if(b.hidden)return false;
+    const from=a.y+(a.isZombie?1.46*a.scale:eye(a)), to=b.y+(b.isZombie?1.46*b.scale:eye(b));
     for (const wall of this.blocks)
-      if (blockTime(wall,a.x,a.y+EYE,a.z,b.x-a.x,b.y-a.y,b.z-a.z,0)!==Infinity) return false;
+      if (!wall.disabled&&blockTime(wall,a.x,from,a.z,b.x-a.x,to-from,b.z-a.z,0)!==Infinity) return false;
     return true;
   }
   // Face an open lane on arrival, favoring routes towards the centre.
@@ -166,8 +113,8 @@ export class Match {
       const bound=this.edge-BODY;
       let free=Math.min(15,(bound-Math.sign(dx)*at.x)/Math.abs(dx),
         (bound-Math.sign(dz)*at.z)/Math.abs(dz));
-      for(const wall of this.blocks)
-        free=Math.min(free,15*blockTime(wall,at.x,0,at.z,15*dx,0,15*dz,.55));
+      for(const wall of this.blocks) if(!wall.disabled)
+        free=Math.min(free,15*blockTime(wall,at.x,(at.y||0)+.56,at.z,15*dx,0,15*dz,.55));
       const score=free-Math.abs(i)*.28;
       if(score>best){best=score;facing=yaw;}
     }
@@ -175,7 +122,12 @@ export class Match {
   }
   equip(p,slot=startSlot(p.nextKit)) {
     p.kit=p.nextKit;
-    p.passives=traits(p.kit);
+    if(p.nextBuild)Object.assign(p,p.nextBuild);
+    if(this.mode==='gun'){p.perk='';p.ability='';}
+    // A traversal talent replaces the base passive, so choosing one never stacks bonuses.
+    p.passives=traits(p.perk?0:p.kit);
+    if(this.restriction>=0)slot=this.restriction;
+    if(this.mode==='infected'&&p.team)slot=2;
     if (this.mode!=='gun') p.weapon=slotWeapon(p.kit,slot);
   }
   stats(p) {
@@ -199,157 +151,68 @@ export class Match {
       if (weight>best) {best=weight;at=s;}
     }
     Object.assign(p,{
-      x:at.x,y:0,z:at.z,yaw:this.entrance(at),pitch:0,
+      x:at.x,y:at.y||0,z:at.z,yaw:this.entrance(at),pitch:0,
       vx:0,vy:0,vz:0,speed:0,hp:100,cooldown:0,shield:1.5,respawn:0,
-      aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
+      active:0,guard:0,guardWait:0,charge:0,perfect:0,stun:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
       brain:{think:this.random()*.13, way:null, target:-1, seen:false,
         wait:0,errorX:0,errorY:0,strafe:p.role%2 ? -1 : 1, shift:0}
     });
-    this.events.push({type:'spawn',by:p.id,target:p.id,x:p.x,y:0,z:p.z,weapon:p.weapon});
+    resetMotion(p);
+    this.events.push({type:'spawn',by:p.id,target:p.id,x:p.x,y:p.y,z:p.z,weapon:p.weapon});
   }
 
-  // Resolve X then Z so that players slide naturally along columns and walls.
-  move(p,dx,dz) {
-    const edge=this.edge-BODY;
-    p.x=clamp(p.x+dx,-edge,edge);
-    for (const b of this.blocks) {
-      if (p.z<=b.z0-BODY || p.z>=b.z1+BODY || p.x<=b.x0-BODY || p.x>=b.x1+BODY) continue;
-      p.x=dx>0 ? b.x0-BODY : b.x1+BODY;
+  action(p,input,dt){
+    for(const k of ['guard','guardWait','active','abilityTime','stun','perfect','swap'])p[k]=Math.max(0,(p[k]||0)-dt);
+    if(input.guard&&!p.guardHeld&&!p.guardWait&&p.stamina>=12&&!p.stun&&!p.climb){
+      p.guard=.24;p.guardWait=.8;p.stamina-=12;p.rest=.8;
     }
-    p.z=clamp(p.z+dz,-edge,edge);
-    for (const b of this.blocks) {
-      if (p.z<=b.z0-BODY || p.z>=b.z1+BODY || p.x<=b.x0-BODY || p.x>=b.x1+BODY) continue;
-      p.z=dz>0 ? b.z0-BODY : b.z1+BODY;
+    p.guardHeld=!!input.guard;
+    if(input.ability&&!p.abilityHeld&&p.ability&&!p.abilityTime&&!p.stun){
+      p.abilityTime=35;p.active=6;
+      if(p.ability==='renew')p.hp=Math.min(p.maxHp||100,p.hp+35);
     }
-  }
-  walk(p,input,dt) {
-    if (Number.isFinite(input.yaw)) p.yaw=input.yaw;
-    if (Number.isFinite(input.pitch)) p.pitch=clamp(input.pitch,-1.43,1.43);
-    const f=moveInput(input.forward), r=moveInput(input.right);
-    p.aim=!!input.aim;
-    p.sprint=!!input.sprint && !p.aim && !input.fire && f>.1;
-    const {walk,sprint}=p.passives;
-    const pace=(p.aim ? walk*.63 : p.sprint ? sprint : walk)/Math.max(1,Math.hypot(f,r));
-    const c=Math.cos(p.yaw), s=Math.sin(p.yaw);
-    const acceleration=dt*(p.y>0 ? 21 : 49);
-    p.vx=approach(p.vx,(c*r-s*f)*pace,acceleration);
-    p.vz=approach(p.vz,(-s*r-c*f)*pace,acceleration);
-    if (input.jump && !p.heldJump && !p.y) p.vy=5.94;
-    p.heldJump=!!input.jump;
-    p.y+=p.vy*dt-10*dt*dt;
-    p.vy-=20*dt;
-    if (p.y<=0) p.y=p.vy=0;
-    const {x,z}=p;
-    this.move(p,p.vx*dt,p.vz*dt);
-    p.vx=(p.x-x)/dt;
-    p.vz=(p.z-z)/dt;
-    p.speed=Math.hypot(p.vx,p.vz);
-  }
-
-  // Pick a reachable destination independently of aiming. A corner breaks
-  // tracking, so circling an obstacle can evade an opponent's current shot.
-  plan(p) {
-    const brain=p.brain;
-    let target=null,best=Infinity,visible=false;
-    for (const q of this.players) {
-      if (!q.hp || !this.isEnemy(p,q)) continue;
-      const seen=this.visible(p,q);
-      let score=dist(p,q)+(seen ? 0 : 65)+(q.shield>0 ? 7 : 0);
-      if (q.id===brain.target) score-=3;
-      if (q.id===p.attacker && this.time-p.lastHit<2) score-=5;
-      if (this.mode==='hill' && dist(q,this.map.zone)<ZONE) score-=5;
-      if (score<best) {target=q; best=score; visible=seen;}
-    }
-    brain.think=.14+this.random()*.09;
-    if (!target) {brain.target=-1; brain.way=this.map.zone; brain.seen=false; return;}
-    if (target.id!==brain.target || (!brain.seen && visible)) {
-      brain.wait=this.skill.reaction*(.8+this.random()*.5);
-      this.varyAim(p);
-    }
-    brain.target=target.id;
-    brain.seen=visible;
-    const distance=dist(p,target);
-    if (this.mode!=='gun' && p.cooldown<=.18) {
-      const slot=distance<2.7 || (p.role%4===2 && distance<8) ? 2 :
-        distance>15 || p.role%3===1 ? 1 : 0;
-      p.weapon=slotWeapon(p.kit,slot);
-    }
-    const zone=this.map.zone;
-    const claim=this.mode==='hill' && dist(p,zone)>2.65 && distance>3.6;
-    const goal=claim ? zone : target;
-    const next=this.routes.next(p,goal);
-    brain.way={x:next.x,z:next.z};
-    brain.route=goal!==next || claim;
-    if (brain.shift<=0) {
-      brain.strafe*=-1;
-      brain.shift=.55+this.random()*1.1;
-    }
-  }
-  varyAim(p) {
-    p.brain.errorX=(this.random()*2-1)*this.skill.error;
-    p.brain.errorY=(this.random()*2-1)*this.skill.error*.7;
-  }
-  bot(p,dt) {
-    const brain=p.brain, skill=this.skill;
-    brain.think-=dt;
-    brain.wait-=dt;
-    brain.shift-=dt;
-    if (brain.think<=0) this.plan(p);
-    if (!brain.way) return {};
-    const target=this.players[brain.target];
-    const seen=brain.seen && target?.hp>0;
-    const dx=brain.way.x-p.x, dz=brain.way.z-p.z;
-    let yaw=Math.atan2(-dx,-dz), pitch=0, fire=false;
-    const walkLen=Math.max(.05,Math.hypot(dx,dz));
-    let mx=dx/walkLen,mz=dz/walkLen, sprint=true;
-    if (seen) {
-      const w=this.stats(p), d=dist(p,target);
-      const t=w.speed ? d/w.speed : 0;
-      const lead=t*skill.lead;
-      const tx=target.x+target.vx*lead-p.x, tz=target.z+target.vz*lead-p.z;
-      yaw=Math.atan2(-tx,-tz)+brain.errorX;
-      pitch=Math.atan2(target.y-p.y-.30+DROP*t*t*.5,Math.hypot(tx,tz))+brain.errorY;
-      const close=w.speed===0;
-      const linedUp=Math.abs(angle(yaw-p.yaw))<(close ? .56 : .105) &&
-        Math.abs(pitch-p.pitch)<.16;
-      fire=linedUp && !p.cooldown && brain.wait<=0 && !target.shield &&
-        d<(close ? w.range-.05 : Math.min(34,w.range));
-      if (fire) {
-        brain.wait=w.cooldown+skill.delay*(.65+this.random());
-        this.varyAim(p);
-      }
-      if (!brain.route && !close) {
-        const ideal=this.mode==='hill' ? 5 : 7+p.role%4*2;
-        const chase=clamp((d-ideal)*.28,-.83,1);
-        const strafe=brain.strafe*(d>ideal+4 ? .31 : .75);
-        mx=-Math.sin(yaw)*chase+Math.cos(yaw)*strafe;
-        mz=-Math.cos(yaw)*chase-Math.sin(yaw)*strafe;
-        sprint=false;
+    p.abilityHeld=!!input.ability;
+    p.moveScale=(p.active&&p.ability==='wind'?1.22:1)*(this.mode==='infected'&&p.team?1.2:1);
+    const slot=this.mode==='infected'&&p.team?2:this.restriction>=0?this.restriction:input.weapon;
+    if(this.mode!=='gun'&&Number.isInteger(slot)&&slot>=0&&slot<=2){
+      const next=slotWeapon(p.kit,slot);
+      if(next!==p.weapon){
+        // Quick swaps shorten recovery, never shorten the attack's own cooldown.
+        if(p.cooldown>0)p.swap=p.perk==='swift'?0:.13;
+        p.weapon=next;p.charge=0;
       }
     }
-    const facing=p.yaw+clamp(angle(yaw-p.yaw),-skill.turn*dt,skill.turn*dt);
-    const norm=skill.pace/Math.max(1,Math.hypot(mx,mz));
-    return {
-      yaw:facing,pitch:approach(p.pitch,pitch,skill.turn*dt),
-      forward:(-Math.sin(facing)*mx-Math.cos(facing)*mz)*norm,
-      right:(Math.cos(facing)*mx-Math.sin(facing)*mz)*norm,
-      sprint,fire
-    };
+    this.walk(p,input,dt);
+    if(this.mode==='zombies')zombieAction(this,p,input,dt);
+    if(this.mode==='race'||p.climb||p.guard||p.guardWait>.42||p.stun||p.swap||!p.hp){p.charge=0;return;}
+    const ranged=this.stats(p).speed>0;
+    const release=p.charge>0&&!input.aim;
+    // Focus and hold attack to time a release. Ordinary hip fire remains immediate.
+    if(input.aim&&input.fire&&ranged&&!p.cooldown&&input.charge){
+      p.charge+=dt;
+      if(p.charge<1.15)return;
+    }
+    if((input.fire||release||p.charge>0)&&!p.cooldown){
+      const timed=ranged&&p.charge>=.48&&p.charge<=.64;
+      if(timed)p.perfect=.65;
+      this.fire(p,timed);p.charge=0;
+    }
   }
-
-  fire(p) {
+  fire(p,timed=false) {
     const weapon=p.weapon, w=this.stats(p);
-    p.cooldown=w.cooldown;
+    p.cooldown=w.cooldown;p.noise=.95;p.shots++;
     p.shield=0;
-    const x=p.x,y=p.y+EYE,z=p.z;
+    const x=p.x,y=p.y+eye(p),z=p.z;
     this.events.push({type:'shot',by:p.id,weapon,x,y,z});
     if (!w.speed) {
       let closest=w.range, target=null;
-      for (const q of this.players) {
+      for (const q of this.actors()) {
         if (!q.hp || !this.isEnemy(p,q) || q.shield) continue;
         const d=dist(p,q);
         if (d>closest || Math.abs(angle(Math.atan2(x-q.x,z-q.z)-p.yaw))>.79) continue;
-        if (!this.visible(p,q) || !this.routes.clear(p,q)) continue;
+        if (Math.hypot(d,p.y-q.y)>w.range||!this.visible(p,q)) continue;
+        const origin=p.y+bodyHeight(p)*.5;
+        if(this.blocks.some(b=>!b.disabled&&blockTime(b,x,origin,z,q.x-x,q.y+bodyHeight(q)*.5-origin,q.z-z,0)!==Infinity))continue;
         closest=d; target=q;
       }
       if (target) this.hit(p,target,weapon,false,target.x,target.y+1.25,target.z,w.damage);
@@ -359,7 +222,7 @@ export class Match {
     // values fixed even if the owner switches slots before impact.
     const {yaw,pitch}=p;
     const planar=w.speed*Math.cos(pitch);
-    this.projectiles.push({id:++this.serial,owner:p.id,weapon,x,y,z,damage:w.damage,
+    this.projectiles.push({id:++this.serial,owner:p.id,weapon,x,y,z,damage:w.damage*(timed?1.15:1),
       vx:-Math.sin(yaw)*planar,vy:Math.sin(pitch)*w.speed,vz:-Math.cos(yaw)*planar,left:w.range/w.speed});
   }
   advance(s,dt) {
@@ -373,13 +236,15 @@ export class Match {
     let t=y+dy<=SHOT ? (SHOT-y)/dy : Infinity;
     if (Math.abs(x+dx)>=this.edge) t=Math.min(t,(Math.sign(dx)*this.edge-x)/dx);
     if (Math.abs(z+dz)>=this.edge) t=Math.min(t,(Math.sign(dz)*this.edge-z)/dz);
-    for (const b of this.blocks) t=Math.min(t,blockTime(b,x,y,z,dx,dy,dz,SHOT));
+    for (const b of this.blocks) if(!b.disabled)t=Math.min(t,blockTime(b,x,y,z,dx,dy,dz,SHOT));
     let target=null,headshot=false;
-    for (const q of this.players) {
+    for (const q of this.actors()) {
       if (!q.hp || !this.isEnemy(by,q)) continue;
-      if (Math.abs(q.x-x)>Math.abs(dx)+.5 || Math.abs(q.z-z)>Math.abs(dz)+.5) continue;
-      const body=bodyTime(x-q.x,y-q.y,z-q.z,dx,dy,dz,BODY+SHOT,0,1.5);
-      const head=bodyTime(x-q.x,y-q.y,z-q.z,dx,dy,dz,.24+SHOT,1.5,1.9);
+      const scale=q.scale||1,r=BODY*scale+SHOT;
+      if (Math.abs(q.x-x)>Math.abs(dx)+r || Math.abs(q.z-z)>Math.abs(dz)+r) continue;
+      const height=q.isZombie?1.9*scale:(q.crouch||q.slide?bodyHeight(q):1.9);
+      const body=bodyTime(x-q.x,y-q.y,z-q.z,dx,dy,dz,r,0,height*.79);
+      const head=bodyTime(x-q.x,y-q.y,z-q.z,dx,dy,dz,.24*scale+SHOT,height*.79,height);
       if (Math.min(body,head)<t) {
         t=Math.min(body,head);
         target=q; headshot=head<body;
@@ -397,7 +262,18 @@ export class Match {
     return s.left>0;
   }
   hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage) {
-    const damage=Math.min(q.hp,Math.round(baseDamage*(headshot ? 1.5 : 1)));
+    if(!q.hp||this.over)return;
+    if(q.guard>0&&dist(p,q)<=3.4&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
+      p.stun=.45;p.cooldown=Math.max(.45,p.cooldown||0);
+      q.guard=0;q.guardWait=.38;q.parried=this.time;
+      return;
+    }
+    let power=baseDamage*(headshot?1.5:1);
+    if(q.active&&q.ability==='ward')power*=.6;
+    if(this.mode==='zombies')power=zombieDamage(this,p,q,power,headshot);
+    if(!(power>0))return;
+    const damage=Math.min(q.hp,Math.round(power));
+    if(!p.isZombie&&!this.horde?.magic)p.hits++;
     q.hp-=damage;
     q.lastHit=this.time;
     q.attacker=p.id;
@@ -409,10 +285,15 @@ export class Match {
     q.deaths++;
     q.streak=0;
     q.vx=q.vz=q.speed=0;
-    p.kills++;
+    if(p.weaponKills)p.weaponKills[weapon]++;
+    p.kills=(p.kills||0)+1;
     if (p.hp) p.streak++;
     p.bestStreak=Math.max(p.streak,p.bestStreak);
     this.events.push({...event,type:'kill',streak:p.streak});
+    if(this.mode==='zombies')return zombieKill(this,p,q);
+    if(this.mode==='infected'&&p.team)q.team=1;
+    if(this.mode==='last')q.respawn=0;
+    if(this.mode==='relic')this.state.carriers=this.state.carriers.map(id=>id===q.id?-1:id);
     if (this.mode==='team') {
       if (++this.scores[p.team]>=this.limit) this.finish(p.team);
     } else if (!this.teamMode) {
@@ -426,7 +307,10 @@ export class Match {
   scoreHill(dt) {
     const holding=[false,false];
     for (const p of this.players)
-      if (p.hp && dist(p,this.map.zone)<=ZONE) holding[p.team]=true;
+      if (p.hp && Math.abs(p.y-(this.map.zone.y||0))<.65 && dist(p,this.map.zone)<=ZONE) {
+        holding[p.team]=true;p.objectiveTime+=dt;
+        if(this.zoneTeam!==p.team&&!this.zoneContested)p.captures++;
+      }
     this.zoneContested=holding[0] && holding[1];
     this.zoneTeam=holding[0]===holding[1] ? -1 : Number(holding[1]);
     const team=this.zoneTeam;
@@ -438,6 +322,13 @@ export class Match {
     }
   }
   endOnTime() {
+    if(this.mode==='infected')return this.finish(0);
+    if(this.mode==='siege')return this.finish(1);
+    if(this.mode==='race'){
+      const best=Math.max(...this.players.map(p=>p.captures));
+      const winners=this.players.filter(p=>p.captures===best);
+      return this.finish(winners.length===1?winners[0].id:-1);
+    }
     const kills=[0,0],deaths=[0,0];
     for (const p of this.players) {
       kills[p.team]+=p.kills;
@@ -462,38 +353,57 @@ export class Match {
     const opening=this.time===0;
     this.time+=dt;
     this.remaining=Math.max(0,this.duration-this.time);
+    if(this.state.intermission>0){
+      this.state.intermission=Math.max(0,this.state.intermission-dt);
+      if(!this.state.intermission){
+        this.state.round++;
+        for(const p of this.players)this.spawn(p);
+      }
+      if(!this.remaining)this.endOnTime();
+      return;
+    }
     for (const p of this.players) {
       // Only validated codes cross the network. Stats always come from the
       // host's table. A change after round start waits for the next spawn.
       const request=inputs[p.id];
+      if(request?.build&&this.mode!=='gun'){
+        p.nextBuild=cleanBuild(request.build);
+        if(opening&&p.perk!==p.nextBuild.perk)this.equip(p);
+        if(opening)Object.assign(p,p.nextBuild);
+      }
       if (this.mode!=='gun' && validKit(request?.kit) && p.nextKit!==request.kit) {
         p.nextKit=request.kit;
         if (opening) this.equip(p);
       }
       if (!p.hp) {
+        if(this.mode==='last')continue;
+        if(this.mode==='zombies'){
+          if(p.downed){
+            const input=request||{};
+            this.walk(p,input,dt);zombieAction(this,p,input,dt);
+          }
+          continue;
+        }
         p.respawn=Math.max(0,p.respawn-dt);
         if (!p.respawn) this.spawn(p);
         continue;
       }
       p.shield=Math.max(0,p.shield-dt);
       p.cooldown=Math.max(0,p.cooldown-dt);
-      if (this.time-p.lastHit>p.passives.regenDelay && p.hp<100) {
+      if (this.time-p.lastHit>p.passives.regenDelay && p.hp<(p.maxHp||100)) {
         p.regen+=p.passives.regenRate*dt;
-        p.hp=Math.min(100,p.hp+Math.floor(p.regen));
+        p.hp=Math.min(p.maxHp||100,p.hp+Math.floor(p.regen));
         p.regen%=1;
       }
       const input=request ?? (p.id ? this.bot(p,dt) : {});
-      if (this.mode!=='gun' && Number.isInteger(input.weapon) && input.weapon>=0 && input.weapon<=2)
-        p.weapon=slotWeapon(p.kit,input.weapon);
-      this.walk(p,input,dt);
-      if (input.fire && !p.cooldown) this.fire(p);
+      this.action(p,input,dt);
       if (this.over) return;
     }
     // Keep fighters from stacking inside one another at the objective.
-    for (const p of this.players) if (p.hp) {
+    for (const p of this.players) if (p.hp&&!p.climb&&this.mode!=='race') {
       for (let i=0;i<p.id;i++) {
         const q=this.players[i];
-        if (!q.hp || Math.abs(p.x-q.x)>.76 || Math.abs(p.z-q.z)>.76) continue;
+        if (!q.hp || q.climb || Math.abs(p.y-q.y)>1.25 || Math.abs(p.x-q.x)>.76 || Math.abs(p.z-q.z)>.76) continue;
         const d=dist(p,q);
         if (d>=BODY*2) continue;
         const push=(BODY*2-d)*.5;
@@ -507,7 +417,10 @@ export class Match {
       if (!this.advance(this.projectiles[i],dt)) this.projectiles.splice(i,1);
       if (this.over) return;
     }
-    if (this.mode==='hill') this.scoreHill(dt);
+    if(this.mode==='zombies')return stepZombies(this,dt,inputs);
+    tickObjectives(this,dt);
     if (!this.over && this.remaining<=1e-8) this.endOnTime();
   }
 }
+
+Object.assign(Match.prototype,{move,walk,bot,goal});

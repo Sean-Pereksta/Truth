@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0d181b">
-<meta name="description" content="Stonefall, a first-person contest in two ancient arenas. Play solo with bots or open a private room with friends.">
-<title>Stonefall · Ancient Arena</title>
+<meta name="description" content="Enter six ancient arenas and face the Fallen. Play solo, on split-screen or in a private room with friends.">
+<title>Stonefall · Rise of the Fallen</title>
 <link rel="icon" href="./crest.svg">
 <link rel="preload" href="./cinzel.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="preload" href="./barlow.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="./game.css">
-<link rel="stylesheet" href="./hud.css">
-<link rel="stylesheet" href="./armory.css">
+<link rel="stylesheet" href="./game.css?v=3">
+<link rel="stylesheet" href="./hud.css?v=3">
+<link rel="stylesheet" href="./armory.css?v=3">
 </head>
 <body>
 <canvas id="view" aria-label="Stonefall arena"></canvas>
@@ -20,7 +20,10 @@
     <a class="wordmark" href="https://www.catnmice.com/lobby/lobby.html" title="Return to Cat’N Mice"><img src="./crest.svg" alt="">Stonefall</a>
     <nav aria-label="Main">
       <button data-tab="play" class="active">Play</button>
+      <button data-tab="zombies">Zombies</button>
       <button data-tab="armory">Loadouts</button>
+      <button data-tab="warriors">Warriors</button>
+      <button data-tab="challenges">Challenges</button>
       <button data-tab="career">Career</button>
     </nav>
     <div class="tools">
@@ -30,8 +33,12 @@
   </header>
   <main>
     <section id="play">
-      <div class="eyebrow"><span>Choose a mode</span></div>
-      <div id="modes" class="choices"></div>
+      <div class="eyebrow"><span id="chapter">Rise of the Fallen</span></div>
+      <div id="modes" class="choices">
+        <button id="chooseMode"><i></i><div><small></small><strong></strong><span></span></div><i data-icon="next"></i></button>
+      </div>
+      <button class="frame" id="split"><i data-icon="people"></i><span>Split-screen</span><b></b><i data-icon="next"></i></button>
+      <div id="briefing"></div>
       <div id="deploy">
         <button id="kitShortcut" aria-label="Choose loadout"></button>
         <button id="setup"><i data-icon="tune"></i><span></span><i data-icon="next"></i></button>
@@ -39,11 +46,15 @@
       </div>
     </section>
     <section id="armory" hidden aria-label="Loadouts"></section>
+    <section id="warriors" hidden aria-label="Warriors"></section>
+    <section id="challenges" hidden aria-label="Daily challenges"></section>
     <section id="career" hidden>
       <div class="eyebrow"><span>Local record</span></div>
       <div class="report">
         <img src="./crest.svg" alt=""><h2 id="rankName"></h2><b id="level"></b><progress id="xp" max="1000"></progress>
-        <div class="stats" id="stats"></div>
+        <div class="kit-tabs"><button id="arenaStats">Arena</button><button id="zombieStats">Zombies</button><button id="masteryStats">Mastery</button></div>
+        <div id="stats"></div>
+        <button class="secondary" id="prestige" hidden>Enter prestige</button>
       </div>
       <button class="primary" id="rename">Edit profile<i data-icon="settings"></i></button>
     </section>
@@ -56,22 +67,30 @@
   </main>
 </div>
 <div id="hud" hidden>
-  <canvas id="radar" width="280" height="280"></canvas>
-  <div id="scoreline"><b id="aScore"></b><span><strong id="clock"></strong><small id="target"></small></span><b id="bScore"></b></div>
-  <div id="hill"></div>
-  <div id="actions"><button id="scores" class="frame" aria-label="Scoreboard"><i data-icon="list"></i></button><button id="pause" class="frame" aria-label="Pause"><i data-icon="pause"></i></button></div>
-  <div id="feed"></div>
-  <div id="reticle"><s></s><s></s><s></s><s></s><b></b></div>
-  <div id="hit"></div><div id="hurt"></div><div id="bearing"></div>
-  <div id="reward"></div><div id="life"><span id="hp"></span><div><b></b></div><small id="protection"></small></div>
-  <button id="weapon"><i></i><span></span><b></b><em id="attachments"></em></button>
-  <div id="touch">
-    <div id="walk"><div id="pad"><b></b></div></div>
+ <div id="screen" class="screen">
+  <span data-part="identity"></span>
+  <div data-part="statusLine"></div><div data-part="prompt"></div>
+  <canvas id="radar" data-part="radar" width="280" height="280"></canvas>
+  <div id="scoreline" data-part="scoreline"><b id="aScore" data-part="aScore"></b><span><strong id="clock" data-part="clock"></strong><small id="target" data-part="target"></small></span><b id="bScore" data-part="bScore"></b></div>
+  <div id="hill" data-part="hill"></div>
+  <div id="actions" data-part="actions"><button id="scores" data-part="scores" class="frame" aria-label="Scoreboard"><i data-icon="list"></i></button><button id="pause" data-part="pause" class="frame" aria-label="Pause"><i data-icon="pause"></i></button></div>
+  <div id="feed" data-part="feed"></div>
+  <div id="reticle" data-part="reticle"><s></s><s></s><s></s><s></s><b></b></div>
+  <div id="hit" data-part="hit"></div><div id="hurt" data-part="hurt"></div><div id="bearing" data-part="bearing"></div>
+  <div id="reward" data-part="reward"></div><div id="life" data-part="life"><i data-part="energy"></i><span id="hp" data-part="hp"></span><div><b></b></div><small id="protection" data-part="protection"></small></div>
+  <button id="weapon" data-part="weapon"><i></i><span></span><b></b><em id="attachments" data-part="attachments"></em></button>
+  <div id="touch" data-part="touch">
+    <button data-bind="use">Use</button>
+    <button data-bind="crouch">Slide</button>
+    <button data-bind="guard">Guard</button>
+    <button data-bind="ability">Power</button>
+    <div id="walk" data-part="walk"><div id="pad" data-part="pad"><b></b></div></div>
     <button data-bind="fire" aria-label="Attack"><i data-icon="combat"></i></button>
     <button data-bind="aim" aria-label="Focus"><i data-icon="aim"></i></button>
     <button data-bind="jump" aria-label="Jump"><i data-icon="up"></i></button>
   </div>
-  <div id="notice"><strong></strong><span></span></div>
+  <div id="notice" data-part="notice"><strong></strong><span></span></div>
+</div>
 </div>
 <div id="overlay" hidden><section class="panel" id="panel" role="dialog" aria-modal="true"></section></div>
 <div id="toast" role="status" hidden></div>
@@ -79,16 +98,34 @@
 <script type="importmap">
 {
   "imports": {
-    "./main.js": "./main.js?v=2",
-    "./figures.js": "./figures.js?v=2",
-    "./hud.js": "./hud.js?v=2",
-    "./icons.js": "./icons.js?v=2",
-    "./input.js": "./input.js?v=2",
-    "./lobby.js": "./lobby.js?v=2",
-    "./match.js": "./match.js?v=2",
-    "./party.js": "./party.js?v=2",
-    "./render.js": "./render.js?v=2",
-    "./sync.js": "./sync.js?v=2"
+    "./main.js": "./main.js?v=3",
+    "./render.js": "./render.js?v=3",
+    "./figures.js": "./figures.js?v=3",
+    "./hud.js": "./hud.js?v=3",
+    "./input.js": "./input.js?v=3",
+    "./lobby.js": "./lobby.js?v=3",
+    "./party.js": "./party.js?v=3",
+    "./sync.js": "./sync.js?v=3",
+    "./bots.js": "./bots.js?v=3",
+    "./movement.js": "./movement.js?v=3",
+    "./match.js": "./match.js?v=3",
+    "./maps.js": "./maps.js?v=3",
+    "./world.js": "./world.js?v=3",
+    "./audio.js": "./audio.js?v=3",
+    "./armory.js": "./armory.js?v=3",
+    "./loadouts.js": "./loadouts.js?v=3",
+    "./icons.js": "./icons.js?v=3",
+    "./objectives.js": "./objectives.js?v=3",
+    "./pads.js": "./pads.js?v=3",
+    "./zombies.js": "./zombies.js?v=3",
+    "./fallenaudio.js": "./fallenaudio.js?v=3",
+    "./fallen.js": "./fallen.js?v=3",
+    "./arenaFx.js": "./arenaFx.js?v=3",
+    "./setup.js": "./setup.js?v=3",
+    "./career.js": "./career.js?v=3",
+    "./menu-pad.js": "./menu-pad.js?v=3",
+    "./district.js": "./district.js?v=3",
+    "./build.js": "./build.js?v=3"
   }
 }
 </script>

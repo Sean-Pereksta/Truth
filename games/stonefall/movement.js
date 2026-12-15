@@ -1,0 +1,304 @@
+// All heights are measured from a player's feet. A block fills [base, h].
+// Rocks, floors and hanging platforms use the same solid for movement and sight.
+const R=.38, HEIGHT=1.9, STEP=.35, EPS=1e-6;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const axis=v=>Number.isFinite(v)?clamp(v,-1,1):0;
+const approach=(v,w,d)=>v+clamp(w-v,-d,d);
+const smooth=t=>t*t*(3-2*t);
+const prone=p=>p.downed || p.kind==='crawler';
+export const bodyHeight=p=>prone(p) ? .7 : p.crouch || p.slide ? 1.18 : HEIGHT;
+export const eye=p=>prone(p) ? .5 : p.crouch || p.slide ? .94 : 1.57;
+
+// First fraction of a swept segment entering an expanded box. Include the
+// underside of each slab so both vertical and horizontal paths work below it.
+export function blockTime(b,x,y,z,dx,dy,dz,r=0) {
+  if (b.disabled) return Infinity;
+  const x0=b.x0-r, x1=b.x1+r, z0=b.z0-r, z1=b.z1+r, lo=(b.base??0)-r, hi=b.h+r;
+  if ((x<x0 && x+dx<x0) || (x>x1 && x+dx>x1) ||
+      (z<z0 && z+dz<z0) || (z>z1 && z+dz>z1) ||
+      (y<lo && y+dy<lo) || (y>hi && y+dy>hi)) return Infinity;
+  let entry=0, exit=1;
+  if (dx) {
+    const a=(x0-x)/dx, c=(x1-x)/dx;
+    entry=Math.max(entry,Math.min(a,c)); exit=Math.min(exit,Math.max(a,c));
+  }
+  if (dz) {
+    const a=(z0-z)/dz, c=(z1-z)/dz;
+    entry=Math.max(entry,Math.min(a,c)); exit=Math.min(exit,Math.max(a,c));
+  }
+  if (dy) {
+    const a=(lo-y)/dy, c=(hi-y)/dy;
+    entry=Math.max(entry,Math.min(a,c)); exit=Math.min(exit,Math.max(a,c));
+  }
+  return entry<=exit ? entry : Infinity;
+}
+
+// Static footprints, live references. Opening a gate needs no reindexing.
+// Each cell also covers the 1.5 m margin around its four edges for grabs.
+const grids=new WeakMap(), empty=[];
+const cell=n=>Math.floor(n/4), key=(i,j)=>i*65536+j;
+export function nearBlocks(match,x,z) {
+  const blocks=match.blocks;
+  let g=grids.get(blocks);
+  if (!g || g.count!==blocks.length) {
+    g={count:blocks.length,cells:new Map()};
+    for (const b of blocks) {
+      for(let i=cell(b.x0-1.5);i<=cell(b.x1+1.5);i++)
+        for(let j=cell(b.z0-1.5);j<=cell(b.z1+1.5);j++) {
+          const k=key(i,j);
+          if (!g.cells.has(k)) g.cells.set(k,[]);
+          g.cells.get(k).push(b);
+        }
+    }
+    grids.set(blocks,g);
+  }
+  return g.cells.get(key(cell(x),cell(z))) ?? empty;
+}
+const covers=(b,x,z)=>!b.disabled && x>b.x0-R+EPS && x<b.x1+R-EPS &&
+  z>b.z0-R+EPS && z<b.z1+R-EPS;
+const overlaps=(b,y,h)=>y<b.h-EPS && y+h>(b.base??0)+EPS;
+
+export function canStand(match,x,y,z,h=HEIGHT) {
+  if (Math.max(Math.abs(x),Math.abs(z))>match.edge-R+EPS || y<0) return false;
+  for (const b of nearBlocks(match,x,z))
+    if (covers(b,x,z) && overlaps(b,y,h)) return false;
+  return true;
+}
+export function floorAt(match,x,z,ceiling=Infinity) {
+  let y=0;
+  for (const b of nearBlocks(match,x,z))
+    if (b.h>y && b.h<=ceiling+EPS && covers(b,x,z)) y=b.h;
+  return y;
+}
+
+export function resetMotion(p) {
+  Object.assign(p,{
+    stamina:100, rest:0, winded:false, climb:null, climbProgress:0, grounded:true, landing:0,
+    crouch:false, slide:0, heldCrouch:false, heldJump:false, noise:0, roll:0,
+    takeoff:p.y, jumpWindow:0, fatigue:0, momentum:0,
+    climbs:p.climbs??0, distance:p.distance??0
+  });
+}
+
+// Sweep each movement axis against the closest face. A shallow rise counts
+// as a step only if the head clears the ceiling on both sides of the riser.
+function shift(match,p,delta,alongX) {
+  if (!delta) return;
+  const edge=match.edge-R, height=bodyHeight(p);
+  let x=alongX ? clamp(p.x+delta,-edge,edge) : p.x;
+  let z=alongX ? p.z : clamp(p.z+delta,-edge,edge);
+  const blocks=nearBlocks(match,x,z);
+  let step=false;
+  for (const b of blocks) {
+    if (!covers(b,x,z) || !overlaps(b,p.y,height)) continue;
+    if (p.grounded && b.h<=p.y+STEP+EPS) {step=true;continue;}
+    if (alongX) x=delta>0 ? b.x0-R : b.x1+R;
+    else z=delta>0 ? b.z0-R : b.z1+R;
+  }
+  if (step) {
+    const floor=floorAt(match,x,z,p.y+STEP);
+    if (floor>p.y) {
+      if (!canStand(match,p.x,p.y,p.z,height+floor-p.y) ||
+          !canStand(match,x,floor,z,height)) return;
+      p.y=floor;
+    }
+  }
+  p.x=x; p.z=z;
+}
+
+export function move(p,dx,dz) {
+  if (p.climb) return;
+  // Bound a substep to less than the diameter even for strong knockback.
+  const n=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dz))/.32));
+  for (let i=0;i<n;i++) {
+    shift(this,p,dx/n,true);
+    shift(this,p,dz/n,false);
+    if (p.grounded) {
+      const floor=floorAt(this,p.x,p.z,p.y);
+      if (p.y-floor<=STEP+EPS) p.y=floor;
+      else p.grounded=false;
+    }
+  }
+}
+
+const pay=(p,cost)=>{p.stamina=Math.max(0,p.stamina-cost);p.rest=.8;};
+function noise(p,seconds) {
+  p.noise=Math.max(p.noise,p.perk==='feather' ? seconds*.35 : seconds);
+}
+function ledge(match,p,dx,dz) {
+  let best=null, reach=.46;
+  const climber=p.kind==='climber', height=bodyHeight(p);
+  for (const b of nearBlocks(match,p.x,p.z)) {
+    const rise=b.h-p.takeoff;
+    if (b.disabled || b.h<=p.y+EPS || b.noClimb) continue;
+    // Catch the far edge of a nearly missed running jump, even when the
+    // destination is level with takeoff. Walking off a ledge never grabs it.
+    if (rise<=STEP+EPS && !(p.jumpWindow>0 && p.vy<0)) continue;
+    // Ray against the four reachable faces. Don't turn to grab a nearby wall
+    // or pull someone through a platform from directly underneath it.
+    let t=-Infinity, side;
+    if (dx>.12 && p.x<=b.x0-R+EPS) {t=(b.x0-R-p.x)/dx;side='west';}
+    if (dx<-.12 && p.x>=b.x1+R-EPS) {t=(b.x1+R-p.x)/dx;side='east';}
+    if (dz>.12 && p.z<=b.z0-R+EPS && (b.z0-R-p.z)/dz>t) {t=(b.z0-R-p.z)/dz;side='north';}
+    if (dz<-.12 && p.z>=b.z1+R-EPS && (b.z1+R-p.z)/dz>t) {t=(b.z1+R-p.z)/dz;side='south';}
+    if (!side || t>reach || !covers(b,p.x+(t+.01)*dx,p.z+(t+.01)*dz)) continue;
+    const ladder=b.ladder===true || b.ladder===side || (climber && rise<=10);
+    if (!ladder && rise>(b.handhold ? 2.1 : 1.5)+EPS) continue;
+    const insetX=Math.min(.25,(b.x1-b.x0)/2), insetZ=Math.min(.25,(b.z1-b.z0)/2);
+    const x=clamp(p.x+t*dx,b.x0+insetX,b.x1-insetX);
+    const z=clamp(p.z+t*dz,b.z0+insetZ,b.z1-insetZ);
+    if (!canStand(match,p.x,p.y,p.z,b.h-p.y+height) || !canStand(match,x,b.h,z,height)) continue;
+    // The pull-up follows a vertical leg and a horizontal leg. Check both,
+    // even at a diagonal corner where just checking the destination can fail.
+    const blocked=nearBlocks(match,p.x,p.z).some(w=>overlaps(w,b.h,height) &&
+      blockTime(w,p.x,w.h,p.z,x-p.x,0,z-p.z,R-EPS)!==Infinity);
+    if (blocked) continue;
+    reach=t;
+    const kind=rise<=.85 ? 'vault' : rise<=1.5 ? 'mantle' : ladder ? 'ladder' : 'grab';
+    const cost=climber ? 0 : rise<=.85 ? 6 : rise<=1.5 ? 12 : 20;
+    const duration=(rise<=.85 ? .35 : rise<=1.5 ? .54 : .82+Math.max(0,rise-2.1)*.26);
+    best={kind,cost,block:b,x,z,y:b.h,fromX:p.x,fromZ:p.z,fromY:p.y,
+      duration:duration*(p.perk==='goat' ? .72 : 1),hang:1.25};
+  }
+  return best;
+}
+
+function climb(match,p,f,dt) {
+  const c=p.climb;
+  p.speed=p.vx=p.vz=p.vy=0;
+  p.sprint=p.aim=p.grounded=false;
+  p.rest=.8;
+  if (f<-.15 || p.downed || c.block.disabled || c.hang<=0 ||
+      !canStand(match,c.x,c.y,c.z,bodyHeight(p))) {
+    p.climb=null;
+    p.climbProgress=0;
+    return;
+  }
+  if (p.climbProgress>=.22 && p.climbProgress<.7 && f<.1 && c.kind!=='vault' && p.kind!=='climber') {
+    c.hang-=dt;
+    return;
+  }
+  const t=p.climbProgress=Math.min(1,p.climbProgress+dt/c.duration);
+  const pull=smooth(Math.max(0,(t-.7)/.3));
+  p.y=c.fromY+(c.y-c.fromY)*smooth(Math.min(1,t/.7));
+  p.x=c.fromX+(c.x-c.fromX)*pull;
+  p.z=c.fromZ+(c.z-c.fromZ)*pull;
+  if (t>=1) {
+    p.climbs++;
+    p.climb=null;
+    p.climbProgress=0;
+    p.grounded=true;
+    p.landing=.1;
+    p.momentum=.45;
+    noise(p,.3);
+  }
+}
+
+function vertical(match,p,dt) {
+  const height=bodyHeight(p), wasGrounded=p.grounded;
+  let y=p.y+p.vy*dt-10*dt*dt;
+  p.vy-=20*dt;
+  const floor=floorAt(match,p.x,p.z,p.y);
+  if (y>p.y) {
+    for (const b of nearBlocks(match,p.x,p.z)) {
+      if (b.base>=p.y+height-EPS && b.base<y+height && covers(b,p.x,p.z)) {
+        y=b.base-height;
+        p.vy=0;
+      }
+    }
+  }
+  p.grounded=y<=floor+EPS;
+  if (p.grounded) {
+    if (!wasGrounded && p.vy< -3) {
+      const hard=p.vy< -7;
+      p.landing=(hard ? .35 : .1)*(p.roll>0 || p.perk==='acrobat' ? .25 : 1);
+      if (hard) p.momentum=p.roll>0 ? .7 : 0;
+      noise(p,hard ? .55 : .24);
+    }
+    p.y=floor;
+    p.vy=p.jumpWindow=0;
+  } else p.y=y;
+}
+
+export function walk(p,input,dt) {
+  if (Number.isFinite(input.yaw)) p.yaw=input.yaw;
+  if (Number.isFinite(input.pitch)) p.pitch=clamp(input.pitch,-1.43,1.43);
+  const f=axis(input.forward), r=axis(input.right);
+  const jump=input.jump && !p.heldJump, duck=input.crouch && !p.heldCrouch;
+  p.heldJump=!!input.jump;
+  p.heldCrouch=!!input.crouch;
+  p.landing=Math.max(0,p.landing-dt);
+  p.noise=Math.max(0,p.noise-dt);
+  p.slide=p.downed ? 0 : Math.max(0,p.slide-dt);
+  p.roll=duck ? .21 : Math.max(0,p.roll-dt);
+  p.rest=Math.max(0,p.rest-dt);
+  p.fatigue=Math.max(0,p.fatigue-.55*dt);
+  p.jumpWindow=Math.max(0,p.jumpWindow-dt);
+  const {x,z}=p;
+  if (!p.climb) {
+    p.grounded=p.vy===0 && Math.abs(floorAt(this,p.x,p.z,p.y)-p.y)<EPS;
+    if (p.grounded) p.takeoff=p.y;
+    p.aim=!!input.aim && !p.downed;
+    if (duck && p.grounded && p.sprint && p.speed>=4 && p.stamina>=15 && !p.downed) {
+      pay(p,15);
+      p.slide=.47;
+      p.slideX=p.vx*1.25;
+      p.slideZ=p.vz*1.25;
+      p.momentum=0;
+      noise(p,.45);
+    }
+    p.crouch=!!(input.crouch || p.slide || prone(p) || !canStand(this,p.x,p.y,p.z));
+    const c=Math.cos(p.yaw), s=Math.sin(p.yaw), length=Math.max(1,Math.hypot(f,r));
+    const dx=(c*r-s*f)/length, dz=(-s*r-c*f)/length;
+    const takeoff=jump && p.grounded && !p.slide;
+    if (!p.crouch && f>.1 && (takeoff || p.jumpWindow>0 || p.kind==='climber')) {
+      const target=ledge(this,p,dx,dz);
+      if (target && p.stamina>=target.cost) {
+        p.climb=target;
+        p.climbProgress=0;
+        p.jumpWindow=0;
+        pay(p,target.cost);
+      }
+    }
+    if (!p.climb) {
+      if (takeoff && !p.downed && p.stamina>=8) {
+        pay(p,8);
+        p.vy=5.94*(1-.23*p.fatigue);
+        p.fatigue=Math.min(1,p.fatigue+.75);
+        p.jumpWindow=.68;
+        p.grounded=false;
+      }
+      // Wait for a useful burst after exhaustion instead of alternating
+      // between single sprint ticks and the stamina cooldown.
+      if (p.stamina<=EPS) p.winded=true;
+      if (p.stamina>=12) p.winded=false;
+      p.sprint=!!input.sprint && f>.1 && !p.aim && !p.crouch && !input.fire && !p.winded;
+      if (p.sprint && p.grounded) {
+        pay(p,dt*(p.perk==='marathon' ? 4 : 6));
+        p.momentum=Math.min(1,p.momentum+dt*1.5);
+      } else if (p.grounded) p.momentum=Math.max(0,p.momentum-dt*2);
+      const {walk,sprint}=p.passives;
+      const carry=!p.grounded && f>.1 ? p.momentum*(sprint-walk) : 0;
+      const speed=p.downed ? 1.35 : (p.sprint ? sprint : walk+carry) *
+        (p.crouch && !prone(p) ? .53 : p.aim ? .63 : 1)*(p.moveScale??1);
+      const pace=speed*(1-Math.max(0,p.landing-.1)*2);
+      const accel=dt*(p.grounded ? 49 : p.momentum>.3 && f<.1 ? 6 : 23);
+      if (p.slide) {
+        p.vx=p.slideX*(.36+.64*p.slide/.47);
+        p.vz=p.slideZ*(.36+.64*p.slide/.47);
+      } else {
+        p.vx=approach(p.vx,dx*pace,accel);
+        p.vz=approach(p.vz,dz*pace,accel);
+      }
+      vertical(this,p,dt);
+      move.call(this,p,p.vx*dt,p.vz*dt);
+      p.vx=(p.x-x)/dt;
+      p.vz=(p.z-z)/dt;
+      p.speed=Math.hypot(p.vx,p.vz);
+      if (p.grounded && p.speed>1.5 && !p.crouch) noise(p,p.sprint ? .38 : .12);
+      if (!p.rest) p.stamina=Math.min(100,p.stamina+dt*(p.perk==='gladiator' ? 24 : 16));
+    }
+  }
+  if (p.climb) climb(this,p,f,dt);
+  p.distance+=Math.hypot(p.x-x,p.z-z);
+}

@@ -1,0 +1,118 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Match} from './match.js';
+import {getMap} from './maps.js';
+import {pack,Replica} from './sync.js';
+
+const still={0:{},1:{},2:{},3:{}};
+function pair(wave=1) {
+  const options={map:getMap('valley',{mode:'zombies'}),mode:'zombies',count:4,humans:4};
+  const host=new Match({...options,seed:7,quality:'high'});
+  const guest=new Match({...options,seed:92,quality:'low'});
+  const replica=new Replica(guest);
+  host.zstate.wave=wave-1;
+  host.zstate.pause=.001;
+  host.time=3600;
+  const step=(input=still)=>host.step(1/60,input);
+  for (let i=0;i<33;i++) step();
+  const packet=()=>JSON.parse(JSON.stringify(pack(host,host.events.splice(0))));
+  const receive=()=>{
+    const f=packet();
+    assert.ok(replica.receive(f),'frame '+f.seq+' @ '+f.time);
+    replica.advance(.25);
+    return f;
+  };
+  return {host,guest,replica,packet,receive,step};
+}
+
+test('guests follow the host cap, station collision and downed players even after dropped frames',()=>{
+  const {host,guest,receive,packet,step}=pair(30);
+  const p=host.players[1],q=host.players[2];
+  const a=host.map.stations[0];
+  Object.assign(p,{x:a.x,y:a.y,z:a.z});
+  step({...still,1:{use:true}});
+  receive();
+  assert.equal(guest.players[1].obols,0);
+  assert.ok(guest.blocks.find(b=>b.station===0).disabled);
+  assert.equal(guest.zombies[0].kind,'underworld');
+  assert.equal(guest.zombies[0].action,'rise');
+  assert.ok(guest.zombies[0].actionUntil>guest.time);
+  for (let i=0;i<42;i++) {
+    host.horde.next=0;
+    step();
+    if (i%4===0) packet();
+  }
+  q.shield=0;
+  host.hit(host.zombies[0],q,2,false,q.x,q.y,q.z,999);
+  receive();
+  assert.equal(guest.players[2].downed,25);
+  assert.equal(guest.players[2].attacker,100);
+  assert.equal(guest.zombies.length,40);
+  assert.equal(guest.players.length,4);
+  assert.equal(guest.zstate.wave,30);
+  assert.deepEqual(host.zombies.map(z=>z.id),guest.zombies.map(z=>z.id));
+  assert.equal(guest.actor(139).hp,host.actor(139).hp);
+});
+
+test('a protracted Hydra encounter keeps the head index bounded and negative coordinates intact',()=>{
+  const {host,guest,receive,step}=pair(20);
+  const boss=host.zombies[0];
+  Object.assign(host.players[0],{x:-11,z:-13,y:3.15});
+  host.horde.next=600;
+  for (let cycle=0;cycle<80;cycle++) {
+    // Fast-forward between spells to exercise the entire rotating pattern.
+    host.time+=4;
+    boss.special=0;
+    boss.wind=0;
+    boss.think=0;
+    step();
+    receive();
+    assert.equal(guest.actor(100).head,(cycle+1)%3);
+    assert.equal(JSON.stringify(guest.zstate.hazards),JSON.stringify(host.zstate.hazards));
+    assert.ok(guest.zstate.hazards.length<=20);
+    assert.equal(guest.players[0].x,-11);
+  }
+  assert.ok(guest.time>3900);
+});
+
+test('replicate fractional storm lifetimes and signed motion, then expire the storm',()=>{
+  const {host,guest,step,receive}=pair(15);
+  const z=host.zombies[0];
+  host.time+=4;
+  z.special=0;
+  z.think=0;
+  step();
+  const storm=host.zstate.hazards.find(f=>f.kind==='storm');
+  Object.assign(storm,{ttl:1e-10,dx:-3,dz:-2});
+  receive();
+  assert.deepEqual(guest.zstate.hazards.find(f=>f.kind==='storm'),storm);
+  step();
+  receive();
+  assert.ok(!guest.zstate.hazards.some(f=>f.kind==='storm'));
+});
+
+test('reject malformed horde rows and fields before applying any player changes',()=>{
+  const {packet,replica,guest}=pair(10);
+  const f=packet();
+  f.zstate.hazards.push({kind:'fire',x:0,y:0,z:-3,r:3,ttl:1,owner:100});
+  for (const alter of [
+    b=>b.undead.push(b.undead[0]), b=>b.undead[0][0]=140,
+    b=>b.undead[0][1]='other', b=>b.undead[0][3]=9999,
+    b=>b.undead[0][8]='other', b=>b.undead[0][11]=-5,
+    b=>b.undead[0][18]=-1, b=>b.undead[0][20]=Infinity,
+    b=>b.zstate.hazards[0].owner=90, b=>b.zstate.hazards[0].x=NaN,
+    b=>b.zstate.hazards[0].ttl=-.001, b=>b.zstate.hazards[0].kind='other',
+    b=>b.zstate.hazards[0].kind='storm', b=>b.zstate.hazards=Array(21).fill(b.zstate.hazards[0]),
+    b=>b.zstate.bossHp=b.zstate.bossMax+1, b=>b.zstate.temple=-1,
+    b=>b.zstate.chest=0, b=>b.zstate.open.push(7)
+  ]) {
+    const bad=structuredClone(f);
+    bad.players[0][2]=1;
+    alter(bad);
+    assert.equal(replica.receive(bad),false);
+    assert.equal(guest.players[0].hp,100);
+    assert.equal(guest.zombies.length,0);
+    assert.equal(replica.seq,0);
+  }
+  assert.equal(replica.receive(f),true);
+});

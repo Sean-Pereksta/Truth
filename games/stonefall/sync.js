@@ -2,6 +2,22 @@
 // previous packet, so Party can drop intermediate frames on a slow connection.
 import {slotWeapon, traits, validKit} from './loadouts.js';
 
+import {cleanBuild} from './build.js';
+import {undeadKinds} from './zombies.js';
+
+// Positional rows avoid repeating key names for every member of a horde.
+const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade'.split(' ');
+const extra=p=>[numeric.map(k=>round(p[k]??(k==='maxHp'?100:0))),Boolean(p.crouch),Boolean(p.climb),
+  Boolean(p.grounded),p.weaponKills.slice(),cleanBuild(p),p.relic||'',p.blessings?.slice()||[],p.prompt||'',p.reward||''];
+const undead=(z,time)=>[z.id,z.kind,z.name,z.hp,z.maxHp,z.scale,z.boss,z.hidden,z.action,z.phase,
+  ...[z.x,z.y,z.z,radians(z.yaw),z.speed,z.climbProgress,z.noise,z.head,z.wind,z.rush,z.stun,
+    Math.max(0,z.actionUntil-time)].map(x=>milli(x||0))];
+function snapshotState(m){
+  const s=m.state;
+  return {points:s.points.map(p=>[p.owner,p.capturing,round(p.progress)]),
+    carriers:s.carriers.slice(),race:s.race.slice(),laps:s.laps.slice(),
+    temple:round(s.temple),round:s.round,intermission:round(s.intermission)};
+}
 const sequence = new WeakMap();
 const milli = value => Math.round(value * 1000);
 const round = value => milli(value) / 1000;
@@ -12,6 +28,8 @@ export function pack(match, events = [], countdown = 0) {
   const seq = (sequence.get(match) || 0) + 1;
   sequence.set(match, seq);
   return {
+    extra:match.players.map(extra),state:snapshotState(match),
+    undead:match.zombies.map(z=>undead(z,match.time)),zstate:match.zstate?structuredClone(match.zstate):null,
     seq, time: round(match.time), remaining: round(match.remaining),
     countdown: Math.max(0, round(countdown)),
     over: match.over, winner: match.winner, scores: match.scores.slice(),
@@ -39,16 +57,16 @@ export function pack(match, events = [], countdown = 0) {
 const between = (x, lo, hi) => Number.isFinite(x) && x >= lo && x <= hi;
 const int = (x, lo, hi) => Number.isInteger(x) && between(x, lo, hi);
 const row = (data, length) => Array.isArray(data) && data.length === length;
-const coord = value => int(value, -25000, 25000);
-const stat = value => int(value, 0, 10000);
+const coord = value => int(value, -64000, 64000);
+const stat = value => int(value, 0, 10000000);
 const weapon = value => int(value, 0, 5);
 
 function validPlayer(p, last) {
   return row(p, 24) && typeof p[0] === 'string' && p[0].length <= 64 &&
-    int(p[1], 0, 1) && int(p[2], 0, 100) && stat(p[3]) && stat(p[4]) &&
+    int(p[1], 0, 1) && int(p[2], 0, 150) && stat(p[3]) && stat(p[4]) &&
     stat(p[5]) && stat(p[6]) && weapon(p[7]) && stat(p[8]) && stat(p[9]) &&
-    stat(p[10]) && int(p[11], -100000, 301000) && int(p[12], -1, last) &&
-    int(p[13], 0, 3) && coord(p[14]) && int(p[15], 0, 3000) && coord(p[16]) &&
+    stat(p[10]) && int(p[11], -100000, 86401000) && int(p[12], -1, last) &&
+    int(p[13], 0, 3) && coord(p[14]) && int(p[15], 0, 48000) && coord(p[16]) &&
     int(p[17], -3142, 3142) && int(p[18], -1571, 1571) && stat(p[19]) &&
     coord(p[20]) && coord(p[21]) && coord(p[22]) && validKit(p[23]);
 }
@@ -58,25 +76,90 @@ function validEvent(e, last) {
   const needsTarget = e[0] !== 'shot' && e[0] !== 'impact';
   return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && int(e[4], 0, 65000) &&
     coord(e[5]) && int(e[6], needsTarget ? 0 : -1, last) && int(e[7], 0, 1) &&
-    int(e[8], 0, 100) && int(e[9], 0, 100) && stat(e[10]);
+    int(e[8], 0, 9999) && int(e[9], 0, 9999) && stat(e[10]);
 }
 
+const str=x=>typeof x==='string'&&x.length<=180;
+const flag=x=>typeof x==='boolean';
+const list=(a,n,ok)=>row(a,n)&&Array.from(a).every(ok);
+function validExtra(a){
+  return row(a,10)&&list(a[0],numeric.length,x=>between(x,0,1e8))&&
+    flag(a[1])&&flag(a[2])&&flag(a[3])&&list(a[4],6,stat)&&
+    str(a[6])&&Array.isArray(a[7])&&a[7].length<=4&&a[7].every(str)&&str(a[8])&&str(a[9]);
+}
+const monsterActions=new Set(['','rise','strike','smash','stunned','charge','howl','summon','venom','fire','flood']);
+const hazards=new Set(['plague','fire','venom','storm','corruption','fissure','frost','lightning','sand','flood','statue']);
+function validField(h,n){
+  return h && hazards.has(h.kind) && between(h.x,-64,64) && between(h.y,0,48) && between(h.z,-64,64)
+    && between(h.r,.01,10) && between(h.ttl,0,30)
+    && (int(h.owner,-1,n-1)||int(h.owner,100,139))
+    && (h.kind!=='storm'||between(h.dx,-8,8)&&between(h.dz,-8,8));
+}
+function validHorde(f,m){
+  if(!Array.isArray(f.undead)||f.undead.length>40)return false;
+  if(m.mode!=='zombies')return f.zstate===null&&!f.undead.length;
+  const z=f.zstate;
+  if(!z||!int(z.wave,1,100000)||!stat(z.remaining)||!between(z.pause,0,20)||
+      !str(z.objective)||!str(z.boss)||!str(z.curse)||z.variant!==m.zstate.variant||
+      !between(z.flood,0,2)||!between(z.temple,0,1000)||!int(z.bossMax,0,9999)||!int(z.bossHp,0,z.bossMax)||
+      !Array.isArray(z.open)||z.open.length>m.map.stations.length||
+      !z.open.every(i=>int(i,0,m.map.stations.length-1))||new Set(z.open).size!==z.open.length||
+      !int(z.chest,-1,m.map.stations.length-1)||z.chest>=0&&m.map.stations[z.chest].type!=='chest'||
+      !Array.isArray(z.hazards)||z.hazards.length>20||
+      !z.hazards.every(h=>validField(h,m.players.length)))return false;
+  const seen=new Set();
+  for(const a of f.undead){
+    if(!row(a,22)||seen.has(a[0])||!int(a[0],100,139)||!undeadKinds.includes(a[1])||!str(a[2])||
+      !int(a[4],1,9999)||!int(a[3],0,a[4])||!between(a[5],.1,3)||!flag(a[6])||
+      !flag(a[7])||!monsterActions.has(a[8])||!int(a[9],1,2)||
+      !coord(a[10])||!int(a[11],0,48000)||!coord(a[12])||!int(a[13],-3142,3142)||
+      !int(a[14],0,64000)||!int(a[15],0,1000)||!int(a[16],0,10000)||
+      ![0,1000,2000].includes(a[17])||!a.slice(18).every(v=>int(v,0,10000)))return false;
+    seen.add(a[0]);
+  }
+  return true;
+}
+function validState(f,m){
+  const s=f.state,n=m.players.length;
+  return s&&list(f.extra,n,validExtra)&&list(s.points,m.state.points.length,
+    p=>row(p,3)&&int(p[0],-1,1)&&int(p[1],-1,1)&&between(p[2],0,1))&&
+    list(s.carriers,2,id=>int(id,-1,n-1))&&list(s.race,n,k=>int(k,0,Math.max(0,m.state.checkpoints.length-1)))&&
+    list(s.laps,n,stat)&&between(s.temple,0,100)&&stat(s.round)&&between(s.intermission,0,3)&&validHorde(f,m);
+}
+function unpackState(f,m){
+  const {points,...values}=f.state;
+  for(const k of ['carriers','race','laps','temple','round','intermission'])m.state[k]=values[k];
+  points.forEach(([owner,capturing,progress],i)=>Object.assign(m.state.points[i],{owner,capturing,progress}));
+  f.extra.forEach(([nums,crouch,climb,grounded,weaponKills,build,relic,blessings,prompt,reward],i)=>{
+    const p=m.players[i];
+    numeric.forEach((k,j)=>p[k]=nums[j]);
+    Object.assign(p,cleanBuild(build),{crouch,climb,grounded,weaponKills,relic,blessings,prompt,reward});
+    if(p.perk)p.passives=traits(0);
+  });
+  if(f.zstate){
+    m.zstate=f.zstate;
+    for(const b of m.blocks)if(b.station!=null)b.disabled=m.zstate.open.includes(b.station);
+  }
+}
 function validFrame(f, match) {
   const last = match.players.length - 1;
-  if (!f || !Number.isSafeInteger(f.seq) || !between(f.time, 0, 301) ||
-      !between(f.remaining, 0, 300) || !between(f.countdown, 0, 3) ||
+  if (!f || !Number.isSafeInteger(f.seq) || !between(f.time, 0, 86401) ||
+      !between(f.remaining, 0, 86400) || !between(f.countdown, 0, 3) ||
       typeof f.over !== 'boolean' || !int(f.winner, -1, match.teamMode ? 1 : last) ||
       !row(f.scores, 2) || !stat(f.scores[0]) || !stat(f.scores[1]) ||
       !int(f.zoneTeam, -1, 1) || typeof f.zoneContested !== 'boolean' ||
       !row(f.zoneProgress, 2) || !between(f.zoneProgress[0], 0, 1) || !between(f.zoneProgress[1], 0, 1) ||
       !row(f.players, last + 1) || !Array.isArray(f.projectiles) || f.projectiles.length > 64 ||
       !Array.isArray(f.events) || f.events.length > 128) return false;
+  if(!validState(f,match))return false;
+  const max=match.mode==='zombies'?139:last;
+  const badId=id=>id>last&&id<100;
   for (const p of f.players) {
-    if (!validPlayer(p, last)) return false;
+    if (!validPlayer(p, max)||badId(p[12])) return false;
     const equipped = p[7], kit = p[23];
     if (match.mode === 'gun' ? kit !== 0 : slotWeapon(kit, equipped % 3) !== equipped) return false;
   }
-  for (const e of f.events) if (!validEvent(e, last)) return false;
+  for (const e of f.events) if (!validEvent(e, max)||badId(e[1])||badId(e[6])) return false;
   const ids = new Set();
   for (const s of f.projectiles) {
     if (!row(s, 10) || !int(s[0], 1, 1000000) || ids.has(s[0]) ||
@@ -140,6 +223,18 @@ export class Replica {
         cooldown:cooldown/1000, shield:shield/1000, respawn:respawn/1000, lastHit:lastHit/1000,
         aim:!!(flags & 1), sprint:!!(flags & 2), vx:vx/1000, vy:vy/1000, vz:vz/1000,
       });
+    });
+    unpackState(frame,m);
+    const old=new Map(m.zombies.map(z=>[z.id,z]));
+    m.zombies=frame.undead.map(([id,kind,name,hp,maxHp,scale,boss,hidden,action,phase,x,y,z,yaw,speed,climb,noise,head,wind,rush,stun,actionLeft])=>{
+      const body=old.get(id)||{};
+      const target={x:x/1000,y:y/1000,z:z/1000,yaw:yaw/1000,pitch:0,speed:speed/1000};
+      if(snap||spawns.has(id)||!body.hp||body.kind!==kind||
+        Math.hypot(body.x-target.x,body.z-target.z)>3)Object.assign(body,target);
+      else this.targets.push({body,target});
+      return Object.assign(body,{id,kind,name:clean(name),hp,maxHp,scale,boss,hidden,action,phase,
+        team:1,isZombie:true,weapon:2,kit:0,shield:0,climb:!!climb,climbProgress:climb/1000,noise:noise/1000,
+        head:head/1000,wind:wind/1000,rush:rush/1000,stun:stun/1000,actionUntil:m.time+actionLeft/1000});
     });
     const previous = new Map(m.projectiles.map(s => [s.id, s]));
     m.projectiles = frame.projectiles.map(([id, owner, weapon, x, y, z, vx, vy, vz, left]) => {

@@ -318,7 +318,7 @@ for (const [mapId,mode] of [['citadel','team'],['harbor','ffa'],['citadel','gun'
       m.events.length=0;
       if (i%60===0) for (const p of m.players) {
         assert.ok(Math.abs(p.x)<24 && Math.abs(p.z)<24 && Number.isFinite(p.yaw));
-        assert.ok(!map.blocks.some(b=>Math.abs(p.x-b.x)<b.w/2+.379 && Math.abs(p.z-b.z)<b.d/2+.379));
+        assert.ok(!m.blocks.some(b=>!b.disabled&&p.y<b.h-.001&&p.y+(p.crouch||p.slide?1.18:1.9)>b.base+.001&&Math.abs(p.x-b.x)<b.w/2+.379 && Math.abs(p.z-b.z)<b.d/2+.379));
       }
     }
     assert.ok(m.over);

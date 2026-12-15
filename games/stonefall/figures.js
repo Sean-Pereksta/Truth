@@ -15,6 +15,8 @@ const banner = [shade(0x008b97, 2), shade(0xce2931, 2)];
 const trim = [shade(0x59d8d3, 2), shade(0xff6044, 2)];
 const hem = [shade(0x003744, 2), shade(0x641823, 2)];
 const skins = [0xbc7246,0x8f4d31,0xd08a56,0x774432,0xc38159].map(c => shade(c));
+const metals=[bronze,shade(0x8697a4,1),shade(0x37947c,1),shade(0xffcf62,1)];
+const hair=[shade(0x44231a),shade(0x251812),shade(0x1a1315),shade(0x71311f)];
 let material;
 function alloy() {
   if (material) return material;
@@ -135,10 +137,10 @@ class Part {
   }
 }
 
-function crown(head,team,index,hero,skin) {
+function crown(head,team,index,hero,skin,bronze) {
   // Corinthian mask with recessed eye sockets, a rolled brow and fluted cheeks.
   const p=new Part(hero), n=hero?32:14, style=index%3;
-  const shell=style===2?iron:bronze, cloth=banner[team], edge=trim[team];
+  const shell=bronze, cloth=banner[team], edge=trim[team];
   p.oval(shadow,[0,-.014,0],[.101,.133,.117],zero,n);
   p.rings(shadow,[[-.148,.068,.076,-.025],[-.109,.09,.102,-.013],[-.04,.097,.123,-.008],[.015,.093,.109,-.009]],n);
   p.rings(dark,[[-.151,.069,.079,-.024],[-.144,.078,.082,-.023]],n);
@@ -181,8 +183,30 @@ function crown(head,team,index,hero,skin) {
   p.rings(shell,[[-.076,.017,.012,-.153],[-.065,.019,.02,-.158],[.01,.015,.017,-.147],
     [.042,.031,.012,-.139],[.105,.012,.012,-.091],[.14,.009,.01,-.039]],8);
   p.tube(gold,[[0,-.071,-.17],[0,.013,-.167],[0,.08,-.125],[0,.137,-.061]],.004);
+  // Braids, side curls and hammered temple wings distinguish the four silhouettes.
+  if(index===1) for(const s of [-1,1]){
+    for(let j=0;j<4;j++)p.oval(hair[index],[s*(.058-.014*j),-.147,.099],
+      [.033,.06,.038],[0,0,s*.13*j]);
+    p.patch(shell,[[s*.09,.022,-.064],[s*.18,.157,.052],[s*.136,.03,.087],[s*.107,-.063,.017]]);
+    p.tube(gold,[[s*.09,.013,-.069],[s*.18,.16,.052],[s*.136,.029,.087]],.006);
+  }
+  if(index===2||index===3){
+    const strands=index===2?9:3;
+    for(let i=0;i<strands;i++){
+      const x=(i-(strands-1)*.5)*(index===2?.021:.034), shift=.019*cos(i*4);
+      const points=Array.from({length:10},(_,j)=>[x*(1-.046*j)+.009*sin(i*4+j*3),
+        -.048-j*(index===2?.019:.031)+shift,.101+.01*j+.01*cos(j+i)]);
+      p.tube(hair[index],points,index===2?.018:.027);
+      p.tube(gold,points.slice(-3,-1),index===2?.019:.028);
+    }
+  }
+  if(index===3) {
+    p.oval(gold,[0,.069,-.139],[.035,.041,.011]);
+    p.oval(trim[team],[0,.07,-.148],[.024,.032,.008]);
+    for(const s of [-1,1]) p.tube(gold,[[s*.018,.064,-.144],[s*.072,.082,-.089],[s*.096,.077,0]],.008);
+  }
   // Horsehair plume, separate tufts following the curve of the crest.
-  const h=style===1?.59:style===2?.76:1;
+  const h=index===3?.29:style===1?.59:style===2?.76:1;
   p.tube(dark,[[0,.105,-.074],[0,.167,-.038],[0,.172,.069],[0,.098,.137]],.028);
   const count=hero?36:16;
   const plumeBase=[],plumeEdge=[];
@@ -207,7 +231,7 @@ function crown(head,team,index,hero,skin) {
   p.mesh(head);
 }
 
-function body(chest,team,hero,skin) {
+function body(chest,team,hero,skin,bronze) {
   const p=new Part(hero), cloth=banner[team], low=hem[team], edge=trim[team], n=hero?26:12;
   p.rings(hide,[[-.07,.163,.109],[.025,.163,.112],[.31,.221,.14],[.463,.22,.094],[.509,.088,.068]],n);
   p.rings(bronze,[[.048,.168,.127,0,0,.6],[.094,.164,.129],[.23,.185,.134,-.004],[.30,.218,.161,-.004],
@@ -277,7 +301,7 @@ function body(chest,team,hero,skin) {
   p.mesh(chest);
 }
 
-function legs(hips,s,skin,hero,team) {
+function legs(hips,s,skin,hero,team,bronze) {
   const hip=group(hips,s*.102,0,0), knee=group(hip,0,-.454,0);
   const p=new Part(hero), n=hero?16:8;
   p.rings(skin,[[-.496,.048,.056],[-.419,.067,.078],[-.259,.082,.102],[-.162,.094,.11,0,0,.75],[0,.089,.088,0,0,.4]],n);
@@ -301,7 +325,7 @@ function legs(hips,s,skin,hero,team) {
   return {s,hip,knee};
 }
 
-function bracer(parent,skin,detail,team,fp=false) {
+function bracer(parent,skin,detail,team,fp=false,bronze=metals[0]) {
   const p=new Part(detail), n=detail?20:8;
   p.rings(skin,[[-.317,.039,.037],[-.232,.043,.046],[-.148,.054,.061],[-.079,.064,.067],
       [-.026,.063,.061],[.02,.048,.052]],n);
@@ -366,7 +390,7 @@ function hand(parent,s,skin,detail,fp=false) {
   p.mesh(parent,!fp);
 }
 
-function arms(chest,s,skin,hero,team) {
+function arms(chest,s,skin,hero,team,bronze) {
   const upper=group(chest,s*.234,.39,0), lower=group(upper,0,-.318,0), palm=group(lower,0,-.353,0);
   const p=new Part(hero), n=hero?18:8;
   p.rings(skin,[[-.347,.049,.056],[-.284,.06,.062],[-.17,.072,.085],[-.082,.08,.089],[.041,.061,.072]],n);
@@ -384,7 +408,7 @@ function arms(chest,s,skin,hero,team) {
     p.tube(dark,[at(-.14,-.018,.106,.13),at(0,.025,.103,.122),at(.14,-.018,.106,.13)],.0025,5);
   }
   p.mesh(upper);
-  bracer(lower,skin,hero,team);
+  bracer(lower,skin,hero,team,false,bronze);
   hand(palm,s,skin,hero);
   return {s,upper,lower,palm};
 }
@@ -595,11 +619,29 @@ function attackPhase(weapon,attack) {
 
 // Close-ups reuse the full-detail base model across all jewel combinations.
 // Remote fighters share single-draw geometry, keyed by visible selections only.
-const bases=[], ornaments=[], remotes=[];
+const bases=[], ornaments=[], remotes=[], medals=[];
+const relicColors=[0x84ebff,0xff803e,0xe9b768,0xc079ff,0x90f8ff,0xdab9ff,0xffdf68,0x78ffe0];
+function medal(family,level) {
+  const p=new Part(true), y=[.065,.315,.398][family], r=[.08,.098,.124][family];
+  const indigo=shade(0x5442bc,2);
+  if(level) p.rings(indigo,[[y-.021,r],[y+.021,r]],20);
+  if(level>=2) for(let i=0;i<12;i++) {
+    const at=(j,h)=>[(r+.003)*sin((i+j)*TAU/12),y+h,(r+.003)*cos((i+j)*TAU/12)];
+    p.tube(gold,[at(0,.017),at(.5,-.013),at(1,.017)],.003);
+  }
+  if(level>=3) {
+    p.tube(gold,[[r, y,0],[r+.016,y-.016,0],[r+.022,y-.053,0]],.004);
+    p.oval(gold,[r+.022,y-.067,0],[.023,.032,.01]);
+    p.oval(gleam(0x56f5fc),[r+.022,y-.066,0],[.016,.024,.013]);
+  }
+  return p.geometry();
+}
 function inventory(palm,hero,fp=false) {
   const pivot=group(palm);
-  let current=-1, currentKit=-1, item, jewels;
-  return (weapon,attack,time,dead,kit) => {
+  pivot.userData.inventory=true;
+  let current=-1, currentKit=-1, item, jewels, award, spirit;
+  return (weapon,attack,time,dead,kit,mastery=0,relic=-1,hidden=false) => {
+    pivot.visible=!hidden;
     if(weapon!==current || kit!==currentKit) {
       const {rune,charm}=attachments(kit,weapon);
       const key=weapon*16+rune*4+charm;
@@ -627,40 +669,125 @@ function inventory(palm,hero,fp=false) {
       currentKit=kit;
     }
     item.visible=weapon%3!==0 || attack<.19;
+    if(hero) {
+      const level=min(5,max(0,Math.floor(mastery/5))), family=weapon%3;
+      if(award)award.visible=level>0;
+      if(level) {
+        const key=family*4+min(level,3), geo=medals[key]??=medal(family,level);
+        if(!award) {award=new T.Mesh(geo,alloy());item.add(award);}
+        award.geometry=geo;
+      }
+      if(spirit)spirit.visible=false;
+      if(level>=4||relicColors[relic]){
+        if(!spirit) {
+          spirit=group(item);
+          const geo=new T.OctahedronGeometry(.009),mat=new T.MeshBasicMaterial();
+          for(let i=0;i<9;i++) spirit.add(new T.Mesh(geo,mat));
+        }
+        spirit.visible=true;
+        spirit.rotation.y=1.8*time;
+        spirit.children[0].material.color.set(relicColors[relic]??(level===5?0xffda80:0x84e7ff));
+        spirit.children.forEach((m,i)=>{
+          m.visible=level===5||i<5;
+          const a=TAU*i/(level===5?9:5),r=family===2?.158:.117;
+          m.position.set(r*sin(a),[.119,.39,.54][family]+.023*sin(5*time+i*3),r*cos(a));
+          m.scale.set(.65,1.2+.7*sin(i+time*4),.65);
+        });
+      }
+    }
     pivot.rotation.x=weapon%3===1 ? -.25+.11*sin(3*time)-TAU*(1-attack) : -.12;
     pivot.rotation.z=.03*sin(2*time)+dead;
   };
 }
 
-export function createWarrior(team,index,hero=false) {
-  const skin=skins[index%skins.length];
+// Item buffers come from the global kit cache. All rig buffers belong to the model.
+export function retireModel(model) {
+  model.root.removeFromParent();
+  model.root.traverse(o=>{
+    if(o.isMesh){
+      for(let n=o.parent;n;n=n.parent) if(n.userData.inventory&&o.material===material)return;
+      o.geometry.dispose();
+      if(o.material!==material)o.material.dispose();
+    }
+  });
+}
+
+// Keep silhouettes readable in distant lanes without drawing the individual
+// engraved plates, scarf, fingers and pendants for every distant fighter.
+function distantWarrior(root,team,skin,metal) {
+  const p=new Part(false);
+  p.rings(metal,[[.87,.17,.14],[1.28,.253,.153],[1.44,.176,.106],[1.54,.084,.089]],7);
+  p.rings(banner[team],[[.58,.226,.172],[.95,.172,.154]],7);
+  p.oval(banner[team],[0,1.41,0],[.248,.098,.181]);
+  p.oval(dark,[0,1.604,-.026],[.116,.126,.13]);
+  p.rings(metal,[[1.609,.127,.15,-.023],[1.715,.119,.132],[1.794,.031,.015]],7);
+  p.oval(banner[team],[0,1.808,.049],[.048,.126,.213]);
+  p.tube(banner[team],[[-.131,1.37,-.15],[.11,1.008,-.144]],.041);
+  for(const s of [-1,1]) {
+    p.tube(skin,[[s*.211,1.316,.03],[s*.291,.991,.05],[s*.26,.91,-.24]],[.094,.074,.061],6);
+    p.oval(metal,[s*.245,1.316,0],[.115,.091,.128]);
+    p.tube(hide,[[s*.105,.755,0],[s*.147,.435,-.051],[s*.165,.064,.045]],[.106,.078,.053],5);
+    p.oval(hide,[s*.168,.059,-.034],[.068,.052,.129]);
+  }
+  const mesh=p.mesh(root,false);
+  mesh.visible=false;
+  return mesh;
+}
+
+export function createWarrior(team,index,hero=false,armor=0) {
+  index=index&3;
+  const skin=skins[[0,1,3,4][index]], metal=metals[armor&3];
   const root=group(), rig=group(root), hips=group(rig,0,.94,0), chest=group(hips), head=group(chest,0,.761,-.034);
-  body(chest,team,hero,skin);
-  crown(head,team,index,hero,skin);
-  const strides=[-1,1].map(s=>legs(hips,s,skin,hero,team));
-  const reach=[-1,1].map(s=>arms(chest,s,skin,hero,team));
+  body(chest,team,hero,skin,metal);
+  crown(head,team,index,hero,skin,metal);
+  const strides=[-1,1].map(s=>legs(hips,s,skin,hero,team,metal));
+  const reach=[-1,1].map(s=>arms(chest,s,skin,hero,team,metal));
+  const scarf=group(chest,.125,.446,.148), fabric=new Part(hero);
+  for(let k=0;k<4;k++){
+    const x=k*.026-.05;
+    fabric.patch(k===0?gold:banner[team],[[x,0,0],[x+.028,0,0],[x+.056,-.39,.159],[x+.018,-.436,.167]]);
+  }
+  fabric.mesh(scarf,false);
   const item=inventory(reach[1].palm,hero);
-  let phase=index*2.5, pace=0;
-  function update({time=0,speed=0,weapon=0,kit=0,attack=0,dead=0,pitch=0,aim=0},dt=.016) {
+  const distant=hero?null:distantWarrior(root,team,skin,metal);
+  let phase=index*2.5, pace=0, low=0, block=0;
+  function update({time=0,speed=0,weapon=0,kit=0,attack=0,dead=0,pitch=0,aim=0,
+    crouch,slide,climb,climbProgress=0,air,landing,guard,downed,reviving,win,mastery,relic,feet,far},dt=.016) {
     pace+=(speed-pace)*(1-Math.exp(-16*dt));
+    low+=((downed||slide?1.3:crouch||reviving?1:0)-low)*(1-Math.exp(-16*dt));
+    block+=(Number(guard>0)-block)*(1-Math.exp(-28*dt));
     phase+=dt*(5+7*pace);
+    if(distant){
+      distant.visible=!!(far&&!climb&&!downed&&!dead&&!guard&&!attack&&!win&&!reviving);
+      rig.visible=!distant.visible;
+      if(distant.visible) {
+        distant.scale.y=1-.29*low;
+        distant.position.y=.049*abs(sin(phase))*pace;
+        distant.rotation.z=.05*pace*sin(phase);
+        return;
+      }
+    }
     attack=attackPhase(weapon,attack);
-    const run=pace*(1-dead), stride=sin(phase)*run;
+    const lift=climb?sin(Math.PI*climbProgress):0,jump=air&&!climb?1:0;
+    const run=pace*(1-dead)*(air||slide?.15:1), stride=sin(phase)*run;
     const breath=sin(2.1*time+index*1.31), hit=sin(attack*Math.PI);
     const fall=dead*dead*(3-2*dead);
-    rig.rotation.x=fall*1.55;
+    rig.rotation.x=fall*1.55-(downed?.94:0);
     rig.position.y=.21*fall;
-    hips.position.y=.913-.046*run+.032*run*abs(cos(phase))+.006*breath;
+    hips.position.y=.913-.046*run+.032*run*abs(cos(phase))+.006*breath-.366*low-.13*lift-(landing?.06:0);
     hips.rotation.y=.155*stride;
-    chest.rotation.x=.027*pitch-.15*run-.11*hit+.014*breath;
+    chest.rotation.x=.027*pitch-.15*run-.11*hit+.014*breath-.24*low-.24*lift-.19*block-(reviving?.38:0);
     chest.rotation.y=-.32*stride+.41*hit-.1*aim;
     chest.position.y=.012*breath;
-    head.rotation.x=.58*pitch+.107*run+.015*breath;
+    head.rotation.x=.58*pitch+.107*run+.015*breath+.25*low+.19*lift;
     head.rotation.y=.16*stride-.24*hit+(hero?.15*sin(time*.7):0);
+    scarf.rotation.x=-.18*run-.32*abs(stride)-.18*sin(time*3.3);
+    scarf.rotation.z=.12*sin(time*4.7)+.16*stride;
     for(const {s,hip,knee} of strides) {
+      const step=feet?.[s===1?1:0]||0;
       hip.rotation.z=s*(.135+.045*run);
-      hip.rotation.x=.103+s*.084+s*.77*stride+.19*run;
-      knee.rotation.x=-.16-run*(.26+max(0,s*cos(phase))*.89);
+      hip.rotation.x=.103+s*.084+s*.77*stride+.19*run+.98*low+(.68+.34*s)*(lift+jump)+step;
+      knee.rotation.x=-.16-run*(.26+max(0,s*cos(phase))*.89)-low*(slide?.23:1.53)-.89*(lift+jump)-1.6*step;
     }
     for(const {s,upper,lower,palm} of reach) {
       const right=s===1;
@@ -671,28 +798,40 @@ export function createWarrior(team,index,hero=false) {
       lower.rotation.z=-s*(.06+.24*aim+.48*hit);
       palm.rotation.x=-lower.rotation.x-upper.rotation.x+(right?-.38*aim-1.11*hit:-.18);
       palm.rotation.z=s*(right?-.07:-.22);
+      if(climb||reviving||downed||win){
+        upper.rotation.x=win?2.75+.2*sin(time*7):climb?2.45-climbProgress*1.6+s*.21:reviving?.93:.7+s*.29*stride;
+        lower.rotation.x=.28+lift*.48;
+        upper.rotation.z=s*(win?.56:.18);
+        palm.rotation.x=-.32;
+      }else{
+        upper.rotation.x+=.82*block;
+        lower.rotation.x+=.48*block;
+        lower.rotation.z-=s*.6*block;
+      }
     }
-    item(weapon,attack,time,dead,kit);
+    item(weapon,attack,time,dead,kit,mastery,relic,climb||downed||reviving);
   }
   update({});
   return {root,update};
 }
 
-export function createHands() {
-  const root=group(), skin=skins[0];
+export function createHands(index=0,armor=0,team=0) {
+  const root=group(), skin=skins[[0,1,3,4][index&3]];
   const limbs=[-1,1].map(s=>{
     const palm=group(root), lower=group(root);
     hand(palm,s,skin,true,true);
-    bracer(lower,skin,true,0,true);
+    bracer(lower,skin,true,team,true,metals[armor&3]);
     return {s,palm,lower,wrist:new T.Vector3(),axis:new T.Vector3()};
   });
   const item=inventory(limbs[1].palm,true,true);
   const down=new T.Vector3(0,-1,0);
-  let phase=0, pace=0, last=-1, draw=0;
-  function update({time=0,speed=0,weapon=0,kit=0,attack=0,aim=0,aspect=1.78},dt=.016) {
+  let phase=0, pace=0, last=-1, draw=0, guardPose=0;
+  function update({time=0,speed=0,weapon=0,kit=0,attack=0,aim=0,aspect=1.78,
+    climb,climbProgress=0,guard=0,downed,reviving,mastery,relic,slide},dt=.016) {
     if(last!==weapon) { draw=last<0?0:1; last=weapon; }
     draw=max(0,draw-dt*5.7);
     pace+=(speed-pace)*(1-Math.exp(-13*dt));
+    guardPose+=(Number(guard>0)-guardPose)*(1-Math.exp(-32*dt));
     phase+=dt*(4+7*pace);
     const swing=sin(phase)*pace*(1-aim*.7), bounce=cos(phase*2)*pace;
     attack=attackPhase(weapon,attack);
@@ -718,14 +857,25 @@ export function createHands() {
       palm.rotation.set(right?(-.27-.16*aim-.68*hit+.28*sweep):-.27,
         right?(yaw+.25*hit):-.69,
         right?(-.16+.06*swing+.98*hit+.05*aim-.085*portrait):.31);
+      if(climb||downed||reviving) {
+        const a=climbProgress,reach=min(1,a*4),pull=max(0,(a-.38)/.62);
+        const h=climb?-.22+.29*reach-.39*pull:-.19+.032*sin(time*5+s);
+        palm.position.set(s*.187*narrow,h+.015*s,-.57+.14*pull+.034*swing);
+        palm.rotation.set(-.63-.31*reach,.05*s,-s*(1.32-.51*pull));
+      }else{
+        palm.position.x-=.082*guardPose*s*narrow;
+        palm.position.y+=.104*guardPose-(slide?.046:0);
+        palm.rotation.z+=s*1.03*guardPose;
+      }
       wrist.set(0,0,.077*handSize).applyQuaternion(palm.quaternion).add(palm.position);
       lower.position.set(s*.335*narrow,-.348-.18*draw,-.146);
       axis.copy(wrist).sub(lower.position);
       lower.scale.set(handSize,axis.length()/.303,handSize);
       lower.quaternion.setFromUnitVectors(down,axis.normalize());
     }
-    item(weapon,attack,time,0,kit);
+    item(weapon,attack,time,0,kit,mastery,relic,climb||downed||reviving);
   }
   update({});
   return {root,update};
 }
+export {Part,shade,gleam,group};

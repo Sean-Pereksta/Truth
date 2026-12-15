@@ -5,7 +5,11 @@ import {ArenaView} from './render.js';
 import {Soundscape} from './audio.js';
 import {Controls} from './input.js';
 import {Lobby,loadProfile,validGame} from './lobby.js';
-import {HUD} from './hud.js';
+import {Views} from './hud.js';
+import {gameSettings} from './setup.js';
+import {buildFor} from './career.js';
+import {Seats} from './pads.js';
+import {fallenSound} from './fallenaudio.js';
 import {Party} from './party.js';
 import {pack,Replica} from './sync.js';
 
@@ -14,7 +18,7 @@ const profile=loadProfile();
 const sound=new Soundscape();
 const lobby=new Lobby(profile,act);
 const controls=new Controls(profile,act);
-const hud=new HUD();
+const hud=new Views();
 const view=new ArenaView($('view'),profile);
 const step=1/60;
 let party=null,joining=null,round=null,previous=0,menuTime=0;
@@ -37,22 +41,36 @@ function home(){
   $('menu').hidden=false;
   lobby.show();
   view.lobby(profile.map);
-  sound.scene(profile.map,'menu');
+  sound.scene(profile.map,profile.mode==='zombies'?'haunted':'menu');
   menuTime=1;
 }
 
 function hostSettings(){
-  const {map,mode,difficulty}=profile;
-  const count=Math.max(profile.count,Math.ceil((party?.roster.length||1)/2)*2);
-  return {map,mode,difficulty,count,seed:crypto.getRandomValues(new Uint32Array(1))[0]};
+  return {...gameSettings(profile,party),seed:crypto.getRandomValues(new Uint32Array(1))[0]};
 }
 
-function start(settings){
-  const kits=[];
-  for(const member of party?.roster||[])kits[member.id]=member.kit;
+function makeSeats(){
+  const count=party?1:profile.locals;
+  const ids=Array.from({length:count},(_,i)=>party?.id??i);
+  return new Seats(ids,party?true:profile.keyboard,profile,controls,act);
+}
+
+function start(settings,seats=makeSeats()){
+  if(party)seats.bind();
+  const kits=[],builds=[];
+  seats.ids.forEach((id,i)=>{
+    const slot=i?profile.localSlots[i-1]:profile.selected;
+    kits[id]=profile.loadouts[slot].code;
+    builds[id]=buildFor(profile,slot);
+  });
+  for(const member of party?.roster||[]){
+    kits[member.id]=member.kit;
+    if(member.build)builds[member.id]=member.build;
+  }
   kits[party?.id||0]=activeCode(profile);
-  const match=new Match({...settings,kits,map:getMap(settings.map),name:profile.name});
+  const match=new Match({...settings,kits,builds,quality:profile.quality,map:getMap(settings.map,settings),name:profile.name});
   for(const member of party?.roster||[]) match.players[member.id].name=member.name;
+  if(!party)for(const id of seats.ids.slice(1))match.players[id].name='Player '+(id+1);
   const names=new Set();
   for(const p of match.players){
     const base=[...p.name].slice(0,14).join('');
@@ -62,17 +80,17 @@ function start(settings){
   }
   const me=match.players[party?.id||0];
   const replica=party && !party.isHost?new Replica(match):null;
-  round={match,me,replica,countdown:3,paused:false,done:false,elapsed:0,foot:0,previousY:0,
+  round={match,me,replica,seats,countdown:3,paused:false,done:false,elapsed:0,foot:0,previousY:0,
     lastCount:4,network:0,events:[],lastFrame:performance.now()};
   lobby.close();
   $('menu').hidden=true;
   $('hud').hidden=false;
-  controls.gun=match.mode==='gun';
-  controls.weapon=startSlot(me.kit);
-  controls.look.yaw=me.yaw; controls.look.pitch=0;
+  controls.gun=['gun','race'].includes(match.mode)||match.restriction>=0;
+  controls.padOnly=!seats.keyboard;
+  for(const id of seats.ids)seats.reset(match.players[id],match.players[id].weapon%3);
   controls.enable(true);
   view.start(match,me);
-  hud.reset(match,me);
+  hud.reset(match,seats.ids,profile.layout,seats.keyboard);
   sound.scene(settings.map,'match');
   previous=performance.now();
 }
@@ -83,7 +101,7 @@ function receive(e){
   } else if(e.type==='roster'){
     if(!party) return;
     if(!round) {
-      if(party.isHost) profile.count=Math.max(profile.count,2*Math.ceil(party.roster.length/2));
+      if(party.isHost&&profile.mode!=='zombies')profile.count=Math.max(profile.count,party.roster.length);
       lobby.refresh(party);
     } else if(party.isHost) {
       for(const p of round.match.players) {
@@ -94,7 +112,7 @@ function receive(e){
       }
     }
   } else if(e.type==='start'){
-    if(!validGame(e.settings)||!party || party.roster.some(p=>p.id>=e.settings.count)) {
+    if(!validGame(e.settings)||!party || e.settings.humans!==party.roster.length || party.roster.some(p=>p.id>=e.settings.count)) {
       leave(); home(); lobby.toast('Invalid match. Please join another room.');
       return;
     }
@@ -121,7 +139,7 @@ async function connect(kind,code){
   if(party || joining)return;
   const link=joining=new Party(receive);
   try {
-    link.setKit(activeCode(profile));
+    link.setKit(activeCode(profile),buildFor(profile));
     await link[kind](profile.name,code);
     if(joining!==link)return;
     joining=null;party=link;
@@ -143,16 +161,24 @@ function act(kind,argument){
       else if(party) leave();
       home();
       break;
-    case 'map':view.lobby(profile.map);sound.scene(profile.map,'menu');menuTime=1;break;
+    case 'map':if(round)break;view.lobby(profile.map);sound.scene(profile.map,profile.mode==='zombies'?'haunted':'menu');menuTime=1;break;
     case 'start':{
       if(party && !party.isHost)return;
+      if(!lobby.canStart())return;
+      const seats=makeSeats(),issue=seats.bind();
+      if(issue){lobby.toast(issue);return;}
       const s=hostSettings();
       party?.start(s);
-      start(s);
+      start(s,seats);
       for(const m of party?.roster||[])round.match.players[m.id].human=true;
       break;
     }
+    case 'lost':
+      act('pause');
+      lobby.toast('Player '+argument+' disconnected. Reconnect the controller, then resume.');
+      break;
     case 'pause':case 'scores':
+      lobby.padKey='start';
       if(!round || round.done)return;
       round.paused=true;
       controls.enable(false);
@@ -161,6 +187,10 @@ function act(kind,argument){
       break;
     case 'resume':
       if(!round || round.done)return;
+      {
+        const issue=round.seats.bind();
+        if(issue){lobby.toast(issue);return;}
+      }
       lobby.close();
       controls.enable(true);
       sound.scene(round.match.map.id,'match');
@@ -168,8 +198,8 @@ function act(kind,argument){
       previous=performance.now();
       break;
     case 'kit':
-      party?.setKit(activeCode(profile));
-      if(round && !round.done && round.countdown>0)controls.weapon=startSlot(activeCode(profile));
+      party?.setKit(activeCode(profile),buildFor(profile));
+      if(round&&!round.done&&round.countdown>0)round.seats.seats[0].weapon=controls.weapon=startSlot(activeCode(profile));
       break;
     case 'switch':sound.play('switch');break;
     case 'volume':sound.setVolume(profile.volume);break;
@@ -179,21 +209,25 @@ function act(kind,argument){
 function handleEvents(r) {
   const {match,me}=r;
   for(const e of match.events) {
-    hud.event(e,match,me);
+    hud.event(e,match);
+    fallenSound(sound,e,match,me);
     view.effect(e,me);
-    const self=e.by===me.id;
-    const dx=e.x-me.x,dz=e.z-me.z,distance=Math.hypot(dx,dz);
-    const pan=(dx*Math.cos(me.yaw)-dz*Math.sin(me.yaw))/Math.max(1,distance);
+    const self=r.seats.ids.includes(e.by);
+    const ear=r.seats.ids.reduce((near,id)=>{
+      const p=match.players[id];
+      return Math.hypot(e.x-p.x,e.z-p.z)<Math.hypot(e.x-near.x,e.z-near.z)?p:near;
+    },me);
+    const dx=e.x-ear.x,dz=e.z-ear.z,distance=Math.hypot(dx,dz);
+    const pan=(dx*Math.cos(ear.yaw)-dz*Math.sin(ear.yaw))/Math.max(1,distance);
     if(e.type==='spawn' && self) {
-      controls.look.yaw=me.yaw;controls.look.pitch=me.pitch;
-      if(match.time>0) controls.weapon=startSlot(me.kit);
-      controls.focus=false;
+      const player=match.actor(e.by);
+      r.seats.reset(player,player.weapon%3);
       if(match.time>0)sound.play('spawn');
     }
     if(e.type==='shot'||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});
     if(e.type==='hit' || e.type==='kill'){
       if(self)sound.play(e.type,{headshot:e.headshot});
-      if(e.target===me.id)sound.play(e.type==='hit'?'hurt':'death',{pan});
+      if(r.seats.ids.includes(e.target))sound.play(e.type==='hit'?'hurt':'death',{pan});
     }
   }
   if(party?.isHost) r.events.push(...match.events);
@@ -203,13 +237,20 @@ function handleEvents(r) {
 function advance(r,dt){
   const {match,me,replica}=r;
   r.network-=dt;
+  const send=r.network<=0;
+  const inputs=r.paused?{[me.id]:{yaw:me.yaw,pitch:me.pitch}}:
+    r.seats.read(dt,replica?send:r.elapsed+dt>=step);
+  if(!inputs)return;
+  if(!r.paused){
+    inputs[me.id].kit=activeCode(profile);
+    inputs[me.id].build=buildFor(profile);
+  }
   if(replica){
     replica.advance(dt);
     if(performance.now()-r.lastFrame>20000) {
       leave();home();lobby.toast('The host stopped responding.');return;
     }
-    const send=r.network<=0;
-    const input=controls.read(dt,send);
+    const input=inputs[me.id];
     if(send && replica.seq) {
       party.sendInput(input);
       r.network=1/30;
@@ -218,8 +259,7 @@ function advance(r,dt){
     if(r.countdown>0) r.countdown=Math.max(0,r.countdown-dt);
     else {
       r.elapsed+=dt;
-      const input=controls.read(dt,r.elapsed>=step);
-      const inputs={...party?.inputs,0:input};
+      if(party)Object.assign(inputs,party.inputs);
       while(r.elapsed>=step && !match.over){
         match.step(step,inputs);
         r.elapsed-=step;
@@ -236,12 +276,12 @@ function advance(r,dt){
     r.lastCount=count;
     sound.play(count?'count':'start');
   }
-  if(me.y>0 && !r.previousY)sound.play('jump');
-  r.previousY=me.y;
+  if(me.vy>2 && r.previousY<=0)sound.play('jump');
+  r.previousY=me.vy;
   r.foot+=me.speed*dt;
-  if(r.foot>1.95 && !me.y && me.hp){sound.play('step');r.foot=0;}
-  hud.update(match,me,controls.look,r.countdown,dt);
-  view.play(match,me,controls.look,dt);
+  if(r.foot>1.95 && me.grounded && me.hp){sound.play('step');r.foot=0;}
+  hud.update(match,r.seats.looks,r.countdown,dt);
+  view.play(match,r.seats.ids,r.seats.looks,dt,profile.layout);
   if(match.over) {
     r.done=true;controls.enable(false);
     $('hud').hidden=true;
@@ -254,10 +294,11 @@ function advance(r,dt){
 function frame(now) {
   const dt=Math.max(0,Math.min((now-previous)/1000,.14));
   previous=now;
+  if(!round||round.done||round.paused)lobby.pollPads(now);
   if(!round){
     if(!lobby.dialog || view.repaint) menuTime+=dt;
     if(menuTime>=1/30-.001) {
-      view.showHero(Math.min(.14,menuTime),lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory');
+      view.showHero(Math.min(.14,menuTime),lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory',party?.roster);
       menuTime=0;
     }
   } else if(!round.done && (!round.paused||party))advance(round,dt);
@@ -266,7 +307,7 @@ function frame(now) {
 
 addEventListener('resize',()=>{
   view.resize();
-  if(round?.paused || round?.done)view.play(round.match,round.me,controls.look,0);
+  if(round?.paused || round?.done)view.play(round.match,round.seats.ids,round.seats.looks,0,profile.layout);
 });
 addEventListener('pointerdown',e=>{
   sound.unlock();
@@ -284,7 +325,7 @@ $('view').addEventListener('webglcontextlost',e=>{
 });
 $('view').addEventListener('webglcontextrestored',()=>location.reload());
 home();
-view.showHero(0,lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory');
+view.showHero(0,lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory',party?.roster);
 $('loading').hidden=true;
 if(new URLSearchParams(location.search).has('online'))lobby.friends();
 requestAnimationFrame(frame);

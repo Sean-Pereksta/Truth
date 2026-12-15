@@ -233,3 +233,22 @@ test('guest inputs drive only that fighter and a bot takes back a vacated seat',
   for (let i = 0; i < 60; i++) game.step(1/60, host.inputs);
   assert.notEqual(visitor.yaw, 2.2);
 });
+
+test('co-op rematch reassigns a disconnected seat before starting, keeping validated builds',async t=>{
+  const make=room(t),host=make(),a=make(),b=make();
+  const code=await host.host('Host');
+  b.setKit(presetCode(1),{perk:'goat',ability:'ward',armor:2,warrior:33,damage:300});
+  await a.join('A',code);await b.join('B',code);
+  assert.equal(host.roster[2].build.perk,'goat');
+  assert.equal(host.roster[2].build.warrior,0);
+  assert.ok(!('damage' in host.roster[2].build));
+  host.start({mode:'zombies',count:3});await delay(0);
+  a.close();await delay(0);
+  host.start({mode:'zombies',count:2});await delay(0);
+  assert.equal(b.id,1);assert.equal(b.roster[1].build.ability,'ward');
+  b.sendInput({guard:true,use:true,crouch:true,ability:true,build:{perk:'fake',speed:99}});
+  await delay(0);
+  assert.ok(host.inputs[1].guard&&host.inputs[1].use&&host.inputs[1].crouch&&host.inputs[1].ability);
+  assert.equal(host.inputs[1].build.perk,'');
+  assert.ok(!('speed' in host.inputs[1].build));
+});

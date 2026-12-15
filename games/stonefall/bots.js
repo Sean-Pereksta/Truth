@@ -1,0 +1,463 @@
+import {eye} from './movement.js';
+// Perception, decisions and navigation. Bots return the same controls as a
+// human. They never set their coordinates, health, equipment or damage.
+export const SKILL = {
+  recruit:   {reaction:.900, turn:2.5, error:.196, lead:.16, delay:.95, fov:92,  memory:1.4, think:.24, pace:.68},
+  easy:      {reaction:.700, turn:3.2, error:.140, lead:.35, delay:.73, fov:102, memory:2.1, think:.20, pace:.76},
+  normal:    {reaction:.500, turn:4.5, error:.083, lead:.62, delay:.43, fov:112, memory:2.8, think:.16, pace:.88},
+  hard:      {reaction:.375, turn:5.6, error:.060, lead:.74, delay:.28, fov:118, memory:3.5, think:.14, pace:.95},
+  veteran:   {reaction:.260, turn:6.8, error:.043, lead:.85, delay:.18, fov:122, memory:4.1, think:.12, pace:1},
+  legendary: {reaction:.190, turn:7.7, error:.028, lead:.94, delay:.09, fov:128, memory:4.8, think:.10, pace:1}
+};
+export const PERSONALITIES=['aggressive','hunter','defender','flanker','acrobat','protector','objective','survivor'];
+const ranks=Object.keys(SKILL);
+export function botConfig(preset,difficulty,index,team) {
+  const i=Math.max(0,index|0), rank=ranks.indexOf(difficulty);
+  let level=rank<0 ? 2 : rank, personality=PERSONALITIES[i%8];
+  if(preset==='practice') level=i%2;
+  if(preset==='mixed') level=[2,1,3,2,4,0,5][i%7];
+  if(preset==='elite' && team===1) level=i%3 ? 4 : 5;
+  if(preset==='legend') level=i===0 ? 5 : Math.min(level,4);
+  if(preset==='random') {
+    level=Math.floor(Math.random()*6);
+    personality=PERSONALITIES[Math.floor(Math.random()*8)];
+  }
+  return {difficulty:ranks[level],personality,team};
+}
+
+const clamp=(a,lo,hi)=>Math.max(lo,Math.min(hi,a));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const distance=(a,b)=>Math.hypot(a.x-b.x,(a.y||0)-(b.y||0),a.z-b.z);
+const angle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const point=p=>({x:p.x,y:p.y||0,z:p.z});
+const R=.38, STEP=.35, CELL=.58, EPS=1e-5;
+const directions=[[0,-1],[0,1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
+const contains=(b,x,z,r)=>x>b.x0-r && x<b.x1+r && z>b.z0-r && z<b.z1+r;
+const room=(blocks,y,height)=>!blocks.some(b=>b.h>y+EPS && (b.base||0)<y+height-EPS);
+
+// A layered, lazily sampled grid. A cell can have ground, a balcony and a
+// roof. Combat line of sight is separate from the body-clearance test.
+export class Routes {
+  constructor(blocks,map={}) {
+    this.blocks=blocks;
+    this.half=Math.floor(((map.size||48)/2-R)/CELL);
+    this.width=this.half*2+1;
+    this.doors=blocks.filter(b=>b.station!=null || b.disabled!=null || b.destructible);
+    this.reset();
+  }
+  reset() {
+    this.state=this.doors.map(b=>!!b.disabled);
+    this.cells=new Array(this.width*this.width);
+    this.trees=new Map();
+    this.run=0;
+  }
+  // Swept footprint along one level. Fast path for the majority of routes.
+  clear(a,b,height=1.9) {
+    const y=a.y||0, dx=b.x-a.x,dz=b.z-a.z, r=R-EPS;
+    if(Math.abs((b.y||0)-y)>EPS) return false;
+    for(const wall of this.blocks) {
+      if(wall.disabled || wall.h<=y+EPS || (wall.base||0)>=y+height-EPS) continue;
+      const l=wall.x0-r,h=wall.x1+r,n=wall.z0-r,s=wall.z1+r;
+      if((a.x<=l && b.x<=l)||(a.x>=h && b.x>=h)||(a.z<=n && b.z<=n)||(a.z>=s && b.z>=s)) continue;
+      if(!dx || !dz) return false;
+      const t0=(l-a.x)/dx,t1=(h-a.x)/dx,u0=(n-a.z)/dz,u1=(s-a.z)/dz;
+      if(Math.max(Math.min(t0,t1),Math.min(u0,u1),0)<=Math.min(Math.max(t0,t1),Math.max(u0,u1),1)) return false;
+    }
+    if(y>EPS) {
+      const steps=Math.ceil(Math.hypot(dx,dz)/.18);
+      for(let i=1;i<steps;i++) {
+        const x=a.x+dx*i/steps,z=a.z+dz*i/steps;
+        if(!this.blocks.some(w=>!w.disabled && Math.abs(w.h-y)<EPS && contains(w,x,z,R-.15))) return false;
+      }
+    }
+    return true;
+  }
+  cell(i,j) {
+    const half=this.half;
+    if(Math.abs(i)>half || Math.abs(j)>half) return null;
+    const id=(i+half)+(j+half)*this.width;
+    if(this.cells[id]) return this.cells[id];
+    const x=i*CELL,z=j*CELL;
+    const blocks=this.blocks.filter(b=>!b.disabled && contains(b,x,z,R+.015));
+    const nodes=[];
+    const add=(y,wall)=>{
+      if(!room(blocks,y,.7) || nodes.some(n=>n.y===y)) return;
+      nodes.push({x,z,i,j,y,wall,blocks,stand:room(blocks,y,1.9),links:{}});
+    };
+    add(0,null);
+    for(const b of blocks) add(b.h,b);
+    return this.cells[id]={blocks,nodes};
+  }
+  nearest(p,crawl) {
+    const i=clamp(Math.round(p.x/CELL),-this.half,this.half),j=clamp(Math.round(p.z/CELL),-this.half,this.half);
+    let best=null,cost=Infinity;
+    for(let r=0;r<=3;r++) {
+      for(let u=-r;u<=r;u++) for(let v=-r;v<=r;v++) {
+        if(Math.max(Math.abs(u),Math.abs(v))!==r) continue;
+        const cell=this.cell(i+u,j+v);
+        if(!cell) continue;
+        for(const n of cell.nodes) {
+          if(!crawl && !n.stand) continue;
+          const d=dist(p,n)+Math.abs(n.y-(p.y||0))*1.7;
+          if(d<cost){cost=d;best=n;}
+        }
+      }
+      if(cost<(r+.5)*CELL) break;
+    }
+    return best;
+  }
+  links(a,profile) {
+    if(a.links[profile]) return a.links[profile];
+    const height=profile==='crawl'?.7:1.9;
+    const edges=a.links[profile]=[];
+    for(const [di,dj] of directions) {
+      const cell=this.cell(a.i+di,a.j+dj);
+      if(!cell) continue;
+      let floor=false;
+      for(const b of cell.nodes) {
+        if(height>1 && !b.stand) continue;
+        const rise=b.y-a.y, top=Math.max(a.y,b.y), wall=b.wall;
+        if(!room(a.blocks,top,height) || !room(b.blocks,top,height)) continue;
+        if(di && dj && (!room(this.cell(a.i+di,a.j).blocks,top,height) ||
+                        !room(this.cell(a.i,a.j+dj).blocks,top,height))) continue;
+        if(rise>STEP+EPS) {
+          if(wall?.noClimb || profile==='shamble'||profile==='crawl'||(di && dj)) continue;
+          if(!room(a.blocks,a.y,height+rise)) continue;
+          const ladder=wall?.ladder, face=di===1?'west':di===-1?'east':dj===1?'north':'south';
+          const limit=profile==='climb'?10:ladder===true||ladder===face?12:wall?.handhold?2.1:1.5;
+          if(rise>limit+EPS || a.blocks.includes(wall)) continue;
+        }
+        if(Math.abs(rise)<=STEP+EPS) floor=true;
+        const gap=a.wall && b.wall && a.wall!==b.wall && Math.abs(rise)<=STEP+EPS &&
+          ![.25,.5,.75].every(t=>[a.wall,b.wall].some(w=>contains(w,a.x+di*CELL*t,a.z+dj*CELL*t,R-.03)));
+        if(gap && profile!=='walk') continue;
+        edges.push({to:b,cost:(di&&dj?1.414:1)+(rise>STEP+EPS?3+rise:rise<-.36||gap?1:0),gap:!!gap});
+      }
+      // A narrow break in an elevated walkway can be jumped in one run.
+      if(profile!=='walk' || a.y<.75 || floor || di&&dj) continue;
+      for(let k=1;k<=4;k++) {
+        const over=this.cell(a.i+di*k,a.j+dj*k);
+        if(!over || !room(over.blocks,a.y,2.82)) break;
+        const land=over.nodes.find(n=>n.stand && Math.abs(n.y-a.y)<.15);
+        if(land) { if(k>1) edges.push({to:land,cost:k+.9,gap:true}); break; }
+      }
+    }
+    return edges;
+  }
+  search(start,goal,profile) {
+    // Share suffixes of successful paths toward the same cell across a
+    // horde. Gate changes discard both the grid and the route cache.
+    let set=this.trees.get(goal);
+    if(!set) {
+      if(this.trees.size>=32) this.trees.delete(this.trees.keys().next().value);
+      this.trees.set(goal,set={});
+    }
+    const tree=set[profile]??=new Map();
+    if(tree.has(start)) return tree;
+    const heap=[],run=++this.run;
+    const offer=(n,cost,prev,edge)=>{
+      if(n.run===run && cost>=n.cost) return;
+      n.run=run;n.cost=cost;n.prev=prev;n.edge=edge;
+      const dx=Math.abs(goal.i-n.i), dz=Math.abs(goal.j-n.j);
+      const estimate=Math.max(dx,dz)+.414*Math.min(dx,dz)+Math.abs(goal.y-n.y);
+      const entry={n,score:cost+estimate*1.1};
+      let k=heap.length;
+      while(k) {
+        const p=(k-1)>>1;
+        if(heap[p].score<=entry.score) break;
+        heap[k]=heap[p];k=p;
+      }
+      heap[k]=entry;
+    };
+    offer(start,0,null,null);
+    let best=start,closest=Infinity,stale=0;
+    const groundOnly=profile==='crawl'||profile==='shamble';
+    while(heap.length) {
+      const {n}=heap[0],tail=heap.pop();
+      if(heap.length) {
+        let i=0;
+        for(let child=1;child<heap.length;child=i*2+1) {
+          if(child+1<heap.length && heap[child+1].score<heap[child].score) child++;
+          if(tail.score<=heap[child].score) break;
+          heap[i]=heap[child];i=child;
+        }
+        heap[i]=tail;
+      }
+      if(n.closed===run) continue;
+      n.closed=run;
+      if(n===goal || tree.has(n)){best=n;break;}
+      const d=distance(n,goal);
+      if(d<closest){closest=d;best=n;stale=0;}
+      // A roof that only climbers can reach should not force every horde
+      // member to flood-fill the full map before converging on its base.
+      if(groundOnly && goal.y>n.y+STEP && closest<10 && ++stale>220) break;
+      for(const edge of this.links(n,profile)) {
+        if(edge.to.closed!==run) offer(edge.to,n.cost+edge.cost,n,edge);
+      }
+    }
+    // If the roof is unreachable, visit its nearest approach. Remember
+    // that endpoint too, so a group cannot repeatedly search the whole map.
+    if(best!==goal && !tree.has(best)) tree.set(best,null);
+    while(best.prev) {
+      tree.set(best.prev,best.edge);
+      best=best.prev;
+    }
+    return tree;
+  }
+  next(start,goal,profile) {
+    if(this.doors.some((b,i)=>!!b.disabled!==this.state[i])) this.reset();
+    profile??=start.kind==='climber'?'climb':start.kind==='crawler'?'crawl':start.isZombie?'shamble':'walk';
+    const crawl=profile==='crawl',height=crawl?.7:1.9;
+    if(this.clear(start,goal,height)) return goal;
+    const a=this.nearest(start,crawl),b=this.nearest(goal,crawl);
+    if(!a || !b || a===b) return goal;
+    const tree=this.search(a,b,profile);
+    let n=a, next=a;
+    for(let k=0;k<7;k++) {
+      const link=tree.get(n);
+      if(!link) break;
+      const dest=link.to;
+      if(dest.y-n.y>STEP+EPS || link.gap) {
+        if(k>0 && dist(start,n)>.56) break;
+        const dx=dest.i-n.i,dz=dest.j-n.j;
+        if(!link.gap && dest.wall.base && contains(dest.wall,start.x,start.z,R+.02)) {
+          return {x:n.x-.25*dx,y:n.y,z:n.z-.25*dz};
+        }
+        return {...point(dest),x:dest.x+Math.sign(dx)*.45,z:dest.z+Math.sign(dz)*.45,
+          jump:true,ladder:!!dest.wall?.ladder,gap:!!link.gap};
+      }
+      if(k && !this.clear(start,dest,height)) break;
+      next=n=dest;
+    }
+    return point(next);
+  }
+}
+
+function inSight(m,p,q,skill) {
+  if(!q.hp || q.hidden) return false;
+  const x=q.x-p.x,z=q.z-p.z;
+  const d=Math.hypot(x,z);
+  if(d>45 || -Math.sin(p.yaw)*x-Math.cos(p.yaw)*z<Math.cos(skill.fov*Math.PI/360)*d) return false;
+  if(Math.abs(Math.atan2(q.y-p.y,d)-p.pitch)>1.18) return false;
+  return m.visible(p,q);
+}
+
+function observe(m,p,b,skill) {
+  let best=Infinity,contact=null,loudest=Infinity,sound=null,report=null;
+  for(const q of m.actors()) {
+    if(q===p || !q.hp || q.hidden) continue;
+    if(!m.isEnemy(p,q)) {
+      const call=q.brain?.memory;
+      if(skill.reaction<=.26 && call?.seen && m.time-call.at<.8 && dist(p,q)<15) report=call;
+      continue;
+    }
+    const d=dist(p,q);
+    if(q.noise>0 && d<loudest && d<(q.noise>.4?18:q.sprint?10:5)*(q.crouch||q.perk==='feather' ? .42 : 1)) {
+      loudest=d;
+      sound=q;
+    }
+    const score=d+(q.shield>0?7:0)-(q.id===b.target?2:0)-
+      (q.id===p.attacker && m.time-p.lastHit<2 ? 3 : 0)-
+      (m.mode==='hill' && dist(q,m.map.zone)<3.8 ? 5 : 0);
+    if(score<best && inSight(m,p,q,skill)) {best=score;contact=q;}
+  }
+  if(contact) {
+    if(contact.id!==b.target || !b.seen) {
+      b.wait=skill.reaction;
+      varyAim(m,b,skill);
+    }
+    b.memory={...point(contact),at:m.time,seen:true};
+    b.target=contact.id;
+    b.seen=true;
+    b.search=null;
+    return contact;
+  }
+  b.seen=false;
+  b.target=-1;
+  if(b.memory && m.time-b.memory.at>skill.memory+(p.personality==='hunter'?2:0)) b.memory=null;
+  // A report conveys only a past sighting. No target lock, no reporting
+  // secondhand information and no preserving it by resetting the timestamp.
+  if(report && (!b.memory || report.at>b.memory.at)) b.memory={...report,seen:false};
+  if(sound && (!b.memory || m.time-b.memory.at>.85)) {
+    const jitter=v=>Math.round(v/3)*3+(m.random()-.5)*2;
+    b.memory={x:jitter(sound.x),z:jitter(sound.z),y:b.memory?.y||0,at:m.time,seen:false};
+  }
+  return null;
+}
+
+function varyAim(m,b,skill) {
+  b.errorX=(2*m.random()-1)*skill.error;
+  b.errorY=(2*m.random()-1)*skill.error*.75;
+}
+const closest=(p,list)=>list.reduce((a,b)=>!a || distance(p,b)<distance(p,a)?b:a,null);
+function decide(m,p,skill) {
+  const b=p.brain,style=p.personality;
+  const race=m.mode==='race',zombie=m.mode==='zombies';
+  const q=race?null:observe(m,p,b,skill);
+  const d=q?dist(p,q):Infinity;
+  b.think=skill.think*(.85+.3*m.random());
+  if(b.shift<=0) {
+    b.shift=.65+m.random()*1.1;
+    b.strafe=-(b.strafe||1);
+  }
+  const objective=m.goal(p), zone=m.map.zone;
+  const buddy=m.players.find(a=>a.hp && p!==a && !m.isEnemy(p,a));
+  const critical=style==='survivor' && p.hp<45;
+  const press=style==='objective' || style==='defender' || m.mode==='relic' || m.mode==='siege';
+  let goal=null;
+  b.rescue=null;
+  b.hold=false;
+  if(zombie && d>3.5) {
+    const ally=closest(p,m.players.filter(a=>a!==p && a.downed>0));
+    if(ally) {
+      b.rescue=ally.id;
+      goal=ally;
+      b.hold=distance(p,ally)<2.12 && m.visible(p,ally);
+      if(b.hold) b.recover=0;
+    }
+  }
+  if(!goal && critical && q) {
+    const cover=m.map.spawns.filter(s=>dist(s,q)>d+5 && !m.visible({...s,y:0},q));
+    goal=closest(p,cover);
+  }
+  // Commit to a reachable side lane or high position long enough to
+  // complete the approach, even if a distant enemy appears on the way.
+  if(!goal && !press && !race && !zombie && d>5 && (style==='acrobat'||style==='flanker'||skill.reaction<=.375)) {
+    if(b.detourAt==null || m.time>=b.detourAt) {
+      b.detourAt=m.time+7+m.random()*4;
+      b.detour=null;
+      const high=style==='acrobat'||(style!=='flanker'&&m.random()<.38);
+      const lanes=high?m.map.checkpoints:style==='flanker'?m.map.points:null;
+      if(lanes) {
+        const candidates=lanes.filter(t=>distance(p,t)>3 && distance(p,t)<20 && (high || t!==zone));
+        b.detour=closest(p,candidates);
+        b.commit=m.time+4.5;
+      }
+    }
+    if(b.detour && distance(p,b.detour)<1.3) b.detour=null;
+    if(b.detour && m.time<b.commit) goal=b.detour;
+  }
+  if(!goal && objective && (press || d>3.4 || race)) {
+    goal=objective;
+    b.hold=!race && m.mode!=='relic' && distance(p,goal)<1.5;
+  }
+  if(!goal && buddy && (style==='protector' || zombie) && dist(p,buddy)>7 && d>5) goal=buddy;
+  if(!goal && !q && b.memory) {
+    goal=b.memory;
+    if(distance(p,goal)<1.2) {
+      if(!b.search || b.search.at<b.memory.at) {
+        const high=skill.reaction<=.26 && closest(p,m.map.checkpoints||[]);
+        const yaw=p.yaw+b.strafe*(.45+m.random());
+        b.search={...((high && dist(p,high)<8)?point(high):
+          {x:p.x-4*Math.sin(yaw),y:p.y,z:p.z-4*Math.cos(yaw)}),at:m.time};
+      }
+      goal=b.search;
+    }
+  }
+  if(!goal && q) goal=b.memory;
+  if(!goal && buddy && zombie) {
+    goal=buddy;
+    b.hold=distance(p,goal)<3;
+  }
+  if(!goal) {
+    // Duty stations, alternate lanes and patrols use public map geometry.
+    if(!b.patrol || m.time>b.until || distance(p,b.patrol)<1.8) {
+      const high=m.map.checkpoints||[], sides=m.map.points||[];
+      const choose=list=>list[Math.floor(list.length*m.random())];
+      const flank=style==='flanker' || (skill.reaction<=.375 && m.random()<.22);
+      const climb=style==='acrobat'||(skill.reaction<=.375 && m.random()<.18);
+      b.patrol=climb&&high.length?choose(high):flank&&sides.length?choose(sides):
+        style==='defender'?zone:(!b.patrol||m.random()<.52)?zone:choose(m.map.spawns);
+      b.until=m.time+5+m.random()*3;
+    }
+    goal=b.patrol;
+    b.hold=style==='defender' && distance(p,goal)<1.5;
+  }
+  const waypoint=m.routes.next(p,goal);
+  b.route=waypoint!==goal || goal!==b.memory;
+  b.way={...point(waypoint),jump:waypoint.jump,gap:waypoint.gap};
+  if(race || waypoint.jump || p.y>0) b.think=Math.min(b.think,.09);
+  b.slot=undefined;
+  if(q && m.mode!=='gun' && p.cooldown<=.18) {
+    b.slot=d<2.55 && Math.abs(p.y-q.y)<1.6 ? 2 : d>13 || p.role%3===1 ? 1 : 0;
+  }
+  if(b.anchor && distance(p,b.anchor)<.22 && !b.hold && !p.climb &&
+      (!b.way.jump || p.stamina>=21) && (b.route || !q)) {
+    b.stalled+=b.think;
+    if(b.stalled>.82) {
+      // Reverse out, change the corner of approach and request a fresh path.
+      b.recover=.42;
+      b.stalled=0;
+      b.patrol=null;
+      b.escape=(m.random()<.5?-1:1);
+    }
+  } else { b.stalled=0; b.anchor=point(p); }
+}
+
+export function bot(p,dt) {
+  const m=this, b=p.brain;
+  const skill=SKILL[p.difficulty]||SKILL[m.difficulty]||SKILL.normal;
+  b.think-=dt;
+  b.wait-=dt;
+  b.shift-=dt;
+  if(p.climb) { b.think=0; return {forward:1}; }
+  if(b.think<=0) decide(m,p,skill);
+  if(!b.way) return {};
+  if(b.recover>0) {
+    b.recover-=dt;
+    return {right:b.escape,forward:-.55};
+  }
+  const rescue=b.rescue!=null && m.actor(b.rescue);
+  if(rescue?.downed>0 && distance(p,rescue)<2.12 && m.visible(p,rescue)) {
+    const yaw=Math.atan2(p.x-rescue.x,p.z-rescue.z);
+    return {use:true,yaw:p.yaw+clamp(angle(yaw-p.yaw),-skill.turn*dt,skill.turn*dt),pitch:-.42};
+  }
+  const target=b.seen && m.actor(b.target);
+  // Never steer or aim at a hidden actor between two decisions.
+  if(target && !inSight(m,p,target,skill)) {b.seen=false; b.think=0;}
+  const dx=b.way.x-p.x,dz=b.way.z-p.z,len=Math.max(.05,Math.hypot(dx,dz));
+  let mx=dx/len,mz=dz/len,yaw=Math.atan2(-dx,-dz),pitch=0;
+  let sprint=p.stamina>31,fire=false,guard=false,ability=false,crouch=false;
+  if(target && b.seen && !b.way.jump) {
+    const w=m.stats(p),d=dist(p,target);
+    const t=w.speed ? d/w.speed : 0;
+    const lead=t*skill.lead;
+    const tx=target.x+(target.vx||0)*lead-p.x, tz=target.z+(target.vz||0)*lead-p.z;
+    yaw=Math.atan2(-tx,-tz)+b.errorX;
+    pitch=Math.atan2(target.y+eye(target)*.82-p.y-eye(p)+5*t*t,Math.hypot(tx,tz))+b.errorY;
+    const close=!w.speed;
+    const linedUp=Math.abs(angle(yaw-p.yaw))<(close?.56:.115) && Math.abs(pitch-p.pitch)<.17;
+    guard=skill.reaction<=.375 && d<2.7 && p.stamina>30 && !target.cooldown && b.wait>.15 && !p.guard;
+    fire=linedUp && !p.cooldown && !guard && b.wait<=0 && !target.shield && d<(close?w.range-.06:Math.min(36,w.range));
+    if(fire) {
+      b.wait=w.cooldown+skill.delay*(.6+m.random());
+      varyAim(m,b,skill);
+    }
+    ability=skill.reaction<=.5 && p.hp<52 && d<12;
+    if(!b.route && !close) {
+      const ideal=p.personality==='aggressive'?4:p.personality==='survivor'?12:7+p.role%4*1.6;
+      const chase=clamp((d-ideal)*.3,-.8,1);
+      const strafe=b.strafe*(d>ideal+4?.32:.72);
+      mx=-Math.sin(yaw)*chase+Math.cos(yaw)*strafe;
+      mz=-Math.cos(yaw)*chase-Math.sin(yaw)*strafe;
+      sprint=false;
+      crouch=skill.reaction<=.375 && p.sprint && d<6 && p.stamina>=30;
+    }
+  }
+  if(b.hold) {
+    mx=mz=0;
+    if(!b.seen) yaw=p.yaw+.85*dt;
+  }
+  const facing=p.yaw+clamp(angle(yaw-p.yaw),-skill.turn*dt,skill.turn*dt);
+  const norm=skill.pace/Math.max(1,Math.hypot(mx,mz));
+  const forward=(-Math.sin(facing)*mx-Math.cos(facing)*mz)*norm;
+  // Face the takeoff edge before advancing. Otherwise slow-turning bots
+  // can run beneath a hanging deck, oscillating across its ladder trigger.
+  if(b.way.jump && p.grounded && (p.stamina<21 || forward<.48)) return {yaw:facing};
+  const jump=b.way.jump && forward>.28 && p.grounded && !p.heldJump;
+  return {
+    yaw:facing,pitch:p.pitch+clamp(pitch-p.pitch,-skill.turn*dt,skill.turn*dt),
+    forward,right:(Math.cos(facing)*mx-Math.sin(facing)*mz)*norm,
+    sprint,fire,weapon:b.slot,jump:!!jump,crouch,guard,ability
+  };
+}
