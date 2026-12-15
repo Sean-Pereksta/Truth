@@ -361,7 +361,7 @@ namespace LastSignal
                 if(a.Alive)DrawActor(g,a);else DrawFallen(g,a);
             }
             DrawTracks(g);
-            foreach(Shot s in g.Shots)DrawShot(s);
+            foreach(Shot s in g.Shots)DrawShot(g,s);
             DrawWater(g);
             DrawStormFront(g);
             DrawBuildPreview(g);
@@ -598,8 +598,9 @@ namespace LastSignal
                 Mesh(a.Weapon);
             }
         }
-        void DrawShot(Shot shot){
-            if(shot.Model=="arrow"||shot.Model=="bolt")DrawFletchingTrail(shot);
+        void DrawShot(Game game,Shot shot){
+            if(shot.Model=="arrow"){DrawFlyingArrow(game,shot);return;}
+            if(shot.Model=="bolt")DrawFletchingTrail(shot);
             glPushMatrix();glTranslatef(shot.X,shot.Y,shot.Z);
             if(shot.Model=="stone"){glScalef(.38f,.38f,.38f);Mesh("stone");}
             else{
@@ -607,7 +608,7 @@ namespace LastSignal
                 glRotatef((float)Math.Atan2(shot.DX,shot.DZ)*Deg,0,1,0);
                 glRotatef(90-(float)Math.Atan2(shot.DY,d)*Deg,1,0,0);
                 // Actor shot positions trace the leading point of the projectile.
-                glTranslatef(0,shot.Model=="spear"?-1.355f:shot.Model=="bolt"?-.260f:-.432f,0);
+                glTranslatef(0,shot.Model=="spear"?-1.355f:-.260f,0);
                 Mesh(shot.Model);
             }glPopMatrix();
         }

@@ -390,6 +390,7 @@ export class SoloArena {
     this.pieces = [];
     this.dropped = [];
     this.shots = [];
+    this.arrowMarks = [];
     this.rivalSounds = [];
     this.soundSerial = 0;
     this.footprints = [];
@@ -1351,7 +1352,7 @@ export class SoloArena {
     const pulse = weapon === weapons.stormcaller && strength >= 0.99;
     const pitch = actor === this.player ? this.input.pitch || 0 : actor.aimPitch || 0;
     this.shots.push({
-      owner: actor, model: weapon.shot, x: actor.x, y: actor.y + (actor.crouch ? 1.06 : 1.46), z: actor.z,
+      owner: actor, model: weapon.shot, born: this.clock, forest: weapon === weapons.whisperstring, x: actor.x, y: actor.y + (actor.crouch ? 1.06 : 1.46), z: actor.z,
       yaw: actor.yaw, pitch, speed: weapon.speed * (0.65 + 0.35 * strength), range: weapon.range,
       damage: weapon.damage * (0.56 + 0.44 * strength), pulse
     });
@@ -1409,7 +1410,20 @@ export class SoloArena {
     if (this.alive <= 1) this.winner = this.actors.find(candidate => candidate.alive)?.name || actor.name;
   }
 
+  // Retain just the visual impact. Pickup and damage still belong to stepShots.
+  markArrow(shot, before, t, piece = null) {
+    if (shot.model !== "arrow" || shot.deflected || (piece && this.removed.has(piece.propIndex))) return;
+    if (this.arrowMarks.length >= 32) this.arrowMarks.shift();
+    const at = key => before[key] + (shot[key] - before[key]) * t;
+    this.arrowMarks.push({
+      row: ["arrow", at("x"), at("y"), at("z"), shot.yaw, Math.PI/2-shot.pitch, false, shot.owner?.id, 0, !!shot.forest, false],
+      born: shot.born ?? this.clock, hit: this.clock, piece
+    });
+  }
+
   stepShots(seconds) {
+    this.arrowMarks = this.arrowMarks.filter(m => this.clock - m.hit < 2.5 &&
+      !(m.piece && (m.piece.open || this.removed.has(m.piece.propIndex))));
     const remaining = [];
     for (const shot of this.shots) {
       const travel = shot.speed * seconds;
@@ -1423,6 +1437,19 @@ export class SoloArena {
         shot.range -= stride;
         if (shot.range <= 0 || shot.y <= this.map.heightAt(shot.x, shot.z) ||
             !this.map.canOccupy(shot.x, shot.z, this.removed, shot.y, 0.025, 0)) {
+          if (shot.model === "arrow" && shot.range > 0 && !shot.deflected) {
+            // Find the surface inside the last simulation step so the shaft
+            // is still visible even when the tip crossed a thin object.
+            let lo = 0, hi = 1;
+            for (let i = 0; i < 6; ++i) {
+              const t = (lo+hi)*0.5;
+              const x = before.x+(shot.x-before.x)*t, z = before.z+(shot.z-before.z)*t;
+              const y = before.y+(shot.y-before.y)*t;
+              if (y > this.map.heightAt(x,z) && this.map.canOccupy(x,z,this.removed,y,0.025,0)) lo = t;
+              else hi = t;
+            }
+            this.markArrow(shot,before,hi);
+          }
           ended = true;
           break;
         }
@@ -1448,6 +1475,7 @@ export class SoloArena {
         }
         if (piece) {
           if (!shot.deflected) this.damageFort(piece, shot.damage * 0.48, shot.owner);
+          this.markArrow(shot,before,time,piece);
           ended = true;
           break;
         }
@@ -2280,7 +2308,14 @@ export class SoloArena {
         .map(animal => [animal.model, animal.x, this.map.heightAt(animal.x, animal.z), animal.z, animal.yaw, animal.health > 0, animal.phase]),
       tracks: this.footprints.filter(track => distance(actor, track) < 18)
         .map(track => [track.x, this.map.heightAt(track.x, track.z) + 0.026, track.z, track.yaw, clamp(1 - (this.clock - track.at) / 8)]),
-      shots: this.shots.map(shot => [shot.model, shot.x, shot.y, shot.z, shot.yaw, Math.PI / 2 - shot.pitch, !!shot.pulse]),
+      shots: this.shots.map(shot => [shot.model, shot.x, shot.y, shot.z, shot.yaw, Math.PI / 2 - shot.pitch, !!shot.pulse,
+        shot.owner?.id, this.clock - (shot.born ?? this.clock), !!shot.forest, !!shot.deflected]),
+      arrowMarks: this.arrowMarks.map(({row,born,hit}) => {
+        const mark = row.slice();
+        mark[8] = this.clock - born;
+        mark[11] = this.clock - hit;
+        return mark;
+      }),
       ghost: fortPieceRow(blueprint),
       ghostFits: Boolean(building && !error),
       fortGhosts: template ? template.ghosts.map(({ piece, status }) => fortPieceRow(piece, status)) : [],

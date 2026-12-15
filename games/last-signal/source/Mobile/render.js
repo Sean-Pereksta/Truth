@@ -2396,7 +2396,7 @@ export class ArenaRenderer {
     return this.flatModel(id) ?? this.gearFallback[id];
   }
 
-  drawBow(batch, matrix, draw, loaded, weapon, vibration = 0, seat = 1) {
+  bowGear(weapon) {
     let gear = this.archery.get(weapon);
     const storm = weapon === "stormcaller";
     if (!gear) {
@@ -2406,6 +2406,50 @@ export class ArenaRenderer {
       };
       this.archery.set(weapon, gear);
     }
+    return gear;
+  }
+
+  // The drawn mesh starts at the string and points along local +Z. The world
+  // shot reports its tip. Keep the same mesh and change coordinate spaces
+  // exactly once, using the real shot as the only trigger for a release.
+  flyingArrow(batch, row, camera, elapsed) {
+    const [,x,y,z,yaw,pitch,,owner,age,forest,reflected,hitAge] = row;
+    const weapon = forest ? "whisperstring" : "bow";
+    const mesh = this.bowGear(weapon).arrow;
+    const lodged = hitAge != null;
+    const distance = Math.hypot(x-camera.x,y-camera.y,z-camera.z);
+    const mine = this.frame.mode === "match" && owner != null && owner === this.frame.player?.id;
+    const flight = age == null ? 1 : Math.max(0,age + elapsed);
+    const handoff = mine && !reflected && this.releasePose?.weapon === weapon && flight < 0.17;
+    const swell = Math.min(5.4,1 + distance * (lodged ? 0.074 : 0.21));
+    const tilt = lodged ? Math.sin(hitAge*92)*0.037*Math.exp(-hitAge*21) : 0;
+    const target = multiply(pose(x,y,z,yaw,(pitch ?? Math.PI/2)-Math.PI/2+tilt,swell,swell,1),
+      pose(0,0,lodged ? -0.686 : -0.738));
+    let matrix = target;
+    if (handoff) {
+      // Use the current animated nock and the same camera basis as the
+      // first-person pass. Keep the shaft legible as it clears the hand.
+      const basis = [...camera.right,0,...camera.up,0,...camera.forward,0,camera.x,camera.y,camera.z,1];
+      const source = multiply(basis,this.releasePose.matrix);
+      const t = clamp((flight-0.036)/0.134);
+      const move = smooth(t*t);
+      const orient = smooth(t);
+      matrix = source.map((v,i) => mix(v,target[i],i>=12 ? move : orient));
+      // The tail follows the release hand for a moment, with the tip
+      // converging first. The simulation's path and hit time never change.
+      const swing = Math.sin(Math.PI*t);
+      for (let i=0;i<3;i++) {
+        const offset = (camera.right[i]*0.14 - camera.up[i]*0.085)*swing;
+        matrix[12+i] += offset;
+        matrix[8+i] -= offset/0.738;
+      }
+    }
+    this.queue(batch,mesh,matrix,forest ? [1.16,1.39,1.34,1] : [1.35,1.23,1.12,1]);
+  }
+
+  drawBow(batch, matrix, draw, loaded, weapon, vibration = 0, seat = 1) {
+    const gear = this.bowGear(weapon);
+    const storm = weapon === "stormcaller";
     this.queue(batch, gear.bow, matrix, [1,1,1,draw]);
     const nock = bowAtRest - draw * bowPull + vibration;
     const thread = storm ? [0.85,1.25,1.60,1] : [0.96,0.86,0.65,1];
@@ -2454,7 +2498,7 @@ export class ArenaRenderer {
     const pull = Math.max(draw,state.released * (1 - release));
     const vibration = snap * 0.038 * Math.sin(108 * (age - 0.05)) * Math.exp(-13 * Math.max(0,age - 0.05));
     const seat = smooth((age - 0.19) / 0.17);
-    const lift = Math.max(smooth(pull / 0.85), state.aim * 0.44, snap);
+    const lift = Math.max(smooth(pull / 0.85), state.aim * 0.44, snap, smooth(state.released/0.85)*recover);
     const equip = 1 - smooth((clock - state.start) / 0.19);
     const breath = Math.sin(clock * 2.8) * (0.005 - 0.003 * lift);
     const grip = pose(-0.154 + 0.122*lift + 0.004*Math.sin(clock * 2.2),
@@ -2463,6 +2507,9 @@ export class ArenaRenderer {
       -1.04 + 0.69*lift, 0.04 - 0.13*lift - 0.10*snap + 0.27*equip, 0.74);
     const bow = multiply(grip,bank(0.37 - 0.06*lift + 0.06*snap));
     const nock = this.drawBow(batch,bow,pull,loaded && seat > 0,weapon,vibration,seat);
+    if (weapon !== "stormcaller" && age < 0.18 && remaining > 0) {
+      this.releasePose = { weapon, matrix: multiply(bow,pose(0,bowNockY,nock,Math.atan2(0.042,-nock))) };
+    }
     this.forearm(batch, [-0.34,-0.48,0.10], transformedPoint(bow,-0.012,-0.018,0,1), true, player.armor);
     // The draw hand follows the string until release, continues past it,
     // then dips below the camera to bring the next arrow into view.
@@ -2775,13 +2822,26 @@ export class ArenaRenderer {
       if (!this.visible(camera, a[1], a[3], 92, horizontal, 2)) continue;
       this.animal(nearby, a, clock, Math.hypot(a[1] - camera.x, a[3] - camera.z) < this.quality.rig * 0.75);
     }
-    for (const [id, x, y, z, yaw = 0, pitch, pulse] of frame.shots ?? []) {
+    // Resolve hand poses before the world pass so flight can start at the
+    // exact string position. The hands themselves are still drawn last.
+    this.releasePose = null;
+    const equipment = new Map();
+    if (frame.mode === "match") this.hand(equipment,frame,clock);
+    for (const row of frame.arrowMarks ?? []) {
+      if (this.visible(camera,row[1],row[3],56,horizontal,2)) this.flyingArrow(nearby,row,camera,elapsed);
+    }
+    for (const row of frame.shots ?? []) {
+      const [id, x, y, z, yaw = 0, pitch, pulse] = row;
       if (!this.visible(camera, x, z, 120, horizontal, 2)) continue;
       if (pulse) {
         for (let i = 0; i < 4; i++) {
           const trail = multiply(pose(x, y, z, yaw, pitch || 0), pose(0, -0.14 * (i + 1), 0, clock * 9, 0, 0.23 - i * 0.024, 0.16, 0.23 - i * 0.024));
           this.queue(flames, this.rock, trail, [0.55, 0.79, 1, 0.69 - 0.16 * i]);
         }
+      }
+      if (id === "arrow") {
+        this.flyingArrow(nearby,row,camera,elapsed);
+        continue;
       }
       const bolt = id === "bolt" && this.flatModel(id);
       if (id === "bolt" && !bolt) {
@@ -2791,8 +2851,8 @@ export class ArenaRenderer {
       const mesh = bolt || this.flatModel(id) || this.rock;
       const scale = id === "stone" ? 0.38 : mesh === this.rock ? 0.12 : 1;
       let transform = pose(x, y, z, yaw, pitch ?? 0, scale);
-      if (pitch != null && mesh !== this.rock && (id === "spear" || id === "arrow" || id === "bolt")) {
-        transform = multiply(transform, pose(0, id === "spear" ? -1.355 : id === "bolt" ? -0.260 : -0.432, 0));
+      if (pitch != null && mesh !== this.rock && (id === "spear" || id === "bolt")) {
+        transform = multiply(transform, pose(0, id === "spear" ? -1.355 : -0.260, 0));
       }
       this.queue(nearby, mesh, transform);
     }
@@ -2861,15 +2921,11 @@ export class ArenaRenderer {
     }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    if (frame.mode === "match") {
-      const equipment = new Map();
-      this.hand(equipment, frame, clock);
-      if (equipment.size) {
-        gl.clear(gl.DEPTH_BUFFER_BIT);
-        gl.uniform1i(this.sceneU.viewModel, 1);
-        gl.uniform1f(this.sceneU.light, Math.max(0.42, conditions.day));
-        this.drawBatch(equipment);
-      }
+    if (equipment.size) {
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniform1i(this.sceneU.viewModel, 1);
+      gl.uniform1f(this.sceneU.light, Math.max(0.42, conditions.day));
+      this.drawBatch(equipment);
     }
     gl.bindVertexArray(null);
   }

@@ -130,7 +130,8 @@ namespace LastSignal {
                     if(!InRange(g,shot.X,shot.Z,62f))continue;
                     float yaw=(float)Math.Atan2(shot.DX,shot.DZ);
                     float pitch=(float)(Math.PI*.5-Math.Atan2(shot.DY,Math.Sqrt(shot.DX*shot.DX+shot.DZ*shot.DZ)));
-                    shots.Add(new object[]{shot.Model,Value(shot.X),Value(shot.Y),Value(shot.Z),Value(yaw),Value(pitch),shot.Pulse});
+                    shots.Add(new object[]{shot.Model,Value(shot.X),Value(shot.Y),Value(shot.Z),Value(yaw),Value(pitch),shot.Pulse,
+                        shot.Owner==null?-1:shot.Owner.Id,Value(shot.Age),shot.Owner!=null && shot.Owner.Weapon=="whisperstring",shot.Damage<=0});
                 }
                 var pack=new List<object[]>();
                 foreach(var item in player.Bag) {

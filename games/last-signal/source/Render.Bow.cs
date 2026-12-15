@@ -17,6 +17,8 @@ namespace LastSignal
         float[] bowRest,bowHalf,bowHeld,bowVertices;
 
         void BuildBowPoses(){
+            amberArrow=ArrowMesh(J(1f,.28f,.09f));
+            tealArrow=ArrowMesh(J(.10f,.90f,.81f));
             brassTrim=BowInlay(Brass,J(.11f,.36f,.39f));
             seaGlassTrim=BowInlay(EdgeSteel,J(.14f,.83f,.79f));
             if(!bowSources.TryGetValue("bow",out bowRest)||!bowSources.TryGetValue("bow_draw1",out bowHalf)||
@@ -122,8 +124,8 @@ namespace LastSignal
             glCallList(a.Weapon=="whisperstring"?seaGlassTrim:brassTrim);Bind(paint);glPopMatrix();
             if(pose.Loaded){
                 glPushMatrix();PointTranslate(Shoving(a)?pose.Grip+RotatedPoint(BowString(pose.Bend),pose.Angles):pose.Fingers);
-                ToolRotation(pose.ArrowAngles);glTranslatef(0,0,.30f);glRotatef(90,1,0,0);
-                Mesh("arrow");glPopMatrix();
+                ToolRotation(pose.ArrowAngles);
+                glCallList(a.Weapon=="whisperstring"?tealArrow:amberArrow);glPopMatrix();
             }
         }
     }
