@@ -47,7 +47,7 @@ namespace LastSignal
         }
         void DrawPickupItem(Actor a){
             float t=LiftPhase(a),reach=LiftReach(a),raised=Ease((t-.23f)/.69f);
-            bool left=a.Weapon=="bow"||Game.CarriesShield(a);
+            bool left=WildGear.Shape(a.Weapon)=="bow"||Game.CarriesShield(a);
             JointPoint source=PickupLocal(a),hand=ArmGoal(a,left,false);
             hand=GloveCenter(hand,left);
             float dip=PickupDip(a),tilt=(a.Crouch?18:0)+22*reach;
@@ -136,41 +136,6 @@ namespace LastSignal
                 slide=.35f+.10f*pull+releaseSlide*travel-.06f*guard};
         }
         readonly Dictionary<string,float[]> bowSources=new Dictionary<string,float[]>();
-        readonly uint[] bowPoses=new uint[17];
-        void BuildBowPoses(){
-            if(!bowSources.ContainsKey("bow")||!bowSources.ContainsKey("bow_draw1")||!bowSources.ContainsKey("bow_draw2"))return;
-            float[] rest=bowSources["bow"],mid=bowSources["bow_draw1"],full=bowSources["bow_draw2"];
-            if(rest.Length!=mid.Length||mid.Length!=full.Length)return;
-            bowPoses[0]=models["bow"].entire;bowPoses[8]=models["bow_draw1"].entire;bowPoses[16]=models["bow_draw2"].entire;
-            float[] vertex=new float[rest.Length];byte[] bytes=new byte[vertex.Length*sizeof(float)];
-            for(int i=1;i<16;i++){
-                if(i==8)continue;
-                float weight=(i%8)/8f;float[] a=i<8?rest:mid,b=i<8?mid:full;
-                for(int j=0;j<vertex.Length;j++)vertex[j]=a[j]+weight*(b[j]-a[j]);
-                Buffer.BlockCopy(vertex,0,bytes,0,bytes.Length);uint unused;
-                bowPoses[i]=CompileStream(bytes,vertex.Length/11,false,out unused);
-            }
-            bowSources.Clear();
-        }
-        static float Nock(float power){return power<.5f?-.16f-.32f*power:-.32f-.36f*(power-.5f);}
-        void BowAndArrow(float draw,bool loaded){
-            uint pose=bowPoses[(int)Math.Round(Bound(draw,0,1)*16)];
-            if(pose!=0)glCallList(pose);else Mesh("bow");
-            if(loaded){
-                glPushMatrix();glTranslatef(0,.035f,Nock(draw)+.30f);glRotatef(90,1,0,0);
-                Mesh("arrow");glPopMatrix();
-            }
-        }
-        static JointPoint BowGrip(float draw,bool first){
-            return first?new JointPoint(.33f-.144f*draw,-.29f+.102f*draw,.82f+.25f*draw):
-                         new JointPoint(.184f-.052f*draw,.411f+.064f*draw,.347f+.096f*draw);
-        }
-        static JointPoint BowNock(JointPoint grip,float draw,bool first){
-            float yaw=(first?25:12)/Deg, cant=(first?-19f+draw*10f:-12f+draw*7f)/Deg;
-            float z=Nock(draw), y=.035f, x=-y*S(cant);
-            float pitch=first?-8/Deg:0,up=y*C(cant)*C(pitch)-z*S(pitch),forward=y*C(cant)*S(pitch)+z*C(pitch);
-            return grip+new JointPoint(C(yaw)*x+S(yaw)*forward,up,-S(yaw)*x+C(yaw)*forward);
-        }
         static JointPoint ThrowGrip(Actor a,bool first){
             float draw=DrawStrength(a);float follow=1-Bound(a.Swing/.36f,0,1);
             if(a.LastThrow&&a.Swing>0&&!a.Throwing){
@@ -197,14 +162,10 @@ namespace LastSignal
                 if(mirror){stroke.rear.X=-stroke.rear.X;stroke.axis.X=-stroke.axis.X;}
                 glPushMatrix();PointTranslate(stroke.rear);Align(new JointPoint(0,1,0),stroke.axis);
                 glTranslatef(0,stroke.slide,0);Mesh(a.Weapon);glPopMatrix();
-            }else if(ShortMelee(a)||(Shoving(a)&&a.Weapon!="bow")){
+            }else if(ShortMelee(a)||(Shoving(a)&&WildGear.Shape(a.Weapon)!="bow")){
                 ShortWeapon(a,first);
             }else{
-                JointPoint grip=BowGrip(draw,first);
-                if(Shoving(a))grip=BowShove(a,true,first,grip);
-                glPushMatrix();PointTranslate(grip);glRotatef(first?25:12,0,1,0);if(first)glRotatef(-8,1,0,0);
-                glRotatef(first?-19+10*draw:-12+7*draw,0,0,1);
-                BowAndArrow(draw,(a.Swing<=0||Shoving(a))&&a.Count("arrows")>0);glPopMatrix();
+                DrawBow(a,first);
             }
         }
         JointPoint ArmGoal(Actor a,bool left,bool first){
@@ -231,23 +192,15 @@ namespace LastSignal
                 SpearStroke stroke=SpearMelee(a,first);JointPoint hand=left?stroke.guide:stroke.rear;
                 return !first&&Lifting(a)?LiftGoal(a,left,hand):hand;
             }
-            if(ShortMelee(a)||(Shoving(a)&&a.Weapon!="bow")){
+            if(ShortMelee(a)||(Shoving(a)&&WildGear.Shape(a.Weapon)!="bow")){
                 JointPoint wrist=MeleeHand(a,left,first);
                 return !first&&Lifting(a)?LiftGoal(a,left,wrist):wrist;
             }
-            if(!first&&Lifting(a)&&a.Weapon!="bow")
+            if(!first&&Lifting(a)&&WildGear.Shape(a.Weapon)!="bow")
                 return LiftGoal(a,left,new JointPoint(left?.24f:-.24f,.015f,left?.07f:.15f));
-            JointPoint grip=BowGrip(draw,first);
-            if(Shoving(a))return BowShove(a,left,first,left?grip:BowNock(grip,draw,first));
-            if(left)return !first&&Lifting(a)?LiftGoal(a,true,grip):grip;
-            JointPoint nock=BowNock(grip,draw,first);
-            if(a.Swing>0){
-                float recoil=Bound(a.Swing/.36f,0,1);
-                // The drawing hand falls away along the string after release.
-                JointPoint anchor=BowNock(BowGrip(1,first),1,first);
-                nock=nock*(1-recoil)+anchor*recoil+new JointPoint(-.079f,.025f,-.065f)*recoil;
-            }
-            return !first&&Lifting(a)?LiftGoal(a,false,nock):nock;
+            BowMotion bow=BowStance(a,first);
+            JointPoint goal=left?bow.Grip:bow.Fingers;
+            return !first&&Lifting(a)?LiftGoal(a,left,goal):goal;
         }
         static JointPoint BowShove(Actor a,bool left,bool first,JointPoint ready){
             float t=1-Bound(a.Swing/Math.Max(.001f,a.SwingSpan),0,1);
@@ -264,7 +217,7 @@ namespace LastSignal
             if(upper.children.Count==0)return;
             Part fore=upper.children[0];JointPoint upperRest=Pivot(fore),foreRest=new JointPoint(0,-.225f,.059f);
             JointPoint wrist=ArmGoal(a,left,false);
-            if(signaling&&left==(a.Weapon!="bow")){
+            if(signaling&&left==(WildGear.Shape(a.Weapon)!="bow")){
                 float side=left?1:-1;
                 JointPoint ready=PosedHands(a)?wrist:J(.26f*side,.01f,.12f);
                 JointPoint signal=a.TruceAccepted?J(.11f*side,.46f,.20f):J(.38f*side,.64f,.19f);
@@ -310,8 +263,9 @@ namespace LastSignal
             JointPoint restElbow=new JointPoint(left?.39f:-.46f,-.47f,-.10f);
             JointPoint direction=(wrist-restElbow).Unit();
             bool bend=ShortMelee(a)&&!ThrowPose(a);
-            if(bend){
-                wristAngles=WristAngles(a,left);
+            bool archery=WildGear.Shape(a.Weapon)=="bow"&&!ThrowPose(a);
+            if(bend||archery){
+                wristAngles=archery?BowWrist(a,left):WristAngles(a,left);
                 JointPoint bentGrip=RotatedPoint(gripLocal,wristAngles);
                 wrist=goal-AlignedPoint(bentGrip,rest,direction);
                 direction=(wrist-restElbow).Unit();
@@ -330,13 +284,14 @@ namespace LastSignal
             glPushMatrix();PointTranslate(elbow);Align(rest,direction);
             if(arm.draw!=0)glCallList(arm.draw);
             ArmorCuff(a.WornArmor,rest,true);
-            if(bend){
+            if(bend||archery){
                 PointTranslate(rest);ToolRotation(wristAngles);if(hand.draw!=0)glCallList(hand.draw);
                 foreach(Part child in hand.children)StaticPart(child,false);
             }else StaticPart(hand,false);
             glPopMatrix();
         }
         void FirstPersonHunt(Actor a,float gait){
+            if(WildGear.Shape(a.Weapon)=="bow")gait*=1-.74f*Ease(DrawStrength(a));
             glTranslatef(.013f*S(a.Anim)*gait,.009f*Math.Abs(C(a.Anim))*gait,0);
             Model m;if(models.TryGetValue("arms",out m)){
                 foreach(Part root in m.roots)foreach(Part arm in root.children){

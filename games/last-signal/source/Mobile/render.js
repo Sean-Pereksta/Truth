@@ -1,3 +1,5 @@
+import { vertexSource, fragmentSource, skyVertex, skyFragment, depthVertex, depthFragment, reliefPixels, sunMatrix } from "./surfaces.js";
+
 const TAU = Math.PI * 2;
 const PROP_CELL = 26;
 const PROP_RANGE = 160;
@@ -35,161 +37,11 @@ const dyes = [[0.24,0.44,0.33,1], [0.71,0.25,0.14,1], [0.20,0.33,0.51,1], [0.43,
 
 const nativeCostume = { raider: "fighter", scout: "runner", shadow: "stalker" };
 
-const vertexSource = `#version 300 es
-in vec3 vertex;
-in vec3 normal;
-in vec2 uv;
-in vec3 color;
-in mat4 model;
-in vec4 tint;
-uniform vec3 eye, rightSide, upSide, forwardSide;
-uniform vec2 projection;
-uniform bool viewModel;
-uniform highp int material;
-uniform highp float clock;
-out vec3 world, surfaceNormal, pigment;
-out vec2 texcoord;
-out vec4 shade;
-out float depth;
-void main() {
-  vec3 p = (model * vec4(vertex, 1.0)).xyz;
-  if (material == 8) {
-    float breeze = sin(clock * 1.7 + model[3].x * 0.8 + model[3].z * 0.21 + vertex.y);
-    p.xz += vec2(0.084, 0.042) * breeze * uv.x;
-  }
-  vec3 d = p - eye;
-  vec3 n = mat3(model) * normal;
-  vec3 view = viewModel ? p : vec3(dot(d, rightSide), dot(d, upSide), dot(d, forwardSide));
-  float far = viewModel ? 14.0 : 420.0;
-  float near = viewModel ? 0.026 : 0.06;
-  gl_Position = vec4(view.xy * projection, view.z * (far + near) / (far - near) - 2.0 * far * near / (far - near), view.z);
-  world = p;
-  surfaceNormal = normalize(n);
-  pigment = color;
-  texcoord = uv;
-  if (material == 6 || material == 7) {
-    vec3 q = vertex * vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
-    texcoord = abs(normal.y) > 0.7 ? q.xz : vec2(abs(normal.z) > 0.7 ? q.x : q.z, q.y);
-  }
-  shade = tint;
-  depth = view.z;
-}`;
-
-const fragmentSource = `#version 300 es
-precision highp float;
-in vec3 world, surfaceNormal, pigment;
-in vec2 texcoord;
-in vec4 shade;
-in float depth;
-uniform sampler2D paint, ground, soil, pavers;
-uniform vec3 fog, sun, waterColor;
-uniform vec2 fogRange;
-uniform vec4 nearestFire;
-uniform float light, clock;
-uniform highp int material;
-uniform bool viewModel;
-out vec4 outColor;
-float hash(vec2 v) { return fract(sin(dot(v, vec2(126.23, 71.71))) * 43758.55); }
-void main() {
-  vec3 n = normalize(surfaceNormal);
-  float facing = max(0.0, dot(n, sun));
-  vec3 lighting = mix(vec3(0.30, 0.39, 0.56), vec3(0.67, 0.69, 0.66), light)
-    + facing * mix(vec3(0.17, 0.22, 0.35), vec3(0.47, 0.41, 0.29), light);
-  vec3 fireDelta = nearestFire.xyz - world;
-  float fireDistance = length(fireDelta);
-  lighting += vec3(1.0, 0.48, 0.19) * nearestFire.w * max(0.0, 1.0 - fireDistance * 0.09)
-    * (0.22 + 0.55 * max(0.0, dot(n, fireDelta / max(fireDistance, 0.01))));
-  vec3 c = pigment * shade.rgb;
-  float alpha = shade.a;
-  if (material == 1) {
-    vec2 g = world.xz;
-    vec3 base = texture(ground, g / 4.6).rgb;
-    vec3 trail = texture(soil, g / 3.6).rgb;
-    vec3 plaza = texture(pavers, g / 4.0).rgb;
-    float stone = 1.0 - smoothstep(21.4, 21.8, length(g));
-    float distant = smoothstep(13.0, 55.0, depth);
-    float slope = 1.0 - smoothstep(0.45, 0.92, n.y);
-    vec3 strata = texture(soil, g / 18.0 + vec2(0.0, world.y * 0.13)).rgb;
-    vec3 field = mix(base, trail, texcoord.x);
-    // Blend into larger weathered patches before the close texture starts to shimmer.
-    field = mix(field, strata, 0.31 * slope + 0.16 * distant);
-    field *= 0.93 + 0.10 * mix(hash(floor(g * 10.0)), 0.5, distant);
-    c = mix(pigment * field, plaza * vec3(0.88, 0.86, 0.79), stone);
-  } else if (material == 2) {
-    c *= texture(paint, texcoord).rgb;
-  } else if (material == 3) {
-    float ripples = sin(world.x * 3.1 + world.z * 1.7 + clock * 2.6)
-      + 0.48 * cos(world.x * 1.8 - world.z * 5.3 - clock * 1.9);
-    float crests = smoothstep(0.8, 1.45, ripples);
-    c = waterColor + vec3(0.22, 0.27, 0.25) * (crests * 0.45 + 0.10 * ripples);
-    float shore = 1.0 - smoothstep(0.02, 0.30, texcoord.x);
-    c = mix(c, fog, 0.18 + 0.34 * shore);
-    c += vec3(0.88, 0.95, 0.9) * (shore * crests * 0.35);
-    alpha *= mix(0.54, 0.83, texcoord.x);
-  } else if (material == 4) {
-    lighting = vec3(1.0);
-  } else if (material == 5) {
-    float folds = 0.63 + 0.37 * sin(world.x * 0.83 + world.z * 0.62 + world.y * 0.78 - clock * 2.2);
-    c = pigment;
-    alpha *= texcoord.x * folds;
-    lighting = vec3(0.88, 0.91, 1.0);
-  } else if (material == 6 || material == 7) {
-    // Laid stone and weathered boards. Meter-space UVs keep the courses to scale on long walls.
-    bool rock = material == 7;
-    vec2 tile = texcoord * (rock ? vec2(1.42, 2.78) : vec2(0.37, 4.15));
-    tile.x += mod(floor(tile.y), 2.0) * 0.5;
-    vec2 cell = fract(tile);
-    vec2 edge = min(cell, 1.0 - cell) * (rock ? vec2(0.7, 0.36) : vec2(2.7, 0.24));
-    float mortar = 1.0 - smoothstep(0.001, rock ? 0.022 : 0.013, min(edge.x, edge.y));
-    float grain = texture(soil, texcoord * (rock ? vec2(0.54) : vec2(0.27, 2.1))).g;
-    float age = hash(floor(tile));
-    float detail = 1.0 - smoothstep(14.0, 38.0, depth);
-    c *= mix(0.93, (0.66 + 0.28 * age + 0.40 * grain) * (1.0 - mortar * 0.55), detail);
-  } else if (material == 9) {
-    lighting = vec3(1.0);
-    alpha *= 1.0 - smoothstep(0.0, 1.0, dot(texcoord, texcoord));
-  } else if (material == 10) {
-    // Preserve the preview hue even on a dark wood or black metal mesh.
-    c = shade.rgb;
-    lighting = vec3(0.80 + 0.24 * facing);
-  }
-  float fogAmount = viewModel ? 0.0 : smoothstep(fogRange.x, fogRange.y, depth);
-  outColor = vec4(mix(c * lighting, fog, fogAmount), alpha);
-}`;
-
-const skyVertex = `#version 300 es
-out vec2 clip;
-void main() {
-  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0;
-  gl_Position = vec4(p, 0.999, 1.0);
-  clip = p;
-}`;
-
-const skyFragment = `#version 300 es
-precision highp float;
-in vec2 clip;
-uniform sampler2D sky;
-uniform bool painted;
-uniform vec3 rightSide, upSide, forwardSide, fog, sun, skyTint;
-uniform vec2 projection;
-uniform float light, rain;
-out vec4 outColor;
-void main() {
-  vec3 ray = normalize(forwardSide + rightSide * clip.x / projection.x + upSide * clip.y / projection.y);
-  float elevation = asin(ray.y);
-  float azimuth = atan(ray.x, ray.z);
-  float uvY = clamp(1.0 - (1.570796 - elevation) / 2.042035, 0.01, 0.99);
-  vec2 uv = vec2(fract(azimuth / 6.283185), uvY);
-  float horizon = smoothstep(-0.11, 0.42, ray.y);
-  vec3 blue = mix(vec3(0.05, 0.09, 0.19), vec3(0.26, 0.48, 0.69) * skyTint, light);
-  vec3 paintedSky = textureLod(sky, uv, 0.0).rgb * mix(vec3(0.14, 0.22, 0.41), skyTint, light);
-  vec3 c = mix(fog, painted ? paintedSky : blue, horizon);
-  c = mix(c, fog, rain * 0.45);
-  float orb = max(0.0, dot(ray, sun));
-  c += mix(vec3(0.42, 0.54, 0.82), vec3(1.0, 0.72, 0.38), light)
-    * (pow(orb, 30.0) * 0.21 + pow(orb, 3000.0) * 0.71) * (1.0 - rain * 0.8) * horizon;
-  outColor = vec4(c, 1.0);
-}`;
+const shadowSettings = new Map([
+  [qualities.balanced, { size: 768, radius: 29, interval: 420 }],
+  [qualities.high, { size: 1024, radius: 36, interval: 300 }],
+  [qualities.ultra, { size: 1536, radius: 45, interval: 220 }]
+]);
 
 function program(gl, vertexSrc, fragmentSrc) {
   function compile(type, source) {
@@ -499,6 +351,188 @@ function reloadMotion(progress) {
   };
 }
 
+// Reusable crowns and fine twig tips. Heights match the art meshes, whose
+// branches can extend above the walkable trunk collider (especially the pine).
+const crownTint = [[1, 1, 1, 1], [0.93, 0.98, 1.04, 1], [1.14, 1.05, 0.89, 1], [1.02, 0.91, 0.86, 1]];
+
+// An irregular skirt of foliage breaks up the branch silhouette in close views.
+function leafCluster(vertices, x, y, z, radius, h, angle, leaves, far, fringe) {
+  const sides = far ? 5 : 8;
+  const point = (i, ring) => {
+    const a = angle + TAU * i / sides + 0.29 * ring;
+    const r = radius * (1 - 0.24 * Math.abs(ring) + 0.15 * Math.sin(3 * a + angle));
+    return [x + r * Math.cos(a), y + h * (ring * 0.56 + 0.22 * Math.sin(5 * a)), z + r * Math.sin(a)];
+  };
+  const top = [x + 0.1 * radius, y + h, z], base = [x, y - h * 0.91, z + 0.12 * radius];
+  for (let i = 0; i < sides; i++) {
+    const a = point(i, 0), b = point(i + 1, 0), rgb = leaves.map(n => n * (1 + 0.12 * Math.sin(i + angle)));
+    const shade = rgb.map(n => n * 0.78);
+    if (far) {
+      bladeFace(vertices, top, b, a, rgb);
+      bladeFace(vertices, base, a, b, shade);
+    } else {
+      const u = point(i, 1), v = point(i + 1, 1), p = point(i, -1), q = point(i + 1, -1);
+      bladeFace(vertices, top, v, u, rgb);
+      bladeFace(vertices, u, v, a, rgb);
+      bladeFace(vertices, a, v, b, rgb);
+      bladeFace(vertices, a, b, p, shade);
+      bladeFace(vertices, p, b, q, rgb);
+      bladeFace(vertices, base, p, q, shade);
+      fringe?.(i % 2 ? a : p, angle + TAU * i / sides, 0.36 + 0.21 * Math.cos(i), rgb);
+    }
+  }
+}
+
+function woodlandTree(id, far, model) {
+  const vertices = [];
+  const fir = id === "snow_fir", pine = id === "pine" || fir;
+  const birch = id === "birch", pinon = id === "pinon";
+  const height = fir ? 10.46 : pine ? 12 : pinon ? 5.2 : birch ? 6.5 : 9.4;
+  const width = fir ? 2.52 : pine ? 2.95 : pinon ? 2.7 : birch ? 1.85 : 4.3;
+  const trunk = birch ? 0.187 : pinon ? 0.333 : fir ? 0.38 : pine ? 0.43 : 0.54;
+  const wood = birch ? [0.82, 0.77, 0.64] : pine ? [0.36, 0.25, 0.16] : [0.37, 0.30, 0.20];
+  const leaves = pine ? [0.20, 0.37, 0.28] : birch ? [0.48, 0.60, 0.25] :
+    pinon ? [0.37, 0.40, 0.19] : [0.30, 0.46, 0.19];
+  const shade = (rgb, k) => rgb.map(n => n * k);
+  const spin = (a, r, y) => [Math.cos(a) * r, y, Math.sin(a) * r];
+  const poly = (a, b, c, rgb) => bladeFace(vertices, a, b, c, rgb);
+  const step = 2.39996323;
+  const source = model?.parts.length === 1 ? model.parts[0].bytes : null;
+  if (!model) {
+    rail(vertices, [0, -0.34, 0], [0, height * (pine ? 0.91 : 0.78), 0],
+      trunk, wood, pine ? 0.21 : 0.47, far ? 5 : 10);
+  }
+  if (!far) {
+    // Short tapering roots ground the existing trunk on uneven slopes.
+    for (let i = 0; i < 7; i++) {
+      const a = i * step;
+      rail(vertices, spin(a, trunk * 0.44, trunk * (1.24 + 0.72 * Math.sin(i))),
+        spin(a + 0.17, trunk * (1.85 + 0.39 * Math.cos(i)), -0.14),
+        trunk * 0.42, shade(wood, birch ? 0.66 : 0.98 + 0.12 * Math.sin(i)), 0.46, 4);
+    }
+    if (birch && !model) {
+      for (let i = 0; i < 38; i++) {
+        const a = i * step, y = 0.1 + i * 0.094;
+        const r = trunk * (1 - 0.53 * (y + 0.34) / (height * 0.78 + 0.34));
+        const point = (da, dy) => spin(a + da, r * 1.024, y + dy);
+        poly(point(-0.59, 0.02), point(0.45, 0), point(0.16, 0.04 + 0.03 * Math.sin(i)), [0.21, 0.20, 0.16]);
+      }
+    }
+  }
+
+  // Each fan attaches to the crown, with a dark underside and a lighter tip.
+  const foliage = vertices.length;
+  const sprig = (p, a, len, rgb) => {
+    const at = (t, w, drop) => [
+      p[0] + len * (t * Math.cos(a) - w * Math.sin(a)), p[1] - len * drop,
+      p[2] + len * (t * Math.sin(a) + w * Math.cos(a))];
+    const base = at(-0.13, 0, -0.04), tip = at(0.76, 0, pine ? 0.44 : 0.36);
+    for (const s of [-1, 1]) {
+      const edge = at(0.49, s * 0.28, 0.21);
+      poly(base, edge, tip, shade(rgb, 0.99 + 0.12 * s));
+      poly(base, edge, at(0.6, s * 0.50, 0.56), shade(rgb, 0.86 - 0.11 * s));
+    }
+    if (fir) poly(base, at(0.3, 0.30, 0.075), at(0.64, -0.12, 0.26), [0.85, 0.92, 0.94]);
+  };
+  if (source) {
+    // Sample the original mesh in its own coordinates so the wind-blown
+    // accents stay attached as the tree rotates and falls. No per-frame work.
+    const points = new DataView(source.buffer, source.byteOffset, source.byteLength);
+    const stride = Math.max(1, Math.floor(source.byteLength / (44 * 116))) * 44;
+    for (let k = 0; k < source.byteLength; k += stride) {
+      const x = points.getFloat32(k, true), y = points.getFloat32(k + 4, true), z = points.getFloat32(k + 8, true);
+      if (y < height * 0.17 || x * x + z * z < 0.46) continue;
+      const t = k / stride;
+      sprig([x, y, z], Math.atan2(z, x) + Math.sin(t), 0.36 + 0.11 * Math.sin(7 * t),
+        shade(leaves, 0.95 + 0.26 * Math.cos(3 * t)));
+    }
+  } else if (pine) {
+    // Irregular, interleaved whorls retain each conifer's silhouette at range.
+    for (let j = 0; j < 6; j++) {
+      const t = j / 6, y = height * (0.19 + t * 0.78), r = width * (1 - t * 0.92);
+      const apex = [0, Math.min(height, y + 0.23 * height), 0], center = [0, y + 0.21, 0];
+      const lip = i => spin(i * TAU / 9 + j * step, r * (1 + 0.15 * Math.cos(i * TAU * 4 / 9)),
+        y - 0.22 * Math.sin(i * TAU * 4 / 9 + j));
+      for (let i = 0; i < 9; i++) {
+        const p = lip(i), q = lip(i + 1);
+        poly(apex, q, p, fir && (i + j) % 3 ? [0.69, 0.79, 0.82] : shade(leaves, 1 + t * 0.26));
+        poly(center, p, q, shade(leaves, 0.86));
+        if (!far) sprig(p, Math.atan2(p[2], p[0]), 0.5, leaves);
+      }
+    }
+  } else if (!model) {
+    // One asymmetric crown per branch, fading from olive in shade to sunlit lime.
+    const count = birch ? 9 : 8;
+    for (let j = 0; j < count; j++) {
+      const a = j * step, t = j / (count - 1);
+      const radius = width * (0.43 + 0.07 * Math.sin(j));
+      const [cx, y, cz] = spin(a, width * (0.62 - 0.56 * t * t), height * (0.52 + 0.35 * t));
+      const h = height * (0.16 - t * 0.03);
+      if (!far || j < 3) rail(vertices, [0, y - h * 1.7, 0], [cx, y, cz], trunk * 0.39, shade(wood, 0.74), 0.25, 3);
+      leafCluster(vertices, cx, y, cz, radius, h, a, shade(leaves, 0.78 + 0.31 * t), far, sprig);
+    }
+  }
+  for (let i = foliage; i < vertices.length; i += 11) {
+    vertices[i + 6] = clamp(Math.hypot(vertices[i], vertices[i + 2]) / width) * (pine ? 0.58 : 0.81);
+  }
+  return new Float32Array(vertices);
+}
+
+// Missing plant models and distant resources retain their individual silhouettes.
+// All points use the resource's bounding box and follow its existing visibility.
+function harvestPlant(id, far) {
+  const v = [];
+  const snowy = id === "snow_heath";
+  if (snowy || id === "bush") {
+    for (let i = 0; i < 6; i++) {
+      const a = i * 2.4;
+      const r = i === 0 ? 0 : 0.26;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r, y = i === 0 ? 0.65 : 0.38 + 0.056 * Math.sin(i);
+      const start = v.length;
+      leafCluster(v, x, y, z, 0.231, 0.34, a, snowy ? [0.21, 0.35, 0.32] : [0.27, 0.43, 0.18], far);
+      if (snowy) {
+        for (let k = start; k < v.length; k += 11) {
+          const cap = smooth((v[k + 1] - y) * 8);
+          for (let j = 0; j < 3; j++) v[k + j + 8] = mix(v[k + j + 8], 0.82 + j * 0.055, cap);
+        }
+      }
+      if (!far && i > 0) {
+        const tip = [x * 1.8, y + 0.065, z * 1.8];
+        rail(v, [x, y + 0.12, z], tip, 0.018, [0.36, 0.25, 0.16], 0.62, 3);
+        for (let j = -1; j <= 1; j++) {
+          const bx = tip[0] + 0.039 * j * Math.sin(a), bz = tip[2] - 0.039 * j * Math.cos(a);
+          const by = y + 0.008 + Math.abs(j) * 0.037;
+          rail(v, [bx, by, bz], [bx, by + 0.069, bz], 0.025, [0.84, 0.13, 0.07], 0.65, 4);
+        }
+      }
+    }
+  } else {
+    const reed = id === "reed" || id === "rushes", spikes = id === "yucca";
+    const count = far ? 11 : 26;
+    for (let j = 0; j < count; j++) {
+      const a = 2.4 * j, f = j / count;
+      const r = (spikes ? 0.04 : 0.29) * f, tip = 0.15 + 0.32 * f;
+      const y = (1 - 0.55 * f) * (0.81 + 0.17 * Math.sin(j * 1.81));
+      const point = (d, h, w = 0) => [d * Math.cos(a) - w * Math.sin(a), h, d * Math.sin(a) + w * Math.cos(a)];
+      const rgb = [0.34 + 0.09 * Math.cos(a), 0.48 + 0.10 * Math.sin(a), spikes ? 0.32 : 0.20];
+      const root = point(r, -0.065), mid = point(r * 0.85 + 0.11, y * 0.56);
+      for (const side of [-1, 1]) {
+        const edge = point(r * 0.85 + 0.071, y * 0.58, side * (spikes ? 0.083 : 0.045));
+        bladeFace(v, root, mid, edge, rgb.map(c => c * 0.7));
+        bladeFace(v, edge, mid, point(tip, y), rgb);
+      }
+      if (!far && (reed || id === "flowers") && j % 5 === 1) {
+        const head = point(r + 0.04, y * 0.58 + 0.36);
+        rail(v, root, head, 0.009, [0.49, 0.51, 0.22], 0.77, 3);
+        rail(v, head, point(r + 0.047, head[1] + (reed ? 0.11 : 0.05)), reed ? 0.022 : 0.043,
+          reed ? [0.57, 0.33, 0.16] : [0.95, 0.72, 0.27], 1.08, 5);
+      }
+    }
+  }
+  for (let k = 0; k < v.length; k += 11) v[k + 6] = clamp(v[k + 1]) * 0.55;
+  return new Float32Array(v);
+}
+
 function coneVertices(sides, taper) {
   const vertices = [];
   for (let j = 0; j < sides; j++) {
@@ -535,6 +569,140 @@ function rail(vertices, start, end, width, color, taper = 1, sides = 6) {
     if (taper) bladeFace(vertices, end, d, c, color);
     bladeFace(vertices, start, b, a, color);
   }
+}
+
+// Bow gear is drawn in one pass per style. UV carries each vertex's displacement
+// at full draw, so the same mesh can flex independently for every contestant.
+const bowNockY = 0.082;
+const bowAtRest = -0.166;
+const bowTipY = 0.734;
+const bowPull = 0.365;
+function arcOffset(y, draw) {
+  const t = clamp((Math.abs(y) - 0.13) / (bowTipY - 0.13));
+  return [-Math.sign(y) * 0.062 * t * t * draw, -0.142 * t * t * draw];
+}
+
+function arcVertices(id) {
+  const v = [];
+  const storm = id === "stormcaller", forest = id === "whisperstring";
+  const metal = storm ? [0.84,0.90,0.98] : [1.08,0.73,0.30];
+  const wood = storm ? [0.20,0.23,0.38] : forest ? [0.16,0.39,0.31] : [0.60,0.30,0.135];
+  const dark = storm ? [0.095,0.11,0.21] : forest ? [0.086,0.18,0.16] : [0.24,0.10,0.055];
+  const enamel = storm ? [0.36,0.46,0.95] : forest ? [0.23,0.67,0.50] : [0.64,0.15,0.083];
+  const light = storm ? [0.63,1.32,1.75] : forest ? [0.69,1.17,0.84] : [1.04,0.87,0.59];
+  const center = t => 0.048 * Math.sin(TAU * t) + bowAtRest * t * t * (2 - t);
+  const yFor = t => 0.13 + (bowTipY - 0.13) * t;
+  const width = t => (storm ? 0.038 : 0.032) - 0.018 * t + 0.007 * Math.sin(2 * TAU * t);
+  const band = (a, b, radius, color, taper = 1) => rail(v, [0,a,0], [0,b,0], radius, color, taper, 10);
+  band(-0.14, 0.14, 0.024, dark);
+  for (let j = -6; j <= 5; j++) {
+    const y = j * 0.014;
+    band(y, y + 0.0125, 0.0255, j % 4 ? wood : dark, 1.05);
+  }
+  for (const side of [-1, 1]) {
+    band(side * 0.094, side * 0.149, 0.026, dark, 1.44);
+    band(side * 0.101, side * 0.112, 0.030, metal, 1.14);
+    band(side * 0.120, side * 0.146, 0.036, enamel, 1.07);
+    band(side * 0.143, side * 0.153, 0.039, metal);
+    // Bevelled limbs with contrasting edge laminations and a raised central spine.
+    const rim = [[-1,-0.48],[-0.80,-0.85],[-0.32,-1],[0,-1.08],[0.32,-1],[0.80,-0.85],
+      [1,-0.48],[1,0.43],[0.65,0.9],[-0.65,0.9],[-1,0.43]];
+    const palette = [metal,dark,wood,wood,dark,metal,wood,dark,enamel,dark,wood];
+    let last;
+    for (let i = 0; i <= 32; ++i) {
+      const t = i / 32, y = side * yFor(t), z = center(t), w = width(t);
+      const ring = rim.map(([u,k]) => [u * w,y,z + k * w * 0.72]);
+      if (last) {
+        const collar = [4,5,12,25,31].includes(i);
+        ring.forEach((point, j) => {
+          const k = (j + 1) % ring.length;
+          const color = collar ? i === 4 ? enamel : metal : palette[j];
+          const a = last[j], b = last[k], c = ring[k], d = point;
+          if (side > 0) {
+            bladeFace(v, a,d,b,color); bladeFace(v, b,d,c,color);
+          } else {
+            bladeFace(v, a,b,d,color); bladeFace(v, b,c,d,color);
+          }
+        });
+      }
+      last = ring;
+    }
+    // Inlaid lozenges and a polished centre rivet on the player's side.
+    for (const [t, span] of [[0.073,0.028],[0.208,0.043],[0.304,0.043],[0.56,0.067],[0.71,0.026]]) {
+      for (const size of [1,0.64]) {
+        const gem = (a,b) => {
+          const k = t + b * span * size;
+          return [width(k) * a * size, side * yFor(k), center(k) - width(k) * (size === 1 ? 0.86 : 0.95)];
+        };
+        const ridge = gem(0,0); ridge[2] -= 0.006;
+        const border = [gem(0,-1),gem(-0.63,0),gem(0,1),gem(0.63,0)];
+        const shade = size === 1 ? metal : t < 0.1 ? light : enamel;
+        for (let j = 0; j < 4; j++) bladeFace(v, border[j], border[(j+1)%4], ridge, shade);
+      }
+    }
+    rail(v, [0,side*0.724,center(0.984)], [0,side*0.759,bowAtRest+0.01], 0.017, metal, 0.48);
+    if (storm) {
+      for (const t of [0.15,0.23,0.31]) {
+        const y = side * yFor(t), z = center(t);
+        rail(v, [0,y,z], [0, y+side*0.085,z+0.072], 0.032, enamel, 0);
+        rail(v, [0,y,z], [0, y+side*0.065,z+0.077], 0.014, light, 0);
+      }
+    }
+  }
+  for (let i = 0; i < v.length; i += 11) {
+    const [dy, dz] = arcOffset(v[i + 1], 1);
+    v[i + 6] = dy; v[i + 7] = dz;
+  }
+  return new Float32Array(v);
+}
+
+function featheredArrow(forest) {
+  const v = [], gold = [0.98,0.72,0.31], ink = [0.14,0.11,0.10];
+  const plume = forest ? [0.20,0.74,0.57] : [0.90,0.24,0.10];
+  const ivory = [1.0,0.95,0.78];
+  const stripe = (a,b,r,c,taper=1) => rail(v, [0,0,a], [0,0,b], r,c,taper,8);
+  stripe(0,0.675,0.0078,[0.72,0.47,0.26]);
+  for (const z of [0,0.022,0.146,0.155,0.628,0.652]) stripe(z,z+0.007,0.0098,gold);
+  for (let j=0;j<3;j++) {
+    const angle = j * TAU / 3 + 0.22;
+    const p = (z,r) => [Math.cos(angle)*r,Math.sin(angle)*r,z];
+    for (let i = 0; i < 11; i++) {
+      const z = 0.026 + i*0.0095;
+      const color = i<2 || i>6 ? ivory : i===3 ? ink : plume;
+      const r = 0.034 - 0.019*(i/10)**2;
+      const a=p(z,0.006),b=p(z-0.015,r),c=p(z-0.006,r-0.0009),d=p(z+0.0095,0.006);
+      bladeFace(v,a,b,c,color);bladeFace(v,a,c,d,color);
+    }
+  }
+  stripe(0.665,0.738,0.021,[0.81,0.86,0.87],0);
+  stripe(0.654,0.665,0.010,ink,1.9);
+  return new Float32Array(v);
+}
+
+function bank(angle) {
+  const s=Math.sin(angle), c=Math.cos(angle);
+  return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1];
+}
+
+// Two-link arm solve in contestant torso space. Pull the rear elbow outward
+// and the front elbow down so both grips stay attached throughout the motion.
+function bowArm(joints, side, target) {
+  const suffix = side > 0 ? "L" : "R";
+  const shoulder = [0.207 * side, 0.412, 0.002];
+  const delta = target.map((x,i) => x - shoulder[i]);
+  const axis = unit(delta);
+  const pole = side > 0 ? [0.58,-1,0.09] : [-1,0.12,-0.22];
+  const outward = unit(cross(axis,cross(pole,axis)));
+  const half = Math.min(0.249,Math.hypot(...delta) * 0.5);
+  const lift = Math.sqrt(0.249 ** 2 - half ** 2);
+  const upper = axis.map((x,i) => x * half + lift * outward[i]);
+  const elbow = [side * 0.038,-0.245,0.017];
+  const turn = align(elbow,upper);
+  // The elbow's parent already includes the shoulder rotation.
+  const lower = delta.map((x,i) => x - upper[i]);
+  const local = [0,4,8].map(i => turn[i]*lower[0]+turn[i+1]*lower[1]+turn[i+2]*lower[2]);
+  joints["upperarm"+suffix] = multiply(pose(...shoulder),turn);
+  joints["forearm"+suffix] = multiply(pose(...elbow),align([0,-0.24,0.075],local));
 }
 
 function relicVertices(id) {
@@ -628,6 +796,201 @@ function relicVertices(id) {
   return new Float32Array(v);
 }
 
+// Keep architecture detail in local space and bake it only once per material set.
+// Relief and standards follow the solid walls and leave traversal routes clear.
+function landmarkTrim(name, arena) {
+  const v = [], gold = [0.93, 0.69, 0.31], bronze = [0.54, 0.32, 0.15], verdigris = [0.16, 0.32, 0.29];
+  const iron = [0.19, 0.21, 0.215], oak = [0.31, 0.20, 0.135], bevel = [0.54, 0.37, 0.23];
+  const stone = rockTints[arena] ?? rockTints[0], dye = dyes[arena] ?? dyes[0];
+  const box = (...args) => fitBox(v, ...args);
+  const strut = (...args) => rail(v, ...args);
+  const band = (b, t, r, r2, c) => strut([0,b,0],[0,t,0],r,c,r2/r,8);
+  const face = (a,b,c,d,normal,tint) => appendFace(v,[a,b,c,d],normal,[0,0],tint);
+  if (name === "plaza") {
+    // One spoke per contestant. The broken borders and alternating enamel
+    // triangles read as a worn compass rose even at a grazing camera angle.
+    const up = [0,1,0];
+    for (let i = 0; i < 96; i++) {
+      const point = (a,r) => [Math.sin((i+a)*TAU/96)*r,0.018,Math.cos((i+a)*TAU/96)*r];
+      const strip = (r,s,tint) => face(point(.01,r),point(.99,r),point(.99,s),point(.01,s),up,tint);
+      strip(14.76,14.86,bronze);
+      strip(14.86,15.13,(i%4) ? verdigris : gold);
+      strip(15.13,15.21,gold);
+      strip(15.38,15.46,i%2 ? bronze : gold);
+      if (i%4) continue;
+      const tip = point(0,i%24 ? 13.46 : 12.45);
+      for (const s of [-1,1]) {
+        const color = s>0 ? gold : bronze;
+        for (const p of [tip,point(0,14.76),point(s*.44,14.76)]) appendVertex(v,p,up,[0,0],color);
+        for (const p of [point(0,15.95),point(0,15.46),point(s*.32,15.46)]) appendVertex(v,p,up,[0,0],color);
+      }
+    }
+  } else if (name === "crest") {
+    // Hammered crown and paired crossbars attached to the bronze horn.
+    const at = (a,r,z) => [Math.sin(a)*r,7.51+Math.cos(a)*r,z];
+    for (let j = -7; j <= 7; j++) {
+      const a = j*Math.PI/16;
+      const reach = j%2 ? 1.44 : j===0 ? 2.23 : 1.92-0.055*Math.abs(j);
+      const left = at(a-.094,.92,.38), right = at(a+.094,.92,.38), tip = at(a,reach,.29);
+      const high = at(a,1.12,.55);
+      bladeFace(v,left,high,tip,gold);
+      bladeFace(v,high,right,tip,bronze);
+      bladeFace(v,right,high,left,bronze);
+    }
+    for (const [from,to,r,tint] of [[-.05,.43,1.05,bronze],[.43,.51,.94,gold],[.51,.55,.8,verdigris]]) {
+      strut([0,7.51,from],[0,7.51,to],r,tint,1,20);
+    }
+    for (let i=-2;i<=2;i++) box(i*.222,7.5,.578,.13,1.17-.31*Math.abs(i),.07,gold);
+    for (const s of [-1,1]) {
+      strut([4.35*s,5.26,.37],[6.57*s,5.26,.37],.079,bronze);
+      strut([4.47*s,5.26,.37],[4.47*s,5.20,-.36],.081,gold);
+      strut([6.4*s,5.26,.37],[6.71*s,5.26,.37],.146,gold,.25);
+    }
+  } else if (name === "banner" || name === "sail") {
+    const sail = name === "sail";
+    const baseColor = sail ? [0.86,0.72,0.51] : dye;
+    const cols = 14, rows = sail ? 5 : 12;
+    const point = (i,j) => {
+      const u = i/cols, t = j/rows;
+      const hem = sail ? .78+.16*Math.cos(5.1*i)+.06*Math.cos(i) : .96-.28*Math.abs(u-.5);
+      const bulge = sail ? .12*Math.sin(t*2.1) : 0;
+      return [u-.5, -t*hem, bulge+(.024+.019*t)*Math.sin(u*17+t*2.4)];
+    };
+    for (let i=0;i<cols;i++) for (let j=0;j<rows;j++) {
+      if (sail && ((i===3 || i===10) && j>=3 || i===6 && j===4)) continue;
+      const a=point(i,j), b=point(i+1,j), c=point(i+1,j+1), d=point(i,j+1);
+      const normal=unit([a[2]-b[2], d[2]-a[2], 1/cols]);
+      const edge = i===0 || i===cols-1 || j===rows-2 || j===1;
+      const signal = i>=2 && i<cols-2 && i%2===0 && Math.abs(j-5)<=2-Math.abs(i-6)/2;
+      const tint = (edge || signal) ? (sail ? dye : gold) : baseColor;
+      for (const p of [a,b,c,a,c,d]) {
+        const fold = .79 + .18*Math.sin(p[0]*17 + p[1]*1.2);
+        appendVertex(v,p,normal,[-p[1]*(sail ? 1 : .41),0],[tint[0]*fold,tint[1]*fold,tint[2]*fold]);
+      }
+    }
+  } else if (name === "rigging") {
+    for (const side of [-1,1]) {
+      strut([0,.91,0],[side*1.32,.36,-.024],.022,oak);
+      strut([side*1.32,.36,-.024],[side*2.47,.185,0],.022,oak);
+      for (const length of [.61,2.45]) {
+        const x = side*length;
+        strut([x,.09,0],[x+side*.17,.09,0],.177,iron,1,8);
+      }
+    }
+    for (const level of [.31,.76,.843]) band(level,level+.065,.29,.29,oak);
+  } else if (name === "casement" || name === "parapet") {
+    // Window, shutter and drip ledge. Local X runs the length of the side wall.
+    const keep = name === "parapet", cold = arena === 2;
+    const cap = cold ? [.84,.88,.87] : keep ? stone : bevel;
+    box(0,-.074,0,3.23,.15,.686,keep ? stone : oak);
+    box(0,.619,0,3.65,.112,.643,cap);
+    box(0,-1.474,0,3.04,.148,.632,keep ? stone : oak);
+    for (const side of [-1,1]) {
+      box(side*1.39,-.73,0,.229,1.34,.511,keep ? stone : oak);
+      box(side*1.38,-.241,0,.319,.157,.559,bronze);
+      for (const dir of [-1,1]) {
+        // Slim hinged shutters fold flat against the outer and inner siding.
+        const x = side*2.13, z = dir*.241;
+        if (keep) {
+          for (let i=0;i<6;i++) box(1.44*side,-1.29+i*.212,z,i%2?.346:.248,.192,.081,stone);
+          box(x,-.58,z,.74,1.65,.096,iron);
+          box(x,-.58,z+dir*.055,.612,1.5,.04,dye);
+          for (let j=-1;j<=1;j++) box(x+.14*j,-.57,z+dir*.092,.073,.77-.33*Math.abs(j),.039,gold);
+        } else {
+          for (let j=-2;j<=2;j++) box(x+.191*j,-.74,z,.179,1.44,.061,j%2 ? bevel : oak);
+          for (const level of [-1.235,-.25]) {
+            box(x,level,z+dir*.045,1.02,.098,.055,iron);
+            box(x+side*.405,level,z+dir*.074,.058,.058,.031,gold);
+          }
+          strut([x+.456*side,-.29,z+dir*.041],[x-.456*side,-1.17,z+dir*.041],.052,dye,1,4);
+        }
+        if (cold) {
+          for (let j=0;j<10;j++) {
+            const a=side*(.82+j*.11);
+            strut([a,.64,dir*.303],[a,.411+.142*Math.sin(4*j),dir*.308],.054,[.66,.79,.83],.03,4);
+          }
+        } else if (arena===0 || arena===3) {
+          // Damp walls collect ivy. Do not cover the open sight line.
+          for (let stem=0;stem<3;stem++) {
+            const n=3+((stem*3+(dir+1)*2+side+1)%6);
+            for (let i=0;i<n;i++) {
+              const a = (stem*.26+1.39+.053*Math.sin(i*1.21))*side;
+              const b = .68-i*.102, c = dir*(.34+.025*stem);
+              const left = [a-.111,b,c], right = [a+.111,b+.032,c];
+              const tip = [a+.067*Math.sin(i),b-.213,c+dir*.034];
+              const mid = [a,b-.048,c+dir*.086];
+              const leaf = [.23,.34+.095*Math.sin(i+stem),.135];
+              bladeFace(v,left,tip,mid,leaf);
+              bladeFace(v,mid,tip,right,leaf);
+              bladeFace(v,left,mid,right,leaf);
+            }
+          }
+        }
+      }
+    }
+  } else if (name === "hearth") {
+    // A tapered fire basket. The moving flame and firelight are rendered separately.
+    band(0,.105,.53,.48,iron);
+    band(.105,.16,.49,.39,bronze);
+    band(.16,.54,.31,.21,oak);
+    band(.23,.27,.33,.34,gold);
+    band(.47,.53,.28,.29,gold);
+    band(.53,.64,.29,.53,iron);
+    band(.64,.69,.54,.55,bronze);
+    band(.69,.87,.42,.44,[1.38,.48,.08]);
+    band(.87,.91,.44,.39,[1.66,1.02,.19]);
+    for (let i=0;i<8;i++) {
+      const x=Math.sin(i*TAU/8), z=Math.cos(i*TAU/8);
+      strut([x*.48,.64,z*.48],[x*.57,1.03,z*.57],.05,iron,.55,4);
+    }
+    band(.89,.92,.55,.55,bronze);
+  } else if (name === "tread") {
+    for (const s of [-1,1]) box(0,-.038,s*.475,1.008,.073,.074,[.89,.83,.76]);
+    for (const s of [-1,1]) box(s*.45,-.078,0,.044,.111,1.037,[.38,.32,.26]);
+  } else if (name === "lintel" || name === "arch") {
+    const block = name === "arch";
+    const rim = block ? stone : oak;
+    box(0,.049,0,2.68,.098,.445,rim);
+    box(0,.498,0,2.68,.095,.42,rim);
+    for (const s of [-1,1]) {
+      box(1.19*s,.267,0,.153,.52,.432,block ? stone : bevel);
+      box(.98*s,.267,0,.06,.46,.424,bronze);
+      for (const y of [.165,.374]) box(.59*s,y,0,.61,.041,.386,bronze);
+      for (const face of [-1,1]) {
+        const z = .232*face;
+        strut([.209*s,.27,z],[0,.496,z],.032,gold,1,4);
+        strut([.209*s,.27,z],[0,.072,z],.032,gold,1,4);
+      }
+    }
+    box(0,.276,0,.338,.584,.42,iron);
+    box(0,.277,0,.071,.204,.51,gold);
+  } else if (name === "battlement" || name === "gable") {
+    const block = name === "battlement";
+    const c = block ? stone : oak;
+    for (const s of [-1,1]) {
+      box(s*1.49,1.42,0,.16,2.85,.458,c);
+      for (const side of [-1,1]) {
+        const z=side*.21;
+        if (block) {
+          for (let i=0;i<7;i++) {
+            const width=i%2===0 ? .39 : .255;
+            box(s*(1.55-width/2),.30+i*.365,z,width,.336,.088,stone);
+          }
+        } else {
+          strut([s*1.43,1.71,z],[s*.58,2.64,z],.107,oak,1,4);
+          strut([s*1.45,.24,z],[s*.63,.86,z],.078,oak,1,4);
+          for (const height of [.27,.83,1.78,2.61]) box(s*1.37,height,side*.263,.069,.069,.045,bronze);
+        }
+      }
+      box(0,2.45,s*.257,1.13,.066,.086,iron);
+      for (const side of [-1,1]) box(side*.52,2.445,s*.257,.083,.111,.112,gold);
+    }
+    for (const y of [.13,2.65]) box(0,y,0,3.16,.154,.475,c);
+    if (!block) box(0,.85,0,3.13,.091,.465,bevel);
+  }
+  return new Float32Array(v);
+}
+
 function wetlandTree(palm, distant) {
   const v = [];
   const bark = palm ? [0.53, 0.34, 0.2] : [0.29, 0.215, 0.152];
@@ -636,8 +999,18 @@ function wetlandTree(palm, distant) {
   if (!distant) {
     for (let j = 0; j < (palm ? 13 : 7); j++) {
       if (palm) {
-        const y = 0.22 + 0.51 * j, r = 0.36 - j * 0.01;
-        rail(v, [0, y, 0], [0, y + 0.078, 0], r, [0.34, 0.22, 0.14], 1.06);
+        const y = 0.22 + 0.51 * j, r = 0.34 - j * 0.009;
+        // Tapered leaf scars. The trunk closes the rings, so no interior caps.
+        const ring = (i, edge) => {
+          const a = i * TAU / 9 + 0.17;
+          const radius = r * (edge ? 1.097 : 0.96);
+          return [Math.cos(a) * radius, y + Math.sin(3 * a + j) * 0.054 + edge * 0.18, Math.sin(a) * radius];
+        };
+        for (let i = 0; i < 9; i++) {
+          const tint = [0.35 + 0.046 * Math.sin(i + j), 0.23, 0.14];
+          bladeFace(v, ring(i, 0), ring(i, 1), ring(i + 1, 1), tint);
+          bladeFace(v, ring(i, 0), ring(i + 1, 1), ring(i + 1, 0), tint);
+        }
       } else {
         const t = TAU * j / 7, side = 0.6 + 0.37 * Math.abs(Math.sin(j));
         rail(v, [0, 1.45, 0], [Math.cos(t) * side, -0.2, Math.sin(t) * side], 0.17, bark, 1.16, 4);
@@ -661,6 +1034,11 @@ function wetlandTree(palm, distant) {
           const out = shape(u + 0.012, width * side * (1 - u * 0.71));
           bladeFace(v, shape(t), shape(u), out, leaf);
           bladeFace(v, shape(t), out, shape(t + 0.05, side * width), leaf);
+          if (!distant) {
+            const edge = shape(u + 0.052, side * width * (1.29 - u * 0.43));
+            edge[1] -= 0.22;
+            bladeFace(v, shape(t, side * width * 0.47), edge, out, leaf.map(c => c * 1.13));
+          }
         }
       }
     } else {
@@ -669,12 +1047,17 @@ function wetlandTree(palm, distant) {
       const tip = point(r, y - 0.7);
       if (!distant) rail(v, [0, y - 2.6, 0], tip, 0.128, bark, 0.4, 4);
       const leaf = [0.19 + 0.034 * Math.sin(j), 0.34 + 0.07 * Math.cos(j), 0.24];
-      rail(v, tip, point(r, y + 0.56), 1.48, leaf, 0.54, distant ? 4 : 7);
+      const center = point(r, y - 0.13);
+      leafCluster(v, ...center, 1.58, 1.03, a, leaf, distant);
       if (!distant) {
         for (let i = -1; i <= 1; i++) {
-          const edge = r + 1.3 - Math.abs(i) * 0.2, drop = 1.62 + 0.8 * Math.sin(3.1 * i + j);
-          bladeFace(v, point(edge, y - 0.35, i * 0.52 + 0.13), point(edge, y - 0.35, i * 0.52 - 0.13),
-            point(edge + 0.074, y - drop - 0.77, i * 0.52), [0.35, 0.46, 0.32]);
+          const edge = r + 1.06 - Math.abs(i) * 0.2, drop = 1.62 + 0.8 * Math.sin(3.1 * i + j);
+          const strip = t => point(edge + 0.19 * Math.sin(t * 3.4), y - 0.27 - t * drop, i * 0.52 + 0.13 * t);
+          const tint = [0.35, 0.46, 0.32];
+          const knot = strip(0.49);
+          bladeFace(v, strip(0), knot, point(edge, y - 0.28, i * 0.52 - 0.22), tint);
+          bladeFace(v, knot, point(edge + 0.24, knot[1] - 0.1, i * 0.52 - 0.12), strip(1.21), tint);
+          bladeFace(v, strip(0.24), knot, point(edge + 0.33, knot[1] - 0.54, i * 0.52 + 0.20), leaf);
         }
       }
     }
@@ -682,6 +1065,233 @@ function wetlandTree(palm, distant) {
   // Bake the wind mask into the unused first UV channel. Roots never move.
   for (let i = start; i < v.length; i += 11) v[i + 6] = clamp(Math.hypot(v[i], v[i + 2]) / 2.6);
   return new Float32Array(v);
+}
+
+// Each type has a single instanced mesh per LOD. Plant roots carry no wind
+// weight. The blades lighten toward their tips, even in diffuse light.
+function groundCoverMesh(type, coarse) {
+  const v = [], up = [0, 1, 0];
+  const tint = (c, s) => c.map(n => n * s);
+  const vegetation = type !== "gravel" && type !== "drift";
+  const vertex = (p, c, n) => appendVertex(v, p, n, [vegetation ? clamp(p[1]) * 0.88 : 0, 0], c);
+  const tri = (a, b, c, color, normal = up) => {
+    vertex(a, color, normal); vertex(b, color, normal); vertex(c, color, normal);
+  };
+  if (type === "lily") {
+    for (const [x, z, r, turn] of [[0,0,0.19,0], [0.29,0.18,0.13,2], [-0.23,0.17,0.08,4]]) {
+      const rim = a => [x + r * Math.sin(turn + a), 0.005, z + r * Math.cos(turn + a)];
+      for (let i = 0; i < 9; i++) {
+        tri([x,0,z], rim(i*TAU/10), rim((i+1)*TAU/10), [0.22, 0.48 + 0.025 * (i % 3), 0.20]);
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = i * TAU / 8;
+      tri([0,0.015,0], [0.063*Math.sin(a),0.085,0.063*Math.cos(a)],
+        [0.043*Math.sin(a+0.8),0.047,0.043*Math.cos(a+0.8)], [1,0.81 + 0.11 * (i % 2),0.92]);
+    }
+  } else if (type === "gravel") {
+    for (const [x, z, r] of [[0, 0, 0.14], [0.16, 0.16, 0.07], [-0.23, 0.09, 0.055], [0.24, -0.07, 0.04]]) {
+      const edge = i => [x + r * Math.sin(i * TAU / 5), -0.028, z + r * 0.72 * Math.cos(i * TAU / 5)];
+      for (let i = 0; i < 5; i++) {
+        const angle = (i + 0.5) * TAU / 5;
+        tri(edge(i), edge(i + 1), [x + r * 0.23, r * 0.63, z - r * 0.12],
+          [0.89, 0.9, 0.92], [Math.sin(angle), 1, Math.cos(angle)]);
+      }
+    }
+  } else if (type === "drift") {
+    rail(v, [-0.39, 0.02, -0.1], [0.05, 0.06, 0.02], 0.058, [0.68,0.52,0.33], 0.8, 5);
+    rail(v, [0, 0.058, 0.02], [0.38, 0.02, -0.06], 0.045, [0.74,0.59,0.39], 0.4, 5);
+    rail(v, [0.09, 0.05, 0.01], [0.23, 0.13, 0.25], 0.03, [0.65,0.52,0.38], 0.29, 4);
+  } else {
+    const fan = type === "rosette", reed = type === "reeds", fern = type === "fern";
+    const tuft = type === "tuft", frost = type === "heather";
+    const leaf = frost ? [0.24,0.35,0.34] : tuft ? [1,1,1] : reed ? [0.53,0.63,0.25] :
+      fern ? [0.24,0.53,0.22] : fan ? [0.25,0.51,0.38] : [0.36,0.56,0.22];
+    const count = fern ? 6 : coarse ? 9 : fan ? 15 : 21;
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.39996, s = Math.sin(a), c = Math.cos(a);
+      const r = i * 0.61803 % 1;
+      const length = (fern ? 0.48 : fan ? 0.31 : reed ? 0.26 : 0.19) * (0.63 + r * 0.66);
+      const height = (reed ? 0.73 : fan ? 0.4 : fern ? 0.32 : 0.35) * (1.06 - 0.53 * r);
+      const spread = fan || fern ? 0 : ((i * 0.423) % 1) * 0.27;
+      const point = (t, side = 0) => {
+        const offset = spread + length * t * (0.4 + 0.6 * t);
+        const y = height * t * (1 + (fern ? 1.85 : 0.65) * (1 - t)) - (1 - t) * 0.046;
+        return [s * offset + c * side, y, c * offset - s * side];
+      };
+      const w = fan || frost ? 0.065 : fern ? (coarse ? 0.089 : 0.014) : coarse ? 0.054 : 0.022;
+      const base = tint(leaf, 0.39 + 0.18 * r), mid = tint(leaf, 0.7 + 0.26 * r);
+      const tip = frost ? [0.81,0.87,0.92] : tint(leaf, 1.05 + 0.17 * r);
+      const n = [s, 0.85, c], left = point(0, -w), right = point(0, w), apex = point(1);
+      if (coarse) {
+        vertex(left, base, n); vertex(right, mid, n); vertex(apex, tip, n);
+        continue;
+      }
+      const l = point(0.57, -w * 0.65), h = point(0.57, w * 0.65);
+      vertex(left, base, n); vertex(right, base, n); vertex(l, mid, n);
+      vertex(l, mid, n); vertex(right, base, n); vertex(h, mid, n);
+      vertex(l, mid, n); vertex(h, mid, n); vertex(apex, tip, n);
+      if (frost) {
+        tri(point(0.7, -0.072), apex, point(0.75, 0.072), [0.78,0.81,0.82], n);
+      } else if (fern) {
+        for (let j = 0; j < 5; j++) {
+          const t = 0.23 + j * 0.13;
+          for (const side of [-1, 1]) {
+            tri(point(t), point(t + 0.2, side * (0.10 - j * 0.014)), point(t + 0.16),
+              tint(mid, 0.91 + j * 0.078 + side * 0.067), n);
+          }
+        }
+      }
+    }
+    if (reed || type === "blooms") {
+      for (const side of [-1, 1]) {
+        const y = (reed ? 0.81 : 0.4) + side * 0.057, x = 0.15 * side, z = side * 0.073;
+        const bud = [x, y, z];
+        const stem = [0.45, 0.53, 0.18];
+        for (const [dx, dz] of [[0.01,0], [0,0.01]]) {
+          const a = [x - dx, y, z - dz], b = [x + dx, y, z + dz];
+          tri([x * 0.52, -0.02, z], a, b, stem);
+          if (reed) {
+            const head = [0.44, 0.23, 0.086];
+            tri([x - dx * 3, y - 0.12, z - dz * 3], [x + dx * 3, y - 0.12, z + dz * 3], [x, y + 0.1, z], head);
+          }
+        }
+        if (!reed) {
+          const petals = side > 0 ? [1, 0.94, 0.75] : [0.92, 0.62, 0.18];
+          const petal = a => [x + Math.sin(a) * 0.066, y + 0.014 + Math.cos(a) * 0.026, z + Math.cos(a) * 0.056];
+          for (let i = 0; i < (coarse ? 3 : 6); i++) {
+            const t = i * TAU / (coarse ? 3 : 6);
+            tri(bud, petal(t), petal(t + (coarse ? 2 : 0.88)), petals);
+          }
+          tri([x - 0.023, y + 0.019, z], [x + 0.023, y + 0.019, z], [x, y + 0.013, z + 0.024], [0.85,0.42,0.09]);
+        }
+      }
+    }
+  }
+  return new Float32Array(v);
+}
+
+const COVER_CELL = 8, COVER_SAMPLES = 10;
+const coverKey = (x, z) => x + 512 * z;
+const coverTints = [[0.47,0.62,0.24], [0.8,0.61,0.31], [0.59,0.62,0.54], [0.44,0.56,0.22], [0.68,0.71,0.27]];
+
+// Rasterize a conservative footprint into a sparse tile index. Building a floor
+// clears the cosmetic layer beneath it without changing the simulated world.
+function coverBlockers(rows) {
+  const cells = new Map();
+  for (const row of rows) {
+    if (!row || row[9] === "vegetation" || Math.abs(row[1]) > 10000 || Math.abs(row[3]) > 10000) continue;
+    const [, x, , z, , yaw = 0, w, , d] = row;
+    const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
+    const rx = Math.min(32, (w * c + d * s) * 0.5 + 0.56);
+    const rz = Math.min(32, (d * c + w * s) * 0.5 + 0.56);
+    const box = { x, z, rx, rz };
+    for (let b = Math.floor((z - rz) / COVER_CELL); b <= Math.floor((z + rz) / COVER_CELL); b++) {
+      for (let a = Math.floor((x - rx) / COVER_CELL); a <= Math.floor((x + rx) / COVER_CELL); a++) {
+        const key = coverKey(a, b);
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(box);
+      }
+    }
+  }
+  return cells;
+}
+
+function coveredByProp(boxes, x, z) {
+  if (boxes) for (const b of boxes) if (Math.abs(b.x - x) < b.rx && Math.abs(b.z - z) < b.rz) return true;
+  return false;
+}
+
+function groundCoverTile(world, tx, tz, boxes) {
+  const { arena, terrain } = world;
+  const { size, originX, originZ, step, heights, paths, waters } = terrain;
+  let seed = (Math.imul(tx, 73856093) ^ Math.imul(tz, 19349663) ^ world.seed) >>> 0;
+  const rand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const tile = [];
+  for (let j = 0; j < COVER_SAMPLES; j++) for (let k = 0; k < COVER_SAMPLES; k++) {
+    const x = (tx + (k + rand()) / COVER_SAMPLES) * COVER_CELL;
+    const z = (tz + (j + rand()) / COVER_SAMPLES) * COVER_CELL;
+    if (x*x + z*z < 22.6**2 || coveredByProp(boxes, x, z)) continue;
+    const fx = (x - originX) / step, fz = (z - originZ) / step;
+    if (fx < 0 || fz < 0 || fx >= size - 1 || fz >= size - 1) continue;
+    const a = Math.floor(fx), b = Math.floor(fz), u = fx - a, v = fz - b;
+    const i = b * size + a, next = i + (u > v ? 1 : size), last = i + size + 1;
+    // Interpolate on the same diagonal as buildTerrain, including the path mask.
+    const path = paths ? paths[i] * (1 - Math.max(u,v)) + paths[next] * Math.abs(u-v) + paths[last] * Math.min(u,v) : 0;
+    if (path > 0.53) continue;
+    const dx = (u > v ? heights[next] - heights[i] : heights[last] - heights[next]) / step;
+    const dz = (u > v ? heights[last] - heights[next] : heights[next] - heights[i]) / step;
+    if (dx*dx + dz*dz > 0.61) continue;
+    const y = heights[i] + step * (dx * u + dz * v);
+    const level = waters?.[i] ?? waters?.[next] ?? waters?.[last] ?? waters?.[i + (u > v ? size : 1)];
+    const margin = level == null ? Infinity : y - level;
+    const lily = arena === 3 && margin < -0.32 && margin > -1.25;
+    if (margin < -0.32 && !lily) continue;
+    const wet = margin < 0.28 || (arena === 3 && y < -0.13);
+    const sand = arena === 4 && y < 1.15;
+    const patch = Math.sin(0.37*x + Math.sin(z*0.62)) * Math.cos(z*0.34) + 0.4 * Math.sin(0.23*z - x*0.19);
+    const density = lily ? 0.14 : wet ? 0.6 : sand ? 0.33 : arena === 1 || arena === 2 ? 0.34 : 0.79;
+    if (rand() > density * (1 + 0.77 * patch) * (1 - smooth((path - 0.28) / 0.29))) continue;
+    const f = rand();
+    const type = lily ? "lily" : sand ? (f < 0.46 ? "gravel" : f < 0.58 ? "drift" : "tuft") :
+      wet ? "reeds" : arena === 2 ? (f < 0.28 ? "gravel" : f < 0.58 ? "heather" : "tuft") :
+      arena === 1 ? (f < 0.4 ? "gravel" : f < 0.53 ? "rosette" : "tuft") :
+      f < 0.089 ? "gravel" : f < 0.18 ? "blooms" : f < 0.3 ? (arena === 4 ? "rosette" : "fern") :
+      arena === 3 && f < 0.46 ? "reeds" : "tuft";
+    const scale = (wet ? 0.63 : 0.74) + 0.56 * rand(), lum = 0.76 + 0.43 * rand();
+    const tone = type === "tuft" ? coverTints[arena] : type === "gravel" ? rockTints[arena] : solid;
+    const tint = [(tone?.[0] ?? 1) * lum, (tone?.[1] ?? 1) * lum, (tone?.[2] ?? 1) * lum, 1];
+    const matrix = pose(x, lily ? level + 0.028 : y - 0.014, z, TAU * rand(), 0, scale);
+    if (!lily) {
+      matrix[1] = dx * matrix[0] + dz * matrix[2];
+      matrix[9] = dx * matrix[8] + dz * matrix[10];
+    }
+    tile.push({ type, x, z, scale, tint, matrix, rarity: rand() });
+  }
+  return tile;
+}
+
+// Five silhouettes share the collision footprint and an even landing at
+// the stone's actual top. Keep the same outline in the shadow and far passes.
+function outcropVertices(variant) {
+  const data = [];
+  let seed = 45216 + variant*91;
+  const random = () => ((seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296);
+  function facet(x,z,w,h,d,count,shade,main) {
+    const seam = random()*TAU;
+    const angles = Array.from({length:count}, (_,i)=> (i+random()*0.44) * TAU / count + seam);
+    const radii = angles.map(()=>0.91+0.09*random());
+    const tilt = random()*0.12-0.06;
+    const ring = (y,r,rough) => angles.map((angle,i) => {
+      const length = radii[i]*r*(1.0-random()*rough*0.46);
+      return [x + Math.cos(angle)*w*length + tilt*y*w,
+        (y+rough*(random()-0.5))*h, z+Math.sin(angle)*d*length-tilt*y*d];
+    });
+    const courses = main ? [ring(-0.18,0.51,0.07),ring(0.31,0.53,0.31),ring(0.79,0.48,0.19),ring(1,0.34,0)]
+      : [ring(-0.15,0.51,0.15),ring(0.76,0.43,0.3),ring(1,0.28,0)];
+    for(let i=0;i<count;i++) {
+      const j = (i+1)%count;
+      for(let k=1;k<courses.length;k++) {
+        const a = courses[k-1], b = courses[k];
+        const tone = shade * (0.65 + 0.28*k/courses.length + 0.18*random());
+        const color = [tone,tone,tone];
+        bladeFace(data,a[i],b[i],b[j],color);
+        bladeFace(data,a[i],b[j],a[j],color);
+      }
+      const top = courses[courses.length-1];
+      bladeFace(data,top[i],[x,h,z],top[j],[shade,shade,shade]);
+    }
+  }
+  facet(0,0,1,1,1,9,1,true);
+  for (let i=0; i<3; i++) {
+    const a = variant + i * 2.15 + random();
+    const r = 0.18+random()*0.14;
+    facet(Math.cos(a)*0.397,Math.sin(a)*0.397,r,0.13+random()*0.35,r*0.94,5,0.75+random()*0.28,false);
+  }
+  return new Float32Array(data);
 }
 
 function terrainTint(arena, x, z, height) {
@@ -826,8 +1436,8 @@ export class ArenaRenderer {
     this.assets = new AbortController();
     this.scene = program(gl, vertexSource, fragmentSource);
     this.backdrop = program(gl, skyVertex, skyFragment);
-    this.sceneU = uniforms(gl, this.scene, "eye rightSide upSide forwardSide projection viewModel paint ground soil pavers fog sun waterColor fogRange nearestFire light clock material");
-    this.skyU = uniforms(gl, this.backdrop, "sky painted rightSide upSide forwardSide fog sun skyTint projection light rain");
+    this.sceneU = uniforms(gl, this.scene, "eye rightSide upSide forwardSide projection viewModel paint ground soil pavers fog sun waterColor fogRange nearestFire light clock material relief shadows lightSpace shadowTexel rain biome detail");
+    this.skyU = uniforms(gl, this.backdrop, "sky painted rightSide upSide forwardSide fog sun skyTint projection light rain clock biome relief");
     this.attrib = uniformsForAttributes(gl, this.scene);
     this.instanceBuffer = gl.createBuffer();
     this.blankVAO = gl.createVertexArray();
@@ -839,8 +1449,8 @@ export class ArenaRenderer {
     this.timbers = this.makeMesh(boxVertices(), 6);
     this.masonry = this.makeMesh(boxVertices(), 7);
     this.botany = new Map();
+    this.outcrops = new Map();
     this.trunk = this.makeMesh(coneVertices(7, 0.66));
-    this.canopy = this.makeMesh(coneVertices(8, 0.04));
     this.rock = this.makeMesh(coneVertices(6, 0.47));
     this.flame = this.makeMesh(coneVertices(6, 0));
     this.footprint = this.makeMesh(footprintVertices());
@@ -849,6 +1459,8 @@ export class ArenaRenderer {
     this.shield = this.makeMesh(shieldVertices());
     this.crossbow = this.makeMesh(crossbowVertices());
     this.bolt = this.makeMesh(boltVertices());
+    this.archery = new Map();
+    this.bowMotion = null;
     this.gearFallback = { sword: this.sword, shield: this.shield, bolt: this.bolt };
     this.textures = new Map();
     this.painted = false;
@@ -859,6 +1471,15 @@ export class ArenaRenderer {
     this.createTexture("soil", 2, [118, 101, 78]);
     this.createTexture("pavers", 3, [123, 121, 112]);
     this.createTexture("sky", 4, [102, 144, 174]);
+    this.createTexture("relief", 5, [128, 128, 128]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, reliefPixels());
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    this.anisotropy = gl.getExtension("EXT_texture_filter_anisotropic");
+    this.depthPass = program(gl, depthVertex, depthFragment);
+    this.depthU = gl.getUniformLocation(this.depthPass, "lightSpace");
+    this.shadowMap = null;
+    this.allocateShadows();
     if (this.world) this.requestAssets(this.world.arena);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -956,6 +1577,93 @@ export class ArenaRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);
     if (name === "sky") this.painted = true;
+    else this.filterTexture();
+  }
+
+  filterTexture() {
+    const gl = this.gl, ext = this.anisotropy;
+    if (!ext) return;
+    this.filterLimit ??= gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+    const amount = this.quality === qualities.performance ? 1 : this.quality === qualities.balanced ? 2 : 4;
+    gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(amount, this.filterLimit));
+  }
+
+  releaseShadows() {
+    if (!this.shadowMap) return;
+    this.gl.deleteTexture(this.shadowMap.texture);
+    this.gl.deleteFramebuffer(this.shadowMap.target);
+    this.shadowMap = null;
+  }
+
+  allocateShadows() {
+    const gl = this.gl;
+    const settings = shadowSettings.get(this.quality);
+    const size = settings?.size ?? 1;
+    if (this.shadowMap?.size === size) return;
+    this.releaseShadows();
+    const target = gl.createFramebuffer(), texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.shadowMap = { texture, target, size, complete, valid: false };
+  }
+
+  renderShadows(camera, conditions, now, elapsed) {
+    const settings = shadowSettings.get(this.quality);
+    const map = this.shadowMap;
+    if (!settings || !map.complete) return;
+    const { radius, size, interval } = settings;
+    const sun = conditions.sun;
+    // Refresh at a limited rate. A stationary camera only needs updates
+    // when the sun has moved perceptibly or construction changes.
+    if (map.valid && this.propChanges.size === map.changes) {
+      const travel = Math.hypot(camera.x-map.x,camera.y-map.y,camera.z-map.z);
+      const movement = Math.hypot(sun[0]-map.sun[0],sun[1]-map.sun[1],sun[2]-map.sun[2]);
+      if (travel < 4 && movement < 0.02 && now - map.stamp < 1250 && map.modelCount === this.models.size) return;
+      if (travel < radius * 0.32 && movement < 0.08 && now - map.stamp < interval) return;
+    }
+    const gl = this.gl, batch = new Map();
+    const {x,y,z} = camera;
+    const matrix = sunMatrix(x,y,z,sun,radius,size);
+    // Include scenery behind the camera, so shadows survive a turn.
+    for (const p of this.propsNear(camera)) {
+      const [id, px, , pz, , , w, h, d, kind] = p;
+      if (kind === "pickup" || kind === "vegetation" || !(h > 0.35 || kind === "structure" || id.startsWith("wild_"))) continue;
+      const range = radius*1.25 + Math.max(w,d,Math.min(h,14));
+      if ((x-px)**2 + (z-pz)**2 > range*range) continue;
+      this.prop(batch, p, elapsed, trees.has(id) && (x-px)**2 + (z-pz)**2 > radius**2);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, map.target);
+    gl.viewport(0, 0, size, size);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(this.depthPass);
+    gl.uniformMatrix4fv(this.depthU, false, matrix);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1.35, 2);
+    const cast = (mesh, instances) => {
+      gl.bindVertexArray(mesh.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(instances), gl.DYNAMIC_DRAW);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.count, instances.length/20);
+    };
+    cast(this.terrainMesh, [...pose(), ...solid]);
+    for (const [mesh, instances] of batch) cast(mesh, instances);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    Object.assign(map, { x,y,z,sun,matrix,stamp:now,valid:true,changes:this.propChanges.size,modelCount:this.models.size });
   }
 
   makeMesh(vertices, material = 0, dynamic = false) {
@@ -998,7 +1706,7 @@ export class ArenaRenderer {
     const parts = model.parts;
     const root = parts[0];
     if (parts.length === 1 && !root.x && !root.y && !root.z) {
-      model.flattened = this.makeMesh(root.bytes, solidGear.has(id) ? 0 : 2);
+      model.flattened = this.makeMesh(root.bytes, solidGear.has(id) ? 0 : rocks.has(id) ? 11 : 2);
       return model.flattened;
     }
     const offsets = [];
@@ -1021,7 +1729,7 @@ export class ArenaRenderer {
       }
       offset += part.bytes.byteLength;
     }
-    model.flattened = this.makeMesh(merged, solidGear.has(id) ? 0 : 2);
+    model.flattened = this.makeMesh(merged, solidGear.has(id) ? 0 : rocks.has(id) ? 11 : 2);
     return model.flattened;
   }
 
@@ -1097,6 +1805,7 @@ export class ArenaRenderer {
   }
 
   uploadTerrain() {
+    this.shadowMap.valid = false;
     this.releaseMesh(this.terrainMesh);
     this.releaseMesh(this.waterMesh);
     this.releaseMesh(this.floodMesh);
@@ -1173,6 +1882,15 @@ export class ArenaRenderer {
 
   setQuality(name) {
     this.quality = Object.hasOwn(qualities, name) ? qualities[name] : qualities.balanced;
+    if (!this.contextLost) {
+      this.allocateShadows();
+      for (const [id, {unit, texture}] of this.textures) {
+        if (id === "sky" || id === "relief") continue;
+        this.gl.activeTexture(this.gl.TEXTURE0 + unit);
+        this.gl.bindTexture(this.gl.TEXTURE_2D, texture);
+        this.filterTexture();
+      }
+    }
     this.res = 1;
   }
 
@@ -1223,6 +1941,13 @@ export class ArenaRenderer {
     gl.uniform1i(u.ground, 1);
     gl.uniform1i(u.soil, 2);
     gl.uniform1i(u.pavers, 3);
+    gl.uniform1i(u.relief, 5);
+    gl.uniform1i(u.shadows, 6);
+    gl.uniform1i(u.biome, this.world.arena ?? 0);
+    gl.uniform1i(u.detail, this.quality === qualities.performance ? 0 : this.quality === qualities.balanced ? 1 : 2);
+    gl.uniform1f(u.rain, conditions.rain);
+    gl.uniform1f(u.shadowTexel, this.shadowMap.valid ? 1 / this.shadowMap.size : 0);
+    if (this.shadowMap.valid) gl.uniformMatrix4fv(u.lightSpace, false, this.shadowMap.matrix);
     gl.uniform3fv(u.fog, conditions.fog);
     gl.uniform3fv(u.sun, conditions.sun);
     gl.uniform3fv(u.waterColor, conditions.wet);
@@ -1232,13 +1957,16 @@ export class ArenaRenderer {
     gl.uniform1f(u.clock, clock);
   }
 
-  drawSky(camera, conditions, projection) {
+  drawSky(camera, conditions, projection, clock) {
     const gl = this.gl;
     const u = this.skyU;
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.backdrop);
     gl.bindVertexArray(this.blankVAO);
     gl.uniform1i(u.sky, 4);
+    gl.uniform1i(u.relief, 5);
+    gl.uniform1i(u.biome, this.world.arena ?? 0);
+    gl.uniform1f(u.clock, clock);
     gl.uniform1i(u.painted, this.painted);
     gl.uniform3fv(u.rightSide, camera.right);
     gl.uniform3fv(u.upSide, camera.up);
@@ -1292,6 +2020,20 @@ export class ArenaRenderer {
     return mesh;
   }
 
+  trim(batch, name, matrix, tint) {
+    // This mesh owns the current GL context's trim cache, including after context restore.
+    const cache = this.timbers.trim ??= new Map();
+    const animated = name === "banner" || name === "sail";
+    const arena = animated || name === "arch" || name === "battlement" || name === "casement" || name === "parapet" ? this.world.arena : 0;
+    const key = name + arena;
+    let mesh = cache.get(key);
+    if (!mesh) {
+      mesh = this.makeMesh(landmarkTrim(name, arena), animated ? 8 : 0);
+      cache.set(key, mesh);
+    }
+    this.queue(batch, mesh, matrix, tint);
+  }
+
   architecture(batch, p, highlight) {
     const [id, x, y, z, , yaw, w, h, d] = p;
     const arena = this.world.arena;
@@ -1300,27 +2042,35 @@ export class ArenaRenderer {
     if (id === "wild_planks" || id === "wild_masonry") {
       const blocks = id === "wild_masonry";
       this.queue(batch, blocks ? this.masonry : this.timbers, pose(x, y, z, yaw, 0, w, h, d), blocks ? stone : wood);
-      // Give doorway frames, tower piers and stair landings separate silhouettes.
-      // The inlay stays flush to preserve the playable clearance around openings.
-      if (h > 2.45 && Math.max(w, d) <= 3.5 && Math.min(w, d) < 1.2) {
+      const near = this.currentCamera && (x-this.currentCamera.x)**2 + (z-this.currentCamera.z)**2 <
+        (this.quality.detail * this.res)**2;
+      // Match the modular pieces, including the shared layouts on hosted maps.
+      // Only the trim depends on viewing distance, never the base geometry.
+      if (h > 2.45 && w > 2.95 && w < 3.3 && d < .5) {
+        const origin = pose(x,y,z,yaw);
+        if (near) this.trim(batch, blocks ? "battlement" : "gable", origin);
+        for (const s of [-1,1]) this.trim(batch, "banner",
+          multiply(origin, pose(0,h-.415,s*(d/2+.126),s===1 ? 0 : Math.PI,0,.91,1.8,1)));
+      } else if (w > 2.59 && w < 2.69 && d < .45 && h >= .56 && h < .61) {
+        if (near) this.trim(batch, blocks ? "arch" : "lintel", pose(x,y,z,yaw));
+      } else if (!blocks && w > 5.4 && d < .24 && h < .25) {
+        // Torn sails remain high above the wreck's stair and deck.
+        this.trim(batch, "sail", pose(x,y+.035,z,yaw,0,w*.97,1.55,2.1));
+        if (near) this.trim(batch, "rigging", pose(x,y,z,yaw));
+      } else if (near && d > 2.55 && d < 2.65 && w < .45 && h > .6 && h < .66) {
+        this.trim(batch, blocks ? "parapet" : "casement", pose(x,y,z,yaw+Math.PI/2));
+      } else if (near && w > 1.9 && w < 2.03 && d <= .6 && d > .4) {
+        this.trim(batch, "tread", pose(x,y+h+.004,z,yaw,0,w,1,d), blocks ? stone : wood);
+      } else if (h > 2.45 && Math.max(w, d) <= 3.5 && Math.min(w, d) < 1.2) {
         const trim = blocks ? stone.map((n, i) => i === 3 ? n : n * 0.76) : dark;
         for (const level of [0.09, h - 0.22]) {
           this.queue(batch, this.box, pose(x, y + level, z, yaw, 0, w + 0.054, 0.155, d + 0.054), trim);
         }
         this.queue(batch, this.box, pose(x, y + h - 0.32, z, yaw, 0, w + 0.021, 0.078, d + 0.021),
           dyes[arena] ?? brass);
-        if (w > 2.4 && d < 0.5) {
-          const origin = pose(x, y, z, yaw);
-          for (const s of [-1, 1]) {
-            const face = (a, b, width, height, tint, inset) => this.queue(batch, this.box,
-              multiply(origin, pose(a, b, s * (d / 2 + inset), 0, 0, width, height, 0.009)), tint);
-            face(0, h - 1.65, 0.57, 1.4, dyes[arena] ?? dark, 0.01);
-            face(0, h - 1.45, 0.57, 0.051, brass, 0.018);
-            for (let i = -2; i <= 2; i++) {
-              const length = 0.42 - 0.13 * Math.abs(i);
-              face(i * 0.066, h - 0.93 - length * 0.5, 0.035, length, brass, 0.018);
-            }
-          }
+        if (blocks && h > 3.8 && w > 1 && d > 1) {
+          const origin = pose(x,y,z,yaw);
+          this.trim(batch,"banner",multiply(origin,pose(0,h-.28,d/2+.103,0,0,.9,2.46,1)));
         }
       } else if (h < 0.41 && w > 3.5 && d > 2) {
         this.queue(batch, this.box, pose(x, y + h * 0.32, z, yaw, 0, w + 0.026, h * 0.4, d + 0.026),
@@ -1347,10 +2097,7 @@ export class ArenaRenderer {
         beam(0, h - 0.24, s * (d / 2 + 0.023), 0.068, 0.073, 0.018, metal);
       }
     } else if (id === "wild_beacon") {
-      beam(0, 0, 0, w * 0.61, h, d * 0.61);
-      for (const r of [0.06, 0.67, 0.9]) beam(0, h * r, 0, w, h * 0.10, d, r === 0.67 ? brass : metal);
-      for (let j = 0; j < 4; j++) beam((j & 1 ? 1 : -1) * w * 0.41, h * 0.76,
-        (j & 2 ? 1 : -1) * d * 0.41, w * 0.11, h * 0.24, d * 0.11, brass);
+      this.trim(batch, "hearth", pose(x,y,z,yaw,0,w,h,d));
     } else if (id === "pillar" || id === "wild_pile") {
       part(this.timbers, wood, 0, 0, 0, w * 0.94, h, d * 0.94);
       for (const r of [0.1, 0.86]) beam(0, r * h, 0, w, Math.min(h * 0.08, 0.12), d, metal);
@@ -1460,6 +2207,13 @@ export class ArenaRenderer {
       }
     }
 
+    if (id === "cornucopia") {
+      this.trim(batch, "crest", matrix);
+      for (const side of [-1,1]) this.trim(batch, "banner",
+        multiply(matrix, pose(5.57*side,5.25,.52,0,0,1.57,3.51,1)));
+      const camera = this.currentCamera;
+      if (camera && (x-camera.x)**2+(z-camera.z)**2 < 44**2) this.trim(batch, "plaza", matrix, [.84,.83,.8,1]);
+    }
     if (id === "wild_palm" || id === "wild_cypress") {
       const key = id + (lowDetail ? "_far" : "");
       if (!this.botany.has(key)) this.botany.set(key, this.makeMesh(wetlandTree(id === "wild_palm", lowDetail), 8));
@@ -1470,10 +2224,27 @@ export class ArenaRenderer {
       this.architecture(batch, p, highlight);
       return;
     }
+    if ((!damagedMesh || damagedMesh === id) && kind !== "remnant" && (id === "rock" || id === "boulder" || id === "mesa_rock" || id === "snow_boulder")) {
+      const index = Math.abs(Math.floor(x*7.13 + z*5.91)) % 5;
+      if (!this.outcrops.has(index)) this.outcrops.set(index,this.makeMesh(outcropVertices(index),13));
+      const stone = [[0.53,0.54,0.51,1], [0.82,0.47,0.31,1], [0.59,0.68,0.77,1],
+        [0.43,0.49,0.44,1], [0.64,0.58,0.50,1]][this.world.arena] ?? rockTints[0];
+      this.queue(batch,this.outcrops.get(index),pose(x,y,z,yaw,0,w,h,d),stone);
+      return;
+    }
     const model = damagedMesh || id;
     if (open && id === "gate" && this.rig(batch, model, matrix, highlight ?? solid,
       part => part.name === "leaf" ? pose(part.x, part.y, part.z, Math.PI / 2) : null)) return;
     const mesh = lowDetail ? null : this.flatModel(model) ?? this.flatModel(id);
+    if (trees.has(id)) {
+      const art = mesh && (this.models.get(model) ?? this.models.get(id));
+      const key = id + (lowDetail ? "_far" : art ? "_tips" : "_full");
+      if (!this.botany.has(key)) this.botany.set(key, this.makeMesh(woodlandTree(id, lowDetail, art), 8));
+      const tint = crownTint[Math.abs(Math.floor(x * 5 + z * 3)) % crownTint.length];
+      if (mesh) this.queue(batch, mesh, matrix, highlight ?? tint);
+      this.queue(batch, this.botany.get(key), matrix, highlight ?? tint);
+      return;
+    }
     if (mesh) {
       this.queue(batch, mesh, matrix, highlight ?? solid);
       return;
@@ -1483,20 +2254,13 @@ export class ArenaRenderer {
       const local = pose(ox / size, oy / size, oz / size, angle, 0, width / size, height / size, depth / size);
       this.queue(batch, mesh, multiply(matrix, local), highlight ?? color);
     };
-    if (trees.has(id)) {
-      const winter = id === "snow_fir";
-      const conifer = ["pine", "pinon", "snow_fir"].includes(id);
-      const bark = id === "birch" ? [0.64, 0.58, 0.48, 1] : [0.24, 0.16, 0.10, 1];
-      const leaf = winter ? [0.48, 0.60, 0.55, 1] : [0.21, 0.35, 0.21, 1];
-      const spread = h * (conifer ? 0.51 : 0.77);
-      add(this.trunk, 0, 0, 0, w, h * 0.83, d, bark);
-      add(this.canopy, 0, h * 0.38, 0, spread, h * 0.48, spread * 0.83, leaf);
-      add(this.canopy, 0, h * 0.64, 0, spread * 0.77, h * 0.42, spread * 0.69, leaf);
-    } else if (rocks.has(id)) {
+    if (rocks.has(id)) {
       const color = this.world.arena === 1 ? [0.53, 0.35, 0.24, 1] : this.world.arena === 2 ? [0.60, 0.69, 0.73, 1] : [0.35, 0.39, 0.35, 1];
       add(this.rock, 0, 0, 0, w, h, d, color);
     } else if (kind === "vegetation") {
-      add(this.canopy, 0, 0, 0, w, h, d, [0.27, 0.38, 0.18, 1]);
+      const key = "plant_" + id + (lowDetail ? "_far" : "");
+      if (!this.botany.has(key)) this.botany.set(key, this.makeMesh(harvestPlant(id, lowDetail), 8));
+      add(this.botany.get(key), 0, 0, 0, w, h, d, solid);
     } else if (id === "cornucopia") {
       const bronze = [0.63, 0.42, 0.19, 1];
       for (let j = 0; j < 11; j++) {
@@ -1535,6 +2299,7 @@ export class ArenaRenderer {
     const matrix = alive ? pose(x, y - (crouch ? 0.20 : 0) - recoil * 0.1, z, yaw,
       -0.19 * recoil - 0.21 * staggered + 0.29 * duck + 0.12 * reach, 1, (crouch ? 0.86 : 1) - duck * 0.14, 1)
       : pose(x, y + 0.18, z, fallYaw ?? yaw, -Math.PI / 2);
+    let bowJoints;
     if (alive && nearby && !reach) {
       const advance = shield ? clamp(Math.max(guard ? 0.85 : 0, guardBlend || 0)) : 0;
       if (shield) this.queue(batch, this.gearMesh(shields.has(shieldKind) ? shieldKind : "shield"), multiply(matrix,
@@ -1544,8 +2309,18 @@ export class ArenaRenderer {
         this.drawCrossbow(batch, multiply(matrix, pose(-0.21, 1.14 - movement.lower * 0.27, 0.31,
           0.3 * movement.lower, 0.2 + movement.lower * 0.45)), reload || 0, loaded);
       } else if (bows.has(weapon)) {
-        this.drawBow(batch, multiply(matrix, pose(0.29 - draw * 0.09, 1.32 + draw * 0.04, 0.35 + draw * 0.10, 0.21)),
-          draw, arrow && !striking, weapon);
+        const release = clamp(1 - striking / 0.36);
+        const pull = striking ? 1 - smooth(release * 5) : clamp(draw);
+        const snap = Math.sin(Math.PI * smooth(release));
+        const raise = Math.max(pull, guardBlend || 0, 1 - release);
+        const torso = multiply(matrix,pose(0,0.93,0,0,crouch ? 0.24 : 0));
+        const local = multiply(pose(0.18 - raise*0.045,0.31 + raise*0.18 + 0.025*gait,0.34 + raise*0.12,
+          0.63 - raise*0.14,0.18*(1-raise) - 0.12*snap,-0.74,0.74,0.74), bank(-0.28 + raise * 0.24));
+        const string = this.drawBow(batch,multiply(torso,local),pull,arrow && !striking,weapon);
+        bowJoints = {};
+        bowArm(bowJoints,1,transformedPoint(local,0,-0.018,0,1));
+        bowArm(bowJoints,-1,transformedPoint(local,0.035 + snap * 0.12,bowNockY,
+          string - (1 - smooth(release)) * bowPull * (1-pull),1));
       }
     }
     const armorMesh = this.flatModel(armor);
@@ -1554,6 +2329,7 @@ export class ArenaRenderer {
     const swing = Math.sin(clamp((striking || 0) / 0.48) * Math.PI);
     if (nearby && this.rig(batch, "contestant", matrix, tint, part => {
       if (!alive) return null;
+      if (bowJoints?.[part.name]) return bowJoints[part.name];
       if (reach && (part.name === "upperarmL" || part.name === "upperarmR")) {
         return pose(part.x, part.y, part.z, 0, -0.65 - reach * 1.62);
       }
@@ -1620,22 +2396,81 @@ export class ArenaRenderer {
     return this.flatModel(id) ?? this.gearFallback[id];
   }
 
-  drawBow(batch, matrix, draw, loaded, weapon = "bow") {
-    if (weapon !== "bow") {
-      this.queue(batch, this.gearMesh(weapon), matrix);
-      const pull = -0.16 - 0.34 * draw;
-      for (const side of [-1, 1]) {
-        const strand = span([0, 0, pull], [0, side * 0.66, -0.159 - pull], 0.006);
-        this.queue(batch, this.box, multiply(matrix, strand), [0.84, 0.82, 0.65, 1]);
-      }
-      if (loaded) this.queue(batch, this.flatModel("arrow"), multiply(matrix, pose(0, 0.035, pull + 0.3, 0, Math.PI / 2)));
-      return;
+  drawBow(batch, matrix, draw, loaded, weapon, vibration = 0, seat = 1) {
+    let gear = this.archery.get(weapon);
+    const storm = weapon === "stormcaller";
+    if (!gear) {
+      gear = {
+        bow: this.makeMesh(arcVertices(weapon), 12),
+        arrow: storm ? null : this.makeMesh(featheredArrow(weapon === "whisperstring"))
+      };
+      this.archery.set(weapon, gear);
     }
-    const style = Math.round(draw * 2);
-    const drawn = style ? this.flatModel("bow_draw" + style) : null;
-    this.queue(batch, drawn ?? this.flatModel("bow"), matrix);
-    const nock = drawn ? [-0.16, -0.32, -0.50][style] : -0.16;
-    if (loaded) this.queue(batch, this.flatModel("arrow"), multiply(matrix, pose(0, 0.035, nock + 0.30, 0, Math.PI / 2)));
+    this.queue(batch, gear.bow, matrix, [1,1,1,draw]);
+    const nock = bowAtRest - draw * bowPull + vibration;
+    const thread = storm ? [0.85,1.25,1.60,1] : [0.96,0.86,0.65,1];
+    for (const side of [-1,1]) {
+      const [dy,dz] = arcOffset(side * bowTipY, draw);
+      const line = span([0,bowNockY,nock], [0,side * bowTipY + dy - bowNockY,bowAtRest + dz - nock], 0.0048);
+      this.queue(batch, this.box, multiply(matrix,line), thread);
+    }
+    if (loaded) {
+      const offset = 1 - seat;
+      const shaft = multiply(matrix,pose(0.22*offset,bowNockY-0.51*offset,nock+0.064*offset,
+        Math.atan2(0.042,-nock)-0.22*offset,-0.48*offset));
+      if (storm) {
+        const pulse = [0.35+draw*0.50,0.45+draw*0.77,0.72+draw*1.1,1];
+        this.queue(batch, this.rock, multiply(shaft,pose(0,-0.041,0.033,0,0,0.082)),pulse);
+      } else {
+        this.queue(batch,gear.arrow,shaft);
+      }
+    }
+    return nock;
+  }
+
+  bowHands(batch, frame, clock, draw, bob, flinch) {
+    const { player } = frame;
+    const { weapon } = player;
+    const ammo = weapon === "stormcaller" ? "stone" : "arrows";
+    const loaded = frame.pack?.some(([id, , count]) => id === ammo && count > 0);
+    const remaining = player.swing || 0;
+    const now = frame.clock ?? clock;
+    let state = this.bowMotion;
+    if (state?.weapon !== weapon || state.owner !== player.id || now < state.time || now - state.time > 0.6) {
+      state = this.bowMotion = { weapon, owner: player.id, time: now, start: now, draw, aim:0, released:0, remaining };
+    }
+    // A shot starts only when the game reports a swing. Releasing an empty
+    // draw, cancelling or opening a menu must not generate a false shot.
+    if (remaining > state.remaining) state.released = Math.max(state.draw, 0.24);
+    const dt = now - state.time;
+    state.time = now;
+    state.remaining = remaining;
+    state.draw = draw;
+    state.aim = mix(state.aim, Number(!!player.aim), 1 - Math.exp(-dt * 17));
+    const age = 0.36 - clamp(remaining - (clock - now), 0, 0.36);
+    const release = smooth(age / 0.062);
+    const recover = 1 - smooth((age - 0.07) / 0.26);
+    const snap = release * recover * state.released;
+    const pull = Math.max(draw,state.released * (1 - release));
+    const vibration = snap * 0.038 * Math.sin(108 * (age - 0.05)) * Math.exp(-13 * Math.max(0,age - 0.05));
+    const seat = smooth((age - 0.19) / 0.17);
+    const lift = Math.max(smooth(pull / 0.85), state.aim * 0.44, snap);
+    const equip = 1 - smooth((clock - state.start) / 0.19);
+    const breath = Math.sin(clock * 2.8) * (0.005 - 0.003 * lift);
+    const grip = pose(-0.154 + 0.122*lift + 0.004*Math.sin(clock * 2.2),
+      -0.226 + 0.083*lift + breath + bob*(1 - 0.62*lift) - 0.45*equip - 0.12*flinch,
+      0.54 + 0.094*pull + 0.028*snap,
+      -1.04 + 0.69*lift, 0.04 - 0.13*lift - 0.10*snap + 0.27*equip, 0.74);
+    const bow = multiply(grip,bank(0.37 - 0.06*lift + 0.06*snap));
+    const nock = this.drawBow(batch,bow,pull,loaded && seat > 0,weapon,vibration,seat);
+    this.forearm(batch, [-0.34,-0.48,0.10], transformedPoint(bow,-0.012,-0.018,0,1), true, player.armor);
+    // The draw hand follows the string until release, continues past it,
+    // then dips below the camera to bring the next arrow into view.
+    const follow = 1 - smooth((age - 0.10) / 0.12);
+    const out = (1 - follow) * (1 - seat);
+    const hand = transformedPoint(bow,0.046 + 0.125*snap + 0.22*out,
+      bowNockY - 0.037 - 0.51*out, nock - follow * release * state.released * bowPull + 0.064*out,1);
+    this.forearm(batch, [0.325,-0.40,0.05], hand, false, player.armor);
   }
 
   drawCrossbow(batch, matrix, reload, loaded) {
@@ -1726,6 +2561,7 @@ export class ArenaRenderer {
     const player = frame.player;
     if (!player || player.alive === false) return;
     const weapon = player.weapon;
+    if (!bows.has(weapon) || frame.hud?.buildId || player.climb) this.bowMotion = null;
     const stride = clamp((player.speed ?? 0) / 7);
     const swing = Math.sin(clamp((player.swing ?? 0) / 0.48) * Math.PI);
     const aiming = player.aim ? 1 : 0;
@@ -1759,6 +2595,10 @@ export class ArenaRenderer {
     const reach = weapon === "spear" || weapon === "staff" ? 0.26 : 0.08;
     const left = -0.18 - swing * 0.03;
     const right = 0.24 - aiming * 0.13 - swing * (reach > 0.1 ? 0.13 : 0.21) + ready * 0.081;
+    if (bows.has(weapon)) {
+      this.bowHands(batch,frame,clock,draw,bob,flinch);
+      return;
+    }
     if (weapon === "crossbow") {
       this.crossbowHands(batch, frame, clock, bob);
       return;
@@ -1776,25 +2616,14 @@ export class ArenaRenderer {
       const offhand = [left - 0.04, armY - 0.03, 0.52 - 0.06 * swing];
       this.forearm(batch, [-0.30, -0.53, 0.08], offhand, true, player.armor);
       this.queue(batch, this.gearMesh(weapon), pose(...offhand, 0.23 + 0.46 * swing, 0.67 - swing * 0.45, 0.77));
-    } else if (!weapon || weapon === "fists" || bows.has(weapon) || weapon === "spear" || weapon === "staff") {
+    } else if (!weapon || weapon === "fists" || weapon === "spear" || weapon === "staff") {
       this.forearm(batch, [-0.30, -0.53, 0.08], [left + 0.03, armY + 0.02, 0.46], true, player.armor);
     }
     if (!weapon || weapon === "fists") return;
-    const tilt = reach > 0.1 ? 1.12 : bows.has(weapon) ? 0.12 : 0.29;
+    const tilt = reach > 0.1 ? 1.12 : 0.29;
     const direction = (weapon === "fangs" || weapon === "sword" || weapon === "warden") && player.combo % 2 === 0 ? -1 : 1;
     const position = pose(...grip, -0.04 - swing * 0.74 * direction + 0.44 * ready,
       tilt + swing * (reach > 0.1 ? 0.22 : 0.77) - ready * 0.33, 0.77);
-    if (bows.has(weapon)) {
-      if (weapon === "stormcaller") {
-        this.drawBow(batch, position, draw, false, weapon);
-        if (!player.swing && frame.pack?.some(([id, , count]) => id === "stone" && count > 0)) {
-          const glow = 0.18 + draw * (0.62 + 0.12 * Math.sin(clock * 20));
-          this.queue(batch, this.rock, multiply(position, pose(0, -0.028, -0.15 - draw * 0.34, 0, 0, 0.09, 0.084, 0.09)),
-            [0.35 + glow * 0.48, 0.37 + glow * 0.71, 0.45 + glow, 1]);
-        }
-      } else this.drawBow(batch, position, draw, !player.swing && frame.pack?.some(([id, , count]) => id === "arrows" && count > 0), weapon);
-      return;
-    }
     const mesh = this.gearMesh(weapon);
     if (mesh) {
       const heat = weapon === "emberbrand" ? (player.embers ?? 0) * (0.17 + Math.sin(clock * 8.5) * 0.05) : 0;
@@ -1810,6 +2639,54 @@ export class ArenaRenderer {
     tilt[1] = (this.groundHeight(x + radius, z) - this.groundHeight(x - radius, z)) * 0.5;
     tilt[9] = (this.groundHeight(x, z + radius) - this.groundHeight(x, z - radius)) * 0.415;
     this.queue(batch, this.shadow, tilt, [0.08, 0.077, 0.071, alpha]);
+  }
+
+  groundCover(batch, shadows, camera, horizontal) {
+    if (this.understory?.world !== this.world) {
+      this.understory = { world: this.world, tiles: new Map(), blocked: coverBlockers(this.world.props ?? []) };
+    }
+    const cache = this.understory;
+    if (cache.changes !== this.propChanges) {
+      cache.changes = this.propChanges;
+      cache.extra = coverBlockers(this.propChanges.values());
+    }
+    const low = this.quality === qualities.performance, high = this.quality === qualities.high;
+    const ultra = this.quality === qualities.ultra;
+    const range = (low ? 14 : ultra ? 41 : high ? 33 : 26) * this.res;
+    const near = range * 0.34, density = low ? 0.44 : ultra ? 1 : high ? 0.97 : 0.84;
+    const tiles = cache.tiles, cx = Math.floor(camera.x / COVER_CELL), cz = Math.floor(camera.z / COVER_CELL);
+    const radius = Math.ceil(range / COVER_CELL);
+    if (tiles.size > 320) {
+      for (const [key, tile] of tiles) if (Math.max(Math.abs(cx - tile.x), Math.abs(cz - tile.z)) > radius + 2) tiles.delete(key);
+    }
+    for (let z = cz - radius; z <= cz + radius; z++) for (let x = cx - radius; x <= cx + radius; x++) {
+      if (!this.visible(camera, (x + 0.5) * COVER_CELL, (z + 0.5) * COVER_CELL, range + 6, horizontal, 6)) continue;
+      const key = coverKey(x, z);
+      if (!tiles.has(key)) tiles.set(key, { x, z, plants: groundCoverTile(this.world, x, z, cache.blocked.get(key)) });
+      const excluded = cache.extra.get(key);
+      for (const plant of tiles.get(key).plants) {
+        const { x, z, type, matrix, tint, scale, rarity } = plant;
+        if (rarity > density || !this.visible(camera, x, z, range, horizontal, 1) || coveredByProp(excluded, x, z)) continue;
+        const d = Math.sqrt((camera.x-x)**2 + (camera.y-matrix[13])**2 + (camera.z-z)**2);
+        const small = type === "gravel" || type === "drift" || type === "lily";
+        if (type === "lily" && this.frame?.flood) continue;
+        const limit = (small ? near * 1.65 : range) * (0.84 + 0.16 * rarity);
+        if (d >= limit) continue;
+        const coarse = !small && d > near * (0.87 + 0.25 * rarity);
+        const name = type + (coarse ? "_far" : "_near");
+        if (!this.botany.has(name)) this.botany.set(name, this.makeMesh(groundCoverMesh(type, coarse), small ? 0 : 8));
+        const fade = smooth((1 - d/limit) * 4);
+        matrix[5] = scale * fade;
+        this.queue(batch, this.botany.get(name), matrix, tint);
+        if (!low && d < near && type !== "lily") {
+          const shadow = matrix.slice();
+          const width = type === "gravel" ? 0.24 : 0.42;
+          for (const i of [0,1,2,8,9,10]) shadow[i] *= width;
+          shadow[13] += 0.04;
+          this.queue(shadows, this.shadow, shadow, [0.065,0.08,0.055,0.31 * clamp((near - d) * 0.5)]);
+        }
+      }
+    }
   }
 
   atmosphere(batch, arena, camera, clock, rain) {
@@ -1920,7 +2797,9 @@ export class ArenaRenderer {
       this.queue(nearby, mesh, transform);
     }
 
-    this.drawSky(camera, conditions, projection);
+    this.groundCover(nearby, shadows, camera, horizontal);
+    this.renderShadows(camera, conditions, now, elapsed);
+    this.drawSky(camera, conditions, projection, clock);
     this.shadeScene(camera, conditions, projection, clock, fire);
     const identity = [...pose(), ...solid];
     this.draw(this.terrainMesh, identity);
@@ -2009,6 +2888,8 @@ export class ArenaRenderer {
     gl.deleteVertexArray(this.blankVAO);
     gl.deleteProgram(this.scene);
     gl.deleteProgram(this.backdrop);
+    if (this.depthPass) gl.deleteProgram(this.depthPass);
+    this.releaseShadows();
   }
 }
 

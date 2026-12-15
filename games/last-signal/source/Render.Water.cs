@@ -37,6 +37,16 @@ namespace LastSignal
             }
             Random rng=new Random(609241);
             if(Arena.Variant>=3){
+                // Shallow, wind-blown lines run along the shore rather than
+                // through it. Sample once at map load and share the ripple cull.
+                for(int j=1;j<size-1;j++)for(int i=1;i<size-1;i++){
+                    int k=j*size+i;RiverVertex v=nodes[k];float d=v.Level-v.Bed;
+                    if(d<.065f||d>.39f||v.X*v.X+v.Z*v.Z>Arena.Radius*Arena.Radius)continue;
+                    float dz=nodes[k-1].Bed-nodes[k+1].Bed,dx=nodes[k+size].Bed-nodes[k-size].Bed;
+                    float len=(float)Math.Sqrt(dx*dx+dz*dz);
+                    if(len<.18f||rng.NextDouble()>.62)continue;
+                    AddRipple(rng,v.X,v.Z,v.Level,dx/len,dz/len,true);
+                }
                 for(int n=0;n<5200;n++){
                     float x=(float)(rng.NextDouble()-.5)*Arena.Radius*2,z=(float)(rng.NextDouble()-.5)*Arena.Radius*2;
                     float level=Arena.Surface(x,z,false);
@@ -102,17 +112,26 @@ namespace LastSignal
                 float fade=S(phase*Pi),w=m.Width*fade;
                 float x=m.X+(phase-.5f)*m.Dx*.88f,z=m.Z+(phase-.5f)*m.Dz*.88f;
                 float y=m.Y+(m.Basin?rise:0);
+                // Camera-dependent glints break up the flowing base texture.
+                float vx=x-g.CamX,vz=z-g.CamZ,vy=g.CamY-y;
+                float facing=(vx*climateSun[0]+vy*climateSun[1]+vz*climateSun[2])/(float)Math.Sqrt(.01f+vx*vx+vy*vy+vz*vz);
+                float glint=Ease((facing-.74f)/.26f)*(.55f+.45f*S(13*g.Clock+87*m.Phase));
+                float foam=m.Basin?Ease((.45f-m.Depth-rise)/.36f):0;
+                if(foam>.04f){
+                    w*=1+.48f*foam;float surge=.15f*foam*S(g.Clock*2.8f+m.Phase*Tau);
+                    x+=m.Dz*surge;z-=m.Dx*surge;
+                }
                 float oldX=0,oldZ=0;
                 int segments=4;
                 for(int k=0;k<=segments;k++){
                     float p=k/(float)segments,bend=S(p*Pi)*w;
                     float px=x+m.Dx*((p-.5f)*2*m.Length)-m.Dz*bend,pz=z+m.Dz*((p-.5f)*2*m.Length)+m.Dx*bend;
                     if(k>0){
-                        float prev=(k-1)/(float)segments,alpha=(m.Depth<.32f?.48f:.32f)*fade;
-                        float width=.021f+.028f*fade;
-                        glColor4f(.83f*daylight,.92f*daylight,.85f*daylight,alpha*S(prev*Pi));glVertex3f(oldX,y,oldZ);
+                        float prev=(k-1)/(float)segments,alpha=(.28f+.29f*foam+.37f*glint)*fade;
+                        float width=.021f+.028f*fade+.062f*foam+.021f*glint;
+                        glColor4f((.83f+.22f*glint)*daylight,(.92f+.08f*glint)*daylight,(.85f+.06f*foam)*daylight,alpha*S(prev*Pi));glVertex3f(oldX,y,oldZ);
                         glColor4f(.62f,.79f,.75f,0);glVertex3f(oldX-m.Dz*width,y,oldZ+m.Dx*width);
-                        glColor4f(.86f*daylight,.94f*daylight,.88f*daylight,alpha*S(p*Pi));glVertex3f(px,y,pz);
+                        glColor4f((.86f+.22f*glint)*daylight,(.94f+.08f*glint)*daylight,(.88f+.06f*foam)*daylight,alpha*S(p*Pi));glVertex3f(px,y,pz);
                         glVertex3f(px,y,pz);glColor4f(.62f,.79f,.75f,0);glVertex3f(oldX-m.Dz*width,y,oldZ+m.Dx*width);
                         glVertex3f(px-m.Dz*width,y,pz+m.Dx*width);
                     }

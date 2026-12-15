@@ -12,7 +12,8 @@ namespace LastSignal {
         static readonly Regex TunnelHost=new Regex(@"\A[a-z0-9-]+\.trycloudflare\.com\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         static readonly Dictionary<string,string> MobileFiles=new Dictionary<string,string> {
             {"index.html","text/html; charset=utf-8"},{"app.js","text/javascript; charset=utf-8"},
-            {"render.js","text/javascript; charset=utf-8"},{"style.css","text/css; charset=utf-8"}
+            {"render.js","text/javascript; charset=utf-8"},{"surfaces.js","text/javascript; charset=utf-8"},
+            {"style.css","text/css; charset=utf-8"}
         };
         static readonly Dictionary<string,string> Assets=new Dictionary<string,string> {
             {"models.bin","application/octet-stream"},{"modelpaint.png","image/png"},{"paint.png","image/png"},

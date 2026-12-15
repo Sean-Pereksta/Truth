@@ -30,6 +30,12 @@ Plan a fresh water stop and a meal before committing to a long build. Sprinting 
 
 In browser solo, cooked meals slow hunger for 30 seconds. Rain collectors store water over time, and coastal players need a spring or stored water to drink. The mobile display offers **Eat** and **Drink** when levels drop and supplies are available.
 
+## Graphics and animation
+
+The browser renderer draws moving foliage, shoreline reflections, weathered stone and wood, and layered skylines for each arena. Directional shadows use a camera-centered depth map with a limited refresh rate. **Performance** keeps the contact shadows and reduces decorative vegetation. **Balanced**, **High** and **Ultra** progressively increase shadow resolution and nearby detail. These options leave collision, resource locations and player visibility unchanged.
+
+The Field Bow, Whisperstring and Stormcaller animate through draw, hold and release. The hand follows the string as the limbs flex. A cancelled draw returns to rest without a shot animation. Native Windows also has animated bows, ground cover, surface detail and water highlights.
+
 ## Arena equipment
 
 Swords and round shields are available at the Cornucopia and in the crafting menu. Carry a shield with a spear or sword and hold right click (Guard) to raise it. Attacks that pass beside, above or below the shield can still hit you.

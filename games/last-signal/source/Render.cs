@@ -35,7 +35,7 @@ namespace LastSignal
         }
         class Model { public List<Part> roots=new List<Part>(); public uint entire,preview; }
         readonly string assets;
-        int w,h,maxTex;
+        int w,h,maxTex,anisotropy;
         uint ground,soil,stone,sky,paint,terrain,skySphere,arenaTrim,overlayTex,flames,smoke;
         public string Driver {get; private set;}
         public Renderer(IntPtr window)
@@ -52,12 +52,15 @@ namespace LastSignal
             if(rc==IntPtr.Zero||!wglMakeCurrent(dc,rc))throw new InvalidOperationException("Windows could not start an OpenGL context.");
             Driver=Marshal.PtrToStringAnsi(glGetString(0x1F01));
             glGetIntegerv(0x0D33,out maxTex);
+            string extensions=Marshal.PtrToStringAnsi(glGetString(0x1F03))??"";
+            if(extensions.Contains("GL_EXT_texture_filter_anisotropic")||extensions.Contains("GL_ARB_texture_filter_anisotropic"))
+                glGetIntegerv(0x84FF,out anisotropy);
             assets=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Assets");
             ground=LoadTexture("ground.png",true);soil=LoadTexture("soil.png",true);stone=LoadTexture("pavers.png",true);
             sky=LoadTexture("sky.png",false);paint=LoadTexture(File.Exists(Path.Combine(assets,"modelpaint.png"))?"modelpaint.png":"paint.png",true);
             flames=LoadTexture("flame.png",true);smoke=LoadTexture("smoke.png",true);
             LoadModels();BuildGearModels();BuildBowPoses();
-            BuildSky();BindArenaMap(Arena.Variant);
+            BuildSky();BuildGroundDetails();BindArenaMap(Arena.Variant);
             glGenTextures(1,out overlayTex);glBindTexture(Texture,overlayTex);Filter(false);
             glTexImage2D(Texture,0,4,Math.Min(512,maxTex),Math.Min(512,maxTex),0,0x80E1,0x1401,IntPtr.Zero);
             glEnable(Depth);glDepthFunc(0x0203);glEnable(0x0BA1);
@@ -75,6 +78,7 @@ namespace LastSignal
         {
             string path=Path.Combine(assets,file);
             uint tex;glGenTextures(1,out tex);glBindTexture(Texture,tex);Filter(mip);
+            if(mip&&anisotropy>=2)glTexParameteri(Texture,0x84FE,Math.Min(anisotropy,4));
             using(Bitmap source=new Bitmap(path)) {
                 int tw=Power(source.Width,maxTex),th=Power(source.Height,maxTex);
                 source.RotateFlip(RotateFlipType.RotateNoneFlipY);
@@ -89,6 +93,7 @@ namespace LastSignal
                             edge.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
                             pen.DrawImage(source,new Rectangle(0,0,tw,th),0,0,source.Width,source.Height,GraphicsUnit.Pixel,edge);
                         }
+                        if(file=="sky.png")JoinSkyEdges(b);
                         BitmapData data=b.LockBits(new Rectangle(0,0,tw,th),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
                         glTexImage2D(Texture,level,4,tw,th,0,0x80E1,0x1401,data.Scan0);b.UnlockBits(data);
                     }
@@ -97,6 +102,20 @@ namespace LastSignal
                 }
             }
             return tex;
+        }
+        // Join the painted sky across the wrap at north. Work only on the
+        // upload copy. The angular edges of the panorama contain a dark seam.
+        static void JoinSkyEdges(Bitmap b){
+            int edge=Math.Min(16,b.Width/4);
+            if(edge<1)return;
+            for(int y=0;y<b.Height;y++){
+                Color from=b.GetPixel(b.Width-edge-1,y),to=b.GetPixel(edge,y);
+                for(int i=0;i<2*edge;i++){
+                    float t=Ease((i+1)/(2f*edge+1));
+                    b.SetPixel((b.Width-edge+i)%b.Width,y,Color.FromArgb(
+                        (int)Mix(from.R,to.R,t),(int)Mix(from.G,to.G,t),(int)Mix(from.B,to.B,t)));
+                }
+            }
         }
         static uint OpenList(){uint n=glGenLists(1);glNewList(n,0x1300);return n;}
         void LoadModels()
@@ -131,14 +150,14 @@ namespace LastSignal
                 }
             }
         }
-        static uint CompileStream(byte[] bytes,int count,bool placeable,out uint shape){
+        static uint CompileStream(Array bytes,int count,bool placeable,out uint shape,bool immediate=false){
             GCHandle pin=GCHandle.Alloc(bytes,GCHandleType.Pinned);shape=0;
             try{
                 IntPtr a=pin.AddrOfPinnedObject();
                 glEnableClientState(0x8074);glEnableClientState(0x8075);glEnableClientState(0x8076);glEnableClientState(0x8078);
                 glVertexPointer(3,0x1406,44,a);glNormalPointer(0x1406,44,IntPtr.Add(a,12));
                 glTexCoordPointer(2,0x1406,44,IntPtr.Add(a,24));glColorPointer(3,0x1406,44,IntPtr.Add(a,32));
-                uint draw=OpenList();glDrawArrays(Triangles,0,count);glEndList();
+                uint draw=immediate?0:OpenList();glDrawArrays(Triangles,0,count);if(!immediate)glEndList();
                 if(placeable){
                     glDisableClientState(0x8076);glDisableClientState(0x8078);
                     shape=OpenList();glDrawArrays(Triangles,0,count);glEndList();
@@ -204,7 +223,8 @@ namespace LastSignal
         static void TV(float x,float z,int type){
             float y=Arena.Height(x,z);
             glNormal3f((Arena.Height(x-.5f,z)-Arena.Height(x+.5f,z)),1,(Arena.Height(x,z-.5f)-Arena.Height(x,z+.5f)));
-            float b=.91f+.043f*S(x*.47f+z*.19f)+.045f*C(z*.24f-x*.15f);
+            float b=.91f+.057f*S(x*.47f+z*.19f)+.053f*C(z*.24f-x*.15f);
+            if(type==0)b*=.986f+.04f*S(x*.081f-z*.058f)+.073f*S(x*.58f-z*.33f)*C(z*.41f+x*.31f);
             int zone=Arena.ZoneIndex(x,z);
             if(type==2)glColor3f(b*.97f,b*.99f,b);
             else if(type==1)glColor4f(b,b*.96f,b*.87f,Arena.Path(x,z));
@@ -213,7 +233,10 @@ namespace LastSignal
             else if(zone==2)glColor3f(.63f*b,.82f*b,.68f*b);
             else if(zone==3)glColor3f(.95f*b,.91f*b,.78f*b);
             else glColor3f(.82f*b,.88f*b,.66f*b);
-            float tile=type==2?4:type==1?3.6f:4.6f;UV(x/tile,z/tile,x,y+(type==0?0:.008f),z);
+            float u=x,v=z,tile=type==2?4:type==1?3.6f:4.6f;
+            // Distort the terrain UVs, leaving the cut stone paving straight.
+            if(type!=2){u+=.68f*S(z*.28f+x*.23f)+.31f*y;v+=.91f*C(x*.14f-z*.22f)-.29f*y;}
+            UV(u/tile,v/tile,x,y+(type==0?0:.008f),z);
         }
         float floodLevel,previousClock;
         static void Ring(float rad,float width,float y){
@@ -283,6 +306,7 @@ namespace LastSignal
         {
             if(width<2||height<2)return;
             BindArenaMap(g.ArenaId);
+            bowTime=g.Clock;bowBob=g.Settings.Bob;
             w=width;h=height;glViewport(0,0,width,height);
             glClearColor(.46f,.54f,.53f,1);glDepthMask(1);glClear(0x4100);
             glMatrixMode(Projection);glLoadIdentity();
@@ -309,6 +333,7 @@ namespace LastSignal
                 glLightfv(Light1,0x1203,firePos);glLightfv(Light1,0x1201,fireLight);glLightf(Light1,0x1208,.047f);
             }else glDisable(Light1);
             glCallList(terrain);glCallList(arenaTrim);
+            DrawGroundDetails(g);
             glDisable(Light);glDisable(Texture);Alpha();glDepthMask(0);
             foreach(Prop p in g.Props) {
                 if(p.Removed||p.Kind=="vegetation"||!Visible(g,p.X,p.Z,8,57))continue;
@@ -401,6 +426,10 @@ namespace LastSignal
         void DrawProp(Prop p,float t){
             if(p.Model=="")return;glPushMatrix();glTranslatef(p.X,p.Y,p.Z);glRotatef(p.Yaw*Deg,0,1,0);
             if(p.Kind=="remnant")glScalef(1.22f,.23f,1.16f);
+            if(p.Kind=="vegetation"){
+                float wind=(.88f*S(t*1.63f+p.X*.35f+p.Z*.17f)+.36f*C(3*t+p.Z*.21f))*(p.Model=="bush"?1.1f:3.3f);
+                glRotatef(wind,C(p.Yaw),0,S(p.Yaw));
+            }
             
             if(p.Kind=="pickup" && LongGear(p.Model)){glTranslatef(0,p.Model=="spear"?.074f:.13f,0);glRotatef(86,1,0,0);}
             if(p.Kind=="pickup" && p.Model=="shield"){glTranslatef(0,.115f,0);glRotatef(-90,1,0,0);}
@@ -463,7 +492,7 @@ namespace LastSignal
             string n=p.id;float swing=Bound(a.Swing/.36f,0,1),wind=Bound(a.Windup/.45f,0,1);
             float gait=S(a.Anim)*Math.Min(1,a.Speed*.36f);
             bool lifting=!first&&Lifting(a),shooting=!first&&(PosedHands(a)||lifting);
-            bool signalArm=signaling&&!first&&n==(a.Weapon=="bow"?"upperarmR":"upperarmL");
+            bool signalArm=signaling&&!first&&n==(WildGear.Shape(a.Weapon)=="bow"?"upperarmR":"upperarmL");
             if((shooting||signalArm)&&(n=="upperarmR"||n=="upperarmL")){
                 ArticulateArm(p,a,n=="upperarmL");glPopMatrix();return;
             }
