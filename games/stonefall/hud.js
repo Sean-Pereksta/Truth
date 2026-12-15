@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { WEAPONS } from './match.js';
+import { WEAPONS, weaponStats, attachments, RUNES, CHARMS } from './loadouts.js';
 
 const byId=id=>document.getElementById(id);
 const names={team:'Team Deathmatch',ffa:'Deathmatch',hill:'King of the Hill',gun:'Gun Game'};
@@ -202,12 +202,17 @@ export class HUD {
     this.health.style.transform='scaleX('+me.hp/100+')';
     this.life.classList.toggle('low',me.hp<=30);
     label(this.protection,me.shield>0 ? 'Protected' : me.streak>1 ? me.streak+' streak' : '');
-    if(this.current!==me.weapon) {
+    if(this.current!==me.weapon || this.kit!==me.kit) {
+      this.kit=me.kit;
+      const {rune,charm}=attachments(me.kit,me.weapon);
+      const badges=[rune&&RUNES[rune],charm&&CHARMS[charm]].filter(Boolean);
+      byId('attachments').innerHTML=badges.map(item=>'<i style="color:'+item.color+'">'+icon(item.icon)+'</i>').join('');
+      this.weapon.setAttribute('aria-label',[WEAPONS[me.weapon].name,...badges.map(a=>a.name)].join(', '));
       this.current=me.weapon;
       this.gearIcon.innerHTML=icon(gear[me.weapon]);
       label(this.gearName,WEAPONS[me.weapon].name);
     }
-    const power=Math.max(0,1-me.cooldown/WEAPONS[me.weapon].cooldown);
+    const power=Math.max(0,1-me.cooldown/weaponStats(me.kit,me.weapon).cooldown);
     this.cooldown.style.transform='scaleX('+power+')';
     this.weapon.classList.toggle('charging',me.cooldown>0);
 

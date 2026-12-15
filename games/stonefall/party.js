@@ -1,5 +1,7 @@
 // Private, host-authoritative rooms. The solo game never loads the signaling client.
-const PREFIX = 'stonefall-v1-';
+import {validKit} from './loadouts.js';
+
+const PREFIX = 'stonefall-v2-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';
@@ -43,8 +45,10 @@ function cleanInput(data) {
     yaw: Number.isFinite(data.yaw) ? data.yaw % (2 * Math.PI) : 0,
     pitch: axis(data.pitch, Math.PI / 2),
     fire: data.fire === true, aim: data.aim === true, sprint: data.sprint === true,
-    jump: data.jump === true, assist: data.assist === true,
+    jump: data.jump === true,
     weapon: [0, 1, 2].includes(data.weapon) ? data.weapon : 0,
+    // An omitted or invalid choice must leave the current selection intact.
+    ...(validKit(data.kit) ? {kit: data.kit} : {}),
   };
 }
 
@@ -62,12 +66,25 @@ export class Party {
     this.id = -1;
     this.isHost = false;
     this.code = '';
+    this.kit = 0;
     this.roster = [];
     this.inputs = {};
     this.clients = new Map();
     this.round = 0;
     this.playing = false;
     this.closed = false;
+  }
+
+  // The reliable roster stores each player's next-round choice. During a
+  // round the simulation decides when the requested kit actually takes effect.
+  setKit(code) {
+    if (this.closed || !validKit(code) || code === this.kit) return;
+    this.kit = code;
+    if (this.isHost && this.roster.length) {
+      this.publishRoster();
+    } else if (this.link?.open) {
+      send(this.link, {type: 'kit', kit: code});
+    }
   }
 
   async host(name) {
@@ -124,14 +141,14 @@ export class Party {
       peer.on('open', () => {
         if (this.closed || !this.reject) return;
         if (this.isHost) {
-          this.roster = [{id: 0, name}];
+          this.roster = [{id: 0, name, kit: this.kit}];
           ready();
           this.publishRoster();
           return;
         }
         try {
           const link = this.link = peer.connect(room, {
-            serialization: 'binary', reliable: true, metadata: {name},
+            serialization: 'binary', reliable: true, metadata: {name, kit: this.kit},
           });
           link.on('error', () => this.fail(LOST));
           link.on('close', () => this.fail(LOST));
@@ -159,12 +176,21 @@ export class Party {
         link.close({flush: true});
         return;
       }
-      this.clients.set(link, {name: cleanName(link.metadata?.name)});
+      const kit = link.metadata?.kit;
+      this.clients.set(link, {name: cleanName(link.metadata?.name), kit: validKit(kit) ? kit : 0});
       this.publishRoster();
     });
     link.on('data', msg => {
       const member = this.clients.get(link);
-      if (!member || !this.playing || msg?.type !== 'input' || msg.round !== this.round ||
+      if (!member) return;
+      if (msg?.type === 'kit') {
+        if (validKit(msg.kit) && msg.kit !== member.kit) {
+          member.kit = msg.kit;
+          this.publishRoster();
+        }
+        return;
+      }
+      if (!this.playing || msg?.type !== 'input' || msg.round !== this.round ||
           !msg.input || typeof msg.input !== 'object') return;
       // Identity always comes from the connection. Silent guests revert to bots.
       const id = member.id;
@@ -176,10 +202,10 @@ export class Party {
 
   publishRoster() {
     // Never shift player IDs when someone leaves a match.
-    this.roster = [this.roster[0]];
+    this.roster = [{...this.roster[0], kit: this.kit}];
     for (const client of this.clients.values()) {
       if (!this.playing) client.id = this.roster.length;
-      this.roster.push({id: client.id, name: client.name});
+      this.roster.push({id: client.id, name: client.name, kit: client.kit});
     }
     for (const [link, client] of this.clients) {
       send(link, {type: 'roster', roster: this.roster, id: client.id});
@@ -194,11 +220,17 @@ export class Party {
     } else if (msg.type === 'roster') {
       const list = msg.roster;
       if (!Array.isArray(list) || list.length < 2 || list.length > 8 ||
-          !list.every((p, i) => Number.isInteger(p?.id) && p.id < 8 && (i ? p.id > list[i-1].id : p.id === 0)) ||
+          !list.every((p, i) => Number.isInteger(p?.id) && p.id < 8 && validKit(p.kit) &&
+            (i ? p.id > list[i-1].id : p.id === 0)) ||
           !(msg.id > 0 && list.some(p => p.id === msg.id))) return;
       this.id = msg.id;
-      this.roster = list.map(({id, name}) => ({id, name: cleanName(name)}));
-      if (this.reject) ready();
+      this.roster = list.map(({id, name, kit}) => ({id, name: cleanName(name), kit}));
+      if (this.reject) {
+        // A selection might have changed while the initial connection opened.
+        if (this.roster.find(p => p.id === this.id).kit !== this.kit)
+          send(this.link, {type: 'kit', kit: this.kit});
+        ready();
+      }
       this.emit({type: 'roster', roster: this.roster});
     } else if (this.reject) return;
     else if (msg.type === 'start' && msg.settings && Number.isInteger(msg.round) && msg.round > this.round) {

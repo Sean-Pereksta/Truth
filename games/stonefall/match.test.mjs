@@ -2,12 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, WEAPONS } from './match.js';
+import {change, presetCode, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
 import { getMap } from './maps.js';
 
 const dt=1/60;
-function session(mode='team', blocks=[]) {
+function session(mode='team', blocks=[], kits=[]) {
   const map={size:48,blocks,spawns:[{x:0,z:5},{x:18,z:18},{x:0,z:-5},{x:18,z:-18}],zone:{x:0,z:0}};
-  const game=new Match({mode,map,count:4,seed:262});
+  const game=new Match({mode,map,count:4,seed:262,kits});
   game.players.forEach((p,i)=>Object.assign(p,map.spawns[[0,2,1,3][i]],{shield:0,yaw:i%2 ? Math.PI : 0}));
   game.events.length=0;
   return game;
@@ -60,26 +61,161 @@ test('a teammate in front takes no damage, opponent can recover after cover',()=
   assert.equal(q.hp,100);
 });
 
-test('touch assistance corrects a narrow miss without rotating the view',()=>{
-  const m=session('ffa');
-  play(m,24,{yaw:.09,fire:true});
-  assert.equal(m.players[1].hp,100);
-  play(m,24,{yaw:.09,fire:true,assist:true});
-  assert.equal(m.players[1].hp,65);
-  assert.equal(m.players[0].yaw,.09);
+test('touch, focus and obsolete input flags all preserve exact manual direction',()=>{
+  const yaw=.09,pitch=-.015;
+  for (const request of [{}, {touch:true,assist:true}, {aim:true,assist:true}]) {
+    const m=session('ffa');
+    play(m,1,{yaw,pitch,fire:true,...request});
+    const shot=m.projectiles[0];
+    assert.equal(shot.vx,-Math.sin(yaw)*(WEAPONS[0].speed*Math.cos(pitch)));
+    assert.equal(shot.vy,Math.sin(pitch)*WEAPONS[0].speed-10*dt);
+    assert.equal(shot.vz,-Math.cos(yaw)*(WEAPONS[0].speed*Math.cos(pitch)));
+    play(m,23);
+    assert.equal(m.players[1].hp,100);
+    assert.equal(m.players[0].yaw,yaw);
+    assert.equal(m.players[0].pitch,pitch);
+  }
 });
 
-test('touch assistance follows a crossing target and preserves a precise high shot',()=>{
+test('touch shots do not track a crossing target and accurate shots still count',()=>{
   const m=session('ffa');
   const [p,q]=m.players;
   q.vx=5;
   play(m,24,{fire:true,assist:true},{1:{right:-1}});
-  assert.ok(q.x>1.8 && q.hp===65);
+  assert.ok(q.x>1.8 && q.hp===100);
   const next=session('ffa');
   next.players[1].z=2;
   play(next,10,{fire:true,assist:true});
   assert.ok(next.events.some(e=>e.type==='hit' && e.headshot));
   assert.equal(p.yaw,0);
+});
+
+test('legacy touch input cannot widen a melee strike',()=>{
+  for (const assist of [false,true]) {
+    const m=session();
+    m.players[1].z=3;
+    play(m,1,{weapon:2,yaw:.88,fire:true,assist});
+    assert.equal(m.players[1].hp,100);
+  }
+});
+
+test('each preset starts and switches through its own three equipped slots',()=>{
+  for(let i=0;i<6;i++){
+    const kit=presetCode(i);
+    const m=session('team',[],[kit,presetCode((i+1)%6)]);
+    const [p,q]=m.players;
+    assert.equal(p.kit,kit);
+    assert.equal(p.weapon,slotWeapon(kit,startSlot(kit)));
+    assert.equal(q.kit,presetCode((i+1)%6));
+    for(let slot=0;slot<3;slot++){
+      play(m,1,{weapon:slot});
+      assert.equal(p.weapon,slotWeapon(kit,slot));
+    }
+    play(m,1,{weapon:5});
+    assert.equal(p.weapon,slotWeapon(kit,2),'raw item IDs cannot bypass the loadout');
+  }
+});
+
+test('guest loadouts lock on the first step, then apply only on spawn',()=>{
+  const m=session();
+  const guest=m.players[1], first=presetCode(1), next=presetCode(2), latest=presetCode(3);
+  play(m,1,{}, {1:{kit:first}});
+  assert.equal(guest.kit,first);
+  assert.equal(guest.weapon,slotWeapon(first,startSlot(first)));
+  play(m,2,{}, {1:{kit:next,weapon:2}});
+  assert.equal(guest.kit,first);
+  assert.equal(guest.nextKit,next);
+  assert.equal(guest.weapon,slotWeapon(first,2));
+  guest.hp=0; guest.respawn=dt;
+  play(m,1,{}, {1:{kit:latest,weapon:2}});
+  assert.equal(guest.kit,latest);
+  assert.equal(guest.weapon,slotWeapon(latest,startSlot(latest)));
+  assert.equal(m.events.at(-1).weapon,guest.weapon);
+  play(m,1,{}, {1:{weapon:1}});
+  assert.equal(guest.weapon,slotWeapon(latest,1));
+  guest.hp=0; guest.respawn=dt;
+  play(m,1);
+  assert.equal(guest.weapon,slotWeapon(latest,startSlot(latest)));
+});
+
+test('only valid host-derived stats affect play, and gun game ignores loadouts',()=>{
+  for(const bad of [-1,NaN,Infinity,1.5,'3',{},Number.MAX_SAFE_INTEGER]) {
+    const m=session('team',[],[bad]);
+    play(m,1,{kit:bad,damage:500,speed:999,passives:{walk:100},fire:true});
+    assert.equal(m.players[0].kit,0);
+    assert.equal(m.players[0].nextKit,0);
+    assert.equal(m.projectiles[0].damage,WEAPONS[0].damage);
+    assert.equal(m.projectiles[0].vz,-WEAPONS[0].speed);
+  }
+  const m=session('gun',[],[presetCode(2)]);
+  play(m,1,{kit:presetCode(1),weapon:2,fire:true});
+  const p=m.players[0];
+  assert.equal(p.kit,0);
+  assert.equal(p.nextKit,0);
+  assert.equal(p.weapon,0);
+  assert.deepEqual(p.passives,traits(0));
+  assert.equal(m.projectiles[0].damage,WEAPONS[0].damage);
+});
+
+test('attachment effects apply to all slots and persist on a launched projectile',()=>{
+  for(let i=0;i<6;i++) for(let slot=0;slot<3;slot++){
+    const kit=presetCode(i), m=session('ffa',[],[kit]);
+    const [p,q]=m.players;
+    const weapon=slotWeapon(kit,slot), w=weaponStats(kit,weapon);
+    const pitch=w.speed ? -.023 : 0;
+    if (!w.speed) q.z=3.5;
+    play(m,1,{fire:true,weapon:slot,pitch});
+    assert.equal(p.cooldown,w.cooldown);
+    if(w.speed){
+      const shot=m.projectiles[0];
+      assert.equal(shot.damage,w.damage);
+      assert.equal(shot.vz,-w.speed*Math.cos(pitch));
+      // Change both slot and equipped modifiers before impact.
+      p.nextKit=presetCode((i+1)%6);
+      m.equip(p);
+      play(m,32,{weapon:(slot+1)%3});
+    }
+    assert.equal(q.hp,Math.max(0,100-Math.round(w.damage)));
+  }
+});
+
+test('custom range modifiers affect both travel lifetime and melee reach',()=>{
+  const short=change(change(0,0,'charm',2),2,'charm',2);
+  const long=change(change(0,0,'charm',3),2,'charm',3);
+  for(const kit of [short,long]){
+    const m=session('ffa',[],[kit]);
+    const [p,q]=m.players;
+    play(m,1,{weapon:0,fire:true});
+    const s=m.projectiles[0];
+    const w=weaponStats(kit,0);
+    assert.ok(Math.abs(s.left-(w.range/w.speed-dt))<1e-10);
+    s.left=dt*.25;
+    const before=s.z;
+    assert.equal(m.advance(s,dt),false);
+    assert.ok(Math.abs(s.z-(before+s.vz*dt*.25))<1e-10);
+    p.cooldown=0;
+    q.z=p.z-2.6;
+    play(m,1,{weapon:2,fire:true});
+    assert.equal(q.hp<100,kit===long);
+  }
+});
+
+test('movement and health recovery use the equipped passive',()=>{
+  for(let i=0;i<6;i++) {
+    const kit=presetCode(i), m=session('team',[],[kit]), p=m.players[0];
+    const t=traits(kit);
+    play(m,20,{forward:1});
+    assert.ok(Math.abs(p.speed-t.walk)<1e-6);
+    play(m,20,{forward:1,sprint:true});
+    assert.ok(Math.abs(p.speed-t.sprint)<1e-6);
+    p.hp=20;
+    p.lastHit=m.time-t.regenDelay+.05;
+    play(m,2);
+    assert.equal(p.hp,20);
+    p.lastHit=m.time-t.regenDelay-.01;
+    play(m,30);
+    assert.ok(Math.abs((p.hp-20+p.regen)-t.regenRate*.5)<1e-6);
+  }
 });
 
 test('spawn protection, scoring, streak, respawn and shield break on fire',()=>{

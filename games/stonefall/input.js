@@ -1,3 +1,4 @@
+import {activeCode} from './loadouts.js';
 const $=id=>document.getElementById(id);
 const clamp=(v,b)=>Math.min(b,Math.max(-b,v));
 export class Controls {
@@ -150,7 +151,7 @@ export class Controls {
     this.look.pitch=clamp(this.look.pitch+dt*1.6*(down('ArrowUp')-down('ArrowDown')),1.43);
     const data={...this.look,forward:down('KeyW')-down('KeyS')+this.stickY,right:down('KeyD')-down('KeyA')+this.stickX,
       sprint:down('ShiftLeft')||this.stickY>.91,fire:firing||this.tapFire||down('KeyF'),jump:jumping||this.tapJump,
-      weapon:this.weapon,assist:this.touch&&this.settings.assist};
+      weapon:this.weapon,kit:this.gun?0:activeCode(this.settings)};
     if(consume) this.tapFire=this.tapJump=false;
     return data;
   }

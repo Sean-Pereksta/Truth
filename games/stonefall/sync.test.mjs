@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { getMap } from './maps.js';
 import { Match } from './match.js';
 import { Replica, pack } from './sync.js';
+import { presetCode, slotWeapon, startSlot, traits } from './loadouts.js';
 
 function pair(mode = 'team') {
   const settings = {mode, map:getMap('harbor'), count:4};
@@ -97,6 +98,7 @@ test('malformed and stale frames are ignored without mutating the match', () => 
   for (const alter of [
     f => f.players.pop(), f => f.players[0][14] = Infinity,
     f => f.players[0][0] = {}, f => f.players[0][7] = 6,
+    f => f.players[0][23] = presetCode(0),
     f => f.events[0][1] = -1, f => f.events[0][0] = 'other',
     f => f.projectiles.push([500,99,0,0,0,0,0,0,0,0]), f => f.winner = 999,
   ]) {
@@ -110,4 +112,40 @@ test('malformed and stale frames are ignored without mutating the match', () => 
   assert.equal(replica.receive(valid), false);
   assert.equal(replica.receive(current), false);
   assert.equal(guest.time, 1);
+});
+
+test('replicas only equip the host-approved kit when a new life begins', () => {
+  const {host, guest, replica, frame} = pair();
+  const source = host.players[1], display = guest.players[1];
+  const first = presetCode(1), next = presetCode(5);
+  host.step(1/60, {1:{kit:first, weapon:0}});
+  assert.ok(replica.receive(frame()));
+  assert.equal(display.kit, first);
+  assert.equal(display.weapon, slotWeapon(first, 0));
+  assert.deepEqual(display.passives, traits(first));
+  host.step(1/60, {1:{kit:next, weapon:2}});
+  assert.equal(source.nextKit, next);
+  assert.ok(replica.receive(frame()));
+  assert.equal(display.kit, first);
+  assert.equal(display.weapon, slotWeapon(first, 2));
+  host.spawn(source);
+  assert.ok(replica.receive(frame()));
+  assert.equal(display.kit, next);
+  assert.equal(display.weapon, slotWeapon(next, startSlot(next)));
+  assert.deepEqual(display.passives, traits(next));
+  assert.deepEqual(guest.stats(display), host.stats(source));
+});
+
+test('invalid loadout codes and mismatched equipment cannot mutate the replica', () => {
+  const {guest, replica, frame} = pair();
+  const f = frame();
+  for (const kit of [undefined, null, NaN, -1, 1.4, 3 << 15, 1 << 19, '1', {speed:999}]) {
+    f.players[0][23] = kit;
+    assert.equal(replica.receive(f), false);
+  }
+  f.players[0][23] = 0;
+  f.players[0][7] = 5;
+  assert.equal(replica.receive(f), false);
+  assert.equal(guest.players[0].kit, 0);
+  assert.equal(replica.seq, 0);
 });

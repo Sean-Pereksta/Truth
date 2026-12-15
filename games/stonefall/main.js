@@ -1,4 +1,5 @@
 import {getMap} from './maps.js';
+import {activeCode,startSlot} from './loadouts.js';
 import {Match} from './match.js';
 import {ArenaView} from './render.js';
 import {Soundscape} from './audio.js';
@@ -41,13 +42,16 @@ function home(){
 }
 
 function hostSettings(){
-  const {map,mode,difficulty,weapon}=profile;
+  const {map,mode,difficulty}=profile;
   const count=Math.max(profile.count,Math.ceil((party?.roster.length||1)/2)*2);
-  return {map,mode,difficulty,count,weapon,seed:crypto.getRandomValues(new Uint32Array(1))[0]};
+  return {map,mode,difficulty,count,seed:crypto.getRandomValues(new Uint32Array(1))[0]};
 }
 
 function start(settings){
-  const match=new Match({...settings,map:getMap(settings.map),name:profile.name});
+  const kits=[];
+  for(const member of party?.roster||[])kits[member.id]=member.kit;
+  kits[party?.id||0]=activeCode(profile);
+  const match=new Match({...settings,kits,map:getMap(settings.map),name:profile.name});
   for(const member of party?.roster||[]) match.players[member.id].name=member.name;
   const names=new Set();
   for(const p of match.players){
@@ -64,7 +68,7 @@ function start(settings){
   $('menu').hidden=true;
   $('hud').hidden=false;
   controls.gun=match.mode==='gun';
-  controls.weapon=profile.weapon;
+  controls.weapon=startSlot(me.kit);
   controls.look.yaw=me.yaw; controls.look.pitch=0;
   controls.enable(true);
   view.start(match,me);
@@ -103,6 +107,7 @@ function receive(e){
       round.countdown=round.replica.countdown;
       round.lastFrame=performance.now();
       if(first || !wasAlive && round.me.hp) {
+        if(!first) controls.weapon=startSlot(round.me.kit);
         controls.look.yaw=round.me.yaw;
         controls.look.pitch=round.me.pitch;
       }
@@ -116,6 +121,7 @@ async function connect(kind,code){
   if(party || joining)return;
   const link=joining=new Party(receive);
   try {
+    link.setKit(activeCode(profile));
     await link[kind](profile.name,code);
     if(joining!==link)return;
     joining=null;party=link;
@@ -161,6 +167,10 @@ function act(kind,argument){
       round.paused=false;
       previous=performance.now();
       break;
+    case 'kit':
+      party?.setKit(activeCode(profile));
+      if(round && !round.done && round.countdown>0)controls.weapon=startSlot(activeCode(profile));
+      break;
     case 'switch':sound.play('switch');break;
     case 'volume':sound.setVolume(profile.volume);break;
   }
@@ -176,6 +186,7 @@ function handleEvents(r) {
     const pan=(dx*Math.cos(me.yaw)-dz*Math.sin(me.yaw))/Math.max(1,distance);
     if(e.type==='spawn' && self) {
       controls.look.yaw=me.yaw;controls.look.pitch=me.pitch;
+      if(match.time>0) controls.weapon=startSlot(me.kit);
       controls.focus=false;
       if(match.time>0)sound.play('spawn');
     }
@@ -246,7 +257,7 @@ function frame(now) {
   if(!round){
     if(!lobby.dialog || view.repaint) menuTime+=dt;
     if(menuTime>=1/30-.001) {
-      view.showHero(Math.min(.14,menuTime),lobby.heroWeapon);
+      view.showHero(Math.min(.14,menuTime),lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory');
       menuTime=0;
     }
   } else if(!round.done && (!round.paused||party))advance(round,dt);
@@ -273,7 +284,7 @@ $('view').addEventListener('webglcontextlost',e=>{
 });
 $('view').addEventListener('webglcontextrestored',()=>location.reload());
 home();
-view.showHero(0,lobby.heroWeapon);
+view.showHero(0,lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory');
 $('loading').hidden=true;
 if(new URLSearchParams(location.search).has('online'))lobby.friends();
 requestAnimationFrame(frame);

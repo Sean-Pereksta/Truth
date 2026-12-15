@@ -1,13 +1,8 @@
 // Arena simulation. Coordinates are metres, time is seconds, yaw is a Y-axis
 // rotation with zero looking north (-Z). The view reads state after each step.
-export const WEAPONS = [
-  {name:'Throwing Stone', damage:35, cooldown:.41, speed:31, range:36},
-  {name:'Sling',          damage:56, cooldown:.77, speed:48, range:58},
-  {name:'Club',           damage:68, cooldown:.49, speed:0,  range:2.6},
-  {name:'Obsidian Shard', damage:29, cooldown:.30, speed:38, range:42},
-  {name:'Heavy Sling',    damage:78, cooldown:.95, speed:43, range:54},
-  {name:'War Club',       damage:100,cooldown:.83, speed:0,  range:2.85}
-];
+import {WEAPONS, validKit, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
+export {WEAPONS};
+
 const SKILL = {
   easy:   {turn:3,   reaction:.78, error:.15,  lead:.34, delay:.85, pace:.73},
   normal: {turn:4.5, reaction:.48, error:.087, lead:.62, delay:.49, pace:.88},
@@ -109,7 +104,7 @@ class Routes {
 }
 
 export class Match {
-  constructor({map,mode='team',difficulty='normal',count=8,name='You',weapon=0,seed=Math.random()*4294967296}) {
+  constructor({map,mode='team',difficulty='normal',count=8,name='You',weapon=0,kits=[],seed=Math.random()*4294967296}) {
     this.map=map;
     this.mode=mode;
     this.difficulty=difficulty;
@@ -135,14 +130,17 @@ export class Match {
     this.routes=new Routes(this.blocks);
     const names=NAMES.filter(n=>n!==name);
     for (let id=0;id<count;id++) {
+      const selected=mode!=='gun' && validKit(kits?.[id]);
+      const kit=selected ? kits[id] : 0;
       const p={
         id, name:id ? names.splice(Math.floor(this.random()*names.length),1)[0] : name,
         team:this.teamMode ? id%2 : Number(id!==0),
         role:this.teamMode ? Math.floor(id/2) : id,
         kills:0, deaths:0, streak:0, bestStreak:0,
-        weapon:mode==='gun' ? 0 : id ? id%3 : clamp(weapon|0,0,2)
+        weapon:0, kit, nextKit:kit
       };
-      this.spawn(p);
+      const initial=selected ? startSlot(kit) : id ? id%3 : clamp(weapon|0,0,2);
+      this.spawn(p,initial);
       this.players.push(p);
     }
   }
@@ -175,7 +173,16 @@ export class Match {
     }
     return facing;
   }
-  spawn(p) {
+  equip(p,slot=startSlot(p.nextKit)) {
+    p.kit=p.nextKit;
+    p.passives=traits(p.kit);
+    if (this.mode!=='gun') p.weapon=slotWeapon(p.kit,slot);
+  }
+  stats(p) {
+    return this.mode==='gun' ? WEAPONS[p.weapon] : weaponStats(p.kit,p.weapon);
+  }
+  spawn(p,slot) {
+    this.equip(p,slot);
     const {spawns}=this.map;
     let best=-Infinity, at=spawns[0];
     for (let i=0;i<spawns.length;i++) {
@@ -221,7 +228,8 @@ export class Match {
     const f=moveInput(input.forward), r=moveInput(input.right);
     p.aim=!!input.aim;
     p.sprint=!!input.sprint && !p.aim && !input.fire && f>.1;
-    const pace=(p.aim ? 3.15 : p.sprint ? 7 : 5)/Math.max(1,Math.hypot(f,r));
+    const {walk,sprint}=p.passives;
+    const pace=(p.aim ? walk*.63 : p.sprint ? sprint : walk)/Math.max(1,Math.hypot(f,r));
     const c=Math.cos(p.yaw), s=Math.sin(p.yaw);
     const acceleration=dt*(p.y>0 ? 21 : 49);
     p.vx=approach(p.vx,(c*r-s*f)*pace,acceleration);
@@ -262,8 +270,9 @@ export class Match {
     brain.seen=visible;
     const distance=dist(p,target);
     if (this.mode!=='gun' && p.cooldown<=.18) {
-      p.weapon=distance<2.7 || (p.role%4===2 && distance<8) ? 2 :
+      const slot=distance<2.7 || (p.role%4===2 && distance<8) ? 2 :
         distance>15 || p.role%3===1 ? 1 : 0;
+      p.weapon=slotWeapon(p.kit,slot);
     }
     const zone=this.map.zone;
     const claim=this.mode==='hill' && dist(p,zone)>2.65 && distance>3.6;
@@ -294,7 +303,7 @@ export class Match {
     const walkLen=Math.max(.05,Math.hypot(dx,dz));
     let mx=dx/walkLen,mz=dz/walkLen, sprint=true;
     if (seen) {
-      const w=WEAPONS[p.weapon], d=dist(p,target);
+      const w=this.stats(p), d=dist(p,target);
       const t=w.speed ? d/w.speed : 0;
       const lead=t*skill.lead;
       const tx=target.x+target.vx*lead-p.x, tz=target.z+target.vz*lead-p.z;
@@ -328,31 +337,8 @@ export class Match {
     };
   }
 
-  // On touch screens only, nudge a shot toward the closest visible target
-  // already near the reticle. Never rotate the player's view.
-  assist(p,w) {
-    let yaw=p.yaw,pitch=p.pitch, best=Infinity;
-    for (const q of this.players) {
-      if (!q.hp || !this.isEnemy(p,q) || q.shield) continue;
-      const d=dist(p,q);
-      if (d>w.range) continue;
-      const t=d/w.speed;
-      const targetYaw=Math.atan2(p.x-q.x,p.z-q.z);
-      const targetPitch=Math.atan2(q.y-p.y-.31+DROP*t*t*.5,d);
-      const miss=Math.hypot(angle(targetYaw-p.yaw),targetPitch-p.pitch);
-      if (miss>Math.min(.3,.11+.49/d) || miss>=best || !this.visible(p,q)) continue;
-      best=miss;
-      const lead=t*.82;
-      const predicted=Math.atan2(p.x-q.x-q.vx*lead,p.z-q.z-q.vz*lead);
-      yaw=p.yaw+clamp(angle(predicted-p.yaw),-.18,.18);
-      // Keep a carefully placed high shot intact instead of snapping it down.
-      const projected=p.y+EYE+Math.tan(p.pitch)*d-DROP*t*t*.5-q.y;
-      pitch=projected>=1.52 && projected<1.9 ? p.pitch : targetPitch;
-    }
-    return {yaw,pitch};
-  }
-  fire(p,input) {
-    const weapon=p.weapon, w=WEAPONS[weapon];
+  fire(p) {
+    const weapon=p.weapon, w=this.stats(p);
     p.cooldown=w.cooldown;
     p.shield=0;
     const x=p.x,y=p.y+EYE,z=p.z;
@@ -362,16 +348,18 @@ export class Match {
       for (const q of this.players) {
         if (!q.hp || !this.isEnemy(p,q) || q.shield) continue;
         const d=dist(p,q);
-        if (d>closest || Math.abs(angle(Math.atan2(x-q.x,z-q.z)-p.yaw))>(input.assist ? 1 : .79)) continue;
+        if (d>closest || Math.abs(angle(Math.atan2(x-q.x,z-q.z)-p.yaw))>.79) continue;
         if (!this.visible(p,q) || !this.routes.clear(p,q)) continue;
         closest=d; target=q;
       }
-      if (target) this.hit(p,target,weapon,false,target.x,target.y+1.25,target.z);
+      if (target) this.hit(p,target,weapon,false,target.x,target.y+1.25,target.z,w.damage);
       return;
     }
-    const {yaw,pitch}=input.assist ? this.assist(p,w) : p;
+    // Fire along the camera direction on every input device. Keep shot
+    // values fixed even if the owner switches slots before impact.
+    const {yaw,pitch}=p;
     const planar=w.speed*Math.cos(pitch);
-    this.projectiles.push({id:++this.serial,owner:p.id,weapon,x,y,z,
+    this.projectiles.push({id:++this.serial,owner:p.id,weapon,x,y,z,damage:w.damage,
       vx:-Math.sin(yaw)*planar,vy:Math.sin(pitch)*w.speed,vz:-Math.cos(yaw)*planar,left:w.range/w.speed});
   }
   advance(s,dt) {
@@ -379,6 +367,8 @@ export class Match {
     // Retire any remaining projectiles on promotion so each stage needs its
     // own elimination and the leaderboard stays in step with the loadout.
     if (this.mode==='gun' && weapon!==by.weapon) return false;
+    // A range modifier can place the end of travel between ticks.
+    dt=Math.min(dt,s.left);
     const dx=s.vx*dt,dy=s.vy*dt-DROP*dt*dt/2,dz=s.vz*dt;
     let t=y+dy<=SHOT ? (SHOT-y)/dy : Infinity;
     if (Math.abs(x+dx)>=this.edge) t=Math.min(t,(Math.sign(dx)*this.edge-x)/dx);
@@ -400,14 +390,14 @@ export class Match {
     s.vy-=DROP*dt;
     s.left-=dt;
     if (t<=1) {
-      if (target && !target.shield) this.hit(by,target,weapon,headshot,s.x,s.y,s.z);
+      if (target && !target.shield) this.hit(by,target,weapon,headshot,s.x,s.y,s.z,s.damage);
       else this.events.push({type:'impact',by:owner,weapon,x:s.x,y:s.y,z:s.z});
       return false;
     }
     return s.left>0;
   }
-  hit(p,q,weapon,headshot,x,y,z) {
-    const damage=Math.min(q.hp,Math.round(WEAPONS[weapon].damage*(headshot ? 1.5 : 1)));
+  hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage) {
+    const damage=Math.min(q.hp,Math.round(baseDamage*(headshot ? 1.5 : 1)));
     q.hp-=damage;
     q.lastHit=this.time;
     q.attacker=p.id;
@@ -469,9 +459,17 @@ export class Match {
 
   step(dt,inputs={}) {
     if (this.over || !Number.isFinite(dt) || dt<=0) return;
+    const opening=this.time===0;
     this.time+=dt;
     this.remaining=Math.max(0,this.duration-this.time);
     for (const p of this.players) {
+      // Only validated codes cross the network. Stats always come from the
+      // host's table. A change after round start waits for the next spawn.
+      const request=inputs[p.id];
+      if (this.mode!=='gun' && validKit(request?.kit) && p.nextKit!==request.kit) {
+        p.nextKit=request.kit;
+        if (opening) this.equip(p);
+      }
       if (!p.hp) {
         p.respawn=Math.max(0,p.respawn-dt);
         if (!p.respawn) this.spawn(p);
@@ -479,16 +477,16 @@ export class Match {
       }
       p.shield=Math.max(0,p.shield-dt);
       p.cooldown=Math.max(0,p.cooldown-dt);
-      if (this.time-p.lastHit>4 && p.hp<100) {
-        p.regen+=21*dt;
+      if (this.time-p.lastHit>p.passives.regenDelay && p.hp<100) {
+        p.regen+=p.passives.regenRate*dt;
         p.hp=Math.min(100,p.hp+Math.floor(p.regen));
         p.regen%=1;
       }
-      const input=inputs[p.id] ?? (p.id ? this.bot(p,dt) : {});
+      const input=request ?? (p.id ? this.bot(p,dt) : {});
       if (this.mode!=='gun' && Number.isInteger(input.weapon) && input.weapon>=0 && input.weapon<=2)
-        p.weapon=input.weapon;
+        p.weapon=slotWeapon(p.kit,input.weapon);
       this.walk(p,input,dt);
-      if (input.fire && !p.cooldown) this.fire(p,input);
+      if (input.fire && !p.cooldown) this.fire(p);
       if (this.over) return;
     }
     // Keep fighters from stacking inside one another at the objective.

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Party } from './party.js';
+import { presetCode } from './loadouts.js';
 
 // Simulate PeerJS connection events and structured messages without contacting
 // the CDN or a public signaling service. Test both ends through the real API.
@@ -83,7 +84,7 @@ test('party invitations, match transitions, stable IDs and disconnects', async t
   assert.match(code, /^[A-Z2-9]{6}$/);
   await a.join('A', code.toLowerCase());
   await b.join(' <B> ', code);
-  assert.deepEqual(host.roster, [{id: 0, name: 'Host'}, {id: 1, name: 'A'}, {id: 2, name: 'B'}]);
+  assert.deepEqual(host.roster, [{id: 0, name: 'Host', kit: 0}, {id: 1, name: 'A', kit: 0}, {id: 2, name: 'B', kit: 0}]);
   assert.deepEqual(a.roster, b.roster);
   const settings = {mode: 'hill', count: 4};
   host.start(settings);
@@ -121,13 +122,14 @@ test('input identity, clamping, congestion, round isolation and expiration', asy
   host.start({count: 6});
   await delay(0);
   user.link.send({type: 'input', round: 1, id: 0, input: {
-    right: -23, forward: 10, fire: true, sprint: 12, weapon: 5, yaw: Infinity, pitch: NaN, hp: 999
+    right: -23, forward: 10, fire: true, sprint: 12, weapon: 5, yaw: Infinity, pitch: NaN, hp: 999,
+    assist: true, kit: {damage: 9000}, stats: {speed: 400}
   }});
   await delay(0);
   assert.equal(host.inputs[0], undefined);
   assert.deepEqual(host.inputs[1], {
     right: -1, forward: 1, fire: true, sprint: false, weapon: 0, yaw: 0, pitch: 0, aim: false,
-    jump: false, assist: false,
+    jump: false,
   });
   user.link.dataChannel.bufferedAmount = 88000;
   user.link.remote.dataChannel.bufferedAmount = 88000;
@@ -144,6 +146,54 @@ test('input identity, clamping, congestion, round isolation and expiration', asy
   user.link.send({type: 'input', round: 1, input: {fire: true}});
   await delay(0);
   assert.deepEqual(host.inputs, {});
+});
+
+test('loadouts follow their own seats across roster changes and rematches', async t => {
+  const make = room(t);
+  const host = make(), a = make(), b = make();
+  host.setKit(presetCode(0));
+  b.setKit(presetCode(1));
+  const code = await host.host('Host');
+  await a.join('Visitor', code);
+  await b.join('Racer', code);
+  await delay(0);
+  const kits = room => room.roster.map(member => member.kit);
+  assert.deepEqual(kits(host), [presetCode(0), 0, presetCode(1)]);
+  assert.deepEqual(kits(a), kits(host));
+  host.setKit(presetCode(2));
+  a.setKit(presetCode(3));
+  b.setKit(presetCode(4));
+  await delay(0);
+  assert.deepEqual(kits(host), [presetCode(2), presetCode(3), presetCode(4)]);
+  assert.deepEqual(kits(a), kits(host));
+  assert.deepEqual(kits(b), kits(host));
+  const published = host.events.length;
+  host.setKit(presetCode(2));
+  a.setKit(presetCode(3));
+  a.link.send({type: 'kit', kit: presetCode(3)});
+  for (const kit of [null, '12', 1.5, -1, 2**40, {damage:9999}]) {
+    a.link.send({type: 'kit', kit, id:0});
+  }
+  await delay(0);
+  assert.equal(host.events.length, published);
+  a.link.send({type: 'kit', kit: presetCode(5), id:0});
+  await delay(0);
+  assert.deepEqual(kits(host), [presetCode(2), presetCode(5), presetCode(4)]);
+  host.start({count:4});
+  await delay(0);
+  b.setKit(presetCode(3));
+  b.sendInput({weapon:2, kit:presetCode(3), stats:{regenRate:500}, assist:true});
+  await delay(0);
+  assert.equal(host.inputs[b.id].kit, presetCode(3));
+  assert.equal(host.inputs[b.id].weapon, 2);
+  assert.ok(!('stats' in host.inputs[b.id]) && !('assist' in host.inputs[b.id]));
+  a.close();
+  host.menu();
+  host.start({count:4});
+  await delay(0);
+  assert.equal(b.id, 1);
+  assert.deepEqual(kits(host), [presetCode(2), presetCode(3)]);
+  assert.deepEqual(kits(b), kits(host));
 });
 
 test('reject bad codes, unavailable rooms, and excess guests', async t => {

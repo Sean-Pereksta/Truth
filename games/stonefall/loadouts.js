@@ -1,0 +1,89 @@
+// A kit contains three family slots, a preferred starting slot and one perk.
+// Save only choices locally and on the wire. All effects come from these tables.
+export const WEAPONS = [
+  {name:'Throwing Stone', damage:35, cooldown:.41, speed:31, range:36},
+  {name:'Sling',          damage:56, cooldown:.77, speed:48, range:58},
+  {name:'Club',           damage:68, cooldown:.49, speed:0,  range:2.6},
+  {name:'Obsidian Shard', damage:29, cooldown:.30, speed:38, range:42},
+  {name:'Heavy Sling',    damage:78, cooldown:.95, speed:43, range:54},
+  {name:'War Club',       damage:100,cooldown:.83, speed:0,  range:2.85}
+];
+export const RUNES=[
+  {name:'No rune',icon:'empty',color:'#bcc8cb',effect:'Base attributes'},
+  {name:'Sunfire',icon:'sun',color:'#ffbd54',effect:'+12% damage, +16% cooldown',power:1.12,time:1.16},
+  {name:'Tide',icon:'wave',color:'#5aeaea',effect:'−18% cooldown, −12% damage',time:.82,power:.88},
+  {name:'Eclipse',icon:'eclipse',color:'#c3a2ff',effect:'+20% flight speed, +10% cooldown',melee:'+14% reach, +10% cooldown',speed:1.2,reach:1.14,time:1.1}
+];
+export const CHARMS=[
+  {name:'No charm',icon:'empty',color:'#bcc8cb',effect:'Base attributes'},
+  {name:'Phoenix feather',icon:'feather',color:'#ff8b71',effect:'−8% cooldown, −6% damage',time:.92,power:.94},
+  {name:'Jade scarab',icon:'scarab',color:'#7beab0',effect:'+8% damage, −12% range',power:1.08,range:.88},
+  {name:'Moonstone',icon:'moon',color:'#87bcff',effect:'+14% range, +6% cooldown',range:1.14,time:1.06}
+];
+export const PERKS=[
+  {name:'Balanced',icon:'team',effect:'Standard speed and recovery',walk:5,sprint:7,regenDelay:4,regenRate:21},
+  {name:'Windrunner',icon:'up',effect:'+15% sprint speed, healing starts 1s later',walk:5,sprint:8.05,regenDelay:5,regenRate:21},
+  {name:'Second wind',icon:'heart',effect:'Healing starts 1s sooner, −10% sprint speed',walk:5,sprint:6.3,regenDelay:3,regenRate:21},
+  {name:'Pathfinder',icon:'compass',effect:'+10% walk speed, −5 HP per second while healing',walk:5.5,sprint:7,regenDelay:4,regenRate:16}
+];
+
+// Each slot occupies five bits. Bits 15–16 select the opening slot, 17–18 the perk.
+export const validKit = code => Number.isInteger(code) && code>=0 && code<2**19 && (code>>15&3)<3;
+export const startSlot = code => code>>15&3;
+export const perkIndex = code => code>>17&3;
+export const traits = code => PERKS[perkIndex(code)];
+export const slotWeapon = (code,slot) => slot+(code>>(5*slot)&1)*3;
+const pairs=Array.from({length:16},(_,i)=>({rune:i&3,charm:i>>2}));
+export const attachments = (code,weapon) => pairs[code>>(5*(weapon%3)+1)&15];
+const round = n => Math.round(n*100)/100;
+const stats = WEAPONS.map((base,weapon)=>pairs.map(({rune,charm})=>{
+  const r=RUNES[rune], c=CHARMS[charm];
+  // Reserve the original finisher for the fixed Gun Game ladder.
+  const damage=weapon===5 ? 84 : base.damage;
+  return {...base,
+    damage:Math.round(damage*(r.power||1)*(c.power||1)),
+    cooldown:round(base.cooldown*(r.time||1)*(c.time||1)),
+    range:round(base.range*(base.speed?1:r.reach||1)*(c.range||1)),
+    speed:round(base.speed*(r.speed||1))
+  };
+}));
+export const weaponStats = (code,weapon) => !code ? WEAPONS[weapon] : stats[weapon][code>>(5*(weapon%3)+1)&15];
+
+export function change(code,slot,field,value) {
+  const fields={variant:[5*slot,1],rune:[5*slot+1,3],charm:[5*slot+3,3],start:[15,3],perk:[17,3]};
+  if(!validKit(code)||!Number.isInteger(slot)||slot<0||slot>2||!Object.hasOwn(fields,field)) return code;
+  const [shift,mask]=fields[field];
+  if(!Number.isInteger(value)||value<0||value>mask)return code;
+  const next=(code&~(mask<<shift))|(value<<shift);
+  return validKit(next)?next:code;
+}
+
+function preset(name,start,perk,slots){
+  let code=(perk<<17)|(start<<15);
+  slots.forEach(([variant,rune,charm],i)=>code|=(variant|rune<<1|charm<<3)<<(5*i));
+  return {name,code};
+}
+export const PRESETS=[
+  preset('Vanguard',0,0,[[0,1,1],[0,3,3],[0,2,2]]),
+  preset('Dune Runner',0,1,[[1,2,1],[0,2,3],[0,3,1]]),
+  preset('Tidecaller',1,3,[[0,2,2],[0,3,1],[1,2,3]]),
+  preset('Sun Guard',1,2,[[1,3,1],[1,1,2],[0,2,3]]),
+  preset('Nightfall',2,1,[[1,1,2],[1,2,1],[0,3,3]]),
+  preset('Gatekeeper',2,2,[[0,3,3],[0,1,2],[1,1,2]])
+];
+export const presetCode = i => PRESETS[i]?.code??0;
+export const activeCode = profile => profile.loadouts[profile.selected].code;
+export function cleanLabel(name,fallback) {
+  if(typeof name!=='string')return fallback;
+  return [...name.replace(/[\p{C}<>&]/gu,'').trim()].slice(0,18).join('')||fallback;
+}
+export function restoreLoadouts(old){
+  const loadouts=PRESETS.map(({name,code},i)=>{
+    const saved=old?.loadouts?.[i];
+    if(validKit(saved?.code))return {name:cleanLabel(saved.name,name),code:saved.code};
+    if(!i && [0,1,2].includes(old?.weapon))code=change(code,0,'start',old.weapon);
+    return {name,code};
+  });
+  const selected=Number.isInteger(old?.selected)&&loadouts[old.selected]?old.selected:0;
+  return {loadouts,selected};
+}

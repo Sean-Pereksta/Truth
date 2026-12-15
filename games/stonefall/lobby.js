@@ -1,5 +1,6 @@
 import {decorate,icon} from './icons.js';
-import {WEAPONS} from './match.js';
+import {Armory} from './armory.js';
+import {restoreLoadouts, activeCode, startSlot, slotWeapon} from './loadouts.js';
 
 const $=id=>document.getElementById(id);
 const clean=name=>[...String(name).replace(/[\p{C}<>&]/gu,'').trim()].slice(0,18).join('')||'Challenger';
@@ -11,8 +12,6 @@ const modes={
 };
 const arenas={citadel:'Sunspire Citadel',harbor:'Tyrian Harbor'};
 const levels={easy:'Easy',normal:'Standard',hard:'Veteran'};
-const gear=['Quick throws and a short recovery.','Long reach and a slower follow-up.','Powerful strikes at close range.'];
-const glyphs=['rock','sling','club'];
 const key='stonefall-profile-1';
 export function loadProfile(){
   let old;
@@ -23,21 +22,20 @@ export function loadProfile(){
     mode:Object.hasOwn(modes,old?.mode)?old.mode:'team',
     map:old?.map==='harbor'?'harbor':'citadel',
     count:[4,6,8,10].includes(old?.count)?old.count:8,
-    weapon:[0,1,2].includes(old?.weapon)?old.weapon:0,
+    ...restoreLoadouts(old),
     sensitivity:Math.min(2.5,Math.max(.35,Number(old?.sensitivity)||1)),
     volume:Number.isFinite(old?.volume)?Math.min(1,Math.max(0,old.volume)):.6,
-    assist:old?.assist!==false,
     quality:old?.quality|| (matchMedia('(pointer:coarse)').matches?'low':'high')
   };
   for(const k of ['matches','kills','deaths','wins','best','xp']) p[k]=Number.isSafeInteger(old?.[k])?old[k]:0;
   return p;
 }
 function save(p) {
-  try {localStorage.setItem(key,JSON.stringify(p));} catch{}
+  try {localStorage.setItem(key,JSON.stringify(p));return true;} catch{return false;}
 }
 export function validGame(s){
   return s && Object.hasOwn(modes,s.mode) && Object.hasOwn(arenas,s.map) && Object.hasOwn(levels,s.difficulty)
-    && [4,6,8,10].includes(s.count) && [0,1,2].includes(s.weapon) && Number.isInteger(s.seed);
+    && [4,6,8,10].includes(s.count) && Number.isInteger(s.seed);
 }
 function choices(id,list,change){
   $(id).innerHTML=list.map(([value,title,description,image])=>
@@ -68,9 +66,7 @@ export class Lobby {
     choices('modes',Object.entries(modes).map(([k,[title,desc]])=>[k,title,desc,k]),k=>{
       profile.mode=k; this.refresh();
     });
-    choices('equipment',gear.map((text,i)=>[i,WEAPONS[i].name,text,glyphs[i]]),i=>{
-      profile.weapon=Number(i);this.refresh();
-    });
+    this.armory=new Armory(this);
     for(const el of document.querySelectorAll('[data-tab]')) el.onclick=()=>this.show(el.dataset.tab);
     $('prevMap').onclick=$('nextMap').onclick=()=>{
       profile.map=profile.map==='citadel'?'harbor':'citadel';
@@ -89,14 +85,18 @@ export class Lobby {
     });
     this.refresh();
   }
-  get heroWeapon(){return this.tab==='armory'?this.p.weapon:5;}
+  get heroKit(){return this.tab==='armory'||this.p.mode!=='gun'||this.waiting ? activeCode(this.p) : 0;}
+  get heroWeapon(){
+    if(this.tab==='armory')return this.armory.weapon;
+    return this.p.mode==='gun'&&!this.waiting?5:slotWeapon(this.heroKit,startSlot(this.heroKit));
+  }
   refresh(party=this.party) {
     this.party=party;
     const p=this.p,guest=!!party&&!party.isHost;
     this.waiting=guest;
     selected('modes',p.mode,guest);
-    selected('equipment',p.weapon);
-    $('gearHint').textContent=p.mode==='gun'?'Gun Game has its own order. Your choice applies to the other modes.':'Switch gear during a match with 1–3 or tap the weapon name.';
+    this.saved=save(p);
+    this.armory.refresh();
     $('setup').querySelector('span').textContent=guest?'Host chooses the match':p.count+' fighters  ·  '+levels[p.difficulty]+' bots';
     $('mapName').textContent=arenas[p.map];
     $('mapIndex').textContent='Arena   0'+(p.map==='harbor'?2:1)+'   /   02';
@@ -110,10 +110,11 @@ export class Lobby {
     $('xp').value=p.xp%1000;
     $('stats').innerHTML=stats([['Matches',p.matches],['Wins',p.wins],['Best streak',p.best],['Kills',p.kills],['Deaths',p.deaths],['K / D',(p.kills/Math.max(1,p.deaths)).toFixed(2)]]);
     if(this.dialog==='friends' && party) this.friends();
-    save(p);
   }
   show(tab='play'){
     this.tab=tab;
+    $('menu').classList.toggle('armory-open',tab==='armory');
+    if(tab==='armory')this.armory.open();
     for(const el of document.querySelectorAll('nav button')) {
       const active=el.dataset.tab===tab;
       el.classList.toggle('active',active);
@@ -137,7 +138,7 @@ export class Lobby {
   dismiss(){
     if(!this.dialog || this.dialog==='result') return;
     if(this.dialog==='pause'||this.dialog==='scores') this.action('resume');
-    else if(this.dialog==='inSettings') this.action('pause');
+    else if(this.dialog==='inSettings'||this.dialog==='kitPause') this.action('pause');
     else {
       if(this.dialog==='connecting') this.action('leave');
       this.close();
@@ -168,16 +169,13 @@ export class Lobby {
       (!inGame?select('quality','Graphics',{low:'Performance',high:'High detail'}):'')+
       '<label>Look sensitivity<input id="sensitivity" type="range" min=".35" max="2.5" step=".05"></label>'+
       '<label>Sound<input id="volume" type="range" min="0" max="1" step=".05"></label>'+
-      '<label>Touch aim assist<input id="assist" type="checkbox"></label>'+
       '<details open><summary>Controls</summary><p><b>Touch</b> · Drag left to move and right to look. Hold attack and slide to aim. Tap the crosshair to focus. Tap gear to switch. Push the stick fully forward to sprint.</p><p><b>Desktop</b> · WASD moves, mouse looks, left click attacks, right click focuses. Space jumps, Shift sprints, 1–3 or Q switches gear. Tab shows scores. Esc pauses. Arrow keys, F and E also work for looking, attacking and focusing.</p></details>'+
       primary('done','Done')+(!inGame?'<a class="secondary" href="https://www.catnmice.com/lobby/lobby.html">Cat’N Mice lobby</a>':''));
-    for (const name of ['name','quality','sensitivity','volume','assist']){
+    for (const name of ['name','quality','sensitivity','volume']){
       const el=$(name); if(!el)continue;
-      if(name==='assist') el.checked=p.assist;
-      else el.value=p[name];
+      el.value=p[name];
       el.oninput=()=>{
-        if(name==='assist')p.assist=el.checked;
-        else if(name==='name')p.name=clean(el.value);
+        if(name==='name')p.name=clean(el.value);
         else if(name==='quality') {p.quality=el.value; this.action('map');}
         else p[name]=+el.value;
         if(name==='volume')this.action('volume');
@@ -230,8 +228,12 @@ export class Lobby {
     this.modal(scores?'scores':'pause',scores?'Scoreboard':online?'Match live':'Paused',
       '<p>'+modes[match.mode][0]+'  ·  '+arenas[match.map.id]+'</p>'+
       (scores?'<small>Fighter  /  Kills and deaths</small><div id="table"></div>':online?'<p>The match continues while this menu is open.</p>':'')+
-      primary('resume','Resume')+secondary('options','Settings')+secondary('exit',this.waiting?'Leave room':'Return to lobby'));
+      primary('resume','Resume')+(match.mode==='gun'?'':secondary('chooseKit','Change loadout'))+secondary('options','Settings')+secondary('exit',this.waiting?'Leave room':'Return to lobby'));
     if(scores) this.scoreboard(match,me);
+    if($('chooseKit')) {
+      $('chooseKit').textContent=(me.kit===activeCode(this.p)?'Loadout':'Next spawn')+' · '+this.p.loadouts[this.p.selected].name;
+      $('chooseKit').onclick=()=>this.armory.duringMatch(me);
+    }
     $('resume').onclick=()=>this.action('resume');
     $('options').onclick=()=>this.settings(true);
     $('exit').onclick=()=>this.action('exit');

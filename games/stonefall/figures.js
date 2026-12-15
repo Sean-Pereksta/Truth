@@ -2,6 +2,7 @@
 // Bake everything attached to a joint into one indexed mesh. The four atlas
 // bands share a material, including their own roughness and metal response.
 import * as T from './three.module.js';
+import {attachments} from './loadouts.js';
 
 const TAU = 2 * Math.PI, { sin, cos, abs, max, min } = Math;
 const V = a => new T.Vector3(...a);
@@ -120,12 +121,15 @@ class Part {
       if(i>=2) this.i.push(first,first+i-1,first+i);
     });
   }
-  mesh(parent,shadows=true) {
+  geometry() {
     const g=new T.BufferGeometry();
     for(const [key,a,size] of [['position',this.p,3],['color',this.c,3],['uv',this.uv,2]])
       g.setAttribute(key,new T.Float32BufferAttribute(a,size));
     g.setIndex(this.i); g.computeVertexNormals();
-    const m=new T.Mesh(g,alloy());
+    return g;
+  }
+  mesh(parent,shadows=true) {
+    const m=new T.Mesh(this.geometry(),alloy());
     m.castShadow=m.receiveShadow=shadows; parent.add(m);
     return m;
   }
@@ -385,7 +389,131 @@ function arms(chest,s,skin,hero,team) {
   return {s,upper,lower,palm};
 }
 
-function equip(parent,weapon,hero,fp) {
+// Each glyph is drawn in a little local frame on the item. World and view
+// models expose opposite faces, so each has a separate display angle.
+const jewels=[null,[0xff620c,0xffc23b],[0x009bba,0x36fffb],[0x7327ba,0xe08aff]];
+const pale=shade(0xfff2cd);
+function gleam(hex,boost=2.8) {
+  const c=shade(hex);
+  c[0].multiplyScalar(boost);
+  return c;
+}
+
+function inlay(p,weapon,rune,charm,fp) {
+  const a=fp?-.64:p.detail?-2.47:-Math.PI;
+  const [y,z,r,size]=[
+    [.077,-.008,.078,.038], [.309,-.046,.087,.042], [.337,0,.082,.045],
+    [.112,-.006,.051,.031], [.309,-.046,.087,.042], [.320,0,.103,.045]
+  ][weapon];
+  const sine=sin(a), cosine=cos(a);
+  const pitch=fp?(weapon%3===0?.21:.45):0;
+  // Place only the newly emitted ornament vertices. Everything is baked into
+  // indexed buffers once per style, without a material or draw for each stone.
+  function place(first,dx,dy,dz,angle) {
+    const c=cos(angle),s=sin(angle);
+    for(let i=first;i<p.p.length;i+=3) {
+      const x=p.p[i]+dx, h=p.p[i+1], d=p.p[i+2];
+      const depth=dz+h*s+d*c;
+      p.p[i]=x*cosine+depth*sine;
+      p.p[i+1]=y+dy+h*c-d*s;
+      p.p[i+2]=z-x*sine+depth*cosine;
+    }
+  }
+  if(rune) {
+    const [base,hot]=jewels[rune], ink=gleam(hot), enamel=gleam(base,1.5);
+    const n=p.detail?24:10;
+    // Enamel girdle wraps around the silhouette and reads at a distance.
+    p.rings(enamel,[[-.014,r-.004],[-.009,r+.001],[.009,r+.001],[.014,r-.004]],n,[0,y,z]);
+    p.rings(ink,[[-.003,r+.002],[.003,r+.002]],n,[0,y,z]);
+    const first=p.p.length;
+    const disk=(color,rad,bottom,top)=>p.rings(color,[[bottom,rad],[top,rad],[top,0]],n,zero,[Math.PI/2,0,0]);
+    disk(gold,size,-.012,.004);
+    disk(shadow,size*.92,.004,.006);
+    if(p.detail) {
+      const ring=[];
+      for(let j=0;j<=n;j++)ring.push([size*.818*sin(j*TAU/n),size*.818*cos(j*TAU/n),.007]);
+      p.tube(enamel,ring,.0022,5);
+      if(rune===1) {
+        for(let j=0;j<8;j++) {
+          const t=j*TAU/8;
+          const point=(a,k)=>[size*k*sin(a),size*k*cos(a),.008];
+          p.patch(ink,[point(t-.3,.35),point(t,j%2?.57:.73),point(t+.3,.35)]);
+        }
+        p.oval(ink,[0,0,.008],[size*.29,size*.29,.006],zero,10);
+      } else if(rune===2) {
+        for(const row of [-.27,.06,.39]) {
+          const pts=[];
+          for(let j=-5;j<=5;j++)pts.push([size*j*.11,size*(row+.128*sin(j*.6)),.008]);
+          p.tube(ink,pts,size*.072,5);
+        }
+      } else {
+        const arc=[];
+        for(let j=0;j<=16;j++){
+          const t=j*Math.PI/16;
+          arc.push([size*(.16-.58*sin(t)),size*.59*cos(t),.009]);
+        }
+        p.tube(ink,arc,arc.map((_,i)=>size*(.017+.19*sin(i*Math.PI/16))),6);
+        p.patch(pale,[[size*.28,size*.29,.008],[size*.12,.001,.008],[size*.28,-size*.29,.008],[size*.44,.001,.008]]);
+      }
+    } else disk(ink,size*.72,.006,.008);
+    place(first,0,0,r+.005,pitch);
+  }
+  if(!charm)return;
+  const first=p.p.length, side=fp?-1:1;
+  const width=weapon%3===0?.093:weapon%3===1?(fp?.07:.092):.103;
+  const x=side*width;
+  // The small pendant hangs outside the glove and clear of the centre view.
+  p.tube(gold,[[-x*.61,.012,-r*.57],[-x*.21,.003,0],[0,-.018,.005]],.004,5);
+  const outer=charm===1?0xe12312:charm===2?0x02a969:0x304fef;
+  const inner=charm===1?0xff7834:charm===2?0x48ffab:0x6aeaff;
+  const body=gleam(outer,1.6),facet=gleam(inner,2.1);
+  p.oval(gold,[0,-.021,.004],[.011,.011,.009],zero,p.detail?9:5);
+  if(charm===1) {
+    const stem=[];
+    for(let j=0;j<=10;j++){
+      const t=j/10;
+      const cx=side*(.04*t*t-.012*t),cy=-.026-.107*t;
+      stem.push([cx,cy,.012]);
+      if(j===0||j===10)continue;
+      const w=sin(t*Math.PI)*.024+.004;
+      for(const dir of [-1,1]) {
+        p.patch(j<3?gold:dir<0?body:facet,[[cx,cy+.01,.009],[cx+dir*w,cy-.007,0],[cx+dir*w*.83,cy-.021,0],
+          [cx,cy-.015,.009]]);
+      }
+    }
+    p.tube(gold,stem,.0025,4);
+  } else if(charm===2) {
+    p.oval(gold,[0,-.065,.007],[.034,.042,.009],zero,p.detail?14:6);
+    p.oval(body,[0,-.065,.012],[.03,.038,.011],zero,p.detail?12:6);
+    if(p.detail) {
+      for(const s of [-1,1]){
+        p.oval(facet,[s*.014,-.071,.02],[.012,.024,.007],[0,0,-s*.18],9);
+        for(let i=0;i<3;i++) {
+          const y=-.052-i*.014;
+          p.tube(gold,[[s*.025,y,.01],[s*.04,y+.006,.012],[s*.043,y-.004,.01]],.003,4);
+        }
+      }
+      p.tube(gold,[[-.03,-.05,.014],[0,-.056,.027],[.03,-.05,.014]],.0028,5);
+      p.oval(pale,[0,-.039,.021],[.006,.006,.005],zero,7);
+    }
+  } else {
+    const top=[0,-.025,.007],bottom=[0,-.118,.007];
+    const left=[-.033,-.063,.007],right=[.033,-.063,.007];
+    const peak=[0,-.06,.029];
+    p.patch(body,[peak,top,left,bottom]);
+    p.patch(facet,[peak,top,right]);
+    p.patch(gleam(0x147dff,1.3),[peak,right,bottom]);
+    p.tube(gold,[top,left,bottom,right,top],.0038,5);
+    if(p.detail) {
+      p.tube(pale,[top,peak,bottom],.002,4);
+      p.tube(pale,[left,peak,right],.0015,4);
+      p.patch(pale,[[-.012,-.039,.022],[-.017,-.049,.022],[-.012,-.06,.022],[-.007,-.049,.022]]);
+    }
+  }
+  place(first,x,0,r*.75,pitch*.44);
+}
+
+function equip(weapon,hero,rune,charm) {
   const p=new Part(hero), n=hero?18:8, heavy=weapon>=3;
   if(weapon%3===0) {
     if(heavy) {
@@ -456,7 +584,8 @@ function equip(parent,weapon,hero,fp) {
       p.oval(stone,[.078*sin(a),.392,.078*cos(a)],[.022,.042,.025],zero,7,.14);
     }
   }
-  return p.mesh(parent,!fp);
+  if(!hero)inlay(p,weapon,rune,charm,false);
+  return p.geometry();
 }
 
 function attackPhase(weapon,attack) {
@@ -464,17 +593,40 @@ function attackPhase(weapon,attack) {
   return max(0,1-(1-attack)*(weapon===3?1.56:weapon===0?1.14:1));
 }
 
+// Close-ups reuse the full-detail base model across all jewel combinations.
+// Remote fighters share single-draw geometry, keyed by visible selections only.
+const bases=[], ornaments=[], remotes=[];
 function inventory(palm,hero,fp=false) {
-  const cache=[];
   const pivot=group(palm);
-  let current=-1;
-  return (weapon,attack,time,dead) => {
-    if(weapon!==current) {
-      if(cache[current]) cache[current].visible=false;
-      if(!cache[weapon]) cache[weapon]=equip(pivot,weapon,hero,fp);
+  let current=-1, currentKit=-1, item, jewels;
+  return (weapon,attack,time,dead,kit) => {
+    if(weapon!==current || kit!==currentKit) {
+      const {rune,charm}=attachments(kit,weapon);
+      const key=weapon*16+rune*4+charm;
+      const geometry=hero ? bases[weapon]??=equip(weapon,true)
+        : remotes[key]??=equip(weapon,false,rune,charm);
+      if(!item) {
+        item=new T.Mesh(geometry,alloy());
+        item.castShadow=item.receiveShadow=!fp;
+        pivot.add(item);
+      } else item.geometry=geometry;
+      if(hero && (rune||charm)) {
+        const style=key+(fp?96:0);
+        if(!ornaments[style]) {
+          const p=new Part(true);
+          inlay(p,weapon,rune,charm,fp);
+          ornaments[style]=p.geometry();
+        }
+        if(!jewels) {
+          jewels=new T.Mesh(ornaments[style],alloy());
+          item.add(jewels);
+        } else jewels.geometry=ornaments[style];
+        jewels.visible=true;
+      } else if(jewels) jewels.visible=false;
       current=weapon;
+      currentKit=kit;
     }
-    cache[current].visible=weapon%3!==0 || attack<.19;
+    item.visible=weapon%3!==0 || attack<.19;
     pivot.rotation.x=weapon%3===1 ? -.25+.11*sin(3*time)-TAU*(1-attack) : -.12;
     pivot.rotation.z=.03*sin(2*time)+dead;
   };
@@ -489,7 +641,7 @@ export function createWarrior(team,index,hero=false) {
   const reach=[-1,1].map(s=>arms(chest,s,skin,hero,team));
   const item=inventory(reach[1].palm,hero);
   let phase=index*2.5, pace=0;
-  function update({time=0,speed=0,weapon=0,attack=0,dead=0,pitch=0,aim=0},dt=.016) {
+  function update({time=0,speed=0,weapon=0,kit=0,attack=0,dead=0,pitch=0,aim=0},dt=.016) {
     pace+=(speed-pace)*(1-Math.exp(-16*dt));
     phase+=dt*(5+7*pace);
     attack=attackPhase(weapon,attack);
@@ -520,7 +672,7 @@ export function createWarrior(team,index,hero=false) {
       palm.rotation.x=-lower.rotation.x-upper.rotation.x+(right?-.38*aim-1.11*hit:-.18);
       palm.rotation.z=s*(right?-.07:-.22);
     }
-    item(weapon,attack,time,dead);
+    item(weapon,attack,time,dead,kit);
   }
   update({});
   return {root,update};
@@ -537,7 +689,7 @@ export function createHands() {
   const item=inventory(limbs[1].palm,true,true);
   const down=new T.Vector3(0,-1,0);
   let phase=0, pace=0, last=-1, draw=0;
-  function update({time=0,speed=0,weapon=0,attack=0,aim=0,aspect=1.78},dt=.016) {
+  function update({time=0,speed=0,weapon=0,kit=0,attack=0,aim=0,aspect=1.78},dt=.016) {
     if(last!==weapon) { draw=last<0?0:1; last=weapon; }
     draw=max(0,draw-dt*5.7);
     pace+=(speed-pace)*(1-Math.exp(-13*dt));
@@ -572,7 +724,7 @@ export function createHands() {
       lower.scale.set(handSize,axis.length()/.303,handSize);
       lower.quaternion.setFromUnitVectors(down,axis.normalize());
     }
-    item(weapon,attack,time,0);
+    item(weapon,attack,time,0,kit);
   }
   update({});
   return {root,update};

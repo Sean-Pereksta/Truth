@@ -11,6 +11,7 @@
 <link rel="preload" href="./barlow.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="./game.css">
 <link rel="stylesheet" href="./hud.css">
+<link rel="stylesheet" href="./armory.css">
 </head>
 <body>
 <canvas id="view" aria-label="Stonefall arena"></canvas>
@@ -19,7 +20,7 @@
     <a class="wordmark" href="https://www.catnmice.com/lobby/lobby.html" title="Return to Cat’N Mice"><img src="./crest.svg" alt="">Stonefall</a>
     <nav aria-label="Main">
       <button data-tab="play" class="active">Play</button>
-      <button data-tab="armory">Armory</button>
+      <button data-tab="armory">Loadouts</button>
       <button data-tab="career">Career</button>
     </nav>
     <div class="tools">
@@ -32,16 +33,12 @@
       <div class="eyebrow"><span>Choose a mode</span></div>
       <div id="modes" class="choices"></div>
       <div id="deploy">
+        <button id="kitShortcut" aria-label="Choose loadout"></button>
         <button id="setup"><i data-icon="tune"></i><span></span><i data-icon="next"></i></button>
         <button class="primary" id="start"><i data-icon="combat"></i><span>Start match</span><i data-icon="arrow"></i></button>
       </div>
     </section>
-    <section id="armory" hidden>
-      <div class="eyebrow"><span>Starting gear</span></div>
-      <div class="choices" id="equipment"></div>
-      <p id="gearHint"></p>
-      <button class="primary" data-tab="play">Back to play<i data-icon="arrow"></i></button>
-    </section>
+    <section id="armory" hidden aria-label="Loadouts"></section>
     <section id="career" hidden>
       <div class="eyebrow"><span>Local record</span></div>
       <div class="report">
@@ -67,7 +64,7 @@
   <div id="reticle"><s></s><s></s><s></s><s></s><b></b></div>
   <div id="hit"></div><div id="hurt"></div><div id="bearing"></div>
   <div id="reward"></div><div id="life"><span id="hp"></span><div><b></b></div><small id="protection"></small></div>
-  <button id="weapon"><i></i><span></span><b></b></button>
+  <button id="weapon"><i></i><span></span><b></b><em id="attachments"></em></button>
   <div id="touch">
     <div id="walk"><div id="pad"><b></b></div></div>
     <button data-bind="fire" aria-label="Attack"><i data-icon="combat"></i></button>
@@ -79,6 +76,22 @@
 <div id="overlay" hidden><section class="panel" id="panel" role="dialog" aria-modal="true"></section></div>
 <div id="toast" role="status" hidden></div>
 <div id="loading"><img src="./crest.svg" alt=""><h1>Stonefall</h1><small id="status">Entering the arena</small></div>
+<script type="importmap">
+{
+  "imports": {
+    "./main.js": "./main.js?v=2",
+    "./figures.js": "./figures.js?v=2",
+    "./hud.js": "./hud.js?v=2",
+    "./icons.js": "./icons.js?v=2",
+    "./input.js": "./input.js?v=2",
+    "./lobby.js": "./lobby.js?v=2",
+    "./match.js": "./match.js?v=2",
+    "./party.js": "./party.js?v=2",
+    "./render.js": "./render.js?v=2",
+    "./sync.js": "./sync.js?v=2"
+  }
+}
+</script>
 <script type="module">
   import('./main.js').catch(e=>{
     console.error(e);

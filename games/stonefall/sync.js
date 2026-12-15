@@ -1,5 +1,7 @@
 // Each data channel carries complete host snapshots. No delta depends on the
 // previous packet, so Party can drop intermediate frames on a slow connection.
+import {slotWeapon, traits, validKit} from './loadouts.js';
+
 const sequence = new WeakMap();
 const milli = value => Math.round(value * 1000);
 const round = value => milli(value) / 1000;
@@ -21,7 +23,7 @@ export function pack(match, events = [], countdown = 0) {
       milli(p.cooldown), milli(p.shield), milli(p.respawn), milli(p.lastHit), p.attacker,
       Number(p.aim) + 2 * Number(p.sprint),
       milli(p.x), milli(p.y), milli(p.z), milli(radians(p.yaw)), milli(p.pitch), milli(p.speed),
-      milli(p.vx), milli(p.vy), milli(p.vz),
+      milli(p.vx), milli(p.vy), milli(p.vz), p.kit,
     ]),
     projectiles: match.projectiles.map(s => [
       s.id, s.owner, s.weapon, milli(s.x), milli(s.y), milli(s.z),
@@ -42,13 +44,13 @@ const stat = value => int(value, 0, 10000);
 const weapon = value => int(value, 0, 5);
 
 function validPlayer(p, last) {
-  return row(p, 23) && typeof p[0] === 'string' && p[0].length <= 64 &&
+  return row(p, 24) && typeof p[0] === 'string' && p[0].length <= 64 &&
     int(p[1], 0, 1) && int(p[2], 0, 100) && stat(p[3]) && stat(p[4]) &&
     stat(p[5]) && stat(p[6]) && weapon(p[7]) && stat(p[8]) && stat(p[9]) &&
     stat(p[10]) && int(p[11], -100000, 301000) && int(p[12], -1, last) &&
     int(p[13], 0, 3) && coord(p[14]) && int(p[15], 0, 3000) && coord(p[16]) &&
     int(p[17], -3142, 3142) && int(p[18], -1571, 1571) && stat(p[19]) &&
-    coord(p[20]) && coord(p[21]) && coord(p[22]);
+    coord(p[20]) && coord(p[21]) && coord(p[22]) && validKit(p[23]);
 }
 
 function validEvent(e, last) {
@@ -69,7 +71,11 @@ function validFrame(f, match) {
       !row(f.zoneProgress, 2) || !between(f.zoneProgress[0], 0, 1) || !between(f.zoneProgress[1], 0, 1) ||
       !row(f.players, last + 1) || !Array.isArray(f.projectiles) || f.projectiles.length > 64 ||
       !Array.isArray(f.events) || f.events.length > 128) return false;
-  for (const p of f.players) if (!validPlayer(p, last)) return false;
+  for (const p of f.players) {
+    if (!validPlayer(p, last)) return false;
+    const equipped = p[7], kit = p[23];
+    if (match.mode === 'gun' ? kit !== 0 : slotWeapon(kit, equipped % 3) !== equipped) return false;
+  }
   for (const e of f.events) if (!validEvent(e, last)) return false;
   const ids = new Set();
   for (const s of f.projectiles) {
@@ -122,7 +128,7 @@ export class Replica {
     }
     frame.players.forEach((data, id) => {
       const [name, team, hp, kills, deaths, streak, bestStreak, weapon, cooldown, shield,
-        respawn, lastHit, attacker, flags, x, y, z, yaw, pitch, speed, vx, vy, vz] = data;
+        respawn, lastHit, attacker, flags, x, y, z, yaw, pitch, speed, vx, vy, vz, kit] = data;
       const player = m.players[id];
       const target = {x:x/1000, y:y/1000, z:z/1000, yaw:yaw/1000, pitch:pitch/1000, speed:speed/1000};
       if (snap || spawns.has(id) || (!player.hp && hp) ||
@@ -130,6 +136,7 @@ export class Replica {
       else this.targets.push({body:player, target});
       Object.assign(player, {
         name:clean(name), team, hp, kills, deaths, streak, bestStreak, weapon, attacker,
+        kit, nextKit:kit, passives:traits(kit),
         cooldown:cooldown/1000, shield:shield/1000, respawn:respawn/1000, lastHit:lastHit/1000,
         aim:!!(flags & 1), sprint:!!(flags & 2), vx:vx/1000, vy:vy/1000, vz:vz/1000,
       });

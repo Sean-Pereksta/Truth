@@ -110,10 +110,10 @@ export class ArenaView {
     this.scale=1;
     this.resize();
   }
-  showHero(dt,gear) {
+  showHero(dt,gear,kit=0,armory=false) {
     const t=this.clock+=dt, cam=this.cam;
     this.hero.root.rotation.y=Math.PI-.45+Math.sin(t*.37)*.075;
-    this.hero.update({time:t,weapon:gear,speed:0},dt);
+    this.hero.update({time:t,weapon:gear,kit,speed:0},dt);
     this.dust.rotation.y=t*.12;
     this.dust.position.y=1.6+.23*Math.sin(t*.63);
     const portrait=cam.aspect<=1 || (innerWidth<=660 && innerHeight>560);
@@ -122,7 +122,10 @@ export class ArenaView {
     cam.fov=portrait?45:36;
     cam.position.set(.55+drift,1.36,portrait?2.89:2.64);
     cam.lookAt(0,portrait?.99:compact?1.47:1.44,0);
-    cam.setViewOffset(innerWidth,innerHeight,portrait?0:-(compact?.09:.17)*innerWidth,portrait?-innerHeight*.076:0,innerWidth,innerHeight);
+    // Leave the fighter's right hand visible beside the loadout controls.
+    const shiftX=armory?(portrait?.16:compact?.29:.225):(portrait?0:compact?.09:.17);
+    const shiftY=portrait?(armory?-.196:.076):0;
+    cam.setViewOffset(innerWidth,innerHeight,-shiftX*innerWidth,-shiftY*innerHeight,innerWidth,innerHeight);
     // Cache the arena behind the animated fighter on map/viewport changes.
     // A single soft-focus pass keeps the menu light on phone GPUs.
     if(this.repaint) {
@@ -230,7 +233,7 @@ export class ArenaView {
       const i=p.id;
       const attack=this.attacks[i]=Math.max(0,this.attacks[i]-dt/.45);
       const dead=this.falls[i]=p.hp?0:clip(this.falls[i]+dt/.45);
-      const state={time:t,speed:p.speed/7,weapon:p.weapon,attack,dead,aim:i===me.id?this.aim:+p.aim,pitch:p.pitch,aspect:cam.aspect};
+      const state={time:t,speed:Math.min(1,p.speed/7),kit:p.kit,weapon:p.weapon,attack,dead,aim:i===me.id?this.aim:+p.aim,pitch:p.pitch,aspect:cam.aspect};
       if(p===me) {
         cam.position.set(p.x,p.y+1.57+bob-1.04*dead,p.z);
         cam.rotation.set(look.pitch+this.bump*.02+Math.sin(kick*TAU)*.009,look.yaw,.05*this.bump+.16*dead,'YXZ');
