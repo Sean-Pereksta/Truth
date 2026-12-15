@@ -12,7 +12,7 @@ namespace LastSignal {
             switch(id){case "campfire":case "firekit":case "fire_kit":return "fire";case "lowwall":case "low_wall":return "barricade";case "fullwall":case "full_wall":return "wall";case "leanto":return "lean_to";case "raw_meat":case "rawmeat":case "raw":case "cooking":return "meat";case "cooked_meat":case "cooked":case "cooked_meal":return "meal";case "arrow":return "arrows";case "stones":case "pebble":return "stone";default:return id;}
         }
         void Icon(string id,float x,float y,float w) {
-            string clean=CleanId(id);Image im;
+            string clean=CleanId(WildGear.Shape(id));Image im;
             if(!icons.TryGetValue(clean,out im)){try {string file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Assets","icons",clean+".png");if(File.Exists(file))im=Image.FromFile(file);}catch(IOException){}catch(OutOfMemoryException){}if(im==null)im=WeaponIcon(clean);icons[clean]=im;}
             if(im!=null){pen.DrawImage(im,new RectangleF(x,y,w,w));return;}
             Ring(x+w/2,y+w/2,w*.22f,A(Brass,120));T((clean.Length>0?clean.Substring(0,1):"·").ToUpperInvariant(),x+w*.4f,y+w*.26f,w*.31f,Gold,true,true);
@@ -86,7 +86,7 @@ namespace LastSignal {
             Vital("WATER",a.Hydration,137,sh-47,97,WaterBlue);
             string weapon=a.Weapon=="fists"?"Unarmed":Survival.Label(a.Weapon);
             if(Game.CarriesShield(a))weapon+=" + shield";
-            string ammo=a.Weapon=="sling"?"   "+a.Count("stone")+" stones":a.Weapon=="bow"?"   "+a.Count("arrows")+" arrows":"";
+            string ammo=WildGear.Shape(a.Weapon)=="sling"?"   "+a.Count("stone")+" stones":WildGear.Shape(a.Weapon)=="bow"?"   "+a.Count("arrows")+" arrows":"";
             if(a.Weapon=="crossbow")ammo="   "+a.Count("bolts")+" bolts";
             float rx=sw-23;float ww=Width(weapon,16,true)+Width(ammo,13,false,true)+(a.Weapon=="fists"?23:53);
             Box(rx-ww,sh-52,ww,31,A(Ink,190));
@@ -94,7 +94,7 @@ namespace LastSignal {
             T(weapon,rx-ww+(a.Weapon=="fists"?11:39),sh-46,16,Ivory,true);
             if(ammo!="")Right(ammo,rx-11,sh-44,13,Gold,false,true);
             if(Game.CarriesShield(a)){
-                float shield=Game.ShieldDurability(a)/Game.ShieldMaxDurability;
+                float shield=Game.ShieldDurability(a)/Game.ShieldCapacity(a);
                 Box(rx-ww,sh-25,ww,4,A(Muted,68));Box(rx-ww,sh-25,ww*shield,4,shield<=.30f?Rust:Moss);
                 Right("Shield "+(int)Math.Ceiling(shield*100)+"%",rx-3,sh-17,11,shield<=.30f?Rust:Muted,true,true);
             }
@@ -114,7 +114,7 @@ namespace LastSignal {
             }
             if(a.Hurt>.01f){float strength=Clamp(a.Hurt*4,0,1);Gradient(0,0,sw*.135f,sh,A(Rust,(int)(strength*72)),Color.Transparent);Gradient(sw*.865f,0,sw*.135f,sh,Color.Transparent,A(Rust,(int)(strength*72)));}
             if(g.Panel!="")return;
-            bool drawing=a.Throwing||(g.Charging&&(a.Weapon=="bow"||a.Weapon=="sling"));
+            bool drawing=a.Throwing||(g.Charging&&Game.Ranged(a)&&a.Weapon!="crossbow");
             float power=Clamp(a.DrawPower,0,1);
             float spread=drawing?8-5*power:a.Aiming?2:4;
             if(g.Countdown<=0){Color cross=ReticleColor(a);Line(cx-spread-5,cy,cx-spread,cy,A(Ink,170),3);Line(cx+spread,cy,cx+spread+5,cy,A(Ink,170),3);Line(cx,cy-spread-5,cx,cy-spread,A(Ink,170),3);
@@ -207,6 +207,8 @@ namespace LastSignal {
                 Color ground=zone==1?Color.FromArgb(65,85,63):zone==2?Color.FromArgb(54,81,79):zone==3?Color.FromArgb(93,89,69):zone==4?Color.FromArgb(64,86,70):Color.FromArgb(104,100,81);
                 if(arena==1&&zone>0)ground=zone==2?Color.FromArgb(81,111,85):Color.FromArgb(140,99,75);
                 if(arena==2&&zone>0)ground=zone==1?Color.FromArgb(72,98,94):Color.FromArgb(118,145,151);
+                if(arena==3&&zone>0)ground=Color.FromArgb(62,91,67);
+                if(arena==4&&zone>0)ground=h<1.1f?Color.FromArgb(180,157,111):Color.FromArgb(80,112,70);
                 float shade=(float)(h*1.2+(Math.Sin(u*.19+v*.08)+Math.Sin(v*.13))*2+path*23);
                 if(Math.Abs(h%2.2f)<.09&&Math.Abs(h)>.1)shade+=13;
                 float depth=Arena.Water(x,z);
@@ -219,15 +221,21 @@ namespace LastSignal {
             Ring(cx,cy,Arena.Radius*meter,A(Brass,200));if(g.StormActive&&g.StormRadius>.3f&&g.StormRadius<Arena.Radius)Ring(cx+g.StormX*meter,cy-g.StormZ*meter,meter*g.StormRadius,StormInk,1.8f);
             if((g.StormWarning||g.StormMoving)&&g.StormNextRadius>.4f){float nr=meter*g.StormNextRadius;using(var dash=new Pen(A(StormInk,205),1.4f)){dash.DashStyle=DashStyle.Dash;pen.DrawEllipse(dash,cx+g.StormNextX*meter-nr,cy-g.StormNextZ*meter-nr,2*nr,2*nr);}}
             Line(cx-5,cy,cx+5,cy,Gold);Line(cx,cy-5,cx,cy+5,Gold);Mid("N",cx,y-13,12,Gold,true,true);
-            int id=g.ArenaId;Mid(id==1?"Junipers":id==2?"Saddle":"Groves",cx,cy-size*.31f,13,Ivory,true);Mid(id==1?"Mesas":id==2?"Cirque":"Terraces",cx,cy+size*.26f,13,Ivory,true);Mid(id==1?"Canyon":"Ridge",cx-size*.29f,cy-9,13,Ivory,true);Mid(id==1?"Oasis":"Basin",cx+size*.29f,cy-9,13,Ivory,true);
+            int id=g.ArenaId;
+            Mid(id==1?"Junipers":id==2?"Saddle":id==3?"Heron":id==4?"Palmstrand":"Groves",cx,cy-size*.31f,13,Ivory,true);
+            Mid(id==1?"Mesas":id==2?"Cirque":id==3?"Slough":id==4?"Breaker":"Terraces",cx,cy+size*.26f,13,Ivory,true);
+            Mid(id==1?"Canyon":id==3?"Cypress":id==4?"Cliffs":"Ridge",cx-size*.29f,cy-9,13,Ivory,true);
+            Mid(id==1?"Oasis":id==3?"Fen":id==4?"Shoal":"Basin",cx+size*.29f,cy-9,13,Ivory,true);
             float px=cx+g.Player.X*meter,py=cy-g.Player.Z*meter;
             Dot(px,py,5,Ink);Dot(px,py,3,Gold);Line(px,py,px+10*(float)Math.Sin(g.Player.Yaw),py-10*(float)Math.Cos(g.Player.Yaw),Gold,2);
         }
         static string PackAction(Actor a,string id) {
+            if(WildGear.IsWeapon(id)||WildGear.IsShield(id)||id=="shield")return "Equip";
             if(Armor.IsArmor(id))return a.WornArmor==id?"Remove armor":"Wear armor";
             switch(id){case "knife":case "spear":case "sling":case "bow":case "hatchet":case "sword":case "crossbow":return "Equip";case "meal":return "Eat meal";case "waterskin":return "Drink";case "bandage":return "Apply bandage";case "firekit":return "Place";default:return IsWorkMaterial(id)?"View uses":"";}
         }
         static string PackDetail(Actor a,string id) {
+            if(WildGear.IsWeapon(id)||WildGear.IsShield(id))return WildGear.Rarity(id)+"   "+WildGear.Detail(id);
             if(Armor.IsArmor(id))return Armor.Detail(a,id);
             switch(id){
                 case "knife":return "A quick cutting weapon for close quarters.";
@@ -283,8 +291,8 @@ namespace LastSignal {
                     Box(bx+10,by+65,83,3,A(Muted,64));Box(bx+10,by+65,83*condition,3,condition<.25f?Rust:Gold);
                     if(g.Player.WornArmor==id)T("WORN",bx+5,by+4,10,Gold,true,true);
                 }
-                if(id=="shield"){
-                    float condition=Game.ShieldDurability(g.Player)/Game.ShieldMaxDurability;
+                if(id==Game.ShieldId(g.Player)){
+                    float condition=Game.ShieldDurability(g.Player)/Game.ShieldCapacity(g.Player);
                     Box(bx+10,by+65,83,3,A(Muted,64));Box(bx+10,by+65,83*condition,3,condition<.30f?Rust:Moss);
                 }
                 string label=Survival.Label(id);float sz=Width(label,12,true)>98?10:12;Mid(label,bx+51.5f,by+49,sz,Ivory,true);}

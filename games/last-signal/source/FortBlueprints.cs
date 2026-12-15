@@ -90,7 +90,51 @@ namespace LastSignal
             new FortPart("floor",0,3,0,1),new FortPart("floor",0,0,0,1),
             new FortPart("ramp",3,3,3),new FortPart("gate",0,4.5f));
 
-        public static readonly IList<FortBlueprint> All=Array.AsReadOnly(new[]{TrailHide,FieldCamp,RaisedLookout,Stronghold});
+        // At most eight parts per plan. The hosted preview packs three flags
+        // per piece, and the saved plan bit follows the eighth completion bit.
+        static readonly FortBlueprint Cabin=new FortBlueprint("blueprint_cabin","Hunter's Cabin",
+            "A gated cabin with a timber ceiling and a window opposite the door.",3.6f,
+            new[]{new FortExit(0,-3.2f)},
+            new FortPart("window_wall",0,1.5f),new FortPart("wall",-1.5f,0,1),new FortPart("wall",1.5f,0,1),
+            new FortPart("floor",0,0,0,1),new FortPart("gate",0,-1.5f));
+        static readonly FortBlueprint Cliff=new FortBlueprint("blueprint_cliff","Cliffside Shelter",
+            "A ramp climbs to a platform and railed balcony.",5f,
+            new[]{new FortExit(0,-5)},
+            new FortPart("wall",-1.5f,0,1),new FortPart("wall",1.5f,0,1),
+            new FortPart("platform",0,0,0,1),new FortPart("ramp",0,-3),
+            new FortPart("balcony",0,3,0,1),new FortPart("half_wall",0,4.5f,0,1));
+        static readonly FortBlueprint Canopy=new FortBlueprint("blueprint_canopy","Elevated Tree Camp",
+            "Two cloth screens shelter the raised landing of a timber ramp.",5f,
+            new[]{new FortExit(0,-5),new FortExit(0,3.2f)},
+            new FortPart("wall",-1.5f,0,1),new FortPart("wall",1.5f,0,1),
+            new FortPart("platform",0,0,0,1),new FortPart("ramp",0,-3),
+            new FortPart("screen",-1.5f,0,1,1),new FortPart("screen",1.5f,0,1,1));
+        static readonly FortBlueprint Riverside=new FortBlueprint("blueprint_riverside","Riverside Outpost",
+            "Face the water from dry ground to run a six-metre pier off a protected landing.",7.5f,
+            new[]{new FortExit(0,-3.2f)},
+            new FortPart("floor",0,0),new FortPart("bridge",0,3),new FortPart("bridge",0,6),
+            new FortPart("half_wall",-1.5f,0,1),new FortPart("wall",1.5f,0,1));
+        static readonly FortBlueprint Tower=new FortBlueprint("blueprint_tower","Two-Story Watchtower",
+            "Climb two flights of ramps to a reinforced upper lookout.",7.5f,
+            new[]{new FortExit(0,-5)},
+            new FortPart("wall",-1.5f,0,1),new FortPart("wall",1.5f,0,1),
+            new FortPart("platform",0,0,0,1),new FortPart("ramp",0,-3),
+            new FortPart("ramp",0,3,0,1),new FortPart("platform",0,6,0,2),
+            new FortPart("half_wall",0,7.5f,0,2));
+        static readonly FortBlueprint Courtyard=new FortBlueprint("blueprint_courtyard","Fortified Courtyard",
+            "A two-tile enclosure with a reinforced front gate and rear gate.",4f,
+            new[]{new FortExit(0,-4),new FortExit(0,4)},
+            new FortPart("gate",0,3),new FortPart("wall",-1.5f,1.5f,1),new FortPart("wall",1.5f,1.5f,1),
+            new FortPart("window_wall",-1.5f,-1.5f,1),new FortPart("window_wall",1.5f,-1.5f,1),
+            new FortPart("reinforced_gate",0,-3));
+        static readonly FortBlueprint Refuge=new FortBlueprint("blueprint_refuge","Mountain Refuge",
+            "A reinforced back wall and ceiling shelter a windbreak with an open entrance.",3.6f,
+            new[]{new FortExit(0,-3.2f)},
+            new FortPart("reinforced_wall",0,1.5f),new FortPart("wall",-1.5f,0,1),
+            new FortPart("screen",1.5f,0,1),new FortPart("floor",0,0,0,1));
+
+        public static readonly IList<FortBlueprint> All=Array.AsReadOnly(new[]{
+            TrailHide,FieldCamp,RaisedLookout,Stronghold,Cabin,Cliff,Canopy,Riverside,Tower,Courtyard,Refuge});
 
         public static FortBlueprint Find(string id)
         {

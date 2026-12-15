@@ -14,7 +14,21 @@ Open [Last Signal in your browser](https://sean-pereksta.github.io/Truth/games/l
 
 **Keyboard and mouse:** Click the arena to capture the mouse. Move with WASD, attack with left click, guard with right click, and interact with E. I, C and B open the pack, crafting and building. Escape releases the mouse.
 
-**Touch:** Use the left thumb area to move and drag the right side to look. Attack and interaction stay within reach, with pack, crafting and building in the action menu.
+**Touch controls** use the left thumb to move and the right side to look. Tap the equipped item to cycle gear or hold it to pick a specific item. Use Pack for inventory and crafting. Control settings let you adjust sensitivity and button opacity or mirror the layout.
+
+## Building on the move
+
+Tap **Build** to bring up the last available piece or double-tap for a wall. The construction strip takes the place of combat actions. Tap a piece, aim the translucent outline and hold **Place** while moving or turning. Each valid position gets one structure. A blocked position costs nothing. Use **Rotate** to change direction and **All** to see the full catalog. Tap **Exit** or the equipped item to return to combat.
+
+All five arenas support 11 blueprints. Browser solo has 20 individual pieces. Windows and hosted matches have 16, with two ramps for tower access. Update the host and guests together to play Blackwater Marsh and The Shattered Coast.
+
+## Climbing and survival
+
+Move toward a low obstacle or reachable ledge and press **Jump**. The game checks landing space and headroom before lifting the player. In browser solo, crouch during a high grab to hang, move sideways to find a landing and press Jump again to pull up. Back away to drop. If a rock or structure overlaps a contestant, the game looks for clear footing.
+
+Plan a fresh water stop and a meal before committing to a long build. Sprinting drains both reserves faster. Heat increases water demand and cold increases food demand. Each shortage slows movement and stamina recovery, then costs health after a short grace period at empty. A steady supply of one resource cannot make up for losing the other. Windows and hosted matches use a slower drain to suit their longer rounds.
+
+In browser solo, cooked meals slow hunger for 30 seconds. Rain collectors store water over time, and coastal players need a spring or stored water to drink. The mobile display offers **Eat** and **Drink** when levels drop and supplies are available.
 
 ## Arena equipment
 

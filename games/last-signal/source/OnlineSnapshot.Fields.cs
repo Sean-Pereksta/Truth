@@ -92,6 +92,7 @@ namespace LastSignal
             dst.GuardTime=src.GuardTime; dst.DodgeTime=src.DodgeTime; dst.Swing=src.Swing; dst.Windup=src.Windup;
             dst.Hurt=src.Hurt; dst.NextAttack=src.NextAttack; dst.Anim=src.Anim; dst.Vertical=src.Vertical;
             dst.ShieldWear=src.ShieldWear; dst.Hydration=src.Hydration; dst.WaterCarried=src.WaterCarried; dst.NeedStrain=src.NeedStrain;
+            dst.ShieldChoice=src.ShieldChoice;dst.ExtraWear=src.ExtraWear;
             dst.EmptyFoodTime=src.EmptyFoodTime; dst.EmptyWaterTime=src.EmptyWaterTime; dst.DrawPower=src.DrawPower; dst.ProjectilePower=src.ProjectilePower;
             dst.WindupSpan=src.WindupSpan; dst.ActionPitch=src.ActionPitch; dst.SwingSpan=src.SwingSpan; dst.AttackCharge=src.AttackCharge;
             dst.GuardBlend=src.GuardBlend; dst.GuardRecovery=src.GuardRecovery; dst.GuardPitch=src.GuardPitch; dst.DodgeDX=src.DodgeDX;

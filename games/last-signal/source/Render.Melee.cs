@@ -20,7 +20,7 @@ namespace LastSignal {
         }
         MeleePose currentMelee;
         static JointPoint J(float x,float y,float z){return new JointPoint(x,y,z);}
-        static bool ShortMelee(Actor a){return a.Weapon=="knife"||a.Weapon=="hatchet"||a.Weapon=="fists"||a.Weapon=="sword";}
+        static bool ShortMelee(Actor a){string id=WildGear.Shape(a.Weapon);return id=="knife"||id=="hatchet"||id=="fists"||id=="sword";}
         static bool Shoving(Actor a){return a.ShoveStroke&&a.Swing>0;}
         static MeleePose MixPose(MeleePose a,MeleePose b,float w){return a+(b-a)*w;}
         static MeleePose ReadyPose(string id){
@@ -99,7 +99,8 @@ namespace LastSignal {
             carry.step=contact.step+.017f;
         }
         static MeleePose MeleeMovement(Actor a){
-            MeleePose idle=ReadyPose(a.Weapon),ready=MixPose(idle,GuardPose(a.Weapon),Ease(a.GuardBlend));
+            string shape=WildGear.Shape(a.Weapon);
+            MeleePose idle=ReadyPose(shape),ready=MixPose(idle,GuardPose(shape),Ease(a.GuardBlend));
             if(Shoving(a)){
                 float t=1-Bound(a.Swing/Math.Max(.001f,a.SwingSpan),0,1);
                 float w=t<.28f?Ease(t/.28f):1-Ease((t-.28f)/.72f);
@@ -112,11 +113,11 @@ namespace LastSignal {
             int side=active?a.MeleeSide:-a.MeleeSide;
             float heavy=active?(a.Heavy?1:0):Ease((charge-.29f)/.44f);
             MeleePose pre,hit,over;
-            KeyPoses(a.Weapon,side,heavy,idle,out pre,out hit,out over);
+            KeyPoses(shape,side,heavy,idle,out pre,out hit,out over);
             // Holding the button draws toward the very same ready-to-strike pose.
             // Blend against the charge shape at keydown so release never teleports a hand.
             MeleePose chargePre,unusedHit,unusedOver;
-            KeyPoses(a.Weapon,side,Ease((charge-.29f)/.44f),idle,out chargePre,out unusedHit,out unusedOver);
+            KeyPoses(shape,side,Ease((charge-.29f)/.44f),idle,out chargePre,out unusedHit,out unusedOver);
             MeleePose start=MixPose(ready,chargePre,.70f*Ease(charge*1.5f));
             if(!active)return start;
             float wind=Math.Max(.001f,a.WindupSpan),after=Math.Max(.001f,a.SwingSpan);
@@ -170,7 +171,7 @@ namespace LastSignal {
         }
         JointPoint WristAngles(Actor a,bool left){
             if(left||a.Weapon=="fists")return J(0,0,0);
-            JointPoint delta=currentMelee.tool-ReadyPose(a.Weapon).tool;
+            JointPoint delta=currentMelee.tool-ReadyPose(WildGear.Shape(a.Weapon)).tool;
             return J(Bound(delta.X*.27f,-20,22),Bound(delta.Y*.30f,-12,12),Bound(delta.Z*.30f,-18,22));
         }
         void ShortWeapon(Actor a,bool first){

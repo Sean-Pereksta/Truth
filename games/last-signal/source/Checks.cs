@@ -46,8 +46,8 @@ namespace LastSignal {
                 if(tick==1818){tenFood=food.Hunger;tenWater=water.Hydration;}
                 worst=Math.Max(worst,water.NeedStrain);
             }
-            Expect(tenFood>50&&tenWater>45,"healthy supplies at ten minutes");
-            Expect(foodDeath>1500&&foodDeath<2050&&waterDeath>1200&&waterDeath<1700&&supplied.Health==100,"food and water independently required for survival");
+            Expect(tenFood<13&&tenWater==0,"ten minutes without supplies depletes reserves");
+            Expect(foodDeath>800&&foodDeath<950&&waterDeath>580&&waterDeath<710&&supplied.Health==100,"food and water independently required for survival");
             Expect(worst>.78f&&g.Mobility(water)<.75f&&g.VisibilityFactor(water)<.83f,"sustained depletion affects movement and visibility");
             var recovering=new Actor{NeedStrain=.9f,Hunger=80,Hydration=80};g.AdvanceNeeds(recovering,.1f);
             Expect(recovering.NeedStrain>.8f,"recovery occurs gradually");for(int i=0;i<1000;i++)g.AdvanceNeeds(recovering,.05f);

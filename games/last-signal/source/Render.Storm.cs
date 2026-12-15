@@ -28,6 +28,8 @@ namespace LastSignal {
             float harsh=outside*Bound(.25f+.75f*g.StormStrength,0,1);
             float orange=4*day*night;int arena=g.ArenaId;
             float red=arena==1?1.02f:arena==2?.89f:.98f,green=arena==1?.93f:arena==2?.97f:1,blue=arena==1?.84f:arena==2?1.05f:.98f;
+            if(arena==3){red=.78f;green=.93f;blue=.82f;}
+            if(arena==4){red=.96f;green=1.02f;blue=1.10f;}
             glColor3f((Mix(.125f,red,day)+orange*.13f)*(1-rain-.19f*harsh),
                 Mix(.18f,green,day)*(1-rain-.35f*harsh),Mix(.34f,blue,day)*(1-rain*.56f-.09f*harsh));
             glCallList(skySphere);glDisable(Texture);Alpha();
@@ -77,6 +79,7 @@ namespace LastSignal {
             frameFog[2]=Mix(Mix(.23f,.61f*blue,day),.39f,harsh*.68f)*(1-rain*.35f);frameFog[3]=1;
             climateFogStart=Mix(Mix(37,74,day),9,harsh)-rain*32;
             climateFogEnd=Mix(Mix(165,298,day),66,harsh)-rain*125;
+            if(arena==3){climateFogStart*=.66f;climateFogEnd*=.74f;}
         }
         static void FrontBand(Game g,float radius,int row,bool forecast){
             const int segments=144;float t=g.Clock*.42f;glBegin(Strip);

@@ -50,6 +50,14 @@ namespace LastSignal
         static void Geometry(Field f,Prop p)
         {
             if(!p.Solid&&!p.Opaque) return;
+            if(p.Kind=="structure" && p.Item=="window_wall")
+            {
+                Part(f,p,0,0,0,3,.95f,p.D,0,"box",false);
+                Part(f,p,0,1.70f,0,3,.60f,p.D,0,"box",false);
+                for(int side=-1;side<=1;side+=2)
+                    Part(f,p,1.125f*side,.95f,0,.75f,.75f,p.D,0,"box",false);
+                return;
+            }
             switch(p.Model)
             {
                 case "cornucopia": AddBody(f,p,p.X+1.0f,p.Y,p.Z-7.2f,14,8.1f,15.2f,p.Yaw,"horn",false); break;
@@ -77,7 +85,7 @@ namespace LastSignal
                         if(arch==2&&lx>-.55f)continue;
                         float under=2.04f+(float)Math.Sqrt(Math.Max(0,1.44f*1.44f-lx*lx));
                         float crown=arch==2?4.04f:4.71f;
-                        Part(f,p,(-3.56f+arch*3.56f+lx)*p.Scale,under*p.Scale,0,.30f*p.Scale,(crown-under)*p.Scale,1.60f*p.Scale,0,"box",false);
+                        Part(f,p,(-3.56f+arch*3.56f+lx)*p.Scale,under*p.Scale,0,.30f*p.Scale,(crown-under)*p.Scale,1.60f*p.Scale,0,"crest",true);
                     }
                     break;
                 case "ramp": Part(f,p,0,0,0,p.W,p.H,p.D,0,"ramp",true);break;
@@ -87,7 +95,7 @@ namespace LastSignal
                 case "sand_arch":
                     Part(f,p,-3.58f*p.Scale,0,0,2.05f*p.Scale,4.45f*p.Scale,2.15f*p.Scale,0,"box",false);
                     Part(f,p,3.62f*p.Scale,0,0,1.90f*p.Scale,4.45f*p.Scale,2.1f*p.Scale,0,"box",false);
-                    Part(f,p,0,4.17f*p.Scale,0,8.63f*p.Scale,1.41f*p.Scale,2.05f*p.Scale,0,"box",false);break;
+                    Part(f,p,0,4.17f*p.Scale,0,8.63f*p.Scale,1.41f*p.Scale,2.05f*p.Scale,0,"crest",true);break;
                 case "signal_lodge":
                     Part(f,p,0,0,-.20f*p.Scale,5.4f*p.Scale,3.84f*p.Scale,3.75f*p.Scale,0,"box",false);break;
                 case "pinon":case "snow_fir":case "pine":case "oak":case "birch":
@@ -270,9 +278,12 @@ namespace LastSignal
                 Decor(g,"platform",18*Sin(t),18*Cos(t),1,t+3.1415927f);
             }
             OpeningSupplies(g);
-            if(Variant!=0)PopulateVariant(g,r);
+            if(Variant>=3)PopulateShore(g,r);
+            else if(Variant!=0)PopulateVariant(g,r);
             else PopulateCrownwood(g,r);
             PlaceRareCrossbow(g);
+            PlaceWildGear(g);
+            LandmarkRoutes(g);
         }
         // Field supply sites already have dry, walkable ground. The separate loot roll
         // keeps the terrain and ordinary supplies identical for the same arena seed.
@@ -292,6 +303,22 @@ namespace LastSignal
             cache.Amount=1;
             cache.Label="Crossbow + 4 bolts";
             cache.Bag["bolts"]=4;
+        }
+        static void PlaceWildGear(Game g) {
+            Random roll=new Random(unchecked(g.Seed ^ 0x251877));
+            var sites=new List<Prop>();
+            foreach(Prop p in g.Props)
+                if(p.Kind=="pickup" && p.Item=="scrap" && p.X*p.X+p.Z*p.Z>=32*32)sites.Add(p);
+            foreach(string[] ids in new[]{WildGear.Melee,WildGear.Ranged,WildGear.Shields})
+                foreach(string id in ids) {
+                    if(sites.Count==0)return;
+                    int index=roll.Next(sites.Count);
+                    Prop site=sites[index];sites.RemoveAt(index);
+                    site.Kind=site.Item=site.Model="pack";site.Label=Survival.Label(id)+" pack";
+                    site.Bag["scrap"]=site.Amount;site.Amount=1;site.Bag[id]=1;
+                    string ammo=Game.RangedProjectile(id);
+                    if(ammo.Length>0)site.Bag[Game.ShotAmmo(ammo)]=4;
+                }
         }
         static void PopulateCrownwood(Game g,Random r)
         {

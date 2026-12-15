@@ -27,7 +27,7 @@ namespace LastSignal
                 bool basin=pass==1;uint list=OpenList();glBegin(Triangles);
                 for(int j=0;j<size-1;j++)for(int i=0;i<size-1;i++){
                     int idx=j*size+i;RiverVertex a=nodes[idx],b=nodes[idx+size],c=nodes[idx+size+1],d=nodes[idx+1];
-                    if((a.X>Math.Abs(a.Z))!=basin)continue;
+                    if((Arena.Variant>=3||a.X>Math.Abs(a.Z))!=basin)continue;
                     float surface=Math.Max(Math.Max(a.Level,b.Level),Math.Max(c.Level,d.Level));
                     if(surface< -999 || Math.Min(Math.Min(a.Bed,b.Bed),Math.Min(c.Bed,d.Bed))>surface+(basin?.91f:.12f))continue;
                     WaterVertex(a,surface);WaterVertex(b,surface);WaterVertex(c,surface);
@@ -36,6 +36,15 @@ namespace LastSignal
                 glEnd();glEndList();if(basin)basinMesh=list;else streamMesh=list;
             }
             Random rng=new Random(609241);
+            if(Arena.Variant>=3){
+                for(int n=0;n<5200;n++){
+                    float x=(float)(rng.NextDouble()-.5)*Arena.Radius*2,z=(float)(rng.NextDouble()-.5)*Arena.Radius*2;
+                    float level=Arena.Surface(x,z,false);
+                    if(x*x+z*z<Arena.Radius*Arena.Radius&&level-Arena.Height(x,z)<1.6f)
+                        AddRipple(rng,x,z,level,-.91f,.41f,true);
+                }
+                return;
+            }
             int[] sectors={1,3,4};
             foreach(int district in sectors){
                 for(float along=-95;along<95;along+=.36f){
@@ -60,7 +69,9 @@ namespace LastSignal
             float surface=v.Level> -999?v.Level:fallback;
             float depth=Bound((surface-v.Bed)/1.32f,0,1);
             float grad=.5f+.5f*S(v.X*.20f+v.Z*.13f);
-            if(Arena.Variant==1)glColor4f(.38f-depth*.25f,.72f-depth*.18f,.63f-depth*.05f,.49f+depth*.30f);
+            if(Arena.Variant==3)glColor4f(.29f-depth*.18f,.49f-depth*.23f,.38f-depth*.15f,.49f+depth*.32f);
+            else if(Arena.Variant==4)glColor4f(.30f-depth*.23f,.84f-depth*.35f,.79f-depth*.19f,.51f+depth*.38f);
+            else if(Arena.Variant==1)glColor4f(.38f-depth*.25f,.72f-depth*.18f,.63f-depth*.05f,.49f+depth*.30f);
             else if(Arena.Variant==2)glColor4f(.53f-depth*.34f,.75f-depth*.20f,.81f-depth*.13f,.49f+depth*.30f);
             else glColor4f(.40f-depth*.27f,.61f-depth*.14f+grad*.025f,.50f+depth*.055f,.43f+depth*.29f);
             glNormal3f(.04f*C(v.X*.70f+v.Z*.42f),1,.06f*S(v.Z*.84f-v.X*.49f));
@@ -80,7 +91,8 @@ namespace LastSignal
             glMatrixMode(0x1702);glPushMatrix();glLoadIdentity();
             glTranslatef(Repeat(g.Clock*.012f),Repeat(-g.Clock*.021f),0);glMatrixMode(Modelview);
             glEnable(Light);glMaterialfv(0x0408,0x1202,waterShine);glMaterialf(0x0408,0x1601,28);
-            glCallList(streamMesh);glPushMatrix();glTranslatef(0,.85f*floodLevel,0);glCallList(basinMesh);glPopMatrix();
+            float rise=floodLevel*(Arena.Variant==3?.35f:Arena.Variant==4?.54f:.85f);
+            glCallList(streamMesh);glPushMatrix();glTranslatef(0,rise,0);glCallList(basinMesh);glPopMatrix();
             glMaterialfv(0x0408,0x1202,matte);
             glMatrixMode(0x1702);glPopMatrix();glMatrixMode(Modelview);glDisable(Light);glDisable(Texture);
             float daylight=.38f+.62f*g.Daylight;glBegin(Triangles);
@@ -89,7 +101,7 @@ namespace LastSignal
                 float phase=Repeat(g.Clock*(m.Basin?.17f:.25f)+m.Phase);
                 float fade=S(phase*Pi),w=m.Width*fade;
                 float x=m.X+(phase-.5f)*m.Dx*.88f,z=m.Z+(phase-.5f)*m.Dz*.88f;
-                float y=m.Y+(m.Basin?floodLevel*.85f:0);
+                float y=m.Y+(m.Basin?rise:0);
                 float oldX=0,oldZ=0;
                 int segments=4;
                 for(int k=0;k<=segments;k++){

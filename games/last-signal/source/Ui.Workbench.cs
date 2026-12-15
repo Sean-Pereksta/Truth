@@ -24,7 +24,7 @@ namespace LastSignal {
             public string Name { get { return Recipe==null?Blueprint.Name:Recipe.Name; } }
             public string Info { get { return Recipe==null?Blueprint.Description:Recipe.Info; } }
             public string Key { get { return WorkPrefix+(Build?"b:":"c:")+Id; } }
-            public string IconId { get { return Blueprint==null?Id:"wall"; } }
+            public string IconId { get { return Blueprint==null?(Build?Arena.FortModel(Id):Id):"wall"; } }
             public bool Ammo { get { return !Build&&(Id=="arrows"||Id=="bolts"); } }
             public string Category { get { return Blueprint==null?Survival.RecipeCategory(Recipe,Build):"Blueprints"; } }
             public IEnumerable<KeyValuePair<string,int>> Needs { get { return Recipe==null?Blueprint.Needs:Recipe.Needs; } }

@@ -73,7 +73,7 @@ namespace LastSignal
         }
         public static void PopulateBiome(Game g)
         {
-            int offset=Math.Min(2,Math.Max(0,g.ArenaId))*4;
+            int offset=(g.ArenaId==4?1:g.ArenaId==3?0:Math.Min(2,Math.Max(0,g.ArenaId)))*4;
             foreach(Animal v in g.Animals){
                 int index=v.Model=="grazer"?2:v.Model=="hen"?1:0;
                 Species species=animals[offset+index];v.Model=species.Model;v.HP=species.Hp;

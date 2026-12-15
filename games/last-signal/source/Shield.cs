@@ -10,12 +10,45 @@ namespace LastSignal {
         const float ShieldTraceMargin = .87f;
 
         public static float ShieldDurability(Actor actor) {
-            return actor==null || actor.Count("shield")==0 ? 0f :
-                Math.Max(0f,Math.Min(ShieldMaxDurability,ShieldMaxDurability-actor.ShieldWear));
+            string id=ShieldId(actor);
+            if(id=="")return 0;
+            List<float> extra;
+            float wear=id=="shield"?actor.ShieldWear:actor.ExtraWear.TryGetValue(id,out extra)&&extra.Count>0?extra[0]:0;
+            return Math.Max(0,ShieldCapacity(actor)-wear);
+        }
+        internal static string ShieldId(Actor a) {
+            if(a==null)return "";
+            if(a.ShieldChoice!="" && a.Count(a.ShieldChoice)>0)return a.ShieldChoice;
+            return a.Count("tower_shield")>0?"tower_shield":a.Count("shield")>0?"shield":a.Count("buckler")>0?"buckler":"";
+        }
+        internal static float ShieldCapacity(Actor a) {
+            string id=ShieldId(a);
+            return id=="tower_shield"?145:id=="buckler"?75:ShieldMaxDurability;
+        }
+        internal static float ShieldScale(Actor a) {
+            string id=ShieldId(a);
+            return id=="tower_shield"?1.29f:id=="buckler"?.83f:1;
+        }
+        static List<float> ExtraWear(Actor a,string id) {
+            List<float> wear;
+            if(!a.ExtraWear.TryGetValue(id,out wear))a.ExtraWear[id]=wear=new List<float>();
+            while(wear.Count<a.Count(id))wear.Add(0);
+            return wear;
+        }
+        internal static void PackExtra(Actor a,Prop p,string id,int count){
+            if(count<=0)return;
+            List<float> wear=ExtraWear(a,id);
+            if(p.PackedExtraWear==null)p.PackedExtraWear=new Dictionary<string,List<float>>();
+            p.PackedExtraWear[id]=wear.GetRange(0,count);wear.RemoveRange(0,count);a.Add(id,-count);
+        }
+        internal static void CollectExtra(Actor a,Prop p,string id,int count){
+            List<float> wear;
+            if(p.PackedExtraWear!=null && p.PackedExtraWear.TryGetValue(id,out wear))ExtraWear(a,id).AddRange(wear);
+            a.Add(id,count);
         }
 
         public static bool CarriesShield(Actor actor) {
-            return actor!=null && (actor.Weapon=="spear" || actor.Weapon=="sword") && ShieldDurability(actor)>0;
+            return actor!=null && (actor.Weapon=="spear" || WildGear.Shape(actor.Weapon)=="sword") && ShieldDurability(actor)>0;
         }
 
         public static bool ShieldRaised(Actor actor) {
@@ -84,17 +117,24 @@ namespace LastSignal {
             float right = (cos * (fromActorX + dx * travel) - sin * (fromActorZ + dz * travel) - ShieldRight) / ShieldHalfWidth;
             float height = actor.Crouch ? ShieldCrouchedHeight : ShieldStandingHeight;
             float up = (y - actor.Y + dy * travel - height) / ShieldHalfHeight;
-            return right * right + up * up <= 1 ? travel : float.MaxValue;
+            float scale=ShieldScale(actor);
+            return right * right + up * up <= scale*scale ? travel : float.MaxValue;
         }
 
         GuardOutcome BlockShield(Actor defender, ImpactSite hit, bool ranged, ref float damage) {
-            bool timed = !ranged && !defender.GuardSpent && defender.GuardTime <= ParryEnd;
+            string id=ShieldId(defender);
+            bool timed = !ranged && !defender.GuardSpent && defender.GuardTime <= (id=="buckler"?.29f:ParryEnd);
             float stamina=4f+damage*(timed?.12f:.19f);
             bool exhausted=defender.Stamina<=stamina;
             defender.Stamina = Math.Max(0, defender.Stamina - stamina);
-            defender.ShieldWear+=Math.Max(5f,damage*(timed?.51f:.69f));
-            bool broken=defender.ShieldWear>=ShieldMaxDurability;
-            if(broken)RemoveShield(defender);
+            float wear=Math.Max(5f,damage*(timed?.51f:.69f));
+            if(id=="shield")defender.ShieldWear+=wear;
+            else ExtraWear(defender,id)[0]+=wear;
+            bool broken=ShieldDurability(defender)<=0;
+            if(broken){
+                if(id=="shield")RemoveShield(defender);
+                else {ExtraWear(defender,id).RemoveAt(0);defender.Add(id,-1);}
+            }
             if (broken || exhausted) {
                 defender.Guard = false;
                 defender.GuardRecovery = Math.Max(broken?.55f:.38f, defender.GuardRecovery);

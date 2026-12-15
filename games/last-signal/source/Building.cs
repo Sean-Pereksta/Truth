@@ -5,6 +5,23 @@ namespace LastSignal
 {
     public static partial class Arena
     {
+        // Keep the tested timber meshes, collision and support graph. Item is
+        // already carried in prop snapshots and distinguishes the paid variant.
+        internal static string FortModel(string id)
+        {
+            switch(id)
+            {
+                case "reinforced_wall":case "screen":case "window_wall":return "wall";
+                case "reinforced_gate":return "gate";
+                case "half_wall":return "barricade";
+                case "bridge":case "platform":case "balcony":return "floor";
+                default:return id;
+            }
+        }
+        internal static string FortRecipeId(Prop p)
+        {
+            return p.Kind=="structure"&&!String.IsNullOrEmpty(p.Item)&&FortModel(p.Item)==p.Model?p.Item:p.Model;
+        }
         static bool BuildType(string id)
         {
             return id=="wall"||id=="barricade"||id=="gate"||id=="lean_to"||id=="ramp"||id=="floor"||id=="fire"||id=="rain_barrel";
@@ -74,6 +91,7 @@ namespace LastSignal
         }
         public static Prop BuildPreview(Game g,string model,float x,float z,float yaw)
         {
+            string recipe=model;model=FortModel(recipe);
             Prop p=new Prop{Kind=model=="fire"?"fire":"structure",Model=model,Label=model=="lean_to"?"lean-to":model,X=x,Z=z,Y=Ground(g,x,z),Yaw=yaw,Solid=true,Opaque=true};
             switch(model)
             {
@@ -85,6 +103,21 @@ namespace LastSignal
                 case "floor":p.W=p.D=3;p.H=DeckThickness;p.MaxHP=90;p.Label="Plank floor";break;
                 case "fire":p.W=p.D=1.28f;p.H=.36f;p.MaxHP=28;p.Solid=p.Opaque=false;break;
                 case "rain_barrel":p.W=p.D=1.05f;p.H=1.10f;p.MaxHP=65f;p.Label="Rain barrel";break;
+            }
+            if(recipe!=model)
+            {
+                p.Item=recipe;p.Label=Survival.Label(recipe);
+                switch(recipe)
+                {
+                    case "reinforced_wall":p.MaxHP=190;break;
+                    case "reinforced_gate":p.MaxHP=165;break;
+                    case "screen":p.MaxHP=35;break;
+                    case "window_wall":p.MaxHP=82;break;
+                    case "half_wall":p.MaxHP=70;break;
+                    case "platform":p.MaxHP=120;break;
+                    case "bridge":p.MaxHP=65;break;
+                    case "balcony":p.MaxHP=82;break;
+                }
             }
             p.HP=p.MaxHP;
             // A wall or barricade under the center may support a stacked piece. Its removal invalidates the stack.
@@ -142,7 +175,12 @@ namespace LastSignal
                 float lx=(i%2==0?-1:1)*p.W*.46f,lz=(i<2?-1:1)*p.D*.46f;
                 float y=Height(p.X+c*lx+s*lz,p.Z-s*lx+c*lz);min=Math.Min(min,y);max=Math.Max(max,y);
             }
-            if(p.Support==null && p.FortLevel==0 && max-min>(p.Model=="fire"?.73f:1.15f))return "Ground is too steep";
+            if(p.Item=="bridge" || p.Item=="balcony")
+            {
+                // A supported span can pass over a drop, but never through a bank.
+                if(max>p.Y+.42f)return "Raise the landing above the bank";
+            }
+            else if(p.Support==null && p.FortLevel==0 && max-min>(p.Model=="fire"?.73f:1.15f))return "Ground is too steep";
             Field f=fields.GetOrCreateValue(g);int stamp=++f.Stamp;
             for(int iz=Cell(p.Z-2.4f);iz<=Cell(p.Z+2.4f);iz++)
             for(int ix=Cell(p.X-2.4f);ix<=Cell(p.X+2.4f);ix++)
@@ -190,9 +228,9 @@ namespace LastSignal
 
         internal static bool FortOccupies(Prop p,float x,float y,float z)
         {
-            if(y+1.65f<=p.Y+.03f||y>=p.Y+p.H)return false;
+            if(y+1.70f<=p.Y+.03f||y>=p.Y+p.H)return false;
             float c=Cos(p.Yaw),s=Sin(p.Yaw),dx=x-p.X,dz=z-p.Z;
-            return Math.Abs(dx*c-dz*s)<p.W*.5f+.23f&&Math.Abs(dx*s+dz*c)<p.D*.5f+.23f;
+            return Math.Abs(dx*c-dz*s)<p.W*.5f+.30f&&Math.Abs(dx*s+dz*c)<p.D*.5f+.30f;
         }
         public static bool BuildFits(Game g,string model,float x,float z,float yaw,out Prop support)
         {
@@ -226,8 +264,8 @@ namespace LastSignal
             {
                 if(!a.Alive||a.Y>p.Y+p.H||a.Y+1.5f<p.Y)continue;
                 float dx=a.X-p.X,dz=a.Z-p.Z,lx=dx*c-dz*s,lz=dx*s+dz*c;
-                if(p.Open?Math.Abs(lx)<1.62f&&Math.Abs(lz)<.40f:
-                    Math.Abs(lx+1.38f)<.39f&&Math.Abs(lz+1.32f)<1.63f)return;
+                if(p.Open?Math.Abs(lx)<1.66f&&Math.Abs(lz)<.40f:
+                    Math.Abs(lx+1.38f)<.40f&&Math.Abs(lz+1.32f)<1.64f)return;
             }
             Field f=fields.GetOrCreateValue(g);UnindexGeometry(f,p);
             p.Open=!p.Open;Geometry(f,p);f.Revision++;

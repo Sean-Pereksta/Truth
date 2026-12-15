@@ -98,7 +98,7 @@ namespace LastSignal {
             if(WorkAction(g,k))return;
             if(IsField(k)){
                 Config c=g.Settings;
-                if(k=="arena")c.ArenaId=(c.ArenaId+step+3)%3;
+            if(k=="arena")c.ArenaId=(c.ArenaId+step+Arena.MapCount)%Arena.MapCount;
                 if(k=="bots")c.Bots=(int)Clamp(c.Bots+step,1,23);
                 if(k=="difficulty")c.Difficulty=(c.Difficulty+step+4)%4;
                 if(k=="hunger")c.Hunger=(c.Hunger+step+3)%3;

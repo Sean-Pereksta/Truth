@@ -6,12 +6,14 @@ const TAU = Math.PI * 2;
 const CELL = 8;
 const { sin, cos, abs, min, max, hypot, floor } = Math;
 
-export const soloArenas = ["Crownwood Basin", "Redstone Gorge", "Frostveil Pass"];
+export const soloArenas = ["Crownwood Basin", "Redstone Gorge", "Frostveil Pass", "Blackwater Marsh", "The Shattered Coast"];
 
 const zones = [
   ["Cornucopia Plaza", "Forest Ridge", "Reed Basin", "Stone Terraces", "Outer Groves"],
   ["Cornucopia Plaza", "Needle Canyon", "Copperwash Oasis", "The Step Mesas", "Juniper Shelf"],
-  ["Cornucopia Plaza", "Firline Ridge", "Meltwater Basin", "Blueglass Cirque", "The High Saddle"]
+  ["Cornucopia Plaza", "Firline Ridge", "Meltwater Basin", "Blueglass Cirque", "The High Saddle"],
+  ["Cornucopia Plaza", "Cypress Reach", "The drowned fen", "Lantern Slough", "Heron Flats"],
+  ["Cornucopia Plaza", "Saltwind Cliffs", "Pearl Shoal", "Breaker Head", "Palmstrand"]
 ];
 
 const dimensions = {
@@ -24,11 +26,12 @@ const dimensions = {
   rock: [3.45, 2.1, 3.23], boulder: [4.2, 3.65, 4.15], mesa_rock: [4.35, 3.9, 3.5],
   sand_hoodoo: [2.82, 6.8, 2.56], snow_boulder: [3.9, 2.05, 3.2], ice_teeth: [4.6, 5.9, 3.5],
   bush: [2.4, 1.45, 2.4], reed: [1.7, 1.7, 1.7], grass: [1.7, 0.6, 1.7],
-  yucca: [2.14, 1.2, 2.14], snow_heath: [2.14, 1.2, 2.14], rushes: [1.42, 1.08, 1.42]
+  yucca: [2.14, 1.2, 2.14], snow_heath: [2.14, 1.2, 2.14], rushes: [1.42, 1.08, 1.42],
+  wild_cypress: [0.9, 9, 0.9], wild_palm: [0.64, 8.2, 0.64]
 };
 
 const resourceTypes = {
-  oak: "tree", birch: "tree", pine: "tree", pinon: "tree", snow_fir: "tree",
+  oak: "tree", birch: "tree", pine: "tree", pinon: "tree", snow_fir: "tree", wild_cypress: "tree", wild_palm: "tree",
   rock: "stone", boulder: "stone", mesa_rock: "stone", sand_hoodoo: "stone",
   snow_boulder: "stone", ice_teeth: "stone", bush: "berry", reed: "fiber", grass: "fiber",
   yucca: "fiber", snow_heath: "berry", rushes: "fiber"
@@ -40,17 +43,40 @@ const regionalModels = [
   ["mesa_rock mesa_rock sand_hoodoo yucca yucca pinon", "pinon pinon rushes yucca bush mesa_rock",
     "mesa_rock mesa_rock sand_hoodoo sand_hoodoo yucca pinon", "pinon pinon pinon yucca yucca mesa_rock"],
   ["snow_fir snow_fir snow_fir snow_fir snow_heath snow_boulder", "snow_fir snow_fir snow_heath rushes snow_boulder ice_teeth",
-    "ice_teeth ice_teeth snow_boulder snow_boulder snow_heath snow_fir", "snow_fir snow_fir snow_fir snow_heath snow_heath snow_boulder"]
+    "ice_teeth ice_teeth snow_boulder snow_boulder snow_heath snow_fir", "snow_fir snow_fir snow_fir snow_heath snow_heath snow_boulder"],
+  ["wild_cypress wild_cypress wild_cypress oak grass bush rock", "reed rushes wild_cypress wild_cypress rock bush",
+    "wild_cypress wild_cypress birch rock boulder reed grass", "rushes reed wild_cypress bush rock oak"],
+  ["wild_palm wild_palm oak bush boulder rock", "wild_palm wild_palm reed bush yucca rock",
+    "boulder rock rock wild_palm wild_palm yucca bush", "wild_palm wild_palm wild_palm oak grass rock bush"]
 ].map(arena => arena.map(list => list.split(" ")));
 
+// Sculpt a pad under each authored landmark so stairs meet the ground cleanly.
+// [layout, x, z, yaw, name, optional foundation elevation]
+const settlements = [
+  [["keep", -58, -51, 0.4, "The Fallen Kingdom"], ["hall", 47, 60, -0.2, "The Mill"],
+    ["walk", -92, 78, 1.2, "The Canopy"], ["pier", 109, -5, 0, "Reedwater Village", -1.8],
+    ["tower", -126, 29, 0.2, "Ridge watchtower"], ["tower", 126, 35, 0.15, "Basin watchtower"],
+    ["viaduct", -26, -102, 1, "Old aqueduct"]],
+  [["ring", -73, -65, 0.2, "The Broken Colosseum"], ["pier", 115, 40, 0, "Copperwash Oasis"],
+    ["walk", 58, -125, -0.45, "The Hanging Village"], ["cavern", 10, 101, -0.7, "Dustfall Mines"],
+    ["tower", 62, 80, 0.55, "Shelf watchtower"], ["viaduct", -52, -144, 0.72, "Old aqueduct"]],
+  [["hall", -27, -47, 0.56, "Cirque signal lodge"], ["hall", 33, 114, -0.82, "Saddle signal lodge"],
+    ["tower", -110, 83, 0.32, "Firline watchtower"], ["viaduct", -59, -41, 1.2, "Old aqueduct"],
+    ["keep", 73, -126, 0.28, "Whitepeak Fortress"], ["cavern", -86, -73, 0.13, "Blueglass Caverns"],
+    ["walk", 78, 72, 0.22, "Timberfall Camp"]],
+  [["walk", -65, -20, 0.3, "Rookery crossing", 0.1], ["pier", 69, 18, 1.4, "Lantern Landing", 0.05],
+    ["tower", -99, 71, 0.32, "Egret blind", 0.18], ["keep", 31, -107, -1, "Sunken Abbey", 0],
+    ["hall", -30, 73, 0.26, "The Smuggler's Rest", 0.1], ["viaduct", 84, 110, 1, "The Old Causeway", 0.2]],
+  [["lighthouse", -105, 31, 0.27, "Beacon Point", 11], ["pier", 87, -26, -1.4, "Pearl Landing", 0.1],
+    ["wreck", 32, 107, 0.52, "Wreck of the Lark", -0.46], ["keep", -26, -76, 0.72, "The Coral Temple", 6],
+    ["cavern", -64, 83, -1.2, "Smuggler's Grotto", 1], ["ring", 92, 94, 0, "Sun Court", 2]]
+];
+
 const landmarkSites = [
-  [["floodgate", 85.5, -17, 1, 0.17, "Basin floodgate"], ["watchtower", -126, 29, 1, 0.2, "Ridge watchtower"],
-    ["watchtower", 126, 35, 1, 0.15, "Basin watchtower"], ["aqueduct", -26, -102, 1, 1, "Old aqueduct"]],
+  [["floodgate", 85.5, -17, 1, 0.17, "Basin floodgate"]],
   [["sand_arch", -52, -12, 1.36, 0.92, "Needle Canyon arch"], ["sand_arch", 41, -81, 1.48, 0.14, "Mesa arch"],
-    ["sand_arch", -112, 63, 1.15, -0.62, "Juniper arch"], ["watchtower", 62, 80, 0.93, 0.55, "Shelf watchtower"],
-    ["aqueduct", -52, -144, 0.92, 0.72, "Old aqueduct"]],
-  [["signal_lodge", -27, -47, 1.05, 0.56, "Cirque signal lodge"], ["signal_lodge", 33, 114, 0.98, -0.82, "Saddle signal lodge"],
-    ["watchtower", -110, 83, 1.02, 0.32, "Firline watchtower"], ["aqueduct", -53, -62, 1.1, 1.2, "Old aqueduct"]]
+    ["sand_arch", -112, 63, 1.15, -0.62, "Juniper arch"]],
+  [], [], [["sand_arch", 14, -134, 1.45, 0.45, "Sea gate"]]
 ];
 
 // The three arena profiles use the same regional gradients, rings, channels and
@@ -161,6 +187,28 @@ function terrainSample(arena, x, z) {
   const f = district < 3 ? abs(x) : abs(z);
   const side = district < 3 ? z : x;
   const path = pathAt(arena, x, z, r, f, side, district);
+  if (arena >= 3) {
+    const marsh = arena === 3;
+    const level = marsh ? -0.44 : -0.64;
+    const rough = sin(0.085 * x + 0.041 * z) * cos(0.067 * z) + 0.51 * sin(0.14 * z - x * 0.054);
+    let land;
+    if (marsh) {
+      // Intersecting channels with grassy causeways where the footpaths cross.
+      const cut = min(abs(z + 14 * sin(x * 0.064) - 4), abs(x - 18 * cos(z * 0.049) + 40));
+      const banks = smooth(1.5, 14, cut);
+      land = -1.65 + banks * (2.03 + 1.33 * rough) + 0.54 * path;
+    } else {
+      // Cove to the east, cliffs to the west and a chain of offshore islets.
+      const coast = r + sin(z * 0.068) * 9 + sin(x * 0.041 + z * 0.022) * 12;
+      const cliffs = smooth(36, 94, -x) * (9 + rough * 1.5);
+      land = -3.1 + (1 - smooth(73, 107, coast)) * (5.3 + 1.67 * rough + cliffs);
+      for (const [cx, cz, radius, peak] of islands) {
+        const edge = hypot(x - cx, z - cz) / radius;
+        if (edge < 1.1) land = max(land, -3.1 + (peak + 3.1) * (1 - smooth(0.18, 1.1, edge)) + rough * 0.35);
+      }
+    }
+    return { height: smooth(24, 46, r) * land, path, level, flood: level + (marsh ? 0.35 : 0.54) };
+  }
   let height = arena ? variantHeight(arena, x, z, r, f, side, district, path) : crownwoodHeight(x, z, r, path);
   let level = -Infinity;
   let flood = -Infinity;
@@ -193,15 +241,30 @@ function terrainSample(arena, x, z) {
   return { height, path, level, flood };
 }
 
+const islands = [[-109, 41, 55, 11], [45, -128, 42, 6], [97, -35, 44, 1.15], [-91, -88, 36, 4],
+  [-40, 140, 37, 3], [54, 137, 29, 1.3], [139, 58, 31, 6], [94, 94, 36, 3],
+  [14, -134, 24, 0.6], [-148, -21, 33, 2], [-54, -134, 31, 3.4]];
 const terrainByArena = new Map();
 
 function makeTerrain(arena) {
   if (terrainByArena.has(arena)) return terrainByArena.get(arena);
   const terrain = { originX: ORIGIN, originZ: ORIGIN, step: STEP, size: SIZE,
     heights: new Float32Array(SIZE ** 2), paths: new Float32Array(SIZE ** 2), waters: [], floodWaters: [] };
+  const pads = settlements[arena].map(([, x, z, , , height]) => {
+    const raw = terrainSample(arena, x, z);
+    return [x, z, height ?? max(raw.height, raw.level + 0.5)];
+  });
   for (let j = 0; j < SIZE; j++) {
     for (let i = 0; i < SIZE; i++) {
-      const { height, path, level, flood } = terrainSample(arena, ORIGIN + STEP * i, ORIGIN + STEP * j);
+      const x = ORIGIN + STEP * i, z = ORIGIN + STEP * j;
+      let { height, path, level, flood } = terrainSample(arena, x, z);
+      for (const [cx, cz, y] of pads) {
+        const range = (x - cx) ** 2 + (z - cz) ** 2;
+        if (range >= 29 ** 2) continue;
+        const blend = 1 - smooth(14, 29, Math.sqrt(range));
+        height += (y - height) * blend;
+        path = max(path, blend * 0.44);
+      }
       const index = j * SIZE + i;
       terrain.heights[index] = height;
       terrain.paths[index] = path;
@@ -268,23 +331,99 @@ export function createSoloWorld(seed, arena = 0) {
     const surface = flood ? sample.flood : sample.level;
     return surface > heightAt(x, z) + 0.025 ? surface : -Infinity;
   };
-  const zoneAt = (x, z) => zones[arena][hypot(x, z) < 22 ? 0 : sector(x, z)];
-  const cellKey = (x, z) => `${floor(x / CELL)},${floor(z / CELL)}`;
-  const block = (index, x, z, rad) => {
+  const zoneAt = (x, z) => {
+    if (x * x + z * z < 22 * 22) return zones[arena][0];
+    for (const place of landmarks) if ((x - place.x) ** 2 + (z - place.z) ** 2 < 15 ** 2) return place.name;
+    return zones[arena][sector(x, z)];
+  };
+  const cellKey = (x, z) => floor(x / CELL) + 128 * floor(z / CELL);
+  const emptyCell = [];
+  const bodiesAt = (x, z) => collisions.get(cellKey(x, z)) ?? emptyCell;
+  const block = (index, x, z, radius, type = "other", overrides = {}) => {
+    const [, , y, , , angle, w, h, d] = props[index];
+    const body = { index, x, y, z, w, h, d, angle, type, radius, ...overrides };
+    body.c = cos(body.angle);
+    body.s = sin(body.angle);
+    // Include a margin for player capsule queries at cell boundaries.
+    const rad = (radius || hypot(body.w, body.d) * 0.5) + 1;
     const lowX = floor((x - rad) / CELL);
     const highX = floor((x + rad) / CELL);
     const lowZ = floor((z - rad) / CELL);
     const highZ = floor((z + rad) / CELL);
     for (let cx = lowX; cx <= highX; cx++) {
       for (let cz = lowZ; cz <= highZ; cz++) {
-        const key = `${cx},${cz}`;
+        const key = cx + 128 * cz;
         if (!collisions.has(key)) collisions.set(key, []);
-        collisions.get(key).push({ index, x, z, radius: rad });
+        collisions.get(key).push(body);
       }
     }
   };
-  const canOccupy = (x, z, removed) => hypot(x, z) < RADIUS && !(collisions.get(cellKey(x, z)) ?? [])
-    .some(body => !removed?.has(body.index) && hypot(x - body.x, z - body.z) < body.radius);
+  function contains(body, x, z, padding) {
+    const dx = x - body.x, dz = z - body.z;
+    if (body.radius) return dx * dx + dz * dz < (body.radius + padding) ** 2;
+    const u = abs(dx * body.c - dz * body.s) - body.w * 0.5;
+    const v = abs(dx * body.s + dz * body.c) - body.d * 0.5;
+    if (u <= 0 || v <= 0) return max(u, v) <= padding;
+    return u * u + v * v < padding * padding;
+  }
+
+  function groundBelow(x, z, maxY = Infinity, removed, baseY) {
+    let ground = baseY ?? (this?.heightAt ?? heightAt)(x, z);
+    if (this && this.heightAt !== heightAt && this.canOccupy !== canOccupy) return ground;
+    for (const body of bodiesAt(x, z)) {
+      const top = body.y + body.h;
+      if (body.type === "tree" || body.type === "other" || top > maxY + 0.002 || top <= ground ||
+          removed?.has(body.index)) continue;
+      if (contains(body, x, z, body.type === "stone" ? 0.28 : 0.055)) ground = top;
+    }
+    return ground;
+  }
+
+  function canOccupy(x, z, removed, feet, height = 1.7, padding = 0.28) {
+    if (x * x + z * z >= RADIUS * RADIUS) return false;
+    const bodies = bodiesAt(x, z);
+    if (!bodies.length) return true;
+    if (feet === undefined) feet = groundBelow(x, z, heightAt(x, z) + 0.43, removed);
+    for (const body of bodies) {
+      if (feet >= body.y + body.h - 0.01 || feet + height <= body.y + 0.01 || removed?.has(body.index)) continue;
+      // Keep feet near a tread from snagging on the next riser or the edge of a deck.
+      const margin = body.type === "deck" ? min(padding, 0.04) : padding;
+      if (contains(body, x, z, margin)) return false;
+    }
+    return true;
+  }
+
+  // Test the whole view segment against thin panels as well as round trees and rocks.
+  function intersects(body, x, y, z, dx, dy, dz, lengthSq) {
+    let near = 0, far = 1;
+    if (dy === 0) {
+      if (y < body.y || y > body.y + body.h) return false;
+    } else {
+      const bottom = (body.y - y) / dy, top = (body.y + body.h - y) / dy;
+      near = max(near, min(bottom, top));
+      far = min(far, max(bottom, top));
+      if (far < near) return false;
+    }
+    const ox = x - body.x, oz = z - body.z;
+    if (body.radius) {
+      const along = max(near, min(far, -(ox * dx + oz * dz) / lengthSq));
+      return (ox + dx * along) ** 2 + (oz + dz * along) ** 2 <= body.radius ** 2;
+    }
+    for (let axis = 0; axis < 2; axis++) {
+      const p = axis ? ox * body.s + oz * body.c : ox * body.c - oz * body.s;
+      const delta = axis ? dx * body.s + dz * body.c : dx * body.c - dz * body.s;
+      const extent = (axis ? body.d : body.w) * 0.5;
+      if (abs(delta) < 1e-7) {
+        if (abs(p) > extent) return false;
+      } else {
+        const a = (-extent - p) / delta, b = (extent - p) / delta;
+        near = max(near, min(a, b));
+        far = min(far, max(a, b));
+        if (far < near) return false;
+      }
+    }
+    return true;
+  }
 
   function clearSight(from, to, eye, end, removed) {
     const dx = to.x - from.x, dz = to.z - from.z, lengthSq = dx * dx + dz * dz;
@@ -297,13 +436,8 @@ export function createSoloWorld(seed, arena = 0) {
       const key = cellKey(x, z);
       if (key === lastCell) continue;
       lastCell = key;
-      for (const body of collisions.get(key) || []) {
-        if (removed.has(body.index)) continue;
-        const along = max(0, min(1, ((body.x - from.x) * dx + (body.z - from.z) * dz) / lengthSq));
-        const height = eye + (end - eye) * along, prop = props[body.index];
-        if (height < prop[2] || height > prop[2] + prop[7]) continue;
-        const offsetX = from.x + dx * along - body.x, offsetZ = from.z + dz * along - body.z;
-        if (offsetX * offsetX + offsetZ * offsetZ < body.radius * body.radius) return false;
+      for (const body of collisions.get(key) ?? emptyCell) {
+        if (!removed?.has(body.index) && intersects(body, from.x, eye, from.z, dx, end - eye, dz, lengthSq)) return false;
       }
     }
     return true;
@@ -314,15 +448,21 @@ export function createSoloWorld(seed, arena = 0) {
     const index = props.length;
     const record = [model, x, y, z, scale, yaw, w * scale, h * scale, d * scale, kind, lit, -1, 0, false, model];
     props.push(record);
-    if (solid) block(index, x, z, solid);
+    if (solid && resourceTypes[model] === "stone") {
+      // The lower shelf is both a foothold on large boulders and a wider
+      // landing surface. Harvesting the single prop retires both colliders.
+      const ledge = record[7] * 0.53;
+      block(index, x, z, solid, "stone", { h: ledge });
+      block(index, x, z, 0.57 * solid, "stone", { y: y + ledge, h: record[7] - ledge });
+    } else if (solid) block(index, x, z, solid, resourceTypes[model] ?? "other");
     if (model === "bridge") bridges.push(record);
     return index;
   }
 
-  function addCache(model, x, z, items) {
+  function addCache(model, x, z, items, y = heightAt(x, z)) {
     const kind = model === "cache" ? "cache" : "pickup";
-    const propIndex = add(model, x, z, { kind, yaw: random() * TAU, y: heightAt(x, z) + 0.035 });
-    caches.push({ x, z, propIndex, items });
+    const propIndex = add(model, x, z, { kind, yaw: random() * TAU, y: y + 0.035 });
+    caches.push({ x, y, z, propIndex, items });
   }
 
   const horn = add("cornucopia", 0, 0);
@@ -352,9 +492,159 @@ export function createSoloWorld(seed, arena = 0) {
   }
 
   for (const [id, x, z, scale, yaw, name] of landmarkSites[arena]) {
-    add(id, x, z, { scale, yaw, solid: id === "signal_lodge" ? 1.9 : 0 });
+    const index = add(id, x, z, { scale, yaw });
+    if (id === "sand_arch") {
+      for (const side of [-1, 1]) {
+        const offset = 3.75 * side * scale;
+        block(index, x + cos(yaw) * offset, z - sin(yaw) * offset, 0.96 * scale, "stone", { h: 4.4 * scale });
+      }
+      block(index, x, z, 0, "deck", { y: props[index][2] + 4.4 * scale, h: 1.4 * scale });
+    } else block(index, x, z, 0, "wall");
     landmarks.push({ x, z, name });
   }
+
+  // Keep scenery and collision in lockstep. Every architectural part uses the
+  // same local frame, bottom height and extents for rendering and movement.
+  function buildSite(kind, x, z, yaw, name) {
+    const c = cos(yaw), s = sin(yaw), base = terrainHeight(x, z);
+    const point = (u, v) => [x + u * c + v * s, z + v * c - u * s];
+    const stone = "wild_masonry", wood = "wild_planks";
+    const material = ["keep", "ring", "viaduct", "cavern", "lighthouse"].includes(kind) ? stone : wood;
+    function part(u, b, v, w, h, d, model = material, type = "wall", turn = 0) {
+      const [px, pz] = point(u, v);
+      const i = add(model, px, pz, { y: base + b, yaw: yaw + turn, lit: model === "wild_beacon" });
+      const row = props[i];
+      row[6] = w; row[7] = h; row[8] = d;
+      if (type) block(i, px, pz, 0, type);
+    }
+    const deck = (u, top, v, w, d, model = material, h = 0.22) => part(u, top - h, v, w, h, d, model, "deck");
+    const post = (u, v, top, width = 0.4) =>
+      part(u, -0.1, v, width, top + 0.1, width, material === wood ? "wild_pile" : stone);
+    const lamp = (u, b, v) => part(u, b, v, 0.48, 0.87, 0.48, "wild_beacon", null);
+    const stash = (u, b, v) => addCache("cache", ...point(u, v), { bandage: 1, meal: 1, fiber: 2 }, base + b);
+    function stairs(u, v, top, sign, first = 0) {
+      const count = Math.ceil((top - first) / 0.33);
+      for (let i = 0; i < count; i++) {
+        const rise = top - (top - first) * i / count;
+        deck(u, rise, v + sign * (i + 0.5) * 0.57, 1.94, 0.58, material, rise - first);
+      }
+    }
+    landmarks.push({ x, z, name });
+    if (kind === "ring") {
+      // Broken tiers with four cardinal exits, open archways and an outer walk.
+      for (let i = 0; i < 24; i++) {
+        if (!(i % 6)) continue;
+        const angle = TAU * i / 24, a = sin(angle), b = cos(angle);
+        for (let j = 0; j < 3; j++) {
+          const r = 5.6 + j * 1.08;
+          part(a * r, 0, b * r, r * 0.27, 0.31 * (j + 1), 1.14, stone, "deck", angle);
+        }
+        if (!(i % 2)) {
+          const h = i % 8 === 0 ? 2 : 4;
+          part(a * 8.9, 0, b * 8.9, 1.08, h, 1.08, stone, "wall", angle);
+          part(a * 8.9, h, b * 8.9, 1.42, 0.38, 1.4, stone, "deck", angle);
+          lamp(a * 8.9, h + 0.38, b * 8.9);
+        }
+      }
+      stash(-3.5, 0, 0);
+    } else if (kind === "viaduct" || kind === "walk") {
+      const h = kind === "walk" ? 3 : 3.6;
+      for (const u of [-7, 0, 7]) {
+        for (const v of [-1.28, 1.28]) post(u, v, h + 0.65, kind === "walk" ? 0.44 : 0.84);
+        deck(u, h, 0, 7, 2.9);
+        if (kind === "walk") add(arena === 2 ? "snow_fir" : arena === 3 ? "wild_cypress" : "oak",
+          ...point(u + 1.9, 3.2), { scale: 1.4, solid: 0.54 });
+      }
+      for (const dir of [-1, 1]) {
+        const u = 6 * dir;
+        stairs(u, 1.45 * dir, h, dir);
+        part(-u, h, dir * 1.35, 4, 0.68, 0.2);
+        lamp(7 * dir, h + 0.65, 1.28 * dir);
+      }
+      stash(0, h, 0);
+    } else if (kind === "cavern") {
+      // Through tunnel with staggered side entrances, climbable cut faces and a skylight.
+      for (const v of [-6, 0, 6]) {
+        for (const dir of [-1, 1]) {
+          if (!v && dir < 0) continue;
+          part(dir * 3.2, -0.1, v, 2, 3.45, 5.75);
+          part(dir * 4.7, 0, v, 1.9, 1.8, 5.1);
+          part(dir * 5.95, 0, v, 1.24, 0.85, 4.35);
+          if (v) lamp(dir * 1.95, 0, v);
+        }
+        if (v) deck(0, 4.1, v, 8.9, 6.2, stone, 0.76);
+      }
+      stash(1.8, 0, 0);
+    } else if (kind === "wreck") {
+      deck(0, 0.27, 0, 5.5, 15);
+      for (const dir of [-1, 1]) {
+        part(2.64 * dir, 0, 1.9 * dir, 0.24, 1.36, 10.9);
+        post(0, 4 * dir, dir < 0 ? 7.8 : 4.8, 0.38);
+        part(0, dir < 0 ? 6 : 3.7, 4 * dir, 5.5, 0.2, 0.22);
+        lamp(2.64 * dir, 1.36, 6 * dir);
+      }
+      deck(0, 2.63, 6, 5.48, 3);
+      stairs(1.28, 4.5, 2.63, -1, 0.27);
+      stash(-1, 0.27, -2);
+    } else if (kind === "tower" || kind === "lighthouse") {
+      // Two offset stair flights, a clear lower level and an open lookout.
+      for (const u of [-2.4, 2.4]) for (const v of [-2.4, 2.4]) post(u, v, u > 0 && v < 0 ? 6 : 6.8, 0.49);
+      deck(0, 3, 0, 5.4, 5.4);
+      deck(0, 3, 3.7, 5.4, 2);
+      deck(0, 6, 0, 5.4, 5.4);
+      stairs(-1, -2.7, 3, -1);
+      // The return flight climbs along the side, from the extended first landing.
+      deck(3.72, 3, 3.7, 2.06, 2);
+      deck(3.72, 6, -2.18, 2.06, 1.6);
+      post(4.44, 4.34, 3, 0.38);
+      post(4.44, -2.62, 6, 0.38);
+      for (let i = 0; i < 10; i++) deck(3.72, 3.3 + i * 0.3, 2.49 - 0.42 * i, 2.02, 0.43);
+      for (const u of [-2.4, 2.4]) part(u, 6, 0.68, 0.2, 0.79, 2.9);
+      if (kind === "lighthouse") {
+        for (const u of [-1.28, 1.28]) for (const v of [-1.28, 1.28]) part(u, 6, v, 0.25, 2.62, 0.25);
+        deck(0, 8.78, 0, 3.65, 3.65);
+        deck(0, 9.13, 0, 2.6, 2.6, wood, 0.36);
+        deck(0, 9.46, 0, 1.7, 1.7, wood, 0.34);
+        lamp(0, 6, 0);
+        lamp(0, 9.46, 0);
+      } else lamp(2.4, 6.8, 2.4);
+      stash(0.72, 6, 1);
+    } else {
+      // Lodge, stilt village or keep. Both doorways stay open even if the
+      // adjacent paths are crowded; the upper walk has two independent stairs.
+      const pier = kind === "pier", keep = kind === "keep";
+      const ground = pier ? 0.33 : 0.2;
+      deck(0, ground, 0, 8.8, pier ? 15 : 7.5);
+      for (const dir of [-1, 1]) {
+        for (const side of [-1, 1]) {
+          part(2.72 * side, ground, dir * 3.45, 3.14, 2.85, 0.36);
+          post(4.16 * side, dir * 3.45, keep ? 5.24 : 3.74, keep ? 0.88 : 0.42);
+          part(dir * 4.13, ground, side * 2.35, 0.43, 2.85, 2.14);
+        }
+        part(dir * 4.13, ground, 0, 0.4, 0.86, 2.6);
+        part(dir * 4.13, 2.46, 0, 0.4, 0.63, 2.6);
+        part(0, 2.49, dir * 3.45, 2.64, 0.58, 0.36);
+        stairs(1.94 * dir, 3.75 * dir, 3.24, dir, pier ? ground : 0);
+        lamp(dir * 4.16, keep ? 5.24 : 3.74, -3.45);
+        if (keep) for (const v of [-2, 0, 2]) part(dir * 4.16, 3.24, v, 0.7, 0.95, 1.12);
+        if (pier) for (const v of [-7, -5, 5, 7]) post(dir * 4.16, v, 1.24);
+      }
+      deck(0, 3.24, 0, 8.9, 7.5);
+      part(-2.48, ground, 0.54, 1.88, 0.77, 0.91, wood);
+      lamp(-2.48, ground + 0.77, 0.54);
+      stash(2.5, ground, -1);
+    }
+    // Stable drinking and foraging spots independent of procedural resources.
+    const [sx, sz] = point(-9, -4.6);
+    const spring = add("spring", sx, sz, { kind: "water", yaw });
+    waterSources.push({ x: sx, z: sz, propIndex: spring, name: "Freshwater spring" });
+    for (const dir of [-1, 1]) {
+      const [bx, bz] = point(8.4, dir * 5.7);
+      const propIndex = add(arena === 2 ? "snow_heath" : "bush", bx, bz, { kind: "vegetation", yaw });
+      nodes.push({ x: bx, z: bz, type: "berry", propIndex });
+    }
+  }
+  for (const site of settlements[arena]) buildSite(...site);
 
   function crossStream(x, z, level, yaw, segments) {
     for (let i = 0; i < segments; i++) {
@@ -363,15 +653,16 @@ export function createSoloWorld(seed, arena = 0) {
     }
   }
 
-  if (arena) {
+  if (arena === 1 || arena === 2) {
     const x = arena === 1 ? 75 : 94;
     const [z, , level] = basin(arena, x);
     crossStream(x, z, level, 0, arena === 1 ? 3 : 4);
-  } else {
+  } else if (!arena) {
     crossStream(74, -5.75, -1.68, 0, 6);
     for (let i = 0; i < 10; i++) {
-      add("ruin", (i % 2 ? 1 : -1) * (9 + (i % 3) * 4.1), -43 - floor(i / 2) * 10.5,
+      const index = add("ruin", (i % 2 ? 1 : -1) * (9 + (i % 3) * 4.1), -43 - floor(i / 2) * 10.5,
         { scale: range(0.84, 1.25), yaw: range(-0.5, 0.5) });
+      block(index, props[index][1], props[index][3], 0, "wall");
     }
   }
 
@@ -384,7 +675,7 @@ export function createSoloWorld(seed, arena = 0) {
     waterSources.push({ x, z, propIndex, name: "Freshwater spring" });
     const [fx, fz] = arena ? polar(district, 33 + 5 * district, near + (district % 2 ? -8 : 7)) : stoves[district - 1];
     add("stove", fx, fz, { kind: "stove", lit: true, yaw: district * 0.65, solid: 0.62 });
-    if (district !== 2) {
+    if (district !== 2 && arena < 3) {
       const side = arena === 1 ? 11 : arena === 2 ? -13 : 0;
       const [center, , level] = stream(arena, district, side);
       const [bx, bz] = polar(district, center, side);
@@ -392,8 +683,23 @@ export function createSoloWorld(seed, arena = 0) {
     }
   }
 
-  const open = (x, z, dryLimit = 0.26) => hypot(x, z) > 22 && hypot(x, z) < RADIUS - 3 && canOccupy(x, z)
-    && surfaceAt(x, z) - heightAt(x, z) < dryLimit;
+  const open = (x, z, dryLimit = 0.26) => hypot(x, z) > 22 && hypot(x, z) < RADIUS - 3 &&
+    canOccupy(x, z, null, heightAt(x, z)) && surfaceAt(x, z) - heightAt(x, z) < dryLimit;
+  // No procedural scenery on playable architecture, bridges, springs or loot.
+  // Space solids so even the narrowest generated gaps admit a contestant.
+  const safeForNode = (x, z, radius) => {
+    if (settlements[arena].some(([, cx, cz]) => (x - cx) ** 2 + (z - cz) ** 2 < 13 ** 2) ||
+        bridges.some(([, cx, , cz]) => (x - cx) ** 2 + (z - cz) ** 2 < (3.5 + radius) ** 2)) return false;
+    if (!radius) return true;
+    const near = (point) => (x - point.x) ** 2 + (z - point.z) ** 2 < (radius + 1.45) ** 2;
+    if (waterSources.some(near) || caches.some(near) || wildlife.some(near)) return false;
+    // Generation only. Query neighboring cells to avoid one-cell edge cases.
+    const gap = radius + 1.12;
+    for (const sx of [-gap, gap]) for (const sz of [-gap, gap]) {
+      for (const b of bodiesAt(x + sx, z + sz)) if (contains(b, x, z, gap)) return false;
+    }
+    return true;
+  };
 
   for (let district = 1; district <= 4; district++) {
     const cacheSide = routeCenter(arena, 28, district) + (district % 2 ? 2.5 : -2.5);
@@ -402,7 +708,8 @@ export function createSoloWorld(seed, arena = 0) {
       { spear: 1, cloth: 1 }, { hatchet: 1, bandage: 1 }][district - 1];
     addCache("cache", cacheX, cacheZ, startingItems);
     const models = regionalModels[arena][district - 1];
-    for (let i = 0; i < 250; i++) {
+    const density = arena === 4 ? 630 : arena === 3 ? 420 : 320;
+    for (let i = 0; i < density; i++) {
       const f = range(25, 201);
       const [x, z] = polar(district, f, range(-f, f));
       if (hypot(x - cacheX, z - cacheZ) < 2.6 || !open(x, z)
@@ -411,7 +718,9 @@ export function createSoloWorld(seed, arena = 0) {
       const type = resourceTypes[model];
       const plant = type === "berry" || type === "fiber";
       const scale = range(0.68, 1.31);
-      const solid = type === "tree" ? scale * 0.65 : type === "stone" ? scale * 1.45 : 0;
+      const [w, , d] = dimensions[model];
+      const solid = type === "tree" ? scale * w * 0.5 : type === "stone" ? scale * min(w, d) * 0.45 : 0;
+      if (!safeForNode(x, z, solid)) continue;
       const propIndex = add(model, x, z, { scale, kind: plant ? "vegetation" : "decor", yaw: random() * TAU, solid });
       if (type && (!plant || i % 3 === 0)) nodes.push({ x, z, propIndex, type });
     }
@@ -424,7 +733,7 @@ export function createSoloWorld(seed, arena = 0) {
         for (let attempt = 0; attempt < 6; attempt++) {
           const x = cx + range(-3.6, 3.6);
           const z = cz + range(-3.6, 3.6);
-          if (!open(x, z)) continue;
+          if (!open(x, z) || settlements[arena].some(([, sx, sz]) => (x - sx) ** 2 + (z - sz) ** 2 < 12 ** 2)) continue;
           addCache(item, x, z, { [item]: count });
           break;
         }
@@ -448,5 +757,5 @@ export function createSoloWorld(seed, arena = 0) {
   }
 
   return { arena, radius: RADIUS, terrain, props, landmarks, caches, nodes, waterSources, wildlife,
-    spawns, heightAt, surfaceAt, zoneAt, canOccupy, clearSight, random };
+    spawns, heightAt, surfaceAt, zoneAt, canOccupy, clearSight, bodiesAt, groundBelow, random };
 }

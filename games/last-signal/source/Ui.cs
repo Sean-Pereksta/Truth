@@ -67,7 +67,7 @@ namespace LastSignal {
                     if(!float.TryParse(v,NumberStyles.Float,CultureInfo.InvariantCulture,out f)||float.IsNaN(f)||float.IsInfinity(f))continue;
                     if(k=="fov")c.Fov=Clamp(f,55,105); if(k=="bob")c.Bob=Clamp(f,0,1); if(k=="sensitivity")c.Sensitivity=Clamp(f,.2f,3);
                     if(k=="padpreset")c.SetPadPreset((int)f);if(k=="padsens")c.PadSensitivity=Clamp(f,.25f,3f);if(k=="padinvert")c.PadInvert=f!=0;
-                    if(k=="arena")c.ArenaId=(int)Clamp(f,0,2);if(k=="bots")c.Bots=(int)Clamp(f,1,23);if(k=="difficulty")c.Difficulty=(int)Clamp(f,0,3);if(k=="hunger")c.Hunger=(int)Clamp(f,0,2);if(k=="events")c.Events=f!=0;
+            if(k=="arena")c.ArenaId=(int)Clamp(f,0,Arena.MapCount-1);if(k=="bots")c.Bots=(int)Clamp(f,1,23);if(k=="difficulty")c.Difficulty=(int)Clamp(f,0,3);if(k=="hunger")c.Hunger=(int)Clamp(f,0,2);if(k=="events")c.Events=f!=0;
                 }
                 foreach(var mapping in padKeys)c.SetPadBinding(mapping.Key,mapping.Value);
             }catch(IOException){}catch(UnauthorizedAccessException){}

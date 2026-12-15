@@ -8,6 +8,11 @@ namespace LastSignal {
         public string Name="", Style="hunter", Weapon="fists", State="idle";
         public float X,Y,Z,Yaw,Health=100,Stamina=100,Hunger=90,Speed, GuardTime, DodgeTime, Swing, Windup, Hurt, NextAttack, Anim, Vertical;
         internal float ShieldWear;
+        internal int FangsChain, EmberHits;
+        internal float LastFangHit=-10, CounterUntil, SnaredUntil, ResistUntil;
+        internal bool Riposte;
+        internal string ShieldChoice="";
+        internal Dictionary<string,List<float>> ExtraWear=new Dictionary<string,List<float>>();
         internal List<float> SpareShieldWear;
         public float Hydration=92,WaterCarried,NeedStrain,EmptyFoodTime,EmptyWaterTime;
         public float DrawPower,ProjectilePower,WindupSpan,ActionPitch;
@@ -72,6 +77,7 @@ namespace LastSignal {
         public int FortLevel;
         internal List<ArmorPiece> PackedArmor;
         internal List<float> PackedShieldWear;
+        internal Dictionary<string,List<float>> PackedExtraWear;
         public bool Latched;
         public Dictionary<string,int> Bag=new Dictionary<string,int>();
         public List<float> FoodProgress=new List<float>();
@@ -88,6 +94,7 @@ namespace LastSignal {
         public int Source; public float X,Z,Range,Time;
     }
     public class Shot {
+        internal bool Pulse;
         public Actor Owner; public float X,Y,Z,DX,DY,DZ,Life,Age,Damage,Gravity=7; public string Model;
     }
     public partial class Config {

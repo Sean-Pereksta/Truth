@@ -24,7 +24,7 @@ namespace LastSignal
         }
         static float DrawStrength(Actor a){return Bound(a.DrawPower,0,1);}
         static bool ThrowPose(Actor a){return a.Throwing||(a.LastThrow&&a.Swing>0);}
-        static bool AimedWeaponPose(Actor a){return a.Weapon=="spear"||a.Weapon=="bow"||a.Weapon=="crossbow"||ThrowPose(a);}
+        static bool AimedWeaponPose(Actor a){string id=WildGear.Shape(a.Weapon);return id=="spear"||id=="bow"||id=="crossbow"||ThrowPose(a);}
         static bool PosedHands(Actor a){return AimedWeaponPose(a)||ShortMelee(a)||Shoving(a);}
         static bool Lifting(Actor a){
             return a.PickupLift>0&&a.PickupSource!=null&&a.Weapon==a.LiftedWeapon&&
@@ -192,11 +192,11 @@ namespace LastSignal
                 if(mirror)grip.X=-grip.X;
                 glPushMatrix();PointTranslate(grip);glRotatef(first?3:0,0,1,0);
                 glRotatef(76+8*draw,1,0,0);Mesh("spear");glPopMatrix();
-            }else if(a.Weapon=="spear"){
+            }else if(WildGear.Shape(a.Weapon)=="spear"){
                 SpearStroke stroke=SpearMelee(a,first);
                 if(mirror){stroke.rear.X=-stroke.rear.X;stroke.axis.X=-stroke.axis.X;}
                 glPushMatrix();PointTranslate(stroke.rear);Align(new JointPoint(0,1,0),stroke.axis);
-                glTranslatef(0,stroke.slide,0);Mesh("spear");glPopMatrix();
+                glTranslatef(0,stroke.slide,0);Mesh(a.Weapon);glPopMatrix();
             }else if(ShortMelee(a)||(Shoving(a)&&a.Weapon!="bow")){
                 ShortWeapon(a,first);
             }else{
@@ -227,7 +227,7 @@ namespace LastSignal
                 if(!left)return ThrowGrip(a,first);
                 return first?new JointPoint(.29f,-.33f,.53f+.11f*draw):new JointPoint(.24f,.19f,.28f+.06f*draw);
             }
-            if(a.Weapon=="spear"){
+            if(WildGear.Shape(a.Weapon)=="spear"){
                 SpearStroke stroke=SpearMelee(a,first);JointPoint hand=left?stroke.guide:stroke.rear;
                 return !first&&Lifting(a)?LiftGoal(a,left,hand):hand;
             }

@@ -24,6 +24,71 @@ namespace LastSignal
         }
 
         static bool GridModel(string id){return FencePiece(id)||id=="floor"||id=="ramp";}
+        // Placement continuity follows the contestant, even when the host swaps
+        // input seats. Releasing a selection, rotating or choosing another recipe
+        // hands control back to the normal reticle-based grid.
+        sealed class RunAnchor
+        {
+            public Prop Part;
+            public float X,Z,Yaw;
+        }
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Actor,RunAnchor> buildRuns=
+            new System.Runtime.CompilerServices.ConditionalWeakTable<Actor,RunAnchor>();
+        internal static void EndRun(Actor a){if(a!=null)buildRuns.Remove(a);}
+        internal static bool WaitingForNextSlot(Actor a,Prop p)
+        {
+            RunAnchor run;
+            return buildRuns.TryGetValue(a,out run)&&run.Part==p;
+        }
+        internal static void ContinueRun(Actor a,Prop p)
+        {
+            EndRun(a);
+            if(GridModel(p.Model)&&p.Fort!=null)
+                buildRuns.Add(a,new RunAnchor{Part=p,X=a.X,Z=a.Z,Yaw=a.Yaw});
+        }
+        static Prop AdjacentPiece(Game g,Actor a,string id,float x,float z,float yaw)
+        {
+            RunAnchor run;
+            if(!buildRuns.TryGetValue(a,out run))return null;
+            Prop p=run.Part;
+            if(p.Removed||FortRecipeId(p)!=id||Game.Distance(a.X,a.Z,p.X,p.Z)>5.6f)return null;
+            bool turned=Cos(a.Yaw-run.Yaw)<.72f;
+            float dx=x-p.X,dz=z-p.Z;
+            if(Game.Distance(a.X,a.Z,run.X,run.Z)<.53f&&!turned)return p;
+            float c=Cos(p.Yaw),s=Sin(p.Yaw),u=dx*c-dz*s,v=dx*s+dz*c;
+            float along=0,across=0,bearing=p.Yaw;
+            int level=p.FortLevel;
+            if(FencePiece(p.Model))
+            {
+                if(Math.Abs(Cos(yaw-p.Yaw))<.70f)
+                {
+                    // Turn around the closest post instead of centering a new
+                    // wall on the diagonal, which would leave a narrow gap.
+                    along=GridSide(u)*HalfTile;across=GridSide(v)*HalfTile;
+                    bearing+=QuarterTurn;
+                }
+                else if(Math.Abs(u)>=1.39f&&Math.Abs(v)<1.9f)along=GridSide(u)*Tile;
+                else if(g.Pitch>.14f||Math.Abs(v)>=1.9f)return null;
+                else return p;
+            }
+            else if(id=="ramp")
+            {
+                if(Cos(yaw-p.Yaw)<.71f||Math.Abs(u)>1.6f)return null;
+                // A stair starts on the previous upper lip, even before the
+                // builder reaches mid-tread. The support graph validates it.
+                if((a.X-p.X)*s+(a.Z-p.Z)*c< -2.02f)return p;
+                level++;across=Tile;
+            }
+            else
+            {
+                if(Math.Max(Math.Abs(u),Math.Abs(v))<1.4f)return p;
+                if(Math.Abs(u)>Math.Abs(v))along=GridSide(u)*Tile;
+                else across=GridSide(v)*Tile;
+            }
+            Prop next=BuildPreview(g,id,p.X+along*c+across*s,p.Z-along*s+across*c,bearing);
+            SetFortCourse(next,p.Fort,level);
+            return next;
+        }
         static float Node(float n){return Tile*(float)Math.Floor(n/Tile+.5f);}
         static float Edge(float n){return Tile*(float)Math.Floor(n/Tile)+HalfTile;}
         static float GridSide(float n){return n<0?-1:1;}
@@ -91,6 +156,9 @@ namespace LastSignal
         internal static Prop PlayerFortPreview(Game g,Actor a,string id,float x,float z,float yaw,bool rotated,out bool joined)
         {
             joined=false;
+            Prop adjacent=AdjacentPiece(g,a,id,x,z,yaw);
+            if(adjacent!=null){joined=true;return adjacent;}
+            string recipe=id;id=FortModel(recipe);
             float hitX,hitY,hitZ;Prop hit=SightPiece(g,a,out hitX,out hitY,out hitZ);
             if(!GridModel(id))
             {
@@ -105,7 +173,7 @@ namespace LastSignal
             Prop anchor=hit??NearestFort(g,x,z,a.Y);
             if(anchor==null)
             {
-                Prop first=BuildPreview(g,id,x,z,yaw);
+                Prop first=BuildPreview(g,recipe,x,z,yaw);
                 first.Fort=FrameFrom(first);return first;
             }
             FortFrame frame=anchor.Fort??FrameFrom(anchor);
@@ -163,7 +231,7 @@ namespace LastSignal
             float pu=fence&&(quarter&1)!=0?Edge(u):Node(u);
             float pv=fence&&(quarter&1)==0?Edge(v):Node(v);
             float px,pz;frame.World(pu,pv,out px,out pz);
-            Prop p=BuildPreview(g,id,px,pz,frame.Yaw+quarter*QuarterTurn);
+            Prop p=BuildPreview(g,recipe,px,pz,frame.Yaw+quarter*QuarterTurn);
             // A low barricade is a separate half-height seat. Keep the original
             // field trick of stacking a wall squarely on one.
             if(fence&&level==0&&p.Support!=null&&p.Support.Model=="barricade"&&

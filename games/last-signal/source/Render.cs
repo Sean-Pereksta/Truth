@@ -409,7 +409,8 @@ namespace LastSignal
             if(metal){glMaterialfv(0x0408,0x1202,polished);glMaterialf(0x0408,0x1601,22);}
             Model gate;
             if(p.Open&&p.Model=="gate"&&models.TryGetValue(Stage(p),out gate)){foreach(Part root in gate.roots)GatePart(root);}
-            else Mesh(Stage(p));
+            else if(p.Kind!="structure"||p.Item!="screen"&&p.Item!="window_wall")Mesh(Stage(p));
+            if(p.Kind=="structure"&&p.Item!="")DrawFortVariant(p);
             if(Survival.IsShelterFrame(p))DrawShelterFrame(p.W);
             if(metal)glMaterialfv(0x0408,0x1202,matte);
             if(p.HasMeat){glTranslatef(0,p.Model=="stove"?.91f:.43f,0);glScalef(.7f,.7f,.7f);Mesh(p.Cook>=1?"meal":"meat");}

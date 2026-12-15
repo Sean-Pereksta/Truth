@@ -150,8 +150,11 @@ namespace LastSignal
             surface=null;float floor=Height(x,z);List<Body> list=fields.GetOrCreateValue(g).Bodies[Index(x,z)];
             if(list!=null) for(int i=0;i<list.Count;i++)
             {
-                Body b=list[i]; if(!b.Floor||b.Retired||b.Prop.Removed)continue;
-                if(!forts&&(b.Type=="deck"||b.Type=="ramp"))continue;
+                Body b=list[i]; if(b.Retired||b.Prop.Removed)continue;
+                // Thin ruins and chests may be mantled, but are not permanent
+                // ground for spawns or fort foundations.
+                if(!b.Floor&&(!forts||b.Type!="box"||(b.Prop.Model!="ruin"&&b.Prop.Model!="cache")))continue;
+                if(!forts&&(b.Type=="deck"||b.Type=="ramp"||b.Type=="crest"))continue;
                 float top=FloorOn(b,x,z);
                 if(top>=floor && top<=maxY+.001f){floor=top;surface=b.Prop;}
             }return floor;
@@ -187,6 +190,7 @@ namespace LastSignal
         public static bool Shore(Game g,float x,float z,out float waterX,out float waterZ)
         {
             waterX=x;waterZ=z;
+            if(Variant==4)return false; // Salt water. Springs and barrels are still usable.
             if(x*x+z*z>Radius*Radius || WetDepth(g,x,z)>.57f)return false;
             float ground=Ground(g,x,z),ownLevel=Surface(x,z,g.Flood);
             if(ownLevel< -9000f && (x<32.5f||Math.Abs(z)>x*.84f+4f))return false;
@@ -294,20 +298,25 @@ namespace LastSignal
         public static void Move(Game g,Actor a,float dx,float dz)
         {
             float len2=dx*dx+dz*dz;if(len2<.00000001f)return;
+            float ox=a.X,oz=a.Z;
             int steps=len2<.1024f?1:(int)Math.Ceiling(Math.Sqrt(len2)/.32);
             dx/=steps;dz/=steps;float h=a.Crouch?1.10f:1.70f;
             for(int n=0;n<steps;n++)
             {
                 if(WalkStep(g,a,a.X+dx,a.Z+dz,h))continue;
+                if(SlideStone(g,a,dx,dz,h))continue;
                 if(dx!=0)WalkStep(g,a,a.X+dx,a.Z,h);
                 if(dz!=0)WalkStep(g,a,a.X,a.Z+dz,h);
             }
+            TrackProgress(g,a,ox,oz,h,len2);
         }
         static bool WalkStep(Game g,Actor a,float x,float z,float h)
         {
             float available=a.Vertical>0?.025f:.44f;
             Prop support;
             float next=FindFloor(g,x,z,a.Y+available,true,out support);
+            if(Variant>=3)next=Math.Max(next,SwimLine(g,a));
+            if(next>a.Y+.44f)return false;
             float foot=Math.Max(a.Y,next);
             if(!FreeStep(g,a,x,foot,z,h,support))return false;
             a.X=x;a.Z=z;a.Y=foot;
@@ -339,18 +348,37 @@ namespace LastSignal
         {
             float below=a.Y-.10f;
             return GroundBelow(g,a.X,a.Z,a.Y+.08f)>=below ||
+                RailLanding(g,a.X,a.Z,a.Y,below)>below ||
                 StoneLanding(g,a.X,a.Z,a.Y,below,a.Crouch?1.10f:1.70f)>below;
+        }
+        // Interrupted mantles and descending jumps can land across the edge of
+        // a narrow fence. Catch the capsule on its lip rather than sinking into it.
+        static float RailLanding(Game g,float x,float z,float from,float to)
+        {
+            var bodies=fields.GetOrCreateValue(g).Bodies[Index(x,z)];
+            if(bodies==null)return to;
+            foreach(Body b in bodies)
+            {
+                float top=b.Y+b.H;
+                if(b.Retired||b.Prop.Removed||top>from+.01f||top<=to||!FencePiece(b.Prop.Model))continue;
+                float lx,lz;Local(b,x,z,out lx,out lz);
+                float dx=Math.Max(0,Math.Abs(lx)-b.HalfX),dz=Math.Max(0,Math.Abs(lz)-b.HalfZ);
+                if(dx*dx+dz*dz<.09f)to=top;
+            }
+            return to;
         }
         internal static void StepVertical(Game g,Actor a,float dt)
         {
+            if(StepClimb(g,a,dt))return;
             float foot=a.Y,baseY=GroundBelow(g,a.X,a.Z,foot+.06f);
+            if(Variant>=3)baseY=Math.Max(baseY,SwimLine(g,a));
             a.Vertical-=15.8f*dt;
             float next=foot+a.Vertical*dt;
             float h=a.Crouch?1.10f:1.70f;
             if(next<=foot || next<=baseY){
-                float end=Math.Max(next,baseY);
+                float end=RailLanding(g,a.X,a.Z,foot,Math.Max(next,baseY));
                 a.Y=StoneLanding(g,a.X,a.Z,foot,end,h);
-                if(next<=baseY||a.Y>end)a.Vertical=0;
+                if(next<=baseY||a.Y>next)a.Vertical=0;
                 return;
             }
             List<Body> bodies=fields.GetOrCreateValue(g).Bodies[Index(a.X,a.Z)];

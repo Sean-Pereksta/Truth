@@ -116,7 +116,8 @@ namespace LastSignal {
                         actor.Alive,actor.Crouch,actor.Style,actor.Name,Value(actor.FallYaw),Value(actor.Anim),Value(actor.Speed),
                         actor.Weapon,Game.CarriesShield(actor),Game.ShieldRaised(actor),Value(actor.GuardBlend),
                         Value(actor.CrossbowReload/Actor.CrossbowReloadTime),actor.CrossbowLoaded,Value(actor.Swing),
-                        Value(Math.Min(1f,actor.Hurt/.42f)),actor.WornArmor,Value(actor.DrawPower),actor.Count("arrows")>0});
+                        Value(Math.Min(1f,actor.Hurt/.42f)),actor.WornArmor,Value(actor.DrawPower),actor.Count("arrows")>0,
+                        Value(actor.Windup),actor.Heavy,Value(actor.DodgeTime),0,Game.ShieldId(actor),Value(Arena.ClimbProgress(actor))});
                 }
                 var wildlife=new List<object[]>();
                 foreach(Animal animal in g.Animals) {
@@ -129,11 +130,13 @@ namespace LastSignal {
                     if(!InRange(g,shot.X,shot.Z,62f))continue;
                     float yaw=(float)Math.Atan2(shot.DX,shot.DZ);
                     float pitch=(float)(Math.PI*.5-Math.Atan2(shot.DY,Math.Sqrt(shot.DX*shot.DX+shot.DZ*shot.DZ)));
-                    shots.Add(new object[]{shot.Model,Value(shot.X),Value(shot.Y),Value(shot.Z),Value(yaw),Value(pitch)});
+                    shots.Add(new object[]{shot.Model,Value(shot.X),Value(shot.Y),Value(shot.Z),Value(yaw),Value(pitch),shot.Pulse});
                 }
                 var pack=new List<object[]>();
                 foreach(var item in player.Bag) {
-                    if(item.Value>0)pack.Add(new object[]{item.Key,Survival.Label(item.Key),item.Value});
+                    if(item.Value>0)pack.Add(WildGear.IsWeapon(item.Key)||WildGear.IsShield(item.Key)?
+                        new object[]{item.Key,Survival.Label(item.Key),item.Value,WildGear.Rarity(item.Key),WildGear.Detail(item.Key)}:
+                        new object[]{item.Key,Survival.Label(item.Key),item.Value});
                 }
                 pack.Sort(delegate(object[] left,object[] right) {
                     return StringComparer.OrdinalIgnoreCase.Compare((string)left[1],(string)right[1]);
@@ -150,9 +153,11 @@ namespace LastSignal {
                     player=new {id=player.Id,name=player.Name,yaw=Value(player.Yaw),pitch=Value(g.Pitch),
                         health=Value(player.Health),stamina=Value(player.Stamina),hunger=Value(player.Hunger),
                         hydration=Value(player.Hydration),water=Value(player.WaterCarried),weapon=player.Weapon,
+                        climb=Value(Arena.ClimbProgress(player)),windup=Value(player.Windup),heavy=player.Heavy,evade=Value(player.DodgeTime),
                         armor=player.WornArmor,aim=player.Aiming,draw=Value(player.DrawPower),hurt=Value(player.Hurt),swing=Value(player.Swing),
                         shield=Game.CarriesShield(player),guard=player.Guard,shieldRaised=Game.ShieldRaised(player),guardBlend=Value(player.GuardBlend),
-                        shieldHealth=Value(Game.ShieldDurability(player)),shieldMaxHealth=Game.ShieldMaxDurability,
+                        shieldHealth=Value(Game.ShieldDurability(player)),shieldMaxHealth=Game.ShieldCapacity(player),
+                        shieldKind=Game.ShieldId(player),shieldId=Game.ShieldId(player),embers=player.EmberHits%3,
                         crossbowLoaded=player.CrossbowLoaded,reload=Value(player.CrossbowReload/Actor.CrossbowReloadTime),
                         reloadSeconds=Actor.CrossbowReloadTime,
                         speed=Value(player.Speed),alive=player.Alive,placement=player.Placement},
@@ -232,8 +237,9 @@ namespace LastSignal {
         }
         static object[] PropRecord(Prop p,float fallAge) {
             int damage=DamageStage(p);
-            string stage=damage==0?p.Model:p.Model+(damage==2?"2":"1");
-            return new object[]{p.Model,Value(p.X),Value(p.Y),Value(p.Z),Value(p.Scale),Value(p.Yaw),
+            string model=p.Open&&p.Model=="gate"?p.Model:Arena.FortRecipeId(p);
+            string stage=damage==0?model:model+(damage==2?"2":"1");
+            return new object[]{model,Value(p.X),Value(p.Y),Value(p.Z),Value(p.Scale),Value(p.Yaw),
                   Value(p.W),Value(p.H),Value(p.D),p.Kind,p.Lit,Value(fallAge),Value(p.FellDirection),p.Open,stage,Survival.IsShelterFrame(p)};
         }
 

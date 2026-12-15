@@ -183,7 +183,7 @@ namespace LastSignal
             {
                 Prop food=Drop(g,"meat",1,p.X+.38f,p.Z+.15f,maxY);food.FoodProgress.Add(p.Cook);p.HasMeat=false;
             }
-            Recipe recipe=Survival.Find(Survival.Builds,p.Model);
+            Recipe recipe=Survival.Find(Survival.Builds,FortRecipeId(p));
             int woodCost;
             if(recipe!=null && recipe.Needs.TryGetValue("branch",out woodCost) && woodCost>0)
             {

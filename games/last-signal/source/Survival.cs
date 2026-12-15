@@ -66,7 +66,13 @@ namespace LastSignal
             new Recipe(Armor.Scrap,"Scrap cuirass","Plated torso armor. Absorbs 40% of damage to the cuirass.",1,"scrap",3,"cloth",1,"fiber",2),
             new Recipe("shield","Round shield","Hold Guard with a spear or sword. The shield deflects hits on its face until it breaks.",1,"branch",3,"scrap",1),
             new Recipe("sword","Arena sword","A one-handed blade for close combat. Pairs with a shield.",1,"scrap",4,"branch",1,"cloth",1),
-            new Recipe("bolts","Bolts x3","Ammunition for the arena crossbow.",3,"scrap",1,"branch",1)
+            new Recipe("bolts","Bolts x3","Ammunition for the arena crossbow.",3,"scrap",1,"branch",1),
+            new Recipe("staff",Label("staff"),WildGear.Detail("staff"),1,"branch",3,"fiber",2),
+            new Recipe("maul",Label("maul"),WildGear.Detail("maul"),1,"branch",3,"stone",3,"fiber",2),
+            new Recipe("fangs",Label("fangs"),WildGear.Detail("fangs"),1,"scrap",3,"cloth",1),
+            new Recipe("stonebreaker",Label("stonebreaker"),WildGear.Detail("stonebreaker"),1,"branch",2,"scrap",3,"stone",2),
+            new Recipe("buckler",Label("buckler"),WildGear.Detail("buckler"),1,"branch",1,"scrap",1,"fiber",1),
+            new Recipe("tower_shield",Label("tower_shield"),WildGear.Detail("tower_shield"),1,"branch",5,"scrap",3,"cloth",1)
         };
 
         public static readonly Recipe[] Builds = {
@@ -77,7 +83,15 @@ namespace LastSignal
             new Recipe("ramp","Timber ramp","Align the high end with a landing to walk up one story.",1,"branch",1,"fiber",1),
             new Recipe("fire","Campfire","Cook game here. Smoke and light reveal its position.",1,"branch",2,"stone",2,"tinder",1),
             new Recipe("rain_barrel","Rain barrel","Stores 160 water. Collects rain or accepts water from a skin.",1,"branch",4,"fiber",2,"cloth",1),
-            new Recipe("floor","Floor / ceiling","Aim at a wall top to build above it, or a floor edge to extend it.",1,"branch",1,"fiber",1)
+            new Recipe("floor","Floor / ceiling","Aim at a wall top to build above it, or a floor edge to extend it.",1,"branch",1,"fiber",1),
+            new Recipe("reinforced_wall","Reinforced wall","Braced timber with 190 durability.",1,"branch",2,"fiber",1,"scrap",2),
+            new Recipe("reinforced_gate","Reinforced gate","A hinged entrance with 165 durability.",1,"branch",3,"fiber",1,"scrap",3),
+            new Recipe("screen","Concealment screen","Lightweight cover made from cloth and fiber.",1,"fiber",2,"cloth",1),
+            new Recipe("half_wall","Half wall","A low barrier for a deck or path.",1,"branch",1,"fiber",1),
+            new Recipe("platform","Watch platform","A reinforced deck for a lookout.",1,"branch",2,"fiber",1,"scrap",1),
+            new Recipe("bridge","Rope bridge","Extend a deck over a gap or stream.",1,"branch",2,"fiber",3),
+            new Recipe("balcony","Balcony","An overhanging extension for an upper floor.",1,"branch",2,"fiber",1),
+            new Recipe("window_wall","Window wall","A timber wall with an opening in the center.",1,"branch",2,"fiber",1)
         };
 
         private const float Reach = 3.25f;
@@ -88,6 +102,18 @@ namespace LastSignal
             switch (item)
             {
                 case "lean_to": return "Lean-to";
+                case "staff":return "Ranger's Staff";
+                case "maul":return "Ironwood Maul";
+                case "fangs":return "Twin Fangs";
+                case "warden":return "Warden's Blade";
+                case "stonebreaker":return "Stonebreaker";
+                case "thornhook":return "Thornhook";
+                case "emberbrand":return "Emberbrand";
+                case "frostguard":return "Frostguard";
+                case "whisperstring":return "Whisperstring";
+                case "stormcaller":return "Stormcaller";
+                case "tower_shield":return "Tower Shield";
+                case "buckler":return "Scout Buckler";
                 case "meat": return "Game meat";
                 case "meal": return "Cooked meal";
                 case "branch": return "Wood";
@@ -142,7 +168,7 @@ namespace LastSignal
         }
         private static bool Weapon(string id)
         {
-            return id=="sling" || id=="spear" || id=="hatchet" || id=="knife" || id=="bow" || id=="fists" || id=="sword" || id=="crossbow";
+            return id=="sling" || id=="spear" || id=="hatchet" || id=="knife" || id=="bow" || id=="fists" || id=="sword" || id=="crossbow" || WildGear.IsWeapon(id);
         }
         public static void EquipActor(Actor a,string id)
         {
@@ -176,7 +202,7 @@ namespace LastSignal
         internal static Prop Build(Game g,Actor a,Prop preview)
         {
             if(preview==null)return null;
-            string id=preview.Model;Recipe r=Find(Builds,id);
+            string id=Arena.FortRecipeId(preview);Recipe r=Find(Builds,id);
             if(!CanMake(a,r)||!InReach(a,preview.X,preview.Z,3.1f)||!Arena.FortVisible(g,a,preview))return null;
             Prop p=Arena.AddBuilt(g,preview,a);
             if (p==null) return null;
@@ -216,6 +242,7 @@ namespace LastSignal
                     total+=it.Value;
                     if(Armor.IsArmor(it.Key))Armor.Collect(a,p,it.Key,it.Value);
                     else if(it.Key=="shield")Game.CollectShields(a,p,it.Value);
+                    else if(WildGear.IsShield(it.Key))Game.CollectExtra(a,p,it.Key,it.Value);
                     else a.Add(it.Key,it.Value);
                     if (Weapon(it.Key)){
                         gear=true;
@@ -236,7 +263,7 @@ namespace LastSignal
             if (p.Kind!="pickup" || String.IsNullOrEmpty(p.Item)) return false;
             if(Armor.IsArmor(p.Item)) Armor.Collect(a,p,p.Item,Math.Max(1,p.Amount));
             else a.Add(p.Item,Math.Max(1,p.Amount));
-              string suppliedAmmo=p.Item=="bow"?"arrows":p.Item=="crossbow"?"bolts":p.Item=="sling"?"stone":null;
+              string suppliedAmmo=Game.ShotAmmo(Game.RangedProjectile(p.Item));
               int rounds=0;
               if(suppliedAmmo!=null && p.Bag.TryGetValue(suppliedAmmo,out rounds) && rounds>0){
                   a.Add(suppliedAmmo,rounds);
@@ -306,6 +333,7 @@ namespace LastSignal
             Actor a=g.Player;
             if (a==null || !a.Alive || a.Count(id)<1) return false;
             if (Weapon(id)) return Equip(g,id);
+            if(WildGear.IsShield(id)||id=="shield"){a.ShieldChoice=id;g.Say(Label(id)+" selected");return true;}
             if (Armor.IsArmor(id)) return Armor.Toggle(g,a,id);
             if (id=="firekit") return ChooseBuild(g,"fire");
             if (id=="waterskin") return SipSkin(g,a);
@@ -347,6 +375,7 @@ namespace LastSignal
             }
             else if(Armor.IsArmor(id)) Armor.PackOne(a,p,id);
             else if(id=="shield")Game.PackShields(a,p,1);
+            else if(WildGear.IsShield(id))Game.PackExtra(a,p,id,1);
             else a.Add(id,-1);
             if(a.Weapon==id && a.Count(id)==0) a.Weapon="fists";
             Arena.Register(g,p);
@@ -361,6 +390,7 @@ namespace LastSignal
         }
         public static void Cancel(Game g)
         {
+            Arena.EndRun(g.Player);
             StopAction(g);
             g.BuildId=""; g.BuildProblem=""; g.BuildTurned=false; g.Ghost=null; g.GhostFits=g.BuildJoined=false;
         }
@@ -399,6 +429,7 @@ namespace LastSignal
         }
         public static bool Rotate(Game g,int steps)
         {
+            Arena.EndRun(g.Player);
             if(FortBlueprint.Find(g.BuildId)!=null)return RotateBlueprint(g,steps);
             if(String.IsNullOrEmpty(g.BuildId)) return false;
             // Keep the orientation relative to sight until the user starts rotating.
@@ -430,6 +461,7 @@ namespace LastSignal
             Recipe recipe=Find(Builds,g.BuildId);
             if(recipe!=null && !CanMake(g.Player,recipe))return Missing(g.Player,recipe);
             if(piece==null || !InReach(g.Player,piece.X,piece.Z,3.1f))return "Too far";
+            if(Arena.WaitingForNextSlot(g.Player,piece))return "Move to extend";
             string blocker=Arena.BuildBlocker(g,piece);
             if(blocker!="")return piece.Model=="floor"&&blocker=="Needs grounded support"?
                 "Aim at the top of a wall or an attached floor":blocker;
@@ -446,7 +478,10 @@ namespace LastSignal
             Prop p=Build(g,g.Player,g.Ghost);
             if(p==null) {g.Say("That space is occupied"); return false;}
             g.Say(Label(g.BuildId)+" placed");
-            if(repeat&&CanMake(g.Player,Find(Builds,g.BuildId)))Preview(g);
+            if(repeat&&CanMake(g.Player,Find(Builds,g.BuildId))){
+                Arena.ContinueRun(g.Player,p);
+                Preview(g);
+            }
             else Cancel(g);
             return true;
         }

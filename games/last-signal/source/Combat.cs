@@ -6,15 +6,21 @@ namespace LastSignal {
         public void Attack(Actor a,bool heavy,float pitch){
             if(a==null||!a.Alive||a.NextAttack>0||a.Windup>0||a.DodgeTime>.12f)return;
             if(Ranged(a)){DrawShot(a,pitch,heavy?1:.57f);return;}
-            float cost=heavy?23:11;if(a.Stamina<cost){if(a==Player)Say("Recover stamina");return;}
+            float cost=heavy?23:a.Weapon=="staff"?6:a.Weapon=="fangs"?8:11;if(a.Stamina<cost){if(a==Player)Say("Recover stamina");return;}
             a.Stamina-=cost;a.Heavy=heavy;a.Guard=false;
             a.LastThrow=false;a.Throwing=false;a.ActionWeapon=a.Weapon;a.ProjectileId="";
             a.AttackCharge=a==Player?a.DrawPower:0;
             a.MeleeSide=-a.MeleeSide;a.MeleeStroke=true;a.ShoveStroke=false;
-            bool blade=a.Weapon=="knife",axe=a.Weapon=="hatchet",pole=a.Weapon=="spear",sword=a.Weapon=="sword";
+            string shape=WildGear.Shape(a.Weapon);
+            bool blade=shape=="knife",axe=shape=="hatchet",pole=shape=="spear",sword=shape=="sword";
             a.Windup=pole?(heavy?.57f:.27f):axe?(heavy?.54f:.29f):sword?(heavy?.46f:.23f):blade?(heavy?.38f:.17f):(heavy?.37f:.20f);
             a.SwingSpan=pole?(heavy?.47f:.36f):axe?(heavy?.53f:.40f):sword?(heavy?.47f:.33f):blade?(heavy?.38f:.27f):(heavy?.37f:.29f);
-            a.WindupSpan=a.Windup;a.ActionPitch=pitch;a.SpearThrust=a.Weapon=="spear";
+            if(a.Weapon=="fangs"){a.Windup*=.76f;a.SwingSpan*=.83f;}
+            if(a.Weapon=="maul"){a.Windup*=1.32f;a.SwingSpan*=1.34f;}
+            if(a.Weapon=="staff")a.Windup*=.75f;
+            a.Riposte=a.Weapon=="warden" && a.CounterUntil>Time;
+            if(a.Riposte){a.Windup*=.65f;a.CounterUntil=0;}
+            a.WindupSpan=a.Windup;a.ActionPitch=pitch;a.SpearThrust=pole;
             a.NextAttack=a.Windup+a.SwingSpan+(heavy?.13f:.035f);
             attackPitch[a]=pitch; a.State=heavy?"heavy":"windup";
             Cue(a.SpearThrust?"thrust":"swing",a.X,a.Z,heavy?13:8);
@@ -94,7 +100,7 @@ namespace LastSignal {
             float x=a.X,y=a.Y+(a.Crouch?1.03f:1.55f),z=a.Z;
             float eyeX,eyeY,eyeZ;
             if(LeanEye(a,out eyeX,out eyeY,out eyeZ)){x=eyeX;y=eyeY;z=eyeZ;}
-            a.Swing=a.SwingSpan;SoundAt(a,projectile==""?12:17);
+            a.Swing=a.SwingSpan;SoundAt(a,projectile==""?12:a.Weapon=="whisperstring"?6:17);
             if(projectile!=""){
                 bool bow=projectile=="arrow",spear=projectile=="spear",bolt=projectile=="bolt";
                 string ammo=ShotAmmo(projectile);
@@ -104,16 +110,18 @@ namespace LastSignal {
                 float v=ShotSpeed(projectile,power);
                 a.LastThrow=spear;if(spear&&a.Count("spear")==0)a.Weapon="fists";
                 float shotDamage=bolt?68:bow?15+34*power:spear?25+39*power:23+12*power;
-                Shots.Add(new Shot{Owner=a,Model=projectile,X=x,Y=y,Z=z,DX=dx*v,DY=sp*v,DZ=dz*v,Life=bolt?3.1f:9,Gravity=ShotGravity(projectile),Damage=shotDamage});
-                Cue(spear?"cast":"release",x,z,18);return;
+                Shots.Add(new Shot{Owner=a,Model=projectile,X=x,Y=y,Z=z,DX=dx*v,DY=sp*v,DZ=dz*v,Life=bolt?3.1f:9,Gravity=ShotGravity(projectile),Damage=shotDamage,
+                    Pulse=a.Weapon=="stormcaller"&&power>=.95f});
+                Cue(spear?"cast":"release",x,z,a.Weapon=="whisperstring"?7:18);return;
             }
-            float reach=a.Weapon=="spear"?3.07f:a.Weapon=="sword"?2.35f:a.Weapon=="hatchet"?1.98f:a.Weapon=="knife"?1.64f:1.43f;
+            string shape=WildGear.Shape(a.Weapon);
+            float reach=shape=="spear"?3.07f:shape=="sword"?2.35f:shape=="hatchet"?1.98f:shape=="knife"?1.64f:1.43f;
             float limit;Prop surface=Arena.RayProp(this,x,y,z,dx,sp,dz,reach,out limit);
             Actor target;Animal game;bool shieldHit;
             TraceBodies(a,x,y,z,dx,sp,dz,a.Weapon=="spear"?.10f:.18f,true,ref limit,out target,out game,out shieldHit);
             // A swinging blade can catch the near edge of a body during its cut.
             // Each sample has its own solid-cover test. Thrusts retain a straight point.
-            if(target==null&&game==null&&surface==null&&limit>=reach-.001f&&(a.Weapon=="knife"||a.Weapon=="hatchet"||a.Weapon=="sword")){
+            if(target==null&&game==null&&surface==null&&limit>=reach-.001f&&(shape=="knife"||shape=="hatchet"||shape=="sword")){
                 for(int j=0;j<4;j++){
                     float offset=(j/2+1)*(j%2==0?1:-1)*a.MeleeSide*(a.Weapon=="sword"?.18f:a.Weapon=="hatchet"?.145f:.105f);
                     float sx=(float)Math.Sin(a.Yaw+offset)*cp,sz=(float)Math.Cos(a.Yaw+offset)*cp,sideLimit;
@@ -124,13 +132,20 @@ namespace LastSignal {
                     }
                 }
             }
-            float baseDamage=a.Weapon=="sword"?34:a.Weapon=="hatchet"?29:a.Weapon=="spear"?25:a.Weapon=="knife"?22:12;
+            float baseDamage=shape=="sword"?34:shape=="hatchet"?29:shape=="spear"?25:shape=="knife"?22:12;
+            switch(a.Weapon){
+                case "maul":baseDamage=38;break;
+                case "fangs":baseDamage=18;break;
+                case "warden":baseDamage=a.Riposte?42:31;break;
+                case "frostguard":case "emberbrand":baseDamage=30;break;
+                case "thornhook":baseDamage=22;break;
+            }
             float damage=baseDamage*(a.Heavy?1.6f:1);
             ImpactSite contact=new ImpactSite(x+dx*limit,y+sp*limit,z+dz*limit,dx,sp,dz,a.Weapon);
             if(target!=null)HitActor(target,a,damage,false,contact,shieldHit);
             else if(game!=null)HitAnimal(game,a,damage,false,contact);
             else if(surface!=null&&surface.Kind=="structure"){
-                float chop=(a.Weapon=="hatchet"?51:a.Weapon=="fists"?8:18)*(a.Heavy?1.7f:1);
+                float chop=(a.Weapon=="stonebreaker"?64:a.Weapon=="hatchet"?51:a.Weapon=="fists"?8:18)*(a.Heavy?1.7f:1);
                 bool broken=Arena.HitStructure(this,surface,chop);
                 HitEffect("wood",x+dx*limit,y+sp*limit,z+dz*limit,8);SoundAt(a,32);Cue("wood",x,z,32);
                 if(a==Player)Say(broken?"Breach open  •  Recover fallen wood":surface.Label+"  "+(int)Math.Ceiling(surface.HP)+" / "+(int)surface.MaxHP);
@@ -139,7 +154,7 @@ namespace LastSignal {
         void HitEffect(string type,float x,float y,float z,int n){
             for(int i=0;i<n;i++)Effects.Add(new Effect{Type=type,X=x,Y=y,Z=z,DX=(float)(Rng.NextDouble()-.5)*1.5f,DZ=(float)(Rng.NextDouble()-.5)*1.5f,DY=(float)Rng.NextDouble()*1.7f,Life=.16f+(float)Rng.NextDouble()*.28f});
         }
-        void HitActor(Actor target,Actor source,float damage,bool ranged,ImpactSite site,bool shieldHit){
+        void HitActor(Actor target,Actor source,float damage,bool ranged,ImpactSite site,bool shieldHit,bool pulse=false){
             if(!target.Alive||Winner!=null||Evading(target)||Brains.Allied(this,source,target))return;
             Brains.Hostility(this,target,source);
             bool strong=StrongContact(site.Implement,ranged,source.Heavy,damage);
@@ -149,10 +164,29 @@ namespace LastSignal {
             bool guarded=result!=GuardOutcome.Miss;
             if(guarded){
                 bool timed=result==GuardOutcome.Parry;
+                if(timed && target.Weapon=="warden")target.CounterUntil=Time+.95f;
+                if(timed && target.Weapon=="frostguard")target.Stamina=Math.Min(100,target.Stamina+18);
                 if(timed&&!ranged){source.NextAttack=Math.Max(source.NextAttack,1.0f);source.Stamina=Math.Max(0,source.Stamina-10);}
                 if(source==Player&&timed)Say("Parried");Cue(focus+(timed?"parry":"guard"),target.X,target.Z,22);
             }
             if(damage>.1f){
+                if(!guarded){
+                    if(!ranged){
+                        if(source.Weapon=="thornhook")target.SnaredUntil=Time+.6f;
+                        if(source.Weapon=="fangs"){
+                            source.FangsChain=Time-source.LastFangHit<.85f?source.FangsChain+1:1;
+                            source.LastFangHit=Time;if(source.FangsChain%3==0)damage+=10;
+                        }
+                        if(source.Weapon=="emberbrand" && ++source.EmberHits%3==0){
+                            damage+=14;HitEffect("spark",site.X,site.Y,site.Z,15);
+                        }
+                    }
+                    if((pulse || !ranged && source.Weapon=="maul") && Time>=target.ResistUntil){
+                        target.ResistUntil=Time+1.2f;target.Windup=0;target.ProjectileId="";target.Throwing=false;
+                        target.NextAttack=Math.Max(target.NextAttack,.37f);
+                        if(pulse)HitEffect("spark",site.X,site.Y,site.Z,16);
+                    }
+                }
                 damage=Armor.Absorb(this,target,damage,site);
                 target.Health-=damage;target.Hurt=.42f;
                 target.HitDirection=(float)Math.Atan2(site.DX,site.DZ);
@@ -213,7 +247,7 @@ namespace LastSignal {
                         HitActor(victim,s.Owner,s.Damage,true,contact,true);
                         DeflectShot(s,victim,contact);return false;
                     }
-                    if(victim!=null)HitActor(victim,s.Owner,s.Damage,true,contact,shieldHit);else if(animal!=null)HitAnimal(animal,s.Owner,s.Damage,true,contact);
+                    if(victim!=null)HitActor(victim,s.Owner,s.Damage,true,contact,shieldHit,s.Pulse);else if(animal!=null)HitAnimal(animal,s.Owner,s.Damage,true,contact);
                     else if(obstacle!=null&&obstacle.Kind=="structure"&&s.Damage>0){
                         Arena.HitStructure(this,obstacle,s.Model=="spear"?11:4);
                         HitEffect("wood",contact.X,contact.Y,contact.Z,s.Model=="spear"?6:3);

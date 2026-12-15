@@ -13,6 +13,33 @@ namespace LastSignal {
             glEndList();
             AddGearModel("sword",SwordModel);
             AddGearModel("shield",ShieldModel);
+            foreach(string[] names in new[]{WildGear.Melee,WildGear.Ranged,WildGear.Shields})
+                foreach(string id in names){
+                    Model source;
+                    models[id]=models.TryGetValue(WildGear.Shape(id),out source)?source:models["sword"];
+                }
+            AddGearModel("staff",delegate {
+                GearTube(J(0,-.83f,0),J(0,1.11f,0),.027f,.036f,Walnut);
+                for(int i=-1;i<=1;i++)GearTube(J(0,i*.91f+.11f,0),J(0,i*.91f+.17f,0),.038f,.038f,Brass);
+            });
+            AddGearModel("thornhook",delegate {
+                GearTube(J(0,-.83f,0),J(0,1.02f,0),.024f,.032f,Walnut);
+                GearTube(J(0,.86f,0),J(0,1.22f,0),.051f,.005f,Iron);
+                GearTube(J(0,1.03f,0),J(.19f,.82f,0),.038f,0,EdgeSteel);
+            });
+            AddGearModel("maul",delegate {
+                GearTube(J(0,-.22f,0),J(0,.65f,0),.032f,.036f,Walnut);
+                GearBox(J(0,.58f,0),.36f,.17f,.16f,Leather);
+                for(int i=-1;i<=1;i++)GearBox(J(i*.134f,.58f,0),.038f,.18f,.17f,i==0?Brass:Iron);
+            });
+            foreach(string id in new[]{"emberbrand","frostguard","warden"}){
+                JointPoint color=id=="emberbrand"?J(1,.31f,.06f):id=="frostguard"?J(.38f,.88f,1):Brass;
+                AddGearModel(id,delegate {
+                    SwordModel();
+                    GearBox(J(0,.36f,0),.013f,.48f,.028f,color);
+                    GearBox(J(0,.081f,0),.055f,.056f,.059f,color);
+                });
+            }
             AddGearModel("bolt",BoltModel);
             AddGearModel("bolts",BoltBundle);
             AddGearModel("crossbow",delegate { glCallList(crossbowStock);CrossbowBow(0); });
@@ -289,6 +316,7 @@ namespace LastSignal {
         void DrawShield(Actor actor,bool first) {
             if(!Game.CarriesShield(actor))return;
             glPushMatrix();PointTranslate(ShieldCenter(actor,first));ToolRotation(ShieldAngles(actor,first));
+            float scale=Game.ShieldScale(actor);glScalef(scale,scale,1);
             Mesh("shield");glPopMatrix();
         }
     }

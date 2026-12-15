@@ -46,6 +46,26 @@ public static class ArmoryChecks {
             Require(Survival.CanMake(actor, recipe), "Exact building materials rejected for " + id);
         }
     }
+    static void CheckWildGear() {
+        var game = new Game { ForcedSeed = 8081 };
+        game.Settings.Bots = 1;
+        game.Start(true);
+        var actor = game.Player;
+        foreach (var group in new[] { WildGear.Melee, WildGear.Ranged, WildGear.Shields })
+            foreach (string id in group) {
+                Require(game.Props.Any(p => p.Kind == "pack" && p.Bag.ContainsKey(id)), "Missing field gear " + id);
+                actor.Add(id, 1);
+                if (WildGear.IsShield(id)) continue;
+                Survival.EquipActor(actor, id);
+                Require(actor.Weapon == id && Game.Ranged(actor) == WildGear.Ranged.Contains(id), "Incorrect gear family " + id);
+            }
+        Survival.EquipActor(actor,"warden");
+        Require(Survival.UsePack(game,"buckler") && Game.CarriesShield(actor) && Game.ShieldDurability(actor)==75, "Buckler choice");
+        Require(Survival.UsePack(game,"tower_shield") && Game.ShieldDurability(actor)==145, "Tower shield choice");
+        Require(Game.RangedProjectile("stormcaller")=="stone" && Game.RangedProjectile("whisperstring")=="arrow", "Wild gear projectiles");
+        foreach (var id in new[] { "maul", "fangs", "stonebreaker", "staff", "buckler", "tower_shield" })
+            Require(Survival.Find(Survival.Crafts,id)!=null, "Missing recipe " + id);
+    }
     public static int Main() {
         try {
             Require(Survival.Find(Survival.Crafts, "crossbow") == null, "Crossbows should only be found as rare loot");
@@ -54,6 +74,7 @@ public static class ArmoryChecks {
                 CheckMap(map, true);
             }
             CheckBuildingCosts();
+            CheckWildGear();
             ShieldChecks.Run();
             CrossbowChecks.Run();
             WorkbenchChecks.Run();

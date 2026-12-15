@@ -1,8 +1,54 @@
 using System;
 
 namespace LastSignal {
+    internal static class WildGear {
+        internal static readonly string[] Melee={"emberbrand","warden","maul","frostguard","staff","stonebreaker","fangs","thornhook"};
+        internal static readonly string[] Ranged={"whisperstring","stormcaller"};
+        internal static readonly string[] Shields={"tower_shield","buckler"};
+        internal static bool IsWeapon(string id){return Array.IndexOf(Melee,id)>=0 || Array.IndexOf(Ranged,id)>=0;}
+        internal static bool IsShield(string id){return id=="tower_shield"||id=="buckler";}
+        internal static string Shape(string id){
+            switch(id){
+                case "maul":case "stonebreaker":return "hatchet";
+                case "staff":case "thornhook":return "spear";
+                case "warden":case "emberbrand":case "frostguard":return "sword";
+                case "fangs":return "knife";
+                case "whisperstring":return "bow";
+                case "stormcaller":return "sling";
+                case "tower_shield":case "buckler":return "shield";
+                default:return id;
+            }
+        }
+        internal static string Detail(string id){
+            switch(id){
+                case "maul":return "Strong stagger with a longer recovery.";
+                case "staff":return "Light attacks cost only 6 stamina.";
+                case "fangs":return "Chain three quick hits for a bonus.";
+                case "warden":return "A timed parry opens a stronger counter.";
+                case "stonebreaker":return "Extra damage against structures.";
+                case "thornhook":return "Briefly slows opponents.";
+                case "emberbrand":return "Every third hit releases a burst of heat.";
+                case "frostguard":return "A timed parry restores stamina.";
+                case "whisperstring":return "Quiet shots. Uses arrows.";
+                case "stormcaller":return "Full charge sends a staggering pulse. Uses stone.";
+                case "tower_shield":return "Wider coverage. Slower while raised.";
+                case "buckler":return "Smaller guard with a longer parry window.";
+                default:return "";
+            }
+        }
+        internal static string Rarity(string id){
+            switch(id){
+                case "stormcaller":return "Legendary";
+                case "emberbrand":case "frostguard":return "Exceptional";
+                case "whisperstring":case "warden":case "tower_shield":case "thornhook":return "Rare";
+                case "staff":return "Common";
+                default:return "Uncommon";
+            }
+        }
+    }
     public partial class Game {
-        static readonly string[] belt={"knife","spear","bow","hatchet","sling","sword","crossbow"};
+        static readonly string[] belt={"knife","spear","bow","hatchet","sling","sword","crossbow",
+            "maul","staff","fangs","warden","stonebreaker","thornhook","emberbrand","frostguard","whisperstring","stormcaller"};
         string switchTo="",bufferedWeapon="";
         float bufferedUntil,bufferedPower;
         bool guardHeld;
@@ -73,7 +119,7 @@ namespace LastSignal {
             if(bufferedWeapon.Length==0)RaiseHeldGuard(a);
         }
         public static string RangedProjectile(string weapon){
-            switch(weapon){case "bow":return "arrow";case "crossbow":return "bolt";case "sling":return "stone";default:return "";}
+            switch(WildGear.Shape(weapon)){case "bow":return "arrow";case "crossbow":return "bolt";case "sling":return "stone";default:return "";}
         }
         public static string ShotAmmo(string projectile){
             return projectile=="arrow"?"arrows":projectile=="bolt"?"bolts":projectile;

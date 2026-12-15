@@ -6,14 +6,15 @@ namespace LastSignal
     {
         public const float Radius = 205f;
         const int Extent = 238, Side = 2 * Extent + 1;
-        static readonly float[][] elevations=new float[3][], routes=new float[3][];
+        public const int MapCount=5;
+        static readonly float[][] elevations=new float[MapCount][], routes=new float[MapCount][];
         static float[] elevation,tracks;
         public static int Variant {get;private set;}
         static Arena(){Select(0);}
-        public static string NameOf(int id){return id==1?"Redstone Gorge":id==2?"Frostveil Pass":"Crownwood Basin";}
+        public static string NameOf(int id){return id==1?"Redstone Gorge":id==2?"Frostveil Pass":id==3?"Blackwater Marsh":id==4?"The Shattered Coast":"Crownwood Basin";}
         public static void Select(int id)
         {
-            id=Math.Max(0,Math.Min(2,id));
+            id=Math.Max(0,Math.Min(MapCount-1,id));
             if(elevation!=null&&Variant==id)return;
             Variant=id;
             if(elevations[id]!=null){elevation=elevations[id];tracks=routes[id];return;}
@@ -67,6 +68,7 @@ namespace LastSignal
         }
         static float HeightFormula(float x,float z,float r,float track)
         {
+            if(Variant>=3)return ShoreHeight(x,z,r,track);
             if(Variant!=0)return VariantHeight(x,z,r,track);
             float fade=Smooth(22,41,r), rough=(Sin(x*.085f+z*.031f)*Cos(z*.092f)+.50f*Sin(x*.173f-z*.072f))*(1.25f-.5f*track);
             float ridge=Smooth(18,68,-x)*Smooth(-22,19,-x-Math.Abs(z)*.66f);
@@ -113,6 +115,7 @@ namespace LastSignal
         {
             if(Variant==1)return GorgeZones[ZoneIndex(x,z)];
             if(Variant==2)return PassZones[ZoneIndex(x,z)];
+            if(Variant>=3)return ShoreSites(Variant)[ZoneIndex(x,z)];
             switch(ZoneIndex(x,z)) { case 1:return "Forest Ridge"; case 2:return "Reed Basin"; case 3:return "Stone Terraces"; case 4:return "Outer Groves"; default:return "Cornucopia Plaza"; }
         }
         public static float Water(float x,float z)
@@ -153,6 +156,7 @@ namespace LastSignal
         }
         public static float Surface(float x,float z,bool flood)
         {
+            if(Variant>=3)return Tide(flood);
             float u,v;int district=WaterDistrict(x,z,out u,out v);
             if(district==2){
                 if(Variant!=0)return x>=38f&&Math.Abs(z-BasinLine(x))<BasinWidth(x)+6f?BasinLevel(x)+(flood?.85f:0):-10000f;
@@ -166,10 +170,12 @@ namespace LastSignal
         {
             if(Variant==1)return GorgeWater[Sector(x,z)];
             if(Variant==2)return PassWater[Sector(x,z)];
+            if(Variant>=3)return Variant==3?"Blackwater channel":"Coastal tide";
             switch(Sector(x,z)){case 1:return "Alder Run";case 3:return "Terrace Beck";case 4:return "Willow Brook";default:return "Reed Basin";}
         }
         public static void HuntingGround(int district,out float x,out float z)
         {
+            if(Variant>=3){PolarSite(district,Variant==3?75:61,district%2==0?16:-16,out x,out z);return;}
             if(Variant==1){PolarSite(district,district==1?155:district==2?139:district==3?175:163,district==1?-43:district==2?54:district==3?32:-41,out x,out z);return;}
             if(Variant==2){PolarSite(district,district==1?173:district==2?158:district==3?149:181,district==1?32:district==2?-48:district==3?-41:13,out x,out z);return;}
             if(district==1){x=-168;z=25;}else if(district==2){x=164;z=36;}

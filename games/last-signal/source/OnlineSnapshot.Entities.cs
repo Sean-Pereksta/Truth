@@ -97,7 +97,7 @@ namespace LastSignal
         {
             io.Field(ref f.Round);io.Field(ref f.Sequence);io.Field(ref f.Seed);
             if(f.Sequence<1)throw new InvalidDataException("Missing sequence number.");
-            f.Arena=io.Count(f.Arena,2);f.Difficulty=io.Count(f.Difficulty,3);f.Hunger=io.Count(f.Hunger,2);
+            f.Arena=io.Count(f.Arena,LastSignal.Arena.MapCount-1);f.Difficulty=io.Count(f.Difficulty,3);f.Hunger=io.Count(f.Hunger,2);
             io.Field(ref f.Events);io.Field(ref f.Rain);io.Field(ref f.Flood);io.Field(ref f.Clock);io.Field(ref f.Time);io.Field(ref f.Countdown);
             io.Field(ref f.SafeRadius);io.Field(ref f.NextRadius);io.Field(ref f.StormSeconds);io.Field(ref f.StormPhase);
             io.Field(ref f.StormMoving);io.Field(ref f.StormWarning);io.Field(ref f.ImpactTime);
@@ -126,7 +126,25 @@ namespace LastSignal
                 Actor a=rec.Actor;io.Body(a);
                 if(a.Id!=i)throw new InvalidDataException("Unexpected contestant number.");
                 if(io.Reading){SnapshotFields.AssetId(a.Weapon);SnapshotFields.AssetId(a.ActionWeapon);SnapshotFields.AssetId(a.LiftedWeapon);SnapshotFields.AssetId(a.ProjectileId);}
-                io.Bag(a.Bag);io.Food(a.FoodProgress);ArmorList(io,a.ArmorPieces);
+                // An optional display-only marker preserves the v2 field order.
+                // Never mutate the host's inventory or expose a marker to gameplay.
+                if(!io.Reading && (a.Count("buckler")>0 || a.Count("tower_shield")>0)){
+                    var inventory=new Dictionary<string,int>(a.Bag);
+                    string equipped=Game.ShieldId(a);
+                    int kind=equipped=="tower_shield"?2:equipped=="buckler"?1:0;
+                    inventory["_guard_status"]=kind*100000+(int)Math.Round((Game.ShieldCapacity(a)-Game.ShieldDurability(a))*100);
+                    io.Bag(inventory);
+                }else{
+                    io.Bag(a.Bag);
+                    int marker;
+                    if(io.Reading && a.Bag.TryGetValue("_guard_status",out marker)){
+                        a.Bag.Remove("_guard_status");
+                        a.ShieldChoice=marker/100000==2?"tower_shield":marker/100000==1?"buckler":"shield";
+                        if(WildGear.IsShield(a.ShieldChoice))
+                            a.ExtraWear[a.ShieldChoice]=new List<float>{Math.Max(0,marker%100000)*.01f};
+                    }
+                }
+                io.Food(a.FoodProgress);ArmorList(io,a.ArmorPieces);
                 rec.Equipped=io.Index(rec.Equipped,a.ArmorPieces.Count);
                 rec.PickupSource=io.Index(rec.PickupSource,f.TotalProps);
                 rec.FallenPack=io.Index(rec.FallenPack,f.TotalProps);rec.FallenArmor=io.Index(rec.FallenArmor,256);

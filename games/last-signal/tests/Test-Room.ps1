@@ -30,6 +30,18 @@ if($Mode -eq 'socket'){
     & $rockChecks
     if($LASTEXITCODE){throw 'Rock movement checks failed'}
 
+    $traversalChecks=Join-Path (Split-Path $game) 'TraversalChecks.exe'
+    & $compiler /nologo /optimize+ /platform:x64 /main:TraversalChecks /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/out:$traversalChecks" $nativeSources (Join-Path $PSScriptRoot 'TraversalChecks.cs')
+    if($LASTEXITCODE){throw 'Could not compile traversal checks'}
+    & $traversalChecks
+    if($LASTEXITCODE){throw 'Traversal and repeat building checks failed'}
+
+    $wildFortChecks=Join-Path (Split-Path $game) 'WildFortChecks.exe'
+    & $compiler /nologo /optimize+ /platform:x64 /main:WildFortChecks /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/out:$wildFortChecks" $nativeSources (Join-Path $PSScriptRoot 'WildFortChecks.cs')
+    if($LASTEXITCODE){throw 'Could not compile fort checks'}
+    & $wildFortChecks
+    if($LASTEXITCODE){throw 'Fort placement and support checks failed'}
+
     $nativeChecks=Join-Path (Split-Path $game) 'ManagedNativeChecks.exe'
     & $compiler /nologo /optimize+ /platform:x64 /main:ManagedNativeChecks /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/out:$nativeChecks" $nativeSources (Join-Path $PSScriptRoot 'ManagedNative.cs') (Join-Path $PSScriptRoot 'OnlinePipe.cs')
     if($LASTEXITCODE){throw 'Could not compile native Server Manager checks'}

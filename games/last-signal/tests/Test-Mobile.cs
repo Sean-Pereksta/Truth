@@ -200,7 +200,8 @@ class TestMobile {
         Check((string)bowDetails["category"]=="Weapons & Armor" && ((object[])bowDetails["needs"]).Length==3,
             "Mobile craft frame is missing grouped ingredients.");
         var blueprints=((object[])frame["build"]).Cast<object[]>().Where(row=>((string)row[0]).StartsWith("blueprint_",StringComparison.Ordinal));
-        Check(blueprints.Count()==4,"Mobile build frame is missing fort blueprints.");
+        Check(blueprints.Count()==FortBlueprint.All.Count&&blueprints.Any(row=>(string)row[0]=="blueprint_tower"),
+            "Mobile build frame is missing fort blueprints.");
         Check(Number(frame,"alive")>0&&Number(frame,"alive")<=24&&frame.ContainsKey("propChanges")&&frame.ContainsKey("tracks")&&((object[])frame["craft"]).Length>0,
             "Frame is missing arena contestants, prop changes, or recipes.");
         foreach(object[] actor in (object[])frame["actors"])

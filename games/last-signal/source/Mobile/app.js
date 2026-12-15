@@ -45,7 +45,10 @@ const weaponNames = {
   bow: "Field bow",
   hatchet: "Hatchet",
   sword: "Sword",
-  crossbow: "Crossbow"
+  crossbow: "Crossbow",
+  maul: "Ironwood Maul", staff: "Ranger's Staff", fangs: "Twin Fangs", warden: "Warden's Blade",
+  stonebreaker: "Stonebreaker", thornhook: "Thornhook", emberbrand: "Emberbrand", frostguard: "Frostguard",
+  whisperstring: "Whisperstring", stormcaller: "Stormcaller"
 };
 const materialInfo = {
   branch: ["Wood", "Chop a tree with a hatchet or check supply caches."],
@@ -57,15 +60,19 @@ const materialInfo = {
 };
 const recipeGroups = {
   craft: { essentials: ["Essentials", ["fire", "firekit", "bandage", "waterskin", "hatchet"]],
-    gear: ["Weapons & Armor", ["sling", "spear", "bow", "sword", "shield", "woven_vest", "scrap_cuirass"]],
+    gear: ["Weapons & Armor", [...Object.keys(weaponNames), "shield", "tower_shield", "buckler", "woven_vest", "scrap_cuirass"]],
     ammo: ["Ammo", ["arrows", "bolts"]] },
-  build: { cover: ["Cover", ["barricade", "wall", "gate"]], camp: ["Camp", ["lean_to", "fire", "rain_barrel"]],
-    levels: ["Levels", ["ramp", "floor"]], blueprints: ["Blueprints", []] }
+  build: { cover: ["Cover", ["barricade", "wall", "gate", "reinforced_wall", "reinforced_gate", "window_wall", "half_wall", "screen"]], camp: ["Camp", ["lean_to", "fire", "rain_barrel"]],
+    levels: ["Levels", ["ramp", "floor", "roof", "pillar", "bridge", "ladder", "foundation", "balcony", "platform"]], blueprints: ["Blueprints", []] }
 };
 const gearSymbols = {
+  maul: "⚒", staff: "∥", fangs: "⋀", warden: "†", stonebreaker: "⬗", thornhook: "⤴", emberbrand: "♨", frostguard: "✧",
+  whisperstring: "➶", stormcaller: "ϟ", tower_shield: "⬢", buckler: "◉",
+  roof: "⌂", pillar: "▍", bridge: "◠", reinforced_wall: "▦", reinforced_gate: "▣", window_wall: "▤",
+  ladder: "⊟", foundation: "▁", balcony: "┛", screen: "░", half_wall: "▬", platform: "▰",
   spear: "↑", knife: "†", sword: "†", bow: ")", crossbow: "⋈", sling: "⌁", hatchet: "⚒",
   arrows: "➶", bolts: "➳", shield: "⬟", woven_vest: "▧", scrap_cuirass: "▩",
-  bandage: "+", meal: "◒", meat: "◒", waterskin: "♦", fire: "♨", firekit: "♨",
+  bandage: "+", meal: "◒", berries: "❉", meat: "◒", waterskin: "♦", fire: "♨", firekit: "♨",
   barricade: "≋", wall: "▥", gate: "⊓", lean_to: "◩", ramp: "◢", rain_barrel: "⊙", floor: "▰", blueprint: "▤"
 };
 
@@ -99,7 +106,6 @@ let drawerKey = "";
 let readyOnly = false;
 let materialFilter = "";
 let closeFocus = null;
-let extra = false;
 let yaw = 0;
 let pitch = 0;
 let right = 0;
@@ -135,7 +141,103 @@ function clearSeat() {
   try { sessionStorage.removeItem(storageKey); } catch {}
 }
 
+// Shared vector marks keep the controls legible on small screens without a font download.
+const marks = {
+  pack: "M8 6V4q0-2 4-2t4 2v2M4 12q0-6 6-6h4q6 0 6 6v8q0 2-2 2H6q-2 0-2-2ZM8 22v-8h8v8M9 10h6",
+  menu: "M3 6h18M3 12h18M3 18h18",
+  food: "M3 18h18M5 18a7 7 0 0 1 14 0M12 11V8M10 8h4M7 21h10M7 8c-3-2 2-3 0-6M17 8c-3-2 2-3 0-6",
+  water: "M12 2Q5 11 5 15a7 7 0 1 0 14 0q0-4-7-13ZM9 15q0 3 3 3",
+  sprint: "M3 7h8l4 5h5M12 8l-3 5 6 2-1 6M9 14l-3 4H2M17 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
+  crouch: "M4 21h6l5-6-8-1 4-6 4 4h5M20 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM8 15l-3 3",
+  throw: "M2 18q5-20 19-8m-6 0h6V4M5 20h6",
+  cycle: "M4 10a8 8 0 0 1 14-3l2 2m0-5v5h-5M20 14a8 8 0 0 1-14 3l-2-2m0 5v-5h5",
+  use: "M3 7V3h4m10 0h4v4M3 17v4h4m10 0h4v-4M8 12l3 3 5-6",
+  shove: "M3 6v12M7 6l6 6-6 6m7-12 6 6-6 6",
+  guard: "M12 2l8 3v6q0 7-8 11-8-4-8-11V5ZM12 6v11",
+  jump: "M3 20h18M12 16V3m-6 6 6-6 6 6",
+  build: "M4 3h10l7 6-4 4-6-6H4ZM9 8v13h4V10",
+  exit: "M5 5l14 14M19 5 5 19",
+  dodge: "M14 4l-8 8 8 8M6 12h12m2-6-2 2m2 10-2-2",
+  attack: "M4 20l5-5M4 13l7 7M7 15 17 4l4-1-1 5L10 18",
+  wall: "M3 4h18v16H3ZM3 9h18M3 15h18M9 4v5m6 0v6m-6 0v5",
+  ramp: "M2 19 21 5v14ZM8 18l9-7v7",
+  floor: "m2 10 10-6 10 6-10 6ZM2 14l10 6 10-6M7 7l10 6",
+  gate: "M4 21V4h16v17m-4 0V8H8v13M8 9l8 10",
+  barricade: "M3 8h18v4H3ZM5 5l3 14m11-14-3 14M6 16h12",
+  roof: "M2 13 12 4l10 9M3 18l9-8 9 8",
+  ladder: "M6 2v20M18 2v20M6 5h12M6 12h12M6 19h12",
+  more: "M5 5h5v5H5ZM14 5h5v5h-5ZM5 14h5v5H5ZM14 14h5v5h-5Z"
+};
+
+function icon(button, id) {
+  if (button.firstElementChild?.dataset.icon === id) return;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  svg.dataset.icon = id;
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", marks[id]);
+  svg.append(path);
+  const caption = document.createElement("span");
+  caption.textContent = button.textContent;
+  button.replaceChildren(svg, caption);
+}
+for (const button of document.querySelectorAll("button[data-icon]")) icon(button, button.dataset.icon);
+
+const quickLabels = { wall: "Wall", ramp: "Ramp", floor: "Floor", roof: "Roof", gate: "Gate", barricade: "Low", ladder: "Ladder" };
+let buildOrder = Object.keys(quickLabels);
+let lookMultiplier = 1;
+const settingsKey = "last-signal:controls:2";
+const settings = ["quality", "control-size", "sensitivity", "opacity", "mirror", "compact"].map($);
+function applySettings(save) {
+  lookMultiplier = Number($("sensitivity").value) / 100;
+  arena.style.setProperty("--size", $("control-size").value + "px");
+  controls.style.opacity = Number($("opacity").value) / 100;
+  arena.dataset.mirror = String($("mirror").checked);
+  arena.dataset.compact = String($("compact").checked);
+  if (save) {
+    const options = Object.fromEntries(settings.map(field => [field.id, field.type === "checkbox" ? field.checked : field.value]));
+    try { localStorage.setItem(settingsKey, JSON.stringify({ ...options, buildOrder })); } catch {}
+  }
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(settingsKey) || "{}");
+  for (const field of settings) {
+    if (field.type === "checkbox") field.checked = saved[field.id] === true;
+    else if (typeof saved[field.id] === "string") {
+      if (field.id !== "quality" || Array.from(field.options).some(item => item.value === saved.quality))
+        field.value = saved[field.id];
+    }
+  }
+  const order = saved.buildOrder;
+  if (Array.isArray(order) && order.length === buildOrder.length && buildOrder.every(id => order.includes(id))) buildOrder = order;
+} catch {}
+applySettings(false);
+for (const field of settings) field.addEventListener("input", () => {
+  applySettings(true);
+  if (field === $("quality")) renderer?.setQuality(field.value);
+});
+
+function orderSettings() {
+  const buttons = buildOrder.map((id, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = (index + 1) + " · " + quickLabels[id];
+    button.addEventListener("click", () => {
+      buildOrder = [id, ...buildOrder.filter(item => item !== id)];
+      applySettings(true);
+      stripKey = "";
+      orderSettings();
+      $("build-order").firstElementChild.focus();
+    });
+    return button;
+  });
+  $("build-order").replaceChildren(...buttons);
+}
+orderSettings();
+
 function setText(element, value) {
+  if (element.dataset.icon) element = element.lastElementChild;
   const text = value == null ? "" : String(value);
   if (element.textContent !== text) element.textContent = text;
 }
@@ -419,7 +521,8 @@ function resetRound() {
   worldRound = -1;
   frame = null;
   closeDrawer(false);
-  setExtra(false);
+  hammerAt = -Infinity;
+  lastBuild = "wall";
   renderer?.clearLook();
 }
 
@@ -458,9 +561,163 @@ function shieldCondition(player) {
   return { max: Math.ceil(max), current: Math.max(0, Math.min(Math.ceil(max), Math.ceil(Number(player.shieldHealth) || 0))) };
 }
 
+function renderNeeds(player) {
+  const hungry = player.hunger < 35;
+  const thirsty = player.hydration < 35;
+  setText($("food-level"), Math.ceil(player.hunger));
+  setText($("water-level"), Math.ceil(player.hydration));
+  $("hunger").parentNode.dataset.low = String(hungry);
+  $("hydration").parentNode.dataset.low = String(thirsty);
+  $("needs").hidden = !player.alive || frame.winner || (!hungry && !thirsty);
+  if ($("needs").hidden) return;
+  const have = item => frame.pack.some(([id, , count]) => id === item && count > 0);
+  const meal = have("meal");
+  $("eat").hidden = !hungry || !(meal || have("berries"));
+  $("eat").dataset.food = meal ? "meal" : "berries";
+  $("eat").setAttribute("aria-label", meal ? "Eat a cooked meal" : "Eat berries");
+  $("drink").hidden = !thirsty || !have("waterskin") || !(player.water > 0.5);
+  const urgent = Math.min(player.hunger, player.hydration) < 15;
+  $("needs").dataset.urgent = String(urgent);
+  const low = hungry && thirsty ? "Food & water" : hungry ? "Food" : "Water";
+  const cue = frame.hud.supply;
+  setText($("need-text"), cue || low + (urgent ? " critical" : " low"));
+}
+for (const id of ["eat", "drink"]) {
+  $(id).addEventListener("click", () => {
+    if (canPlay() && !$(id).hidden && !$("needs").hidden) queue("pack:" + (id === "eat" ? $("eat").dataset.food : "waterskin"));
+  });
+}
+
+let lastBuild = "wall";
+let hammerAt = -Infinity;
+let stripKey = "";
+let chain = null;
+let nextJump = 0;
+const weaponButton = $("weapon");
+const palette = $("build-strip");
+const equipment = $("equipment");
+
+function closeEquipment() {
+  equipment.hidden = true;
+  weaponButton.setAttribute("aria-expanded", "false");
+}
+function showEquipment() {
+  if (!canPlay() || frame.hud.buildId) return;
+  const available = ["fists", ...frame.pack.filter(([id]) => id !== "fists" && Object.hasOwn(weaponNames, id)).map(row => row[0])];
+  equipment.replaceChildren(...available.map(id => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = weaponNames[id];
+    button.setAttribute("aria-pressed", String(id === frame.player.weapon));
+    button.addEventListener("click", () => {
+      if (canPlay()) queue(id === "fists" ? "equip:fists" : "pack:" + id);
+      closeEquipment();
+    });
+    return button;
+  }));
+  equipment.hidden = false;
+  equipment.scrollLeft = 0;
+  weaponButton.setAttribute("aria-expanded", "true");
+}
+
+function renderBuildStrip(id) {
+  palette.hidden = !id;
+  if (!id) {
+    chain = null;
+    return;
+  }
+  if (chain && chain.id !== id) chain = null;
+  closeEquipment();
+  lastBuild = id;
+  const entries = buildOrder.map(key => frame.build.find(row => row[0] === key)).filter(Boolean);
+  const key = id + ":" + entries.map(([key, , , ready, details]) => key + ready + details?.copies).join("/");
+  if (key === stripKey) return;
+  stripKey = key;
+  const offset = palette.scrollLeft;
+  const buttons = entries.map(([key, name, cost, ready, details]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = quickLabels[key];
+    icon(button, key);
+    button.setAttribute("aria-pressed", String(key === id));
+    button.title = name + " · " + cost;
+    const count = document.createElement("b");
+    count.textContent = details?.copies ?? (ready ? "✓" : "0");
+    button.setAttribute("aria-label", button.title + " · " + count.textContent + " available");
+    button.dataset.ready = String(ready);
+    button.append(count);
+    button.addEventListener("click", () => {
+      if (!canPlay()) return;
+      if (ready) queue("build:" + key);
+      else openDrawer("gear", $("quick-build"), "build");
+    });
+    return button;
+  });
+  const more = document.createElement("button");
+  more.type = "button";
+  more.textContent = "All";
+  more.setAttribute("aria-label", "All structures and blueprints");
+  icon(more, "more");
+  more.addEventListener("click", () => openDrawer("gear", $("quick-build"), "build"));
+  palette.replaceChildren(...buttons, more);
+  palette.scrollLeft = offset;
+}
+
+$("quick-build").addEventListener("click", () => {
+  if (!canPlay()) return;
+  closeEquipment();
+  const now = performance.now();
+  const double = now - hammerAt < 310;
+  hammerAt = double ? -Infinity : now;
+  if (frame.hud.buildId && !double) {
+    queue("cancel");
+    return;
+  }
+  const row = frame.build.find(([id, , , ready, details]) => id === (double ? "wall" : lastBuild) && (ready || details?.blueprint)) ||
+    (!double && frame.build.find(([id, , , ready]) => ready && buildOrder.includes(id)));
+  if (row) queue("build:" + row[0]);
+  else openDrawer("gear", $("quick-build"), "build");
+});
+
+let switchPointer = null;
+let switchTimer = null;
+function stopSwitch() {
+  clearTimeout(switchTimer);
+  const pointer = switchPointer;
+  switchPointer = null;
+  if (pointer !== null && weaponButton.hasPointerCapture(pointer)) weaponButton.releasePointerCapture(pointer);
+}
+function switchWeapon() {
+  if (!canPlay()) return;
+  if (!equipment.hidden) closeEquipment();
+  else queue(frame.hud.buildId ? "cancel" : "weapon:1");
+}
+weaponButton.addEventListener("pointerdown", event => {
+  if (!canPlay() || switchPointer !== null || event.button !== 0) return;
+  switchPointer = event.pointerId;
+  weaponButton.setPointerCapture(switchPointer);
+  if (!frame.hud.buildId) switchTimer = setTimeout(() => {
+    stopSwitch();
+    showEquipment();
+  }, 325);
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  weaponButton.addEventListener(type, event => {
+    if (switchPointer !== event.pointerId) return;
+    stopSwitch();
+    if (type === "pointerup") switchWeapon();
+  });
+}
+weaponButton.addEventListener("click", event => { if (!event.detail && !event.pointerType) switchWeapon(); });
+holdStops.add(() => { stopSwitch(); closeEquipment(); chain = null; nextJump = 0; });
+arena.addEventListener("pointerdown", event => {
+  if (!equipment.hidden && !equipment.contains(event.target) && !weaponButton.contains(event.target)) closeEquipment();
+}, true);
+
 function renderHud() {
   const { player, hud, storm } = frame;
   for (const stat of ["health", "stamina", "hunger", "hydration"]) $(stat).value = player[stat];
+  renderNeeds(player);
   setText($("zone"), hud.zone);
   setText($("alive"), frame.alive + " alive");
   arena.dataset.hurt = String(player.hurt > 0.12);
@@ -471,7 +728,7 @@ function renderHud() {
   $("storm").dataset.danger = String(outside);
   setText($("event"), hud.event);
   setText($("feed"), hud.feed);
-  setText($("notice"), hud.notice);
+  setText($("notice"), hud.buildId && hud.notice?.startsWith("Placed ") ? "" : hud.notice);
   const touchHint = (hud.hint || "")
     .replace(/\s*\[[^\]]+\]\s*(?:Next action|Place|Rotate|Cancel)\b/g, "")
     .replace(/\[[^\]]+\]\s*/g, "").trim();
@@ -480,19 +737,19 @@ function renderHud() {
   const repairHint = repairInfo && (repairInfo.enabled ? (showKeyHints ? "[Y] Repair" : "Repair") +
     (repairInfo.target ? " " + repairInfo.target : "") : repairInfo.reason);
   const fort = frame.fortGuide;
-  setText($("hint"), hud.buildProblem || fort?.error || (showKeyHints ? hud.hint : touchHint) || repairHint || "");
-  const copies = fort?.copies ?? frame.build.find(([id]) => id === hud.buildId)?.[4]?.copies;
+  const previewError = hud.buildProblem || fort?.error;
+  const recipe = frame.build.find(([id]) => id === hud.buildId);
+  const copies = fort?.copies ?? recipe?.[4]?.copies;
   const template = hud.buildId?.startsWith("blueprint_");
-  const fortNotes = fort ? [
-    template ? fort.placed + "/" + fort.total + " placed" : Number.isFinite(copies) ? copies + " affordable" : "",
-    fort.support ? "Support highlighted" : "",
-    fort.ramp ? "Arrow shows uphill" : ""
-  ].filter(Boolean) : [];
-  $("fort-guide").hidden = !fortNotes.length;
-  setText($("fort-guide"), fortNotes.join(" · "));
+  const hint = showKeyHints ? hud.hint : hud.buildId ? "" : touchHint;
+  setText($("hint"), previewError || hint || (!hud.buildId && repairHint) || "");
+  const fortNotes = template ? [fort?.title, fort?.placed + "/" + fort?.total] :
+    [recipe?.[1], Number.isFinite(copies) ? "×" + copies : "", !showKeyHints && recipe?.[2]];
+  $("fort-guide").hidden = !hud.buildId || Boolean(previewError);
+  setText($("fort-guide"), fortNotes.filter(Boolean).join(" · "));
   const crossbow = player.weapon === "crossbow";
   const reload = crossbow ? player.reload || 0 : 0;
-  const currentProgress = Math.max(hud.progress || 0, hud.charge || 0, reload);
+  const currentProgress = Math.max(hud.progress || 0, hud.charge || 0, player.charge || 0, reload);
   $("progress").hidden = currentProgress <= 0;
   $("progress").value = currentProgress;
 
@@ -503,12 +760,18 @@ function renderHud() {
   $("aim").hidden = !playing || countdown || Boolean(drawer);
   $("countdown").hidden = !playing || !countdown;
   setText($("countdown-seconds"), Math.ceil(frame.countdown));
-  $("place-tools").hidden = !building;
+  if (arena.dataset.building !== String(building)) {
+    arena.dataset.building = String(building);
+    $("quick-build").setAttribute("aria-pressed", String(building));
+    icon($("quick-build"), building ? "exit" : "build");
+    setText($("quick-build"), building ? "Exit" : "Build");
+    icon(attack, building ? "build" : "attack");
+  }
+  renderBuildStrip(hud.buildId);
+  $("rotate-build").hidden = !building;
   $("rotate-build").disabled = Boolean(fort?.anchored);
-  if (building && extra) setExtra(false);
-  $("more").hidden = building;
-  $("jump").hidden = building;
-  $("throw").hidden = player.weapon !== "spear";
+  $("shove").hidden = building;
+  $("throw").hidden = building || player.weapon !== "spear";
   const focusCount = hud.focusOptions?.length;
   $("cycle").hidden = building || !(focusCount > 1);
   const use = $("use");
@@ -516,24 +779,27 @@ function renderHud() {
   use.hidden = building || (!repair && focusCount === 0);
   use.disabled = countdown || Boolean(repairInfo?.active);
   use.dataset.command = repair ? "repair" : "+Use";
-  setText(use, repairInfo?.active ? "Repairing" : repair ? "Repair" : "Use");
-  const ammoId = crossbow ? "bolts" : player.weapon === "bow" ? "arrows" : player.weapon === "sling" ? "stone" : "";
+  const useLabel = ({ water: "Drink", drink: "Drink", barrel: "Drink", pick: "Take", fill: "Fill", cook: "Cook" })[hud.useAction];
+  setText(use, repairInfo?.active ? "Fixing" : repair ? "Repair" : useLabel || "Use");
+  const ammoId = ({ crossbow: "bolts", bow: "arrows", whisperstring: "arrows", sling: "stone", stormcaller: "stone" })[player.weapon];
   const ammo = ammoId ? frame.pack.find(([id]) => id === ammoId)?.[2] || 0 : null;
   const crossbowEmpty = crossbow && !player.crossbowLoaded;
   setText(attack, building ? "Place" : crossbowEmpty ? (ammo ? "Loading" : "No bolts") : crossbow ? "Fire" : "Attack");
-  attack.disabled = countdown || (building ? !frame.ghostFits : crossbowEmpty);
-  const ranged = crossbow || player.weapon === "bow" || player.weapon === "sling";
+  // Keep capture on an invalid footprint so dragging back to a valid one resumes the chain.
+  attack.disabled = countdown || (!building && crossbowEmpty && !attack.dataset.held);
+  attack.dataset.blocked = String(building && !frame.ghostFits);
+  const ranged = Boolean(ammoId);
   const shield = shieldCondition(player);
-  guard.hidden = building || !(player.shield || ranged || extra);
+  guard.hidden = building;
   const guardLabel = player.shield ? "Shield" : ranged ? "Aim" : "Guard";
-  setText(guard, player.shield && shield ? "Shield " + shield.current : guardLabel);
+  setText(guard, player.shield && shield ? shield.current : guardLabel);
   guard.setAttribute("aria-label", player.shield && shield ? "Hold to raise shield. Durability " + shield.current + " of " + shield.max : guardLabel);
   guard.dataset.worn = String(Boolean(player.shield && shield && shield.current <= shield.max / 3));
   guard.setAttribute("aria-pressed", String(player.guard || player.aim || false));
   const weapon = weaponNames[player.weapon] || player.weapon;
   const weaponText = ammo === null ? weapon : weapon + " · " + ammo;
-  setText($("weapon"), weaponText + " ↻");
-  $("weapon").setAttribute("aria-label", "Switch weapon. Equipped: " + weaponText);
+  setText(weaponButton, (building ? "↩ " : "↻ ") + weaponText);
+  weaponButton.setAttribute("aria-label", building ? "Return to " + weapon : "Switch weapon. Equipped: " + weaponText);
   $("outcome").hidden = playing;
   setText($("outcome-title"), frame.winner && player.alive ? "Last survivor" :
     !player.alive ? "Eliminated" : "");
@@ -548,6 +814,7 @@ function canPlay() {
 }
 
 function queue(action) {
+  if (action === "cancel" || action.startsWith("build:")) chain = null;
   if (phase === "playing" && frame && frame.player.alive && !frame.winner && actions.length < 24) {
     actions.push(action);
   }
@@ -556,6 +823,7 @@ function queue(action) {
 function sendInput() {
   if (phase !== "playing" || !frame || !frame.player.alive || frame.winner) return;
   if (!solo && (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 2048)) return;
+  repeatHeld(performance.now());
   const keyRight = Number(desktopKeys.has("KeyD")) - Number(desktopKeys.has("KeyA"));
   const keyForward = Number(desktopKeys.has("KeyW")) - Number(desktopKeys.has("KeyS"));
   const keyScale = Math.max(1, Math.hypot(keyRight, keyForward));
@@ -648,7 +916,7 @@ function releaseStick(event) {
 for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) stick.addEventListener(type, releaseStick);
 
 function updateLook(dx, dy) {
-  const sensitivity = frame.player.aim ? 0.0047 : 0.0069;
+  const sensitivity = (frame.player.aim ? 0.0047 : 0.0069) * lookMultiplier;
   const nextYaw = yaw + dx * sensitivity;
   yaw = Math.atan2(Math.sin(nextYaw), Math.cos(nextYaw));
   pitch = Math.max(-1.46, Math.min(1.46, pitch - dy * sensitivity));
@@ -710,42 +978,72 @@ look.addEventListener("wheel", (event) => {
   queue(event.deltaY > 0 ? "weapon:1" : "weapon:-1");
 }, { passive: false });
 
+// Run through the input pump, so tab suspension or network backpressure never queues a burst.
+function repeatHeld(now) {
+  if (!canPlay()) return;
+  if (nextJump && now >= nextJump) {
+    queue("+Jump");
+    nextJump = now + 320;
+  }
+  if (!chain || now < chain.at || chain.id !== frame.hud.buildId || !frame.ghostFits || actions.includes("repeat")) return;
+  const target = frame.fortGhosts?.find(row => row[16] === "ready") || frame.ghost;
+  if (!target) return;
+  const key = [target[0], ...target.slice(1, 4).map(value => Math.round(value * 20)), frame.fortGuide?.placed].join("/");
+  if (chain.last === key) return;
+  queue("repeat");
+  chain.last = key;
+  chain.at = now + 330;
+}
+
 function bindHold(button, command) {
   let pointer = null;
-  let held = "";
+  let action = "";
+  let x, y;
   const clear = () => {
     const released = pointer;
     pointer = null;
-    held = "";
+    if (action === "repeat") chain = null;
+    if (action === "+Jump") nextJump = 0;
+    action = "";
     button.removeAttribute("data-held");
     if (released !== null && button.hasPointerCapture(released)) button.releasePointerCapture(released);
   };
   holdStops.add(clear);
-  button.addEventListener("pointerdown", (event) => {
+  button.addEventListener("pointerdown", event => {
     if (!canPlay() || button.disabled || pointer !== null || event.button !== 0) return;
-    const action = command();
+    action = command();
     if (!action) return;
     pointer = event.pointerId;
+    x = event.clientX;
+    y = event.clientY;
     button.setPointerCapture(pointer);
-    if (action.startsWith("+")) {
-      held = action.slice(1);
-      button.dataset.held = "true";
+    button.dataset.held = "true";
+    if (action === "repeat") {
+      chain = { id: frame.hud.buildId, at: 0 };
+      sendInput();
+    } else {
+      if (action === "+Jump") nextJump = performance.now() + 320;
+      queue(action);
     }
-    queue(action);
+  });
+  button.addEventListener("pointermove", event => {
+    if (pointer !== event.pointerId || !canPlay()) return;
+    updateLook(event.clientX - x, event.clientY - y);
+    x = event.clientX;
+    y = event.clientY;
   });
   function release(event) {
     if (event.pointerId !== pointer) return;
-    if (held) queue(event.type === "pointerup" ? "-" + held : "unfocus");
+    if (action.startsWith("+") && action !== "+Jump") queue(event.type === "pointerup" ? "-" + action.slice(1) : "unfocus");
     clear();
   }
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(type, release);
-  button.addEventListener("click", (event) => {
-    if (event.detail === 0 && !event.pointerType && canPlay()) {
-      const action = command();
-      if (!action) return;
-      queue(action);
-      if (action.startsWith("+")) queue("-" + action.slice(1));
-    }
+  button.addEventListener("click", event => {
+    if (event.detail || event.pointerType || !canPlay()) return;
+    const tap = command();
+    if (!tap || (tap === "repeat" && !frame.ghostFits)) return;
+    queue(tap);
+    if (tap.startsWith("+") && tap !== "+Jump") queue("-" + tap.slice(1));
   });
 }
 function attackCommand(repeat = false) {
@@ -753,7 +1051,8 @@ function attackCommand(repeat = false) {
   if (frame.hud.buildId) return repeat ? "repeat" : "place";
   return frame.player.weapon === "crossbow" && !frame.player.crossbowLoaded ? "" : "+Attack";
 }
-bindHold(attack, attackCommand);
+bindHold(attack, () => attackCommand(true));
+bindHold($("jump"), () => "+Jump");
 for (const button of document.querySelectorAll("[data-hold]")) bindHold(button, () => "+" + button.dataset.hold);
 
 controls.addEventListener("click", (event) => {
@@ -775,22 +1074,9 @@ $("crouch").addEventListener("click", () => {
   $("sprint").setAttribute("aria-pressed", String(sprint));
   $("crouch").setAttribute("aria-pressed", String(crouch));
 });
-function setExtra(open) {
-  extra = open;
-  $("extra-actions").hidden = !open;
-  $("more").setAttribute("aria-expanded", String(open));
-}
-
-$("more").addEventListener("click", () => {
-  if (!canPlay()) return;
-  setExtra(!extra);
-  renderHud();
-});
-
 function openDrawer(section, trigger, gearTab = "pack") {
   if (drawer) return;
   neutralize(true);
-  setExtra(false);
   drawer = section;
   if (section === "gear") {
     tab = gearTab;
@@ -863,12 +1149,19 @@ function addRecipeNote(parent, text) {
   return detail;
 }
 
-function packRow([id, name, count], player, usable) {
+function packRow([id, name, count, rarity, trait], player, usable) {
   const selected = id === player.weapon;
   const water = id === "waterskin" ? Math.floor(player.water || 0) + " water" : "";
-  const shield = id === "shield" ? shieldCondition(player) : null;
-  const detail = id === "shield" && !player.shield ? "Equip a sword or spear" : "";
-  const { row, copy, actions } = gearRow(id, name + (count > 1 ? " ×" + count : ""), water || detail || (selected ? "Equipped" : ""));
+  const shieldItem = ["shield", "tower_shield", "buckler"].includes(id);
+  const activeShield = shieldItem && (player.shieldId || "shield") === id;
+  const shield = activeShield ? shieldCondition(player) : null;
+  const detail = activeShield && !player.shield ? "Equip a compatible weapon" : "";
+  const { row, copy, actions } = gearRow(id, name + (count > 1 ? " x" + count : ""),
+    water || detail || (selected || activeShield ? "Equipped" : ""));
+  if (rarity) {
+    row.dataset.rarity = rarity.toLowerCase();
+    addRecipeNote(copy, [rarity, trait].filter(Boolean).join(" · ")).className = "rarity";
+  }
   if (shield) {
     const meter = document.createElement("progress");
     meter.className = "gear-shield-meter";
@@ -879,8 +1172,9 @@ function packRow([id, name, count], player, usable) {
   }
   let action = "";
   if (id in weaponNames && id !== "fists" && !selected) action = "Equip";
+  if (shieldItem && (solo || "shieldId" in player) && !activeShield) action = "Equip";
   if (id === "bandage") action = "Apply";
-  if (id === "meal") action = "Eat";
+  if (id === "meal" || id === "berries") action = "Eat";
   if (id === "firekit") action = "Place";
   if (id === "waterskin" && player.water > 0.5) action = "Drink";
   if (id === "woven_vest" || id === "scrap_cuirass") action = id === player.armor ? "Remove" : "Wear";
@@ -905,7 +1199,8 @@ function recipeInfo(entry, section) {
   const [id, name, cost, affordable, details = {}] = entry;
   const groups = recipeGroups[section];
   const category = id.startsWith("blueprint_") ? "blueprints" :
-    Object.entries(groups).find(([, [title, ids]]) => title === details.category || ids.includes(id))?.[0] ||
+    Object.entries(groups).find(([, [, ids]]) => ids.includes(id))?.[0] ||
+    Object.entries(groups).find(([, [title]]) => title === details.category)?.[0] ||
     (Object.hasOwn(groups, details.category) ? details.category : Object.keys(groups)[0]);
   return { ...details, id, name, cost, affordable, category, needs: details.needs || [] };
 }
@@ -1054,7 +1349,7 @@ function recipeContents(usable) {
 function renderDrawer() {
   if (drawer !== "gear" || !frame) return;
   const guide = tab === "pack" ? [frame.player.weapon, frame.player.armor, frame.player.shield,
-    Math.floor(frame.player.water || 0), shieldCondition(frame.player)] : [];
+    frame.player.shieldId, Math.floor(frame.player.water || 0), shieldCondition(frame.player)] : [];
   const usable = frame.countdown <= 0;
   const entries = tab === "pack" && materialFilter ? [frame.pack, frame.craft, frame.build] : frame[tab];
   const refresh = JSON.stringify([tab, usable, guide, entries, readyOnly, materialFilter]);
@@ -1099,6 +1394,7 @@ join.addEventListener("submit", (event) => {
   if ((!validKey && !soloMode) || phase !== "join") return;
   try {
     renderer ||= new ArenaRenderer($("view"), soloMode);
+    renderer.setQuality($("quality").value);
   } catch (error) {
     console.error(error);
     setStatus("This browser couldn’t start the 3D arena. Try an updated browser.", true);
@@ -1171,7 +1467,7 @@ document.addEventListener("keyup", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && drawer) closeDrawer();
   if (event.key !== "Tab" || !drawer) return;
-  const focusable = [...$("drawer").querySelectorAll("button:not(:disabled), input:not(:disabled)")]
+  const focusable = [...$("drawer").querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), summary")]
     .filter(control => control.getClientRects().length);
   const next = event.shiftKey ? focusable.at(-1) : focusable[0];
   const end = event.shiftKey ? focusable[0] : focusable.at(-1);

@@ -91,7 +91,7 @@ namespace LastSignal {
             int oldSeed=ForcedSeed,oldBots=Settings.Bots,oldArena=Settings.ArenaId,oldLevel=Settings.Difficulty,oldHunger=Settings.Hunger;
             bool oldEvents=Settings.Events;
             try {
-                ForcedSeed=seed;Settings.Bots=23;Settings.ArenaId=Math.Max(0,Math.Min(2,arena));
+                ForcedSeed=seed;Settings.Bots=23;Settings.ArenaId=Math.Max(0,Math.Min(Arena.MapCount-1,arena));
                 Settings.Difficulty=Math.Max(0,Math.Min(3,difficulty));Settings.Hunger=Math.Max(0,Math.Min(2,hunger));Settings.Events=events;
                 StartRound(true,seats,names);
             } finally {

@@ -205,7 +205,7 @@ namespace LastSignal
                 if(!preview.Next){preview.Fits=Arena.FutureFortPieceFits(g,preview.Piece,a);continue;}
 
                 Prop piece=preview.Piece;
-                Recipe recipe=Find(Builds,piece.Model);
+                Recipe recipe=Find(Builds,Arena.FortRecipeId(piece));
                 preview.Support=Arena.PreviewSupport(g,piece);
                 if(!CanMake(a,recipe))g.BuildProblem=Missing(a,recipe);
                 else if(Game.Distance(a.X,a.Z,piece.X,piece.Z)>3.1f)g.BuildProblem="Move within reach of the highlighted piece";

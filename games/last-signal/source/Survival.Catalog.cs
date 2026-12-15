@@ -20,9 +20,10 @@ namespace LastSignal {
             case "fire": return build?"Camp":"Essentials";
             case "hatchet": case "bandage": case "waterskin": return "Essentials";
             case "arrows": case "bolts": return "Ammo";
+            case "reinforced_wall": case "reinforced_gate": case "half_wall": case "screen": case "window_wall":
             case "wall": case "barricade": case "gate": return "Cover";
             case "lean_to": case "rain_barrel": return "Camp";
-            case "floor": case "ramp": return "Levels";
+            case "platform": case "bridge": case "balcony": case "floor": case "ramp": return "Levels";
             default: return "Weapons & Armor";
             }
         }

@@ -22,6 +22,8 @@
             <option value="0">Crownwood Basin</option>
             <option value="1">Redstone Gorge</option>
             <option value="2">Frostveil Pass</option>
+            <option value="3">Blackwater Marsh</option>
+            <option value="4">The Shattered Coast</option>
           </select>
           <label for="solo-difficulty">Opponent skill</label>
           <select id="solo-difficulty" name="difficulty">
@@ -62,8 +64,8 @@
       <div class="vitals" aria-label="Survival stats">
         <label for="health">HP <progress id="health" class="health" max="100" value="100" aria-label="Health"></progress></label>
         <label for="stamina">STA <progress id="stamina" class="stamina" max="100" value="100" aria-label="Stamina"></progress></label>
-        <label for="hunger">FOOD <progress id="hunger" class="food" max="100" value="100" aria-label="Food"></progress></label>
-        <label for="hydration">H₂O <progress id="hydration" class="water" max="100" value="100" aria-label="Hydration"></progress></label>
+        <label for="hunger">Food <b id="food-level"></b><progress id="hunger" class="food" max="100" value="100" aria-label="Food"></progress></label>
+        <label for="hydration">Water <b id="water-level"></b><progress id="hydration" class="water" max="100" value="100" aria-label="Hydration"></progress></label>
       </div>
       <div class="heading">
         <strong id="compass">N</strong>
@@ -71,12 +73,22 @@
       </div>
       <div class="hud-actions">
         <strong id="alive">24 alive</strong>
-        <button id="menu" type="button" aria-label="Menu">⋯</button>
+        <button id="pack" type="button" aria-haspopup="dialog" data-icon="pack">Pack</button>
+        <button id="menu" type="button" aria-label="Menu" data-icon="menu"></button>
       </div>
     </header>
+    <div id="needs" class="needs" hidden>
+      <span id="need-text" role="status"></span>
+      <button id="eat" type="button" data-icon="food" hidden>Eat</button>
+      <button id="drink" type="button" data-icon="water" hidden>Drink</button>
+    </div>
     <div class="match-notes">
       <strong id="storm"></strong>
       <span id="event"></span>
+      <div class="messages">
+        <span id="notice" role="status"></span>
+        <span id="feed"></span>
+      </div>
     </div>
     <div id="impact" class="impact" aria-hidden="true" hidden></div>
     <div id="aim" class="aim">
@@ -89,10 +101,6 @@
       <span>Opening horn</span>
       <strong id="countdown-seconds"></strong>
     </div>
-    <div class="messages">
-      <span id="notice" role="status"></span>
-      <span id="feed"></span>
-    </div>
     <div id="controls" class="controls">
       <p class="desktop-controls">Click arena to aim · WASD move · E use · I pack · C craft · B build</p>
       <div class="move-controls">
@@ -100,32 +108,24 @@
           <div id="stick-thumb" class="stick-thumb"></div>
         </div>
         <div class="move-tools">
-          <button id="sprint" type="button" aria-pressed="false">Run</button>
-          <button id="crouch" type="button" aria-pressed="false">Crouch</button>
+          <button id="sprint" data-icon="sprint" type="button" aria-pressed="false">Run</button>
+          <button id="crouch" data-icon="crouch" type="button" aria-pressed="false">Crouch</button>
         </div>
       </div>
+      <button id="weapon" type="button" aria-expanded="false" aria-controls="equipment" aria-label="Switch weapon">Unarmed</button>
+      <div id="equipment" class="quick-strip" role="group" aria-label="Select equipment" hidden></div>
+      <div id="build-strip" class="quick-strip" role="group" aria-label="Select structure" hidden></div>
       <div class="play-actions">
-        <div id="extra-actions" class="action-row" hidden>
-          <button id="throw" type="button" data-hold="Throw" hidden>Throw</button>
-          <button type="button" data-command="+Dodge">Dodge</button>
-          <button type="button" data-command="+Shove">Shove</button>
-        </div>
-        <div class="action-row">
-          <button id="weapon" type="button" data-command="weapon:1" aria-label="Switch weapon">Unarmed ↻</button>
-          <button id="pack" type="button" aria-haspopup="dialog">Pack</button>
-          <button id="more" type="button" aria-controls="extra-actions" aria-expanded="false">More</button>
-        </div>
-        <div class="action-row">
-          <button id="cycle" type="button" data-command="cycle:1" aria-label="Cycle interaction" hidden>Cycle</button>
-          <button id="guard" type="button" data-hold="Guard" hidden>Guard</button>
-          <button id="use" type="button" data-command="+Use" hidden>Use</button>
-          <button id="jump" type="button" data-command="+Jump">Jump</button>
-          <div id="place-tools" hidden>
-            <button id="rotate-build" type="button" data-command="rotate:1">Rotate</button>
-            <button type="button" data-command="cancel">Cancel</button>
-          </div>
-          <button id="attack" type="button" class="attack primary">Attack</button>
-        </div>
+        <button id="throw" type="button" data-icon="throw" data-hold="Throw" hidden>Throw</button>
+        <button id="cycle" type="button" data-icon="cycle" data-command="cycle:1" hidden>Next</button>
+        <button id="use" type="button" data-icon="use" data-command="+Use" hidden>Use</button>
+        <button id="shove" type="button" data-icon="shove" data-command="+Shove">Shove</button>
+        <button id="guard" type="button" data-icon="guard" data-hold="Guard">Guard</button>
+        <button id="rotate-build" type="button" data-icon="cycle" hidden data-command="rotate:1">Rotate</button>
+        <button id="jump" type="button" data-icon="jump">Jump</button>
+        <button id="quick-build" type="button" data-icon="build" aria-pressed="false">Build</button>
+        <button id="dodge" type="button" data-icon="dodge" data-command="+Dodge">Dodge</button>
+        <button id="attack" type="button" data-icon="attack" class="attack primary">Attack</button>
       </div>
     </div>
     <div id="outcome" class="outcome" hidden>
@@ -149,6 +149,29 @@
         </div>
         <div id="gear-list" class="gear-list"></div>
         <div id="menu-actions" class="menu-actions" hidden>
+          <label>Graphics
+            <select id="quality">
+              <option value="performance">Performance</option>
+              <option value="balanced" selected>Balanced</option>
+              <option value="high">High</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </label>
+          <label>Look sensitivity <input id="sensitivity" type="range" min="50" max="200" step="5" value="100"></label>
+          <label>Button size <input id="control-size" type="range" min="44" max="64" value="50"></label>
+          <label>Control opacity <input id="opacity" type="range" min="45" max="100" value="95"></label>
+          <label>Left-handed layout <input id="mirror" type="checkbox"></label>
+          <label>Icon-only controls <input id="compact" type="checkbox"></label>
+          <details>
+            <summary>Quick build order</summary>
+            <div id="build-order"></div>
+          </details>
+          <details>
+            <summary>Touch controls</summary>
+            <p>Drag Guard, Attack or Place to look around. Hold Attack for a heavy strike. Hold Jump to keep climbing.</p>
+            <p>Hold the equipped item to choose another. Tap Build to resume construction or double tap for a wall. Hold Place to keep building, then tap Exit to return to combat.</p>
+            <p>Look for food and water before the meters turn red. Use Eat and Drink when supplies run low.</p>
+          </details>
           <button id="leave" type="button">Leave room</button>
         </div>
       </section>

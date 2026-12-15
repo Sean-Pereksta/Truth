@@ -54,8 +54,8 @@ namespace LastSignal {
             customLast=custom;ClearMatch();Mode="match";
             Seed=ForcedSeed!=0?ForcedSeed:(Guid.NewGuid().GetHashCode()&0x3fffffff);
             Rng=new Random(Seed); Level=custom?Settings.Difficulty:1;HungerLevel=custom?Settings.Hunger:1;EventsOn=!custom||Settings.Events;
-            ArenaId=custom?Math.Min(2,Math.Max(0,Settings.ArenaId)):nextStandardArena;
-            if(!custom)nextStandardArena=(ArenaId+1)%3;
+            ArenaId=custom?Math.Min(Arena.MapCount-1,Math.Max(0,Settings.ArenaId)):nextStandardArena;
+            if(!custom)nextStandardArena=(ArenaId+1)%Arena.MapCount;
             LoadArena();
             int bots=custom?Math.Min(23,Math.Max(1,Settings.Bots)):23;
             for(int i=0;i<=bots;i++){
@@ -87,6 +87,8 @@ namespace LastSignal {
             if(Mode!="match"||Player==null||!Player.Alive||Panel!="")return;
             if(action=="Dismiss"){Dismissed=true;NoticeTime=0;return;}
             if(Countdown>0)return;
+            if(Arena.Climbing(Player)&&(action=="Jump"||action=="Dodge"||action=="Guard"||
+                action=="Shove"||action=="Throw"||action=="Attack"&&BuildId==""))return;
             if(action=="Next weapon"||action=="Previous weapon"){CycleWeapon(action=="Next weapon"?1:-1);return;}
             if(action.Length==8&&action.StartsWith("Weapon ",StringComparison.Ordinal)&&action[7]>='1'&&action[7]<='7'){
                 RequestWeapon(belt[action[7]-'1']);return;
@@ -98,6 +100,9 @@ namespace LastSignal {
             case "Pack":case "Craft":case "Build":
                 Panel=action.ToLowerInvariant();Unfocus();break;
             case "Jump":
+                if(!Charging&&Arena.TryClimb(this,Player,Player.Yaw)){
+                    guardHeld=false;bufferedWeapon="";break;
+                }
                 if(Player.Stamina>=9&&Arena.CanJump(this,Player)){Player.Vertical=5.8f*(1-.18f*Player.NeedStrain);Player.Stamina-=9;Cue("step",Player.X,Player.Z,9);}break;
             case "Dodge": PlayerDodge();break;
             case "Shove":Shove(Player);break;
@@ -139,6 +144,7 @@ namespace LastSignal {
         void Movement(float dt){
             Actor a=Player;
             if(a==null||!a.Alive)return;
+            if(Arena.Climbing(a)){a.Speed=0;a.Sprint=false;return;}
             float fw;MovementDirection(out MoveX,out MoveZ,out fw);
             if(a.Stamina<3)a.Winded=true;else if(a.Stamina>23)a.Winded=false;
             bool crouch=PadActive?PadCrouch:Down("Crouch");
@@ -237,6 +243,7 @@ namespace LastSignal {
             Survival.TransferWaterOnDeath(a,p);
             Armor.PackOnDeath(a,p);
             PackShields(a,p,a.Count("shield"));
+            foreach(string id in WildGear.Shields)PackExtra(a,p,id,a.Count(id));
             p.FoodProgress.AddRange(a.FoodProgress); Arena.Register(this,p);
             KillFeed=killer==null?a.Name+(cause??" fell to exposure"):killer.Name+" eliminated "+a.Name;FeedTime=4;GlobalCue("cannon");
             if(a==Player){Mode="dead";Panel="";Charging=false;Unfocus();Survival.Cancel(this);}

@@ -645,7 +645,7 @@ namespace LastSignal
         }
         static int RankWeapon(string id)
         {
-            switch(id){case "crossbow":return 9;case "bow":return 8;case "sword":return 7;case "spear":return 6;case "hatchet":return 5;case "knife":return 4;case "sling":return 3;default:return 0;}
+            switch(WildGear.Shape(id)){case "crossbow":return 9;case "bow":return 8;case "sword":return 7;case "spear":return 6;case "hatchet":return 5;case "knife":return 4;case "sling":return 3;default:return 0;}
         }
         static bool HasRanged(Actor a,string weapon)
         {
@@ -654,6 +654,7 @@ namespace LastSignal
         }
         static string BestMelee(Actor a)
         {
+            foreach(string id in WildGear.Melee)if(a.Count(id)>0)return id;
             if(a.Count("sword")>0)return "sword";
             if(a.Count("spear")>0)return "spear";
             if(a.Count("hatchet")>0)return "hatchet";
@@ -662,6 +663,8 @@ namespace LastSignal
         static void Arm(Actor a)
         {
             if(HasRanged(a,"crossbow"))Survival.EquipActor(a,"crossbow");
+            else if(HasRanged(a,"whisperstring"))Survival.EquipActor(a,"whisperstring");
+            else if(HasRanged(a,"stormcaller"))Survival.EquipActor(a,"stormcaller");
             else if(HasRanged(a,"bow"))Survival.EquipActor(a,"bow");
             else {
                 string melee=BestMelee(a);
@@ -931,6 +934,7 @@ namespace LastSignal
             if(hit)
             {
                 if(UseCampEntrance(g,a,m,dir,dt))return;
+                if(look&&m.Stuck>.15f&&Arena.TryClimb(g,a,dir)){m.Stuck=0;m.NavTime=0;return;}
                 float probe=Math.Max(.92f,distance+0.6f);
                 float best=-100;float bestDir=dir;
                 for(int j=0;j<10;j++)
@@ -997,7 +1001,7 @@ namespace LastSignal
         };
         static float Reach(string weapon)
         {
-            switch(weapon){case "spear":return 3.18f;case "sword":return 2.48f;case "hatchet":return 2.12f;case "knife":return 1.80f;default:return 1.58f;}
+            switch(WildGear.Shape(weapon)){case "spear":return 3.18f;case "sword":return 2.48f;case "hatchet":return 2.12f;case "knife":return 1.80f;default:return 1.58f;}
         }
         static void ReadFighter(Game g,Actor a,Actor b,Mind m,FighterSkill skill)
         {
@@ -1091,10 +1095,12 @@ namespace LastSignal
                 if(Ranged(a)&&d<3.3f&&melee!="fists")Survival.EquipActor(a,melee);
                 else if(d>9f&&!Ranged(a)) {
                     if(HasRanged(a,"crossbow"))Survival.EquipActor(a,"crossbow");
+                    else if(HasRanged(a,"whisperstring"))Survival.EquipActor(a,"whisperstring");
+                    else if(HasRanged(a,"stormcaller"))Survival.EquipActor(a,"stormcaller");
                     else if(level>=2&&HasRanged(a,"bow"))Survival.EquipActor(a,"bow");
                 }
             }
-            bool ranged=Ranged(a),bow=a.Weapon=="bow",crossbow=a.Weapon=="crossbow";
+            bool ranged=Ranged(a),bow=WildGear.Shape(a.Weapon)=="bow",crossbow=a.Weapon=="crossbow";
             float reach=Reach(a.Weapon), enemyReach=Reach(b.Weapon);
             float h=leaning?peekY-.08f:b.Y+(b.Crouch?.77f:1.05f);
             float power=Math.Max(.33f,Math.Min(.96f,.34f+d*.024f+(level<2?0:.05f)));
@@ -1607,7 +1613,7 @@ namespace LastSignal
             UpdatePacks(g);
             foreach(Actor a in g.Actors)
             {
-                if(g.PlayerDriven(a) || !a.Alive)continue;
+                if(g.PlayerDriven(a) || !a.Alive || Arena.Climbing(a))continue;
                 Mind m;if(minds.TryGetValue(a,out m))TickActor(g,a,m,dt);
             }
             animalClock+=dt;
