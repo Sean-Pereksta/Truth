@@ -75,12 +75,12 @@ test('eliminations, respawns, and final scoreboard replace remote state', () => 
   assert.equal(guest.players[1].hp, 0);
   assert.equal(guest.players[1].respawn, 2.8);
   assert.deepEqual(guest.events.map(e => e.type), ['hit', 'kill']);
-  assert.equal(guest.events[0].damage, 110);
+  assert.equal(guest.events[0].damage, 150);
   assert.equal(guest.events[1].streak, 1);
   host.spawn(q);
   assert.ok(replica.receive(frame()));
   assert.equal(guest.players[1].x, q.x);
-  assert.equal(guest.players[1].hp, 110);
+  assert.equal(guest.players[1].hp, 150);
   p.x += .3;
   host.finish(0);
   assert.ok(replica.receive(frame()));

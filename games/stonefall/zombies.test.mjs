@@ -117,7 +117,7 @@ test('gate purchases change collision and purchases are edge-triggered',()=>{
   assert.equal(p.upgrade,1);
   for (let i=0;i<5;i++) {m.time=i*3;buy(m,p,'blessing');}
   assert.deepEqual(p.blessings,['Hermes','Athena','Apollo','Zeus']);
-  assert.equal(p.maxHp,110);
+  assert.equal(p.maxHp,150);
   assert.ok(p.passives.walk>p.hordeTraits.walk);
 });
 

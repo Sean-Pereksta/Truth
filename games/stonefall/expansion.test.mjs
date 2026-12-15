@@ -26,7 +26,7 @@ test('every arena works in the lobby, arena match and co-op snapshot',()=>{
     const make=()=>new Match({...config,map:getMap(map,config)});
     const host=make(),guest=make();
     assert.equal(host.edge,32);
-    assert.equal(host.players[0].maxHp,110);
+    assert.equal(host.players[0].maxHp,150);
     host.step(tick);
     assert.ok(new Replica(guest).receive(pack(host)));
     assert.equal(guest.map.id,map);
@@ -54,7 +54,7 @@ test('all armor, ability and equipment IDs survive profile and wire validation',
   assert.deepEqual([q.armor,q.ability,q.weapon,q.slideCooldown],[11,'focus',17,1.25]);
 });
 test('armor bonuses and guard costs apply outside competitive fixed-gear modes',()=>{
-  for(const [armor,hp] of [[0,42],[6,50],[7,50]]){
+  for(const [armor,hp] of [[0,71],[6,80],[7,80]]){
     const m=game(armor),[p,q]=m.players;
     m.hit(q,p,2,false,0,1,2);assert.equal(p.hp,hp);
   }
@@ -63,8 +63,8 @@ test('armor bonuses and guard costs apply outside competitive fixed-gear modes',
     m.action(p,{guard:true},tick);assert.equal(p.stamina,100-cost);
   }
   const m=game(9,'renew'),p=m.players[0];
-  p.hp=98;m.action(p,{ability:true},tick);
-  assert.equal(p.abilityTime,30);assert.equal(p.hp,110);
+  p.hp=138;m.action(p,{ability:true},tick);
+  assert.equal(p.abilityTime,30);assert.equal(p.hp,150);
 });
 test('Rally, Cold Snap and Flow respect team, range and stamina',()=>{
   for(const key of ['rally','frost','flow']){
@@ -99,18 +99,18 @@ test('new equipment effects run on direct hits and respect shields',()=>{
     m.fire(p,weapon===13||weapon===15);
     if(weapon===15)assert.equal(m.projectiles.length,3);
     for(const s of m.projectiles)m.advance(s,.1);
-    assert.ok(q.hp<110,WEAPONS[weapon].name);
+    assert.ok(q.hp<150,WEAPONS[weapon].name);
     if(weapon===11)assert.deepEqual([p.stamina,p.slideCooldown],[50,0]);
-    if(weapon===12)assert.equal(q.hp,61);
+    if(weapon===12)assert.equal(q.hp,107);
     if(weapon===13)assert.deepEqual([p.stamina,p.noise],[52,0]);
     if(weapon===14)assert.equal(p.hp,49);
-    if(weapon===16)assert.ok(q.hp<56);
-    if(weapon===17)assert.equal(q.hp,11);
-    q.hp=110;q.shield=1;m.projectiles.length=0;
+    if(weapon===16)assert.ok(q.hp<150-WEAPONS[16].damage);
+    if(weapon===17)assert.equal(q.hp,46);
+    q.hp=150;q.shield=1;m.projectiles.length=0;
     const before=p.hp;
     m.fire(p,true);
     for(const s of m.projectiles)m.advance(s,.1);
-    assert.deepEqual([p.hp,q.hp],[before,110]);
+    assert.deepEqual([p.hp,q.hp],[before,150]);
   }
 });
 

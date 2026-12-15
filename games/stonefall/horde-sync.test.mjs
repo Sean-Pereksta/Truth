@@ -4,6 +4,7 @@ import {Match} from './match.js';
 import {getMap} from './maps.js';
 import {pack,Replica} from './sync.js';
 import {change} from './loadouts.js';
+import {zombieAction} from './zombies.js';
 
 const still={0:{},1:{},2:{},3:{}};
 function pair(wave=1) {
@@ -136,9 +137,26 @@ test('reject malformed horde rows and fields before applying any player changes'
     bad.players[0][2]=1;
     alter(bad);
     assert.equal(replica.receive(bad),false);
-    assert.equal(guest.players[0].hp,110);
+    assert.equal(guest.players[0].hp,150);
     assert.equal(guest.zombies.length,0);
     assert.equal(replica.seq,0);
   }
   assert.equal(replica.receive(f),true);
+});
+
+test('Hercules grants 200 HP on host and guest, without accepting higher values',()=>{
+  const {host,guest,packet,receive,replica}=pair();
+  const p=host.players[0];
+  const {x,y,z}=host.map.stations.find(s=>s.type==='blessing');
+  Object.assign(p,{x,y,z,obols:3000});
+  assert.equal(p.hp,150);
+  host.time=3618; // Start of the next 27-second blessing rotation.
+  zombieAction(host,p,{use:true},1/60);
+  assert.ok(p.blessings.includes('Hercules'));
+  receive();
+  for(const a of [p,guest.players[0]])assert.deepEqual([a.hp,a.maxHp],[200,200]);
+  const bad=packet();
+  bad.players[0][2]=201;
+  assert.equal(replica.receive(bad),false);
+  assert.equal(guest.players[0].hp,200);
 });

@@ -1,5 +1,5 @@
 // One catalog for the editor, save migration, host validation and simulation.
-export const BASE_HP=110;
+export const BASE_HP=150;
 export const armorSets=[
   ['Bronze',    '#e09b65','Recover 8 stamina after a successful guard.'],
   ['Iron',      '#b4c6d3','Guards last 0.31s instead of 0.24s.'],

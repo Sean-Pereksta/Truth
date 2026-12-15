@@ -307,7 +307,9 @@ export function walk(p,input,dt) {
       // between single sprint ticks and the stamina cooldown.
       if (p.stamina<=EPS) p.winded=true;
       if (p.stamina>=12) p.winded=false;
-      p.sprint=!!input.sprint && f>.1 && !p.aim && !p.crouch && !input.fire && (!p.winded || flowing(p));
+      const melee=!p.isZombie && p.weapon%3===2;
+      p.sprint=!!input.sprint && f>.1 && !p.aim && !p.crouch &&
+        (!input.fire || melee) && (!p.winded || flowing(p));
       if (p.sprint && p.grounded) {
         pay(p,dt*(p.perk==='marathon' ? 4 : 6));
         p.momentum=Math.min(1,p.momentum+dt*1.5);

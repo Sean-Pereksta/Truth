@@ -10,7 +10,9 @@ Choose Play for eleven arena modes or Zombies for five co-op operations. All ten
 
 Select the arena name for a grid of all ten layouts. Each arena measures 64 × 64 metres, up from 48 × 48. The original six have new outer routes and longer checkpoint courses. Cross the foundry bridges in Ashen Forge, climb the terraces at Oracle of the Moon, take the rooftops of Saffron Bazaar or reach the towers above Frostwatch Pass.
 
-Warriors start with 110 HP. Walking and sprinting are 7.5% faster. Tap Slide while moving to carry your momentum for up to 0.65 seconds. Steer with the movement stick or keys. Sprint first for extra distance. Each slide costs 15 stamina and recovers in 1.45 seconds, or 1.05 in Dune Silk. Aqua chevrons mark low shortcuts near each base. Hold the same button to crouch.
+Warriors start with 150 HP, rising to 200 with Hercules in Zombies. Ranged attacks deal about 10% less base damage. You can keep sprinting while swinging a melee weapon. The Vanguard Club deals 75 damage per hit against an unguarded opponent without damage reduction.
+
+Walking and sprinting are 7.5% faster. Tap Slide while moving to carry your momentum for up to 0.65 seconds. Steer with the movement stick or keys. Sprint first for extra distance. Each slide costs 15 stamina and recovers in 1.45 seconds, or 1.05 in Dune Silk. Aqua chevrons mark low shortcuts near each base. Hold the same button to crouch.
 
 ### Shared-screen play
 

@@ -253,7 +253,8 @@ export class HUD {
 
     label(this.hp,me.hp);
     this.health.style.transform='scaleX('+me.hp/me.maxHp+')';
-    this.life.classList.toggle('low',me.hp<=30);
+    const low=me.hp<=me.maxHp*.27;
+    this.life.classList.toggle('low',low);
     label(this.protection,me.shield>0 ? 'Protected' : me.chill>0 ? 'Chilled' : me.streak>1 ? me.streak+' streak' : '');
     if(this.current!==me.weapon || this.kit!==me.kit) {
       this.kit=me.kit;
@@ -276,7 +277,7 @@ export class HUD {
     this.reward.hidden=!this.prize || !me.hp;
     if(this.prize) this.reward.style.opacity=Math.min(1,this.prize*4);
     this.hit.style.opacity=Math.min(1,this.marker*8);
-    this.hurt.style.opacity=Math.min(1,this.damage*1.3+(me.hp<=30 ? .34 : 0));
+    this.hurt.style.opacity=Math.min(1,this.damage*1.3+(low ? .34 : 0));
     this.bearing.style.opacity=Math.min(1,this.damage*3.5);
     if(this.damage) this.bearing.style.transform='translate(-50%,-50%) rotate('+(this.sourceAngle+look.yaw)+'rad)';
     this.hud.classList.toggle('focused',!!look.aim);

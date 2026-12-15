@@ -66,7 +66,7 @@ test('Storm Sling applies its perfect bonus once and uses the manual camera dire
   p.yaw=.27;p.pitch=.06;
   m.fire(p,true);
   const s=m.projectiles[0];
-  assert.equal(s.damage,51*1.4);
+  assert.equal(s.damage,46*1.4);
   assert.equal(s.vx,-Math.sin(p.yaw)*(64*Math.cos(p.pitch)));
   assert.equal(s.vy,64*Math.sin(p.pitch));
 });
@@ -78,9 +78,9 @@ test('Dawn Maul shockwave requires an unblocked hit and only reaches the nearest
     if(testCase==='guard'){q.guard=.2;q.yaw=Math.PI;}
     if(testCase==='shield')foe.shield=1;
     m.fire(p);
-    assert.equal(ally.hp,110);
-    assert.equal(q.hp,testCase==='guard'?110:31);
-    assert.equal(foe.hp,testCase==='open'?70:110);
+    assert.equal(ally.hp,150);
+    assert.equal(q.hp,testCase==='guard'?150:71);
+    assert.equal(foe.hp,testCase==='open'?110:150);
     assert.equal(p.hits,testCase==='guard'?0:1);
   }
 });
@@ -107,7 +107,7 @@ test('Twin Comets count both projectiles but share one cooldown and a single cas
   assert.notEqual(a.id,b.id);
   assert.equal(p.cooldown,WEAPONS[10].cooldown);
   for(const shot of [a,b])m.advance(shot,.1);
-  assert.equal(q.hp,44);
+  assert.equal(q.hp,90);
   assert.equal(p.hits,2);
   m.fire(p,true);
   assert.ok(Math.abs(m.projectiles[2].vx)<Math.abs(a.vx));

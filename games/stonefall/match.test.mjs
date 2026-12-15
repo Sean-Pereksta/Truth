@@ -37,7 +37,7 @@ test('swept shots stop at thin cover before reaching a fighter',()=>{
   const m=session('team',[{x:0,z:.55,w:3,d:.01,h:2}]);
   assert.equal(m.visible(m.players[0],m.players[1]),false);
   play(m,25,{weapon:1,fire:true});
-  assert.equal(m.players[1].hp,110);
+  assert.equal(m.players[1].hp,150);
   assert.equal(m.projectiles.length,0);
   const impact=m.events.find(e=>e.type==='impact');
   assert.ok(impact.z>.55 && impact.z<.65);
@@ -49,16 +49,16 @@ test('a teammate in front takes no damage, opponent can recover after cover',()=
   const [p,q,ally]=m.players;
   Object.assign(ally,{x:0,z:2});
   play(m,24,{fire:true});
-  assert.equal(q.hp,110-WEAPONS[0].damage);
-  assert.equal(ally.hp,110);
+  assert.equal(q.hp,150-WEAPONS[0].damage);
+  assert.equal(ally.hp,150);
   const h=m.events.find(e=>e.type==='hit');
   assert.equal(h.by,p.id);
   assert.equal(h.target,q.id);
   assert.equal(h.headshot,false);
   play(m,200);
-  assert.equal(q.hp,75);
+  assert.equal(q.hp,150-WEAPONS[0].damage);
   play(m,180);
-  assert.equal(q.hp,110);
+  assert.equal(q.hp,150);
 });
 
 test('touch, focus and obsolete input flags all preserve exact manual direction',()=>{
@@ -71,7 +71,7 @@ test('touch, focus and obsolete input flags all preserve exact manual direction'
     assert.equal(shot.vy,Math.sin(pitch)*WEAPONS[0].speed-10*dt);
     assert.equal(shot.vz,-Math.cos(yaw)*(WEAPONS[0].speed*Math.cos(pitch)));
     play(m,23);
-    assert.equal(m.players[1].hp,110);
+    assert.equal(m.players[1].hp,150);
     assert.equal(m.players[0].yaw,yaw);
     assert.equal(m.players[0].pitch,pitch);
   }
@@ -82,7 +82,7 @@ test('touch shots do not track a crossing target and accurate shots still count'
   const [p,q]=m.players;
   q.vx=5;
   play(m,24,{fire:true,assist:true},{1:{right:-1}});
-  assert.ok(q.x>1.8 && q.hp===110);
+  assert.ok(q.x>1.8 && q.hp===150);
   const next=session('ffa');
   next.players[1].z=2;
   play(next,10,{fire:true,assist:true});
@@ -95,7 +95,7 @@ test('legacy touch input cannot widen a melee strike',()=>{
     const m=session();
     m.players[1].z=3;
     play(m,1,{weapon:2,yaw:.88,fire:true,assist});
-    assert.equal(m.players[1].hp,110);
+    assert.equal(m.players[1].hp,150);
   }
 });
 
@@ -175,7 +175,7 @@ test('attachment effects apply to all slots and persist on a launched projectile
       m.equip(p);
       play(m,32,{weapon:(slot+1)%3});
     }
-    assert.equal(q.hp,Math.max(0,110-Math.round(w.damage)));
+    assert.equal(q.hp,Math.max(0,150-Math.round(w.damage)));
   }
 });
 
@@ -196,7 +196,7 @@ test('custom range modifiers affect both travel lifetime and melee reach',()=>{
     p.cooldown=0;
     q.z=p.z-2.6;
     play(m,1,{weapon:2,fire:true});
-    assert.equal(q.hp<110,kit===long);
+    assert.equal(q.hp<150,kit===long);
   }
 });
 
@@ -223,9 +223,9 @@ test('spawn protection, scoring, streak, respawn and shield break on fire',()=>{
   const [p,q]=m.players;
   q.shield=1;
   play(m,23,{fire:true});
-  assert.equal(q.hp,110);
+  assert.equal(q.hp,150);
   play(m,40);
-  play(m,100,{fire:true});
+  play(m,124,{fire:true});
   assert.equal(q.hp,0);
   assert.equal(q.deaths,1);
   assert.equal(p.streak,1);
@@ -234,7 +234,7 @@ test('spawn protection, scoring, streak, respawn and shield break on fire',()=>{
   assert.deepEqual(m.scores,[1,0]);
   assert.ok(m.events.some(e=>e.type==='kill' && e.target===1 && e.streak===1));
   play(m,168);
-  assert.equal(q.hp,110);
+  assert.equal(q.hp,150);
   assert.ok(q.shield>0);
   play(m,1,{},{1:{fire:true}});
   assert.equal(q.shield,0);
@@ -246,11 +246,40 @@ test('club only registers within reach and never across a barrier',()=>{
     const m=session('ffa',blocked ? [wall] : []);
     const [p,q]=m.players;
     play(m,1,{weapon:2,fire:true});
-    assert.equal(q.hp,110);
+    assert.equal(q.hp,150);
     q.z=3;
     play(m,35,{weapon:2,fire:true});
-    assert.equal(q.hp,blocked ? 110 : 42);
+    assert.equal(q.hp,blocked ? 150 : 150-WEAPONS[2].damage);
     assert.equal(p.weapon,2);
+  }
+});
+
+test('Vanguard can sprint through a missed swing and catch a retreating opponent in two hits',()=>{
+  const m=session('ffa',[],[presetCode(0),0]);
+  const [p,q]=m.players;
+  q.z=0;
+  assert.equal(q.hp,150);
+  const chase={forward:1,sprint:true,fire:true,weapon:2};
+  const retreat={1:{forward:-1,yaw:Math.PI}};
+  play(m,20,chase,retreat);
+  assert.ok(p.sprint && p.stamina<100 && p.shots>0);
+  assert.equal(q.hp,150);
+  play(m,110,chase,retreat);
+  assert.equal(p.kills,1);
+  assert.deepEqual(m.events.filter(e=>e.type==='hit').map(e=>e.damage),[75,75]);
+});
+
+test('ranged attacks still interrupt sprint and require sustained body hits',()=>{
+  for(const [slot,hits] of [[0,5],[1,4]]) {
+    const m=session('ffa',[],[0,0]);
+    const [p,q]=m.players;
+    play(m,1,{forward:1,sprint:true,fire:true,weapon:slot});
+    assert.equal(p.sprint,false);
+    for(let i=0;i<200 && q.hp;i++)play(m,1,{fire:true});
+    assert.equal(p.kills,1);
+    const landed=m.events.filter(e=>e.type==='hit');
+    assert.equal(landed.length,hits);
+    assert.ok(landed.every(e=>!e.headshot));
   }
 });
 
@@ -258,7 +287,7 @@ test('gun game locks equipment and needs a kill with each item in order',()=>{
   const m=session('gun');
   const [p,q]=m.players;
   for (let index=0;index<WEAPONS.length;index++) {
-    Object.assign(q,{hp:110,x:0,z:3,shield:0,respawn:0});
+    Object.assign(q,{hp:150,x:0,z:3,shield:0,respawn:0});
     assert.equal(p.weapon,index);
     for (let i=0; i<200 && p.kills===index; i++) play(m,1,{weapon:2,fire:true});
     assert.equal(p.kills,index+1);

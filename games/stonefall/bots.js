@@ -344,7 +344,7 @@ function decide(m,p,skill) {
   }
   const objective=m.goal(p), zone=m.map.zone;
   const buddy=m.players.find(a=>a.hp && p!==a && !m.isEnemy(p,a));
-  const critical=style==='survivor' && p.hp<45;
+  const critical=style==='survivor' && p.hp<p.maxHp*.4;
   const press=style==='objective' || style==='defender' || m.mode==='relic' || m.mode==='siege';
   let goal=null;
   b.rescue=null;
@@ -486,7 +486,7 @@ export function bot(p,dt) {
       b.wait=w.cooldown+skill.delay*(.6+m.random());
       varyAim(m,b,skill);
     }
-    ability=skill.reaction<=.5 && p.hp<52 && d<12;
+    ability=skill.reaction<=.5 && p.hp<p.maxHp*.47 && d<12;
     if(!b.route && !close) {
       const preferred=p.personality==='aggressive'?4:p.personality==='survivor'?12:7+p.role%4*1.6;
       const ideal=p.weapon===TWIN_COMETS?Math.min(6,preferred):p.weapon===STORM_SLING?Math.max(10,preferred):preferred;

@@ -55,7 +55,7 @@ test('bot choices respond to movement, current frost, separation and mode restri
   assert.equal(choice(1,8),9);
   q.chill=1;
   assert.equal(choice(1,8),10);
-  q.maxHp=q.hp=110;
+  q.maxHp=q.hp=150;
   assert.equal(choice(3,2),11);
   assert.equal(choice(4,2),14);
   assert.equal(choice(4,11),12);

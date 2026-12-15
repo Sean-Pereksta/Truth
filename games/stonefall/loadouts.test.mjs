@@ -55,8 +55,8 @@ test('all slot combinations round trip without changing other choices',()=>{
 test('attachment tradeoffs match the editor and the Gun Game ladder stays fixed',()=>{
   const sun=change(0,0,'rune',1);
   const scarab=change(sun,0,'charm',2);
-  assert.equal(weaponStats(sun,0).damage,39);
-  assert.equal(weaponStats(scarab,0).damage,42);
+  assert.equal(weaponStats(sun,0).damage,35);
+  assert.equal(weaponStats(scarab,0).damage,37);
   assert.equal(weaponStats(scarab,0).range,31.68);
   assert.equal(weaponStats(change(0,1,'rune',3),1).speed,57.6);
   assert.equal(weaponStats(change(0,2,'rune',3),2).range,2.96);
