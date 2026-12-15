@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Match} from './match.js';
 import {getMap} from './maps.js';
 import {pack,Replica} from './sync.js';
+import {change} from './loadouts.js';
 
 const still={0:{},1:{},2:{},3:{}};
 function pair(wave=1) {
@@ -91,6 +92,30 @@ test('replicate fractional storm lifetimes and signed motion, then expire the st
   assert.ok(!guest.zstate.hazards.some(f=>f.kind==='storm'));
 });
 
+test('co-op guests see Frost Orb hits, undead chill and extended weapon totals',()=>{
+  const {host,guest,receive}=pair(10);
+  const player=host.players[0],boss=host.zombies[0];
+  player.nextKit=change(0,0,'variant',3);
+  host.spawn(player);
+  assert.equal(player.weapon,9);
+  host.blocks=[];
+  Object.assign(player,{x:0,y:0,z:0,yaw:0,pitch:0});
+  Object.assign(boss,{x:0,y:0,z:-3,action:''});
+  host.fire(player);
+  assert.equal(host.advance(host.projectiles.pop(),.2),false);
+  assert.ok(boss.chill>0);
+  receive();
+  assert.equal(guest.actor(boss.id).chill,boss.chill);
+  assert.equal(guest.players[0].weapon,9);
+  boss.chill=0;
+  boss.hp=1;
+  host.hit(player,boss,9,false,boss.x,boss.y+1,boss.z);
+  receive();
+  assert.equal(guest.players[0].weaponKills[9],1);
+  assert.equal(guest.players[0].weaponKills.length,11);
+  assert.ok(guest.events.some(e=>e.type==='kill'&&e.weapon===9&&e.target===boss.id));
+});
+
 test('reject malformed horde rows and fields before applying any player changes',()=>{
   const {packet,replica,guest}=pair(10);
   const f=packet();
@@ -100,6 +125,7 @@ test('reject malformed horde rows and fields before applying any player changes'
     b=>b.undead[0][1]='other', b=>b.undead[0][3]=9999,
     b=>b.undead[0][8]='other', b=>b.undead[0][11]=-5,
     b=>b.undead[0][18]=-1, b=>b.undead[0][20]=Infinity,
+    b=>b.undead[0][22]=-1, b=>b.undead[0][22]=2001,
     b=>b.zstate.hazards[0].owner=90, b=>b.zstate.hazards[0].x=NaN,
     b=>b.zstate.hazards[0].ttl=-.001, b=>b.zstate.hazards[0].kind='other',
     b=>b.zstate.hazards[0].kind='storm', b=>b.zstate.hazards=Array(21).fill(b.zstate.hazards[0]),

@@ -3,7 +3,7 @@
 import {WEAPONS, validKit, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
 export {WEAPONS};
 
-import {SKILL,Routes,bot} from './bots.js';
+import {SKILL,Routes,bot,botKit} from './bots.js';
 import {eye,walk,move,resetMotion,blockTime,bodyHeight} from './movement.js';
 import {initZombies,stepZombies,zombieAction,zombieDamage,zombieKill} from './zombies.js';
 import {objectives,tickObjectives,goal} from './objectives.js';
@@ -42,7 +42,7 @@ export class Match {
     this.zombies=[];
     this.humans=options.humans??1;
     this.weather=options.weather;this.timeOfDay=options.timeOfDay;
-    this.limit=mode==='gun'?6:options.limit||{team:30,ffa:15,hill:90,dom:150,relic:3,last:3,duel:10,race:1,siege:100,infected:count,zombies:15}[mode];
+    this.limit=mode==='gun'?WEAPONS.length:options.limit||{team:30,ffa:15,hill:90,dom:150,relic:3,last:3,duel:10,race:1,siege:100,infected:count,zombies:15}[mode];
     this.time=0;
     this.duration=this.remaining=options.duration||300;
     this.scores=[0,0];
@@ -63,12 +63,12 @@ export class Match {
     const names=NAMES.filter(n=>n!==name);
     for (let id=0;id<count;id++) {
       const selected=mode!=='gun' && validKit(kits?.[id]);
-      const kit=selected ? kits[id] : 0;
+      const kit=selected ? kits[id] : id>=this.humans && mode!=='gun' && mode!=='race' ? botKit(id-this.humans) : 0;
       const config=options.bots?.[id]||{};
       const build=cleanBuild(options.builds?.[id]);
       const p={
         ...build, nextBuild:build, human:id<this.humans, abilityTime:0, active:0,
-        shots:0,hits:0,objectiveTime:0,captures:0,revives:0,climbs:0,distance:0,bosses:0,waves:0,weaponKills:Array(6).fill(0),
+        shots:0,hits:0,objectiveTime:0,captures:0,revives:0,climbs:0,distance:0,bosses:0,waves:0,weaponKills:Array(WEAPONS.length).fill(0),
         difficulty:config.difficulty||difficulty,personality:config.personality||'aggressive',
         id, name:id ? names.splice(Math.floor(this.random()*names.length),1)[0] : name,
         team:mode==='zombies'?0:mode==='infected'?Number(id===count-1):this.teamMode ? (config.team??id%2) : Number(id!==0),
@@ -153,7 +153,7 @@ export class Match {
     Object.assign(p,{
       x:at.x,y:at.y||0,z:at.z,yaw:this.entrance(at),pitch:0,
       vx:0,vy:0,vz:0,speed:0,hp:100,cooldown:0,shield:1.5,respawn:0,
-      active:0,guard:0,guardWait:0,charge:0,perfect:0,stun:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
+      active:0,guard:0,guardWait:0,charge:0,perfect:0,stun:0,chill:0,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
       brain:{think:this.random()*.13, way:null, target:-1, seen:false,
         wait:0,errorX:0,errorY:0,strafe:p.role%2 ? -1 : 1, shift:0}
     });
@@ -162,7 +162,7 @@ export class Match {
   }
 
   action(p,input,dt){
-    for(const k of ['guard','guardWait','active','abilityTime','stun','perfect','swap'])p[k]=Math.max(0,(p[k]||0)-dt);
+    for(const k of ['guard','guardWait','active','abilityTime','stun','perfect','swap','chill'])p[k]=Math.max(0,(p[k]||0)-dt);
     if(input.guard&&!p.guardHeld&&!p.guardWait&&p.stamina>=12&&!p.stun&&!p.climb){
       p.guard=.24;p.guardWait=.8;p.stamina-=12;p.rest=.8;
     }
@@ -172,7 +172,7 @@ export class Match {
       if(p.ability==='renew')p.hp=Math.min(p.maxHp||100,p.hp+35);
     }
     p.abilityHeld=!!input.ability;
-    p.moveScale=(p.active&&p.ability==='wind'?1.22:1)*(this.mode==='infected'&&p.team?1.2:1);
+    p.moveScale=(p.active&&p.ability==='wind'?1.22:1)*(this.mode==='infected'&&p.team?1.2:1)*(p.chill?.68:1);
     const slot=this.mode==='infected'&&p.team?2:this.restriction>=0?this.restriction:input.weapon;
     if(this.mode!=='gun'&&Number.isInteger(slot)&&slot>=0&&slot<=2){
       const next=slotWeapon(p.kit,slot);
@@ -215,15 +215,38 @@ export class Match {
         if(this.blocks.some(b=>!b.disabled&&blockTime(b,x,origin,z,q.x-x,q.y+bodyHeight(q)*.5-origin,q.z-z,0)!==Infinity))continue;
         closest=d; target=q;
       }
-      if (target) this.hit(p,target,weapon,false,target.x,target.y+1.25,target.z,w.damage);
+      if (target) {
+        const hp=target.hp;
+        this.hit(p,target,weapon,false,target.x,target.y+1.25,target.z,w.damage);
+        // A blocked strike cannot trigger the shockwave. A promotion in
+        // Gun Game retires the previous item's effects immediately.
+        if(weapon===8 && target.hp<hp && p.weapon===weapon && !this.over) {
+          let second=null,nearest=1.85;
+          for(const q of this.actors()) {
+            if(q===target||!q.hp||q.shield||q.hidden||!this.isEnemy(p,q))continue;
+            const d=Math.hypot(target.x-q.x,target.y-q.y,target.z-q.z);
+            if(d>=nearest||!this.visible(target,q)||!this.visible(p,q))continue;
+            nearest=d;second=q;
+          }
+          if(second)this.hit(p,second,weapon,false,second.x,second.y+.88,second.z,w.damage*.5,true);
+        }
+      }
       return;
     }
     // Fire along the camera direction on every input device. Keep shot
     // values fixed even if the owner switches slots before impact.
     const {yaw,pitch}=p;
     const planar=w.speed*Math.cos(pitch);
-    this.projectiles.push({id:++this.serial,owner:p.id,weapon,x,y,z,damage:w.damage*(timed?1.15:1),
-      vx:-Math.sin(yaw)*planar,vy:Math.sin(pitch)*w.speed,vz:-Math.cos(yaw)*planar,left:w.range/w.speed});
+    const count=weapon===10?2:1;
+    p.shots+=count-1;
+    for(let i=0;i<count;i++){
+      const heading=yaw+(count===2?(i?1:-1)*(timed?.007:.026):0);
+      const damage=w.damage*(timed?(weapon===7?1.4:1.15):1);
+      p.lastCast=++this.serial;
+      this.projectiles.push({id:p.lastCast,owner:p.id,weapon,x,y,z,damage,
+        refund:timed&&weapon===6?w.cooldown*.5:0,
+        vx:-Math.sin(heading)*planar,vy:Math.sin(pitch)*w.speed,vz:-Math.cos(heading)*planar,left:w.range/w.speed});
+    }
   }
   advance(s,dt) {
     const {x,y,z,weapon,owner}=s, by=this.players[owner];
@@ -255,13 +278,20 @@ export class Match {
     s.vy-=DROP*dt;
     s.left-=dt;
     if (t<=1) {
-      if (target && !target.shield) this.hit(by,target,weapon,headshot,s.x,s.y,s.z,s.damage);
+      if (target && !target.shield) {
+        const hp=target.hp;
+        this.hit(by,target,weapon,headshot,s.x,s.y,s.z,s.damage);
+        if(target.hp<hp){
+          if(weapon===9&&target.hp)target.chill=Math.max(target.chill||0,target.boss?.38:1.1);
+          if(s.refund&&by.lastCast===s.id&&by.weapon===weapon)by.cooldown=Math.max(0,by.cooldown-s.refund);
+        }
+      }
       else this.events.push({type:'impact',by:owner,weapon,x:s.x,y:s.y,z:s.z});
       return false;
     }
     return s.left>0;
   }
-  hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage) {
+  hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage,secondary=false) {
     if(!q.hp||this.over)return;
     if(q.guard>0&&dist(p,q)<=3.4&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
       p.stun=.45;p.cooldown=Math.max(.45,p.cooldown||0);
@@ -273,7 +303,7 @@ export class Match {
     if(this.mode==='zombies')power=zombieDamage(this,p,q,power,headshot);
     if(!(power>0))return;
     const damage=Math.min(q.hp,Math.round(power));
-    if(!p.isZombie&&!this.horde?.magic)p.hits++;
+    if(!p.isZombie&&!this.horde?.magic&&!secondary)p.hits++;
     q.hp-=damage;
     q.lastHit=this.time;
     q.attacker=p.id;

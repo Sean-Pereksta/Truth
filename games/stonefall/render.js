@@ -5,6 +5,8 @@ import {startSlot,slotWeapon} from './loadouts.js';
 import {eye,floorAt} from './movement.js';
 import {HordeView} from './fallen.js';
 import {ArenaEffects} from './arenaFx.js';
+import {lightHands} from './daylight.js';
+import {materialFactory} from './surfaces.js';
 import {buildWorld} from './world.js';
 import {getMap} from './maps.js';
 
@@ -12,6 +14,9 @@ const TAU=Math.PI*2;
 const clip=x=>Math.max(0,Math.min(1,x));
 const Y=new T.Vector3(0,1,0);
 const colors=[0x32f3e5,0xff5536,0xffc553];
+const radiance=[0xffbb35,0x53baff,0xff8145,0x69f5fa,0xff5d5c];
+const glowOf=(weapon,id)=>weapon===10&&id%2?0xae70ff:radiance[weapon-6];
+const shotCapacity=96;
 const relics=['Thunderstone','Phoenix Sling','Club of Atlas','Obsidian Meteor',
   'Frostbound Stone','Echoing Fang',"Sun God\'s Wrath",'The Eye of Ra'];
 const quality={low:[1,680000,9],medium:[1.2,1200000,14],high:[1.75,2350000,19],ultra:[2,4000000,26]};
@@ -45,6 +50,8 @@ export class ArenaView {
     const renderer=this.renderer=new T.WebGLRenderer({canvas,antialias:['high','ultra'].includes(settings.quality),powerPreference:'high-performance',alpha:false});
     renderer.shadowMap.type=T.PCFSoftShadowMap;
     renderer.autoClear=false;
+    renderer.toneMapping=T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure=1.08;
     this.scene=new T.Scene();
     this.cam=new T.PerspectiveCamera(65,1,.035,320);
     this.cam.rotation.order='YXZ';
@@ -54,20 +61,21 @@ export class ArenaView {
     this.scene.add(this.camp);
     this.soldiers=[];
     this.undead=new HordeView(this.camp);
-    const soft=new T.PointLight(0xffe7c5,6.1,4);
+    const soft=new T.PointLight(0xffe1b4,4.4,5);
     soft.position.set(.5,2.26,1.5);
-    const back=new T.DirectionalLight(0xffedbf,4.75);
+    const back=new T.DirectionalLight(0xffdfa7,3.05);
     back.position.set(2,2,-3);
-    this.portrait.add(soft,back,new T.HemisphereLight(0xd7e8ff,0xf0ac80,1.42));
+    this.portrait.add(soft,back,new T.HemisphereLight(0xc6e1ff,0xf0ac80,1.21));
     this.units=[];
     this.local=[];
     this.actors=new T.Group();
     this.scene.add(this.actors);
     this.foreground=new T.Scene();
     this.handcam=new T.PerspectiveCamera(65,1,.022,5);
-    const light=new T.DirectionalLight(0xffe0b9,2.8);
+    const light=this.handLight=new T.DirectionalLight(0xffe0b9,2.8);
     light.position.set(-2,4,1);
-    this.foreground.add(light,new T.HemisphereLight(0xfff2e0,0xdebd98,1.78));
+    this.handSky=new T.HemisphereLight();
+    this.foreground.add(light,this.handSky);
     this.rim=new T.DirectionalLight(0xffbf62,2.2);
     this.rim.position.set(-3,1,-3);
     this.portrait.add(this.rim);
@@ -76,8 +84,16 @@ export class ArenaView {
     this.marker=pool(this.actors,new T.OctahedronGeometry(.095),new T.MeshBasicMaterial(),12);
     this.shade=pool(this.actors,new T.PlaneGeometry(1.52,1.26),
       new T.MeshBasicMaterial({map:halo(),color:0x1d130a,transparent:true,depthWrite:false,opacity:.64}),56);
-    this.rocks=pool(this.actors,new T.IcosahedronGeometry(.092,1),new T.MeshLambertMaterial({color:0x605247,flatShading:true}),64);
-    this.trails=pool(this.actors,new T.ConeGeometry(.046,1,6),new T.MeshBasicMaterial({transparent:true,opacity:.54,depthWrite:false}),64);
+    const rock=materialFactory(settings.quality)('stone');
+    rock.vertexColors=false;
+    this.rocks=pool(this.actors,new T.IcosahedronGeometry(.092,2),rock,shotCapacity);
+    this.trails=pool(this.actors,new T.ConeGeometry(.046,1,6),new T.MeshBasicMaterial({transparent:true,opacity:.6,depthWrite:false}),shotCapacity);
+    this.flares=pool(this.actors,new T.PlaneGeometry(.74,.74),new T.MeshBasicMaterial({
+      map:halo(),transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.85
+    }),shotCapacity);
+    this.waves=pool(this.actors,new T.RingGeometry(.91,1,36),new T.MeshBasicMaterial({
+      color:0xffb039,side:T.DoubleSide,transparent:true,opacity:.57,depthWrite:false,blending:T.AdditiveBlending
+    }),12);
     this.specks=pool(this.actors,new T.TetrahedronGeometry(.045),new T.MeshBasicMaterial(),192);
     this.tmp=new T.Object3D();
     this.dir=new T.Vector3();
@@ -103,7 +119,7 @@ export class ArenaView {
     const [dpr,pixels]=quality[this.settings.quality]||quality.medium;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,dpr,Math.sqrt(pixels/(w*h)))*this.scale);
     this.renderer.setSize(w,h,false);
-    const thumb=Math.min(w,innerWidth/2,720);
+    const thumb=this.quality==='low'?Math.min(w*.55,720):Math.min(w*.79,1280);
     this.thumb.setSize(Math.max(1,Math.round(thumb)),Math.max(1,Math.round(thumb*h/w)));
     for(const cam of [this.cam,this.handcam]) {
       cam.aspect=w/h;
@@ -117,8 +133,9 @@ export class ArenaView {
     this.map=id;
     this.quality=this.settings.quality;
     this.world?.dispose();
-    this.renderer.shadowMap.enabled=['high','ultra'].includes(this.quality);
+    this.renderer.shadowMap.enabled=this.quality!=='low';
     this.world=buildWorld(this.scene,getMap(id,options),this.quality,options);
+    this.foreground.environment=this.portrait.environment=this.scene.environment;
     this.scale=1;
     this.resize();
   }
@@ -217,6 +234,7 @@ export class ArenaView {
     this.falls.fill(0);
     this.bumps.fill(0);
     this.bits=[];
+    this.pulses=[];
     this.elapsed=this.frames=0;
     for(const u of this.units)u.root.visible=false;
     for(const h of this.local)h.root.visible=false;
@@ -229,21 +247,37 @@ export class ArenaView {
     if(e.type!=='hit' && e.type!=='impact') return;
     if(!Number.isFinite(e.x+e.y+e.z))return;
     const impact=e.type==='impact';
+    const tint=glowOf(e.weapon,e.by);
+    if(e.weapon===8&&!impact&&this.pulses.length<12)this.pulses.push({x:e.x,y:e.y,z:e.z,born:this.clock});
     for(let i=0;i<(impact?8:12) && this.bits.length<192;i++){
-      this.bits.push({x:e.x,y:e.y,z:e.z,vx:Math.random()*5-2.5,vy:Math.random()*3.4,vz:Math.random()*5-2.5,life:.18+Math.random()*.32,color:impact?0xdfbd90:Math.random()<.5?0xfff5b7:0xff9b32});
+      this.bits.push({x:e.x,y:e.y,z:e.z,vx:Math.random()*5-2.5,vy:Math.random()*3.4,vz:Math.random()*5-2.5,life:.18+Math.random()*.32,color:tint&&i%3?tint:impact?0xdfbd90:Math.random()<.5?0xfff5b7:0xff9b32});
     }
   }
   effects(match,me,dt) {
-    const {tmp,tint,rocks,trails,dir,specks}=this;
-    let n=0;
+    const {tmp,tint,rocks,trails,dir,specks,flares,waves}=this;
+    let n=0,glowing=0;
     for(const b of match.projectiles) {
-      if(n>=64) break;
+      if(n>=shotCapacity) break;
       tmp.position.set(b.x,b.y,b.z);
       if(b.owner===me.id && tmp.position.distanceToSquared(this.cam.position)<.5) continue;
-      tmp.rotation.set(b.x,b.z,b.y);
-      tmp.scale.set(1.08,.91,1);
+      const magic=glowOf(b.weapon,b.id);
+      if(magic){
+        tmp.quaternion.copy(this.cam.quaternion);
+        tmp.scale.setScalar(.9+.12*Math.sin(this.clock*30+b.id));
+        tmp.updateMatrix();
+        flares.setMatrixAt(glowing,tmp.matrix);
+        flares.setColorAt(glowing++,tint.set(magic));
+      }
+      if(b.weapon===6){
+        tmp.rotation.set(.23,this.clock*17,.16);
+        tmp.scale.set(1.55,.26,1.55);
+      }else{
+        tmp.rotation.set(b.x,b.z,b.y);
+        tmp.scale.set(1.08,.91,1);
+      }
       tmp.updateMatrix();
       rocks.setMatrixAt(n,tmp.matrix);
+      rocks.setColorAt(n,tint.set(magic||0x867666));
       dir.set(b.vx,b.vy,b.vz).normalize();
       tmp.quaternion.setFromUnitVectors(Y,dir);
       tmp.scale.set(1,1,1);
@@ -251,10 +285,22 @@ export class ArenaView {
       tmp.updateMatrix();
       trails.setMatrixAt(n,tmp.matrix);
       const owner=match.actor(b.owner);
-      trails.setColorAt(n,tint.set(owner&&match.isEnemy(owner,me)?0xff7849:0xffde8d));
+      trails.setColorAt(n,tint.set(magic||(owner&&match.isEnemy(owner,me)?0xff7849:0xffde8d)));
       n++;
     }
     rocks.count=trails.count=n;
+    flares.count=glowing;
+    waves.count=0;
+    for(let i=this.pulses.length-1;i>=0;i--){
+      const q=this.pulses[i],t=(this.clock-q.born)/.28;
+      if(t>=1){this.pulses.splice(i,1);continue;}
+      tmp.position.set(q.x,q.y-.52-t*.21,q.z);
+      tmp.rotation.set(-Math.PI/2,0,0);
+      tmp.scale.setScalar(.2+1.65*t);
+      tmp.updateMatrix();
+      waves.setMatrixAt(waves.count,tmp.matrix);
+      waves.setColorAt(waves.count++,tint.setScalar(1-t));
+    }
     tmp.quaternion.identity();
     for(let i=this.bits.length-1;i>=0;i--) {
       const b=this.bits[i];
@@ -267,7 +313,7 @@ export class ArenaView {
       specks.setMatrixAt(i,tmp.matrix); specks.setColorAt(i,tint.set(b.color));
     });
     specks.count=this.bits.length;
-    for(const m of [specks,trails,rocks,this.marker,this.shade]) {
+    for(const m of [specks,trails,rocks,flares,waves,this.marker,this.shade]) {
       if(!m.count) continue;
       m.instanceMatrix.needsUpdate=true;
       if(m.instanceColor) m.instanceColor.needsUpdate=true;
@@ -381,6 +427,7 @@ export class ArenaView {
       const h=this.model(this.local,index,me,match.teamMode?me.team:0,this.foreground,false,true);
       const mastery=this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
       h.update({...this.units[me.id].pose,aim:v.aim,aspect,mastery},dt);
+      if(this.handLight)lightHands(this.handLight,this.handSky,this.world,cam,v,dt,match.blocks);
       renderer.clearDepth();
       renderer.render(this.foreground,this.handcam);
     }

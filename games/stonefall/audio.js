@@ -51,6 +51,90 @@ function sample(ctx, kind, variant) {
     for (let i=0; i<6; i++) noise(t+.031*i, .026, .22*v, 2700+rand()*1700);
   };
 
+  // Both the release and the contact use one cached voice per event, even
+  // when two players trigger different effects in the same frame.
+  function enchanted(impact) {
+    if (impact) {
+      tone(0,.16,.32,286,92);
+      grit(0,.65);
+    }
+    switch (variant) {
+      case 6: { // Sun Disc. A spinning edge and two slightly detuned brass partials.
+        if (impact) {
+          bronze(.009,782,.62);
+          noise(0,.085,.57,2750);
+          tone(.041,.29,.07,1810,1470);
+        } else {
+          noise(0,.29,.91,1220,.74,.028);
+          tone(.012,.36,.21,313,624,.028);
+          for (let i=0; i<5; i++) noise(.027+i*.044+i*i*.003,.059,.39-i*.06,3510-i*410,1.7);
+          tone(.048,.46,.076,1262,1212);
+          tone(.048,.41,.066,1270,1220);
+        }
+        break;
+      }
+      case 7: { // Storm Sling. String tension, a staggered arc, then thunder.
+        const t = impact ? 0 : .061;
+        if (!impact) {
+          noise(0,.19,.8,1060,.7,.032);
+          tone(0,.13,.13,238,906,.032);
+        }
+        tone(t,.15,.23,1610,147);
+        for (const s of [0,.009,.028,.062,.071,.12]) {
+          noise(t+s,.024,(.98-s*5)*(impact?1:.83),3220+rand()*1520,1.1,.0006);
+        }
+        noise(t+.02,impact ? .72 : .37,impact ? 1.23 : .76,242,.55,.026);
+        tone(t+.026,impact ? .57 : .32,impact ? .33 : .21,167,65,.016);
+        break;
+      }
+      case 8: { // Dawn Maul. The stone head gathers air before a low gong blooms.
+        const t = impact ? .008 : .097;
+        if (!impact) {
+          noise(0,.45,1.32,336,.68,.079);
+          noise(.014,.23,.39,1150,1.1,.075);
+          tone(0,.33,.22,242,72,.084);
+        }
+        grit(t,impact ? .85 : .56);
+        tone(t,.68,.36,144,54,.009);
+        tone(t+.008,.47,.16,279,143,.011);
+        bronze(t+.017,219,.35);
+        break;
+      }
+      case 9: { // Frost Orb. The crystal opens into a spray of glass on contact.
+        noise(0,impact ? .29 : .46,.44,4210,1.35,impact ? .003 : .052);
+        if (!impact) {
+          noise(0,.31,.78,1020,.95,.034);
+          tone(.015,.34,.17,284,741,.033);
+        }
+        const shards = impact ? [3310,2370,1675,2730,1210,2010] : [1110,1663,2231];
+        shards.forEach((hz,i)=>{
+          const t = impact ? i*.024 : .036+i*.038;
+          tone(t,.43-i*.024,.113/(1+i*.27),hz*1.047,hz,impact ? .001 : .009);
+          noise(t,.025,.21,4800,1.6);
+        });
+        break;
+      }
+      case 10: { // Twin Comets. Two staggered, crossing glides in the same sample.
+        const gap = impact ? .043 : .072;
+        noise(0,.23,.74,720,.85,.016);
+        tone(0,.31,.23,impact?504:169,impact?91:506,.012);
+        noise(gap,.26,.62,1690,.86,.014);
+        tone(gap,.33,.19,impact?772:941,impact?145:331,.009);
+        tone(gap+.014,.39,.075,1010,664,.019);
+        break;
+      }
+    }
+    // Leave headroom for overlapping players. Cap energy as well as peaks
+    // so long thunder and gong tails don't dominate the shorter attacks.
+    let peak = 0, energy = 0;
+    for (let i=0; i<length; i++) {
+      peak = Math.max(peak,Math.abs(mix[i]));
+      energy += mix[i]*mix[i];
+    }
+    const trim = Math.min(1,.94/peak,Math.sqrt(.007*RATE/energy));
+    if (trim<1) for (let i=0; i<length; i++) mix[i] *= trim;
+  }
+
   switch (kind) {
     case 'lyre': {
       // A damped delay line imitates a plucked string. A fractional tap keeps
@@ -79,6 +163,7 @@ function sample(ctx, kind, variant) {
       tone(.74, .24, .09, 1300, 1560, .04);
       break;
     case 'shot': {
+      if (variant>=6) { enchanted(false); break; }
       const club = variant % 3 === 2, sling = variant % 3 === 1;
       const scale = variant >= 3 ? .79 : 1;
       noise(0, .34, club ? 1.4 : .94, (club ? 370 : 880)*scale, .7, .056);
@@ -96,6 +181,7 @@ function sample(ctx, kind, variant) {
       break;
     }
     case 'impact':
+      if (variant>=6) { enchanted(true); break; }
       tone(0, .2, .41, 338, 106);
       noise(0, .086, 1.2, 810);
       grit(.014, .85);
@@ -306,10 +392,12 @@ export class Soundscape {
     const now = this.ctx.currentTime;
     const priority = PRIORITY.has(kind);
     if (!priority && this.voices.size >= 24) return;
-    if (now - this.last.get(kind) < (kind === 'hover' ? .07 : priority ? .008 : .019)) return;
-    this.last.set(kind, now);
+    const id = clamp(weapon|0, 0, 10);
+    const variant = kind === 'shot' || (kind === 'impact' && id>=6) ? id : kind === 'hit' && headshot ? 1 : 0;
+    const throttle = variant>=6 ? kind+'/'+variant : kind;
+    if (now - this.last.get(throttle) < (kind === 'hover' ? .07 : priority ? .008 : .019)) return;
+    this.last.set(throttle, now);
     const volume = 1 / (1 + (Math.max(0, Number(distance) || 0) / 6) ** 1.52);
-    const variant = kind === 'shot' ? clamp(weapon|0, 0, 5) : kind === 'hit' && headshot ? 1 : 0;
     const pitch = priority ? 1 : 1 + rand() * (kind === 'step' ? .15 : .067);
     this._voice(kind, variant, now, volume, clamp(Number(pan) || 0, -1, 1), pitch);
   }

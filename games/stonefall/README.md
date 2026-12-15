@@ -42,7 +42,7 @@ Jump toward a ledge and hold forward to pull up. Pull back to release. Low obsta
 | --- | --- |
 | Team Deathmatch | Reach the team elimination target. |
 | Deathmatch | Reach the individual target. |
-| Gun Game | Earn one elimination with each of six stages. Loadout perks and modifiers are disabled. |
+| Gun Game | Earn one elimination with each of 11 weapons, ending with Twin Comets. Loadout perks and modifiers are disabled. |
 | King of the Hill | Hold the central zone uncontested on the correct floor. |
 | Domination | Capture and hold A, B and C for points. |
 | Capture the Relic | Carry the opposing relic home. A fallen carrier loses it. |
@@ -66,6 +66,20 @@ Major encounters begin at waves 10, 15, 20 and 30. Watch for charges, sandstorms
 
 Keep six customizable setups. Select Stone, Sling or Club and then choose its variant, rune, charm and starting slot. Choose one passive, an active ability, a warrior and armor. A change from the pause menu takes effect on your next spawn. Career tracks arena and undead results separately in this browser. Progress through 55 ranks, optional prestige, daily challenges and 25 mastery levels per equipment variant.
 
+In **Loadouts**, select **Customize**, choose a slot, then select its current name to open the list. **Start with** sets the opening slot. Each of the five new variants is available immediately and keeps the slot's rune and charm.
+
+| Slot | New variant | Special effect |
+| --- | --- | --- |
+| Stone | Sun Disc | A perfect hit refunds up to half of the current cooldown. |
+| Stone | Frost Orb | Temporarily slows movement. Bosses recover sooner. |
+| Sling | Storm Sling | A perfect release gives a 40% damage bonus. |
+| Sling | Twin Comets | Sends out two projectiles. Perfect timing brings them closer together. |
+| Club | Dawn Maul | The shockwave from a hit reaches one nearby enemy for half damage. Cover blocks it. |
+
+### Graphics
+
+High and Ultra use detailed surface relief, sky reflections, moving shadows and light from braziers. Medium retains those effects at reduced resolution. Low uses smaller textures, simpler materials and baked floor shadows. The game builds the art locally and shares terrain, lighting and character resources across split-screen views.
+
 ### Private rooms
 
 Reload before playing so everyone uses the same version. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between rounds to invite more players.
@@ -79,6 +93,7 @@ Serve this directory on localhost and open it in a WebGL 2 browser. No build ste
 - `main.js` coordinates a single 60 Hz simulation. `pads.js` and `input.js` collect seat-specific controls.
 - `match.js`, `movement.js`, `bots.js`, `objectives.js` and `zombies.js` implement the host rules.
 - `maps.js`, `world.js` and `district.js` share solids with navigation, including the base and upper surface of each slab.
+- `ground.js`, `surfaces.js`, `warrior-surface.js` and `fallen-material.js` produce surface textures. `daylight.js`, `bounce.js` and `sky.js` handle sky lighting, local light and atmospheric effects.
 - `render.js` advances the scene once and draws each camera in its scissor region. `figures.js`, `fallen.js` and `arenaFx.js` provide animated models and effects.
 - `party.js` and `sync.js` handle versioned private rooms and independent snapshots. Horde caps are 15, 25 or 40 based on host graphics quality.
 - The Magic catalog entry remains at `lobby/lobby.html`.

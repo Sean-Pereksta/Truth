@@ -34,7 +34,7 @@ test('old profiles retain XP and starting slot and drop the obsolete assist pref
 
 test('all slot combinations round trip without changing other choices',()=>{
   for(const {code} of PRESETS)for(let slot=0;slot<3;slot++)
-  for(let variant=0;variant<2;variant++)for(let rune=0;rune<4;rune++)for(let charm=0;charm<4;charm++){
+  for(let variant=0;slot+3*variant<WEAPONS.length;variant++)for(let rune=0;rune<4;rune++)for(let charm=0;charm<4;charm++){
     const result=change(change(change(code,slot,'variant',variant),slot,'rune',rune),slot,'charm',charm);
     assert.ok(validKit(result));
     const weapon=slotWeapon(result,slot);
@@ -70,6 +70,9 @@ test('malformed saved choices are repaired independently',()=>{
   assert.equal(p.selected,0);
   assert.deepEqual(p.loadouts[0],{name:'Kora',code:0});
   assert.deepEqual(p.loadouts.slice(1),PRESETS.slice(1));
-  for(const [field,n] of [['variant',2],['perk',-1],['start',3],['rune',4],['charm',1.2],['aim',1]])
+  for(const [field,n] of [['variant',4],['perk',-1],['start',3],['rune',4],['charm',1.2],['aim',1]])
     assert.equal(change(57,0,field,n),57);
+  assert.equal(change(57,2,'variant',3),57);
+  assert.equal(validKit(1<<22),false);
+  assert.equal(validKit((1<<21)|(1<<10)),false);
 });

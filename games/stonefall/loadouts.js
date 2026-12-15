@@ -6,7 +6,17 @@ export const WEAPONS = [
   {name:'Club',           damage:68, cooldown:.49, speed:0,  range:2.6},
   {name:'Obsidian Shard', damage:29, cooldown:.30, speed:38, range:42},
   {name:'Heavy Sling',    damage:78, cooldown:.95, speed:43, range:54},
-  {name:'War Club',       damage:100,cooldown:.83, speed:0,  range:2.85}
+  {name:'War Club',       damage:100,cooldown:.83, speed:0,  range:2.85},
+  {name:'Sun Disc',       damage:27, cooldown:.34, speed:35, range:32,
+    effect:'Perfect hits refund half the cooldown.'},
+  {name:'Storm Sling',    damage:51, cooldown:.83, speed:64, range:68,
+    effect:'Perfect releases deal 40% extra damage.'},
+  {name:'Dawn Maul',      damage:79, cooldown:.86, speed:0,  range:2.72,
+    effect:'A shockwave strikes one nearby foe for half damage.'},
+  {name:'Frost Orb',      damage:43, cooldown:.64, speed:26, range:34,
+    effect:'Chills enemies and slows their movement.'},
+  {name:'Twin Comets',    damage:33, cooldown:.77, speed:43, range:45,
+    effect:'Two shots per cast. Perfect releases tighten the spread.'}
 ];
 export const RUNES=[
   {name:'No rune',icon:'empty',color:'#bcc8cb',effect:'Base attributes'},
@@ -27,18 +37,20 @@ export const PERKS=[
   {name:'Pathfinder',icon:'compass',effect:'+10% walk speed, −5 HP per second while healing',walk:5.5,sprint:7,regenDelay:4,regenRate:16}
 ];
 
-// Each slot occupies five bits. Bits 15–16 select the opening slot, 17–18 the perk.
-export const validKit = code => Number.isInteger(code) && code>=0 && code<2**19 && (code>>15&3)<3;
+// Keep the original 19 bits intact. Bits 19-21 give each family one extra
+// variant bit, so saved loadouts keep their original gear and attachments.
+export const slotWeapon = (code,slot) => slot+3*((code>>(5*slot)&1)+2*(code>>(19+slot)&1));
+export const validKit = code => Number.isInteger(code) && code>=0 && code<2**22 &&
+  (code>>15&3)<3 && slotWeapon(code,2)<WEAPONS.length;
 export const startSlot = code => code>>15&3;
 export const perkIndex = code => code>>17&3;
 export const traits = code => PERKS[perkIndex(code)];
-export const slotWeapon = (code,slot) => slot+(code>>(5*slot)&1)*3;
 const pairs=Array.from({length:16},(_,i)=>({rune:i&3,charm:i>>2}));
 export const attachments = (code,weapon) => pairs[code>>(5*(weapon%3)+1)&15];
 const round = n => Math.round(n*100)/100;
 const stats = WEAPONS.map((base,weapon)=>pairs.map(({rune,charm})=>{
   const r=RUNES[rune], c=CHARMS[charm];
-  // Reserve the original finisher for the fixed Gun Game ladder.
+  // Preserve the legacy War Club damage on the fixed Gun Game ladder.
   const damage=weapon===5 ? 84 : base.damage;
   return {...base,
     damage:Math.round(damage*(r.power||1)*(c.power||1)),
@@ -50,11 +62,13 @@ const stats = WEAPONS.map((base,weapon)=>pairs.map(({rune,charm})=>{
 export const weaponStats = (code,weapon) => !code ? WEAPONS[weapon] : stats[weapon][code>>(5*(weapon%3)+1)&15];
 
 export function change(code,slot,field,value) {
-  const fields={variant:[5*slot,1],rune:[5*slot+1,3],charm:[5*slot+3,3],start:[15,3],perk:[17,3]};
+  const fields={variant:[5*slot,3],rune:[5*slot+1,3],charm:[5*slot+3,3],start:[15,3],perk:[17,3]};
   if(!validKit(code)||!Number.isInteger(slot)||slot<0||slot>2||!Object.hasOwn(fields,field)) return code;
   const [shift,mask]=fields[field];
   if(!Number.isInteger(value)||value<0||value>mask)return code;
-  const next=(code&~(mask<<shift))|(value<<shift);
+  const next=field==='variant'
+    ? (code&~((1<<shift)|(1<<(19+slot))))|((value&1)<<shift)|((value>>1)<<(19+slot))
+    : (code&~(mask<<shift))|(value<<shift);
   return validKit(next)?next:code;
 }
 

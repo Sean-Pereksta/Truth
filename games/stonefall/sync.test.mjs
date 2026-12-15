@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { getMap } from './maps.js';
 import { Match } from './match.js';
 import { Replica, pack } from './sync.js';
-import { presetCode, slotWeapon, startSlot, traits } from './loadouts.js';
+import { WEAPONS, change, presetCode, slotWeapon, startSlot, traits } from './loadouts.js';
 
 function pair(mode = 'team') {
   const settings = {mode, map:getMap('harbor'), count:4};
@@ -97,9 +97,13 @@ test('malformed and stale frames are ignored without mutating the match', () => 
   const current = frame();
   for (const alter of [
     f => f.players.pop(), f => f.players[0][14] = Infinity,
-    f => f.players[0][0] = {}, f => f.players[0][7] = 6,
+    f => f.players[0][0] = {}, f => f.players[0][7] = WEAPONS.length,
     f => f.players[0][23] = presetCode(0),
-    f => f.events[0][1] = -1, f => f.events[0][0] = 'other',
+    f => f.events[0][1] = -1, f => f.events[0][0] = 'other', f => f.events[0][2] = WEAPONS.length,
+    f => f.extra[0][4].length = 6, f => f.extra[0][4].push(0), f => f.extra[0][4][10] = -1,
+    f => f.extra[0][0][f.extra[0][0].length-1] = 2.001,
+    f => f.projectiles.push([500,0,WEAPONS.length,0,0,0,0,0,0,0]),
+    f => f.projectiles.push([500,0,10,0,0,0,0,0,96001,0]),
     f => f.projectiles.push([500,99,0,0,0,0,0,0,0,0]), f => f.winner = 999,
   ]) {
     const bad = structuredClone(valid);
@@ -139,7 +143,7 @@ test('replicas only equip the host-approved kit when a new life begins', () => {
 test('invalid loadout codes and mismatched equipment cannot mutate the replica', () => {
   const {guest, replica, frame} = pair();
   const f = frame();
-  for (const kit of [undefined, null, NaN, -1, 1.4, 3 << 15, 1 << 19, '1', {speed:999}]) {
+  for (const kit of [undefined, null, NaN, -1, 1.4, 3 << 15, 1 << 22, (1 << 21) | (1 << 10), '1', {speed:999}]) {
     f.players[0][23] = kit;
     assert.equal(replica.receive(f), false);
   }
@@ -148,4 +152,87 @@ test('invalid loadout codes and mismatched equipment cannot mutate the replica',
   assert.equal(replica.receive(f), false);
   assert.equal(guest.players[0].kit, 0);
   assert.equal(replica.seq, 0);
+});
+
+test('all eleven Gun Game stages and the final elimination replicate in order', () => {
+  const {host, guest, replica, frame} = pair('gun');
+  const [p, target] = host.players;
+  assert.equal(host.limit, 11);
+  assert.ok(replica.receive(frame()));
+  for (let weapon = 0; weapon < host.limit; weapon++) {
+    assert.equal(guest.players[0].weapon, weapon);
+    assert.equal(guest.players[0].kit, 0);
+    host.spawn(target);
+    host.hit(p, target, weapon, false, target.x, 1, target.z, 100);
+    assert.ok(replica.receive(frame()));
+    assert.equal(guest.events.at(-1).type, 'kill');
+    assert.equal(guest.events.at(-1).weapon, weapon);
+    assert.equal(guest.players[0].weaponKills[weapon], 1);
+    assert.equal(guest.over, weapon === host.limit - 1);
+  }
+  assert.equal(guest.winner, p.id);
+  assert.equal(guest.players[0].kills, 11);
+  assert.deepEqual(guest.players[0].weaponKills, Array(11).fill(1));
+});
+
+test('extended kits, high-speed shots and player chill survive quantization', () => {
+  const {host, guest, replica, frame} = pair();
+  const p = host.players[1], copy = guest.players[1];
+  for (let weapon = 6; weapon <= 10; weapon++) {
+    const slot = weapon % 3;
+    const variant = change(0, slot, 'variant', Math.floor(weapon / 3));
+    p.nextKit = change(change(variant, slot, 'rune', 3), slot, 'charm', 3);
+    host.spawn(p, slot);
+    assert.equal(p.weapon, weapon);
+    assert.ok(replica.receive(frame()));
+    assert.equal(copy.kit, p.kit);
+    assert.equal(copy.weapon, weapon);
+    assert.deepEqual(guest.stats(copy), host.stats(p));
+    if (weapon === 7) {
+      p.pitch = Math.PI / 2;
+      host.fire(p);
+      assert.ok(replica.receive(frame()));
+      assert.equal(guest.projectiles[0].vy, 76.8);
+      assert.ok(host.advance(host.projectiles[0], .92));
+      assert.ok(replica.receive(frame()));
+      replica.advance(1);
+      assert.ok(guest.projectiles[0].y > 65);
+    }
+  }
+  p.chill = 1.2344;
+  assert.ok(replica.receive(frame()));
+  assert.equal(copy.chill, 1.234);
+  p.chill = 0;
+  assert.ok(replica.receive(frame()));
+  assert.equal(copy.chill, 0);
+});
+
+test('paired comets retain separate identities when reordered, blended and retired', () => {
+  const {host, guest, replica, frame} = pair();
+  const p = host.players[2];
+  p.nextKit = change(0, 1, 'variant', 3);
+  host.spawn(p, 1);
+  host.fire(p);
+  assert.ok(replica.receive(frame()));
+  assert.equal(guest.projectiles.length, 2);
+  const [a, b] = guest.projectiles;
+  assert.notEqual(a.id, b.id);
+  assert.ok(guest.projectiles.every(s => s.owner === p.id && s.weapon === 10));
+  const bad = frame();
+  bad.projectiles[1][0] = a.id;
+  assert.equal(replica.receive(bad), false);
+  host.projectiles.reverse();
+  host.projectiles[0].x = 4;
+  host.projectiles[1].x = -2;
+  host.time += .066;
+  assert.ok(replica.receive(frame()));
+  replica.advance(.1);
+  assert.equal(guest.projectiles[0], b);
+  assert.equal(guest.projectiles[1], a);
+  assert.equal(a.x, -2);
+  assert.equal(b.x, 4);
+  host.projectiles.pop();
+  assert.ok(replica.receive(frame()));
+  assert.equal(guest.projectiles.length, 1);
+  assert.equal(guest.projectiles[0], b);
 });

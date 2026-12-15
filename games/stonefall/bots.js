@@ -1,4 +1,5 @@
 import {eye} from './movement.js';
+import {change,slotWeapon,weaponStats} from './loadouts.js';
 // Perception, decisions and navigation. Bots return the same controls as a
 // human. They never set their coordinates, health, equipment or damage.
 export const SKILL = {
@@ -10,6 +11,14 @@ export const SKILL = {
   legendary: {reaction:.190, turn:7.7, error:.028, lead:.94, delay:.09, fov:128, memory:4.8, think:.10, pace:1}
 };
 export const PERSONALITIES=['aggressive','hunter','defender','flanker','acrobat','protector','objective','survivor'];
+// Bot-only variant choices. Build them with the same validation and neutral
+// modifiers as a fresh kit. The first four warriors cover the whole roster.
+const rotations=[
+  [2,2,2],[3,3,0],[0,1,1],[1,0,2],
+  [2,3,1],[3,2,2],[1,3,0],[0,1,1]
+].map(row=>row.reduce((kit,variant,slot)=>change(kit,slot,'variant',variant),0));
+export const botKit=index=>rotations[Math.max(0,index|0)%rotations.length];
+const SUN_DISC=6, STORM_SLING=7, FROST_ORB=9, TWIN_COMETS=10;
 const ranks=Object.keys(SKILL);
 export function botConfig(preset,difficulty,index,team) {
   const i=Math.max(0,index|0), rank=ranks.indexOf(difficulty);
@@ -289,6 +298,22 @@ function varyAim(m,b,skill) {
   b.errorX=(2*m.random()-1)*skill.error;
   b.errorY=(2*m.random()-1)*skill.error*.75;
 }
+function chooseSlot(m,p,q,d) {
+  if(m.mode==='infected' && p.team) return 2;
+  if(m.restriction>=0) return m.restriction;
+  const kit=p.kit??0;
+  const reach=weaponStats(kit,slotWeapon(kit,2)).range;
+  if(Math.hypot(d,p.y-q.y)<reach-.06) return 2;
+  const stone=slotWeapon(kit,0), sling=slotWeapon(kit,1);
+  const running=q.sprint || Math.hypot(q.vx||0,q.vz||0)>4;
+  // Open with frost, then follow with a second family during its effect.
+  // Comets are more effective while the two projectiles are close together.
+  if(stone===FROST_ORB) return !q.chill && d<(running?13:9) ? 0 : 1;
+  if(sling===TWIN_COMETS && d<10) return 1;
+  if(sling===STORM_SLING && (d>10 || running && d>6)) return 1;
+  if(stone===SUN_DISC) return d<11 ? 0 : 1;
+  return d>13 || p.role%3===1 ? 1 : 0;
+}
 const closest=(p,list)=>list.reduce((a,b)=>!a || distance(p,b)<distance(p,a)?b:a,null);
 function decide(m,p,skill) {
   const b=p.brain,style=p.personality;
@@ -377,10 +402,7 @@ function decide(m,p,skill) {
   b.route=waypoint!==goal || goal!==b.memory;
   b.way={...point(waypoint),jump:waypoint.jump,gap:waypoint.gap};
   if(race || waypoint.jump || p.y>0) b.think=Math.min(b.think,.09);
-  b.slot=undefined;
-  if(q && m.mode!=='gun' && p.cooldown<=.18) {
-    b.slot=d<2.55 && Math.abs(p.y-q.y)<1.6 ? 2 : d>13 || p.role%3===1 ? 1 : 0;
-  }
+  b.slot=q && m.mode!=='gun' && p.cooldown<=.18 ? chooseSlot(m,p,q,d) : undefined;
   if(b.anchor && distance(p,b.anchor)<.22 && !b.hold && !p.climb &&
       (!b.way.jump || p.stamina>=21) && (b.route || !q)) {
     b.stalled+=b.think;
@@ -417,7 +439,7 @@ export function bot(p,dt) {
   if(target && !inSight(m,p,target,skill)) {b.seen=false; b.think=0;}
   const dx=b.way.x-p.x,dz=b.way.z-p.z,len=Math.max(.05,Math.hypot(dx,dz));
   let mx=dx/len,mz=dz/len,yaw=Math.atan2(-dx,-dz),pitch=0;
-  let sprint=p.stamina>31,fire=false,guard=false,ability=false,crouch=false;
+  let sprint=p.stamina>31,fire=false,guard=false,ability=false,crouch=false,charge=false;
   if(target && b.seen && !b.way.jump) {
     const w=m.stats(p),d=dist(p,target);
     const t=w.speed ? d/w.speed : 0;
@@ -428,14 +450,28 @@ export function bot(p,dt) {
     const close=!w.speed;
     const linedUp=Math.abs(angle(yaw-p.yaw))<(close?.56:.115) && Math.abs(pitch-p.pitch)<.17;
     guard=skill.reaction<=.375 && d<2.7 && p.stamina>30 && !target.cooldown && b.wait>.15 && !p.guard;
-    fire=linedUp && !p.cooldown && !guard && b.wait<=0 && !target.shield && d<(close?w.range-.06:Math.min(36,w.range));
-    if(fire) {
+    const switching=b.slot!=null && p.weapon!=null && p.weapon%3!==b.slot;
+    const ready=!switching && !p.swap && !p.cooldown && !p.stun && !guard && !p.guard && !(p.guardWait>.42);
+    fire=linedUp && ready && b.wait<=0 && !target.shield &&
+      (close?distance(p,target)<w.range-.06:d<Math.min(36,w.range));
+    // Skilled bots sometimes use the same timed input as players. Timing
+    // error narrows by difficulty. Both cooldown and release stay in Match.
+    if(fire && !p.charge && skill.reaction<=.375 && d>6 &&
+        (p.weapon===SUN_DISC || p.weapon===STORM_SLING || p.weapon===TWIN_COMETS) &&
+        m.random()<.62) {
+      b.releaseAt=.55+(m.random()-.5)*skill.error*4;
+      charge=true;
+    } else if(p.charge>0 && ready && d>4 && p.charge<b.releaseAt) {
+      charge=fire=true;
+    }
+    if(!charge && (fire || p.charge>0)) {
       b.wait=w.cooldown+skill.delay*(.6+m.random());
       varyAim(m,b,skill);
     }
     ability=skill.reaction<=.5 && p.hp<52 && d<12;
     if(!b.route && !close) {
-      const ideal=p.personality==='aggressive'?4:p.personality==='survivor'?12:7+p.role%4*1.6;
+      const preferred=p.personality==='aggressive'?4:p.personality==='survivor'?12:7+p.role%4*1.6;
+      const ideal=p.weapon===TWIN_COMETS?Math.min(6,preferred):p.weapon===STORM_SLING?Math.max(10,preferred):preferred;
       const chase=clamp((d-ideal)*.3,-.8,1);
       const strafe=b.strafe*(d>ideal+4?.32:.72);
       mx=-Math.sin(yaw)*chase+Math.cos(yaw)*strafe;
@@ -458,6 +494,6 @@ export function bot(p,dt) {
   return {
     yaw:facing,pitch:p.pitch+clamp(pitch-p.pitch,-skill.turn*dt,skill.turn*dt),
     forward,right:(Math.cos(facing)*mx-Math.sin(facing)*mz)*norm,
-    sprint,fire,weapon:b.slot,jump:!!jump,crouch,guard,ability
+    sprint,fire,aim:charge,charge,weapon:b.slot,jump:!!jump,crouch,guard,ability
   };
 }

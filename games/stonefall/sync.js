@@ -1,17 +1,17 @@
 // Each data channel carries complete host snapshots. No delta depends on the
 // previous packet, so Party can drop intermediate frames on a slow connection.
-import {slotWeapon, traits, validKit} from './loadouts.js';
+import {WEAPONS, slotWeapon, traits, validKit} from './loadouts.js';
 
 import {cleanBuild} from './build.js';
 import {undeadKinds} from './zombies.js';
 
 // Positional rows avoid repeating key names for every member of a horde.
-const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade'.split(' ');
+const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill'.split(' ');
 const extra=p=>[numeric.map(k=>round(p[k]??(k==='maxHp'?100:0))),Boolean(p.crouch),Boolean(p.climb),
   Boolean(p.grounded),p.weaponKills.slice(),cleanBuild(p),p.relic||'',p.blessings?.slice()||[],p.prompt||'',p.reward||''];
 const undead=(z,time)=>[z.id,z.kind,z.name,z.hp,z.maxHp,z.scale,z.boss,z.hidden,z.action,z.phase,
   ...[z.x,z.y,z.z,radians(z.yaw),z.speed,z.climbProgress,z.noise,z.head,z.wind,z.rush,z.stun,
-    Math.max(0,z.actionUntil-time)].map(x=>milli(x||0))];
+    Math.max(0,z.actionUntil-time),z.chill].map(x=>milli(x||0))];
 function snapshotState(m){
   const s=m.state;
   return {points:s.points.map(p=>[p.owner,p.capturing,round(p.progress)]),
@@ -59,7 +59,10 @@ const int = (x, lo, hi) => Number.isInteger(x) && between(x, lo, hi);
 const row = (data, length) => Array.isArray(data) && data.length === length;
 const coord = value => int(value, -64000, 64000);
 const stat = value => int(value, 0, 10000000);
-const weapon = value => int(value, 0, 5);
+const weapon = value => int(value, 0, WEAPONS.length - 1);
+// Include flight above the arena and the fastest rune-enhanced shots.
+const altitude = value => int(value, 0, 128000);
+const velocity = value => int(value, -96000, 96000);
 
 function validPlayer(p, last) {
   return row(p, 24) && typeof p[0] === 'string' && p[0].length <= 64 &&
@@ -74,7 +77,7 @@ function validPlayer(p, last) {
 function validEvent(e, last) {
   if (!row(e, 11) || !['shot', 'hit', 'impact', 'spawn', 'kill'].includes(e[0])) return false;
   const needsTarget = e[0] !== 'shot' && e[0] !== 'impact';
-  return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && int(e[4], 0, 65000) &&
+  return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && altitude(e[4]) &&
     coord(e[5]) && int(e[6], needsTarget ? 0 : -1, last) && int(e[7], 0, 1) &&
     int(e[8], 0, 9999) && int(e[9], 0, 9999) && stat(e[10]);
 }
@@ -83,8 +86,8 @@ const str=x=>typeof x==='string'&&x.length<=180;
 const flag=x=>typeof x==='boolean';
 const list=(a,n,ok)=>row(a,n)&&Array.from(a).every(ok);
 function validExtra(a){
-  return row(a,10)&&list(a[0],numeric.length,x=>between(x,0,1e8))&&
-    flag(a[1])&&flag(a[2])&&flag(a[3])&&list(a[4],6,stat)&&
+  return row(a,10)&&list(a[0],numeric.length,(x,i)=>between(x,0,numeric[i]==='chill'?2:1e8))&&
+    flag(a[1])&&flag(a[2])&&flag(a[3])&&list(a[4],WEAPONS.length,stat)&&
     str(a[6])&&Array.isArray(a[7])&&a[7].length<=4&&a[7].every(str)&&str(a[8])&&str(a[9]);
 }
 const monsterActions=new Set(['','rise','strike','smash','stunned','charge','howl','summon','venom','fire','flood']);
@@ -109,12 +112,13 @@ function validHorde(f,m){
       !z.hazards.every(h=>validField(h,m.players.length)))return false;
   const seen=new Set();
   for(const a of f.undead){
-    if(!row(a,22)||seen.has(a[0])||!int(a[0],100,139)||!undeadKinds.includes(a[1])||!str(a[2])||
+    if(!row(a,23)||seen.has(a[0])||!int(a[0],100,139)||!undeadKinds.includes(a[1])||!str(a[2])||
       !int(a[4],1,9999)||!int(a[3],0,a[4])||!between(a[5],.1,3)||!flag(a[6])||
       !flag(a[7])||!monsterActions.has(a[8])||!int(a[9],1,2)||
       !coord(a[10])||!int(a[11],0,48000)||!coord(a[12])||!int(a[13],-3142,3142)||
       !int(a[14],0,64000)||!int(a[15],0,1000)||!int(a[16],0,10000)||
-      ![0,1000,2000].includes(a[17])||!a.slice(18).every(v=>int(v,0,10000)))return false;
+      ![0,1000,2000].includes(a[17])||!a.slice(18,22).every(v=>int(v,0,10000))||
+      !int(a[22],0,2000))return false;
     seen.add(a[0]);
   }
   return true;
@@ -149,7 +153,7 @@ function validFrame(f, match) {
       !row(f.scores, 2) || !stat(f.scores[0]) || !stat(f.scores[1]) ||
       !int(f.zoneTeam, -1, 1) || typeof f.zoneContested !== 'boolean' ||
       !row(f.zoneProgress, 2) || !between(f.zoneProgress[0], 0, 1) || !between(f.zoneProgress[1], 0, 1) ||
-      !row(f.players, last + 1) || !Array.isArray(f.projectiles) || f.projectiles.length > 64 ||
+      !row(f.players, last + 1) || !Array.isArray(f.projectiles) || f.projectiles.length > 96 ||
       !Array.isArray(f.events) || f.events.length > 128) return false;
   if(!validState(f,match))return false;
   const max=match.mode==='zombies'?139:last;
@@ -163,9 +167,9 @@ function validFrame(f, match) {
   const ids = new Set();
   for (const s of f.projectiles) {
     if (!row(s, 10) || !int(s[0], 1, 1000000) || ids.has(s[0]) ||
-        !int(s[1], 0, last) || !weapon(s[2]) || !coord(s[3]) || !int(s[4], 0, 65000) ||
-        !coord(s[5]) || !int(s[6], -70000, 70000) || !int(s[7], -70000, 70000) ||
-        !int(s[8], -70000, 70000) || !stat(s[9])) return false;
+        !int(s[1], 0, last) || !weapon(s[2]) || !coord(s[3]) || !altitude(s[4]) ||
+        !coord(s[5]) || !velocity(s[6]) || !velocity(s[7]) ||
+        !velocity(s[8]) || !stat(s[9])) return false;
     ids.add(s[0]);
   }
   return true;
@@ -226,7 +230,7 @@ export class Replica {
     });
     unpackState(frame,m);
     const old=new Map(m.zombies.map(z=>[z.id,z]));
-    m.zombies=frame.undead.map(([id,kind,name,hp,maxHp,scale,boss,hidden,action,phase,x,y,z,yaw,speed,climb,noise,head,wind,rush,stun,actionLeft])=>{
+    m.zombies=frame.undead.map(([id,kind,name,hp,maxHp,scale,boss,hidden,action,phase,x,y,z,yaw,speed,climb,noise,head,wind,rush,stun,actionLeft,chill])=>{
       const body=old.get(id)||{};
       const target={x:x/1000,y:y/1000,z:z/1000,yaw:yaw/1000,pitch:0,speed:speed/1000};
       if(snap||spawns.has(id)||!body.hp||body.kind!==kind||
@@ -234,7 +238,7 @@ export class Replica {
       else this.targets.push({body,target});
       return Object.assign(body,{id,kind,name:clean(name),hp,maxHp,scale,boss,hidden,action,phase,
         team:1,isZombie:true,weapon:2,kit:0,shield:0,climb:!!climb,climbProgress:climb/1000,noise:noise/1000,
-        head:head/1000,wind:wind/1000,rush:rush/1000,stun:stun/1000,actionUntil:m.time+actionLeft/1000});
+        head:head/1000,wind:wind/1000,rush:rush/1000,stun:stun/1000,chill:chill/1000,actionUntil:m.time+actionLeft/1000});
     });
     const previous = new Map(m.projectiles.map(s => [s.id, s]));
     m.projectiles = frame.projectiles.map(([id, owner, weapon, x, y, z, vx, vy, vz, left]) => {

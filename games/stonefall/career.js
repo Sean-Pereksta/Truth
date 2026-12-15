@@ -1,4 +1,4 @@
-import {slotWeapon,startSlot} from './loadouts.js';
+import {slotWeapon,startSlot,WEAPONS} from './loadouts.js';
 
 export const warriors=['Leon','Darius','Nuru','Kyra'];
 export const armors=['Bronze','Iron','Jade','Royal'];
@@ -41,7 +41,7 @@ export function defaultBuild(i){
   return {warrior:i%4,armor:i%3,perk:'',ability:Object.keys(abilities)[i%4]};
 }
 function restoreRecord(s,maps,levels){
-  return {...tally(s,fields),weaponKills:vector(s?.weaponKills,6),
+  return {...tally(s,fields),weaponKills:vector(s?.weaponKills,WEAPONS.length),
     visits:tally(s?.visits,maps),difficulties:tally(s?.difficulties,levels)};
 }
 function daily(old,date){
@@ -52,7 +52,7 @@ function daily(old,date){
 export function restoreCareer(old,maps,levels,date=new Date()){
   const prestige=safe(old?.prestige);
   return {...restoreRecord(old,maps,levels),undead:restoreRecord(old?.undead,maps,levels),
-    xp:safe(old?.xp),prestige,mastery:vector(old?.mastery,6),daily:daily(old?.daily,date),
+    xp:safe(old?.xp),prestige,mastery:vector(old?.mastery,WEAPONS.length),daily:daily(old?.daily,date),
     builds:Array.from({length:6},(_,i)=>{
       const b=old?.builds?.[i], init=defaultBuild(i);
       return {
@@ -78,7 +78,7 @@ export function recordMatch(p,match,me,win,date=new Date()){
   if(Object.hasOwn(s.visits,match.map.id))s.visits[match.map.id]++;
   if(Object.hasOwn(s.difficulties,match.difficulty))s.difficulties[match.difficulty]++;
   const unlocks=[];
-  for(let i=0;i<6;i++){
+  for(let i=0;i<WEAPONS.length;i++){
     const kills=safe(me.weaponKills?.[i]),prev=masteryLevel(p.mastery[i]);
     s.weaponKills[i]+=kills;
     p.mastery[i]+=kills;

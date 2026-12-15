@@ -1,11 +1,10 @@
-import { icon } from './icons.js';
+import { icon, weaponIcon } from './icons.js';
 import { WEAPONS, weaponStats, attachments, RUNES, CHARMS } from './loadouts.js';
 
 const byId=id=>document.getElementById(id);
 import {objectiveLabel} from './objectives.js';
 import {abilities} from './career.js';
 const names={dom:'Domination',relic:'Capture the Relic',last:'Last Warrior',duel:'Gladiator Duel',infected:'Infected',race:'Parkour Race',siege:'Siege',zombies:'Rise of the Fallen',team:'Team Deathmatch',ffa:'Deathmatch',hill:'King of the Hill',gun:'Gun Game'};
-const gear=['rock','sling','club','rock','sling','club'];
 const teal='#63efde',red='#ff7562',gold='#f4ca7c';
 const tau=Math.PI*2;
 function label(el,value) {
@@ -195,7 +194,7 @@ export class HUD {
       return name;
     };
     const glyph=document.createElement('i');
-    glyph.innerHTML=icon(gear[e.weapon]);
+    glyph.innerHTML=icon(weaponIcon(e.weapon));
     row.append(actor(by),glyph,actor(target));
     if(self || e.target===me.id) row.className='personal';
     row.dataset.expires=match.time+4.5;
@@ -253,7 +252,7 @@ export class HUD {
     label(this.hp,me.hp);
     this.health.style.transform='scaleX('+me.hp/(me.maxHp||100)+')';
     this.life.classList.toggle('low',me.hp<=30);
-    label(this.protection,me.shield>0 ? 'Protected' : me.streak>1 ? me.streak+' streak' : '');
+    label(this.protection,me.shield>0 ? 'Protected' : me.chill>0 ? 'Chilled' : me.streak>1 ? me.streak+' streak' : '');
     if(this.current!==me.weapon || this.kit!==me.kit) {
       this.kit=me.kit;
       const {rune,charm}=attachments(me.kit,me.weapon);
@@ -261,7 +260,7 @@ export class HUD {
       this.attachments.innerHTML=badges.map(item=>'<i style="color:'+item.color+'">'+icon(item.icon)+'</i>').join('');
       this.weapon.setAttribute('aria-label',[WEAPONS[me.weapon].name,...badges.map(a=>a.name)].join(', '));
       this.current=me.weapon;
-      this.gearIcon.innerHTML=icon(gear[me.weapon]);
+      this.gearIcon.innerHTML=icon(weaponIcon(me.weapon));
       label(this.gearName,WEAPONS[me.weapon].name);
     }
     const power=Math.max(0,1-me.cooldown/weaponStats(me.kit,me.weapon).cooldown);

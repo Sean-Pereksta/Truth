@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Routes,SKILL,PERSONALITIES,botConfig,bot} from './bots.js';
+import {Routes,SKILL,PERSONALITIES,botConfig,botKit,bot} from './bots.js';
+import {validKit,slotWeapon,WEAPONS,presetCode} from './loadouts.js';
+import {Match} from './match.js';
 import {walk,resetMotion} from './movement.js';
 import {getMap,ARENAS} from './maps.js';
 
@@ -26,6 +28,54 @@ test('six difficulties and per-slot presets',()=>{
   assert.equal(new Set(roster('mixed').map(b=>b.difficulty)).size,6);
   assert.equal(roster('legend').filter(b=>b.difficulty==='legendary').length,1);
   assert.ok(roster('elite').every(b=>b.team===0 || SKILL[b.difficulty].reaction<=.26));
+});
+test('bot variants cover all equipment without replacing player selections',()=>{
+  const roster=Array.from({length:4},(_,i)=>botKit(i));
+  assert.ok(roster.every(validKit));
+  const ids=roster.flatMap(kit=>[0,1,2].map(slot=>slotWeapon(kit,slot)));
+  assert.deepEqual(new Set(ids),new Set(WEAPONS.keys()));
+  const settings={map:getMap(),count:7,humans:2,kits:[presetCode(4),presetCode(2)],seed:262};
+  const m=new Match(settings);
+  assert.deepEqual(m.players.slice(0,2).map(p=>p.kit),settings.kits);
+  assert.deepEqual(m.players.slice(2,6).map(p=>p.kit),roster);
+  assert.ok(new Match({...settings,mode:'gun'}).players.every(p=>!p.kit && !p.weapon));
+});
+test('bot choices respond to movement, current frost, separation and mode restrictions',()=>{
+  const m=scene(), [q,p]=m.players;
+  function choice(index,d) {
+    p.kit=botKit(index);p.brain.think=0;
+    q.z=-d;
+    const slot=bot.call(m,p,dt).weapon;
+    return slot===undefined ? undefined : slotWeapon(p.kit,slot);
+  }
+  assert.equal(choice(0,2),8);
+  assert.equal(choice(0,8),6);
+  q.sprint=true;
+  assert.equal(choice(0,8),7);
+  assert.equal(choice(1,8),9);
+  q.chill=1;
+  assert.equal(choice(1,8),10);
+  m.restriction=0;
+  assert.equal(choice(1,8),9);
+  m.mode='gun';
+  assert.equal(choice(1,8),undefined);
+});
+test('skilled bot completes a timed Storm Sling release with the shared cooldown',()=>{
+  const map={size:48,zone:{x:0,z:0},blocks:[],spawns:[{x:0,z:-8},{x:0,z:8}]};
+  const m=new Match({map,count:2,difficulty:'legendary',restriction:1,seed:125});
+  m.random=()=>.5;
+  const [q,p]=m.players;
+  q.shield=0;
+  let held=0;
+  for(let i=0;i<120 && !p.shots;i++) {
+    m.step(dt);
+    held=Math.max(held,p.charge);
+  }
+  assert.equal(p.weapon,7);
+  assert.ok(held>=.48 && held<=.64);
+  assert.equal(p.shots,1);
+  assert.ok(p.perfect>0);
+  assert.equal(p.cooldown,m.stats(p).cooldown);
 });
 test('a sighting expires and the bot cannot track changes behind a wall',()=>{
   const m=scene(),[q,p]=m.players;

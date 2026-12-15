@@ -257,15 +257,15 @@ test('club only registers within reach and never across a barrier',()=>{
 test('gun game locks equipment and needs a kill with each item in order',()=>{
   const m=session('gun');
   const [p,q]=m.players;
-  for (let index=0;index<6;index++) {
+  for (let index=0;index<WEAPONS.length;index++) {
     Object.assign(q,{hp:100,x:0,z:3,shield:0,respawn:0});
     assert.equal(p.weapon,index);
     for (let i=0; i<200 && p.kills===index; i++) play(m,1,{weapon:2,fire:true});
     assert.equal(p.kills,index+1);
-    assert.equal(m.over,index===5);
+    assert.equal(m.over,index===WEAPONS.length-1);
   }
   const kills=m.events.filter(e=>e.type==='kill');
-  assert.deepEqual(kills.map(e=>e.weapon),[0,1,2,3,4,5]);
+  assert.deepEqual(kills.map(e=>e.weapon),WEAPONS.map((_,i)=>i));
   assert.ok(kills[0].headshot);
   assert.equal(m.winner,0);
   const time=m.time;

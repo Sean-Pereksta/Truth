@@ -1,12 +1,13 @@
-import {icon} from './icons.js';
+import {icon,weaponIcon} from './icons.js';
 import {WEAPONS,PRESETS,RUNES,CHARMS,PERKS,attachments,activeCode,startSlot,slotWeapon,weaponStats,traits,change,cleanLabel} from './loadouts.js';
 
-import {abilities,talents,defaultBuild,warriors,armors} from './career.js';
+import {abilities,talents,defaultBuild,warriors,armors,masteryLevel} from './career.js';
 const extra=list=>Object.entries(list).map(([key,[name,icon,effect]])=>({key,name,icon,effect}));
 const passives=[...PERKS,...extra(talents)], actives=extra(abilities);
 const $=id=>document.getElementById(id);
-const glyphs=['rock','sling','club'];
 const families=['Stone','Sling','Club'];
+const familyItems=slot=>WEAPONS.filter((item,i)=>i%3===slot);
+const displayDamage=(w,a)=>(w===10?'2×':'')+a.damage;
 const fields={rune:['Rune',RUNES],charm:['Charm',CHARMS],perk:['Passive',passives],ability:['Ability',actives]};
 const crest=(item)=>`<i style="color:${item.color||'var(--gold)'}">${icon(item.icon)}</i>`;
 const badge=(code,weapon)=> {
@@ -20,14 +21,14 @@ const weaponTitle=code=>WEAPONS[openWeapon(code)].name;
 function statsLine(code,w) {
   const a=weaponStats(code,w);
   // Use unitless game damage and seconds. Keep the same metrics in the comparison panel.
-  return `<span>${a.damage} DMG</span> · <span>${a.cooldown.toFixed(2)}s</span> · <span>${a.range}m</span>`;
+  return `<span>${displayDamage(w,a)} DMG</span> · <span>${a.cooldown.toFixed(2)}s</span> · <span>${a.range}m</span>`;
 }
 
 function meters(code,w){
   const a=weaponStats(code,w);
-  const stats=[['Damage',a.damage,105,''],['Cooldown',a.cooldown,1.2,'s'],['Range',a.range,a.speed?68:4,'m']];
-  if(a.speed)stats.push(['Speed',a.speed,60,'']);
-  return stats.map(([k,v,max,unit])=>`<div><small>${k}</small><b>${v}${unit}</b><div><i style="width:${Math.min(100,100*v/max)}%"></i></div></div>`).join('');
+  const stats=[['Damage',a.damage*(w===10?2:1),120,displayDamage(w,a)],['Cooldown',a.cooldown,1.4,a.cooldown.toFixed(2)+'s'],['Range',a.range,a.speed?95:4,a.range+'m']];
+  if(a.speed)stats.push(['Speed',a.speed,85,a.speed]);
+  return stats.map(([k,v,max,label])=>`<div><small>${k}</small><b>${label}</b><div><i style="width:${Math.min(100,100*v/max)}%"></i></div></div>`).join('');
 }
 
 // Names are restored through cleanLabel, which removes markup delimiters.
@@ -40,7 +41,7 @@ function kitCards(profile) {
   return profile.loadouts.map(({code},i)=>{
     const w=openWeapon(code), {rune}=attachments(code,w);
     return `<button class="kit-card" data-kit="${i}" aria-pressed="${i===profile.selected}" style="--sigil:${RUNES[rune].color}">
-      <i>${icon(glyphs[w%3])}</i><div><strong data-kit-name="${i}"></strong><span>${WEAPONS[w].name}</span></div>
+      <i>${icon(weaponIcon(w))}</i><div><strong data-kit-name="${i}"></strong><span>${WEAPONS[w].name}</span></div>
       ${i===profile.selected?icon('check'):''}</button>`;
   }).join('');
 }
@@ -103,7 +104,7 @@ export class Armory {
   refresh(){
     const btn=$('kitShortcut'), p=this.profile, code=this.code;
     const fixed=p.mode==='gun'&&!this.lobby.waiting;
-    btn.innerHTML=icon(fixed?'gun':glyphs[startSlot(code)])+'<b></b><span></span>'+icon('next');
+    btn.innerHTML=icon(fixed?'gun':weaponIcon(openWeapon(code)))+'<b></b><span></span>'+icon('next');
     btn.querySelector('b').textContent=fixed?'Gun Game':p.loadouts[p.selected].name;
     btn.querySelector('span').textContent=fixed?'Fixed gear':weaponTitle(code);
     btn.setAttribute('aria-label','Loadouts · '+btn.querySelector('b').textContent);
@@ -119,9 +120,9 @@ export class Armory {
         <div class="kit-summary">
           <div class="kit-kitline">${crest(this.passive)}<b>${this.passive.name}</b><span>${this.passive.effect}</span></div>
           <div class="kit-kitline">${crest(this.active)}<b>${this.active.name}</b><span>${this.active.effect}</span></div>
-          ${glyphs.map((g,i)=>{
+          ${families.map((_,i)=>{
             const id=slotWeapon(code,i);
-            return `<div class="kit-item">${icon(g)}<b>${WEAPONS[id].name}</b>${i===active?'<small>Start</small>':''}<div>${badge(code,id)}</div></div>`;
+            return `<div class="kit-item">${icon(weaponIcon(id))}<b>${WEAPONS[id].name}</b>${i===active?'<small>Start</small>':''}<div>${badge(code,id)}</div></div>`;
           }).join('')}
         </div>${restriction}
         <div class="kit-buttons"><button class="frame" data-action="play">Play ${icon('arrow')}</button>
@@ -134,10 +135,11 @@ export class Armory {
         <button class="frame" data-action="name" aria-label="Rename loadout">${icon('edit')}</button>
         <button class="frame" data-action="reset" aria-label="Restore preset">${icon('reset')}</button>
       </div>
-      <div class="kit-tabs">${families.map((f,i)=>`<button data-slot="${i}" aria-pressed="${i===slot}">${icon(glyphs[i])} ${f}${i===active?icon('star'):''}</button>`).join('')}</div>
+      <div class="kit-tabs">${families.map((f,i)=>`<button data-slot="${i}" aria-pressed="${i===slot}">${icon(weaponIcon(slotWeapon(code,i)))} ${f}${i===active?icon('star'):''}</button>`).join('')}</div>
       <div class="kit-detail">
-        <div class="kit-variant"><button data-field="variant">${WEAPONS[w].name} ${icon('next')}</button>
+        <div class="kit-variant"><button data-field="variant" aria-haspopup="dialog"><span><small>Choose from ${familyItems(slot).length}</small>${WEAPONS[w].name}</span> ${icon('next')}</button>
         <button data-action="start" aria-pressed="${active===slot}">${icon('star')} ${active===slot?'Starter':'Start with'}</button></div>
+        <div class="gear-note"><small>Mastery ${masteryLevel(p.mastery[w])} / 25</small>${WEAPONS[w].effect||''}</div>
         <div class="kit-meters">${meters(code,w)}</div>
       </div>
       <div class="fittings">${[['rune',RUNES[rune]],['charm',CHARMS[charm]],['perk',this.passive],['ability',this.active]].map(([field,item])=>`<button data-field="${field}">${crest(item)}<div><small>${fields[field][0]}</small> <b>${item.name}</b><span>${effect(item,w)}</span></div>${icon('next')}</button>`).join('')}</div>
@@ -148,14 +150,14 @@ export class Armory {
   }
   picker(field){
     const code=this.code,w=this.weapon,s=this.slot,swap=field==='variant';
-    const [label,items]=swap ? ['Choose '+families[s],[WEAPONS[s],WEAPONS[s+3]]] : fields[field];
+    const [label,items]=swap ? ['Choose '+families[s],familyItems(s)] : fields[field];
     const ability=field==='ability', global=field==='perk'||ability;
     const current=swap?Math.floor(w/3):ability?actives.indexOf(this.active):field==='perk'?passives.indexOf(this.passive):attachments(code,w)[field];
     const options=items.map((item,i)=>{
       const next=change(code,s,field,i), gear=slotWeapon(next,s);
       return `<button data-option="${i}" aria-pressed="${current===i}">
-        ${swap?icon(glyphs[s]):crest(item)}
-        <div><b>${item.name}</b>${swap?'':'<span>'+effect(item,w)+'</span>'}
+        ${swap?icon(weaponIcon(gear)):crest(item)}
+        <div><b>${item.name}</b>${swap?'<small class="item-level">Lv '+masteryLevel(this.profile.mastery[gear])+'</small>':''}${effect(item,w)?'<span>'+effect(item,w)+'</span>':''}
           ${global?'':'<div class="compare">'+statsLine(next,gear)+(gear%3===2?'':' · '+weaponStats(next,gear).speed+' speed')+'</div>'}
         </div>${current===i?icon('check'):''}</button>`;
     }).join('');

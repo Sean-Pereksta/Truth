@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Party } from './party.js';
-import { presetCode } from './loadouts.js';
+import { change, presetCode, slotWeapon } from './loadouts.js';
 
 // Simulate PeerJS connection events and structured messages without contacting
 // the CDN or a public signaling service. Test both ends through the real API.
@@ -208,13 +208,55 @@ test('reject bad codes, unavailable rooms, and excess guests', async t => {
   assert.equal(host.roster.length, 8);
 });
 
+test('an older room version cannot silently accept an incompatible snapshot layout', async t => {
+  const make = room(t);
+  const legacy = new LocalPeer('stonefall-v3-ABCDEF');
+  try {
+    await assert.rejects(make().join('Guest', 'ABCDEF'), /same game version/);
+    assert.equal(legacy.links.length, 0);
+  } finally {
+    legacy.destroy();
+  }
+});
+
+test('private rooms keep extended kit bits and accept only family slots from guests', async t => {
+  const make = room(t), host = make(), guest = make();
+  const sun = change(0, 0, 'variant', 2);
+  const frost = change(sun, 0, 'variant', 3);
+  const comets = change(frost, 1, 'variant', 3);
+  const kit = change(comets, 2, 'variant', 2);
+  assert.deepEqual([0, 1, 2].map(i => slotWeapon(kit, i)), [9, 10, 8]);
+  host.setKit(sun);
+  guest.setKit(kit);
+  await guest.join('Visitor', await host.host('Owner'));
+  assert.deepEqual(guest.roster.map(p => p.kit), [sun, kit]);
+  assert.deepEqual(host.roster, guest.roster);
+  guest.link.send({type: 'kit', kit: 1 << 22});
+  guest.link.send({type: 'kit', kit: kit | (1 << 10)});
+  await delay(0);
+  assert.equal(host.roster[guest.id].kit, kit);
+  host.start({count: 2, mode: 'team'});
+  await delay(0);
+  guest.sendInput({weapon: 1, kit});
+  await delay(0);
+  assert.equal(host.inputs[guest.id].kit, kit);
+  assert.equal(host.inputs[guest.id].weapon, 1);
+  guest.link.send({type: 'input', round: host.round, input: {weapon: 10, kit: 1 << 22}});
+  await delay(0);
+  assert.equal(host.inputs[guest.id].weapon, 0);
+  assert.ok(!('kit' in host.inputs[guest.id]));
+  host.menu();
+  await delay(0);
+  assert.equal(guest.roster[guest.id].kit, kit);
+});
+
 test('guest inputs drive only that fighter and a bot takes back a vacated seat', async t => {
   const {Match} = await import('./match.js');
   const {getMap} = await import('./maps.js');
   const make = room(t);
   const host = make(), guest = make();
   await guest.join('Visitor', await host.host('Owner'));
-  const settings = {mode: 'team', count: 4, seed: 95};
+  const settings = {mode: 'team', count: 4, humans: host.roster.length, seed: 95};
   host.start(settings);
   const game = new Match({...settings, map: getMap('citadel')});
   await delay(0);

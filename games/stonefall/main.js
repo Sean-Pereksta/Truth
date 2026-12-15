@@ -225,6 +225,7 @@ function handleEvents(r) {
       if(match.time>0)sound.play('spawn');
     }
     if(e.type==='shot'||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});
+    if(e.type==='hit'&&e.weapon>=6)sound.play('impact',{weapon:e.weapon,distance,pan});
     if(e.type==='hit' || e.type==='kill'){
       if(self)sound.play(e.type,{headshot:e.headshot});
       if(r.seats.ids.includes(e.target))sound.play(e.type==='hit'?'hurt':'death',{pan});

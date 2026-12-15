@@ -1,180 +1,34 @@
 import * as T from './three.module.js';
-import {buildDistrict,stationModels,skyEffects} from './district.js';
+import {bounceLight} from './bounce.js';
+import {materialFactory} from './surfaces.js';
+import {reflectionSky,sea} from './daylight.js';
+import {skyDome} from './sky.js';
+import {groundMaterial} from './ground.js';
+import {grove,buildDistrict,stationModels,skyEffects} from './district.js';
 
 const PI = Math.PI, TAU = PI * 2;
 function random(seed) {
   return () => ((seed = Math.imul(seed,1664525)+1013904223 >>> 0) / 4294967296);
 }
 
-function surface(w,h=w) {
-  const c = document.createElement('canvas');
-  c.width=w; c.height=h;
-  return c.getContext('2d');
-}
-function texture(ctx,scale=1) {
-  const t = new T.CanvasTexture(ctx.canvas);
-  t.colorSpace = T.SRGBColorSpace;
-  t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.anisotropy = 4;
-  t.repeat.set(scale,scale);
-  return t;
-}
-
-// Combine fine aggregate, broad patina and small chips. Borders wrap in both axes.
-function weather(ctx, r, grain=1) {
-  const n = ctx.canvas.width;
-  for (let d=4; d<=n; d*=2) {
-    const a = surface(d+2);
-    const data = a.createImageData(d+2,d+2);
-    const values = new Uint8Array(d*d);
-    for(let i=0;i<values.length;i++) values[i] = r()*255;
-    for(let y=0;y<d+2;y++) for(let x=0;x<d+2;x++) {
-      const i=(y*(d+2)+x)*4;
-      data.data[i]=data.data[i+1]=data.data[i+2]=values[(y%d)*d+x%d];
-      data.data[i+3]=255;
-    }
-    a.putImageData(data,0,0);
-    ctx.globalAlpha = (d===n?.145:.065)*grain;
-    ctx.drawImage(a.canvas,-n/d,-n/d,n+2*n/d,n+2*n/d);
-  }
-  ctx.globalAlpha=1;
-}
-function stonework(r) {
-  const c=surface(512);
-  c.fillStyle='#ffeed7';
-  c.fillRect(0,0,512,512);
-  weather(c,r);
-  for(let i=0;i<4000;i++) {
-    c.fillStyle=r()>.65?'#5d35182a':'#fffff538';
-    c.fillRect(r()*512,r()*512, r()**4*4+.5, r()*1.8);
-  }
-  return texture(c,.52);
-}
-function masonry(r) {
-  const c=surface(1024);
-  c.fillStyle='#715842'; c.fillRect(0,0,1024,1024);
-  for(let j=0;j<8;j++) for(let i=-1; i<4; i++) {
-    const x=256*i+j%2*128, y=128*j;
-    const corners=[0,1,2,3].map(()=>2+r()**2*13);
-    c.fillStyle='#b59f87'; c.beginPath();
-    c.roundRect(x+1,y+1,254,126,corners); c.fill();
-    c.fillStyle='#fff5df'; c.beginPath();
-    c.roundRect(x+3,y+3,249,119,corners); c.fill();
-    c.fillStyle='hsl('+ (31+r()*9)+' 52% '+(81+16*r())+'%)';
-    c.beginPath(); c.roundRect(x+4,y+5,249,118,corners); c.fill();
-    for(let k=0;k<35;k++) {
-      const px=x+3+r()*248,py=y+(r()<.5?3:124);
-      c.fillStyle=r()<.55?'#83665570':'#fffde88a';
-      c.beginPath(); c.moveTo(px,py); c.lineTo(px+6,py+r()*15-8); c.lineTo(px+18,py); c.fill();
-    }
-    if(r()<.4) {
-      let a=x+35+r()*170,b=y;
-      c.strokeStyle='#6f563b9e'; c.lineWidth=1;
-      c.beginPath(); c.moveTo(a,b);
-      for(let k=0;k<8;k++) c.lineTo(a+=r()*20-9,b+=r()*13);
-      c.stroke();
-    }
-  }
-  weather(c,r,.77);
-  return texture(c,.25);
-}
-function timber(r) {
-  const c=surface(256); c.fillStyle='#f2d2b5'; c.fillRect(0,0,256,256);
-  for(let i=0;i<1250;i++) {
-    c.fillStyle=r()<.5?'#77431d42':'#fff6d550';
-    c.fillRect(r()*256,r()*256,r()*96,r()**4*3+.5);
-  }
-  for(let j=0;j<6;j++) {
-    c.fillStyle='#38200dc0'; c.fillRect(0,j*256/6,256,2);
-    c.fillStyle='#ffeed997'; c.fillRect(0,j*256/6+2,256,2);
-  }
-  weather(c,r,.55);
-  return texture(c,.6);
-}
-
-function courtyard(map, low, r) {
-  const c=surface(low?1024:2048), scale=c.canvas.width/map.size;
-  c.scale(scale,scale); c.translate(24,24);
-  c.fillStyle='#846f5b'; c.fillRect(-24,-24,48,48);
-  for(let j=0;j<32;j++) for(let i=-1;i<24;i++) {
-    const x=i*2+j%2-24,z=j*1.5-24;
-    const corners=[0,1,2,3].map(()=>.02+r()**4*.21);
-    c.beginPath(); c.roundRect(x+.012,z+.012,1.98,1.48,corners);
-    c.fillStyle='#faebce'; c.fill();
-    c.beginPath(); c.roundRect(x+.014,z+.02,1.95,1.45,corners);
-    c.fillStyle='hsl('+(30+r()*7)+' 43% '+(62+r()*14)+'%)'; c.fill();
-    if(r()<.34) {
-      let px=x+r()*1.8,pz=z;
-      c.lineWidth=.017;c.strokeStyle='#7d644cad';
-      c.beginPath(); c.moveTo(px,pz);
-      for(let k=0;k<7;k++) c.lineTo(px+=r()*.2-.1,pz+=r()*.18);
-      c.stroke();
-    }
-  }
-  // A compass mosaic identifies the objective from every approach.
-  c.save();
-  c.fillStyle='#ab8053'; c.beginPath(); c.arc(0,0,3.75,0,TAU); c.fill();
-  c.fillStyle='#ceaf88'; c.beginPath(); c.arc(0,0,3.5,0,TAU); c.fill();
-  for(let i=0;i<32;i++) {
-    c.rotate(TAU/32);
-    c.fillStyle=i%2?'#697271':'#eed9af'; c.fillRect(-.3,3.18,.6,.27);
-    if(i%2) continue;
-    c.beginPath(); c.moveTo(-.34,.65); c.lineTo(0,i%4===1?3.1:2); c.lineTo(.34,.65);
-    c.fillStyle=i%4===1?'#9f6240':'#ede0bc'; c.fill();
-    c.fillStyle='#896049'; c.fillRect(-.08,3.51,.16,.23);
-  }
-  c.restore();
-  for(let i=0;i<680;i++) {
-    const x=r()*48-24,z=r()*48-24,t=r()*2.5+.25;
-    const g=c.createRadialGradient(x,z,0,x,z,t);
-    g.addColorStop(0,r()<.65?'#ffdfac75':'#a07e573b'); g.addColorStop(1,'#f2d9ae00');
-    c.fillStyle=g; c.fillRect(x-t,z-t,2*t,2*t);
-  }
-  for(let i=0;i<36000;i++) {
-    c.fillStyle=r()<.4?'#573e2d50':'#fff7dc70';
-    c.fillRect(r()*48-24,r()*48-24,r()*.07+.01,r()*.04+.01);
-  }
-  // Contact shadows remain at the lower graphics preset, even without a shadow map.
-  for(const {x,z,w,d,base,station} of map.blocks) {
-    if(base || station!=null) continue;
-    for(let i=1;i<=10;i++) {
-      let p=i*.1;
-      c.fillStyle='#3c261318'; c.beginPath();
-      c.roundRect(x-w/2-p,z-d/2-p,w+2*p,d+2*p,p);
-      c.fill();
-    }
-  }
-  if(low) {
-    c.fillStyle='#372e425c'; c.beginPath();
-    for(const {x,z,w,d,h,station} of map.blocks) {
-      if(station!=null) continue;
-      const u=x-w/2,v=z-d/2, dx=-h*19/31,dz=h*23/31;
-      c.moveTo(u,v); c.lineTo(u+w,v); c.lineTo(u+w,v+d); c.lineTo(u+w+dx,v+d+dz);
-      c.lineTo(u+dx,v+d+dz); c.lineTo(u+dx,v+dz); c.closePath();
-    }
-    c.fill();
-  }
-  c.resetTransform();
-  return texture(c);
-}
-
 // One indexed buffer per surface class instead of a draw call per piece of stone.
 function batch(material) {
   const points=[], uvs=[], colors=[], index=[];
   const color=new T.Color();
-  function face(a,b,c,d,tint,u=1,v=1) {
+  function face(a,b,c,d,tint,u=1,v=1,s=0,t=0,vertical=false) {
     const i=points.length/3;
-    points.push(...a,...b,...c); uvs.push(0,0,u,0,u,v);
+    points.push(...a,...b,...c); if(vertical)uvs.push(t,s,t,s+u,t+v,s+u);
+    else uvs.push(s,t,s+u,t,s+u,t+v);
     color.set(tint);
     for(let j=0;j<(d?4:3);j++) {
       const y=(j===0?a:j===1?b:j===2?c:d)[1];
       // Bake a contact gradient into each face to darken the foot of walls.
-      const ao=.54+.46*Math.min(1,Math.max(0,y)*1.45);
+      const ao=.43+.57*Math.min(1,Math.max(0,y)*1.54);
       colors.push(color.r*ao,color.g*ao,color.b*ao);
     }
     index.push(i,i+1,i+2);
     if(d) {
-      points.push(...d); uvs.push(0,v);
+      points.push(...d); if(vertical)uvs.push(t+v,s);else uvs.push(s,t+v);
       index.push(i,i+2,i+3);
     }
   }
@@ -183,18 +37,24 @@ function batch(material) {
     const a=[x-w/2,y,z-d/2],b=[x+w/2,y,z-d/2],c=[x+w/2,y,z+d/2],f=[x-w/2,y,z+d/2];
     const upper=q=>[x+(q[0]-x)*top,y+h,z+(q[2]-z)*top];
     const A=upper(a),B=upper(b),C=upper(c),F=upper(f);
-    face(f,c,C,F,tint,w,h); face(b,a,A,B,tint,w,h);
-    face(c,b,B,C,tint,d,h); face(a,f,F,A,tint,d,h);
-    face(F,C,B,A,tint,w,d);
-    if(y>.01) face(a,b,c,f,tint,w,d);
+    const post=material.name==='wood'&&h>Math.max(w,d);
+    face(f,c,C,F,tint,w,h,a[0],y,post); face(b,a,A,B,tint,w,h,-b[0],y,post);
+    face(c,b,B,C,tint,d,h,-c[2],y,post); face(a,f,F,A,tint,d,h,a[2],y,post);
+    face(F,C,B,A,tint,w,d,a[0],-c[2]);
+    if(y>.01) face(a,b,c,f,tint,w,d,a[0],a[2]);
   }
   function turn(x,y,z,r1,r2,h,tint,n=10,flute=0) {
     let a=[x+r1,y,z],b=[x+r2,y+h,z];
     for(let i=1;i<=n;i++) {
       const angle=i*TAU/n, k=i%2?1-flute:1, u=k*Math.cos(angle), v=k*Math.sin(angle);
       const c=[x+r1*u,y,z+r1*v], d=[x+r2*u,y+h,z+r2*v];
-      face(c,a,b,d,tint,TAU*r1/n,h);
-      if(r2) face(d,b,[x,y+h,z],null,tint);
+      const run=TAU*Math.max(r1,r2)/n;
+      face(c,a,b,d,tint,run,h,x+z-run*i,y,material.name==='wood');
+      if(r2) {
+        face(d,b,[x,y+h,z],null,tint);
+        const end=uvs.length;
+        uvs[end-6]=d[0];uvs[end-5]=d[2];uvs[end-4]=b[0];uvs[end-3]=b[2];uvs[end-2]=x;uvs[end-1]=z;
+      }
       a=c;b=d;
     }
   }
@@ -215,62 +75,6 @@ function batch(material) {
   return {box,turn,face,finish};
 }
 
-function skyDome(root,r,port,low,night,dusk,cursed) {
-  const w=low?1024:2048, h=w/2;
-  const c=surface(w,h), grad=c.createLinearGradient(0,0,0,h);
-  grad.addColorStop(0,night?'#05061c':dusk?'#162b4a':port?'#125b8a':'#154476');
-  grad.addColorStop(.35,night?(cursed?'#551332':'#192e5b'):dusk?'#b35855':port?'#68b9dc':'#79b6d9');
-  grad.addColorStop(.49,night?(cursed?'#bf4138':'#496394'):dusk?'#ffcb7b':port?'#f4e9cd':'#ffe4bc');
-  grad.addColorStop(.56,night?'#161c44':'#e3b78c');
-  c.fillStyle=grad; c.fillRect(0,0,w,h);
-  // Render the cloud layer once. Six octaves of periodic noise give the
-  // wisps fine, broken edges while keeping the dome seam continuous.
-  const cloud=surface(1024,256);
-  cloud.globalCompositeOperation='lighter';
-  for(let octave=0;octave<6;octave++) {
-    const d=16<<octave;
-    const layer=surface(d+2,d/2+2);
-    const source=layer.createImageData(d+2,d/2+2);
-    for(let i=0;i<source.data.length;i+=4) {
-      const x=(i/4)%(d+2);
-      source.data[i]=x<d?Math.floor(r()*255):source.data[i-d*4];
-      source.data[i+3]=255;
-    }
-    layer.putImageData(source,0,0);
-    cloud.globalAlpha=.39*.64**octave;
-    cloud.drawImage(layer.canvas,1,1,d,d/2,0,0,1024,256);
-  }
-  const vapor=cloud.getImageData(0,0,1024,256);
-  for(let i=0;i<vapor.data.length;i+=4) {
-    const y=Math.floor(i/4096)/256, density=vapor.data[i];
-    const opacity=Math.min(1,Math.max(0,(density-152)/39));
-    const shade=Math.max(0,density-175);
-    vapor.data[i]=255-shade*.64; vapor.data[i+1]=252-shade*.54;
-    vapor.data[i+2]=239-shade*.33;
-    vapor.data[i+3]=Math.sin(y*PI)**.5*opacity*206;
-  }
-  cloud.putImageData(vapor,0,0);
-  c.globalAlpha=night?.1:dusk?.38:1;
-  c.drawImage(cloud.canvas,0,.05*h,w,.45*h);
-  c.globalAlpha=1;
-  c.scale(w,w);
-  if(night) for(let i=0;i<760;i++){
-    c.fillStyle=i%4?'#ecfaff8c':'#ffffff';
-    const size=.0003+r()*.001;
-    c.fillRect(r(),r()*.195,size,size);
-  }
-  const u=night?.758:1-Math.atan2(23,-19)/TAU, v=night?.18:dusk?.21:.25-Math.atan2(31,Math.hypot(19,23))/TAU;
-  const glow=c.createRadialGradient(u,v,0,u,v,.18);
-  glow.addColorStop(0,cursed?'#f15135':'#ffffff'); glow.addColorStop(night?.075:.024,cursed?'#ffab6a':'#fffdec');
-  glow.addColorStop(night?.08:.035,cursed?'#ff482481':'#fff6bfbd');
-  glow.addColorStop(.14,cursed?'#ff343d58':'#fff2c258'); glow.addColorStop(1,'#ffe6be00');
-  c.fillStyle=glow; c.fillRect(u-.18,v-.18,.36,.36);
-  const sky=new T.Mesh(new T.SphereGeometry(155,48,24),
-    new T.MeshBasicMaterial({side:T.BackSide,map:texture(c),fog:false,depthWrite:false}));
-  sky.renderOrder=20;
-  root.add(sky);
-}
-
 export function buildWorld(scene,map,quality='high',options={}) {
   const root=new T.Group(), port=map.id==='harbor', low=quality==='low';
   const cursed=options.mode==='zombies', night=cursed || options.timeOfDay==='night';
@@ -278,105 +82,64 @@ export function buildWorld(scene,map,quality='high',options={}) {
   const storm=weather==='storm' || weather==='rain', mist=weather==='fog';
   const r=random(port?1091:3781);
   scene.add(root);
-  const haze=night?(cursed?0x532339:0x25395d):dusk?0xdb8464:storm?0x94adc3:port?0xdad8c2:0xf1daba;
+  const haze=night?(cursed?0x431c32:0x203351):dusk?0xdb8464:storm?0x94adc3:port?0xdad8c2:0xe3cca8;
   const bg=scene.background, previousFog=scene.fog;
   scene.background=new T.Color(haze);
-  scene.fog=new T.FogExp2(haze,mist?.039:storm?.026:night?.021:port?.012:.013);
-  skyDome(root,random(8531),port,low,night,dusk,cursed);
+  scene.fog=new T.FogExp2(haze,mist?.039:storm?.026:night?.019:port?.011:.0115);
+  const previousEnv=scene.environment;
 
-  const key=new T.DirectionalLight(night?0x9cbfff:dusk?0xffb267:port?0xffefd9:0xffe8c8,night?1.26:storm?1.56:3.04);
-  key.position.set(19,dusk?12:31,-23); key.castShadow=!low;
+  const key=new T.DirectionalLight(night?0x9ec7ff:storm?0xd6e6ff:dusk?0xffad63:port?0xfff2df:0xffe5bb,
+    night?1.72:storm?1.37:dusk?3.05:3.13);
+  key.position.set(...(night?[11,14,-30]:[19,dusk?12:31,-23]));
+  key.castShadow=!low;
   const shadowSize=quality==='ultra'?3072:quality==='high'?2048:1024;
   key.shadow.mapSize.set(shadowSize,shadowSize);
-  key.shadow.normalBias=.028; key.shadow.bias=-.00018;
-  Object.assign(key.shadow.camera,{left:-36,right:36,top:36,bottom:-36,near:.5,far:100});
+  key.shadow.normalBias=.021; key.shadow.bias=-.00014;
+  Object.assign(key.shadow.camera,{left:-35,right:35,top:35,bottom:-35,near:.1,far:102});
   key.shadow.camera.updateProjectionMatrix();
-  const fill=new T.DirectionalLight(cursed?0xff6250:night?0xa6a5fc:0xfff5dd,night?.55:.83);
-  fill.position.set(-8,12,17);
-  root.add(key,fill,new T.HemisphereLight(night?0x95b9ff:0xc9e1ff,night?0xab757f:0xffc994,night?1.04:1.44));
-
-  const floor=new T.Mesh(new T.PlaneGeometry(48,48),new T.MeshLambertMaterial({map:courtyard(map,low,random(451))}));
+  const fill=new T.DirectionalLight(cursed?0xff6042:night?0x9996ff:dusk?0xd9b8ff:0xffe7c1,cursed?1.11:night?.39:.37);
+  fill.position.set(-12,7,17);
+  const sky=new T.HemisphereLight(night?0x86afff:storm?0xb4d1f1:0xb1d2ff,
+    night?0xb96270:dusk?0xff9460:0xf6bb82,(night?.98:storm?1.64:1.13)+(low?.25:0));
+  root.add(key,fill,sky);
+  const environment=low?null:reflectionSky({key,night,dusk,storm,cursed});
+  scene.environment=environment;
+  const floor=new T.Mesh(new T.PlaneGeometry(48,48),groundMaterial(map,quality,options));
   floor.rotation.x=-PI/2; floor.receiveShadow=true;
-  floor.material.color.set(({gardens:0xd6e4ca,village:0xc6ba80,valley:0xffdb98,colosseum:0xf6d5b6})[map.id]||0xffffff);
   root.add(floor);
-
-  const surfaceMat=map=>new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map});
-  const pores=stonework(r);
-  // The floor carries the arena-wide painting, with high-frequency grain at foot level.
-  floor.material.onBeforeCompile=shader=>{
-    shader.uniforms.pores={value:pores};
-    shader.fragmentShader='uniform sampler2D pores;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-      #include <map_fragment>
-      float grit=texture2D(pores,vMapUv*27.0).g;
-      diffuseColor.rgb *= (0.20 + 1.44 * grit);
-    `);
-  };
-  const wallMap=masonry(r);
-  const wallMaterial=quality==='ultra'||quality==='high' ?
-    new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,map:wallMap,bumpMap:wallMap,bumpScale:.043,roughness:.87})
-    :surfaceMat(wallMap);
-  const stone=batch(surfaceMat(pores)), bricks=batch(wallMaterial);
-  const wood=batch(surfaceMat(timber(r))), plants=batch(surfaceMat(null));
-  const distant=batch(surfaceMat(null)), flags=batch(surfaceMat(null));
+  const surface=materialFactory(quality,storm);
+  const stone=batch(surface('stone')),bricks=batch(surface('masonry')),wood=batch(surface('wood'));
+  const plants=batch(surface('foliage')),flags=batch(surface('cloth')),metal=batch(surface('bronze'));
+  const distant=batch(new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true,map:surface('stone').map}));
   const pale=0xfffffa, sandstone=port?0xf0d7ac:0xeebc87, granite=0x8a7462;
   const blue=0x216675, oxblood=0xa13824, brass=0xf9bb60, cedar=0x965c39, oak=0x653b26;
   const accent=z=>z>=0?blue:oxblood;
   const {box,turn,face}=stone;
 
-  // Jagged ridges built in staggered strips to preserve the far skyline.
-  for(let j=0;j<3;j++) {
-    const n=152, rad=107-j*21;
-    const peaks=[];
-    for(let i=0;i<n;i++) {
-      const a=TAU*i/n, x=Math.cos(a), z=Math.sin(a);
-      let h=(1+Math.sin(a*6+j*2)*.26+Math.sin(a*12+j*4)*.18+r()*.24)*(26-j*7);
-      if(port) h*=.6+.45*z;
-      const d=rad-5*r();
-      peaks.push([[x*d,h,z*d],[x*(d-7),h*.6,z*(d-7)],[x*(d-11),-3,z*(d-11)]]);
-    }
-    for(let i=0;i<n;i++) {
-      const p=peaks[i],q=peaks[(i+1)%n];
-      for(let k=0;k<2;k++) {
-        const tint=[0x67788b,0xa49381,0xbd9577][j];
-        distant.face(p[k+1],q[k+1],q[k],p[k],tint);
-      }
-    }
-  }
-
-  function cypress(x,z,h=6+r()*4) {
-    distant.turn(x,0,z,.2,.11,h*.32,oak,6);
-    for(let i=0;i<4;i++) {
-      const radius=(.062+r()*.038)*(1-i*.16)*h;
-      distant.turn(x,h*(.16+i*.14),z,radius,radius*.73,h*.14,[0x2f4531,0x3d5335,0x506035,0x627042][i],8,.22);
-      distant.turn(x,h*(.3+i*.14),z,radius*.73,0,h*(i===3?.26:.15),0x5a683a,8,.2);
-    }
-  }
-  function palm(x,z,h) {
-    const bend=(r()-.5)*1.8;
-    for(let i=0;i<10;i++) {
-      const t=i/10;
-      distant.turn(x+bend*t,t*h,z,.26-.09*t,.215-.09*t,h*.115,i%2?0x816747:0x6d543e,7);
-    }
-    x+=bend;
-    for(let i=0;i<(low?11:18);i++) {
-      const a=i*2.4, u=Math.cos(a),v=Math.sin(a),rise=r()*.9, len=2.2+r()*1.5;
-      const tint=i%3===0?0x597344:i%3===1?0x7f8e41:0x365837;
-      const pos=(t,w)=>[x+u*t*len+v*w,h+t*len*(rise-.92*t)-Math.abs(w)*.5,z+v*t*len-u*w];
-      for(let j=0;j<7;j++) {
-        const t=j/7,w=Math.sin(t*PI)*.26+.052;
-        for(const s of [-1,1]) distant.face(pos(t,0),pos(t+.146,0),pos(t+.19,s*w*.76),pos(t+.064,s*w),tint);
-      }
-    }
-  }
+  const updateSky=skyDome(root,random(8531),{port,low,night,dusk,cursed,weather,key,quality,map});
+  const {palm,cypress}=grove({distant,plants,wood,r,low});
   function pillar(x,z,h,rad,paint) {
     box(x,0,z,rad*2.85,.31,rad*2.85,granite);
     box(x,.31,z,rad*2.73,.22,rad*2.73,pale,.88);
     turn(x,.53,z,rad*1.15,rad*1.23,.18,sandstone,12);
     turn(x,.71,z,rad*1.23,rad,.16,pale,12);
-    turn(x,.87,z,rad,rad*.85,h-1.75,pale,low?16:24,.075);
-    turn(x,h-.88,z,rad*.9,rad*.9,.18,paint,14);
-    turn(x,h-.7,z,rad*.94,rad,.1,brass,14);
-    turn(x,h-.6,z,rad,rad*1.34,.33,pale,14);
+    const segments=low?16:32;
+    const count=low?1:Math.ceil((h-1.75)/1.42);
+    const drum=(h-1.75)/count;
+    for(let j=0;j<count;j++){
+      const base=.87+j*drum,lo=rad*(1-.15*j/count),hi=lo-.15*rad/count;
+      turn(x,base,z,lo,hi,drum-.015,j%3?0xfaf5e7:pale,segments,.069);
+      turn(x,base+drum-.015,z,hi*.985,hi*.985,.015,0x806f5b,segments,.069);
+    }
+    if(!low) {
+      metal.turn(x,.75,z,rad*1.21,rad*1.21,.054,brass,segments);
+      turn(x,.91,z,rad*1.017,rad*1.03,.05,paint,segments);
+      turn(x,h-.98,z,rad*.875,rad*.885,.054,sandstone,segments);
+    }
+    turn(x,h-.88,z,rad*.9,rad*.94,.18,paint,segments);
+    metal.turn(x,h-.7,z,rad*.97,rad,.066,brass,segments);
+    turn(x,h-.634,z,rad,rad*1.27,.251,pale,segments,.058);
+    turn(x,h-.383,z,rad*1.27,rad*1.35,.113,sandstone,segments);
     box(x,h-.27,z,rad*2.82,.27,rad*2.82,sandstone);
   }
   function beam(x,y,z,w,d,paint) {
@@ -388,10 +151,22 @@ export function buildWorld(scene,map,quality='high',options={}) {
   }
   function pediment(x,y,z,w,d,h) {
     for(const s of [-1,1]) {
-      face([x-w/2,y,z+s*d/2],[x+w/2,y,z+s*d/2],[x,y+h,z+s*d/2],null,sandstone,w,h);
+      for(const dir of [-1,1]){
+        face([x,y,z+s*d/2],[x+dir*w/2,y,z+s*d/2],[x,y+h,z+s*d/2],null,sandstone,w/2,h);
+        // Radiating bronze feathers recessed under the roof moulding.
+        for(let j=0;j<10;j++){
+          const inner=h*(.37+.11*j),len=w*(.173-.011*j),rise=h*(.19-.016*j);
+          const p=(u,v)=>[x+dir*(inner+u),y+h*(.18-.012*j)+v,z+s*(d*.5+.04)];
+          metal.face(p(0,0),p(.12,rise),p(len,rise*1.13),p(len*.72,rise*.48),j%2?brass:0xcd8246,len,rise);
+        }
+      }
       face([x+s*w/2,y,z-d/2],[x+s*w/2,y,z+d/2],[x,y+h,z+d/2],[x,y+h,z-d/2],0xb45133,d,w/2);
       // A projecting raking cornice and an inlaid sunburst in the tympanum.
       const edge=(t,lift,side)=>[x+s*w*.5*(1-t),y+h*t+lift,z+(d*.5+.14)*side];
+      if(!low)for(let i=0;i<24;i++){
+        const u=i/24,v=(i+1)/24;
+        face(edge(u,.16,-1),edge(u,.16,1),edge(v,.13,1),edge(v,.13,-1),i%3?0xb95a39:0xa34e2c,d,.48);
+      }
       face(edge(0,.12,-1),edge(0,.12,1),edge(1,.12,1),edge(1,.12,-1),0xb05635,d,w/2);
       for(const k of [-1,1]) {
         face(edge(0,-.08,k),edge(0,.12,k),edge(1,.12,k),edge(1,-.08,k),pale,.2,w/2);
@@ -400,7 +175,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
       for(let i=0;i<16;i++) {
         const a=TAU*i/16,b=TAU*(i+1)/16;
         face(emblem(a,.155),emblem(b,.155),emblem(a,0),null,accent(z));
-        face(emblem(a,.19),emblem((a+b)/2,.37),emblem(b,.19),null,i%2?brass:accent(z));
+        metal.face(emblem(a,.19),emblem((a+b)/2,.37),emblem(b,.19),null,i%2?brass:accent(z));
       }
     }
   }
@@ -419,6 +194,13 @@ export function buildWorld(scene,map,quality='high',options={}) {
       box(x+sign*2,1,front,.3,h*.67,.3,sandstone);
       hanging(x+sign*(w-4)/5,h-.3,z-Math.sign(z)*4.23,1.45,h*.56,accent(z));
     }
+    const outside=front-Math.sign(z)*.105;
+    metal.box(x,1,outside,.084,h*.67,.065,brass);
+    for(let j=0;j<4;j++) {
+      const y=1.34+j*(h*.67-.8)/3;
+      metal.box(x,y,outside,3.78,.12,.048,0x8a663c);
+      if(!low)for(let i=-4;i<=4;i++) metal.box(x+i*.39,y+.016,outside,.078,.078,.092,brass);
+    }
     box(x,h*.67+1,front,4.55,.38,.34,sandstone);
     beam(x,h,z,w,8,accent(z)); pediment(x,h+.81,z,w+.3,8,3.1);
     box(x,h+3.72,z,1.3,.43,1.3,pale);
@@ -431,10 +213,26 @@ export function buildWorld(scene,map,quality='high',options={}) {
     if(port && (x>22||z< -23)) continue;
     const h=r()*9+3,w=4+r()*5;
     distant.box(x,-2,z,w,h+2,6,i%3?0xe6bf95:0xe0d1b0);
-    distant.box(x,h,z,w+.45,.4,6.4,0x994c32);
+    distant.box(x,h-.19,z,w+.16,.19,6.15,0x603d2f);
+    distant.box(x,h,z,w+.45,.3,6.4,0x994c32);
+    if(!low)for(let j=0;j<9;j++) {
+      const u=x+(j-4)*w/9;
+      distant.box(u,h+.28,z,.098,.09,6.36,0xc5784b);
+      distant.box(u,h-.36,z,.21,.21,6.45,oak);
+    }
     distant.box(x+w*.22,h,z,1.2,1.5,1.3,0xe6bf95);
     for(const s of [-1,1]) {
-      distant.box(x+w*.51,h-2.6,z+s*1.5,.2,1.5,1,0x493a30);
+      const front=z+Math.sign(-z)*3.01,wx=x+s*w*.22;
+      for(const side of [-1,1]) {
+        distant.box(x+side*w*.502,h-2.6,z+s*1.5,.2,1.5,1,0x372721);
+        distant.box(x+side*w*.508,h-2.7,z+s*1.5,.36,.13,1.37,sandstone);
+      }
+      if(!low){
+        distant.box(wx,h-2.72,front,1.38,.14,.4,pale);
+        distant.box(wx,h-1.13,front,1.21,.16,.24,oak);
+        distant.box(wx,h-2.6,front,.057,1.5,.175,cedar);
+        for(const k of [-1,1])distant.box(wx+.71*k,h-2.57,front,.42,1.42,.13,i%3?0x51636a:0x854325);
+      }
       distant.box(x+s*w*.22,h-2.6,z+Math.sign(-z)*3.01,1,1.5,.12,0x493a30);
     }
   }
@@ -442,15 +240,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   // The harbor's seaward edges are marked by a low stone parapet.
   let water;
   if(port) {
-    const c=surface(512);
-    c.fillStyle='#237d86';c.fillRect(0,0,512,512);
-    for(let i=0;i<3200;i++) {
-      c.fillStyle=i%3?'#4eacb8a0':'#e0fff350';
-      c.fillRect(r()*512,r()*512,1+r()**3*54,r()*2+.4);
-    }
-    const mapTex=texture(c,7);
-    water=new T.Mesh(new T.PlaneGeometry(180,180),new T.MeshPhongMaterial({map:mapTex,specular:0x98e3ff,shininess:54,side:T.DoubleSide}));
-    water.rotation.x=-PI/2;water.position.y=-1;root.add(water);
+    water=sea(root,{key,night,storm,dusk,haze});
     function ship(x,z,scale) {
       const point=(u,v,t)=>[x+scale*u,scale*v-1,z+scale*t];
       for(const s of [-1,1]) {
@@ -470,7 +260,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
       distant.box(x,9*scale-1,z,9*scale,.2,.22,oak);
       for(let i=-4;i<4;i++) for(let j=0;j<6;j++) {
         const p=(i,j)=>point(i*(1-j*.025),9-j*.96+Math.sin(i*PI*.5)*j*.03,.17+Math.sin(j*.55));
-        distant.face(p(i,j+1),p(i+1,j+1),p(i+1,j),p(i,j),i===-3||i===2?oxblood:0xffefd5);
+        flags.face(p(i,j+1),p(i+1,j+1),p(i+1,j),p(i,j),i===-3||i===2?oxblood:0xffefd5);
       }
     }
     ship(6,-39,1.48); ship(-13,-45,.87); ship(35,-18,1.2); ship(41,4,1);
@@ -486,15 +276,32 @@ export function buildWorld(scene,map,quality='high',options={}) {
   }
 
   function hanging(x,y,z,w,h,paint,side=false) {
-    const p=(a,b)=>[x+(side?.08*Math.cos(a*18):a*w),y-b*h,z+(side?a*w:.08*Math.cos(a*18))];
-    for(let i=0;i<12;i++) {
-      const u=i/12-.5, v=(i+1)/12-.5;
-      const edge=a=>1-Math.abs(a)*.36;
-      flags.face(p(u,edge(u)),p(v,edge(v)),p(v,0),p(u,0),(i===1||i===10)?brass:paint);
+    const p=(a,b,lift=0)=>{
+      const fold=.056*Math.cos(a*18)+.082*b*Math.sin(a*8+b)+lift;
+      return [x+(side?fold:a*w),y-b*h,z+(side?a*w:fold)];
+    };
+    const edge=a=>1-Math.abs(a)*.38;
+    const band=(u,v,a,b,c,d,tint)=>flags.face(p(u,a),p(v,b),p(v,c),p(u,d),tint,(v-u)*w,(a-d)*h,u*w,-a*h);
+    for(let i=0;i<16;i++){
+      const u=i/16-.5,v=(i+1)/16-.5,lowU=edge(u),lowV=edge(v);
+      const border=i===1||i===14;
+      band(u,v,lowU,lowV,lowV-.033,lowU-.033,paint);
+      band(u,v,lowU-.033,lowV-.033,lowV-.05,lowU-.05,brass);
+      band(u,v,lowU-.05,lowV-.05,.06,.06,border?brass:paint);
+      band(u,v,.06,.06,.04,.04,brass);
+      band(u,v,.04,.04,0,0,paint);
     }
-    for(const sign of [-1,1]) {
-      const emblem=(u,v)=>[x+(side?sign*.12:u*w),y-v*h,z+(side?u*w:sign*.12)];
-      flags.face(emblem(0,.21),emblem(-.22,.44),emblem(0,.7),emblem(.22,.44),brass);
+    for(const sign of [-1,1]){
+      const sun=(a,r)=>p(Math.cos(a)*r,.41+Math.sin(a)*r*w/h,sign*.022);
+      for(let j=0;j<16;j++) {
+        const a=TAU*j/16,b=TAU*(j+1)/16;
+        flags.face(sun(a,.084),sun(b,.084),sun(b,.143),sun(a,.143),brass,.085,.064);
+        flags.face(sun(a,.168),sun((a+b)*.5,j%2?.224:.315),sun(b,.168),null,0xffcd7e,.12,.15);
+      }
+      for(const t of [-1,1]) {
+        const q=(a,b)=>p(a,.41+t*b,sign*.029);
+        flags.face(q(0,.156),q(.056,.205),q(0,t<0?.291:.342),q(-.056,.205),brass,.07,.19);
+      }
     }
   }
   for(const s of [-1,1]) {
@@ -542,9 +349,14 @@ export function buildWorld(scene,map,quality='high',options={}) {
     const parts=[[0,.14,pot],[.15,.22,pot],[.41,.3,paint],[.52,.3,pot],[.63,.27,pot],[.72,.103,pot],[.88,.095,paint],[.91,.136,pot]];
     for(let i=1;i<parts.length;i++) {
       const [a,b]=parts[i-1], [c,d,tint]=parts[i];
-      turn(x,y+a*k,z,b*k,d*k,(c-a)*k,tint,8);
+      turn(x,y+a*k,z,b*k,d*k,(c-a)*k,tint,low?8:16);
     }
-    turn(x,y+.91*k,z,.101*k,.101*k,.008*k,0x4d281e,8);
+    turn(x,y+.91*k,z,.101*k,.101*k,.008*k,0x4d281e,low?8:16);
+    if(!low) {
+      metal.turn(x,y+.412*k,z,.303*k,.303*k,.019*k,brass,16);
+      metal.turn(x,y+.497*k,z,.303*k,.303*k,.017*k,brass,16);
+      turn(x,y+.72*k,z,.126*k,.118*k,.035*k,paint,16);
+    }
     for(const q of [-1,1]) {
       const p=(u,v)=>[x+q*u*k,y+v*k,z];
       face(p(.12,.82),p(.285,.81),p(.285,.75),p(.12,.76),pot);
@@ -598,7 +410,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
       }
     } else {
       const t=.032+r()**2*.112;
-      plants.turn(x,-.014,z,t,t*.61,t*.71,r()<.4?0xae9478:0xd9c9a6,5,.3);
+      stone.turn(x,-.014,z,t,t*.61,t*.71,r()<.4?0xae9478:0xd9c9a6,5,.3);
     }
   }
 
@@ -627,17 +439,18 @@ export function buildWorld(scene,map,quality='high',options={}) {
       else rubble(x+(r()-.5)*w,z+s*(d/2+shift));
     }
   }
-  const district=buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,distant,
+  const fires=[];
+  const district=buildDistrict({map,root,batch,surface,fires,stone,bricks,wood,flags,plants,distant,
     palette:{pale,sandstone,granite,blue,oxblood,brass,cedar,oak},accent,hanging,palm,
     frieze,cypress,r,low,cursed});
-  const stations=cursed?stationModels(root,map,batch):null;
+  const stations=cursed?stationModels(root,map,batch,surface):null;
   const weatherUpdate=skyEffects({root,r,low,key,scene,weather,cursed,port});
   for(let i=0;i<(low?60:165);i++) {
     const a=23.9-r()*.43,b=(r()-.5)*47;
     rubble(i%2?a:-a,b);rubble(b,i%2?a:-a);
   }
 
-  stone.finish(root,true); bricks.finish(root,true); wood.finish(root,true);
+  metal.finish(root,true); stone.finish(root,true); bricks.finish(root,true); wood.finish(root,true);
   distant.finish(root,false); const leaves=plants.finish(root,false);
   const cloth=flags.finish(root,true);
   // Vary the wind in the vertex shader; the static buffers never re-upload.
@@ -652,6 +465,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
     `);
   };
 
+  const freeLight=low?null:bounceLight(root,map.blocks,fires,night,cursed,clock);
   const flock=batch(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
   for(let i=0;i<16;i++) {
     const x=34+r()*5, y=11+r()*7,z=(r()-.5)*29;
@@ -659,22 +473,30 @@ export function buildWorld(scene,map,quality='high',options={}) {
   }
   const birds=flock.finish(root,false);
   return {
+    key,sky,
     update(time,match) {
+      updateSky(time,match);
       weatherUpdate(time,match);
       district(time);
       stations?.(time,match?.zstate);
       clock.value=time;
-      if(water) water.material.map.offset.x=time*.016;
+      water?.(time);
       birds.rotation.y=time*.1; birds.position.y=Math.sin(time*.81);
     },
     dispose() {
       scene.remove(root);
       scene.background=bg; scene.fog=previousFog;
+      scene.environment=previousEnv;
+      environment?.dispose();
+      freeLight?.();
+      const resources=new Set();
       root.traverse(o=>{
-        if(o.isMesh || o.isPoints || o.isSprite) {
-          o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose();
-        }
+        if(!o.material)return;
+        if(!o.isSprite)resources.add(o.geometry);
+        resources.add(o.material);
+        for(const value of Object.values(o.material))if(value?.isTexture)resources.add(value);
       });
+      for(const resource of resources) resource.dispose();
       key.shadow.dispose();
     }
   };

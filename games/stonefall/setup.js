@@ -1,4 +1,5 @@
 import {botConfig,PERSONALITIES} from './bots.js';
+import {WEAPONS} from './loadouts.js';
 
 export const arenas={citadel:'Sunspire Citadel',harbor:'Tyrian Harbor',gardens:'Hanging Gardens',colosseum:'The Great Colosseum',valley:'Valley of the Kings',village:'The Forgotten Village'};
 export const haunted={...arenas,citadel:'The Cursed Citadel',harbor:'Harbor of the Damned'};
@@ -6,7 +7,7 @@ export const levels={recruit:'Recruit',easy:'Easy',normal:'Regular',hard:'Harden
 export const modes={
   team:['Team Deathmatch','Work together to reach the elimination target.','team',30],
   ffa:['Deathmatch','Every warrior for themselves. Reach the target first.','ffa',15],
-  gun:['Gun Game','Advance through six equipment stages with each elimination.','gun',6],
+  gun:['Gun Game','Earn one elimination with each of '+WEAPONS.length+' weapons. Finish with '+WEAPONS.at(-1).name+'.','gun',WEAPONS.length],
   hill:['King of the Hill','Hold the central ring while keeping opponents out.','hill',90],
   dom:['Domination','Control three points to earn points for your team.','compass',150],
   relic:['Capture the Relic','Bring the opposing relic back to your base.','moon',3],
@@ -51,7 +52,7 @@ export function restoreSetup(old={}){
     timeOfDay:pick(times,old.timeOfDay,'day'),weather:pick(weather,old.weather,'clear'),
     arenaMode:arenaMode==='zombies'?'team':arenaMode,
     arenaLimit:number(old.arenaLimit,1,999,modes[arenaMode][3]),
-    duration:number(old.duration,60,3600,300),limit:number(old.limit,1,999,modes[mode][3]),
+    duration:number(old.duration,60,3600,300),limit:mode==='gun'?WEAPONS.length:number(old.limit,1,999,modes[mode][3]),
     restriction:number(old.restriction,-1,2,-1),
     count:number(old.count,2,12,8),companions:number(old.companions,0,3,0),
     preset:pick(presets,old.preset,'balanced'),bots,
@@ -63,7 +64,7 @@ export function restoreSetup(old={}){
 export function chooseMode(p,mode){
   if(p.mode===mode)return;
   if(mode==='zombies')p.arenaLimit=p.limit;
-  p.limit=p.mode==='zombies'&&mode===p.arenaMode?p.arenaLimit:modes[mode][3];
+  p.limit=mode!=='gun'&&p.mode==='zombies'&&mode===p.arenaMode?p.arenaLimit:modes[mode][3];
   p.mode=mode;
   if(mode!=='zombies')p.arenaMode=mode;
 }
@@ -71,7 +72,7 @@ export function gameSettings(p,party){
   const {map,mode,difficulty,variant,limit,weather,duration}=p;
   const humans=party?.roster.length||p.locals, zombie=mode==='zombies';
   const count=Math.min(capacity(mode),zombie?humans+p.companions:Math.max(humans,p.count));
-  return {map,mode,difficulty,variant,limit,weather,duration,count,humans,
+  return {map,mode,difficulty,variant,limit:mode==='gun'?WEAPONS.length:limit,weather,duration,count,humans,
     timeOfDay:zombie?'night':p.timeOfDay,restriction:mode==='gun'?-1:p.restriction,
     bots:p.bots.slice(0,count).map(b=>({...b}))};
 }

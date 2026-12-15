@@ -2,7 +2,9 @@
 import {cleanBuild} from './build.js';
 import {validKit} from './loadouts.js';
 
-const PREFIX = 'stonefall-v3-';
+// Room IDs isolate incompatible snapshot layouts before a guest joins.
+// Version 4 carries extended kits, per-weapon totals and chill timers.
+const PREFIX = 'stonefall-v4-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';
@@ -49,6 +51,7 @@ function cleanInput(data) {
     jump: data.jump === true,
     ...Object.fromEntries(['crouch','use','ability','guard','charge'].filter(k=>data[k]===true).map(k=>[k,true])),
     ...(data.build?{build:cleanBuild(data.build)}:{}),
+    // Inputs select a family slot. Only the host resolves it to a weapon ID.
     weapon: [0, 1, 2].includes(data.weapon) ? data.weapon : 0,
     // An omitted or invalid choice must leave the current selection intact.
     ...(validKit(data.kit) ? {kit: data.kit} : {}),
@@ -127,7 +130,7 @@ export class Party {
       } catch { this.fail(OFFLINE); return; }
       peer.on('error', err => {
         if (this.closed) return;
-        if (err.type === 'peer-unavailable') this.fail('Room not found. Check the code with your host.');
+        if (err.type === 'peer-unavailable') this.fail('Room not found. Check the code and make sure you and your host have the same game version.');
         else if (err.type === 'unavailable-id') this.fail('Room code unavailable. Please try again.');
         else if (this.reject || peer.destroyed) this.fail(OFFLINE);
       });

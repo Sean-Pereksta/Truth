@@ -1,4 +1,4 @@
-import {decorate,icon} from './icons.js';
+import {decorate,icon,weaponIcon} from './icons.js';
 import {Armory} from './armory.js';
 import {restoreLoadouts, activeCode, startSlot, slotWeapon, WEAPONS} from './loadouts.js';
 import {warriors,armors,abilities,talents,rank,rankName,challenges,rewards,restoreCareer,refreshDay,masteryLevel,recordMatch,prestige} from './career.js';
@@ -97,7 +97,7 @@ export class Lobby {
   get heroKit(){return this.tab==='armory'||this.p.mode!=='gun'||this.waiting ? activeCode(this.p) : 0;}
   get heroWeapon(){
     if(this.tab==='armory')return this.armory.weapon;
-    return this.p.mode==='gun'&&!this.waiting?5:slotWeapon(this.heroKit,startSlot(this.heroKit));
+    return this.p.mode==='gun'&&!this.waiting?WEAPONS.length-1:slotWeapon(this.heroKit,startSlot(this.heroKit));
   }
   refresh(party=this.party) {
     this.party=party;
@@ -186,9 +186,13 @@ export class Lobby {
     $('xp').value=rank(p)===55?1000:p.xp%1000;
     $('prestige').hidden=rank(p)!==55;
     if(this.record==='mastery'){
-      $('stats').innerHTML='<p>Each ten eliminations earn one level for that item. Arena and Zombies both count.</p>'+
-        WEAPONS.map((w,i)=>'<div class="trial">'+icon(['rock','sling','club'][i%3])+'<b>'+w.name+'</b><span>'+masteryLevel(p.mastery[i])+' / 25</span>'+
-        '<progress max="250" value="'+p.mastery[i]+'"></progress></div>').join('')+
+      $('stats').innerHTML='<p>Earn a level every ten eliminations with an item. Arena and Zombies both count.</p>'+
+        WEAPONS.map((w,i)=>{
+          const kills=p.mastery[i],lv=masteryLevel(kills);
+          return '<div class="trial gear-trial'+(lv===25?' complete':'')+'">'+icon(weaponIcon(i))+'<b>'+w.name+'</b><span>'+lv+' / 25</span>'+
+            '<progress aria-label="'+w.name+' mastery" max="250" value="'+Math.min(250,kills)+'"></progress>'+
+            '<small>'+kills+' eliminations · '+(lv===25?'Mastered':(10-kills%10)+' to next level')+'</small></div>';
+        }).join('')+
         '<div class="milestones">'+rewards.map((v,i)=>'<small>'+(i+1)*5+' · '+v+'</small>').join('')+'</div>';
       return;
     }

@@ -17,6 +17,10 @@
   text-shadow:0 1px 3px #0009;
   isolation:isolate;
 }
+.screen::before {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse at center,transparent 49%,#100e1512 75%,#100e153b 100%);
+}
 .screen>* {position:absolute;pointer-events:none}
 #hud button,#hud [data-part="walk"] {pointer-events:auto;touch-action:none}
 #hud button:focus {outline-offset:0}

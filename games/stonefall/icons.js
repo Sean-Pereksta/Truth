@@ -24,11 +24,21 @@ const paths = {
   rock:'M2 13l5-8 8-2 7 8-3 8-10 2-6-3ZM2 13l8 1 5-11m-5 11-1 7m1-7 12-3',
   sling:'M6 4q-7 9 2 13l12 4M7 4l4-2 4 3-1 5-5 1-3-3zM15 6q4 8 5 15M9 11l11 10',
   club:'M3 19l7-8 3-6 5-3 4 4-3 5-6 3-8 8zM7 15l2 2M10 11l3 3m0-9 6 6M11 9l4 4',
+  shard:'M3 20 8 7 21 2l-4 14-10 6ZM3 20 13 12 21 2M8 7l5 5 4 4',
+  heavySling:'M3 5q-3 13 17 16M5 9V4l5-2 5 3v5l-5 3zM9 4l1 9m7-8q4 4 4 13M12 12l9 7',
+  warClub:'M2 19l9-9 1-5 5-3 5 5-3 5-5 1-9 9zM7 14l3 3m-1-5 3 3M12 5l7 7M9 6l3-1m7 7-1 3M14 3l7 7',
+  sunDisc:'M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0ZM12 5l2 5 5 2-5 2-2 5-2-5-5-2 5-2ZM3 6l-1 4M21 18l1-4',
+  stormSling:'M5 3C-1 12 6 20 17 21M19 3q5 5 1 17M14 2 7 11h5l-2 6 7-9h-5z',
+  dawnMaul:'M2 19l9-9 3 3-9 9zM7 7l5-5 10 10-5 5zM9 5l10 10M6 15l3 3M2 10h2M3 4l2 1m13 14 2 2',
+  frostOrb:'M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0ZM12 5v14M6 8l12 8M6 16l12-8M10 6l2 2 2-2m-4 12 2-2 2 2',
+  twinComets:'M8 11a3 3 0 1 0-6 0 3 3 0 1 0 6 0ZM4 8l8-6M8 11l7-8M17 18a3 3 0 1 0-6 0 3 3 0 1 0 6 0ZM12 16l10-9m-5 11 5-8',
   list:'M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13',
   pause:'M6 4h3v16H6zM15 4h3v16h-3z',
   aim:'M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 1v6m0 10v6M1 12h6m10 0h6M12 12h.1',
   close:'M5 5l14 14M5 19 19 5',check:'M4 12l5 5L20 6'
 };
+const weaponIcons=['rock','sling','club','shard','heavySling','warClub','sunDisc','stormSling','dawnMaul','frostOrb','twinComets'];
+export function weaponIcon(id){return weaponIcons[id]??'rock';}
 export function icon(name) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(paths[name]||paths.combat)+'"/></svg>';
 }
