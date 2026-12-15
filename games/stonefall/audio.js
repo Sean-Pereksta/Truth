@@ -114,6 +114,18 @@ function sample(ctx, kind, variant) {
         });
         break;
       }
+      case 18: { // Short rush of air, then the ring of a bronze tip.
+        if(impact){
+          noise(0,.09,.91,1190);
+          tone(0,.17,.36,286,102);
+          bronze(.012,1175,.44);
+        }else{
+          noise(0,.21,.85,980,.76,.023);
+          tone(.008,.15,.19,498,149,.024);
+          noise(.23,.29,.28,440,.8,.04);
+        }
+        break;
+      }
       case 11: case 14: case 17: {
         const hz=variant===11?188:variant===14?337:104;
         noise(0,.34,.78,hz*3,.9,.038);
@@ -413,7 +425,7 @@ export class Soundscape {
     const now = this.ctx.currentTime;
     const priority = PRIORITY.has(kind);
     if (!priority && this.voices.size >= 24) return;
-    const id = clamp(weapon|0, 0, 17);
+    const id = clamp(weapon|0, 0, 18);
     const variant = kind === 'shot' || (kind === 'impact' && id>=6) ? id : kind === 'hit' && headshot ? 1 : 0;
     const throttle = variant>=6 ? kind+'/'+variant : kind;
     if (now - this.last.get(throttle) < (kind === 'hover' ? .07 : priority ? .008 : .019)) return;

@@ -1,6 +1,6 @@
 // Each data channel carries complete host snapshots. No delta depends on the
 // previous packet, so Party can drop intermediate frames on a slow connection.
-import {WEAPONS, slotWeapon, traits, validKit} from './loadouts.js';
+import {SPEAR, WEAPONS, weaponSlot, slotWeapon, traits, validKit} from './loadouts.js';
 
 import {BASE_HP} from './equipment.js';
 import {cleanBuild} from './build.js';
@@ -8,8 +8,9 @@ import {undeadKinds} from './zombies.js';
 
 // Positional rows avoid repeating key names for every member of a horde.
 const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill slideCooldown'.split(' ');
-const extra=p=>[numeric.map(k=>round(p[k]??(k==='maxHp'?BASE_HP:0))),Boolean(p.crouch),Boolean(p.climb),
-  Boolean(p.grounded),p.weaponKills.slice(),cleanBuild(p),p.relic||'',p.blessings?.slice()||[],p.prompt||'',p.reward||''];
+const extra=(p,ladders)=>[numeric.map(k=>round(p[k]??(k==='maxHp'?BASE_HP:0))),Boolean(p.crouch),Boolean(p.climb),
+  Boolean(p.grounded),p.weaponKills.slice(),cleanBuild(p),p.relic||'',p.blessings?.slice()||[],p.prompt||'',p.reward||'',
+  p.climb?.ladder ? ladders.indexOf(p.climb.ladder) : -1];
 const undead=(z,time)=>[z.id,z.kind,z.name,z.hp,z.maxHp,z.scale,z.boss,z.hidden,z.action,z.phase,
   ...[z.x,z.y,z.z,radians(z.yaw),z.speed,z.climbProgress,z.noise,z.head,z.wind,z.rush,z.stun,
     Math.max(0,z.actionUntil-time),z.chill].map(x=>milli(x||0))];
@@ -29,7 +30,7 @@ export function pack(match, events = [], countdown = 0) {
   const seq = (sequence.get(match) || 0) + 1;
   sequence.set(match, seq);
   return {
-    extra:match.players.map(extra),state:snapshotState(match),
+    extra:match.players.map(p=>extra(p,match.map.ladders)),state:snapshotState(match),
     undead:match.zombies.map(z=>undead(z,match.time)),zstate:match.zstate?structuredClone(match.zstate):null,
     seq, time: round(match.time), remaining: round(match.remaining),
     countdown: Math.max(0, round(countdown)),
@@ -78,9 +79,9 @@ function validPlayer(p, last) {
 }
 
 function validEvent(e, last) {
-  const swing=Array.isArray(e)&&e[0]==='shot'&&e[1]<100&&e[2]%3===2;
+  const swing=Array.isArray(e)&&e[0]==='shot'&&e[1]<100&&weaponSlot(e[2])===2;
   if (!row(e, swing?13:11) || !['shot', 'hit', 'impact', 'spawn', 'kill'].includes(e[0])) return false;
-  if (swing && (!int(e[11],0,2) || !int(e[12],100,520))) return false;
+  if (swing && (!int(e[11],0,e[2]===SPEAR?0:2) || !int(e[12],100,e[2]===SPEAR?1100:520))) return false;
   const needsTarget = e[0] !== 'shot' && e[0] !== 'impact';
   return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && altitude(e[4]) &&
     coord(e[5]) && int(e[6], needsTarget ? 0 : -1, last) && int(e[7], 0, 1) &&
@@ -90,8 +91,8 @@ function validEvent(e, last) {
 const str=x=>typeof x==='string'&&x.length<=180;
 const flag=x=>typeof x==='boolean';
 const list=(a,n,ok)=>row(a,n)&&Array.from(a).every(ok);
-function validExtra(a){
-  return row(a,10)&&list(a[0],numeric.length,(x,i)=>between(x,0,numeric[i]==='chill'?2:numeric[i]==='slideCooldown'?1.45:numeric[i]==='maxHp'?BASE_HP+50:1e8))&&
+function validExtra(a,ladders){
+  return row(a,11)&&int(a[10],-1,a[2]?(ladders?.length??0)-1:-1)&&list(a[0],numeric.length,(x,i)=>between(x,0,numeric[i]==='chill'?2:numeric[i]==='slideCooldown'?1.45:numeric[i]==='maxHp'?BASE_HP+50:1e8))&&
     flag(a[1])&&flag(a[2])&&flag(a[3])&&list(a[4],WEAPONS.length,stat)&&
     str(a[6])&&Array.isArray(a[7])&&a[7].length<=4&&a[7].every(str)&&str(a[8])&&str(a[9]);
 }
@@ -130,7 +131,7 @@ function validHorde(f,m){
 }
 function validState(f,m){
   const s=f.state,n=m.players.length;
-  return s&&list(f.extra,n,validExtra)&&list(s.points,m.state.points.length,
+  return s&&list(f.extra,n,a=>validExtra(a,m.map.ladders))&&list(s.points,m.state.points.length,
     p=>row(p,3)&&int(p[0],-1,1)&&int(p[1],-1,1)&&between(p[2],0,1))&&
     list(s.carriers,2,id=>int(id,-1,n-1))&&list(s.race,n,k=>int(k,0,Math.max(0,m.state.checkpoints.length-1)))&&
     list(s.laps,n,stat)&&between(s.temple,0,100)&&stat(s.round)&&between(s.intermission,0,3)&&validHorde(f,m);
@@ -139,8 +140,9 @@ function unpackState(f,m){
   const {points,...values}=f.state;
   for(const k of ['carriers','race','laps','temple','round','intermission'])m.state[k]=values[k];
   points.forEach(([owner,capturing,progress],i)=>Object.assign(m.state.points[i],{owner,capturing,progress}));
-  f.extra.forEach(([nums,crouch,climb,grounded,weaponKills,build,relic,blessings,prompt,reward],i)=>{
+  f.extra.forEach(([nums,crouch,climb,grounded,weaponKills,build,relic,blessings,prompt,reward,track],i)=>{
     const p=m.players[i];
+    if(track>=0)climb={kind:'ladder',ladder:m.map.ladders[track]};
     numeric.forEach((k,j)=>p[k]=nums[j]);
     Object.assign(p,cleanBuild(build),{crouch,climb,grounded,weaponKills,relic,blessings,prompt,reward});
     if(p.perk)p.passives=traits(0);
@@ -166,13 +168,13 @@ function validFrame(f, match) {
   for (const p of f.players) {
     if (!validPlayer(p, max)||badId(p[12])) return false;
     const equipped = p[7], kit = p[23];
-    if (match.mode === 'gun' ? kit !== 0 : slotWeapon(kit, equipped % 3) !== equipped) return false;
+    if (match.mode === 'gun' ? kit !== 0 : slotWeapon(kit, weaponSlot(equipped)) !== equipped) return false;
   }
   for (const e of f.events) if (!validEvent(e, max)||badId(e[1])||badId(e[6])) return false;
   const ids = new Set();
   for (const s of f.projectiles) {
     if (!row(s, 10) || !int(s[0], 1, 1000000) || ids.has(s[0]) ||
-        !int(s[1], 0, last) || !weapon(s[2]) || !coord(s[3]) || !altitude(s[4]) ||
+        !int(s[1], 0, last) || !weapon(s[2]) || !WEAPONS[s[2]].speed || !coord(s[3]) || !altitude(s[4]) ||
         !coord(s[5]) || !velocity(s[6]) || !velocity(s[7]) ||
         !velocity(s[8]) || !stat(s[9])) return false;
     ids.add(s[0]);

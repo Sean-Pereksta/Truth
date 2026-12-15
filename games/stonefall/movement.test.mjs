@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {Match} from './match.js';
+import {getMap,ARENAS} from './maps.js';
 import {walk,move,resetMotion,bodyHeight,eye,blockTime,canStand} from './movement.js';
 
 const ledge=(h,extra={})=>({x0:-2,x1:2,z0:-4,z1:0,h,...extra});
@@ -58,8 +60,8 @@ test('vault, mantle, designated grab and ladder have separate costs and duration
   }
 });
 
-test('takeoff height limits hold in midair and a ledge grab can be released',()=>{
-  for(const b of [ledge(1.55),ledge(2.2,{handhold:true}),ledge(2.5,{ladder:'north'})]) {
+test('walls beyond jump reach stay out of reach and a ledge grab can be released',()=>{
+  for(const b of [ledge(3.25),ledge(3.5,{handhold:true}),ledge(5,{ladder:'north'})]) {
     const {p,run}=trial(b);
     p.z=2.1;
     run(60,{forward:1,jump:true});
@@ -79,12 +81,75 @@ test('takeoff height limits hold in midair and a ledge grab can be released',()=
   assert.equal(p.climbs,0);
 });
 
+test('wall grabs use the height the jump actually reaches on all four faces',()=>{
+  for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    for(const [h,fatigue,success] of [[2.05,0,true],[2.95,0,true],[2.95,1,false],[3.15,0,true],[3.25,0,false]]){
+      const {p,run}=trial({x0:-2,x1:2,z0:-2,z1:2,h});
+      Object.assign(p,{x:dx*2.68,z:dz*2.68,yaw:Math.atan2(dx,dz),fatigue});
+      run(1,{jump:true,forward:1});
+      if(h>2.1)assert.ok(!p.climb);
+      for(let i=0;i<100&&!p.climbs;i++)run(1,{forward:1});
+      assert.equal(p.climbs,Number(success));
+      assert.equal(p.y,success?h:0);
+    }
+  }
+});
+
+test('every visible ladder accepts forward movement and an angled jump, then lands clear',()=>{
+  for(const id in ARENAS) for(const mode of ['team','zombies']){
+    const m=new Match({map:getMap(id,{mode}),mode,count:2,seed:4}),p=m.players[0];
+    assert.ok(m.map.ladders.length);
+    for(const l of m.map.ladders) for(const offset of [0,-.39,.39]){
+      const {x,z,nx,nz,base,h}=l;
+      Object.assign(p,{x:x+nx*.68+nz*offset,y:base,z:z+nz*.68-nx*offset,
+        yaw:Math.atan2(nx,nz)+offset,vx:0,vy:0,vz:0,speed:0,climbs:0});
+      resetMotion(p);
+      m.walk(p,{forward:1,jump:!!offset},1/60);
+      assert.equal(p.climb?.ladder,l,id+' '+mode+' '+[x,z,offset]);
+      assert.equal(p.stamina,80);
+      for(let i=0;i<240 && p.climb;i++){
+        const y=p.y;
+        m.walk(p,{forward:1},1/60);
+        assert.ok(p.y>=y-1e-6 && p.y-y<.12);
+        assert.ok(canStand(m,p.x,p.y,p.z));
+      }
+      assert.ok(p.grounded && p.climbs===1 && p.y===h);
+      assert.ok((p.x-x)*nx+(p.z-z)*nz>-.5 && (p.x-x)*nx+(p.z-z)*nz<0);
+    }
+  }
+});
+
+test('ladder holds pause, pulling back releases, and blank wall beside a ladder stays solid',()=>{
+  const ladder={x:0,z:0,nx:0,nz:1,base:0,h:5,side:'south'};
+  const {p,run}=trial(ledge(5,{ladder:true,ladders:[ladder]}));
+  run(40,{forward:1});
+  const y=p.y;
+  assert.ok(y>0&&y<5);
+  run(25);
+  assert.equal(p.y,y);
+  run(5,{forward:1});
+  assert.ok(p.y>y);
+  run(1,{forward:-1});
+  assert.equal(p.climb,null);
+  run(60);
+  assert.equal(p.y,0);
+  p.x=1.15;
+  run(65,{forward:1,jump:true});
+  assert.equal(p.y,0);
+  assert.equal(p.climbs,0);
+});
+
 test('roof stops jumping, blocks unsafe mantles and forces crouch until clear',()=>{
   const {p,run}=trial(ledge(3,{base:2.25}));
   p.z=-2;
   run(6,{jump:true});
   assert.ok(p.y<=.35001);
-  const blocked=trial(ledge(1.2),ledge(3,{base:2.9}));
+  // A reachable roof can itself be grabbed. A higher roof still blocks
+  // the lower landing if there is not enough standing clearance.
+  const roof=trial(ledge(1.2),ledge(3,{base:2.9}));
+  roof.run(25,{forward:1,jump:true});
+  assert.equal(roof.p.climb?.y,3);
+  const blocked=trial(ledge(1.2),ledge(3.5,{base:2.9}));
   blocked.run(55,{forward:1,jump:true});
   assert.equal(blocked.p.z,.38);
   const tunnel=trial(ledge(5,{base:1.25}));

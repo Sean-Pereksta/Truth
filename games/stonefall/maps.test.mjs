@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from './three.module.js';
-import {ARENAS,getMap} from './maps.js';
+import {ARENAS,getMap,FIRST_RUNG,RUNG_SPACING} from './maps.js';
 import {buildWorld} from './world.js';
 import {Match} from './match.js';
-import {canStand,resetMotion} from './movement.js';
+import {canStand,floorAt,resetMotion} from './movement.js';
 
 test('ten distinct 64 m arenas have flank routes beyond the old boundary',()=>{
   const ids=Object.keys(ARENAS);
@@ -20,6 +20,32 @@ test('ten distinct 64 m arenas have flank routes beyond the old boundary',()=>{
 });
 
 for(const id of Object.keys(ARENAS)) {
+  test(id+' supports every ladder from both rails to a clear landing, including closed gates',()=>{
+    const map=getMap(id,{mode:'zombies'});
+    const m=new Match({map,mode:'zombies',count:2,seed:91});
+    for(const b of m.blocks) if(b.station!=null) b.disabled=false;
+    assert.deepEqual(map.ladders,m.blocks.flatMap(b=>b.ladders??[]));
+    for(const b of m.blocks.filter(b=>b.ladder)) {
+      assert.ok(b.ladders.length);
+      for(const {x,z,nx,nz,h,base} of b.ladders) {
+        const label=b.kind+' at '+x+','+z;
+        assert.equal(h,b.h);
+        assert.equal(Math.hypot(nx,nz),1);
+        assert.equal(nx?x:z,nx?b.x+nx*b.w/2:b.z+nz*b.d/2);
+        for(const lateral of [-.45,0,.45]) {
+          const a=x+nz*lateral,c=z+nx*lateral;
+          for(const gap of [.38,.56,.85,1.5]) {
+            const u=a+nx*gap,v=c+nz*gap;
+            assert.equal(floorAt(m,u,v,base),base,label);
+            assert.ok(canStand(m,u,base,v,1.9+h-base),label);
+          }
+          const u=a-nx*.32,v=c-nz*.32;
+          assert.equal(floorAt(m,u,v,h),h,label);
+          assert.ok(canStand(m,u,h,v),label);
+        }
+      }
+    }
+  });
   test(id+' has supported objectives, usable spawn points and non-overlapping solids',()=>{
     const map=getMap(id,{mode:'zombies'});
     const {blocks,spawns,bases,points,stations,checkpoints}=map;
@@ -104,6 +130,22 @@ test('all themed worlds animate and release scene objects on map changes',()=>{
       const world=buildWorld(scene,map,i%2?'low':'high',{mode:'zombies',weather:['rain','sand','fog'][i%3]});
       const before=[],after=[];
       world.update(2,{zstate:{open:[7],chest:3,wave:1}});
+      // Look inward from the climber at the first and last grips. The
+      // wooden tread should be ahead of any trim, cloth or background.
+      scene.updateMatrixWorld();
+      const ray=new T.Raycaster();
+      const solids=scene.children[0].children.filter(o=>o.isMesh && o.visible && o.material.name);
+      for(const {x,z,nx,nz,base,h} of map.ladders) {
+        const first=base+FIRST_RUNG;
+        const last=first+Math.floor((h-first-.075)/RUNG_SPACING)*RUNG_SPACING;
+        for(const y of [first,last]) {
+          ray.ray.origin.set(x+nx*.56+nz*.18,y,z+nz*.56+nx*.18);
+          ray.ray.direction.set(-nx,0,-nz);
+          const [hit]=ray.intersectObjects(solids,false);
+          assert.ok(hit?.object.material.name==='wood' && Math.abs(hit.distance-.349)<.001,
+            id+' missing or obscured rung at '+[x,y,z]);
+        }
+      }
       scene.traverse(o=>{
         if(o.isSprite && o.visible) before.push(o.position.x);
         if(o.geometry) {

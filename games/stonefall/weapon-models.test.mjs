@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import * as T from './three.module.js';
 import {armors} from './career.js';
 import {icon,weaponIcon} from './icons.js';
-import {change,slotWeapon,WEAPONS} from './loadouts.js';
+import {change,slotWeapon,slotItems,weaponSlot,WEAPONS,SPEAR} from './loadouts.js';
 import {createHands,createWarrior,retireModel} from './figures.js';
 
 function item(model,weapon,rune=1,charm=1,pose={}) {
-  const slot=weapon%3;
-  let kit=change(0,slot,'variant',Math.floor(weapon/3));
+  const slot=weaponSlot(weapon);
+  let kit=change(0,slot,'variant',slotItems[slot].indexOf(weapon));
   kit=change(change(kit,slot,'rune',rune),slot,'charm',charm);
   assert.equal(slotWeapon(kit,slot),weapon);
   model.update({weapon,kit,...pose},.5);
@@ -40,7 +40,7 @@ test('remote variants batch attachments, share matching kits and have independen
     assert.equal(remote.children.length,0);
     assert.equal(remote.geometry,other.geometry);
     assert.notEqual(remote.matrixWorld,other.matrixWorld);
-    assert.equal(other.visible,i%3!==0);
+    assert.equal(other.visible,weaponSlot(i)!==0);
     assert.ok(!seen.has(remote.geometry));
     seen.add(remote.geometry);
     for(const attr of Object.values(remote.geometry.attributes))assert.ok(attr.array.every(Number.isFinite));
@@ -65,6 +65,39 @@ test('idle and aimed relic silhouettes fit the width of each viewport',()=>{
     }
   }
   retireModel(hands);
+});
+
+test('the spear stays in hand through recovery and resets its transform on a swap',()=>{
+  for(const model of [createHands(),createWarrior(1,2),createWarrior(0,0,true)]){
+    const spear=item(model,SPEAR,1,3,{mastery:25,attack:.5});
+    assert.ok(spear.visible);
+    spear.geometry.computeBoundingBox();
+    assert.ok(spear.geometry.boundingBox.max.y>2.9);
+    const club=item(model,2,0,0);
+    assert.equal(club.scale.y,1);
+    assert.equal(club.position.y,0);
+    retireModel(model);
+  }
+});
+
+test('ladder hands change places each rung, pause with the climb and oppose the feet',()=>{
+  for(const model of [createHands(),createWarrior(0,1)]){
+    const left=model.root.getObjectByName('Left hand'),right=model.root.getObjectByName('Right hand');
+    const foot=model.root.getObjectByName('Right shin');
+    const sample=(ladderPhase,time=0)=>{
+      const prop=item(model,SPEAR,0,0,{time,climb:true,climbProgress:.45,ladderPhase,attack:.6});
+      assert.equal(prop.parent.visible,false);
+      return {left:left.getWorldPosition(new T.Vector3()),right:right.getWorldPosition(new T.Vector3()),
+        foot:foot&&new T.Vector3(0,-.44,-.1).applyMatrix4(foot.matrixWorld)};
+    };
+    const a=sample(0),b=sample(Math.PI);
+    assert.ok(a.right.y>a.left.y+.29 && b.left.y>b.right.y+.29);
+    if(foot)assert.ok(b.foot.y>a.foot.y+.25);
+    assert.ok(b.right.distanceTo(sample(Math.PI,1).right)<1e-5);
+    assert.ok(a.left.distanceTo(sample(2*Math.PI).left)<1e-5);
+    assert.ok(item(model,SPEAR).parent.visible);
+    retireModel(model);
+  }
 });
 
 test('levitation, halo and mastery effects reset on a switch back to classic gear',()=>{

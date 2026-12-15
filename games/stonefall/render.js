@@ -8,8 +8,25 @@ import {ArenaEffects} from './arenaFx.js';
 import {lightHands} from './daylight.js';
 import {materialFactory} from './surfaces.js';
 import {buildWorld} from './world.js';
-import {getMap} from './maps.js';
+import {getMap,RUNG_SPACING,FIRST_RUNG} from './maps.js';
 
+// Filter only supported steps. Collision, jumps and ladder paths keep their
+// exact heights. Store the two low-pass stages per fighter, never per camera.
+export function smoothSteps(v,p,dt) {
+  const dy=p.y-v.lastY;
+  if(!p.hp || p.climb || !Number.isFinite(dy) || Math.abs(dy)>.7) {
+    v.stepY=v.floorY=p.y;
+  } else {
+    // Carry any remaining visual offset into a jump without delaying takeoff.
+    if(!p.grounded || !v.supported) {v.stepY+=dy;v.floorY+=dy;}
+    const blend=1-Math.exp(-27*dt);
+    v.stepY+=(p.y-v.stepY)*blend;
+    v.floorY+=(v.stepY-v.floorY)*blend;
+  }
+  v.lastY=p.y;
+  v.supported=p.grounded;
+  return v.floorY;
+}
 const TAU=Math.PI*2;
 const clip=x=>Math.max(0,Math.min(1,x));
 const Y=new T.Vector3(0,1,0);
@@ -262,6 +279,7 @@ export class ArenaView {
     if(e.type==='spawn'){
       this.falls[e.by]=this.attacks[e.by]=0;
       this.strikes[e.by]=null;
+      if(this.views?.[e.by])this.views[e.by].lastY=undefined;
     }
     if(e.type==='climb'||e.type==='land')e={...e,type:'impact'};
     if(e.type!=='hit' && e.type!=='impact') return;
@@ -348,6 +366,8 @@ export class ArenaView {
       reviving:p.reviveProgress>0,mastery:p.mastery,relic:relics.indexOf(p.relic),
       win:match.over&&match.winner===(match.teamMode?p.team:p.id)
     };
+    const ladder=p.climb?.ladder;
+    if(ladder)state.ladderPhase=(p.y-ladder.base-FIRST_RUNG)*Math.PI/RUNG_SPACING;
     if(!handsOnly&&!state.air&&!p.climb&&p.hp) {
       const dx=.165*Math.cos(p.yaw),dz=-.165*Math.sin(p.yaw);
       state.feet=[-1,1].map(s=>clip(floorAt(match,p.x+dx*s,p.z+dz*s,p.y+.35)-p.y)*1.68);
@@ -370,6 +390,8 @@ export class ArenaView {
         this.bumps[id]=Math.max(0,this.bumps[id]-dt*4.5);
         // A lone camera never sees its own body. In split-screen, every
         // fighter still needs a full rig for the other players' views.
+        const state=this.views[id]??={jog:0,aim:0,height:eye(p)};
+        const floor=smoothSteps(state,p,dt);
         const solo=players.length===1&&p===players[0];
         const pose=this.pose(p,t,match,solo);
         if(solo)this.soloPose=pose;
@@ -378,13 +400,14 @@ export class ArenaView {
           u.pose=pose;
           pose.far=players.every(q=>(p.x-q.x)**2+(p.z-q.z)**2>range*range);
           u.show=!!(p.hp||p.downed||this.falls[id]<1||p.respawn>1.15);
-          u.root.position.set(p.x,p.y,p.z);
-          const turn=p.yaw-u.root.rotation.y;
-          u.root.rotation.y=u.shown&&dt?u.root.rotation.y+Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-23*dt)):p.yaw;
+          u.root.position.set(p.x,p.y+Math.max(-.16,Math.min(.16,floor-p.y)),p.z);
+          const ladder=p.climb?.ladder;
+          const facing=ladder?Math.atan2(ladder.nx,ladder.nz):p.yaw;
+          const turn=facing-u.root.rotation.y;
+          u.root.rotation.y=u.shown&&dt?u.root.rotation.y+Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-23*dt)):facing;
           u.shown=u.show;
           if(u.show)u.update(pose,dt);
         }
-        const state=this.views[id]??={jog:0,aim:0,height:eye(p)};
         if(p.climb&&!state.climbing)this.effect({type:'climb',x:p.x,y:p.y+.99,z:p.z});
         state.climbing=!!p.climb;
       }
@@ -419,9 +442,12 @@ export class ArenaView {
     const height=eye(me);
     v.height=Math.min(height+.09,v.height+(height-v.height)*(1-Math.exp(-18*dt)));
     const sink=me.landing?Math.min(1,me.landing*5)*.091:0;
-    cam.position.set(me.x,me.y+Math.max(.29,v.height+bob-sink-1.04*dead),me.z);
-    cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009-.066*climb,
-      look.yaw??me.yaw,.05*bump+.16*dead+.052*v.glide+.036*climb,'YXZ');
+    const ladder=me.climb?.ladder;
+    const phase=ladder?(me.y-ladder.base-FIRST_RUNG)*Math.PI/RUNG_SPACING:0;
+    const roll=ladder ? .009*Math.sin(phase) : .036;
+    cam.position.set(me.x,(v.floorY??me.y)+Math.max(.29,v.height+bob-sink-1.04*dead),me.z);
+    cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009+(ladder ? .12 : -.066)*climb,
+      look.yaw??me.yaw,.05*bump+.16*dead+.052*v.glide+roll*climb,'YXZ');
     const aspect=w/h;
     const fov=65-15*v.aim+Math.max(me.sprint?4:0,6*v.glide)*(1-v.aim)+Math.min(14,Math.max(0,(1.13-aspect)*24));
     if(Math.abs(cam.fov-fov)>.01||cam.aspect!==aspect) {

@@ -2,7 +2,7 @@
 // Bake everything attached to a joint into one indexed mesh. Every surface
 // on a joint shares a draw call, even polished metal next to rough leather.
 import * as T from './three.module.js';
-import {attachments} from './loadouts.js';
+import {attachments,SPEAR,weaponSlot} from './loadouts.js';
 import {bands,warriorSurface} from './warrior-surface.js';
 
 const TAU = 2 * Math.PI, { sin, cos, abs, max, min } = Math;
@@ -634,7 +634,7 @@ function legs(hips,s,skin,hero,team,bronze) {
   q.oval(skin,[0,-.426,-.118],[.063,.038,.088]);
   for (const z of [-.146,-.082])
     q.oval(cut,[0,-.425,z],[.069,.05,.021],[.21,0,0]);
-  q.mesh(knee);
+  q.mesh(knee).name=s===1?'Right shin':'Left shin';
   return {s,hip,knee};
 }
 
@@ -825,6 +825,7 @@ function digit(p,skin,anchors,radius,detail,thumb=false) {
 // The right hand closes around the item. Spread the left fingers by different
 // amounts so the off-hand stays relaxed even when the wrist is turned inward.
 function hand(parent,s,skin,detail,fp=false) {
+  parent.name=s===1?'Right hand':'Left hand';
   const p=new Part(detail), n=detail?24:8;
   p.rings(hide,[[-.032,.013,.038,0,s*.032,.64],[-.023,.022,.048,0,s*.026,.75],
     [-.008,.029,.054,-.002,s*.023],[.019,.035,.057,-.002,s*.015],
@@ -951,7 +952,8 @@ const mounts={
   14:{y:.231,depth:.047,size:.022,loop:[.075,.29,.035]},
   15:{y:.144,depth:.06,size:.019,loop:[.087,.145,.016]},
   16:{y:.222,depth:.028,size:.021,loop:[.072,.217,.012]},
-  17:{y:.231,depth:.041,size:.023,loop:[.096,.281,.038]}
+  17:{y:.231,depth:.041,size:.023,loop:[.096,.281,.038]},
+  [SPEAR]:{y:.88,depth:.036,size:.031,loop:[.036,.84,.012]}
 };
 
 // Alternate the two latitude rings so each triangular face of a crystal
@@ -1305,6 +1307,44 @@ function eclipseHammer(p) {
   p.tube(lilac,arc,arc.map((_,i)=>.001+.009*sin(i*Math.PI/n)),5);
 }
 
+// A long silhouette with two mirrored, bevelled faces. Keep the luminous
+// spine and bright cutting edges readable in the distant single-draw mesh.
+const spearLength=3, viewLength=.55,gripTwist=2.48;
+function spear(p) {
+  const n=p.detail?16:8;
+  p.rings(wood,[[-.155,0],[-.155,.032],[.69,.029],[2.26,.023]],n);
+  p.rings(hide,[[-.131,.033],[.62,.034],[.68,.029]],n);
+  p.rings(sea,[[.72,.029],[.82,.042],[.92,.042],[1.02,.027]],n);
+  p.rings(lapis,[[2.09,.026],[2.24,.061],[2.36,.043],[2.38,0]],n);
+  for(const [y,r] of [[-.14,.037],[.65,.036],[.81,.043],[.93,.043],[2.13,.04],[2.23,.065],[2.32,.054]]){
+    p.rings(bronze,[[y-.024,r-.011],[y-.015,r],[y+.015,r],[y+.024,r-.011]],n);
+    p.rings(sunGold,[[y-.005,r+.001],[y+.005,r+.001]],n);
+  }
+  if(p.detail){
+    const wrap=Array.from({length:163},(_,j)=>[.034*sin(j*.54),-.127+j*.0046,.034*cos(j*.54)]);
+    p.tube(cut,wrap,.003,5);
+    for(let i=0;i<6;i++){
+      const a=TAU*i/6;
+      p.tube(gold,[[.029*sin(a),1,.029*cos(a)],[.023*sin(a),2.13,.023*cos(a)]],.002,4);
+    }
+  }
+  const tip=[0,spearLength,0],base=[0,2.285,0];
+  for(const s of [-1,1]){
+    const wing=[s*.126,2.485,0],ridge=[0,2.48,s*.058];
+    for(const face of [-1,1]){
+      const inset=[s*.094,2.49,face*.018],peak=[0,2.48,face*.058];
+      const plate=(col,...pts)=>p.patch(col,s===face?pts:pts.reverse());
+      plate(s===face?sea:lapis,base,inset,peak);
+      plate(s===face?iron:basalt,peak,inset,tip);
+      plate(gold,base,wing,inset);
+      plate(silver,inset,wing,tip);
+    }
+    p.tube(foam,[base,ridge,tip],[.008,.012,.0002],5);
+    p.tube(sunGold,[[s*.04,2.18,0],[s*.131,2.27,0],[s*.141,2.38,0]],[.023,.019,.0005],6);
+    if(p.detail)crystal(p,[0,2.454,s*.064],[.021,.07,.012],[sea,jade,foam,gold,ice],7);
+  }
+}
+
 // Independent rotating details for close-ups only. Each halo uses one
 // shared mesh, and the remote models keep their single-draw silhouettes.
 function halo(weapon) {
@@ -1351,7 +1391,7 @@ function inlay(p,weapon,rune,charm,fp) {
     [.112,-.006,.051,.027], [.309,-.046,.087,.036], [.320,0,.103,.04]
   ][weapon];
   const sine=sin(a), cosine=cos(a);
-  const pitch=fp&&!mount?(weapon%3===0?.21:.45):0;
+  const pitch=fp&&!mount?(weaponSlot(weapon)===0?.21:.45):0;
   // Place only the newly emitted ornament vertices. Everything is baked into
   // indexed buffers once per style, without a material or draw for each stone.
   function place(first,dx,dy,dz,angle) {
@@ -1422,7 +1462,7 @@ function inlay(p,weapon,rune,charm,fp) {
   }
   if(!charm)return;
   const first=p.p.length, side=fp?-1:1;
-  const width=weapon%3===0?.093:weapon%3===1?(fp?.07:.092):.103;
+  const width=weaponSlot(weapon)===0?.093:weaponSlot(weapon)===1?(fp?.07:.092):.103;
   const x=side*width;
   // The small pendant hangs outside the glove and clear of the centre view.
   if(mount)p.tube(gold,[[0,0,0],[side*.011,.004,0],[side*.01,-.011,.003],[0,-.018,.005]],.0036,5);
@@ -1493,7 +1533,8 @@ function equip(weapon,hero,rune,charm) {
   else if(weapon===14)thornScepter(p);
   else if(weapon===15)starfall(p);
   else if(weapon===17)eclipseHammer(p);
-  else if(weapon%3===0) {
+  else if(weapon===SPEAR)spear(p);
+  else if(weaponSlot(weapon)===0) {
     if(heavy) {
       p.rings(glass,[[.014,.019,.025],[.072,.047,.051],[.113,.039,.058,-.006],
         [.182,.025,.028,-.034],[.237,.001,.001,-.066]],7,zero,zero,0,TAU,.18);
@@ -1501,7 +1542,7 @@ function equip(weapon,hero,rune,charm) {
     } else {
       p.oval(stone,[0,.065,-.008],[.076,.063,.069],[.13,.23,.42],hero?25:8,hero?.078:.125);
     }
-  } else if(weapon%3===1) {
+  } else if(weaponSlot(weapon)===1) {
     // Braided cords follow the sling pouch as the view model turns.
     for(const s of [-1,1]) {
       const line=[[s*.008,0,0],[s*.012,.089,-.016],[s*.043,.179,-.032],[s*.091,.259,-.042],[s*.084,.323,-.047]];
@@ -1574,6 +1615,12 @@ function attackPhase(weapon,attack) {
 function ease(t){
   return t<=0?0:t>=1?1:t*t*(3-2*t);
 }
+// A quick extension, brief contact and long recovery. The spear never
+// samples the lateral or overhead swing channels.
+const thrustPath=attack=>ease((1-attack)/.18)*ease(attack/.76);
+// One half cycle per rung, driven by distance so hands stay put on a pause.
+// Fade into the normal two-handed pull over the lip at the top.
+const onRungs=(progress,phase)=>Number.isFinite(phase)?ease(progress/.055)*ease((.86-progress)/.2):0;
 function swingPath(path,attack,swing){
   if(!attack)return 0;
   const t=1-attack, back=swing===1, overhead=swing===2;
@@ -1591,7 +1638,7 @@ const blend=(a,b,t)=>a+(b-a)*t;
 const bases=[], ornaments=[], remotes=[], medals=[], halos=[];
 const relicColors=[0x84ebff,0xff803e,0xe9b768,0xc079ff,0x90f8ff,0xdab9ff,0xffdf68,0x78ffe0];
 function medal(weapon,level) {
-  const family=weapon%3,mount=mounts[weapon];
+  const family=weaponSlot(weapon),mount=mounts[weapon];
   const p=new Part(true), y=[.065,.315,.398][family], r=[.08,.098,.124][family];
   const indigo=shade(0x5442bc,2);
   if(mount) {
@@ -1661,18 +1708,25 @@ function inventory(palm,hero,fp=false) {
       current=weapon;
       currentKit=kit;
     }
-    item.visible=weapon%3!==0 || attack<.19;
+    const family=weaponSlot(weapon),lance=weapon===SPEAR;
+    item.visible=family!==0 || attack<.19;
     const hit=sin(Math.PI*attack),orb=floats(weapon),disc=weapon===6;
-    const yaw=mounts[weapon]?(fp?-.68:hero?-2.47:-Math.PI):0;
+    const yaw=lance?(fp?-.24-gripTwist:Math.PI):mounts[weapon]?(fp?-.68:hero?-2.47:-Math.PI):0;
     item.rotation.y=yaw+(orb?.21*sin(time*1.8):wide(weapon)?.31*hit:0);
     item.position.y=orb?.014+.011*sin(time*2.9):0;
     item.scale.setScalar((orb||disc)&&item.visible?1-.57*attack/.19:1);
+    if(lance){
+      // The camera sees a foreshortened shaft. Lobby warriors present it
+      // upright, while world fighters feed the grip forward on extension.
+      item.scale.y=fp?viewLength:hero?.58:1;
+      item.position.y=fp?0:hero?-.36:-.52*(1-thrustPath(attack));
+    }
     if(aura?.visible) {
       aura.rotation.set(orb?.18*sin(time*2):0,disc?0:time*(orb?1.3:5.4),disc?time*.73:0);
       aura.scale.setScalar(weapon===7?1+.056*sin(time*20):1);
     }
     if(hero) {
-      const level=min(5,max(0,Math.floor(mastery/5))), family=weapon%3;
+      const level=min(5,max(0,Math.floor(mastery/5)));
       if(award)award.visible=level>0;
       if(level) {
         const key=weapon*4+min(level,3), geo=medals[key]??=medal(weapon,level);
@@ -1692,16 +1746,16 @@ function inventory(palm,hero,fp=false) {
         spirit.children.forEach((m,i)=>{
           m.visible=level===5||i<5;
           const a=TAU*i/(level===5?9:5),r=wide(weapon)?.181:family===2?.158:.117;
-          const h=orb?.222:wide(weapon)?.441:disc?.184:[.119,.39,.54][family];
+          const h=lance?2.345:orb?.222:wide(weapon)?.441:disc?.184:[.119,.39,.54][family];
           m.position.set(r*sin(a),h+.023*sin(5*time+i*3),r*cos(a));
           m.scale.set(.65,1.2+.7*sin(i+time*4),.65);
         });
       }
     }
-    const sling=weapon%3===1;
-    pivot.rotation.x=sling ? -.25+.11*sin(3*time)-TAU*(1-attack)
+    const sling=family===1;
+    pivot.rotation.x=lance?0:sling ? -.25+.11*sin(3*time)-TAU*(1-attack)
       : wide(weapon)?-.165:disc?-.086+.08*sin(time*1.4):-.12;
-    pivot.rotation.z=.03*sin(2*time)+dead+(weapon===10?.068*sin(3*time):0);
+    pivot.rotation.z=lance?0:.03*sin(2*time)+dead+(weapon===10?.068*sin(3*time):0);
   };
 }
 
@@ -1765,10 +1819,11 @@ export function createWarrior(team,index,hero=false,armor=0) {
   }
   fabric.mesh(scarf,false);
   const item=inventory(reach[1].palm,hero), path={};
+  const shaft=new T.Quaternion(),tilt=new T.Euler();
   const distant=hero?null:distantWarrior(root,team,skin,metal,armor);
   let phase=index*2.5, pace=0, low=0, block=0;
   function update({time=0,speed=0,weapon=0,kit=0,attack=0,swing=0,dead=0,pitch=0,aim=0,
-    crouch,slide,climb,climbProgress=0,air,landing,guard,downed,reviving,win,mastery,relic,feet,far},dt=.016) {
+    crouch,slide,climb,climbProgress=0,ladderPhase,air,landing,guard,downed,reviving,win,mastery,relic,feet,far},dt=.016) {
     pace+=(speed-pace)*(1-Math.exp(-16*dt));
     low+=((downed||slide?1.3:crouch||reviving?1:0)-low)*(1-Math.exp(-16*dt));
     block+=(Number(guard>0)-block)*(1-Math.exp(-28*dt));
@@ -1784,9 +1839,12 @@ export function createWarrior(team,index,hero=false,armor=0) {
       }
     }
     attack=attackPhase(weapon,attack);
-    const melee=weapon%3===2;
+    const melee=weaponSlot(weapon)===2,lance=weapon===SPEAR;
     if(melee&&(climb||downed||reviving||win))attack=0;
-    const strike=melee?swingPath(path,attack,swing)*(1-block)*(1-dead):0;
+    const strike=melee&&!lance?swingPath(path,attack,swing)*(1-block)*(1-dead):0;
+    const thrust=lance?thrustPath(attack)*(1-block)*(1-dead):0;
+    const rungs=climb?onRungs(climbProgress,ladderPhase):0;
+    const cycle=rungs?cos(ladderPhase):0;
     const lift=climb?sin(Math.PI*climbProgress):0,jump=air&&!climb?1:0;
     const run=pace*(1-dead)*(air||slide?.15:1), stride=sin(phase)*run;
     const breath=sin(2.1*time+index*1.31), hit=melee?0:sin(attack*Math.PI);
@@ -1797,9 +1855,20 @@ export function createWarrior(team,index,hero=false,armor=0) {
     hips.rotation.y=.155*stride;
     chest.rotation.x=.027*pitch-.15*run-.11*hit+.014*breath-.24*low-.24*lift-.19*block-(reviving?.38:0);
     chest.rotation.y=-.32*stride+.41*hit-.1*aim;
-    chest.position.y=.012*breath;
+    chest.position.y=.012*breath*(1-rungs);
     head.rotation.x=.58*pitch+.107*run+.015*breath+.25*low+.19*lift;
     head.rotation.y=.16*stride-.24*hit+(hero?.15*sin(time*.7):0);
+    if(rungs){
+      hips.position.y=blend(hips.position.y,.865+.017*cycle*cycle,rungs);
+      hips.rotation.y=blend(hips.rotation.y,.05*cycle,rungs);
+      chest.rotation.x=blend(chest.rotation.x,-.11,rungs);
+      chest.rotation.y=blend(chest.rotation.y,-.1*cycle,rungs);
+    }
+    if(thrust){
+      chest.rotation.x=blend(chest.rotation.x,-.18,thrust);
+      chest.rotation.y=blend(chest.rotation.y,.29-hips.rotation.y,thrust);
+      head.rotation.y=blend(head.rotation.y,-.29,thrust);
+    }
     if(strike){
       const twist=strike*(-.015-.71*path.side);
       chest.rotation.x+=strike*(.17*path.high-.09*path.reach);
@@ -1813,6 +1882,10 @@ export function createWarrior(team,index,hero=false,armor=0) {
       hip.rotation.z=s*(.135+.045*run);
       hip.rotation.x=.103+s*.084+s*.77*stride+.19*run+.98*low+(.68+.34*s)*(lift+jump)+step;
       knee.rotation.x=-.16-run*(.26+max(0,s*cos(phase))*.89)-low*(slide?.23:1.53)-.89*(lift+jump)-1.6*step;
+      if(rungs){
+        hip.rotation.x=blend(hip.rotation.x,1-.37*s*cycle,rungs);
+        knee.rotation.x=blend(knee.rotation.x,-1.3+.6*s*cycle,rungs);
+      }
     }
     for(const {s,upper,lower,palm} of reach) {
       const right=s===1;
@@ -1850,10 +1923,42 @@ export function createWarrior(team,index,hero=false,armor=0) {
         lower.rotation.x=.28+lift*.48;
         upper.rotation.z=s*(win?.56:.18);
         palm.rotation.x=-.32;
+        if(rungs){
+          const release=max(0,-s*sin(ladderPhase));
+          // Solve the two arm segments for the rung, drawing the wrist
+          // slightly off the ladder while the hand moves upward.
+          const up=.23+.16*s*cycle,d=.333-.08*release;
+          const bend=Math.acos((d*d+up*up-.318**2-.353**2)/(2*.318*.353));
+          const shoulder=Math.atan2(d,-up)-Math.atan2(.353*sin(bend),.318+.353*cos(bend));
+          upper.rotation.x=blend(upper.rotation.x,shoulder,rungs);
+          lower.rotation.x=blend(lower.rotation.x,bend,rungs);
+          lower.rotation.z=blend(lower.rotation.z,0,rungs);
+          palm.rotation.x=blend(palm.rotation.x,-.85+.24*release,rungs);
+          palm.rotation.z=blend(palm.rotation.z,-s*1.43,rungs);
+        }
       }else{
+        if(lance){
+          if(right){
+            upper.rotation.x=blend(.29+.19*aim-.16*stride,1.57+.46*pitch,thrust);
+            upper.rotation.z=blend(.18,.04,thrust);
+            lower.rotation.x=blend(1.23+.04*breath,.19,thrust);
+            lower.rotation.z=-.07;
+          }else{
+            upper.rotation.x-=.41*thrust;
+            lower.rotation.x+=.43*thrust;
+          }
+        }
         upper.rotation.x+=.82*block;
         lower.rotation.x+=.48*block;
         lower.rotation.z-=s*.6*block;
+        if(lance&&right){
+          // Cancel the parent joints so neither strafe nor torso sway turns
+          // the point sideways. The visible thrust follows the aim pitch.
+          const angle=hero?.47:-Math.PI/2+pitch+blend(.21-.08*aim+.023*breath,.063,thrust);
+          shaft.setFromEuler(tilt.set(angle+.83*block,0,hero?-.085:.003+.058*(1-thrust)));
+          palm.quaternion.copy(hips.quaternion).multiply(chest.quaternion)
+            .multiply(upper.quaternion).multiply(lower.quaternion).invert().multiply(shaft);
+        }
       }
     }
     item(weapon,attack,time,dead,kit,mastery,relic,climb||downed||reviving);
@@ -1874,7 +1979,7 @@ export function createHands(index=0,armor=0,team=0) {
   const down=new T.Vector3(0,-1,0);
   let phase=0, pace=0, last=-1, draw=0, guardPose=0;
   function update({time=0,speed=0,weapon=0,kit=0,attack=0,swing=0,aim=0,aspect=1.78,
-    climb,climbProgress=0,guard=0,downed,reviving,mastery,relic,slide},dt=.016) {
+    climb,climbProgress=0,ladderPhase,guard=0,downed,reviving,mastery,relic,slide},dt=.016) {
     if(last!==weapon) { draw=last<0?0:1; last=weapon; }
     draw=max(0,draw-dt*5.7);
     pace+=(speed-pace)*(1-Math.exp(-13*dt));
@@ -1882,9 +1987,11 @@ export function createHands(index=0,armor=0,team=0) {
     phase+=dt*(4+7*pace);
     const sway=sin(phase)*pace*(1-aim*.7), bounce=cos(phase*2)*pace;
     attack=attackPhase(weapon,attack);
-    const melee=weapon%3===2, sling=weapon%3===1;
+    const melee=weaponSlot(weapon)===2, sling=weaponSlot(weapon)===1,lance=weapon===SPEAR;
     if(melee&&(climb||downed||reviving))attack=0;
-    const strike=melee?swingPath(path,attack,swing)*(1-guardPose):0;
+    const strike=melee&&!lance?swingPath(path,attack,swing)*(1-guardPose):0;
+    const thrust=lance?thrustPath(attack)*(1-guardPose):0;
+    const rungs=climb?onRungs(climbProgress,ladderPhase):0;
     const hit=melee?0:sin(Math.PI*attack), sweep=melee?0:sin(TAU*attack), breathe=.006*sin(time*2.15);
     const narrow=max(.3,min(1,aspect/1.12));
     const portrait=1-narrow;
@@ -1916,6 +2023,22 @@ export function createHands(index=0,armor=0,team=0) {
         if(wide(weapon))palm.position.x+=.034*narrow*aim;
         if(floats(weapon))palm.position.y+=.006*cos(2.9*time);
       }
+      if(lance){
+        if(right){
+          palm.position.x=blend(.88*palm.position.x,.071*narrow,thrust);
+          palm.position.y=blend(palm.position.y,-.096,thrust);
+          palm.position.z-=.074+.296*thrust;
+          // Fit the point just to the right of the reticle at rest, then
+          // drive it straight out to centre, including in portrait views.
+          const length=spearLength*handSize*viewLength;
+          const x=.209*handSize*(1-thrust),y=(.21-.12*aim)*(1-thrust);
+          const az=Math.asin((palm.position.x-x)/length);
+          palm.rotation.set(-Math.acos((y-palm.position.y)/(length*cos(az))),0,az);
+        }else{
+          palm.position.y-=.067*thrust;
+          palm.position.z+=.078*thrust;
+        }
+      }
       if(strike){
         const {side,high,reach}=path;
         if(right){
@@ -1939,10 +2062,21 @@ export function createHands(index=0,armor=0,team=0) {
         const h=climb?-.22+.29*reach-.39*pull:-.19+.032*sin(time*5+s);
         palm.position.set(s*.187*narrow,h+.015*s,-.57+.14*pull+.034*sway);
         palm.rotation.set(-.63-.31*reach,.05*s,-s*(1.32-.51*pull));
+        if(rungs){
+          const release=max(0,-s*sin(ladderPhase));
+          palm.position.y=blend(palm.position.y,-.118+.16*s*cos(ladderPhase),rungs);
+          palm.position.z=blend(palm.position.z,-.485+.071*release,rungs);
+          palm.rotation.x=blend(palm.rotation.x,-.62-.33*release,rungs);
+          palm.rotation.z=blend(palm.rotation.z,-s*(1.51-.24*release),rungs);
+        }
       }else{
         palm.position.x-=.082*guardPose*s*narrow;
         palm.position.y+=.104*guardPose-(slide?.046:0);
-        palm.rotation.z+=s*1.03*guardPose;
+        // Brace the long shaft diagonally without losing its point off the
+        // left edge of a narrow split-screen panel.
+        palm.rotation.z+=s*(lance&&right?.25+.24*narrow:1.03)*guardPose;
+        // Keep the heel of the glove against the forearm during the thrust.
+        if(lance&&right)palm.rotateY(gripTwist);
       }
       wrist.set(0,0,.077*handSize).applyQuaternion(palm.quaternion).add(palm.position);
       lower.position.set(s*.335*narrow,-.348-.18*draw,-.146);
@@ -1950,6 +2084,11 @@ export function createHands(index=0,armor=0,team=0) {
         lower.position.x+=.42*strike*(palm.position.x-.255*narrow);
         lower.position.y+=.34*strike*(palm.position.y+.17);
         lower.position.z-=.12*strike;
+      }
+      if(right&&thrust){
+        lower.position.x-=.145*narrow*thrust;
+        lower.position.y+=.104*thrust;
+        lower.position.z-=.32*thrust;
       }
       axis.copy(wrist).sub(lower.position);
       lower.scale.set(handSize,axis.length()/.303,handSize);

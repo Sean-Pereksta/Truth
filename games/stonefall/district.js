@@ -1,4 +1,5 @@
 import * as T from './three.module.js';
+import {FIRST_RUNG,RUNG_SPACING} from './maps.js';
 import {shop} from './zombies.js';
 
 const sides=[-1,1], TAU=Math.PI*2;
@@ -155,35 +156,27 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
     for(let i=0;i<5;i++) turn(x+k*.155*Math.cos(i*2.51),y+.31,z+k*.155*Math.sin(i*2.51),.089,.047,.055,i%2?0x4f2e20:0xb4491b,5);
     fires.push({x,y:y+.345,z,k});
   }
-  function ladder({x,z,w,d,h,kind}) {
-    // Roof ladders rest against the outside wall. Thin access bridges carry
-    // their own ropes. Gold rung tips repeat the mantle edge colour.
-    const vault=d===6 && w===8.5;
-    const alongZ=vault || d>w;
-    for(const s of sides) {
-      if(kind==='seating' && Math.sign(z)===s) continue;
-      // Keep the main doorway, objective circle and hanging banners clear.
-      if(vault && Math.sign(x)!==s) continue;
-      const offset=kind==='gallery' && w>=8 && d<2 ? 3*s : 0;
-      const piece=(a,y,u,v,c,thick=.11)=>{
-        const dx=alongZ?s*(w/2+.036):a+offset,dz=alongZ?a+offset:s*(d/2+.036);
-        wood.box(x+dx,y,z+dz,alongZ?thick:u,v,alongZ?u:thick,c);
-      };
-      for(const t of sides) {
-        piece(t*.45,0,.11,h,gardens?0x447944:oak);
-        piece(t*.45,0,.146,.137,0x604738,.15);
-        piece(t*.45,h-.147,.148,.145,0xc68e50,.154);
-        piece(t*.45,h-.31,.161,.117,0x705033,.226);
+  function ladder({x,z,nx,nz,base,h}) {
+    // Standoffs reach the supporting slab under the lip. The rails clear
+    // the wall trim and extend slightly above the ledge for the pull-up.
+    const piece=(a,y,w,height,tint,depth=.11,out=.16)=>{
+      wood.box(x+nx*out+nz*a,y,z+nz*out+nx*a,nx?depth:w,height,nx?w:depth,tint);
+    };
+    for(const t of sides) {
+      piece(t*.45,base,.11,h-base+.21,gardens?0x447944:oak);
+      piece(t*.45,base,.146,.137,0x604738,.15);
+      piece(t*.45,h+.08,.148,.145,brass,.154);
+      piece(t*.45,h-.31,.161,.117,0x705033,.27,.1);
+    }
+    for(let y=base+FIRST_RUNG;y<h-.075;y+=RUNG_SPACING) {
+      const last=y+RUNG_SPACING>=h-.075;
+      piece(0,y-.0415,1.094,.083,last?brass:gardens?0x95b679:0xd3a06b,.102);
+      if(!low) for(const t of sides) {
+        piece(t*.446,y-.063,.126,.126,0x896542,.133);
+        piece(t*.446,y-.02,.131,.04,0xcf9c65,.137);
       }
-      for(let j=.18;j<h-.075;j+=.32) {
-        piece(0,j,1.094,.083,j+.32>h?brass:gardens?0x95b679:0xd3a06b,.102);
-        if(!low) for(const t of sides) {
-          piece(t*.446,j-.024,.126,.126,0x896542,.133);
-          piece(t*.446,j+.008,.131,.04,0xcf9c65,.137);
-        }
-        if(harbor && j+.32<h) piece(0,j,.043,.32,oak);
-        if(gardens) piece(.54*Math.sign(Math.cos(j*10)),j,.19,.2,0x729a3b);
-      }
+      if(harbor && !last) piece(0,y,.043,RUNG_SPACING,oak);
+      if(gardens) piece(.54*Math.sign(Math.cos(y*10)),y-.1,.19,.2,0x729a3b);
     }
   }
   function fronds(x,y,z,size,colour=0x568343) {
@@ -231,6 +224,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
     // Shallow, blocked niches and shutters do not imply an open route.
     for(let j=-1;j<=1;j++) {
       const center=x+2.28*j,front=z+.30*s;
+      if(map.ladders?.some(l=>l.nz===s && Math.abs(l.z-front)<.01 && Math.abs(l.x-center)<1.6)) continue;
       const p=(a,b,d)=>[center+a,1.54+b,front+s*d];
       const trim=(a,b,w,h,depth,tint)=>frame.box(center+a,b,front+s*depth*.5,w,h,depth,tint);
       if(pane) {
@@ -343,7 +337,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
   }
   for(const b of map.blocks) {
     const {kind,x,z,w,d,h,base}=b,paint=accent(z),dy=h-base;
-    if(b.ladder) ladder(b);
+    if(b.ladders) for(const route of b.ladders) ladder(route);
     if(w===7.5 && d===.6 && kind!=='tomb') arcade(x,z,Math.sign(z)*(Math.abs(z)<5.5?-1:1));
     if(w===8.5 && d===6) {
       const beam=harbor||village||bazaar?wood:stone;
@@ -375,7 +369,8 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
         for(const v of [.15,dy*.68,dy-.18]) wood.box(x,base+v,z,w+.06,.13,d+.06,oak);
         if(kind==='tower') {
           wood.box(x,h-.31,z,w+.16,.31,d+.16,oak);
-          hanging(x,h-.45,z+Math.sign(z)*(d/2+.08),1.1,2.6,paint);
+          const front=Math.sign(z), banner=b.ladders?.some(l=>l.nz===front)?-front:front;
+          hanging(x,h-.45,z+banner*(d/2+.08),1.1,2.6,paint);
           for(const s of sides) for(const k of sides) wood.box(x+s*w/2,0,z+k*d/2,.21,h,.21,oak);
           for(const s of sides) for(const k of sides) {
             const p=(a,y)=>[x+a*w*.48,y,z+s*(d/2+.059)];
@@ -477,13 +472,17 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
           box(x,h-.09,z,w+.018,.099,d+.018,0x6b813e);
           for(const s of sides) {
             const f=x+s*(w/2-.12);
-            for(let i=0;i<=d;i+=.75) fronds(f,h,z+i-d/2,.6);
+            for(let i=0;i<=d;i+=.75) {
+              const a=z+i-d/2;
+              if(!b.ladders?.some(l=>l.nx===s && Math.abs(l.z-a)<.96)) fronds(f,h,a,.6);
+            }
             for(let i=.07;i<w;i+=low?.46:.29) {
               const v=x+i-w/2, l=Math.min(dy,.21+r()**2*1.62), a=z+s*(d/2+.084);
-              ivy(v,h,a,s,l);
+              if(!map.ladders?.some(route=>route.nz===s && Math.abs(route.z-a)<.1 &&
+                  Math.abs(route.x-v)<.8)) ivy(v,h,a,s,l);
             }
           }
-          if(h>5 && base===0) {
+          if(h>5 && base===0 && !b.ladders?.some(l=>l.nx===Math.sign(x))) {
             const s=Math.sign(x),outside=x+s*(w/2+.11);
             box(outside,h-.11,z,.34,.116,1.33,granite);
             liquid.box(outside,h+.008,z,.4,.04,1.14,0x52a7a3);

@@ -1,6 +1,6 @@
 // Arena simulation. Coordinates are metres, time is seconds, yaw is a Y-axis
 // rotation with zero looking north (-Z). The view reads state after each step.
-import {WEAPONS, validKit, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
+import {WEAPONS, SPEAR, weaponSlot, validKit, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
 export {WEAPONS};
 
 import {SKILL,Routes,bot,botKit} from './bots.js';
@@ -46,6 +46,23 @@ function bodyTime(x,y,z,dx,dy,dz,r,base,top) {
     end=Math.min(end,Math.max(u,v));
   } else if (y<base || y>top) return Infinity;
   return start<=end ? start : Infinity;
+}
+
+// A thrust follows the actual aim line. Intersect the nearest body, including
+// its vertical extent, and stop the tip at cover. No club arc or aim assist.
+function thrust(match,p,shot,w) {
+  const {x,y,z,weapon}=shot, planar=w.range*Math.cos(p.pitch);
+  const dx=-Math.sin(p.yaw)*planar, dy=Math.sin(p.pitch)*w.range, dz=-Math.cos(p.yaw)*planar;
+  let first=Infinity, target;
+  for(const q of match.actors()) {
+    if(!q.hp || q.hidden || q.shield || !match.isEnemy(p,q))continue;
+    if(Math.hypot(q.x-x,q.y-p.y,q.z-z)>w.range)continue;
+    const scale=q.scale||1;
+    const t=bodyTime(x-q.x,y-q.y,z-q.z,dx,dy,dz,BODY*scale,0,q.isZombie?1.9*scale:bodyHeight(q));
+    if(t<first){first=t;target=q;}
+  }
+  if(target && clearLine(match,x,y,z,dx*first,dy*first,dz*first))
+    match.hit(p,target,weapon,false,x+dx*first,y+dy*first,z+dz*first,w.damage);
 }
 
 export class Match {
@@ -228,6 +245,11 @@ export class Match {
     const shot={type:'shot',by:p.id,weapon,x,y,z};
     this.events.push(shot);
     if (!w.speed) {
+      if(weapon===SPEAR) {
+        shot.swing=0;
+        shot.swingMs=Math.round(p.cooldown*960);
+        return thrust(this,p,shot,w);
+      }
       // Sample the direction at the start of a real swing, never on a
       // cooldown tick. Neutral attacks cycle through all three animations.
       const side=input?.right||0;
@@ -333,7 +355,7 @@ export class Match {
   }
   hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage,secondary=false) {
     if(!q.hp||this.over)return;
-    if(q.guard>0&&dist(p,q)<=3.4&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
+    if(q.guard>0&&(weapon===SPEAR||dist(p,q)<=3.4)&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
       p.stun=.45;p.cooldown=Math.max(.45,p.cooldown||0);
       q.guard=0;q.guardWait=.38;q.parried=this.time;
       if([0,3].includes(armorOf(this,q)))replenish(q,8);
@@ -346,7 +368,7 @@ export class Match {
       if(weapon===17&&(p.hp<p.maxHp*.5||q.hp<q.maxHp*.5))power*=1.35;
     }
     if(armor===6&&power>=55)power*=.88;
-    if(armor===7&&weapon%3===2)power*=.88;
+    if(armor===7&&weaponSlot(weapon)===2)power*=.88;
     if(armor===11&&q.hp<q.maxHp*.5)power*=.85;
     if(q.active&&q.ability==='ward')power*=.6;
     if(this.mode==='zombies')power=zombieDamage(this,p,q,power,headshot);

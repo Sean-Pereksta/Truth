@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from './three.module.js';
-import {ArenaView,panels} from './render.js';
+import {ARENAS,getMap} from './maps.js';
+import {Match} from './match.js';
+import {resetMotion} from './movement.js';
+import {ArenaView,panels,smoothSteps} from './render.js';
 import {HordeView} from './fallen.js';
 import {createWarrior,createHands,retireModel} from './figures.js';
 
@@ -15,6 +18,33 @@ test('two layouts and the four-seat grid have distinct viewport origins',()=>{
   const four=panels(4,'vertical',1600,900);
   assert.deepEqual(four.map(p=>[p.x,p.y]),[[0,450],[800,450],[0,0],[800,0]]);
   assert.deepEqual(panels(3,'horizontal',1600,900),four.slice(0,3));
+});
+
+test('every stair run smooths the view at sprint speed without delaying jumps',()=>{
+  const dt=1/60;
+  for(const id in ARENAS) {
+    const m=new Match({map:getMap(id),count:2,seed:3}),p=m.players[0];
+    for(const {x,z,h} of m.blocks.filter(b=>b.kind==='step'&&b.h<.36)){
+      const next=m.blocks.find(b=>b.kind==='step'&&Math.hypot(b.x-x,b.z-z)<.7&&b.h>h);
+      const dx=Math.sign(next.x-x),dz=Math.sign(next.z-z);
+      Object.assign(p,{x:x-1.4*dx,z:z-1.4*dz,y:0,yaw:Math.atan2(-dx,-dz),vx:0,vy:0,vz:0,speed:0});
+      resetMotion(p);
+      const v={};
+      let view=smoothSteps(v,p,dt);
+      for(let i=0;i<70 && p.y<2.7-1e-6;i++){
+        m.walk(p,{forward:1,sprint:true},dt);
+        assert.ok(p.grounded&&!p.climb);
+        const y=smoothSteps(v,p,dt);
+        assert.ok(y>=view && y-view<.13,id);
+        view=y;
+      }
+      assert.ok(p.y>=2.7-1e-6,id);
+      for(let i=0;i<30;i++) view=smoothSteps(v,p,dt);
+      assert.ok(Math.abs(view-p.y)<.001);
+      m.walk(p,{jump:true},dt);
+      assert.ok(!p.grounded && Math.abs(smoothSteps(v,p,dt)-p.y)<.001);
+    }
+  }
 });
 
 test('split panels keep independent first-person poses, self hiding and scissor bounds',()=>{

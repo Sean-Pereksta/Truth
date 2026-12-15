@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, WEAPONS } from './match.js';
-import {change, presetCode, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
+import {SPEAR, change, presetCode, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
 import { getMap } from './maps.js';
 
 const dt=1/60;
@@ -19,7 +19,7 @@ function play(game,ticks=1,input={},others={}) {
 }
 
 test('movement, facing, jump arc, collision and boundaries',()=>{
-  const m=session('team',[{x:0,z:0,w:3,d:1,h:2}]);
+  const m=session('team',[{x:0,z:0,w:3,d:1,h:3.5}]);
   const [p]=m.players;
   play(m,18,{forward:1,sprint:true,jump:true});
   assert.ok(p.y>.87 && p.y<.89);
@@ -286,7 +286,7 @@ test('neutral swings cycle only on real attacks and reset on respawn',()=>{
   assert.equal(p.swing,0);
 });
 
-test('direction and focus select a swing on each melee model without changing damage',()=>{
+test('direction and focus select a swing on each swinging melee model without changing damage',()=>{
   for(let variant=0;variant<6;variant++)for(const [right,aim,swing] of [[-1,false,0],[1,false,1],[-1,true,2]]){
     const m=session('ffa',[],[change(0,2,'variant',variant)]),[p,q]=m.players;
     q.z=3;
@@ -296,6 +296,47 @@ test('direction and focus select a swing on each melee model without changing da
     assert.equal(event.weapon,2+3*variant);
     assert.equal(q.hp,150-m.stats(p).damage);
     assert.equal(p.cooldown,m.stats(p).cooldown);
+  }
+});
+
+test('Spear reaches past clubs, hits only down the sightline and recovers after a miss',()=>{
+  const kit=change(0,2,'variant',6);
+  const spear=WEAPONS[SPEAR];
+  for(const club of [2,5])for(const key of ['range','damage','cooldown'])
+    assert.ok(spear[key]>WEAPONS[club][key]);
+  for(const [x,d,pitch,blocked,hit] of [
+    [0,4,0,false,true],[.36,3,0,false,true],[.5,2,0,false,false],
+    [0,2,1,false,false],[0,4.2,0,false,false],[0,3,0,true,false]
+  ]) {
+    const m=session('ffa',blocked?[{x:0,z:4,w:3,d:.1,h:3}]:[],[kit]);
+    const [p,q]=m.players;
+    Object.assign(q,{x,z:5-d});
+    play(m,1,{weapon:2,fire:true,aim:true,right:1,pitch});
+    assert.equal(p.weapon,SPEAR);
+    assert.equal(p.cooldown,spear.cooldown);
+    assert.equal(q.hp,hit?150-spear.damage:150);
+    assert.equal(m.projectiles.length,0);
+    const shot=m.events.find(e=>e.type==='shot');
+    assert.equal(shot.swing,0);
+    assert.equal(shot.swingMs,Math.round(spear.cooldown*960));
+    play(m,54,{fire:true,right:-1});
+    assert.equal(p.shots,1);
+    play(m,2,{fire:true,right:-1});
+    assert.equal(p.shots,2);
+    assert.ok(m.events.filter(e=>e.type==='shot').every(e=>e.swing===0));
+  }
+});
+test('Spear stops at one target, respects guards at full reach and uses melee armor',()=>{
+  const kit=change(0,2,'variant',6);
+  for(const guard of [0,.2]){
+    const m=session('ffa',[],[kit]),[p,far,near]=m.players;
+    Object.assign(near,{z:1.3,x:0,guard,armor:7,yaw:Math.PI});
+    Object.assign(far,{z:.95,x:0});
+    m.equip(p,2);
+    m.fire(p);
+    assert.equal(far.hp,150);
+    assert.equal(near.hp,guard?150:150-Math.round(WEAPONS[SPEAR].damage*.88));
+    assert.equal(p.stun>0,!!guard);
   }
 });
 

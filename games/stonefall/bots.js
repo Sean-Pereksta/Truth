@@ -1,5 +1,5 @@
-import {eye,nearBlocks} from './movement.js';
-import {change,slotWeapon,weaponStats} from './loadouts.js';
+import {eye,handReach,nearBlocks} from './movement.js';
+import {SPEAR,change,weaponSlot,slotWeapon,weaponStats} from './loadouts.js';
 // Perception, decisions and navigation. Bots return the same controls as a
 // human. They never set their coordinates, health, equipment or damage.
 export const SKILL = {
@@ -12,10 +12,10 @@ export const SKILL = {
 };
 export const PERSONALITIES=['aggressive','hunter','defender','flanker','acrobat','protector','objective','survivor'];
 // Bot-only variant choices. Build them with the same validation and neutral
-// modifiers as a fresh kit. The first six warriors cover the whole roster.
+// modifiers as a fresh kit. The first seven warriors cover the whole roster.
 const rotations=[
   [2,2,2],[3,3,0],[0,1,1],[1,0,3],
-  [4,5,4],[5,4,5],[1,3,0],[0,1,1]
+  [4,5,4],[5,4,5],[1,3,6],[0,1,1]
 ].map(row=>row.reduce((kit,variant,slot)=>change(kit,slot,'variant',variant),0));
 export const botKit=index=>rotations[Math.max(0,index|0)%rotations.length];
 const SUN_DISC=6, STORM_SLING=7, FROST_ORB=9, TWIN_COMETS=10,
@@ -145,7 +145,10 @@ export class Routes {
           if(wall?.noClimb || profile==='shamble'||profile==='crawl'||(di && dj)) continue;
           if(!room(a.blocks,a.y,height+rise)) continue;
           const ladder=wall?.ladder, face=di===1?'west':di===-1?'east':dj===1?'north':'south';
-          const limit=profile==='climb'?10:ladder===true||ladder===face?12:wall?.handhold?2.1:1.5;
+          const rung=wall?.ladders?.find(l=>l.side===face && l.base<=a.y+STEP &&
+            Math.abs(di?l.z-a.z:l.x-a.x)<.54);
+          const climbable=wall?.ladders ? !!rung : ladder===true||ladder===face;
+          const limit=profile==='climb'?10:climbable?12:handReach(wall);
           if(rise>limit+EPS || a.blocks.includes(wall)) continue;
         }
         if(Math.abs(rise)<=STEP+EPS) floor=true;
@@ -469,9 +472,9 @@ export function bot(p,dt) {
     yaw=Math.atan2(-tx,-tz)+b.errorX;
     pitch=Math.atan2(target.y+eye(target)*.82-p.y-eye(p)+5*t*t,Math.hypot(tx,tz))+b.errorY;
     const close=!w.speed;
-    const linedUp=Math.abs(angle(yaw-p.yaw))<(close?.56:.115) && Math.abs(pitch-p.pitch)<.17;
+    const linedUp=Math.abs(angle(yaw-p.yaw))<(close && p.weapon!==SPEAR ? .56 : .115) && Math.abs(pitch-p.pitch)<.17;
     guard=skill.reaction<=.375 && d<2.7 && p.stamina>30 && !target.cooldown && b.wait>.15 && !p.guard;
-    const switching=b.slot!=null && p.weapon!=null && p.weapon%3!==b.slot;
+    const switching=b.slot!=null && p.weapon!=null && weaponSlot(p.weapon)!==b.slot;
     const ready=!switching && !p.swap && !p.cooldown && !p.stun && !guard && !p.guard && !(p.guardWait>.42);
     fire=linedUp && ready && b.wait<=0 && !target.shield &&
       (close?distance(p,target)<w.range-.06:d<Math.min(36,w.range));

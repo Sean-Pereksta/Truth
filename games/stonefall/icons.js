@@ -23,6 +23,7 @@ const paths = {
   hill:'M2 21l7-9 3 4 2-2 8 7ZM10 11V2l11 3-11 4',
   rock:'M2 13l5-8 8-2 7 8-3 8-10 2-6-3ZM2 13l8 1 5-11m-5 11-1 7m1-7 12-3',
   sling:'M6 4q-7 9 2 13l12 4M7 4l4-2 4 3-1 5-5 1-3-3zM15 6q4 8 5 15M9 11l11 10',
+  spear:'M2 22 15 9m-3 1 2 2M6 16l2 2M14 10l1-5 7-3-3 7-5 1zm0 0 5-5',
   club:'M3 19l7-8 3-6 5-3 4 4-3 5-6 3-8 8zM7 15l2 2M10 11l3 3m0-9 6 6M11 9l4 4',
   shard:'M3 20 8 7 21 2l-4 14-10 6ZM3 20 13 12 21 2M8 7l5 5 4 4',
   heavySling:'M3 5q-3 13 17 16M5 9V4l5-2 5 3v5l-5 3zM9 4l1 9m7-8q4 4 4 13M12 12l9 7',
@@ -45,7 +46,7 @@ const paths = {
   close:'M5 5l14 14M5 19 19 5',check:'M4 12l5 5L20 6'
 };
 const weaponIcons=['rock','sling','club','shard','heavySling','warClub','sunDisc','stormSling','dawnMaul','frostOrb','twinComets',
-  'tidebreaker','emberSeed','whisperSling','thornScepter','starfall','daybreakSling','eclipseHammer'];
+  'tidebreaker','emberSeed','whisperSling','thornScepter','starfall','daybreakSling','eclipseHammer','spear'];
 export function weaponIcon(id){return weaponIcons[id]??'rock';}
 export function icon(name) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(paths[name]||paths.combat)+'"/></svg>';

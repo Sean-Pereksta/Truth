@@ -454,6 +454,8 @@ export function buildWorld(scene,map,quality='high',options={}) {
     }
   }
   function rubble(x,z) {
+    // Keep scattered grass and stones away from the first handholds.
+    if(map.ladders?.some(l=>!l.base && Math.abs(l.x-x)<1 && Math.abs(l.z-z)<1)) return;
     const u=r();
     if(u<.53 && !frost && !forge) {
       const h=.12+r()*.22;

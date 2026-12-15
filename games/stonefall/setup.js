@@ -32,7 +32,7 @@ const weather={clear:'Clear',rain:'Rain',fog:'Fog',sand:'Sandstorm'};
 const presets={practice:'Beginner practice',balanced:'Balanced teams',mixed:'Mixed difficulty',elite:'Elite opposition',legend:'One legendary enemy',random:'Randomized warriors',custom:'Custom match'};
 const personalities=Object.fromEntries(PERSONALITIES.map(k=>[k,k[0].toUpperCase()+k.slice(1)]));
 const teams={0:'Gold',1:'Crimson'};
-const equipment={'-1':'All gear',0:'Stone only',1:'Sling only',2:'Club only'};
+const equipment={'-1':'All gear',0:'Stone only',1:'Sling only',2:'Melee only'};
 const is=(o,x)=>typeof x==='string'&&Object.hasOwn(o,x);
 const pick=(o,x,fallback)=>is(o,x)?x:fallback;
 const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;

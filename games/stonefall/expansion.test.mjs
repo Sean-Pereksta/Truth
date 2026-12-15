@@ -35,7 +35,7 @@ test('every arena works in the lobby, arena match and co-op snapshot',()=>{
 test('all armor, ability and equipment IDs survive profile and wire validation',()=>{
   assert.equal(armors.length,12);
   assert.equal(Object.keys(abilities).length,10);
-  assert.equal(WEAPONS.length,18);
+  assert.equal(WEAPONS.length,19);
   for(let i=0;i<12;i++)for(const ability of Object.keys(abilities)){
     const build={armor:i,warrior:1,ability,perk:''};
     const profile=restoreCareer({prestige:1,builds:[build]},[],[]);

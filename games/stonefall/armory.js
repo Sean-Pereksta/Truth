@@ -1,12 +1,12 @@
 import {icon,weaponIcon} from './icons.js';
-import {WEAPONS,PRESETS,RUNES,CHARMS,PERKS,attachments,activeCode,startSlot,slotWeapon,weaponStats,traits,change,cleanLabel} from './loadouts.js';
+import {WEAPONS,weaponSlot,slotItems,PRESETS,RUNES,CHARMS,PERKS,attachments,activeCode,startSlot,slotWeapon,weaponStats,traits,change,cleanLabel} from './loadouts.js';
 
 import {abilities,talents,defaultBuild,warriors,armors,masteryLevel} from './career.js';
 const extra=list=>Object.entries(list).map(([key,[name,icon,effect]])=>({key,name,icon,effect}));
 const passives=[...PERKS,...extra(talents)], actives=extra(abilities);
 const $=id=>document.getElementById(id);
-const families=['Stone','Sling','Club'];
-const familyItems=slot=>WEAPONS.filter((item,i)=>i%3===slot);
+const families=['Stone','Sling','Melee'];
+const familyItems=slot=>slotItems[slot].map(id=>WEAPONS[id]);
 const displayDamage=(w,a)=>(w===10?'2×':'')+a.damage;
 const fields={rune:['Rune',RUNES],charm:['Charm',CHARMS],perk:['Passive',passives],ability:['Ability',actives]};
 const crest=(item)=>`<i style="color:${item.color||'var(--gold)'}">${icon(item.icon)}</i>`;
@@ -14,7 +14,7 @@ const badge=(code,weapon)=> {
   const {rune,charm}=attachments(code,weapon);
   return [RUNES[rune],CHARMS[charm]].map(crest).join('');
 };
-const effect=(item,w)=>w%3===2 && item.melee ? item.melee : item.effect;
+const effect=(item,w)=>weaponSlot(w)===2 && item.melee ? item.melee : item.effect;
 const openWeapon=code=>slotWeapon(code,startSlot(code));
 const weaponTitle=code=>WEAPONS[openWeapon(code)].name;
 
@@ -26,7 +26,7 @@ function statsLine(code,w) {
 
 function meters(code,w){
   const a=weaponStats(code,w);
-  const stats=[['Damage',a.damage*(w===10?2:1),120,displayDamage(w,a)],['Cooldown',a.cooldown,1.4,a.cooldown.toFixed(2)+'s'],['Range',a.range,a.speed?95:4,a.range+'m']];
+  const stats=[['Damage',a.damage*(w===10?2:1),120,displayDamage(w,a)],['Cooldown',a.cooldown,1.4,a.cooldown.toFixed(2)+'s'],['Range',a.range,a.speed?95:5.5,a.range+'m']];
   if(a.speed)stats.push(['Speed',a.speed,85,a.speed]);
   return stats.map(([k,v,max,label])=>`<div><small>${k}</small><b>${label}</b><div><i style="width:${Math.min(100,100*v/max)}%"></i></div></div>`).join('');
 }
@@ -152,13 +152,13 @@ export class Armory {
     const code=this.code,w=this.weapon,s=this.slot,swap=field==='variant';
     const [label,items]=swap ? ['Choose '+families[s],familyItems(s)] : fields[field];
     const ability=field==='ability', global=field==='perk'||ability;
-    const current=swap?Math.floor(w/3):ability?actives.indexOf(this.active):field==='perk'?passives.indexOf(this.passive):attachments(code,w)[field];
+    const current=swap?slotItems[s].indexOf(w):ability?actives.indexOf(this.active):field==='perk'?passives.indexOf(this.passive):attachments(code,w)[field];
     const options=items.map((item,i)=>{
       const next=change(code,s,field,i), gear=slotWeapon(next,s);
       return `<button data-option="${i}" aria-pressed="${current===i}">
         ${swap?icon(weaponIcon(gear)):crest(item)}
         <div><b>${item.name}</b>${swap?'<small class="item-level">Lv '+masteryLevel(this.profile.mastery[gear])+'</small>':''}${effect(item,w)?'<span>'+effect(item,w)+'</span>':''}
-          ${global?'':'<div class="compare">'+statsLine(next,gear)+(gear%3===2?'':' · '+weaponStats(next,gear).speed+' speed')+'</div>'}
+          ${global?'':'<div class="compare">'+statsLine(next,gear)+(weaponSlot(gear)===2?'':' · '+weaponStats(next,gear).speed+' speed')+'</div>'}
         </div>${current===i?icon('check'):''}</button>`;
     }).join('');
     this.lobby.modal('customize',label,`<div class="kit-caption">${global?'Applies to every slot':swap?'Your attachments carry over.':WEAPONS[w].name+'  ·  With current attachments'}</div><div class="kit-pick">${options}</div>`);

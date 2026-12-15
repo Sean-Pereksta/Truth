@@ -210,7 +210,7 @@ test('reject bad codes, unavailable rooms, and excess guests', async t => {
 
 test('an older room version cannot silently accept an incompatible snapshot layout', async t => {
   const make = room(t);
-  const legacy = new LocalPeer('stonefall-v3-ABCDEF');
+  const legacy = new LocalPeer('stonefall-v7-ABCDEF');
   try {
     await assert.rejects(make().join('Guest', 'ABCDEF'), /same game version/);
     assert.equal(legacy.links.length, 0);
@@ -232,7 +232,7 @@ test('private rooms keep extended kit bits and accept only family slots from gue
   assert.deepEqual(guest.roster.map(p => p.kit), [sun, kit]);
   assert.deepEqual(host.roster, guest.roster);
   guest.link.send({type: 'kit', kit: 1 << 25});
-  guest.link.send({type: 'kit', kit: kit | (1 << 24)});
+  guest.link.send({type: 'kit', kit: kit | (1 << 24) | (1 << 10)});
   await delay(0);
   assert.equal(host.roster[guest.id].kit, kit);
   host.start({count: 2, mode: 'team'});

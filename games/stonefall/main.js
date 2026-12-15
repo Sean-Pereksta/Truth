@@ -1,5 +1,5 @@
 import {getMap} from './maps.js';
-import {activeCode,startSlot} from './loadouts.js';
+import {activeCode,startSlot,weaponSlot} from './loadouts.js';
 import {Match} from './match.js';
 import {ArenaView} from './render.js';
 import {Soundscape} from './audio.js';
@@ -87,7 +87,7 @@ function start(settings,seats=makeSeats()){
   $('hud').hidden=false;
   controls.gun=['gun','race'].includes(match.mode)||match.restriction>=0;
   controls.padOnly=!seats.keyboard;
-  for(const id of seats.ids)seats.reset(match.players[id],match.players[id].weapon%3);
+  for(const id of seats.ids)seats.reset(match.players[id],weaponSlot(match.players[id].weapon));
   controls.enable(true);
   view.start(match,me);
   hud.reset(match,seats.ids,profile.layout,seats.keyboard);
@@ -223,7 +223,7 @@ function handleEvents(r) {
     // not overwrite a slot picked during the countdown before the first draw.
     if(e.type==='spawn' && self && match.time>0) {
       const player=match.actor(e.by);
-      r.seats.reset(player,player.weapon%3);
+      r.seats.reset(player,weaponSlot(player.weapon));
       sound.play('spawn');
     }
     if((e.type==='shot'&&(self||e.weapon!==13))||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});

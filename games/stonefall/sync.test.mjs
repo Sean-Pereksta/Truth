@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { getMap } from './maps.js';
 import { Match } from './match.js';
 import { Replica, pack } from './sync.js';
-import { WEAPONS, change, presetCode, slotWeapon, startSlot, traits } from './loadouts.js';
+import { WEAPONS, weaponSlot, change, presetCode, slotWeapon, startSlot, traits } from './loadouts.js';
 
 function pair(mode = 'team') {
   const settings = {mode, map:getMap('harbor'), count:4};
@@ -60,6 +60,35 @@ test('private rooms carry the chosen melee animation even after a dropped attack
   assert.equal(copy.swing,2);
   assert.equal(copy.swingMs,event.swingMs);
   assert.ok(copy.swingMs>0 && copy.swingMs<400);
+});
+
+test('guests see thrusts and track the host ladder with their own map geometry',()=>{
+  const {host,guest,replica,frame}=pair();
+  const p=host.players[0],q=guest.players[0];
+  p.nextKit=change(change(0,2,'variant',6),2,'rune',1);
+  host.spawn(p,2);
+  host.fire(p,false,{right:-1});
+  const data=frame(), event=data.events.find(e=>e[0]==='shot');
+  assert.ok(event[12]>800);
+  event[11]=2;
+  assert.equal(replica.receive(data),false);
+  event[11]=0;
+  assert.ok(replica.receive(data));
+  assert.equal(q.weapon,18);
+  assert.equal(guest.events.at(-1).swing,0);
+  const l=host.map.ladders[0];
+  Object.assign(p,{x:l.x+l.nx*.65,y:l.base,z:l.z+l.nz*.65,yaw:Math.atan2(l.nx,l.nz)});
+  for(let i=0;i<30;i++)host.walk(p,{forward:1},1/60);
+  const climbing=frame();
+  climbing.extra[0][10]=host.map.ladders.length;
+  assert.equal(replica.receive(climbing),false);
+  climbing.extra[0][10]=0;
+  assert.ok(replica.receive(climbing));
+  assert.equal(q.climb.ladder,guest.map.ladders[0]);
+  assert.ok(Math.abs(q.climbProgress-p.climbProgress)<.001);
+  host.walk(p,{forward:-1},1/60);
+  assert.ok(replica.receive(frame()));
+  assert.equal(q.climb,false);
 });
 
 test('blend movement and projectiles across frames, turning via the shortest arc', () => {
@@ -167,7 +196,7 @@ test('replicas only equip the host-approved kit when a new life begins', () => {
 test('invalid loadout codes and mismatched equipment cannot mutate the replica', () => {
   const {guest, replica, frame} = pair();
   const f = frame();
-  for (const kit of [undefined, null, NaN, -1, 1.4, 3 << 15, 1 << 25, (1 << 21) | (1 << 24), '1', {speed:999}]) {
+  for (const kit of [undefined, null, NaN, -1, 1.4, 3 << 15, 1 << 25, (1 << 21) | (1 << 24) | (1 << 10), '1', {speed:999}]) {
     f.players[0][23] = kit;
     assert.equal(replica.receive(f), false);
   }
@@ -178,10 +207,10 @@ test('invalid loadout codes and mismatched equipment cannot mutate the replica',
   assert.equal(replica.seq, 0);
 });
 
-test('all eighteen Gun Game stages and the final elimination replicate in order', () => {
+test('all nineteen Gun Game stages and the final elimination replicate in order', () => {
   const {host, guest, replica, frame} = pair('gun');
   const [p, target] = host.players;
-  assert.equal(host.limit, 18);
+  assert.equal(host.limit, 19);
   assert.ok(replica.receive(frame()));
   for (let weapon = 0; weapon < host.limit; weapon++) {
     assert.equal(guest.players[0].weapon, weapon);
@@ -195,15 +224,15 @@ test('all eighteen Gun Game stages and the final elimination replicate in order'
     assert.equal(guest.over, weapon === host.limit - 1);
   }
   assert.equal(guest.winner, p.id);
-  assert.equal(guest.players[0].kills, 18);
-  assert.deepEqual(guest.players[0].weaponKills, Array(18).fill(1));
+  assert.equal(guest.players[0].kills, WEAPONS.length);
+  assert.deepEqual(guest.players[0].weaponKills, Array(WEAPONS.length).fill(1));
 });
 
 test('extended kits, high-speed shots and player chill survive quantization', () => {
   const {host, guest, replica, frame} = pair();
   const p = host.players[1], copy = guest.players[1];
   for (let weapon = 6; weapon < WEAPONS.length; weapon++) {
-    const slot = weapon % 3;
+    const slot = weaponSlot(weapon);
     const variant = change(0, slot, 'variant', Math.floor(weapon / 3));
     p.nextKit = change(change(variant, slot, 'rune', 3), slot, 'charm', 3);
     host.spawn(p, slot);

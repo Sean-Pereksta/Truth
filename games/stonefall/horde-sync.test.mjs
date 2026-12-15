@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Match} from './match.js';
 import {getMap} from './maps.js';
 import {pack,Replica} from './sync.js';
-import {change} from './loadouts.js';
+import {change,WEAPONS} from './loadouts.js';
 import {zombieAction} from './zombies.js';
 
 const still={0:{},1:{},2:{},3:{}};
@@ -113,7 +113,7 @@ test('co-op guests see Frost Orb hits, undead chill and extended weapon totals',
   host.hit(player,boss,9,false,boss.x,boss.y+1,boss.z);
   receive();
   assert.equal(guest.players[0].weaponKills[9],1);
-  assert.equal(guest.players[0].weaponKills.length,18);
+  assert.equal(guest.players[0].weaponKills.length,WEAPONS.length);
   assert.ok(guest.events.some(e=>e.type==='kill'&&e.weapon===9&&e.target===boss.id));
 });
 

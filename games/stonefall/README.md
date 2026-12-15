@@ -14,7 +14,9 @@ Warriors start with 150 HP, rising to 200 with Hercules in Zombies. Ranged attac
 
 Balanced warriors walk at 6 m/s and sprint at 8.4 m/s. Tap Slide while moving to carry your momentum for up to 0.65 seconds. Steer with the movement stick or keys. Sprint first for extra distance. Each slide costs 15 stamina and recovers in 1.45 seconds, or 1.05 in Dune Silk. Aqua chevrons mark low shortcuts near each base. Hold the same button to crouch.
 
-Hold **Attack** with any melee weapon to cycle through a leftward swing, a rightward swing and an overhead strike. Strafe left or right to choose the direction of the next swing, or use **Focus + Attack** to swing overhead. The direction changes the animation for you and other players. Damage, reach and cooldown still come from your loadout.
+The **Spear** delivers one straight thrust at your crosshair. Its base stats are 106 damage, 4.15 m reach and 0.92 seconds between attacks. For comparison, the standard Club has 79 damage, 2.6 m reach and a 0.49 second cooldown. Aim down at crouched targets. Strafing and Focus never turn a thrust into a swing.
+
+Hold **Attack** with other melee weapons to cycle through a leftward swing, a rightward swing and an overhead strike. Strafe left or right to choose the direction of the next swing, or use **Focus + Attack** to swing overhead. The direction changes the animation for you and other players. Damage, reach and cooldown still come from your loadout.
 
 ### Shared-screen play
 
@@ -46,7 +48,7 @@ Open **Settings → Map controller** before a match or from the pause menu. Choo
 
 Menu controls use D-pad up and down to move, left and right to adjust choices, A to select, B to return and bumpers to change tabs. Controller names follow standard Xbox-style mapping. Pressing a button in the browser may be necessary before sound or controller input is available.
 
-Jump toward a ledge and hold forward to pull up. Pull back to release. Low obstacles can be vaulted. Ladders and marked handholds allow longer climbs. Crouch before landing for a shorter recovery. Sprinting, climbing, sliding and guarding use stamina, shown in gold below health. Aiming is manual on every device. Focus and hold attack with ranged gear to charge. Release when the reticle turns gold for a timing bonus. Block just before a close hit to briefly interrupt the opponent. Enemies fade from radar when lost, while arcs indicate nearby noise.
+Jump toward a wall and hold forward to pull over any reachable edge with a clear landing. Your hands reach 2.3 m above your feet, plus 20 cm at marked handholds. A fresh jump adds up to 0.88 m. For taller walls, walk into a visible ladder and keep holding forward to climb. Release briefly to hang, or pull back to drop. Ladders cost 20 stamina. Crouch before landing for a shorter recovery. Sprinting, climbing, sliding and guarding use stamina, shown in gold below health. Aiming is manual on every device. Focus and hold attack with ranged gear to charge. Release when the reticle turns gold for a timing bonus. Block just before a close hit to briefly interrupt the opponent. Enemies fade from radar when lost, while arcs indicate nearby noise.
 
 ### Arena rules
 
@@ -54,7 +56,7 @@ Jump toward a ledge and hold forward to pull up. Pull back to release. Low obsta
 | --- | --- |
 | Team Deathmatch | Reach the team elimination target. |
 | Deathmatch | Reach the individual target. |
-| Gun Game | Earn one elimination with each of 18 weapons, ending with Eclipse Hammer. Loadout perks and modifiers are disabled. |
+| Gun Game | Earn one elimination with each of 19 weapons, ending with the Spear. Loadout perks and modifiers are disabled. |
 | King of the Hill | Hold the central zone uncontested on the correct floor. |
 | Domination | Capture and hold A, B and C for points. |
 | Capture the Relic | Carry the opposing relic home. A fallen carrier loses it. |
@@ -96,9 +98,9 @@ Choose one active ability in **Loadouts → Customize**. Flow restores stamina a
 
 ### Loadouts and progression
 
-Keep six customizable setups. Select Stone, Sling or Club and then choose its variant, rune, charm and starting slot. Choose one passive, an active ability, a warrior and armor. A change from the pause menu takes effect on your next spawn. Career tracks arena and undead results separately in this browser. Progress through 55 ranks, optional prestige, daily challenges and 25 mastery levels per equipment variant.
+Keep six customizable setups. Select Stone, Sling or Melee and then choose its variant, rune, charm and starting slot. Choose one passive, an active ability, a warrior and armor. A change from the pause menu takes effect on your next spawn. Career tracks arena and undead results separately in this browser. Progress through 55 ranks, optional prestige, daily challenges and 25 mastery levels per equipment variant.
 
-In **Loadouts**, select **Customize**, choose a slot, then select its current name to open the list. **Start with** sets the opening slot. Each family has six variants. Switching keeps the slot's rune and charm.
+In **Loadouts**, select **Customize**, choose a slot, then select its current name to open the list. **Start with** sets the opening slot. Stone and Sling have six variants each. Melee has seven. Switching keeps the slot's rune and charm.
 
 | Slot | New variant | Special effect |
 | --- | --- | --- |
@@ -106,14 +108,15 @@ In **Loadouts**, select **Customize**, choose a slot, then select its current na
 | Stone | Frost Orb | Temporarily slows movement. Bosses recover sooner. |
 | Sling | Storm Sling | A perfect release gives a 40% damage bonus. |
 | Sling | Twin Comets | Sends out two projectiles. Perfect timing brings them closer together. |
-| Club | Dawn Maul | The shockwave from a hit reaches one nearby enemy for half damage. Cover blocks it. |
-| Club | Tidebreaker | Restore 18 stamina and reset slide recovery on a hit. |
+| Melee | Dawn Maul | The shockwave from a hit reaches one nearby enemy for half damage. Cover blocks it. |
+| Melee | Tidebreaker | Restore 18 stamina and reset slide recovery on a hit. |
 | Stone | Ember Seed | Deal 35% more damage above 75% enemy health. |
 | Sling | Whisper Sling | Cast silently and recover 20 stamina on a perfect hit. |
-| Club | Thorn Scepter | Heal up to 9 HP on a hit. |
+| Melee | Thorn Scepter | Heal up to 9 HP on a hit. |
 | Stone | Starfall | A perfect release sends out two additional stars at 35% power. |
 | Sling | Daybreak Sling | Gain up to 40% damage over 24 metres. |
-| Club | Eclipse Hammer | Deal 35% more damage when either fighter is below half health. |
+| Melee | Eclipse Hammer | Deal 35% more damage when either fighter is below half health. |
+| Melee | Spear | Thrust at a single target along the crosshair. |
 
 ### Graphics
 

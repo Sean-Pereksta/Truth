@@ -158,7 +158,7 @@ export class Lobby {
     mode.querySelector('strong').textContent=current[0];
     mode.querySelector('span').textContent=current[1];
     $('briefing').textContent=zombie?'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
-      (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Club'][p.restriction]+' only · ':'')+p.duration/60+' min'+
+      (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+
       (['gun','infected','siege'].includes(p.mode)?'':' · Target '+p.limit);
     $('setup').querySelector('span').textContent=guest?'Host chooses the match':'Setup · '+s.count+(zombie?' in party':' fighters')+' · '+levels[p.difficulty];
     $('split').hidden=!!party;
@@ -339,8 +339,8 @@ export class Lobby {
       '<p><b>Touch</b> · Drag left to move and right to look. Push the stick fully forward to sprint. Hold attack and drag to aim. Tap the crosshair to focus or gear to switch.</p>'+
       '<p><b>Desktop</b> · WASD moves. Mouse or arrows look. Left click or F attacks. Right click or E focuses. Space jumps, Shift sprints, C crouches or slides. Use 1–3 or Q to switch gear, G to defend and V for your ability. Tab shows scores. Esc pauses.</p>'+
       '<p><b>Slide</b> · Tap C, B or Slide while moving. Steer with movement, or sprint first for a longer slide. Hold to crouch. Look for low passages near each base.</p>'+
-      '<p><b>Melee</b> · Hold attack to cycle through three swings. Strafe left or right to swing toward that side. Focus and attack for an overhead swing.</p>'+
-      '<p><b>Timing</b> · For ranged attacks, hold focus and attack together. Release attack on gold. Jump toward a ledge and hold forward to pull up, or pull back to drop.</p>'+
+      '<p><b>Melee</b> · The Spear always thrusts at your crosshair. Other melee weapons cycle through three swings. Strafe to choose a side or focus for an overhead swing.</p>'+
+      '<p><b>Timing</b> · For ranged attacks, hold focus and attack together. Release attack on gold. Jump toward a ledge and hold forward to pull up. Walk into a ladder and hold forward to climb. Pull back to drop.</p>'+
       '<p><b>Zombies</b> · Press R or X at a station. Blessings cycle at shrines. Call for help when down, or hold Interact beside a teammate to revive.</p></details>'+
       primary('done','Done')+(!inGame?'<a class="secondary" href="https://www.catnmice.com/lobby/lobby.html">Cat’N Mice lobby</a>':''));
     for (const name of ['name','quality','sensitivity','volume']){

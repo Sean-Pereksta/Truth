@@ -30,14 +30,14 @@ test('six difficulties and per-slot presets',()=>{
   assert.ok(roster('elite').every(b=>b.team===0 || SKILL[b.difficulty].reaction<=.26));
 });
 test('bot variants cover all equipment without replacing player selections',()=>{
-  const roster=Array.from({length:6},(_,i)=>botKit(i));
+  const roster=Array.from({length:7},(_,i)=>botKit(i));
   assert.ok(roster.every(validKit));
   const ids=roster.flatMap(kit=>[0,1,2].map(slot=>slotWeapon(kit,slot)));
   assert.deepEqual(new Set(ids),new Set(WEAPONS.keys()));
-  const settings={map:getMap(),count:8,humans:2,kits:[presetCode(4),presetCode(2)],seed:262};
+  const settings={map:getMap(),count:9,humans:2,kits:[presetCode(4),presetCode(2)],seed:262};
   const m=new Match(settings);
   assert.deepEqual(m.players.slice(0,2).map(p=>p.kit),settings.kits);
-  assert.deepEqual(m.players.slice(2,8).map(p=>p.kit),roster);
+  assert.deepEqual(m.players.slice(2,9).map(p=>p.kit),roster);
   assert.ok(new Match({...settings,mode:'gun'}).players.every(p=>!p.kit && !p.weapon));
 });
 test('bot choices respond to movement, current frost, separation and mode restrictions',()=>{
@@ -64,6 +64,7 @@ test('bot choices respond to movement, current frost, separation and mode restri
   assert.equal(choice(5,2),17);
   assert.equal(choice(5,8),15);
   assert.equal(choice(5,14),13);
+  assert.equal(choice(6,3.9),18);
   m.restriction=0;
   assert.equal(choice(1,8),9);
   m.mode='gun';

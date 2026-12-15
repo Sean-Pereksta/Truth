@@ -2,17 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PerspectiveCamera,Vector3} from './three.module.js';
 import {createHands,createWarrior,retireModel} from './figures.js';
-import {WEAPONS} from './loadouts.js';
+import {WEAPONS,SPEAR} from './loadouts.js';
 
 // Follow a point on the actual equipped model, including wrist, arm, torso
 // and perspective transforms, rather than sampling animation inputs.
-function tracker(model){
+function tracker(model,height=.47){
   let pivot;
   model.root.traverse(node=>{if(node.userData.inventory)pivot=node;});
   return (pose,swing,t)=>{
     model.update({...pose,swing,attack:1-t},.5);
     model.root.updateMatrixWorld();
-    return new Vector3(0,.47,0).applyMatrix4(pivot.children[0].matrixWorld);
+    return new Vector3(0,height,0).applyMatrix4(pivot.children[0].matrixWorld);
   };
 }
 
@@ -32,16 +32,38 @@ function arcs(point){
   }
 }
 
-test('all six melee models follow distinct, corresponding paths in both views',()=>{
+test('swinging weapons follow distinct, corresponding paths in both views',()=>{
   const warrior=createWarrior(1,1,false,8),hands=createHands(1,8);
   const world=tracker(warrior),view=tracker(hands);
   const cam=new PerspectiveCamera(65,16/9,.022,5);
   for(const weapon of melee){
+    if(weapon===SPEAR)continue;
     arcs((s,t)=>world({weapon},s,t));
     arcs((s,t)=>view({weapon},s,t).project(cam));
   }
   retireModel(warrior);
   retireModel(hands);
+});
+
+test('the spear thrusts down the centre regardless of swing input and recovers gradually',()=>{
+  for(const model of [createWarrior(0,1),createHands(1)]){
+    const point=tracker(model,3);
+    for(const aim of [0,1]){
+      const pose={weapon:SPEAR,aim};
+      const start=point(pose,0,0),hit=point(pose,0,.21);
+      assert.ok(hit.z<start.z-.25 && Math.abs(hit.x)<.1);
+      assert.ok(point(pose,1,1).distanceTo(start)<1e-6);
+      let prev=hit;
+      for(let i=5;i<=20;i++){
+        const a=point(pose,0,i/20);
+        assert.ok(a.distanceTo(point(pose,1,i/20))<1e-6);
+        assert.ok(a.distanceTo(point(pose,2,i/20))<1e-6);
+        assert.ok(a.z>=prev.z-1e-6);
+        prev=a;
+      }
+    }
+    retireModel(model);
+  }
 });
 
 test('portrait and split-screen keep the moving item in view during each stroke',()=>{
