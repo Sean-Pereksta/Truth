@@ -13,6 +13,7 @@ exports.start = async function start({ packRoot, name, signal, onFailure }) {
   return {
     origin: room.origin,
     getStatus: room.getStatus,
+    getRoster: room.getRoster,
     joinPath() {
       if (!room.getStatus().joinable) throw new Error('This greenhouse is full or the shift has ended.');
       return '/#managed=orbit-bloom';

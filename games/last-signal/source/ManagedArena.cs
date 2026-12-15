@@ -14,6 +14,8 @@ namespace LastSignal {
                 using (var stop = new ManualResetEvent(false)) {
                     game.Online = session;
                     session.HostManaged();
+                    // The process runs without a console. Target the launcher pipe directly.
+                    Console.SetOut(new System.IO.StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)));
                     var json = new JavaScriptSerializer();
                     var invite = new Uri(session.LocalInvite);
                     Console.Out.WriteLine(json.Serialize(new { type = "ready", port = invite.Port, key = invite.Fragment.Substring(1) }));
@@ -29,6 +31,7 @@ namespace LastSignal {
                     double previous = clock.Elapsed.TotalSeconds, accumulated = 0;
                     string previousPhase = null;
                     int previousPlayers = -1;
+                    double nextRosterAt = 0;
                     while (!stop.WaitOne(8)) {
                         double now = clock.Elapsed.TotalSeconds;
                         accumulated += Math.Min(.25, now - previous);
@@ -38,8 +41,11 @@ namespace LastSignal {
                             accumulated -= 1d / 30;
                         }
                         string phase = session.Phase == "lobby" ? "waiting" : game.Winner == null ? "playing" : "finished";
-                        if (previousPhase != phase || previousPlayers != session.HumanCount) {
-                            Console.Out.WriteLine(json.Serialize(new { type = "status", phase, players = session.HumanCount }));
+                        // A change of captain or readiness can leave the player count unchanged.
+                        if (previousPhase != phase || previousPlayers != session.HumanCount || now >= nextRosterAt) {
+                            nextRosterAt = now + 1;
+                            Console.Out.WriteLine(json.Serialize(new { type = "status", phase, players = session.HumanCount,
+                                roster = session.ManagedRoster() }));
                             Console.Out.Flush();
                             previousPhase = phase;
                             previousPlayers = session.HumanCount;

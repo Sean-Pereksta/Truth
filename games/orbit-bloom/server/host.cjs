@@ -119,6 +119,14 @@ async function createRoomServer({ port = 0, name = 'Orbit Bloom', onFailure } = 
     joinable: state?.phase !== 'finished' && players.size < capacity,
   });
 
+  function getRoster() {
+    const now = performance.now();
+    return [...players.values()].map(player => ({
+      name: player.name, host: player.id === hostId, ready: player.ready,
+      connected: now - player.lastSeen <= timeoutMs, transport: 'poll'
+    }));
+  }
+
   function snapshot() {
     const { phase, joinable } = status();
     return { phase, joinable, capacity, name, revision, round, levelId, hostId, state,
@@ -287,7 +295,7 @@ async function createRoomServer({ port = 0, name = 'Orbit Bloom', onFailure } = 
     clearInterval(timer);
     if (!closing) onFailure?.(new Error('The Orbit Bloom greenhouse stopped.'));
   });
-  return { server, origin: 'http://127.0.0.1:' + server.address().port, getStatus: status, close };
+  return { server, origin: 'http://127.0.0.1:' + server.address().port, getStatus: status, getRoster, close };
 }
 
 if (require.main === module) {

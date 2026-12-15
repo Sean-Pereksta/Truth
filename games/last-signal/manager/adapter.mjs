@@ -9,6 +9,7 @@ export async function start({ packRoot, signal, onFailure }) {
   });
   const lines = createInterface({ input: child.stdout });
   let ready, rejectReady, bootstrap, detail = '', closed = false, stopping = false;
+  let roster;
   let status = { phase: 'waiting', players: 0, capacity: 8, queued: 0 };
   const initialized = new Promise((resolve, reject) => { ready = resolve; rejectReady = reject; });
   const closedPromise = new Promise(resolve => child.once('close', resolve));
@@ -44,6 +45,9 @@ export async function start({ packRoot, signal, onFailure }) {
     } else if (event.type === 'status' && ['waiting', 'playing', 'finished'].includes(event.phase) &&
                Number.isInteger(event.players) && event.players >= 0 && event.players <= 8) {
       status = { ...status, phase: event.phase, players: event.players };
+      roster = Array.isArray(event.roster) && event.roster.length === event.players
+        ? event.roster.map(row => ({ name: row?.name, connected: row?.connected, host: row?.host, ready: row?.ready }))
+        : undefined;
     }
   });
   signal?.addEventListener('abort', abort, { once: true });
@@ -55,6 +59,7 @@ export async function start({ packRoot, signal, onFailure }) {
     return {
       origin: bootstrap.origin,
       getStatus: async () => ({ ...status, joinable: !closed && status.phase === 'waiting' && status.players < status.capacity }),
+      getRoster: () => roster,
       joinPath: async () => bootstrap.path,
       close
     };

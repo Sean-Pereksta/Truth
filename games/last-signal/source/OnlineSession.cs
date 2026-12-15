@@ -55,6 +55,17 @@ namespace LastSignal {
         float finishedAt;
         int FirstRemoteSeat { get { return managed ? 0 : 1; } }
 
+        // Local IPC only. The private seat object carries reconnect credentials,
+        // so project explicitly instead of serializing it or parsing UI labels.
+        internal object[] ManagedRoster(){
+            var players=new List<object>();
+            if(managed)for(int i=0;i<seats.Length;i++){
+                var seat=seats[i];
+                if(seat!=null)players.Add(new {name=seat.Name,connected=seat.Peer>=0,ready=seat.Ready,host=i==captain});
+            }
+            return players.ToArray();
+        }
+
         internal void HostManaged(){
             Shutdown();
             managed=true;localOnly=true;IsHost=true;

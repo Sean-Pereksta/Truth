@@ -32,6 +32,9 @@ exports.start = async function start({ packRoot, name, visibility, signal, onFai
       const phase = match.game.winner != null ? 'finished' : lobby.phase === 'waiting' ? 'waiting' : 'playing';
       return { phase, players: lobby.humans, capacity: lobby.maxHumans, queued: 0 };
     },
+    getRoster() {
+      return match.getLobby().players.map(({ name, host, ready, connected }) => ({ name, host, ready, connected }));
+    },
     joinPath() {
       const lobby = match.getLobby();
       if (!lobby.availableSeats) throw new Error('This campaign is full or already in progress.');
