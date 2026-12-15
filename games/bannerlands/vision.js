@@ -1,4 +1,5 @@
 import {heroSightMultiplier} from './hero-benefits.js';
+import {markFarmWatches} from './farms.js';
 // Keep the map legend public while withholding ownership, the purse and timers.
 function publicFlag({id,name,x,y,radius,required,expiresAt,wave,kind,perk,reward,stipend}){
   return {id,name,x,y,radius,required,expiresAt,wave,kind,perk,reward,stipend};
@@ -63,6 +64,7 @@ export class WarVision {
     for(const flag of g.objectives)if(flag.ownerAlliance!=null&&this.alliances.has(flag.ownerAlliance)){
       this.mark(this.alliances.get(flag.ownerAlliance),flag,1<<flag.ownerAlliance);
     }
+    if(g.farms?.length)markFarmWatches(g,this);
     const units=new Map(),buildings=new Map();
     for(const list of [g.units,g.buildings]){
       const live=list===g.units?units:buildings;

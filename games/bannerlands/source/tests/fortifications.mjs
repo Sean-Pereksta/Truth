@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {Game,BUILD_DEFS} from '../../core.js';
+import {trainingFactor} from '../../farms.js';
 import {fortPlan,FORTS,fortSpeed,PRESETS} from '../../fortifications.js';
 import {executePlayerCommand} from '../../multiplayer/authority.js';
 import {snapshotWorld,createRemoteGame} from '../../multiplayer/snapshot.js';
@@ -111,7 +112,9 @@ function settlement(fog=false){
 {
  const {g,k,s,parts,order}=settlement(),other=g.teams[1];
  const base={income:s.income,cap:s.cap,hp:k.maxHp},barracks=g.buildings.find(b=>b.type==='barracks');
- const initialRate=g.trainingRate(barracks),specialist=g.houseContent(0).unit;
+ // Compare local district boosts independently of the kingdom's changing farm network.
+ const localRate=b=>g.trainingRate(b)/trainingFactor(s);
+ const initialRate=localRate(barracks),specialist=g.houseContent(0).unit;
  const site=g.castles.find(c=>c.ruined);
  g.captureCastle(site,0);
  const remote=g.byId.get(site.buildingId),income=s.income;
@@ -131,11 +134,12 @@ function settlement(fog=false){
   assert.equal(remote.cityLevel,1);assert.equal(remote.defenseLevel,1);
   assert.equal(g.recruitDetails(specialist,0).unlocked,level>=4);
   assert.equal(s.cap,base.cap+60+15*(level-1));assert.ok(s.income>income);
-  assert.ok(g.trainingRate(barracks)>initialRate);assert.equal(g.trainingRate(remote),initialRate);
+  assert.ok(localRate(barracks)>initialRate);assert.equal(localRate(remote),initialRate);
  }
  assert.equal(s.income,income+5.5);
  const gold=s.gold;
  assert.equal(order('developCity').ok,false);assert.equal(s.gold,gold);
+ s.manpower=100;
  assert.ok(g.recruit(specialist,0).ok);
  const before=g.units.length;
  k.spawnTimer=18;g.updateBuildings(.05);
@@ -145,7 +149,7 @@ function settlement(fog=false){
  assert.deepEqual(guest.castleDetails(k.id),g.castleDetails(k.id));
  assert.equal(guest.trainingRate(guest.byId.get(barracks.id)),g.trainingRate(barracks));
  g.damage(k,1e6,{team:1});
- assert.equal(s.cityIncome,0);assert.equal(s.cap,base.cap);assert.equal(g.trainingRate(barracks),initialRate);
+ assert.equal(s.cityIncome,0);assert.equal(s.cap,base.cap);assert.equal(localRate(barracks),initialRate);
  assert.equal(g.recruitDetails(specialist,0).unlocked,false);
  console.log('PASS City upgrades affect one castle, nearby recruitment, supply, house troops, reconnect and loss');
 }

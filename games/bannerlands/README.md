@@ -2,47 +2,88 @@
 
 Command armies, conquer the grid, and unite the realm in an isometric real-time strategy game.
 
-## Farms and villages
+## Manpower and castle lands
 
-Tap **Manpower** to find nearby farms, whole villages, contested sites or holdings.
-Send ground troops into the ring around a windmill for six uncontested seconds.
-You keep a farm after moving on. Enemies inside interrupt production. The three
-windmills linked by paths to a village square give an additional bonus while
-your alliance controls all three. A rival can cut that bonus by disputing one field.
+Start with 20 Manpower. Tap **Manpower** for income, expected training demand,
+reserve time, farm locations and the supply map. Green means connected, yellow
+means a link just broke, orange means reduced output and red marks raids or
+recovery. Tap a location in the list to find it. Fog still hides enemy activity.
 
-| Source | Manpower per second |
+| Source | Manpower per minute before stockpile penalties |
 | --- | ---: |
-| Each standing castle | 0.22 |
-| Each additional City level | 0.05 |
-| Each secure farm | 0.18 |
-| All three farms in a village | 0.24 extra |
+| First castle | 4 |
+| Each additional castle | 3 |
+| Each City level above 1 | 1 |
+| Single farm | 2 |
+| Three-field village | 10 total |
+| Expanded Farmland | +1 at a farm or +4 in a village |
 
-Every allied house earns the full farm income. A starting keep and a complete
-village together produce one recruit per second. Houses start with 30 Manpower
-and space for 360, above the initial 280 army supply. Tap **Manpower** to see
-what contributes to your current limit.
+Each castle site governs fixed holdings. Restore a ruin to take its entire
+estate, including improvements and remaining repair time. Lands attached to
+ruins produce nothing. Allied houses share agricultural Manpower and storage.
+Markets pay the ruler of the estate. Standard, Epic and Continent maps target
+40, 72 and 126 farms. Each capital starts with its own nearby field.
 
-| Source | Manpower capacity |
+Expand a continuous strip of friendly territory from any allied castle into
+a field's ring or a village square. One link supplies the whole village. An
+unconnected holding earns 25%. A broken link allows 20 seconds to reconnect.
+Each castle supports 6 fields plus 3 per City upgrade. Connected holdings and
+whole villages get priority. Excess holdings earn a quarter of their remaining
+output. Training starts at 70% speed and each of the first five connected,
+active fields adds seven percentage points.
+
+### Raiding and improving settlements
+
+Hold a hostile field or village square with ground troops for 12 uninterrupted
+seconds. Dragons and siege engines cannot raid. Defenders interrupt the timer.
+Attacks suspend production. A successful raid burns the whole settlement for
+60 seconds and leaves ownership and storage intact. A village raid transfers
+**up to 50 gold** from the owner to the raider. A lone field yields no gold.
+Recovery must finish before another raid can start. Tap the raid warning to
+jump to the threatened site.
+
+Tap an owned field or village square with no troops selected. Each settlement
+has two improvement slots shared across all of its fields.
+
+| Improvement | Gold | Benefit |
+| --- | ---: | --- |
+| Farmland | 260 | Adds Manpower before penalties |
+| Market | 220 | +0.5 gold/s per farm or +1.5 gold/s per village before penalties |
+| Watchtower | 240 | Provides sight and defensive arrows |
+| Palisade | 160 | Raises raid time to 18 seconds |
+| Muster Hall | 300 | Full supply grants 20% faster local training, once per castle |
+
+### Reserves and recruitment
+
+The first 40 Manpower accumulate at full speed. At 40, 80 and 150 stored,
+production efficiency falls to 65%, 35% and 15%. Each additional castle adds
+2 percentage points and each purchased City level adds half a point. Total
+relief stops at 10 points and production never exceeds 100%.
+
+| Capacity source | Added storage |
 | --- | ---: |
 | Army supply limit | Full limit, including new castles and City upgrades |
 | Base reserve | +40 |
-| Each standing castle, including the first | +40 |
-| Each Town Hall, City, or Defenses upgrade | +20 |
-| Each complete village held by your alliance | +60 |
+| Each standing castle | +40 |
+| Each Town Hall, City or Defenses upgrade | +20 |
+| Each village held by your alliance | +60 |
 
-A second castle adds 100 capacity including its 60 supply. Each City upgrade
-adds 35 including its 15 supply. A contested field pauses income but retains
-storage until it changes hands. Lost capacity immediately removes excess
-reserves. Existing troops remain in the field.
+Losing a castle immediately clamps stored Manpower to the new limit. Existing
+troops remain in the field. Supply limits the deployed army separately.
 
-Automatic and paid companies use one Manpower per recruit. Event
-reinforcements, commander returns, house powers and dragon hatching are exempt.
-Supply still limits how many troops can be in the field. Completed companies
-retain their training progress while waiting for recruits or supply.
+Tap **Castle → Manpower** to set Priority, Normal, Low or Stop. Each training
+post follows the nearest castle of its own house within 16 tiles. Remote
+posts default to Normal. Tap any post to stop or resume just that post.
+Stopping preserves progress. Completed companies wait in priority order
+and then by time ready. **Manpower → Reserve** protects 0, 25, 50, 100 or
+a custom amount from automatic training. You can spend it manually.
 
-Base training runs at 70% of its previous speed. Each of the first five secure
-farms adds seven percentage points. Standard, Epic and Continent maps target
-40, 72 and 126 farms respectively. The layout adapts to roads and waterways.
+Paid and automatic recruits cost 1 each for ordinary foot troops and the
+Free Folk's spear, sling and bow troops, 2–3 for heavy foot or specialists,
+3 for cavalry, 4 for elite riders, 5 for catapults, 6 for giants, 8 for
+trebuchets and 20 for dragons. House powers summoning companies spend
+5–10 Manpower. Flag rewards, scripted reinforcements and returning heroes
+remain free.
 
 ## Command and strategy
 
@@ -236,13 +277,13 @@ Arryn can train Lance Champions at their mounted academies. River Rangers
 and Ironborn Reavers move 10% faster.
 
 Targaryen's Dragonspire hatches one dragon per army. Hatching takes 120 seconds
-and requires 50 free supply at the moment the dragon emerges. A completed egg
+and requires 50 free supply and 20 Manpower when the dragon emerges. A completed egg
 waits if the army is full. Incubation restarts after the living dragon dies.
 The dragon breathes fire across a group of enemies and leaves burning ground.
 The Dragonfire Foundry still trains Dragonfire Acolytes independently.
 
 Select a production building to see the time until its next unit or company.
-Green means the next spawn is ready and waiting for enough free supply.
+The label shows when the next company needs supply, Manpower or a change of policy.
 
 Lance Champions now have 400 base health and 18 base damage. Their charge remains
 their strongest strike. Move orders improve disengagement with 30% extra speed,

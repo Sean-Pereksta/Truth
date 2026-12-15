@@ -11,7 +11,9 @@ import {MAX_RANKS} from '../../company-geometry.js';
 import {FORMATION_PRESETS,fitQuickFormation,formationPreview,formationRole,placeFormation} from '../../formation-placement.js';
 import {HERO_PROFILES,heroProfile} from '../../heroes.js';
 import {createTroopSelectionFilter,troopFilterShortcut} from '../../troop-selection.js';
-import {structureQuote} from '../../field-wheel.js';
+import {structureQuote,farmAt} from '../../field-wheel.js';
+import {farmVillages} from '../../farms.js';
+import {manpowerCost} from '../../recruitment.js';
 
 const source=fs.readFileSync(new URL('../../app.js',import.meta.url),'utf8');
 let cases=0;
@@ -58,7 +60,7 @@ function fixture({house=0,realMenu=false}={}){
   const canvas=element('battleCanvas'),win=new Element('window'),ui={selected:new Set(),selectedBuildings:new Set(),formation:'line',formationOptions:{ranks:2,width:null,lockFacing:false},formMode:false,formPreview:null,advanceMode:false,buildMode:null,rallyMode:false,teamOrderMode:null,facingMode:false,facingPreview:null,drag:null,hover:null};
   element('resultOverlay').hidden=true;
   element('mobileOptionsMenu').hidden=true;
-  const context={console,MAX_RANKS,FORMATION_PRESETS,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,houseRoster,houseBuildings,
+  const context={console,MAX_RANKS,FORMATION_PRESETS,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,houseRoster,houseBuildings,structureQuote,farmAt,farmVillages,manpowerCost,
     fieldWheel:{open:false,close(){},show(){}},fortPanel:{fold(){},cancel(){},key:()=>false,tap:()=>false},bannerBar:{key:()=>false,tap:()=>false,hit:()=>false},HERO_PROFILES,heroProfile,UNIT_DEFS,BUILD_DEFS,isPassableTile,worldToScreen,screenToWorld,unitPresentationMix,regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked,fitQuickFormation,formationPreview,formationRole,placeFormation,game,canvas,window:win,performance:{now:()=>100},standardTapBlock:null,
     troopFilter:createTroopSelectionFilter(),troopFilterShortcut,isLivingSelectedUnit:id=>{const u=game.byId.get(id);return !!(u&&u.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type]);},
     ui,view:{x:0,y:840,w:800,h:600,zoom:1},battleHud:{open(){},close(){},isOpen:false,touchSelect:false,syncSelection(){}},started:true,menuOpen:false,orderMode:'attack',tab:'army',allSelected:false,allBuildingsSelected:false,
@@ -77,6 +79,7 @@ function fixture({house=0,realMenu=false}={}){
   const actionsStart=source.indexOf('const MENU_ACTIONS='),actionsEnd=source.indexOf('\n};',actionsStart);vm.runInContext(source.slice(actionsStart,actionsEnd+3),context);
   for(const name of ['cancelFlick','queueGroundTap','sameSelection','flickFootprint','finishFlick','filterTroops','clearBuildingSelection','selectTroopType','commandGroup','cancelBuild','showTab','activateMenuAction','handleMenuHotkey','beginFacing','beginForm','refreshFormationPreview','confirmFormation','formPointer','patrolBorder','issue','issueTarget','unitScreenFoot','unitAt','buildingAt','standardAt','selectedHero','standardCommand','performStandardAction','placeStandard','cancelStandardInteraction','beginFormAtStandard','setSelectedRally','pointerPos','rememberMouse','finishPointer','bonusText','upgradeSummary','specialistTooltip','labelMenuHotkeys','buildActionLists'])vm.runInContext(extract(name),context);
   for(const name of ['configureArmySelection','filterCategory','buildDescription'])vm.runInContext(extract(name),context);
+  for(const name of ['openBuildingWheel','openReserveWheel','openFarmWheel','structureOrder','economyOrder','focusPoint','setCamera'])vm.runInContext(extract(name),context);
   vm.runInContext(listener('canvas','pointerdown'),context);vm.runInContext(listener('canvas','pointermove'),context);vm.runInContext(listener('window','keydown'),context);
   const cancelLine=source.split('\n').find(line=>line.startsWith("canvas.addEventListener('pointerup'"));vm.runInContext(cancelLine,context);
   const blurLine=source.split('\n').find(line=>line.startsWith("window.addEventListener('keyup'"));vm.runInContext(blurLine,context);
@@ -658,8 +661,6 @@ test('Touch orders pass between soldiers and through transparent castle corners,
 
 test('Tower clicks and fort taps show the correct wheel and upgrade only that structure',()=>{
   const f=fixture(),g=f.game,shown=[];
-  f.context.structureQuote=structureQuote;
-  vm.runInContext(extract('structureOrder'),f.context);
   f.context.fieldWheel={
     open:false,show(p,id,mode){this.open=true;this.structureId=id;shown.push([id,mode]);},
     close(){this.open=false;this.structureId=null;}
@@ -689,9 +690,59 @@ test('Tower clicks and fort taps show the correct wheel and upgrade only that st
   assert.equal(shown.length,4);
   tap(barracks);
   assert.deepEqual(ids(f.ui.selectedBuildings),[barracks.id]);
-  assert.equal(shown.length,4);
+  assert.deepEqual(shown.at(-1),[barracks.id,'producer']);
+  f.context.economyOrder(barracks.id,'producer','stop');
+  assert.equal(barracks.trainingStopped,true);
+  f.context.economyOrder(barracks.id,'producer','normal');
+  assert.ok(!barracks.trainingStopped);
+  tap(keep);f.context.structureOrder(keep.id,'recruit');
+  assert.deepEqual(shown.at(-1),[keep.id,'recruitment']);
+  f.context.economyOrder(keep.id,'recruitment','low');
+  assert.equal(keep.recruitPolicy,'low');assert.equal(barracks.recruitPriority,'low');
+  f.context.economyOrder(keep.id,'recruitment','reserve');
+  assert.deepEqual(shown.at(-1),[null,'reserve']);
+  f.context.economyOrder(null,'reserve','25');
+  assert.equal(g.teams[0].manpowerReserve,25);
+  f.context.economyOrder(null,'reserve','custom',37);
+  assert.equal(g.teams[0].manpowerReserve,37);
+  f.context.fieldWheel.close();
   tap(keep);f.context.structureOrder(keep.id,'hall');
   assert.equal(keep.level,2);
+});
+
+test('Farm and village taps open shared upgrades without consuming troop orders',()=>{
+  const f=fixture(),g=f.game,shown=[];
+  f.context.fieldWheel={
+    open:false,show(p,id,mode){this.open=true;this.structureId=id;shown.push([id,mode]);},
+    close(){this.open=false;this.structureId=null;}
+  };
+  const v=farmVillages(g)[0],field=v.farms[1];
+  const keep=g.addBuilding(0,'keep',v.x+10,v.y);
+  const site=g.castles.find(c=>c.buildingId===keep.id);
+  for(const farm of v.farms)Object.assign(farm,{ownerTeam:0,ownerAlliance:0,castleId:site.id});
+  const tap=(point,pointerType)=>{
+    const {x,y}=worldToScreen(point.x,point.y,f.context.view);
+    const e=f.event({pointerType,button:0,clientX:x,clientY:y});
+    f.canvas.dispatch('pointerdown',e);f.canvas.dispatch('pointerup',e);
+  };
+  tap(v,'touch');tap(field,'mouse');
+  assert.deepEqual(shown,[[v.farms[0].id,'farm'],[field.id,'farm']]);
+  let requested;
+  g.upgradeFarm=(id,key,team)=>{requested={id,key,team};return {ok:true};};
+  f.context.economyOrder(field.id,'farm','watch');
+  assert.deepEqual(requested,{id:field.id,key:'watch',team:0});
+  requested=null;
+  field.recoveryUntil=60;
+  f.context.economyOrder(field.id,'farm','market');
+  assert.equal(requested,null);
+  f.context.economyOrder(field.id,'farm','district');
+  assert.deepEqual(shown.at(-1),[keep.id,'castle']);
+  f.context.fieldWheel.close();f.context.clearBuildingSelection();
+  const u=g.addUnit(0,'infantry',field.x+4,field.y);
+  f.ui.selected.add(u.id);
+  tap(field,'touch');
+  assert.equal(shown.length,3);
+  assert.equal(f.commands.length,1);
 });
 
 console.log(`${cases} command control checks passed.`);

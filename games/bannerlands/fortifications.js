@@ -92,7 +92,7 @@ function upgradeQuote(s,k,city){
  const names=city?cityNames:defenseNames,cost=(city?cityPrices:defensePrices)[level+1]||0;
  const extra=level===3?' · House troops':level===4?' · Elite garrison':'';
  const description=maxed?'Fully developed':city?
-  '+'+(revenue[level+1]-revenue[level])+' gold/s · +15 supply · +'+(15+MANPOWER_RESERVE.level)+' Manpower capacity · +10% local training'+extra:
+  '+'+(revenue[level+1]-revenue[level])+' gold/s · +15 supply · +'+(15+MANPOWER_RESERVE.level)+' Manpower capacity · +1/min · +3 farm slots · +10% local training'+extra:
   (level===1?'Build a ring on clear land · ':'')+'Stronger walls, gates and towers · +16% health · +'+MANPOWER_RESERVE.level+' Manpower capacity';
  return {label:names[level],next:names[level+1]||null,cost,level,maxed,description,available:!maxed&&s.gold>=cost};
 }

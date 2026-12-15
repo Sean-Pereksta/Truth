@@ -57,7 +57,7 @@ test('AI reinforcement routes still follow the current AI rally',()=>{
 test('Every house can recruit and evaluate its power without a default player rally',()=>{
   for(let house=0;house<HOUSES.length;house++){
     const g=new Game({landscape:'open',house,enemies:1,scale:'standard',seed:44277}),s=g.teams[0],content=HOUSE_CONTENT[s.sigil];
-    s.gold=100000;s.cap=10000;
+    s.gold=100000;s.cap=10000;s.manpower=100;
     if(!g.buildings.some(b=>b.team===0&&b.type===content.building))g.addBuilding(0,content.building,s.home.x+4,s.home.y+4);
     if(s.sigil==='beacon')g.addBuilding(0,'workshop',s.home.x-4,s.home.y-4);
     g.addBuilding(0,'tower',s.home.x+4,s.home.y-4);

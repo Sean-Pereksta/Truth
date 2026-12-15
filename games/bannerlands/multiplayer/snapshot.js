@@ -1,4 +1,5 @@
-import {farmView} from '../farms.js';
+import {farmView,FARM_UPGRADES} from '../farms.js';
+import {MAX_RESERVE,RECRUIT_POLICIES} from '../recruitment.js';
 import {Game,HOUSES,UNIT_DEFS,BUILD_DEFS,GAME_MODES} from '../core.js';
 import {LandsNavigation} from '../navigation.js';
 import {CombatTerrain} from '../cover.js';
@@ -12,12 +13,15 @@ const fields=text=>text.split(' ');
 const TILE=fields('x y terrain feature featureAxis height value variation');
 const IDENTITY=fields('id name motto sigil color dark trait houseColor alliance teamColor teamName house castleName playstyle advantages weaknesses specialist production power');
 const PRIVATE_TEAM=fields('gold income manpower manpowerCap manpowerRate farmCount villageCount heldVillages castleUpgrades cityIncome citySupply flagIncome count cap tiles alive kills upgrades home rally heroTimer powerReadyAt buffs kingId dragonId keeps value banners heroStandardIssued');
-const FARM_FIELDS=fields('id name village cx cy villageName x y radius ownerAlliance claimant capture contested unseen');
+const ECONOMY=fields('manpowerReserve manpowerEfficiency manpowerGross manpowerDemand farmCapacity connectedFarms marketIncome');
+const FARM_MAP=fields('id name village cx cy villageName x y radius unseen');
+const VISIBLE_FARM=[...FARM_MAP,...fields('ownerTeam ownerAlliance claimant capture contested recoveryUntil upgrades')];
+const DISTRICT_FARM=[...VISIBLE_FARM,...fields('cut cutAt excess yieldRate')];
 const UNIT=fields('heroCommandAt pennant onWall deployment workingUntil id team type x y radius hp maxHp vx vy motionVX motionVY facingX facingY backpedaling attackAnim phase cooldown charging chargeSpeed chargeRunup chargeTravel chargeCooldown chargeElapsed chargeBlockedUntil momentum knockT spawn hit shieldType shieldBraceUntil shieldGuard shieldGuardTime shieldLowerUntil spearState spearReadiness braceTime elite isKing royalReinforcement setupProgress trebuchetState trebuchetRemaining berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil heroProfile heroMode standardId standardBlocked crossbowState reloading aiming');
 const BUILDING=fields('fort axis open repairing stage appearance breaches ladderUntil ladderTeam id team type x y radius hp maxHp level cityLevel defenseLevel districtLevel castleId restoredCastle remembered lastSeen hit progress spawnTimer cooldown musterCooldown');
 const STANDARD=fields('id type team owner heroId carrierId x y facingX facingY hp maxHp radius state dormant handlingHeroId bornAt destroyedAt plantedAt');
 const OWN_UNIT=fields('companyId stamina experience grade spirit integrity cargo');
-const OWN_BUILDING=fields('upgrading upgradeLeft overrideUntil manned investment castellan threatened supply blockaded siegeStage expires');
+const OWN_BUILDING=fields('upgrading upgradeLeft overrideUntil manned investment castellan threatened supply blockaded siegeStage expires recruitPolicy trainingStopped recruitKeep recruitPriority hallBonus');
 const ORDER=fields('postId defendId siegeKeep siegeAction siegeObjective bannerOrder tactic setupOnArrival x y mode formation facingX facingY groupX groupY retreat regroup placementId formationPreset lockFacing slotIndex slotSide slotBack slotBlocked advanceId advanceIndex marchSide marchBack advanceStatus');
 const VISUAL=fields('at elapsed cycle faceX faceY dx dy distance action blocked');
 const RELOAD=fields('stage progress duration total completed');
@@ -166,6 +170,17 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
   };
   const grid=projectGrid(game,fog?game.vision.dataFor(team):null,projection?.game===game?projection.grids:null);
   const objectives=knownObjectives(game,team,fog),alliance=game.teams[team].alliance;
+  const castles=(fog?game.knownCastleSites(team):game.castles).map(value=>pick(value,SITE));
+  const seenCastles=fog?new Set(castles.map(c=>c.id)):null;
+  // Castle IDs encode the private seat order. A visible field can show a
+  // raid or improvement without disclosing a ruler's unseen castle and road.
+  const serializeFarm=site=>{
+    const f=farmView(game,site,team);
+    if(f.unseen)return pick(f,FARM_MAP);
+    const out=pick(f,!fog||f.ownerAlliance===alliance?DISTRICT_FARM:VISIBLE_FARM);
+    if(f.castleId!=null&&(!fog||seenCastles.has(f.castleId)))out.castleId=f.castleId;
+    return out;
+  };
   // Existing Bannerlands rules publish earned flag scores and cumulative crown
   // control to every council, including AI councils (rival-intelligence.js).
   // A hidden ring's controller, contested state and unfinished capture progress
@@ -178,6 +193,7 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
       const known=!fog||game.allied(team,value.id),out={...(projection?.game===game?projection.teams.get(value.id):pick(value,IDENTITY)),intelKnown:known,alive:true};
       if(known){
         Object.assign(out,pick(value,PRIVATE_TEAM));
+        if(game.allied(team,value.id))Object.assign(out,pick(value,ECONOMY));
         if(value.id===team&&value.companies)out.companies=safeValue(value.companies);
         if(value.aiPlan){out.aiPlan=pick(value.aiPlan,fields('role label phase roleReason'));if(value.aiPlan.production)out.aiPlan.production=pick(value.aiPlan.production,fields('status label reason'));}
       }
@@ -208,8 +224,7 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
     }),
     effects:game.effects.filter(value=>visible({x:value.x,y:value.y})).map(value=>({...pick(value,EFFECT,true),id:transientId(game,value)})),
     fireZones:(game.fireZones||[]).filter(value=>visible({x:value.x,y:value.y})).map(value=>({...pick(value,ZONE,true),id:transientId(game,value)})),
-    castles:(fog?game.knownCastleSites(team):game.castles).map(value=>pick(value,SITE)),objectives,
-    farms:game.farms.map(f=>pick(farmView(game,f,team),FARM_FIELDS)),
+    castles,objectives,farms:game.farms.map(serializeFarm),
     objectiveScores:score(game.objectiveScores),controlScores:score(game.controlScores),
     teamOrders:game.teamOrders.filter(value=>value.alliance===alliance).map(value=>pick(value,ORDER_FIELDS)),
     events:game.events.filter(value=>value.team===-1||game.allied(team,value.team)).map(value=>pick(value,fields('id text team time x y'))),
@@ -252,10 +267,12 @@ function validateSnapshot(snapshot,initial=false){
   for(const key of ['units','buildings','standards','standardRemains','placedFormations','formationAdvances','projectiles','effects','fireZones','castles','objectives','farms','teamOrders','events'])if(!Array.isArray(snapshot[key])||snapshot[key].length>30000)throw new Error('Invalid entity snapshot.');
   if(initial&&(!snapshot.terrain||!Array.isArray(snapshot.terrain.tiles)||snapshot.terrain.tiles.length!==snapshot.W*snapshot.H))throw new Error('Initial terrain synchronization is required.');
   if(typeof snapshot.mode?.id!=='string'||!Object.hasOwn(GAME_MODES,snapshot.mode.id)||snapshot.config?.mode!==snapshot.mode.id)throw new Error('Invalid campaign mode.');
-  const numericTeam=fields('gold income manpower manpowerCap manpowerRate farmCount villageCount heldVillages castleUpgrades cityIncome citySupply flagIncome count cap tiles kills heroTimer powerReadyAt keeps value banners');
+  const numericTeam=[...fields('gold income manpower manpowerCap manpowerRate farmCount villageCount heldVillages castleUpgrades cityIncome citySupply flagIncome count cap tiles kills heroTimer powerReadyAt keeps value banners'),...ECONOMY];
   for(let id=0;id<snapshot.teams.length;id++){
     const team=snapshot.teams[id];if(team.id!==id||!Number.isInteger(team.house)||!HOUSES[team.house]||!Number.isInteger(team.alliance)||team.alliance<0||team.alliance>=snapshot.teams.length)throw new Error('Invalid house identity.');
     for(const key of numericTeam)if(team[key]!==undefined&&!Number.isFinite(team[key]))throw new Error('Invalid house counters.');
+    if(team.manpowerReserve!==undefined&&(!Number.isInteger(team.manpowerReserve)||team.manpowerReserve<0||team.manpowerReserve>MAX_RESERVE))throw new Error('Invalid Manpower reserve.');
+    if(team.manpowerEfficiency<0||team.manpowerEfficiency>1)throw new Error('Invalid Manpower efficiency.');
     if(team.upgrades)for(const key of ['weapons','armor','economy'])if(!Number.isInteger(team.upgrades[key])||team.upgrades[key]<0||team.upgrades[key]>500)throw new Error('Invalid upgrade counters.');
   }
   for(const key of ['objectiveScores','controlScores'])if(!Array.isArray(snapshot[key])||snapshot[key].length>16||snapshot[key].some(value=>value!==null&&!Number.isFinite(value)))throw new Error('Invalid objective scores.');
@@ -271,6 +288,12 @@ function validateSnapshot(snapshot,initial=false){
         const level=item[field];
         if(level!==undefined&&(!Number.isInteger(level)||level<1||level>5))throw new Error('Invalid settlement level.');
       }
+      if(key==='buildings'&&(
+          item.recruitPolicy!==undefined&&!RECRUIT_POLICIES.includes(item.recruitPolicy)||
+          item.recruitPriority!==undefined&&!RECRUIT_POLICIES.includes(item.recruitPriority)||
+          item.recruitKeep!=null&&!Number.isSafeInteger(item.recruitKeep)||
+          item.trainingStopped!==undefined&&typeof item.trainingStopped!=='boolean'||
+          item.hallBonus!==undefined&&typeof item.hallBonus!=='boolean'))throw new Error('Invalid recruitment policy.');
       ids.add(item.id);
     }
   }
@@ -280,6 +303,14 @@ function validateSnapshot(snapshot,initial=false){
       (!f.unseen&&(!Number.isFinite(f.capture)||f.capture<0||f.capture>1)))throw new Error('Invalid farm site.');
     if(f.village!=null&&(!Number.isInteger(f.village)||f.village<1||f.village>30||!Number.isFinite(f.cx)||!Number.isFinite(f.cy)||typeof f.villageName!=='string'))throw new Error('Invalid farming village.');
     for(const side of [f.ownerAlliance,f.claimant])if(side!=null&&(!Number.isInteger(side)||!snapshot.teams.some(s=>s.alliance===side)))throw new Error('Invalid farm alliance.');
+    if(f.ownerTeam!=null&&(!Number.isInteger(f.ownerTeam)||!snapshot.teams[f.ownerTeam]||
+      snapshot.teams[f.ownerTeam].alliance!==f.ownerAlliance))throw new Error('Invalid farm owner.');
+    if(f.castleId!=null&&!Number.isSafeInteger(f.castleId))throw new Error('Invalid farm castle.');
+    if(f.upgrades!==undefined&&(!Array.isArray(f.upgrades)||f.upgrades.length>2||
+      f.upgrades.some(key=>typeof key!=='string'||!Object.hasOwn(FARM_UPGRADES,key))||
+      f.upgrades.length===2&&f.upgrades[0]===f.upgrades[1]))throw new Error('Invalid farm improvements.');
+    for(const key of ['recoveryUntil','yieldRate','cutAt'])if(f[key]!=null&&(!Number.isFinite(f[key])||f[key]<0))throw new Error('Invalid farm counters.');
+    for(const key of ['cut','excess'])if(f[key]!==undefined&&typeof f[key]!=='boolean')throw new Error('Invalid farm connection.');
   }
   for(const o of snapshot.objectives){
     for(const key of ['ownerAlliance','claimant']){
@@ -313,6 +344,9 @@ export function createRemoteGame(snapshot){
   applySnapshot(game,snapshot);
   // Query defaults follow the assigned seat, while mutation methods are
   // replaced by the transport's command facade before input is enabled.
+  // Training demand includes siege rationing and local production modifiers
+  // that need no separate stream of timers on the guest.
+  game.trainingDemand=(team=game.playerTeam)=>game.teams[team]?.manpowerDemand??0;
   for(const name of ['townHallDetails','houseContent','heroFor','standardFor','buildingStatus','incomeFor','powerStatus'])game[name]=(team=game.playerTeam)=>Game.prototype[name].call(game,team);
   for(const name of ['castleDetails','towerDetails','recruitDetails','upgradeDetails','recruitmentOrigin'])game[name]=(value,team=game.playerTeam)=>Game.prototype[name].call(game,value,team);
   return game;

@@ -6,6 +6,7 @@ import {createFieldWheel,structureQuote} from '../../field-wheel.js';
 import {createAuthority} from '../../multiplayer/authority.js';
 import {PROTOCOL_VERSION} from '../../multiplayer/protocol.js';
 import {snapshotWorld,createRemoteGame} from '../../multiplayer/snapshot.js';
+import {FARM_UPGRADES} from '../../farms.js';
 
 const config={scale:'standard',landscape:'open',seed:44277,enemies:1};
 test('only the primary keep offers a hall upgrade and only eligible towers can be upgraded',()=>{
@@ -70,10 +71,44 @@ test('a guest can inspect a seat-specific price, and spending requires a valid h
   assert.equal(section.upgrading,'archer_tower');
 });
 
+test('a guest sees only their own farm, reserve and recruitment choices',()=>{
+  const g=new Game({...config,fogOfWar:true}),home=g.buildings.find(b=>b.team===1&&b.type==='keep');
+  const f=g.farms.find(p=>p.ownerTeam===1),other=g.farms.find(p=>p.ownerTeam===0);
+  const post=g.buildings.find(b=>b.team===1&&b.type==='barracks');
+  g.teams[1].gold=2000;
+  assert.ok(g.setRecruitment(home.id,'priority',1).ok);
+  assert.ok(g.setRecruitment(post.id,'stop',1).ok);
+  assert.ok(g.setReserve(47,1).ok);
+  assert.ok(g.upgradeFarm(f.id,'fields',1).ok);
+  const guest=createRemoteGame(snapshotWorld(g,1,{initial:true}));
+  const quote=(id,mode)=>structureQuote(guest,id,undefined,mode);
+  assert.equal(quote(home.id,'recruitment').priority.selected,true);
+  assert.equal(quote(post.id,'producer').stop,null);
+  assert.equal(quote(post.id,'producer').normal.available,true);
+  assert.equal(quote(post.id,'producer').district.status,'Priority');
+  assert.equal(quote(null,'reserve').custom.value,47);
+  assert.equal(quote(other.id,'farm'),null);
+  const farm=quote(f.id,'farm');
+  assert.ok(farm.district.available);
+  assert.equal(farm.fields.status,'Built');
+  assert.equal(farm.fields.available,false);
+  for(const key of Object.keys(FARM_UPGRADES).filter(k=>k!=='fields')){
+    assert.equal(farm[key].cost,FARM_UPGRADES[key].cost);
+    assert.equal(farm[key].available,true);
+  }
+  guest.farms[f.id].recoveryUntil=guest.time+60;
+  assert.match(quote(f.id,'farm').heading,/60s/);
+  assert.equal(quote(f.id,'farm').market.available,false);
+  guest.time+=60;
+  assert.equal(quote(f.id,'farm').market.available,true);
+  guest.farms[f.id].upgrades=[...guest.farms[f.id].upgrades,'market'];
+  assert.equal(quote(f.id,'farm').watch.available,false);
+});
+
 test('a wheel clamps to a phone screen, respects quoted availability and ignores the opening finger',()=>{
   function element(){
-    return {children:[],style:{setProperty(){}},dataset:{},lastChild:{},label:{},focus(){},
-      setAttribute(){},append(b){this.children.push(b);},replaceChildren(){this.children=[];},
+    return {children:[],style:{setProperty(){}},dataset:{},lastChild:{},label:{},focus(){},attrs:{},
+      getAttribute(k){return this.attrs[k];},setAttribute(k,v){this.attrs[k]=v;},append(b){this.children.push(b);},replaceChildren(){this.children=[];},
       addEventListener(name,fn){this[name]=fn;},closest(){return this;},
       querySelector(selector){return selector==='span'?this.label:this.children.find(b=>selector.includes('"'+b.dataset.choice+'"'));}
     };
@@ -82,7 +117,7 @@ test('a wheel clamps to a phone screen, respects quoted availability and ignores
   globalThis.window=element();
   try{
     const shell=Object.assign(element(),{clientWidth:320,clientHeight:290}),orders=[];
-    const wheel=createFieldWheel({shell,canvas:element(),structureOrder:(...args)=>orders.push(args)});
+    const wheel=createFieldWheel({shell,canvas:element(),structureOrder:(...args)=>orders.push(args),economyOrder:(...args)=>orders.push(args)});
     const [panel]=shell.children;
     wheel.show({x:0,y:999},31,'tower');
     assert.ok(parseFloat(panel.style.left)>=115&&parseFloat(panel.style.top)<=155);
@@ -103,5 +138,27 @@ test('a wheel clamps to a phone screen, respects quoted availability and ignores
     assert.equal(panel.querySelector('[data-choice="upgrade"]').hidden,true);
     panel.click({target:panel.querySelector('[data-choice="works"]'),detail:0});
     assert.deepEqual(orders.at(-1),[32,'works']);
+    const g=new Game(config),f=g.farms.find(site=>site.ownerTeam===0);
+    const choice=key=>panel.querySelector('[data-choice="'+key+'"]');
+    const choose=key=>panel.click({target:choice(key),detail:0});
+    wheel.show({x:999,y:0},f.id,'farm');
+    assert.ok(parseFloat(panel.style.left)<=180&&parseFloat(panel.style.top)>=140);
+    wheel.quote(structureQuote(g,f.id,0,'farm'));
+    assert.ok(choice('fields').lastChild.textContent.includes(FARM_UPGRADES.fields.cost+'g'));
+    choose('fields');
+    assert.deepEqual(orders.at(-1),[f.id,'farm','fields',null]);
+    wheel.show({x:100,y:100},null,'reserve');
+    wheel.quote(structureQuote(g,null,0,'reserve'));
+    assert.equal(choice('0').getAttribute('aria-pressed'),'true');
+    for(const key of ['25','50','100'])assert.equal(choice(key).disabled,false);
+    const input=panel.children.find(el=>el.type==='number');
+    input.value='37';input.valueAsNumber=37;
+    wheel.quote(structureQuote(g,null,0,'reserve'));
+    assert.equal(input.value,'37','HUD refresh must not interrupt custom reserve entry');
+    input.reportValidity=()=>false;
+    choose('custom');assert.ok(wheel.open);
+    input.reportValidity=()=>true;
+    choose('custom');
+    assert.deepEqual(orders.at(-1),[null,'reserve','custom',37]);
   }finally{delete globalThis.document;delete globalThis.window;}
 });

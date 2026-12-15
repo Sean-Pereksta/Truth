@@ -1,6 +1,8 @@
 import {flagSite,hasFlagPerk,updateFlag,chooseFlag} from './flag-economy.js';
-import {farmFootprint,placeFarms,updateFarms,recountManpower,trainingFactor,sendForagers} from './farms.js';
+import {farmFootprint,placeFarms,updateFarms,recountManpower,trainingFactor,improveFarm,refreshManpowerRate} from './farms.js';
+import {sendForagers,manageDistricts,castleHarvest} from './farm-strategy.js';
 import * as Companies from './companies.js';
+import {manpowerCost,refreshRecruitment,queueCompany,trainQueuedCompanies,MAX_RESERVE,RECRUIT_POLICIES} from './recruitment.js';
 import {registerSiege,siegeCommand,updateSieges,siegeFacility,SIEGE_TRAIN} from './siege.js';
 import {checkpointReload,advanceReload,sweptWeaponContact} from './tactical-combat.js';
 import {projectileFlightDuration} from './projectile-flight.js';
@@ -40,21 +42,21 @@ export const HOUSES = [
 
 const HOUSE_IDENTITIES={
  wolf:{playstyle:'Defensive battle lines',advantages:['Held infantry resists charge knockback by an extra 45%.','Troops holding owned ground recover health 2.5× faster.'],power:{name:'Northern Resolve',description:'Heal your selected soldiers by 16% and strengthen their resolve and recovery for 8 seconds. With no selection, affects your army.',cooldown:45,cost:0}},
- lion:{playstyle:'Forward mercenary warfare',advantages:['Paid companies muster at the owned building closest to your rally point.','Hire a mixed sellsword company at your forward recruitment post.'],power:{name:'Sellsword Contract',description:'Spend 150 gold for 8 swordsmen and 4 archers at the building closest to your rally. Requires 12 free supply.',cooldown:45,cost:150}},
- dragon:{playstyle:'Siege and area denial',advantages:['Catapult impacts leave burning ground for 3 seconds.','Fire zones damage enemies only; overlapping flames do not stack damage.','Dragonspire hatches one dragon in 120 seconds. It needs 50 free supply and incubates again after your dragon falls.'],power:{name:'Firestorm',description:'Burn an enemy position within 8 cells of your selected force for 5 seconds. Select a frontline force to aim the fire.',cooldown:55,cost:0}},
+ lion:{playstyle:'Forward mercenary warfare',advantages:['Paid companies muster at the owned building closest to your rally point.','Hire a mixed sellsword company at your forward recruitment post.'],power:{name:'Sellsword Contract',description:'Spend 150 gold and 6 Manpower for 8 swordsmen and 4 archers at the building closest to your rally. Requires 12 free supply.',cooldown:45,cost:150,manpowerCost:6}},
+ dragon:{playstyle:'Siege and area denial',advantages:['Catapult impacts leave burning ground for 3 seconds.','Fire zones damage enemies only; overlapping flames do not stack damage.','Dragonspire hatches one dragon in 120 seconds. It needs 50 free supply and 20 Manpower, and incubates again after your dragon falls.'],power:{name:'Firestorm',description:'Burn an enemy position within 8 cells of your selected force for 5 seconds. Select a frontline force to aim the fire.',cooldown:55,cost:0}},
  stag:{playstyle:'Cavalry shock assaults',advantages:['Cavalry loses 25% less momentum on collision.','Charges push enemies 20% farther.'],power:{name:'Storm Charge',description:'For 10 seconds, selected cavalry builds its charge faster and retains more momentum on impact. A real run-up is still required.',cooldown:45,cost:0}},
- rose:{playstyle:'Territory and rapid mustering',advantages:['Each completed Bannerland speeds automatic training by 2%, up to 20%.','Muster extra companies across your production network.'],power:{name:'Rapid Muster',description:'Immediately train one company at up to 4 production buildings, within your supply limit.',cooldown:60,cost:0}},
+ rose:{playstyle:'Territory and rapid mustering',advantages:['Each completed Bannerland speeds automatic training by 2%, up to 20%.','Muster extra companies across your production network.'],power:{name:'Rapid Muster',description:'Spend 5 Manpower to immediately train one company at up to 4 active production buildings, within your supply limit.',cooldown:60,cost:0,manpowerCost:5}},
  sun:{playstyle:'Mobile archer skirmishing',advantages:['Attack-ordered archers back away from nearby melee troops while firing.','Venom arrows apply a non-stacking poison and a light slow.'],power:{name:'Viper Venom',description:'For 10 seconds, selected archers poison enemies hit by their arrows for 4 seconds.',cooldown:45,cost:0}},
  kraken:{playstyle:'Raiding and mobile conquest',advantages:['First capture of each enemy-held tile pays 6 gold; recaptures cannot farm the reward.','Use raiding speed to seize ground without stopping to claim each tile.'],power:{name:'Reaver\'s Rush',description:'Selected soldiers move 15% faster and keep marching while capturing for 10 seconds.',cooldown:45,cost:0}},
  falcon:{playstyle:'Watchtower garrisons',advantages:['New watchtowers deploy 3 archers, subject to supply.','Watchtowers fire 0.7 cells farther.'],power:{name:'Falcon Guard',description:'For 10 seconds, your watchtowers gain another 1.2 cells of range and fire 40% faster. Requires a watchtower.',cooldown:50,cost:0}},
  flayed:{playstyle:'Sustained infantry assaults',advantages:['Swordsmen recover 8 health when they finish an enemy soldier.','Feed a successful close assault with temporary life-stealing strikes.'],power:{name:'Dread Harvest',description:'For 10 seconds, selected swordsmen recover 25% of the melee damage they inflict.',cooldown:50,cost:0}},
- bridge:{playstyle:'Two-front reinforcement',advantages:['Paid companies split between two recruitment posts nearest the rally.','Muster twin garrisons to reinforce separated fronts.'],power:{name:'Twin Garrisons',description:'Spend 200 gold to raise 4 swordsmen and 4 archers at each of two owned buildings. Requires two posts and 16 free supply.',cooldown:60,cost:200}},
+ bridge:{playstyle:'Two-front reinforcement',advantages:['Paid companies split between two recruitment posts nearest the rally.','Muster twin garrisons to reinforce separated fronts.'],power:{name:'Twin Garrisons',description:'Spend 200 gold and 8 Manpower to raise 4 swordsmen and 4 archers at each of two owned buildings. Requires two posts and 16 free supply.',cooldown:60,cost:200,manpowerCost:8}},
  bear:{playstyle:'Commander-led infantry',advantages:['The Bearmother’s carried standard gives nearby infantry 6% marching speed.','Her planted standard accelerates eligible infantry recovery by 20%.'],power:{name:'Bear Guard',description:'For 10 seconds, selected infantry takes 30% less damage and strongly resists knockback.',cooldown:50,cost:0}},
  fish:{playstyle:'Interlocking strongholds',advantages:['Idle soldiers near friendly towers and keeps recover health faster.','Repair and resupply a network of forts in one rally.'],power:{name:'River Renewal',description:'Repair all owned buildings by 18% and heal nearby friendly soldiers by 12%.',cooldown:60,cost:0}},
  frog:{playstyle:'Forest ambushes',advantages:['Archers in forests gain 1 extra cell of range and fire 15% faster.','Use woodland paths for fast, uninterrupted flanking marches.'],power:{name:'Hidden Paths',description:'For 12 seconds, selected troops ignore forest penalties, gain 30% forest movement speed, and march through forest capture points without stopping.',cooldown:45,cost:0}},
- beacon:{playstyle:'A siege production network',advantages:['Siege workshops train catapults 25% faster.','Call engineers to repair workshops and deploy an extra siege company.'],power:{name:'Engineering Corps',description:'Spend 120 gold to deploy 2 catapults at a siege workshop and repair your workshops by 20%. Requires 2 free supply.',cooldown:65,cost:120}},
+ beacon:{playstyle:'A siege production network',advantages:['Siege workshops train catapults 25% faster.','Call engineers to repair workshops and deploy an extra siege company.'],power:{name:'Engineering Corps',description:'Spend 120 gold and 5 Manpower to deploy 2 catapults at a siege workshop and repair your workshops by 20%. Requires 2 free supply.',cooldown:65,cost:120,manpowerCost:5}},
  huntsman:{playstyle:'Disciplined infantry advances',advantages:['Swordsmen in Line formation attack 15% faster.','Advance and strike without breaking the march.'],power:{name:'Disciplined Advance',description:'For 10 seconds, selected infantry attacks while advancing along its order and captures without stopping.',cooldown:45,cost:0}},
- bone:{playstyle:'Fast foot raids',advantages:['Spearmen in animal hides screen fast slingers and long-range archers.','Paid spear, sling and bow companies bring 2 extra warriors.'],power:{name:'Wild Muster',description:'Spend 150 gold to muster 20 Hide Spearmen at your main recruitment post. Requires 20 free supply.',cooldown:60,cost:150}}
+ bone:{playstyle:'Fast foot raids',advantages:['Spearmen in animal hides screen fast slingers and long-range archers.','Paid spear, sling and bow companies bring 2 extra warriors.'],power:{name:'Wild Muster',description:'Spend 150 gold and 10 Manpower to muster 20 Hide Spearmen at your main recruitment post. Requires 20 free supply.',cooldown:60,cost:150,manpowerCost:10}}
 };
 const HOUSE_WEAKNESSES={wolf:['Cavalry needs 25% more time to prepare a charge.'],lion:['Automatic recruitment runs 10% slower.'],dragon:['Paid catapult companies cost 25% more.'],stag:['Paid cavalry companies cost 15% more.'],rose:['Automatic catapult training runs 25% slower.'],sun:['Paid infantry companies cost 15% more.','Cannot build siege works or recruit catapults; horse archers are poor against fortifications.'],kraken:['Passive recovery on owned ground is 50% slower.'],falcon:['Paid catapult companies cost 20% more.'],flayed:['Paid archer companies cost 20% more.'],bridge:['Paid cavalry companies cost 20% more.'],bear:['All paid reinforcement companies cost 10% more.'],fish:['Weapons upgrades cost 15% more.'],frog:['Automatic catapult training runs 20% slower.'],beacon:['Paid cavalry companies cost 20% more.'],huntsman:['Automatic archer training runs 15% slower.'],bone:['Armor upgrades cost 20% more.']};
 HOUSE_WEAKNESSES.bone.push('Lightly protected. No cavalry or siege engines. Send giants against strongholds.');
@@ -434,6 +436,7 @@ export class Game {
   knownObjectives(team){return this.config.fogOfWar&&this.vision?this.vision.knownObjectives(team):this.objectives;}
   buildingRadius(b){return b?.radius||BUILD_DEFS[b?.type]?.radius||.5;}
   castleDetails(id,team=this.playerTeam??0){return Forts.castleDetails(this,id,team);}
+  upgradeFarm(id,kind,team=this.playerTeam??0){return improveFarm(this,id,kind,team);}
   townHallDetails(team=0){
     const hall=this.buildings.find(b=>b.team===team&&b.type==='keep'&&b.hp>0),level=hall?.level||1,d=HALL_LEVELS[level],next=HALL_LEVELS[level+1];
     return {level,max:3,label:d.label,hp:hall?.hp||0,maxHp:hall?.maxHp||d.hp,damage:Forts.defensiveDamage(hall,d.damage),range:Forts.defensiveRange(hall,d.range),radius:d.radius,cost:next?.cost||0,nextLevel:next?level+1:null,nextHp:Forts.defensiveHP(hall,next?.hp||d.hp),maxed:!next,alive:!!hall&&this.teams[team]?.alive};
@@ -600,6 +603,7 @@ export class Game {
     // faction directly, rather than damaging each of its keeps first.
     for(const site of this.castles)if(site.team===team){site.team=-1;site.buildingId=null;site.ruined=true;site.progress.fill(0);site.controller=null;site.contested=false;}
     for(const tile of this.tiles){if(tile.owner===team)tile.owner=-1;if(tile.claim===team){tile.claim=-1;tile.capture=0;}}
+    this.recountCastles();
     this.projectiles=this.projectiles.filter(p=>p.team!==team);this.fireZones=this.fireZones.filter(z=>z.team!==team);this.event(reason==='king'?`${s.name}'s king has fallen. Its army is eliminated.`:`${s.name}'s last castle has fallen. Its faction is wiped out.`,team,location);
     this.checkVictory();
   }
@@ -648,7 +652,7 @@ export class Game {
   trainingRate(b){
     if(b.type==='dragonspire')return 1;
     const s=this.teams[b.team];let rate=(s.sigil==='rose'?1+Math.min(.2,s.banners*.02):s.sigil==='lion'?.9:1)*(BUILD_DEFS[b.type]?.trainingFactor||1)*heroTrainingMultiplier(this,b,BUILD_DEFS);
-    rate*=trainingFactor(s)*(1+.1*((b.cityLevel||b.districtLevel||1)-1));
+    rate*=trainingFactor(s)*(1+.1*((b.cityLevel||b.districtLevel||1)-1))*(b.hallBonus?1.2:1);
     if(b.type==='workshop')rate*=s.sigil==='beacon'?1.25:s.sigil==='rose'?.75:s.sigil==='frog'?.8:1;
     if(b.type==='range'&&s.sigil==='huntsman')rate*=.85;
     if(this.unitClass(BUILD_DEFS[b.type]?.unit)==='cavalry'&&hasFlagPerk(this,b.team,'stables'))rate*=1.2;
@@ -704,6 +708,7 @@ export class Game {
   }
   addBuilding(team,type,x,y){const d=BUILD_DEFS[type],rally=this.teams[team]?.rally,b={id:this.nextId++,team,type,x,y,hp:d.hp,maxHp:d.hp,level:type==='keep'||type==='tower'?1:undefined,radius:d.radius,spawnTimer:0,cooldown:this.random(),hit:0,progress:1,rally:rally?{...rally}:null};this.bound(b);this.buildings.push(b);this.byId.set(b.id,b);if(type==='keep'){const site=this.castles.find(c=>c.ruined&&ds(c,b)<.01)||this.createCastleSite(b,team,b.id);Object.assign(site,{team,buildingId:b.id,ruined:false});b.castleId=site.id;b.stage=1;b.cityLevel=1;b.defenseLevel=1;b.breaches=[];b.appearance={stage:1,city:1,defense:1,at:this.time};}
     else if(type==='tower'||d.unit)Forts.localBenefits(b,this.buildings.filter(p=>p.type==='keep'&&p.hp>0),d.hp);
+    if(d.unit&&this.farms)refreshRecruitment(this);
     return b;
   }
   group(team){return this.units.filter(u=>u.team===team&&u.hp>0);}
@@ -1120,7 +1125,7 @@ export class Game {
     const origin=this.recruitmentOrigin(team,type),incubation=type==='dragon'&&origin?this.productionStatus(origin):null;
     const remaining=incubation?.remaining??(d.musterSeconds?Math.max(0,origin?.musterCooldown||0):0);
     multiplier*=heroRecruitmentMultiplier(this,team,origin);
-    return {...d,cost:Math.max(0,Math.ceil(d.cost*multiplier-1e-9)),batch,requiredBuilding,unlocked,remaining,manpowerCost:type==='dragon'?0:batch,supplyRequired:batch*(d.supply||1),blocked:incubation?.blocked||''};
+    return {...d,cost:Math.max(0,Math.ceil(d.cost*multiplier-1e-9)),batch,requiredBuilding,unlocked,remaining,manpowerCost:batch*manpowerCost(type),supplyRequired:batch*(d.supply||1),blocked:incubation?.blocked||''};
   }
   recruit(type,team=0){
     const s=this.teams[team],d=this.recruitDetails(type,team);if(!s||!s.alive||!d||this.unitClass(type)==='hero')return result(false,'Choose a regiment to recruit.');
@@ -1133,12 +1138,12 @@ export class Game {
     const origin=this.recruitmentOrigin(team,type);if(!origin)return result(false,'A recruitment building is required.');
     if(s.count+d.supplyRequired>s.cap)return result(false,type==='dragon'?'A dragon requires 50 free supply.':'Supply limit. Upgrade a city or capture another castle.');
     if(s.gold<d.cost)return result(false,`You need ${d.cost} gold.`);
-    if(s.manpower<d.manpowerCost)return result(false,`You need ${d.manpowerCost} Manpower. Hold farms to replenish it.`);
+    if(s.manpower<d.manpowerCost)return result(false,`You need ${d.manpowerCost} Manpower. Protect your farms to replenish it.`);
     const anchor=s.rally||s.home,twins=!d.train&&s.sigil==='bridge'?this.buildings.filter(b=>b.team===team&&b.hp>0&&!b.fort&&(!d.house&&!d.regiment||b.type===d.requiredBuilding||d.house&&!d.regiment&&b.type==='keep'&&b.cityLevel>=4)).sort((a,b)=>ds(a,anchor)-ds(b,anchor)).slice(0,2):[];
     const joined=twins.length===2?this.spawnBatch(twins[0],type,Math.ceil(d.batch/2))+this.spawnBatch(twins[1],type,Math.floor(d.batch/2)):this.spawnBatch(origin,type,d.batch);
     if(!joined)return result(false,'No troops could muster here.');
     s.gold-=d.cost;
-    if(d.manpowerCost)s.manpower-=joined;
+    s.manpower-=joined*manpowerCost(type);
     return result(true,`${joined} ${d.label.toLowerCase()} join your banner.`);
   }
   spawnBatch(origin,type,n){
@@ -1169,7 +1174,7 @@ export class Game {
       if(definition.lanceChampion)u.spawnOriginId=origin.id;
       spawned.push(u.id);
     }
-    if(spawned.length){if(definition.musterSeconds){origin.musterCooldown=definition.musterSeconds;origin.spawnTimer=0;}const rally=this.isHuman(origin.team)?origin.rally:team.rally;if(rally&&(this.isHuman(origin.team)||ds(origin,rally)>2.5))this.command(spawned,rally.x,rally.y,'attack','spread');else this.idle(spawned);}
+    if(spawned.length){if(definition.musterSeconds){origin.musterCooldown=definition.musterSeconds;origin.spawnTimer=0;origin.readySince=null;}const rally=this.isHuman(origin.team)?origin.rally:team.rally;if(rally&&(this.isHuman(origin.team)||ds(origin,rally)>2.5))this.command(spawned,rally.x,rally.y,'attack','spread');else this.idle(spawned);}
     if(spawned.length)Companies.reinforce(this,team,spawned,origin);
     return spawned.length;
   }
@@ -1180,15 +1185,45 @@ export class Game {
     }
     return BUILD_DEFS[b?.type]?.unit;
   }
+  setRecruitment(id,policy,team=0){
+    const b=this.byId.get(id),s=this.teams[team];
+    if(!s?.alive||!b||b.hp<=0||b.team!==team||!this.productionUnit(b))return result(false,'Choose one of your recruitment buildings.');
+    if(b.type==='keep'){
+      if(!RECRUIT_POLICIES.includes(policy))return result(false,'Choose a castle recruitment policy.');
+      b.recruitPolicy=policy;
+    }else{
+      if(policy!=='stop'&&policy!=='normal')return result(false,'Set priorities at the nearest castle.');
+      b.trainingStopped=policy==='stop';
+    }
+    refreshRecruitment(this);
+    s.manpowerDemand=this.trainingDemand(team);
+    if(b.type==='keep')return result(true,policy==='stop'?'Castle recruitment stopped.':'Castle recruitment set to '+policy+'.');
+    return result(true,b.trainingStopped?'Automatic training stopped.':b.recruitPriority==='stop'?'Enabled. Castle recruitment is still stopped.':'Automatic training resumed.');
+  }
+  setReserve(amount,team=0){
+    const s=this.teams[team];
+    if(!s?.alive)return result(false,'Your house has fallen.');
+    const limit=Math.min(MAX_RESERVE,s.manpowerCap);
+    if(!Number.isInteger(amount)||amount<0||amount>limit)return result(false,'Reserve a whole number from 0 to '+limit+'.');
+    s.manpowerReserve=amount;
+    return result(true,amount?amount+' Manpower reserved for manual recruitment.':'Manpower reserve cleared.');
+  }
   productionStatus(b){
     const d=b&&BUILD_DEFS[b.type],team=b&&this.teams[b.team];
     const unit=this.productionUnit(b);
     if(!unit||!team?.alive||b.hp<=0||!houseCanRecruit(unit,team.sigil))return null;
     if(unit==='dragon'&&this.byId.get(team.dragonId)?.hp>0)return {unit,remaining:d.interval,ready:false,blocked:'unique'};
     const remaining=Math.max(0,(d.interval-(b.spawnTimer||0))/this.trainingRate(b),b.musterCooldown||0),ready=remaining<=1e-7;
-    const manpowerCost=this.trainingCost(b,d,unit);
-    const status={unit,remaining:ready?0:remaining,ready,blocked:ready&&team.cap-team.count<(UNIT_DEFS[unit].supply||1)?'supply':ready&&team.manpower<manpowerCost?'manpower':''};
-    if(status.blocked==='manpower')status.manpowerCost=manpowerCost;
+    const status={unit,remaining:ready?0:remaining,ready,blocked:''};
+    if(b.recruitPriority==='stop')status.blocked='stopped';
+    else if(ready){
+      const cost=this.trainingCost(b,d,unit);
+      if(!cost)status.blocked='supply';
+      else if(team.manpower-(team.manpowerReserve||0)<cost){
+        status.blocked=team.manpower<cost?'manpower':'reserve';
+        status.manpowerCost=cost;
+      }
+    }
     return status;
   }
   buildingStatus(team=0){
@@ -1210,7 +1245,7 @@ export class Game {
     s.gold-=d.cost;const built=this.addBuilding(team,type,x,y);if(s.sigil==='falcon'&&type==='tower')this.spawnBatch(built,'archer',3);return result(true,`${d.label} established. ${slots.count+1}/${slots.cap} structure slots used.`);
   }
   upgradeMultiplier(kind,level=0){const bounded=clamp(Number.isFinite(level)?level:0,0,500);return 1+(kind==='economy'?.12*Math.sqrt(bounded):bounded*.02);}
-  incomeFor(team=0){const s=this.teams[team];if(!s)return 0;return (4+1.1*Math.log2(1+Math.max(0,s.value)/49)+.18*Math.log2(1+Math.max(0,s.banners)))*this.upgradeMultiplier('economy',s.upgrades.economy)+(s.cityIncome||0);}
+  incomeFor(team=0){const s=this.teams[team];if(!s)return 0;return (4+1.1*Math.log2(1+Math.max(0,s.value)/49)+.18*Math.log2(1+Math.max(0,s.banners)))*this.upgradeMultiplier('economy',s.upgrades.economy)+(s.cityIncome||0)+(s.marketIncome||0);}
   upgradeDetails(kind,team=0){
     const s=this.teams[team],valid=['weapons','armor','economy'].includes(kind),level=s?.upgrades[kind]||0,max=500,currentBonus=this.upgradeMultiplier(kind,level)-1,nextBonus=this.upgradeMultiplier(kind,Math.min(max,level+1))-1,bonusPerLevel=kind==='economy'?nextBonus-currentBonus:.02;
     const penalty=s?.sigil==='fish'&&kind==='weapons'?1.15:s?.sigil==='bone'&&kind==='armor'?1.2:1,cost=valid?Math.ceil((200+level*160+level*level*8)*penalty-1e-9):Infinity;
@@ -1241,6 +1276,7 @@ export class Game {
   useHousePower(ids=[],team=0){
     const s=this.teams[team],status=this.powerStatus(team);if(!s?.alive)return result(false,'Your house has fallen.');if(!status.ready)return result(false,`${status.name} is ready in ${Math.ceil(status.remaining)} seconds.`);
     if(s.gold<status.cost)return result(false,`You need ${status.cost} gold.`);
+    if(s.manpower<(status.manpowerCost||0))return result(false,`You need ${status.manpowerCost} Manpower.`);
     const wanted=ids instanceof Set?[...ids]:ids;let units=wanted.length?wanted.map(id=>this.byId.get(id)).filter(u=>u&&u.team===team&&u.hp>0&&UNIT_DEFS[u.type]):this.group(team);
     const center=units.length?units.reduce((p,u)=>({x:p.x+u.x/units.length,y:p.y+u.y/units.length}),{x:0,y:0}):s.home;
     if(s.sigil==='wolf'){
@@ -1255,8 +1291,11 @@ export class Game {
     }else if(s.sigil==='stag'){
       units=units.filter(u=>this.unitClass(u)==='cavalry');if(!units.length)return result(false,'Select cavalry for Storm Charge.');for(const u of units)u.stormUntil=this.time+10;
     }else if(s.sigil==='rose'){
-      const posts=this.buildings.filter(b=>b.team===team&&b.hp>0&&BUILD_DEFS[b.type].unit).slice(0,4);if(!posts.length||s.count>=s.cap)return result(false,'A production building and free supply are required.');
-      for(const b of posts){const d=BUILD_DEFS[b.type];this.spawnBatch(b,d.unit,d.batch);b.spawnTimer=0;}
+      const posts=this.buildings.filter(b=>b.team===team&&b.hp>0&&b.recruitPriority!=='stop'&&!(b.musterCooldown>0)&&BUILD_DEFS[b.type].unit).slice(0,4);if(!posts.length||s.count>=s.cap)return result(false,'A production building and free supply are required.');
+      for(const b of posts){
+        const d=BUILD_DEFS[b.type];
+        if(this.spawnBatch(b,d.unit,d.batch)){b.spawnTimer=0;b.readySince=null;}
+      }
     }else if(s.sigil==='sun'){
       units=units.filter(u=>this.isRanged(u));if(!units.length)return result(false,'Select archers for Viper Venom.');for(const u of units)u.venomUntil=this.time+10;
     }else if(s.sigil==='kraken'){
@@ -1280,7 +1319,7 @@ export class Game {
     }else if(s.sigil==='bone'){
       const origin=this.recruitmentOrigin(team);if(!origin||s.cap-s.count<20)return result(false,'Wild Muster needs a recruitment post and 20 free supply.');this.spawnBatch(origin,'freefolk_spear',20);
     }
-    s.gold-=status.cost;s.powerReadyAt=this.time+status.cooldown;this.stats.housePowerUses++;this.event(`${s.name}: ${status.name}!`,team);return result(true,`${status.name} activated.`);
+    s.gold-=status.cost;s.manpower-=status.manpowerCost||0;s.powerReadyAt=this.time+status.cooldown;this.stats.housePowerUses++;this.event(`${s.name}: ${status.name}!`,team);return result(true,`${status.name} activated.`);
   }
   unitSource(u,impactKind='weapon'){
     return {team:u.team,type:u.type,id:u.id,sourceId:u.id,impactKind,held:u.order?.mode==='hold',weaponScale:this.upgradeMultiplier('weapons',this.teams[u.team].upgrades.weapons),originX:u.x,originY:u.y};
@@ -1482,7 +1521,7 @@ export class Game {
     }
   }
   aiHousePower(s,army){
-    const status=this.powerStatus(s.id);if(!status.ready||this.time<12)return;const economic=['lion','bridge','rose','beacon','bone'].includes(s.sigil);if(economic){if(!status.cost||s.gold-status.cost>=(s.aiPlan?.economyReserve??s.aiPlan?.production?.reserved??0))this.useHousePower([],s.id);return;}
+    const status=this.powerStatus(s.id);if(!status.ready||this.time<12)return;const economic=['lion','bridge','rose','beacon','bone'].includes(s.sigil);if(economic){if(s.manpower-(s.manpowerReserve||0)<(status.manpowerCost||0))return;if(!status.cost||s.gold-status.cost>=(s.aiPlan?.economyReserve??s.aiPlan?.production?.reserved??0))this.useHousePower([],s.id);return;}
     if(s.sigil==='fish'&&this.buildings.some(b=>b.team===s.id&&b.hp>0&&b.hp<b.maxHp*.8)){this.useHousePower([],s.id);return;}
     if(s.sigil==='falcon'){let threatened=false;for(const b of this.buildings)if(b.team===s.id&&b.type==='tower'&&b.hp>0)this.hash.visit(b.x,b.y,7,u=>{if(this.hostile(s.id,u.team)&&u.hp>0&&ds(b,u)<49&&(!this.config.fogOfWar||this.isVisibleTo(s.id,u)))threatened=true;});if(threatened){this.useHousePower([],s.id);return;}}
     const lead=army.find(u=>u.target&&u.target.hp>0&&this.hostile(s.id,u.target.team)&&(!this.config.fogOfWar||this.isVisibleTo(s.id,u.target)))||army.find(u=>u.hp<u.maxHp*.75);if(!lead)return;const local=army.filter(u=>ds(u,lead)<36);this.useHousePower(local.map(u=>u.id),s.id);
@@ -1964,6 +2003,7 @@ export class Game {
     if(this.regimentSchemaVersion!==REGIMENT_SCHEMA)this.migrateLegacyRegiments();
     if(this.paused)return;dt=clamp(dt,0,.06);this.updateAftermath(dt);if(this.winner!==null)return;this.time+=dt;this.navigation.beginUpdate();this.hash.rebuild(this.units);this.vision?.update();
     for(const s of this.teams)if(s.alive){
+      refreshManpowerRate(s);
       s.manpower=Math.min(s.manpowerCap,s.manpower+s.manpowerRate*dt);
       s.gold+=s.income*dt;if(!this.isHuman(s.id)){s.aiClock-=dt;if(s.aiClock<=0){this.ai(s);s.aiClock=this.aiRules.decision;}}
       if(s.heroTimer>0&&!this.mode.kingSurvival){s.heroTimer-=dt;if(s.heroTimer<=0){const keep=this.buildings.find(b=>b.team===s.id&&b.type==='keep'&&b.hp>0);if(keep){this.addUnit(s.id,'hero',keep.x+this.buildingRadius(keep)+.5,keep.y);this.event(`${heroProfile(s).name} returns.`,s.id);}}}
@@ -1993,36 +2033,63 @@ export class Game {
     this.projectiles.push({sx:b.x,sy:b.y,x:b.x,y:b.y,tx:target.x,ty:target.y,t:0,duration:.34,type:'arrow',sourceType:b.type,team:b.team,target:target.id,damage,splash:0});
     b.cooldown=d.rate*(watch?2:1)/(guard?1.4:1)/(1+.08*((b.defenseLevel||1)-1));
   }
-  trainingCost(b,d,unit){
-    if(unit==='dragon')return 0;
-    const extra=b.type==='keep'?(b.cityLevel||1)-1:0;
-    return Math.max(0,Math.min(d.batch+extra,Math.floor((this.teams[b.team].cap-this.teams[b.team].count)/(UNIT_DEFS[unit].supply||1))));
+  trainingCost(b,d=BUILD_DEFS[b.type],unit=this.productionUnit(b),free=this.teams[b.team].cap-this.teams[b.team].count){
+    if(free<=0)return 0;
+    const n=Math.min(d.batch,Math.floor(free/(UNIT_DEFS[unit].supply||1)));
+    let cost=n*manpowerCost(unit);
+    if(b.type==='keep'&&b.cityLevel>=2){
+      // City batches fill supply in spawn order. Bows come before specialists.
+      const bows=Math.min(b.cityLevel>=3?2:1,free-n);
+      cost+=bows;
+      if(b.cityLevel>=4)cost+=Math.min(b.cityLevel===5?2:1,free-n-bows)*manpowerCost(this.houseContent(b.team).unit);
+    }
+    return cost;
   }
-  trainCompany(b,d){
+  trainingDemand(team=this.playerTeam??0){
+    const s=this.teams[team];
+    if(!s?.alive||s.count>=s.cap)return 0;
+    let demand=0,dragon=0;
+    for(const b of this.buildings){
+      if(b.team!==team||b.hp<=0||b.recruitPriority==='stop')continue;
+      const unit=this.productionUnit(b);
+      if(!unit||!houseCanRecruit(unit,s.sigil)||unit==='dragon'&&this.byId.get(s.dragonId)?.hp>0)continue;
+      const d=BUILD_DEFS[b.type],rate=this.trainingRate(b)*(b.rationedUntil>this.time?.42:1);
+      const seconds=Math.max(d.interval/rate,UNIT_DEFS[unit].musterSeconds||0);
+      const perMinute=this.trainingCost(b,d,unit,Infinity)*60/seconds;
+      if(unit==='dragon')dragon=Math.max(dragon,perMinute);
+      else demand+=perMinute;
+    }
+    return demand+dragon;
+  }
+  trainCompany(b,d=BUILD_DEFS[b.type]){
     const s=this.teams[b.team],unit=this.productionUnit(b);
-    if(this.trainingCost(b,d,unit)>s.manpower)return;
-    let joined=this.spawnBatch(b,unit,d.batch);
-    if(!joined)return;
+    if(b.recruitPriority==='stop'||unit==='dragon'&&this.byId.get(s.dragonId)?.hp>0)return true;
+    const cost=this.trainingCost(b,d,unit);
+    if(!cost)return true;
+    // False keeps the rest of this house's queue waiting behind the oldest
+    // funded slot. Other houses and castle defenses continue independently.
+    if(cost>s.manpower-(s.manpowerReserve||0))return false;
+    const joined=this.spawnBatch(b,unit,d.batch);
+    if(!joined)return true;
+    s.manpower-=joined*manpowerCost(unit);
     b.spawnTimer=0;b.readySince=null;
     if(b.type==='keep'&&b.cityLevel>=2){
-      joined+=this.spawnBatch(b,s.sigil==='bone'?'freefolk_archer':'archer',b.cityLevel>=3?2:1);
-      if(b.cityLevel>=4)joined+=this.spawnBatch(b,this.houseContent(b.team).unit,b.cityLevel===5?2:1);
+      s.manpower-=this.spawnBatch(b,s.sigil==='bone'?'freefolk_archer':'archer',b.cityLevel>=3?2:1);
+      if(b.cityLevel>=4){
+        const specialist=this.houseContent(b.team).unit;
+        s.manpower-=this.spawnBatch(b,specialist,b.cityLevel===5?2:1)*manpowerCost(specialist);
+      }
     }
-    if(unit!=='dragon')s.manpower-=joined;
+    return true;
   }
   updateBuildings(dt){
-    // Resolve hatching before other ready Targaryen companies. If exactly 50
-    // supply opens, building creation order cannot starve a ready Dragonspire.
-    let waitingCompanies;
     for(const b of this.buildings){if(b.hp<=0)continue;const d=BUILD_DEFS[b.type],s=this.teams[b.team];b.hit=Math.max(0,b.hit-dt);b.cooldown-=dt;if(b.musterCooldown>0)b.musterCooldown=Math.max(0,b.musterCooldown-dt);
       const unit=this.productionUnit(b);
-      if(unit&&houseCanRecruit(unit,s.sigil)&&!(unit==='dragon'&&this.byId.get(s.dragonId)?.hp>0)){
+      if(unit&&b.recruitPriority!=='stop'&&houseCanRecruit(unit,s.sigil)&&!(unit==='dragon'&&this.byId.get(s.dragonId)?.hp>0)){
         if(b.spawnTimer<d.interval||b.spawnTimer==null)b.spawnTimer=Math.min(d.interval,(b.spawnTimer||0)+dt*this.trainingRate(b)*(b.rationedUntil>this.time?.42:1));
         if(b.spawnTimer>=d.interval-1e-7&&s.cap-s.count>=(UNIT_DEFS[unit].supply||1)&&!(b.musterCooldown>0)){
-          if(unit!=='dragon'){
-            b.readySince??=this.time;
-            if(s.manpower>=1)(waitingCompanies??=[]).push(b);
-          }else this.trainCompany(b,d);
+          b.readySince??=this.time;
+          if(s.manpower-(s.manpowerReserve||0)>=1)queueCompany(this,b);
         }
       }
       // The defense track pays for a small standing watch. Assigning troops
@@ -2033,19 +2100,7 @@ export class Game {
       }
       if(b.type==='keep'&&b.hp<b.maxHp&&this.time%1<dt&&!(b.rationedUntil>this.time))b.hp=Math.min(b.maxHp,b.hp+2);
     }
-    if(waitingCompanies){
-      // Serve the oldest finished company per house first. Cheap batches
-      // cannot continually take the last recruits from a larger company.
-      let waiting=0;
-      waitingCompanies.sort((a,b)=>a.readySince-b.readySince||a.id-b.id);
-      for(const b of waitingCompanies){
-        if(waiting&(1<<b.team))continue;
-        const s=this.teams[b.team],d=BUILD_DEFS[b.type],unit=this.productionUnit(b);
-        if(s.cap-s.count<(UNIT_DEFS[unit].supply||1))continue;
-        if(s.manpower<this.trainingCost(b,d,unit))waiting|=1<<b.team;
-        else this.trainCompany(b,d);
-      }
-    }
+    trainQueuedCompanies(this);
   }
   buildingCollisionGrid(){
     const size=4,stride=Math.ceil(this.W/size)+2,bins=new Map(),padding=MAX_UNIT_RADIUS;
@@ -2412,7 +2467,14 @@ export class Game {
   }
   recount(){
     for(const s of this.teams){s.tiles=0;s.count=0;s.value=0;s.banners=0;if(s.sigil==='dragon')s.dragonId=null;}
-    for(const t of this.tiles)if(t.owner>=0){this.teams[t.owner].tiles++;this.teams[t.owner].value+=t.value;}
+    const previous=this.supplyOwners??=new Int8Array(this.tiles.length).fill(-1);
+    let changed=false;
+    for(let i=0;i<this.tiles.length;i++){
+      const t=this.tiles[i];
+      if(t.owner!==previous[i]){previous[i]=t.owner;changed=true;}
+      if(t.owner>=0){this.teams[t.owner].tiles++;this.teams[t.owner].value+=t.value;}
+    }
+    if(changed)this.supplyRevision=(this.supplyRevision||0)+1;
     for(const u of this.units)if(u.hp>0){const team=this.teams[u.team];team.count+=UNIT_DEFS[u.type].supply||1;if(u.type==='dragon')team.dragonId=u.id;}
     for(let y=1;y<this.H-4;y+=4)for(let x=1;x<this.W-4;x+=4){const team=this.tiles[y*this.W+x].owner;if(team<0)continue;let owned=true;for(let yy=y;yy<y+4&&owned;yy++)for(let xx=x;xx<x+4;xx++)if(this.tiles[yy*this.W+xx].owner!==team){owned=false;break;}if(owned)this.teams[team].banners++;}
     this.recountCastles();
@@ -2431,8 +2493,10 @@ export class Game {
       Forts.localBenefits(b,keeps,hp);
     }
     // The first castle is included in starting capacity. City bonuses stack per keep.
-    for(const s of this.teams){s.cap=280+Math.max(0,s.keeps-1)*60+s.citySupply;s.income=this.incomeFor(s.id);}
+    for(const s of this.teams)s.cap=280+Math.max(0,s.keeps-1)*60+s.citySupply;
     recountManpower(this);
+    refreshRecruitment(this);
+    for(const s of this.teams)s.manpowerDemand=this.trainingDemand(s.id);
   }
   checkVictory(){
     if(this.winner!==null)return;
@@ -2717,7 +2781,8 @@ export class Game {
     if(!target||target.hp<=0||!this.hostile(s.id,target.team)){
       this.aiFinishMission(s,plan,force,plan.attackKind==='raid');return;
     }
-    const depleted=force.length<Math.max(7,plan.initialSize*.4),expired=this.time-plan.startedAt>plan.timeout;
+    const depleted=force.length<Math.max(7,plan.initialSize*.4)||plan.role==='rebuild'&&this.time<plan.rebuildUntil,
+      expired=this.time-plan.startedAt>plan.timeout;
     if(depleted||expired){
       const winning=this.aiFieldAdvantage(s,force,target)||this.aiBreakthrough(s,plan,force,target);
       // A winning company gets time to finish. Do not extend an immobile
@@ -2823,7 +2888,8 @@ export class Game {
       const score=entry.invasionOpportunity-entry.costRisk*.42-need/Math.max(1,power)*25+
         (exposed?12:0)+(1-health)*18+(retaliate?16:0)+
         (plan.role==='counterweight'&&plan.intentTeam===b.team?20:0)+
-        (keep?(finish?27:18)+(guns&&entry.towers?5:0):(cutOff?10:0)+(plan.style==='raider'?20:0));
+        (keep?(finish?27:18)+(guns&&entry.towers?5:0)+castleHarvest(this,s,b.castleId):
+          (cutOff?10:0)+(plan.style==='raider'?20:0));
       if(score>best){best=score;choice={advanced:true,target:b,need,exploit,route:entry.route};}
     }
     if(!choice){
@@ -2896,7 +2962,8 @@ export class Game {
       const route=campaignRoute(this,s.home,b,plan.style==='raider'?'cavalry':plan.style==='siege'?'siege':'infantry');if(!route.reachable)continue;
       const guards=enemies.filter(u=>this.allied(u.team,b.team)&&ds(u,b)<100).reduce((n,u)=>n+(this.unitClass(u)==='siege'?2:this.unitClass(u)==='hero'?3:1),0),forts=buildings.filter(f=>f.hp>0&&this.hostile(s.id,f.team)&&f.type==='tower'&&ds(f,b)<81).length;
       const value=route.cost+guards*(plan.style==='siege'?.65:1.5)+forts*(plan.style==='siege'?3:9)+(b.hp/Math.max(1,b.maxHp))*14+(b.remembered?4:0)+(plan.style==='raider'?(b.type==='keep'?22:-18):0)+this.aiStrategicBias(s,plan,b);
-      if(value<score-1e-7||Math.abs(value-score)<1e-7&&b.id<best?.id){best=b;score=value;plan.targetRoute={distance:route.distance,cost:route.cost,crossings:route.crossings};}
+      const adjusted=value-(b.type==='keep'?castleHarvest(this,s,b.castleId):0);
+      if(adjusted<score-1e-7||Math.abs(adjusted-score)<1e-7&&b.id<best?.id){best=b;score=adjusted;plan.targetRoute={distance:route.distance,cost:route.cost,crossings:route.crossings};}
     }
     return best;
   }
@@ -2904,7 +2971,7 @@ export class Game {
     const enemies=this.knownUnits(s.id).filter(u=>u.hp>0&&this.hostile(s.id,u.team));let best=null,score=Infinity;
     for(const site of this.knownCastleSites(s.id)){
       if(!site.ruined)continue;const route=campaignRoute(this,s.home,site);if(!route.reachable)continue;
-      const danger=enemies.filter(u=>ds(u,site)<81).length,value=route.cost+danger*1.7-(site.progress?.[s.alliance]||0)*.8;
+      const danger=enemies.filter(u=>ds(u,site)<81).length,value=route.cost+danger*1.7-(site.progress?.[s.alliance]||0)*.8-castleHarvest(this,s,site.id);
       if(value<score){best=site;score=value;}
     }return best;
   }
@@ -2938,6 +3005,10 @@ export class Game {
     const explored=this.vision?.exploredFor(s.id),visible=this.vision?.gridFor(s.id),visits=plan.scoutVisits||{},style=plan.scoutStyle,candidates=[];let best=null;
     const points=[];for(let y=5;y<this.H-4;y+=8)for(let x=5;x<this.W-4;x+=8)points.push({x:x+.5,y:y+.5});
     if(plan.uncertainTarget)points.push({...plan.uncertainTarget,investigate:true});
+    // A village's location is public. Ownership and defenses must be scouted.
+    if(this.aiRules.fronts>1&&index===0)for(const f of this.farms)if(f.village&&
+      (explored?.[Math.floor(f.cy)*this.W+Math.floor(f.cx)]||0)===0&&
+      this.farms[f.id-1]?.village!==f.village)points.push({x:f.cx,y:f.cy,investigate:true});
     if(style==='crossing survey')for(const l of this.landmarks||[])if(['bridge','ford','pass'].includes(l.kind))points.push({x:l.x,y:l.y,landmark:true});
     for(const p of points){
       if(!this.isWalkable(p.x,p.y)||ds(p,scout)<16)continue;const tile=this.tileAt(p.x,p.y),i=tile.y*this.W+tile.x;if(visible?.[i])continue;
@@ -2981,7 +3052,7 @@ export class Game {
       let enemies=0,allies=0;this.hash.visit(site.x,site.y,9,u=>{if(u.hp<=0||ds(u,site)>81)return;if(this.hostile(s.id,u.team))enemies++;else if(u.team!==s.id&&this.allied(s.id,u.team))allies++;});
       // Existing progress makes staying with a siege worthwhile; avoid sending
       // another allied army to an uncontested ruin already being restored.
-      const value=route.cost+enemies*1.7+allies*.4-(site.progress[s.alliance]||0)*.8;
+      const value=route.cost+enemies*1.7+allies*.4-(site.progress[s.alliance]||0)*.8-castleHarvest(this,s,site.id);
       if(value<score){score=value;best=site;}
     }
     return best;
@@ -3032,7 +3103,7 @@ export class Game {
       const geography=route.cost+frontierDistance*.3-Math.min(10,Math.sqrt(borders.get(alliance)||0)*2)+crossings/samples*20+Math.min(24,routeForts)+Math.min(24,exposed.size*(plan.style==='siege'?.4:1));
       let score=geography+guards*(plan.style==='siege'?.65:1.5)+towers*(plan.style==='siege'?3:9)+vulnerability*22-Math.min(12,retaliation*1.5)-(this.teams[b.team].tiles||0)/leader*12+Math.min(16,(pressure.get(alliance)||0)*8)+this.aiStrategicBias(s,plan,b);
       if(plan.style==='raider'){score+=b.type==='keep'?22:-18;score+=guards*.5;}
-      if(b.type==='keep')score-=this.teams[b.team].keeps<=1?12:8;
+      if(b.type==='keep')score-=(this.teams[b.team].keeps<=1?12:8)+castleHarvest(this,s,b.castleId);
       // Stable seeded ties neither favor the first-created (player) building nor change on every decision.
       let tie=(Number(this.config.seed)||44277)^Math.imul(s.id+1,0x9e3779b1)^Math.imul(b.id,0x85ebca6b);tie=Math.imul(tie^(tie>>>16),0x7feb352d);tie=Math.imul(tie^(tie>>>15),0x846ca68b);tie=(tie^(tie>>>16))>>>0;
       if(score<best-1e-7||Math.abs(score-best)<=1e-7&&tie<bestTie){best=score;bestTie=tie;target=b;plan.targetRoute={distance:route.distance,cost:route.cost,crossings:route.crossings};}
@@ -3044,16 +3115,14 @@ export class Game {
     const profiles={mass:[.57,.27,.11,.05],raider:[.32,.23,.4,.05],siege:[.4,.3,.12,.18],defensive:[.5,.35,.1,.05],objective:[.4,.39,.16,.05]};
     const ratios=Object.fromEntries(kinds.map((k,i)=>[k,(profiles[plan.style]||profiles.mass)[i]])),counts=Object.fromEntries(kinds.map(k=>[k,0])),throughput={...counts},sites={};
     for(const u of army){const kind=this.unitClass(u);if(kind in counts)counts[kind]+=weights[kind];}
-    // Compare like units: cavalry and artillery carry strategic weights,
-    // but the recruit pool pays for actual bodies, including city bonuses.
-    let manpowerDemand=0;
+    // Distinguish tactical value from the actual Manpower paid per company.
+    const manpowerDemand=this.trainingDemand(s.id)/60;
     for(const b of owned){
       sites[b.type]=(sites[b.type]||0)+1;
       const d=BUILD_DEFS[b.type],unit=this.productionUnit(b);
-      if(!unit||!houseCanRecruit(unit,s.sigil))continue;
+      if(!unit||b.recruitPriority==='stop'||!houseCanRecruit(unit,s.sigil))continue;
       const kind=this.unitClass(unit),cycles=this.trainingRate(b)/d.interval;
       if(kind in throughput)throughput[kind]+=d.batch*cycles*weights[kind];
-      if(unit!=='dragon')manpowerDemand+=(d.batch+(b.type==='keep'?(b.cityLevel||1)-1:0))*cycles;
     }
     // Coarse scout coverage remembers what our troops and outposts could actually observe.
     const sight=new Set();for(const p of [...army,...owned]){const x=Math.floor(p.x/8),y=Math.floor(p.y/8);for(let yy=-1;yy<=1;yy++)for(let xx=-1;xx<=1;xx++)sight.add(`${x+xx},${y+yy}`);}
@@ -3081,7 +3150,7 @@ export class Game {
     // Farm speed changes the entire network. Scale the desired rate too so
     // a slower start doesn't turn every missing counter into more infantry.
     const spare=Math.max(0,s.cap-s.count),income=Math.max(0,s.income||this.incomeFor(s.id)),desired=trainingFactor(s)*Math.min(s.cap/24,.65+Math.sqrt(Math.max(0,s.tiles))/28+income*.12+plan.productionLossRate*1.5),current=kinds.reduce((n,k)=>n+throughput[k],0);
-    const shortOnRecruits=s.manpower<8&&manpowerDemand>=s.manpowerRate;
+    const shortOnRecruits=s.manpower-(s.manpowerReserve||0)<8&&manpowerDemand>=s.manpowerRate;
     const total=owned.filter(b=>b.type!=='keep'&&BUILD_DEFS[b.type].unit).length,slots=this.buildingStatus(s.id),value=kinds.reduce((n,k)=>n+counts[k],0),forceValue=value+spare*.8;
     const target=Math.max(total,Math.min(slots.cap-1,total+Math.ceil(Math.max(0,desired-current)/Math.max(.1,current/Math.max(1,total+1))))),previous=plan.production,options=[];
     const reasonFor=(type,kind,rebuild)=>rebuild?`Rebuild lost ${BUILD_DEFS[type].label.toLowerCase()} training.`:counter==='archers'&&kind==='cavalry'?'Scouted archers call for more cavalry training.':counter==='cavalry'&&kind==='infantry'?'Enemy cavalry calls for a stronger infantry screen.':counter==='infantry'&&kind==='archer'?'Scouted infantry calls for more ranged volleys.':counter==='artillery'&&kind==='cavalry'?'Train riders to hunt enemy artillery.':counter==='forts'&&kind==='siege'?'Scouted enemy forts require more siege support.':(type===content?.building||BUILD_DEFS[type].regimentBuilding||BUILD_DEFS[type].conquestBuilding)&&!sites[type]?`Unlock ${UNIT_DEFS[BUILD_DEFS[type].unit].label.toLowerCase()} and strengthen the ${kind} force.`:plan.productionLossRate>.25?'Expand training to replace battlefield losses.':`Add ${kind} training for the ${plan.label.toLowerCase()}.`;
@@ -3112,9 +3181,9 @@ export class Game {
       if(watch&&(sites.tower||0)<desiredWatch){const existing=options.find(o=>o.type==='tower'),score=(plan.style==='defensive'?2:1.05)+Math.min(1,watch.gain/35);if(existing){existing.score=Math.max(existing.score,score);existing.reason='Extend the watchtower sight network into unobserved territory.';}else options.push({type:'tower',label:BUILD_DEFS.tower.label,cost:BUILD_DEFS.tower.cost,score,reason:'Extend the watchtower sight network into unobserved territory.',kind:'defense'});}
     }
     options.sort((a,b)=>b.score-a.score||a.cost-b.cost||a.type.localeCompare(b.type));
-    // Towers and a dragon hatch do not consume manpower. Keep those available
-    // even when existing training queues are enough to use every new recruit.
-    const affordable=o=>!shortOnRecruits||o.kind==='defense'||o.type==='dragonspire';
+    // A hatch now needs twenty recruits. Avoid adding another hungry queue
+    // during a shortage, but keep defensive towers available.
+    const affordable=o=>!shortOnRecruits||o.kind==='defense';
     let chosen=options.find(affordable);
     const retained=options.find(o=>o.type===previous?.type),changedCounter=previous?.counter!==counter&&intel.observed>=6;
     if(retained&&affordable(retained)&&['saving','blocked'].includes(previous.status)&&!changedCounter&&!chosen.rebuild&&chosen.score<retained.score*1.5+.2)chosen=retained;
@@ -3122,7 +3191,7 @@ export class Game {
     const state={type:chosen?.type||null,label:chosen?.label||'Balanced training',reason:chosen?.reason||'Existing training covers the current army plan.',status:'enough',target:chosen?Math.max(target,total+Number(chosen.type!=='tower')):target,total,cost:chosen?.cost||0,reserved:0,throughput:current,desiredThroughput:desired,ratios,counts,spare,counter,options:options.map(({type,label,cost,reason,score})=>({type,label,cost,reason,score}))};
     if(threatened){state.status='threat';state.reason='Capital under attack: spend on immediate defenders.';}
     else if(spare<Math.max(16,s.cap*.1)&&!(this.config.fogOfWar&&chosen?.type==='tower')){state.status='supply';state.reason='Army supply is nearly full; resume construction after losses or capturing another castle.';}
-    else if(shortOnRecruits&&!chosen){state.status='manpower';state.target=total;state.reason='Secure farms to supply the existing training queues.';}
+    else if(shortOnRecruits&&!chosen){state.status='manpower';state.target=total;state.reason='Link farms to castles to supply the existing training queues.';}
     else if(chosen&&slots.count>=slots.cap){state.status='blocked';state.reason='All land-based structure slots are occupied; capture more land.';}
     else if(chosen){state.status='saving';state.reserved=chosen.cost+reserveAfterPurchase;state.decidedAt=previous?.type===chosen.type?previous.decidedAt:this.time;}
     plan.production=state;return state;
@@ -3162,6 +3231,7 @@ export class Game {
       const next=towers[0],budget=reserve+(defensive?180:250);
       if(next&&s.gold>=next.d.cost+budget&&this.upgradeTower(next.b.id,s.id).ok)plan.towerInvestAt=this.time+(defensive?40:70);
     }
+    manageDistricts(this,s,plan,owned,army,threatened,reserve);
     if(!threatened&&s.gold>reserve+420&&army.length>55){
       const preferred=plan.style==='defensive'?['armor','economy','weapons']:plan.style==='siege'?['weapons','economy','armor']:['economy','weapons','armor'];
       const key=preferred.sort((a,b)=>s.upgrades[a]-s.upgrades[b]).find(k=>{const next=this.upgradeDetails(k,s.id);return next.level<next.max&&s.gold-next.cost>=reserve+180;});if(key)this.upgrade(key,s.id);
@@ -3176,7 +3246,12 @@ export class Game {
       if(type==='infantry')type='freefolk_spear';
       if(type==='archer')type='freefolk_archer';
     }
-    const purchase=this.recruitDetails(type,s.id);if(s.gold>=purchase.cost+reserve)this.recruit(type,s.id);
+    // Do not spend the next two automatic batches on an elective purchase.
+    // Emergency levies can draw on the full stockpile.
+    const purchase=this.recruitDetails(type,s.id),available=s.manpower-(threatened?0:Math.max(8,s.manpowerReserve||0));
+    if(purchase?.unlocked&&!purchase.remaining&&!purchase.blocked&&s.gold>=purchase.cost+reserve&&
+       available>=purchase.manpowerCost&&s.cap-s.count>=purchase.supplyRequired)this.recruit(type,s.id);
+    else if(threatened)this.recruit(s.sigil==='bone'?'freefolk_spear':'infantry',s.id);
   }
   aiFog(s){
     if(!s.alive)return;const plan=this.aiPlanFor(s),home=s.home;s.rally={...home};

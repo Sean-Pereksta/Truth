@@ -1,11 +1,21 @@
-// Farms use public positions, but their control state respects the viewer's fog.
-// The simulation samples the spatial hash at the same cadence as tile capture.
+// Farm locations are public. Ownership, improvements and raids respect fog.
+// All economic constants are per minute. Game.update consumes manpowerRate/s.
 export const FARM_RADIUS=2.75;
-export const FARM_SECONDS=6;
-export const FARM_YIELD=.18;
-export const FARM_BONUS=.24;
-export const KEEP_YIELD=.22;
-export const CITY_YIELD=.05;
+export const RAID_SECONDS=12;
+export const RECOVERY_SECONDS=60;
+export const RAID_GOLD=50;
+export const SUPPLY_GRACE_SECONDS=20;
+export const FARM_YIELD=2;
+export const FARM_BONUS=4;
+export const KEEP_YIELD=4;
+export const CITY_YIELD=1;
+export const FARM_UPGRADES=Object.freeze({
+  fields:{label:'Farmland',cost:260,short:'+4/min',singleShort:'+1/min',description:'Adds 4 Manpower per minute to a village or 1 to a single farm before supply penalties.'},
+  market:{label:'Market',cost:220,short:'+1.5g/s',singleShort:'+0.5g/s',description:'Earns 1.5 gold per second in villages or 0.5 at a farm, scaled by supply.'},
+  watch:{label:'Watchtower',cost:240,short:'Guard',description:'Reveals nearby enemies and fires arrows while the settlement stands.'},
+  palisade:{label:'Palisade',cost:160,short:'+6s raid',description:'Raiders must hold this place for 18 seconds instead of 12.'},
+  hall:{label:'Muster Hall',cost:300,short:'+20%',description:'Supplied halls speed up local automatic training by 20%. One bonus per castle.'}
+});
 // Storage is in addition to the army's supply limit. Only a change of
 // ownership can remove a village's storage. A contest pauses its yield.
 export const MANPOWER_RESERVE=Object.freeze({base:40,castle:40,level:20,village:60});
@@ -36,7 +46,7 @@ export function villageOwner(g,v,team,requireSecure=true){
   let owner=null;
   for(const site of v.farms){
     const f=team==null?site:farmView(g,site,team);
-    if((requireSecure&&f.contested)||f.ownerAlliance==null||owner!=null&&f.ownerAlliance!==owner)return null;
+    if((requireSecure&&(f.contested||f.recoveryUntil>g.time))||f.ownerAlliance==null||owner!=null&&f.ownerAlliance!==owner)return null;
     owner=f.ownerAlliance;
   }
   return owner;
@@ -82,7 +92,8 @@ export function placeFarms(g){
     const id=farms.length;
     const suffix=singles<names.length?'':' '+(1+Math.floor(singles/names.length));
     const name=group?group.name+' '+['Mill','Croft','Fields'][index]:names[singles++%names.length]+suffix;
-    const f={id,name,x:p.x,y:p.y,radius:FARM_RADIUS,ownerAlliance:null,claimant:null,capture:0,contested:false};
+    const f={id,name,x:p.x,y:p.y,radius:FARM_RADIUS,ownerTeam:null,ownerAlliance:null,claimant:null,capture:0,contested:false,
+      upgrades:[],recoveryUntil:0,cut:false,cutAt:null,excess:false,yieldRate:0};
     if(group)Object.assign(f,{village:group.id,cx:group.x,cy:group.y,villageName:group.name});
     farms.push(f);
     // Only candidates near the new site need a spacing update.
@@ -100,7 +111,10 @@ export function placeFarms(g){
       const d=Math.sqrt(distance(p,h)),v=Math.abs(d-12)+p.bias+Math.hypot(p.x-g.W/2,p.y-g.H/2)*.07;
       if(v<cost){cost=v;best=p;}
     }
-    if(best)place(best);
+    if(best){
+      place(best);
+      farms[farms.length-1].castleId=g.castles.find(c=>distance(c,h)<.01)?.id;
+    }
   }
   const [desired,clusters]={standard:[40,9],epic:[72,16],continent:[126,29]}[g.config.scale];
   const triplets=[];
@@ -117,29 +131,47 @@ export function placeFarms(g){
       break;
     }
   }
-  for(let i=0;i<clusters&&farms.length+3<=desired;i++){
+  // Draw sites in geographic order so a private seat shuffle leaves the map
+  // untouched. Give capitals equal rounds of villages. Surplus villages make
+  // restoring neutral ruins worthwhile, especially on crowded maps.
+  const sites=g.castles.slice().sort((a,b)=>a.y-b.y||a.x-b.x);
+  const live=sites.filter(c=>!c.ruined),ruins=sites.filter(c=>c.ruined);
+  const groups=Math.min(clusters,Math.floor((desired-farms.length)/3));
+  const rounds=Math.min(2,Math.floor(groups/sites.length)||
+    (groups>=live.length&&desired-farms.length-3*live.length>=ruins.length?1:0));
+  const patrons=ruins.length?ruins:live;
+  const count=new Map(sites.map(c=>[c.id,c.ruined?0:1]));
+  for(let i=0;i<groups;i++){
+    const patron=i<rounds*live.length?live[i%live.length]:patrons[(i-rounds*live.length)%patrons.length];
     let selected,best=-Infinity;
     for(const t of triplets){
       const {p,points}=t;
       if(p.gap<100||points.some(q=>q.gap<49))continue;
       const edge=Math.min(p.x,p.y,g.W-p.x,g.H-p.y);
-      const v=Math.min(p.gap,edge*edge*1.6,350)-p.bias*12;
+      const v=Math.min(p.gap,edge*edge*1.6,350)-p.bias*12-distance(p,patron)*.42;
       if(v>best){best=v;selected=t;}
     }
     if(!selected)break;
     const village={id:i+1,name:villages[i],x:selected.p.x,y:selected.p.y};
-    selected.points.forEach((p,j)=>place(p,village,j));
+    selected.points.forEach((p,j)=>{
+      place(p,village,j);
+      farms[farms.length-1].castleId=patron.id;
+    });
+    count.set(patron.id,count.get(patron.id)+3);
   }
   for(let i=farms.length;i<desired;i++){
+    const patron=sites.reduce((a,b)=>count.get(a.id)<=count.get(b.id)?a:b);
     let best,score=-Infinity;
     for(const p of candidates){
       if(p.gap<64)continue;
       const edge=Math.min(p.x,p.y,g.W-p.x,g.H-p.y);
-      const v=Math.min(p.gap,edge*edge*2,360)-p.bias*12;
+      const v=Math.min(p.gap,edge*edge*2,360)-p.bias*12-distance(p,patron)*.18;
       if(v>score){score=v;best=p;}
     }
     if(!best)break;
     place(best);
+    farms[farms.length-1].castleId=patron.id;
+    count.set(patron.id,count.get(patron.id)+1);
   }
   return farms;
 }
@@ -151,148 +183,258 @@ export function farmView(g,f,t){
 }
 
 export function trainingFactor(team){
-  return BASE_TRAINING+Math.min(5,team.farmCount||0)*.07;
+  return BASE_TRAINING+Math.min(5,team.connectedFarms||0)*.07;
+}
+
+// Bind whole settlements to persistent castle sites, including ruins. A keep
+// can be replaced many times without changing the boundaries of its estate.
+const estates=new WeakMap();
+function farmMap(g){
+  const first=g.farms?.[0];
+  let map=estates.get(g);
+  if(map&&map.first===first&&map.castles===g.castles)return map;
+  const districts=(g.castles||[]).map(site=>({site,plots:[],keep:null}));
+  const plots=[],villages=farmVillages(g);
+  for(const f of g.farms||[]){
+    const v=f.village&&villages[f.village-1];
+    if(v&&v.farms[0]!==f)continue;
+    const fields=v?v.farms:[f],center=v||f;
+    let district,best=Infinity;
+    for(const d of districts){
+      const gap=distance(d.site,center);
+      if(d.site.id===f.castleId){district=d;best=gap;break;}
+      if(gap<best){best=gap;district=d;}
+    }
+    if(!district)continue;
+    const cells=new Set();
+    const points=v?[center,...fields]:fields;
+    for(const p of points)for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++)
+      if(i*i+j*j<=FARM_RADIUS**2)cells.add((Math.floor(p.y)+j)*g.W+Math.floor(p.x)+i);
+    const plot={f,fields,points,x:center.x,y:center.y,name:center.name,dist:best,cells:[...cells],district,linked:false,
+      watch:{x:center.x,y:center.y,type:'village_watch',perk:'watch',cooldown:0}};
+    for(const field of fields){
+      field.castleId=district.site.id;
+      field.upgrades=f.upgrades;
+    }
+    plots.push(plot);
+    district.plots.push(plot);
+  }
+  map={first,castles:g.castles,districts,plots,revision:-1,
+    linked:new Uint8Array(g.tiles.length),queue:new Int32Array(g.tiles.length)};
+  estates.set(g,map);
+  return map;
+}
+
+// Territory is already scanned by Game.recount. Flood all alliances in a
+// single pass only after a change. Each owned tile enters the queue once.
+function supplyGraph(g,map){
+  const {linked,queue}=map,W=g.W,tiles=g.tiles;
+  linked.fill(0);
+  let head=0,end=0;
+  function visit(i,side){
+    if(!linked[i]&&g.teams[tiles[i].owner]?.alliance===side){
+      linked[i]=side+1;queue[end++]=i;
+    }
+  }
+  for(const {keep} of map.districts)if(keep){
+    const i=Math.floor(keep.y)*W+Math.floor(keep.x);
+    visit(i,g.teams[keep.team].alliance);
+  }
+  while(head<end){
+    const i=queue[head++],side=linked[i]-1;
+    if(i%W)visit(i-1,side);
+    if(i%W!==W-1)visit(i+1,side);
+    if(i>=W)visit(i-W,side);
+    if(i+W<tiles.length)visit(i+W,side);
+  }
+  for(const p of map.plots){
+    const side=p.f.ownerAlliance;
+    p.linked=side!=null&&p.cells.some(i=>linked[i]===side+1);
+  }
+  map.revision=g.supplyRevision||0;
+}
+
+function mirrorRaid(p){
+  const f=p.f;
+  for(let i=1;i<p.fields.length;i++){
+    const other=p.fields[i];
+    other.contested=f.contested;other.capture=f.capture;other.claimant=f.claimant;
+    other.recoveryUntil=f.recoveryUntil;
+  }
+}
+
+function settleOwnership(g,map){
+  let dirty=map.revision!==(g.supplyRevision||0);
+  for(const d of map.districts){
+    const b=g.byId.get(d.site.buildingId);
+    const keep=b?.hp>0&&g.teams[b.team].alive&&!d.site.ruined?b:null;
+    if(keep===d.keep)continue;
+    d.keep=keep;
+    dirty=true;
+    for(const p of d.plots){
+      for(const field of p.fields){
+        field.ownerTeam=keep?.team??null;
+        field.ownerAlliance=keep?g.teams[keep.team].alliance:null;
+        field.contested=false;field.capture=0;field.claimant=null;
+        // Upgrades and damage persist when the castle changes hands.
+        field.cutAt=null;field.cut=!!keep;
+      }
+      p.watch.cooldown=0;
+    }
+  }
+  if(dirty)supplyGraph(g,map);
+  for(const p of map.plots){
+    const f=p.f;
+    if(f.ownerTeam==null||p.linked){f.cutAt=null;f.cut=false;}
+    else{
+      // A new disconnected holding earns a quarter immediately. Existing
+      // routes have twenty seconds to reconnect before output falls.
+      if(f.cutAt==null)f.cutAt=g.time;
+      if(g.time-f.cutAt>=SUPPLY_GRACE_SECONDS)f.cut=true;
+    }
+  }
+}
+
+export function stockEfficiency(s){
+  const base=s.manpower<40?1:s.manpower<80?.65:s.manpower<150?.35:.15;
+  const bonus=Math.min(.10,.02*Math.max(0,s.keeps-1)+.005*(s.citySupply||0)/15);
+  return Math.min(1,base+bonus);
+}
+
+export function refreshManpowerRate(s){
+  s.manpowerEfficiency=stockEfficiency(s);
+  s.manpowerRate=s.alive&&s.manpower<s.manpowerCap?s.manpowerGross*s.manpowerEfficiency/60:0;
+}
+
+function supplyPriority(a,b){
+  return Number(a.f.cut)-Number(b.f.cut)||b.fields.length-a.fields.length||
+    Number(b.f.upgrades.includes('fields'))-Number(a.f.upgrades.includes('fields'))||a.dist-b.dist||a.f.id-b.f.id;
 }
 
 export function recountManpower(g){
-  const held=new Uint16Array(16),secured=new Uint16Array(16),owned=new Uint16Array(16);
-  for(const f of g.farms||[])if(!f.contested&&f.ownerAlliance!=null)held[f.ownerAlliance]++;
-  for(const v of farmVillages(g)){
-    const owner=villageOwner(g,v,undefined,false);
-    if(owner==null)continue;
-    owned[owner]++;
-    if(!v.farms.some(f=>f.contested))secured[owner]++;
+  const map=farmMap(g);
+  settleOwnership(g,map);
+  const totals=g.teams.map(()=>({income:0,fields:0,connected:0,held:0,villages:0,capacity:0}));
+  for(const s of g.teams)s.marketIncome=0;
+  for(const d of map.districts){
+    const keep=d.keep;
+    if(!keep){
+      for(const p of d.plots)for(const f of p.fields){f.yieldRate=0;f.excess=false;}
+      continue;
+    }
+    const s=g.teams[keep.team],t=totals[s.alliance];
+    let slots=6+3*((keep.cityLevel||1)-1);
+    t.capacity+=slots;
+    keep.hallBonus=false;
+    d.plots.sort(supplyPriority);
+    for(const p of d.plots){
+      const {f,fields}=p,n=fields.length,village=n===3;
+      if(village)t.held++;
+      const excess=slots<n;
+      if(!excess)slots-=n;
+      const active=!f.contested&&!(f.recoveryUntil>g.time);
+      const factor=active?(excess?.25:1)*(f.cut?.25:1):0;
+      const rate=(n*FARM_YIELD+(village?FARM_BONUS:0)+(f.upgrades.includes('fields')?(village?4:1):0))*factor;
+      if(active){
+        t.income+=rate;t.fields+=n;
+        if(p.linked)t.connected+=n;
+        if(village)t.villages++;
+        if(f.upgrades.includes('market'))s.marketIncome+=(village?1.5:.5)*factor;
+        if(factor===1&&f.upgrades.includes('hall'))keep.hallBonus=true;
+      }
+      for(const field of fields){
+        field.yieldRate=rate;field.excess=excess;
+        field.cut=f.cut;field.cutAt=f.cutAt;
+      }
+    }
   }
+  for(const b of g.buildings)if(b.recruitKeep!=null&&b.type!=='keep')b.hallBonus=!!g.byId.get(b.recruitKeep)?.hallBonus;
   for(const s of g.teams){
-    s.farmCount=held[s.alliance];
-    s.villageCount=secured[s.alliance];
-    s.heldVillages=owned[s.alliance];
+    const t=totals[s.alliance];
+    s.farmCount=t.fields;s.villageCount=t.villages;s.heldVillages=t.held;
+    s.farmCapacity=t.capacity;s.connectedFarms=t.connected;
     s.manpowerCap=s.alive?manpowerLimit(s):0;
-    // A lost castle or field reduces storage immediately, even between ticks.
-    s.manpower=Math.min(s.manpower??30,s.manpowerCap);
-    s.manpowerRate=s.alive?Math.round(100*(s.keeps*KEEP_YIELD+s.citySupply/15*CITY_YIELD+s.farmCount*FARM_YIELD+s.villageCount*FARM_BONUS))/100:0;
+    s.manpower=Math.min(s.manpower??20,s.manpowerCap);
+    s.manpowerGross=s.alive?((s.keeps?KEEP_YIELD+(s.keeps-1)*3:0)+s.citySupply/15*CITY_YIELD+t.income):0;
+    refreshManpowerRate(s);
+    s.income=s.alive?g.incomeFor(s.id):0;
+  }
+}
+
+export function improveFarm(g,id,kind,team){
+  const f=Number.isInteger(id)&&g.farms[id],s=g.teams[team];
+  const option=typeof kind==='string'&&Object.hasOwn(FARM_UPGRADES,kind)&&FARM_UPGRADES[kind];
+  if(!option||!s?.alive||f?.ownerTeam!==team||!f)return {ok:false,message:'Choose a farm governed by your castle.'};
+  if(f.contested||f.recoveryUntil>g.time)return {ok:false,message:'Wait for the settlement to recover.'};
+  if(f.upgrades.includes(kind)||f.upgrades.length>=2)return {ok:false,message:'Choose up to two different improvements.'};
+  if(s.gold<option.cost)return {ok:false,message:'You need '+option.cost+' gold.'};
+  s.gold-=option.cost;
+  f.upgrades.push(kind);
+  g.recountCastles();
+  return {ok:true,message:(f.villageName||f.name)+' · '+option.label+' complete.'};
+}
+
+const WATCH={range:7,damage:16,rate:1.7};
+export function markFarmWatches(g,vision){
+  for(const {watch,f} of farmMap(g).plots){
+    if(f.ownerTeam==null||f.recoveryUntil>g.time||!f.upgrades.includes('watch'))continue;
+    watch.ownerAlliance=f.ownerAlliance;
+    vision.mark(vision.dataFor(f.ownerTeam),watch,1<<f.ownerAlliance);
   }
 }
 
 export function updateFarms(g,dt){
-  let changed=false,alive=0;
-  for(const s of g.teams)if(s.alive)alive|=1<<s.alliance;
-  let side,mixed,current;
+  let changed=false,current,side,raider,mixed;
   function enter(u){
-    if(mixed||u.hp<=0||u.onWall||u.type==='dragon'||!g.teams[u.team].alive||distance(u,current)>FARM_RADIUS*FARM_RADIUS)return;
-    const id=g.teams[u.team].alliance;
-    if(side!=null&&side!==id)mixed=true;
-    side=id;
+    if(mixed||u.hp<=0||u.onWall||u.type==='dragon'||!g.teams[u.team].alive||g.unitClass(u)==='siege')return;
+    let near=false;
+    for(const point of current.points)if(distance(point,u)<=FARM_RADIUS**2){near=true;break;}
+    if(!near)return;
+    const alliance=g.teams[u.team].alliance;
+    if(side!=null&&side!==alliance)mixed=true;
+    if(side==null||u.team<raider)raider=u.team;
+    side=alliance;
   }
-  for(const f of g.farms){
-    const old=f.ownerAlliance,was=f.contested;
-    if(old!=null&&!(alive&(1<<old)))f.ownerAlliance=null;
-    side=null;mixed=false;current=f;
-    g.hash.visit(f.x,f.y,f.radius,enter);
-    f.contested=mixed||side!=null&&f.ownerAlliance!=null&&side!==f.ownerAlliance;
-    if(!mixed){
-      if(side==null||side===f.ownerAlliance){
-        f.capture=Math.max(0,f.capture-dt/FARM_SECONDS*(side==null?1:2));
-        if(f.capture===0)f.claimant=null;
-      }else{
-        if(f.claimant!==side){f.claimant=side;f.capture=0;}
-        f.capture+=dt/FARM_SECONDS;
-        if(f.capture>=1-1e-7){
-          f.ownerAlliance=side;f.claimant=null;f.capture=0;f.contested=false;
-          const owner=g.teams.find(s=>s.alive&&s.alliance===side);
-          const village=f.village&&farmVillages(g)[f.village-1];
-          const complete=village&&villageOwner(g,village)===side;
-          g.event(owner.teamName+' secured '+(complete?village.name+' village':f.name)+' · +'+(FARM_YIELD+(complete?FARM_BONUS:0)).toFixed(2)+' Manpower/s.',owner.id,f);
-          if(old!=null){
-            const loser=g.teams.find(s=>s.alive&&s.alliance===old);
-            if(loser)g.event(f.name+' has fallen. Reclaim it to restore Manpower.',loser.id,f);
-          }
-        }
-      }
+  for(const p of farmMap(g).plots){
+    const {f,watch}=p;
+    if(f.recoveryUntil){
+      if(f.recoveryUntil>g.time)continue;
+      f.recoveryUntil=0;mirrorRaid(p);changed=true;
+      // Require a fresh raid, even when raiders stay on the site.
+      continue;
     }
-    if(old!==f.ownerAlliance||was!==f.contested)changed=true;
+    if(f.ownerTeam==null)continue;
+    if(f.upgrades.includes('watch')){
+      watch.team=f.ownerTeam;watch.cooldown-=dt;
+      if(watch.cooldown<=0)g.fireTower(watch,WATCH,g.teams[watch.team],false);
+    }
+    side=raider=null;mixed=false;current=p;
+    g.hash.visit(p.x,p.y,f.village?7.25:FARM_RADIUS,enter);
+    const was=f.contested,hostile=side!=null&&side!==f.ownerAlliance;
+    f.contested=mixed||hostile;
+    if(!was&&f.contested&&g.time>=(p.warnAt||0)){
+      g.event('Raid at '+p.name+'! Send defenders to break the attack.',f.ownerTeam,p);
+      p.warnAt=g.time+15;
+    }
+    if(!mixed&&hostile){
+      if(f.claimant!==side){f.claimant=side;f.capture=0;}
+      f.capture+=dt/(RAID_SECONDS+(f.upgrades.includes('palisade')?6:0));
+      if(f.capture>=1-1e-7){
+        const owner=g.teams[f.ownerTeam];
+        const gold=f.village?Math.min(RAID_GOLD,Math.max(0,Math.floor(owner.gold))):0;
+        owner.gold-=gold;g.teams[raider].gold+=gold;
+        f.recoveryUntil=g.time+RECOVERY_SECONDS;
+        f.contested=false;f.capture=0;f.claimant=null;
+        const msg=p.name+' burned. Production stops for '+RECOVERY_SECONDS+'s.';
+        g.event(msg+(gold?' Lost '+gold+' gold.':''),f.ownerTeam,p);
+        g.event(msg+(gold?' Took '+gold+' gold.':''),raider,p);
+        changed=true;
+      }
+    }else if(f.capture){
+      f.capture=0;f.claimant=null;
+    }
+    if(was!==f.contested)changed=true;
+    mirrorRaid(p);
   }
   if(changed)recountManpower(g);
-}
-
-// Score sites when assigning an expedition. More capable rivals finish a
-// district before starting another and can deny a rival its combined yield.
-function harvestTarget(g,s,plan,from,range,advanced,partySize){
-  let best=null,score=Infinity;
-  const villages=farmVillages(g);
-  for(const site of g.farms){
-    const d=distance(from,site);
-    if(d>range*range)continue;
-    const f=farmView(g,site,s.id);
-    if(f.ownerAlliance===s.alliance&&!f.contested)continue;
-    let cost=d+(f.id===plan.lastForage?300:0)+(f.unseen?50:0);
-    if(f.ownerAlliance===s.alliance)cost-=advanced?950:440;
-    if(f.village){
-      const v=villages[f.village-1];
-      let ours=0;
-      for(const p of v.farms)if(p.ownerAlliance===s.alliance&&!p.contested)ours++;
-      cost-=advanced?105+ours*ours*170:ours*75;
-      if(advanced&&f.ownerAlliance!=null&&villageOwner(g,v,s.id)!=null)cost-=320;
-    }
-    if(cost>=score)continue;
-    if(advanced&&!f.unseen){
-      let strength=0;
-      g.hash.visit(f.x,f.y,6,u=>{
-        if(u.hp>0&&g.hostile(s.id,u.team)&&distance(u,f)<=36&&g.isVisibleTo(s.id,u))
-          strength+=u.type==='dragon'||u.type==='giant'?6:1;
-      });
-      if(strength>=partySize)continue;
-      cost+=strength*55;
-    }
-    if(cost<score){score=cost;best=site;}
-  }
-  return best;
-}
-
-// Small independent foraging parties. Never redirect an assault, scouts or
-// a defensive reserve, even if the house has run out of recruits.
-export function sendForagers(g,s,plan,army,committed,garrison,emergency){
-  const mission=plan.foraging;
-  const hard=g.config.difficulty==='veteran'||g.config.difficulty==='warlord';
-  const expert=g.config.difficulty==='warlord';
-  if(mission){
-    const site=g.farms[mission.id],party=mission.ids.map(id=>g.byId.get(id)).filter(u=>u?.hp>0&&!committed.has(u.id)&&g.aiTaskOf(u)==='forage');
-    const taken=site&&site.ownerAlliance===s.alliance&&!site.contested;
-    if(taken&&!emergency&&party.length>=3&&g.time<mission.until&&mission.stops<(expert?4:hard?3:site.village?2:0)){
-      const next=harvestTarget(g,s,plan,site,hard?16:9,hard,party.length);
-      if(next){
-        mission.id=next.id;mission.stops++;mission.retry=g.time+5;mission.until=g.time+42;
-        plan.lastForage=next.id;
-        g.aiIssue(party,next,'attack','forage');
-        for(const u of party)committed.add(u.id);
-        return;
-      }
-    }
-    if(!site||emergency||party.length<2||g.time>=mission.until||taken){
-      if(party.length)g.aiIssue(party,s.home,'move','muster');
-      plan.foraging=null;plan.nextForage=g.time+(hard?4:10);
-    }else{
-      for(const u of party)committed.add(u.id);
-      if(g.time>mission.retry){
-        const drifted=party.filter(u=>!u.target&&distance(u,site)>6&&['idle','hold'].includes(u.order?.mode));
-        if(drifted.length)g.aiIssue(drifted,site,'attack','forage');
-        mission.retry=g.time+4;
-      }
-    }
-    return;
-  }
-  if(emergency||army.length<32||g.time<(plan.nextForage||0)||!g.farms?.length)return;
-  plan.nextForage=g.time+8;
-  const size=Math.min(expert?11:hard?9:7,Math.floor(army.length*(hard?.115:.09)));
-  const site=harvestTarget(g,s,plan,s.home,s.farmCount<1||hard?65:42,hard,size);
-  if(!site)return;
-  const party=army.filter(u=>!committed.has(u.id)&&!garrison.includes(u)&&!u.target&&!u.standardAction&&!u.onWall&&
-    u.hp>=u.maxHp*.65&&['infantry','archer','cavalry'].includes(g.unitClass(u))&&
-    [undefined,'muster','forage'].includes(g.aiTaskOf(u))&&distance(u,s.home)<225)
-    .sort((a,b)=>distance(a,site)-distance(b,site)).slice(0,size);
-  if(party.length<3)return;
-  g.aiIssue(party,site,'attack','forage');
-  for(const u of party)committed.add(u.id);
-  plan.foraging={id:site.id,stops:0,ids:party.map(u=>u.id),until:g.time+25+Math.sqrt(distance(site,s.home))*2,retry:g.time+5};
-  plan.lastForage=site.id;
 }

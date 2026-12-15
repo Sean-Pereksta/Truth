@@ -1,4 +1,6 @@
 import {Game,UNIT_DEFS,BUILD_DEFS,GAME_MODES,AI_DIFFICULTIES} from '../core.js';
+import {FARM_UPGRADES} from '../farms.js';
+import {MAX_RESERVE,RECRUIT_POLICIES} from '../recruitment.js';
 import {LAND_MAPS} from '../lands.js';
 import {MAX_RANKS} from '../company-geometry.js';
 import {placeFormation,FORMATION_PRESETS} from '../formation-placement.js';
@@ -10,7 +12,7 @@ const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const isObject=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const FORMATIONS=[...Object.keys(FORMATION_PRESETS),'spread'];
 const MODES=['move','attack','hold'];
-const allowedMethods=new Set(['bannerCommand','fortify','siegeCommand','command','idle','advance','setFacingLock','attackNearest','attackTarget','hold','retreat','patrol','expand','setTrebuchetDeployment','setRally','clearRally','recruit','build','upgrade','useHousePower','upgradeTownHall','upgradeTower','callTeamOrder','plantStandard','retrieveStandard','refitStandard','reforgeStandard','cancelStandard','placeFormation']);
+const allowedMethods=new Set(['bannerCommand','fortify','siegeCommand','command','idle','advance','setFacingLock','attackNearest','attackTarget','hold','retreat','patrol','expand','setTrebuchetDeployment','setRally','clearRally','recruit','setRecruitment','setReserve','upgradeFarm','build','upgrade','useHousePower','upgradeTownHall','upgradeTower','callTeamOrder','plantStandard','retrieveStandard','refitStandard','reforgeStandard','cancelStandard','placeFormation']);
 
 export function createPrivateHomePermutation(config,randomIndex=randomInt){
   const count=config.enemies+1,paired=!!GAME_MODES[config.mode]?.teams;
@@ -136,6 +138,25 @@ export function executePlayerCommand(game,team,type,args){
       case 'setRally':{const p=point(args[0],args[1]),posts=args[3]==null?null:ids(args[3],{buildings:true});response=game.setRally(p.x,p.y,team,posts);break;}
       case 'clearRally':response=game.clearRally(team,args[1]==null?null:ids(args[1],{buildings:true}));break;
       case 'recruit':if(typeof args[0]!=='string'||!own(UNIT_DEFS,args[0]))invalid('Unknown regiment.');response=game.recruit(args[0],team);break;
+      case 'setRecruitment':{
+        const [id]=ids([args[0]],{buildings:true}),post=game.byId.get(id),policy=args[1];
+        if(!game.productionUnit(post)||!RECRUIT_POLICIES.includes(policy)||
+           post.type!=='keep'&&policy!=='normal'&&policy!=='stop')invalid('Choose a recruitment rule for this post.');
+        response=game.setRecruitment(id,policy,team);break;
+      }
+      case 'setReserve':{
+        const amount=args[0];
+        if(!Number.isInteger(amount)||amount<0||amount>MAX_RESERVE)invalid('Choose a valid Manpower reserve.');
+        response=game.setReserve(amount,team);break;
+      }
+      case 'upgradeFarm':{
+        // Farm IDs index a separate public map list and can be zero. Only
+        // the current holder can spend, even if a guest still sees old flags.
+        const [id,kind]=args;
+        if(!Number.isSafeInteger(id)||game.farms[id]?.ownerTeam!==team)invalid('Choose one of your farms.');
+        if(typeof kind!=='string'||!own(FARM_UPGRADES,kind))invalid('Choose a farm improvement.');
+        response=game.upgradeFarm(id,kind,team);break;
+      }
       case 'build':{if(typeof args[0]!=='string'||!own(BUILD_DEFS,args[0]))invalid('Unknown building.');const p=point(args[1],args[2]);response=game.build(args[0],p.x,p.y,team);break;}
       case 'upgrade':if(!['weapons','armor','economy'].includes(args[0]))invalid('Unknown upgrade.');response=game.upgrade(args[0],team);break;
       case 'useHousePower':response=game.useHousePower(ids(args[0]??[],{empty:true}),team);break;

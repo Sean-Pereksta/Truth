@@ -1,6 +1,7 @@
-import {farmView,farmVillages,trainingFactor,MANPOWER_RESERVE,KEEP_YIELD,CITY_YIELD,FARM_YIELD,FARM_BONUS} from './farms.js';
+import {farmView,farmVillages,trainingFactor,MANPOWER_RESERVE,KEEP_YIELD,CITY_YIELD} from './farms.js';
+import {manpowerCost} from './recruitment.js';
 import {FLAG_PERKS} from './flag-economy.js';
-import {createFieldWheel,structureQuote} from './field-wheel.js';
+import {createFieldWheel,structureQuote,farmAt} from './field-wheel.js';
 import {installBannerCommands} from './banner-command.js';
 import {bindWorldSettings,battlefieldPixelRatio} from './living-world.js';
 
@@ -88,8 +89,55 @@ const fortPanel=createFortPanel({field,gameOf:()=>game,
  paintFort:(canvas,type,team)=>renderer.drawFortPortrait(canvas,type,team),
  ready:()=>started&&!menuOpen&&game.winner===null&&!battleHud.isOpen&&!ui.formMode&&!ui.buildMode&&!ui.standardMode&&!ui.rallyMode&&!ui.teamOrderMode&&!ui.advanceMode&&!ui.facingMode,
  reset:()=>{cancelBuild();battleHud.close();},toast,redraw:updateHud,view,project:worldToScreen,selected,buildingAt});
-const fieldWheel=createFieldWheel({shell:$('gameShell'),canvas,pickShape,structureOrder});
+const fieldWheel=createFieldWheel({shell:$('gameShell'),canvas,pickShape,structureOrder,economyOrder});
 $('directionCue').querySelector('button').onclick=()=>{cancelBuild();updateHud();};
+function openBuildingWheel(b,mode){
+ fortPanel.fold();
+ const p=worldToScreen(b.x,b.y,view);
+ fieldWheel.show({x:p.x,y:p.y-25*view.zoom},b.id,mode);
+}
+function openReserveWheel(){
+ if(!started||menuOpen||game.winner!==null)return;
+ cancelBuild();battleHud.close();
+ fieldWheel.show({x:view.w/2,y:view.h*.48},null,'reserve');
+ updateHud();
+}
+function openFarmWheel(f,p){
+ if(!f||game.winner!==null||f.ownerTeam!==(game.playerTeam??0))return;
+ clearBuildingSelection();fortPanel.fold();
+ fieldWheel.show(p,f.id,'farm');
+ tone(430);updateHud();
+}
+function economyOrder(id,mode,choice,value){
+ const team=game.playerTeam??0;
+ if(!started||menuOpen||game.winner!==null)return;
+ if((mode==='producer'||mode==='recruitment')&&(ui.selectedBuildings.size!==1||!ui.selectedBuildings.has(id)))return;
+ // A capture, raid or purchase can invalidate a quote before pointer-up.
+ const current=structureQuote(game,id,team,mode);
+ if(!current?.[choice]?.available)return updateHud();
+ let result;
+ if(choice==='district'){
+  const keepId=mode==='farm'?game.castles.find(c=>c.id===game.farms[id].castleId)?.buildingId:game.byId.get(id).recruitKeep;
+  const keep=game.byId.get(keepId);
+  if(!keep||keep.team!==team||keep.hp<=0)return;
+  troopFilter.reset();ui.selected.clear();allSelected=false;clearBuildingSelection();ui.selectedBuildings.add(keep.id);
+  focusPoint(keep.x,keep.y,Math.max(view.zoom,.95));
+  openBuildingWheel(keep,mode==='farm'?'castle':'recruitment');
+  return updateHud();
+ }
+ if(mode==='reserve')result=game.setReserve(choice==='custom'?value:Number(choice),team);
+ else if(mode==='farm')result=game.upgradeFarm(id,choice,team);
+ else{
+  if(choice==='back'){openBuildingWheel(game.byId.get(id),'castle');return updateHud();}
+  if(choice==='hire')return showTab('army');
+  if(choice==='reserve')return openReserveWheel();
+  if(choice==='rally')return beginRally();
+  result=game.setRecruitment(id,choice,team);
+ }
+ if(result.message)toast(result.message,!result.ok);
+ if(result.ok)tone(470);
+ updateHud();
+}
 function structureOrder(id,choice){
  const team=game.playerTeam??0;
  if(!started||menuOpen||game.winner!==null||ui.selectedBuildings.size!==1||!ui.selectedBuildings.has(id))return;
@@ -109,7 +157,7 @@ function structureOrder(id,choice){
  }else{
   if(choice==='works')return fortPanel.open('build');
   if(choice==='rally')return beginRally();
-  if(choice==='recruit')return showTab('army');
+  if(choice==='recruit'){openBuildingWheel(b,'recruitment');return updateHud();}
   if(choice==='hall')result=game.upgradeTownHall(team);
   else{
    const action={city:'developCity',defenses:'developDefenses',repair:'restoreCastle'}[choice];
@@ -261,9 +309,10 @@ function configureArmySelection(sigil){
 }
 function buildDescription(type){
  const d=BUILD_DEFS[type];
- if(!d.unit||d.unit==='dragon')return d.role;
+ if(!d.unit)return d.role;
+ if(d.unit==='dragon')return d.role+' · '+manpowerCost('dragon')+' Manpower';
  const team=game.playerTeam??0,unit=game.productionUnit({type,team}),base=game.trainingRate({type,team,x:-999,y:-999});
- return `${d.batch} ${UNIT_DEFS[unit].label} every ${Math.ceil(d.interval/base)}s · ${d.batch} Manpower per batch before local bonuses`;
+ return `${d.batch} ${UNIT_DEFS[unit].label} every ${Math.ceil(d.interval/base)}s · ${d.batch*manpowerCost(unit)} Manpower per batch before local bonuses`;
 }
 function buildActionLists(){
  const house=game.houseContent((game.playerTeam??0)),sigil=game.teams[game.playerTeam??0].sigil;
@@ -605,13 +654,22 @@ $('locateStandardButton').onclick=locateStandard;$('formAtStandardButton').oncli
 $('heroHudButton').onclick=findHero;
 $('fieldObjective').onclick=()=>battleHud.open('realm');
 $('manpowerButton').onclick=()=>{battleHud.open('realm');$('farmSection').scrollIntoView?.({block:'start'});};
+$('reserveWheelButton').onclick=openReserveWheel;
+$('supplyOverlayButton').onclick=()=>{
+ game.supplyOverlay=!game.supplyOverlay;
+ updateFarmLedger(game.teams[game.playerTeam??0]);
+ if(game.supplyOverlay)toast('Supply map · Green linked · Amber at risk · Orange reduced · Red raided');
+};
 $('farmFilter').addEventListener('change',()=>{updateFarmLedger(game.teams[game.playerTeam??0]);$('farmList').scrollTop=0;});
 $('farmList').addEventListener('click',e=>{
  const row=e.target.closest('[data-farm],[data-village]');
  if(!row)return;
  const village=row.dataset.village;
  const f=village?farmVillages(game)[Number(village)-1]:game.farms[Number(row.dataset.farm)];
- if(f){focusPoint(f.x,f.y,village?Math.min(1,view.w/560):Math.max(view.zoom,.95));battleHud.close();}
+ if(f){
+  focusPoint(f.x,f.y,village?Math.min(1,view.w/560):Math.max(view.zoom,.95));battleHud.close();
+  openFarmWheel(village?f.farms[0]:f,worldToScreen(f.x,f.y,view));
+ }
 });
 $('touchMapDetails').onclick=()=>battleHud.open('map');
 $('locateSelection').onclick=()=>{
@@ -916,7 +974,8 @@ canvas.addEventListener('pointerdown',e=>{
  if(pointers.size>2)return;
  if(pointers.size===2){if(ui.aimShape||fieldWheel.open)cancelBuild();const [a,b]=[...pointers.values()];pinch={dist:Math.hypot(a.x-b.x,a.y-b.y),zoom:view.zoom,anchor:screenToWorld((a.x+b.x)/2,(a.y+b.y)/2,view)};gesture=null;ui.drag=null;ui.facingPreview=null;return;}
  const dismissWheel=fieldWheel.open;
- const switchBuilding=dismissWheel&&fieldWheel.structureId!=null&&e.button===0&&(e.shiftKey||!!buildingAt(p));
+ const switchBuilding=dismissWheel&&fieldWheel.structureId!=null&&e.button===0&&
+  (e.shiftKey||!!buildingAt(p)||!ui.selected.size&&!!farmAt(game,p,view,worldToScreen));
  if(dismissWheel){fieldWheel.close();if(e.button===0&&!e.shiftKey)clearBuildingSelection();}
  const dismissOnly=(dismissWheel&&!switchBuilding)||battleHud.isOpen||!$('mobileOptionsMenu').hidden;battleHud.close();$('mobileOptionsMenu').hidden=true;$('mobileOptions').setAttribute('aria-expanded','false');
  if(ui.formMode&&e.button!==1){gesture={id:e.pointerId,button:e.button,x0:p.x,y0:p.y,x:p.x,y:p.y,form:true,moved:false};if(e.button!==2)formPointer(p,true);return;}
@@ -1029,12 +1088,14 @@ function finishPointer(e,cancel=false){
  // the ranks at low zoom. A deliberate hit still selects a single soldier.
  const closest=unitAt(p,false,false,commanding?clamp(11*view.zoom,7,16):22),building=buildingAt(p,false,commanding);
  if(building&&!(closest?.type==='dragon'&&closest.x+closest.y>=building.x+building.y)){troopFilter.reset();ui.selected.clear();allSelected=false;allBuildingsSelected=false;if(!z.shift)ui.selectedBuildings.clear();if(z.shift&&ui.selectedBuildings.has(building.id))ui.selectedBuildings.delete(building.id);else ui.selectedBuildings.add(building.id);
-  if((building.type==='keep'||building.type==='tower'||building.fort)&&!z.shift&&game.winner===null){
-   fortPanel.fold();
-   const anchor=worldToScreen(building.x,building.y,view);
-   fieldWheel.show({x:anchor.x,y:anchor.y-25*view.zoom},building.id,building.fort?'fort':building.type==='tower'?'tower':'castle');
-  }
+  const mode=building.fort?'fort':building.type==='tower'?'tower':building.type==='keep'?'castle':game.productionUnit(building)?'producer':null;
+  if(mode&&!z.shift&&game.winner===null)openBuildingWheel(building,mode);
   tone(430);updateHud();return;}
+ // Leave the farm ground clear for march, raid and defense orders.
+ if(!closest&&!z.shift&&!z.facing&&!ui.selected.size&&game.winner===null){
+  const farm=farmAt(game,p,view,worldToScreen);
+  if(farm)return openFarmWheel(farm,p);
+ }
  if(closest){troopFilter.reset();clearBuildingSelection();if(!z.shift)ui.selected.clear();if(z.shift&&ui.selected.has(closest.id))ui.selected.delete(closest.id);else ui.selected.add(closest.id);if(z.touch){const previous=ui.lastTouchTap,now=performance.now();if(previous&&previous.type===closest.type&&now-previous.time<450&&Math.hypot(p.x-previous.x,p.y-previous.y)<35){ui.selected=new Set(game.units.filter(u=>u.team===(game.playerTeam??0)&&u.hp>0&&u.type===closest.type).map(u=>u.id));ui.lastTouchTap=null;}else ui.lastTouchTap={type:closest.type,time:now,x:p.x,y:p.y};}allSelected=false;tone(430);updateHud();}
  else if(ui.selected.size){const enemy=z.touch&&(unitAt(p,true)||buildingAt(p,true));if(enemy)issueTarget(enemy);else if(z.touch&&!z.facing&&ui.selected.size>1)queueGroundTap(p,w);else issue(w.x,w.y,z.touch?'move':orderMode);}
  else{clearBuildingSelection();updateHud();const t=game.tileAt(w.x,w.y);if(t)toast(terrainDescription(t)+(knownOwner(t)>=0?' · '+game.teams[knownOwner(t)].name:''));}
@@ -1086,38 +1147,45 @@ function paintTownHall(){
 }
 const farmLedgers=new WeakMap();
 function updateFarmLedger(s){
- const rate=s.manpowerRate.toFixed(2),speed=Math.round(trainingFactor(s)*100);
- $('farmCount').textContent=s.farmCount+' / '+game.farms.length+' ACTIVE';
- const r=MANPOWER_RESERVE;
- setHudHTML($('farmLedger'),`<b>${Math.floor(s.manpower)} / ${s.manpowerCap} Manpower</b><strong>${s.manpower>=s.manpowerCap?'Full':'+'+rate+'/s'}</strong>
-  <span class="capacity-line">Capacity · ${s.cap} supply + ${r.base} base reserve<br>Castles +${s.keeps*r.castle} · Upgrades +${s.castleUpgrades*r.level} · Villages +${s.heldVillages*r.village}</span>
-  <span>Castles +${(s.keeps*KEEP_YIELD).toFixed(2)} · Cities +${(s.citySupply/15*CITY_YIELD).toFixed(2)}/s</span>
-  <span>Farms +${(s.farmCount*FARM_YIELD).toFixed(2)} · Villages +${(s.villageCount*FARM_BONUS).toFixed(2)}/s</span>
-  <span>Training speed ${speed}% before house and local bonuses</span>`);
+ const income=s.manpowerRate*60,demand=s.manpowerDemand||0,net=income-demand;
+ const speed=Math.round(trainingFactor(s)*100),reserve=s.manpowerReserve||0,free=Math.max(0,s.manpower-reserve);
+ const seconds=net<-.01?Math.ceil(60*free/-net):0;
+ const forecast=s.count>=s.cap?'Army at capacity':!demand?'No active queues':!free&&reserve?'Reserve protected':
+   seconds?'Reserve in ~'+Math.floor(seconds/60)+'m '+seconds%60+'s':net<0?'Waiting for recruits':'Sustainable';
+ const r=MANPOWER_RESERVE,keeps=s.keeps?KEEP_YIELD+(s.keeps-1)*3:0,cities=s.citySupply/15*CITY_YIELD;
+ const fmt=v=>Number(v.toFixed(2));
+ setHudText($('farmCount'),s.connectedFarms+' LINKED · '+s.farmCount+' ACTIVE');
+ setHudHTML($('farmLedger'),`<b>${Math.floor(s.manpower)} / ${s.manpowerCap} Manpower</b><strong>${s.manpower>=s.manpowerCap?'Full':'+'+fmt(income)+'/min'}</strong>
+  <span class="capacity-line">Demand ${fmt(demand)}/min · Net ${net>0?'+':''}${fmt(net)}/min · ${forecast}</span>
+  <span>Castles +${keeps} · Cities +${cities} · Farms +${fmt(Math.max(0,s.manpowerGross-keeps-cities))}/min</span>
+  <span>${Math.round(s.manpowerEfficiency*1000)/10}% efficiency · ${s.heldVillages} villages · ${s.farmCapacity} farm slots</span>`);
+ setHudText($('reserveWheelButton'),'Reserve · '+reserve);
+ setHudText($('farmBreakdown'),`Capacity includes ${s.cap} supply, ${r.base} base, ${s.keeps*r.castle} from castles, ${s.castleUpgrades*r.level} from upgrades and ${s.heldVillages*r.village} from villages. Training speed is ${speed}% before local bonuses.`);
+ $('supplyOverlayButton').setAttribute('aria-pressed',String(!!game.supplyOverlay));
+ $('supplyKey').hidden=!game.supplyOverlay;
  const home=s.home,dist=f=>(f.x-home.x)**2+(f.y-home.y)**2;
- let ledgerSort=farmLedgers.get(game);
- if(!ledgerSort){
-   ledgerSort=game.farms.map(f=>f.id).sort((a,b)=>dist(game.farms[a])-dist(game.farms[b]));
-   farmLedgers.set(game,ledgerSort);
-   $('farmFilter').value='near';
+ let ledger=farmLedgers.get(game);
+ if(!ledger||ledger.x!==home.x||ledger.y!==home.y||ledger.first!==game.farms[0]){
+   const sites=game.farms.filter(f=>!f.village).concat(farmVillages(game));
+   ledger={x:home.x,y:home.y,first:game.farms[0],sites:sites.sort((a,b)=>dist(a)-dist(b))};
+   farmLedgers.set(game,ledger);
  }
  const filter=$('farmFilter').value;
- if(filter==='villages'){
-   const sites=farmVillages(game).slice().sort((a,b)=>dist(a)-dist(b));
-   setHudHTML($('farmList'),sites.map(v=>{
-     const held=v.farms.filter(f=>f.ownerAlliance===s.alliance&&!f.contested).length;
-     const disputed=v.farms.some(f=>farmView(game,f,s.id).contested);
-     return `<button type="button" data-village="${v.id}" class="${disputed?'contested':held===3?'producing':''}"><span>${escapeHTML(v.name)}</span><small>${held}/3 · ${disputed?'Contested':held===3?'+'+FARM_BONUS+'/s · +'+r.village+' cap':Math.round(Math.sqrt(dist(v)))+' tiles'}</small></button>`;
-   }).join(''));
-   return;
- }
+ const castles=game.config?.fogOfWar?game.knownCastleSites(s.id):game.castles;
  const rows=[];
- for(const id of ledgerSort){
-   const f=farmView(game,game.farms[id],s.id),mine=f.ownerAlliance===s.alliance;
-   if(filter==='held'&&!mine||filter==='contested'&&!f.contested)continue;
-   const owner=game.teams.find(t=>t.alliance===f.ownerAlliance);
-   const label=f.unseen?'Scout to reveal':f.contested?'Contested':f.capture?'Capturing '+Math.floor(f.capture*100)+'%':mine?'Held · +0.18/s':owner?short(owner.teamName):'Neutral';
-   rows.push(`<button type="button" data-farm="${f.id}" class="${f.contested?'contested':mine?'producing':''}"><span>${escapeHTML(f.name)}</span><small>${Math.round(Math.sqrt(dist(f)))} tiles · ${escapeHTML(label)}</small></button>`);
+ for(const site of ledger.sites){
+   const v=site.farms;
+   if(filter==='villages'&&!v)continue;
+   let f=farmView(game,v?v[0]:site,s.id);
+   if(v&&f.unseen)for(const other of v){f=farmView(game,other,s.id);if(!f.unseen)break;}
+   const mine=f.ownerAlliance===s.alliance,burnt=f.recoveryUntil>game.time,alert=f.contested||burnt;
+   if(filter==='held'&&!mine||filter==='contested'&&!alert||filter==='cut'&&(!mine||!f.cut&&!f.excess&&f.cutAt==null))continue;
+   const castle=castles.find(c=>c.id===f.castleId);
+   const label=f.unseen?'Scout to reveal':burnt?'Recovering · '+Math.ceil(f.recoveryUntil-game.time)+'s':
+     f.contested?'Raid · '+Math.floor(f.capture*100)+'%':mine?
+       (f.cut?'Cut off':f.excess?'Over limit':f.cutAt!=null?'Link at risk':f.ownerTeam===s.id?'Linked':'Allied')+' · +'+fmt(f.yieldRate)+'/min':
+       f.ownerTeam==null?'Restore castle':short(game.teams[f.ownerTeam].name);
+   rows.push(`<button type="button" data-${v?'village':'farm'}="${site.id}" class="${alert?'contested':mine?(f.cut||f.excess?'isolated':'producing'):''}"><span>${escapeHTML(site.name)}</span><small>${escapeHTML(label)}</small><small>${escapeHTML(castle?.name||Math.round(Math.sqrt(dist(site)))+' tiles away')}</small></button>`);
    if(filter==='near'&&rows.length===6)break;
  }
  setHudHTML($('farmList'),rows.join('')||'<small>No matching farms</small>');
@@ -1196,6 +1264,12 @@ function updateProductionTimers(buildings){
   let note=unit.label;
   if(status.blocked==='unique'){
    state='Dragon afield';
+  }else if(status.blocked==='stopped'){
+   state='Stopped';
+   note+=building.trainingStopped?' · Facility paused':' · Castle paused';
+  }else if(status.blocked==='reserve'){
+   state='Reserved';
+   note+=' · Needs '+status.manpowerCost+' above reserve';
   }else if(status.blocked==='manpower'){
    state='Waiting';
    note+=' · Needs '+status.manpowerCost+' Manpower';
@@ -1220,9 +1294,11 @@ function updateHud(shortcutPane){
  if($('gold').title!==goldTitle)$('gold').title=goldTitle;
  setHudText($('income'),`+${(s.income+(s.flagIncome||0)).toFixed(1)}/s`);
  setHudHTML($('army'),`${num(s.count)} <i>/ ${s.cap}</i>`);
- const stock=Math.floor(s.manpower),rate=s.manpowerRate.toFixed(2);
+ const stock=Math.floor(s.manpower),rate=Number((60*s.manpowerRate).toFixed(1));
  setHudHTML($('manpower'),`${stock}<i>/${s.manpowerCap}</i>`);
- const reserveLabel=`${stock}/${s.manpowerCap} Manpower · ${stock>=s.manpowerCap?'Full':'+'+rate+'/s'} · ${s.farmCount} active farms. Locate farms.`;
+ const gain=stock>=s.manpowerCap?'Full':'+'+rate+'/min';
+ setHudText($('manpowerIncome'),gain);
+ const reserveLabel=`${stock}/${s.manpowerCap} Manpower · ${gain} · ${s.farmCount} active farms. Manage reserves and farms.`;
  if($('manpowerButton').title!==reserveLabel){
   $('manpowerButton').title=reserveLabel;
   $('manpowerButton').setAttribute('aria-label',reserveLabel);
@@ -1260,12 +1336,13 @@ function updateHud(shortcutPane){
  for(const [id,kind] of [['troopFilterInfantry','infantry'],['troopFilterArchers','archer'],['troopFilterCavalry','cavalry'],['troopFilterAll','all']]){const active=troopFilter.active===filterCategory(kind);$(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',String(active));}
  $('mobileStandard').hidden=!troops.some(u=>u.type==='hero');$('mobilePatrol').disabled=!troops.some(u=>game.unitClass(u)==='cavalry');if(!troops.length){$('mobileOptionsMenu').hidden=true;$('mobileOptions').setAttribute('aria-expanded','false');}
  if(fieldWheel.open){
-  const id=fieldWheel.structureId;
-  if(menuOpen||game.winner!==null||!s.alive||(id==null?!troops.length:buildings.length!==1||!ui.selectedBuildings.has(id)))fieldWheel.close();
-  else if(id!=null)fieldWheel.quote(structureQuote(game,id,s.id));
+  const id=fieldWheel.structureId,mode=fieldWheel.mode;
+  const detached=mode==='reserve'||mode==='farm';
+  if(menuOpen||game.winner!==null||!s.alive||!detached&&(mode==='formation'?!troops.length:buildings.length!==1||!ui.selectedBuildings.has(id)))fieldWheel.close();
+  else if(mode!=='formation')fieldWheel.quote(structureQuote(game,id,s.id,mode));
  }
  if(ui.aimShape&&(!troops.length||game.winner!==null||!s.alive))cancelBuild();
- $('quickFormButton').setAttribute('aria-pressed',String(!!ui.aimShape||fieldWheel.open&&fieldWheel.structureId==null));
+ $('quickFormButton').setAttribute('aria-pressed',String(!!ui.aimShape||fieldWheel.open&&fieldWheel.mode==='formation'));
  if(ui.formMode)refreshFormationPreview();
  const fieldState=formationStatus(troops,UNIT_DEFS);
  setHudText($('formationStatus'),fieldState);setHudText($('fieldFormation'),fieldState.split(' · ')[0]);
@@ -1282,7 +1359,7 @@ function updateHud(shortcutPane){
  setHudText($('selectionDetail'),buildings.length?'Rally points & upgrades in Commands':troops.length?Object.entries(counts).map(([t,n])=>`${n} ${t==='hero'?'commander':UNIT_DEFS[t].label.toLowerCase()}`).join(' · '):'Tap a soldier or open Orders');
  updateHeroHud(troops);
  switch(pane){
-  case 'army':updateMusterHud(s,stock,rate);break;
+  case 'army':updateMusterHud(s,stock,gain);break;
   case 'build':updateBuildHud(s);break;
   case 'orders':updateOrdersHud(s,troops,buildings,counts,fieldState,typeSummary);break;
   case 'council':updateCouncilHud(s);break;
@@ -1291,8 +1368,8 @@ function updateHud(shortcutPane){
  }
 }
 
-function updateMusterHud(s,stock,rate){
- setHudHTML($('recruitReserve'),`<b>${stock} / ${s.manpowerCap} Manpower</b><strong>${stock>=s.manpowerCap?'Full':'+'+rate+'/s'}</strong><small>One per recruit, including automatic training. Hold villages or upgrade castles to raise capacity.</small>`);
+function updateMusterHud(s,stock,gain){
+ setHudHTML($('recruitReserve'),`<b>${stock} / ${s.manpowerCap} Manpower</b><strong>${gain}</strong><small>${s.manpowerReserve?'Auto training protects '+s.manpowerReserve+'. You can spend it here.':'Tap a castle to prioritize or stop automatic training.'}</small>`);
  document.querySelectorAll('[data-recruit]').forEach(b=>{
   const type=b.dataset.recruit,d=game.recruitDetails(type,game.playerTeam??0);
   const supply=d.supplyRequired??d.batch,shortSupply=s.count+supply>s.cap,fielded=d.blocked==='unique';
@@ -1332,10 +1409,19 @@ function updateCouncilHud(s){
  updateHallHud(s);
  document.querySelectorAll('[data-upgrade]').forEach(b=>{const kind=b.dataset.upgrade,details=game.upgradeDetails(kind,(game.playerTeam??0)),l=details.level,max=details.max,cost=details.cost;setHudHTML($('cost-'+kind),l>=max?`MAX<small>${max} / ${max}</small>`:`${compactGold(cost)}<small>${l} / ${max}</small>`);$('upgradeEffect-'+kind).textContent=upgradeSummary(kind,details);b.title=upgradeTooltip(kind,details);b.disabled=l>=max||s.gold<cost||!s.alive;});
  const h=houseData((game.playerTeam??0)),fallback=powerData(h),status=typeof game.powerStatus==='function'?game.powerStatus((game.playerTeam??0)):{...fallback,remaining:0,ready:false};
- $('housePowerName').textContent=status.name||fallback.name;$('housePowerDescription').textContent=status.description||fallback.description;$('housePowerCost').textContent=status.cost?`${status.cost} gold`:'No gold cost';
- $('housePowerCooldown').textContent=status.remaining>0?`${Math.ceil(status.remaining)}s`:s.gold<(status.cost||0)?'Need gold':status.ready?'Ready · E':'Preparing';
- $('housePowerButton').disabled=!started||menuOpen||!s.alive||!status.ready||s.gold<(status.cost||0);$('housePowerButton').classList.toggle('power-ready',!!status.ready&&s.gold>=(status.cost||0));
- $('houseQuickPowerButton').disabled=$('housePowerButton').disabled;$('houseQuickPowerButton').title=`${status.name||fallback.name} · ${status.description||fallback.description}`;$('houseQuickPowerState').textContent=status.remaining>0?`${Math.ceil(status.remaining)}s`:s.gold<(status.cost||0)?`${status.cost}g`:status.ready?'Ready':'Preparing';$('houseQuickPowerButton').classList.toggle('power-ready',!!status.ready&&s.gold>=(status.cost||0));
+ const mp=status.manpowerCost||0,need=s.gold<(status.cost||0)?'Need gold':s.manpower<mp?'Need '+mp+' MP':'';
+ const available=!!status.ready&&!need;
+ $('housePowerName').textContent=status.name||fallback.name;
+ $('housePowerDescription').textContent=status.description||fallback.description;
+ $('housePowerCost').textContent=[status.cost?status.cost+' gold':'',mp?mp+' MP':''].filter(Boolean).join(' · ')||'No gold cost';
+ const state=status.remaining>0?Math.ceil(status.remaining)+'s':need||(available?'Ready':'Preparing');
+ $('housePowerCooldown').textContent=state+(available?' · E':'');
+ $('houseQuickPowerState').textContent=state;
+ $('houseQuickPowerButton').title=`${status.name||fallback.name} · ${status.description||fallback.description}`;
+ for(const id of ['housePowerButton','houseQuickPowerButton']){
+   $(id).disabled=!started||menuOpen||!s.alive||!available;
+   $(id).classList.toggle('power-ready',available);
+ }
  const specialist=game.houseContent((game.playerTeam??0));setHudHTML($('housePassives'),`<b>${escapeHTML(h.playstyle||h.trait)}</b><div class="specialist-impact"><b>${escapeHTML(UNIT_DEFS[specialist.unit].label)} · ${escapeHTML(specialist.impactName||'House specialist')}</b><p>${escapeHTML(specialist.impact||'')}</p></div><div class="house-trait-label">BONUSES</div><ul>${houseAdvantages(h).map(a=>`<li>${escapeHTML(a)}</li>`).join('')}</ul><div class="house-trait-label weakness-label">WEAKNESSES</div><ul class="house-weaknesses">${houseWeaknesses(h).map(a=>`<li>${escapeHTML(a)}</li>`).join('')}</ul>`);
 }
 
@@ -1462,7 +1548,7 @@ function frame(now){
   }
   if(!game.remote&&!game.paused&&game.winner!==null)game.updateAftermath?.(dt*speed);
   if(sound&&soundscape&&!document.hidden&&game.time!==lastBattle&&now-lastSfx>=100){soundscape.update(game,view,now);lastBattle=game.time;lastSfx=now;}
-  const events=game.events.filter(e=>e.id>lastEvent);if(events.length){lastEvent=events[events.length-1].id;const important=events.find(e=>e.team===(game.playerTeam??0)&&/lost|fallen|eliminated/.test(e.text))||events.find(e=>/eliminated/.test(e.text));const reward=events.find(e=>game.allied((game.playerTeam??0),e.team)&&/Royal Guard/.test(e.text));if(important){
+  const events=game.events.filter(e=>e.id>lastEvent);if(events.length){lastEvent=events[events.length-1].id;const important=events.find(e=>e.team===(game.playerTeam??0)&&/lost|fallen|eliminated|^Raid at |burned\..*Lost /i.test(e.text))||events.find(e=>/eliminated/.test(e.text));const reward=events.find(e=>game.allied((game.playerTeam??0),e.team)&&/Royal Guard|burned\. Production/.test(e.text));if(important){
    if(Number.isFinite(important.x)&&Number.isFinite(important.y)&&game.allied(game.playerTeam??0,important.team)){
     const alert=$('battleAlert');alert.textContent='⌖ '+important.text;alert.dataset.x=important.x;alert.dataset.y=important.y;alert.hidden=false;alert.dataset.until=now+9000;
    }else toast(important.text,true);

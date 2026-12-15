@@ -57,6 +57,17 @@ test('Battlefield commands skip hidden drawers, but direct shortcuts recheck the
   shift('!','Digit1');assert.deepEqual(actions.splice(0),['army','blocked']);
   team.gold=90;shift('!','Digit1');assert.deepEqual(actions.splice(0),['army','mustered']);
   shift('B','KeyB');assert.deepEqual(actions.splice(0),['build','mustered']);
+  // Exercise the real reserve header with the drawer open. Its income label
+  // must be passed from updateHud, which runs in a different function scope.
+  context.document.querySelectorAll=()=>[];
+  vm.runInContext(productionFunction('updateMusterHud'),context);
+  team.manpowerReserve=25;
+  context.showTab('army');
+  assert.equal($('manpowerIncome').textContent,'+13.2/min');
+  assert.match($('recruitReserve').innerHTML,/\+13\.2\/min.*protects 25/);
+  team.manpower=team.manpowerCap;
+  context.updateHud();
+  assert.match($('recruitReserve').innerHTML,/Full/);
 });
 
 test('Center-pointer frames avoid DOM hit tests and edge scrolling still respects overlays',()=>{

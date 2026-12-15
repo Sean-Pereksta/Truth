@@ -202,6 +202,7 @@ test('A giant attacking a building shoves nearby enemy defenders while the struc
 
 test('Giant Camps muster only one giant per very long production interval and respect supply',()=>{
   const g=fixture('bone'),camp=g.addBuilding(0,'giant_camp',20,20),definition=BUILD_DEFS.giant_camp;
+  g.teams[0].farmCount=g.teams[0].connectedFarms=0;
   assert.equal(definition.interval,130);assert.equal(definition.batch,1);
   const delay=definition.interval/g.trainingRate(camp);assert.ok(delay>130);
   g.updateBuildings(delay-.01);assert.equal(g.units.length,0);
@@ -213,6 +214,7 @@ test('Giant Camps muster only one giant per very long production interval and re
 
 test('Paid giants cannot bypass the slow camp muster and share its automatic training cycle',()=>{
   const g=fixture('bone'),camp=g.addBuilding(0,'giant_camp',20,20);
+  g.teams[0].farmCount=g.teams[0].connectedFarms=0;
   g.updateBuildings(100);assert.equal(g.units.length,0);
   assert.equal(g.recruit('giant').ok,true);assert.equal(g.units.length,1);assert.equal(camp.spawnTimer,0);
   const gold=g.teams[0].gold;assert.equal(g.recruit('giant').ok,false);assert.equal(g.teams[0].gold,gold);assert.equal(g.recruitDetails('giant').remaining,130);
@@ -235,10 +237,12 @@ test('Tully sharpshooters shoot beyond archer range but reload much more slowly'
 
 test('Dragonspires incubate for 120 seconds, wait for 50 supply, and share one living dragon',()=>{
   const g=fixture('dragon'),team=g.teams[0],other=g.teams[1];
+  team.manpower=40; // This fixture advances training without economic ticks.
   const a=g.addBuilding(0,'dragonspire',24,30),b=g.addBuilding(0,'dragonspire',40,31);
   const archer=g.addUnit(0,'archer',20,20);
   team.cap=50;const gold=team.gold;
   assert.equal(g.recruitDetails('dragon').cost,0);
+  assert.equal(g.recruitDetails('dragon').manpowerCost,20);
   assert.equal(g.recruitDetails('dragon').supplyRequired,50);
   assert.equal(g.recruitDetails('shield_bearer').unlocked,false);
   g.updateBuildings(119.9);
@@ -252,6 +256,7 @@ test('Dragonspires incubate for 120 seconds, wait for 50 supply, and share one l
   g.updateBuildings(.04);
   const dragon=g.byId.get(team.dragonId);
   assert.equal(dragon.type,'dragon');assert.equal(dragon.hp,5400*.85);
+  assert.equal(team.manpower,20);
   assert.equal(team.count,50);assert.equal(team.gold,gold);
   assert.equal(g.units.filter(u=>u.type==='dragon'&&u.hp>0).length,1);
   assert.deepEqual(g.productionStatus(b),{unit:'dragon',remaining:120,ready:false,blocked:'unique'});
@@ -263,6 +268,7 @@ test('Dragonspires incubate for 120 seconds, wait for 50 supply, and share one l
   g.updateBuildings(119.99);assert.equal(g.recruit('dragon').ok,false);
   g.updateBuildings(.01);
   assert.ok(g.byId.get(team.dragonId)?.hp>0);assert.notEqual(team.dragonId,dragon.id);
+  assert.equal(team.manpower,0);
   assert.equal(team.count,50);assert.equal(gold,team.gold);
 });
 
@@ -280,16 +286,19 @@ test('Production timers use effective training rates, stay ready at cap, and res
 
 test('A charged Dragonspire gets the first 50 supply freed alongside a waiting infantry company',()=>{
   const g=fixture('dragon'),team=g.teams[0],barracks=g.addBuilding(0,'barracks',30,30);
+  team.manpower=21;
   const spire=g.addBuilding(0,'dragonspire',33,34);
   team.cap=0;g.updateBuildings(120);assert.equal(g.productionStatus(spire).ready,true);
   assert.equal(g.productionStatus(barracks).ready,true);
   team.cap=50;g.updateBuildings(.05);
   assert.equal(g.units.length,1);assert.equal(g.units[0].type,'dragon');
   assert.equal(team.count,50);assert.equal(g.productionStatus(barracks).blocked,'supply');
+  assert.equal(team.manpower,1);
   team.cap=1;assert.equal(g.recruit('infantry').ok,false);
   g.damage(g.units[0],1e6,{team:1});assert.equal(team.count,0);
   g.updateBuildings(.05);assert.equal(team.count,1);
   assert.equal(g.units.filter(u=>u.hp>0)[0].type,'infantry');
+  assert.equal(team.manpower,0);
 });
 
 test('Losing a king clears dragon supply, Dragonspire production and the defeated house’s burn damage',()=>{

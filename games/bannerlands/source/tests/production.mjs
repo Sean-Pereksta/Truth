@@ -142,8 +142,12 @@ test('An exhausted manpower pool pauses new factories until a farm can feed the 
     assert.equal(p.production.status,'manpower');assert.equal(p.production.reserved,0);
     assert.equal(factories(g,s).length,before);
   }
-  for(const f of g.farms.slice(0,3))f.ownerAlliance=s.alliance;
-  g.recount();
+  // Secure a province, then join the holdings to our friendly territory.
+  // Sending raiders to an unowned field no longer acquires production.
+  assert.ok(g.captureCastle(g.castles.find(k=>k.ruined),s.id));
+  for(const tile of g.tiles)if(tile.owner<0&&g.isWalkable(tile.x+.5,tile.y+.5))tile.owner=s.id;
+  g.recount();assert.ok(s.connectedFarms>=3);
+  s.manpower+=s.manpowerRate*30;
   g.time+=8;tick(state);
   assert.equal(p.production.status,'built');assert.equal(factories(g,s).length,before+1);
 });
@@ -152,7 +156,7 @@ test('Expanded wealthy realms can build duplicate facilities beyond the old fift
   const state=setup('mass'),{g,s,p}=state;
   for(const tile of g.tiles)if(tile.terrain!=='water'&&tile.x>20&&tile.x<100&&tile.y>20&&tile.y<85)tile.owner=s.id;
   for(const u of g.units)if(g.hostile(s.id,u.team)){u.x=2;u.y=2;}
-  for(const farm of g.farms)farm.ownerAlliance=s.alliance;
+  for(const k of g.castles)if(k.ruined)g.captureCastle(k,s.id);
   s.upgrades.economy=500;g.recount();s.gold=30000;g.time=100;
   // This fixture advances the planning clock directly, skipping Game.update.
   // Include the recruits generated during each eight-second decision window.

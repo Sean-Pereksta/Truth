@@ -1600,14 +1600,17 @@ export class Renderer{
       const status=g.productionStatus(b);
       if(!status)continue;
       const seconds=Math.max(0,Math.ceil(status.remaining));
-      const label=status.ready?'READY':status.blocked==='unique'?'DRAGON AFIELD':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+      const ready=status.ready&&!status.blocked;
+      const label=status.blocked==='stopped'?'STOPPED':status.blocked==='reserve'?'RESERVED':
+        status.blocked==='manpower'?'NEED '+status.manpowerCost+' MP':status.blocked==='supply'?'SUPPLY FULL':
+        status.blocked==='unique'?'DRAGON AFIELD':ready?'READY':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
       const h=this.getStructureFrame(b.type,g.teams[b.team].sigil,b.level)?.drawHeight||70;
       c.save();c.translate(p.x,p.y+12-h);c.scale(1/v.zoom,1/v.zoom);
       c.font='bold 10px Segoe UI';c.textAlign='center';
       const w=c.measureText(label).width+12;
-      c.fillStyle=status.ready?'#163b2a':'#12282c';c.fillRect(-w/2,-19,w,15);
-      c.lineWidth=1;c.strokeStyle=status.ready?'#85cd95':'#a39472';c.strokeRect(-w/2,-19,w,15);
-      c.fillStyle=status.ready?'#bff1bd':'#f4e4ba';c.fillText(label,0,-8);c.restore();
+      c.fillStyle=ready?'#163b2a':'#12282c';c.fillRect(-w/2,-19,w,15);
+      c.lineWidth=1;c.strokeStyle=ready?'#85cd95':'#a39472';c.strokeRect(-w/2,-19,w,15);
+      c.fillStyle=ready?'#bff1bd':'#f4e4ba';c.fillText(label,0,-8);c.restore();
     }
   }
   drawTowerPortrait(canvas,team,level=1){
@@ -2217,7 +2220,7 @@ export class Renderer{
     const cityDistricts=this.cityDistricts??=new CityDistricts();
     cityDistricts.layout(c,g,scene,bounds,v.zoom,lowDetail,!!ui.buildMode);
     const items=[];
-    farmGround(c,g,v,bounds,items,lowDetail);
+    farmGround(c,g,v,bounds,items,lowDetail,scene.castles);
     this.heroStandardGround(c,g,ui,v.zoom);
     for(const objective of [...scene.objectives,...scene.castles.filter(site=>site.ruined)]){const p=iso(objective.x,objective.y),radius=(objective.radius||4)*HW*1.5;if(p.x+radius>bounds.left&&p.x-radius<bounds.right&&p.y+radius>bounds.top&&p.y-radius<bounds.bottom)this.objectiveGround(c,objective,g,v.zoom);}
     if(ui.showGrid||ui.buildMode||ui.facingPreview){
@@ -2342,7 +2345,7 @@ export class Renderer{
     this.minimapTransform={scale,ox,oy,width:w,height:h};
     if(!this.miniBase||this.miniBase.width!==Math.round(w*d)||this.miniBase.height!==Math.round(h*d)||this.miniRevision!==this.minimapRevision){this.miniBase=makeCanvas(Math.round(w*d),Math.round(h*d));const m=this.miniBase.getContext('2d');m.scale(d,d);m.fillStyle='#10272c';m.fillRect(0,0,w,h);m.imageSmoothingEnabled=false;m.transform(HW*scale,HH*scale,-HW*scale,HH*scale,ox,oy);m.drawImage(this.miniTerrainPixels,0,0);m.globalAlpha=.78;m.drawImage(this.ownerPixels,0,0);m.globalAlpha=1;m.drawImage(this.miniFeaturePixels,0,0);this.miniRevision=this.minimapRevision;}
     c.drawImage(this.miniBase,0,0,w,h);const fog=this.fogPixels(g);if(fog){c.save();c.imageSmoothingEnabled=false;c.transform(HW*scale,HH*scale,-HW*scale,HH*scale,ox,oy);c.drawImage(fog,0,0);c.restore();}
-    farmMap(c,g,scale,ox,oy);
+    farmMap(c,g,scale,ox,oy,scene.castles);
     for(const b of scene.buildings){if(b.hp<=0||b.type!=='keep'&&!(g.config?.fogOfWar&&b.type==='tower'))continue;const p=iso(b.x,b.y),x=p.x*scale+ox,y=p.y*scale+oy,size=2+(b.level||1)*.5;c.globalAlpha=b.remembered?.45:1;c.fillStyle=g.teams[b.team]?.teamColor||g.teams[b.team]?.color||'#f3e4b0';c.fillRect(x-size,y-size,size*2,size*2);c.strokeStyle='#eee3bc';c.lineWidth=.65;c.strokeRect(x-size,y-size,size*2,size*2);}c.globalAlpha=1;
     for(const site of scene.castles){if(!site.ruined)continue;const p=iso(site.x,site.y),x=p.x*scale+ox,y=p.y*scale+oy;c.globalAlpha=site.remembered?.45:1;c.fillStyle=site.contested?'#efab7c':'#d6c59b';c.strokeStyle='#172f31';c.lineWidth=1;polygon(c,[[x,y-4],[x+4,y],[x,y+4],[x-4,y]],c.fillStyle,c.strokeStyle);}c.globalAlpha=1;
     for(const u of scene.units){if(u.hp<=0)continue;const p=iso(u.x,u.y),x=p.x*scale+ox,y=p.y*scale+oy;c.fillStyle=g.teams[u.team]?.color||'#ddd';c.globalAlpha=.9;c.fillRect(x-1,y-1,2,2);if(u.isKing){c.globalAlpha=1;polygon(c,[[x,y-5],[x+4,y],[x,y+5],[x-4,y]],g.teams[u.team]?.color||'#ddd','#f3d782');}}c.globalAlpha=1;
