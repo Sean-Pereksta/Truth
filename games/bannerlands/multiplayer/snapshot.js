@@ -18,10 +18,10 @@ const ECONOMY=fields('manpowerReserve manpowerEfficiency manpowerGross manpowerD
 const FARM_MAP=fields('id name village cx cy villageName x y radius unseen');
 const VISIBLE_FARM=[...FARM_MAP,...fields('ownerTeam ownerAlliance claimant capture contested recoveryUntil recoveryBoosted upgrades level prosperous')];
 const DISTRICT_FARM=[...VISIBLE_FARM,...fields('cut cutAt excess yieldRate')];
-const UNIT=fields('heroCommandAt pennant onWall deployment workingUntil id team type x y radius hp maxHp vx vy motionVX motionVY facingX facingY backpedaling attackAnim phase cooldown charging chargeSpeed chargeRunup chargeTravel chargeCooldown chargeElapsed chargeBlockedUntil momentum knockT spawn hit shieldType shieldBraceUntil shieldGuard shieldGuardTime shieldLowerUntil spearState spearReadiness braceTime elite isKing royalReinforcement setupProgress trebuchetState trebuchetRemaining berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil heroProfile heroMode standardId standardBlocked crossbowState reloading aiming');
+const UNIT=fields('heroCommandAt saltwindSprintUntil pennant onWall deployment workingUntil id team type x y radius hp maxHp vx vy motionVX motionVY facingX facingY backpedaling attackAnim phase cooldown charging chargeSpeed chargeRunup chargeTravel chargeCooldown chargeElapsed chargeBlockedUntil momentum knockT spawn hit shieldType shieldBraceUntil shieldGuard shieldGuardTime shieldLowerUntil spearState spearReadiness braceTime elite isKing royalReinforcement setupProgress trebuchetState trebuchetRemaining berserkUntil poisonUntil crippledUntil shockUntil snaredUntil stunUntil resolveUntil venomUntil specialGuardUntil stormUntil rushUntil harvestUntil bearUntil pathsUntil disciplineUntil heroProfile heroMode standardId standardBlocked crossbowState reloading aiming');
 const BUILDING=fields('fort axis open repairing stage appearance breaches ladderUntil ladderTeam id team type x y radius hp maxHp level cityLevel defenseLevel districtLevel castleId restoredCastle remembered lastSeen hit progress spawnTimer cooldown musterCooldown');
 const STANDARD=fields('id type team owner heroId carrierId x y facingX facingY hp maxHp radius state dormant handlingHeroId bornAt destroyedAt plantedAt');
-const OWN_UNIT=fields('companyId stamina experience grade spirit integrity cargo');
+const OWN_UNIT=fields('companyId stamina experience grade spirit integrity cargo saltwindSprintReadyAt');
 const OWN_BUILDING=fields('upgrading upgradeLeft overrideUntil manned investment castellan threatened supply blockaded siegeStage expires recruitPolicy trainingStopped recruitKeep recruitPriority hallBonus');
 const ORDER=fields('postId defendId siegeKeep siegeAction siegeObjective bannerOrder tactic setupOnArrival x y mode formation facingX facingY groupX groupY retreat regroup placementId formationPreset lockFacing slotIndex slotSide slotBack slotBlocked advanceId advanceIndex marchSide marchBack advanceStatus');
 const VISUAL=fields('at elapsed cycle faceX faceY dx dy distance action blocked');
@@ -104,6 +104,8 @@ function publicUnit(game,value){
   if(out.dragonBurnUntil&&value.dragonPanicUntil>game.time)out.dragonPanicUntil=renderNumber(value.dragonPanicUntil);
   if(value.chargeDir)out.chargeDir=point(value.chargeDir);if(value.braceDir)out.braceDir=point(value.braceDir);
   if(value.attackVisual)out.attackVisual=pick(value.attackVisual,VISUAL,true);if(value.hitVisual)out.hitVisual=pick(value.hitVisual,VISUAL,true);
+  // Boats reveal visible work and travel, never the planned destination under fog.
+  if(value.canoe&&value.canoe.phase!=='approach')out.canoe=pick(value.canoe,['phase','progress'],true);
   if(value.reload)out.reload=pick(value.reload,RELOAD,true);
   if(value.supportVisual)out.supportVisual=pick(value.supportVisual,['at'],true);
   if(value.crannogPoison)out.crannogPoison=pick(value.crannogPoison,['until'],true);
@@ -161,7 +163,10 @@ export function snapshotWorld(game,team,{initial=false,sequence=0,projection=nul
     const out=publicUnit(game,value);
     // Aiming animations use a boolean; the simulation's crossbowAim embeds a
     // private target reference and must never be serialized wholesale.
-    if(own)Object.assign(out,pick(value,OWN_UNIT,true));
+    if(own){
+      Object.assign(out,pick(value,OWN_UNIT,true));
+      if(value.canoe?.phase==='approach')out.canoe={phase:'approach',progress:0};
+    }
     if(value.order)out.order=pick(value.order,own?ORDER:PUBLIC_ORDER,true);
     if(targetKnown)out.targetId=value.target.id;
     if(value.standardAction&&(own||value.standardAction.phase==='handling'))out.standardAction=pick(value.standardAction,own?STANDARD_ACTION:PUBLIC_STANDARD_ACTION,true);

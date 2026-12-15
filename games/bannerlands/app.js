@@ -700,7 +700,20 @@ $('connectionStatus').onclick=()=>online?.show();
 // A touch release can expose the selection dock beneath that same finger.
 // Consume only its immediate compatibility click, so it cannot clear selection.
 document.addEventListener('click',e=>{if(standardTapBlock&&performance.now()<standardTapBlock.until&&Math.hypot(e.clientX-standardTapBlock.x,e.clientY-standardTapBlock.y)<14){standardTapBlock=null;e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
-function issue(x,y,mode=orderMode,facing=null,ids=ui.selected){if(!ui.selected.size){toast('Select soldiers first. Drag a box or press Q.');return false;}const t=game.tileAt(x,y);if(!isPassableTile(t)){toast('Choose reachable ground, a bridge, a ford or a pass.',true);return false;}const sent=game.command(ids,x,y,mode,ui.formation,facing);if(sent?.ok===false){toast(sent.message,true);return false;}ui.orderMarker={x,y,time:game.time,pending:!!game.remote,seq:game.lastPendingCommand,mode};tone(mode==='attack'?240:340,mode==='attack'?'attack':mode==='retreat'?'retreat':'move');return true;}
+function issue(x,y,mode=orderMode,facing=null,ids=ui.selected){
+ if(!ui.selected.size){toast('Select soldiers first. Drag a box or press Q.');return false;}
+ const t=game.tileAt(x,y),passable=isPassableTile(t);
+ const crossing=!passable&&t?.terrain==='water'&&mode==='move'&&[...ids].some(id=>{
+  const u=game.byId.get(id);
+  return u?.type==='river_ranger'&&u.hp>0&&u.team===(game.playerTeam??0);
+ });
+ if(!passable&&!crossing){toast('Choose reachable ground, a bridge, a ford or a pass.',true);return false;}
+ const sent=game.command(ids,x,y,mode,ui.formation,facing);
+ if(sent?.ok===false){toast(sent.message,true);return false;}
+ if(crossing&&sent?.message&&!sent.pending)toast(sent.message);
+ ui.orderMarker={x,y,time:game.time,pending:!!game.remote,seq:game.lastPendingCommand,mode};
+ tone(mode==='attack'?240:340,mode==='attack'?'attack':mode==='retreat'?'retreat':'move');return true;
+}
 function issueTarget(target){
  const result=game.attackTarget([...ui.selected],target.id,ui.formation);if(!result.ok){toast(result.message,true);return false;}
  ui.orderMarker={x:target.x,y:target.y,time:game.time,pending:!!game.remote,seq:game.lastPendingCommand,mode:'attack'};tone(240,'attack');return true;
@@ -1157,7 +1170,7 @@ function updateFarmLedger(s){
  setHudText($('farmCount'),s.connectedFarms+' LINKED · '+s.farmCount+' ACTIVE');
  setHudHTML($('farmLedger'),`<b>${Math.floor(s.manpower)} / ${s.manpowerCap} Manpower</b><strong>${s.manpower>=s.manpowerCap?'Full':'+'+fmt(income)+'/min'}</strong>
   <span class="capacity-line">Demand ${fmt(demand)}/min · Net ${net>0?'+':''}${fmt(net)}/min · ${forecast}</span>
-  <span>Castles +${keeps} · Cities +${cities} · Farms +${fmt(Math.max(0,s.manpowerGross-keeps-cities))}/min</span>
+  <span>Castles +${keeps} · Cities +${cities} · Settlements +${fmt(Math.max(0,s.manpowerGross-keeps-cities))}/min</span>
   <span>${Math.round(s.manpowerEfficiency*1000)/10}% efficiency · ${s.heldVillages} village${s.heldVillages===1?'':'s'} · ${s.farmCapacity} farm slots</span>
   <span>Settlements · +${s.farmSupply} army supply · +${s.farmStorage} storage</span>`);
  setHudText($('reserveWheelButton'),'Reserve · '+reserve);
@@ -1351,7 +1364,28 @@ function updateHud(shortcutPane){
  $('quickHoldButton').setAttribute('aria-pressed',String(troops.length>0&&troops.every(u=>u.order?.mode==='hold')));
  $('quickAdvanceButton').setAttribute('aria-pressed',String(ui.advanceMode||troops.length>0&&troops.every(u=>u.order?.mode==='advance')));
  $('quickRetreatButton').setAttribute('aria-pressed',String(troops.length>0&&troops.every(u=>u.order?.retreat||u.order?.championWithdraw)));
- const typeSummary=Object.entries(counts).map(([type,n])=>(type==='hero'?'Hero':UNIT_DEFS[type].label)+'\u00a0'+n).join(' · ');
+ let activity='';
+ if(counts.river_ranger){
+  let approaching=0,building=0,afloat=0;
+  for(const u of troops)if(u.canoe){
+   if(u.canoe.phase==='approach')approaching++;
+   if(u.canoe.phase==='building')building++;
+   if(u.canoe.phase==='sailing')afloat++;
+  }
+  const states=[approaching&&approaching+' to bank',building&&building+' building',afloat&&afloat+' afloat'].filter(Boolean);
+  if(states.length)activity=states.join(' · ');
+  else if(troops.length===counts.river_ranger)activity='Right-click or tap river to cross';
+ }
+ if(counts.saltwind_axethrower===troops.length&&troops.length){
+  let active=0,ready=0,next=Infinity;
+  for(const u of troops){
+   if(u.saltwindSprintUntil>game.time)active++;
+   if(u.saltwindSprintReadyAt>game.time)next=Math.min(next,u.saltwindSprintReadyAt-game.time);
+   else ready++;
+  }
+  activity=active?active+' sprinting':ready?ready+' sprint ready':'Sprint in '+Math.ceil(next)+'s';
+ }
+ const typeSummary=(activity?activity+' · ':'')+Object.entries(counts).map(([type,n])=>(type==='hero'?'Hero':UNIT_DEFS[type].label)+'\u00a0'+n).join(' · ');
  setHudText($('fieldTypes'),typeSummary);
  if($('fieldTypes').title!==typeSummary)$('fieldTypes').title=typeSummary;
  bannerBar.sync(troops);
@@ -1458,7 +1492,7 @@ function updateOrdersHud(s,troops,buildings,counts,fieldState,typeSummary){
  const hasSelectedPower=troops.length>0&&troopPowerHouses.includes(s.sigil)&&(!powerClasses[s.sigil]||troops.some(u=>(powerClasses[s.sigil].includes(game.unitClass(u))||s.sigil==='sun'&&game.isRanged(u))));
  const selectedPower=$('selectedPowerButton');selectedPower.hidden=!hasSelectedPower;selectedPower.disabled=!started||menuOpen||!s.alive||!status.ready||s.gold<(status.cost||0);
  setHudHTML(selectedPower,`${escapeHTML(status.name||fallback.name)} <kbd>E</kbd>${status.remaining>0?` · ${Math.ceil(status.remaining)}s`:s.gold<(status.cost||0)?' · Need gold':status.ready?' · Ready':''}`);selectedPower.title=status.description||fallback.description;
- const passive=[];for(const type of Object.keys(counts)){const d=UNIT_DEFS[type];if(d.impactName)passive.push({label:type==='trebuchet'?d.impactName:`${d.impactName} · Automatic`,description:d.impact});}
+ const passive=[];for(const type of Object.keys(counts)){const d=UNIT_DEFS[type];if(d.impactName)passive.push({label:type==='river_ranger'?'Canoes · Right-click or tap open river water':type==='trebuchet'?d.impactName:`${d.impactName} · Automatic`,description:d.impact});}
  if(patrolling)passive.push({label:'Border patrol · Scouting',description:'Rides the edge of your owned territory, adjusts as the border changes and engages nearby enemies, then resumes scouting. A new order cancels patrol.'});
  if(troops.some(u=>game.unitClass(u)==='cavalry'&&!UNIT_DEFS[u.type].noCharge))passive.push({label:'Charge · Automatic',description:'Conquer or attack with a straight 3-tile run-up. Flank braced spearmen.'});
  if(troops.some(u=>UNIT_DEFS[u.type].spearBrace))passive.push({label:'Spear brace · Hold H',description:'Set a facing with right-drag, then hold still to stop frontal cavalry. Rear attacks bypass the brace.'});

@@ -103,7 +103,7 @@ function chargeTrial({enemy='infantry',distance=7,rear=true,rows=2}={}){
 }
 
 test('Champions are tougher and hit harder while their real first charge remains decisive',()=>{
-  assert.equal(UNIT_DEFS.lance_champion.hp,400);assert.equal(UNIT_DEFS.lance_champion.damage,18);
+  assert.equal(UNIT_DEFS.lance_champion.hp,440);assert.equal(UNIT_DEFS.lance_champion.damage,20);
   assert.ok(UNIT_DEFS.dread_pike.weaponReach>UNIT_DEFS.lance_champion.range);
   assert.ok(UNIT_DEFS.lance_champion.rate>UNIT_DEFS.cavalry.rate);
   const f=chargeTrial();assert.ok(f.charging,'The rider must actually build and enter a charge.');

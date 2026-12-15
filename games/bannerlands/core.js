@@ -1,3 +1,4 @@
+import {orderRiverCrossing,updateRiverCrossing,riverSpeed,isOpenWater,isSailing} from './river-crossing.js';
 import {flagSite,hasFlagPerk,updateFlag,chooseFlag} from './flag-economy.js';
 import {farmFootprint,placeFarms,updateFarms,recountManpower,trainingFactor,improveFarm,refreshManpowerRate} from './farms.js';
 import {sendForagers,manageDistricts,castleHarvest} from './farm-strategy.js';
@@ -48,16 +49,16 @@ const HOUSE_IDENTITIES={
  stag:{playstyle:'Cavalry shock assaults',advantages:['Cavalry loses 25% less momentum on collision.','Charges push enemies 20% farther.'],power:{name:'Storm Charge',description:'For 10 seconds, selected cavalry builds its charge faster and retains more momentum on impact. A real run-up is still required.',cooldown:45,cost:0}},
  rose:{playstyle:'Territory and rapid mustering',advantages:['Each completed Bannerland speeds automatic training by 2%, up to 20%.','Muster extra companies across your production network.'],power:{name:'Rapid Muster',description:'Spend 5 Manpower to immediately train one company at up to 4 active production buildings, within your supply limit.',cooldown:60,cost:0,manpowerCost:5}},
  sun:{playstyle:'Mobile archer skirmishing',advantages:['Attack-ordered archers back away from nearby melee troops while firing.','Venom arrows apply a non-stacking poison and a light slow.'],power:{name:'Viper Venom',description:'For 10 seconds, selected archers poison enemies hit by their arrows for 4 seconds.',cooldown:45,cost:0}},
- kraken:{playstyle:'Raiding and mobile conquest',advantages:['First capture of each enemy-held tile pays 6 gold; recaptures cannot farm the reward.','Use raiding speed to seize ground without stopping to claim each tile.'],power:{name:'Reaver\'s Rush',description:'Selected soldiers move 15% faster and keep marching while capturing for 10 seconds.',cooldown:45,cost:0}},
+ kraken:{playstyle:'Raiding and mobile conquest',advantages:['First capture of each enemy-held tile pays 6 gold; recaptures cannot farm the reward.','Use raiding speed to seize ground without stopping to claim each tile.','Saltwind Axethrowers sprint after throwing and add 15% village raid speed each.'],power:{name:'Reaver\'s Rush',description:'Selected soldiers move 15% faster and keep marching while capturing for 10 seconds.',cooldown:45,cost:0}},
  falcon:{playstyle:'Watchtower garrisons',advantages:['New watchtowers deploy 3 archers, subject to supply.','Watchtowers fire 0.7 cells farther.'],power:{name:'Falcon Guard',description:'For 10 seconds, your watchtowers gain another 1.2 cells of range and fire 40% faster. Requires a watchtower.',cooldown:50,cost:0}},
  flayed:{playstyle:'Sustained infantry assaults',advantages:['Swordsmen recover 8 health when they finish an enemy soldier.','Feed a successful close assault with temporary life-stealing strikes.'],power:{name:'Dread Harvest',description:'For 10 seconds, selected swordsmen recover 25% of the melee damage they inflict.',cooldown:50,cost:0}},
  bridge:{playstyle:'Two-front reinforcement',advantages:['Paid companies split between two recruitment posts nearest the rally.','Muster twin garrisons to reinforce separated fronts.'],power:{name:'Twin Garrisons',description:'Spend 200 gold and 8 Manpower to raise 4 swordsmen and 4 archers at each of two owned buildings. Requires two posts and 16 free supply.',cooldown:60,cost:200,manpowerCost:8}},
  bear:{playstyle:'Commander-led infantry',advantages:['The Bearmother’s carried standard gives nearby infantry 6% marching speed.','Her planted standard accelerates eligible infantry recovery by 20%.'],power:{name:'Bear Guard',description:'For 10 seconds, selected infantry takes 30% less damage and strongly resists knockback.',cooldown:50,cost:0}},
- fish:{playstyle:'Interlocking strongholds',advantages:['Idle soldiers near friendly towers and keeps recover health faster.','Repair and resupply a network of forts in one rally.'],power:{name:'River Renewal',description:'Repair all owned buildings by 18% and heal nearby friendly soldiers by 12%.',cooldown:60,cost:0}},
+ fish:{playstyle:'Interlocking strongholds',advantages:['Idle soldiers near friendly towers and keeps recover health faster.','River Rangers move 25% faster beside water. Right-click or tap open river water to build canoes and cross.','Repair and resupply a network of forts in one rally.'],power:{name:'River Renewal',description:'Repair all owned buildings by 18% and heal nearby friendly soldiers by 12%.',cooldown:60,cost:0}},
  frog:{playstyle:'Forest ambushes',advantages:['Archers in forests gain 1 extra cell of range and fire 15% faster.','Use woodland paths for fast, uninterrupted flanking marches.'],power:{name:'Hidden Paths',description:'For 12 seconds, selected troops ignore forest penalties, gain 30% forest movement speed, and march through forest capture points without stopping.',cooldown:45,cost:0}},
  beacon:{playstyle:'A siege production network',advantages:['Siege workshops train catapults 25% faster.','Call engineers to repair workshops and deploy an extra siege company.'],power:{name:'Engineering Corps',description:'Spend 120 gold and 5 Manpower to deploy 2 catapults at a siege workshop and repair your workshops by 20%. Requires 2 free supply.',cooldown:65,cost:120,manpowerCost:5}},
  huntsman:{playstyle:'Disciplined infantry advances',advantages:['Swordsmen in Line formation attack 15% faster.','Advance and strike without breaking the march.'],power:{name:'Disciplined Advance',description:'For 10 seconds, selected infantry attacks while advancing along its order and captures without stopping.',cooldown:45,cost:0}},
- bone:{playstyle:'Fast foot raids',advantages:['Spearmen in animal hides screen fast slingers and long-range archers.','Paid spear, sling and bow companies bring 2 extra warriors.'],power:{name:'Wild Muster',description:'Spend 150 gold and 10 Manpower to muster 20 Hide Spearmen at your main recruitment post. Requires 20 free supply.',cooldown:60,cost:150,manpowerCost:10}}
+ bone:{playstyle:'Fast foot raids',advantages:['Spearmen in animal hides screen fast slingers and long-range archers.','Paid spear, sling and bow companies bring 2 extra warriors.','Farms and villages produce 25% more Manpower.'],power:{name:'Wild Muster',description:'Spend 150 gold and 10 Manpower to muster 20 Hide Spearmen at your main recruitment post. Requires 20 free supply.',cooldown:60,cost:150,manpowerCost:10}}
 };
 const HOUSE_WEAKNESSES={wolf:['Cavalry needs 25% more time to prepare a charge.'],lion:['Automatic recruitment runs 10% slower.'],dragon:['Paid catapult companies cost 25% more.'],stag:['Paid cavalry companies cost 15% more.'],rose:['Automatic catapult training runs 25% slower.'],sun:['Paid infantry companies cost 15% more.','Cannot build siege works or recruit catapults; horse archers are poor against fortifications.'],kraken:['Passive recovery on owned ground is 50% slower.'],falcon:['Paid catapult companies cost 20% more.'],flayed:['Paid archer companies cost 20% more.'],bridge:['Paid cavalry companies cost 20% more.'],bear:['All paid reinforcement companies cost 10% more.'],fish:['Weapons upgrades cost 15% more.'],frog:['Automatic catapult training runs 20% slower.'],beacon:['Paid cavalry companies cost 20% more.'],huntsman:['Automatic archer training runs 15% slower.'],bone:['Armor upgrades cost 20% more.']};
 HOUSE_WEAKNESSES.bone.push('Lightly protected. No cavalry or siege engines. Send giants against strongholds.');
@@ -147,10 +148,10 @@ const SPECIALIST_IMPACTS={
  falcon:['Falcon Overwatch','While holding, gains 1 tile of range. Precise crossbow bolts deal 64 damage, or 121.6 against cavalry, with a 3.2-second compact-lever reload.'],
  flayed:['Hooked Pike Brace','After facing and settling for 0.5 seconds, living Dread Pikes stop frontal cavalry charges, retaliate and snare riders for 0.9 seconds. Pike strikes deal 2.5× damage to cavalry. Flank, rear and moving pikes cannot brace.'],
  bridge:['Spearwall','After facing and settling for 0.5 seconds, living Bridge Wardens stop frontal cavalry charges and retaliate. Spear strikes deal 2.15× damage to cavalry. While holding, protect nearby allies from 15% of direct hit damage; only the strongest guard aura applies. Flank their spears.'],
- bear:['Mauling Sweep','Every third melee swing cleaves up to 2 nearby enemies for 40% damage and knocks them aside.'],
- fish:['River Mending','Every 4 seconds, heals the most wounded ally within 3 tiles for 6% of maximum health. Each ally can receive this healing only once per 4 seconds.'],
+ bear:['Mauling Sweep','Deals 35% more damage to infantry. Every third swing also hits up to two nearby enemies for 40% damage and knocks them aside.'],
+ fish:['River Mending & Canoes','Heal a wounded ally within 3 cells for 6% every 4 seconds. Move 25% faster beside water. Right-click or tap open water to reach the near bank, build for 10 seconds and paddle across. Bridges and fords use normal movement.'],
  frog:['Crannog Toxins','Arrow hits poison troops for 3 seconds, dealing 5 weapon-scaled damage per second. Poison does not stack and weaker toxins cannot replace stronger ones.'],
- beacon:['Piercing Ballista','Bolts pierce up to 3 enemies in a narrow line, losing 30% damage per target. Buildings take triple damage.'],
+ beacon:['Piercing Ballista','Heavy bolts pierce up to three targets, losing 30% damage each time. They hit infantry 50% harder and knock survivors back. Buildings take triple damage.'],
  huntsman:['Hunter’s Finish','Arrow hits deal 40% more damage to enemy troops below 35% health.'],
  bone:['Sling Barrage','Fling a stone every 0.95 seconds within 3.1 tiles. Use speed to close on bows or circle the shield line.']
 };
@@ -639,7 +640,7 @@ export class Game {
   isRanged(value){return this.unitClass(value)==='archer'||!!this.unitDefinition(value)?.ranged;}
   nearCommander(point,team,radius){let nearby=false;this.hash.visit(point.x,point.y,radius,u=>{if(u.team===team&&this.unitClass(u)==='hero'&&u.hp>0&&ds(u,point)<radius*radius)nearby=true;});return nearby;}
   nearBuilding(point,team,radius,predicate){return this.buildings.some(b=>b.team===team&&b.hp>0&&predicate(b)&&ds(b,point)<radius*radius);}
-  movementMultiplier(u){return this.houseMovementMultiplier(u)*heroMovementMultiplier(this,u)*Companies.movement(u);}
+  movementMultiplier(u){return this.houseMovementMultiplier(u)*heroMovementMultiplier(this,u)*Companies.movement(u)*(u.type==='river_ranger'?riverSpeed(this,u):1);}
   houseMovementMultiplier(u){
     const s=this.teams[u.team],tile=this.tileAt(u.x,u.y),kind=this.unitClass(u),mode=u.order?.mode;
     switch(s.sigil){
@@ -804,6 +805,11 @@ export class Game {
     const arr=troops.filter(u=>!trebuchetOrderLocked(u));
     if(!arr.length)return troops.length?result(false,packTrebuchetsMessage):undefined;
     if(!Number.isFinite(x)||!Number.isFinite(y))return;
+    // Keep the original water target until Rangers have chosen both banks.
+    if(mode==='move'&&isOpenWater(this.tileAt(x,y))){
+      const crossing=orderRiverCrossing(this,arr.map(u=>u.id),x,y,arr[0].team);
+      if(crossing)return crossing;
+    }
     x=clamp(x,1.4,this.W-1.4);y=clamp(y,1.4,this.H-1.4);
     const nav=this.navigation.forTeam(arr[0].team);
     const destination=nav.nearestPassable({x,y});
@@ -1339,7 +1345,7 @@ export class Game {
   }
   sourceUnit(source){const u=this.byId.get(source.sourceId??source.id);return u&&UNIT_DEFS[u.type]&&u.team===source.team&&u.type===source.type?u:null;}
   specialCue(kind,point,team){if(this.effects.length<220)this.effects.push({type:'specialHit',kind,x:point.x,y:point.y,team,life:.55,maxLife:.55});this.stats.specialistProcs=(this.stats.specialistProcs||0)+1;}
-  specialistSpeed(u){let factor=1;if(u.crippledUntil>this.time)factor*=.75;if(u.snaredUntil>this.time)factor*=.15;if(u.shockUntil>this.time)factor*=.1;return factor;}
+  specialistSpeed(u){let factor=u.saltwindSprintUntil>this.time?1.5:1;if(u.crippledUntil>this.time)factor*=.75;if(u.snaredUntil>this.time)factor*=.15;if(u.shockUntil>this.time)factor*=.1;return factor;}
   specialistGuard(target,source){
     if(!UNIT_DEFS[target.type]||this.allied(target.team,source.team)||!source.impactKind||source.secondary)return 0;
     const melee=['infantry','cavalry','hero'].includes(this.unitClass(source)),r=1.8;let guard=0;
@@ -1353,6 +1359,7 @@ export class Game {
       if(this.unitClass(target)==='cavalry')amount*=source.cavalryBonus||UNIT_DEFS[source.type]?.cavalryBonus||1;
       if(target.type==='dragon')amount*=1.1;
     }
+    if(source.type==='bear_mauler'&&this.unitClass(target)==='infantry')amount*=1.35;
     if(source.type==='gilded_crossbow'&&troop&&this.teams[target.team].upgrades.armor>0)amount*=1.35;
     if(source.type==='ironborn_reaver'&&BUILD_DEFS[target.type])amount*=1.5;
     // All crossbow cavalry bonuses are applied once above, including Vale bolts.
@@ -1370,9 +1377,12 @@ export class Game {
       }
     }
     if(source.type==='bear_mauler'&&source.cleaveReady&&alive){
+      // Resolve the troop bonus per victim. A cleave into another infantry
+      // rank must not compound the primary target's infantry multiplier.
+      const sweep=amount*.4/(this.unitClass(target)==='infantry'?1.35:1);
       const foes=[];this.hash.visit(target.x,target.y,1.1,u=>{if(u!==target&&this.hostile(u.team,source.team)&&u.hp>0&&ds(u,target)<1.1**2)foes.push(u);});foes.sort((a,b)=>ds(a,target)-ds(b,target)||a.id-b.id);
       for(const foe of foes.slice(0,2)){
-        this.damage(foe,amount*.4,{...source,secondary:true,impactKind:'cleave'});if(foe.hp>0){let dx=foe.x-(attacker.x||source.originX),dy=foe.y-(attacker.y||source.originY),length=Math.hypot(dx,dy)||1;foe.knockVX=dx/length*1.5;foe.knockVY=dy/length*1.5;foe.knockT=.2;foe.knockDuration=.2;}
+        this.damage(foe,sweep*(this.unitClass(foe)==='infantry'?1.35:1),{...source,secondary:true,impactKind:'cleave'});if(foe.hp>0){let dx=foe.x-(attacker.x||source.originX),dy=foe.y-(attacker.y||source.originY),length=Math.hypot(dx,dy)||1;foe.knockVX=dx/length*1.5;foe.knockVY=dy/length*1.5;foe.knockT=.2;foe.knockDuration=.2;}
         this.specialCue('cleave',foe,source.team);
       }
     }
@@ -1391,7 +1401,14 @@ export class Game {
     for(const target of [...this.units,...this.buildings]){if(!this.hostile(target.team,p.team)||target.hp<=0)continue;const along=length2?((target.x-p.sx)*ex+(target.y-p.sy)*ey)/length2:0;if(along<0||along>1)continue;const radius=(UNIT_DEFS[target.type]?.radius||this.buildingRadius(target))+.16,px=p.sx+along*ex,py=p.sy+along*ey;if((target.x-px)**2+(target.y-py)**2<radius*radius)candidates.push({target,along});}
     candidates.sort((a,b)=>a.along-b.along||a.target.id-b.target.id);
     const source={team:p.team,type:p.sourceType,sourceId:p.sourceId,impactKind:'bolt',projectileType:'bolt',weaponScale:p.weaponScale,held:p.held,originX:p.sx,originY:p.sy,travelX:p.tx-p.sx,travelY:p.ty-p.sy};
-    candidates.filter(({target})=>this.combatTerrain.canShoot({x:p.sx,y:p.sy},target)).slice(0,3).forEach(({target},index)=>{const amount=p.siegeBaseDamage*(BUILD_DEFS[target.type]?3:1)*.7**index;this.damage(target,amount,source);this.specialCue('pierce',target,p.team);});
+    candidates.filter(({target})=>this.combatTerrain.canShoot({x:p.sx,y:p.sy},target)).slice(0,3).forEach(({target},index)=>{
+      const infantry=this.unitClass(target)==='infantry';
+      const amount=p.siegeBaseDamage*(BUILD_DEFS[target.type]?3:infantry?1.5:1)*.7**index;
+      this.damage(target,amount,source);
+      this.specialCue('pierce',target,p.team);
+      if(!UNIT_DEFS[target.type]||isSailing(target)||target.onWall||target.order?.postId||trebuchetAnchored(target)||target.type==='dragon')return;
+      this.heavyImpact({x:p.sx,y:p.sy,team:p.team},target,(infantry?1.55:1)*.8**index);
+    });
   }
   addFireZone(team,x,y,radius,life,dps){
     const near=this.fireZones.find(z=>z.team===team&&(z.x-x)**2+(z.y-y)**2<.16);if(near){near.life=Math.max(near.life,life);near.maxLife=Math.max(near.maxLife,life);near.radius=Math.max(near.radius,radius);near.dps=Math.max(near.dps,dps);return near;}
@@ -1597,7 +1614,8 @@ export class Game {
     // Lane and guard penalties only increase a score. Keep bucket iteration
     // order and a small margin so exact ties resolve identically.
     const priority=u.order?.priority,crossbow=kind==='archer'&&UNIT_DEFS[u.type].crossbow;
-    const roleFloor=kind==='cavalry' ? (aiCavalry ? .58*.6 : .58) :
+    const breaker=u.type==='beacon_engineer'||u.type==='bear_mauler';
+    const roleFloor=breaker?.55:kind==='cavalry' ? (aiCavalry ? .58*.6 : .58) :
       kind==='archer' ? (crossbow ? .54 : .73) : kind==='infantry' ? .75 : 1;
     const scoreFloor=(priority ? .42 : 1)*roleFloor;
     let limit=deployed?Math.min(range2,reach2):range2;
@@ -1617,6 +1635,7 @@ export class Game {
           else if(UNIT_DEFS[e.type].shieldType==='heavy'||e.forgedArmor||e.elite)score*=.72;
         }else if(enemyKind==='archer'||enemyKind==='infantry'&&!UNIT_DEFS[e.type].shieldType)score*=.73;
       }
+      if(breaker&&enemyKind==='infantry'&&distance<=reach2)score*=.55;
       if(kind==='infantry'&&enemyKind==='cavalry')score*=.75;
       // A formed attack-move prefers enemies in each soldier's own file.
       if(lane&&distance>reach2)score+=Math.min(4,((e.x-lane.x)*lane.attackSideX+(e.y-lane.y)*lane.attackSideY)**2)*.75;
@@ -1627,7 +1646,7 @@ export class Game {
     // Guards and patrols ignore forts; expanders defending an actual attack
     // may retaliate against nearby structures within the same pursuit leash.
     if(autonomous&&u.order?.mode!=='expand')return best;
-    const buildingRange2=(range+.6)**2,weight=kind==='siege'?.32:1.7;
+    const buildingRange2=(range+.6)**2,weight=kind==='siege'&&!breaker?.32:1.7;
     for(const b of this.buildings){
       const distance=ds(u,b),score=distance*weight;
       if(distance>buildingRange2||score>=bestScore||b.hp<=0||!this.hostile(b.team,u.team)||
@@ -1726,9 +1745,13 @@ export class Game {
       const type=d.projectile||(u.type==='beacon_engineer'?'bolt':this.unitClass(u)==='siege'?'rock':'arrow');
       const duration=projectileFlightDuration(type,u.type,Math.sqrt(ds(u,target)));
       const miss=(d.crossbow||type==='arrow'||type==='sling')&&this.rangedMiss(u,target,d);
+      if(u.type==='saltwind_axethrower'&&!(u.saltwindSprintReadyAt>this.time)){
+        u.saltwindSprintUntil=this.time+3;
+        u.saltwindSprintReadyAt=this.time+60;
+      }
       const offset=miss?(u.id%2?1:-1)*(.4+(target.radius||0)):0;
       this.projectiles.push({sx:u.x,sy:u.y,x:u.x,y:u.y,tx:target.x-offset*visualDY/visualDistance,ty:target.y+offset*visualDX/visualDistance,t:0,duration,type,team:u.team,target:miss?null:target.id,sourceId:u.id,sourceType:u.type,crossbow:!!d.crossbow,cavalryBonus:d.cavalryBonus||1,held:u.order?.mode==='hold',weaponScale:this.upgradeMultiplier('weapons',s.upgrades.weapons),damage:amount,siegeBaseDamage:d.damage*this.upgradeMultiplier('weapons',s.upgrades.weapons)*(u.elite?1.35:1)*heroWeapon,venom:this.isRanged(u)&&u.venomUntil>this.time,piercing:u.type==='beacon_engineer',splash:this.unitClass(u)==='siege'&&u.type!=='beacon_engineer'?(d.splashRadius||1.3):0});
-    }else{const source=this.unitSource(u);if(u.type==='bear_mauler'){u.maulSwings=(u.maulSwings||0)+1;source.cleaveReady=u.maulSwings%3===0;}this.damage(target,amount,source);if(d.hammer)this.hammerImpact(u,target);if(u.type==='giant'){
+    }else{const source=this.unitSource(u);if(u.type==='bear_mauler'){u.maulSwings=(u.maulSwings||0)+1;source.cleaveReady=u.maulSwings%3===0;}this.damage(target,amount,source);if(d.hammer)this.heavyImpact(u,target);if(u.type==='giant'){
       const center={x:target.x,y:target.y},radius=d.splashRadius;
       const shove=(foe,travel)=>{
         if(!UNIT_DEFS[foe.type]||foe.hp<=0||!this.hostile(u.team,foe.team))return;
@@ -1757,13 +1780,13 @@ export class Game {
     u.boltRecoil={x:dx/length*travel,y:dy/length*travel,remaining:.15};
     u.boltRecoilUntil=this.time+.4;
   }
-  hammerImpact(attacker,target){
+  heavyImpact(attacker,target,travel=1.15){
     const dx=target.x-attacker.x,dy=target.y-attacker.y,length=Math.hypot(dx,dy)||1;
     if(this.effects.length<230)this.effects.push({x:target.x,y:target.y,type:'hammerImpact',life:.48,maxLife:.48,team:attacker.team,dx:dx/length,dy:dy/length});
     if(!UNIT_DEFS[target.type]||target.hp<=0)return;
     const kind=this.unitClass(target),front=-(dx*(target.facingX||0)+dy*(target.facingY||0))/length>.5;
     const braced=this.isSpearBraced(target,{x:dx/length,y:dy/length}),mass=target.type==='giant'?.25:kind==='hero'?.4:kind==='siege'?.35:kind==='cavalry'?.6:1;
-    const resistance=(braced?.3:1)*(UNIT_DEFS[target.type].shieldType&&target.shieldGuard==='guard'&&front?(UNIT_DEFS[target.type].shieldType==='heavy'?.45:.8):1)*this.knockbackFactor(target,front),duration=.38,kick=1.15*mass*resistance*2/duration;
+    const resistance=(braced?.3:1)*(UNIT_DEFS[target.type].shieldType&&target.shieldGuard==='guard'&&front?(UNIT_DEFS[target.type].shieldType==='heavy'?.45:.8):1)*this.knockbackFactor(target,front),duration=.38,kick=travel*mass*resistance*2/duration;
     target.knockVX=dx/length*kick;target.knockVY=dy/length*kick;target.knockT=duration;target.knockDuration=duration;
     if(kind==='cavalry')this.stopCharge(target);
   }
@@ -2215,6 +2238,7 @@ export class Game {
         u.setupProgress=moving?0:Math.min(d.setupSeconds,(u.setupProgress||0)+dt*heroActionRate(this,u,'setup'));u.setupX=u.x;u.setupY=u.y;
       }
       if(u.poisonUntil>this.time&&this.hostile(u.poisonTeam,u.team)){this.damage(u,3*dt,{team:u.poisonTeam});if(u.hp<=0)continue;}if(u.resolveUntil>this.time)u.hp=Math.min(u.maxHp,u.hp+u.maxHp*.008*dt);
+      if(u.canoe&&updateRiverCrossing(this,u,dt))continue;
       const flight=u.dragonPanicUntil>this.time&&!u.onWall&&this.dragonBurns?.get(u.id)?.flight;
       if(!flight&&d.spearBrace&&!this.isHuman(u.team)){
         // Rival spear factions prepare a line against an approaching gallop;
@@ -2329,6 +2353,7 @@ export class Game {
         const anchored=this.unitClass(u)==='infantry'&&order.formation!=='spread'&&this.formationSettled(u)&&!stagger;
         let pushX=0,pushY=0;
         this.hash.visitBodies(u,d.radius,ALLY_CLEARANCE,false,(o,dx,dy,dd,body,allyClearance)=>{
+          if(isSailing(o))return;
           const friendlyRoom=!tightGround&&this.allied(u.team,o.team)&&!sameFormation(order,o.order)&&!tightFormationGround(this,o);
           // Preserve the spacing of a held line or soldiers following the
           // same march order, including when the first ranks have arrived.
@@ -2391,14 +2416,15 @@ export class Game {
         }
         u.charge=u.momentum;u.chargeSpeed=u.charging?actual:0;
       }
-      if(mode==='move'&&u.order===order&&Math.hypot(u.x-order.x,u.y-order.y)<(preciseSlot?.08:.22)){if(order.setupOnArrival){this.beginTrebuchetTransition(u,true);continue;}order.mode=locked||order.placementId!=null||order.postId?'hold':'idle';u.aggroAnchor=null;u.seek=0;u.target=null;}
+      if(mode==='move'&&!order.canoe&&u.order===order&&Math.hypot(u.x-order.x,u.y-order.y)<(preciseSlot?.08:.22)){if(order.setupOnArrival){this.beginTrebuchetTransition(u,true);continue;}order.mode=locked||order.placementId!=null||order.postId?'hold':'idle';u.aggroAnchor=null;u.seek=0;u.target=null;}
     }
     // Symmetric positional relaxation prevents front ranks from occupying the same ground.
     this.hash.rebuild(this.units);
     for(const u of this.units){
-      if(u.hp<=0)continue;
+      if(u.hp<=0||isSailing(u))continue;
       const tightGround=tightFormationGround(this,u),radius=UNIT_DEFS[u.type].radius;
       this.hash.visitBodies(u,radius,ALLY_BODY_CLEARANCE,true,(o,dx,dy,dd,body,allyBodyClearance)=>{
+      if(isSailing(o))return;
       const friendlyRoom=!tightGround&&this.allied(u.team,o.team)&&!sameFormation(u.order,o.order)&&!tightFormationGround(this,o);
       const min=friendlyRoom?(keepingAssignedSpacing(u,o)?body+.055:allyBodyClearance):body*.92;
       if(dd>=min*min)return;
@@ -2440,7 +2466,7 @@ export class Game {
     const marked=this.captureMarked??=new Uint16Array(len),touched=this.captureTouched;
     touched.length=0;marked.fill(0);
     for(const u of this.units){
-      if(u.hp<=0)continue;
+      if(u.hp<=0||isSailing(u))continue;
       const x=Math.floor(u.x),y=Math.floor(u.y),strength=this.unitClass(u)==='hero'?1.7:1;
       const captureExtra=heroCaptureMultiplier(this,u)-1,bit=1<<u.team,offset=u.team*len;
       for(let yy=y-1;yy<=y+1;yy++)for(let xx=x-1;xx<=x+1;xx++){

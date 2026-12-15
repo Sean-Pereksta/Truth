@@ -482,6 +482,24 @@ test('Touch double-tap selects the same exact troop type throughout the army',()
   assert.deepEqual(ids(f.ui.selected),ids([a.id,b.id]));assert.ok(!f.ui.selected.has(other.id));assert.equal(f.commands.length,0);
 });
 
+test('Right-click and touch both let River Rangers cross open water without diverting other troops',()=>{
+  for(const pointerType of ['mouse','touch']){
+    const f=fixture(),g=f.game;
+    for(const t of g.tiles)if(t.x>=29&&t.x<=31){t.terrain='water';t.feature=null;}
+    g.navigation.invalidate();
+    const ranger=g.addUnit(0,'river_ranger',25,30),foot=g.addUnit(0,'infantry',26,30);
+    const p=worldToScreen(30.5,30.5,f.context.view);
+    function order(){
+      const e=f.event({pointerType,button:pointerType==='mouse'?2:0,clientX:p.x,clientY:p.y});
+      f.canvas.dispatch('pointerdown',e);f.canvas.dispatch('pointerup',e);
+    }
+    f.ui.selected.add(foot.id);order();assert.equal(f.commands.length,0);
+    f.ui.selected.clear();f.ui.selected.add(ranger.id);order();
+    assert.equal(ranger.canoe.phase,'approach');assert.equal(ranger.canoe.from.x,28.5);
+    assert.equal(ranger.canoe.to.x,32.5);assert(!foot.canoe);
+  }
+});
+
 test('Touching a visible enemy targets it and touching ground gives a direct move',()=>{
   const f=fixture(),a=f.game.addUnit(0,'infantry',25,25),enemy=f.game.addUnit(1,'infantry',30,30);f.ui.selected.add(a.id);
   const p=worldToScreen(enemy.x,enemy.y,f.context.view),target=f.event({button:0,pointerType:'touch',clientX:p.x,clientY:p.y-9});

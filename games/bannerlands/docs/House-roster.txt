@@ -136,7 +136,7 @@ HOUSE FREY
 
 HOUSE MORMONT
   Specialist: Bear Maulers — Frontline infantry.
-  Battlefield effect — Mauling Sweep: Every third melee swing cleaves up to 2 nearby enemies for 40% damage and knocks them aside.
+  Battlefield effect — Mauling Sweep: Deals 35% more damage to infantry. Every third swing cleaves up to two nearby enemies for 40% damage and knocks them aside.
   Production: Bear Lodge (390 gold); automatically trains 2 every 40 seconds before bonuses.
   Castle: Bear Island — distinct house architecture and colors.
   Movement: Troops within 3 tiles of their commander move 14% faster.
@@ -144,7 +144,7 @@ HOUSE MORMONT
 
 HOUSE TULLY
   Specialist: River Rangers — Ranged fighters.
-  Battlefield effect — River Mending: Every 4 seconds, heals the most wounded ally within 3 tiles for 6% of maximum health. Each ally can receive this healing only once per 4 seconds.
+  Battlefield effect — River Mending & Canoes. Heals one wounded ally within 3 cells by 6% every 4 seconds and moves 25% faster next to water. Right-click or tap open river water to approach the bank, build a canoe in 10 seconds and paddle across. Bridges and fords work normally.
   Production: Riverside Lodge (370 gold); automatically trains 3 every 35 seconds before bonuses.
   Castle: Riverrun — distinct house architecture and colors.
   Movement: Troops within 4 tiles of a keep or watchtower move 12% faster.
@@ -160,7 +160,7 @@ HOUSE REED
 
 HOUSE HIGHTOWER
   Specialist: Beacon Engineers — Bombardment troops.
-  Battlefield effect — Piercing Ballista: Bolts pierce up to 3 enemies in a narrow line, losing 30% damage per target. Buildings take triple damage.
+  Battlefield effect — Piercing Ballista: Bolts pierce up to three targets, losing 30% damage per target. They deal 50% extra damage to infantry and push survivors back. Buildings take triple damage.
   Production: Engineers College (460 gold); automatically trains 1 every 50 seconds before bonuses.
   Castle: The Hightower — distinct house architecture and colors.
   Movement: Siege troops move 14% faster.

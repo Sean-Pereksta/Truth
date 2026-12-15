@@ -5,6 +5,7 @@ import {LAND_MAPS} from '../../lands.js';
 import {RECOVERY_SECONDS,updateFarms,trainingFactor,farmVillages,villageOwner,stockEfficiency,RAID_GOLD,FARM_UPGRADES} from '../../farms.js';
 import {settlementQuote,settlementTier,PROSPERITY_SECONDS,CASTLE_RECRUIT_COOLDOWN} from '../../settlement.js';
 import {settleAppearance} from '../../fortifications.js';
+import {structureQuote} from '../../field-wheel.js';
 import {snapshotWorld,applySnapshot,createRemoteGame} from '../../multiplayer/snapshot.js';
 import {createSnapshotDelta,applySnapshotDelta} from '../../multiplayer/transport-delta.js';
 
@@ -55,13 +56,49 @@ test('farm landmarks survive private seat permutations, with balanced opening ra
   assert.equal(a.farms.length,{standard:40,epic:72,continent:126}[scale]);
   for(const enemies of [1,3,7,15]){
    const g=enemies===1?a:make({scale,enemies});
-   const rates=g.teams.map(s=>s.manpowerGross);
+   // Compare the same opening estate across seats before the Free Folk perk.
+   const rates=g.teams.map(s=>s.sigil==='bone'?4+(s.manpowerGross-4)/1.25:s.manpowerGross);
    assert.ok(Math.max(...rates)-Math.min(...rates)<=.5,scale+' opening '+rates);
    assert.ok(Math.max(...rates)<12);
   }
  }
 });
 
+test('Free Folk settlements yield 25% more, with matching wheel quotes and unchanged castle income',()=>{
+ const {g,s,v,f}=realm({houses:[15,6]}),site=v.farms[0];
+ assert.equal(s.sigil,'bone');s.gold=10000;
+ close(f.yieldRate,.625);close(site.yieldRate,3.125);
+ link(g);
+ close(f.yieldRate,2.5);close(site.yieldRate,12.5);
+ const quote=field=>structureQuote(g,field.id,0,'farm');
+ assert.match(quote(f).fields.status,/\+1\.25\/min/);
+ assert.match(quote(site).fields.status,/\+5\/min/);
+ assert.match(quote(site).level.status,/\+1\.25 MP\/min/);
+ assert.match(quote(site).level.next,/Base 13\.75 Manpower/);
+ for(const field of [f,site]){
+   for(let i=1;i<5;i++)assert.ok(g.upgradeFarm(field.id,'level',0).ok);
+   assert.ok(g.upgradeFarm(field.id,'fields',0).ok);
+ }
+ close(f.yieldRate,8.75);close(site.yieldRate,30);
+ const total=()=>g.farms.filter(p=>p.ownerTeam===0&&!p.village).reduce((a,p)=>a+p.yieldRate,site.yieldRate);
+ close(s.manpowerGross,4+total());close(s.manpowerRate*60,s.manpowerGross);
+ g.time+=PROSPERITY_SECONDS;g.recount();
+ close(site.yieldRate,34.5);close(s.manpowerGross,4+total());
+ occupy(g,v,1);advance(g,1);close(site.yieldRate,0);close(s.manpowerGross,4+total());
+});
+test('Saltwind raid progress counts each present thrower once per village, not on single farms',()=>{
+ const {g,v,f}=realm({houses:[0,6]}),site=v.farms[0];
+ const type='saltwind_axethrower';
+ const a=occupy(g,v,1,type),b=occupy(g,v.farms[1],1,type);
+ occupy(g,f,1,type);
+ advance(g,3);close(site.capture,3*1.3/12);close(f.capture,3/12);
+ b.hp=0;advance(g,1);close(site.capture,(3*1.3+1.15)/12);
+ const guard=occupy(g,v.farms[2],0);
+ advance(g,1);assert.equal(site.capture,0);
+ guard.hp=0;site.upgrades=['palisade'];
+ advance(g,3);close(site.capture,3*1.15/18);
+ a.x+=10;g.hash.rebuild(g.units);advance(g,1);close(site.capture,0);
+});
 test('castle ownership transfers burned fields without clearing recovery or restoring upgrades',()=>{
  const {g,v,s}=realm(),site=g.castles.find(c=>c.id===v.farms[0].castleId);
  const newKeep=g.castles.find(c=>c.ruined);

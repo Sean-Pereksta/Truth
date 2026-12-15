@@ -3,6 +3,10 @@ import {settlementTier,settlementQuote,PROSPERITY_SECONDS,REBUILD_SECONDS,LEVY_C
 // All economic constants are per minute. Game.update consumes manpowerRate/s.
 export const FARM_RADIUS=2.75;
 export const RAID_SECONDS=12;
+export const SALTWIND_RAID_BONUS=.15;
+// Settlement production is shared by alliance. Apply this once at the
+// governing castle, never to the recipient's castle income or instant levies.
+export const settlementMultiplier=owner=>owner?.sigil==='bone'?1.25:1;
 export const RECOVERY_SECONDS=REBUILD_SECONDS;
 export const RAID_GOLD=50;
 export const SUPPLY_GRACE_SECONDS=20;
@@ -347,7 +351,7 @@ export function recountManpower(g){
       f.prosperous=f.prosperitySince!=null&&g.time-f.prosperitySince>=PROSPERITY_SECONDS;
       const active=!f.contested&&!burnt;
       const factor=active?(excess?.25:1)*(f.cut?.25:1):0;
-      const rate=(tier.rate+(f.upgrades.includes('fields')?(village?4:1):0))*factor*(f.prosperous?1.15:1);
+      const rate=(tier.rate+(f.upgrades.includes('fields')?(village?4:1):0))*settlementMultiplier(s)*factor*(f.prosperous?1.15:1);
       if(active){
         t.income+=rate;t.fields+=n;
         if(p.linked)t.connected+=n;
@@ -426,12 +430,14 @@ export function markFarmWatches(g,vision){
 }
 
 export function updateFarms(g,dt){
-  let changed=false,current,side,raider,mixed;
+  let changed=false,current,side,raider,mixed,throwers;
   function enter(u){
     if(mixed||u.hp<=0||u.onWall||u.type==='dragon'||!g.teams[u.team].alive||g.unitClass(u)==='siege')return;
     let near=false;
     for(const point of current.points)if(distance(point,u)<=FARM_RADIUS**2){near=true;break;}
     if(!near)return;
+    // The center and three fields overlap. Each occupant is visited once.
+    if(current.f.village&&u.type==='saltwind_axethrower')throwers++;
     const alliance=g.teams[u.team].alliance;
     if(side!=null&&side!==alliance)mixed=true;
     if(side==null||u.team<raider)raider=u.team;
@@ -450,7 +456,7 @@ export function updateFarms(g,dt){
       watch.team=f.ownerTeam;watch.cooldown-=dt;
       if(watch.cooldown<=0)g.fireTower(watch,WATCH,g.teams[watch.team],false);
     }
-    side=raider=null;mixed=false;current=p;
+    side=raider=null;mixed=false;current=p;throwers=0;
     g.hash.visit(p.x,p.y,f.village?7.25:FARM_RADIUS,enter);
     const was=f.contested,hostile=side!=null&&side!==f.ownerAlliance;
     f.contested=mixed||hostile;
@@ -460,7 +466,7 @@ export function updateFarms(g,dt){
     }
     if(!mixed&&hostile){
       if(f.claimant!==side){f.claimant=side;f.capture=0;}
-      f.capture+=dt/(settlementTier(f).raid+(f.upgrades.includes('palisade')?6:0));
+      f.capture+=dt*(1+throwers*SALTWIND_RAID_BONUS)/(settlementTier(f).raid+(f.upgrades.includes('palisade')?6:0));
       if(f.capture>=1-1e-7){
         const owner=g.teams[f.ownerTeam];
         const gold=f.village?Math.min(RAID_GOLD,Math.max(0,Math.floor(owner.gold))):0;

@@ -21,6 +21,7 @@ recovery. Tap a location in the list to find it. Fog still hides enemy activity.
 Each castle site governs fixed holdings. Restore a ruin to take its entire
 estate, including improvements and remaining repair time. Lands attached to
 ruins produce nothing. Allied houses share agricultural Manpower and storage.
+Free Folk holdings produce 25% more passive farm and village Manpower, including Farmland improvements. Castle income and instant levies are unchanged.
 Markets pay the ruler of the estate. Standard, Epic and Continent maps target
 40, 72 and 126 farms. Each capital starts with its own nearby field.
 
@@ -317,16 +318,32 @@ Lannister trains Shield Bearers at the Gilded Guard Hall. Mormont, Martell and
 Arryn can train Lance Champions at their mounted academies. River Rangers
 and Ironborn Reavers move 10% faster.
 
+**River Rangers** gain another 25% movement speed next to water. Select them and
+right-click or tap the middle of an open river. Each Ranger walks to the near
+bank, spends 10 seconds building a canoe, paddles to the other bank and lands.
+Other troops keep their orders. Bridges and shallow fords use normal movement.
+A new order cancels preparation on shore. Orders issued afloat wait until landing.
+
+**Saltwind Axethrowers** gain 50% movement speed for three seconds on the first
+throw after their personal 60-second cooldown. Each one present at an undefended
+enemy village adds 15% to raid speed. Four give +60%. Individual farms are unchanged.
+
+**Bear Maulers** hit infantry 35% harder, including on their third-swing cleave.
+**Beacon Engineers** prefer infantry in range. Their bolts strike infantry 50%
+harder and shove survivors back along the impact line. Shields, braced ranks and
+heavy units resist the shove. Their three-target penetration and triple building
+damage remain intact.
+
 Targaryen's Dragonspire hatches one dragon per army. Hatching takes 120 seconds
 and requires 50 free supply and 20 Manpower when the dragon emerges. A completed egg
 waits if the army is full. Incubation restarts after the living dragon dies.
-The dragon breathes fire across a group of enemies and leaves burning ground.
+The dragon has 3,900 base health. It breathes fire across a group of enemies and leaves burning ground.
 The Dragonfire Foundry still trains Dragonfire Acolytes independently.
 
 Select a production building to see the time until its next unit or company.
 The label shows when the next company needs supply, Manpower or a change of policy.
 
-Lance Champions now have 400 base health and 18 base damage. Their charge remains
+Lance Champions now have 440 base health and 20 base damage every 2.2 seconds. Their charge remains
 their strongest strike. Move orders improve disengagement with 30% extra speed,
 faster turns and less crowd drag. Crowds still slow champions, but they escape more easily than ordinary cavalry. Retreat (V) returns champions to their
 training facility’s rally, then their army rally or keep if needed. Rival

@@ -1,5 +1,5 @@
 import {FORTS,fortPlan} from './fortifications.js';
-import {MANPOWER_RESERVE,FARM_UPGRADES,farmVillages} from './farms.js';
+import {MANPOWER_RESERVE,FARM_UPGRADES,farmVillages,settlementMultiplier} from './farms.js';
 import {settlementTier,settlementQuote,MAX_SETTLEMENT_LEVEL,PROSPERITY_SECONDS,LEVY_COOLDOWN} from './settlement.js';
 import {MAX_RESERVE,RECRUIT_RADIUS,RECRUIT_POLICIES} from './recruitment.js';
 
@@ -137,6 +137,7 @@ function farmQuote(g,id,owner){
   const blocked=recovery>0?(f.recoveryBoosted?'2× rebuilding':'Rebuilding')+' · '+recovery+'s remaining':f.contested?'Under attack':'';
   const site=g.castles.find(c=>c.id===f.castleId);
   const level=f.level||1,tier=settlementTier(f),next=settlementTier(f,level+1);
+  const bonus=settlementMultiplier(owner);
   const upgrade=settlementQuote(g,f,owner.id,'level');
   const rate='+'+Number((f.yieldRate||0).toFixed(2))+' MP/min · +'+tier.supply+' supply';
   const state=f.cut?'Cut off':f.excess?'Over limit':f.cutAt!=null?'Link at risk':f.prosperous?'Prosperous':'';
@@ -149,9 +150,9 @@ function farmQuote(g,id,owner){
     detailHeading:place+' · '+tier.label+'\n'+(blocked||[tier.storage+' storage',raid+'s raid',prosperity].filter(Boolean).join(' · ')),
     level:recovery>0?null:{
       caption:next?'Upgrade · '+upgrade.cost+'g':tier.label,
-      status:next?'+'+(next.rate-tier.rate)+' MP/min · +'+(next.supply-tier.supply)+' supply':'MAX LEVEL',
+      status:next?'+'+(next.rate-tier.rate)*bonus+' MP/min · +'+(next.supply-tier.supply)+' supply':'MAX LEVEL',
       cost:upgrade.cost,available:upgrade.available,
-      next:next?'Level '+(level+1)+' '+next.label+' · Base '+next.rate+' Manpower per minute · '+next.supply+' supply · '+next.storage+' storage':'',
+      next:next?'Level '+(level+1)+' '+next.label+' · Base '+next.rate*bonus+' Manpower per minute · '+next.supply+' supply · '+next.storage+' storage':'',
       description:upgrade.message||'A raid resets this settlement to level 1 and removes its improvements.'
     },
     rebuild:null,levies:null,
@@ -178,8 +179,10 @@ function farmQuote(g,id,owner){
   }
   for(const [key,d] of Object.entries(FARM_UPGRADES)){
     const selected=built.includes(key),full=built.length>=2;
-    const effect=(!f.village&&d.singleShort)||d.short;
-    info[key]={label:d.label,cost:d.cost,description:d.description,selected,
+    const fields=key==='fields'&&bonus!==1;
+    const effect=fields?'+'+(f.village?4:1)*bonus+'/min':(!f.village&&d.singleShort)||d.short;
+    const description=fields?'Free Folk Farmland adds '+4*bonus+' Manpower per minute to a village or '+bonus+' to a single farm before supply penalties.':d.description;
+    info[key]={label:d.label,cost:d.cost,description,selected,
       status:selected?'Built':full?'Full':d.cost+'g · '+effect,
       available:!selected&&!full&&!blocked&&owner.gold>=d.cost};
   }

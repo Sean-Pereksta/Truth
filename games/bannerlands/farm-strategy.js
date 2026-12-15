@@ -1,4 +1,4 @@
-import {farmView,farmVillages,FARM_UPGRADES,RECOVERY_SECONDS} from './farms.js';
+import {farmView,farmVillages,FARM_UPGRADES,RECOVERY_SECONDS,settlementMultiplier} from './farms.js';
 import {settlementQuote,settlementTier} from './settlement.js';
 
 const dist=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
@@ -45,7 +45,7 @@ function survey(g,s){
       report.palisade=f.upgrades?.includes('palisade');report.improvements=f.upgrades?.length||0;
       const tier=settlementTier(report);
       // Use productive potential, since actual output is zero during a raid.
-      const harvest=(tier.rate+(report.fields?(v?4:1):0))*(report.prosperous?1.15:1);
+      const harvest=(tier.rate+(report.fields?(v?4:1):0))*settlementMultiplier(g.teams[report.ownerTeam])*(report.prosperous?1.15:1);
       report.value=harvest+tier.supply*.45+report.improvements*2;
       intel.sites.set(site.id,report);
       f=report;
@@ -142,13 +142,13 @@ export function manageDistricts(g,s,plan,owned,army,threatened,budget){
     const tier=settlementTier(f),next=settlementTier(f,f.level+1);
     if(next&&next.cost<=spare+savings){
       const levyBonus=next.levy&&!tier.levy?4:0;
-      const value=6+(f.village?4:0)+(next.rate-tier.rate)*(scarce?1.5:1)+
+      const value=6+(f.village?4:0)+(next.rate-tier.rate)*settlementMultiplier(s)*(scarce?1.5:1)+
         (next.supply-tier.supply)*(tight?2:.25)+levyBonus+(f.prosperous?2:0);
       if(value>score){best={id:f.id,kind:'level',cost:next.cost};score=value;}
     }
     if(upgrades.length>=2)continue;
     const protect=raided||exposed&&f.level>=3;
-    const values={fields:f.village?(scarce?10:6):4,market:spare<400?7:4,
+    const values={fields:(f.village?(scarce?10:6):4)*settlementMultiplier(s),market:spare<400?7:4,
       watch:protect?14:exposed||defense?8:3,palisade:protect?12:exposed&&defense?7:2,hall:!scarce&&s.manpower>35?9:1};
     for(const kind of Object.keys(values)){
       if(upgrades.includes(kind)||spare<FARM_UPGRADES[kind].cost||kind==='hall'&&k?.hallBonus)continue;

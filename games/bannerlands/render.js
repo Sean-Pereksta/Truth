@@ -29,6 +29,7 @@ import {BridgeArtwork,bridgeSurface} from './bridge-art.js';
 import {TREBUCHET_TIMES} from './regiments.js';
 import {HALF_TILE_WIDTH as HW,HALF_TILE_HEIGHT as HH,projectileKind,projectileDrawPose} from './projectile-flight.js';
 import {unitPresentationMix,unitPresentationPhase} from './local-presentation.js';
+import {drawRangerBoat,drawRangerPaddle,drawCanoeProgress,drawSaltwindSprint} from './river-visuals.js';
 
 const TAU=Math.PI*2;
 // Probe the local cell first. Large columns usually share a nearby marker.
@@ -1766,7 +1767,8 @@ export class Renderer{
     const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
     const pose=zoom>=.5?combatPose(u,g,definition,speed2>.07**2):null;
     const motion=u.hp>0?this.motion?.sample(u,g,ui.localPoseMix,dragon?attackFacing(u,g,direction):direction,speed2,phase,mounted,pose?.windup):null;
-    const moving=motion?.moving??(speed2>.07**2);
+    const sailing=u.canoe?.phase==='sailing',buildingCanoe=u.canoe?.phase==='building';
+    const moving=!sailing&&(motion?.moving??(speed2>.07**2));
     if(this.bridgeArtwork?.spanReady)p.y-=this.bridgeArtwork.deckLift(g,worldX,worldY);
     if(dragon){
       this.flushBurns(c);
@@ -1775,7 +1777,7 @@ export class Renderer{
         const lift=dragonLift(u,g);
         this.groundShadow(c,p.x+lift*.18,p.y+1,38-lift*.27,16-lift*.13);
       }
-    }else if(shadows){
+    }else if(shadows&&!sailing){
       this.groundShadow(c,p.x,p.y+1,mounted?13:unitClass==='siege'?17:8,mounted?5:unitClass==='siege'?7:3.5);
     }
     if(g.mode?.teams&&zoom>.32){const color=team.teamColor||team.color;c.save();c.globalAlpha=.55;ellipse(c,p.x,p.y+2,unitClass==='cavalry'?8:5,unitClass==='cavalry'?3.3:2.2,color);c.globalAlpha=.95;polygon(c,[[p.x-2,p.y+2],[p.x,p.y+4],[p.x+2,p.y+2],[p.x,p.y]],team.color);c.restore();}
@@ -1798,6 +1800,7 @@ export class Renderer{
       }
     }
     const marked=selected&&(dragon||!markers||markers.has(u.id));
+    if(u.saltwindSprintUntil>g.time&&moving&&zoom>.45)drawSaltwindSprint(c,p,vx,vy,g.time,u.id);
     if(marked){
       const rx=dragon?35:unitClass==='cavalry'?11:8,ry=dragon?15:unitClass==='cavalry'?5:3.8;
       ellipse(c,p.x,p.y+1,rx,ry,'rgba(224,215,144,.19)');c.beginPath();c.ellipse(p.x,p.y+1,rx,ry,0,0,TAU);c.strokeStyle='#f6d986';c.lineWidth=dragon?1.6:1;c.stroke();
@@ -1805,6 +1808,11 @@ export class Renderer{
     if(u.type==='hero'){c.beginPath();c.ellipse(p.x,p.y+1,11,5,0,0,TAU);c.strokeStyle='#e5cb74';c.lineWidth=1.5;c.stroke();}
     const braced=zoom>.6&&u.braceDir&&(u.braceTime||0)>=.45&&!(u.knockT>0);
     const train=definition?.train;
+    if(sailing||buildingCanoe)drawRangerBoat(c,u,p,g.time,team.color,!this.lowDetail&&zoom>.45,marked);
+    if(sailing){
+      // Keep the normal ranger artwork seated inside the moving hull.
+      c.save();c.beginPath();c.rect(p.x-48,p.y-80,96,80);c.clip();c.translate(0,9);
+    }
     const fieldArt=(!train||levyKit(u))&&this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.crossbow?pose.dx:pose?.hitX,dragon?0:pose?.crossbow?pose.dy:pose?.hitY,motion);
     if(train&&!fieldArt)drawTrain(c,u,team,p,g.time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette);
     const drawn=train||fieldArt;
@@ -1842,6 +1850,8 @@ export class Renderer{
       const sprite=this.soldierSprite(u.type,team.color,team.dark,facing,frame,attack||deployed,hasHouseArt?team.sigil:null);
       if(sprite)c.drawImage(sprite,p.x-32,p.y-64,64,72);
     }
+    if(sailing){c.restore();if(!this.lowDetail&&zoom>.45)drawRangerPaddle(c,u,p,g.time);}
+    if(buildingCanoe&&zoom>.55&&(marked||!selected))drawCanoeProgress(c,u,p,headroom,selected&&ui.selected.size===1&&zoom>.8);
     if(u.dragonBurnUntil||g.dragonBurns?.size)this.drawBurningVictim(c,g,u,p.x,p.y-(dragon?33:unitClass==='cavalry'?18:10),false);
     if(u.type==='trebuchet'&&zoom>.5){
       const state=u.trebuchetState,takingDown=state==='takingDown',packed=state==='packed';
@@ -1860,7 +1870,7 @@ export class Renderer{
         c.font='bold 8px Segoe UI';c.textAlign='center';c.fillStyle='#f2deac';c.fillText(label,p.x,p.y-101);
       }
     }
-    if(marked&&zoom>.55&&Math.hypot(direction.x,direction.y)>.01){
+    if(marked&&!sailing&&!buildingCanoe&&zoom>.55&&Math.hypot(direction.x,direction.y)>.01){
       const screenFacing=iso(direction.x,direction.y),faceLength=Math.hypot(screenFacing.x,screenFacing.y)||1;
       const dx=screenFacing.x/faceLength,dy=screenFacing.y/faceLength,color=u.backpedaling?'#a8ddd1':'#e7cc89';
       c.save();c.globalAlpha=.85;line(c,p.x+dx*9,p.y+1+dy*9,p.x+dx*17,p.y+1+dy*17,color,1.2);
