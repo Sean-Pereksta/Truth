@@ -51,14 +51,16 @@ public static class ArmoryChecks {
         game.Settings.Bots = 1;
         game.Start(true);
         var actor = game.Player;
-        foreach (var group in new[] { WildGear.Melee, WildGear.Ranged, WildGear.Shields })
-            foreach (string id in group) {
-                Require(game.Props.Any(p => p.Kind == "pack" && p.Bag.ContainsKey(id)), "Missing field gear " + id);
-                actor.Add(id, 1);
-                if (WildGear.IsShield(id)) continue;
-                Survival.EquipActor(actor, id);
-                Require(actor.Weapon == id && Game.Ranged(actor) == WildGear.Ranged.Contains(id), "Incorrect gear family " + id);
-            }
+        var melee = new[] { "emberbrand", "warden", "maul", "frostguard", "staff", "stonebreaker", "fangs", "thornhook" };
+        var ranged = new[] { "whisperstring", "stormcaller" };
+        var shields = new[] { "tower_shield", "buckler" };
+        foreach (string id in melee.Concat(ranged).Concat(shields)) {
+            Require(game.Props.Any(p => p.Kind == "pack" && p.Bag.ContainsKey(id)), "Missing field gear " + id);
+            actor.Add(id, 1);
+            if (shields.Contains(id)) continue;
+            Survival.EquipActor(actor, id);
+            Require(actor.Weapon == id && Game.Ranged(actor) == ranged.Contains(id), "Incorrect gear family " + id);
+        }
         Survival.EquipActor(actor,"warden");
         Require(Survival.UsePack(game,"buckler") && Game.CarriesShield(actor) && Game.ShieldDurability(actor)==75, "Buckler choice");
         Require(Survival.UsePack(game,"tower_shield") && Game.ShieldDurability(actor)==145, "Tower shield choice");
@@ -69,7 +71,7 @@ public static class ArmoryChecks {
     public static int Main() {
         try {
             Require(Survival.Find(Survival.Crafts, "crossbow") == null, "Crossbows should only be found as rare loot");
-            for (int map = 0; map < 3; map++) {
+            for (int map = 0; map < 5; map++) {
                 CheckMap(map, false);
                 CheckMap(map, true);
             }
