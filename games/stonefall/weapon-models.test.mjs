@@ -59,6 +59,9 @@ test('idle and aimed relic silhouettes fit the width of each viewport',()=>{
       const model=item(hands,i,2,3,{aspect,aim,time:1});
       const pos=model.geometry.attributes.position, label=`weapon ${i} at aspect ${aspect}, aim ${aim}`;
       for(let j=0;j<pos.count;j++){
+        // The newly extended butt passes out below or beside the camera.
+        // The full wrapped grip and blade still have to fit in view.
+        if(i===SPEAR&&pos.getY(j)<-.16)continue;
         point.fromBufferAttribute(pos,j).applyMatrix4(model.matrixWorld).project(cam);
         assert.ok(point.x>0&&point.x<1&&point.y<1&&point.z<1, label);
       }
@@ -78,6 +81,73 @@ test('the spear stays in hand through recovery and resets its transform on a swa
     assert.equal(club.position.y,0);
     retireModel(model);
   }
+});
+
+test('both fists wrap the same spear through the drive, recovery, guard and aim changes',()=>{
+  for(const model of [createHands(),createWarrior(1,1),createWarrior(0,1,true)]){
+    const palms=['Left hand','Right hand'].map(name=>model.root.getObjectByName(name));
+    const open=palms[0].children[0];
+    const shaft=item(model,SPEAR);
+    const point=new T.Vector3();
+    for(const pitch of [-1.43,0,1.43])for(const guard of [0,.2])for(let i=0;i<=48;i++){
+      model.update({weapon:SPEAR,attack:1-i/48,time:i/60,pitch,guard,aim:i/48,speed:1,slide:i>30},1/60);
+      model.root.updateMatrixWorld();
+      assert.equal(open.visible,false);
+      assert.equal(palms[0].children.filter(o=>o.visible).length,1);
+      for(const [j,palm] of palms.entries()){
+        point.setFromMatrixPosition(palm.matrixWorld);
+        shaft.worldToLocal(point);
+        assert.ok(Math.hypot(point.x,point.z)<1e-6,'grip detached from shaft');
+        assert.ok(j===0?point.y>=.30&&point.y<=.60:Math.abs(point.y)<1e-6);
+      }
+    }
+    item(model,SPEAR,0,0,{climb:true,climbProgress:.5});
+    assert.equal(open.visible,true);
+    assert.equal(palms[0].children.filter(o=>o.visible).length,1);
+    item(model,2,0,0);
+    assert.equal(open.visible,true);
+    retireModel(model);
+  }
+});
+
+test('the rear of the spear stays behind the body even at full extension',()=>{
+  const model=createWarrior(1,0),shaft=item(model,SPEAR);
+  shaft.geometry.computeBoundingBox();
+  const butt=shaft.geometry.boundingBox.min.y;
+  assert.ok(butt<-1);
+  for(let i=0;i<=40;i++){
+    model.update({weapon:SPEAR,attack:1-i/40,speed:1,time:i/60},1/60);
+    model.root.updateMatrixWorld();
+    const end=new T.Vector3(0,butt,0).applyMatrix4(shaft.matrixWorld);
+    assert.ok(end.z>.45 && end.x>.19);
+  }
+  retireModel(model);
+});
+
+test('the two elbow ends stay below the hand camera throughout a spear thrust',()=>{
+  const model=createHands(1,6),point=new T.Vector3(),arms=[];
+  model.root.traverse(o=>{
+    if(o.name!=='Bracer')return;
+    const p=o.geometry.attributes.position,ends=[];
+    for(let i=0;i<p.count;i++)if(p.getY(i)>=.0199)ends.push(new T.Vector3().fromBufferAttribute(p,i));
+    assert.ok(ends.some(v=>v.y>.04&&v.x===0&&v.z===0),'closed elbow');
+    arms.push({mesh:o,ends});
+  });
+  assert.equal(arms.length,2);
+  for(const aspect of [.46,8/9,1.12,16/9,32/9])for(const aim of [0,1])for(const slide of [false,true]){
+    const fov=65-15*aim+Math.min(14,Math.max(0,(1.13-aspect)*24))+(slide?6:4)*(1-aim);
+    const cam=new T.PerspectiveCamera(fov,aspect,.022,5);
+    for(let i=0;i<=60;i++){
+      model.update({weapon:SPEAR,attack:1-i/60,speed:1,time:i/60,aspect,aim,slide},1/60);
+      model.root.updateMatrixWorld();
+      for(const {mesh,ends} of arms)for(const v of ends){
+        point.copy(v).applyMatrix4(mesh.matrixWorld);
+        assert.ok(point.z<-.022);
+        assert.ok(point.project(cam).y<-1,'elbow entered the frame');
+      }
+    }
+  }
+  retireModel(model);
 });
 
 test('ladder hands change places each rung, pause with the climb and oppose the feet',()=>{
