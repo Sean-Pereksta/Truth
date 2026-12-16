@@ -276,7 +276,10 @@ export class HUD {
     this.health.style.transform='scaleX('+me.hp/me.maxHp+')';
     const low=me.hp<=me.maxHp*.27;
     this.life.classList.toggle('low',low);
-    label(this.protection,me.shield>0 ? 'Protected' : me.chill>0 ? 'Chilled' : me.streak>1 ? me.streak+' streak' : '');
+    const cold=me.chill>0 && me.hp>0, hot=me.burn>0 && me.hp>0;
+    label(this.protection,me.shield>0 ? 'Protected' : hot && cold ? 'Chilled · Burning' :
+      hot ? 'Burning' : cold ? 'Chilled' : me.streak>1 ? me.streak+' streak' : '');
+    this.protection.style.color=me.shield>0 ? '' : hot ? '#ffac64' : cold ? '#82d9ff' : '';
     if(this.current!==me.weapon || this.kit!==me.kit) {
       this.kit=me.kit;
       const {rune,charm}=attachments(me.kit,me.weapon);

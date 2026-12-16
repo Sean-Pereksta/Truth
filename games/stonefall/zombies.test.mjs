@@ -48,6 +48,22 @@ test('every kind of undead scales a bare wall to pursue a rooftop player',()=>{
     assert.ok(p.hp<p.maxHp,kind+' resumed pursuit');
   }
 });
+test('a direct shove can break a climbing crawler’s grip and it can climb again',()=>{
+  const {m,p,z}=pursuit('crawler');
+  z.hp=z.maxHp=250;
+  p.z=2.35;
+  p.yaw=Math.PI;
+  p.weapon=2;
+  for(let i=0;i<360&&z.climbProgress<.71;i++)ticks(m,1);
+  assert.ok(z.climb && z.y===4);
+  const edge=z.z;
+  m.fire(p);
+  assert.ok(z.push && !z.climb && !z.climbProgress);
+  ticks(m,9);
+  assert.ok(z.z>edge && z.y<4);
+  for(let i=0;i<480&&!z.climbs;i++)ticks(m,1);
+  assert.equal(z.climbs,1);
+});
 test('crawlers choose the passage underneath a low slab or climb to its roof',()=>{
   for(const targetHeight of [0,4]){
     const {m,p,z}=pursuit('crawler',{base:.85},targetHeight);

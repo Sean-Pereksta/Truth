@@ -299,6 +299,31 @@ test('all nineteen Gun Game stages and the final elimination replicate in order'
   assert.deepEqual(guest.players[0].weaponKills, Array(WEAPONS.length).fill(1));
 });
 
+test('burn timers are optional, bounded and cleared by a legacy or idle snapshot',()=>{
+  const {host,guest,replica,frame}=pair();
+  const idle=frame();
+  assert.ok(!('burn' in idle));
+  host.players[0].burn=1.5;
+  host.players[2].burn=.8214;
+  const active=frame();
+  assert.deepEqual(active.burn,[1500,0,821,0]);
+  for(const invalid of [null,{},[],[0,0,0],Array(5).fill(0),...[-1,1501,.5,'1',null,Infinity,NaN].map(v=>[0,v,0,0])]){
+    assert.equal(replica.receive({...active,burn:invalid}),false);
+    assert.equal(replica.seq,0);
+  }
+  assert.ok(replica.receive(active));
+  assert.deepEqual(guest.players.map(p=>p.burn),[1.5,0,.821,0]);
+  const legacy=frame();
+  delete legacy.burn;
+  assert.ok(replica.receive(legacy));
+  assert.ok(guest.players.every(p=>p.burn===0));
+  host.players[0].hp=0;
+  host.players[0].chill=2;
+  assert.ok(replica.receive(frame()));
+  assert.equal(guest.players[0].burn,0);
+  assert.equal(guest.players[0].chill,0);
+});
+
 test('extended kits, high-speed shots and player chill survive quantization', () => {
   const {host, guest, replica, frame} = pair();
   const p = host.players[1], copy = guest.players[1];

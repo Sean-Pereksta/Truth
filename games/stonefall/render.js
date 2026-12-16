@@ -62,6 +62,64 @@ function halo() {
   return new T.CanvasTexture(el);
 }
 
+// Two batches shared by the entire roster. Rebuild each panel from live
+// timers so an expired effect cannot follow a recycled rig or zombie ID.
+export class StatusEffects {
+  constructor(parent,map=null) {
+    const layer={transparent:true,depthWrite:false,blending:T.AdditiveBlending};
+    this.mist=pool(parent,new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({...layer,map,opacity:.46}),56*2);
+    this.motes=pool(parent,new T.OctahedronGeometry(1),new T.MeshBasicMaterial({...layer,opacity:.86}),56*10);
+    this.tmp=new T.Object3D();
+    this.color=new T.Color();
+  }
+  begin(){
+    this.mist.count=this.motes.count=0;
+  }
+  add(q,cam,t,range,y) {
+    if(!(q.chill>0||q.burn>0)||!(q.hp>0)||q.downed||q.hidden)return;
+    const {mist,motes,tmp,color}=this;
+    const distance=Math.hypot(cam.position.x-q.x,cam.position.z-q.z);
+    const crawler=q.kind==='crawler',w=crawler?1:q.scale||1;
+    const h=crawler?.39:q.slide||q.crouch?.7:w;
+    if(q.kind==='pharaoh')y+=.25+.093*Math.sin(t*3);
+    const proximity=clip(distance/w-.28);
+    if(!proximity)return;
+    for(let i=0;i<2;i++){
+      const ice=i===0,remaining=ice?q.chill:q.burn;
+      if(!(remaining>0)||mist.count>=mist.instanceMatrix.count)continue;
+      const fade=proximity*clip(remaining/(ice?.28:.48));
+      const phase=t*(ice?3.7:13)+q.id*2.4;
+      const pulse=1+(ice?.045:.09)*Math.sin(phase);
+      tmp.position.set(q.x,y+h*(ice?.99:.75),q.z);
+      tmp.quaternion.copy(cam.quaternion);
+      tmp.scale.set(w*pulse*(ice?1.76:1.35),h*pulse*(ice?2.52:1.84),1);
+      tmp.updateMatrix();
+      mist.setMatrixAt(mist.count,tmp.matrix);
+      mist.setColorAt(mist.count++,color.set(ice?0x268eff:0xff500b).multiplyScalar(fade*(ice?1:.44)));
+      if(distance>range&&!q.boss)continue;
+      // Cold flecks spiral down. Smaller sparks lift from the lower torso.
+      for(let j=0;j<(ice?6:4)&&motes.count<motes.instanceMatrix.count;j++){
+        const life=(q.id*.37+j*.382+t*(ice?.68:1.45))%1;
+        const a=q.id+j*2.4+t*(ice?1.7:-.82);
+        const r=w*(ice?.43:.3+.14*life);
+        const size=(ice?.032:.021)*w*Math.sin(Math.PI*life)*fade;
+        tmp.position.set(q.x+r*Math.sin(a),y+h*(ice?1.74-1.57*life:.41+life*1.19),q.z+r*Math.cos(a));
+        tmp.rotation.set(.23,a,.4*Math.sin(a));
+        tmp.scale.set(size,size*(ice?1.7:2.5),size);
+        tmp.updateMatrix();
+        motes.setMatrixAt(motes.count,tmp.matrix);
+        motes.setColorAt(motes.count++,color.set(ice?(j%2?0x73ceff:0xc7faff):(j%2?0xffbd54:0xff570a)));
+      }
+    }
+  }
+  finish(){
+    for(const m of [this.mist,this.motes]){
+      m.visible=m.count>0;
+      if(m.visible)m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
+    }
+  }
+}
+
 export class ArenaView {
   constructor(canvas,settings) {
     this.settings=settings;
@@ -109,6 +167,7 @@ export class ArenaView {
     this.flares=pool(this.actors,new T.PlaneGeometry(.74,.74),new T.MeshBasicMaterial({
       map:halo(),transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.85
     }),shotCapacity);
+    this.status=new StatusEffects(this.actors,this.flares.material.map);
     this.waves=pool(this.actors,new T.RingGeometry(.91,1,36),new T.MeshBasicMaterial({
       color:0xffb039,side:T.DoubleSide,transparent:true,opacity:.57,depthWrite:false,blending:T.AdditiveBlending
     }),12);
@@ -461,6 +520,8 @@ export class ArenaView {
       cam.fov=this.handcam.fov=fov;
       cam.updateProjectionMatrix();this.handcam.updateProjectionMatrix();
     }
+    const range=(quality[this.quality]||quality.medium)[2];
+    this.status.begin();
     let n=0;
     for(const p of match.players) {
       const u=this.units[p.id];
@@ -469,6 +530,7 @@ export class ArenaView {
       if(!u.root.visible||(!p.hp&&!p.downed))continue;
       const enemy=match.isEnemy(me,p);
       if(enemy&&!match.visible(me,p))continue;
+      this.status.add(p,cam,t,range,u.root.position.y);
       this.tmp.position.set(p.x,p.y+eye(p)+.72,p.z);
       const k=p.help?.195*Math.sin(t*8)+1.45:1;
       this.tmp.scale.set(k,1.45*k,k);
@@ -478,6 +540,11 @@ export class ArenaView {
       this.marker.setColorAt(n++,this.tint.set(p.downed?0xffa12e:p.shield>0?0xffedb7:colors[+enemy]));
     }
     this.marker.count=n;
+    for(const z of match.zombies){
+      if((z.chill>0||z.burn>0)&&z.hp>0&&!z.hidden&&match.visible(me,z))
+        this.status.add(z,cam,t,range,z.y);
+    }
+    this.status.finish();
     this.arena.objectives(match,me,t);
     this.effects(match,me,index?0:dt);
     const shadows=renderer.shadowMap;

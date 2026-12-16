@@ -59,6 +59,9 @@ test('bot choices respond to movement, current frost, separation and mode restri
   assert.equal(choice(3,2),11);
   assert.equal(choice(4,2),14);
   assert.equal(choice(4,11),12);
+  q.burn=1;
+  assert.equal(choice(4,11),16);
+  q.burn=0;
   q.hp=55;
   assert.equal(choice(4,11),16);
   assert.equal(choice(5,2),17);

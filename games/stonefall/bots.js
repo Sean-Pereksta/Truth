@@ -351,7 +351,7 @@ function chooseSlot(m,p,q,d) {
   if(stone===FROST_ORB) return !q.chill && d<(running?13:9) ? 0 : 1;
   if(sling===TWIN_COMETS && d<10) return 1;
   if(sling===STORM_SLING && (d>10 || running && d>6)) return 1;
-  if(stone===EMBER_SEED && q.hp>q.maxHp*.75 && d<13) return 0;
+  if(stone===EMBER_SEED && d<13 && q.hp>q.maxHp*.5) return q.burn>0 ? 1 : 0;
   if(sling===DAYBREAK_SLING && d>=10) return 1;
   if(stone===STARFALL) return d<10 ? 0 : 1;
   if(stone===SUN_DISC) return d<11 ? 0 : 1;

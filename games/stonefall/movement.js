@@ -396,7 +396,7 @@ export function walk(p,input,dt) {
     // into an ordinary jump before its feet reach the wall.
     const ready=zombie ? p.grounded && input.climb!==false && !p.downed &&
       (!p.crouch || p.kind==='crawler') : !p.crouch;
-    if (ready && f>.1 && !p.stun) {
+    if (ready && f>.1 && !p.stun && !p.push) {
       const grab=takeoff || p.jumpWindow>0 || zombie;
       const allowDeck=input.climb || input.jump;
       const target=ladderAt(this,p,dx,dz,allowDeck) || (grab && ledge(this,p,dx,dz,allowDeck));

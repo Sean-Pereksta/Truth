@@ -101,7 +101,7 @@ test('new equipment effects run on direct hits and respect shields',()=>{
     for(const s of m.projectiles)m.advance(s,.1);
     assert.ok(q.hp<150,WEAPONS[weapon].name);
     if(weapon===11)assert.deepEqual([p.stamina,p.slideCooldown],[50,0]);
-    if(weapon===12)assert.equal(q.hp,107);
+    if(weapon===12)assert.deepEqual([q.hp,q.burn],[126,1.5]);
     if(weapon===13)assert.deepEqual([p.stamina,p.noise],[52,0]);
     if(weapon===14)assert.equal(p.hp,49);
     if(weapon===16)assert.ok(q.hp<150-WEAPONS[16].damage);

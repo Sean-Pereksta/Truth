@@ -4,7 +4,7 @@ import * as T from './three.module.js';
 import {ARENAS,getMap} from './maps.js';
 import {Match} from './match.js';
 import {resetMotion} from './movement.js';
-import {ArenaView,panels,smoothSteps} from './render.js';
+import {ArenaView,StatusEffects,panels,smoothSteps} from './render.js';
 import {HordeView} from './fallen.js';
 import {createWarrior,createHands,retireModel} from './figures.js';
 
@@ -51,13 +51,17 @@ test('split panels keep independent first-person poses, self hiding and scissor 
   const calls=[],players=Array.from({length:4},(_,i)=>({
     id:i,team:i%2,hp:100,x:i*4,y:0,z:1,speed:1,weapon:i,kit:0,yaw:0,pitch:0
   }));
+  players[0].chill=1.1;
+  players[2].burn=1.5;
+  const zombies=[{id:100,x:6,y:0,z:4,hp:40,chill:1},
+    {id:101,x:2,y:0,z:4,hp:40,hidden:true,burn:1},{id:102,x:3,y:0,z:4,hp:0,chill:1}];
   const v=Object.assign(Object.create(ArenaView.prototype),{
     clock:1,views:[],local:[],settings:{},foreground:new T.Scene(),scene:new T.Scene(),
     cam:new T.PerspectiveCamera(),handcam:new T.PerspectiveCamera(),
     bumps:new Float32Array(4),falls:new Float32Array(4),attacks:new Float32Array(4),
     tmp:new T.Object3D(),tint:new T.Color(),marker:new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),4),
     units:players.map(p=>({root:new T.Group(),pose:p,show:true})),
-    arena:{objectives(){}},effects(){},
+    status:new StatusEffects(new T.Group()),arena:{objectives(){}},effects(){},
     renderer:{shadowMap:{},getPixelRatio:()=>1.33,setViewport(...a){this.viewport=a;},
       setScissor(...a){this.scissor=a;},clear(){},clearDepth(){},render(scene,cam){
         assert.deepEqual(this.viewport,this.scissor);
@@ -65,13 +69,54 @@ test('split panels keep independent first-person poses, self hiding and scissor 
         else assert.equal(v.local.filter(h=>h.root.visible).length,1);
       }}
   });
-  const match={teamMode:true,players,visible:()=>true,isEnemy:(a,b)=>a.team!==b.team};
+  const match={teamMode:true,players,zombies,visible:(a,b)=>b.id!==100||a.id!==3,isEnemy:(a,b)=>a.team!==b.team};
   for(const [i,tile] of panels(4,'vertical',1279,721).entries()){
     v.drawPanel(match,players[i],{yaw:i*.5,pitch:0,aim:i%2},.016,tile,i);
+    // The observer does not see their own aura. Only P4 lacks line of
+    // sight to the chilled zombie. Hidden and dead enemies stay unmarked.
+    assert.equal(v.status.mist.count,[2,3,2,2][i]);
+    assert.equal(v.status.motes.count,[10,16,12,10][i]);
   }
   assert.deepEqual(calls,[[0,0,0],[4,.5,1],[8,1,2],[12,1.5,3]]);
   assert.equal(v.views[0].aim,0);
   assert.ok(v.views[1].aim>0);
+});
+
+test('status batches fade independently, drop distant detail and clear on slot reuse',()=>{
+  const root=new T.Group(),fx=new StatusEffects(root),cam=new T.PerspectiveCamera();
+  const q={id:100,kind:'crawler',hp:10,x:0,z:-5,scale:.36,burn:1.5,chill:1.1};
+  const draw=()=>{
+    fx.begin();
+    fx.add(q,cam,2,9,0);
+    fx.finish();
+  };
+  draw();
+  assert.equal(fx.mist.count,2);
+  assert.equal(fx.motes.count,10);
+  for(const mesh of root.children){
+    assert.equal(mesh.material.depthTest,true);
+    assert.equal(mesh.material.depthWrite,false);
+    assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+  }
+  const cold=new T.Color(),warm=new T.Color();
+  fx.mist.getColorAt(0,cold);
+  fx.mist.getColorAt(1,warm);
+  assert.ok(cold.b>cold.r&&warm.r>warm.b);
+  q.z=-20;
+  q.chill=.07;
+  draw();
+  assert.equal(fx.mist.count,2);
+  assert.equal(fx.motes.visible,false);
+  assert.ok(fx.mist.instanceColor.getZ(0)<cold.b);
+  assert.ok(Math.abs(fx.mist.instanceColor.getX(1)-warm.r)<1e-6);
+  q.chill=0;
+  q.z=-3;
+  draw();
+  assert.equal(fx.mist.count,1);
+  assert.equal(fx.motes.count,4);
+  Object.assign(q,{burn:0,kind:'forgotten',scale:1});
+  draw();
+  assert.ok(root.children.every(m=>m.count===0&&!m.visible));
 });
 
 test('a solo view cancels attacks on gear changes and follows the interpolated climb',()=>{

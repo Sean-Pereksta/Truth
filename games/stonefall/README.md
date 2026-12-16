@@ -110,19 +110,23 @@ In **Loadouts**, select **Customize**, choose a slot, then select its current na
 
 | Slot | New variant | Special effect |
 | --- | --- | --- |
-| Stone | Sun Disc | A perfect hit refunds up to half of the current cooldown. |
-| Stone | Frost Orb | Temporarily slows movement. Bosses recover sooner. |
+| Stone | Sun Disc | Bounces once off a wall or arena edge. A bounce deals 25% of cast damage without a headshot bonus. A perfect hit refunds up to half the cooldown. |
+| Stone | Frost Orb | A blue aura marks chilled enemies for 1.1 seconds. Fighters move 32% slower and undead move 56% slower. Bosses recover sooner. |
 | Sling | Storm Sling | A perfect release gives a 40% damage bonus. |
 | Sling | Twin Comets | Sends out two projectiles. Perfect timing brings them closer together. |
-| Melee | Dawn Maul | The shockwave from a hit reaches one nearby enemy for half damage. Cover blocks it. |
+| Melee | Club | Quick swings push a target back 0.34 m. |
+| Melee | War Club | A heavy swing pushes a target back 0.68 m and drains 12 stamina. |
+| Melee | Dawn Maul | The shockwave reaches one nearby enemy for half damage. Only the direct hit pushes. Cover blocks the shockwave. |
 | Melee | Tidebreaker | Restore 18 stamina and reset slide recovery on a hit. |
-| Stone | Ember Seed | Deal 35% more damage above 75% enemy health. |
+| Stone | Ember Seed | Deal 24 base damage and leave a burn that deals 3 damage every half second for 1.5 seconds. Further hits refresh the burn. |
 | Sling | Whisper Sling | Cast silently and recover 20 stamina on a perfect hit. |
 | Melee | Thorn Scepter | Heal up to 9 HP on a hit. |
 | Stone | Starfall | A perfect release sends out two additional stars at 35% power. |
 | Sling | Daybreak Sling | Gain up to 40% damage over 24 metres. |
 | Melee | Eclipse Hammer | Deal 35% more damage when either fighter is below half health. |
-| Melee | Spear | Thrust at a single target along the crosshair. |
+| Melee | Spear | Thrust at a single target along the crosshair with the strongest push at 1.05 m. |
+
+Direct melee hits push fighters and undead over 0.15 seconds. Cover stops the push. A hit that pushes a climber away from the ledge breaks their grip. Guards and spawn protection prevent the push.
 
 ### Graphics
 

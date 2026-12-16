@@ -173,6 +173,43 @@ test('co-op guests see Frost Orb hits, undead chill and extended weapon totals',
   assert.ok(guest.events.some(e=>e.type==='kill'&&e.weapon===9&&e.target===boss.id));
 });
 
+test('a full horde carries frost and fire across reordered rows, hiding and reuse',()=>{
+  const {host,guest,packet,receive,replica,step}=pair(30);
+  for(let i=1;i<40;i++){host.horde.next=0;step();}
+  assert.equal(host.zombies.length,40);
+  for(const q of host.actors())Object.assign(q,{burn:1.5,chill:2,hidden:false});
+  const full=packet();
+  const {burn,...withoutBurn}=full;
+  assert.equal(burn.length,44);
+  assert.ok(JSON.stringify(full).length-JSON.stringify(withoutBurn).length<=230);
+  assert.ok(replica.receive(full));
+  assert.ok(guest.actors().every(q=>q.burn===1.5 && q.chill===2));
+  const [a,b]=host.zombies;
+  a.burn=.7684;
+  b.burn=.123;
+  packet(); // Drop an intermediate update.
+  host.zombies.reverse();
+  const f=packet();
+  f.burn[f.burn.length-1]=1501;
+  assert.equal(replica.receive(f),false);
+  assert.equal(guest.actor(a.id).burn,1.5);
+  receive();
+  assert.equal(guest.actor(a.id).burn,.768);
+  assert.equal(guest.actor(b.id).burn,.123);
+  a.hidden=true;
+  b.hp=0;
+  receive();
+  for(const q of guest.zombies.filter(q=>q.id===a.id || q.id===b.id)){
+    assert.equal(q.burn,0);
+    assert.equal(q.chill,0);
+  }
+  b.hp=b.maxHp;
+  b.action='rise';
+  for(const q of host.actors()){q.burn=0;q.chill=0;}
+  assert.ok(!('burn' in receive()));
+  assert.ok(guest.actors().every(q=>q.burn===0 && q.chill===0));
+});
+
 test('reject malformed horde rows and fields before applying any player changes',()=>{
   const {packet,replica,guest}=pair(10);
   const f=packet();

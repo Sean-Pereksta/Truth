@@ -27,10 +27,22 @@ const round = value => milli(value) / 1000;
 const radians = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clean = name => [...name.replace(/[\p{C}<>&]/gu, '').trim()].slice(0, 18).join('') || 'Guest';
 
+// Preserve the existing, fixed-width player and undead rows. This optional
+// column follows THIS snapshot's row order, so it handles recycled IDs and
+// dropped packets without tracking a separate list of burning actors.
+function burnTimers(match) {
+  const active=q=>q.hp&&!q.hidden&&q.burn>0;
+  if (!match.players.some(active)&&!match.zombies.some(active)) return;
+  const timer=q=>active(q)?milli(q.burn):0;
+  return match.players.map(timer).concat(match.zombies.map(timer));
+}
+
 export function pack(match, events = [], countdown = 0) {
   const seq = (sequence.get(match) || 0) + 1;
   sequence.set(match, seq);
+  const burn=burnTimers(match);
   return {
+    ...(burn && {burn}),
     extra:match.players.map(p=>extra(p,match.map.ladders)),state:snapshotState(match),
     undead:match.zombies.map(z=>undead(z,match.time)),zstate:match.zstate?structuredClone(match.zstate):null,
     seq, time: round(match.time), remaining: round(match.remaining),
@@ -186,6 +198,7 @@ function validFrame(f, match) {
       !row(f.players, last + 1) || !Array.isArray(f.projectiles) || f.projectiles.length > 96 ||
       !Array.isArray(f.events) || f.events.length > 128) return false;
   if(!validState(f,match))return false;
+  if(f.burn!==undefined&&!list(f.burn,f.players.length+f.undead.length,v=>int(v,0,1500)))return false;
   const max=match.mode==='zombies'?139:last;
   const badId=id=>id>last&&id<100;
   for (const p of f.players) {
@@ -262,10 +275,12 @@ export class Replica {
       });
       // A shot on landing should show the new attack on its first frame.
       unpackPlayer(m,id,frame.extra[id],snapPlayer||shots.has(id)?null:target);
+      player.burn=hp&&!player.downed ? (frame.burn?.[id]??0)/1000 : 0;
+      if(!hp||player.downed)player.chill=0;
     });
     unpackState(frame,m);
     const old=new Map(m.zombies.map(z=>[z.id,z]));
-    m.zombies=frame.undead.map(([id,kind,name,hp,maxHp,scale,boss,hidden,action,phase,x,y,z,yaw,speed,climb,noise,head,wind,rush,stun,actionLeft,chill])=>{
+    m.zombies=frame.undead.map(([id,kind,name,hp,maxHp,scale,boss,hidden,action,phase,x,y,z,yaw,speed,climb,noise,head,wind,rush,stun,actionLeft,chill],i)=>{
       const body=old.get(id)||{};
       const target={x:x/1000,y:y/1000,z:z/1000,yaw:yaw/1000,pitch:0,speed:speed/1000};
       const snapZombie=snap||spawns.has(id)||!body.hp||body.kind!==kind||action==='rise'||
@@ -278,7 +293,9 @@ export class Replica {
       else this.targets.push({body,target});
       Object.assign(body,{id,kind,name:clean(name),hp,maxHp,scale,boss,hidden,action,phase,
         team:1,isZombie:true,weapon:2,kit:0,shield:0,climb:!!climb,climbProgress:climb/1000,noise:noise/1000,
-        head:head/1000,wind:wind/1000,rush:rush/1000,stun:stun/1000,chill:chill/1000,actionUntil:m.time+actionLeft/1000});
+        head:head/1000,wind:wind/1000,rush:rush/1000,stun:stun/1000,actionUntil:m.time+actionLeft/1000,
+        chill:hp&&!hidden ? chill/1000 : 0,
+        burn:hp&&!hidden ? (frame.burn?.[m.players.length+i]??0)/1000 : 0});
       blendClimb(body,snapZombie||shots.has(id)?null:target,previous,finish&&!climb);
       return body;
     });

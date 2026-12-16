@@ -278,12 +278,12 @@ function resolveEffects(m) {
   h.magic=false;
 }
 
-export function zombieDamage(m,by,q,amount,headshot=false) {
+export function zombieDamage(m,by,q,amount,headshot=false,burning=false) {
   const s=m.zstate,h=m.horde;
   if (!q.hp || q.shield || q.team===by.team) return 0;
   if (q.isZombie) {
     if (q.hidden) return 0;
-    if (!h.magic) {
+    if (!h.magic && !burning) {
       q.contributors[by.id]=m.time;
       amount*=1+by.upgrade*(has(by,'Hephaestus')?.31:.22);
       if (headshot && has(by,'Artemis')) {credit(by,25);amount*=1.1;}
@@ -395,7 +395,7 @@ function spawn(m) {
     weapon:2,kit:0,passives:{walk:pace,sprint:pace},kills:0,deaths:0,streak:0,bestStreak:0,shield:0,
     yaw:Math.atan2(place.x,place.z),pitch:0,vx:0,vy:0,vz:0,speed:0,aim:false,sprint:false,heldJump:false,
     lastHit:-100,attacker:-1,regen:0,cooldown:1,hidden:false,action:'rise',actionUntil:m.time+.68,
-    target:null,way:null,think:m.random()*.28,phase:1,stun:0,chill:0,wind:0,rush:0,head:0,
+    target:null,way:null,think:m.random()*.28,phase:1,stun:0,chill:0,burn:0,push:null,wind:0,rush:0,head:0,
     special:m.time+2+m.random()*2.8,contributors:[],stuck:0,anchor:position(place),check:m.time+2,
     strike:null,recycleAt:0,neighbor:null});
   resetMotion(z);

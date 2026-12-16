@@ -16,6 +16,7 @@ const NAMES = ['Nysa','Maron','Ione','Krios','Zeno','Thera','Attis','Kyra','Orio
 const botArmor=[5,4,8,6,7,10,11,9,1,2,0];
 const botPowers=['flow','wind','focus','ward','siphon','frost','haste','rally','ward','renew','wind'];
 const BODY = .38, SHOT = .064, DROP = 10, ZONE = 3.8;
+const EMBER=12, BURN_TIME=1.5, BURN_INTERVAL=.5, PUSH_TIME=.15;
 const clamp = (a,lo,hi) => Math.min(hi,Math.max(lo,a));
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const angle = a => Math.atan2(Math.sin(a),Math.cos(a));
@@ -34,6 +35,23 @@ function clearLine(match,x,y,z,dx,dy,dz) {
   }
   return true;
 }
+// Use the same expanded contact faces as blockTime. A corner can reflect
+// both axes, but the ground, a slab's top and its underside end the cast.
+function bankDisc(s,wall,edge) {
+  const eps=1e-7;
+  if(s.y<=SHOT+eps || (wall && (s.y<=wall.base-SHOT+eps || s.y>=wall.h+SHOT-eps))) return false;
+  const faceX=wall ? (s.vx>0 ? wall.x0-SHOT : wall.x1+SHOT) : Math.sign(s.vx)*edge;
+  const faceZ=wall ? (s.vz>0 ? wall.z0-SHOT : wall.z1+SHOT) : Math.sign(s.vz)*edge;
+  const x=s.vx && Math.abs(s.x-faceX)<eps, z=s.vz && Math.abs(s.z-faceZ)<eps;
+  if(!x && !z) return false;
+  // Clear the contact plane so a sweep starting here cannot hit it again.
+  if(x) {s.vx=-s.vx; s.x+=Math.sign(s.vx)*eps;}
+  if(z) {s.vz=-s.vz; s.z+=Math.sign(s.vz)*eps;}
+  s.bounced=true;
+  s.damage*=.25;
+  return true;
+}
+
 function bodyTime(x,y,z,dx,dy,dz,r,base,top) {
   const a=dx*dx+dz*dz, b=x*dx+z*dz, c=x*x+z*z-r*r;
   const det=b*b-a*c;
@@ -63,6 +81,45 @@ function thrust(match,p,shot,w) {
   }
   if(target && clearLine(match,x,y,z,dx*first,dy*first,dz*first))
     match.hit(p,target,weapon,false,x+dx*first,y+dy*first,z+dz*first,w.damage);
+}
+
+function shove(p,q,metres) {
+  const dx=q.x-p.x, dz=q.z-p.z, d=Math.hypot(dx,dz);
+  if(q.climb){
+    // Only release a grip when pushed away from the landing. The wall
+    // absorbs an inward hit, and an outward hit falls under normal gravity.
+    if(dx*(q.climb.x-q.x)+dz*(q.climb.z-q.z)>=0)return;
+    q.climb=null;
+    q.climbProgress=0;
+  }
+  q.push={x:metres*(d?dx/d:-Math.sin(p.yaw)),z:metres*(d?dz/d:-Math.cos(p.yaw)),left:1};
+}
+
+function stepImpact(m,q,dt) {
+  // Integrate the eased displacement separately from steering. A wall
+  // consumes the blocked part of the shove, even on a long simulation step.
+  const push=q.push;
+  if(push) {
+    const left=Math.max(0,push.left-dt/PUSH_TIME);
+    const part=push.left*push.left-left*left;
+    m.move(q,push.x*part,push.z*part);
+    push.left=left;
+    if(left<1e-8||q.climb)q.push=null;
+  }
+  if(!q.burn)return;
+  const by=m.players[q.burnBy];
+  // A retired Gun Game item cannot score the next promotion.
+  if(!q.hp||q.shield||!m.isEnemy(by,q)||(m.mode==='gun'&&by.weapon!==EMBER)){
+    q.burn=0;
+    return;
+  }
+  q.nextBurn-=Math.min(dt,q.burn);
+  q.burn=Math.max(0,q.burn-dt);
+  if(q.burn<1e-8)q.burn=0;
+  while(q.nextBurn<=1e-8 && q.hp && !m.over){
+    q.nextBurn+=BURN_INTERVAL;
+    m.hit(by,q,EMBER,false,q.x,q.y+bodyHeight(q)*.5,q.z,3,true);
+  }
 }
 
 export class Match {
@@ -191,7 +248,7 @@ export class Match {
     Object.assign(p,{
       x:at.x,y:at.y||0,z:at.z,yaw:this.entrance(at),pitch:0,
       vx:0,vy:0,vz:0,speed:0,hp:BASE_HP,maxHp:BASE_HP,cooldown:0,shield:1.5,respawn:0,swing:-1,
-      active:0,guard:0,guardWait:0,charge:0,perfect:0,stun:0,chill:0,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
+      active:0,guard:0,guardWait:0,charge:0,perfect:0,stun:0,chill:0,burn:0,push:null,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
       brain:{think:this.random()*.13, way:null, target:-1, seen:false,
         wait:0,errorX:0,errorY:0,strafe:p.role%2 ? -1 : 1, shift:0}
     });
@@ -319,7 +376,11 @@ export class Match {
     // Retain the complete sweep on unusually large steps.
     const blocks=Math.max(Math.abs(dx),Math.abs(dz))<=2.8
       ? nearBlocks(this,x+dx*.5,z+dz*.5) : this.blocks;
-    for (const b of blocks) t=Math.min(t,blockTime(b,x,y,z,dx,dy,dz,SHOT));
+    let wall=null;
+    for (const b of blocks) {
+      const entry=blockTime(b,x,y,z,dx,dy,dz,SHOT);
+      if(entry<t) {t=entry;wall=b;}
+    }
     let target=null,headshot=false;
     for (const q of this.actors()) {
       if (!q.hp || !this.isEnemy(by,q)) continue;
@@ -330,11 +391,21 @@ export class Match {
       const head=bodyTime(x-q.x,y-q.y,z-q.z,dx,dy,dz,.24*scale+SHOT,height*.79,height);
       if (Math.min(body,head)<t) {
         t=Math.min(body,head);
-        target=q; headshot=head<body;
+        target=q; headshot=head<body && !s.bounced;
       }
     }
     const fraction=Math.min(t,1);
     s.x+=dx*fraction; s.y+=dy*fraction; s.z+=dz*fraction;
+    if(weapon===6 && !s.bounced && !target && t<=1 && bankDisc(s,wall,this.edge)) {
+      // Integrate gravity to contact, then sweep the unspent part of this
+      // tick. The flag bounds recursion to one return trip with no new range.
+      const elapsed=dt*t;
+      s.y=y+s.vy*elapsed-DROP*elapsed*elapsed/2;
+      s.vy-=DROP*elapsed;
+      s.left-=elapsed;
+      this.events.push({type:'impact',by:owner,weapon,x:s.x,y:s.y,z:s.z});
+      return s.left>0 && (elapsed===dt || this.advance(s,dt-elapsed));
+    }
     s.vy-=DROP*dt;
     s.left-=dt;
     if (t<=1) {
@@ -355,7 +426,8 @@ export class Match {
   }
   hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage,secondary=false) {
     if(!q.hp||this.over)return;
-    if(q.guard>0&&(weapon===SPEAR||dist(p,q)<=3.4)&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
+    const burning=secondary&&weapon===EMBER;
+    if(!burning&&q.guard>0&&(weapon===SPEAR||dist(p,q)<=3.4)&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
       p.stun=.45;p.cooldown=Math.max(.45,p.cooldown||0);
       q.guard=0;q.guardWait=.38;q.parried=this.time;
       if([0,3].includes(armorOf(this,q)))replenish(q,8);
@@ -363,28 +435,40 @@ export class Match {
     }
     let power=baseDamage*(headshot?1.5:1);
     const armor=armorOf(this,q);
-    if(!this.horde?.magic){
-      if(weapon===12&&q.hp>q.maxHp*.75)power*=1.35;
-      if(weapon===17&&(p.hp<p.maxHp*.5||q.hp<q.maxHp*.5))power*=1.35;
-    }
+    if(!this.horde?.magic&&weapon===17&&(p.hp<p.maxHp*.5||q.hp<q.maxHp*.5))power*=1.35;
     if(armor===6&&power>=55)power*=.88;
     if(armor===7&&weaponSlot(weapon)===2)power*=.88;
     if(armor===11&&q.hp<q.maxHp*.5)power*=.85;
     if(q.active&&q.ability==='ward')power*=.6;
-    if(this.mode==='zombies')power=zombieDamage(this,p,q,power,headshot);
+    if(this.mode==='zombies')power=zombieDamage(this,p,q,power,headshot,burning);
     if(!(power>0))return;
     const damage=Math.min(q.hp,Math.round(power));
     if(!p.isZombie&&!this.horde?.magic&&!secondary){
       p.hits++;
       if(p.active&&p.ability==='siphon')heal(p,Math.round(damage*.15));
+      if(damage>0&&!q.shield&&this.isEnemy(p,q)){
+        if(WEAPONS[weapon].push)shove(p,q,WEAPONS[weapon].push);
+        if(weapon===5){
+          q.stamina=Math.max(0,q.stamina-12);
+          q.rest=Math.max(q.rest,.55);
+        }
+        if(weapon===EMBER){
+          // Refresh the duration without delaying the next tick on rapid hits.
+          if(!q.burn)q.nextBurn=BURN_INTERVAL;
+          q.burn=BURN_TIME;
+          q.burnBy=p.id;
+        }
+      }
     }
     q.hp-=damage;
     q.lastHit=this.time;
     q.attacker=p.id;
     q.regen=0;
     const event={by:p.id,target:q.id,weapon,x,y,z,headshot};
-    this.events.push({...event,type:'hit',damage,hp:q.hp});
+    // A burn updates health and can earn a kill, without replaying impact FX.
+    if(!burning)this.events.push({...event,type:'hit',damage,hp:q.hp});
     if (q.hp) return;
+    q.chill=q.burn=0;
     q.respawn=2.8;
     q.deaths++;
     q.streak=0;
@@ -502,6 +586,10 @@ export class Match {
       const input=request ?? (p.id ? this.bot(p,dt) : {});
       this.action(p,input,dt);
       if (this.over) return;
+    }
+    for(const q of this.actors())if(q.push||q.burn){
+      stepImpact(this,q,dt);
+      if(this.over)return;
     }
     // Keep fighters from stacking inside one another at the objective.
     for (const p of this.players) if (p.hp&&!p.climb&&this.mode!=='race') {
