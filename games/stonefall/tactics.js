@@ -1,5 +1,7 @@
 // Orders for the forest siege. This layer chooses waypoints and points of
 // aim only. The usual perception, steering, cooldown and hit rules still run.
+import {defender} from './siege.js';
+
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const closest=(p,list)=>list.reduce((a,b)=>!a||distance(p,b)<distance(p,a)?b:a,null);
 
@@ -18,8 +20,9 @@ function assign(m,p){
   // Split assault pairs across ground and canopy on the same flank.
   // Rotate approaches on respawn. Sentinels first cover all three sites,
   // then occupy the second line of posts.
-  const order=p.team?[1,0,2,3,5,4]:[0,3,2,5,1,4];
-  const preferred=routes[order[(rank+(p.team?0:p.deaths))%order.length]];
+  const guarding=defender(m,p);
+  const order=guarding?[1,0,2,3,5,4]:[0,3,2,5,1,4];
+  const preferred=routes[order[(rank+(guarding?0:p.deaths))%order.length]];
   const live=m.crystals.filter(c=>c.hp);
   const site=m.crystals[preferred.site].hp?preferred.site:closest(p,live).crystal;
   const lanes=routes.filter(r=>r.site===site);
@@ -100,7 +103,7 @@ function takeCover(m,p,order,q,skill){
     b.duckUntil=m.time+p.cooldown-.15;
     return;
   }
-  if(p.team||order.check>m.time)return;
+  if(defender(m,p)||order.check>m.time)return;
   order.check=m.time+1.8;
   order.cover=null;
   const d=distance(p,q);
@@ -124,11 +127,12 @@ export function siegeOrder(m,p,skill,q){
   const b=p.brain;
   const order=b.order?.crystal.hp?b.order:assign(m,p);
   const {mateId,rank}=order;
-  const covering=m.restriction!==2&&(p.team||(m.players[mateId]?.hp||q||b.memory?.seen)&&
+  const guarding=defender(m,p);
+  const covering=m.restriction!==2&&(guarding||(m.players[mateId]?.hp||q||b.memory?.seen)&&
     (rank+Math.floor(m.time/3))%2===1);
   b.hold=false;
   b.volley=null;
-  const goal=p.team?defend(m,p,order,q,skill):advance(m,p,order,q,covering);
+  const goal=guarding?defend(m,p,order,q,skill):advance(m,p,order,q,covering);
   // Send a short burst across the last exposed crossing. Never aim at
   // current hidden coordinates, second-hand reports or a sound alone.
   const last=b.memory;

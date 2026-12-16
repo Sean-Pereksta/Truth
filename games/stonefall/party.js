@@ -3,8 +3,8 @@ import {cleanBuild} from './build.js';
 import {validKit} from './loadouts.js';
 
 // Room IDs isolate incompatible snapshot layouts before a guest joins.
-// Version 10 adds Greenwood and its three live crystal targets.
-const PREFIX = 'stonefall-v10-';
+// Version 11 scores Crystal Siege by round and swaps the attacking team.
+const PREFIX = 'stonefall-v11-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';
@@ -273,13 +273,25 @@ export class Party {
     this.clearInputs();
     this.playing = true;
     this.round++;
+    this.siegePhase=0;
     for (const link of this.clients.keys()) send(link, {type: 'start', round: this.round, settings});
   }
 
   sendFrame(snapshot) {
     if (!this.playing || !this.isHost) return;
     const message = {type: 'frame', round: this.round, snapshot};
-    for (const link of this.clients.keys()) send(link, message, !snapshot.over);
+    // Deliver the first frame of each break and side swap even if ordinary
+    // motion samples are being skipped. Keep the room and seat IDs intact.
+    let replaceable=!snapshot.over;
+    if(snapshot.crystals){
+      const phase=snapshot.state.round*2+Number(snapshot.state.intermission>0);
+      if(phase!==this.siegePhase){
+        if(this.siegePhase)this.clearInputs();
+        this.siegePhase=phase;
+        replaceable=false;
+      }
+    }
+    for (const link of this.clients.keys()) send(link, message, replaceable);
   }
 
   sendInput(input) {

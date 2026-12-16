@@ -208,9 +208,35 @@ test('reject bad codes, unavailable rooms, and excess guests', async t => {
   assert.equal(host.roster.length, 8);
 });
 
+test('Crystal Siege preserves side changes through congestion and clears stale controls',async t=>{
+  const make=room(t), host=make(), guest=make();
+  await guest.join('Visitor',await host.host('Owner'));
+  host.start({mode:'siege',map:'greenwood',count:2});
+  const send=(round,intermission)=>host.sendFrame({crystals:[],state:{round,intermission}});
+  send(1,0);
+  await delay(0);
+  guest.sendInput({fire:true});
+  await delay(0);
+  assert.equal(host.inputs[1].fire,true);
+  guest.link.remote.dataChannel.bufferedAmount=88000;
+  send(1,0);
+  send(1,3);
+  send(1,2);
+  send(2,0);
+  await delay(0);
+  assert.deepEqual(guest.events.filter(e=>e.type==='frame').map(e=>e.snapshot.state),[
+    {round:1,intermission:0},{round:1,intermission:3},{round:2,intermission:0}
+  ]);
+  assert.deepEqual(host.inputs,{});
+  assert.equal(guest.id,1);
+  guest.sendInput({jump:true});
+  await delay(0);
+  assert.equal(host.inputs[1].jump,true);
+});
+
 test('an older room version cannot silently accept an incompatible snapshot layout', async t => {
   const make = room(t);
-  const legacy = new LocalPeer('stonefall-v9-ABCDEF');
+  const legacy = new LocalPeer('stonefall-v10-ABCDEF');
   try {
     await assert.rejects(make().join('Guest', 'ABCDEF'), /same game version/);
     assert.equal(legacy.links.length, 0);

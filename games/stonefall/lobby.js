@@ -6,6 +6,7 @@ import {restoreSetup,chooseMode,chooseArena,gameSettings,setupIssue,configure,ar
 import {armorSets} from './equipment.js';
 import {mapController} from './controller.js';
 import {getMap} from './maps.js';
+import {attackerTeam} from './siege.js';
 import {pollMenu} from './menu-pad.js';
 export {validGame,gameSettings} from './setup.js';
 export {buildFor} from './career.js';
@@ -201,6 +202,7 @@ export class Lobby {
     mode.querySelector('strong').textContent=current[0];
     mode.querySelector('span').textContent=current[1];
     $('briefing').textContent=zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
+      current===crystalSiege?'Best of 3 · 5 min per round · '+(p.bots[0].team?'Crimson defends first':'Gold attacks first'):
       p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders · 6s respawn':'Gold attackers · 2.8s respawn')+' · Switch sides in Setup':
       (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+
       (['gun','infected','siege'].includes(p.mode)?'':' · Target '+p.limit);
@@ -510,6 +512,8 @@ export class Lobby {
     this.arenaSiege=match.mode==='siege';
     this.modal(scores?'scores':'pause',scores?'Scoreboard':online?'Match live':'Paused',
       '<p>'+arenaModes(match.map.id)[match.mode][0]+'  ·  '+arenas[match.map.id]+'</p>'+
+      (match.crystals?'<p>Round '+match.state.round+' of 3 · Gold '+match.scores[0]+' – '+match.scores[1]+' Crimson · '+
+        (attackerTeam(match)?'Crimson':'Gold')+' attacks</p>':'')+
       (this.arenaSiege&&!scores?'<p>'+siegeReturns+'</p>':'')+
       (match.crystals?'<p>'+match.crystals.map((c,i)=>'ABC'[i]+' · '+c.name+' '+(c.hp?Math.ceil(100*c.hp/c.maxHp)+'%':'shattered')).join('   /   ')+'</p>':'')+
       (scores?'<div id="table"></div>':online?'<p>The match continues while this menu is open.</p>':'')+
@@ -532,7 +536,7 @@ export class Lobby {
     const title=match.winner<0?'Draw':split?'Winner · '+victor:win?'Victory':'Defeat';
     const {gain,unlocks}=recordMatch(p,match,me,win);
     save(p);
-    const summary=match.crystals?(match.winner===0?'Gold shattered all three crystals':'Crimson held the fort · '+match.scores[1]+' intact'):
+    const summary=match.crystals?victor+' wins the series '+match.scores[match.winner]+' – '+match.scores[1-match.winner]:
       match.mode==='zombies'?'Wave '+(match.zstate?.wave||1):
       match.teamMode?teams[0]+' '+match.scores[0]+' – '+match.scores[1]+' '+teams[1]:
       match.mode==='race'?match.limit+(match.limit===1?' lap':' laps'):'Target '+match.limit;

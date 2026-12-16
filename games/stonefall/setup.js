@@ -1,4 +1,5 @@
 import {botConfig,PERSONALITIES} from './bots.js';
+import {CRYSTAL_ROUND_SECONDS,CRYSTAL_WINS} from './siege.js';
 import {WEAPONS} from './loadouts.js';
 
 import {ARENAS,canRain,arenaWeather} from './maps.js';
@@ -22,9 +23,10 @@ export const modes={
 };
 // The host still sends the standard Siege mode. Only the arena changes
 // its rules, so switching maps never replaces a player's chosen mode.
-export const crystalSiege=['Crystal Siege','Gold infiltrates the fort to destroy all three crystals. Crimson wins if any survive the timer.','shard',3];
+export const crystalSiege=['Crystal Siege','Gold attacks first. Destroy all three crystals or defend at least one for five minutes. Switch sides each round. First to two wins.','shard',CRYSTAL_WINS];
+const crystalMatch=p=>p.mode==='siege'&&p.map==='greenwood';
 export const arenaModes=map=>map==='greenwood'?{...modes,siege:crystalSiege}:modes;
-export const siegeReturns='Gold attackers respawn in 2.8s. Crimson defenders respawn in 6s on the upper floor and drop through the opening into the sanctum.';
+export const siegeReturns='Attackers respawn in 2.8s. Defenders respawn in 6s on the upper floor and drop through the opening into the sanctum.';
 export const variants={
   survival:['Survival','Hold out against endless waves.','heart'],
   last:['Last Stand','Survive fifteen waves and defeat the final boss.','combat'],
@@ -98,8 +100,10 @@ export function gameSettings(p,party){
   const weather=arenaWeather(map,p.weather);
   const humans=party?.roster.length||p.locals, zombie=mode==='zombies';
   const count=Math.min(capacity(mode),zombie?humans+p.companions:Math.max(humans,p.count));
-  const target=mode==='gun'?WEAPONS.length:mode==='siege'&&map==='greenwood'?crystalSiege[3]:limit;
-  return {map,mode,difficulty,variant,limit:target,weather,duration,count,humans,
+  // Keep the saved time limit available when switching back to another mode.
+  const series=crystalMatch(p);
+  const target=mode==='gun'?WEAPONS.length:series?crystalSiege[3]:limit;
+  return {map,mode,difficulty,variant,limit:target,weather,duration:series?CRYSTAL_ROUND_SECONDS:duration,count,humans,
     timeOfDay:zombie?'night':p.timeOfDay,restriction:mode==='gun'?-1:p.restriction,
     bots:p.bots.slice(0,count).map(b=>({...b}))};
 }
@@ -108,6 +112,7 @@ export function validGame(s){
     &&is(times,s.timeOfDay)&&is(weather,s.weather)&&int(s.seed,0,0xffffffff)
     &&int(s.count,s.mode==='zombies'?1:2,capacity(s.mode))&&int(s.humans,1,s.count)
     &&int(s.limit,1,999)&&int(s.duration,60,3600)&&int(s.restriction,-1,2)
+    &&(!crystalMatch(s)||s.limit===CRYSTAL_WINS&&s.duration===CRYSTAL_ROUND_SECONDS)
     &&Array.isArray(s.bots)&&s.bots.length===s.count&&Array.from(s.bots).every(botValid);
 }
 export function setupIssue(p,party){
@@ -155,7 +160,7 @@ export function configure(lobby,split=false){
     const basic='<h3>Battlefield</h3><div class="rule-grid">'+
       select('map','Arena',zombie?haunted:arenas)+(zombie?select('variant','Operation',titles(variants)):select('mode','Mode',titles(Object.fromEntries(Object.entries(choices).filter(([k])=>k!=='zombies')))))+
       (zombie?select('companions','AI allies',range(0,Math.max(0,4-humans))):duel?'':select('count','Total fighters',range(Math.max(2,humans),12)))+
-      (zombie?'':select('duration','Time limit',minutes))+
+      (zombie?'':crystalMatch(p)?'<label>Round format<select disabled><option>5 min · Best of 3</option></select></label>':select('duration','Time limit',minutes))+
       (['gun','infected','siege','zombies'].includes(mode)?'':select('limit',mode==='race'?'Laps':mode==='last'?'Rounds to win':'Score limit',limits))+
       (zombie?'':select('timeOfDay','Time of day',times))+select('weather','Weather',weatherChoices(p.map))+
       (mode==='gun'?'':select('restriction','Equipment',equipment))+'</div>'+

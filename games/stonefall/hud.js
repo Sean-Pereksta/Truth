@@ -6,7 +6,8 @@ import {objectiveLabel} from './objectives.js';
 import {perfectWindow} from './equipment.js';
 import {abilities} from './career.js';
 import {tintOf} from './strokes.js';
-import {barrier,defender} from './siege.js';
+import {attackerTeam,barrier,defender} from './siege.js';
+const teams=['Gold','Crimson'];
 const names={dom:'Domination',relic:'Capture the Relic',last:'Last Warrior',duel:'Gladiator Duel',infected:'Infected',race:'Parkour Race',siege:'Siege',zombies:'Rise of the Fallen',team:'Team Deathmatch',ffa:'Deathmatch',hill:'King of the Hill',gun:'Gun Game'};
 const teal='#63efde',red='#ff7562',gold='#f4ca7c';
 const tau=Math.PI*2;
@@ -304,8 +305,9 @@ export class HUD {
     this.weapon.classList.toggle('locked',match.mode==='gun'||match.mode==='race'||match.restriction>=0);
     this.weapon.title=match.mode==='gun' ? 'Advance with each elimination' : 'Switch equipment (Q)';
     label(this.target,(match.teamMode ? 'First to ' : 'Goal ')+match.limit);
-    this.aScore.title=match.crystals?(me.team?'Intact':'Broken'):match.teamMode ? 'Your team' : 'Your eliminations';
-    this.bScore.title=match.crystals?(me.team?'Broken':'Intact'):match.teamMode ? 'Opposing team' : 'Top rival';
+    this.aScore.title=match.crystals?teams[me.team]:match.teamMode ? 'Your team' : 'Your eliminations';
+    this.bScore.title=match.crystals?teams[1-me.team]:match.teamMode ? 'Opposing team' : 'Top rival';
+    this.round=match.state.round;
     this.update(match,me,me,3,0);
   }
   event(e,match,me) {
@@ -362,6 +364,13 @@ export class HUD {
     if(this.feed.children.length>4) this.feed.lastElementChild.remove();
   }
   update(match,me,look,countdown,dt) {
+    const swap=match.crystals&&match.state.intermission>0;
+    if(match.crystals&&this.round!==match.state.round){
+      this.round=match.state.round;
+      this.memory.clear();this.feed.replaceChildren();
+      this.damage=this.marker=this.prize=this.recoil=this.scan=0;
+      this.killer='';
+    }
     const sec=Math.max(0,Math.ceil(match.remaining));
     label(this.clock,String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0'));
     if(this.amountTime>0){
@@ -378,8 +387,8 @@ export class HUD {
         badge.classList.toggle('down',!c.hp);
         if((hot||!c.hp&&match.time-c.lastHit<2.5)&&(!recent||c.lastHit>recent.lastHit))recent=c;
       }
-      this.hill.classList.toggle('alert',!!recent);
-      label(this.hill,recent?siteLetter(recent)+(recent.hp?' under attack':' shattered'):objectiveLabel(match,me));
+      this.hill.classList.toggle('alert',!!recent&&!swap);
+      label(this.hill,swap?'Switching sides':recent?siteLetter(recent)+(recent.hp?' under attack':' shattered'):objectiveLabel(match,me));
     }else if(match.gates){
       label(this.fort,match.gates.map(g=>{
         const b=barrier(g);
@@ -417,7 +426,7 @@ export class HUD {
     }else if(match.mode==='race'){
       label(this.aScore,me.captures);label(this.bScore,Math.max(...match.players.map(p=>p.captures)));
       label(this.target,'Gates');
-    }else if(match.crystals)label(this.target,'Siege');
+    }else if(match.crystals)label(this.target,'R'+match.state.round+' / 3');
     else if(['infected','siege'].includes(match.mode))label(this.target,match.mode==='infected'?'Alive':'Temple');
     const powerName=abilities[me.ability]?.[0];
     const info=[s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
@@ -428,7 +437,7 @@ export class HUD {
     this.reticle.style.color=ready?gold:me.charge?'#83e2fc':'';
     const hint=me.prompt?.replace('Hold Use',this.hud.classList.contains('controller')?'Hold Use':
       matchMedia('(pointer:coarse)').matches?'Hold Use':'Hold R');
-    const upstairs=match.mode==='siege'&&me.team===1&&me.hp&&countdown<=0&&
+    const upstairs=match.mode==='siege'&&defender(match,me)&&me.hp&&countdown<=0&&!swap&&
       match.garrison?.some(s=>s.y>0&&Math.abs(me.y-s.y)<.2&&Math.hypot(me.x-s.x,me.z-s.z)<3.5);
     label(this.prompt,hint||me.reward||(me.reviveProgress?'Reviving '+Math.floor(me.reviveProgress*100)+'%':
       match.time-me.parried<.65?'Parry':me.guard?'Guard':me.perfect?'Perfect release':ready?'Release':me.charge?'Focus':me.slide?'Sliding':
@@ -477,12 +486,18 @@ export class HUD {
     this.hud.classList.toggle('focused',!!look.aim);
     const gap=(look.aim ? 4 : 7)+this.recoil*34+me.speed*.37;
     this.reticle.style.setProperty('--gap',gap.toFixed(1)+'px');
-    this.notice.hidden=!(countdown>0 || !me.hp);
+    this.notice.hidden=!(swap || countdown>0 || !me.hp);
     this.reticle.hidden=!this.notice.hidden;
-    if(countdown>0) {
+    if(swap){
+      const attacking=attackerTeam(match);
+      const winner=match.crystals.some(c=>c.hp)?1-attacking:attacking;
+      label(this.title,teams[winner]+' wins round '+match.state.round);
+      label(this.subtitle,teams[me.team]+' · '+(me.team===attacking?'Defend':'Attack')+
+        ' next · '+Math.ceil(match.state.intermission)+'s');
+    }else if(countdown>0) {
       label(this.title,Math.ceil(countdown));
       label(this.subtitle,match.crystals?
-        (me.team?'Crimson · Keep one crystal intact':'Gold · Destroy crystals A, B and C'):
+        teams[me.team]+(defender(match,me)?' · Keep one crystal intact':' · Destroy crystals A, B and C'):
         match.gates?defender(match,me)?'Defend · Hold Use inside to raise walls':'Break a door · Capture the temple':names[match.mode]);
     } else if(!me.hp) {
       label(this.title,me.downed?'Down · '+Math.ceil(me.downed)+'s':s?'Return next wave':match.mode==='last'?'Out this round':
@@ -529,7 +544,7 @@ export class Views {
   update(m,looks,countdown,dt){
     this.items.forEach((item,i)=>item.update(m,m.players[item.id],looks[i],countdown,dt));
     if(this.board){
-      label(this.board.children[1],m.crystals?'Crystal Siege':names[m.mode]);
+      label(this.board.children[1],m.crystals?'Round '+m.state.round+' · Gold '+m.scores[0]+' – '+m.scores[1]+' Crimson':names[m.mode]);
       label(this.board.lastChild,m.players.map(p=>p.name+'     '+p.kills+' / '+p.deaths).join('\n'));
     }
   }

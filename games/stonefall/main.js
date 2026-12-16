@@ -125,10 +125,14 @@ function receive(e){
     if(!round?.replica || round.done) return;
     const first=!round.replica.seq;
     const wasAlive=round.me.hp>0;
+    const before=round.match.state.round;
     if(round.replica.receive(e.snapshot)){
       round.countdown=round.replica.countdown;
       round.lastFrame=performance.now();
-      if(first || !wasAlive && round.me.hp) {
+      if(round.match.crystals&&round.match.state.round!==before){
+        // The packet with the spawn event can be missed during a side swap.
+        round.seats.reset(round.me,weaponSlot(round.me.weapon));
+      }else if(first || !wasAlive && round.me.hp) {
         if(!first) controls.weapon=startSlot(round.me.kit);
         controls.look.yaw=round.me.yaw;
         controls.look.pitch=round.me.pitch;
@@ -286,7 +290,7 @@ function advance(r,dt){
       leave();home();lobby.toast('The host stopped responding.');return;
     }
     const input=inputs[me.id];
-    if(send && replica.seq) {
+    if(send && replica.seq && !(match.crystals&&match.state.intermission)) {
       party.sendInput(input);
       r.network=1/30;
     }
@@ -295,9 +299,15 @@ function advance(r,dt){
     else {
       r.elapsed+=dt;
       if(party)Object.assign(inputs,party.inputs);
+      const before=match.state.round;
       while(r.elapsed>=step && !match.over){
         match.step(step,inputs);
         r.elapsed-=step;
+        if(match.crystals&&match.state.round!==before){
+          // Align local seats to the new spawns before reading any more input.
+          r.network=0;
+          break;
+        }
       }
     }
   }
@@ -306,7 +316,7 @@ function advance(r,dt){
     party.sendFrame(pack(match,r.events,r.countdown));
     r.events.length=0;r.network=1/15;
   }
-  const count=Math.ceil(r.countdown);
+  const count=Math.ceil(match.crystals&&match.state.intermission||r.countdown);
   if(count!==r.lastCount){
     r.lastCount=count;
     sound.play(count?'count':'start');
@@ -322,7 +332,7 @@ function advance(r,dt){
     controls.enable(false);
     // Give the winning blow time to land even when it ends the match
     // on the wind-up tick. Never advance the finished simulation.
-    if(match.crystals&&match.winner===0)r.outro=.87;
+    if(match.crystals?.every(c=>!c.hp))r.outro=.87;
     else if(r.feedback.length||view.pulses.some(q=>q.body&&view.clock-q.born<.1))r.outro=.38;
     else results(r);
   }

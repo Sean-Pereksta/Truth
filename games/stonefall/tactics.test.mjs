@@ -104,13 +104,42 @@ test('unopposed attackers use real movement and attacks to finish all three site
   for(const restriction of [-1,2]){
     const m=match([1,0,0,0,0],restriction);
     m.players[0].hidden=true;
-    for(let i=0;i<60*150&&!m.over;i++){
+    for(let i=0;i<60*150&&!m.state.intermission;i++){
       m.step(dt);
       m.events.length=0;
     }
-    assert.equal(m.winner,0,'restriction '+restriction);
+    assert.deepEqual(m.scores,[1,0],'restriction '+restriction);
     assert.ok(m.crystals.every(c=>!c.hp));
     assert.ok(m.players.some(p=>p.climbs&&p.shots));
     assert.equal(m.players.reduce((n,p)=>n+p.captures,0),3);
+    for(let i=0;i<60*6;i++)m.step(dt);
+    assert.equal(m.state.round,2);
+    // The same Gold bots now leave the upper room and cover the fort.
+    for(const p of m.players.slice(1)){
+      assert.ok(p.brain.deployed);
+      assert.ok(p.brain.order);
+      assert.equal(p.team,0);
+    }
+    assert.ok(m.crystals.every(c=>c.hp===c.maxHp));
   }
+});
+
+test('Crimson sentries become the assault team and can win the series',()=>{
+  const m=match([0,1,1,1,1]);
+  for(let i=0;i<60*5;i++)m.step(dt);
+  const sentries=m.players.slice(1);
+  assert.ok(sentries.every(p=>p.brain.deployed));
+  m.remaining=.001;
+  for(let i=0;i<60*4;i++)m.step(dt);
+  assert.equal(m.state.round,2);
+  assert.deepEqual(m.scores,[0,1]);
+  assert.ok(sentries.every(p=>p.team===1&&p.z>0&&!p.brain.deployed));
+  m.players[0].hidden=true;
+  for(let i=0;i<60*150&&!m.over;i++){
+    m.step(dt);
+    m.events.length=0;
+  }
+  assert.deepEqual(m.scores,[0,2]);
+  assert.equal(m.winner,1);
+  assert.equal(sentries.reduce((n,p)=>n+p.captures,0),3);
 });

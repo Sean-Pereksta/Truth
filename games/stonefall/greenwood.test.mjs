@@ -6,7 +6,7 @@ import {ARENAS,getMap} from './maps.js';
 import {gameSettings,modes,restoreSetup,validGame} from './setup.js';
 import {canStand,blockTime} from './movement.js';
 import {objectiveLabel} from './objectives.js';
-import {CRYSTAL_HP,batter,fortify} from './siege.js';
+import {CRYSTAL_HP,attackerTeam,batter,fortify} from './siege.js';
 import {Replica,pack} from './sync.js';
 import {ArenaEffects} from './arenaFx.js';
 
@@ -14,7 +14,10 @@ const dt=1/60;
 function game(options={}){
   return new Match({map:getMap('greenwood'),mode:'siege',count:2,humans:2,seed:28,...options});
 }
-const strike=(m,c,damage=CRYSTAL_HP)=>batter(m,m.players[0],c,damage,c.x,1.3,c.z+.73);
+const strike=(m,c,damage=CRYSTAL_HP)=>batter(m,m.players[attackerTeam(m)],c,damage,c.x,1.3,c.z+.73);
+function advance(m,ticks){
+  for(let i=0;i<ticks;i++)m.step(dt,[{},{}]);
+}
 
 test('Greenwood adds 50–75% more playable area and keeps every non-crystal ruleset',()=>{
   const map=getMap('greenwood');
@@ -44,8 +47,8 @@ test('Greenwood adds 50–75% more playable area and keeps every non-crystal rul
 
 test('all three sites are shielded from spawn, stop shots and open individually',()=>{
   const m=game(),[a,b]=m.players;
-  assert.equal(m.limit,3);
-  assert.deepEqual(m.scores,[0,3]);
+  assert.equal(m.limit,2);
+  assert.deepEqual(m.scores,[0,0]);
   assert.match(objectiveLabel(m,a),/Destroy crystals/);
   assert.match(objectiveLabel(m,b),/Defend crystals/);
   assert.ok(a.z>0 && b.z<0);
@@ -58,10 +61,11 @@ test('all three sites are shielded from spawn, stop shots and open individually'
     }
   }
   Object.assign(a,m.map.zone);
-  for(let i=0;i<31*60;i++)m.step(dt);
-  assert.deepEqual(m.scores,[0,3]);
+  advance(m,31*60);
+  assert.deepEqual(m.scores,[0,0]);
+  let left=3;
   for(const i of [2,0,1]){
-    const c=m.crystals[i],left=m.scores[1]-1;
+    const c=m.crystals[i];
     assert.equal(c.hp,CRYSTAL_HP);
     assert.equal(batter(m,b,c,9999,c.x,1,c.z),false);
     assert.ok(strike(m,c,CRYSTAL_HP-1));
@@ -71,23 +75,101 @@ test('all three sites are shielded from spawn, stop shots and open individually'
     assert.ok(strike(m,c));
     assert.equal(strike(m,c),false);
     assert.ok(c.disabled&&canStand(m,c.x,0,c.z));
-    assert.deepEqual(m.scores,[3-left,left]);
+    left--;
+    assert.deepEqual(m.scores,[Number(!left),0]);
+    assert.ok(objectiveLabel(m,a).includes(left+' left'));
     assert.equal(a.captures,3-left);
-    assert.equal(m.over,left===0);
+    assert.equal(m.over,false);
     assert.notEqual(m.goal(a),c);
   }
-  assert.equal(m.winner,0);
+  assert.equal(m.state.intermission,3);
+  assert.equal(m.winner,-1);
   assert.equal(a.kills,0);
 });
 
-test('Crimson wins at timeout even if only one hit point on one site remains',()=>{
+test('one HP on a single crystal wins the five-minute round and a second win ends the series early',()=>{
   const m=game({duration:1}),[a,b,c]=m.crystals;
+  assert.equal(m.remaining,300);
+  assert.equal(CRYSTAL_HP,1200);
   strike(m,a);strike(m,b);strike(m,c,CRYSTAL_HP-1);
-  for(let i=0;i<60;i++)m.step(dt);
-  assert.ok(m.over);
-  assert.equal(m.winner,1);
+  advance(m,60*300-1);
+  assert.ok(m.remaining>0&&!m.state.intermission);
+  advance(m,1);
+  assert.equal(m.remaining,0);
+  assert.deepEqual(m.scores,[0,1]);
+  assert.ok(!m.over);
   assert.equal(strike(m,c),false);
   assert.ok(new Replica(game()).receive(pack(m)));
+  advance(m,180);
+  assert.equal(m.state.round,2);
+  assert.equal(m.remaining,300);
+  assert.equal(batter(m,m.players[0],a,100,0,0,0),false);
+  for(const site of m.crystals)strike(m,site);
+  assert.ok(m.over);
+  assert.equal(m.winner,1);
+  assert.deepEqual(m.scores,[0,2]);
+  advance(m,181);
+  assert.equal(m.state.round,2);
+  assert.ok(new Replica(game()).receive(pack(m)));
+});
+
+test('a tied series swaps twice, resets damage, changes respawn times and awards a single 2–1 win',()=>{
+  const m=game(),[gold,red]=m.players;
+  const guest=game(),peer=new Replica(guest);
+  assert.ok(peer.receive(pack(m)));
+  for(let round=1;round<=3;round++){
+    const [attack,defend]=round===2?[red,gold]:[gold,red];
+    assert.equal(m.state.round,round);
+    assert.equal(m.remaining,300);
+    assert.equal(attack.y,0);
+    assert.ok(attack.z>30&&defend.y===5.4&&defend.z<-26);
+    assert.ok(m.crystals.every(c=>c.hp===1200&&!c.disabled&&c.lastHit<0&&!canStand(m,c.x,0,c.z)));
+    assert.match(objectiveLabel(m,attack),/Destroy crystals/);
+    assert.match(objectiveLabel(m,defend),/Defend crystals/);
+    attack.shield=defend.shield=0;
+    m.hit(attack,defend,0,false,0,1,0,999);
+    m.hit(defend,attack,0,false,0,1,0,999);
+    assert.equal(attack.respawn,2.8);
+    assert.equal(defend.respawn,6);
+    advance(m,360);
+    assert.ok(attack.hp&&attack.z>30&&defend.hp&&defend.y===5.4);
+    m.fire(attack);
+    assert.ok(m.projectiles.length);
+    for(const c of m.crystals)strike(m,c);
+    assert.equal(m.projectiles.length,0);
+    assert.equal(m.spent.length,0);
+    if(round===3)break;
+    const frozen=m.remaining;
+    advance(m,179);
+    assert.equal(m.remaining,frozen);
+    assert.equal(m.state.round,round);
+    advance(m,1);
+    // Drop every intermission update, including the spawn events.
+    assert.ok(peer.receive(pack(m)));
+    assert.deepEqual(guest.scores,m.scores);
+    assert.equal(guest.state.round,round+1);
+    assert.equal(guest.remaining,300);
+    assert.ok(guest.crystals.every(c=>c.hp===1200&&!c.disabled));
+    assert.equal(guest.players[attack.id].y,5.4);
+  }
+  assert.ok(m.over&&m.winner===0);
+  assert.deepEqual(m.scores,[2,1]);
+  assert.ok(peer.receive(pack(m)));
+  assert.ok(guest.over&&guest.winner===0);
+  assert.equal(gold.captures,6);
+  assert.equal(red.captures,3);
+});
+
+test('only Crystal Siege overrides the saved time and round target',()=>{
+  const custom=restoreSetup({map:'greenwood',mode:'siege',duration:900,limit:8});
+  const settings={...gameSettings(custom),seed:11};
+  assert.ok(validGame(settings));
+  assert.equal(settings.duration,300);
+  assert.equal(settings.limit,2);
+  assert.ok(!validGame({...settings,duration:600}));
+  assert.ok(!validGame({...settings,limit:1}));
+  assert.equal(gameSettings({...custom,map:'harbor'}).duration,900);
+  assert.equal(gameSettings({...custom,mode:'team'}).duration,900);
 });
 
 test('direct shots, discs and close hits share crystal health, walls and friendly fire rules',()=>{
@@ -137,8 +219,9 @@ test('complete snapshots repair dropped crystal updates and reject inconsistent 
   host.step(dt);
   strike(host,host.crystals[2],72);
   for(const mutate of [f=>delete f.crystals,f=>f.crystals.pop(),
-      f=>f.crystals[0][0]=1,f=>f.crystals[2][0]=-1,f=>f.crystals[2][0]=CRYSTAL_HP+1,
-      f=>f.crystals[1][1]=NaN,f=>f.crystals[1][1]=999999,f=>f.scores[1]=0]){
+      f=>f.crystals[0][0]=.5,f=>f.crystals[2][0]=-1,f=>f.crystals[2][0]=CRYSTAL_HP+1,
+      f=>f.crystals[1][1]=NaN,f=>f.crystals[1][1]=999999,f=>f.scores[1]=1,
+      f=>f.crystals.forEach(c=>c[0]=0),f=>f.state.round=4,f=>f.remaining=301]){
     const f=pack(host);
     mutate(f);
     assert.equal(peer.receive(f),false);
@@ -153,8 +236,8 @@ test('complete snapshots repair dropped crystal updates and reject inconsistent 
   assert.equal(guest.players[0].captures,1);
   strike(host,host.crystals[1]);strike(host,host.crystals[2]);
   assert.ok(peer.receive(pack(host)));
-  assert.ok(guest.over&&guest.winner===0);
-  assert.deepEqual(guest.scores,[3,0]);
+  assert.ok(!guest.over&&guest.state.intermission===3);
+  assert.deepEqual(guest.scores,[1,0]);
 });
 
 test('crystal batches, markers and fragments follow damage, sides and mode changes',()=>{

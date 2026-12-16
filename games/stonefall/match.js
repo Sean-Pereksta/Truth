@@ -10,7 +10,7 @@ import {initZombies,stepZombies,zombieAction,zombieDamage,zombieKill} from './zo
 import {objectives,tickObjectives,goal} from './objectives.js';
 import {BASE_HP,activate,armorOf,chill,heal,perfectWindow,replenish} from './equipment.js';
 import {cleanBuild} from './build.js';
-import {fortify,initFort,defender,defend,batter,strikeGate} from './siege.js';
+import {fortify,initFort,defender,defend,batter,strikeGate,attackerTeam,resetCrystals,winCrystalRound} from './siege.js';
 import {rebound,settle,RADIUS} from './rebound.js';
 import {swingContact} from './contact.js';
 
@@ -247,7 +247,7 @@ export class Match {
     const spawns=guard?this.garrison:this.map.spawns;
     let best=-Infinity, at=spawns[0];
     for (let i=0;i<spawns.length;i++) {
-      if (!guard && this.teamMode && Number(i>=spawns.length/2)!==p.team) continue;
+      if (!guard && this.teamMode && Number(i>=spawns.length/2)!==(this.crystals?0:p.team)) continue;
       const s=spawns[i];
       let closest=40,threat=32;
       for (const q of this.players) {
@@ -539,6 +539,7 @@ export class Match {
     }
   }
   endOnTime() {
+    if(this.crystals)return winCrystalRound(this,1-attackerTeam(this));
     if(this.mode==='infected')return this.finish(0);
     if(this.mode==='siege')return this.finish(1);
     if(this.mode==='race'){
@@ -568,9 +569,33 @@ export class Match {
   step(dt,inputs={}) {
     if (this.over || !Number.isFinite(dt) || dt<=0) return;
     const opening=this.time===0;
+    // Network timestamps and hit effects use a continuous match clock.
+    // Only the five-minute objective clock restarts when the sides swap.
+    if(this.crystals){
+      if(this.state.intermission){
+        this.time+=Math.min(dt,this.state.intermission);
+        this.state.intermission=Math.max(0,this.state.intermission-dt);
+        if(this.state.intermission<1e-8){
+          this.state.intermission=0;
+          this.state.round++;
+          resetCrystals(this);
+          // Clear every old position before selecting the first new spawn.
+          for(const p of this.players)p.hp=0;
+          for(const p of this.players){
+            p.streak=p.abilityTime=0;
+            p.guardHeld=p.abilityHeld=false;
+            this.spawn(p);
+          }
+        }
+        return;
+      }
+      dt=Math.min(dt,this.remaining);
+      this.remaining-=dt;
+      if(this.remaining<1e-8)this.remaining=0;
+    }
     this.time+=dt;
     settle(this,dt);
-    this.remaining=Math.max(0,this.duration-this.time);
+    if(!this.crystals)this.remaining=Math.max(0,this.duration-this.time);
     if(this.state.intermission>0){
       this.state.intermission=Math.max(0,this.state.intermission-dt);
       if(!this.state.intermission){
@@ -615,7 +640,7 @@ export class Match {
       }
       const input=request ?? (p.id ? this.bot(p,dt) : {});
       this.action(p,input,dt);
-      if (this.over) return;
+      if (this.over || this.state.intermission) return;
     }
     for(const q of this.actors())if(q.push||q.burn){
       stepImpact(this,q,dt);
@@ -637,7 +662,7 @@ export class Match {
     }
     for (let i=this.projectiles.length-1;i>=0;i--) {
       if (!this.advance(this.projectiles[i],dt)) this.projectiles.splice(i,1);
-      if (this.over) return;
+      if (this.over || this.state.intermission) return;
     }
     if(this.mode==='zombies')return stepZombies(this,dt,inputs);
     tickObjectives(this,dt);

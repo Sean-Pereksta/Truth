@@ -1,3 +1,4 @@
+import {defender} from './siege.js';
 // Ground objectives are cylinders. Crossing a balcony overhead doesn't count.
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const on=(p,q,r)=>p.hp>0 && Math.abs(p.y-(q.y||0))<.65 && distance(p,q)<r;
@@ -120,7 +121,7 @@ export function objectiveLabel(m,p){
     case 'race':return 'Gate '+(s.race[p.id]+1)+' / '+s.checkpoints.length+'   ·   Lap '+Math.min(m.limit,s.laps[p.id]+1)+' / '+m.limit;
     case 'last':return s.intermission?'Next round in '+Math.ceil(s.intermission):'Round '+s.round+'   ·   One life';
     case 'infected':return t?'Convert all survivors':'Survive until time runs out';
-    case 'siege':return m.crystals?(t?'Defend':'Destroy')+' crystals · '+m.scores[1]+' left':
+    case 'siege':return m.crystals?(defender(m,p)?'Defend':'Destroy')+' crystals · '+m.crystals.filter(c=>c.hp).length+' left':
       (t?'Defend':'Capture')+' the temple   ·   '+Math.ceil(s.temple)+'%';
     case 'zombies':return m.zstate.objective;
     default:return '';

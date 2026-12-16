@@ -6,11 +6,15 @@ import {armSanctum} from './greenwood.js';
 
 export const GATE_HP=1680, WALL_HP=960;
 export const CRYSTAL_HP=1200;
+export const CRYSTAL_ROUND_SECONDS=300, CRYSTAL_WINS=2;
 const signs=[-1,1];
 const inside=p=>Math.abs(p.x)<4.7 && Math.abs(p.z)<4.75;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const isSiege=o=>o.mode==='siege'||o.mode==='zombies'&&(o.variant||o.zstate?.variant)==='siege';
-export const defender=(m,p)=>p.team===(m.mode==='zombies'?0:1);
+// Team identity stays fixed for the roster, careers, and round score.
+// Only the role, spawn area and objective allegiance change at halftime.
+export const attackerTeam=m=>m.crystals&&m.state.round===2?1:0;
+export const defender=(m,p)=>p.team===(m.mode==='zombies'?0:1-attackerTeam(m));
 
 export function fortify(map,options) {
   if(!isSiege(options)||map.fort||map.crystalSiege)return map;
@@ -70,12 +74,25 @@ export function fortify(map,options) {
   return {...map,fort:true,blocks,ladders,stations,sanctumDrops};
 }
 
+export function resetCrystals(m){
+  m.remaining=m.duration;
+  for(const c of m.crystals)Object.assign(c,{hp:c.maxHp,lastHit:-100,disabled:false});
+}
+
+export function winCrystalRound(m,team){
+  if(m.over||m.state.intermission)return;
+  m.projectiles.length=m.spent.length=0;
+  if(++m.scores[team]===m.limit)return m.finish(team);
+  m.state.intermission=3;
+}
+
 export function initFort(m){
   if(m.map.crystalSiege){
     m.garrison=m.map.garrison;
     m.crystals=m.blocks.filter(b=>b.kind==='crystal');
-    for(const c of m.crystals){c.hp=c.maxHp;c.lastHit=-100;}
-    m.limit=m.scores[1]=m.crystals.length;
+    m.duration=CRYSTAL_ROUND_SECONDS;
+    m.limit=CRYSTAL_WINS;
+    resetCrystals(m);
     return;
   }
   if(!m.map.fort)return;
@@ -135,7 +152,7 @@ function emit(m,p,block,x,y,z,damage,weapon=p.weapon){
 export function batter(m,p,block,damage,x,y,z,weapon=p.weapon) {
   if(!block?.destructible||block.disabled||defender(m,p))return false;
   if(block.kind==='crystal'){
-    if(m.over||!(damage>0))return false;
+    if(m.over||m.state.intermission||!(damage>0))return false;
     const loss=Math.min(block.hp,Math.max(1,Math.round(damage)));
     block.hp-=loss;
     block.lastHit=m.time;
@@ -144,9 +161,7 @@ export function batter(m,p,block,damage,x,y,z,weapon=p.weapon) {
       // Navigation, sight and movement all read this same block.
       block.disabled=true;
       p.captures++;
-      m.scores[0]++;
-      m.scores[1]--;
-      if(!m.scores[1])m.finish(0);
+      if(m.crystals.every(c=>!c.hp))winCrystalRound(m,p.team);
     }
     return true;
   }

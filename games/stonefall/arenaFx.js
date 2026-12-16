@@ -1,4 +1,5 @@
 import * as T from './three.module.js';
+import {attackerTeam} from './siege.js';
 const {sin,cos,PI}=Math;
 const colors=[0x32f3e5,0xff5536,0xffc553];
 const spells={plague:0xb0d954,fire:0xff5017,venom:0x45ff80,storm:0xffc17f,corruption:0xcc49ff,
@@ -302,7 +303,7 @@ export class ArenaEffects {
       });break;
       case 'siege':
         if(m.crystals){
-          m.crystals.forEach((c,i)=>{if(c.hp)out[i].update(c,1.23,team(1),t,'ABC'[i]);});
+          m.crystals.forEach((c,i)=>{if(c.hp)out[i].update(c,1.23,team(1-attackerTeam(m)),t,'ABC'[i]);});
           break;
         }
         // The original Siege uses a single capture zone like Hill.

@@ -72,7 +72,7 @@ Jump toward a wall and hold forward to pull over any reachable edge with a clear
 | Gladiator Duel | Win a head-to-head match. |
 | Infected | Outlast the infected or convert every survivor. |
 | Parkour Race | Finish the selected laps in checkpoint order. |
-| Siege | On Greenwood, Gold destroys three crystals. On the other maps, Gold breaks through a gate and captures the temple. Crimson wins at timeout. |
+| Siege | Greenwood has a best-of-three fight over three crystals. On the other maps, Gold breaks through a gate and captures the temple. Crimson wins at timeout. |
 
 Setup includes duration, targets, weather, time of day, equipment limits, individual bot settings and team composition. The six difficulties vary perception and decision-making. Personalities affect how each bot moves and pursues objectives.
 
@@ -80,11 +80,13 @@ Setup includes duration, targets, weather, time of day, equipment limits, indivi
 
 Select **Play → Change mode → Crystal Siege** to load the forest and its objectives together. To keep your current mode, choose **Greenwood Bastion** from the arena grid instead.
 
-- **Gold** starts south of the forest. Destroy A in the west courtyard, B inside the Keep and C in the east courtyard in any order. Each crystal has 1,200 HP. Use direct hits to break it. Standing on a site alone has no effect.
-- **Crimson** wins if any crystal survives. Watch the three health badges and radar for attacks. A damaged crystal flashes and develops deeper branching cracks as its health falls. Shattered crystals stay down, and you can walk through the empty sockets.
+The first team to win two rounds wins the match. Each round lasts up to **five minutes**. Gold attacks first, Crimson attacks second and Gold attacks again if the score is tied. A three-second break shows the winner and your next assignment. All three crystals return to full health as the teams swap roles. You retain your team, round wins and personal stats.
+
+- **Attackers** start south of the forest. Destroy A in the west courtyard, B inside the Keep and C in the east courtyard in any order. Each crystal has 1,200 HP. Use direct hits to break it. Standing on a site alone has no effect.
+- **Defenders** win the round if any crystal survives. Watch the three health badges and radar for attacks. A damaged crystal flashes and develops deeper branching cracks as its health falls. Shattered crystals stay down for that round, and you can walk through the empty sockets.
 - Bots split between ground and canopy routes, alternate covering fire with movement and briefly suppress a crossing after losing sight of a rival. Sentries cover windows and entrances while reserves respond to damage.
 
-In every **Arena Siege** match, Gold returns after 2.8 seconds. Crimson returns after 6 seconds on the upper floor. Follow the gold markings and drop into the sanctum to defend it. Greenwood has two drop shafts above the Keep. The other temples have open inner balconies. The upstairs floor never counts as occupying the temple.
+In every **Arena Siege** match, attackers return after 2.8 seconds. Defenders return after 6 seconds on the upper floor. Follow the gold markings and drop into the sanctum to defend it. Greenwood has two drop shafts above the Keep. The other temples have open inner balconies. The upstairs floor never counts as occupying the temple.
 
 ### Guarding the temple
 
@@ -163,7 +165,7 @@ High and Ultra use detailed surface relief, sky reflections, moving shadows and 
 
 ### Private rooms
 
-Reload before playing so everyone uses the same version. Private rooms use protocol 10 to synchronize crystal damage, fortifications and spent casts. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between rounds to invite more players.
+Reload before playing so everyone uses the same version. Private rooms use protocol 11 to synchronize round wins, side changes, crystal damage, fortifications and spent casts. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between matches to invite more players.
 
 Private matches load [PeerJS 1.5.5](https://github.com/peers/peerjs/tree/v1.5.5) from jsDelivr on demand and use PeerServer Cloud for signaling. Join people you trust. WebRTC connects devices directly and can disclose network addresses to peers. Restrictive networks can prevent connections. Rooms end when the host leaves. Solo games require no signaling or account.
 

@@ -494,9 +494,10 @@ function decide(m,p,skill) {
 export function bot(p,dt) {
   const m=this, b=p.brain;
   const skill=SKILL[p.difficulty]||SKILL[m.difficulty]||SKILL.normal;
+  if(m.crystals&&m.state.intermission)return {};
   // Exit the upper spawn by the nearest shaft before routing on the
   // ground floor. Stay spread across wide openings to avoid a bottleneck.
-  if(!b.deployed&&m.mode==='siege'&&p.team===1&&m.map.sanctumDrops){
+  if(!b.deployed&&m.mode==='siege'&&defender(m,p)&&m.map.sanctumDrops){
     if(p.y>.01){
       const hole=closest(p,m.map.sanctumDrops);
       const x=hole.x+clamp(p.x-hole.x,.9-hole.w/2,hole.w/2-.9);

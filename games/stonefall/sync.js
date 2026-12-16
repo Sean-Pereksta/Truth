@@ -5,7 +5,7 @@ import {SPEAR, WEAPONS, weaponSlot, slotWeapon, traits, validKit} from './loadou
 import {BASE_HP} from './equipment.js';
 import {cleanBuild} from './build.js';
 import {undeadKinds} from './zombies.js';
-import {gateState,applyGates} from './siege.js';
+import {gateState,applyGates,attackerTeam} from './siege.js';
 import {SPENT_CAP} from './rebound.js';
 
 // Positional rows avoid repeating key names for every member of a horde.
@@ -21,11 +21,13 @@ function snapshotState(m){
   const s=m.state;
   return {points:s.points.map(p=>[p.owner,p.capturing,round(p.progress)]),
     carriers:s.carriers.slice(),race:s.race.slice(),laps:s.laps.slice(),
-    temple:round(s.temple),round:s.round,intermission:round(s.intermission)};
+    temple:round(s.temple),round:s.round,intermission:timer(s.intermission)};
 }
 const sequence = new WeakMap();
 const milli = value => Math.round(value * 1000);
 const round = value => milli(value) / 1000;
+// A positive sub-millisecond timer still belongs to the current phase.
+const timer = value => value>0 ? Math.max(.001,round(value)) : round(value);
 const radians = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clean = name => [...name.replace(/[\p{C}<>&]/gu, '').trim()].slice(0, 18).join('') || 'Guest';
 
@@ -52,7 +54,7 @@ export function pack(match, events = [], countdown = 0) {
     ])}),
     extra:match.players.map(p=>extra(p,match.map.ladders)),state:snapshotState(match),
     undead:match.zombies.map(z=>undead(z,match.time)),zstate:match.zstate?structuredClone(match.zstate):null,
-    seq, time: round(match.time), remaining: round(match.remaining),
+    seq, time: round(match.time), remaining: timer(match.remaining),
     countdown: Math.max(0, round(countdown)),
     over: match.over, winner: match.winner, scores: match.scores.slice(),
     zoneTeam: match.zoneTeam, zoneContested: match.zoneContested,
@@ -199,6 +201,28 @@ function unpackState(f,m){
     for(const b of m.blocks)if(b.station!=null)b.disabled=m.zstate.open.includes(b.station);
   }
 }
+
+// Round scores remain attached to the players' original team. A complete
+// snapshot must describe the score and role even if a side swap was missed.
+function validSeries(f,m){
+  const {round,intermission}=f.state;
+  if(!int(round,m.state.round,3)||f.remaining>m.duration||f.time>3*m.duration+6||
+      !list(f.crystals,m.crystals.length,(a,i)=>row(a,2)&&
+        int(a[0],0,m.crystals[i].maxHp)&&int(a[1],-100000,milli(f.time))))return false;
+  const same=round===m.state.round;
+  if(same&&(f.remaining>m.remaining||f.crystals.some(([hp],i)=>hp>m.crystals[i].hp)))return false;
+  const intact=f.crystals.some(([hp])=>hp>0);
+  const ended=f.over||intermission>0;
+  const wins=f.scores;
+  if(wins[0]+wins[1]!==round-1+Number(ended)||
+      wins.some((n,i)=>n<m.scores[i]||n>(f.over?m.limit:m.limit-1)))return false;
+  if(!f.over&&f.winner!==-1)return false;
+  if(!ended)return intact&&f.remaining>0;
+  if(intact&&f.remaining>0)return false;
+  const attack=attackerTeam(f),won=intact?1-attack:attack;
+  if(same&&!m.state.intermission&&wins[won]!==m.scores[won]+1)return false;
+  return f.over ? !intermission&&f.winner===won&&wins[won]===m.limit : wins[won]>0;
+}
 function validFrame(f, match) {
   const last = match.players.length - 1;
   if (!f || !Number.isSafeInteger(f.seq) || !between(f.time, 0, 86401) ||
@@ -215,11 +239,7 @@ function validFrame(f, match) {
         int(a[0],0,match.gates[i].door.maxHp)&&int(a[1],0,match.gates[i].wall.maxHp)))return false;
   }else if(f.gates!==undefined)return false;
   if(match.crystals){
-    if(!list(f.crystals,match.crystals.length,(a,i)=>row(a,2)&&
-        int(a[0],0,match.crystals[i].maxHp)&&int(a[1],-100000,milli(f.time))))return false;
-    const alive=f.crystals.filter(([hp])=>hp>0).length;
-    if(f.scores[1]!==alive||f.scores[0]!==f.crystals.length-alive||
-      (!alive&&!f.over)||(f.over&&f.winner!==Number(alive>0)))return false;
+    if(!validSeries(f,match))return false;
   }else if(f.crystals!==undefined)return false;
   if(f.burn!==undefined&&!list(f.burn,f.players.length+f.undead.length,v=>int(v,0,1500)))return false;
   const max=match.mode==='zombies'?139:last;
@@ -274,7 +294,8 @@ export class Replica {
   receive(frame) {
     const m = this.match;
     if (!validFrame(frame, m) || frame.seq <= this.seq || (this.seq && frame.time < m.time)) return false;
-    const snap = !this.seq || frame.over || frame.time - m.time > .25;
+    const snap = !this.seq || frame.over || frame.time - m.time > .25 ||
+      (m.crystals && m.state.round!==frame.state.round);
     this.seq = frame.seq;
     this.countdown = frame.countdown;
     this.targets.length = 0;
