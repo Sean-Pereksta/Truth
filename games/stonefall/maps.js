@@ -5,9 +5,17 @@ export const ARENAS={
   colosseum:'The Great Colosseum', valley:'Valley of the Kings', village:'The Forgotten Village',
   forge:'Ashen Forge', oracle:'Oracle of the Moon', bazaar:'Saffron Bazaar', frost:'Frostwatch Pass'
 };
+// Rain is a local climate. Older saves and room hosts may send the same
+// storm to every arena, so resolve it again at the simulation/view boundary.
+export const canRain=id=>id==='harbor'||id==='gardens';
+export function arenaWeather(id,choice){
+  if(choice==='rain'||choice==='storm')return canRain(id)?'rain':'clear';
+  return choice==='fog'||choice==='sand'?choice:'clear';
+}
 const point=(x,z,y=0)=>({x,y,z});
 const mirror=p=>point(-p.x,-p.z,p.y);
 export const RUNG_SPACING=.32, FIRST_RUNG=.18;
+export const RUNG_OUT=.16, RUNG_HEIGHT=.083, RUNG_DEPTH=.102;
 const faces={north:[0,-1,'south'],south:[0,1,'north'],east:[1,0,'west'],west:[-1,0,'east']};
 const eastWest={east:0,west:0}, northSouth={north:0,south:0};
 

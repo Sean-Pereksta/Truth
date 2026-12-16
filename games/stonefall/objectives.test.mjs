@@ -36,6 +36,8 @@ test('infection converts the last survivor and siege has a defender time victory
   const m=game('infected'),[p,q]=m.players;
   m.hit(q,p,5,false,0,1,0,150);run(m,1);assert.equal(m.winner,1);
   const s=game('siege');place(s.players[0],s.map.zone);
+  // The garrison now spawns inside the temple. Clear it for an uncontested capture.
+  place(s.players[1],s.map.spawns[0]);
   run(s,1550);assert.equal(s.winner,0);
   const e=game('siege');e.endOnTime();assert.equal(e.winner,1);
 });

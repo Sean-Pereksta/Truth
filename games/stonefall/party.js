@@ -3,8 +3,8 @@ import {cleanBuild} from './build.js';
 import {validKit} from './loadouts.js';
 
 // Room IDs isolate incompatible snapshot layouts before a guest joins.
-// Version 8 adds a melee variant, an extra mastery counter and ladder poses.
-const PREFIX = 'stonefall-v8-';
+// Version 9 carries the stronghold and spent projectile state.
+const PREFIX = 'stonefall-v9-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';

@@ -6,7 +6,7 @@ import {Soundscape} from './audio.js';
 import {Controls} from './input.js';
 import {Lobby,loadProfile,validGame} from './lobby.js';
 import {Views} from './hud.js';
-import {gameSettings} from './setup.js';
+import {gameSettings,haunted} from './setup.js';
 import {buildFor} from './career.js';
 import {Seats} from './pads.js';
 import {fallenSound} from './fallenaudio.js';
@@ -35,6 +35,7 @@ function leave(){
 }
 
 function home(){
+  if(round?.opening)$('loading').hidden=true;
   round=null;
   controls.enable(false);
   lobby.close();
@@ -82,7 +83,7 @@ function start(settings,seats=makeSeats()){
   const me=match.players[party?.id||0];
   const replica=party && (party.managed || !party.isHost)?new Replica(match):null;
   round={match,me,replica,seats,countdown:3,paused:false,done:false,elapsed:0,foot:0,previousY:0,
-    lastCount:4,network:0,events:[],lastFrame:performance.now()};
+    lastCount:4,network:0,events:[],feedback:[],lastFrame:performance.now()};
   lobby.close();
   $('menu').hidden=true;
   $('hud').hidden=false;
@@ -90,7 +91,7 @@ function start(settings,seats=makeSeats()){
   controls.padOnly=!seats.keyboard;
   for(const id of seats.ids)seats.reset(match.players[id],weaponSlot(match.players[id].weapon));
   controls.enable(true);
-  view.start(match,me);
+  view.start(match,seats.ids.length>1);
   hud.reset(match,seats.ids,profile.layout,seats.keyboard);
   sound.scene(settings.map,'match');
   previous=performance.now();
@@ -175,6 +176,16 @@ function act(kind,argument){
       party?.start(s);
       if(party?.managed)break; // Wait for the server to confirm seats and the round seed.
       start(s,seats);
+      if(!party){
+        // Keep pointer lock in the original input event. Allow the browser
+        // to paint the cover before the first texture upload. A local
+        // countdown only starts after the first play frame is presented.
+        const night=s.mode==='zombies',cover=$('loading');
+        cover.classList.toggle('night',night);
+        $('status').textContent='Entering '+(night?haunted[s.map]:round.match.map.name);
+        cover.hidden=false;
+        round.opening=true;
+      }
       for(const m of party?.roster||[])round.match.players[m.id].human=true;
       break;
     }
@@ -185,6 +196,10 @@ function act(kind,argument){
     case 'pause':case 'scores':
       lobby.padKey='start';
       if(!round || round.done)return;
+      if(round.opening){
+        round.opening=false;
+        $('loading').hidden=true;
+      }
       round.paused=true;
       controls.enable(false);
       sound.scene(round.match.map.id,'paused');
@@ -211,12 +226,22 @@ function act(kind,argument){
   }
 }
 
-function handleEvents(r) {
-  const {match,me}=r;
-  for(const e of match.events) {
+// Replicate the simulation immediately. Present melee damage, impact
+// sound and the kill feed at the contact frame of the local animation.
+function handleEvents(r,dt=0) {
+  const {match,me,feedback}=r;
+  for(const e of match.events){
+    const at=view.effect(e)||0;
+    feedback.push({at,e});
+  }
+  if(party?.isHost && !party.managed)r.events.push(...match.events);
+  match.events.length=0;
+  let keep=0;
+  for(const item of feedback){
+    if(item.at>view.clock+dt){feedback[keep++]=item;continue;}
+    const e=item.e;
     hud.event(e,match);
     fallenSound(sound,e,match,me);
-    view.effect(e,me);
     const self=r.seats.ids.includes(e.by);
     const ear=r.seats.ids.reduce((near,id)=>{
       const p=match.players[id];
@@ -238,8 +263,7 @@ function handleEvents(r) {
       if(r.seats.ids.includes(e.target))sound.play(e.type==='hit'?'hurt':'death',{pan});
     }
   }
-  if(party?.isHost && !party.managed) r.events.push(...match.events);
-  match.events.length=0;
+  feedback.length=keep;
 }
 
 function advance(r,dt){
@@ -274,7 +298,7 @@ function advance(r,dt){
       }
     }
   }
-  handleEvents(r);
+  handleEvents(r,dt);
   if(party?.isHost && !party.managed && (r.network<=0 || match.over)){
     party.sendFrame(pack(match,r.events,r.countdown));
     r.events.length=0;r.network=1/15;
@@ -291,12 +315,20 @@ function advance(r,dt){
   hud.update(match,r.seats.looks,r.countdown,dt);
   view.play(match,r.seats.ids,r.seats.looks,dt,profile.layout);
   if(match.over) {
-    r.done=true;controls.enable(false);
-    $('hud').hidden=true;
-    const win=lobby.end(match,me);
-    sound.scene(match.map.id,'result');
-    sound.play(win?'win':'loss');
+    r.done=true;
+    controls.enable(false);
+    // Give the winning blow time to land even when it ends the match
+    // on the wind-up tick. Never advance the finished simulation.
+    if(r.feedback.length||view.pulses.some(q=>q.body&&view.clock-q.born<.1))r.outro=.38;
+    else results(r);
   }
+}
+
+function results({match,me}){
+  $('hud').hidden=true;
+  const win=lobby.end(match,me);
+  sound.scene(match.map.id,'result');
+  sound.play(win?'win':'loss');
 }
 
 function frame(now) {
@@ -305,10 +337,23 @@ function frame(now) {
   if(!round||round.done||round.paused)lobby.pollPads(now);
   if(!round){
     if(!lobby.dialog || lobby.inspection || view.repaint) menuTime+=dt;
-    if(menuTime>=1/30-.001) {
+    if(menuTime>=1/30-.001&&!lobby.painted) {
       view.showHero(Math.min(.14,menuTime),lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory',party?.roster,lobby.inspection);
       menuTime=0;
     }
+  } else if(round.opening){
+    if(round.opening==='draw'){
+      advance(round,0);
+      round.opening=false;
+      $('loading').hidden=true;
+      previous=performance.now();
+    }else round.opening='draw';
+  } else if(round.outro>0){
+    handleEvents(round,dt);
+    hud.update(round.match,round.seats.looks,0,dt);
+    view.play(round.match,round.seats.ids,round.seats.looks,dt,profile.layout);
+    round.outro-=dt;
+    if(round.outro<=0)results(round);
   } else if(!round.done && (!round.paused||party))advance(round,dt);
   requestAnimationFrame(frame);
 }
@@ -333,7 +378,8 @@ $('view').addEventListener('webglcontextlost',e=>{
 });
 $('view').addEventListener('webglcontextrestored',()=>location.reload());
 home();
-view.showHero(0,lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory',party?.roster);
+if(lobby.painted)view.prepare(profile.locals>1);
+else view.showHero(0,lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory',party?.roster);
 $('loading').hidden=true;
 const query=new URLSearchParams(location.search);
 if(query.has('online')||query.has('server'))lobby.friends();

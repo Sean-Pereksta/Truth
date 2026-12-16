@@ -1,4 +1,5 @@
 import {eye,climbLimit,nearBlocks} from './movement.js';
+import {approachGate,defender,barrier} from './siege.js';
 import {SPEAR,change,weaponSlot,slotWeapon,weaponStats} from './loadouts.js';
 // Perception, decisions and navigation. Bots return the same controls as a
 // human. They never set their coordinates, health, equipment or damage.
@@ -375,6 +376,7 @@ function decide(m,p,skill) {
   let goal=null;
   b.rescue=null;
   b.hold=false;
+  b.breach=b.build=null;
   if(zombie && d>3.5) {
     const ally=closest(p,m.players.filter(a=>a!==p && a.downed>0));
     if(ally) {
@@ -382,6 +384,30 @@ function decide(m,p,skill) {
       goal=ally;
       b.hold=distance(p,ally)<2.12 && m.visible(p,ally);
       if(b.hold) b.recover=0;
+    }
+  }
+  if(m.gates&&!goal){
+    if(!defender(m,p)){
+      const gate=approachGate(m,p);
+      if(gate){
+        b.breach=barrier(gate);
+        goal=gate.approach;
+        b.hold=distance(p,goal)<.58;
+      }
+    }else{
+      // Post sentries beside the firing slots. Only the first two
+      // engineers take a repair shift, using the same inputs as a player.
+      const gate=m.gates[p.role%2];
+      const breached=m.gates.some(g=>!barrier(g));
+      const duty=p.role<2&&m.time>1.5&&(gate.repairAt<=m.time||gate.door.hp&&!gate.wall.hp)&&
+        (gate.door.hp<gate.door.maxHp||gate.wall.hp<gate.wall.maxHp);
+      if(duty&&d>3.2){
+        b.build=gate;
+        goal=gate.work;
+      }else if(!breached){
+        goal={x:(p.role%4<2?1:-1)*3.07,y:0,z:gate.s*4.86};
+      }else goal=zone;
+      b.hold=distance(p,goal)<.65;
     }
   }
   if(!goal && critical && q) {
@@ -480,6 +506,15 @@ export function bot(p,dt) {
   const target=b.seen && m.actor(b.target);
   // Never steer or aim at a hidden actor between two decisions.
   if(target && !inSight(m,p,target,skill)) {b.seen=false; b.think=0;}
+  if(b.build&&distance(p,b.build.work)<1.05&&!b.seen)
+    return {use:true,yaw:b.build.s>0?Math.PI:0,pitch:0};
+  if(b.breach&&!b.breach.disabled&&Math.abs(p.x)<1.55&&p.y<.45&&distance(p,b.breach)<2.42 &&
+      (!b.seen||dist(p,target)>2)){
+    const yaw=Math.atan2(p.x,p.z-b.breach.z);
+    const delta=angle(yaw-p.yaw);
+    return {weapon:2,pitch:0,yaw:p.yaw+clamp(delta,-skill.turn*dt,skill.turn*dt),
+      fire:Math.abs(delta)<.22,forward:distance(p,b.breach)>1.35&&Math.abs(delta)<.25?.42:0};
+  }
   const dx=b.way.x-p.x,dz=b.way.z-p.z,len=Math.max(.05,Math.hypot(dx,dz));
   let mx=dx/len,mz=dz/len,yaw=Math.atan2(-dx,-dz),pitch=0;
   let sprint=p.stamina>31,fire=false,guard=false,ability=false,crouch=false,charge=false;
@@ -526,7 +561,7 @@ export function bot(p,dt) {
   }
   if(b.hold) {
     mx=mz=0;
-    if(!b.seen) yaw=p.yaw+.85*dt;
+    if(!b.seen) yaw=m.gates&&defender(m,p)?(p.z>0?Math.PI:0):p.yaw+.85*dt;
   }
   const facing=p.yaw+clamp(angle(yaw-p.yaw),-skill.turn*dt,skill.turn*dt);
   const norm=skill.pace/Math.max(1,Math.hypot(mx,mz));

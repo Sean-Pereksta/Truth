@@ -1,5 +1,5 @@
 import * as T from './three.module.js';
-import {FIRST_RUNG,RUNG_SPACING} from './maps.js';
+import {FIRST_RUNG,RUNG_SPACING,RUNG_OUT,RUNG_HEIGHT,RUNG_DEPTH} from './maps.js';
 import {shop} from './zombies.js';
 
 const sides=[-1,1], TAU=Math.PI*2;
@@ -159,7 +159,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
   function ladder({x,z,nx,nz,base,h}) {
     // Standoffs reach the supporting slab under the lip. The rails clear
     // the wall trim and extend slightly above the ledge for the pull-up.
-    const piece=(a,y,w,height,tint,depth=.11,out=.16)=>{
+    const piece=(a,y,w,height,tint,depth=.11,out=RUNG_OUT)=>{
       wood.box(x+nx*out+nz*a,y,z+nz*out+nx*a,nx?depth:w,height,nx?w:depth,tint);
     };
     for(const t of sides) {
@@ -170,7 +170,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
     }
     for(let y=base+FIRST_RUNG;y<h-.075;y+=RUNG_SPACING) {
       const last=y+RUNG_SPACING>=h-.075;
-      piece(0,y-.0415,1.094,.083,last?brass:gardens?0x95b679:0xd3a06b,.102);
+      piece(0,y-RUNG_HEIGHT/2,1.094,RUNG_HEIGHT,last?brass:gardens?0x95b679:0xd3a06b,RUNG_DEPTH);
       if(!low) for(const t of sides) {
         piece(t*.446,y-.063,.126,.126,0x896542,.133);
         piece(t*.446,y-.02,.131,.04,0xcf9c65,.137);
@@ -336,6 +336,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
     rotors.push(rotor);
   }
   for(const b of map.blocks) {
+    if(b.fort)continue;
     const {kind,x,z,w,d,h,base}=b,paint=accent(z),dy=h-base;
     if(b.ladders) for(const route of b.ladders) ladder(route);
     if(w===7.5 && d===.6 && kind!=='tomb') arcade(x,z,Math.sign(z)*(Math.abs(z)<5.5?-1:1));
@@ -588,7 +589,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
       brazier(s*10.51,1.02,s*5.5+t*2.54,s,.85);
       brazier(s*18.49,1.16,s*5.5+t*1.5,s,.83);
       hanging(s*10.88,2.56,s*5.5+t*2.54,.78,.38,accent(s),true);
-      brazier(t*edge/5,harbor&&s<0?1.46:3.64,s*(edge+.6),0,1.36);
+      if(!harbor||s>0)brazier(t*edge/5,3.64,s*(edge+.6),0,1.36);
     }
     if(id==='valley') {
       for(const t of [-1,0,1]) {
@@ -642,13 +643,6 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
       for(let i=-3;i<=3;i++) palm(i*5,(edge+3)*s,8+r()*6);
     } else if(harbor) {
       fires.push({x:s*19,y:13.6,z:-edge-8,k:2.85});
-      if(s<0) for(let i=-5;i<5;i++) {
-        const p=(u,h)=>[(i+u)*edge/5,1.64-.61*Math.sin(Math.PI*u)+h,-edge-.58];
-        for(let j=0;j<8;j++) {
-          const u=j/8,v=(j+1)/8;
-          distant.face(p(u,0),p(u,.072),p(v,.072),p(v,0),0x996939);
-        }
-      }
     } else if(id==='citadel') {
       for(const t of sides) {
         const x=18*t,z=(edge+7)*s;
@@ -666,7 +660,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
     }
     if(cursed) for(let i=-4;i<=4;i++) {
       const x=s*(edge+.6),z=i*edge/5,sea=harbor&&s===1;
-      brazier(x,sea?1.46:4.24,z,0,sea?1.3:2.08);
+      if(!sea)brazier(x,4.24,z,0,2.08);
     }
   }
   const time={value:0};
@@ -839,24 +833,47 @@ export function stationModels(root,map,batch,surface=matte) {
     root.add(label);
     return {model,beacon,wall,type,label};
   });
-  return (t,state)=>{
+  function update(t,state){
     for(let i=0;i<stations.length;i++) {
       const {model,beacon,wall,type,label}=stations[i];
       const open=state?state.open.includes(i):type==='barricade';
       model.visible=wall?!open:type!=='chest'||i===(state?.chest??3);
-      beacon.visible=type==='barricade'?open:model.visible;
-      label.visible=!!state && beacon.visible && !(type==='fountain' && open);
+      stations[i].active=beacon.visible=type==='barricade'?open:model.visible;
+      stations[i].tag=label.visible=!!state && beacon.visible && !(type==='fountain' && open);
       beacon.rotation.y=t*2.3;
       beacon.position.y=(wall?1.8:type==='chest'?1.2:1.95)+.09*Math.sin(t*2+i);
     }
-  };
+  }
+  // Walk-through shrines lower their ornaments under the eye line at
+  // arm's length. Each local camera gets its own view of the same shrine.
+  const eyeSpace=new T.Vector3(),inverse=new T.Quaternion();
+  function frame(cam){
+    const half=Math.tan(cam.fov*Math.PI/360);
+    inverse.copy(cam.quaternion).invert();
+    for(const {model,beacon,label,wall,active,tag} of stations){
+      const d=Math.hypot(beacon.position.x-cam.position.x,beacon.position.z-cam.position.z);
+      beacon.visible=active&&d>1.42;
+      label.visible=tag&&d>2.37;
+      if(label.visible){
+        eyeSpace.copy(label.position).sub(cam.position).applyQuaternion(inverse);
+        const span=-eyeSpace.z*half,scale=Math.min(1,eyeSpace.length()*.14);
+        label.visible=Math.abs(eyeSpace.x)+1.23*scale<span*cam.aspect&&
+          Math.abs(eyeSpace.y)+.2*scale<span;
+      }
+      if(wall||!model.visible)continue;
+      const t=Math.max(0,Math.min(1,(d-.53)/1.17));
+      model.position.y=-1.58*(1-t*t*(3-2*t));
+      model.updateMatrixWorld(true);
+    }
+  }
+  return {update,frame};
 }
 
 export function skyEffects({root,r,low,key,scene,weather,cursed,port,edge,forge,frost}) {
   const sand=weather==='sand', rain=weather==='rain'||weather==='storm';
   const base=key.intensity, fog=scene.fog, density=fog.density;
   const natural=fog.color.clone(), sandColor=new T.Color(cursed?0x873f26:0xd49a52);
-  const count=(low?560:1650)*(rain||sand||frost?2:1),span=edge+1;
+  const count=(low?560:1650)*(rain?4:sand||frost?2:1),span=edge+1;
   const positions=Float32Array.from({length:count*3},(_,i)=>i%3===1?r()*15:(r()*2-1)*span);
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.BufferAttribute(positions,3));
@@ -878,13 +895,13 @@ export function skyEffects({root,r,low,key,scene,weather,cursed,port,edge,forge,
       vec2 dir=(viewMatrix*vec4(uWind,0.)).xy*vec2(1.,-1.);
       vDir=dir/max(.001,length(dir));
     `).replace('#include <worldpos_vertex>',`
-      gl_PointSize=clamp(gl_PointSize*(.61+.69*vScatter),1.5,12.+uRain*23.);
+      gl_PointSize=clamp(gl_PointSize*(.61+.69*vScatter),1.5+uRain*5.,12.+uRain*36.);
       #include <worldpos_vertex>
     `);
     shader.fragmentShader=fields+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 p=gl_PointCoord*2.-1.;
-      vec2 along=vec2(dot(p,vDir),dot(p,vec2(-vDir.y,vDir.x))*5.8);
+      vec2 along=vec2(dot(p,vDir),dot(p,vec2(-vDir.y,vDir.x))*15.);
       float dist=length(mix(p,along,uRain));
       diffuseColor.a*=(1.-smoothstep(.03,1.,dist))*(.29+.71*vScatter);
       if(diffuseColor.a<.007) discard;
@@ -899,9 +916,9 @@ export function skyEffects({root,r,low,key,scene,weather,cursed,port,edge,forge,
     clock.value=t;
     mat.color.set(dust?0xffc870:rain?0xbce1ff:frost?0xecfaff:forge||cursed?0xff7850:0xffdb93);
     streak.value=rain&&!dust?1:0;
-    mat.size=dust?.071:rain?.238:frost?.103:.041;
+    mat.size=dust?.071:rain?.66:frost?.103:.041;
     if(dust) velocity.value.set(4.3,-.68,.87);
-    else if(rain) velocity.value.set(1.6,-10.8,.5);
+    else if(rain) velocity.value.set(-3.1,-12.8,1.55);
     else if(frost) velocity.value.set(.85,-1.48,.42);
     else velocity.value.set(.52,forge?.91:cursed?.59:-.11,.31);
     fog.color.copy(natural).lerp(sandColor,dust?.91:0);

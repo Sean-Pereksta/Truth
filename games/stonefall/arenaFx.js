@@ -11,6 +11,8 @@ const shape=(parent,geo,options)=>{
 function pool(parent,geo,count,opacity){
   const m=new T.InstancedMesh(geo,new T.MeshBasicMaterial({side:T.DoubleSide,
     depthWrite:false,transparent:true,opacity}),count);
+  // Compile the same instanced variant the first ability will draw.
+  m.setColorAt(0,tint);
   m.count=0;m.frustumCulled=false;
   parent.add(m);return m;
 }

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 380 56" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="leaf" x2="0" y2="1">
+      <stop stop-color="#fffaab"/>
+      <stop offset=".22" stop-color="#eeab37"/>
+      <stop offset=".47" stop-color="#ffe987"/>
+      <stop offset=".63" stop-color="#9d4819"/>
+      <stop offset=".92" stop-color="#ffc64e"/>
+      <stop offset="1" stop-color="#fffed1"/>
+    </linearGradient>
+    <linearGradient id="glint">
+      <stop stop-color="#eca335"/><stop offset=".35" stop-color="#fffba3"/>
+      <stop offset=".52" stop-color="#ac6129"/><stop offset=".85" stop-color="#fff19b"/><stop offset="1" stop-color="#ef9e36"/>
+    </linearGradient>
+    <g id="fin" stroke="#3b1810" stroke-width="1.1" fill="url(#leaf)" stroke-linejoin="round">
+      <path d="M32 27Q16 20 8 10Q20 13 29 21Q22 9 22 2L33 16 38 13Z"/>
+      <path d="M32 29Q16 36 8 46Q20 43 29 35Q22 47 22 54L33 40 38 43Z"/>
+      <path d="M0 28L25 24 33 28 25 32Z"/>
+      <path d="M39 3L21 28 39 53 44 51 27 28 44 5Z"/>
+      <path d="M19 28L24 21 29 28 24 35Z"/>
+      <path d="M13 27L24 26 25 28 24 29Z" fill="#fffbd4" stroke="none"/>
+    </g>
+    <path id="rim" d="M23 28L41 4H339L357 28 339 52H41Z"/>
+  </defs>
+  <use xlink:href="#rim" fill="none" stroke="#31150c" stroke-width="4"/>
+  <use xlink:href="#rim" fill="none" stroke="url(#glint)" stroke-width="2.2"/>
+  <path d="M44 6H336M44 49.5H336" fill="none" stroke="#fff2b9" stroke-opacity=".47"/>
+  <use xlink:href="#fin"/>
+  <use xlink:href="#fin" transform="translate(380) scale(-1 1)"/>
+</svg>

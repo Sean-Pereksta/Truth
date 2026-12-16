@@ -1,4 +1,5 @@
 import * as T from './three.module.js';
+import {coat} from './paint.js';
 
 const clamp=x=>Math.min(1,Math.max(0,x));
 const frac=x=>x-Math.floor(x);
@@ -128,7 +129,7 @@ function carve(kind,low){
 // Reuse CPU pixels across map switches. Each world owns its GPU handles.
 const pixels=new Map();
 export function materialFactory(quality,wet=false){
-  const low=quality==='low',textures=new Map();
+  const low=quality==='low',textures=new Map(),bank=new Map();
   return function surface(kind='stone'){
     if(!textures.has(kind)){
       const key=kind+Number(low);
@@ -142,12 +143,18 @@ export function materialFactory(quality,wet=false){
     }
     const params={vertexColors:true,side:T.DoubleSide,...textures.get(kind)};
     const damp=wet&&['masonry','stone','wood'].includes(kind);
-    const material=low?new T.MeshLambertMaterial(params):new T.MeshStandardMaterial({
+    // Keep the relief and directional highlights on Medium. Painted stone
+    // and cloth need no second lighting lookup in the environment atlas.
+    const simple=quality==='medium'&&kind!=='bronze';
+    const material=low?new T.MeshLambertMaterial(params):simple?new T.MeshPhongMaterial({
+      ...params,specular:damp?0x5e5862:0x282729,shininess:damp?23:12
+    }):new T.MeshStandardMaterial({
       ...params,metalness:kind==='bronze'?.76:.0,
       roughness:damp?.43:types[kind][2],envMapIntensity:kind==='bronze'?1.4:.58
     });
     if(damp)material.color.set(0xdde3e7);
     material.name=kind;
+    coat(material,kind,bank,low?2:quality==='ultra'?8:4);
     return material;
   };
 }

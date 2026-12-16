@@ -41,6 +41,24 @@ test('each scenery triangle belongs to exactly one bounded draw range with share
   mesh.material.dispose();
 });
 
+test('split views independently cull static tiles and restore all offscreen casters',()=>{
+  const scene=new T.Scene();
+  const world=buildWorld(scene,getMap('harbor'),'medium');
+  const root=scene.children[0],initial=root.children.map(o=>o.visible);
+  const camera=new T.PerspectiveCamera(60,.75,.022,130);
+  camera.position.set(0,1.7,0);
+  world.frameTiles(camera);
+  const hidden=root.children.filter((o,i)=>initial[i]&&!o.visible);
+  assert.ok(hidden.some(o=>o.castShadow));
+  for(const o of hidden)assert.ok(o.geometry.boundingBox);
+  camera.rotation.y=Math.PI;
+  world.frameTiles(camera);
+  assert.ok(hidden.some(o=>o.visible));
+  world.frameTiles();
+  assert.deepEqual(root.children.map(o=>o.visible),initial);
+  world.dispose();
+});
+
 test('all ten districts cover their playable ground and release the scene',()=>{
   const scene=new T.Scene();
   for(const id of Object.keys(ARENAS)){

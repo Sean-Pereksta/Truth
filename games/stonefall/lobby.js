@@ -2,7 +2,7 @@ import {decorate,icon,weaponIcon} from './icons.js';
 import {Armory} from './armory.js';
 import {restoreLoadouts, activeCode, startSlot, slotWeapon, WEAPONS} from './loadouts.js';
 import {warriors,armors,abilities,talents,rank,rankName,challenges,rewards,restoreCareer,refreshDay,masteryLevel,recordMatch,prestige} from './career.js';
-import {restoreSetup,chooseMode,gameSettings,setupIssue,configure,arenas,haunted,modes,variants,levels} from './setup.js';
+import {restoreSetup,chooseMode,chooseArena,gameSettings,setupIssue,configure,arenas,haunted,modes,variants,levels} from './setup.js';
 import {armorSets} from './equipment.js';
 import {mapController} from './controller.js';
 import {getMap} from './maps.js';
@@ -70,13 +70,18 @@ export class Lobby {
     this.p=profile;
     this.action=action;
     this.tab=profile.mode==='zombies'?'zombies':'play';
+    $('backdrop').onclick=()=>{
+      this.camp=!this.camp;
+      this.refresh();
+      if(this.camp)this.action('map');
+    };
     this.record='arena';
     this.waiting=false;
     this.armory=new Armory(this);
     for(const el of document.querySelectorAll('[data-tab]')) el.onclick=()=>this.show(el.dataset.tab);
     for(const sign of [-1,1])$(sign===1?'nextMap':'prevMap').onclick=()=>{
       const keys=Object.keys(arenas);
-      profile.map=keys[(keys.indexOf(profile.map)+sign+keys.length)%keys.length];
+      chooseArena(profile,keys[(keys.indexOf(profile.map)+sign+keys.length)%keys.length]);
       this.refresh();action('map');
     };
     $('start').onclick=()=>action('start');
@@ -90,7 +95,24 @@ export class Lobby {
     for(const key of ['arena','zombie','mastery'])$(key+'Stats').onclick=()=>{
       this.record=key;this.career();
     };
-    $('overlay').onclick=e=>{if(e.target===$('overlay')) this.dismiss();};
+    const overlay=$('overlay');
+    overlay.onclick=e=>{
+      if(e.target===overlay&&!this.inspection)this.dismiss();
+    };
+    overlay.onpointerdown=e=>{
+      const turn=this.inspection;
+      if(!turn||e.target!==overlay||!e.isPrimary||e.button!==0)return;
+      turn.drag={id:e.pointerId,x:e.clientX,from:turn.angle};
+      overlay.setPointerCapture(e.pointerId);
+    };
+    overlay.onpointermove=e=>{
+      const turn=this.inspection,d=turn?.drag;
+      if(d?.id!==e.pointerId)return;
+      turn.angle=d.from+(e.clientX-d.x)*Math.PI/Math.max(170,Math.min(innerWidth,innerHeight)*.51);
+    };
+    overlay.onlostpointercapture=e=>{
+      if(this.inspection?.drag?.id===e.pointerId)this.inspection.drag=null;
+    };
     addEventListener('keydown',e=>{
       if(e.code==='Escape' && !$('overlay').hidden) {
         e.preventDefault();this.dismiss();
@@ -132,7 +154,7 @@ export class Lobby {
     this.modal('maps','Select arena','<div class="arena-grid">'+list+'</div>');
     for(const el of $('panel').querySelectorAll('[data-arena]'))el.onclick=()=>{
       const changed=p.map!==el.dataset.arena;
-      p.map=el.dataset.arena;
+      chooseArena(p,el.dataset.arena);
       this.close();this.refresh();if(changed)this.action('map');
       $('chooseMap').focus({preventScroll:true});
     };
@@ -152,13 +174,20 @@ export class Lobby {
     this.saved=save(p);
     this.armory.refresh();
     $('menu').classList.toggle('undead',zombie);
+    const solo=(this.tab==='play'||this.tab==='zombies')&&p.locals===1&&!party;
+    this.painted=solo&&!this.camp;
+    $('menu').classList.toggle('painted',this.painted);
+    $('backdrop').hidden=!solo;
+    $('backdrop').textContent=this.camp?'Show artwork':'Show camp';
+    $('backdrop').setAttribute('aria-pressed',String(!!this.camp));
     $('chapter').textContent=zombie?'Rise of the Fallen':'Competitive arena';
     const mode=$('chooseMode');
     mode.querySelector('i').innerHTML=icon(current[2]);
     mode.querySelector('small').textContent=guest?'Waiting for host':zombie?'Zombies · Change operation':'Change mode';
     mode.querySelector('strong').textContent=current[0];
     mode.querySelector('span').textContent=current[1];
-    $('briefing').textContent=zombie?'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
+    $('briefing').textContent=zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
+      p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders':'Gold attackers')+' · Switch sides in Setup':
       (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+
       (['gun','infected','siege'].includes(p.mode)?'':' · Target '+p.limit);
     $('setup').querySelector('span').textContent=guest?'Host chooses the match':'Setup · '+s.count+(zombie?' in party':' fighters')+' · '+levels[p.difficulty];
@@ -222,15 +251,22 @@ export class Lobby {
   }
   inspectArmor(){
     const build=this.p.builds[this.p.selected];
-    this.modal('inspect','Armor',
+    this.modal('inspect',warriors[build.warrior]+' · Armor',
       '<div class="inspection"><div class="set-switch">'+
       '<button class="frame" id="priorSet" aria-label="Previous armor">'+icon('prev')+'</button>'+
       '<strong id="setTitle" aria-live="polite"></strong>'+
       '<button class="frame" id="nextSet" aria-label="Next armor">'+icon('next')+'</button></div>'+
-      '<p id="setPower"></p><div class="set-actions">'+
+      '<p id="setPower"></p><div class="framing" role="group" aria-label="Camera view">'+
+      ['Full','Armor','Head'].map((title,i)=>'<button data-framing="'+i+'" aria-pressed="'+(!i)+'">'+title+'</button>').join('')+
+      '</div><div class="set-actions">'+
       '<button class="frame" id="turnSet">'+icon('reset')+' Rotate</button>'+
       '<button class="primary" id="wearSet">Equip</button></div></div>');
-    const state=this.inspection={armor:build.armor,angle:-.24};
+    const state=this.inspection={armor:build.armor,angle:-.24,frame:0};
+    const views=$('panel').querySelectorAll('[data-framing]');
+    for(const el of views)el.onclick=()=>{
+      state.frame=Number(el.dataset.framing);
+      for(const v of views)v.setAttribute('aria-pressed',String(v===el));
+    };
     const show=delta=>{
       state.armor=(state.armor+delta+armors.length)%armors.length;
       const i=state.armor,locked=i===3&&!this.p.prestige;
@@ -342,6 +378,7 @@ export class Lobby {
       '<p><b>Slide</b> · Tap C, B or Slide while moving. Steer with movement, or sprint first for a longer slide. Hold to crouch. Look for low passages near each base.</p>'+
       '<p><b>Melee</b> · The Spear always thrusts at your crosshair. Other melee weapons cycle through three swings. Strafe to choose a side or focus for an overhead swing.</p>'+
       '<p><b>Timing</b> · For ranged attacks, hold focus and attack together. Release attack on gold. Jump toward a ledge and hold forward to pull up. Walk into a ladder and hold forward to climb. Pull back to drop.</p>'+
+      '<p><b>Siege</b> · Gold attacks a door, breaks the inner wall, then occupies the temple. Crimson defends from the firing slits. Hold R, X or Use near a gate inside to build or repair after attacks stop. In Zombies, building costs 75 Obols and repairs cost 30.</p>'+
       '<p><b>Zombies</b> · Press R or X at a station. Blessings cycle at shrines. Call for help when down, or hold Interact beside a teammate to revive.</p></details>'+
       primary('done','Done')+(!inGame?'<a class="secondary" href="https://www.catnmice.com/lobby/lobby.html">Cat’N Mice lobby</a>':''));
     for (const name of ['name','quality','sensitivity','volume']){

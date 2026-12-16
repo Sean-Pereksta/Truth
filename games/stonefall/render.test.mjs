@@ -4,8 +4,9 @@ import * as T from './three.module.js';
 import {ARENAS,getMap} from './maps.js';
 import {Match} from './match.js';
 import {resetMotion} from './movement.js';
-import {ArenaView,StatusEffects,panels,smoothSteps} from './render.js';
+import {ArenaView,StatusEffects,panels,smoothSteps,distantPanels} from './render.js';
 import {HordeView} from './fallen.js';
+import {Stroke} from './strokes.js';
 import {createWarrior,createHands,retireModel} from './figures.js';
 
 test('two layouts and the four-seat grid have distinct viewport origins',()=>{
@@ -80,6 +81,67 @@ test('split panels keep independent first-person poses, self hiding and scissor 
   assert.deepEqual(calls,[[0,0,0],[4,.5,1],[8,1,2],[12,1.5,3]]);
   assert.equal(v.views[0].aim,0);
   assert.ok(v.views[1].aim>0);
+});
+
+test('adaptive resolution waits for spare frames and ignores isolated stalls',()=>{
+  const sizes=[];
+  const v=Object.assign(Object.create(ArenaView.prototype),{
+    scale:.8,elapsed:0,frames:0,fastWindows:0,slowFrames:0,
+    quality:'medium',resize(){sizes.push(this.scale);}
+  });
+  const run=(hz,seconds)=>{
+    for(let j=0;j<hz*seconds;j++)v.adapt(1/hz);
+  };
+  run(44,10);
+  assert.equal(sizes.length,0);
+  v.adapt(.4);
+  run(44,2);
+  assert.equal(sizes.length,0);
+  run(57,5);
+  assert.equal(sizes.length,0);
+  run(57,2);
+  assert.equal(sizes.length,1);
+  assert.ok(v.scale>.8);
+  run(22,4);
+  assert.equal(v.scale,.62);
+  run(60,35);
+  assert.equal(v.scale,1);
+});
+
+test('split cameras choose their own detail while sharing a single pose and held item',()=>{
+  const subject={x:0,y:0,z:0},seats=[2,18,24,4].map(x=>({x,y:0,z:0}));
+  const mask=distantPanels(subject,seats,9);
+  assert.equal(mask,4|8);
+  // Inside the margin, the two seats retain their previous choices.
+  seats[0].x=9.1;
+  seats[1].x=8.9;
+  assert.equal(distantPanels(subject,seats,9,mask),mask);
+  const unit=createWarrior(0,3,false,3);
+  const pose={time:1.6,weapon:2,farPanels:mask};
+  function meshes(i){
+    const visible=[],eye=new T.Layers();
+    eye.enable(i+1);
+    unit.root.traverseVisible(o=>{if(o.isMesh&&o.layers.test(eye))visible.push(o);});
+    return visible;
+  }
+  unit.update(pose);
+  const a=meshes(0),b=meshes(1);
+  assert.ok(a.some(m=>m.name==='Cuirass'));
+  assert.ok(!a.includes(unit.distant));
+  assert.equal(b.length,2);
+  assert.ok(b.includes(unit.distant));
+  assert.ok(b.some(m=>a.includes(m)));
+  const keys=objects=>objects.map(m=>m.uuid);
+  assert.deepEqual(keys(meshes(2)),keys(b));
+  assert.deepEqual(keys(meshes(3)),keys(a));
+  // Changing grip can create an alternate hand while layers are active.
+  unit.update({...pose,weapon:0,attack:.6});
+  assert.deepEqual(keys(meshes(1)),[unit.distant.uuid]);
+  unit.update({...pose,reaction:{zone:'leg',weight:.7,front:1,side:-1}});
+  assert.equal(meshes(1).length,a.length);
+  unit.update({...pose,farPanels:0});
+  assert.deepEqual(keys(meshes(1)),keys(a));
+  retireModel(unit);
 });
 
 test('status batches fade independently, drop distant detail and clear on slot reuse',()=>{
@@ -168,6 +230,35 @@ test('all horde kinds can animate at both detail levels and release their slots'
   }
   h.update([],[],2,20,[]);
   assert.equal(root.children.filter(m=>m.visible).length,0);
+});
+
+test('first and third person swing trails start empty and recover after a round change',()=>{
+  for(const rig of [createWarrior(0,0),createHands(0)]){
+    const stroke=new Stroke(rig.root);
+    const {mesh}=stroke;
+    const sweep=(time,attack,opening=false,weapon=5)=>{
+      const pose={weapon,attack,time,swing:0};
+      rig.update(pose);
+      stroke.update(pose,opening);
+    };
+    for(let round=0;round<2;round++){
+      sweep(0,0,true);
+      assert.equal(mesh.visible,true);
+      assert.equal(mesh.geometry.drawRange.count,0);
+      sweep(.02,0);
+      assert.equal(mesh.visible,false);
+      sweep(.08,.79);sweep(.1,.68);
+      assert.equal(mesh.visible,true);
+      assert.equal(mesh.geometry.drawRange.count,18);
+      assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
+      assert.ok(mesh.geometry.attributes.color.array.some(v=>v>0));
+      sweep(.14,.64,false,0);
+      assert.equal(mesh.visible,false);
+      sweep(.19,.58);sweep(.21,.54);
+      assert.equal(mesh.visible,true);
+    }
+    retireModel(rig);
+  }
 });
 
 test('climbing, guard, crouch, downed and mastery poses keep finite joint transforms',()=>{

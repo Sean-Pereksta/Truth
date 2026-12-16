@@ -5,6 +5,8 @@ import {SPEAR, WEAPONS, weaponSlot, slotWeapon, traits, validKit} from './loadou
 import {BASE_HP} from './equipment.js';
 import {cleanBuild} from './build.js';
 import {undeadKinds} from './zombies.js';
+import {gateState,applyGates} from './siege.js';
+import {SPENT_CAP} from './rebound.js';
 
 // Positional rows avoid repeating key names for every member of a horde.
 const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill slideCooldown'.split(' ');
@@ -43,6 +45,10 @@ export function pack(match, events = [], countdown = 0) {
   const burn=burnTimers(match);
   return {
     ...(burn && {burn}),
+    ...(match.gates && {gates:gateState(match)}),
+    ...(match.spent.length && {spent:match.spent.map(b=>[
+      b.id,b.owner,b.weapon,milli(b.x),milli(b.y),milli(b.z),milli(b.left)
+    ])}),
     extra:match.players.map(p=>extra(p,match.map.ladders)),state:snapshotState(match),
     undead:match.zombies.map(z=>undead(z,match.time)),zstate:match.zstate?structuredClone(match.zstate):null,
     seq, time: round(match.time), remaining: round(match.remaining),
@@ -179,6 +185,7 @@ function unpackPlayer(m,i,extra,target){
   blendClimb(p,target,previous,p.climbs>completed);
 }
 function unpackState(f,m){
+  if(m.gates)applyGates(m,f.gates);
   const {points,...values}=f.state;
   for(const k of ['carriers','race','laps','temple','round','intermission'])m.state[k]=values[k];
   points.forEach(([owner,capturing,progress],i)=>Object.assign(m.state.points[i],{owner,capturing,progress}));
@@ -198,6 +205,10 @@ function validFrame(f, match) {
       !row(f.players, last + 1) || !Array.isArray(f.projectiles) || f.projectiles.length > 96 ||
       !Array.isArray(f.events) || f.events.length > 128) return false;
   if(!validState(f,match))return false;
+  if(match.gates){
+    if(!list(f.gates,2,(a,i)=>(row(a,2)||row(a,4)&&int(a[2],0,1000)&&int(a[3],0,1000))&&
+        int(a[0],0,match.gates[i].door.maxHp)&&int(a[1],0,match.gates[i].wall.maxHp)))return false;
+  }else if(f.gates!==undefined)return false;
   if(f.burn!==undefined&&!list(f.burn,f.players.length+f.undead.length,v=>int(v,0,1500)))return false;
   const max=match.mode==='zombies'?139:last;
   const badId=id=>id>last&&id<100;
@@ -208,6 +219,15 @@ function validFrame(f, match) {
   }
   for (const e of f.events) if (!validEvent(e, max)||badId(e[1])||badId(e[6])) return false;
   const ids = new Set();
+  if(f.spent!==undefined){
+    if(!Array.isArray(f.spent)||f.spent.length>SPENT_CAP)return false;
+    for(const b of f.spent){
+      if(!row(b,7)||!int(b[0],1,1000000)||ids.has(b[0])||!int(b[1],0,last)||
+          !weapon(b[2])||!WEAPONS[b[2]].speed||!coord(b[3])||!altitude(b[4])||
+          !coord(b[5])||!int(b[6],0,1140))return false;
+      ids.add(b[0]);
+    }
+  }
   for (const s of f.projectiles) {
     if (!row(s, 10) || !int(s[0], 1, 1000000) || ids.has(s[0]) ||
         !int(s[1], 0, last) || !weapon(s[2]) || !WEAPONS[s[2]].speed || !coord(s[3]) || !altitude(s[4]) ||
@@ -222,7 +242,7 @@ function unpackEvent([type, by, weapon, x, y, z, target, headshot, damage, hp, s
   const event = {type, by, weapon, x:x/1000, y:y/1000, z:z/1000};
   if (target >= 0) event.target = target;
   if (type === 'hit' || type === 'kill') event.headshot = !!headshot;
-  if (type === 'hit') Object.assign(event, {damage, hp});
+  if (type === 'hit'||type==='impact'&&(damage||hp)) Object.assign(event, {damage, hp});
   if (type === 'kill') event.streak = streak;
   if (swing!=null) Object.assign(event,{swing,swingMs});
   return event;
@@ -300,6 +320,15 @@ export class Replica {
       return body;
     });
     const previous = new Map(m.projectiles.map(s => [s.id, s]));
+    const debris=new Map(m.spent.map(s=>[s.id,s]));
+    m.spent=(frame.spent||[]).map(([id,owner,weapon,x,y,z,left])=>{
+      const body=debris.get(id)||{id,owner,weapon};
+      const target={x:x/1000,y:y/1000,z:z/1000};
+      if(snap||!debris.has(id))Object.assign(body,target);
+      else this.targets.push({body,target});
+      body.left=left/1000;
+      return body;
+    });
     m.projectiles = frame.projectiles.map(([id, owner, weapon, x, y, z, vx, vy, vz, left]) => {
       const target = {x:x/1000, y:y/1000, z:z/1000};
       const body = previous.get(id) || {};

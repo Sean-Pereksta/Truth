@@ -12,6 +12,8 @@ Guests can open **Friends → Public servers & 4-digit codes** or use Live Lobbi
 
 Choose Play for eleven arena modes or Zombies for five co-op operations. All ten maps support both. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.
 
+**Tyrian Harbor** and **Hanging Gardens** offer rain. Other arenas start clear. Each map remembers your weather choice when you switch arenas. **Show camp** switches the painted menu to a live arena view. In **Warriors**, try Leon, Darius, Nuru or Kyra and use **Inspect in 3D** to see how the twelve sets fit from every angle. Choose Full, Armor or Head, then drag over the model or press Rotate. Previewing a set leaves the loadout unchanged until you select Equip.
+
 ### Arenas and movement
 
 Select the arena name for a grid of all ten layouts. Each arena measures 64 × 64 metres, up from 48 × 48. The original six have new outer routes and longer checkpoint courses. Cross the foundry bridges in Ashen Forge, climb the terraces at Oracle of the Moon, take the rooftops of Saffron Bazaar or reach the towers above Frostwatch Pass.
@@ -70,9 +72,18 @@ Jump toward a wall and hold forward to pull over any reachable edge with a clear
 | Gladiator Duel | Win a head-to-head match. |
 | Infected | Outlast the infected or convert every survivor. |
 | Parkour Race | Finish the selected laps in checkpoint order. |
-| Siege | Gold captures the central temple. Crimson protects it until time expires. |
+| Siege | Gold breaks through a gate and captures the temple. Crimson builds and guards the defenses until time expires. |
 
 Setup includes duration, targets, weather, time of day, equipment limits, individual bot settings and team composition. The six difficulties vary perception and decision-making. Personalities affect how each bot moves and pursues objectives.
+
+### Guarding the temple
+
+In **Play → Setup**, choose **Siege** and set your team under **Warriors**. Pick Crimson to defend or Gold to attack. In **Zombies → Setup**, choose the **Siege** operation to defend together. The two doors and four guard posts work on all ten maps.
+
+- Stand just inside the north or south doorway and hold **Use** (R on keyboard, X on a standard controller) for 1.35 seconds to raise an inner wall. You can build while the outer door takes damage. Firing, taking damage or leaving the work area interrupts the job.
+- Watch the gate percentages under the clock. Cast through a guard opening beside a door while a teammate builds. Once a gate breaks, clear the doorway to rebuild. Allow two seconds after a hit or six after a breach. Repairing a damaged barrier takes 0.87 seconds.
+- Construction is free in Arena. In Zombies, a new barrier costs 75 Obols and a repair costs 30. The cost appears before you spend.
+- Attackers can concentrate on either entrance. Break the outer door and any wall behind it, then enter the temple. War Club, Dawn Maul and Eclipse Hammer deal extra damage to barriers. A sealed fort cannot be climbed.
 
 ### Zombies
 
@@ -84,7 +95,7 @@ Major encounters begin at waves 10, 15, 20 and 30. Watch for charges, sandstorms
 
 ### Armor and abilities
 
-In **Warriors → Inspect in 3D**, turn the model, cycle through sets and equip one. Each set has its own helmet, chest, shoulders and cuffs. Royal requires prestige. Armor bonuses stay off in Gun Game and Parkour Race.
+In **Warriors → Inspect in 3D**, turn the model, cycle through sets and equip one. Each set has a fitted helmet, breastplate, shoulders, bracers, belt and greaves. Turn the model sideways to see the raised rims, layered plates and inset stones catch the light. Royal requires prestige. Armor bonuses stay off in Gun Game and Parkour Race.
 
 | Set | Effect |
 | --- | --- |
@@ -108,8 +119,12 @@ Keep six customizable setups. Select Stone, Sling or Melee and then choose its v
 
 In **Loadouts**, select **Customize**, choose a slot, then select its current name to open the list. **Start with** sets the opening slot. Stone and Sling have six variants each. Melee has seven. Switching keeps the slot's rune and charm.
 
-| Slot | New variant | Special effect |
+| Slot | Variant | Special effect |
 | --- | --- | --- |
+| Stone | Throwing Stone | Push a target back 0.12 m. |
+| Stone | Obsidian Shard | Drain 6 stamina from a warrior or briefly slow an undead target. |
+| Sling | Sling | A perfect hit briefly staggers the target. |
+| Sling | Heavy Sling | A hit pushes the target back 0.52 m. |
 | Stone | Sun Disc | Bounces once off a wall or arena edge. A bounce deals 25% of cast damage without a headshot bonus. A perfect hit refunds up to half the cooldown. |
 | Stone | Frost Orb | A blue aura marks chilled enemies for 1.1 seconds. Fighters move 32% slower and undead move 56% slower. Bosses recover sooner. |
 | Sling | Storm Sling | A perfect release gives a 40% damage bonus. |
@@ -126,15 +141,19 @@ In **Loadouts**, select **Customize**, choose a slot, then select its current na
 | Melee | Eclipse Hammer | Deal 35% more damage when either fighter is below half health. |
 | Melee | Spear | Thrust at a single target along the crosshair with the strongest push at 1.05 m. |
 
+Direct hits flash where they connect. Head, arm, chest and leg hits have different reactions. Casts rebound off a target, tumble and fade. The spent item can no longer deal damage. The Sun Disc's live bank shot is a separate effect.
+
 Direct melee hits push fighters and undead over 0.15 seconds. Cover stops the push. A hit that pushes a climber away from the ledge breaks their grip. Guards and spawn protection prevent the push.
 
 ### Graphics
 
-High and Ultra use detailed surface relief, sky reflections, moving shadows and light from braziers. Medium retains those effects at reduced resolution. Low uses smaller textures, simpler materials and baked floor shadows. The game builds the art locally and shares terrain, lighting and character resources across split-screen views.
+All settings use local painted surfaces, sculpted hands, animated faces and fitted armor. Your free hand flexes slowly while walking or sprinting. Guarding tightens the fingers, the spear rests on your right palm, and climbing hooks the fingers over each rung. Distant fighters share the close model’s moving joints and keep their equipped item. Dynamic resolution responds to the frame rate, so try Medium or Low for a large horde or several local players.
+
+High and Ultra use detailed surface relief, sky reflections, moving shadows and light from braziers. Medium retains those effects at reduced resolution. Low uses smaller textures, simpler materials and baked floor shadows. The game shares terrain, lighting and character resources across split-screen views.
 
 ### Private rooms
 
-Reload before playing so everyone uses the same version. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between rounds to invite more players.
+Reload before playing so everyone uses the same version. Private rooms use protocol 9 to synchronize fortifications and spent casts. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between rounds to invite more players.
 
 Private matches load [PeerJS 1.5.5](https://github.com/peers/peerjs/tree/v1.5.5) from jsDelivr on demand and use PeerServer Cloud for signaling. Join people you trust. WebRTC connects devices directly and can disclose network addresses to peers. Restrictive networks can prevent connections. Rooms end when the host leaves. Solo games require no signaling or account.
 
@@ -142,11 +161,14 @@ Private matches load [PeerJS 1.5.5](https://github.com/peers/peerjs/tree/v1.5.5)
 
 Serve this directory on localhost and open it in a WebGL 2 browser. No build step is required. Run `node --test *.test.mjs` on Node 22.12 or later. Browser-free tests cover the simulation, local input, render layout, controller disconnects, progression, navigation, private rooms and snapshot validation. Peer transport and graphics calls are simulated in the test suite.
 
+Build a portable copy with `node standalone.mjs /path/to/Stonefall.html` or run `node standalone.mjs` for the current folder. Open it in a modern desktop browser with WebGL 2 and import maps. Solo and local split-screen work offline. Local progress belongs to the browser profile and page location. Online services still require a connection.
+
 - `main.js` coordinates a single 60 Hz simulation. `controller.js`, `pads.js` and `input.js` collect seat-specific controls.
 - `match.js`, `movement.js`, `bots.js`, `objectives.js` and `zombies.js` implement the host rules.
+- `siege.js` updates the fort's shared collision blocks. `gatehouse.js` renders damage and debris. `contact.js`, `flash.js` and `strokes.js` couple reactions, impacts and swing trails. `rebound.js` and `ordnance.js` simulate and draw spent items.
 - `maps.js`, `world.js`, `landmarks.js` and `district.js` share solids with navigation, including the base and upper surface of each slab.
 - `ground.js`, `surfaces.js`, `warrior-surface.js` and `fallen-material.js` produce surface textures. `daylight.js`, `bounce.js` and `sky.js` handle sky lighting, local light and atmospheric effects.
-- `render.js` advances the scene once and draws each camera in its scissor region. `figures.js`, `fallen.js` and `arenaFx.js` provide animated models and effects.
+- `render.js` advances the scene once and draws each camera in its scissor region. `figures.js`, `fallen.js` and `arenaFx.js` provide animated models and effects. `palms.js` builds the finger poses. `panoply.js` fits the armor and `raised.js` builds its relief in the same mesh.
 - `party.js` and `sync.js` handle versioned private rooms and independent snapshots. Horde caps are 15, 25 or 40 based on host graphics quality.
 - The Magic catalog entry remains at `lobby/lobby.html`.
 

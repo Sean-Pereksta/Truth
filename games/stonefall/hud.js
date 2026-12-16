@@ -5,6 +5,8 @@ const byId=id=>document.getElementById(id);
 import {objectiveLabel} from './objectives.js';
 import {perfectWindow} from './equipment.js';
 import {abilities} from './career.js';
+import {tintOf} from './strokes.js';
+import {barrier,defender} from './siege.js';
 const names={dom:'Domination',relic:'Capture the Relic',last:'Last Warrior',duel:'Gladiator Duel',infected:'Infected',race:'Parkour Race',siege:'Siege',zombies:'Rise of the Fallen',team:'Team Deathmatch',ffa:'Deathmatch',hill:'King of the Hill',gun:'Gun Game'};
 const teal='#63efde',red='#ff7562',gold='#f4ca7c';
 const tau=Math.PI*2;
@@ -19,17 +21,69 @@ function zoneColor(match,me) {
   return match.zoneTeam<0 ? gold : match.zoneTeam===me.team ? teal : red;
 }
 
+// Paint the sea or the contour lines beyond the walls on the same chart.
+// This margin stays outside the bright, surveyed rectangle on every map.
+function margin(ctx,id,h){
+  const water=id==='harbor',r=h+27;
+  const grad=ctx.createRadialGradient(0,0,h,0,0,r+9);
+  grad.addColorStop(0,water?'#0e6479':'#273447');
+  grad.addColorStop(1,water?'#07192f':'#0d1427');
+  ctx.fillStyle=grad;
+  ctx.fillRect(-r,-r,2*r,2*r);
+  ctx.lineWidth=.16;
+  ctx.strokeStyle=water?'#65d3db42':'#e2b77921';
+  for(let j=0;j<12;j++){
+    ctx.beginPath();
+    for(let k=0;k<=120;k++){
+      const a=k*tau/120;
+      const d=h+j*2.5+1.06*Math.sin(9*a+.21*j)+1.63*Math.cos(6*a+.29*j);
+      ctx.lineTo(d*Math.cos(a),d*Math.sin(a));
+    }
+    ctx.closePath();ctx.stroke();
+  }
+  if(!water)return;
+  for(let i=0;i<490;i++){
+    const x=r*Math.sin(37.5*i),z=r*Math.cos(21.78*i);
+    if(Math.max(Math.abs(x),Math.abs(z))<h+1)continue;
+    ctx.fillStyle=i%4?'#c3ffff26':'#8bfbff56';
+    ctx.fillRect(x,z,.64+.83*(1+Math.sin(i)),.16);
+  }
+  for(let k=0;k<4;k++){
+    ctx.save();
+    ctx.rotate(k*Math.PI/2);
+    for(const x of [-h*.68,h*.62]){
+      ctx.save();
+      ctx.translate(x,-h-7.3);
+      ctx.rotate(x<0?Math.PI+.15:-.13);
+      ctx.beginPath();
+      ctx.moveTo(-9,0);ctx.lineTo(-6,-1.9);ctx.lineTo(4,-1.9);
+      ctx.lineTo(9,0);ctx.lineTo(4,1.9);ctx.lineTo(-6,1.9);ctx.closePath();
+      ctx.fillStyle='#152437';ctx.strokeStyle='#bd9961';ctx.lineWidth=.33;
+      ctx.fill();ctx.stroke();
+      ctx.fillStyle='#867056';
+      for(let j=-5;j<=5;j++)ctx.fillRect(j,-2.88,.19,5.76);
+      ctx.fillStyle='#d7bf8c';ctx.fillRect(-1.25,-2.7,2.38,5.4);
+      ctx.fillStyle='#7e3741';
+      for(const a of [-2,0,2])ctx.fillRect(-1.24,a-.39,2.36,.78);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
 // Bake the fixed plan once per match. All split-screen seats share it, while
 // open gates and barricades still follow the live simulation.
 const plans=new WeakMap();
 function plan(match){
   if(plans.has(match))return plans.get(match);
   const h=match.map.size/2, canvas=document.createElement('canvas'),gates=[];
-  canvas.width=canvas.height=(match.map.size+2)*8;
+  canvas.width=canvas.height=(match.map.size+54)*8;
   const ctx=canvas.getContext('2d');
   ctx.translate(canvas.width/2,canvas.height/2);
   ctx.scale(8,8);
-  ctx.fillStyle='#65898943';
+  margin(ctx,match.map.id,h);
+  ctx.fillStyle=({harbor:'#123c51',forge:'#42303c',gardens:'#233f3f',
+    frost:'#254362',oracle:'#353550'})[match.map.id]||'#29394c';
   ctx.fillRect(-h,-h,h*2,h*2);
   ctx.lineWidth=.22;
   ctx.strokeStyle='#c2e9ea19';
@@ -39,13 +93,33 @@ function plan(match){
     ctx.moveTo(i,-h);ctx.lineTo(i,h);
   }
   ctx.stroke();
-  ctx.strokeStyle='#f6e2ac88';
+  ctx.strokeStyle='#041224';ctx.lineWidth=1.33;
   ctx.strokeRect(-h,-h,h*2,h*2);
+  ctx.strokeStyle='#fce0accc';ctx.lineWidth=.35;
+  ctx.strokeRect(-h,-h,h*2,h*2);
+  ctx.fillStyle='#a88a62';
+  for(let i=-h;i<=h;i+=4)for(const dir of [-1,1]){
+    ctx.fillRect(i-.42,dir*h-.38,.84,.76);
+    ctx.fillRect(dir*h-.38,i-.42,.76,.84);
+  }
+  // Relief and highlights separate nearby ramps from tall cover.
+  for(const b of match.blocks){
+    if(b.station!=null||b.destructible||b.disabled||b.kind==='lintel')continue;
+    ctx.fillStyle='#04091882';
+    ctx.fillRect(b.x-b.w/2+.4,b.z-b.d/2+.48,b.w,b.d);
+  }
   for(const b of match.blocks) {
-    if(b.station!=null){gates.push(b);continue;}
+    if(b.station!=null||b.destructible){gates.push(b);continue;}
+    if(b.kind==='lintel')continue;
     if(b.disabled)continue;
-    ctx.fillStyle=b.h>1.6 ? '#bbbaaa9c' : '#a6b7b477';
-    ctx.fillRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
+    const x=b.x-b.w/2,z=b.z-b.d/2;
+    ctx.fillStyle=b.base>1.9?'#ad9178b8':b.h>1.6?'#cdb795':'#967b62';
+    ctx.fillRect(x,z,b.w,b.d);
+    ctx.strokeStyle='#4d3c3599';ctx.lineWidth=.18;
+    ctx.strokeRect(x,z,b.w,b.d);
+    if(b.w>.6&&b.d>.6){
+      ctx.fillStyle='#ffdfaa9c';ctx.fillRect(x,z,b.w,.22);ctx.fillRect(x,z,.19,b.d);
+    }
   }
   const result={canvas,gates};
   plans.set(match,result);
@@ -60,18 +134,18 @@ function radar(ctx,match,me,yaw,memory) {
   ctx.save();
   ctx.translate(140,140);
   circle(ctx,0,0,137);
-  ctx.fillStyle='rgba(7,18,22,.82)';
+  ctx.fillStyle='rgba(9,19,39,.89)';
   ctx.fill();
   ctx.clip();
   const scale=5.65;
   ctx.save();
   ctx.rotate(yaw);
   ctx.scale(scale,scale);
+  const {canvas,gates}=plan(match);
+  ctx.drawImage(canvas,canvas.width/2+(me.x-25)*8,canvas.height/2+(me.z-25)*8,400,400,-25,-25,50,50);
   ctx.translate(-me.x,-me.z);
-  const {canvas,gates}=plan(match),size=map.size+2;
-  ctx.drawImage(canvas,-size/2,-size/2,size,size);
   for(const b of gates)if(!b.disabled){
-    ctx.fillStyle=b.h>1.6 ? '#bbbaaa9c' : '#a6b7b477';
+    ctx.fillStyle=b.destructible?'#ffab33':b.h>1.6?'#bbbaaa9c':'#a6b7b477';
     ctx.fillRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
   }
   if(match.mode==='hill') {
@@ -92,8 +166,13 @@ function radar(ctx,match,me,yaw,memory) {
   ctx.stroke();
   ctx.save();
   ctx.rotate(yaw);
-  ctx.fillStyle='#ffedbf';
-  ctx.fillRect(-2,-135,4,12);
+  ctx.save();
+  for(let i=0;i<32;i++){
+    ctx.fillStyle=i%4?'#f1ce7ca8':'#ffdf85';
+    ctx.fillRect(i%4?-1:-2,-137,i%4?2:4,i%4?5:9);
+    ctx.rotate(tau/32);
+  }
+  ctx.restore();
   // Keep a last sighting fixed in world space. Sound conveys a bearing only.
   const hearing=me.active&&me.ability==='echo'?22:me.perk==='explorer'?16:11;
   const now=match.time;
@@ -141,9 +220,15 @@ function radar(ctx,match,me,yaw,memory) {
   }
   ctx.restore();
   ctx.beginPath();
-  ctx.moveTo(0,-16);ctx.lineTo(12,12);ctx.lineTo(0,8);ctx.lineTo(-12,12);ctx.closePath();
-  ctx.fillStyle='#fff6d2';ctx.strokeStyle='#041b20';ctx.lineWidth=3;
+  ctx.moveTo(0,-18);ctx.lineTo(13,14);ctx.lineTo(0,8);ctx.lineTo(-13,14);ctx.closePath();
+  ctx.strokeStyle='#051626';ctx.lineWidth=5;ctx.stroke();
+  ctx.fillStyle='#65fdff';ctx.strokeStyle='#fffadb';ctx.lineWidth=2;
   ctx.fill();ctx.stroke();
+  ctx.save();
+  ctx.translate(121*Math.sin(yaw),-121*Math.cos(yaw));
+  ctx.fillStyle='#0a1325';ctx.fillRect(-13,-14,26,28);
+  ctx.fillStyle='#fff5d3';ctx.textAlign='center';ctx.font='bold 21px Arial';ctx.fillText('N',0,8);
+  ctx.restore();
   ctx.restore();
 }
 
@@ -154,6 +239,9 @@ export class HUD {
     for(const id of ['attachments','statusLine','prompt','energy','identity','radar','aScore','bScore','clock','target','hill','feed','reticle','hit',
       'hurt','bearing','reward','life','hp','protection','weapon','notice']) this[id]=root.querySelector('[data-part='+id+']');
     this.ctx=this.radar.getContext('2d');
+    this.modeName=root.querySelector('[data-part=modeName]');
+    this.fort=root.querySelector('[data-part=fort]');
+    this.amount=root.querySelector('[data-part=damage]');
     this.health=this.life.querySelector('b');
     this.gearName=this.weapon.querySelector('span');
     this.gearIcon=this.weapon.querySelector('i');
@@ -166,6 +254,8 @@ export class HUD {
     this.damage=this.marker=this.prize=this.recoil=this.scan=0;
     this.killer='';
     this.current=-1;
+    label(this.modeName,names[match.mode]);
+    label(this.fort,'');label(this.amount,'');
     this.hit.style.opacity=this.hurt.style.opacity=this.bearing.style.opacity=0;
     this.reward.hidden=this.notice.hidden=true;
     this.hill.hidden=match.mode!=='hill'&&!objectiveLabel(match,me);
@@ -181,6 +271,12 @@ export class HUD {
     const by=match.actor(e.by)??{id:e.by,name:'Fallen',team:1,x:e.x,z:e.z};
     const target=match.actor(e.target)??{id:e.target,name:'Fallen',team:1};
     if(e.type==='shot' && self) this.recoil=.21;
+    if(self&&(e.type==='hit'||e.type==='impact'&&e.damage)){
+      const c=tintOf(e.weapon,e.by);
+      this.amount.style.color=e.headshot?'#ffdc75':c?'#'+c.toString(16).padStart(6,'0'):'#fff';
+      label(this.amount,e.type==='impact'&&!e.hp?'Breach':e.damage);
+      this.amountTime=.56;
+    }
     if(e.type==='spawn' && self) {
       this.killer='';
       this.damage=0;
@@ -225,7 +321,20 @@ export class HUD {
   }
   update(match,me,look,countdown,dt) {
     const sec=Math.max(0,Math.ceil(match.remaining));
-    label(this.clock,Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'));
+    label(this.clock,String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0'));
+    if(this.amountTime>0){
+      this.amountTime=Math.max(0,this.amountTime-dt);
+      this.amount.style.opacity=Math.min(1,this.amountTime*5);
+      this.amount.style.transform='translateY('+Math.round(this.amountTime*49-28)+'px)';
+    }
+    if(match.gates){
+      label(this.fort,match.gates.map(g=>{
+        const b=barrier(g);
+        return g.name+' '+(b?(b===g.door?'door ':'wall ')+Math.ceil(100*b.hp/b.maxHp)+'%'+
+          (b===g.door&&g.wall.hp?' + wall':''):'breached');
+      }).join('   ·   '));
+      this.fort.classList.toggle('breached',match.gates.some(g=>!barrier(g)));
+    }
     this.clock.classList.toggle('urgent',sec<=30);
     if(match.teamMode) {
       label(this.aScore,match.scores[me.team]);
@@ -248,7 +357,9 @@ export class HUD {
     if(s){
       label(this.aScore,me.kills);label(this.bScore,s.remaining);
       label(this.clock,'W '+s.wave);label(this.target,s.pause?'Next '+Math.ceil(s.pause):'Left');
-      const detail=[s.objective,s.bossMax&&s.bossHp?Math.ceil(100*s.bossHp/s.bossMax)+'%':'',s.variant==='siege'?Math.ceil(s.temple/10)+'% temple':'',s.curse].filter(Boolean);
+      const defense=s.variant==='siege'&&s.objective==='Protect central temple';
+      const detail=[defense?'Defend':s.objective,s.bossMax&&s.bossHp?Math.ceil(100*s.bossHp/s.bossMax)+'%':'',
+        s.variant==='siege'?'Temple '+Math.ceil(s.temple/10)+'%':'',s.curse].filter(Boolean);
       label(this.hill,detail.join(' · '));
     }else if(match.mode==='race'){
       label(this.aScore,me.captures);label(this.bScore,Math.max(...match.players.map(p=>p.captures)));
@@ -261,7 +372,9 @@ export class HUD {
     const [early,late]=perfectWindow(me);
     const ready=me.charge>=early&&me.charge<=late;
     this.reticle.style.color=ready?gold:me.charge?'#83e2fc':'';
-    label(this.prompt,me.reward||me.prompt||(me.reviveProgress?'Reviving '+Math.floor(me.reviveProgress*100)+'%':
+    const hint=me.prompt?.replace('Hold Use',this.hud.classList.contains('controller')?'Hold Use':
+      matchMedia('(pointer:coarse)').matches?'Hold Use':'Hold R');
+    label(this.prompt,hint||me.reward||(me.reviveProgress?'Reviving '+Math.floor(me.reviveProgress*100)+'%':
       match.time-me.parried<.65?'Parry':me.guard?'Guard':me.perfect?'Perfect release':ready?'Release':me.charge?'Focus':me.slide?'Sliding':''));
     this.energy.style.transform='scaleX('+me.stamina/100+')';
     this.scan-=dt;
@@ -311,7 +424,7 @@ export class HUD {
     this.reticle.hidden=!this.notice.hidden;
     if(countdown>0) {
       label(this.title,Math.ceil(countdown));
-      label(this.subtitle,names[match.mode]);
+      label(this.subtitle,match.gates?defender(match,me)?'Defend · Hold Use inside to raise walls':'Break a door · Capture the temple':names[match.mode]);
     } else if(!me.hp) {
       label(this.title,me.downed?'Down · '+Math.ceil(me.downed)+'s':s?'Return next wave':match.mode==='last'?'Out this round':'Return in '+Math.max(1,Math.ceil(me.respawn)));
       label(this.subtitle,me.downed?'Crawl to an ally · Use to call for help':this.killer ? 'Eliminated by '+this.killer : 'Returning to the arena');
@@ -327,6 +440,7 @@ export class Views {
     root.dataset.layout=split?ids.length>2?'quad':layout:'solo';
     root.classList.toggle('split',split);
     root.classList.toggle('undead',m.mode==='zombies');
+    root.classList.toggle('siege',!!m.gates);
     this.items=ids.map((id,i)=>{
       const el=i?screen.cloneNode(true):screen;
       if(i){

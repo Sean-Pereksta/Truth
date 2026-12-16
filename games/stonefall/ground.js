@@ -1,4 +1,5 @@
 import * as T from './three.module.js';
+import {floors,paintedTile} from './paint.js';
 
 // Stone and joint colours are in sRGB. Smaller local stone, wider joints and
 // more exposed earth distinguish the village from dressed sandstone plazas.
@@ -79,8 +80,8 @@ function aggregate(field,n,aniso) {
 function shadeMap(map,n,bakeSun,sunset) {
   const shade=new Float32Array(n*n), density=n/map.size;
   const dx=-19/(sunset?12:31), dz=23/(sunset?12:31);
-  for(const {x,z,w,d,h,base=0,station} of map.blocks) {
-    if(station!=null) continue;
+  for(const {x,z,w,d,h,base=0,station,destructible} of map.blocks) {
+    if(station!=null||destructible) continue;
     const x0=n/2+(x-w/2)*density, x1=x0+w*density;
     const y0=n/2-(z+d/2)*density, y1=y0+d*density;
     const extent=(base ? 1.4 : 1.03)*density;
@@ -181,6 +182,8 @@ function paving(map,options,n,field,length,low,aniso) {
   const color=new Uint8ClampedArray(n*n*4), normals=new Uint8ClampedArray(n*n*4);
   const height=new Float32Array(n*n);
   const r=random(73+Math.floor(100*scale)), metres=map.size/n, mask=length-1;
+  const dock=map.id==='harbor';
+  const boards=Array.from({length:192},(_,i)=>Math.sin(i*41.31)*.113);
   // Stagger and skew the courses. Each slab has its own mineral colour,
   // edge damage, cross-fracture slope and occasional branching fissure.
   const rows=[];
@@ -200,6 +203,31 @@ function paving(map,options,n,field,length,low,aniso) {
       const g=field[((i+3*j)&mask)*length+((j-2*i)&mask)];
       const soilNoise=field[((j+91)&mask)*length+((i+83)&mask)];
       const grit=r()-.5;
+      if(dock&&x*x+z*z>14.1){
+        // Stagger broad cut planks. Each course has its own tone, bowed
+        // grain, chamfered seams, and paired hand-forged nail heads.
+        const line=(32+z)*2.5,course=Math.floor(line),v=line-course;
+        const u=(x+34+course%3*1.6)/4.8,run=u-Math.floor(u);
+        const end=Math.min(run,1-run)*4.8;
+        const dist=Math.min(.4*Math.min(v,1-v),end);
+        const bevel=clamp((.054-dist)/.054);
+        const seam=clamp(.48+(.013-dist+g*.01)/metres);
+        const nail=Math.hypot(end-.102,.4*(Math.abs(v-.5)-.267));
+        const rivet=clamp(.5+(.029-nail)/metres);
+        const knot=Math.sin(5*u+course)*.04+.045*f;
+        const grain=Math.sin((v+knot+soilNoise*.085)*43);
+        const pigment=.92+boards[course]+boards[(course*13+Math.floor(u))%192]*.57;
+        const pool=clamp(damp*(.68+soilNoise*1.95+f*.34));
+        const tone=(pigment+f*.26+grain*.042+grit*.097+.19*bevel)*(1-shade[k])*(1-.89*seam)*(1-pool*.25);
+        color[off]=lerp(159*tone,76,rivet);
+        color[off+1]=lerp((92+10*g)*tone,63,rivet);
+        color[off+2]=lerp((63+14*f)*tone,61,rivet);
+        color[off+3]=0;
+        height[k]=.011*boards[course]+.004*f+.0025*grain-.014*seam-.009*bevel+.018*rivet;
+        normals[off+2]=255*(1-shade[k]);
+        normals[off+3]=255*clamp(.66+f*.19+seam*.2-.54*pool);
+        continue;
+      }
       const rowY=(map.size/2+z+.045*f+.013*g)/scale+2;
       const row=rows[Math.floor(rowY)], v=rowY%1;
       const col=((map.size/2+x+.054*soilNoise+.018*g)/scale+row.offset)/row.width+2;
@@ -258,6 +286,7 @@ function paving(map,options,n,field,length,low,aniso) {
       color[off+3]=255*coverage;
       height[k]=f*.012+g*.006+pebble*.022
         +((inlay ? .006 : slab.tint*.023)-.026*fracture-.012*bevel)*(1-coverage*.72);
+      normals[off+2]=inlay||surface!==stone?0:255*(1-shade[k]);
       normals[off+3]=255*clamp(.77+f*.18+coverage*.16+lichen*.12-wet*.61);
     }
   }
@@ -269,7 +298,8 @@ function paving(map,options,n,field,length,low,aniso) {
     const z=2*metres, unit=127/Math.sqrt(x*x+y*y+z*z);
     normals[i*4]=128+x*unit;
     normals[i*4+1]=128+y*unit;
-    normals[i*4+2]=128+z*unit;
+    // B stores contact shade and a zero mask on the mosaic and inlays.
+    // The missing normal component is reconstructed in the fragment shader.
   }
   const mapColor=texture(color,n,aniso);
   mapColor.colorSpace=T.SRGBColorSpace;
@@ -283,22 +313,53 @@ export function groundMaterial(map,quality='high',options={}) {
   const maps=paving(map,options,n,field,length,low,aniso);
   const detail=aggregate(field,length,aniso);
   const material=low ? new T.MeshLambertMaterial(maps) : new T.MeshStandardMaterial(maps);
+  const [page,cell,sx,sy,gain]=floors[map.id]||floors.citadel;
+  const {texture:tile,ready}=paintedTile(page,cell,aniso);
+  const scale=new T.Vector2(map.size/sx,map.size/sy);
+  const dock=map.id==='harbor',forge=map.id==='forge';
+  const organic=['gardens','valley','frost','forge','village','colosseum'].includes(map.id);
   material.name='Dressed stone and compass mosaic';
-  material.addEventListener('dispose',()=>detail.dispose());
+  material.customProgramCacheKey=()=>map.id+'-paving-'+quality+'-'+options.weather;
+  material.addEventListener('dispose',()=>{detail.dispose();tile.dispose();});
   material.onBeforeCompile=shader=>{
     shader.uniforms.aggregateMap={value:detail};
-    shader.fragmentShader='uniform sampler2D aggregateMap;\n'+shader.fragmentShader
+    shader.uniforms.terrainPage={value:tile};
+    shader.uniforms.terrainReady=ready;
+    shader.uniforms.terrainScale={value:scale};
+    shader.uniforms.terrainGain={value:gain};
+    shader.fragmentShader=`
+      uniform sampler2D aggregateMap,terrainPage;
+      uniform float terrainReady,terrainGain;
+      uniform vec2 terrainScale;
+    `+shader.fragmentShader
       .replace('#include <map_fragment>',`
         vec4 stone=texture2D(map,vMapUv);
         vec4 relief=texture2D(normalMap,vNormalMapUv);
         vec4 mineral=texture2D(aggregateMap,vMapUv*35.0);
         float grain=mix(mineral.b,mineral.a,stone.a);
-        diffuseColor.rgb *= stone.rgb * (0.25+1.50*grain);
+        vec2 uvStone=(vMapUv-.5)*terrainScale;
+        ${dock?`
+          // Stagger the nails, keeping the rows aligned with deck normals.
+          uvStone.y-=32./4.8;
+          uvStone.x+=floor(uvStone.y)*.351;
+        `:organic?`
+          uvStone+=.046*sin(uvStone.yx*3.17+uvStone.xy*1.04);
+        `:''}
+        vec3 tile=texture2D(terrainPage,uvStone).rgb;
+        vec3 oldFloor=stone.rgb*(.54+.92*grain);
+        float usePaint=terrainReady*smoothstep(.035,.38,relief.b);
+        float stain=relief.b*relief.b*(.79+.42*grain);
+        float wetness=.66+.34*smoothstep(.12,.66,relief.a);
+        ${dock?'tile=mix(tile,vec3(dot(tile,vec3(.4,.4,.2))),.27)*vec3(.88,1.15,1.32);':''}
+        vec3 handPaint=tile*(terrainGain*stain*wetness);
+        diffuseColor.rgb*=mix(oldFloor,handPaint,usePaint*${dock?'.93':'.865'});
+        ${forge?'totalEmissiveRadiance+=tile*usePaint*1.1*smoothstep(.28,.59,tile.r-tile.g);':''}
       `)
       .replace('#include <roughnessmap_fragment>','float roughnessFactor = roughness * relief.a;')
       .replace('#include <normal_fragment_maps>',`
-        vec3 mapN=relief.xyz*2.0-1.0;
-        mapN.xy += (mineral.rg*2.0-1.0)*relief.a;
+        vec2 slopes=(relief.xy*2.-1.)*(1.-.68*usePaint);
+        vec3 mapN=vec3(slopes,sqrt(max(.04,1.-dot(slopes,slopes))));
+        mapN.xy += (mineral.rg*2.0-1.0)*relief.a*(1.-.69*usePaint);
         normal=normalize(tbn * mapN);
       `);
   };

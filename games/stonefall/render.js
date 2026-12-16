@@ -1,12 +1,17 @@
 import * as T from './three.module.js';
 import {createWarrior,createHands,retireModel} from './figures.js';
 import {buildFor,masteryLevel} from './career.js';
-import {startSlot,slotWeapon} from './loadouts.js';
+import {startSlot,slotWeapon,SPEAR,weaponSlot} from './loadouts.js';
+import {flash,motif} from './flash.js';
+import {preloadPortrait} from './portrait.js';
+import {studio,poseCamera,tallCrown} from './inspection.js';
+import {localHit,flinch} from './contact.js';
 import {eye,floorAt} from './movement.js';
 import {HordeView} from './fallen.js';
 import {ArenaEffects} from './arenaFx.js';
 import {lightHands} from './daylight.js';
-import {materialFactory} from './surfaces.js';
+import {Stroke,tintOf} from './strokes.js';
+import {Ordnance} from './ordnance.js';
 import {buildWorld} from './world.js';
 import {getMap,RUNG_SPACING,FIRST_RUNG} from './maps.js';
 
@@ -31,13 +36,52 @@ const TAU=Math.PI*2;
 const clip=x=>Math.max(0,Math.min(1,x));
 const Y=new T.Vector3(0,1,0);
 const colors=[0x32f3e5,0xff5536,0xffc553];
-const radiance=[0xffbb35,0x53baff,0xff8145,0x69f5fa,0xff5d5c,
-  0x37e7bf,0xff6521,0x75f0a6,0xcb5cff,0xad95ff,0xffcf45,0x9851ef];
-const glowOf=(weapon,id)=>weapon===10&&id%2?0xae70ff:radiance[weapon-6];
-const shotCapacity=96;
 const relics=['Thunderstone','Phoenix Sling','Club of Atlas','Obsidian Meteor',
   'Frostbound Stone','Echoing Fang',"Sun God\'s Wrath",'The Eye of Ra'];
 const quality={low:[1,680000,9],medium:[1.2,1200000,14],high:[1.75,2350000,19],ultra:[2,4000000,26]};
+
+// Coarse view cones for the shared instance batches. Include a generous
+// margin for the arm span, bob, hit kick and camera roll. Each creature
+// still gets one pose for all local players, even in the four-seat grid.
+export function hordeVisibility(players,looks,tiles){
+  const cones=players.map((p,i)=>{
+    const look=looks[i]||p;
+    const yaw=look.yaw??p.yaw,pitch=look.pitch??p.pitch;
+    const aspect=tiles[i].w/tiles[i].h;
+    const half=(71+Math.min(14,Math.max(0,(1.13-aspect)*24)))*Math.PI/360;
+    const slope=Math.tan(half);
+    const wide=Math.atan(slope*aspect)+.12,high=Math.atan(slope)+.13;
+    return {
+      x:p.x,y:p.y+eye(p),z:p.z,sy:Math.sin(yaw),cy:Math.cos(yaw),
+      sp:Math.sin(pitch),cp:Math.cos(pitch),left:Math.cos(wide),ahead:Math.sin(wide),
+      top:Math.cos(high),rise:Math.sin(high),slack:!p.hp||p.climb||p.slide?1.4:.25
+    };
+  });
+  return (z,fall)=>{
+    if(z.boss||z.kind==='hydra')return true;
+    const scale=Math.max(1,z.scale||1),radius=(fall?2.65:1.62)*scale;
+    for(const c of cones){
+      const dx=z.x-c.x,dz=z.z-c.z,dy=z.y+.93*scale-c.y;
+      const along=-dx*c.sy-dz*c.cy,forward=along*c.cp+dy*c.sp;
+      if(Math.abs(dx*c.cy-dz*c.sy)*c.left>forward*c.ahead+radius+c.slack)continue;
+      if(Math.abs(dy*c.cp-along*c.sp)*c.top<=forward*c.rise+radius+c.slack)return true;
+    }
+    return false;
+  };
+}
+
+// Layer zero is common to all panels. Each camera also reads one bit
+// for the body detail appropriate at its own distance. Keep the switching
+// margin independent for each player when they pass one another.
+export function distantPanels(p,players,radius,previous=0){
+  let mask=0;
+  for(let i=0;i<players.length;i++){
+    const q=players[i],bit=2<<i;
+    const cutoff=radius*((previous&bit)?.94:1.06);
+    if(q===p||(p.x-q.x)**2+(p.z-q.z)**2>cutoff*cutoff)mask|=bit;
+  }
+  return mask;
+}
 
 export function panels(n,layout,w,h) {
   const across=n>2||n===2&&layout!=='horizontal'?2:1;
@@ -123,6 +167,7 @@ export class StatusEffects {
 export class ArenaView {
   constructor(canvas,settings) {
     this.settings=settings;
+    for(const page of ['heroes','profiles','cuirasses','panoply','casques','bronze','tassets','hollow','burial','regents','restless','shrouds'])preloadPortrait(page);
     const renderer=this.renderer=new T.WebGLRenderer({canvas,antialias:['high','ultra'].includes(settings.quality),powerPreference:'high-performance',alpha:false});
     renderer.shadowMap.type=T.PCFSoftShadowMap;
     renderer.autoClear=false;
@@ -147,31 +192,46 @@ export class ArenaView {
     this.actors=new T.Group();
     this.scene.add(this.actors);
     this.foreground=new T.Scene();
-    this.handcam=new T.PerspectiveCamera(65,1,.022,5);
+    this.handcam=new T.PerspectiveCamera(65,1,this.cam.near,this.cam.far);
     const light=this.handLight=new T.DirectionalLight(0xffe0b9,2.8);
     light.position.set(-2,4,1);
     this.handSky=new T.HemisphereLight();
-    this.foreground.add(light,this.handSky);
+    // Warm fill keeps the silhouette readable in the temple and at night.
+    const fill=new T.DirectionalLight(0xffc88b,1.32);
+    fill.position.set(-.6,1,.57);
+    this.foreground.add(light,this.handSky,fill);
     this.rim=new T.DirectionalLight(0xffbf62,2.2);
     this.rim.position.set(-3,1,-3);
     this.portrait.add(this.rim);
     this.arena=new ArenaEffects(this.actors);
     this.horde=new HordeView(this.actors);
-    this.marker=pool(this.actors,new T.OctahedronGeometry(.095),new T.MeshBasicMaterial(),12);
+    this.marker=pool(this.actors,new T.OctahedronGeometry(.062),new T.MeshBasicMaterial(),12);
     this.shade=pool(this.actors,new T.PlaneGeometry(1.52,1.26),
       new T.MeshBasicMaterial({map:halo(),color:0x1d130a,transparent:true,depthWrite:false,opacity:.64}),56);
-    const rock=materialFactory(settings.quality)('stone');
-    rock.vertexColors=false;
-    this.rocks=pool(this.actors,new T.IcosahedronGeometry(.092,2),rock,shotCapacity);
-    this.trails=pool(this.actors,new T.ConeGeometry(.046,1,6),new T.MeshBasicMaterial({transparent:true,opacity:.6,depthWrite:false}),shotCapacity);
-    this.flares=pool(this.actors,new T.PlaneGeometry(.74,.74),new T.MeshBasicMaterial({
-      map:halo(),transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.85
-    }),shotCapacity);
-    this.status=new StatusEffects(this.actors,this.flares.material.map);
+    const glow=halo();
+    this.ordnance=new Ordnance(this.actors,glow);
+    this.status=new StatusEffects(this.actors,glow);
+    const additive={depthWrite:false,transparent:true,blending:T.AdditiveBlending,toneMapped:false};
+    this.flares=pool(this.actors,new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({...additive,map:glow}),48);
     this.waves=pool(this.actors,new T.RingGeometry(.91,1,36),new T.MeshBasicMaterial({
-      color:0xffb039,side:T.DoubleSide,transparent:true,opacity:.57,depthWrite:false,blending:T.AdditiveBlending
-    }),12);
-    this.specks=pool(this.actors,new T.TetrahedronGeometry(.045),new T.MeshBasicMaterial(),192);
+      ...additive,side:T.DoubleSide,opacity:.75
+    }),48);
+    this.specks=pool(this.actors,new T.OctahedronGeometry(1),new T.MeshBasicMaterial({...additive}),256);
+    this.flashes=flash(this.actors);
+    // Allocate the instance colour stream before compiling the program.
+    // Otherwise its first real hit would produce a different shader key.
+    const white=new T.Color(0xffffff);
+    this.fx=new T.Group();
+    this.actors.add(this.fx);
+    this.fx.add(this.flashes,this.flares,this.waves,this.specks,this.marker,
+      this.status.mist,this.status.motes,...this.ordnance.batches);
+    for(const particle of this.fx.children)particle.setColorAt(0,white);
+    this.reactions=[];
+    this.collapseAt=new Float64Array(144);
+    this.displaceX=new Float32Array(144);
+    this.displaceZ=new Float32Array(144);
+    this.contacts=new Float32Array(144);
+    this.hitStop=new Float32Array(12);
     this.tmp=new T.Object3D();
     this.dir=new T.Vector3();
     this.tint=new T.Color();
@@ -204,14 +264,20 @@ export class ArenaView {
     }
   }
   load(id,options=this.settings) {
-    const key=[id,this.settings.quality,options.mode==='zombies',options.weather,options.timeOfDay].join('|');
+    const fort=!!options.gates;
+    const key=[id,this.settings.quality,options.mode==='zombies',fort,options.weather,options.timeOfDay].join('|');
     if(this.sceneKey===key)return;
     this.sceneKey=key;
     this.map=id;
     this.quality=this.settings.quality;
+    this.prepared=null;
     this.world?.dispose();
     this.renderer.shadowMap.enabled=this.quality!=='low';
-    this.world=buildWorld(this.scene,getMap(id,options),this.quality,options);
+    this.world=buildWorld(this.scene,fort?options.map:getMap(id,options),this.quality,options);
+    // Start compiling both horde materials before the first creature
+    // reaches the near boundary. The empty batches are reused by wave one.
+    this.firstWave=options.mode==='zombies'?
+      [this.horde.batch('forgotten',true)[0].mesh,this.horde.batch('forgotten',false)[0].mesh]:null;
     this.foreground.environment=this.portrait.environment=this.scene.environment;
     this.scale=1;
     this.resize();
@@ -223,6 +289,7 @@ export class ArenaView {
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0,0,innerWidth,innerHeight);
     this.cam.clearViewOffset();
+    this.cam.layers.set(0);
     this.scale=1;
     this.resize();
   }
@@ -234,6 +301,7 @@ export class ArenaView {
     const flash=cursed?Math.pow(Math.max(0,Math.cos(t*.96)),81)*Math.max(0,Math.cos(32*t)):0;
     this.rim.color.set(cursed?0x55cfff:0xffbf62);this.rim.intensity=cursed?3.8+flash*6:2.2;
     this.dust.material.color.set(cursed?0x6ee7ff:0xffce6f);
+    let elevated=false;
     for(const p of this.lineup)p.root.visible=false;
     for(let i=0;i<count;i++){
       const slot=i?profile.localSlots?.[i-1]??i:profile.selected;
@@ -244,7 +312,10 @@ export class ArenaView {
       const weapon=i?slotWeapon(code,startSlot(code)):gear;
       warrior.root.position.set(i?i===3?-1.24:i===2?.74:-.64:0,0,i?i===3?-1.05:-.69:0);
       warrior.root.rotation.y=Math.PI-.45+Math.sin(t*.37+i)*.075+(cursed?.39*Math.sin(.67*t):0);
-      if(inspection)warrior.root.rotation.y=Math.PI+inspection.angle;
+      if(inspection){
+        warrior.root.rotation.y=Math.PI+inspection.angle;
+        elevated=tallCrown(style.warrior,inspection.armor);
+      }
       warrior.update({time:t+i,weapon,kit:code,speed:0,mastery:i?style.mastery:masteryLevel(profile.mastery?.[gear])},dt);
     }
     this.dust.rotation.y=t*.12;
@@ -260,14 +331,13 @@ export class ArenaView {
     const shiftY=portrait?(armory?-.196:.076):0;
     cam.setViewOffset(innerWidth,innerHeight,-shiftX*innerWidth,-shiftY*innerHeight,innerWidth,innerHeight);
     if(inspection){
-      // Reserve room for the controls below the model or to its right.
-      const tall=innerHeight>=innerWidth;
-      const room=tall?Math.max(.35,1-255/innerHeight):1;
-      cam.fov=40;
-      cam.position.set(0,1.28,3.45/room);
-      cam.lookAt(0,1.1,0);
-      cam.setViewOffset(innerWidth,innerHeight,tall?0:innerWidth*.198,
-        tall?innerHeight*(1-room)*.5:0,innerWidth,innerHeight);
+      this.studio??=studio();
+      poseCamera(cam,this.studio,innerWidth,innerHeight,inspection.frame,elevated);
+      this.portrait.background=this.studio;
+      this.renderer.clear();
+      this.renderer.render(this.portrait,cam);
+      this.repaint=true;
+      return;
     }
     // Downsample the moving camp on the GPU. The portrait still draws at full
     // resolution while the wind, torches and sparring pair update less often.
@@ -284,7 +354,7 @@ export class ArenaView {
         s.update({time:t,weapon:2,attack:1-beat%1,swing:Math.floor(beat)%3,speed:.24},interval);
       }
       this.undead.update(cursed?Array.from({length:5},(_,i)=>({
-        id:i,hp:1,kind:i===3?'brute':'forgotten',scale:i===3?1.35:1,
+        id:i,hp:1,kind:['climber','legionary','forgotten','brute','plaguebearer'][i],scale:i===3?1.35:1,
         x:-3+i*1.39,y:0,z:-3.15-.47*i+.73*Math.sin(.58*t+i),yaw:Math.PI,speed:1.6
       })):[],[{x:0,z:0}],t,11,this.attacks);
       this.world.update(t,null);
@@ -305,27 +375,59 @@ export class ArenaView {
       if(unit)retireModel(unit);
       unit=list[i]=hands?createHands(p.warrior,p.armor,team):createWarrior(team,p.warrior,hero,p.armor);
       unit.key=key;
+      if(!hero||hands)unit.stroke=new Stroke(unit.root);
       parent.add(unit.root);
     }
     unit.root.visible=true;
     return unit;
   }
-  start(match) {
+  // Start the GPU work once, while the painted lobby is on screen. Both
+  // rigs are reused for actual play or the camp. Rendering to a texture
+  // requests a different program from rendering the very same mesh to
+  // the canvas, so precompile that pass for the reflective harbor too.
+  prepare(split=false){
+    const reflection=this.map==='harbor'&&this.world.reflect&&!split&&
+      (this.quality==='high'||this.quality==='ultra');
+    if(this.prepared===this.world&&(!reflection||this.reflectionReady))return;
+    const r=this.renderer;
+    if(!this.soldiers[0])this.model(this.soldiers,0,{warrior:1},0,this.camp);
+    if(!this.local[0])this.model(this.local,0,buildFor(this.settings),0,this.foreground,false,true);
+    r.compile(this.scene,this.cam);
+    r.compile(this.foreground,this.handcam);
+    if(reflection){
+      const prev=r.getRenderTarget();
+      try{
+        r.setRenderTarget(this.thumb);
+        r.compile(this.scene,this.cam);
+      }finally{
+        r.setRenderTarget(prev);
+      }
+    }
+    this.prepared=this.world;
+    this.reflectionReady=!!reflection;
+  }
+  start(match,split=false) {
     this.load(match.map.id,match);
     this.camp.visible=false;
     this.portrait.background=null;
     this.cam.clearViewOffset();
     this.cam.aspect=innerWidth/innerHeight;
     this.actors.visible=true;
+    this.prepare(split);
+    this.warmRigs=[];
     this.nextShadow=0;
     this.views=[];
     this.attacks.fill(0);
     this.strikes.length=0;
+    this.reactions.length=0;
+    this.collapseAt.fill(0);
+    this.contacts.fill(0);
+    this.hitStop.fill(0);
     this.falls.fill(0);
     this.bumps.fill(0);
     this.bits=[];
     this.pulses=[];
-    this.elapsed=this.frames=this.fastWindows=0;
+    this.elapsed=this.frames=this.fastWindows=this.slowFrames=0;
     for(const u of this.units)if(u)u.root.visible=false;
     for(const h of this.local)h.root.visible=false;
   }
@@ -334,97 +436,125 @@ export class ArenaView {
       this.attacks[e.by]=1;
       this.strikes[e.by]=e;
     }
-    if(e.type==='hit') this.bumps[e.target]=1;
     if(e.type==='spawn'){
       this.falls[e.by]=this.attacks[e.by]=0;
       this.strikes[e.by]=null;
+      if(this.reactions)this.reactions[e.by]=null;
+      if(this.collapseAt)this.collapseAt[e.by]=0;
+      if(this.hitStop&&e.by<this.hitStop.length)this.hitStop[e.by]=0;
       if(this.views?.[e.by])this.views[e.by].lastY=undefined;
     }
+    if(e.type==='kill')return this.collapseAt?.[e.target]||0;
     if(e.type==='climb'||e.type==='land')e={...e,type:'impact'};
     if(e.type!=='hit' && e.type!=='impact') return;
     if(!Number.isFinite(e.x+e.y+e.z))return;
-    const impact=e.type==='impact';
-    const tint=glowOf(e.weapon,e.by);
-    if(e.weapon===8&&!impact&&this.pulses.length<12)this.pulses.push({x:e.x,y:e.y,z:e.z,born:this.clock});
-    for(let i=0;i<(impact?8:12) && this.bits.length<192;i++){
-      this.bits.push({x:e.x,y:e.y,z:e.z,vx:Math.random()*5-2.5,vy:Math.random()*3.4,vz:Math.random()*5-2.5,life:.18+Math.random()*.32,color:tint&&i%3?tint:impact?0xdfbd90:Math.random()<.5?0xfff5b7:0xff9b32});
+    const strike=this.strikes[e.by];
+    const melee=strike?.swing!=null&&strike.weapon===e.weapon&&this.attacks[e.by]>.82;
+    const delay=melee?strike.swingMs*.001*(e.weapon===SPEAR?.171:strike.swing===1?.39:.355):0;
+    if(e.type==='impact'&&e.damage>0)this.world?.impactGate?.(e.z,this.clock+delay);
+    this.pulses??=[];
+    if(this.pulses.length>=48)this.pulses.shift();
+    const born=this.clock+delay;
+    this.pulses.push({...e,born,melee,body:e.target!=null});
+    if(e.type==='hit'&&e.hp===0&&this.collapseAt)this.collapseAt[e.target]=born;
+    return born;
+  }
+  burst(q){
+    const w=q.weapon,parry=q.type==='impact'&&q.target!=null;
+    const heavy=w===4||w===5||w===8||w===17||q.damage&&!q.hp;
+    const splinters=q.type==='impact'&&q.damage>0;
+    const tint=q.tint=parry?0xc9faff:splinters?0xffb451:tintOf(w,q.by)??0xffdc81;
+    q.size=parry?1.18:heavy?1.39:q.type==='hit'?1:splinters?.89:.58;
+    if(q.body||w!=null||splinters){
+      q.motif=motif(w,parry,splinters);
+      q.duration=w===9||w===12?.204:q.motif===5?.128:.167;
+      q.sign=q.melee?(this.strikes[q.by]?.swing===1?1:-1):Math.random()<.5?1:-1;
+      q.angle=(q.melee?-.18:.075)+.74*(Math.random()-.5);
+    }
+    q.floor=w===8||w===17;
+    q.lifetime=q.floor?.36:q.body?.19:.235;
+    if(q.melee){
+      this.hitStop[q.by]=heavy?.054:.032;
+      this.contacts[q.by]=1;
+    }
+    if(q.type==='hit'&&q.local){
+      this.reactions[q.target]=q.local;
+      q.local.born=q.born;
+      if(q.target<this.bumps.length)this.bumps[q.target]=.76;
+    }
+    const count=(this.quality==='low'?6:12)*q.size;
+    for(let i=0;i<count&&this.bits.length<256;i++){
+      const a=i*2.39996+q.z,speed=(1+Math.random()*3)*q.size;
+      const frost=w===9,up=frost||w===12||splinters;
+      this.bits.push({x:q.x,y:q.y,z:q.z,born:q.born,
+        vx:Math.cos(a)*speed,vy:(Math.random()-(up?.14:.39))*7,vz:Math.sin(a)*speed,
+        life:.09+Math.random()*(frost?.51:q.body?.14:.32),width:frost||splinters?.034:.016,
+        color:i%4===1?0xfff1cf:tint});
     }
   }
-  effects(match,me,dt) {
-    const {tmp,tint,rocks,trails,dir,specks,flares,waves}=this;
-    let n=0,glowing=0;
-    for(const b of match.projectiles) {
-      if(n>=shotCapacity) break;
-      tmp.position.set(b.x,b.y,b.z);
-      if(b.owner===me.id && tmp.position.distanceToSquared(this.cam.position)<.5) continue;
-      const magic=glowOf(b.weapon,b.id);
-      if(magic){
-        tmp.quaternion.copy(this.cam.quaternion);
-        tmp.scale.setScalar(.9+.12*Math.sin(this.clock*30+b.id));
-        tmp.updateMatrix();
-        flares.setMatrixAt(glowing,tmp.matrix);
-        flares.setColorAt(glowing++,tint.set(magic));
+  effects(match,me) {
+    const {tmp,tint,dir,specks,flares,waves,flashes}=this;
+    this.ordnance.update(match,me,this.cam,this.clock);
+    flashes.count=waves.count=flares.count=specks.count=0;
+    for(const q of this.pulses){
+      if(!q.lifetime)continue;
+      const t=(this.clock-q.born)/q.lifetime;
+      const power=(1-t)**2;
+      if(q.body&&q.target===me.id)continue;
+      tmp.position.set(q.x,q.y,q.z);
+      tmp.quaternion.copy(this.cam.quaternion);
+      if(q.motif!=null){
+        tmp.position.addScaledVector(dir.subVectors(this.cam.position,tmp.position).normalize(),q.body?.107:.039);
+        const beat=(this.clock-q.born)/q.duration;
+        if(beat<1){
+          tmp.rotateZ(q.sign*(q.angle+.15*beat));
+          const size=(.208+q.size*.376)*(.66+.54*(1-(1-beat)**6));
+          tmp.scale.set(size,size,1);
+          tmp.updateMatrix();
+          flashes.addStrike(tmp.matrix,tint.set(q.tint),q.motif,beat,q.sign);
+        }
       }
-      if(b.weapon===6){
-        tmp.rotation.set(.23,this.clock*17,.16);
-        tmp.scale.set(1.55,.26,1.55);
-      }else{
-        tmp.rotation.set(b.x,b.z,b.y);
-        tmp.scale.set(1.08,.91,1);
+      tmp.scale.setScalar(q.body?.27+.17*q.size:q.size*(.71+t));
+      tmp.updateMatrix();
+      flares.setMatrixAt(flares.count,tmp.matrix);
+      flares.setColorAt(flares.count++,tint.set(q.tint).multiplyScalar(1.6*power));
+      if(!q.floor)continue;
+      if(q.floor){
+        tmp.position.y=Math.max(.045,(q.base??q.y-1.16)+.045);
+        tmp.rotation.set(-Math.PI/2,0,0);
       }
-      tmp.updateMatrix();
-      rocks.setMatrixAt(n,tmp.matrix);
-      rocks.setColorAt(n,tint.set(magic||0x867666));
-      dir.set(b.vx,b.vy,b.vz).normalize();
-      tmp.quaternion.setFromUnitVectors(Y,dir);
-      tmp.scale.set(1,1,1);
-      tmp.position.addScaledVector(dir,-.51);
-      tmp.updateMatrix();
-      trails.setMatrixAt(n,tmp.matrix);
-      const owner=match.actor(b.owner);
-      trails.setColorAt(n,tint.set(magic||(owner&&match.isEnemy(owner,me)?0xff7849:0xffde8d)));
-      n++;
-    }
-    rocks.count=trails.count=n;
-    flares.count=glowing;
-    waves.count=0;
-    for(let i=this.pulses.length-1;i>=0;i--){
-      const q=this.pulses[i],t=(this.clock-q.born)/.28;
-      if(t>=1){this.pulses.splice(i,1);continue;}
-      tmp.position.set(q.x,q.y-.52-t*.21,q.z);
-      tmp.rotation.set(-Math.PI/2,0,0);
-      tmp.scale.setScalar(.2+1.65*t);
+      tmp.scale.setScalar((.14+(1-power)*(q.weapon===8?1.71:1.25))*Math.min(1,q.size));
       tmp.updateMatrix();
       waves.setMatrixAt(waves.count,tmp.matrix);
-      waves.setColorAt(waves.count++,tint.setScalar(1-t));
+      waves.setColorAt(waves.count++,tint.set(q.tint).multiplyScalar(1-t));
     }
-    tmp.quaternion.identity();
-    for(let i=this.bits.length-1;i>=0;i--) {
-      const b=this.bits[i];
-      b.life-=dt;
-      if(b.life<0) {this.bits.splice(i,1); continue;}
-      b.x+=b.vx*dt; b.z+=b.vz*dt; b.y+=(b.vy-=dt*8)*dt;
+    for(const b of this.bits){
+      const t=this.clock-b.born,k=1-t/b.life;
+      tmp.position.set(b.x+b.vx*t,b.y+(b.vy-t*5.5)*t,b.z+b.vz*t);
+      dir.set(b.vx,b.vy-t*11,b.vz);
+      tmp.scale.set(b.width*k,b.width*k*(2+dir.length()),b.width*k);
+      tmp.quaternion.setFromUnitVectors(Y,dir.normalize());
+      tmp.updateMatrix();
+      specks.setMatrixAt(specks.count,tmp.matrix);
+      specks.setColorAt(specks.count++,tint.set(b.color).multiplyScalar(k*1.7));
     }
-    this.bits.forEach((b,i)=>{
-      tmp.position.set(b.x,b.y,b.z); tmp.scale.setScalar(b.life*2.8); tmp.updateMatrix();
-      specks.setMatrixAt(i,tmp.matrix); specks.setColorAt(i,tint.set(b.color));
-    });
-    specks.count=this.bits.length;
-    for(const m of [specks,trails,rocks,flares,waves,this.marker,this.shade]) {
-      if(!m.count) continue;
+    for(const m of [specks,waves,flares,flashes,this.marker,this.shade]) {
+      m.visible=m.count>0;
+      if(!m.visible)continue;
       m.instanceMatrix.needsUpdate=true;
-      if(m.instanceColor) m.instanceColor.needsUpdate=true;
+      if(m.instanceColor)m.instanceColor.needsUpdate=true;
     }
   }
   pose(p,t,match,handsOnly=false) {
     const state={
       time:t,speed:clip((p.speed||0)/7),kit:p.kit,weapon:p.weapon,
+      reaction:this.reactions?.[p.id],
       attack:this.attacks[p.id],swing:this.strikes[p.id]?.swing,dead:this.falls[p.id],aim:+!!p.aim,pitch:p.pitch,
       crouch:p.crouch,slide:p.slide,climb:p.displayClimb??p.climb,
       climbProgress:p.displayClimbProgress??p.climbProgress??0,
-      air:p.grounded===false,landing:p.landing,guard:p.guard,downed:p.downed,
+      air:p.grounded===false,verticalSpeed:p.vy,landing:p.landing,guard:p.guard,downed:p.downed,
       reviving:p.reviveProgress>0,mastery:p.mastery,relic:relics.indexOf(p.relic),
-      win:match.over&&match.winner===(match.teamMode?p.team:p.id)
+      win:match.over&&!this.attacks[p.id]&&match.winner===(match.teamMode?p.team:p.id)
     };
     const ladder=state.climb?.ladder;
     if(ladder)state.ladderPhase=(p.y-ladder.base-FIRST_RUNG)*Math.PI/RUNG_SPACING;
@@ -434,19 +564,60 @@ export class ArenaView {
     }
     return state;
   }
-  animate(match,players,dt) {
+  animate(match,players,dt,visible) {
     const t=this.clock+=dt;
     this.soloPose=null;
     const range=(quality[this.quality]||quality.medium)[2];
     this.world.update(t,match);
+    this.displaceX?.fill(0);this.displaceZ?.fill(0);
+    // A strike freezes just the attacking rig at contact, never the clock
+    // or another player's simulation. Age debris once for every camera.
+    for(let i=(this.pulses?.length||0)-1;i>=0;i--){
+      const q=this.pulses[i];
+      if(q.body&&(!q.lifetime||q.push)){
+        const actor=match.actor(q.target);
+        if(actor){
+          // Authoritative movement starts on the input tick. Hold back
+          // only its measured shove, then play that displacement on the
+          // strike beat. Locomotion, collision and cameras stay responsive.
+          if(q.melee&&!q.local&&q.type==='hit')q.push=actor.push;
+          const weight=q.push?(1-clip((t-q.born)/.155))**2:0;
+          const x=weight?-q.push.dx*weight:0,z=weight?-q.push.dz*weight:0;
+          if(weight){
+            this.displaceX[q.target]=x;this.displaceZ[q.target]=z;
+          }
+          if(!q.lifetime){
+            q.local??=localHit(actor,q,x,z);
+            q.x=actor.x+x+q.local.dx;
+            q.y=actor.y+q.local.dy;
+            q.z=actor.z+z+q.local.dz;
+            q.base=actor.y;
+          }
+        }
+      }
+      if(t<q.born)continue;
+      if(!q.lifetime)this.burst(q);
+      if(t-q.born>=q.lifetime)this.pulses.splice(i,1);
+    }
+    for(let i=(this.bits?.length||0)-1;i>=0;i--)
+      if(t-this.bits[i].born>=this.bits[i].life)this.bits.splice(i,1);
     let n=0;
     for(const p of match.actors()) {
       const id=p.id;
       const shot=this.strikes[id];
+      const x=p.x+(this.displaceX?.[id]||0),z=p.z+(this.displaceZ?.[id]||0);
+      const hit=this.reactions?.[id];
+      if(hit){
+        hit.weight=flinch(hit,t-hit.born);
+        if(t-hit.born>=.32)this.reactions[id]=null;
+      }
+      const pause=Math.min(this.hitStop?.[id]||0,dt);
+      if(pause)this.hitStop[id]-=pause;
+      if(this.contacts?.[id])this.contacts[id]=Math.max(0,this.contacts[id]-dt*5.6);
       // Never replay an interrupted attack when a quick vault finishes.
       this.attacks[id]=p.climb||(shot&&p.weapon!==shot.weapon)?0:
-        Math.max(0,this.attacks[id]-dt*1000/(shot?.swingMs||450));
-      this.falls[id]=p.hp||p.downed?0:clip(this.falls[id]+dt/(p.isZombie?.81:.45));
+        Math.max(0,this.attacks[id]-(dt-pause)*1000/(shot?.swingMs||450));
+      this.falls[id]=p.hp||p.downed||t<this.collapseAt?.[id]?0:clip(this.falls[id]+dt/(p.isZombie?.81:.45));
       if(!p.isZombie){
         this.bumps[id]=Math.max(0,this.bumps[id]-dt*4.5);
         // A lone camera never sees its own body. In split-screen, every
@@ -459,34 +630,50 @@ export class ArenaView {
         else {
           const u=this.model(this.units,id,p,match.teamMode?p.team:1,this.actors);
           u.pose=pose;
-          pose.far=players.every(q=>(p.x-q.x)**2+(p.z-q.z)**2>range*range);
+          const radius=range*(this.split?.51:.64);
+          u.farPanels=distantPanels(p,players,radius,u.farPanels);
+          pose.far=!this.warmRigs&&u.farPanels===(2<<players.length)-2;
+          pose.farPanels=this.warmRigs||pose.far?0:u.farPanels;
           u.show=!!(p.hp||p.downed||this.falls[id]<1||p.respawn>1.15);
-          u.root.position.set(p.x,p.y+Math.max(-.16,Math.min(.16,floor-p.y)),p.z);
+          u.root.position.set(x,p.y+Math.max(-.16,Math.min(.16,floor-p.y)),z);
           const ladder=pose.climb?.ladder;
           const facing=ladder?Math.atan2(ladder.nx,ladder.nz):p.yaw;
           const turn=facing-u.root.rotation.y;
           u.root.rotation.y=u.shown&&dt?u.root.rotation.y+Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-23*dt)):facing;
           u.shown=u.show;
-          if(u.show)u.update(pose,dt);
+          if(u.show){
+            u.update(pose,dt);
+            // Three uploads deformation textures on the first actual draw.
+            // Bind faces, skirts and capes in the opening frame even when
+            // another player spawns outside every local view.
+            if(this.warmRigs)u.root.traverse(o=>{
+              if(o.morphTargetInfluences&&o.frustumCulled){
+                o.frustumCulled=false;
+                this.warmRigs.push(o);
+              }
+            });
+            u.stroke.update(pose,!!this.warmRigs);
+          }
         }
         if(pose.climb&&!state.climbing)this.effect({type:'climb',x:p.x,y:p.y+.99,z:p.z});
         state.climbing=!!pose.climb;
       }
       if((!p.hp&&!p.downed)||p.hidden||n>=56)continue;
       const y=floorAt(match,p.x,p.z,p.y);
-      this.tmp.position.set(p.x,y+.021,p.z);
+      this.tmp.position.set(x,y+.021,z);
       this.tmp.scale.setScalar(Math.max(.24,1-(p.y-y)*.32)*Math.max(1,p.scale||1));
       this.tmp.rotation.set(-Math.PI/2,0,0);
       this.tmp.updateMatrix();
       this.shade.setMatrixAt(n++,this.tmp.matrix);
     }
     this.shade.count=n;
-    this.horde.update(match.zombies,players,match.time,range,this.attacks,this.falls);
+    this.horde.update(match.zombies,players,match.time,range,this.attacks,this.falls,this.reactions,visible,this.displaceX,this.displaceZ);
     this.arena.update(match,t);
   }
   drawPanel(match,me,look,dt,panel,index) {
     const t=this.clock,cam=this.cam,renderer=this.renderer;
     const {x,y,w,h}=panel, ratio=renderer.getPixelRatio();
+    cam.layers.mask=this.split?(1|(2<<index)):1;
     // Three floors logical coordinates after DPR multiplication. Quantize both
     // ends at the same boundary, so odd window sizes leave no unpainted seam.
     const span=(a,b)=> (Math.floor(b*ratio)-Math.floor(a*ratio)+.001)/ratio;
@@ -513,6 +700,12 @@ export class ArenaView {
     cam.position.set(me.x,(v.floorY??me.y)+Math.max(.29,v.height+bob-sink-1.04*dead),me.z);
     cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009+(ladder ? .076 : -.029)*climb,
       look.yaw??me.yaw,.05*bump+.16*dead+.052*v.glide+roll*climb,'YXZ');
+    const contact=this.contacts?.[me.id]||0;
+    if(contact)cam.rotation.x+=Math.sin(contact*8)*contact*.028;
+    if(kick&&weaponSlot(me.weapon)===2){
+      const tilt=pose.swing===1?-1:pose.swing===2||me.weapon===SPEAR?0:1;
+      cam.rotation.z+=tilt*Math.sin(kick*TAU)*.026;
+    }
     const aspect=w/h;
     const fov=65-15*v.aim+Math.max(me.sprint?4:0,6*v.glide)*(1-v.aim)+Math.min(14,Math.max(0,(1.13-aspect)*24));
     if(Math.abs(cam.fov-fov)>.01||cam.aspect!==aspect) {
@@ -533,7 +726,7 @@ export class ArenaView {
       this.status.add(p,cam,t,range,u.root.position.y);
       this.tmp.position.set(p.x,p.y+eye(p)+.72,p.z);
       const k=p.help?.195*Math.sin(t*8)+1.45:1;
-      this.tmp.scale.set(k,1.45*k,k);
+      this.tmp.scale.set(k,1.23*k,k);
       this.tmp.rotation.set(0,t*1.8,0);
       this.tmp.updateMatrix();
       this.marker.setMatrixAt(n,this.tmp.matrix);
@@ -546,7 +739,11 @@ export class ArenaView {
     }
     this.status.finish();
     this.arena.objectives(match,me,t);
-    this.effects(match,me,index?0:dt);
+    this.effects(match,me);
+    if(this.warmRigs&&index===0){
+      for(const b of this.fx.children)b.visible=true;
+      this.arena.sparks.visible=this.arena.rims.visible=this.arena.fields.visible=true;
+    }
     const shadows=renderer.shadowMap;
     shadows.autoUpdate=false;
     if(index===0&&t>=this.nextShadow) {
@@ -560,15 +757,23 @@ export class ArenaView {
       this.scene.matrixWorldAutoUpdate=false;
       for(const o of this.arena.goals||[])if(o.group.visible)o.group.updateMatrixWorld();
     }
+    this.world?.frameStations?.(cam);
+    this.world?.reflect?.(this,this.split,t);
+    // Leave the full set of casters available whenever the sun is updated.
+    if(this.split&&!shadows.needsUpdate)this.world?.frameTiles?.(cam);
     renderer.render(this.scene,cam);
     this.scene.matrixWorldAutoUpdate=true;
     if(me.hp||me.downed){
       for(const h of this.local)if(h)h.root.visible=false;
       const h=this.model(this.local,index,me,match.teamMode?me.team:0,this.foreground,false,true);
       const mastery=this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
-      h.update({...pose,aim:v.aim,aspect,mastery},dt);
+      h.update({...pose,aim:v.aim,aspect,mastery,viewCamera:cam},dt);
+      h.stroke.update(pose,!!this.warmRigs);
+      h.root.position.z=ladder?0:contact*.039;
       if(this.handLight)lightHands(this.handLight,this.handSky,this.world,cam,v,dt,match.blocks);
-      renderer.clearDepth();
+      // On ladders both cameras have the same projection and hands are in
+      // view space. Preserve the rung depth to hide the hooked fingertips.
+      if(!ladder)renderer.clearDepth();
       renderer.render(this.foreground,this.handcam);
     }
   }
@@ -577,9 +782,18 @@ export class ArenaView {
     const looks=Array.isArray(lookOrArray)?lookOrArray:[lookOrArray];
     const renderer=this.renderer;
     const tiles=panels(players.length,layout,innerWidth,innerHeight);
+    this.split=players.length>1;
     // Advance shared rigs, weather and effects exactly once. Each player keeps
     // independent look, stance, recoil, view model and sighted team markers.
-    this.animate(match,players,dt);
+    const visible=match.zombies.length?hordeVisibility(players,looks,tiles):null;
+    this.animate(match,players,dt,visible);
+    if(this.firstWave){
+      // A zero-instance draw binds the atlas and uploads the relief maps
+      // during the opening frame without placing a fake zombie in play.
+      // The horde sets visibility from the live counts on the next tick.
+      for(const body of this.firstWave)body.visible=true;
+      this.firstWave=null;
+    }
     if(players.length===3){
       renderer.setScissorTest(false);
       renderer.clear();
@@ -588,21 +802,36 @@ export class ArenaView {
     for(let i=0;i<players.length;i++){
       this.drawPanel(match,players[i],looks[i]||players[i],dt,tiles[i],i);
     }
+    if(this.split)this.world?.frameTiles?.();
+    if(this.warmRigs){
+      for(const o of this.warmRigs)o.frustumCulled=true;
+      this.warmRigs=null;
+    }
     renderer.setScissorTest(false);
     renderer.setViewport(0,0,innerWidth,innerHeight);
+    this.adapt(dt);
+  }
+  adapt(dt){
     if(dt<=0)return;
-    this.elapsed+=dt;this.frames++;
+    // A single texture upload or an OS stall won't be helped by fewer
+    // pixels. Bound its weight, still reacting to sustained low frame rate.
+    this.elapsed+=Math.min(.04,dt);this.frames++;
+    if(dt>.027)this.slowFrames++;
     if(this.elapsed>=1) {
       const rate=this.frames/this.elapsed;
       const target=this.quality==='low'?30:this.quality==='medium'?45:60;
-      // Drop faster during sustained load. Give the device time to settle
-      // before increasing resolution, avoiding constant buffer resizing.
-      this.fastWindows=rate>target*.96?this.fastWindows+1:0;
-      const change=rate<target*.60?-.18:rate<target*.84?-.09:this.fastWindows>=4?.04:0;
-      const scale=Math.max(.62,Math.min(1,this.scale+change));
+      // Growing buffers stalls the driver. Recover only after six stable
+      // seconds, and leave some headroom for the extra pixels. In particular,
+      // a split view hovering just under 45 Hz shouldn't keep upscaling.
+      const spare=rate>Math.min(54,target*1.1)&&this.slowFrames<=this.frames*.046;
+      this.fastWindows=spare?this.fastWindows+1:0;
+      const raise=rate>target*1.2?.09:.06;
+      const change=rate<target*.60?-.18:rate<target*.84?-.09:this.fastWindows>=6?raise:0;
+      const desired=this.scale+change;
+      const scale=change>0&&desired>=.97?1:Math.max(.62,Math.min(1,desired));
       if(change)this.fastWindows=0;
       if(this.scale!==scale){this.scale=scale;this.resize();}
-      this.frames=this.elapsed=0;
+      this.frames=this.elapsed=this.slowFrames=0;
     }
   }
 }

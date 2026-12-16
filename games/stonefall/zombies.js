@@ -2,7 +2,9 @@
 // zstate is the small public portion. horde keeps navigation and combat data
 // out of room packets. The active roster has a stable bounded set of IDs.
 import {BASE_HP} from './equipment.js';
-import {resetMotion,blockTime,canStand} from './movement.js';
+import {resetMotion,blockTime,canStand,bodyHeight} from './movement.js';
+import {clawWind,CLAW_RECOVERY} from './contact.js';
+import {batter,barrier,approachGate} from './siege.js';
 
 // Name, first wave, health, speed, damage, visual scale, attack interval.
 const creatures={
@@ -419,9 +421,12 @@ function summon(m,n) {
   h.next=0;
 }
 
-function hurt(m,z,q,power) {
+function hurt(m,z,q,power,contact=false) {
   if (!q.hp || q.shield) return;
-  m.hit(z,q,2,false,q.x,q.y+.67,q.z,power);
+  const h=bodyHeight(q);
+  const scale=contact?.195/Math.max(.01,dist(z,q)):0;
+  const y=contact?Math.min(h*.755,z.y-q.y+(z.kind==='crawler'?.41:z.action==='smash'?1.1:1.25)):.67;
+  m.hit(z,q,2,false,q.x+scale*(z.x-q.x),q.y+Math.max(.14,y),q.z+scale*(z.z-q.z),power);
 }
 
 function fields(m,dt) {
@@ -565,13 +570,18 @@ function strike(m,z) {
   z.strike=null;
   const heavy=z.action==='smash';
   if (heavy) demolish(m,z,2.2);
+  if(q?.destructible){
+    if(!q.disabled&&dist(z,q)<z.reach+.41&&barrier(m.gates[q.gate])===q)
+      batter(m,z,q,z.damage*(heavy?2:1),z.x*.86,z.kind==='crawler'?.43:Math.min(2.14,(heavy?1.08:1.23)*z.scale),q.z+Math.sign(q.z)*.22,2);
+    return;
+  }
   if (q===m.map.zone) {
     if (dist(z,q)<2.6 && m.visible(z,q)) m.zstate.temple=Math.max(0,m.zstate.temple-z.damage);
     return;
   }
   for (const p of m.players) {
     if ((q!==p && !heavy) || !inReach(m,z,p,heavy?3.3:z.reach+.31)) continue;
-    hurt(m,z,p,z.damage*(heavy?1.1:1));
+    hurt(m,z,p,z.damage*(heavy?1.1:1),true);
     if (heavy && !z.stun && !p.shield) {
       const k=1.9/Math.max(.3,gap(z,p));
       m.move(p,(p.x-z.x)*k,(p.z-z.z)*k);
@@ -587,9 +597,12 @@ function think(m,z) {
     if (score<best) {best=score;target=p;}
   }
   if (m.zstate.variant==='siege' && (z.id%3!==0 && best>3 || !target)) target=m.map.zone;
+  const gate=approachGate(m,z);
+  if(gate&&(!target||target===m.map.zone||!m.visible(z,target)||best>3))
+    target=barrier(gate);
   z.target=target;
   if (!target) { z.way=null;return; }
-  z.way=m.routes.next(z,target);
+  z.way=m.routes.next(z,target.destructible?gate.approach:target);
   if (m.time<z.check) return;
   z.check=m.time+2;
   const stuck=dist(z,z.anchor)<.49 && dist(z,target)>2.2 && !z.climb && !z.stun;
@@ -645,23 +658,24 @@ function tickMonster(m,z,dt) {
   if (z.think<=0 && z.grounded) think(m,z);
   const q=z.target;
   if (!q || (q!==m.map.zone && !q.hp)) {z.think=0;m.walk(z,{},dt);return;}
-  if (z.special<=m.time) special(m,z,q);
+  if (!q.destructible && z.special<=m.time) special(m,z,q);
   if (z.rush>0) return;
   const reach=z.reach=z.boss?2.35:z.kind==='crawler'?1.18:z.scale>1.2?1.97:1.56;
-  if ((q===m.map.zone ? dist(z,q)<2 && m.visible(z,q) : inReach(m,z,q,reach))) {
+  const atDoor=q.destructible && Math.abs(z.x)<1.6 && z.y<.45 && dist(z,q)<reach+.23;
+  if (atDoor || !q.destructible && (q===m.map.zone ? dist(z,q)<2 && m.visible(z,q) : inReach(m,z,q,reach))) {
     z.yaw=Math.atan2(z.x-q.x,z.z-q.z);
     m.walk(z,{},dt);
     if (!z.cooldown && !z.hidden) {
       const heavy=z.kind==='brute' || (z.kind==='warden'||z.boss) && m.random()<.54;
       z.strike=q;
-      z.wind=heavy?.63:.32;
+      z.wind=clawWind(heavy);
       z.cooldown=z.interval*(z.phase===2?.82:1);
-      animate(m,z,heavy?'smash':'strike',z.wind+.24);
+      animate(m,z,heavy?'smash':'strike',z.wind+CLAW_RECOVERY);
       event(m,z,'shot');
     }
     return;
   }
-  const step=z.way||q;
+  const step=q.destructible&&gap(z,q)<2.2&&Math.abs(z.x)<1.6?q:z.way||q;
   const d=gap(z,step);
   if (d<.45 && step.y>=z.y-.35) z.think=0;
   z.yaw=Math.atan2(z.x-step.x,z.z-step.z);
@@ -699,6 +713,21 @@ function separate(m) {
     const key=x*256+y;
     z.neighbor=bins.get(key);
     bins.set(key,z);
+  }
+  // Resolve the camera clearance last. Otherwise a packed second row can
+  // force the first monster right through a stationary player. Only move
+  // the creature and retain the normal swept wall and gate collisions.
+  for(const z of m.zombies){
+    if(!z.hp||z.climb||z.hidden)continue;
+    const reach=z.kind==='crawler'?.69:.42+.465*z.scale;
+    for(const p of m.players){
+      if(!p.hp||p.climb||Math.abs(z.y-p.y)>1.19)continue;
+      const dx=z.x-p.x,dz=z.z-p.z,sq=dx*dx+dz*dz;
+      if(sq>=reach*reach)continue;
+      const d=Math.sqrt(sq);
+      const nx=d?dx/d:-Math.sin(p.yaw),nz=d?dz/d:-Math.cos(p.yaw);
+      m.move(z,nx*(reach-d),nz*(reach-d));
+    }
   }
 }
 

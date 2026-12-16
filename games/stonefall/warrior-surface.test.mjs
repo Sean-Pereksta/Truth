@@ -4,6 +4,78 @@ import {createHands,createWarrior,retireModel} from './figures.js';
 import {bands} from './warrior-surface.js';
 import {PRESETS} from './loadouts.js';
 
+test('distance changes preserve the wrist item, bone weights and close-up reactions',()=>{
+  const shown=root=>{
+    const meshes=[];
+    root.traverseVisible(n=>{if(n.isMesh)meshes.push(n);});
+    return meshes;
+  };
+  for(let i=0;i<4;i++){
+    const unit=createWarrior(i%2,i,false,[0,1,5,3][i]);
+    const {root,distant,update}=unit;
+    const pose={time:1.6,speed:.9,weapon:2};
+    update(pose);
+    const close=shown(root);
+    assert.ok(close.some(n=>n.name==='Cuirass'));
+    update({...pose,far:true});
+    const far=shown(root);
+    assert.equal(far.length,2);
+    assert.ok(far.includes(distant));
+    assert.ok(close.includes(far.find(n=>n!==distant)));
+    const {skinWeight,skinIndex,position}=distant.geometry.attributes;
+    assert.equal(skinWeight.count,position.count);
+    assert.equal(skinIndex.count,position.count);
+    assert.ok(position.array.every(Number.isFinite));
+    assert.ok(skinIndex.array.every(j=>j<distant.skeleton.bones.length));
+    for(let j=0;j<position.count;j++){
+      const sum=skinWeight.getX(j)+skinWeight.getY(j)+skinWeight.getZ(j)+skinWeight.getW(j);
+      assert.ok(Math.abs(sum-1)<1e-5);
+    }
+    root.updateMatrixWorld(true);
+    distant.skeleton.update();
+    assert.ok(distant.skeleton.boneMatrices.every(Number.isFinite));
+    const first=distant.skeleton.boneMatrices.slice();
+    update({...pose,time:1.82,attack:.4,far:true});
+    root.updateMatrixWorld(true);
+    distant.skeleton.update();
+    assert.notDeepEqual(first,distant.skeleton.boneMatrices);
+    update({...pose,far:true,reaction:{zone:'head',front:1,side:-1,weight:.7}});
+    assert.ok(!distant.visible);
+    assert.deepEqual(shown(root).map(n=>n.uuid),close.map(n=>n.uuid));
+    update({...pose,far:true});
+    update(pose);
+    assert.deepEqual(shown(root).map(n=>n.uuid),close.map(n=>n.uuid));
+    retireModel(unit);
+  }
+});
+
+test('every face shares a four-channel layout and strains at the moment of contact',()=>{
+  for(let i=0;i<4;i++)for(const armor of [0,3]){
+    const unit=createWarrior(0,i,false,armor);
+    const head=unit.root.getObjectByName('Helmet');
+    const skirt=unit.root.getObjectByName('Skirt');
+    const g=head.geometry,targets=g.morphAttributes.position;
+    assert.equal(targets.length,4);
+    assert.equal(targets.length,skirt.geometry.morphAttributes.position.length);
+    for(const a of targets){
+      assert.equal(a.count,g.attributes.position.count);
+      assert.ok(a.array.every(Number.isFinite));
+      assert.ok(a.array.some(v=>Math.abs(v)>.001));
+    }
+    unit.update({time:1,speed:0,attack:0,weapon:2});
+    const values=head.morphTargetInfluences;
+    assert.equal(values[2],0);
+    const breath=values[3];
+    unit.update({time:1.2,attack:.5,weapon:2});
+    assert.ok(values[0]>.9&&values[2]>.8);
+    assert.ok(values[3]>breath);
+    assert.ok(values.every(x=>x>=0&&x<=1));
+    unit.update({time:1.4,attack:0,weapon:2,reaction:{zone:'head',front:1,side:1,weight:.8}});
+    assert.ok(values[2]>.5);
+    retireModel(unit);
+  }
+});
+
 test('warriors, split-screen hands and equipped items share a single surface atlas',()=>{
   const rigs=[createWarrior(0,0,true),createWarrior(1,1),createHands(2,1,0),createHands(3,2,1)];
   const seen=new Set(),strips=new Set();

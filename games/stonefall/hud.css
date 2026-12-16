@@ -115,6 +115,9 @@
   background:linear-gradient(transparent,#ff381e 54%,#ffbea5);
   clip-path:polygon(0 80%,50% 0,100% 80%,50% 55%);
 }
+/* Prepare the damage overlay at match start. The first hit should only
+   change the opacity of the vignette in the injured player's panel. */
+[data-part="hurt"],[data-part="bearing"] {will-change:opacity}
 [data-part="hurt"] {inset:0;z-index:-1;background:radial-gradient(ellipse at center,transparent 40%,#9b12064a 73%,#b21509ef)}
 [data-part="notice"] {
   top:50%;transform:translate(-50%,-50%);padding:20px 60px;
