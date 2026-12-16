@@ -10,9 +10,10 @@
 <link rel="preload" href="./cinzel.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="preload" href="./barlow.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="./game.css?v=7">
-<link rel="stylesheet" href="./hud.css?v=7">
+<link rel="stylesheet" href="./hud.css?v=11">
 <link rel="stylesheet" href="./armory.css?v=7">
 <link rel="stylesheet" href="./controller.css?v=7">
+<link rel="stylesheet" href="./tempest.css?v=11">
 </head>
 <body>
 <canvas id="view" aria-label="Stonefall arena"></canvas>
@@ -60,6 +61,7 @@
       <button class="primary" id="rename">Edit profile<i data-icon="settings"></i></button>
     </section>
     <aside id="map">
+      <button id="backdrop" aria-pressed="false">Show camp</button>
       <button class="frame" id="prevMap" aria-label="Previous arena"><i data-icon="prev"></i></button>
       <div><button id="chooseMap" aria-haspopup="dialog"><small id="mapIndex"></small><strong id="mapName"></strong></button></div>
       <button class="frame" id="nextMap" aria-label="Next arena"><i data-icon="next"></i></button>
@@ -73,7 +75,12 @@
   <div data-part="statusLine"></div><div data-part="prompt"></div>
   <canvas id="radar" data-part="radar" width="280" height="280"></canvas>
   <div id="scoreline" data-part="scoreline"><b id="aScore" data-part="aScore"></b><span><strong id="clock" data-part="clock"></strong><small id="target" data-part="target"></small></span><b id="bScore" data-part="bScore"></b></div>
-  <div id="hill" data-part="hill"></div>
+  <div data-part="mission">
+    <div id="hill" data-part="hill"></div>
+    <div data-part="modeName"></div>
+    <div data-part="fort"></div>
+  </div>
+  <div data-part="damage"></div>
   <div id="actions" data-part="actions"><button id="scores" data-part="scores" class="frame" aria-label="Scoreboard"><i data-icon="list"></i></button><button id="pause" data-part="pause" class="frame" aria-label="Pause"><i data-icon="pause"></i></button></div>
   <div id="feed" data-part="feed"></div>
   <div id="reticle" data-part="reticle"><s></s><s></s><s></s><s></s><b></b></div>
@@ -95,48 +102,65 @@
 </div>
 <div id="overlay" hidden><section class="panel" id="panel" role="dialog" aria-modal="true"></section></div>
 <div id="toast" role="status" hidden></div>
-<div id="loading"><img src="./crest.svg" alt=""><h1>Stonefall</h1><small id="status">Entering the arena</small></div>
+<div id="loading" role="status"><img src="./crest.svg" alt=""><h1>Stonefall</h1><small id="status">Entering the arena</small></div>
 <script type="importmap">
 {
   "imports": {
-    "./main.js": "./main.js?v=8-hub1",
-    "./render.js": "./render.js?v=10",
-    "./figures.js": "./figures.js?v=10",
-    "./hud.js": "./hud.js?v=9",
-    "./input.js": "./input.js?v=8",
-    "./lobby.js": "./lobby.js?v=8-hub1",
-    "./party.js": "./party.js?v=8-hub1",
-    "./sync.js": "./sync.js?v=10",
-    "./bots.js": "./bots.js?v=10",
-    "./movement.js": "./movement.js?v=10",
-    "./match.js": "./match.js?v=9",
-    "./maps.js": "./maps.js?v=8",
-    "./bounce.js": "./bounce.js?v=8",
-    "./daylight.js": "./daylight.js?v=8",
-    "./sky.js": "./sky.js?v=8",
-    "./surfaces.js": "./surfaces.js?v=8",
-    "./ground.js": "./ground.js?v=8",
-    "./warrior-surface.js": "./warrior-surface.js?v=8",
-    "./fallen-material.js": "./fallen-material.js?v=8",
-    "./world.js": "./world.js?v=8",
-    "./audio.js": "./audio.js?v=8",
-    "./armory.js": "./armory.js?v=8",
-    "./loadouts.js": "./loadouts.js?v=9",
-    "./icons.js": "./icons.js?v=8",
-    "./objectives.js": "./objectives.js?v=8",
-    "./pads.js": "./pads.js?v=8",
-    "./zombies.js": "./zombies.js?v=10",
-    "./fallenaudio.js": "./fallenaudio.js?v=8",
-    "./fallen.js": "./fallen.js?v=9",
-    "./arenaFx.js": "./arenaFx.js?v=8",
-    "./setup.js": "./setup.js?v=8",
-    "./career.js": "./career.js?v=8",
-    "./menu-pad.js": "./menu-pad.js?v=8",
-    "./district.js": "./district.js?v=8",
-    "./landmarks.js": "./landmarks.js?v=8",
-    "./controller.js": "./controller.js?v=8",
-    "./equipment.js": "./equipment.js?v=8",
-    "./build.js": "./build.js?v=8"
+    "./arenaFx.js": "./arenaFx.js?v=11-tempest",
+    "./armory.js": "./armory.js?v=11-tempest",
+    "./audio.js": "./audio.js?v=11-tempest",
+    "./bots.js": "./bots.js?v=11-tempest",
+    "./bounce.js": "./bounce.js?v=11-tempest",
+    "./build.js": "./build.js?v=11-tempest",
+    "./cape.js": "./cape.js?v=11-tempest",
+    "./career.js": "./career.js?v=11-tempest",
+    "./contact.js": "./contact.js?v=11-tempest",
+    "./controller.js": "./controller.js?v=11-tempest",
+    "./daylight.js": "./daylight.js?v=11-tempest",
+    "./district.js": "./district.js?v=11-tempest",
+    "./equipment.js": "./equipment.js?v=11-tempest",
+    "./faces.js": "./faces.js?v=11-tempest",
+    "./fallen-material.js": "./fallen-material.js?v=11-tempest",
+    "./fallen.js": "./fallen.js?v=11-tempest",
+    "./fallenaudio.js": "./fallenaudio.js?v=11-tempest",
+    "./figures.js": "./figures.js?v=11-tempest",
+    "./flash.js": "./flash.js?v=11-tempest",
+    "./gatehouse.js": "./gatehouse.js?v=11-tempest",
+    "./ground.js": "./ground.js?v=11-tempest",
+    "./hud.js": "./hud.js?v=11-tempest",
+    "./icons.js": "./icons.js?v=11-tempest",
+    "./input.js": "./input.js?v=11-tempest",
+    "./landmarks.js": "./landmarks.js?v=11-tempest",
+    "./loadouts.js": "./loadouts.js?v=11-tempest",
+    "./lobby.js": "./lobby.js?v=11-tempest",
+    "./main.js": "./main.js?v=11-tempest",
+    "./managed.js": "./managed.js?v=11-tempest",
+    "./maps.js": "./maps.js?v=11-tempest",
+    "./match.js": "./match.js?v=11-tempest",
+    "./menu-pad.js": "./menu-pad.js?v=11-tempest",
+    "./movement.js": "./movement.js?v=11-tempest",
+    "./objectives.js": "./objectives.js?v=11-tempest",
+    "./ordnance.js": "./ordnance.js?v=11-tempest",
+    "./pads.js": "./pads.js?v=11-tempest",
+    "./paint.js": "./paint.js?v=11-tempest",
+    "./palms.js": "./palms.js?v=11-tempest",
+    "./panoply.js": "./panoply.js?v=11-tempest",
+    "./party.js": "./party.js?v=11-tempest",
+    "./inspection.js": "./inspection.js?v=11-tempest",
+    "./portrait.js": "./portrait.js?v=11-tempest",
+    "./quayside.js": "./quayside.js?v=11-tempest",
+    "./rebound.js": "./rebound.js?v=11-tempest",
+    "./render.js": "./render.js?v=11-tempest",
+    "./setup.js": "./setup.js?v=11-tempest",
+    "./siege.js": "./siege.js?v=11-tempest",
+    "./sky.js": "./sky.js?v=11-tempest",
+    "./strokes.js": "./strokes.js?v=11-tempest",
+    "./surfaces.js": "./surfaces.js?v=11-tempest",
+    "./sync.js": "./sync.js?v=11-tempest",
+    "./tideglass.js": "./tideglass.js?v=11-tempest",
+    "./warrior-surface.js": "./warrior-surface.js?v=11-tempest",
+    "./world.js": "./world.js?v=11-tempest",
+    "./zombies.js": "./zombies.js?v=11-tempest"
   }
 }
 </script>

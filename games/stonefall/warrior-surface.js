@@ -2,6 +2,7 @@
 // Height and finish follow the same marks as the albedo. A worn groove thus
 // catches light on its rim and stays dull inside as the arm rotates.
 import * as T from './three.module.js';
+import {portraits} from './portrait.js';
 
 export const bands=8;
 const n=256, span=n*n, tau=2*Math.PI;
@@ -83,9 +84,9 @@ export function warriorSurface() {
           const rust=max(0,.04-coarse-.52*mid-.31*fine-.14*fleck);
           const pit=pore*.49+.16*crease(x+mid*5,y+mid*3);
           value=.87+.38*hammer+.22*stroke+.11*fleck-.46*pit+scratch*.48;
-          r=-rust*1.31; g=-rust*.39; b=rust*.21;
+          r=-rust*.46; g=-rust*.26; b=rust*.062;
           rough=.36+.09*stroke+.13*fleck+.4*rust+.44*pit-.21*scratch;
-          metal=.74-.91*rust-.38*pit;
+          metal=.56-.66*rust-.35*pit;
           h=1.05*hammer+.25*stroke+.092*fleck-.48*pit-.55*scratch-.43*rust;
           break;
         }
@@ -166,8 +167,40 @@ export function warriorSurface() {
     return t;
   }
   const spec=texture(finish);
-  return new T.MeshStandardMaterial({
+  const surface=new T.MeshStandardMaterial({
     vertexColors:true, map:texture(albedo), normalMap:texture(normals),
     roughnessMap:spec, metalnessMap:spec, roughness:1, metalness:1, side:T.DoubleSide
   });
+  surface.normalScale.setScalar(.33);
+  // Preserve arena lighting and cast shadows under broad value bands.
+  // View-space fill keeps expressions readable against bright backgrounds.
+  surface.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 eyeDir=normalize(vViewPosition);
+      float graze=1.-clamp(dot(normal,eyeDir),0.,1.);
+      // Let the large planes of the palm set the shadow boundary. A hard
+      // threshold on the pore normal breaks up the web of the thumb.
+      float skin=step(.5,vMapUv.y)*step(vMapUv.y,.625);
+      vec3 planes=mix(normal,nonPerturbedNormal,.85*skin);
+      float keylight=dot(planes,vec3(-.56,.69,.46));
+      float lit=smoothstep(-.095-.047*skin,-.012+.063*skin,keylight);
+      float halfTone=smoothstep(.5-.024*skin,.57+.03*skin,keylight);
+      vec3 base=mix(vColor.rgb,diffuseColor.rgb,.56);
+      vec3 paint=base*mix(vec3(.42,.32,.44),vec3(1.16,.88,.71),lit);
+      paint+=base*vec3(.53,.48,.42)*halfTone;
+      outgoingLight=mix(outgoingLight,paint,.59);
+      float outline=smoothstep(.66,.95,graze);
+      float edgeLight=smoothstep(.03,.51,normal.y-.22*normal.x);
+      outgoingLight*=1.-.52*outline;
+      // Strong glints on the plate. A dark dyed cape keeps its identity
+      // when its raised hem catches a grazing light during an airborne turn.
+      float cloth=step(.25,vMapUv.y)*step(vMapUv.y,.375);
+      vec3 sheen=mix(vec3(.72,.64,.67),.12*vec3(.78,.69,.62)+base*.32,cloth);
+      outgoingLight+=edgeLight*smoothstep(.57,.82,graze)*sheen;
+      float glint=dot(reflect(-eyeDir,normal),vec3(.35,.84,.415));
+      outgoingLight+=metalnessFactor*(.25*smoothstep(.36,.43,glint)+1.75*smoothstep(.89,.93,glint))*vec3(1.,.57,.195);
+      #include <opaque_fragment>`);
+  };
+  portraits(surface,'heroes');
+  return surface;
 }

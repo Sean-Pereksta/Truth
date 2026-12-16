@@ -9,13 +9,16 @@ import {initZombies,stepZombies,zombieAction,zombieDamage,zombieKill} from './zo
 import {objectives,tickObjectives,goal} from './objectives.js';
 import {BASE_HP,activate,armorOf,chill,heal,perfectWindow,replenish} from './equipment.js';
 import {cleanBuild} from './build.js';
+import {fortify,initFort,defender,defend,batter,strikeGate} from './siege.js';
+import {rebound,settle,RADIUS} from './rebound.js';
+import {swingContact} from './contact.js';
 
 const NAMES = ['Nysa','Maron','Ione','Krios','Zeno','Thera','Attis','Kyra','Orion','Tyro','Aster','Melek'];
 // Give computer-controlled fighters recognizable silhouettes without a
 // random draw that could change spawns. Royal remains a prestige reward.
 const botArmor=[5,4,8,6,7,10,11,9,1,2,0];
 const botPowers=['flow','wind','focus','ward','siphon','frost','haste','rally','ward','renew','wind'];
-const BODY = .38, SHOT = .064, DROP = 10, ZONE = 3.8;
+const BODY = .38, SHOT = RADIUS, DROP = 10, ZONE = 3.8;
 const EMBER=12, BURN_TIME=1.5, BURN_INTERVAL=.5, PUSH_TIME=.15;
 const clamp = (a,lo,hi) => Math.min(hi,Math.max(lo,a));
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -81,6 +84,7 @@ function thrust(match,p,shot,w) {
   }
   if(target && clearLine(match,x,y,z,dx*first,dy*first,dz*first))
     match.hit(p,target,weapon,false,x+dx*first,y+dy*first,z+dz*first,w.damage);
+  else strikeGate(match,p,w,shot);
 }
 
 function shove(p,q,metres) {
@@ -92,7 +96,7 @@ function shove(p,q,metres) {
     q.climb=null;
     q.climbProgress=0;
   }
-  q.push={x:metres*(d?dx/d:-Math.sin(p.yaw)),z:metres*(d?dz/d:-Math.cos(p.yaw)),left:1};
+  q.push={x:metres*(d?dx/d:-Math.sin(p.yaw)),z:metres*(d?dz/d:-Math.cos(p.yaw)),left:1,dx:0,dz:0};
 }
 
 function stepImpact(m,q,dt) {
@@ -102,7 +106,11 @@ function stepImpact(m,q,dt) {
   if(push) {
     const left=Math.max(0,push.left-dt/PUSH_TIME);
     const part=push.left*push.left-left*left;
+    const x=q.x,z=q.z;
     m.move(q,push.x*part,push.z*part);
+    // Accumulate actual travel after collision. A delayed visual recoil
+    // cannot overshoot the space left in front of a wall.
+    push.dx+=q.x-x;push.dz+=q.z-z;
     push.left=left;
     if(left<1e-8||q.climb)q.push=null;
   }
@@ -124,7 +132,8 @@ function stepImpact(m,q,dt) {
 
 export class Match {
   constructor(options) {
-    const {map,mode='team',difficulty='normal',count=8,name='You',weapon=0,kits=[],seed=Math.random()*4294967296}=options;
+    const {mode='team',difficulty='normal',count=8,name='You',weapon=0,kits=[],seed=Math.random()*4294967296}=options;
+    const map=fortify(options.map,options);
     this.map=map;
     this.mode=mode;
     this.difficulty=difficulty;
@@ -149,10 +158,12 @@ export class Match {
     this.events=[];
     this.players=[];
     this.projectiles=[];
+    this.spent=[];
     this.serial=0;
     this.edge=map.size/2;
     this.blocks=map.blocks.map(b=>({...b,x0:b.x-b.w/2,x1:b.x+b.w/2,z0:b.z-b.d/2,z1:b.z+b.d/2,
       base:b.base||0,disabled:b.station!=null ? mode!=='zombies'||map.stations[b.station].type==='barricade' : !!b.disabled}));
+    initFort(this);
     this.routes=new Routes(this.blocks,map);
     const names=NAMES.filter(n=>n!==name);
     for (let id=0;id<count;id++) {
@@ -230,10 +241,11 @@ export class Match {
   }
   spawn(p,slot) {
     this.equip(p,slot);
-    const {spawns}=this.map;
+    const guard=this.gates&&defender(this,p);
+    const spawns=guard?this.garrison:this.map.spawns;
     let best=-Infinity, at=spawns[0];
     for (let i=0;i<spawns.length;i++) {
-      if (this.teamMode && Number(i>=spawns.length/2)!==p.team) continue;
+      if (!guard && this.teamMode && Number(i>=spawns.length/2)!==p.team) continue;
       const s=spawns[i];
       let closest=40,threat=32;
       for (const q of this.players) {
@@ -253,6 +265,8 @@ export class Match {
         wait:0,errorX:0,errorY:0,strafe:p.role%2 ? -1 : 1, shift:0}
     });
     resetMotion(p);
+    p.prompt='';p.buildTime=0;
+    if(guard)p.yaw=at.z>0?Math.PI:0;
     this.events.push({type:'spawn',by:p.id,target:p.id,x:p.x,y:p.y,z:p.z,weapon:p.weapon});
   }
 
@@ -277,6 +291,7 @@ export class Match {
     }
     this.walk(p,input,dt);
     if(this.mode==='zombies')zombieAction(this,p,input,dt);
+    if(this.gates)defend(this,p,input,dt);
     if(this.mode==='race'||p.climb||p.guard||p.guardWait>.42||p.stun||p.swap||!p.hp){p.charge=0;return;}
     const ranged=this.stats(p).speed>0;
     const release=p.charge>0&&!input.aim;
@@ -323,9 +338,11 @@ export class Match {
         if(!clearLine(this,x,origin,z,q.x-x,q.y+bodyHeight(q)*.5-origin,q.z-z))continue;
         closest=d; target=q;
       }
+      if(!target)strikeGate(this,p,w,shot);
       if (target) {
         const hp=target.hp;
-        this.hit(p,target,weapon,false,target.x,target.y+1.25,target.z,w.damage);
+        const point=swingContact(p,target);
+        this.hit(p,target,weapon,false,point.x,point.y,point.z,w.damage);
         if(target.hp<hp&&p.hp){
           if(weapon===11){replenish(p,18);p.slideCooldown=0;}
           if(weapon===14)heal(p,Math.min(9,hp-target.hp));
@@ -356,7 +373,7 @@ export class Match {
       const damage=w.damage*(timed?(weapon===7?1.4:1.15):1)*(count===3&&i!==1?.35:1);
       p.lastCast=++this.serial;
       this.projectiles.push({id:p.lastCast,owner:p.id,weapon,x,y,z,damage,
-        refund:timed&&weapon===6?p.cooldown*.5:0,quietBonus:timed&&weapon===13,
+        refund:timed&&weapon===6?p.cooldown*.5:0,quietBonus:timed&&weapon===13,stagger:timed&&weapon===1,
         originX:x,originZ:z,
         vx:-Math.sin(heading)*planar,vy:Math.sin(pitch)*w.speed,vz:-Math.cos(heading)*planar,left:w.range/w.speed});
     }
@@ -409,17 +426,21 @@ export class Match {
     s.vy-=DROP*dt;
     s.left-=dt;
     if (t<=1) {
+      rebound(this,s,target,wall);
       if (target && !target.shield) {
         const hp=target.hp;
         const boost=weapon===16?1+Math.min(24,Math.hypot(s.x-s.originX,s.z-s.originZ))/60:1;
         this.hit(by,target,weapon,headshot,s.x,s.y,s.z,s.damage*boost);
         if(target.hp<hp){
+          if(target.hp&&s.stagger)target.stun=Math.max(target.stun,.1);
+          if(target.hp&&weapon===3&&target.isZombie)chill(this,target,.2);
           if(weapon===9)chill(this,target,1.1);
           if(s.quietBonus&&by.hp&&by.lastCast===s.id)replenish(by,20);
           if(s.refund&&by.lastCast===s.id&&by.weapon===weapon)by.cooldown=Math.max(0,by.cooldown-s.refund);
         }
       }
-      else this.events.push({type:'impact',by:owner,weapon,x:s.x,y:s.y,z:s.z});
+      else if(target||!batter(this,by,wall,s.damage,s.x,s.y,s.z,weapon))
+        this.events.push({type:'impact',by:owner,weapon,x:s.x,y:s.y,z:s.z});
       return false;
     }
     return s.left>0;
@@ -428,6 +449,7 @@ export class Match {
     if(!q.hp||this.over)return;
     const burning=secondary&&weapon===EMBER;
     if(!burning&&q.guard>0&&(weapon===SPEAR||dist(p,q)<=3.4)&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
+      this.events.push({type:'impact',by:p.id,target:q.id,weapon,x,y,z});
       p.stun=.45;p.cooldown=Math.max(.45,p.cooldown||0);
       q.guard=0;q.guardWait=.38;q.parried=this.time;
       if([0,3].includes(armorOf(this,q)))replenish(q,8);
@@ -447,9 +469,9 @@ export class Match {
       p.hits++;
       if(p.active&&p.ability==='siphon')heal(p,Math.round(damage*.15));
       if(damage>0&&!q.shield&&this.isEnemy(p,q)){
-        if(WEAPONS[weapon].push)shove(p,q,WEAPONS[weapon].push);
-        if(weapon===5){
-          q.stamina=Math.max(0,q.stamina-12);
+        if(WEAPONS[weapon].push&&damage<q.hp)shove(p,q,WEAPONS[weapon].push);
+        if(weapon===5||weapon===3){
+          q.stamina=Math.max(0,q.stamina-(weapon===5?12:6));
           q.rest=Math.max(q.rest,.55);
         }
         if(weapon===EMBER){
@@ -540,6 +562,7 @@ export class Match {
     if (this.over || !Number.isFinite(dt) || dt<=0) return;
     const opening=this.time===0;
     this.time+=dt;
+    settle(this,dt);
     this.remaining=Math.max(0,this.duration-this.time);
     if(this.state.intermission>0){
       this.state.intermission=Math.max(0,this.state.intermission-dt);

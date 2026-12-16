@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+ <defs>
+  <linearGradient id="gold" x2=".3" y2="1"><stop stop-color="#fff6b0"/><stop offset=".35" stop-color="#ffd263"/><stop offset=".7" stop-color="#eba039"/><stop offset="1" stop-color="#a25c23"/></linearGradient>
+  <path id="ray" d="M41 31 50 5l9 26-9-4Z" fill="url(#gold)" stroke="#793511"/>
+  <g id="pair"><use href="#ray"/><path d="M50 27V6l9 25Z" fill="#bd681d"/><path d="M58 30 65 19l-1 15Z" fill="#ffe39e"/></g>
+ </defs>
+ <circle cx="50" cy="50" r="48" fill="#0d1321" stroke="url(#gold)" stroke-width="3.5"/>
+ <use href="#pair"/><use href="#pair" transform="rotate(45 50 50)"/><use href="#pair" transform="rotate(90 50 50)"/><use href="#pair" transform="rotate(135 50 50)"/>
+ <use href="#pair" transform="rotate(180 50 50)"/><use href="#pair" transform="rotate(225 50 50)"/><use href="#pair" transform="rotate(270 50 50)"/><use href="#pair" transform="rotate(315 50 50)"/>
+ <circle cx="50" cy="50" r="19.5" fill="url(#gold)" stroke="#ffe397" stroke-width="2"/>
+ <path d="M37 47Q39 35 53 36" fill="none" stroke="#fff3c0" stroke-linecap="round" stroke-width="3"/>
+</svg>

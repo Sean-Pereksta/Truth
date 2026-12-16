@@ -17,7 +17,7 @@ export const modes={
   duel:['Gladiator Duel','A one-on-one contest in the arena.','combat',10],
   infected:['Infected','Outlast the infected. Fallen warriors join their ranks.','scarab',1],
   race:['Parkour Race','Climb through each checkpoint in order.','up',1],
-  siege:['Siege','Fight for control of the fortified settlement.','star',1],
+  siege:['Siege','Gold breaks the gates to capture the temple. Crimson holds Use inside to raise walls and repair.','star',1],
   zombies:['Zombies','Face the dead together with up to four warriors.','ffa',1]
 };
 export const variants={
@@ -25,7 +25,7 @@ export const variants={
   last:['Last Stand','Survive fifteen waves and defeat the final boss.','combat'],
   expedition:['Expedition','Open the district and complete the expedition objectives.','compass'],
   nightmare:['Nightmare','Face faster enemies with limited recovery.','eclipse'],
-  siege:['Siege','Keep the temple standing through the onslaught.','hill']
+  siege:['Siege','Defend the temple for 15 waves. Hold Use inside either gate to build and repair with Obols.','hill']
 };
 const times={day:'Day',sunset:'Sunset',night:'Night'};
 const weather={clear:'Clear',rain:'Rain',fog:'Fog',sand:'Sandstorm'};
@@ -50,8 +50,8 @@ export function restoreSetup(old={}){
     return {team:b.team,personality:b.personality,difficulty:b.difficulty};
   });
   return {
-    mode,variant:pick(variants,old.variant,'survival'),map:pick(arenas,old.map,'citadel'),difficulty,
-    timeOfDay:pick(times,old.timeOfDay,'day'),weather:pick(weather,old.weather,'clear'),
+    mode,variant:pick(variants,old.variant,'survival'),map:pick(arenas,old.map,'harbor'),difficulty,
+    timeOfDay:pick(times,old.timeOfDay,'day'),weather:pick(weather,old.weather,old.map?'clear':'rain'),
     arenaMode:arenaMode==='zombies'?'team':arenaMode,
     arenaLimit:number(old.arenaLimit,1,999,modes[arenaMode][3]),
     duration:number(old.duration,60,3600,300),limit:mode==='gun'?WEAPONS.length:number(old.limit,1,999,modes[mode][3]),

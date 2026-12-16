@@ -72,7 +72,9 @@ const skyVertex = `
 
 const skyFragment = `
   varying vec3 ray;
-  uniform sampler2D atlas;
+  uniform sampler2D atlas, panorama;
+  uniform float painted;
+  uniform vec2 skyline;
   uniform vec3 source, zenith, midSky, air, halo, disc, bright, shade;
   uniform float time, cover, storm, dust, mist, flash;
   void main(){
@@ -122,6 +124,21 @@ const skyFragment = `
     #endif
     opacity *= mix(.11+.87*smoothstep(.08,.38,radius),1.,storm);
     sky = mix(sky,cloud,opacity*smoothstep(.02,.22,h));
+    // Two hemispheres share the panorama. Mirroring keeps both joins
+    // continuous. Fade to the procedural dome before the zenith, where
+    // longitude becomes singular. Cloud light still drifts over the hills.
+    float longitude=atan(dir.x,-dir.z)*.31830989;
+    float elevation=asin(clamp(dir.y,-1.,1.));
+    vec2 coord=vec2(longitude+skyline.x,skyline.y+elevation*.98);
+    vec3 coast=texture2D(panorama,coord).rgb;
+    #ifdef DUSK
+      coast=mix(coast*vec3(1.26,.61,.48),vec3(.48,.106,.048),.24);
+    #endif
+    float blend=painted*(1.-smoothstep(.53,.86,h));
+    #ifdef NIGHT_SKY
+      blend*=smoothstep(.09,.26,radius);
+    #endif
+    sky=mix(sky,coast*(.92+.14*light),blend);
     sky += vec3(.45,.6,.95)*flash*(.24+.55*opacity);
     sky = mix(sky,air,clamp((mist*.86+dust*.61)*(1.-.62*h),0.,.96));
     gl_FragColor = vec4(sky,1.);
@@ -131,9 +148,10 @@ const skyFragment = `
 
 // Closed, fractal ridgelines with independent spurs descending into each
 // valley. Duplicate the final column only for continuous UV interpolation.
-function ranges(r, {low,quality,port,map}) {
-  const samples = 2048, count = low ? 512 : quality==='ultra' ? samples : 1024;
-  const rows = low ? 3 : quality==='ultra' ? 8 : 6, columns = count+1, bands = 3;
+function ranges(r, {low,quality,map}) {
+  const samples = 2048, count = low||quality==='medium' ? 512 : quality==='ultra' ? samples : 1024;
+  const rows = low ? 3 : quality==='medium' ? 5 : quality==='ultra' ? 8 : 6;
+  const columns = count+1, bands = 3;
   const points = new Float32Array(bands*columns*(rows+1)*3);
   const coords = new Float32Array(points.length/3*2);
   const indices = new Uint16Array(bands*count*rows*6);
@@ -158,9 +176,10 @@ function ranges(r, {low,quality,port,map}) {
       const x = Math.cos(angle), z = Math.sin(angle);
       const fold = spurs[k], summit = peaks[k];
       const ridge = cliff ? Math.min(.21,summit)+.11*T.MathUtils.smoothstep(summit,.02,.12) : summit;
-      const height = crest*(1+ridge)*(port ? .65+.48*z : map.id==='frost' ? 1.73 : map.id==='forge' ? 1.38 : 1);
+      const height = crest*(1+ridge)*(map.id==='frost' ? 1.73 : map.id==='forge' ? 1.38 : 1);
       const radius = base*(1+.09*fold-(.17+fold*.16)*t);
-      const y = height*(1-t)*(1+t*fold)-4*t;
+      const rise=map.id==='forge'||map.id==='frost'?.092:cliff?.39:.23;
+      const y = rise*height*(1-t)*(1+t*fold)-4*t;
       points[3*at] = x*radius;
       points[3*at+1] = y;
       points[3*at+2] = z*radius;
@@ -231,14 +250,25 @@ const ridgeFragment = `
 export function skyDome(root,r,options) {
   const {port,low,night,dusk,cursed,weather,key,map} = options;
   const storm = weather==='rain' || weather==='storm', mist = weather==='fog';
-  const terrain = ranges(r,options);
+  // The coast is painted into the panorama. Inland ridges would pierce
+  // the animated sea when seen from an upper deck or from a reflection.
+  const terrain = port ? null : ranges(r,options);
   const atlas = skyAtlas(r,low?256:512,night);
   const source = key.position.clone().normalize();
   const mood = cursed ? 0 : night ? 1 : storm ? 2 : dusk ? 3 : 4;
   const tone = (...palette)=>({value:new T.Color(palette[mood])});
   const green = port || map.id==='gardens' || map.id==='village';
-  const forge=map.id==='forge',frost=map.id==='frost',moon=map.id==='oracle';
+  const moon=map.id==='oracle',forge=map.id==='forge',frost=map.id==='frost';
+  // Each skyline has its own horizon and compass alignment. The base of
+  // the terraces sits just below the perimeter, even near a starting corner.
+  const [art,bearing,horizon]=cursed?['umbra',.49,.134]:storm?['squall',.49,.134]:({
+    forge:['hephaestus',.322,.057],frost:['boreas',.305,.079],
+    valley:['khepri',-.126,.035],bazaar:['khepri',.218,.053],
+    gardens:['elysium',-.083,.097],village:['elysium',.163,.123]
+  })[map.id]||['olympus',.49,.134];
   const uniforms = {
+    panorama:{value:null},painted:{value:0},
+    skyline:{value:new T.Vector2(bearing,horizon)},
     atlas:{value:atlas}, source:{value:source}, time:{value:0},
     cover:{value:storm ? .39 : forge ? .452 : night ? .52 : .536}, storm:{value:storm?1:0},
     mist:{value:mist?1:0}, dust:{value:weather==='sand'?1:0}, flash:{value:0},
@@ -252,25 +282,44 @@ export function skyDome(root,r,options) {
     rock:tone(0xc45844,0x667dac,0x7b8683,0xd38356,frost?0xf5fcff:moon?0xada1cd:forge?0xa45e42:green?0x9b9578:0xe1ab7a),
     shadow:tone(0x201025,0x0e142a,0x32495a,0x432d45,frost?0x335677:moon?0x413760:forge?0x42273a:green?0x324b50:0x674b4b)
   };
-  const mountain = new T.Mesh(terrain,new T.ShaderMaterial({
-    uniforms,vertexShader:ridgeVertex,fragmentShader:ridgeFragment,
-    defines:{FROST_RANGE:frost},
-    side:T.DoubleSide,toneMapped:false
-  }));
+  if(terrain){
+    const mountain = new T.Mesh(terrain,new T.ShaderMaterial({
+      uniforms,vertexShader:ridgeVertex,fragmentShader:ridgeFragment,
+      defines:{FROST_RANGE:frost},
+      side:T.DoubleSide,toneMapped:false
+    }));
+    mountain.renderOrder=12;
+    root.add(mountain);
+    options.tileScenery?.(mountain,256);
+  }
   const sky = new T.Mesh(new T.SphereGeometry(1,24,12),new T.ShaderMaterial({
     uniforms,vertexShader:skyVertex,fragmentShader:skyFragment,
-    defines:{NIGHT_SKY:night,LOW_SKY:low},
+    defines:{NIGHT_SKY:night,LOW_SKY:low,DUSK:dusk},
     side:T.BackSide,depthWrite:false,toneMapped:false
   }));
   sky.frustumCulled = false;
   sky.renderOrder = 20;
-  sky.material.addEventListener('dispose',()=>atlas.dispose());
-  mountain.renderOrder=12;
-  root.add(mountain,sky);
-  options.tileScenery?.(mountain,256);
-  return (time,match)=>{
+  if(typeof document!=='undefined'&&document.createElementNS){
+    const tex=new T.TextureLoader().load(new URL('./'+art+'.webp',import.meta.url).href,()=>{
+      uniforms.painted.value=night&&!cursed?.15:1;
+    });
+    tex.colorSpace=T.SRGBColorSpace;
+    tex.wrapS=T.MirroredRepeatWrapping;
+    uniforms.panorama.value=tex;
+  }
+  sky.material.addEventListener('dispose',()=>{
+    atlas.dispose();
+    uniforms.panorama.value?.dispose();
+  });
+  root.add(sky);
+  const update=(time,match)=>{
     uniforms.time.value = time;
     uniforms.dust.value = weather==='sand' || match?.zstate?.boss==='The Fallen Pharaoh' ? 1 : 0;
     uniforms.flash.value = (storm||cursed) && Math.cos(.46*time+1)>.997 ? Math.max(0,Math.cos(33*time)) : 0;
   };
+  // The sea shares this panorama and its compass bearing. The sky owns
+  // the texture, including when a different arena replaces this one.
+  const {panorama,skyline,painted,flash}=uniforms;
+  update.coast={panorama,skyline,painted,flash};
+  return update;
 }

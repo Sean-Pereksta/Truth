@@ -2,6 +2,7 @@
 // includes flesh, metal, cloth and glowing inlays. Albedo is stored in linear RGB.
 import * as T from './three.module.js';
 import {Part} from './figures.js';
+import {portraits} from './portrait.js';
 
 export const [FLESH,METAL,BONE,SCALE,CLOTH,WRAP,HIDE,LIGHT]=[0,1,2,3,4,5,6,7];
 const size=128, width=4*size, height=2*size;
@@ -119,9 +120,31 @@ export function fallenMaterial(far) {
   // The last tile carries per-creature eye and inlay color, including in shade.
   for(const material of Object.values(materials)){
     material.onBeforeCompile=shader=>{
+      if(material===materials.near){
+        shader.vertexShader='attribute vec3 hinge; attribute vec3 snarl;\n'+shader.vertexShader
+          .replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            if(hinge.x>0.){
+              vec2 local=transformed.yz-hinge.xy;
+              local.x-=hinge.z*snarl.z;
+              float s=sin(snarl.x),c=cos(snarl.x);
+              transformed.yz=hinge.xy+mat2(c,s,-s,c)*local;
+              transformed.x+=local.x*snarl.y;
+            }`);
+        shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+          float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+          float sky=dot(normal,vec3(-.51,.76,.38));
+          vec3 paint=mix(vColor.rgb,diffuseColor.rgb,.58);
+          outgoingLight=mix(outgoingLight,paint*mix(vec3(.32,.39,.61),vec3(.97,1.11,1.35),smoothstep(-.14,-.03,sky)),.47);
+          outgoingLight+=edge*edge*(.016+.39*smoothstep(.13,.45,normal.y))*vec3(.15,.72,1.);
+          outgoingLight+=metalnessFactor*vec3(1.,.57,.24)*smoothstep(.66,.74,sky);
+          #include <opaque_fragment>`);
+      }
       shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
         'totalEmissiveRadiance += step(.75, vMapUv.x) * step(.5, vMapUv.y) * diffuseColor.rgb;');
     };
   }
+  portraits(materials.near,'hollow');
+  materials.near.defaultAttributeValues={portrait:[0,0,0],snarl:[0,0,0],hinge:[0,0,0]};
   return far?materials.far:materials.near;
 }

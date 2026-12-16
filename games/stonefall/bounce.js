@@ -11,7 +11,7 @@ export function bakeLight(blocks,fires,size=64){
   const bytes=new Uint8Array(layer*height*2);
   const cell=x=>Math.max(0,Math.min(width,Math.round(width*.5+2*x)));
   for(const b of blocks){
-    if(b.disabled||b.station!=null)continue;
+    if(b.disabled||b.station!=null||b.destructible)continue;
     const x0=cell(b.x-b.w*.5),x1=cell(b.x+b.w*.5);
     const z0=cell(b.z-b.d*.5),z1=cell(b.z+b.d*.5);
     for(let y=Math.max(0,Math.floor(2*(b.base||0)));y<Math.min(height,2*b.h);y++)

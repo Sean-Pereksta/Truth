@@ -23,6 +23,44 @@ export function districtPalette(id){
     haze:0xe3cca8,bounce:0xf6bb82,sun:0xffe5bb,...regions[id]};
 }
 
+// Broad, overlapping fans of needles with a broken snow line. Vary the
+// length and pitch around each tree so even the distant silhouettes branch.
+function fir(buf,r,low,x,z,h){
+  const tiers=low?5:7,n=low?5:7;
+  const lean=.055*h*(r()-.5),season=r();
+  buf.turn(x,0,z,.026*h,.008*h,.9*h,0x453336,6);
+  buf.turn(x,.19*h,z,.116*h,.004*h,.82*h,0x1e3841,7);
+  for(let k=0;k<tiers;k++){
+    const t=k/(tiers-1),y=h*(.19+.69*t);
+    const radius=h*(.21-.151*t),high=h*(.215-.083*t);
+    const offset=season+k*2.24+.32*r();
+    for(let i=0;i<n;i++){
+      const a=offset+tau*i/n,spread=.73*tau/n;
+      const len=radius*(.78+.36*r()),dip=high*(.55+.31*r());
+      const top=[x+lean*t,y+high,z];
+      const at=(d,f,l)=>[x+lean*t+len*f*Math.cos(a+d*spread),
+        y+high-f*dip+l*high,z+len*f*Math.sin(a+d*spread)];
+      const l=at(-1,.69,-.32),tip=at(.12,1.1,-.26),b=at(1,.74,-.34);
+      const ridge=at(-.05,.83,.015);
+      const shade=(i+k)%3;
+      buf.face(top,l,tip,ridge,[0x154448,0x193944,0x26565b][shade]);
+      buf.face(top,ridge,tip,b,[0x21474a,0x1c3b48,0x163342][shade]);
+      const cover=.72+r()*.18;
+      const left=at(-.79,cover*.88,-.09),right=at(.83,cover*.79,-.096);
+      const nose=at(.07,cover+.075,-.019);
+      const crest=at(-.15,cover*.65,.116);
+      buf.face(top,left,nose,crest,[0xc7dff4,0xe9f5ff,0xc1ddf6][shade]);
+      buf.face(top,crest,nose,right,[0x98b5db,0xb1c9e0,0x93b5de][shade]);
+      if(!low){
+        buf.face(left,at(-.67,cover*.94,-.24),nose,null,0x739fca);
+        buf.face(nose,at(.46,cover*.92,-.18),right,null,0x668cb0);
+        buf.face(l,at(-.5,.98,-.46),tip,null,0x112f35);
+        buf.face(tip,at(.62,.99,-.39),b,null,0x1b3a42);
+      }
+    }
+  }
+}
+
 export function landmarks({map,edge,palette,accent,low,r,stone,wood,distant,flags,metal,luminous,fires}){
   const {id}=map,{pale,sandstone,granite,brass,oak}=palette;
   const forge=id==='forge', frost=id==='frost', oracle=id==='oracle', bazaar=id==='bazaar';
@@ -195,7 +233,17 @@ export function landmarks({map,edge,palette,accent,low,r,stone,wood,distant,flag
         turn(x,h-.48,z,3.95,4.15,.51,granite,8);
         for(let k=0;k<8;k++){
           const a=tau*(k+.5)/8,u=x+Math.cos(a)*3.33,v=z+Math.sin(a)*3.33;
-          luminous.turn(u,h-2.64,v,.16,.16,1.35,glow,5);
+          const post=(d,height,rad,dy,c,buf=distant)=>buf.turn(
+            u+d*Math.cos(a),height,v+d*Math.sin(a),rad,rad,dy,c,5);
+          post(.07,h-2.82,.328,1.75,granite);
+          post(.28,h-2.67,.226,1.45,0xffb549,luminous);
+          post(.34,h-1.94,.266,.115,oak);
+        }
+        turn(x,h-.09,z,4.52,4.53,.18,sandstone,8);
+        for(const k of [.18,.39,.58,.79]){
+          const r=4.77-1.37*k;
+          turn(x,h*k,z,r+.16,r+.09,.25,granite,8);
+          turn(x,h*k+.24,z,r+.09,r+.025,.12,sandstone,8);
         }
         turn(x,h,z,4.64,.08,6.12,paint,8);
         turn(x,h+.45,z,4.38,.05,5.76,sandstone,8);
@@ -204,12 +252,7 @@ export function landmarks({map,edge,palette,accent,low,r,stone,wood,distant,flag
       }
       for(let j=-9;j<=9;j++){
         const x=s*(edge+3.8+r()*3.8),a=j*3.56,h=5+r()*8;
-        turn(x,0,a,.37,.18,h,oak,6);
-        for(let k=0;k<5;k++){
-          const radius=(1-k*.144)*h*.23,y=h*(.17+.14*k);
-          turn(x,y,a,radius,.06,h*.34,0x244237,9,.22);
-          turn(x,y+.11*h,a,radius*.78,.05,h*.245,sandstone,9,.22);
-        }
+        fir(distant,r,low,x,a,h);
       }
     }
   }

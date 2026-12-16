@@ -18,6 +18,52 @@ function item(model,weapon,rune=1,charm=1,pose={}) {
   return prop;
 }
 
+test('the palm, thumb and four fingers form a single closed surface in either pose',()=>{
+  const hands=createHands();
+  for(const name of ['Left hand','Right hand']){
+    const palm=hands.root.getObjectByName(name);
+    const poses=palm.children.filter(o=>o.isMesh);
+    assert.equal(poses.length,2);
+    for(const {geometry} of poses){
+      // The hard edges use duplicate normals. Weld positions only, within
+      // one micrometre, then check both directions of every skin edge.
+      const p=geometry.attributes.position,index=geometry.index.array;
+      const ids=new Map();
+      const points=Array.from({length:p.count},(_,i)=>{
+        const key=[p.getX(i),p.getY(i),p.getZ(i)].map(v=>Math.round(v*1e6)).join('/');
+        if(!ids.has(key))ids.set(key,ids.size);
+        return ids.get(key);
+      });
+      const edges=Array.from(ids,()=>new Set());
+      for(let i=0;i<index.length;i++){
+        const a=points[index[i]],b=points[index[i%3===2?i-2:i+1]];
+        assert.notEqual(a,b);
+        assert.ok(!edges[a].has(b),'overlapping edge or reversed face');
+        edges[a].add(b);
+      }
+      const seen=new Set();
+      let shells=0;
+      for(let start=0;start<edges.length;start++){
+        if(!edges[start].size||seen.has(start))continue;
+        const queue=[start];
+        let closed=true;
+        for(const a of queue){
+          if(seen.has(a))continue;
+          seen.add(a);
+          for(const b of edges[a]){
+            if(!edges[b].has(a))closed=false;
+            if(!seen.has(b))queue.push(b);
+          }
+        }
+        // Nail beds are open overlays. Only the skin is a closed shell.
+        if(closed)shells++;
+      }
+      assert.equal(shells,1,name);
+    }
+  }
+  retireModel(hands);
+});
+
 test('old hand ornaments and new lobby ornaments never share a cache key',()=>{
   const hands=createHands(),lobby=createWarrior(0,0,true);
   for(let i=0;i+6<WEAPONS.length;i++) {
@@ -206,9 +252,10 @@ function profile(geometry) {
 }
 
 test('every armor has its own helmet, breastplate, shoulder and cuffs with no extra mesh draws',()=>{
-  for(const [factory,pieces] of [
-    [id=>createWarrior(0,0,false,id),['Helmet','Cuirass','Pauldron','Bracer','Distant']],
-    [id=>createHands(0,id),['Bracer']]
+  for(let warrior=0;warrior<4;warrior++)for(const [factory,pieces] of [
+    [id=>createWarrior(0,warrior,false,id),['Helmet','Cuirass','Pauldron','Bracer','Distant']],
+    [id=>createWarrior(0,warrior,true,id),['Helmet','Cuirass','Pauldron','Bracer']],
+    [id=>createHands(warrior,id),['Bracer']]
   ]){
     const profiles=new Map(pieces.map(name=>[name,new Set()]));
     let baseline;

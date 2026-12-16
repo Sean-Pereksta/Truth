@@ -1,12 +1,16 @@
 // A kit contains three family slots, a preferred starting slot and one perk.
 // Save only choices locally and on the wire. All effects come from these tables.
 export const WEAPONS = [
-  {name:'Throwing Stone', damage:31, cooldown:.41, speed:31, range:36},
-  {name:'Sling',          damage:49, cooldown:.77, speed:48, range:58},
+  {name:'Throwing Stone', damage:31, cooldown:.41, speed:31, range:36, push:.12,
+    effect:'Quick casts nudge the target back on impact.'},
+  {name:'Sling',          damage:49, cooldown:.77, speed:48, range:58,
+    effect:'A perfect hit staggers the target for a tenth of a second.'},
   {name:'Club',           damage:79, cooldown:.49, speed:0,  range:2.6, push:.34,
     effect:'Quick swings with a short shove for close follow-ups.'},
-  {name:'Obsidian Shard', damage:26, cooldown:.30, speed:38, range:42},
-  {name:'Heavy Sling',    damage:70, cooldown:.95, speed:43, range:54},
+  {name:'Obsidian Shard', damage:26, cooldown:.30, speed:38, range:42,
+    effect:'Jagged hits sap 6 stamina from warriors and briefly slow undead.'},
+  {name:'Heavy Sling',    damage:70, cooldown:.95, speed:43, range:54, push:.52,
+    effect:'Heavy shot knocks enemies back over half a metre.'},
   {name:'War Club',       damage:100,cooldown:.83, speed:0,  range:2.85, push:.68,
     effect:'Heavy swings push twice as far as the Club and drain 12 stamina.'},
   {name:'Sun Disc',       damage:24, cooldown:.34, speed:35, range:32,

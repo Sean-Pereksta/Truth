@@ -101,6 +101,7 @@ export function tickObjectives(m,dt) {
       if(t!=null&&++m.scores[t]>=m.limit)return m.finish(t);
       s.intermission=3;
       m.projectiles.length=0;
+      m.spent.length=0;
     }
   }
 }
