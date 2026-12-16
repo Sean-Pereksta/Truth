@@ -145,6 +145,7 @@ export class Lobby {
   }
   refresh(party=this.party) {
     this.party=party;
+    party?.setMode?.(this.p.mode);
     const p=this.p,guest=!!party&&!party.isHost;
     this.waiting=guest;
     const zombie=p.mode==='zombies', s=gameSettings(p,party), current=zombie?variants[p.variant]:modes[p.mode];
@@ -168,7 +169,7 @@ export class Lobby {
     mode.disabled=$('chooseMap').disabled=$('setup').disabled=$('start').disabled=$('nextMap').disabled=$('prevMap').disabled=guest;
     $('start').querySelector('span').textContent=guest?'Waiting for host':party?'Start room':zombie?'Begin night':'Start match';
     $('partyBar').hidden=!party;
-    $('partyBar').textContent=party?'Room '+party.code+' · '+party.roster.length+' / '+(zombie?4:p.mode==='duel'?2:8)+' online':'';
+    $('partyBar').textContent=party?'Room '+party.code+' · '+party.roster.length+' / '+(party.capacity??(zombie?4:p.mode==='duel'?2:8))+' online':'';
     $('socialName').textContent=party?'Room':'Friends';
     if(this.tab==='warriors')this.warriors();
     if(this.tab==='challenges')this.challenges();
@@ -359,12 +360,41 @@ export class Lobby {
   }
   friends(){
     const party=this.party;
-    if(!party){
-      this.modal('friends','Private room',
+    const query=new URLSearchParams(location.search);
+    if(!party && query.get('server')==='1'){
+      this.modal('friends','Join Stonefall',
+        '<label>Fighter name<input id="nick" maxlength="18" autocomplete="nickname"></label>'+
+        '<p>The first player chooses the map and starts the match. The Game Hub server runs the game.</p>'+
+        primary('enterServer','Join server'));
+      $('nick').value=clean(query.get('name')||this.p.name);
+      $('enterServer').onclick=()=>{
+        this.p.name=clean($('nick').value);
+        this.modal('connecting','Joining server',secondary('cancel','Cancel'));
+        $('cancel').onclick=()=>this.dismiss();
+        this.action('joinServer');
+      };
+      $('nick').onkeydown=e=>{if(e.key==='Enter')$('enterServer').click();};
+    } else if(!party){
+      this.modal('friends','Multiplayer',
+        primary('browseServers','Public servers & 4-digit codes')+
+        '<p>Host a public or private server in the Windows Game Hub under Hosting → Stonefall.</p><h3>Private friend room</h3>'+
         '<label>Fighter name<input id="nick" maxlength="18" autocomplete="off"></label>'+
         '<p>Invite up to seven friends in Arena or three in Zombies. Split-screen is local only. The host chooses the arena and runs the match on their device. Open positions go to bots.</p>'+
         primary('host','Create room')+'<br><br><label>Room code<input id="code" placeholder="6 characters" maxlength="8" autocapitalize="characters" autocomplete="off"></label>'+
         secondary('join','Join room')+'<p>Requires internet and a direct peer connection. Keep the host’s tab open throughout the match.</p>');
+      $('browseServers').onclick=async()=>{
+        try{
+          if(!window.CatnmiceServers){
+            const script=document.createElement('script');
+            script.src=location.hostname==='127.0.0.1'?'./managed-servers.js':
+              'https://www.catnmice.com/shared/managed-servers.js?v=magic-servers-4';
+            await new Promise((resolve,reject)=>{
+              script.onload=resolve;script.onerror=reject;document.head.append(script);
+            });
+          }
+          if(this.dialog==='friends'&&!this.party)window.CatnmiceServers.open('stonefall');
+        }catch{this.toast('Could not load servers. Check your connection and try again.');}
+      };
       $('nick').value=this.p.name;
       const connect=how=>{
         const code=$('code').value.trim();
@@ -376,7 +406,8 @@ export class Lobby {
       $('host').onclick=()=>connect('host');$('join').onclick=()=>connect('join');
       $('code').onkeydown=e=>{if(e.code==='Enter')connect('join');};
     } else {
-      this.modal('friends','Room '+party.code,'<div id="roster"></div><p>Share the six-character code with your friends. '+(party.isHost?'Return to Play when everyone is here.':'The match begins when the host starts it.')+'</p>'+primary('ready','Back to play')+secondary('leave',party.isHost?'Close room':'Leave room'));
+      this.modal('friends',party.managed?'Stonefall server':'Room '+party.code,'<div id="roster"></div><p>'+
+        (party.managed?'Invite players using the listing or code in Game Hub. ':'Share the six-character code with your friends. ')+(party.isHost?'Return to Play when everyone is here.':'The match begins when the host starts it.')+'</p>'+primary('ready','Back to play')+secondary('leave',party.isHost&&!party.managed?'Close room':'Leave room'));
       for(const member of party.roster){
         const line=document.createElement('div');
         line.className='row';

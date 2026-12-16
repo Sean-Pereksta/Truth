@@ -2,6 +2,12 @@
 
 [Play](https://sean-pereksta.github.io/Truth/games/stonefall/) · [Private rooms](https://sean-pereksta.github.io/Truth/games/stonefall/?online=1) · [Cat’N Mice](https://www.catnmice.com/lobby/lobby.html)
 
+## Game Hub servers
+
+Open **Hosting → Stonefall** in the Windows launcher, install the hosting pack and start a public or four-digit-code server. Select **Open local lobby** to join as a player. The first player chooses the match settings. If they leave, everyone returns to the lobby and the next player takes over. Keep the launcher running for the whole session.
+
+Guests can open **Friends → Public servers & 4-digit codes** or use Live Lobbies. Arena supports eight players, Zombies four, and Duel two. New players can join between rounds. Six-character friend rooms still connect directly through PeerJS.
+
 ## Rise of the Fallen
 
 Choose Play for eleven arena modes or Zombies for five co-op operations. All ten maps support both. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.

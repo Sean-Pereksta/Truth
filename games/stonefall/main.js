@@ -11,6 +11,7 @@ import {buildFor} from './career.js';
 import {Seats} from './pads.js';
 import {fallenSound} from './fallenaudio.js';
 import {Party} from './party.js';
+import {ManagedRoom} from './managed.js';
 import {pack,Replica} from './sync.js';
 
 const $=id=>document.getElementById(id);
@@ -79,7 +80,7 @@ function start(settings,seats=makeSeats()){
     names.add(p.name);
   }
   const me=match.players[party?.id||0];
-  const replica=party && !party.isHost?new Replica(match):null;
+  const replica=party && (party.managed || !party.isHost)?new Replica(match):null;
   round={match,me,replica,seats,countdown:3,paused:false,done:false,elapsed:0,foot:0,previousY:0,
     lastCount:4,network:0,events:[],lastFrame:performance.now()};
   lobby.close();
@@ -96,14 +97,16 @@ function start(settings,seats=makeSeats()){
 }
 
 function receive(e){
-  if(e.type==='closed'){
+  if(e.type==='notice'){
+    lobby.toast(e.message);
+  } else if(e.type==='closed'){
     leave();home();lobby.toast(e.message);
   } else if(e.type==='roster'){
     if(!party) return;
     if(!round) {
       if(party.isHost&&profile.mode!=='zombies')profile.count=Math.max(profile.count,party.roster.length);
       lobby.refresh(party);
-    } else if(party.isHost) {
+    } else if(party.isHost && !party.managed) {
       for(const p of round.match.players) {
         if(p.human && !party.roster.some(m=>m.id===p.id)) {
           p.name='Bot '+p.id;
@@ -137,7 +140,7 @@ function receive(e){
 
 async function connect(kind,code){
   if(party || joining)return;
-  const link=joining=new Party(receive);
+  const link=joining=kind==='joinServer'?new ManagedRoom(receive):new Party(receive);
   try {
     link.setKit(activeCode(profile),buildFor(profile));
     await link[kind](profile.name,code);
@@ -155,20 +158,22 @@ async function connect(kind,code){
 function act(kind,argument){
   switch(kind){
     case 'leave':leave();break;
-    case 'host':case 'join':connect(kind,argument);break;
+    case 'joinServer':case 'host':case 'join':connect(kind,argument);break;
     case 'exit':
+      if(party?.isHost && party.managed){party.menu();break;}
       if(party?.isHost) party.menu();
       else if(party) leave();
       home();
       break;
     case 'map':if(round)break;view.lobby(profile.map);sound.scene(profile.map,profile.mode==='zombies'?'haunted':'menu');menuTime=1;break;
     case 'start':{
-      if(party && !party.isHost)return;
+      if(joining || (party && !party.isHost))return;
       if(!lobby.canStart())return;
       const seats=makeSeats(),issue=seats.bind();
       if(issue){lobby.toast(issue);return;}
       const s=hostSettings();
       party?.start(s);
+      if(party?.managed)break; // Wait for the server to confirm seats and the round seed.
       start(s,seats);
       for(const m of party?.roster||[])round.match.players[m.id].human=true;
       break;
@@ -233,7 +238,7 @@ function handleEvents(r) {
       if(r.seats.ids.includes(e.target))sound.play(e.type==='hit'?'hurt':'death',{pan});
     }
   }
-  if(party?.isHost) r.events.push(...match.events);
+  if(party?.isHost && !party.managed) r.events.push(...match.events);
   match.events.length=0;
 }
 
@@ -270,7 +275,7 @@ function advance(r,dt){
     }
   }
   handleEvents(r);
-  if(party?.isHost && (r.network<=0 || match.over)){
+  if(party?.isHost && !party.managed && (r.network<=0 || match.over)){
     party.sendFrame(pack(match,r.events,r.countdown));
     r.events.length=0;r.network=1/15;
   }
@@ -330,5 +335,6 @@ $('view').addEventListener('webglcontextrestored',()=>location.reload());
 home();
 view.showHero(0,lobby.heroWeapon,lobby.heroKit,lobby.tab==='armory',party?.roster);
 $('loading').hidden=true;
-if(new URLSearchParams(location.search).has('online'))lobby.friends();
+const query=new URLSearchParams(location.search);
+if(query.has('online')||query.has('server'))lobby.friends();
 requestAnimationFrame(frame);

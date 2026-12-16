@@ -36,12 +36,12 @@ function loadPeer() {
   return loading;
 }
 
-function cleanName(value) {
+export function cleanName(value) {
   const name = typeof value === 'string' ? value.replace(/[\p{C}<>&]/gu, '').trim() : '';
   return [...name].slice(0, 18).join('') || 'Guest';
 }
 
-function cleanInput(data) {
+export function cleanInput(data) {
   const axis = (n, limit = 1) => Number.isFinite(n) ? Math.min(limit, Math.max(-limit, n)) : 0;
   return {
     forward: axis(data.forward), right: axis(data.right),
