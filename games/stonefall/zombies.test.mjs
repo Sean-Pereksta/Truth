@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from './match.js';
 import {getMap} from './maps.js';
-import {zombieAction,shop} from './zombies.js';
+import {zombieAction,shop,undeadKinds} from './zombies.js';
+import {canStand,bodyHeight} from './movement.js';
 
 const dt=1/60;
 function run(extra={}) {
@@ -17,6 +18,68 @@ function wave(m,n) {
   ticks(m,34);
   return m.zombies[0];
 }
+// Start one pursuer, put the player on the far side of a wall and let
+// normal steering, movement, clearance and attack checks run every tick.
+function pursuit(kind,wall={},targetHeight=4) {
+  const map=getMap('valley',{mode:'zombies'});
+  map.blocks=[{x:0,z:0,w:6,d:6,h:4,base:0,...wall}];
+  const m=run({map});
+  m.horde.queue=1;
+  ticks(m,36);
+  const z=m.zombies[0],p=m.players[0];
+  Object.assign(z,{kind,boss:['minotaur','pharaoh','hydra','underworld'].includes(kind),
+    scale:kind==='crawler'?.36:1,x:.2,y:0,z:7,special:Infinity,anchor:{x:.2,y:0,z:7}});
+  Object.assign(p,{x:0,y:targetHeight,z:0,shield:0});
+  return {m,z,p};
+}
+test('every kind of undead scales a bare wall to pursue a rooftop player',()=>{
+  for(const kind of undeadKinds) {
+    const {m,z,p}=pursuit(kind);
+    let frames=0;
+    for(let i=0;i<480 && p.hp===p.maxHp;i++) {
+      ticks(m,1);
+      if(!z.climb)continue;
+      frames++;
+      assert.ok(canStand(m,z.x,z.y,z.z,bodyHeight(z)),kind);
+      assert.ok(Math.abs(z.yaw)<1e-6,kind+' faces the wall');
+      assert.ok(!z.wind && !z.rush && !z.strike,kind);
+    }
+    assert.ok(frames>0 && z.climbs===1 && z.y===4 && z.grounded,kind);
+    assert.ok(p.hp<p.maxHp,kind+' resumed pursuit');
+  }
+});
+test('crawlers choose the passage underneath a low slab or climb to its roof',()=>{
+  for(const targetHeight of [0,4]){
+    const {m,p,z}=pursuit('crawler',{base:.85},targetHeight);
+    if(!targetHeight)p.z=-6;
+    for(let i=0;i<640 && p.hp===p.maxHp;i++)ticks(m,1);
+    assert.equal(z.climbs,Number(targetHeight>0));
+    assert.equal(z.y,targetHeight);
+    assert.ok(p.hp<p.maxHp);
+  }
+});
+test('a crawler reaches the capstone above the Valley of the Kings terraces',()=>{
+  const m=run({map:getMap('valley',{mode:'zombies'})});
+  m.horde.queue=1;
+  ticks(m,36);
+  const z=m.zombies[0],p=m.players[0];
+  Object.assign(z,{kind:'crawler',scale:.36,passives:{walk:2.64,sprint:2.64},
+    x:-3,y:0,z:28,anchor:{x:-3,y:0,z:28}});
+  Object.assign(p,{x:8.75,y:6.75,z:-9.5,shield:0});
+  for(let i=0;i<2400 && p.hp===p.maxHp;i++)ticks(m,1);
+  assert.ok(z.climbs>=2 && z.y===p.y && p.hp<p.maxHp);
+});
+
+test('closed stations and forbidden walls cannot be scaled by the horde',()=>{
+  for(const kind of ['forgotten','crawler'])for(const wall of [{noClimb:true},{station:0}]){
+    const {m,z}=pursuit(kind,wall);
+    ticks(m,420);
+    assert.equal(z.climbs,0);
+    assert.equal(z.y,0);
+    assert.ok(!z.climb);
+  }
+});
+
 function hit(m,p,q,damage=9999) {
   m.hit(p,q,p.weapon,false,q.x,q.y,q.z,damage);
 }

@@ -5,6 +5,8 @@ import {weaponSlot} from './loadouts.js';
 // Rocks, floors and hanging platforms use the same solid for movement and sight.
 const R=.38, HEIGHT=1.9, STEP=.35, EPS=1e-6;
 const WARRIOR_PACE=1.2, WARRIOR_RESPONSE=1.12, SLIDE_TIME=.65, SLIDE_COST=15;
+// The body and pose use the same normalized time in local and remote views.
+export const LEDGE_LIP=.60, LADDER_LIP=.8, ZOMBIE_GRIP=.10, ZOMBIE_LIP=.70;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const axis=v=>Number.isFinite(v)?clamp(v,-1,1):0;
 const approach=(v,w,d)=>v+clamp(w-v,-d,d);
@@ -12,6 +14,11 @@ const smooth=t=>t*t*(3-2*t);
 // Standing warriors can reach 40 cm above the head. Marked grips hang
 // another 20 cm below the lip. Airborne grabs use the current feet height.
 export const handReach=block=>HEIGHT+(block?.handhold ? .6 : .4);
+export function climbLimit(block,ladder,zombie) {
+  if(block?.disabled || block?.noClimb || (zombie && block?.station!=null)) return 0;
+  return zombie ? 10 : ladder ? 12 : handReach(block);
+}
+const undead=p=>p.isZombie || p.kind==='climber' || p.kind==='crawler';
 const prone=p=>p.downed || p.kind==='crawler';
 export const bodyHeight=p=>prone(p) ? .7 : p.crouch || p.slide ? 1.18 : HEIGHT;
 export const eye=p=>prone(p) ? .5 : p.crouch || p.slide ? .94 : 1.57;
@@ -171,7 +178,7 @@ function steerSlide(p,dx,dz,scale,dt) {
   return pace;
 }
 // Sweep the entire footprint along a horizontal leg of a climb, including
-// diagonal approaches. The climb itself is vertical until the feet clear.
+// diagonal approaches.
 function clearPull(match,x,y,z,toX,toZ,height) {
   if(!canStand(match,toX,y,toZ,height))return false;
   for(const b of nearBlocks(match,x,z))
@@ -179,12 +186,44 @@ function clearPull(match,x,y,z,toX,toZ,height) {
   return true;
 }
 
+// A running grab can approach the wall while rising, but only over the
+// part of the path with clearance for the entire body throughout the lift.
+function clearApproach(match,p,x,y,z,height) {
+  let fraction=1;
+  for(const b of nearBlocks(match,p.x,p.z)) {
+    if(overlaps(b,p.y,y-p.y+height))
+      fraction=Math.min(fraction,blockTime(b,p.x,b.h,p.z,x-p.x,0,z-p.z,R));
+  }
+  return fraction;
+}
+
+function climbScale(p,ladder) {
+  if(undead(p)) return p.kind==='climber' ? 1 : p.kind==='crawler' ? 1.8 : 1.35;
+  return (p.perk==='goat' ? .72 : 1)*(ladder ? .82 : 1);
+}
+
+// A crawler drags its weight up in three pulls. Hands move between pulls
+// while the body is nearly still, using only the synchronized climb progress.
+const pullCycle=6*Math.PI;
+export const zombieClimbPhase=t=>pullCycle*clamp((t-ZOMBIE_GRIP)/(ZOMBIE_LIP-ZOMBIE_GRIP),0,1);
+function climbWall(p,c,t) {
+  const grip=smooth(Math.min(1,t/ZOMBIE_GRIP));
+  const phase=zombieClimbPhase(t);
+  const rise=p.kind==='crawler' ? (phase-.88*Math.sin(phase))/pullCycle : smooth(phase/pullCycle);
+  const pull=smooth(Math.max(0,(t-ZOMBIE_LIP)/(1-ZOMBIE_LIP)));
+  p.x=c.fromX+(c.gripX-c.fromX)*grip+(c.x-c.gripX)*pull;
+  p.z=c.fromZ+(c.gripZ-c.fromZ)*grip+(c.z-c.gripZ)*pull;
+  p.y=c.fromY+(c.y-c.fromY)*rise;
+}
+
 // The same face and offset used to draw the rails also define the approach,
 // the vertical track and the top landing. No grabs from behind or below.
-function ladderAt(match,p,dx,dz) {
-  const height=bodyHeight(p);
+function ladderAt(match,p,dx,dz,allowDeck) {
+  const height=bodyHeight(p), zombie=undead(p);
   for(const block of nearBlocks(match,p.x,p.z)){
     if(!block.ladders || block.disabled || block.noClimb || block.h<=p.y+STEP)continue;
+    if(zombie && (block.h-p.y>climbLimit(block,true,true)+EPS ||
+        (!allowDeck && block.base>=p.y+height-EPS))) continue;
     for(const ladder of block.ladders){
       const {x,z,nx,nz,base,h}=ladder;
       const out=(p.x-x)*nx+(p.z-z)*nz, side=(p.z-z)*nx-(p.x-x)*nz;
@@ -195,9 +234,9 @@ function ladderAt(match,p,dx,dz) {
           !canStand(match,gripX,p.y,gripZ,h-p.y+height) ||
           !clearPull(match,gripX,h,gripZ,landX,landZ,height))continue;
       const rise=h-p.y;
-      return {kind:'ladder',block,ladder,cost:p.kind==='climber'?0:20,
+      return {kind:'ladder',block,ladder,cost:zombie?0:20,
         fromX:p.x,fromY:p.y,fromZ:p.z,gripX,gripZ,x:landX,y:h,z:landZ,
-        duration:(.48+rise*.43)*(p.perk==='goat'?.72:1),hang:1.25};
+        duration:(.48+rise*.43)*climbScale(p,true),hang:1.25};
     }
   }
   return null;
@@ -206,8 +245,8 @@ function ladderAt(match,p,dx,dz) {
 // Ease into a steady climbing pace, then slow down for the pull-over.
 // The small lift between rungs follows distance, so pausing freezes the pose.
 function climbLadder(p,c,t) {
-  const align=smooth(Math.min(1,t/.095)), pull=smooth(clamp((t-.8)/.2,0,1));
-  const u=clamp((t-.095)/.705,0,1), a=.12;
+  const align=smooth(Math.min(1,t/.095)), pull=smooth(clamp((t-LADDER_LIP)/(1-LADDER_LIP),0,1));
+  const u=clamp((t-.095)/(LADDER_LIP-.095),0,1), a=.12;
   const rise=(u<a?u*u/(2*a):u>1-a?1-a-(1-u)**2/(2*a):u-a/2)/(1-a);
   p.x=c.fromX+(c.gripX-c.fromX)*align+(c.x-c.gripX)*pull;
   p.z=c.fromZ+(c.gripZ-c.fromZ)*align+(c.z-c.gripZ)*pull;
@@ -215,12 +254,14 @@ function climbLadder(p,c,t) {
   p.y=y-.012*Math.sin(2*Math.PI*(y-c.ladder.base)/RUNG_SPACING)*Math.sin(Math.PI*rise);
 }
 
-function ledge(match,p,dx,dz) {
+function ledge(match,p,dx,dz,allowDeck) {
   let best=null, reach=.46;
-  const climber=p.kind==='climber', height=bodyHeight(p);
+  const zombie=undead(p), height=bodyHeight(p);
   for (const b of nearBlocks(match,p.x,p.z)) {
     const rise=b.h-p.takeoff;
     if (b.disabled || b.h<=p.y+EPS || b.noClimb) continue;
+    // A crawler follows a low tunnel unless the route calls for its roof.
+    if(zombie && !allowDeck && b.base>=p.y+height-EPS) continue;
     // Catch the far edge of a nearly missed running jump, even when the
     // destination is level with takeoff. Walking off a ledge never grabs it.
     if (rise<=STEP+EPS && !(p.jumpWindow>0 && p.vy<0)) continue;
@@ -234,20 +275,28 @@ function ledge(match,p,dx,dz) {
     if (!side || t>reach || !covers(b,p.x+(t+.01)*dx,p.z+(t+.01)*dz)) continue;
     // Jump height counts toward reach. A wall is grabbable at the apex
     // only if the hands actually get there, including on a fatigued jump.
-    const ladder=(!b.ladders && (b.ladder===true || b.ladder===side)) || (climber && rise<=10);
-    if (!ladder && b.h-p.y>handReach(b)+EPS) continue;
+    const ladder=!b.ladders && (b.ladder===true || b.ladder===side);
+    if (b.h-p.y>climbLimit(b,ladder,zombie)+EPS) continue;
     const insetX=Math.min(.25,(b.x1-b.x0)/2), insetZ=Math.min(.25,(b.z1-b.z0)/2);
     const x=clamp(p.x+t*dx,b.x0+insetX,b.x1-insetX);
     const z=clamp(p.z+t*dz,b.z0+insetZ,b.z1-insetZ);
-    if (!canStand(match,p.x,p.y,p.z,b.h-p.y+height) ||
-        !clearPull(match,p.x,b.h,p.z,x,z,height)) continue;
+    // Line the body up at the solid face before ascending, including a
+    // diagonal grab on a corner. Both horizontal legs must sweep clear.
+    const gripX=!zombie ? p.x : side==='west' ? b.x0-R : side==='east' ? b.x1+R : x;
+    const gripZ=!zombie ? p.z : side==='north' ? b.z0-R : side==='south' ? b.z1+R : z;
+    if ((zombie && !clearPull(match,p.x,p.y,p.z,gripX,gripZ,height)) ||
+        !canStand(match,gripX,p.y,gripZ,b.h-p.y+height) ||
+        !clearPull(match,gripX,b.h,gripZ,x,z,height)) continue;
     reach=t;
     const kind=rise<=.85 ? 'vault' : rise<=1.5 ? 'mantle' : ladder ? 'ladder' : 'grab';
-    const cost=climber ? 0 : rise<=.85 ? 6 : rise<=1.5 ? 12 : 20;
-    const duration=(rise<=.85 ? .35 : rise<=1.5 ? .54 : .82+Math.max(0,rise-2.1)*.26);
-    best={kind,cost,block:b,x,z,y:b.h,fromX:p.x,fromZ:p.z,fromY:p.y,
-      duration:duration*(p.perk==='goat' ? .72 : 1),hang:1.25};
+    const cost=zombie ? 0 : rise<=.85 ? 6 : rise<=1.5 ? 12 : 20;
+    const duration=zombie||ladder
+      ? (rise<=.85 ? .35 : rise<=1.5 ? .54 : .82+Math.max(0,rise-2.1)*.26)
+      : (rise<=.85 ? .21 : rise<=1.5 ? .31 : .46+Math.max(0,rise-2.1)*.14);
+    best={kind,cost,block:b,x,z,y:b.h,fromX:p.x,fromZ:p.z,fromY:p.y,gripX,gripZ,
+      duration:duration*climbScale(p,ladder),hang:1.25};
   }
+  if(best && !zombie) best.lead=clearApproach(match,p,best.x,best.y,best.z,height);
   return best;
 }
 
@@ -256,21 +305,24 @@ function climb(match,p,f,dt) {
   p.speed=p.vx=p.vz=p.vy=0;
   p.sprint=p.aim=p.grounded=false;
   p.rest=.8;
-  if (f<-.15 || p.downed || c.block.disabled || c.hang<=0 ||
+  if (f<-.15 || p.downed || c.block.disabled || c.block.noClimb || c.hang<=0 ||
       !canStand(match,c.x,c.y,c.z,bodyHeight(p))) {
     p.climb=null;
     p.climbProgress=0;
     return;
   }
-  if ((c.ladder ? p.climbProgress<.8 : p.climbProgress>=.22 && p.climbProgress<.7) && f<.1 && c.kind!=='vault' && p.kind!=='climber') {
+  const zombie=undead(p);
+  if (!zombie && (c.ladder ? p.climbProgress<LADDER_LIP : p.climbProgress>=.22 && p.climbProgress<LEDGE_LIP) &&
+      f<.1 && c.kind!=='vault') {
     c.hang-=dt;
     return;
   }
   const t=p.climbProgress=Math.min(1,p.climbProgress+dt/c.duration);
-  if(c.ladder) climbLadder(p,c,t);
+  if(zombie) climbWall(p,c,t);
+  else if(c.ladder) climbLadder(p,c,t);
   else {
-    const pull=smooth(Math.max(0,(t-.7)/.3));
-    p.y=c.fromY+(c.y-c.fromY)*smooth(Math.min(1,t/.7));
+    const pull=c.lead*smooth(t)+(1-c.lead)*smooth(Math.max(0,(t-LEDGE_LIP)/(1-LEDGE_LIP)));
+    p.y=c.fromY+(c.y-c.fromY)*smooth(Math.min(1,t/LEDGE_LIP));
     p.x=c.fromX+(c.x-c.fromX)*pull;
     p.z=c.fromZ+(c.z-c.fromZ)*pull;
   }
@@ -338,10 +390,16 @@ export function walk(p,input,dt) {
     p.crouch=!!(input.crouch || p.slide || prone(p) || !canStand(this,p.x,p.y,p.z));
     const c=Math.cos(p.yaw), s=Math.sin(p.yaw), length=Math.max(1,Math.hypot(f,r));
     const dx=(c*r-s*f)/length, dz=(-s*r-c*f)/length;
-    const takeoff=jump && p.grounded && !p.slide;
-    if (!p.crouch && f>.1 && !p.stun) {
-      const grab=takeoff || p.jumpWindow>0 || p.kind==='climber';
-      const target=ladderAt(this,p,dx,dz) || (grab && ledge(this,p,dx,dz));
+    const zombie=undead(p);
+    const takeoff=!zombie && jump && p.grounded && !p.slide;
+    // Route intent permits a roof approach but never launches a zombie
+    // into an ordinary jump before its feet reach the wall.
+    const ready=zombie ? p.grounded && input.climb!==false && !p.downed &&
+      (!p.crouch || p.kind==='crawler') : !p.crouch;
+    if (ready && f>.1 && !p.stun) {
+      const grab=takeoff || p.jumpWindow>0 || zombie;
+      const allowDeck=input.climb || input.jump;
+      const target=ladderAt(this,p,dx,dz,allowDeck) || (grab && ledge(this,p,dx,dz,allowDeck));
       if (target && canPay(p,target.cost)) {
         p.climb=target;
         p.climbProgress=0;

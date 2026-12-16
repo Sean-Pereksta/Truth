@@ -94,3 +94,39 @@ test('an unfinished swing cannot override climbing, revival, guard or a ranged p
     retireModel(model);
   }
 });
+
+test('spear draws back and drives through centre while swings use the wide frame',()=>{
+  for(const model of [createHands(),createWarrior(0,0)]){
+    const tip=tracker(model,3),pose={weapon:SPEAR};
+    const idle=tip(pose,0,0),draw=tip(pose,0,.052),full=tip(pose,0,.21);
+    assert.ok(draw.z>idle.z+.045 && full.z<idle.z-.43);
+    assert.ok(Math.abs(full.x)<.06);
+    retireModel(model);
+  }
+  const hands=createHands(),tip=tracker(hands),cam=new PerspectiveCamera(65,16/9,.022,5);
+  const head=(s,t)=>tip({weapon:2,aspect:16/9},s,t).project(cam);
+  assert.ok(head(0,.16).x-head(0,.55).x>1.4);
+  assert.ok(head(1,.55).x-head(1,.23).x>1.35);
+  assert.ok(head(2,.16).y-head(2,.55).y>1.6);
+  retireModel(hands);
+});
+
+test('ledge plants follow height and return smoothly to the two-handed pose',()=>{
+  for(const model of [createHands(),createWarrior(0,0)]){
+    const left=model.root.getObjectByName('Left hand'),right=model.root.getObjectByName('Right hand');
+    const plant=(progress,y=2.1)=>{
+      model.update({weapon:SPEAR,climb:progress?{y,fromY:0}:null,climbProgress:progress},1/60);
+      model.root.updateMatrixWorld();
+      return [left,right].map(p=>p.getWorldPosition(new Vector3()));
+    };
+    for(let i=0;i<15;i++)plant(0);
+    const low=plant(.21,.8),high=plant(.21),press=plant(.6);
+    const end=plant(.99),rest=plant(0);
+    for(const i of [0,1]){
+      assert.ok(high[i].y>low[i].y+.17);
+      assert.ok(high[i].y>press[i].y+.4);
+      assert.ok(end[i].distanceTo(rest[i])<.08,'hand snapped on landing');
+    }
+    retireModel(model);
+  }
+});

@@ -56,6 +56,62 @@ test('guests follow the host cap, station collision and downed players even afte
   assert.equal(guest.actor(139).hp,host.actor(139).hp);
 });
 
+test('undead progress follows interpolated movement through a pull-over and holds on stalls',()=>{
+  const {host,guest,replica,packet,receive}=pair();
+  const z=host.zombies[0];
+  Object.assign(z,{kind:'climber',action:'',y:0,climbProgress:0});
+  receive();
+  const q=guest.actor(z.id);
+  const sample=(progress,y)=>{
+    host.time+=.066;
+    Object.assign(z,{climbProgress:progress,y});
+    assert.ok(replica.receive(packet()));
+    assert.equal(q.climbProgress,progress);
+  };
+  sample(.4,.8);
+  replica.advance(.033);
+  assert.ok(Math.abs(q.displayClimbProgress-.2)<1e-6);
+  assert.ok(Math.abs(q.y-.4)<1e-6);
+  sample(.8,1.6);
+  replica.advance(.033);
+  assert.ok(Math.abs(q.displayClimbProgress-.5)<1e-6);
+  assert.ok(Math.abs(q.y-1)<1e-6);
+  replica.advance(.1);
+  replica.advance(1);
+  assert.equal(q.displayClimbProgress,.8);
+  sample(0,2);
+  replica.advance(.033);
+  assert.equal(q.climb,false);
+  assert.equal(q.displayClimb,true);
+  assert.ok(Math.abs(q.displayClimbProgress-.9)<1e-6);
+  replica.advance(.1);
+  assert.equal(q.displayClimb,false);
+  assert.equal(q.displayClimbProgress,0);
+});
+
+test('undead deaths, reused IDs, falls and late snapshots cancel old climb poses',()=>{
+  for(const reset of ['death','reuse','missingSpawn','fall','stall']){
+    const {host,guest,replica,packet,receive}=pair();
+    const z=host.zombies[0];
+    Object.assign(z,{kind:'climber',action:'',y:2,climbProgress:.87});
+    receive();
+    assert.equal(guest.actor(z.id).displayClimbProgress,.87);
+    host.time+=reset==='stall'?.31:.066;
+    if(reset==='death')z.hp=0; // A corpse can retain its last progress value.
+    else z.climbProgress=0;
+    if(reset==='fall')z.y=1.9;
+    if(reset==='missingSpawn')z.action='rise';
+    if(reset==='reuse')host.events.push({type:'spawn',by:z.id,target:z.id,weapon:2,x:z.x,y:z.y,z:z.z});
+    assert.ok(replica.receive(packet()));
+    for(const dt of [0,.033,.5]){
+      replica.advance(dt);
+      const q=guest.zombies.find(a=>a.id===z.id);
+      assert.equal(q.displayClimb,false,reset);
+      assert.equal(q.displayClimbProgress,0,reset);
+    }
+  }
+});
+
 test('a protracted Hydra encounter keeps the head index bounded and negative coordinates intact',()=>{
   const {host,guest,receive,step}=pair(20);
   const boss=host.zombies[0];

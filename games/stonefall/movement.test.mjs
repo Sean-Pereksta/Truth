@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from './match.js';
 import {getMap,ARENAS} from './maps.js';
-import {walk,move,resetMotion,bodyHeight,eye,blockTime,canStand} from './movement.js';
+import {undeadKinds} from './zombies.js';
+import {walk,move,resetMotion,bodyHeight,eye,blockTime,canStand,climbLimit,ZOMBIE_GRIP,ZOMBIE_LIP,zombieClimbPhase} from './movement.js';
 
 const ledge=(h,extra={})=>({x0:-2,x1:2,z0:-4,z1:0,h,...extra});
 function trial(...blocks) {
@@ -57,6 +58,39 @@ test('vault, mantle, designated grab and ladder have separate costs and duration
     resetMotion(p);
     assert.equal(p.climbs,1);
     assert.ok(p.distance>4);
+  }
+});
+
+test('faster pull-ups and ladders finish on schedule with and without Mountain Goat',()=>{
+  const ladder={x:0,z:0,nx:0,nz:1,base:0,h:5,side:'south'};
+  for(const [h,seconds] of [[.85,.21],[1.5,.31],[2.1,.46],[2.3,.488],[5,2.1566]]) {
+    for(const perk of ['', 'goat']) {
+      const {p,run}=trial(ledge(h,h===5 ? {ladders:[ladder]} : {}));
+      p.perk=perk;
+      run(1,{forward:1,jump:true});
+      const expected=seconds*(perk ? .72 : 1);
+      assert.ok(Math.abs(p.climb.duration-expected)<1e-8);
+      run(Math.ceil(60*expected)-2,{forward:1});
+      assert.ok(p.climb && !p.grounded);
+      run(1,{forward:1});
+      assert.ok(!p.climb && p.grounded && p.y===h && p.z<0);
+    }
+  }
+});
+
+test('running grabs approach the wall during lift, respect overhangs and pause without drifting',()=>{
+  const shelf=ledge(1.95,{base:1.82,z0:.1,z1:.35,noClimb:true});
+  for(const blocks of [[],[shelf]]) {
+    const {p,run}=trial(ledge(2.1),...blocks);
+    p.z=.8;
+    run(11,{forward:1,jump:true});
+    assert.ok(p.climb && p.y>0 && p.y<shelf.h);
+    assert.ok(p.z<.8 && p.z>=(blocks.length ? .73 : .38));
+    const pose=[p.y,p.z,p.climbProgress];
+    run(24);
+    assert.deepEqual([p.y,p.z,p.climbProgress],pose);
+    run(17,{forward:1});
+    assert.ok(!p.climb && p.grounded && p.y===2.1 && p.z<0);
   }
 });
 
@@ -187,12 +221,78 @@ test('stamina, sprint slide, quiet movement, timed landing and downed crawl',()=
 test('climbers pursue roof occupants, crawlers fit below low covers',()=>{
   const {p,run}=trial(ledge(6));
   p.kind='climber';
-  run(120,{forward:1});
+  run(1,{forward:1});
+  assert.ok(Math.abs(p.climb.duration-1.834)<1e-8);
+  run(119,{forward:1});
   assert.equal(p.y,6);
   const a=trial(ledge(1.5,{base:.75}));
   a.p.kind='crawler';
   a.run(20,{forward:1,crouch:true});
   assert.ok(a.p.z<0);
+});
+
+test('every member of the horde can reach a high wall from the ground at zero stamina',()=>{
+  const durations={};
+  for(const kind of undeadKinds) {
+    const {p,run}=trial(ledge(10));
+    Object.assign(p,{kind,isZombie:true,stamina:0});
+    const input={forward:1,crouch:kind==='crawler'};
+    run(1,input);
+    assert.ok(p.climb,kind);
+    assert.equal(p.climb.cost,0);
+    durations[kind]=p.climb.duration;
+    for(let i=0;i<340 && p.climb;i++) {
+      const y=p.y;
+      run(1,input);
+      assert.ok(p.y>=y-1e-6);
+      if(p.climbProgress>ZOMBIE_GRIP && p.climbProgress<ZOMBIE_LIP) assert.ok(Math.abs(p.z-.38)<1e-6);
+    }
+    assert.ok(p.grounded && p.y===10 && p.z<0 && p.climbs===1,kind);
+  }
+  assert.ok(durations.climber<durations.forgotten && durations.forgotten<durations.crawler);
+});
+
+test('crawlers drag themselves up walls and ladders in three pulses before crossing the lip',()=>{
+  for(const ladder of [false,true]) {
+    const rails={x:0,z:0,nx:0,nz:1,base:0,h:6,side:'south'};
+    const {p,run}=trial(ledge(6,ladder ? {ladders:[rails]} : {}),ledge(8,{base:6.8,noClimb:true}));
+    Object.assign(p,{kind:'crawler',isZombie:true,stamina:0});
+    const input={forward:1,crouch:true};
+    run(1,input);
+    assert.equal(!!p.climb.ladder,ladder);
+    let previous=0;
+    for(let i=0;i<350 && p.climb;i++) {
+      const phase=zombieClimbPhase(p.climbProgress);
+      if(phase>0 && phase<6*Math.PI) {
+        assert.ok(Math.abs(p.y-(phase-.88*Math.sin(phase))/Math.PI)<1e-6);
+        assert.ok(phase>=previous);
+        previous=phase;
+      }
+      run(1,input);
+    }
+    assert.ok(previous>5.7*Math.PI && p.y===6 && p.grounded && p.z<0);
+  }
+});
+
+test('zombie climbing respects low passages, route intent, barriers and landing clearance',()=>{
+  for(const block of [ledge(10.1),ledge(4,{station:0}),ledge(4,{noClimb:true}),ledge(4,{disabled:true})]) {
+    const {p,run}=trial(block);
+    Object.assign(p,{isZombie:true,kind:'forgotten'});
+    assert.ok(climbLimit(block,false,true)<block.h);
+    run(15,{forward:1,climb:true,jump:true});
+    assert.ok(!p.climb && p.y===0);
+  }
+  const blocked=trial(ledge(6),ledge(8,{base:6.8,noClimb:true}));
+  Object.assign(blocked.p,{isZombie:true,kind:'brute'});
+  blocked.run(15,{forward:1,climb:true});
+  assert.ok(!blocked.p.climb && blocked.p.y===0);
+  for(const mode of ['under','up','around']) {
+    const {p,run}=trial(ledge(4,{base:mode==='around'?0:.8}));
+    Object.assign(p,{isZombie:true,kind:'crawler'});
+    run(21,{forward:1,climb:mode==='under'?undefined:mode==='up'});
+    if(mode==='up') assert.ok(p.climb && p.y>0);
+    else assert.ok(!p.climb && p.y===0 && (mode==='under' ? p.z<0 : p.z>=.38));
+  }
 });
 
 test('a sprint jump carries momentum and can catch the edge of a wide gap',()=>{

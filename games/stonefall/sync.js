@@ -8,6 +8,7 @@ import {undeadKinds} from './zombies.js';
 
 // Positional rows avoid repeating key names for every member of a horde.
 const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill slideCooldown'.split(' ');
+const limits={climbProgress:1,chill:2,slideCooldown:1.45,maxHp:BASE_HP+50};
 const extra=(p,ladders)=>[numeric.map(k=>round(p[k]??(k==='maxHp'?BASE_HP:0))),Boolean(p.crouch),Boolean(p.climb),
   Boolean(p.grounded),p.weaponKills.slice(),cleanBuild(p),p.relic||'',p.blessings?.slice()||[],p.prompt||'',p.reward||'',
   p.climb?.ladder ? ladders.indexOf(p.climb.ladder) : -1];
@@ -92,7 +93,8 @@ const str=x=>typeof x==='string'&&x.length<=180;
 const flag=x=>typeof x==='boolean';
 const list=(a,n,ok)=>row(a,n)&&Array.from(a).every(ok);
 function validExtra(a,ladders){
-  return row(a,11)&&int(a[10],-1,a[2]?(ladders?.length??0)-1:-1)&&list(a[0],numeric.length,(x,i)=>between(x,0,numeric[i]==='chill'?2:numeric[i]==='slideCooldown'?1.45:numeric[i]==='maxHp'?BASE_HP+50:1e8))&&
+  return row(a,11)&&int(a[10],-1,a[2]?(ladders?.length??0)-1:-1)&&
+    list(a[0],numeric.length,(x,i)=>between(x,0,limits[numeric[i]]??1e8))&&
     flag(a[1])&&flag(a[2])&&flag(a[3])&&list(a[4],WEAPONS.length,stat)&&
     str(a[6])&&Array.isArray(a[7])&&a[7].length<=4&&a[7].every(str)&&str(a[8])&&str(a[9]);
 }
@@ -136,17 +138,38 @@ function validState(f,m){
     list(s.carriers,2,id=>int(id,-1,n-1))&&list(s.race,n,k=>int(k,0,Math.max(0,m.state.checkpoints.length-1)))&&
     list(s.laps,n,stat)&&between(s.temple,0,100)&&stat(s.round)&&between(s.intermission,0,3)&&validHorde(f,m);
 }
+// At 15 Hz a short vault may span only three snapshots. Use the position
+// interpolation clock for the pose too, keeping host state authoritative.
+function blendClimb(p,target,previous,completed){
+  const finish=previous&&!p.climb&&completed;
+  if(!p.hp||p.downed||p.action==='rise'){
+    p.displayClimb=false;
+    p.displayClimbProgress=0;
+  }else if(target&&(p.climb||finish)){
+    const restart=p.climb&&(!previous||p.climb.ladder!==previous.ladder||
+      completed||p.climbProgress<p.displayClimbProgress);
+    if(restart)p.displayClimbProgress=0;
+    p.displayClimb=p.climb||previous;
+    target.climbProgress=finish?1:p.climbProgress;
+  }else{
+    p.displayClimb=p.climb;
+    p.displayClimbProgress=p.climb?p.climbProgress:0;
+  }
+}
+function unpackPlayer(m,i,extra,target){
+  let [nums,crouch,climb,grounded,weaponKills,build,relic,blessings,prompt,reward,track]=extra;
+  const p=m.players[i], previous=p.climb, completed=p.climbs;
+  if(track>=0)climb={kind:'ladder',ladder:m.map.ladders[track]};
+  numeric.forEach((k,j)=>p[k]=nums[j]);
+  Object.assign(p,cleanBuild(build),{crouch,climb,grounded,weaponKills,relic,blessings,prompt,reward});
+  if(p.perk)p.passives=traits(0);
+  // A completed pull increments climbs. A drop cancels the pose immediately.
+  blendClimb(p,target,previous,p.climbs>completed);
+}
 function unpackState(f,m){
   const {points,...values}=f.state;
   for(const k of ['carriers','race','laps','temple','round','intermission'])m.state[k]=values[k];
   points.forEach(([owner,capturing,progress],i)=>Object.assign(m.state.points[i],{owner,capturing,progress}));
-  f.extra.forEach(([nums,crouch,climb,grounded,weaponKills,build,relic,blessings,prompt,reward,track],i)=>{
-    const p=m.players[i];
-    if(track>=0)climb={kind:'ladder',ladder:m.map.ladders[track]};
-    numeric.forEach((k,j)=>p[k]=nums[j]);
-    Object.assign(p,cleanBuild(build),{crouch,climb,grounded,weaponKills,relic,blessings,prompt,reward});
-    if(p.perk)p.passives=traits(0);
-  });
   if(f.zstate){
     m.zstate=f.zstate;
     for(const b of m.blocks)if(b.station!=null)b.disabled=m.zstate.open.includes(b.station);
@@ -216,9 +239,10 @@ export class Replica {
       zoneTeam: frame.zoneTeam, zoneContested: frame.zoneContested,
       zoneProgress: frame.zoneProgress.slice(), over: frame.over, winner: frame.winner,
     });
-    const spawns = new Set();
+    const spawns = new Set(), shots = new Set();
     for (const event of frame.events) {
       if (event[0] === 'spawn') spawns.add(event[1]);
+      if (event[0] === 'shot') shots.add(event[1]);
       m.events.push(unpackEvent(event));
     }
     frame.players.forEach((data, id) => {
@@ -226,8 +250,9 @@ export class Replica {
         respawn, lastHit, attacker, flags, x, y, z, yaw, pitch, speed, vx, vy, vz, kit] = data;
       const player = m.players[id];
       const target = {x:x/1000, y:y/1000, z:z/1000, yaw:yaw/1000, pitch:pitch/1000, speed:speed/1000};
-      if (snap || spawns.has(id) || (!player.hp && hp) ||
-          Math.hypot(player.x-target.x, player.z-target.z) > 3) Object.assign(player, target);
+      const snapPlayer = snap || spawns.has(id) || (!player.hp && hp) ||
+          Math.hypot(player.x-target.x, player.z-target.z) > 3;
+      if (snapPlayer) Object.assign(player, target);
       else this.targets.push({body:player, target});
       Object.assign(player, {
         name:clean(name), team, hp, kills, deaths, streak, bestStreak, weapon, attacker,
@@ -235,18 +260,27 @@ export class Replica {
         cooldown:cooldown/1000, shield:shield/1000, respawn:respawn/1000, lastHit:lastHit/1000,
         aim:!!(flags & 1), sprint:!!(flags & 2), vx:vx/1000, vy:vy/1000, vz:vz/1000,
       });
+      // A shot on landing should show the new attack on its first frame.
+      unpackPlayer(m,id,frame.extra[id],snapPlayer||shots.has(id)?null:target);
     });
     unpackState(frame,m);
     const old=new Map(m.zombies.map(z=>[z.id,z]));
     m.zombies=frame.undead.map(([id,kind,name,hp,maxHp,scale,boss,hidden,action,phase,x,y,z,yaw,speed,climb,noise,head,wind,rush,stun,actionLeft,chill])=>{
       const body=old.get(id)||{};
       const target={x:x/1000,y:y/1000,z:z/1000,yaw:yaw/1000,pitch:0,speed:speed/1000};
-      if(snap||spawns.has(id)||!body.hp||body.kind!==kind||
-        Math.hypot(body.x-target.x,body.z-target.z)>3)Object.assign(body,target);
+      const snapZombie=snap||spawns.has(id)||!body.hp||body.kind!==kind||action==='rise'||
+        Math.hypot(body.x-target.x,body.z-target.z)>3;
+      const previous=body.climb;
+      // Horde rows carry progress only. Ease out a late pull if the next
+      // sample stays level or climbs higher. Falling and attacks interrupt.
+      const finish=body.climbProgress>=.65&&target.y>=body.y&&!action;
+      if(snapZombie)Object.assign(body,target);
       else this.targets.push({body,target});
-      return Object.assign(body,{id,kind,name:clean(name),hp,maxHp,scale,boss,hidden,action,phase,
+      Object.assign(body,{id,kind,name:clean(name),hp,maxHp,scale,boss,hidden,action,phase,
         team:1,isZombie:true,weapon:2,kit:0,shield:0,climb:!!climb,climbProgress:climb/1000,noise:noise/1000,
         head:head/1000,wind:wind/1000,rush:rush/1000,stun:stun/1000,chill:chill/1000,actionUntil:m.time+actionLeft/1000});
+      blendClimb(body,snapZombie||shots.has(id)?null:target,previous,finish&&!climb);
+      return body;
     });
     const previous = new Map(m.projectiles.map(s => [s.id, s]));
     m.projectiles = frame.projectiles.map(([id, owner, weapon, x, y, z, vx, vy, vz, left]) => {
@@ -269,6 +303,13 @@ export class Replica {
       body.x += (target.x - body.x) * t;
       body.y += (target.y - body.y) * t;
       body.z += (target.z - body.z) * t;
+      if (target.climbProgress !== undefined) {
+        body.displayClimbProgress += (target.climbProgress - body.displayClimbProgress) * t;
+        if (t === 1 && !body.climb) {
+          body.displayClimb = false;
+          body.displayClimbProgress = 0;
+        }
+      }
       if (target.yaw !== undefined) {
         body.yaw += radians(target.yaw - body.yaw) * t;
         body.pitch += (target.pitch - body.pitch) * t;

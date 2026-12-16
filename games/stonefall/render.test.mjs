@@ -74,7 +74,7 @@ test('split panels keep independent first-person poses, self hiding and scissor 
   assert.ok(v.views[1].aim>0);
 });
 
-test('a solo view animates just the hands and cancels the old arc on a gear change',()=>{
+test('a solo view cancels attacks on gear changes and follows the interpolated climb',()=>{
   const p={id:0,x:0,y:0,z:0,hp:150,weapon:2,grounded:true,yaw:0};
   const m={actors:()=>[p],blocks:[],zombies:[],players:[p]};
   const v=Object.assign(Object.create(ArenaView.prototype),{
@@ -92,6 +92,21 @@ test('a solo view animates just the hands and cancels the old arc on a gear chan
   assert.equal(v.soloPose.attack,0);
   v.effect({type:'spawn',by:0});
   assert.equal(v.strikes[0],null);
+  // A quick mantle can finish before a previous attack would recover.
+  p.weapon=2;
+  v.bits=[];
+  v.effect({type:'shot',weapon:2,by:0,swing:2,swingMs:480});
+  Object.assign(p,{climb:true,climbProgress:.35,displayClimb:true,displayClimbProgress:.19});
+  v.animate(m,[p],.016);
+  assert.equal(v.soloPose.attack,0);
+  assert.equal(v.soloPose.climbProgress,.19);
+  Object.assign(p,{climb:false,climbProgress:0,displayClimbProgress:.92});
+  v.animate(m,[p],.016);
+  assert.equal(v.soloPose.climb,true);
+  assert.equal(v.soloPose.climbProgress,.92);
+  p.displayClimb=false;
+  v.animate(m,[p],.016);
+  assert.equal(v.soloPose.attack,0);
 });
 
 test('all horde kinds can animate at both detail levels and release their slots',()=>{

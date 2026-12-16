@@ -1,4 +1,4 @@
-import {eye,handReach,nearBlocks} from './movement.js';
+import {eye,climbLimit,nearBlocks} from './movement.js';
 import {SPEAR,change,weaponSlot,slotWeapon,weaponStats} from './loadouts.js';
 // Perception, decisions and navigation. Bots return the same controls as a
 // human. They never set their coordinates, health, equipment or damage.
@@ -132,6 +132,9 @@ export class Routes {
         if(height>1 && !b.stand) continue;
         const rise=b.y-a.y, top=Math.max(a.y,b.y), wall=b.wall;
         if(!room(a.blocks,top,height) || !room(b.blocks,top,height)) continue;
+        // A drop needs a clear vertical path as well. Without this check a
+        // descent can point straight through the roof the horde stands on.
+        if(profile!=='walk' && rise< -STEP-EPS && !room(b.blocks,b.y,height-rise)) continue;
         if(di && dj && (!room(this.cell(a.i+di,a.j).blocks,top,height) ||
                         !room(this.cell(a.i,a.j+dj).blocks,top,height))) continue;
         // A grid edge can span two shallow treads. Follow the stair run
@@ -142,14 +145,26 @@ export class Routes {
           if(di&&dj || !cell.blocks.some(w=>w.kind==='step' && w.h>a.y && w.h-a.y<=STEP+EPS &&
               b.y-w.h<=STEP+EPS && (wall.x-w.x)*di+(wall.z-w.z)*dj>0))continue;
         } else if(rise>STEP+EPS) {
-          if(wall?.noClimb || profile==='shamble'||profile==='crawl'||(di && dj)) continue;
+          if(di && dj) continue;
           if(!room(a.blocks,a.y,height+rise)) continue;
           const ladder=wall?.ladder, face=di===1?'west':di===-1?'east':dj===1?'north':'south';
           const rung=wall?.ladders?.find(l=>l.side===face && l.base<=a.y+STEP &&
             Math.abs(di?l.z-a.z:l.x-a.x)<.54);
           const climbable=wall?.ladders ? !!rung : ladder===true||ladder===face;
-          const limit=profile==='climb'?10:climbable?12:handReach(wall);
+          const limit=climbLimit(wall,climbable,profile!=='walk');
           if(rise>limit+EPS || a.blocks.includes(wall)) continue;
+          if(profile!=='walk'){
+            // The grid includes a small overlap at an edge, but undead pull
+            // their whole body onto the top. Reject overhangs at the grip
+            // and walls obstructing the actual landing inside that edge.
+            const u=Math.min(.25,(wall.x1-wall.x0)/2),v=Math.min(.25,(wall.z1-wall.z0)/2);
+            const x=clamp(a.x,wall.x0+u,wall.x1-u),z=clamp(a.z,wall.z0+v,wall.z1-v);
+            const gx=di>0?wall.x0-R:di<0?wall.x1+R:x;
+            const gz=dj>0?wall.z0-R:dj<0?wall.z1+R:z;
+            if(nearBlocks(this,x,z).some(w=>!w.disabled && (w.base||0)<b.y+height-EPS &&
+              (w.h>b.y+EPS && contains(w,x,z,R-EPS) ||
+               w.h>a.y+EPS && contains(w,gx,gz,R-EPS))))continue;
+          }
         }
         if(Math.abs(rise)<=STEP+EPS) floor=true;
         const gap=a.wall && b.wall && a.wall!==b.wall && Math.abs(rise)<=STEP+EPS &&
@@ -178,12 +193,15 @@ export class Routes {
     }
     const tree=set[profile]??=new Map();
     if(tree.has(start)) return tree;
-    const heap=[],run=++this.run;
+    const heap=[],run=++this.run,horde=profile!=='walk';
     const offer=(n,cost,prev,edge)=>{
       if(n.run===run && cost>=n.cost) return;
       n.run=run;n.cost=cost;n.prev=prev;n.edge=edge;
       const dx=Math.abs(goal.i-n.i), dz=Math.abs(goal.j-n.j);
-      const estimate=Math.max(dx,dz)+.414*Math.min(dx,dz)+Math.abs(goal.y-n.y);
+      // Each ascent costs a setup plus height. Prefer routes making
+      // vertical progress before the search budget fills with lower cells.
+      const vertical=Math.abs(goal.y-n.y)*(horde && goal.y>n.y ? 2 : 1);
+      const estimate=Math.max(dx,dz)+.414*Math.min(dx,dz)+vertical;
       const entry={n,score:cost+estimate*1.1};
       let k=heap.length;
       while(k) {
@@ -195,7 +213,6 @@ export class Routes {
     };
     offer(start,0,null,null);
     let best=start,closest=Infinity,stale=0;
-    const groundOnly=profile==='crawl'||profile==='shamble';
     while(heap.length) {
       const {n}=heap[0],tail=heap.pop();
       if(heap.length) {
@@ -212,9 +229,9 @@ export class Routes {
       if(n===goal || tree.has(n)){best=n;break;}
       const d=distance(n,goal);
       if(d<closest){closest=d;best=n;stale=0;}
-      // A roof that only climbers can reach should not force every horde
-      // member to flood-fill the full map before converging on its base.
-      if(groundOnly && goal.y>n.y+STEP && closest<10 && ++stale>220) break;
+      // Bound the search near sealed roofs. Share the best approach until
+      // the gate opens or the target moves to a different cell.
+      if(horde && goal.y>n.y+STEP && closest<10 && ++stale>440) break;
       for(const edge of this.links(n,profile)) {
         if(edge.to.closed!==run) offer(edge.to,n.cost+edge.cost,n,edge);
       }
@@ -230,7 +247,9 @@ export class Routes {
   }
   next(start,goal,profile) {
     if(this.doors.some((b,i)=>!!b.disabled!==this.state[i])) this.reset();
-    profile??=start.kind==='climber'?'climb':start.kind==='crawler'?'crawl':start.isZombie?'shamble':'walk';
+    // All standing undead can use the same wall routes and search cache.
+    // Crawlers can also fit under low slabs, so retain their own graph.
+    profile??=start.kind==='crawler'?'crawl':(start.isZombie||start.kind==='climber')?'climb':'walk';
     const crawl=profile==='crawl',height=crawl?.7:1.9;
     if(this.clear(start,goal,height)) return goal;
     const a=this.nearest(start,crawl),b=this.nearest(goal,crawl);
@@ -242,7 +261,7 @@ export class Routes {
       if(!link) break;
       const dest=link.to;
       if((dest.y-n.y>STEP+EPS && !link.stairs) || link.gap) {
-        if(k>0 && dist(start,n)>.56) break;
+        if(k>0 && dist(start,n)>(profile==='walk'?.56:.22)) break;
         const dx=dest.i-n.i,dz=dest.j-n.j;
         if(!link.gap && dest.wall.base && contains(dest.wall,start.x,start.z,R+.02)) {
           return {x:n.x-.25*dx,y:n.y,z:n.z-.25*dz};

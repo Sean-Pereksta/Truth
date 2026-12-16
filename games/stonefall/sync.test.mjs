@@ -91,6 +91,76 @@ test('guests see thrusts and track the host ladder with their own map geometry',
   assert.equal(q.climb,false);
 });
 
+test('guest ledge and ladder poses blend with the body through entry, hang and pull-over',()=>{
+  for(const ladder of [false,true]){
+    const {host,guest,replica,frame}=pair();
+    const p=host.players[0],q=guest.players[0];
+    p.y=0;
+    assert.ok(replica.receive(frame()));
+    const climb=ladder?{kind:'ladder',ladder:host.map.ladders[0]}:{kind:'grab'};
+    function sample(time,progress){
+      host.time=time;
+      p.climb=progress===1?null:climb;
+      p.climbProgress=progress===1?0:progress;
+      p.grounded=!p.climb;
+      p.y=progress*2;
+      if(!p.climb)p.climbs++;
+      assert.ok(replica.receive(frame()));
+      assert.equal(q.climbProgress,p.climbProgress);
+      assert.equal(!!q.climb,!!p.climb);
+    }
+    function pose(value){
+      assert.ok(Math.abs(q.displayClimbProgress-value)<1e-6);
+      assert.ok(Math.abs(q.y-value*2)<1e-6);
+      if(ladder)assert.equal(q.displayClimb.ladder,guest.map.ladders[0]);
+      else assert.equal(q.displayClimb,true);
+    }
+    sample(.066,.3);
+    pose(0);
+    replica.advance(.033);
+    pose(.15);
+    sample(.132,.6); // Early packet starts from the displayed pose.
+    pose(.15);
+    replica.advance(.033);
+    pose(.375);
+    replica.advance(.1);
+    sample(.198,.6);
+    replica.advance(1);
+    pose(.6);
+    sample(.264,1);
+    assert.equal(q.climbs,1);
+    replica.advance(.033);
+    pose(.8);
+    replica.advance(.1);
+    assert.equal(q.displayClimb,false);
+    assert.equal(q.displayClimbProgress,0);
+    assert.equal(q.y,2);
+  }
+});
+
+test('drops, same-frame attacks, respawns and long stalls clear the guest climb pose',()=>{
+  for(const action of ['drop','attack','spawn','stall']){
+    const {host,guest,replica,frame}=pair();
+    const p=host.players[0],q=guest.players[0];
+    Object.assign(p,{climb:{kind:'grab'},climbProgress:.62,grounded:false});
+    assert.ok(replica.receive(frame()));
+    assert.equal(q.displayClimbProgress,.62);
+    host.time=action==='stall'?.4:.066;
+    Object.assign(p,{climb:null,climbProgress:0,grounded:action!=='drop'});
+    if(action!=='drop')p.climbs++;
+    if(action==='attack'){
+      p.weapon=2;
+      host.fire(p,false,{right:1});
+    }
+    if(action==='spawn')host.spawn(p);
+    assert.ok(replica.receive(frame()));
+    assert.equal(q.displayClimb,false,action);
+    assert.equal(q.displayClimbProgress,0,action);
+    replica.advance(.033);
+    assert.equal(q.displayClimb,false,action);
+  }
+});
+
 test('blend movement and projectiles across frames, turning via the shortest arc', () => {
   const {host, guest, replica, frame} = pair();
   const p = host.players[1], copy = guest.players[1];
@@ -154,6 +224,7 @@ test('malformed and stale frames are ignored without mutating the match', () => 
     f => f.players[0][23] = presetCode(0),
     f => f.events[0][1] = -1, f => f.events[0][0] = 'other', f => f.events[0][2] = WEAPONS.length,
     f => f.extra[0][4].length = 6, f => f.extra[0][4].push(0), f => f.extra[0][4][10] = -1,
+    f => f.extra[0][0][2] = 1.001,
     f => f.extra[0][0][f.extra[0][0].length-1] = 2.001,
     f => f.projectiles.push([500,0,WEAPONS.length,0,0,0,0,0,0,0]),
     f => f.projectiles.push([500,0,10,0,0,0,0,0,96001,0]),

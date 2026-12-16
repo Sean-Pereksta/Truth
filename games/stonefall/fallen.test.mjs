@@ -73,3 +73,31 @@ test('the Hydra has independently animated necks at any viewing distance',()=>{
   }
   assert(!h.batches.has('hydra-far'));
 });
+
+test('wall climbs alternate arms and crawlers haul their trailing legs over the lip',()=>{
+  const h=new HordeView(new T.Group());
+  for(const kind of ['forgotten','climber','crawler']){
+    const z={id:101,kind,hp:34,x:0,y:2,z:.38,yaw:0,scale:1,speed:0,climb:true,climbProgress:.1};
+    const sample=(progress,time=1)=>{
+      z.displayClimbProgress=progress;
+      h.update([z],[{x:0,z:1}],time,14,[]);
+      const points={};
+      for(const {mesh,part,side} of h.batch(kind,false)){
+        const m=new T.Matrix4();
+        mesh.getMatrixAt(0,m);
+        assert.ok(m.elements.every(Number.isFinite));
+        const end=part==='arm'?new T.Vector3(.04*side,kind==='crawler'?-.412:-.695,-.154)
+          :part==='trail'?new T.Vector3(.007*side,-.221,.636):new T.Vector3();
+        points[part+(side??0)]=end.applyMatrix4(m);
+      }
+      return points;
+    };
+    const a=sample(.1),b=sample(kind==='crawler'?.3:.2);
+    assert(a.arm1.y>a['arm-1'].y+.15 && b.arm1.y<b['arm-1'].y-.15,kind);
+    assert(a.arm1.distanceTo(sample(.1,4).arm1)<1e-6,'climb follows progress, not wall time');
+    if(kind==='crawler'){
+      assert(a.trail1.y<z.y-.45);
+      assert(sample(.99).trail1.y>z.y,'feet clear the lip');
+    }
+  }
+});

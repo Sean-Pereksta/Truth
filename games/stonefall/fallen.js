@@ -3,6 +3,7 @@
 import * as T from './three.module.js';
 import {shade} from './figures.js';
 import {Remains,fallenMaterial,FLESH,METAL,BONE,SCALE,CLOTH,WRAP,HIDE,LIGHT} from './fallen-material.js';
+import {ZOMBIE_GRIP,ZOMBIE_LIP,zombieClimbPhase} from './movement.js';
 
 const {sin,cos,PI,abs}=Math, TAU=2*PI;
 const colors={
@@ -465,8 +466,12 @@ function model(kind,far){
     else skull(body,style,crawl?.494:1.565,crawl?-.347:-.119);
     for(const d of [-1,1]){
       if(crawl){
-        body.tube(skin,[[d*.094,.28,.2],[d*.15,.135,.46],[d*.101,.071,.82]],[.104,.073,.039],far?5:8);
-        if(!far)body.oval(dark,[d*.101,.059,.836],[.053,.047,.116]);
+        // Hinge each trailing leg at the hip. Far silhouettes bake these
+        // vertices back into the body in the original crawling position.
+        const trail=new Remains();
+        trail.tube(skin,[[0,0,0],[d*.056,-.145,.26],[d*.007,-.209,.62]],[.104,.073,.039],far?5:8);
+        if(!far)trail.oval(dark,[d*.007,-.221,.636],[.053,.047,.116]);
+        bind(trail,d*.094,.28,.2,'trail',d);
       }else if(!royal)bind(leg(style,d),d*.11,.83,0,'leg',d);
       bind(arm(style,d),d*width,crawl?.362:1.297,crawl?-.193:-.069,'arm',d);
     }
@@ -474,6 +479,8 @@ function model(kind,far){
   limbs.unshift({geo:body.geometry(),part:'body'});
   return limbs;
 }
+
+const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
 
 export class HordeView {
   constructor(parent){this.parent=parent;this.batches=new Map();}
@@ -506,8 +513,22 @@ export class HordeView {
       const swing=sin(PI*(attacks[z.id]||0)),chant=['howl','summon','flood','venom','fire'].includes(action);
       const lift=fly?.25+.093*sin(time*3):.026*Math.abs(stride);
       const emerge=action==='rise'?Math.min(1,Math.max(.1,1-(z.actionUntil-time||.18)/.78)):1;
-      pt.position.set(z.x,z.y+lift+.21*fall,z.z);
-      pt.rotation.set(-aim-.06*swing+1.45*fall,z.yaw+.087*stride,.039*sin(phase),'YXZ');
+      // Use the simulation's pull cycle, including on interpolated guests.
+      // On alternate pulls the other hand reaches while the planted arm
+      // hauls the body up. The last pull drops the chest over the edge.
+      const climbing=(z.displayClimb??z.climb)&&!fall;
+      const progress=climbing?(z.displayClimbProgress??z.climbProgress??0):0;
+      const over=smooth((progress-ZOMBIE_LIP)/(1-ZOMBIE_LIP));
+      const grip=smooth(progress/ZOMBIE_GRIP)*(1-over);
+      const cycle=grip?zombieClimbPhase(progress):0;
+      const reach=crawl?cos(.5*cycle):cos(cycle);
+      const pull=.5-.5*cos(cycle);
+      const tilt=crawl ? grip*(.97+.096*pull)*Math.min(1,.32+z.y) : .055*grip;
+      const forward=crawl ? .197*tilt-.065*grip*(1-tilt) : -.19*grip*(scale-1);
+      const heave=crawl?.066*grip*pull:.021*grip*reach*reach;
+      pt.position.set(z.x-forward*sin(z.yaw),z.y+lift+.21*fall+heave,z.z-forward*cos(z.yaw));
+      pt.rotation.set(-aim-.06*swing+1.45*fall+tilt,z.yaw+.087*stride,
+        .039*sin(phase)*(1-grip)+grip*reach*(crawl?.13:.07),'YXZ');
       pt.scale.setScalar(scale*(1-Math.pow(fall,5)));
       pt.scale.y*=emerge;
       pt.updateMatrix();
@@ -518,10 +539,20 @@ export class HordeView {
         if(part.part==='body')mat.copy(pt.matrix);
         else{
           joint.position.set(part.x,part.y,part.z);
-          if(part.part==='leg')joint.rotation.set(.49*stride*side,0,side*.022);
-          if(part.part==='arm')joint.rotation.set(crawl?.76+side*.45*stride:
-            chant?2.66:action==='smash'?2.98-swing*1.55:kind==='ravenous'?.46-side*.77*stride:
-            1.09-.29*stride*side+.57*swing+.17*cos(phase*.66+side),0,side*(chant?.79:.153));
+          if(part.part==='leg')joint.rotation.set(.49*stride*side+grip*(.18-.23*side*reach),0,side*(.022+.09*grip));
+          if(part.part==='trail'){
+            // The legs trail passively until the last hip clears the lip.
+            const drag=.12*side*sin(.5*cycle)-.23*pull;
+            joint.rotation.set(grip*drag-Math.max(0,tilt-z.y),0,.06*grip*side);
+          }
+          if(part.part==='arm'){
+            const idle=crawl?.76+side*.45*stride:
+              chant?2.66:action==='smash'?2.98-swing*1.55:kind==='ravenous'?.46-side*.77*stride:
+              1.09-.29*stride*side+.57*swing+.17*cos(phase*.66+side);
+            const plant=crawl ? 1.26+.59*side*reach-tilt-.37*over
+              : (kind==='climber'?2.50:2.32)+.29*side*reach-.85*over;
+            joint.rotation.set(idle+(plant-idle)*grip,0,side*((chant?.79:.153)+.16*grip));
+          }
           if(part.part==='neck')joint.rotation.set(-.16*sin(phase+side)-swing*.47,
             .18*cos(time*2.3+side*2),.124*sin(time*1.67+side*3));
           joint.updateMatrix();

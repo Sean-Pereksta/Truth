@@ -14,7 +14,7 @@ import {getMap,RUNG_SPACING,FIRST_RUNG} from './maps.js';
 // exact heights. Store the two low-pass stages per fighter, never per camera.
 export function smoothSteps(v,p,dt) {
   const dy=p.y-v.lastY;
-  if(!p.hp || p.climb || !Number.isFinite(dy) || Math.abs(dy)>.7) {
+  if(!p.hp || (p.displayClimb??p.climb) || !Number.isFinite(dy) || Math.abs(dy)>.7) {
     v.stepY=v.floorY=p.y;
   } else {
     // Carry any remaining visual offset into a jump without delaying takeoff.
@@ -361,14 +361,15 @@ export class ArenaView {
     const state={
       time:t,speed:clip((p.speed||0)/7),kit:p.kit,weapon:p.weapon,
       attack:this.attacks[p.id],swing:this.strikes[p.id]?.swing,dead:this.falls[p.id],aim:+!!p.aim,pitch:p.pitch,
-      crouch:p.crouch,slide:p.slide,climb:p.climb,climbProgress:p.climbProgress,
+      crouch:p.crouch,slide:p.slide,climb:p.displayClimb??p.climb,
+      climbProgress:p.displayClimbProgress??p.climbProgress??0,
       air:p.grounded===false,landing:p.landing,guard:p.guard,downed:p.downed,
       reviving:p.reviveProgress>0,mastery:p.mastery,relic:relics.indexOf(p.relic),
       win:match.over&&match.winner===(match.teamMode?p.team:p.id)
     };
-    const ladder=p.climb?.ladder;
+    const ladder=state.climb?.ladder;
     if(ladder)state.ladderPhase=(p.y-ladder.base-FIRST_RUNG)*Math.PI/RUNG_SPACING;
-    if(!handsOnly&&!state.air&&!p.climb&&p.hp) {
+    if(!handsOnly&&!state.air&&!state.climb&&p.hp) {
       const dx=.165*Math.cos(p.yaw),dz=-.165*Math.sin(p.yaw);
       state.feet=[-1,1].map(s=>clip(floorAt(match,p.x+dx*s,p.z+dz*s,p.y+.35)-p.y)*1.68);
     }
@@ -383,7 +384,8 @@ export class ArenaView {
     for(const p of match.actors()) {
       const id=p.id;
       const shot=this.strikes[id];
-      this.attacks[id]=shot&&p.weapon!==shot.weapon?0:
+      // Never replay an interrupted attack when a quick vault finishes.
+      this.attacks[id]=p.climb||(shot&&p.weapon!==shot.weapon)?0:
         Math.max(0,this.attacks[id]-dt*1000/(shot?.swingMs||450));
       this.falls[id]=p.hp||p.downed?0:clip(this.falls[id]+dt/(p.isZombie?.81:.45));
       if(!p.isZombie){
@@ -401,15 +403,15 @@ export class ArenaView {
           pose.far=players.every(q=>(p.x-q.x)**2+(p.z-q.z)**2>range*range);
           u.show=!!(p.hp||p.downed||this.falls[id]<1||p.respawn>1.15);
           u.root.position.set(p.x,p.y+Math.max(-.16,Math.min(.16,floor-p.y)),p.z);
-          const ladder=p.climb?.ladder;
+          const ladder=pose.climb?.ladder;
           const facing=ladder?Math.atan2(ladder.nx,ladder.nz):p.yaw;
           const turn=facing-u.root.rotation.y;
           u.root.rotation.y=u.shown&&dt?u.root.rotation.y+Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-23*dt)):facing;
           u.shown=u.show;
           if(u.show)u.update(pose,dt);
         }
-        if(p.climb&&!state.climbing)this.effect({type:'climb',x:p.x,y:p.y+.99,z:p.z});
-        state.climbing=!!p.climb;
+        if(pose.climb&&!state.climbing)this.effect({type:'climb',x:p.x,y:p.y+.99,z:p.z});
+        state.climbing=!!pose.climb;
       }
       if((!p.hp&&!p.downed)||p.hidden||n>=56)continue;
       const y=floorAt(match,p.x,p.z,p.y);
@@ -438,15 +440,19 @@ export class ArenaView {
     v.aim+=(Number(!!look.aim)-v.aim)*(1-Math.exp(-15*dt));
     const bump=this.bumps[me.id],kick=this.attacks[me.id],dead=this.falls[me.id];
     const bob=me.grounded&&!me.slide?.023*Math.sin(v.jog)*me.speed/7:0;
-    const climb=me.climb?Math.sin((me.climbProgress||0)*Math.PI):0;
+    const pose=this.soloPose||this.units[me.id].pose;
+    const progress=pose.climb?pose.climbProgress:0;
+    const climb=Math.sin(progress*Math.PI)**2;
     const height=eye(me);
     v.height=Math.min(height+.09,v.height+(height-v.height)*(1-Math.exp(-18*dt)));
-    const sink=me.landing?Math.min(1,me.landing*5)*.091:0;
-    const ladder=me.climb?.ladder;
-    const phase=ladder?(me.y-ladder.base-FIRST_RUNG)*Math.PI/RUNG_SPACING:0;
-    const roll=ladder ? .009*Math.sin(phase) : .036;
+    // Ease into the same 0.1 s landing dip used on the first grounded tick.
+    // The camera and both arms consume the same interpolated pose online.
+    const ladder=pose.climb?.ladder;
+    const sink=pose.climb ? (ladder?.035:.098)*climb+.0455*progress**3
+      : me.landing?Math.min(1,me.landing*5)*.091:0;
+    const roll=ladder ? .006*Math.sin(pose.ladderPhase) : .012;
     cam.position.set(me.x,(v.floorY??me.y)+Math.max(.29,v.height+bob-sink-1.04*dead),me.z);
-    cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009+(ladder ? .12 : -.066)*climb,
+    cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009+(ladder ? .076 : -.029)*climb,
       look.yaw??me.yaw,.05*bump+.16*dead+.052*v.glide+roll*climb,'YXZ');
     const aspect=w/h;
     const fov=65-15*v.aim+Math.max(me.sprint?4:0,6*v.glide)*(1-v.aim)+Math.min(14,Math.max(0,(1.13-aspect)*24));
@@ -493,7 +499,6 @@ export class ArenaView {
       for(const h of this.local)if(h)h.root.visible=false;
       const h=this.model(this.local,index,me,match.teamMode?me.team:0,this.foreground,false,true);
       const mastery=this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
-      const pose=this.soloPose||this.units[me.id].pose;
       h.update({...pose,aim:v.aim,aspect,mastery},dt);
       if(this.handLight)lightHands(this.handLight,this.handSky,this.world,cam,v,dt,match.blocks);
       renderer.clearDepth();

@@ -589,7 +589,7 @@ function think(m,z) {
   if (m.zstate.variant==='siege' && (z.id%3!==0 && best>3 || !target)) target=m.map.zone;
   z.target=target;
   if (!target) { z.way=null;return; }
-  z.way=m.routes.next(z,target,z.boss?'walk':undefined);
+  z.way=m.routes.next(z,target);
   if (m.time<z.check) return;
   z.check=m.time+2;
   const stuck=dist(z,z.anchor)<.49 && dist(z,target)>2.2 && !z.climb && !z.stun;
@@ -634,10 +634,17 @@ function tickMonster(m,z,dt) {
   }
   if (z.kind==='shadow') z.hidden=(m.time+z.id*.37)%4.5<1.25;
   z.think-=dt;
-  if (z.think<=0 && !z.climb) think(m,z);
+  if (z.climb) {
+    // Finish a committed pull even if the old target fell. Replan on top.
+    m.walk(z,{forward:1},dt);
+    if (!z.climb) z.think=0;
+    return;
+  }
+  // While dropping off a roof the nearest route node can still be above
+  // us. Keep steering toward the landing until the feet touch down.
+  if (z.think<=0 && z.grounded) think(m,z);
   const q=z.target;
   if (!q || (q!==m.map.zone && !q.hp)) {z.think=0;m.walk(z,{},dt);return;}
-  if (z.climb) { m.walk(z,{forward:1},dt);return; }
   if (z.special<=m.time) special(m,z,q);
   if (z.rush>0) return;
   const reach=z.reach=z.boss?2.35:z.kind==='crawler'?1.18:z.scale>1.2?1.97:1.56;
@@ -656,11 +663,17 @@ function tickMonster(m,z,dt) {
   }
   const step=z.way||q;
   const d=gap(z,step);
-  if (d<.45) z.think=0;
+  if (d<.45 && step.y>=z.y-.35) z.think=0;
   z.yaw=Math.atan2(z.x-step.x,z.z-step.z);
   z.moveScale=(z.chill?.44:1)*(z.phase===2?1.22:1);
-  m.walk(z,{forward:1,jump:!!step.jump && !z.heldJump && z.grounded,crouch:z.kind==='crawler'},dt);
-  if (z.kind==='brute' && z.speed<.16) demolish(m,z,1.3);
+  // Only reach up when the route calls for it. A crawler chasing someone
+  // below a balcony must keep going under it instead of scaling its edge.
+  const climb=!!step.jump || step.y>z.y+.35;
+  m.walk(z,{forward:1,climb,crouch:z.kind==='crawler'},dt);
+  if (z.climb) {
+    const {gripX,gripZ,x,z:landingZ}=z.climb;
+    z.yaw=Math.atan2(gripX-x,gripZ-landingZ);
+  } else if (z.kind==='brute' && z.speed<.16) demolish(m,z,1.3);
 }
 
 // Avoid all-pairs distance tests on large waves. Only neighbors in cells
@@ -771,8 +784,8 @@ export function stepZombies(m,dt) {
   }
   h.roost=m.players.some(p=>p.hp && p.y>1.9)?h.roost+dt:0;
   if (s.wave>=7 && h.roost>9 && !m.zombies.some(z=>z.hp && z.kind==='climber')) {
-    // Once the queue empties, a roof is still unsafe. Replenish a single
-    // climber only while there are other enemies left in the encounter.
+    // Reinforce sustained rooftop pressure with one faster specialist
+    // while the original wave is still alive.
     if (!h.reinforce && m.zombies.some(z=>z.hp)) {h.queue++;h.next=0;h.reinforce=true;}
     h.roost=0;
   }
