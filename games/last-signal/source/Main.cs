@@ -58,7 +58,11 @@ namespace LastSignal {
                 if(ui.Key(game,k)){if(game.SplitScreen&&game.Panel=="pause")game.PauseLocal("");game.Unfocus();game.Held.Add(k);return;}
             }
             game.Held.Add(k);
-            foreach(var pair in game.Settings.KeysMap)if(pair.Value==k){game.InputPress(pair.Key);break;}
+            foreach(var pair in game.Settings.KeysMap)if(pair.Value==k){game.InputPress(pair.Key);return;}
+            if(k>=Keys.D1&&k<=Keys.D8&&game.Mode=="match"&&game.Panel==""&&game.CanAct&&game.BuildId==""){
+                string id=Game.QuickItem(game.Player,(int)k-(int)Keys.D1);
+                if(id!=""&&game.Player.Count(id)>0)game.InputUseItem(id);
+            }
         }
         void HandleUp(Keys k){if(!game.Held.Remove(k))return;foreach(var pair in game.Settings.KeysMap)if(pair.Value==k){game.InputRelease(pair.Key);break;}}
         void Unlock(){if(locked){locked=false;Cursor.Clip=Rectangle.Empty;Cursor.Show();lastPointer=Cursor.Position;pointerSeen=true;}}

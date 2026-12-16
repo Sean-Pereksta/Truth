@@ -168,6 +168,14 @@ const marks = {
   barricade: "M3 8h18v4H3ZM5 5l3 14m11-14-3 14M6 16h12",
   roof: "M2 13 12 4l10 9M3 18l9-8 9 8",
   ladder: "M6 2v20M18 2v20M6 5h12M6 12h12M6 19h12",
+  hatchet:"M4 21 16 3l2 1L6 22ZM11 6c-3 1-5 0-6-1L2 11q5 3 9 0M16 8l4 2 2-4-4-2",
+  spear:"M3 21 16 8m0 0 1-4 5-2-2 5-4 1ZM4 17l3 3",
+  bow:"M4 3q20 0 17 17L4 3Zm-1 18L21 3m-6 0h6v6",
+  crossbow:"M3 6q13-3 15 15M5 7l12 12M3 21 21 3m-6 0h6v6M7 12l5 5",
+  bandage:"M3 8 8 3q2-2 4 0l9 9q2 2 0 4l-5 5q-2 2-4 0l-9-9q-2-2 0-4ZM10 12h4m-2-2v4M5 11l6-6M13 19l6-6",
+  sling:"M4 3q8 21 16 0M8 11l3 10M16 11l-3 10M9 9h6v4H9Z",
+  fire:"M12 2q2 6-4 10L6 8q-9 15 6 14 13-1 6-15l-1 5Z",
+  armor:"m8 3-6 3 3 5 2-1-1 11h12l-1-11 2 1 3-5-6-3q-4 7-8 0ZM9 14h6m-6 3h6",
   more: "M5 5h5v5H5ZM14 5h5v5h-5ZM5 14h5v5H5ZM14 14h5v5h-5Z"
 };
 
@@ -376,7 +384,8 @@ async function startSolo() {
     setMode("playing");
     handleFrame(solo.world);
     if (devices.length === 2 || devices[0] !== "keys") {
-      localRound = localControls.start({ solo, renderer, devices, leave, replay: startSolo, playWorkSound });
+      soundSequence=0;
+      localRound = localControls.start({ solo, renderer, devices, leave, replay: startSolo, playWorkSound, soundContacts });
       arena.hidden = false;
       room.hidden = true;
     } else handleFrame(solo.frame());
@@ -528,6 +537,7 @@ function playWorkSound(cue) {
 }
 
 function resetRound() {
+  for (const id of ["belt","tracked","manage"]) $(id).hidden=true;
   onlinePad?.reset();
   neutralize(false);
   lastWorkSoundAt = -Infinity;
@@ -551,6 +561,8 @@ function handleFrame(packet) {
   const first = frame === null;
   const wasAlive = frame?.player.alive && !frame.winner;
   frame = packet;
+  if(first){ soundSequence=0;currentWeapon=previousWeapon=beltKey=""; }
+  soundContacts(frame);
   playWorkSound(frame.workSound);
   renderedFrameAt = frameAt = performance.now();
   if (first) {
@@ -616,6 +628,143 @@ function closeEquipment() {
   equipment.hidden = true;
   weaponButton.setAttribute("aria-expanded", "false");
 }
+// Only item IDs are persisted. Counts, eligibility and costs always come from the current seat.
+const quickIds = new Set([...Object.keys(weaponNames),"bandage","berries","meal","waterskin","firekit","woven_vest","scrap_cuirass","shield","tower_shield","buckler"]);
+function readList(key) {
+  try { const ids=JSON.parse(localStorage.getItem("ls-kit-"+key)); if (Array.isArray(ids)) return ids.filter(id=>typeof id==="string"); } catch {}
+  return [];
+}
+function saveList(key,ids) {
+  try { localStorage.setItem("ls-kit-"+key,JSON.stringify(ids)); } catch {}
+}
+const assigned=readList("slots").slice(0,8), favorites=new Set(readList("stars")), pinned=readList("pins").slice(0,3);
+let slots=[], beltKey="", previousWeapon="", currentWeapon="", query="", filter="all";
+function itemGroup(id) {
+  if (id==="hatchet" || id==="firekit") return "Tools";
+  if (weaponNames[id]) return "Weapons";
+  if (["arrows","bolts"].includes(id)) return "Ammo";
+  if (["berries","meat","meal","waterskin"].includes(id)) return "Food & water";
+  if (id==="bandage") return "Medical";
+  return materialInfo[id] ? "Materials" : "Armor";
+}
+function matchItem(id,name,group) {
+  return (filter==="all" || filter===group || filter==="star" && favorites.has(id)) &&
+    (name+" "+id+" "+group).toLowerCase().includes(query);
+}
+function chooseQuick(id) {
+  if (!canPlay() || !id || !quickIds.has(id)) return;
+  if (frame.hud.buildId) queue("cancel");
+  queue(id==="fists"?"equip:fists":"pack:"+id);
+}
+function kitButton(name,key,run) {
+  const b=document.createElement("button");
+  b.type="button"; b.textContent=name; b.dataset.gearKey=key;
+  b.addEventListener("click",run);
+  return b;
+}
+function favoriteButton(id) {
+  const b=kitButton(favorites.has(id)?"★":"☆","star:"+id,()=>{
+    if (favorites.has(id)) favorites.delete(id); else favorites.add(id);
+    saveList("stars",[...favorites]); drawerKey=""; renderDrawer();
+  });
+  b.setAttribute("aria-label","Favorite "+id); b.className="kit-star";
+  b.setAttribute("aria-pressed",String(favorites.has(id)));return b;
+}
+function setupFilters() {
+  const groups=tab==="pack"?["Weapons","Tools","Armor","Medical","Food & water","Ammo","Materials"]:Object.values(recipeGroups[tab]).map(g=>g[0]);
+  $("kit-filter").replaceChildren(new Option("All categories","all"),new Option("★ Favorites","star"),...groups.map(g=>new Option(g,g)));
+  $("kit-search").value=query="";filter="all";
+}
+function refreshFilters(){
+  query=$("kit-search").value.trim().toLowerCase();
+  filter=$("kit-filter").value;materialFilter=""; $("gear-list").scrollTop=0;renderDrawer();
+}
+$("kit-search").oninput=refreshFilters;
+$("kit-filter").onchange=refreshFilters;
+function renderKit(){
+  const {player:p,hud,pack}=frame, belt=$("belt");
+  if(currentWeapon!==p.weapon){previousWeapon=currentWeapon;currentWeapon=p.weapon;}
+  belt.hidden=!!(drawer || !p.alive || frame.winner || frame.countdown>0 || hud.buildId || onlinePad?.active);
+  $("tracked").hidden=belt.hidden;
+  const repair=hud.repair;
+  $("manage").hidden=belt.hidden || !repair?.owned;
+  if(repair?.owned) setText($("manage"),repair.target+" "+repair.hp+"/"+repair.maxHealth+" · Manage [G]");
+  const key=JSON.stringify([assigned,p.weapon,pack,pinned,Math.ceil(p.water||0),p.crossbowLoaded]);
+  if(key===beltKey)return;
+  beltKey=key;
+  const stock=new Map(pack.map(r=>[r[0],r[2]]));stock.set("fists",1);
+  const owned=pack.map(r=>r[0]).filter(id=>quickIds.has(id));
+  const free=owned.filter(id=>!assigned.includes(id));
+  const rest=[...free.filter(id=>weaponNames[id]),...free.filter(id=>!weaponNames[id])];
+  slots=Array.from({length:8},(_,i)=>assigned[i]||rest.shift()||"");
+  belt.replaceChildren(...slots.map((id,i)=>{
+    const b=kitButton("","belt:"+i,()=>chooseQuick(id));
+    const label=weaponNames[id] || pack.find(r=>r[0]===id)?.[1] || id;
+    b.title=label||"Assign in Pack";b.disabled=!stock.has(id);
+    b.setAttribute("aria-label",(i+1)+" "+b.title);
+    b.setAttribute("aria-pressed",String(id===p.weapon));
+    const k=document.createElement("small"); k.textContent=i+1;
+    const count=document.createElement("b");
+    const ammo=({bow:"arrows",whisperstring:"arrows",crossbow:"bolts",sling:"stone",stormcaller:"stone"})[id];
+    count.textContent=ammo?(stock.get(ammo)||0):id==="waterskin"?Math.ceil(p.water||0):stock.get(id)>1?stock.get(id):"";
+    const name=document.createElement("span");name.textContent=label;
+    b.append(k,gearIcon(id),name,count);return b;
+  }));
+  $("tracked").replaceChildren(...pinned.flatMap(key=>{
+    const [section,id]=key.split(":");
+    const r=frame[section]?.find?.(row=>row[0]===id);
+    if(!r)return [];
+    const line=document.createElement("div");
+    line.textContent=r[1]+"  ·  "+(r[3]?"Ready":(r[4]?.needs||[]).filter(n=>n.held<n.required).map(n=>n.name+" "+n.held+"/"+n.required).join("  "));
+    return [line];
+  }));
+}
+function manage(){
+  if(!canPlay() || !frame.hud.repair?.owned)return;
+  openDrawer("gear",$("manage"),"build");
+}
+$("manage").onclick=manage;
+function structureCard(status){
+  const {row,actions}=gearRow("wall",status.target+" · "+status.hp+" / "+status.maxHealth,
+    (status.reinforced?"Reinforced":"Your structure")+" · "+(status.reason || "Repair for 1 wood"));
+  if(status.enabled)actions.append(gearAction("Repair","repair"));
+  if(!status.reinforced)actions.append(gearAction("Reinforce · 2 wood","reinforce:"+status.pieceId,frame.pack.some(([id,,n])=>id==="branch"&&n>=2)));
+  const drop=kitButton("Dismantle","salvage:"+status.pieceId,()=>{
+    if(drop.dataset.confirm){queue("salvage:"+status.pieceId);closeDrawer();return;}
+    drop.dataset.confirm="yes";drop.textContent="Confirm · supports may fall";
+    setTimeout(()=>{delete drop.dataset.confirm;drop.textContent="Dismantle";},3200);
+  });
+  drop.className="drop";actions.append(drop);return row;
+}
+let soundSequence=0, lastBeat=0;
+function soundContacts(f){
+  const ac=workAudio;
+  if(!ac || ac.state!=="running" || document.hidden)return;
+  function tone(freq,end,volume,duration,pan=0){
+    const wave=ac.createOscillator(), gain=ac.createGain(), now=ac.currentTime;
+    wave.type="triangle";wave.frequency.setValueAtTime(freq,now);wave.frequency.exponentialRampToValueAtTime(end,now+duration);
+    gain.gain.setValueAtTime(volume,now);gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
+    wave.connect(gain);
+    if(ac.createStereoPanner){const pos=ac.createStereoPanner();pos.pan.value=pan;gain.connect(pos).connect(ac.destination);}
+    else gain.connect(ac.destination);
+    wave.start();wave.stop(now+duration);
+  }
+  if(f.player.alive && f.player.health<31 && ac.currentTime>lastBeat){
+    tone(98,38,.16,.23);lastBeat=ac.currentTime+.52+f.player.health*.014;
+  }
+  for(const c of f.contacts||[]){
+    if(c.id<=soundSequence)continue;
+    soundSequence=c.id;
+    const dx=c.x-f.camera.x,dz=c.z-f.camera.z,d=Math.hypot(dx,dz);
+    if(d>23 || f.simTime-c.born>.22)continue;
+    const volume=.26/(1+d*.24),pan=Math.sin(Math.atan2(dx,dz)-f.camera.yaw);
+    const hard=["guard","armor","stone"].includes(c.kind);
+    const freq=({wood:245,build:160,stone:920,guard:1430,armor:1210,leaf:460,water:610})[c.kind]||124;
+    tone(freq*(.94+Math.random()*.12),hard?freq*.68:42,volume,hard?.26:.17,pan);
+    tone(hard?2200:85,39,volume*.7,.13,pan);
+  }
+}
+
 function showEquipment() {
   if (!canPlay() || frame.hud.buildId) return;
   const available = ["fists", ...frame.pack.filter(([id]) => id !== "fists" && Object.hasOwn(weaponNames, id)).map(row => row[0])];
@@ -736,6 +885,11 @@ function renderHud() {
   setText($("zone"), hud.zone);
   setText($("alive"), frame.alive + " alive");
   arena.dataset.hurt = String(player.hurt > 0.12);
+  arena.style.setProperty("--danger",String(Math.max(0,.76-player.health/100)));
+  arena.style.setProperty("--injury",String(Math.min(1,(player.hurt||0)*2.5)*(.5+(hud.impactStrength||.5)*.5)));
+  arena.classList.toggle("critical", player.health<31);
+  if(reticle)reticle.dataset.kind=hud.confirmKind || "hit";
+  renderKit();
   const outside = storm.active && Math.hypot(frame.camera.x - storm.x, frame.camera.z - storm.z) > storm.radius;
   const stormText = outside ? "Outside the safe zone" : storm.moving ? "Storm moving" :
     storm.warning ? "Storm moves in " + Math.max(0, Math.ceil(storm.seconds)) + "s" : "";
@@ -1103,12 +1257,15 @@ function openDrawer(section, trigger, gearTab = "pack") {
   drawer = section;
   if (section === "gear") {
     tab = gearTab;
+    setupFilters();
     materialFilter = "";
     $("gear-list").scrollTop = 0;
   }
   closeFocus = trigger;
   backdrop.hidden = false;
-  setText($("drawer-title"), section === "menu" ? "Menu" : "Gear");
+  setText($("drawer-title"), section === "menu" ? "Menu" : "Field kit");
+  $("kit-filterbar").hidden = section === "menu";
+  $("drawer").classList.toggle("field-kit",section==="gear");
   $("gear-tabs").hidden = section === "menu";
   $("gear-options").hidden = true;
   $("gear-list").hidden = section === "menu";
@@ -1146,7 +1303,16 @@ function gearIcon(id) {
   const icon = document.createElement("span");
   icon.className = "gear-icon";
   icon.setAttribute("aria-hidden", "true");
-  if (materialInfo[id]) icon.dataset.material = id;
+  const glyph=({sword:"attack",knife:"attack",warden:"attack",stonebreaker:"hatchet",maul:"hatchet",staff:"spear",
+    shield:"guard",buckler:"guard",tower_shield:"guard",meal:"food",waterskin:"water",scrap_cuirass:"armor",woven_vest:"armor",
+    firekit:"fire",reinforced_gate:"gate",reinforced_wall:"wall",whisperstring:"bow",stormcaller:"bow"})[id] || id;
+  if (marks[glyph]) {
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    const path=document.createElementNS(svg.namespaceURI,"path");
+    svg.setAttribute("viewBox","0 0 24 24");path.setAttribute("d",marks[glyph]);
+    svg.append(path);icon.append(svg);
+  }
+  else if (materialInfo[id]) icon.dataset.material = id;
   else icon.dataset.symbol = gearSymbols[id] || (id.startsWith("blueprint_") ? gearSymbols.blueprint : "·");
   return icon;
 }
@@ -1201,8 +1367,31 @@ function packRow([id, name, count, rarity, trait], player, usable) {
   if (id === "firekit") action = "Place";
   if (id === "waterskin" && player.water > 0.5) action = "Drink";
   if (id === "woven_vest" || id === "scrap_cuirass") action = id === player.armor ? "Remove" : "Wear";
-  if (action) actions.append(gearAction(action, "pack:" + id, usable));
-  const drop = gearAction("Drop", "drop:" + id, usable, true);
+  if (action) actions.append(gearAction(action, "pack:" + id, usable)); 
+  row.dataset.held=String(selected || activeShield || player.armor===id);
+  const info=frame.stats?.[id], equipped=frame.stats?.[player.weapon];
+  if(info){
+    const compare=key=>!selected && equipped?.[key]!=null && equipped[key]!==info[key] ? (info[key]>equipped[key]?" ↑":" ↓") : "";
+    addRecipeNote(copy,"Damage "+info.damage+compare("damage")+" · Reach "+(info.range||info.reach)+" m · "+info.delay+"s recovery");
+  }
+  actions.append(favoriteButton(id));
+  if(quickIds.has(id)){
+    const select=document.createElement("select");
+    select.setAttribute("aria-label","Quick slot for "+name);
+    select.dataset.gearKey="bind:"+id;
+    select.append(new Option("Auto",""));
+    for(let i=0;i<8;i++)select.append(new Option("Slot "+(i+1)+(assigned[i] && assigned[i]!==id?" · "+assigned[i]:""),String(i)));
+    select.value=assigned.includes(id)?String(assigned.indexOf(id)):"";
+    select.onchange=()=>{
+      const old=assigned.indexOf(id);
+      if(old>=0)assigned[old]="";
+      while(assigned.length<8)assigned.push("");
+      if(select.value!=="")assigned[Number(select.value)]=id;
+      saveList("slots",assigned);drawerKey="";renderKit();renderDrawer();
+    };
+    actions.append(select);
+  }
+  const drop = gearAction("Drop", "drop:" + id, usable && !selected, true);
   drop.classList.add("drop");
   drop.setAttribute("aria-label", "Drop one " + name);
   actions.append(drop);
@@ -1234,6 +1423,7 @@ function materialName(id) {
 
 function selectGearTab(section, keepMaterial = false) {
   tab = section;
+  setupFilters();
   if (!keepMaterial) materialFilter = "";
   $("gear-list").scrollTop = 0;
   renderDrawer();
@@ -1296,6 +1486,18 @@ function recipeRow(recipe, section, usable) {
   if (recipe.kit) addRecipeNote(copy, "Uses a Campfire Kit from your pack.");
   const action = building ? recipe.saved ? "Resume" : recipe.blueprint ? "Preview" : "Select" : batch ? "Make " + recipe.yield : "Make";
   actions.append(gearAction(action, section + ":" + id, usable && (recipe.affordable || Boolean(recipe.blueprint)), !building));
+  actions.append(favoriteButton(id));
+  const pinKey=section+":"+id;
+  const pin=kitButton(pinned.includes(pinKey)?"Unpin":"Pin","pin:"+pinKey,()=>{
+    if(pinned.includes(pinKey))pinned.splice(pinned.indexOf(pinKey),1);
+    else if(pinned.length<3)pinned.push(pinKey);
+    saveList("pins",pinned);drawerKey="";renderKit();renderDrawer();
+  });
+  pin.disabled=pinned.length>=3&&!pinned.includes(pinKey);
+  if(pin.disabled)pin.title="Unpin one of three tracked recipes";
+  actions.append(pin);
+  if(!building && solo && recipe.copies>1) actions.append(gearAction("Max ×"+Math.min(99,recipe.copies)*recipe.yield,"craft:"+id+":max",usable,true));
+  if(!building && solo && weaponNames[id]) actions.append(gearAction("Make & equip","makeEquip:"+id,usable&&recipe.affordable));
   if (recipe.saved && recipe.blueprint) {
     const reset = gearAction("Start over", "abandon-blueprint:" + id, usable, true);
     reset.title = "Forget this plan and leave the pieces already built.";
@@ -1343,6 +1545,7 @@ function packContents(usable) {
   const strip = document.createElement("div");
   strip.className = "gear-materials";
   for (const [id, [name, source]] of Object.entries(materialInfo)) {
+    if (!matchItem(id,name,"Materials")) continue;
     const held = frame.pack.find(([item]) => item === id)?.[2] || 0;
     const material = document.createElement("button");
     material.type = "button";
@@ -1352,19 +1555,19 @@ function packContents(usable) {
     material.addEventListener("click", () => showMaterial(id));
     strip.append(material);
   }
-  const rows = frame.pack.filter(([id]) => !materialInfo[id]).map(entry => packRow(entry, frame.player, usable));
-  if (frame.player.weapon !== "fists") {
+  const rows = frame.pack.filter(([id,name]) => !materialInfo[id] && matchItem(id,name,itemGroup(id))).map(entry => packRow(entry, frame.player, usable));
+  if (frame.player.weapon !== "fists" && matchItem("fists","Unarmed","Weapons")) {
     const { row, actions } = gearRow("fists", "Unarmed");
     actions.append(gearAction("Equip", "equip:fists", usable));
     rows.unshift(row);
   }
-  return [...(rows.length ? [gearGroup("Items", rows)] : []), gearGroup("Materials", [strip])];
+  return [...(rows.length ? [gearGroup("Items", rows)] : []), ...(strip.children.length?[gearGroup("Materials", [strip])]:[])];
 }
 
 function recipeContents(usable) {
   const recipes = frame[tab].map(entry => recipeInfo(entry, tab)).filter(recipe => !readyOnly || recipe.affordable);
   return Object.entries(recipeGroups[tab]).flatMap(([category, [title]]) => {
-    const rows = recipes.filter(recipe => recipe.category === category).map(recipe => recipeRow(recipe, tab, usable));
+    const rows = recipes.filter(recipe => recipe.category === category && matchItem(recipe.id,recipe.name,title)).map(recipe => recipeRow(recipe, tab, usable));
     return rows.length ? [gearGroup(title, rows)] : [];
   });
 }
@@ -1375,7 +1578,7 @@ function renderDrawer() {
     frame.player.shieldId, Math.floor(frame.player.water || 0), shieldCondition(frame.player)] : [];
   const usable = frame.countdown <= 0;
   const entries = tab === "pack" && materialFilter ? [frame.pack, frame.craft, frame.build] : frame[tab];
-  const refresh = JSON.stringify([tab, usable, guide, entries, readyOnly, materialFilter]);
+  const refresh = JSON.stringify([tab, usable, guide, entries, readyOnly, materialFilter,query,filter,frame.hud.repair]);
   if (drawerKey === refresh) return;
   drawerKey = refresh;
   for (const item of $("gear-tabs").children) item.setAttribute("aria-pressed", String(item.dataset.section === tab));
@@ -1386,6 +1589,7 @@ function renderDrawer() {
   const active = document.activeElement;
   const activeKey = list.contains(active) ? active?.dataset.gearKey : "";
   const rows = tab === "pack" ? packContents(usable) : recipeContents(usable);
+  if(tab==="build" && frame.hud.repair?.owned && !query && filter==="all")rows.unshift(gearGroup("Structure in reach",[structureCard(frame.hud.repair)]));
   if (!rows.length) {
     const empty = document.createElement("p");
     empty.textContent = readyOnly ? "No recipes are ready with your current supplies." : "No matching recipes.";
@@ -1458,6 +1662,13 @@ arena.addEventListener("pointerdown", (event) => {
 document.addEventListener("keydown", (event) => {
   const { code } = event;
   if (!canPlay() || event.altKey || event.metaKey || event.target?.matches?.("input, textarea, select, [contenteditable]")) return;
+  if (/^Digit[1-8]$/.test(code) || code==="KeyG" || code==="KeyJ"){
+    if(event.repeat)return;
+    event.preventDefault();
+    if(code==="KeyG")manage();
+    else chooseQuick(code==="KeyJ"?previousWeapon:slots[Number(code.slice(-1))-1]);
+    return;
+  }
   if (movementKeys.has(code)) {
     event.preventDefault();
     arena.dataset.input = "mouse";

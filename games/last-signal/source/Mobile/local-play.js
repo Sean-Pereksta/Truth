@@ -102,6 +102,17 @@ export class SeatControls {
 
   rows(frame) {
     if (!this.menu) return [];
+    if(this.menu==="wheel") return this.ring;
+    if(this.menu==="manage"){
+      const s=frame.hud.repair;
+      if(!s?.owned || s.pieceId!==this.structure)return [];
+      const detail=s.target+" · "+s.hp+"/"+s.maxHealth;
+      return [{id:"repair",name:"Repair · "+(s.reason||"1 wood"),detail,ready:s.enabled},
+        {id:"reinforce",name:s.reinforced?"Reinforced":"Reinforce · 2 wood",detail,
+          ready:!s.reinforced&&frame.pack.some(([id,,n])=>id==="branch"&&n>=2)},
+        {id:"salvage",name:this.confirmRemoval?"Confirm dismantling":"Dismantle",detail:"Supports may collapse",ready:true}];
+    }
+    if(this.menu==="craft" && this.onlyReady)return frame.craft.filter(r=>r[3]).map(r=>({id:r[0],name:r[1],detail:r[2],ready:true}));
     return frame[this.menu].filter(row => this.menu !== "build" ||
       (row[4]?.category === sections[this.category] && (!this.onlyReady || row[3]))).map(([id, name, cost, ready, meta]) => ({
       id, name, ready: ready !== false || meta?.blueprint,
@@ -112,6 +123,7 @@ export class SeatControls {
 
   open(menu) {
     this.menu = menu;
+    this.gearHold = null;
     this.category = 0;
     this.onlyReady = false;
     this.buildHold = null;
@@ -143,7 +155,27 @@ export class SeatControls {
 
   press(button, frame) {
     if (!frame.player.alive || frame.winner || frame.countdown > 0) return;
+    if(this.menu==="wheel"){
+      if(button==="B" || button==="Back") this.open("");
+      return;
+    }
     if (this.menu) {
+      if(this.menu==="manage"){
+        if(button==="Back"||button==="B")return this.open("");
+        const rows=this.rows(frame);
+        if(!rows.length)return this.open("");
+        if(button==="Down"||button==="Up"){
+          this.index=(this.index+(button==="Up"?2:1))%3;
+          this.confirmRemoval=false;
+        }
+        const row=rows[this.index];
+        if(button==="A"&&row.ready){
+          if(row.id==="salvage"&&!this.confirmRemoval){this.confirmRemoval=true;return;}
+          this.open("");this.actions.push(row.id==="repair"?"repair":row.id+":"+this.structure);
+        }
+        return;
+      }
+      if(button==="Y" && this.menu==="craft"){this.onlyReady=!this.onlyReady;this.index=0;return;}
       const rows = this.rows(frame);
       if (button === "B" || button === "Back") this.open("");
       if (this.menu === "build") {
@@ -157,6 +189,9 @@ export class SeatControls {
         if (button === "Up" || button === "Down") this.index = (this.index + (button === "Up" ? -1 : 1) + rows.length) % rows.length;
         const row = rows[this.index];
         if (!row) return;
+        if(button==="X" && this.menu==="craft" && row.ready && frame.stats?.[row.id]){
+          this.open("");this.actions.push("makeEquip:"+row.id);return;
+        }
         if (button === "A" && row.ready) {
           const verb = this.menu;
           this.open("");
@@ -183,6 +218,10 @@ export class SeatControls {
       const verb = { A:"place", B:"cancel", LB:"rotate:-1", RB:"rotate:1" }[button];
       if (verb) this.actions.push(verb);
       return;
+    }
+    if(button==="Back" && frame.hud.repair?.owned){
+      this.structure=frame.hud.repair.pieceId;
+      this.confirmRemoval=false;return this.open("manage");
     }
     if (button === "Up" || button === "Back") return this.open("pack");
     if (button === "Left") return this.open("craft");
@@ -212,7 +251,29 @@ export class SeatControls {
     }
     if (now.has("Start") && !this.previous.has("Start")) return pause();
     for (const button of this.previous) if (!now.has(button)) this.release(button);
-    for (const button of now) if (!this.previous.has(button)) this.press(button, frame);
+    for (const button of now) if (!this.previous.has(button)) {
+      if(button==="Y" && !this.menu && !frame.hud.buildId && frame.countdown<=0 && frame.player.alive) this.gearHold=0;
+      else this.press(button,frame);
+    }
+    if(this.gearHold!=null){
+      if(!now.has("Y")){
+        this.gearHold=null;
+        if(this.menu==="wheel"){
+          const id=this.ring[this.index]?.id;
+          this.open("");
+          if(id)this.actions.push(id==="fists"?"equip:fists":"pack:"+id);
+        } else this.press("Y",frame);
+      } else if((this.gearHold+=dt)>.24 && !this.menu){
+        this.ring=frame.pack.filter(([id])=>!["branch","stone","cloth","fiber","tinder","scrap","meat","arrows","bolts"].includes(id))
+          .map(([id,name,n])=>({id,name,detail:"× "+n,ready:true}));
+        this.ring.push({id:"fists",name:"Unarmed",detail:"",ready:true});
+        this.open("wheel");this.gearHold=.25;this.index=-1;
+      }
+    }
+    if(this.menu==="wheel"){
+      this.index=Math.hypot(rx,ry)<.44?-1:Math.round(Math.atan2(rx,ry)*this.ring.length/(2*Math.PI)+this.ring.length)%this.ring.length;
+      this.previous=now;return;
+    }
     if (now.has("RT") && frame.hud.buildId) this.placeAlongRun(frame, dt);
     if (this.menu) {
       const dir = now.has("Up") ? "Up" : now.has("Down") ? "Down" : "";
@@ -272,6 +333,9 @@ class SeatHud {
     write(this.top, "P" + (index + 1) + "  " + p.name + "    ·    " + alive + " left    ·    " + hud.zone +
       "\nHP " + n(p.health) + "     STA " + n(p.stamina) + "     Food " + n(p.hunger) + "     Water " + n(p.hydration));
     this.el.classList.toggle("wounded", p.hurt > .15);
+    this.el.style.setProperty("--danger",String(Math.max(0,.76-p.health/100)));
+    this.el.style.setProperty("--injury",String(Math.min(1,(p.hurt||0)*2.5)*(.5+(hud.impactStrength||.5)*.5)));
+    this.el.classList.toggle("critical",p.health<31);
     this.middle.classList.toggle("confirmed", hud.confirmed > 0);
     write(this.middle, winner ? winner + " wins" : !p.alive ? "Eliminated  ·  #" + p.placement :
       countdown > 0 ? String(n(countdown)) : hud.confirmed > 0 ? "×" : "+");
@@ -285,6 +349,7 @@ class SeatHud {
     const meter = hud.charge || hud.progress || (p.weapon === "crossbow" && !p.crossbowLoaded ? p.reload : 0);
     write(this.info, !p.alive || winner ? hud.feed : [
       warning, hud.notice || hud.buildProblem || hint || hud.feed, hud.supply,
+      hud.repair?.owned ? (keys?"G":"View")+" · Manage "+hud.repair.target+" "+hud.repair.hp+"/"+hud.repair.maxHealth : "",
       (hud.buildId || p.weapon).replaceAll("_", " ") + stock + (meter ? "  ·  " + n(meter * 100) + "%" : ""),
       keys ? "I pack   C craft   B build   Esc pause" : "↑ Pack   ← Craft   → Build   Menu pause"
     ].filter(Boolean).join("\n"));
@@ -307,21 +372,42 @@ class SeatHud {
     this.gear.hidden = !control.menu || !p.alive || !!winner;
     if (this.gear.hidden) return;
     const rows = control.rows(frame);
+    this.gear.classList.toggle("radial",control.menu==="wheel");
+    if(control.menu==="wheel"){
+      const key="wheel"+control.index+rows.map(r=>r.id).join();
+      if(this.last===key)return;
+      this.last=key;this.gear.replaceChildren();
+      const item=rows[control.index];
+      element(this.gear,"strong","",item?item.name+" "+item.detail:"Right stick");
+      rows.forEach((r,i)=>{
+        const a=i*Math.PI*2/rows.length;
+        const node=element(this.gear,"div",i===control.index?"chosen":"",r.name);
+        node.style.left=50+38*Math.sin(a)+"%";node.style.top=50-38*Math.cos(a)+"%";
+      });
+      return;
+    }
     control.index = clamp(control.index, 0, Math.max(0, rows.length - 1));
     const start = clamp(control.index - 2, 0, Math.max(0, rows.length - 5));
     const selected = rows[control.index];
-    const extra = control.menu === "pack" ? "drop" : selected?.saved ? "clear plan" : "";
+    const extra = control.menu === "pack" ? "drop" : control.menu==="craft" && frame.stats?.[selected?.id] ? "make & equip" : selected?.saved ? "clear plan" : "";
     const key = JSON.stringify([control.index, control.menu, control.category, control.onlyReady, rows]);
     if (key === this.last) return;
     this.last = key;
     this.gear.replaceChildren();
+    if(control.menu==="manage"){
+      element(this.gear,"strong","","STRUCTURE");
+      for(let i=0;i<rows.length;i++)element(this.gear,"div",i===control.index?"chosen":"",rows[i].name);
+      element(this.gear,"small","",selected?.detail || "Out of range");
+      element(this.gear,"small","",keys?"Enter select · Esc close":"A select · B close");
+      return;
+    }
     const tab = control.menu === "build" ? sections[control.category] : control.menu.toUpperCase();
-    const filter = control.menu === "build" ? (keys ? "   F " : "   Y ") + (control.onlyReady ? "Show all" : "Ready only") : "";
+    const filter = control.menu !== "pack" ? (keys ? "   F " : "   Y ") + (control.onlyReady ? "Show all" : "Ready only") : "";
     element(this.gear, "strong", "", tab + "   ·   " + (keys ? "← → tabs" : "LB / RB tabs") + filter);
     if (!selected) element(this.gear, "p", "", control.menu === "pack" ? "Pack empty" : "No pieces ready");
     for (let i = start; i < Math.min(rows.length, start + 5); i++) {
       const row = rows[i];
-      element(this.gear, "div", i === control.index ? "chosen" : "", row.name + (row.ready ? "" : "  ·  missing supplies"));
+      element(this.gear, "div", i === control.index ? "chosen" : "", (row.id===p.weapon?"◆ ":"")+row.name + (row.ready ? "" : "  ·  missing supplies"));
     }
     element(this.gear, "small", "", selected?.detail || "");
     element(this.gear, "small", "", (keys ? "↑ ↓   Enter select   Esc close" : "↑ ↓   A select   B close") +
@@ -330,11 +416,12 @@ class SeatHud {
 }
 
 class LocalRound {
-  constructor({ solo, renderer, devices, leave, replay, playWorkSound }) {
+  constructor({ solo, renderer, devices, leave, replay, playWorkSound, soundContacts }) {
     this.solo = solo;
     this.renderer = renderer;
     this.devices = devices;
     this.playSound = playWorkSound;
+    this.soundContacts=soundContacts;
     this.events = new AbortController();
     this.root = $("local-hud");
     this.stack = $("local-layout").value === "stack";
@@ -399,7 +486,7 @@ class LocalRound {
       }
       const action = c.menu ? { ArrowUp:"Up", ArrowDown:"Down", ArrowLeft:"LB", ArrowRight:"RB",
         Enter:"A", Escape:"B", Delete:"X", KeyF:"Y", KeyI:"B", KeyB:"B", KeyC:"B" }[e.code] :
-        { KeyF:"Down", KeyE:"X", Space:"A", KeyQ:"B",
+        { KeyG:"Back", KeyF:"Down", KeyE:"X", Space:"A", KeyQ:"B",
           KeyV:"RB", KeyT:"LB", BracketRight:"Y" }[e.code];
       if (action && (c.menu || !this.frames[0].hud.buildId)) c.press(action, this.frames[0]);
       else if (!c.menu) {
@@ -459,6 +546,7 @@ class LocalRound {
       this.huds[i].paint(i, frame, this.controls[i], this.devices[i] === "keys");
       return frame;
     });
+    for(const frame of this.frames)this.soundContacts?.(frame);
     const cue = this.frames.map(f => f.workSound).filter(Boolean).sort((a,b) => b.volume - a.volume)[0];
     if (cue) this.playSound(cue);
   }

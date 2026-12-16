@@ -1906,6 +1906,13 @@ export class ArenaRenderer {
       z: previous ? mix(previous.z, incoming.z, alpha) : incoming.z,
       yaw: control?.yaw ?? incoming.yaw, pitch: control?.pitch ?? incoming.pitch,
     };
+    const hud = this.frame.hud;
+    const injury = clamp((hud?.impact || 0)/.43) * (hud?.impactStrength ?? .6);
+    if (injury && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      const kick = Math.sin(injury*5.9)*injury;
+      camera.pitch += kick*.038;
+      camera.yaw += Math.sin((hud.impactAngle || 0)-camera.yaw)*kick*.032;
+    }
     this.currentCamera = camera;
     const yawSin = Math.sin(camera.yaw);
     const yawCos = Math.cos(camera.yaw);
@@ -2154,6 +2161,25 @@ export class ArenaRenderer {
     const [id, x, y, z, size, yaw, w, h, d, kind, lit, felledAge, fallYaw, open, damagedMesh, shelterFrame] = p;
     const oldTree = felledAge != null && felledAge >= 0;
     let matrix = pose(x, y, z, yaw, 0, size);
+    if (!oldTree && this.frame?.marks?.length && !lowDetail && !highlight &&
+        Math.hypot(x-this.frame.camera.x,z-this.frame.camera.z)<12) {
+      const mark=this.frame.marks.find(m=>m.cx===x && m.cz===z && m.wood);
+      if (mark) {
+        const age=this.frame.simTime+elapsed-mark.born;
+        const lean=mark.wear**4*.086+Math.sin(age*27)*Math.max(0,1-age*2.2)*.042;
+        matrix[4]+=Math.sin(mark.angle)*lean;
+        matrix[6]+=Math.cos(mark.angle)*lean;
+      }
+    }
+    if (kind==="structure" && !lowDetail && !open && (p[17]<.99 || p[18])) {
+      const base=pose(x,y,z,yaw);
+      if (p[18]) this.queue(batch,this.box,multiply(base,pose(0,h*.65,0,0,0,w+.03,.12,d+.04)),[.34,.39,.41,1]);
+      for(let j=0;j<Math.floor((1-p[17])*8);j++){
+        const scar=pose(Math.sin(j*23)*w*.3,h*(.23+j*.07),0,0,0,w*.18,.045,d+.05);
+        scar[1]=(j%2?-1:1)*.12;
+        this.queue(batch,this.box,multiply(base,scar),[.12,.07,.032,1]);
+      }
+    }
     if (shelterFrame) {
       const timber = [0.40, 0.29, 0.17, 1], sapling = [0.57, 0.43, 0.26, 1], cord = [0.75, 0.62, 0.38, 1];
       for (const side of [-1, 1]) {
@@ -2297,8 +2323,14 @@ export class ArenaRenderer {
     const reach = Number.isFinite(climb) ? Math.sin(clamp(climb) * Math.PI) : 0;
     const ready = windup > 0 ? heavy ? 1 : 0.65 : 0;
     const matrix = alive ? pose(x, y - (crouch ? 0.20 : 0) - recoil * 0.1, z, yaw,
-      -0.19 * recoil - 0.21 * staggered + 0.29 * duck + 0.12 * reach, 1, (crouch ? 0.86 : 1) - duck * 0.14, 1)
+      -0.42 * recoil * Math.cos((a[28] ?? yaw)-yaw) - 0.21 * staggered + 0.29 * duck + 0.12 * reach, 1, (crouch ? 0.86 : 1) - duck * 0.14, 1)
       : pose(x, y + 0.18, z, fallYaw ?? yaw, -Math.PI / 2);
+    if (alive && recoil) {
+      const bend = Math.sin((a[28] ?? yaw)-yaw)*recoil*.34;
+      matrix[4] += bend*Math.cos(yaw);
+      matrix[6] -= bend*Math.sin(yaw);
+      matrix[13] -= .08*recoil;
+    }
     let bowJoints;
     if (alive && nearby && !reach) {
       const advance = shield ? clamp(Math.max(guard ? 0.85 : 0, guardBlend || 0)) : 0;
@@ -2352,7 +2384,7 @@ export class ArenaRenderer {
       }
       if (alive && armed && !reach && (part.name === "gripR" || (weapon === "fangs" && part.name === "gripL"))) {
         const pitch = weapon === "spear" ? 2.28 : 1.22;
-        this.queue(batch, this.gearMesh(weapon), multiply(joint, pose(0, weapon === "hatchet" ? 0.07 : 0, 0, 0, pitch)));
+        this.queue(batch, this.gearMesh(weapon), multiply(joint, weapon === "hatchet" ? multiply(pose(0,.07,0,0,pitch),pose(0,0,0,-Math.PI/2)) : pose(0,0,0,0,pitch)));
       }
     })) return;
     const mesh = this.flatModel("contestant");
@@ -2638,7 +2670,7 @@ export class ArenaRenderer {
     const draw = clamp(player.draw ?? player.charge ?? (frame.hud?.charge || (player.aim ? 0.5 : 0)));
     const ready = bows.has(weapon) || weapon === "sling" ? 0 :
       Math.max(draw * 0.73, player.windup > 0 ? (player.heavy ? 1 : 0.52) : 0);
-    const flinch = Math.max(clamp((player.stagger || 0) * 4), clamp((player.evade || 0) * 5));
+    const flinch = Math.max(clamp((player.hurt || 0)*2.4), clamp((player.stagger || 0) * 4), clamp((player.evade || 0) * 5));
     const reach = weapon === "spear" || weapon === "staff" ? 0.26 : 0.08;
     const left = -0.18 - swing * 0.03;
     const right = 0.24 - aiming * 0.13 - swing * (reach > 0.1 ? 0.13 : 0.21) + ready * 0.081;
@@ -2648,6 +2680,19 @@ export class ArenaRenderer {
     }
     if (weapon === "crossbow") {
       this.crossbowHands(batch, frame, clock, bob);
+      return;
+    }
+    if (weapon === "hatchet") {
+      // The edge is local +X. Rotate in grip space before the wrist pitches.
+      const age = 1-clamp((player.swing || 0)/.48);
+      const bite = 1-smooth((age-.08)/.92);
+      const rebound = Math.sin(age*9)*bite;
+      const hand = [.224+.09*ready-.16*bite, -.31+bob+.18*ready+.124*bite-.11*flinch,
+        .48+.35*bite-.08*ready-.05*rebound];
+      this.forearm(batch,[.32,-.54,.08],hand,false,player.armor);
+      this.forearm(batch,[-.30,-.53,.08],[-.22,-.34+bob+.07*ready,.42],true,player.armor);
+      const wrist = pose(...hand,-.24+.19*bite,.25-.95*ready+.62*bite+.18*rebound,.96);
+      this.queue(batch,this.gearMesh(weapon),multiply(wrist,pose(0,.075,0,-Math.PI/2)));
       return;
     }
     const armY = -0.31 + bob + swing * 0.15 + aiming * 0.10 + ready * 0.095 - 0.108 * flinch;
@@ -2686,6 +2731,47 @@ export class ArenaRenderer {
     tilt[1] = (this.groundHeight(x + radius, z) - this.groundHeight(x - radius, z)) * 0.5;
     tilt[9] = (this.groundHeight(x, z + radius) - this.groundHeight(x, z - radius)) * 0.415;
     this.queue(batch, this.shadow, tilt, [0.08, 0.077, 0.071, alpha]);
+  }
+
+  contactScene(batch,frame,camera,elapsed) {
+    const time = frame.simTime + elapsed;
+    for (const m of frame.marks || []) {
+      if (m.wear >= 1) {
+        if (m.wood) {
+          this.queue(batch,this.trunk,pose(m.cx,m.base+.18,m.cz,0,0,m.radius*1.7,.42,m.radius*1.7),[.32,.18,.084,1]);
+          this.queue(batch,this.trunk,pose(m.cx,m.base+.4,m.cz,0,0,m.radius*1.64,.024,m.radius*1.64),[.82,.58,.32,1]);
+        }
+        continue;
+      }
+      const size = .08+.42*m.wear;
+      for(let i=0;i<(m.wood?2:4);i++) {
+        const cut = pose(m.x,m.y-i*.043,m.z,m.angle,0);
+        const local = pose((i%2)*.046,0,-.01,0,0,m.wood?size:size*.52,.026+.03*m.wear,m.wood?.10:.18);
+        local[1] = (i%2?1:-1)*size*(m.wood?.08:.46);
+        this.queue(batch,this.box,multiply(cut,local),m.wood && !i?[.97,.69,.35,1]:[.115,.075,.044,1]);
+      }
+    }
+    const sparks = {guard:[1,.85,.45,1],armor:[1,.72,.27,1],stone:[.73,.75,.72,1],
+      wood:[.87,.57,.26,1],build:[.66,.48,.27,1],leaf:[.37,.61,.19,1],water:[.5,.82,1,1],
+      hit:[.78,.13,.065,1],down:[.94,.24,.06,1],earth:[.5,.38,.25,1]};
+    let budget = this.quality.motes ? 160 : 60;
+    const events = frame.contacts || [];
+    for (let i=events.length-1;i>=0 && budget>0;i--) {
+      const p=events[i], t=time-p.born;
+      if (t<0 || t>.68 || Math.hypot(camera.x-p.x,camera.z-p.z)>32) continue;
+      const hard = p.kind==="armor" || p.kind==="guard";
+      for(let j=0;j<(this.quality.motes?15:8)*p.force && budget>0;j++) {
+        const life = .29+(j%6)*.076, fade = 1-t/life;
+        if (fade<=0) continue;
+        const a=p.angle+Math.PI+Math.sin(j*51+p.id)*1.48;
+        const reach=(.06+t*(1+j%5*.48))*p.force;
+        const y=p.y+t*(.45+(j*7%11)*.32)-5*t*t;
+        const s=(.018+j%4*.008)*Math.sqrt(fade);
+        this.queue(batch,this.box,pose(p.x+Math.sin(a)*reach,y,p.z+Math.cos(a)*reach,
+          a,t*13+j,s,hard?s*.48:s*.8,s*(hard?4.3:2.1)),sparks[p.kind] || sparks.earth);
+        budget--;
+      }
+    }
   }
 
   groundCover(batch, shadows, camera, horizontal) {
@@ -2888,6 +2974,7 @@ export class ArenaRenderer {
       this.queue(nearby, mesh, transform);
     }
 
+    this.contactScene(nearby,frame,camera,elapsed);
     this.groundCover(nearby, shadows, camera, horizontal);
     // Split views keep contact shadows. A shared directional map follows only one camera.
     if (split) this.shadowMap.valid = false;
@@ -2922,8 +3009,8 @@ export class ArenaRenderer {
       const batch = new Map();
       const issue = frame.fortGuide?.error || frame.hud?.buildProblem || "";
       const ready = frame.fortGuide?.support ? [0.26, 0.76, 1, 0.32] : [0.34, 0.92, 0.65, 0.32];
-      const blocked = /need|material|afford/i.test(issue) ? [1, 0.85, 0.21, 0.29] :
-        /support|connection/i.test(issue) ? [1, 0.51, 0.17, 0.32] : [1, 0.28, 0.18, 0.32];
+      const blocked = /support|connection/i.test(issue) ? [1, 0.85, 0.21, 0.32] :
+        /need|material|afford/i.test(issue) ? [1, 0.51, 0.17, 0.32] : [1, 0.28, 0.18, 0.32];
       const pending = [0.75, 0.92, 1, 0.135];
       if (frame.ghost) this.prop(batch, frame.ghost, 0, false, frame.ghostFits ? ready : blocked);
       for (const ghost of frame.fortGhosts || []) {

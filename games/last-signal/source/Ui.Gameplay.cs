@@ -84,6 +84,19 @@ namespace LastSignal {
             Vital("STAMINA",a.Stamina,137,sh-75,97,Moss);
             Vital("FOOD",a.Hunger,28,sh-47,97,Gold);
             Vital("WATER",a.Hydration,137,sh-47,97,WaterBlue);
+            if(!g.PadActive && g.Panel=="" && g.BuildId=="" && sw>=940 && g.Countdown<=0){
+                for(int slot=0;slot<8;slot++){
+                    string id=Game.QuickItem(a,slot);
+                    float bx=cx-180+45*slot;
+                    Box(bx,sh-60,42,40,A(Ink,210));
+                    if(id==a.Weapon)Edge(bx,sh-60,42,40,Gold);
+                    T((slot+1).ToString(),bx+3,sh-58,10,Muted,true);
+                    if(id!=""&&a.Count(id)>0){
+                        Icon(id,bx+9,sh-57,29);
+                        if(a.Count(id)>1)Right(a.Count(id).ToString(),bx+40,sh-35,11,Gold,true);
+                    }
+                }
+            }
             string weapon=a.Weapon=="fists"?"Unarmed":Survival.Label(a.Weapon);
             if(Game.CarriesShield(a))weapon+=" + shield";
             string ammo=WildGear.Shape(a.Weapon)=="sling"?"   "+a.Count("stone")+" stones":WildGear.Shape(a.Weapon)=="bow"?"   "+a.Count("arrows")+" arrows":"";
@@ -112,7 +125,15 @@ namespace LastSignal {
                     Box(rx-tw,sh-77,tw,21,A(Ink,192));Right(copy,rx-8,sh-74,12,Ivory,false,true);
                 }
             }
-            if(a.Hurt>.01f){float strength=Clamp(a.Hurt*4,0,1);Gradient(0,0,sw*.135f,sh,A(Rust,(int)(strength*72)),Color.Transparent);Gradient(sw*.865f,0,sw*.135f,sh,Color.Transparent,A(Rust,(int)(strength*72)));}
+            float danger=Clamp((76-a.Health)/76,0,1);
+            float pulse=a.Health<31?.78f+.22f*(float)Math.Sin(g.Clock*7):1;
+            float injury=Clamp(a.Hurt/.42f,0,1);
+            int alpha=(int)Math.Min(198,124*danger*pulse+injury*(78+104*a.HitStrength));
+            if(alpha>0){
+                Color edge=A(Color.FromArgb(172,15,10),alpha);
+                Gradient(0,0,sw*.23f,sh,edge,Color.Transparent);
+                Gradient(sw*.77f,0,sw*.23f,sh,Color.Transparent,edge);
+            }
             if(g.Panel!="")return;
             bool drawing=a.Throwing||(g.Charging&&Game.Ranged(a)&&a.Weapon!="crossbow");
             float power=Clamp(a.DrawPower,0,1);
@@ -280,7 +301,7 @@ namespace LastSignal {
         }
         void Pack(Game g){
             float x=(sw-888)/2,y=(sh-524)/2;Box(0,0,sw,sh,A(Ink,75));Box(x,y,888,524,Color.FromArgb(240,17,27,27));Edge(x,y,888,524,A(Brass,150));
-            T("Field pack",x+29,y+21,32,Ivory,true,false,true);
+            T("Field kit",x+29,y+21,32,Ivory,true,false,true);
             PackQuick("quickmeal","Eat",g.Player.Count("meal")+" meals",g.PadActive?"X":"1",x+235,y+22,163,g.Player.Count("meal")>0&&g.Player.Hunger<99.5f);
             PackQuick("quickdrink","Drink",WaterVolume(g.Player),g.PadActive?"Y":"2",x+409,y+22,171,g.Player.WaterCarried>0&&g.Player.Hydration<99.5f);
             Right(g.PadActive?"A  Use      B  Close":K(g,"Pack")+" / ESC   Close",x+859,y+35,13,Muted,false,true);
@@ -288,7 +309,7 @@ namespace LastSignal {
             packOffset=Math.Min(Math.Max(0,items.Length-visible),Math.Max(0,packOffset));if(Array.IndexOf(items,packId)<0)packId=items.Length>0?items[packOffset]:"";
             for(int i=0;i<visible;i++){int j=i+packOffset;float bx=gx+(i%4)*111,by=gy+(i/4)*82;bool has=j<items.Length;bool hot=has&&(packId==items[j]||selected=="pack"+i);
                 Box(bx,by,103,74,hot?Color.FromArgb(225,60,65,51):Color.FromArgb(210,31,44,41));Edge(bx,by,103,74,hot?Gold:A(Brass,73));if(!has)continue;
-                string id=items[j];HitBox("pack"+i,bx,by,103,74);if(g.PadActive&&selected=="pack"+i)Edge(bx+2,by+2,99,70,Ivory);Icon(id,bx+29,by+1,43);Right(id=="waterskin"?WaterVolume(g.Player):"x"+Survival.Count(g.Player,id),bx+96,by+4,11,id=="waterskin"?WaterBlue:Muted,true,true);
+                string id=items[j];if(id==g.Player.Weapon){Box(bx,by,3,74,Gold);T("HELD",bx+6,by+5,10,Gold,true,true);}HitBox("pack"+i,bx,by,103,74);if(g.PadActive&&selected=="pack"+i)Edge(bx+2,by+2,99,70,Ivory);Icon(id,bx+29,by+1,43);Right(id=="waterskin"?WaterVolume(g.Player):"x"+Survival.Count(g.Player,id),bx+96,by+4,11,id=="waterskin"?WaterBlue:Muted,true,true);
                 if(Armor.IsArmor(id)){
                     float condition=Armor.Condition(g.Player,id);
                     Box(bx+10,by+65,83,3,A(Muted,64));Box(bx+10,by+65,83*condition,3,condition<.25f?Rust:Gold);
@@ -303,7 +324,7 @@ namespace LastSignal {
             if(items.Length>visible){HitBox("pageback",gx+240,gy+249,90,29);HitBox("pagenext",gx+343,gy+249,90,29);T(g.PadActive?"LB  Prev":"< Previous",gx+242,gy+251,13,Muted);T(g.PadActive?"RB  Next":"Next >",gx+365,gy+251,13,Muted);}
             if(packId!=""){T(Survival.Label(packId),gx,gy+264,21,Ivory,true);Para(PackDetail(g.Player,packId),gx,gy+298,445,42,14,Muted);
                 string act=PackAction(g.Player,packId);if(act!="")Action("useitem",act,gx,gy+346,180,44);Action("dropitem",packId=="meal"?"Share meal":"Drop one",gx+(act!=""?196:0),gy+346,154,44);}
-            Line(x+499,y+100,x+499,y+486,A(Brass,93));T(Arena.NameOf(g.ArenaId),x+529,y+101,19,Ivory,true);PackMap(g,x+557,y+160,257);
+            Line(x+499,y+100,x+499,y+486,A(Brass,93));if(!g.PadActive)T("SHIFT + 1–8    Assign / clear quick slot",gx,gy-21,11,Muted,true);Right(items.Length+" ITEMS",gx+426,gy-21,11,Gold,true,true);T(Arena.NameOf(g.ArenaId),x+529,y+101,19,Ivory,true);PackMap(g,x+557,y+160,257);
             Mid(g.Zone,x+685,y+442,16,Gold,true);TimeSpan ts=TimeSpan.FromSeconds(Math.Max(0,g.Time));Mid((g.IsNight?"Night ":"Day ")+g.DayNumber+"   /   "+((int)ts.TotalMinutes).ToString("00")+":"+ts.Seconds.ToString("00")+" elapsed",x+685,y+470,12,Muted,false,true);
         }
     }

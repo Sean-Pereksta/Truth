@@ -73,3 +73,15 @@ One in three rounds rolls a crossbow at a field supply site away from the Cornuc
 ## Build from source
 
 On Windows, run `.\Build-Windows.ps1` from this folder. The script unpacks the original assets and hosting components into `build/windows`, includes the browser client and compiles the checked-in C# using the .NET Framework 4.x x64 compiler.
+
+## Field kit and impact feedback
+
+In the browser, use 1–8 for quick slots, J for the previous weapon, or tap a slot. Assign slots in Pack using the item's dropdown. Auto fills vacant slots from carried gear. Search by item, filter by category, star items and pin up to three recipe costs. Browser solo keeps your current equipment when crafting. Make & equip switches immediately. Max spends available ingredients for up to 99 batches.
+
+On a browser controller, tap Y to cycle or hold Y, point the right stick and release Y to choose gear. Return the stick to center to cancel. In Craft, Y filters to affordable recipes. With local browser simulation, X crafts and equips a weapon. In build mode Y retains the building catalog shortcut.
+
+Aim at a closed, repairable structure you own in browser solo or split play and use G, the Manage button or controller View to inspect, repair, reinforce for two wood, or confirm dismantling. Removing a support can collapse attached pieces. A red preview means obstructed, yellow indicates support problems and orange indicates insufficient materials.
+
+In the Windows game, select an item in Pack and press Shift + 1–8 to assign a slot for the round. Repeat to clear. Use the corresponding number during play. Custom key mappings take priority.
+
+Run browser simulation checks with Node 24 from this folder using `node --test tests/*.mjs`. The new interaction tests exercise five arena types, collision, split player feedback, crafting, ownership and controller gear selection.

@@ -192,7 +192,7 @@ namespace LastSignal
             if (!CanCraftBatches(a,r,batches)) return false;
             Pay(a,r,batches);
             a.Add(id=="fire"?"firekit":id,r.Yield*batches);
-            if (Weapon(id) && (a==g.Player || a.Weapon=="fists")) EquipActor(a,id);
+            if (Weapon(id) && !g.PlayerDriven(a) && a.Weapon=="fists") EquipActor(a,id);
             return true;
         }
         public static Prop Build(Game g,Actor a,string id,float x,float z,float yaw)

@@ -184,7 +184,7 @@ namespace LastSignal {
                 grip=GloveCenter(grip,mirror);
             }
             glPushMatrix();PointTranslate(grip);ToolRotation(tool);
-            if(a.Weapon=="hatchet")glTranslatef(0,.081f,0);Mesh(a.Weapon);glPopMatrix();
+            if(a.Weapon=="hatchet"){glTranslatef(0,.081f,0);glRotatef(-90,0,1,0);}Mesh(a.Weapon);glPopMatrix();
         }
     }
 }

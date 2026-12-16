@@ -7,7 +7,8 @@ namespace LastSignal {
         public int Id, Kills, Placement, TeamColor;
         public string Name="", Style="hunter", Weapon="fists", State="idle";
         public float X,Y,Z,Yaw,Health=100,Stamina=100,Hunger=90,Speed, GuardTime, DodgeTime, Swing, Windup, Hurt, NextAttack, Anim, Vertical;
-        internal float ShieldWear;
+        internal readonly string[] QuickSlots=new string[8];
+        internal float ShieldWear, KnockLeft, KnockDistance, KnockYaw, BraceUntil;
         internal int FangsChain, EmberHits;
         internal float LastFangHit=-10, CounterUntil, SnaredUntil, ResistUntil;
         internal bool Riposte;

@@ -52,6 +52,11 @@ namespace LastSignal {
                 int dx=key==Keys.Right?1:key==Keys.Left?-1:0,dy=key==Keys.Down?1:key==Keys.Up?-1:0;
                 if(dx!=0||dy!=0){PadGrid(g,dx,dy);return true;}
             }
+            if(g.Panel=="pack"&&key>=Keys.D1&&key<=Keys.D8&&(Control.ModifierKeys&Keys.Shift)!=0){
+                if(Game.BindSlot(g.Player,(int)key-(int)Keys.D1,packId))g.Say("Quick slots updated");
+                else g.Say("Select equipment or a usable item");
+                return true;
+            }
             if(g.Panel=="pack"&&key==g.Settings.KeysMap["Pack"]){Close(g);return true;}
             if(g.Panel=="pack"&&(key==Keys.D1||key==Keys.NumPad1||key==Keys.D2||key==Keys.NumPad2)){Activate(g,key==Keys.D1||key==Keys.NumPad1?"quickmeal":"quickdrink",1);return true;}
             if(g.Panel=="pack"&&(key==Keys.Up||key==Keys.Down||key==Keys.Left||key==Keys.Right)){

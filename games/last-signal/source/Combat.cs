@@ -163,6 +163,7 @@ namespace LastSignal {
             if(ranged&&(site.Implement=="arrow"||site.Implement=="bolt"))Brains.AlertShot(this,target,source,site.DX,site.DZ);
             bool guarded=result!=GuardOutcome.Miss;
             if(guarded){
+                Contact("guard",source,site,1);
                 bool timed=result==GuardOutcome.Parry;
                 if(timed && target.Weapon=="warden")target.CounterUntil=Time+.95f;
                 if(timed && target.Weapon=="frostguard")target.Stamina=Math.Min(100,target.Stamina+18);
@@ -190,6 +191,12 @@ namespace LastSignal {
                 damage=Armor.Absorb(this,target,damage,site);
                 target.Health-=damage;target.Hurt=.42f;
                 target.HitDirection=(float)Math.Atan2(site.DX,site.DZ);
+                if(!guarded){
+                    string id=site.Implement;
+                    float shift=ranged?.18f:source.Heavy?.85f:id=="spear"?.65f:id=="hatchet"?.4f:id=="knife"?.1f:id=="fists"?.15f:.35f;
+                    if(target.Health>0)Knock(target,target.HitDirection,shift);
+                    Contact(target.Health<=0?"down":String.IsNullOrEmpty(target.WornArmor)?"hit":"armor",source,site,strong?1.45f:1);
+                }
                 target.HitStrength=Math.Min(1,.12f+damage/50f);
                 EmitImpact(site,damage,strong&&!guarded,false,false,false);
                 if(!guarded)Cue(focus+ContactSound(site,strong),site.X,site.Z,20);
@@ -203,7 +210,7 @@ namespace LastSignal {
             a.HP-=damage;a.Alert=6;if(a.HP<=0){a.Alive=false;a.State="fallen";if(source==Player) Say("Game down  •  Approach to harvest");}
             else {a.State="alert";Wildlife.OnHit(this,a,source,ranged,site);}
             bool strong=StrongContact(site.Implement,ranged,source.Heavy,damage);
-            EmitImpact(site,damage,strong,false,false,true);
+            Contact("hit",source,site,1);EmitImpact(site,damage,strong,false,false,true);
             ConfirmContact(source);
             Cue((source==Player?"focus_":"")+ContactSound(site,strong),site.X,site.Z,16);Cue("rustle",a.X,a.Z,15);
         }

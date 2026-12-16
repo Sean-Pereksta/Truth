@@ -211,6 +211,7 @@ namespace LastSignal {
             Brains.Step(this,dt);
             for(int i=0;i<Actors.Count;i++){
                 Actor a=Actors[i];if(!a.Alive)continue;
+                StepKnock(a,dt);
                 if(a.PickupLift>0){
                     bool interrupted=a.Windup>0||a.Swing>0||a.Guard||a.Throwing||a.DodgeTime>0||PlayerCharging(a);
                     a.PickupLift=interrupted?0:Math.Max(0,a.PickupLift-dt);

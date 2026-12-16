@@ -107,6 +107,7 @@ namespace LastSignal {
                 Actor player=g.Player;
                 if(player==null)return;
                 float extendedSight=player.Weapon=="crossbow"&&player.Aiming?75f:0f;
+                var contacts=g.Contacts.FindAll(c=>g.Clock-c.born<.72f && InRange(g,c.x,c.z,32f));
                 var actors=new List<object[]>();
                 foreach(Actor actor in g.Actors) {
                     if(actor==g.CameraTarget)continue;
@@ -117,7 +118,7 @@ namespace LastSignal {
                         actor.Weapon,Game.CarriesShield(actor),Game.ShieldRaised(actor),Value(actor.GuardBlend),
                         Value(actor.CrossbowReload/Actor.CrossbowReloadTime),actor.CrossbowLoaded,Value(actor.Swing),
                         Value(Math.Min(1f,actor.Hurt/.42f)),actor.WornArmor,Value(actor.DrawPower),actor.Count("arrows")>0,
-                        Value(actor.Windup),actor.Heavy,Value(actor.DodgeTime),0,Game.ShieldId(actor),Value(Arena.ClimbProgress(actor))});
+                        Value(actor.Windup),actor.Heavy,Value(actor.DodgeTime),0,Game.ShieldId(actor),Value(Arena.ClimbProgress(actor)),Value(actor.HitDirection)});
                 }
                 var wildlife=new List<object[]>();
                 foreach(Animal animal in g.Animals) {
@@ -148,7 +149,7 @@ namespace LastSignal {
                     camera=new {x=Value(g.CamX),y=Value(g.CamY),z=Value(g.CamZ),yaw=Value(g.CamYaw),pitch=Value(g.CamPitch)},
                     storm=new {x=g.StormX,z=g.StormZ,radius=Value(g.StormRadius),nextRadius=Value(g.StormNextRadius),
                         seconds=Value(g.StormSecondsRemaining),warning=g.StormWarning,moving=g.StormMoving,active=g.StormActive},
-                    propChanges=ChangesInView(g),actors,wildlife,shots,tracks=TracksInView(g),workSound=RecentWorkSound(g,player),
+                    contacts,simTime=Value(g.Clock),viewer=player.Id,propChanges=ChangesInView(g),actors,wildlife,shots,tracks=TracksInView(g),workSound=RecentWorkSound(g,player),
                     ghost=g.Ghost==null?null:PropRecord(g.Ghost,-1),ghostFits=g.GhostFits,
                     fortGhosts=FortGhosts(g),fortGuide=FortGuide(g),
                     player=new {id=player.Id,name=player.Name,yaw=Value(player.Yaw),pitch=Value(g.Pitch),

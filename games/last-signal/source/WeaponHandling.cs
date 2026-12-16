@@ -49,6 +49,23 @@ namespace LastSignal {
     public partial class Game {
         static readonly string[] belt={"knife","spear","bow","hatchet","sling","sword","crossbow",
             "maul","staff","fangs","warden","stonebreaker","thornhook","emberbrand","frostguard","whisperstring","stormcaller"};
+        // Per actor so local seats never share assignments. Empty slots auto-fill.
+        internal static string QuickItem(Actor a,int index){
+            if(!String.IsNullOrEmpty(a.QuickSlots[index]))return a.QuickSlots[index];
+            int free=0;
+            for(int j=0;j<index;j++)if(String.IsNullOrEmpty(a.QuickSlots[j]))free++;
+            foreach(string id in belt)if(a.Count(id)>0&&Array.IndexOf(a.QuickSlots,id)<0&&free--==0)return id;
+            foreach(string id in kitItems)if(a.Count(id)>0&&Array.IndexOf(a.QuickSlots,id)<0&&free--==0)return id;
+            return "";
+        }
+        static readonly string[] kitItems={"bandage","meal","waterskin","firekit","shield","buckler","tower_shield","woven_vest","scrap_cuirass"};
+        internal static bool BindSlot(Actor a,int index,string id){
+            if(Array.IndexOf(belt,id)<0&&Array.IndexOf(kitItems,id)<0)return false;
+            int old=Array.IndexOf(a.QuickSlots,id);
+            if(old>=0)a.QuickSlots[old]="";
+            if(index!=old)a.QuickSlots[index]=id;
+            return true;
+        }
         string switchTo="",bufferedWeapon="";
         float bufferedUntil,bufferedPower;
         bool guardHeld;

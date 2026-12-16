@@ -35,7 +35,7 @@
           <details class="pad-help">
             <summary>Connect a controller &amp; see controls</summary>
             <p>Press a button on each connected controller. Use the numbered selectors to assign each one. In split screen Player 1 can also use a keyboard and mouse.</p>
-            <p>Left stick moves, right stick looks. L3 toggles sprint, R3 crouches. A jumps, B dodges, X interacts and Y changes gear. RT attacks, LT guards, RB shoves and LB throws.</p>
+            <p>Left stick moves, right stick looks. L3 toggles sprint, R3 crouches. A jumps, B dodges, X interacts and tap Y to cycle gear or hold Y and point the right stick to choose. RT attacks, LT guards, RB shoves and LB throws.</p>
             <p>D-pad up opens the pack, left crafts, right builds and down cycles targets. Menu pauses.</p>
             <p><strong>Building</strong> · Left/right cycle pieces you can afford. Down picks a wall. Hold LT for fine aim. LB/RB rotate, A places once, hold RT to extend, B cancels. Y opens the catalog and up opens blueprints. In the catalog, LB/RB switch categories and Y filters ready pieces.</p>
           </details>
@@ -125,7 +125,7 @@
       <strong id="countdown-seconds"></strong>
     </div>
     <div id="controls" class="controls">
-      <p class="desktop-controls">Click arena to aim · WASD move · E use · I pack · C craft · B build</p>
+      <p class="desktop-controls">Click arena to aim · WASD move · 1–8 gear · J previous · E use · I pack · C craft · B build</p>
       <div class="move-controls">
         <div id="stick" class="stick" role="group" aria-label="Drag to move">
           <div id="stick-thumb" class="stick-thumb"></div>
@@ -156,6 +156,9 @@
       <p id="outcome-detail"></p>
       <button id="replay" type="button" class="primary" hidden>Play again</button>
     </div>
+    <div id="belt" hidden aria-label="Quick slots"></div>
+    <div id="tracked" hidden></div>
+    <button type="button" id="manage" hidden></button>
     <div id="drawer-backdrop" class="drawer-backdrop" hidden>
       <section id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
         <header class="drawer-heading">
@@ -166,6 +169,10 @@
           <button type="button" data-section="pack" aria-pressed="true">Pack</button>
           <button type="button" data-section="craft" aria-pressed="false">Craft</button>
           <button type="button" data-section="build" aria-pressed="false">Build</button>
+        </div>
+        <div id="kit-filterbar" hidden>
+          <input type="search" id="kit-search" placeholder="Find gear or recipes" aria-label="Search gear" />
+          <select id="kit-filter" aria-label="Category"></select>
         </div>
         <div id="gear-options" class="gear-options" hidden>
           <label for="gear-ready"><input id="gear-ready" type="checkbox"> Ready only</label>

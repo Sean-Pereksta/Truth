@@ -308,7 +308,7 @@ function projectileBodyContact(actor, from, to) {
 }
 
 function equips(actor, id) {
-  if (actor.strike) return;
+  if (actor.strike) { if (Object.hasOwn(weapons,id)) actor.nextGear=id; return; }
   if (!Object.hasOwn(weapons, id) || (id !== "fists" && !count(actor, id))) return;
   if (actor.weapon === "crossbow" && actor.weapon !== id) actor.reload = 0;
   actor.weapon = id;
@@ -401,6 +401,9 @@ export class SoloArena {
     this.storm = { x: 0, z: 0, radius: this.world.radius, nextRadius: 118, seconds: 38, warning: false, moving: false, active: false };
     this.removed = new Set();
     this.changes = new Map();
+    this.contacts = [];
+    this.contactId = 0;
+    this.scars = new Map();
     this.falling = new Map();
     this.nodeHealth = new Map();
     this.pieces = [];
@@ -461,12 +464,36 @@ export class SoloArena {
       this.repairJob = null;
       return;
     }
-    if (["weapon", "equip", "build", "craft", "pack"].includes(verb)) this.cancelCharge();
+    if (["weapon", "equip", "build", "craft", "makeEquip", "pack"].includes(verb)) this.cancelCharge();
     if (actor.mantle && verb === "+Jump" && actor.hanging) {
       actor.mantle.finish = true;
       return;
     }
     if (actor.mantle && ["+Guard", "+Throw", "+Shove", "+Attack", "+Dodge", "repair"].includes(verb)) return;
+    if (verb === "salvage" || verb === "reinforce") {
+      const piece = this.aimedRepairPiece();
+      if (!piece || piece.owner !== actor.id || actor.mantle || this.repairJob ||
+          String(piece.propIndex) !== arg || this.clock < this.useUntil) return;
+      const cost = this.fortRecipe(piece.id)?.[2]?.branch ?? 0;
+      if (verb === "salvage") {
+        if (piece.stash) return this.say("Empty storage first.");
+        this.remove(piece);
+        const refund = Math.floor(cost/2);
+        if (refund) add(actor,"branch",refund);
+        this.say("Dismantled " + label(piece.id) + " · +" + refund + " wood");
+      } else {
+        if (piece.reinforced || count(actor,"branch") < 2) return this.say("Needs 2 wood or already reinforced.");
+        add(actor,"branch",-2);
+        piece.reinforced = true;
+        piece.health += Math.ceil((STRUCTURE_HEALTH[piece.id] ?? 48)*.5);
+        this.showPiece(piece);
+        this.say("Reinforced · +50% structural capacity");
+      }
+      this.useUntil = this.clock+.42;
+      this.contact("build",actor,piece,piece.y+.7);
+      this.rivalNoise(actor,14,"build");
+      return;
+    }
     if (verb === "repair") {
       this.beginRepair();
       return;
@@ -498,7 +525,7 @@ export class SoloArena {
       if (this.meleeStarted !== null || this.bufferedMelee) this.cancelCharge();
       if (actor.strike && this.clock - actor.strike.start < actor.strike.duration * 0.4) {
         actor.windup = 0;
-        actor.strike = null;
+        actor.strike = actor.nextGear = null;
         actor.cooldown = 0.2;
       }
       this.startGuard(actor);
@@ -529,6 +556,7 @@ export class SoloArena {
     if (verb === "cycle" && this.focus.length) {
       this.focusChoice = (this.focusChoice + (arg === "-1" ? -1 : 1) + this.focus.length) % this.focus.length;
     }
+    if (verb === "weapon" || verb === "equip" || verb === "pack" && Object.hasOwn(weapons,arg)) this.build = null;
     if (verb === "weapon") {
       const owned = Object.keys(weapons).filter(id => id === "fists" || count(actor, id));
       equips(actor, owned[(owned.indexOf(actor.weapon) + (arg === "-1" ? -1 : 1) + owned.length) % owned.length]);
@@ -541,7 +569,8 @@ export class SoloArena {
       if (!count(actor, arg) && actor.armor === arg) actor.armor = "";
       this.drop(actor.x + Math.sin(actor.yaw), actor.z + Math.cos(actor.yaw), { [arg]: 1 }, false, stocks);
     }
-    if (verb === "craft" && surplus === undefined) this.craft(arg, amount === undefined ? 1 : amount === "3" ? 3 : 0);
+    if (verb === "craft" && surplus === undefined) this.craft(arg, amount === undefined ? 1 : amount === "max" ? "max" : amount === "3" ? 3 : 0);
+    if (verb === "makeEquip" && Object.hasOwn(weapons,arg) && this.craft(arg)) { this.build=null; equips(actor,arg); }
     if (verb === "build") {
       const recipe = [...builds, ...playerFortRecipes(this)].find(row => row[0] === arg);
       if (recipe && (recipe[3]?.blueprint || recipeAffordable(actor, recipe, true))) {
@@ -570,7 +599,9 @@ export class SoloArena {
 
   craft(id, batches = 1) {
     const recipe = crafts.find(row => row[0] === id);
-    if (!recipe || !(batches === 1 || batches === 3 && (id === "arrows" || id === "bolts"))) return;
+    if (!recipe) return;
+    if (batches === "max") batches = Math.min(99,...Object.entries(recipe[2]).map(([k,n])=>Math.floor(count(this.player,k)/n)));
+    if (!Number.isInteger(batches) || batches<1 || batches>99) return;
     if (!recipeAffordable(this.player, recipe, false, batches)) {
       const missing = Object.entries(recipe[2]).filter(([material, need]) => count(this.player, material) < need * batches)
         .map(([material, need]) => (need * batches - count(this.player, material)) + " " + label(material).toLowerCase());
@@ -580,9 +611,9 @@ export class SoloArena {
     pay(this.player, recipe, false, batches);
     add(this.player, id, recipe[1] * batches);
     if (Object.hasOwn(shields, id)) this.player.preferredShield = id;
-    equips(this.player, id);
     const output = recipe[1] * batches;
     this.say("Made " + label(id).toLowerCase() + (output > 1 ? " ×" + output : "") + ".");
+    return true;
   }
 
   usePack(id) {
@@ -672,6 +703,7 @@ export class SoloArena {
     this.pieces.push(piece);
     this.showPiece(piece);
     this.rivalNoise(actor, 14, "build");
+    this.contact("build",actor,piece,piece.y+.24,1,0);
   }
 
   showPiece(piece) {
@@ -679,6 +711,8 @@ export class SoloArena {
     const record = itemRow(id, x, y, z, w, h, d, "structure", angle, lit);
     record[13] = Boolean(open);
     record[15] = Boolean(piece.shelterFrame);
+    record[17] = piece.health / Math.ceil((STRUCTURE_HEALTH[id] ?? 48)*(piece.reinforced?1.5:1));
+    record[18] = piece.reinforced;
     this.changes.set(piece.propIndex, record);
   }
 
@@ -719,13 +753,14 @@ export class SoloArena {
 
   repairStatus(piece = this.aimedRepairPiece()) {
     if (!piece) return null;
-    const maxHealth = STRUCTURE_HEALTH[piece.id] ?? 48;
+    const maxHealth = Math.ceil((STRUCTURE_HEALTH[piece.id] ?? 48)*(piece.reinforced ? 1.5 : 1));
     const active = this.repairJob?.piece === piece;
     let reason = "";
     if (piece.repaired) reason = "Already repaired";
     else if (piece.health >= maxHealth) reason = "At full health";
     else if (count(this.player, "branch") < REPAIR_WOOD) reason = "Need 1 wood";
-    return { enabled: !active && !reason, reason, target: label(piece.id), woodNeeded: REPAIR_WOOD, active };
+    return { enabled: !active && !reason, reason, target: label(piece.id), hp:Math.ceil(piece.health), maxHealth, pieceId:piece.propIndex,
+      owned:piece.owner===this.player.id, reinforced:!!piece.reinforced, woodNeeded: REPAIR_WOOD, active };
   }
 
   beginRepair() {
@@ -757,7 +792,7 @@ export class SoloArena {
     }
     if (this.clock - started >= REPAIR_SECONDS) {
       add(this.player, "branch", -REPAIR_WOOD);
-      const maxHealth = STRUCTURE_HEALTH[piece.id] ?? 48;
+      const maxHealth = Math.ceil((STRUCTURE_HEALTH[piece.id] ?? 48)*(piece.reinforced ? 1.5 : 1));
       piece.health = Math.min(maxHealth, piece.health + maxHealth * REPAIR_FRACTION);
       piece.repaired = true;
       this.repairJob = null;
@@ -789,8 +824,8 @@ export class SoloArena {
     }
     for (const node of this.map.nodes) {
       if (this.removed.has(node.propIndex)) continue;
-      if (node.type === "tree") addOption(node, "resource", "Harvest tree");
-      if (node.type === "stone") addOption(node, "resource", "Mine stone");
+      if (node.type === "tree") addOption(node, "resource", (actor.weapon==="hatchet"?"Chop tree · ":"Strip fiber · ") + (this.nodeHealth.get(node.propIndex) ?? 7) + "/7");
+      if (node.type === "stone") addOption(node, "resource", "Mine stone · " + (this.nodeHealth.get(node.propIndex) ?? 3) + "/3");
       if (node.type === "fiber") addOption(node, "resource", "Gather fiber");
       if (node.type === "berry") addOption(node, "resource", "Gather berries");
     }
@@ -819,7 +854,10 @@ export class SoloArena {
           clueDistance = range;
         }
       }
-      if (piece.id === "fire") addOption(piece, "campfire", piece.lit ? "Cook game" : "Light campfire");
+      if (piece.id === "fire") {
+        addOption(piece,"campfire",piece.lit?"Cook game":"Light campfire");
+        if (piece.lit) addOption(piece,"extinguish","Extinguish fire");
+      }
       if (piece.id === "storage") addOption(piece, "storage", piece.stash ? "Retrieve supplies" : "Stash food & materials");
       if (piece.id === "rain_barrel") addOption(piece, "barrel", "Drink · " + Math.floor(storedWater(piece, this.clock)) + "/80");
       if (piece.id === "gate" || piece.id === "reinforced_gate") addOption(piece, "gate", piece.open ? "Close gate" : "Open gate");
@@ -843,6 +881,7 @@ export class SoloArena {
       this.loot(actor, target);
       this.say("Took " + Object.entries(target.items).map(([id, quantity]) => quantity + " " + label(id).toLowerCase()).join(", ") + ".");
     } else if (kind === "resource") {
+      if (!this.nodeVisible(actor,target)) return this.say("Move closer to the exposed side.");
       this.harvest(target);
     } else if (kind === "storage") {
       if (target.stash) {
@@ -868,7 +907,13 @@ export class SoloArena {
     } else if (kind === "water") {
       actor.hydration = Math.min(100, actor.hydration + 55);
       if (count(actor, "waterskin")) actor.water = 42;
+      this.contact("water",actor,target,actor.y+.1,.66,0);
       this.say(count(actor, "waterskin") ? "Drank and filled your waterskin." : "Drank fresh water.");
+    } else if (kind === "extinguish") {
+      target.lit=false;
+      this.showPiece(target);
+      this.contact("earth",actor,target,target.y+.25,.9,0);
+      this.say("Campfire extinguished.");
     } else if (kind === "campfire") {
       if (!target.lit) {
         target.lit = true;
@@ -886,6 +931,8 @@ export class SoloArena {
         this.say("The gate is blocked.");
       } else {
         target.open = !target.open;
+        this.contact("build",actor,target,target.y+.85,.4);
+        this.rivalNoise(actor,9,"build");
         this.showPiece(target);
       }
     } else if (kind === "wildlife") {
@@ -915,6 +962,46 @@ export class SoloArena {
     }
   }
 
+  // Short, bounded history shared across seats. A renderer never consumes another seat's effects.
+  contact(kind, actor, target, y, force = 1, radius = 0.29) {
+    const angle = heading(actor, target);
+    const x = target.x - Math.sin(angle) * radius, z = target.z - Math.cos(angle) * radius;
+    this.contacts.push({ id: ++this.contactId, born: this.clock, kind, x, y, z, angle, force, owner: actor.id });
+    if (this.contacts.length > 36) this.contacts.shift();
+    return {x,y,z,angle};
+  }
+
+  resourceContact(actor, reach, pitch) {
+    let best, nearest = reach;
+    for (const node of this.map.nodes) {
+      const span = distance(actor, node);
+      if (span > reach + 3 || this.removed.has(node.propIndex)) continue;
+      const row = this.world.props[node.propIndex];
+      const radius = this.nodeRadius(node);
+      const angle = angleDifference(actor.yaw, heading(actor, node));
+      const side = Math.abs(Math.sin(angle) * span);
+      if (Math.abs(angle) > 1.2 || side > radius + .24) continue;
+      const run = Math.max(.01, span * Math.cos(angle) - Math.sqrt(Math.max(0,radius*radius-side*side)));
+      const base = row?.[2] ?? this.map.heightAt(node.x,node.z);
+      const y = actor.y + (actor.crouch ? .82 : 1.18) + pitch * run;
+      if (run > nearest || y < base - .25 || y > base + (row?.[7] ?? 3) + .2 || !this.nodeVisible(actor,node)) continue;
+      nearest = run;
+      best = node;
+    }
+    return best;
+  }
+
+  nodeRadius(node) {
+    const row = this.world.props[node.propIndex];
+    return node.type === "stone" ? Math.min(row?.[6] || 2,row?.[8] || 2)*.45 :
+      node.type === "tree" ? (row?.[6] || .6)*.5 : .34;
+  }
+
+  nodeVisible(actor,node) {
+    const angle = heading(actor,node), r = Math.min(distance(actor,node),this.nodeRadius(node)+.04);
+    return this.lineClear(actor,{x:node.x-Math.sin(angle)*r,z:node.z-Math.cos(angle)*r});
+  }
+
   harvest(node, actor = this.player) {
     if (this.removed.has(node.propIndex)) return;
     const notify = message => { if (actor === this.player) this.say(message); };
@@ -927,19 +1014,33 @@ export class SoloArena {
       notify("Use your hands for fiber or equip a hatchet.");
       return;
     }
+    if (node.type === "tree" && !hatchet) {
+      if (this.clock >= (node.regrow ?? 0)) node.stripped = 0;
+      if (node.stripped >= 3) return notify("Bark stripped · use a hatchet for wood.");
+      node.stripped++;
+      node.regrow = this.clock + 45;
+    }
     const health = (this.nodeHealth.get(node.propIndex) ?? (node.type === "tree" ? 7 : 3)) -
       (node.type === "tree" && !hatchet ? 0 : 1);
     this.nodeHealth.set(node.propIndex, health);
+    const wood = node.type === "tree", solid = wood || node.type === "stone";
+    const base = this.world.props[node.propIndex]?.[2] ?? this.map.heightAt(node.x,node.z);
+    const point = this.contact(solid ? wood && hatchet ? "wood" : wood ? "leaf" : "stone" : "leaf",
+      actor,node,solid ? Math.max(base+.16,actor.y+(actor.crouch?.82:1.18)+Math.sin(actor===this.player?this.input.pitch||0:0)*Math.max(0,distance(actor,node)-this.nodeRadius(node))) : base+.55,
+      health <= 0 ? 1.7 : 1,this.nodeRadius(node));
+    if (solid && hatchet) this.scars.set(node.propIndex,{...point,wood,base,cx:node.x,cz:node.z,
+      radius:this.nodeRadius(node),wear:1-health/(wood?7:3),born:this.clock});
+    if (actor === this.player && solid) actor.swing = .48;
     if (node.type === "tree") {
       add(actor, "fiber", 1);
       if (hatchet) {
         add(actor, "branch", 2);
         this.rivalNoise(actor, 35, "chop");
       }
-      notify(hatchet ? "Collected wood and fiber." : "Collected fiber. A hatchet cuts wood.");
+      notify(hatchet ? "+2 branches · +1 fiber · " + (health ? health + "/7 trunk" : "Tree falling") : "Collected fiber. A hatchet cuts wood.");
     } else if (node.type === "stone") {
       add(actor, "stone", 2);
-      notify("Collected stone.");
+      notify("+2 stone · " + (health ? health + "/3 rock" : "Depleted"));
     } else if (node.type === "berry") {
       if (actor.hunger > 80) {
         add(actor, "berries", 1);
@@ -1162,7 +1263,7 @@ export class SoloArena {
     if (!actor.alive || actor.resistUntil > this.clock || actor.climb) return;
     actor.stagger = seconds;
     actor.resistUntil = this.clock + seconds + 0.9;
-    actor.strike = null;
+    actor.strike = actor.nextGear = null;
     actor.windup = 0;
     actor.guard = false;
     actor.guardUntil = 0;
@@ -1209,6 +1310,7 @@ export class SoloArena {
         actor.strike = null;
         const power = (actor.heavy ? 1.5 : 1) * (counter ? (actor.weapon === "warden" ? 1.35 : 1.15) : 1);
         this.attack(actor, power, weapon, prey);
+        if (actor.nextGear) { equips(actor,actor.nextGear); actor.nextGear=null; }
       }
     }
     if (actor === this.player && this.bufferedMelee && actor.cooldown <= 0) {
@@ -1275,7 +1377,7 @@ export class SoloArena {
     if (target) {
       if (target.evade > 0) return;
       let amount = this.defend(target, actor, weapon.damage * strength);
-      if (amount <= 0) return;
+      if (amount <= 0) { this.contact("guard",actor,target,target.y+1.2); return; }
       if (weapon === weapons.fangs) {
         actor.combo = this.clock - actor.lastCombo < 0.85 ? actor.combo + 1 : 1;
         actor.lastCombo = this.clock;
@@ -1289,7 +1391,7 @@ export class SoloArena {
         }
       }
       if (weapon === weapons.thornhook) target.slowedUntil = this.clock + 0.6;
-      this.damage(target, amount, actor, { height: reachHeight(target) });
+      this.damage(target, amount, actor, { height: reachHeight(target), shove: weapon === shove });
       if (weapon === shove) this.pushAway(actor, target);
       else if (weapon.stagger || actor.heavy) this.staggerActor(target, (weapon.stagger || 0) + (actor.heavy ? 0.16 : 0));
       return;
@@ -1297,14 +1399,17 @@ export class SoloArena {
     const animal = prey ||
       (actor === this.player && this.wildlife.find(candidate => candidate.health > 0 && aligned(candidate)));
     if (animal?.health > 0 && aligned(animal)) {
+      this.contact("hit",actor,animal,this.map.heightAt(animal.x,animal.z)+.75);
       animal.health -= weapon.damage * strength;
       if (actor === this.player) this.hitUntil = this.clock + 0.23;
       return;
     }
     if (actor !== this.player || weapon === shove) return;
-    const prop = this.focus.find(option => option.kind === "resource" && distance(actor, option.target) <= Math.max(weapon.reach, 2.85));
+    const prop = this.resourceContact(actor, weapon.reach, incline);
     if (prop) {
-      this.harvest(prop.target);
+      if (prop.type==="tree" && actor.weapon!=="hatchet" && actor.weapon!=="fists" || prop.type==="stone" && actor.weapon!=="hatchet")
+        this.contact(prop.type==="tree"?"wood":"stone",actor,prop,handHeight,.42,this.nodeRadius(prop));
+      this.harvest(prop);
       this.refreshFocus();
       return;
     }
@@ -1314,6 +1419,14 @@ export class SoloArena {
       handHeight + incline * distance(actor, candidate) <= candidate.y + candidate.h + 0.2 &&
       this.lineClear(actor, candidate, [candidate]));
     if (piece) this.damageFort(piece, weapon.damage * strength * (weapon.siege ?? 1), actor);
+    else if (incline < -.22) {
+      const reach = Math.min(weapon.reach,(handHeight-actor.y)/-incline);
+      const x=actor.x+Math.sin(actor.yaw)*reach,z=actor.z+Math.cos(actor.yaw)*reach;
+      const ground=this.map.heightAt(x,z), water=this.map.surfaceAt(x,z);
+      const surface=Math.max(ground,water);
+      if (Math.abs(handHeight+incline*reach-surface)<.22 && this.lineClear(actor,{x,z}))
+        this.contact(water>ground?"water":"earth",actor,{x,z},surface+.06,.8,0);
+    }
   }
 
   pushAway(actor, target) {
@@ -1324,8 +1437,9 @@ export class SoloArena {
   }
 
   damageFort(piece, damage, actor) {
+    this.contact("wood",actor,piece,piece.y+Math.min(1,piece.h*.6),1,Math.min(piece.w,piece.d)*.5);
     piece.health = (piece.health ?? STRUCTURE_HEALTH[piece.id] ?? 48) - damage;
-    if (piece.health > 0) return;
+    if (piece.health > 0) { this.showPiece(piece); return; }
     this.remove(piece);
     const wood = Math.min(this.fortRecipe(piece.id)?.[2].branch ?? 0, piece.id === "fire" ? 1 : 2);
     if (wood > 0 || piece.stash) {
@@ -1393,6 +1507,9 @@ export class SoloArena {
   blockShield(actor, amount, source, ranged) {
     const seat = this.seatOf(actor);
     if (seat && seat !== this.view) return this.withSeat(seat, () => this.blockShield(actor, amount, source, ranged));
+    this.contact("guard",source,actor,actor.y+1.15,1,.44);
+    const attacker=this.seatOf(source);
+    if(attacker){ attacker.hitUntil=this.clock+.18;source.confirmKind="guard"; }
     const type = shieldType(actor);
     const timed = !ranged && this.clock - actor.guardStarted <= (type === "buckler" ? 0.29 : 0.22);
     const stock = shieldDurabilities(actor);
@@ -1418,9 +1535,20 @@ export class SoloArena {
     if (source) {
       const incoming = contact.angle ?? heading(actor, source);
       if (actor.armor) amount *= actor.armor === "scrap_cuirass" ? 0.64 : 0.79;
+      actor.hitForce = clamp(.22 + amount/52);
+      actor.hitYaw = incoming + Math.PI;
       if (actor === this.player) this.impactAngle = incoming;
+      const kind = amount >= actor.health ? "down" : actor.armor ? "armor" : "hit";
+      this.contact(kind,source,actor,actor.y+clamp(contact.height ?? 1.13,.28,1.78),.65+actor.hitForce);
+      if (!contact.shove && !actor.climb && !actor.mantle && !actor.dodge && amount < actor.health) {
+        const distance = contact.angle != null ? .18 : source.heavy ? .85 :
+          ({fists:.15,knife:.1,hatchet:.4,sword:.35,spear:.65,maul:.65})[source.weapon] ?? .32;
+        const resist = this.clock < (actor.bracedUntil || 0) ? .32 : 1;
+        actor.kick = { yaw:actor.hitYaw, left:.17, distance:distance*resist*(actor.armor?.68:1)*(actor.guard?.45:1) };
+        actor.bracedUntil = this.clock + .42;
+      }
       const attacker = this.seatOf(source);
-      if (attacker) attacker.hitUntil = this.clock + 0.25;
+      if (attacker) { attacker.hitUntil = this.clock + 0.25; source.confirmKind = kind; }
       actor.woundedAt = this.clock;
       if (actor !== this.player) actor.decision = this.clock;
     }
@@ -1465,6 +1593,13 @@ export class SoloArena {
         shot.range -= stride;
         if (shot.range <= 0 || shot.y <= this.map.heightAt(shot.x, shot.z) ||
             !this.map.canOccupy(shot.x, shot.z, this.removed, shot.y, 0.025, 0)) {
+          if(shot.range>0 && !shot.deflected) {
+            const surface=this.map.surfaceAt(shot.x,shot.z);
+            const ground=this.map.heightAt(shot.x,shot.z);
+            const object=this.map.nodes.find(n=>!this.removed.has(n.propIndex) && (n.type==="tree"||n.type==="stone") && distance(n,shot)<=this.nodeRadius(n)+.25);
+            this.contact(object ? object.type==="tree"?"wood":"stone" : surface>ground?"water":"earth",
+              shot.owner,before,Math.max(ground+.05,before.y),.72,0);
+          }
           if (shot.model === "arrow" && shot.range > 0 && !shot.deflected) {
             // Find the surface inside the last simulation step so the shaft
             // is still visible even when the tip crossed a thin object.
@@ -1536,6 +1671,7 @@ export class SoloArena {
         const animal = this.wildlife.find(candidate => candidate.health > 0 && distance(candidate, shot) < 0.86 &&
           Math.abs(this.map.heightAt(candidate.x, candidate.z) + 0.7 - shot.y) < 0.68);
         if (animal) {
+          this.contact("hit",shot.owner,animal,shot.y);
           animal.health -= shot.damage;
           const shooter = this.seatOf(shot.owner);
           if (shooter) shooter.hitUntil = this.clock + 0.25;
@@ -2218,6 +2354,15 @@ export class SoloArena {
     actor.hurt = Math.max(0, actor.hurt - seconds);
     actor.swing = Math.max(0, actor.swing - seconds);
     actor.shieldRecovery = Math.max(0, actor.shieldRecovery - seconds);
+    if (actor.kick && seconds > 0) {
+      const k = actor.kick, before = k.left;
+      k.left = Math.max(0,k.left-seconds);
+      const length = k.distance * (before**2-k.left**2)/(.17**2);
+      const n = Math.ceil(length/.1), a = k.yaw-actor.yaw;
+      if (!actor.climb && !actor.mantle) for (let j=0;j<n;j++)
+        this.move(actor,Math.sin(a),Math.cos(a),seconds/n,length/seconds);
+      if (!k.left || actor.climb || actor.mantle) actor.kick = null;
+    }
     this.updateCombat(actor, seconds);
     const recovery = actor.strike || actor.stagger || actor.dodge ? 0 :
       (actor.frostUntil > this.clock ? 32 : 16) * (1 - .68 * (actor.strain || 0));
@@ -2382,13 +2527,16 @@ export class SoloArena {
         z: leaning ? cameraZ : z, yaw, pitch: this.input.pitch || 0 },
       storm: this.storm, workSound: this.recentWorkSound(),
       propChanges: [...this.changes],
+      contacts: this.contacts.filter(c => this.clock-c.born<.72 && distance(actor,c)<40),
+      marks: [...this.scars.values()].filter(s => distance(actor,s)<30),
+      simTime: this.clock, viewer: actor.id,
       actors: this.actors.filter(other => other !== actor && distance(actor, other) < 105)
         .map(other => [other.x, other.y, other.z, other.yaw, other.alive, other.crouch,
           other.style, other.name, other.yaw, other.anim, other.speed, other.weapon,
           hasShield(other), shieldRaised(other), Number(hasShield(other) ? shieldRaised(other) : other.guard), other.reload / 4,
           other.crossbowLoaded, other.swing, this.clock - other.woundedAt < 0.43 ? other.hurt / 0.43 : 0,
           other.armor, 0, count(other, "arrows") > 0,
-          other.windup, other.heavy, other.evade, other.stagger, shieldType(other), other.climb || 0]),
+          other.windup, other.heavy, other.evade, other.stagger, shieldType(other), other.climb || 0, other.hitYaw ?? other.yaw]),
       wildlife: this.wildlife.filter(animal => !animal.harvested && distance(actor, animal) < 85)
         .map(animal => [animal.model, animal.x, this.map.heightAt(animal.x, animal.z), animal.z, animal.yaw, animal.health > 0, animal.phase]),
       tracks: this.footprints.filter(track => distance(actor, track) < 18)
@@ -2436,12 +2584,13 @@ export class SoloArena {
         repair,
         charge,
         zone: this.map.zoneAt?.(x, z) || "Arena",
-        impact: actor.hurt > 0.15 ? actor.hurt : 0, impactAngle: this.impactAngle, impactStrength: 0.7,
+        impact: actor.hurt > 0.15 ? actor.hurt : 0, impactAngle: this.impactAngle, impactStrength: actor.hitForce ?? .7, confirmKind: actor.confirmKind,
         confirmed: Math.max(0, this.hitUntil - this.clock),
         buildId: this.build?.[0] || "", buildProblem: error,
         useAction: repair?.enabled || repair?.active ? "repair" : selected?.kind || "",
         focusOptions: this.focus.map(option => option.title), focusChoice: this.focusChoice
       },
+      stats: weapons,
       pack: Object.entries(actor.bag).map(([id, quantity]) => wildGear[id] ?
         [id, label(id), quantity, wildGear[id][1], wildGear[id][2]] : [id, label(id), quantity])
         .sort((a, b) => a[1].localeCompare(b[1])),

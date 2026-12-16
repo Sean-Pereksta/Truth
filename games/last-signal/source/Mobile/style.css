@@ -267,7 +267,17 @@ progress::-moz-progress-bar { background: var(--fill, var(--accent)); border-rad
 }
 #notice { color: var(--accent); }
 #feed { color: var(--muted); }
-.arena[data-hurt="true"]::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 44px 4px #963d2ab8; pointer-events: none; }
+.arena::after,.seat-hud::after {
+ content:""; position:absolute; inset:0; pointer-events:none;
+ background:radial-gradient(ellipse at center,transparent 38%,#89090555 75%,#a80c06eb 106%);
+ opacity:clamp(0,calc(var(--danger,0) + var(--injury,0)),1); transition:opacity .1s;
+}
+.critical::after { animation:danger-pulse .82s ease-in-out infinite alternate }
+@keyframes danger-pulse { to {filter:brightness(1.44)} }
+@media(prefers-reduced-motion:reduce){.critical::after{animation:none}}
+.reticle[data-hit="true"] {border-radius:2px;transform:rotate(45deg) scale(1.45);border-width:2px}
+.reticle[data-kind="armor"][data-hit="true"] { border-color:#b0eeff }
+.reticle[data-kind="down"][data-hit="true"] { border-color:#ff674c;background:#ca4629b0 }
 
 .controls {
   position: absolute;
@@ -633,3 +643,71 @@ button.gear-need { min-height: 44px; }
   .seat-gear { font-size:11px; padding:6px; line-height:1.35; }
   .seat-stats,.seat-info { padding:3px 6px; line-height:1.25; }
 }
+
+/* Field kit */
+.drawer.field-kit {
+ width:min(850px,100%); max-height:min(93dvh,770px); padding:clamp(8px,1.5vw,18px);
+ background:linear-gradient(135deg,#202d2bed,#101919fa 70%);border-color:#d6c19352;
+ box-shadow:0 20px 70px #020807af;backdrop-filter:blur(16px);
+}
+.field-kit .drawer-heading h2 {font:700 21px system-ui;letter-spacing:-.04em}
+.field-kit button,.field-kit select,.field-kit input {font-size:13px;min-height:38px;border-radius:9px}
+.field-kit :focus-visible {outline:2px solid #ffda8a;outline-offset:-2px}
+.field-kit .gear-tabs {gap:6px;margin:10px 0}
+.field-kit button[aria-pressed=true] {background:#e9c183;color:#201a10;border-color:#ffdda4}
+#kit-filterbar {display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,36%);gap:7px;margin-bottom:7px}
+#kit-filterbar>* ,.gear-item select {min-width:0;background:#0d1716;color:#f5ecd9;padding:5px 9px;border:1px solid #c2d2ae42}
+.gear-item select {width:100px;max-width:100%}
+.field-kit .gear-list {scrollbar-color:#718578 transparent;align-content:start;display:flex;flex-direction:column}
+.field-kit .gear-group {flex:none;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:8px}
+.gear-group h3,.gear-materials {grid-column:1/-1}
+.field-kit .gear-group h3 {font:700 11px system-ui;letter-spacing:.16em;text-transform:uppercase;margin:9px 0 1px}
+.field-kit .gear-item {padding:12px;border:1px solid #bed2b327;border-radius:12px;grid-template-columns:40px minmax(0,1fr);align-content:start;gap:11px;background:#263532cc}
+.field-kit .gear-item[data-held=true] {border-color:#e6bf7d;background:#433e2c}
+.field-kit .gear-item[data-ready=true] {border-left:3px solid #9bc8a2}
+.field-kit .gear-item>.gear-icon {height:40px;width:40px;background:linear-gradient(130deg,#455048,#171f21)}
+.field-kit .gear-item>.gear-icon:before {font-size:24px}
+.field-kit .gear-item-actions {grid-column:1/-1;display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.field-kit .gear-item-actions button:first-child:not(.kit-star):not(.drop):enabled {background:#ded2ad;color:#132520;font-weight:700}
+.field-kit .kit-star {color:#edc386;min-width:38px}
+#belt {position:absolute;bottom:calc(var(--bottom,0px) + 8px);left:50%;transform:translateX(-50%);display:flex;
+ max-width:calc(100% - 2 * var(--actions) - 44px);overflow:auto;gap:4px;touch-action:pan-x;scrollbar-width:none}
+#belt button {position:relative;flex:none;width:clamp(48px,6.3vw,76px);padding:4px 2px;display:grid;justify-items:center;gap:1px;min-height:48px;background:#101b1bd9;border-radius:9px}
+#belt button[aria-pressed=true] {border-color:#f5c26d;background:#4a371ce8;box-shadow:inset 0 -3px #ffca78}
+#belt small,#belt b {position:absolute;top:2px;font-size:10px}
+#belt small {left:3px;color:#ffd285}
+#belt b {right:3px}
+#belt .gear-icon {border:none;background:none}
+#belt button>span:last-of-type {max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px}
+.arena:has(#equipment:not([hidden])) #belt {display:none}
+#tracked {position:absolute;left:var(--left);top:31%;font-size:11px;max-width:25%;pointer-events:none}
+#tracked div {margin:3px 0;padding:5px;background:#101b1bca;border-left:2px solid #e8bc77}
+#manage {position:absolute;top:64%;left:50%;transform:translateX(-50%);font-size:12px;max-width:42vw;background:#162521de}
+.seat-gear {border-radius:14px;border:1px solid #b9a27670;box-shadow:0 12px 48px #0610108a}
+.seat-gear>div {padding:4px 8px;border-radius:5px;margin-block:2px;background:#233430}
+.seat-gear.radial {width:min(84%,340px,42vh);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:radial-gradient(#091715ed,#273936e8)}
+.seat-gear.radial strong {max-width:45%;text-align:center}
+.seat-gear.radial>div {position:absolute;transform:translate(-50%,-50%);font-size:clamp(9px,1.4vh,13px);max-width:31%;line-height:1.15;text-align:center}
+@media(max-width:610px){
+ #belt {max-width:60vw;bottom:calc(3 * var(--pad) + 24px)}
+ #belt button {width:54px}
+ #belt button:disabled {display:none}
+ #manage {top:58%}
+}
+@media(max-height:510px){
+ .drawer.field-kit {max-height:100%;padding:6px}
+ .field-kit .drawer-heading {position:absolute;right:6px;top:6px}
+ .field-kit .drawer-heading h2 {display:none}
+ .field-kit .gear-tabs {margin:0 54px 5px 0}
+ .field-kit .gear-options {margin:0;position:absolute;right:8px;top:50px}
+ .field-kit #kit-filterbar {margin-right:116px}
+ .seat-gear>div {padding:1px 5px}
+ #tracked {display:none}
+}
+
+.gear-icon:has(svg)::before {display:none}
+.gear-item>.gear-icon svg {width:26px;height:26px}
+.reticle[data-kind="guard"][data-hit=true]{border-radius:50%;border-color:#b2cadd}
+@media (pointer:coarse){.field-kit button,.field-kit select {min-height:44px}}
+
+.gear-icon svg {stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}

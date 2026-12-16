@@ -4,11 +4,11 @@ namespace LastSignal {
     public partial class Game {
         public static bool IsHarvestTree(Prop p) {
             if(p==null||p.Kind=="pickup")return false;
-            switch(p.Model){case "tree":case "oak":case "birch":case "pine":case "pinon":case "snow_fir":return true;default:return false;}
+            switch(p.Model){case "tree":case "oak":case "birch":case "pine":case "pinon":case "wild_cypress":case "wild_palm":case "snow_fir":return true;default:return false;}
         }
         public static bool IsHarvestRock(Prop p) {
             if(p==null||p.Kind=="pickup")return false;
-            switch(p.Model){case "rock":case "boulder":case "mesa_rock":case "snow_boulder":case "sand_hoodoo":return true;default:return false;}
+            switch(p.Model){case "rock":case "boulder":case "mesa_rock":case "snow_boulder":case "ice_teeth":case "sand_hoodoo":return true;default:return false;}
         }
         static bool Harvestable(Prop p){return IsHarvestTree(p)||IsHarvestRock(p);}
         void HarvestNotice(Actor actor,string message) {
@@ -31,6 +31,7 @@ namespace LastSignal {
             int amount=Math.Min(actor.Heavy?2:1,(int)Math.Ceiling(node.HP/wear));
             actor.Add(tree?"branch":"stone",amount);
             node.HP=Math.Max(0,node.HP-wear*amount);
+            Contact(tree?"wood":"stone",actor,contact,node.HP<=0?1.7f:1);
             HitEffect(tree?"wood":"spark",contact.X,contact.Y,contact.Z,actor.Heavy?10:6);
             SoundAt(actor,tree?35:29,tree?"chop":null);Cue(tree?"wood":"guard",contact.X,contact.Z,32);
             if(tree){
@@ -42,7 +43,7 @@ namespace LastSignal {
                 }
             }
             string reward=tree?"+"+amount+" wood  ·  +1 fiber":"+"+amount+" stone";
-            HarvestNotice(actor,node.HP>0?reward:reward+(tree?"  ·  Tree felled":"  ·  Rock face depleted"));
+            HarvestNotice(actor,node.HP>0?reward+"  ·  "+(int)Math.Ceiling(node.HP/wear)+" more hits":reward+(tree?"  ·  Tree felled":"  ·  Rock face depleted"));
             return true;
         }
     }

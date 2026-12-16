@@ -30,6 +30,34 @@ namespace LastSignal
         // consumes the gameplay RNG or changes deterministic match outcomes.
         public readonly ImpactDrop[] ImpactDrops=new ImpactDrop[160];
         public readonly ImpactMark[] ImpactMarks=new ImpactMark[88];
+        // Compact event history for browser spectators and online seats.
+        internal sealed class ContactEvent {
+            public int id,owner;
+            public string kind;
+            public float born,x,y,z,angle,force;
+        }
+        internal readonly System.Collections.Generic.List<ContactEvent> Contacts=new System.Collections.Generic.List<ContactEvent>();
+        int contactSequence;
+        internal void Contact(string kind,Actor actor,ImpactSite site,float force){
+            if(Contacts.Count>=36)Contacts.RemoveAt(0);
+            Contacts.Add(new ContactEvent{id=++contactSequence,owner=actor.Id,kind=kind,born=Clock,x=site.X,y=site.Y,z=site.Z,
+                angle=(float)Math.Atan2(site.DX,site.DZ),force=force});
+        }
+        internal void Knock(Actor a,float angle,float distance){
+            if(!a.Alive||Arena.Climbing(a)||a.DodgeTime>0)return;
+            a.KnockLeft=.17f;a.KnockYaw=angle;
+            a.KnockDistance=distance*(Time<a.BraceUntil?.32f:1)*(String.IsNullOrEmpty(a.WornArmor)?1:.68f);
+            a.BraceUntil=Time+.42f;
+        }
+        void StepKnock(Actor a,float dt){
+            if(a.KnockLeft<=0)return;
+            if(Arena.Climbing(a)){a.KnockLeft=0;return;}
+            float start=a.KnockLeft;
+            a.KnockLeft=Math.Max(0,start-dt);
+            float delta=a.KnockDistance*(start*start-a.KnockLeft*a.KnockLeft)/(.17f*.17f);
+            int steps=(int)Math.Ceiling(delta/.1f);
+            for(int i=0;i<steps;i++)Arena.Move(this,a,(float)Math.Sin(a.KnockYaw)*delta/steps,(float)Math.Cos(a.KnockYaw)*delta/steps);
+        }
         public float IncomingImpact,IncomingAngle,IncomingStrength,ConfirmedImpact;
         public float ImpactWorldTime {get;private set;}
         int nextDrop,nextMark;
@@ -43,6 +71,7 @@ namespace LastSignal
 
         void ResetImpacts()
         {
+            Contacts.Clear();
             Array.Clear(ImpactDrops,0,ImpactDrops.Length);
             Array.Clear(ImpactMarks,0,ImpactMarks.Length);
             nextDrop=nextMark=0;
