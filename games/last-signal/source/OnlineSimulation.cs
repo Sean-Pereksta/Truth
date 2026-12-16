@@ -35,7 +35,9 @@ namespace LastSignal {
             public bool guardHeld;
             public float bufferedPower,bufferedUntil;
             public HashSet<Keys> Held=new HashSet<Keys>();
-            public bool PadActive,PadCrouch,PadSprint;
+            public bool PadActive,PadCrouch,PadSprint,PadConnected;
+            public int PadEpoch;
+            public string PadName="";
             public float PadMoveX,PadMoveY,PadLean;
             public string BuildId="",BuildProblem="",ActionId="",ActionArgument="";
             public float BuildAngle,UseX,UseY,UseZ,UseProgress,ActionElapsed,ActionTotal;
@@ -61,6 +63,7 @@ namespace LastSignal {
                 Swap(ref IncomingStrength,ref g.IncomingStrength); Swap(ref ConfirmedImpact,ref g.ConfirmedImpact);
                 Swap(ref switchTo,ref g.switchTo); Swap(ref bufferedWeapon,ref g.bufferedWeapon);
                 Swap(ref guardHeld,ref g.guardHeld); Swap(ref bufferedPower,ref g.bufferedPower); Swap(ref bufferedUntil,ref g.bufferedUntil);
+                Swap(ref PadConnected,ref g.PadConnected); Swap(ref PadEpoch,ref g.PadDeviceEpoch); Swap(ref PadName,ref g.PadName);
                 Swap(ref PadActive,ref g.PadActive); Swap(ref PadCrouch,ref g.PadCrouch); Swap(ref PadSprint,ref g.PadSprint);
                 Swap(ref PadMoveX,ref g.PadMoveX); Swap(ref PadMoveY,ref g.PadMoveY); Swap(ref PadLean,ref g.PadLean);
                 Swap(ref BuildId,ref g.BuildId); Swap(ref BuildProblem,ref g.BuildProblem);

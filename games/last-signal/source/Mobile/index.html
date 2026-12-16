@@ -17,6 +17,28 @@
         <label for="name">Contestant name</label>
         <input id="name" name="name" maxlength="20" autocomplete="nickname" enterkeyhint="go" placeholder="Contestant">
         <div id="solo-settings" class="solo-settings" hidden>
+          <label for="local-count">Local players</label>
+          <select id="local-count">
+            <option value="1">Solo · 23 bots</option>
+            <option value="2">Split screen · 2 players + 22 bots</option>
+          </select>
+          <label for="device-1">Player 1 controls</label>
+          <select id="device-1"><option value="keys">Keyboard &amp; mouse / touch</option></select>
+          <div id="second-seat" class="solo-settings" hidden>
+            <label for="second-name">Player 2 name</label>
+            <input id="second-name" maxlength="20" placeholder="Player 2">
+            <label for="device-2">Player 2 controller</label>
+            <select id="device-2"></select>
+            <label for="local-layout">Screen layout</label>
+            <select id="local-layout"><option value="side">Side by side</option><option value="stack">Top and bottom</option></select>
+          </div>
+          <details class="pad-help">
+            <summary>Connect a controller &amp; see controls</summary>
+            <p>Press a button on each connected controller. Use the numbered selectors to assign each one. In split screen Player 1 can also use a keyboard and mouse.</p>
+            <p>Left stick moves, right stick looks. L3 toggles sprint, R3 crouches. A jumps, B dodges, X interacts and Y changes gear. RT attacks, LT guards, RB shoves and LB throws.</p>
+            <p>D-pad up opens the pack, left crafts, right builds and down cycles targets. Menu pauses.</p>
+            <p><strong>Building</strong> · Left/right cycle pieces you can afford. Down picks a wall. Hold LT for fine aim. LB/RB rotate, A places once, hold RT to extend, B cancels. Y opens the catalog and up opens blueprints. In the catalog, LB/RB switch categories and Y filters ready pieces.</p>
+          </details>
           <label for="solo-map">Arena</label>
           <select id="solo-map" name="arena">
             <option value="0">Crownwood Basin</option>
@@ -58,6 +80,7 @@
   </main>
 
   <section id="arena" class="arena" aria-label="Arena" hidden>
+    <div id="local-hud" hidden></div>
     <canvas id="view" aria-label="First-person view"></canvas>
     <div id="look" class="look" aria-hidden="true"></div>
     <header class="hud">

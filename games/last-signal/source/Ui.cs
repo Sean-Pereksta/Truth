@@ -135,8 +135,8 @@ namespace LastSignal {
         string At(float x,float y) {
             for(int i=hits.Count-1;i>=0;i--)if(hits[i].Rect.Contains(x,y))return hits[i].Id;return "";
         }
-        void Observe(Game g){string s=g.Mode+"/"+g.Panel;if(s==route)return;route=s;hits.Clear();bind="";padBind="";Looking=false;
-            string p=g.Panel; selected=p=="custom"?"startcustom":p=="pause"?"resume":p=="settings"?"sensitivity":p=="bindings"?"keyForward":p=="controller"?"padpreset":p=="padbinds"?"padkeyJump":p=="craft"||p=="build"?"workFirst":p=="pack"?"pack0":g.Mode=="menu"?"play":g.Mode=="dead"?"spectate":g.Mode=="results"?"replay":"";
+        void Observe(Game g){string s=g.Mode+"/"+g.Panel+(g.SplitFinished?"/local-results":"");if(s==route)return;route=s;hits.Clear();bind="";padBind="";Looking=false;
+            string p=g.Panel; selected=p=="local"?"localFirst":g.SplitFinished?"localStart":p=="custom"?"startcustom":p=="pause"?"resume":p=="settings"?"sensitivity":p=="bindings"?"keyForward":p=="controller"?"padpreset":p=="padbinds"?"padkeyJump":p=="craft"||p=="build"?"workFirst":p=="pack"?"pack0":g.Mode=="menu"?"play":g.Mode=="dead"?"spectate":g.Mode=="results"?"replay":"";
             if(p!="craft"&&p!="build"){materialView="";materialReturn="";}
             workOffset=0;workRecipe="";
             selected=OnlineSelection(g,selected);packOffset=0;hoverMoved=false;}
@@ -144,10 +144,20 @@ namespace LastSignal {
         public Bitmap Paint(Game g,int width,int height) {
             width=Math.Max(1,width);height=Math.Max(1,height);float fit=Math.Min(1f,Math.Min(1400f/width,900f/height));int iw=Math.Max(1,(int)(width*fit)),ih=Math.Max(1,(int)(height*fit));
             if(image==null||image.Width!=iw||image.Height!=ih){if(pen!=null)pen.Dispose();if(image!=null)image.Dispose();image=new Bitmap(iw,ih,PixelFormat.Format32bppPArgb);pen=Graphics.FromImage(image);}
-            scale=Math.Min(iw/1280f,ih/720f);sw=iw/scale;sh=ih/scale;fx=(float)iw/width/scale;fy=(float)ih/height/scale;
+            scale=g.SplitScreen&&!g.SharedMenu&&g.Panel==""?Math.Min(iw/900f,ih/510f):Math.Min(iw/1280f,ih/720f);sw=iw/scale;sh=ih/scale;fx=(float)iw/width/scale;fy=(float)ih/height/scale;
             pen.ResetTransform();pen.Clear(Color.Transparent);pen.ScaleTransform(scale,scale);pen.SmoothingMode=SmoothingMode.AntiAlias;pen.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             Observe(g);if(hoverMoved&&!g.PadActive&&Captures(g)&&bind==""&&padBind==""){string over=At(mx*fx,my*fy);if(over!="")selected=over;hoverMoved=false;}hits.Clear();
             if(g.Mode!="menu"&&g.Player!=null&&g.Panel!="pause"&&g.Panel!="settings"&&g.Panel!="bindings"&&g.Panel!="controller"&&g.Panel!="padbinds"&&g.Mode!="results"&&g.Mode!="dead")Hud(g);
+            if(g.Panel=="local"){LocalSetup(g);return image;}
+            if(g.SplitFinished){LocalResults(g);return image;}
+            if(g.SplitScreen&&!g.SharedMenu){
+                Box(0,0,sw,3,g.Player.Id==0?Gold:Ivory);
+                T("P"+(g.Player.Id+1),22,54,17,Gold,true,true);
+                if(g.Mode=="dead"){
+                    Mid("Eliminated   /   #"+g.Player.Placement,sw/2,sh/2-15,28,Ivory,true);
+                    return image;
+                }
+            }
             if(PaintOnline(g))return image;
             if(g.Panel=="custom")Custom(g);else if(g.Panel=="settings")Settings(g);else if(g.Panel=="bindings")Bindings(g);else if(g.Panel=="controller")Controller(g);else if(g.Panel=="padbinds")PadBindings(g);else if(g.Panel=="pause")Pause(g);
             else if(g.Panel=="craft"||g.Panel=="build")Workbench(g);else if(g.Panel=="pack")Pack(g);
@@ -163,8 +173,9 @@ namespace LastSignal {
             Line(x,y+214,x+51,y+214,Gold,2);T("Last survivor wins.",x,y+232,21,Ivory);
             T("23 rivals   /   Standard hunger   /   Arena events",x,y+268,13,Muted,false,true);
             Action("play","Play Arena",x,y+309,323,51,true);Action("custom","Custom Arena",x,y+370,323,45);
-            Action("multiplayer","Multiplayer",x,y+425,323,45);Action("settings","Settings",x,y+480,323,45);
-            HitBox("quit",x,y+535,140,32);T("Quit game",x+3,y+540,15,selected=="quit"?Gold:Muted);
+            Action("local","Split screen",x,y+425,323,45);Action("multiplayer","Multiplayer",x,y+480,323,45);
+            Action("settings","Settings",x,y+535,178,38);
+            HitBox("quit",x+195,y+535,128,38);T("Quit game",x+202,y+544,15,selected=="quit"?Gold:Muted);
             Right(g.PadActive?"A  Select      D-pad or left stick  Navigate":g.PadConnected?"Enter / A  Select      Arrows / D-pad  Navigate":"Enter  Select      Arrow keys  Navigate",sw-42,sh-36,13,Muted,false,true);
         }
         void Custom(Game g){
@@ -197,7 +208,7 @@ namespace LastSignal {
         static string SlotWeapon(string k){switch(k){case "Weapon 1":return "Knife";case "Weapon 2":return "Spear";case "Weapon 3":return "Bow";case "Weapon 4":return "Hatchet";case "Weapon 5":return "Sling";case "Weapon 6":return "Sword";case "Weapon 7":return "Crossbow";default:return "";}}
         void Pause(Game g){
             Backdrop();float x=sw*.08f,y=sh*.23f;Header(g.NetworkMatch?"Match menu":"Match paused",g.NetworkMatch?"The online round is live.":g.Zone,x,y);
-            Action("resume","Resume",x,y+107,316,49,true);Action("settings","Settings",x,y+166,316,45);Action("leave",g.NetworkMatch?(g.Online.IsHost?"Close hosted room":"Leave match"):"Return to title",x,y+222,316,45);PadHelp(g,"D-pad  Navigate      A  Select      B  Resume");
+            Action("resume","Resume",x,y+107,316,49,true);Action(g.SplitScreen?"local":"settings",g.SplitScreen?"Assign controllers":"Settings",x,y+166,316,45);Action("leave",g.NetworkMatch?(g.Online.IsHost?"Close hosted room":"Leave match"):"Return to title",x,y+222,316,45);PadHelp(g,"D-pad  Navigate      A  Select      B  Resume");
         }
         void Results(Game g){
             Backdrop();float x=sw*.075f,y=sh*.18f;bool done=g.Mode=="results";Mark(x+14,y+12,14);T(done?"FINAL SIGNAL":"SIGNAL LOST",x+38,y+1,15,Gold,true,true);

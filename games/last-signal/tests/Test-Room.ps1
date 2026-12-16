@@ -24,6 +24,11 @@ if($Mode -eq 'socket'){
     & $mobile managed-socket
     if($LASTEXITCODE){throw 'Managed arena lifecycle failed'}
     $nativeSources=(Get-ChildItem -LiteralPath (Join-Path (Split-Path $game) 'Source') -Filter '*.cs').FullName
+    $localChecks=Join-Path (Split-Path $game) 'LocalPlayChecks.exe'
+    & $compiler /nologo /optimize+ /platform:x64 /main:LocalPlayChecks /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/out:$localChecks" $nativeSources (Join-Path $PSScriptRoot 'LocalPlayChecks.cs')
+    if($LASTEXITCODE){throw 'Could not compile local controller checks'}
+    & $localChecks
+    if($LASTEXITCODE){throw 'Local controller checks failed'}
     $rockChecks=Join-Path (Split-Path $game) 'RockMovementChecks.exe'
     & $compiler /nologo /optimize+ /platform:x64 /main:RockMovementChecks /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/out:$rockChecks" $nativeSources (Join-Path $PSScriptRoot 'RockMovementChecks.cs')
     if($LASTEXITCODE){throw 'Could not compile rock movement checks'}

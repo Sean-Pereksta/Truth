@@ -347,7 +347,10 @@ export function playerFortPiece(arena, actor, draft, pitch) {
   }
   // Holding still at a corner must not queue a second, differently snapped
   // piece while the thumb remains down. Blueprints progress independently.
-  const last = arena.pieces.at(-1);
+  let last;
+  for (let i = arena.pieces.length - 1; i >= 0; i--) {
+    if (arena.pieces[i].owner === actor.id) { last = arena.pieces[i]; break; }
+  }
   const stationary = last?.owner === actor.id && last.id === id && active(arena, last) &&
     last.aim && distance(last.aim, draft) < 0.8 && Math.cos(last.aim.angle - draft.angle) > 0.98;
   const error = stationary ? "Move to the next build point." :
@@ -494,6 +497,8 @@ function fortPreference(arena, actor) {
 function constructionSite(arena, actor, kind) {
   const dimensions = blueprints[kind];
   const bearing = Math.round(actor.yaw / QUARTER) * QUARTER;
+  const threat = arena.clock - actor.lastSeen?.at < 22 ? actor.lastSeen : arena.difficulty >= 2 ? arena.storm : null;
+  let best = null, bestScore = -Infinity;
   for (const [u, v] of [[0, 0], [-3, 1], [3, 1], [0, 4], [0, -4], [-5, -3], [5, -3]]) {
     const point = offset(actor, u, v, bearing);
     if (!siteIsSafe(arena, point, dimensions.length * 2.5 + 13)) continue;
@@ -501,11 +506,23 @@ function constructionSite(arena, actor, kind) {
       const site = { ...point, angle: bearing + turn, y: arena.map.heightAt(point.x, point.z) };
       const pieces = layout(arena, kind, site);
       if (pieces.every((piece, index) => !placementProblem(arena, piece, pieces.slice(0, index), actor) && siteIsSafe(arena, piece, 14))) {
-        return { kind, site, pieces, next: 0 };
+        const candidate = { kind, site, pieces, next: 0, progressAt: arena.clock };
+        if (!arena.difficulty) return candidate;
+        // Prefer a dry escape on the back side and a defended front facing the
+        // last observed approach. Lookouts benefit more from elevation.
+        const exit = offset(site, 0, -2.8);
+        const ground = arena.map.heightAt(exit.x, exit.z);
+        if (!arena.canOccupy(exit.x, exit.z) || arena.map.surfaceAt(exit.x, exit.z) > ground + .25 ||
+            !siteIsSafe(arena, exit, 12) || Math.abs(ground - site.y) > 1.15) continue;
+        const toward = Math.cos((threat ? heading(site, threat) : bearing) - site.angle);
+        const rise = Math.min(1.5, site.y - actor.y);
+        const score = toward * 1.6 + rise * (kind === "lookout" ? 2 : .7) - distance(site, actor) * .31 -
+          distance(site, arena.storm) * .055;
+        if (score > bestScore) { best = candidate; bestScore = score; }
       }
     }
   }
-  return null;
+  return best;
 }
 
 function missingMaterial(arena, actor, piece) {
@@ -540,22 +557,44 @@ export function rivalFortCandidate(arena, actor, { enemy, sound }) {
       arena.clock - actor.woundedAt < 3 || distance(actor, arena.storm) < 17) return null;
 
   const inclination = fortPreference(arena, actor);
+  const skill = arena.difficulty ?? 1;
   let work = actor.fortWork;
-  if (work && (!siteIsSafe(arena, work.site, 12) || (!work.next && distance(actor, work.site) > 14))) {
+  if (work && (!siteIsSafe(arena, work.site, 12) || (!work.next && distance(actor, work.site) > 14) ||
+      distance(actor, work.site) > 33 || (work.next < work.pieces.length && arena.clock - work.progressAt > 38))) {
     work = actor.fortWork = null;
   }
   if (actor.campFrame && active(arena, actor.campFrame)) return null;
+  // Repair a breach at the original coordinates using the original recipe.
+  // Never revive a removed world object or charge for surviving sections twice.
+  if (work && skill >= 2 && !enemy && distance(actor, work.site) < 15) {
+    const gap = work.pieces.findIndex((piece, i) => i < work.next && !installed(arena, piece));
+    if (gap >= 0) {
+      const fresh = layout(arena, work.kind, work.site);
+      work.pieces = fresh.map((piece, i) => installed(arena, work.pieces[i]) ? work.pieces[i] : piece);
+      for (const [i, piece] of work.pieces.entries()) {
+        const parents = blueprints[work.kind][i][5] ?? [];
+        piece.supports = parents.map(index => work.pieces[index]);
+      }
+      work.next = gap;
+      work.stand = null;
+      work.progressAt = arena.clock;
+    }
+  }
   const post = !enemy && fortPost(arena, actor);
   if (post && (!work || work.next >= work.pieces.length)) return post;
   if (work && (work.next >= work.pieces.length || distance(actor, work.site) > 29)) return null;
   if (!work) {
-    if (inclination < 0.69 && (actor.health > 72 || inclination < 0.36)) return null;
-    const ranged = ["bow", "sling", "crossbow"].includes(actor.weapon);
+    if (inclination < .69 - .07 * skill && (actor.health > 72 || inclination < .36)) return null;
+    const ranged = ["bow", "sling", "crossbow", "whisperstring", "stormcaller"].includes(actor.weapon);
     const plans = inclination > 0.94 && actor.bag.scrap && (actor.bag.branch ?? 0) >= 5 ? ["stronghold"] : [];
-    if (inclination > 0.8 && ranged && ((actor.bag.branch ?? 0) >= 3 || actor.bag.hatchet)) plans.push("lookout");
-    if (inclination > 0.77 && ((actor.bag.branch ?? 0) >= 2 || actor.bag.hatchet)) plans.push("camp");
+    if (inclination > .80 - .05 * Math.max(0, skill - 1) && ranged && ((actor.bag.branch ?? 0) >= 3 || actor.bag.hatchet)) plans.push("lookout");
+    if (inclination > .77 - .07 * Math.max(0, skill - 1) && ((actor.bag.branch ?? 0) >= 2 || actor.bag.hatchet)) plans.push("camp");
     plans.push("hide");
     for (const kind of plans) {
+      const bill = blueprintBill(arena, blueprints[kind]);
+      // Avoid starting a large base if the only obtainable supplies cover a hide.
+      if (skill && kind !== "hide" && Object.entries(bill).some(([id, total]) =>
+        (actor.bag[id] || 0) < total && !materialNear(arena, actor, id, actor))) continue;
       work = constructionSite(arena, actor, kind);
       if (work) break;
     }
@@ -578,7 +617,7 @@ export function rivalFortCandidate(arena, actor, { enemy, sound }) {
     return null;
   }
   const point = gathering?.point || work.stand || work.site;
-  const score = 31 + inclination * 13 + (work.next ? 5 : 0) + (actor.health < 72 ? 4 : 0) -
+  const score = 31 + inclination * 13 + skill * 2 + (work.next ? 5 + skill * 2 : 0) + (actor.health < 72 ? 4 : 0) -
     (gathering ? 3 : 0) - (enemy ? 5 : 0);
   return { target: { ...point, fortWork: work, gathering }, score };
 }
@@ -682,6 +721,7 @@ export function stepRivalFort(arena, actor, seconds) {
     if (arena.clock < (work.nextStroke || 0)) return;
     work.nextStroke = arena.clock + 1.05;
     actor.yaw = heading(actor, source);
+    work.progressAt = arena.clock;
     if (source.items) arena.loot(actor, source);
     else {
       if (source.type === "tree") arena.equipFortTool(actor);
@@ -707,7 +747,8 @@ export function stepRivalFort(arena, actor, seconds) {
   actor.yaw = heading(actor, piece);
   actor.swing = 0.4;
   arena.installPiece(actor, arena.fortRecipe(piece.id), piece);
-  work.next++;
+  work.progressAt = arena.clock;
+  do { work.next++; } while (work.next < work.pieces.length && installed(arena, work.pieces[work.next]));
   work.nextStroke = arena.clock + 1.15;
   stop();
 }

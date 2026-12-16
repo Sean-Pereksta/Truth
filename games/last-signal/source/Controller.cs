@@ -71,7 +71,7 @@ namespace LastSignal
         void Interrupt(Game g)
         {
             if(g.PadActive&&(attackHeld||guardHeld||throwHeld))g.InputUnfocus();
-            attackHeld=guardHeld=throwHeld=viewChord=false;ClearMotion(g);repeat="";repeatIn=0;
+            StopPlacing();attackHeld=guardHeld=throwHeld=viewChord=false;ClearMotion(g);repeat="";repeatIn=0;
         }
         static void Stick(ref float x,ref float y,float zone)
         {
@@ -164,10 +164,7 @@ namespace LastSignal
                 if(Has(down,PadButtons.Start)){ui.Pad(g,"Start");}
                 else if(!String.IsNullOrEmpty(g.BuildId))
                 {
-                    g.PadMoveX=lx;g.PadMoveY=ly;g.PadLean=0;Look(g,rx,ry,dt);
-                    if(Has(down,PadButtons.B))g.InputCancel();
-                    else if(Has(down,PadButtons.A)||Has(down,PadButtons.RT))g.InputPlace(Has(now,PadButtons.LT));
-                    else if(Has(down,PadButtons.LB)||Has(down,PadButtons.RB))g.InputRotate(Has(down,PadButtons.LB)?-1:1);
+                    BuildFrame(g,ui,now&~blocked,down,lx,ly,rx,ry,dt);
                 }
                 else
                 {
@@ -237,7 +234,8 @@ namespace LastSignal
             foreach(string action in actions)
             {
                 if(!Has(down,Effective(g.Settings,action)))continue;
-                if(action=="Sprint"){g.PadSprint=!g.PadSprint;if(g.PadSprint)g.PadCrouch=false;}
+                if(action=="Build" && g.CanAct){SelectPiece(g,0);}
+                else if(action=="Sprint"){g.PadSprint=!g.PadSprint;if(g.PadSprint)g.PadCrouch=false;}
                 else if(action=="Crouch"){g.PadCrouch=!g.PadCrouch;if(g.PadCrouch)g.PadSprint=false;}
                 else
                 {

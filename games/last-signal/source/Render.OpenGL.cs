@@ -122,6 +122,7 @@ namespace LastSignal {
         static glLightfProc glLightf = null;
         delegate void glViewportProc(int x,int y,int w,int h);
         static glViewportProc glViewport = null;
+        static glViewportProc glScissor = null;
         delegate void glClearColorProc(float r,float g,float b,float a);
         static glClearColorProc glClearColor = null;
         delegate void glClearProc(uint mask);

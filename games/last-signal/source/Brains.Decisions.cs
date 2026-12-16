@@ -145,6 +145,10 @@ namespace LastSignal {
             float distancePenalty=Math.Max(0,d-(Ranged(a)?20f:7f))*(Ranged(a)?.35f:.65f);
             float fight=62f+readiness+weaponAdvantage+(m.Boldness-.5f)*9f+g.Level*2f+
                 (exposed?17f:0)+(supported?9f:0)+(opponentLeaving&&armed?6f:0)-distancePenalty;
+            // A healthy pursuer can capitalize before loot or a patrol draws it away.
+            bool advantage=PursuitReady(a) && a.Health>45f && (exposed || opponentLeaving ||
+                weaponAdvantage>6f || g.AliveCount<=4) && (!crowded || supported || exposed);
+            if(advantage)fight+=g.Level*(exposed?6f:4f);
             if(crowded)fight-=exposed?9f:23f;
             if(m.SawDuelUntil>g.Time && !exposed && d>5 && a.Hurt<=.02f)fight-=14f;
             if(m.Age<47 && Inside(a.X,a.Z,38f) && d>4f)fight-=crowded?17f:7f;
@@ -174,9 +178,17 @@ namespace LastSignal {
             if(!PursuitReady(a) || m.HasObservation || g.Time<m.WithdrawUntil)return;
             float readiness=(a.Health-63f)*.13f+(a.Stamina-45f)*.09f;
             float curiosity=(m.Curiosity-.5f)*10f;
+            if(a.Health>=50 && a.Stamina>36)curiosity+=g.Level*2.5f;
             Place lead;
             if(m.LostSight>0 && m.Enemy!=null && m.SearchLeg<3 && g.Time-m.SeenAt<11f) {
                 lead=m.LastSeen;
+                if(g.Level>=2 && m.ReadTarget==m.Enemy && g.Time-m.SeenAt<2.5f) {
+                    // Investigate the last observed direction, without polling an unseen actor.
+                    float ahead=Math.Min(.85f,(g.Time-m.SeenAt)*.7f);
+                    Place intercept=new Place(lead.X+m.ReadVX*ahead,lead.Z+m.ReadVZ*ahead);
+                    if(Arena.CanStand(g,intercept.X,Arena.Ground(g,intercept.X,intercept.Z),intercept.Z) &&
+                        ReachesInTime(g,a,intercept,4f))lead=intercept;
+                }
                 if(m.Job==Aim.Search && Dist(m.Goal.X,m.Goal.Z,lead.X,lead.Z)<9f) {
                     lead=m.Goal;
                     if(Dist(a.X,a.Z,lead.X,lead.Z)<1.8f)lead=SearchExit(g,a,m);
@@ -210,12 +222,16 @@ namespace LastSignal {
             if(m.RecoverUntil>g.Time && a.Count("spear")==0)item=FindSpentSpear(g,a,m);
             if(item==null && m.Job==Aim.Loot && m.Item!=null && !m.Item.Removed &&
                Dist(a.X,a.Z,m.Item.X,m.Item.Z)<30f)item=m.Item;
-            if(item==null)item=FindLoot(g,a,m,m.Expedition?15f:23f);
+            bool stocking=g.Level>0 && m.BuildInterest>=.60f-.06f*g.Level && m.FortsStarted<2 &&
+                !m.HasObservation && g.AliveCount>3 && a.Hunger>40f && a.Hydration>40f;
+            if(item==null)item=FindLoot(g,a,m,stocking?28f:m.Expedition?15f:23f);
             if(item!=null) {
                 Place pos=new Place(item.X,item.Z);
                 if(ReachesInTime(g,a,pos,3f)) {
                     bool gear=RankWeapon(item.Item)>RankWeapon(a.Weapon);
                     float need=!CombatReady(a)?(gear||item.Kind=="pack"?22f:9f):gear?11f:0;
+                    if(stocking && (item.Item=="hatchet" || item.Item=="branch" || item.Item=="fiber" || item.Item=="scrap"))
+                        need+=6f+2*g.Level;
                     if(item.Item=="meal")need+=Math.Max(0,66f-a.Hunger)*.65f;
                     if(item.Item=="bandage" && a.Health<70)need+=(70f-a.Health)*.33f;
                     Consider(g,m,ref best,Aim.Loot,pos,51f+need-TravelCost(g,a,pos)*.45f,item);
@@ -348,7 +364,8 @@ namespace LastSignal {
             if(!m.HasObservation && m.HeardFor<=0 && m.WithdrawUntil<=g.Time) {
                 Place fort;
                 float construction;
-                if(TryPlanFort(g,a,m,out fort,out construction) && ReachesInTime(g,a,fort,12f))
+                if(TryPlanFort(g,a,m,out fort,out construction) && ReachesInTime(g,a,fort,
+                    5f+(m.FortCandidate.Template.Count-m.FortCandidate.NextPiece)*(g.Level>=2?3f:4f)))
                     Consider(g,m,ref best,Aim.Build,fort,construction);
             }
             OfferPatrol(g,a,m,ref best);

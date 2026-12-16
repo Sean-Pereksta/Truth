@@ -53,7 +53,7 @@ namespace LastSignal {
             T("Left stick moves. Right stick looks.",x,t+224,17,Ivory);
             T("Hold View + D-pad left / right to peek.",x,t+251,15,Muted);
             T(PadReadable(g.Settings.PadButton("Previous weapon"))+" / "+PadReadable(g.Settings.PadButton("Next weapon"))+" switch carried weapons.",x,t+274,14,Muted);
-            T("Build with A, rotate with LB / RB, keep building with LT + A, or cancel with B.",x,t+296,14,Muted);
+            T("Build opens quick pieces. Hold RT to extend, LB / RB rotate, Y opens all.",x,t+296,14,Muted);
             T("Hold "+PadReadable(g.Settings.PadButton("Guard"))+" to raise a shield. Tap to parry with a weapon. Dodge with "+PadReadable(g.Settings.PadButton("Dodge"))+".",x,t+318,14,Muted);
             Action("back","Back",x,t+351,150,42);PadHelp(g,"D-pad  Navigate      A  Select      B  Back");
         }
@@ -90,6 +90,10 @@ namespace LastSignal {
         }
         public bool Pad(Game g,string button){
             g.PadActive=true;Observe(g);hoverMoved=false;
+            if(g.SplitScreen&&!g.SharedMenu&&g.Mode=="dead"){
+                if(button=="Start")g.Panel="pause";
+                return true;
+            }
             if(PadWaiting(g)){
                 if(button=="Start"||button=="Back"&&!PadChordWaiting(g)){padBind="";return true;}
                 if(g.Settings.SetPadBinding(padBind,button)){padBind="";Save(g.Settings);}return true;
@@ -109,6 +113,10 @@ namespace LastSignal {
                 if(g.Panel!="")Close(g);else if(g.Mode=="menu")selected="quit";return true;
             }
             if(button=="A"){ActivateSelected(g);return true;}
+            if(g.Panel=="build"||g.Panel=="craft"){
+                if(button=="Y"){WorkAction(g,"workReady");selected="workFirst";return true;}
+                if(button=="LT"||button=="RT"){WorkAction(g,button=="LT"?"workPrev":"workNext");return true;}
+            }
             if((g.Panel=="craft"||g.Panel=="build")&&(button=="LB"||button=="RB")){
                 if(materialView!="")WorkAction(g,button=="LB"?"workPrev":"workNext");
                 else {

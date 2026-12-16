@@ -31,6 +31,10 @@ namespace LastSignal {
             Observe(g);key=key&Keys.KeyCode;if(PadWaiting(g)){if(key==Keys.Escape)padBind="";return true;}
             if(bind!=""){ChangeBinding(g,key);return true;}
             if(OnlineKey(g,key))return true;
+            if(g.SplitScreen&&!g.SharedMenu&&g.Mode=="dead"){
+                if(key==Keys.Escape)g.PauseLocal("");
+                return true;
+            }
             if(key==Keys.Escape){
                 if(g.Panel!="")Close(g);else if(g.Mode=="match"&&g.BuildId!="")g.InputCancel();else if(g.Mode=="match"||g.Mode=="spectate"){g.InputUnfocus();g.Panel="pause";}else if(g.Mode=="menu")selected="quit";return true;
             }
@@ -64,7 +68,7 @@ namespace LastSignal {
             int i=choices.IndexOf(Base(selected));if(i<0)i=d>0?-1:0;selected=choices[(i+d+choices.Count)%choices.Count];hoverMoved=false;
         }
         static string Base(string s){if(s.EndsWith("+")||s.EndsWith("-"))return s.Substring(0,s.Length-1);return s;}
-        static bool IsField(string k){return k=="arena"||k=="bots"||k=="difficulty"||k=="hunger"||k=="events"||k=="fov"||k=="sensitivity"||k=="bob"||k=="padpreset"||k=="padsens"||k=="padinvert";}
+        static bool IsField(string k){return k=="localFirst"||k=="localSecond"||k=="layout"||k=="arena"||k=="bots"||k=="difficulty"||k=="hunger"||k=="events"||k=="fov"||k=="sensitivity"||k=="bob"||k=="padpreset"||k=="padsens"||k=="padinvert";}
         void ActivateSelected(Game g){
             if(g.Panel=="pack"&&selected.StartsWith("pack")){
                 FocusPackSlot(g);
@@ -74,6 +78,7 @@ namespace LastSignal {
         }
         void Close(Game g){
             if(CloseOnline(g))return;
+            if(g.Panel=="local"&&g.SplitScreen){g.Panel=g.SplitFinished?"":"pause";return;}
             if((g.Panel=="craft"||g.Panel=="build")&&materialView!=""){
                 string previous=materialReturn;materialView=materialReturn="";workOffset=0;workRecipe="";selected="workFirst";
                 if(previous!=""){
@@ -94,6 +99,7 @@ namespace LastSignal {
         void Activate(Game g,string id,int step){
             if(string.IsNullOrEmpty(id))return;
             if(id.EndsWith("-"))step=-1;string k=Base(id);
+            if(LocalAction(g,k,step))return;
             if(ActivateOnline(g,k))return;
             if(WorkAction(g,k))return;
             if(IsField(k)){

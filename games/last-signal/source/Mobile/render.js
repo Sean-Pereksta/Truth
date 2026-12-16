@@ -2759,8 +2759,40 @@ export class ArenaRenderer {
     }
   }
 
+  // Camera interpolation, hand animation and placement feedback are private.
+  // Inherit the same GPU buffers, terrain, textures and prop grid for both views.
+  localView() {
+    return Object.assign(Object.create(this), {
+      frame: null, look: null, currentCamera: null, lastCamera: null,
+      bowMotion: null, releasePose: null, placementAt: null
+    });
+  }
+
+  renderLocal(views, now, stacked) {
+    if (this.disposed || this.contextLost || !this.resize(now)) return;
+    const gl = this.gl, split = views.length > 1;
+    const w = this.canvas.width / (split && !stacked ? 2 : 1);
+    const h = this.canvas.height / (split && stacked ? 2 : 1);
+    if (split) gl.enable(gl.SCISSOR_TEST);
+    try {
+      views.forEach((view, index) => {
+        const x = stacked ? 0 : index * w, y = stacked && split ? (1 - index) * h : 0;
+        gl.viewport(x, y, w, h);
+        if (split) gl.scissor(x, y, w, h);
+        view.drawScene(now, w / h, split);
+      });
+    } finally {
+      if (split) gl.disable(gl.SCISSOR_TEST);
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    }
+  }
+
   render(now = performance.now()) {
     if (this.disposed || this.contextLost || !this.resize(now)) return;
+    this.drawScene(now, this.canvas.width / this.canvas.height, false);
+  }
+
+  drawScene(now, aspect, split) {
     const gl = this.gl;
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!this.frame || !this.terrainMesh) return;
@@ -2770,9 +2802,8 @@ export class ArenaRenderer {
     const elapsed = clamp((now - this.frameAt) / 1000, 0, 0.16);
     const clock = (frame.clock ?? 0) + elapsed;
     const conditions = skyConditions(frame, arena, camera);
-    const aspect = this.canvas.width / this.canvas.height;
     const fov = clamp(frame.fov ?? 77, 60, 98) * Math.PI / 180;
-    const vertical = Math.tan(fov / 2) / Math.min(1, aspect * 1.42);
+    const vertical = Math.tan(fov / 2) / (split ? clamp(aspect / 1.25, .78, 1.72) : Math.min(1, aspect * 1.42));
     const horizontal = vertical * aspect;
     const projection = [1 / horizontal, 1 / vertical];
 
@@ -2858,7 +2889,9 @@ export class ArenaRenderer {
     }
 
     this.groundCover(nearby, shadows, camera, horizontal);
-    this.renderShadows(camera, conditions, now, elapsed);
+    // Split views keep contact shadows. A shared directional map follows only one camera.
+    if (split) this.shadowMap.valid = false;
+    else this.renderShadows(camera, conditions, now, elapsed);
     this.drawSky(camera, conditions, projection, clock);
     this.shadeScene(camera, conditions, projection, clock, fire);
     const identity = [...pose(), ...solid];

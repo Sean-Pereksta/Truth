@@ -22,6 +22,15 @@ namespace LastSignal {
             if(Audio==null)return;
             OnlineSeat listener=activeView==0?null:Seat(activeView);
             float lx=listener==null?CamX:listener.CamX,lz=listener==null?CamZ:listener.CamZ,angle=listener==null?CamYaw:listener.CamYaw;
+            // Use the nearer local listener once so both seats hear nearby events
+            // without doubling the volume when their views overlap.
+            if(SplitScreen){
+                OnlineSeat other=activeView==0?Seat(1):null;
+                float sx=other==null?CamX:other.CamX,sz=other==null?CamZ:other.CamZ;
+                if(!Actors[0].Alive || (Actors[1].Alive && Distance(x,z,sx,sz)<Distance(x,z,lx,lz))){
+                    lx=sx;lz=sz;angle=other==null?CamYaw:other.CamYaw;
+                }
+            }
             float dx=x-lx,dz=z-lz,d=Distance(x,z,lx,lz);
             if(d>range)return;
             float side=d<.1f?0:(dx*(float)Math.Cos(angle)-dz*(float)Math.Sin(angle))/d;
@@ -35,7 +44,7 @@ namespace LastSignal {
             SoundAt(speaker,12);
         }
         void ClearMatch() {
-            onlineSeats=null;onlineHumanCount=0;activeView=0;
+            SplitScreen=false;onlineSeats=null;onlineHumanCount=0;activeView=0;
             FortFalls.Clear();
             ResetImpacts();ResetClimate();CancelAttackInput();
             Held.Clear(); Actors.Clear(); Animals.Clear(); Props.Clear(); Effects.Clear(); Noises.Clear(); Shots.Clear(); attackPitch.Clear();
@@ -50,16 +59,18 @@ namespace LastSignal {
             UpdateCamera(0);
         }
         public void Start(bool custom) { StartRound(custom,null,null); }
-        void StartRound(bool custom,OnlineSeat[] seats,string[] names) {
-            customLast=custom;ClearMatch();Mode="match";
+        void StartRound(bool custom,OnlineSeat[] seats,string[] names,bool local=false) {
+            customLast=custom;ClearMatch();Mode="match";SplitScreen=local;
             Seed=ForcedSeed!=0?ForcedSeed:(Guid.NewGuid().GetHashCode()&0x3fffffff);
             Rng=new Random(Seed); Level=custom?Settings.Difficulty:1;HungerLevel=custom?Settings.Hunger:1;EventsOn=!custom||Settings.Events;
             ArenaId=custom?Math.Min(Arena.MapCount-1,Math.Max(0,Settings.ArenaId)):nextStandardArena;
             if(!custom)nextStandardArena=(ArenaId+1)%Arena.MapCount;
             LoadArena();
-            int bots=custom?Math.Min(23,Math.Max(1,Settings.Bots)):23;
+            int bots=local?23:custom?Math.Min(23,Math.Max(1,Settings.Bots)):23;
             for(int i=0;i<=bots;i++){
                 int platform=(int)Math.Round(i*24d/(1+bots))%24;
+                // Swap the second spawn with the opposite platform before initializing brains.
+                if(local)platform=i==1?12:i==12?1:platform;
                 double angle=platform*Math.PI/12.0;float x=18*(float)Math.Sin(angle),z=18*(float)Math.Cos(angle);
                 Actor a=new Actor{Id=i,Name=Names[i],X=x,Z=z,Y=Arena.Ground(this,x,z),Yaw=(float)Math.Atan2(-x,-z),TeamColor=(i+Seed%6)%6};
                 Actors.Add(a);
@@ -186,13 +197,13 @@ namespace LastSignal {
         }
         public void Tick(float dt){
             if(FortFalls.Count>0)FortFalls.RemoveAll(fall=>Clock-fall.Start>=1.2f);
-            if(!Ready||dt<=0)return;
+            if(!Ready||dt<=0||SharedMenu)return;
             if(!HostingOnlineRound&&(Panel=="pause"||Panel=="settings"||Panel=="bindings"||Panel=="controller"||Panel=="padbinds"))return;
             Clock+=dt;
             if(Mode=="menu"){UpdateCamera(dt);return;}
             if(Mode=="results"){TickImpacts(dt);UpdateCamera(dt);return;}
             NoticeTime=Math.Max(0,NoticeTime-dt);EventTime=Math.Max(0,EventTime-dt);FeedTime=Math.Max(0,FeedTime-dt);
-            if(Countdown>0){Countdown-=dt;if(Countdown<=0){Countdown=0;EventText="The arena is live";EventTime=3.8f;GlobalCue("horn");} UpdateCamera(dt);return;}
+            if(Countdown>0){if(SplitScreen)WithOnlineSeat(1,view=>view.RefreshOnlineCamera(dt));Countdown-=dt;if(Countdown<=0){Countdown=0;EventText="The arena is live";EventTime=3.8f;GlobalCue("horn");} UpdateCamera(dt);return;}
             Time+=dt;Events();ClimateStep();
             foreach(Actor actor in Actors)StepDefense(actor,dt);
             if(HostingOnlineRound)StepOnlineMovement(dt);

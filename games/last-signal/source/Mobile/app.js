@@ -21,7 +21,9 @@ const backdrop = $("drawer-backdrop");
 const roster = $("roster");
 const key = location.hash.slice(1);
 const validKey = /^[a-zA-Z0-9_-]{24}$/.test(key);
-const soloMode = !validKey && new URLSearchParams(location.search).get("mode") === "solo";
+const requestedMode = new URLSearchParams(location.search).get("mode");
+const soloMode = !validKey && ["solo", "split"].includes(requestedMode);
+let localControls, localRound, onlinePad;
 const storageKey = "last-signal:seat:" + key;
 const directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const holdStops = new Set();
@@ -257,8 +259,8 @@ function setMode(next, message, error = false) {
   $("managed-rooms").hidden = next !== "join";
   join.hidden = (!validKey && !soloMode) || next === "lobby" || next === "playing";
   nameInput.disabled = next === "connecting";
-  joinButton.disabled = next === "connecting";
-  joinButton.textContent = soloMode ? "Start solo match" : resume ? "Reconnect" : "Join room";
+  joinButton.disabled = next === "connecting" || (soloMode && !localControls);
+  joinButton.textContent = soloMode ? ($("local-count").value === "2" ? "Start split screen" : "Start solo match") : resume ? "Reconnect" : "Join room";
   $("lobby").hidden = next !== "lobby";
   if (message !== undefined) setStatus(message, error);
 }
@@ -276,6 +278,8 @@ function clearBinary() {
 
 function leave() {
   if (soloMode) {
+    localRound?.dispose();
+    localRound = null;
     solo = null;
     resetRound();
     setMode("join", "Play a new match against 23 bots.");
@@ -354,19 +358,28 @@ function connect() {
 }
 
 async function startSolo() {
-  setMode("connecting", "Loading the solo arena…");
+  const devices = localControls?.selection() || ["keys"];
+  if (devices.length === 0) return;
+  localRound?.dispose();
+  localRound = null;
+  setMode("connecting", "Loading the arena…");
   $("replay").disabled = true;
   solo = null;
   resetRound();
   try {
     const { SoloArena } = await import("./solo.js");
     round = 1;
-    solo = new SoloArena({ name: playerName, round, arena: Number($("solo-map").value),
+    const secondName = devices.length === 2 ? ($("second-name").value.trim() || "Player 2") : "";
+    solo = new SoloArena({ name: playerName, secondName, round, arena: Number($("solo-map").value),
       difficulty: Number($("solo-difficulty")?.value ?? 1) });
     soloFrameAt = performance.now();
     setMode("playing");
     handleFrame(solo.world);
-    handleFrame(solo.frame());
+    if (devices.length === 2 || devices[0] !== "keys") {
+      localRound = localControls.start({ solo, renderer, devices, leave, replay: startSolo, playWorkSound });
+      arena.hidden = false;
+      room.hidden = true;
+    } else handleFrame(solo.frame());
   } catch (error) {
     console.error(error);
     solo = null;
@@ -515,6 +528,7 @@ function playWorkSound(cue) {
 }
 
 function resetRound() {
+  onlinePad?.reset();
   neutralize(false);
   lastWorkSoundAt = -Infinity;
   round = 0;
@@ -546,6 +560,7 @@ function handleFrame(packet) {
     room.hidden = true;
   }
   if (wasAlive && (!frame.player.alive || frame.winner)) {
+    onlinePad?.reset();
     neutralize(false);
     if (drawer !== "menu") closeDrawer();
   }
@@ -810,7 +825,7 @@ function renderHud() {
 }
 
 function canPlay() {
-  return phase === "playing" && frame?.player.alive && !frame.winner && frame.countdown <= 0 && !drawer;
+  return !onlinePad?.active && phase === "playing" && frame?.player.alive && !frame.winner && frame.countdown <= 0 && !drawer;
 }
 
 function queue(action) {
@@ -827,15 +842,22 @@ function sendInput() {
   const keyRight = Number(desktopKeys.has("KeyD")) - Number(desktopKeys.has("KeyA"));
   const keyForward = Number(desktopKeys.has("KeyW")) - Number(desktopKeys.has("KeyS"));
   const keyScale = Math.max(1, Math.hypot(keyRight, keyForward));
-  const moveRight = stickPointer === null ? keyRight / keyScale : right;
-  const moveForward = stickPointer === null ? keyForward / keyScale : forward;
-  const lean = Number(desktopKeys.has("KeyX")) - Number(desktopKeys.has("KeyZ"));
-  const running = sprint || desktopKeys.has("ShiftLeft") || desktopKeys.has("ShiftRight");
-  const crouching = crouch || desktopKeys.has("ControlLeft") || desktopKeys.has("ControlRight");
+  let moveRight = stickPointer === null ? keyRight / keyScale : right;
+  let moveForward = stickPointer === null ? keyForward / keyScale : forward;
+  let lean = Number(desktopKeys.has("KeyX")) - Number(desktopKeys.has("KeyZ"));
+  let running = sprint || desktopKeys.has("ShiftLeft") || desktopKeys.has("ShiftRight");
+  let crouching = crouch || desktopKeys.has("ControlLeft") || desktopKeys.has("ControlRight");
   if (solo) {
     solo.setInput({ right: moveRight, forward: moveForward, lean, yaw, pitch, sprint: running, crouch: crouching, actions });
     actions = [];
     return;
+  }
+  if (onlinePad && !drawer && !document.hidden && document.hasFocus()) {
+    const pad = onlinePad.sample(frame, yaw, pitch);
+    if (pad) {
+      ({ right:moveRight, forward:moveForward, lean, yaw, pitch, sprint:running, crouch:crouching, actions } = pad);
+      renderer.setLook(yaw, pitch);
+    }
   }
   const fragments = actions.map((action) => encoder.encode(action));
   const bytes = new Uint8Array(31 + fragments.reduce((size, part) => size + 1 + part.length, 0));
@@ -860,6 +882,7 @@ function sendInput() {
 }
 
 function neutralize(transmit) {
+  onlinePad?.reset();
   desktopKeys.clear();
   mouseActions.clear();
   desktopThrow = false;
@@ -952,7 +975,7 @@ document.addEventListener("pointerlockchange", () => {
     if (id !== null && look.hasPointerCapture(id)) look.releasePointerCapture(id);
   } else if (mouseLocked) {
     mouseLocked = false;
-    neutralize(true);
+    if (!onlinePad?.active) neutralize(true);
   }
 });
 document.addEventListener("mousemove", (event) => {
@@ -1391,7 +1414,7 @@ $("gear-ready").addEventListener("change", (event) => {
 
 join.addEventListener("submit", (event) => {
   event.preventDefault();
-  if ((!validKey && !soloMode) || phase !== "join") return;
+  if ((!validKey && !soloMode) || phase !== "join" || (soloMode && !localControls)) return;
   try {
     renderer ||= new ArenaRenderer($("view"), soloMode);
     renderer.setQuality($("quality").value);
@@ -1478,6 +1501,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 setInterval(() => {
+  if (localRound) return;
   if (solo) {
     const now = performance.now();
     const dt = Math.min(0.1, (now - soloFrameAt) / 1000);
@@ -1491,7 +1515,8 @@ setInterval(() => {
 }, 40);
 
 function draw(now) {
-  if (!arena.hidden && frame) {
+  if (localRound) localRound.update(now);
+  else if (!arena.hidden && frame) {
     const heading = frame.player.alive && !frame.winner ? yaw : frame.camera.yaw;
     const elapsed = (now - renderedFrameAt) / 1000;
     const incoming = Math.max(0, (frame.hud.impact || 0) - elapsed);
@@ -1510,10 +1535,23 @@ function draw(now) {
 }
 requestAnimationFrame(draw);
 if (soloMode) {
+  joinButton.disabled = true;
+  import("./local-play.js").then(({ setupLocal }) => {
+    localControls = setupLocal(requestedMode, joinButton, setStatus);
+    joinButton.disabled = false;
+  }).catch(error => {
+    console.error(error);
+    setStatus("Controller setup failed to load. Reload the page to try again.", true);
+  });
   $("solo-settings").hidden = false;
   $("browse-rooms").hidden = false;
   $("replay").hidden = false;
   setText($("leave"), "Leave match");
+}
+if (validKey) {
+  import("./local-play.js").then(({ OnlinePad }) => {
+    onlinePad = new OnlinePad();
+  }).catch(() => {}); // Older hosts serve only the original touch/keyboard client.
 }
 const suggestedName = new URLSearchParams(location.search).get("name");
 if (validKey && suggestedName && !resume) nameInput.value = suggestedName.slice(0, 20);

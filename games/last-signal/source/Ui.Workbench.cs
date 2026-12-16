@@ -113,15 +113,15 @@ namespace LastSignal {
                 Right(tag,left+369,row+11,12,ready?Moss:Muted,true,true);
             }
             if(entries.Count>WorkPageSize) {
-                WorkButton("workPrev",g.PadActive?"LB  Previous":"Previous",left,y+505,118,31,workOffset>0);
-                WorkButton("workNext",g.PadActive?"RB  Next":"Next",left+263,y+505,118,31,workOffset<entries.Count-WorkPageSize);
+                WorkButton("workPrev",g.PadActive?"LT  Previous":"Previous",left,y+505,118,31,workOffset>0);
+                WorkButton("workNext",g.PadActive?"RT  Next":"Next",left+263,y+505,118,31,workOffset<entries.Count-WorkPageSize);
             }
             if(focus!=null)WorkDetail(g,focus,details,y+140);
             if(g.ActionId=="craft"&&g.UseProgress>0){
                 T("Crafting",details,y+497,14,Gold,true);
                 Box(details+84,y+507,410,3,A(Muted,65));Box(details+84,y+507,410*Clamp(g.UseProgress,0,1),3,Gold);
             }
-            if(g.NoticeTime<=0)T(g.PadActive?"Left stick / D-pad  Browse     A  Select     Right stick  Look":
+            if(g.NoticeTime<=0)T(g.PadActive?"D-pad  Browse     LB / RB  Category     LT / RT  Page     Y  Ready only     A  Select     B  Back":
                 "Number keys  Quick select     Arrow keys  Browse     Right mouse  Look",left,y+550,12,Muted,false,true);
             if(g.NoticeTime>0&&!String.IsNullOrEmpty(g.Notice))Para(g.Notice,left,y+548,965,25,16,Gold);
         }

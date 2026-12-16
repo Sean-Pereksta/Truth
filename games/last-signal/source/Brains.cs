@@ -498,7 +498,7 @@ namespace LastSignal
                 m.VisibleRivals++;
                 bool exposed=b.Hurt>.04f || b.CrossbowReload>.12f;
                 float score=40f-d+(m.Enemy==b?4f:0f);
-                if(exposed && CombatReady(a))score+=7f+3f*m.Boldness;
+                if(exposed && CombatReady(a))score+=7f+3f*m.Boldness+g.Level*1.5f;
                 if(CombatReady(a))score+=Math.Max(0,RankWeapon(a.Weapon)-RankWeapon(b.Weapon))*.85f;
                 if(d<4f && (b.Swing>0 || b.Windup>0))score+=7f;
                 if(m.Opening && m.Rush && m.RushArmed && Inside(b.X,b.Z,21f))score+=8f;
@@ -676,11 +676,18 @@ namespace LastSignal
         {
             if(a.Hunger<78f) Survival.Eat(g,a);
             if(a.Hydration<68f && a.WaterCarried>=4f && Survival.SipSkin(g,a))m.Drinks++;
-            if(a.Count("spear")==0 && g.Time>m.RecoverUntil && (RankWeapon(a.Weapon)<3 || a.Count("sling")>0))
+            bool builder=g.Level>0 && m.BuildInterest>=.60f-.06f*g.Level && m.FortsStarted<2 && g.AliveCount>3;
+            if(builder && a.Count("hatchet")==0 && a.Count("branch")<5 && !m.HasObservation)
+                Survival.Craft(g,a,"hatchet");
+            // Reserve construction stock while armed and safe. Food and water
+            // still take priority when reserves start to drop.
+            bool saving=builder && CombatReady(a) && a.Health>55 && a.Hunger>46 && a.Hydration>46 &&
+                !m.HasObservation && (m.Fort==null || m.Fort.NextPiece<m.Fort.Template.Count);
+            if(!saving && a.Count("spear")==0 && g.Time>m.RecoverUntil && (RankWeapon(a.Weapon)<3 || a.Count("sling")>0))
                 Survival.Craft(g,a,"spear");
-            if(a.Count("sling")==0 && (RankWeapon(a.Weapon)<3 || a.Count("stone")>5))
+            if(!saving && a.Count("sling")==0 && (RankWeapon(a.Weapon)<3 || a.Count("stone")>5))
                 Survival.Craft(g,a,"sling");
-            if(a.Count("bow")==0 && a.Count("crossbow")==0 &&
+            if(!saving && a.Count("bow")==0 && a.Count("crossbow")==0 &&
                (a.Count("arrows")>1 || m.HuntInterest>.65f && a.Count("spear")>0))
                 Survival.Craft(g,a,"bow");
             if(a.Count("bow")>0 && a.Count("arrows")<2) Survival.Craft(g,a,"arrows");
@@ -731,6 +738,11 @@ namespace LastSignal
                     case "shield":quality=cnt==0&&(a.Count("sword")+a.Count("spear")>0)?28:0;break;
                     case "bandage":quality=cnt<2?20:0;break;
                     default: int rank=RankWeapon(p.Item);quality=rank>RankWeapon(a.Weapon)?25+rank*2:0;break;
+                }
+                if(g.Level>0 && m.BuildInterest>=.60f-.06f*g.Level && m.FortsStarted<2) {
+                    if(p.Item=="hatchet" && cnt==0)quality=42;
+                    if((p.Item=="fiber" || p.Item=="branch") && cnt<4)quality+=14;
+                    if(p.Item=="scrap" && cnt<2 && a.Count("hatchet")==0)quality+=11;
                 }
                 if(p.Kind=="pack") quality=32;
                 if(quality<=0) continue;
@@ -1115,7 +1127,8 @@ namespace LastSignal
             if(!a.Throwing && (a.Windup<=0 || !ranged))a.Yaw=ApproachAngle(a.Yaw,ideal,dt*(3.7f+level*1.0f));
             a.Crouch=false;
             if(a.Hurt>.03f && level==3 && m.GuardHabit>1f)m.FlankUntil=Math.Max(m.FlankUntil,g.Time+.60f);
-            bool flanking=level==3 && m.CanRead && !ranged && m.FlankUntil>g.Time;
+            bool flanking=level>=2 && m.CanRead && !ranged && (m.FlankUntil>g.Time ||
+                (m.ReadGuard && d<3.4f && a.Stamina>34 && g.Time-m.GuardSeenAt>.4f));
             bool backOpen=m.CanRead && Math.Abs(Angle(Heading(a.X-b.X,a.Z-b.Z)-b.Yaw))>1.13f;
             bool counter=level>=1 && m.CounterUntil>g.Time && m.CanRead;
             bool react=m.CanRead && m.ReadMotion && m.AnswerMotion && g.Time>=m.ReplyAt;
@@ -1231,8 +1244,10 @@ namespace LastSignal
             if(a.Windup>0 || a.Swing>0)speed*=level==3 && !ranged?(flanking?1f:.82f):.42f;
             a.Sprint=false;
             if(d>10 && !ranged && a.Stamina>skill.Reserve+30)speed=4.25f;
-            bool pursuit=m.CanRead && !m.Opening && !ranged && !a.Guard && !laneBlocked &&
-                d>reach*.64f && away>1.05f && PursuitReady(a) && ReachesInTime(g,a,m.LastSeen,4f);
+            bool pressing=level>0 && m.ExposedTarget==b && g.Time<m.ExposedUntil && a.Health>45 &&
+                d>reach*1.2f && (m.VisibleRivals<=1 || level==3 && m.Alliance!=null && m.Alliance.Active);
+            bool pursuit=m.CanRead && (!m.Opening || pressing && level>=2) && !ranged && !a.Guard && !laneBlocked &&
+                d>reach*.64f && (away>1.05f || pressing) && PursuitReady(a) && ReachesInTime(g,a,m.LastSeen,4f);
             if(pursuit)
             {
                 // Run toward a short visual intercept. The runner's next input
@@ -1404,6 +1419,7 @@ namespace LastSignal
             if(m.Scan<=0)
             {
                 m.Scan=m.Between(.36f,.66f)*(1.12f-.13f*g.Level);
+                if(m.Job==Aim.Combat || m.Job==Aim.Build || m.Job==Aim.Search)m.Scan*=1f-.08f*g.Level;
                 bool had=m.HasObservation;Actor previous=m.Enemy;
                 Observe(g,a,m);
                 if(m.HasObservation!=had || (m.HasObservation && (previous!=m.Enemy || g.Time<m.ExposedUntil)))m.Replan=0;

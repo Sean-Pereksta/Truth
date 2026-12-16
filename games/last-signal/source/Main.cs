@@ -24,22 +24,22 @@ namespace LastSignal {
             MinimumSize=new Size(700,480);SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.Opaque,true);
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Activated+=(s,e)=>{active=true;};
-            Deactivate+=(s,e)=>{active=false;Unlock();game.InputUnfocus();if(game.Mode=="match"&&game.Panel=="")game.Panel="pause";};
+            Deactivate+=(s,e)=>{active=false;Unlock();if(game.SplitScreen){if(!game.SharedMenu)game.PauseLocal("");return;}game.InputUnfocus();if(game.Mode=="match"&&game.Panel=="")game.Panel="pause";};
             FormClosing+=(s,e)=>{Unlock();game.Quit=true;};
             KeyDown+=(s,e)=>{HandleDown(e.KeyCode);e.SuppressKeyPress=true;e.Handled=true;};
             KeyUp+=(s,e)=>{HandleUp(e.KeyCode);e.SuppressKeyPress=true;e.Handled=true;};
-            MouseMove+=(s,e)=>{if(!locked){
+            MouseMove+=(s,e)=>{if(!locked&&!game.PadOnly){
                 Point pos=PointToScreen(new Point(e.X,e.Y));
                 if(active&&pointerSeen&&(Math.Abs(pos.X-lastPointer.X)+Math.Abs(pos.Y-lastPointer.Y)>3))ArenaPad.KeyboardMouse(game);
                 lastPointer=pos;pointerSeen=true;if(!game.PadActive)ui.MouseMove(e.X,e.Y);
             }};
-            MouseDown+=(s,e)=>{
+            MouseDown+=(s,e)=>{if(game.PadOnly)return;
                 ArenaPad.KeyboardMouse(game);
                 if(ui.Captures(game)){string before=game.Mode;ui.Click(game,e.X,e.Y,e.Button);if(before!=game.Mode||game.Panel=="")game.Unfocus();}
                 else HandleDown(MouseKey(e.Button));
             };
             MouseUp+=(s,e)=>{if(e.Button==MouseButtons.Right)ui.EndLook();HandleUp(MouseKey(e.Button));};
-            MouseWheel+=(s,e)=>{ArenaPad.KeyboardMouse(game);if(!ui.Scroll(game,e.Delta)&&game.CanAct){
+            MouseWheel+=(s,e)=>{if(game.PadOnly)return;ArenaPad.KeyboardMouse(game);if(!ui.Scroll(game,e.Delta)&&game.CanAct){
                 int direction=e.Delta>0?-1:1;
                 if(!String.IsNullOrEmpty(game.BuildId))game.InputRotate(-direction);
                 else if(game.FocusOptions.Count>1)game.InputCycle(-direction);
@@ -51,10 +51,11 @@ namespace LastSignal {
         protected override void OnPaintBackground(PaintEventArgs e){}
         protected override void OnPaint(PaintEventArgs e){}
         void HandleDown(Keys k){
+            if(game.PadOnly){if(k==Keys.Escape)game.PauseLocal("");return;}
             ArenaPad.KeyboardMouse(game);
             if(game.Held.Contains(k))return;
             if(ui.Captures(game)||k==Keys.Escape||game.Mode=="spectate"){
-                if(ui.Key(game,k)){game.Unfocus();game.Held.Add(k);return;}
+                if(ui.Key(game,k)){if(game.SplitScreen&&game.Panel=="pause")game.PauseLocal("");game.Unfocus();game.Held.Add(k);return;}
             }
             game.Held.Add(k);
             foreach(var pair in game.Settings.KeysMap)if(pair.Value==k){game.InputPress(pair.Key);break;}
@@ -62,7 +63,7 @@ namespace LastSignal {
         void HandleUp(Keys k){if(!game.Held.Remove(k))return;foreach(var pair in game.Settings.KeysMap)if(pair.Value==k){game.InputRelease(pair.Key);break;}}
         void Unlock(){if(locked){locked=false;Cursor.Clip=Rectangle.Empty;Cursor.Show();lastPointer=Cursor.Position;pointerSeen=true;}}
         public void PollMouse(){
-            bool want=active&&!game.Quit&&!game.PadActive&&game.Mode=="match"&&(game.Panel==""||ui.Looking)&&WindowState!=FormWindowState.Minimized;
+            bool want=active&&!game.Quit&&!game.PadOnly&&!game.PadActive&&game.Mode=="match"&&(game.Panel==""||ui.Looking)&&WindowState!=FormWindowState.Minimized;
             if(!want){Unlock();return;}
             Point center=PointToScreen(new Point(ClientSize.Width/2,ClientSize.Height/2));
             if(!locked){locked=true;Cursor.Clip=RectangleToScreen(ClientRectangle);Cursor.Position=center;Cursor.Hide();return;}
@@ -86,13 +87,13 @@ namespace LastSignal {
                         else if(args[0]=="--multiplayer")game.Panel="multiplayer";
                     }
                     w.Show();w.Update();
-                    using(var renderer=new Renderer(w.Handle))using(var audio=new ArenaAudio())using(var pad=new ArenaPad()){
+                    using(var renderer=new Renderer(w.Handle))using(var audio=new ArenaAudio())using(var pad=new ArenaPad())using(var local=new LocalPlay()){
                         game.Audio=audio.Cue;var sw=Stopwatch.StartNew();double prev=sw.Elapsed.TotalSeconds,acc=0;
                         double nextTitle=0;
                         while(!game.Quit&&!w.IsDisposed){
                             Application.DoEvents();if(game.Quit||w.IsDisposed)break;
                             double now=sw.Elapsed.TotalSeconds;double dt=Math.Min(.35,now-prev);prev=now;
-                            pad.Poll(game,ui,(float)dt,w.InputActive);w.PollMouse();
+                            local.Poll(game,ui,pad,(float)dt,w.InputActive);w.PollMouse();
                             bool minimized=w.WindowState==FormWindowState.Minimized;
                             bool onlineActive=online.Phase!="idle"&&online.Phase!="error";
                             if(minimized&&!onlineActive){Thread.Sleep(35);continue;}
@@ -106,7 +107,7 @@ namespace LastSignal {
                                 string caption="Last Signal  -  "+state;if(w.Text!=caption)w.Text=caption;nextTitle=now+.3;
                             }
                             int width=w.ClientSize.Width,height=w.ClientSize.Height;
-                            if(width>0&&height>0){renderer.Draw(game,width,height);renderer.Overlay(ui.Paint(game,width,height));renderer.Present();}
+                            if(width>0&&height>0){local.Draw(renderer,game,ui,width,height);renderer.Present();}
                             double spare=.0165-(sw.Elapsed.TotalSeconds-now);if(spare>.001)Thread.Sleep((int)(spare*1000));
                         }
                     }

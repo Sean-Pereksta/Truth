@@ -40,7 +40,7 @@ namespace LastSignal {
         static bool CanFundFort(Actor a,FortBlueprint template)
         {
             foreach(var need in template.Needs)
-                if(a.Count(need.Key)<need.Value+(need.Key=="fiber"?1:0))return false;
+                if(a.Count(need.Key)<need.Value)return false;
             return true;
         }
 
@@ -78,7 +78,8 @@ namespace LastSignal {
                 float x=a.X+Sin(bearing)*distance,z=a.Z+Cos(bearing)*distance;
                 float y=Arena.Ground(g,x,z);
                 if(Arena.WetDepth(g,x,z,y)>.15f || Math.Abs(y-a.Y)>1.45f || !Arena.CanStand(g,x,y,z))continue;
-                float front=g.Time-m.SeenAt<35f?Heading(m.LastSeen.X-x,m.LastSeen.Z-z):bearing;
+                float front=g.Time-m.SeenAt<35f?Heading(m.LastSeen.X-x,m.LastSeen.Z-z):
+                    g.Level>=2?Heading(g.StormNextX-x,g.StormNextZ-z):bearing;
                 for(int rotation=0;rotation<2;rotation++)
                 {
                     var frame=new Arena.FortFrame{X=x,Y=y,Z=z,Yaw=front+rotation*(float)Math.PI/2};
@@ -93,6 +94,11 @@ namespace LastSignal {
                     if(!fits || !StandForFortPiece(g,a,PlannedFortPiece(g,site,0),out site.WorkSpot))continue;
                     float score=Arena.Cover(g,x,z)*3f+Math.Min(g.StormMargin(x,z),35f)*.035f-
                         Dist(a.X,a.Z,site.WorkSpot.X,site.WorkSpot.Z)*.3f-rotation*.18f;
+                    if(g.Level>0) {
+                        float high=Math.Max(-1f,Math.Min(1f,y-a.Y));
+                        score+=high*(template==FortBlueprint.RaisedLookout?2f:.65f);
+                        score-=rotation*.35f+Dist(x,z,g.StormNextX,g.StormNextZ)*.065f;
+                    }
                     if(score>bestScore){best=site;bestScore=score;}
                 }
             }
@@ -156,6 +162,15 @@ namespace LastSignal {
             if(!FortWorkSafe(g,a,m) || g.Time<m.FortPauseUntil)return false;
 
             BotFort fort=m.Fort;
+            // Rebuild the first destroyed section using normal placement and
+            // inventory checks. Skip all surviving panels as work advances.
+            if(g.Level>=2 && fort!=null && FortSiteSafe(g,fort) &&
+                Dist(a.X,a.Z,fort.Frame.X,fort.Frame.Z)<17f) {
+                for(int i=0;i<fort.NextPiece;i++)if(fort.Placed[i].Removed) {
+                    fort.NextPiece=i;fort.LastProgress=g.Time;fort.ApproachUntil=0;
+                    break;
+                }
+            }
             if(fort!=null && (!FortSiteSafe(g,fort)||!FortIntact(fort)||
                 fort.NextPiece<fort.Template.Parts.Length && g.Time-fort.LastProgress>85f))
             { m.Fort=null; m.FortCandidate=null; fort=null; }
@@ -166,15 +181,16 @@ namespace LastSignal {
                 fort=m.FortCandidate;
             if(fort==null)
             {
-                if(g.Time<m.NextFortCheck || m.FortsStarted>=2 || m.BuildInterest<.60f)return false;
-                m.NextFortCheck=g.Time+m.Between(5f,9f);
+                if(g.Time<m.NextFortCheck || m.FortsStarted>=2 || m.BuildInterest<.60f-.06f*g.Level)return false;
+                m.NextFortCheck=g.Time+m.Between(5f,9f)-g.Level;
                 bool strongholdFunds=m.BuildInterest>=.82f && CanFundFort(a,FortBlueprint.Stronghold);
                 if(strongholdFunds)fort=FindFortSite(g,a,m,FortBlueprint.Stronghold);
                 bool savingForFort=m.BuildInterest>=.82f && m.FortsStarted==0 && a.Count("hatchet")>0 &&
-                    a.Count("scrap")>0 && !strongholdFunds && !g.IsNight;
+                    a.Count("scrap")>0 && !strongholdFunds && !g.IsNight && m.Age<58f &&
+                    g.StormMargin(a.X,a.Z)>32f;
                 if(!savingForFort)
                 {
-                    bool useHighGround=m.BuildInterest>=.73f || (m.BuildInterest>=.64f && Ranged(a));
+                    bool useHighGround=m.BuildInterest>=.73f || (m.BuildInterest>=.64f-.05f*g.Level && Ranged(a));
                     if(fort==null && useHighGround && CanFundFort(a,FortBlueprint.RaisedLookout))
                         fort=FindFortSite(g,a,m,FortBlueprint.RaisedLookout);
                     if(fort==null && m.BuildInterest>=.62f && CanFundFort(a,FortBlueprint.FieldCamp))fort=FindFortSite(g,a,m,FortBlueprint.FieldCamp);
@@ -191,7 +207,7 @@ namespace LastSignal {
                 if(!Arena.BuildFits(g,piece,a) || !StandForFortPiece(g,a,piece,out fort.WorkSpot))return false;
             }
             m.FortCandidate=fort; destination=fort.WorkSpot;
-            score=49f+m.BuildInterest*13f+(fort.NextPiece>0?5f:0)+(g.IsNight?2f:0)-
+            score=49f+m.BuildInterest*13f+(fort.NextPiece>0?5f+g.Level*2f:0)+(g.IsNight?2f:0)-
                 Dist(a.X,a.Z,destination.X,destination.Z)*.36f;
             return true;
         }
@@ -240,20 +256,28 @@ namespace LastSignal {
             if(m.FortWork<1.15f)return true;
             Prop placed=Survival.Build(g,a,piece);
             if(placed==null){PauseFort(g,m,7f);return true;}
-            if(fort.NextPiece==0)m.FortsStarted++;
+            if(fort.NextPiece==0 && fort.Placed[0]==null)m.FortsStarted++;
             fort.Placed[fort.NextPiece++]=placed;
+            while(fort.NextPiece<fort.Placed.Length && fort.Placed[fort.NextPiece]!=null &&
+                !fort.Placed[fort.NextPiece].Removed)fort.NextPiece++;
             fort.LastProgress=g.Time;
             if(fort.NextPiece==fort.Template.Parts.Length)
             {
                 m.NextFortCheck=g.Time+85f;
-                PauseFort(g,m,18f);
+                PauseFort(g,m,18f-g.Level*3f);
             }
             else
             {
                 // Break after initial cover and every other component so a
                 // half-finished project leaves time for food, patrol and fights.
                 float pause=fort.NextPiece==1 || fort.NextPiece%2==0?m.Between(4f,8f):.8f;
-                PauseFort(g,m,pause);
+                if(g.Level>=2) {
+                    // Re-evaluate after each segment but do not walk off the job
+                    // to patrol when the next funded section is within reach.
+                    m.FortWork=0;
+                    fort.ApproachUntil=0;
+                    m.Replan=0;
+                } else PauseFort(g,m,pause*(1f-g.Level*.19f));
             }
             return true;
         }

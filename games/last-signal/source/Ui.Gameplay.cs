@@ -124,6 +124,7 @@ namespace LastSignal {
             if(g.UseProgress>0&&g.UseProgress<=1&&Project(g,g.UseX,g.UseY,g.UseZ,out px,out py)&&px>=0&&px<=sw&&py>=0&&py<=sh){
                 px=Clamp(px+28,60,sw-60);py=Clamp(py-8,115,sh-120);Dot(px,py,13,A(Ink,210));Ring(px,py,10,A(Ivory,91),2);
                 using(var p=new Pen(Gold,2.9f))pen.DrawArc(p,px-10,py-10,20,20,-90,360*Clamp(g.UseProgress,0,1));}
+            if(g.PadActive && g.BuildId!=""){PadBuildGuide(g,cx,cy);return;}
             if(!string.IsNullOrWhiteSpace(g.Hint)&&g.Countdown<=0&&(g.Time-hintAt<5.5f||g.UseProgress>0||g.BuildId!="")){
                 string message=g.Hint;float w=Math.Min(sw-122,Width(message,15,true)+26);
                 bool teaching=g.BuildId!=""&&!g.Dismissed&&fortTip!=""&&g.Time<fortTipUntil;
@@ -187,7 +188,9 @@ namespace LastSignal {
         bool Project(Game g,float x,float y,float z,out float px,out float py){
             double dx=x-g.CamX,dy=y-g.CamY,dz=z-g.CamZ,sy=Math.Sin(g.CamYaw),cy=Math.Cos(g.CamYaw),sp=Math.Sin(g.CamPitch),cp=Math.Cos(g.CamPitch);
             double forward=sy*dx+cy*dz,depth=forward*cp+dy*sp;px=sw/2;py=sh/2;if(depth<.08)return false;
-            double focal=sh/(2*Math.Tan(g.EffectiveFov()*Math.PI/360));px+=(float)(focal*(cy*dx-sy*dz)/depth);py-=(float)(focal*(dy*cp-forward*sp)/depth);return true;
+            double focal=sh/(2*Math.Tan(g.EffectiveFov()*Math.PI/360));
+            if(g.SplitScreen&&!g.SharedMenu)focal*=Math.Max(.78,Math.Min(1.72,sw/sh/1.25));
+            px+=(float)(focal*(cy*dx-sy*dz)/depth);py-=(float)(focal*(dy*cp-forward*sp)/depth);return true;
         }
         void Vital(string name,float value,float x,float y,float w,Color color) {
             value=Clamp(value,0,100);

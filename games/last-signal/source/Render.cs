@@ -302,16 +302,27 @@ namespace LastSignal
         }
 
         static readonly float[] polished={.70f,.56f,.29f,1},matte={0,0,0,1};
-        public void Draw(Game g,int width,int height)
+        public void DrawLocal(Game g,Ui ui,int x,int y,int width,int height)
+        {
+            const uint ScissorTest=0x0C11;
+            glEnable(ScissorTest);glScissor(x,y,width,height);
+            try {
+                Draw(g,width,height,x,y);
+                Overlay(ui.Paint(g,width,height));
+            } finally { glDisable(ScissorTest); }
+        }
+
+        public void Draw(Game g,int width,int height,int left=0,int bottom=0)
         {
             if(width<2||height<2)return;
             BindArenaMap(g.ArenaId);
             bowTime=g.Clock;bowBob=g.Settings.Bob;
-            w=width;h=height;glViewport(0,0,width,height);
+            w=width;h=height;glViewport(left,bottom,width,height);
             glClearColor(.46f,.54f,.53f,1);glDepthMask(1);glClear(0x4100);
             glMatrixMode(Projection);glLoadIdentity();
             float aspect=width/(float)height;
             double near=.060,top=near*Math.Tan(Math.PI*g.EffectiveFov()/360);
+            if(g.SplitScreen && !g.SharedMenu)top/=Math.Max(.78,Math.Min(1.72,aspect/1.25));
             sideSlope=(float)(top/near)*aspect*1.14f;
             glFrustum(-top*aspect,top*aspect,-top,top,near,Arena.Radius*2+65);
             glMatrixMode(Modelview);glLoadIdentity();

@@ -357,8 +357,20 @@ function pieceContact(from, to, eye, end, piece) {
   return vertical ? near : null;
 }
 
+// Only first-person state belongs to a seat. World time, drops, resource
+// depletion, damage and the shrinking eye must advance exactly once per tick.
+function localSeat(player) {
+  return {
+    player, input: { right: 0, forward: 0, lean: 0, pitch: 0, yaw: player.yaw },
+    hold: new Set(), focusChoice: 0, focus: [], nearbyRemnant: "",
+    build: null, buildAngle: 0, playerFortPlans: new Map(), repairJob: null,
+    drawStarted: null, meleeStarted: null, bufferedMelee: null, throwStarted: null,
+    notice: "", noticeUntil: 0, hitUntil: 0, impactAngle: 0, useUntil: 0
+  };
+}
+
 export class SoloArena {
-  constructor({ name = "Contestant", round = 1, seed = Date.now(), arena = 0, difficulty = 1 } = {}) {
+  constructor({ name = "Contestant", secondName = "", round = 1, seed = Date.now(), arena = 0, difficulty = 1 } = {}) {
     this.difficulty = clamp(Number.isFinite(difficulty) ? difficulty : 1, 0, 3);
     this.map = createSoloWorld(seed, arena);
     const { terrain, props, spawns, heightAt, random } = this.map;
@@ -376,9 +388,13 @@ export class SoloArena {
       if (id) actor.role = roles[((seed >>> 0) + id) % roles.length];
       return actor;
     });
-    this.player = this.actors[0];
-    this.input = { right: 0, forward: 0, lean: 0, pitch: 0, yaw: this.player.yaw };
-    this.hold = new Set();
+    this.seats = [localSeat(this.actors[0])];
+    if (secondName) {
+      const second = this.actors[12]; // opposite starting platform
+      Object.assign(second, { name: secondName, style: "player", role: null });
+      this.seats.push(localSeat(second));
+    }
+    this.view = this.seats[0];
     this.clock = 0;
     this.winner = "";
     this.alive = this.actors.length;
@@ -399,23 +415,26 @@ export class SoloArena {
     this.stoves = props.flatMap((prop, propIndex) => prop?.[0] === "stove" ?
       [{ x: prop[1], z: prop[3], propIndex, lit: true }] : []);
     this.nextProp = props.length;
-    this.focusChoice = 0;
-    this.focus = [];
-    this.build = null;
-    this.buildAngle = 0;
-    this.playerFortPlans = new Map();
-    this.drawStarted = null;
-    this.meleeStarted = null;
-    this.bufferedMelee = null;
-    this.throwStarted = null;
-    this.notice = "";
-    this.noticeUntil = 0;
     this.feed = "";
     this.feedUntil = 0;
-    this.hitUntil = 0;
-    this.impactAngle = 0;
-    this.useUntil = 0;
-    this.repairJob = null;
+  }
+
+  withSeat(seat, action) {
+    const previous = this.view;
+    this.view = seat;
+    try { return action(); } finally { this.view = previous; }
+  }
+
+  seatOf(actor) {
+    return this.seats.find(seat => seat.player === actor);
+  }
+
+  setSeatInput(index, input) {
+    this.withSeat(this.seats[index], () => this.setInput(input));
+  }
+
+  seatFrame(index) {
+    return this.withSeat(this.seats[index], () => this.frame());
   }
 
   say(message, seconds = 2.5) {
@@ -1100,6 +1119,8 @@ export class SoloArena {
   // Weapon guards are directional, timed and spent on one contact. Shields have
   // their own physical intercept and cannot guard again on a missed intercept.
   defend(actor, source, amount) {
+    const seat = this.seatOf(actor);
+    if (seat && seat !== this.view) return this.withSeat(seat, () => this.defend(actor, source, amount));
     const age = this.clock - actor.guardStarted;
     if (!actor.guard || actor.strike || actor.swing > 0.19 || hasShield(actor) ||
         weapons[actor.weapon].ammo || age < 0.045 || age > 0.46) return amount;
@@ -1136,6 +1157,8 @@ export class SoloArena {
   }
 
   staggerActor(actor, seconds) {
+    const seat = this.seatOf(actor);
+    if (seat && seat !== this.view) return this.withSeat(seat, () => this.staggerActor(actor, seconds));
     if (!actor.alive || actor.resistUntil > this.clock || actor.climb) return;
     actor.stagger = seconds;
     actor.resistUntil = this.clock + seconds + 0.9;
@@ -1368,6 +1391,8 @@ export class SoloArena {
   }
 
   blockShield(actor, amount, source, ranged) {
+    const seat = this.seatOf(actor);
+    if (seat && seat !== this.view) return this.withSeat(seat, () => this.blockShield(actor, amount, source, ranged));
     const type = shieldType(actor);
     const timed = !ranged && this.clock - actor.guardStarted <= (type === "buckler" ? 0.29 : 0.22);
     const stock = shieldDurabilities(actor);
@@ -1387,12 +1412,15 @@ export class SoloArena {
   }
 
   damage(actor, amount, source, contact = {}) {
+    const seat = this.seatOf(actor);
+    if (seat && seat !== this.view) return this.withSeat(seat, () => this.damage(actor, amount, source, contact));
     if (!actor.alive) return;
     if (source) {
       const incoming = contact.angle ?? heading(actor, source);
       if (actor.armor) amount *= actor.armor === "scrap_cuirass" ? 0.64 : 0.79;
       if (actor === this.player) this.impactAngle = incoming;
-      if (source === this.player) this.hitUntil = this.clock + 0.25;
+      const attacker = this.seatOf(source);
+      if (attacker) attacker.hitUntil = this.clock + 0.25;
       actor.woundedAt = this.clock;
       if (actor !== this.player) actor.decision = this.clock;
     }
@@ -1499,7 +1527,8 @@ export class SoloArena {
           this.damage(hit, shot.damage, shot.owner, { angle: shot.yaw + Math.PI });
           if (shot.pulse) {
             this.staggerActor(hit, 0.33);
-            if (shot.owner === this.player || hit === this.player) this.say("Storm pulse", 0.55);
+            for (const seat of this.seats) if (seat.player === shot.owner || seat.player === hit)
+            this.withSeat(seat, () => this.say("Storm pulse", 0.55));
           }
           ended = true;
           break;
@@ -1508,7 +1537,8 @@ export class SoloArena {
           Math.abs(this.map.heightAt(candidate.x, candidate.z) + 0.7 - shot.y) < 0.68);
         if (animal) {
           animal.health -= shot.damage;
-          if (shot.owner === this.player) this.hitUntil = this.clock + 0.25;
+          const shooter = this.seatOf(shot.owner);
+          if (shooter) shooter.hitUntil = this.clock + 0.25;
           ended = true;
           break;
         }
@@ -1567,7 +1597,10 @@ export class SoloArena {
         const needsGear = !rivalWeaponReady(actor), needsAid = actor.health < 65, needsFood = actor.hunger < 60;
         const ammo = ["arrows", "bolts", "stone"].some(id => model === id && count(actor, id) < 3 &&
           Object.entries(weapons).some(([weapon, kit]) => kit.ammo === id && count(actor, weapon)));
-        const utility = (model === "waterskin" && !count(actor, model)) ||
+        const builder = this.difficulty > 0 && actor.buildBias >= .69 - .07 * this.difficulty && !actor.fortWork;
+        const material = builder && ((model === "hatchet" && !count(actor, model)) ||
+          (["branch","fiber"].includes(model) && count(actor, model) < 4));
+        const utility = material || (model === "waterskin" && !count(actor, model)) ||
           (shields[model] && !shieldType(actor) && shieldWeapons.has(actor.weapon)) ||
           ((model === "woven_vest" || model === "scrap_cuirass") && !actor.armor);
         const useful = (needsGear && Object.hasOwn(weapons, model)) || (needsAid && model === "bandage") ||
@@ -1780,7 +1813,17 @@ export class SoloArena {
     visible.sort((a, b) => rank(a) - rank(b));
     const enemy = visible[0], third = visible[1];
     const sight = enemy && { x: enemy.x, z: enemy.z, y: enemy.y, at: now, id: enemy.id };
-    if (sight) actor.lastSeen = sight;
+    // Estimate movement only from consecutive observations of the same rival.
+    // Search and interception use these snapshots, never a hidden actor's position.
+    if (sight) {
+      const last = actor.lastSeen;
+      const dt = now - last?.at;
+      if (last?.id === sight.id && dt > .08 && dt < 1.3) {
+        sight.vx = clamp((sight.x - last.x) / dt, -7, 7);
+        sight.vz = clamp((sight.z - last.z) / dt, -7, 7);
+      }
+      actor.lastSeen = sight;
+    }
     if (enemy && actor.cooldown <= 0) chooseRivalWeapon(actor, distance(actor, enemy));
     const storm = this.storm;
     const margin = distance(actor, storm) - storm.radius;
@@ -1805,7 +1848,15 @@ export class SoloArena {
       const close = reach < (enemy.weapon === "fists" ? 3.5 : 5.2);
       const outmatched = !ready && enemy.weapon !== "fists";
       const extraThreat = third || (sound && sound.source !== enemy.id && now - sound.at < 1.8);
-      const vulnerable = exposed(enemy);
+      const vulnerable = exposed(enemy) || (this.difficulty >= 2 && (enemy.stagger > 0 || enemy.climb > 0));
+      const fleeing = sight.vx != null && ((sight.x - actor.x) * sight.vx +
+        (sight.z - actor.z) * sight.vz) / Math.max(1, reach) > 1.5;
+      const advantage = ready && !spent && actor.health > 45 && (vulnerable || !extraThreat && (!opening || this.difficulty >= 2) &&
+        (fleeing || enemy.weapon === "fists" || this.alive <= 4));
+      if (advantage && this.difficulty > 0 && this.rivalSafe(actor, sight, 1)) {
+        actor.pressUntil = now + .8 + this.difficulty * .46;
+        actor.pressId = enemy.id;
+      }
       const endangered = actor.health < 26 || ((actor.health < 49 || spent || !ready) && extraThreat) || (outmatched && close);
       const swungAt = (striker, rival) => {
         const swing = actor.seenSwings.get(striker.id);
@@ -1825,7 +1876,8 @@ export class SoloArena {
       }
       if (!endangered || storm.radius <= 8) {
         const ideal = weapons[actor.weapon].ammo ? 11 : 5;
-        const score = 43 + chance + (vulnerable ? 20 : 0) + (close ? 16 : 0) + (this.alive <= 3 ? 15 : 0) -
+        const pressure = advantage ? this.difficulty * 6 : ready && !extraThreat && !spent && !opening ? this.difficulty * 2 : 0;
+        const score = 43 + pressure + chance + (vulnerable ? 20 : 0) + (close ? 16 : 0) + (this.alive <= 3 ? 15 : 0) -
           Math.max(0, reach - ideal) * 0.8 - (opening && !ready && !close ? 18 : 0);
         propose("engage", sight, score + (actor.role === "opportunist" && vulnerable ? 10 : 0), sight, enemy.id);
       }
@@ -1839,10 +1891,19 @@ export class SoloArena {
         if (startled && this.alive > 2) propose("retreat", this.rivalExit(actor, sound), 79, sound);
         else if (ready || sound.kind === "footsteps" || actor.health >= 48) {
           const interested = actor.role === "raider" && sound.kind === "build" ? 16 : 0;
-          propose("investigate", sound, 57 - (now - sound.at) * 3 + interested);
+          const raid = ready && !spent && (sound.kind === "build" || sound.kind === "chop") && this.rivalSafe(actor, sound);
+          if (this.rivalSafe(actor, sound, 1))
+            propose("investigate", sound, 57 - (now - sound.at) * 3 + interested + (raid ? this.difficulty * 5 : 0));
         }
       } else if (memoryAge < 6.5 + actor.tendencies.track * 2.5) {
-        propose("search", memory, 60 - memoryAge * 2 + (this.alive <= 3 ? 8 : 0));
+        let lead = memory;
+        if (this.difficulty >= 2 && memory.vx != null && memoryAge < 3 && ready && !spent) {
+          const horizon = Math.min(.85, memoryAge * .65);
+          const next = { x: memory.x + memory.vx * horizon, z: memory.z + memory.vz * horizon };
+          if (this.canOccupy(next.x, next.z) && this.rivalSafe(actor, next)) lead = next;
+        }
+        if (this.rivalSafe(actor, lead, 1))
+          propose("search", lead, 60 - memoryAge * 2 + (this.alive <= 3 ? 8 : 0) + (ready ? this.difficulty * 2 : 0));
       }
       if ((!sound || now - sound.at > 2.4) && memoryAge > 1.5) {
         const track = this.rivalTrail(actor);
@@ -1856,7 +1917,8 @@ export class SoloArena {
 
     if (!actor.leftPlaza && this.alive > 3 && age < 25) {
       const bail = actor.openingLoot || age > 4 + actor.tendencies.opening * 13 || actor.health < 63;
-      if (bail && (opening || actor.openingRoute)) {
+      const pressing = enemy && actor.pressId === enemy.id && now < actor.pressUntil && ready && !spent && actor.health > 45;
+      if (bail && !pressing && (opening || actor.openingRoute)) {
         if (!actor.openingRoute) {
           const angle = Math.atan2(actor.x, actor.z) + (actor.id % 2 ? 0.29 : -0.29);
           const radius = 42 + actor.aggression * 21;
@@ -1869,7 +1931,9 @@ export class SoloArena {
 
     const supply = this.supplyFor(actor, opening ? !actor.openingLoot : actor.role === "scavenger");
     if (supply && this.rivalSafe(actor, supply)) {
-      propose("loot", supply, (opening ? 61 : ready ? 39 : 65) - distance(actor, supply) * (opening ? 0.65 : 0.7));
+      const stocking = !opening && !enemy && !actor.fortWork && actor.buildBias >= .69 - .07 * this.difficulty &&
+        (supply.items?.hatchet || supply.items?.branch || supply.items?.fiber);
+      propose("loot", supply, (opening ? 61 : ready ? 39 + (stocking ? this.difficulty * 5 : 0) : 65) - distance(actor, supply) * (opening ? 0.65 : 0.7));
     }
     if (!opening && actor.health >= 40 && actor.hydration >= 35 && actor.hunger >= 35) {
       const camp = actor.campFrame;
@@ -2003,9 +2067,13 @@ export class SoloArena {
     }
     if (hunting && reach > ideal) return false;
     if (!hunting && (reach < ideal * 1.35 || weapon.ammo && reach <= range)) {
-      const back = reach < ideal * 0.83 ? -0.87 : 0;
+      // Keep stepping in during recovery when a rival is vulnerable. Circle a
+      // raised guard from a consistent side instead of backing off every swing.
+      const pressing = !weapon.ammo && actor.pressId === target.id && this.clock < actor.pressUntil && !tired;
+      const flank = this.difficulty >= 2 && target.guard && !weapon.ammo && actor.stamina > 24;
+      const back = pressing || flank ? (reach > ideal * .76 ? .69 : 0) : reach < ideal * 0.83 ? -0.87 : 0;
       const side = (actor.id % 2 ? 1 : -1) * (weapon.ammo ? 0.65 : 0.45 + this.difficulty * 0.1);
-      this.move(actor, side, back, seconds, (actor.guard ? 2.1 : 3.15) * this.combatPace(actor));
+      this.move(actor, flank ? Math.sign(side) : side, back, seconds, (actor.guard ? 2.1 : 3.15) * this.combatPace(actor));
       return true;
     }
     return reach < ideal && weapon.ammo;
@@ -2020,7 +2088,10 @@ export class SoloArena {
   moveRival(actor, target, seconds, intent) {
     const route = rivalFortDescent(this, actor, target);
     const yaw = heading(actor, route), side = actor.id % 2 ? 1 : -1;
-    const rush = ["retreat", "storm"].includes(intent) || intent === "hunt" && !weapons[actor.weapon].ammo;
+    const pressing = this.difficulty > 0 && actor.stamina > 35 && actor.health > 42 &&
+      actor.pressUntil > this.clock && (intent === "search" || (intent === "engage" && actor.opponent === actor.pressId)) &&
+      distance(actor, route) > 3 && this.rivalSafe(actor, route, 1);
+    const rush = pressing || ["retreat", "storm"].includes(intent) || intent === "hunt" && !weapons[actor.weapon].ammo;
     const water = this.map.surfaceAt(actor.x, actor.z) - this.map.heightAt(actor.x, actor.z);
     const speed = (actor.crouch ? 2.05 : rush && !actor.winded ? 5.8 : 3.7 + actor.aggression * 0.9) * (water > 0.3 ? 0.65 : 1);
     const before = distance(actor, route);
@@ -2060,7 +2131,8 @@ export class SoloArena {
       equips(actor, Object.keys(weapons).reverse().find(id => weapons[id].reach && count(actor, id)) || "fists");
     }
     if (actor.decision <= this.clock) {
-      actor.decision = this.clock + 0.69 + this.map.random() * 0.45 - this.difficulty * 0.105;
+      const alert = actor.intent === "engage" || actor.intent === "investigate" || actor.intent === "fortify";
+      actor.decision = this.clock + 0.69 + this.map.random() * 0.45 - this.difficulty * (alert ? .152 : .105);
       this.thinkRival(actor);
     }
     const target = actor.target;
@@ -2068,8 +2140,16 @@ export class SoloArena {
     if (!target) return;
     const reach = distance(actor, target), intent = actor.intent;
     if (actor.guardUntil <= this.clock || intent !== "engage") actor.guard = false;
-    actor.crouch = intent === "watch" || (intent === "search" && actor.tendencies.track > 0.7);
-    if (intent === "fortify") { stepRivalFort(this, actor, seconds); return; }
+    actor.crouch = intent === "watch" || (intent === "search" && actor.tendencies.track > 0.7 && !(actor.pressUntil > this.clock));
+    if (intent === "fortify") {
+      if (actor.hurt > 0 || !this.rivalSafe(actor, target, 3, 3)) {
+        actor.target = null;
+        actor.decision = this.clock;
+        return;
+      }
+      stepRivalFort(this, actor, seconds);
+      return;
+    }
     if (intent === "recover") { this.recoverRival(actor); return; }
     if (intent === "engage") {
       const enemy = this.actors.find(other => other.id === actor.opponent);
@@ -2208,7 +2288,10 @@ export class SoloArena {
     this.storm.active = elapsed >= 38;
     this.storm.moving = this.storm.active && this.storm.radius > 5;
     for (const actor of this.actors) {
-      if (!this.winner) this.updateActor(actor, seconds);
+      if (this.winner) break;
+      const seat = this.seatOf(actor);
+      if (seat) this.withSeat(seat, () => this.updateActor(actor, seconds));
+      else this.updateActor(actor, seconds);
     }
     for (const animal of this.wildlife) {
       if (animal.health <= 0) continue;
@@ -2229,9 +2312,11 @@ export class SoloArena {
       } else animal.yaw += 0.8;
       animal.phase += seconds * pace;
     }
-    if (this.player.alive) this.refreshFocus();
     this.stepShots(seconds);
-    this.stepRepair();
+    for (const seat of this.seats) if (seat.player.alive) this.withSeat(seat, () => {
+      this.refreshFocus();
+      this.stepRepair();
+    });
     for (const [id, fall] of this.falling) {
       const age = this.clock - fall.born;
       if (age >= 1.65) {
@@ -2345,7 +2430,7 @@ export class SoloArena {
           selected ? "[E] " + selected.title : this.nearbyRemnant || (this.clock < 15 ? "Look for supplies near the center or along trails." : ""),
         notice: this.clock < this.noticeUntil ? this.notice : "",
         supply: this.supplyHint(actor),
-        event: !countdown && this.clock < 9 ? "Outlast 23 arena bots." : "",
+        event: !countdown && this.clock < 9 ? this.seats.length === 2 ? "Last survivor wins." : "Outlast 23 arena bots." : "",
         feed: this.clock < this.feedUntil ? this.feed : "",
         progress: this.repairJob ? clamp((this.clock - this.repairJob.started) / REPAIR_SECONDS) : 0,
         repair,
@@ -2364,4 +2449,12 @@ export class SoloArena {
       build: buildRows
     };
   }
+}
+
+// Keep the same arena interface for traversal, building and solo callers.
+for (const key of Object.keys(localSeat({}))) {
+  Object.defineProperty(SoloArena.prototype, key, {
+    get() { return this.view[key]; },
+    set(value) { this.view[key] = value; }
+  });
 }
