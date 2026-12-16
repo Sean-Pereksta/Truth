@@ -1,4 +1,5 @@
 import * as T from './three.module.js';
+import {arenaWeather} from './maps.js';
 import {bounceLight} from './bounce.js';
 import {materialFactory} from './surfaces.js';
 import {reflectionSky,sea} from './daylight.js';
@@ -18,7 +19,7 @@ function random(seed) {
 // Group nearby triangles once, when the arena loads. Each tile shares the
 // material, vertex attributes and sorted index buffer. Its own draw range and
 // bounds let Three cull it separately for each player and for the sun camera.
-export function tileScenery(mesh,size) {
+export function tileScenery(mesh,size,parts) {
   const g=mesh?.geometry;
   if(!g || g.index.count<12000)return;
   const pos=g.attributes.position.array, indices=g.index.array;
@@ -41,10 +42,11 @@ export function tileScenery(mesh,size) {
     if(!faces.length)continue;
     indices.set(faces,offset);
     const part=offset?new T.BufferGeometry():g;
+    let child=mesh;
     if(offset){
       for(const [key,attribute] of Object.entries(g.attributes))part.setAttribute(key,attribute);
       part.setIndex(g.index);
-      const child=new T.Mesh(part,mesh.material);
+      child=new T.Mesh(part,mesh.material);
       child.castShadow=mesh.castShadow;
       child.receiveShadow=mesh.receiveShadow;
       child.renderOrder=mesh.renderOrder;
@@ -53,6 +55,7 @@ export function tileScenery(mesh,size) {
     part.setDrawRange(offset,faces.length);
     part.boundingBox=bounds.expandByScalar(.05); // Cloth and leaf wind.
     part.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
+    parts?.push(child);
     offset+=faces.length;
   }
 }
@@ -126,8 +129,8 @@ export function buildWorld(scene,map,quality='high',options={}) {
   const edge=map.size/2, frost=map.id==='frost', forge=map.id==='forge';
   const palette=districtPalette(map.id), {pale,sandstone,granite,blue,oxblood,brass,cedar,oak}=palette;
   const cursed=options.mode==='zombies', night=cursed || options.timeOfDay==='night';
-  const dusk=!night && options.timeOfDay==='sunset', weather=options.weather;
-  const storm=weather==='storm' || weather==='rain', mist=weather==='fog';
+  const dusk=!night && options.timeOfDay==='sunset', weather=arenaWeather(map.id,options.weather);
+  const storm=weather==='rain', mist=weather==='fog';
   const r=random(port?1091:3781);
   scene.add(root);
   const haze=night?(cursed?0x45316b:0x203351):dusk?0xdb8464:storm?0x5274b2:palette.haze;
@@ -154,7 +157,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   root.add(key,fill,sky);
   const environment=low?null:reflectionSky({key,night,dusk,storm,cursed});
   scene.environment=environment;
-  const floor=new T.Mesh(new T.PlaneGeometry(map.size,map.size),groundMaterial(map,quality,options));
+  const floor=new T.Mesh(new T.PlaneGeometry(map.size,map.size),groundMaterial(map,quality,{weather,timeOfDay:options.timeOfDay}));
   const reflect=storm?wetFloor(floor.material,port):null;
   floor.rotation.x=-PI/2; floor.receiveShadow=true;
   // Resolve near walls first so hidden floor and skyline fragments can
@@ -434,20 +437,31 @@ export function buildWorld(scene,map,quality='high',options={}) {
     palette,accent,hanging,palm,
     frieze,cypress,r,low,cursed});
   const stations=cursed?stationModels(root,map,batch,surface):null;
-  tileScenery(props.finish(),map.size);
+  const parts=[],frustum=new T.Frustum(),projection=new T.Matrix4();
+  function tile(mesh,size=map.size) {tileScenery(mesh,size,parts);}
+  // Statically batched in world space. Long beams and tall trees have loose
+  // spheres, particularly at the edge of a narrow split viewport.
+  function frameTiles(camera) {
+    if(camera){
+      camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    }
+    for(const part of parts)part.visible=!camera||frustum.intersectsBox(part.geometry.boundingBox);
+  }
+  tile(props.finish());
   const weatherUpdate=skyEffects({root,r,low,key,scene,weather,cursed,port,edge,forge,frost});
   for(let i=0;i<(low?60:165);i++) {
     const a=edge-.1-r()*.43,b=(r()-.5)*(map.size-1);
     rubble(i%2?a:-a,b);rubble(b,i%2?a:-a);
   }
 
-  for(const surface of [metal,stone,bricks,wood])tileScenery(surface.finish(root,true),map.size);
+  for(const surface of [metal,stone,bricks,wood])tile(surface.finish(root,true));
   luminous.finish(root,false);
-  tileScenery(distant.finish(root,false),map.size*1.5);
+  tile(distant.finish(root,false),map.size*1.5);
   const leaves=plants.finish(root,false);
   const cloth=flags.finish(root,true);
-  tileScenery(leaves,map.size);
-  tileScenery(cloth,map.size);
+  tile(leaves);
+  tile(cloth);
   // Vary the wind in the vertex shader; the static buffers never re-upload.
   const clock={value:0};
   for(const clothMesh of [cloth,leaves]) if(clothMesh) clothMesh.material.onBeforeCompile=shader=>{
@@ -468,7 +482,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   }
   const birds=flock.finish(root,false);
   return {
-    key,sky,floor,reflect,impactGate:fort?.impact,frameStations:stations?.frame,
+    key,sky,floor,reflect,frameTiles,impactGate:fort?.impact,frameStations:stations?.frame,
     update(time,match) {
       updateSky(time,match);
       weatherUpdate(time,match);

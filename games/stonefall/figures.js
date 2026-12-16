@@ -4,7 +4,8 @@
 import * as T from './three.module.js';
 import {attachments,SPEAR,weaponSlot} from './loadouts.js';
 import {bands,warriorSurface} from './warrior-surface.js';
-import {sculptHand} from './palms.js';
+import {sculptHand,rigHand,flexHand,PAD_RISE,PALM_GAP} from './palms.js';
+import {RUNG_SPACING,FIRST_RUNG,RUNG_OUT,RUNG_DEPTH,RUNG_HEIGHT} from './maps.js';
 import {sculptFace,expression} from './faces.js';
 import {helmet,breastplate,shoulder,greave,vambrace,tassets} from './panoply.js';
 import {paintAttribute} from './portrait.js';
@@ -376,7 +377,9 @@ function hand(parent,s,skin,detail,fp=false,closed=s>0) {
   parent.name=s===1?'Right hand':'Left hand';
   const p=new Part(detail);
   sculptHand(p,skin,s,closed);
-  return p.mesh(parent,!fp);
+  const mesh=p.mesh(parent,!fp);
+  rigHand(mesh,p,skin,s,closed);
+  return mesh;
 }
 
 // Only draw one pose per hand. The right hand starts closed, the left open.
@@ -386,7 +389,7 @@ function handsFor(palm,s,skin,detail,fp=false) {
   // can still allocate their cheaper alternate on demand.
   let alternate=fp?hand(palm,s,skin,detail,fp,s<0):null;
   if(alternate)alternate.visible=false;
-  return closed=>{
+  return (closed,curl=0,rung=0)=>{
     const swap=closed!==(s>0);
     if(swap&&!alternate){
       alternate=hand(palm,s,skin,detail,fp,closed);
@@ -394,6 +397,10 @@ function handsFor(palm,s,skin,detail,fp=false) {
     }
     normal.visible=!swap;
     if(alternate)alternate.visible=swap;
+    const active=swap?alternate:normal;
+    // Left hand over the binding, right palm cradling the rear from below.
+    if(closed&&s<0)active.rotation.z=Math.PI;
+    flexHand(active,curl,rung);
   };
 }
 
@@ -418,7 +425,7 @@ function arms(chest,s,skin,hero,team,armor,build) {
   bracer(lower,skin,hero,team,false,armor,s);
   lower.children.at(-1).scale.set(build,1,build);
   const grip=handsFor(palm,s,skin,hero);
-  return {s,upper,lower,palm,grip};
+  return {s,upper,lower,palm,grip,rungAngles:new T.Euler()};
 }
 
 // Each glyph is drawn in a little local frame on the item. World and view
@@ -440,8 +447,8 @@ const sea=shade(0x096f70,7),foam=gleam(0x44ffc8,1.65),jade=shade(0x389752,7);
 const lava=gleam(0xff4a0f,2.5),basalt=shade(0x28212e,3),plum=shade(0x663da2,7);
 const lilac=gleam(0xe3b4ff,1.7),arcane=gleam(0x963dff,1.8),violet=shade(0x291a42,7);
 const trims=[gold,iron,gold,gold,linen,sea,basalt,jade,silver,sunGold,silver,plum];
-const accents=[bronze,silver,jade,shade(0x9e1737,7),gold,foam,lava,gleam(0x8ad573,1.35),lilac,sunlight,ice,arcane];
-const finish=id=>({metal:metals[id],rim:trims[id],gem:accents[id]});
+const edges=[gold,silver,gold,gold,gold,silver,bronze,bronze,silver,gold,silver,plum];
+const finish=id=>({metal:metals[id],rim:trims[id],edge:edges[id]});
 const faceZ=[Math.PI/2,0,0];
 
 // Offset, depth, size and hanging loop for the rune and charm. Keeping the
@@ -815,7 +822,7 @@ function eclipseHammer(p) {
 
 // A long silhouette with two mirrored, bevelled faces. Keep the luminous
 // spine and bright cutting edges readable in the distant single-draw mesh.
-const spearLength=3, viewLength=.59, gripTwist=2.48;
+const spearLength=3, viewLength=.59, gripTwist=1.465;
 function spear(p) {
   const n=p.detail?16:8;
   // The rear grip is the origin. Leave a counterweighted length behind
@@ -1292,6 +1299,54 @@ function thrustPath(attack){
   const t=1-attack;
   return (1.16*ease((t-.052)/.125)-.16*ease(t/.052))*ease(attack/.75);
 }
+// Slow, shallow finger flex on its own clock. Footfalls move the arm, never
+// the digits. Reserve a closed fist for a deliberate guard or melee strike.
+function offhand(time,aim,block,strike,hit,climb,downed,reviving){
+  if(climb)return 0;
+  const wave=.5+.5*sin(time*1.14-.8);
+  const loose=.052+.128*wave*wave+.014*sin(.61*time+.9);
+  if(downed||reviving)return loose;
+  return blend(blend(loose,.085,aim*.68),1,max(block,strike,.67*hit));
+}
+// One hand stays planted for a full rung interval. On the return it lifts
+// clear, travels two spacings, and curls over the next rung before loading.
+const rungStep=(s,phase)=>((phase/Math.PI+(s<0?1:0))%2+2)%2;
+const unhook=step=>ease((step-1.125)/.23)*ease((1.875-step)/.23);
+const pullClear=step=>ease((step-1)/.175)*ease((2-step)/.175);
+const rungLift=step=>RUNG_SPACING*(2*ease((step-1.125)/.75)-step);
+
+// A contact is shared by the view model and the full-body arm solver.
+// The last reach ends on the lip of the platform. Never grab an imaginary
+// rung above it, even when a player pauses to look around at the top.
+function rungTarget(arm,phase,ladder){
+  const s=arm.s,step=rungStep(s,phase);
+  let lift=rungLift(step),out=RUNG_OUT,locked=false;
+  if(ladder){
+    const first=ladder.base+FIRST_RUNG;
+    const last=first+RUNG_SPACING*Math.floor((ladder.h-.075-first)/RUNG_SPACING);
+    const foot=first+RUNG_SPACING*phase/Math.PI;
+    const row=foot+5*RUNG_SPACING+lift;
+    if(row>last){
+      const edge=ease((row-last)/RUNG_SPACING);
+      lift=blend(last,ladder.h-RUNG_HEIGHT/2,edge)-foot-5*RUNG_SPACING;
+      out*=1-edge;
+      const source=row-2*RUNG_SPACING*ease((step-1.125)/.75);
+      locked=source>last+.001;
+    }
+  }
+  const release=locked?0:unhook(step);
+  arm.wrap=1-release;
+  arm.rungX=s*(.146+.016*release);
+  arm.rungY=5*RUNG_SPACING+lift+RUNG_HEIGHT/2-PAD_RISE+.028*release;
+  arm.rungZ=out+RUNG_DEPTH/2+PALM_GAP+(locked?0:.076*pullClear(step));
+  arm.rungAngles.set(Math.PI/2-.23*release,s*.08*release,s*(Math.PI/2-.14*release));
+}
+function poseFingers(arms,holding,rightClosed,curl,rungs,phase,ladder){
+  for(const arm of arms){
+    if(rungs)rungTarget(arm,phase,ladder);
+    arm.grip(arm.s>0?rightClosed:holding,holding?1:arm.s>0?0:curl,rungs?arm.wrap*rungs:0);
+  }
+}
 // One half cycle per rung, driven by distance so hands stay put on a pause.
 const onRungs=(progress,phase)=>Number.isFinite(phase)?ease(progress/.095)*ease((LADDER_LIP-progress)/.14):0;
 // Blend the last alternating ladder strokes into the final ledge press.
@@ -1394,7 +1449,7 @@ function inventory(palm,hero,fp=false) {
     const family=weaponSlot(weapon),lance=weapon===SPEAR;
     item.visible=family!==0 || attack<.19;
     const hit=sin(Math.PI*attack),orb=floats(weapon),disc=weapon===6;
-    const yaw=lance?(fp?-.24-gripTwist:Math.PI):mounts[weapon]?(fp?-.68:hero?-2.47:-Math.PI):fp&&(weapon===2||weapon===5)?-.31:0;
+    const yaw=lance?(fp?-.91-gripTwist:Math.PI):mounts[weapon]?(fp?-.68:hero?-2.47:-Math.PI):fp&&(weapon===2||weapon===5)?-.31:0;
     item.rotation.y=yaw+(orb?.21*sin(time*1.8):wide(weapon)?.31*hit:0);
     item.position.y=orb?.014+.011*sin(time*2.9):0;
     item.scale.setScalar((orb||disc)&&item.visible?1-.57*attack/.19:1);
@@ -1545,7 +1600,7 @@ function distantWarrior(root,team,skin,armor,index,build,joints) {
 
 // Work in chest space so a moving torso, a crouch or a steep aim cannot
 // separate the two hands from the same shaft. All temporaries are per rig.
-function spearArms(arms,hips,chest,hero) {
+function armTargets(arms,hips,chest,hero) {
   const down=new T.Vector3(0,-1,0), across=new T.Vector3(), pole=new T.Vector3();
   const rear=new T.Vector3(),axis=new T.Vector3(),tip=new T.Vector3(),line=new T.Vector3();
   const fore=new T.Vector3(),elbow=new T.Vector3(),side=new T.Vector3(),back=new T.Vector3();
@@ -1556,7 +1611,7 @@ function spearArms(arms,hips,chest,hero) {
     arm.orientation=new T.Quaternion();
   }
   const target=new T.Quaternion(),offset=new T.Vector3();
-  return (thrust,pitch,aim,guard,breath,weight=1)=>{
+  function spear(thrust,pitch,aim,guard,breath,weight=1){
     local.copy(hips.quaternion).multiply(chest.quaternion).invert();
     if(hero){
       rear.set(.24,-.39,-.305);
@@ -1575,37 +1630,54 @@ function spearArms(arms,hips,chest,hero) {
     // The forearm ends at the heel of the glove, offset from the shaft.
     // +Y runs through the closed fist and +Z points toward the wrist.
     for(const {s,upper,wristOffset,orientation} of arms){
-      back.set(s*.88,-.79,.14).applyQuaternion(local);
+      back.set(s*.93,s>0&&!hero?-.18:-.79,.14).applyQuaternion(local);
       side.crossVectors(axis,back).normalize();
       back.crossVectors(side,axis);
       orientation.setFromRotationMatrix(basis.makeBasis(side,axis,back));
-      wristOffset.copy(back).multiplyScalar(heel).addScaledVector(axis,s<0?spacing:0);
+      wristOffset.copy(back).multiplyScalar(heel).addScaledVector(axis,s<0?spacing+.013:-.035);
       // Move the whole grip instead of stretching the arm at steep pitches.
       line.copy(rear).add(wristOffset).sub(upper.position);
       const d=line.length();
       if(d>a+b-.004)rear.addScaledVector(line,(a+b-.004-d)/d);
     }
-    for(const {s,upper,lower,palm,wristOffset,orientation} of arms) {
-      tip.copy(rear).add(wristOffset).sub(upper.position);
-      const d=tip.length();
-      line.copy(tip).normalize();
-      // Triangle at the shoulder. The pole keeps each elbow outside the ribs.
-      const along=(a*a-b*b+d*d)/(2*d);
-      pole.set(s*.83,-1,.37).applyQuaternion(local);
-      pole.addScaledVector(line,-pole.dot(line)).normalize();
-      elbow.copy(line).multiplyScalar(along).addScaledVector(pole,Math.sqrt(max(0,a*a-along*along)));
-      fore.subVectors(tip,elbow).normalize();
-      target.setFromUnitVectors(down,elbow.normalize());
-      upper.quaternion.slerp(target,weight);
-      bone.setFromUnitVectors(down,fore);
-      lower.quaternion.slerp(target.invert().multiply(bone),weight);
-      target.copy(bone).invert().multiply(orientation);
-      palm.quaternion.slerp(target,weight);
-      offset.set(0,0,-heel).applyQuaternion(target);
-      offset.y-=b;
-      palm.position.lerp(offset,weight);
+    for(const arm of arms){
+      tip.copy(rear).add(arm.wristOffset).sub(arm.upper.position);
+      offset.set(0,arm.s<0?-.013:.035,-heel);
+      solve(arm,weight);
     }
-  };
+  }
+  function ladder(weight){
+    local.copy(hips.quaternion).multiply(chest.quaternion).invert();
+    const origin=rear.copy(chest.position).applyQuaternion(hips.quaternion).add(hips.position);
+    for(const arm of arms){
+      const {s,rungX,rungY,rungZ,rungAngles,orientation}=arm;
+      orientation.setFromEuler(rungAngles).premultiply(local);
+      tip.set(rungX+.045*s,rungY,rungZ-.56).sub(origin).applyQuaternion(local);
+      tip.sub(arm.upper.position).add(offset.set(0,0,heel).applyQuaternion(orientation));
+      offset.set(0,0,-heel);
+      solve(arm,weight*ease((rungY-.61)/.32));
+    }
+  }
+  function solve({s,upper,lower,palm,orientation},weight){
+    const d=max(.0001,tip.length());
+    line.copy(tip).normalize();
+    // Triangle at the shoulder. The pole keeps each elbow outside the ribs.
+    const along=(a*a-b*b+d*d)/(2*d);
+    pole.set(s*.83,-1,.37).applyQuaternion(local);
+    pole.addScaledVector(line,-pole.dot(line)).normalize();
+    elbow.copy(line).multiplyScalar(along).addScaledVector(pole,Math.sqrt(max(0,a*a-along*along)));
+    fore.subVectors(tip,elbow).normalize();
+    target.setFromUnitVectors(down,elbow.normalize());
+    upper.quaternion.slerp(target,weight);
+    bone.setFromUnitVectors(down,fore);
+    lower.quaternion.slerp(target.invert().multiply(bone),weight);
+    target.copy(bone).invert().multiply(orientation);
+    palm.quaternion.slerp(target,weight);
+    offset.applyQuaternion(target);
+    offset.y-=b;
+    palm.position.lerp(offset,weight);
+  }
+  return {spear,ladder};
 }
 
 export function createWarrior(team,index,hero=false,armor=0) {
@@ -1625,7 +1697,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
   const reach=[-1,1].map(s=>arms(chest,s,skin,hero,team,armor,build));
   const cloak=mantleCape(chest,new Part(hero),banner[team],hem[team],shade(0xffca56,2));
   const item=inventory(reach[1].palm,hero), path={};
-  const poseSpear=spearArms(reach,hips,chest,hero);
+  const targets=armTargets(reach,hips,chest,hero);
   const distant=hero?null:distantWarrior(root,team,skin,armor,index,build,{head,chest,hips,strides,reach});
   // Mask detailed parts only on a distance transition. The inventory
   // remains attached to the moving wrist on both sides of the switch.
@@ -1709,8 +1781,8 @@ export function createWarrior(team,index,hero=false,armor=0) {
     const holding=lance&&!climb&&!reviving&&!downed&&!win;
     const carry=holding?1:lance&&climb?1-lift:0;
     if(!simplified){
-      reach[0].grip(holding);
-      reach[1].grip(!climb&&!release(weapon,attack));
+      const curl=offhand(time,aim,block,strike,hit,climb,downed,reviving);
+      poseFingers(reach,holding,!climb&&!release(weapon,attack),curl,rungs,ladderPhase,climb?.ladder);
     }
     chest.position.z=-(hero?0:.14*thrust)-.093*tuck;
     chest.rotation.x-=.25*tuck;
@@ -1763,7 +1835,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
       const lift=climb||air||downed||feet?.[s===1?1:0]>0?1:max(0,s*cos(phase))*run;
       plant((1-lift)*(1-dead),s<0&&air?run-.76*jump*peak:run+lift);
     }
-    if(holding)poseSpear(thrust,pitch,aim,block,breath);
+    if(holding)targets.spear(thrust,pitch,aim,block,breath);
     else for(const {s,upper,lower,palm} of reach) {
       // Reset all three axes after leaving the two-handed pose.
       upper.rotation.y=lower.rotation.y=palm.rotation.y=0;
@@ -1820,21 +1892,8 @@ export function createWarrior(team,index,hero=false,armor=0) {
         lower.rotation.x=blend(lower.rotation.x,.22+.81*sin(Math.PI*press),plant);
         upper.rotation.z=blend(upper.rotation.z,s*.16,plant);
         lower.rotation.z=blend(lower.rotation.z,-s*.14,plant);
-        palm.rotation.x=blend(palm.rotation.x,-.52-.61*press,plant);
-        palm.rotation.z=blend(palm.rotation.z,-s*1.36,plant);
-        if(rungs){
-          const release=max(0,-s*sin(ladderPhase));
-          // Solve the two arm segments for the rung, drawing the wrist
-          // slightly off the ladder while the hand moves upward.
-          const up=.23+.16*s*cycle,d=.333-.08*release;
-          const bend=Math.acos((d*d+up*up-.318**2-.353**2)/(2*.318*.353));
-          const shoulder=Math.atan2(d,-up)-Math.atan2(.353*sin(bend),.318+.353*cos(bend));
-          upper.rotation.x=blend(upper.rotation.x,shoulder,rungs);
-          lower.rotation.x=blend(lower.rotation.x,bend,rungs);
-          lower.rotation.z=blend(lower.rotation.z,0,rungs);
-          palm.rotation.x=blend(palm.rotation.x,-.85+.24*release,rungs);
-          palm.rotation.z=blend(palm.rotation.z,-s*1.43,rungs);
-        }
+        palm.rotation.x=blend(palm.rotation.x,.31-.64*press-upper.rotation.x-lower.rotation.x,plant);
+        palm.rotation.z=blend(palm.rotation.z,s*1.5,plant);
       }else if(reviving||downed||win){
         upper.rotation.x=win?2.75+.2*sin(time*7):reviving?.93:.7+s*.29*stride;
         lower.rotation.x=.28;
@@ -1846,6 +1905,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
         lower.rotation.z-=s*.6*block;
       }
     }
+    if(rungs)targets.ladder(rungs);
     if(reaction&&!climb&&!downed&&!reviving){
       const {zone,front,side,weight:k}=reaction;
       if(zone==='head'){
@@ -1872,7 +1932,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
         head.rotation.x+=.16*k*front;
       }
     }
-    if(climb&&carry)poseSpear(0,pitch,aim,block,breath,carry);
+    if(climb&&carry)targets.spear(0,pitch,aim,block,breath,carry);
     item(weapon,attack,time,dead,kit,mastery,relic,climb||downed||reviving);
   }
   update({});
@@ -1885,15 +1945,15 @@ export function createHands(index=0,armor=0,team=0) {
     const palm=group(root), lower=group(root);
     const grip=handsFor(palm,s,skin,true,true);
     bracer(lower,skin,true,team,true,armor,s);
-    return {s,palm,lower,grip,wrist:new T.Vector3(),axis:new T.Vector3()};
+    return {s,palm,lower,grip,rungAngles:new T.Euler(),wrist:new T.Vector3(),axis:new T.Vector3()};
   });
   const item=inventory(limbs[1].palm,true,true), path={};
   const down=new T.Vector3(0,-1,0);
   const shaft=new T.Vector3(),rear=new T.Vector3(),gripAxis=new T.Quaternion(),gripAngles=new T.Euler();
-  const contact=new T.Quaternion();
+  const contact=new T.Quaternion(),rungView=new T.Quaternion(),up=new T.Vector3(0,1,0);
   let phase=0, pace=0, last=-1, draw=0, guardPose=0, wasClimbing=false;
   function update({time=0,speed=0,weapon=0,kit=0,attack=0,swing=0,aim=0,aspect=1.78,
-    climb,climbProgress=0,ladderPhase,guard=0,downed,reviving,mastery,relic,slide},dt=.016) {
+    climb,climbProgress=0,ladderPhase,guard=0,downed,reviving,mastery,relic,slide,air,viewCamera},dt=.016) {
     if(last!==weapon) { draw=last<0?0:1; last=weapon; }
     draw=max(0,draw-dt*5.7);
     if(wasClimbing&&!climb&&!attack)draw=.56;
@@ -1913,7 +1973,7 @@ export function createHands(index=0,armor=0,team=0) {
     const hit=melee?0:sin(Math.PI*attack), sweep=melee?0:sin(TAU*attack), breathe=.006*sin(time*2.15);
     const narrow=max(.3,min(1,aspect/1.12));
     const portrait=1-narrow;
-    const handSize=1-portrait*.68-.047*aim;
+    const handSize=blend(1-portrait*.68-.047*aim,1,rungs);
     const yaw=.34+.09*aim-portrait*.35;
     const club=weapon===2||weapon===5;
     const spread=club?max(0,min(1,(aspect-1.2)*1.9))*(1-aim):0;
@@ -1922,26 +1982,37 @@ export function createHands(index=0,armor=0,team=0) {
     const inset=mounts[weapon]?min(1,max(0,(1.4-aspect)*3.6)):0;
     const setback=inset*((wide(weapon)?.106:.067)+max(0,.56-aspect)*.44);
     const holding=lance&&!climb&&!downed&&!reviving;
-    limbs[0].grip(holding);
-    limbs[1].grip(!climb&&!release(weapon,attack));
+    const ladder=rungs&&viewCamera&&climb.ladder;
+    if(ladder){
+      // The two-handed grab turns with the rails, including when the player
+      // looks up or sideways while hanging from them.
+      rungView.copy(viewCamera.quaternion).invert().multiply(
+        contact.setFromAxisAngle(up,Math.atan2(ladder.nx,ladder.nz)));
+    }
+    const curl=offhand(time,aim,guardPose,strike,hit,climb,downed,reviving);
+    poseFingers(limbs,holding,!climb&&!release(weapon,attack),curl,rungs,ladderPhase,climb?.ladder);
     const useGrip=holding||(lance&&climb);
     if(useGrip){
       // Establish the two-handed pose even under a climb so the support
       // hand can move between the ledge and the grip without teleporting.
       const pickup=climb?.56*ease((ledge-.57)/.38):draw;
       const recoil=1-thrust, lift=.012*bounce+breathe-.22*pickup-(slide?.046:0);
-      rear.set(narrow*(.213-.018*aim-.078*thrust-.073*guardPose)+.011*sway,
-        -.188+.022*aim+.037*thrust+lift+.062*guardPose,
-        -.555-.058*aim-.484*thrust-.041*portrait+.012*sway);
+      rear.set(narrow*(.181-.021*aim-.056*thrust-.024*guardPose)+.011*sway,
+        -.163+.014*aim+.059*thrust+lift+.064*guardPose,
+        -.511-.104*aim-.465*thrust-.084*portrait+.013*sway);
+      // Carry the point across the body, then roll it in to meet the
+      // reticle. The hands stay on separate sections of the binding.
       const length=spearLength*viewLength;
-      const dx=(.176*handSize*recoil-.42*narrow*guardPose-rear.x)/length;
-      const dy=((.142-.083*aim)*recoil+.31*guardPose-.44*pickup-rear.y)/length;
+      const tipX=blend(-.762,-.197,aim)*narrow;
+      const dx=(blend(tipX*recoil,-.927*narrow,guardPose)-rear.x)/length;
+      const dy=((.234-.32*aim)*recoil+.141*guardPose-.44*pickup-rear.y)/length;
       shaft.set(dx,dy,-Math.sqrt(1-dx*dx-dy*dy));
       gripAxis.setFromEuler(gripAngles.set(Math.atan2(shaft.z,shaft.y),0,-Math.asin(dx)));
     }
     // Place each wrist from the hand transform so that the arm always connects
     // throughout the follow-through, aim change, and return to idle.
-    for(const {s,palm,lower,wrist,axis} of limbs) {
+    for(const arm of limbs) {
+      const {s,palm,lower,wrist,axis}=arm;
       const right=s===1;
       const x=right
         ? .255+.063*spread-(.09-.058*portrait)*aim-.184*hit-.07*sweep
@@ -1955,6 +2026,15 @@ export function createHands(index=0,armor=0,team=0) {
       palm.rotation.set(right?(-.235+.061*spread-.16*aim-.68*hit+.28*sweep):.32,
         right?(yaw+.25*hit):-.38,
         right?(-.22-.285*spread+.06*sway+.98*hit+.05*aim-.085*portrait):-1.49);
+      if(!right&&!climb&&!holding){
+        const pump=sway*(1-strike)*(1-guardPose);
+        palm.position.x+=narrow*(.024*curl+.007*pump);
+        palm.position.y+=.033*curl+.011*pump;
+        palm.position.z+=.032*curl-.024*pump;
+        palm.rotation.x+=.07*curl+.073*pump;
+        palm.rotation.y+=.113*curl;
+        palm.rotation.z+=.182*curl+.054*pump;
+      }
       if(right&&release(weapon,attack)){
         // After letting go, align the knuckles with the extended forearm.
         // The fingers roll down across the sight line as the elbow settles.
@@ -1985,16 +2065,17 @@ export function createHands(index=0,armor=0,team=0) {
           palm.rotation.z=blend(palm.rotation.z,.115-.99*arc,strike);
         } else {
           palm.position.x-=.074*narrow*strike*side;
-          palm.position.y-=.089*strike;
-          palm.position.z+=.105*strike;
-          palm.rotation.z+=.30*strike;
+          palm.position.y-=.025*strike;
+          palm.position.z+=.052*strike;
+          palm.rotation.z+=.27*strike;
         }
       }
       if(useGrip){
         palm.position.copy(rear);
         if(!right)palm.position.addScaledVector(shaft,viewLength*(.585-.068*thrust));
         palm.quaternion.copy(gripAxis);
-        palm.rotateY(right?gripTwist:-2.16);
+        palm.rotateY(right?gripTwist+.094*aim+.075*thrust+.115*guardPose:
+          -2.37+.21*thrust+.056*aim-.33*guardPose);
       }
       if(climb) {
         // Stagger the initial plant and the release. Both hands push down
@@ -2005,26 +2086,34 @@ export function createHands(index=0,armor=0,team=0) {
         const plant=reach*(1-release);
         if(!lance)palm.position.y-=.134*release;
         palm.position.lerp(wrist.set(s*(.184+.057*press)*narrow,
-          blend(.068-.242*lowWall,-.37,press)+.013*s,-.59+.197*press),plant);
-        contact.setFromEuler(gripAngles.set(-.93+.51*press,s*.07,-s*(1.4-.46*press)));
+          blend(.068-.242*lowWall-(climb.ladder?.42:0),-.37,press)+.013*s,-.59+.197*press),plant);
+        contact.setFromEuler(gripAngles.set(.37-.57*press,s*.07,s*(1.49-.27*press)));
         palm.quaternion.slerp(contact,plant);
         if(rungs){
-          const release=max(0,-s*sin(ladderPhase));
-          palm.position.y=blend(palm.position.y,-.118+.16*s*cos(ladderPhase),rungs);
-          palm.position.z=blend(palm.position.z,-.485+.071*release,rungs);
-          palm.rotation.x=blend(palm.rotation.x,-.62-.33*release,rungs);
-          palm.rotation.z=blend(palm.rotation.z,-s*(1.51-.24*release),rungs);
+          const x=arm.rungX*max(.49,narrow),out=arm.rungZ;
+          contact.setFromEuler(arm.rungAngles);
+          if(ladder){
+            const {nx,nz,base}=ladder;
+            const foot=base+FIRST_RUNG+RUNG_SPACING*ladderPhase/Math.PI;
+            wrist.set(ladder.x+nx*out+nz*x,foot+arm.rungY,
+              ladder.z+nz*out-nx*x).applyMatrix4(viewCamera.matrixWorldInverse);
+            contact.premultiply(rungView);
+          }else wrist.set(x,arm.rungY-1.57,out-.56);
+          palm.position.lerp(wrist,rungs);
+          palm.quaternion.slerp(contact,rungs);
         }
       }else if(downed||reviving){
         palm.position.set(s*.187*narrow,-.19+.032*sin(time*5+s)+.015*s,-.57+.034*sway);
-        palm.rotation.set(-.63,.05*s,-s*1.32);
+        palm.rotation.set(-.34,.05*s,s*1.47);
       }else if(!holding){
         palm.position.x-=.082*guardPose*s*narrow;
         palm.position.y+=.104*guardPose-(slide?.046:0);
-        palm.rotation.z+=s*1.03*guardPose;
+        palm.rotation.z+=s*(right?1.03:.44)*guardPose;
       }
-      wrist.set(0,0,.077*handSize).applyQuaternion(palm.quaternion).add(palm.position);
+      const heel=holding?(right?-.035:.013):0;
+      wrist.set(0,heel*handSize,(right&&holding?.108:.079)*handSize).applyQuaternion(palm.quaternion).add(palm.position);
       lower.position.set(s*(right?.335:.357)*narrow,-.348-.18*draw,-.146);
+      if(ladder)lower.position.lerp(axis.set(s*.247*narrow,-.44,-.151).applyQuaternion(rungView),rungs);
       if(right&&strike){
         lower.position.x+=.42*strike*(palm.position.x-.255*narrow);
         lower.position.y+=.34*strike*(palm.position.y+.17);
@@ -2034,13 +2123,13 @@ export function createHands(index=0,armor=0,team=0) {
         // The elbow stays below even the widest vertical field of view.
         // Follow the wrist forward without ever lifting the rear of the arm
         // into frame. Allow clearance for the thickest armor and slide FOV.
-        const depth=(right?.195:.28)+thrust*(right?.404:.427);
+        const depth=(right?.217:.28)+thrust*(right?.335:.427);
         const halfFov=(71+Math.min(14,Math.max(0,(1.13-aspect)*24)))*Math.PI/360;
-        lower.position.set(s*(right?.355:.265)*narrow,
-          -depth*Math.tan(halfFov)-.145*handSize-.18*draw,-depth);
+        lower.position.set(s*(right?.588+.065*guardPose:.272)*(right?.46+.54*narrow:narrow),
+          -depth*Math.tan(halfFov)-(right?.149:.178)*handSize-.18*draw,-depth);
       }
       axis.copy(wrist).sub(lower.position);
-      lower.scale.set(handSize,axis.length()/.303,handSize);
+      lower.scale.set(handSize,axis.length()/(holding?.339:.303),handSize);
       lower.quaternion.setFromUnitVectors(down,axis.normalize());
     }
     item(weapon,attack,time,0,kit,mastery,relic,climb||downed||reviving);

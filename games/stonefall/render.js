@@ -192,7 +192,7 @@ export class ArenaView {
     this.actors=new T.Group();
     this.scene.add(this.actors);
     this.foreground=new T.Scene();
-    this.handcam=new T.PerspectiveCamera(65,1,.022,5);
+    this.handcam=new T.PerspectiveCamera(65,1,this.cam.near,this.cam.far);
     const light=this.handLight=new T.DirectionalLight(0xffe0b9,2.8);
     light.position.set(-2,4,1);
     this.handSky=new T.HemisphereLight();
@@ -759,17 +759,21 @@ export class ArenaView {
     }
     this.world?.frameStations?.(cam);
     this.world?.reflect?.(this,this.split,t);
+    // Leave the full set of casters available whenever the sun is updated.
+    if(this.split&&!shadows.needsUpdate)this.world?.frameTiles?.(cam);
     renderer.render(this.scene,cam);
     this.scene.matrixWorldAutoUpdate=true;
     if(me.hp||me.downed){
       for(const h of this.local)if(h)h.root.visible=false;
       const h=this.model(this.local,index,me,match.teamMode?me.team:0,this.foreground,false,true);
       const mastery=this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
-      h.update({...pose,aim:v.aim,aspect,mastery},dt);
+      h.update({...pose,aim:v.aim,aspect,mastery,viewCamera:cam},dt);
       h.stroke.update(pose,!!this.warmRigs);
-      h.root.position.z=contact*.039;
+      h.root.position.z=ladder?0:contact*.039;
       if(this.handLight)lightHands(this.handLight,this.handSky,this.world,cam,v,dt,match.blocks);
-      renderer.clearDepth();
+      // On ladders both cameras have the same projection and hands are in
+      // view space. Preserve the rung depth to hide the hooked fingertips.
+      if(!ladder)renderer.clearDepth();
       renderer.render(this.foreground,this.handcam);
     }
   }
@@ -798,6 +802,7 @@ export class ArenaView {
     for(let i=0;i<players.length;i++){
       this.drawPanel(match,players[i],looks[i]||players[i],dt,tiles[i],i);
     }
+    if(this.split)this.world?.frameTiles?.();
     if(this.warmRigs){
       for(const o of this.warmRigs)o.frustumCulled=true;
       this.warmRigs=null;

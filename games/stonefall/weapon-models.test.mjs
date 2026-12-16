@@ -109,7 +109,10 @@ test('idle and aimed relic silhouettes fit the width of each viewport',()=>{
         // The full wrapped grip and blade still have to fit in view.
         if(i===SPEAR&&pos.getY(j)<-.16)continue;
         point.fromBufferAttribute(pos,j).applyMatrix4(model.matrixWorld).project(cam);
-        assert.ok(point.x>0&&point.x<1&&point.y<1&&point.z<1, label);
+        // The spear rests diagonally across both hands. Its head sits in
+        // the left half of the frame, the right fist in the right half.
+        assert.ok(point.x>(i===SPEAR?-1:0)&&point.x<1&&point.y<1&&point.z<1,label);
+        if(i===SPEAR&&pos.getY(j)>2.99)assert.ok(point.x<0,label+' tip');
       }
     }
   }
@@ -251,10 +254,10 @@ function profile(geometry) {
   return extremes.map(v=>Math.round(v*500)).join(',');
 }
 
-test('every armor has its own helmet, breastplate, shoulder and cuffs with no extra mesh draws',()=>{
+test('every armor has distinct head, chest, shoulder, cuff, waist and shin profiles with no extra mesh draws',()=>{
   for(let warrior=0;warrior<4;warrior++)for(const [factory,pieces] of [
-    [id=>createWarrior(0,warrior,false,id),['Helmet','Cuirass','Pauldron','Bracer','Distant']],
-    [id=>createWarrior(0,warrior,true,id),['Helmet','Cuirass','Pauldron','Bracer']],
+    [id=>createWarrior(0,warrior,false,id),['Helmet','Cuirass','Pauldron','Bracer','Skirt','Right shin','Distant']],
+    [id=>createWarrior(0,warrior,true,id),['Helmet','Cuirass','Pauldron','Bracer','Skirt','Right shin']],
     [id=>createHands(warrior,id),['Bracer']]
   ]){
     const profiles=new Map(pieces.map(name=>[name,new Set()]));

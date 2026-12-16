@@ -1,7 +1,7 @@
 import {botConfig,PERSONALITIES} from './bots.js';
 import {WEAPONS} from './loadouts.js';
 
-import {ARENAS} from './maps.js';
+import {ARENAS,canRain,arenaWeather} from './maps.js';
 export const arenas=ARENAS;
 export const haunted={...arenas,citadel:'The Cursed Citadel',harbor:'Harbor of the Damned',
   forge:'Furnace of Souls',oracle:'Oracle of the Hollow Moon',bazaar:'Midnight Bazaar',frost:'The Frozen Watch'};
@@ -28,7 +28,19 @@ export const variants={
   siege:['Siege','Defend the temple for 15 waves. Hold Use inside either gate to build and repair with Obols.','hill']
 };
 const times={day:'Day',sunset:'Sunset',night:'Night'};
-const weather={clear:'Clear',rain:'Rain',fog:'Fog',sand:'Sandstorm'};
+const dryWeather={clear:'Clear',fog:'Fog',sand:'Sandstorm'};
+const weather={...dryWeather,rain:'Rain'};
+export const weatherChoices=id=>canRain(id)?weather:dryWeather;
+function savedWeather(id,preferences){
+  const choice=preferences[id];
+  return arenaWeather(id,is(weather,choice)?choice:canRain(id)?'rain':'clear');
+}
+export function chooseArena(p,id){
+  if(!is(arenas,id)||p.map===id)return;
+  p.weatherByMap[p.map]=arenaWeather(p.map,p.weather);
+  p.map=id;
+  p.weather=savedWeather(id,p.weatherByMap);
+}
 const presets={practice:'Beginner practice',balanced:'Balanced teams',mixed:'Mixed difficulty',elite:'Elite opposition',legend:'One legendary enemy',random:'Randomized warriors',custom:'Custom match'};
 const personalities=Object.fromEntries(PERSONALITIES.map(k=>[k,k[0].toUpperCase()+k.slice(1)]));
 const teams={0:'Gold',1:'Crimson'};
@@ -43,6 +55,12 @@ const capacity=m=>m==='duel'?2:m==='zombies'?4:12;
 export function restoreSetup(old={}){
   old=old||{};
   const mode=pick(modes,old.mode,'team'),difficulty=pick(levels,old.difficulty,'normal');
+  const map=pick(arenas,old.map,'harbor');
+  const weatherByMap={};
+  for(const id of Object.keys(arenas)){
+    const value=old.weatherByMap?.[id];
+    if(is(weather,value))weatherByMap[id]=arenaWeather(id,value);
+  }
   const arenaMode=mode!=='zombies'?mode:pick(modes,old.arenaMode,'team');
   const bots=Array.from({length:12},(_,i)=>{
     const b=old.bots?.[i];
@@ -50,8 +68,8 @@ export function restoreSetup(old={}){
     return {team:b.team,personality:b.personality,difficulty:b.difficulty};
   });
   return {
-    mode,variant:pick(variants,old.variant,'survival'),map:pick(arenas,old.map,'harbor'),difficulty,
-    timeOfDay:pick(times,old.timeOfDay,'day'),weather:pick(weather,old.weather,old.map?'clear':'rain'),
+    mode,variant:pick(variants,old.variant,'survival'),map,difficulty,
+    timeOfDay:pick(times,old.timeOfDay,'day'),weather:arenaWeather(map,pick(weather,old.weather,savedWeather(map,weatherByMap))),weatherByMap,
     arenaMode:arenaMode==='zombies'?'team':arenaMode,
     arenaLimit:number(old.arenaLimit,1,999,modes[arenaMode][3]),
     duration:number(old.duration,60,3600,300),limit:mode==='gun'?WEAPONS.length:number(old.limit,1,999,modes[mode][3]),
@@ -71,7 +89,8 @@ export function chooseMode(p,mode){
   if(mode!=='zombies')p.arenaMode=mode;
 }
 export function gameSettings(p,party){
-  const {map,mode,difficulty,variant,limit,weather,duration}=p;
+  const {map,mode,difficulty,variant,limit,duration}=p;
+  const weather=arenaWeather(map,p.weather);
   const humans=party?.roster.length||p.locals, zombie=mode==='zombies';
   const count=Math.min(capacity(mode),zombie?humans+p.companions:Math.max(humans,p.count));
   return {map,mode,difficulty,variant,limit:mode==='gun'?WEAPONS.length:limit,weather,duration,count,humans,
@@ -131,7 +150,7 @@ export function configure(lobby,split=false){
       (zombie?select('companions','AI allies',range(0,Math.max(0,4-humans))):duel?'':select('count','Total fighters',range(Math.max(2,humans),12)))+
       (zombie?'':select('duration','Time limit',minutes))+
       (['gun','infected','siege','zombies'].includes(mode)?'':select('limit',mode==='race'?'Laps':mode==='last'?'Rounds to win':'Score limit',limits))+
-      (zombie?'':select('timeOfDay','Time of day',times))+select('weather','Weather',weather)+
+      (zombie?'':select('timeOfDay','Time of day',times))+select('weather','Weather',weatherChoices(p.map))+
       (mode==='gun'?'':select('restriction','Equipment',equipment))+'</div>';
     lobby.modal('setup',split?'Split-screen':'Match setup',local+basic+
       '<h3>Warriors</h3><div class="rule-grid">'+select('difficulty',zombie?'Horde difficulty':'Difficulty',levels)+
@@ -156,6 +175,7 @@ export function configure(lobby,split=false){
         if(key==='slot')p.localSlots[index-1]=+value;
         else {p.bots[index][key]=value;p.preset='custom';}
       } else if(key==='mode') chooseMode(p,value);
+      else if(key==='map') chooseArena(p,value);
       else p[key]=key==='keyboard'?value==='true':value;
       const n=party?.roster.length||p.locals;
       if(index==null&&(key==='difficulty'||key==='preset'||key==='locals')){

@@ -2,7 +2,7 @@ import {decorate,icon,weaponIcon} from './icons.js';
 import {Armory} from './armory.js';
 import {restoreLoadouts, activeCode, startSlot, slotWeapon, WEAPONS} from './loadouts.js';
 import {warriors,armors,abilities,talents,rank,rankName,challenges,rewards,restoreCareer,refreshDay,masteryLevel,recordMatch,prestige} from './career.js';
-import {restoreSetup,chooseMode,gameSettings,setupIssue,configure,arenas,haunted,modes,variants,levels} from './setup.js';
+import {restoreSetup,chooseMode,chooseArena,gameSettings,setupIssue,configure,arenas,haunted,modes,variants,levels} from './setup.js';
 import {armorSets} from './equipment.js';
 import {mapController} from './controller.js';
 import {getMap} from './maps.js';
@@ -81,7 +81,7 @@ export class Lobby {
     for(const el of document.querySelectorAll('[data-tab]')) el.onclick=()=>this.show(el.dataset.tab);
     for(const sign of [-1,1])$(sign===1?'nextMap':'prevMap').onclick=()=>{
       const keys=Object.keys(arenas);
-      profile.map=keys[(keys.indexOf(profile.map)+sign+keys.length)%keys.length];
+      chooseArena(profile,keys[(keys.indexOf(profile.map)+sign+keys.length)%keys.length]);
       this.refresh();action('map');
     };
     $('start').onclick=()=>action('start');
@@ -154,7 +154,7 @@ export class Lobby {
     this.modal('maps','Select arena','<div class="arena-grid">'+list+'</div>');
     for(const el of $('panel').querySelectorAll('[data-arena]'))el.onclick=()=>{
       const changed=p.map!==el.dataset.arena;
-      p.map=el.dataset.arena;
+      chooseArena(p,el.dataset.arena);
       this.close();this.refresh();if(changed)this.action('map');
       $('chooseMap').focus({preventScroll:true});
     };

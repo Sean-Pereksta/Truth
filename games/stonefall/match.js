@@ -3,6 +3,7 @@
 import {WEAPONS, SPEAR, weaponSlot, validKit, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
 export {WEAPONS};
 
+import {arenaWeather} from './maps.js';
 import {SKILL,Routes,bot,botKit} from './bots.js';
 import {eye,walk,move,resetMotion,blockTime,bodyHeight,nearBlocks} from './movement.js';
 import {initZombies,stepZombies,zombieAction,zombieDamage,zombieKill} from './zombies.js';
@@ -144,7 +145,7 @@ export class Match {
     this.restriction=[0,1,2].includes(options.restriction)?options.restriction:-1;
     this.zombies=[];
     this.humans=options.humans??1;
-    this.weather=options.weather;this.timeOfDay=options.timeOfDay;
+    this.weather=arenaWeather(map.id,options.weather);this.timeOfDay=options.timeOfDay;
     this.limit=mode==='gun'?WEAPONS.length:options.limit||{team:30,ffa:15,hill:90,dom:150,relic:3,last:3,duel:10,race:1,siege:100,infected:count,zombies:15}[mode];
     this.time=0;
     this.duration=this.remaining=options.duration||300;

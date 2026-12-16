@@ -72,6 +72,19 @@ export function portraits(material,name){
           vec3 wash=rgb*fill+.1*sqrt(max(vec3(0.),rgb*outgoingLight));
           float rim=smoothstep(.66,.94,1.-abs(dot(normal,normalize(vViewPosition))));
           wash+=rim*max(0.,normal.y-.42*normal.x)*vec3(.45,.34,.25);
+          ${undead?'':`
+          if(vFlank.x<0.){
+            // A directional glint rolls across raised metal as the arm
+            // turns. The contact edge stays dark even in bright arenas.
+            float height=vFlank.y;
+            float ridge=smoothstep(.02,.55,height);
+            float facing=dot(normal,normalize(vViewPosition));
+            float sky=smoothstep(-.16,.65,incidence);
+            float shine=dot(reflect(-normalize(vViewPosition),normal),vec3(-.51,.77,.38));
+            wash*=mix(.54,1.,ridge)*(.76+.35*sky);
+            wash+=sqrt(rgb)*(.36*smoothstep(.82,.97,shine)+.11*rim)*ridge;
+            wash*=mix(.73,1.,smoothstep(.05,.48,facing));
+          }`}
           ${undead?'wash*=mix(vec3(1.),vWear,src<1.||src>=3.&&src<4.?.43:.9);wash+=rgb*2.5*smoothstep(.35,.77,rgb.g-rgb.r);':''}
           outgoingLight=mix(outgoingLight,wash,weight);
         }

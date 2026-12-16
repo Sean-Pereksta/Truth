@@ -12,7 +12,7 @@ Guests can open **Friends → Public servers & 4-digit codes** or use Live Lobbi
 
 Choose Play for eleven arena modes or Zombies for five co-op operations. All ten maps support both. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.
 
-Choose **Tyrian Harbor** and **Rain** for the stormy docks. **Show camp** switches the painted menu to a live arena view. In **Warriors**, try Leon, Darius, Nuru or Kyra and use **Inspect in 3D** to see how the twelve sets fit from every angle. Choose Full, Armor or Head, then drag over the model or press Rotate. Previewing a set leaves the loadout unchanged until you select Equip.
+**Tyrian Harbor** and **Hanging Gardens** offer rain. Other arenas start clear. Each map remembers your weather choice when you switch arenas. **Show camp** switches the painted menu to a live arena view. In **Warriors**, try Leon, Darius, Nuru or Kyra and use **Inspect in 3D** to see how the twelve sets fit from every angle. Choose Full, Armor or Head, then drag over the model or press Rotate. Previewing a set leaves the loadout unchanged until you select Equip.
 
 ### Arenas and movement
 
@@ -95,7 +95,7 @@ Major encounters begin at waves 10, 15, 20 and 30. Watch for charges, sandstorms
 
 ### Armor and abilities
 
-In **Warriors → Inspect in 3D**, turn the model, cycle through sets and equip one. Each set has its own helmet, chest, shoulders and cuffs. Royal requires prestige. Armor bonuses stay off in Gun Game and Parkour Race.
+In **Warriors → Inspect in 3D**, turn the model, cycle through sets and equip one. Each set has a fitted helmet, breastplate, shoulders, bracers, belt and greaves. Turn the model sideways to see the raised rims, layered plates and inset stones catch the light. Royal requires prestige. Armor bonuses stay off in Gun Game and Parkour Race.
 
 | Set | Effect |
 | --- | --- |
@@ -147,7 +147,7 @@ Direct melee hits push fighters and undead over 0.15 seconds. Cover stops the pu
 
 ### Graphics
 
-All settings use local painted surfaces, sculpted hands, animated faces and fitted armor. Distant fighters share the close model’s moving joints and keep their equipped item. Dynamic resolution responds to the frame rate, so try Medium or Low for a large horde or several local players.
+All settings use local painted surfaces, sculpted hands, animated faces and fitted armor. Your free hand flexes slowly while walking or sprinting. Guarding tightens the fingers, the spear rests on your right palm, and climbing hooks the fingers over each rung. Distant fighters share the close model’s moving joints and keep their equipped item. Dynamic resolution responds to the frame rate, so try Medium or Low for a large horde or several local players.
 
 High and Ultra use detailed surface relief, sky reflections, moving shadows and light from braziers. Medium retains those effects at reduced resolution. Low uses smaller textures, simpler materials and baked floor shadows. The game shares terrain, lighting and character resources across split-screen views.
 
@@ -168,7 +168,7 @@ Build a portable copy with `node standalone.mjs /path/to/Stonefall.html` or run 
 - `siege.js` updates the fort's shared collision blocks. `gatehouse.js` renders damage and debris. `contact.js`, `flash.js` and `strokes.js` couple reactions, impacts and swing trails. `rebound.js` and `ordnance.js` simulate and draw spent items.
 - `maps.js`, `world.js`, `landmarks.js` and `district.js` share solids with navigation, including the base and upper surface of each slab.
 - `ground.js`, `surfaces.js`, `warrior-surface.js` and `fallen-material.js` produce surface textures. `daylight.js`, `bounce.js` and `sky.js` handle sky lighting, local light and atmospheric effects.
-- `render.js` advances the scene once and draws each camera in its scissor region. `figures.js`, `fallen.js` and `arenaFx.js` provide animated models and effects.
+- `render.js` advances the scene once and draws each camera in its scissor region. `figures.js`, `fallen.js` and `arenaFx.js` provide animated models and effects. `palms.js` builds the finger poses. `panoply.js` fits the armor and `raised.js` builds its relief in the same mesh.
 - `party.js` and `sync.js` handle versioned private rooms and independent snapshots. Horde caps are 15, 25 or 40 based on host graphics quality.
 - The Magic catalog entry remains at `lobby/lobby.html`.
 

@@ -1,5 +1,5 @@
 import * as T from './three.module.js';
-import {FIRST_RUNG,RUNG_SPACING} from './maps.js';
+import {FIRST_RUNG,RUNG_SPACING,RUNG_OUT,RUNG_HEIGHT,RUNG_DEPTH} from './maps.js';
 import {shop} from './zombies.js';
 
 const sides=[-1,1], TAU=Math.PI*2;
@@ -159,7 +159,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
   function ladder({x,z,nx,nz,base,h}) {
     // Standoffs reach the supporting slab under the lip. The rails clear
     // the wall trim and extend slightly above the ledge for the pull-up.
-    const piece=(a,y,w,height,tint,depth=.11,out=.16)=>{
+    const piece=(a,y,w,height,tint,depth=.11,out=RUNG_OUT)=>{
       wood.box(x+nx*out+nz*a,y,z+nz*out+nx*a,nx?depth:w,height,nx?w:depth,tint);
     };
     for(const t of sides) {
@@ -170,7 +170,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
     }
     for(let y=base+FIRST_RUNG;y<h-.075;y+=RUNG_SPACING) {
       const last=y+RUNG_SPACING>=h-.075;
-      piece(0,y-.0415,1.094,.083,last?brass:gardens?0x95b679:0xd3a06b,.102);
+      piece(0,y-RUNG_HEIGHT/2,1.094,RUNG_HEIGHT,last?brass:gardens?0x95b679:0xd3a06b,RUNG_DEPTH);
       if(!low) for(const t of sides) {
         piece(t*.446,y-.063,.126,.126,0x896542,.133);
         piece(t*.446,y-.02,.131,.04,0xcf9c65,.137);
