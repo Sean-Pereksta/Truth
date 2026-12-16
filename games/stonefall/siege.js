@@ -5,8 +5,8 @@ import {blockTime} from './movement.js';
 import {armSanctum} from './greenwood.js';
 
 export const GATE_HP=1680, WALL_HP=960;
-export const CRYSTAL_HP=1200;
-export const CRYSTAL_ROUND_SECONDS=300, CRYSTAL_WINS=2;
+export const CRYSTAL_HP=1400;
+export const CRYSTAL_ROUND_SECONDS=180, CRYSTAL_WINS=2;
 const signs=[-1,1];
 const inside=p=>Math.abs(p.x)<4.7 && Math.abs(p.z)<4.75;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);

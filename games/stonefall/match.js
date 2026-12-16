@@ -570,7 +570,7 @@ export class Match {
     if (this.over || !Number.isFinite(dt) || dt<=0) return;
     const opening=this.time===0;
     // Network timestamps and hit effects use a continuous match clock.
-    // Only the five-minute objective clock restarts when the sides swap.
+    // Only the objective clock restarts when the sides swap.
     if(this.crystals){
       if(this.state.intermission){
         this.time+=Math.min(dt,this.state.intermission);

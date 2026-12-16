@@ -80,9 +80,9 @@ Setup includes duration, targets, weather, time of day, equipment limits, indivi
 
 Select **Play → Change mode → Crystal Siege** to load the forest and its objectives together. To keep your current mode, choose **Greenwood Bastion** from the arena grid instead.
 
-The first team to win two rounds wins the match. Each round lasts up to **five minutes**. Gold attacks first, Crimson attacks second and Gold attacks again if the score is tied. A three-second break shows the winner and your next assignment. All three crystals return to full health as the teams swap roles. You retain your team, round wins and personal stats.
+The first team to win two rounds wins the match. Each round lasts up to **three minutes**. Gold attacks first, Crimson attacks second and Gold attacks again if the score is tied. A three-second break shows the winner and your next assignment. All three crystals return to full health as the teams swap roles. You retain your team, round wins and personal stats.
 
-- **Attackers** start south of the forest. Destroy A in the west courtyard, B inside the Keep and C in the east courtyard in any order. Each crystal has 1,200 HP. Use direct hits to break it. Standing on a site alone has no effect.
+- **Attackers** start south of the forest. Destroy A in the west courtyard, B inside the Keep and C in the east courtyard in any order. Each crystal has 1,400 HP. Use direct hits to break it. Standing on a site alone has no effect.
 - **Defenders** win the round if any crystal survives. Watch the three health badges and radar for attacks. A damaged crystal flashes and develops deeper branching cracks as its health falls. Shattered crystals stay down for that round, and you can walk through the empty sockets.
 - Bots split between ground and canopy routes, alternate covering fire with movement and briefly suppress a crossing after losing sight of a rival. Sentries cover windows and entrances while reserves respond to damage.
 

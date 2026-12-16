@@ -1,5 +1,5 @@
 import {botConfig,PERSONALITIES} from './bots.js';
-import {CRYSTAL_ROUND_SECONDS,CRYSTAL_WINS} from './siege.js';
+import {CRYSTAL_HP,CRYSTAL_ROUND_SECONDS,CRYSTAL_WINS} from './siege.js';
 import {WEAPONS} from './loadouts.js';
 
 import {ARENAS,canRain,arenaWeather} from './maps.js';
@@ -23,7 +23,7 @@ export const modes={
 };
 // The host still sends the standard Siege mode. Only the arena changes
 // its rules, so switching maps never replaces a player's chosen mode.
-export const crystalSiege=['Crystal Siege','Gold attacks first. Destroy all three crystals or defend at least one for five minutes. Switch sides each round. First to two wins.','shard',CRYSTAL_WINS];
+export const crystalSiege=['Crystal Siege',`Gold attacks first. Destroy all three crystals (${CRYSTAL_HP.toLocaleString('en-US')} HP each) or defend one for ${CRYSTAL_ROUND_SECONDS/60} minutes. Switch sides each round. First to two wins.`,'shard',CRYSTAL_WINS];
 const crystalMatch=p=>p.mode==='siege'&&p.map==='greenwood';
 export const arenaModes=map=>map==='greenwood'?{...modes,siege:crystalSiege}:modes;
 export const siegeReturns='Attackers respawn in 2.8s. Defenders respawn in 6s on the upper floor and drop through the opening into the sanctum.';
@@ -160,7 +160,7 @@ export function configure(lobby,split=false){
     const basic='<h3>Battlefield</h3><div class="rule-grid">'+
       select('map','Arena',zombie?haunted:arenas)+(zombie?select('variant','Operation',titles(variants)):select('mode','Mode',titles(Object.fromEntries(Object.entries(choices).filter(([k])=>k!=='zombies')))))+
       (zombie?select('companions','AI allies',range(0,Math.max(0,4-humans))):duel?'':select('count','Total fighters',range(Math.max(2,humans),12)))+
-      (zombie?'':crystalMatch(p)?'<label>Round format<select disabled><option>5 min · Best of 3</option></select></label>':select('duration','Time limit',minutes))+
+      (zombie?'':crystalMatch(p)?'<label>Round format<select disabled><option>'+CRYSTAL_ROUND_SECONDS/60+' min · Best of 3</option></select></label>':select('duration','Time limit',minutes))+
       (['gun','infected','siege','zombies'].includes(mode)?'':select('limit',mode==='race'?'Laps':mode==='last'?'Rounds to win':'Score limit',limits))+
       (zombie?'':select('timeOfDay','Time of day',times))+select('weather','Weather',weatherChoices(p.map))+
       (mode==='gun'?'':select('restriction','Equipment',equipment))+'</div>'+

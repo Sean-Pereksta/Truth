@@ -6,7 +6,7 @@ import {restoreSetup,chooseMode,chooseArena,gameSettings,setupIssue,configure,ar
 import {armorSets} from './equipment.js';
 import {mapController} from './controller.js';
 import {getMap} from './maps.js';
-import {attackerTeam} from './siege.js';
+import {attackerTeam,CRYSTAL_ROUND_SECONDS} from './siege.js';
 import {pollMenu} from './menu-pad.js';
 export {validGame,gameSettings} from './setup.js';
 export {buildFor} from './career.js';
@@ -202,7 +202,7 @@ export class Lobby {
     mode.querySelector('strong').textContent=current[0];
     mode.querySelector('span').textContent=current[1];
     $('briefing').textContent=zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
-      current===crystalSiege?'Best of 3 · 5 min per round · '+(p.bots[0].team?'Crimson defends first':'Gold attacks first'):
+      current===crystalSiege?'Best of 3 · '+CRYSTAL_ROUND_SECONDS/60+' min per round · '+(p.bots[0].team?'Crimson defends first':'Gold attacks first'):
       p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders · 6s respawn':'Gold attackers · 2.8s respawn')+' · Switch sides in Setup':
       (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+
       (['gun','infected','siege'].includes(p.mode)?'':' · Target '+p.limit);
