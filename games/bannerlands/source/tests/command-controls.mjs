@@ -12,7 +12,7 @@ import {FORMATION_PRESETS,fitQuickFormation,formationPreview,formationRole,place
 import {HERO_PROFILES,heroProfile} from '../../heroes.js';
 import {createTroopSelectionFilter,troopFilterShortcut} from '../../troop-selection.js';
 import {structureQuote,farmAt} from '../../field-wheel.js';
-import {farmVillages} from '../../farms.js';
+import {farmVillages,farmView} from '../../farms.js';
 import {manpowerCost} from '../../recruitment.js';
 
 const source=fs.readFileSync(new URL('../../app.js',import.meta.url),'utf8');
@@ -60,7 +60,7 @@ function fixture({house=0,realMenu=false}={}){
   const canvas=element('battleCanvas'),win=new Element('window'),ui={selected:new Set(),selectedBuildings:new Set(),formation:'line',formationOptions:{ranks:2,width:null,lockFacing:false},formMode:false,formPreview:null,advanceMode:false,buildMode:null,rallyMode:false,teamOrderMode:null,facingMode:false,facingPreview:null,drag:null,hover:null};
   element('resultOverlay').hidden=true;
   element('mobileOptionsMenu').hidden=true;
-  const context={console,MAX_RANKS,FORMATION_PRESETS,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,houseRoster,houseBuildings,structureQuote,farmAt,farmVillages,manpowerCost,
+  const context={console,MAX_RANKS,FORMATION_PRESETS,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,houseRoster,houseBuildings,structureQuote,farmAt,farmVillages,farmView,manpowerCost,
     fieldWheel:{open:false,close(){},show(){}},fortPanel:{fold(){},cancel(){},key:()=>false,tap:()=>false},bannerBar:{key:()=>false,tap:()=>false,hit:()=>false},HERO_PROFILES,heroProfile,UNIT_DEFS,BUILD_DEFS,isPassableTile,worldToScreen,screenToWorld,unitPresentationMix,regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked,fitQuickFormation,formationPreview,formationRole,placeFormation,game,canvas,window:win,performance:{now:()=>100},standardTapBlock:null,
     troopFilter:createTroopSelectionFilter(),troopFilterShortcut,isLivingSelectedUnit:id=>{const u=game.byId.get(id);return !!(u&&u.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type]);},
     ui,view:{x:0,y:840,w:800,h:600,zoom:1},battleHud:{open(){},close(){},isOpen:false,touchSelect:false,syncSelection(){}},started:true,menuOpen:false,orderMode:'attack',tab:'army',allSelected:false,allBuildingsSelected:false,
@@ -79,10 +79,11 @@ function fixture({house=0,realMenu=false}={}){
   const actionsStart=source.indexOf('const MENU_ACTIONS='),actionsEnd=source.indexOf('\n};',actionsStart);vm.runInContext(source.slice(actionsStart,actionsEnd+3),context);
   for(const name of ['cancelFlick','queueGroundTap','sameSelection','flickFootprint','finishFlick','filterTroops','clearBuildingSelection','selectTroopType','commandGroup','cancelBuild','showTab','activateMenuAction','handleMenuHotkey','beginFacing','beginForm','refreshFormationPreview','confirmFormation','formPointer','patrolBorder','issue','issueTarget','unitScreenFoot','unitAt','buildingAt','standardAt','selectedHero','standardCommand','performStandardAction','placeStandard','cancelStandardInteraction','beginFormAtStandard','setSelectedRally','pointerPos','rememberMouse','finishPointer','bonusText','upgradeSummary','specialistTooltip','labelMenuHotkeys','buildActionLists'])vm.runInContext(extract(name),context);
   for(const name of ['configureArmySelection','filterCategory','buildDescription'])vm.runInContext(extract(name),context);
-  for(const name of ['openBuildingWheel','openReserveWheel','openFarmWheel','structureOrder','economyOrder','focusPoint','setCamera'])vm.runInContext(extract(name),context);
+  for(const name of ['openBuildingWheel','openReserveWheel','openFarmWheel','pickSettlement','structureOrder','economyOrder','focusPoint','setCamera'])vm.runInContext(extract(name),context);
   vm.runInContext(listener('canvas','pointerdown'),context);vm.runInContext(listener('canvas','pointermove'),context);vm.runInContext(listener('window','keydown'),context);
   const cancelLine=source.split('\n').find(line=>line.startsWith("canvas.addEventListener('pointerup'"));vm.runInContext(cancelLine,context);
-  const blurLine=source.split('\n').find(line=>line.startsWith("window.addEventListener('keyup'"));vm.runInContext(blurLine,context);
+  vm.runInContext(listener('window','keyup'),context);
+  const blurLine=source.split('\n').find(line=>line.startsWith("window.addEventListener('blur'"));vm.runInContext(blurLine,context);
   const patrolLine=source.split('\n').find(line=>line.startsWith("$('patrolButton').onclick="));assert.ok(patrolLine);vm.runInContext(patrolLine,context);
   const advanceLine=source.split('\n').find(line=>line.startsWith("$('advanceButton').onclick="));assert.ok(advanceLine);vm.runInContext(advanceLine,context);
   for(const id of ['recruitList','buildList']){const line=source.split('\n').find(line=>line.startsWith("$('"+id+"').addEventListener('click'"));assert.ok(line);vm.runInContext(line,context);}
@@ -155,11 +156,49 @@ test('W opens advance targeting once and A charges, while Shift+W remains the si
   assert.equal(advance.defaultPrevented,true);assert.deepEqual(f.effects,['advance']);
   f.win.dispatch('keydown',f.event({key:'w',code:'KeyW',repeat:true}));assert.deepEqual(f.effects,['advance']);
   f.element('advanceButton').onclick();assert.deepEqual(f.effects,['advance','advance']);
-  f.win.dispatch('keydown',f.event({key:'a',code:'KeyA'}));assert.equal(f.effects.at(-1),'attackNearest');
+  f.win.dispatch('keydown',f.event({key:'a',code:'KeyA'}));assert.equal(f.effects.at(-1),'advance');
+  f.win.dispatch('keyup',f.event({key:'a',code:'KeyA'}));assert.equal(f.effects.at(-1),'attackNearest');
   f.win.dispatch('keydown',f.event({key:'W',code:'KeyW',shiftKey:true}));
   assert.equal(f.actions.get('[data-build="workshop"]').clicks,1);assert.equal(f.effects.filter(x=>x==='advance').length,2);
   for(const target of [{tagName:'INPUT'},{tagName:'TEXTAREA'},{tagName:'DIV',isContentEditable:true}])f.win.dispatch('keydown',f.event({key:'w',code:'KeyW',target}));
   assert.equal(f.effects.filter(x=>x==='advance').length,2);
+});
+
+test('A + right-click issues just the marked attack, even if A comes up before the mouse',()=>{
+  const f=fixture(),u=f.game.addUnit(0,'infantry',24,30);
+  f.ui.selected.add(u.id);
+  f.game.addUnit(1,'infantry',23,30);
+  const key=()=>f.event({key:'a',code:'KeyA'});
+  for(const early of [true,false]){
+    f.win.dispatch('keydown',key());
+    f.win.dispatch('keydown',f.event({key:'a',repeat:true}));
+    f.canvas.dispatch('pointerdown',f.event());
+    if(early)f.win.dispatch('keyup',key());
+    f.canvas.dispatch('pointerup',f.event());
+    if(!early)f.win.dispatch('keyup',key());
+    assert.equal(f.commands.at(-1)[3],'attackRoute');
+    assert.equal(u.order.mode,'attack');assert.equal(u.order.groupX,30);
+    assert.equal(u.order.routeX,1);assert.equal(f.ui.orderMarker.mode,'attack');
+    assert.ok(!f.effects.includes('attackNearest'));
+  }
+  assert.equal(f.commands.length,2);
+  f.win.dispatch('keydown',key());f.win.dispatch('blur',f.event());f.win.dispatch('keyup',key());
+  f.canvas.dispatch('pointerdown',f.event());f.canvas.dispatch('pointerup',f.event());
+  assert.equal(f.commands.at(-1)[3],'move');
+  f.win.dispatch('keydown',f.event({key:'A',shiftKey:true}));f.win.dispatch('keyup',key());
+  assert.equal(f.actions.get('[data-build="range"]').clicks,1);
+  assert.ok(!f.effects.includes('attackNearest'));
+});
+
+test('T expands once, while Shift+T builds and text editing cannot issue orders',()=>{
+  const f=fixture();
+  f.win.dispatch('keydown',f.event({key:'t'}));
+  f.win.dispatch('keydown',f.event({key:'t',repeat:true}));
+  f.win.dispatch('keydown',f.event({key:'T',shiftKey:true}));
+  for(const key of ['t','a','n'])f.win.dispatch('keydown',f.event({key,target:{tagName:'INPUT'}}));
+  f.win.dispatch('keyup',f.event({key:'a'}));
+  assert.deepEqual(f.effects,['expand']);
+  assert.equal(f.actions.get('[data-build="tower"]').clicks,1);
 });
 
 test('Advance waits for a battlefield point and uses only selected living owned troops',()=>{
@@ -773,8 +812,45 @@ test('Farm and village taps open shared upgrades without consuming troop orders'
   const u=g.addUnit(0,'infantry',field.x+4,field.y);
   f.ui.selected.add(u.id);
   tap(field,'touch');
-  assert.equal(shown.length,3);
+  assert.deepEqual(shown.at(-1),[field.id,'farm']);
+  assert.equal(shown.length,4);
+  assert.equal(f.commands.length,0);
+  assert.ok(f.ui.selected.has(u.id));
+  f.context.fieldWheel.close();
+  const p=worldToScreen(field.x,field.y,f.context.view);
+  const edge=f.event({button:0,pointerType:'touch',clientX:p.x+76,clientY:p.y});
+  f.canvas.dispatch('pointerdown',edge);f.canvas.dispatch('pointerup',edge);
   assert.equal(f.commands.length,1);
+});
+
+test('Farm labels work at multiple zooms with selected troops, including over a soldier',()=>{
+  const f=fixture(),g=f.game,mill=g.farms.find(s=>!s.village),shown=[];
+  Object.assign(mill,{ownerTeam:0,ownerAlliance:0});
+  const soldier=g.addUnit(0,'infantry',mill.x-2.2,mill.y-2.2);
+  f.ui.selected.add(soldier.id);
+  f.context.fieldWheel.show=(p,id,mode)=>shown.push([id,mode]);
+  for(const zoom of [.85,1,2.4]){
+    f.context.view.zoom=zoom;
+    const p=worldToScreen(mill.x,mill.y,f.context.view);
+    const event=f.event({button:0,clientX:p.x,clientY:p.y-62*zoom-9});
+    f.canvas.dispatch('pointerdown',event);f.canvas.dispatch('pointerup',event);
+    assert.deepEqual(shown.at(-1),[mill.id,'farm']);
+  }
+  assert.equal(shown.length,3);assert.equal(f.commands.length,0);
+  assert.ok(f.ui.selected.has(soldier.id));
+  f.ui.selected.clear();mill.ownerTeam=1;mill.ownerAlliance=1;
+  f.context.openFarmWheel(mill,{x:0,y:0});
+  assert.equal(shown.length,3);assert.match(f.messages.at(-1),/Capture|Scout/);
+});
+
+test('Village nameplates follow the square above or below it and shift for higher levels',()=>{
+  const g={time:1,farms:[{id:0,x:0,y:-4,cx:0,cy:0,village:1,level:4,ownerTeam:0,recoveryUntil:0}]};
+  const view={w:800,h:600,x:0,y:0,zoom:1};
+  for(const [y,level,offset] of [[-4,4,-96],[-4,1,-73],[4,1,55]]){
+    const field=g.farms[0];field.y=y;field.level=level;
+    const p={x:400+Math.sign(y)*32+68,y:300+offset};
+    assert.equal(farmAt(g,p,view,worldToScreen,{labelsOnly:true}),field);
+  }
 });
 
 console.log(`${cases} command control checks passed.`);

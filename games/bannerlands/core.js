@@ -801,6 +801,10 @@ export class Game {
   }
 
   command(ids,x,y,mode='attack',formation='line',facing=null){
+    // A route is a normal attack-move with a forward targeting constraint.
+    // Do not lock facing: each soldier still needs to approach a contact.
+    const directed=mode==='attackRoute';
+    if(directed){mode='attack';facing=null;}
     const troops=[...new Set(ids||[])].map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&UNIT_DEFS[u.type]);
     const arr=troops.filter(u=>!trebuchetOrderLocked(u));
     if(!arr.length)return troops.length?result(false,packTrebuchetsMessage):undefined;
@@ -842,6 +846,11 @@ export class Game {
         if(safe!==goal&&safe!==u)goal={x:safe.x,y:safe.y};
       }
       if(this.unitClass(u)==='cavalry'&&(mode!=='attack'||u.charging&&((goal.x-u.x)*u.chargeDir.x+(goal.y-u.y)*u.chargeDir.y)<0||locked&&fx*u.chargeDir.x+fy*u.chargeDir.y<.5))this.stopCharge(u);u.championRegroup=null;u.championCyclePending=false;this.interruptAction(u);u.order={...goal,mode,formation,groupX:x,groupY:y,...attackLane,...(locked?{facingX:fx,facingY:fy}:{})};u.braceTime=0;u.braceDir=null;u.target=null;u.aggroAnchor=null;u.seek=0;u.sweepWait=0;if(UNIT_DEFS[u.type].setupSeconds&&Math.hypot(goal.x-u.x,goal.y-u.y)>.16)u.setupProgress=0;
+      if(directed){
+        const dx=goal.x-u.x,dy=goal.y-u.y,length=Math.hypot(dx,dy);
+        u.order.routeX=length>.01?dx/length:fx;
+        u.order.routeY=length>.01?dy/length:fy;
+      }
       if(marchTogether)u.order.marchTogether=true;
     });
   }
@@ -1603,9 +1612,20 @@ export class Game {
       const s=this.teams[source.team];if(s){s.kills++;s.gold+=heroKillReward(this,target,source);}this.stats.dead++;if(UNIT_DEFS[target.type]){if(target.type==='hero'){target.heroDeathMode=target.heroMode;BattleStandards.heroDied(this,target);}this.aftermath.record(target,this.teams[target.team],this.aftermath.time,this.unitClass(target));this.teams[target.team].count-=UNIT_DEFS[target.type].supply||1;if(target.type==='dragon')delete this.teams[target.team].dragonId;if(target.isKing&&this.mode.kingSurvival){this.eliminate(target.team,'king',target);return;}if(this.unitClass(target)==='hero'){this.teams[target.team].heroTimer=35;this.event(`${heroProfile(this.teams[target.team]).name} has fallen.`,target.team,target);}}else{this.event(`${this.teams[target.team].name} lost a ${BUILD_DEFS[target.type].label.toLowerCase()}.`,target.team,target);this.effects.push({x:target.x,y:target.y,type:'explosion',life:1.1,maxLife:1.1,team:target.team});if(target.fort||target.type==='keep')Forts.destroyFort(this,target);if(target.type==='keep')this.ruinCastle(target);}}
   }
   trebuchetTargetInRange(u,target){return ds(u,target)<=(this.unitRange(u)+(BUILD_DEFS[target.type]?this.buildingRadius(target):.07))**2;}
+  onAttackRoute(u,e){
+    const o=u.order,dx=e.x-u.x,dy=e.y-u.y;
+    const forward=dx*o.routeX+dy*o.routeY;
+    // A 120-degree forward arc, bounded to each soldier's file. At the
+    // destination defend the immediate area without chasing past the mark.
+    if(ds(u,o)<=1)return ds(e,o)<=2.5**2;
+    if(forward<0||4*forward*forward<dx*dx+dy*dy)return false;
+    const ex=e.x-o.x,ey=e.y-o.y;
+    return ex*o.routeX+ey*o.routeY<=2.5&&Math.abs(ex*o.routeY-ey*o.routeX)<=3;
+  }
   findTarget(u){
     if(u.standardAction||u.trebuchetState&&u.trebuchetState!=='deployed')return null;
     const autonomous=this.autonomousAggro(u),direct=this.isRanged(u)||u.type==='beacon_engineer',reach=this.unitRange(u),range=autonomous?this.aggroRange(u):this.unitClass(u)==='cavalry'&&u.order?.mode==='attack'?6.2:reach+1.5;let best=null,bestScore=Infinity;
+    const directed=u.order?.mode==='attack'&&u.order.routeX!=null;
     const lane=u.order?.mode==='attack'&&Number.isFinite(u.order.attackSideX)?u.order:null;
     const kind=this.unitClass(u),aiCavalry=kind==='cavalry'&&!this.isHuman(u.team)&&!UNIT_DEFS[u.type].noCharge;
     const range2=range*range,reach2=(reach+.07)**2,deployed=u.trebuchetState==='deployed';
@@ -1622,6 +1642,7 @@ export class Game {
     this.hash.visit(u.x,u.y,range,e=>{
       const distance=ds(u,e);
       if(distance>limit||e.team===u.team||e.hp<=0||!this.hostile(e.team,u.team))return;
+      if(directed&&!this.onAttackRoute(u,e))return;
       const enemyKind=this.unitClass(e);let score=distance*(priority===enemyKind?.42:1);
       if(kind==='cavalry'&&enemyKind==='archer')score*=.58;
       if(aiCavalry){
@@ -1652,6 +1673,7 @@ export class Game {
       if(distance>buildingRange2||score>=bestScore||b.hp<=0||!this.hostile(b.team,u.team)||
         !this.teams[b.team]?.alive||!this.isVisibleTo(u.team,b)||!this.canAttackFacing(u,b)||
         deployed&&!this.trebuchetTargetInRange(u,b))continue;
+      if(directed&&!this.onAttackRoute(u,b))continue;
       if(autonomous?this.canAggro(u,b):!direct||this.combatTerrain.canShoot(u,b)){
         best=b;bestScore=score;
       }

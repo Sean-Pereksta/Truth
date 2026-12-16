@@ -102,8 +102,21 @@ function openReserveWheel(){
  fieldWheel.show({x:view.w/2,y:view.h*.48},null,'reserve');
  updateHud();
 }
+function pickSettlement(p,touch,labelsOnly=false){
+ return farmAt(game,p,view,worldToScreen,{labelsOnly,precise:touch&&!!ui.selected.size,
+  includeOthers:!ui.selected.size,low:renderer.lowDetail});
+}
 function openFarmWheel(f,p){
- if(!f||game.winner!==null||f.ownerTeam!==(game.playerTeam??0))return;
+ if(!f||game.winner!==null)return;
+ const team=game.playerTeam??0;
+ if(f.ownerTeam!==team){
+  const known=farmView(game,f,team);
+  if(known.unseen)return toast('Scout this settlement to see who governs it.');
+  const castle=(game.config?.fogOfWar?game.knownCastleSites(team):game.castles).find(c=>c.id===known.castleId);
+  const name=castle?.name||'the governing castle';
+  return toast(known.ownerTeam==null?'Restore '+name+' to manage this settlement.':
+   known.ownerAlliance===game.teams[team].alliance?'Only the allied owner can upgrade this settlement.':'Capture '+name+' to manage this settlement.');
+ }
  clearBuildingSelection();fortPanel.fold();
  fieldWheel.show(p,f.id,'farm');
  tone(430);updateHud();
@@ -416,7 +429,7 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.datas
 $('recruitList').addEventListener('click',e=>{const b=e.target.closest('[data-recruit]');if(!b||b.disabled||!started||menuOpen)return;const r=game.recruit(b.dataset.recruit);toast(r.message,!r.ok);if(r.ok)tone(360);updateHud();});
 $('buildList').addEventListener('click',e=>{const b=e.target.closest('[data-build]');if(!b||b.disabled||!started||menuOpen)return;cancelBuild();ui.buildMode=b.dataset.build;$('buildBanner').firstChild.textContent=`Place ${BUILD_DEFS[ui.buildMode].label} on your land `;$('repeatBuild').checked=false;$('repeatBuildLabel').hidden=false;battleHud.close();$('buildBanner').hidden=false;document.body.classList.add('placing');toast(`Place ${BUILD_DEFS[ui.buildMode].label.toLowerCase()} on your land.`);});
 $('upgradeList').addEventListener('click',e=>{const b=e.target.closest('[data-upgrade]');if(!b||b.disabled||!started||menuOpen)return;const r=game.upgrade(b.dataset.upgrade);toast(r.message,!r.ok);if(r.ok)tone(480);updateHud();});
-function cancelBuild(){cancelFlick();fieldWheel.close();ui.aimShape=null;$('directionCue').hidden=true;ui.bannerTarget=null;ui.buildMode=null;ui.standardMode=null;ui.standardPreview=null;fortPanel.cancel();ui.formStandard=null;ui.rallyMode=false;ui.teamOrderMode=null;ui.advanceMode=false;ui.advancePreview=null;ui.facingMode=false;ui.facingPreview=null;ui.formMode=false;ui.formPreview=null;ui.faceInPlace=false;$('formationSheet').hidden=true;$('buildBanner').hidden=true;$('buildBanner').firstChild.textContent='Choose a clear tile in your territory ';document.body.classList.remove('placing','forming');$('repeatBuildLabel').hidden=true;}
+function cancelBuild(){ui.attackKey=null;cancelFlick();fieldWheel.close();ui.aimShape=null;$('directionCue').hidden=true;ui.bannerTarget=null;ui.buildMode=null;ui.standardMode=null;ui.standardPreview=null;fortPanel.cancel();ui.formStandard=null;ui.rallyMode=false;ui.teamOrderMode=null;ui.advanceMode=false;ui.advancePreview=null;ui.facingMode=false;ui.facingPreview=null;ui.formMode=false;ui.formPreview=null;ui.faceInPlace=false;$('formationSheet').hidden=true;$('buildBanner').hidden=true;$('buildBanner').firstChild.textContent='Choose a clear tile in your territory ';document.body.classList.remove('placing','forming');$('repeatBuildLabel').hidden=true;}
 $('cancelBuild').onclick=()=>{cancelBuild();updateHud();};
 function beginTeamOrder(kind){
  if(!started||menuOpen||game.winner!==null||!game.teams[game.playerTeam??0].alive)return;
@@ -564,7 +577,7 @@ $('formWidth').oninput=e=>{ui.formationOptions.width=(+e.target.value-1)*ui.form
 $('formLockFacing').onchange=e=>{ui.formationOptions.lockFacing=e.target.checked;refreshFormationPreview();};
 $('lockFacingButton').onclick=()=>{ui.formationOptions.lockFacing=!ui.formationOptions.lockFacing;game.setFacingLock([...ui.selected],ui.formationOptions.lockFacing);updateHud();};
 for(const [id,step]of [['formTurnLeft',-Math.PI/12],['formTurnRight',Math.PI/12]])$(id).onclick=()=>{ui.formPreview.angle+=step;refreshFormationPreview();};
-for(const [id,action]of [['quickFormButton',()=>openShapes()],['quickHoldButton',hold],['quickAdvanceButton',advanceAttack],['quickRetreatButton',retreat]])$(id).onclick=action;
+for(const [id,action]of [['quickFormButton',()=>openShapes()],['quickHoldButton',hold],['quickAdvanceButton',advanceAttack],['quickRetreatButton',retreat],['quickExpandButton',expandNearby],['quickPatrolButton',patrolBorder]])$(id).onclick=action;
 function selectAllBuildings(){troopFilter.reset();cancelBuild();ui.selected.clear();allSelected=false;ui.selectedBuildings=new Set(game.buildings.filter(b=>b.team===(game.playerTeam??0)&&b.hp>0).map(b=>b.id));allBuildingsSelected=true;tone(400);updateHud();battleHud.open('orders');}
 function beginRally(){if(!selectedBuildings().length)return;cancelBuild();ui.rallyMode=true;battleHud.close();$('buildBanner').firstChild.textContent='Tap a rally point ';$('buildBanner').hidden=false;document.body.classList.add('placing');canvas.focus();updateHud();}
 function setSelectedRally(x,y){const buildings=selectedBuildings();if(!buildings.length){cancelBuild();return;}const r=game.setRally(x,y,(game.playerTeam??0),allBuildingsSelected?null:buildings.map(b=>b.id));toast(r.message,!r.ok);if(r.ok){ui.orderMarker={x,y,time:game.time,pending:!!game.remote,seq:game.lastPendingCommand,mode:'rally'};cancelBuild();tone(380,'rally');}updateHud();}
@@ -709,6 +722,7 @@ function issue(x,y,mode=orderMode,facing=null,ids=ui.selected){
  });
  if(!passable&&!crossing){toast('Choose reachable ground, a bridge, a ford or a pass.',true);return false;}
  const sent=game.command(ids,x,y,mode,ui.formation,facing);
+ if(mode==='attackRoute')mode='attack';
  if(sent?.ok===false){toast(sent.message,true);return false;}
  if(crossing&&sent?.message&&!sent.pending)toast(sent.message);
  ui.orderMarker={x,y,time:game.time,pending:!!game.remote,seq:game.lastPendingCommand,mode};
@@ -906,7 +920,7 @@ $('playAgain').onclick=()=>{$('resultOverlay').hidden=true;openMenu();};$('inspe
 function pointerPos(e){const r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top};}
 function rememberMouse(e){edgeMouse=e.pointerType==='mouse'?{clientX:e.clientX,clientY:e.clientY}:null;}
 function mousePan(){
- if(!edgeMouse||!started||menuOpen||fieldWheel.open||ui.aimShape||gesture||pinch||pointers.size||miniDragging||document.hidden||!document.hasFocus()||$('helpDialog').open||$('housesDialog').open||!$('resultOverlay').hidden)return{x:0,y:0};
+ if(!edgeMouse||!started||menuOpen||battleHud.isOpen||fieldWheel.open||ui.aimShape||gesture||pinch||pointers.size||miniDragging||document.hidden||!document.hasFocus()||$('helpDialog').open||$('housesDialog').open||!$('resultOverlay').hidden)return{x:0,y:0};
  const r=canvas.getBoundingClientRect(),x=edgeMouse.clientX-r.left,y=edgeMouse.clientY-r.top;
  const band=Math.min(32,r.width*.12,r.height*.12);
  // A center pointer can never pan. Avoid forcing a page hit test every frame.
@@ -982,18 +996,20 @@ document.addEventListener('pointerdown',e=>{if(e.target!==canvas)cancelFlick();}
 window.addEventListener('keydown',cancelFlick,true);
 canvas.addEventListener('pointerdown',e=>{
  rememberMouse(e);if(menuOpen||!started)return;e.preventDefault();initAudio();canvas.focus();canvas.setPointerCapture(e.pointerId);const p=pointerPos(e);pointers.set(e.pointerId,p);
+ const directed=e.button===2&&!!ui.attackKey;
+ if(ui.attackKey)ui.attackKey=directed?'used':null;
  const tap=ui.groundTap;
  cancelFlick();
  if(pointers.size>2)return;
  if(pointers.size===2){if(ui.aimShape||fieldWheel.open)cancelBuild();const [a,b]=[...pointers.values()];pinch={dist:Math.hypot(a.x-b.x,a.y-b.y),zoom:view.zoom,anchor:screenToWorld((a.x+b.x)/2,(a.y+b.y)/2,view)};gesture=null;ui.drag=null;ui.facingPreview=null;return;}
  const dismissWheel=fieldWheel.open;
  const switchBuilding=dismissWheel&&fieldWheel.structureId!=null&&e.button===0&&
-  (e.shiftKey||!!buildingAt(p)||!ui.selected.size&&!!farmAt(game,p,view,worldToScreen));
+  (e.shiftKey||!!buildingAt(p)||!!pickSettlement(p,e.pointerType==='touch'));
  if(dismissWheel){fieldWheel.close();if(e.button===0&&!e.shiftKey)clearBuildingSelection();}
  const dismissOnly=(dismissWheel&&!switchBuilding)||battleHud.isOpen||!$('mobileOptionsMenu').hidden;battleHud.close();$('mobileOptionsMenu').hidden=true;$('mobileOptions').setAttribute('aria-expanded','false');
  if(ui.formMode&&e.button!==1){gesture={id:e.pointerId,button:e.button,x0:p.x,y0:p.y,x:p.x,y:p.y,form:true,moved:false};if(e.button!==2)formPointer(p,true);return;}
  const touch=e.pointerType==='touch',advance=ui.advanceMode,facing=!advance&&(e.button===2||touch&&ui.facingMode);
- gesture={id:e.pointerId,button:e.button,x0:p.x,y0:p.y,x:p.x,y:p.y,anchor:screenToWorld(p.x,p.y,view),advance,facing,camX:view.x,camY:view.y,shift:e.shiftKey,moved:false,touch,downAt:performance.now(),pan:touch&&!facing,dismissOnly};
+ gesture={id:e.pointerId,button:e.button,directed,x0:p.x,y0:p.y,x:p.x,y:p.y,anchor:screenToWorld(p.x,p.y,view),advance,facing,camX:view.x,camY:view.y,shift:e.shiftKey,moved:false,touch,downAt:performance.now(),pan:touch&&!facing,dismissOnly};
  if(ui.aimShape){
   gesture.direction=true;gesture.facing=false;gesture.pan=false;
   if(e.button===0)previewDirection(gesture.anchor);
@@ -1088,7 +1104,9 @@ function finishPointer(e,cancel=false){
  if(z.form){if(z.button===2){cancelBuild();updateHud();}else{gesture=z;formPointer(p);gesture=null;}return;}
  if(ui.standardMode){if(z.button===2){cancelBuild();updateHud();}else if(!z.moved&&z.button===0){if(z.touch)standardTapBlock={x:e.clientX,y:e.clientY,until:performance.now()+450};placeStandard(w.x,w.y);}return;}
  if(z.facing&&z.moved){const dx=w.x-z.anchor.x,dy=w.y-z.anchor.y,length=Math.hypot(dx,dy),facing=length>.001?{x:dx/length,y:dy/length}:null;if(issue(z.anchor.x,z.anchor.y,'move',facing)){cancelBuild();if(facing)toast('March to the line and keep this facing. Backward movement is slower.');updateHud();}return;}
- if(z.button===1||z.pan&&z.moved||z.dismissOnly&&!z.moved&&z.button===0&&!z.facing)return;if(z.button===2){if(!z.moved){if(ui.buildMode||ui.rallyMode||ui.teamOrderMode){cancelBuild();updateHud();}else if(ui.selectedBuildings.size)setSelectedRally(w.x,w.y);else{const target=standardAt(p)||unitAt(p,true,true)||buildingAt(p,true);if(target)issueTarget(target);else issue(w.x,w.y,'move');}}return;}
+ if(z.button===1||z.pan&&z.moved||z.dismissOnly&&!z.moved&&z.button===0&&!z.facing)return;if(z.button===2){if(!z.moved){if(ui.buildMode||ui.rallyMode||ui.teamOrderMode){cancelBuild();updateHud();}else if(ui.selectedBuildings.size)setSelectedRally(w.x,w.y);
+   else if(z.directed){if(issue(w.x,w.y,'attackRoute'))toast('Attacking toward the marked point.');}
+   else{const target=standardAt(p)||unitAt(p,true,true)||buildingAt(p,true);if(target)issueTarget(target);else issue(w.x,w.y,'move');}}return;}
  if(fortPanel.tap(p,w,z))return;
  if(ui.teamOrderMode&&!z.moved){placeTeamOrder(w.x,w.y);return;}
  if(ui.rallyMode&&!z.moved){setSelectedRally(w.x,w.y);return;}
@@ -1100,15 +1118,14 @@ function finishPointer(e,cancel=false){
  // Keep a generous first selection target, then let taps through between
  // the ranks at low zoom. A deliberate hit still selects a single soldier.
  const closest=unitAt(p,false,false,commanding?clamp(11*view.zoom,7,16):22),building=buildingAt(p,false,commanding);
+ // Nameplates remain reachable even with soldiers standing on the site.
+ const settlement=z.button===0&&!z.shift&&!z.facing&&game.winner===null&&
+  pickSettlement(p,z.touch,!!building||!!closest);
+ if(settlement)return openFarmWheel(settlement,p);
  if(building&&!(closest?.type==='dragon'&&closest.x+closest.y>=building.x+building.y)){troopFilter.reset();ui.selected.clear();allSelected=false;allBuildingsSelected=false;if(!z.shift)ui.selectedBuildings.clear();if(z.shift&&ui.selectedBuildings.has(building.id))ui.selectedBuildings.delete(building.id);else ui.selectedBuildings.add(building.id);
   const mode=building.fort?'fort':building.type==='tower'?'tower':building.type==='keep'?'castle':game.productionUnit(building)?'producer':null;
   if(mode&&!z.shift&&game.winner===null)openBuildingWheel(building,mode);
   tone(430);updateHud();return;}
- // Leave the farm ground clear for march, raid and defense orders.
- if(!closest&&!z.shift&&!z.facing&&!ui.selected.size&&game.winner===null){
-  const farm=farmAt(game,p,view,worldToScreen);
-  if(farm)return openFarmWheel(farm,p);
- }
  if(closest){troopFilter.reset();clearBuildingSelection();if(!z.shift)ui.selected.clear();if(z.shift&&ui.selected.has(closest.id))ui.selected.delete(closest.id);else ui.selected.add(closest.id);if(z.touch){const previous=ui.lastTouchTap,now=performance.now();if(previous&&previous.type===closest.type&&now-previous.time<450&&Math.hypot(p.x-previous.x,p.y-previous.y)<35){ui.selected=new Set(game.units.filter(u=>u.team===(game.playerTeam??0)&&u.hp>0&&u.type===closest.type).map(u=>u.id));ui.lastTouchTap=null;}else ui.lastTouchTap={type:closest.type,time:now,x:p.x,y:p.y};}allSelected=false;tone(430);updateHud();}
  else if(ui.selected.size){const enemy=z.touch&&(unitAt(p,true)||buildingAt(p,true));if(enemy)issueTarget(enemy);else if(z.touch&&!z.facing&&ui.selected.size>1)queueGroundTap(p,w);else issue(w.x,w.y,z.touch?'move':orderMode);}
  else{clearBuildingSelection();updateHud();const t=game.tileAt(w.x,w.y);if(t)toast(terrainDescription(t)+(knownOwner(t)>=0?' · '+game.teams[knownOwner(t)].name:''));}
@@ -1119,6 +1136,7 @@ canvas.addEventListener('dblclick',e=>{if(!started||menuOpen||ui.buildMode||ui.s
 let miniDragging=false;function navigateMini(e){const m=renderer.minimapTransform;if(!m)return;const r=$('minimap').getBoundingClientRect();view.x=((e.clientX-r.left)-m.ox)/m.scale;view.y=((e.clientY-r.top)-m.oy)/m.scale;boundCamera();}
 $('minimap').addEventListener('pointerdown',e=>{e.preventDefault();miniDragging=true;$('minimap').setPointerCapture(e.pointerId);navigateMini(e);});$('minimap').addEventListener('pointermove',e=>{if(miniDragging)navigateMini(e);});$('minimap').addEventListener('pointerup',()=>{miniDragging=false;});$('minimap').addEventListener('pointercancel',()=>miniDragging=false);
 window.addEventListener('keydown',e=>{
+ if(!e.repeat&&e.key.toLowerCase()!=='a'&&e.key!=='Shift')ui.attackKey=null;
  if(fortPanel.key(e))return;
  if(e.key==='Escape'&&(fieldWheel.open||ui.aimShape)){e.preventDefault();cancelBuild();gesture=null;updateHud();return;}
  if(bannerBar.key(e))return;
@@ -1137,11 +1155,21 @@ window.addEventListener('keydown',e=>{
  if(handleMenuHotkey(e))return;
  if(k==='j'&&!e.shiftKey){e.preventDefault();standardCommand();return;}
  keys.add(k);
- if(k===' '||k==='p')togglePause();else if(k==='w'){e.preventDefault();advanceAttack();}else if(k==='a'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();attackNearest();}else if(k==='t'){e.preventDefault();expandNearby();}else if(k==='n'){e.preventDefault();patrolBorder();}else if(k==='e'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();useHousePower();}else if(k==='q')selectArmy();else if(k==='f')findHero();else if(k==='h')hold();else if(k==='z'){e.preventDefault();beginForm();}else if(k==='d'){e.preventDefault();if(e.shiftKey)beginForm(true);else beginFacing();}else if(k==='r'){e.preventDefault();selectAllBuildings();}else if(k==='v')retreat();else if(k==='g')toggleGrid();else if(k==='tab')fitMap();else if(k==='home')home();else if(k==='+'||k==='=')zoomAt(1.2);else if(k==='-')zoomAt(1/1.2);else if(k==='x')setMode(orderMode==='attack'?'move':'attack');
+ if(k===' '||k==='p')togglePause();else if(k==='w'){e.preventDefault();advanceAttack();}else if(k==='a'&&!e.shiftKey){
+  e.preventDefault();
+  if(!gesture&&!ui.formMode&&!ui.aimShape&&!ui.buildMode&&!ui.standardMode&&!ui.rallyMode&&!ui.teamOrderMode&&!ui.advanceMode&&!ui.facingMode)ui.attackKey='tap';
+ }else if(k==='t'){e.preventDefault();expandNearby();}else if(k==='n'){e.preventDefault();patrolBorder();}else if(k==='e'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();useHousePower();}else if(k==='q')selectArmy();else if(k==='f')findHero();else if(k==='h')hold();else if(k==='z'){e.preventDefault();beginForm();}else if(k==='d'){e.preventDefault();if(e.shiftKey)beginForm(true);else beginFacing();}else if(k==='r'){e.preventDefault();selectAllBuildings();}else if(k==='v')retreat();else if(k==='g')toggleGrid();else if(k==='tab')fitMap();else if(k==='home')home();else if(k==='+'||k==='=')zoomAt(1.2);else if(k==='-')zoomAt(1/1.2);else if(k==='x')setMode(orderMode==='attack'?'move':'attack');
  else if(digit&&!e.shiftKey)commandGroup(digit);
 });
-window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>{cancelFlick();edgeMouse=null;keys.clear();gesture=null;ui.drag=null;ui.facingPreview=null;pointers.clear();pinch=null;});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){edgeMouse=null;cancelFlick();}if(document.hidden&&started&&!menuOpen&&game.winner===null){game.paused=true;updatePause();}lastNow=performance.now();accumulator=0;});
+window.addEventListener('keyup',e=>{
+ const k=e.key.toLowerCase();keys.delete(k);
+ if(k!=='a')return;
+ const tap=ui.attackKey==='tap';ui.attackKey=null;
+ if(tap&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&!document.hidden&&
+    !$('helpDialog').open&&!$('housesDialog').open&&!/INPUT|SELECT|TEXTAREA/.test(e.target?.tagName||'')&&!e.target?.isContentEditable)attackNearest();
+});
+window.addEventListener('blur',()=>{ui.attackKey=null;cancelFlick();edgeMouse=null;keys.clear();gesture=null;ui.drag=null;ui.facingPreview=null;pointers.clear();pinch=null;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){ui.attackKey=null;edgeMouse=null;cancelFlick();}if(document.hidden&&started&&!menuOpen&&game.winner===null){game.paused=true;updatePause();}lastNow=performance.now();accumulator=0;});
 
 let townHallPortraitKey='';
 let towerPortraitKey='';
@@ -1195,7 +1223,7 @@ function updateFarmLedger(s){
    const mine=f.ownerAlliance===s.alliance,burnt=f.recoveryUntil>game.time,alert=f.contested||burnt;
    if(filter==='held'&&!mine||filter==='contested'&&!alert||filter==='cut'&&(!mine||!f.cut&&!f.excess&&f.cutAt==null))continue;
    const castle=castles.find(c=>c.id===f.castleId);
-   const prefix=f.unseen?'':(f.prosperous?'★ ':'')+'Lv '+f.level+' · ';
+   const prefix=f.unseen?'':(f.ownerTeam===s.id?(burnt?'Rebuild · ':'Manage · '):'')+(f.prosperous?'★ ':'')+'Lv '+f.level+' · ';
    const label=f.unseen?'Scout to reveal':burnt?(f.recoveryBoosted?'2× rebuild · ':'Recovering · ')+Math.ceil(f.recoveryUntil-game.time)+'s':
      f.contested?'Raid · '+Math.floor(f.capture*100)+'%':mine?
        (f.cut?'Cut off':f.excess?'Over limit':f.cutAt!=null?'Link at risk':f.ownerTeam===s.id?'Linked':'Allied')+' · +'+fmt(f.yieldRate)+'/min':
@@ -1390,6 +1418,10 @@ function updateHud(shortcutPane){
  if($('fieldTypes').title!==typeSummary)$('fieldTypes').title=typeSummary;
  bannerBar.sync(troops);
  $('locateSelection').setAttribute('aria-label',`Find ${troops.length} selected troops`);
+ $('quickPatrolButton').hidden=$('patrolButton').hidden;
+ $('quickPatrolButton').disabled=$('mobilePatrol').disabled;
+ $('quickPatrolButton').setAttribute('aria-pressed',String(troops.some(u=>u.order?.mode==='patrol')));
+ $('quickExpandButton').setAttribute('aria-pressed',String(troops.some(u=>u.order?.mode==='expand')));
  $('quickFormationOrders').hidden=!troops.length||ui.formMode||buildings.length>0;
  setHudText($('selectionTitle'),buildings.length?buildings.length===1?BUILD_DEFS[buildings[0].type].label:`${buildings.length} buildings selected`:troops.length?`${troops.length} ${troops.length===1?'soldier':'soldiers'} under your command`:'Your army awaits');
  setHudText($('selectionDetail'),buildings.length?'Rally points & upgrades in Commands':troops.length?Object.entries(counts).map(([t,n])=>`${n} ${t==='hero'?'commander':UNIT_DEFS[t].label.toLowerCase()}`).join(' · '):'Tap a soldier or open Orders');
@@ -1530,7 +1562,7 @@ function checkResult(){
 }
 function drawBattlePresentation(){
  ui.advancePreview=null;
- if(ui.advanceMode&&ui.hover&&edgeMouse&&!gesture){
+ if((ui.advanceMode||ui.attackKey&&!battleHud.isOpen)&&ui.hover&&edgeMouse&&!gesture){
   const team=game.playerTeam??0;
   let x=0,y=0,count=0;
   for(const id of ui.selected){const u=game.byId.get(id);if(u?.hp>0&&u.team===team){x+=u.x;y+=u.y;count++;}}

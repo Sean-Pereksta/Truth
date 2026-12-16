@@ -35,6 +35,21 @@ test('HUD starts closed and each drawer exposes only its own controls',()=>{
  }
 });
 
+test('Build clears troop overlays and releases its space on switch and close',()=>{
+ const f=fixture();
+ f.hud.syncSelection('army',10);
+ f.element('mobileOptionsMenu').hidden=false;
+ f.hud.open('build');
+ assert.ok(f.body.classes.has('build-open'));
+ assert.ok(f.element('mobileOptionsMenu').hidden);
+ assert.equal(f.element('mobileOptions').getAttribute('aria-expanded'),'false');
+ f.hud.open('army');
+ assert.ok(!f.body.classes.has('build-open'));
+ f.hud.open('build');f.hud.close();
+ assert.ok(!f.body.classes.has('build-open'));
+ assert.equal(f.body.dataset.hasSelection,'true');
+});
+
 test('More subpanels retain their navigation and restore focus to More when dismissed',()=>{
  const f=fixture(),more=f.dock.find(b=>b.dataset.drawer==='council');more.click();
  for(const button of f.sections){

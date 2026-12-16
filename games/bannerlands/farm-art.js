@@ -535,9 +535,10 @@ function recoveryBar(c,g,f,x,y,w){
   c.fillStyle='#2c211b';c.fillRect(x,y,w,3);
   c.fillStyle=f.recoveryBoosted?'#ffe079':'#a1d3ae';c.fillRect(x,y,w*rebuildProgress(g,f),3);
 }
-function rankLabel(info){
+function rankLabel(g,info){
   if(info.unseen)return '';
-  return (info.prosperous?'★ ':'')+'Lv '+tierOf(info)+'  ';
+  const manage=info.ownerTeam===(g.playerTeam??0)&&tierOf(info)<5;
+  return (info.prosperous?'★ ':'')+'Lv '+tierOf(info)+(manage?' ↑ ':'  ');
 }
 function smallMark(c,x,y,size,color,village){
   c.fillStyle='#18231e';c.fillRect(x-size*1.3,y-size,size*2.6,size*2);
@@ -558,6 +559,15 @@ function approach(c,v,bounds,site){
     line(c,x,y,fx,fy,'#bba16d',7.5);
     if(v.zoom>=.84)line(c,x,y,fx,fy,'#91794e',2);
   }
+}
+// Offsets are in world pixels. The nameplates themselves stay screen sized.
+export function villagePlateOffset(site,info,burnt){
+  const near=site.farms[0],dx=(near.x-near.y)-(site.x-site.y),dy=(near.x+near.y)-(site.x+site.y);
+  return {x:-Math.sign(dx)*32,y:dy>0?55:!burnt&&tierOf(info)>=4?-96:-73};
+}
+export function farmHasLabel(g,f,zoom,low){
+  return !f.village&&zoom>=.62&&(!low||zoom>=.84)&&
+    (zoom>=.83||f.capture||f.contested||f.recoveryUntil>g.time||g.supplyOverlay);
 }
 function villageGround(c,g,v,bounds,site,items){
   const x=(site.x-site.y)*HW,y=(site.x+site.y)*HH;
@@ -584,15 +594,15 @@ function villageGround(c,g,v,bounds,site,items){
     return;
   }
   // Anchor the name away from the nearest field, after crops are in place.
-  const near=site.farms[0],dx=(near.x-near.y)*HW-x,dy=(near.x+near.y)*HH-y;
-  items.push({kind:22,depth:y+6,x:x-Math.sign(dx)*32,y:y+(dy>0?55:!burnt&&tierOf(info)>=4?-96:-73),site,info,color});
+  const offset=villagePlateOffset(site,info,burnt);
+  items.push({kind:22,depth:y+6,x:x+offset.x,y:y+offset.y,site,info,color});
 }
 function villageLabel(c,g,item,zoom){
   const {site,info,color,x,y}=item;
   c.save();c.translate(x,y);c.scale(1/zoom,1/zoom);
   const status=outputLabel(g,info),short=zoom<.9||status.length>12;
   const burnt=info.recoveryUntil>g.time;
-  const caption=burnt?status:rankLabel(info)+(!status||info.unseen?site.name:short?status:site.name+'  '+status);
+  const caption=burnt?status:rankLabel(g,info)+(!status||info.unseen?site.name:short?status:site.name+'  '+status);
   const w=burnt?128:!status||short?116:164;
   c.fillStyle='#142526ed';c.fillRect(-w/2,-9,w,19);
   c.textAlign='center';c.font='bold 11px Segoe UI';c.fillStyle='#ffebaa';
@@ -663,11 +673,11 @@ export function farmMill(c,g,item,zoom,low){
   poly(c,[[20,-57],[41,-54],[36,-50],[41,-45],[20,-48]],colorFor(g,info.ownerAlliance),'#422719',1.2);
   // Keep the original house pennant even when a raid interrupts production.
   // A village has one label for the combined output, never three copies.
-  if(!info.village&&(zoom>=.83||info.capture||info.contested||burnt||g.supplyOverlay)){
+  if(farmHasLabel(g,info,zoom,low)){
     const scale=1/zoom;
     c.translate(0,-62);c.scale(scale,scale);
     const status=outputLabel(g,info);
-    const caption=burnt?status:rankLabel(info)+(status.length>8||info.capture?status:'FARM  '+status);
+    const caption=burnt?status:rankLabel(g,info)+(status.length>8||info.capture?status:'FARM  '+status);
     const w=caption.length>17?116:100;
     c.fillStyle='#142526ed';c.fillRect(-w/2,-16,w,17);
     c.textAlign='center';c.font='bold 10px Segoe UI';c.fillStyle='#fff0ba';

@@ -11,7 +11,7 @@ import {randomInt} from 'node:crypto';
 const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 const isObject=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const FORMATIONS=[...Object.keys(FORMATION_PRESETS),'spread'];
-const MODES=['move','attack','hold'];
+const MODES=['move','attack','attackRoute','hold'];
 const allowedMethods=new Set(['bannerCommand','fortify','siegeCommand','command','idle','advance','setFacingLock','attackNearest','attackTarget','hold','retreat','patrol','expand','setTrebuchetDeployment','setRally','clearRally','recruit','setRecruitment','setReserve','upgradeFarm','build','upgrade','useHousePower','upgradeTownHall','upgradeTower','callTeamOrder','plantStandard','retrieveStandard','refitStandard','reforgeStandard','cancelStandard','placeFormation']);
 
 export function createPrivateHomePermutation(config,randomIndex=randomInt){

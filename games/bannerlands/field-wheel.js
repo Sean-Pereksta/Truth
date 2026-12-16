@@ -1,3 +1,4 @@
+import {villagePlateOffset,farmHasLabel} from './farm-art.js';
 import {FORTS,fortPlan} from './fortifications.js';
 import {MANPOWER_RESERVE,FARM_UPGRADES,farmVillages,settlementMultiplier} from './farms.js';
 import {settlementTier,settlementQuote,MAX_SETTLEMENT_LEVEL,PROSPERITY_SECONDS,LEVY_COOLDOWN} from './settlement.js';
@@ -189,20 +190,35 @@ function farmQuote(g,id,owner){
   return info;
 }
 
-// Check the visible footprint only on a tap. A village center and its three
-// fields open the same improvements. Troop orders take priority in app.js.
-export function farmAt(g,p,view,project){
-  const team=g.playerTeam??0,z=view.zoom;
+// A nameplate is a fixed-size screen target. Only the underlying artwork
+// scales with zoom. Keep open cropland usable for touch movement orders.
+export function farmAt(g,p,view,project,{labelsOnly=false,precise=false,includeOthers=false,low=false}={}){
+  const team=g.playerTeam??0,z=view.zoom,tiny=z<.21;
   let closest=null,best=1;
-  function hit(site,f,width){
-    if(f.ownerTeam!==team)return;
-    const pos=project(site.x,site.y,view);
-    const dx=(p.x-pos.x)/Math.max(12,width*z),dy=(p.y-pos.y+13*z)/Math.max(12,65*z);
-    const score=dx*dx+dy*dy;
+  function hit(site,f,village){
+    if(!includeOthers&&f.ownerTeam!==team)return;
+    const pos=project(site.x,site.y,view),x=p.x-pos.x,y=p.y-pos.y;
+    if(Math.abs(x)>110*z+88||Math.abs(y)>100*z+25)return;
+    const owned=f.ownerTeam===team;
+    if(owned&&(village?z>=.68:farmHasLabel(g,f,z,low))){
+      const offset=village?villagePlateOffset(site,f,f.recoveryUntil>g.time):{x:0,y:-62};
+      const dx=x-offset.x*z,dy=y-offset.y*z+(village?0:7);
+      const w=village?(f.recoveryUntil>g.time?64:z<.9?58:82):58;
+      if(Math.abs(dx)<=w+3&&Math.abs(dy)<=16){
+        const score=-2+Math.abs(dy)/20+Math.abs(dx)/200;
+        if(score<best){best=score;closest=f;}
+      }
+    }
+    if(labelsOnly||best<0)return;
+    const width=village?84:101,height=village?70:57;
+    const body=(x/Math.max(14,width*z))**2+((y+(village?19:0)*z)/Math.max(14,height*z))**2;
+    const center=tiny?(x*x+y*y)/196:
+      (x/Math.max(12,(village?58:46)*z))**2+((y+30*z)/Math.max(14,48*z))**2;
+    const score=precise||tiny?center:Math.min(body,center);
     if(score<best){best=score;closest=f;}
   }
-  for(const f of g.farms)hit(f,f,98);
-  for(const v of farmVillages(g))hit(v,v.farms[0],72);
+  for(const f of g.farms)if(!tiny||!f.village)hit(f,f,false);
+  for(const v of farmVillages(g))hit(v,v.farms[0],true);
   return closest;
 }
 const improvedTypes=new Set(Object.values(FORTS).map(d=>d.next).filter(Boolean));

@@ -35,8 +35,11 @@ active fields adds seven percentage points.
 
 ### Developing the countryside
 
-With no troops selected, tap an owned field or village square. Choose **Upgrade**
-at the top of its wheel. Any of the three village fields opens the same menu.
+Click an owned field, village square or level label to open the upgrade wheel.
+Your army stays selected. With troops selected on touchscreens, tap the mill
+or square to manage it and the outer crops to move. Right-click still orders
+movement. **Manpower** also lists each settlement and its governing castle.
+Choose **Upgrade** at the top. All three village fields share the same menu.
 A standalone farm has its own level and improvements. The prices below are for
 the next purchase, and the benefits are totals at that level. Supply belongs
 to the ruling house. Allied houses share storage and agricultural Manpower.
@@ -214,8 +217,10 @@ Press Z to place a formation with chosen width, ranks, position and facing.
 Line, Pike Block, Shield Wall, Wedge and Loose presets support a visible facing
 lock. For a manual advance, press W and choose a point on the battlefield. The ranks
 turn toward it and halt at the point or when the front melee rank makes contact.
-A releases troops to charge independently. A plain
-right-click moves immediately; right-drag chooses the final front. D opens
+Tap A to charge independently. Hold A and right-click a destination to
+attack along the route. Troops engage enemies ahead and resume their march
+after contact. T expands nearby territory and N sends cavalry on border patrol.
+A plain right-click moves immediately. Right-drag chooses the final front. D opens
 Move & Face, Shift+D faces in place, H holds/braces, and V retreats.
 With a force selected on desktop, Shift+1 selects its infantry, Shift+2 its
 archers, Shift+3 its cavalry, and Shift+4 restores the whole force. An open

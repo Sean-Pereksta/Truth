@@ -1280,3 +1280,22 @@ body[data-selection-kind="building"][data-has-selection="true"] #companyToggle {
 @media(max-width:350px) {
  #topbar:not(.folded) #fieldObjective {display:none}
 }
+
+/* Reserve the entire space between resources and navigation for Build. */
+body.build-open #commandPanel {
+  z-index:35;top:calc(var(--hud-top) + 58px);bottom:calc(var(--hud-bottom) + 68px);
+  height:auto;max-height:none;isolation:isolate;
+}
+body.build-open #drawerHeader { flex-shrink:0; }
+body.build-open #commandScroll { flex:1 1 0%;min-height:0;overflow-y:auto; }
+body.build-open #gameShell :is(#minimapDock,#selectionDock,#fieldArmyControls,#fortPanel,#fortQuick,#fortQuote,#battleNotices,#touchControls),
+#gameShell[data-wheel="farm"] :is(#fieldArmyControls,#quickStandardOrders,#trebuchetOrders) { display:none!important; }
+@media (max-height:450px) {
+  body.build-open #drawerHeader { min-height:44px;padding-block:0; }
+  body.build-open #commandPanel { top:calc(var(--hud-top) + 50px);bottom:calc(var(--hud-bottom) + 60px); }
+}
+.route-help { color:var(--hud-muted);font:12px/1.45 var(--hud-text);margin:8px 0; }
+@media (pointer:coarse), (max-width:1150px) {
+  #quickExpandButton,#quickPatrolButton { display:none!important; }
+}
+@media (pointer:coarse) { .route-help { display:none; } }

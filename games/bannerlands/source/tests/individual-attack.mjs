@@ -64,6 +64,40 @@ const advance=(g,seconds,inspect)=>{
   }
 };
 
+test('A route ignores nearer rear and flank targets, engages ahead, then resumes',()=>{
+  const g=fixture(),u=g.addUnit(0,'infantry',30.5,30.5);
+  const behind=heldDefender(g,29.6,30.5),side=heldDefender(g,30.5,31.5);
+  const front=heldDefender(g,32.3,30.5);
+  g.hash.rebuild(g.units);
+  g.command([u.id],40.5,30.5,'attackRoute');
+  assert.equal(g.findTarget(u),front);
+  advance(g,2);
+  assert.ok(front.hp<front.maxHp);
+  assert.equal(side.hp,side.maxHp);assert.equal(behind.hp,behind.maxHp);
+  front.hp=0;
+  advance(g,4);
+  assert.ok(u.x>34);assert.equal(u.order.groupX,40.5);
+  g.command([u.id],20.5,30.5,'attackRoute');
+  assert.equal(u.order.routeX<0,true);
+  g.command([u.id],40.5,30.5,'attack');
+  assert.equal(u.order.routeX,undefined);
+});
+
+test('Route targeting filters buildings and does not pull soldiers far beyond a waypoint',()=>{
+  const g=fixture(),u=g.addUnit(0,'archer',30.5,30.5);
+  const rear=g.addBuilding(1,'barracks',28.5,30.5);
+  const ahead=g.addBuilding(1,'barracks',34.5,30.5);
+  g.command([u.id],36.5,30.5,'attackRoute','spread');
+  assert.equal(g.findTarget(u),ahead);
+  ahead.hp=0;assert.equal(g.findTarget(u),null);
+  u.x=u.order.x;u.y=u.order.y;
+  const distant=heldDefender(g,u.x+4,u.y);
+  g.hash.rebuild(g.units);assert.equal(g.findTarget(u),null);
+  g.command([u.id],40.5,30.5,'attack');
+  assert.equal(g.findTarget(u),distant);
+  assert.ok(rear.hp>0);
+});
+
 function clusteredTroops(g,type,x,y,count,gap){
   return Array.from({length:count},(_,i)=>{
     const u=g.addUnit(0,type,x-(i%3)*gap,y+(Math.floor(i/3)-(Math.ceil(count/3)-1)/2)*gap);

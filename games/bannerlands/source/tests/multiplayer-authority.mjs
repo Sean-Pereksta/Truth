@@ -24,6 +24,14 @@ test('house one commands its own troops through the existing movement rules',()=
   const result=command(1,'command',[[hero.id],hero.x+2,hero.y,'move','line',{x:0,y:1}]);
   assert.equal(result.ok,true);assert.equal(hero.order.mode,'move');assert.equal(hero.order.facingY,1);assert.equal(other.order,oldOrder);
 });
+test('a guest can direct its own attack route but cannot redirect another player',()=>{
+  const hero=game.heroFor(1),other=game.heroFor(0),previous=other.order;
+  const route=id=>command(1,'command',[[id],hero.x+2,hero.y,'attackRoute','line']);
+  assert.equal(route(hero.id).ok,true);
+  assert.equal(hero.order.mode,'attack');
+  assert.ok(Number.isFinite(hero.order.routeX));
+  assert.equal(route(other.id).ok,false);assert.equal(other.order,previous);
+});
 test('a Bolton guest controls only its own trebuchet and receives the authoritative countdown',()=>{
   const bolton=HOUSES.findIndex(h=>h.sigil==='flayed');
   const match=createAuthority({...config,houses:[0,bolton,2,3]},{humanTeams:[0,1]});

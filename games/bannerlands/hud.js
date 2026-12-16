@@ -7,6 +7,11 @@ export function createBattleHud({navigate,onOpen=()=>{},onClose=()=>{}}){
  function sync(){
   panel.hidden=pane===null;
   document.body.classList.toggle('drawer-open',pane!==null);
+  document.body.classList.toggle('build-open',pane==='build');
+  if(pane==='build'){
+   $('mobileOptionsMenu').hidden=true;
+   $('mobileOptions').setAttribute('aria-expanded','false');
+  }
   if(pane){
    panel.dataset.pane=pane;$('drawerTitle').textContent=titles[pane];
    $('drawerKey').hidden=!keys[pane];$('drawerKey').textContent=keys[pane]||'';
