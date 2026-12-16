@@ -2,7 +2,7 @@ import {decorate,icon,weaponIcon} from './icons.js';
 import {Armory} from './armory.js';
 import {restoreLoadouts, activeCode, startSlot, slotWeapon, WEAPONS} from './loadouts.js';
 import {warriors,armors,abilities,talents,rank,rankName,challenges,rewards,restoreCareer,refreshDay,masteryLevel,recordMatch,prestige} from './career.js';
-import {restoreSetup,chooseMode,chooseArena,gameSettings,setupIssue,configure,arenas,haunted,modes,variants,levels} from './setup.js';
+import {restoreSetup,chooseMode,chooseArena,gameSettings,setupIssue,configure,arenas,haunted,variants,levels,arenaModes,crystalSiege,siegeReturns} from './setup.js';
 import {armorSets} from './equipment.js';
 import {mapController} from './controller.js';
 import {getMap} from './maps.js';
@@ -129,27 +129,41 @@ export class Lobby {
   choose(){
     const p=this.p,zombie=p.mode==='zombies';
     this.modal('selectMode',zombie?'Zombies':'Choose a mode','<div id="modeList" class="choices"></div>');
-    const list=Object.entries(zombie?variants:modes).filter(([k])=>k!=='zombies').map(([k,[name,desc,image]])=>[k,name,desc,image]);
+    const list=Object.entries(zombie?variants:arenaModes(p.map)).filter(([k])=>k!=='zombies').map(([k,[name,desc,image]])=>[k,name,desc,image]);
+    // Make the forest scenario directly selectable from any Arena lobby.
+    // Once there, the map's own Siege choice already starts this scenario.
+    if(!zombie&&p.map!=='greenwood')list.unshift(['crystals',crystalSiege[0],
+      'Switch to Greenwood Bastion. '+crystalSiege[1],crystalSiege[2]]);
     choices('modeList',list,k=>{
-      if(zombie)p.variant=k;else chooseMode(p,k);
-      this.close();this.refresh();$('chooseMode').focus({preventScroll:true});
+      if(zombie)p.variant=k;
+      else if(k==='crystals'){
+        chooseArena(p,'greenwood');
+        chooseMode(p,'siege');
+      }else chooseMode(p,k);
+      this.close();this.refresh();
+      if(k==='crystals')this.action('map');
+      $('chooseMode').focus({preventScroll:true});
     });
     selected('modeList',zombie?p.variant:p.mode);
   }
   chooseMap(){
     if(this.waiting)return;
     const p=this.p,zombie=p.mode==='zombies';
-    const palette=['#f6c475','#67dfd2','#a9d87c','#ef9873','#ecb36f','#dbba82','#ff7554','#c2a7ff','#ffbe54','#95d9ff'];
+    const palette=['#f6c475','#67dfd2','#a9d87c','#ef9873','#ecb36f','#dbba82','#ff7554','#c2a7ff','#ffbe54','#95d9ff','#6ae5a8'];
     const list=Object.entries(zombie?haunted:arenas).map(([id,name],i)=>{
       const map=getMap(id,p), half=map.size/2;
       // Draw the plan from the same solids used in the match.
       const plan=map.blocks.filter(b=>!b.disabled).map(b=>
         '<rect x="'+(b.x-b.w/2)+'" y="'+(b.z-b.d/2)+'" width="'+b.w+'" height="'+b.d+'" opacity="'+Math.min(.95,.23+b.h/8)+'"/>').join('');
+      const forest=id==='greenwood'&&!zombie;
+      const marks=forest?map.crystalSites.map(c=>
+        '<path transform="translate('+c.x+' '+c.z+')" fill="#ffe18c" stroke="#112134" d="M0 -5 4 0 0 5 -4 0Z"/>').join(''):
+        '<circle r="3.5" fill="none" stroke="currentColor" stroke-width="1"/>';
       return '<button data-arena="'+id+'" aria-pressed="'+(id===p.map)+'" style="--ink:'+palette[i]+'">'+
         '<svg aria-hidden="true" viewBox="-'+half+' -'+half+' '+map.size+' '+map.size+'">'+plan+
-        '<circle r="3.5" fill="none" stroke="currentColor" stroke-width="1"/></svg>'+
+        marks+'</svg>'+
         '<span><small>'+String(i+1).padStart(2,'0')+' · '+map.size+' × '+map.size+' m</small><b>'+name+'</b>'+
-        map.checkpoints.length+' checkpoints</span></button>';
+        (forest?'Treehouses · Crystal Siege':map.checkpoints.length+' checkpoints')+'</span></button>';
     }).join('');
     this.modal('maps','Select arena','<div class="arena-grid">'+list+'</div>');
     for(const el of $('panel').querySelectorAll('[data-arena]'))el.onclick=()=>{
@@ -170,7 +184,7 @@ export class Lobby {
     party?.setMode?.(this.p.mode);
     const p=this.p,guest=!!party&&!party.isHost;
     this.waiting=guest;
-    const zombie=p.mode==='zombies', s=gameSettings(p,party), current=zombie?variants[p.variant]:modes[p.mode];
+    const zombie=p.mode==='zombies', s=gameSettings(p,party), current=zombie?variants[p.variant]:arenaModes(p.map)[p.mode];
     this.saved=save(p);
     this.armory.refresh();
     $('menu').classList.toggle('undead',zombie);
@@ -187,7 +201,7 @@ export class Lobby {
     mode.querySelector('strong').textContent=current[0];
     mode.querySelector('span').textContent=current[1];
     $('briefing').textContent=zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
-      p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders':'Gold attackers')+' · Switch sides in Setup':
+      p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders · 6s respawn':'Gold attackers · 2.8s respawn')+' · Switch sides in Setup':
       (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+
       (['gun','infected','siege'].includes(p.mode)?'':' · Target '+p.limit);
     $('setup').querySelector('span').textContent=guest?'Host chooses the match':'Setup · '+s.count+(zombie?' in party':' fighters')+' · '+levels[p.difficulty];
@@ -378,7 +392,10 @@ export class Lobby {
       '<p><b>Slide</b> · Tap C, B or Slide while moving. Steer with movement, or sprint first for a longer slide. Hold to crouch. Look for low passages near each base.</p>'+
       '<p><b>Melee</b> · The Spear always thrusts at your crosshair. Other melee weapons cycle through three swings. Strafe to choose a side or focus for an overhead swing.</p>'+
       '<p><b>Timing</b> · For ranged attacks, hold focus and attack together. Release attack on gold. Jump toward a ledge and hold forward to pull up. Walk into a ladder and hold forward to climb. Pull back to drop.</p>'+
-      '<p><b>Siege</b> · Gold attacks a door, breaks the inner wall, then occupies the temple. Crimson defends from the firing slits. Hold R, X or Use near a gate inside to build or repair after attacks stop. In Zombies, building costs 75 Obols and repairs cost 30.</p>'+
+      ((inGame?this.crystalRound:p.map==='greenwood'&&p.mode!=='zombies')?
+        '<p><b>Crystal Siege</b> · '+crystalSiege[1]+' Reach the fort from the forest floor or cross the canopy bridges. Attack crystals A, B and C in any order. A flashing radar letter marks a crystal under attack.</p>':
+        '<p><b>Siege</b> · Gold attacks a door, breaks the inner wall, then occupies the temple. Crimson defends from the firing slits. Hold R, X or Use near a gate inside to build or repair after attacks stop. In Zombies, building costs 75 Obols and repairs cost 30.</p>')+
+      ((inGame?this.arenaSiege:p.mode==='siege')?'<p>'+siegeReturns+'</p>':'')+
       '<p><b>Zombies</b> · Press R or X at a station. Blessings cycle at shrines. Call for help when down, or hold Interact beside a teammate to revive.</p></details>'+
       primary('done','Done')+(!inGame?'<a class="secondary" href="https://www.catnmice.com/lobby/lobby.html">Cat’N Mice lobby</a>':''));
     for (const name of ['name','quality','sensitivity','volume']){
@@ -461,7 +478,7 @@ export class Lobby {
     const winner=p=>final&&match.winner>=0&&match.winner===(match.teamMode?p.team:p.id);
     const objective={
       race:['Gates',gates],dom:['Captures',p=>p.captures],relic:['Captures',p=>p.captures],
-      hill:['Held',p=>Math.floor(p.objectiveTime)+'s'],siege:['On site',p=>Math.floor(p.objectiveTime)+'s'],
+      hill:['Held',p=>Math.floor(p.objectiveTime)+'s'],siege:match.crystals?['Shattered',p=>p.captures]:['On site',p=>Math.floor(p.objectiveTime)+'s'],
       zombies:['Revives',p=>p.revives],last:['Rounds',p=>match.scores[p.team]]
     }[match.mode];
     const table=$('table');
@@ -489,8 +506,12 @@ export class Lobby {
   }
   pause(match,me,scores,online){
     this.padKey='start';
+    this.crystalRound=!!match.crystals;
+    this.arenaSiege=match.mode==='siege';
     this.modal(scores?'scores':'pause',scores?'Scoreboard':online?'Match live':'Paused',
-      '<p>'+modes[match.mode][0]+'  ·  '+arenas[match.map.id]+'</p>'+
+      '<p>'+arenaModes(match.map.id)[match.mode][0]+'  ·  '+arenas[match.map.id]+'</p>'+
+      (this.arenaSiege&&!scores?'<p>'+siegeReturns+'</p>':'')+
+      (match.crystals?'<p>'+match.crystals.map((c,i)=>'ABC'[i]+' · '+c.name+' '+(c.hp?Math.ceil(100*c.hp/c.maxHp)+'%':'shattered')).join('   /   ')+'</p>':'')+
       (scores?'<div id="table"></div>':online?'<p>The match continues while this menu is open.</p>':'')+
       primary('resume','Resume')+(match.mode==='gun'?'':secondary('chooseKit','Change loadout'))+secondary('options','Settings')+secondary('exit',this.waiting?'Leave room':'Return to lobby'));
     if(scores) this.scoreboard(match,me);
@@ -511,11 +532,12 @@ export class Lobby {
     const title=match.winner<0?'Draw':split?'Winner · '+victor:win?'Victory':'Defeat';
     const {gain,unlocks}=recordMatch(p,match,me,win);
     save(p);
-    const summary=match.mode==='zombies'?'Wave '+(match.zstate?.wave||1):
+    const summary=match.crystals?(match.winner===0?'Gold shattered all three crystals':'Crimson held the fort · '+match.scores[1]+' intact'):
+      match.mode==='zombies'?'Wave '+(match.zstate?.wave||1):
       match.teamMode?teams[0]+' '+match.scores[0]+' – '+match.scores[1]+' '+teams[1]:
       match.mode==='race'?match.limit+(match.limit===1?' lap':' laps'):'Target '+match.limit;
     this.modal('result','',
-      '<small>'+modes[match.mode][0]+'   ·   '+summary+'</small><div class="stats">'+stats([['Kills',me.kills],['Streak',me.bestStreak],['XP','+'+gain]].map(([label,n])=>[split?'P1 '+label:label,n]))+'</div>'+
+      '<small>'+arenaModes(match.map.id)[match.mode][0]+'   ·   '+summary+'</small><div class="stats">'+stats([['Kills',me.kills],['Streak',me.bestStreak],['XP','+'+gain]].map(([label,n])=>[split?'P1 '+label:label,n]))+'</div>'+
       (unlocks.length?'<p>'+unlocks.join(' · ')+'</p>':'')+
       (this.waiting?'<p>Waiting for the host to start a rematch or return to the lobby.</p>':primary('again','Play again'))+
       secondary('exit',this.waiting?'Leave room':'Return to lobby')+'<div id="table"></div>',false);

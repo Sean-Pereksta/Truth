@@ -264,7 +264,7 @@ export class ArenaView {
     }
   }
   load(id,options=this.settings) {
-    const fort=!!options.gates;
+    const fort=!!(options.gates||options.crystals);
     const key=[id,this.settings.quality,options.mode==='zombies',fort,options.weather,options.timeOfDay].join('|');
     if(this.sceneKey===key)return;
     this.sceneKey=key;
@@ -408,6 +408,7 @@ export class ArenaView {
   }
   start(match,split=false) {
     this.load(match.map.id,match);
+    this.crystalSiege=!!match.crystals;
     this.camp.visible=false;
     this.portrait.background=null;
     this.cam.clearViewOffset();
@@ -463,10 +464,11 @@ export class ArenaView {
     const w=q.weapon,parry=q.type==='impact'&&q.target!=null;
     const heavy=w===4||w===5||w===8||w===17||q.damage&&!q.hp;
     const splinters=q.type==='impact'&&q.damage>0;
-    const tint=q.tint=parry?0xc9faff:splinters?0xffb451:tintOf(w,q.by)??0xffdc81;
+    const crystal=splinters&&this.crystalSiege;
+    const tint=q.tint=parry?0xc9faff:crystal?0x66eeff:splinters?0xffb451:tintOf(w,q.by)??0xffdc81;
     q.size=parry?1.18:heavy?1.39:q.type==='hit'?1:splinters?.89:.58;
     if(q.body||w!=null||splinters){
-      q.motif=motif(w,parry,splinters);
+      q.motif=crystal?motif(9,false,false):motif(w,parry,splinters);
       q.duration=w===9||w===12?.204:q.motif===5?.128:.167;
       q.sign=q.melee?(this.strikes[q.by]?.swing===1?1:-1):Math.random()<.5?1:-1;
       q.angle=(q.melee?-.18:.075)+.74*(Math.random()-.5);
@@ -485,7 +487,7 @@ export class ArenaView {
     const count=(this.quality==='low'?6:12)*q.size;
     for(let i=0;i<count&&this.bits.length<256;i++){
       const a=i*2.39996+q.z,speed=(1+Math.random()*3)*q.size;
-      const frost=w===9,up=frost||w===12||splinters;
+      const frost=crystal||w===9,up=frost||w===12||splinters;
       this.bits.push({x:q.x,y:q.y,z:q.z,born:q.born,
         vx:Math.cos(a)*speed,vy:(Math.random()-(up?.14:.39))*7,vz:Math.sin(a)*speed,
         life:.09+Math.random()*(frost?.51:q.body?.14:.32),width:frost||splinters?.034:.016,

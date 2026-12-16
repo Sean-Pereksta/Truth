@@ -185,6 +185,7 @@ export class Match {
         kills:0, deaths:0, streak:0, bestStreak:0,
         weapon:0, kit, nextKit:kit
       };
+      if(this.crystals)p.role=this.players.filter(q=>q.team===p.team).length;
       const initial=selected ? startSlot(kit) : id ? id%3 : clamp(weapon|0,0,2);
       this.spawn(p,initial);
       this.players.push(p);
@@ -242,7 +243,7 @@ export class Match {
   }
   spawn(p,slot) {
     this.equip(p,slot);
-    const guard=this.gates&&defender(this,p);
+    const guard=this.garrison&&defender(this,p);
     const spawns=guard?this.garrison:this.map.spawns;
     let best=-Infinity, at=spawns[0];
     for (let i=0;i<spawns.length;i++) {
@@ -255,7 +256,9 @@ export class Match {
         closest=Math.min(closest,d);
         if (this.isEnemy(p,q)) threat=Math.min(threat,d);
       }
-      const weight=Math.min(closest,7)*2+threat+this.random()*4;
+      const crowded=guard&&this.mode==='siege'&&this.players.some(q=>
+        q!==p&&q.hp&&Math.abs(q.y-s.y)<1.9&&dist(q,s)<.78);
+      const weight=Math.min(closest,7)*2+threat+this.random()*4-(crowded?100:0);
       if (weight>best) {best=weight;at=s;}
     }
     Object.assign(p,{
@@ -267,7 +270,10 @@ export class Match {
     });
     resetMotion(p);
     p.prompt='';p.buildTime=0;
-    if(guard)p.yaw=at.z>0?Math.PI:0;
+    if(guard){
+      p.yaw=at.yaw??(at.z>0?Math.PI:0);
+      if(at.y>0)p.pitch=-.28;
+    }
     this.events.push({type:'spawn',by:p.id,target:p.id,x:p.x,y:p.y,z:p.z,weapon:p.weapon});
   }
 
@@ -414,7 +420,7 @@ export class Match {
     }
     const fraction=Math.min(t,1);
     s.x+=dx*fraction; s.y+=dy*fraction; s.z+=dz*fraction;
-    if(weapon===6 && !s.bounced && !target && t<=1 && bankDisc(s,wall,this.edge)) {
+    if(weapon===6 && !s.bounced && !target && wall?.kind!=='crystal' && t<=1 && bankDisc(s,wall,this.edge)) {
       // Integrate gravity to contact, then sweep the unspent part of this
       // tick. The flag bounds recursion to one return trip with no new range.
       const elapsed=dt*t;
@@ -492,7 +498,7 @@ export class Match {
     if(!burning)this.events.push({...event,type:'hit',damage,hp:q.hp});
     if (q.hp) return;
     q.chill=q.burn=0;
-    q.respawn=2.8;
+    q.respawn=this.mode==='siege'&&defender(this,q)?6:2.8;
     q.deaths++;
     q.streak=0;
     q.vx=q.vz=q.speed=0;
@@ -597,7 +603,7 @@ export class Match {
           continue;
         }
         p.respawn=Math.max(0,p.respawn-dt);
-        if (!p.respawn) this.spawn(p);
+        if (p.respawn<=1e-8) this.spawn(p);
         continue;
       }
       p.shield=Math.max(0,p.shield-dt);

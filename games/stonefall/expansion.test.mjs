@@ -17,7 +17,7 @@ function game(armor=0,ability='flow',mode='team'){
 }
 const tick=1/60;
 test('every arena works in the lobby, arena match and co-op snapshot',()=>{
-  assert.equal(Object.keys(ARENAS).length,10);
+  assert.equal(Object.keys(ARENAS).length,11);
   assert.deepEqual(ARENAS,arenas);
   for(const map of Object.keys(ARENAS))for(const mode of ['team','zombies']){
     const config={...gameSettings(restoreSetup({map,mode})),seed:5};
@@ -25,7 +25,7 @@ test('every arena works in the lobby, arena match and co-op snapshot',()=>{
     assert.ok(validGame(config));
     const make=()=>new Match({...config,map:getMap(map,config)});
     const host=make(),guest=make();
-    assert.equal(host.edge,32);
+    assert.equal(host.edge,map==='greenwood'?41:32);
     assert.equal(host.players[0].maxHp,150);
     host.step(tick);
     assert.ok(new Replica(guest).receive(pack(host)));

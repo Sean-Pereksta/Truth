@@ -2,8 +2,10 @@
 // inner wall switch collision on the same objects used by the navigation
 // grid, line of sight, projectiles, radar and all the split-screen cameras.
 import {blockTime} from './movement.js';
+import {armSanctum} from './greenwood.js';
 
 export const GATE_HP=1680, WALL_HP=960;
+export const CRYSTAL_HP=1200;
 const signs=[-1,1];
 const inside=p=>Math.abs(p.x)<4.7 && Math.abs(p.z)<4.75;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -11,7 +13,17 @@ export const isSiege=o=>o.mode==='siege'||o.mode==='zombies'&&(o.variant||o.zsta
 export const defender=(m,p)=>p.team===(m.mode==='zombies'?0:1);
 
 export function fortify(map,options) {
-  if(!isSiege(options)||map.fort)return map;
+  if(!isSiege(options)||map.fort||map.crystalSiege)return map;
+  // Greenwood's ramparts and entrances are permanent terrain. Only its
+  // arena operation places crystals. Co-op still gets the central temple.
+  if(options.mode==='siege'&&map.crystalSites){
+    map=armSanctum(map);
+    const crystals=map.crystalSites.map((site,crystal)=>({
+      ...site,kind:'crystal',crystal,w:1.45,d:1.45,base:site.y,h:site.y+2.55,
+      noClimb:true,destructible:true,maxHp:CRYSTAL_HP
+    }));
+    return {...map,crystalSiege:true,blocks:[...map.blocks,...crystals]};
+  }
   // Replace the central set pieces only in Siege. Preserve station indexes,
   // and keep the approach to both gates clear on every district layout.
   const blocks=map.blocks.filter(b=>b.station!=null ||
@@ -46,10 +58,26 @@ export function fortify(map,options) {
       add('cap',dir*2.875,s*5.55,1.63,.42,5.8,1.8);
     }
   }
-  return {...map,fort:true,blocks,ladders,stations};
+  if(options.mode==='siege'){
+    // Two sheltered galleries. Only the centre edge opens, so a defender
+    // must drop into the capture room before reaching either firing post.
+    for(const s of signs){
+      add('balcony',s*3.31,0,2.6,7.4,3.65,3.25);
+      for(const end of signs)add('screen',s*3.31,end*3.83,2.6,.26,5.8,3.25);
+    }
+  }
+  const sanctumDrops=options.mode==='siege'?[{x:0,y:3.65,z:0,w:4.02,d:7.4}]:undefined;
+  return {...map,fort:true,blocks,ladders,stations,sanctumDrops};
 }
 
 export function initFort(m){
+  if(m.map.crystalSiege){
+    m.garrison=m.map.garrison;
+    m.crystals=m.blocks.filter(b=>b.kind==='crystal');
+    for(const c of m.crystals){c.hp=c.maxHp;c.lastHit=-100;}
+    m.limit=m.scores[1]=m.crystals.length;
+    return;
+  }
   if(!m.map.fort)return;
   m.gates=signs.map((s,i)=>{
     const door=m.blocks.find(b=>b.gate===i&&b.kind==='door');
@@ -59,7 +87,9 @@ export function initFort(m){
     return {name:i?'South':'North',s,door,wall,repairAt:0,
       approach:{x:0,y:0,z:s*6.14},work:{x:0,y:0,z:s*3.14}};
   });
-  m.garrison=signs.flatMap(s=>[-2.55,-1.27,0,1.27,2.55].map(x=>({x,y:0,z:s*1.82})));
+  m.garrison=m.mode==='siege'
+    ? signs.flatMap(s=>[-2.75,-1.65,-.55,.55,1.65,2.75].map(z=>({x:s*3.31,y:3.65,z,yaw:s*Math.PI/2})))
+    : signs.flatMap(s=>[-2.55,-1.27,0,1.27,2.55].map(x=>({x,y:0,z:s*1.82})));
 }
 
 // Several defenders can work at once. Show the most advanced job on
@@ -104,6 +134,22 @@ function emit(m,p,block,x,y,z,damage,weapon=p.weapon){
 // A secondary effect or an ally can never take down a friendly fort.
 export function batter(m,p,block,damage,x,y,z,weapon=p.weapon) {
   if(!block?.destructible||block.disabled||defender(m,p))return false;
+  if(block.kind==='crystal'){
+    if(m.over||!(damage>0))return false;
+    const loss=Math.min(block.hp,Math.max(1,Math.round(damage)));
+    block.hp-=loss;
+    block.lastHit=m.time;
+    emit(m,p,block,x,y,z,loss,weapon);
+    if(!block.hp){
+      // Navigation, sight and movement all read this same block.
+      block.disabled=true;
+      p.captures++;
+      m.scores[0]++;
+      m.scores[1]--;
+      if(!m.scores[1])m.finish(0);
+    }
+    return true;
+  }
   const g=m.gates[block.gate];
   const strength=p.isZombie ? (p.boss?1.6:1) :
     weapon===5||weapon===8||weapon===17 ? 1.35 : weapon%3===2||weapon===18 ? 1 : .58;
@@ -116,7 +162,7 @@ export function batter(m,p,block,damage,x,y,z,weapon=p.weapon) {
 }
 
 export function strikeGate(m,p,w,shot) {
-  if(!m.gates||defender(m,p))return;
+  if(!(m.gates||m.crystals)||defender(m,p))return;
   const reach=w.range*Math.cos(p.pitch);
   const dx=-Math.sin(p.yaw)*reach, dz=-Math.cos(p.yaw)*reach, dy=Math.sin(p.pitch)*w.range;
   const {x,y,z}=shot;

@@ -10,13 +10,13 @@ Guests can open **Friends → Public servers & 4-digit codes** or use Live Lobbi
 
 ## Rise of the Fallen
 
-Choose Play for eleven arena modes or Zombies for five co-op operations. All ten maps support both. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.
+Choose Play for eleven arena modes or Zombies for five co-op operations. All eleven maps support both. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.
 
 **Tyrian Harbor** and **Hanging Gardens** offer rain. Other arenas start clear. Each map remembers your weather choice when you switch arenas. **Show camp** switches the painted menu to a live arena view. In **Warriors**, try Leon, Darius, Nuru or Kyra and use **Inspect in 3D** to see how the twelve sets fit from every angle. Choose Full, Armor or Head, then drag over the model or press Rotate. Previewing a set leaves the loadout unchanged until you select Equip.
 
 ### Arenas and movement
 
-Select the arena name for a grid of all ten layouts. Each arena measures 64 × 64 metres, up from 48 × 48. The original six have new outer routes and longer checkpoint courses. Cross the foundry bridges in Ashen Forge, climb the terraces at Oracle of the Moon, take the rooftops of Saffron Bazaar or reach the towers above Frostwatch Pass.
+Select the arena name for all eleven layouts. The ten original arenas measure 64 × 64 metres. **Greenwood Bastion** spans 82 × 82 metres, giving you 64% more ground area. Climb the forest ladders to four treehouses, cross eight bridges 5.4 metres above the trails and use the windows to cover teammates below. You can reach the fort along either side, through the front gate or over the ramparts.
 
 Warriors start with 150 HP, rising to 200 with Hercules in Zombies. Ranged attacks deal about 10% less base damage. You can keep sprinting while swinging a melee weapon. The Vanguard Club deals 75 damage per hit against an unguarded opponent without damage reduction.
 
@@ -72,13 +72,23 @@ Jump toward a wall and hold forward to pull over any reachable edge with a clear
 | Gladiator Duel | Win a head-to-head match. |
 | Infected | Outlast the infected or convert every survivor. |
 | Parkour Race | Finish the selected laps in checkpoint order. |
-| Siege | Gold breaks through a gate and captures the temple. Crimson builds and guards the defenses until time expires. |
+| Siege | On Greenwood, Gold destroys three crystals. On the other maps, Gold breaks through a gate and captures the temple. Crimson wins at timeout. |
 
 Setup includes duration, targets, weather, time of day, equipment limits, individual bot settings and team composition. The six difficulties vary perception and decision-making. Personalities affect how each bot moves and pursues objectives.
 
+### Crystal Siege at Greenwood Bastion
+
+Select **Play → Change mode → Crystal Siege** to load the forest and its objectives together. To keep your current mode, choose **Greenwood Bastion** from the arena grid instead.
+
+- **Gold** starts south of the forest. Destroy A in the west courtyard, B inside the Keep and C in the east courtyard in any order. Each crystal has 1,200 HP. Use direct hits to break it. Standing on a site alone has no effect.
+- **Crimson** wins if any crystal survives. Watch the three health badges and radar for attacks. A damaged crystal flashes and develops deeper branching cracks as its health falls. Shattered crystals stay down, and you can walk through the empty sockets.
+- Bots split between ground and canopy routes, alternate covering fire with movement and briefly suppress a crossing after losing sight of a rival. Sentries cover windows and entrances while reserves respond to damage.
+
+In every **Arena Siege** match, Gold returns after 2.8 seconds. Crimson returns after 6 seconds on the upper floor. Follow the gold markings and drop into the sanctum to defend it. Greenwood has two drop shafts above the Keep. The other temples have open inner balconies. The upstairs floor never counts as occupying the temple.
+
 ### Guarding the temple
 
-In **Play → Setup**, choose **Siege** and set your team under **Warriors**. Pick Crimson to defend or Gold to attack. In **Zombies → Setup**, choose the **Siege** operation to defend together. The two doors and four guard posts work on all ten maps.
+In **Play → Setup**, choose **Siege** and set your team under **Warriors**. Pick Crimson to defend or Gold to attack. The temple rules below apply to the ten original Arena maps and to **Zombies → Setup → Siege** on all eleven maps. Zombies keeps its own co-op revival and wave rules.
 
 - Stand just inside the north or south doorway and hold **Use** (R on keyboard, X on a standard controller) for 1.35 seconds to raise an inner wall. You can build while the outer door takes damage. Firing, taking damage or leaving the work area interrupts the job.
 - Watch the gate percentages under the clock. Cast through a guard opening beside a door while a teammate builds. Once a gate breaks, clear the doorway to rebuild. Allow two seconds after a hit or six after a breach. Repairing a damaged barrier takes 0.87 seconds.
@@ -153,7 +163,7 @@ High and Ultra use detailed surface relief, sky reflections, moving shadows and 
 
 ### Private rooms
 
-Reload before playing so everyone uses the same version. Private rooms use protocol 9 to synchronize fortifications and spent casts. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between rounds to invite more players.
+Reload before playing so everyone uses the same version. Private rooms use protocol 10 to synchronize crystal damage, fortifications and spent casts. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between rounds to invite more players.
 
 Private matches load [PeerJS 1.5.5](https://github.com/peers/peerjs/tree/v1.5.5) from jsDelivr on demand and use PeerServer Cloud for signaling. Join people you trust. WebRTC connects devices directly and can disclose network addresses to peers. Restrictive networks can prevent connections. Rooms end when the host leaves. Solo games require no signaling or account.
 
@@ -165,6 +175,7 @@ Build a portable copy with `node standalone.mjs /path/to/Stonefall.html` or run 
 
 - `main.js` coordinates a single 60 Hz simulation. `controller.js`, `pads.js` and `input.js` collect seat-specific controls.
 - `match.js`, `movement.js`, `bots.js`, `objectives.js` and `zombies.js` implement the host rules.
+- `greenwood.js` lays out the fort, drop shafts, treehouses and tactical routes. `forest.js` draws these structures, `arenaFx.js` draws the crystal damage stages and `tactics.js` assigns covering pairs and sentries.
 - `siege.js` updates the fort's shared collision blocks. `gatehouse.js` renders damage and debris. `contact.js`, `flash.js` and `strokes.js` couple reactions, impacts and swing trails. `rebound.js` and `ordnance.js` simulate and draw spent items.
 - `maps.js`, `world.js`, `landmarks.js` and `district.js` share solids with navigation, including the base and upper surface of each slab.
 - `ground.js`, `surfaces.js`, `warrior-surface.js` and `fallen-material.js` produce surface textures. `daylight.js`, `bounce.js` and `sky.js` handle sky lighting, local light and atmospheric effects.

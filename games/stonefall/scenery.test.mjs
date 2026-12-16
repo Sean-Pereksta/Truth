@@ -59,7 +59,7 @@ test('split views independently cull static tiles and restore all offscreen cast
   world.dispose();
 });
 
-test('all ten districts cover their playable ground and release the scene',()=>{
+test('all districts cover their playable ground and release the scene',()=>{
   const scene=new T.Scene();
   for(const id of Object.keys(ARENAS)){
     const map=getMap(id),world=buildWorld(scene,map,'low');

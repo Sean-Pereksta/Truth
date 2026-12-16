@@ -1,9 +1,11 @@
+import {buildGreenwood} from './greenwood.js';
 // Geometry and objectives are deterministic on all peers. Heights are measured
 // from the lowest walkable level. Slabs have a bottom (base) as well as a top.
 export const ARENAS={
   citadel:'Sunspire Citadel', harbor:'Tyrian Harbor', gardens:'Hanging Gardens',
   colosseum:'The Great Colosseum', valley:'Valley of the Kings', village:'The Forgotten Village',
-  forge:'Ashen Forge', oracle:'Oracle of the Moon', bazaar:'Saffron Bazaar', frost:'Frostwatch Pass'
+  forge:'Ashen Forge', oracle:'Oracle of the Moon', bazaar:'Saffron Bazaar', frost:'Frostwatch Pass',
+  greenwood:'Greenwood Bastion'
 };
 // Rain is a local climate. Older saves and room hosts may send the same
 // storm to every arena, so resolve it again at the simulation/view boundary.
@@ -21,6 +23,7 @@ const eastWest={east:0,west:0}, northSouth={north:0,south:0};
 
 export function getMap(id='citadel',options={}) {
   if (!Object.hasOwn(ARENAS,id)) id='citadel';
+  if (id==='greenwood') return buildGreenwood(ARENAS[id],options);
   const blocks=[], checkpoints=[], stations=[], ladders=[];
   const add=(kind,x,z,w,d,h,extra={})=>blocks.push({kind,x,z,w,d,h,base:0,...extra});
   // Ladder offsets run along +x on north/south faces and +z on east/west.

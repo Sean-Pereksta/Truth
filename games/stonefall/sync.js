@@ -46,6 +46,7 @@ export function pack(match, events = [], countdown = 0) {
   return {
     ...(burn && {burn}),
     ...(match.gates && {gates:gateState(match)}),
+    ...(match.crystals && {crystals:match.crystals.map(c=>[c.hp,milli(c.lastHit)])}),
     ...(match.spent.length && {spent:match.spent.map(b=>[
       b.id,b.owner,b.weapon,milli(b.x),milli(b.y),milli(b.z),milli(b.left)
     ])}),
@@ -186,6 +187,10 @@ function unpackPlayer(m,i,extra,target){
 }
 function unpackState(f,m){
   if(m.gates)applyGates(m,f.gates);
+  m.crystals?.forEach((c,i)=>{
+    const [hp,hit]=f.crystals[i];
+    Object.assign(c,{hp,lastHit:hit/1000,disabled:hp===0});
+  });
   const {points,...values}=f.state;
   for(const k of ['carriers','race','laps','temple','round','intermission'])m.state[k]=values[k];
   points.forEach(([owner,capturing,progress],i)=>Object.assign(m.state.points[i],{owner,capturing,progress}));
@@ -209,6 +214,13 @@ function validFrame(f, match) {
     if(!list(f.gates,2,(a,i)=>(row(a,2)||row(a,4)&&int(a[2],0,1000)&&int(a[3],0,1000))&&
         int(a[0],0,match.gates[i].door.maxHp)&&int(a[1],0,match.gates[i].wall.maxHp)))return false;
   }else if(f.gates!==undefined)return false;
+  if(match.crystals){
+    if(!list(f.crystals,match.crystals.length,(a,i)=>row(a,2)&&
+        int(a[0],0,match.crystals[i].maxHp)&&int(a[1],-100000,milli(f.time))))return false;
+    const alive=f.crystals.filter(([hp])=>hp>0).length;
+    if(f.scores[1]!==alive||f.scores[0]!==f.crystals.length-alive||
+      (!alive&&!f.over)||(f.over&&f.winner!==Number(alive>0)))return false;
+  }else if(f.crystals!==undefined)return false;
   if(f.burn!==undefined&&!list(f.burn,f.players.length+f.undead.length,v=>int(v,0,1500)))return false;
   const max=match.mode==='zombies'?139:last;
   const badId=id=>id>last&&id<100;

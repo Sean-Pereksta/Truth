@@ -257,14 +257,14 @@ export function skyDome(root,r,options) {
   const source = key.position.clone().normalize();
   const mood = cursed ? 0 : night ? 1 : storm ? 2 : dusk ? 3 : 4;
   const tone = (...palette)=>({value:new T.Color(palette[mood])});
-  const green = port || map.id==='gardens' || map.id==='village';
+  const green = port || map.id==='gardens' || map.id==='village' || map.id==='greenwood';
   const moon=map.id==='oracle',forge=map.id==='forge',frost=map.id==='frost';
   // Each skyline has its own horizon and compass alignment. The base of
   // the terraces sits just below the perimeter, even near a starting corner.
   const [art,bearing,horizon]=cursed?['umbra',.49,.134]:storm?['squall',.49,.134]:({
     forge:['hephaestus',.322,.057],frost:['boreas',.305,.079],
     valley:['khepri',-.126,.035],bazaar:['khepri',.218,.053],
-    gardens:['elysium',-.083,.097],village:['elysium',.163,.123]
+    gardens:['elysium',-.083,.097],village:['elysium',.163,.123],greenwood:['elysium',.318,.074]
   })[map.id]||['olympus',.49,.134];
   const uniforms = {
     panorama:{value:null},painted:{value:0},

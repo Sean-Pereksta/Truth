@@ -43,7 +43,7 @@ function tiled(bytes,n,scale,color){
 const types={
   masonry:[512,.26,.91,1.35], stone:[256,.63,.83,1.1],
   wood:[512,.58,.74,1.16], cloth:[128,.91,.94,.69],
-  foliage:[128,1,.92,.55], bronze:[128,1.75,.44,.73]
+  foliage:[128,1,.92,.55], bronze:[128,1.75,.44,.73], bark:[512,.375,.98,1.7]
 };
 function carve(kind,low){
   const [size,scale,,depth]=types[kind];
@@ -80,6 +80,16 @@ function carve(kind,low){
       red=9+ochre*13-patina*27;
       green=3+ochre*2;
       blue=-8-ochre*19-patina*9+(wall?(id-.5)*19:0);
+    } else if(kind==='bark'){
+      // Irregular vertical fissures in the living trunks. The moss sits in
+      // shaded hollows, with a bright raised edge on each strip of bark.
+      const groove=Math.sin(tau*(x*16+large*.6+mid*.21+fine*.046));
+      const split=clamp((groove+.21*mid+.1*grain-.68)*4);
+      const lip=clamp(1-Math.abs(groove-.57)*6);
+      const moss=clamp((-large+.33*mid+.23*fine+grain*.28-.32)*2.4);
+      value=198+large*19+mid*25+fine*19+grain*11+r*38-split*92+lip*29;
+      red=7-83*moss;green=19+55*moss;blue=17-15*moss;
+      h=.22*large+.14*mid+.06*fine+.1*grain-.34*split+.12*lip+r*.06;
     } else if(wood){
       const row=Math.floor(y*7),panel=hash(row,1,834),v=frac(y*7);
       const ku=(frac(x+panel)-.5)*6,kv=(v-.31-panel*.33)*2;

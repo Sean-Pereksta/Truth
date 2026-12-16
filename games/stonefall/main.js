@@ -256,7 +256,10 @@ function handleEvents(r,dt=0) {
       r.seats.reset(player,weaponSlot(player.weapon));
       sound.play('spawn');
     }
-    if((e.type==='shot'&&(self||e.weapon!==13))||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});
+    if(match.crystals&&e.type==='impact'&&e.damage>0){
+      // A crystal breaking is a team-wide cue, including at the far spawn.
+      sound.play(e.hp?'crystal':'shatter',{distance:e.hp?distance:Math.min(6,distance),pan});
+    }else if((e.type==='shot'&&(self||e.weapon!==13))||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});
     if(e.type==='hit'&&e.weapon>=6)sound.play('impact',{weapon:e.weapon,distance,pan});
     if(e.type==='hit' || e.type==='kill'){
       if(self)sound.play(e.type,{headshot:e.headshot});
@@ -319,7 +322,8 @@ function advance(r,dt){
     controls.enable(false);
     // Give the winning blow time to land even when it ends the match
     // on the wind-up tick. Never advance the finished simulation.
-    if(r.feedback.length||view.pulses.some(q=>q.body&&view.clock-q.born<.1))r.outro=.38;
+    if(match.crystals&&match.winner===0)r.outro=.87;
+    else if(r.feedback.length||view.pulses.some(q=>q.body&&view.clock-q.born<.1))r.outro=.38;
     else results(r);
   }
 }

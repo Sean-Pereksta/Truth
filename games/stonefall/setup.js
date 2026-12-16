@@ -20,6 +20,11 @@ export const modes={
   siege:['Siege','Gold breaks the gates to capture the temple. Crimson holds Use inside to raise walls and repair.','star',1],
   zombies:['Zombies','Face the dead together with up to four warriors.','ffa',1]
 };
+// The host still sends the standard Siege mode. Only the arena changes
+// its rules, so switching maps never replaces a player's chosen mode.
+export const crystalSiege=['Crystal Siege','Gold infiltrates the fort to destroy all three crystals. Crimson wins if any survive the timer.','shard',3];
+export const arenaModes=map=>map==='greenwood'?{...modes,siege:crystalSiege}:modes;
+export const siegeReturns='Gold attackers respawn in 2.8s. Crimson defenders respawn in 6s on the upper floor and drop through the opening into the sanctum.';
 export const variants={
   survival:['Survival','Hold out against endless waves.','heart'],
   last:['Last Stand','Survive fifteen waves and defeat the final boss.','combat'],
@@ -93,7 +98,8 @@ export function gameSettings(p,party){
   const weather=arenaWeather(map,p.weather);
   const humans=party?.roster.length||p.locals, zombie=mode==='zombies';
   const count=Math.min(capacity(mode),zombie?humans+p.companions:Math.max(humans,p.count));
-  return {map,mode,difficulty,variant,limit:mode==='gun'?WEAPONS.length:limit,weather,duration,count,humans,
+  const target=mode==='gun'?WEAPONS.length:mode==='siege'&&map==='greenwood'?crystalSiege[3]:limit;
+  return {map,mode,difficulty,variant,limit:target,weather,duration,count,humans,
     timeOfDay:zombie?'night':p.timeOfDay,restriction:mode==='gun'?-1:p.restriction,
     bots:p.bots.slice(0,count).map(b=>({...b}))};
 }
@@ -122,6 +128,7 @@ export function configure(lobby,split=false){
   const party=lobby.party;
   function render(restore){
     const {humans,count,mode}=gameSettings(p,party),zombie=mode==='zombies';
+    const choices=arenaModes(p.map);
     const useTeam=teamMode(mode), duel=mode==='duel';
     const columns=useTeam?'with-team':'';
     const rule=(field,id,list)=>'<select aria-label="Player '+(id+1)+' '+field+'" id="set-'+field+id+'" data-player="'+id+'" data-rule="'+field+'">'+options(list,p.bots[id][field])+'</select>';
@@ -146,12 +153,13 @@ export function configure(lobby,split=false){
       (p.locals===2?select('layout','Split',{vertical:'Side by side',horizontal:'Top and bottom'}):'')+
       '</div><p id="padCount"></p>';
     const basic='<h3>Battlefield</h3><div class="rule-grid">'+
-      select('map','Arena',zombie?haunted:arenas)+(zombie?select('variant','Operation',titles(variants)):select('mode','Mode',titles(Object.fromEntries(Object.entries(modes).filter(([k])=>k!=='zombies')))))+
+      select('map','Arena',zombie?haunted:arenas)+(zombie?select('variant','Operation',titles(variants)):select('mode','Mode',titles(Object.fromEntries(Object.entries(choices).filter(([k])=>k!=='zombies')))))+
       (zombie?select('companions','AI allies',range(0,Math.max(0,4-humans))):duel?'':select('count','Total fighters',range(Math.max(2,humans),12)))+
       (zombie?'':select('duration','Time limit',minutes))+
       (['gun','infected','siege','zombies'].includes(mode)?'':select('limit',mode==='race'?'Laps':mode==='last'?'Rounds to win':'Score limit',limits))+
       (zombie?'':select('timeOfDay','Time of day',times))+select('weather','Weather',weatherChoices(p.map))+
-      (mode==='gun'?'':select('restriction','Equipment',equipment))+'</div>';
+      (mode==='gun'?'':select('restriction','Equipment',equipment))+'</div>'+
+      (mode==='siege'?'<p><b>'+choices.siege[0]+'</b> · '+choices.siege[1]+' '+siegeReturns+' Choose sides under Warriors.</p>':'');
     lobby.modal('setup',split?'Split-screen':'Match setup',local+basic+
       '<h3>Warriors</h3><div class="rule-grid">'+select('difficulty',zombie?'Horde difficulty':'Difficulty',levels)+
       (count>humans?select('preset','Bot preset',presets):'')+'</div>'+

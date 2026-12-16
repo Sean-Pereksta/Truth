@@ -201,6 +201,22 @@ export function gatehouse(ctx){
       update.push({b,model});
       continue;
     }
+    if(kind==='balcony'){
+      const dir=Math.sign(x),edge=x-dir*(w/2-.075);
+      wood.box(x,base,z,w,h-base,d,0x975938);
+      metal.box(edge,h-.19,z,.16,.19,d,gold);
+      // Inlaid chevrons point from each birth position over the open lip.
+      for(const at of [-2.75,-1.65,-.55,.55,1.65,2.75]){
+        wood.box(x,base-.13,at,w,.15,.2,0x73432a);
+        for(const side of sides){
+          const p=(u,v)=>[edge+dir*u,h+.009,at+side*v];
+          const pts=[p(.14,0),p(.48,.32),p(.64,.32),p(.30,0)];
+          if(dir*side<0)pts.reverse();
+          luminous.face(...pts,0xffd27a);
+        }
+      }
+      continue;
+    }
     bricks.box(x,base,z,w,h-base,d,kind==='tower'?0xb99683:0xdfbe97);
     const cap=kind==='sill';
     stone.box(x,h-.16,z,w+.12,.16,d+.12,0xf3d39f);
@@ -238,7 +254,7 @@ export function gatehouse(ctx){
         stone.box(x,0,j,1.04,5,.44,0xe4bc94);
         metal.box(x,4.86,j,1.14,.12,.55,gold);
       }
-      for(const j of [-1.55,1.55])hanging(x-Math.sign(x)*.58,4.83,j,1.68,2.61,trim,true);
+      for(const j of [-1.55,1.55])hanging(x-Math.sign(x)*.58,cursed?4.83:3.12,j,1.68,cursed?2.61:2.05,trim,true);
     }
   }
   return {

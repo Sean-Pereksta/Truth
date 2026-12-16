@@ -339,6 +339,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
     if(b.fort)continue;
     const {kind,x,z,w,d,h,base}=b,paint=accent(z),dy=h-base;
     if(b.ladders) for(const route of b.ladders) ladder(route);
+    if(id==='greenwood')continue; // The woodland shares ladders and fire effects only.
     if(w===7.5 && d===.6 && kind!=='tomb') arcade(x,z,Math.sign(z)*(Math.abs(z)<5.5?-1:1));
     if(w===8.5 && d===6) {
       const beam=harbor||village||bazaar?wood:stone;
@@ -583,7 +584,7 @@ export function buildDistrict({map,root,batch,stone,bricks,wood,flags,plants,dis
       }
     }
   }
-  for(const s of sides) {
+  if(id!=='greenwood')for(const s of sides) {
     // Gate jambs, recessed vault lights and a distinct silhouette on each horizon.
     for(const t of sides) {
       brazier(s*10.51,1.02,s*5.5+t*2.54,s,.85);

@@ -14,7 +14,8 @@ export function objectives(map,n) {
 export function goal(p) {
   const s=this.state, t=p.team;
   switch(this.mode) {
-    case 'hill': case 'siege': return this.map.zone;
+    case 'hill': return this.map.zone;
+    case 'siege': return this.crystals?closest(p,this.crystals.filter(c=>c.hp)):this.map.zone;
     case 'dom': {
       const open=s.points.filter(q=>q.owner!==t);
       if(p.personality==='defender')return closest(p,s.points.filter(q=>q.owner===t))||s.points[t*2];
@@ -82,6 +83,12 @@ export function tickObjectives(m,dt) {
     if(!survivors)m.finish(1);
   }
   if(m.mode==='siege'){
+    if(m.crystals){
+      // Credit time spent contesting a live site without capturing it
+      // passively. Only direct impacts can change the score.
+      for(const p of ps)if(m.crystals.some(c=>c.hp&&on(p,c,4.5)))p.objectiveTime+=dt;
+      return;
+    }
     const zone=ps.filter(p=>on(p,m.map.zone,m.zoneRadius));
     for(const p of zone)p.objectiveTime+=dt;
     const attack=zone.filter(p=>p.team===0).length;
@@ -113,7 +120,8 @@ export function objectiveLabel(m,p){
     case 'race':return 'Gate '+(s.race[p.id]+1)+' / '+s.checkpoints.length+'   ·   Lap '+Math.min(m.limit,s.laps[p.id]+1)+' / '+m.limit;
     case 'last':return s.intermission?'Next round in '+Math.ceil(s.intermission):'Round '+s.round+'   ·   One life';
     case 'infected':return t?'Convert all survivors':'Survive until time runs out';
-    case 'siege':return (t?'Defend':'Capture')+' the temple   ·   '+Math.ceil(s.temple)+'%';
+    case 'siege':return m.crystals?(t?'Defend':'Destroy')+' crystals · '+m.scores[1]+' left':
+      (t?'Defend':'Capture')+' the temple   ·   '+Math.ceil(s.temple)+'%';
     case 'zombies':return m.zstate.objective;
     default:return '';
   }

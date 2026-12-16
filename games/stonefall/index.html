@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0d181b">
-<meta name="description" content="Enter ten ancient arenas and face the Fallen. Play solo, on split-screen or in a private room with friends.">
+<meta name="description" content="Infiltrate Greenwood Bastion in Crystal Siege or face the Fallen across eleven Stonefall arenas. Play solo, on split-screen or in a private room with friends.">
 <title>Stonefall · Rise of the Fallen</title>
 <link rel="icon" href="./crest.svg">
 <link rel="preload" href="./cinzel.ttf" as="font" type="font/ttf" crossorigin>
@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="./hud.css?v=11">
 <link rel="stylesheet" href="./armory.css?v=7">
 <link rel="stylesheet" href="./controller.css?v=7">
-<link rel="stylesheet" href="./tempest.css?v=11">
+<link rel="stylesheet" href="./tempest.css?v=13-greenwood">
 </head>
 <body>
 <canvas id="view" aria-label="Stonefall arena"></canvas>
@@ -106,10 +106,10 @@
 <script type="importmap">
 {
   "imports": {
-    "./arenaFx.js": "./arenaFx.js?v=12-tempest",
+    "./arenaFx.js": "./arenaFx.js?v=13-greenwood",
     "./armory.js": "./armory.js?v=12-tempest",
-    "./audio.js": "./audio.js?v=12-tempest",
-    "./bots.js": "./bots.js?v=12-tempest",
+    "./audio.js": "./audio.js?v=13-greenwood",
+    "./bots.js": "./bots.js?v=13-greenwood",
     "./bounce.js": "./bounce.js?v=12-tempest",
     "./build.js": "./build.js?v=12-tempest",
     "./cape.js": "./cape.js?v=12-tempest",
@@ -117,7 +117,7 @@
     "./contact.js": "./contact.js?v=12-tempest",
     "./controller.js": "./controller.js?v=12-tempest",
     "./daylight.js": "./daylight.js?v=12-tempest",
-    "./district.js": "./district.js?v=12-tempest",
+    "./district.js": "./district.js?v=13-greenwood",
     "./equipment.js": "./equipment.js?v=12-tempest",
     "./faces.js": "./faces.js?v=12-tempest",
     "./fallen-material.js": "./fallen-material.js?v=12-tempest",
@@ -125,42 +125,45 @@
     "./fallenaudio.js": "./fallenaudio.js?v=12-tempest",
     "./figures.js": "./figures.js?v=12-tempest",
     "./flash.js": "./flash.js?v=12-tempest",
-    "./gatehouse.js": "./gatehouse.js?v=12-tempest",
-    "./ground.js": "./ground.js?v=12-tempest",
-    "./hud.js": "./hud.js?v=12-tempest",
+    "./forest.js": "./forest.js?v=13-greenwood",
+    "./gatehouse.js": "./gatehouse.js?v=13-greenwood",
+    "./greenwood.js": "./greenwood.js?v=13-greenwood",
+    "./ground.js": "./ground.js?v=13-greenwood",
+    "./hud.js": "./hud.js?v=13-greenwood",
     "./icons.js": "./icons.js?v=12-tempest",
     "./input.js": "./input.js?v=12-tempest",
-    "./landmarks.js": "./landmarks.js?v=12-tempest",
+    "./landmarks.js": "./landmarks.js?v=13-greenwood",
     "./loadouts.js": "./loadouts.js?v=12-tempest",
-    "./lobby.js": "./lobby.js?v=12-tempest",
-    "./main.js": "./main.js?v=12-tempest",
+    "./lobby.js": "./lobby.js?v=13-greenwood",
+    "./main.js": "./main.js?v=13-greenwood",
     "./managed.js": "./managed.js?v=12-tempest",
-    "./maps.js": "./maps.js?v=12-tempest",
-    "./match.js": "./match.js?v=12-tempest",
+    "./maps.js": "./maps.js?v=13-greenwood",
+    "./match.js": "./match.js?v=13-greenwood",
     "./menu-pad.js": "./menu-pad.js?v=12-tempest",
     "./movement.js": "./movement.js?v=12-tempest",
-    "./objectives.js": "./objectives.js?v=12-tempest",
+    "./objectives.js": "./objectives.js?v=13-greenwood",
     "./ordnance.js": "./ordnance.js?v=12-tempest",
     "./pads.js": "./pads.js?v=12-tempest",
-    "./paint.js": "./paint.js?v=12-tempest",
+    "./paint.js": "./paint.js?v=13-greenwood",
     "./palms.js": "./palms.js?v=12-tempest",
     "./raised.js": "./raised.js?v=12-tempest",
     "./panoply.js": "./panoply.js?v=12-tempest",
-    "./party.js": "./party.js?v=12-tempest",
+    "./party.js": "./party.js?v=13-greenwood",
     "./inspection.js": "./inspection.js?v=12-tempest",
     "./portrait.js": "./portrait.js?v=12-tempest",
     "./quayside.js": "./quayside.js?v=12-tempest",
     "./rebound.js": "./rebound.js?v=12-tempest",
-    "./render.js": "./render.js?v=12-tempest",
-    "./setup.js": "./setup.js?v=12-tempest",
-    "./siege.js": "./siege.js?v=12-tempest",
-    "./sky.js": "./sky.js?v=12-tempest",
+    "./render.js": "./render.js?v=13-greenwood",
+    "./setup.js": "./setup.js?v=13-greenwood",
+    "./siege.js": "./siege.js?v=13-greenwood",
+    "./sky.js": "./sky.js?v=13-greenwood",
     "./strokes.js": "./strokes.js?v=12-tempest",
-    "./surfaces.js": "./surfaces.js?v=12-tempest",
-    "./sync.js": "./sync.js?v=12-tempest",
+    "./surfaces.js": "./surfaces.js?v=13-greenwood",
+    "./sync.js": "./sync.js?v=13-greenwood",
+    "./tactics.js": "./tactics.js?v=13-greenwood",
     "./tideglass.js": "./tideglass.js?v=12-tempest",
     "./warrior-surface.js": "./warrior-surface.js?v=12-tempest",
-    "./world.js": "./world.js?v=12-tempest",
+    "./world.js": "./world.js?v=13-greenwood",
     "./zombies.js": "./zombies.js?v=12-tempest"
   }
 }

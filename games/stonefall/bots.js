@@ -1,5 +1,6 @@
 import {eye,climbLimit,nearBlocks} from './movement.js';
 import {approachGate,defender,barrier} from './siege.js';
+import {siegeOrder} from './tactics.js';
 import {SPEAR,change,weaponSlot,slotWeapon,weaponStats} from './loadouts.js';
 // Perception, decisions and navigation. Bots return the same controls as a
 // human. They never set their coordinates, health, equipment or damage.
@@ -51,6 +52,7 @@ const room=(blocks,y,height)=>!blocks.some(b=>b.h>y+EPS && (b.base||0)<y+height-
 export class Routes {
   constructor(blocks,map={}) {
     this.blocks=blocks;
+    this.canopy=map.id==='greenwood';
     this.half=Math.floor(((map.size||48)/2-R)/CELL);
     this.width=this.half*2+1;
     this.doors=blocks.filter(b=>b.station!=null || b.disabled!=null || b.destructible);
@@ -135,7 +137,7 @@ export class Routes {
         if(!room(a.blocks,top,height) || !room(b.blocks,top,height)) continue;
         // A drop needs a clear vertical path as well. Without this check a
         // descent can point straight through the roof the horde stands on.
-        if(profile!=='walk' && rise< -STEP-EPS && !room(b.blocks,b.y,height-rise)) continue;
+        if((this.canopy||profile!=='walk') && rise< -STEP-EPS && !room(b.blocks,b.y,height-rise)) continue;
         if(di && dj && (!room(this.cell(a.i+di,a.j).blocks,top,height) ||
                         !room(this.cell(a.i,a.j+dj).blocks,top,height))) continue;
         // A grid edge can span two shallow treads. Follow the stair run
@@ -377,6 +379,7 @@ function decide(m,p,skill) {
   b.rescue=null;
   b.hold=false;
   b.breach=b.build=null;
+  if(m.crystals)goal=siegeOrder(m,p,skill,q);
   if(zombie && d>3.5) {
     const ally=closest(p,m.players.filter(a=>a!==p && a.downed>0));
     if(ally) {
@@ -467,11 +470,14 @@ function decide(m,p,skill) {
     goal=b.patrol;
     b.hold=style==='defender' && distance(p,goal)<1.5;
   }
-  const waypoint=m.routes.next(p,goal);
-  b.route=waypoint!==goal || goal!==b.memory;
+  const waypoint=m.crystals&&b.hold?p:m.routes.next(p,goal);
+  b.route=!!m.crystals || waypoint!==goal || goal!==b.memory;
   b.way={...point(waypoint),jump:waypoint.jump,gap:waypoint.gap};
   if(race || waypoint.jump || p.y>0) b.think=Math.min(b.think,.09);
   b.slot=q && m.mode!=='gun' && p.cooldown<=.18 ? chooseSlot(m,p,q,d) : undefined;
+  if(b.volley&&p.cooldown<=.18){
+    b.slot=m.restriction>=0?m.restriction:b.volley.crystal!=null&&distance(p,b.volley)<2.4?2:1;
+  }
   if(b.anchor && distance(p,b.anchor)<.22 && !b.hold && !p.climb &&
       (!b.way.jump || p.stamina>=21) && (b.route || !q)) {
     b.stalled+=b.think;
@@ -488,6 +494,20 @@ function decide(m,p,skill) {
 export function bot(p,dt) {
   const m=this, b=p.brain;
   const skill=SKILL[p.difficulty]||SKILL[m.difficulty]||SKILL.normal;
+  // Exit the upper spawn by the nearest shaft before routing on the
+  // ground floor. Stay spread across wide openings to avoid a bottleneck.
+  if(!b.deployed&&m.mode==='siege'&&p.team===1&&m.map.sanctumDrops){
+    if(p.y>.01){
+      const hole=closest(p,m.map.sanctumDrops);
+      const x=hole.x+clamp(p.x-hole.x,.9-hole.w/2,hole.w/2-.9);
+      const z=hole.z+clamp(p.z-hole.z,.9-hole.d/2,hole.d/2-.9);
+      const dx=x-p.x,dz=z-p.z;
+      const speed=skill.pace/Math.max(.75,Math.hypot(dx,dz));
+      return {forward:(-Math.sin(p.yaw)*dx-Math.cos(p.yaw)*dz)*speed,
+        right:(Math.cos(p.yaw)*dx-Math.sin(p.yaw)*dz)*speed};
+    }
+    b.deployed=true;
+  }
   b.think-=dt;
   b.wait-=dt;
   b.shift-=dt;
@@ -503,9 +523,11 @@ export function bot(p,dt) {
     const yaw=Math.atan2(p.x-rescue.x,p.z-rescue.z);
     return {use:true,yaw:p.yaw+clamp(angle(yaw-p.yaw),-skill.turn*dt,skill.turn*dt),pitch:-.42};
   }
-  const target=b.seen && m.actor(b.target);
+  const enemy=b.seen && m.actor(b.target);
   // Never steer or aim at a hidden actor between two decisions.
-  if(target && !inSight(m,p,target,skill)) {b.seen=false; b.think=0;}
+  if(enemy && !inSight(m,p,enemy,skill)) {b.seen=false; b.think=0;}
+  if(b.volley?.disabled){b.volley=null;b.think=0;}
+  const target=b.volley || b.seen&&enemy;
   if(b.build&&distance(p,b.build.work)<1.05&&!b.seen)
     return {use:true,yaw:b.build.s>0?Math.PI:0,pitch:0};
   if(b.breach&&!b.breach.disabled&&Math.abs(p.x)<1.55&&p.y<.45&&distance(p,b.breach)<2.42 &&
@@ -518,23 +540,24 @@ export function bot(p,dt) {
   const dx=b.way.x-p.x,dz=b.way.z-p.z,len=Math.max(.05,Math.hypot(dx,dz));
   let mx=dx/len,mz=dz/len,yaw=Math.atan2(-dx,-dz),pitch=0;
   let sprint=p.stamina>31,fire=false,guard=false,ability=false,crouch=false,charge=false;
-  if(target && b.seen && !b.way.jump) {
+  if(target && !b.way.jump) {
     const w=m.stats(p),d=dist(p,target);
     const t=w.speed ? d/w.speed : 0;
     const lead=t*skill.lead;
     const tx=target.x+(target.vx||0)*lead-p.x, tz=target.z+(target.vz||0)*lead-p.z;
-    yaw=Math.atan2(-tx,-tz)+b.errorX;
-    pitch=Math.atan2(target.y+eye(target)*.82-p.y-eye(p)+5*t*t,Math.hypot(tx,tz))+b.errorY;
+    const spread=target.crystal!=null?.55:1;
+    yaw=Math.atan2(-tx,-tz)+b.errorX*spread;
+    pitch=Math.atan2(target.y+eye(target)*.82-p.y-eye(p)+5*t*t,Math.hypot(tx,tz))+b.errorY*spread;
     const close=!w.speed;
     const linedUp=Math.abs(angle(yaw-p.yaw))<(close && p.weapon!==SPEAR ? .56 : .115) && Math.abs(pitch-p.pitch)<.17;
-    guard=skill.reaction<=.375 && d<2.7 && p.stamina>30 && !target.cooldown && b.wait>.15 && !p.guard;
+    guard=!b.volley && skill.reaction<=.375 && d<2.7 && p.stamina>30 && !target.cooldown && b.wait>.15 && !p.guard;
     const switching=b.slot!=null && p.weapon!=null && weaponSlot(p.weapon)!==b.slot;
     const ready=!switching && !p.swap && !p.cooldown && !p.stun && !guard && !p.guard && !(p.guardWait>.42);
     fire=linedUp && ready && b.wait<=0 && !target.shield &&
       (close?distance(p,target)<w.range-.06:d<Math.min(36,w.range));
     // Skilled bots sometimes use the same timed input as players. Timing
     // error narrows by difficulty. Both cooldown and release stay in Match.
-    if(fire && !p.charge && skill.reaction<=.375 && d>6 &&
+    if(fire && !b.volley && !p.charge && skill.reaction<=.375 && d>6 &&
         (p.weapon===SUN_DISC || p.weapon===STORM_SLING || p.weapon===TWIN_COMETS ||
           p.weapon===STARFALL || p.weapon===WHISPER_SLING && p.stamina<60) &&
         m.random()<.62) {
@@ -561,8 +584,10 @@ export function bot(p,dt) {
   }
   if(b.hold) {
     mx=mz=0;
-    if(!b.seen) yaw=m.gates&&defender(m,p)?(p.z>0?Math.PI:0):p.yaw+.85*dt;
+    if(!target) yaw=b.watch?Math.atan2(p.x-b.watch.x,p.z-b.watch.z)+Math.sin(m.time*1.45+p.id)*.62:
+      m.gates&&defender(m,p)?(p.z>0?Math.PI:0):p.yaw+.85*dt;
   }
+  if(b.duckUntil>m.time){crouch=true;mx=mz=0;}
   const facing=p.yaw+clamp(angle(yaw-p.yaw),-skill.turn*dt,skill.turn*dt);
   const norm=skill.pace/Math.max(1,Math.hypot(mx,mz));
   const forward=(-Math.sin(facing)*mx-Math.cos(facing)*mz)*norm;

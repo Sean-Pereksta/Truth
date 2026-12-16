@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Match} from './match.js';
 import {ARENAS,getMap} from './maps.js';
 import {batter,barrier,defend,fortify,progress} from './siege.js';
-import {blockTime} from './movement.js';
+import {blockTime,canStand,floorAt,resetMotion} from './movement.js';
 import {pack,Replica} from './sync.js';
 
 const dt=1/60;
@@ -19,6 +19,38 @@ function hold(m,p,n,keys={use:true}){
   }
 }
 const across=b=>blockTime(b,0,1,3,0,0,4,.38);
+
+test('every Siege garrison slot faces a drop, with separate defender and attacker return timers',()=>{
+  for(const id in ARENAS){
+    const m=siege(id),[guard,attacker]=m.players;
+    assert.ok(guard.y>3&&attacker.y===0,id);
+    for(const spot of m.garrison){
+      assert.ok(canStand(m,spot.x,spot.y,spot.z),id);
+      assert.equal(floorAt(m,spot.x,spot.z,spot.y),spot.y,id);
+      Object.assign(guard,spot,{vx:0,vy:0,vz:0,speed:0});
+      resetMotion(guard);
+      for(let i=0;i<110&&guard.y>0;i++)m.walk(guard,{forward:1},dt);
+      assert.equal(guard.y,0,id);
+      assert.ok(Math.hypot(guard.x,guard.z-(m.crystals?-27:0))<5.6,id);
+    }
+    guard.shield=attacker.shield=0;
+    m.hit(attacker,guard,0,false,0,1,0,999);
+    m.hit(guard,attacker,0,false,0,1,0,999);
+    assert.equal(guard.respawn,6);
+    assert.equal(attacker.respawn,2.8);
+    const peer=new Replica(siege(id));
+    assert.ok(peer.receive(pack(m)),id);
+    assert.equal(peer.match.players[0].respawn,6);
+    for(let i=0;i<179;i++)m.step(dt,[{},{}]);
+    assert.ok(!guard.hp&&attacker.hp&&attacker.y===0,id);
+    for(let i=179;i<359;i++)m.step(dt,[{},{}]);
+    assert.ok(!guard.hp,id);
+    m.step(dt,[{},{}]);
+    assert.ok(guard.hp&&guard.y>3,id);
+    assert.ok(peer.receive(pack(m)),id);
+    assert.equal(peer.match.players[0].y,guard.y,id);
+  }
+});
 
 test('fortification is isolated and preserves the original station indices',()=>{
   const map=getMap('harbor');
@@ -85,9 +117,11 @@ test('Zombies charges only on completion and blocks simultaneous duplicate purch
   hold(m,p,95);assert.equal(g.door.hp,360);assert.equal(p.obols,5);
 });
 
-test('all four guard posts have a real firing line through the masonry on every map',()=>{
+test('all four temple guard posts have a real firing line through the masonry',()=>{
   for(const id of Object.keys(ARENAS)){
-    const m=siege(id),[p,q]=m.players;
+    const m=siege(id,id==='greenwood'?'zombies':'siege'),[p,q]=m.players;
+    // In co-op, use the other test fighter as the hostile target.
+    if(m.zstate)q.team=1;
     for(const sign of [-1,1])for(const side of [-1,1]){
       Object.assign(p,{x:side*3.07,z:sign*4.86,y:0,pitch:-.032,weapon:0,shield:0});
       Object.assign(q,{x:0,z:sign*6.14,y:0,hp:150,shield:0});

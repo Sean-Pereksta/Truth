@@ -7,6 +7,7 @@ const finishes = {
   citadel:   {stone:[201,180,148], soil:[175,143,101], trim:[49,95,96],    scale:1,    dust:.00, moss:.12},
   harbor:    {stone:[166,160,145], soil:[150,131,102], trim:[41,92,113],   scale:.85,  dust:.06, moss:.30},
   gardens:   {stone:[174,177,143], soil:[122,106,70],  trim:[51,107,83],   scale:.95,  dust:.08, moss:.66},
+  greenwood: {stone:[164,153,118], soil:[164,120,75],  trim:[43,96,79],    scale:1.1,  dust:.09, moss:.72},
   colosseum: {stone:[197,160,124], soil:[189,141,92],  trim:[136,60,42],   scale:1.09, dust:.16, moss:.00},
   valley:    {stone:[214,177,123], soil:[223,173,103], trim:[45,94,116],   scale:1.3,  dust:.26, moss:.00},
   village:   {stone:[178,153,122], soil:[155,119,76],  trim:[114,68,48],   scale:.66,  dust:.30, moss:.15},
@@ -182,7 +183,7 @@ function paving(map,options,n,field,length,low,aniso) {
   const color=new Uint8ClampedArray(n*n*4), normals=new Uint8ClampedArray(n*n*4);
   const height=new Float32Array(n*n);
   const r=random(73+Math.floor(100*scale)), metres=map.size/n, mask=length-1;
-  const dock=map.id==='harbor';
+  const dock=map.id==='harbor',forest=map.id==='greenwood';
   const boards=Array.from({length:192},(_,i)=>Math.sin(i*41.31)*.113);
   // Stagger and skew the courses. Each slab has its own mineral colour,
   // edge damage, cross-fracture slope and occasional branching fissure.
@@ -197,12 +198,33 @@ function paving(map,options,n,field,length,low,aniso) {
   }
   for(let j=0;j<n;j++) {
     const z=(n/2-j-.5)*metres;
+    // Two woodland trails fork below the cabins and loop round to the
+    // side gates. The road through the main arch joins a cobbled courtyard.
+    const fork=forest?24-20*clamp((z-9)/26)+1.2*Math.sin(.22*z):0;
+    const bend=forest?1.4*Math.sin(.19*(z+12)):0;
     for(let i=0;i<n;i++) {
       const k=j*n+i, off=k*4, x=(i+.5-n/2)*metres;
       const f=field[(j&mask)*length+(i&mask)];
       const g=field[((i+3*j)&mask)*length+((j-2*i)&mask)];
       const soilNoise=field[((j+91)&mask)*length+((i+83)&mask)];
       const grit=r()-.5;
+      if(forest && (z>-12||z<-32||Math.abs(x)>24) && x*x+z*z>14.1){
+        const lateral=Math.abs(x), side=Math.abs(lateral-fork);
+        const path=Math.min(Math.abs(x-bend)*.76,side,Math.abs(z+22),Math.abs(z-18)*1.23);
+        const turf=clamp((path-1.25+f*2.6+soilNoise*2.1+g*.6)*.87);
+        const moss=clamp(.46+f*1.9+soilNoise+.38*g);
+        const litter=clamp((grit-.36+g*.19+soilNoise*.11)*8)*turf;
+        const shadow=clamp(.18-soilNoise*.55+.23*g+.14*f)*turf;
+        const tone=(1-shade[k])*(1-shadow*.36)*(1+g*.22+grit*.21+f*.25);
+        color[off]=tone*(lerp(soil[0],74+57*moss,turf)+78*litter);
+        color[off+1]=tone*(lerp(soil[1],97+47*moss,turf)+16*litter);
+        color[off+2]=tone*lerp(soil[2],54+22*moss,turf);
+        color[off+3]=255*(1-turf);
+        height[k]=f*.024+g*.012+grit*.009+.02*litter+turf*.036;
+        normals[off+2]=255*turf*(1-shade[k]);
+        normals[off+3]=255*clamp(.84+f*.18+grit*.15-damp*.3);
+        continue;
+      }
       if(dock&&x*x+z*z>14.1){
         // Stagger broad cut planks. Each course has its own tone, bowed
         // grain, chamfered seams, and paired hand-forged nail heads.
@@ -286,7 +308,7 @@ function paving(map,options,n,field,length,low,aniso) {
       color[off+3]=255*coverage;
       height[k]=f*.012+g*.006+pebble*.022
         +((inlay ? .006 : slab.tint*.023)-.026*fracture-.012*bevel)*(1-coverage*.72);
-      normals[off+2]=inlay||surface!==stone?0:255*(1-shade[k]);
+      normals[off+2]=inlay||surface!==stone||forest?0:255*(1-shade[k]);
       normals[off+3]=255*clamp(.77+f*.18+coverage*.16+lichen*.12-wet*.61);
     }
   }
@@ -317,7 +339,7 @@ export function groundMaterial(map,quality='high',options={}) {
   const {texture:tile,ready}=paintedTile(page,cell,aniso);
   const scale=new T.Vector2(map.size/sx,map.size/sy);
   const dock=map.id==='harbor',forge=map.id==='forge';
-  const organic=['gardens','valley','frost','forge','village','colosseum'].includes(map.id);
+  const organic=['gardens','valley','frost','forge','village','colosseum','greenwood'].includes(map.id);
   material.name='Dressed stone and compass mosaic';
   material.customProgramCacheKey=()=>map.id+'-paving-'+quality+'-'+options.weather;
   material.addEventListener('dispose',()=>{detail.dispose();tile.dispose();});
@@ -352,7 +374,7 @@ export function groundMaterial(map,quality='high',options={}) {
         float wetness=.66+.34*smoothstep(.12,.66,relief.a);
         ${dock?'tile=mix(tile,vec3(dot(tile,vec3(.4,.4,.2))),.27)*vec3(.88,1.15,1.32);':''}
         vec3 handPaint=tile*(terrainGain*stain*wetness);
-        diffuseColor.rgb*=mix(oldFloor,handPaint,usePaint*${dock?'.93':'.865'});
+        diffuseColor.rgb*=mix(oldFloor,handPaint,usePaint*${dock?'.93':map.id==='greenwood'?'.32':'.865'});
         ${forge?'totalEmissiveRadiance+=tile*usePaint*1.1*smoothstep(.28,.59,tile.r-tile.g);':''}
       `)
       .replace('#include <roughnessmap_fragment>','float roughnessFactor = roughness * relief.a;')

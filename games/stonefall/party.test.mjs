@@ -210,7 +210,7 @@ test('reject bad codes, unavailable rooms, and excess guests', async t => {
 
 test('an older room version cannot silently accept an incompatible snapshot layout', async t => {
   const make = room(t);
-  const legacy = new LocalPeer('stonefall-v7-ABCDEF');
+  const legacy = new LocalPeer('stonefall-v9-ABCDEF');
   try {
     await assert.rejects(make().join('Guest', 'ABCDEF'), /same game version/);
     assert.equal(legacy.links.length, 0);

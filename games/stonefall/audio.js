@@ -213,6 +213,21 @@ function sample(ctx, kind, variant) {
       }
       break;
     }
+    case 'crystal':
+      noise(0,.09,.34,3680);
+      tone(0,.22,.18,1720,1600);
+      tone(.014,.33,.116,2420,2400);
+      tone(0,.15,.19,238,138);
+      break;
+    case 'shatter':
+      drum(0,.7);
+      noise(.01,.42,.59,2550);
+      for(const [i,hz] of [2637,2093,1568,1318,1046,784].entries()){
+        const t=.047*i;
+        tone(t,.72,.127,hz*1.018,hz);
+        noise(t,.055,.22,4800,1.5);
+      }
+      break;
     case 'impact':
       if (variant>=6) { enchanted(true); break; }
       tone(0, .2, .41, 338, 106);
@@ -281,7 +296,7 @@ const MELODY = [
 ];
 const NOTES = new Map(MELODY);
 const RHYTHM = new Map([[0,.31], [6,.13], [8,.21], [13,.095]]);
-const PRIORITY = new Set(['hit','hurt','kill','death','start','win','loss','count','spawn']);
+const PRIORITY = new Set(['hit','hurt','kill','death','start','win','loss','count','spawn','shatter']);
 
 export class Soundscape {
   constructor() {
@@ -405,7 +420,7 @@ export class Soundscape {
     const now = this.ctx.currentTime;
     if (now > this.birdAt && this.mode !== 'paused') {
       this._voice('bird', 0, now, .11, rand() * .88, .79 + rand() * .24);
-      this.birdAt = now + 11 + Math.random() * 13;
+      this.birdAt = now + (this.map==='greenwood'?5+Math.random()*6:11+Math.random()*13);
     }
     if (this.mode !== 'menu' && this.mode!=='haunted') return;
     if (this.next < now) this.next = now;

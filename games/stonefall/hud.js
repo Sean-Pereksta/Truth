@@ -20,6 +20,34 @@ function circle(ctx,x,y,r) {
 function zoneColor(match,me) {
   return match.zoneTeam<0 ? gold : match.zoneTeam===me.team ? teal : red;
 }
+const siteLetter=c=>'ABC'[c.crystal];
+const underAttack=(c,time)=>c.hp>0&&c.hp<c.maxHp&&time-c.lastHit<2.5;
+
+// Outside the local radar, preserve bearing. Stagger sites on the same
+// bearing so letters never stack on the north marker or one another.
+function crystalPins(ctx,match,me,yaw,scale){
+  const pins=[];
+  for(const c of match.crystals){
+    if(!c.hp)continue;
+    const x=c.x-me.x,z=c.z-me.z,d=Math.hypot(x,z)||.01;
+    let r=Math.max(34,Math.min(94,d*scale));
+    const clear=n=>pins.every(p=>Math.hypot(p.x-x*n/d,p.z-z*n/d)>=29);
+    if(!clear(r))r=[94,64,34].find(clear)??r;
+    const pin={x:x*r/d,z:z*r/d};
+    pins.push(pin);
+    const hot=underAttack(c,match.time);
+    ctx.save();ctx.translate(pin.x,pin.z);ctx.rotate(-yaw);
+    ctx.fillStyle=hot?'#a32b37':'#051828';
+    ctx.strokeStyle=hot?'#ffaf79':gold;ctx.lineWidth=3;
+    circle(ctx,0,0,13);ctx.fill();ctx.stroke();
+    if(hot){
+      ctx.globalAlpha=.65+.35*Math.sin(match.time*7);
+      circle(ctx,0,0,18);ctx.stroke();ctx.globalAlpha=1;
+    }
+    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 20px sans-serif';
+    ctx.fillText(siteLetter(c),0,7);ctx.restore();
+  }
+}
 
 // Paint the sea or the contour lines beyond the walls on the same chart.
 // This margin stays outside the bright, surveyed rectangle on every map.
@@ -83,7 +111,7 @@ function plan(match){
   ctx.scale(8,8);
   margin(ctx,match.map.id,h);
   ctx.fillStyle=({harbor:'#123c51',forge:'#42303c',gardens:'#233f3f',
-    frost:'#254362',oracle:'#353550'})[match.map.id]||'#29394c';
+    frost:'#254362',oracle:'#353550',greenwood:'#163e34'})[match.map.id]||'#29394c';
   ctx.fillRect(-h,-h,h*2,h*2);
   ctx.lineWidth=.22;
   ctx.strokeStyle='#c2e9ea19';
@@ -104,16 +132,19 @@ function plan(match){
   }
   // Relief and highlights separate nearby ramps from tall cover.
   for(const b of match.blocks){
-    if(b.station!=null||b.destructible||b.disabled||b.kind==='lintel')continue;
+    if(b.station!=null||b.destructible||b.disabled||b.kind==='lintel'||b.kind==='canopyRoof')continue;
     ctx.fillStyle='#04091882';
     ctx.fillRect(b.x-b.w/2+.4,b.z-b.d/2+.48,b.w,b.d);
   }
   for(const b of match.blocks) {
     if(b.station!=null||b.destructible){gates.push(b);continue;}
-    if(b.kind==='lintel')continue;
+    if(b.kind==='lintel'||b.kind==='canopyRoof')continue;
     if(b.disabled)continue;
     const x=b.x-b.w/2,z=b.z-b.d/2;
-    ctx.fillStyle=b.base>1.9?'#ad9178b8':b.h>1.6?'#cdb795':'#967b62';
+    if(b.kind==='tree'){
+      circle(ctx,b.x,b.z,b.w/2);ctx.fillStyle='#72b785';ctx.fill();continue;
+    }
+    ctx.fillStyle=b.kind==='bridge'?'#e3bc76':b.base>1.9?'#ad9178b8':b.h>1.6?'#cdb795':'#967b62';
     ctx.fillRect(x,z,b.w,b.d);
     ctx.strokeStyle='#4d3c3599';ctx.lineWidth=.18;
     ctx.strokeRect(x,z,b.w,b.d);
@@ -210,7 +241,8 @@ function radar(ctx,match,me,yaw,memory) {
     }
     ctx.restore();
   }
-  const goal=match.goal(me);
+  if(match.crystals)crystalPins(ctx,match,me,yaw,scale);
+  const goal=match.crystals?null:match.goal(me);
   const markers=match.mode==='zombies'?map.stations.filter((s,i)=>s.type==='chest'?match.zstate.chest===i:!match.zstate.open.includes(i)):goal?[goal]:[];
   for(const p of markers){
     const x=(p.x-me.x)*scale,z=(p.z-me.z)*scale,clip=Math.max(1,Math.hypot(x,z)/116);
@@ -254,16 +286,26 @@ export class HUD {
     this.damage=this.marker=this.prize=this.recoil=this.scan=0;
     this.killer='';
     this.current=-1;
-    label(this.modeName,names[match.mode]);
-    label(this.fort,'');label(this.amount,'');
+    label(this.modeName,match.crystals?'Crystal Siege':names[match.mode]);
+    this.fort.replaceChildren();label(this.amount,'');
+    this.fort.classList.remove('breached');
+    this.hill.classList.remove('alert');
+    this.hill.style.color='';
+    if(match.crystals){
+      for(const c of match.crystals){
+        const badge=document.createElement('span');
+        badge.title=siteLetter(c)+' · '+c.name;
+        this.fort.append(badge);
+      }
+    }
     this.hit.style.opacity=this.hurt.style.opacity=this.bearing.style.opacity=0;
     this.reward.hidden=this.notice.hidden=true;
     this.hill.hidden=match.mode!=='hill'&&!objectiveLabel(match,me);
     this.weapon.classList.toggle('locked',match.mode==='gun'||match.mode==='race'||match.restriction>=0);
     this.weapon.title=match.mode==='gun' ? 'Advance with each elimination' : 'Switch equipment (Q)';
     label(this.target,(match.teamMode ? 'First to ' : 'Goal ')+match.limit);
-    this.aScore.title=match.teamMode ? 'Your team' : 'Your eliminations';
-    this.bScore.title=match.teamMode ? 'Opposing team' : 'Top rival';
+    this.aScore.title=match.crystals?(me.team?'Intact':'Broken'):match.teamMode ? 'Your team' : 'Your eliminations';
+    this.bScore.title=match.crystals?(me.team?'Broken':'Intact'):match.teamMode ? 'Opposing team' : 'Top rival';
     this.update(match,me,me,3,0);
   }
   event(e,match,me) {
@@ -274,7 +316,7 @@ export class HUD {
     if(self&&(e.type==='hit'||e.type==='impact'&&e.damage)){
       const c=tintOf(e.weapon,e.by);
       this.amount.style.color=e.headshot?'#ffdc75':c?'#'+c.toString(16).padStart(6,'0'):'#fff';
-      label(this.amount,e.type==='impact'&&!e.hp?'Breach':e.damage);
+      label(this.amount,e.type==='impact'&&!e.hp?(match.crystals?'Shattered':'Breach'):e.damage);
       this.amountTime=.56;
     }
     if(e.type==='spawn' && self) {
@@ -327,7 +369,18 @@ export class HUD {
       this.amount.style.opacity=Math.min(1,this.amountTime*5);
       this.amount.style.transform='translateY('+Math.round(this.amountTime*49-28)+'px)';
     }
-    if(match.gates){
+    if(match.crystals){
+      let recent;
+      for(const c of match.crystals){
+        const badge=this.fort.children[c.crystal], hot=underAttack(c,match.time);
+        label(badge,siteLetter(c)+' '+(c.hp?Math.ceil(100*c.hp/c.maxHp)+'%':'×'));
+        badge.classList.toggle('hot',hot);
+        badge.classList.toggle('down',!c.hp);
+        if((hot||!c.hp&&match.time-c.lastHit<2.5)&&(!recent||c.lastHit>recent.lastHit))recent=c;
+      }
+      this.hill.classList.toggle('alert',!!recent);
+      label(this.hill,recent?siteLetter(recent)+(recent.hp?' under attack':' shattered'):objectiveLabel(match,me));
+    }else if(match.gates){
       label(this.fort,match.gates.map(g=>{
         const b=barrier(g);
         return g.name+' '+(b?(b===g.door?'door ':'wall ')+Math.ceil(100*b.hp/b.maxHp)+'%'+
@@ -352,7 +405,7 @@ export class HUD {
       label(this.hill,status+(distance>match.zoneRadius ? '  ·  '+Math.round(distance)+' m' : ''));
       this.hill.style.color=zoneColor(match,me);
     }
-    else label(this.hill,objectiveLabel(match,me));
+    else if(!match.crystals)label(this.hill,objectiveLabel(match,me));
     const s=match.zstate;
     if(s){
       label(this.aScore,me.kills);label(this.bScore,s.remaining);
@@ -364,7 +417,8 @@ export class HUD {
     }else if(match.mode==='race'){
       label(this.aScore,me.captures);label(this.bScore,Math.max(...match.players.map(p=>p.captures)));
       label(this.target,'Gates');
-    }else if(['infected','siege'].includes(match.mode))label(this.target,match.mode==='infected'?'Alive':'Temple');
+    }else if(match.crystals)label(this.target,'Siege');
+    else if(['infected','siege'].includes(match.mode))label(this.target,match.mode==='infected'?'Alive':'Temple');
     const powerName=abilities[me.ability]?.[0];
     const info=[s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
       powerName?powerName+(me.active>0?' active':me.abilityTime>0?' '+Math.ceil(me.abilityTime)+'s':' ready'):''];
@@ -374,8 +428,11 @@ export class HUD {
     this.reticle.style.color=ready?gold:me.charge?'#83e2fc':'';
     const hint=me.prompt?.replace('Hold Use',this.hud.classList.contains('controller')?'Hold Use':
       matchMedia('(pointer:coarse)').matches?'Hold Use':'Hold R');
+    const upstairs=match.mode==='siege'&&me.team===1&&me.hp&&countdown<=0&&
+      match.garrison?.some(s=>s.y>0&&Math.abs(me.y-s.y)<.2&&Math.hypot(me.x-s.x,me.z-s.z)<3.5);
     label(this.prompt,hint||me.reward||(me.reviveProgress?'Reviving '+Math.floor(me.reviveProgress*100)+'%':
-      match.time-me.parried<.65?'Parry':me.guard?'Guard':me.perfect?'Perfect release':ready?'Release':me.charge?'Focus':me.slide?'Sliding':''));
+      match.time-me.parried<.65?'Parry':me.guard?'Guard':me.perfect?'Perfect release':ready?'Release':me.charge?'Focus':me.slide?'Sliding':
+      upstairs?'Drop through the opening into the sanctum':''));
     this.energy.style.transform='scaleX('+me.stamina/100+')';
     this.scan-=dt;
     if(this.scan<=0 && this.ctx) {
@@ -424,9 +481,12 @@ export class HUD {
     this.reticle.hidden=!this.notice.hidden;
     if(countdown>0) {
       label(this.title,Math.ceil(countdown));
-      label(this.subtitle,match.gates?defender(match,me)?'Defend · Hold Use inside to raise walls':'Break a door · Capture the temple':names[match.mode]);
+      label(this.subtitle,match.crystals?
+        (me.team?'Crimson · Keep one crystal intact':'Gold · Destroy crystals A, B and C'):
+        match.gates?defender(match,me)?'Defend · Hold Use inside to raise walls':'Break a door · Capture the temple':names[match.mode]);
     } else if(!me.hp) {
-      label(this.title,me.downed?'Down · '+Math.ceil(me.downed)+'s':s?'Return next wave':match.mode==='last'?'Out this round':'Return in '+Math.max(1,Math.ceil(me.respawn)));
+      label(this.title,me.downed?'Down · '+Math.ceil(me.downed)+'s':s?'Return next wave':match.mode==='last'?'Out this round':
+        match.mode==='siege'?'Respawn · '+(Math.max(1,Math.ceil(me.respawn*10-1e-6))/10).toFixed(1)+'s':'Return in '+Math.max(1,Math.ceil(me.respawn)));
       label(this.subtitle,me.downed?'Crawl to an ally · Use to call for help':this.killer ? 'Eliminated by '+this.killer : 'Returning to the arena');
     }
   }
@@ -441,6 +501,7 @@ export class Views {
     root.classList.toggle('split',split);
     root.classList.toggle('undead',m.mode==='zombies');
     root.classList.toggle('siege',!!m.gates);
+    root.classList.toggle('crystals',!!m.crystals);
     this.items=ids.map((id,i)=>{
       const el=i?screen.cloneNode(true):screen;
       if(i){
@@ -468,7 +529,7 @@ export class Views {
   update(m,looks,countdown,dt){
     this.items.forEach((item,i)=>item.update(m,m.players[item.id],looks[i],countdown,dt));
     if(this.board){
-      label(this.board.children[1],names[m.mode]);
+      label(this.board.children[1],m.crystals?'Crystal Siege':names[m.mode]);
       label(this.board.lastChild,m.players.map(p=>p.name+'     '+p.kills+' / '+p.deaths).join('\n'));
     }
   }

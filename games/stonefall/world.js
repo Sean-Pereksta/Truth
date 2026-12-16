@@ -10,6 +10,7 @@ import {districtPalette,landmarks} from './landmarks.js';
 import {gatehouse} from './gatehouse.js';
 import {fittings,harbor} from './quayside.js';
 import {wetFloor} from './tideglass.js';
+import {buildForest} from './forest.js';
 
 const PI = Math.PI, TAU = PI * 2;
 function random(seed) {
@@ -126,7 +127,7 @@ function batch(material) {
 
 export function buildWorld(scene,map,quality='high',options={}) {
   const root=new T.Group(), port=map.id==='harbor', low=quality==='low';
-  const edge=map.size/2, frost=map.id==='frost', forge=map.id==='forge';
+  const edge=map.size/2, frost=map.id==='frost', forge=map.id==='forge', forest=map.id==='greenwood';
   const palette=districtPalette(map.id), {pale,sandstone,granite,blue,oxblood,brass,cedar,oak}=palette;
   const cursed=options.mode==='zombies', night=cursed || options.timeOfDay==='night';
   const dusk=!night && options.timeOfDay==='sunset', weather=arenaWeather(map.id,options.weather);
@@ -136,7 +137,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   const haze=night?(cursed?0x45316b:0x203351):dusk?0xdb8464:storm?0x5274b2:palette.haze;
   const bg=scene.background, previousFog=scene.fog;
   scene.background=new T.Color(haze);
-  scene.fog=new T.FogExp2(haze,mist?.039:storm?.013:night?.016:port?.008:.009);
+  scene.fog=new T.FogExp2(haze,mist?.039:storm?.013:night?.016:port?.008:forest?.011:.009);
   const previousEnv=scene.environment;
 
   const key=new T.DirectionalLight(night?0x83bcff:storm?0xffc58e:dusk?0xffad63:palette.sun,
@@ -267,7 +268,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   if(map.id==='citadel') temple(0,-edge-6,22,10.6);
   if(port||map.id==='citadel') temple(port?-9:0,edge+8,port?15:20,port?7:9);
   // Distant buildings must clear the corners as well as the straight walls.
-  const houses=forge||frost||map.id==='oracle'?0:44;
+  const houses=forest||forge||frost||map.id==='oracle'?0:44;
   for(let i=0;i<houses;i++) {
     const a=i*2.4,rad=edge*Math.SQRT2+8+r()*14,x=Math.cos(a)*rad,z=Math.sin(a)*rad;
     if(port && (x>edge-2||z<1-edge)) continue;
@@ -315,7 +316,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   function hanging(x,y,z,w,h,paint,side=false) {
     props.hanging(x,y,z,w,h,paint===blue,side);
   }
-  for(const s of [-1,1]) {
+  if(!forest)for(const s of [-1,1]) {
     const paint=accent(s), a=s*(edge+.6);
     for(const alongZ of [false,true]) {
       const sea=port&&(alongZ?s===1:s===-1);
@@ -401,7 +402,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
     }
   }
 
-  for(const {x,z,w,d,h,kind,base,station,fort} of map.blocks) {
+  if(!forest)for(const {x,z,w,d,h,kind,base,station,fort} of map.blocks) {
     if(fort)continue;
     const paint=accent(z);
     switch(kind) {
@@ -431,6 +432,9 @@ export function buildWorld(scene,map,quality='high',options={}) {
     }
   }
   const fires=[];
+  const bark=forest?batch(surface('bark')):null;
+  if(forest)buildForest({map,edge,bark,wood,bricks,stone,flags,plants,distant,metal,props,
+    r:random(9345),low,fires,luminous});
   const fort=map.fort?gatehouse({map,root,batch,surface,fires,bricks,wood,stone,metal,luminous,hanging,low,cursed}):null;
   landmarks({map,edge,palette,accent,low,r,stone,wood,distant,flags,metal,luminous,fires});
   const district=buildDistrict({map,root,batch,surface,fires,stone,bricks,wood,flags,plants,distant,
@@ -450,12 +454,13 @@ export function buildWorld(scene,map,quality='high',options={}) {
   }
   tile(props.finish());
   const weatherUpdate=skyEffects({root,r,low,key,scene,weather,cursed,port,edge,forge,frost});
-  for(let i=0;i<(low?60:165);i++) {
+  if(!forest)for(let i=0;i<(low?60:165);i++) {
     const a=edge-.1-r()*.43,b=(r()-.5)*(map.size-1);
     rubble(i%2?a:-a,b);rubble(b,i%2?a:-a);
   }
 
   for(const surface of [metal,stone,bricks,wood])tile(surface.finish(root,true));
+  if(bark)tile(bark.finish(root,true));
   luminous.finish(root,false);
   tile(distant.finish(root,false),map.size*1.5);
   const leaves=plants.finish(root,false);

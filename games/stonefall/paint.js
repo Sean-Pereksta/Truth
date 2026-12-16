@@ -5,6 +5,7 @@ import * as T from './three.module.js';
 export const floors={
   // [sheet, cell, width and depth of one repeat in world metres, gain]
   harbor:['planking',-1,6.7,4.8,1.04],
+  greenwood:['wilds',0,5.23,5.81,.73],
   citadel:['pavement',-1,6.6,6.1,.69],
   gardens:['wilds',0,4.5,4.83,.76],valley:['wilds',1,6.85,6.25,.76],
   forge:['wilds',2,5.1,4.6,.92],frost:['wilds',3,5.21,4.76,.84],

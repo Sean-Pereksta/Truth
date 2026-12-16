@@ -28,6 +28,206 @@ function flush(m){
   m.visible=m.count>0;
   if(m.visible)m.instanceColor.needsUpdate=m.instanceMatrix.needsUpdate=true;
 }
+// Alternate the cuts on successive rings so even in darkness the crystal
+// has distinct facets. Cracks share the exact triangles of the outer skin.
+const rows=[[0,-1],[.94,-.46],[1,.43],[.59,.73],[0,1]];
+function vertex(i,j){
+  const [r,y]=rows[j],a=(i+(j%2)*.32)*PI/4;
+  return [r*sin(a),y,r*cos(a)];
+}
+function cutGem(){
+  const vertices=[],rgb=[];
+  const tones=[0x087197,0xc0ffff,0x42ddfa,0x335ae6,0x56ffce,0xf0ffff,0x0781bf,0x52caff];
+  const corner=(i,j)=>vertices.push(...vertex(i,j));
+  for(let j=0;j<4;j++)for(let i=0;i<8;i++){
+    corner(i,j);corner(i+1,j);corner(i,j+1);
+    corner(i,j+1);corner(i+1,j);corner(i+1,j+1);
+    for(const k of [0,1]){
+      tint.set(tones[(i*3+j+k)%8]);
+      for(let v=0;v<3;v++){
+        const light=.19+.23*j+.1*k+(v===1?.34:0);
+        rgb.push(tint.r*light,tint.g*light,tint.b*light);
+      }
+    }
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+  g.computeVertexNormals();
+  const edges=new Float32Array(vertices.length);
+  for(let i=0;i<edges.length;i+=3)edges[i+i/3%3]=1;
+  g.setAttribute('facet',new T.BufferAttribute(edges,3));
+  return g;
+}
+// One draw for the three cut stones and their orbiting satellites. A pale
+// rim, narrow glints and internal bands move with the actual viewing angle.
+function glass(shader){
+  const vary='varying vec3 cutEdge,cutNormal,cutView,cutLocal;\n';
+  shader.vertexShader='attribute vec3 facet;\n'+vary+shader.vertexShader.replace('#include <project_vertex>',`
+    #include <project_vertex>
+    cutEdge=facet;
+    cutLocal=position;
+    cutView=-mvPosition.xyz;
+    mat3 im=mat3(instanceMatrix);
+    vec3 n=normal/vec3(dot(im[0],im[0]),dot(im[1],im[1]),dot(im[2],im[2]));
+    cutNormal=normalMatrix*im*n;
+  `);
+  shader.fragmentShader=vary+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    vec3 N=normalize(cutNormal),V=normalize(cutView);
+    vec3 R=reflect(-V,N);
+    float rim=pow(1.-abs(clamp(dot(N,V),-1.,1.)),2.);
+    vec3 d=smoothstep(vec3(0.),max(fwidth(cutEdge)*1.4,vec3(.002)),cutEdge);
+    float seam=1.-min(d.x,min(d.y,d.z));
+    float glint=pow(max(0.,dot(R,normalize(vec3(.35,.6,.59)))),24.);
+    float rays=sin(9.*cutLocal.y+5.*R.y-3.*cutLocal.x);
+    float heart=pow(max(0.,1.-abs(cutLocal.y)),3.);
+    outgoingLight*=.58+.28*rays+.38*R.y;
+    outgoingLight+=vec3(.05,.37,.58)*heart+vec3(.32,.71,.94)*(rim+.32*seam)+vec3(2.6*glint);
+    #include <opaque_fragment>
+  `);
+}
+function fractures(parent){
+  // Barycentric coordinates keep the dark split and hot inner edge on
+  // the same facet, even across a bevel or the back seam of the gem.
+  const verts=[],rgb=[],ends=[];
+  function point(u,y,lift){
+    const i=Math.floor(u),j=rows.findIndex(r=>r[1]>y)-1;
+    const a=u-i,b=(y-rows[j][1])/(rows[j+1][1]-rows[j][1]);
+    const hi=Math.max(0,a+b-1),lo=Math.max(0,1-a-b);
+    const A=vertex(i,j),B=vertex(i+1,j),C=vertex(i,j+1),D=vertex(i+1,j+1);
+    return A.map((n,k)=>lift*(n*lo+B[k]*(a-hi)+C[k]*(b-hi)+D[k]*hi));
+  }
+  function fissure(path,width){
+    for(let n=1;n<path.length;n++){
+      const [x,y]=path[n-1],[u,v]=path[n],dx=u-x,dy=v-y;
+      const len=Math.hypot(dx*.44,dy),count=Math.ceil(len/.046);
+      for(const core of [false,true]){
+        const k=core?1.016:1.008;
+        const pt=(t,side)=>{
+          const w=width*(core?.31:1)*(1-.85*(n-1+t)/(path.length-1))*side/len;
+          return point(x+dx*t-dy*w/.44,y+dy*t+dx*w*.44,k);
+        };
+        for(let i=0;i<count;i++){
+          const t=i/count,f=(i+1)/count;
+          const a=pt(t,-1),b=pt(t,1),c=pt(f,1),d=pt(f,-1);
+          verts.push(...a,...b,...c,...a,...c,...d);
+          tint.set(core?0xffef9c:0x100b34);
+          for(let l=0;l<6;l++)rgb.push(tint.r,tint.g,tint.b);
+        }
+      }
+    }
+  }
+  // Five nested damage levels. Even the first chip branches, then the
+  // fissures grow towards the crown, across other facets and down the foot.
+  for(let stage=0;stage<5;stage++){
+    for(let j=0;j<4;j++){
+      const x=2*j+.36+.28*sin(5*j),y=.13*sin(13*j+1),s=j%2?1:-1;
+      const trace=(w,...points)=>fissure(points.map(([a,b])=>[x+a*s,y+b]),w);
+      if(stage===0){
+        trace(.034,[0,0],[.23,.085],[.14,.21],[.39,.32]);
+        trace(.024,[0,0],[-.15,-.05],[-.37,.012]);
+      }else if(stage===1){
+        trace(.039,[0,0],[.16,-.14],[-.06,-.21],[.18,-.36],[.09,-.54]);
+        trace(.017,[.16,-.14],[.39,-.19],[.52,-.168]);
+      }else if(stage===2){
+        trace(.031,[.23,.085],[.54,.16],[.51,.24],[.82,.25],[1.07,.38]);
+        trace(.024,[.39,.32],[.33,.47],[.62,.6],[.54,.76]);
+      }else if(stage===3){
+        trace(.035,[0,0],[-.29,.11],[-.69,.067],[-.62,.19],[-1.2,.3]);
+        trace(.023,[-.69,.067],[-.91,-.04],[-.84,-.23]);
+      }else{
+        trace(.038,[-.06,-.21],[-.56,-.31],[-.44,-.41],[-.6,-.62],[-.57,-.81]);
+        trace(.022,[-.56,-.31],[-1.03,-.42],[-1.26,-.35]);
+        trace(.022,[.14,.21],[-.23,.35],[-.2,.45],[-.5,.63]);
+      }
+    }
+    ends.push(verts.length/3);
+  }
+  const position=new T.Float32BufferAttribute(verts,3),color=new T.Float32BufferAttribute(rgb,3);
+  const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false});
+  const shells=Array.from({length:3},()=>{
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',position);
+    geometry.setAttribute('color',color);
+    const mesh=new T.Mesh(geometry,material);
+    mesh.scale.set(.595,1.03,.595);
+    parent.add(mesh);
+    return mesh;
+  });
+  return {shells,ends};
+}
+function crystalModels(parent){
+  // These opaque batches and the existing spark pool are shared by every
+  // split-screen view. No transient meshes, lights or textures per impact.
+  const solid=(geo,n,material)=>{
+    const mesh=new T.InstancedMesh(geo,material,n);
+    mesh.frustumCulled=false;
+    parent.add(mesh);
+    return mesh;
+  };
+  const material=new T.MeshBasicMaterial({vertexColors:true});
+  material.onBeforeCompile=glass;
+  const gems=solid(cutGem(),24,material);
+  const tiers=solid(new T.CylinderGeometry(.91,1,1,10),15,
+    new T.MeshStandardMaterial({metalness:.55,roughness:.37,flatShading:true}));
+  tiers.receiveShadow=true;
+  return {gems,tiers,...fractures(parent)};
+}
+function updateCrystals(fx,m,t){
+  if(!m.crystals&&!fx.models)return;
+  const {gems,tiers,shells,ends}=fx.models??=crystalModels(fx.parent);
+  gems.count=tiers.count=0;
+  for(const mesh of shells)mesh.visible=false;
+  for(const c of m.crystals||[]){
+    const {x,y,z,hp,crystal}=c;
+    const age=Math.max(0,m.time-c.lastHit+(m.over?t-fx.endTime:0));
+    const flash=Math.max(0,1-age*5),f=hp/c.maxHp;
+    // A broken socket sinks flush with the ground as collision opens.
+    instance(tiers,x,y+.018,z,.76,.035,.76,0x2c2736);
+    if(!hp){
+      if(age<.86){
+        const k=1-age/.86;
+        instance(fx.rims,x,y+.09,z,1+age*4,1+age*4,1,0x8ffaff,-PI/2);
+        for(let i=0;i<34;i++){
+          const a=i*2.4,r=(.4+age*(1.1+i%7*.43)),w=(.045+i%4*.022)*k;
+          const h=1.23+age*(2+i%6*.77)-age*age*9.8;
+          if(h>0)instance(fx.sparks,x+r*sin(a),y+h,z+r*cos(a),w,w*2.45,w,
+            i%3?0x65faff:0xfff7da,t*8+i,a,t*3);
+        }
+      }
+      continue;
+    }
+    const hue=flash>.3?0xfffdef:f<.33?0xff8652:0x56f6ff;
+    instance(tiers,x,y+.11,z,.74,.16,.74,0x95643c);
+    instance(tiers,x,y+.25,z,.66,.17,.66,0x352f48);
+    instance(tiers,x,y+.36,z,.7,.055,.7,0xffce72);
+    instance(tiers,x,y+.405,z,.54,.045,.54,hue);
+    const a=crystal+t*.36+flash*.11*sin(age*76),bob=.045*sin(2.8*t+crystal);
+    const lift=y+1.48+bob+flash*.068*sin(age*54);
+    const color=tint.set(f<.33?0xff91dc:0xffffff).multiplyScalar(.98+.14*sin(t*3)+flash*3);
+    instance(gems,x,lift,z,.595,1.03,.595,color,0,a,0);
+    if(f<1){
+      const shell=shells[crystal];
+      shell.visible=true;
+      shell.geometry.setDrawRange(0,ends[Math.min(4,Math.floor((1-f)*5))]);
+      shell.position.set(x,lift,z);
+      shell.rotation.y=a;
+      if(age<.31){
+        const r=.61+age*2.9;
+        instance(fx.rims,x,lift,z,r,r,1,hue,-PI/2+.35*sin(a),0,.35*cos(a));
+      }
+    }
+    for(let j=0;j<6;j++){
+      const angle=j*PI/3-a,r=.595,dx=sin(angle),dz=cos(angle);
+      instance(gems,x+r*dx,y+.61,z+r*dz,.117,.295,.117,0x92fffb,.33,angle);
+      const phase=(t*.45+j*.17)%1;
+      const size=.027+.035*flash;
+      instance(fx.sparks,x+.77*dx,y+.47+phase*2,z+.77*dz,size,size*2,size,hue,0,angle);
+    }
+    instance(fx.rims,x,y+1.15+bob,z,.83,.83,1,hue,-PI/2+.39*cos(a),0,.39*sin(a));
+  }
+  flush(gems);flush(tiers);
+}
 function marker(parent){
   const group=new T.Group();
   parent.add(group);
@@ -62,6 +262,7 @@ function marker(parent){
       disc.rotation.y=-t*1.8;
     }
     sprite.visible=!!title;sprite.material.color.set(c);
+    sprite.position.y=point.kind==='crystal'?3.25:2.6;
     if(title&&title!==last){
       last=title;
       pen.clearRect(0,0,128,128);pen.fillStyle='rgba(0,0,0,.6)';
@@ -74,6 +275,7 @@ function marker(parent){
 }
 export class ArenaEffects {
   constructor(parent) {
+    this.parent=parent;
     this.goals=Array.from({length:3},()=>marker(parent));
     this.fields=pool(parent,new T.CircleGeometry(1,36),24,.35);
     this.rims=pool(parent,new T.RingGeometry(.942,1,36),40,.85);
@@ -98,7 +300,13 @@ export class ArenaEffects {
         const runner=m.players[s.carriers[i]];
         out[i].update(q,1.9,team(i),t,'',runner===p?null:runner?{...runner,y:runner.y+1.12}:q);
       });break;
-      case 'hill':case 'siege':out[0].update(m.map.zone,m.zoneRadius,team(m.zoneTeam),t);break;
+      case 'siege':
+        if(m.crystals){
+          m.crystals.forEach((c,i)=>{if(c.hp)out[i].update(c,1.23,team(1),t,'ABC'[i]);});
+          break;
+        }
+        // The original Siege uses a single capture zone like Hill.
+      case 'hill':out[0].update(m.map.zone,m.zoneRadius,team(m.zoneTeam),t);break;
       case 'zombies': {
         const z=m.zstate;
         if(z.variant==='siege'||z.pause>0&&z.wave===15||z.boss==='The Hydra'||z.variant==='expedition')
@@ -110,6 +318,8 @@ export class ArenaEffects {
   update(m,t){
     const {fields,rims,sparks,flood}=this;
     fields.count=rims.count=sparks.count=0;
+    if(!m.over||this.endTime==null)this.endTime=t;
+    updateCrystals(this,m,t);
     flood.visible=!!m.zstate?.flood;
     if(flood.visible){flood.scale.setScalar(m.map.size);flood.position.y=m.zstate.flood+.037*sin(t*2);}
     for(const f of m.zstate?.hazards||[]){

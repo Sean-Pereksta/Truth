@@ -6,14 +6,14 @@ import {buildWorld} from './world.js';
 import {Match} from './match.js';
 import {canStand,floorAt,resetMotion} from './movement.js';
 
-test('ten distinct 64 m arenas have flank routes beyond the old boundary',()=>{
+test('eleven distinct arenas have flank routes and solids within their own boundaries',()=>{
   const ids=Object.keys(ARENAS);
-  assert.equal(ids.length,10);
+  assert.equal(ids.length,11);
   const plans=ids.map(id=>{
     const map=getMap(id);
-    assert.equal(map.size,64);
+    assert.equal(map.size,id==='greenwood'?82:64);
     assert.ok(map.checkpoints.length>=8 && map.checkpoints.some(p=>Math.abs(p.x)>=24));
-    assert.ok(map.blocks.every(b=>Math.abs(b.x)+b.w/2<=32 && Math.abs(b.z)+b.d/2<=32));
+    assert.ok(map.blocks.every(b=>Math.abs(b.x)+b.w/2<=map.size/2 && Math.abs(b.z)+b.d/2<=map.size/2));
     return JSON.stringify(map.blocks.map(({x,z,w,d,h,base})=>[x,z,w,d,h,base]));
   });
   assert.equal(new Set(plans).size,ids.length);

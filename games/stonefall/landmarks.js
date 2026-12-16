@@ -2,6 +2,8 @@
 // passage signs and hot metal need an unlit surface (one draw per viewport).
 const tau=Math.PI*2,sides=[-1,1];
 const regions={
+  greenwood:{granite:0x636461,sandstone:0xcba779,cedar:0xb87043,oak:0x674337,
+    oxblood:0xb13236,blue:0x2b8078,haze:0xb8d7c5,bounce:0xced19a,sun:0xffe7af},
   harbor:{sandstone:0xf0d7ac,haze:0xdad8c2,sun:0xfff2df},
   gardens:{sandstone:0xe2ce96,granite:0x637255,blue:0x167d73},
   valley:{pale:0xf5d3a2,granite:0x966b50,blue:0x235d91},
@@ -96,6 +98,7 @@ export function landmarks({map,edge,palette,accent,low,r,stone,wood,distant,flag
     }
   }
 
+  if(id==='greenwood')return;
   // Stonework in the spaces between perimeter piers. Use a local wall frame
   // to keep relief shallow along both axes and away from the play space.
   for(const s of sides) for(const side of [true,false]){
