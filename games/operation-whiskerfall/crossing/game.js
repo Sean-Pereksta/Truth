@@ -1,0 +1,331 @@
+'use strict';
+let keys=new Set(),mouse=null,held=false,stick={x:0,y:0},padAxis={x:0,y:0},padButtons=[],stickId=null,touchMode=matchMedia('(pointer:coarse)').matches;
+let elapsed=0,acc=0,prev=0,saveTimer=0,audio=null,music=null,wasRegion=4,saveError=false;
+const keysToAction={KeyI:'bag',KeyJ:'journal',KeyM:'map',KeyE:'use',KeyQ:'skill',KeyH:'heal',KeyR:'reload',KeyF:'use',Space:'dash',Tab:'swap',Digit1:'one',Digit2:'two',Escape:'pause',KeyP:'pause',KeyK:'attack',KeyX:'attack'};
+// The street entrance is a safe checkpoint, even during an expedition.
+function checkpoint(){
+ if(!chamber)return S;
+ const {x,y}=chamber.surface;return {...S,x,y}
+}
+function save(){
+ if(!S.hp||!window.ready)return;
+ try{
+  const prev=localStorage.getItem(key);
+  if(prev&&parseSave(prev))localStorage.setItem(key+'.bak',prev);
+  localStorage.setItem(key,JSON.stringify(checkpoint()));return true
+ }catch(e){if(!saveError)toast('Storage unavailable. Export a save from Pause.');saveError=true}
+}
+function parseSave(raw){
+ try{
+  let d=JSON.parse(raw);
+  if(d?.format!==key||d.version!==1)return;
+  const obj=fresh();
+  for(let [k,v] of Object.entries(obj)){
+   if(!Object.hasOwn(d,k))continue;
+   let value=d[k];if(v!==null&&(typeof value!==typeof v||Array.isArray(value)!==Array.isArray(v)||value===null))return;
+   if(typeof v==='number'&&(!Number.isFinite(value)||value<0&&!['x','y','ally'].includes(k)))return;
+   obj[k]=value
+  }
+  if(abs(obj.x)>WX||abs(obj.y)>WY||obj.active!==0&&obj.active!==1||obj.load.length!==2||obj.load[0]===obj.load[1]||!obj.hp)return;
+  for(const a of [obj.bag,obj.fav,obj.found])if(!a.every(id=>typeof id==='string'&&Object.hasOwn(items,id)))return;
+  if(!obj.load.every(id=>obj.bag.includes(id)&&items[id].group==='Weapons'))return;
+  for(const [slot,id] of Object.entries(obj.kit))if(!obj.bag.includes(id)||items[id].slot!==slot)return;
+  if(!validBook(obj.minnow))return;
+  if(!obj.kit.gadget||obj.mark!==null&&(!Number.isFinite(obj.mark.x)||!Number.isFinite(obj.mark.y)||typeof obj.mark.name!=='string'))return;
+  if(!Object.values(obj.rank).every(n=>Number.isInteger(n)&&n>=1&&n<=5)||!Object.values(obj.ammo).every(n=>Number.isInteger(n)&&n>=0&&n<=1000))return;
+  for(let v of [obj.parts,obj.kills,obj.dead,obj.missions,obj.opened,obj.seen])if(!v.every(n=>Number.isSafeInteger(n)&&n>=0))return;
+  if(!Number.isInteger(obj.ally)||obj.ally< -1||obj.ally>2||!obj.camps.every(n=>Number.isInteger(n)&&n>=0&&n<=8))return;
+  for(const [list,limit] of [[obj.snow,1],[obj.thaw,9]])if(list.length!==9||list.some(n=>!Number.isFinite(n)||n<0||n>limit))return;
+  if(!Number.isInteger(obj.weatherZone)||obj.weatherZone>8||obj.weatherStart>obj.seconds)return;
+  if(obj.clears.length!==18||obj.clears.some(n=>!Number.isSafeInteger(n)||n<0))return;
+  if(obj.parts.length!==9||obj.kills.length!==9||obj.zoom<.65||obj.zoom>1.65||!weatherList.includes(obj.weather))return;
+  return obj
+ }catch{return}
+}
+function restore(){
+ try{return parseSave(localStorage.getItem(key))||parseSave(localStorage.getItem(key+'.bak'))||fresh()}catch{return fresh()}
+}
+// Stream the existing score in both builds. A short hold keeps brief breaks
+// in sight lines from repeatedly restarting the combat cue.
+let cue='exploration',holdCue=0,noiseBuffer=null,scoreSuspended=false;
+function pauseScore(){
+ if(music)for(const track of Object.values(music)){track.pause();track.volume=0}
+}
+function playScore(name){
+ const song=music[name];
+ if(song.paused&&!song.error)song.play().catch(()=>{});
+}
+function updateScore(dt){
+ if(!music||S.muted||document.hidden||scoreSuspended)return;
+ const boss=activeBoss();
+ const fighting=defense||foes.some(f=>f.hp>0&&f.aggro&&dist(f,S)<530);
+ const next=menu==='minnow'?'exploration':boss?'boss':fighting?'combat':'exploration';
+ holdCue=max(0,holdCue-dt);
+ if(next!=='exploration')holdCue=1.8;
+ if(next!==cue&&(next!=='exploration'||!holdCue||menu)){
+  cue=next;playScore(cue);
+ }
+ for(const name of ['exploration','combat','boss']){
+  const song=music[name],target=name===cue?(menu&&menu!=='minnow'?.056:.125):0;
+  if(song.volume===target)continue;
+  song.volume=clamp(target,song.volume-dt*.115,song.volume+dt*.115);
+  if(!song.volume){song.pause();song.currentTime=0}
+ }
+}
+function sound(){
+ if(S.muted){pauseScore();return}
+ if(!audio)try{audio=new AudioContext()}catch{return}
+ if(audio.state==='suspended')audio.resume().catch(()=>{});
+ if(!music){
+  music={};
+  for(const name of ['exploration','combat','boss']){
+   const song=music[name]=new Audio();
+   song.loop=true;song.volume=0;song.preload='none';
+   song.src=window.crossingTracks?.[name]||'assets/music/'+name+'.wav'
+  }
+ }
+ scoreSuspended=false;playScore(cue)
+}
+function tone(id){
+ if(S.muted||!audio)return;
+ let sounds={bugle:598,wind:176,swing:410,heavy:213,hit:132,hurt:111,kill:271,wood:90,parry:936,heal:705,dash:560,swap:314,reload:398,boss:102,boom:69,enemy:203,craft:860,click:480};
+ let n=sounds[id]||[220,153,95,189,120,118,71,643,149][guns.indexOf(id)]||220;
+ let noise=guns.includes(id)||['boom','dash','swing','heavy','hit','hurt','enemy'].includes(id);
+ const duration=id==='boss'?.98:id==='boom'?.44:noise?.155:.18;
+ let start=audio.currentTime,gain=audio.createGain(),osc=audio.createOscillator();
+ osc.type=noise?'triangle':'sine';osc.frequency.setValueAtTime(n,start);osc.frequency.exponentialRampToValueAtTime(n*(noise?.19:.84),start+duration);
+ gain.gain.setValueAtTime(.09,start);gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+ osc.connect(gain).connect(audio.destination);osc.start();osc.stop(start+duration);
+ if(noise){
+  // Reuse one noise sample. Audio settings must not change combat rolls.
+  if(!noiseBuffer){
+   noiseBuffer=audio.createBuffer(1,round(audio.sampleRate*.48),audio.sampleRate);
+   const data=noiseBuffer.getChannelData(0),rng=seed(0x5abcd);
+   for(let i=0;i<data.length;i++)data[i]=rng()*2-1
+  }
+  let src=audio.createBufferSource(),lp=audio.createBiquadFilter();lp.frequency.value=n*12;src.buffer=noiseBuffer;src.connect(lp).connect(gain);src.start(start,0,duration)
+ }
+}
+function resetControls(){keys.clear();held=false;stick.x=stick.y=padAxis.x=padAxis.y=0;stickId=null;P.charge=P.buffer=0;const dot=document.querySelector('#stick i');if(dot)dot.style.transform=''}
+function direction(){
+ let x=+keys.has('KeyD')-keys.has('KeyA')+keys.has('ArrowRight')-keys.has('ArrowLeft')+stick.x+padAxis.x;
+ let y=+keys.has('KeyS')-keys.has('KeyW')+keys.has('ArrowDown')-keys.has('ArrowUp')+stick.y+padAxis.y;
+ const len=max(1,hypot(x,y));return {x:x/len,y:y/len,run:keys.has('ShiftLeft')||keys.has('ShiftRight')||padButtons[10]}
+}
+function aim(axis){
+ if(mouse){P.aim=atan2((mouse.y-H*.5+21*cam.z)/cam.z/D+cam.y-S.y,(mouse.x-W*.5)/cam.z+cam.x-S.x);return}
+ const pad=Array.from(navigator.getGamepads?.()||[]).find(v=>v&&v.axes.length>=4&&v.buttons.length>=16);
+ if(pad&&hypot(pad.axes[2],pad.axes[3])>.23){P.aim=atan2(pad.axes[3],pad.axes[2]);return}
+ const f=nearestEnemy(S,weapon().gun?min(660,weapon().range):197);
+ if(f)P.aim=angle(S,f);else if(hypot(axis.x,axis.y)>.18)P.aim=atan2(axis.y,axis.x)
+}
+function act(a){
+ if(!window.ready)return;
+ if(menu){menuAct(a);return}
+ if(!a)return;
+ if(a==='attack'){held=true;P.buffer=.13;P.held=0;if(weapon().blade||weapon().mechanic==='charge'){P.charge=.001;P.buffer=0}aim(direction())}
+ if(a==='dash'){let {x,y}=direction();dash(x,y)}
+ if(a==='swap')swap();if(a==='one')swap(0);if(a==='two')swap(1);
+ if(a==='reload')reload();if(a==='skill')skill();if(a==='heal')heal();
+ if(a==='use')interact();
+ if(['bag','pause','map','journal'].includes(a))show(a)
+}
+function menuMove(dir){
+ const controls=[...panel.querySelectorAll('button:not(:disabled),select,a')].filter(e=>e.offsetWidth);
+ if(!controls.length)return;
+ const el=document.activeElement;
+ if(!controls.includes(el)){controls[0].focus();return}
+ const center=e=>{let b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}};
+ let best,least=Infinity,p=center(el);
+ for(let e of controls){
+  if(e===el)continue;
+  let q=center(e),dx=q.x-p.x,dy=q.y-p.y;
+  let along=[-dy,dy,-dx,dx][dir],across=abs(dir<2?dx:dy);
+  if(along<5)continue;
+  let v=along+across*2.4;if(v<least){least=v;best=e}
+ }
+ best?.focus();best?.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+function gamepad(){
+ const pad=Array.from(navigator.getGamepads?.()||[]).find(v=>v&&v.axes.length>=4&&v.buttons.length>=16);
+ if(!pad){if(padButtons.length){held=false;padButtons=[];padAxis={x:0,y:0}}return}
+ const b=pad.buttons.map(v=>v.pressed);
+ if((!music||scoreSuspended)&&b.some(Boolean)&&document.hasFocus())sound();
+ const press=i=>b[i]&&!padButtons[i];
+ if(menu==='minnow'&&controlInn(pad,b,press)){padButtons=b;return}
+ if(menu){
+  if(press(1)||press(9))menuAct('close');
+  else if(press(0))document.activeElement?.click();
+  else for(let i=12;i<16;i++)if(press(i))menuMove(i-12)
+ }else{
+  padAxis={x:abs(pad.axes[0])>.2?pad.axes[0]:0,y:abs(pad.axes[1])>.2?pad.axes[1]:0};
+  if(padAxis.x||padAxis.y||hypot(pad.axes[2],pad.axes[3])>.2)mouse=null;
+  ['use','dash','reload','swap','heal','skill','','attack','map','pause','','','bag','journal','one','two'].forEach((a,i)=>{if(press(i)&&a){mouse=null;act(a)}});
+  if(!b[7]&&padButtons[7])held=false
+ }
+ padButtons=b
+}
+function input(){
+ addEventListener('resize',resize);
+ document.body.classList.toggle('touch',touchMode);
+ for(let e of ['pointerdown','keydown'])addEventListener(e,sound,{capture:true});
+ addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(menu==='minnow'&&innKey(e))return;
+  if(e.target.id==='gearQuery'){
+   if(e.code==='Enter'){e.preventDefault();panel.querySelector('.pick.selected')?.focus()}
+   if(e.code==='Escape'){e.preventDefault();e.target.value=gearQuery='';refineGear();e.target.blur()}
+   return
+  }
+  if(menu){
+   if(e.code==='Escape'||e.code===({bag:'KeyI',map:'KeyM',journal:'KeyJ'})[menu]){e.preventDefault();if(!e.repeat)menuAct('close');return}
+   let d=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].indexOf(e.code);
+   if(d>=0&&e.target.tagName!=='SELECT'){e.preventDefault();menuMove(d)}
+   return
+  }
+  const a=keysToAction[e.code];if(a||e.code.startsWith('Arrow'))e.preventDefault();
+  if(e.repeat)return;keys.add(e.code);
+  if(a==='attack')mouse=null;
+  if(a)act(a)
+ });
+ addEventListener('keyup',e=>{keys.delete(e.code);if(menu==='minnow'&&['Space','Enter','KeyE'].includes(e.code))releaseDart();if(keysToAction[e.code]==='attack')held=false});
+ field.oncontextmenu=e=>e.preventDefault();
+ field.onpointermove=e=>{if(!menu&&e.pointerType==='mouse')mouse={x:e.clientX,y:e.clientY}};
+ field.onpointerdown=e=>{
+  if(menu)return;
+  mouse={x:e.clientX,y:e.clientY};
+  act(e.button===2?'dash':'attack')
+ };
+ const up=e=>{if(e.pointerId===stickId){stickId=null;stick.x=stick.y=0;$('stick').firstChild.style.transform=''}else held=false};
+ addEventListener('pointerup',up);addEventListener('pointercancel',up);
+ hud.onpointerdown=e=>{if(e.target.closest('#blade')){e.preventDefault();mouse=null;act('attack')}};
+ hud.onclick=e=>{let a=e.target.closest('button')?.dataset.do;if(a!=='attack')act(a)};
+ $('touch').onclick=e=>{if(e.target.closest('.reload'))act('reload')};
+ const pad=$('stick');
+ pad.onpointerdown=e=>{stickId=e.pointerId;mouse=null;pad.setPointerCapture(stickId);pad.onpointermove(e)};
+ pad.onpointermove=e=>{
+  if(e.pointerId!==stickId)return;const b=pad.getBoundingClientRect();
+  let x=e.clientX-b.x-b.width/2,y=e.clientY-b.y-b.height/2,d=max(hypot(x,y),b.width*.33);
+  stick={x:x/d,y:y/d};pad.firstChild.style.transform='translate('+stick.x*32+'px,'+stick.y*32+'px)'
+ };
+ panel.onclick=e=>{let b=e.target.closest('[data-do]');if(b&&!b.disabled)menuAct(b.dataset.do)};
+ panel.oninput=e=>{if(e.target.id==='gearQuery'){gearQuery=e.target.value;refineGear()}};
+ panel.onchange=e=>{
+  if(e.target.id==='filter'){filter=+e.target.value;refineGear()}
+  if(e.target.id==='gearSort'){gearSort=e.target.value;refineGear()}
+ };
+ addEventListener('blur',()=>{resetControls();save();if(!menu&&window.ready)show('pause');scoreSuspended=true;pauseScore()});
+ addEventListener('pagehide',save);
+}
+function sitesNear(){
+ let best,d=96;
+ for(let o of chamber?chamber.sites:sites){
+  const n=dist(S,o.door||o);if(n>=d||o.action==='chest'&&S.opened.includes(o.code))continue;
+  d=n;best=o
+ }
+ return best
+}
+function travel(o){
+ Object.assign(S,safeAt(o.x,o.y));P=hero();P.inv=2;S.mark=null;
+ cam.x=S.x;cam.y=S.y;bullets.length=hazards.length=0;show('');save()
+}
+function descend(){
+ if(!P.roof)return;
+ P.roof=0;P.inv=.5;ring(S,'#ffe49a');P.leap=.44
+}
+function interact(){
+ if(P.roof){descend();return}
+ let o=sitesNear();if(!o){toast('Move closer to a door, chest or stall.');return}
+ site=o;let r=region();
+ if(o.action==='switch'||o.action==='sideLoot'){useAnnex(o);return}
+ if(o.action==='minnow'){enterMinnow();return}
+ if(o.action==='vaultChest'){
+  if(!chamber.won){toast('Defeat the elite guarding the treasury.');return}
+  if(chamber.looted){toast('Treasury emptied');return}
+  S.coins+=43;S.scrap+=11;S.med++;chamber.looted=true;o.id='v7';save();tone('heal');toast('Treasury • 43 crowns, 11 scrap and a medkit');return
+ }
+ if(o.action==='surface'){surface();return}
+ if(o.action==='stairs'){useStairs();return}
+ if(o.action==='chest'){
+  if(o.title==='Locked safe'&&!S.keys){toast('You need a key. Defeat a captain or five guards.');return}
+  if(o.title==='Sealed strongbox'&&!S.dead.includes(r)){toast('Defeat '+bossNames[r]+' to break this seal.');return}
+  if(o.title==='Locked safe')S.keys--;
+  S.opened.push(o.code);S.scrap+=8;S.med++;S.coins+=17;S.parts[r]+=2;
+  const pool=shopPool.filter(i=>i.region===r&&!S.found.includes(i.id)&&(o.title==='Cache'||i.rarity>=2));
+  const id=pool[o.code%pool.length]?.id||'boots'+r;
+  grant(id);fx(o.x,o.y,'#ffcf58',36,175);ring(o,'#ffe49d');tone('heal');save();
+  P.drop=.42;P.prize=id;return
+ }
+ if(o.action==='roof'){
+  if(!S.bag.includes('hook')){toast('The Marshal carries a grappling hook.');return}
+  P.roof=148;P.inv=1;P.charge=0;tone('dash');
+  if(!S.opened.includes(500+r)){S.opened.push(500+r);S.parts[r]+=6;S.coins+=50;S.keys++;toast('Rooftop cache • Key, 50 crowns and 6 '+resources[r]);save()}
+  return
+ }
+ if(o.action==='board')show('journal');else show(o.action)
+}
+function simulate(dt){
+ S.seconds+=dt;snowfall(dt);elapsed+=dt;saveTimer+=dt;
+ if(P.drop>0){P.drop-=dt;if(P.drop<=0){reveal(P.prize,'Supply cache');return}}
+ if(chamber){
+  vaultPulse(dt);
+  const axis=direction();aim(axis);updateCombat(dt,axis,held);
+  if(saveTimer>8){saveTimer=0;save()}
+  return
+ }
+ const ty=track(S.y),tx=trainX(round((ty+727)/DY),S.seconds);
+ if(abs(S.y-ty)<42&&S.x>tx-110&&S.x<tx+499){
+  hurt(24);Object.assign(S,safeAt(S.x,ty+(S.y>ty?65:-65)))
+ }
+ for(let o of civilians)if(dist(S,o)<1150&&(!o.lib||S.dead.includes(o.r))){
+  let a=S.seconds*.61+o.phase,dx=o.hx+sin(a)*33-o.x,dy=o.hy+cos(a*.89)*13-o.y;o.left=dx<0;
+  slide(o,dx*dt*2,dy*dt*2,10)
+ }
+ const axis=direction();aim(axis);updateCombat(dt,axis,held);
+ const z=region();
+ if(wasRegion!==z){wasRegion=z;toast(regionNames[z]+'    •    Threat '+zones[z].level)}
+ for(let o of towns)if(!S.seen.includes(o.code)&&dist(o,S)<242){S.seen.push(o.code);if(o.code!==16)toast('Discovered   •   '+o.name)}
+ if(S.mark&&dist(S,S.mark)<64){S.mark=null;toast('Waypoint reached')}
+ if(saveTimer>8){saveTimer=0;save()}
+}
+function camera(dt,snap=false){
+ const b=activeBoss(),focus=b&&dist(b,S)<482?b:null;
+ const z=clamp(max(W/1375,H/797),.58,1.75)*S.zoom;
+ let tx=S.x,ty=S.y-42,scale=z;
+ if(focus){
+  const distX=abs(focus.x-S.x),distY=abs(focus.y-S.y)*D;
+  tx+=(focus.x-S.x)*.43;ty+=(focus.y-S.y)*.43;
+  scale=min(z*1.37,W/(distX*1.35+300),H/(distY*1.45+415))
+ }else if(foes.some(f=>f.aggro&&dist(f,S)<295))scale*=1.15;
+ if(!chamber&&!focus&&abs(S.x)<510&&S.y<405&&S.y>-380){
+  let blend=clamp(1-abs(S.x)/500,0,1)*clamp(1-abs(S.y-130)/335,0,1);
+  tx+=min(90,W*.07)*blend;ty-=42*blend;scale*=1+.09*blend
+ }
+ if(chamber){
+  const k=clamp(min(W/1226,H/814),.53,1.54);
+  scale=k*S.zoom;
+  const x=S.x-chamber.x,wing=clamp((abs(x)-220)/550,0,1);
+  tx=chamber.x+x*(.49+wing*.46);
+  ty=chamber.y-84+(S.y-chamber.y)*(.42+wing*.32)
+ }
+ const a=snap?1:1-Math.exp(-dt*8);
+ cam.x+=(tx-cam.x)*a;cam.y+=(ty-cam.y)*a;cam.z+=(scale-cam.z)*(snap?1:1-Math.exp(-dt*4));
+ cam.x=clamp(cam.x,-WX+W*.5/cam.z,WX-W*.5/cam.z);cam.y=clamp(cam.y,-WY+H*.5/cam.z/D,WY-H*.5/cam.z/D)
+}
+function frame(now){
+ let d=min(.1,(now-prev)/1000);prev=now;gamepad();updateScore(d);
+ if(!menu){
+  acc+=d;
+  while(acc>=1/60&&!menu){simulate(1/60);acc-=1/60}
+  camera(d);render(S.seconds);updateHUD(S.seconds)
+ }else if(menu==='minnow'){innStep(d)}else if($('model')){
+  c=$('model').getContext('2d');c.clearRect(0,0,420,350);c.save();c.translate(184,302);c.scale(3.5,3.5);cat(0,0,now/1000,hero(),true);c.restore();c=ctx
+ }
+ requestAnimationFrame(frame)
+}
+async function boot(){
+ makeWorld();S=restore();snowfall(0);startTerrainWorker();await loadPaint();resize();setupHUD();input();populate();
+ Object.assign(S,safeAt(S.x,S.y));wasRegion=region();P.inv=0;camera(0,true);render(S.seconds);updateHUD(S.seconds);
+ window.ready=true;$('loading').hidden=true;prev=performance.now();requestAnimationFrame(frame)
+}
+boot().catch(e=>{console.error(e);$('loadLabel').textContent='Unable to enter Berlin. '+(e.asset?'Missing illustration · '+e.asset:'Please reload the game.')});
