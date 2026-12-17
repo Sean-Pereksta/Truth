@@ -502,6 +502,7 @@ function drawCombat(q,t,front){
  c.globalAlpha=1;
  for(const p of calls)label(p.str,p.x,p.y*D-68-(.85-p.t)*62,p.color,16);
  for(const p of squad()){
+  paintLock(p);
   const m=motionOf(p);
   if(!p.hp){label('✚  '+scoutNames[Number(p!==S)],p.x,p.y*D-55,'#ffb698',17);continue}
   if(m.charge||m.reload||m.heat>.09||m.counter){

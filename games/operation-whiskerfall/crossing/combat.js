@@ -219,7 +219,7 @@ function skill(player=S){
  motion.skill=9-.62*l;motion.skillMax=motion.skill;tone('parry');
  let list=foes.filter(f=>f.hp>0&&dist(player,f)<r&&clearLine(player,f)).sort((a,b)=>dist(a,player)-dist(b,player));
  if(id==='hook'){
-  if(!list.length){motion.skill=0;toast('Aim near a foe or use E at a marked tower.');return}
+  if(!list.length){motion.skill=0;toast('Aim near a foe or press '+hint(Number(player!==S),'use',player===S?'E':'/')+' at a marked tower.');return}
   list=list.slice(0,l>=4?4:1);
   if(l===1){let a=angle(player,list[0]);slide(player,cos(a)*92,sin(a)*92);motion.inv=.36}
  }

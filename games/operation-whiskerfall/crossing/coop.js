@@ -42,11 +42,11 @@ function togglePartner(){
  }
  if(mate()){
   S.second.joined=false;playerMenu=0;
-  toast('Pearl returned to camp. Press F2 to reunite.')
+  toast('Pearl returned to camp. Reunite from Pause.')
  }else{
   S.second??=newScout();
   S.second.joined=true;muster();
-  toast('Pearl joined • Arrows move · Enter attacks · Right Shift dodges · F3 gear',6300)
+  toast(gameDevices().length?'Pearl joined • Pause to check each controller.':'Pearl joined • Arrows move · Enter attacks · Right Shift dodges · F3 gear',4200)
  }
  for(const f of foes)if(f.boss){
   const hp=round(f.baseHealth*totalThreat());
@@ -73,7 +73,7 @@ function scoutDown(player){
  if(!squad().some(a=>a.hp>0)){show('down');return}
  const other=companionOf(player);
  word(player,'Down!','#ffa092');
- toast('Move close and press '+(other===S?'E':'/')+' or A to revive '+scoutNames[Number(player!==S)]+'.',5000)
+ toast('Move close and press '+hint(Number(other!==S),'use',other===S?'E':'/')+' to revive '+scoutNames[Number(player!==S)]+'.',5000)
 }
 function guardTarget(f){
  const b=mate();
@@ -101,16 +101,16 @@ function partyRest(){
 // Split-keyboard play and up to two standard pads. One controller plus a
 // keyboard is supported as well. The left stick and trigger stay independent.
 const peerKeys={KeyL:'special',Numpad6:'special',Enter:'attack',Numpad0:'attack',ShiftRight:'dash',Numpad1:'dash',Period:'skill',Numpad2:'skill',Comma:'swap',Numpad3:'swap',Slash:'use',NumpadEnter:'use',Quote:'reload',Numpad4:'reload',Semicolon:'heal',Numpad5:'heal',F3:'bag'};
-let secondHeld=false,partnerPad=[],peerAxes=[],secondStick={x:0,y:0},padJoin=false;
+let secondHeld=false,secondStick={x:0,y:0};
 function secondInput(){
  const x=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'))+secondStick.x;
  const y=Number(keys.has('ArrowDown'))-Number(keys.has('ArrowUp'))+secondStick.y;
  const len=max(1,hypot(x,y));
- return {x:x/len,y:y/len,run:keys.has('ControlRight')||partnerPad[10]}
+ return {x:x/len,y:y/len,run:keys.has('ControlRight')||padDown(1,'run')}
 }
 function otherAction(a){
  const p=mate();if(!p||!a||victory)return;
- if(a==='bag'||a==='peerBag'){playerMenu=1;show('bag');return}
+ if(['bag','peerBag','pause','map','journal'].includes(a)){playerMenu=1;show(a==='peerBag'?'bag':a);return}
  if(menu||!p.hp)return;
  const m=secondBody;
  if(a==='attack'){
@@ -126,38 +126,7 @@ function otherAction(a){
  if(a==='special'){aim(secondInput(),p);useSpecial(p)}
  if(a==='heal')heal(p);
  if(a==='use')interact(p);
- if(['pause','map','journal'].includes(a)){playerMenu=1;show(a)}
-}
-function padForPartner(pad){
- if(!pad){
-  if(partnerPad.length){partnerPad=[];secondHeld=false;secondStick.x=secondStick.y=0;peerAxes=[]}
-  return
- }
- const b=pad.buttons.map(v=>v.pressed);
- const press=i=>b[i]&&!partnerPad[i];
- if(menu==='minnow'&&playerMenu&&controlInn(pad,b,press)){partnerPad=b;return}
- if(menu){
-  if(press(1)||press(9))menuAct('close');
-  else if(press(0))document.activeElement?.click();
-  else for(let i=12;i<16;i++)if(press(i))menuMove(i-12)
- }else{
-  peerAxes=pad.axes;
-  secondStick={x:abs(peerAxes[0])>.2?peerAxes[0]:0,y:abs(peerAxes[1])>.2?peerAxes[1]:0};
-  ['use','dash','reload','swap','heal','skill','special','attack','map','pause','','','bag','journal','one','two'].forEach((a,i)=>{if(press(i)&&a)otherAction(a)});
-  if(!b[7]&&partnerPad[7])secondHeld=false
- }
- partnerPad=b
-}
-function coOpPads(){
- const pads=Array.from(navigator.getGamepads?.()||[]).filter(v=>v&&v.axes.length>=4&&v.buttons.length>=16);
- // A second controller can join from the field without a keyboard.
- const request=pads[1]?.buttons[9].pressed;
- if(request&&!padJoin&&!menu&&!mate()){
-  if(togglePartner())partnerPad=pads[1].buttons.map(v=>v.pressed)
- }
- padJoin=request;
- padForPartner(mate()?pads[1]||pads[0]:null);
- return mate()&&pads.length===1?null:pads[0]
+
 }
 function keepTogether(origin){
  const b=mate();
@@ -218,6 +187,6 @@ function updateScouts(){
   held.innerHTML=icon(i.icon)+'<span><strong>'+i.name+'</strong><small id="ammo2"></small></span>'+icon(items[b.kit.gadget].icon)+'<kbd>F3</kbd>'
  }
  const status=m.reload?'Reloading…':i.gun?(b.ammo[i.id]??i.magazine)+' / '+i.magazine:m.counter?'Counter':m.charge>.42?'Charged':'Ready';
- setText($('ammo2'),b.hp?status+(m.skill?'  •  . '+Math.ceil(m.skill)+'s':''):'Revive with E');
- setText($('use2'),!b.hp?'':fallenNear(b)?'/   •   Revive Nyx':m.roof?'/   •   Descend':near?'/   •   '+near.title:'')
+ setText($('ammo2'),b.hp?status+(m.skill?'  •  '+hint(1,'skill','.')+' '+Math.ceil(m.skill)+'s':seats[1].using&&i.gun?'  •  '+binding(1,'reload')+' reload':''):'Revive with '+hint(0,'use','E'));
+ setText($('use2'),promptUse(1,!b.hp?'':fallenNear(b)?'Revive Nyx':m.roof?'Descend':near?.title))
 }

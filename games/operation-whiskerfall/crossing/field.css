@@ -220,3 +220,152 @@ dl{margin:9px 0 13px;display:grid;grid-template-columns:auto auto}dt,dd{margin:0
 .trophyShelf article small{margin-bottom:.5em}
 .trophyShelf article button{margin-top:auto}
 .trophyShelf .locked .trophy img:last-child{filter:none!important}
+
+/* Context prompts, including the two scouts sharing one screen. */
+.padKey{
+ --tone:#ffe3a4;
+ display:inline-grid;place-content:center;vertical-align:middle;flex:none;
+ min-width:31px;height:22px;font:800 13px/1 'Segoe UI',sans-serif;letter-spacing:.2px;
+ text-shadow:0 1px 2px #060914;
+ background:linear-gradient(#283d54,#0a1321 81%);color:var(--tone);
+ padding:0 6px;border:1px solid #b69a67;border-bottom:3px solid #886c42;
+ border-radius:8px;box-shadow:0 1px 2px #020712c4
+}
+.padKey.key0,.padKey.key1,.padKey.key2,.padKey.key3{
+ border-radius:50%;width:24px;height:24px;min-width:24px;
+ border-color:var(--tone);padding:0;font-size:15px
+}
+.key0{--tone:#8aef94}.key1{--tone:#ff826e}.key2{--tone:#7dc6ff}.key3{--tone:#ffda6c}
+.ps.key0,.ps .key0{--tone:#95bdff}.ps.key1,.ps .key1{--tone:#ff837d}.ps.key2,.ps .key2{--tone:#f3a0df}.ps.key3,.ps .key3{--tone:#66e2c2}
+.padKey.ps:is(.key0,.key1,.key2,.key3){font:900 18px/1 Arial,sans-serif}
+.padKey:is(.key12,.key13,.key14,.key15){font:900 17px/1 Arial,sans-serif;padding:0;min-width:22px}
+.padKey:is(.key6,.key7){border-radius:50% 50% 6px 6px / 40% 40% 6px 6px;height:23px}
+#hud .padKey{pointer-events:none}
+.padNyx #links button{padding:4px 10px}
+.padNyx #links .pause{padding:4px}
+.padNyx #tip{max-width:32vw;font-size:13px;bottom:var(--edge)}
+.padShortcuts{
+ position:absolute;display:flex;align-items:center;gap:11px;
+ border:1px solid #bd9a5ba3;border-radius:12px;background:#061222e3;
+ color:#fff3d2;font:600 12px 'Segoe UI',sans-serif;padding:5px 10px;
+}
+.padShortcuts span{white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+#padShortcuts0{left:var(--edge);bottom:calc(var(--edge) + 78px)}
+#padShortcuts1{right:var(--edge);top:calc(var(--edge) + 150px)}
+#padShortcuts1 kbd{min-width:21px;height:20px;padding:0 4px;font-size:11px}
+.pairMode.padPearl #minimap{top:calc(var(--edge) + 198px)}
+.pairMode.padPearl #task{top:calc(var(--edge) + 225px + clamp(93px,9vw,155px))}
+.padField #touch{display:none}
+#hud .padKey{display:inline-grid}
+.padMenu .close{width:auto;border-radius:10px;font:700 15px/1 'Segoe UI',sans-serif;padding:6px 12px 6px 6px;white-space:nowrap}
+.padMenu .close kbd{margin-right:4px}
+.padMenu :is(button,select,a):focus{
+ outline:3px solid #ffde85;outline-offset:-2px;box-shadow:0 0 0 2px #47351f,0 0 14px #fac46b61;
+ background-color:#3b4457;color:#fff8cf;scroll-margin:6px
+}
+.padMenu .grid button:focus,.padMenu .orderTile:focus{background:radial-gradient(#705435,#192634);outline:3px solid #ffdf7b;outline-offset:-3px}
+.tabBumpers{display:flex;align-items:stretch;background:#081627;border-bottom:1px solid #96733e;flex:none}
+.tabBumpers nav{flex:1;min-width:0;border-bottom:0;padding-inline:4px}
+.tabBumpers>span{align-self:stretch;display:flex;align-items:center;gap:6px;padding:0 10px;font:700 23px Georgia;color:#eac077}
+#padHelp{display:flex;align-items:center;justify-content:center;flex:none;flex-wrap:wrap;gap:8px 21px;padding:9px 16px;
+ font:600 14px 'Segoe UI',sans-serif;border-top:1px solid #987240;background:linear-gradient(#101d30,#081322);color:#f3e3bd}
+#padHelp>span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.dpadHint{width:32px;height:32px}
+.disconnected{color:#ffce84}
+.padTitle,.controlHeader{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.padTitle{padding:11px 24px;background:#0b172a;border-bottom:1px solid #956d38}
+.padTitle button+button{margin-left:10px}
+.padLayout{display:grid;grid-template-columns:49% 51%;line-height:1.25;flex:1;font-size:clamp(13px,1.2vw,16px)}
+.padLayout section{padding:clamp(12px,1.8vw,28px)}
+.padIllustration{text-align:center;border-right:1px solid #b89b6359;background:radial-gradient(circle at 50% 21%,#285370,#13263e 64%,#08192b)}
+.padDiagram{margin:auto;width:min(100%,60vh)}
+.consoleArt{width:100%;display:block;filter:drop-shadow(0 6px 6px #02091f7d)}
+.consoleArt text{text-anchor:middle;fill:var(--tone,#f9dd98);font:800 14px 'Segoe UI',sans-serif}
+.consoleArt :is(.key0,.key1,.key2,.key3) text{font-size:18px}
+.consoleArt .keyPlate{stroke:var(--tone,#c6a668);fill:url(#keyTop);stroke-width:1.8px}
+.consoleArt .pressed .keyPlate{stroke:#fff;stroke-width:3px;fill:var(--tone,#ffdc7c)}
+.consoleArt .pressed text{fill:#111f32}
+.stickCaptions{display:flex;justify-content:center;gap:18%;margin-top:-2.25em;color:#f4d17f;font-size:.9em;font-weight:700}
+.assignment{min-height:2.8em;font-size:.94em;display:flex;align-items:center;justify-content:center}
+.padOptions,.bindings{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.padOptions button,.controlHeader button{font-size:.87em;padding:.63em .45em}
+.controlHeader{margin-bottom:13px}
+.bindRow{display:flex;align-items:center;gap:10px;background:linear-gradient(120deg,#192e47,#0d1e35);
+ border:1px solid #54687d;padding:.49em .66em;min-height:39px;text-align:left;font-size:.94em}
+.bindRow .padKey{margin-inline:0}
+.bindRow.armed,.bindRow.pressed{border-color:#f1bf60;background:#625032;color:#fff}
+.bindRow:disabled{opacity:.8}
+.bindList p{font-size:.88em}
+@media(max-height:720px){
+ .padLayout section{padding:15px 20px}.padDiagram{width:min(100%,55vh)}.bindRow{min-height:33px;padding:.35em .55em}.padOptions,.bindings{gap:6px}
+ .controls header{padding-block:10px}.padTitle{padding-block:6px}
+}
+@media(max-width:955px),(max-height:600px){
+ #padHelp{padding:5px 10px;gap:7px 13px;font-size:12px}.padKey{font-size:11px}
+ .padMenu .purse{display:none}.padMenu .close{margin-left:auto}
+ .tabBumpers>span{padding:0 6px;gap:3px}
+ .tabBumpers nav{padding-block:5px}
+ #padShortcuts0{bottom:calc(var(--edge) + 54px)}#padShortcuts1{top:calc(var(--edge) + 101px);font-size:10px;gap:6px}
+ .pairMode.padPearl #minimap{top:calc(var(--edge) + 143px)}
+ #hud .padKey{font-size:11px;padding:0 3px;min-width:21px;height:20px}
+ .padTitle small,#padHelp .scrollKey{display:none}
+}
+@media(max-width:760px){
+ .padLayout{display:block}.padIllustration{border-right:none;border-bottom:1px solid #b89b6359}
+ .padTitle button{font-size:12px}.padTitle{padding-inline:9px}
+ .padLayout section{padding:12px}
+ #padShortcuts1{flex-wrap:wrap;width:222px}
+ #padShortcuts0{display:none}
+ .tabBumpers>span{font-size:0}.tabBumpers>span .padKey{font-size:11px}
+ #padHelp{gap:5px 10px}
+ #padHelp>span.scrollKey{display:none}
+ .pairMode.padPearl #minimap{top:calc(var(--edge) + 168px)}
+}
+
+
+/* Keep the equipment portrait and progress count above the pad guide. */
+.padMenu .bag aside{padding:13px 14px}
+.padMenu .portraitStage{margin:0}
+.padMenu #model{width:min(100%,31vh);margin-inline:auto}
+.padMenu .kit{max-width:min(100%,30vh);margin:12px auto 8px}
+.padMenu .kit .pick.selected:not(:focus){outline:none}
+.padMenu .bag aside p{margin:5px auto}
+.padMenu .primary:focus{color:#221a0e;outline:3px solid white;box-shadow:0 0 0 2px #d9a553}
+#padHelp .scrollKey{color:#f1ca82}
+@media(max-height:810px){
+ .padLayout section{padding:14px 18px}
+ .padDiagram{width:min(100%,54vh)}
+ .padLayout .bindings{gap:6px}
+ .bindRow{min-height:34px;padding:.37em .65em}
+ .controls header{padding-block:12px}.padTitle{padding-block:7px}
+ .padMenu .bag header,.padMenu .forge header{padding-block:13px}
+ .padMenu .itemArt img{height:clamp(62px,12vh,103px)}
+ .padMenu .detail{padding:15px}
+ .padMenu .detail dl{margin-block:6px 11px}
+ .padMenu .detail .trait{padding:7px 11px;margin-block:6px}
+ .padMenu .detail p{margin-block:6px}
+}
+@media(max-height:540px){
+ .padMenu .bag header,.padMenu .forge header,.controls header{padding-block:6px}
+ .padMenu .detail{padding:9px}
+ .padMenu .kit{grid-template-columns:repeat(4,1fr)}
+ .padMenu .bag aside{padding:6px 9px}
+ .padMenu #model{width:min(100%,26vh)}
+ #padHelp .scrollKey{display:none}
+}
+
+
+#atlas.placing{outline:3px solid #ffdda3;box-shadow:0 0 20px #ffb12380}
+@media(min-width:641px) and (min-height:510px){
+ .padMenu .chart{container-type:size;padding:12px}
+ .padMenu #atlas{width:min(100%,calc(120cqh - 76px));height:auto}
+ .padMenu #atlasGuide{display:inline-block;margin:12px 14px 0 0;font-size:.87em}
+ .padMenu [data-do="unmark"]{margin-top:5px;font-size:.85em}
+}
+@media(max-height:509px) and (min-width:641px){
+ .padMenu #atlas{width:auto;height:100%;max-width:100%}
+ .padMenu #atlasGuide,.padMenu [data-do="unmark"]{display:none}
+}
+
+.padKey.lit{box-shadow:0 0 12px var(--tone);background:var(--tone);color:#081323;border-color:#fff7cc;text-shadow:none}
+.dpadHint .lit{stroke:#ffca54;stroke-width:5}

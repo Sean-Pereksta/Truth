@@ -255,12 +255,12 @@ function tapMenu(){
  if(v.scene==='room'){
   const hand=readHand(S.minnow);
   const title=hand&&hand.phase!=='done'?'Resume at '+tableRules.tables[hand.table].name:'Five-card draw   •   Darts   •   Local stories';
-  return '<section class="tap"><canvas tabindex="0" id="taproom" width="1152" height="648" aria-label="Walk to a table with WASD or click on it"></canvas><div class="tapFoot"><span>'+title+'<small>WASD to walk   ·   Tab to visit the next seat   ·   E to sit</small></span><button class="primary" data-do="sit" id="sitDown">Approach a table</button></div></section>'
+  return '<section class="tap"><canvas tabindex="0" id="taproom" width="1152" height="648" aria-label="Walk to a table with WASD or click on it"></canvas><div class="tapFoot"><span>'+title+'<small id="innHints">WASD to walk   ·   Tab to visit the next seat   ·   E to sit</small></span><button class="primary" data-do="sit" id="sitDown">Approach a table</button></div></section>'
  }
  if(v.scene==='cards')return cardsView();
  if(v.scene==='darts'){
   const d=v.game;
-  return '<section class="pubGame scroll"><canvas width="576" height="576" id="dartboard" aria-label="Aim with pointer or movement keys, hold and release to throw"></canvas><div><small>THROW '+min(3,d.throws.length+1)+' / 3   •   BEST '+S.minnow.high+'</small><h2>Pipkin’s oche</h2><p>Move to aim. Hold Space, A or the board and release near the gold mark. Three darts each.</p><h3>You '+d.points+' &nbsp; · &nbsp; Pipkin '+d.other+'</h3><div class="throwMeter"><i id="chargePin"></i></div><p>'+d.note+'</p>'+(d.throws.length===3?btn('newDarts','Play again','primary'):'')+btn('stand','Stand up')+'</div></section>'
+  return '<section class="pubGame scroll"><canvas width="576" height="576" id="dartboard" aria-label="Aim with pointer or movement keys, hold and release to throw"></canvas><div><small>THROW '+min(3,d.throws.length+1)+' / 3   •   BEST '+S.minnow.high+'</small><h2>Pipkin’s oche</h2><p>Move to aim. Hold <span id="dartKey">Space or the board</span> and release near the gold mark. Three darts each.</p><h3>You '+d.points+' &nbsp; · &nbsp; Pipkin '+d.other+'</h3><div class="throwMeter"><i id="chargePin"></i></div><p>'+d.note+'</p>'+(d.throws.length===3?btn('newDarts','Play again','primary'):'')+btn('stand','Stand up')+'</div></section>'
  }
  const card=s.table!=null,t=tableRules.tables[s.table];
  return '<section class="pubGame scroll">'+icon('inn-'+s.id)+'<div><small>'+ (card?'FIVE-CARD DRAW':'THE TAPROOM')+'</small><h2>'+s.title+'</h2>'+
@@ -349,10 +349,10 @@ function innKey(e){
  }
  return false
 }
-function controlInn(pad,b,press){
+function controlInn(s,b,press,old){
  if(!visit||!['room','darts'].includes(visit.scene))return false;
  if(press(1)||press(9)){innAction('close');return true}
- padAxis={x:abs(pad.axes[0])>.21?pad.axes[0]:+b[15]-b[14],y:abs(pad.axes[1])>.21?pad.axes[1]:+b[13]-b[12]};
+ padAxis={x:s.left.x||+b[15]-b[14],y:s.left.y||+b[13]-b[12]};
  if(visit.scene==='room'){
   if(press(0))sit(closestSeat());
   else if(press(4)||press(5))toSeat(mod(visit.focus+(press(4)?-1:1),rooms.length))
@@ -360,7 +360,7 @@ function controlInn(pad,b,press){
   if(press(0))newDarts()
  }else {
   if(press(0))holdDart();
-  if(!b[0]&&padButtons[0])releaseDart()
+  if(!b[0]&&old[0])releaseDart()
  }
  return true
 }

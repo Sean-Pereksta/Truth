@@ -1,5 +1,5 @@
 'use strict';
-let keys=new Set(),mouse=null,held=false,stick={x:0,y:0},padAxis={x:0,y:0},padButtons=[],stickId=null,touchMode=matchMedia('(pointer:coarse)').matches;
+let keys=new Set(),mouse=null,held=false,stick={x:0,y:0},padAxis={x:0,y:0},stickId=null,touchMode=matchMedia('(pointer:coarse)').matches;
 let elapsed=0,acc=0,prev=0,saveTimer=0,audio=null,music=null,wasRegion=4,saveError=false;
 const keysToAction={KeyI:'bag',KeyJ:'journal',KeyM:'map',KeyE:'use',KeyQ:'skill',KeyC:'special',KeyH:'heal',KeyR:'reload',KeyF:'use',Space:'dash',Tab:'swap',Digit1:'one',Digit2:'two',Escape:'pause',KeyP:'pause',KeyK:'attack',KeyX:'attack'};
 // The street entrance is a safe checkpoint, even during an expedition.
@@ -113,14 +113,20 @@ function resetControls(){keys.clear();held=secondHeld=false;secondStick.x=second
 function direction(){
  let x=+keys.has('KeyD')-keys.has('KeyA')+(mate()?0:+keys.has('ArrowRight')-keys.has('ArrowLeft'))+stick.x+padAxis.x;
  let y=+keys.has('KeyS')-keys.has('KeyW')+ (mate()?0:+keys.has('ArrowDown')-keys.has('ArrowUp'))+stick.y+padAxis.y;
- const len=max(1,hypot(x,y));return {x:x/len,y:y/len,run:keys.has('ShiftLeft')||!mate()&&keys.has('ShiftRight')||padButtons[10]}
+ const len=max(1,hypot(x,y));return {x:x/len,y:y/len,run:keys.has('ShiftLeft')||!mate()&&keys.has('ShiftRight')||padDown(0,'run')}
 }
 function aim(axis,player=S){
  const motion=motionOf(player);
  if(player===S&&mouse){motion.aim=atan2((mouse.y-H*.5+21*cam.z)/cam.z/D+cam.y-S.y,(mouse.x-W*.5)/cam.z+cam.x-S.x);return}
- const pads=Array.from(navigator.getGamepads?.()||[]).filter(v=>v&&v.axes.length>=4&&v.buttons.length>=16);
- const axes=player!==S?peerAxes:mate()&&pads.length<2?null:pads[0]?.axes;
- if(axes&&hypot(axes[2],axes[3])>.23){motion.aim=atan2(axes[3],axes[2]);return}
+ const i=Number(player!==S);
+ const target=lockedEnemy(player);
+ if(target){motion.aim=angle(player,target);return}
+ const manual=controllerAim(player);
+ if(manual!==null){motion.aim=manual;return}
+ if(seats[i].using&&!controls.profiles[i].assist){
+  if(hypot(axis.x,axis.y)>.18)motion.aim=atan2(axis.y,axis.x);
+  return
+ }
  const item=weapon(player),f=nearestEnemy(player,item.gun?min(660,item.range):197);
  if(f)motion.aim=angle(player,f);else if(hypot(axis.x,axis.y)>.18)motion.aim=atan2(axis.y,axis.x)
 }
@@ -147,7 +153,35 @@ function menuMove(dir){
  const controls=[...panel.querySelectorAll('button:not(:disabled),select,a')].filter(e=>e.offsetWidth);
  if(!controls.length)return;
  const el=document.activeElement;
- if(!controls.includes(el)){controls[0].focus();return}
+ if(!controls.includes(el)){focusControl(panel.querySelector('.grid .selected,.orderTile.active,button.primary:not(:disabled)')||controls[0]);return}
+ // Move by actual columns, including across rows outside the scroll window.
+ // The adjacent details column is deliberately entered from the right edge.
+ const grid=el.closest('.grid,.orderGrid,.bindings,.padOptions,.cards');
+ if(grid){
+  const cards=Array.from(grid.children);
+  const current=cards.indexOf(el.closest('article')||el);
+  const cols=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+  if(current>=0&&cols>0){
+   const pos=current%cols;
+   const offset=[-cols,cols,-1,1][dir];
+   const next=dir===2&&pos===0||dir===3&&pos===cols-1?null:cards[current+offset];
+   const candidate=next?.matches('button')?next:next?.querySelector('button:not(:disabled)');
+   if(candidate&&!candidate.disabled){focusControl(candidate);return}
+   if(grid.matches('.grid,.orderGrid')){
+    if(dir===3){focusControl(panel.querySelector('.detail button.primary:not(:disabled)')||panel.querySelector('.detail button:not(:disabled)'));return}
+    if(dir===1)return;
+    if(dir===0){focusControl(panel.querySelector('#gearSort')||panel.querySelector('nav .selected'));return}
+   }
+  }
+ }
+ if(el.closest('.detail')&&dir===2&&!el.previousElementSibling?.matches('button')){
+  const item=panel.querySelector('.grid .pick.selected,.orderTile.active');
+  if(item){focusControl(item);return}
+ }
+ if(dir===1&&el.matches('nav button,#gearSort')){
+  const item=panel.querySelector('.grid .pick.selected,.orderTile.active')||panel.querySelector('.trophyTabs .selected,.cards button:not(:disabled)');
+  if(item){focusControl(item);return}
+ }
  const center=e=>{let b=e.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}};
  let best,least=Infinity,p=center(el);
  for(let e of controls){
@@ -157,28 +191,12 @@ function menuMove(dir){
   if(along<5)continue;
   let v=along+across*2.4;if(v<least){least=v;best=e}
  }
- best?.focus();best?.scrollIntoView({block:'nearest',inline:'nearest'})
-}
-function gamepad(){
- const pad=coOpPads();
- if(!pad){if(padButtons.length){held=false;padButtons=[];padAxis={x:0,y:0}}return}
- const b=pad.buttons.map(v=>v.pressed);
- if((!music||scoreSuspended)&&b.some(Boolean)&&document.hasFocus())sound();
- const press=i=>b[i]&&!padButtons[i];
- if(menu==='minnow'&&controlInn(pad,b,press)){padButtons=b;return}
- if(menu){
-  if(press(1)||press(9))menuAct('close');
-  else if(press(0))document.activeElement?.click();
-  else for(let i=12;i<16;i++)if(press(i))menuMove(i-12)
- }else{
-  padAxis={x:abs(pad.axes[0])>.2?pad.axes[0]:0,y:abs(pad.axes[1])>.2?pad.axes[1]:0};
-  if(padAxis.x||padAxis.y||hypot(pad.axes[2],pad.axes[3])>.2)mouse=null;
-  ['use','dash','reload','swap','heal','skill','special','attack','map','pause','','','bag','journal','one','two'].forEach((a,i)=>{if(press(i)&&a){mouse=null;act(a)}});
-  if(!b[7]&&padButtons[7])held=false
- }
- padButtons=b
+ focusControl(best)
 }
 function input(){
+ addEventListener('keydown',activateKeyboard,{capture:true});
+ addEventListener('pointerdown',usePointer,{capture:true});
+ addEventListener('pointermove',usePointer,{capture:true});
  addEventListener('resize',resize);
  document.body.classList.toggle('touch',touchMode);
  for(let e of ['pointerdown','keydown'])addEventListener(e,sound,{capture:true});
@@ -206,7 +224,7 @@ function input(){
  });
  addEventListener('keyup',e=>{keys.delete(e.code);if(menu==='minnow'&&['Space','Enter','KeyE'].includes(e.code))releaseDart();if(keysToAction[e.code]==='attack')held=false;if(peerKeys[e.code]==='attack')secondHeld=false});
  field.oncontextmenu=e=>e.preventDefault();
- field.onpointermove=e=>{if(!menu&&e.pointerType==='mouse')mouse={x:e.clientX,y:e.clientY}};
+ field.onpointermove=e=>{if(!menu&&!seats[0].using&&e.pointerType==='mouse')mouse={x:e.clientX,y:e.clientY}};
  field.onpointerdown=e=>{
   if(menu)return;
   mouse={x:e.clientX,y:e.clientY};

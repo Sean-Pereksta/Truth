@@ -216,7 +216,7 @@ async function mobile(page){
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined});
  try{
   const page=await boot(browser);
-  await desktop(page);await team(page);await taproom(page);await world(page);await duel(page);
+  await desktop(page);await controllerMenus(page);await team(page);await taproom(page);await world(page);await duel(page);
   await page.context().close();
   const phone=await boot(browser,true);await mobile(phone);
   await phone.context().close();
@@ -414,4 +414,114 @@ async function team(page){
  await check(()=>{const d=parseSave(localStorage.getItem(key));return d.second.joined&&d.x===chamber.surface.x&&d.y===chamber.surface.y&&!togglePartner()},'dungeon save and party lock');
  await run(()=>startState({...fresh(),muted:true,guide:false}));
  console.log('PASS · two health bars, local keyboard and dual controllers, outfits, orders, cooldowns, revive, reload')
+}
+
+async function controllerMenus(page){
+ const summary=await page.evaluate(()=>{
+  const check=(ok,text)=>{if(!ok)throw Error(text+' • '+menu+' • '+(document.activeElement?.dataset?.do||''))};
+  const mock=(index,id='Xbox Wireless Controller')=>({id,index,connected:true,mapping:'standard',axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))});
+  const hold=(n,on=true,i=0)=>{pads[i].buttons[n].pressed=on;pads[i].buttons[n].value=on?1:0;gamepad()};
+  const tap=(n,i=0)=>{hold(n,true,i);hold(n,false,i)};
+  const label=selector=>document.querySelector(selector)?.innerText;
+  const selected=()=>document.activeElement?.dataset?.do;
+  const hasHint=(...words)=>words.every(word=>$('padHelp').innerText.includes(word));
+  const focusVisible=()=>{
+   const box=document.activeElement.getBoundingClientRect();
+   const view=document.activeElement.closest('.scroll,.detail')?.getBoundingClientRect();
+   return !view||box.top>=view.top-1&&box.bottom<=view.bottom+1
+  };
+  startState({...fresh(),guide:false,muted:true});
+  S.bag=all.map(i=>i.id);S.found=S.bag.slice();
+  window.pads=[mock(0)];gamepad();advanceTestTime();
+  check(label('#blade kbd')==='RT'&&label('#dodge kbd')==='B'&&label('#orderKey kbd')==='LT','Field controls');
+  pads[0].axes=[.115,.08,-.08,.12];gamepad();
+  check(!direction().x&&!direction().y&&controllerAim(S)===null,'Dead zone');
+  pads[0].axes=[.8,.8,-.9,.8];gamepad();advanceTestTime();
+  check(abs(hypot(direction().x,direction().y)-1)<1e-4&&P.aim>PI*.5,'Independent sticks');
+  pads[0].axes=[0,0,0,0];gamepad();
+  hold(12);for(let i=0;i<10;i++)gamepad();hold(12,false);
+  check(selected()==='pick:'+weapon().id,'Opening D-pad must not move focus');
+  check(menu==='bag'&&hasHint('LB','RB','Switch tab')&&label('header .close').includes('B')&&label('header .close').includes('Exit'),'Exit and tab hints');
+  const left=panel.querySelector('.tabBumpers span:first-child'),right=panel.querySelector('.tabBumpers span:last-child');
+  check(left.innerText.includes('LB')&&right.innerText.includes('RB')&&left.getBoundingClientRect().right<right.getBoundingClientRect().left,'Bumper prompt positions');
+  tap(5);check(category==='Armor','RB starts on armor');
+  const first=focusItem;tap(15);check(focusItem!==first&&selected()==='pick:'+focusItem,'D-pad right updates the preview');
+  tap(14);check(focusItem===first,'D-pad left');
+  tap(13);const below=focusItem;check(below!==first,'D-pad down');
+  tap(12);check(focusItem===first,'D-pad up');
+  for(let n=0;n<11;n++)tap(13);
+  check(panel.querySelector('.shelf .scroll').scrollTop>0&&focusVisible(),'Scroll to a distant item');
+  tap(0);check(selected()==='equip'&&focusVisible(),'Confirm picks the primary action');
+  const item=items[focusItem];tap(0);check(S.kit[item.slot]===item.id,'Equip with the pad');
+  tap(2);check(selected()==='pick:'+item.id,'X goes back to items');
+  tap(4);check(category==='Weapons','LB returns to weapons');
+  for(let n=0;n<groups.length;n++)tap(5);
+  check(category==='Weapons','All eight tabs wrap');
+  tap(1);check(!menu,'B closes the bag');
+  tap(8);check(menu==='map'&&hasHint('Region','Set waypoint'),'View opens the atlas');
+  const previous=pageRegion;tap(5);check(pageRegion===mod(previous+1,9),'Next region');tap(4);check(pageRegion===previous,'Previous region');
+  tap(2);tap(14);tap(1);check(!atlasCursor&&!S.mark&&menu==='map','Cancel waypoint');
+  tap(2);const point=atlasCursor.x;tap(15);check(atlasCursor.x>point,'D-pad fine adjustment');tap(0);
+  check(!atlasCursor&&S.mark?.x>point,'Confirm waypoint');tap(3);check(!S.mark,'Clear waypoint');
+  tap(1);tap(13);check(menu==='journal','Journal');tap(1);
+  // Test the actual movement and release edges for the tavern. A dismisses
+  // a finished round, so the release must not act as another press.
+  travel(minnowHouse.door);tap(0);check(menu==='minnow'&&visit.scene==='room'&&label('#innHints').includes('LB'),'Walkable taproom');
+  tap(4);for(let j=0;j<440&&visit.goal;j++)innStep(1/60);
+  tap(0);check(visit.scene==='darts','Take the darts seat');
+  hold(0);innStep(.79);hold(0,false);check(visit.game.throws.length===1&&!visit.game.holding,'One trigger release, one dart');
+  tap(1);tap(1);check(!menu,'Leave the tavern');
+  tap(9);tap(2);check(menu==='controls'&&panel.querySelectorAll('.bindRow').length===16,'Controller setup');
+  // Temporary discovery of the menu path, followed by real D-pad edges.
+  function visitButton(command){
+   const origin=selected();
+   const paths=new Map([[origin,[]]]);
+   const el=id=>panel.querySelector('[data-do="'+id+'"]');
+   for(const [name,path] of paths){
+    if(name===command)break;
+    for(let j=0;j<4;j++){
+     el(name).focus({preventScroll:true});menuMove(j);
+     const next=selected();if(next&&!paths.has(next))paths.set(next,[...path,j+12])
+    }
+   }
+   check(paths.has(command),'Unreachable '+command);
+   el(origin).focus({preventScroll:true});
+   for(const n of paths.get(command))tap(n);
+   check(selected()===command,'Navigate to '+command);tap(0)
+  }
+  visitButton('padTest');hold(6);
+  check(testButtons&&panel.querySelector('.consoleArt [data-pad-key="6"].pressed'),'Live trigger diagram');
+  hold(6,false);tap(9);check(!testButtons,'Finish test');
+  visitButton('bind:dash');tap(2);
+  check(binding(0,'dash')==='X'&&binding(0,'reload')==='B'&&loadControllers().profiles[0].bindings[2]==='dash','Swap and persist');
+  tap(1);tap(1);advanceTestTime();
+  check(label('#dodge kbd')==='X','Live remapped prompt');
+  tap(2);check(P.dash>0,'Remapped dodge');
+  tap(9);tap(2);visitButton('resetPad');tap(1);tap(1);
+  check(binding(0,'dash')==='B','Reset profile');
+  startState({...fresh(),guide:false,muted:true,active:1,x:989,y:0});advanceTestTime();
+  tap(11);check(P.locked?.boss?.id===4,'Target lock acquired');
+  pads[0].axes=[0,1,-1,0];gamepad();advanceTestTime(3);
+  check(abs(turn(P.aim,angle(S,P.locked)))<.12,'Track target while strafing');
+  tap(11);check(!P.locked,'Release target');pads[0].axes=[0,0,0,0];
+  pads[0].buttons[7].value=.4;gamepad();check(held,'Partial trigger pull');
+  pads[0].buttons[7].value=.23;gamepad();check(held,'Trigger hysteresis');
+  pads[0].buttons[7].value=.1;gamepad();check(!held,'Trigger release');
+  startState({...fresh(),muted:true,guide:false});pads.push(mock(1,'DualSense 054c'));tap(9,1);advanceTestTime();
+  check(mate()&&label('#orderKey2 kbd')==='L2'&&label('#orderKey kbd')==='LT','Mixed pad glyphs');
+  tap(12,1);check(currentScout()===mate()&&hasHint('L1','R1','△')&&label('header .close').includes('○'),'Pearl prompts');
+  tap(3,1);check(currentScout()===S,'Switch scout');tap(1,1);
+  const primary=pads[0];hold(7);pads[0]=null;gamepad();
+  check(menu==='pause'&&!held&&!P.charge&&seats[1].device===1&&seats[0].device===null,'Disconnect stops input and preserves seat');
+  primary.buttons[7]={pressed:false,value:0};pads[0]=primary;gamepad();tap(1);
+  check(!menu&&seats[0].device===0&&seats[1].device===1,'Rejoin in the same seat');
+  pads[0]=mock(0,'Nintendo Switch Pro Controller');gamepad();if(menu)tap(1);
+  check(binding(0,'use')==='B'&&binding(0,'special')==='ZL','Nintendo detection');
+  window.pads=[];gamepad();
+  startState({...fresh(),muted:true,guide:false});advanceTestTime();
+  check(label('#dodge kbd')==='Space'&&label('#blade kbd')==='LMB','Keyboard fallback');
+  return true
+ });
+ assert.ok(summary);
+ console.log('PASS · D-pad navigation, bumpers, scrolling, waypoint, darts, diagram, rebinding, aim, dual disconnect and prompts')
 }

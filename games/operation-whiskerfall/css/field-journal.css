@@ -134,7 +134,7 @@ body:has(.panel[role="dialog"]) .toast-region .toast.quest {display:none}
 .living-title .golden-crossing img {width:48px;height:54px;object-fit:contain}
 .living-title .golden-crossing small {display:block;color:#e8eadb;font:normal 13px/1.4 "Trebuchet MS",sans-serif}
 .living-title .golden-crossing b {margin-left:auto;font-size:32px}
-.living-title .golden-crossing:hover,.living-title .golden-crossing:focus-visible {outline:3px solid #efbd67;outline-offset:2px}
+.living-title .golden-crossing:hover,.living-title .golden-crossing.controller-focus,.living-title .golden-crossing:focus-visible {outline:3px solid #efbd67;outline-offset:2px}
 @media(max-height:720px){
  .living-title .golden-crossing {margin-bottom:8px;font-size:17px;padding-block:3px}
  .living-title .golden-crossing img {height:39px;width:35px}

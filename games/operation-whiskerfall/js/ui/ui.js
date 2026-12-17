@@ -34,7 +34,7 @@
       this.restoreFocus(remembered);
       if(this.menu==='map')requestAnimationFrame(()=>this.drawMap());
     }
-    focusableControls(){return Array.from(this.host.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not([hidden]):not(:disabled)')).filter(control=>!control.disabled&&!control.hidden&&control.offsetWidth>0&&control.offsetHeight>0);}
+    focusableControls(){return Array.from(this.host.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not([hidden]):not(:disabled),a.golden-crossing')).filter(control=>!control.disabled&&!control.hidden&&control.offsetWidth>0&&control.offsetHeight>0);}
     focusKey(control){return control?{action:control.dataset?.action,value:control.dataset?.value,setting:control.dataset?.setting,id:control.id||'',tag:control.tagName,type:control.type||''}:null;}
     sameFocus(control,key){return !!control&&!!key&&control.dataset?.action===key.action&&control.dataset?.value===key.value&&control.dataset?.setting===key.setting&&(control.id||'')===key.id&&control.tagName===key.tag&&(control.type||'')===key.type;}
     defaultControllerFocus(controls){

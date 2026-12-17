@@ -32,6 +32,10 @@ function pickAim(p,r){
   const point={x:cam.x+(mouse.x-W*.5)/cam.z,y:cam.y+(mouse.y-H*.5)/cam.z/D};
   return dist(point,p)<=r?point:atPoint(p,r,angle(p,point))
  }
+ const lock=lockedEnemy(p);
+ if(lock&&dist(p,lock)<r&&clearLine(p,lock))return groundPoint(lock);
+ const manual=controllerAim(p);
+ if(manual!==null)return groundPoint(targetInSight(p,r,.19)[0]||atPoint(p,r,manual));
  const close=targetInSight(p,r,.93)[0]||nearestEnemy(p,r);
  return close?groundPoint(close):atPoint(p,min(r,237),m.aim)
 }

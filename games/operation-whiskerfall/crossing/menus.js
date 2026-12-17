@@ -14,7 +14,7 @@ function setupHUD(){
  '<div id="task"></div><button id="held" data-do="swap" aria-label="Switch weapon"></button>'+
  '<div id="actions">'+hudButton('potion','H','Heal','heal')+hudButton('blade','LMB','Attack','attack')+hudButton('dodge','Space','Dash','dash')+hudButton('power','Q','Gadget','skill')+hudButton('orderKey','C','Special','special')+'</div>'+
  '<button id="interact" data-do="use"></button><div id="intro"></div><div id="tip"></div><div id="hit"></div>';
- setupScouts();
+ setupScouts();setupPadHints();
  $('dodge').querySelector('span').innerHTML=icon('a3');
  $('potion').querySelector('span').innerHTML=icon('e10');
  $('touch').innerHTML='<div id="stick"><i></i></div>'+btn('reload','R','reload');
@@ -146,13 +146,14 @@ function updateHUD(t){
   $('power').firstChild.innerHTML=icon(items[S.kit.gadget].icon);
   $('power').title=items[S.kit.gadget].name
  }
- setText($('ammo'),i.gun?(P.reload?'Reloading…':(S.ammo[i.id]??i.magazine)+' / '+i.magazine+'    ·    R reload'):P.counter?'Counter ready':P.charge>.42?'Charged':P.chain?'Combo   '+P.combo+' / 3':'Hold to charge');
+ updatePadHints();
+ setText($('ammo'),i.gun?(P.reload?'Reloading…':(S.ammo[i.id]??i.magazine)+' / '+i.magazine+'    ·    '+hint(0,'reload','R')+' reload'):P.counter?'Counter ready':P.charge>.42?'Charged':P.chain?'Combo   '+P.combo+' / 3':'Hold to charge');
  for(const [id,n] of [['blade',P.cd*i.rate],['dodge',P.roll/.72],['power',P.skill/(P.skillMax||9)],['potion',P.healing/4]]){
   $(id).style.setProperty('--cool',clamp(n,0,1)*360+'deg')
  }
  $('potion').setAttribute('data-count',S.med);
  if(t<lastRad||t-lastRad>.12){radar($('radar').getContext('2d'),300,300);lastRad=t}
- setText($('district'),chamber?.routeTo?'Guard halls':chamber?.trial?'Inner vault':chamber?'Vault '+(chamber.depth+1)+' / 3':z.name+'  ·  M');
+ setText($('district'),chamber?.routeTo?'Guard halls':chamber?.trial?'Inner vault':chamber?'Vault '+(chamber.depth+1)+' / 3':z.name+'  ·  '+hint(0,'map','M'));
  if(lastBoss!==(b?.boss.name||'')){
   lastBoss=b?.boss.name||'';
   $('boss').innerHTML=b?'<strong>'+lastBoss+'</strong><div class="gauge"><div id="bhp"></div></div><small id="phase"></small>':''
@@ -165,18 +166,25 @@ function updateHUD(t){
  if(b&&P.intro>0)setText(intro,(P.shortcut?'Shortcut unlocked':b.boss.site)+'   ◆   '+b.boss.name);
  const next=sitesNear();
  $('interact').hidden=!S.hp||(!next&&!P.roof&&!fallenNear(S));
- setText($('interact'),fallenNear(S)?'E   •   Revive Pearl':P.roof?'E   •   Descend':next?'E   •   '+next.title:'');
+ setText($('interact'),promptUse(0,fallenNear(S)?'Revive Pearl':P.roof?'Descend':next?.title));
  const goal=S.mark||(!S.dead.includes(4)?bosses[4]:null);
  setText($('task'),chamber?(chamber.won?'North stairs open':chamber.routeTo?'Honor guard  •  '+foes.filter(f=>f.hp>0&&f.sentry).length+' left':chamber.trial?'Inner vault  •  Extreme':'Defeat '+eliteName(chamber.v,chamber.depth)):defense?'Wave '+defense.wave+' / 3 • Supplies '+defense.health+'%':goal&&!b?['→','↘','↓','↙','←','↖','↑','↗'][mod(round(angle(S,goal)*4/PI),8)]+'  '+(goal.name||'Waypoint')+'   '+round(dist(goal,S)/10)+' m':'');
  $('tip').hidden=!!mate()||!!chamber||!S.guide||!!menu||!!b||S.seconds>23||!!next;
- if(!$('tip').hidden)setText($('tip'),touchMode?'Drag to move   ·   Tap the sword to attack   ·   Tap your weapon to switch':'WASD   Move      •      Click   Attack      •      Space   Dash      •      E   Interact');
+ if(!$('tip').hidden)setText($('tip'),padGuide(0));
 }
 
-const names={minnow:'The Copper Minnow',camp:'Resistance camp',bag:'Field inventory',map:'Railway atlas',journal:'Field journal',pause:'Field camp',forge:'Resistance workshop',shop:'Quartermaster',inn:'The Lantern Inn',station:'Railway office',mill:'Mill loft',vault:'Hidden bunker',roof:'Watchtower',down:'Rescue party',prize:'Recovered equipment'};
+const names={controls:'Controller setup',minnow:'The Copper Minnow',camp:'Resistance camp',bag:'Field inventory',map:'Railway atlas',journal:'Field journal',pause:'Field camp',forge:'Resistance workshop',shop:'Quartermaster',inn:'The Lantern Inn',station:'Railway office',mill:'Mill loft',vault:'Hidden bunker',roof:'Watchtower',down:'Rescue party',prize:'Recovered equipment'};
 const groups=['Weapons','Armor','Charms','Gadgets','Specials','Supplies','Materials','Collection'];
 const stationNames=['Workbench','Armory','Engineering','Salvage','Research','Trophies'];
 const tab=(a,k,title,current)=>btn(a+':'+k,title,k===current?'selected':'');
 function show(next,selectedId=null){
+ atlasCursor=null;
+ for(const s of seats){
+  s.repeatDir=-1;
+  s.waitNeutral=!!next&&(s.buttons.slice(12,16).some(Boolean)||hypot(s.left.x,s.left.y)>.41)
+ }
+ if(next!=='controls'){captureAction='';testButtons=false}
+ if(next!=='pause')disconnected=-1;
  if(next==='down'||next==='prize')save();
  if(next){clearTimeout(noticeTime);$('toast').classList.remove('on')}
  menu=next;if(!menu||!mate())playerMenu=0;confirmId='';gearQuery='';resetControls();
@@ -195,14 +203,17 @@ function resourcesBar(){
  return '<div class="purse"><i>◈</i> '+S.coins+' <span>crowns</span> '+icon('e11')+S.scrap+' <span>scrap</span> '+icon('e15')+S.keys+'</div>'
 }
 function refresh(keep){
+ atlasCursor=null;
  const old=panel.querySelector('.scroll')?.scrollTop||0,focus=document.activeElement?.dataset?.do;
  let body;
  if(['bag','shop'].includes(menu))body=inventory();
  else if(menu==='forge')body=workshop();
+ else if(menu==='controls')body=controllerPanel();
  else if(menu==='map'||menu==='journal')body=atlas();
  else if(menu==='prize')body=prize();else if(menu==='minnow')body=tapMenu();
  else body=service();
- panel.innerHTML='<main class="'+menu+'"><header><div><small>OPERATION WHISKERFALL &nbsp; / &nbsp; '+regionNames[region()].toUpperCase()+'</small><h1>'+names[menu]+'</h1></div>'+(mate()&&['bag','forge'].includes(menu)?btn('otherScout','Switch to '+scoutNames[1-playerMenu],'scoutChange'):'')+resourcesBar()+(menu==='down'?'':btn('close','×','close'))+'</header>'+body+'</main>';
+ panel.innerHTML='<main class="'+menu+'"><header><div><small>OPERATION WHISKERFALL &nbsp; / &nbsp; '+regionNames[region()].toUpperCase()+'</small><h1>'+names[menu]+'</h1></div>'+(mate()&&['bag','forge'].includes(menu)?btn('otherScout','Switch to '+scoutNames[1-playerMenu],'scoutChange'):'')+resourcesBar()+(menu==='down'?'':btn('close','×','close'))+'</header>'+body+'<footer id="padHelp" hidden></footer></main>';
+ lastPanelHints='';menuHints();
  if(menu==='minnow')seatView();
  if($('gearQuery'))$('gearQuery').value=gearQuery;
  if($('atlas')){
@@ -214,7 +225,9 @@ function refresh(keep){
  }
  if(keep&&panel.querySelector('.scroll'))panel.querySelector('.scroll').scrollTop=old;
  const target=keep&&[...panel.querySelectorAll('[data-do]')].find(b=>b.dataset.do===focus&&!b.disabled);
- (target||panel.querySelector('button.pick.selected,button.primary:not(:disabled),button.selected')||panel.querySelector('button'))?.focus({preventScroll:true})
+ const first=target||panel.querySelector('.grid .pick.selected,.orderTile.active')||panel.querySelector('button.primary:not(:disabled)')||panel.querySelector('button.selected')||panel.querySelector('button');
+ first?.focus({preventScroll:true});
+ if(activeInput!==-1)first?.scrollIntoView({block:'nearest',inline:'nearest'})
 }
 function selectedGroup(){
  let list;
@@ -330,7 +343,7 @@ function specialMenu(){
  '<section class="scroll detail orderInfo">'+icon(selected.icon,selected.name)+'<small>'+selected.category.toUpperCase()+'  ◆  '+selected.cooldown+'s recharge</small>'+
  '<h2>'+selected.name+'</h2><p>'+(abilityHelp[selected.id]||selected.description)+'</p>'+
  btn('assign:'+selected.id,p.special===selected.id?'Equipped  ✓':'Equip for '+name,'primary',p.special===selected.id)+
- '<p class="orderTip">'+name+' • '+(p===S?'C':'L')+' or LT<br>Changing specials keeps your current cooldown.</p></section>'
+ '<p class="orderTip">'+name+' • '+(p===S?'C':'L')+' or '+binding(Number(p!==S),'special')+'<br>Changing specials keeps your current cooldown.</p></section>'
 }
 function updateArmorPin(p,node){
  const trait=traitFor(p);
@@ -411,7 +424,7 @@ function atlas(){
  const status=S.dead.includes(r)?'Liberated':'Occupied';
  const places=towns.filter(t=>t.r===r).map(t=>btn('town:'+t.code,(S.seen.includes(t.code)?'◆ ':'◇ ')+t.name)).join('');
  const encounters=bosses.filter(b=>b.r===r).map(b=>btn('boss:'+b.id,(S.dead.includes(b.id)?'✓ ':b.major?'♛ ':'◈ ')+b.name,'',S.dead.includes(b.id))).join('');
- return '<nav class="regions">'+zones.map(z=>tab('region',z.r,z.name,r)).join('')+'</nav><div class="atlasLayout"><section class="chart scroll"><canvas width="1008" height="840" id="atlas" aria-label="Select a region and set a waypoint"></canvas><p>Click to set a waypoint   •   Red marks major bosses</p>'+btn('unmark','Clear waypoint','',!S.mark)+'</section><section class="scroll book"><h2>'+z.name+'</h2><small>'+status+'   •   '+resources[r]+'   •   Threat '+z.level+'</small><p>'+done+' of 7 assignments &nbsp; • &nbsp; '+round(100*(done+towns.filter(t=>t.r===r&&S.seen.includes(t.code)).length+bosses.filter(b=>b.r===r&&S.dead.includes(b.id)).length)/16)+'% district progress</p>'+
+ return '<nav class="regions">'+zones.map(z=>tab('region',z.r,z.name,r)).join('')+'</nav><div class="atlasLayout"><section class="chart scroll"><canvas width="1008" height="840" id="atlas" aria-label="Select a region and set a waypoint"></canvas><p id="atlasGuide">Click to set a waypoint   •   Red marks major bosses</p>'+btn('unmark','Clear waypoint','',!S.mark)+'</section><section class="scroll book"><h2>'+z.name+'</h2><small>'+status+'   •   '+resources[r]+'   •   Threat '+z.level+'</small><p>'+done+' of 7 assignments &nbsp; • &nbsp; '+round(100*(done+towns.filter(t=>t.r===r&&S.seen.includes(t.code)).length+bosses.filter(b=>b.r===r&&S.dead.includes(b.id)).length)/16)+'% district progress</p>'+
  btn('camp:'+r,'⚑  '+campNames[r]+'  ·  '+(S.camps.includes(r)?'Secured':'Resistance camp'),'primary')+
  (menu==='journal'?reports:'<h3>Settlements</h3><div class="wrap">'+places+'</div><h3>Command posts</h3><div class="wrap">'+encounters+'</div>')+
  '<h3>Elite hunts</h3><div class="wrap">'+[2*r,2*r+1].map(v=>btn('vaultPin:'+v,vaultEntrance(v).title+' · '+unclaimed(v)+' relics')).join('')+'</div>'+[2*r,2*r+1].map(v=>trialCard(v)).join('')+'<hr>'+btn(menu==='map'?'journal':'map',menu==='map'?'View assignments':'View settlements')+' '+btn('forgePin','Find workshop')+' '+btn('minnowPin','Copper Minnow · Cards & darts')+'</section></div>'
@@ -425,8 +438,8 @@ function service(){
  switch(menu){
  case 'pause':
   artID='shop';
-  content='<h2>Golden Crossing</h2><p>Scout Nyx • '+regionNames[r]+' • '+S.dead.filter(i=>i<9).length+' / 9 regions free</p><p>Follow the river north to the mill. Cross east from the forge to face the Marshal. Find allies at the resistance camp south of the market.</p><div class="wrap">'+btn('close','Resume','primary')+btn('partner',mate()?'Return Pearl to camp':'Add player 2 · F2','',!!victory||!!chamber||!!defense||!!activeBoss())+(chamber?btn('surface','Leave vault'):'')+btn('bag','Inventory')+btn('map','World map')+btn('journal','Journal')+btn('camp:'+r,'Track camp')+btn('forgePin','Track workshop')+'</div>'+
-  '<h3>Local co-op</h3><p>F2 toggles Pearl on the street. Two controllers or one shared keyboard. With one controller, it controls Pearl when she joins.</p><p>Player 2 • Arrows move · Enter attack · Right Shift dash · / interact or revive · . gadget · , swap · L special · ; heal · &#39; reload · F3 gear</p><h3>Field controls</h3><p>WASD / arrows move · Shift run · Click or K attack · Hold to charge melee · Space dash · Q gadget · C special · H heal · E interact · R reload · Tab swap · I gear · J journal · M map</p><p>Controller • Left stick move · Right stick aim · RT attack · A use · B dash · X reload · Y swap · RB gadget · LT special · LB heal · D-pad up gear · View map · Menu pause</p>'+
+  content='<h2>Golden Crossing</h2>'+(disconnected>=0?'<p class="disconnected">'+scoutNames[disconnected]+' lost controller input. Reconnect or use the keyboard to resume.</p>':'')+'<p>Scout Nyx • '+regionNames[r]+' • '+S.dead.filter(i=>i<9).length+' / 9 regions free</p><p>Follow the river north to the mill. Cross east from the forge to face the Marshal. Find allies at the resistance camp south of the market.</p><div class="wrap">'+btn('close','Resume','primary')+btn('controllers','Controller setup')+btn('partner',mate()?'Return Pearl to camp':'Add player 2','',!!victory||!!chamber||!!defense||!!activeBoss())+(chamber?btn('surface','Leave vault'):'')+btn('bag','Inventory')+btn('map','World map')+btn('journal','Journal')+btn('camp:'+r,'Track camp')+btn('forgePin','Track workshop')+'</div>'+
+  '<h3>Local co-op</h3><p>Press F2 or use the second controller’s '+binding(1,'pause')+' button on the street to join. With one controller, it controls '+scoutNames[controls.single]+' in co-op. Change this in Controller setup.</p><p>Player 2 • Arrows move · Enter attack · Right Shift dash · / interact or revive · . gadget · , swap · L special · ; heal · &#39; reload · F3 gear</p><h3>Field controls</h3><p>WASD / arrows move · Shift run · Click or K attack · Hold to charge melee · Space dash · Q gadget · C special · H heal · E interact · R reload · Tab swap · I gear · J journal · M map</p><p>Controller setup shows the active controls for each scout. Use the left stick or D-pad to navigate menus and the right stick to scroll.</p>'+
   '<div class="wrap">'+btn('sound',S.muted?'Sound off':'Sound on')+btn('weather','Weather • '+(S.weatherZone===r?S.weather:'Auto'))+btn('shake','Shake • '+(S.shake?'On':'Off'))+btn('zoom','Zoom • '+round(S.zoom*100)+'%')+btn('export','Export save')+btn('import','Import save')+btn('new',confirmId==='new'?'Confirm new game':'New game','warn')+(window.crossingArt?'':'<a href="index.html">Original co-op campaign</a>')+'</div><p>'+(saveError?'Use Export save to keep progress.':'Autosaving locally • Golden Crossing uses a separate save.')+'</p>';
   break;
  case 'down':artID='e10';content='<h2>Back on your paws</h2><p>The medics can get you back to safety. You keep your equipment and discoveries.</p>'+btn('rescue','Return to safety','primary');break;
@@ -448,12 +461,15 @@ function mark(o,name){
 function forgeNearby(){return sites.filter(p=>p.action==='forge').sort((a,b)=>dist(a,S)-dist(b,S))[0]}
 function menuAct(a){
  if(!a)return;const [op,arg]=a.split(':'),n=+arg,i=items[focusItem],id=focusItem;
+ if(atlasCursor&&op==='close'){setPinCursor(false);return}
+ if(menu==='controls'){controlChange(op,arg);return}
  if(menu==='minnow'){innAction(op,arg);return}
  if(menu==='down'&&op!=='rescue')return;
  if(op!=='salvage'&&op!=='new')confirmId='';
  tone('click');
  if(['bag','pause','journal','map','shop','forge'].includes(op)){let r=pageRegion,keep=menu==='map'||menu==='journal';show(op);if(keep){pageRegion=r;refresh()}return}
  switch(op){
+ case 'controllers':configScout=activeInput<0?playerMenu:activeInput;show('controls');return;
  case 'partner':if(togglePartner())show('');return;
  case 'otherScout':{
   if(!mate())return;
