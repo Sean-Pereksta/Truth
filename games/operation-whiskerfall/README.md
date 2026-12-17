@@ -1,5 +1,15 @@
 # MeowQuest the Purr’d Reich
 
+## Operation Whiskerfall · Golden Crossing
+
+Choose **Golden Crossing** above the original save slots or open [crossing.html](crossing.html) in a browser. Choose **New Game** to start at Orchard Camp with Nyx or play local co-op with Pearl. Take three introductory quests, then follow 63 regional assignments across nine connected regions. Enemy patrols get tougher as you defeat different types. The 14 Legendary outfits come from the inner vaults.
+
+**Continue** resumes your latest game. **Load Game** opens three autosave slots and offers file import and backup recovery. Earlier Golden Crossing saves appear in Slot 1. The original campaign and its saves remain separate.
+
+The [illustrated field guide](documentation/golden-crossing.md) covers the first patrol, save recovery, controller prompts, allied camps, the Copper Minnow, all 14 keeper rewards and how to create an offline copy.
+
+## Original campaign
+
 Choose **New Game** for the four-panel orchard dispatch and Saffron’s training yard. Advance the comic with Enter or A, or skip with Escape or B. Either partner can finish a drill. The open gate returns the party to Willow with the orchard stile marked. **Continue** resumes a saved panel or drill. Earlier campaigns resume in the field.
 
 Ask a town contact for witness reports about the Gallows Bell Rat and Seam Ripper. Approach a commander’s stronghold or enter a guardian chamber to hear the local account before the fight. Against the Bell Rat, get inside the ringing circle. Against the Ripper, leave the stitched lane and close in after its jaws snap shut. A rat that sees you outside town can follow you onto the streets. Break sight or defeat it to reopen town services.

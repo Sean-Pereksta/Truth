@@ -123,3 +123,19 @@ body:has(.panel[role="dialog"]) .toast-region .toast.quest {display:none}
   .illustrated-tabs.panel-nav button{min-width:46px}.field-menu .panel-header {padding:9px 13px}
 }
 @media(max-width:900px){.living-title .main-content>.brand{top:4vw;left:29%;max-width:63%}.living-title .brand h1{font-size:clamp(40px,8.5vw,72px)}.living-title .brand h1 span{font-size:clamp(17px,3.8vw,28px)}}
+
+/* An independent solo route. Leave all classic slot and co-op actions intact. */
+.living-title .golden-crossing {
+  display:flex; align-items:center; gap:13px; padding:6px 16px 6px 10px;
+  margin-bottom:15px; color:#ffdb8b; font:bold 21px/1.1 Georgia,serif;
+  text-decoration:none; border:2px solid #b5833e; border-radius:12px;
+  background:linear-gradient(110deg,#1a3349,#0a1625 68%,#2b3950);
+}
+.living-title .golden-crossing img {width:48px;height:54px;object-fit:contain}
+.living-title .golden-crossing small {display:block;color:#e8eadb;font:normal 13px/1.4 "Trebuchet MS",sans-serif}
+.living-title .golden-crossing b {margin-left:auto;font-size:32px}
+.living-title .golden-crossing:hover,.living-title .golden-crossing.controller-focus,.living-title .golden-crossing:focus-visible {outline:3px solid #efbd67;outline-offset:2px}
+@media(max-height:720px){
+ .living-title .golden-crossing {margin-bottom:8px;font-size:17px;padding-block:3px}
+ .living-title .golden-crossing img {height:39px;width:35px}
+}

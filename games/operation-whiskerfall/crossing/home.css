@@ -1,0 +1,717 @@
+/* The title uses the live city canvas. Keep the painted foreground clear
+   of the control column at both handheld and desktop aspect ratios. */
+#panel.onCover {
+  z-index: 8;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  overflow: hidden;
+  backdrop-filter: none;
+  display: block;
+}
+.coverPage {
+  position: absolute;
+  inset: 0;
+  --page-unit: min(1vw, 1.72vh);
+  --warm: #ffe9b2;
+  color: var(--warm);
+  isolation: isolate;
+  background:
+    linear-gradient(90deg, #061221f0, #071323db 23%, #06121d8f 41%, #07162740 64%, #07091011),
+    radial-gradient(ellipse at 64% 47%, #ff97230d 8%, #060b2070 85%);
+}
+.coverPage:before {
+  pointer-events: none;
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  box-shadow:
+    inset 0 -4vh 7vh #030912a1,
+    inset 0 0 9vh #0a070963;
+}
+.coverArt {
+  height: min(92vh, 57vw);
+  aspect-ratio: 1;
+  position: absolute;
+  bottom: -1.5%;
+  right: 1.8%;
+  pointer-events: none;
+  filter: drop-shadow(0 14px 22px #06030fac);
+}
+.coverArt img {
+  height: 100%;
+  width: 100%;
+  display: block;
+}
+.splash {
+  position: absolute;
+  width: 45%;
+  left: 3.5%;
+  height: 92%;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: min(6vh, 3.2vw);
+  z-index: 3;
+  text-align: center;
+}
+.wordmark {
+  width: 100%;
+  line-height: 1;
+  color: var(--warm);
+  text-shadow:
+    0 3px 3px #18090b,
+    0 0 12px #080712;
+}
+.wordmark .feather {
+  width: calc(var(--page-unit) * 12.2);
+  display: block;
+  margin: 0 auto 0.5em;
+  filter: drop-shadow(0px 3px 1px #0e0909);
+}
+.wordmark p {
+  margin: 0;
+  letter-spacing: 0.52em;
+  text-indent: 0.52em;
+  font:
+    700 calc(var(--page-unit) * 1.31) Georgia,
+    serif;
+  letter-spacing: 0.52em;
+  text-transform: uppercase;
+}
+.wordmark h1 {
+  margin: -0.04em 0 0.13em;
+  font:
+    900 calc(var(--page-unit) * 7.23)/1.12 Georgia,
+    'Times New Roman',
+    serif;
+  letter-spacing: -0.062em;
+  background: linear-gradient(#fffde3 11%, #ffeabb 42%, #ffda7a 57%, #da8639 82%, #fff0a5 89%);
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 0.009em #ffecb7;
+  filter: drop-shadow(0 0.033em 0 #603317) drop-shadow(0 0.03em 0 #140b0f) drop-shadow(0 3px 10px #09101de3);
+  text-shadow: none;
+}
+.wordmark div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.05em;
+  text-transform: uppercase;
+  font:
+    700 calc(var(--page-unit) * 1.44) Georgia,
+    serif;
+  letter-spacing: 0.21em;
+  color: #fff0c2;
+}
+.wordmark i {
+  position: relative;
+  width: 4.5em;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #ffc14b);
+}
+.wordmark i:after {
+  position: absolute;
+  content: '';
+  right: 0;
+  width: 0.42em;
+  height: 0.42em;
+  background: #ffd978;
+  transform: translateY(-38%) rotate(45deg);
+}
+.wordmark i:last-child {
+  transform: scaleX(-1);
+}
+.splashButtons {
+  display: flex;
+  width: min(29vw, 46vh);
+  flex-direction: column;
+  gap: 1.14vh;
+}
+.splashButtons button,
+.coverPage .modes button {
+  position: relative;
+  display: block;
+  font:
+    700 clamp(14px, min(1.64vw, 3vh), 32px) Georgia,
+    serif;
+  letter-spacing: 0.013em;
+  color: #fff3d3;
+  text-shadow: 0 2px #100f18;
+  padding: 0.48em 0.8em;
+  border: 1px solid #a97d44;
+  border-radius: 0.39em;
+  background: linear-gradient(180deg, #1a344afd, #0b1a2dfa);
+  box-shadow:
+    inset 0 0 0 3px #0a1727,
+    0 0 0 2px #100e19,
+    0 4px 8px #090c17b5;
+}
+.splashButtons button small,
+.modes small {
+  display: block;
+  text-transform: none;
+  font:
+    500 0.66em/1.25 'Segoe UI',
+    sans-serif;
+  letter-spacing: 0;
+  color: #d9d9ce;
+  margin-top: 0.31em;
+}
+.onCover .coverPage :is(button, a):where(:focus, :hover):not(:disabled) {
+  outline: 2px solid #ffdd88;
+  outline-offset: 2px;
+  border-color: #fff0b0;
+  background: linear-gradient(165deg, #126261, #0e3f4f 83%);
+  color: #fff4d4;
+  box-shadow:
+    0 0 0 5px #07111d,
+    0 3px 18px #ffb94570,
+    inset 0 0 0 2px #0b2a37;
+}
+.splashButtons button:focus:before,
+.splashButtons button:focus:after {
+  position: absolute;
+  content: '✦';
+  color: #ffe89f;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 1em;
+  text-shadow: 0 0 0.36em #f58d35;
+}
+.splashButtons button:focus:before {
+  left: 0.73em;
+}
+.splashButtons button:focus:after {
+  right: 0.73em;
+}
+.splashButtons button.coverPrimary {
+  padding: 0.64em 0.9em;
+  border-color: #f8c36f;
+}
+.coverPage #padHelp {
+  position: absolute;
+  inset: auto 0 0;
+  min-height: 7.1%;
+  z-index: 3;
+  padding: 0.8vh 2vw;
+  gap: 2vw;
+  background: linear-gradient(#0b1b2ee6, #06121dfc);
+  color: #dfd7c6;
+  border-top: 1px solid #cf9c4c9e;
+  font-size: clamp(12px, 1.19vw, 19px);
+}
+.coverPage kbd {
+  font-size: 0.89em;
+}
+.coverPage .dpadHint {
+  width: 1.75em;
+  height: 1.75em;
+}
+.filePage {
+  display: grid;
+  place-items: center;
+  background: #060f20a8;
+  backdrop-filter: blur(5px);
+  padding: 3vh 3vw 10vh;
+}
+.folder {
+  position: relative;
+  z-index: 3;
+  max-height: 86vh;
+  width: min(730px, 96%);
+  overflow: auto;
+  border: 2px solid #e3b25e;
+  border-radius: 17px;
+  box-shadow:
+    0 0 0 4px #0a1828,
+    0 0 0 5px #815c27,
+    0 24px 75px #010817d1;
+  background: radial-gradient(ellipse at center top, #213d53, #0a192b 87%);
+  padding: clamp(16px, 2.1vw, 36px) clamp(20px, 2.6vw, 45px);
+  font-size: clamp(13px, min(1.36vw, 2.2vh), 19px);
+}
+.folder.wide {
+  width: min(1090px, 96%);
+}
+.folder.question {
+  width: min(510px, 96%);
+}
+.folder.info {
+  width: min(820px, 96%);
+}
+.folder h1 {
+  font:
+    700 2.18em/1.15 Georgia,
+    serif;
+  color: #fff3d6;
+  margin: 0.09em 0 0;
+}
+.folderHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+}
+.folderHead small {
+  color: var(--gold);
+  font: 700 0.77em 'Segoe UI';
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.folderHead button {
+  padding: 0.45em 0.82em;
+  font-size: 0.94em;
+}
+.fileNote {
+  color: #e6dbca;
+  line-height: 1.45;
+  margin: 0.54em 0 1.25em;
+}
+.fileActions {
+  display: flex;
+  justify-content: center;
+  gap: 1em;
+}
+.fileActions:not(:empty) {
+  margin-top: 1.45em;
+}
+.slotShelf {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+}
+.slotShelf > span {
+  white-space: nowrap;
+}
+.slotShelf > span:empty {
+  display: none;
+}
+.files {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.2em;
+}
+.slotCard {
+  padding: 1.1em;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  background: linear-gradient(#17334a, #0b1a2e);
+  border: 1px solid #b89251;
+  border-radius: 10px;
+  font: inherit;
+  color: var(--warm);
+  position: relative;
+  min-height: min(37vh, 320px);
+}
+.slotTop {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 0.85em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.slotTop b {
+  color: #75f7dc;
+  font-size: 0.78em;
+}
+.slotCard strong,
+.modes strong {
+  color: #ffedc2;
+  font:
+    700 1.36em Georgia,
+    serif;
+  display: block;
+  line-height: 1.2;
+}
+.slotCard small {
+  color: #d9d9cf;
+  display: block;
+  margin-top: 0.27em;
+  font:
+    500 0.92em 'Segoe UI',
+    sans-serif;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.slotCard.vacant {
+  border-style: dashed;
+  background: #081827a3;
+  color: #dab676;
+}
+.slotCard.vacant .slotTop {
+  position: absolute;
+  top: 1.1em;
+  left: 1.1em;
+  width: 80%;
+}
+.saveEmblem,
+.teamPics {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: min(14vh, 126px);
+  margin: 0.38em 0;
+  width: 100%;
+}
+.saveEmblem img {
+  height: 89%;
+  width: auto;
+}
+.previewCat {
+  height: 100%;
+  aspect-ratio: 1;
+  display: block;
+  background-size: 400% 100%;
+  background-repeat: no-repeat;
+  background-position: 0 50%;
+  flex-shrink: 0;
+}
+.previewCat + .previewCat {
+  margin-left: -1.9em;
+  transform: scaleX(-1);
+}
+.saveStats {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.48em;
+  font-size: 0.78em;
+  margin: 0.96em 0 0.61em;
+  width: 100%;
+  border-top: 1px solid #a286585a;
+  padding-top: 0.66em;
+  color: #d4e6ee;
+}
+.saveStats span:first-child {
+  width: 100%;
+  text-align: center;
+  font-weight: bold;
+}
+.saveQuest {
+  display: block;
+  margin: 0.25em 0;
+  color: #7de6d3;
+  font-weight: 600;
+}
+.slotCard .saveStamp {
+  font-size: 0.76em;
+}
+.saveChoices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+  justify-content: center;
+}
+.saveChoices a {
+  text-align: center;
+  color: #ffdd91;
+}
+.saveChoices button {
+  min-height: 2.85em;
+}
+.saveChoices button b {
+  float: right;
+  color: #85f6db;
+}
+.saveChoices button.warn {
+  border-color: #b97852;
+  color: #ffbc9d;
+  background: #421f26;
+}
+.fileReview,
+.modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25em;
+}
+.modes button {
+  padding: 1.3em;
+}
+.modes button > img {
+  height: min(18vh, 160px);
+  width: auto;
+  margin: auto;
+}
+.modes .teamPics {
+  height: min(18vh, 160px);
+  margin: 0;
+}
+.modes strong {
+  font-size: 1.1em;
+  margin-top: 0.6em;
+}
+.modes .previewCat + .previewCat {
+  margin-left: -1.5em;
+}
+@media (max-height: 520px) {
+  .folder {
+    max-height: 86vh;
+    padding: 11px 17px;
+    font-size: 12px;
+  }
+  .folder h1 {
+    font-size: 1.63em;
+  }
+  .fileNote {
+    margin: 0.25em 0 0.84em;
+  }
+  .saveEmblem {
+    height: 10.5vh;
+  }
+  .saveEmblem .previewCat + .previewCat {
+    margin-left: -0.4em;
+  }
+  .saveStats {
+    margin: 0.48em 0;
+    padding-top: 0.32em;
+    gap: 0.35em;
+  }
+  .slotCard {
+    min-height: 45vh;
+    padding: 0.72em;
+  }
+  .slotCard strong {
+    font-size: 1.14em;
+  }
+  .slotCard small {
+    font-size: 0.82em;
+  }
+  .fileActions:not(:empty) {
+    margin-top: 0.86em;
+  }
+  .splashButtons {
+    width: 33vw;
+    gap: 1.6vh;
+  }
+  .splashButtons button {
+    padding: 0.34em 0.78em;
+  }
+  .splashButtons button.coverPrimary {
+    padding: 0.47em 0.75em;
+  }
+  .splash {
+    gap: 3vh;
+  }
+  .coverPage #padHelp {
+    min-height: 8.4vh;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  .splash {
+    width: 74%;
+    left: 13%;
+    top: 0;
+    height: 87%;
+    justify-content: flex-start;
+    padding-top: 7vh;
+    gap: 5vh;
+  }
+  .splashButtons {
+    width: min(58vw, 320px);
+    gap: 1.6vh;
+  }
+  .splashButtons button {
+    font-size: clamp(17px, 4.4vw, 25px);
+    padding: 0.59em 0.7em;
+  }
+  .coverArt {
+    height: min(56vh, 93vw);
+    opacity: 0.89;
+    bottom: 0;
+    right: -8vw;
+  }
+  .wordmark h1 {
+    font-size: 12vw;
+  }
+  .wordmark p {
+    font-size: 2.7vw;
+  }
+  .wordmark .feather {
+    width: 23vw;
+  }
+  .wordmark div {
+    font-size: 3vw;
+  }
+  .slotShelf {
+    flex-direction: column;
+  }
+  .slotShelf > span {
+    display: none;
+  }
+  .files {
+    grid-template-columns: 1fr;
+  }
+  .slotCard {
+    min-height: 110px;
+    padding: 0.86em;
+  }
+  .slotCard.vacant .slotTop {
+    position: static;
+  }
+  .saveEmblem {
+    height: 70px;
+  }
+  .saveStats {
+    max-width: 220px;
+  }
+  .fileReview,
+  .modes {
+    grid-template-columns: 1fr;
+  }
+  .folder {
+    max-height: 83vh;
+  }
+  .filePage {
+    padding-bottom: 12vh;
+  }
+  .folder h1 {
+    font-size: 1.45em;
+  }
+  .fileNote {
+    margin-bottom: 0.7em;
+  }
+  .saveChoices {
+    gap: 0.65em;
+  }
+}
+
+#lessonStrip {
+  position: absolute;
+  left: 50%;
+  top: var(--edge);
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, #091628ce, #0d2033fb 18%, #0d2033fb 82%, #091628ce);
+  border: 1px solid #d9aa59;
+  border-radius: 11px;
+  text-align: center;
+  font-size: clamp(12px, 1.12vw, 17px);
+  color: #f9ecd1;
+  max-width: 36vw;
+  padding: 0.56em 1.4em;
+  box-shadow:
+    0 0 0 2px #100e17,
+    0 4px 8px #070b1652;
+}
+#lessonStrip strong {
+  display: block;
+  color: #ffdb85;
+  font:
+    700 1.24em Georgia,
+    serif;
+  margin-bottom: 0.2em;
+}
+#lessonStrip span {
+  display: block;
+}
+#hud.pairMode #lessonStrip {
+  max-width: min(35vw, 510px);
+}
+#toast {
+  z-index: 14;
+}
+#panel .lesson {
+  width: min(770px, 95vw);
+  height: auto;
+  max-height: 91vh;
+}
+.lessonBrief {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 36% auto;
+  align-items: stretch;
+  min-height: 0;
+}
+.lessonBrief > div {
+  display: grid;
+  place-items: center;
+  padding: 11%;
+  background: radial-gradient(ellipse at 50% 55%, #cd974f66, #182335 70%);
+  border-right: 1px solid #b48443;
+}
+.lessonBrief img {
+  width: 100%;
+  height: min(32vh, 240px);
+  filter: drop-shadow(3px 8px 7px #05090e99);
+}
+.lessonBrief section {
+  padding: clamp(19px, 3vw, 44px);
+  font-size: clamp(14px, 1.25vw, 18px);
+  line-height: 1.46;
+}
+.lessonBrief h2 {
+  font:
+    700 2em Georgia,
+    serif;
+  margin: 0.24em 0;
+}
+.lessonBrief .lessonPrize {
+  color: #74e6cf;
+  font-weight: 600;
+  font-size: 0.93em;
+}
+.lessonBrief button {
+  margin-bottom: 0.35em;
+}
+.lessonJournal {
+  border-block: 1px solid #966b33;
+  margin: 0.8em 0;
+  padding-bottom: 0.75em;
+}
+@media (max-width: 1040px) {
+  #lessonStrip {
+    font-size: 11.5px;
+    max-width: 38vw;
+    padding: 0.52em 0.8em;
+  }
+}
+@media (max-height: 520px) {
+  #lessonStrip {
+    font-size: 10.5px;
+    max-width: 38vw;
+    padding: 0.38em 0.56em;
+    top: 8px;
+  }
+  #hud.pairMode #lessonStrip {
+    top: 9px;
+  }
+  .lessonBrief section {
+    padding: 12px 22px;
+    font-size: 13px;
+  }
+  .lessonBrief p {
+    margin: 0.62em 0;
+  }
+  .lessonBrief h2 {
+    font-size: 1.5em;
+  }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  #lessonStrip,
+  #hud.pairMode #lessonStrip {
+    top: 119px;
+    max-width: 60vw;
+    width: 60%;
+    font-size: 11px;
+  }
+  .lessonBrief {
+    display: flex;
+    flex-direction: column;
+  }
+  .lessonBrief > div {
+    padding: 0.5em;
+  }
+  .lessonBrief img {
+    height: 20vh;
+  }
+}
