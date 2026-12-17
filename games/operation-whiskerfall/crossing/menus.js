@@ -52,7 +52,7 @@ function setupHUD() {
     btn('pause', 'Ⅱ', 'pause') +
     '</div>' +
     '<div id="boss"></div><button id="minimap" data-do="map" aria-label="World map"><canvas id="radar" width="300" height="300"></canvas><i>N</i><b id="district"></b></button>' +
-    '<div id="task"></div><button id="held" data-do="swap" aria-label="Switch weapon"></button>' +
+    '<button id="lessonStrip" data-do="journal" hidden><strong></strong><span></span></button><div id="task"></div><button id="held" data-do="swap" aria-label="Switch weapon"></button>' +
     '<div id="actions">' +
     hudButton('potion', 'H', 'Heal', 'heal') +
     hudButton('blade', 'LMB', 'Attack', 'attack') +
@@ -60,7 +60,7 @@ function setupHUD() {
     hudButton('power', 'Q', 'Gadget', 'skill') +
     hudButton('orderKey', 'C', 'Special', 'special') +
     '</div>' +
-    '<button id="interact" data-do="use"></button><div id="intro"></div><div id="tip"></div><div id="hit"></div>';
+    '<div id="prompts"><button id="interact" data-do="use"></button><button id="use2" data-do="usePearl"></button></div><div id="intro"></div><div id="tip"></div><div id="hit"></div>';
   setupScouts();
   setupPadHints();
   $('dodge').querySelector('span').innerHTML = icon('a3');
@@ -269,6 +269,7 @@ function radar(g, w, h, full = false) {
         full ? 356 : 212,
         full ? 356 : 212,
       );
+  if (lesson()) dot(lesson(), '#6cffe5', full ? 10 : 14);
   if (S.mark) dot(S.mark, '#ffbf13', full ? 10 : 14);
   if (mate()) {
     dot(S.second, '#912c24', full ? 11 : 10);
@@ -360,7 +361,8 @@ function updateHUD(t) {
   const next = sitesNear();
   $('interact').hidden = !S.hp || (!next && !P.roof && !fallenNear(S));
   setText($('interact'), promptUse(0, fallenNear(S) ? 'Revive Pearl' : P.roof ? 'Descend' : next?.title));
-  const goal = S.mark || (!S.dead.includes(4) ? bosses[4] : null);
+  updateLesson(b);
+  const goal = S.mark || lesson() || (!S.dead.includes(4) ? bosses[4] : null);
   setText(
     $('task'),
     chamber
@@ -374,11 +376,11 @@ function updateHUD(t) {
       : defense
         ? 'Wave ' + defense.wave + ' / 3 • Supplies ' + defense.health + '%'
         : goal && !b
-          ? ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][mod(round((angle(S, goal) * 4) / PI), 8)] +
+          ? ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][mod(round((angle(S, nextBearing(goal)) * 4) / PI), 8)] +
             '  ' +
             (goal.name || 'Waypoint') +
             '   ' +
-            round(dist(goal, S) / 10) +
+            round(waypointDistance(goal) / 10) +
             ' m'
           : '',
   );
@@ -389,6 +391,7 @@ function updateHUD(t) {
 const names = {
   controls: 'Controller setup',
   minnow: 'The Copper Minnow',
+  lesson: 'Orchard Camp',
   camp: 'Resistance camp',
   bag: 'Field inventory',
   map: 'Railway atlas',
@@ -423,7 +426,11 @@ function show(next, selectedId = null) {
     clearTimeout(noticeTime);
     $('toast').classList.remove('on');
   }
+  // Put notifications above the current prompts. A shop or camp can
+  // have different actions in range of the two scouts at the same time.
+  (next ? document.body : $('prompts')).append($('toast'));
   menu = next;
+  panel.classList.toggle('onCover', onCover(next));
   if (!menu || !mate()) playerMenu = 0;
   confirmId = '';
   gearQuery = '';
@@ -478,6 +485,10 @@ function resourcesBar() {
   );
 }
 function refresh(keep) {
+  if (onCover(menu)) {
+    renderCover(keep);
+    return;
+  }
   atlasCursor = null;
   const old = panel.querySelector('.scroll')?.scrollTop || 0,
     focus = document.activeElement?.dataset?.do;
@@ -546,8 +557,7 @@ function selectedGroup() {
           (station === 'Armory' && ['Armor', 'Charms'].includes(i.group)) ||
           (station === 'Engineering' && i.group === 'Gadgets'),
       );
-    if (station === 'Research')
-      list = shopPool.filter((i) => !S.bag.includes(i.id) && i.rarity <= 2 + min(2, S.dead.length));
+    if (station === 'Research') list = shopPool.filter((i) => !S.bag.includes(i.id) && canResearch(i));
   } else if (menu === 'shop') list = shopPool.filter((i) => i.region === region() && i.group === category);
   else
     list = category === 'Collection' ? all : S.bag.map((id) => items[id]).filter((i) => i.group === category);
@@ -729,7 +739,14 @@ function modText(i) {
         : 'Improve worn bonuses';
 }
 function canScrap(i) {
-  return !worn(i.id) && !S.fav.includes(i.id) && i.rarity < 4 && i.id !== 'smoke' && bossOwner(i.id) < 0;
+  return (
+    !worn(i.id) &&
+    !S.fav.includes(i.id) &&
+    i.rarity < 4 &&
+    i.id !== 'smoke' &&
+    bossOwner(i.id) < 0 &&
+    !keeperOf(i.id)
+  );
 }
 function details(i) {
   if (!i) return '<p>Select equipment to inspect it.</p>';
@@ -1095,7 +1112,11 @@ function workshop() {
       .slice(0, 9)
       .map((b) => '<i class="' + (S.dead.includes(b.id) ? 'earned' : '') + '">◆</i>')
       .join('') +
-    '</div><p>Collect district materials from chests, guards and supply crates.</p></aside>';
+    '</div><p>' +
+    (station === 'Research'
+      ? 'Defeat a captain or commander for Uncommon plans. Free two regions for Rare plans.'
+      : 'Collect district materials from chests, guards and supply crates.') +
+    '</p></aside>';
   return (
     '<nav>' +
     stationNames.map((k) => tab('station', k, k, station)).join('') +
@@ -1164,7 +1185,10 @@ function atlas() {
     '   •   ' +
     resources[r] +
     '   •   Threat ' +
-    z.level +
+    zoneThreat(r) +
+    ' / 6   ·   ' +
+    S.opponents.length +
+    ' enemy types beaten' +
     '</small><p>' +
     done +
     ' of 7 assignments &nbsp; • &nbsp; ' +
@@ -1176,6 +1200,7 @@ function atlas() {
         16,
     ) +
     '% district progress</p>' +
+    (r === 4 && S.orchard ? lessonJournal() : '') +
     btn(
       'camp:' + r,
       '⚑  ' + campNames[r] + '  ·  ' + (S.camps.includes(r) ? 'Secured' : 'Resistance camp'),
@@ -1264,8 +1289,15 @@ function service() {
         regionNames[r] +
         ' • ' +
         S.dead.filter((i) => i < 9).length +
-        ' / 9 regions free</p><p>Follow the river north to the mill. Cross east from the forge to face the Marshal. Find allies at the resistance camp south of the market.</p><div class="wrap">' +
+        ' / 9 regions free</p><p>' +
+        (lesson()
+          ? lessonLabel(S) + ' · ' + lessonInstruction()
+          : 'Follow the river north to the mill. Cross east from the forge to face the Marshal. Find allies at the resistance camp south of the market.') +
+        '</p><div class="wrap">' +
         btn('close', 'Resume', 'primary') +
+        btn('saveNow', 'Save game') +
+        btn('toTitle', 'Save &amp; Main Menu') +
+        btn('loadRun', 'Load Game') +
         btn('controllers', 'Controller setup') +
         btn(
           'partner',
@@ -1292,12 +1324,13 @@ function service() {
         btn('zoom', 'Zoom • ' + round(S.zoom * 100) + '%') +
         btn('export', 'Export save') +
         btn('import', 'Import save') +
-        btn('new', confirmId === 'new' ? 'Confirm new game' : 'New game', 'warn') +
+        btn('saveCopy', 'Save a copy') +
+        btn('new', 'New game') +
         (window.crossingArt ? '' : '<a href="index.html">Original co-op campaign</a>') +
         '</div><p>' +
         (saveError
           ? 'Use Export save to keep progress.'
-          : 'Autosaving locally • Golden Crossing uses a separate save.') +
+          : 'Autosaving to ' + slotLabel(activeSlot) + ' · ' + questTotal(S) + ' complete') +
         '</p>';
       break;
     case 'down':
@@ -1344,6 +1377,8 @@ function service() {
         btn('search', used ? 'Recovered' : 'Search', 'primary', used);
       break;
     }
+    case 'lesson':
+      return lessonBrief();
     case 'camp':
       return campMenu(r);
   }
@@ -1372,6 +1407,10 @@ function menuAct(a) {
     n = +arg,
     i = items[focusItem],
     id = focusItem;
+  if (onCover(menu)) {
+    coverAction(op, arg);
+    return;
+  }
   if (atlasCursor && op === 'close') {
     setPinCursor(false);
     return;
@@ -1398,7 +1437,18 @@ function menuAct(a) {
     return;
   }
   switch (op) {
+    case 'acceptLesson':
+      if (menu === 'lesson') finishLesson();
+      return;
+    case 'resumeLesson':
+      if (lesson()) {
+        S.mark = null;
+        show('');
+        save();
+      }
+      return;
     case 'controllers':
+      setupReturn = 'pause';
       configScout = activeInput < 0 ? playerMenu : activeInput;
       show('controls');
       return;
@@ -1502,7 +1552,7 @@ function menuAct(a) {
       break;
     }
     case 'make': {
-      if (!stock.includes(id) || S.scrap < 9 + i.rarity * 3 || S.bag.includes(id)) return;
+      if (!canResearch(i) || S.scrap < 9 + i.rarity * 3 || S.bag.includes(id)) return;
       S.scrap -= 9 + i.rarity * 3;
       grant(id);
       tone('craft');
@@ -1648,89 +1698,79 @@ function menuAct(a) {
       S.med = max(2, S.med);
       cancelDefense();
       populate();
-      travel({ ...zones[region()], y: zones[region()].y + 117 });
+      travel(lesson() ? orchardStart : { ...zones[region()], y: zones[region()].y + 117 });
       return;
-    case 'export': {
-      let link = document.createElement('a');
-      link.download = 'Golden-Crossing.json';
-      link.href = URL.createObjectURL(new Blob([JSON.stringify(checkpoint())], { type: 'application/json' }));
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    case 'export':
+      downloadSave(checkpoint(), activeSlot);
       return;
-    }
     case 'import':
-      $('import').value = '';
-      $('import').click();
+      chooseImport();
+      return;
+    case 'saveNow':
+      if (save()) toast('Game saved to ' + slotLabel(activeSlot));
+      else toast('Use Export save to keep your progress.');
+      return;
+    case 'saveCopy':
+      openShelf('copy');
       return;
     case 'new':
-      if (confirmId !== 'new') {
-        confirmId = 'new';
-        refresh(true);
+    case 'loadRun':
+      if (!save()) {
+        show('leaveRun');
         return;
       }
-      startState(fresh());
+      openShelf(op === 'new' ? 'new' : 'load');
+      return;
+    case 'toTitle':
+      if (save()) goHome();
+      else show('leaveRun');
       return;
   }
   save();
   refresh(true);
   if (op === 'upgrade') panel.querySelector('.itemArt')?.classList.add('crafted');
 }
-function startState(d) {
+function startState(d, paired = false) {
+  if (activeSlot < 0) selectSlot(0);
   chamber = null;
+  defense = null;
+  visit = null;
+  site = null;
+  reward = null;
+  // Props and residents are shared by the map renderer. Do not carry
+  // a previous patrol's destructible scenery over to a different slot.
+  for (const p of props)
+    if (p.startHP) {
+      p.hp = p.startHP;
+      p.broken = false;
+    }
+  for (const o of civilians) {
+    o.x = o.hx;
+    o.y = o.hy;
+  }
   S = d;
+  if (paired) S.second = newScout();
   if (S.muted) pauseScore();
   P = hero();
-  cancelDefense();
+  P.inv = 1.3;
   partner = null;
+  playerMenu = 0;
+  saveTimer = acc = 0;
+  lastRad = -1;
+  lastGun = lastHudHints = '';
+  lastBoss = null;
+  wasRegion = region();
+  for (const s of seats) {
+    s.attack = false;
+    s.repeatDir = -1;
+  }
   populate();
   Object.assign(S, safeAt(S.x, S.y));
-  muster(true);
+  muster(!paired);
+  snowfall(0);
   camera(0, true);
   show('');
+  render(S.seconds);
+  updateHUD(S.seconds);
   save();
 }
-$('import').onchange = async (e) => {
-  let f = e.target.files[0];
-  if (!f) return;
-  if (f.size > 1000000) {
-    toast('Save file too large.');
-    return;
-  }
-  let raw = await f.text(),
-    d = parseSave(raw);
-  if (!d) {
-    try {
-      let a = JSON.parse(raw);
-      if (a.format !== 'operation-whiskerfall') throw Error();
-      let found = new Set();
-      for (const p of a.data.players) {
-        for (let i of p.inventory || []) found.add(i.id || i);
-        for (let name of ['weapon', 'secondary', 'melee'])
-          found.add((name === 'melee' ? C.melee : C.weapons)[p[name]]?.id);
-      }
-      let ids = [...found].filter(
-        (id) =>
-          typeof id === 'string' && Object.hasOwn(items, id) && !S.bag.includes(id) && stock.includes(id),
-      );
-      if (!ids.length) {
-        toast('No additional compatible equipment found.');
-        return;
-      }
-      if (
-        confirm(
-          'Add ' +
-            ids.length +
-            ' compatible items to Golden Crossing? Your other campaign will stay unchanged.',
-        )
-      ) {
-        ids.forEach(grant);
-        save();
-        toast('Imported ' + ids.length + ' items');
-      }
-    } catch {
-      toast('This file is not a supported Whiskerfall save.');
-    }
-    return;
-  }
-  if (confirm('Replace the current Golden Crossing save with this file?')) startState(d);
-};

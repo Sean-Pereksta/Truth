@@ -81,7 +81,7 @@ function shake(n) {
 }
 function hurt(n, from, player = S) {
   const motion = motionOf(player);
-  if (motion.roof || player.hp <= 0) return;
+  if (motion.roof || player.hp <= 0 || campSafety(player)) return;
   if (motion.inv > 0) {
     if (motion.dash > 0 && !motion.counter) {
       motion.counter = 1.35;
@@ -139,6 +139,11 @@ function breakProp(p, n) {
   }
 }
 function hit(f, n, a, force = 12, breaks = false, attacker = null) {
+  if (f.practice) {
+    strikeTarget(f, attacker);
+    return;
+  }
+  if (attacker && campSafety(attacker)) return;
   if (f.hp <= 0 || f.vanish > 0 || (f.boss && !f.boss.keeper && teamDistance(f) > 822)) return;
   if (f.shield > 0 && abs(turn(f.aim, a + PI)) < 1.76) {
     f.shield -= breaks ? n * 3 : n;
@@ -170,6 +175,7 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
     fall(f, a);
     defeatTrait(f, attacker);
     S.kills[f.r]++;
+    patrolVictory(f);
     fx(f.x, f.y, '#ffda87', 23, 170);
     tone('kill');
     if (f.elite) {
@@ -670,12 +676,9 @@ const captainTactics = [
   ['snipe', 'knives', 'snare', 'rush'],
 ];
 function spawn(x, y, r, role, boss = null, source = null) {
-  const level = zones[r].level,
+  const threat = zoneThreat(r),
     major = boss?.major;
-  const hp = round(
-    (boss ? (major ? 1450 : 740) : role === 'shield' ? 81 : role === 'knife' ? 54 : 61) *
-      (1 + (level - 1) * 0.29),
-  );
+  const hp = enemyHealth(major, role, threat);
   const rad = boss ? (major ? 33 : 24) : 15;
   const scaled = boss ? round(hp * totalThreat()) : hp;
   let f = {
@@ -686,6 +689,7 @@ function spawn(x, y, r, role, boss = null, source = null) {
     hp: scaled,
     max: scaled,
     baseHealth: hp,
+    threat,
     boss,
     source,
     hx: x,
@@ -734,6 +738,7 @@ function populate() {
     impacts.length =
     bursts.length =
       0;
+  if (lesson()?.step === 4) setUpRange();
   for (const b of bosses) if (!S.dead.includes(b.id)) spawn(b.x, b.y, b.r, 'boss', b);
   for (const z of zones) {
     const local = ['coil', 'guard', 'bomber', 'knife', 'guard', 'officer', 'tracker', 'frost', 'sniper'];
@@ -800,7 +805,7 @@ function route(f, target, reach = 0) {
     initial = dist(f, target);
   let best = open[0],
     score = initial;
-  const goal = (o) => dist(o, target) < (reach || step) && clearLine(o, target, reach ? 1 : f.rad, !!reach);
+  const goal = (o) => dist(o, target) < (reach || step) && clearLine(o, target, reach ? 4 : f.rad, !!reach);
   for (let n = 0; n < 380 && open.length; n++) {
     open.sort((a, b) => b.score - a.score);
     const o = open.pop();
@@ -897,6 +902,14 @@ function planMove(f, d, los, player = S) {
   const b = f.boss;
   if (!b) {
     const options = patrolMoves[f.role];
+    if (pressure(f) >= 2 && !f.retainer) {
+      // Read the distance so experienced patrols combine their two
+      // animated attacks instead of alternating in a fixed rhythm.
+      if (f.role === 'knife' && d > 136 && f.lastMove !== 'knives') return 'knives';
+      if (f.role === 'shield' && !f.shield && f.lastMove !== 'brace') return 'brace';
+      if (['tracker', 'frost', 'coil', 'bomber'].includes(f.role)) return options[f.count % 3 === 0 ? 1 : 0];
+      if (f.role === 'guard') return f.count % 3 === 1 ? 'shot' : 'volley';
+    }
     return options[f.count % options.length];
   }
   if (b.keeper) return planKeeper(f, d, los, player);
@@ -931,9 +944,20 @@ function planMove(f, d, los, player = S) {
   return next;
 }
 function think(f, dt, player = guardTarget(f)) {
+  if (f.practice) {
+    f.hurt = max(0, f.hurt - dt);
+    return;
+  }
   const motion = motionOf(player);
   const d = dist(f, player);
   if (d > 1250 || f.hp <= 0) return;
+  const protectedCamp = campSafety(player);
+  if (protectedCamp) {
+    if (f.aggro) f.returning = true;
+    f.aggro = false;
+    f.cast = f.rush = 0;
+    f.attack = null;
+  }
   timer(f, dt, enemyTimers);
   f.walk = false;
   if (f.poison > 0) {
@@ -994,6 +1018,7 @@ function think(f, dt, player = guardTarget(f)) {
     return;
   }
   if (
+    !protectedCamp &&
     !f.aggro &&
     d < (f.watch || (b ? (b.id === 13 ? 251 : 348) : f.role === 'sniper' ? 425 : 315)) &&
     !motion.hide &&
@@ -1048,7 +1073,9 @@ function think(f, dt, player = guardTarget(f)) {
       if (mode === 3) reinforce(f, 2, true);
     }
   }
-  const los = clearLine(f, player);
+  // Look past the actual width of the round plus a small margin
+  // between samples. A clear center ray can still clip an edge of cover.
+  const los = clearLine(f, player, 4);
   if (!b && f.role === 'shield')
     for (let ally of foes) if (ally !== f && !ally.boss && dist(ally, f) < 116) ally.protect = 0.2;
   let type = planMove(f, d, los, player);
@@ -1082,6 +1109,7 @@ function think(f, dt, player = guardTarget(f)) {
         : f.elite
           ? 183
           : 133;
+  speed *= 1 + pressure(f) * (b ? 0.049 : 0.077);
   let target = player;
   if (ranged && !b && (f.wait || f.hp < f.max * 0.32)) {
     if (!f.cover || dist(f.cover, player) < 48) {

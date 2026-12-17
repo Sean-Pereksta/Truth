@@ -165,7 +165,8 @@ function enterDepth(v, depth = 0, trial = null) {
     ],
   );
   f.elite = true;
-  f.hp = f.max = round((330 + depth * 160) * (1 + 0.21 * (z.level - 1)) * totalThreat());
+  f.threat = min(6, zoneThreat(r) + depth);
+  f.hp = f.max = round((365 + depth * 194) * (1 + 0.34 * pressure(f)) * totalThreat());
   f.rad = 22;
   f.title = eliteName(v, depth);
   f.aggro = true;

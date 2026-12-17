@@ -81,6 +81,7 @@ function prop(id, x, y, w, r = 0, extra = {}) {
   const treeBed = rooted && plazaDistance(x, y) < w * 0.4;
   const o = { id, x, y, w, r, treeBed, ...extra },
     k = cell(x, y);
+  if (o.hp) o.startHP = o.hp;
   if (!grid.has(k)) grid.set(k, []);
   grid.get(k).push(o);
   props.push(o);
@@ -96,6 +97,8 @@ function house(id, x, y, w, action, title, flip = false) {
   p.door = { x: p.x + (flip ? -1 : 1) * w * threshold(id)[0], y: y + 21 };
   return p;
 }
+// The front corners of freestanding houses recede from the central step.
+const sceneryDepth = (p) => (p.house && p.id[0] === 'b' ? p.y - 0.12 * p.w : p.y);
 function contains(p, x, y, r = 0) {
   if (p.broken) return false;
   const dx = x - p.x,
@@ -440,6 +443,7 @@ function makeWorld() {
     }
   }
   bosses.sort((a, b) => a.id - b.id);
+  tuneDropTiers();
 }
 function jobValue(j) {
   const r = j.r;

@@ -39,18 +39,6 @@ function checkpoint() {
   const { x, y } = chamber.surface;
   return { ...S, x, y, second: mate() ? { ...S.second, x: x + 54, y } : S.second };
 }
-function save() {
-  if (!window.ready || (!S.hp && !mate()?.hp)) return;
-  try {
-    const prev = localStorage.getItem(key);
-    if (prev && parseSave(prev)) localStorage.setItem(key + '.bak', prev);
-    localStorage.setItem(key, JSON.stringify(checkpoint()));
-    return true;
-  } catch (e) {
-    if (!saveError) toast('Storage unavailable. Export a save from Pause.');
-    saveError = true;
-  }
-}
 function parseSave(raw) {
   try {
     let d = JSON.parse(raw);
@@ -85,6 +73,12 @@ function parseSave(raw) {
     if (!obj.load.every((id) => obj.bag.includes(id) && items[id].group === 'Weapons')) return;
     for (const [slot, id] of Object.entries(obj.kit))
       if (!obj.bag.includes(id) || items[id].slot !== slot) return;
+    if (
+      !validLessons(obj.orchard) ||
+      !obj.opponents.every((role) => roles.includes(role)) ||
+      new Set(obj.opponents).size !== obj.opponents.length
+    )
+      return;
     if (!validTraits(obj) || (obj.second && !validTraits(obj.second))) return;
     if (!validateOrder(obj, 'airstrike') || (obj.second && !validateOrder(obj.second, 'medic_drop'))) return;
     if (!validBook(obj.minnow) || (obj.second !== null && !validScout(obj.second, obj.bag))) return;
@@ -132,13 +126,6 @@ function parseSave(raw) {
     return obj;
   } catch {
     return;
-  }
-}
-function restore() {
-  try {
-    return parseSave(localStorage.getItem(key)) || parseSave(localStorage.getItem(key + '.bak')) || fresh();
-  } catch {
-    return fresh();
   }
 }
 // Stream the existing score in both builds. A short hold keeps brief breaks
@@ -334,6 +321,10 @@ function act(a) {
     togglePartner();
     return;
   }
+  if (a === 'usePearl') {
+    otherAction('use');
+    return;
+  }
   if (a === 'peerBag' || a === 'special2') {
     otherAction(a === 'special2' ? 'special' : a);
     return;
@@ -368,6 +359,10 @@ function act(a) {
   if (['bag', 'pause', 'map', 'journal'].includes(a)) show(a);
 }
 function menuMove(dir) {
+  if (onCover(menu)) {
+    coverMove(dir);
+    return;
+  }
   const controls = [...panel.querySelectorAll('button:not(:disabled),select,a')].filter((e) => e.offsetWidth);
   if (!controls.length) return;
   const el = document.activeElement;
@@ -591,6 +586,8 @@ function input() {
   addEventListener('pagehide', save);
 }
 function sitesNear(player = S) {
+  const task = lessonPoint(player);
+  if (task) return task;
   let best,
     d = 96;
   for (let o of chamber ? chamber.sites : sites) {
@@ -691,10 +688,10 @@ function interact(player = S) {
     S.med++;
     S.coins += 17;
     S.parts[r] += 2;
-    const pool = shopPool.filter(
-      (i) => i.region === r && !S.found.includes(i.id) && (o.title === 'Cache' || i.rarity >= 2),
-    );
-    const id = pool[o.code % pool.length]?.id || 'boots' + r;
+    // Safes draw the best remaining regular equipment in the district.
+    // Berlin has no Rare market gear, so a hard-coded minimum would
+    // always pay out the same boots, even while most stock is undiscovered.
+    const id = supplyItem(o, r);
     P.duplicate = grant(id);
     fx(o.x, o.y, '#ffcf58', 36, 175);
     ring(o, '#ffe49d');
@@ -725,6 +722,17 @@ function interact(player = S) {
   }
   if (o.action === 'board') show('journal');
   else show(o.action);
+}
+function walkCivilians(dt) {
+  for (let o of civilians)
+    if (dist(S, o) < 1150 && (!o.lib || S.dead.includes(o.r))) {
+      let a = S.seconds * 0.61 + o.phase,
+        stationed = o.r === 4 && o.crew != null,
+        dx = o.hx + sin(a) * (stationed ? 7 : 33) - o.x,
+        dy = o.hy + cos(a * 0.89) * (stationed ? 4 : 13) - o.y;
+      o.left = dx < 0;
+      slide(o, dx * dt * 2, dy * dt * 2, 10);
+    }
 }
 function simulate(dt) {
   S.seconds += dt;
@@ -762,21 +770,14 @@ function simulate(dt) {
       Object.assign(p, safeAt(p.x, ty + (p.y > ty ? 65 : -65)));
     }
   }
-  for (let o of civilians)
-    if (dist(S, o) < 1150 && (!o.lib || S.dead.includes(o.r))) {
-      let a = S.seconds * 0.61 + o.phase,
-        dx = o.hx + sin(a) * 33 - o.x,
-        dy = o.hy + cos(a * 0.89) * 13 - o.y;
-      o.left = dx < 0;
-      slide(o, dx * dt * 2, dy * dt * 2, 10);
-    }
+  walkCivilians(dt);
   const axis = direction();
   aim(axis);
   updateCombat(dt, axis, held);
   const z = region();
   if (wasRegion !== z) {
     wasRegion = z;
-    toast(regionNames[z] + '    •    Threat ' + zones[z].level);
+    toast(regionNames[z] + '    •    Threat ' + zoneThreat(z) + ' / 6');
   }
   for (let o of towns)
     if (!S.seen.includes(o.code) && teamDistance(o) < 242) {
@@ -866,6 +867,8 @@ function frame(now) {
     camera(d);
     render(S.seconds);
     updateHUD(S.seconds);
+  } else if (activeSlot < 0) {
+    renderTitle(now);
   } else if (menu === 'minnow') {
     innStep(d);
   } else if ($('model')) {
@@ -882,21 +885,15 @@ function frame(now) {
 }
 async function boot() {
   makeWorld();
-  S = restore();
+  S = fresh();
   snowfall(0);
   await loadPaint();
   await startTerrainWorker();
   resize();
   setupHUD();
   input();
-  populate();
-  Object.assign(S, safeAt(S.x, S.y));
-  muster(true);
-  wasRegion = region();
-  P.inv = 0;
-  camera(0, true);
-  render(S.seconds);
-  updateHUD(S.seconds);
+  $('import').onchange = importFile;
+  goHome();
   window.ready = true;
   $('loading').hidden = true;
   prev = performance.now();

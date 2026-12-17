@@ -28,7 +28,9 @@ function usePointer(e) {
 }
 function promptUse(i, title) {
   if (!title) return '';
-  return hint(i, 'use', i ? '/' : 'E') + '   •   ' + title;
+  if (touchMode && !seats[i].using) return (mate() ? (i ? 'Pearl' : 'Nyx') : 'Tap') + '  •  ' + title;
+  const control = hint(i, 'use', i ? '/' : 'E');
+  return (mate() ? (i ? 'Pearl  ' : 'Nyx  ') : '') + control + '  •  ' + title;
 }
 function updatePadHints() {
   const paired = !!mate(),
@@ -120,6 +122,9 @@ function updateInnHints() {
   const dart = $('dartKey');
   if (dart) dart.textContent = pad ? glyph(i, 0) : 'Space or the board';
 }
+function padArrows() {
+  return '<svg class="dpadHint" aria-label="D-pad" viewBox="0 0 40 40"><path fill="#233952" stroke="#f0bd64" stroke-width="1.5" d="M13 2h14v11h11v14H27v11H13V27H2V13h11z"/><g stroke="white" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path data-dir="12" d="M17 10l3-3 3 3"/><path data-dir="13" d="M23 30l-3 3-3-3"/><path data-dir="14" d="M10 17l-3 3 3 3"/><path data-dir="15" d="M30 17l3 3-3 3"/></g></svg>';
+}
 function menuHints() {
   if (!menu) return;
   const bar = $('padHelp');
@@ -140,6 +145,10 @@ function menuHints() {
   ].join('/');
   if (stamp === lastPanelHints) return;
   lastPanelHints = stamp;
+  if (onCover(menu)) {
+    coverHints(i);
+    return;
+  }
   if (menu === 'minnow') updateInnHints();
   const active = i !== -1 && seats[i].device !== null;
   panel.classList.toggle('padMenu', active);
@@ -207,8 +216,7 @@ function menuHints() {
   else if (scene === 'darts') html = legend(0, 'Hold & release') + legend(1, 'Stand up');
   else
     html =
-      '<span><svg class="dpadHint" aria-label="D-pad" viewBox="0 0 40 40"><path fill="#233952" stroke="#f0bd64" stroke-width="1.5" d="M13 2h14v11h11v14H27v11H13V27H2V13h11z"/><g stroke="white" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path data-dir="12" d="M17 10l3-3 3 3"/><path data-dir="13" d="M23 30l-3 3-3-3"/><path data-dir="14" d="M10 17l-3 3 3 3"/><path data-dir="15" d="M30 17l3 3-3 3"/></g></svg> Move</span><span class="scrollKey">Right stick &nbsp; Scroll</span>' +
-      html;
+      '<span>' + padArrows() + ' Move</span><span class="scrollKey">Right stick &nbsp; Scroll</span>' + html;
   bar.innerHTML = html;
 }
 function selectPadConfig(n) {
@@ -264,7 +272,10 @@ function controlChange(op, arg) {
         refresh(true);
         return;
       }
-      show('pause');
+      if (activeSlot < 0) {
+        titleFocus = 'controlsHome';
+        show(setupReturn === 'settings' ? 'settings' : 'title');
+      } else show('pause');
       return;
     default:
       return;

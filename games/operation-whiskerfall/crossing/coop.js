@@ -290,8 +290,7 @@ function setupScouts() {
       hudButton('orderKey2', 'L', 'Pearl special', 'special2') +
       face(1, 'Pearl', 'peerBag') +
       '<div class="gauge hp"><i>♥</i><div id="hp2"></div><b id="name1"></b></div><div class="gauge st"><i>ϟ</i><div id="st2"></div></div>' +
-      '<button id="held2" data-do="peerBag" aria-label="Pearl equipment"></button></div>' +
-      '<div id="use2"></div>',
+      '<button id="held2" data-do="peerBag" aria-label="Pearl equipment"></button></div>',
   );
 }
 function updateScouts() {

@@ -2,9 +2,11 @@
 
 ## Operation Whiskerfall · Golden Crossing
 
-Choose **Golden Crossing** above the original save slots or open [crossing.html](crossing.html) in a browser. Explore Berlin as Nyx, invite Pearl into local co-op, and hunt for gear across nine connected regions. Golden Crossing autosaves separately from the original campaign.
+Choose **Golden Crossing** above the original save slots or open [crossing.html](crossing.html) in a browser. Choose **New Game** to start at Orchard Camp with Nyx or play local co-op with Pearl. Take three introductory quests, then follow 63 regional assignments across nine connected regions. Enemy patrols get tougher as you defeat different types. The 14 Legendary outfits come from the inner vaults.
 
-The [illustrated field guide](documentation/golden-crossing.md) covers controller prompts, allied camps, the Copper Minnow, all 14 keeper rewards and how to create an offline copy.
+**Continue** resumes your latest game. **Load Game** opens three autosave slots and offers file import and backup recovery. Earlier Golden Crossing saves appear in Slot 1. The original campaign and its saves remain separate.
+
+The [illustrated field guide](documentation/golden-crossing.md) covers the first patrol, save recovery, controller prompts, allied camps, the Copper Minnow, all 14 keeper rewards and how to create an offline copy.
 
 ## Original campaign
 

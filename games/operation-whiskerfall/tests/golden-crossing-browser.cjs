@@ -95,6 +95,278 @@ async function terrain(page) {
   console.log('PASS · background scenery, ' + mode);
 }
 
+// Walk a brand new campaign with the actual standard gamepad handlers.
+// Keyboard and touch are exercised by the rest of this suite.
+async function profiles(page) {
+  const run = (fn, arg) => page.evaluate(fn, arg);
+  const click = (id) =>
+    page
+      .locator('#panel [data-do="' + id + '"]:not([disabled])')
+      .first()
+      .dispatchEvent('click');
+  const at = () => run(() => [menu, activeSlot, S.orchard?.stage, S.orchard?.hits]);
+  const state = await run(() => {
+    const check = (ok, text) => {
+      if (!ok)
+        throw Error(
+          text +
+            ' • ' +
+            menu +
+            ' • ' +
+            (document.activeElement?.dataset?.do || '') +
+            ' • ' +
+            round(S.x) +
+            ',' +
+            round(S.y),
+        );
+    };
+    const focus = () => document.activeElement?.dataset?.do;
+    const pad = {
+      id: 'Xbox Wireless Controller',
+      index: 0,
+      mapping: 'standard',
+      connected: true,
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    };
+    window.pads = [pad];
+    gamepad();
+    const press = (n) => {
+      for (let on of [true, false]) {
+        Object.assign(pad.buttons[n], { pressed: on, value: +on });
+        gamepad();
+      }
+    };
+    const stroll = (x, y) => {
+      for (let j = 0; j < 179 && hypot(x - S.x, y - S.y) > 6; j++) {
+        const dx = x - S.x,
+          dy = y - S.y,
+          len = max(12, hypot(dx, dy));
+        pad.axes = [dx / len, dy / len, 0, 0];
+        gamepad();
+        simulate(1 / 60);
+      }
+      pad.axes = [0, 0, 0, 0];
+      gamepad();
+      check(hypot(x - S.x, y - S.y) <= 6, 'blocked walk to ' + x + ',' + y);
+    };
+    const meet = (step) => {
+      check(!menu && lesson()?.step === step, 'Expected lesson ' + step);
+      press(0);
+      check(menu === 'lesson' && focus() === 'acceptLesson', 'Talk ' + step);
+      press(0);
+      check(!menu && restore().orchard.stage === step + 1, 'Saved assignment ' + step);
+    };
+    check(
+      menu === 'title' && activeSlot < 0 && !stored(key) && !save() && focus() === 'newRun',
+      'An unsaved main menu',
+    );
+    press(0);
+    check(
+      menu === 'saves' &&
+        focus() === 'slot:0' &&
+        $('previousFile').textContent.includes('LB') &&
+        $('nextFile').textContent.includes('RB'),
+      'Slot prompts',
+    );
+    press(5);
+    check(focus() === 'slot:1', 'Right bumper');
+    press(4);
+    check(focus() === 'slot:0', 'Left bumper');
+    press(0);
+    press(15);
+    check(focus() === 'play:1', 'Two-player option');
+    press(1);
+    check(menu === 'saves', 'Back');
+    press(0);
+    press(0);
+    check(activeSlot === 0 && S.bag.length === 4 && !mate() && campSafety(S), 'Orchard solo start');
+    advanceTestTime(152);
+    meet(0);
+    stroll(-488, 926);
+    stroll(-568, 932);
+    meet(1);
+    stroll(-481, 912);
+    stroll(-481, 816);
+    stroll(-510, 806);
+    meet(2);
+    stroll(-478, 831);
+    stroll(-265, 817);
+    stroll(-172, 810);
+    meet(3);
+    stroll(-161, 901);
+    stroll(-246, 1020);
+    stroll(-276, 1142);
+    press(7);
+    advanceTestTime(37);
+    check(S.orchard.hits === 1, 'First saber strike');
+    const mid = restore();
+    check(mid.orchard.hits === 1, 'Saved target health');
+    startState(mid);
+    advanceTestTime(2);
+    check(
+      foes.filter((f) => f.practice).length === 1 && foes.find((f) => f.practice).hp === 2,
+      'Restored practice target',
+    );
+    press(3);
+    advanceTestTime(21);
+    check(weapon().gun, 'Switched to carbine');
+    press(7);
+    advanceTestTime(26);
+    press(7);
+    advanceTestTime(26);
+    check(lesson()?.step === 5 && S.orchard.hits === 3, 'Ranged strikes');
+    stroll(-289, 966);
+    stroll(-425, 918);
+    stroll(-427, 867);
+    meet(5);
+    check(
+      S.mark?.name === 'Berlin market' &&
+        S.hp === life() &&
+        !S.kills.some(Boolean) &&
+        questCount(S) === 3 &&
+        S.ally === 0,
+      'Campaign handoff',
+    );
+    const stateName = S.mark.name;
+    let remaining = waypointDistance(S.mark);
+    for (const p of marketLane.slice(1)) {
+      stroll(p.x, p.y);
+      if (S.mark) {
+        check(waypointDistance(S.mark) < remaining, 'Market waypoint should follow the road');
+        remaining = waypointDistance(S.mark);
+      }
+      check(
+        !activeBoss() && S.hp === life() && partner && dist(S, partner) < 300,
+        'Safe route to market with Saffron',
+      );
+    }
+    check(!S.mark && !lesson() && dist(S, marketLane.at(-1)) < 12, 'Market reached');
+    const crate = props.find((p) => p.startHP);
+    breakProp(crate, 500);
+    check(crate.broken, 'Broken prop');
+    press(9);
+    check(menu === 'pause', 'Pause');
+    window.pads = [];
+    gamepad();
+    return [stateName, S.orchard.stage, questCount(S)];
+  });
+  assert.deepEqual(state, ['Berlin market', 6, 3]);
+  await click('saveCopy');
+  await click('slot:1');
+  assert.ok(
+    await run(() => activeSlot === 0 && menu === 'pause' && readSlot(1).data?.orchard.stage === 6),
+    'Save a copy',
+  );
+  await click('toTitle');
+  await click('newRun');
+  await click('slot:1');
+  await click('play:1');
+  assert.ok(
+    await run(
+      () =>
+        menu === 'replace' &&
+        document.activeElement.dataset.do === 'cancelReplace' &&
+        readSlot(1).data.orchard.stage === 6,
+    ),
+    'Replace defaults to cancel',
+  );
+  await page.keyboard.press('Escape');
+  assert.equal(await run(() => menu), 'playMode');
+  await click('play:1');
+  await click('confirmReplace');
+  assert.ok(
+    await run(
+      () =>
+        mate() && dist(S, mate()) > 40 && readSlot(1).data?.second?.joined && props.every((p) => !p.broken),
+    ),
+    'Team spawn, independent props and saved co-op',
+  );
+  await page.keyboard.press('Escape');
+  await click('toTitle');
+  await click('loadRun');
+  await click('slot:1');
+  await click('prior');
+  await click('confirmReplace');
+  assert.ok(await run(() => activeSlot === 1 && !mate() && S.orchard.stage === 6), 'Recover replaced patrol');
+  await page.keyboard.press('Escape');
+  await click('toTitle');
+  await click('loadRun');
+  await click('slot:1');
+  const [file] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }), click('exportSlot')]);
+  const exported = await require('node:fs/promises').readFile(await file.path());
+  assert.equal(JSON.parse(exported).orchard.stage, 6);
+  await page.keyboard.press('Escape');
+  await page.setInputFiles('#import', { name: 'test.json', mimeType: 'application/json', buffer: exported });
+  await page.waitForFunction(() => menu === 'saves' && shelfMode === 'import', null, {
+    polling: 60,
+    timeout: 4500,
+  });
+  await click('slot:2');
+  assert.deepEqual(await at(), ['', 2, 6, 3]);
+  const result = await run(() => {
+    S.coins += 3;
+    save();
+    S.coins += 13;
+    save();
+    const n = activeSlot,
+      expected = S.coins - 13;
+    goHome();
+    localStorage.setItem(slotKey(n), 'broken');
+    const s = readSlot(n);
+    if (!s.recovered || s.data?.coins !== expected) return 'missing backup';
+    menuAct('loadRun');
+    menuAct('slot:2');
+    menuAct('openSlot');
+    if (activeSlot !== 2 || S.coins !== expected || readSlot(2).recovered) return 'failed to resume backup';
+    const old = stored(slotKey(n));
+    localStorage.setItem(slotKey(n), old + ' ');
+    if (save() || stored(slotKey(n)) !== old + ' ') return 'overwrite from another tab';
+    goHome();
+    // Pre-title editions used the original key with no slot metadata.
+    const d = fresh();
+    delete d.orchard;
+    delete d.opponents;
+    d.coins = 157;
+    d.x = 31;
+    localStorage.clear();
+    localStorage.setItem(key, JSON.stringify(d));
+    return true;
+  });
+  assert.equal(result, true);
+  await page.reload();
+  await page.waitForFunction(() => window.ready, null, { polling: 100, timeout: 90000 });
+  assert.ok(
+    await run(
+      () =>
+        menu === 'title' &&
+        activeSlot === -1 &&
+        latest().stamp === 0 &&
+        !stored(key + '.bak') &&
+        document.activeElement.dataset.do === 'continueGame',
+    ),
+    'Original autosave detected without changing it',
+  );
+  await page.keyboard.press('Enter');
+  assert.ok(
+    await run(
+      () =>
+        !menu &&
+        activeSlot === 0 &&
+        S.coins === 157 &&
+        S.x === 31 &&
+        !S.orchard &&
+        !S.opponents.length &&
+        S.bag.includes('field_pistol'),
+    ),
+    'Legacy save keeps gear and location',
+  );
+  await run(() => startState(fresh()));
+  console.log(
+    'PASS · title, gamepad camp walk, melee / ranged training, 3 slots, co-op, import / export, recovery and legacy saves',
+  );
+}
+
 async function desktop(page) {
   const run = (fn, arg) => page.evaluate(fn, arg);
   const check = async (fn, message) => assert.ok(await run(fn), message);
@@ -287,6 +559,7 @@ async function taproom(page) {
         await page.reload();
         await page.waitForFunction(() => window.ready, null, { polling: 100, timeout: 90000 });
         const after = await run(() => {
+          menuAct('continueGame');
           interact();
           sit(3);
           innAction('deal');
@@ -433,6 +706,16 @@ async function mobile(page) {
     );
     await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
   };
+  await tap('[data-do="newRun"]');
+  await tap('[data-do="slot:0"]');
+  await tap('[data-do="play:0"]');
+  await page.evaluate(() => {
+    S.muted = true;
+    advanceTestTime(2);
+  });
+  await tap('#interact');
+  await tap('[data-do="acceptLesson"]');
+  assert.equal(await page.evaluate(() => S.orchard.stage), 1);
   await tap('#stick');
   await tap('#blade');
   assert.ok(
@@ -464,6 +747,7 @@ async function mobile(page) {
   try {
     const page = await boot(browser);
     await terrain(page);
+    await profiles(page);
     await desktop(page);
     await controllerMenus(page);
     await team(page);

@@ -96,7 +96,9 @@ function angles(f) {
         : type === 'fan' || type === 'knives'
           ? 4 + f.phase
           : type === 'volley' || type === 'rally'
-            ? 3
+            ? pressure(f) >= 3
+              ? 5
+              : 3
             : 1;
   return Array.from({ length: n }, (_, i) => f.aim + (i - (n - 1) / 2) * (type === 'volley' ? 0.14 : 0.23));
 }
@@ -107,7 +109,9 @@ function targetPattern(f) {
   const count =
     { anchor: 1, tide: 6, traps: 3, storm: 5, ice: 4, spark: 2, fire: 4, snare: 2, bomb: 1, lock: 2 }[kind] ||
     1;
-  const n = f.boss ? count + (kind === 'anchor' ? 0 : p - 1) : min(count, f.elite ? 4 : 2);
+  const n = f.boss
+    ? count + (kind === 'anchor' ? 0 : p - 1)
+    : min(count, f.elite ? 4 : pressure(f) >= 3 ? 3 : 2);
   const marks = [];
   for (let k = 0; k < n; k++) {
     const wave = kind === 'tide',
@@ -118,7 +122,7 @@ function targetPattern(f) {
       x: target.x + cos(u) * v,
       y: target.y + sin(u) * v,
       r: kind === 'anchor' ? 123 : kind === 'traps' ? 57 : kind === 'bomb' ? 99 : kind === 'lock' ? 67 : 78,
-      delay: (f.boss ? 0.21 : 0.48) + (wave || spiral ? 0.096 : 0.07) * k,
+      delay: (f.boss ? 0.21 : 0.48) * warningPace(f) + (wave || spiral ? 0.096 : 0.07) * k,
     });
   }
   return marks;
@@ -141,6 +145,7 @@ function telegraph(f, type, player = S) {
           : 0.62
     : { snipe: 1.07, signal: 1.22, rally: 0.89, bash: 0.66, shot: 0.63, bomb: 0.87 }[type] || 0.69;
   if (f.elite) duration *= 0.82;
+  duration *= warningPace(f);
   if (f.boss?.keeper)
     duration = charge ? 0.5 : lineMoves.includes(type) ? 0.421 : meleeMoves.includes(type) ? 0.46 : 0.43;
   if (f.retainer) duration = 0.57;
@@ -220,20 +225,15 @@ function execute(f) {
     mode = f.boss?.mode,
     artKind = special(f);
   const aimAt = (f.targetIndex && mate()) || S;
-  const damage = f.boss?.keeper
-    ? keeperDamage(f)
-    : f.escort
-      ? 22 + zones[f.r].level * 2
-      : f.retainer
-        ? 48 + (p - 1) * 6
-        : (f.boss ? (f.boss.major ? 36 : 29) : f.elite ? 23 : 11) + zones[f.r].level * 2.05 + (p - 1) * 3;
+  const damage = enemyForce(f);
   f.cool = f.boss
     ? 0.81 - p * 0.138 + Math.random() * 0.11
     : f.elite
       ? 0.76
       : (f.role === 'sniper' ? 2.19 : 1.44) + Math.random() * 0.27;
+  f.cool *= recoveryPace(f);
   f.flash = 0.159;
-  f.recovery = 0.367;
+  f.recovery = 0.367 * recoveryPace(f);
   f.lastMove = kind;
   if (f.boss?.keeper) {
     keeperStrike(f, kind);
@@ -247,11 +247,11 @@ function execute(f) {
   const shots = angles(f);
   f.attack = null;
   if (kind === 'rush') {
-    f.chargeSpeed = f.boss?.keeper ? 1196 + p * 117 : 865 + p * 107;
+    f.chargeSpeed = f.boss?.keeper ? 1196 + p * 117 : (865 + p * 107) * (1 + pressure(f) * 0.039);
     f.rush = f.range / f.chargeSpeed;
-    f.cool = f.rush + 0.23;
+    f.cool = f.rush + 0.23 * recoveryPace(f);
     f.recovery = f.rush + 0.18;
-    f.closeIn = f.boss?.keeper ? 0.89 : 1.25;
+    f.closeIn = f.boss?.keeper ? 0.89 : 1.25 * recoveryPace(f);
     f.rushHit = 0;
     tone('dash');
     return;
@@ -264,7 +264,7 @@ function execute(f) {
         : { snipe: 968, arrow: 590, knives: 423, frostbolt: 444, line: 668 }[kind] ||
           (f.boss ? 466 + p * 52 : 390);
     for (const theta of shots)
-      shot(f, theta, speed, damage, f.range, true, {
+      shot(f, theta, speed * projectilePace(f), damage, f.range, true, {
         color: tint[styleFor[kind][0]],
         kind: f.retainer?.venom ? 'needle' : kind,
         source: f,
@@ -284,7 +284,7 @@ function execute(f) {
     // A three-note countercall can still hurt the player when the squad is gone.
     if (kind === 'rally')
       for (const theta of shots)
-        shot(f, theta, 367, damage, f.range, true, { kind, color: tint[4], source: f });
+        shot(f, theta, 367 * projectilePace(f), damage, f.range, true, { kind, color: tint[4], source: f });
     for (let ally of squad) {
       ally.aggro = true;
       ally.protect = 2.7;
@@ -338,7 +338,7 @@ function execute(f) {
   }
   if (kind === 'bomb' && f.role === 'bomber' && !chamber) {
     airRun(f.dest, cos(a) < 0 ? -1 : 1, 'enemy', damage * 1.33);
-    f.cool = 2.47;
+    f.cool = 2.47 * recoveryPace(f);
     return;
   }
   for (const m of f.marks) hazard(m.x, m.y, m.r, damage, m.delay, kind, f);
@@ -361,7 +361,7 @@ function chargeStep(f, dt) {
     const flag = player === S ? 1 : 2;
     if (player.hp && !(f.rushHit & flag) && dist(f, player) < f.rad + 28) {
       f.rushHit |= flag;
-      hurt(f.boss?.keeper ? keeperDamage(f) + 12 : 34 + f.phase * 4 + zones[f.r].level * 2, f, player);
+      hurt(f.boss?.keeper ? keeperDamage(f) + 12 : 36 + f.phase * 4 + pressure(f) * 6.1, f, player);
     }
   }
   if (f.rush) fx(f.x, f.y, '#ffc978', 1);

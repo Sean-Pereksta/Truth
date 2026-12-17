@@ -357,6 +357,10 @@ function focusControl(el) {
   el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 function menuBumper(delta) {
+  if (onCover(menu)) {
+    coverBumper(delta);
+    return;
+  }
   if (menu === 'controls') {
     selectPadConfig(1 - configScout);
     return;
@@ -515,7 +519,7 @@ function gamepad() {
     // A co-op partner may still be running or aiming when you open a panel.
     // Only a fresh tilt or press transfers menu focus to the other pad.
     const live = tapped || (tilted && (!menu || !wasTilted || activeInput === i));
-    if (i === 1 && !paired) {
+    if (i === 1 && !paired && activeSlot >= 0 && menu !== 'controls') {
       if (!menu && pressed(9) && togglePartner()) {
         s.using = true;
         activeInput = 1;

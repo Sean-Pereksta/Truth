@@ -28,7 +28,7 @@ function simulation(name, fn) {
     vm.runInContext(
       `
    Math.random=seed(8105);
-   const tone=()=>{},save=()=>{},reveal=()=>{},toast=()=>{},show=()=>{},weather=()=>climate(region(),S.seconds).wx;
+   save=()=>{};const tone=()=>{},reveal=()=>{},toast=()=>{},show=()=>{},weather=()=>climate(region(),S.seconds).wx;
    let mouse=null,lastRad=0;
    function camera(){}
    function travel(o){Object.assign(S,{x:o.x,y:o.y})}
@@ -940,4 +940,186 @@ simulation('The 11 field specialties have distinct mechanics beyond the 14 troph
   equip('armor_recon_rigger');
   dash(1, 0);
   assert.equal(P.roll, 0.72 * 1.15);
+});
+
+simulation(
+  'The camp lessons give only basic supplies, allow either scout to practise and never farm kills',
+  () => {
+    S = newPatrol();
+    P = hero();
+    populate();
+    assert.equal(region(), 4);
+    assert.equal(lessonPoint(S)?.name, 'Saffron');
+    assert.ok(campSafety(S));
+    assert.equal(S.bag.length, 4);
+    assert(S.bag.every((id) => items[id].rarity === 0));
+    assert(foes.every((f) => dist(f, camps[4]) >= 430));
+    const hp = S.hp;
+    hurt(500);
+    assert.equal(S.hp, hp);
+    for (let i = 0; i < 4; i++) {
+      const target = lesson();
+      assert.equal(target.step, i);
+      assert.equal(lessonPoint(target), target);
+      assert(validLessons(S.orchard));
+      finishLesson();
+    }
+    const f = foes.find((f) => f.practice);
+    assert(f && dist(f, rangePost) < 1 && !obstacle(f.x, f.y, 15));
+    assert.equal(S.ally, 0);
+    assert.equal(S.med, 4);
+    hit(f, 60, 0);
+    assert.equal(S.orchard.hits, 0, 'An ally cannot finish training for the player');
+    hit(f, 55, 0, 0, false, S);
+    hit(f, 10, 0, 0, false, S);
+    assert.equal(S.orchard.hits, 1, 'Only one credit per volley');
+    S.second = newScout();
+    S.seconds += 0.31;
+    hit(f, 15, 0, 0, false, S.second);
+    populate();
+    const resumed = foes.find((f) => f.practice);
+    assert.equal(resumed.hp, 1);
+    hit(resumed, 13, 0, 0, false, S);
+    assert.equal(lesson().step, 5);
+    finishLesson();
+    assert.equal(completedLessons(S), 3);
+    assert.equal(S.coins, 33);
+    assert.equal(S.scrap, 10);
+    assert.equal(S.mark.name, 'Berlin market');
+    assert.equal(S.kills[4], 0);
+    assert.equal(S.opponents.length, 0);
+    assert.equal(S.bag.length, 4);
+    assert(!campSafety(S));
+    assert(!lesson());
+    assert(validLessons(S.orchard));
+    assert(!validLessons({ stage: 5, hits: 0 }));
+    assert(!validLessons({ stage: 4, hits: 3 }));
+    assert.equal(completedLessons(fresh()), 0);
+  },
+);
+simulation('Front doors and full shop rows sort by depth across their whole sloped footprint', () => {
+  assert(rows.length >= 9);
+  for (const row of rows) {
+    for (const count of [frontageSections(row), 66]) {
+      const span = row.w / count;
+      for (let k = 0; k < count; k++) {
+        const x = row.x + (k + 0.5) * span,
+          at = shopDepth(row, x, span);
+        for (const edge of [x - span / 2 - 32, x, x + span / 2 + 32]) {
+          const y = frontY(row, edge);
+          assert(at < y + 1, 'Civilian on the doorstep must be visible');
+          assert(at > y - 110, 'The rear lane must be behind the facade');
+        }
+      }
+    }
+  }
+  for (const o of civilians)
+    assert(!obstacle(o.hx, o.hy, 10), 'Civilian in an obstacle at ' + o.hx + ',' + o.hy);
+});
+simulation(
+  'Legendary armor only comes from gated keepers. All early patrol rewards respect their tiers',
+  () => {
+    const legendary = all.filter((i) => i.rarity === 4);
+    assert.equal(legendary.length, 14);
+    for (const i of legendary) {
+      const owner = keeperOf(i.id);
+      assert(owner && owner.need >= 5 && owner.item === i.id);
+      assert.equal(i.group, 'Armor');
+      assert(!stock.includes(i.id));
+    }
+    assert(shopPool.every((i) => i.rarity <= 2));
+    for (const b of bosses) {
+      const i = items[bossDrops[b.id]];
+      assert(i && i.rarity < 4);
+      if (b.r === 4) assert.equal(i.rarity, b.major ? 2 : 1);
+    }
+    const lieutenant = bosses.find((b) => b.name === 'Lieutenant Ember');
+    assert.equal(bossDrops[lieutenant.id], 'triplethunder');
+    assert.equal(items.triplethunder.damage, 8);
+    for (const floors of vaultRoster)
+      for (const [depth, gear] of floors.entries()) for (const i of gear) assert.equal(i.rarity, depth + 1);
+    S = newPatrol();
+    for (const o of caches) {
+      const i = items[supplyItem(o, o.rgn)];
+      assert(stock.includes(i.id) && i.rarity < 3);
+      if (o.title !== 'Cache' && o.rgn === 4) assert.equal(i.rarity, 1);
+    }
+    assert.deepEqual([...new Set(all.filter(canResearch).map((i) => i.rarity))], [0]);
+    S.dead.push(lieutenant.id);
+    assert.equal(max(...all.filter(canResearch).map((i) => i.rarity)), 1);
+    S.dead.push(4, 3);
+    assert.equal(max(...all.filter(canResearch).map((i) => i.rarity)), 2);
+  },
+);
+simulation('Only new patrol types raise threat. Engaged opponents keep their HP and warning timing', () => {
+  S = newPatrol();
+  populate();
+  const idle = foes.find((f) => !f.boss && f.r === 4 && f.role === 'guard');
+  const casting = spawn(0, 124, 4, 'guard');
+  casting.aggro = true;
+  telegraph(casting, 'shot');
+  const injured = spawn(0, 131, 4, 'guard');
+  injured.hp--;
+  const bare = { r: 4, role: 'guard' };
+  assert.equal(zoneThreat(4), 1);
+  assert.equal(idle.max, 61);
+  for (let extra of [
+    { boss: {} },
+    { decoy: true },
+    { retainer: {} },
+    { practice: true },
+    { raider: true },
+    { source: 0 },
+  ])
+    patrolVictory({ ...bare, ...extra });
+  assert.equal(S.opponents.length, 0);
+  for (let i = 0; i < 14; i++) patrolVictory(bare);
+  assert.equal(zoneThreat(4), 1);
+  const wait = casting.wind;
+  patrolVictory({ r: 5, role: 'knife' }); // Even if the defeated type was in a region already at the ceiling.
+  assert.equal(zoneThreat(4), 2);
+  assert.equal(idle.max, 89);
+  assert.equal(idle.threat, 2);
+  assert.equal(injured.hp, 60);
+  assert.equal(injured.max, 61);
+  assert.equal(casting.wind, wait);
+  assert.equal(casting.threat, 1);
+  for (const role of ['officer', 'shield', 'sniper']) patrolVictory({ r: 4, role });
+  assert.equal(zoneThreat(4), 3);
+  assert.equal(idle.max, 121);
+  assert.equal(zoneThreat(5), 6);
+  assert.equal(idle.threat, 3);
+  assert.equal(casting.max, 61);
+  for (let t = 1; t < 6; t++) {
+    const first = { threat: t, phase: 1 },
+      next = { threat: t + 1, phase: 1 };
+    assert(enemyHealth(false, 'guard', t) < enemyHealth(false, 'guard', t + 1));
+    assert(enemyForce(first) < enemyForce(next));
+    assert(warningPace(first) > warningPace(next));
+    assert(recoveryPace(first) > recoveryPace(next));
+    assert(projectilePace(first) < projectilePace(next));
+  }
+  assert.equal(warningPace({ boss: { keeper: true }, threat: 6 }), 1);
+  assert.equal(projectilePace({ retainer: {}, threat: 6 }), 1);
+  populate();
+  assert.equal(foes.find((f) => !f.boss && f.r === 4 && f.role === 'guard').max, idle.max);
+});
+simulation('Tougher guards find a clear firing lane around cover and punish standing still faster', () => {
+  const skirmish = (types, r) => {
+    S = { ...fresh(), opponents: roles.slice(0, types), x: 0, y: 115 };
+    clearScene();
+    P = hero();
+    const f = spawn(252, 115, r, 'guard');
+    f.aggro = true;
+    Math.random = seed(231);
+    for (let k = 0; k < 60 * 12 && S.hp > 0; k++) {
+      S.seconds += 1 / 60;
+      updateCombat(1 / 60, { x: 0, y: 0 }, false);
+    }
+    return { hp: S.hp, elapsed: S.seconds };
+  };
+  const [a, b, c, d] = [skirmish(0, 4), skirmish(2, 4), skirmish(5, 4), skirmish(5, 5)];
+  assert(a.hp > b.hp && b.hp > c.hp && c.hp > 0);
+  assert.equal(d.hp, 0);
+  assert(d.elapsed < 10);
 });

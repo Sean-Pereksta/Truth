@@ -144,6 +144,11 @@ function marketLife() {
     prop('n12', point.x, point.y, 51, 15, { code: caches.length, action: 'chest', title: 'Cache', rgn: 4 }),
   );
 }
+// A long sloped shopfront can span almost 200 units of depth. Its center
+// cannot represent both end doors. Keep each section within the width of
+// one pair of feet in depth, including when no scout is behind the roof.
+const frontageSections = (row) => max(1, Math.ceil(abs(row.slope * row.w) / 18));
+const shopDepth = (row, x, span) => frontY(row, x) - abs(row.slope) * (span * 0.5 + 32) - 4;
 function paintRows(q, t) {
   for (let row of rows) {
     let { x, base, w, h, slope, id } = row;
@@ -158,11 +163,14 @@ function paintRows(q, t) {
         : [0.62, 0.715, 0.86][top];
     // Each shop gets its own depth and occlusion test. The source roofline
     // remains uncut. The player can walk the entire service lane behind it.
-    const obscured = squad().filter((p) => p.y < frontY(row, p.x) && p.y > frontY(row, p.x) - h / D - 82);
-    const cuts = obscured.length ? Array.from({ length: 67 }, (_, i) => i / 66) : [0, 1];
-    for (let j = 1; j < cuts.length; j++) {
-      const a = cuts[j - 1],
-        b = cuts[j],
+    const obscured = squad().filter(
+      (p) =>
+        p.x > x - 152 && p.x < x + w + 152 && p.y < frontY(row, p.x) && p.y > frontY(row, p.x) - h / D - 82,
+    );
+    const sections = obscured.length ? 66 : frontageSections(row);
+    for (let j = 1; j <= sections; j++) {
+      const a = (j - 1) / sections,
+        b = j / sections,
         u = (a + b) * 0.5,
         X = x + u * w,
         Y = frontY(row, X);
@@ -178,7 +186,7 @@ function paintRows(q, t) {
       }
       q.push({
         x: X,
-        y: Y - 8,
+        y: shopDepth(row, X, w / sections),
         render: () => {
           c.save();
           const shear = slope * D + ((left - right) * h) / w;

@@ -24,16 +24,23 @@ function buildCamp(r) {
   const camp = (id, x, y, w, rad = 0, options = {}) =>
     prop('camp' + id, h.x + x, h.y + y, w, rad, { ...options, camp: r });
   const talk = { action: 'camp', title: campNames[r] };
+  if (r === 4) {
+    prop('s8', -251, 1191, 69, 15);
+    prop('s8', -184, 1222, 76, 16);
+    prop('farm6', -232, 1242, 87, 0, { box: [39, 7] });
+  }
   for (let i = 0; i < 3; i++) {
     let x = [-7, -194, 192][i],
       y = [-98, -72, -86][i];
     camp(i, x, y, 172, 0, { house: true, ...talk, door: at(x, y + 24) });
+    const station = r === 4 ? lessonSteps[[0, 2, 3][i]] : at(x + 28, y + 42);
     civilians.push({
-      ...at(x + 28, y + 42),
+      x: station.x,
+      y: station.y,
       id: 'camp' + (i + 3),
       r,
-      hx: h.x + x + 28,
-      hy: h.y + y + 42,
+      hx: station.x,
+      hy: station.y,
       phase: i * 6,
       crew: i,
     });
@@ -117,7 +124,8 @@ function campStep(dt) {
     a.rethink = max(0, (a.rethink || 0) - dt);
     a.walk = false;
     if (dist(a, lead) > 87) navigate(a, lead, dist(a, lead) > 176 ? 312 : 218, dt);
-    const f = nearestEnemy(a, 387);
+    const near = nearestEnemy(a, 387),
+      f = near?.practice ? null : near;
     const patient = squad()
       .filter((p) => p.hp && dist(a, p) < 410 && p.hp < life(p) * 0.75)
       .sort((a, b) => a.hp / life(a) - b.hp / life(b))[0];

@@ -279,6 +279,8 @@ function fresh() {
   return {
     format: key,
     version: 1,
+    orchard: null,
+    opponents: [],
     second: null,
     perks: {},
     special: 'airstrike',

@@ -386,7 +386,6 @@ kbd {
   z-index: 1;
 }
 #tip,
-#interact,
 #toast,
 #intro {
   position: absolute;
@@ -398,9 +397,24 @@ kbd {
   bottom: calc(var(--edge) + 10px);
   color: #ffe9b8;
 }
+#prompts {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(14%, 92px);
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  width: min(65%, 780px);
+}
+#prompts #toast {
+  bottom: calc(100% + 8px);
+  width: max-content;
+  max-width: 90vw;
+  text-wrap: balance;
+}
 #interact {
-  top: auto;
-  bottom: 14%;
   font-size: 16px;
   border-width: 2px;
   color: #ffdd8e;
@@ -1188,10 +1202,12 @@ hr {
     bottom: 84px;
     right: 13px;
   }
-  #interact {
-    font-size: 13px;
-    top: auto;
-    bottom: 25%;
+  #prompts {
+    bottom: max(25%, 80px);
+  }
+  #prompts :is(#interact, #use2) {
+    padding: 5px 9px;
+    font-size: 12px;
   }
   #toast {
     font-size: 13px;
@@ -1217,8 +1233,19 @@ hr {
     overflow: auto;
   }
   .service .illustration {
-    height: 140px;
-    background-size: cover;
+    height: min(22vh, 150px);
+  }
+  .service .illustration:not(.fill) {
+    background-size: contain;
+  }
+  #prompts {
+    bottom: max(24%, 142px);
+    flex-direction: column;
+    width: 57%;
+  }
+  #prompts #toast {
+    padding: 6px 12px;
+    font-size: 12px;
   }
   .service section,
   .book,
@@ -1748,10 +1775,6 @@ hr {
   top: calc(var(--edge) + 183px + clamp(93px, 9vw, 155px));
 }
 #use2 {
-  position: absolute;
-  bottom: 132px;
-  left: 50%;
-  transform: translateX(-50%);
   color: #ffeace;
   border: 1px solid #fda989;
   border-radius: 21px;
@@ -1776,7 +1799,6 @@ hr {
     display: none;
   }
   #use2 {
-    bottom: 92px;
     font-size: 11px;
   }
   .pairMode #boss {
@@ -2486,12 +2508,12 @@ hr {
     bottom: calc(var(--edge) + 54px);
   }
   #padShortcuts1 {
-    top: calc(var(--edge) + 101px);
+    top: calc(var(--edge) + 113px);
     font-size: 10px;
     gap: 6px;
   }
   .pairMode.padPearl #minimap {
-    top: calc(var(--edge) + 143px);
+    top: calc(var(--edge) + 151px);
   }
   #hud .padKey {
     font-size: 11px;

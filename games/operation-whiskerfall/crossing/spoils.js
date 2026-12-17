@@ -77,6 +77,34 @@ for (const z of zones) {
   const regionGear = shopPool.filter((i) => i.group === 'Armor' && i.region === z.r);
   regionGear.forEach((item, n) => guardGear[2 * z.r + (n % 2)][floor(n / 2)].push(item));
 }
+// This campaign has its own progression. Original catalog rarity is not a
+// reliable proxy for difficulty here: an early patrol and an endgame trial
+// used to guarantee the same tier. Set grades from actual encounter owners.
+function tuneDropTiers() {
+  for (const item of all) {
+    const trophy = keeperOf(item.id);
+    const b = bosses[bossOwner(item.id)];
+    if (trophy) item.rarity = item.id === trophy.item ? 4 : 3;
+    else if (b) {
+      const level = zones[b.r].level;
+      item.rarity = b.major ? (level >= 4 ? 3 : 2) : level <= 2 ? 1 : level === 6 ? 3 : 2;
+      item.region = b.r;
+    } else if (stock.includes(item.id)) {
+      const level = item.level || zones[item.region].level;
+      item.rarity = level <= 4 ? 0 : level <= 9 ? 1 : 2;
+    } else if (item.id === 'smoke') item.rarity = 0;
+  }
+  for (const [v, floors] of vaultRoster.entries())
+    for (const [depth, gear] of floors.entries()) {
+      // The first floor teaches the enemy family. Its best equipment lives
+      // behind the deeper encounters, especially in dangerous districts.
+      for (const item of gear) item.rarity = depth === 2 ? 3 : depth + 1;
+    }
+  // The three Berlin shotguns have different handling. Their complete
+  // salvos should be useful at close range without erasing later commanders.
+  for (const [id, dmg] of Object.entries({ triplethunder: 8, anvil: 11, cinderwheel: 14, clock: 21 }))
+    items[id].damage = dmg;
+}
 function originFor(id) {
   const k = keeperOf(id);
   if (k) {
@@ -155,4 +183,22 @@ function huntButton(i) {
   if (boss) return btn('boss:' + boss.id, 'Track ' + boss.name, 'primary', S.dead.includes(boss.id));
   if (entry) return btn('vaultPin:' + v, 'Track entrance', 'primary');
   return btn('resource:' + i.region, 'Track market');
+}
+
+// Research draws only from market stock. Uncommon plans open with a
+// first field victory, Rare plans after two regional liberations.
+function canResearch(i) {
+  return (
+    !!i &&
+    stock.includes(i.id) &&
+    i.rarity <= (S.dead.filter((n) => n < 9).length >= 2 ? 2 : S.dead.length ? 1 : 0)
+  );
+}
+function supplyItem(o, r) {
+  let pool = shopPool.filter((i) => i.region === r && !S.found.includes(i.id));
+  if (o.title !== 'Cache' && pool.length) {
+    const top = max(...pool.map((i) => i.rarity));
+    pool = pool.filter((i) => i.rarity === top);
+  }
+  return pool.length ? pool[o.code % pool.length].id : 'boots' + r;
 }

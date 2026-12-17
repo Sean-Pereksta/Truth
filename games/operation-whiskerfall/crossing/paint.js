@@ -18,6 +18,8 @@ const url = (id) =>
 async function loadPaint() {
   const names = [
     ...minnowArt.map((s) => 'inn-' + s),
+    'title-heroes',
+    'target-dummy',
     'limestone',
     'stone',
     'town0',
@@ -481,7 +483,9 @@ function scenery(p, t) {
       (chamber && (p.r || p.talus)) ||
       id === 'n13' ||
       id === 'n14') &&
-    squad().some((a) => abs(a.x - x) < w * 0.48 + 16 && (p.y - a.y) * D < h + 25 && a.y <= p.y + 4);
+    squad().some(
+      (a) => abs(a.x - x) < w * 0.48 + 16 && (p.y - a.y) * D < h + 25 && a.y <= sceneryDepth(p) + 4,
+    );
   c.save();
   if (behind)
     c.globalAlpha = clamp(0.62 + (0.46 * min(...squad().map((a) => abs(a.x - x)))) / (w * 0.5), 0.62, 1);
@@ -786,6 +790,7 @@ function render(t) {
     for (let col = -1; col <= 1; col++) if (col * DX + 150 < r && col * DX + 1040 > l) water(col, a, b, t, q);
     for (let row = -1; row <= 1; row++)
       if (row * DY - 727 > top - 70 && row * DY - 727 < bot + 210) rail(row * DY - 727, l, r, S.seconds, q);
+    paintRoute(t);
     paintRows(q, t);
   }
   const visible = nearby(cam.x, cam.y + 145, (W * 0.5) / z + 200, (H * 0.5) / z / D + 320).filter(
@@ -797,6 +802,7 @@ function render(t) {
       q.push({ x: p.x, y: chamber.y - chamber.h - 1, render: () => scenery(p, t) });
     else q.push(p);
   }
+  paintLesson(q, t);
   drawAlly(q, t);
   if (!chamber)
     for (const o of civilians)
@@ -810,18 +816,19 @@ function render(t) {
         });
   paintSpecials(q, t, false);
   drawCombat(q, t, false);
-  for (const p of squad()) {
-    const m = motionOf(p);
-    q.push({
-      x: p.x,
-      y: p.y,
-      render: () => {
-        oval(p.x, p.y * D, 28, 8, '#130e22ad', mate() ? (p === S ? '#51e0ce9c' : '#fff1cfbf') : null, 1.6);
-        cat(p.x, p.y * D - (m.roof || 0) - sin(((m.leap || 0) / 0.44) * PI) * 66, t, m, false, p);
-      },
-    });
-  }
-  q.sort((a, b) => a.y - b.y);
+  if (activeSlot >= 0)
+    for (const p of squad()) {
+      const m = motionOf(p);
+      q.push({
+        x: p.x,
+        y: p.y,
+        render: () => {
+          oval(p.x, p.y * D, 28, 8, '#130e22ad', mate() ? (p === S ? '#51e0ce9c' : '#fff1cfbf') : null, 1.6);
+          cat(p.x, p.y * D - (m.roof || 0) - sin(((m.leap || 0) / 0.44) * PI) * 66, t, m, false, p);
+        },
+      });
+    }
+  q.sort((a, b) => sceneryDepth(a) - sceneryDepth(b));
   for (let p of q)
     if (p.render) p.render();
     else scenery(p, t);
@@ -884,6 +891,7 @@ function drawCombat(q, t, front) {
         abs(f.y - cam.y) > H / 2 / D / cam.z + 360
       )
         continue;
+      if (f.practice) continue;
       if (f.cast) tell(f);
       q.push({ ...f, render: () => enemyPaint(f, t) });
     }
