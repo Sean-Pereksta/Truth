@@ -884,8 +884,8 @@ async function boot() {
   makeWorld();
   S = restore();
   snowfall(0);
-  startTerrainWorker();
   await loadPaint();
+  await startTerrainWorker();
   resize();
   setupHUD();
   input();

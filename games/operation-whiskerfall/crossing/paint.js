@@ -127,13 +127,23 @@ async function loadPaint() {
   vapour.filter = 'saturate(.18) brightness(1.62)';
   vapour.drawImage(art.effect6, 0, 0, steam.width, steam.height);
   art.steam = steam;
+  makeGroundPatterns();
+  patterns[5] = ctx.createPattern(art.stonefloor, 'repeat');
+}
+
+function terrainSurface(width, height) {
+  if (typeof document === 'undefined') return new OffscreenCanvas(width, height);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+function makeGroundPatterns() {
   // Mirror texture edges to avoid seams between streamed ground cells.
   for (let j = 0; j < 8; j++) {
     const i = j % 4;
-    const canvas = document.createElement('canvas'),
-      s = (j < 4 ? [449, 315, 410, 322] : [349, 292, 357, 356])[i];
-    canvas.width = 2 * s;
-    canvas.height = 2 * round(s * 0.68);
+    const s = (j < 4 ? [449, 315, 410, 322] : [349, 292, 357, 356])[i];
+    const canvas = terrainSurface(2 * s, 2 * round(s * 0.68));
     let g = canvas.getContext('2d');
     g.translate(s, canvas.height / 2);
     for (let a of [-1, 1])
@@ -158,7 +168,6 @@ async function loadPaint() {
   patterns[0] = ctx.createPattern(art.wet, 'repeat');
   patterns[0].setTransform(new DOMMatrix().scale(0.52, 0.34));
   patterns[4] = patterns[0];
-  patterns[5] = ctx.createPattern(art.stonefloor, 'repeat');
 }
 // Applying a filter to the live canvas can force a readback of the entire
 // battlefield for each hit, projectile and dash echo. Tint only the local
@@ -257,10 +266,29 @@ function tile(i, j) {
     tiles.set(k, old);
     return old;
   }
-  const a = document.createElement('canvas'),
+  const painted = drawTerrainTile(i, j, tileProps(i, j));
+  rememberTile(k, painted);
+  return painted;
+}
+function rememberTile(k, surface) {
+  const limit = max(52, (Math.ceil(W / 512 / cam.z) + 3) * (Math.ceil(H / 512 / cam.z) + 3));
+  while (tiles.size >= limit) {
+    const first = tiles.keys().next().value;
+    tiles.get(first).close?.();
+    tiles.delete(first);
+  }
+  tiles.set(k, surface);
+}
+function tileProps(i, j) {
+  return nearby(i * 512 + 256, (j * 512 + 256) / D, 493, 574);
+}
+// Both the worker and the synchronous fallback draw the same ground, down
+// to the seed for a single leaf. Only static objects are baked into a tile.
+function drawTerrainTile(i, j, objects, masks) {
+  const saved = c;
+  const a = terrainSurface(514, 514),
     x = i * 512,
     y = j * 512;
-  a.width = a.height = 514;
   c = a.getContext('2d');
   c.translate(1 - x, 1 - y);
   c.fillStyle = patterns[1];
@@ -268,7 +296,7 @@ function tile(i, j) {
   c.fillStyle = '#13243774';
   c.fillRect(x - 1, y - 1, 514, 514);
   const rand = seed(8987254 + i * 35791 + j * 736);
-  terrainCell(x, y);
+  terrainCell(x, y, masks);
   if (x < 1850 && x + 512 > -1100 && y < 720 && y + 512 > -1100) berlinStreets();
   for (let row of rows)
     if (
@@ -280,7 +308,7 @@ function tile(i, j) {
       districtGutter(row);
   for (let town of towns)
     if (town.i && abs(x + 256 - town.x) < 717 && abs(y + 256 - town.y * D) < 557) villageWalk(town);
-  groundDetails(x, y);
+  groundDetails(objects);
   // Flecks of fallen leaves and pale seeds, generated once per tile.
   for (let q = 0; q < 535; q++) {
     const u = x + rand() * 512,
@@ -290,10 +318,7 @@ function tile(i, j) {
     c.ellipse(u, v, rand() * 3 + 0.7, rand() * 1.4 + 0.2, rand() * PI, 0, TAU);
     c.fill();
   }
-  c = ctx;
-  if (tiles.size >= max(52, (Math.ceil(W / 512 / cam.z) + 3) * (Math.ceil(H / 512 / cam.z) + 3)))
-    tiles.delete(tiles.keys().next().value);
-  tiles.set(k, a);
+  c = saved;
   return a;
 }
 function water(col, top, bottom, t, queue) {

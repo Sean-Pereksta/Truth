@@ -30,8 +30,8 @@ function rosette(x, y, r, flower = false) {
   oval(0, 0, r - (flower ? 39 : 11), r - (flower ? 39 : 11), flower ? '#846961' : '#4b3828');
   c.restore();
 }
-function groundDetails(x, y) {
-  for (let p of nearby(x + 256, (y + 256) / D, 493, 574)) {
+function groundDetails(objects) {
+  for (let p of objects) {
     const u = p.x,
       v = p.y * D,
       w = p.w;
@@ -139,15 +139,10 @@ function terrainMasks(x, y) {
     }
   return data;
 }
-function terrainCell(x, y) {
-  const key = x / 512 + ':' + y / 512;
-  const data = terrainReady.get(key) || terrainMasks(x, y);
-  terrainReady.delete(key);
-  const small = document.createElement('canvas');
-  small.width = small.height = 129;
+function terrainCell(x, y, data = terrainMasks(x, y)) {
+  const small = terrainSurface(129, 129);
   const mask = small.getContext('2d');
-  const layer = document.createElement('canvas');
-  layer.width = layer.height = 514;
+  const layer = terrainSurface(514, 514);
   const g = layer.getContext('2d');
   for (let j of [2, 0, 1]) {
     if (j === 2 && (y < 482 || x > 1950 || x < -2520)) continue;
@@ -296,9 +291,7 @@ function buildPavement(row) {
   const w = row.w,
     r = row.district,
     scale = 2;
-  const layer = document.createElement('canvas');
-  layer.width = (w + 256) * scale;
-  layer.height = 306 * scale;
+  const layer = terrainSurface((w + 256) * scale, 306 * scale);
   const saved = c;
   c = layer.getContext('2d');
   c.scale(scale, scale);
@@ -414,10 +407,8 @@ function villageQuarter(r) {
   }
   for (let v = -140; v > -275; v -= 3) paths.push({ x: end, y: v });
   const curve = measureWalk(paths),
-    layer = document.createElement('canvas'),
+    layer = terrainSurface(892, 586),
     o = c;
-  layer.width = 892;
-  layer.height = 586;
   c = layer.getContext('2d');
   c.scale(2, 2);
   c.translate(0, 285);
@@ -494,22 +485,53 @@ function villageWalk(t) {
   }
 }
 
-// Compute the next roads from the very same distance functions used for
-// tree placement and navigation. Only raw mask bytes cross the thread
-// boundary, so this also works with local file URLs and no network.
+// Assemble a worker from the very same drawing functions used on the
+// main thread. A Blob keeps both entry points usable offline. Transferring
+// the rendered bitmap avoids scheduling a frame of road painting on input.
 let terrainWorker = null,
   terrainBusy = false,
   terrainIdle = false;
-const terrainReady = new Map();
 let pendingTerrain = [],
   lastTileView = '';
-function startTerrainWorker() {
-  if (!window.Worker) return;
+// Loose file URLs have opaque origins and cannot transfer image pixels to a worker.
+const localTextures = location.protocol === 'file:' && !window.crossingArt;
+
+function terrainInbox({ data }) {
+  if (data.init) {
+    Object.assign(self, data.init);
+    if (data.init.art) makeGroundPatterns();
+    return;
+  }
+  const { i, j, objects } = data;
+  if (!objects) {
+    const masks = terrainMasks(i * 512, j * 512);
+    self.postMessage(
+      { i, j, masks },
+      masks.map((m) => m.data.buffer),
+    );
+    return;
+  }
+  const bitmap = drawTerrainTile(i, j, objects).transferToImageBitmap();
+  self.postMessage({ i, j, bitmap }, [bitmap]);
+}
+
+async function startTerrainWorker() {
+  if (!window.Worker || !window.OffscreenCanvas || !window.createImageBitmap) return;
   let href;
+  const images = {};
+  const fallback = (error) => {
+    console.warn('Using the local terrain renderer.', error?.message || error);
+    for (const image of Object.values(images)) image.close();
+    terrainWorker?.terminate();
+    terrainWorker = null;
+    terrainBusy = false;
+    nextTerrain();
+  };
   try {
     const source = [
-      'const {floor,abs,min,max,round,hypot,cos,sin}=Math;',
-      'const DX=' + DX + ',DY=' + DY + ',D=' + D + ',cityPlans=' + JSON.stringify(cityPlans) + ';',
+      "'use strict';",
+      'const {floor,abs,min,max,round,hypot,cos,sin,atan2,PI}=Math, TAU=2*PI;',
+      'const patterns=[], quarterPieces=new Map(), ctx=new OffscreenCanvas(1,1).getContext("2d"); let c=ctx;',
       'const clamp=' + clamp.toString() + ';',
       ...[
         crossingOffset,
@@ -519,57 +541,123 @@ function startTerrainWorker() {
         junction,
         plazaDistance,
         roadDistance,
+        seed,
+        line,
+        oval,
+        glow,
+        pic,
+        threshold,
+        terrainSurface,
+        makeGroundPatterns,
         terrainMasks,
-      ].map((f) => f.toString()),
-      'self.onmessage=({data:[i,j]})=>{const a=terrainMasks(i*512,j*512);self.postMessage([i,j,a],a.map(d=>d.data.buffer))};',
+        terrainCell,
+        measureWalk,
+        pavementCurve,
+        layBorder,
+        buildPavement,
+        districtGutter,
+        houseSteps,
+        villageQuarter,
+        villageWalk,
+        rosette,
+        groundDetails,
+        berlinStreets,
+        drawTerrainTile,
+        terrainInbox,
+      ].map((fn) => fn.toString()),
+      'self.onmessage=terrainInbox;',
     ].join('\n');
     href = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    terrainWorker = new Worker(href);
-    terrainWorker.onmessage = ({ data: [i, j, m] }) => {
-      terrainBusy = false;
-      const id = i + ':' + j;
-      if (!tiles.has(id)) terrainReady.set(id, m);
-      nextTerrain();
-    };
-    terrainWorker.onerror = (e) => {
+    const worker = (terrainWorker = new Worker(href));
+    worker.onerror = (e) => {
       e.preventDefault();
-      terrainWorker.terminate();
-      terrainWorker = null;
+      fallback(e);
+    };
+    worker.onmessage = ({ data: { i, j, bitmap, masks } }) => {
       terrainBusy = false;
+      if (masks) {
+        warmLocalTile(i, j, masks);
+        return;
+      }
+      const id = i + ':' + j;
+      // A fast train journey or a zoom change may overtake a request.
+      if (!tiles.has(id) && pendingTerrain.some(([x, y]) => x === i && y === j)) rememberTile(id, bitmap);
+      else bitmap.close();
       nextTerrain();
     };
-  } catch {
-    terrainWorker = null;
+    if (localTextures) {
+      worker.postMessage({ init: { DX, DY, D, cityPlans } });
+      return;
+    }
+    const names = ['ground', 'stone', 'wet', 'limestone', 'portico0', 'portico1', 'portico2'];
+    const sources = await Promise.all(names.map((id) => createImageBitmap(art[id])));
+    if (terrainWorker !== worker) {
+      sources.forEach((b) => b.close());
+      return;
+    }
+    for (const [n, id] of names.entries()) images[id] = sources[n];
+    worker.postMessage(
+      { init: { DX, DY, D, cityPlans, rows, towns, zones, thresholds, art: images } },
+      sources,
+    );
+  } catch (error) {
+    fallback(error);
   } finally {
     if (href) URL.revokeObjectURL(href);
   }
 }
+
 function nextTerrain() {
-  if (chamber) return;
-  if (!terrainBusy && terrainWorker) {
-    const job = pendingTerrain.find(([i, j]) => !tiles.has(i + ':' + j) && !terrainReady.has(i + ':' + j));
-    if (job) {
-      terrainBusy = true;
-      terrainWorker.postMessage(job);
-    }
+  if (chamber) {
+    lastTileView = '';
+    return;
   }
-  if (terrainIdle || !pendingTerrain.length) return;
+  if (terrainBusy || terrainIdle) return;
+  const job = pendingTerrain.find(([i, j]) => !tiles.has(i + ':' + j));
+  if (!job) return;
+  if (terrainWorker) {
+    const [i, j] = job;
+    terrainBusy = true;
+    // Do not copy mutable game objects, linked entities or player state.
+    const objects = localTextures
+      ? null
+      : tileProps(i, j).map(
+          ({ id, x, y, w, house, marine, camp, action, flip, monument, stall, treeBed, box }) => ({
+            id,
+            x,
+            y,
+            w,
+            house,
+            marine,
+            camp,
+            action,
+            flip,
+            monument,
+            stall,
+            treeBed,
+            box: !!box,
+          }),
+        );
+    terrainWorker.postMessage({ i, j, objects });
+    return;
+  }
+  warmLocalTile(...job);
+}
+function warmLocalTile(i, j, masks) {
   terrainIdle = true;
   const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 35));
   idle(
     () => {
       terrainIdle = false;
-      if (chamber) return;
-      const job = pendingTerrain.find(
-        ([i, j]) => !tiles.has(i + ':' + j) && (!terrainWorker || terrainReady.has(i + ':' + j)),
-      );
-      if (!job) return;
-      tile(...job);
+      const id = i + ':' + j;
+      if (!chamber && !tiles.has(id) && pendingTerrain.some(([x, y]) => x === i && y === j))
+        rememberTile(id, drawTerrainTile(i, j, tileProps(i, j), masks));
       nextTerrain();
     },
     { timeout: 230 },
   );
 }
+
 function warmTerrain(l, r, t, b) {
   const x0 = floor(l / 512),
     x1 = floor(r / 512),
@@ -585,7 +673,5 @@ function warmTerrain(l, r, t, b) {
     }
   const d = ([i, j]) => hypot(i + 0.5 - (l + r) / 1024, j + 0.5 - (t + b) / 1024);
   pendingTerrain = candidates.sort((a, b) => d(a) - d(b));
-  for (const k of terrainReady.keys())
-    if (!candidates.some(([i, j]) => k === i + ':' + j)) terrainReady.delete(k);
   nextTerrain();
 }

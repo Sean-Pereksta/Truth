@@ -69,7 +69,7 @@ There are 43 body outfits for each cat. Of those, 25 have triggered powers. Read
 
 Each region has two vaults. In either vault, clear all three floors to earn an elite drop on each floor. Check the map for the number of regions you must liberate to unlock the inner vault. On the first approach, fight through three connected halls and defeat all four sentries. Passing through the gate permanently opens a shortcut for retries. Every victory awards the keeper's signature armor. If you already own it, the duplicate becomes scrap.
 
-![Queen Hoarfrost sends ice through the floor as two Glacial Hounds close in](media/golden-hoarfrost.jpg)
+![Queen Hoarfrost sends ice through the floor as two Glacial Howlers close in](media/golden-hoarfrost.jpg)
 
 <details>
 <summary>All 14 keeper locations, region requirements and rewards</summary>

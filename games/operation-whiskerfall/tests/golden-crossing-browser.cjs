@@ -40,6 +40,61 @@ async function boot(browser, touch = false) {
   await page.waitForFunction(() => window.ready, null, { polling: 100, timeout: 90000 });
   return page;
 }
+// Exercise both versions of the Blob worker. Local file images have opaque
+// origins, so only compare pixels for the packed version. Canvas rasterizers
+// can differ slightly on strokes and texture interpolation.
+async function terrain(page) {
+  const mode = await page.evaluate(async () => {
+    const finish = async () => {
+      const start = performance.now();
+      while (terrainBusy || terrainIdle || pendingTerrain.some(([i, j]) => !tiles.has(i + ':' + j))) {
+        if (performance.now() - start > 20000) throw Error('Terrain did not finish');
+        await new Promise((done) => setTimeout(done, 25));
+      }
+      if (!terrainWorker) throw Error('Terrain worker exited');
+    };
+    await finish();
+    const town = towns.find((t) => t.i === 1),
+      row = rows.find((r) => r.district != null);
+    const cells = [
+      [-1, -1],
+      [0, 0],
+      [1, -1],
+      [0, -3],
+      [floor(row.x / 512), floor((row.base * D) / 512)],
+      [floor(town.x / 512), floor((town.y * D) / 512)],
+    ];
+    for (const [i, j] of cells) {
+      const id = i + ':' + j;
+      tiles.get(id)?.close?.();
+      tiles.delete(id);
+    }
+    pendingTerrain = cells;
+    lastTileView = '';
+    nextTerrain();
+    await finish();
+    const g = terrainSurface(514, 514).getContext('2d', { willReadFrequently: true });
+    function pixels(a) {
+      g.clearRect(0, 0, 514, 514);
+      g.drawImage(a, 0, 0);
+      return g.getImageData(0, 0, 514, 514).data;
+    }
+    for (const [i, j] of cells) {
+      const a = tiles.get(i + ':' + j);
+      if (a.width !== 514 || a.height !== 514) throw Error('Unexpected tile size');
+      if (localTextures) continue;
+      if (!(a instanceof ImageBitmap)) throw Error('Missing transferred terrain bitmap');
+      const first = pixels(a),
+        second = pixels(drawTerrainTile(i, j, tileProps(i, j)));
+      let delta = 0;
+      for (let n = 0; n < first.length; n++) delta += abs(first[n] - second[n]);
+      if (delta / first.length > 2) throw Error('Terrain mismatch at ' + i + ',' + j);
+    }
+    return localTextures ? 'local masks' : 'rendered tiles and pixel parity';
+  });
+  console.log('PASS · background scenery, ' + mode);
+}
+
 async function desktop(page) {
   const run = (fn, arg) => page.evaluate(fn, arg);
   const check = async (fn, message) => assert.ok(await run(fn), message);
@@ -408,6 +463,7 @@ async function mobile(page) {
   });
   try {
     const page = await boot(browser);
+    await terrain(page);
     await desktop(page);
     await controllerMenus(page);
     await team(page);
