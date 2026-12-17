@@ -1,19 +1,59 @@
 <!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#0b172b">
-<title>Operation Whiskerfall · Golden Crossing</title>
-<link rel="stylesheet" href="crossing/field.css">
-</head><body>
-<canvas id="field" aria-label="Operation Whiskerfall, Golden Crossing adventure" tabindex="0"></canvas>
-<div id="hud"></div><div id="touch"></div>
-<div id="panel" hidden></div>
-<div id="toast" role="status"></div>
-<div id="loading"><strong>Operation Whiskerfall</strong><small>✦ &nbsp; GOLDEN CROSSING &nbsp; ✦</small><progress id="loadProgress" aria-label="Loading illustrations" value="0"></progress><span id="loadLabel" role="status">Lighting the station lamps…</span></div>
-<input hidden type="file" id="import" accept=".json,application/json">
-<script src="data/content.js"></script><script src="data/resistance-rewards.js"></script>
-<script src="data/expedition-gear.js"></script><script src="data/recon-gear.js"></script>
-<script src="data/tavern.js"></script><script src="crossing/catalog.js"></script><script src="crossing/districts.js"></script><script src="crossing/cities.js"></script><script src="crossing/world.js"></script>
-<script src="crossing/camps.js"></script><script src="crossing/keepers.js"></script><script src="crossing/spoils.js"></script><script src="crossing/moves.js"></script><script src="crossing/wings.js"></script><script src="crossing/depths.js"></script><script src="crossing/cavern.js"></script><script src="crossing/masonry.js"></script><script src="crossing/threshold.js"></script><script src="crossing/passage.js"></script><script src="crossing/traits.js"></script><script src="crossing/defeat.js"></script><script src="crossing/combat.js"></script><script src="crossing/coop.js"></script><script src="crossing/specials.js"></script><script src="crossing/flight.js"></script><script src="crossing/paving.js"></script><script src="crossing/life.js"></script><script src="crossing/snow.js"></script><script src="crossing/playerfx.js"></script><script src="crossing/telegraphs.js"></script><script src="crossing/paint.js"></script>
-<script src="crossing/minnow.js"></script><script src="crossing/menus.js"></script><script src="crossing/pads.js"></script><script src="crossing/pad-ui.js"></script><script src="crossing/game.js"></script>
-</body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+    <meta name="theme-color" content="#0b172b" />
+    <title>Operation Whiskerfall · Golden Crossing</title>
+    <link rel="stylesheet" href="crossing/field.css" />
+  </head>
+  <body>
+    <canvas id="field" aria-label="Operation Whiskerfall, Golden Crossing adventure" tabindex="0"></canvas>
+    <div id="hud"></div>
+    <div id="touch"></div>
+    <div id="panel" hidden></div>
+    <div id="toast" role="status"></div>
+    <div id="loading">
+      <strong>Operation Whiskerfall</strong><small>✦ &nbsp; GOLDEN CROSSING &nbsp; ✦</small
+      ><progress id="loadProgress" aria-label="Loading illustrations" value="0"></progress
+      ><span id="loadLabel" role="status">Lighting the station lamps…</span>
+    </div>
+    <input hidden type="file" id="import" accept=".json,application/json" />
+    <script src="data/content.js"></script>
+    <script src="data/resistance-rewards.js"></script>
+    <script src="data/expedition-gear.js"></script>
+    <script src="data/recon-gear.js"></script>
+    <script src="data/tavern.js"></script>
+    <script src="crossing/catalog.js"></script>
+    <script src="crossing/districts.js"></script>
+    <script src="crossing/cities.js"></script>
+    <script src="crossing/world.js"></script>
+    <script src="crossing/camps.js"></script>
+    <script src="crossing/keepers.js"></script>
+    <script src="crossing/spoils.js"></script>
+    <script src="crossing/moves.js"></script>
+    <script src="crossing/wings.js"></script>
+    <script src="crossing/depths.js"></script>
+    <script src="crossing/cavern.js"></script>
+    <script src="crossing/masonry.js"></script>
+    <script src="crossing/threshold.js"></script>
+    <script src="crossing/passage.js"></script>
+    <script src="crossing/traits.js"></script>
+    <script src="crossing/defeat.js"></script>
+    <script src="crossing/combat.js"></script>
+    <script src="crossing/coop.js"></script>
+    <script src="crossing/specials.js"></script>
+    <script src="crossing/flight.js"></script>
+    <script src="crossing/paving.js"></script>
+    <script src="crossing/life.js"></script>
+    <script src="crossing/snow.js"></script>
+    <script src="crossing/playerfx.js"></script>
+    <script src="crossing/telegraphs.js"></script>
+    <script src="crossing/paint.js"></script>
+    <script src="crossing/minnow.js"></script>
+    <script src="crossing/menus.js"></script>
+    <script src="crossing/pads.js"></script>
+    <script src="crossing/pad-ui.js"></script>
+    <script src="crossing/game.js"></script>
+  </body>
+</html>
