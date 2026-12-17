@@ -65,8 +65,7 @@ function drawFall(d){
  c.save();c.globalAlpha=alpha;c.translate(d.x,d.y*D);
  oval(0,1,h*(.4+.18*min(1,u*2)),h*.112,'#100b1bb8');
  if(d.facing>0)c.scale(-1,1);
- if(u<.065)c.filter='brightness(1.5) sepia(.17)';
- else if(d.actor.boss&&!d.actor.boss.major)c.filter='hue-rotate('+((d.actor.boss.id%5+1)*36)+'deg)';
- c.drawImage(row,cell*frame,0,cell,cell,-w*.48,-w+1-lift,w,w);
+ const effect=u<.065?'brightness(1.5) sepia(.17)':d.actor.boss&&!d.actor.boss.major?'hue-rotate('+((d.actor.boss.id%5+1)*36)+'deg)':'';
+ c.drawImage(colored(row,effect),cell*frame,0,cell,cell,-w*.48,-w+1-lift,w,w);
  c.restore()
 }

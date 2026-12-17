@@ -11,8 +11,8 @@ function paintFlight(run,front){
  if(abs(cam.x-x)>W*.5/cam.z+480)return;
  c.save();c.translate(x,y*D);c.scale(run.dir,1);c.globalAlpha=a;
  if(!front){
-  c.translate(28,20);c.scale(1.04,D*.8);c.filter='brightness(0)';c.globalAlpha*=.32;
-  motif(id,0,0,w);c.restore();return
+  c.translate(28,20);c.scale(1.04,D*.8);c.globalAlpha*=.32;
+  c.drawImage(colored(art[id],'brightness(0)'),-w/2,-h/2,w,h);c.restore();return
  }
  c.translate(0,-z-h*.18);c.rotate(-.028*cos(run.time*4));
  const marks=run.model===1?[[.94,.56]]:[[.641,.762],[.951,.37]];

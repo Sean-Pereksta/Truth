@@ -52,6 +52,31 @@ async function loadPaint(){
  }
  patterns[0]=ctx.createPattern(art.wet,'repeat');patterns[0].setTransform(new DOMMatrix().scale(.52,.34));patterns[4]=patterns[0];patterns[5]=ctx.createPattern(art.stonefloor,'repeat')
 }
+// Applying a filter to the live canvas can force a readback of the entire
+// battlefield for each hit, projectile and dash echo. Tint only the local
+// source sheet once. Keep a bounded working set as the player travels.
+const colorSheets=new Map();
+let colorPixels=0;
+function colored(img,effect){
+ if(!effect)return img;
+ const key=img.src+' '+effect;
+ if(colorSheets.has(key)){
+  const found=colorSheets.get(key);
+  colorSheets.delete(key);colorSheets.set(key,found);return found
+ }
+ const image=document.createElement('canvas');
+ image.width=img.width;image.height=img.height;
+ const g=image.getContext('2d',{willReadFrequently:true});
+ g.filter=effect;g.drawImage(img,0,0);
+ colorPixels+=image.width*image.height;
+ colorSheets.set(key,image);
+ while(colorSheets.size>1&&colorPixels>8*1024*1024){
+  const [oldest,old]=colorSheets.entries().next().value;
+  colorPixels-=old.width*old.height;
+  colorSheets.delete(oldest)
+ }
+ return image
+}
 function resize(){
  W=innerWidth;H=innerHeight;dpr=min(1.6,devicePixelRatio,Math.sqrt(3400000/W/H));
  field.width=round(W*dpr);field.height=round(H*dpr)
@@ -311,8 +336,8 @@ const visors=[
  'M1 147 Q14 132 62 132 C109 127 147 114 205 125',
  'M1 146 Q12 137 42 139 L40 143 Q59 144 83 136 Q154 111 206 126'
 ].map(d=>({lip:new Path2D(d),mask:new Path2D(d+' L208 0 L0 0 Z')}));
-function wearHeadgear(g,id){
- const image=art[items[id].icon];
+function wearHeadgear(g,id,effect){
+ const image=colored(art[items[id].icon],effect);
  if(id.startsWith('cap_')){g.drawImage(image,-58,1,116,65);return}
  const n=Number(id.at(-1));
  g.translate(-57,1);
@@ -321,15 +346,15 @@ function wearHeadgear(g,id){
  g.drawImage(image,0,0);
  g.lineJoin='round';g.lineWidth=4;g.strokeStyle='#2c181bd1';g.stroke(visors[n].lip)
 }
-function drawScoutFrame(g,player,phase,x,y,size){
- const sheet=scoutSheet(player),head=player.kit.helmet;
+function drawScoutFrame(g,player,phase,x,y,size,effect){
+ const sheet=colored(scoutSheet(player),effect),head=player.kit.helmet;
  g.save();g.translate(x,y);g.scale(size/200,size/200);
  g.drawImage(sheet,phase*200,0,200,200,0,0,200,200);
  if(head&&!matchedKit(player)){
   const [left,top,tilt]=crownPositions[phase];
   const extra=crownOffsets[player.kit.armor]?.[phase]||0;
   g.translate(left+extra,top+(extra>4?2:0));g.rotate(tilt);
-  wearHeadgear(g,head)
+  wearHeadgear(g,head,effect)
  }
  g.restore()
 }
@@ -340,15 +365,14 @@ function cat(x,y,t,m=P,preview=false,player=S){
  const h=69,size=78,kit=player.kit;
  c.save();c.translate(x,y);c.scale(f,1);
  if(!preview&&m.inv>0)c.globalAlpha*=m.hide>0?.43:.68+.24*sin(t*38);
- if(m.hit>0)c.filter='brightness(2.3)';
- if(down)c.filter='grayscale(.53) brightness(.76)';
+ const effect=down?'grayscale(.53) brightness(.76)':m.hit>0?'brightness(2.3)':m.echo?'brightness(2)':'';
  if(!walk&&!dash&&!down)c.translate(0,-sin(3*t+(player===S?0:2))*.78);
  if(!down){
   c.save();c.translate(-11,-h*.34);hand(items[player.load[1-player.active]],-2.45,.73,true);c.restore();
  }
  // Each torso has its own idle, stride, passing frame and diving frame.
  // Hats, charms, boots and tools remain interchangeable with that outfit.
- drawScoutFrame(c,player,phase,-size/2-(phase?8:3),-size,size);
+ drawScoutFrame(c,player,phase,-size/2-(phase?8:3),-size,size,effect);
  if(!dash&&!down){
   if(kit.boots&&!walk)pic(items[kit.boots].icon,2,1,28,14);
   if(kit.accessory)pic(items[kit.accessory].icon,4,-h*.31,9);
@@ -450,7 +474,7 @@ function drawCombat(q,t,front){
   }
   for(const p of squad())paintDash(p);
   for(const e of echoes){
-   c.save();c.globalAlpha=e.t*.98;c.filter='brightness(2)';cat(e.x,e.y*D,t,{...motionOf(e.player),aim:e.aim},false,e.player);c.restore()
+   c.save();c.globalAlpha=e.t*.98;cat(e.x,e.y*D,t,{...motionOf(e.player),aim:e.aim,echo:true},false,e.player);c.restore()
   }
   return
  }

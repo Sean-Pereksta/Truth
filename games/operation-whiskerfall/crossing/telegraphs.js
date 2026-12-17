@@ -96,15 +96,12 @@ function enemyPaint(f,t){
  if(f.elite||f.protect)glow(x,y-29,h*.78,f.elite?'255,171,33':'94,206,240',.52,.84);
  c.save();c.translate(x,y);
  if(f.decoy)c.globalAlpha=.58;
- if(f.hurt)c.filter='brightness(1.7) sepia(.23)';
- else if(f.chill)c.filter='hue-rotate(158deg)';
- else if(f.burn)c.filter='sepia(.5) saturate(2.1)';
- else if(isBoss&&!major)c.filter='hue-rotate('+((isBoss.id%5+1)*36)+'deg)';
+ const effect=f.hurt?'brightness(1.7) sepia(.23)':f.chill?'hue-rotate(158deg)':f.burn?'sepia(.5) saturate(2.1)':isBoss&&!major?'hue-rotate('+((isBoss.id%5+1)*36)+'deg)':'';
  if(f.walk)c.translate(0,-abs(sin(f.step))*5);
  c.rotate(face*((f.walk?sin(f.step)*.036:0)+(f.rush?.09:0)));
  c.translate(face*(f.flash*69-wind*4),0);
  if(face>0)c.scale(-1,1);
- c.drawImage(img,s*frame,0,s,s,-w*.47,-w+2+sin(t*3+f.hx)*1.9,w,w);
+ c.drawImage(colored(img,effect),s*frame,0,s,s,-w*.47,-w+2+sin(t*3+f.hx)*1.9,w,w);
  if(f.shield>0){
   const a=PI;
   c.beginPath();c.ellipse(-w*.25,-h*.36,w*.22,h*.35,0,a-1.17,a+1.17);c.lineWidth=6;c.strokeStyle='#302133';c.stroke();
@@ -193,8 +190,8 @@ function projectileArt(b){
   const shot=b.type==='shotgun',w=shot&&!b.slug?24:b.type==='sniper'?68:b.enemy?24:40;
   const length=min(w,hypot(x-b.sx,y-b.sy*D+21)+3);
   c.save();c.translate(x,y);c.rotate(rot);
-  if(b.enemy)c.filter='hue-rotate(-36deg) saturate(1.75)';
-  drawVfx(24,-length*.42,0,length,0,b.slug?13:b.enemy?12:7);
+  const height=b.slug?13:b.enemy?12:7;
+  c.drawImage(colored(art.cast24,b.enemy?'hue-rotate(-36deg) saturate(1.75)':''),-length*.92,-height/2,length,height);
   glow(1,0,b.enemy?15:11,b.enemy?'255,64,15':'255,211,81',.7);
   c.restore();return true
  }
