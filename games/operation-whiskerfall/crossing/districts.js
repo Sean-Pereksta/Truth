@@ -69,11 +69,15 @@ function paintRows(q,t){
   const left=local?1:[.975,.96,1][top],right=local?[.92,.914,.89,.891,0,.86,.85,.884,.927][row.district]:[.62,.715,.86][top];
   // Each shop gets its own depth and occlusion test. The source roofline
   // remains uncut. The player can walk the entire service lane behind it.
-  const cuts=S.y<frontY(row,S.x)&&S.y>frontY(row,S.x)-h/D-82?Array.from({length:67},(_,i)=>i/66):[0,1];
+  const obscured=squad().filter(p=>p.y<frontY(row,p.x)&&p.y>frontY(row,p.x)-h/D-82);
+  const cuts=obscured.length?Array.from({length:67},(_,i)=>i/66):[0,1];
   for(let j=1;j<cuts.length;j++){
    const a=cuts[j-1],b=cuts[j],u=(a+b)*.5,X=x+u*w,Y=frontY(row,X);
-   const behind=abs(S.x-X)<152&&S.y<frontY(row,S.x)-2&&S.y>frontY(row,S.x)-h/D-82;
-   const near=behind&&cuts.length>2?clamp((frontY(row,S.x)-S.y)/65,0,1)*clamp((152-abs(S.x-X))/90,0,1)*clamp((h/D+82+S.y-frontY(row,S.x))/72,0,1):0;
+   let near=0;
+   for(const p of obscured){
+    const behind=frontY(row,p.x)-p.y;
+    near=max(near,clamp(behind/65,0,1)*clamp((152-abs(p.x-X))/90,0,1)*clamp((h/D+82-behind)/72,0,1))
+   }
    q.push({x:X,y:Y-8,render:()=>{
     c.save();
     const shear=slope*D+(left-right)*h/w;

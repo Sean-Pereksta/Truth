@@ -1,0 +1,362 @@
+'use strict';
+// Specials use the campaign's original ability ids, with an independent
+// recharge clock per scout. The field slot remains free for a gadget.
+const abilityBook=C.abilities.map((a,index)=>({...a,icon:'ability'+index}));
+const orders=Object.fromEntries(abilityBook.map(a=>[a.id,a]));
+const chargeLeft=p=>max(0,(p.specialAt||0)-S.seconds);
+function validateOrder(p,id){
+ if(p.special==null)p.special=id;
+ if(typeof p.special!=='string'||!Object.hasOwn(orders,p.special))return false;
+ if(p.specialAt==null)p.specialAt=0;
+ if(p.specialDuration==null)p.specialDuration=orders[p.special].cooldown;
+ return Number.isFinite(p.specialAt)&&p.specialAt>=0&&Number.isFinite(p.specialDuration)&&p.specialDuration>0
+}
+const sorties=[],payloads=[],fields=[],flashes=[];
+function clearSpecials(){
+ sigils.length=sorties.length=payloads.length=fields.length=flashes.length=0;
+ for(const p of squad()){
+  const m=motionOf(p);
+  m.aegis=m.mirror=m.overdrive=m.barrier=0
+ }
+}
+const atPoint=(o,d,a)=>({x:o.x+cos(a)*d,y:o.y+sin(a)*d});
+const groundPoint=({x,y})=>({x,y});
+function targetInSight(p,r,arc=PI){
+ const a=motionOf(p).aim;
+ return foes.filter(f=>f.hp>0&&!f.vanish&&dist(p,f)<r&&abs(turn(a,angle(p,f)))<arc&&clearLine(p,f))
+ .sort((a,b)=>dist(a,p)-dist(b,p))
+}
+function pickAim(p,r){
+ const m=motionOf(p);
+ if(p===S&&typeof mouse!=='undefined'&&mouse){
+  const point={x:cam.x+(mouse.x-W*.5)/cam.z,y:cam.y+(mouse.y-H*.5)/cam.z/D};
+  return dist(point,p)<=r?point:atPoint(p,r,angle(p,point))
+ }
+ const close=targetInSight(p,r,.93)[0]||nearestEnemy(p,r);
+ return close?groundPoint(close):atPoint(p,min(r,237),m.aim)
+}
+function flareFrame(row,o,size,life=.52,z=0,ref=null){
+ flashes.push({row,...groundPoint(o),size,z,ref,life,time:0})
+}
+function specialField(kind,o,r,life,p,extra={}){
+ const field={kind,...groundPoint(o),r,life,p,time:0,next:0,...extra};
+ fields.push(field);return field
+}
+function medic(p,amount){
+ if(!p.hp||p.hp>=life(p))return;
+ const n=min(round(amount),life(p)-p.hp);p.hp+=n;
+ word(p,'+'+n,'#86ffaf');flareFrame(1,p,115,.75,8,p)
+}
+function explosion(o,r,n,hot=false){
+ for(const f of foes)if(f.hp>0&&dist(f,o)<r+f.rad*.4&&clearLine(o,f)){
+  hit(f,n,angle(o,f),22,true,o.owner);if(hot){f.burn=2.5;f.burnOwner=o.owner}
+ }
+ for(const b of nearby(o.x,o.y,r))if(b.hp&&dist(b,o)<r)breakProp(b,n);
+ detonationArt(o,r)
+}
+function detonationArt(o,r){
+ flareFrame(0,o,r*1.94,.61);flareFrame(4,o,r*2.27,.43);
+ fx(o.x,o.y,'#ffbc3f',18,246);shake(3.3);tone('boom')
+}
+function passesSound(){
+ if(S.muted||typeof audio==='undefined'||!audio||audio.state!=='running')return;
+ // Two harmonics slow down on departure. Their close frequencies beat
+ // together like a pair of propeller engines.
+ const t=audio.currentTime;
+ for(const freq of [72,75,146]){
+  const engine=audio.createOscillator(),volume=audio.createGain();
+  engine.type='triangle';
+  engine.frequency.setValueAtTime(freq*1.18,t);
+  engine.frequency.exponentialRampToValueAtTime(freq,t+.95);
+  engine.frequency.exponentialRampToValueAtTime(freq*.66,t+1.98);
+  volume.gain.setValueAtTime(.0001,t);
+  volume.gain.linearRampToValueAtTime(.043,t+.8);
+  volume.gain.exponentialRampToValueAtTime(.0001,t+2.22);
+  engine.connect(volume).connect(audio.destination);engine.start(t);engine.stop(t+2.24)
+ }
+}
+
+// World coordinates for the nose, the bomb bay and the falling payload
+// all use one trajectory. A bomb leaves with the plane's horizontal speed,
+// decelerates, then reaches its exact painted landing mark under gravity.
+const passSpeed=543,fallTime=.625,runHeight=212;
+function flightPosition(run,t){
+ const d=passSpeed*(t-run.release);
+ return {x:run.x+run.dir*d,y:run.y+run.slope*d,z:run.height}
+}
+function payloadPosition(b){
+ const u=clamp((b.time-b.release)/b.fall,0,1);
+ if(b.cluster)return {...atPoint(b.origin,dist(b.origin,b)*u,angle(b.origin,b)),z:24*(1-u)+444*u*(1-u)};
+ const d=b.drift*(1-u)**2;
+ return {x:b.x-b.dir*d,y:b.y-b.slope*d,z:b.height*(b.chute?1-u:1-u*u)}
+}
+function airRun(point,dir,mode='airstrike',damage=36,delay=0,offset=0,owner=null){
+ const enemy=mode==='enemy',ally=mode==='ally',wing=mode==='bomber';
+ const chute=mode==='medic_drop'||mode==='field_supply';
+ const count=chute||ally?1:enemy?2:3;
+ const step=enemy?108:wing?143:117;
+ const fall=chute?1.22:fallTime,drift=passSpeed*fallTime*.5;
+ const slope=.11;
+ const release=(enemy?.62:.96)+delay;
+ const height=runHeight+(offset<0?26:offset>0?-16:0);
+ const r=chute?orders[mode].radius:ally?74:enemy?87:wing?126:119;
+ const run={release,height,dir,slope,enemy,time:0,mode,life:release+2.18,model:enemy?2:ally||offset||chute?1:0,
+   x:point.x-dir*(drift+step*(count-1)/2),y:point.y+offset-slope*(drift+step*(count-1)/2)};
+ if(!chamber){sorties.push(run);if(!offset)passesSound()}
+ for(let i=0;i<count;i++){
+  const t=release+i*step/passSpeed;
+  const from=flightPosition(run,t);
+  payloads.push({x:from.x+dir*drift,y:from.y+slope*drift,r,enemy,dir,slope,chute,damage,mode,owner,
+    time:0,drift:chamber?0:drift,release:chamber?t*.48:t,height,fall})
+ }
+}
+function shell(o,r,damage,delay,extra={}){
+ payloads.push({x:o.x,y:o.y,drift:46,dir:-1,slope:.18,fall:.48,height:337,release:delay,time:0,damage,r,...extra})
+}
+function resolvePayload(b){
+ if(b.chute){
+  for(const p of squad())if(p.hp&&dist(p,b)<b.r){
+   if(b.mode==='medic_drop')medic(p,65);
+   else{
+    for(const id of p.load)if(items[id].gun)p.ammo[id]=items[id].magazine;
+    motionOf(p).reload=0;p.stamina=100;word(p,'Resupplied','#bbffd9')
+   }
+  }
+  if(b.mode==='field_supply')S.med++;
+  specialField('supplies',b,69,1.04,null,{medical:b.mode==='medic_drop'});
+  flareFrame(1,b,157,.81);tone('heal');return
+ }
+ if(b.enemy){
+  for(const p of squad())if(dist(p,b)<b.r&&clearLine(b,p))hurt(b.damage,b,p);
+  detonationArt(b,b.r);return
+ }
+ explosion(b,b.r,b.damage,b.mode==='bomber');
+ if(b.cluster===1)for(let i=0;i<6;i++){
+  shell(atPoint(b,111,i*TAU/6),101,b.damage*.68,0,{cluster:2,owner:b.owner,fall:.37+i*.032,origin:b})
+ }
+}
+function barrierHit(p,n){
+ const m=motionOf(p);
+ if(!m.aegis||!m.barrier)return n;
+ const loss=min(n,m.barrier);m.barrier-=loss;
+ flareFrame(6,p,129,.31,12,p);word(p,'Shield −'+loss,'#83f6ff');
+ if(!m.barrier)m.aegis=0;
+ if(n<=loss)m.inv=.23;
+ return n-loss
+}
+function bounceShot(b){
+ if(!b.enemy)return;
+ for(const p of squad())if(p.hp&&motionOf(p).mirror>0&&dist(b,p)<orders.mirror_ward.radius){
+  b.enemy=false;b.owner=p;b.color='#85fff3';b.type='plasma';b.range=max(640,b.range);
+  b.a=b.source?.hp?angle(b,b.source):b.a+PI;b.force=9;
+  b.sx=b.x;b.sy=b.y;b.pierce=1;b.n*=2.2;b.kind='mirror';
+  flareFrame(2,b,76,.26,22);tone('parry');return
+ }
+}
+function specialDash(p,m,r){
+ const from=groundPoint(p);
+ for(let i=0;i<26;i++){
+  const v=atPoint(p,r/26,m.aim);
+  if(obstacle(v.x,v.y,14)||mate()&&dist(v,companionOf(p))>653)break;
+  Object.assign(p,v)
+ }
+ m.inv=max(m.inv,.39);m.dash=0;m.charge=m.swing=0;
+ specialField('dashstep',from,0,.45,p,{to:groundPoint(p)});
+ flareFrame(6,p,94,.31,21);tone('dash')
+}
+function useSpecial(p=S){
+ const m=motionOf(p),a=orders[p.special];
+ if(!a||!p.hp||m.roof||chargeLeft(p))return false;
+ const {id,radius:r,damage:n}=a;
+ const dir=cos(m.aim)<0?-1:1;
+ switch(id){
+ case 'airstrike':airRun(pickAim(p,628),dir,id,58,0,0,p);break;
+ case 'bomber':{
+  const point=pickAim(p,615);
+  for(let i of [0,1,-1])airRun(point,dir,id,i?50:86,abs(i)*.41+(i<0?.14:0),i*132,p);
+  break
+ }
+ case 'medic_drop':case 'field_supply':airRun(p,dir,id);break;
+ case 'shockwave':case 'flame_burst':case 'frost_nova':
+  specialField(id,p,r,.58,p,{hit:new Set(),damage:n});flareFrame(id==='shockwave'?4:id==='frost_nova'?5:0,p,r*.91,.57);break;
+ case 'smoke_bomb':
+  specialField(id,p,r,5,p);impact('smoke',p.x,p.y,r*.68);break;
+ case 'artillery':{
+  const o=pickAim(p,688);
+  for(let i=0;i<7;i++)shell(atPoint(o,i?111:0,i*2.4),111,61,.27+i*.19,{owner:p});
+  break
+ }
+ case 'lightning':
+  specialField(id,p,r,1.03,p,{hit:new Set(),damage:n});
+  flareFrame(2,p,162,.63,26);break;
+ case 'minefield':
+  for(let i=0;i<6;i++){
+   const o=atPoint(p,112,m.aim+i*PI/3);
+   specialField(id,clearLine(p,o,8,false)?o:p,101,15,p,{damage:n,owner:p})
+  }
+  break;
+ case 'reinforcements':
+  for(let i of [-1,1]){
+   const o=atPoint(p,71,m.aim+i*1.87);
+   specialField(id,clearLine(p,o,12,false)?o:p,386,8,p,{next:.48,side:i,rad:12,step:0})
+  }
+  break;
+ case 'rocket_rain':specialField(id,p,r,1.46,p,{index:0});break;
+ case 'cluster':shell(pickAim(p,440),115,77,0,{origin:groundPoint(p),fall:.7,cluster:1,owner:p});break;
+ case 'dashstep':specialDash(p,m,r);break;
+ case 'aegis_field':m.aegis=8;m.barrier=40+round(life(p)*.7);flareFrame(6,p,152,.7,0,p);break;
+ case 'gravity_well':specialField(id,pickAim(p,515),r,5,p,{damage:n});break;
+ case 'mirror_ward':m.mirror=4;flareFrame(6,p,132,.44,0,p);break;
+ case 'vital_siphon':{
+  const victims=targetInSight(p,r,1.59).slice(0,3);
+  if(!victims.length){word(p,'Face a nearby enemy');return false}
+  let total=0;
+  for(const f of victims){
+   const before=f.hp;hit(f,n,angle(p,f),0,false,p);total+=before-f.hp;
+   specialField(id,f,r,.72,p);flareFrame(7,f,91,.46,24)
+  }
+  medic(p,total*.3);flareFrame(7,p,107,.87,12,p);break
+ }
+ case 'venom_fan':
+  for(let i=-3;i<=3;i++)shot(p,m.aim+.138*i,704,n,r,false,{owner:p,toxic:true,force:3,pierce:3,color:'#a9fd6f'});
+  break;
+ case 'overdrive':m.overdrive=6;flareFrame(4,p,140,.48,18,p);break;
+ case 'revival_beacon':
+  specialField(id,p,r,5,p,{revives:new Map()});flareFrame(1,p,120,.9);break;
+ case 'orbiting_blades':
+  specialField(id,p,r,8,p,{last:new Map(),damage:n});break;
+ case 'grapple_hook':{
+  const f=targetInSight(p,r,.86).find(f=>!f.boss);
+  if(!f){word(p,'Aim at a guard in reach');return false}
+  specialField(id,p,r,.62,p,{f,damage:n});break
+ }
+ default:return false
+ }
+ p.specialAt=S.seconds+a.cooldown;
+ p.specialDuration=a.cooldown;
+ tone(a.category==='Offense'?'heavy':a.category==='Support'?'heal':'parry');
+ return true
+}
+
+
+function bladePoint(field,k){
+ return atPoint(field.p,field.r,field.time*3.9+k*PI*.5)
+}
+function stepField(s,dt){
+ const {kind,p,time:t,r}=s,due=t>=s.next;
+ const inside=o=>dist(s,o)<r&&clearLine(s,o);
+ const living=f=>f.hp>0&&!f.vanish;
+ switch(kind){
+ case 'ink':case 'embers':case 'star':traitField(s);break;
+ case 'shockwave':case 'flame_burst':case 'frost_nova':
+  for(const f of foes){
+   if(!living(f)||s.hit.has(f)||!inside(f)||dist(s,f)>min(1,t/.41)*r+f.rad*.5)continue;
+   s.hit.add(f);hit(f,s.damage,angle(s,f),kind==='shockwave'?91:8,true,p);
+   if(kind==='flame_burst'){f.burn=4;f.burnOwner=p;flareFrame(0,f,102,.46)}
+   if(kind==='frost_nova'){
+    f.chill=f.boss?5:3;if(!f.boss)f.stun=2;
+    flareFrame(5,f,101,.6)
+   }
+  }
+  break;
+ case 'minefield':
+  if(t>.35&&foes.some(o=>living(o)&&dist(s,o)<61&&clearLine(s,o))){
+   s.time=s.life;
+   explosion(s,r,s.damage)
+  }
+  break;
+ case 'smoke_bomb':
+  for(const a of squad())if(a.hp&&inside(a))motionOf(a).hide=.29;
+  break;
+ case 'lightning':{
+  if(!due||s.hit.size>=6)break;
+  const f=foes.filter(f=>living(f)&&!s.hit.has(f)&&inside(f)).sort((a,b)=>dist(a,s)-dist(b,s))[0];
+  if(!f)break;
+  trails.push({x:s.x,y:s.y,target:f,t:.29,duration:.29,hue:'#9aecff'});
+  s.hit.add(f);s.next=t+.137;
+  hit(f,s.damage*(1-s.hit.size*.07),angle(s,f),4,true,p);
+  flareFrame(2,f,125,.35,19);s.x=f.x;s.y=f.y;s.r=225;tone('parry');break
+ }
+ case 'reinforcements':{
+  if(!p.hp){s.time=s.life;break}
+  const a=t*.96+s.side*1.57;
+  s.rethink=max(0,(s.rethink||0)-dt);s.walk=false;
+  const to=atPoint(p,80,a);
+  if(dist(s,p)>123)navigate(s,p,285,dt);
+  else if(clearLine(s,to,s.rad,false))navigate(s,to,127,dt);
+  const f=nearestEnemy(s,r);
+  if(f&&due){
+   s.next=t+.61;s.aim=angle(s,f);shot(s,s.aim,806,17,r+21,false,{owner:p,force:4,type:'rifle',color:'#8efbdc'});burst(17,s,43,.22,24)
+  }
+  break
+ }
+ case 'rocket_rain':{
+  if(!p.hp||!due||s.index>=8)break;
+  const a=motionOf(p).aim+(s.index%2?1:-1)*(.61-.035*s.index);
+  shot(p,a,526,37,697,false,{owner:p,homing:true,blast:93,force:14,breaks:true,type:'rocket',rocket:true,color:'#ff845d'});
+  s.next=t+.152;s.index++;tone('rocket');break
+ }
+ case 'gravity_well':
+  for(const f of foes)if(living(f)&&inside(f)){
+   const a=angle(f,s);
+   if(!f.boss){
+    const d=min(dist(f,s),260*dt);
+    slide(f,cos(a)*d,sin(a)*d,f.rad)
+   }
+   if(due)hit(f,s.damage,a,0,false,p)
+  }
+  if(due)s.next=t+.5;
+  break;
+ case 'revival_beacon':
+  for(const ally of squad()){
+   if(!inside(ally)){s.revives.delete(ally);continue}
+   if(!ally.hp){
+    const age=(s.revives.get(ally)||0)+dt;
+    if(age>=2){
+     ally.hp=round(life(ally)*.52);
+     Object.assign(motionOf(ally),hero(),{inv:1.55});
+     flareFrame(1,ally,152,.88,0,ally);word(ally,'Revived','#87ffdc');tone('heal')
+    }else s.revives.set(ally,age)
+   }else if(due)medic(ally,9)
+  }
+  if(due)s.next=t+.63;
+  break;
+ case 'orbiting_blades':
+  if(!p.hp){s.time=s.life;break}
+  for(let k=0;k<4;k++){
+   const v=bladePoint(s,k);
+   if(!clearLine(p,v))continue;
+   for(const f of foes)if(living(f)&&dist(v,f)<f.rad+22&&(s.last.get(f)||0)<=t&&clearLine(p,f)){
+    s.last.set(f,t+.29);hit(f,s.damage,angle(p,f),5,false,p);flareFrame(4,f,65,.28,21)
+   }
+  }
+  break;
+ case 'grapple_hook':{
+  const f=s.f;
+  if(!f.hp||!p.hp||!clearLine(p,f)||dist(p,f)>r+36){s.time=s.life;break}
+  if(t<.17)return;
+  if(s.next===0){hit(f,s.damage,angle(p,f),0,true,p);s.next=1}
+  const d=min(max(0,dist(p,f)-42),1132*dt),a=angle(f,p);
+  if(!f.boss&&d)slide(f,cos(a)*d,sin(a)*d,f.rad);
+  break
+ }
+ }
+}
+function stepSpecials(dt){
+ // Work backwards to allow a cluster to emit submunitions without
+ // advancing its new children in the same tick.
+ for(let i=payloads.length-1;i>=0;i--){
+  const b=payloads[i];if(!b)continue;
+  const prev=b.time;b.time+=dt;
+  if(prev<b.release&&b.time>=b.release)tone('wind');
+  if(b.time>=b.release+b.fall){payloads.splice(i,1);resolvePayload(b)}
+ }
+ for(const array of [sorties,fields,flashes]){
+  for(let i=array.length-1;i>=0;i--){
+   const e=array[i];if(!e)continue;
+   e.time+=dt;
+   if(array===fields)stepField(e,dt);
+   if(e.time>=e.life)array.splice(i,1)
+  }
+ }
+}

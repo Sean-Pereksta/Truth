@@ -71,6 +71,8 @@ async function desktop(page){
  await click('upgrade');
  await check(()=>level(weapon().id)===2&&parseSave(localStorage.getItem(key)).rank[weapon().id]===2,'persist upgrade');
  await click('station:Trophies');
+ await check(()=>panel.innerText.includes('Queen Hoarfrost')&&panel.querySelectorAll('.trophy').length===14,'keeper collection');
+ await click('trophy:Commanders');
  await check(()=>!panel.innerText.includes('undefined')&&panel.innerText.includes('The Marshal'),'trophies');
  await click('close');
  await page.keyboard.press('m');await click('minnowPin');
@@ -214,7 +216,7 @@ async function mobile(page){
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined});
  try{
   const page=await boot(browser);
-  await desktop(page);await taproom(page);await world(page);await duel(page);
+  await desktop(page);await team(page);await taproom(page);await world(page);await duel(page);
   await page.context().close();
   const phone=await boot(browser,true);await mobile(phone);
   await phone.context().close();
@@ -252,7 +254,7 @@ async function duel(page){
   }else if(!P.skill)skill();
  }
 }
-  return [0,2].map(plan=>{
+  const street=[0,2].map(plan=>{
    Math.random=seed(145+plan);
    startState({...fresh(),guide:false,muted:true,active:1,x:922,y:0});
    let f=foes.find(o=>o.boss?.id===4),evades=0,phases=new Set();
@@ -265,10 +267,151 @@ async function duel(page){
     phases.add(f.phase)
    }
    return [menu,S.dead.includes(4),S.bag.includes('hook'),phases.size,evades]
-  })
+  });
+ // Arrive outside a previously cleared vault. Traverse the halls without
+// teleporting or modifying a foe. Stairs must not skip the four guards.
+const k=keeperOf('armor_rimeheart');
+const gate=vaultEntrance(k.v),spot=gate.door||gate;
+startState({...fresh(),guide:false,muted:true,active:1,med:7,special:'aegis_field',x:spot.x,y:spot.y,dead:[0,1,2,3,4,5,6,7,8]});
+S.clears[k.v]=1;
+S.load=['saber','freedoms_echo'];S.kit={armor:'armor_5',helmet:'helmet_5',gadget:'pulse',boots:'boots2',accessory:'accessory_8'};
+for(let id of [...S.load,...Object.values(S.kit)]){grant(id);S.rank[id]=5}
+S.hp=life();
+interact();
+if(menu!=='vault')throw Error('Vault entrance out of reach');
+menuAct('challenge:'+k.v);
+if(!chamber?.routeTo||foes.filter(f=>f.sentry).length!==4)throw Error('Missing honor guard');
+const stops=[];let doneAt=0,born=0,chief,evades=0;
+const phases=new Set();
+Math.random=seed(735);
+
+for(let i=4;i>=0;i--){
+ const b=chamber.path[i];
+ if(i%2)stops.push({x:chamber.x+b.x,y:chamber.y+b.y1+77},{x:chamber.x+b.x,y:chamber.y+b.y0-88});
+ else if(i)stops.push({x:chamber.x,y:chamber.y+(b.y0+b.y1)*.5})
+}
+stops.push({x:chamber.x,y:chamber.y-897});
+
+for(let n=0;n<1800&&!menu;n++){
+ const counter=P.counter;
+
+if(!menu&&chamber.routeTo){
+ let p=stops[0],f=nearestEnemy(S,614);
+ if(p){
+  let a=angle(S,p);stick={x:cos(a),y:sin(a)};
+  if(dist(S,p)<23)stops.shift();
+ }else stick={x:0,y:0}
+ const room=chamber.path.find((b,i)=>!(i%2)&&S.y-chamber.y>=b.y0&&S.y-chamber.y<=b.y1);
+ const sentry=room&&foes.find(e=>e.hp>0&&e.y>=room.y0+chamber.y&&e.y<=room.y1+chamber.y);
+ if(sentry&&S.y-100<room.y0+chamber.y)stick={x:0,y:1};
+ else if(f&&clearLine(S,f)&&(dist(S,f)<276||sentry&&S.y-chamber.y<room.y0+218)){
+  const v=angle(S,f)+(S.x>f.x?-1:1)*1.65;
+  if(clearLine(S,atPoint(S,92,v),18,false)&&dist(S,f)<175)stick={x:cos(v)*.62,y:sin(v)*.62};
+  else stick={x:0,y:0};
+ }
+ held=!!f;
+ if(f&&dist(S,f)<175&&!P.skill)skill();
+ if(f&&S.hp<145&&!chargeLeft(S))useSpecial();
+ if(S.hp<life()-65&&!P.healing)heal();
+ if(chamber.won&&dist(S,chamber.door)<76){
+  if(!doneAt)doneAt=n;
+  if(n>doneAt+31){interact();chief=chamber.guardian;born=n}
+ }
+}else if(!menu&&chief?.hp){pilot(chief,2,(n-born)*3);
+if(n%6===0&&S.hp<life()*.79&&!chargeLeft(S))useSpecial();}
+for(let i=0;i<3&&!menu;i++)simulate(1/60);
+
+ if(!counter&&P.counter)evades++;
+ if(chief)phases.add(chief.phase)
+}
+return {street,trial:[menu,chief?.hp,phases.size,hasShortcut(k),S.trials.includes(k.index),S.bag.includes(k.item),evades]}
+
  });
- assert.equal(outcomes[0][0],'down');
- assert.deepEqual(outcomes[1].slice(0,4),['prize',true,true,3]);
- assert.ok(outcomes[1][4]>=3,'fewer than three timed dodges');
- console.log('PASS · rank-one carbine, lethal stationary run and three-phase victory with '+outcomes[1][4]+' timed dodges')
+ assert.equal(outcomes.street[0][0],'down');
+ assert.deepEqual(outcomes.street[1].slice(0,4),['prize',true,true,3]);
+ assert.ok(outcomes.street[1][4]>=3,'fewer than three timed dodges');
+ console.log('PASS · rank-one carbine, lethal stationary run and three-phase victory with '+outcomes.street[1][4]+' timed dodges');
+ assert.deepEqual(outcomes.trial.slice(0,-1),['prize',0,3,true,true,true],JSON.stringify(outcomes.trial));
+ assert.ok(outcomes.trial.at(-1)>5);
+ await page.locator('[data-do="inspect"]').click();
+ await page.locator('[data-do="equip"]').click();
+ const shelf=await page.evaluate(()=>{
+  const saveData=parseSave(localStorage.getItem(key));
+  if(saveData?.kit.armor!=='armor_rimeheart')throw Error('Rimeheart was not saved');
+  startState(saveData);
+  show('forge');menuAct('station:Trophies');
+  const counts=['Commanders','Captains','Keepers'].map(s=>{
+   menuAct('trophy:'+s);
+   return panel.querySelectorAll('.trophy').length
+  });
+  panel.querySelector('[data-do="inspectDrop:armor_rimeheart"]').click();
+  return [counts,menu,focusItem,panel.querySelector('.trait strong')?.innerText]
+ });
+ assert.deepEqual(shelf,[[15,30,14],'bag','armor_rimeheart','Winter’s answer']);
+ console.log('PASS · four guards, three Hoarfrost phases, '+outcomes.trial.at(-1)+' perfect dodges, trophy, equip and reload')
+}
+
+async function team(page){
+ const run=(fn,arg)=>page.evaluate(fn,arg);
+ const check=async(fn,text)=>assert.ok(await run(fn),text);
+ const keypress=code=>page.keyboard.press(code);
+ const click=async id=>page.locator('#panel [data-do="'+id+'"]:not([disabled])').first().dispatchEvent('click');
+ await run(()=>{startState({...fresh(),muted:true,guide:false});advanceTestTime()});
+ await keypress('F2');await run(()=>advanceTestTime(2));
+ await check(()=>mate()?.joined&&scoutSheet(mate())===art['pearl-armor_0']&&$('hp2').offsetWidth>0&&$('hp2').getBoundingClientRect().top<90,'Pearl health on top');
+ const initial=await run(()=>[S.x,S.second.x]);
+ await page.keyboard.down('a');await page.keyboard.down('ArrowRight');
+ await run(()=>advanceTestTime(10));
+ await page.keyboard.up('a');await page.keyboard.up('ArrowRight');
+ const moved=await run(()=>[S.x,S.second.x]);
+ assert(moved[0]<initial[0]&&moved[1]>initial[1],'independent directions');
+ await page.keyboard.down('Enter');await run(()=>advanceTestTime(2));await page.keyboard.up('Enter');
+ await check(()=>mate().ammo[weapon(mate()).id]<weapon(mate()).magazine&&!S.ammo[weapon(mate()).id],'independent magazines');
+ await keypress('ShiftRight');await check(()=>!P.dash&&secondBody.dash>0,'Pearl dodge');
+ await run(()=>{advanceTestTime(71);grant('armor_7')});
+ await keypress('F3');await check(()=>menu==='bag'&&currentScout()===S.second,'inventory owner');
+ await click('category:Armor');await click('pick:armor_7');
+ await check(()=>panel.querySelector('.trait')?.innerText.includes('Solar wings'),'armor signature in inventory');
+ await click('equip');
+ await check(()=>S.kit.armor==='armor_0'&&mate().kit.armor==='armor_7'&&mate().kit.helmet==='helmet_7'&&scoutSheet(mate())===art['pearl-armor_7-worn'],'matched helmet and personal kit');
+ await click('category:Specials');await click('order:bomber');await click('assign:bomber');
+ await check(()=>S.special==='airstrike'&&mate().special==='bomber'&&panel.querySelectorAll('.orderTile').length===24,'solo order choice');
+ await click('otherScout');await click('order:aegis_field');await click('assign:aegis_field');await click('close');
+ await keypress('l');await keypress('c');await run(()=>advanceTestTime(3));
+ await check(()=>P.barrier>0&&!secondBody.barrier&&sorties.length===3&&payloads.length===9,'independent triggers');
+ await keypress('F3');await click('category:Specials');await click('order:medic_drop');await click('assign:medic_drop');await click('close');
+ await keypress('l');
+ await check(()=>chargeLeft(mate())>35&&sorties.length===3,'changing order must not clear cooldown');
+ await run(()=>{
+  S.second.perks.armor_7=S.seconds+3;
+  save();const restored=parseSave(localStorage.getItem(key));
+  startState(restored);advanceTestTime();
+ });
+ await check(()=>mate().kit.armor==='armor_7'&&traitTime(S.second)>2&&chargeLeft(S.second)>34&&!sorties.length,'solo and duo kit persists');
+ await check(()=>$('gearPin0').hidden&&!$('gearPin1').hidden&&$('gearPin1').dataset.left==='3','only Pearl has an armor cooldown');
+ await page.locator('#gearPin1').click();
+ await check(()=>menu==='bag'&&currentScout()===mate()&&focusItem==='armor_7'&&category==='Armor','armor shortcut owner');
+ await click('close');
+ await run(()=>{muster();secondBody.inv=0;hurt(5000,null,S.second);advanceTestTime()});
+ await check(()=>!menu&&!mate().hp&&S.hp&&fallenNear(S),'one fallen scout can be rescued');
+ await keypress('e');await check(()=>mate().hp>0&&secondBody.inv>0,'Nyx revive');
+ await run(()=>{P.inv=0;hurt(5000,null,S);advanceTestTime()});
+ await keypress('Slash');await check(()=>S.hp>0&&P.inv>0,'Pearl revive');
+ await keypress('F2');await check(()=>!mate()&&S.second.kit.armor==='armor_7','partner returns with kit');
+ await run(()=>{
+  const pad=()=>({axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false}))});
+  window.pads=[pad(),pad()];
+  window.edge=(i,n)=>{pads[i].buttons[n].pressed=true;gamepad();pads[i].buttons[n].pressed=false;gamepad()};
+  edge(1,9);advanceTestTime();
+ });
+ await check(()=>mate()&&!menu,'join via second controller');
+ const before=await run(()=>[S.active,mate().active]);
+ await run(()=>edge(1,3));
+ assert.deepEqual(await run(()=>[S.active,mate().active]),[before[0],1-before[1]]);
+ await run(()=>{edge(0,3);advanceTestTime(55);edge(1,1)});
+ await check(()=>S.active===1&&secondBody.dash&&!P.dash,'pads drive separate scouts');
+ await run(()=>{pads=[];gamepad();enterDepth(14);save()});
+ await check(()=>{const d=parseSave(localStorage.getItem(key));return d.second.joined&&d.x===chamber.surface.x&&d.y===chamber.surface.y&&!togglePartner()},'dungeon save and party lock');
+ await run(()=>startState({...fresh(),muted:true,guide:false}));
+ console.log('PASS · two health bars, local keyboard and dual controllers, outfits, orders, cooldowns, revive, reload')
 }

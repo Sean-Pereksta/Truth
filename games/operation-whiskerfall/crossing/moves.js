@@ -45,16 +45,19 @@ function targetPattern(f){
  }
  return marks
 }
-function telegraph(f,type){
+function telegraph(f,type,player=S){
+ f.targetIndex=Number(player!==S);
  const p=f.phase,charge=type==='rush';
- f.attack=type;f.aim=angle(f,S);f.dest={x:S.x,y:S.y};f.recovery=f.flash=0;
+ f.attack=type;f.aim=angle(f,player);f.dest={x:player.x,y:player.y};f.recovery=f.flash=0;
  let duration=f.boss?(type==='snipe'?.84:charge?.66:meleeMoves.includes(type)?.65:.62):
    ({snipe:1.07,signal:1.22,rally:.89,bash:.66,shot:.63,bomb:.87}[type]||.69);
  if(f.elite)duration*=.82;
- f.cast=f.wind=duration*[1,1,.87,.74][p];
+ if(f.boss?.keeper)duration=charge?.5:lineMoves.includes(type)?.421:meleeMoves.includes(type)?.46:.43;
+ if(f.retainer)duration=.57;
+ f.cast=f.wind=duration*(f.boss?.keeper?[1,1,.91,.81]:[1,1,.87,.74])[p];
  f.range=({slam:186,cleave:175,claw:88,bash:109,brace:116,wave:222,crash:217,guard:150,snipe:845,rally:445,shot:546,arrow:608}[type]||527);
  f.sweep=type==='cleave'?1.74:type==='claw'||type==='bash'?1.27:type==='slam'?1.42:PI;
- if(charge)f.range=clamp(dist(f,S)+16,137,545);
+ if(charge)f.range=clamp(dist(f,player)+16,137,545);
  f.count++;
  f.marks=lineMoves.includes(type)||meleeMoves.includes(type)||['signal','rally','smoke'].includes(type)?[]:targetPattern(f);
  if(f.boss)tone(charge?'dash':'wind')
@@ -68,36 +71,44 @@ function impact(kind,x,y,r,a=0,source){
  impacts.push({kind,x,y,r,a,source,t:duration,duration})
 }
 function resolveHazard(h){
- const hitPlayer=dist(S,h)<h.r&&clearLine(h,S);
+ for(const player of squad()){
+ if(!player.hp)continue;
+ const motion=motionOf(player);
+ const hitPlayer=dist(player,h)<h.r&&clearLine(h,player);
  if(hitPlayer){
-  const hp=S.hp;hurt(h.dmg,h);
-  if(S.hp<hp){
+  const hp=player.hp;hurt(h.dmg,h,player);
+  if(player.hp<hp){
    if(h.kind==='anchor'&&h.source){
-    const a=angle(S,h.source);slide(S,cos(a)*132,sin(a)*132);word(S,'Hooked','#75ecff')
+    const a=angle(player,h.source);slide(player,cos(a)*132,sin(a)*132);word(player,'Hooked','#75ecff')
    }
-   if(h.kind==='snare'||h.kind==='ice'||h.kind==='lock'){
-    P.snared=1.14;word(S,h.kind==='ice'?'Chilled':'Snared','#9ae3ff')
+   if(h.kind==='snare'||h.kind==='ice'&&player.kit.armor!=='armor_rimeheart'||h.kind==='lock'){
+    motion.snared=1.14;word(player,h.kind==='ice'?'Chilled':'Snared','#9ae3ff')
    }
-   if(h.kind==='spark'||h.kind==='storm')S.stamina=max(0,S.stamina-18)
+   if(h.kind==='spark'||h.kind==='storm')player.stamina=max(0,player.stamina-18)
   }
+ }
  }
  fx(h.x,h.y,h.hue,12,183);
  impact(h.kind,h.x,h.y,h.r,0,h.source);shake(2);
  if(h.kind==='bomb'||h.kind==='anchor')tone('boom')
 }
 function execute(f){
- const a=f.aim,kind=f.attack,p=f.phase,mode=f.boss?.mode,d=dist(f,S),artKind=special(f);
- const damage=(f.boss?(f.boss.major?36:29):f.elite?23:11)+zones[f.r].level*2.05+(p-1)*3;
+ const a=f.aim,kind=f.attack,p=f.phase,mode=f.boss?.mode,artKind=special(f);
+ const aimAt=f.targetIndex&&mate()||S;
+ const damage=f.boss?.keeper?keeperDamage(f):f.escort?22+zones[f.r].level*2:f.retainer?48+(p-1)*6:(f.boss?(f.boss.major?36:29):f.elite?23:11)+zones[f.r].level*2.05+(p-1)*3;
  f.cool=f.boss?(.81-p*.138+Math.random()*.11):f.elite?.76:(f.role==='sniper'?2.19:1.44)+Math.random()*.27;
  f.flash=.159;f.recovery=.367;f.lastMove=kind;
+ if(f.boss?.keeper){keeperStrike(f,kind);f.combo++;f.cool=.53-p*.076;f.recovery=.32;f.flash=.122}
+ if(f.retainer)f.cool=1.14;
+
  const shots=angles(f);f.attack=null;
  if(kind==='rush'){
-  f.chargeSpeed=865+p*107;f.rush=f.range/f.chargeSpeed;f.cool=f.rush+.23;f.recovery=f.rush+.18;
-  f.closeIn=1.25;f.rushHit=false;tone('dash');return
+  f.chargeSpeed=f.boss?.keeper?1196+p*117:865+p*107;f.rush=f.range/f.chargeSpeed;f.cool=f.rush+.23;f.recovery=f.rush+.18;
+  f.closeIn=f.boss?.keeper?.89:1.25;f.rushHit=0;tone('dash');return
  }
  if(lineMoves.includes(kind)){
-  const speed=({snipe:968,arrow:590,knives:423,frostbolt:444,line:668}[kind]||(f.boss?466+p*52:390));
-  for(const theta of shots)shot(f,theta,speed,damage,f.range,true,{color:tint[styleFor[kind][0]],kind,source:f});
+  const speed=f.boss?.keeper?(kind==='snipe'?1490:kind==='knives'?772:874)+p*89:f.retainer?729:({snipe:968,arrow:590,knives:423,frostbolt:444,line:668}[kind]||(f.boss?466+p*52:390));
+  for(const theta of shots)shot(f,theta,speed,damage,f.range,true,{color:tint[styleFor[kind][0]],kind:f.retainer?.venom?'needle':kind,source:f,element:f.boss?.keeper?f.boss.element:f.retainer?.element});
   f.wait=.83;f.side*=-1;tone('enemy');return
  }
  if(kind==='signal'||kind==='rally'){
@@ -115,23 +126,27 @@ function execute(f){
  if(kind==='smoke'){
   impact('smoke',f.x,f.y,127);fx(f.x,f.y,'#c3a4dd',39,229);
   f.vanish=.39;f.cool=.51;f.closeIn=1.48;
-  Object.assign(f,safeAt(S.x-110*cos(P.aim),S.y-110*sin(P.aim),f.rad));f.rethink=0;
-  impact('smoke',f.x,f.y,78);reinforce(f,p,true);return
+  Object.assign(f,safeAt(aimAt.x-110*cos(motionOf(aimAt).aim),aimAt.y-110*sin(motionOf(aimAt).aim),f.rad));f.rethink=0;
+  impact('smoke',f.x,f.y,78);if(!f.boss?.keeper)reinforce(f,p,true);return
  }
  if(meleeMoves.includes(kind)){
-  if(d<f.range+12&&abs(turn(a,angle(f,S)))<=f.sweep&&clearLine(f,S))hurt(damage,f);
+  for(const p of squad())if(p.hp&&dist(f,p)<f.range+12&&abs(turn(a,angle(f,p)))<=f.sweep&&clearLine(f,p))hurt(damage,f,p);
   if(kind==='guard'||kind==='brace')f.shield=max(48,f.shield+62);
   const x=f.x+cos(a)*f.range*.62,y=f.y+sin(a)*f.range*.62;
   impact(artKind,x,y,f.boss?117:59,a,f);fx(x,y,'#ffbf53',f.boss?24:7,240);
   if(f.boss){
    shake(5);tone('boom');
-   if(kind==='wave'||kind==='crash'){
+   if((kind==='wave'||kind==='crash')&&!f.boss.keeper){
     for(let k=0;k<9+p*2;k++)shot(f,k*TAU/(9+p*2),294+p*32,damage*.72,443,true,{color:mode===7?'#b0f5ff':'#ffb74d',kind:mode===7?'frostbolt':'shard'})
    }
-   if(mode===4&&p>1)for(let k=1;k<=p-1;k++)hazard(x+cos(a)*k*103,y+sin(a)*k*103,95,damage,.32*k+.09,'aftershock',f);
+   if(!f.boss.keeper&&mode===4&&p>1)for(let k=1;k<=p-1;k++)hazard(x+cos(a)*k*103,y+sin(a)*k*103,95,damage,.32*k+.09,'aftershock',f);
    if(p===3&&f.count%3===1)f.cool=.245
   }
   return
+ }
+ if(kind==='bomb'&&f.role==='bomber'&&!chamber){
+  airRun(f.dest,cos(a)<0?-1:1,'enemy',damage*1.33);
+  f.cool=2.47;return
  }
  for(const m of f.marks)hazard(m.x,m.y,m.r,damage,m.delay,kind,f);
  if(kind==='anchor')f.closeIn=.92;
@@ -141,12 +156,16 @@ function chargeStep(f,dt){
  const x=f.x,y=f.y,step=f.chargeSpeed*dt;
  slide(f,cos(f.aim)*step,sin(f.aim)*step,f.rad);
  if(hypot(x-f.x,y-f.y)<step*.48){
-  f.rush=0;f.stun=.83;f.closeIn=0;word(f,'Staggered');impact('slam',f.x,f.y,83)
+  f.rush=0;f.stun=f.boss?.keeper?.56:.83;f.closeIn=0;word(f,'Staggered');impact('slam',f.x,f.y,83)
  }
- if(!f.rushHit&&dist(f,S)<f.rad+28){
-  f.rushHit=true;hurt(34+f.phase*4+zones[f.r].level*2,f)
+ for(const player of squad()){
+  const flag=player===S?1:2;
+  if(player.hp&&!(f.rushHit&flag)&&dist(f,player)<f.rad+28){
+   f.rushHit|=flag;hurt(f.boss?.keeper?keeperDamage(f)+12:34+f.phase*4+zones[f.r].level*2,f,player)
+  }
  }
- if(f.rush)fx(f.x,f.y,'#ffc978',1)
+ if(f.rush)fx(f.x,f.y,'#ffc978',1);
+ if(f.boss?.keeper&&(!f.rush||f.rush<=dt))keeperAfterRush(f)
 }
 
 // Rows 1–3 are separately drawn actions. Zero is the original signature
@@ -171,10 +190,15 @@ const motions=[
  {traps:1},{ice:1},{spark:1},{snare:1}
 ];
 function attackStrip(f){
+ if(f.boss?.keeper)return keeperRow(f);
+ if(f.retainer){
+  const alternate=(f.attack||f.lastMove)===patrolMoves[f.role][1];
+  return 'retainer'+f.retainer.index+'-'+(alternate&&(f.cast||f.flash||f.recovery)?1:0)
+ }
  const k=arts(f),type=f.attack||f.lastMove,n=motions[k]?.[type];
  return 'stance'+k+(n&&(f.cast||f.flash||f.rush||f.recovery)?'-'+n:'')
 }
 function drawingFrame(f){
- if(f.cast>0&&f.cast/f.wind>.78&&attackStrip(f).includes('-'))return 0;
+ if(f.cast>0&&f.cast/f.wind>(f.boss?.keeper?.91:.78)&&attackStrip(f).includes('-'))return 0;
  return pose(f)
 }

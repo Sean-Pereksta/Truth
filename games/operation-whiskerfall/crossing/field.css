@@ -132,3 +132,91 @@ dl{margin:9px 0 13px;display:grid;grid-template-columns:auto auto}dt,dd{margin:0
 .shelf .sort{margin-bottom:9px}
 @media(max-width:850px),(max-height:500px){.gearSearch{gap:4px;margin-bottom:3px}.gearSearch input,.gearSearch select{padding:4px 5px;font-size:12px}.shelf .sort{margin-bottom:4px}}
 @media(max-width:510px){.gearSearch{flex-direction:column}.gearSearch input,.gearSearch select{width:100%}}
+
+.portrait canvas{display:block;width:100%;height:100%;pointer-events:none}
+#secondScout,#use2,#name0,.pairMode .joinPair{display:none}
+.pairMode #secondScout,.pairMode #name0,.pairMode #use2:not(:empty){display:block}
+#secondScout{position:absolute;right:var(--edge);top:var(--edge);width:clamp(244px,23vw,355px);padding:14px 61px 0 0}
+#secondScout .portrait{left:auto;right:0;background:radial-gradient(#8b4741,#291927 74%)}
+#secondScout .gauge{background:linear-gradient(270deg,#081220 52px,#222938 52px);padding-right:55px}
+#secondScout i{position:absolute;top:50%;right:26px;transform:translateY(-53%);color:#ff604b;line-height:1;font:bold 19px Georgia}
+#secondScout .st{margin-left:auto}
+#secondScout .st i{right:29px;color:#ffcf60}
+#secondScout .gauge div{margin-left:auto}
+#st2{background:linear-gradient(#d3f8ff,#53cffe 47%,#118ebd)}
+.pairMode .hp b{position:absolute;line-height:16px;top:1px;color:white;text-align:center;font:bold 12px 'Segoe UI',sans-serif;text-shadow:0 1px 3px black,1px 1px 1px #29111a;letter-spacing:.3px}
+#name0{left:54px;right:5px}#name1{left:5px;right:54px}
+#held2{position:absolute;right:0;top:94px;padding:5px 10px;border:1px solid #daae70;background:#0b172ae8;display:flex;align-items:center;gap:8px;text-align:left;min-height:44px;max-width:106%}
+#held2 img{width:36px;height:33px;object-fit:contain}#held2 small{display:block;letter-spacing:0;font-size:11px;color:#ffcc83}
+#held2 strong{color:#fff2cd;font:bold 14px Georgia}
+.pairMode #minimap{top:calc(var(--edge) + 158px);width:clamp(93px,9vw,155px)}
+.pairMode #task{top:calc(var(--edge) + 183px + clamp(93px,9vw,155px))}
+#use2{position:absolute;bottom:132px;left:50%;transform:translateX(-50%);color:#ffeace;border:1px solid #fda989;border-radius:21px;background:#3c1524eb;padding:7px 18px;font-weight:bold}
+@media(max-height:650px),(max-width:920px){
+ #secondScout,.pairMode #vitals{transform-origin:top right;transform:scale(.70)}.pairMode #vitals{transform-origin:top left}
+ .pairMode #minimap{top:calc(var(--edge) + 112px);width:78px}.pairMode #task{display:none}
+ #use2{bottom:92px;font-size:11px}.pairMode #boss{width:34%}.pairMode #boss strong{font-size:15px}
+ #held2{top:89px}#held2 kbd{display:none}
+}
+@media(max-width:650px){
+ .pairMode #vitals,#secondScout{transform:scale(.59)}
+ .pairMode #boss{width:46%;top:83px}.pairMode #links{top:66px}
+ .pairMode #links button:not(.pause){display:none}
+ .pairMode #minimap{top:117px;width:63px}
+ .scoutChange{font-size:11px;padding:5px}
+}
+
+
+#orderKey img,#orderKey2 img{border-radius:50%;width:84%;height:84%;inset:8%;object-fit:cover}
+#orderKey2{position:absolute;right:272px;top:94px;width:46px}
+.round[data-left]::before{content:attr(data-left);position:absolute;font:bold 18px Georgia;color:#fff;text-shadow:0 2px 4px #040510,0 -2px 4px #040510;z-index:1}
+.orderGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;padding:4px}
+.orderTile{position:relative;padding:0;display:flex;flex-direction:column;gap:6px;align-items:center;line-height:1.22;overflow:hidden;background:#071222}
+.orderTile span{padding:.12em .35em .62em;font-size:.93em}
+.orderTile img{width:100%;aspect-ratio:1.44;height:auto;object-fit:cover}
+.orderTile.active{outline:2px solid #ffe398;outline-offset:1px;background:#533616}
+.orderTile b{position:absolute;top:4px;right:5px;color:#73ffdb;background:#061324;padding:3px 6px;border-radius:6px}
+.orderInfo>img{display:block;width:100%;height:clamp(105px,26vh,236px);object-fit:cover;margin:0 0 1rem;border-radius:12px;border:1px solid #c39454}
+.orderTip{color:#dbb875;font-size:.9em;margin-top:1.5rem}
+@media(max-width:900px),(max-height:586px){.orderGrid{grid-template-columns:repeat(2,minmax(0,1fr))}#actions{gap:9px}#orderKey2{right:267px;top:88px}}
+@media(max-width:665px){.orderGrid{gap:7px}.orderTile span{font-size:.84em}#orderKey2{right:0;top:158px;width:44px}#orderKey2 kbd{display:none}}
+@media(max-width:510px){#actions{gap:7px}#actions .round{width:min(13vw,50px)}#actions #potion{width:34px}.orderGrid{grid-template-columns:1fr}}
+
+
+.trialCard{border:1px solid #97643c;display:flex;align-items:center;gap:15px;border-radius:10px;padding:13px;background:radial-gradient(ellipse at 15% 50%,#503228 0%,#1e1b28 47%,#0a1527 100%);margin-top:16px}
+.trialCard .trialArt{position:relative;width:30%;flex:none}
+.trialCard .trialArt img:first-child{width:100%;object-position:left;object-fit:cover;aspect-ratio:1}
+.trialCard .trialArt img:last-child{width:49%;position:absolute;right:-7px;bottom:-9px;border-radius:12px;border:1px solid #edbc67;background:#09152c;padding:3px}
+.trialCard h3{color:#ffe2a3;font-size:1.44em;margin:.2em 0}
+.trialCard p{margin:.2em 0;font-size:.91em}
+.trialCard button{margin-top:.45em}
+.trialCard small{color:#ffab72}
+@media(max-width:520px){.trialCard{gap:10px;padding:9px}.trialCard h3{font-size:1.05em}}
+
+
+.trait{border:1px solid #c79555a6;border-radius:11px;background:linear-gradient(120deg,#5a371d78,#36284466);padding:11px 14px;margin:10px 0;text-align:left;color:#ffe2ab;line-height:1.33}
+.trait strong{font:bold 18px Georgia,serif;color:#ffe1a0;margin-right:7px}
+.trait small{color:#90ece0;font-size:12px;letter-spacing:.03em;white-space:nowrap}
+.trait p,.reveal .trait p,.detail .trait p{font:14px/1.36 system-ui,sans-serif;color:#fff0d2;margin:5px 0 0}
+
+
+/* Armor has its own trigger and cooldown, separate from specials. */
+.gearPin{
+ position:absolute;top:54px;left:-5px;width:32px;height:32px;z-index:2;
+ display:grid;place-items:center;isolation:isolate;overflow:hidden;border-radius:50%;padding:2px;
+ border:2px solid #eab968;box-shadow:0 0 0 2px #160e21;background:radial-gradient(#2a4556,#06121e);
+}
+#gearPin1{left:auto;right:-5px}
+.gearPin img{width:100%;height:100%;object-fit:contain}
+.gearPin[data-left="0"]{border-color:rgb(var(--light));box-shadow:0 0 0 2px #281824,0 0 10px 1px rgba(var(--light),.58),inset 0 0 6px 1px rgba(var(--light),.44)}
+.gearPin:not([data-left="0"])::after{content:attr(data-left);position:absolute;inset:0;background:#050b19c7;color:white;font:800 15px/28px 'Segoe UI',sans-serif}
+
+
+.trophyTabs button.selected{color:var(--gold);background:linear-gradient(#564033,#392618);border-color:#f0b655}
+.trophyShelf article{display:flex;align-items:center;flex-direction:column}
+.trophyShelf .trophy{width:min(118px,90%)}
+.trophyShelf .trophy img:first-child{width:100%;height:auto;aspect-ratio:1}
+.trophyShelf article p{margin:.25em 0}
+.trophyShelf article small{margin-bottom:.5em}
+.trophyShelf article button{margin-top:auto}
+.trophyShelf .locked .trophy img:last-child{filter:none!important}

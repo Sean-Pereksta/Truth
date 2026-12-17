@@ -1,14 +1,14 @@
 'use strict';
 let keys=new Set(),mouse=null,held=false,stick={x:0,y:0},padAxis={x:0,y:0},padButtons=[],stickId=null,touchMode=matchMedia('(pointer:coarse)').matches;
 let elapsed=0,acc=0,prev=0,saveTimer=0,audio=null,music=null,wasRegion=4,saveError=false;
-const keysToAction={KeyI:'bag',KeyJ:'journal',KeyM:'map',KeyE:'use',KeyQ:'skill',KeyH:'heal',KeyR:'reload',KeyF:'use',Space:'dash',Tab:'swap',Digit1:'one',Digit2:'two',Escape:'pause',KeyP:'pause',KeyK:'attack',KeyX:'attack'};
+const keysToAction={KeyI:'bag',KeyJ:'journal',KeyM:'map',KeyE:'use',KeyQ:'skill',KeyC:'special',KeyH:'heal',KeyR:'reload',KeyF:'use',Space:'dash',Tab:'swap',Digit1:'one',Digit2:'two',Escape:'pause',KeyP:'pause',KeyK:'attack',KeyX:'attack'};
 // The street entrance is a safe checkpoint, even during an expedition.
 function checkpoint(){
  if(!chamber)return S;
- const {x,y}=chamber.surface;return {...S,x,y}
+ const {x,y}=chamber.surface;return {...S,x,y,second:mate()?{...S.second,x:x+54,y}:S.second}
 }
 function save(){
- if(!S.hp||!window.ready)return;
+ if(!window.ready||!S.hp&&!mate()?.hp)return;
  try{
   const prev=localStorage.getItem(key);
   if(prev&&parseSave(prev))localStorage.setItem(key+'.bak',prev);
@@ -26,17 +26,20 @@ function parseSave(raw){
    if(typeof v==='number'&&(!Number.isFinite(value)||value<0&&!['x','y','ally'].includes(k)))return;
    obj[k]=value
   }
-  if(abs(obj.x)>WX||abs(obj.y)>WY||obj.active!==0&&obj.active!==1||obj.load.length!==2||obj.load[0]===obj.load[1]||!obj.hp)return;
+  if(abs(obj.x)>WX||abs(obj.y)>WY||obj.active!==0&&obj.active!==1||obj.load.length!==2||obj.load[0]===obj.load[1]||!obj.hp&&!(obj.second?.joined&&obj.second.hp))return;
   for(const a of [obj.bag,obj.fav,obj.found])if(!a.every(id=>typeof id==='string'&&Object.hasOwn(items,id)))return;
   if(!obj.load.every(id=>obj.bag.includes(id)&&items[id].group==='Weapons'))return;
   for(const [slot,id] of Object.entries(obj.kit))if(!obj.bag.includes(id)||items[id].slot!==slot)return;
-  if(!validBook(obj.minnow))return;
+  if(!validTraits(obj)||obj.second&&!validTraits(obj.second))return;
+  if(!validateOrder(obj,'airstrike')||obj.second&&!validateOrder(obj.second,'medic_drop'))return;
+  if(!validBook(obj.minnow)||obj.second!==null&&!validScout(obj.second,obj.bag))return;
   if(!obj.kit.gadget||obj.mark!==null&&(!Number.isFinite(obj.mark.x)||!Number.isFinite(obj.mark.y)||typeof obj.mark.name!=='string'))return;
   if(!Object.values(obj.rank).every(n=>Number.isInteger(n)&&n>=1&&n<=5)||!Object.values(obj.ammo).every(n=>Number.isInteger(n)&&n>=0&&n<=1000))return;
   for(let v of [obj.parts,obj.kills,obj.dead,obj.missions,obj.opened,obj.seen])if(!v.every(n=>Number.isSafeInteger(n)&&n>=0))return;
   if(!Number.isInteger(obj.ally)||obj.ally< -1||obj.ally>2||!obj.camps.every(n=>Number.isInteger(n)&&n>=0&&n<=8))return;
   for(const [list,limit] of [[obj.snow,1],[obj.thaw,9]])if(list.length!==9||list.some(n=>!Number.isFinite(n)||n<0||n>limit))return;
   if(!Number.isInteger(obj.weatherZone)||obj.weatherZone>8||obj.weatherStart>obj.seconds)return;
+  for(const cleared of [obj.trials,obj.passages])if(cleared.some(n=>!Number.isInteger(n)||!keepers[n])||new Set(cleared).size!==cleared.length)return;
   if(obj.clears.length!==18||obj.clears.some(n=>!Number.isSafeInteger(n)||n<0))return;
   if(obj.parts.length!==9||obj.kills.length!==9||obj.zoom<.65||obj.zoom>1.65||!weatherList.includes(obj.weather))return;
   return obj
@@ -58,7 +61,7 @@ function playScore(name){
 function updateScore(dt){
  if(!music||S.muted||document.hidden||scoreSuspended)return;
  const boss=activeBoss();
- const fighting=defense||foes.some(f=>f.hp>0&&f.aggro&&dist(f,S)<530);
+ const fighting=defense||foes.some(f=>f.hp>0&&f.aggro&&teamDistance(f)<530);
  const next=menu==='minnow'?'exploration':boss?'boss':fighting?'combat':'exploration';
  holdCue=max(0,holdCue-dt);
  if(next!=='exploration')holdCue=1.8;
@@ -106,27 +109,37 @@ function tone(id){
   let src=audio.createBufferSource(),lp=audio.createBiquadFilter();lp.frequency.value=n*12;src.buffer=noiseBuffer;src.connect(lp).connect(gain);src.start(start,0,duration)
  }
 }
-function resetControls(){keys.clear();held=false;stick.x=stick.y=padAxis.x=padAxis.y=0;stickId=null;P.charge=P.buffer=0;const dot=document.querySelector('#stick i');if(dot)dot.style.transform=''}
+function resetControls(){keys.clear();held=secondHeld=false;secondStick.x=secondStick.y=0;secondBody.charge=secondBody.buffer=0;stick.x=stick.y=padAxis.x=padAxis.y=0;stickId=null;P.charge=P.buffer=0;const dot=document.querySelector('#stick i');if(dot)dot.style.transform=''}
 function direction(){
- let x=+keys.has('KeyD')-keys.has('KeyA')+keys.has('ArrowRight')-keys.has('ArrowLeft')+stick.x+padAxis.x;
- let y=+keys.has('KeyS')-keys.has('KeyW')+keys.has('ArrowDown')-keys.has('ArrowUp')+stick.y+padAxis.y;
- const len=max(1,hypot(x,y));return {x:x/len,y:y/len,run:keys.has('ShiftLeft')||keys.has('ShiftRight')||padButtons[10]}
+ let x=+keys.has('KeyD')-keys.has('KeyA')+(mate()?0:+keys.has('ArrowRight')-keys.has('ArrowLeft'))+stick.x+padAxis.x;
+ let y=+keys.has('KeyS')-keys.has('KeyW')+ (mate()?0:+keys.has('ArrowDown')-keys.has('ArrowUp'))+stick.y+padAxis.y;
+ const len=max(1,hypot(x,y));return {x:x/len,y:y/len,run:keys.has('ShiftLeft')||!mate()&&keys.has('ShiftRight')||padButtons[10]}
 }
-function aim(axis){
- if(mouse){P.aim=atan2((mouse.y-H*.5+21*cam.z)/cam.z/D+cam.y-S.y,(mouse.x-W*.5)/cam.z+cam.x-S.x);return}
- const pad=Array.from(navigator.getGamepads?.()||[]).find(v=>v&&v.axes.length>=4&&v.buttons.length>=16);
- if(pad&&hypot(pad.axes[2],pad.axes[3])>.23){P.aim=atan2(pad.axes[3],pad.axes[2]);return}
- const f=nearestEnemy(S,weapon().gun?min(660,weapon().range):197);
- if(f)P.aim=angle(S,f);else if(hypot(axis.x,axis.y)>.18)P.aim=atan2(axis.y,axis.x)
+function aim(axis,player=S){
+ const motion=motionOf(player);
+ if(player===S&&mouse){motion.aim=atan2((mouse.y-H*.5+21*cam.z)/cam.z/D+cam.y-S.y,(mouse.x-W*.5)/cam.z+cam.x-S.x);return}
+ const pads=Array.from(navigator.getGamepads?.()||[]).filter(v=>v&&v.axes.length>=4&&v.buttons.length>=16);
+ const axes=player!==S?peerAxes:mate()&&pads.length<2?null:pads[0]?.axes;
+ if(axes&&hypot(axes[2],axes[3])>.23){motion.aim=atan2(axes[3],axes[2]);return}
+ const item=weapon(player),f=nearestEnemy(player,item.gun?min(660,item.range):197);
+ if(f)motion.aim=angle(player,f);else if(hypot(axis.x,axis.y)>.18)motion.aim=atan2(axis.y,axis.x)
 }
 function act(a){
- if(!window.ready)return;
+ if(!window.ready||victory&&a!=='pause'&&!menu)return;
  if(menu){menuAct(a);return}
  if(!a)return;
+ if(a==='inspectArmor0'||a==='inspectArmor1'){
+  playerMenu=Number(a==='inspectArmor1'&&!!mate());
+  show('bag',currentScout().kit.armor);return
+ }
+ if(a==='partner'){togglePartner();return}
+ if(a==='peerBag'||a==='special2'){otherAction(a==='special2'?'special':a);return}
+ if(!S.hp&&!['map','pause','bag','journal'].includes(a))return;
+ playerMenu=0;
  if(a==='attack'){held=true;P.buffer=.13;P.held=0;if(weapon().blade||weapon().mechanic==='charge'){P.charge=.001;P.buffer=0}aim(direction())}
  if(a==='dash'){let {x,y}=direction();dash(x,y)}
  if(a==='swap')swap();if(a==='one')swap(0);if(a==='two')swap(1);
- if(a==='reload')reload();if(a==='skill')skill();if(a==='heal')heal();
+ if(a==='reload')reload();if(a==='skill')skill();if(a==='special'){aim(direction());useSpecial()}if(a==='heal')heal();
  if(a==='use')interact();
  if(['bag','pause','map','journal'].includes(a))show(a)
 }
@@ -147,7 +160,7 @@ function menuMove(dir){
  best?.focus();best?.scrollIntoView({block:'nearest',inline:'nearest'})
 }
 function gamepad(){
- const pad=Array.from(navigator.getGamepads?.()||[]).find(v=>v&&v.axes.length>=4&&v.buttons.length>=16);
+ const pad=coOpPads();
  if(!pad){if(padButtons.length){held=false;padButtons=[];padAxis={x:0,y:0}}return}
  const b=pad.buttons.map(v=>v.pressed);
  if((!music||scoreSuspended)&&b.some(Boolean)&&document.hasFocus())sound();
@@ -160,7 +173,7 @@ function gamepad(){
  }else{
   padAxis={x:abs(pad.axes[0])>.2?pad.axes[0]:0,y:abs(pad.axes[1])>.2?pad.axes[1]:0};
   if(padAxis.x||padAxis.y||hypot(pad.axes[2],pad.axes[3])>.2)mouse=null;
-  ['use','dash','reload','swap','heal','skill','','attack','map','pause','','','bag','journal','one','two'].forEach((a,i)=>{if(press(i)&&a){mouse=null;act(a)}});
+  ['use','dash','reload','swap','heal','skill','special','attack','map','pause','','','bag','journal','one','two'].forEach((a,i)=>{if(press(i)&&a){mouse=null;act(a)}});
   if(!b[7]&&padButtons[7])held=false
  }
  padButtons=b
@@ -170,7 +183,8 @@ function input(){
  document.body.classList.toggle('touch',touchMode);
  for(let e of ['pointerdown','keydown'])addEventListener(e,sound,{capture:true});
  addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.altKey||e.metaKey)return;
+  if(e.ctrlKey&&!(mate()&&e.getModifierState('Control')&&(e.code==='ControlRight'||keys.has('ControlRight'))))return;
   if(menu==='minnow'&&innKey(e))return;
   if(e.target.id==='gearQuery'){
    if(e.code==='Enter'){e.preventDefault();panel.querySelector('.pick.selected')?.focus()}
@@ -183,12 +197,14 @@ function input(){
    if(d>=0&&e.target.tagName!=='SELECT'){e.preventDefault();menuMove(d)}
    return
   }
+  if(e.code==='F2'){e.preventDefault();if(!e.repeat)togglePartner();return}
+  if(mate()&&peerKeys[e.code]){e.preventDefault();if(!e.repeat)otherAction(peerKeys[e.code]);return}
   const a=keysToAction[e.code];if(a||e.code.startsWith('Arrow'))e.preventDefault();
   if(e.repeat)return;keys.add(e.code);
   if(a==='attack')mouse=null;
   if(a)act(a)
  });
- addEventListener('keyup',e=>{keys.delete(e.code);if(menu==='minnow'&&['Space','Enter','KeyE'].includes(e.code))releaseDart();if(keysToAction[e.code]==='attack')held=false});
+ addEventListener('keyup',e=>{keys.delete(e.code);if(menu==='minnow'&&['Space','Enter','KeyE'].includes(e.code))releaseDart();if(keysToAction[e.code]==='attack')held=false;if(peerKeys[e.code]==='attack')secondHeld=false});
  field.oncontextmenu=e=>e.preventDefault();
  field.onpointermove=e=>{if(!menu&&e.pointerType==='mouse')mouse={x:e.clientX,y:e.clientY}};
  field.onpointerdown=e=>{
@@ -217,26 +233,30 @@ function input(){
  addEventListener('blur',()=>{resetControls();save();if(!menu&&window.ready)show('pause');scoreSuspended=true;pauseScore()});
  addEventListener('pagehide',save);
 }
-function sitesNear(){
+function sitesNear(player=S){
  let best,d=96;
  for(let o of chamber?chamber.sites:sites){
-  const n=dist(S,o.door||o);if(n>=d||o.action==='chest'&&S.opened.includes(o.code))continue;
+  const n=dist(player,o.door||o);if(n>=d||o.action==='chest'&&S.opened.includes(o.code))continue;
   d=n;best=o
  }
  return best
 }
 function travel(o){
- Object.assign(S,safeAt(o.x,o.y));P=hero();P.inv=2;S.mark=null;
- cam.x=S.x;cam.y=S.y;bullets.length=hazards.length=0;show('');save()
+ Object.assign(S,safeAt(o.x,o.y));P=hero();P.inv=2;S.mark=null;muster();
+ cam.x=S.x;cam.y=S.y;bullets.length=hazards.length=0;clearSpecials();show('');save()
 }
-function descend(){
- if(!P.roof)return;
- P.roof=0;P.inv=.5;ring(S,'#ffe49a');P.leap=.44
+function descend(player=S){
+ const m=motionOf(player);if(!m.roof)return;
+ m.roof=0;m.inv=.5;ring(player,'#ffe49a');m.leap=.44
 }
-function interact(){
- if(P.roof){descend();return}
- let o=sitesNear();if(!o){toast('Move closer to a door, chest or stall.');return}
- site=o;let r=region();
+function interact(player=S){
+ if(victory||!player.hp)return;
+ playerMenu=Number(player!==S);
+ const motion=motionOf(player);
+ if(motion.roof){descend(player);return}
+ if(fallenNear(player)){raiseScout(player);return}
+ let o=sitesNear(player);if(!o){toast('Move closer to a door, chest or stall.');return}
+ site=o;let r=zone(o.x,o.y);
  if(o.action==='switch'||o.action==='sideLoot'){useAnnex(o);return}
  if(o.action==='minnow'){enterMinnow();return}
  if(o.action==='vaultChest'){
@@ -258,7 +278,7 @@ function interact(){
  }
  if(o.action==='roof'){
   if(!S.bag.includes('hook')){toast('The Marshal carries a grappling hook.');return}
-  P.roof=148;P.inv=1;P.charge=0;tone('dash');
+  motion.roof=148;motion.inv=1;motion.charge=0;tone('dash');
   if(!S.opened.includes(500+r)){S.opened.push(500+r);S.parts[r]+=6;S.coins+=50;S.keys++;toast('Rooftop cache • Key, 50 crowns and 6 '+resources[r]);save()}
   return
  }
@@ -266,16 +286,21 @@ function interact(){
 }
 function simulate(dt){
  S.seconds+=dt;snowfall(dt);elapsed+=dt;saveTimer+=dt;
+ advanceSigils(dt);stepFalls(dt);if(victoryBeat(dt))return;
  if(P.drop>0){P.drop-=dt;if(P.drop<=0){reveal(P.prize,'Supply cache');return}}
  if(chamber){
-  vaultPulse(dt);
+  if(chamber.routeTo)passageStep(chamber);
+  else vaultPulse(dt);
   const axis=direction();aim(axis);updateCombat(dt,axis,held);
   if(saveTimer>8){saveTimer=0;save()}
   return
  }
- const ty=track(S.y),tx=trainX(round((ty+727)/DY),S.seconds);
- if(abs(S.y-ty)<42&&S.x>tx-110&&S.x<tx+499){
-  hurt(24);Object.assign(S,safeAt(S.x,ty+(S.y>ty?65:-65)))
+ for(const p of squad()){
+  if(!p.hp)continue;
+  const ty=track(p.y),tx=trainX(round((ty+727)/DY),S.seconds);
+  if(abs(p.y-ty)<42&&p.x>tx-110&&p.x<tx+499){
+   hurt(24,null,p);Object.assign(p,safeAt(p.x,ty+(p.y>ty?65:-65)))
+  }
  }
  for(let o of civilians)if(dist(S,o)<1150&&(!o.lib||S.dead.includes(o.r))){
   let a=S.seconds*.61+o.phase,dx=o.hx+sin(a)*33-o.x,dy=o.hy+cos(a*.89)*13-o.y;o.left=dx<0;
@@ -284,12 +309,12 @@ function simulate(dt){
  const axis=direction();aim(axis);updateCombat(dt,axis,held);
  const z=region();
  if(wasRegion!==z){wasRegion=z;toast(regionNames[z]+'    •    Threat '+zones[z].level)}
- for(let o of towns)if(!S.seen.includes(o.code)&&dist(o,S)<242){S.seen.push(o.code);if(o.code!==16)toast('Discovered   •   '+o.name)}
- if(S.mark&&dist(S,S.mark)<64){S.mark=null;toast('Waypoint reached')}
+ for(let o of towns)if(!S.seen.includes(o.code)&&teamDistance(o)<242){S.seen.push(o.code);if(o.code!==16)toast('Discovered   •   '+o.name)}
+ if(S.mark&&teamDistance(S.mark)<64){S.mark=null;toast('Waypoint reached')}
  if(saveTimer>8){saveTimer=0;save()}
 }
 function camera(dt,snap=false){
- const b=activeBoss(),focus=b&&dist(b,S)<482?b:null;
+ const b=activeBoss()||(victory?.boss?victory.focus?.actor:null),focus=b&&dist(b,S)<482?b:null;
  const z=clamp(max(W/1375,H/797),.58,1.75)*S.zoom;
  let tx=S.x,ty=S.y-42,scale=z;
  if(focus){
@@ -306,10 +331,33 @@ function camera(dt,snap=false){
   scale=k*S.zoom;
   const x=S.x-chamber.x,wing=clamp((abs(x)-220)/550,0,1);
   tx=chamber.x+x*(.49+wing*.46);
-  ty=chamber.y-84+(S.y-chamber.y)*(.42+wing*.32)
+  ty=chamber.y-84+(S.y-chamber.y)*(.42+wing*.32);
+  if(chamber.routeTo){
+   tx=chamber.x+(S.x-chamber.x)*.48;
+   ty=S.y-82;
+   scale=clamp(max(W/1285,H/756),.51,1.51)*S.zoom
+  }
+  if(chamber.trial&&b){
+   const rise=min(S.y,b.y)-236,low=max(S.y,b.y)+85;
+   scale=min(k*S.zoom*1.14,H*.77/((low-rise)*D),W/(abs(S.x-b.x)+333));
+   tx=clamp(S.x*.65+b.x*.35,chamber.x-145,chamber.x+145);
+   ty=(rise+low)/2-H*.027/scale/D
+  }
+ }
+ if(mate())({x:tx,y:ty,scale}=keepInView(tx,ty,scale,focus));
+ // Leave room above the fighters to follow the bomb bay and the fall.
+ if(sorties.length){
+  const screenTop=min(...sorties.map(run=>run.y*D-run.height-(run.model===1?96:139)));
+  const bottom=max(...squad().map(p=>p.y*D),focus?.y*D||-Infinity)+69;
+  const top=min(ty*D-155,max(screenTop,ty*D-645));
+  const flyScale=min(scale,max(.47,H*.72/max(1,bottom-top)));
+  const middle=(bottom+top)*.5-H*.036/flyScale;
+  const amount=min(1,max(...sorties.map(run=>min(run.time*3,(run.life-run.time)*2))));
+  ty+=(middle/D-ty)*amount;scale+=(flyScale-scale)*amount
  }
  const a=snap?1:1-Math.exp(-dt*8);
  cam.x+=(tx-cam.x)*a;cam.y+=(ty-cam.y)*a;cam.z+=(scale-cam.z)*(snap?1:1-Math.exp(-dt*4));
+ if(chamber)return;
  cam.x=clamp(cam.x,-WX+W*.5/cam.z,WX-W*.5/cam.z);cam.y=clamp(cam.y,-WY+H*.5/cam.z/D,WY-H*.5/cam.z/D)
 }
 function frame(now){
@@ -319,13 +367,13 @@ function frame(now){
   while(acc>=1/60&&!menu){simulate(1/60);acc-=1/60}
   camera(d);render(S.seconds);updateHUD(S.seconds)
  }else if(menu==='minnow'){innStep(d)}else if($('model')){
-  c=$('model').getContext('2d');c.clearRect(0,0,420,350);c.save();c.translate(184,302);c.scale(3.5,3.5);cat(0,0,now/1000,hero(),true);c.restore();c=ctx
+  c=$('model').getContext('2d');c.clearRect(0,0,420,350);c.save();c.translate(184,302);c.scale(3.5,3.5);cat(0,0,now/1000,hero(),true,currentScout());c.restore();c=ctx
  }
  requestAnimationFrame(frame)
 }
 async function boot(){
  makeWorld();S=restore();snowfall(0);startTerrainWorker();await loadPaint();resize();setupHUD();input();populate();
- Object.assign(S,safeAt(S.x,S.y));wasRegion=region();P.inv=0;camera(0,true);render(S.seconds);updateHUD(S.seconds);
+ Object.assign(S,safeAt(S.x,S.y));muster(true);wasRegion=region();P.inv=0;camera(0,true);render(S.seconds);updateHUD(S.seconds);
  window.ready=true;$('loading').hidden=true;prev=performance.now();requestAnimationFrame(frame)
 }
 boot().catch(e=>{console.error(e);$('loadLabel').textContent='Unable to enter Berlin. '+(e.asset?'Missing illustration · '+e.asset:'Please reload the game.')});

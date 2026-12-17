@@ -12,8 +12,9 @@ function setupHUD(){
  '<div id="links">'+btn('bag','Inventory <kbd>I</kbd>')+btn('journal','Journal <kbd>J</kbd>')+btn('pause','Ⅱ','pause')+'</div>'+
  '<div id="boss"></div><button id="minimap" data-do="map" aria-label="World map"><canvas id="radar" width="300" height="300"></canvas><i>N</i><b id="district"></b></button>'+
  '<div id="task"></div><button id="held" data-do="swap" aria-label="Switch weapon"></button>'+
- '<div id="actions">'+hudButton('potion','H','Heal','heal')+hudButton('blade','LMB','Attack','attack')+hudButton('dodge','Space','Dash','dash')+hudButton('power','Q','Gadget','skill')+'</div>'+
+ '<div id="actions">'+hudButton('potion','H','Heal','heal')+hudButton('blade','LMB','Attack','attack')+hudButton('dodge','Space','Dash','dash')+hudButton('power','Q','Gadget','skill')+hudButton('orderKey','C','Special','special')+'</div>'+
  '<button id="interact" data-do="use"></button><div id="intro"></div><div id="tip"></div><div id="hit"></div>';
+ setupScouts();
  $('dodge').querySelector('span').innerHTML=icon('a3');
  $('potion').querySelector('span').innerHTML=icon('e10');
  $('touch').innerHTML='<div id="stick"><i></i></div>'+btn('reload','R','reload');
@@ -127,13 +128,16 @@ function radar(g,w,h,full=false){
  }else for(let f of foes)if(dist(f,S)<908)dot(f,f.boss?'#ff5542':'#d61b23',f.boss?12:6);
  for(let h of camps)if(full||dist(h,S)<902)g.drawImage(art.camp0,h.x-(full?178:106),h.y-(full?178:106),full?356:212,full?356:212);
  if(S.mark)dot(S.mark,'#ffbf13',full?10:14);
- dot(S,'#122032',full?9:41/4);dot(S,'#69fff9',full?6:7);g.restore()
+ if(mate()){dot(S.second,'#912c24',full?11:10);dot(S.second,'#fffbef',full?7:6)}dot(S,'#122032',full?9:41/4);dot(S,'#69fff9',full?6:7);g.restore()
 }
 const setText=(el,s)=>{if(el.textContent!==s)el.textContent=s};
 let lastGun='',lastBoss='',lastRad=-1;
 function updateHUD(t){
+ updateScouts();
+ updateOrderIcon(S,$('orderKey'));
+ if(mate())updateOrderIcon(S.second,$('orderKey2'));
  const i=weapon(),b=activeBoss(),z=zones[region()];
- $('hp').style.width=100*S.hp/life()+'%';$('st').style.width=S.stamina+'%';$('hit').style.opacity=P.hit*3;
+ $('hp').style.width=100*S.hp/life()+'%';$('st').style.width=S.stamina+'%';$('hit').style.opacity=max(P.hit,mate()?secondBody.hit:0)*3;
  $('vitals').title=round(S.hp)+' / '+life()+' health • '+round(S.stamina)+' stamina';
  if(lastGun!==i.id+S.kit.gadget){
   lastGun=i.id+S.kit.gadget;
@@ -148,7 +152,7 @@ function updateHUD(t){
  }
  $('potion').setAttribute('data-count',S.med);
  if(t<lastRad||t-lastRad>.12){radar($('radar').getContext('2d'),300,300);lastRad=t}
- setText($('district'),chamber?'Vault '+(chamber.depth+1)+' / 3':z.name+'  ·  M');
+ setText($('district'),chamber?.routeTo?'Guard halls':chamber?.trial?'Inner vault':chamber?'Vault '+(chamber.depth+1)+' / 3':z.name+'  ·  M');
  if(lastBoss!==(b?.boss.name||'')){
   lastBoss=b?.boss.name||'';
   $('boss').innerHTML=b?'<strong>'+lastBoss+'</strong><div class="gauge"><div id="bhp"></div></div><small id="phase"></small>':''
@@ -158,26 +162,27 @@ function updateHUD(t){
  }
  const intro=$('intro');
  intro.classList.toggle('active',!!b&&P.intro>0);
- if(b&&P.intro>0)setText(intro,b.boss.site+'   ◆   '+b.boss.name);
+ if(b&&P.intro>0)setText(intro,(P.shortcut?'Shortcut unlocked':b.boss.site)+'   ◆   '+b.boss.name);
  const next=sitesNear();
- $('interact').hidden=!next&&!P.roof;
- setText($('interact'),P.roof?'E   •   Descend':next?'E   •   '+next.title:'');
+ $('interact').hidden=!S.hp||(!next&&!P.roof&&!fallenNear(S));
+ setText($('interact'),fallenNear(S)?'E   •   Revive Pearl':P.roof?'E   •   Descend':next?'E   •   '+next.title:'');
  const goal=S.mark||(!S.dead.includes(4)?bosses[4]:null);
- setText($('task'),chamber?(chamber.won?'North stairs open':'Defeat '+eliteName(chamber.v,chamber.depth)):defense?'Wave '+defense.wave+' / 3 • Supplies '+defense.health+'%':goal&&!b?['→','↘','↓','↙','←','↖','↑','↗'][mod(round(angle(S,goal)*4/PI),8)]+'  '+(goal.name||'Waypoint')+'   '+round(dist(goal,S)/10)+' m':'');
- $('tip').hidden=!!chamber||!S.guide||!!menu||!!b||S.seconds>23||!!next;
+ setText($('task'),chamber?(chamber.won?'North stairs open':chamber.routeTo?'Honor guard  •  '+foes.filter(f=>f.hp>0&&f.sentry).length+' left':chamber.trial?'Inner vault  •  Extreme':'Defeat '+eliteName(chamber.v,chamber.depth)):defense?'Wave '+defense.wave+' / 3 • Supplies '+defense.health+'%':goal&&!b?['→','↘','↓','↙','←','↖','↑','↗'][mod(round(angle(S,goal)*4/PI),8)]+'  '+(goal.name||'Waypoint')+'   '+round(dist(goal,S)/10)+' m':'');
+ $('tip').hidden=!!mate()||!!chamber||!S.guide||!!menu||!!b||S.seconds>23||!!next;
  if(!$('tip').hidden)setText($('tip'),touchMode?'Drag to move   ·   Tap the sword to attack   ·   Tap your weapon to switch':'WASD   Move      •      Click   Attack      •      Space   Dash      •      E   Interact');
 }
 
 const names={minnow:'The Copper Minnow',camp:'Resistance camp',bag:'Field inventory',map:'Railway atlas',journal:'Field journal',pause:'Field camp',forge:'Resistance workshop',shop:'Quartermaster',inn:'The Lantern Inn',station:'Railway office',mill:'Mill loft',vault:'Hidden bunker',roof:'Watchtower',down:'Rescue party',prize:'Recovered equipment'};
-const groups=['Weapons','Armor','Charms','Gadgets','Supplies','Materials','Collection'];
+const groups=['Weapons','Armor','Charms','Gadgets','Specials','Supplies','Materials','Collection'];
 const stationNames=['Workbench','Armory','Engineering','Salvage','Research','Trophies'];
 const tab=(a,k,title,current)=>btn(a+':'+k,title,k===current?'selected':'');
-function show(next){
+function show(next,selectedId=null){
  if(next==='down'||next==='prize')save();
- menu=next;confirmId='';gearQuery='';resetControls();
+ if(next){clearTimeout(noticeTime);$('toast').classList.remove('on')}
+ menu=next;if(!menu||!mate())playerMenu=0;confirmId='';gearQuery='';resetControls();
  if(!menu){panel.hidden=true;hud.hidden=false;$('touch').hidden=false;panel.innerHTML='';field.focus();prev=performance.now();return}
- if(menu==='bag'){category='Weapons';focusItem=weapon().id;filter=-1}
- if(menu==='forge'){station='Workbench';focusItem=weapon().id;filter=-1}
+ if(menu==='bag'){focusItem=selectedId||weapon(currentScout()).id;category=items[focusItem].group;filter=-1}
+ if(menu==='forge'){station='Workbench';focusItem=weapon(currentScout()).id;filter=-1}
  if(menu==='shop'){category='Weapons';filter=-1;focusItem=''}
  if(menu==='map'||menu==='journal')pageRegion=region();
  hud.hidden=true;$('touch').hidden=true;panel.hidden=false;refresh();
@@ -197,7 +202,7 @@ function refresh(keep){
  else if(menu==='map'||menu==='journal')body=atlas();
  else if(menu==='prize')body=prize();else if(menu==='minnow')body=tapMenu();
  else body=service();
- panel.innerHTML='<main class="'+menu+'"><header><div><small>OPERATION WHISKERFALL &nbsp; / &nbsp; '+regionNames[region()].toUpperCase()+'</small><h1>'+names[menu]+'</h1></div>'+resourcesBar()+(menu==='down'?'':btn('close','×','close'))+'</header>'+body+'</main>';
+ panel.innerHTML='<main class="'+menu+'"><header><div><small>OPERATION WHISKERFALL &nbsp; / &nbsp; '+regionNames[region()].toUpperCase()+'</small><h1>'+names[menu]+'</h1></div>'+(mate()&&['bag','forge'].includes(menu)?btn('otherScout','Switch to '+scoutNames[1-playerMenu],'scoutChange'):'')+resourcesBar()+(menu==='down'?'':btn('close','×','close'))+'</header>'+body+'</main>';
  if(menu==='minnow')seatView();
  if($('gearQuery'))$('gearQuery').value=gearQuery;
  if($('atlas')){
@@ -225,12 +230,12 @@ function selectedGroup(){
   if(gearSort==='Name')return alpha;
   if(gearSort==='Rank')return level(b.id)-level(a.id)||alpha;
   if(gearSort==='Rarity')return b.rarity-a.rarity||alpha;
-  return Number(S.fav.includes(b.id))-Number(S.fav.includes(a.id))||Number(worn(b.id))-Number(worn(a.id))||b.rarity-a.rarity||alpha
+  return Number(S.fav.includes(b.id))-Number(S.fav.includes(a.id))||Number(equipped(currentScout(),b.id))-Number(equipped(currentScout(),a.id))||b.rarity-a.rarity||alpha
  })
 }
 function pick(i){
  const id=i.id,locked=category==='Collection'&&menu==='bag'&&!S.found.includes(id);
- return '<button class="pick '+(focusItem===id?'selected':'')+'" title="'+(locked?'Undiscovered':i.name)+'" style="--rare:'+colors[i.rarity]+'" data-do="pick:'+id+'">'+(locked?'<b>?</b>':icon(i.icon,'',i.hue))+(worn(id)?'<em>'+(i.group==='Weapons'?S.load.indexOf(id)+1:'✓')+'</em>':'')+(S.fav.includes(id)?'<i>★</i>':'')+(level(id)>1?'<small>+'+(level(id)-1)+'</small>':'')+'</button>'
+ return '<button class="pick '+(focusItem===id?'selected':'')+'" title="'+(locked?'Undiscovered':i.name)+'" style="--rare:'+colors[i.rarity]+'" data-do="pick:'+id+'">'+(locked?'<b>?</b>':icon(i.icon,'',i.hue))+(equipped(currentScout(),id)?'<em>'+(i.group==='Weapons'?currentScout().load.indexOf(id)+1:'✓')+'</em>':'')+(S.fav.includes(id)?'<i>★</i>':'')+(level(id)>1?'<small>+'+(level(id)-1)+'</small>':'')+'</button>'
 }
 function matchingGear(){
  const list=selectedGroup();
@@ -253,15 +258,15 @@ function roster(){
 }
 function itemStats(i){
  if(!i)return {};
- if(i.group==='Weapons')return {Damage:power(i),...i.pellets>1?{Pellets:i.pellets}:{},Reach:i.range,Rate:+i.rate.toFixed(2),...i.gun?{Magazine:i.magazine}:{}};
+ if(i.group==='Weapons')return {Damage:power(i,currentScout()),...i.pellets>1?{Pellets:i.pellets}:{},Reach:i.range,Rate:+i.rate.toFixed(2),...i.gun?{Magazine:i.magazine}:{}};
  if(i.slot==='gadget')return {'Rank':level(i.id),'Cooldown (s)':+(9-level(i.id)*.62).toFixed(2)};
  return Object.fromEntries([['Health','health'],['Defense %','armor'],['Speed %','speed'],['Power %','bonus']].filter(([,k])=>i[k]).map(([n,k])=>[n,round(stats(i,k)*(k==='health'?1:100))]))
 }
 function card(i,compare=true){
- const alt=i.group==='Weapons'?weapon():items[S.kit[i.slot]];
+ const alt=i.group==='Weapons'?weapon(currentScout()):items[currentScout().kit[i.slot]];
  const vs=compare&&alt&&alt.id!==i.id?itemStats(alt):{};
- return '<div class="itemArt" style="--rare:'+colors[i.rarity]+'">'+icon(i.icon,'',i.hue)+'</div><small style="color:'+colors[i.rarity]+'">'+ranks[i.rarity].toUpperCase()+'  ◆  '+(i.kind||i.slot).toUpperCase()+'  •  '+['','I','II','III','IV','V'][level(i.id)]+'</small><h2>'+i.name+'</h2><p>'+i.info+'</p>'+
- (Object.keys(vs).length?'<small>Against '+alt.name+'</small>':'')+
+ return '<div class="itemArt" style="--rare:'+colors[i.rarity]+'">'+icon(i.icon,'',i.hue)+'</div><small style="color:'+colors[i.rarity]+'">'+ranks[i.rarity].toUpperCase()+'  ◆  '+(i.kind||i.slot).toUpperCase()+'  •  '+['','I','II','III','IV','V'][level(i.id)]+'</small><h2>'+i.name+'</h2><p>'+i.info+(matchingHelm(i.id)?' Comes with the '+items[matchingHelm(i.id)].name+'.':'')+'</p>'+
+ traitDetails(i,currentScout())+(Object.keys(vs).length?'<small>Against '+alt.name+'</small>':'')+
  '<dl>'+Object.entries(itemStats(i)).map(([k,v])=>{const diff=vs[k]!=null?+(v-vs[k]).toFixed(2):0;return '<dt>'+k+'</dt><dd>'+v+(diff?'<span class="'+((k==='Cooldown (s)'?diff<0:diff>0)?'up':'low')+'">'+(diff>0?' ↑ ':' ↓ ')+abs(diff)+'</span>':'')+'</dd>'}).join('')+'</dl>'
 }
 function cost(i){const l=level(i.id);return {scrap:4*l+2,parts:l<2?0:l-1,r:i.region}}
@@ -275,7 +280,7 @@ function canScrap(i){return !worn(i.id)&&!S.fav.includes(i.id)&&i.rarity<4&&i.id
 function details(i){
  if(!i)return '<p>Select equipment to inspect it.</p>';
  const id=i.id,owned=S.bag.includes(id),fav=S.fav.includes(id),market=menu==='shop',forge=menu==='forge';
- if(menu==='bag'&&category==='Collection'&&!S.found.includes(id))return '<small>'+ranks[i.rarity]+' • '+i.slot+'</small><h2>'+i.name+'</h2><p>'+source(i)+'</p>'+huntButton(i);
+ if(menu==='bag'&&category==='Collection'&&!S.found.includes(id))return '<small>'+ranks[i.rarity]+' • '+i.slot+'</small><h2>'+i.name+'</h2><p>'+source(i)+'</p>'+traitDetails(i,currentScout())+huntButton(i);
  let actions='';
  if(market)actions=btn('buy',owned?'Owned':'Buy  •  '+salePrice(i)+' crowns','primary',owned||S.coins<salePrice(i));
  else if(forge&&station==='Research')actions=btn('make','Build  •  '+(9+i.rarity*3)+' scrap','primary',S.scrap<9+i.rarity*3);
@@ -285,34 +290,116 @@ function details(i){
    (a.parts?'<small>Held   '+S.parts[a.r]+' '+resources[a.r]+'  •  '+regionNames[a.r]+'</small>':''):'')
  }else if(owned){
   if(!forge){
-   actions+=(i.group==='Weapons'?'<div class="pair">'+[0,1].map(n=>btn('equip:'+n,S.load[n]===id?'Slot '+(n+1)+' ✓':'Equip '+(n+1),n===S.active?'primary':'',S.load[n]===id&&n===S.active)).join('')+'</div>':btn('equip',worn(id)?i.slot==='gadget'?'Equipped':'Unequip':'Equip','primary',worn(id)&&i.slot==='gadget'));
+   actions+=(i.group==='Weapons'?'<div class="pair">'+[0,1].map(n=>btn('equip:'+n,currentScout().load[n]===id?'Slot '+(n+1)+' ✓':'Equip '+(n+1),n===currentScout().active?'primary':'',currentScout().load[n]===id&&n===currentScout().active)).join('')+'</div>':btn('equip',equipped(currentScout(),id)?i.slot==='gadget'?'Equipped':'Unequip':'Equip','primary',equipped(currentScout(),id)&&i.slot==='gadget'));
    actions+=btn('favorite',fav?'★  Favorite':'☆  Favorite');
    actions+=btn('trackForge','Upgrade at workshop')
   }
   actions+=btn('salvage',canScrap(i)?(confirmId===id?'Confirm salvage':'Salvage')+'  •  +'+salvageValue(i)+' scrap':'Salvage protected',confirmId===id?'warn':'',!canScrap(i))
  }else actions='<p>'+source(i)+'</p>'+huntButton(i);
- return card(i)+'<div class="actions">'+actions+'</div>'
+ const route=owned&&menu==='bag'&&category==='Collection'&&i.group==='Armor'?'<p>'+source(i)+'</p>'+huntButton(i):'';
+ return card(i)+'<div class="actions">'+actions+route+'</div>'
 }
 const salvageValue=i=>3+i.rarity*2+(level(i.id)-1)*3;
 const salePrice=i=>round(i.price*(S.dead.includes(region())?.7:1));
 function source(i){
  return originFor(i.id).text
 }
+const abilityHelp={
+ airstrike:'A twin-engine bomber drops three charges across your aim.',
+ bomber:'Three aircraft sweep nine blast zones. Aim ahead of a moving target.',
+ shockwave:'A gold shock front shatters guards and hurls enemies back.',
+ medic_drop:'A parachute brings a medical kit. Allies near the landing recover up to 65 health.',
+ field_supply:'A supply chute restores stamina, refills both equipped guns and adds one team medkit.',
+ gravity_well:'Draw ordinary enemies into a vortex for five seconds. Bosses resist the pull and take pulse damage.',
+ grapple_hook:'Aim at a guard. Reel them in until the chain reaches cover. Bosses resist this hook.',
+ dashstep:'Surge forward with a moment of protection. Walls, water and locked gates stop the dash.',
+ venom_fan:'Seven piercing darts stack up to five doses of poison for three seconds.',
+ overdrive:'For six seconds, shots recover 45% faster. Watch ammunition and heat.',
+ reinforcements:'Call two rifle scouts for eight seconds of covering fire.',
+ minefield:'Arm six proximity mines around you. Each lasts up to 15 seconds.',
+ vital_siphon:'Drain up to three enemies in front of you. Recover 30% of the damage dealt.',
+ orbiting_blades:'For eight seconds, four blades cut through enemies they touch. Keep moving to land more hits.',
+ revival_beacon:'Heal nearby allies for five seconds. A downed scout recovers after two seconds inside the circle.'
+};
+function specialMenu(){
+ const p=currentScout(),name=scoutNames[Number(p!==S)];
+ const selected=orders[focusItem]||orders[p.special];
+ const list=abilityBook.map(a=>'<button class="orderTile '+(selected===a?'active':'')+'" aria-pressed="'+(a.id===p.special)+'" data-do="order:'+a.id+'">'+icon(a.icon)+
+ '<span>'+a.name+'</span>'+(p.special===a.id?'<b>✓</b>':'')+'</button>').join('');
+ return '<section class="scroll orderList"><h2>Specials <small>'+abilityBook.length+'</small></h2><div class="orderGrid">'+list+'</div></section>'+
+ '<section class="scroll detail orderInfo">'+icon(selected.icon,selected.name)+'<small>'+selected.category.toUpperCase()+'  ◆  '+selected.cooldown+'s recharge</small>'+
+ '<h2>'+selected.name+'</h2><p>'+(abilityHelp[selected.id]||selected.description)+'</p>'+
+ btn('assign:'+selected.id,p.special===selected.id?'Equipped  ✓':'Equip for '+name,'primary',p.special===selected.id)+
+ '<p class="orderTip">'+name+' • '+(p===S?'C':'L')+' or LT<br>Changing specials keeps your current cooldown.</p></section>'
+}
+function updateArmorPin(p,node){
+ const trait=traitFor(p);
+ if(!trait){
+  if(!node.hidden)node.hidden=true;
+  return
+ }
+ if(node.hidden)node.hidden=false;
+ if(node.dataset.id!==p.kit.armor){
+  const item=items[p.kit.armor];
+  node.dataset.id=item.id;
+  node.innerHTML=icon(item.icon,'',item.hue);
+  node.title=item.name+' • '+trait.name+'\n'+trait.info;
+  node.style.setProperty('--light',traitColors[trait.row]||'251,207,118');
+  node.removeAttribute('data-left')
+ }
+ const left=Math.ceil(traitTime(p));
+ if(node.dataset.left!==String(left)){
+  node.dataset.left=left;
+  node.setAttribute('aria-label',trait.name+' · '+(left?left+' seconds left':trait.cooldown?'Ready':'Passive')+' · Inspect armor')
+ }
+}
+function updateOrderIcon(p,node){
+ const a=orders[p.special];
+ if(node.dataset.order!==a.id){
+  node.dataset.order=a.id;node.firstElementChild.innerHTML=icon(a.icon);
+  node.title=a.name+' · '+a.cooldown+'s';node.setAttribute('aria-label',node.title)
+ }
+ const left=chargeLeft(p);
+ node.style.setProperty('--cool',clamp(left/(p.specialDuration||a.cooldown),0,1)*360+'deg');
+ if(left>0)node.dataset.left=Math.ceil(left);else if(node.hasAttribute('data-left'))delete node.dataset.left
+}
 function inventory(){
  const market=menu==='shop',tabs=market?['Weapons','Armor','Charms','Provisions']:groups;
  if(!tabs.includes(category))category=tabs[0];
  let main;
- if(category==='Supplies'||category==='Materials'||category==='Provisions'){
+ if(category==='Specials')main=specialMenu();
+ else if(category==='Supplies'||category==='Materials'||category==='Provisions'){
   main='<section class="wide scroll"><h2>'+category+'</h2><div class="cards">'+(category==='Materials'?resources.map((r,n)=>'<article>'+icon('e11','',n*34)+'<h3>'+r+' × '+S.parts[n]+'</h3>'+btn('resource:'+n,regionNames[n])+'</article>').join(''):
-   '<article>'+icon('e10')+'<h3>Medkits × '+S.med+'</h3>'+btn(market?'buyMed':'heal',market?'Buy • 8 crowns':'Heal 65 HP','primary',market?S.coins<8:!S.med||S.hp>=life()||P.healing>0)+'</article><article>'+icon('e15')+'<h3>Safe keys × '+S.keys+'</h3>'+(market?btn('buyKey','Buy • 15 crowns','',S.coins<15):'<p>Use at a locked safe.</p>')+'</article>')+'</div></section>'
+   '<article>'+icon('e10')+'<h3>Medkits × '+S.med+'</h3>'+btn(market?'buyMed':'heal',market?'Buy • 8 crowns':'Heal 65 HP','primary',market?S.coins<8:!S.med||currentScout().hp>=life(currentScout())||motionOf(currentScout()).healing>0)+'</article><article>'+icon('e15')+'<h3>Safe keys × '+S.keys+'</h3>'+(market?btn('buyKey','Buy • 15 crowns','',S.coins<15):'<p>Use at a locked safe.</p>')+'</article>')+'</div></section>'
  }else main=roster();
  return '<nav>'+tabs.map(k=>tab('category',k,k,category)).join('')+'</nav><div class="layout"><aside>'+(market?
  icon('a10')+'<h2>'+regionNames[region()]+'</h2><p>'+(S.dead.includes(region())?'Liberated district • 30% off':'Local goods and supplies')+'</p>':
- '<div class="portraitStage"><canvas id="model" width="420" height="350"></canvas></div><h2>Scout Nyx</h2><small>'+round(S.hp)+' / '+life()+' HP &nbsp; • &nbsp; '+round(total('armor')*100)+'% DEF</small><div class="kit">'+S.load.concat(Object.values(S.kit)).map(id=>pick(items[id])).join('')+'</div><p>'+S.found.length+' / '+all.length+' discovered</p>')+'</aside>'+main+'</div>'
+ '<div class="portraitStage"><canvas id="model" width="420" height="350"></canvas></div><h2>Scout '+scoutNames[Number(currentScout()!==S)]+'</h2><small>'+round(currentScout().hp)+' / '+life(currentScout())+' HP &nbsp; • &nbsp; '+round(total('armor',currentScout())*100)+'% DEF</small><div class="kit">'+currentScout().load.concat(Object.values(currentScout().kit)).map(id=>pick(items[id])).join('')+'</div><p>'+S.found.length+' / '+all.length+' discovered</p>')+'</aside>'+main+'</div>'
+}
+let trophyGroup='Keepers';
+const trophyGroups={
+ Keepers:keepers,
+ get Commanders(){return bosses.filter(b=>b.major)},
+ get Captains(){return bosses.filter(b=>!b.major)}
+};
+const trophyWon=b=>b.keeper?S.trials.includes(b.index):S.dead.includes(b.id);
+function trophyShelf(){
+ const tabs=Object.entries(trophyGroups).map(([name,list])=>
+  tab('trophy',name,name+'  '+list.filter(trophyWon).length+' / '+list.length,trophyGroup)).join('');
+ const cards=trophyGroups[trophyGroup].map(b=>{
+  const won=trophyWon(b),item=items[b.keeper?b.item:bossDrops[b.id]];
+  const sprite=b.keeper?'keeper'+b.index+'-0':'stance'+b.mode;
+  const hint=b.keeper?'<small>'+armorTraits[b.item].name+'</small>':'';
+  const destination=b.keeper?'vaultPin:'+b.v:'boss:'+b.id;
+  const button=won&&S.bag.includes(item.id)?btn('inspectDrop:'+item.id,'Inspect gear'):btn(destination,won?'Defeated':'Track','',won);
+  return '<article class="'+(won?'':'locked')+'"><div class="trophy">'+icon(sprite,b.name)+icon(item.icon,'',item.hue)+'</div>'+
+   '<small>'+regionNames[b.r]+(won?'  ✓':'')+'</small><h3>'+b.name+'</h3><p>'+item.name+'</p>'+hint+button+'</article>'
+ }).join('');
+ return '<section class="wide scroll"><div class="wrap trophyTabs">'+tabs+'</div><div class="cards trophyShelf">'+cards+'</div></section>'
 }
 function workshop(){
  const left='<aside><div class="forgeView" style="background-image:url('+url('shop')+')"></div><h2>Bruno’s forge</h2><p>Workshop level '+(1+S.dead.filter(id=>id<9).length)+'</p><div class="medals">'+bosses.slice(0,9).map(b=>'<i class="'+(S.dead.includes(b.id)?'earned':'')+'">◆</i>').join('')+'</div><p>Collect district materials from chests, guards and supply crates.</p></aside>';
- return '<nav>'+stationNames.map(k=>tab('station',k,k,station)).join('')+'</nav><div class="layout">'+left+(station==='Trophies'?'<section class="wide scroll"><h2>Commanders • '+S.dead.filter(id=>id<15).length+' / 15</h2><div class="cards">'+bosses.slice(0,15).map(b=>'<article class="'+(S.dead.includes(b.id)?'':'locked')+'">'+'<div class="trophy">'+icon('stance'+b.mode,b.name)+icon(items[bossDrops[b.id]].icon)+'</div>'+'<h3>'+b.name+'</h3><p>'+items[bossDrops[b.id]].name+'</p>'+btn('boss:'+b.id,S.dead.includes(b.id)?'Defeated':'Track','',S.dead.includes(b.id))+'</article>').join('')+'</div></section>':roster())+'</div>'
+ return '<nav>'+stationNames.map(k=>tab('station',k,k,station)).join('')+'</nav><div class="layout">'+left+(station==='Trophies'?trophyShelf():roster())+'</div>'
 }
 
 function atlas(){
@@ -327,19 +414,19 @@ function atlas(){
  return '<nav class="regions">'+zones.map(z=>tab('region',z.r,z.name,r)).join('')+'</nav><div class="atlasLayout"><section class="chart scroll"><canvas width="1008" height="840" id="atlas" aria-label="Select a region and set a waypoint"></canvas><p>Click to set a waypoint   •   Red marks major bosses</p>'+btn('unmark','Clear waypoint','',!S.mark)+'</section><section class="scroll book"><h2>'+z.name+'</h2><small>'+status+'   •   '+resources[r]+'   •   Threat '+z.level+'</small><p>'+done+' of 7 assignments &nbsp; • &nbsp; '+round(100*(done+towns.filter(t=>t.r===r&&S.seen.includes(t.code)).length+bosses.filter(b=>b.r===r&&S.dead.includes(b.id)).length)/16)+'% district progress</p>'+
  btn('camp:'+r,'⚑  '+campNames[r]+'  ·  '+(S.camps.includes(r)?'Secured':'Resistance camp'),'primary')+
  (menu==='journal'?reports:'<h3>Settlements</h3><div class="wrap">'+places+'</div><h3>Command posts</h3><div class="wrap">'+encounters+'</div>')+
- '<h3>Elite hunts</h3><div class="wrap">'+[2*r,2*r+1].map(v=>btn('vaultPin:'+v,vaultEntrance(v).title+' · '+unclaimed(v)+' relics')).join('')+'</div><hr>'+btn(menu==='map'?'journal':'map',menu==='map'?'View assignments':'View settlements')+' '+btn('forgePin','Find workshop')+' '+btn('minnowPin','Copper Minnow · Cards & darts')+'</section></div>'
+ '<h3>Elite hunts</h3><div class="wrap">'+[2*r,2*r+1].map(v=>btn('vaultPin:'+v,vaultEntrance(v).title+' · '+unclaimed(v)+' relics')).join('')+'</div>'+[2*r,2*r+1].map(v=>trialCard(v)).join('')+'<hr>'+btn(menu==='map'?'journal':'map',menu==='map'?'View assignments':'View settlements')+' '+btn('forgePin','Find workshop')+' '+btn('minnowPin','Copper Minnow · Cards & darts')+'</section></div>'
 }
 function prize(){
  const i=items[reward.id],b=reward.boss;
- return '<div class="reveal"><small>'+(b?b.name+' defeated':reward.origin)+'</small>'+icon(i.icon,'',i.hue)+'<small style="color:'+colors[i.rarity]+'">'+ranks[i.rarity].toUpperCase()+'</small><h2>'+i.name+'</h2><p>'+i.info+'</p>'+(b?'<p>'+(b.id<9?regionNames[b.r]+' liberated. Civilians return and local prices drop. ':'')+(b.id===4?'Rail travel unlocked. Hook equipped. Commander’s coat recovered. ':'')+'Supply key and regional parts recovered.</p>':'')+'<div class="wrap">'+btn('inspect','Inspect gear')+btn('close','Continue','primary')+'</div></div>'
+ return '<div class="reveal"><small>'+(b?b.name+' defeated':reward.origin)+'</small>'+icon(i.icon,'',i.hue)+'<small style="color:'+colors[i.rarity]+'">'+ranks[i.rarity].toUpperCase()+'</small><h2>'+i.name+'</h2><p>'+i.info+(matchingHelm(i.id)?' Comes with the '+items[matchingHelm(i.id)].name+'.':'')+'</p>'+traitDetails(i,currentScout())+(b?.keeper?'<p>Inner vault cleared. '+(b.drops.length>1&&!matchingHelm(b.item)?items[b.drops[1]].name+' recovered. ':'')+'Two safe keys and 166 crowns recovered.</p>':b?'<p>'+(b.id<9?regionNames[b.r]+' liberated. Civilians return and local prices drop. ':'')+(b.id===4?'Rail travel unlocked. Hook equipped. ':'')+'Supply key and regional parts recovered.</p>':'')+'<div class="wrap">'+btn('inspect','Inspect gear')+btn('close','Continue','primary')+'</div></div>'
 }
 function service(){
  let r=region(),content='',artID='b6';
  switch(menu){
  case 'pause':
   artID='shop';
-  content='<h2>Golden Crossing</h2><p>Scout Nyx • '+regionNames[r]+' • '+S.dead.filter(i=>i<9).length+' / 9 regions free</p><p>Follow the river north to the mill. Cross east from the forge to face the Marshal. Find allies at the resistance camp south of the market.</p><div class="wrap">'+btn('close','Resume','primary')+(chamber?btn('surface','Leave vault'):'')+btn('bag','Inventory')+btn('map','World map')+btn('journal','Journal')+btn('camp:'+r,'Track camp')+btn('forgePin','Track workshop')+'</div>'+
-  '<h3>Field controls</h3><p>WASD / arrows move · Shift run · Click or K attack · Hold to charge melee · Space dash · Q gadget · H heal · E interact · R reload · Tab swap · I gear · J journal · M map</p><p>Controller • Left stick move · Right stick aim · RT attack · A use · B dash · X reload · Y swap · RB gadget · LB heal · D-pad up gear · View map · Menu pause</p>'+
+  content='<h2>Golden Crossing</h2><p>Scout Nyx • '+regionNames[r]+' • '+S.dead.filter(i=>i<9).length+' / 9 regions free</p><p>Follow the river north to the mill. Cross east from the forge to face the Marshal. Find allies at the resistance camp south of the market.</p><div class="wrap">'+btn('close','Resume','primary')+btn('partner',mate()?'Return Pearl to camp':'Add player 2 · F2','',!!victory||!!chamber||!!defense||!!activeBoss())+(chamber?btn('surface','Leave vault'):'')+btn('bag','Inventory')+btn('map','World map')+btn('journal','Journal')+btn('camp:'+r,'Track camp')+btn('forgePin','Track workshop')+'</div>'+
+  '<h3>Local co-op</h3><p>F2 toggles Pearl on the street. Two controllers or one shared keyboard. With one controller, it controls Pearl when she joins.</p><p>Player 2 • Arrows move · Enter attack · Right Shift dash · / interact or revive · . gadget · , swap · L special · ; heal · &#39; reload · F3 gear</p><h3>Field controls</h3><p>WASD / arrows move · Shift run · Click or K attack · Hold to charge melee · Space dash · Q gadget · C special · H heal · E interact · R reload · Tab swap · I gear · J journal · M map</p><p>Controller • Left stick move · Right stick aim · RT attack · A use · B dash · X reload · Y swap · RB gadget · LT special · LB heal · D-pad up gear · View map · Menu pause</p>'+
   '<div class="wrap">'+btn('sound',S.muted?'Sound off':'Sound on')+btn('weather','Weather • '+(S.weatherZone===r?S.weather:'Auto'))+btn('shake','Shake • '+(S.shake?'On':'Off'))+btn('zoom','Zoom • '+round(S.zoom*100)+'%')+btn('export','Export save')+btn('import','Import save')+btn('new',confirmId==='new'?'Confirm new game':'New game','warn')+(window.crossingArt?'':'<a href="index.html">Original co-op campaign</a>')+'</div><p>'+(saveError?'Use Export save to keep progress.':'Autosaving locally • Golden Crossing uses a separate save.')+'</p>';
   break;
  case 'down':artID='e10';content='<h2>Back on your paws</h2><p>The medics can get you back to safety. You keep your equipment and discoveries.</p>'+btn('rescue','Return to safety','primary');break;
@@ -367,23 +454,39 @@ function menuAct(a){
  tone('click');
  if(['bag','pause','journal','map','shop','forge'].includes(op)){let r=pageRegion,keep=menu==='map'||menu==='journal';show(op);if(keep){pageRegion=r;refresh()}return}
  switch(op){
+ case 'partner':if(togglePartner())show('');return;
+ case 'otherScout':{
+  if(!mate())return;
+  const old=category;playerMenu=1-playerMenu;show('bag');
+  if(groups.includes(old))menuAct('category:'+old);
+  return
+ }
  case 'close':show('');return;
- case 'category':category=arg;gearQuery='';filter=-1;refresh();return;
+ case 'category':
+  category=arg;gearQuery='';filter=-1;
+  if(arg==='Specials')focusItem=currentScout().special;
+  refresh();return;
+ case 'order':if(!Object.hasOwn(orders,arg))return;focusItem=arg;refresh(true);return;
+ case 'assign':
+  if(menu!=='bag'||category!=='Specials'||!Object.hasOwn(orders,arg))return;
+  currentScout().special=arg;focusItem=arg;save();tone('swap');refresh(true);return;
+ case 'inspectDrop':if(S.bag.includes(arg))show('bag',arg);return;
+ case 'trophy':if(Object.hasOwn(trophyGroups,arg)){trophyGroup=arg;refresh()}return;
  case 'station':station=arg;gearQuery='';filter=-1;refresh();return;
  case 'region':pageRegion=n;refresh();return;
  case 'pick':
   if(menu==='bag'&&(!selectedGroup().some(j=>j.id===arg))){category=items[arg].group;gearQuery='';filter=-1}
   focusItem=arg;refresh(true);return;
- case 'inspect':show('bag');category=items[reward.id].group;focusItem=reward.id;refresh();return;
+ case 'inspect':show('bag',reward.id);return;
  case 'favorite':S.fav=S.fav.includes(id)?S.fav.filter(k=>k!==id):[...S.fav,id];break;
  case 'equip':
   if(!S.bag.includes(id))return;
   if(i.group==='Weapons'){
-   if(S.load.includes(id)&&S.load[n]!==id)S.load.reverse();
-   S.load[n]=id;S.active=n;
-   P.burst=P.charge=P.swing=P.reload=P.heat=P.spin=P.combo=0;
-  }else if(worn(id)&&i.slot!=='gadget')delete S.kit[i.slot];else S.kit[i.slot]=id;
-  S.hp=min(S.hp,life());tone('swap');break;
+   if(currentScout().load.includes(id)&&currentScout().load[n]!==id)currentScout().load.reverse();
+   currentScout().load[n]=id;currentScout().active=n;
+   Object.assign(motionOf(currentScout()),{burst:0,charge:0,swing:0,reload:0,heat:0,spin:0,combo:0,parry:0,buffer:0});
+  }else wear(currentScout(),i);
+  currentScout().hp=min(currentScout().hp,life(currentScout()));tone('swap');break;
  case 'upgrade':{
   let a=cost(i);if(!S.bag.includes(id)||level(id)>=5||S.scrap<a.scrap||S.parts[a.r]<a.parts)return;
   S.scrap-=a.scrap;S.parts[a.r]-=a.parts;S.rank[id]=level(id)+1;
@@ -396,11 +499,11 @@ function menuAct(a){
  case 'salvage':
   if(!canScrap(i)||!S.bag.includes(id))return;
   if(confirmId!==id){confirmId=id;refresh(true);return}
-  S.bag=S.bag.filter(k=>k!==id);S.scrap+=salvageValue(i);delete S.rank[id];delete S.ammo[id];confirmId='';toast('Salvaged '+i.name);break;
+  S.bag=S.bag.filter(k=>k!==id);S.scrap+=salvageValue(i);delete S.rank[id];delete S.ammo[id];if(S.second)delete S.second.ammo[id];confirmId='';toast('Salvaged '+i.name);break;
  case 'buy':if(!stock.includes(id)||S.bag.includes(id)||S.coins<salePrice(i))return;S.coins-=salePrice(i);grant(id);tone('swap');break;
  case 'buyMed':if(S.coins<8)return;S.coins-=8;S.med++;break;
  case 'buyKey':if(S.coins<15)return;S.coins-=15;S.keys++;break;
- case 'heal':heal();break;
+ case 'heal':heal(currentScout());break;
  case 'resource':mark(zones[n]);return;
  case 'job':mark(jobTarget(jobs[n]),jobs[n].name);return;
  case 'town':mark(towns[n]);return;
@@ -410,6 +513,8 @@ function menuAct(a){
  case 'camp':mark(camps[n],campNames[n]);return;
  case 'join':recruit(n);break;
  case 'defend':startDefense();return;
+ case 'challenge':
+  if(menu==='vault'&&site?.action==='vault'&&entryNumber(site)===n&&trialOpen(keeperAt(n)))tryPassage(keeperAt(n));return;
  case 'delve':if(menu==='vault'&&site?.action==='vault')enterDepth(entryNumber(site));return;
  case 'surface':if(chamber)surface();return;
  case 'leaveAlly':S.ally=-1;partner=null;break;
@@ -424,14 +529,14 @@ function menuAct(a){
  case 'weather':chooseWeather();break
  case 'shake':S.shake=!S.shake;break;
  case 'zoom':S.zoom=S.zoom>=1.3?.85:+(S.zoom+.15).toFixed(2);break;
- case 'rest':S.hp=life();S.stamina=100;P.skill=0;S.seconds+=60;snowfall(60);show('');save();toast('Rested • Health restored');return;
+ case 'rest':partyRest();S.seconds+=60;snowfall(60);show('');save();toast('Rested • Health restored');return;
  case 'search':{
   if(menu!=='mill'||site?.action!=='mill')return;
   let code=1000+sites.indexOf(site);if(S.opened.includes(code))return;
   S.keys++;S.med++;toast('Recovered a key and a medkit');S.opened.push(code);save();show('');return
  }
  case 'train':if(S.dead.includes(4))travel({...zones[n],y:zones[n].y+117});return;
- case 'rescue':chamber=null;S.hp=life();S.med=max(2,S.med);cancelDefense();populate();travel({...zones[region()],y:zones[region()].y+117});return;
+ case 'rescue':chamber=null;partyRest();S.med=max(2,S.med);cancelDefense();populate();travel({...zones[region()],y:zones[region()].y+117});return;
  case 'export':{
   let link=document.createElement('a');link.download='Golden-Crossing.json';link.href=URL.createObjectURL(new Blob([JSON.stringify(checkpoint())],{type:'application/json'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000);return
  }
@@ -442,7 +547,7 @@ function menuAct(a){
  if(op==='upgrade')panel.querySelector('.itemArt')?.classList.add('crafted')
 }
 function startState(d){
- chamber=null;S=d;if(S.muted)pauseScore();P=hero();cancelDefense();partner=null;populate();Object.assign(S,safeAt(S.x,S.y));camera(0,true);show('');save()
+ chamber=null;S=d;if(S.muted)pauseScore();P=hero();cancelDefense();partner=null;populate();Object.assign(S,safeAt(S.x,S.y));muster(true);camera(0,true);show('');save()
 }
 $('import').onchange=async e=>{
  let f=e.target.files[0];if(!f)return;

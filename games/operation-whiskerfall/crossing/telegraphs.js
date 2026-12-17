@@ -87,10 +87,12 @@ function tell(f){
 }
 function enemyPaint(f,t){
  const isBoss=f.boss,major=isBoss?.major,x=f.x,y=f.y*D,mode=arts(f);
- let h=isBoss?(major?157:114):f.elite?109:f.role==='shield'?86:75;
+ const h=enemyHeight(f);
  const face=cos(f.aim)<0?-1:1,w=h*1.37,img=art[attackStrip(f)],s=img.height;
  const frame=drawingFrame(f),wind=f.cast?1-f.cast/f.wind:0;
  oval(x,y,h*.48,h*.106,'#170b1bbb');
+ if(isBoss?.keeper)glow(x,y-58,h*.91,isBoss.hue,.36+sin(t*4)*.08,.79);
+ if(f.retainer)glow(x,y-25,88,chamber?.trial?.hue||'255,134,61',.29);
  if(f.elite||f.protect)glow(x,y-29,h*.78,f.elite?'255,171,33':'94,206,240',.52,.84);
  c.save();c.translate(x,y);
  if(f.decoy)c.globalAlpha=.58;
@@ -112,9 +114,9 @@ function enemyPaint(f,t){
  if(f.stun)label('✦  ✧  ✦',x,y-h-11,'#ffee59',15);
  if(f.burn)glow(x,y-13,51,'255,83,15',.5);
  if(!isBoss&&(f.aggro||f.elite||f.hp<f.max)){
-  const bar=f.elite?63:23;
+  const bar=f.elite?63:f.retainer?45:23;
   c.fillStyle='#160e16';c.fillRect(x-bar,y-h-14,bar*2,6);c.fillStyle=f.elite?'#ffae38':'#ef5944';c.fillRect(x-bar+1,y-h-13,(bar*2-2)*f.hp/f.max,4);
-  if(f.elite)label(f.title,x,y-h-20,'#ffda78',15)
+  if(f.elite||f.retainer)label(f.title,x,y-h-20,'#ffda78',15)
  }
  if(f.cast)glow(x+face*w*.27,y-h*.62,19+wind*28,'255,151,25',wind*.56)
 }
@@ -156,6 +158,18 @@ function paintHazard(h){
  }
 }
 function projectileArt(b){
+ if(b.enemy&&b.element){
+  const rot=atan2(D*sin(b.a),cos(b.a)),x=b.x,y=b.y*D-24;
+  const icon={ice:'effect14',fire:'cast24',tide:'magic11',storm:'vfx9',snare:'magic5',lock:'effect8',traps:'effect9'}[b.element];
+  glow(x,y,29,b.source?.boss?.hue||'237,154,64',.65);
+  motif(icon||'cast17',x,y,62,rot,27);return true
+ }
+ if(b.rocket||b.toxic){
+  const x=b.x,y=b.y*D-20,rot=atan2(D*sin(b.a),cos(b.a));
+  if(b.rocket)drawVfx(24,x-42*cos(rot),y-42*sin(rot),69,rot,24);
+  motif(b.toxic?'magic5':'air6',x,y,b.toxic?77:61,rot,b.toxic?24:28);
+  return true
+ }
  if(b.kind==='rally'){
   const x=b.x,y=b.y*D-21,rot=atan2(sin(b.a)*D,cos(b.a));
   for(let i=0;i<3;i++){

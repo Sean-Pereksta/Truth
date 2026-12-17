@@ -20,6 +20,7 @@ function buildWings(u,add){
   add(5,s*(x1-38),mid+h-25,60,{r:14,fire:true});
   add(6,s*(x0+72),mid+h-31,97,{r:26,hp:57,id:'detail8'});
   add(4,s*(x1-69),mid-h+49,116,{r:32,id:'relic'+r});
+  for(let j=0;j<2;j++)add(6,s*(x0+(x1-x0)*(j?.73:.31)),mid-h+65,154+17*j,{id:'talus'+(r+9*((depth+j+v)%3)),flip:s<0,talus:true,box:[70,14]});
   const y=mid-52;
   if(secret){
    add(8,s*x,y,92,{title:opened?'Empty side vault':'Sealed supply chest',id:opened?'v7':'detail7',action:'sideLoot',slot,opened})
@@ -30,6 +31,7 @@ function buildWings(u,add){
 }
 function outsideVault(x,y,r){
  const u=chamber;
+ if(u.routeTo)return passageOutside(u,x,y,r);
  let dx=abs(x-u.x),dy=y-u.y;
  if(dx<=u.w-r)return abs(dy)>u.h-r;
  const wing=u.wings.find(room=>Math.sign(x-u.x)===room.s);
@@ -68,19 +70,10 @@ function wingFloor(u,room){
  c.strokeStyle='#f5c58491';c.lineWidth=2;c.strokeRect(x0+19,top+9,x1-x0-38,bot-top-22);
  const xw=x1-x0;
  pic('alcove'+u.r,x,top+31,xw+25,181);
- for(let a of [x0,x1])pic('crypt2',a,top+42,67,166);
+ for(let a of [x0,x1])pic('support'+u.r,a,top+42,67,166);
  glow(x,cy,235,rgb,.44,.7);
  c.save();c.globalAlpha=.49;pic('tell'+(secret?8:vaultSigns[u.r]),x,cy+41,213,156);c.restore();
- // Fitted stone end blocks cover both thresholds. The rails straddle
- // the traversable span and project over the cut ends of the side walls.
- const start=u.w-27,end=x0+31,deck=(high-low)*1.43;
- const floorId=[2,0,1,0,2,2,0,1,1][u.r];
- c.fillStyle='#402e29';c.fillRect(start,low-4,end-start,high-low+8);
- pic('detail'+floorId,(start+end)*.5,(high+low+deck)*.5,end-start,deck);
- for(const a of [start+6,end-8])for(const b of [low-9,high+7]){
-   oval(a,b+5,18,9,'#150f21a6');pic('crypt5',a,b+7,33);
-   glow(a,b-27,61,'255,156,43',.52)
- }
+ sideSpan(u,room,low,high);
  c.restore()
 }
 
@@ -101,6 +94,7 @@ function galleryWall(x,top,bottom,region,gap,side){
   for(let j=0;j<n;j++){
    const index=mod(j+Number(side>0)+(a>=0?1:0),3);
    const id=materials[index],y=a+j*size;
+   if(region===7){pic('parapet0',x+20,y+size+3,47,size+5,side<0);continue}
    pic('detail'+id,x+32,y+size+2,85,size+4,side<0);
    if(id===4||id===5){
     glow(x+24,y+size*.29,82,'255,149,39',.38,.96);
@@ -110,7 +104,7 @@ function galleryWall(x,top,bottom,region,gap,side){
   const plane=c.createLinearGradient(x-14,0,x+88,0);
   plane.addColorStop(0,'#24111b95');plane.addColorStop(.25,'#2912262c');plane.addColorStop(.78,'#0b0c192e');plane.addColorStop(1,'#060c23e0');
   c.fillStyle=plane;c.fillRect(x-11,a,88,length);
-  for(let v of [a+8,b-4])pic('detail8',x+23,v+12,61,42,side>0)
+  for(let v of [a+8,b-4])if(region===7)newel(x+19,v+11,7,51);else pic('detail8',x+23,v+12,61,42,side>0)
  }
 }
 function galleryCurb(a,b,y,width){

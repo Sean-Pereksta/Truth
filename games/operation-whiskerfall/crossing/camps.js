@@ -31,22 +31,26 @@ function recruit(n){
 }
 function startDefense(){
  if(defense)return;
- const h=camps[region()];if(dist(S,h)>384)return;
+ const h=camps[region()];if(teamDistance(h)>384)return;
  if(S.ally<0)recruit(0);
  defense={h,wave:0,health:100,rest:1};
  show('');toast('Defend the supply crates at the teal flag')
 }
 function cancelDefense(){
- defense=null;for(let f of foes)if(f.raider)f.hp=0
+ defense=null;for(let f of foes)if(f.raider&&f.hp>0)fall(f)
 }
 function campStep(dt){
  if(S.ally>=0){
-  if(!partner||dist(S,partner)>580)partner={...safeAt(S.x-58,S.y+15),cool:.55,rad:10,step:0};
+  const lead=S.hp?S:mate()||S;
+  if(!partner||dist(lead,partner)>580)partner={...safeAt(lead.x-58,lead.y+15),cool:.55,rad:10,step:0};
   let a=partner;a.cool-=dt;a.rethink=max(0,(a.rethink||0)-dt);a.walk=false;
-  if(dist(a,S)>87)navigate(a,S,dist(a,S)>176?312:218,dt);
+  if(dist(a,lead)>87)navigate(a,lead,dist(a,lead)>176?312:218,dt);
   const f=nearestEnemy(a,387);
-  if(a.cool<=0&&S.ally===1&&S.hp<life()*.75){
-   S.hp=min(life(),S.hp+26);a.cool=6.5;word(S,'Lumi +26','#6effaf');ring(S,'#80ffb4',69)
+  const patient=squad().filter(p=>p.hp&&dist(a,p)<410&&p.hp<life(p)*.75).sort((a,b)=>a.hp/life(a)-b.hp/life(b))[0];
+  if(a.cool<=0&&S.ally===1&&patient){
+   medic(patient,26);a.cool=6.5;ring(patient,'#80ffb4',69)
+  }else if(f&&a.cool<=0&&f.aggro&&S.ally===0){
+   a.cool=5.4;airRun(f,cos(angle(a,f))<0?-1:1,'ally',93)
   }else if(f&&a.cool<=0&&f.aggro){
    a.cool=[1.62,2.37,2.45][S.ally];
    trails.push({x:a.x,y:a.y,target:f,ally:true,t:.21,duration:.21,hue:'#76f8e5'});
@@ -56,12 +60,13 @@ function campStep(dt){
  }
  if(!defense)return;
  const battle=defense,{h}=battle;
- if(dist(S,h)>690||battle.health<=0){cancelDefense();toast('Supply line lost. Return to the map table to retry.');return}
+ if(teamDistance(h)>690||battle.health<=0){cancelDefense();toast('Supply line lost. Return to the map table to retry.');return}
  const enemies=foes.filter(f=>f.hp>0&&f.raider);
  if(!enemies.length){
   battle.rest-=dt;if(battle.rest>0)return;
   if(battle.wave>=3){
    if(!S.camps.includes(h.r)){S.camps.push(h.r);S.keys++;S.med+=3;S.coins+=45;S.scrap+=20;S.parts[h.r]+=4}
+   for(const p of squad())if(p.hp&&p.kit.armor==='armor_lastwatch'){p.perks.armor_lastwatch=S.seconds+8;traitWard(p,35)}
    cancelDefense();save();tone('heal');toast('Camp secured • Lumi and Cinder available',4300);return
   }
   battle.wave++;battle.health=min(100,battle.health+13);battle.rest=3;

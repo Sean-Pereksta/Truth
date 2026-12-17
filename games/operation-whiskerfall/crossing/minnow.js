@@ -57,7 +57,7 @@ function seatScene(scene){
 function sit(i){
  const p=rooms[i];if(!p)return;
  visit.focus=i;
- if(p.id==='exit'){visit=null;show('');P.inv=max(P.inv,1.25);save();return}
+ if(p.id==='exit'){visit=null;show('');for(const a of squad())motionOf(a).inv=max(motionOf(a).inv,1.25);save();return}
  if(p.table!=null){
   const ongoing=readHand(S.minnow);
   if(ongoing&&ongoing.phase!=='done'){
@@ -105,7 +105,7 @@ function paintRoom(){
   if(p===a){
    oval(p.x,p.y,43,11,'#0d0c20a3');
    c.save();c.translate(p.x,p.y);c.scale(1.36,1.36);
-   cat(0,0,p.t,{...hero(),walk:a.walk,aim:a.aim,step:a.step},false);c.restore();continue
+   cat(0,0,p.t,{...hero(),walk:a.walk,aim:a.aim,step:a.step},false,currentScout());c.restore();continue
   }
   oval(p.x,p.y-4,p.w*.48,p.w*.119,'#13091388');
   if(p.id==='table-regular'){

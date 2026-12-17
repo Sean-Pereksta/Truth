@@ -75,12 +75,30 @@ for(let n=0;n<16;n++) items['melee_'+n].icon='edge'+n;
 const all=Object.values(items);let chamber=null;
 const starter=['saber','field_pistol','woodland_carbine','swift_paw','trench_scattergun','longtail','melee_0','melee_9','spade','armor_0','helmet_0','accessory_0','smoke'];
 const key='whiskerfall.crossing.1';
-function fresh(){return {format:key,version:1,x:0,y:143,hp:120+round(items.armor_0.health||0),stamina:100,bag:[...starter],found:[...starter],fav:[],load:['saber','woodland_carbine'],active:0,kit:{armor:'armor_0',gadget:'smoke'},ammo:{},rank:{},coins:52,scrap:18,med:4,parts:Array(9).fill(0),keys:1,opened:[],dead:[],seen:[],missions:[],kills:Array(9).fill(0),mark:null,seconds:0,muted:false,shake:true,weather:'Auto',weatherZone:4,weatherStart:0,snow:Array.from({length:9},(_,r)=>r===7?.6:0),thaw:Array(9).fill(0),zoom:1,mods:{},plans:[],tune:{},guide:true,clears:Array(18).fill(0),camps:[],ally:-1,minnow:{serial:0,hand:null,high:0,wins:0,talked:[]}}}
+function fresh(){return {format:key,version:1,second:null,perks:{},special:'airstrike',specialAt:0,specialDuration:18,x:0,y:143,hp:120+round(items.armor_0.health||0),stamina:100,bag:[...starter],found:[...starter],fav:[],load:['saber','woodland_carbine'],active:0,kit:{armor:'armor_0',gadget:'smoke'},ammo:{},rank:{},coins:52,scrap:18,med:4,parts:Array(9).fill(0),keys:1,opened:[],dead:[],seen:[],missions:[],kills:Array(9).fill(0),mark:null,seconds:0,muted:false,shake:true,weather:'Auto',weatherZone:4,weatherStart:0,snow:Array.from({length:9},(_,r)=>r===7?.6:0),thaw:Array(9).fill(0),zoom:1,mods:{},plans:[],tune:{},guide:true,trials:[],passages:[],clears:Array(18).fill(0),camps:[],ally:-1,minnow:{serial:0,hand:null,high:0,wins:0,talked:[]}}}
 let S=fresh();
-const weapon=()=>items[S.load[S.active]],level=id=>S.rank[id]||1;
-const worn=id=>S.load.includes(id)||Object.values(S.kit).includes(id);
+const weapon=(player=S)=>items[player.load[player.active]],level=id=>S.rank[id]||1;
+const equipped=(player,id)=>player.load.includes(id)||Object.values(player.kit).includes(id);
+const worn=id=>equipped(S,id)||!!(S.second&&equipped(S.second,id));
 const stats=(i,stat)=>(i?.[stat]||0)*(1+.16*(level(i?.id)-1));
-const total=stat=>Object.values(S.kit).reduce((s,id)=>s+stats(items[id],stat),0);
-const life=()=>120+round(total('health'));
-const power=i=>round(stats(i,'damage')*(1+total('bonus')+.035*S.dead.filter(x=>x<15).length));
-function grant(id){if(!items[id])return;if(!S.found.includes(id))S.found.push(id);if(!S.bag.includes(id))S.bag.push(id);else S.scrap+=4+items[id].rarity*2}
+const total=(stat,player=S)=>Object.values(player.kit).reduce((s,id)=>s+stats(items[id],stat),0);
+const life=(player=S)=>120+round(total('health',player));
+const power=(i,player=S)=>round(stats(i,'damage')*(1+total('bonus',player)+.035*S.dead.filter(x=>x<15).length));
+// The eight field suits include their matching helmets. Coats and vests
+// still mix freely with caps. Never displace a deliberately mismatched hat.
+const matchingHelm=id=>/^armor_[0-7]$/.test(id)?'helmet_'+id.slice(-1):null;
+function grant(id){
+ if(!items[id])return;
+ if(!S.found.includes(id))S.found.push(id);
+ if(!S.bag.includes(id))S.bag.push(id);else S.scrap+=4+items[id].rarity*2;
+ const helm=matchingHelm(id);
+ if(helm&&!S.bag.includes(helm))grant(helm)
+}
+function wear(player,item){
+ const kit=player.kit;
+ if(item.slot==='armor')Object.assign(motionOf(player),{kiln:false,marked:null,strikes:0,wardEnds:0,wardHP:0,gale:0,quickStep:0,fastReload:0,braced:0});
+ if(kit[item.slot]===item.id&&item.slot!=='gadget'){delete kit[item.slot];return}
+ const helm=matchingHelm(item.id);
+ if(helm&&S.bag.includes(helm)&&(!kit.helmet||kit.helmet===matchingHelm(kit.armor)))kit.helmet=helm;
+ kit[item.slot]=item.id
+}

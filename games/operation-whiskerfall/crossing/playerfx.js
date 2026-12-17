@@ -51,10 +51,11 @@ function sweepPaint(p,u){
  }
  c.restore()
 }
-function paintDash(){
- if(!P.dash)return;
- let u=clamp(1-P.dash/.205,0,1),d=94+u*41;
- drawVfx(8+min(3,floor(u*4)),S.x-cos(P.da)*d*.65,S.y*D-19-sin(P.da)*d*.65*D,d*1.54,P.da,75)
+function paintDash(player=S){
+ const motion=motionOf(player);
+ if(!motion.dash)return;
+ let u=clamp(1-motion.dash/.205,0,1),d=94+u*41;
+ drawVfx(8+min(3,floor(u*4)),player.x-cos(motion.da)*d*.65,player.y*D-19-sin(motion.da)*d*.65*D,d*1.54,motion.da,75)
 }
 // Keep the supporting paw, muzzle bloom and charge glow on the same barrel.
 function gunGrip(i){
@@ -87,15 +88,16 @@ function tether(p,u){
   drawVfx(17,tx,ty,(p.ally?48:73)*(1-u*.4))
  }
 }
-function heroGadget(id,r){
- if(id==='smoke')burst(20,S,158,.61);
- if(id==='cloak')burst(21,S,116,.82,32,true);
- if(id==='tesla')burst(17,S,93,.36,36);
- if(id==='pulse')burst(22,S,r*1.32,.52,17);
- if(id==='frost')burst(28,S,r*1.27,.39,17);
- if(id==='flare')burst(29,S,211,.63,57);
- if(id==='aid')burst(23,S,131,.87,18,true);
- if(id==='ward'){P.ward=P.inv;burst(30,S,128,.5,21,true)}
- if(id==='storm'){burst(16,S,181,.33,35);burst(17,S,120,.41,35)}
- if(id==='hook')burst(19,S,51,.22,24)
+function heroGadget(id,r,player=S){
+ const motion=motionOf(player);
+ if(id==='smoke')burst(20,player,158,.61);
+ if(id==='cloak')burst(21,player,116,.82,32,true);
+ if(id==='tesla')burst(17,player,93,.36,36);
+ if(id==='pulse')burst(22,player,r*1.32,.52,17);
+ if(id==='frost')burst(28,player,r*1.27,.39,17);
+ if(id==='flare')burst(29,player,211,.63,57);
+ if(id==='aid')burst(23,player,131,.87,18,true);
+ if(id==='ward'){motion.ward=motion.inv;burst(30,player,128,.5,21,true)}
+ if(id==='storm'){burst(16,player,181,.33,35);burst(17,player,120,.41,35)}
+ if(id==='hook')burst(19,player,51,.22,24)
 }

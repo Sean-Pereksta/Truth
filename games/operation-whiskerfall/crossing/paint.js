@@ -5,8 +5,12 @@ let c=ctx,W=0,H=0,dpr=1,sky=0;
 const url=id=>window.crossingArt?.[id]||(id.startsWith('inn-')?'assets/tavern/'+id.slice(4):'crossing/art/'+id)+'.webp';
 async function loadPaint(){
  const names=[...minnowArt.map(s=>'inn-'+s),'limestone','stone','town0','town1','town2','town3','town5','town6','town7','town8','a8','a9','a10','stonefloor','ground','shop','row0','row1','rear','wet','viaduct'];
- for(const [k,n] of Object.entries({portico:9,detail:9,edge:16,royal:16,alcove:9,plinth:9,vendor:9,gate:9,relic:9,cast:32,stance:24,tell:9,effect:16,crypt:9,camp:9,farm:9,s:16,l:9,b:9,t:9,n:15,v:9,e:16,a:4}))for(let i=0;i<n;i++)names.push(k+i);
+ for(const [k,n] of Object.entries({trait:16,fall:46,support:9,stairs:9,parapet:9,talus:27,seal:16,air:9,vfx:32,ability:24,magic:12,portico:9,detail:9,edge:16,royal:16,alcove:9,plinth:9,vendor:9,gate:9,relic:9,cast:32,stance:24,tell:9,effect:16,crypt:9,camp:9,farm:9,s:16,l:9,b:9,t:9,n:15,v:9,e:16,a:4}))for(let i=0;i<n;i++)names.push(k+i);
  for(const item of all)if(!names.includes(item.icon))names.push(item.icon);
+ for(const key of ['base',...all.filter(i=>i.slot==='armor').map(i=>i.id)])names.push('nyx-'+key,'pearl-'+key);
+ for(let j=0;j<8;j++)for(const hero of ['nyx','pearl'])names.push(hero+'-armor_'+j+'-worn');
+ for(let i=0;i<keepers.length;i++)for(let n=0;n<4;n++)names.push('keeper'+i+'-'+n);
+ for(let i=0;i<retainers.length;i++)for(let n=0;n<2;n++)names.push('retainer'+i+'-'+n);
  for(let i=0;i<motions.length;i++)for(let n=1;n<=(i<15?3:1);n++)names.push('stance'+i+'-'+n);
  // Bound concurrent image decodes on phones. The loading bar advances on
  // decoded, usable art and covers the same assets in the offline build.
@@ -178,14 +182,16 @@ function rail(y,left,right,t,q){
  }})
 }
 function scenery(p,t){
- const {id,x,w}=p,y=p.y*D,h=w*art[id].height/art[id].width;
+ const {id,x,w}=p,y=p.y*D,h=w*art[id].height/art[id].width*(p.low?.79:1);
  const tree=/^n[0-3]$/.test(id),lamp=id==='n8',chest=id==='n12',open=chest&&S.opened.includes(p.code);
- let behind=(tree||p.house||p.monument||p.stall||chamber&&p.r||id==='n13'||id==='n14')&&abs(S.x-x)<w*.48+16&&(p.y-S.y)*D<h+25&&S.y<=p.y+4;
+ let behind=(tree||p.house||p.monument||p.stall||chamber&&(p.r||p.talus)||id==='n13'||id==='n14')&&squad().some(a=>abs(a.x-x)<w*.48+16&&(p.y-a.y)*D<h+25&&a.y<=p.y+4);
  c.save();
- if(behind)c.globalAlpha=clamp(.62+.46*abs(S.x-x)/(w*.5),.62,1);
+ if(behind)c.globalAlpha=clamp(.62+.46*min(...squad().map(a=>abs(a.x-x)))/(w*.5),.62,1);
  if(tree||/^n[567]$/.test(id)||['s2','s10','s11','s7'].includes(id)){
   c.translate(x,y);c.transform(1,0,.023*sin(t*1.7+x*.006)+.014*sin(t*3.2+p.y),1,0,0);
   pic(id,0,0,w)
+ }else if(chamber&&p===chamber.door){
+  openGate(p,t,h)
  }else if(p.livestock){
   pic(id,x+sin(t*.67+p.x)*6,y+sin(t*3.1+x)*1.4,w,h,cos(t*.67+p.x)<0)
  }else if(chest){
@@ -269,33 +275,87 @@ function hand(i,aim,scale=1,stowed=false){
  if(level(i.id)>1)for(let n=1;n<level(i.id);n++)oval((n*3+4)*scale,gun?-4:-n*2*scale,1.45*scale,1.45*scale,'#ffd04e','#301413',.7);
  c.restore()
 }
-function cat(x,y,t,m=P,preview=false){
- const aim=preview?-.19:m.aim,f=cos(aim)<0?-1:1,walk=!preview&&m.walk,dash=!preview&&m.dash>0;
- let id=dash?'a3':walk?['a1','a2','a1','a0'][floor(m.step*10)%4]:'a0';
- const h=dash?48:69+(walk?abs(sin(m.step*16))*4:sin(3*t)*1.1);
- c.save();c.translate(x,y);c.scale(f,1);
- if(!preview&&m.inv>0)c.globalAlpha=m.hide>0?.43:.68+.24*sin(t*38);
- if(m.hit>0)c.filter='brightness(2.3)';
- c.save();c.translate(-11,-h*.34);hand(items[S.load[1-S.active]],-2.45,.73,true);c.restore();
- // Scarf follows run cadence and wind, independent of facing direction.
- for(let i=0;i<2;i++){
-  c.beginPath();c.moveTo(-6,-h*.45);
-  for(let u=0;u<2;u+=.06){
-   const k=1-abs(1-u),l=(dash?84:walk?53:38)-i*7;
-   c.lineTo(-6-k*l,-h*.45-k*(9-i*14)+sin(t*7-6*k)*k*4+(u>1?1:-1)*(1-k)*5)
-  }
-  c.closePath();c.strokeStyle='#09202d';c.lineWidth=2;c.stroke();c.fillStyle=i?'#058e94':'#1dd9cd';c.fill()
+function matchedKit(player){
+ return !!player.kit.helmet&&matchingHelm(player.kit.armor)===player.kit.helmet
+}
+function scoutSheet(player){
+ const id=(player===S?'nyx-':'pearl-')+outfit(player)+(matchedKit(player)?'-worn':'');
+ return art[id]
+}
+// The brim tracks the forehead in each pose, including dives and falls.
+// Use the same 200px coordinate space in the field, the kit panel and HUD.
+const crownPositions=[[111,9,.055],[129,19,.095],[128,9,.075],[133,63,.12]];
+// The bulkier shoulder pieces move the head a few pixels forward.
+// Correct each stance separately so a mixed helmet still follows the brow.
+const crownOffsets={
+ armor_rimeheart:[0,2,0,-4],
+ armor_phaseweave:[8,5,3,5],
+ armor_recon_breakwater:[9,7,6,8],
+ armor_seabeast:[9,7,6,8],
+ vest_6:[5,4,4,3],
+ vest_7:[4,4,3,3],
+ coat_6:[11,10,9,9],
+ coat_7:[7,6,6,6],
+ armor_emberbastion:[4,1,1,0]
+};
+// Inventory art includes the rear rim and loose strap. Cut on the
+// lower lip of the *front* brim so the head fills the opening. Paths
+// follow the original 208px icons, including the fur and two ribbons.
+const visors=[
+ 'M2 135 Q10 115 74 108 C119 100 191 98 205 117',
+ 'M2 145 C9 123 149 91 205 122',
+ 'M1 146 C15 124 153 109 206 127',
+ 'M3 152 L21 152 L25 148 L32 149 Q76 131 112 129 Q171 122 192 134 L204 141',
+ 'M1 139 Q11 128 40 127 L39 145 L55 146 L53 178 L75 178 L77 152 L84 151 L80 128 Q155 102 205 118',
+ 'M1 139 Q10 130 41 129 L37 151 L53 153 L53 179 L75 179 L75 156 L80 156 L78 132 Q150 103 205 119',
+ 'M1 147 Q14 132 62 132 C109 127 147 114 205 125',
+ 'M1 146 Q12 137 42 139 L40 143 Q59 144 83 136 Q154 111 206 126'
+].map(d=>({lip:new Path2D(d),mask:new Path2D(d+' L208 0 L0 0 Z')}));
+function wearHeadgear(g,id){
+ const image=art[items[id].icon];
+ if(id.startsWith('cap_')){g.drawImage(image,-58,1,116,65);return}
+ const n=Number(id.at(-1));
+ g.translate(-57,1);
+ g.scale(113/208,[95,91,88,85,90,90,80,80][n]/image.height);
+ g.clip(visors[n].mask);
+ g.drawImage(image,0,0);
+ g.lineJoin='round';g.lineWidth=4;g.strokeStyle='#2c181bd1';g.stroke(visors[n].lip)
+}
+function drawScoutFrame(g,player,phase,x,y,size){
+ const sheet=scoutSheet(player),head=player.kit.helmet;
+ g.save();g.translate(x,y);g.scale(size/200,size/200);
+ g.drawImage(sheet,phase*200,0,200,200,0,0,200,200);
+ if(head&&!matchedKit(player)){
+  const [left,top,tilt]=crownPositions[phase];
+  const extra=crownOffsets[player.kit.armor]?.[phase]||0;
+  g.translate(left+extra,top+(extra>4?2:0));g.rotate(tilt);
+  wearHeadgear(g,head)
  }
- pic(id,-(id==='a0'?3:8),0,h*art[id].width/art[id].height,h);
- const kit=S.kit;
- if(!dash){
-  if(kit.armor&&kit.armor!=='armor_0')pic(items[kit.armor].icon,1,-h*.16,30,22);
-  if(kit.boots&&!walk)pic(items[kit.boots].icon,2,1,31,15);
-  if(kit.helmet)pic(items[kit.helmet].icon,2,-h*.726,43,23);
+ g.restore()
+}
+function cat(x,y,t,m=P,preview=false,player=S){
+ const aim=preview?-.19:m.aim,f=cos(aim)<0?-1:1;
+ const walk=!preview&&m.walk,dash=!preview&&m.dash>0,down=!preview&&player.hp<=0;
+ const phase=dash||down?3:walk?[1,2,1,0][floor(m.step*10)%4]:0;
+ const h=69,size=78,kit=player.kit;
+ c.save();c.translate(x,y);c.scale(f,1);
+ if(!preview&&m.inv>0)c.globalAlpha*=m.hide>0?.43:.68+.24*sin(t*38);
+ if(m.hit>0)c.filter='brightness(2.3)';
+ if(down)c.filter='grayscale(.53) brightness(.76)';
+ if(!walk&&!dash&&!down)c.translate(0,-sin(3*t+(player===S?0:2))*.78);
+ if(!down){
+  c.save();c.translate(-11,-h*.34);hand(items[player.load[1-player.active]],-2.45,.73,true);c.restore();
+ }
+ // Each torso has its own idle, stride, passing frame and diving frame.
+ // Hats, charms, boots and tools remain interchangeable with that outfit.
+ drawScoutFrame(c,player,phase,-size/2-(phase?8:3),-size,size);
+ if(!dash&&!down){
+  if(kit.boots&&!walk)pic(items[kit.boots].icon,2,1,28,14);
   if(kit.accessory)pic(items[kit.accessory].icon,4,-h*.31,9);
   if(kit.gadget!=='smoke')pic(items[kit.gadget].icon,-15,-h*.16,14+level(kit.gadget));
  }
- let a=f<0?turn(PI,aim)*-1:turn(0,aim),i=weapon();
+ if(down){c.restore();return}
+ let a=f<0?turn(PI,aim)*-1:turn(0,aim),i=weapon(player);
  if(!preview){
   if(m.swing>0&&i.kind!=='Lance')a+=f*m.swingDir*(1-m.swing/m.duration*2)*i.arc;
   if(m.reload>0)a+=.92*sin(PI*m.reload/i.reload);
@@ -331,19 +391,28 @@ function render(t){
  paintRows(q,t);
  }
  const visible=nearby(cam.x,cam.y+145,W*.5/z+200,H*.5/z/D+320).filter(o=>!o.broken);
- for(const p of visible){lighting(p,t);q.push(p)}
+ for(const p of visible){
+ lighting(p,t);
+ if(chamber&&p===chamber.door)q.push({x:p.x,y:chamber.y-chamber.h-1,render:()=>scenery(p,t)});
+ else q.push(p)
+ }
  drawAlly(q,t);
  if(!chamber)for(const o of civilians)if((o.crew==null||o.crew!==S.ally)&&(!o.lib||S.dead.includes(o.r))&&dist(o,S)<1600)q.push({...o,render:()=>{
   oval(o.x,o.y*D,23,7,'#100c1f66');pic(o.id,o.x,o.y*D,42,52+1.4*sin(t*3+o.phase),o.left)
  }});
+ paintSpecials(q,t,false);
  drawCombat(q,t,false);
- q.push({x:S.x,y:S.y,render:()=>{
-  oval(S.x,S.y*D,28,8,'#130e22ad');
-  cat(S.x,S.y*D-(P.roof||0)-sin((P.leap||0)/.44*PI)*66,t)
- }});
+ for(const p of squad()){
+  const m=motionOf(p);
+  q.push({x:p.x,y:p.y,render:()=>{
+   oval(p.x,p.y*D,28,8,'#130e22ad',mate()?(p===S?'#51e0ce9c':'#fff1cfbf'):null,1.6);
+   cat(p.x,p.y*D-(m.roof||0)-sin((m.leap||0)/.44*PI)*66,t,m,false,p)
+  }})
+ }
  q.sort((a,b)=>a.y-b.y);
  for(let p of q)if(p.render)p.render();else scenery(p,t);
  if(chamber)vaultLight(t);
+ paintSpecials(q,t,true);
  drawCombat(q,t,true);
  c.restore();
  if(chamber){
@@ -371,6 +440,7 @@ function render(t){
 
 function drawCombat(q,t,front){
  if(!front){
+  for(const d of fallen)q.push({x:d.x,y:d.y-1,render:()=>drawFall(d)});
   for(let h of hazards)paintHazard(h);
   for(const hit of impacts)if(styleFor[hit.kind][1]===0)aftermath(hit);
   for(let f of foes){
@@ -378,9 +448,9 @@ function drawCombat(q,t,front){
    if(f.cast)tell(f);
    q.push({...f,render:()=>enemyPaint(f,t)})
   }
-  paintDash();
+  for(const p of squad())paintDash(p);
   for(const e of echoes){
-   c.save();c.globalAlpha=e.t*.98;c.filter='brightness(2)';cat(e.x,e.y*D,t,{...P,aim:e.aim});c.restore()
+   c.save();c.globalAlpha=e.t*.98;c.filter='brightness(2)';cat(e.x,e.y*D,t,{...motionOf(e.player),aim:e.aim},false,e.player);c.restore()
   }
   return
  }
@@ -407,12 +477,16 @@ function drawCombat(q,t,front){
  }
  c.globalAlpha=1;
  for(const p of calls)label(p.str,p.x,p.y*D-68-(.85-p.t)*62,p.color,16);
- if(P.charge||P.reload||P.heat>.09||P.counter){
-  let i=weapon(),pct=P.reload?1-P.reload/i.reload:P.counter?P.counter/1.35:P.heat||P.charge/(i.chargeTime||.42);
-  let x=S.x,y=S.y*D+13;
-  line(x-23,y,x+23,y,'#0c1225',7);line(x-22,y,x-22+44*min(1,pct),y,P.heat?'#ff8153':P.reload?'#ffce72':'#74f9f5',4)
+ for(const p of squad()){
+  const m=motionOf(p);
+  if(!p.hp){label('✚  '+scoutNames[Number(p!==S)],p.x,p.y*D-55,'#ffb698',17);continue}
+  if(m.charge||m.reload||m.heat>.09||m.counter){
+   let i=weapon(p),pct=m.reload?1-m.reload/i.reload:m.counter?m.counter/1.35:m.heat||m.charge/(i.chargeTime||.42);
+   let x=p.x,y=p.y*D+13;
+   line(x-23,y,x+23,y,'#0c1225',7);line(x-22,y,x-22+44*min(1,pct),y,m.heat?'#ff8153':m.reload?'#ffce72':'#74f9f5',4)
+  }
+  if(m.guard||m.counter)oval(p.x,p.y*D,38,16,null,'#72fff9',2);
+  const ty=track(p.y),tx=trainX(round((ty+727)/DY),S.seconds);
+  if(!chamber&&abs(p.y-ty)<170&&tx>p.x&&tx-p.x<667)label('⚠   Train approaching',p.x,ty*D-38,'#ffc85b',18)
  }
- if(P.guard||P.counter)oval(S.x,S.y*D,38,16,null,'#72fff9',2);
- const ty=track(S.y),tx=trainX(round((ty+727)/DY),S.seconds);
- if(!chamber&&abs(S.y-ty)<170&&tx>S.x&&tx-S.x<667)label('⚠   Train approaching',S.x,ty*D-38,'#ffc85b',18)
 }
