@@ -1,6 +1,9 @@
 // Only the host runs the horde, station transactions and encounter clocks.
 // zstate is the small public portion. horde keeps navigation and combat data
 // out of room packets. The active roster has a stable bounded set of IDs.
+import {waveCapacity} from './horde-size.js';
+import {armory,equipRack,owns,ranks,floorOf} from './forsaken.js';
+import {enterKeep,startShaft,tickTrack} from './keep-routes.js';
 import {BASE_HP} from './equipment.js';
 import {resetMotion,blockTime,canStand,bodyHeight} from './movement.js';
 import {clawWind,CLAW_RECOVERY} from './contact.js';
@@ -64,7 +67,7 @@ export function initZombies(m,options={}) {
   m.teamMode=true;
   m.zombies=[];
   m.horde={
-    cap:({low:15,medium:25,high:40,ultra:40})[options.quality]||25,
+    quality:options.quality||'medium',
     power:(difficulty[options.difficulty||m.difficulty]||1)*(variant==='nightmare'?1.25:1),
     queue:0,next:0,summons:0,boss:'',pool:[],effects:[],magic:false,roost:0,
     pulse:0,curseAt:0,stage:0,rite:0,seals:0,extract:0,spawnIndex:0
@@ -74,6 +77,7 @@ export function initZombies(m,options={}) {
     temple:1000,boss:'',bossHp:0,bossMax:0,open:[],chest:stations(m).findIndex(s=>s.type==='chest'),
     hazards:[],flood:0
   };
+  if(m.map.keep)m.zstate.arsenal=m.players.map(()=>1);
   stations(m).forEach((s,i)=>{
     if (['gate','district','barricade'].includes(s.type)) setOpen(m,i,s.type==='barricade');
   });
@@ -88,6 +92,7 @@ export function initZombies(m,options={}) {
 
 function beginWave(m) {
   const h=m.horde,s=m.zstate,w=++s.wave;
+  h.cap=waveCapacity(w,h.quality);
   for (const p of m.players) {
     if (!p.hp) {
       m.spawn(p);
@@ -169,6 +174,28 @@ function rescue(m,p,helper) {
   notify(m,p,'Back on your feet');
 }
 
+function keepPurchase(m,p,i,pressed){
+  const s=stations(m)[i],rack=s.type==='rack';
+  const owned=rack&&owns(m,p,s.weapon),cost=owned?0:s.cost;
+  const w=rack&&armory.get(s.weapon);
+  const name=rack?w.name:s.label;
+  const price=owned?(p.weapon===s.weapon?'Equipped':'Equip free'):cost.toLocaleString('en-US')+' Obols';
+  const short=cost>p.obols?' · Need '+(cost-p.obols):'';
+  p.prompt=(rack?'Tier '+ranks[w.tier]+' · ':'')+name+'\nUse · '+price+short+
+    (rack?'\n'+w.damage+' damage · '+w.cooldown+'s · '+w.range+' m\n'+w.effect:'');
+  if(!pressed||owned&&p.weapon===s.weapon)return;
+  if(cost>p.obols){notify(m,p,'Need '+(cost-p.obols)+' more Obols');return;}
+  if(rack){
+    m.zstate.arsenal[p.id]|=1<<s.weapon;
+    equipRack(p,s.weapon);
+  }else if(isOpen(m,i)||!setOpen(m,i,true))return;
+  p.obols-=cost;
+  const label=name+(rack?' equipped':' unlocked');
+  if(!rack)broadcast(m,label);
+  notify(m,p,label+(cost?' · −'+cost+' Obols':''));
+  m.events.push({type:'purchase',by:p.id,target:p.id,weapon:p.weapon,x:s.x,y:s.y+1.2,z:s.z});
+}
+
 function interact(m,p,i,pressed) {
   const s=m.zstate,station=stations(m)[i],type=station.type;
   let [label,cost]=shop[type];
@@ -242,15 +269,31 @@ export function zombieAction(m,p,input={},dt) {
     if (pressed) m.finish(0);
     return;
   }
+  if(m.map.keep){
+    if(p.climb||!p.grounded)return;
+    for(const s of m.map.keep.shafts){
+      if(!isOpen(m,s.station)||p.y!==s.y&&p.y!==s.h||
+        Math.abs(p.x-s.x)>1.18||p.z<s.z-1.7||p.z>s.z+4.2)continue;
+      p.prompt=p.y===s.h?'Use · Descend ladder':'Use · Climb ladder';
+      if(pressed)startShaft(m,p,s);
+      return;
+    }
+  }
   const list=stations(m);
   let best=2.6,near=-1;
   for (let i=0;i<list.length;i++) {
     const a=list[i],t=a.type;
-    if (!shop[t] || t==='chest' && i!==m.zstate.chest ||
+    if(m.map.keep){
+      if(a.floor!==floorOf(p.y)||a.floor&&!isOpen(m,a.floor-1)||a.lock!=null&&!isOpen(m,a.lock))continue;
+      if(a.cost&&isOpen(m,i))continue;
+      if(dist(p,a)>=best||!m.visible(p,a))continue;
+    }
+    if (!shop[t]&&!a.cost || t==='chest' && i!==m.zstate.chest ||
         (t==='gate'||t==='district') && isOpen(m,i) || t==='barricade' && !isOpen(m,i)) continue;
     const d=dist(p,a);
     if (d<best && Math.abs(p.y-(a.y||0))<1.5) { near=i;best=d; }
   }
+  if(near>=0&&list[near].cost)return keepPurchase(m,p,near,pressed);
   if (near>=0) interact(m,p,near,pressed);
 }
 
@@ -356,6 +399,7 @@ export function zombieKill(m,by,q) {
 }
 
 function spawnPoint(m) {
+  if(m.map.keep)return m.routes.entrance();
   const h=m.horde,spawns=m.map.spawns;
   const group=m.zstate.wave<4?3:spawns.length;
   const first=(h.spawnIndex++%group+Math.floor(m.zstate.wave*2.37))%spawns.length;
@@ -389,7 +433,7 @@ function spawn(m) {
   }
   const boss=!!h.boss;
   const [name,,health,speed,damage,scale,interval]=creatures[kind];
-  const hp=boss?Math.min(9999,Math.round(health*(1+.61*(m.players.length-1))*(1+.005*w))):health;
+  const hp=boss?Math.min(9999,Math.round(health*(1+.61*(m.players.length-1))*(1+.005*w))):m.map.keep?Math.round(health*(1+Math.min(4,Math.max(0,w-4)*.092))):health;
   const pace=speed*(1+Math.min(.29,(w-1)*.012))*Math.sqrt(h.power)*(s.curse==='Restless dead'?1.23:1);
   const z=h.pool.pop()||{id:100+m.zombies.length};
   const place=spawnPoint(m);
@@ -400,6 +444,7 @@ function spawn(m) {
     target:null,way:null,think:m.random()*.28,phase:1,stun:0,chill:0,burn:0,push:null,wind:0,rush:0,head:0,
     special:m.time+2+m.random()*2.8,contributors:[],stuck:0,anchor:position(place),check:m.time+2,
     strike:null,recycleAt:0,neighbor:null});
+  if(m.map.keep){z.keep=true;z.entry=place.entry;z.radius=Math.max(.38,.465*z.scale);}
   resetMotion(z);
   m.zombies.push(z);
   event(m,z,'spawn');
@@ -467,6 +512,7 @@ function animate(m,z,action,duration) {
   z.action=action;z.actionUntil=m.time+duration;
 }
 function demolish(m,z,reach,all=false) {
+  if(m.map.keep)return;
   for (const b of m.blocks) {
     if (b.station==null || b.disabled || !intersects(b,z,reach)) continue;
     if (!all && stations(m)[b.station].type!=='barricade') continue;
@@ -593,7 +639,7 @@ function think(m,z) {
   let best=Infinity,target=null;
   for (const p of m.players) {
     if (!p.hp) continue;
-    const score=dist(z,p)+(p.shield?5:0)-(z.target===p?1.4:0);
+    const score=(m.map.keep?m.routes.distance(z,p):dist(z,p))+(p.shield?5:0)-(z.target===p?1.4:0);
     if (score<best) {best=score;target=p;}
   }
   if (m.zstate.variant==='siege' && (z.id%3!==0 && best>3 || !target)) target=m.map.zone;
@@ -608,6 +654,12 @@ function think(m,z) {
   const stuck=dist(z,z.anchor)<.49 && dist(z,target)>2.2 && !z.climb && !z.stun;
   z.stuck=stuck?z.stuck+1:0;
   z.anchor=position(z);
+  if(m.map.keep){
+    // Recover from crowding or knockback by returning to the nearest centre,
+    // never by despawning or relocating a live pursuer.
+    if(z.stuck&&gap(z,m.routes.node(z))>.5)z.way=m.routes.node(z);
+    return;
+  }
   if (z.stuck>=2) {
     // Approach from another lane. An isolated straggler can re-enter beyond
     // players' sight rather than hold an endless wave in an inaccessible gap.
@@ -628,6 +680,7 @@ function tickMonster(m,z,dt) {
   z.stun=Math.max(0,z.stun-dt);
   z.cooldown=Math.max(0,z.cooldown-dt);
   z.chill=Math.max(0,z.chill-dt);
+  if(z.climb?.track){tickTrack(z,dt);return;}
   if (z.stun>0 || z.action==='rise') {
     z.rush=z.wind=0;
     z.strike=null;
@@ -639,6 +692,7 @@ function tickMonster(m,z,dt) {
     m.zstate.bossHp=z.hp;
     z.phase=z.hp<=z.maxHp/2?2:1;
   }
+  if(m.map.keep&&enterKeep(m,z,dt))return;
   if (z.rush>0) { charge(m,z,dt);return; }
   if (z.wind>0) {
     z.wind=Math.max(0,z.wind-dt);
@@ -658,7 +712,7 @@ function tickMonster(m,z,dt) {
   if (z.think<=0 && z.grounded) think(m,z);
   const q=z.target;
   if (!q || (q!==m.map.zone && !q.hp)) {z.think=0;m.walk(z,{},dt);return;}
-  if (!q.destructible && z.special<=m.time) special(m,z,q);
+  if (!q.destructible && z.special<=m.time&&(!m.map.keep||m.visible(z,q))) special(m,z,q);
   if (z.rush>0) return;
   const reach=z.reach=z.boss?2.35:z.kind==='crawler'?1.18:z.scale>1.2?1.97:1.56;
   const atDoor=q.destructible && Math.abs(z.x)<1.6 && z.y<.45 && dist(z,q)<reach+.23;
@@ -677,7 +731,11 @@ function tickMonster(m,z,dt) {
   }
   const step=q.destructible&&gap(z,q)<2.2&&Math.abs(z.x)<1.6?q:z.way||q;
   const d=gap(z,step);
-  if (d<.45 && step.y>=z.y-.35) z.think=0;
+  if(m.map.keep&&step.shaft&&d<.65){
+    if(!startShaft(m,z,step.shaft))m.walk(z,{},dt);
+    return;
+  }
+  if (d<(m.map.keep ? .28 : .45) && step.y>=z.y-.35) z.think=0;
   z.yaw=Math.atan2(z.x-step.x,z.z-step.z);
   z.moveScale=(z.chill?.44:1)*(z.phase===2?1.22:1);
   // Only reach up when the route calls for it. A crawler chasing someone
@@ -696,14 +754,16 @@ function separate(m) {
   const bins=m.horde.bins??=new Map();
   bins.clear();
   for (const z of m.zombies) {
-    if (!z.hp || z.climb || z.hidden) continue;
-    const x=Math.floor(z.x),y=Math.floor(z.z);
+    if (!z.hp || z.entry || z.climb || z.hidden) continue;
+    const cell=m.map.keep?2.1:1;
+    const x=Math.floor(z.x/cell),y=Math.floor(z.z/cell);
     for (let i=x-1;i<=x+1;i++) for (let j=y-1;j<=y+1;j++) {
       let a=bins.get(i*256+j);
       while (a) {
         const d=gap(z,a);
-        if (d<.72 && Math.abs(z.y-a.y)<1) {
-          const k=(.72-d)*.4/Math.max(.01,d);
+        const spacing=m.map.keep?z.radius+a.radius:.72;
+        if (d<spacing && Math.abs(z.y-a.y)<1) {
+          const k=(spacing-d)*.4/Math.max(.01,d);
           const dx=d?(z.x-a.x)*k:.23,dz=(z.z-a.z)*k;
           m.move(z,dx,dz);m.move(a,-dx,-dz);
         }
@@ -718,7 +778,7 @@ function separate(m) {
   // force the first monster right through a stationary player. Only move
   // the creature and retain the normal swept wall and gate collisions.
   for(const z of m.zombies){
-    if(!z.hp||z.climb||z.hidden)continue;
+    if(!z.hp||z.entry||z.climb||z.hidden)continue;
     const reach=z.kind==='crawler'?.69:.42+.465*z.scale;
     for(const p of m.players){
       if(!p.hp||p.climb||Math.abs(z.y-p.y)>1.19)continue;
@@ -733,7 +793,7 @@ function separate(m) {
 
 function occupy(m,dt,required) {
   const h=m.horde;
-  const allies=m.players.filter(p=>p.hp && dist(p,m.map.zone)<3 && Math.abs(p.y)<.65);
+  const allies=m.players.filter(p=>p.hp && dist(p,m.map.zone)<3 && Math.abs(p.y-m.map.zone.y)<.65);
   for (const p of allies) p.objectiveTime+=dt;
   if (allies.length) h.rite+=dt;
   if (h.rite<required) return false;
@@ -747,7 +807,7 @@ function expedition(m,dt) {
   const type=steps[h.stage];
   if (type) {
     const i=stations(m).findIndex(a=>a.type===type);
-    s.objective=shop[type][0];
+    s.objective=stations(m)[i]?.label?'Open '+stations(m)[i].label:shop[type][0];
     if (i>=0 && !isOpen(m,i)) return;
   } else if (h.stage===3) {
     s.objective='Hold central altar · '+Math.ceil(12-h.rite)+' s';
@@ -781,7 +841,7 @@ function objectives(m,dt) {
   }
   for (const p of m.players) {
     if (s.curse==='Shattered shields') p.shield=Math.min(.35,p.shield);
-    if (s.flood && p.y<s.flood) {
+    if (s.flood && p.y<s.flood+(m.map.keep?m.map.zone.y:0)) {
       // Wade in the flooded lanes, move at full pace across the roof routes.
       p.passives.walk=p.hordeTraits.walk*(has(p,'Hermes')?1.13:1)*.62;
       p.passives.sprint=p.hordeTraits.sprint*(has(p,'Hermes')?1.13:1)*.62;
@@ -811,7 +871,7 @@ export function stepZombies(m,dt) {
     if (!s.pause) beginWave(m);
     return;
   }
-  h.roost=m.players.some(p=>p.hp && p.y>1.9)?h.roost+dt:0;
+  h.roost=!m.map.keep&&m.players.some(p=>p.hp && p.y>1.9)?h.roost+dt:0;
   if (s.wave>=7 && h.roost>9 && !m.zombies.some(z=>z.hp && z.kind==='climber')) {
     // Reinforce sustained rooftop pressure with one faster specialist
     // while the original wave is still alive.

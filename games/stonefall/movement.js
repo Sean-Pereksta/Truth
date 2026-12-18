@@ -1,3 +1,4 @@
+import {tickTrack} from './keep-routes.js';
 import {RUNG_SPACING} from './maps.js';
 import {weaponSlot} from './loadouts.js';
 
@@ -99,16 +100,24 @@ export function resetMotion(p) {
 // as a step only if the head clears the ceiling on both sides of the riser.
 function shift(match,p,delta,alongX) {
   if (!delta) return;
-  const edge=match.edge-R, height=bodyHeight(p);
+  const radius=p.radius||R, height=p.radius?1.9*p.scale:bodyHeight(p);
+  const keep=match.map?.keep;
+  // A solid movement boundary leaves sight and projectiles through the ports.
+  const edge=(keep&&!p.entry?keep.edge:match.edge)-radius;
   let x=alongX ? clamp(p.x+delta,-edge,edge) : p.x;
   let z=alongX ? p.z : clamp(p.z+delta,-edge,edge);
+  // A pursuing monster commits to a traversal before crossing a shaft lip.
+  if(keep&&p.isZombie&&!p.entry)for(const s of keep.shafts){
+    if(p.y===s.h&&Math.abs(x-s.x)<1.7+radius&&Math.abs(z-s.z)<1.7+radius-EPS)return;
+  }
   const blocks=nearBlocks(match,x,z);
   let step=false;
   for (const b of blocks) {
-    if (!covers(b,x,z) || !overlaps(b,p.y,height)) continue;
+    if (b.disabled||x<=b.x0-radius+EPS||x>=b.x1+radius-EPS||
+        z<=b.z0-radius+EPS||z>=b.z1+radius-EPS||!overlaps(b,p.y,height)) continue;
     if (p.grounded && b.h<=p.y+STEP+EPS) {step=true;continue;}
-    if (alongX) x=delta>0 ? b.x0-R : b.x1+R;
-    else z=delta>0 ? b.z0-R : b.z1+R;
+    if (alongX) x=delta>0 ? b.x0-radius : b.x1+radius;
+    else z=delta>0 ? b.z0-radius : b.z1+radius;
   }
   if (step) {
     const floor=floorAt(match,x,z,p.y+STEP);
@@ -365,6 +374,7 @@ function vertical(match,p,dt) {
 }
 
 export function walk(p,input,dt) {
+  if(p.climb?.track){tickTrack(p,dt);return;}
   if (Number.isFinite(input.yaw)) p.yaw=input.yaw;
   if (Number.isFinite(input.pitch)) p.pitch=clamp(input.pitch,-1.43,1.43);
   const f=axis(input.forward), r=axis(input.right);

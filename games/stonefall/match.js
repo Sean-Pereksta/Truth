@@ -3,6 +3,8 @@
 import {WEAPONS, SPEAR, weaponSlot, validKit, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
 export {WEAPONS};
 
+import {KeepRoutes} from './keep-routes.js';
+import {armory,owns,equipRack} from './forsaken.js';
 import {arenaWeather} from './maps.js';
 import {SKILL,Routes,bot,botKit} from './bots.js';
 import {eye,walk,move,resetMotion,blockTime,bodyHeight,nearBlocks} from './movement.js';
@@ -90,6 +92,7 @@ function thrust(match,p,shot,w) {
 
 function shove(p,q,metres) {
   const dx=q.x-p.x, dz=q.z-p.z, d=Math.hypot(dx,dz);
+  if(q.entry||q.climb?.track)return;
   if(q.climb){
     // Only release a grip when pushed away from the landing. The wall
     // absorbs an inward hit, and an outward hit falls under normal gravity.
@@ -142,7 +145,7 @@ export class Match {
     this.seed=seed>>>0;
     this.teamMode=['team','hill','dom','relic','last','siege','infected','zombies'].includes(mode);
     this.state=objectives(map,count);
-    this.restriction=[0,1,2].includes(options.restriction)?options.restriction:-1;
+    this.restriction=!map.keep&&[0,1,2].includes(options.restriction)?options.restriction:-1;
     this.zombies=[];
     this.humans=options.humans??1;
     this.weather=arenaWeather(map.id,options.weather);this.timeOfDay=options.timeOfDay;
@@ -165,7 +168,7 @@ export class Match {
     this.blocks=map.blocks.map(b=>({...b,x0:b.x-b.w/2,x1:b.x+b.w/2,z0:b.z-b.d/2,z1:b.z+b.d/2,
       base:b.base||0,disabled:b.station!=null ? mode!=='zombies'||map.stations[b.station].type==='barricade' : !!b.disabled}));
     initFort(this);
-    this.routes=new Routes(this.blocks,map);
+    this.routes=map.keep?new KeepRoutes(this):new Routes(this.blocks,map);
     const names=NAMES.filter(n=>n!==name);
     for (let id=0;id<count;id++) {
       const selected=mode!=='gun' && validKit(kits?.[id]);
@@ -229,16 +232,19 @@ export class Match {
     return facing;
   }
   equip(p,slot=startSlot(p.nextKit)) {
-    p.kit=p.nextKit;
+    if(!this.map.keep)p.kit=p.nextKit;
+    else if(!this.zstate){p.weapon=0;p.kit=0;}
     if(p.nextBuild)Object.assign(p,p.nextBuild);
     if(this.mode==='gun'){p.perk='';p.ability='';}
     // A traversal talent replaces the base passive, so choosing one never stacks bonuses.
     p.passives=traits(p.perk?0:p.kit);
+    if(this.map.keep)return;
     if(this.restriction>=0)slot=this.restriction;
     if(this.mode==='infected'&&p.team)slot=2;
     if (this.mode!=='gun') p.weapon=slotWeapon(p.kit,slot);
   }
   stats(p) {
+    if(this.map.keep&&!p.isZombie)return armory.get(p.weapon);
     return this.mode==='gun' ? WEAPONS[p.weapon] : weaponStats(p.kit,p.weapon);
   }
   spawn(p,slot) {
@@ -289,11 +295,21 @@ export class Match {
     p.moveScale=(p.active&&p.ability==='wind'?1.22:1)*(this.mode==='infected'&&p.team?1.2:1)*(p.chill?.68:1);
     const slot=this.mode==='infected'&&p.team?2:this.restriction>=0?this.restriction:input.weapon;
     if(this.mode!=='gun'&&Number.isInteger(slot)&&slot>=0&&slot<=2){
-      const next=slotWeapon(p.kit,slot);
+      let next=slotWeapon(p.kit,slot);
+      if(this.map.keep){
+        // A held slot on the wire must not undo an automatic rack equip.
+        if(input.cycle&&!p.cycling){
+          const ids=[...armory.keys()].filter(id=>owns(this,p,id));
+          next=ids[(ids.indexOf(p.weapon)+1)%ids.length];
+        }else if((!input.select&&slot===p.lastSlot)||!owns(this,p,next))next=p.weapon;
+        p.lastSlot=slot;
+        p.cycling=!!input.cycle;
+      }
       if(next!==p.weapon){
         // Quick swaps shorten recovery, never shorten the attack's own cooldown.
         if(p.cooldown>0)p.swap=p.perk==='swift'?0:.13;
-        p.weapon=next;p.charge=0;
+        if(this.map.keep)equipRack(p,next);
+        else {p.weapon=next;p.charge=0;}
       }
     }
     this.walk(p,input,dt);
@@ -614,7 +630,7 @@ export class Match {
         if(opening&&p.perk!==p.nextBuild.perk)this.equip(p);
         if(opening)Object.assign(p,p.nextBuild);
       }
-      if (this.mode!=='gun' && validKit(request?.kit) && p.nextKit!==request.kit) {
+      if (!this.map.keep && this.mode!=='gun' && validKit(request?.kit) && p.nextKit!==request.kit) {
         p.nextKit=request.kit;
         if (opening) this.equip(p);
       }

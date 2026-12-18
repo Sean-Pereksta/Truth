@@ -10,6 +10,7 @@ import {districtPalette,landmarks} from './landmarks.js';
 import {gatehouse} from './gatehouse.js';
 import {fittings,harbor} from './quayside.js';
 import {wetFloor} from './tideglass.js';
+import {buildKeepWorld} from './keep-world.js';
 import {buildForest} from './forest.js';
 
 const PI = Math.PI, TAU = PI * 2;
@@ -126,6 +127,7 @@ function batch(material) {
 }
 
 export function buildWorld(scene,map,quality='high',options={}) {
+  if(map.keep)return buildKeepWorld(scene,map,quality,batch);
   const root=new T.Group(), port=map.id==='harbor', low=quality==='low';
   const edge=map.size/2, frost=map.id==='frost', forge=map.id==='forge', forest=map.id==='greenwood';
   const palette=districtPalette(map.id), {pale,sandstone,granite,blue,oxblood,brass,cedar,oak}=palette;

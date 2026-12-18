@@ -1184,7 +1184,7 @@ function riverStone(p,at,heavy=false) {
   geo.dispose();
 }
 
-function equip(weapon,hero,rune,charm) {
+export function equip(weapon,hero,rune,charm) {
   const p=new Part(hero), n=hero?18:8, heavy=weapon>=3;
   if(weapon===6)sunDisc(p);
   else if(weapon===7||weapon===10)energySling(p,weapon===10);

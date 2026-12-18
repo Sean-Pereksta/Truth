@@ -125,8 +125,12 @@ export class Controls {
     this.look.yaw-=dx*scale;
     this.look.pitch=clamp(this.look.pitch-dy*scale,1.43);
   }
-  swap(index=(this.weapon+1)%3) {
+  swap(index) {
     if(this.gun || !this.enabled) return;
+    if(index==null){
+      this.tapped.add('cycle');
+      index=(this.weapon+1)%3;
+    }else this.tapped.add('select');
     this.weapon=index;
     this.action('switch');
   }
@@ -160,6 +164,8 @@ export class Controls {
       weapon:this.weapon,kit:this.gun?0:activeCode(this.settings)};
     for(const [k,code] of [['ability','KeyV'],['guard','KeyG'],['crouch','KeyC'],['use','KeyR']])
       data[k]=down(code)||this.tapped.has(k)||[...this.pointers.values()].some(p=>p.bind===k);
+    if(this.tapped.has('cycle'))data.cycle=true;
+    if(this.tapped.has('select'))data.select=true;
     data.charge=data.aim&&data.fire;
     if(consume){this.tapFire=this.tapJump=false;this.tapped.clear();}
     return data;

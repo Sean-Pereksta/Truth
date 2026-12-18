@@ -3,8 +3,8 @@ import {cleanBuild} from './build.js';
 import {validKit} from './loadouts.js';
 
 // Room IDs isolate incompatible snapshot layouts before a guest joins.
-// Version 11 scores Crystal Siege by round and swaps the attacking team.
-const PREFIX = 'stonefall-v11-';
+// Version 12 adds the Forsaken Citadel and run-owned equipment.
+const PREFIX = 'stonefall-v12-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';
@@ -49,7 +49,7 @@ export function cleanInput(data) {
     pitch: axis(data.pitch, Math.PI / 2),
     fire: data.fire === true, aim: data.aim === true, sprint: data.sprint === true,
     jump: data.jump === true,
-    ...Object.fromEntries(['crouch','use','ability','guard','charge'].filter(k=>data[k]===true).map(k=>[k,true])),
+    ...Object.fromEntries(['crouch','use','ability','guard','charge','cycle','select'].filter(k=>data[k]===true).map(k=>[k,true])),
     ...(data.build?{build:cleanBuild(data.build)}:{}),
     // Inputs select a family slot. Only the host resolves it to a weapon ID.
     weapon: [0, 1, 2].includes(data.weapon) ? data.weapon : 0,

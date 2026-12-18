@@ -4,7 +4,7 @@ import {WEAPONS} from './loadouts.js';
 
 import {ARENAS,canRain,arenaWeather} from './maps.js';
 export const arenas=ARENAS;
-export const haunted={...arenas,citadel:'The Cursed Citadel',harbor:'Harbor of the Damned',
+export const haunted={forsaken:'The Forsaken Citadel',...arenas,citadel:'The Cursed Citadel',harbor:'Harbor of the Damned',
   forge:'Furnace of Souls',oracle:'Oracle of the Hollow Moon',bazaar:'Midnight Bazaar',frost:'The Frozen Watch'};
 export const levels={recruit:'Recruit',easy:'Easy',normal:'Regular',hard:'Hardened',veteran:'Veteran',legendary:'Legendary'};
 export const modes={
@@ -43,6 +43,10 @@ function savedWeather(id,preferences){
   return arenaWeather(id,is(weather,choice)?choice:canRain(id)?'rain':'clear');
 }
 export function chooseArena(p,id){
+  if(p.mode==='zombies'){
+    if(is(haunted,id))p.zombieMap=id;
+    return;
+  }
   if(!is(arenas,id)||p.map===id)return;
   p.weatherByMap[p.map]=arenaWeather(p.map,p.weather);
   p.map=id;
@@ -75,6 +79,7 @@ export function restoreSetup(old={}){
     return {team:b.team,personality:b.personality,difficulty:b.difficulty};
   });
   return {
+    zombieMap:pick(haunted,old.zombieMap??(mode==='zombies'?old.map:null),'forsaken'),
     mode,variant:pick(variants,old.variant,'survival'),map,difficulty,
     timeOfDay:pick(times,old.timeOfDay,'day'),weather:arenaWeather(map,pick(weather,old.weather,savedWeather(map,weatherByMap))),weatherByMap,
     arenaMode:arenaMode==='zombies'?'team':arenaMode,
@@ -96,19 +101,20 @@ export function chooseMode(p,mode){
   if(mode!=='zombies')p.arenaMode=mode;
 }
 export function gameSettings(p,party){
-  const {map,mode,difficulty,variant,limit,duration}=p;
-  const weather=arenaWeather(map,p.weather);
+  const {mode,difficulty,variant,limit,duration}=p;
+  const map=mode==='zombies'?p.zombieMap||'forsaken':p.map;
+  const weather=map==='forsaken'?'fog':arenaWeather(map,p.weather);
   const humans=party?.roster.length||p.locals, zombie=mode==='zombies';
   const count=Math.min(capacity(mode),zombie?humans+p.companions:Math.max(humans,p.count));
   // Keep the saved time limit available when switching back to another mode.
   const series=crystalMatch(p);
   const target=mode==='gun'?WEAPONS.length:series?crystalSiege[3]:limit;
   return {map,mode,difficulty,variant,limit:target,weather,duration:series?CRYSTAL_ROUND_SECONDS:duration,count,humans,
-    timeOfDay:zombie?'night':p.timeOfDay,restriction:mode==='gun'?-1:p.restriction,
+    timeOfDay:zombie?'night':p.timeOfDay,restriction:mode==='gun'||map==='forsaken'?-1:p.restriction,
     bots:p.bots.slice(0,count).map(b=>({...b}))};
 }
 export function validGame(s){
-  return !!s&&is(modes,s.mode)&&is(arenas,s.map)&&is(levels,s.difficulty)&&is(variants,s.variant)
+  return !!s&&is(modes,s.mode)&&is(s.mode==='zombies'?haunted:arenas,s.map)&&is(levels,s.difficulty)&&is(variants,s.variant)
     &&is(times,s.timeOfDay)&&is(weather,s.weather)&&int(s.seed,0,0xffffffff)
     &&int(s.count,s.mode==='zombies'?1:2,capacity(s.mode))&&int(s.humans,1,s.count)
     &&int(s.limit,1,999)&&int(s.duration,60,3600)&&int(s.restriction,-1,2)
@@ -133,6 +139,7 @@ export function configure(lobby,split=false){
   const party=lobby.party;
   function render(restore){
     const {humans,count,mode}=gameSettings(p,party),zombie=mode==='zombies';
+    const keep=zombie&&p.zombieMap==='forsaken';
     const choices=arenaModes(p.map);
     const useTeam=teamMode(mode), duel=mode==='duel';
     const columns=useTeam?'with-team':'';
@@ -140,7 +147,7 @@ export function configure(lobby,split=false){
     let rows='';
     for(let i=0;i<count;i++){
       const human=i<humans;
-      const kit=human&&!party&&i>0&&mode!=='gun';
+      const kit=human&&!party&&i>0&&!keep&&mode!=='gun';
       rows+='<div class="config-row '+columns+'"><b data-member="'+i+'"></b>'+
         (useTeam?rule('team',i,teams):'')+(human?
           (kit?'<select class="wide-slot" id="set-slot'+i+'" aria-label="Player '+(i+1)+' loadout" data-player="'+i+'" data-rule="slot">'+options(lobby.p.loadouts.map(l=>l.name),p.localSlots[i-1])+'</select>':
@@ -158,12 +165,13 @@ export function configure(lobby,split=false){
       (p.locals===2?select('layout','Split',{vertical:'Side by side',horizontal:'Top and bottom'}):'')+
       '</div><p id="padCount"></p>';
     const basic='<h3>Battlefield</h3><div class="rule-grid">'+
-      select('map','Arena',zombie?haunted:arenas)+(zombie?select('variant','Operation',titles(variants)):select('mode','Mode',titles(Object.fromEntries(Object.entries(choices).filter(([k])=>k!=='zombies')))))+
+      select(zombie?'zombieMap':'map','Arena',zombie?haunted:arenas)+(zombie?select('variant','Operation',titles(variants)):select('mode','Mode',titles(Object.fromEntries(Object.entries(choices).filter(([k])=>k!=='zombies')))))+
       (zombie?select('companions','AI allies',range(0,Math.max(0,4-humans))):duel?'':select('count','Total fighters',range(Math.max(2,humans),12)))+
       (zombie?'':crystalMatch(p)?'<label>Round format<select disabled><option>'+CRYSTAL_ROUND_SECONDS/60+' min · Best of 3</option></select></label>':select('duration','Time limit',minutes))+
       (['gun','infected','siege','zombies'].includes(mode)?'':select('limit',mode==='race'?'Laps':mode==='last'?'Rounds to win':'Score limit',limits))+
-      (zombie?'':select('timeOfDay','Time of day',times))+select('weather','Weather',weatherChoices(p.map))+
-      (mode==='gun'?'':select('restriction','Equipment',equipment))+'</div>'+
+      (zombie?'':select('timeOfDay','Time of day',times))+(keep?'':select('weather','Weather',weatherChoices(zombie?p.zombieMap:p.map)))+
+      (mode==='gun'||keep?'':select('restriction','Equipment',equipment))+'</div>'+
+      (keep?'<p>Start with a Throwing Stone. Spend Obols at wall racks and shared gates. Use the ladder inside each gate to climb.</p>':'')+
       (mode==='siege'?'<p><b>'+choices.siege[0]+'</b> · '+choices.siege[1]+' '+siegeReturns+' Choose sides under Warriors.</p>':'');
     lobby.modal('setup',split?'Split-screen':'Match setup',local+basic+
       '<h3>Warriors</h3><div class="rule-grid">'+select('difficulty',zombie?'Horde difficulty':'Difficulty',levels)+

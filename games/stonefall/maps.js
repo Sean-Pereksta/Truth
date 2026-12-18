@@ -1,3 +1,4 @@
+import {buildForsaken} from './forsaken.js';
 import {buildGreenwood} from './greenwood.js';
 // Geometry and objectives are deterministic on all peers. Heights are measured
 // from the lowest walkable level. Slabs have a bottom (base) as well as a top.
@@ -22,6 +23,7 @@ const faces={north:[0,-1,'south'],south:[0,1,'north'],east:[1,0,'west'],west:[-1
 const eastWest={east:0,west:0}, northSouth={north:0,south:0};
 
 export function getMap(id='citadel',options={}) {
+  if(id==='forsaken' && (!options.mode||options.mode==='zombies'))return buildForsaken();
   if (!Object.hasOwn(ARENAS,id)) id='citadel';
   if (id==='greenwood') return buildGreenwood(ARENAS[id],options);
   const blocks=[], checkpoints=[], stations=[], ladders=[];

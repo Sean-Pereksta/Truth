@@ -19,8 +19,8 @@ export function loadProfile(){
   try{old=JSON.parse(localStorage.getItem(key));}catch{}
   return {
     name:clean(old?.name||'Challenger'),
-    ...restoreLoadouts(old),...restoreSetup(old),
-    ...restoreCareer(old,Object.keys(arenas),Object.keys(levels)),
+    ...restoreLoadouts(old),...restoreSetup({zombieMap:'forsaken',...old}),
+    ...restoreCareer(old,Object.keys(haunted),Object.keys(levels)),
     sensitivity:Math.min(2.5,Math.max(.35,Number(old?.sensitivity)||1)),
     volume:Number.isFinite(old?.volume)?Math.min(1,Math.max(0,old.volume)):.6,
     quality:['low','medium','high','ultra'].includes(old?.quality)?old.quality:
@@ -81,8 +81,8 @@ export class Lobby {
     this.armory=new Armory(this);
     for(const el of document.querySelectorAll('[data-tab]')) el.onclick=()=>this.show(el.dataset.tab);
     for(const sign of [-1,1])$(sign===1?'nextMap':'prevMap').onclick=()=>{
-      const keys=Object.keys(arenas);
-      chooseArena(profile,keys[(keys.indexOf(profile.map)+sign+keys.length)%keys.length]);
+      const night=profile.mode==='zombies',keys=Object.keys(night?haunted:arenas);
+      chooseArena(profile,keys[(keys.indexOf(night?profile.zombieMap:profile.map)+sign+keys.length)%keys.length]);
       this.refresh();action('map');
     };
     $('start').onclick=()=>action('start');
@@ -150,25 +150,26 @@ export class Lobby {
   chooseMap(){
     if(this.waiting)return;
     const p=this.p,zombie=p.mode==='zombies';
+    const selectedMap=zombie?p.zombieMap:p.map;
     const palette=['#f6c475','#67dfd2','#a9d87c','#ef9873','#ecb36f','#dbba82','#ff7554','#c2a7ff','#ffbe54','#95d9ff','#6ae5a8'];
     const list=Object.entries(zombie?haunted:arenas).map(([id,name],i)=>{
       const map=getMap(id,p), half=map.size/2;
       // Draw the plan from the same solids used in the match.
-      const plan=map.blocks.filter(b=>!b.disabled).map(b=>
+      const plan=map.blocks.filter(b=>!b.disabled&&(!map.keep||b.floor===0&&b.kind!=='lintel')).map(b=>
         '<rect x="'+(b.x-b.w/2)+'" y="'+(b.z-b.d/2)+'" width="'+b.w+'" height="'+b.d+'" opacity="'+Math.min(.95,.23+b.h/8)+'"/>').join('');
       const forest=id==='greenwood'&&!zombie;
       const marks=forest?map.crystalSites.map(c=>
         '<path transform="translate('+c.x+' '+c.z+')" fill="#ffe18c" stroke="#112134" d="M0 -5 4 0 0 5 -4 0Z"/>').join(''):
         '<circle r="3.5" fill="none" stroke="currentColor" stroke-width="1"/>';
-      return '<button data-arena="'+id+'" aria-pressed="'+(id===p.map)+'" style="--ink:'+palette[i]+'">'+
+      return '<button data-arena="'+id+'" aria-pressed="'+(id===selectedMap)+'" style="--ink:'+(zombie&&!i?'#ffbb62':palette[i-Number(zombie)])+'">'+
         '<svg aria-hidden="true" viewBox="-'+half+' -'+half+' '+map.size+' '+map.size+'">'+plan+
         marks+'</svg>'+
         '<span><small>'+String(i+1).padStart(2,'0')+' · '+map.size+' × '+map.size+' m</small><b>'+name+'</b>'+
-        (forest?'Treehouses · Crystal Siege':map.checkpoints.length+' checkpoints')+'</span></button>';
+        (map.keep?'3 floors · 26 horde ladders':forest?'Treehouses · Crystal Siege':map.checkpoints.length+' checkpoints')+'</span></button>';
     }).join('');
     this.modal('maps','Select arena','<div class="arena-grid">'+list+'</div>');
     for(const el of $('panel').querySelectorAll('[data-arena]'))el.onclick=()=>{
-      const changed=p.map!==el.dataset.arena;
+      const changed=selectedMap!==el.dataset.arena;
       chooseArena(p,el.dataset.arena);
       this.close();this.refresh();if(changed)this.action('map');
       $('chooseMap').focus({preventScroll:true});
@@ -200,8 +201,9 @@ export class Lobby {
     mode.querySelector('i').innerHTML=icon(current[2]);
     mode.querySelector('small').textContent=guest?'Waiting for host':zombie?'Zombies · Change operation':'Change mode';
     mode.querySelector('strong').textContent=current[0];
-    mode.querySelector('span').textContent=current[1];
-    $('briefing').textContent=zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
+    mode.querySelector('span').textContent=s.map==='forsaken'&&p.variant==='siege'?
+      'Protect the lower altar against fifteen waves.':current[1];
+    $('briefing').textContent=s.map==='forsaken'?'Survive three floors · Buy permanent weapons and open gates with Obols':zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
       current===crystalSiege?'Best of 3 · '+CRYSTAL_ROUND_SECONDS/60+' min per round · '+(p.bots[0].team?'Crimson defends first':'Gold attacks first'):
       p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders · 6s respawn':'Gold attackers · 2.8s respawn')+' · Switch sides in Setup':
       (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+
@@ -209,8 +211,9 @@ export class Lobby {
     $('setup').querySelector('span').textContent=guest?'Host chooses the match':'Setup · '+s.count+(zombie?' in party':' fighters')+' · '+levels[p.difficulty];
     $('split').hidden=!!party;
     $('split').querySelector('b').textContent=p.locals>1?p.locals+' players':p.keyboard?'Solo':'1 controller';
-    $('mapName').textContent=(zombie?haunted:arenas)[p.map];
-    $('mapIndex').textContent='Maps · '+String(Object.keys(arenas).indexOf(p.map)+1).padStart(2,'0')+' / '+Object.keys(arenas).length+' ▾';
+    $('mapName').textContent=(zombie?haunted:arenas)[s.map];
+    const maps=Object.keys(zombie?haunted:arenas);
+    $('mapIndex').textContent='Maps · '+String(maps.indexOf(s.map)+1).padStart(2,'0')+' / '+maps.length+' ▾';
     mode.disabled=$('chooseMap').disabled=$('setup').disabled=$('start').disabled=$('nextMap').disabled=$('prevMap').disabled=guest;
     $('start').querySelector('span').textContent=guest?'Waiting for host':party?'Start room':zombie?'Begin night':'Start match';
     $('partyBar').hidden=!party;
@@ -398,6 +401,7 @@ export class Lobby {
         '<p><b>Crystal Siege</b> · '+crystalSiege[1]+' Reach the fort from the forest floor or cross the canopy bridges. Attack crystals A, B and C in any order. A flashing radar letter marks a crystal under attack.</p>':
         '<p><b>Siege</b> · Gold attacks a door, breaks the inner wall, then occupies the temple. Crimson defends from the firing slits. Hold R, X or Use near a gate inside to build or repair after attacks stop. In Zombies, building costs 75 Obols and repairs cost 30.</p>')+
       ((inGame?this.arenaSiege:p.mode==='siege')?'<p>'+siegeReturns+'</p>':'')+
+      '<p><b>Forsaken Citadel</b> · R, X or Use buys a gate or weapon. Press again at an open ladder to climb or descend. Q, Y or the gear button cycles all weapons bought this run.</p>'+
       '<p><b>Zombies</b> · Press R or X at a station. Blessings cycle at shrines. Call for help when down, or hold Interact beside a teammate to revive.</p></details>'+
       primary('done','Done')+(!inGame?'<a class="secondary" href="https://www.catnmice.com/lobby/lobby.html">Cat’N Mice lobby</a>':''));
     for (const name of ['name','quality','sensitivity','volume']){
@@ -511,7 +515,7 @@ export class Lobby {
     this.crystalRound=!!match.crystals;
     this.arenaSiege=match.mode==='siege';
     this.modal(scores?'scores':'pause',scores?'Scoreboard':online?'Match live':'Paused',
-      '<p>'+arenaModes(match.map.id)[match.mode][0]+'  ·  '+arenas[match.map.id]+'</p>'+
+      '<p>'+arenaModes(match.map.id)[match.mode][0]+'  ·  '+(match.mode==='zombies'?haunted:arenas)[match.map.id]+'</p>'+
       (match.crystals?'<p>Round '+match.state.round+' of 3 · Gold '+match.scores[0]+' – '+match.scores[1]+' Crimson · '+
         (attackerTeam(match)?'Crimson':'Gold')+' attacks</p>':'')+
       (this.arenaSiege&&!scores?'<p>'+siegeReturns+'</p>':'')+

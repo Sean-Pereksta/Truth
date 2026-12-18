@@ -330,3 +330,13 @@
   .split [data-part=scoreline]{--score:130px}
   .split [data-part=actions]{display:none}
 }
+[data-part=prompt].rack {
+  top:69%;max-width:min(86%,390px);white-space:pre-line;line-height:1.26;
+  background:linear-gradient(110deg,#101823f5,#172432ed);border:1px solid #dcb87388;
+  border-top:2px solid #f1c980;color:#f7e9cc;padding:8px 15px;box-shadow:0 6px 24px #0006
+}
+[data-part=prompt].rack::first-line {font-weight:700;color:#ffe0a3}
+[data-part=prompt].rack.short {border-color:#ee826a;color:#ffc3ad}
+@media(max-height:600px),(max-width:660px){
+  [data-part=prompt].rack{font-size:11px;padding:4px 8px}
+}

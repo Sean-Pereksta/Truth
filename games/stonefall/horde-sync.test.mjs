@@ -39,7 +39,7 @@ test('guests follow the host cap, station collision and downed players even afte
   assert.equal(guest.zombies[0].kind,'underworld');
   assert.equal(guest.zombies[0].action,'rise');
   assert.ok(guest.zombies[0].actionUntil>guest.time);
-  for (let i=0;i<42;i++) {
+  for (let i=0;i<62;i++) {
     host.horde.next=0;
     step();
     if (i%4===0) packet();
@@ -49,11 +49,11 @@ test('guests follow the host cap, station collision and downed players even afte
   receive();
   assert.equal(guest.players[2].downed,25);
   assert.equal(guest.players[2].attacker,100);
-  assert.equal(guest.zombies.length,40);
+  assert.equal(guest.zombies.length,60);
   assert.equal(guest.players.length,4);
   assert.equal(guest.zstate.wave,30);
   assert.deepEqual(host.zombies.map(z=>z.id),guest.zombies.map(z=>z.id));
-  assert.equal(guest.actor(139).hp,host.actor(139).hp);
+  assert.equal(guest.actor(159).hp,host.actor(159).hp);
 });
 
 test('undead progress follows interpolated movement through a pull-over and holds on stalls',()=>{
@@ -175,13 +175,13 @@ test('co-op guests see Frost Orb hits, undead chill and extended weapon totals',
 
 test('a full horde carries frost and fire across reordered rows, hiding and reuse',()=>{
   const {host,guest,packet,receive,replica,step}=pair(30);
-  for(let i=1;i<40;i++){host.horde.next=0;step();}
-  assert.equal(host.zombies.length,40);
+  for(let i=1;i<60;i++){host.horde.next=0;step();}
+  assert.equal(host.zombies.length,60);
   for(const q of host.actors())Object.assign(q,{burn:1.5,chill:2,hidden:false});
   const full=packet();
   const {burn,...withoutBurn}=full;
-  assert.equal(burn.length,44);
-  assert.ok(JSON.stringify(full).length-JSON.stringify(withoutBurn).length<=230);
+  assert.equal(burn.length,64);
+  assert.ok(JSON.stringify(full).length-JSON.stringify(withoutBurn).length<=330);
   assert.ok(replica.receive(full));
   assert.ok(guest.actors().every(q=>q.burn===1.5 && q.chill===2));
   const [a,b]=host.zombies;

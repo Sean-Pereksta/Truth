@@ -1,6 +1,7 @@
 import {eye,climbLimit,nearBlocks} from './movement.js';
 import {approachGate,defender,barrier} from './siege.js';
 import {siegeOrder} from './tactics.js';
+import {startShaft} from './keep-routes.js';
 import {SPEAR,change,weaponSlot,slotWeapon,weaponStats} from './loadouts.js';
 // Perception, decisions and navigation. Bots return the same controls as a
 // human. They never set their coordinates, health, equipment or damage.
@@ -471,10 +472,11 @@ function decide(m,p,skill) {
     b.hold=style==='defender' && distance(p,goal)<1.5;
   }
   const waypoint=m.crystals&&b.hold?p:m.routes.next(p,goal);
+  if(waypoint.shaft&&distance(p,waypoint)<.75&&startShaft(m,p,waypoint.shaft)){b.way=null;return;}
   b.route=!!m.crystals || waypoint!==goal || goal!==b.memory;
   b.way={...point(waypoint),jump:waypoint.jump,gap:waypoint.gap};
   if(race || waypoint.jump || p.y>0) b.think=Math.min(b.think,.09);
-  b.slot=q && m.mode!=='gun' && p.cooldown<=.18 ? chooseSlot(m,p,q,d) : undefined;
+  b.slot=!m.map.keep && q && m.mode!=='gun' && p.cooldown<=.18 ? chooseSlot(m,p,q,d) : undefined;
   if(b.volley&&p.cooldown<=.18){
     b.slot=m.restriction>=0?m.restriction:b.volley.crystal!=null&&distance(p,b.volley)<2.4?2:1;
   }

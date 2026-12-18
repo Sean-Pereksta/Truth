@@ -2,6 +2,8 @@
 // previous packet, so Party can drop intermediate frames on a slow connection.
 import {SPEAR, WEAPONS, weaponSlot, slotWeapon, traits, validKit} from './loadouts.js';
 
+import {waveCapacity} from './horde-size.js';
+import {armory} from './forsaken.js';
 import {BASE_HP} from './equipment.js';
 import {cleanBuild} from './build.js';
 import {undeadKinds} from './zombies.js';
@@ -102,7 +104,7 @@ function validPlayer(p, last) {
 
 function validEvent(e, last) {
   const swing=Array.isArray(e)&&e[0]==='shot'&&e[1]<100&&weaponSlot(e[2])===2;
-  if (!row(e, swing?13:11) || !['shot', 'hit', 'impact', 'spawn', 'kill'].includes(e[0])) return false;
+  if (!row(e, swing?13:11) || !['shot', 'hit', 'impact', 'spawn', 'kill', 'purchase'].includes(e[0])) return false;
   if (swing && (!int(e[11],0,e[2]===SPEAR?0:2) || !int(e[12],100,e[2]===SPEAR?1100:520))) return false;
   const needsTarget = e[0] !== 'shot' && e[0] !== 'impact';
   return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && altitude(e[4]) &&
@@ -121,27 +123,42 @@ function validExtra(a,ladders){
 }
 const monsterActions=new Set(['','rise','strike','smash','stunned','charge','howl','summon','venom','fire','flood']);
 const hazards=new Set(['plague','fire','venom','storm','corruption','fissure','frost','lightning','sand','flood','statue']);
-function validField(h,n){
+function validField(h,n,max){
   return h && hazards.has(h.kind) && between(h.x,-64,64) && between(h.y,0,48) && between(h.z,-64,64)
     && between(h.r,.01,10) && between(h.ttl,0,30)
-    && (int(h.owner,-1,n-1)||int(h.owner,100,139))
+    && (int(h.owner,-1,n-1)||int(h.owner,100,max))
     && (h.kind!=='storm'||between(h.dx,-8,8)&&between(h.dz,-8,8));
 }
 function validHorde(f,m){
-  if(!Array.isArray(f.undead)||f.undead.length>40)return false;
+  if(!Array.isArray(f.undead))return false;
   if(m.mode!=='zombies')return f.zstate===null&&!f.undead.length;
   const z=f.zstate;
-  if(!z||!int(z.wave,1,100000)||!stat(z.remaining)||!between(z.pause,0,20)||
+  if(!z||!int(z.wave,1,100000))return false;
+  // Guests may have lower graphics settings than the authoritative host.
+  const cap=waveCapacity(z.wave),max=99+cap;
+  if(f.undead.length>cap||!stat(z.remaining)||!between(z.pause,0,20)||
       !str(z.objective)||!str(z.boss)||!str(z.curse)||z.variant!==m.zstate.variant||
       !between(z.flood,0,2)||!between(z.temple,0,1000)||!int(z.bossMax,0,9999)||!int(z.bossHp,0,z.bossMax)||
       !Array.isArray(z.open)||z.open.length>m.map.stations.length||
       !z.open.every(i=>int(i,0,m.map.stations.length-1))||new Set(z.open).size!==z.open.length||
       !int(z.chest,-1,m.map.stations.length-1)||z.chest>=0&&m.map.stations[z.chest].type!=='chest'||
       !Array.isArray(z.hazards)||z.hazards.length>20||
-      !z.hazards.every(h=>validField(h,m.players.length)))return false;
+      !z.hazards.every(h=>validField(h,m.players.length,max)))return false;
+  if(m.map.keep){
+    if(!list(z.arsenal,m.players.length,bits=>int(bits,1,2**WEAPONS.length-1)&&(bits&1)))return false;
+    if(z.open.some(i=>m.map.stations[i].type==='rack'||m.map.stations[i].floor&&!z.open.includes(m.map.stations[i].floor-1)))return false;
+    for(const [i,bits] of z.arsenal.entries()){
+      if(!(bits&1<<f.players[i]?.[7]))return false;
+      for(let id=1;id<WEAPONS.length;id++)if(bits&1<<id){
+        const rack=m.map.stations.find(s=>s.weapon===id);
+        if(!armory.has(id)||!rack||rack.floor&&!z.open.includes(rack.floor-1)||
+            rack.lock!=null&&!z.open.includes(rack.lock))return false;
+      }
+    }
+  }
   const seen=new Set();
   for(const a of f.undead){
-    if(!row(a,23)||seen.has(a[0])||!int(a[0],100,139)||!undeadKinds.includes(a[1])||!str(a[2])||
+    if(!row(a,23)||seen.has(a[0])||!int(a[0],100,max)||!undeadKinds.includes(a[1])||!str(a[2])||
       !int(a[4],1,9999)||!int(a[3],0,a[4])||!between(a[5],.1,3)||!flag(a[6])||
       !flag(a[7])||!monsterActions.has(a[8])||!int(a[9],1,2)||
       !coord(a[10])||!int(a[11],0,48000)||!coord(a[12])||!int(a[13],-3142,3142)||
@@ -242,7 +259,7 @@ function validFrame(f, match) {
     if(!validSeries(f,match))return false;
   }else if(f.crystals!==undefined)return false;
   if(f.burn!==undefined&&!list(f.burn,f.players.length+f.undead.length,v=>int(v,0,1500)))return false;
-  const max=match.mode==='zombies'?139:last;
+  const max=match.mode==='zombies'?99+waveCapacity(f.zstate.wave):last;
   const badId=id=>id>last&&id<100;
   for (const p of f.players) {
     if (!validPlayer(p, max)||badId(p[12])) return false;
@@ -345,7 +362,7 @@ export class Replica {
       if(snapZombie)Object.assign(body,target);
       else this.targets.push({body,target});
       Object.assign(body,{id,kind,name:clean(name),hp,maxHp,scale,boss,hidden,action,phase,
-        team:1,isZombie:true,weapon:2,kit:0,shield:0,climb:!!climb,climbProgress:climb/1000,noise:noise/1000,
+        team:1,isZombie:true,keep:!!m.map.keep,weapon:2,kit:0,shield:0,climb:!!climb,climbProgress:climb/1000,noise:noise/1000,
         head:head/1000,wind:wind/1000,rush:rush/1000,stun:stun/1000,actionUntil:m.time+actionLeft/1000,
         chill:hp&&!hidden ? chill/1000 : 0,
         burn:hp&&!hidden ? (frame.burn?.[m.players.length+i]??0)/1000 : 0});

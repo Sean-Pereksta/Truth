@@ -1,6 +1,7 @@
 // Each kind shares its body and joint buffers across the horde. Nearby
 // creatures have independent limbs. Distant ones bake into one mesh.
 import * as T from './three.module.js';
+import {MAX_HORDE} from './horde-size.js';
 import {shade} from './figures.js';
 import {clawWind,CLAW_RECOVERY} from './contact.js';
 import {wrapChart} from './panoply.js';
@@ -589,7 +590,7 @@ function model(kind,far){
       if(i<end)hinge[i+2]=Math.max(0,Math.min(1,(y-body.p[i+1]-.078)*18));
     }
     geo.setAttribute('hinge',new T.BufferAttribute(hinge,3));
-    geo.setAttribute('snarl',new T.InstancedBufferAttribute(new Float32Array(40*3),3).setUsage(T.DynamicDrawUsage));
+    geo.setAttribute('snarl',new T.InstancedBufferAttribute(new Float32Array(MAX_HORDE*3),3).setUsage(T.DynamicDrawUsage));
   }
   limbs.unshift({geo,part:'body'});
   return limbs;
@@ -604,7 +605,7 @@ export class HordeView {
     if(!this.batches.has(key)){
       const parts=model(kind,far), material=fallenMaterial(far);
       for(const part of parts){
-        const m=part.mesh=new T.InstancedMesh(part.geo,material,40);
+        const m=part.mesh=new T.InstancedMesh(part.geo,material,MAX_HORDE);
         m.count=0;m.visible=false;m.frustumCulled=false;
         // A new family should compile with the same attributes it will
         // use once a live creature is in range.
@@ -647,9 +648,11 @@ export class HordeView {
       // hauls the body up. The last pull drops the chest over the edge.
       const climbing=(z.displayClimb??z.climb)&&!fall;
       const progress=climbing?(z.displayClimbProgress??z.climbProgress??0):0;
-      const over=smooth((progress-ZOMBIE_LIP)/(1-ZOMBIE_LIP));
+      const lip=z.keep?.82:ZOMBIE_LIP;
+      const over=smooth((progress-lip)/(1-lip));
       const grip=smooth(progress/ZOMBIE_GRIP)*(1-over);
-      const cycle=grip?zombieClimbPhase(progress):0;
+      // Match the cadence to actual rungs, including a reversed descent.
+      const cycle=!grip?0:z.keep?z.y*PI/(crawl?.475:.64*scale):zombieClimbPhase(progress);
       const reach=crawl?cos(.5*cycle):cos(cycle);
       const pull=.5-.5*cos(cycle);
       const tilt=crawl ? grip*(.97+.096*pull)*Math.min(1,.32+z.y) : .055*grip;

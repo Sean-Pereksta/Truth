@@ -10,7 +10,7 @@ Guests can open **Friends → Public servers & 4-digit codes** or use Live Lobbi
 
 ## Rise of the Fallen
 
-Choose Play for eleven arena modes or Zombies for five co-op operations. All eleven maps support both. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.
+Choose Play for eleven arena modes or Zombies for five co-op operations. Zombies opens on The Forsaken Citadel and also supports the eleven arena maps. Practice climbing in Parkour Race, where checkpoints light up in order and attacks are disabled. Settings includes controls, sensitivity, sound and Low to Ultra graphics.
 
 **Tyrian Harbor** and **Hanging Gardens** offer rain. Other arenas start clear. Each map remembers your weather choice when you switch arenas. **Show camp** switches the painted menu to a live arena view. In **Warriors**, try Leon, Darius, Nuru or Kyra and use **Inspect in 3D** to see how the twelve sets fit from every angle. Choose Full, Armor or Head, then drag over the model or press Rotate. Previewing a set leaves the loadout unchanged until you select Equip.
 
@@ -90,7 +90,7 @@ In every **Arena Siege** match, attackers return after 2.8 seconds. Defenders re
 
 ### Guarding the temple
 
-In **Play → Setup**, choose **Siege** and set your team under **Warriors**. Pick Crimson to defend or Gold to attack. The temple rules below apply to the ten original Arena maps and to **Zombies → Setup → Siege** on all eleven maps. Zombies keeps its own co-op revival and wave rules.
+In **Play → Setup**, choose **Siege** and set your team under **Warriors**. Pick Crimson to defend or Gold to attack. The temple rules below apply to the ten original Arena maps and to **Zombies → Setup → Siege** on the eleven classic maps. Zombies keeps its own co-op revival and wave rules.
 
 - Stand just inside the north or south doorway and hold **Use** (R on keyboard, X on a standard controller) for 1.35 seconds to raise an inner wall. You can build while the outer door takes damage. Firing, taking damage or leaving the work area interrupts the job.
 - Watch the gate percentages under the clock. Cast through a guard opening beside a door while a teammate builds. Once a gate breaks, clear the doorway to rebuild. Allow two seconds after a hit or six after a breach. Repairing a damaged barrier takes 0.87 seconds.
@@ -99,11 +99,19 @@ In **Play → Setup**, choose **Siege** and set your team under **Warriors**. Pi
 
 ### Zombies
 
+**The Forsaken Citadel** is the default Zombies map. You start on the lower floor with 500 Obols and a Throwing Stone. The exterior breaches are one-way entrances for the horde. Watch your back when you buy gear. Ten ladders feed the Lower Fortress, eight feed the Upper Fortress and eight reach the Citadel. Each spawn chooses a living player's floor. Enemies already inside can pursue you up or down open shafts.
+
+- Press **R**, **Use** on touch, or the controller interact button (default **X**) to buy a gate or weapon. Release and press again to ride a ladder. On the radar, diamonds mark locked gates, arrows mark open ladders and W marks racks.
+- Gates cost 2,500 and 5,000 Obols. Either player can pay for the party. The Dawn chapel and Storm treasury on the middle floor cost another 1,750 and 2,750.
+- Racks cost 3,000–5,000 on the lower floor, 10,000–20,000 upstairs and 25,000–50,000 at the top. Purchases stay with that player until the run ends. Use **Q**, the wheel, the gear button or controller **Y** to cycle through every owned weapon. Number keys select the last equipped item in each family.
+- Ordinary kills pay 95, recent assists pay 45, Wardens pay 260 and bosses pay 800 to the killer plus 500 to each teammate. Each completed wave pays everyone 130 plus 15 per wave, capped at 380. For example, a solo player who saves every Obol has 3,545 after wave 3, enough to open the upper gate or buy the Sling.
+- The lower altar is the objective for Siege, extraction and Hydra seals. In Expedition, open both floor gates, activate the upper fountain and return to the lower altar. Use the map selector to return to the classic arenas and their original shops and siege defenses.
+
 Survival is endless. Last Stand and Siege end after 15 waves, with Siege also requiring a standing temple. Expedition requires opening the gate and district, activating the fountain, holding the altar and clearing at least ten waves. Nightmare increases pressure and limits healing. In Survival and Nightmare, use the central altar during the intermission after wave 15 to extract or stay for more waves.
 
-Earn Obols during the run. Use stations to open doors, repair barricades, purchase a random relic, gain a blessing or upgrade your equipment. The shrine cycles every three seconds. A fifth blessing replaces the oldest of four. Solo players start with an emergency revival. A downed warrior has 25 seconds to crawl to safety or call for help. Hold Use nearby for 2.5 seconds to revive an ally, or 1.5 seconds with Survivor. Eliminated allies return at the next wave.
+On classic maps, use stations to open doors, repair barricades, purchase a random relic, gain a blessing or upgrade your equipment. The shrine cycles every three seconds. A fifth blessing replaces the oldest of four. Solo players start with an emergency revival. A downed warrior has 25 seconds to crawl to safety or call for help. Hold Use nearby for 2.5 seconds to revive an ally, or 1.5 seconds with Survivor. Eliminated allies return at the next wave.
 
-Major encounters begin at waves 10, 15, 20 and 30. Watch for charges, sandstorms, flooded lanes and fissures. The Hydra requires two five-second holds at the central altar. Night maps use the same traversal geometry with different atmosphere, stations and gates. Lower passages are covered lanes at the lowest walkable elevation.
+Major encounters begin at waves 10, 15, 20 and 30. Watch for charges, sandstorms, flooded lanes and fissures. The Hydra requires two five-second holds at the central altar. Classic night maps use the same traversal geometry with different atmosphere, stations and gates. Lower passages are covered lanes at the lowest walkable elevation.
 
 ### Armor and abilities
 
@@ -165,7 +173,7 @@ High and Ultra use detailed surface relief, sky reflections, moving shadows and 
 
 ### Private rooms
 
-Reload before playing so everyone uses the same version. Private rooms use protocol 11 to synchronize round wins, side changes, crystal damage, fortifications and spent casts. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between matches to invite more players.
+Reload before playing so everyone uses the same version. Private rooms use protocol 12 to synchronize Citadel purchases, the expanded horde, round wins, side changes, crystal damage, fortifications and spent casts. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between matches to invite more players.
 
 Private matches load [PeerJS 1.5.5](https://github.com/peers/peerjs/tree/v1.5.5) from jsDelivr on demand and use PeerServer Cloud for signaling. Join people you trust. WebRTC connects devices directly and can disclose network addresses to peers. Restrictive networks can prevent connections. Rooms end when the host leaves. Solo games require no signaling or account.
 
@@ -182,7 +190,7 @@ Build a portable copy with `node standalone.mjs /path/to/Stonefall.html` or run 
 - `maps.js`, `world.js`, `landmarks.js` and `district.js` share solids with navigation, including the base and upper surface of each slab.
 - `ground.js`, `surfaces.js`, `warrior-surface.js` and `fallen-material.js` produce surface textures. `daylight.js`, `bounce.js` and `sky.js` handle sky lighting, local light and atmospheric effects.
 - `render.js` advances the scene once and draws each camera in its scissor region. `figures.js`, `fallen.js` and `arenaFx.js` provide animated models and effects. `palms.js` builds the finger poses. `panoply.js` fits the armor and `raised.js` builds its relief in the same mesh.
-- `party.js` and `sync.js` handle versioned private rooms and independent snapshots. Horde caps are 15, 25 or 40 based on host graphics quality.
+- `party.js` and `sync.js` handle versioned private rooms and independent snapshots. Waves 1–10 keep the host's original active limits of 15, 25 or 40. The limit rises from wave 11 to 60 simultaneous undead at wave 20 on all quality settings. The existing wave budget still determines how many enemies spawn.
 - The Magic catalog entry remains at `lobby/lobby.html`.
 
 Three.js r160 is distributed under [MIT](THREE-LICENSE.txt). [Cinzel](cinzel-OFL.txt) and [Barlow Condensed](barlowcondensed-OFL.txt) use the SIL Open Font License.
