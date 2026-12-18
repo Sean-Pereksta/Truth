@@ -17,7 +17,7 @@ export const attackerTeam=m=>m.crystals&&m.state.round===2?1:0;
 export const defender=(m,p)=>p.team===(m.mode==='zombies'?0:1-attackerTeam(m));
 
 export function fortify(map,options) {
-  if(!isSiege(options)||map.fort||map.crystalSiege)return map;
+  if(map.keep||!isSiege(options)||map.fort||map.crystalSiege)return map;
   // Greenwood's ramparts and entrances are permanent terrain. Only its
   // arena operation places crystals. Co-op still gets the central temple.
   if(options.mode==='siege'&&map.crystalSites){

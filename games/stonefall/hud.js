@@ -1,3 +1,4 @@
+import {armory,floorOf,halls,ranks} from './forsaken.js';
 import { icon, weaponIcon } from './icons.js';
 import { WEAPONS, weaponStats, attachments, RUNES, CHARMS } from './loadouts.js';
 
@@ -103,8 +104,10 @@ function margin(ctx,id,h){
 // Bake the fixed plan once per match. All split-screen seats share it, while
 // open gates and barricades still follow the live simulation.
 const plans=new WeakMap();
-function plan(match){
-  if(plans.has(match))return plans.get(match);
+function plan(match,floor){
+  const key=match.map.keep?match.map.keep.floors[floor]:match;
+  if(plans.has(key))return plans.get(key);
+  const solids=match.map.keep?match.blocks.filter(b=>b.floor===floor):match.blocks;
   const h=match.map.size/2, canvas=document.createElement('canvas'),gates=[];
   canvas.width=canvas.height=(match.map.size+54)*8;
   const ctx=canvas.getContext('2d');
@@ -132,12 +135,12 @@ function plan(match){
     ctx.fillRect(dir*h-.38,i-.42,.76,.84);
   }
   // Relief and highlights separate nearby ramps from tall cover.
-  for(const b of match.blocks){
+  for(const b of solids){
     if(b.station!=null||b.destructible||b.disabled||b.kind==='lintel'||b.kind==='canopyRoof')continue;
     ctx.fillStyle='#04091882';
     ctx.fillRect(b.x-b.w/2+.4,b.z-b.d/2+.48,b.w,b.d);
   }
-  for(const b of match.blocks) {
+  for(const b of solids) {
     if(b.station!=null||b.destructible){gates.push(b);continue;}
     if(b.kind==='lintel'||b.kind==='canopyRoof')continue;
     if(b.disabled)continue;
@@ -154,7 +157,7 @@ function plan(match){
     }
   }
   const result={canvas,gates};
-  plans.set(match,result);
+  plans.set(key,result);
   return result;
 }
 
@@ -173,7 +176,8 @@ function radar(ctx,match,me,yaw,memory) {
   ctx.save();
   ctx.rotate(yaw);
   ctx.scale(scale,scale);
-  const {canvas,gates}=plan(match);
+  const floor=floorOf(me.y);
+  const {canvas,gates}=plan(match,floor);
   ctx.drawImage(canvas,canvas.width/2+(me.x-25)*8,canvas.height/2+(me.z-25)*8,400,400,-25,-25,50,50);
   ctx.translate(-me.x,-me.z);
   for(const b of gates)if(!b.disabled){
@@ -245,11 +249,19 @@ function radar(ctx,match,me,yaw,memory) {
   if(match.crystals)crystalPins(ctx,match,me,yaw,scale);
   const goal=match.crystals?null:match.goal(me);
   const markers=match.mode==='zombies'?map.stations.filter((s,i)=>s.type==='chest'?match.zstate.chest===i:!match.zstate.open.includes(i)):goal?[goal]:[];
+  if(map.keep){
+    for(const s of map.keep.shafts)if(match.zstate.open.includes(s.station)){
+      if(s.floor===floor)markers.push({...s,pin:'▲'});
+      if(s.floor+1===floor)markers.push({...s,pin:'▼',floor});
+    }
+    if(floor===0)markers.push({...map.zone,floor,pin:'✦'});
+  }
   for(const p of markers){
+    if(map.keep&&p.floor!==floor)continue;
     const x=(p.x-me.x)*scale,z=(p.z-me.z)*scale,clip=Math.max(1,Math.hypot(x,z)/116);
-    if(p.type&&clip>1)continue;
+    if(p.type&&clip>1&&!p.label)continue;
     ctx.save();ctx.translate(x/clip,z/clip);ctx.rotate(-yaw);ctx.fillStyle=gold;
-    ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText(p.type?p.type[0].toUpperCase():'◆',0,6);ctx.restore();
+    ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText(p.pin||(p.type==='rack'?'W':p.label?'◆':p.type?p.type[0].toUpperCase():'◆'),0,6);ctx.restore();
   }
   ctx.restore();
   ctx.beginPath();
@@ -429,17 +441,21 @@ export class HUD {
     }else if(match.crystals)label(this.target,'R'+match.state.round+' / 3');
     else if(['infected','siege'].includes(match.mode))label(this.target,match.mode==='infected'?'Alive':'Temple');
     const powerName=abilities[me.ability]?.[0];
-    const info=[s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
+    const info=[match.map.keep?halls[floorOf(me.y)]:'',s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
       powerName?powerName+(me.active>0?' active':me.abilityTime>0?' '+Math.ceil(me.abilityTime)+'s':' ready'):''];
     label(this.statusLine,info.filter(Boolean).join('  ·  '));
     const [early,late]=perfectWindow(me);
     const ready=me.charge>=early&&me.charge<=late;
     this.reticle.style.color=ready?gold:me.charge?'#83e2fc':'';
-    const hint=me.prompt?.replace('Hold Use',this.hud.classList.contains('controller')?'Hold Use':
+    const shop=match.map.keep&&me.prompt?.includes('Use ·');
+    this.prompt.classList.toggle('rack',!!shop);
+    this.prompt.classList.toggle('short',!!shop&&me.prompt.includes('Need '));
+    const action=this.hud.classList.contains('controller')||matchMedia('(pointer:coarse)').matches?'Use':'R';
+    const hint=me.prompt?.replace('Use ·',action+' ·').replace('Hold Use',this.hud.classList.contains('controller')?'Hold Use':
       matchMedia('(pointer:coarse)').matches?'Hold Use':'Hold R');
     const upstairs=match.mode==='siege'&&defender(match,me)&&me.hp&&countdown<=0&&!swap&&
       match.garrison?.some(s=>s.y>0&&Math.abs(me.y-s.y)<.2&&Math.hypot(me.x-s.x,me.z-s.z)<3.5);
-    label(this.prompt,hint||me.reward||(me.reviveProgress?'Reviving '+Math.floor(me.reviveProgress*100)+'%':
+    label(this.prompt,(shop&&me.reward?me.reward+'\n'+hint:hint)||me.reward||(me.reviveProgress?'Reviving '+Math.floor(me.reviveProgress*100)+'%':
       match.time-me.parried<.65?'Parry':me.guard?'Guard':me.perfect?'Perfect release':ready?'Release':me.charge?'Focus':me.slide?'Sliding':
       upstairs?'Drop through the opening into the sanctum':''));
     this.energy.style.transform='scaleX('+me.stamina/100+')';
@@ -467,9 +483,10 @@ export class HUD {
       this.weapon.setAttribute('aria-label',[WEAPONS[me.weapon].name,...badges.map(a=>a.name)].join(', '));
       this.current=me.weapon;
       this.gearIcon.innerHTML=icon(weaponIcon(me.weapon));
-      label(this.gearName,WEAPONS[me.weapon].name);
+      const tier=match.map.keep&&armory.get(me.weapon).tier;
+      label(this.gearName,WEAPONS[me.weapon].name+(tier?' · '+ranks[tier]:''));
     }
-    const power=Math.max(0,1-me.cooldown/weaponStats(me.kit,me.weapon).cooldown);
+    const power=Math.max(0,1-me.cooldown/(match.map.keep?armory.get(me.weapon):weaponStats(me.kit,me.weapon)).cooldown);
     this.cooldown.style.transform='scaleX('+power+')';
     this.weapon.classList.toggle('charging',me.cooldown>0);
 
@@ -498,7 +515,7 @@ export class HUD {
       label(this.title,Math.ceil(countdown));
       label(this.subtitle,match.crystals?
         teams[me.team]+(defender(match,me)?' · Keep one crystal intact':' · Destroy crystals A, B and C'):
-        match.gates?defender(match,me)?'Defend · Hold Use inside to raise walls':'Break a door · Capture the temple':names[match.mode]);
+        match.map.keep?'The Forsaken Citadel · W for weapons · ◆ for gates':match.gates?defender(match,me)?'Defend · Hold Use inside to raise walls':'Break a door · Capture the temple':names[match.mode]);
     } else if(!me.hp) {
       label(this.title,me.downed?'Down · '+Math.ceil(me.downed)+'s':s?'Return next wave':match.mode==='last'?'Out this round':
         match.mode==='siege'?'Respawn · '+(Math.max(1,Math.ceil(me.respawn*10-1e-6))/10).toFixed(1)+'s':'Return in '+Math.max(1,Math.ceil(me.respawn)));

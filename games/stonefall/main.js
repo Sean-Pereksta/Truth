@@ -260,6 +260,14 @@ function handleEvents(r,dt=0) {
       r.seats.reset(player,weaponSlot(player.weapon));
       sound.play('spawn');
     }
+    if(e.type==='purchase'){
+      if(self){
+        const seat=r.seats.seats.find(s=>s.id===e.by);
+        seat.weapon=weaponSlot(e.weapon);
+        if(seat===r.seats.seats[0])controls.weapon=seat.weapon;
+      }
+      sound.play('crystal',{distance,pan});
+    }
     if(match.crystals&&e.type==='impact'&&e.damage>0){
       // A crystal breaking is a team-wide cue, including at the far spawn.
       sound.play(e.hp?'crystal':'shatter',{distance:e.hp?distance:Math.min(6,distance),pan});

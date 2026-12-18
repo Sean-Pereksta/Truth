@@ -7,11 +7,13 @@ import {preloadPortrait} from './portrait.js';
 import {studio,poseCamera,tallCrown} from './inspection.js';
 import {localHit,flinch} from './contact.js';
 import {eye,floorAt} from './movement.js';
+import {LAST_UNDEAD,MAX_BODIES} from './horde-size.js';
 import {HordeView} from './fallen.js';
 import {ArenaEffects} from './arenaFx.js';
 import {lightHands} from './daylight.js';
 import {Stroke,tintOf} from './strokes.js';
 import {Ordnance} from './ordnance.js';
+import {armory} from './forsaken.js';
 import {buildWorld} from './world.js';
 import {getMap,RUNG_SPACING,FIRST_RUNG} from './maps.js';
 
@@ -111,8 +113,8 @@ function halo() {
 export class StatusEffects {
   constructor(parent,map=null) {
     const layer={transparent:true,depthWrite:false,blending:T.AdditiveBlending};
-    this.mist=pool(parent,new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({...layer,map,opacity:.46}),56*2);
-    this.motes=pool(parent,new T.OctahedronGeometry(1),new T.MeshBasicMaterial({...layer,opacity:.86}),56*10);
+    this.mist=pool(parent,new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({...layer,map,opacity:.46}),MAX_BODIES*2);
+    this.motes=pool(parent,new T.OctahedronGeometry(1),new T.MeshBasicMaterial({...layer,opacity:.86}),MAX_BODIES*10);
     this.tmp=new T.Object3D();
     this.color=new T.Color();
   }
@@ -207,7 +209,7 @@ export class ArenaView {
     this.horde=new HordeView(this.actors);
     this.marker=pool(this.actors,new T.OctahedronGeometry(.062),new T.MeshBasicMaterial(),12);
     this.shade=pool(this.actors,new T.PlaneGeometry(1.52,1.26),
-      new T.MeshBasicMaterial({map:halo(),color:0x1d130a,transparent:true,depthWrite:false,opacity:.64}),56);
+      new T.MeshBasicMaterial({map:halo(),color:0x1d130a,transparent:true,depthWrite:false,opacity:.64}),MAX_BODIES);
     const glow=halo();
     this.ordnance=new Ordnance(this.actors,glow);
     this.status=new StatusEffects(this.actors,glow);
@@ -227,10 +229,10 @@ export class ArenaView {
       this.status.mist,this.status.motes,...this.ordnance.batches);
     for(const particle of this.fx.children)particle.setColorAt(0,white);
     this.reactions=[];
-    this.collapseAt=new Float64Array(144);
-    this.displaceX=new Float32Array(144);
-    this.displaceZ=new Float32Array(144);
-    this.contacts=new Float32Array(144);
+    this.collapseAt=new Float64Array(LAST_UNDEAD+1);
+    this.displaceX=new Float32Array(LAST_UNDEAD+1);
+    this.displaceZ=new Float32Array(LAST_UNDEAD+1);
+    this.contacts=new Float32Array(LAST_UNDEAD+1);
     this.hitStop=new Float32Array(12);
     this.tmp=new T.Object3D();
     this.dir=new T.Vector3();
@@ -243,9 +245,9 @@ export class ArenaView {
     this.portrait.add(this.dust);
     this.clock=0;
     this.scale=1;
-    this.attacks=new Float32Array(144);
+    this.attacks=new Float32Array(LAST_UNDEAD+1);
     this.strikes=[];
-    this.falls=new Float32Array(144);
+    this.falls=new Float32Array(LAST_UNDEAD+1);
     this.bumps=new Float32Array(12);
     this.thumb=new T.WebGLRenderTarget(1,1,{minFilter:T.LinearFilter,magFilter:T.LinearFilter});
     this.thumb.texture.colorSpace=T.SRGBColorSpace;
@@ -446,6 +448,7 @@ export class ArenaView {
       if(this.views?.[e.by])this.views[e.by].lastY=undefined;
     }
     if(e.type==='kill')return this.collapseAt?.[e.target]||0;
+    if(e.type==='purchase')e={...e,type:'impact',target:null};
     if(e.type==='climb'||e.type==='land')e={...e,type:'impact'};
     if(e.type!=='hit' && e.type!=='impact') return;
     if(!Number.isFinite(e.x+e.y+e.z))return;
@@ -660,7 +663,7 @@ export class ArenaView {
         if(pose.climb&&!state.climbing)this.effect({type:'climb',x:p.x,y:p.y+.99,z:p.z});
         state.climbing=!!pose.climb;
       }
-      if((!p.hp&&!p.downed)||p.hidden||n>=56)continue;
+      if((!p.hp&&!p.downed)||p.hidden||n>=MAX_BODIES)continue;
       const y=floorAt(match,p.x,p.z,p.y);
       this.tmp.position.set(x,y+.021,z);
       this.tmp.scale.setScalar(Math.max(.24,1-(p.y-y)*.32)*Math.max(1,p.scale||1));
@@ -768,7 +771,7 @@ export class ArenaView {
     if(me.hp||me.downed){
       for(const h of this.local)if(h)h.root.visible=false;
       const h=this.model(this.local,index,me,match.teamMode?me.team:0,this.foreground,false,true);
-      const mastery=this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
+      const mastery=match.map?.keep?[0,10,20,25][armory.get(me.weapon).tier]:this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
       h.update({...pose,aim:v.aim,aspect,mastery,viewCamera:cam},dt);
       h.stroke.update(pose,!!this.warmRigs);
       h.root.position.z=ladder?0:contact*.039;

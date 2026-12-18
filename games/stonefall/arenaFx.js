@@ -322,7 +322,7 @@ export class ArenaEffects {
     if(!m.over||this.endTime==null)this.endTime=t;
     updateCrystals(this,m,t);
     flood.visible=!!m.zstate?.flood;
-    if(flood.visible){flood.scale.setScalar(m.map.size);flood.position.y=m.zstate.flood+.037*sin(t*2);}
+    if(flood.visible){flood.scale.setScalar(m.map.size);flood.position.y=(m.map.keep?m.map.zone.y:0)+m.zstate.flood+.037*sin(t*2);}
     for(const f of m.zstate?.hazards||[]){
       const c=spells[f.kind]??0xffc030, y=f.y+.043;
       instance(fields,f.x,y,f.z,f.r,f.r,1,c,-PI/2);
