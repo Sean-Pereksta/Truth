@@ -267,3 +267,34 @@ test('Citadel scene uses the actual doors and weapon geometry and releases its r
   }});
   world.dispose();assert.equal(scene.children.length,0);assert.equal(scene.fog,null);
 });
+
+test('Citadel decorations leave the layout intact and animate every torch in a single batch',()=>{
+  const m=game(),scene=new T.Scene(),cam=new T.PerspectiveCamera();
+  const layout=()=>JSON.stringify([m.map.blocks,m.map.stations,m.map.keep,m.map.ladders]);
+  const before=layout();
+  for(const quality of ['low','high']){
+    const world=buildWorld(scene,m.map,quality,m);
+    const meshes=[],lights=[];
+    scene.traverse(o=>{
+      if(o.isInstancedMesh)meshes.push(o);
+      if(o.isPointLight)lights.push(o);
+    });
+    assert.equal(meshes.length,1);
+    const fire=meshes[0],palette=fire.geometry.getAttribute('ice');
+    assert.equal(fire.count,palette.count);
+    assert.ok(palette.array.includes(0)&&palette.array.includes(1));
+    assert.equal(lights.length,quality==='low'?1:3);
+    const version=fire.instanceMatrix.version;
+    for(const t of [0,1.5,9]){
+      world.update(t,m);world.frameStations(cam);
+      assert.equal(fire.material.uniforms.time.value,t);
+      assert.equal(fire.instanceMatrix.version,version);
+    }
+    const freed=[];
+    for(const resource of [fire,fire.material,fire.geometry])
+      resource.addEventListener('dispose',()=>freed.push(resource));
+    world.dispose();
+    assert.equal(new Set(freed).size,3);
+    assert.equal(layout(),before);
+  }
+});

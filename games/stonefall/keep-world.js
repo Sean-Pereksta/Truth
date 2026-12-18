@@ -1,10 +1,12 @@
 import * as T from './three.module.js';
 import {materialFactory} from './surfaces.js';
-import {CELL,EDGE,armory} from './forsaken.js';
+import {buildFire} from './keep-fire.js';
+import {dressKeep} from './keep-art.js';
+import {CELL,armory} from './forsaken.js';
 import {equip} from './figures.js';
 
 const brass=0xd29d53,iron=0x424151;
-const relief=[0xaaa19a,0x9fbed0,0xe2cfaa],silk=[0x982f3f,0x145681,0x63298f];
+const relief=[0xaaa19a,0x9fbed0,0xe2cfaa];
 const rune=[0xf89a49,0x55e4ff,0xffcc5a];
 
 // Build static geometry by material. The same solids that stop the actors
@@ -98,10 +100,19 @@ export function buildKeepWorld(scene,map,quality,batch){
       lit.face(point(j*.4,v,.23),point(0,v+.37,.23),point(0,v+.47,.23),point(j*.4,v+.1,.23),rune[s.floor+1]);
   }
   function flame(x,y,z,f){
-    metal.turn(x,y-.38,z,.105,.26,.38,iron,8);
-    metal.turn(x,y-.08,z,.27,.27,.095,brass,8);
-    fires.push({x,y,z,f});
+    metal.turn(x,y-.44,z,.08,.17,.14,brass,8);
+    metal.turn(x,y-.31,z,.17,.29,.3,iron,10,.08);
+    metal.turn(x,y-.09,z,.298,.31,.095,brass,10);
+    lit.turn(x,y+.006,z,.255,.235,.012,f===1?0x2e9cdb:0xde3911,10);
+    const spikes=low?4:8;
+    for(let j=0;j<spikes;j++){
+      const a=j*Math.PI*2/spikes,dx=Math.cos(a),dz=Math.sin(a);
+      metal.turn(x+.28*dx,y-.11,z+.28*dz,.043,.009,.24,iron,4);
+      stone.box(x+.173*dx,y+.014,z+.173*dz,.112,.048,.112,0x39292c,.7);
+    }
+    fires.push({x,y:y+.024,z,f});
   }
+  dressKeep(map,low,face,flame,{stone,metal,lit,cloth});
   for(const [f,nodes] of floors.entries()){
     const cells=new Set(nodes.map(n=>n.row*15+n.col));
     for(const {x,y,z,col,row} of nodes){
@@ -122,25 +133,6 @@ export function buildKeepWorld(scene,map,quality,batch){
         metal.turn(x,y+5.45,z,.04,.04,.68,iron);
         metal.turn(x,y+5.38,z,.75,.5,.12,brass,12);
         for(let j=0;j<8;j++)lit.turn(x+.6*Math.cos(j*Math.PI/4),y+5.5,z+.6*Math.sin(j*Math.PI/4),.065,.01,.27,0xffde92,6);
-      }
-      if(seed%3||map.stations.some(s=>s.floor===f&&Math.hypot(x-s.x,z-s.z)<2.8))continue;
-      const normal=[[0,1],[1,0],[0,-1],[-1,0]].find(([a,b])=>
-        !cells.has(i-a-15*b)&&map.blocks.some(w=>w.kind==='ashlar'&&w.floor===f&&
-          Math.abs(x-a*CELL-w.x)<w.w/2&&Math.abs(z-b*CELL-w.z)<w.d/2));
-      if(!normal)continue;
-      const [nx,nz]=normal,{point,box}=face(x-nx*1.7,y,z-nz*1.7,nx,nz);
-      if(seed%2){
-        box(metal,0,5.58,.15,1.52,.09,.11,brass);
-        box(cloth,0,3.1,.12,1.18,2.5,.039,silk[f]);
-        cloth.face(point(-.59,3.1,.14),point(.59,3.1,.14),point(0,2.45,.14),null,silk[f]);
-        for(const sign of [-1,1])box(metal,.52*sign,3.1,.15,.026,2.5,.02,brass);
-        for(let j=0;j<=f;j++){
-          const u=(j-f/2)*.28;
-          metal.face(point(u-.12,4,.16),point(u,4.7,.16),point(u+.12,4,.16),point(u,3.54,.16),brass);
-        }
-      }else{
-        box(metal,0,1.93,.2,.125,.15,.58,iron);
-        flame(...point(0,2.34,.47),f);
       }
     }
   }
@@ -189,10 +181,7 @@ export function buildKeepWorld(scene,map,quality,batch){
     for(let j=2;j<h;j+=4)lit.box(x,j,z,.27,.78,3.05,0xff9256);
   }
   for(const b of [walls,stone,wood,cloth,metal,lit])b.finish(root,false);
-  const flames=new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial(),fires.length);
-  root.add(flames);
-  const dummy=new T.Object3D();
-  fires.forEach(({f},i)=>flames.setColorAt(i,new T.Color(f===1?0x7dfaff:0xffb63e)));
+  const animateFire=buildFire(root,fires,low);
   const lights=Array.from({length:low?1:3},()=>{
     const light=new T.PointLight(0xffa457,0,8,1.65);
     root.add(light);return light;
@@ -207,12 +196,7 @@ export function buildKeepWorld(scene,map,quality,batch){
         model.position.y=s.y+1.57+.052*Math.sin(2*t+s.weapon);
         model.material.emissiveIntensity=.17+.08*s.floor+.068*Math.cos(3*t+s.weapon);
       }
-      fires.forEach(({x,y,z},i)=>{
-        dummy.position.set(x+.04*Math.sin(t*7+i),y+.18,z);
-        dummy.scale.set(.155,.36+.085*Math.cos(t*13+i),.155);
-        dummy.updateMatrix();flames.setMatrixAt(i,dummy.matrix);
-      });
-      flames.instanceMatrix.needsUpdate=true;
+      animateFire(t);
     },
     frameStations(cam){
       const {x,y,z}=cam.position;
@@ -223,7 +207,7 @@ export function buildKeepWorld(scene,map,quality,batch){
         if(!p){l.intensity=0;return;}
         l.position.set(p.x,p.y+.3,p.z);l.updateMatrixWorld();
         l.color.set(p.f===1?0x53dcff:0xff822e);
-        l.intensity=(14+2*Math.sin(clock*17+i))*Math.max(0,1-p.d/100);
+        l.intensity=(15+1.4*Math.sin(clock*8+p.x)+.8*Math.sin(clock*15+p.z))*Math.max(0,1-p.d/100);
       });
     },
     dispose(){
