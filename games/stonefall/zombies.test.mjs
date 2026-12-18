@@ -18,6 +18,62 @@ function wave(m,n) {
   ticks(m,34);
   return m.zombies[0];
 }
+
+test('wave pressure rises earlier while opening rewards and late limits stay bounded',()=>{
+  for(const [round,total] of [[1,7],[2,9],[3,11],[4,14],[5,17],[10,32],[15,47],[20,62],[100,87]]){
+    const m=run({quality:'high'});
+    wave(m,round);
+    assert.equal(m.zstate.remaining,total);
+    assert.equal(m.horde.queue,total-1);
+    if(round===20){
+      m.players[0].shield=30;
+      ticks(m,60*15);
+      assert.equal(m.zombies.length,60);
+      assert.ok(m.horde.queue>=2);
+    }
+  }
+  const party=run({count:4,humans:4});
+  wave(party,10);
+  assert.equal(party.zstate.remaining,Math.round(32*(1+.43*3)));
+});
+
+test('the same enemy gains additive health and faster pursuit on both map types',()=>{
+  const rounds=[1,2,3,4,5,9,12,18,51,200];
+  for(const [id,expected] of [
+    ['valley',  [55,57,58,60,62,68,73,83,138,275]],
+    ['forsaken',[55,59,64,68,73,90,103,130,275,275]]
+  ]){
+    for(const [i,n] of rounds.entries()){
+      const m=run({map:getMap(id,{mode:'zombies'}),difficulty:'normal'});
+      m.random=()=>.1;
+      wave(m,n);
+      // A forced Climber or Warden can occupy the first spawn slot.
+      ticks(m,70);
+      const z=m.zombies.find(q=>q.kind==='forgotten');
+      assert.ok(z,id+' wave '+n);
+      assert.equal(z.maxHp,expected[i]);
+      assert.equal(z.hp,z.maxHp);
+      assert.equal(z.damage,16);
+      if(n<=18)assert.ok(Math.abs(z.pace-1.67*(1+Math.min(.35,(n-1)*.022)))<1e-6);
+    }
+  }
+});
+
+test('spawn intervals compress by wave 12 and Nightmare retains its speed advantage',()=>{
+  function gap(round,variant){
+    const m=run({variant});
+    wave(m,round);
+    const start=m.time;
+    while(m.zombies.length===1&&m.time-start<2)ticks(m,1);
+    assert.equal(m.zombies.length,2);
+    return m.time-start;
+  }
+  const early=gap(1),middle=gap(8),late=gap(12);
+  assert.ok(early>1&&middle<.56&&middle>late);
+  assert.ok(late>.15&&late<.25);
+  assert.ok(Math.abs(late-gap(35))<1e-6);
+  assert.ok(gap(8,'nightmare')<middle);
+});
 // Start one pursuer, put the player on the far side of a wall and let
 // normal steering, movement, clearance and attack checks run every tick.
 function pursuit(kind,wall={},targetHeight=4) {

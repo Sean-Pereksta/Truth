@@ -93,6 +93,16 @@ export function initZombies(m,options={}) {
 function beginWave(m) {
   const h=m.horde,s=m.zstate,w=++s.wave;
   h.cap=waveCapacity(w,h.quality);
+  // Keep opening purchases on schedule. From wave four, add three enemies
+  // per solo wave instead of two, retaining the existing co-op multiplier.
+  const solo=Math.min(87,5+2*w+Math.max(0,w-3));
+  h.queue=Math.round(solo*(1+.43*(m.players.length-1)));
+  const rounds=w-1;
+  h.spawnDelay=Math.max(.22,1.084-.08*rounds)/(s.variant==='nightmare'?1.4:1);
+  h.pursuit=1+Math.min(.35,.022*rounds);
+  // Add a fraction of base HP, never compound it. Citadel racks grant
+  // stronger weapons than the classic loadouts. Bosses scale separately.
+  h.healthBonus=Math.min(400,rounds*(m.map.keep?8:3));
   for (const p of m.players) {
     if (!p.hp) {
       m.spawn(p);
@@ -104,7 +114,6 @@ function beginWave(m) {
     p.hadesUsed=false;
   }
   h.boss=w%30===0?'underworld':w%20===0?'hydra':w%15===0?'pharaoh':w%10===0?'minotaur':'';
-  h.queue=Math.round((5+Math.min(82,w*2))*(1+.43*(m.players.length-1)));
   h.summons=0;
   h.reinforce=false;
   h.next=.5;
@@ -433,8 +442,10 @@ function spawn(m) {
   }
   const boss=!!h.boss;
   const [name,,health,speed,damage,scale,interval]=creatures[kind];
-  const hp=boss?Math.min(9999,Math.round(health*(1+.61*(m.players.length-1))*(1+.005*w))):m.map.keep?Math.round(health*(1+Math.min(4,Math.max(0,w-4)*.092))):health;
-  const pace=speed*(1+Math.min(.29,(w-1)*.012))*Math.sqrt(h.power)*(s.curse==='Restless dead'?1.23:1);
+  const hp=boss
+    ?Math.min(9999,Math.round(health*(1+.61*(m.players.length-1))*(1+.005*w)))
+    :health+Math.round(health*h.healthBonus/100);
+  const pace=speed*h.pursuit*Math.sqrt(h.power)*(s.curse==='Restless dead'?1.23:1);
   const z=h.pool.pop()||{id:100+m.zombies.length};
   const place=spawnPoint(m);
   Object.assign(z,{...position(place),name,kind,boss,hp,maxHp:hp,damage,scale,interval,pace,team:1,isZombie:true,
@@ -454,7 +465,7 @@ function spawn(m) {
     broadcast(m,name+' has risen');
   }
   h.queue--;
-  h.next=Math.max(.22,1.14-.056*w)/(s.variant==='nightmare'?1.4:1);
+  h.next=h.spawnDelay;
 }
 
 function summon(m,n) {
