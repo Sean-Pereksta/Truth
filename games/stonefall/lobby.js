@@ -165,7 +165,7 @@ export class Lobby {
         '<svg aria-hidden="true" viewBox="-'+half+' -'+half+' '+map.size+' '+map.size+'">'+plan+
         marks+'</svg>'+
         '<span><small>'+String(i+1).padStart(2,'0')+' · '+map.size+' × '+map.size+' m</small><b>'+name+'</b>'+
-        (map.keep?'3 floors · 26 horde ladders':forest?'Treehouses · Crystal Siege':map.checkpoints.length+' checkpoints')+'</span></button>';
+        (map.keep?'4 floors · 34 horde ladders':forest?'Treehouses · Crystal Siege':map.checkpoints.length+' checkpoints')+'</span></button>';
     }).join('');
     this.modal('maps','Select arena','<div class="arena-grid">'+list+'</div>');
     for(const el of $('panel').querySelectorAll('[data-arena]'))el.onclick=()=>{
@@ -203,7 +203,7 @@ export class Lobby {
     mode.querySelector('strong').textContent=current[0];
     mode.querySelector('span').textContent=s.map==='forsaken'&&p.variant==='siege'?
       'Protect the lower altar against fifteen waves.':current[1];
-    $('briefing').textContent=s.map==='forsaken'?'Survive three floors · Buy permanent weapons and open gates with Obols':zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
+    $('briefing').textContent=s.map==='forsaken'?'Survive four floors · Buy permanent weapons and open gates with Obols':zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
       current===crystalSiege?'Best of 3 · '+CRYSTAL_ROUND_SECONDS/60+' min per round · '+(p.bots[0].team?'Crimson defends first':'Gold attacks first'):
       p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders · 6s respawn':'Gold attackers · 2.8s respawn')+' · Switch sides in Setup':
       (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+

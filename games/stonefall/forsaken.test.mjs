@@ -24,7 +24,7 @@ function use(m,s,p=m.players[0]){
   zombieAction(m,p,{},dt);
   zombieAction(m,p,{use:true},dt);
 }
-function unlock(m,n=4){
+function unlock(m,n=5){
   const p=m.players[0];
   p.obols=100000;
   for(const s of m.map.stations.slice(0,n))use(m,s);
@@ -57,9 +57,9 @@ test('Zombies starts in the keep and retains separate competitive and classic ch
 });
 test('solid ceilings, sealed wells and exterior bounds withstand jumps, slides and shoves',()=>{
   const m=game(),p=m.players[0],{entries,shafts}=m.map.keep;
-  assert.deepEqual(HEIGHTS.map(y=>entries.filter(e=>e.h===y).length),[10,8,8]);
-  assert.equal(new Set(entries.map(e=>[e.x,e.z].join(','))).size,26);
-  assert.equal(m.map.ladders.length,2);
+  assert.deepEqual(HEIGHTS.map(y=>entries.filter(e=>e.h===y).length),[10,8,8,8]);
+  assert.equal(new Set(entries.map(e=>[e.x,e.z].join(','))).size,34);
+  assert.equal(m.map.ladders.length,3);
   for(const e of entries){
     place(p,e.landing);
     for(let i=0;i<100;i++){
@@ -78,14 +78,28 @@ test('solid ceilings, sealed wells and exterior bounds withstand jumps, slides a
     assert.equal(canStand(m,s.x,s.y,s.z+3.4,7),false);
   }
 });
+test('Sunspire costs exactly 25,000, opens independently of both vaults and leaves the dance floor clear',()=>{
+  const m=game(),p=m.players[0],gate=m.map.stations[2];
+  unlock(m,2);
+  assert.equal(gate.label,'Sunspire Ballroom');
+  p.obols=24999;use(m,gate);
+  assert.match(p.prompt,/25,000 Obols.*Need 1/);
+  assert.equal(p.obols,24999);
+  assert.deepEqual(m.zstate.open,[0,1]);
+  p.obols++;use(m,gate);
+  assert.equal(p.obols,0);assert.deepEqual(m.zstate.open,[0,1,2]);
+  const tiles=m.map.keep.floors[3].filter(n=>Math.hypot(n.x,n.z)<11.9);
+  assert.equal(tiles.length,37);
+  for(const n of tiles)assert.ok(canStand(m,n.x,n.y,n.z,3));
+});
 test('two buyers share one debit and interior ladders carry players both ways on the wire',()=>{
   const m=game(2),[a,b]=m.players,r=new Replica(game(2));
-  a.obols=b.obols=12000;
-  for(const i of [0,1]){
+  a.obols=b.obols=32500;
+  for(const i of [0,1,2]){
     const s=m.map.stations[i];
     const before=a.obols;
     use(m,s,a);use(m,s,b);
-    assert.equal(a.obols,before-s.cost);assert.equal(b.obols,12000);
+    assert.equal(a.obols,before-s.cost);assert.equal(b.obols,32500);
     assert.ok(m.blocks.find(o=>o.station===i).disabled);
     use(m,s,a);
     assert.ok(a.climb?.track);
@@ -116,6 +130,7 @@ test('locked vaults cannot be reached or purchased through masonry, opened route
     place(p,m.map.zone);use(m,m.map.stations[s.lock]);
     assert.ok(Number.isFinite(m.routes.distance(m.map.zone,s)));
   }
+  use(m,m.map.stations[2]);
   const cost=m.routes.field(m.routes.node(m.map.zone));
   for(const n of m.routes.nodes.values())assert.ok(cost[n.id]>=0,'isolated cell '+n.id);
 });
@@ -158,30 +173,30 @@ test('all ten racks are permanent, personal, cycleable and reset between runs',(
 });
 test('split players redirect the same queue proportionally, including rapid changes and downs',()=>{
   const m=game(4);unlock(m);
-  const counts=[0,0,0],total=m.horde.queue;
-  m.players.forEach((p,i)=>p.y=HEIGHTS[i%3]);
+  const counts=[0,0,0,0],total=m.horde.queue;
+  m.players.forEach((p,i)=>p.y=HEIGHTS[i%4]);
   for(let i=0;i<120;i++)counts[m.routes.entrance().entry.floor]++;
-  assert.deepEqual(counts,[60,30,30]);
+  assert.deepEqual(counts,[30,30,30,30]);
   m.players[1].hp=0;
   for(let i=0;i<40;i++){
-    for(const p of m.players)if(p.hp)p.y=HEIGHTS[i%3];
-    assert.equal(m.routes.entrance().entry.floor,i%3);
+    for(const p of m.players)if(p.hp)p.y=HEIGHTS[i%4];
+    assert.equal(m.routes.entrance().entry.floor,i%4);
   }
   assert.equal(m.horde.queue,total);
 });
 
-test('the largest boss walks from terrain up every ladder, through both wells, and into melee',()=>{
+test('the largest boss walks from terrain up every ladder, through all three wells, and into melee',()=>{
   const m=game(),r=new Replica(game()),p=m.players[0];
   unlock(m);
   const z=wave(m,30);
   assert.equal(z.kind,'underworld');assert.equal(z.scale,2.2);
   m.horde.queue=0;m.horde.curseAt=1e6;
   for(const e of m.map.keep.entries){
-    place(p,e.floor?m.map.zone:{x:0,y:23,z:3.4});
+    place(p,e.floor?m.map.zone:{x:0,y:30,z:3.4});
     place(z,{x:e.x+5*e.nx,y:0,z:e.z+5*e.nz});
     Object.assign(z,{entry:e,stuck:0,think:0,action:'',target:null,wind:0,stun:0,special:1e6});
     let reached=false,climbing=false;
-    for(let j=0;j<3600;j++){
+    for(let j=0;j<6000;j++){
       p.shield=1;
       const {x,y,z:depth}=z;
       m.step(dt,idle);
@@ -238,7 +253,7 @@ test('60 seconds of wave 35 with 60 active bodies and four moving seats replicat
   for(let i=0;i<3600;i++){
     for(const [j,p] of m.players.entries()){
       p.shield=1;
-      if(!(i%630))place(p,{x:j===3?3.4:0,z:j===3?3.4:0,y:HEIGHTS[(j+Math.floor(i/630))%3]});
+      if(!(i%630))place(p,{x:j===3?3.4:0,z:j===3?3.4:0,y:HEIGHTS[(j+Math.floor(i/630))%4]});
     }
     m.step(dt,idle);
     peak=Math.max(peak,m.zombies.length);
@@ -257,8 +272,15 @@ test('Citadel scene uses the actual doors and weapon geometry and releases its r
   const m=game(),scene=new T.Scene(),cam=new T.PerspectiveCamera();
   const world=buildWorld(scene,m.map,'low',m);
   world.update(1,m);world.frameStations(cam);
+  const room=scene.getObjectByName('Sunspire Ballroom');
+  assert.ok(!room.visible);
+  cam.position.y=31.6;world.frameStations(cam);
+  assert.ok(room.visible&&scene.fog.density<.011);
+  assert.ok(room.getObjectByName('Sunspire rose')&&room.getObjectByName('Light through the rose'));
+  cam.position.y=24.6;world.frameStations(cam);
+  assert.ok(!room.visible&&scene.fog.density===.026);
   const doors=scene.children[0].children.filter(o=>o.isGroup);
-  assert.equal(doors.length,4);
+  assert.equal(doors.length,5);
   assert.ok(doors.every(g=>g.visible));
   unlock(m);world.update(2,m);
   assert.ok(doors.every(g=>!g.visible));

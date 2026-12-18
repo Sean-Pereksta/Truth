@@ -3,9 +3,10 @@
 // The two vaults on the middle storey have their own portcullises.
 import {WEAPONS,change,slotItems,weaponSlot} from './loadouts.js';
 
-export const CELL=3.4, EDGE=7.5*CELL, HEIGHTS=[9,16,23];
-export const floorOf=y=>Math.max(0,Math.min(2,Math.round((y-9)/7)));
-export const halls=['Lower Fortress','Upper Fortress','The Citadel'];
+export const CELL=3.4, EDGE=7.5*CELL, HEIGHTS=[9,16,23,30];
+export const BALLROOM=3, CORNICE=19;
+export const floorOf=y=>Math.max(0,Math.min(HEIGHTS.length-1,Math.round((y-HEIGHTS[0])/7)));
+export const halls=['Lower Fortress','Upper Fortress','The Citadel','Sunspire Ballroom'];
 const plans=[
   [
     '##e####e####e##',
@@ -43,7 +44,7 @@ const plans=[
     '###e####e######',
     '##h..#....#...#',
     '#......##...#.#',
-    '#....#.######.e',
+    '#....#.#A####.e',
     '##.###....#V#.#',
     'e...#..##...#.#',
     '#.#...#...#...#',
@@ -55,6 +56,22 @@ const plans=[
     'e.#...#...#...#',
     '#...i...#.....#',
     '#####e#####e###'
+  ],[
+    '#e###########e#',
+    '#.............#',
+    '#......###....#',
+    'e......#V#....#',
+    '#.............#',
+    '#.............e',
+    '#.............#',
+    '#.............#',
+    '#.............#',
+    '#.............e',
+    '#.............#',
+    'e.............#',
+    '#.............#',
+    '#.............#',
+    '#e###########e#'
   ]
 ];
 // Weapon, price, damage factor, recovery factor. All stats are derived
@@ -88,6 +105,7 @@ export function buildForsaken(){
   const doors=[
     [0,7,6,'gate','Upper Fortress',2500],
     [1,11,4,'district','The Citadel',5000],
+    [2,8,3,'ballroom',halls[BALLROOM],25000],
     [1,2,2,'vault','Dawn chapel',1750],
     [1,11,12,'vault','Storm treasury',2750]
   ];
@@ -97,7 +115,7 @@ export function buildForsaken(){
     const dx=side?-1:0,dz=side?0:1;
     const station=stations.push({type,label,cost,x:x+dx*2,y,z:z+dz*2,floor})-1;
     solid('iron',x+dx*CELL/2,z+dz*CELL/2,side?.32:CELL,side?CELL:.32,y,y+6.5,{floor,station});
-    if(station>1)continue;
+    if(type==='vault')continue;
     const h=HEIGHTS[floor+1];
     const ladder={x,z:z-CELL/2,base:y,h,nx:0,nz:1,side:'south'};
     ladders.push(ladder);
@@ -107,16 +125,15 @@ export function buildForsaken(){
     slab(-EDGE,-EDGE,EDGE,n,h);slab(-EDGE,s,EDGE,EDGE,h);
     slab(-EDGE,n,l,s,h);slab(r,n,EDGE,s,h);
   }
-  slab(-EDGE,-EDGE,EDGE,EDGE,30);
   for(const [floor,rows] of plans.entries()){
-    const nodes=[];
+    const nodes=[],height=floor===BALLROOM?CORNICE:6.5;
     floors.push(nodes);
     for(const [row,line] of rows.entries())for(let col=0;col<15;col++){
       const tile=line[col],{x,y,z}=at(col,row,floor);
       if(tile==='#'){
         let end=col;
         while(line[end+1]==='#')end++;
-        solid('ashlar',x+(end-col)*CELL/2,z,(end-col+1)*CELL,CELL,y,y+6.5,{floor});
+        solid('ashlar',x+(end-col)*CELL/2,z,(end-col+1)*CELL,CELL,y,y+height,{floor});
         col=end;
         continue;
       }
@@ -126,13 +143,13 @@ export function buildForsaken(){
       if(tile==='e'){
         const nx=col===0?-1:col===14?1:0,nz=row===0?-1:row===14?1:0;
         entries.push({x:x+nx*CELL/2,z:z+nz*CELL/2,nx,nz,base:0,h:y,floor,landing:node});
-        solid('lintel',x,z,CELL,CELL,y+5.45,y+6.5,{floor});
+        solid('lintel',x,z,CELL,CELL,y+5.45,y+height,{floor});
       }else if(stock[tile]){
         const weapon=stock[tile][0],cost=stock[tile][1];
         const wall=[[0,-1],[1,0],[0,1],[-1,0]].find(([a,b])=>rows[row+b]?.[col+a]==='#');
         const [nx,nz]=wall;
         stations.push({x:x+nx*1.42,y,z:z+nz*1.42,nx,nz,type:'rack',weapon,cost,floor,
-          lock:tile==='f'?2:tile==='g'?3:null});
+          lock:tile==='f'?3:tile==='g'?4:null});
       }else if(tile==='r')stations.push({x,y,z,floor,type:'revive'});
     }
   }
