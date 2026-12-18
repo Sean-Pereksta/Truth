@@ -109,6 +109,10 @@ In **Play → Setup**, choose **Siege** and set your team under **Warriors**. Pi
 
 Survival is endless. Last Stand and Siege end after 15 waves, with Siege also requiring a standing temple. Expedition requires opening the gate and district, activating the fountain, holding the altar and clearing at least ten waves. Nightmare increases pressure and limits healing. In Survival and Nightmare, use the central altar during the intermission after wave 15 to extract or stay for more waves.
 
+Solo waves start with 7, 9 and 11 enemies. From wave 4, each wave adds three more until the base count reaches 87. Co-op adds 43% per extra player. The spawn interval drops to 0.22 seconds by wave 12, and pursuit speed reaches its 35% bonus at wave 17. Nightmare shortens the interval further. Up to 60 enemies can be active at once from wave 20.
+
+Starting on wave 2, ordinary enemies gain 8% of their original health per wave in the Citadel and 3% on classic maps, up to five times their original health. The Citadel's stronger weapon racks help offset the difference. Boss health scales separately with wave and party size.
+
 On classic maps, use stations to open doors, repair barricades, purchase a random relic, gain a blessing or upgrade your equipment. The shrine cycles every three seconds. A fifth blessing replaces the oldest of four. Solo players start with an emergency revival. A downed warrior has 25 seconds to crawl to safety or call for help. Hold Use nearby for 2.5 seconds to revive an ally, or 1.5 seconds with Survivor. Eliminated allies return at the next wave.
 
 Major encounters begin at waves 10, 15, 20 and 30. Watch for charges, sandstorms, flooded lanes and fissures. The Hydra requires two five-second holds at the central altar. Classic night maps use the same traversal geometry with different atmosphere, stations and gates. Lower passages are covered lanes at the lowest walkable elevation.
