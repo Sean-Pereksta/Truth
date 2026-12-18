@@ -2,12 +2,13 @@ import * as T from './three.module.js';
 import {materialFactory} from './surfaces.js';
 import {buildFire} from './keep-fire.js';
 import {dressKeep} from './keep-art.js';
-import {CELL,armory} from './forsaken.js';
+import {buildBallroom,sunGate} from './ballroom.js';
+import {CELL,armory,BALLROOM,HEIGHTS} from './forsaken.js';
 import {equip} from './figures.js';
 
 const brass=0xd29d53,iron=0x424151;
-const relief=[0xaaa19a,0x9fbed0,0xe2cfaa];
-const rune=[0xf89a49,0x55e4ff,0xffcc5a];
+const relief=[0xaaa19a,0x9fbed0,0xe2cfaa,0xffefc6];
+const rune=[0xf89a49,0x55e4ff,0xffcc5a,0xffe397];
 
 // Build static geometry by material. The same solids that stop the actors
 // define every wall face, shaft, threshold and exterior opening.
@@ -75,7 +76,7 @@ export function buildKeepWorld(scene,map,quality,batch){
     }else if(b.kind==='vault'||b.kind==='foundation'){
       stone.box(x,y,z,w,h-y,d,b.kind==='foundation'?0x877a71:0x9a9493);
     }else{
-      walls.box(x,y,z,w,h-y,d,[0x918386,0x73839b,0x9c8d99][f]);
+      walls.box(x,y,z,w,h-y,d,[0x918386,0x73839b,0x9c8d99,0xcba77f][f]);
       if(b.kind==='lintel')continue;
       stone.box(x,y,z,w+.075,.32,d+.075,0x615863);
       stone.box(x,h-.42,z,w+.15,.4,d+.15,relief[f]);
@@ -94,6 +95,11 @@ export function buildKeepWorld(scene,map,quality,batch){
     if(large)arch(x-nx*2.94,h,z-nz*2.94,nx,nz,e.floor);
   }
   for(const s of shafts){
+    if(s.floor===BALLROOM-1){
+      arch(s.x,s.h,s.z+CELL/2,0,1,BALLROOM);
+      for(const upper of [false,true])sunGate(face,{metal,lit,stone},s,upper);
+      for(const j of [-1,1])flame(s.x+j*1.59,s.y+2.52,s.z+CELL/2+.33,s.floor);
+    }
     // A bright chevron at the foot of a ladder, visible through the gate.
     const {point}=face(s.x,s.y,s.ladder.z,0,1);
     for(const j of [-1,1])for(const v of [2.5,3.1])
@@ -114,6 +120,7 @@ export function buildKeepWorld(scene,map,quality,batch){
   }
   dressKeep(map,low,face,flame,{stone,metal,lit,cloth});
   for(const [f,nodes] of floors.entries()){
+    if(f===BALLROOM)continue;
     const cells=new Set(nodes.map(n=>n.row*15+n.col));
     for(const {x,y,z,col,row} of nodes){
       if(!row||!col||row===14||col===14)continue;
@@ -181,11 +188,13 @@ export function buildKeepWorld(scene,map,quality,batch){
     for(let j=2;j<h;j+=4)lit.box(x,j,z,.27,.78,3.05,0xff9256);
   }
   for(const b of [walls,stone,wood,cloth,metal,lit])b.finish(root,false);
+  const ballroom=buildBallroom(root,map,face,batch,surface,low);
   const animateFire=buildFire(root,fires,low);
   const lights=Array.from({length:low?1:3},()=>{
     const light=new T.PointLight(0xffa457,0,8,1.65);
     root.add(light);return light;
   });
+  const daySky=new T.Color(0xfff3df),sunlight=new T.Color(0xffd48c);
   const nearby=fires.slice();
   let clock=0;
   return {key,sky,
@@ -197,9 +206,19 @@ export function buildKeepWorld(scene,map,quality,batch){
         model.material.emissiveIntensity=.17+.08*s.floor+.068*Math.cos(3*t+s.weapon);
       }
       animateFire(t);
+      ballroom.update(t);
     },
     frameStations(cam){
       const {x,y,z}=cam.position;
+      const sun=T.MathUtils.smoothstep(y,HEIGHTS[BALLROOM]-1.8,HEIGHTS[BALLROOM]+.7);
+      ballroom.room.visible=sun>0||Math.max(Math.abs(x),Math.abs(z))>map.keep.edge;
+      scene.fog.density=.026-.016*sun;
+      sky.color.set(0xbcd9ff).lerp(daySky,sun);
+      sky.intensity=1.62+sun*.82;
+      key.color.set(0xc1cdff).lerp(sunlight,sun);
+      key.intensity=1.43+sun*1.57;
+      key.position.set(23-16*sun,38-18*sun,-18+57*sun);
+      key.updateMatrixWorld();
       for(const p of fires)p.d=(x-p.x)**2+(y-p.y)**2+(z-p.z)**2;
       nearby.sort((a,b)=>a.d-b.d);
       lights.forEach((l,i)=>{

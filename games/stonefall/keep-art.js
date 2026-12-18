@@ -1,4 +1,4 @@
-import {CELL,EDGE} from './forsaken.js';
+import {CELL,EDGE,BALLROOM} from './forsaken.js';
 
 const tau=Math.PI*2,brass=0xd3a154,ink=0x171521;
 const enamel=[0x681d32,0x10345d,0x48185b],gold=0xe1ae60;
@@ -145,6 +145,7 @@ export function dressKeep(map,low,face,flame,batches){
   const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const dirs=[[0,1],[1,0],[0,-1],[-1,0]];
   for(const [f,nodes] of map.keep.floors.entries()){
+    if(f===BALLROOM)continue;
     const solid=new Set();
     for(const w of map.blocks)if(w.kind==='ashlar'&&w.floor===f){
       for(let j=0;j<Math.round(w.w/CELL);j++){

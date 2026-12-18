@@ -53,7 +53,7 @@ export class KeepRoutes {
     const mask=this.m.zstate.open.reduce((v,i)=>v|1<<i,0);
     if(mask!==this.mask){this.mask=mask;this.cache.clear();}
     if(this.cache.has(goal.id))return this.cache.get(goal.id);
-    const cost=new Int16Array(675).fill(-1),queue=[goal];
+    const cost=new Int16Array(this.m.map.keep.floors.length*225).fill(-1),queue=[goal];
     cost[goal.id]=0;
     for(let i=0;i<queue.length;i++){
       const n=queue[i];
