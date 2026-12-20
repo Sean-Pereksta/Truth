@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from './match.js';
 import {getMap,ARENAS} from './maps.js';
-import {armory,EDGE,HEIGHTS,floorOf,owns} from './forsaken.js';
+import {armory,EDGE,HEIGHTS,floorOf,owns,keepArmor,SUNBREAK} from './forsaken.js';
 import {WEAPONS,presetCode,weaponStats} from './loadouts.js';
 import {restoreSetup,chooseArena,chooseMode,validGame,gameSettings} from './setup.js';
 import {pack,Replica} from './sync.js';
 import {zombieAction} from './zombies.js';
-import {canStand,nearBlocks} from './movement.js';
+import {canStand,nearBlocks,floorAt} from './movement.js';
 import {waveCapacity} from './horde-size.js';
 import {HordeView} from './fallen.js';
 import {buildWorld} from './world.js';
@@ -70,12 +70,13 @@ test('solid ceilings, sealed wells and exterior bounds withstand jumps, slides a
     }
   }
   for(const s of shafts){
-    place(p,{x:s.x,y:s.y,z:s.z+3.4});
-    m.move(p,0,-9);
-    assert.ok(p.z>s.z+1.7);
-    for(let i=0;i<200;i++)m.walk(p,{forward:1,yaw:0,jump:i%30===0,climb:true},dt);
+    place(p,s.foot);
+    const {nz}=s.ladder;
+    m.move(p,0,-9*nz);
+    assert.ok((p.z-s.z)*nz>1.7);
+    for(let i=0;i<200;i++)m.walk(p,{forward:1,yaw:nz===1?0:Math.PI,jump:i%30===0,climb:true},dt);
     assert.ok(!p.climb&&p.y<s.y+2);
-    assert.equal(canStand(m,s.x,s.y,s.z+3.4,7),false);
+    assert.equal(canStand(m,s.x,s.y,s.foot.z,7),false);
   }
 });
 test('Sunspire costs exactly 25,000, opens independently of both vaults and leaves the dance floor clear',()=>{
@@ -106,17 +107,122 @@ test('two buyers share one debit and interior ladders carry players both ways on
     for(let j=0;j<180;j++){
       m.walk(a,{},dt);
       if(j%5===0)assert.ok(r.receive(pack(m,m.events.splice(0))));
+      r.advance(dt);
     }
     assert.equal(a.y,HEIGHTS[i+1]);
     assert.equal(r.match.players[0].y,a.y);
     assert.ok(r.match.blocks.find(o=>o.station===i).disabled);
   }
   for(const s of m.map.keep.shafts.slice().reverse()){
-    use(m,{x:s.x,y:s.h,z:s.z+3.4},a);
+    use(m,s.landing,a);
     for(let j=0;j<180;j++)m.walk(a,{},dt);
     assert.equal(a.y,s.y);
   }
 });
+test('all three open ladders catch forward jumps, hang and land straight ahead on solid halls',()=>{
+  const m=game(),p=m.players[0],guest=new Replica(game());
+  unlock(m,3);
+  for(const s of m.map.keep.shafts)for(const jumping of [false,true]){
+    const {nz}=s.ladder,yaw=nz===1?0:Math.PI;
+    place(p,{...s.foot,x:s.x+.34});
+    Object.assign(p,{stamina:100,fatigue:0,heldJump:false,landing:0});
+    const before=p.climbs;
+    let grabbed=false,paused=false;
+    for(let i=0;i<160&&p.climbs===before;i++){
+      const {x,y,z}=p;
+      m.action(p,{yaw,forward:1,sprint:true,jump:jumping&&i===5},dt);
+      assert.ok((p.z-z)*nz<=1e-7,'reversed at '+i);
+      assert.ok(Math.hypot(p.x-x,p.y-y,p.z-z)<.21,'jumped across the well');
+      assert.ok(canStand(m,p.x,p.y,p.z));
+      if(!grabbed&&p.climb){
+        grabbed=true;
+        assert.equal(p.climb.ladder,s.ladder);
+        if(jumping)assert.ok(p.y>s.y+.1,'must catch in midair');
+      }
+      if(!paused&&p.climbProgress>.4){
+        const y=p.y;
+        for(let j=0;j<8;j++)m.walk(p,{},dt);
+        assert.equal(p.y,y);paused=true;
+      }
+      if(i%4===0)assert.ok(guest.receive(pack(m)));
+      guest.advance(dt);
+    }
+    assert.ok(grabbed&&paused&&p.grounded&&!p.climb);
+    assert.equal(p.y,s.h);assert.equal(p.climbs,before+1);
+    assert.ok((s.ladder.z-p.z)*nz>.5);
+    assert.equal(floorAt(m,p.x,p.z,p.y),s.h);
+    for(let i=0;i<12;i++)m.action(p,{yaw,forward:1},dt);
+    assert.equal(p.y,s.h);assert.ok(!p.climb);
+  }
+});
+
+test('Citadel armor is per player, heals once, stacks with Hercules and survives a wave respawn',()=>{
+  const m=game(2),[p,q]=m.players,r=new Replica(game(2));
+  m.step(dt,[{build:{warrior:2,armor:9}},{build:{armor:11}}]);
+  for(const a of [p,q])assert.deepEqual([a.armor,a.maxHp,a.hp],[0,150,150]);
+  assert.equal(p.warrior,2);
+  const shops=m.map.stations.filter(s=>s.type==='armor');
+  assert.deepEqual(shops.map(s=>s.cost),[1500,4500,9500,20000]);
+  p.obols=50000;use(m,shops[3]);assert.equal(p.armor,0);
+  unlock(m,3);
+  for(const [i,s] of shops.entries()){
+    const suit=keepArmor[i+1];
+    assert.ok(Number.isFinite(m.routes.distance(m.map.zone,s)));
+    p.hp=21;p.obols=s.cost-1;use(m,s);
+    assert.match(p.prompt,/Need 1/);
+    assert.equal(p.hp,21);
+    p.obols++;use(m,s);
+    assert.deepEqual([p.armor,p.obols,p.maxHp,p.hp],[suit.id,0,suit.hp,suit.hp]);
+    assert.equal(q.armor,0);
+    p.hp=29;p.obols=80000;use(m,s);use(m,shops[0]);
+    assert.deepEqual([p.hp,p.obols,p.armor],[29,80000,suit.id]);
+    assert.ok(r.receive(pack(m,m.events.splice(0))));
+    assert.equal(r.match.players[0].armor,suit.id);
+  }
+  use(m,m.map.stations.find(s=>s.type==='blessing'));
+  assert.equal(p.maxHp,550);
+  p.hp=0;p.downed=10;
+  place(q,{x:p.x+1,y:p.y,z:p.z});
+  for(let j=0;j<150;j++)zombieAction(m,q,{use:true},dt);
+  assert.deepEqual([p.downed,p.armor,p.hp,q.revives],[0,9,358,1]);
+  p.hp=0;m.zstate.pause=.001;m.step(dt,idle);
+  assert.deepEqual([p.armor,p.maxHp,p.hp],[9,550,550]);
+  assert.ok(r.receive(pack(m)));
+  const forged=pack(m);forged.extra[0][5].armor=1;
+  assert.equal(r.receive(forged),false);
+  const inflated=pack(m);inflated.players[0][2]=551;
+  assert.equal(r.receive(inflated),false);
+  assert.equal(game().players[0].armor,0);
+});
+
+test('Sunbreak delivers one lightning pulse on contact, with cover and range limits',()=>{
+  const m=game(),p=m.players[0];unlock(m,3);
+  const rack=m.map.stations.find(s=>s.weapon===SUNBREAK);
+  assert.deepEqual([rack.floor,rack.cost],[3,30000]);
+  p.obols=rack.cost;
+  use(m,rack);
+  assert.equal(m.stats(p).name,'Sunbreak Hammer');
+  assert.equal(WEAPONS[SUNBREAK].name,'War Club');
+  for(let i=0;i<4;i++){m.horde.next=0;m.step(dt,idle);}
+  m.horde.next=100;
+  const [target,near,far,covered]=m.zombies;
+  place(p,{x:6,y:30,z:-8.8});p.yaw=0;
+  for(const [z,x,depth] of [[target,6,-10.8],[near,3.5,-9],[far,11.1,-10.8],[covered,9.1,-13.6]]){
+    place(z,{x,y:30,z:depth});Object.assign(z,{hp:2000,maxHp:2000,entry:null,stun:1});
+    assert.ok(canStand(m,z.x,z.y,z.z));
+  }
+  assert.equal(m.visible(target,covered),false);
+  m.fire(p);m.step(dt,idle);
+  assert.deepEqual(m.zombies.map(z=>z.hp),[900,1550,2000,2000]);
+  assert.equal(m.zstate.hazards.filter(h=>h.kind==='lightning').length,1);
+  assert.ok(new Replica(game()).receive(pack(m,m.events)));
+  assert.equal(p.hits,1);
+  // A projectile launched before switching to Sunbreak still uses its own weapon.
+  m.hit(p,far,0,false,far.x,far.y,far.z,20);
+  assert.equal(far.hp,1980);
+  assert.equal(m.zstate.hazards.filter(h=>h.kind==='lightning').length,1);
+});
+
 test('locked vaults cannot be reached or purchased through masonry, opened routes include every chamber',()=>{
   const m=game(),p=m.players[0];
   for(const s of m.map.stations.filter(s=>s.type==='rack'&&s.floor)){
@@ -134,11 +240,13 @@ test('locked vaults cannot be reached or purchased through masonry, opened route
   const cost=m.routes.field(m.routes.node(m.map.zone));
   for(const n of m.routes.nodes.values())assert.ok(cost[n.id]>=0,'isolated cell '+n.id);
 });
-test('all ten racks are permanent, personal, cycleable and reset between runs',()=>{
+test('all eleven racks are permanent, personal, cycleable and reset between runs',()=>{
   const m=game(2),[p,q]=m.players,r=new Replica(game(2));
   unlock(m);
   const racks=m.map.stations.filter(s=>s.type==='rack');
-  assert.equal(racks.length,10);
+  assert.equal(racks.length,11);
+  assert.deepEqual(racks.map(s=>s.cost).sort((a,b)=>a-b),
+    [2000,2600,3200,6000,7500,9000,11000,14000,18000,24000,30000]);
   for(const s of racks){
     p.obols=s.cost-1;use(m,s);
     assert.equal(p.obols,s.cost-1);assert.match(p.prompt,/Need 1/);

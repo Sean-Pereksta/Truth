@@ -6,8 +6,8 @@ import {materialFactory} from './surfaces.js';
 import {buildFire} from './keep-fire.js';
 import {dressKeep} from './keep-art.js';
 import {buildBallroom,sunGate} from './ballroom.js';
-import {CELL,armory,BALLROOM,HEIGHTS} from './forsaken.js';
-import {equip} from './figures.js';
+import {CELL,armory,BALLROOM,HEIGHTS,SUNBREAK,suitFor} from './forsaken.js';
+import {equip,armorBust,sunbreakHammer} from './figures.js';
 
 const {cos,sin,PI}=Math;
 const brass=0xd29d53,iron=0x424151;
@@ -110,13 +110,21 @@ export function buildKeepWorld(scene,map,quality,batch){
     if(large)arch(x-nx*2.94,h,z-nz*2.94,nx,nz,e.floor);
   }
   for(const s of shafts){
+    const {nz,z}=s.ladder;
+    arch(s.x,s.h,z,0,-nz,s.floor+1);
+    // Brass hand rails and a bright sill identify the descent from above.
+    const lip=face(s.x,s.h,z,0,-nz);
+    for(const j of [-1,1]){
+      lip.box(metal,j*.64,0,.12,.084,.87,.095,brass);
+      lip.box(lit,j*.64,.84,.12,.1,.085,.11,rune[s.floor+1]);
+    }
+    lip.box(lit,0,.018,.16,1.3,.012,.055,rune[s.floor+1]);
     if(s.floor===BALLROOM-1){
-      arch(s.x,s.h,s.z+CELL/2,0,1,BALLROOM);
       for(const upper of [false,true])sunGate(face,{metal,lit,stone},s,upper);
-      for(const j of [-1,1])flame(s.x+j*1.59,s.y+2.52,s.z+CELL/2+.33,s.floor);
+      for(const j of [-1,1])flame(s.x+j*1.59,s.y+2.52,s.z+nz*(CELL/2+.33),s.floor);
     }
     // A bright chevron at the foot of a ladder, visible through the gate.
-    const {point}=face(s.x,s.y,s.ladder.z,0,1);
+    const {point}=face(s.x,s.y,z,0,nz);
     for(const j of [-1,1])for(const v of [2.5,3.1])
       lit.face(point(j*.4,v,.23),point(0,v+.37,.23),point(0,v+.47,.23),point(j*.4,v+.1,.23),rune[s.floor+1]);
   }
@@ -175,7 +183,45 @@ export function buildKeepWorld(scene,map,quality,batch){
   }
   for(const s of map.stations){
     const {x,y,z,floor:f}=s;
-    if(s.type==='rack'){
+    if(s.type==='armor'||s.weapon===SUNBREAK){
+      const ultimate=s.weapon===SUNBREAK;
+      const {box,point}=face(x,y,z,-s.nx,-s.nz);
+      const tint=ultimate?0x86eeff:[0xd0eaff,0x47ffc1,0xff6b34,0xffd245][f];
+      // Recessed shield and tier pips behind the real wearable bust.
+      if(!ultimate){
+        box(wood,0,.32,-.44,1.94,2.65,.14,0x272338);
+        for(const j of [-1,1]){
+          box(metal,j*.93,.28,-.36,.092,2.72,.1,brass);
+          box(lit,j*.83,.47,-.35,.025,2.36,.07,tint);
+        }
+        for(const v of [.31,2.93])box(metal,0,v,-.34,2.1,.105,.15,brass);
+        for(let i=0;i<=f;i++)box(lit,(i-f/2)*.19,2.63,-.31,.09,.21,.04,tint);
+      }else{
+        // Radial bronze corona under the rose window.
+        const ray=(i,r)=>point(Math.cos(i*PI/16)*r,1.83+Math.sin(i*PI/16)*r,-.42);
+        for(let i=0;i<32;i++){
+          metal.face(ray(i-.44,.87),ray(i, i%4?1.13:1.47),ray(i+.44,.87),null,brass);
+          lit.face(ray(i,.82),ray(i+1,.82),ray(i+1,.87),ray(i,.87),tint);
+        }
+      }
+      for(const [v,r,top,h,color,b] of [[0,.69,.61,.15,brass,metal],[.15,.6,.41,.42,0x292a43,stone],
+        [.57,.44,.65,.12,brass,metal],[.69,.65,.65,.04,tint,lit],[.73,.65,.59,.06,iron,metal]])
+        b.turn(x,y+v,z,r,top,h,color,12);
+      const geometry=ultimate?sunbreakHammer(true):armorBust(s.armor,!low);
+      geometry.center();geometry.computeBoundingBox();
+      const size=geometry.boundingBox.getSize(new T.Vector3());
+      const model=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,
+        side:T.DoubleSide,roughness:.39,metalness:.29,emissive:tint,emissiveIntensity:.075}));
+      model.name=ultimate?armory.get(s.weapon).name:suitFor(s.armor).name+' armor';
+      model.rotation.order='YXZ';
+      model.rotation.y=Math.atan2(s.nx,s.nz)+(ultimate?PI+.22:0);
+      model.rotation.z=ultimate?-.47:0;
+      model.scale.setScalar((ultimate?1.72:1.59)/size.y);
+      model.position.set(x,y+(ultimate?1.91:1.67),z);
+      root.add(model);
+      if(ultimate)racks.push({model,s,center:1.91});
+      accents.push({x:x-s.nx*.92,y:y+2.23,z:z-s.nz*.92,color:tint,rack:true});
+    }else if(s.type==='rack'){
       const {box}=face(x,y,z,-s.nx,-s.nz);
       box(wood,0,.34,-.16,2.17,2.64,.19,0x563435);
       for(const sign of [-1,1]){
@@ -257,7 +303,7 @@ export function buildKeepWorld(scene,map,quality,batch){
   const daySky=new T.Color(0xfff3df),sunlight=new T.Color(0xffd48c);
   const sources=fires.filter(p=>!p.hearth).concat(accents);
   for(const s of map.stations){
-    if(s.type==='rack'){
+    if(s.type==='rack'&&s.weapon!==SUNBREAK){
       sources.push({x:s.x-s.nx*.8,y:s.y+1.51,z:s.z-s.nz*.8,color:rune[s.floor],rack:true});
       continue;
     }
@@ -271,9 +317,9 @@ export function buildKeepWorld(scene,map,quality,batch){
     update(t,m){
       clock=t;
       for(const {group,b} of gates)group.visible=!m?.zstate?.open.includes(b.station);
-      for(const {model,s} of racks){
-        model.position.y=s.y+1.57+.052*Math.sin(2*t+s.weapon);
-        model.material.emissiveIntensity=.17+.08*s.floor+.068*Math.cos(3*t+s.weapon);
+      for(const {model,s,center=1.57} of racks){
+        model.position.y=s.y+center+.052*Math.sin(2*t+s.weapon);
+        model.material.emissiveIntensity=(s.weapon===SUNBREAK?.12:.17+.08*s.floor)+.068*Math.cos(3*t+s.weapon);
       }
       animateFire(t);
       ballroom.update(t);

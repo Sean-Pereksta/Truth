@@ -13,7 +13,7 @@ import {ArenaEffects} from './arenaFx.js';
 import {lightHands} from './daylight.js';
 import {Stroke,tintOf} from './strokes.js';
 import {Ordnance} from './ordnance.js';
-import {armory} from './forsaken.js';
+import {armory,SUNBREAK} from './forsaken.js';
 import {buildWorld} from './world.js';
 import {getMap,RUNG_SPACING,FIRST_RUNG} from './maps.js';
 
@@ -553,6 +553,7 @@ export class ArenaView {
   pose(p,t,match,handsOnly=false) {
     const state={
       time:t,speed:clip((p.speed||0)/7),kit:p.kit,weapon:p.weapon,
+      sunbreak:!!match.map?.keep&&p.weapon===SUNBREAK,
       reaction:this.reactions?.[p.id],
       attack:this.attacks[p.id],swing:this.strikes[p.id]?.swing,dead:this.falls[p.id],aim:+!!p.aim,pitch:p.pitch,
       crouch:p.crouch,slide:p.slide,climb:p.displayClimb??p.climb,
@@ -771,7 +772,7 @@ export class ArenaView {
     if(me.hp||me.downed){
       for(const h of this.local)if(h)h.root.visible=false;
       const h=this.model(this.local,index,me,match.teamMode?me.team:0,this.foreground,false,true);
-      const mastery=match.map?.keep?[0,10,20,25][armory.get(me.weapon).tier]:this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
+      const mastery=match.map?.keep?[0,10,20,25,25][armory.get(me.weapon).tier]:this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
       h.update({...pose,aim:v.aim,aspect,mastery,viewCamera:cam},dt);
       h.stroke.update(pose,!!this.warmRigs);
       h.root.position.z=ladder?0:contact*.039;
@@ -783,6 +784,8 @@ export class ArenaView {
     }
   }
   play(match,meOrIds,lookOrArray,dt,layout='vertical') {
+    // Resizing clears the drawing buffer. Do it before drawing the new frame.
+    this.adapt(dt);
     const players=Array.isArray(meOrIds)?meOrIds.map(p=>typeof p==='number'?match.players[p]:p):[meOrIds];
     const looks=Array.isArray(lookOrArray)?lookOrArray:[lookOrArray];
     const renderer=this.renderer;
@@ -814,7 +817,6 @@ export class ArenaView {
     }
     renderer.setScissorTest(false);
     renderer.setViewport(0,0,innerWidth,innerHeight);
-    this.adapt(dt);
   }
   adapt(dt){
     if(dt<=0)return;

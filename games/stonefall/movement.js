@@ -229,6 +229,23 @@ function climbWall(p,c,t) {
 // the vertical track and the top landing. No grabs from behind or below.
 function ladderAt(match,p,dx,dz,allowDeck) {
   const height=bodyHeight(p), zombie=undead(p);
+  // Only the three interior tracks are climbable from inside the keep.
+  // Walk or jump into the rails, with the same hang/drop controls as outdoors.
+  if(match.map?.keep&&!zombie){
+    for(const s of match.map.keep.shafts){
+      const {ladder}=s, out=(p.z-ladder.z)*ladder.nz;
+      if(p.y<s.y-EPS||p.y>=s.h-STEP||out<.37||out>1.18||Math.abs(p.x-s.x)>.8||
+          dz*ladder.nz>-.55*Math.hypot(dx,dz)||dz*ladder.nz>-.18||
+          !match.zstate.open.includes(s.station))continue;
+      const gripZ=ladder.z+Math.min(.56,out)*ladder.nz;
+      if(!canStand(match,s.x,p.y,gripZ,s.h-p.y+height))continue;
+      const rise=s.h-p.y;
+      return {kind:'ladder',ladder,fromX:p.x,fromY:p.y,fromZ:p.z,
+        gripX:s.x,gripZ,x:s.x,y:s.h,z:ladder.z-.96*ladder.nz,
+        cost:0,hang:1.25,duration:(.45+rise/5.5)*climbScale(p,true)};
+    }
+    return null;
+  }
   for(const block of nearBlocks(match,p.x,p.z)){
     if(!block.ladders || block.disabled || block.noClimb || block.h<=p.y+STEP)continue;
     if(zombie && (block.h-p.y>climbLimit(block,true,true)+EPS ||
@@ -314,7 +331,7 @@ function climb(match,p,f,dt) {
   p.speed=p.vx=p.vz=p.vy=0;
   p.sprint=p.aim=p.grounded=false;
   p.rest=.8;
-  if (f<-.15 || p.downed || c.block.disabled || c.block.noClimb || c.hang<=0 ||
+  if (f<-.15 || p.downed || c.block?.disabled || c.block?.noClimb || c.hang<=0 ||
       !canStand(match,c.x,c.y,c.z,bodyHeight(p))) {
     p.climb=null;
     p.climbProgress=0;

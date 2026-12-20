@@ -1,5 +1,5 @@
 import {location as keepLocation} from './wings.js';
-import {armory,floorOf,ranks} from './forsaken.js';
+import {armory,floorOf,ranks,SUNBREAK,suitFor} from './forsaken.js';
 import { icon, weaponIcon } from './icons.js';
 import { WEAPONS, weaponStats, attachments, RUNES, CHARMS } from './loadouts.js';
 
@@ -260,8 +260,9 @@ function radar(ctx,match,me,yaw,memory) {
   for(const p of markers){
     if(map.keep&&p.floor!==floor)continue;
     const x=(p.x-me.x)*scale,z=(p.z-me.z)*scale,clip=Math.max(1,Math.hypot(x,z)/116);
-    if(p.type&&clip>1&&!p.label)continue;
-    ctx.save();ctx.translate(x/clip,z/clip);ctx.rotate(-yaw);ctx.fillStyle=gold;
+    if(p.type&&clip>1&&!p.label&&!p.pin)continue;
+    ctx.save();ctx.translate(x/clip,z/clip);ctx.rotate(-yaw);
+    ctx.fillStyle=p.pin==='A'?teal:p.pin==='H'?'#b7edff':gold;
     ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText(p.pin||(p.type==='rack'?'W':p.label?'◆':p.type?p.type[0].toUpperCase():'◆'),0,6);ctx.restore();
   }
   ctx.restore();
@@ -473,19 +474,20 @@ export class HUD {
     const low=me.hp<=me.maxHp*.27;
     this.life.classList.toggle('low',low);
     const cold=me.chill>0 && me.hp>0, hot=me.burn>0 && me.hp>0;
-    label(this.protection,me.shield>0 ? 'Protected' : hot && cold ? 'Chilled · Burning' :
-      hot ? 'Burning' : cold ? 'Chilled' : me.streak>1 ? me.streak+' streak' : '');
+    const effect=me.shield>0?'Protected':hot&&cold?'Chilled · Burning':hot?'Burning':cold?'Chilled':'';
+    label(this.protection,match.map.keep?(effect||suitFor(me.armor).name)+' · '+me.maxHp+' max HP':
+      effect||(me.streak>1?me.streak+' streak':''));
     this.protection.style.color=me.shield>0 ? '' : hot ? '#ffac64' : cold ? '#82d9ff' : '';
     if(this.current!==me.weapon || this.kit!==me.kit) {
       this.kit=me.kit;
       const {rune,charm}=attachments(me.kit,me.weapon);
       const badges=[rune&&RUNES[rune],charm&&CHARMS[charm]].filter(Boolean);
       this.attachments.innerHTML=badges.map(item=>'<i style="color:'+item.color+'">'+icon(item.icon)+'</i>').join('');
-      this.weapon.setAttribute('aria-label',[WEAPONS[me.weapon].name,...badges.map(a=>a.name)].join(', '));
+      const gear=match.map.keep?armory.get(me.weapon):WEAPONS[me.weapon];
+      this.weapon.setAttribute('aria-label',[gear.name,...badges.map(a=>a.name)].join(', '));
       this.current=me.weapon;
-      this.gearIcon.innerHTML=icon(weaponIcon(me.weapon));
-      const tier=match.map.keep&&armory.get(me.weapon).tier;
-      label(this.gearName,WEAPONS[me.weapon].name+(tier?' · '+ranks[tier]:''));
+      this.gearIcon.innerHTML=icon(match.map.keep&&me.weapon===SUNBREAK?'dawnMaul':weaponIcon(me.weapon));
+      label(this.gearName,gear.name+(gear.tier?' · '+ranks[gear.tier]:''));
     }
     const power=Math.max(0,1-me.cooldown/(match.map.keep?armory.get(me.weapon):weaponStats(me.kit,me.weapon)).cooldown);
     this.cooldown.style.transform='scaleX('+power+')';
@@ -516,7 +518,7 @@ export class HUD {
       label(this.title,Math.ceil(countdown));
       label(this.subtitle,match.crystals?
         teams[me.team]+(defender(match,me)?' · Keep one crystal intact':' · Destroy crystals A, B and C'):
-        match.map.keep?'The Forsaken Citadel · W for weapons · ◆ for gates':match.gates?defender(match,me)?'Defend · Hold Use inside to raise walls':'Break a door · Capture the temple':names[match.mode]);
+        match.map.keep?'A Armor · W Weapons · H Hammer · ◆ Gates':match.gates?defender(match,me)?'Defend · Hold Use inside to raise walls':'Break a door · Capture the temple':names[match.mode]);
     } else if(!me.hp) {
       label(this.title,me.downed?'Down · '+Math.ceil(me.downed)+'s':s?'Return next wave':match.mode==='last'?'Out this round':
         match.mode==='siege'?'Respawn · '+(Math.max(1,Math.ceil(me.respawn*10-1e-6))/10).toFixed(1)+'s':'Return in '+Math.max(1,Math.ceil(me.respawn)));

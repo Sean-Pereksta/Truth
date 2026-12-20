@@ -5,7 +5,7 @@ const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const key=(f,c,r)=>f*225+r*15+c;
 const cell=x=>Math.round(x/CELL)+7;
 const open=(m,i)=>m.zstate.open.includes(i);
-const threshold=(s,y)=>({x:s.x,y,z:s.z+CELL});
+const threshold=(s,y)=>y===s.y?s.foot:s.landing;
 const occupied=(m,f)=>f===0||open(m,f-1);
 
 // Reverse breadth-first fields, shared by every pursuer of a target cell.
@@ -116,17 +116,27 @@ function start(p,ladder,landing,gripX,gripZ){
     duration:1.05+Math.abs(p.y-landing.y)/(p.kind==='crawler'?3.5:p.isZombie?4.6:5.5)};
   p.vx=p.vy=p.vz=p.speed=p.slide=p.climbProgress=0;
   p.grounded=p.sprint=false;
-  p.yaw=Math.atan2(ladder.nx,ladder.nz);
+  if(p.isZombie)p.yaw=Math.atan2(ladder.nx,ladder.nz);
+}
+export function atShaft(p,s){
+  const out=(p.z-s.z)*s.ladder.nz;
+  if(Math.abs(p.x-s.x)>1.18)return false;
+  return p.y===s.h ? out>=-CELL-.8&&out<=-CELL/2+.38 :
+    p.y===s.y&&out>=-CELL/2&&out<=CELL+.8;
 }
 export function startShaft(m,p,s){
-  if(!open(m,s.station)||!p.hp||p.climb||!p.grounded||p.stun||p.push)return false;
-  const down=Math.abs(p.y-s.h)<.001;
-  if(!down&&p.y!==s.y)return false;
-  if(Math.abs(p.x-s.x)>1.18||p.z<s.z-1.7||p.z>s.z+CELL+.8)return false;
-  const grip=s.ladder.z+Math.max(.58,(p.radius||.38)+.13);
+  if(!open(m,s.station)||!p.hp||p.climb||!p.grounded||p.stun||p.push||!atShaft(p,s))return false;
+  const down=p.y===s.h;
+  const grip=s.ladder.z+s.ladder.nz*Math.max(.56,(p.radius||.38)+.13);
   if(p.isZombie&&m.zombies.some(q=>q.hp&&q.climb?.ladder===s.ladder&&
       (q.climb.y===p.y||Math.abs(q.y-p.y)<1.95*Math.max(q.scale,p.scale))))return false;
-  start(p,s.ladder,{x:s.x,y:down?s.y:s.h,z:s.z+CELL},s.x,grip);
+  start(p,s.ladder,down?s.foot:s.landing,s.x,grip);
+  // Use is also available from the threshold. Walk the approach and exit
+  // at a bounded pace even when the player starts several metres away.
+  const c=p.climb;
+  c.enter=Math.max(.14,Math.hypot(p.x-s.x,p.z-grip)/7);
+  c.exit=Math.abs(c.z-grip)/7;
+  c.duration=c.enter+c.exit+(s.h-s.y)/(p.kind==='crawler'?3.5:p.isZombie?4.6:6.7);
   return true;
 }
 // Approach on terrain, then grip, climb and pull directly into the opening.
@@ -161,8 +171,9 @@ export function enterKeep(m,z,dt){
 export function tickTrack(p,dt){
   const c=p.climb;
   const t=p.climbProgress=Math.min(1,p.climbProgress+dt/c.duration);
-  const enter=smooth(clip(t/.16)),exit=smooth(clip((t-.82)/.18));
-  let rise=clip((t-.16)/.66);
+  const a=c.enter?c.enter/c.duration:.16,b=c.exit?c.exit/c.duration:.18;
+  const enter=smooth(clip(t/a)),exit=smooth(clip((t-1+b)/b));
+  let rise=clip((t-a)/(1-a-b));
   if(p.kind==='crawler'){
     const pulls=Math.ceil(Math.abs(c.y-c.fromY)/.95)*Math.PI*2;
     rise-=.78*Math.sin(rise*pulls)/pulls;

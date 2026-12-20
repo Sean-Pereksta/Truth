@@ -203,7 +203,7 @@ export class Lobby {
     mode.querySelector('strong').textContent=current[0];
     mode.querySelector('span').textContent=s.map==='forsaken'&&p.variant==='siege'?
       'Protect the lower altar against fifteen waves.':current[1];
-    $('briefing').textContent=s.map==='forsaken'?'Survive four floors · Buy permanent weapons and open gates with Obols':zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
+    $('briefing').textContent=s.map==='forsaken'?'Four floors · Buy armor and weapons · Find Sunbreak beneath the rose window':zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
       current===crystalSiege?'Best of 3 · '+CRYSTAL_ROUND_SECONDS/60+' min per round · '+(p.bots[0].team?'Crimson defends first':'Gold attacks first'):
       p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders · 6s respawn':'Gold attackers · 2.8s respawn')+' · Switch sides in Setup':
       (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+
@@ -401,7 +401,7 @@ export class Lobby {
         '<p><b>Crystal Siege</b> · '+crystalSiege[1]+' Reach the fort from the forest floor or cross the canopy bridges. Attack crystals A, B and C in any order. A flashing radar letter marks a crystal under attack.</p>':
         '<p><b>Siege</b> · Gold attacks a door, breaks the inner wall, then occupies the temple. Crimson defends from the firing slits. Hold R, X or Use near a gate inside to build or repair after attacks stop. In Zombies, building costs 75 Obols and repairs cost 30.</p>')+
       ((inGame?this.arenaSiege:p.mode==='siege')?'<p>'+siegeReturns+'</p>':'')+
-      '<p><b>Forsaken Citadel</b> · R, X or Use buys a gate or weapon. Press again at an open ladder to climb or descend. Q, Y or the gear button cycles all weapons bought this run.</p>'+
+      '<p><b>Forsaken Citadel</b> · R, X or Use buys gates, armor (A) and weapons (W). Walk or jump into an open ladder and hold forward. Use at the top to descend. Armor heals you and raises max HP for this run. Find the hammer (H) beneath the ballroom rose window. Q, Y or the gear button cycles owned weapons.</p>'+
       '<p><b>Zombies</b> · Press R or X at a station. Blessings cycle at shrines. Call for help when down, or hold Interact beside a teammate to revive.</p></details>'+
       primary('done','Done')+(!inGame?'<a class="secondary" href="https://www.catnmice.com/lobby/lobby.html">Cat’N Mice lobby</a>':''));
     for (const name of ['name','quality','sensitivity','volume']){
