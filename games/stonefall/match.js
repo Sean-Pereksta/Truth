@@ -14,6 +14,7 @@ import {BASE_HP,activate,armorOf,chill,heal,perfectWindow,replenish} from './equ
 import {cleanBuild} from './build.js';
 import {fortify,initFort,defender,defend,batter,strikeGate,attackerTeam,resetCrystals,winCrystalRound} from './siege.js';
 import {rebound,settle,RADIUS} from './rebound.js';
+import {crawlerHit,crawlerParts,CRAWLER_REACH} from './crawler.js';
 import {swingContact} from './contact.js';
 
 const NAMES = ['Nysa','Maron','Ione','Krios','Zeno','Thera','Attis','Kyra','Orion','Tyro','Aster','Melek'];
@@ -80,9 +81,11 @@ function thrust(match,p,shot,w) {
   let first=Infinity, target;
   for(const q of match.actors()) {
     if(!q.hp || q.hidden || q.shield || !match.isEnemy(p,q))continue;
-    if(Math.hypot(q.x-x,q.y-p.y,q.z-z)>w.range)continue;
+    const crawler=q.kind==='crawler';
+    if(Math.hypot(q.x-x,q.y-p.y,q.z-z)>w.range+(crawler?CRAWLER_REACH:0))continue;
     const scale=q.scale||1;
-    const t=bodyTime(x-q.x,y-q.y,z-q.z,dx,dy,dz,BODY*scale,0,q.isZombie?1.9*scale:bodyHeight(q));
+    const t=crawler?crawlerHit(q,match.time,x,y,z,dx,dy,dz).t:
+      bodyTime(x-q.x,y-q.y,z-q.z,dx,dy,dz,BODY*scale,0,q.isZombie?1.9*scale:bodyHeight(q));
     if(t<first){first=t;target=q;}
   }
   if(target && clearLine(match,x,y,z,dx*first,dy*first,dz*first))
@@ -351,20 +354,31 @@ export class Match {
       p.swing=input?.aim?2:side<-.45?0:side>.45?1:(p.swing+1)%3;
       shot.swing=p.swing;
       shot.swingMs=Math.round(Math.min(.52,p.cooldown*.96)*1000);
-      let closest=w.range, target=null;
+      let closest=w.range, target=null,contact=null;
       for (const q of this.actors()) {
         if (!q.hp || !this.isEnemy(p,q) || q.shield) continue;
         const d=dist(p,q);
+        if(q.kind==='crawler'&&!q.hidden&&d<=closest+CRAWLER_REACH){
+          // A hand may clear a corner or enter the arc before the chest.
+          crawlerParts(q,this.time,(u,v,depth,r,zone)=>{
+            if(zone!=='arm')return;
+            const distance=Math.hypot(x-u,z-depth);
+            if(distance>=closest||Math.hypot(distance,p.y-q.y)>w.range||
+                Math.abs(angle(Math.atan2(x-u,z-depth)-p.yaw))>.79)return;
+            if(!clearLine(this,x,y,z,u-x,v-y,depth-z))return;
+            closest=distance;target=q;contact={x:u,y:v,z:depth};
+          });
+        }
         if (d>closest || Math.abs(angle(Math.atan2(x-q.x,z-q.z)-p.yaw))>.79) continue;
         if (Math.hypot(d,p.y-q.y)>w.range||!this.visible(p,q)) continue;
         const origin=p.y+bodyHeight(p)*.5;
         if(!clearLine(this,x,origin,z,q.x-x,q.y+bodyHeight(q)*.5-origin,q.z-z))continue;
-        closest=d; target=q;
+        closest=d; target=q; contact=null;
       }
       if(!target)strikeGate(this,p,w,shot);
       if (target) {
         const hp=target.hp;
-        const point=swingContact(p,target);
+        const point=contact||swingContact(p,target);
         this.hit(p,target,weapon,false,point.x,point.y,point.z,w.damage);
         if(target.hp<hp&&p.hp){
           if(weapon===11){replenish(p,18);p.slideCooldown=0;}
@@ -424,6 +438,17 @@ export class Match {
     let target=null,headshot=false;
     for (const q of this.actors()) {
       if (!q.hp || !this.isEnemy(by,q)) continue;
+      if(q.kind==='crawler'){
+        const bound=CRAWLER_REACH+SHOT;
+        if(Math.abs(q.x-x)>Math.abs(dx)+bound||Math.abs(q.z-z)>Math.abs(dz)+bound||
+            Math.abs(q.y-y)>Math.abs(dy)+bound)continue;
+        // Low detail begins at nine metres. Only include the baked hand
+        // position on casts long enough for that silhouette to be visible.
+        const distant=(s.originX-q.x)**2+(s.originZ-q.z)**2>=81;
+        const hit=crawlerHit(q,this.time,x,y,z,dx,dy,dz,SHOT,distant);
+        if(hit.t<t){t=hit.t;target=q;headshot=hit.headshot&&!s.bounced;}
+        continue;
+      }
       const scale=q.scale||1,r=BODY*scale+SHOT;
       if (Math.abs(q.x-x)>Math.abs(dx)+r || Math.abs(q.z-z)>Math.abs(dz)+r) continue;
       const height=q.isZombie?1.9*scale:(q.crouch||q.slide?bodyHeight(q):1.9);

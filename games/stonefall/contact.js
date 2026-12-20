@@ -33,7 +33,8 @@ export function localHit(p,event,offsetX=0,offsetZ=0){
   const s=Math.sin(p.yaw),c=Math.cos(p.yaw);
   const lateral=dx*c-dz*s,front=-dz*c-dx*s;
   const level=dy/stature(p),scale=p.kind==='crawler'?1:p.scale||1;
-  const zone=event.headshot||level>.785?'head':level<.465?'leg':
+  const zone=p.kind==='crawler'&&!event.headshot&&Math.abs(lateral)>.177&&front>.04?'arm':
+    event.headshot||level>.785?'head':level<.465?'leg':
     Math.abs(lateral)>.156*scale&&level>.54?'arm':'chest';
   const side=lateral<0?-1:1;
   const strength=limit(.53+event.damage/128,.63,1.32);
