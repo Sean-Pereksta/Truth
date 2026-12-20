@@ -42,11 +42,15 @@ Scenes advance automatically. Select **Pause → Options** for the default readi
 | Reading speed | R | RB | Speed multiplier |
 | Skip | Hold Esc | Hold B | Hold Skip |
 
-Marta and Otto respond to the decisions you make, the people you help and what you uncover. Check their letters in **Family**. Return to camp as the story unfolds for new conversations. Both parents can come home on either story path. After the credits, the remaining local quests, bounties, vaults and restoration work are still available.
+Marta and Otto respond to the decisions you make, the people you help and what you uncover. Check their letters and your choices in **Family**. Both parents can come home on either story path. After the credits, the remaining local quests, bounties, vaults and restoration work are still available. A replay remembers who won the race and who had joined you at that point in the story.
 
 ## Orchard Camp and the countryside
 
 Use the command tent at **Orchard Camp** outside Berlin. The site grows as people arrive. The map lights up buildings as their services become available.
+
+Look for **✦** beside a friend’s name. The seven companions each have three optional conversations, including one after their personal quest. Select either answer or close the conversation to come back later. Read your replies in **Journal → Companions**. For Marta and Otto you can also look under **Family**.
+
+![Pearl and Nyx remember the orchard race at the campfire](media/last-train-fire.jpg)
 
 - Visit the **Cottage** to catch up with family. Check the **Kitchen** for a meal and the **Hospital** for supplies and better treatment. Stop in at the **Garden** to remember the people the village has lost.
 - Choose a companion at the **Barracks**, train through **Journal → Companions**, or try the **Training grounds** to test damage. The **Radio** carries leads from residents. **Command** organizes the defense.
@@ -184,7 +188,7 @@ From `games/operation-whiskerfall`, use Node.js to create a portable HTML file. 
 node tools/build-golden-crossing.cjs ../Operation-Whiskerfall.html
 ```
 
-The simulation tests use the Node.js test runner. The browser test requires Playwright and Chromium, or set `CHROME_PATH` to a local Chrome executable. It runs offline, once at desktop size and once at landscape touch size, with simulated gamepads and a fixed clock. The battle and equipment checks use staged saves and scripted movement. Run these commands to exercise both entry points.
+The simulation tests use the Node.js test runner. The browser suites require Playwright and Chromium, or set `CHROME_PATH` to a local Chrome executable. They run offline at desktop and touch sizes, with simulated gamepads and a fixed clock. The battle, equipment and later story checks use staged saves and scripted movement. Run these commands to exercise both entry points.
 
 ```sh
 node --test tests/golden-crossing.test.cjs tests/last-train.test.cjs

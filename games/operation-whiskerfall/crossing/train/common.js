@@ -274,3 +274,137 @@ function drawCommon() {
     c = old;
   }
 }
+
+// Seen in the close conversations, in front of the two actors. The flames
+// use one fixed path at different phases so the path cache stays bounded.
+function eveningFire(t) {
+  c.save();
+  c.translate(800, 626);
+  const base = sin(9.3 * t),
+    sway = sin(3.8 * t);
+  oval(0, 10, 118, 27, '#3218238c');
+  glow(0, 5, 342, '255,153,40', 0.55 + 0.04 * base, 0.34);
+  for (const s of [-1, 1]) {
+    c.save();
+    c.scale(s, 1);
+    c.rotate(-0.21);
+    pen('M-68 -26 L74 -26 L79 1 L-68 1Z', velour('#9f4423', '#4a2523', 0, -25, 0, 0), '#2e1921', 3);
+    for (const k of [0, 7, 16]) thread(-49, -2 - k, -8, -14 - k, 68, -3 - k, '#502423', 2.7);
+    oval(-68, -12, 12, 14, '#c57130', '#472125', 3);
+    oval(-66, -13, 6, 8, null, '#773d22', 2);
+    c.restore();
+  }
+  const flame =
+    'M-35 -29C-66 -60 -12 -75 -32 -130Q2 -115 -2 -77Q27 -93 18 -140C70 -76 25 -80 43 -53C71 -11 -19 9 -35 -29Z';
+  for (let i = 0; i < 6; i++) {
+    const k = sin(5.7 * t + i * 3.8),
+      reach = i < 3 ? 1 : 0.52;
+    c.save();
+    c.translate(((i % 3) - 1) * 33, -2);
+    c.rotate(0.12 * k + 0.1 * sway);
+    c.scale(i % 2 ? 0.74 : -0.77, reach * (0.65 + 0.19 * k + (i % 3 === 1 ? 0.43 : 0)));
+    pen(flame, velour(i < 3 ? '#fc701d' : '#ffa232', i < 3 ? '#ffbd36' : '#fff8ab', 0, -123, 0, -29), null);
+    c.restore();
+  }
+  glow(0, -87, 235, '255,147,30', 0.34 + 0.065 * base);
+  glow(0, -47, 64, '255,239,129', 0.53 + 0.09 * sway);
+  for (let i = 0; i < 16; i++) {
+    const k = mod(t * (0.24 + (i % 4) * 0.064) + i / 16, 1),
+      x = 54 * cos(32 * i + 3 * k) + k * 54,
+      y = -55 - 245 * k;
+    glow(x, y, 9, '255,140,28', 0.65 * (1 - k));
+    line(x, y, x + 2, y - 4, 'rgba(255,232,144,' + (1 - k) + ')', 3.2);
+  }
+  c.restore();
+}
+function drawCampTalk(e, dt) {
+  const scene = e.campScene;
+  scene.time += dt;
+  const { m, listener, time: t, answer } = scene;
+  const stage = m.setting,
+    age = t - (scene.beat || 0),
+    small = W / H < 0.98,
+    low = H < 506;
+  const w = small ? 928 : 1440;
+  const z = min(W / w, H / (small ? 1130 : 875)) * (1 + 0.027 * steady(t / 5));
+  setStage(800, small ? 694 : low ? 573 : 487, z);
+  c.beginPath();
+  c.rect(0, 0, 1600, 900);
+  c.clip();
+  const field = stage === 'fire';
+  if (field) {
+    c.drawImage(art.firelight, 0, 0, 1600, 900);
+    for (let i = 0; i < 20; i++) {
+      const x = 136 + mod(i * 431 + t * 17, 1350),
+        y = 240 + 184 * sin(0.32 * t + 12.4 * i);
+      glow(x, y, 8, '255,227,99', 0.31 + 0.31 * cos(1.15 * t + i * 1.5));
+    }
+  } else if (stage === 'kitchen') {
+    backdrop('kitchen');
+    kitchenLight(t, 0.13);
+  } else roomBackdrop({ command: 11, ward: 2, shed: 6, bike: 6 }[stage], t);
+  if (stage === 'ward') stageProp('medicine', 304, 648, 153);
+  if (stage === 'shed') stageProp('bench', 265, 711, 312);
+  const x = small ? 197 : field ? 259 : 226,
+    size = small ? 1.87 : 2,
+    y = field ? 615 : 652,
+    talk = age < min(11, e.text.length * 0.062) && age % 2.78 < 2.36,
+    mood =
+      answer != null
+        ? m.replies[answer][2] || 'calm'
+        : ['inquiry', 'names', 'answers', 'door', 'stitches', 'bike', 'pocket', 'first'].includes(m.id)
+          ? 'worried'
+          : 'calm';
+  const warm = mood === 'laugh' || mood === 'joy';
+  const shared = m.id === 'scarf' || m.id === 'pins' || m.id === 'unarmed';
+  const height = 551 + sin(t * 2.9) * 3,
+    span = m.id === 'scarf' ? 109 : 90;
+  const over = [];
+  const lamp = stage === 'bike' && answer === 0 ? {} : null;
+  actor(listener, 800 - x, y + 5, size, t, {
+    plain: true,
+    look: 0.76,
+    mood: warm ? 'joy' : mood === 'worried' || mood === 'sad' ? 'worried' : 'calm',
+    handle: shared && { x: 800 - span, y: height, over },
+    grip: lamp,
+    stretch: lamp ? 0.83 + 0.14 * steady(age) : 0,
+    reach: lamp ? 0.72 : 0,
+    tilt: answer != null ? 0.095 * sin(min(1, age / 0.56) * Math.PI) : -0.035,
+    gaze: field ? 0.6 * max(0, sin(0.84 * t) - 0.58) : 0,
+  });
+  actor(e.who, 800 + x, y, size, t, {
+    plain: stage === 'kitchen',
+    look: -0.78,
+    mood,
+    talk,
+    tilt: -0.025 + 0.052 * sin(2 * age),
+    handle: shared && { x: 800 + span, y: height - 6, over },
+    stretch: talk ? 0.21 + 0.09 * sin(t * 4.7) : 0.02,
+    reach: talk ? 0.16 + 0.1 * sin(t * 2.83) : 0,
+    gaze: field && !talk ? 0.42 * max(0, sin(t)) : 0,
+    lean: 0.016 * sin(t * 3),
+  });
+  if (field) {
+    eveningFire(t);
+    glow(800, 525, 456, '255,151,31', 0.26 + 0.025 * sin(t * 9));
+  } else if (stage === 'bike') {
+    stageProp('cycle', 838, 695, 353);
+    if (lamp) {
+      evidenceProp('lamp', lamp.x, lamp.y + 119, 137, false);
+      glow(lamp.x, lamp.y + 75, 164, '255,216,103', 0.53);
+    }
+  } else if (stage === 'kitchen' && m.id === 'supper') {
+    stageProp('table', 776, 916, 477);
+    steam(765, 584, t);
+  } else if (m.id === 'scarf') familyFrame(1, 800, height, 190, -0.04);
+  else if (shared) evidenceProp('map', 800, height + 101, 217, false);
+  else if (stage === 'command') {
+    c.fillStyle = velour('#9c5b28', '#46221b', 0, 590, 0, 753);
+    c.fillRect(519, 609, 562, 292);
+    for (const h of [613, 635, 643]) line(521, h, 1079, h, '#38201e', 4);
+    evidenceProp('radio', 800, 631, 213);
+  }
+  for (const paintPaw of over) paintPaw();
+  c.restore();
+  darkCorners(0.36);
+}

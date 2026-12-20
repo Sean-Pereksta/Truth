@@ -370,30 +370,25 @@ function familyLeaf() {
     t = S.story;
   if (journal.film) return memoryAlbum();
   const q = sideStories.find((q) => q.ally === 5 + n);
-  const answers = campaign.flatMap((q) =>
-    q.steps.filter(
-      (s) =>
-        s.choice &&
-        Object.hasOwn(t.choices, s.choice) &&
-        (n
-          ? ['drawing', 'bridge', 'evidence', 'father', 'letter', 'fritz']
-          : ['promise', 'pearl', 'informant', 'evac']
-        ).includes(s.choice),
-    ),
-  );
+  const events = n
+    ? ['drawing', 'model', 'bridge', 'fritz', 'evidence', 'letterroom', 'letter', 'father', 'future']
+    : ['informant', 'pearl', 'birthday', 'promise', 'rain', 'evac'];
+  const replies = [...campaign.flatMap((q) => q.steps), ...Object.values(interiors).flatMap((r) => r.tasks)];
+  const answers = events.flatMap((choice) => {
+    const step = replies.find((s) => s.choice === choice);
+    return step && Object.hasOwn(t.choices, choice) ? [step.answers[t.choices[choice]]] : [];
+  });
   return [
     `<div class="leafIntro">${photo(n + 1, n ? 'Dad' : 'Mama')}<small>FAMILY &nbsp; · &nbsp; ${n ? 'ENGINEER' : 'NURSE'}</small>
     <h2>${who}</h2><h3>${familyNames[n][state]}</h3><p>${familyWords[n][state]}</p></div>
     ${
       answers.length
-        ? `<h3>What I told them</h3>${answers
-            .slice(-3)
-            .map((s) => `<p class="written">“${s.answers[t.choices[s.choice]]}”</p>`)
-            .join('')}`
+        ? `<h3>What I chose</h3>${answers.map((answer) => `<p class="written">“${answer}”</p>`).join('')}`
         : ''
     }
     ${!n && t.films.includes('letter') ? `<div class="evidence"><small>MARTA’S LETTER</small><p class="written">My little Nyx,<br>Your father says I shouldn’t write to you anymore. He believes you have made your choice.<br>I still leave the porch light on.<br>Wherever you are, please be safe.<br>Love, Mama.</p></div>` : ''}
-    <div class="bookReward"><small>PERSONAL QUEST</small><p>${q.title} · ${sideFinished(q.id) ? 'Complete' : available('s' + q.id) ? 'Available' : 'After ' + campaign[offeredAt(q)].title}</p></div>`,
+    <div class="bookReward"><small>PERSONAL QUEST</small><p>${q.title} · ${sideFinished(q.id) ? 'Complete' : available('s' + q.id) ? 'Available' : 'After ' + campaign[offeredAt(q)].title}</p></div>
+    ${conversationNotes(n + 5)}`,
     btn('bookSide:' + q.id, 'Personal quest', 'primary') + btn('bookFilms', 'Memory album'),
   ];
 }
@@ -458,7 +453,8 @@ function companionLeaf() {
     `<div class="leafIntro">${photo(portraitOrder.indexOf(name), name)}<small>${helperTitles[n].toUpperCase()} &nbsp; · &nbsp; ${title.toUpperCase()}</small>
     <h2>${name}</h2><p>${helperField[n]}</p></div><p class="written">${ready ? '“' + companionRemark(n) + '”' : 'Joins after “' + campaign[allyGates[n]].title + '”.'}</p>
     <h3>Field training</h3><ol class="bookList">${['Stronger assistance', 'Quicker response', 'Signature technique · ' + ['Double signal', 'Group dressing', 'Arc welder', 'Twin strike', 'Diversion', 'Triage', 'Blackout'][n]].map((s, i) => `<li class="${rank > i ? 'complete' : i === rank ? 'current' : ''}"><b>${rank > i ? '✓' : '○'}</b>${s}</li>`).join('')}</ol>
-    <div class="bookReward"><small>PERSONAL QUEST</small><p>${sideFinished(q.id) ? '✓ ' : ''}${q.title} · ${q.reward}</p></div>`,
+    <div class="bookReward"><small>PERSONAL QUEST</small><p>${sideFinished(q.id) ? '✓ ' : ''}${q.title} · ${q.reward}</p></div>
+    ${conversationNotes(n)}`,
     btn('bookSide:' + q.id, 'Personal quest', 'primary') +
       btn(
         'trainAlly:' + n,

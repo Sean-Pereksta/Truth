@@ -326,7 +326,9 @@ function useHome(v, i) {
     if (n === 4)
       return item(
         'Pearl',
-        'Look there. Two crooked initials. We promised our first race would never count. I still think that’s because you lost.',
+        filmFacts('opening').winner === 0
+          ? 'Look there. Two crooked initials. I tried to tell you the first race didn’t count. You made me wash every last plate.'
+          : 'Look there. Two crooked initials. We promised our first race would never count. I still think that’s because you lost.',
       );
     if (n === 5) return setVisitPhase(v, 6, [402, 698]);
     if (n === 6)

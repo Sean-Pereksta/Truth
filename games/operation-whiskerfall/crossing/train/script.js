@@ -12,9 +12,8 @@ function sequence(room, ...beats) {
 function screenplay(id, s = S) {
   const t = s.story,
     a = t.choices;
-  const saved = benefit('doctor', s),
-    mercy = Object.values(t.bosses).filter((x) => x === 0).length;
-  const fruit = t.visit?.finish === 0;
+  const facts = filmFacts(id, s),
+    helped = (kind) => facts.neighbors?.some((n) => sideStories[n].benefit === kind);
   switch (id) {
     case 'opening':
       return [
@@ -25,9 +24,11 @@ function screenplay(id, s = S) {
           ['Otto', 'It runs a little fast. That way you’ll always be home in time for supper.', 'pass', 5],
           [
             'Marta',
-            fruit
+            facts.winner === 0
               ? 'Our champion has earned the first dumpling.'
-              : 'Pearl left a note. Apparently there’s a new world champion.',
+              : facts.winner === 1
+                ? 'Pearl left a note. Apparently there’s a new world champion.'
+                : 'Two champions. I think we can spare two dumplings.',
             'kept',
           ],
         ),
@@ -173,7 +174,7 @@ function screenplay(id, s = S) {
         ['Nyx', 'Then help us now.', 'hands', 4.5],
         [
           'Marta',
-          saved
+          facts.doctor
             ? 'Tell the doctor he can have the ward. We’re getting them all out.'
             : 'Lumi will need the green bag. Start with the bed by the window.',
           'help',
@@ -249,7 +250,7 @@ function screenplay(id, s = S) {
         ['Saffron', 'One last check. Berlin is listening.', 'Saffron'],
         [
           'Lumi',
-          saved
+          helped('doctor')
             ? 'The doctor is at the second station. We have room.'
             : 'Medical stations ready. I’ve marked the doors with red lanterns.',
           'Lumi',
@@ -271,14 +272,15 @@ function screenplay(id, s = S) {
         ],
         [
           'Fritz',
-          mercy || benefit('recruit', s)
+          facts.mercy || helped('deserter')
             ? 'They remember how you treated the others. A whole company just put down its arms.'
             : 'I know these lads. Give me a minute on the loudspeaker.',
           'Fritz',
         ],
-        s.missions.length > 0 && [
+        facts.neighbors.length > 0 && [
           'Saffron',
-          s.missions.length + ' calls answered. Every spare cart is on the road.',
+          (facts.neighbors.length === 1 ? 'One call' : facts.neighbors.length + ' calls') +
+            ' answered. Every spare cart is on the road.',
           'Saffron',
         ],
         ['Pearl', 'You’re stuck with me to the end, you know.', 'Pearl'],
@@ -293,8 +295,50 @@ function screenplay(id, s = S) {
         ['General', 'Then you can all watch what happens to this city without me.', 'alarm'],
         ['Pearl', 'The relays, Nyx!', 'flash', 1.8],
       );
-    case 'homecoming':
+    case 'homecoming': {
+      const picture = helped('photo') ? 1 : helped('orchestra') ? 6 : helped('tools') ? 5 : 2;
+      const onTheMantel = {
+        1: ['Pearl', 'You put my family right beside yours.'],
+        2: ['Nyx', 'Look at my feet. I couldn’t even reach the pedals.'],
+        5: ['Otto', 'That’s Cinder on his first day. He’d already broken my best spanner.'],
+        6: ['Marta', 'Frida sent this one. We were still singing when the sun came up.'],
+      };
       return [
+        ...sequence('mantel', [...onTheMantel[picture], 'frame']).map((b) => ({ ...b, picture })),
+        ...sequence(
+          'window',
+          a.rain === 0 && ['Nyx', '“My little Nyx. It’s raining. I put the bucket under the leak.”', 'read'],
+          a.rain === 0 && ['Nyx', '“I wish you were here to trip over it.”', 'smile'],
+          a.rain === 0 && ['Marta', 'I nearly crossed that bit out.', 'reply'],
+          a.rain === 1 && ['Nyx', 'Mama, why is there a line through this name?', 'read'],
+          a.rain === 1 && [
+            'Marta',
+            'I turned her away. She came back that evening with a uniform over her dress.',
+            'admit',
+          ],
+          a.rain === 1 && ['Nyx', 'Did you let her in?', 'ask'],
+          a.rain === 1 && ['Marta', 'Yes. I should have let her in the first time.', 'reply'],
+          a.future != null && ['', '', 'arrive', 2.5],
+          a.future === 0 && [
+            'Otto',
+            helped('station')
+              ? 'The platform at our little station could use a bench. Would you draw me one?'
+              : 'There’s nowhere to sit outside the ward. Would you help me build a bench?',
+            'offerBench',
+          ],
+          a.future === 0 && [
+            'Nyx',
+            'Two benches. A low one for the little ones. I’ll show you in the morning.',
+            'tomorrow',
+          ],
+          a.future === 1 && [
+            'Otto',
+            'I brought your stool over from the workshop. I thought I’d put it…',
+            'stool',
+          ],
+          a.future === 1 && ['Otto', 'Where would you like it?', 'listen'],
+          a.future === 1 && ['Nyx', 'Here, by the window. I like to draw in the morning.', 'tomorrow'],
+        ),
         ...sequence(
           'dinner',
           ['', '', 'quiet', 4.1],
@@ -313,6 +357,7 @@ function screenplay(id, s = S) {
         ...sequence('dinner', ['', '', 'laugh', 4.5]),
         ...sequence('home', ['', '', 'sunset', 7], ['', '', 'credits', 17]),
       ];
+    }
   }
   return [];
 }

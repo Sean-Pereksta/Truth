@@ -51,6 +51,7 @@ async function loadPaint() {
     'title-heroes',
     'porch',
     'meadow',
+    'firelight',
     'album',
     'evidence',
     'settlement',

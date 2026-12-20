@@ -13,6 +13,11 @@ function shotFrame(f, b, q) {
     return [800 + 282 * p, 450 - 38 * p, 1 + 0.81 * p];
   }
   if (r === 'dinner' && a === 'hands') return [800, 461, 1.18];
+  if (r === 'mantel') return [754 + 86 * m, 419, 1.36 - m * 0.15];
+  if (r === 'window') {
+    const open = a === 'arrive' ? m : +['offerBench', 'stool', 'listen', 'tomorrow'].includes(a);
+    return [655 + open * 195, 433, 1.36 - open * 0.31];
+  }
   if (r === 'gift') return [790, 448, 1.1 + slow * 0.22];
   if (r === 'fight') return [780 + (b.who === 'Otto' ? 123 : b.who === 'Nyx' ? -125 : 0), 443, 1.23];
   if (r === 'ward') {
@@ -60,6 +65,7 @@ function paintShot(f, b, q) {
     });
   const sc = { t, a, q, p: steady(q), draw, room, f, b };
   if (room === 'gift' || room === 'dinner' || room === 'fight' || room === 'reunion') supperShot(sc);
+  else if (room === 'mantel' || room === 'window') beforeSupper(sc);
   else if (room === 'years' || room === 'road' || room === 'home' || room === 'garage') yardShot(sc);
   else if (room === 'ward' || room === 'clinic') wardShot(sc);
   else if (room === 'signal' || room === 'office' || room === 'cab') towerShot(sc);
@@ -114,6 +120,7 @@ function openingCard(q) {
   c.restore();
 }
 function closingCard(q) {
+  const facts = filmFacts('homecoming');
   const rows = [
     ['Operation Whiskerfall', 1.22],
     ['THE LAST TRAIN HOME', 0.7],
@@ -123,13 +130,15 @@ function closingCard(q) {
     ['Saffron, Lumi, Cinder and Fritz', 0.86],
     [''],
     ['The families of nine regions', 0.88],
-    [S.missions.length + ' neighbors helped on the way home', 0.7],
     [
-      Object.keys(S.story.bosses).length
-        ? 'And those who laid down their arms'
-        : 'And those still finding their way',
-      0.68,
+      facts.neighbors.length === 1
+        ? 'One neighbor helped on the way home'
+        : facts.neighbors.length
+          ? facts.neighbors.length + ' neighbors helped on the way home'
+          : 'The nurses under the red lanterns',
+      0.7,
     ],
+    [facts.mercy ? 'And those who laid down their arms' : 'And those still finding their way', 0.68],
     [''],
     ['Golden Crossing', 1.04],
     ['The Operation Whiskerfall team', 0.82],
@@ -204,6 +213,138 @@ function birthdayCake(x, y, t, candle) {
   }
   c.restore();
 }
+function familyFrame(n, x, y, w, angle) {
+  const sheet = art.album,
+    sw = sheet.width / 3,
+    sh = sheet.height / 3,
+    h = (w * sh) / sw;
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  c.shadowBlur = 24;
+  c.shadowOffsetY = 12;
+  c.shadowColor = '#190c1bdb';
+  for (const [i, ink] of [
+    [25, '#35191c'],
+    [21, '#b6753b'],
+    [16, '#623019'],
+    [13, '#e9c581'],
+    [4, '#543122'],
+  ]) {
+    c.fillStyle = ink;
+    c.fillRect(-w / 2 - i, -h / 2 - i, w + 2 * i, h + 2 * i);
+    c.shadowColor = 'transparent';
+  }
+  c.drawImage(sheet, (n % 3) * sw + 5, floor(n / 3) * sh + 5, sw - 10, sh - 10, -w / 2, -h / 2, w, h);
+  for (const u of [-1, 1])
+    for (const v of [-1, 1]) {
+      oval((w / 2 + 17) * u, (h / 2 + 17) * v, 4, 4, '#ffe7a2', '#5f3526', 2);
+    }
+  const shine = c.createLinearGradient(-w * 0.57, -h / 3, w / 3, h / 2);
+  shine.addColorStop(0, '#fff9cd63');
+  shine.addColorStop(0.38, '#fff4e125');
+  shine.addColorStop(0.39, '#fff4e100');
+  c.fillStyle = shine;
+  c.fillRect(-w / 2, -h / 2, w, h);
+  c.restore();
+}
+function beforeSupper({ room, t, b, a, draw, p }) {
+  backdrop('kitchen');
+  if (room === 'mantel') {
+    kitchenLight(t, 0.5);
+    c.fillStyle = velour('#3d1d1a', '#8e482d', 0, 558, 0, 749);
+    c.fillRect(0, 569, 1600, 331);
+    for (const y of [574, 606, 632, 668, 792]) line(0, y, 1600, y, '#fda05262', 4);
+    familyFrame(0, 365, 423, 327, -0.075);
+    familyFrame(3, 1258, 426, 313, 0.067);
+    familyFrame(b.picture, 808, 418, 466, -0.015);
+    stageProp('watch', 587, 666, 166, false);
+    glow(572, 596, 82, '255,185,34', 0.24);
+    for (let i = 0; i < 27; i++) {
+      const k = mod(i / 27 + t * 0.12, 1);
+      oval(
+        150 + 47 * i + sin(i * 23 + t) * 38,
+        668 - k * 481,
+        2.1,
+        2.1,
+        'rgba(255,227,146,' + 0.55 * sin(Math.PI * k) + ')',
+      );
+    }
+    return;
+  }
+  kitchenLight(t, 0.09);
+  const rain = S.story.choices.rain === 0,
+    entering = a === 'arrive';
+  const dad = entering || ['offerBench', 'stool', 'listen', 'tomorrow'].includes(a);
+  const warm = rain || a === 'tomorrow';
+  const paw = {};
+  const enter = entering ? p : +dad;
+  draw('Marta', 832, 681, 1.75, enter * 1.35 - 0.72, {
+    plain: true,
+    mood: warm ? 'joy' : 'worried',
+    tilt: a === 'admit' ? 0.085 : -0.025,
+    tail: 0.32,
+  });
+  if (dad) {
+    const swing = entering ? sin(Math.PI * p) : 0;
+    draw('Otto', 1719 - 508 * enter, 713, 1.82, -0.81, {
+      walk: swing,
+      mood: a === 'tomorrow' ? 'joy' : 'worried',
+      reach: a === 'offerBench' ? 0.69 : 0.12,
+      stretch: a === 'offerBench' ? 0.81 : 0.12,
+      tilt: a === 'listen' ? -0.08 : 0,
+    });
+  }
+  draw('Nyx', 463, 713, 1.89, 0.75, {
+    plain: true,
+    grip: paw,
+    cradle: 0.37,
+    stretch: 0.32 - 0.06 * enter,
+    reach: -0.36,
+    otherBend: 1.24,
+    bend: 1.26,
+    gaze: a === 'read' ? 1 : a === 'smile' ? 1 - p : 0,
+    turn: 0.41 + 0.51 * enter,
+    tilt: a === 'read' ? 0.073 : -0.012,
+    mood: a === 'read' ? 'calm' : warm ? 'joy' : 'sad',
+    control: () => {
+      const x = paw.x - 43;
+      if (rain) {
+        c.save();
+        c.translate(x - 7, paw.y - 36);
+        c.rotate(-0.15);
+        c.fillStyle = '#f8e5b7';
+        c.fillRect(-54, -49, 108, 97);
+        for (const v of [-38, -30, -22, -14]) {
+          for (let j = 0; j < 3; j++) {
+            const k = -43 + j * 29;
+            thread(k, v, k + 14, v - 3, k + 19 + sin(j + v) * 7, v, '#9c6141', 2);
+          }
+        }
+        c.restore();
+      }
+      evidenceProp(rain ? 'letter' : 'book', x, paw.y + 47, 129, false);
+    },
+  });
+  glow(363, 255, 365, '255,197,83', 0.13);
+}
+function supperChair(x, floorY, s) {
+  c.save();
+  c.translate(x, floorY);
+  c.scale(s, 1);
+  oval(-12, -5, 124, 22, '#2518206b');
+  const oak = velour('#945331', '#4e2422', -76, -172, 106, 2);
+  for (const leg of [-81, 60]) {
+    line(leg, -108, leg - 7, -5, '#391c25', 24);
+    line(leg, -108, leg - 7, -5, '#864328', 17);
+    line(leg - 5, -79, leg - 9, -13, '#bc733c', 3);
+  }
+  pen('M-109 -113L-121 -241Q-111 -281 20 -250L27 -114Z', oak, '#391c25', 6);
+  pen('M-113 -235Q-98 -259 9 -238L8 -223Q-76 -241 -113 -219Z', '#c3814a', '#4d2724', 3);
+  pen('M-113 -115Q-65 -131 85 -116L90 -88Q-12 -74 -113 -90Z', oak, '#391c25', 5);
+  thread(-101, -104, 3, -96, 83, -103, '#ca874d', 4);
+  c.restore();
+}
 function supperShot({ t, a, q, p, draw, room, f, b }) {
   backdrop('kitchen');
   const opening = f.id === 'opening',
@@ -264,10 +405,18 @@ function supperShot({ t, a, q, p, draw, room, f, b }) {
   }
   const child = opening && !fight;
   const tension = ['sorry', 'angry', 'miss', 'nod', 'hands'].includes(a);
-  const join = a === 'hands' ? p : 0;
-  const reach = a === 'reach' ? 0.95 : join;
-  const nyx = 431 + (fight ? 16 : 0) - (a === 'exit' ? p * 654 : 0);
-  const otto = 1126;
+  const together = a === 'hands',
+    join = together ? steady(q / 0.57) : 0,
+    meet = together ? steady((q - 0.12) / 0.51) : 0,
+    lift = Math.sin(Math.PI * meet),
+    across = [],
+    paws = [];
+  const reach = a === 'reach' ? 0.95 : 0;
+  const nyx = 431 + (fight ? 16 : 0) - (a === 'exit' ? p * 654 : 0) + 43 * meet;
+  const otto = 1126 - 39 * meet;
+  const seated = a !== 'exit';
+  supperChair(427, 789, 1);
+  supperChair(1129, 781, -1);
   const concern = fight
     ? 'worried'
     : tension
@@ -279,28 +428,40 @@ function supperShot({ t, a, q, p, draw, room, f, b }) {
         : laugh
           ? 'laugh'
           : 'joy';
-  draw('Marta', 787, 650, 1.91, -0.33, {
+  draw('Marta', 787, 650 + join * 20, 1.91, -0.33, {
     mood: concern,
     plain: true,
     stretch: reach,
     reach: reach,
-    tilt: reach * 0.09,
+    tilt: (reach + join) * 0.09,
+    handle: together && { x: 710 - 93 * join, y: 582 - 23 * join - 62 * sin(join * Math.PI), over: across },
+    otherHandle: together && {
+      x: 865 + 96 * join,
+      y: 582 - 26 * join - 58 * sin(join * Math.PI),
+      over: across,
+    },
   });
-  draw('Otto', otto, 745, 1.92, a === 'listen' ? -0.65 + 1.54 * p : -0.64, {
+  draw('Otto', otto, 727, 1.92, a === 'listen' ? -0.65 + 1.54 * p : -0.64, {
+    seated: true,
     mood: fight ? 'angry' : concern,
     tail: cold ? 0.2 : 1,
     tilt: a === 'nod' ? 0.17 * sin(q * TAU) : 0,
     closed: a === 'nod' && q < 0.55,
-    stretch: a === 'warning' ? 0.86 : join * 0.83,
-    reach: a === 'warning' ? 0.83 : join,
+    stretch: a === 'warning' ? 0.86 : 0,
+    reach: a === 'warning' ? 0.83 : 0,
+    lean: -0.1 * meet,
+    handle: together && { x: 1049 - 68 * meet, y: 658 - 83 * meet - 43 * lift, over: paws },
   });
-  draw('Nyx', nyx, 760, child ? 1.6 : 1.76, a === 'exit' ? -0.84 : 0.72, {
+  draw('Nyx', nyx, seated ? 736 : 760, child ? 1.6 : 1.76, a === 'exit' ? -0.84 : 0.72, {
+    seated,
     child,
     walk: a === 'exit' ? 1 : 0,
     mood: fight || a === 'angry' ? 'angry' : concern,
     tail: cold ? 0.15 : 1,
-    stretch: a === 'plead' ? 0.8 : join * 0.95,
-    reach: a === 'plead' ? 0.59 : join,
+    stretch: a === 'plead' ? 0.8 : 0,
+    reach: a === 'plead' ? 0.59 : 0,
+    lean: 0.11 * meet,
+    handle: together && { x: 501 + 98 * meet, y: 673 - 95 * meet - 44 * lift, over: paws },
     plain: true,
   });
   if (['static', 'radio', 'listen'].includes(a)) {
@@ -319,22 +480,11 @@ function supperShot({ t, a, q, p, draw, room, f, b }) {
       );
     }
   }
-  stageProp('table', 772, 959, 641);
-  steam(762, 557, t);
-  glow(939, 530, 139, '255,179,38', 0.25 + sin(9 * t) * 0.04);
-  if (a === 'hands') {
-    for (const s of [-1, 1]) {
-      const x = 780 + s * (65 + 114 * p),
-        y = 523 + 75 * p;
-      thread(783 + 68 * s, 495, 784 + 104 * s, 561, x, y, '#5f392f', 42);
-      thread(783 + 68 * s, 495, 784 + 104 * s, 561, x, y, '#ffe7ba', 37);
-      c.save();
-      c.translate(x, y);
-      c.scale(1.79, 1.79);
-      velvetPaw(s * 6, 0, actorColors.Marta, -s * 0.74, s);
-      c.restore();
-    }
-  }
+  stageProp('table', 767, 990, 599);
+  steam(757, 619, t);
+  glow(921, 597, 139, '255,179,38', 0.25 + sin(9 * t) * 0.04);
+  for (const drawPaw of paws) drawPaw();
+  for (const drawPaw of across) drawPaw();
 }
 const bellMood = (a) => (a === 'laugh' ? 'laugh' : a === 'plan' ? 'calm' : 'joy');
 

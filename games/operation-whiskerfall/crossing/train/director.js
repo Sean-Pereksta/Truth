@@ -63,6 +63,7 @@ function endFilm() {
     return;
   }
   Object.assign(t.choices, f.answers);
+  rememberFilm(f.id);
   t.speed = f.speed;
   t.auto = f.auto;
   show('');

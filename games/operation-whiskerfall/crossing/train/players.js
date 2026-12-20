@@ -200,7 +200,7 @@ function actorEar(z, sign, fold, t) {
   pen('M-17 -24 Q-7 -43 13 -54', null, '#ffda9788', 3);
   c.restore();
 }
-function actorEye(z, side, look, blink, sad, angry, laugh, cry) {
+function actorEye(z, side, look, blink, sad, angry, laugh, cry, gaze) {
   c.save();
   c.translate(side * (25 - abs(look) * 3), 1);
   c.scale(side, 1);
@@ -214,7 +214,7 @@ function actorEye(z, side, look, blink, sad, angry, laugh, cry) {
     pen(eye, velour('#b8958b', '#fff6d8', 0, -13, 0, 1), feltInk, 2.1);
     c.save();
     c.clip(drawings.get(eye));
-    c.translate(side * look * 3, 0);
+    c.translate(side * look * 3, gaze * 4.8);
     oval(0, 0, 12.8, 16.6, velour('#27192a', z[4], 0, -11, 0, 11), '#3d211e', 1);
     for (let j = 0; j < 9; j++) {
       const a = 0.1 + 0.36 * j;
@@ -277,7 +277,7 @@ function actorFur(name, z, look) {
   }
   c.restore();
 }
-function actorFace(name, z, look, mood, t, talk, phase, eyesClosed) {
+function actorFace(name, z, look, mood, t, talk, phase, eyesClosed, gaze = 0) {
   const angry = +(mood === 'angry' || name === 'General'),
     sad = +['worried', 'cry', 'sad', 'tired'].includes(mood);
   const joy = mood === 'joy',
@@ -333,7 +333,7 @@ function actorFace(name, z, look, mood, t, talk, phase, eyesClosed) {
   c.translate(look * 13.5, 2 + sad * 3 + sin(t * 1.8) * 0.68);
   c.scale(1 - abs(look) * 0.13, 1);
   if (!dark) pen('M-47 16Q-20 17 0 -2Q16 15 43 16Q35 45 0 48Q-34 45 -47 16Z', z[3], null);
-  for (const s of [-1, 1]) actorEye(z, s, look, blink, sad, angry, laugh, mood === 'cry' ? 0.93 : 0);
+  for (const s of [-1, 1]) actorEye(z, s, look, blink, sad, angry, laugh, mood === 'cry' ? 0.93 : 0, gaze);
   for (const s of [-1, 1]) {
     c.save();
     c.scale(s, 1);
@@ -503,6 +503,27 @@ function knotScarf(name, z, sign, walk, wind, child) {
       for (let i = 0; i < 3; i++) oval(-23 + i * 6, -69, 2.6, 3.6, '#c79840', '#ffdf73', 1);
   }
 }
+// A paw can take the position of a prop or meet another actor. Convert a
+// stage-space contact into local coordinates after the body has moved.
+function placePaw(arm, target, x, y, size, stance, relativeY) {
+  const u = (target.x - x) / size,
+    v = (target.y - y) / size - relativeY;
+  arm[1] = u * cos(stance) + v * sin(stance);
+  arm[2] = v * cos(stance) - u * sin(stance);
+}
+// At a table the upper arm goes behind the cloth, the cuff and paw above.
+// Queue only the real forearm in that case, preserving the elbow transform.
+function drawForearm(z, arm, front, bend, over) {
+  if (!over) return coatArm(z, ...arm, front, 1, bend);
+  const at = c.getTransform();
+  over.push(() => {
+    c.save();
+    c.setTransform(at);
+    c.lineJoin = c.lineCap = 'round';
+    coatArm(z, ...arm, front, 1, bend);
+    c.restore();
+  });
+}
 function actor(name, x, y, size, t, pose = {}) {
   const z = pose.local?.palette || actorColors[name] || actorColors.Fritz;
   const {
@@ -584,31 +605,29 @@ function actor(name, x, y, size, t, pose = {}) {
   ];
   // Tools can drive the paw (lever) or follow it (watch). Resolve in the
   // actor's own coordinate system, including breathing and forward lean.
-  if (pose.handle) {
-    const u = (pose.handle.x - x) / size,
-      v = (pose.handle.y - y) / size - relativeY;
-    arms[1][1] = u * cos(stance) + v * sin(stance);
-    arms[1][2] = v * cos(stance) - u * sin(stance);
-  }
+  if (pose.handle) placePaw(arms[1], pose.handle, x, y, size, stance, relativeY);
+  if (pose.otherHandle) placePaw(arms[0], pose.otherHandle, x, y, size, stance, relativeY);
   if (pose.grip) {
     const [, u, v] = arms[1];
     pose.grip.x = x + size * (u * cos(stance) - v * sin(stance));
     pose.grip.y = y + size * (u * sin(stance) + v * cos(stance) + relativeY);
   }
-  const bend = pose.bend ?? 1;
-  coatArm(z, ...arms[0], false, 0, pose.cradle ? -1 : 1);
+  const bend = pose.bend ?? 1,
+    otherBend = pose.otherBend ?? (pose.cradle ? -1 : 1);
+  coatArm(z, ...arms[0], false, 0, otherBend);
   coatArm(z, ...arms[1], true, 0, bend);
-  if (!pose.cradle) coatArm(z, ...arms[0], false, 1);
+  if (!pose.cradle) drawForearm(z, arms[0], false, 1, pose.otherHandle?.over);
   actorCostume(name, z, child, travel, sign, wind, walk);
+  if (pose.control) knotScarf(name, z, sign, walk, wind, child);
   if (pose.control) {
     c.save();
     c.setTransform(scene);
     pose.control();
     c.restore();
   }
-  coatArm(z, ...arms[1], true, 1, bend);
-  if (pose.cradle) coatArm(z, ...arms[0], true, 1, -1);
-  knotScarf(name, z, sign, walk, wind, child);
+  drawForearm(z, arms[1], true, bend, pose.handle?.over);
+  if (pose.cradle) coatArm(z, ...arms[0], true, 1, otherBend);
+  if (!pose.control) knotScarf(name, z, sign, walk, wind, child);
   c.translate(0, -7);
   c.save();
   c.translate(turn * 5, -146 + (mood === 'sad' || mood === 'cry' ? 5 : 0));
@@ -619,7 +638,7 @@ function actor(name, x, y, size, t, pose = {}) {
       (talk ? 0.029 * sin(t * 13) : 0),
   );
   if (child) c.scale(1.1, 1.1);
-  actorFace(name, z, turn, mood, t, talk, phase, pose.closed);
+  actorFace(name, z, turn, mood, t, talk, phase, pose.closed, pose.gaze);
   if (pose.local) townAccessories(pose.local, turn);
   if (!child && !plain) actorHat(name, z);
   c.restore();

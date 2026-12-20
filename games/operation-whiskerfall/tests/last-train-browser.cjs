@@ -427,6 +427,79 @@ async function touchJourney(test) {
   );
 }
 
+async function returnToCamp({ run, hit }, touch = false) {
+  await run(() => {
+    const d = newPatrol();
+    d.orchard = null;
+    d.muted = true;
+    d.story.chapter = 31;
+    d.story.films = filmList.slice();
+    d.story.choices = { pearl: 0, rain: 0, future: 1 };
+    d.missions = [31];
+    startState(d, true);
+    playerMenu = 1;
+    show('camp', 0);
+    driveTestFrames(4);
+  });
+  await hit('fireTalk:5');
+  await run(() => driveTestFrames(5));
+  assert.equal(await run(() => encounter.campScene.m.id), 'supper');
+  await hit('close');
+  assert.deepEqual(await run(() => [menu, pendingMoment(5).id, playerMenu]), ['camp', 'supper', 1]);
+  await hit('fireTalk:5');
+  await hit('reply:1');
+  assert.deepEqual(
+    await run(() => [
+      encounter.campScene.answer,
+      testSlot().story.conversations.supper,
+      S.story.meals > S.seconds,
+    ]),
+    [1, 1, true],
+  );
+  await hit('reply:0');
+  await hit('facility:9');
+  await hit('fireTalk:0');
+  assert.equal(
+    await run(() => {
+      driveTestFrames(8);
+      return encounter.campScene.listener;
+    }),
+    'Pearl',
+  );
+  await hit('reply:0');
+  await hit('reply:0');
+  await hit('facility:0');
+  await hit('houseBook:2');
+  assert(await run(() => panel.innerText.includes('Extra cinnamon, please.')));
+  await hit('bookFilms');
+  const snapshot = await run(() => JSON.stringify(testSlot()));
+  await hit('filmReplay:homecoming');
+  assert.deepEqual(
+    await run(() => {
+      const f = filmRun;
+      driveTestFrames(8, 0.1);
+      const picture = filmBeat(f).picture;
+      const actions = [];
+      for (const a of ['read', 'arrive', 'stool', 'hands', 'crash', 'sunset', 'credits']) {
+        f.index = f.beats.findIndex((b) => b.action === a);
+        enterBeat(f);
+        f.elapsed = f.duration * 0.65;
+        driveTestFrames(3);
+        actions.push(filmBeat(f).action);
+      }
+      skipFilm(f);
+      return [picture, actions, menu];
+    }),
+    [1, ['read', 'arrive', 'stool', 'hands', 'crash', 'sunset', 'credits'], 'journal'],
+  );
+  assert.equal(await run(() => JSON.stringify(testSlot())), snapshot);
+  console.log(
+    'PASS · ' +
+      (touch ? 'Touch' : 'Desktop') +
+      ' camp conversations, second scout, journal and personalized dinner replay',
+  );
+}
+
 async function workbench({ run, hit }) {
   await run(() => {
     const d = newPatrol();
@@ -605,11 +678,13 @@ async function interiorsAndPuzzles({ run, key, hit }, touch = false) {
     await loadouts(desktop);
     await workbench(desktop);
     await interiorsAndPuzzles(desktop);
+    await returnToCamp(desktop);
     await desktop.page.context().close();
     const phone = await screen(browser, true);
     await touchJourney(phone);
     await workbench(phone);
     await interiorsAndPuzzles(phone, true);
+    await returnToCamp(phone, true);
     await phone.page.context().close();
     assert.deepEqual(errors, []);
     console.log('PASS · ' + path.basename(game) + ' campaign offline');

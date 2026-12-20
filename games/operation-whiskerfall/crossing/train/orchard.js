@@ -83,6 +83,8 @@ function radioTune() {
 }
 function fireTalk(n) {
   if (!availableFriend(n)) return;
+  const moment = pendingMoment(n);
+  if (moment) return talkAtCamp(moment, campPlot);
   const after = mainFinished(29),
     at = campPlot;
   const chats = [
@@ -130,11 +132,12 @@ function fireTalk(n) {
           ? 'You saved the bridge I nearly signed away. I went back yesterday to hear the footsteps on it.'
           : null;
   const lines = [
-    chats[n][Number(after)],
-    extra,
-    companionRemark(n),
-    bonded(n) ? personalQuest(n).after : null,
-  ].filter(Boolean);
+    ...new Set(
+      [chats[n][Number(after)], extra, companionRemark(n), bonded(n) ? personalQuest(n).after : null].filter(
+        Boolean,
+      ),
+    ),
+  ];
   const msg = lines[meeting % lines.length],
     q = personalQuest(n);
   speak(
@@ -174,7 +177,7 @@ function facility(i) {
     btn(action, text, main ? 'primary' : '', busy || no);
   const talk = (n) =>
     availableFriend(n)
-      ? pick('fireTalk:' + n, (t.greetings['chat' + n] == null ? '✦ ' : '') + 'Talk to ' + friendNames[n])
+      ? pick('fireTalk:' + n, (wantsToTalk(n) ? '✦ ' : '') + 'Talk to ' + friendNames[n])
       : '';
   const withCrew = (...ns) => '<div class="campChat">' + ns.map(talk).join('') + '</div>';
   const title = full
@@ -242,7 +245,9 @@ function facility(i) {
         const secs = max(0, Math.ceil(t.meals - S.seconds));
         desc = secs
           ? 'Well fed · ' + secs + ' s left.'
-          : 'Fresh apple dumplings restore 38 health and give 28% faster stamina recovery for ' +
+          : (['Crisp-edged apple dumplings', 'Double-cinnamon dumplings'][t.conversations.supper] ||
+              'Fresh apple dumplings') +
+            ' restore 38 health and give 28% faster stamina recovery for ' +
             (benefit('kitchen') ? 'four' : 'three') +
             ' minutes.';
         const cost = mealCost();
@@ -316,7 +321,7 @@ function facility(i) {
 }
 function orchardMenu() {
   const builtCount = plots.filter((p) => built(p.i)).length;
-  const next = [5, 6, 3, 4, 2, 1, 0].find((n) => availableFriend(n) && !S.story.greetings['chat' + n]);
+  const next = [5, 6, 3, 4, 2, 1, 0].find((n) => availableFriend(n) && wantsToTalk(n));
   const invite =
     next != null && campPlot === 9 && next !== 0
       ? btn(

@@ -963,6 +963,8 @@ function frame(now) {
     reelStep(d);
   } else if (menu === 'encounter' && encounter?.rod) {
     moveFloat(d);
+  } else if (menu === 'encounter' && encounter?.campScene) {
+    drawCampTalk(encounter, d);
   } else if (menu === 'encounter' && encounter?.live) {
     drawInteriorSpeech(d);
   } else if (activeSlot < 0) {

@@ -280,11 +280,11 @@ function filedClues(token) {
       .join('')}</div>`
   );
 }
-function evidenceProp(id, x, y, size = 45) {
+function evidenceProp(id, x, y, size = 45, shadow = true) {
   const sheet = art.evidence,
     n = objectNames.indexOf(id),
     w = sheet.width / 4;
-  oval(x, y, 21, 7, '#120f2068');
+  if (shadow) oval(x, y, 21, 7, '#120f2068');
   c.drawImage(
     sheet,
     (n % 4) * w + 4,

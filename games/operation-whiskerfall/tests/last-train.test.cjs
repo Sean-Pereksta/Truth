@@ -68,6 +68,94 @@ fieldTest('A legacy patrol keeps ranks, both builds and paid work. Only unpaid w
   assert.equal(S.rpg.xp, xp);
   assert.equal(S.rank.saber, 44);
 });
+fieldTest('The album remembers the race and the neighbors present on the first showing', () => {
+  S.story.visit = newVisit('home');
+  S.story.visit.finish = 0;
+  S.story.films = ['opening'];
+  rememberFilm('opening');
+  S.story.visit = null;
+  S.story.chapter = 31;
+  S.missions = [35];
+  for (const id of ['armband', 'rollcall', 'homecoming']) {
+    S.story.films.push(id);
+    rememberFilm(id);
+  }
+  const script = (id) =>
+    screenplay(id)
+      .map((b) => b.text)
+      .join(' ');
+  assert.match(script('opening'), /Our champion/);
+  assert.match(script('rollcall'), /A whole company/);
+  assert.match(script('rollcall'), /One call answered/);
+  const atDinner = recordedScenes.map(script);
+  S.missions.push(16, 28, 31, 50);
+  S.dead.push(14);
+  S.story.bosses[14] = 0;
+  S = roundTrip();
+  assert.deepEqual(atDinner, recordedScenes.map(script));
+  assert.deepEqual(S.story.memories.homecoming, { neighbors: [35], mercy: 0 });
+  const altered = JSON.parse(JSON.stringify(S));
+  altered.story.memories.rollcall.neighbors.push(201);
+  assert(!parseSave(JSON.stringify(altered)));
+  delete S.story.memories;
+  S = roundTrip();
+  assert.match(script('opening'), /Two champions/);
+  assert.match(script('armband'), /Tell the doctor/);
+  assert.deepEqual(S.story.memories.homecoming, { neighbors: S.missions, mercy: 1 });
+});
+fieldTest(
+  'Both scouts can answer or leave all 21 camp conversations and keep the replies in their journal',
+  () => {
+    const initial = S;
+    assert.equal(new Set(campMoments.map((m) => m.id)).size, 21);
+    for (let i = 0; i < 7; i++) assert(!pendingMoment(i));
+    for (const choice of [0, 1]) {
+      S = roundTrip(initial);
+      if (choice) S.second = newScout();
+      S.story.chapter = 31;
+      S.story.films = filmList.slice();
+      S.story.choices = { pearl: choice, fritz: choice, rain: choice, evidence: choice };
+      S.missions = sideStories.filter((q) => q.ally != null).map((q) => q.id);
+      const xp = S.rpg.xp,
+        coins = S.coins;
+      for (let n = 0; n < 7; n++) {
+        playerMenu = choice;
+        for (let k = 0; k < 3; k++) {
+          const m = pendingMoment(n);
+          assert(m);
+          fireTalk(n);
+          assert.equal(encounter.who, friendNames[n]);
+          if (n === 3 || n > 4 || !choice) assert.equal(encounter.campScene.listener, 'Nyx');
+          if (choice && n === 4) assert.equal(encounter.campScene.listener, 'Pearl');
+          assert.equal(encounter.answers.length, 2);
+          respond('close');
+          assert.equal(menu, 'camp');
+          assert.equal(pendingMoment(n), m);
+          fireTalk(n);
+          respond('reply', choice);
+          assert.equal(encounter.text, m.replies[choice][1]);
+          respond('reply', 0);
+          assert.equal(menu, 'camp');
+          S = roundTrip();
+          assert.equal(S.story.conversations[m.id], choice);
+          assert(savedConversations(n).includes(m.replies[choice][0]));
+          assert(savedConversations(n).includes(m.replies[choice][1]));
+        }
+        assert(!pendingMoment(n));
+        assert(!wantsToTalk(n));
+      }
+      assert.equal(S.coins, coins);
+      assert.equal(S.rpg.xp, xp);
+      assert(S.story.meals > S.seconds);
+      assert.equal(Object.keys(S.story.conversations).length, 21);
+      S.story.conversations.inquiry = 2;
+      assert(!parseSave(JSON.stringify(S)));
+      delete S.story.conversations;
+      S = roundTrip();
+      assert.equal(pendingMoment(3).id, 'dishes');
+    }
+  },
+);
 fieldTest('Switching tracked quests preserves both numbered pins through the credits', () => {
   S.story.chapter = 30;
   for (const k of ['s28', 's29']) assert(pinQuest(k, false));
@@ -546,6 +634,10 @@ fieldTest(
       assert.equal(S.story.choices.confide, choice);
       assert(scoutLevel() >= 40 && scoutLevel() <= 43, scoutLevel());
       assert.equal(S.story.films.length, 12);
+      assert.deepEqual(Object.keys(S.story.memories).sort(), recordedScenes.slice().sort());
+      assert.equal(S.story.memories.homecoming.neighbors.length, 0);
+      assert.equal(S.story.memories.opening.winner >= 0, true);
+      const originalScene = recordedScenes.map((id) => screenplay(id));
       const receipt = JSON.stringify(S);
       for (const id of filmList) {
         assert(playMemory(id));
@@ -556,6 +648,10 @@ fieldTest(
       for (let id = 0; id < 63; id++) workThrough('s' + id);
       assert.equal(sideDone.size, 63);
       assert.equal(S.missions.length, 63);
+      assert.deepEqual(
+        originalScene,
+        recordedScenes.map((id) => screenplay(id)),
+      );
       assert.equal(scoutLevel(), 50);
       if (mate()) assert.equal(scoutLevel(mate()), 50);
       const coins = S.coins;

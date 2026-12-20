@@ -282,6 +282,25 @@ const choiceList = [
   'confide',
   ...campaign.flatMap((q) => q.steps.filter((s) => s.choice).map((s) => s.choice)),
 ];
+// The race result disappears when the prologue ends. Rescue and surrender
+// counts continue changing even after dinner. Keep only the facts that each
+// scene actually uses, alongside the receipt for the first showing.
+const recordedScenes = ['opening', 'armband', 'rollcall', 'homecoming'];
+function filmFacts(id, s = S) {
+  const prior = s.story.memories?.[id];
+  if (prior) return prior;
+  if (id === 'opening') return { winner: s.story.visit?.kind === 'home' ? s.story.visit.finish : -1 };
+  if (id === 'armband') return { doctor: benefit('doctor', s) };
+  if (id === 'rollcall' || id === 'homecoming')
+    return {
+      neighbors: s.missions.slice(),
+      mercy: Object.values(s.story.bosses).filter((choice) => choice === 0).length,
+    };
+  return {};
+}
+function rememberFilm(id, s = S) {
+  if (recordedScenes.includes(id) && !s.story.memories[id]) s.story.memories[id] = filmFacts(id, s);
+}
 function stepFromStamp(stamp) {
   const res = typeof stamp === 'string' && /^([cs])(\d{1,2})\.(\d{1,2})$/.exec(stamp);
   if (res) return (res[1] === 'c' ? campaign : sideStories)[+res[2]]?.steps[+res[3]];
@@ -328,6 +347,20 @@ function validStory(s) {
     !dict(t.greetings, (k, v) => /^[a-z0-9]{1,20}$/.test(k) && integerWithin(v, 0, 1000000)) ||
     !dict(t.marks, (k, v) => stepFromStamp(k)?.r === v)
   )
+    return false;
+  if (t.memories === undefined) t.memories = {};
+  if (
+    !dict(t.memories, (id, facts) => {
+      if (!recordedScenes.includes(id) || !t.films.includes(id) || !recordObject(facts)) return false;
+      if (id === 'opening') return integerWithin(facts.winner, -1, 1);
+      if (id === 'armband') return typeof facts.doctor === 'boolean';
+      return unique(facts.neighbors, (id) => sideFinished(id, s)) && integerWithin(facts.mercy, 0, 15);
+    })
+  )
+    return false;
+  for (const id of t.films) rememberFilm(id, s);
+  if (t.conversations === undefined) t.conversations = {};
+  if (!dict(t.conversations, (id, r) => Object.hasOwn(momentById, id) && integerWithin(r, 0, 1)))
     return false;
   const legalPin = (k) =>
     typeof k === 'string' && /^(main|s(0|[1-9]\d?))$/.test(k) && available(k, s) && !!trackedStep(k, s);
