@@ -547,17 +547,13 @@ function placeStage(v) {
   setStage(cam.x, cam.y, cam.z);
 }
 function visitSteps(a, b, t, blue = false) {
-  if (!S.story.paws || !b || dist(a, b) < 120) return;
-  const dir = angle(a, b),
-    dx = cos(dir),
-    dy = sin(dir);
-  for (let d = 56, i = 0; d < dist(a, b) - 40 && i < 12; i++, d += 48) {
-    const offset = i % 2 ? 7 : -7;
-    const x = a.x + d * dx + dy * offset,
-      y = a.y + d * dy - dx * offset;
-    if (blue) oval(x, y, 11, 11, '#87f7f8', feltInk, 2);
-    else goldenPaw(x, y, dir, 0.78 + 0.21 * sin(t * 4.8 - i * 0.7), 1.46);
+  const slot = blue ? 'pearlSteps' : 'nyxSteps';
+  if (!S.story.paws) {
+    visitFX[slot] = null;
+    return;
   }
+  visitFX[slot] ??= new Pawprints(60, 1.29, blue);
+  visitFX[slot].paint(a, b, t);
 }
 function brightPin(x, y, t, text = '!', aqua = false, scale = 1) {
   c.save();

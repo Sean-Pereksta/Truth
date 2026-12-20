@@ -35,6 +35,40 @@ function fieldTest(name, run) {
     vm.runInContext('(' + run.toString() + ')()', box, { filename: name });
   });
 }
+fieldTest('Pawprints stay still, appear ahead, dissolve underfoot and retire on a turn', () => {
+  const cat = { x: 0, y: 0 },
+    goal = { x: 1010, y: 0 },
+    trail = new Pawprints(48, 1);
+  const path = [{ x: 0, y: 0 }, { x: 410, y: 0 }, goal];
+  const frameAt = (t) => trail.follow(cat, goal, t, path);
+  const history = new Map();
+  for (let i = 0; i < 180; ++i) {
+    if (i > 32) cat.x += 3;
+    const list = frameAt(i / 60);
+    if (i === 32) assert(list.length > 0 && list.length <= 4);
+    if (i === 99) assert(list.length > 4 && list.length <= 7);
+    for (const print of list) {
+      assert(print.x >= cat.x);
+      assert(print.alpha > 0 && print.alpha <= 1);
+      if (!history.has(print.at)) history.set(print.at, []);
+      history.get(print.at).push({ ...print });
+    }
+  }
+  const record = history.get(48 * 13.25);
+  assert(record.length > 35);
+  assert(record.every((p) => p.x === record[0].x && p.y === record[0].y));
+  assert(record[0].alpha < 0.06 && record.at(-1).alpha < 0.06);
+  assert(Math.max(...record.map((mark) => mark.alpha)) > 0.89);
+  assert(record.slice(-10).every((m, i, list) => i === 0 || m.alpha < list[i - 1].alpha));
+  const point = { x: cat.x, y: 400 };
+  assert(trail.follow(cat, point, 3).some((m) => m.x > cat.x + 20));
+  for (let i = 1; i <= 90; i++) trail.follow(cat, point, 3 + i / 60);
+  const idle = trail.follow(cat, point, 4.5);
+  assert(idle.length > 0 && idle.length <= 4 && idle.every((m) => Math.abs(m.x - cat.x) < 6));
+  assert.deepEqual(trail.follow(cat, point, 4.5), idle);
+  trail.follow(cat, null, 4.6);
+  assert.equal(trail.follow(cat, null, 4.9).length, 0);
+});
 fieldTest('A legacy patrol keeps ranks, both builds and paid work. Only unpaid work can be collected', () => {
   S.second = newScout();
   S.rank = { saber: 5, woodland_carbine: 2, armor_0: 4 };

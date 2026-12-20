@@ -268,10 +268,11 @@ function paintContacts(q, t) {
       y: o.y + 420,
       render: () => {
         const h = person ? 75 : item ? 57 : 56;
-        if ((o.main || o.pin) && name) label(name, o.x, o.y * D - h, o.main ? '#fff2bd' : '#bffff2', 15);
+        const named = (o.main || o.pin) && name;
+        if (named) label(name, o.x, o.y * D - h, o.main ? '#fff2bd' : '#bffff2', 15);
         brightPin(
           o.x,
-          o.y * D - h - 6,
+          o.y * D - h - (named ? 23 : 6),
           t,
           o.pin ? String(o.pin) : o.main ? '!' : '?',
           !o.main,

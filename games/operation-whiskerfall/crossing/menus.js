@@ -423,6 +423,7 @@ function show(next, selectedId = null) {
   // Put notifications above the current prompts. A shop or camp can
   // have different actions in range of the two scouts at the same time.
   (next ? document.body : $('prompts')).append($('toast'));
+  if (menu === 'vault' && next !== 'vault' && !chamber) cancelVaultPrep();
   menu = next;
   $('visitHUD').hidden = !!next || !S.story.visit;
   document.body.classList.toggle('inVisit', !!S.story.visit && !next);
@@ -441,6 +442,9 @@ function show(next, selectedId = null) {
     return;
   }
   if (menu === 'camp') campPlot = selectedId != null ? +selectedId : 9;
+  if (menu === 'vault' && site?.action === 'vault') prepareVaultFloor(entryNumber(site), 0);
+  if (menu === 'prize' && chamber?.won && !chamber.trial && chamber.depth < 2)
+    prepareVaultFloor(chamber.v, chamber.depth + 1);
   if (menu === 'pause') pauseSection = 0;
   if (menu === 'bag') {
     focusItem = selectedId || weapon(currentScout()).id;
@@ -1587,6 +1591,7 @@ function menuAct(a) {
         endOperation('Rehearsal over · supplies restored');
         return;
       }
+      releaseVaultFloor();
       chamber = null;
       if (operation) endOperation();
       partyRest();
@@ -1627,6 +1632,7 @@ function menuAct(a) {
 }
 function startState(d, paired = false) {
   if (activeSlot < 0) selectSlot(0);
+  releaseVaultFloor();
   chamber = null;
   defense = null;
   visit = null;

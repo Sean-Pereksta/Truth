@@ -26,6 +26,7 @@ function enterPassage(k) {
   if (!trialOpen(k) || defense) return;
   const z = zones[k.r],
     outside = chamber?.surface || { x: S.x, y: S.y, foes: foes.filter((f) => f.hp > 0) };
+  releaseVaultFloor();
   clearScene();
   const u = (chamber = {
     routeTo: k,
@@ -222,7 +223,6 @@ function passageStone(u) {
   return layer;
 }
 function passageGround(u) {
-  u.floor ??= passageStone(u);
   c.save();
   c.fillStyle = '#070816';
   c.fillRect(cam.x - 2350, cam.y * D - 1800, 4700, 3600);

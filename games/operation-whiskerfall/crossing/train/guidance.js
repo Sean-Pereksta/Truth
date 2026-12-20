@@ -128,6 +128,10 @@ function updateTrail(goal, full = false) {
   let closest = Infinity,
     found = -1;
   const path = currentTrail.path;
+  if (path.length === 2 && dist(S, path[1]) < 550 && pawLine(S, path[1], 13)) {
+    trailIndex = 1;
+    return;
+  }
   for (let k = 0; k < path.length; k++) {
     const d = dist(S, path[k]);
     if (d < closest && d < 115 && pawLine(S, path[k], 13)) {
@@ -153,50 +157,179 @@ function pawLength(goal) {
   const p = currentTrail?.path[trailIndex];
   return p && dist(currentTrail.goal, goal) <= 5 ? dist(S, p) + p.left : dist(S, goal);
 }
-function goldenPaw(x, y, heading, alpha, scale = 1) {
+// Mark the ground, not the screen. A print belongs to one position on the
+// route. Only its opacity changes as the scout approaches or passes it.
+class Pawprints {
+  constructor(stride, size, aqua = false) {
+    this.stride = stride;
+    this.size = size;
+    this.aqua = aqua;
+    this.visible = [];
+    this.fading = [];
+    this.walk = 0;
+  }
+  layout(walker, goal, route, t) {
+    this.fading = this.visible
+      .filter((p) => p.alpha > 0.025)
+      .map((p) => ({ ...p, startAlpha: p.alpha, retired: t }));
+    this.visible = [];
+    this.route = route;
+    this.goal = goal && { x: goal.x, y: goal.y };
+    this.started = t;
+    this.firstLeft = null;
+    this.prints = [];
+    this.edges = [];
+    if (!goal) return;
+    const line = route || [walker, goal];
+    // Measure from the destination so retracing or extending a straight
+    // path does not change the stride phase or exchange left and right.
+    let back = 0,
+      at = this.stride * 1.25;
+    for (let i = line.length - 1; i > 0; --i) {
+      const a = line[i - 1],
+        b = line[i],
+        d = dist(a, b);
+      if (d < 0.01) continue;
+      const u = (b.x - a.x) / d,
+        v = (b.y - a.y) / d;
+      this.edges.push({ x: b.x, y: b.y, u, v, d, back });
+      while (at <= back + d) {
+        const side = this.prints.length % 2 ? -1 : 1,
+          offset = side * this.stride * 0.102;
+        const x = b.x - u * (at - back) + v * offset,
+          y = b.y - v * (at - back) - u * offset;
+        this.prints.push({ x, y, at, angle: atan2(v, u) + side * 0.068 });
+        at += this.stride;
+      }
+      back += d;
+    }
+    this.total = back;
+  }
+  project(p) {
+    let closest = Infinity,
+      left = 0;
+    for (const e of this.edges) {
+      const x = e.x - p.x,
+        y = e.y - p.y;
+      const f = clamp(x * e.u + y * e.v, 0, e.d);
+      const d = (x - f * e.u) ** 2 + (y - f * e.v) ** 2;
+      if (d < closest) {
+        closest = d;
+        left = e.back + f;
+      }
+    }
+    return { left, miss: Math.sqrt(closest) };
+  }
+  follow(p, goal, t, route = null) {
+    const dt = clamp(t - (this.time ?? t), 0, 0.12);
+    const moved = this.prev ? dist(this.prev, p) : 0;
+    if (p !== this.scout || t < this.time || moved > 180 || t - this.time > 0.75) {
+      this.goal = null;
+      this.visible = [];
+      this.fading = [];
+      this.walk = 0;
+      this.lastMove = t - 2;
+    } else if (moved > 0.04) this.lastMove = t;
+    this.scout = p;
+    this.prev = { x: p.x, y: p.y };
+    this.time = t;
+    const active = t - this.lastMove < 0.42;
+    this.walk += ((active ? 1 : 0) - this.walk) * (1 - Math.exp(-dt * (active ? 8 : 2.2)));
+    if (
+      Boolean(goal) !== Boolean(this.goal) ||
+      (goal && (route !== this.route || dist(goal, this.goal) > 22))
+    )
+      this.layout(p, goal, route, t);
+    if (goal) {
+      let { left, miss } = this.project(p);
+      // A free walk across a room has no road geometry. Keep its original
+      // track unless the cat steps off it, then dissolve to the new bearing.
+      if (!route && miss > this.stride * 0.82) {
+        this.layout(p, goal, null, t);
+        left = this.total;
+      }
+      this.visible = [];
+      this.firstLeft ??= left;
+      const reach = this.stride * (3.54 + 3.38 * this.walk);
+      const toGoal = steady((dist(p, goal) - this.stride * 1.19) / (this.stride * 1.35));
+      for (let i = this.prints.length - 1; i >= 0; i--) {
+        const mark = this.prints[i],
+          ahead = left - mark.at;
+        if (ahead < 0) continue;
+        if (ahead > reach) break;
+        // Reveal the nearest steps first on a new route. Once walking,
+        // advance a soft leading edge and erase each pad at the cat's feet.
+        const order = max(0, (this.firstLeft - mark.at) / this.stride - 0.65);
+        const appear = steady((t - this.started + 0.038 - 0.055 * order) / 0.31);
+        const far = steady((reach - ahead) / (this.stride * 1.78));
+        const near = steady(ahead / (this.stride * 0.96));
+        const alpha = appear * far * near * toGoal * (0.53 + 0.39 * this.walk);
+        if (alpha > 0.003) this.visible.push({ ...mark, alpha });
+      }
+    }
+    this.fading = this.fading.filter((mark) => {
+      mark.alpha =
+        mark.startAlpha *
+        (1 - steady((t - mark.retired) / 0.25)) *
+        steady(dist(p, mark) / (this.stride * 0.6));
+      return mark.alpha > 0.003;
+    });
+    return this.fading.concat(this.visible);
+  }
+  paint(p, goal, t, route, checkTerrain = false) {
+    for (const m of this.follow(p, goal, t, route)) {
+      if (checkTerrain && obstacle(m.x, m.y, 5, false, true)) continue;
+      goldenPaw(m.x, m.y, m.angle, m.alpha, this.size, this.aqua);
+    }
+  }
+}
+
+const pawPadShape =
+  'M-6 3 C-4.4 1 -3 -1.1 0 -1.1 C3 -1.1 4.4 1 6 3 C9.5 7 6.9 10.6 3.2 9.3 C1.1 8.6 -1.1 8.6 -3.2 9.3 C-6.9 10.6 -9.5 7 -6 3Z';
+function goldenPaw(x, y, heading, alpha, scale = 1, aqua = false) {
   c.save();
   c.translate(x, y);
   c.rotate(heading + PI * 0.5);
   c.scale(scale, scale);
-  c.globalAlpha = alpha;
-  glow(0, 0, 20, '255,171,31', 0.43);
-  oval(0, 3, 6.7, 5.9, '#ffdc71', '#713114', 1.25);
-  for (const [a, b] of [
-    [-7, -2],
-    [-2.6, -6],
-    [2.6, -6],
-    [7, -2],
-  ])
-    oval(a, b, 2.35, 3.1, '#fff4ae', '#9f5118', 0.75);
+  c.globalAlpha *= alpha;
+  const edge = aqua ? '#214d55a3' : '#814115a8';
+  glow(0, 0, 22, aqua ? '67,227,247' : '255,174,44', 0.4);
+  c.shadowColor = aqua ? '#094c56c4' : '#602a0fbd';
+  c.shadowBlur = 2;
+  c.shadowOffsetY = 1;
+  pen(
+    pawPadShape,
+    velour(aqua ? '#defeff' : '#fff8bd', aqua ? '#53d8da' : '#ffbc3f', 0, -1, 1, 10),
+    edge,
+    0.86,
+  );
+  for (const s of [-1, 1]) {
+    c.save();
+    c.translate(s * 3.27, -6);
+    c.rotate(-s * 0.16);
+    oval(0, 0, 2.65, 3.61, aqua ? '#c4ffff' : '#fff3a1', edge, 0.72);
+    c.restore();
+    c.save();
+    c.translate(s * 8.38, -2.05);
+    c.rotate(s * 0.52);
+    oval(0, 0, 2.27, 3.12, aqua ? '#9cfcff' : '#ffda69', edge, 0.72);
+    c.restore();
+  }
   c.restore();
 }
+let groundPrints = null;
 function paintPaws(t) {
   const goal = fieldGoal();
   updateTrail(goal);
-  if (!S.story.paws || !goal || !currentTrail || activeBoss() || teamDistance(goal) < 95) return;
-  const a = currentTrail.path;
-  let before = S,
-    spacing = 42,
-    i = 0;
+  if (!S.story.paws || activeBoss() || defense) {
+    groundPrints = null;
+    return;
+  }
+  const route = goal?.fromCamp ? (laneIndex() >= 0 ? marketLane : null) : currentTrail?.path;
+  groundPrints ??= new Pawprints(49, 1);
   c.save();
   c.scale(1, D);
-  for (let k = trailIndex; k < a.length && i < 10; k++) {
-    const next = a[k],
-      d = dist(before, next),
-      dir = angle(before, next);
-    while (spacing < d && i < 10) {
-      const x = before.x + cos(dir) * spacing,
-        y = before.y + sin(dir) * spacing;
-      const offset = i % 2 ? -4 : 4;
-      const strength = (0.73 + 0.23 * cos(t * 4.1 - i * 0.77)) * min(1, (10 - i) / 4);
-      if (dist(goal, { x, y }) > 33 && !obstacle(x, y, 5))
-        goldenPaw(x + sin(dir) * offset, y - cos(dir) * offset, dir, strength, 1.13);
-      i++;
-      spacing += 39;
-    }
-    spacing -= d;
-    before = next;
-  }
+  groundPrints.paint(S, route?.length ? goal : null, t, route?.length > 2 ? route : null, true);
   c.restore();
 }
 function drawRouteOnMap(g, scale, full) {

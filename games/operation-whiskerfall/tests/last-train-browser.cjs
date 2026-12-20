@@ -666,6 +666,120 @@ async function interiorsAndPuzzles({ run, key, hit }, touch = false) {
   );
 }
 
+async function vaultStairs({ run, page }) {
+  for (const pair of [false, true]) {
+    await run((paired) => {
+      window.pads = [];
+      const d = newPatrol();
+      d.orchard = null;
+      d.story.chapter = 18;
+      d.ally = 0;
+      d.dead = zones.map((z) => z.r);
+      d.muted = true;
+      startState(d, paired);
+      window.crossDoor = (o) => {
+        Object.assign(S, { x: o.x, y: o.y + 40 });
+        muster();
+        driveTestFrames(1);
+        if (sitesNear() !== o) throw Error('Door not available on floor ' + chamber.depth);
+        interact();
+      };
+      window.winFloor = () => {
+        hit(foes.find((f) => f.elite) || chamber.guardian, 1e7, 0, 0, true);
+        driveTestFrames(15, 0.1);
+        if (menu !== 'prize' || !chamber.won)
+          throw Error('Missing reward on ' + chamber.v + '/' + chamber.depth);
+      };
+    }, pair);
+    for (let v = 0; v < 18; v++) {
+      await run((n) => {
+        enterDepth(n);
+        for (let i = 0; i < 2; i++) {
+          driveTestFrames(2);
+          if (chamber.depth !== i || chamber.simple) throw Error('Wrong or missing floor');
+          winFloor();
+          if (!i) {
+            show('');
+            crossDoor(chamber.door);
+          }
+        }
+      }, v);
+      // Exercise both a prepainted third floor and immediate dismissal,
+      // before the idle job has had an opportunity to finish.
+      if (v === 0)
+        await page.waitForFunction(() => !!nextFloor?.layer, null, { polling: 50, timeout: 12000 });
+      const passed = await run((n) => {
+        const old = chamber.floor,
+          prepared = nextFloor?.layer;
+        show('');
+        crossDoor(chamber.door);
+        for (const p of squad()) motionOf(p).inv = 10;
+        const start = S.seconds;
+        keys.add('KeyW');
+        driveTestFrames(3, 0.1);
+        keys.clear();
+        if (
+          !chamber ||
+          chamber.depth !== 2 ||
+          chamber.v !== n ||
+          !chamber.floor ||
+          old.width ||
+          (prepared && chamber.floor !== prepared)
+        )
+          return 'floor';
+        if (S.y >= chamber.y + 222 || S.seconds - start < 0.23 || menu || chamber.simple) return 'movement';
+        chamber.pulse = 0.03;
+        driveTestFrames(4, 0.1);
+        if (chamber.cycle !== 1) return 'traps';
+        if (n === 0) {
+          const original = vaultGround,
+            log = console.error;
+          let interrupted = 0;
+          try {
+            console.error = (_, v, d, error) => {
+              if (error?.message !== 'simulated canvas failure') throw error;
+              interrupted++;
+            };
+            vaultGround = () => {
+              throw Error('simulated canvas failure');
+            };
+            driveTestFrames(1);
+          } finally {
+            vaultGround = original;
+            console.error = log;
+          }
+          const then = S.seconds;
+          driveTestFrames(2, 0.1);
+          if (interrupted !== 1 || !chamber.simple || S.seconds <= then) return 'recovery';
+        }
+        winFloor();
+        show('');
+        crossDoor(chamber.sites.find((o) => o.action === 'vaultChest'));
+        if (!chamber.looted) return 'treasury';
+        crossDoor(chamber.door);
+        if (keeperAt(n)) {
+          if (!chamber.routeTo) return 'passage';
+          driveTestFrames(1);
+          for (const f of foes) if (f.sentry) hit(f, 1e7, 0, 0, true);
+          driveTestFrames(2);
+          crossDoor(chamber.door);
+          driveTestFrames(3);
+          if (!chamber.trial || chamber.simple) return 'keeper';
+          winFloor();
+          show('');
+          crossDoor(chamber.door);
+        }
+        driveTestFrames(1);
+        return !chamber && testSlot().clears[n] === 1;
+      }, v);
+      assert.equal(passed, true, 'vault ' + v + ' · ' + passed);
+    }
+  }
+  console.log(
+    'PASS · solo and co-op, 54 vault floors, 14 keepers, floor reuse and interrupted render recovery',
+  );
+}
+
 (async () => {
   const browser = await chromium.launch({
     headless: true,
@@ -679,6 +793,7 @@ async function interiorsAndPuzzles({ run, key, hit }, touch = false) {
     await workbench(desktop);
     await interiorsAndPuzzles(desktop);
     await returnToCamp(desktop);
+    await vaultStairs(desktop);
     await desktop.page.context().close();
     const phone = await screen(browser, true);
     await touchJourney(phone);

@@ -91,23 +91,20 @@ const vaultPatterns = [
     [50, 166],
   ],
 ];
-function enterDepth(v, depth = 0, trial = null) {
-  if (trial && (trial !== keeperAt(v) || !trialOpen(trial) || !hasShortcut(trial) || depth !== 2)) return;
-  if (defense || v < 0 || v >= 18 || depth < 0 || depth >= 3) return;
+// Geometry has no combat or save side effects. The next floor can be painted
+// during the prize screen without moving a scout or revealing unopened loot.
+function vaultLayout(v, depth, trial = null) {
   const r = floor(v / 2),
     z = zones[r],
     X = z.x,
     Y = z.y;
-  const surface = chamber?.surface || { x: S.x, y: S.y, foes: foes.filter((f) => f.hp > 0) };
-  clearScene();
-  chamber = {
+  const u = {
     v,
     depth,
     trial,
     r,
     x: X,
     y: Y,
-    surface,
     w: 597,
     h: 414,
     props: [],
@@ -116,7 +113,6 @@ function enterDepth(v, depth = 0, trial = null) {
     pulse: 4.6,
     cycle: 0,
   };
-  let u = chamber;
   const add = (art, x, y, w, extra = {}) => {
     const p = { x: X + x, y: Y + y, w, id: 'crypt' + art, ...extra };
     u.props.push(p);
@@ -145,6 +141,17 @@ function enterDepth(v, depth = 0, trial = null) {
   add(7, 0, 333, 118, { title: 'Return to the street', action: 'surface' });
   u.door = add(1, 0, -373, 218, { id: 'gate' + r, title: 'Sealed stairs', action: 'stairs' });
   if (depth === 2 && !trial) add(8, 273, -219, 83, { r: 24, action: 'vaultChest', title: 'Vault treasury' });
+  return u;
+}
+function enterDepth(v, depth = 0, trial = null) {
+  if (trial && (trial !== keeperAt(v) || !trialOpen(trial) || !hasShortcut(trial) || depth !== 2)) return;
+  if (defense || v < 0 || v >= 18 || depth < 0 || depth >= 3) return;
+  const u = vaultLayout(v, depth, trial);
+  const { x: X, y: Y, r } = u;
+  u.surface = chamber?.surface || { x: S.x, y: S.y, foes: foes.filter((f) => f.hp > 0) };
+  u.floor = takeVaultFloor(v, depth, trial);
+  clearScene();
+  chamber = u;
   Object.assign(S, { x: X, y: Y + 222 });
   muster();
   mouse = null;
@@ -250,6 +257,7 @@ function useStairs() {
 }
 function surface() {
   const outside = chamber.surface;
+  releaseVaultFloor();
   chamber = null;
   if (typeof lastTileView !== 'undefined') lastTileView = '';
   clearScene();
@@ -291,40 +299,129 @@ function vaultPulse(dt) {
   }
   u.cycle++;
 }
+// One current floor and at most one prepared floor. Release the canvas
+// backing store immediately, including when an expedition is abandoned.
+let nextFloor = null;
+function releaseLayer(layer) {
+  if (!layer) return;
+  if (layer.close) layer.close();
+  else layer.width = layer.height = 0;
+}
+function cancelVaultPrep() {
+  releaseLayer(nextFloor?.layer);
+  nextFloor = null;
+}
+function releaseVaultFloor() {
+  if (chamber) {
+    releaseLayer(chamber.floor);
+    chamber.floor = null;
+  }
+  cancelVaultPrep();
+}
+function takeVaultFloor(v, depth, trial) {
+  let layer = null;
+  if (!trial && nextFloor?.v === v && nextFloor.depth === depth) {
+    layer = nextFloor.layer;
+    nextFloor = null;
+  }
+  releaseVaultFloor();
+  return layer;
+}
+function prepareVaultFloor(v, depth) {
+  if (nextFloor?.v === v && nextFloor.depth === depth) return;
+  cancelVaultPrep();
+  const job = (nextFloor = { v, depth, layer: null });
+  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 60));
+  idle(
+    async () => {
+      if (nextFloor !== job || !menu) return;
+      try {
+        const layer = (job.layer = paintVaultFloor(vaultLayout(v, depth)));
+        // A canvas can defer rasterisation to its very first drawImage. A
+        // snapshot resolves this work before the players use the stairs.
+        if (window.createImageBitmap) {
+          const bitmap = await createImageBitmap(layer);
+          if (nextFloor === job) {
+            job.layer = bitmap;
+            releaseLayer(layer);
+          } else bitmap.close();
+        }
+      } catch (error) {
+        // The job might already have been used or cancelled. A missing
+        // snapshot is fine, the original layer can still be drawn.
+        if (nextFloor === job && !job.layer) console.warn('Floor preview unavailable', error);
+      }
+    },
+    { timeout: 300 },
+  );
+}
+function paintVaultFloor(u) {
+  const left = u.wings.some((room) => room.s < 0) ? 1416 : 756;
+  const right = u.wings.some((room) => room.s > 0) ? 1416 : 756;
+  const layer = terrainSurface(left + right, 1104);
+  const saved = c;
+  try {
+    c = layer.getContext('2d', { alpha: false });
+    if (!c || c.isContextLost?.()) throw Error('Vault canvas unavailable');
+    c.translate(left - u.x, 552 - u.y * D);
+    vaultMasonry(u);
+    return layer;
+  } catch (error) {
+    releaseLayer(layer);
+    throw error;
+  } finally {
+    c = saved;
+  }
+}
+function simpleVaultFloor(u) {
+  // Under graphics memory pressure, keep every corridor and doorway
+  // visible and playable without allocating another full-size texture.
+  c.fillStyle = '#584942';
+  if (u.routeTo) {
+    for (const b of u.path) c.fillRect(b.x - b.w, b.y0 * D, 2 * b.w, (b.y1 - b.y0) * D + 1);
+  } else {
+    c.fillRect(-u.w, -u.h * D, u.w * 2, u.h * 2 * D);
+    for (const w of u.wings) {
+      c.fillRect(w.s * u.w, (w.port - w.width) * D, w.s * (w.x0 - u.w), 2 * w.width * D);
+      c.fillRect(w.s * w.x0, (w.mid - w.h) * D, w.s * (w.x1 - w.x0), 2 * w.h * D);
+    }
+    c.fillStyle = '#802f3c';
+    c.fillRect(-88, -u.h * D, 176, u.h * 2 * D);
+    oval(0, 0, 171, 125, '#352638', '#e8b465', 6);
+  }
+}
 function vaultGround() {
   const u = chamber;
-  if (u.routeTo) {
-    passageGround(u);
-    return;
-  }
-  if (!u.floor) {
-    const layer = document.createElement('canvas');
-    layer.width = 2832;
-    layer.height = 1104;
+  if (!u.floor && !u.simple) {
     const saved = c;
-    c = layer.getContext('2d', { alpha: false });
-    c.translate(1416 - u.x, 552 - u.y * D);
-    vaultMasonry();
-    c = saved;
-    u.floor = layer;
+    try {
+      u.floor = u.routeTo ? passageStone(u) : paintVaultFloor(u);
+    } catch (error) {
+      console.warn('Using the vault floor plan', error);
+      u.simple = true;
+    } finally {
+      c = saved;
+    }
   }
+  if (u.routeTo && !u.simple) return passageGround(u);
   c.save();
   c.translate(u.x, u.y * D);
   c.fillStyle = '#070815';
   c.fillRect(-4200, -2600, 8400, 5200);
-  c.drawImage(u.floor, -1416, -552);
+  if (u.simple) simpleVaultFloor(u);
+  else c.drawImage(u.floor, u.wings.some((room) => room.s < 0) ? -1416 : -756, -552);
   glow(0, 0, 244, u.trial?.hue || vaultTones[u.r], 0.155, 0.71);
   c.restore();
 }
-function vaultMasonry() {
-  const { x, y, w, h, r, depth } = chamber,
+function vaultMasonry(u) {
+  const { x, y, w, h, r, depth } = u,
     cy = y * D;
   c.save();
   c.translate(x, cy);
   c.fillStyle = '#070815';
   c.fillRect(-3800, -2600, 7600, 5200);
   const b = h * D;
-  const hue = chamber.trial?.hue || vaultTones[r];
+  const hue = u.trial?.hue || vaultTones[r];
   c.save();
   c.scale(0.72, 0.72);
   c.fillStyle = patterns[5];
@@ -375,7 +472,7 @@ function vaultMasonry() {
   c.save();
   c.globalAlpha = 0.83;
   c.scale(1, 0.685);
-  pic('seal' + (chamber.trial?.index ?? 14 + (depth % 2)), 0, 172, 344, 344);
+  pic('seal' + (u.trial?.index ?? 14 + (depth % 2)), 0, 172, 344, 344);
   c.restore();
   const rng = seed(4130 + r * 12 + depth);
   for (let j = 0; j < 320; j++) {
@@ -385,7 +482,7 @@ function vaultMasonry() {
     oval(a, y, 1 + rng() * 5, 0.6 + rng() * 3, j % 3 ? '#100c1994' : '#ceab7961');
   }
   for (let side of [-1, 1]) {
-    const gap = chamber.wings.find((p) => p.s === side);
+    const gap = u.wings.find((p) => p.s === side);
     c.save();
     c.scale(side, 1);
     galleryWall(w, -b - 79, b + 30, r, gap, side);
@@ -395,8 +492,8 @@ function vaultMasonry() {
     pic('support' + r, side * 588, -b + 31, 72, 201);
   }
   galleryCurb(-w - 64, w + 64, b + 23, 60);
-  wallFoot(r, w, -b + 31, chamber.v * 3 + depth);
-  for (const room of chamber.wings) wingFloor(chamber, room);
+  wallFoot(r, w, -b + 31, u.v * 3 + depth);
+  for (const room of u.wings) wingFloor(u, room);
   glow(0, -b, 272, hue, 0.46, 0.88);
   glow(0, b + 103, 739, '7,6,17', 0.95, 0.16);
   c.restore();

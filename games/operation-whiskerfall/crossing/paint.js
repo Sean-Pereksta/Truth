@@ -838,7 +838,6 @@ function render(t) {
     for (let col = -1; col <= 1; col++) if (col * DX + 150 < r && col * DX + 1040 > l) water(col, a, b, t, q);
     for (let row = -1; row <= 1; row++)
       if (row * DY - 727 > top - 70 && row * DY - 727 < bot + 210) rail(row * DY - 727, l, r, S.seconds, q);
-    paintRoute(t);
     if (activeSlot >= 0) paintPaws(t);
     paintRows(q, t);
     if (activeSlot >= 0) paintContacts(q, t);
@@ -848,7 +847,7 @@ function render(t) {
   );
   for (const p of visible) {
     lighting(p, t);
-    if (chamber && p === chamber.door)
+    if (chamber && (p === chamber.door || p.action === 'surface'))
       q.push({ x: p.x, y: chamber.y - chamber.h - 1, render: () => scenery(p, t) });
     else q.push(p);
   }

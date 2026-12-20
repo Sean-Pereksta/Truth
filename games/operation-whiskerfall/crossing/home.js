@@ -394,6 +394,7 @@ function goHome(focus = '') {
   activeSlot = -1;
   expectedSave = null;
   saveError = false;
+  releaseVaultFloor();
   chamber = null;
   defense = null;
   partner = null;

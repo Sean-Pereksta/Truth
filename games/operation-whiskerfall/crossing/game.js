@@ -943,6 +943,29 @@ function camera(dt, snap = false) {
   cam.y = clamp(cam.y, -WY + (H * 0.5) / cam.z / D, WY - (H * 0.5) / cam.z / D);
 }
 function frame(now) {
+  try {
+    playFrame(now);
+  } catch (error) {
+    // A failed vault frame must never strand the party without another
+    // animation tick. Restore the canvas stack before retrying this room.
+    if (!chamber || menu) throw error;
+    console.error('Vault interrupted', chamber.v, chamber.depth + 1, error);
+    c = ctx;
+    resize();
+    acc = 0;
+    releaseVaultFloor();
+    if (chamber.simple) {
+      surface();
+      toast('Returned safely to the street. Your recovered gear is saved.', 5000);
+    } else {
+      chamber.simple = true;
+      for (const p of squad()) motionOf(p).inv = 2;
+      toast('Using a simpler vault floor. Your progress is safe.');
+    }
+  }
+  requestAnimationFrame(frame);
+}
+function playFrame(now) {
   let d = min(0.1, (now - prev) / 1000);
   prev = now;
   gamepad();
@@ -984,7 +1007,6 @@ function frame(now) {
     c.restore();
     c = ctx;
   }
-  requestAnimationFrame(frame);
 }
 async function boot() {
   makeWorld();
