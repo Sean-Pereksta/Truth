@@ -83,6 +83,13 @@ function batch(material) {
       index.push(i,i+2,i+3);
     }
   }
+  // Only dressed stone and board faces need distances to their four
+  // edges. Supply those separately from the continuous texture UVs.
+  const joints=[];
+  function cut(a,b,c,d,tint,w,h,s,t,vertical=false){
+    joints.push(points.length/3,w,h);
+    face(a,b,c,d,tint,w,h,s,t,vertical);
+  }
   // x,z at center, y at bottom
   function box(x,y,z,w,h,d,tint,top=1) {
     const a=[x-w/2,y,z-d/2],b=[x+w/2,y,z-d/2],c=[x+w/2,y,z+d/2],f=[x-w/2,y,z+d/2];
@@ -115,6 +122,16 @@ function batch(material) {
     g.setAttribute('position',new T.Float32BufferAttribute(points,3));
     g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
+    if(joints.length){
+      // Millimetres. Unmarked faces have no edge within shader range.
+      const edges=new Uint16Array(4*points.length/3).fill(65535);
+      for(let i=0;i<joints.length;i+=3){
+        const w=Math.round(joints[i+1]*1000),h=Math.round(joints[i+2]*1000);
+        edges.set([0,0,w,h, w,0,0,h, w,h,0,0, 0,h,w,0],4*joints[i]);
+      }
+      g.setAttribute('jointMM',new T.BufferAttribute(edges,4));
+      joints.length=0;
+    }
     g.setIndex(index); g.computeVertexNormals();
     // Typed attributes own their data. Drop the larger assembly arrays.
     points.length=uvs.length=colors.length=index.length=0;
@@ -123,7 +140,7 @@ function batch(material) {
     root.add(mesh);
     return mesh;
   }
-  return {box,turn,face,finish};
+  return {box,turn,face,cut,finish};
 }
 
 export function buildWorld(scene,map,quality='high',options={}) {

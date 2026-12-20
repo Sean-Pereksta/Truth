@@ -63,9 +63,9 @@ function dome({stone,metal,lit},low){
 function parquet(map,{stone,metal,lit}){
   for(const n of map.keep.floors[BALLROOM]){
     for(const s of [-1,1])for(const t of [-1,1]){
-      const x=n.x+s*CELL/4,z=n.z+t*CELL/4,r=CELL/4-.012;
+      const x=n.x+s*CELL/4,z=n.z+t*CELL/4,r=CELL/4;
       const tint=s===t?0xe4c595:0x67718a;
-      stone.face([x-r,y+.006,z+r],[x+r,y+.006,z+r],[x+r,y+.006,z-r],[x-r,y+.006,z-r],tint,1.7,1.7,x,z);
+      stone.cut([x-r,y+.006,z+r],[x+r,y+.006,z+r],[x+r,y+.006,z-r],[x-r,y+.006,z-r],tint,1.7,1.7,x,z);
     }
   }
   for(let j=0;j<96;j++){

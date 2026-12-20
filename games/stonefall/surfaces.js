@@ -45,9 +45,9 @@ const types={
   wood:[512,.58,.74,1.16], cloth:[128,.91,.94,.69],
   foliage:[128,1,.92,.55], bronze:[128,1.75,.44,.73], bark:[512,.375,.98,1.7]
 };
-function carve(kind,low){
+function carve(kind,low,keep){
   const [size,scale,,depth]=types[kind];
-  const n=low&&size>=256?size/2:size;
+  const n=low&&size>=256?size/2:keep&&!low?Math.min(512,size*2):size;
   const pigment=new Uint8ClampedArray(n*n*4),relief=new Float32Array(n*n);
   const wood=kind==='wood',wall=kind==='masonry';
   const a=field(n,4,7,784),b=field(n,wood?9:18,wood?55:18,623),
@@ -56,7 +56,7 @@ function carve(kind,low){
     const x=i/n,y=j/n,k=i+n*j,idx=4*k;
     const r=hash(i,j,689)-.5;
     const large=a[k],mid=b[k],fine=c[k],grain=d[k];
-    let value=215,h=0,red=0,blue=0,green=0;
+    let value=215,h=0,red=0,blue=0,green=0,finish=1;
     if(wall||kind==='stone'){
       // Stagger slightly unequal courses. Chip the bevels first and cut
       // branching fractures across the mineral strata, behind the lichen.
@@ -80,6 +80,17 @@ function carve(kind,low){
       red=9+ochre*13-patina*27;
       green=3+ochre*2;
       blue=-8-ochre*19-patina*9+(wall?(id-.5)*19:0);
+      if(keep&&!wall){
+        // Cut flags have their own edges. Veins, pores and pitting share
+        // coordinates across albedo, relief and the packed roughness mask.
+        const strata=Math.sin(tau*(9*y+3*x+large*.59+mid*.19+fine*.042));
+        const calcite=clamp((.14-Math.abs(strata)) * 7)*clamp(mid*.9+.37);
+        const pores=clamp((.29-grain*.53-r*.56+fine*.26-.68)*4);
+        value+=18*calcite-41*pores+7*strata+large*13;
+        h+=.04*strata-.23*pores-.13*calcite;
+        red*=.44;blue*=.43;
+        finish=.73+.12*large+.09*mid+.08*grain+.33*pores+.19*fissure;
+      }
     } else if(kind==='bark'){
       // Irregular vertical fissures in the living trunks. The moss sits in
       // shaded hollows, with a bright raised edge on each strip of bark.
@@ -100,26 +111,40 @@ function carve(kind,low){
       const joint=clamp(1-36*Math.min(v,1-v)),core=clamp(1-knot*25);
       value=212+large*21+fine*17+grain*10+mid*16+stria*17+ring*7+r*27
         +(panel-.5)*30-122*joint-88*core-70*crack;
+      if(keep){
+        // Plank seams are modeled. Keep grain and knots across the board.
+        value+=122*joint+13*mid;
+        finish=.75+.074*stria+.09*large+.16*core+.17*crack;
+      }
       red=12;blue=-19-13*core;
-      h=.15*stria+.063*ring+.15*fine-.84*joint-.25*core-.46*crack+grain*.085+r*.07;
+      h=.15*stria+.063*ring+.15*fine-(keep?0:.84)*joint-.25*core-.46*crack+grain*.085+r*.07;
     } else if(kind==='cloth'){
       const weft=Math.cos(x*32*tau)*Math.sin(y*32*tau);
       const nap=Math.sin(y*2*tau+mid*.53);
       value=221+19*weft+17*large+mid*15+fine*7+r*38+nap*8;
       h=.36*weft+fine*.23+r*.07;
       red=8;blue=-7;
+      if(keep)finish=.91+.075*weft;
     } else if(kind==='bronze'){
       const oxide=clamp((mid+.7*large+.48*fine+.16*grain-.5)*2.6);
       value=222+21*large+14*grain+fine*15+r*35;
       h=fine*.13+grain*.077+r*.12-oxide*.2;
       red=9-oxide*157;green=-oxide*46;blue=oxide*46;
+      if(keep){
+        const rub=clamp(large*.77-mid*.26+.39);
+        const score=clamp(1-Math.abs(Math.sin(tau*(x*3+y*39+large*.15)))*13)*rub;
+        value+=rub*24-48*score;
+        red=8-oxide*87;blue=oxide*33;
+        h-=score*.21;
+        finish=.71+oxide*.25-rub*.31+grain*.08;
+      }
     } else {
       const rib=1-Math.abs(2*y-1),veins=Math.sin((x*14-Math.abs(y-.5)*6+mid*.19)*tau);
       value=189+rib*41+large*22+mid*18+grain*10+veins*13+r*29;
       green=14;blue=-9;h=veins*.17+rib+fine*.1;
     }
     pigment[idx]=value+red; pigment[idx+1]=value+green;
-    pigment[idx+2]=value+blue; pigment[idx+3]=255;
+    pigment[idx+2]=value+blue; pigment[idx+3]=255*clamp(finish);
     relief[k]=h;
   }
   const map=tiled(pigment,n,scale,true);
@@ -138,12 +163,12 @@ function carve(kind,low){
 
 // Reuse CPU pixels across map switches. Each world owns its GPU handles.
 const pixels=new Map();
-export function materialFactory(quality,wet=false){
+export function materialFactory(quality,wet=false,keep=false){
   const low=quality==='low',textures=new Map(),bank=new Map();
   return function surface(kind='stone'){
     if(!textures.has(kind)){
-      const key=kind+Number(low);
-      if(!pixels.has(key))pixels.set(key,carve(kind,low));
+      const key=kind+Number(low)+(keep?'-keep':'');
+      if(!pixels.has(key))pixels.set(key,carve(kind,low,keep));
       const copies={};
       for(const [channel,tex] of Object.entries(pixels.get(key))){
         copies[channel]=tex.clone();
@@ -164,7 +189,23 @@ export function materialFactory(quality,wet=false){
     });
     if(damp)material.color.set(0xdde3e7);
     material.name=kind;
-    coat(material,kind,bank,low?2:quality==='ultra'?8:4);
+    if(!keep||kind==='masonry')coat(material,kind,bank,low?2:quality==='ultra'?8:4);
+    else if(material.isMeshStandardMaterial){
+      // Read the finish from the same filtered texel as the diffuse colour.
+      // All these surfaces are opaque, so alpha is available at no extra cost.
+      if(kind==='bronze'){
+        material.metalness=.63;material.roughness=.56;
+      }
+      if(kind==='stone')material.normalScale.setScalar(.72);
+      material.customProgramCacheKey=()=>kind+'-keep-finish';
+      material.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+          #include <roughnessmap_fragment>
+          roughnessFactor=clamp(roughnessFactor*sampledDiffuseColor.a,.21,.98);
+          diffuseColor.a=1.;
+        `);
+      };
+    }
     return material;
   };
 }

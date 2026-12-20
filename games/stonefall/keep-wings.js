@@ -7,6 +7,14 @@ const compass=['N','W','S','E'];
 const timber=new Set(['cellar','stacks','mill']);
 const court=new Set(['throne','bell','chapel','stars','vault']);
 
+// Slightly different minerals and stains on each block. Keep the
+// variation stable for every viewpoint and graphics setting.
+function weather(tint,index){
+  const gain=.91+.18*Math.sin(index*19.731);
+  const fade=n=>Math.min(255,Math.round((n&255)*gain));
+  return (fade(tint>>16)<<16)|(fade(tint>>8)<<8)|fade(tint);
+}
+
 // Flush surfaces only. Leave every shaft, breach, purchase and spawn intact.
 export function pave(node,batches){
   const {x,y,z,row,col,floor}=node,key=wingAt(floor,col,row);
@@ -15,12 +23,14 @@ export function pave(node,batches){
   const plank=timber.has(key),royal=court.has(key);
   const rows=plank?7:royal?2:3,cols=plank?1:royal?2:3;
   const w=CELL/cols,d=CELL/rows;
-  function tile(mat,c,u,v,a,b,h){
-    mat.face([x+u,y+h,z+v+b],[x+u+a,y+h,z+v+b],[x+u+a,y+h,z+v],[x+u,y+h,z+v],c,a,b,x+u,z+v);
+  function tile(mat,c,u,v,a,b,h,cut=false){
+    const draw=cut?mat.cut:mat.face;
+    draw([x+u,y+h,z+v+b],[x+u+a,y+h,z+v+b],[x+u+a,y+h,z+v],[x+u,y+h,z+v],c,a,b,x+u,z+v);
   }
   for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
     const alt=royal?(i+j)%2===0:!plank&&(j+col*3+i*5+row)%7===1;
-    tile(plank?wood:stone,alt?edge:base,j*w-CELL/2+.009,i*d-CELL/2+.009,w-.018,d-.018,.004);
+    const tint=weather(alt?edge:base,col+row*21+i*31+j*13);
+    tile(plank?wood:stone,tint,j*w-CELL/2,i*d-CELL/2,w,d,.004,true);
   }
   // Coffers in the courts, rough beams in the working wings and
   // contrasting ribs elsewhere. Entry lintels have a lower ceiling.
@@ -52,25 +62,26 @@ export function dressBay(node,panel,direction,seed,low,batches,accent){
   const {metal,stone,wood,lit}=batches;
   const [,base,edge,light,addresses]=palette;
   const {box,point}=panel;
-  // Stagger the courses. Keep the original masonry visible in the joints.
+  // A continuous surface prevents bright cracks between the dressed blocks.
   if(timber.has(key)){
     for(let i=-3;i<=3;i++){
-      const u=i*.485;
-      wood.face(point(u-.235,.32,.009),point(u+.235,.32,.009),point(u+.235,5.91,.009),point(u-.235,5.91,.009),base,.47,5.59,0,u,true);
+      const u=i*CELL/7,b=CELL/14;
+      wood.cut(point(u-b,.32,.009),point(u+b,.32,.009),point(u+b,5.91,.009),point(u-b,5.91,.009),weather(base,seed+i),2*b,5.59,u,seed*.218,true);
     }
   }else{
     for(let i=0;i<7;i++){
       const y=.34+i*.793;
       for(let j=i%2?-1:0;j<2;j++){
         const l=-1.7+j*1.7+(i%2)*.85;
-        const u=Math.max(-1.7,l)+.012,v=Math.min(1.7,l+1.7)-.012;
-        stone.face(point(u,y,.009),point(v,y,.009),point(v,y+.77,.009),point(u,y+.77,.009),base,v-u,.77,u,y);
+        const u=Math.max(-1.7,l),v=Math.min(1.7,l+1.7);
+        stone.cut(point(u,y,.009),point(v,y,.009),point(v,y+.793,.009),point(u,y+.793,.009),
+          weather(base,seed+i*9+j),v-u,.793,u+seed*.337,y+i*.137);
       }
     }
   }
   const bay=addresses.indexOf([col,row,compass[direction]].join(','));
   if(bay>=0){
-    if(!bay||key==='forge')accent(panel,key,light);
+    if(!bay||key==='forge'||key==='chapel'||key==='water')accent(panel,key,light);
     relief(panel,batches,key,palette,seed,low,bay);
     return true;
   }

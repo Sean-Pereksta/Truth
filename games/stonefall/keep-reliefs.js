@@ -61,6 +61,15 @@ export function relief(panel,batches,key,palette,seed,low,bay){
       else kite(light,u*1.11,y+v*1.11,.065,.086,.231);
     }
     if(!mill){
+      wheel(metal,edge,0,y,.91,.018,.214);
+      for(let i=0;i<60;i++){
+        const a=i*PI/30;
+        if(i%5)beam(metal,brass,.22,.99*cos(a),y+.99*sin(a),1.07*cos(a),y+1.07*sin(a),.023);
+      }
+      for(const s of sides){
+        beam(metal,edge,.211,0,y+.32,.14*s,y,.036);
+        beam(metal,edge,.211,.14*s,y,0,y-.32,.036);
+      }
       beam(lit,light,.24,0,y,-.62,y+.51,.086);
       beam(lit,light,.245,0,y,.4,y+.96,.057);
     }
@@ -108,8 +117,12 @@ export function relief(panel,batches,key,palette,seed,low,bay){
     for(let j=0;j<(low?36:68);j++){
       const a=j*2.4,r=Math.sqrt(j/(low?36:68)),x=1.32*r*cos(a),y=4.11+1.45*r*sin(a);
       const c=[0x308155,0x6caa44,0x175948,0x91be61][j%4];
-      sheet(stone,c,.178+.001*j,[x-.32,y],[x-.12,y+.36],[x+.31,y+.17],[x+.04,y-.31]);
-      if(j%5===1)kite(light,x,y-.29,.083,.155,.27);
+      // Each cluster has a folded blade, a midrib and a shadowed underside.
+      const leaf=(u,v,d=0)=>p(x+u*cos(a)-v*sin(a),y+u*sin(a)+v*cos(a),.19+.0013*j+d);
+      for(const sign of sides)
+        stone.face(leaf(-.31,0),leaf(-.03,sign*.205),leaf(.425,0),leaf(.04,0,.047),sign>0?c:0x1a6841,.52,.3,x,y);
+      if(!low)wood.face(leaf(-.24,.016,.02),leaf(.03,.011,.05),leaf(.31,0,.019),leaf(.03,-.011,.05),0xc0c755);
+      if(j%5===1)kite(light,x,y-.29,.069,.117,.328);
     }
     for(const s of sides)for(let j=0;j<4;j++)
       beam(wood,0x663b28,.218,.1*s,1.17-j*.15,s*(1.5-j*.21),.34,.156);
@@ -123,6 +136,10 @@ export function relief(panel,batches,key,palette,seed,low,bay){
         const x=(j-6.5)*.21;
         slab(wood,[0x923837,0x296063,0x36375c,0x99613b,0x5c3248][n%5],x,bottom+.1,.192,h,.203);
         slab(metal,brass,x,bottom+h,.166,.027,.21);
+        if(!low){
+          beam(metal,brass,.211,x-.08,bottom+.19,x+.08,bottom+.19,.022);
+          if(n%3===1)kite(ivory,x,bottom+.17+h*.39,.037,.05,.214);
+        }
       }
     }
     for(const s of sides)slab(wood,edge,s*1.54,.34,.11,5.26,.273);
@@ -228,11 +245,26 @@ export function relief(panel,batches,key,palette,seed,low,bay){
         kite([0xf58441,0xeb3857,0xfece72,0x43c7ce][(k+j+4)%4],x,y,.38,(h-.43)/10,.2);
         kite(ivory,x,y,.12,.19,.21);
       }
-      sheet(lit,light,.211,[x-.414,h+.43],[x+.414,h+.43],[x,h+1.32]);
+      sheet(lit,0xffad50,.211,[x-.414,h+.43],[x+.414,h+.43],[x,h+1.32]);
+      for(const s of sides){
+        beam(metal,brass,.222,x+.432*s,h+.41,x,h+1.35,.047);
+        for(let i=0;i<=5;i++)kite(0x76cefe,x+.397*s,.67+i*(h-.28)/5,.046,.07,.216);
+      }
+      kite(ivory,x,h+.78,.165,.329,.223);
     }
-    wheel(metal,brass,0,3.56,.92,.92,.234);
-    wheel(lit,light,0,3.56,.79,.79,.24);
-    for(let j=0;j<12;j++)kite(ivory,.69*cos(j*PI/6),3.56+.69*sin(j*PI/6),.069,.097,.25);
+    // Amber rosette. Lead around the individual petals breaks up what
+    // would otherwise be a large, featureless emissive disk.
+    wheel(metal,brass,0,3.56,.92,.92,.232);
+    wheel(stone,shadow,0,3.56,.851,.851,.244);
+    for(let j=0;j<12;j++){
+      const a=j*PI/6;
+      const at=(r,w)=>[r*cos(a)-w*sin(a),3.56+r*sin(a)+w*cos(a)];
+      sheet(lit,j%2?0xff7137:0xf6384f,.251,at(.175,0),at(.54,-.123),at(.79,0),at(.54,.123));
+      sheet(lit,0xffcf65,.26,at(.204,0),at(.51,-.072),at(.65,0),at(.51,.072));
+      kite(j%2?0x63e2ff:ivory,.73*cos(a+PI/12),3.56+.73*sin(a+PI/12),.064,.072,.265);
+    }
+    wheel(metal,brass,0,3.56,.215,.215,.272);
+    wheel(lit,ivory,0,3.56,.159,.16,.288,12);
   }else{
     // Celestial charts under the central pendants.
     wheel(stone,base,0,3.18,1.51,1.51,.114);

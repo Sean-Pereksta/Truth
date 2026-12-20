@@ -1,3 +1,5 @@
+import {keepLighting} from './keep-light.js';
+import {reflectionSky} from './daylight.js';
 import {pendants} from './keep-wings.js';
 import * as T from './three.module.js';
 import {materialFactory} from './surfaces.js';
@@ -16,7 +18,7 @@ const rune=[0xf89a49,0x55e4ff,0xffcc5a,0xffe397];
 // define every wall face, shaft, threshold and exterior opening.
 export function buildKeepWorld(scene,map,quality,batch){
   const oldFog=scene.fog,oldBackground=scene.background;
-  const root=new T.Group(),low=quality==='low',surface=materialFactory(quality);
+  const root=new T.Group(),low=quality==='low',surface=materialFactory(quality,false,true);
   scene.add(root);
   scene.background=new T.Color(0x24213c);
   scene.fog=new T.FogExp2(0x38304a,.026);
@@ -24,6 +26,9 @@ export function buildKeepWorld(scene,map,quality,batch){
   const key=new T.DirectionalLight(0xc1cdff,1.43);
   key.position.set(23,38,-18);
   root.add(key,sky);
+  const oldEnvironment=scene.environment;
+  const environment=low?null:reflectionSky({key,night:true});
+  scene.environment=environment;
   const stone=batch(surface('stone')),walls=batch(surface('masonry')),metal=batch(surface('bronze'));
   const wood=batch(surface('wood')),cloth=batch(surface('cloth'));
   const lit=batch(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
@@ -252,11 +257,15 @@ export function buildKeepWorld(scene,map,quality,batch){
   const daySky=new T.Color(0xfff3df),sunlight=new T.Color(0xffd48c);
   const sources=fires.filter(p=>!p.hearth).concat(accents);
   for(const s of map.stations){
+    if(s.type==='rack'){
+      sources.push({x:s.x-s.nx*.8,y:s.y+1.51,z:s.z-s.nz*.8,color:rune[s.floor],rack:true});
+      continue;
+    }
     if(s.cost)continue;
     const color={revive:0x64ffab,fountain:0x64dcff,blessing:0xffc354}[s.type];
     if(color)sources.push({x:s.x,y:s.y+1.9,z:s.z,color});
   }
-  const nearby=sources.slice();
+  const lighting=keepLighting(root,map,sources,lights,low);
   let clock=0;
   return {key,sky,
     update(t,m){
@@ -276,23 +285,16 @@ export function buildKeepWorld(scene,map,quality,batch){
       const outside=Math.max(Math.abs(x),Math.abs(z))>map.keep.edge-CELL;
       for(const [f,deck] of decks.entries())deck.visible=outside||y>=HEIGHTS[f]-1.9&&y<=HEIGHTS[f]+9;
       scene.fog.density=.026-.016*sun;
-      sky.color.set(0xbcd9ff).lerp(daySky,sun);
-      sky.intensity=1.62+sun*.82;
+      sky.color.set(0xd7e4ff).lerp(daySky,sun);
+      sky.intensity=2.05+sun*.39;
       key.color.set(0xc1cdff).lerp(sunlight,sun);
-      key.intensity=1.43+sun*1.57;
+      key.intensity=1.56+sun*1.44;
       key.position.set(23-16*sun,38-18*sun,-18+57*sun);
       key.updateMatrixWorld();
-      for(const p of sources)p.d=(x-p.x)**2+(y-p.y)**2+(z-p.z)**2;
-      nearby.sort((a,b)=>a.d-b.d);
-      lights.forEach((l,i)=>{
-        const p=nearby[i];
-        if(!p){l.intensity=0;return;}
-        l.position.set(p.x,p.y+.3,p.z);l.updateMatrixWorld();
-        l.color.set(p.color??(p.f===1?0x53dcff:0xff822e));
-        l.intensity=(15+1.4*Math.sin(clock*8+p.x)+.8*Math.sin(clock*15+p.z))*Math.max(0,1-p.d/100);
-      });
+      lighting.frame(cam.position,clock);
     },
     dispose(){
+      lighting.dispose();scene.environment=oldEnvironment;environment?.dispose();
       scene.remove(root);scene.background=oldBackground;scene.fog=oldFog;
       const free=new Set();
       root.traverse(o=>{
