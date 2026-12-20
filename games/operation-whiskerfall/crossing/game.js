@@ -16,11 +16,13 @@ let elapsed = 0,
   saveError = false;
 const keysToAction = {
   KeyI: 'bag',
+  KeyN: 'growth',
   KeyJ: 'journal',
   KeyM: 'map',
   KeyE: 'use',
   KeyQ: 'skill',
   KeyC: 'special',
+  KeyV: 'reserve',
   KeyH: 'heal',
   KeyR: 'reload',
   KeyF: 'use',
@@ -35,6 +37,7 @@ const keysToAction = {
 };
 // The street entrance is a safe checkpoint, even during an expedition.
 function checkpoint() {
+  if (operation?.rehearse) return operation.memory.patrol;
   if (!chamber) return S;
   const { x, y } = chamber.surface;
   return { ...S, x, y, second: mate() ? { ...S.second, x: x + 54, y } : S.second };
@@ -81,6 +84,13 @@ function parseSave(raw) {
       return;
     if (!validTraits(obj) || (obj.second && !validTraits(obj.second))) return;
     if (!validateOrder(obj, 'airstrike') || (obj.second && !validateOrder(obj.second, 'medic_drop'))) return;
+    const legacy = !Object.hasOwn(d, 'rpg');
+    if (legacy) {
+      if (obj.second) obj.second.rpg = newBuild(0, 'medic_drop');
+      for (const p of [obj, obj.second]) if (p && !p.rpg.free.includes(p.special)) p.rpg.free.push(p.special);
+    }
+    if (!validBuild(obj, 'airstrike', obj) || (obj.second && !validBuild(obj.second, 'medic_drop', obj)))
+      return;
     if (!validBook(obj.minnow) || (obj.second !== null && !validScout(obj.second, obj.bag))) return;
     if (
       !obj.kit.gadget ||
@@ -89,7 +99,7 @@ function parseSave(raw) {
     )
       return;
     if (
-      !Object.values(obj.rank).every((n) => Number.isInteger(n) && n >= 1 && n <= 5) ||
+      !validRanks(obj, legacy) ||
       !Object.values(obj.ammo).every((n) => Number.isInteger(n) && n >= 0 && n <= 1000)
     )
       return;
@@ -98,7 +108,7 @@ function parseSave(raw) {
     if (
       !Number.isInteger(obj.ally) ||
       obj.ally < -1 ||
-      obj.ally > 2 ||
+      obj.ally > 6 ||
       !obj.camps.every((n) => Number.isInteger(n) && n >= 0 && n <= 8)
     )
       return;
@@ -123,6 +133,15 @@ function parseSave(raw) {
       !weatherList.includes(obj.weather)
     )
       return;
+    if (!Object.hasOwn(d, 'story')) migratePatrol(obj);
+    if (!validStory(obj)) return;
+    if (obj.second && !uniqueGear(obj)) {
+      issueKit(obj, obj.second);
+      const p = obj.second;
+      p.hp = min(p.hp, life(p, obj));
+      p.stamina = min(p.stamina, maxStamina(p));
+      if (!uniqueGear(obj)) return;
+    }
     return obj;
   } catch {
     return;
@@ -158,12 +177,12 @@ function updateScore(dt) {
   }
   for (const name of ['exploration', 'combat', 'boss']) {
     const song = music[name],
-      target = name === cue ? (menu && menu !== 'minnow' ? 0.056 : 0.125) : 0;
+      target = name === cue && menu !== 'cinema' ? (menu && menu !== 'minnow' ? 0.056 : 0.125) : 0;
     if (song.volume === target) continue;
     song.volume = clamp(target, song.volume - dt * 0.115, song.volume + dt * 0.115);
     if (!song.volume) {
       song.pause();
-      song.currentTime = 0;
+      if (menu !== 'cinema') song.currentTime = 0;
     }
   }
 }
@@ -312,6 +331,12 @@ function act(a) {
     return;
   }
   if (!a) return;
+  if (S.story.visit) return visitAction(a, 0);
+  if (a === 'profile0' || a === 'profile1') {
+    playerMenu = Number(a === 'profile1' && !!mate());
+    show('growth');
+    return;
+  }
   if (a === 'inspectArmor0' || a === 'inspectArmor1') {
     playerMenu = Number(a === 'inspectArmor1' && !!mate());
     show('bag', currentScout().kit.armor);
@@ -325,8 +350,8 @@ function act(a) {
     otherAction('use');
     return;
   }
-  if (a === 'peerBag' || a === 'special2') {
-    otherAction(a === 'special2' ? 'special' : a);
+  if (a === 'peerBag' || a === 'special2' || a === 'reserve2') {
+    otherAction(a === 'special2' ? 'special' : a === 'reserve2' ? 'reserve' : a);
     return;
   }
   if (!S.hp && !['map', 'pause', 'bag', 'journal'].includes(a)) return;
@@ -350,20 +375,22 @@ function act(a) {
   if (a === 'two') swap(1);
   if (a === 'reload') reload();
   if (a === 'skill') skill();
-  if (a === 'special') {
+  if (a === 'special' || a === 'reserve') {
     aim(direction());
-    useSpecial();
+    useSpecial(S, a === 'reserve');
   }
   if (a === 'heal') heal();
   if (a === 'use') interact();
-  if (['bag', 'pause', 'map', 'journal'].includes(a)) show(a);
+  if (['growth', 'bag', 'pause', 'map', 'journal'].includes(a)) show(a);
 }
 function menuMove(dir) {
   if (onCover(menu)) {
     coverMove(dir);
     return;
   }
-  const controls = [...panel.querySelectorAll('button:not(:disabled),select,a')].filter((e) => e.offsetWidth);
+  const controls = [...panel.querySelectorAll('button:not(:disabled),select,a,summary')].filter(
+    (e) => e.offsetWidth,
+  );
   if (!controls.length) return;
   const el = document.activeElement;
   if (!controls.includes(el)) {
@@ -374,7 +401,7 @@ function menuMove(dir) {
   }
   // Move by actual columns, including across rows outside the scroll window.
   // The adjacent details column is deliberately entered from the right edge.
-  const grid = el.closest('.grid,.orderGrid,.bindings,.padOptions,.cards');
+  const grid = el.closest('.grid,.orderGrid,.bindings,.padOptions,.cards,.junctions');
   if (grid) {
     const cards = Array.from(grid.children);
     const current = cards.indexOf(el.closest('article') || el);
@@ -459,6 +486,10 @@ function input() {
     )
       return;
     if (menu === 'minnow' && innKey(e)) return;
+    if (menu === 'cinema') {
+      readFilmKey(e);
+      return;
+    }
     if (e.target.id === 'gearQuery') {
       if (e.code === 'Enter') {
         e.preventDefault();
@@ -473,6 +504,12 @@ function input() {
       return;
     }
     if (menu) {
+      if (isCharacterPage(menu) && ['KeyN', 'KeyI', 'KeyJ'].includes(e.code)) {
+        const page = { KeyN: 'growth', KeyI: 'bag', KeyJ: 'journal' }[e.code];
+        e.preventDefault();
+        if (!e.repeat) menuAct(page === menu ? 'close' : page);
+        return;
+      }
       if (e.code === 'Escape' || e.code === { bag: 'KeyI', map: 'KeyM', journal: 'KeyJ' }[menu]) {
         e.preventDefault();
         if (!e.repeat) menuAct('close');
@@ -504,6 +541,7 @@ function input() {
   });
   addEventListener('keyup', (e) => {
     keys.delete(e.code);
+    if (filmRun && e.code === 'Escape') filmRun.key = false;
     if (menu === 'minnow' && ['Space', 'Enter', 'KeyE'].includes(e.code)) releaseDart();
     if (keysToAction[e.code] === 'attack') held = false;
     if (peerKeys[e.code] === 'attack') secondHeld = false;
@@ -514,6 +552,7 @@ function input() {
   };
   field.onpointerdown = (e) => {
     if (menu) return;
+    if (S.story.visit) return pointVisit(e);
     mouse = { x: e.clientX, y: e.clientY };
     act(e.button === 2 ? 'dash' : 'attack');
   };
@@ -537,6 +576,7 @@ function input() {
     let a = e.target.closest('button')?.dataset.do;
     if (a !== 'attack') act(a);
   };
+  $('visitHUD').onclick = (e) => act(e.target.closest('button')?.dataset.do);
   $('touch').onclick = (e) => {
     if (e.target.closest('.reload')) act('reload');
   };
@@ -579,6 +619,11 @@ function input() {
   addEventListener('blur', () => {
     resetControls();
     save();
+    if (menu === 'cinema' && filmRun) {
+      filmRun.key = filmRun.finger = false;
+      filmRun.paused = true;
+      filmOverlay();
+    }
     if (!menu && window.ready) show('pause');
     scoreSuspended = true;
     pauseScore();
@@ -596,9 +641,11 @@ function sitesNear(player = S) {
     d = n;
     best = o;
   }
-  return best;
+  const contact = nearQuest(player, best);
+  return contact || (operation ? null : nearService(player, best) || best || nearbyFile(player));
 }
 function travel(o) {
+  if (operation) endOperation();
   Object.assign(S, safeAt(o.x, o.y));
   P = hero();
   P.inv = 2;
@@ -637,6 +684,18 @@ function interact(player = S) {
     return;
   }
   site = o;
+  if (o.action === 'quest') return tryQuest(o, player);
+  if (o.action === 'dossier') return examineFile(o.id);
+  if (o.action === 'facility') {
+    show('camp', o.index);
+    return;
+  }
+  if (o.camp === 4 && o.door) {
+    show('camp', { camp0: 9, camp1: 2, camp2: 1 }[o.id]);
+    return;
+  }
+  if (o.action === 'resident') return visitNeighbor(o, player);
+  if (o.action === 'activity') return useActivity(player);
   let r = zone(o.x, o.y);
   if (o.action === 'switch' || o.action === 'sideLoot') {
     useAnnex(o);
@@ -702,8 +761,8 @@ function interact(player = S) {
     return;
   }
   if (o.action === 'roof') {
-    if (!S.bag.includes('hook')) {
-      toast('The Marshal carries a grappling hook.');
+    if (!S.bag.includes('hook') && S.ally !== 3 && !(mate() && mainFinished(2))) {
+      toast('Ask Pearl to scout the roof or recover the Marshal’s grappling hook.');
       return;
     }
     motion.roof = 148;
@@ -736,6 +795,14 @@ function walkCivilians(dt) {
 }
 function simulate(dt) {
   S.seconds += dt;
+  if (S.story.visit) {
+    if ((saveTimer += dt) > 8) {
+      saveTimer = 0;
+      save();
+    }
+    moveVisit(dt);
+    return;
+  }
   snowfall(dt);
   elapsed += dt;
   saveTimer += dt;
@@ -771,17 +838,26 @@ function simulate(dt) {
     }
   }
   walkCivilians(dt);
+  stepDistrict(dt);
   const axis = direction();
   aim(axis);
   updateCombat(dt, axis, held);
+  const rehearsing = operation?.rehearse;
+  if (operation) stepActivity(dt);
+  if (rehearsing) return;
   const z = region();
   if (wasRegion !== z) {
     wasRegion = z;
     toast(regionNames[z] + '    •    Threat ' + zoneThreat(z) + ' / 6');
   }
+  if (S.seconds >= (P.syncAt || 0)) {
+    P.syncAt = S.seconds + 0.4;
+    syncObjectives();
+  }
   for (let o of towns)
     if (!S.seen.includes(o.code) && teamDistance(o) < 242) {
       S.seen.push(o.code);
+      partyXP(o.i ? 140 : 200);
       if (o.code !== 16) toast('Discovered   •   ' + o.name);
     }
   if (S.mark && teamDistance(S.mark) < 64) {
@@ -834,6 +910,19 @@ function camera(dt, snap = false) {
     }
   }
   if (mate()) ({ x: tx, y: ty, scale } = keepInView(tx, ty, scale, focus));
+  if (operation && withPartner(operation) && !chamber && !focus) {
+    const { post } = takePosts(operation);
+    const points = [...squad(), post, operation.pair];
+    const xs = points.map((p) => p.x),
+      ys = points.map((p) => p.y);
+    const w = max(...xs) - min(...xs),
+      h = max(...ys) - min(...ys);
+    if (w < 790 && h < 790) {
+      tx = (max(...xs) + min(...xs)) * 0.5;
+      ty = (max(...ys) + min(...ys)) * 0.5 - 58;
+      scale = min(scale, W / (w + 258), H / (h * D + 392));
+    }
+  }
   // Leave room above the fighters to follow the bomb bay and the fall.
   if (sorties.length) {
     const screenTop = min(...sorties.map((run) => run.y * D - run.height - (run.model === 1 ? 96 : 139)));
@@ -864,20 +953,32 @@ function frame(now) {
       simulate(1 / 60);
       acc -= 1 / 60;
     }
-    camera(d);
-    render(S.seconds);
-    updateHUD(S.seconds);
+    if (S.story.visit) renderVisit();
+    else {
+      camera(d);
+      render(S.seconds);
+      updateHUD(S.seconds);
+    }
+  } else if (menu === 'cinema') {
+    reelStep(d);
+  } else if (menu === 'encounter' && encounter?.rod) {
+    moveFloat(d);
+  } else if (menu === 'encounter' && encounter?.live) {
+    drawInteriorSpeech(d);
   } else if (activeSlot < 0) {
     renderTitle(now);
   } else if (menu === 'minnow') {
     innStep(d);
-  } else if ($('model')) {
+  } else if (menu === 'camp' && $('common')) {
+    commonStep(d);
+  } else if ($('model')?.offsetWidth) {
     c = $('model').getContext('2d');
     c.clearRect(0, 0, 420, 350);
     c.save();
     c.translate(184, 302);
     c.scale(3.5, 3.5);
-    cat(0, 0, now / 1000, hero(), true, currentScout());
+    const preview = menu === 'forge' && isArm(items[focusItem]) ? items[focusItem] : null;
+    cat(0, 0, now / 1000, hero(), true, currentScout(), preview);
     c.restore();
     c = ctx;
   }

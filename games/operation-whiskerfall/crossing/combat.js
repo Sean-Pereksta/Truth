@@ -107,7 +107,10 @@ function hurt(n, from, player = S) {
     return;
   }
   const cap = from?.boss?.keeper || from?.source?.boss?.keeper ? 0.49 : 0.68;
-  const adjusted = armorGuard(player, n, from);
+  const adjusted =
+    armorGuard(player, n, from) *
+    (1 - skillPoint(player, 'guard') * 0.015) *
+    (motion.rallyGuard > S.seconds ? motion.rallyGuardPower : 1);
   const reduced = max(1, round(adjusted * (1 - min(cap, total('armor', player)))));
   const dmg = barrierHit(player, absorbWard(player, reduced));
   if (!dmg) return;
@@ -123,7 +126,7 @@ function hurt(n, from, player = S) {
     let a = angle(from, player);
     slide(player, cos(a) * 18, sin(a) * 18);
   }
-  if (player.hp === 0) scoutDown(player);
+  if (player.hp === 0 && !spendNineLives(player)) scoutDown(player);
   else tookDamage(player, n);
 }
 function breakProp(p, n) {
@@ -139,7 +142,14 @@ function breakProp(p, n) {
   }
 }
 function hit(f, n, a, force = 12, breaks = false, attacker = null) {
+  if (operation && !f.sortieTag && operation.step.type !== 'escort') return;
+  if (f.director) {
+    n = generalGuard(f, n);
+    if (n <= 0) return;
+    force = 0;
+  }
   if (f.practice) {
+    if (f.range) return scoreAttack(f, n);
     strikeTarget(f, attacker);
     return;
   }
@@ -157,7 +167,8 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
     }
   }
   if (f.protect > 0) n *= 0.65;
-  f.hp = max(0, f.hp - round(n));
+  const applied = damageDealt(f, n);
+  f.hp = max(0, f.hp - applied);
   f.hurt = 0.077;
   f.aggro = true;
   f.last = tick;
@@ -169,11 +180,23 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
     }
   } else force *= 0.28;
   slide(f, cos(a) * force, sin(a) * force, f.rad);
-  callout(f, round(n), breaks ? '#ffcc5a' : '#fff8df');
+  callout(f, applied, breaks ? '#ffcc5a' : '#fff8df');
   fx(f.x, f.y, breaks ? '#ffd071' : '#ffc760', breaks ? 14 : 5, breaks ? 198 : 99);
   if (f.hp <= 0) {
+    if (f.sortieTag) {
+      if (!f.director) fall(f, a);
+      tone('kill');
+      return;
+    }
     fall(f, a);
     defeatTrait(f, attacker);
+    if (!f.decoy && !f.retainer) {
+      if (f.boss?.keeper) {
+        if (!S.trials.includes(f.boss.index)) partyXP(4100);
+      } else if (f.boss) {
+        if (!S.dead.includes(f.boss.id)) partyXP(f.boss.major ? 2200 : 1500);
+      } else partyXP(f.elite ? 120 : f.role === 'shield' ? 40 : 22);
+    }
     S.kills[f.r]++;
     patrolVictory(f);
     fx(f.x, f.y, '#ffda87', 23, 170);
@@ -201,10 +224,9 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
       const id = bossDrops[b.id];
       const duplicate = grant(id);
       if (b.id === 4) {
-        for (const player of squad()) {
-          player.kit.gadget = 'hook';
-          motionOf(player).skill = 0;
-        }
+        const player = [S, S.second].includes(attacker) && attacker ? attacker : S;
+        if (!worn('hook')) player.kit.gadget = 'hook';
+        motionOf(player).skill = 0;
       }
       if (b.id < 9) S.mark = null;
       hazards.length = bullets.length = 0;
@@ -261,7 +283,7 @@ function reload(player = S) {
     (player.ammo[i.id] ?? i.magazine) >= i.magazine
   )
     return;
-  motion.reload = i.reload * (level(i.id) >= 3 ? 0.76 : 1) * reloadFactor(player, motion);
+  motion.reload = weaponReload(i) * reloadFactor(player, motion);
   motion.burst = 0;
   motion.charge = 0;
   tone('reload');
@@ -271,7 +293,7 @@ function dash(ax, ay, player = S) {
   if (motion.roll || motion.roof || player.stamina < 22) return;
   player.stamina -= 22;
   motion.dash = 0.205;
-  motion.roll = 0.72;
+  motion.roll = 0.72 * (1 - 0.008 * statPoint(player, 'agility'));
   motion.inv = max(0.275, motion.inv);
   motion.charge = motion.swing = motion.burst = motion.buffer = 0;
   motion.da = hypot(ax, ay) > 0.1 ? atan2(ay, ax) : motion.aim;
@@ -285,7 +307,7 @@ function swing(i, charged, player = S) {
   const motion = motionOf(player);
   const counter = motion.counter > 0,
     heavy = charged || counter;
-  const cost = counter ? 0 : charged ? 23 : 6;
+  const cost = counter ? 0 : (charged ? 23 : 6) * (weaponPerk(i, 40) === 1 ? 0.65 : 1);
   if (player.stamina < cost) {
     word(player, 'Catch your breath');
     return;
@@ -296,9 +318,9 @@ function swing(i, charged, player = S) {
   const finisher = motion.combo === 3,
     impact = heavy || finisher || i.kind === 'Hammer';
   let arc = i.arc * (heavy ? 1.42 : finisher ? 1.22 : 1),
-    r = i.range + (impact ? 20 : 0) + (level(i.id) >= 3 ? 17 : 0);
+    r = weaponReach(i) + (impact ? 20 : 0);
   motion.swingDir = motion.combo === 2 ? -1 : 1;
-  motion.cd = (1 / i.rate) * (charged ? 1.17 : 1);
+  motion.cd = bladeInterval(i) * (charged ? 1.17 : 1);
   motion.duration = motion.swing = min(0.32, motion.cd * 0.83);
   motion.parry = i.kind === 'Saber' ? 0.15 : 0;
   motion.counter = 0;
@@ -333,15 +355,26 @@ function swing(i, charged, player = S) {
         y: o.y + 0.66 * (player.y - o.y) * min(1, 68 / dist(o, player)),
       })
     )
-      breakProp(o, power(i, player) * (heavy ? 3 : 1));
+      breakProp(o, weaponPower(i, player) * (heavy ? 3 : 1));
   for (let f of foes)
     if (f.hp > 0 && inArc(f) && clearLine(player, f)) {
       const crit = Math.random() < (i.kind === 'Knife' ? 0.32 : 0.06);
-      const mult = (counter ? 3 : charged ? 2.37 : finisher ? 1.68 : 1) * (crit ? 1.58 : 1);
-      hit(f, power(i, player) * mult, angle(player, f), impact ? 52 : 12, impact, player);
+      const mult =
+        (counter ? 3 * (1 + skillPoint(player, 'parry') * 0.04) : charged ? 2.37 : finisher ? 1.68 : 1) *
+        (crit ? (weaponPerk(i, 40) === 0 ? 2.25 : 1.58) : 1) *
+        (motion.rally > S.seconds ? 1.25 : 1) *
+        (level(i.id) === 50 && finisher ? 1.25 : 1);
+      hit(
+        f,
+        weaponPower(i, player) * mult,
+        angle(player, f),
+        impact ? 52 : 12,
+        impact || level(i.id) >= 30,
+        player,
+      );
       connected = true;
       meleeTrait(player, f, impact, charged, finisher);
-      if (level(i.id) >= 5) {
+      if (weaponBurns(i)) {
         f.burn = 2;
         f.burnOwner = player;
       }
@@ -376,11 +409,14 @@ function fire(i, charged = 1, fromBurst = false, player = S) {
     return;
   }
   const m = i.mechanic;
-  player.ammo[i.id] = --ammo;
+  if (weaponPerk(i, 40) !== 1 || Math.random() >= 0.23) --ammo;
+  player.ammo[i.id] = ammo;
   motion.recoil = 0.115;
   if (!fromBurst) {
     motion.cd =
-      (1 / i.rate) * (motion.overdrive ? 0.55 : 1) * (m === 'spinup' ? 1.85 - motion.spin * 0.85 : 1);
+      (1 / i.rate) *
+      (motion.overdrive ? motion.overdriveRate || 0.55 : 1) *
+      (m === 'spinup' ? 1.85 - motion.spin * 0.85 : 1);
     if (m === 'burst') {
       motion.burst = (i.burstCount || 3) - 1;
       motion.burstTime = i.burstDelay || 0.085;
@@ -393,10 +429,12 @@ function fire(i, charged = 1, fromBurst = false, player = S) {
     motion.heat = 1;
     word(player, 'Cooling', '#ffc560');
   }
-  let multi = (motion.counter ? 2.4 : 1) * armVolley(player);
+  let multi = (motion.counter ? 2.4 * (1 + skillPoint(player, 'parry') * 0.04) : 1) * armVolley(player);
+  if (motion.rally > S.seconds) multi *= 1.25;
+  if (weaponPerk(i, 40) === 0 && Math.random() < 0.21) multi *= 1.85;
   motion.counter = 0;
   const volley = { p: player, armor: player.kit.armor, tagged: new Set() };
-  let spread = (i.spread || 0) * (motion.walk ? 1.26 : 0.8) * (level(i.id) >= 2 ? 0.86 : 1);
+  const spread = weaponSpread(i, player) * (motion.walk ? 1.26 : 0.8);
   for (let k = 0; k < i.pellets; k++) {
     let a =
       motion.aim +
@@ -405,7 +443,7 @@ function fire(i, charged = 1, fromBurst = false, player = S) {
       player,
       a,
       m === 'beam' ? 2700 : i.speed || 960,
-      power(i, player) * multi * charged,
+      weaponPower(i, player) * multi * charged,
       i.range,
       false,
       {
@@ -416,15 +454,16 @@ function fire(i, charged = 1, fromBurst = false, player = S) {
         pierce: ['explosive', 'rocket', 'homing'].includes(m)
           ? 0
           : (i.penetration ?? (['beam', 'pierce', 'penetrate', 'charge'].includes(m) ? 2 : 0)) +
-            (level(i.id) >= 4 ? 1 : 0),
+            (level(i.id) >= 30 || oldStage(i) >= 4 ? 1 : 0) +
+            (level(i.id) === 50 ? 2 : 0),
         bounce: m === 'ricochet' ? 2 : 0,
         homing: m === 'homing',
         blast:
           (m === 'explosive' ? 64 : ['rocket', 'homing'].includes(m) ? 114 : 0) *
-          (level(i.id) >= 4 ? 1.19 : 1),
+          (level(i.id) === 50 ? 1.46 : level(i.id) >= 30 || oldStage(i) >= 4 ? 1.19 : 1),
         force: i.knockback || (i.kind === 'shotgun' ? 12 : 6),
-        breaks: i.guardBreak || ['slug', 'charge', 'rocket'].includes(m),
-        burn: m === 'flame' || i.burn || level(i.id) === 5,
+        breaks: i.guardBreak || level(i.id) >= 30 || ['slug', 'charge', 'rocket'].includes(m),
+        burn: m === 'flame' || i.burn || weaponBurns(i),
         cold: i.freeze || i.id === 'winterswhisper',
         color: i.color || { plasma: '#7dfcff', flame: '#ff8233', rocket: '#ffbd61' }[i.kind] || '#ffdf8a',
         flame: m === 'flame',
@@ -467,7 +506,7 @@ function projectiles(dt) {
   for (const b of bullets) {
     if (b.homing) {
       let f = nearestEnemy(b, 440);
-      if (f) b.a += clamp(turn(b.a, angle(b, f)), -dt * 5, dt * 5);
+      if (f) b.a += clamp(turn(b.a, angle(b, f)), -dt * (b.guidance || 5), dt * (b.guidance || 5));
     }
     const steps = Math.ceil((b.v * dt) / 7),
       d = (b.v * dt) / steps;
@@ -561,8 +600,9 @@ function skill(player = S) {
   if (motion.skill) return;
   let id = player.kit.gadget,
     l = level(id),
-    r = 230 + l * 21;
-  motion.skill = 9 - 0.62 * l;
+    amp = 1 + 0.015 * statPoint(player, 'engineering'),
+    r = (230 + l * 21) * amp;
+  motion.skill = (9 - 0.62 * l) * (1 - 0.02 * skillPoint(player, 'kit'));
   motion.skillMax = motion.skill;
   tone('parry');
   let list = foes
@@ -585,18 +625,25 @@ function skill(player = S) {
       motion.inv = 0.36;
     }
   }
-  if (id === 'aid') player.hp = min(life(player), player.hp + 25 + l * 8);
-  if (id === 'cloak' || id === 'smoke') {
-    motion.hide = motion.inv = (id === 'cloak' ? 3 : 1.3) + 0.26 * l;
-    if (id === 'cloak') player.stamina = 100;
+  if (id === 'aid') player.hp = min(life(player), player.hp + round((25 + l * 8) * amp));
+  if (id === 'signal_ruby') {
+    for (const p of squad())
+      if (p.hp && dist(player, p) < r) {
+        p.stamina = min(maxStamina(p), p.stamina + (17 + 4 * l) * amp);
+        burst(23, p, 121, 0.64, 12, true);
+      }
   }
-  if (id === 'ward') motion.inv = 2 + l * 0.5;
+  if (id === 'cloak' || id === 'smoke') {
+    motion.hide = motion.inv = ((id === 'cloak' ? 3 : 1.3) + 0.26 * l) * amp;
+    if (id === 'cloak') player.stamina = maxStamina(player);
+  }
+  if (id === 'ward') motion.inv = (2 + l * 0.5) * amp;
   const hue =
     { smoke: '#ebdaca', flare: '#ffab47', aid: '#78ffb0', frost: '#b5ebff', hook: '#ffd059' }[id] ||
     '#6bffff';
   if (id === 'storm')
     for (let k = 0; k < 14 + l * 4; k++)
-      shot(player, (k * TAU) / (14 + l * 4), 490, 31 + l * 6, 440, false, {
+      shot(player, (k * TAU) / (14 + l * 4), 490, (31 + l * 6) * amp, 440, false, {
         owner: player,
         color: hue,
         pierce: 1,
@@ -621,7 +668,7 @@ function skill(player = S) {
     }
     hit(
       f,
-      (id === 'tesla' ? 77 : id === 'hook' && l === 5 ? 150 : 23) + l * 9,
+      ((id === 'tesla' ? 77 : id === 'hook' && l === 5 ? 150 : 23) + l * 9) * amp,
       angle(player, f),
       id === 'hook' ? 0 : 36,
       true,
@@ -652,7 +699,15 @@ function heal(player = S) {
     for (const p of squad())
       if (p !== player && dist(p, player) < 240 && clearLine(p, player)) medic(p, 0.24 * life(p));
   burst(23, player, 118, 0.82, 22, true);
-  player.hp = min(life(player), player.hp + 65);
+  player.hp = min(
+    life(player),
+    player.hp +
+      round(
+        (65 + S.story.clinic * 6 + (benefit('doctor') ? 8 : 0)) *
+          commandBonus(player) *
+          (1 + 0.04 * skillPoint(player, 'medicine') + (keeps(player, 'medal') ? 0.2 : 0)),
+      ),
+  );
   ring(player, '#64ff9a');
   tone('heal');
   word(player, 'First aid', '#74ffb0');
@@ -774,6 +829,7 @@ function reinforce(f, n, decoy = false) {
       f.boss?.id ?? -1,
     );
     e.aggro = true;
+    if (f.sortieTag) e.sortieTag = f.sortieTag;
     e.cool = 1;
     e.decoy = decoy;
     if (decoy) {
@@ -944,6 +1000,11 @@ function planMove(f, d, los, player = S) {
   return next;
 }
 function think(f, dt, player = guardTarget(f)) {
+  if (f.director) return;
+  if (operation && operation.step.type !== 'escort' && f.sortieTag !== operation.token) {
+    f.walk = false;
+    return;
+  }
   if (f.practice) {
     f.hurt = max(0, f.hurt - dt);
     return;
@@ -1042,7 +1103,9 @@ function think(f, dt, player = guardTarget(f)) {
   if (b && !f.intro) {
     f.intro = true;
     f.cool = 0.91;
-    P.intro = 1.14;
+    if (commanderFiles[b.id] && !S.story.seenBoss.includes(b.id)) S.story.seenBoss.push(b.id);
+    P.intro = commanderFiles[b.id] ? 3.6 : 1.14;
+    if (commanderFiles[b.id]) f.cool = 1.65;
     tone('boss');
     motion.inv = max(0.7, motion.inv);
     if (mode === 4 && b.id === 4) S.mark = null;
@@ -1164,8 +1227,16 @@ function moveScout(dt, axis, attack, player = S) {
     const pace =
       (axis.run && player.stamina > 3 ? 324 : 216) *
       (motion.snared ? 0.48 : 1) *
-      (1 + total('speed', player)) *
+      min(
+        1.55,
+        1 +
+          total('speed', player) +
+          0.005 * statPoint(player, 'agility') +
+          (keeps(player, 'compass') ? 0.08 : 0) -
+          (keeps(player, 'boots') ? 0 : 0.08 * S.snow[zone(player.x, player.y)]),
+      ) *
       traitSpeed(player, motion) *
+      stretcherSpeed(player) *
       (motion.charge > 0 && i.blade ? 0.66 : motion.swing ? 0.77 : 1);
     let prev = motion.step;
     motion.step += (dt * pace) / 216;
@@ -1187,7 +1258,15 @@ function moveScout(dt, axis, attack, player = S) {
     if (axis.run && player.stamina > 3) player.stamina = max(0, player.stamina - dt * 13);
   }
   if (!motion.dash && !motion.swing && (!axis.run || !move))
-    player.stamina = min(100, player.stamina + dt * 22);
+    player.stamina = min(
+      maxStamina(player),
+      player.stamina +
+        dt *
+          22 *
+          (1 + 0.01 * statPoint(player, 'endurance') + 0.03 * skillPoint(player, 'pace')) *
+          (motion.rallyGuard > S.seconds ? 1.5 : 1) *
+          (S.story.meals > S.seconds ? 1.28 : 1),
+    );
   if (!attack)
     motion.heat = max(
       0,
@@ -1241,7 +1320,7 @@ function updateCombat(dt, axis, attack) {
   for (const h of hazards) {
     h.t -= elapsed;
     if (h.t <= 0) {
-      resolveHazard(h);
+      if (!h.disabled) resolveHazard(h);
     }
   }
   stepTraces(dt);

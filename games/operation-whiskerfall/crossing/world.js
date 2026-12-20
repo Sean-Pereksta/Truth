@@ -114,8 +114,8 @@ function contains(p, x, y, r = 0) {
   if (p.box) return abs(dx) < p.box[0] + r && abs(dy + p.box[1]) < p.box[1] + r;
   return p.r > 0 && dx * dx + dy * dy < (r + p.r) ** 2;
 }
-function obstacle(x, y, r = 0, shot = false) {
-  if (chamber) return belowWall(x, y, r);
+function obstacle(x, y, r = 0, shot = false, plotting = false, surfaceOnly = false) {
+  if (chamber && !surfaceOnly) return belowWall(x, y, r);
   if (abs(x) > WX - r || abs(y) > WY - r) return true;
   const surveyed = surveyCollision(x, y, r, shot);
   if (surveyed) return true;
@@ -128,7 +128,7 @@ function obstacle(x, y, r = 0, shot = false) {
     return true;
   const ty = track(y),
     tx = trainX(round((ty + 727) / DY), S.seconds);
-  if (abs(y - ty) < 29 + r && x > tx - 97 - r && x < tx + 485 + r) return true;
+  if (!plotting && abs(y - ty) < 29 + r && x > tx - 97 - r && x < tx + 485 + r) return true;
   for (let j = floor((y - 180) / 320); j <= floor((y + 180) / 320); j++)
     for (let i = floor((x - 180) / 320); i <= floor((x + 180) / 320); i++) {
       const row = grid.get(i + j * 100);
@@ -149,13 +149,13 @@ function slide(o, x, y, r = 13) {
     if (!obstacle(o.x, o.y + y / n, r)) o.y += y / n;
   }
 }
-function safeAt(x, y, r = 15) {
-  if (!obstacle(x, y, r)) return { x, y };
+function safeAt(x, y, r = 15, survey = false) {
+  if (!obstacle(x, y, r, false, survey, survey)) return { x, y };
   for (let d = 12; d <= 400; d += 12)
     for (let a = 0; a < TAU; a += 0.39) {
       const u = x + cos(a) * d,
         v = y + sin(a) * d;
-      if (!obstacle(u, v, r)) return { x: u, y: v };
+      if (!obstacle(u, v, r, false, survey, survey)) return { x: u, y: v };
     }
   return { x: 0, y: 0 };
 }
@@ -445,16 +445,16 @@ function makeWorld() {
   bosses.sort((a, b) => a.id - b.id);
   tuneDropTiers();
 }
-function jobValue(j) {
+function jobValue(j, s = S) {
   const r = j.r;
   return [
-    +S.seen.includes(r * 4 + 1),
-    caches.filter((c) => c.rgn === r && S.opened.includes(c.code)).length,
-    S.kills[r],
-    +S.seen.includes(r * 4 + 3),
-    +caches.some((c) => c.rgn === r && c.title === 'Locked safe' && S.opened.includes(c.code)),
-    +bosses.some((b) => b.r === r && b.id >= 15 && S.dead.includes(b.id)),
-    +S.dead.includes(r),
+    +s.seen.includes(r * 4 + 1),
+    caches.filter((c) => c.rgn === r && s.opened.includes(c.code)).length,
+    s.kills[r],
+    +s.seen.includes(r * 4 + 3),
+    +caches.some((c) => c.rgn === r && c.title === 'Locked safe' && s.opened.includes(c.code)),
+    +bosses.some((b) => b.r === r && b.id >= 15 && s.dead.includes(b.id)),
+    +s.dead.includes(r),
   ][j.k];
 }
 const targets = [1, 2, 4, 1, 1, 1, 1];

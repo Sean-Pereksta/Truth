@@ -47,7 +47,7 @@ function setupHUD() {
     icon('a0') +
     '</button><div class="gauge hp"><i>♥</i><div id="hp"></div></div><div class="gauge st"><i>ϟ</i><div id="st"></div></div></div>' +
     '<div id="links">' +
-    btn('bag', 'Inventory <kbd>I</kbd>') +
+    btn('bag', 'Items <kbd>I</kbd>') +
     btn('journal', 'Journal <kbd>J</kbd>') +
     btn('pause', 'Ⅱ', 'pause') +
     '</div>' +
@@ -59,9 +59,11 @@ function setupHUD() {
     hudButton('dodge', 'Space', 'Dash', 'dash') +
     hudButton('power', 'Q', 'Gadget', 'skill') +
     hudButton('orderKey', 'C', 'Special', 'special') +
+    hudButton('reserveKey', 'V', 'Second ability', 'reserve') +
     '</div>' +
     '<div id="prompts"><button id="interact" data-do="use"></button><button id="use2" data-do="usePearl"></button></div><div id="intro"></div><div id="tip"></div><div id="hit"></div>';
   setupScouts();
+  addMeters();
   setupPadHints();
   $('dodge').querySelector('span').innerHTML = icon('a3');
   $('potion').querySelector('span').innerHTML = icon('e10');
@@ -75,10 +77,16 @@ function inkMap() {
     s = 0.24;
   sheet.width = WX * 2 * s;
   sheet.height = WY * 2 * s;
-  const g = sheet.getContext('2d'),
-    roll = seed(922384);
+  const g = sheet.getContext('2d');
   g.translate(sheet.width / 2, sheet.height / 2);
   g.scale(s, s);
+  paintSurvey(g);
+  return sheet;
+}
+function paintSurvey(g, view = null, w = 0, h = 0) {
+  const roll = seed(922384);
+  const inBounds = (p) =>
+    !view || (abs(p.x - view.x) < w / (2 * view.s) + 800 && abs(p.y - view.y) < h / (2 * view.s) + 650);
   g.fillStyle = '#afad68';
   g.fillRect(-WX, -WY, WX * 2, WY * 2);
   const base = [
@@ -100,7 +108,12 @@ function inkMap() {
     g.fillStyle = m;
     g.fillRect(z.x - 2350, z.y - 2350, 4700, 4700);
   }
-  for (let i = 0; i < 20700; i++) {
+  g.save();
+  g.globalAlpha = 0.38;
+  g.fillStyle = patterns[1];
+  g.fillRect(-WX, -WY, WX * 2, WY * 2);
+  g.restore();
+  for (let i = 0; i < (view ? 2200 : 6200); i++) {
     let x = (roll() * 2 - 1) * WX,
       y = (roll() * 2 - 1) * WY;
     g.fillStyle = ['#f3dc6b61', '#142d2e3b', '#537b3d67', '#f2ce7a44'][i % 4];
@@ -129,7 +142,7 @@ function inkMap() {
     for (let y = -WY; y <= WY; y += 30) p.lineTo(river(col, y), y);
     ribbon(
       p,
-      ['#394832', '#e6d898', '#19364b', '#286080', '#3b91af', '#61c2ca'],
+      ['#455339', '#d5bd80', '#17404c', '#327b8e', patterns[2], '#7bcbbb52'],
       [316, 293, 264, 249, 218, 98],
     );
     for (let y = -WY; y <= WY; y += 44) {
@@ -156,13 +169,13 @@ function inkMap() {
   for (let y = -1000; y < 50; y += 24) walk.lineTo(northLane(y), y);
   paths.push([walk, 112]);
   for (const [p, w] of paths) ribbon(p, ['#68462e'], [w + 18]);
-  for (const [p, w] of paths) ribbon(p, ['#fed396', '#fde4ae'], [w, w * 0.83]);
+  for (const [p, w] of paths) ribbon(p, ['#edcf90', patterns[3], '#f8daa994'], [w, w * 0.89, w * 0.89]);
   for (let col = -1; col <= 1; col++) {
     for (let y = -4000; y <= 4000; y += 1000) {
       const x = river(col, y);
       g.fillStyle = '#543026';
       g.fillRect(x - 176, y - 77, 352, 154);
-      g.fillStyle = '#d7ae75';
+      g.fillStyle = patterns[6];
       g.fillRect(x - 171, y - 60, 342, 120);
       for (let k = -152; k <= 164; k += 37) {
         g.fillStyle = '#896c4d';
@@ -182,32 +195,17 @@ function inkMap() {
     g.fillRect(-WX, y + 9, WX * 2, 6);
   }
   for (const o of props) {
-    if (/^n[0-3]$|^s(7|11)$/.test(o.id)) {
-      const x = o.x,
-        y = o.y,
-        d = o.w * 0.38;
-      g.fillStyle = '#45311f';
-      g.beginPath();
-      g.arc(x, y, d, 0, TAU);
-      g.fill();
-      g.fillStyle = ['#ce4126', '#ea9622', '#365d38', '#cde2e2'][+o.id[1]] || '#477f37';
-      g.beginPath();
-      g.arc(x, y - d * 0.12, d * 0.86, 0, TAU);
-      g.fill();
-      g.fillStyle = '#fffca960';
-      g.beginPath();
-      g.arc(x - d * 0.24, y - d * 0.35, d * 0.4, 0, TAU);
-      g.fill();
-    }
-    if (o.house) {
-      g.save();
-      g.shadowColor = '#301d14';
-      g.shadowBlur = 2;
-      const w = o.w * 1.1;
-      g.drawImage(art[o.id], o.x - w * 0.5, o.y - w * 0.83, w, w * 0.88);
-      g.restore();
-    }
-    if (o.id === 'n13') g.drawImage(art.n13, o.x - 83, o.y - 135, 166, 162);
+    if (!inBounds(o) || !art[o.id] || o.broken || o.action === 'chest') continue;
+    const tree = /^n[0-3]$|^s(7|11)$/.test(o.id);
+    if (!tree && !o.house && o.w < 50 && !view) continue;
+    const image = art[o.id];
+    const size = o.w * (tree ? 0.78 : 1);
+    const height = min(size * 1.42, (size * image.height) / image.width);
+    g.save();
+    g.translate(o.x, o.y);
+    if (o.flip) g.scale(-1, 1);
+    g.drawImage(image, -size / 2, -height * 0.84, size, height);
+    g.restore();
   }
   for (let row of rows) {
     g.save();
@@ -216,19 +214,25 @@ function inkMap() {
     g.drawImage(art[row.id], 0, -row.h * 0.86, row.w, row.h * 0.97);
     g.restore();
   }
-  return sheet;
 }
 function radar(g, w, h, full = false) {
   if (chamber && !full) return vaultMap(g, w, h);
-  const s = full ? min(w / (WX * 2), h / (WY * 2)) : w / 1750;
+  if (full) updateTrail(fieldGoal(), true);
+  if (full && !localAtlas && !streetRegion) return worldPlate(g, w, h);
+  const view = full ? atlasView(w, h) : { x: S.x, y: S.y, s: w / 1750 };
+  const s = view.s;
+  const close = full;
   g.save();
   g.fillStyle = '#44322b';
   g.fillRect(0, 0, w, h);
   g.translate(w / 2, h / 2);
   g.scale(s, s);
-  if (!full) g.translate(-S.x, -S.y);
-  inkedMap ??= inkMap();
-  g.drawImage(inkedMap, -WX, -WY, WX * 2, WY * 2);
+  g.translate(-view.x, -view.y);
+  if (close) paintSurvey(g, view, w, h);
+  else {
+    inkedMap ??= inkMap();
+    g.drawImage(inkedMap, -WX, -WY, WX * 2, WY * 2);
+  }
   if (!full)
     for (const o of caches) {
       if (!S.opened.includes(o.code) && dist(S, o) < 990) g.drawImage(art.n12, o.x - 65, o.y - 76, 130, 105);
@@ -242,41 +246,21 @@ function radar(g, w, h, full = false) {
     g.strokeStyle = '#172137';
     g.stroke();
   };
-  if (full) {
-    for (let z of zones) {
-      if (pageRegion === z.r) {
-        g.strokeStyle = '#fff4b1';
-        g.lineWidth = 4 / s;
-        g.strokeRect(z.x - 1780, z.y - 1480, 3560, 2960);
-      }
-      g.drawImage(art['l' + z.r], z.x - 573, z.y - 1011, 1146, 938);
-      g.fillStyle = '#112136ec';
-      g.fillRect(z.x - 1140, z.y + 48, 2280, 427);
-      g.fillStyle = '#ffebb5';
-      g.font = 'bold 222px Georgia';
-      g.textAlign = 'center';
-      g.fillText(z.name, z.x, z.y + 339);
-    }
-    for (let o of towns) if (o.i) dot(o, S.seen.includes(o.code) ? '#fdffa1' : '#735531', 4);
-    for (let b of bosses) if (b.id < 15 && !S.dead.includes(b.id)) dot(b, '#ff664a', 6);
-  } else for (let f of foes) if (dist(f, S) < 908) dot(f, f.boss ? '#ff5542' : '#d61b23', f.boss ? 12 : 6);
-  for (let h of camps)
-    if (full || dist(h, S) < 902)
-      g.drawImage(
-        art.camp0,
-        h.x - (full ? 178 : 106),
-        h.y - (full ? 178 : 106),
-        full ? 356 : 212,
-        full ? 356 : 212,
-      );
+  if (close) streetSymbols(g, s);
+  else {
+    for (let f of foes)
+      if (f.hp > 0 && dist(f, S) < 908) dot(f, f.boss ? '#ff5542' : '#d61b23', f.boss ? 12 : 6);
+    for (let h of camps) if (dist(h, S) < 902) g.drawImage(art.camp0, h.x - 106, h.y - 106, 212, 212);
+  }
   if (lesson()) dot(lesson(), '#6cffe5', full ? 10 : 14);
-  if (S.mark) dot(S.mark, '#ffbf13', full ? 10 : 14);
+  drawRouteOnMap(g, s, full);
   if (mate()) {
     dot(S.second, '#912c24', full ? 11 : 10);
     dot(S.second, '#fffbef', full ? 7 : 6);
   }
-  dot(S, '#122032', full ? 9 : 41 / 4);
-  dot(S, '#69fff9', full ? 6 : 7);
+  if (full) dot(S, '#ffedb9', 21);
+  dot(S, '#122032', full ? 18 : 41 / 4);
+  dot(S, '#69fff9', full ? 11 : 7);
   g.restore();
 }
 const setText = (el, s) => {
@@ -288,12 +272,14 @@ let lastGun = '',
 function updateHUD(t) {
   updateScouts();
   updateOrderIcon(S, $('orderKey'));
+  updateOrderIcon(S, $('reserveKey'), true);
+  if (mate()) updateOrderIcon(S.second, $('reserveKey2'), true);
   if (mate()) updateOrderIcon(S.second, $('orderKey2'));
   const i = weapon(),
     b = activeBoss(),
     z = zones[region()];
   $('hp').style.width = (100 * S.hp) / life() + '%';
-  $('st').style.width = S.stamina + '%';
+  $('st').style.width = (100 * S.stamina) / maxStamina() + '%';
   $('hit').style.opacity = max(P.hit, mate() ? secondBody.hit : 0) * 3;
   $('vitals').title = round(S.hp) + ' / ' + life() + ' health • ' + round(S.stamina) + ' stamina';
   if (lastGun !== i.id + S.kit.gadget) {
@@ -357,12 +343,19 @@ function updateHUD(t) {
   const intro = $('intro');
   intro.classList.toggle('active', !!b && P.intro > 0);
   if (b && P.intro > 0)
-    setText(intro, (P.shortcut ? 'Shortcut unlocked' : b.boss.site) + '   ◆   ' + b.boss.name);
+    setText(
+      intro,
+      P.shortcut
+        ? 'Shortcut unlocked   ◆   ' + b.boss.name
+        : commanderFiles[b.boss.id]
+          ? b.boss.name + '    “' + commanderFiles[b.boss.id].voice + '”'
+          : b.boss.site + '   ◆   ' + b.boss.name,
+    );
   const next = sitesNear();
   $('interact').hidden = !S.hp || (!next && !P.roof && !fallenNear(S));
   setText($('interact'), promptUse(0, fallenNear(S) ? 'Revive Pearl' : P.roof ? 'Descend' : next?.title));
-  updateLesson(b);
-  const goal = S.mark || lesson() || (!S.dead.includes(4) ? bosses[4] : null);
+  storyStrip(b);
+  const goal = fieldGoal();
   setText(
     $('task'),
     chamber
@@ -393,10 +386,11 @@ const names = {
   minnow: 'The Copper Minnow',
   lesson: 'Orchard Camp',
   camp: 'Resistance camp',
-  bag: 'Field inventory',
+  bag: 'Items',
+  growth: 'Level up',
   map: 'Railway atlas',
   journal: 'Field journal',
-  pause: 'Field camp',
+  pause: 'Paused',
   forge: 'Resistance workshop',
   shop: 'Quartermaster',
   inn: 'The Lantern Inn',
@@ -407,7 +401,7 @@ const names = {
   down: 'Rescue party',
   prize: 'Recovered equipment',
 };
-const groups = ['Weapons', 'Armor', 'Charms', 'Gadgets', 'Specials', 'Supplies', 'Materials', 'Collection'];
+const groups = ['Ranged', 'Melee', 'Armor', 'Caps', 'Boots', 'Trinkets', 'Gadgets', 'Supplies', 'Collection'];
 const stationNames = ['Workbench', 'Armory', 'Engineering', 'Salvage', 'Research', 'Trophies'];
 const tab = (a, k, title, current) => btn(a + ':' + k, title, k === current ? 'selected' : '');
 function show(next, selectedId = null) {
@@ -430,6 +424,8 @@ function show(next, selectedId = null) {
   // have different actions in range of the two scouts at the same time.
   (next ? document.body : $('prompts')).append($('toast'));
   menu = next;
+  $('visitHUD').hidden = !!next || !S.story.visit;
+  document.body.classList.toggle('inVisit', !!S.story.visit && !next);
   panel.classList.toggle('onCover', onCover(next));
   if (!menu || !mate()) playerMenu = 0;
   confirmId = '';
@@ -444,10 +440,17 @@ function show(next, selectedId = null) {
     prev = performance.now();
     return;
   }
+  if (menu === 'camp') campPlot = selectedId != null ? +selectedId : 9;
+  if (menu === 'pause') pauseSection = 0;
   if (menu === 'bag') {
     focusItem = selectedId || weapon(currentScout()).id;
-    category = items[focusItem].group;
+    category = itemTab(items[focusItem]);
     filter = -1;
+  }
+  if (menu === 'growth') {
+    studyTab = selectedId === 'abilities' ? 2 : 0;
+    studyOrder = currentScout().special;
+    focusItem = studyTab === 2 ? studyOrder : '';
   }
   if (menu === 'forge') {
     station = 'Workbench';
@@ -460,6 +463,15 @@ function show(next, selectedId = null) {
     focusItem = '';
   }
   if (menu === 'map' || menu === 'journal') pageRegion = region();
+  if (menu === 'journal') {
+    const k = questFocus() || 'main';
+    openJournalTab(k === 'main' ? 0 : 1, +k.slice(1));
+  }
+  if (menu === 'map') {
+    localAtlas = streetRegion = false;
+    atlasTab = 'Route';
+    updateTrail(fieldGoal(), true);
+  }
   hud.hidden = true;
   $('touch').hidden = true;
   panel.hidden = false;
@@ -485,6 +497,8 @@ function resourcesBar() {
   );
 }
 function refresh(keep) {
+  if (menu === 'cinema') return;
+  if (menu === 'encounter') return readEncounter(keep);
   if (onCover(menu)) {
     renderCover(keep);
     return;
@@ -494,39 +508,53 @@ function refresh(keep) {
     focus = document.activeElement?.dataset?.do;
   let body;
   if (['bag', 'shop'].includes(menu)) body = inventory();
+  else if (menu === 'growth') body = growthMenu();
   else if (menu === 'forge') body = workshop();
   else if (menu === 'controls') body = controllerPanel();
-  else if (menu === 'map' || menu === 'journal') body = atlas();
+  else if (menu === 'map') body = railwayAtlas();
+  else if (menu === 'journal') body = questJournal();
   else if (menu === 'prize') body = prize();
   else if (menu === 'minnow') body = tapMenu();
   else body = service();
   panel.innerHTML =
     '<main class="' +
     menu +
-    '"><header><div><small>OPERATION WHISKERFALL &nbsp; / &nbsp; ' +
-    regionNames[region()].toUpperCase() +
-    '</small><h1>' +
-    names[menu] +
-    '</h1></div>' +
-    (mate() && ['bag', 'forge'].includes(menu)
-      ? btn('otherScout', 'Switch to ' + scoutNames[1 - playerMenu], 'scoutChange')
-      : '') +
-    resourcesBar() +
-    (menu === 'down' ? '' : btn('close', '×', 'close')) +
+    '"><header>' +
+    (isCharacterPage(menu)
+      ? itemsHeader()
+      : menu === 'forge' || menu === 'shop'
+        ? merchantHeader()
+        : '<div><small>OPERATION WHISKERFALL &nbsp; / &nbsp; ' +
+          regionNames[region()].toUpperCase() +
+          '</small><h1>' +
+          (menu === 'camp' ? campNames[region()] : names[menu]) +
+          '</h1></div>' +
+          resourcesBar() +
+          (menu === 'down' ? '' : btn('close', '×', 'close'))) +
     '</header>' +
     body +
     '<footer id="padHelp" hidden></footer></main>';
   lastPanelHints = '';
   menuHints();
   if (menu === 'minnow') seatView();
+  if (menu === 'camp' && $('common')) drawCommon();
+  if (['bag', 'growth', 'forge', 'shop'].includes(menu))
+    panel.querySelector('nav .selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (menu === 'journal') {
+    panel.querySelector('.bookList .current')?.scrollIntoView({ block: 'nearest' });
+    panel.querySelector('.bookIndex .selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    panel.querySelector('.bookNav .selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   if ($('gearQuery')) $('gearQuery').value = gearQuery;
   if ($('atlas')) {
     const cv = $('atlas');
     radar(cv.getContext('2d'), cv.width, cv.height, true);
     cv.onclick = (e) => {
       const b = cv.getBoundingClientRect(),
-        x = WX * ((2 * (e.clientX - b.left)) / b.width - 1),
-        y = WY * ((2 * (e.clientY - b.top)) / b.height - 1);
+        view = atlasView(cv.width, cv.height),
+        x = view.x + (((e.clientX - b.left) / b.width - 0.5) * cv.width) / view.s,
+        y = view.y + (((e.clientY - b.top) / b.height - 0.5) * cv.height) / view.s;
+      if (atlasLabelHit((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height)) return;
       pageRegion = zone(x, y);
       S.mark = { x, y, name: 'Waypoint' };
       save();
@@ -539,8 +567,9 @@ function refresh(keep) {
   const first =
     target ||
     panel.querySelector('.grid .pick.selected,.orderTile.active') ||
+    panel.querySelector('.statPlus:not(:disabled)') ||
     panel.querySelector('button.primary:not(:disabled)') ||
-    panel.querySelector('button.selected') ||
+    panel.querySelector('nav button.selected,.bookIndex button.selected,button.selected') ||
     panel.querySelector('button');
   first?.focus({ preventScroll: true });
   if (activeInput !== -1) first?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -560,7 +589,8 @@ function selectedGroup() {
     if (station === 'Research') list = shopPool.filter((i) => !S.bag.includes(i.id) && canResearch(i));
   } else if (menu === 'shop') list = shopPool.filter((i) => i.region === region() && i.group === category);
   else
-    list = category === 'Collection' ? all : S.bag.map((id) => items[id]).filter((i) => i.group === category);
+    list =
+      category === 'Collection' ? all : S.bag.map((id) => items[id]).filter((i) => itemTab(i) === category);
   const query = gearQuery.trim().toLowerCase().split(/\s+/);
   const label = (i) => [i.name, i.kind, i.group, regionNames[i.region], i.slot].join(' ').toLowerCase();
   return list
@@ -585,7 +615,7 @@ function pick(i) {
     '<button class="pick ' +
     (focusItem === id ? 'selected' : '') +
     '" title="' +
-    (locked ? 'Undiscovered' : i.name) +
+    (locked ? 'Undiscovered' : i.name + (itemOwner(id) ? ' · ' + itemOwner(id) : '')) +
     '" style="--rare:' +
     colors[i.rarity] +
     '" data-do="pick:' +
@@ -594,9 +624,11 @@ function pick(i) {
     (locked ? '<b>?</b>' : icon(i.icon, '', i.hue)) +
     (equipped(currentScout(), id)
       ? '<em>' + (i.group === 'Weapons' ? currentScout().load.indexOf(id) + 1 : '✓') + '</em>'
-      : '') +
+      : heldByOther(currentScout(), id)
+        ? '<em class="loaned">' + itemOwner(id) + '</em>'
+        : '') +
     (S.fav.includes(id) ? '<i>★</i>' : '') +
-    (level(id) > 1 ? '<small>+' + (level(id) - 1) + '</small>' : '') +
+    (level(id) > 1 ? '<small>' + (isArm(i) ? 'Lv. ' + level(id) : '+' + (level(id) - 1)) + '</small>' : '') +
     '</button>'
   );
 }
@@ -624,9 +656,14 @@ function refineGear() {
 }
 function roster() {
   let list = matchingGear();
-  const label = menu === 'forge' ? station : category;
+  const bench = menu === 'forge' && station === 'Workbench';
+  const label = bench ? 'Weapons' : menu === 'forge' ? station : category;
   return (
-    '<section class="shelf"><div class="sort"><h2>' +
+    '<section class="shelf">' +
+    (menu === 'bag' && category === 'Trinkets'
+      ? btn('category:Memories', 'View keepsakes', 'keepButton')
+      : '') +
+    '<div class="sort"><h2>' +
     label +
     ' <small>' +
     list.length +
@@ -640,7 +677,13 @@ function roster() {
       .join('') +
     '</select></div><div class="scroll">' +
     gearGrid(list) +
-    '</div></section><section class="detail">' +
+    '</div>' +
+    (bench
+      ? '<div class="benchModel"><canvas id="model" width="420" height="350" aria-label="Weapon preview"></canvas><small>PREVIEW &nbsp; · &nbsp; ' +
+        scoutNames[playerMenu].toUpperCase() +
+        '</small></div>'
+      : '') +
+    '</section><section class="detail">' +
     details(items[focusItem]) +
     '</section>'
   );
@@ -651,9 +694,15 @@ function itemStats(i) {
     return {
       Damage: power(i, currentScout()),
       ...(i.pellets > 1 ? { Pellets: i.pellets } : {}),
-      Reach: i.range,
-      Rate: +i.rate.toFixed(2),
-      ...(i.gun ? { Magazine: i.magazine } : {}),
+      Reach: weaponReach(i),
+      Rate: +(i.blade ? 1 / bladeInterval(i) : i.rate).toFixed(2),
+      ...(i.gun
+        ? {
+            Magazine: i.magazine,
+            'Reload (s)': +weaponReload(i).toFixed(2),
+            'Spread (°)': +((weaponSpread(i, currentScout()) * 180) / PI).toFixed(2),
+          }
+        : {}),
     };
   if (i.slot === 'gadget') return { Rank: level(i.id), 'Cooldown (s)': +(9 - level(i.id) * 0.62).toFixed(2) };
   return Object.fromEntries(
@@ -668,7 +717,11 @@ function itemStats(i) {
   );
 }
 function card(i, compare = true) {
-  const alt = i.group === 'Weapons' ? weapon(currentScout()) : items[currentScout().kit[i.slot]];
+  const alt = isArm(i)
+    ? currentScout()
+        .load.map((id) => items[id])
+        .find((j) => itemTab(i) === itemTab(j)) || weapon(currentScout())
+    : items[currentScout().kit[i.slot]];
   const vs = compare && alt && alt.id !== i.id ? itemStats(alt) : {};
   return (
     '<div class="itemArt" style="--rare:' +
@@ -682,7 +735,7 @@ function card(i, compare = true) {
     '  ◆  ' +
     (i.kind || i.slot).toUpperCase() +
     '  •  ' +
-    ['', 'I', 'II', 'III', 'IV', 'V'][level(i.id)] +
+    (isArm(i) ? 'LV. ' + level(i.id) : ['', 'I', 'II', 'III', 'IV', 'V'][level(i.id)]) +
     '</small><h2>' +
     i.name +
     '</h2><p>' +
@@ -702,7 +755,9 @@ function card(i, compare = true) {
           v +
           (diff
             ? '<span class="' +
-              ((k === 'Cooldown (s)' ? diff < 0 : diff > 0) ? 'up' : 'low') +
+              ((['Cooldown (s)', 'Reload (s)', 'Spread (°)'].includes(k) ? diff < 0 : diff > 0)
+                ? 'up'
+                : 'low') +
               '">' +
               (diff > 0 ? ' ↑ ' : ' ↓ ') +
               abs(diff) +
@@ -716,6 +771,7 @@ function card(i, compare = true) {
   );
 }
 function cost(i) {
+  if (isArm(i)) return weaponCost(i, 1);
   const l = level(i.id);
   return { scrap: 4 * l + 2, parts: l < 2 ? 0 : l - 1, r: i.region };
 }
@@ -744,6 +800,7 @@ function canScrap(i) {
     !S.fav.includes(i.id) &&
     i.rarity < 4 &&
     i.id !== 'smoke' &&
+    i.id !== 'signal_ruby' &&
     bossOwner(i.id) < 0 &&
     !keeperOf(i.id)
   );
@@ -784,7 +841,9 @@ function details(i) {
       'primary',
       S.scrap < 9 + i.rarity * 3,
     );
-  else if (forge && station !== 'Salvage') {
+  else if (forge && station !== 'Salvage' && isArm(i)) {
+    return weaponBench(i);
+  } else if (forge && station !== 'Salvage') {
     const l = level(id),
       a = cost(i);
     actions =
@@ -804,33 +863,18 @@ function details(i) {
         : '');
   } else if (owned) {
     if (!forge) {
-      actions +=
-        i.group === 'Weapons'
-          ? '<div class="pair">' +
-            [0, 1]
-              .map((n) =>
-                btn(
-                  'equip:' + n,
-                  currentScout().load[n] === id ? 'Slot ' + (n + 1) + ' ✓' : 'Equip ' + (n + 1),
-                  n === currentScout().active ? 'primary' : '',
-                  currentScout().load[n] === id && n === currentScout().active,
-                ),
-              )
-              .join('') +
-            '</div>'
-          : btn(
-              'equip',
-              equipped(currentScout(), id) ? (i.slot === 'gadget' ? 'Equipped' : 'Unequip') : 'Equip',
-              'primary',
-              equipped(currentScout(), id) && i.slot === 'gadget',
-            );
+      actions += equipping(i);
       actions += btn('favorite', fav ? '★  Favorite' : '☆  Favorite');
       actions += btn('trackForge', 'Upgrade at workshop');
     }
     actions += btn(
       'salvage',
       canScrap(i)
-        ? (confirmId === id ? 'Confirm salvage' : 'Salvage') + '  •  +' + salvageValue(i) + ' scrap'
+        ? (confirmId === id ? 'Confirm salvage' : 'Salvage') +
+            '  •  +' +
+            salvageValue(i) +
+            ' scrap' +
+            (reclaimParts(i) ? ' + ' + reclaimParts(i) + ' ' + resources[i.region] : '')
         : 'Salvage protected',
       confirmId === id ? 'warn' : '',
       !canScrap(i),
@@ -842,8 +886,10 @@ function details(i) {
       : '';
   return card(i) + '<div class="actions">' + actions + route + '</div>';
 }
-const salvageValue = (i) => 3 + i.rarity * 2 + (level(i.id) - 1) * 3;
-const salePrice = (i) => round(i.price * (S.dead.includes(region()) ? 0.7 : 1));
+const salvageValue = (i) =>
+  3 + i.rarity * 2 + (isArm(i) ? floor((S.workbench[i.id]?.scrap || 0) / 2) : (level(i.id) - 1) * 3);
+const localRate = (r) => 1 - (S.dead.includes(r) ? 0.3 : 0) - (benefitAt('market', r) ? 0.1 : 0);
+const salePrice = (i) => round(i.price * localRate(region()));
 function source(i) {
   return originFor(i.id).text;
 }
@@ -867,61 +913,7 @@ const abilityHelp = {
   revival_beacon:
     'Heal nearby allies for five seconds. A downed scout recovers after two seconds inside the circle.',
 };
-function specialMenu() {
-  const p = currentScout(),
-    name = scoutNames[Number(p !== S)];
-  const selected = orders[focusItem] || orders[p.special];
-  const list = abilityBook
-    .map(
-      (a) =>
-        '<button class="orderTile ' +
-        (selected === a ? 'active' : '') +
-        '" aria-pressed="' +
-        (a.id === p.special) +
-        '" data-do="order:' +
-        a.id +
-        '">' +
-        icon(a.icon) +
-        '<span>' +
-        a.name +
-        '</span>' +
-        (p.special === a.id ? '<b>✓</b>' : '') +
-        '</button>',
-    )
-    .join('');
-  return (
-    '<section class="scroll orderList"><h2>Specials <small>' +
-    abilityBook.length +
-    '</small></h2><div class="orderGrid">' +
-    list +
-    '</div></section>' +
-    '<section class="scroll detail orderInfo">' +
-    icon(selected.icon, selected.name) +
-    '<small>' +
-    selected.category.toUpperCase() +
-    '  ◆  ' +
-    selected.cooldown +
-    's recharge</small>' +
-    '<h2>' +
-    selected.name +
-    '</h2><p>' +
-    (abilityHelp[selected.id] || selected.description) +
-    '</p>' +
-    btn(
-      'assign:' + selected.id,
-      p.special === selected.id ? 'Equipped  ✓' : 'Equip for ' + name,
-      'primary',
-      p.special === selected.id,
-    ) +
-    '<p class="orderTip">' +
-    name +
-    ' • ' +
-    (p === S ? 'C' : 'L') +
-    ' or ' +
-    binding(Number(p !== S), 'special') +
-    '<br>Changing specials keeps your current cooldown.</p></section>'
-  );
-}
+// Ability selection and upgrades share the Level page.
 function updateArmorPin(p, node) {
   const trait = traitFor(p);
   if (!trait) {
@@ -949,30 +941,43 @@ function updateArmorPin(p, node) {
     );
   }
 }
-function updateOrderIcon(p, node) {
-  const a = orders[p.special];
+function updateOrderIcon(p, node, second = false) {
+  const a = orders[second ? p.rpg.reserve : p.special];
+  node.hidden = !a;
+  if (!a) return;
+  if (second) setText(node.querySelector('kbd'), reserveHint(Number(p !== S)));
   if (node.dataset.order !== a.id) {
     node.dataset.order = a.id;
-    node.firstElementChild.innerHTML = icon(a.icon);
-    node.title = a.name + ' · ' + a.cooldown + 's';
+    node.firstElementChild.innerHTML = orderImage(a);
+    node.title = a.name + ' · ' + orderBoost(p, a).cooldown + 's';
     node.setAttribute('aria-label', node.title);
   }
-  const left = chargeLeft(p);
-  node.style.setProperty('--cool', clamp(left / (p.specialDuration || a.cooldown), 0, 1) * 360 + 'deg');
+  const left = second ? chargeReserve(p) : chargeLeft(p);
+  node.style.setProperty(
+    '--cool',
+    clamp(left / (second ? p.rpg.reserveDuration : p.specialDuration || a.cooldown), 0, 1) * 360 + 'deg',
+  );
   if (left > 0) node.dataset.left = Math.ceil(left);
   else if (node.hasAttribute('data-left')) delete node.dataset.left;
 }
 function inventory() {
   const market = menu === 'shop',
     tabs = market ? ['Weapons', 'Armor', 'Charms', 'Provisions'] : groups;
-  if (!tabs.includes(category)) category = tabs[0];
+  if (!tabs.includes(category) && !['Memories', 'Materials'].includes(category)) category = tabs[0];
   let main;
-  if (category === 'Specials') main = specialMenu();
+  if (category === 'Memories') main = memoryShelf(currentScout());
   else if (category === 'Supplies' || category === 'Materials' || category === 'Provisions') {
     main =
       '<section class="wide scroll"><h2>' +
       category +
-      '</h2><div class="cards">' +
+      '</h2>' +
+      (market
+        ? ''
+        : btn(
+            'category:' + (category === 'Materials' ? 'Supplies' : 'Materials'),
+            category === 'Materials' ? 'Show supplies' : 'View materials',
+          )) +
+      '<div class="cards">' +
       (category === 'Materials'
         ? resources
             .map(
@@ -1010,39 +1015,21 @@ function inventory() {
           '</article>') +
       '</div></section>';
   } else main = roster();
-  return (
-    '<nav>' +
-    tabs.map((k) => tab('category', k, k, category)).join('') +
-    '</nav><div class="layout"><aside>' +
-    (market
-      ? icon('a10') +
-        '<h2>' +
-        regionNames[region()] +
-        '</h2><p>' +
-        (S.dead.includes(region()) ? 'Liberated district • 30% off' : 'Local goods and supplies') +
-        '</p>'
-      : '<div class="portraitStage"><canvas id="model" width="420" height="350"></canvas></div><h2>Scout ' +
-        scoutNames[Number(currentScout() !== S)] +
-        '</h2><small>' +
-        round(currentScout().hp) +
-        ' / ' +
-        life(currentScout()) +
-        ' HP &nbsp; • &nbsp; ' +
-        round(total('armor', currentScout()) * 100) +
-        '% DEF</small><div class="kit">' +
-        currentScout()
-          .load.concat(Object.values(currentScout().kit))
-          .map((id) => pick(items[id]))
-          .join('') +
-        '</div><p>' +
-        S.found.length +
-        ' / ' +
-        all.length +
-        ' discovered</p>') +
-    '</aside>' +
-    main +
-    '</div>'
-  );
+  const tabsBar = market
+    ? '<nav>' + tabs.map((k) => tab('category', k, k, category)).join('') + '</nav>'
+    : itemNav();
+  const side = market
+    ? '<aside>' +
+      icon('a10') +
+      '<h2>' +
+      regionNames[region()] +
+      '</h2><p>' +
+      (localRate(region()) < 1
+        ? 'Local goods • ' + round(100 * (1 - localRate(region()))) + '% off'
+        : 'Local goods and supplies') +
+      '</p></aside>'
+    : scoutCard(currentScout());
+  return tabsBar + '<div class="layout">' + side + main + '</div>';
 }
 let trophyGroup = 'Keepers';
 const trophyGroups = {
@@ -1127,107 +1114,7 @@ function workshop() {
   );
 }
 
-function atlas() {
-  let r = pageRegion,
-    z = zones[r],
-    list = jobs.filter((j) => j.r === r),
-    done = list.filter((j) => S.missions.includes(j.id)).length;
-  let reports = list
-    .map((j) => {
-      let complete = S.missions.includes(j.id),
-        n = min(targets[j.k], jobValue(j)),
-        ready = n === targets[j.k];
-      return (
-        '<div class="entry"><div>' +
-        j.name +
-        '<small>' +
-        n +
-        ' / ' +
-        targets[j.k] +
-        '  ·  ' +
-        (complete ? 'Filed' : '12 crowns + 5 scrap') +
-        '</small></div>' +
-        btn(
-          ready ? 'claim:' + j.id : 'job:' + j.id,
-          complete ? '✓' : ready ? 'Claim' : 'Track',
-          ready && !complete ? 'primary' : '',
-          complete,
-        ) +
-        '</div>'
-      );
-    })
-    .join('');
-  const status = S.dead.includes(r) ? 'Liberated' : 'Occupied';
-  const places = towns
-    .filter((t) => t.r === r)
-    .map((t) => btn('town:' + t.code, (S.seen.includes(t.code) ? '◆ ' : '◇ ') + t.name))
-    .join('');
-  const encounters = bosses
-    .filter((b) => b.r === r)
-    .map((b) =>
-      btn(
-        'boss:' + b.id,
-        (S.dead.includes(b.id) ? '✓ ' : b.major ? '♛ ' : '◈ ') + b.name,
-        '',
-        S.dead.includes(b.id),
-      ),
-    )
-    .join('');
-  return (
-    '<nav class="regions">' +
-    zones.map((z) => tab('region', z.r, z.name, r)).join('') +
-    '</nav><div class="atlasLayout"><section class="chart scroll"><canvas width="1008" height="840" id="atlas" aria-label="Select a region and set a waypoint"></canvas><p id="atlasGuide">Click to set a waypoint   •   Red marks major bosses</p>' +
-    btn('unmark', 'Clear waypoint', '', !S.mark) +
-    '</section><section class="scroll book"><h2>' +
-    z.name +
-    '</h2><small>' +
-    status +
-    '   •   ' +
-    resources[r] +
-    '   •   Threat ' +
-    zoneThreat(r) +
-    ' / 6   ·   ' +
-    S.opponents.length +
-    ' enemy types beaten' +
-    '</small><p>' +
-    done +
-    ' of 7 assignments &nbsp; • &nbsp; ' +
-    round(
-      (100 *
-        (done +
-          towns.filter((t) => t.r === r && S.seen.includes(t.code)).length +
-          bosses.filter((b) => b.r === r && S.dead.includes(b.id)).length)) /
-        16,
-    ) +
-    '% district progress</p>' +
-    (r === 4 && S.orchard ? lessonJournal() : '') +
-    btn(
-      'camp:' + r,
-      '⚑  ' + campNames[r] + '  ·  ' + (S.camps.includes(r) ? 'Secured' : 'Resistance camp'),
-      'primary',
-    ) +
-    (menu === 'journal'
-      ? reports
-      : '<h3>Settlements</h3><div class="wrap">' +
-        places +
-        '</div><h3>Command posts</h3><div class="wrap">' +
-        encounters +
-        '</div>') +
-    '<h3>Elite hunts</h3><div class="wrap">' +
-    [2 * r, 2 * r + 1]
-      .map((v) => btn('vaultPin:' + v, vaultEntrance(v).title + ' · ' + unclaimed(v) + ' relics'))
-      .join('') +
-    '</div>' +
-    [2 * r, 2 * r + 1].map((v) => trialCard(v)).join('') +
-    '<hr>' +
-    btn(menu === 'map' ? 'journal' : 'map', menu === 'map' ? 'View assignments' : 'View settlements') +
-    ' ' +
-    btn('forgePin', 'Find workshop') +
-    ' ' +
-    btn('minnowPin', 'Copper Minnow · Cards & darts') +
-    '</section></div>'
-  );
-}
+// The quest book and railway atlas live in train/journal.js and train/atlas.js.
 function prize() {
   const i = items[reward.id],
     b = reward.boss;
@@ -1266,6 +1153,9 @@ function prize() {
           'Supply key and regional parts recovered.</p>'
         : '') +
     '<div class="wrap">' +
+    (b && commanderFiles[b.id] && S.story.bosses[b.id] == null
+      ? btn('surrender:' + b.id, 'Hear surrender')
+      : '') +
     btn('inspect', 'Inspect gear') +
     btn('close', 'Continue', 'primary') +
     '</div></div>'
@@ -1277,62 +1167,7 @@ function service() {
     artID = 'b6';
   switch (menu) {
     case 'pause':
-      artID = 'shop';
-      content =
-        '<h2>Golden Crossing</h2>' +
-        (disconnected >= 0
-          ? '<p class="disconnected">' +
-            scoutNames[disconnected] +
-            ' lost controller input. Reconnect or use the keyboard to resume.</p>'
-          : '') +
-        '<p>Scout Nyx • ' +
-        regionNames[r] +
-        ' • ' +
-        S.dead.filter((i) => i < 9).length +
-        ' / 9 regions free</p><p>' +
-        (lesson()
-          ? lessonLabel(S) + ' · ' + lessonInstruction()
-          : 'Follow the river north to the mill. Cross east from the forge to face the Marshal. Find allies at the resistance camp south of the market.') +
-        '</p><div class="wrap">' +
-        btn('close', 'Resume', 'primary') +
-        btn('saveNow', 'Save game') +
-        btn('toTitle', 'Save &amp; Main Menu') +
-        btn('loadRun', 'Load Game') +
-        btn('controllers', 'Controller setup') +
-        btn(
-          'partner',
-          mate() ? 'Return Pearl to camp' : 'Add player 2',
-          '',
-          !!victory || !!chamber || !!defense || !!activeBoss(),
-        ) +
-        (chamber ? btn('surface', 'Leave vault') : '') +
-        btn('bag', 'Inventory') +
-        btn('map', 'World map') +
-        btn('journal', 'Journal') +
-        btn('camp:' + r, 'Track camp') +
-        btn('forgePin', 'Track workshop') +
-        '</div>' +
-        '<h3>Local co-op</h3><p>Press F2 or use the second controller’s ' +
-        binding(1, 'pause') +
-        ' button on the street to join. With one controller, it controls ' +
-        scoutNames[controls.single] +
-        ' in co-op. Change this in Controller setup.</p><p>Player 2 • Arrows move · Enter attack · Right Shift dash · / interact or revive · . gadget · , swap · L special · ; heal · &#39; reload · F3 gear</p><h3>Field controls</h3><p>WASD / arrows move · Shift run · Click or K attack · Hold to charge melee · Space dash · Q gadget · C special · H heal · E interact · R reload · Tab swap · I gear · J journal · M map</p><p>Controller setup shows the active controls for each scout. Use the left stick or D-pad to navigate menus and the right stick to scroll.</p>' +
-        '<div class="wrap">' +
-        btn('sound', S.muted ? 'Sound off' : 'Sound on') +
-        btn('weather', 'Weather • ' + (S.weatherZone === r ? S.weather : 'Auto')) +
-        btn('shake', 'Shake • ' + (S.shake ? 'On' : 'Off')) +
-        btn('zoom', 'Zoom • ' + round(S.zoom * 100) + '%') +
-        btn('export', 'Export save') +
-        btn('import', 'Import save') +
-        btn('saveCopy', 'Save a copy') +
-        btn('new', 'New game') +
-        (window.crossingArt ? '' : '<a href="index.html">Original co-op campaign</a>') +
-        '</div><p>' +
-        (saveError
-          ? 'Use Export save to keep progress.'
-          : 'Autosaving to ' + slotLabel(activeSlot) + ' · ' + questTotal(S) + ' complete') +
-        '</p>';
-      break;
+      return patrolMenu();
     case 'down':
       artID = 'e10';
       content =
@@ -1350,7 +1185,15 @@ function service() {
         (S.dead.includes(4)
           ? zones.map((z) => btn('train:' + z.r, z.name, '', r === z.r)).join('')
           : btn('boss:4', 'Track the Marshal', 'primary')) +
-        '</div>';
+        '</div>' +
+        (benefit('station')
+          ? '<h3>Restored platforms</h3>' + btn('quietLine', 'Füssen · express', 'primary')
+          : '') +
+        (S.story.press
+          ? '<h3>Otto’s camp line</h3><div class="wrap">' +
+            campNames.map((name, i) => btn('campLine:' + i, name)).join('') +
+            '</div>'
+          : '');
       break;
     case 'inn':
       artID = 'b6';
@@ -1411,6 +1254,8 @@ function menuAct(a) {
     coverAction(op, arg);
     return;
   }
+  if (menu === 'encounter') return respond(op, arg);
+  if (menu === 'cinema') return filmAction(op, arg);
   if (atlasCursor && op === 'close') {
     setPinCursor(false);
     return;
@@ -1424,11 +1269,16 @@ function menuAct(a) {
     return;
   }
   if (menu === 'down' && op !== 'rescue') return;
+  if (menu === 'pause' && patrolAction(op, n)) return;
+  if (menu === 'camp' && campAction(op, arg)) return;
+  if (menu === 'journal' && journalAction(op, arg)) return;
+  if (menu === 'growth' && studyAction(op, arg)) return;
   if (op !== 'salvage' && op !== 'new') confirmId = '';
   tone('click');
-  if (['bag', 'pause', 'journal', 'map', 'shop', 'forge'].includes(op)) {
+  if (['growth', 'bag', 'pause', 'journal', 'map', 'shop', 'forge'].includes(op)) {
+    if (isCharacterPage(op) && menu === op) return;
     let r = pageRegion,
-      keep = menu === 'map' || menu === 'journal';
+      keep = (menu === 'map' && op === 'journal') || (menu === 'journal' && op === 'map');
     show(op);
     if (keep) {
       pageRegion = r;
@@ -1437,6 +1287,15 @@ function menuAct(a) {
     return;
   }
   switch (op) {
+    case 'surrender':
+      surrender(n);
+      return;
+    case 'endMission':
+      if (operation?.range) return endTraining();
+      if (operation) endOperation();
+      show('');
+      save();
+      return;
     case 'acceptLesson':
       if (menu === 'lesson') finishLesson();
       return;
@@ -1459,8 +1318,18 @@ function menuAct(a) {
       if (!mate()) return;
       const old = category;
       playerMenu = 1 - playerMenu;
+      if (['journal', 'forge', 'shop'].includes(menu)) {
+        refresh(true);
+        return;
+      }
+      if (menu === 'growth') {
+        studyOrder = currentScout().special;
+        focusItem = studyTab === 2 ? studyOrder : '';
+        refresh();
+        return;
+      }
       show('bag');
-      if (groups.includes(old)) menuAct('category:' + old);
+      if ([...groups, 'Materials', 'Memories'].includes(old)) menuAct('category:' + old);
       return;
     }
     case 'close':
@@ -1470,22 +1339,9 @@ function menuAct(a) {
       category = arg;
       gearQuery = '';
       filter = -1;
-      if (arg === 'Specials') focusItem = currentScout().special;
       refresh();
       return;
-    case 'order':
-      if (!Object.hasOwn(orders, arg)) return;
-      focusItem = arg;
-      refresh(true);
-      return;
-    case 'assign':
-      if (menu !== 'bag' || category !== 'Specials' || !Object.hasOwn(orders, arg)) return;
-      currentScout().special = arg;
-      focusItem = arg;
-      save();
-      tone('swap');
-      refresh(true);
-      return;
+    // Equipment and orders share a scout, but never an active selection.
     case 'inspectDrop':
       if (S.bag.includes(arg)) show('bag', arg);
       return;
@@ -1502,12 +1358,33 @@ function menuAct(a) {
       refresh();
       return;
     case 'region':
+      localAtlas = false;
       pageRegion = n;
       refresh();
       return;
+    case 'atlasTab':
+      atlasTab = arg;
+      refresh();
+      return;
+    case 'atlasWorld':
+    case 'atlasStreets':
+    case 'mapFocus':
+      localAtlas = op === 'mapFocus';
+      streetRegion = op === 'atlasStreets';
+      refresh(true);
+      return;
+    case 'togglePaws':
+      S.story.paws = !S.story.paws;
+      break;
+    case 'focusQuest':
+      if (pinQuest(arg, true)) {
+        show('');
+        save();
+      }
+      return;
     case 'pick':
       if (menu === 'bag' && !selectedGroup().some((j) => j.id === arg)) {
-        category = items[arg].group;
+        category = itemTab(items[arg]);
         gearQuery = '';
         filter = -1;
       }
@@ -1520,28 +1397,36 @@ function menuAct(a) {
     case 'favorite':
       S.fav = S.fav.includes(id) ? S.fav.filter((k) => k !== id) : [...S.fav, id];
       break;
-    case 'equip':
-      if (!S.bag.includes(id)) return;
-      if (i.group === 'Weapons') {
-        if (currentScout().load.includes(id) && currentScout().load[n] !== id) currentScout().load.reverse();
-        currentScout().load[n] = id;
-        currentScout().active = n;
-        Object.assign(motionOf(currentScout()), {
-          burst: 0,
-          charge: 0,
-          swing: 0,
-          reload: 0,
-          heat: 0,
-          spin: 0,
-          combo: 0,
-          parry: 0,
-          buffer: 0,
-        });
-      } else wear(currentScout(), i);
-      currentScout().hp = min(currentScout().hp, life(currentScout()));
+    case 'memory':
+      if (!wearMemory(currentScout(), arg)) return;
       tone('swap');
       break;
+    case 'trade':
+    case 'equip':
+      if (!manageGear(currentScout(), id, n, op === 'trade')) return;
+      tone('swap');
+      break;
+    case 'materialPin': {
+      const source =
+        caches.find((p) => p.rgn === n && !S.opened.includes(p.code) && p.title === 'Cache') || zones[n];
+      mark(source, resources[n] + ' · ' + regionNames[n]);
+      show('map');
+      pageRegion = n;
+      refresh();
+      return;
+    }
+    case 'armPerk': {
+      const [gate, choice] = arg.split('-').map(Number);
+      if (menu !== 'forge' || !pickWeaponPerk(i, gate, choice)) return;
+      tone('craft');
+      break;
+    }
     case 'upgrade': {
+      if (isArm(i)) {
+        if (menu !== 'forge' || !improveWeapon(i, arg == null ? 1 : n)) return;
+        tone('craft');
+        break;
+      }
       let a = cost(i);
       if (!S.bag.includes(id) || level(id) >= 5 || S.scrap < a.scrap || S.parts[a.r] < a.parts) return;
       S.scrap -= a.scrap;
@@ -1569,6 +1454,8 @@ function menuAct(a) {
       }
       S.bag = S.bag.filter((k) => k !== id);
       S.scrap += salvageValue(i);
+      S.parts[i.region] += reclaimParts(i);
+      delete S.workbench[id];
       delete S.rank[id];
       delete S.ammo[id];
       if (S.second) delete S.second.ammo[id];
@@ -1638,13 +1525,7 @@ function menuAct(a) {
       partner = null;
       break;
     case 'claim':
-      if (!S.missions.includes(n) && jobValue(jobs[n]) >= targets[jobs[n].k]) {
-        S.missions.push(n);
-        S.scrap += 5;
-        S.coins += 12;
-        S.parts[jobs[n].r] += 2;
-        tone('heal');
-      }
+      redeemLegacy(n);
       break;
     case 'unmark':
       S.mark = null;
@@ -1692,8 +1573,22 @@ function menuAct(a) {
     case 'train':
       if (S.dead.includes(4)) travel({ ...zones[n], y: zones[n].y + 117 });
       return;
+    case 'campLine':
+      if (menu === 'station' && S.story.press && camps[n]) travel({ ...camps[n], y: camps[n].y + 90 });
+      return;
+    case 'quietLine':
+      if (menu === 'station' && benefit('station')) travel(storySpot(7, 'south'));
+      return;
+    case 'returnLocal':
+      if (sideFinished(n)) mark(localPost(sideStories[n]));
+      return;
     case 'rescue':
+      if (operation?.rehearse) {
+        endOperation('Rehearsal over · supplies restored');
+        return;
+      }
       chamber = null;
+      if (operation) endOperation();
       partyRest();
       S.med = max(2, S.med);
       cancelDefense();
@@ -1749,6 +1644,11 @@ function startState(d, paired = false) {
     o.y = o.hy;
   }
   S = d;
+  operation = null;
+  encounter = null;
+  filmRun = null;
+  resetVisit();
+  clearTrail();
   if (paired) S.second = newScout();
   if (S.muted) pauseScore();
   P = hero();
@@ -1770,7 +1670,10 @@ function startState(d, paired = false) {
   snowfall(0);
   camera(0, true);
   show('');
-  render(S.seconds);
-  updateHUD(S.seconds);
+  if (S.story.visit) renderVisit();
+  else {
+    render(S.seconds);
+    updateHUD(S.seconds);
+  }
   save();
 }

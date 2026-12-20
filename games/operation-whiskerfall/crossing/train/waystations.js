@@ -1,0 +1,771 @@
+'use strict';
+// The departure and arrival are in the chapter script. These are the people,
+// decisions and objects in between. Places can also be offsets within a district.
+const stopAt = (place, object, action, line, reply, extra) => ({
+  place,
+  object,
+  action,
+  line,
+  reply,
+  ...extra,
+});
+const checkAt = (place, object, action, line, answers, correct) => ({
+  place,
+  object,
+  action,
+  line,
+  answers,
+  correct,
+});
+const signalAt = (place, object, action, line, pattern) => ({ place, object, action, line, pattern });
+const waystations = {
+  // Safe houses and reunions
+  'c3.4': [
+    stopAt(
+      'barn',
+      'case',
+      'Sit with Ilse',
+      'When my mother walked me home from school she used to wait at this barn. I could always see her hat above the gate.',
+      'Wait with her for a moment',
+    ),
+    checkAt(
+      'mine',
+      'lamp',
+      'Find the shelter',
+      '“Two low lights for the mill,” Ilse whispers. “One high one means the bridge. Which way?”',
+      ['Up to the bridge', 'Down to the two lamps'],
+      1,
+    ),
+  ],
+  'c4.5': [
+    stopAt(
+      'clinic',
+      'book',
+      'Sign the register',
+      'Could you put my whole name? Kurt Friedrich Klein. Aunt Lotte sometimes calls me Freddie. She might look under F.',
+      'Write both names',
+    ),
+    stopAt(
+      'orchard',
+      'case',
+      'Mend Kurt’s toy',
+      'The little train lost a wheel. Can we borrow that button? It was in the case, next to my ticket.',
+      'Make a button wheel',
+    ),
+    checkAt(
+      [-852, -1120, 'Row of cottages'],
+      'key',
+      'Count the doors',
+      '“The dustman was number nine. Then the grocer and the greengrocer. What’s the next door?”',
+      ['Eleven', 'Thirteen', 'Twelve'],
+      2,
+    ),
+  ],
+  'c8.4': [
+    stopAt(
+      'market',
+      'case',
+      'Look for the red satchel',
+      'When they asked what he was wearing I couldn’t remember his coat. Just that dreadful satchel he insisted on packing himself.',
+      'Ask the market porter',
+    ),
+    checkAt(
+      'woods',
+      'list',
+      'Read the porter’s note',
+      'The boys with the gull stamp were taken to the green door. The blue one is a laundry. Which door do we knock on?',
+      ['Green door', 'Blue door'],
+      0,
+    ),
+    stopAt(
+      'inn',
+      'letter',
+      'Read the chalkboard',
+      'Mum. We are at the house with the well. We’ll look out of the window after tea. Love from both of us.',
+      'Take her to the well',
+    ),
+  ],
+  'c9.4': [
+    stopAt(
+      'inn',
+      'case',
+      'Lighten the load',
+      'My oldest has brought two bricks. He says if we have to build another house we ought to start somewhere.',
+      'Trade them for a house key',
+    ),
+    signalAt(
+      'orchard',
+      'lamp',
+      'Signal the boat crew',
+      'Let them know we have two children and one adult. Repeat their lamp signal.',
+      '121',
+    ),
+    checkAt(
+      'siding',
+      'ticket',
+      'Count the berths',
+      'There are two bunks left in the bow. The stern has three. I promised the boys we would stay together.',
+      ['Bow', 'Stern'],
+      1,
+    ),
+  ],
+  'c12.4': [
+    checkAt(
+      'gate',
+      'list',
+      'Check Emil’s headcount',
+      'Twenty on the press, four in the office and two cleaners. Emil counts himself with the press. How many came out?',
+      ['Twenty-four', 'Twenty-seven', 'Twenty-six'],
+      2,
+    ),
+    signalAt(
+      'bridge',
+      'phone',
+      'Clear the crossing',
+      'The foreman’s call reaches both ends of the bridge. Send his all-clear.',
+      '212',
+    ),
+  ],
+  'c17.2': [
+    stopAt(
+      'woods',
+      'case',
+      'Give Fritz the coat',
+      'There’s a ticket in this pocket. Has somebody lost a ticket? I don’t want him to miss his train.',
+      'It’s yours, Fritz',
+    ),
+    stopAt(
+      'inn',
+      'phone',
+      'Call his sister',
+      'Don’t tell her where we are yet. Just tell her I’ve still got the crooked star she drew. She’ll know.',
+      'Pass on the message',
+    ),
+  ],
+  'c18.3': [
+    stopAt(
+      [-1490, -1100, 'Laundry gate'],
+      'case',
+      'Tuck in the quilt',
+      'The lady that stitched that blue square had one good paw. Took her a week. If you drop the quilt I’ll make you go back for it.',
+      'Promise to bring it along',
+    ),
+    signalAt(
+      'pass',
+      'lamp',
+      'Call the ambulance',
+      'The driver is watching for Lumi’s carriage signal. Send it from the high road.',
+      '021',
+    ),
+    stopAt(
+      'west',
+      'list',
+      'Check the name tag',
+      'You said my name when you picked me up. That’s the first time in three days I haven’t been “bed sixteen”.',
+      'Let’s go, Ruth',
+    ),
+  ],
+  'c18.5': [
+    stopAt(
+      'clinic',
+      'list',
+      'Check the empty ward',
+      'The only thing left is the little enamel basin we used to wash the babies. I keep thinking I can hear somebody calling.',
+      'Look through the rooms together',
+    ),
+    signalAt(
+      'pass',
+      'radio',
+      'Reach the final van',
+      'The driver needs the road signal before she’ll move the last beds.',
+      '2110',
+    ),
+    stopAt(
+      [-1440, -730, 'Hawthorn hedge'],
+      'lamp',
+      'Wait by the hedge',
+      'That’s the last pair of lights. Your father wired those headlamps. You should tell him they got us home.',
+      'I will',
+    ),
+  ],
+  'c22.2': [
+    signalAt(
+      [-1380, -1230, 'Ranger hut'],
+      'radio',
+      'Answer the mountain post',
+      'A gust has pulled the rope line out of its hooks. Ask the ranger for the sheltered approach.',
+      '201',
+    ),
+    checkAt(
+      'orchard',
+      'map',
+      'Read the snow poles',
+      'The ranger said the short route was closed. Red poles go over the summit. Yellow follows the sheltered cutting.',
+      ['Follow red', 'Follow yellow'],
+      1,
+    ),
+    stopAt(
+      'inn',
+      'lamp',
+      'Warm the smallest paws',
+      'Go inside first. I’ve spent all day counting tails and I can’t stop until yours goes through the door.',
+      'Count Hanna in too',
+    ),
+  ],
+  'c25.4': [
+    stopAt(
+      'loft',
+      'case',
+      'Find the right suitcase',
+      'She’s telling me the name of every doll in here. I used to say I didn’t have time to hear the names of yours.',
+      'I remember every one',
+    ),
+    signalAt(
+      'mine',
+      'phone',
+      'Reach the village',
+      'Ask for blankets. And tell them these passengers won’t be needing return tickets.',
+      '202',
+    ),
+    stopAt(
+      [-1324, 620, 'Village footpath'],
+      'watch',
+      'Walk beside Otto',
+      'I could’ve done it sooner. Pulled the lever. Asked a question. Written back. I’m sorry I waited until I ran out of road.',
+      'We’ve still got a little road',
+    ),
+  ],
+  'c27.1': [
+    checkAt(
+      'pass',
+      'key',
+      'Find the courtyard key',
+      'The key has a leaf on it. Only the orchard gate and the laundry are open. Which one?',
+      ['Laundry', 'Orchard gate'],
+      1,
+    ),
+    stopAt(
+      'orchard',
+      'lamp',
+      'Light the yard',
+      'Do you remember sitting with me by the barn? I’ve got a bench here now. People sit until they’re ready.',
+      'Leave the light on',
+    ),
+    signalAt(
+      'siding',
+      'phone',
+      'Call the drivers',
+      'The ward has the buses. We can make two trips in the bread vans.',
+      '1021',
+    ),
+  ],
+  'c27.2': [
+    stopAt(
+      [-1480, -717, 'Old surgery'],
+      'medicine',
+      'Pack the medicine',
+      'I’ve written each name twice. Once on the label, once inside the little cloth bag. Never let them be just a number.',
+      'Check the names',
+    ),
+    signalAt(
+      'woods',
+      'radio',
+      'Call the school',
+      'They’ll open the wide kitchen doors if we give the signal.',
+      '1201',
+    ),
+    stopAt(
+      'inn',
+      'list',
+      'Count the beds with Lumi',
+      'I thought I saw an empty bed. Turns out the occupant decided to get up and help steer.',
+      'Make room beside us',
+    ),
+  ],
+  's9.3': [
+    stopAt(
+      'river',
+      'ticket',
+      'Look for the missing ace',
+      'I marked it with a dot when we were kittens. He must have known. He won every game.',
+      'Keep it for the rematch',
+    ),
+    signalAt(
+      'bridge',
+      'lamp',
+      'Flash the pub sign',
+      'He’ll still be looking across the water. We used to signal from this very bridge.',
+      '101',
+    ),
+  ],
+  's10.3': [
+    checkAt(
+      'siding',
+      'map',
+      'Take the inland path',
+      'Inge put an arrow by the apple trees. “No more boats,” she said. Where next?',
+      ['Orchard', 'Pier'],
+      0,
+    ),
+    stopAt(
+      'orchard',
+      'case',
+      'Leave the wet nets',
+      'Go on. Tell her what I did. I’ll stay right here until you hear her stop shouting.',
+      'We’ll go in together',
+    ),
+  ],
+  's13.2': [
+    stopAt(
+      'siding',
+      'ticket',
+      'Hand out the ferry tickets',
+      'The man at the back has counted the tickets three times. He keeps offering his to the child in front.',
+      'Show him the spare',
+    ),
+  ],
+  's16.3': [
+    stopAt(
+      [130, -304, 'Upper lane'],
+      'medicine',
+      'Lend the doctor a hand',
+      'A minute ago I was on the other side of this road. That’s my whole story, if anyone asks.',
+      'Tell them who helped carry the beds',
+    ),
+    signalAt(
+      'market',
+      'phone',
+      'Alert the town clinic',
+      'They have to know a doctor is coming with us.',
+      '210',
+    ),
+  ],
+  's35.2': [
+    stopAt(
+      'gate',
+      'case',
+      'Hide the old uniform',
+      'My mother made the coat fit by turning up the sleeves. We thought I’d grow into it.',
+      'You won’t need it now',
+    ),
+    checkAt(
+      'dock',
+      'map',
+      'Read the school route',
+      'The boy points to the chalk arrow. “Home’s the way the sun comes up.”',
+      ['East', 'West'],
+      0,
+    ),
+  ],
+  's41.2': [
+    signalAt(
+      [1450, 283, 'Wooden footbridge'],
+      'radio',
+      'Send Klara the news',
+      'One call for each of us and a longer one for her.',
+      '002',
+    ),
+    stopAt(
+      'shed',
+      'key',
+      'Find the old latchkey',
+      'It’s still here on the nail. We used to leave it high enough that Klara had to climb the wall.',
+      'Let’s take it back to her',
+    ),
+  ],
+  's59.2': [
+    stopAt(
+      'shed',
+      'lamp',
+      'Find a little light',
+      'My brother gave me a candle. Cinder says we can use one of his little bulbs instead. My lighthouse is made of paper.',
+      'Fit the little bulb',
+    ),
+  ],
+  // Infiltrations. The thirty-second escape has no menus or stops.
+  'c4.2': [
+    stopAt(
+      'station',
+      'ticket',
+      'Read the porter’s stub',
+      'A late collection from the tower. The freight clerk watched the guard tuck his half of the ticket under a lamp.',
+      'Take the stub',
+    ),
+    checkAt(
+      'tower',
+      'lamp',
+      'Match the torn edges',
+      'The stub in your paw has half a star and the letters KUR. Which half goes with it?',
+      ['A circle · R', 'A star · T', 'A square · K'],
+      1,
+    ),
+  ],
+  'c5.1': [
+    stopAt(
+      'orchard',
+      'key',
+      'Lift the red stone',
+      'There’s a little brass key and a newspaper clipping about the Marshal’s new railway. The switchman drew whiskers on his photograph.',
+      'Pocket the key',
+    ),
+    signalAt(
+      [-730, -585, 'Telephone kiosk'],
+      'phone',
+      'Call the switchman',
+      'Give him the signal on the back of the clipping.',
+      '012',
+    ),
+    stopAt(
+      'market',
+      'book',
+      'Sign for the parcel',
+      'A page crowded with names, every one crossed through. The last person signed with a red lamp.',
+      'Draw the same lamp',
+    ),
+  ],
+  'c7.2': [
+    stopAt(
+      'barn',
+      'medicine',
+      'Wrap the bottles',
+      'A heap of clean cloth. Just enough to keep the bottles from knocking together.',
+      'Wrap them in pairs',
+    ),
+    signalAt(
+      [-1300, 534, 'Mill gate'],
+      'lamp',
+      'Call the night nurse',
+      'The nurse showed me the pattern on the rail of the bed, a little embarrassed that I had to ask her twice.',
+      '202',
+    ),
+  ],
+  'c7.4': [
+    checkAt(
+      'shed',
+      'key',
+      'Check the exit bell',
+      'A bell over the lit doorway means a patrol is inside. The rope fence leads to a dark side gate.',
+      ['Use the side gate', 'Go in the lit doorway'],
+      0,
+    ),
+    stopAt(
+      [1500, 626, 'Canal steps'],
+      'case',
+      'Exchange the cases',
+      'The empty case has a strip of red ribbon. The fisherman takes the full one without a word.',
+      'Carry the empty case',
+    ),
+  ],
+  'c10.1': [
+    signalAt(
+      'clinic',
+      'lamp',
+      'Signal the laundry room',
+      'A nurse draws the curtains, then opens them again. Answer her light.',
+      '112',
+    ),
+    checkAt(
+      [-1390, -627, 'Wash house'],
+      'watch',
+      'Read the collection cart',
+      'The tag says clean laundry arrives at dawn. The watchman asks what you are collecting.',
+      ['The noon post', 'Last night’s sheets', 'Supper dishes'],
+      1,
+    ),
+    stopAt(
+      'woods',
+      'case',
+      'Stow the uniforms',
+      'One has a paper heart in the pocket. A child has written “Thank you, Nurse Marta” in a wavering hand.',
+      'Keep the heart',
+    ),
+  ],
+  'c12.1': [
+    checkAt(
+      'orchard',
+      'watch',
+      'Compare both clocks',
+      'The public clock says 08.00. The factory runs seven minutes fast. What time goes on the factory slip?',
+      ['07.53', '08.00', '08.07'],
+      2,
+    ),
+    signalAt(
+      'siding',
+      'phone',
+      'Report for the shift',
+      'The clock clerk answers with three taps. Copy the factory call.',
+      '120',
+    ),
+  ],
+  'c14.2': [
+    signalAt(
+      'pier',
+      'lamp',
+      'Answer the pointsman',
+      'Ask him for a minute between the next two inspection cars.',
+      '2120',
+    ),
+    stopAt(
+      [880, -1100, 'Freight platform'],
+      'plans',
+      'Copy the points',
+      'A spring returns the line to the bridge after each train. The pointsman has tied a handkerchief around it.',
+      'Mark the spring on the plan',
+    ),
+  ],
+  'c15.1': [
+    stopAt(
+      'market',
+      'book',
+      'Check the inspection list',
+      'Otto is the only man on the sheet who has declined an escort. He signed for two cups of tea.',
+      'Read the address',
+    ),
+    signalAt(
+      'river',
+      'phone',
+      'Divert the watch',
+      'Make the empty toll booth ring on the far side of the bank.',
+      '2010',
+    ),
+  ],
+  'c17.3': [
+    stopAt(
+      'inn',
+      'watch',
+      'Check the late patrol',
+      'The cook puts out an extra bowl each night. The men take it in turns to go inside. Fritz used to go last.',
+      'Wait for the kitchen light',
+    ),
+    signalAt(
+      'orchard',
+      'lamp',
+      'Wave Fritz through',
+      'Fritz is watching the branches for three flashes.',
+      '202',
+    ),
+  ],
+  'c17.5': [
+    checkAt(
+      'station',
+      'ticket',
+      'Find the courier’s pass',
+      'The overnight train has gone. A courier for dawn would be carrying which ticket?',
+      ['05.30 · east', '17.30 · west'],
+      0,
+    ),
+    signalAt(
+      'tower',
+      'radio',
+      'Recall the courier',
+      'Repeat the clerk’s call before he remembers the pass.',
+      '1102',
+    ),
+  ],
+  'c19.1': [
+    stopAt(
+      'depot',
+      'list',
+      'Retrieve the carbon paper',
+      'Two sheets left. The records clerk has been slipping a blank page under every form the General signs.',
+      'Take the last copy',
+    ),
+    checkAt(
+      'station',
+      'letter',
+      'Read the dispatch stamp',
+      '“Second carbon to the tower, first to the stove.” The lower page is faint but legible.',
+      ['Burn the lower page', 'Keep the lower page'],
+      1,
+    ),
+  ],
+  'c20.2': [
+    signalAt(
+      'woods',
+      'lamp',
+      'Give Marta the all-clear',
+      'The nurse will step away from the ward if the patients are safe. Send Lumi’s signal.',
+      '1002',
+    ),
+    stopAt(
+      'clinic',
+      'case',
+      'Take Marta’s bag',
+      'The clasp squeaks. She touches a paw to her mouth. For a moment I think she’s going to laugh.',
+      'I missed that sound',
+    ),
+  ],
+  'c21.4': [
+    stopAt(
+      'orchard',
+      'ticket',
+      'Fold the mountain pass',
+      'Fritz has worked hard to make the numbers match. The ink still shines.',
+      'Keep it under the flap',
+    ),
+    signalAt(
+      'inn',
+      'phone',
+      'Reserve a night crossing',
+      'Reach the porter before the clerk at the west gate calls him.',
+      '1210',
+    ),
+  ],
+  'c24.1': [
+    checkAt(
+      'gate',
+      'watch',
+      'Check the carriage clock',
+      'The guard takes the rear ladder. Pearl says she’ll hold the one nearest the engine. Where do we meet her?',
+      ['Front', 'Rear'],
+      0,
+    ),
+    signalAt(
+      'tower',
+      'radio',
+      'Send the boarding call',
+      'The locomotive whistles twice. Answer before the brake van comes up alongside.',
+      '0021',
+    ),
+    stopAt(
+      'rail',
+      'ticket',
+      'Validate the last tickets',
+      'Under the stamp is Dad’s signature. He’s signed for a full load of coal. Nobody’s supposed to know about the passengers.',
+      'Slip the tickets inside your coat',
+    ),
+  ],
+  'c28.2': [
+    signalAt(
+      'rail',
+      'radio',
+      'Tune the hill receiver',
+      'Send the test notes before lowering the volume.',
+      '2012',
+    ),
+    stopAt(
+      'station',
+      'phone',
+      'Unplug the loudspeaker',
+      'The woman announcing departures lowers her voice to a whisper. “Are you going to do it tonight?”',
+      'Let her hear the signal',
+    ),
+  ],
+  's2.1': [
+    stopAt(
+      [25, 336, 'Baker’s lane'],
+      'list',
+      'Follow the flour',
+      'A thin white line across the paving stones. The wheel left two marks at the turn.',
+      'Follow the deeper mark',
+    ),
+  ],
+  's4.2': [
+    checkAt(
+      'station',
+      'tools',
+      'Swap the boxes',
+      'The one with the black handles is empty. The blue one has the goggles. Which one do we leave for inspection?',
+      ['Blue handles', 'Black handles'],
+      1,
+    ),
+  ],
+  's11.2': [
+    stopAt(
+      'station',
+      'list',
+      'Stamp the house forms',
+      'A name in every window and a stamp on every line. The billeting officer will have to find somewhere else.',
+      'Bring the stamped copies',
+    ),
+  ],
+  's18.1': [
+    checkAt(
+      'shed',
+      'book',
+      'Read the weights',
+      'A basket alone weighs two pounds. The salt licence is hidden under its label. What should an empty basket register?',
+      ['Two pounds', 'Four pounds'],
+      0,
+    ),
+  ],
+  's23.1': [
+    signalAt(
+      'mine',
+      'lamp',
+      'Call the miller',
+      'There’s a lamp on the hill. Let him know you have his paper.',
+      '102',
+    ),
+  ],
+  's25.2': [
+    stopAt(
+      'clinic',
+      'radio',
+      'Lift out the receiver',
+      'Two knobs come off in my paw. The lodger tells me to keep them in the left pocket so we can find them later.',
+      'Wrap the radio in a coat',
+    ),
+  ],
+  's35.1': [
+    signalAt(
+      'tower',
+      'lamp',
+      'Answer Fritz',
+      'The laundry wall runs all the way to the end of the barracks. Reply to the signal on the roof.',
+      '210',
+    ),
+  ],
+  's39.2': [
+    stopAt(
+      'tower',
+      'list',
+      'Leave a blank register',
+      'The teacher knows the names by heart. The official copy will have to be very short indeed.',
+      'Keep the original',
+    ),
+  ],
+  's46.2': [
+    checkAt(
+      'market',
+      'watch',
+      'Quiet the clock',
+      'The case has a brass switch. One side says “Chime”. The other says “Sleep”. The sentry is turning back.',
+      ['Chime', 'Sleep'],
+      1,
+    ),
+  ],
+  's53.2': [
+    stopAt(
+      'tower',
+      'case',
+      'Hide the lens',
+      'A little patch of light dances on the guard’s boot. He looks up just as I close my coat.',
+      'Slip it into the case',
+    ),
+  ],
+  's58.1': [
+    signalAt(
+      'depot',
+      'radio',
+      'Tune in to the violin',
+      'Three notes keep coming through between announcements. Find the broadcast.',
+      '021',
+    ),
+  ],
+  's60.2': [
+    stopAt(
+      'tower',
+      'ticket',
+      'Copy the receipt numbers',
+      'Somebody has circled every journey that never ran. Even the inspector’s mother has money coming back.',
+      'Post the refunds',
+    ),
+  ],
+};
+const stopsFor = (token) => waystations[token] || [];
+const stepStop = (step, stop) => storySpot(step.r, stop.place);
+function lastMeeting(token, step, s = S) {
+  const n = s.story.stops?.[token] || 0;
+  return n ? stepStop(step, stopsFor(token)[n - 1]) : storySpot(step.r, step.place);
+}

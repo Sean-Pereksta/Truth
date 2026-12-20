@@ -341,7 +341,7 @@ function laneSteps() {
 const marketSteps = laneSteps();
 function waypointDistance(goal) {
   const index = goal?.fromCamp ? laneIndex() : -1;
-  if (index < 0 || index >= marketSteps.length - 2) return dist(goal, S);
+  if (index < 0 || index >= marketSteps.length - 2) return pawLength(goal);
   const next = marketSteps[index + 1];
   return dist(S, next) + next.remaining;
 }
@@ -360,9 +360,10 @@ function laneIndex() {
 }
 function nextBearing(goal) {
   const i = goal?.fromCamp ? laneIndex() : -1;
-  return i < 0 ? goal : marketSteps[i + 2] || goal;
+  return i < 0 ? pawBearing(goal) : marketSteps[i + 2] || goal;
 }
 function paintRoute(t) {
+  if (!S.story.paws) return;
   const index = laneIndex();
   if (index < 0) return;
   c.save();

@@ -257,6 +257,15 @@ for (let n = 0; n < 16; n++) items['melee_' + n].icon = 'edge' + n;
   items[id].icon = 'royal' + i;
   items[id].hue = 0;
 });
+add({
+  id: 'signal_ruby',
+  name: 'Signal Ruby',
+  slot: 'gadget',
+  icon: 'e12',
+  rarity: 0,
+  region: 4,
+  info: 'Pearl’s signal light. Pushes back pursuers and restores stamina to nearby scouts.',
+});
 const all = Object.values(items);
 let chamber = null;
 const starter = [
@@ -273,12 +282,16 @@ const starter = [
   'helmet_0',
   'accessory_0',
   'smoke',
+  'signal_ruby',
 ];
 const key = 'whiskerfall.crossing.1';
 function fresh() {
   return {
     format: key,
     version: 1,
+    rpg: newBuild(),
+    story: newStory(),
+    workbench: {},
     orchard: null,
     opponents: [],
     second: null,
@@ -335,12 +348,21 @@ const weapon = (player = S) => items[player.load[player.active]],
   level = (id) => S.rank[id] || 1;
 const equipped = (player, id) => player.load.includes(id) || Object.values(player.kit).includes(id);
 const worn = (id) => equipped(S, id) || !!(S.second && equipped(S.second, id));
-const stats = (i, stat) => (i?.[stat] || 0) * (1 + 0.16 * (level(i?.id) - 1));
+const stats = (i, stat) => (i?.[stat] || 0) * rankScale(i, level(i?.id));
 const total = (stat, player = S) =>
   Object.values(player.kit).reduce((s, id) => s + stats(items[id], stat), 0);
-const life = (player = S) => 120 + round(total('health', player));
-const power = (i, player = S) =>
-  round(stats(i, 'damage') * (1 + total('bonus', player) + 0.035 * S.dead.filter((x) => x < 15).length));
+const life = (player = S, s = S) =>
+  120 +
+  round(
+    Object.values(player.kit).reduce(
+      (sum, id) => sum + (items[id].health || 0) * rankScale(items[id], s.rank[id] || 1),
+      0,
+    ),
+  ) +
+  (scoutLevel(player) - 1) * 5 +
+  statPoint(player, 'vitality') * 8 +
+  (keeps(player, 'cap') ? 32 : keeps(player, 'dinner') ? 20 : 0);
+const power = (i, player = S, n = level(i.id)) => round(weaponPower(i, player, n) * 100 + 1e-8) / 100;
 // The eight field suits include their matching helmets. Coats and vests
 // still mix freely with caps. Never displace a deliberately mismatched hat.
 const matchingHelm = (id) => (/^armor_[0-7]$/.test(id) ? 'helmet_' + id.slice(-1) : null);
@@ -354,26 +376,34 @@ function grant(id) {
   if (helm && !S.bag.includes(helm)) grant(helm);
   return duplicate;
 }
+function clearArmorEffects(player) {
+  Object.assign(motionOf(player), {
+    kiln: false,
+    marked: null,
+    strikes: 0,
+    wardEnds: 0,
+    wardHP: 0,
+    gale: 0,
+    quickStep: 0,
+    fastReload: 0,
+    braced: 0,
+  });
+}
 function wear(player, item) {
+  if (heldByOther(player, item.id)) return false;
   const kit = player.kit;
-  if (item.slot === 'armor')
-    Object.assign(motionOf(player), {
-      kiln: false,
-      marked: null,
-      strikes: 0,
-      wardEnds: 0,
-      wardHP: 0,
-      gale: 0,
-      quickStep: 0,
-      fastReload: 0,
-      braced: 0,
-    });
+  if (item.slot === 'armor') clearArmorEffects(player);
   if (kit[item.slot] === item.id && item.slot !== 'gadget') {
     delete kit[item.slot];
     return;
   }
   const helm = matchingHelm(item.id);
-  if (helm && S.bag.includes(helm) && (!kit.helmet || kit.helmet === matchingHelm(kit.armor)))
+  if (
+    helm &&
+    S.bag.includes(helm) &&
+    !heldByOther(player, helm) &&
+    (!kit.helmet || kit.helmet === matchingHelm(kit.armor))
+  )
     kit.helmet = helm;
   kit[item.slot] = item.id;
 }

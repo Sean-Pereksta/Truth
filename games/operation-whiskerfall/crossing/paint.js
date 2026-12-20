@@ -12,13 +12,59 @@ let c = ctx,
   H = 0,
   dpr = 1,
   sky = 0;
-const url = (id) =>
-  window.crossingArt?.[id] ||
-  (id.startsWith('inn-') ? 'assets/tavern/' + id.slice(4) : 'crossing/art/' + id) + '.webp';
+function url(id) {
+  const packed = window.crossingArt;
+  if (!packed?.[id])
+    return (id.startsWith('inn-') ? 'assets/tavern/' + id.slice(4) : 'crossing/art/' + id) + '.webp';
+  // The first consumer may be a CSS portrait sheet or the canvas loader.
+  // Both must reuse the same short URL in the standalone build.
+  if (packed[id].startsWith('data:')) {
+    const raw = packed[id].split(',')[1];
+    const bytes =
+      typeof Uint8Array.fromBase64 === 'function'
+        ? Uint8Array.fromBase64(raw)
+        : Uint8Array.from(atob(raw), (ch) => ch.charCodeAt(0));
+    packed[id] = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
+  }
+  return packed[id];
+}
 async function loadPaint() {
+  // Use a single shared image per sheet, including in the portable build.
+  for (const name of [
+    'album',
+    'evidence',
+    'faces',
+    'atlas-world',
+    'porch',
+    'stickers',
+    'residents-0',
+    'residents-1',
+    'residents-2',
+    'residents-3',
+    'residents-4',
+  ]) {
+    const source = new URL(url(name), document.baseURI).href;
+    document.documentElement.style.setProperty('--' + name, `url("${source}")`);
+  }
   const names = [
     ...minnowArt.map((s) => 'inn-' + s),
     'title-heroes',
+    'porch',
+    'meadow',
+    'album',
+    'evidence',
+    'settlement',
+    'stations',
+    'story-props',
+    'faces',
+    'order-art',
+    'stickers',
+    'interiors',
+    'express',
+    'platforms',
+    'works',
+    'villages',
+    'atlas-world',
     'target-dummy',
     'limestone',
     'stone',
@@ -98,15 +144,6 @@ async function loadPaint() {
     while (next < names.length) {
       const k = names[next++],
         img = new Image();
-      if (window.crossingArt?.[k]?.startsWith('data:')) {
-        // Short object URLs also keep inventory searches fast in the standalone file.
-        const raw = window.crossingArt[k].split(',')[1];
-        const bytes =
-          typeof Uint8Array.fromBase64 === 'function'
-            ? Uint8Array.fromBase64(raw)
-            : Uint8Array.from(atob(raw), (ch) => ch.charCodeAt(0));
-        window.crossingArt[k] = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
-      }
       img.src = url(k);
       try {
         await img.decode();
@@ -493,6 +530,10 @@ function scenery(p, t) {
     c.translate(x, y);
     c.transform(1, 0, 0.023 * sin(t * 1.7 + x * 0.006) + 0.014 * sin(t * 3.2 + p.y), 1, 0, 0);
     pic(id, 0, 0, w);
+  } else if (p.camp === 4 && id === 'camp1' && built(2)) {
+    building(2, x, y, w);
+  } else if (p.camp === 4 && id === 'camp2' && built(1)) {
+    building(1, x, y, w);
   } else if (chamber && p === chamber.door) {
     openGate(p, t, h);
   } else if (p.livestock) {
@@ -615,17 +656,23 @@ function hand(i, aim, scale = 1, stowed = false) {
     if (two) glove(x, y, 0.86 * scale, true);
     glove(0, 1.75, scale, false);
   }
-  if (level(i.id) > 1)
-    for (let n = 1; n < level(i.id); n++)
+  const stage = weaponStage(i);
+  if (stage >= 1) {
+    const finish = ['#c8dbe4', '#e0a157', '#ffcc74', '#84e9f1', '#ffe08b'][stage - 1];
+    const tip = w * (gun ? 1 - grip : 0.69);
+    if (stage >= 3) line(2, -2, tip * 0.73, gun ? -2 : -h * 0.37, finish, 2);
+    if (stage === 5) glow(tip * 0.7, gun ? -2 : -h * 0.37, 13, '255,193,52', 0.6);
+    for (let n = 1; n <= stage; n++)
       oval(
         (n * 3 + 4) * scale,
         gun ? -4 : -n * 2 * scale,
         1.45 * scale,
         1.45 * scale,
-        '#ffd04e',
+        finish,
         '#301413',
         0.7,
       );
+  }
   c.restore();
 }
 function matchedKit(player) {
@@ -701,7 +748,7 @@ function drawScoutFrame(g, player, phase, x, y, size, effect) {
   }
   g.restore();
 }
-function cat(x, y, t, m = P, preview = false, player = S) {
+function cat(x, y, t, m = P, preview = false, player = S, previewArm = null) {
   const aim = preview ? -0.19 : m.aim,
     f = cos(aim) < 0 ? -1 : 1;
   const walk = !preview && m.walk,
@@ -723,7 +770,7 @@ function cat(x, y, t, m = P, preview = false, player = S) {
         ? 'brightness(2)'
         : '';
   if (!walk && !dash && !down) c.translate(0, -sin(3 * t + (player === S ? 0 : 2)) * 0.78);
-  if (!down) {
+  if (!down && !previewArm) {
     c.save();
     c.translate(-11, -h * 0.34);
     hand(items[player.load[1 - player.active]], -2.45, 0.73, true);
@@ -742,7 +789,7 @@ function cat(x, y, t, m = P, preview = false, player = S) {
     return;
   }
   let a = f < 0 ? turn(PI, aim) * -1 : turn(0, aim),
-    i = weapon(player);
+    i = previewArm || weapon(player);
   if (!preview) {
     if (m.swing > 0 && i.kind !== 'Lance') a += f * m.swingDir * (1 - (m.swing / m.duration) * 2) * i.arc;
     if (m.reload > 0) a += 0.92 * sin((PI * m.reload) / i.reload);
@@ -791,7 +838,9 @@ function render(t) {
     for (let row = -1; row <= 1; row++)
       if (row * DY - 727 > top - 70 && row * DY - 727 < bot + 210) rail(row * DY - 727, l, r, S.seconds, q);
     paintRoute(t);
+    if (activeSlot >= 0) paintPaws(t);
     paintRows(q, t);
+    if (activeSlot >= 0) paintContacts(q, t);
   }
   const visible = nearby(cam.x, cam.y + 145, (W * 0.5) / z + 200, (H * 0.5) / z / D + 320).filter(
     (o) => !o.broken,
@@ -803,10 +852,15 @@ function render(t) {
     else q.push(p);
   }
   paintLesson(q, t);
+  if (!chamber && !lesson()) paintDistrict(q, t);
   drawAlly(q, t);
   if (!chamber)
     for (const o of civilians)
-      if ((o.crew == null || o.crew !== S.ally) && (!o.lib || S.dead.includes(o.r)) && dist(o, S) < 1600)
+      if (
+        (o.crew == null || (o.crew !== S.ally && !crewAtMarker(o))) &&
+        (!o.lib || S.dead.includes(o.r)) &&
+        dist(o, S) < 1600
+      )
         q.push({
           ...o,
           render: () => {
@@ -824,7 +878,14 @@ function render(t) {
         y: p.y,
         render: () => {
           oval(p.x, p.y * D, 28, 8, '#130e22ad', mate() ? (p === S ? '#51e0ce9c' : '#fff1cfbf') : null, 1.6);
-          cat(p.x, p.y * D - (m.roof || 0) - sin(((m.leap || 0) / 0.44) * PI) * 66, t, m, false, p);
+          cat(
+            p.x,
+            p.y * D - (m.roof || 0) - climbingHeight(p) - sin(((m.leap || 0) / 0.44) * PI) * 66,
+            t,
+            m,
+            false,
+            p,
+          );
         },
       });
     }
@@ -891,7 +952,7 @@ function drawCombat(q, t, front) {
         abs(f.y - cam.y) > H / 2 / D / cam.z + 360
       )
         continue;
-      if (f.practice) continue;
+      if (f.practice || f.director) continue;
       if (f.cast) tell(f);
       q.push({ ...f, render: () => enemyPaint(f, t) });
     }

@@ -1,0 +1,3823 @@
+/* The two health cards share a single structure in solo and local co-op. */
+#hud :is(#vitals, #secondScout) {
+  width: clamp(284px, 24vw, 374px);
+  padding-top: 3px;
+}
+#hud :is(#name0, #name1, #stText0, #stText1) {
+  position: absolute;
+  top: 1px;
+  display: block;
+  font:
+    700 12px/16px 'Segoe UI',
+    sans-serif;
+  color: white;
+  letter-spacing: 0.15px;
+  text-shadow:
+    0 1px 2px #130b1c,
+    1px 1px 2px #130b1c;
+  white-space: pre;
+  text-align: center;
+}
+#hud #stText0 {
+  left: 54px;
+  right: 5px;
+  font-size: 11px;
+  line-height: 13px;
+}
+#hud #stText1 {
+  left: 5px;
+  right: 54px;
+  font-size: 11px;
+  line-height: 13px;
+}
+#hud .xpInfo {
+  display: block;
+  margin-top: 6px;
+  text-align: left;
+  background: #0b172ae8;
+  padding: 2px 10px 4px 28px;
+  border: 1px solid #d3aa64;
+  border-radius: 0 12px 12px 0;
+  font:
+    600 11px/1.25 'Segoe UI',
+    sans-serif;
+  color: #ffeaaf;
+  min-width: 93%;
+  white-space: pre;
+}
+#hud #secondScout .xpInfo {
+  margin-left: auto;
+  text-align: right;
+  padding: 2px 28px 4px 10px;
+  border-radius: 12px 0 0 12px;
+}
+#hud .xpTrack {
+  display: block;
+  height: 5px;
+  background: #453928;
+  border-radius: 6px;
+  overflow: hidden;
+  margin: 1px 0 2px;
+}
+#hud .xpTrack i {
+  display: block;
+  position: static;
+  height: 100%;
+  background: linear-gradient(#ffec97, #ffb52b);
+  transform: none;
+  transition: width 0.52s ease;
+}
+.xpBurst {
+  position: absolute;
+  top: 132px;
+  left: 38px;
+  background: #1b1629df;
+  border: 1px solid #f6c166;
+  border-radius: 18px;
+  color: #ffe997;
+  font: bold 15px Georgia;
+  padding: 4px 14px;
+  animation: riseXP 0.4s ease-out;
+}
+#secondScout .xpBurst {
+  top: 142px;
+  left: auto;
+  right: 40px;
+}
+@keyframes riseXP {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.xpInfo .earning {
+  color: #ffdf6f;
+  text-shadow: 0 0 9px #f79a37;
+  font-weight: bold;
+}
+#hud .rankUp .portrait {
+  animation: lanternBorder 0.58s alternate infinite;
+}
+@keyframes lanternBorder {
+  to {
+    border-color: #fff6c5;
+    box-shadow:
+      0 0 12px 6px #ffbf30,
+      inset 0 0 12px #ffc94c;
+  }
+}
+#hud #task {
+  max-width: min(270px, 29vw);
+}
+#hud #lessonStrip {
+  line-height: 1.22;
+  max-width: min(40vw, 484px);
+}
+#hud.pairMode #lessonStrip {
+  max-width: 34vw;
+}
+#hud #links {
+  top: calc(var(--edge) + 98px);
+}
+@media (max-height: 650px), (max-width: 920px) {
+  #hud #links {
+    top: 80px;
+  }
+  #hud .xpInfo {
+    font-size: 12px;
+  }
+  #hud .xpBurst {
+    top: 147px;
+  }
+}
+@media (max-width: 650px) {
+  #hud.pairMode #links {
+    top: 66px;
+  }
+  #hud #lessonStrip,
+  #hud.pairMode #lessonStrip {
+    width: 65vw;
+    max-width: 65vw;
+  }
+  #hud #task {
+    display: none;
+  }
+}
+
+.mapTrack {
+  border-left: 3px solid #efbd59;
+  background: linear-gradient(100deg, #71502855, #32233711);
+  padding: 12px 14px;
+  margin: 0 0 18px;
+  border-radius: 0 9px 9px 0;
+}
+#panel .mapTrack h3 {
+  font: bold 1.25em Georgia;
+  color: #ffe7af;
+  margin: 0.3em 0;
+}
+#panel .mapTrack p {
+  margin: 0 0 0.6em;
+}
+#panel .mapTrack small {
+  color: #f5c575;
+}
+@media (min-width: 641px) and (min-height: 510px) {
+  #panel .chart {
+    container-type: size;
+    padding: 14px;
+  }
+  #panel .chart #atlas {
+    width: min(100%, 114cqh);
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+/* Brass-bound atlas with a full-bleed plate and a field guide on the facing leaf. */
+#panel main.map {
+  width: min(94vw, 159vh, 1690px);
+  height: min(93vh, 1020px);
+  border: 2px solid #b98546;
+  background: radial-gradient(ellipse at 32% 42%, #304843, #102b2e 60%, #061719);
+  border-radius: 12px;
+}
+#panel .map > header {
+  display: none;
+}
+.railAtlas {
+  display: grid;
+  grid-template-columns: minmax(0, 1.62fr) minmax(288px, 1fr);
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+}
+.railAtlas .plate {
+  min-height: 0;
+  min-width: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  background: repeating-linear-gradient(40deg, #5138201c 0px, #9163401c 1px, #160d1400 2px, #160d1400 6px);
+}
+#panel main.map #atlas {
+  width: min(100cqw, 120cqh);
+  height: auto;
+  max-height: 100%;
+  aspect-ratio: 6/5;
+  box-shadow: 0 3px 18px #020d0ec4;
+  border: 1px solid #f0c777;
+  border-radius: 5px;
+}
+.folio {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-left: 1px solid #d5ad68;
+  background: linear-gradient(100deg, #102e30, #173d3d 44%, #0b2428);
+  box-shadow: -7px 0 12px #09141155;
+}
+.mapHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  letter-spacing: 0.22em;
+  font: bold 0.89em Georgia;
+  color: #f5d497;
+  padding: 0.9em 1.5em;
+  border-bottom: 1px solid #e4ba7466;
+}
+.mapHeading button {
+  width: auto;
+  min-width: 33px;
+  height: 33px;
+  font-size: 21px;
+}
+#panel .mapSheet {
+  padding: clamp(12px, 2vw, 32px);
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+#panel .atlasChooser {
+  display: flex;
+  justify-content: space-between;
+  text-align: center;
+  align-items: center;
+  gap: 5px;
+}
+#panel .atlasChooser h2 {
+  font: bold clamp(1.32em, 2.4vw, 2.3em) Georgia;
+  margin: 3px 0;
+  color: #ffebbb;
+}
+#panel .atlasChooser small {
+  font-size: 0.7em;
+  letter-spacing: 0.24em;
+  color: #f8c57a;
+}
+#panel .atlasChooser .atlasArrow {
+  background: #0e2627aa;
+  width: 32px;
+  height: 36px;
+  color: #ffdf91;
+  padding: 0;
+  font: 25px Georgia;
+}
+.mapStat {
+  text-align: center;
+  font-size: 0.91em;
+  color: #bbdacb;
+  margin: 0.45em 0 1.35em;
+}
+#panel .mapTabs {
+  background: #081e21a6;
+  border: 1px solid #c3a25955;
+  border-radius: 6px;
+  margin: 0 0 1.7em;
+  padding: 4px;
+  min-height: 0;
+  gap: 3px;
+}
+#panel .mapTabs button {
+  padding: 0.54em 0.38em;
+  font-weight: 600;
+  color: #e8e5d5;
+}
+#panel .railAtlas button:not(.selected):not(.primary):not(.warn) {
+  background-color: #0b242b70;
+  border-color: #e2ca913f;
+  color: #ffebc0;
+}
+#panel .railAtlas button.selected {
+  background: linear-gradient(#ffdfa1, #daa95a);
+  border-color: #ffd489;
+  color: #321909;
+  font-weight: 700;
+}
+#panel .railAtlas button:hover:not(:disabled) {
+  border-color: #ffde92;
+}
+#panel .railAtlas .mapTrack {
+  position: relative;
+  background: linear-gradient(125deg, #f8e8c2, #f4d59d);
+  color: #472c1d;
+  border: 1px solid #f7d699;
+  border-radius: 7px;
+  padding: 1.25em 1.4em;
+  box-shadow:
+    inset 0 0 0 4px #f5e2bb,
+    inset 0 0 0 5px #96592573,
+    0 4px 10px #06161860;
+}
+#panel .mapTrack h3 {
+  font-size: clamp(1.25em, 1.82vw, 1.75em);
+  color: #382318;
+  margin: 0.4em 0 0.2em;
+}
+#panel .mapTrack small {
+  color: #86451b;
+  letter-spacing: 0.12em;
+}
+#panel .mapTrack p {
+  font-size: 1.03em;
+  color: #4a3627;
+  line-height: 1.4;
+  margin: 0.56em 0 1em;
+}
+#panel .railAtlas .mapTrack button:not(.selected):not(.primary):not(.warn) {
+  background: #275550;
+  border: 1px solid #392516;
+  color: #fff3d5;
+  padding: 0.42em 0.9em;
+  font-size: 0.9em;
+}
+.routeTools,
+.mapSwitch,
+.atlasPlaces {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6em;
+}
+#panel .mapSheet h3:not(.mapTrack h3) {
+  margin-bottom: 0.6em;
+}
+#panel .mapSheet .mapNote {
+  font-size: 0.92em;
+  color: #cce1d5;
+  margin: 1.3em 0 0.2em;
+}
+.atlasBottom {
+  padding: 1em clamp(12px, 2vw, 32px) 1.4em;
+  box-shadow: 0 -7px 19px #0615162e;
+  border-top: 1px solid #bd995459;
+}
+.mapSwitch {
+  grid-template-columns: 1fr 1fr 1.4fr;
+  gap: 0.35em;
+}
+.mapSwitch button {
+  white-space: nowrap;
+  font-size: 0.93em;
+  padding: 0.7em 0.35em;
+}
+.mapKey {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.46em;
+  color: #e5e1cc;
+  font-size: 0.91em;
+  margin-bottom: 1em;
+}
+.mapKey b,
+.mapKey em,
+.mapKey strong {
+  font-size: 1.1em;
+  color: #75ffdf;
+}
+.mapKey em {
+  color: #ffd267;
+  margin-left: 1em;
+  font-style: normal;
+}
+.mapKey strong {
+  font: bold 0.93em Georgia;
+  border-radius: 50%;
+  padding: 0.1em 0.35em;
+  margin-left: 1em;
+  background: #75ffdf;
+  color: #162527;
+}
+@media (max-height: 620px), (max-width: 950px) {
+  #panel main.map {
+    width: 95vw;
+    height: 94vh;
+    font-size: 13px;
+  }
+  #panel .railAtlas {
+    grid-template-columns: minmax(0, 1.38fr) minmax(265px, 1fr);
+  }
+  #panel .railAtlas .plate {
+    padding: 5px;
+  }
+  .mapHeading {
+    padding: 0.4em 1em;
+  }
+  #panel .mapSheet {
+    padding: 10px 14px;
+  }
+  #panel .atlasChooser h2 {
+    font-size: 1.38em;
+  }
+  .mapStat {
+    margin: 0.2em 0 0.52em;
+  }
+  .atlasBottom {
+    padding: 7px 12px;
+  }
+  .mapKey {
+    margin-bottom: 0.5em;
+  }
+  #panel .mapTabs,
+  .mapTrack {
+    margin-bottom: 0.64em;
+  }
+  #panel .railAtlas .mapTrack {
+    padding: 12px;
+  }
+  #panel .mapTrack p {
+    margin: 0.35em 0 0.5em;
+  }
+  .mapSwitch button {
+    padding: 0.48em 0.2em;
+  }
+}
+@media (max-aspect-ratio: 6/5) {
+  #panel .railAtlas {
+    display: flex;
+    flex-direction: column;
+  }
+  #panel .railAtlas .plate {
+    flex: 0 0 min(48vh, 79vw);
+  }
+  #panel .folio {
+    border-top: 1px solid #c89a5e;
+    border-left: 0;
+    flex: 1;
+  }
+  #panel .atlasChooser h2 {
+    font-size: 1.35em;
+  }
+  .mapHeading {
+    padding: 5px 10px;
+  }
+  .mapHeading .close {
+    height: 28px;
+    min-width: 28px;
+  }
+}
+
+/* Traveller's notebook. Pinned entries are separate from the paper leaf so
+   zoom and very short displays never push the action row off the screen. */
+.faceFrame,
+.monogram {
+  display: block;
+  flex: none;
+  width: 3em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid #ddb575;
+  background-size: 301% 301%;
+  background-color: #23332d;
+  box-shadow: 0 1px 5px #120c0480;
+}
+.monogram {
+  display: grid;
+  place-items: center;
+  font: bold italic 1.2em Georgia;
+  color: #ffe1a2;
+}
+#panel main.journal {
+  width: min(94vw, 147vh, 1360px);
+  height: min(93vh, 920px);
+  border: 2px solid #be8d53;
+  background: #0d2628;
+  color: #f6e6c4;
+  border-radius: 13px;
+  font-size: clamp(14px, 1.13vw, 18px);
+}
+#panel .journal > header {
+  display: none;
+}
+.binding {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: radial-gradient(ellipse at 5% 52%, #2b4b42, transparent 70%);
+}
+.bookTop {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  padding: 0.8em 1.5em;
+  border-bottom: 1px solid #c0955166;
+  background: linear-gradient(92deg, #23443d, #0e292b);
+}
+.bookTop .faceFrame {
+  width: 2.4em;
+}
+#panel .bookTop h1 {
+  font: 700 1.7em/1 Georgia;
+}
+.bookTop span:not(.faceFrame) {
+  font: bold 0.68em 'Segoe UI';
+  letter-spacing: 0.23em;
+  color: #d4be8e;
+  border-left: 1px solid #d6b77c77;
+  padding: 0.3em 0 0.3em 1.7em;
+  margin-left: 0.7em;
+}
+.bookTop button:first-of-type {
+  margin-left: auto;
+}
+#panel .bookTop button {
+  background: #102a2c;
+  border-radius: 8px;
+  padding: 0.53em 0.92em;
+  font-size: 0.92em;
+}
+#panel .bookTop .close {
+  min-width: 1.7em;
+  height: 1.7em;
+  font-size: 1.3em;
+  padding: 0;
+}
+#panel nav.bookNav {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.2em;
+  overflow-x: auto;
+  flex: none;
+  scrollbar-width: thin;
+  background: #0a2021;
+  padding: 0.48em 0.88em 0;
+  border-bottom: 1px solid #c6ac73;
+}
+#panel nav.bookNav button {
+  background: none;
+  flex: auto;
+  color: #cfdbca;
+  border: 1px solid transparent;
+  padding: 0.72em 0.5em;
+  min-width: max-content;
+  font-size: 0.93em;
+  border-radius: 0.4em 0.4em 0 0;
+  white-space: nowrap;
+  font-weight: 600;
+}
+#panel nav.bookNav button.selected {
+  background: #f1deaf;
+  color: #231f18;
+  border-color: #d5bb80;
+}
+.leaves {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.bookIndex {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42em;
+  padding: 1.1em;
+  box-shadow: inset -7px 0 15px #08151250;
+  background: repeating-linear-gradient(45deg, #0000 0px 6px, #f8f0b805 6px 7px);
+}
+.bookIndex > * {
+  flex: none;
+}
+.postcard {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  overflow: hidden;
+  background-repeat: no-repeat;
+  background-size:
+    cover,
+    326% auto;
+  background-position: center;
+  width: 100%;
+  height: clamp(104px, 17.5vh, 178px);
+  padding: 1em;
+  border: 1px solid #d2af6b;
+  border-radius: 6px;
+  color: #ffe6b2;
+  text-shadow: 0 2px 3px #000;
+  box-shadow: 0 3px 8px #22140055;
+}
+#panel .postcard h3 {
+  font-size: 1.4em;
+  color: #fff3cd;
+  line-height: 1.25;
+  margin: 0;
+}
+#panel .postcard small {
+  color: #ffe3a1;
+}
+#panel .bookIndex .bookLine,
+.openPin {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 0.8em;
+  font-weight: 600;
+  font-size: 0.97em;
+  padding: 0.7em;
+  line-height: 1.3;
+  background: #0c262895;
+  border-color: #c8ad6857;
+  color: #fff2cf;
+}
+#panel .bookIndex .bookLine:hover,
+#panel .bookIndex .bookLine.selected {
+  background: #446350;
+  border-color: #eac073;
+}
+#panel .bookIndex .bookLine b {
+  background: #142b27;
+  color: #f9cd76;
+  border: 1px solid #c3ab626b;
+  width: 1.8em;
+  height: 1.8em;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+#panel .bookIndex .bookLine small {
+  margin-top: 0.22em;
+  display: block;
+  letter-spacing: 0.02em;
+  font-size: 0.86em;
+  color: #d3dace;
+  font-weight: 400;
+}
+#panel .bookIndex .bookLine .faceFrame {
+  width: 2.8em;
+}
+#panel .bookIndex .openPin {
+  font-weight: 400;
+  border-style: dashed;
+  color: #d3dace;
+  background: #0f201932;
+}
+.bookGroup {
+  margin: 0.6em 0.15em 0.5em;
+}
+.bookGroup p {
+  margin: 0.15em 0;
+  color: #bbcbbb;
+}
+.actRail {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0.74em 0;
+}
+.actRail span {
+  flex: 1;
+  text-align: center;
+  padding: 0.25em 0;
+  font: 600 0.89em Georgia;
+  color: #a4b4a7;
+  background: #122d2c;
+  border: 1px solid #7593865e;
+  border-radius: 4px;
+}
+.actRail span.done {
+  color: #9ecdae;
+  background: #306456;
+}
+.actRail span.now {
+  background: #f4d693;
+  color: #1e2825;
+  border-color: #ffe6a3;
+}
+.paperPins {
+  display: grid;
+  gap: 0.45em;
+  border-top: 1px solid #bda86b52;
+  padding-top: 1em;
+}
+.bookRegion {
+  margin-top: -0.35em;
+}
+.bookRegion .atlasChooser {
+  margin: 0 0 0.3em;
+}
+#panel .bookRegion .atlasChooser h2 {
+  font-size: 1.25em;
+}
+.bookPage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: #332a20;
+  position: relative;
+  background:
+    linear-gradient(90deg, #7c4c255c, #bc8e4533 1%, transparent 3% 98%, #73360b20),
+    repeating-linear-gradient(0deg, transparent 0 26px, #8c6a3610 26px 27px),
+    radial-gradient(ellipse at 65% 18%, #fff4d8, #f4e5be 67%, #e1c890);
+}
+.leafBody {
+  flex: 1;
+  scrollbar-color: #b99d67 #eddfb7;
+  padding: clamp(1em, 2.9vh, 2.3em) 5.5% 1.5em;
+  overflow-wrap: anywhere;
+}
+#panel .bookPage :is(h2, h3, p) {
+  color: #392c1e;
+}
+#panel .bookPage h2 {
+  font: 700 2.16em/1.08 Georgia;
+  letter-spacing: -0.04em;
+  margin: 0.28em 0 0.32em;
+}
+#panel .bookPage h3 {
+  font: bold 1.17em Georgia;
+  color: #754728;
+  margin: 0.7em 0 0.45em;
+}
+#panel .bookPage small {
+  color: #804c27;
+  font-size: 0.75em;
+  letter-spacing: 0.12em;
+}
+#panel .bookPage p {
+  font: 1.07em/1.49 Georgia;
+  margin: 0.4em 0 0.8em;
+}
+#panel .bookPage .written,
+.paperPhoto figcaption {
+  font:
+    italic 1.06em/1.4 'Segoe Print',
+    'Bradley Hand',
+    Georgia;
+  color: #315252;
+}
+.paperPhoto {
+  display: block;
+  width: clamp(94px, 21%, 176px);
+  float: right;
+  transform: rotate(3deg);
+  margin: 0.3em 0.12em 0.7em 1.6em;
+  padding: 0.41em;
+  background: #fffcde;
+  border: 1px solid #ae925e;
+  box-shadow: 2px 4px 7px #42230d40;
+  position: relative;
+}
+.paperPhoto img,
+.paperPhoto .faceFrame {
+  width: 100%;
+  height: auto;
+  border-radius: 0;
+  display: block;
+  border: 0;
+  filter: sepia(0.17);
+  box-shadow: none;
+}
+.paperPhoto figcaption {
+  text-align: center;
+  margin: 0.1em 0 -0.13em;
+  color: #59462a;
+}
+.paperPhoto:before {
+  content: '';
+  position: absolute;
+  width: 46%;
+  left: 27%;
+  top: -0.54em;
+  height: 1em;
+  background: #dac394ac;
+  transform: rotate(-6deg);
+  z-index: 1;
+}
+.leafIntro {
+  display: flow-root;
+  border-bottom: 1px solid #8a633954;
+  padding-bottom: 0.45em;
+}
+.questPay {
+  display: flex;
+  gap: 0.65em;
+  align-items: baseline;
+  color: #24534a;
+  font-size: 0.95em;
+  font-weight: 650;
+  line-height: 1.4;
+  margin: 0.7em 0;
+}
+#panel .questPay small {
+  background: #e5c07855;
+  border: 1px solid #ae792b66;
+  color: #76420d;
+  padding: 0.15em 0.48em;
+  border-radius: 0.35em;
+  letter-spacing: 0.08em;
+  flex: none;
+}
+@media (max-width: 600px) {
+  .questPay {
+    clear: both;
+    padding-top: 0.3em;
+  }
+}
+#panel .leafIntro .postcard {
+  float: right;
+  margin: 0.2em 0 1em 1.4em;
+  width: 29%;
+  height: 8em;
+  background-size:
+    cover,
+    370% auto;
+}
+#panel .bookPage .postcard h3,
+#panel .bookPage .postcard small {
+  color: #fff4d2;
+}
+.bookList {
+  padding: 0;
+  margin: 0.4em 0 0.7em;
+  list-style: none;
+  display: grid;
+  gap: 0.23em;
+}
+.bookList li {
+  padding: 0.32em 0.62em;
+  display: flex;
+  align-items: baseline;
+  gap: 0.68em;
+}
+.bookList li b {
+  width: 1.3em;
+  text-align: center;
+  color: #715120;
+}
+.bookList li.complete,
+.bookList li.complete b {
+  color: #47614f;
+}
+.bookList li.current {
+  padding: 0.65em 0.62em;
+  background: #f7d585b8;
+  border-radius: 0.3em;
+  border-left: 3px solid #a14f21;
+  color: #402512;
+  font-weight: 700;
+}
+.bookList .current b {
+  color: #a44a1a;
+}
+#panel .bookList li small {
+  font-size: 0.86em;
+  letter-spacing: 0.012em;
+  color: #7d4d27;
+  display: block;
+  font-weight: 500;
+  margin-top: 0.2em;
+}
+#panel .leafBody .bookCast {
+  font-size: 0.93em;
+  font-style: italic;
+  color: #5b5548;
+  margin-left: 0.6em;
+}
+.bookReward {
+  border-top: 1px solid #8a633954;
+  padding-top: 0.85em;
+  margin-top: 1em;
+}
+#panel .bookReward p {
+  font-size: 1em;
+  margin: 0.2em 0;
+  color: #3a4c3c;
+  font-weight: 600;
+}
+.bookFeet {
+  flex: none;
+  display: flex;
+  gap: 0.55em;
+  padding: 1em 5.5%;
+  border-top: 1px solid #926a3366;
+  background: #c6a65d30;
+  flex-wrap: wrap;
+}
+#panel .bookPage button {
+  font-weight: 600;
+  background: #f3e5b9b0;
+  color: #4b3922;
+  border: 1px solid #8762398c;
+  padding: 0.73em 1.12em;
+  font-size: 0.93em;
+}
+#panel .bookPage button.primary {
+  background: #214b40;
+  color: #fff1cc;
+  border-color: #18372f;
+  box-shadow: inset 0 -2px #0c2c22;
+}
+#panel .bookPage button:hover:not(:disabled),
+#panel .bookPage button:focus-visible {
+  outline: 2px solid #b96525;
+}
+#panel .bookPage button:disabled {
+  opacity: 0.75;
+}
+.evidence {
+  padding: 0.65em 1em;
+  background: #fff6d582;
+  border-left: 3px solid #b09560;
+  margin: 0.8em 0;
+}
+#panel .evidence p {
+  margin: 0.1em 0;
+}
+.widePhoto {
+  width: 85%;
+  float: none;
+  margin: 1em auto;
+  transform: rotate(-2deg);
+}
+.bookIndex .widePhoto {
+  width: 95%;
+  margin: 0.6em auto 1.25em;
+}
+.albumPhotos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.3em 1em;
+  margin: 1.4em 0.2em;
+}
+#panel .bookPage .framedMemory {
+  display: block;
+  position: relative;
+  background: #fffcf0;
+  color: #46311e;
+  font:
+    italic 1em/1.35 'Segoe Print',
+    Georgia;
+  padding: 0.42em 0.42em 0.21em;
+  box-shadow: 0.1em 0.26em 0.5em #49270655;
+  text-align: center;
+  transform: rotate(-2deg);
+  border: 0;
+  border-radius: 1px;
+  transition: transform 0.16s;
+}
+#panel .albumPhotos .framedMemory:nth-child(even) {
+  transform: rotate(2deg);
+}
+#panel .albumPhotos .framedMemory:is(:hover, :focus-visible) {
+  transform: translateY(-0.3em) rotate(0);
+  z-index: 1;
+}
+#panel .bookPage div.framedMemory {
+  width: min(88%, 52vh, 35em);
+  margin: 1.3em auto 1.4em;
+  font-size: 1.16em;
+  transform: rotate(1deg);
+}
+.framedMemory:before {
+  content: '';
+  position: absolute;
+  width: 43%;
+  left: 28%;
+  top: -0.55em;
+  height: 1em;
+  background: #d4b779a1;
+  transform: rotate(-4deg);
+  box-shadow: 0 0.06em 0.12em #65501f24;
+}
+.memoryPrint {
+  display: block;
+  aspect-ratio: 4/3;
+  background-size: 302% 302%;
+  margin-bottom: 0.17em;
+}
+@media (max-width: 700px) {
+  .albumPhotos {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  #panel .bookPage div.framedMemory {
+    width: 95%;
+  }
+}
+.movieList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6em;
+}
+.railProgress {
+  height: 10px;
+  border: 1px solid #a48551;
+  border-radius: 4px;
+  background: #68482524;
+  overflow: hidden;
+}
+.railProgress i {
+  display: block;
+  height: 100%;
+  background: #316557;
+}
+
+@media (max-height: 780px), (max-width: 1120px) {
+  #panel main.journal {
+    width: 94vw;
+    font-size: clamp(13px, 1.16vw, 15px);
+  }
+  .bookTop {
+    padding: 0.48em 1em;
+  }
+  #panel nav.bookNav button {
+    padding: 0.61em 0.54em;
+  }
+  #panel .bookPage h2 {
+    font-size: 1.8em;
+  }
+  .bookIndex {
+    padding: 0.8em;
+  }
+  .leafBody {
+    padding: 1.2em 4.5% 0.8em;
+  }
+  .bookFeet {
+    padding: 0.8em 4.5%;
+    gap: 0.45em;
+  }
+  .leafIntro {
+    padding-bottom: 0.3em;
+  }
+  .leafIntro .paperPhoto {
+    width: 19%;
+    margin-bottom: 0.45em;
+  }
+  #panel .bookPage .leafIntro p {
+    margin-bottom: 0.4em;
+  }
+  .bookList {
+    gap: 0;
+  }
+  .bookList li {
+    padding: 0.28em 0.3em;
+  }
+  .bookReward {
+    margin-top: 0.64em;
+    padding-top: 0.53em;
+  }
+}
+@media (max-height: 565px), (max-width: 860px) {
+  #panel main.journal {
+    font-size: 13px;
+  }
+  #panel .bookTop h1 {
+    font-size: 1.38em;
+  }
+  .bookTop {
+    padding: 0.42em 0.7em;
+    gap: 0.42em;
+  }
+  .bookTop span:not(.faceFrame) {
+    display: none;
+  }
+  #panel .bookTop button {
+    padding: 0.4em 0.6em;
+  }
+  #panel nav.bookNav {
+    padding: 0.35em 0.48em 0;
+    gap: 0.06em;
+  }
+  #panel nav.bookNav button {
+    padding: 0.52em 0.44em;
+  }
+  .bookIndex {
+    padding: 0.65em;
+  }
+  .leaves {
+    grid-template-columns: minmax(205px, 30%) minmax(0, 1fr);
+  }
+  .leafBody {
+    padding: 0.83em 4%;
+  }
+  .leafIntro .paperPhoto {
+    width: 21%;
+  }
+  #panel .bookPage h2 {
+    font-size: 1.5em;
+  }
+  #panel .bookPage p {
+    font-size: 1.03em;
+    line-height: 1.4;
+  }
+  .bookFeet {
+    padding: 0.55em 3%;
+    gap: 0.36em;
+  }
+  #panel .bookFeet button {
+    padding: 0.63em 0.58em;
+  }
+  #panel .bookIndex .bookLine {
+    padding: 0.55em;
+    gap: 0.5em;
+  }
+}
+@media (max-width: 670px) and (orientation: portrait) {
+  #panel main.journal {
+    width: 95vw;
+    height: 94vh;
+    font-size: 14px;
+  }
+  .bookTop .faceFrame {
+    display: none;
+  }
+  #panel .bookTop h1 {
+    font-size: 1.24em;
+  }
+  .bookTop {
+    gap: 0.35em;
+  }
+  #panel .bookTop button {
+    font-size: 0.87em;
+    padding: 0.6em;
+  }
+  #panel nav.bookNav button {
+    font-size: 0.94em;
+    padding: 0.75em 0.68em;
+  }
+  .leaves {
+    display: flex;
+    flex-direction: column;
+  }
+  .leaves .bookIndex {
+    display: flex;
+    flex-direction: row;
+    overflow: auto;
+    align-items: stretch;
+    min-height: 0;
+    flex: none;
+    max-height: 7.3em;
+  }
+  .bookIndex > .postcard,
+  .bookIndex > .widePhoto,
+  .bookIndex > .bookGroup,
+  .bookIndex > small,
+  .bookIndex .paperPins > small {
+    display: none;
+  }
+  .bookIndex .paperPins {
+    padding: 0;
+    margin: 0;
+    display: flex;
+    gap: 0.55em;
+    border: 0;
+  }
+  #panel .bookIndex button.bookLine,
+  .bookIndex .openPin {
+    width: auto;
+    min-width: 9em;
+    max-width: 14em;
+    flex: none;
+  }
+  .bookIndex .bookRegion {
+    width: 15.5em;
+    align-self: center;
+    margin: 0;
+  }
+  #panel .bookIndex .bookLine .faceFrame {
+    width: 2.4em;
+  }
+  .bookPage {
+    flex: 1;
+  }
+  #panel .bookPage h2 {
+    font-size: 1.66em;
+  }
+  .leafBody {
+    padding: 1.25em 1em 1em;
+  }
+  .leafIntro .paperPhoto {
+    width: 29%;
+    margin-left: 1em;
+  }
+  .leafIntro .postcard {
+    display: none;
+  }
+  #panel .bookPage p {
+    font-size: 1.08em;
+  }
+  #panel .bookFeet button {
+    flex: 1 0 35%;
+    font-size: 0.94em;
+  }
+  .bookFeet {
+    padding: 0.65em;
+  }
+  .bookIndex .lessonJournal {
+    width: 16em;
+  }
+}
+@media (max-width: 480px) and (max-height: 690px) {
+  #panel main.journal {
+    height: 97vh;
+    font-size: 13px;
+  }
+  .leafBody {
+    padding: 0.65em 0.85em;
+  }
+  .leafIntro .paperPhoto {
+    width: 25%;
+    margin: 0.2em 0.1em 0.4em 0.68em;
+  }
+  #panel .bookPage h2 {
+    font-size: 1.45em;
+  }
+  #panel .bookPage .leafIntro p {
+    font-size: 1.02em;
+    line-height: 1.28;
+  }
+  #panel .bookPage .leafIntro small {
+    letter-spacing: 0.05em;
+  }
+  .questPay {
+    margin: 0.32em 0;
+    line-height: 1.26;
+  }
+  .leafIntro:has(.questPay) + h3:has(+ .bookList .current) {
+    display: none;
+  }
+  .bookFeet {
+    padding: 0.48em;
+  }
+}
+
+@media (max-height: 565px) {
+  .bookList .current {
+    order: -1;
+  }
+  .leafIntro .paperPhoto {
+    width: 15%;
+  }
+  #panel .leafBody .leafIntro p {
+    font-size: 1em;
+    line-height: 1.28;
+  }
+  #panel .leafBody .leafIntro h2 {
+    margin: 0.16em 0;
+  }
+}
+
+/* Character pages share one frame, item filters never change shop categories. */
+#panel main:is(.bag, .growth) {
+  background: radial-gradient(ellipse at 20% -12%, #315047, #122e30 54%, #0b1e25);
+  border-color: #c89347;
+  width: min(94vw, 1320px);
+  height: min(93vh, 880px);
+  font-size: clamp(14px, 1.08vw, 17px);
+}
+#panel :is(.bag, .growth) header {
+  background: linear-gradient(120deg, #264d43, #102728);
+  padding: 0.72em 1.4em;
+  gap: 1em;
+}
+#panel :is(.bag, .growth) header h1 {
+  font-size: 1.87em;
+}
+#panel :is(.bag, .growth) header small {
+  font-size: 0.74em;
+  letter-spacing: 0.18em;
+  color: #f0ca84;
+}
+#panel :is(.bag, .growth) .jumpPage {
+  background: #ecce90;
+  color: #2b2a24;
+  font-weight: 700;
+}
+#panel :is(.bag, .growth) nav {
+  background: #0d2224;
+  padding: 0.5em 1.1em;
+  min-height: 0;
+  gap: 0.36em;
+  scrollbar-width: thin;
+}
+#panel :is(.bag, .growth) nav button {
+  padding: 0.58em 0.75em;
+  color: #d9e2df;
+  font-size: 0.98em;
+  border-radius: 0.4em;
+}
+#panel :is(.bag, .growth) nav .selected {
+  background: linear-gradient(#fbe2a6, #e2b567);
+  color: #211913;
+}
+#panel :is(.bag, .growth) button:not(.selected, .primary, .jumpPage, .pick, .active, .orderTile) {
+  background-color: #142f33;
+  border-color: #bca26c82;
+}
+#panel :is(.bag, .growth) button:hover:not(:disabled, .selected) {
+  border-color: #e5bd74;
+  filter: brightness(1.12);
+}
+#panel :is(.bag, .growth) .scoutCard {
+  padding: 1.25em;
+  overflow: auto;
+  background:
+    linear-gradient(#2841361f, #161f24a8), radial-gradient(ellipse at 50% 30%, #6a795d69, transparent 84%);
+  text-align: center;
+}
+.scoutCard h2 small {
+  font-family: 'Segoe UI';
+  font-size: 0.55em;
+}
+.scoutCard p {
+  margin: 0.3em 0 0.9em;
+  color: #cfddd4;
+  font-size: 0.96em;
+}
+.scoutCard .portraitStage {
+  background: radial-gradient(ellipse, #efc36a45, #264a4222 55%, transparent 70%);
+}
+#panel .scoutCard .kit {
+  gap: 0.7em;
+  margin: 0.9em 0 1.4em;
+}
+#panel .bag .shelf {
+  background: #071b22a6;
+}
+#panel .bag .shelf .sort {
+  margin-bottom: 0.72em;
+}
+#panel .bag .shelf :is(input, select) {
+  background-color: #12292f;
+  color: #e4e8d7;
+  border-color: #a9bfad60;
+}
+#panel .bag .pick {
+  background: radial-gradient(color-mix(in srgb, var(--rare) 23%, #173437), #091c22 80%);
+}
+#panel .pick .loaned {
+  background: #9e5124;
+  color: #fff0cd;
+  padding: 0.11em 0.37em;
+  font-size: 0.76em;
+}
+#panel .bag .pick.selected {
+  background: radial-gradient(#72502b, #27212a);
+  outline: 2px solid #f0c169;
+}
+#panel .bag .detail {
+  background: #1833319c;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+#panel .bag .detail .itemArt img {
+  height: clamp(75px, 13vh, 156px);
+}
+#panel .bag .detail p {
+  color: #cedfd7;
+}
+#panel .bag .detail dd,
+#panel .bag .detail dt {
+  padding: 0.25em 0;
+}
+#panel .bag .detail dt {
+  color: #c6d5ca;
+}
+#panel .bag .actions {
+  grid-template-columns: 1fr 1.55fr;
+  gap: 0.55em;
+}
+#panel .bag .actions > *:not([data-do='favorite'], [data-do='trackForge']) {
+  grid-column: 1/-1;
+}
+#panel :is(.bag, .growth) button.primary {
+  background: linear-gradient(#ffe4a3, #dea64f);
+  border-color: #e6b969;
+  box-shadow: inset 0 -2px #ad7333;
+}
+#panel .bag .actions button {
+  font-size: 0.92em;
+  min-height: 2.65em;
+}
+.ownership {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  margin: 0.15em 0 0.45em;
+  font-weight: 600;
+}
+.ownership small {
+  display: block;
+  letter-spacing: 0;
+  font-weight: 400;
+  font-size: 0.93em;
+  color: #c5d2cc;
+}
+.ownership .faceFrame {
+  width: 2.4em;
+}
+.keepButton {
+  margin-bottom: 0.7em;
+}
+.memoryShelf h2 {
+  margin: 0.4em 0 0.8em;
+}
+.memoryCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  border-bottom: 1px solid #bd995459;
+  padding: 0.4em 0;
+}
+.memoryCard p {
+  margin: 0.27em 0;
+}
+@media (max-width: 900px), (max-height: 585px) {
+  #panel main:is(.bag, .growth) {
+    font-size: 13px;
+    max-height: 95vh;
+  }
+  #panel :is(.bag, .growth) header {
+    padding: 0.47em 0.8em;
+    gap: 0.65em;
+  }
+  #panel :is(.bag, .growth) header h1 {
+    font-size: 1.34em;
+  }
+  #panel :is(.bag, .growth) header .faceFrame {
+    width: 2.75em;
+  }
+  #panel :is(.bag, .growth) header button:not(.close) {
+    font-size: 0.94em;
+    padding: 0.6em 0.66em;
+  }
+  #panel :is(.bag, .growth) nav {
+    padding: 0.4em 0.48em;
+    gap: 0.08em;
+  }
+  #panel :is(.bag, .growth) nav button {
+    font-size: 0.94em;
+    padding: 0.56em 0.64em;
+  }
+  #panel :is(.bag, .growth) header small {
+    font-size: 0.76em;
+    display: block;
+  }
+  #panel .bag .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  }
+  #panel .bag .scoutCard {
+    display: none;
+  }
+  #panel .bag .wide {
+    grid-column: 1/-1;
+  }
+  #panel .bag .detail {
+    display: block;
+  }
+  #panel .bag .detail .itemArt {
+    float: right;
+    width: 32%;
+    margin-left: 7px;
+  }
+  #panel .bag .detail .itemArt img {
+    width: 100%;
+    height: 58px;
+  }
+  #panel .bag .actions button {
+    padding: 0.43em;
+  }
+  #panel .bag .detail dl {
+    clear: both;
+  }
+}
+@media (max-width: 620px) {
+  #panel :is(.bag, .growth) header {
+    gap: 0.44em;
+    padding: 0.45em 0.55em;
+  }
+  #panel :is(.bag, .growth) header .purse {
+    display: none;
+  }
+  #panel :is(.bag, .growth) header .pageTitle {
+    margin-right: auto;
+  }
+  #panel :is(.bag, .growth) header .faceFrame {
+    display: none;
+  }
+  #panel :is(.bag, .growth) header h1 {
+    font-size: 1.34em;
+  }
+  #panel .bag .layout {
+    display: flex;
+    flex-direction: column;
+  }
+  #panel .bag .shelf {
+    flex: none;
+    height: 31vh;
+    overflow: auto;
+  }
+  #panel .bag .shelf .scroll {
+    min-height: 5em;
+  }
+  #panel .bag .shelf .sort h2 {
+    font-size: 1.1em;
+  }
+  #panel .bag .shelf .sort {
+    margin-bottom: 0.4em;
+  }
+  #panel .bag .shelf .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  #panel .bag .shelf,
+  .bag .detail {
+    padding: 10px;
+  }
+  #panel .bag .detail {
+    border-top: 1px solid #a17e48;
+    flex: 1;
+    font-size: 14px;
+  }
+  #panel .bag .detail .itemArt img {
+    height: 78px;
+  }
+}
+
+/* One top-level switcher on all three pages. The second row is always
+   scoped to the current page and can be independently scrolled by touch. */
+#panel main:is(.bag, .growth, .journal) {
+  width: min(94vw, 1360px);
+  height: min(93vh, 920px);
+  font-size: clamp(14px, 1.1vw, 17px);
+}
+#panel :is(.bag, .growth, .journal) > header {
+  display: grid;
+  grid-template-columns: minmax(8em, 1fr) minmax(25em, 2.2fr) 1fr auto;
+  padding: 0.76em 1.15em;
+  gap: 1.15em;
+  background: linear-gradient(110deg, #294d46, #123336 65%, #13292b);
+  border-bottom: 1px solid #bc9759;
+}
+#panel header .identity {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  padding: 0.09em 0.36em 0.09em 0.08em;
+  justify-self: start;
+  color: #ffeac6;
+  font: bold 1.22em Georgia;
+  text-align: left;
+  white-space: nowrap;
+}
+#panel header button.identity.scoutChange {
+  background: transparent;
+  border-color: transparent;
+  min-width: 0;
+}
+#panel header .identity span small {
+  display: block;
+  font: 600 0.67em 'Segoe UI';
+  color: #ffce73;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  margin-top: 0.12em;
+}
+#panel header .identity .faceFrame {
+  width: 2.45em;
+}
+#panel header .mainTabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35em;
+  align-items: stretch;
+  background: #0d2426bf;
+  border: 1px solid #97b2a251;
+  border-radius: 10px;
+  padding: 0.27em;
+}
+#panel :is(.bag, .growth, .journal) header .mainTabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  color: #cfddd4;
+  border: 1px solid transparent;
+  font: 600 1.22em/1.2 Georgia;
+  padding: 0.54em 0.4em;
+  border-radius: 0.33em;
+  background: transparent;
+}
+#panel :is(.bag, .growth, .journal) header .mainTabs button.current {
+  background: linear-gradient(#fbe0a0, #deb36b);
+  color: #3a2716;
+  border-color: #ffebbb;
+  box-shadow:
+    0 2px 4px #060c0f80,
+    inset 0 -2px #a76c37;
+}
+.mainTabs svg {
+  width: 1.14em;
+  height: 1.14em;
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 1.85;
+}
+#panel header .purse,
+#panel header .routeExtras {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  flex-wrap: nowrap;
+  gap: 0.52em;
+  white-space: nowrap;
+  font-size: 0.97em;
+}
+#panel header .purse span {
+  display: none;
+}
+#panel header .routeExtras button {
+  font-size: 0.9em;
+  padding: 0.58em 0.81em;
+  background: #142d2d;
+}
+#panel :is(.bag, .growth, .journal) > header .close {
+  justify-self: end;
+}
+#panel :is(.bag, .growth, .journal) nav {
+  margin: 0;
+  min-height: 0;
+  padding: 0.55em 1.1em;
+  gap: 0.23em;
+  background: #0a2022;
+  border-bottom: 1px solid #b09660;
+}
+#panel :is(.bag, .growth, .journal) nav button {
+  font: 600 0.94em 'Segoe UI';
+  background: none;
+  color: #bdd0c8;
+  border: 1px solid transparent;
+  border-radius: 0.34em;
+  padding: 0.62em 0.68em;
+  white-space: nowrap;
+}
+#panel :is(.bag, .growth, .journal) nav button.selected {
+  background: #34584e;
+  color: #ffe3a4;
+  border-color: #ac9a65;
+}
+@media (max-width: 1060px), (max-height: 615px) {
+  #panel main:is(.bag, .growth, .journal) {
+    font-size: 13px;
+  }
+  #panel :is(.bag, .growth, .journal) > header {
+    gap: 0.75em;
+    padding: 0.44em 0.8em;
+    grid-template-columns: 1fr minmax(19em, 2.5fr) 1fr auto;
+  }
+  #panel :is(.bag, .growth, .journal) header .mainTabs button {
+    font-size: 1.12em;
+    padding: 0.43em 0.4em;
+  }
+  #panel :is(.bag, .growth, .journal) nav {
+    padding: 0.32em 0.52em;
+    gap: 0;
+  }
+  #panel :is(.bag, .growth, .journal) nav button {
+    padding: 0.5em 0.69em;
+  }
+  #panel header button.identity.scoutChange {
+    padding: 0;
+  }
+  #panel header .identity {
+    font-size: 1.07em;
+    gap: 0.52em;
+  }
+  #panel header .purse {
+    gap: 0.25em;
+    font-size: 0.92em;
+  }
+  #panel header .purse img {
+    width: 1.8em;
+    height: 1.8em;
+  }
+}
+@media (max-width: 775px) {
+  #panel :is(.bag, .growth, .journal) > header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  #panel :is(.bag, .growth, .journal) header :is(.purse, .routeExtras) {
+    display: none;
+  }
+  #panel header .mainTabs {
+    gap: 2px;
+  }
+}
+@media (max-width: 535px) {
+  #panel :is(.bag, .growth, .journal) > header {
+    gap: 0.45em;
+    padding: 0.48em;
+  }
+  #panel header .identity .faceFrame {
+    display: none;
+  }
+  #panel header .identity {
+    font-size: 1.04em;
+  }
+  #panel header .mainTabs button svg {
+    display: none;
+  }
+  #panel :is(.bag, .growth, .journal) header .mainTabs button {
+    font-size: 1.08em;
+    padding: 0.74em 0;
+  }
+  #panel :is(.bag, .growth, .journal) nav button {
+    padding: 0.8em 0.75em;
+    font-size: 1em;
+  }
+  #panel :is(.bag, .growth, .journal) > header .close {
+    min-width: 1.55em;
+    height: 1.55em;
+    width: auto;
+  }
+}
+
+/* Milled brass, stitched leather and six original illustrated badges. */
+.sticker {
+  display: inline-block;
+  flex: none;
+  width: 2.9em;
+  aspect-ratio: 1;
+  background-repeat: no-repeat;
+  background-size: 300% 200%;
+  pointer-events: none;
+  filter: drop-shadow(0 0.1em 0.06em #1e0c0888);
+}
+.pawIcon {
+  width: 1.35em;
+  aspect-ratio: 30/28;
+  flex: none;
+  vertical-align: middle;
+}
+#panel main:is(.bag, .growth, .journal) {
+  border-radius: 1.2em;
+  border-width: 3px;
+  border-color: #daa451;
+  box-shadow:
+    0 0 0 3px #402415,
+    0 0 0 5px #ac753f,
+    0 1em 4em #000b;
+}
+#panel :is(.bag, .growth, .journal) > header {
+  background:
+    radial-gradient(ellipse at 27% 0%, #37786b50, transparent 70%),
+    linear-gradient(115deg, #235051, #133435 65%, #163439);
+  padding: 0.86em 1.28em 0.72em;
+  box-shadow: inset 0 2px #ffe8ac20;
+  position: relative;
+}
+#panel :is(.bag, .growth, .journal) > header:before {
+  content: '';
+  position: absolute;
+  inset: 0.31em 0.43em auto;
+  border-top: 1px dashed #edc17160;
+  pointer-events: none;
+}
+#panel header .mainTabs {
+  background: none;
+  border: 0;
+  gap: 0.85em;
+  padding: 0.12em 0;
+}
+#panel :is(.bag, .growth, .journal) header .mainTabs button {
+  position: relative;
+  padding: 0.17em 0.44em 0.17em 0.35em;
+  gap: 0.6em;
+  border-radius: 0.63em;
+  background: #102e33;
+  border: 1px solid #8db1a551;
+  box-shadow:
+    0 0.12em #0b2529,
+    inset 0 0.14em #dcf0de0a;
+  color: #f0e5c9;
+  font: 700 1.27em Georgia;
+  min-height: 2.3em;
+  isolation: isolate;
+}
+#panel .mainTabs button .sticker {
+  width: 2.68em;
+  margin: -0.44em 0 -0.1em;
+  position: relative;
+  z-index: 1;
+  transition: transform 0.18s;
+}
+#panel .mainTabs button:hover .sticker {
+  transform: rotate(-9deg) translateY(-0.16em);
+}
+#panel :is(.bag, .growth, .journal) header .mainTabs button.current {
+  background: linear-gradient(#fff0bd, #f4c56d 78%, #dda04e);
+  color: #432613;
+  border: 1px solid #f4ca79;
+  box-shadow:
+    0 3px #975723,
+    0 5px 3px #100d0a61,
+    inset 0 3px #fff8d4ab;
+}
+#panel .mainTabs .current:before,
+#panel .mainTabs .current:after {
+  content: '';
+  position: absolute;
+  top: -0.44em;
+  width: 1.06em;
+  height: 0.73em;
+  z-index: -1;
+  background: linear-gradient(50deg, #ffdc89, #ffedb5);
+  border-radius: 35% 20% 0 0;
+  clip-path: polygon(0 100%, 7% 8%, 19% 4%, 100% 95%);
+  left: 3%;
+  transform: rotate(-9deg);
+}
+#panel .mainTabs .current:after {
+  left: auto;
+  right: 3%;
+  transform: scaleX(-1) rotate(-9deg);
+}
+#panel :is(.bag, .growth, .journal) nav button {
+  border-radius: 0.58em;
+  position: relative;
+}
+#panel :is(.bag, .growth, .journal) nav button.selected {
+  box-shadow: inset 0 0 0 1px #bed9b93b;
+  color: #ffe5ab;
+  border-color: #b7b273;
+  background: linear-gradient(#487367, #2e574e);
+}
+#panel .bag .shelf .grid .pick {
+  border-radius: 16%;
+  box-shadow:
+    inset 0 -0.24em #13272b91,
+    0 0.12em 0.22em #050f1366;
+}
+#panel .studyNav i {
+  font: 700 0.86em 'Segoe UI';
+  color: #40240f;
+  display: inline-block;
+  padding: 0.06em 0.52em;
+  margin-left: 0.48em;
+  border-radius: 1em;
+  background: #efca83;
+}
+#panel .studyNav button.selected i {
+  background: #ffdb84;
+}
+.growthLayout,
+.abilityPane {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 34% minmax(0, 1fr);
+  min-height: 0;
+}
+.trainingCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  padding: 1.4em 1.45em;
+  background:
+    radial-gradient(ellipse at 50% 18%, #7a8c7069, transparent 62%),
+    repeating-linear-gradient(45deg, #0000 0 7px, #e5d89006 7px 8px), linear-gradient(#132e3199, #101e24);
+}
+.trainingCard > * {
+  flex: none;
+}
+.pupil {
+  position: relative;
+  width: min(100%, 35vh);
+}
+.trainingCard .portraitStage {
+  width: 100%;
+  margin: 0;
+  background: radial-gradient(ellipse, #eec77988, #61846e41 52%, transparent 64%);
+  filter: drop-shadow(0 0.56em 0.2em #0a131852);
+}
+.grade {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 0.28em 1em 0.28em 0.74em;
+  border-radius: 1em;
+  color: #402813;
+  font: bold 1.07em Georgia;
+  border: 1px solid #ffd467;
+  background: linear-gradient(#ffe8ac, #e9ab55);
+  box-shadow: 0 0.18em 0.14em #1c1109a6;
+}
+.grade .sticker {
+  width: 2.75em;
+  margin: -0.65em 0.3em -0.77em -1.22em;
+  transform: rotate(-17deg);
+}
+.trainingCard h2 {
+  font: 700 2em Georgia;
+  margin: 0.64em auto 0.08em;
+}
+.trainingCard p {
+  color: #d5dfd4;
+  text-align: center;
+  margin: 0.2em 0 0.65em;
+}
+.studyGauge {
+  width: 90%;
+  height: 0.62em;
+  border-radius: 3em;
+  overflow: hidden;
+  border: 1px solid #b39459;
+  background: #081823;
+  box-shadow: 0 1px #eabc7436;
+}
+.studyGauge i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#fff4af, #eda52b);
+  border-radius: 1em;
+}
+.trainingCard p.classXP {
+  font-size: 0.94em;
+  color: #ffdf95;
+  margin-top: 0.36em;
+}
+.studyPair {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 0.8em;
+  font-size: 1.06em;
+  font-weight: 600;
+  color: #ffb89a;
+  margin: 0.36em 0 0.95em;
+}
+.studyPair span + span {
+  color: #91e5d0;
+}
+.gearNames {
+  display: grid;
+  width: 100%;
+  gap: 0.47em;
+  margin-top: auto;
+}
+.gearNames button {
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  text-align: left;
+  padding: 0.48em 0.86em;
+  border-radius: 0.67em;
+  gap: 1em;
+}
+#panel .gearNames img {
+  width: 3em;
+  height: 2.7em;
+  object-fit: contain;
+}
+.gearNames small {
+  display: block;
+  font: 0.85em 'Segoe UI';
+  color: #c7d5ce;
+  letter-spacing: 0;
+}
+.lessons {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0a1c21b0;
+  border-left: 1px solid #ab966f69;
+}
+.studyHead,
+.studyFeet {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: 0.9em 1.6em;
+  flex: none;
+}
+.studyHead {
+  background: linear-gradient(90deg, #42675d99, #1c383850);
+  border-bottom: 1px solid #9cdec026;
+}
+.studyHead h2 {
+  font-size: 1.75em;
+}
+.studyHead .studyMascot {
+  width: 5.1em;
+  margin: -0.54em 0 -1em;
+  align-self: flex-end;
+}
+.spare {
+  margin-left: auto;
+  font-size: 1.27em;
+  color: #ffda80;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #142f32;
+  border: 1px solid #c2ae6c80;
+  border-radius: 2em;
+  padding: 0.32em 0.87em;
+}
+.spare span {
+  font: 500 0.8em 'Segoe UI';
+  color: #ebdebf;
+}
+.spare .pawIcon {
+  margin-right: 0.16em;
+  transform: rotate(-17deg);
+  width: 1.1em;
+}
+.statRows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.54em;
+  flex: 1;
+  padding: 1.15em 1.54em;
+}
+.learnRow {
+  display: flex;
+  align-items: center;
+  gap: 1.05em;
+  background: linear-gradient(118deg, #24483e, #162e31);
+  padding: 0.6em 1em;
+  min-height: 3.82em;
+  flex: 1 0 auto;
+  border-radius: 0.9em;
+  border: 1px solid #90ada42d;
+  box-shadow:
+    inset 0 1px #bafade0a,
+    0 2px 2px #04111466;
+}
+.learnRow:focus-within {
+  border-color: #d7b666;
+  background: linear-gradient(100deg, #345948, #1b3737);
+}
+.studyMark {
+  position: relative;
+  width: 2.7em;
+  height: 2.7em;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.studyMark img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px #090e14a8);
+}
+.studyLabel {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 0.5em;
+}
+.studyLabel strong {
+  font: bold 1.09em Georgia;
+  min-width: 7.1em;
+}
+.studyLabel span {
+  font-size: 0.92em;
+  color: #c4d6cd;
+}
+.studyCount {
+  min-width: 22%;
+  text-align: center;
+  font-size: 0.84em;
+  color: #c1d2c9;
+}
+.studyCount strong {
+  font-size: 1.23em;
+  color: #ffe4a2;
+}
+.dots {
+  display: block;
+  height: 0.45em;
+  border-radius: 0.45em;
+  background:
+    repeating-linear-gradient(90deg, #193335 0 2px, transparent 2px calc(100% / var(--units))),
+    linear-gradient(90deg, #ffce64 var(--percent), #0c1f23 var(--percent));
+  margin-top: 0.21em;
+}
+#panel .growth .statPlus {
+  position: relative;
+  display: grid;
+  place-items: center;
+  font: 700 1.45em/1 'Segoe UI';
+  border-radius: 0.6em;
+  width: 1.72em;
+  height: 1.72em;
+  flex: none;
+  padding: 0 0 0.17em;
+  color: #3e2b14;
+  background: linear-gradient(#ffe5a3, #e4ab53);
+  box-shadow:
+    0 2px #ab703b,
+    inset 0 1px #fff6bf;
+  border: 1px solid #f4cc85;
+}
+#panel .growth .statPlus:hover:not(:disabled) {
+  color: #2d1c0b;
+  background: #ffe7ad;
+}
+#panel .growth .statPlus:disabled {
+  background: #33514f;
+  color: #bfdbd4;
+  box-shadow: none;
+  border: 1px solid #647972;
+}
+.studyFeet {
+  justify-content: space-between;
+  border-top: 1px solid #9cdec026;
+  color: #b5cec5;
+  font-size: 0.97em;
+}
+.studyFeet button {
+  white-space: nowrap;
+}
+
+.statRows {
+  padding: 0.72em 1.35em;
+  gap: 0.36em;
+}
+.learnRow {
+  min-height: 3.05em;
+  padding: 0.35em 0.94em;
+}
+.studyMark {
+  width: 2.43em;
+  height: 2.43em;
+}
+.studyFeet {
+  padding: 0.74em 1.6em;
+}
+#panel .studyHead {
+  padding: 0.73em 1.48em;
+}
+.studyHead .studyMascot {
+  width: 4.6em;
+  margin: -0.38em 0 -0.73em;
+}
+
+/* One tile grid and one inspector. The two equipped commands remain above
+   the grid even when the ability list scrolls. */
+.abilityPane {
+  grid-template-columns: 59% minmax(0, 1fr);
+}
+.orderChooser {
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(115deg, #153435, #0b1d23);
+  min-height: 0;
+}
+.equippedOrders {
+  display: flex;
+  gap: 0.86em;
+  padding: 1em 1.44em 0.42em;
+}
+.orderSlot {
+  display: flex;
+  gap: 0.74em;
+  align-items: center;
+  text-align: left;
+  flex: 1;
+  padding: 0.44em 0.8em 0.44em 0.44em;
+  font-weight: 600;
+  border-radius: 0.7em;
+  min-width: 0;
+}
+.orderSlot > span:not(.orderArt) {
+  min-width: 0;
+}
+.orderSlot strong,
+.orderSlot small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orderSlot em {
+  color: #91e9da;
+  margin-left: auto;
+}
+.orderSlot .pawIcon {
+  color: #e1c483;
+  margin: 0 0.8em;
+}
+.orderSlot :is(img, .orderArt) {
+  border: 1px solid #f8cc6c;
+  width: 3em;
+  height: 3em;
+  object-fit: cover;
+  border-radius: 0.52em;
+  flex: none;
+}
+.orderArt {
+  display: block;
+  background-size: 403% 202%;
+}
+.abilityPane .orderList {
+  padding: 0.83em 1.22em 1.2em;
+}
+.abilityPane .orderGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1em 0.84em;
+  align-items: stretch;
+}
+.abilityPane .orderTile {
+  background: #19383a;
+  gap: 0;
+  border-radius: 0.72em;
+  color: #e8e4ce;
+  font-weight: 600;
+  border: 1px solid #6e8d7d;
+  box-shadow: 0 4px 8px #010a1040;
+}
+.abilityPane .orderTile :is(img, .orderArt) {
+  width: 100%;
+  aspect-ratio: 1.47;
+  object-fit: cover;
+  display: block;
+  height: auto;
+  padding: 0;
+  position: static;
+  background-size: 403% auto;
+}
+.abilityPane .orderTile .orderArt {
+  aspect-ratio: 1;
+  background-size: 402% 202%;
+}
+.abilityPane .orderTile:has(.orderArt) {
+  justify-content: flex-end;
+  isolation: isolate;
+}
+.abilityPane .orderTile:has(.orderArt):before {
+  display: block;
+  content: '';
+  width: 100%;
+  aspect-ratio: 1.47;
+}
+.abilityPane .orderTile .orderArt {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+}
+.abilityPane .orderTile.sealed :is(img, .orderArt) {
+  filter: saturate(0.62) brightness(0.84);
+}
+.abilityPane .orderTile.sealed.active :is(img, .orderArt) {
+  filter: none;
+}
+.abilityPane .orderTile.sealed i {
+  display: flex;
+  align-items: center;
+  gap: 0.32em;
+  min-height: 1.7em;
+}
+.abilityPane .orderTile.sealed i.gated {
+  color: #dfdbd1;
+  border-color: #80938b;
+}
+.lockState {
+  color: #ffd995;
+}
+.abilityPane :is(.sealed, .lockState, .masteryCard button) svg {
+  height: 1em;
+  vertical-align: -0.08em;
+}
+.equipOrders strong {
+  color: #ffdb8e;
+  font-weight: 600;
+}
+.abilityPane .orderTile .tileName {
+  background: inherit;
+  padding: 0.58em 0.26em;
+  display: grid;
+  flex: 1;
+  min-height: 3.25em;
+  width: 100%;
+  font-size: 0.9em;
+  place-items: center;
+}
+.abilityPane .orderTile.active {
+  background: #f0cf89;
+  color: #3f2712;
+}
+.abilityPane .orderTile i,
+.abilityPane .orderTile b {
+  position: absolute;
+  left: 0.32em;
+  top: 0.32em;
+  right: auto;
+  background: #132628f0;
+  font: 700 0.94em/1.4 'Segoe UI';
+  color: #fff0bb;
+  padding: 0 0.42em;
+  border: 1px solid #f6c464;
+  border-radius: 0.43em;
+}
+.abilityPane .orderTile b {
+  right: 0.32em;
+  left: auto;
+  background: #fad88b;
+  color: #172c27;
+}
+#panel .abilityPane .orderInfo {
+  background: linear-gradient(168deg, #284d41, #12282d 72%);
+  padding: 1.52em;
+  overflow: auto;
+}
+.orderHero {
+  display: flex;
+  align-items: center;
+  gap: 1.16em;
+}
+.orderHero :is(img, .orderArt) {
+  width: 33%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 1.2em;
+  border: 2px solid #e1b669;
+  box-shadow: 0 0.3em 0.7em #10171666;
+  flex: none;
+}
+#panel .orderHero h2 {
+  font-size: 1.8em;
+  line-height: 1.15;
+  color: #fff1ca;
+}
+.orderRank {
+  margin-top: 0.45em;
+  color: #96e4c9;
+  font-weight: 600;
+}
+#panel .orderInfo > p {
+  font-size: 1.03em;
+  margin: 0.92em 0;
+  color: #deebe1;
+}
+.equipOrders,
+.masteryTitle {
+  display: flex;
+  gap: 0.64em;
+  align-items: center;
+}
+.equipOrders button {
+  flex: 1;
+  font-weight: 600;
+}
+#panel .equipOrders button:disabled {
+  color: #e4c99b;
+  opacity: 0.69;
+}
+.masteryCard {
+  margin-top: 1.33em;
+  padding: 1.14em;
+  border: 1px solid #ba9c5c87;
+  border-radius: 1em;
+  background: #0e282a;
+}
+.masteryTitle {
+  justify-content: space-between;
+}
+.masteryTitle > span {
+  color: #ffdb86;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 700;
+}
+.masteryTitle .sticker {
+  width: 1.72em;
+}
+.masteryTrail {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.2em;
+  position: relative;
+  margin: 1em 0;
+}
+.masteryTrail:before {
+  content: '';
+  position: absolute;
+  width: 100%;
+  height: 2px;
+  background: #b8a36d77;
+}
+.masteryTrail > span {
+  z-index: 1;
+  width: 9.2%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  max-width: 2.7em;
+  background: #1c3333;
+  border: 1px solid #94b3a16b;
+  border-radius: 50%;
+  color: #a5bcae;
+  font: 700 0.91em 'Segoe UI';
+}
+.masteryTrail > .spent {
+  background: #7b5332;
+  color: #ffe291;
+  border-color: #efb556;
+}
+.masteryTrail > .spent svg {
+  width: 69%;
+  transform: rotate(-9deg);
+}
+.masteryTrail > .nextRank {
+  background: #226751;
+  color: #c4ffdd;
+  border-color: #81e2be;
+}
+.masteryCard > h3 {
+  font-size: 1.05em;
+  line-height: 1.4;
+  margin: 0.82em 0 0.65em;
+}
+#panel .masteryCard .learned {
+  color: #9be6bf;
+}
+.masteryCard button {
+  display: block;
+  width: 100%;
+  font-size: 0.97em;
+  border-radius: 0.6em;
+  font-weight: 700;
+  margin: 0.64em 0;
+  padding: 0.78em;
+}
+#panel .masteryCard button.pathChoice {
+  background: linear-gradient(110deg, #31584a, #1b4142);
+  border-color: #cbab65;
+  color: #ffda8b;
+}
+.pathChoice small {
+  display: block;
+  color: #d6e4d7;
+  letter-spacing: 0;
+  font: 0.9em 'Segoe UI';
+}
+.masteryCard details {
+  font-size: 0.88em;
+  margin-top: 1em;
+  color: #ccddd1;
+}
+.masteryCard summary {
+  cursor: pointer;
+}
+#hud .round .orderArt,
+#hud #reserveKey img,
+#hud #reserveKey2 img {
+  position: absolute;
+  inset: 8%;
+  width: 84%;
+  height: 84%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+#hud #reserveKey2 {
+  position: absolute;
+  right: 328px;
+  top: 94px;
+  width: 46px;
+}
+#hud #reserveKey kbd,
+#hud #reserveKey2 kbd {
+  white-space: nowrap;
+}
+@media (max-width: 1120px), (max-height: 760px) {
+  #panel main:is(.bag, .growth, .journal) {
+    font-size: 14px;
+  }
+  #panel :is(.bag, .growth, .journal) > header {
+    padding: 0.76em 0.93em 0.55em;
+  }
+  #panel :is(.bag, .growth, .journal) header .mainTabs button {
+    font-size: 1.15em;
+  }
+  #panel :is(.bag, .growth, .journal) .mainTabs .sticker {
+    width: 2.46em;
+  }
+  #panel :is(.bag, .growth, .journal) nav {
+    padding: 0.4em 0.6em;
+  }
+  #panel :is(.bag, .growth, .journal) nav button {
+    padding: 0.52em 0.64em;
+  }
+  .studyLabel {
+    align-items: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .studyLabel span {
+    font-size: 0.9em;
+  }
+  .statRows {
+    padding: 0.72em 0.92em;
+  }
+  .learnRow {
+    gap: 0.74em;
+    padding: 0.35em 0.75em;
+  }
+  .trainingCard {
+    padding: 1em;
+  }
+  .abilityPane {
+    grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
+  }
+  #panel .abilityPane .orderInfo {
+    padding: 1.1em;
+  }
+  .abilityPane .orderGrid {
+    gap: 0.8em;
+  }
+  .orderHero h2 {
+    font-size: 1.54em;
+  }
+  .orderHero :is(img, .orderArt) {
+    width: 28%;
+  }
+  .masteryCard {
+    margin-top: 1em;
+    padding: 0.92em;
+  }
+  .equippedOrders {
+    padding: 0.72em 0.74em 0.34em;
+  }
+  .abilityPane .orderList {
+    padding: 0.48em 0.61em;
+  }
+}
+@media (max-width: 920px), (max-height: 575px) {
+  #panel main:is(.bag, .growth, .journal) {
+    font-size: 13px;
+  }
+  #panel :is(.bag, .growth, .journal) header .mainTabs button {
+    font-size: 1.09em;
+    gap: 0.4em;
+    min-height: 2.15em;
+  }
+  #panel header .mainTabs {
+    gap: 0.5em;
+  }
+  #panel .mainTabs button .sticker {
+    width: 2.35em;
+  }
+  #panel :is(.bag, .growth, .journal) nav button {
+    padding: 0.5em 0.62em;
+  }
+  #panel .studyHead {
+    padding: 0.43em 0.91em;
+    gap: 0.58em;
+  }
+  .studyHead h2 {
+    font-size: 1.3em;
+  }
+  .studyHead .studyMascot {
+    width: 3.5em;
+    margin: -0.36em 0 -0.47em;
+  }
+  #panel .studyHead small {
+    letter-spacing: 0.06em;
+  }
+  .spare {
+    font-size: 1.07em;
+    padding: 0.32em 0.6em;
+  }
+  .studyFeet {
+    padding: 0.5em 0.72em;
+  }
+  .statRows {
+    padding: 0.44em 0.66em;
+  }
+  .studyMark {
+    width: 2.1em;
+    height: 2.1em;
+  }
+  .trainingCard .pupil {
+    width: min(100%, 42vh);
+  }
+  .abilityPane .orderGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .orderSlot {
+    gap: 0.5em;
+    padding: 0.34em;
+  }
+  .orderSlot small {
+    letter-spacing: 0;
+  }
+  .orderSlot :is(img, .orderArt) {
+    width: 2.65em;
+    height: 2.65em;
+  }
+  #panel .abilityPane .orderHero h2 {
+    font-size: 1.37em;
+  }
+  .orderHero :is(img, .orderArt) {
+    width: 24%;
+    border-radius: 0.72em;
+  }
+  #hud #reserveKey2 {
+    right: 319px;
+    top: 88px;
+  }
+}
+@media (max-width: 665px) {
+  #hud #reserveKey2 {
+    right: 53px;
+    top: 158px;
+    width: 44px;
+  }
+  #hud #reserveKey2 kbd {
+    display: none;
+  }
+  #panel header .mainTabs {
+    gap: 0.38em;
+  }
+  #panel :is(.bag, .growth, .journal) header .mainTabs button {
+    font-size: 1em;
+    gap: 0.18em;
+    padding: 0.5em 0.17em;
+  }
+  #panel :is(.bag, .growth, .journal) header .mainTabs .sticker {
+    width: 1.7em;
+  }
+  #panel :is(.bag, .growth, .journal) .identity {
+    padding: 0;
+  }
+  #panel :is(.bag, .growth, .journal) nav button {
+    padding: 0.65em;
+  }
+  .growthLayout {
+    display: flex;
+    flex-direction: column;
+  }
+  .growthLayout .trainingCard {
+    display: grid;
+    grid-template-columns: 22% minmax(0, 1fr) minmax(0, 1fr);
+    padding: 0.52em;
+    gap: 0.4em;
+  }
+  .trainingCard .pupil {
+    width: 100%;
+    grid-row: 1/3;
+  }
+  .trainingCard h2,
+  .trainingCard .gearNames,
+  .trainingCard .grade,
+  .trainingCard p:not(.classXP) {
+    display: none;
+  }
+  .studyPair {
+    grid-column: 2/-1;
+    grid-row: 1;
+    margin: 0;
+    font-size: 1em;
+    align-self: end;
+  }
+  .trainingCard p.classXP {
+    margin: 0;
+    font-size: 0.86em;
+  }
+  .studyGauge {
+    justify-self: end;
+  }
+  .studyCount {
+    min-width: 16%;
+  }
+  .learnRow {
+    gap: 0.6em;
+  }
+  #panel .studyHead small,
+  .spare span {
+    display: none;
+  }
+  .studyFeet {
+    font-size: 0.92em;
+  }
+  .abilityPane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  #panel .abilityPane .orderChooser {
+    flex: none;
+    height: 26vh;
+    min-height: 138px;
+  }
+  .equippedOrders {
+    padding: 0.4em 0.7em;
+  }
+  .abilityPane .orderList {
+    padding: 0.24em 0.54em 0.46em;
+  }
+  .abilityPane .orderGrid {
+    gap: 0.64em;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .abilityPane .orderTile .tileName {
+    font-size: 0.82em;
+    min-height: 2.8em;
+  }
+  .orderSlot :is(img, .orderArt) {
+    width: 2.1em;
+    height: 2.1em;
+  }
+  .orderSlot strong {
+    font-size: 0.92em;
+  }
+  #panel .abilityPane .orderInfo {
+    padding: 0.91em;
+    border-top: 1px solid #b88f55;
+    flex: 1;
+  }
+  .orderHero :is(img, .orderArt) {
+    width: 22%;
+  }
+  #panel .orderInfo p {
+    margin: 0.53em 0;
+  }
+  .masteryTrail {
+    margin: 0.6em 0;
+  }
+  .masteryCard {
+    padding: 0.76em;
+  }
+}
+@media (max-width: 375px) {
+  #panel :is(.bag, .growth, .journal) header .mainTabs .sticker {
+    display: none;
+  }
+  .studyMark {
+    display: none;
+  }
+}
+@media (max-height: 610px) and (min-width: 666px) {
+  .studyLabel {
+    display: flex;
+    flex-direction: column;
+  }
+  .trainingCard h2 {
+    font-size: 1.3em;
+  }
+  .studyHead .studyMascot {
+    width: 3.45em;
+  }
+}
+
+.fileTop,
+.fileDrop {
+  display: flex;
+  align-items: center;
+  gap: 1.3em;
+}
+.fileTop {
+  flex-direction: row-reverse;
+}
+.fileTop > div:first-child {
+  flex: 0 0 26%;
+}
+.fileTop .paperPhoto {
+  width: 100%;
+  margin: 0;
+  float: none;
+}
+.fileTop .paperPhoto img {
+  aspect-ratio: 1;
+  object-fit: cover;
+  object-position: left;
+  background: radial-gradient(#b89667, #5b442e);
+}
+.fileDrop {
+  margin-top: 1em;
+  border-top: 1px solid #af874e85;
+  padding-top: 1em;
+  gap: 0.8em;
+}
+.fileDrop img {
+  height: 5.5em;
+  width: 5.5em;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 3px 2px #47362755);
+}
+#panel .bookPage .fileDrop h3 {
+  margin: 0.14em 0;
+}
+#intro {
+  white-space: normal;
+  line-height: 1.2;
+  font-size: clamp(15px, 1.55vw, 22px);
+  padding-inline: 12%;
+  text-wrap: balance;
+}
+@media (max-width: 670px) {
+  .fileTop {
+    display: flow-root;
+  }
+  .fileTop .paperPhoto {
+    float: right;
+    width: 32%;
+    margin: 0.35em 0 0.5em 0.75em;
+  }
+  .fileDrop img {
+    height: 3.5em;
+    width: 3.5em;
+  }
+}
+
+#panel main.camp {
+  width: min(1540px, 98%);
+  height: min(818px, 94dvh, calc(38.5vw + 9.6em));
+  background: #142e2b;
+  border-color: #dab169;
+}
+main.camp header {
+  background: linear-gradient(115deg, #275245, #0c2626);
+  padding: 0.88em 1.65em;
+}
+.homestead,
+.outpost {
+  display: grid;
+  grid-template-columns: minmax(0, 2.8fr) minmax(17em, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.valley {
+  background: #172623;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  container-type: size;
+  min-width: 0;
+}
+.campDrawing {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+#common {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#panel .plotLabel {
+  position: absolute;
+  width: auto;
+  min-width: 15%;
+  white-space: nowrap;
+  transform: translate(-50%, -79%);
+  background: none;
+  font: bold clamp(12px, 1.74cqw, 20px) Georgia;
+  padding: 0;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  height: 24%;
+  border: none;
+  color: #fff3d1;
+  outline: 0;
+}
+.plotLabel span {
+  padding: 0.42em 0.88em;
+  line-height: 1.05;
+  border-radius: 4em;
+  border: 1.5px solid #ecc161;
+  background: #152c28f7;
+  box-shadow: 0 3px 6px #31130059;
+}
+.plotLabel.vacant span {
+  color: #eadfc6;
+  background: #3a2e26e6;
+  border-color: #a89064;
+}
+#panel .plotLabel:is(:hover, :focus-visible, .selected) span {
+  background: #ffe1a0;
+  color: #35230f;
+  border-color: #fff8ba;
+  box-shadow: 0 0 0 3px #63371b;
+}
+#panel .plotLabel:focus-visible span {
+  outline: 3px solid #64e7ce;
+  outline-offset: 3px;
+}
+.fireBar {
+  padding: 0.72em 1.2em;
+  gap: 0.6em;
+  background: #142d29;
+  border-top: 1px solid #a67e47;
+  display: flex;
+  align-items: center;
+}
+.fireBar span {
+  color: #ecc47f;
+  font-weight: 600;
+  margin-right: auto;
+}
+.campGuide,
+.outpost section {
+  padding: 1.6em 1.4em;
+  border-left: 1px solid #c29e5c;
+  background: linear-gradient(155deg, #fff4d7, #e6ca92);
+  color: #352719;
+}
+#panel .campGuide :is(p, h2),
+#panel .outpost :is(p, h2) {
+  color: #392f20;
+}
+#panel .campGuide h2,
+#panel .outpost h2 {
+  font: 700 1.9em/1.02 Georgia;
+  letter-spacing: -0.03em;
+  margin: 0.4em 0;
+}
+#panel .campGuide > small {
+  color: #7c5022;
+  letter-spacing: 0.14em;
+}
+.campGuide p,
+.outpost p {
+  font: 1.1em/1.48 Georgia;
+  margin: 0.5em 0 1em;
+}
+.amenities,
+.campChat {
+  display: grid;
+  gap: 0.5em;
+  margin: 1em 0;
+}
+.amenities button,
+.outpost button,
+.campChat button,
+.crewSlot,
+.campMoment,
+.fireBar button {
+  border-radius: 0.78em;
+  background: #1e443e;
+  font-weight: 600;
+  color: #fff8e5;
+  min-height: 2.4em;
+}
+#panel :is(.campGuide, .outpost) button.primary {
+  background: #186859;
+  color: #fff8d0;
+  border-color: #1d6253;
+}
+#panel :is(.campGuide, .outpost) button:hover:not(:disabled) {
+  background: #0d3530;
+  color: #fddc80;
+}
+#panel .campChat button {
+  background: #b872261c;
+  color: #382c15;
+  border-color: #91651c88;
+}
+#panel .crewSlot,
+.campMoment {
+  margin-bottom: 0.45em;
+  display: flex;
+  align-items: center;
+  gap: 0.77em;
+  width: 100%;
+  text-align: left;
+  padding: 0.55em 0.7em;
+}
+#panel .crewSlot span small,
+.campMoment small {
+  display: block;
+  color: #f7d8a3;
+  line-height: 1.28;
+  margin-top: 0.22em;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+#panel .crewSlot span + span {
+  flex: 1;
+}
+.campGuide .faceFrame,
+.outpost .faceFrame {
+  width: 2.95em;
+  flex: none;
+}
+.campMoment {
+  background: #855024;
+}
+#panel .crewSlot:disabled {
+  opacity: 0.78;
+}
+.outpost {
+  grid-template-columns: 1.15fr 1fr;
+}
+.outpost .postcard {
+  height: 40%;
+}
+@media (max-width: 950px), (max-height: 650px) {
+  #panel main.camp {
+    width: 100%;
+    height: calc(100dvh - 22px);
+    font-size: 13px;
+  }
+  .homestead {
+    grid-template-columns: auto 28%;
+  }
+  .campGuide {
+    padding: 1em;
+  }
+  .fireBar {
+    padding: 0.45em;
+    gap: 0.35em;
+  }
+  #panel .fireBar button {
+    padding: 0.3em 0.55em;
+    min-height: 2em;
+  }
+  .fireBar span {
+    font-size: 0.9em;
+  }
+  #panel .plotLabel {
+    font-size: clamp(10px, 2.04cqw, 15px);
+  }
+  .plotLabel span {
+    padding: 0.32em 0.55em;
+  }
+}
+@media (max-aspect-ratio: 11/10), (max-width: 600px) {
+  #panel main.camp {
+    height: min(918px, 96dvh);
+  }
+  #panel main.camp header {
+    padding: 0.65em 1em;
+  }
+  #panel main.camp header small {
+    display: none;
+  }
+  #panel main.camp header h1 {
+    font-size: 1.55em;
+  }
+  .homestead {
+    grid-template-columns: 1fr;
+    grid-template-rows: clamp(196px, calc(54vw + 3.4em), 50dvh) minmax(0, 1fr);
+  }
+  .campGuide {
+    border: 0;
+    border-top: 1px solid #b58940;
+  }
+  .campGuide .amenities,
+  .campChat {
+    grid-template-columns: 1fr 1fr;
+  }
+  .fireBar span {
+    font-size: 0.79em;
+  }
+  .outpost {
+    grid-template-columns: 1fr;
+    display: block;
+    overflow: auto;
+  }
+  .outpost section {
+    overflow: visible;
+  }
+  .outpost .postcard {
+    height: 10em;
+  }
+  #panel .campGuide h2 {
+    font-size: 1.65em;
+  }
+  #panel .plotLabel {
+    font-size: clamp(10px, 2.68cqw, 14px);
+    height: 20%;
+  }
+  #panel .plotLabel span {
+    padding: 0.32em 0.48em;
+  }
+}
+
+.casting {
+  position: relative;
+  display: block;
+  height: 2.2em;
+  background: linear-gradient(#288392, #155260);
+  border: 1px solid #fff9;
+  border-radius: 1em;
+  margin: 0.55em;
+}
+.casting i {
+  position: absolute;
+  inset: 0 auto 0 65%;
+  transform: translateX(-50%);
+  background: #efbf4a;
+  border-inline: 1px solid #fff3a4;
+}
+.casting b {
+  position: absolute;
+  left: 2%;
+  top: -0.19em;
+  width: 1.08em;
+  height: 2.55em;
+  border: 2px solid #172322;
+  background: linear-gradient(#e0392e 49%, #fff 50%);
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
+
+#panel main.pause {
+  height: min(80vh, 585px);
+  width: min(1100px, 95vw);
+  background: linear-gradient(125deg, #214d43, #102c29);
+  border-radius: 1.4em;
+}
+main.pause header {
+  padding: 1em 1.5em;
+  background: linear-gradient(115deg, #1b4740, #132b2d);
+}
+.breakTime {
+  display: grid;
+  grid-template-columns: 0.96fr 1fr;
+  min-height: 0;
+  flex: 1;
+}
+.breakArt {
+  min-height: 0;
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  padding: 1.55em;
+  gap: 1.1em;
+}
+.breakTitle {
+  text-shadow: 0 2px 3px #241610;
+}
+.breakTitle h2 {
+  font: 700 2em/1 Georgia;
+  letter-spacing: -0.02em;
+  margin: 0.28em 0;
+  color: #fff0cf;
+}
+.breakTitle p {
+  font-size: 1.12em;
+  line-height: 1.32;
+  color: #fff8dd;
+}
+.breakLinks {
+  display: flex;
+  gap: 0.46em;
+  justify-content: stretch;
+}
+.breakLinks button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  flex-direction: column;
+  background: #173534ed;
+  font: bold 1.07em Georgia;
+  color: #ffecc4;
+  border-radius: 0.67em;
+  padding: 0.46em 0.31em;
+  min-width: 0;
+}
+.breakLinks .sticker {
+  width: 2.7em;
+  transition: transform 0.17s ease-in-out;
+}
+.breakLinks button:is(:focus-visible, :hover) .sticker {
+  transform: rotate(-12deg) translateY(-0.1em);
+}
+.breakSide {
+  border-left: 1px solid #cf9d59;
+  padding: 1.5em 1.55em;
+}
+.breakSide nav {
+  display: flex;
+  gap: 0.5em;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: none;
+}
+.breakSide nav button {
+  background: #163131;
+  border: 1px solid #577768;
+  padding: 0.77em 0.45em;
+  min-width: 0;
+  flex: 1;
+  border-radius: 0.62em;
+}
+#panel .breakSide nav button.selected {
+  background: #f6d18b;
+  color: #4c321c;
+  border-color: #d4a042;
+}
+.breakButtons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6em;
+  margin: 1.1em 0;
+}
+.breakButtons button,
+.breakButtons a {
+  border-radius: 0.77em;
+  padding: 0.96em 0.6em;
+  text-align: center;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.23;
+}
+.breakButtons button:not(.primary) {
+  background: #204840;
+  border-color: #6d947b;
+  color: #fff5d9;
+}
+#panel .breakTime button:not(.primary, .selected):is(:hover, :focus-visible) {
+  background: #3a705a;
+}
+.breakButtons .cancelRun {
+  color: #ffd398;
+}
+.breakButtons button b {
+  color: #ffcf7c;
+}
+.breakSide p {
+  line-height: 1.48;
+  color: #cce0d3;
+  margin: 0.58em 0;
+}
+.breakSide p strong {
+  color: #f7cb7c;
+}
+@media (max-height: 560px), (max-width: 870px) {
+  #panel main.pause {
+    height: calc(100dvh - 22px);
+    width: 100%;
+    font-size: 13px;
+  }
+  main.pause header {
+    padding: 0.6em 1.2em;
+  }
+  .breakSide,
+  .breakArt {
+    padding: 0.8em;
+  }
+  .breakButtons button,
+  .breakSide nav button {
+    padding: 0.63em 0.35em;
+  }
+  .breakTitle h2 {
+    font-size: 1.55em;
+  }
+  .breakLinks .sticker {
+    width: 2.1em;
+  }
+  .breakLinks button {
+    font-size: 1em;
+  }
+  .breakSide nav {
+    gap: 0.3em;
+  }
+}
+@media (max-aspect-ratio: 9/10), (max-width: 615px) {
+  .breakTime {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 38%) 1fr;
+  }
+  .breakSide {
+    border: 0;
+  }
+  .breakLinks button {
+    flex-direction: row;
+  }
+  .breakLinks .sticker {
+    width: 1.78em;
+  }
+  .breakSide nav button,
+  .breakButtons button {
+    min-height: 3em;
+  }
+  .breakSide p {
+    font-size: 1.05em;
+  }
+  .breakArt {
+    background-position: center;
+    background-size: cover;
+    text-align: center;
+    gap: 0.6em;
+  }
+  .breakTitle p {
+    font-size: 1em;
+  }
+}
+
+/* Place both of Pearl's abilities on the same row as her weapon. Below
+   650px a second row would obscure the minimap and the town name. */
+@media (max-width: 665px) {
+  #hud.pairMode #secondScout #held2 {
+    max-width: 193px;
+    min-height: 50px;
+    top: 94px;
+    padding: 3px 6px;
+  }
+  #hud.pairMode #secondScout #held2 strong {
+    display: block;
+    max-width: 130px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #hud.pairMode #orderKey2,
+  #hud.pairMode #reserveKey2 {
+    right: 203px;
+    top: 94px;
+    width: 57px;
+  }
+  #hud.pairMode #reserveKey2 {
+    right: 269px;
+  }
+  #hud.pairMode #lessonStrip,
+  #hud.pairMode #boss {
+    left: var(--edge);
+    top: 112px;
+    max-width: calc(100vw - 121px);
+    width: calc(100vw - 121px);
+    transform: none;
+    font-size: 12px;
+    padding: 0.53em 0.67em;
+    text-align: left;
+  }
+  #hud.pairMode #minimap {
+    top: 119px;
+    width: 72px;
+    right: 17px;
+  }
+  #hud.pairMode .xpInfo {
+    font-size: 13px;
+    letter-spacing: -0.28px;
+  }
+  #hud.pairMode :is(#name0, #name1) {
+    font-size: 14px;
+    letter-spacing: 0;
+  }
+  #hud.pairMode :is(#stText0, #stText1) {
+    font-size: 13px;
+  }
+  #hud.pairMode .xpBurst {
+    font-size: 18px;
+    top: 158px;
+  }
+}
+@media (max-width: 365px) {
+  #hud.pairMode :is(#vitals, #secondScout) {
+    transform: scale(0.51);
+  }
+  #hud #actions .round {
+    width: 13vw;
+  }
+  #hud #actions {
+    gap: 1.25vw;
+  }
+}
+@media (max-width: 665px) and (orientation: landscape) {
+  #hud.pairMode #lessonStrip,
+  #hud.pairMode #boss {
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 33%;
+    font-size: 10px;
+  }
+  #hud.pairMode #minimap {
+    width: 55px;
+    top: 111px;
+  }
+}
+
+/* Workshop and supply counter use the same scout identity as Items. */
+#panel main:is(.forge, .shop) {
+  width: min(94vw, 1360px);
+  height: min(93vh, 900px);
+  border-color: #c89347;
+  background: radial-gradient(ellipse at 18% -8%, #315047, #122e30 54%, #0b1e25);
+  font-size: clamp(14px, 1.08vw, 17px);
+}
+#panel :is(.forge, .shop) header {
+  display: flex;
+  background: linear-gradient(115deg, #244b41, #102728);
+  padding: 0.7em 1em;
+  gap: 1.3em;
+}
+#panel :is(.forge, .shop) header h1 {
+  font-size: 1.72em;
+  white-space: nowrap;
+}
+#panel :is(.forge, .shop) nav {
+  background: #0e2425;
+  padding: 0.58em 1em;
+  gap: 0.4em;
+}
+#panel :is(.forge, .shop) nav button {
+  color: #d6e3dc;
+  background: #183738;
+  border: 1px solid #a5916959;
+}
+#panel :is(.forge, .shop) nav button.selected {
+  background: linear-gradient(#fbe3a8, #d8ab68);
+  color: #342519;
+}
+#panel :is(.forge, .shop) .layout {
+  grid-template-columns: 21% 36% 43%;
+  min-width: 0;
+}
+#panel :is(.forge, .shop) .shelf {
+  background: #071e23b0;
+  padding: 1.1em;
+}
+#panel :is(.forge, .shop) .shelf :is(input, select) {
+  background: #173435;
+  color: #ede6cf;
+  border-color: #71978877;
+}
+#panel :is(.forge, .shop) .shelf .pick {
+  background: radial-gradient(color-mix(in srgb, var(--rare) 23%, #173437), #091c22 80%);
+}
+#panel :is(.forge, .shop) .detail {
+  background: #0d2a2baa;
+  padding: 1.2em 1.4em;
+}
+#panel :is(.forge, .shop) aside {
+  background: linear-gradient(#30483e5c, #0f2428);
+}
+#panel .armBench {
+  display: grid;
+  gap: 1em;
+  color: #d6e6d8;
+}
+.benchHero {
+  display: grid;
+  grid-template-columns: 23% 1fr auto;
+  align-items: center;
+  gap: 1em;
+}
+#panel .benchHero .itemArt {
+  height: 5.55em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse, #f1c4613d, #11242400 70%);
+}
+#panel .benchHero .itemArt img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#panel .benchHero h2 {
+  margin: 0.18em 0;
+  color: #ffebba;
+  font-size: 1.55em;
+}
+#panel .benchHero p {
+  margin: 0;
+  font-size: 0.91em;
+  color: #cedfd5;
+  line-height: 1.3;
+}
+#panel .benchHero button {
+  width: 2em;
+  height: 2em;
+  border-radius: 50%;
+  font-size: 1.24em;
+  color: #ffda76;
+  background: #193737;
+  padding: 0;
+}
+.benchTrack {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(#4a665e, #4a665e) center/94% 3px no-repeat;
+}
+.benchTrack span {
+  min-width: 2.65em;
+  text-align: center;
+  font-weight: bold;
+  border-radius: 2em;
+  padding: 0.32em 0.55em;
+  color: #acc5be;
+  background: #203835;
+  border: 1px solid #637d73;
+}
+.benchTrack span.reached {
+  color: #2a2219;
+  background: linear-gradient(#ffe7aa, #e1b25e);
+  border-color: #fff0b9;
+}
+#panel .armBench .next {
+  color: #f2d28c;
+  margin: -0.28em 0 0;
+  text-align: center;
+  font-weight: 650;
+  font-size: 0.97em;
+}
+#panel .armBench .perks {
+  display: grid;
+  gap: 0.58em;
+  background: #284b41;
+  padding: 0.83em 0.94em;
+  border-radius: 10px;
+  border: 1px solid #a5d8b433;
+}
+#panel .armBench .perks:empty,
+.armBench .permanent:empty {
+  display: none;
+}
+#panel .armBench .perks small {
+  font-size: 0.96em;
+  letter-spacing: 0;
+  color: #ffebc0;
+}
+#panel .armBench .pair button {
+  font-size: 0.96em;
+  font-weight: 600;
+  color: #fff1cf;
+  min-height: 2.8em;
+  padding: 0.47em;
+  background: #173438;
+}
+.armBench .priceList {
+  display: grid;
+  gap: 0.55em;
+}
+#panel .armBench .costRow {
+  display: grid;
+  grid-template-columns: 2.85em 1fr auto;
+  align-items: center;
+  gap: 0.6em;
+  min-height: 3.45em;
+  padding: 0.46em 0.87em;
+  font-size: 0.99em;
+  font-weight: 600;
+  text-align: left;
+  background: #1e4140;
+  border-color: #c3b17376;
+  color: #f8edcf;
+  font-variant-numeric: tabular-nums;
+}
+#panel .armBench .costRow.primary {
+  background: linear-gradient(#ffe3a5, #e9b95f);
+  color: #322314;
+  border-color: #ffeeba;
+}
+#panel .armBench .costRow:disabled {
+  background: #183132;
+  color: #b7c4bf;
+  box-shadow: none;
+  opacity: 0.8;
+  border-color: #57716b;
+}
+.costRow b {
+  font-size: 1.06em;
+  text-align: center;
+  padding: 0.34em 0;
+  background: #0818193d;
+  border-radius: 0.4em;
+}
+.costRow.primary:not(:disabled) b {
+  background: #fff0bb9c;
+}
+.costRow em,
+.costRow .materials {
+  font-size: 0.92em;
+  font-style: normal;
+}
+.materialFind {
+  display: flex;
+  gap: 1em;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.96em;
+  line-height: 1.48;
+}
+.materialFind strong {
+  color: #ffe097;
+}
+#panel .materialFind button {
+  flex: none;
+  padding: 0.68em 0.93em;
+  background: #163735;
+}
+.permanent {
+  display: grid;
+  gap: 0.39em;
+  color: #aee0ce;
+  font-size: 0.93em;
+}
+.armBench details {
+  border-top: 1px solid #cdae675c;
+  padding: 0.81em 0;
+}
+.armBench summary {
+  font-weight: 600;
+  cursor: pointer;
+  color: #f4d69d;
+}
+
+@media (max-width: 1050px), (max-height: 560px) {
+  #panel :is(.forge, .shop) .layout {
+    grid-template-columns: minmax(0, 41fr) minmax(0, 59fr);
+  }
+  #panel :is(.forge, .shop) .layout aside {
+    display: none;
+  }
+  #panel :is(.forge, .shop) .layout :is(.wide, .trophyShelf) {
+    grid-column: 1/-1;
+  }
+  #panel :is(.forge, .shop) :is(.shelf, .detail) {
+    padding: 0.78em;
+  }
+  #panel :is(.forge, .shop) header {
+    padding: 0.48em 0.8em;
+    gap: 0.7em;
+  }
+  #panel :is(.forge, .shop) nav {
+    padding: 0.33em 0.6em;
+    min-height: 0;
+  }
+  #panel :is(.forge, .shop) nav button {
+    padding: 0.49em 0.54em;
+  }
+  #panel .armBench {
+    gap: 0.72em;
+  }
+  #panel .forge .delta em {
+    display: none;
+  }
+  #panel .armBench .costRow {
+    min-height: 2.8em;
+    padding: 0.46em 0.63em;
+  }
+}
+@media (max-width: 760px), (max-height: 530px) {
+  #panel :is(.forge, .shop) header h1 {
+    font-size: 1.35em;
+  }
+  #panel :is(.forge, .shop) header .identity {
+    font-size: 1.05em;
+  }
+  #panel :is(.forge, .shop) header .purse {
+    gap: 0.32em;
+    margin-right: 0;
+  }
+  #panel :is(.forge, .shop) header .purse img {
+    width: 1.4em;
+    height: 1.4em;
+    margin-left: 0.24em;
+  }
+  #panel :is(.forge, .shop) header .close {
+    width: 1.49em;
+    height: 1.49em;
+  }
+  #panel :is(.forge, .shop) header .identity .faceFrame {
+    width: 2em;
+  }
+  #panel .benchHero {
+    gap: 0.58em;
+  }
+  #panel .benchHero h2 {
+    font-size: 1.28em;
+  }
+  #panel .benchHero .itemArt {
+    height: 3.65em;
+  }
+  #panel .armBench .costRow {
+    font-size: 0.94em;
+  }
+}
+@media (max-width: 650px) {
+  #panel :is(.forge, .shop) header {
+    padding: 0.44em 0.68em;
+    gap: 0.55em;
+  }
+  #panel :is(.forge, .shop) header h1 {
+    font-size: 1.12em;
+  }
+  #panel :is(.forge, .shop) header .faceFrame {
+    display: none;
+  }
+  #panel :is(.forge, .shop) .layout {
+    display: flex;
+    flex-direction: column;
+  }
+  #panel :is(.forge, .shop) .shelf {
+    height: 23vh;
+    flex: none;
+    min-height: 10em;
+  }
+  #panel :is(.forge, .shop) .shelf .sort {
+    margin-bottom: 0.47em;
+  }
+  #panel :is(.forge, .shop) .shelf .sort h2 {
+    font-size: 1.15em;
+  }
+  #panel :is(.forge, .shop) .shelf .scroll {
+    min-height: 4em;
+  }
+  #panel :is(.forge, .shop) .grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  #panel :is(.forge, .shop) .detail {
+    border-top: 1px solid #9e8551;
+    flex: 1;
+  }
+  #panel :is(.forge, .shop) .purse {
+    font-size: 0.87em;
+  }
+  #panel .benchHero h2 {
+    font-size: 1.22em;
+  }
+  #panel .armBench .costRow {
+    grid-template-columns: 2.55em 1fr auto;
+    min-height: 3.4em;
+    gap: 0.48em;
+  }
+  #panel .armBench .perks {
+    padding: 0.65em;
+  }
+  #panel .materialFind {
+    font-size: 0.91em;
+  }
+}
+@media (max-width: 400px), (max-width: 740px) and (max-height: 480px) {
+  #panel :is(.forge, .shop) header h1 {
+    display: none;
+  }
+  #panel .armBench .costRow {
+    font-size: 0.94em;
+  }
+  #panel .armBench .materials {
+    text-align: right;
+  }
+}
+
+#panel .shelf .sort small {
+  font-size: 0.65em;
+  display: inline-block;
+  vertical-align: middle;
+  min-width: 1.6em;
+  padding: 0.19em 0.43em;
+  text-align: center;
+  border-radius: 2em;
+  color: #f7cd84;
+  background: #30473e;
+  border: 1px solid #70847066;
+}
+.benchModel {
+  display: none;
+}
+@media (min-width: 800px) and (min-height: 660px) {
+  .benchModel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex: none;
+    height: clamp(165px, 32vh, 330px);
+    background: radial-gradient(ellipse at center 56%, #cfbc752e, #5d988312 56%, transparent 71%);
+    border-top: 1px solid #75907f4d;
+    margin-top: 0.95em;
+  }
+  .benchModel canvas {
+    display: block;
+    width: 100%;
+    height: 88%;
+    object-fit: contain;
+  }
+  .benchModel small {
+    line-height: 1.3;
+    margin-bottom: 0.4em;
+    color: #f4cf8c;
+    letter-spacing: 0.12em;
+  }
+  .shelf:has(.pick:nth-child(9)) .benchModel,
+  .shelf:not(:has(.pick)) .benchModel {
+    display: none;
+  }
+}

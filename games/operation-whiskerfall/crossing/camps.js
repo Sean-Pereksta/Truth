@@ -15,6 +15,10 @@ const friends = [
   ['Saffron', 'Signals', 'Calls in a precision strike on your nearest pursuer.'],
   ['Lumi', 'Medic', 'Bandages you during a fight when you fall below 75% health.'],
   ['Cinder', 'Engineer', 'Breaks enemy shields with a charged shot and repairs the supply line.'],
+  ['Pearl', 'Scout', 'Climbs through windows and follows up close attacks.'],
+  ['Fritz', 'Infiltrator', 'Confuses patrols and finds gaps in their searchlights.'],
+  ['Marta', 'Head nurse', 'Opens a field clinic and assists fallen scouts.'],
+  ['Otto', 'Railway engineer', 'Restores rail service and interrupts hostile machinery.'],
 ];
 let partner = null,
   defense = null;
@@ -57,52 +61,38 @@ function buildCamp(r) {
   prop('s14', h.x - 167, h.y + 38, 79, 0, { box: [26, 14] });
 }
 function campMenu(r) {
+  if (r === 4) return orchardMenu();
   const held = S.camps.includes(r),
     busy = !!defense;
-  return (
-    '<div class="campBody scroll"><h2>' +
-    campNames[r] +
-    '</h2><p>' +
-    (held
-      ? 'Supply route secured. The crew can accompany you anywhere.'
-      : 'Protect the supplies through three waves. Saffron is ready now. Win the defense to recruit Lumi and Cinder.') +
-    '</p><div class="cards">' +
-    friends
-      .map(
-        ([name, role, info], i) =>
-          '<article>' +
-          icon('camp' + (i + 3)) +
-          '<small>' +
-          role +
-          '</small><h3>' +
-          name +
-          '</h3><p>' +
-          info +
-          '</p>' +
-          btn(
-            'join:' + i,
-            S.ally === i ? 'In your squad' : !i || S.camps.length ? 'Recruit' : 'Defend a camp',
-            '',
-            S.ally === i || (!!i && !S.camps.length),
-          ) +
-          '</article>',
-      )
-      .join('') +
-    '</div><div class="wrap">' +
-    btn('defend', busy ? 'Defense underway' : held ? 'Replay defense' : 'Defend supplies', 'primary', busy) +
-    btn('rest', 'Rest and recover', '', busy) +
-    btn('shop', 'Trade supplies', '', busy) +
-    btn('leaveAlly', 'Dismiss companion', '', S.ally < 0 || busy) +
-    '</div></div>'
-  );
+  return `<div class="outpost"><section class="scroll">
+    ${regionalPlate(r, 'RESISTANCE OUTPOST')}
+    <h2>${campNames[r]}</h2>
+    <p>${held ? 'Supply route secured. Lumi and Cinder can join the patrol.' : 'Protect the supplies through three waves to open a safe route and recruit Lumi and Cinder.'}</p>
+    <div class="wrap">
+      ${btn('defend', busy ? 'Defense underway' : held ? 'Replay defense' : 'Defend supplies', 'primary', busy)}
+      ${btn('rest', 'Rest and recover', '', busy)}
+      ${btn('shop', 'Trade supplies', '', busy)}
+      ${btn('companions', 'Train companions', '', busy)}
+    </div></section>
+    <section class="scroll"><h2>On patrol</h2>${squadList()}${btn('leaveAlly', 'Dismiss companion', '', S.ally < 0 || busy)}</section></div>`;
 }
 function recruit(n) {
+  if (
+    !friends[n] ||
+    !availableFriend(n) ||
+    (n === 3 && mate()) ||
+    operation ||
+    activeBoss() ||
+    chamber ||
+    defense
+  )
+    return false;
   S.ally = n;
   partner = null;
   toast(friends[n][0] + ' joined your squad');
 }
 function startDefense() {
-  if (defense) return;
+  if (defense || operation || chamber || activeBoss()) return;
   const h = camps[region()];
   if (teamDistance(h) > 384) return;
   if (S.ally < 0) recruit(0);
@@ -115,34 +105,8 @@ function cancelDefense() {
   for (let f of foes) if (f.raider && f.hp > 0) fall(f);
 }
 function campStep(dt) {
-  if (S.ally >= 0) {
-    const lead = S.hp ? S : mate() || S;
-    if (!partner || dist(lead, partner) > 580)
-      partner = { ...safeAt(lead.x - 58, lead.y + 15), cool: 0.55, rad: 10, step: 0 };
-    let a = partner;
-    a.cool -= dt;
-    a.rethink = max(0, (a.rethink || 0) - dt);
-    a.walk = false;
-    if (dist(a, lead) > 87) navigate(a, lead, dist(a, lead) > 176 ? 312 : 218, dt);
-    const near = nearestEnemy(a, 387),
-      f = near?.practice ? null : near;
-    const patient = squad()
-      .filter((p) => p.hp && dist(a, p) < 410 && p.hp < life(p) * 0.75)
-      .sort((a, b) => a.hp / life(a) - b.hp / life(b))[0];
-    if (a.cool <= 0 && S.ally === 1 && patient) {
-      medic(patient, 26);
-      a.cool = 6.5;
-      ring(patient, '#80ffb4', 69);
-    } else if (f && a.cool <= 0 && f.aggro && S.ally === 0) {
-      a.cool = 5.4;
-      airRun(f, cos(angle(a, f)) < 0 ? -1 : 1, 'ally', 93);
-    } else if (f && a.cool <= 0 && f.aggro) {
-      a.cool = [1.62, 2.37, 2.45][S.ally];
-      trails.push({ x: a.x, y: a.y, target: f, ally: true, t: 0.21, duration: 0.21, hue: '#76f8e5' });
-      hit(f, [21, 11, 31][S.ally], angle(a, f), 8, S.ally === 2);
-      if (S.ally === 2 && defense) defense.health = min(100, defense.health + 2);
-    }
-  }
+  if (allyInField()) moveEscort(dt);
+  else partner = null;
   if (!defense) return;
   const battle = defense,
     { h } = battle;
@@ -203,6 +167,7 @@ function campStep(dt) {
   }
 }
 function drawAlly(q, t) {
+  patrolSense(q, t);
   if (partner && S.ally >= 0) {
     const a = partner;
     q.push({
@@ -210,7 +175,20 @@ function drawAlly(q, t) {
       y: a.y,
       render: () => {
         oval(a.x, a.y * D, 23, 8, '#1b0c20a1', '#61e0c4', 1.3);
-        pic('camp' + (S.ally + 3), a.x, a.y * D, 53, 59 + abs(sin(a.step)) * 4 + sin(t * 3), S.x < a.x);
+        fieldCast(
+          friendNames[S.ally],
+          a.x,
+          a.y,
+          t,
+          {
+            walk: +!!a.walk,
+            pace: a.step,
+            look: cos(a.aim || 0) * 0.8,
+            stretch: a.signal > 0 ? 0.7 : 0,
+            reach: 0.3,
+          },
+          0.239,
+        );
       },
     });
   }

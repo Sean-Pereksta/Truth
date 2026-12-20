@@ -1,0 +1,900 @@
+'use strict';
+// Run the shipped classic scripts in their release order, including the real
+// save reader. Only browser I/O is replaced.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'),
+  path = require('node:path'),
+  vm = require('node:vm');
+const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+const scripts = [...read('crossing.html').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+function fieldTest(name, run) {
+  test(name, () => {
+    const box = vm.createContext({ assert, console, matchMedia: () => ({ matches: false }) });
+    vm.runInContext('window=globalThis', box);
+    for (const src of scripts) {
+      if (/(paint|paving|life|telegraphs|menus)\.js$/.test(src)) continue;
+      const script = src.endsWith('game.js') ? read(src).split('boot().catch')[0] : read(src);
+      vm.runInContext(script, box, { filename: src });
+    }
+    vm.runInContext(
+      `
+      Math.random = seed(8105);
+      let menu='',pageRegion=4,lastRad=0,site = null;
+      save=()=>{};tone=()=>{};
+      const toast=()=>{},reveal=()=>{},show=name=>{menu=name;}, weather=()=>climate(region(),S.seconds).wx;
+      function roundTrip(s=S) {
+        const saved = parseSave(JSON.stringify(s));
+        assert(saved,'save rejected at '+s.story?.chapter+'/'+s.story?.step+' '+JSON.stringify(s.story?.side));
+        return saved;
+      }
+      makeWorld();populate();
+    `,
+      box,
+    );
+    vm.runInContext('(' + run.toString() + ')()', box, { filename: name });
+  });
+}
+fieldTest('A legacy patrol keeps ranks, both builds and paid work. Only unpaid work can be collected', () => {
+  S.second = newScout();
+  S.rank = { saber: 5, woodland_carbine: 2, armor_0: 4 };
+  S.dead = [4, 13];
+  S.seen = [17, 19];
+  S.missions = [28];
+  S.special = 'bomber';
+  S.second.special = 'artillery';
+  for (const p of [S, S.second]) delete p.rpg;
+  delete S.story;
+  delete S.workbench;
+  S = roundTrip();
+  assert.deepEqual(S.rank, { saber: 44, woodland_carbine: 12, armor_0: 4 });
+  assert(S.rpg.xp > 0 && S.second.rpg.xp === S.rpg.xp);
+  assert.equal(S.special, 'bomber');
+  assert.equal(S.second.special, 'artillery');
+  assert.deepEqual(S.rpg.free, ['airstrike', 'bomber']);
+  assert.deepEqual(S.second.rpg.free, ['medic_drop', 'artillery']);
+  assert(!redeemLegacy(28));
+  nextStage('s31', 3);
+  S.story.rooms['s31.3'] = 1;
+  S = roundTrip();
+  assert(redeemLegacy(31));
+  assert.equal(S.story.rooms['s31.3'], undefined);
+  assert(redeemLegacy(34));
+  const paid = S.coins,
+    xp = S.rpg.xp;
+  S = roundTrip();
+  assert(!redeemLegacy(34));
+  assert.equal(S.coins, paid);
+  assert.equal(S.rpg.xp, xp);
+  assert.equal(S.rank.saber, 44);
+});
+fieldTest('Switching tracked quests preserves both numbered pins through the credits', () => {
+  S.story.chapter = 30;
+  for (const k of ['s28', 's29']) assert(pinQuest(k, false));
+  assert(pinQuest('s29', true));
+  assert.deepEqual(roundTrip().story.pins, ['s28', 'main']);
+  assert(pinQuest('main', true));
+  assert.deepEqual(roundTrip().story.pins, ['s28', 's29']);
+  assert(pinQuest('s29', true));
+  assert(finishChapter('main', campaign[30]));
+  S = roundTrip();
+  assert.equal(questFocus(), 's29');
+  assert.deepEqual(S.story.pins, ['s28']);
+  assert(pinQuest('s28', true));
+  assert.deepEqual(roundTrip().story.pins, ['s29']);
+});
+fieldTest(
+  'All 97 weapons reach level 50. Costs, perks and fractional damage match the combat figures',
+  () => {
+    const gear = all.filter(isArm);
+    assert.equal(gear.length, 97);
+    S.bag = all.map((i) => i.id);
+    S.found = [...S.bag];
+    S.scrap = 100000;
+    S.parts.fill(2000);
+    const armor = items.armor_0,
+      gun = items.woodland_carbine,
+      saber = items.saber;
+    assert.equal(maxRank(armor), 5);
+    assert(Math.abs(rankScale(armor, 5) - 1.64) < 1e-10);
+    assert(!improveWeapon(armor, 1));
+    assert(!pickWeaponPerk(gun, 20, 0));
+    const dummy = {};
+    const hitPower = weaponPower(gun, S, 2);
+    const total = Array.from({ length: 20 }, () => damageDealt(dummy, hitPower)).reduce((a, b) => a + b);
+    assert.equal(total, Math.round(hitPower * 20));
+    assert(total > 20 * weaponPower(gun, S, 1));
+    for (const [index, item] of gear.entries()) {
+      const start = weaponPower(item, S, 1),
+        cost = weaponCost(item, 49);
+      const before = S.scrap,
+        parts = S.parts[item.region];
+      for (const count of [1, 8, 10, 10, 10, 10]) {
+        const prior = level(item.id);
+        assert(improveWeapon(item, count));
+        const n = level(item.id);
+        assert.equal(n, prior + count);
+        assert(Math.abs(weaponPower(item, S) - start * (1 + 0.015 * (n - 1))) < 1e-8);
+        if (n === 20 || n === 40) {
+          const choice = item === saber ? 1 : item === gun ? 0 : index % 2;
+          assert(pickWeaponPerk(item, n, choice));
+          assert(!pickWeaponPerk(item, n, 1 - choice));
+        }
+      }
+      assert.equal(before - S.scrap, cost.scrap);
+      assert.equal(parts - S.parts[item.region], cost.parts);
+      assert.equal(reclaimParts(item), Math.floor(cost.parts / 2));
+      assert.equal(weaponStage(item), 5);
+      assert(!improveWeapon(item, 1));
+    }
+    assert.equal(weaponReload(gun), gun.reload * 0.76);
+    assert.equal(weaponReach(saber), saber.range + 17);
+    assert(bladeInterval(saber) < 1 / saber.rate);
+    assert.equal(weaponSpread(gun, S), gun.spread * 0.86);
+    assert.deepEqual(roundTrip().workbench, S.workbench);
+  },
+);
+fieldTest('Every authored location lands on walkable ground in the right region', () => {
+  assert.equal(campaign.length, 31);
+  assert.equal(sideStories.length, 63);
+  assert.equal(new Set(sideStories.map((q) => q.title)).size, 63);
+  const sites = new Set();
+  for (const q of [...campaign, ...sideStories])
+    for (const step of q.steps) {
+      for (const place of [step.place, step.to].filter(Boolean)) {
+        assert(places[place] || Array.isArray(place), q.title + ' / ' + place);
+        const p = storySpot(step.r, place);
+        assert.equal(zone(p.x, p.y), step.r, q.title + ' / ' + place);
+        assert(!obstacle(p.x, p.y, 13, false, true), q.title + ' / ' + place);
+        sites.add(p);
+      }
+      if (step.type === 'collect')
+        for (const p of pickupSites(step)) {
+          assert(!obstacle(p.x, p.y, 13, false, true));
+          assert.equal(zone(p.x, p.y), step.r, q.title + ' ' + JSON.stringify(p));
+        }
+    }
+  assert(sites.size > 100);
+});
+
+fieldTest(
+  'Each item has one owner in co-op, even after a trade, rejoin, automatic hat or legacy import',
+  () => {
+    S = newPatrol();
+    S.second = newScout();
+    assert(uniqueGear(S));
+    assert.deepEqual(S.load, ['saber', 'woodland_carbine']);
+    assert.deepEqual(mate().load, ['field_pistol', 'melee_0']);
+    assert.equal(S.bag.filter((id) => isArm(items[id])).length, 4);
+    assert(!manageGear(S, 'field_pistol', 0));
+    assert(manageGear(S, 'field_pistol', 0, true));
+    assert.equal(mate().load[0], 'saber');
+    assert(uniqueGear(S));
+    grant('armor_4');
+    assert(manageGear(S, 'helmet_4'));
+    assert(manageGear(mate(), 'armor_4'));
+    assert(!mate().kit.helmet);
+    assert(!manageGear(mate(), 'helmet_4'));
+    assert(manageGear(mate(), 'helmet_4', 0, true));
+    assert(uniqueGear(S));
+    assert(manageGear(mate(), 'smoke', 0, true));
+    assert.equal(S.kit.gadget, 'signal_ruby');
+    assert(uniqueGear(roundTrip()));
+    mate().load = [...S.load].reverse();
+    mate().kit = { ...S.kit };
+    S = roundTrip();
+    assert(uniqueGear(S));
+    const oldBag = S.bag.length;
+    S = roundTrip();
+    assert.equal(S.bag.length, oldBag);
+    S.orchard = null;
+    Object.assign(S, { x: bosses[4].x - 128, y: bosses[4].y });
+    muster();
+    const major = foes.find((f) => f.boss?.id === 4);
+    hit(major, 100000, 0, 0, true, mate());
+    assert(uniqueGear(S));
+    assert.equal(mate().kit.gadget, 'hook');
+    assert(uniqueGear(roundTrip()));
+  },
+);
+
+fieldTest(
+  'All 32 abilities can be mastered both ways. Payloads expire and slots keep separate recharge clocks',
+  () => {
+    assert.equal(allOrders.length, 32);
+    assert.equal(Object.keys(paths).length, 32);
+    for (const alt of [0, 1])
+      for (const a of allOrders) {
+        S = fresh();
+        S.story.chapter = 31;
+        S.missions = [17, 31];
+        S.rpg.xp = maxExperience;
+        clearScene();
+        P = hero();
+        S.second = newScout();
+        muster();
+        const p = mate();
+        S.x = 0;
+        S.y = 143;
+        p.x = 28;
+        p.y = 150;
+        P.aim = secondBody.aim = 0;
+        const target = spawn(S.x + 116, S.y, 4, 'guard');
+        target.hp = target.max = 500000;
+        if (a.id === S.special) assert(investOrder(S, 'medic_drop') && slotOrder(S, 'medic_drop', false));
+        else assert(investOrder(S, a.id));
+        assert(slotOrder(S, a.id, true), a.id);
+        for (let rank = 2; rank <= 10; rank++) {
+          if ([5, 10].includes(rank)) assert(!investOrder(S, a.id));
+          assert(investOrder(S, a.id, alt), a.id);
+          assert.equal(orderRank(S, a.id), rank);
+        }
+        assert(!investOrder(S, a.id, alt));
+        assert.equal(unspent(S).mastery, 15);
+        assert.equal(unspent(p).mastery, 25);
+        const boosted = orderBoost(S, a);
+        assert(boosted.potency > 1 && boosted.spread > 1 && boosted.cooldown < a.cooldown);
+        if (a.id === 'medics_call') p.hp = 0;
+        assert(useSpecial(S, true), a.id);
+        assert(!useSpecial(S, true));
+        assert(chargeReserve(S) > 0);
+        assert.equal(chargeLeft(S), 0);
+        assert.equal(chargeReserve(p), 0);
+        if (a.id === 'airstrike') assert.equal(payloads.length, alt ? 7 : 3);
+        if (a.id === 'nine_lives') {
+          P.inv = 0;
+          hurt(100000, null, S);
+          assert(S.hp > 0 && !P.lifeAt && P.inv > 1);
+        }
+        const restored = roundTrip();
+        assert.equal(orderRank(restored, a.id), 10);
+        assert.equal(chargeReserve(restored), chargeReserve(S));
+        for (let frame = 0; frame < 1400; frame++) {
+          S.seconds += 1 / 30;
+          stepSpecials(1 / 30);
+          projectiles(1 / 30);
+        }
+        if (a.id === 'medics_call') assert(p.hp > 0);
+        assert.equal(fields.length + payloads.length + sorties.length, 0, a.id);
+      }
+  },
+);
+
+fieldTest(
+  'Mastery buys ranks and unlocks independently. Protected slots cannot cast unpaid abilities',
+  () => {
+    S = newPatrol();
+    S.orchard = null;
+    S.second = newScout();
+    for (const p of squad()) {
+      assert.equal(allOrders.filter((a) => canOrder(a, p)).length, 1);
+      assert.equal(orderRank(p, p.special), 1);
+      assert.equal(unspent(p).mastery, 0);
+      assert(!investOrder(p, 'bomber'));
+      assert(!slotOrder(p, 'bomber', false));
+    }
+    S.special = 'bomber';
+    assert(!useSpecial());
+    assert(!parseSave(JSON.stringify(S)));
+    S.special = 'airstrike';
+    S.rpg.xp = xpFloor(2);
+    assert(!investOrder(S, 'invention'));
+    assert(investOrder(S, 'bomber'));
+    assert(!investOrder(S, 'bomber'));
+    assert(!slotOrder(S, 'bomber', true));
+    assert(slotOrder(S, 'bomber', false));
+    assert(!canOrder(orders.bomber, mate()));
+    S = roundTrip();
+    assert.equal(orderRank(S, 'bomber'), 1);
+    S.rpg.xp = xpFloor(6);
+    assert(investOrder(S, 'bomber'));
+    assert(slotOrder(S, 'airstrike', true));
+    assert(investOrder(S, 'thunderpaw'));
+    assert.equal(unspent(S).mastery, 0);
+    S = roundTrip();
+    const forged = structuredCopy(S);
+    function structuredCopy(p) {
+      return JSON.parse(JSON.stringify(p));
+    }
+    forged.rpg.mastery.aegis_field = { rank: 1 };
+    assert(!parseSave(JSON.stringify(forged)));
+    S.coins = 100;
+    Object.assign(S, { x: camps[4].x, y: camps[4].y });
+    S.specialAt = S.seconds + 5;
+    S.rpg.reserveAt = S.seconds + 8;
+    assert(resetBuild(S));
+    assert.equal(S.special, 'airstrike');
+    assert.equal(S.rpg.reserve, null);
+    assert.equal(chargeLeft(S), 5);
+    assert.equal(chargeReserve(S), 8);
+    assert.equal(unspent(S).mastery, 3);
+    assert.equal(orderRank(S, 'bomber'), 0);
+    assert(!slotOrder(S, 'thunderpaw', false));
+    assert(roundTrip());
+  },
+);
+
+fieldTest(
+  'Solo and co-op campaigns, every branch, 63 regional stories, credits, replays and checkpoints',
+  () => {
+    // No rendering or waiting for real-time travel in this suite. Exercise each
+    // trigger, challenge and reward with the shipped state machine.
+    globalThis.performance = { now: () => S.seconds * 1000 };
+    globalThis.cam = {};
+    camera = () => {};
+    filmOverlay = () => {};
+    readEncounter = () => {};
+    openJournalTab = () => {};
+    globalThis.refresh = () => {};
+    const report = () => [stamped('main'), operation?.token, menu, encounter?.title].join('/');
+    drawRoomBoard = () => {};
+    function reply(option = 0) {
+      const e = encounter;
+      assert(e, report());
+      if (e.sheet) {
+        assert(!worksheetDone(e.sheet));
+        respond('reply', 0);
+        assert.equal(encounter, e);
+        for (let i = 0; i < 12 && !worksheetDone(e.sheet); i++) respond('boardHint');
+        assert(worksheetDone(e.sheet));
+      }
+      if (e.signal) {
+        respond('reply', 0);
+        assert.equal(encounter, e);
+        respond('tapTone', (+e.signal.pattern[0] + 1) % 3);
+        assert(e.signal.open);
+        for (const n of e.signal.pattern) respond('tapTone', n);
+      }
+      if (e.clues) for (const i of e.clues.keys()) respond('inspect', i);
+      if (e.board) {
+        for (let n = 0; n < 9; n++)
+          for (let k = 0; k < 3 && e.board.parts[n] !== e.board.answer[n]; k++) respond('rotate', n);
+        assert(e.board.solved);
+      }
+      if (e.correct != null) {
+        respond('reply', (e.correct + 1) % e.answers.length);
+        assert.equal(encounter, e);
+      }
+      respond('reply', e.correct ?? option);
+    }
+    function storyRun(choice) {
+      S = newPatrol();
+      P = hero();
+      S.orchard = null;
+      S.muted = true;
+      S.second = choice ? newScout() : null;
+      clearScene();
+      populate();
+      muster();
+      resetVisit();
+      menu = '';
+      const mainDone = new Set(),
+        sideDone = new Set();
+      const press = () => (mate() && S.story.step % 2 ? mate() : S);
+      function advanceInside() {
+        const v = S.story.visit;
+        if (v.kind === 'boat') {
+          for (let j = 0; j < 3100 && S.story.visit; j++) {
+            if (!(visitFX.reload > 0)) transitAction(v, 0, 'dash');
+            const near = patrolLights(v)
+              .filter((l) => l.x > 201)
+              .sort((a, b) => a.x - b.x)[0];
+            visitFX.motion[0].goal = { x: 301, y: near?.y > 500 ? 290 : 757 };
+            v.age += 0.04;
+            steerLaunch(v, 0.04);
+          }
+          assert(!S.story.visit, 'boat never docked');
+          return;
+        }
+        if (raceOn(v)) {
+          v.age = 3;
+          for (let i = 0; i < raceRoute.length; i++) {
+            Object.assign(v.players[choice], { x: raceRoute[i][0], y: raceRoute[i][1] });
+            raceStep(v);
+          }
+          assert.equal(v.phase, 5);
+          return;
+        }
+        const g = visitGoal(v, choice);
+        v.players[choice].x = g.x;
+        v.players[choice].y = g.y;
+        if (v.kind === 'train') {
+          v.players[1 - choice].x = 432;
+          v.age = PI / 2.29;
+        }
+        visitAction('use', choice);
+      }
+      function action(op) {
+        const p = missionPlayer(op);
+        switch (op.step.type) {
+          case 'team': {
+            const [kind] = teamPlan(op);
+            for (let i = 0; i < 760 && operation; i++) {
+              const post = op.locked ? op.pair : op.posts[op.phase] || op.base;
+              Object.assign(p, { x: post.x, y: post.y });
+              if (mate()) Object.assign(companionOf(p), { x: op.pair.x, y: op.pair.y });
+              stepActivity(0.04);
+              if (!operation || !op.ready || !teamButton(op, p)) continue;
+              if (['lift', 'drive'].includes(kind) && !onGreen(op).ready) continue;
+              useActivity(p);
+              if (encounter) reply();
+            }
+            break;
+          }
+          case 'escort':
+          case 'stealth':
+            for (let i = 0; i < 8 && operation; i++) {
+              const p = missionPlayer(op),
+                dest = op.destination;
+              if (op.step.type === 'stealth') {
+                stepActivity(0.04);
+                useActivity(p);
+                assert(op.divert > 0);
+              }
+              Object.assign(p, { x: dest.x, y: dest.y });
+              if (mate()) Object.assign(companionOf(p), { x: dest.x, y: dest.y });
+              if (op.walker) Object.assign(op.walker, { x: p.x - 12, y: p.y });
+              for (let j = 0; j < 20 && operation; j++) stepActivity(0.04);
+              if (!operation) break;
+              assert.equal(activityPrompt(p)?.title, op.stop.action);
+              useActivity(p);
+              reply();
+              assert(!encounter, report());
+              const saved = roundTrip();
+              assert.equal(saved.story.stops[op.token], i + 1);
+              assert.equal(lastMeeting(op.token, op.step, saved).x, dest.x);
+            }
+            break;
+          case 'defend':
+            for (let i = 0; i < 500 && operation; i++) {
+              stepActivity(0.05);
+              for (const f of op.units) if (f.hp > 0) hit(f, 1e6, 0, 0, true, p);
+            }
+            assert.equal(op.wave, op.step.waves);
+            break;
+          case 'general':
+            for (let i = 0; i < 3; i++) {
+              const f = op.boss,
+                before = f.hp;
+              hit(f, 1e6, 0, 0, true, p);
+              assert.equal(f.hp, before);
+              Object.assign(p, { x: op.relay.x, y: op.relay.y });
+              useActivity(p);
+              hit(f, 1e6, 0, 0, true, p);
+              assert(f.hp < before);
+              stepActivity(0.05);
+            }
+            break;
+          default:
+            assert.fail(report());
+        }
+        assert(!operation, report());
+      }
+      function workThrough(key) {
+        const q = questSeed(key);
+        assert(q);
+        assert(pinQuest(key, true), report());
+        let count = 0;
+        while (
+          (trackedStep(key) && questSeed(key) === q) ||
+          encounter ||
+          filmRun ||
+          S.story.visit ||
+          operation
+        ) {
+          assert(++count < 150, report() + ' ' + key + ' ' + S.story.visit?.phase);
+          roundTrip();
+          if (encounter) {
+            const s = trackedStep(key);
+            reply(
+              ((s?.choice && !encounter.live) || encounter.choice) && encounter.answers.length === 2
+                ? choice
+                : 0,
+            );
+          } else if (filmRun) {
+            skipFilm(filmRun);
+            if (filmRun) {
+              assert(mustAnswer(filmRun));
+              filmAction('filmChoice', choice);
+            }
+            assert(!filmRun);
+          } else if (S.story.visit) advanceInside();
+          else if (operation) action(operation);
+          else {
+            syncObjectives();
+            const s = trackedStep(key);
+            if (!s || questSeed(key) !== q) break;
+            const point = locateQuest(key);
+            assert(point, key + ' ' + JSON.stringify(s));
+            for (const p of squad()) Object.assign(p, { x: point.x, y: point.y });
+            if (handOffs.has(s.type)) {
+              if (s.type === 'boss' || s.type === 'captain') {
+                const id = s.type === 'boss' ? s.boss : point.id;
+                const f = foes.find((f) => f.boss?.id === id && f.hp > 0);
+                assert(f, 'Missing boss ' + id);
+                Object.assign(f, { x: S.x + 25, y: S.y });
+                hit(f, 1e6, 0, 0, true, press());
+                assert(S.dead.includes(id));
+                victory = null;
+              } else {
+                S.keys++;
+                assert(point.code != null);
+                interact(press());
+                assert(S.opened.includes(point.code), report());
+                P.drop = 0;
+              }
+              syncObjectives();
+            } else {
+              const o = sitesNear(press());
+              assert.equal(o?.key, key, [key, report(), o?.title, s.text].join(' '));
+              interact(press());
+            }
+          }
+        }
+        assert(count > 0, report());
+        roundTrip();
+        if (key === 'main') mainDone.add(q.id);
+        else sideDone.add(q.id);
+      }
+      // In the final portion of chapter 24 workThrough carries on into 25
+      // until the train stops. The remaining escort is a normal field step.
+      while (S.story.chapter < 31) workThrough('main');
+      assert.equal(mainDone.size, 31);
+      assert.equal(familyStage(0), 4);
+      assert.equal(familyStage(1), 4);
+      assert(Object.values(S.story.choices).every((k) => k === choice));
+      assert.equal(S.story.choices.confide, choice);
+      assert(scoutLevel() >= 40 && scoutLevel() <= 43, scoutLevel());
+      assert.equal(S.story.films.length, 12);
+      const receipt = JSON.stringify(S);
+      for (const id of filmList) {
+        assert(playMemory(id));
+        skipFilm(filmRun);
+        assert.equal(JSON.stringify(S), receipt);
+      }
+      menu = '';
+      for (let id = 0; id < 63; id++) workThrough('s' + id);
+      assert.equal(sideDone.size, 63);
+      assert.equal(S.missions.length, 63);
+      assert.equal(scoutLevel(), 50);
+      if (mate()) assert.equal(scoutLevel(mate()), 50);
+      const coins = S.coins;
+      S = roundTrip();
+      syncObjectives();
+      assert.equal(S.coins, coins);
+      assert(!stepForward('main', 'c30.3'));
+      for (let n = 0; n < 63; n++) assert(!stepForward('s' + n, 's' + n + '.0'));
+      assert.equal(S.coins, coins);
+    }
+    storyRun(0);
+    storyRun(1);
+  },
+);
+
+fieldTest('The paw trail is walkable on every escort and stealth leg, alone and together', () => {
+  // Step through the path and collision system at 60 Hz. A passing train may
+  // temporarily block an otherwise valid route. Re-plan when stalled.
+  let events = 0,
+    done = 0,
+    fail = [],
+    legs = 0;
+  readEncounter = () => {};
+  let duo = false;
+  for (duo of [false, true])
+    for (const [qs, prefix] of [
+      [campaign, 'main'],
+      [sideStories, 's'],
+    ])
+      for (const q of qs)
+        for (const [index, step] of q.steps.entries()) {
+          if (!['stealth', 'escort'].includes(step.type)) continue;
+          S = fresh();
+          S.orchard = null;
+          S.ally = -1;
+          P = hero();
+          S.story.chapter = prefix === 'main' ? q.id : 31;
+          const key = prefix === 'main' ? 'main' : 's' + q.id;
+          if (key === 'main') S.story.step = index;
+          else S.story.side[key] = index;
+          if (step.when) S.story.choices[step.when[0]] = step.when[1];
+          let here = storySpot(step.r, step.place);
+          Object.assign(S, { x: here.x, y: here.y });
+          S.muted = true;
+          S.story.main = key;
+          S.seconds = 9;
+          if (duo) {
+            S.second = newScout();
+            Object.assign(S.second, { x: S.x, y: S.y });
+          }
+          const token = stamped(key);
+          if (!beginActivity(key, S)) throw Error('Cannot begin ' + token);
+          const op = operation;
+          let z = 1,
+            waiting = 0,
+            x = 0,
+            y = 0,
+            route,
+            stage = -1;
+          for (let iter = 0; iter < 6200 && operation; ++iter) {
+            if (stage !== op.stage || op.legAge === 0 || waiting > 50) {
+              if (stage !== op.stage) legs++;
+
+              route = new PawRoute(S, op.destination);
+              route.advance(8501);
+              z = 1;
+              waiting = 0;
+              stage = op.stage;
+            }
+            if (step.type === 'stealth' && op.lamps.some((l) => dist(S, l) < 133) && !atStop(op, S))
+              useActivity(S);
+            const next = route.path[z];
+            let d = next ? dist(S, next) : 0;
+            let moving = next && (!op.walker || dist(S, op.walker) < 180);
+            let axis = moving
+              ? { x: (next.x - S.x) / max(1, d), y: (next.y - S.y) / max(1, d), run: false }
+              : { x: 0, y: 0 };
+            for (const p of squad()) moveScout(1 / 60, axis, false, p);
+            if (d < 5) z++;
+            if (moving && S.x === x && S.y === y) waiting++;
+            else waiting = 0;
+            x = S.x;
+            y = S.y;
+            S.seconds += 1 / 60;
+            stepActivity(1 / 60);
+            if (operation && atStop(op, S)) {
+              useActivity(S);
+              if (!encounter) throw Error('Cannot speak ' + token);
+              if (encounter.signal) for (const n of encounter.signal.pattern) respond('tapTone', n);
+              respond('reply', encounter.correct || 0);
+            }
+          }
+          events++;
+          if (stamped(key) === token) {
+            fail.push([
+              duo,
+              token,
+              op.stage,
+              step.type,
+              step.to,
+              round(op.time),
+              step.limit,
+              [round(S.x), round(S.y)],
+              op.walker && [round(op.walker.x), round(op.walker.y)],
+              round(dist(S, op.destination)),
+              op.alarm,
+              op.prompt,
+            ]);
+            endOperation();
+          } else done++;
+        }
+  assert.equal(events, 94);
+  assert.equal(legs, 274);
+  assert.equal(done, events, JSON.stringify(fail));
+});
+
+fieldTest(
+  'Both cats can use the mechanisms on every field assignment, and assistants reach their posts',
+  () => {
+    readEncounter = () => {};
+    let tasks = 0,
+      covered = 0,
+      bad = [];
+    for (const coop of [false, true])
+      for (const [token, plan] of Object.entries(teamOrders)) {
+        // The cab uses the dedicated pressure needle.
+        if (token === 'c25.0') continue;
+        S = fresh();
+        P = hero();
+        S.orchard = null;
+        S.muted = true;
+        const [id, num] = token.split('.'),
+          side = id.startsWith('s'),
+          step = stepFromStamp(token);
+        const key = side ? id : 'main';
+        S.story.chapter = side ? 31 : +id.slice(1);
+        if (side) S.story.side[id] = +num;
+        else S.story.step = +num;
+        if (step.when) S.story.choices[step.when[0]] = step.when[1];
+        const start = storySpot(step.r, step.place);
+        S.x = start.x;
+        S.y = start.y;
+        S.seconds = 22;
+        if (coop) {
+          S.second = newScout();
+          S.second.x = S.x;
+          S.second.y = S.y;
+        }
+        assert(beginActivity(key, S), token);
+        const op = operation;
+        function moveToward(p, target) {
+          const m = motionOf(p);
+          if (dist(p, target) < 21) return;
+          if (!m.goal || m.goal !== target || !m.follow?.length || m.blocked > 0.5) {
+            const route = new PawRoute(p, target);
+            route.advance(8501);
+            m.follow = route.path.slice(1);
+            m.goal = target;
+            m.blocked = 0;
+          }
+          const next = m.follow[0] || target,
+            d = dist(p, next);
+          const axis = { x: (next.x - p.x) / max(1, d), y: (next.y - p.y) / max(1, d) };
+          const { x, y } = p;
+          moveScout(1 / 60, axis, false, p);
+          if (p.x === x && p.y === y) m.blocked += 1 / 60;
+          else m.blocked = 0;
+          if (d < 6) m.follow.shift();
+        }
+        tasks++;
+        for (let i = 0; i < 1500 && operation; i++) {
+          const dest = op.locked ? op.pair : op.posts[op.phase] || op.base;
+          moveToward(S, dest);
+          if (coop) moveToward(S.second, op.pair);
+          S.seconds += 1 / 60;
+          stepActivity(1 / 60);
+          const p = coop ? mate() : S;
+          if (!operation || !op.ready || !teamButton(op, p)) continue;
+          if (['drive', 'lift'].includes(plan[0]) && !onGreen(op).ready) continue;
+          useActivity(p);
+          if (encounter?.signal) {
+            for (const n of encounter.signal.pattern) respond('tapTone', n);
+            respond('reply', 0);
+          }
+        }
+        if (operation) {
+          bad.push([token, coop, op.phase, op.prompt, op.helper.x, op.helper.y]);
+          endOperation();
+        } else if (stamped(key) !== token) covered++;
+      }
+    assert.equal(tasks, 68);
+    assert.equal(covered, tasks, JSON.stringify(bad));
+  },
+);
+
+fieldTest(
+  'Connecting paw routes lead to the next objective on both story paths and all 63 side quests',
+  () => {
+    let segments = 0;
+    for (const [qs, tag] of [
+      [campaign, 'c'],
+      [sideStories, 's'],
+    ]) {
+      const main = tag === 'c';
+      for (const answer of main ? [0, 1] : [0]) {
+        S = fresh();
+        P = hero();
+        S.story.chapter = 31;
+        S.story.choices = Object.fromEntries(choiceList.map((k) => [k, answer]));
+        let start = storySpot(4, 'camp');
+        for (const q of qs) {
+          if (main) S.story.chapter = q.id;
+          else start = storySpot(q.r, 'plaza');
+          const k = main ? 'main' : tag + q.id;
+          for (const [j, step] of q.steps.entries()) {
+            if (!takesBranch(step)) continue;
+            nextStage(k, j);
+            const stamp = stamped(k);
+            // Between boarding and the junction the party has a separate train map.
+            if (stamp === 'c24.4' || (main && q.id === 25 && j < 4)) continue;
+            if (stamp === 'c25.4') start = storySpot(8, 'south');
+            Object.assign(S, { x: start.x, y: start.y });
+            const list = step.type === 'collect' ? pickupSites(step) : [locateQuest(k)];
+            for (const dest of list) {
+              const route = new PawRoute(start, dest);
+              route.advance(8501);
+              const last = route.path.at(-1);
+              const gap = last ? dist(last, dest) : Infinity;
+              assert(gap <= 55, stamp + ' · ' + step.text + ' missed by ' + gap);
+              assert(!route.live);
+              segments++;
+              // Caches are solid. The next path starts on its actual walkable
+              // approach, never from inside the collision footprint of the lid.
+              start = last;
+            }
+            if (step.to) start = storySpot(step.r, step.to);
+          }
+        }
+      }
+    }
+    assert.equal(segments, 775);
+  },
+);
+
+fieldTest(
+  'Room clues survive leaving and rejoining with either scout. Every location and desk can be finished without hints',
+  () => {
+    globalThis.performance = { now: () => S.seconds * 1000 };
+    camera = () => {};
+    readEncounter = () => {};
+    drawRoomBoard = () => {};
+    let stops = 0,
+      boards = 0;
+    for (const paired of [false, true])
+      for (const [token, room] of Object.entries(interiors)) {
+        S = fresh();
+        P = hero();
+        S.muted = true;
+        S.ally = -1;
+        const key = roomOwner(token);
+        S.story.chapter = key === 'main' ? +token.split('.')[0].slice(1) : 31;
+        nextStage(key, +token.split('.')[1]);
+        const step = trackedStep(key);
+        assert.equal(step, stepFromStamp(token));
+        if (step.when) S.story.choices[step.when[0]] = step.when[1];
+        if (paired) S.second = newScout();
+        assert(enterInterior(key, token), token);
+        const initial = S.rpg.xp;
+        for (const [who] of room.cast) assert(localCostume(who) || actorColors[who], who);
+        for (const [n, task] of room.tasks.entries()) {
+          const receipt = token + ' ' + n + ' ' + task.action;
+          const i = paired ? (n + 1) % 2 : 0;
+          const v = S.story.visit;
+          assert.equal(n, v.phase, receipt);
+          assert.equal(!!task.final, n === room.tasks.length - 1, receipt);
+          assert(!task.object || objectNames.includes(task.object), receipt);
+          if (task.who) assert(localCostume(task.who) || actorColors[task.who], task.who);
+          visitAction('use', i);
+          for (let t = 0; t < 600 && !menu; t++) moveVisit(1 / 60);
+          assert.equal(menu, 'encounter', receipt);
+          assert(encounter, receipt);
+          if (task.voice) assert.equal(encounter.who, task.voice, receipt);
+          if (task.aloneIf) assert.equal(privateMoment(task), paired, receipt);
+          assert.equal(roundTrip().story.visit.phase, n);
+          assert.equal(S.rpg.xp, initial);
+          if (n === 1) {
+            respond('close');
+            leaveInterior(v);
+            assert(!S.story.visit);
+            S = roundTrip();
+            assert(enterInterior(key, token));
+            assert.equal(S.story.visit.phase, n);
+            visitAction('use', i);
+            for (let t = 0; t < 600 && !menu; t++) moveVisit(1 / 60);
+          }
+          for (let visit = 0; encounter && visit < 3; visit++) {
+            const e = encounter,
+              s = e.sheet;
+            if (s) {
+              boards++;
+              assert(!worksheetDone(s), receipt);
+              if (s.kind === 'sort') {
+                const { order, pairs } = s.plan;
+                assert.deepEqual(
+                  [...order].sort(),
+                  pairs.map((_, i) => i),
+                  receipt,
+                );
+                for (const k of order) {
+                  respond('filePick', k);
+                  respond('shelfPick', k);
+                }
+              } else {
+                assert.equal(s.plan.solution.length, s.bits.length, receipt);
+                assert(/^[12]+$/.test(s.plan.switches));
+                for (const [k, on] of s.plan.solution.split('').entries())
+                  if (on === '1') respond('turnout', k);
+              }
+              assert(worksheetDone(s), receipt);
+            }
+            if (e.board) {
+              for (let j = 0; j < 9; j++)
+                for (let k = 0; k < 3 && e.board.parts[j] !== e.board.answer[j]; k++) respond('rotate', j);
+              assert(e.board.solved, receipt);
+            }
+            respond('reply', e.correct ?? Number(paired && e.answers.length > 1));
+          }
+          assert(!menu, receipt);
+          stops++;
+        }
+        assert(!S.story.visit, token);
+        assert(!S.story.rooms[token], token);
+        assert.notEqual(stamped(key), token);
+        const after = S.rpg.xp;
+        assert(!stepForward(key, token));
+        assert.equal(S.rpg.xp, after);
+        assert(roundTrip());
+      }
+    assert(stops >= 332);
+    assert(boards >= 20);
+  },
+);

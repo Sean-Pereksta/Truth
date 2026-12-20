@@ -609,7 +609,19 @@ function tapMenu() {
           'primary',
           S.coins < 5 * t.unit,
         )
-      : '<p>“' + s.lines[v.line] + '”</p>' + btn('story', 'Ask more', 'primary')) +
+      : '<p>“' +
+        (v.line === 3 ? minnowReunion[v.focus] : s.lines[v.line]) +
+        '”</p>' +
+        btn('story', 'Ask more', 'primary') +
+        (s.id === 'barkeep'
+          ? btn(
+              'chowder',
+              benefit('minnow') ? 'House chowder · 2 crowns' : 'Chowder · 5 crowns',
+              '',
+              S.coins < (benefit('minnow') ? 2 : 5) || S.story.meals > S.seconds,
+            )
+          : '') +
+        (s.id === 'angler' && benefit('rod') ? btn('fish', 'Use Henrik’s rod') : '')) +
     btn('stand', 'Back to taproom') +
     '</div></section>'
   );
@@ -683,6 +695,11 @@ function seatView() {
     g.drawImage(img, w * idx, y * tableRules.tables[h.table].row, w, y, 0, 0, face.width, face.height);
   }
 }
+const minnowReunion = [
+  'Hugo and Bruno have their old table back. I’ve put the house price beside your name, too.',
+  'One brother ties a knot left-handed, one right. Between them those two can mend any net on the coast.',
+  'Hugo waited all winter to finish that game. Bruno came home with the missing queen sewn into his pocket.',
+];
 function innAction(op, arg) {
   const v = visit;
   if (!v) return;
@@ -702,8 +719,20 @@ function innAction(op, arg) {
     if (v.discards.includes(n)) v.discards = v.discards.filter((p) => p !== n);
     else if (v.discards.length < 3) v.discards.push(n);
     refresh(true);
+  } else if (op === 'chowder' && v.scene === 'conversation' && v.focus === 0) {
+    const price = benefit('minnow') ? 2 : 5;
+    if (S.coins < price || S.story.meals > S.seconds) return;
+    S.coins -= price;
+    shareMeal(true);
+    save();
+    refresh(true);
+    toast('Chowder · stamina recovers faster');
+  } else if (op === 'fish' && v.scene === 'conversation' && benefit('rod')) {
+    visit = null;
+    show('');
+    castLine('Henrik');
   } else if (op === 'story') {
-    v.line = (v.line + 1) % 3;
+    v.line = (v.line + 1) % (benefit('minnow') ? 4 : 3);
     refresh(true);
   } else if (op === 'newDarts') newDarts();
 }

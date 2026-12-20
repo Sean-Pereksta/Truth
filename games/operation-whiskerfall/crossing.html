@@ -4,18 +4,21 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
     <meta name="theme-color" content="#0b172b" />
-    <title>Operation Whiskerfall · Golden Crossing</title>
+    <title>Operation Whiskerfall · The Last Train Home</title>
     <link rel="stylesheet" href="crossing/field.css" />
     <link rel="stylesheet" href="crossing/home.css" />
+    <link rel="stylesheet" href="crossing/train/train.css" />
+    <link rel="stylesheet" href="crossing/train/story.css" />
   </head>
   <body>
     <canvas id="field" aria-label="Operation Whiskerfall, Golden Crossing adventure" tabindex="0"></canvas>
     <div id="hud"></div>
+    <div id="visitHUD" hidden></div>
     <div id="touch"></div>
     <div id="panel" hidden></div>
     <div id="toast" role="status"></div>
     <div id="loading">
-      <strong>Operation Whiskerfall</strong><small>✦ &nbsp; GOLDEN CROSSING &nbsp; ✦</small
+      <strong>Operation Whiskerfall</strong><small>✦ &nbsp; THE LAST TRAIN HOME &nbsp; ✦</small
       ><progress id="loadProgress" aria-label="Loading illustrations" value="0"></progress
       ><span id="loadLabel" role="status">Lighting the station lamps…</span>
     </div>
@@ -25,6 +28,9 @@
     <script src="data/expedition-gear.js"></script>
     <script src="data/recon-gear.js"></script>
     <script src="data/tavern.js"></script>
+    <script src="crossing/train/progression.js"></script>
+    <script src="crossing/train/ledger.js"></script>
+    <script src="crossing/train/ownership.js"></script>
     <script src="crossing/catalog.js"></script>
     <script src="crossing/districts.js"></script>
     <script src="crossing/cities.js"></script>
@@ -44,6 +50,7 @@
     <script src="crossing/defeat.js"></script>
     <script src="crossing/combat.js"></script>
     <script src="crossing/coop.js"></script>
+    <script src="crossing/train/mastery.js"></script>
     <script src="crossing/specials.js"></script>
     <script src="crossing/flight.js"></script>
     <script src="crossing/paving.js"></script>
@@ -53,11 +60,45 @@
     <script src="crossing/telegraphs.js"></script>
     <script src="crossing/paint.js"></script>
     <script src="crossing/minnow.js"></script>
+    <script src="crossing/train/workshop.js"></script>
     <script src="crossing/menus.js"></script>
     <script src="crossing/pads.js"></script>
     <script src="crossing/pad-ui.js"></script>
     <script src="crossing/profiles.js"></script>
     <script src="crossing/arrival.js"></script>
+    <script src="crossing/train/meters.js"></script>
+    <script src="crossing/train/guidance.js"></script>
+    <script src="crossing/train/atlas.js"></script>
+    <script src="crossing/train/campaign.js"></script>
+    <script src="crossing/train/neighbors.js"></script>
+    <script src="crossing/train/waystations.js"></script>
+    <script src="crossing/train/quests.js"></script>
+    <script src="crossing/train/journal.js"></script>
+    <script src="crossing/train/items.js"></script>
+    <script src="crossing/train/growth.js"></script>
+    <script src="crossing/train/players.js"></script>
+    <script src="crossing/train/stage.js"></script>
+    <script src="crossing/train/encounters.js"></script>
+    <script src="crossing/train/inquiries.js"></script>
+    <script src="crossing/train/visits.js"></script>
+    <script src="crossing/train/transit.js"></script>
+    <script src="crossing/train/locations.js"></script>
+    <script src="crossing/train/dispatches.js"></script>
+    <script src="crossing/train/interiors.js"></script>
+    <script src="crossing/train/script.js"></script>
+    <script src="crossing/train/director.js"></script>
+    <script src="crossing/train/shots.js"></script>
+    <script src="crossing/train/fieldwork.js"></script>
+    <script src="crossing/train/crossings.js"></script>
+    <script src="crossing/train/teams.js"></script>
+    <script src="crossing/train/activities.js"></script>
+    <script src="crossing/train/dossiers.js"></script>
+    <script src="crossing/train/bounties.js"></script>
+    <script src="crossing/train/company.js"></script>
+    <script src="crossing/train/orchard.js"></script>
+    <script src="crossing/train/common.js"></script>
+    <script src="crossing/train/recovery.js"></script>
+    <script src="crossing/train/pause.js"></script>
     <script src="crossing/home.js"></script>
     <script src="crossing/game.js"></script>
   </body>

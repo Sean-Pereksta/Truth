@@ -1,12 +1,14 @@
 # MeowQuest the Purr’d Reich
 
-## Operation Whiskerfall · Golden Crossing
+## Operation Whiskerfall · The Last Train Home
 
-Choose **Golden Crossing** above the original save slots or open [crossing.html](crossing.html) in a browser. Choose **New Game** to start at Orchard Camp with Nyx or play local co-op with Pearl. Take three introductory quests, then follow 63 regional assignments across nine connected regions. Enemy patrols get tougher as you defeat different types. The 14 Legendary outfits come from the inner vaults.
+Choose **Golden Crossing** above the original save slots or open [crossing.html](crossing.html). Start a new game at the farmhouse with Nyx, or bring Pearl along in local co-op. Help Otto repair his motorcycle, race through the orchard and sit down for supper. Years later, a letter and a marked railway schedule give Nyx a chance to bring the family home.
 
-**Continue** resumes your latest game. **Load Game** opens three autosave slots and offers file import and backup recovery. Earlier Golden Crossing saves appear in Slot 1. The original campaign and its saves remain separate.
+The six acts have 30 main quests, a playable prologue, 63 local stories and free exploration after the credits. Follow the golden paws to your next objective. Use **M** for the railway atlas. Open **Level** with **N**, **Items** with **I** or the **Journal** with **J**. In co-op each scout has a separate build and a pair of weapons. Gear can be traded between them.
 
-The [illustrated field guide](documentation/golden-crossing.md) covers the first patrol, save recovery, controller prompts, allied camps, the Copper Minnow, all 14 keeper rewards and how to create an offline copy.
+**Continue** resumes your latest game. **Load Game** opens three autosave slots with file import and recovery. Older Golden Crossing saves keep their progress and can follow the new story. The original campaign below keeps its own saves.
+
+The [illustrated field guide](documentation/golden-crossing.md) covers quest markers, ability upgrades, co-op, save migration, controller prompts, all 14 keeper rewards and how to create an offline copy.
 
 ## Original campaign
 

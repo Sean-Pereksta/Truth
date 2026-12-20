@@ -15,19 +15,22 @@ const outfit = (player) => player.kit.armor || 'base';
 function newScout() {
   const p = {
     joined: true,
+    rpg: newBuild(S.rpg.xp, 'medic_drop'),
     perks: {},
     x: S.x,
     y: S.y,
-    load: [...S.load].reverse(),
+    load: [null, null],
     active: 0,
-    kit: { ...S.kit },
+    kit: {},
     special: 'medic_drop',
     specialAt: 0,
     specialDuration: 20,
     stamina: 100,
     ammo: {},
   };
+  issueKit(S, p);
   p.hp = life(p);
+  p.stamina = maxStamina(p);
   return p;
 }
 function validScout(p, bag) {
@@ -43,7 +46,7 @@ function validScout(p, bag) {
     p.hp <= 2000 &&
     Number.isFinite(p.stamina) &&
     p.stamina >= 0 &&
-    p.stamina <= 100 &&
+    p.stamina <= maxStamina(p) &&
     (p.active === 0 || p.active === 1) &&
     Array.isArray(p.load) &&
     p.load.length === 2 &&
@@ -74,7 +77,7 @@ function muster(restore = false) {
   Object.assign(p, { x: S.x, y: S.y });
 }
 function togglePartner() {
-  if (victory || chamber || defense || activeBoss() || !S.hp || (mate() && !S.second.hp)) {
+  if (victory || chamber || defense || operation || activeBoss() || !S.hp || (mate() && !S.second.hp)) {
     toast('Regroup on the street with both scouts safe first.');
     return false;
   }
@@ -85,6 +88,10 @@ function togglePartner() {
   } else {
     S.second ??= newScout();
     S.second.joined = true;
+    if (S.ally === 3) {
+      S.ally = -1;
+      partner = null;
+    }
     muster();
     toast(
       gameDevices().length
@@ -112,8 +119,8 @@ function raiseScout(player) {
   const ally = companionOf(player);
   if (!fallenNear(player)) return;
   const m = motionOf(ally);
-  ally.hp = round(life(ally) * (S.med ? 0.54 : 0.27));
-  ally.stamina = 65;
+  ally.hp = round(life(ally) * (S.med ? 0.54 : 0.27) * commandBonus(player));
+  ally.stamina = round(maxStamina(ally) * 0.65);
   if (S.med) S.med--;
   Object.assign(m, hero(), { inv: 1.85, healing: 5 });
   burst(23, ally, 112, 0.71, 22, true);
@@ -167,7 +174,7 @@ function guardTarget(f) {
 function partyRest() {
   for (let a of squad()) {
     a.hp = life(a);
-    a.stamina = 100;
+    a.stamina = maxStamina(a);
     Object.assign(motionOf(a), { down: false, skill: 0 });
   }
 }
@@ -175,6 +182,9 @@ function partyRest() {
 // Split-keyboard play and up to two standard pads. One controller plus a
 // keyboard is supported as well. The left stick and trigger stay independent.
 const peerKeys = {
+  KeyO: 'reserve',
+  Numpad7: 'reserve',
+  F4: 'growth',
   KeyL: 'special',
   Numpad6: 'special',
   Enter: 'attack',
@@ -204,7 +214,8 @@ function secondInput() {
 function otherAction(a) {
   const p = mate();
   if (!p || !a || victory) return;
-  if (['bag', 'peerBag', 'pause', 'map', 'journal'].includes(a)) {
+  if (S.story.visit && !menu) return visitAction(a, 1);
+  if (['growth', 'bag', 'peerBag', 'pause', 'map', 'journal'].includes(a)) {
     playerMenu = 1;
     show(a === 'peerBag' ? 'bag' : a);
     return;
@@ -229,9 +240,9 @@ function otherAction(a) {
   if (a === 'one' || a === 'two') swap(a === 'one' ? 0 : 1, p);
   if (a === 'reload') reload(p);
   if (a === 'skill') skill(p);
-  if (a === 'special') {
+  if (a === 'special' || a === 'reserve') {
     aim(secondInput(), p);
-    useSpecial(p);
+    useSpecial(p, a === 'reserve');
   }
   if (a === 'heal') heal(p);
   if (a === 'use') interact(p);
@@ -288,6 +299,7 @@ function setupScouts() {
     'beforeend',
     '<div id="secondScout">' +
       hudButton('orderKey2', 'L', 'Pearl special', 'special2') +
+      hudButton('reserveKey2', 'O', 'Pearl second ability', 'reserve2') +
       face(1, 'Pearl', 'peerBag') +
       '<div class="gauge hp"><i>♥</i><div id="hp2"></div><b id="name1"></b></div><div class="gauge st"><i>ϟ</i><div id="st2"></div></div>' +
       '<button id="held2" data-do="peerBag" aria-label="Pearl equipment"></button></div>',
@@ -307,7 +319,7 @@ function updateScouts() {
       drawScoutFrame(g, p, 0, -48, -2, 206);
       face.dataset.gear = gearKey;
     }
-    setText($('name' + i), scoutNames[i] + '   ' + round(p.hp) + ' / ' + life(p));
+    updateMeter(p, i);
   }
   if (!paired) return;
   const b = S.second,
@@ -315,7 +327,7 @@ function updateScouts() {
     i = weapon(b),
     near = sitesNear(b);
   $('hp2').style.width = (100 * b.hp) / life(b) + '%';
-  $('st2').style.width = b.stamina + '%';
+  $('st2').style.width = (100 * b.stamina) / maxStamina(b) + '%';
   const held = $('held2');
   const key = i.id + ':' + b.kit.gadget;
   if (held.dataset.gear !== key) {
