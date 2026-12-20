@@ -1,4 +1,5 @@
-import {armory,floorOf,halls,ranks} from './forsaken.js';
+import {location as keepLocation} from './wings.js';
+import {armory,floorOf,ranks} from './forsaken.js';
 import { icon, weaponIcon } from './icons.js';
 import { WEAPONS, weaponStats, attachments, RUNES, CHARMS } from './loadouts.js';
 
@@ -441,7 +442,7 @@ export class HUD {
     }else if(match.crystals)label(this.target,'R'+match.state.round+' / 3');
     else if(['infected','siege'].includes(match.mode))label(this.target,match.mode==='infected'?'Alive':'Temple');
     const powerName=abilities[me.ability]?.[0];
-    const info=[match.map.keep?halls[floorOf(me.y)]:'',s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
+    const info=[match.map.keep?keepLocation(me):'',s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
       powerName?powerName+(me.active>0?' active':me.abilityTime>0?' '+Math.ceil(me.abilityTime)+'s':' ready'):''];
     label(this.statusLine,info.filter(Boolean).join('  ·  '));
     const [early,late]=perfectWindow(me);

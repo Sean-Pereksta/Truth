@@ -1,3 +1,6 @@
+import {keepLighting} from './keep-light.js';
+import {reflectionSky} from './daylight.js';
+import {pendants} from './keep-wings.js';
 import * as T from './three.module.js';
 import {materialFactory} from './surfaces.js';
 import {buildFire} from './keep-fire.js';
@@ -6,6 +9,7 @@ import {buildBallroom,sunGate} from './ballroom.js';
 import {CELL,armory,BALLROOM,HEIGHTS} from './forsaken.js';
 import {equip} from './figures.js';
 
+const {cos,sin,PI}=Math;
 const brass=0xd29d53,iron=0x424151;
 const relief=[0xaaa19a,0x9fbed0,0xe2cfaa,0xffefc6];
 const rune=[0xf89a49,0x55e4ff,0xffcc5a,0xffe397];
@@ -14,7 +18,7 @@ const rune=[0xf89a49,0x55e4ff,0xffcc5a,0xffe397];
 // define every wall face, shaft, threshold and exterior opening.
 export function buildKeepWorld(scene,map,quality,batch){
   const oldFog=scene.fog,oldBackground=scene.background;
-  const root=new T.Group(),low=quality==='low',surface=materialFactory(quality);
+  const root=new T.Group(),low=quality==='low',surface=materialFactory(quality,false,true);
   scene.add(root);
   scene.background=new T.Color(0x24213c);
   scene.fog=new T.FogExp2(0x38304a,.026);
@@ -22,10 +26,21 @@ export function buildKeepWorld(scene,map,quality,batch){
   const key=new T.DirectionalLight(0xc1cdff,1.43);
   key.position.set(23,38,-18);
   root.add(key,sky);
+  const oldEnvironment=scene.environment;
+  const environment=low?null:reflectionSky({key,night:true});
+  scene.environment=environment;
   const stone=batch(surface('stone')),walls=batch(surface('masonry')),metal=batch(surface('bronze'));
   const wood=batch(surface('wood')),cloth=batch(surface('cloth'));
   const lit=batch(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
-  const gates=[],fires=[],racks=[];
+  const gates=[],fires=[],racks=[],accents=[];
+  function accent(panel,key,color){
+    const [x,y,z]=panel.point(0,2.16,1.06);
+    accents.push({x,y,z,color});
+    if(key==='forge')for(let j=-2;j<=2;j++){
+      const [x,y,z]=panel.point(j*.36,.74+.16*(j%2)**2,.211);
+      fires.push({x,y,z,f:0,hearth:true});
+    }
+  }
   const {entries,shafts,floors}=map.keep;
   // Local x runs along the face and local z points into the room.
   function face(x,y,z,nx,nz){
@@ -118,7 +133,22 @@ export function buildKeepWorld(scene,map,quality,batch){
     }
     fires.push({x,y:y+.024,z,f});
   }
-  dressKeep(map,low,face,flame,{stone,metal,lit,cloth});
+  // Batch the extra interiors by storey so split views can cull independently.
+  const decks=HEIGHTS.slice(0,BALLROOM).map((y,f)=>{
+    const deck=new T.Object3D();
+    deck.name='Citadel wing '+(f+1);
+    root.add(deck);
+    return deck;
+  });
+  const interiors=decks.map(()=>({
+    stone:batch(surface('stone')),wood:batch(surface('wood')),metal:batch(surface('bronze')),
+    lit:batch(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
+  }));
+  dressKeep(map,low,face,flame,{stone,metal,lit,cloth},interiors,accent);
+  for(const [f,materials] of interiors.entries()){
+    pendants(map,f,materials,low);
+    for(const b of Object.values(materials))b.finish(decks[f],false);
+  }
   for(const [f,nodes] of floors.entries()){
     if(f===BALLROOM)continue;
     const cells=new Set(nodes.map(n=>n.row*15+n.col));
@@ -131,7 +161,7 @@ export function buildKeepWorld(scene,map,quality,batch){
           (along&&!cells.has(i-1)&&!cells.has(i+1)))){
         arch(x,y,z,Number(across),Number(!across),f);
       }
-      if(f===2&&across&&along){
+      if(f===2&&across&&along&&!(col===7&&row===10)){
         // Gilded ribs and suspended crown lights over the high crossing.
         for(const axis of [0,1]){
           stone.box(x,y+6.13,z,axis?6.8:.29,.36,axis?.29:6.8,relief[f]);
@@ -180,8 +210,38 @@ export function buildKeepWorld(scene,map,quality,batch){
   }
   // Broken tombs and spires below the wall. None provides a landing.
   stone.box(0,-.6,0,176,.6,176,0x3d394b);
+  // Each breach looks onto its own skyline beyond the playable bounds.
+  for(let j=-3;j<=3;j++){
+    const u=j*8;
+    // Northern aqueduct with two illuminated galleries.
+    walls.box(u,0,-43,2.25,33,3,0x797389,.76);
+    for(const h of [14,31]){
+      stone.box(u,h,-43,8,.86,3.4,0xaba4ae);
+      lit.box(u,h+.7,-43,8,.09,3.46,0x89ecff);
+      for(let k=0;k<12;k++){
+        const arc=(a,r)=>[u+4+r*cos(a*PI/12),h-4.2+r*sin(a*PI/12),-41.43];
+        stone.face(arc(k,3.12),arc(k+1,3.12),arc(k+1,4.23),arc(k,4.23),0x9292ab);
+      }
+    }
+    // Eastern amethyst cliffs.
+    for(let k=0;k<3;k++){
+      const h=18+8*cos(j*2+k)+k*6,depth=u+2.31*k;
+      stone.turn(44+k,0,depth,3.9,2.22,h,0x50457a,5);
+      lit.turn(44+k,h,depth,2.23,.02,6.7,k%2?0x8793ed:0xb283ed,5);
+    }
+    // Southern cypresses and bronze watch fires to the west.
+    for(let k=0;k<4;k++){
+      const h=12+13*sin(j*4+k)**2;
+      wood.turn(u+2*k,0,43+k,.59,.34,5,0x563c45,7);
+      for(let i=0;i<3;i++)stone.turn(u+2*k,3+i*h*.22,43+k,3-i*.56,0,h*.7,0x215557+i*0x041009,8);
+    }
+    const h=17+4*(j%2);
+    walls.turn(-44,0,u,3.92,2.44,h,0x723c40,8);
+    metal.turn(-44,h,u,2.56,3.6,2.7,brass,8);
+    for(let k=-2;k<=2;k++)lit.turn(-44,h+2.7,u+1.14*k,1.13,0,7.7-2.48*Math.abs(k),k%2?0xff7e29:0xffc353,6);
+  }
   for(let i=0;i<108;i++){
-    const a=i*2.4,r=45+(i*13)%17,x=Math.cos(a)*r,z=Math.sin(a)*r;
+    const a=i*2.4,r=54+(i*13)%17,x=Math.cos(a)*r,z=Math.sin(a)*r;
     const h=4+(i*17)%24;
     walls.box(x,0,z,3,h,3,0x393447,.78);
     stone.turn(x,h,z,2.06,0,h*.52,0x28283e,8);
@@ -195,7 +255,17 @@ export function buildKeepWorld(scene,map,quality,batch){
     root.add(light);return light;
   });
   const daySky=new T.Color(0xfff3df),sunlight=new T.Color(0xffd48c);
-  const nearby=fires.slice();
+  const sources=fires.filter(p=>!p.hearth).concat(accents);
+  for(const s of map.stations){
+    if(s.type==='rack'){
+      sources.push({x:s.x-s.nx*.8,y:s.y+1.51,z:s.z-s.nz*.8,color:rune[s.floor],rack:true});
+      continue;
+    }
+    if(s.cost)continue;
+    const color={revive:0x64ffab,fountain:0x64dcff,blessing:0xffc354}[s.type];
+    if(color)sources.push({x:s.x,y:s.y+1.9,z:s.z,color});
+  }
+  const lighting=keepLighting(root,map,sources,lights,low);
   let clock=0;
   return {key,sky,
     update(t,m){
@@ -212,24 +282,19 @@ export function buildKeepWorld(scene,map,quality,batch){
       const {x,y,z}=cam.position;
       const sun=T.MathUtils.smoothstep(y,HEIGHTS[BALLROOM]-1.8,HEIGHTS[BALLROOM]+.7);
       ballroom.room.visible=sun>0||Math.max(Math.abs(x),Math.abs(z))>map.keep.edge;
+      const outside=Math.max(Math.abs(x),Math.abs(z))>map.keep.edge-CELL;
+      for(const [f,deck] of decks.entries())deck.visible=outside||y>=HEIGHTS[f]-1.9&&y<=HEIGHTS[f]+9;
       scene.fog.density=.026-.016*sun;
-      sky.color.set(0xbcd9ff).lerp(daySky,sun);
-      sky.intensity=1.62+sun*.82;
+      sky.color.set(0xd7e4ff).lerp(daySky,sun);
+      sky.intensity=2.05+sun*.39;
       key.color.set(0xc1cdff).lerp(sunlight,sun);
-      key.intensity=1.43+sun*1.57;
+      key.intensity=1.56+sun*1.44;
       key.position.set(23-16*sun,38-18*sun,-18+57*sun);
       key.updateMatrixWorld();
-      for(const p of fires)p.d=(x-p.x)**2+(y-p.y)**2+(z-p.z)**2;
-      nearby.sort((a,b)=>a.d-b.d);
-      lights.forEach((l,i)=>{
-        const p=nearby[i];
-        if(!p){l.intensity=0;return;}
-        l.position.set(p.x,p.y+.3,p.z);l.updateMatrixWorld();
-        l.color.set(p.f===1?0x53dcff:0xff822e);
-        l.intensity=(15+1.4*Math.sin(clock*8+p.x)+.8*Math.sin(clock*15+p.z))*Math.max(0,1-p.d/100);
-      });
+      lighting.frame(cam.position,clock);
     },
     dispose(){
+      lighting.dispose();scene.environment=oldEnvironment;environment?.dispose();
       scene.remove(root);scene.background=oldBackground;scene.fog=oldFog;
       const free=new Set();
       root.traverse(o=>{

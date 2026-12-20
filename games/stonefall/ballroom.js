@@ -63,9 +63,9 @@ function dome({stone,metal,lit},low){
 function parquet(map,{stone,metal,lit}){
   for(const n of map.keep.floors[BALLROOM]){
     for(const s of [-1,1])for(const t of [-1,1]){
-      const x=n.x+s*CELL/4,z=n.z+t*CELL/4,r=CELL/4-.012;
+      const x=n.x+s*CELL/4,z=n.z+t*CELL/4,r=CELL/4;
       const tint=s===t?0xe4c595:0x67718a;
-      stone.face([x-r,y+.006,z+r],[x+r,y+.006,z+r],[x+r,y+.006,z-r],[x-r,y+.006,z-r],tint,1.7,1.7,x,z);
+      stone.cut([x-r,y+.006,z+r],[x+r,y+.006,z+r],[x+r,y+.006,z-r],[x-r,y+.006,z-r],tint,1.7,1.7,x,z);
     }
   }
   for(let j=0;j<96;j++){
@@ -134,6 +134,62 @@ function gallery(map,face,{stone,metal,cloth,lit}){
   }
 }
 
+// The rose owns the south wall. Opposite it is a pipe organ. The two
+// long walls have different skylines and their own celestial inlays.
+function galleries(face,{metal,stone,lit,cloth}){
+  const north=face(0,y,-wall,0,1);
+  for(let j=-20;j<=20;j++){
+    const u=j*.69,h=7.8+3.56*cos(j*.61)+1.04*cos(j*.3);
+    const [x,,z]=north.point(u,0,.52);
+    metal.turn(x,y+5.65,z,.306,.303,h,0xaaa3a4,10);
+    for(const v of [5.65,5.93,5.53+h])metal.turn(x,y+v,z,.342,.342,.119,gold,10);
+    north.box(stone,u,4.79+h,.825,.38,.57,.041,ink);
+    north.box(metal,u,5.29+h,.864,.41,.07,.063,gold);
+  }
+  north.box(stone,0,5.01,.45,29.16,.61,.87,ink);
+  north.box(metal,0,5.49,.57,29.7,.13,1.03,gold);
+  for(let j=-39;j<=39;j++){
+    const raised=j%7!==0&&j%7!==3;
+    north.box(stone,j*.36,5.09,.913,.341,.39,.08,cream);
+    if(raised)north.box(stone,j*.36+.18,5.25,.974,.158,.24,.078,ink);
+  }
+  for(const side of [-1,1]){
+    const west=side===-1;
+    const {point,box}=face(side*wall,y,0,-side,0);
+    const hue=west?0xe68434:0x354794,shine=west?0xffde78:0xa6edff;
+    for(const j of [-4,-2,0,2,4]){
+      const u=j*CELL;
+      for(let i=0;i<12;i++){
+        const at=(k,v)=>point(u+(k-6)*.433,v,.61+.068*(k%2));
+        const bottom=k=>5.22+.32*Math.abs(k-6);
+        cloth.face(at(i,bottom(i)),at(i+1,bottom(i+1)),at(i+1,16.88),at(i,16.88),i%2?hue:west?0xb53b22:0x232357);
+      }
+      box(metal,u,16.88,.65,5.79,.17,.22,gold);
+      const q=(k,r,d=.72)=>point(u+cos(k*tau/48)*r,11+sin(k*tau/48)*r,d);
+      for(let k=0;k<48;k++){
+        metal.face(q(k,2.17),q(k+1,2.17),q(k+1,2.28),q(k,2.28),gold);
+        if(west){
+          lit.face(q(k,1.04),q(k+1,1.04),q(0,0),null,shine);
+          if(k%3===0)lit.face(q(k-1,1.18),q(k,k%6?1.62:2),q(k+1,1.18),null,light);
+        }else if(k<24){
+          // Two arcs sharing their tips form a crescent.
+          const arc=(i,w)=>point(u+.49-w*sin(i*tau/48),11+1.85*cos(i*tau/48),.74);
+          lit.face(arc(k,1.94),arc(k+1,1.94),arc(k+1,.83),arc(k,.83),shine);
+        }
+      }
+      for(let k=0;k<3;k++){
+        const a=u+(west?0:1.15),v=west?6.56+k*.72:9.8+k*1.18;
+        lit.face(point(a-.22,v,.76),point(a,v+.39,.76),point(a+.22,v,.76),point(a,v-.39,.76),shine);
+      }
+    }
+    for(const j of [-5,-3,-1,1,3,5]){
+      const u=j*CELL;
+      box(stone,u,.35,.161,3.32,1.12,.12,hue);
+      for(const v of [.34,1.42])box(metal,u,v,.25,3.33,.083,.06,gold);
+    }
+  }
+}
+
 function surround(face,{stone,metal,lit}){
   const {point,box}=face(0,y,wall,0,-1);
   box(stone,0,0,.1,18.68,18,.15,ink);
@@ -191,6 +247,7 @@ export function buildBallroom(root,map,face,batch,surface,low){
   };
   parquet(map,materials);
   gallery(map,face,materials);
+  galleries(face,materials);
   surround(face,materials);
   dome(materials,low);
   for(const b of Object.values(materials))b.finish(room,false);
