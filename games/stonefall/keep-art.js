@@ -140,7 +140,7 @@ function compass({x,y,z},f,r,{stone,metal,lit}){
 }
 
 // Build once, using a private seed so visual quality never changes the match RNG.
-export function dressKeep(map,low,face,flame,batches,interiors){
+export function dressKeep(map,low,face,flame,batches,interiors,accent){
   const {stone,metal,lit}=batches;
   let seed=2716;
   const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
@@ -166,7 +166,7 @@ export function dressKeep(map,low,face,flame,batches,interiors){
       for(const [j,[nx,nz]] of walls.entries()){
         const panel=face(x-nx*CELL/2,y,z-nz*CELL/2,nx,nz);
         const rack=map.stations.some(s=>s.floor===f&&s.type==='rack'&&s.nx===-nx&&s.nz===-nz&&Math.hypot(x-s.x,z-s.z)<1.6);
-        if(rack||dressBay(node,panel,dirs.findIndex(([a,b])=>a===nx&&b===nz),pattern,low,detail))continue;
+        if(rack||dressBay(node,panel,dirs.findIndex(([a,b])=>a===nx&&b===nz),pattern,low,detail,accent))continue;
         if(nearStation&&!flank)continue;
         if((i+j)%3!==1||row===9)scatter(stone,panel.point,low?3:7,random);
         const behind=i-nx-nz*15,along=nz-15*nx;

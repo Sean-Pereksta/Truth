@@ -28,11 +28,11 @@ export function relief(panel,batches,key,palette,seed,low,bay){
     // Corbelled brick furnace, grate, molten core and tapering chimney.
     box(stone,0,3.23,.035,3.1,2.8,.19,0x643631,.39);
     for(let i=0;i<7;i++)slab(stone,i%2?0x834535:0x66302e,0,.36+.45*i,3.1,.435,.13);
-    slab(lit,0xfd4b16,0,.62,2.22,1.39,.16);
-    wheel(lit,0xfb4912,0,2,1.1,1.1,.164);
+    slab(lit,0x882512,0,.62,2.22,1.39,.16);
+    wheel(lit,0x882512,0,2,1.1,1.1,.164);
     for(let j=-5;j<=5;j++){
-      const x=j*.181,h=1.17+.84*cos(x*1.42)+.32*sin(21*x+seed);
-      sheet(lit,j%2?0xffbb37:0xff8721,.18,[x-.19,.65],[x+.19,.65],[x+.06,h+.65]);
+      const x=j*.181,h=.64+.41*cos(x*1.42)+.17*sin(21*x+seed);
+      sheet(lit,j%2?0xffbb37:0xff7321,.18+j*.002,[x-.19,.65],[x+.19,.65],[x+.06,h+.65]);
       if(j%2===0)slab(metal,iron,x,.6,.07,1.42+.97*cos(x*1.36),.235);
     }
     for(let j=0;j<13;j++){
@@ -65,6 +65,11 @@ export function relief(panel,batches,key,palette,seed,low,bay){
       beam(lit,light,.245,0,y,.4,y+.96,.057);
     }
     wheel(metal,brass,0,y,mill?.36:.125,1,.27);
+    if(mill){
+      wheel(metal,iron,0,y,.25,.25,.286);
+      wheel(metal,edge,0,y,.14,.14,.305,8);
+      for(let j=0;j<12;j++)wheel(metal,brass,1.36*cos(j*PI/6),y+1.36*sin(j*PI/6),.061,.061,.269,6);
+    }
   }else if(key==='prison'){
     slab(stone,shadow,0,.38,2.96,4.77,.097);
     for(let j=-3;j<=3;j++){

@@ -27,7 +27,15 @@ export function buildKeepWorld(scene,map,quality,batch){
   const stone=batch(surface('stone')),walls=batch(surface('masonry')),metal=batch(surface('bronze'));
   const wood=batch(surface('wood')),cloth=batch(surface('cloth'));
   const lit=batch(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
-  const gates=[],fires=[],racks=[];
+  const gates=[],fires=[],racks=[],accents=[];
+  function accent(panel,key,color){
+    const [x,y,z]=panel.point(0,2.16,1.06);
+    accents.push({x,y,z,color});
+    if(key==='forge')for(let j=-2;j<=2;j++){
+      const [x,y,z]=panel.point(j*.36,.74+.16*(j%2)**2,.211);
+      fires.push({x,y,z,f:0,hearth:true});
+    }
+  }
   const {entries,shafts,floors}=map.keep;
   // Local x runs along the face and local z points into the room.
   function face(x,y,z,nx,nz){
@@ -131,7 +139,7 @@ export function buildKeepWorld(scene,map,quality,batch){
     stone:batch(surface('stone')),wood:batch(surface('wood')),metal:batch(surface('bronze')),
     lit:batch(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
   }));
-  dressKeep(map,low,face,flame,{stone,metal,lit,cloth},interiors);
+  dressKeep(map,low,face,flame,{stone,metal,lit,cloth},interiors,accent);
   for(const [f,materials] of interiors.entries()){
     pendants(map,f,materials,low);
     for(const b of Object.values(materials))b.finish(decks[f],false);
@@ -242,7 +250,7 @@ export function buildKeepWorld(scene,map,quality,batch){
     root.add(light);return light;
   });
   const daySky=new T.Color(0xfff3df),sunlight=new T.Color(0xffd48c);
-  const sources=fires.slice();
+  const sources=fires.filter(p=>!p.hearth).concat(accents);
   for(const s of map.stations){
     if(s.cost)continue;
     const color={revive:0x64ffab,fountain:0x64dcff,blessing:0xffc354}[s.type];

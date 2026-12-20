@@ -47,7 +47,7 @@ export function pave(node,batches){
 }
 
 // A continuous dado carries the colour through connecting passages.
-export function dressBay(node,panel,direction,seed,low,batches){
+export function dressBay(node,panel,direction,seed,low,batches,accent){
   const {floor,col,row}=node,key=wingAt(floor,col,row),palette=wings[key];
   const {metal,stone,wood,lit}=batches;
   const [,base,edge,light,addresses]=palette;
@@ -70,6 +70,7 @@ export function dressBay(node,panel,direction,seed,low,batches){
   }
   const bay=addresses.indexOf([col,row,compass[direction]].join(','));
   if(bay>=0){
+    if(!bay||key==='forge')accent(panel,key,light);
     relief(panel,batches,key,palette,seed,low,bay);
     return true;
   }
