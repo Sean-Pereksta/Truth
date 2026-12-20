@@ -4,7 +4,7 @@ import {WEAPONS, SPEAR, weaponSlot, validKit, slotWeapon, startSlot, weaponStats
 export {WEAPONS};
 
 import {KeepRoutes} from './keep-routes.js';
-import {armory,owns,equipRack} from './forsaken.js';
+import {armory,owns,equipRack,suitFor,suitHP} from './forsaken.js';
 import {arenaWeather} from './maps.js';
 import {SKILL,Routes,bot,botKit} from './bots.js';
 import {eye,walk,move,resetMotion,blockTime,bodyHeight,nearBlocks} from './movement.js';
@@ -237,7 +237,9 @@ export class Match {
   equip(p,slot=startSlot(p.nextKit)) {
     if(!this.map.keep)p.kit=p.nextKit;
     else if(!this.zstate){p.weapon=0;p.kit=0;}
+    const armor=this.map.keep&&this.zstate?p.armor:0;
     if(p.nextBuild)Object.assign(p,p.nextBuild);
+    if(this.map.keep)p.armor=armor;
     if(this.mode==='gun'){p.perk='';p.ability='';}
     // A traversal talent replaces the base passive, so choosing one never stacks bonuses.
     p.passives=traits(p.perk?0:p.kit);
@@ -252,6 +254,7 @@ export class Match {
   }
   spawn(p,slot) {
     this.equip(p,slot);
+    const maxHp=this.map.keep?suitHP(suitFor(p.armor),p.blessings):BASE_HP;
     const guard=this.garrison&&defender(this,p);
     const spawns=guard?this.garrison:this.map.spawns;
     let best=-Infinity, at=spawns[0];
@@ -272,7 +275,7 @@ export class Match {
     }
     Object.assign(p,{
       x:at.x,y:at.y||0,z:at.z,yaw:this.entrance(at),pitch:0,
-      vx:0,vy:0,vz:0,speed:0,hp:BASE_HP,maxHp:BASE_HP,cooldown:0,shield:1.5,respawn:0,swing:-1,
+      vx:0,vy:0,vz:0,speed:0,hp:maxHp,maxHp,cooldown:0,shield:1.5,respawn:0,swing:-1,
       active:0,guard:0,guardWait:0,charge:0,perfect:0,stun:0,chill:0,burn:0,push:null,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
       brain:{think:this.random()*.13, way:null, target:-1, seen:false,
         wait:0,errorX:0,errorY:0,strafe:p.role%2 ? -1 : 1, shift:0}
@@ -510,7 +513,7 @@ export class Match {
     if(armor===7&&weaponSlot(weapon)===2)power*=.88;
     if(armor===11&&q.hp<q.maxHp*.5)power*=.85;
     if(q.active&&q.ability==='ward')power*=.6;
-    if(this.mode==='zombies')power=zombieDamage(this,p,q,power,headshot,burning);
+    if(this.mode==='zombies')power=zombieDamage(this,p,q,power,headshot,burning,weapon);
     if(!(power>0))return;
     const damage=Math.min(q.hp,Math.round(power));
     if(!p.isZombie&&!this.horde?.magic&&!secondary){
@@ -652,6 +655,7 @@ export class Match {
       const request=inputs[p.id];
       if(request?.build&&this.mode!=='gun'){
         p.nextBuild=cleanBuild(request.build);
+        if(this.map.keep)p.nextBuild.armor=p.armor;
         if(opening&&p.perk!==p.nextBuild.perk)this.equip(p);
         if(opening)Object.assign(p,p.nextBuild);
       }

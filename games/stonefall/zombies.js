@@ -2,8 +2,8 @@
 // zstate is the small public portion. horde keeps navigation and combat data
 // out of room packets. The active roster has a stable bounded set of IDs.
 import {waveCapacity} from './horde-size.js';
-import {armory,equipRack,owns,ranks,floorOf} from './forsaken.js';
-import {enterKeep,startShaft,tickTrack} from './keep-routes.js';
+import {armory,equipRack,owns,ranks,floorOf,suitFor,suitHP,SUNBREAK} from './forsaken.js';
+import {enterKeep,startShaft,tickTrack,atShaft} from './keep-routes.js';
 import {BASE_HP} from './equipment.js';
 import {resetMotion,blockTime,canStand,bodyHeight} from './movement.js';
 import {clawWind,CLAW_RECOVERY} from './contact.js';
@@ -56,7 +56,7 @@ function event(m,z,type) {
 function updateTraits(m,p) {
   const base=p.hordeTraits, speed=has(p,'Hermes')?1.13:1;
   const healing=(has(p,'Apollo')?1.5:1)*(m.zstate.variant==='nightmare'?.38:1);
-  p.maxHp=BASE_HP+(has(p,'Hercules')?50:0);
+  p.maxHp=m.map.keep?suitHP(suitFor(p.armor),p.blessings):BASE_HP+(has(p,'Hercules')?50:0);
   p.passives={...base,walk:base.walk*speed,sprint:base.sprint*speed,
     regenDelay:base.regenDelay+(healing<1?2:healing>1?-1:0),regenRate:base.regenRate*healing};
 }
@@ -185,6 +185,24 @@ function rescue(m,p,helper) {
 
 function keepPurchase(m,p,i,pressed){
   const s=stations(m)[i],rack=s.type==='rack';
+  if(s.type==='armor'){
+    const suit=suitFor(s.armor),cap=suitHP(suit,p.blessings);
+    const locked=cap<=p.maxHp;
+    const price=locked?(p.armor===s.armor?'Equipped':'Stronger armor equipped'):
+      s.cost.toLocaleString('en-US')+' Obols'+(s.cost>p.obols?' · Need '+(s.cost-p.obols):'');
+    p.prompt=suit.name+' armor · '+cap+' max HP\n'+(locked?'':'Use · ')+price+
+      (locked?'':' · Full heal')+'\n'+suit.bonus;
+    if(!pressed||locked)return;
+    if(s.cost>p.obols){notify(m,p,'Need '+(s.cost-p.obols)+' more Obols');return;}
+    p.obols-=s.cost;
+    p.armor=s.armor;
+    updateTraits(m,p);
+    p.hp=p.maxHp;
+    notify(m,p,suit.name+' equipped · '+p.hp+' HP');
+    p.prompt='';
+    m.events.push({type:'purchase',by:p.id,target:p.id,weapon:p.weapon,x:s.x,y:s.y+1.2,z:s.z});
+    return;
+  }
   const owned=rack&&owns(m,p,s.weapon),cost=owned?0:s.cost;
   const w=rack&&armory.get(s.weapon);
   const name=rack?w.name:s.label;
@@ -281,9 +299,8 @@ export function zombieAction(m,p,input={},dt) {
   if(m.map.keep){
     if(p.climb||!p.grounded)return;
     for(const s of m.map.keep.shafts){
-      if(!isOpen(m,s.station)||p.y!==s.y&&p.y!==s.h||
-        Math.abs(p.x-s.x)>1.18||p.z<s.z-1.7||p.z>s.z+4.2)continue;
-      p.prompt=p.y===s.h?'Use · Descend ladder':'Use · Climb ladder';
+      if(!isOpen(m,s.station)||!atShaft(p,s))continue;
+      p.prompt=p.y===s.h?'Use · Descend ladder':'Walk or jump forward · Use · Climb ladder';
       if(pressed)startShaft(m,p,s);
       return;
     }
@@ -315,16 +332,16 @@ function addField(m,kind,p,r,ttl,owner) {
   fields.push(field);
   return field;
 }
-function spell(m,p,q,kind,r,power,ttl=.58) {
+function spell(m,p,q,kind,r,power,ttl=.58,exclude=null) {
   addField(m,kind,q,r,ttl,p);
-  if (power) m.horde.effects.push({p,at:position(q),r,power});
+  if (power) m.horde.effects.push({p,at:position(q),r,power,exclude});
 }
 function resolveEffects(m) {
   const h=m.horde;
   h.magic=true;
-  for (const {p,at,r,power} of h.effects) {
+  for (const {p,at,r,power,exclude} of h.effects) {
     for (const z of m.zombies) {
-      if (z.hp && dist(at,z)<=r && m.visible(at,z))
+      if (z!==exclude && z.hp && dist(at,z)<=r && m.visible(at,z))
         m.hit(p,z,p.weapon,false,z.x,z.y+.6,z.z,power);
     }
   }
@@ -332,7 +349,7 @@ function resolveEffects(m) {
   h.magic=false;
 }
 
-export function zombieDamage(m,by,q,amount,headshot=false,burning=false) {
+export function zombieDamage(m,by,q,amount,headshot=false,burning=false,weapon=by.weapon) {
   const s=m.zstate,h=m.horde;
   if (!q.hp || q.shield || q.team===by.team) return 0;
   if (q.isZombie) {
@@ -373,6 +390,10 @@ export function zombieDamage(m,by,q,amount,headshot=false,burning=false) {
     if (q.kind==='hydra' && h.seals<2) {
       const floor=Math.ceil(q.maxHp*(2-h.seals)/3);
       amount=Math.min(amount,Math.max(0,q.hp-floor));
+    }
+    if(m.map.keep&&!h.magic&&!burning&&weapon===SUNBREAK&&amount>0){
+      const w=armory.get(SUNBREAK);
+      spell(m,by,q,'lightning',w.radius,w.shock,.5,q);
     }
   } else {
     amount*=h.power*(has(q,'Athena')?.77:1)*(s.curse==='Blood moon'?1.22:1);

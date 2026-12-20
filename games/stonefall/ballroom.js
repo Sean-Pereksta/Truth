@@ -216,7 +216,8 @@ function surround(face,{stone,metal,lit}){
 }
 
 export function sunGate(face,{metal,lit,stone},well,upper){
-  const {point,box}=face(well.x,upper?well.h:well.y,well.z+CELL/2,0,1);
+  const nz=upper?1:well.ladder.nz;
+  const {point,box}=face(well.x,upper?well.h:well.y,well.z+nz*CELL/2,0,nz);
   const h=upper?11.8:3.84,r=upper?2.42:.68;
   const p=(j,w,d)=>point(cos(j*tau/48)*w*r,h+sin(j*tau/48)*w*r,d);
   for(let j=0;j<48;j++){

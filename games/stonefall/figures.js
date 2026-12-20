@@ -449,6 +449,25 @@ const lilac=gleam(0xe3b4ff,1.7),arcane=gleam(0x963dff,1.8),violet=shade(0x291a42
 const trims=[gold,iron,gold,gold,linen,sea,basalt,jade,silver,sunGold,silver,plum];
 const edges=[gold,silver,gold,gold,gold,silver,bronze,bronze,silver,gold,silver,plum];
 const finish=id=>({metal:metals[id],rim:trims[id],edge:edges[id]});
+// Bake the actual wearable parts into one stationary display per shop.
+export function armorBust(id,detail){
+  const p=new Part(detail),colors=finish(id);
+  const mount=(x,y,z,make)=>{
+    const first=p.p.length;
+    make();
+    for(let i=first;i<p.p.length;i+=3){
+      p.p[i]+=x;p.p[i+1]+=y;p.p[i+2]+=z;
+    }
+  };
+  p.rings(black,[[.01,.145,.1],[.38,.193,.113],[.48,.119,.081],[.68,.078,.07]]);
+  breastplate(p,id,0,colors);
+  for(const s of [-1,1])mount(.226*s,.391,0,()=>shoulder(p,id,s,colors,hem[0],0));
+  mount(0,.761,-.034,()=>{
+    p.oval(black,[0,-.013,0],[.119,.156,.125]);
+    helmet(p,id,0,colors,banner[0]);
+  });
+  return p.geometry();
+}
 const faceZ=[Math.PI/2,0,0];
 
 // Offset, depth, size and hanging loop for the rune and charm. Keeping the
@@ -1184,6 +1203,37 @@ function riverStone(p,at,heavy=false) {
   geo.dispose();
 }
 
+// Two octagonal striking faces, lightning inlays and a suspended sunstone.
+export function sunbreakHammer(detail){
+  const p=new Part(detail),core=gleam(0x64eaff,2.4),night=shade(0x17253e,1);
+  stem(p,night,sunGold,core);
+  const at=[0,.371,0],axis=[0,0,-Math.PI/2];
+  p.rings(night,[[-.202,.096],[-.173,.122],[-.102,.111],[0,.096],[.102,.111],
+    [.173,.122],[.202,.096]],8,at,axis);
+  for(const s of [-1,1]){
+    const collar=(mat,x,r,w)=>p.rings(mat,[[s*x-w,r-.012],[s*x-w*.67,r],
+      [s*x+w*.67,r],[s*x+w,r-.012]],8,at,axis);
+    collar(sunGold,.17,.134,.021);
+    collar(core,.132,.12,.006);
+    collar(bronze,.085,.119,.014);
+    collar(gold,.201,.11,.009);
+    p.rings(iron,[[s*.208,.102],[s*.21,0]],8,at,axis);
+    for(let j=0;j<8;j++){
+      const a=j*TAU/8;
+      const pt=(x,r)=>[x*s,.371+cos(a)*r,sin(a)*r];
+      p.tube(sunGold,[pt(.087,.115),pt(.129,.119),pt(.168,.125)],.004,4);
+    }
+    const pt=(j,r,d)=>[r*sin(j*TAU/16),.371+r*cos(j*TAU/16),s*d];
+    for(let j=0;j<16;j++){
+      p.patch(j%2?bronze:gold,[pt(j-.85,.068,.095),pt(j,j%2?.104:.156,.084),
+        pt(j+.85,.068,.095),pt(j,.046,.114)]);
+    }
+    p.rings(sunGold,[[s*.092,.08],[s*.109,.073],[s*.113,.061]],16,at,faceZ);
+    crystal(p,[0,.371,s*.114],[.06,.07,.036],[lapis,cobalt,core,ice,core],8);
+  }
+  return p.geometry();
+}
+
 export function equip(weapon,hero,rune,charm) {
   const p=new Part(hero), n=hero?18:8, heavy=weapon>=3;
   if(weapon===6)sunDisc(p);
@@ -1374,6 +1424,8 @@ const blend=(a,b,t)=>a+(b-a)*t;
 // Close-ups reuse the full-detail base model across all jewel combinations.
 // Remote fighters share single-draw geometry, keyed by visible selections only.
 const bases=[], ornaments=[], remotes=[], medals=[], halos=[];
+const hammerModels=[];
+const handScale=1.10;
 const relicColors=[0x84ebff,0xff803e,0xe9b768,0xc079ff,0x90f8ff,0xdab9ff,0xffdf68,0x78ffe0];
 function medal(weapon,level) {
   const family=weaponSlot(weapon),mount=mounts[weapon];
@@ -1407,13 +1459,15 @@ function medal(weapon,level) {
 function inventory(palm,hero,fp=false) {
   const pivot=group(palm);
   pivot.userData.inventory=true;
-  let current=-1, currentKit=-1, item, jewels, award, spirit, aura;
-  return (weapon,attack,time,dead,kit,mastery=0,relic=-1,hidden=false) => {
+  let current=-1, currentKit=-1, hammer=false, item, jewels, award, spirit, aura;
+  return (weapon,attack,time,dead,kit,mastery=0,relic=-1,hidden=false,sunbreak=false) => {
     pivot.visible=!hidden;
-    if(weapon!==current || kit!==currentKit) {
+    if(weapon!==current || kit!==currentKit || hammer!==sunbreak) {
+      hammer=sunbreak;
       const {rune,charm}=attachments(kit,weapon);
       const key=weapon*16+rune*4+charm;
-      const geometry=hero ? bases[weapon]??=equip(weapon,true)
+      const geometry=hammer ? hammerModels[+hero]??=sunbreakHammer(hero)
+        : hero ? bases[weapon]??=equip(weapon,true)
         : remotes[key]??=equip(weapon,false,rune,charm);
       if(!item) {
         item=new T.Mesh(geometry,alloy());
@@ -1447,9 +1501,10 @@ function inventory(palm,hero,fp=false) {
       currentKit=kit;
     }
     const family=weaponSlot(weapon),lance=weapon===SPEAR;
+    if(fp)pivot.scale.setScalar(lance?1:1/handScale);
     item.visible=family!==0 || attack<.19;
     const hit=sin(Math.PI*attack),orb=floats(weapon),disc=weapon===6;
-    const yaw=lance?(fp?-.91-gripTwist:Math.PI):mounts[weapon]?(fp?-.68:hero?-2.47:-Math.PI):fp&&(weapon===2||weapon===5)?-.31:0;
+    const yaw=lance?(fp?-.91-gripTwist:Math.PI):hammer||mounts[weapon]?(fp?-.68:hero?-2.47:-Math.PI):fp&&(weapon===2||weapon===5)?-.31:0;
     item.rotation.y=yaw+(orb?.21*sin(time*1.8):wide(weapon)?.31*hit:0);
     item.position.y=orb?.014+.011*sin(time*2.9):0;
     item.scale.setScalar((orb||disc)&&item.visible?1-.57*attack/.19:1);
@@ -1462,8 +1517,8 @@ function inventory(palm,hero,fp=false) {
     }
     if(hero) {
       const level=min(5,max(0,Math.floor(mastery/5)));
-      if(award)award.visible=level>0;
-      if(level) {
+      if(award)award.visible=level>0&&!hammer;
+      if(level&&!hammer) {
         const key=weapon*4+min(level,3), geo=medals[key]??=medal(weapon,level);
         if(!award) {award=new T.Mesh(geo,alloy());item.add(award);}
         award.geometry=geo;
@@ -1489,7 +1544,7 @@ function inventory(palm,hero,fp=false) {
     }
     const sling=family===1;
     pivot.rotation.x=lance?0:sling ? -.25+.11*sin(3*time)-TAU*(1-attack)
-      : wide(weapon)?-.165:disc?-.086+.08*sin(time*1.4):-.12;
+      : hammer||wide(weapon)?-.165:disc?-.086+.08*sin(time*1.4):-.12;
     pivot.rotation.z=lance?0:.03*sin(2*time)+dead+(weapon===10?.068*sin(3*time):0);
   };
 }
@@ -1713,7 +1768,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
   }
   let phase=index*2.5, pace=0, low=0, block=0,airborne=0;
   function update({time=0,speed=0,weapon=0,kit=0,attack=0,swing=0,dead=0,pitch=0,aim=0,
-    crouch,slide,climb,climbProgress=0,ladderPhase,air,verticalSpeed=0,landing,guard,downed,reviving,win,mastery,relic,feet,far,farPanels=0,reaction},dt=.016) {
+    crouch,slide,climb,climbProgress=0,ladderPhase,air,verticalSpeed=0,landing,guard,downed,reviving,win,mastery,relic,feet,far,farPanels=0,reaction,sunbreak},dt=.016) {
     pace+=(speed-pace)*(1-Math.exp(-16*dt));
     low+=((downed||slide?1.3:crouch||reviving?1:0)-low)*(1-Math.exp(-16*dt));
     block+=(Number(guard>0)-block)*(1-Math.exp(-28*dt));
@@ -1933,7 +1988,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
       }
     }
     if(climb&&carry)targets.spear(0,pitch,aim,block,breath,carry);
-    item(weapon,attack,time,dead,kit,mastery,relic,climb||downed||reviving);
+    item(weapon,attack,time,dead,kit,mastery,relic,climb||downed||reviving,sunbreak);
   }
   update({});
   return {root,update,rig,distant};
@@ -1953,7 +2008,7 @@ export function createHands(index=0,armor=0,team=0) {
   const contact=new T.Quaternion(),rungView=new T.Quaternion(),up=new T.Vector3(0,1,0);
   let phase=0, pace=0, last=-1, draw=0, guardPose=0, wasClimbing=false;
   function update({time=0,speed=0,weapon=0,kit=0,attack=0,swing=0,aim=0,aspect=1.78,
-    climb,climbProgress=0,ladderPhase,guard=0,downed,reviving,mastery,relic,slide,air,viewCamera},dt=.016) {
+    climb,climbProgress=0,ladderPhase,guard=0,downed,reviving,mastery,relic,slide,air,viewCamera,sunbreak},dt=.016) {
     if(last!==weapon) { draw=last<0?0:1; last=weapon; }
     draw=max(0,draw-dt*5.7);
     if(wasClimbing&&!climb&&!attack)draw=.56;
@@ -1973,14 +2028,15 @@ export function createHands(index=0,armor=0,team=0) {
     const hit=melee?0:sin(Math.PI*attack), sweep=melee?0:sin(TAU*attack), breathe=.006*sin(time*2.15);
     const narrow=max(.3,min(1,aspect/1.12));
     const portrait=1-narrow;
-    const handSize=blend(1-portrait*.68-.047*aim,1,rungs);
+    // Enlarge both palms and cuffs, preserving rung contact and weapon framing.
+    const handSize=blend(handScale*(1-portrait*.68-.047*aim),1,rungs);
     const yaw=.34+.09*aim-portrait*.35;
-    const club=weapon===2||weapon===5;
+    const club=weapon===2||weapon===5&&!sunbreak;
     const spread=club?max(0,min(1,(aspect-1.2)*1.9))*(1-aim):0;
     // Leave breathing room at the right edge of a vertical split. Move
     // the whole arm back so the proportions of the relic remain intact.
-    const inset=mounts[weapon]?min(1,max(0,(1.4-aspect)*3.6)):0;
-    const setback=inset*((wide(weapon)?.106:.067)+max(0,.56-aspect)*.44);
+    const inset=mounts[weapon]||sunbreak?min(1,max(0,(1.4-aspect)*3.6)):0;
+    const setback=inset*((sunbreak?.16:wide(weapon)?.106:.067)+max(0,.56-aspect)*.44);
     const holding=lance&&!climb&&!downed&&!reviving;
     const ladder=rungs&&viewCamera&&climb.ladder;
     if(ladder){
@@ -2132,7 +2188,7 @@ export function createHands(index=0,armor=0,team=0) {
       lower.scale.set(handSize,axis.length()/(holding?.339:.303),handSize);
       lower.quaternion.setFromUnitVectors(down,axis.normalize());
     }
-    item(weapon,attack,time,0,kit,mastery,relic,climb||downed||reviving);
+    item(weapon,attack,time,0,kit,mastery,relic,climb||downed||reviving,sunbreak);
   }
   update({});
   return {root,update};

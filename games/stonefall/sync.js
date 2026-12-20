@@ -3,7 +3,7 @@
 import {SPEAR, WEAPONS, weaponSlot, slotWeapon, traits, validKit} from './loadouts.js';
 
 import {waveCapacity} from './horde-size.js';
-import {armory} from './forsaken.js';
+import {armory,suitFor,suitHP} from './forsaken.js';
 import {BASE_HP} from './equipment.js';
 import {cleanBuild} from './build.js';
 import {undeadKinds} from './zombies.js';
@@ -12,7 +12,8 @@ import {SPENT_CAP} from './rebound.js';
 
 // Positional rows avoid repeating key names for every member of a horde.
 const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill slideCooldown'.split(' ');
-const limits={climbProgress:1,chill:2,slideCooldown:1.45,maxHp:BASE_HP+50};
+const limits={climbProgress:1,chill:2,slideCooldown:1.45};
+const hpIndex=numeric.indexOf('maxHp');
 const extra=(p,ladders)=>[numeric.map(k=>round(p[k]??(k==='maxHp'?BASE_HP:0))),Boolean(p.crouch),Boolean(p.climb),
   Boolean(p.grounded),p.weaponKills.slice(),cleanBuild(p),p.relic||'',p.blessings?.slice()||[],p.prompt||'',p.reward||'',
   p.climb?.ladder ? ladders.indexOf(p.climb.ladder) : -1];
@@ -92,9 +93,9 @@ const weapon = value => int(value, 0, WEAPONS.length - 1);
 const altitude = value => int(value, 0, 128000);
 const velocity = value => int(value, -96000, 96000);
 
-function validPlayer(p, last) {
+function validPlayer(p, last, maxHp) {
   return row(p, 24) && typeof p[0] === 'string' && p[0].length <= 64 &&
-    int(p[1], 0, 1) && int(p[2], 0, BASE_HP+50) && stat(p[3]) && stat(p[4]) &&
+    int(p[1], 0, 1) && int(p[2], 0, maxHp) && stat(p[3]) && stat(p[4]) &&
     stat(p[5]) && stat(p[6]) && weapon(p[7]) && stat(p[8]) && stat(p[9]) &&
     stat(p[10]) && int(p[11], -100000, 86401000) && int(p[12], -1, last) &&
     int(p[13], 0, 3) && coord(p[14]) && int(p[15], 0, 48000) && coord(p[16]) &&
@@ -146,8 +147,11 @@ function validHorde(f,m){
       !z.hazards.every(h=>validField(h,m.players.length,max)))return false;
   if(m.map.keep){
     if(!list(z.arsenal,m.players.length,bits=>int(bits,1,2**WEAPONS.length-1)&&(bits&1)))return false;
-    if(z.open.some(i=>m.map.stations[i].type==='rack'||m.map.stations[i].floor&&!z.open.includes(m.map.stations[i].floor-1)))return false;
+    if(z.open.some(i=>['rack','armor'].includes(m.map.stations[i].type)||m.map.stations[i].floor&&!z.open.includes(m.map.stations[i].floor-1)))return false;
     for(const [i,bits] of z.arsenal.entries()){
+      const extra=f.extra[i],suit=suitFor(extra[5]?.armor);
+      if(!suit||suit.tier>1&&!z.open.includes(suit.tier-2)||
+          extra[0][hpIndex]!==suitHP(suit,extra[7]))return false;
       if(!(bits&1<<f.players[i]?.[7]))return false;
       for(let id=1;id<WEAPONS.length;id++)if(bits&1<<id){
         const rack=m.map.stations.find(s=>s.weapon===id);
@@ -261,8 +265,10 @@ function validFrame(f, match) {
   if(f.burn!==undefined&&!list(f.burn,f.players.length+f.undead.length,v=>int(v,0,1500)))return false;
   const max=match.mode==='zombies'?99+waveCapacity(f.zstate.wave):last;
   const badId=id=>id>last&&id<100;
-  for (const p of f.players) {
-    if (!validPlayer(p, max)||badId(p[12])) return false;
+  for (const [i,p] of f.players.entries()) {
+    const cap=f.extra[i][0][hpIndex];
+    if(!match.map.keep&&cap>BASE_HP+50)return false;
+    if (!validPlayer(p, max, cap)||badId(p[12])) return false;
     const equipped = p[7], kit = p[23];
     if (match.mode === 'gun' ? kit !== 0 : slotWeapon(kit, weaponSlot(equipped)) !== equipped) return false;
   }

@@ -3,8 +3,8 @@ import {cleanBuild} from './build.js';
 import {validKit} from './loadouts.js';
 
 // Room IDs isolate incompatible snapshot layouts before a guest joins.
-// Version 13 adds the ballroom shaft and moves the two side vaults.
-const PREFIX = 'stonefall-v13-';
+// Version 14 changes the Citadel landings, shop layout and player HP limits.
+const PREFIX = 'stonefall-v14-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';

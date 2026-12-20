@@ -165,7 +165,7 @@ export function dressKeep(map,low,face,flame,batches,interiors,accent){
       const flank=col===7&&row===7&&f===0;
       for(const [j,[nx,nz]] of walls.entries()){
         const panel=face(x-nx*CELL/2,y,z-nz*CELL/2,nx,nz);
-        const rack=map.stations.some(s=>s.floor===f&&s.type==='rack'&&s.nx===-nx&&s.nz===-nz&&Math.hypot(x-s.x,z-s.z)<1.6);
+        const rack=map.stations.some(s=>s.floor===f&&(s.type==='rack'||s.type==='armor')&&s.nx===-nx&&s.nz===-nz&&Math.hypot(x-s.x,z-s.z)<1.6);
         if(rack||dressBay(node,panel,dirs.findIndex(([a,b])=>a===nx&&b===nz),pattern,low,detail,accent))continue;
         if(nearStation&&!flank)continue;
         if((i+j)%3!==1||row===9)scatter(stone,panel.point,low?3:7,random);
@@ -191,7 +191,7 @@ export function dressKeep(map,low,face,flame,batches,interiors,accent){
   }
   compass(map.zone,0,2.54,batches);
   for(const s of map.stations){
-    if(s.type==='rack'){
+    if(s.type==='rack'||s.type==='armor'){
       compass({x:s.x-s.nx,y:s.y,z:s.z-s.nz},s.floor,1.13,batches);
     }else if(!s.cost)compass(s,s.floor,1.43,batches);
   }
