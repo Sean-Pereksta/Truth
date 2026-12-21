@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newGame,classes,flagship,active,spawn,fleet,dist,pier,navigate,move,breach,damageControl} from './voyage.js'
 import {issue,tradeAim} from './command.js'
-import {purchase} from './harbor.js'
+import {purchase,tickYards} from './harbor.js'
 import {fire,shots} from './battle.js'
 import {simulate} from './admiralty.js'
 import {begin,fightTick,strike} from './brawl.js'
@@ -12,7 +12,7 @@ test('Every port has a reachable approach',()=>{
  let g=newGame()
  for(let p of g.ports){
   let s=structuredClone(flagship(g)),target=pier(p)
-  for(let i=0;i<5400&&dist(s,target)>21;i++){
+  for(let i=0;i<22000&&dist(s,target)>21;i++){
    navigate(g,s,target,.08,10);move(g,s,.08)
   }
   assert.ok(dist(s,target)<=21,p.name)
@@ -22,7 +22,7 @@ test('Purchases, transfers, rivalries, trade and save round trip',()=>{
  let g=newGame(),p=g.ports[0],initial=g.gold
  purchase(g,p,'buy',2);purchase(g,p,'sell',2)
  assert.ok(g.gold<=initial)
- purchase(g,p,'launch',2);assert.equal(fleet(g).length,2)
+ purchase(g,p,'launch',2);tickYards(g,120);assert.equal(fleet(g).length,2)
  let escort=fleet(g)[1]
  issue(g,'post',1);issue(g,'Trade',escort.id)
  assert.equal(escort.mission,'Trade')

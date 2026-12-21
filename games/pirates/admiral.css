@@ -52,3 +52,6 @@ kbd{display:none}#controls{left:auto;right:10px;width:calc(100% - 165px);transfo
  #controls{bottom:calc(10px + env(safe-area-inset-bottom))}
  #move{bottom:calc(18px + env(safe-area-inset-bottom))}
 }
+#markers button.salvage{color:#ffd47c;border-color:#e6a347;background:#392a16ef;white-space:nowrap}
+#bars .ultimatum{margin-top:5px;width:100%;padding:5px;color:#ffe7b6;border-color:#d38d65;background:#5e3026}
+@media(max-width:850px){#bars .ultimatum{padding:3px;font-size:10px}}

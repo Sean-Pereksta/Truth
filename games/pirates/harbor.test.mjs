@@ -1,0 +1,118 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {newGame,classes,flagship,spawn,fleet,dist,pier} from './voyage.js'
+import {purchase,harbor,initYards,tickYards,yardReport,yardStatus} from './harbor.js'
+
+test('An order charges once and launches once after saving and resuming',()=>{
+  let g=newGame(),p=g.ports[0]
+  const cash=g.gold,count=fleet(g).length
+  purchase(g,p,'launch',0)
+  assert.equal(g.gold,cash-classes[0].cost)
+  assert.equal(fleet(g).length,count)
+  const time=p.yard[0].duration
+  tickYards(g,time/2)
+  assert.match(harbor(g,p,'Shipyard'),/50%/)
+  assert.match(yardReport(g),/50%/)
+  assert.match(yardStatus(g),/Cutter/)
+  g=JSON.parse(JSON.stringify(g))
+  initYards(g)
+  const notes=[]
+  tickYards(g,time/2,m=>notes.push(m))
+  tickYards(g,600,m=>notes.push(m))
+  assert.equal(g.gold,cash-classes[0].cost)
+  assert.equal(fleet(g).length,count+1)
+  assert.equal(notes.length,1)
+  assert.equal(yardStatus(g),'')
+  assert.equal(yardReport(g),'')
+  const escort=fleet(g).at(-1)
+  assert.equal(escort.crew,classes[0].crew)
+  assert.equal(escort.mission,'Follow')
+  assert.ok(dist(escort,pier(p))<200)
+})
+
+test('Three serial berths per port, parallel production at other ports and a wartime hold',()=>{
+  const g=newGame(),p=g.ports[0],q=g.ports[1]
+  g.gold=50000
+  g.war=[]
+  for(let i=0;i<3;i++)purchase(g,p,'launch',i)
+  const cash=g.gold
+  purchase(g,p,'launch',0)
+  assert.equal(g.gold,cash)
+  assert.equal(p.yard.length,3)
+  purchase(g,q,'launch',0)
+  tickYards(g,2)
+  assert.equal(p.yard[0].duration-p.yard[0].left,2)
+  assert.equal(p.yard[1].left,p.yard[1].duration)
+  assert.equal(q.yard[0].duration-q.yard[0].left,2)
+  g.war.push(q.faction)
+  tickYards(g,200)
+  assert.equal(p.yard.length,0)
+  assert.equal(q.yard[0].duration-q.yard[0].left,2)
+  assert.match(yardStatus(g),/suspended/)
+  g.war=[]
+  tickYards(g,200)
+  assert.equal(q.yard.length,0)
+  const ships=fleet(g)
+  for(let i=1;i<ships.length;i++)for(let j=0;j<i;j++)
+    assert.ok(dist(ships[i],ships[j])>(ships[i].length+ships[j].length)*.5)
+})
+
+test('Reserve contracts refund the correct hands and never create gold',()=>{
+  const g=newGame(),p=g.ports[0]
+  purchase(g,p,'reserve',10)
+  const cash=g.gold
+  purchase(g,p,'launch',0)
+  assert.equal(g.reserve,10-classes[0].crew)
+  assert.equal(cash-g.gold,classes[0].cost-classes[0].crew*8)
+  purchase(g,p,'cancel',0)
+  purchase(g,p,'cancel',0)
+  assert.equal(g.reserve,10)
+  assert.equal(g.gold,cash)
+  purchase(g,p,'launch',0)
+  tickYards(g,1)
+  purchase(g,p,'cancel',0)
+  assert.equal(g.reserve,10)
+  assert.ok(g.gold<cash)
+  tickYards(g,200)
+  assert.equal(fleet(g).length,1)
+})
+
+test('Recruitment uses the reserve first and rejects enemies, lost vessels and distant escorts',()=>{
+  const g=newGame(),p=g.ports[0],pos=pier(p)
+  const f=flagship(g),s=spawn(g,1,pos.x+70,pos.z),foe=spawn(g,2,pos.x+20,pos.z,3)
+  s.crew-=4;f.crew-=9;foe.crew-=6
+  purchase(g,p,'reserve',10)
+  const cash=g.gold
+  purchase(g,p,'hire',0)
+  assert.equal(g.gold,cash)
+  assert.equal(g.reserve,1)
+  purchase(g,p,'muster',s.id)
+  assert.equal(s.crew,classes[1].crew)
+  assert.equal(g.reserve,0)
+  assert.equal(g.gold,cash-24)
+  s.crew--
+  s.x+=1000
+  purchase(g,p,'muster',s.id)
+  s.x-=1000;s.sinking=1
+  purchase(g,p,'muster',s.id)
+  purchase(g,p,'muster',foe.id)
+  assert.equal(g.gold,cash-24)
+  assert.equal(foe.crew,classes[2].crew-6)
+  assert.equal(s.crew,classes[1].crew-1)
+})
+
+test('All 19 available hulls have finite costs and build times, the boss is exclusive',()=>{
+  const g=newGame(),p=g.ports[0]
+  g.gold=100000
+  p.level=5
+  for(let i=0;i<classes.length-1;i++){
+    purchase(g,p,'launch',i)
+    const job=p.yard[0]
+    assert.ok(job.duration>=15&&job.duration<=120)
+    assert.equal(job.paid,classes[i].cost)
+    purchase(g,p,'cancel',0)
+  }
+  for(const i of [-1,1.7,NaN,classes.length-1,classes.length])purchase(g,p,'launch',i)
+  assert.equal(g.gold,100000)
+  assert.equal(p.yard.length,0)
+})

@@ -19,7 +19,18 @@ function height(p,x,z) {
   const cliff=ease(.15,-.4,v)*ease(.96,.59,d);
   const peak=1-min(1,hypot(u-.2*sin(k*6.67),v+.46)*1.78);
   const base=QUAY+1.35*ease(.79,.64,d)-2.8*ease(.79,1,d)-4.35*ease(1,1.12,d);
-  return base+r*cliff*(.15+.108*crags+(.23+.18*(k%5)/4)*peak)+
+  const mountain=.15+.108*crags+(.23+.18*(k%5)/4)*peak;
+  let ridge=mountain;
+  switch(p.region){
+    case 1:ridge=.08+.07*crags+.92*peak-.29*ease(.71,.93,peak);break;
+    case 2:ridge=.02+.035*crags+.06*peak;break;
+    case 3:ridge=.12+.32*ease(.18,.27,mountain)+.17*crags;break;
+    case 4:ridge=.16+.21*peak+.065*sin(14*u+4*v+k);break;
+    case 5:ridge=mountain*1.28+.14*abs(sin(10*u+4*v+k));break;
+    case 6:ridge=.045+.053*crags+.12*peak;break;
+    case 7:ridge=mountain+.22*abs(sin(14*u-4*v+k))+.2*crags;break;
+  }
+  return base+r*cliff*max(.006,ridge)+
     ease(.64,.84,abs(u))*ease(1,.81,d)*r*(.08+.038*crags);
 }
 function floor(p,x,z) {
@@ -139,14 +150,22 @@ class Batch {
 export function makeIsland(p,detail){
   const root=new T.Group(), coast=new Batch(), town=new Batch(), blocked=[];
   const rng=random(p.id), r=p.r, n=detail?N:22, step=r*2.28/n;
-  const ash=p.id%7===4, dry=p.id%7===5, pine=p.id%7===6;
-  const grass=tint(ash?0x788758:dry?0xb09f57:pine?0x5a805d:0x69a64f);
-  const rock=tint(ash?0x554348:dry?0x9f6e49:pine?0x777d80:0x92866d);
-  const sand=tint(ash?0x787275:pine?0xc4bca5:0xffe1a3), path=tint(0xe5b976);
+  const palette=[
+    [0x68a943,0x98856c,0xffdfa2],[0x798644,0x4e3d42,0x76666a],
+    [0x487f45,0x5f6851,0xd2ac66],[0x80a34e,0xdacfb2,0xffedc0],
+    [0xbe9349,0xb86e43,0xf6c575],[0x57784a,0x888188,0xcebf98],
+    [0x84b453,0xc58975,0xffdbbf],[0x444c52,0x413745,0x857a85]
+  ][p.region]||[0x68a943,0x98856c,0xffdfa2];
+  const ash=p.region===1||p.region===7,dry=p.region===4,pine=p.region===5||p.region===7;
+  const [grass,rock,sand]=palette.map(tint),path=tint(0xe5b976);
   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
     const x=(i-n/2)*step,z=(j-n/2)*step,y=height(p,x,z),d=shore(p,x,z);
     const steep=hypot(height(p,x+1,z)-y,height(p,x,z+1)-y);
     const t=grass.clone().lerp(rock,ease(.36,1,steep)).lerp(sand,ease(.68,.84,d+sin(x)*.025));
+    const veins=sin(x*.14+z*.05)*cos(.17*z)+.51*sin(x*.408-z*.415);
+    t.multiplyScalar(.95+.13*veins);
+    if(p.region===1&&y>.39*r)t.lerp(tint(0xb34526),ease(.39,.52,y/r));
+    if(p.region===5)t.lerp(tint(0xe4edfa),ease(.39,.57,y/r+.08*veins));
     const road=max(ease(5.5,2.8,abs(x))*ease(.13,.24,z/r)*ease(.81,.74,z/r),ease(7,2,abs(z-.53*r))*ease(.67,.32,abs(x)/r));
     t.lerp(path,road*.95);
     const a=coast.v(x,y,z,t,(.86+.21*rng()+sin(x*.6)*sin(z*.7)*.05)*(.6+.4*ease(-.5,.8,y)));
@@ -227,7 +246,8 @@ export function makeIsland(p,detail){
     block(x,z,8.78,8.78);
   }
   // Roof tiles, painted shutters and balcony rails get their own silhouette.
-  const paint=[0xf4ce8d,0xffedca,0xe5896a,0x70b3aa,0xe4ac63,0xfff0d4];
+  const paint=pine?[0xbd905b,0xc59075,0xffefcb,0x878687]:
+    p.region===3?[0xfffaf0,0xf4eedf,0x7cbcd9]:[0xf4ce8d,0xffedca,0xe5896a,0x70b3aa,0xe4ac63,0xfff0d4];
   const roofs=[0xac4b2c,0xce6436,0x8a3e2d,0x49767a,0xbc5035];
   const style=random(933+p.id);
   const stylePick=xs=>xs[Math.floor(style()*xs.length)];
@@ -235,7 +255,7 @@ export function makeIsland(p,detail){
     const y=height(p,x,z)-.3,f=y+tall,front=z+d*.5;
     const render=stylePick(paint),tile=stylePick(roofs),trim=stylePick([0x285c53,0x903c28,0x334956,0x335756]);
     block(x,z,w,d);box(x,y+tall/2-.5,z,w,tall+1,d,render);
-    const ridge=f+min(2.85,d*.35);
+    const ridge=f+(dry?.39:pine?d*.58:min(2.85,d*.35));
     for(const s of [-1,1]){
       const edge=z+s*(d*.5+.46), X=x+s*w*.5;
       const half=w*.5+.5;
@@ -255,6 +275,16 @@ export function makeIsland(p,detail){
     }
     if(!detail)return;
     box(x,ridge,z,w+1,.19,.35,tile);
+    if(tall>6||pine){
+      box(x+w*.26,ridge+.1,z-.48,.89,2.1,.96,stone);
+      box(x+w*.26,ridge+1.21,z-.48,1,.17,1.1,tar);
+    }
+    if(tall<=6){
+      for(let i=0;i<7;i++){
+        const a=x+(i-3.5)*.47,b=a+.48,c=i%2?trim:cream;
+        face([a,y+2.95,front+1.52],[b,y+2.95,front+1.52],[b,y+3.74,front],[a,y+3.74,front],c);
+      }
+    }
     box(x,y+1.56,front,1.67,3.08,.16,tar);
     for(let i=-2;i<=2;i++)box(x+i*.29,y+1.42,front+.1,.265,2.8,.12,trim);
     box(x+.45,y+1.64,front+.22,.19,.16,.13,gold);
@@ -268,10 +298,10 @@ export function makeIsland(p,detail){
   const townRows=min(4,1+Math.floor(p.level/2)+Math.floor(r/94));
   for (const s of [-1,1]){
     for(let i=0;i<townRows;i++){
-      let x=s*(15.8+i*9);
+      let x=s*(16.2+i*9.7+style()*.8);
       if(hypot(x,r*.51)>r*.68)break;
       for(let j=0;j<min(4,2+Math.floor(p.level/2));j++){
-        const z=r*.516-j*8.3;
+        const z=r*.516-j*8.9+style()*1.29;
         if(z<r*.05 ||(i===0&&z<gateZ+4.6))break;
         const w=6.2+rng()*1.4,d=5.4+rng(),h=rng()<.27+.085*p.level?7.43:4.26;
         cottage(x,z,w,d,h);
@@ -295,6 +325,50 @@ export function makeIsland(p,detail){
     }
   }
   if(detail){
+    // Streamers over the town square, stone paving and terrace gardens.
+    const festoon=r*.53;
+    for(const s of [-1,1]){
+      tube([s*5.8,3.38,festoon],[s*5.8,9.64,festoon],.084,.057,oak,6);
+    }
+    const line=u=>[u,8.68+.027*u*u,festoon];
+    for(let i=-8;i<8;i++){
+      const a=i*.72,b=a+.72;
+      tube(line(a),line(b),.028,.028,tar,3);
+      const mid=line(a+.35);mid[1]-=.78;
+      face(line(a+.085),line(b-.085),mid,null,[gold,p.color,cream,0xb83f2a][(i+8)%4]);
+    }
+    for(let z=r*.31,j=0;z<r*.62;z+=1.12,j++){
+      for(let i=-2;i<=2;i++){
+        const x=i*1.18+.22*sin(j*Math.PI*.5)
+        box(x,floor(p,x,z)-.04,z,1.15,.105,1.09,j%3===i?0xb9a379:0xd0b28b);
+      }
+    }
+    if(p.yard?.length){
+      // Staging stands to port of the quay. Frames gain planking as work proceeds.
+      const job=p.yard[0],progress=1-job.left/job.duration;
+      const w=5.7+job.kind*.22,l=w*2.74,x=-10-w*.5,z=r+13;
+      for(let i=-1;i<=1;i+=2)box(x+i*.32*w,1.7,z,.5,.55,l+2,oak);
+      for(let i=0;i<=12;i++){
+        const a=i/12-.5,span=w*(.49-1.54*a*a),Z=z+l*a;
+        box(x,1,Z,w+1,.52,.46,oak);
+        for(let s of [-1,1]){
+          tube([x,1.2,Z],[x+s*span,4.3,Z],.2,.16,oak,5);
+          if(i===12)continue;
+          const b=(i+1)/12-.5,W=w*(.49-1.54*b*b),q=Z+l/12;
+          for(let j=0;j<Math.ceil(progress*6);j++){
+            const rib=(t,z,h)=>[x+s*t*h,1.2+3.1*h,z],u=j/6,v=(j+.96)/6;
+            face(rib(span,Z,u),rib(W,q,u),rib(W,q,v),rib(span,Z,v),timber[j%4]);
+          }
+        }
+      }
+      for(let s of [-1,1]){
+        const a=x+s*(w*.5+.4);
+        for(let i of [-1,1])box(a,4.6,z+i*l*.26,.4,10,.4,tar);
+        box(a,8.35,z,.48,.43,l*.68,oak);
+      }
+      box(x,9.59,z,w+2,.45,.45,oak);
+      tube([x,9.56,z],[x,6,z],.083,.083,0xd6bc87,5);
+    }
     // Casks and quay lamps keep the working waterfront legible up close.
     for(let s of [-1,1]){
       for(let j=0;j<4;j++){
@@ -373,7 +447,16 @@ export function makeIsland(p,detail){
       tube([x,y-1,z],[x,y+h*.65,z],.3,.14,tar,4);
       tube([x,y+1,z],[x,y+h*1.32,z],h*.37,0,0x3e6e54,6);
       if(detail)block(x,z,.47,.47);
-    }else palm(x,y-.57,z,h,a);
+    }else if(p.region===2){
+      for(let j=0;j<5;j++){
+        const b=a+TAU*j/5;
+        tube([x+1.6*cos(b),y-1,z+1.6*sin(b)],[x,y+2.1,z],.15,.25,tar,5)
+      }
+      tube([x,y,z],[x,y+h*.55,z],.48,.3,oak,5);
+      boulder(x,y+h*.43,z,h*.48,h*.42,h*.45,0x285a35,7);
+      boulder(x+.73,y+h*.6,z,h*.32,h*.46,h*.33,0x508a3d,7);
+      if(detail)block(x,z,2.2,2.2)
+    }else if(!dry||i%3===0)palm(x,y-.57,z,h,a);
   }
   if(detail)towns.set(p,blocked);
   town.add(root,true);

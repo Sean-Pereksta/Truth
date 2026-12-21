@@ -1,11 +1,13 @@
 import * as T from '../stonefall/three.module.js';
+import {hullProfile} from './ship.js';
+import {depthGLSL} from './depth.js';
 
 // Metres and seconds. Buoyancy and the ocean vertex shader share the same swell.
 const waves = [
   [.064, .14, -.94, .48],
   [.204, -.055, 1.47, .275],
-  [.063, .443, -2.01, .145],
-  [-.53, .157, -2.38, .081],
+  [.063, .443, -2.13, .161],
+  [-.61, .167, -2.58, .098],
 ];
 const swell = weather => .68 + weather * 2.05;
 function height(x, z, time, weather) {
@@ -58,6 +60,42 @@ function weatherMap() {
   map.generateMipmaps = true;
   map.needsUpdate = true;
   return map;
+}
+
+// Seamless caustic filaments, coral heads, rippled sand and breaking foam.
+// The nearest two cells are found once on the CPU, never in the pixel shader.
+function seabedMap() {
+  const N=384, cells=12, image=new Uint8ClampedArray(N*N*4);
+  let seed=4713;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const centres=Array.from({length:cells*cells},()=>[.08+.84*random(),.08+.84*random(),random()]);
+  const {sin,cos,floor,sqrt,PI}=Math;
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+    const u=i/N, v=j/N, a=u*2*PI, b=v*2*PI;
+    const x=cells*u+.31*sin(2*b+a)+.097*cos(5*b-3*a)+.05*sin(7*b+5*a);
+    const y=cells*v+.41*cos(2*a-b)+.12*sin(5*a+3*b)+.074*cos(8*a-6*b);
+    let first=10,second=10,shine=0;
+    for(let iy=floor(y)-1;iy<=floor(y)+1;iy++)for(let ix=floor(x)-1;ix<=floor(x)+1;ix++){
+      const c=centres[(iy+cells)%cells*cells+(ix+cells)%cells];
+      const dx=x-ix-c[0],dy=y-iy-c[1],d=dx*dx+dy*dy;
+      if(d<first){
+        second=first; first=d;
+        shine=.51+.37*c[2]+.56*dx-.38*dy;
+      }else if(d<second)second=d;
+    }
+    const edge=sqrt(second)-sqrt(first), k=(i+j*N)*4;
+    const ripple=14*a+3*b+1.75*sin(b*2+a)+.76*cos(5*b-4*a)+.32*sin(6*a+10*b);
+    image[k]=255/(1+265*edge*edge);
+    image[k+1]=255*(shine-1.11*first+random()*.13);
+    image[k+2]=171+56*sin(ripple)+18*sin(2*ripple+.7)+39*(random()-.5);
+    image[k+3]=255/(1+50*edge*edge);
+  }
+  const tex=new T.DataTexture(new Uint8Array(image.buffer),N,N);
+  tex.wrapS=tex.wrapT=T.RepeatWrapping;
+  tex.magFilter=T.LinearFilter;
+  tex.minFilter=T.LinearMipmapLinearFilter;
+  tex.generateMipmaps=tex.needsUpdate=true;
+  return tex;
 }
 
 // One continuous mesh, with triangles concentrated around the observer.
@@ -133,71 +171,112 @@ void main() {
 }`;
 
 const wakeCount = 7, reefCount = 10;
+const dropsPerShip = low => low ? 96 : 196;
 const waveVector = i => 'vec4(' + waves.map(w => w[i]).join(',') + ')';
-const surfaceVertex = `
+const waveField = `
 uniform float clockTime, amplitude;
-uniform vec3 reefs[${reefCount}];
 uniform vec4 keels[${wakeCount}];
 uniform vec3 dimensions[${wakeCount}];
-varying vec3 world, slope;
-varying vec4 coast;
-void main() {
-  vec2 p = (modelMatrix*vec4(position,1.)).xz;
+uniform vec2 profiles[${wakeCount}];
+float waveAt(vec2 p,float t,out vec3 gradient) {
   vec4 kx = ${waveVector(0)}, kz = ${waveVector(1)}, weights = ${waveVector(3)};
-  vec4 phase = p.x*kx + p.y*kz + clockTime*${waveVector(2)};
+  vec4 phase = p.x*kx + p.y*kz + t*${waveVector(2)};
   vec4 s = sin(phase);
   vec4 deriv = weights*amplitude*cos(phase)*(1.+.38*s);
-  float h = dot(s+.19*(s*s-.5),weights)*amplitude;
+  gradient = vec3(-dot(deriv,kx),1.,-dot(deriv,kz));
+  return dot(s+.19*(s*s-.5),weights)*amplitude;
+}
+float halfBreadth(float z,vec2 profile,float beam){
+  float taper=z<0.?.955*pow(min(1.,-z),profile.x):profile.y*z*z*z;
+  float chine=1.4/(1.4+.29*beam);
+  return .5*beam*(1.-min(1.,taper))*(1.-.72*chine*chine);
+}
+`;
+const surfaceVertex = waveField + depthGLSL + `
+uniform vec3 reefs[${reefCount}];
+varying vec3 world, slope;
+varying vec4 coast;
+varying vec2 sounding;
+void main() {
+  vec2 p = (modelMatrix*vec4(position,1.)).xz;
+  float h = waveAt(p,clockTime,slope);
   world = vec3(p.x,h,p.y);
-  slope = vec3(-dot(deriv,kx),1.,-dot(deriv,kz));
   float shore = 3000.;
+  sounding=vec2(95.,0.);
   for(int i=0; i<${reefCount}; ++i) {
-    shore = min(shore,distance(p,reefs[i].xy)-reefs[i].z);
+    vec2 delta=p-reefs[i].xy;
+    float d=length(delta)-reefs[i].z;
+    shore=min(shore,d);
+    if(d<215.){
+      float depth=waterDepth(delta,reefs[i].z);
+      if(depth<sounding.x)sounding=vec2(depth,float(i));
+    }
   }
   float trail = 0., wash = 0., shade = 0.;
   for(int j=0; j<${wakeCount}; ++j) {
     vec4 keel = keels[j];
     vec2 q = p-keel.xy;
+    float len = dimensions[j].x, beam = dimensions[j].y;
+    if(dot(q,q)>len*len*16.)continue;
     float z = dot(q,keel.zw);
     float x = abs(dot(q,vec2(keel.w,-keel.z)));
-    float len = dimensions[j].x, beam = dimensions[j].y;
-    float speed = dimensions[j].z;
-    float aft = z+.48*len;
-    float edge = beam*(.48-.23*pow(min(1.,abs(z*2./len)),3.));
-    float hull = max(x-edge,abs(z)-len*.46);
+    float speed = min(1.,dimensions[j].z*.08);
+    float aft = z+.5*len;
+    float edge = halfBreadth(z*2./len,profiles[j],beam);
+    float hull = max(x-edge,abs(z)-len*.49);
     shade = max(shade,1.-smoothstep(-1.,beam*.64,hull));
-    float spray = 1.-smoothstep(.1,1.2+speed*1.35,abs(hull));
-    wash = max(wash,spray*(.12+.68*speed));
-    float bow = 1.-smoothstep(.15,2.+max(aft,0.)*.032,abs(x-beam*.21-aft*.26));
+    float spray = 1.-smoothstep(.1,1.25+speed*1.25,abs(hull));
+    float strike=.5+.5*sin(z*.91-clockTime*(4.2+speed*5.)+h*1.4);
+    float pressure=(1.-smoothstep(.02,.41,aft/len))*speed;
+    wash = max(wash,spray*(.15+.38*speed+.33*pressure+.17*strike));
+    world.y+=spray*(.08*amplitude+.48*pressure+.19*speed)*(.55+strike);
+    float arm=x-beam*.17-aft*.3;
+    float bow = 1.-smoothstep(.15,2.2+max(aft,0.)*.044,abs(arm));
+    float bowLift=speed*bow*smoothstep(0.,5.,aft)*(1.-smoothstep(.12,1.2,aft/len));
+    world.y+=bowLift*.32;
+    slope.xz+=vec2(keel.w,-keel.z)*sign(dot(q,vec2(keel.w,-keel.z)))*
+              (.15*bowLift*sign(arm)+spray*(.08+.16*strike)*(.4+pressure));
     float prop = 1.-smoothstep(0.,beam*.83+max(z,0.)*.09,x);
-    trail = max(trail,(bow*.85+prop*smoothstep(.27,.55,z/len))*speed
+    trail = max(trail,(bow*.94+prop*smoothstep(.27,.55,z/len))*speed
          *smoothstep(0.,4.,aft)*(1.-smoothstep(.35,3.8,aft/len)));
   }
   coast = vec4(shore,trail,wash,shade);
   gl_Position = projectionMatrix*viewMatrix*vec4(world,1.);
 }`;
 
-const surfaceShader = shared + `
+const surfaceShader = shared + depthGLSL + `
 uniform vec3 deep, shelf, foamColor;
+uniform vec3 reefs[${reefCount}];
+uniform sampler2D seabed;
 uniform float amplitude;
 uniform vec4 keels[${wakeCount}];
 uniform vec3 dimensions[${wakeCount}];
 uniform float intact[2];
 uniform mat4 hullLocal[2];
+uniform vec2 profiles[${wakeCount}];
 varying vec3 world, slope;
 varying vec4 coast;
+varying vec2 sounding;
 void main() {
   vec3 viewRay = cameraPosition-world;
   float range = length(viewRay);
+  float contact=0.;
   // Keep the bilge dry. Flood levels inside are advanced by damage control.
-  if (coast.w > .05) {
+  if (coast.w > .005 || coast.z>.01) {
     for(int i=0; i<2; ++i) {
+      if(intact[i]<=0.)continue;
       vec3 local = (hullLocal[i]*vec4(world,1.)).xyz;
       float z = local.z*2./dimensions[i].x;
       float x = abs(local.x);
       float chine = max(0.,(1.4-local.y)/(1.4+dimensions[i].y*.29));
-      float taper = z<0. ? .955*pow(-z,3.7) : .22*z*z*z;
-      if (abs(z)<.986 && x<dimensions[i].y*intact[i]*(1.-taper)*(1.-.72*chine*chine)) discard;
+      float taper = z<0. ? .955*pow(-z,profiles[i].x) : profiles[i].y*z*z*z;
+      float halfBeam=dimensions[i].y*intact[i]*(1.-taper)*(1.-.72*chine*chine);
+      if (abs(z)<.986 && x<halfBeam) discard;
+      float edge=max(x-max(.1,halfBeam),abs(local.z)-dimensions[i].x*.498);
+      float speed=min(1.,dimensions[i].z*.08);
+      float slap=sin(local.z*1.96-clockTime*(5.8+speed*7.)+local.y*2.4);
+      float surge=1.-smoothstep(.06,.54+speed*1.8+.19*slap,abs(edge));
+      contact=max(contact,surge*(.68+.3*speed+.26*slap));
     }
   }
   vec3 v = normalize(viewRay);
@@ -205,19 +284,57 @@ void main() {
   mat2 spin = mat2(.8,.6,-.6,.8);
   vec4 a = texture2D(field,p*.023+t*.28);
   vec4 b = texture2D(field,spin*p*.057-t*.74);
-  vec4 c = texture2D(field,p*.146+t);
+  vec4 c = texture2D(field,p*.146+t+(b.rg-.5)*.021);
   float fade = 1.-smoothstep(28.,210.,range);
   vec2 micro = (a.rg-.5)*.22+((b.rg-.5)*spin)*.16+(c.rg-.5)*.14*fade;
-  vec3 n = normalize(slope + vec3(micro.x,0.,micro.y)*(.76+storm*.65));
+  float agitation=max(coast.z,contact);
+  vec3 n = normalize(slope + vec3(micro.x,0.,micro.y)*(.84+storm*.83+agitation));
   vec3 r = reflect(-v,n);
   float sun = max(dot(r,lightDir),0.);
-  float glide = pow(1.-max(0.,dot(v,n)),4.);
-  float shallow = 1.-smoothstep(0.,72.,coast.x+13.*(a.b-.5));
+  float glide = pow(clamp(1.-dot(v,n),0.,1.),4.5);
+  // Most of the grid interpolates soundings. Resolve the nearest reef again
+  // in the shallows so camera motion cannot move the visible shoal.
+  float depth=sounding.x;
+  if(depth<28. && range<280.){
+    vec3 reef=reefs[int(clamp(floor(sounding.y+.5),0.,${reefCount-1}.))];
+    float exact=waterDepth(p-reef.xy,reef.z);
+    depth=mix(depth,exact,(1.-smoothstep(18.,28.,depth))*(1.-smoothstep(190.,280.,range)));
+  }
   float peak = world.y/amplitude;
-  vec3 body = mix(deep,shelf,shallow);
-  body *= .86+.33*a.b+.13*b.b+.52*peak;
-  body += shelf*(.13+.13*dot(n,lightDir))*smoothstep(-.25,.78,peak);
-  body *= 1.-coast.w*.76;
+  float shelfLight=exp(-.061*depth);
+  vec3 body=mix(deep,shelf*vec3(.22,.97,.85),shelfLight);
+  body+=shelf*vec3(.012,.054,.22)*exp(-.022*depth);
+  body*=.83+.23*a.b+.15*b.b+.29*peak;
+  // Refract the eye ray onto the floor. Red light dies out first, leaving
+  // pale sand, clear turquoise, jade, then the blue of the deeper water.
+  if(depth<30.){
+    vec3 down=refract(-v,n,.749);
+    float path=max(.15,depth+world.y*.68)/max(.51,-down.y);
+    vec2 bottom=p+down.xz*path;
+    vec4 channel=texture2D(field,bottom*.011);
+    vec4 mottling=texture2D(field,spin*bottom*.066);
+    vec2 bend=.082*(channel.rg-.5)+.036*(mottling.rg-.5);
+    vec4 bed=texture2D(seabed,spin*bottom*.114+bend*.35);
+    vec4 heads=texture2D(seabed,bottom*.047+bend);
+    float coral=smoothstep(.55,.69,channel.b*.68+mottling.b*.32+.11*(heads.g-.4));
+    float shoal=1.-smoothstep(1.65,3.2,depth);
+    coral=max(coral,shoal*smoothstep(.38,.68,mottling.b+.12*heads.g));
+    float relief=(.13+.7*heads.g+.27*bed.g)*(.64+.54*mottling.b);
+    vec3 rock=mix(vec3(.038,.12,.078),vec3(.46,.27,.12),heads.g)*relief;
+    vec3 sand=vec3(1.,.86,.56)*(.58+.38*bed.b+.25*channel.b);
+    vec3 floorColor=mix(sand,rock,coral);
+    vec2 focus=bottom*.082+.038*(a.rg+b.rg-1.);
+    float caustic=texture2D(seabed,focus+t*.61).r;
+    float lens=texture2D(seabed,spin*focus*1.37-t*.48).r;
+    float sunlit=.69+.38*max(lightDir.y,0.);
+    float sunlight=dayLight*(1.-storm*.78);
+    floorColor*=.06*vec3(.32,.66,1.)+lightTint*sunlight*sunlit*
+                (.85+.34*caustic+.22*lens+1.12*caustic*lens);
+    vec3 transmittance=exp(-vec3(.58,.134,.183)*path*(1.+.68*storm));
+    body=mix(body,floorColor,transmittance*(1.-smoothstep(19.,30.,depth)));
+  }
+  body += shelf*(.06+.09*max(dot(n,lightDir),0.))*smoothstep(-.25,.78,peak)*(.44+.56*shelfLight);
+  body *= 1.-coast.w*.7;
   vec3 reflection = skyColor(vec3(r.x,abs(r.y),r.z));
   // Short-range reflection of hull and canvas, distorted by the same ripples
   // as the sky. A pair of oriented proxies avoids a second scene render.
@@ -243,24 +360,105 @@ void main() {
       }
     }
   }
-  vec3 col = mix(body,reflection,(.07+.72*glide)*(1.-coast.w*.65));
+  vec3 col = mix(body,reflection,(.029+.81*glide)*(1.-coast.w*.65));
   float glitter = .17*pow(sun,28.)+1.25*pow(sun,172.)+3.6*pow(sun,780.);
   col += lightTint*glitter*(1.-storm*.84)*(1.-coast.w);
 
   // Rolling breakers follow the sandbar, while the V wake trails the hull.
-  float wave = sin(coast.x*.79+clockTime*1.9+a.b*4.);
-  float surf = (1.-smoothstep(-2.,13.,coast.x))*(.46+.46*wave);
-  float whitecap = smoothstep(.54,.96,peak+.08*storm+.15*(a.b-.5))*(.32+.51*storm);
-  float froth = max(whitecap,max(surf,coast.y*.78+coast.z));
-  float lace = a.a*.34 + b.a*.38 + c.a*.28;
-  float foam = smoothstep(.69,1.09,froth*(.63+.58*c.a)+lace*.65);
-  col = mix(col,foamColor*(.76+.3*b.b),foam*.92);
+  float sandbar=coast.x+3.6*(a.b-.5)+1.8*(b.b-.5);
+  float wave=sin(sandbar*.83+clockTime*2.74);
+  float breaker=(1.-smoothstep(1.45,3.3,depth))*smoothstep(.03,.52,peak+.22*wave);
+  float surf=max((1.-smoothstep(-2.,9.,sandbar))*(.63+.56*wave),breaker*.76);
+  float whitecap=smoothstep(.52,.9,peak+.12*storm+.24*(a.b-.5))*(.30+.72*storm);
+  float froth=max(whitecap,max(surf,max(contact,min(1.15,coast.y*.78+coast.z*.85))));
+  float lace=a.a*.33+b.a*.39+c.a*.28;
+  if(froth>.09) {
+    vec2 bubbles=p*.135+vec2(.054,-.041)*clockTime+.06*a.rg+.031*b.rg;
+    float cells=texture2D(seabed,bubbles).a;
+    float foam=smoothstep(.56,1.06,froth*(.56+.38*c.a+.34*cells)+lace*.71);
+    col=mix(col,foamColor*(.68+.35*b.b+.09*cells),foam*.91);
+  }
   float f = 1.-exp(-mist*mist*range*range);
   col = mix(col,horizon,f);
   gl_FragColor = vec4(col,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
+
+// Reconstruct each droplet's launch point a fraction of a second ago, then
+// throw it outward along a ballistic arc. The moving bow outruns the spray.
+// One draw for the nearest ships, with no particle simulation on the CPU.
+function makeSpray(uniforms,low){
+  const count=dropsPerShip(low);
+  const quad=new T.PlaneGeometry(1,1), geometry=new T.InstancedBufferGeometry();
+  geometry.setIndex(quad.index);
+  geometry.setAttribute('position',quad.attributes.position);
+  const seeds=new Float32Array(wakeCount*count*4);
+  let n=3277;
+  const rng=()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296);
+  for(let i=0;i<count*wakeCount;i++)seeds.set([Math.floor(i/count),rng(),rng(),rng()],i*4);
+  geometry.setAttribute('drop',new T.InstancedBufferAttribute(seeds,4));
+  const mat=new T.ShaderMaterial({
+    uniforms,transparent:true,depthWrite:false,
+    vertexShader:waveField+`
+      attribute vec4 drop;
+      varying vec2 coord;
+      varying float alpha, haze;
+      void main() {
+        int i=int(drop.x);
+        vec4 keel=keels[i];
+        vec3 ship=dimensions[i];
+        float speed=ship.z, force=min(1.,speed*.072);
+        float life=.52+.42*drop.w;
+        float age=fract(clockTime/life+drop.z);
+        float t=age*life;
+        float side=drop.y>.5?1.:-1.;
+        float along=abs(2.*drop.y-1.);
+        float z=ship.x*(-.487+.73*along*along*along);
+        float x=halfBreadth(2.*z/ship.x,profiles[i],ship.y);
+        vec2 outward=vec2(keel.w,-keel.z)*side;
+        vec2 launch=keel.xy+(z+t*speed)*keel.zw+outward*(x+.12);
+        vec3 slope;
+        float h=waveAt(launch,clockTime-t,slope);
+        float slap=smoothstep(-.35,.59,h/amplitude+dot(slope.xz,outward));
+        float bow=1.-smoothstep(-.48,-.13,z/ship.x);
+        float drive=(.38+.62*bow)*(.63*force+.35*slap*amplitude);
+        float rise=drive*(4.21+2.86*drop.w);
+        float speedOut=drive*(3.71+2.84*drop.z);
+        vec2 p=launch+t*(outward*speedOut-keel.zw*speed*.23);
+        vec3 pos=vec3(p.x,h+drive*.41+t*(rise-4.905*t),p.y);
+        vec4 mv=viewMatrix*vec4(pos,1.);
+        vec3 motion=vec3(outward.x*speedOut,rise-9.81*t,outward.y*speedOut);
+        vec2 axis=normalize((mat3(viewMatrix)*motion).xy+vec2(.0001));
+        haze=step(.74,drop.z);
+        coord=position.xy*2.;
+        vec2 size=mix(vec2(.12,.34),vec2(1.03,1.27)*(1.+age),haze)*(.62+.86*drive);
+        mv.xy+=mat2(axis.y,-axis.x,axis.x,axis.y)*(position.xy*size);
+        float fade=smoothstep(0.,.075,age)*(1.-smoothstep(.36,1.,age));
+        alpha=fade*smoothstep(.12,.55,drive)*(.56+.46*slap)*(1.-smoothstep(94.,181.,-mv.z));
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`
+      uniform vec3 foamColor;
+      uniform sampler2D field;
+      varying vec2 coord;
+      varying float alpha, haze;
+      void main(){
+        float falloff=1.-dot(coord,coord);
+        float mask=falloff;
+        if(haze>.5)mask=max(0.,falloff)*(.25+.56*texture2D(field,coord*.16).a);
+        if(mask*alpha<.01)discard;
+        gl_FragColor=vec4(foamColor*1.13,mask*alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  const spray=new T.Mesh(geometry,mat);
+  spray.name='Bow spray';
+  spray.frustumCulled=false;
+  spray.renderOrder=5;
+  return spray;
+}
 
 function makeRain(uniforms) {
   const geometry = new T.BufferGeometry(), arr = [];
@@ -313,7 +511,7 @@ export function createSea(scene,renderer,islands) {
   scene.add(sun,sun.target,ambient,fill);
   const value = x => ({value:x});
   const uniforms = {
-    field:value(weatherMap()), clockTime:value(0), amplitude:value(1), dayLight:value(1),
+    field:value(weatherMap()), seabed:value(seabedMap()), clockTime:value(0), amplitude:value(1), dayLight:value(1),
     storm:value(0), flash:value(0), mist:value(fog.density),
     lightDir:value(new T.Vector3()), lightTint:value(new T.Color()), horizon:value(fog.color),
     zenith:value(new T.Color()), deep:value(new T.Color()), shelf:value(new T.Color()),
@@ -321,7 +519,8 @@ export function createSea(scene,renderer,islands) {
     reefs:value(Array.from({length:reefCount},()=>new T.Vector3(1e5,1e5,0))),
     keels:value(Array.from({length:wakeCount},()=>new T.Vector4(1e5,1e5,0,1))),
     dimensions:value(Array.from({length:wakeCount},()=>new T.Vector3(1,1,0))),
-    intact:value([0,0]), hullLocal:value([new T.Matrix4(),new T.Matrix4()])
+    intact:value([0,0]), hullLocal:value([new T.Matrix4(),new T.Matrix4()]),
+    profiles:value(Array.from({length:wakeCount},()=>new T.Vector2(3.7,.22)))
   };
   const water = new T.Mesh(domeGrid(low),new T.ShaderMaterial({
     uniforms,vertexShader:surfaceVertex,fragmentShader:surfaceShader,side:T.DoubleSide
@@ -340,8 +539,8 @@ export function createSea(scene,renderer,islands) {
   }));
   sky.frustumCulled = false;
   sky.renderOrder = 5;
-  const rain = makeRain(uniforms);
-  scene.add(sky,water,rain);
+  const rain = makeRain(uniforms), spray=makeSpray(uniforms,low);
+  scene.add(sky,water,rain,spray);
 
   const nearest = Array(wakeCount).fill(null);
   const distances = new Float64Array(wakeCount);
@@ -370,9 +569,13 @@ export function createSea(scene,renderer,islands) {
     fog.color.addScalar(flash*.6);
     u.zenith.value.copy(color(0x040f2c)).lerp(color(0x046cbb),light)
       .lerp(color(0x4e527e),dusk*.75).multiplyScalar(1.-weather*.74);
-    u.deep.value.copy(color(0x03162f)).lerp(color(0x00516b),light)
-      .lerp(color(0x154762),dusk*.6).multiplyScalar(1.-weather*.65);
+    const waters=[0x0fcab7,0x309aa0,0x49b39a,0x53c7d7,0x2dbdac,0x468e98,0x25d2c4,0x537f97];
+    const coast=coasts[0];
+    const reach=coast?1.-smooth(Math.hypot(x-coast.x,z-coast.z)-coast.r,55,320):0;
+    u.deep.value.copy(color(0x020a1c)).lerp(color(0x02295a),light)
+      .lerp(color(0x092b4c),dusk*.6).multiplyScalar(1.-weather*.65);
     u.shelf.value.copy(color(0x08304d)).lerp(color(0x0fcab7),light)
+      .lerp(color(waters[coast?.region]||waters[0]),reach*light)
       .multiplyScalar(1.-weather*.63);
     u.foamColor.value.copy(color(0x477597)).lerp(color(0xe2fcfb),light)
       .lerp(color(0xffcfa0),dusk*.47).multiplyScalar(1.-weather*.41);
@@ -408,15 +611,19 @@ export function createSea(scene,renderer,islands) {
       }
       distances[n] = d2; nearest[n] = ship;
     }
+    let sprays=0;
     for(let i=0;i<wakeCount;i++){
       const s = nearest[i];
       if(!s){
         u.keels.value[i].set(1e5,1e5,0,1);
+        u.dimensions.value[i].set(1,1,0);
         if(i<2)u.intact.value[i]=0;
         continue;
       }
       u.keels.value[i].set(s.x,s.z,Math.sin(s.a),Math.cos(s.a));
-      u.dimensions.value[i].set(s.length,s.beam,Math.min(1,Math.abs(s.speed||0)/8));
+      if(distances[i]<240*240)sprays=i+1;
+      u.dimensions.value[i].set(s.length,s.beam,Math.abs(s.speed||0)*Math.max(0,1.-(s.sinking||0)*.5));
+      u.profiles.value[i].set(...hullProfile(s));
       if(i<2){
         u.intact.value[i]=.49*Math.max(0,1.-(s.sinking||0)*.5);
         const inverse = u.hullLocal.value[i];
@@ -426,6 +633,8 @@ export function createSea(scene,renderer,islands) {
         }else inverse.makeRotationY(s.a).setPosition(s.x,0,s.z).invert();
       }
     }
+    spray.geometry.instanceCount=sprays*dropsPerShip(low);
+    spray.visible=sprays>0;
   }
   return {update,height};
 }

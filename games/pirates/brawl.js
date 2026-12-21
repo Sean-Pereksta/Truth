@@ -2,7 +2,7 @@
 // to the prize or island, so maneuvers and waves cannot displace a fighter.
 import { bearing, clamp, dist, wrap } from './voyage.js';
 import { ground } from './islands.js';
-import { hullHalf } from './ship.js';
+import { freePoint,walkDeck,clearLine,pathTo } from './traversal.js';
 
 const {sin,cos,min,max,ceil,floor,abs,hypot,PI} = Math;
 const silent=()=>{};
@@ -34,15 +34,20 @@ export function begin(host,flag,hero,island=false,opponent=host){
         if(ground(host,x,z)==null)x=side*.85;
       }else{
         z=clamp(z,-span*.4,span*.388);
-        x=side*min(abs(x),hullHalf(host,z)-.62);
+        const spawn=freePoint(host,0,x,z);
+        if(spawn){x=spawn.x;z=spawn.z;}
       }
       const officer=foe&&i===count-1&&count>3;
+      // Space the gun crews through the rear ranks, even in a small party.
+      const marksman=count===1||i%3===1;
       const hp=officer?115:foe?66+min(16,host.kind??host.level):65+min(12,flag.xp||0);
       fight.units.push({
         host,foe,x,z,y:island?ground(host,x,z):host.deck,a:foe?PI:0,move:0,
         hp,max:hp,variant:i+(foe?2:0),color:foe?opponent.color:flag.color,
-        officer,action:'idle',phase:0,stun:0,attack:null,next:.32+.17*(i%4),
-        pistol:officer?1.25:Infinity,side,turn:0,brace:0
+        marksman,musket:marksman,pitch:0,ready:.24+.08*(i%4),
+        reload:0,recoil:0,aimTime:0,aimAt:null,
+        officer,action:marksman?'musket':'idle',phase:0,stun:0,attack:null,next:.32+.17*(i%4),
+        pistol:officer&&!marksman?1.25:Infinity,side,turn:0,brace:0
       });
     }
   }
@@ -63,13 +68,10 @@ function closest(f,u,reach=Infinity){
 // Substep dashes, knockback and normal travel against the same walkable floor.
 function step(f,u,dx,dz){
   const n=max(1,ceil(hypot(dx,dz)/.32)),h=f.host;
+  if(!f.island){walkDeck(h,u,dx,dz,0);return;}
   for(let j=0;j<n;j++){
     const x=u.x+dx/n,z=u.z+dz/n;
-    if(!f.island){
-      u.z=clamp(z,-.423*h.length,.418*h.length);
-      const edge=hullHalf(h,u.z)-.44;
-      u.x=clamp(x,-edge,edge);
-    }else{
+    {
       let y=ground(h,x,z);
       if(y!=null){u.x=x;u.z=z;}
       else if((y=ground(h,x,u.z))!=null)u.x=x;
@@ -80,7 +82,7 @@ function step(f,u,dx,dz){
   }
 }
 function lineOfFire(f,u,v){
-  if(!f.island)return true;
+  if(!f.island)return clearLine(f.host,0,u,v,1.24,.05);
   const n=ceil(dist(u,v));
   for(let i=1;i<n;i++)if(ground(f.host,u.x+(v.x-u.x)*i/n,u.z+(v.z-u.z)*i/n)==null)return false;
   return true;
@@ -91,7 +93,9 @@ function windup(u,v,shot,power){
   u.attack={v,shot,power,time:0,duration:attackTime(u,shot),fired:false,heading:u.a};
 }
 function stagger(u,time){
-  u.attack=null;u.stun=time;u.action='hurt';u.phase=0;
+  u.attack=null;u.stun=time;
+  if(u.marksman){u.aimAt=null;u.aimTime=0;}
+  if(!u.hero||!u.musket){u.action='hurt';u.phase=0;}
 }
 
 export function strike(f,action,emit=silent){
@@ -123,7 +127,7 @@ function hurt(f,u,v,power,shot,emit){
   if(!v.hp)return;
   if(v.hero){
     if(f.dodge>0)return;
-    if(v.action==='guard'&&!shot){
+    if(!v.musket&&v.action==='guard'&&!shot){
       v.a=bearing(v,u);emit('parry',v);
       if(f.perfect>0){stagger(u,.98);step(f,u,sin(u.a)*1.05,cos(u.a)*1.05);return;}
       power=2;
@@ -151,6 +155,57 @@ function hurt(f,u,v,power,shot,emit){
       f.allies--;f.flag.crew=max(0,f.flag.crew-1);
     }
   }
+}
+// Shot collision belongs to the projectile simulation. Applying damage here
+// keeps casualty counts, hit reactions and boarding morale in one place.
+export function musketHit(f,shooter,victim,power,emit=silent){
+  if(!f||f.result||!victim?.hp||!shooter||shooter.foe===victim.foe||
+     !Number.isFinite(power)||power<=0)return 0;
+  const before=victim.hp;
+  hurt(f,shooter,victim,power,true,emit);
+  return before-victim.hp;
+}
+
+const loadSeconds=4.05, recoilSeconds=.28;
+function musketAI(f,u,v,d,dt,emit){
+  // Re-equip only after the enemy backs away. Preserve an unfinished reload
+  // while the sword is in use, and require a fresh sight picture afterwards.
+  if(d<(u.musket?3.25:5)){
+    u.musket=false;u.pitch=0;u.aimAt=null;u.aimTime=0;u.recoil=0;
+    return false;
+  }
+  u.musket=true;
+  if(u.recoil>0){
+    u.recoil=max(0,u.recoil-dt);
+    u.action='fire';u.phase=1-u.recoil/recoilSeconds;
+    return true;
+  }
+  if(u.reload>0){
+    u.reload=max(0,u.reload-dt);
+    u.action='reload';u.phase=1-u.reload/loadSeconds;u.pitch=0;
+    return true;
+  }
+  u.action='musket';u.pitch=0;
+  if(d>39||!lineOfFire(f,u,v)){
+    u.aimAt=null;u.aimTime=0;
+    return false;
+  }
+  if(f.t<u.ready)return true;
+  if(!u.aimAt || !u.aimAt.hp || dist(u,u.aimAt)>39 || !lineOfFire(f,u,u.aimAt)){
+    u.aimAt=v;u.aimTime=0;
+  }
+  const target=u.aimAt;
+  const duration=.73+.075*(u.variant%4);
+  u.aimTime+=dt;u.phase=clamp(u.aimTime/duration);
+  u.action='aim';u.a=bearing(u,target);
+  const y=target.y+1.18;
+  u.pitch=Math.atan2(u.y+1.44-y,dist(u,target));
+  if(u.phase===1){
+    u.recoil=recoilSeconds;u.reload=loadSeconds;
+    u.action='fire';u.phase=0;u.aimAt=null;u.aimTime=0;
+    emit('musket',u,{x:target.x,y,z:target.z,pitch:u.pitch});
+  }
+  return true;
 }
 function animate(f,u,dt,emit){
   const a=u.attack;
@@ -182,6 +237,7 @@ function ai(f,u,dt,emit){
   u.a=bearing(u,v);u.phase=0;
   if(u.brace>0){u.brace-=dt;u.action='guard';return;}
   u.action='idle';
+  if(u.marksman&&musketAI(f,u,v,d,dt,emit))return;
   // Route around the quay's barrels and stalls via the clear central street.
   if(f.island&&d<4&&!lineOfFire(f,u,v)){
     const side=u.x>0?-1:1;
@@ -189,6 +245,21 @@ function ai(f,u,dt,emit){
     step(f,u,abs(u.x)<1?0:side*dt*2.7,dz*dt*2.7);
     u.move=1;return;
   }
+  if(!f.island&&d>1.1&&!clearLine(f.host,0,u,v)){
+    if(!u.path?.length||f.t>u.rethink){
+      u.path=pathTo(f.host,0,u,v)||[];
+      u.rethink=f.t+.9;
+    }
+    const p=u.path[0]
+    if(p){
+      const walk=min(dt*2.8,dist(u,p))
+      u.a=bearing(u,p);u.move=1
+      // Follow the same checked segments as manual stair approaches.
+      u.x-=sin(u.a)*walk;u.z-=cos(u.a)*walk;
+      if(dist(u,p)<.001)u.path.shift()
+      return
+    }
+  }else u.path=null;
   if(f.t>=u.pistol&&d>3&&d<19&&lineOfFire(f,u,v)){
     u.pistol=f.t+6.5;u.next=f.t+1.45;
     windup(u,v,true,14);return;
@@ -221,7 +292,13 @@ export function fightTick(f,dt,emit=silent){
   f.t+=dt;const h=f.hero;
   for(const k of Object.keys(f.cd))f.cd[k]=max(0,f.cd[k]-dt);
   for(const k of ['guard','perfect','dodge','rallied'])f[k]=max(0,f[k]-dt);
-  if(!animate(f,h,dt,emit))h.action=(h.guarding||f.guard>0)?'guard':'idle';
+  if(h.musket){
+    // Player aim and load animation run in the input/weapon controller.
+    h.attack=null;h.stun=max(0,h.stun-dt);
+  }else if(!animate(f,h,dt,emit)){
+    h.action=(h.guarding||f.guard>0)?'guard':h.air?'jump':'idle';
+    if(h.air)h.phase=clamp(h.air.t/.79);
+  }
   for(const u of f.units)if(u.hp>0)ai(f,u,dt,emit);
   let held=0;
   for(const zone of f.zones){

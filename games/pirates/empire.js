@@ -1,0 +1,122 @@
+import {active,classes,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet} from './voyage.js'
+
+// Legacy ports keep their IDs. Transfer crew, holdings and local offsets to the new chart.
+export function upgradeVoyage(g){
+ if(g.worldVersion!==2){
+  const template=newGame(),previous=g.ports
+  const anchor=o=>previous.reduce((a,p)=>dist(o,p)<dist(o,a)?p:a)
+  for(const s of g.ships){
+   let old=anchor(s),next=template.ports[old.id]
+   s.x+=next.x-old.x;s.z+=next.z-old.z
+   if(s.id!==2&&s.raid==null&&s.faction&&previous[s.patrol]?.faction===s.faction)s.guard=s.patrol
+  }
+  for(const p of previous){
+   const dest=template.ports[p.id]
+   Object.assign(dest,p,{x:dest.x,z:dest.z,region:dest.region,biome:dest.biome})
+  }
+  g.ports=template.ports;g.regions=template.regions
+  for(let p of g.ports){
+   if(p.id===31&&g.bossDead)continue
+   if(p.id>=previous.length||!guards(g,p).length)stationFleet(g,p)
+  }
+  if(g.course){
+   const port=g.ports.find(p=>p.name===g.course.name)
+   g.course=port?{...pier(port),name:port.name,portId:port.id}:null
+  }
+  g.worldVersion=2
+ }
+ g.loot??=[];g.fast=false
+ for(const s of g.ships){
+  const k=classes[s.kind],max=hullStrength(s.kind,s.refit[0])
+  if(s.max!==max){s.hp=s.hp/s.max*max;s.max=max}
+  if(s.beam!==k.beam||s.length!==k.length){
+   for(const h of s.holes){h.x*=k.beam/s.beam;h.z*=k.length/s.length}
+   s.length=k.length;s.beam=k.beam
+  }
+ }
+ delete g._grid
+ return g
+}
+export const guards=(g,p)=>g.ships.filter(s=>s.guard===p.id&&s.faction===p.faction&&s.faction!==0&&active(s))
+export const holdings=(g,p)=>g.ports.filter(o=>o.region===p.region&&o.owned).length
+export function territoryIncome(g,p){
+ const n=holdings(g,p)
+ return Math.round(income(p)*(n===12?1.5:n>=7?1.25:1))
+}
+export function surrender(g,p,note,assault=false){
+ if(!hostile(g,p)||p.owned||(!assault&&guards(g,p).length))return false
+ for(const s of g.ships){
+  if(s.guard===p.id)delete s.guard
+  if(s.mission==='Siege'&&s.patrol===p.id)s.mission='Patrol'
+ }
+ p.owned=true;p.color=flagship(g).color;p.faction=0;p.fort=assault?45:Math.max(45,p.fort)
+ g.gold+=550
+ if(g.target===-1-p.id)g.target=null
+ const n=holdings(g,p)
+ note(p.name+' captured  ·  +550 gold  ·  '+(n===12?'Region held +50% income':n===7?'Majority +25% income':n+'/12 in '+g.regions[p.region].name))
+ return true
+}
+
+// Split each prize across visible crates. All fleet ships can recover them, including patrols.
+export function wreck(g,s,note){
+ if(!s.faction)return
+ let credited=hostile(g,s)&&s.lastHit!=null&&g.t-s.lastHit<100
+ if(!credited&&dist(flagship(g),s)>450)return
+ let count=s.kind<4?1:s.kind<12?2:3, total=165+s.kind*43
+ if(credited){g.kills++;flagship(g).xp++}
+ g.loot??=[]
+ for(let i=0;i<count;i++){
+  const at=point(s,(i%2?1:-1)*(s.beam*.55+3),s.length*((i+.5)/count-.5)*.79)
+  let coins=Math.floor(total/count)+(i<total%count?1:0)
+  g.loot.push({...at,id:s.id*4+i,coins,wood:1+Math.floor(s.kind/6),age:0,collected:null})
+ }
+ if(dist(flagship(g),s)<450)note(s.name+' sunk  ·  Sail over the floating treasure')
+}
+export function salvage(g,dt,note,sound){
+ if(!g.loot?.length)return
+ const f=flagship(g)
+ for(const chest of g.loot){
+  chest.age+=dt
+  if(chest.collected!=null){chest.collected+=dt*1.55;continue}
+  if(chest.age<1.5)continue
+  for(const s of g.ships){
+   if(s.faction||!active(s)||Math.abs(s.x-chest.x)>s.length)continue
+   const v=local(s,chest)
+   if(Math.hypot(v.x,Math.max(0,Math.abs(v.z)-s.length*.32))>s.beam*.5+9)continue
+   chest.collected=0;g.gold+=chest.coins;g.wood+=chest.wood
+   if(s===f||dist(f,s)<320){
+    note('Recovered '+chest.coins+' gold  ·  '+chest.wood+' timber')
+    sound.play('coin')
+   }
+   break
+  }
+ }
+ g.loot=g.loot.filter(c=>c.age<300&&(c.collected==null||c.collected<1))
+ if(g.course?.chest!=null&&!g.loot.some(c=>c.id===g.course.chest&&c.collected==null)){
+  g.course=null;f.sail=0
+ }
+}
+export function recover(g,id){
+ const f=flagship(g),loot=g.loot.filter(c=>c.collected==null&&(id==null||id===c.id))
+ const chest=loot.sort((a,b)=>dist(a,f)-dist(b,f))[0]
+ if(!chest)return false
+ g.fast=false;g.course={x:chest.x,z:chest.z,name:'Salvage',chest:chest.id}
+ return true
+}
+export function siegeTarget(g,s,note){
+ let p=g.ports[s.patrol]
+ if(!p||!hostile(g,p)){s.mission=p?.owned?'Patrol':'Follow';return null}
+ let defenders=guards(g,p)
+ if(!defenders.length){
+  if(dist(s,p)<p.r+155)surrender(g,p,note)
+  return null
+ }
+ return defenders.reduce((a,b)=>dist(s,a)<dist(s,b)?a:b)
+}
+export function safePassage(g){
+ if(!g.course||g.link||g.dock!=null)return false
+ let f=flagship(g)
+ return active(f)&&!f.fire&&!f.holes.some(h=>!h.patched)&&
+  !g.ships.some(s=>active(s)&&hostile(g,s)&&dist(s,f)<355)&&
+  !g.ports.some(p=>hostile(g,p)&&p.fort>0&&dist(p,f)<p.r+200)
+}
