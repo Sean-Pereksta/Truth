@@ -335,6 +335,7 @@ export function strike(f,action,emit=silent){
 
 function hurt(f,u,v,power,shot,emit){
   if(!v.hp||v.swing||v.swimming)return;
+  let blocked=false;
   if(v.hero){
     if(f.dodge>0||(!shot&&v.host!==f.host))return;
     if(!shot&&v.action==='guard'&&cos(bearing(v,u)-v.a)>=cos(70*PI/180)){
@@ -347,7 +348,7 @@ function hurt(f,u,v,power,shot,emit){
       v.guardStrength=max(0,(v.guardStrength??100)-cost);
       if(!v.guardStrength||u.attack?.heavy){
         stagger(v,.72);power*=.73;f.guard=f.perfect=0;
-      }else power=min(4,power*.15);
+      }else{blocked=true;power=min(4,power*.15);}
     }
     power*=1-(v.gear?.armor||0);
   }else if(v.brace>0&&!shot){
@@ -355,11 +356,13 @@ function hurt(f,u,v,power,shot,emit){
     if(v.perfectUntil>f.t){stagger(u,.75);v.counterUntil=f.t+1.1;return;}
     if((u.attack?.scale||1)*(u.weapon?.guardBreak||1)>=2){
       v.brace=0;stagger(v,.85);
-    }else power*=.36;
+    }else{blocked=true;power*=.36;}
   }
   if(!v.hero&&u.hero&&v.role?.armor)power*=1-clamp(v.role.armor,0,.65)*(1-(u.weapon?.pierce||0));
   const damage=Math.round(power*(!u.foe&&f.rallied>0?1.33:1));
   v.hp=max(0,v.hp-damage);
+  // Spawn the wound before knockback. Guard chip keeps the parry effect alone.
+  if(!blocked&&damage>0&&v.hp>0)emit('hit',v);
   if(damage>4){
     // The final part of a committed enemy swing can only be interrupted by
     // a heavy finisher, pistol shot or parry. Light cuts cannot stunlock a crew.
@@ -368,7 +371,6 @@ function hurt(f,u,v,power,shot,emit){
     const a=bearing(u,v),push=(u.weapon?.knock||1)*(shot?.77:u.hero?.48*scale**1.65:u.attack?.heavy?1.5:.15);
     const dx=-sin(a)*push,dz=-cos(a)*push;
     if(!v.entering&&v.hp>0&&!(push>.95&&knockedOverboard(f,v,dx,dz)))step(f,v,dx,dz);
-    emit('hit',v);
   }
   if(v.hp===0){
     emit('blood',v);

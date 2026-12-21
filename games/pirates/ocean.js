@@ -263,7 +263,8 @@ export function world(canvas,g){
   lantern.intensity=0
   const focused=!climb&&!step&&hero?.musket&&hero.aiming&&!(hero.reload>0)
   // Keep the sight on the same ray while the shoulder camera settles.
-  const zoom=focused?27:56
+  const optic=focused&&hero.weapon?.scope
+  const zoom=optic?360/Math.PI*Math.atan(Math.tan(28*Math.PI/180)/optic):focused?27:56
   if(camera.fov!==zoom){
    camera.fov+=(zoom-camera.fov)*(1-Math.exp(-dt*16))
    if(Math.abs(zoom-camera.fov)<.05)camera.fov=zoom

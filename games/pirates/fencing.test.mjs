@@ -93,7 +93,9 @@ test('Front guard absorbs a swing, a fresh parry produces a riposte, rear attack
   const heading=Math.PI
   Object.assign(enemy,{stun:0,phase:.35,action:'slash',a:heading,
    attack:{time:.35,heading,duration:1,shot:false,power:18,heavy:mode==='heavy',struck:new Set()}})
-  fightTick(f,.135)
+  const events=[]
+  fightTick(f,.135,(kind,target)=>{if(target===h)events.push(kind)})
+  assert.deepEqual(events,mode==='rear'?['hit']:mode==='heavy'?['parry','hit']:['parry'])
   if(mode==='rear')assert.equal(h.hp,82)
   if(mode==='front'){assert.ok(h.hp>=96&&h.hp<100);assert.ok(h.guardStrength<54)}
   if(mode==='heavy'){assert.ok(h.hp<96);assert.ok(h.stun>.5&&!h.guarding)}
@@ -251,4 +253,16 @@ test('The full flagship firing line can deliver individual volleys and reload ac
  assert.ok(fired.size>=s.musketBerths*.85)
  assert.ok(watchTargets(s).filter(u=>u.specialist&&u.reloading).length>s.musketBerths*.7)
  assert.ok(b.musketeers>0&&b.musketeers<b.musketBerths)
+})
+
+test('A braced opponent takes chip without a second wound effect',()=>{
+ for(const brace of [0,1]){
+  const {h,f,enemy}=duel(),events=[]
+  enemy.brace=brace
+  captainAction(h,f,'press')
+  captainAction(h,f,'release')
+  fightTick(f,.41,(kind,target)=>{if(target===enemy)events.push(kind)})
+  assert.ok(enemy.hp<200)
+  assert.deepEqual(events,brace?['parry']:['hit'])
+ }
 })

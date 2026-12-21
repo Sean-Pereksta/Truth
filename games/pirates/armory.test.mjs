@@ -147,3 +147,22 @@ test('clothing changes stats and each design has reusable finite 3D geometry',()
  assert.equal(old.parent,null)
  assert.ok(actor.getObjectByName(catalog.rustyCutlass.name))
 })
+
+test('Scoped guns have usable models and a starter port purchase survives a save',()=>{
+ const guns=Object.values(catalog).filter(w=>w.capacity)
+ assert.ok(guns.length>=40)
+ const optics=guns.filter(w=>w.scope)
+ assert.ok(optics.length>=6)
+ for(const w of optics){
+  assert.ok(w.scope>2&&w.velocity>0)
+  assert.ok(weaponModel(w).children[0].geometry.attributes.position.array.every(Number.isFinite))
+ }
+ const g=newGame(),p=g.ports[0]
+ g.dock=p.id
+ g.gold=catalog.lookout.price
+ const item=buy(g,p,'lookout')
+ assert.ok(item&&equip(g,item.uid,3))
+ assert.equal(g.gold,0)
+ assert.equal(currentWeapon(saved(g)).scope,3)
+ assert.ok(!shop(g,p).ids.includes('lookout'))
+})

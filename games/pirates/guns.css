@@ -1,0 +1,43 @@
+/* Keep the glass behind commands. The firing ray always runs through centre. */
+#hud #glass:not(:empty){
+ top:50%;left:50%;transform:translate(-50%,-50%);width:76vmin;height:76vmin;
+ border:3px solid #191d21;border-radius:50%;pointer-events:none;
+ background:radial-gradient(closest-side,transparent 70%,#05212c44 93%,#030f19ba);
+ box-shadow:0 0 0 1px #cda35c,0 0 0 7px #0d1318,0 0 0 150vmax #030912dc
+}
+#glass:before,#glass:after{
+ content:"";position:absolute;top:50%;left:50%;width:100%;height:1px;transform:translate(-50%,-50%);
+ background:linear-gradient(to right,#151b19 47%,transparent 47% 53%,#151b19 53%);
+ filter:drop-shadow(0 1px #fff6)
+}
+#glass:after{transform:translate(-50%,-50%) rotate(90deg)}
+#glass b{position:absolute;top:76%;left:55%;color:#ffe8aa;font:600 15px Georgia}
+#hud #quick{top:calc(var(--inset) + 52px);right:var(--inset);z-index:3;pointer-events:auto;text-align:right}
+#hud #quick>button{
+ margin:0;border:1px solid #d0a66b;border-radius:6px;padding:8px 12px;
+ background:linear-gradient(#19424b,#091d29);color:#ffe1a4;font:600 14px Georgia
+}
+#quick>button:before{content:"0";font:600 11px system-ui;padding:1px 5px;border:1px solid #ffe1a477;border-radius:4px;margin-right:8px}
+#hud[data-input=touch] #quick>button:before{display:none}
+#deck-actions{
+ margin-top:4px;padding:5px;width:min(266px,88vw);max-height:calc(100dvh - 115px);
+ overflow:auto;overscroll-behavior:contain;border:1px solid #c8a36899;border-radius:9px;
+ background:linear-gradient(140deg,#123c45fa,#051622fa);box-shadow:0 10px 32px #0007
+}
+#hud #deck-actions button{
+ display:flex;align-items:center;gap:9px;width:100%;min-height:40px;margin:0;padding:7px;
+ color:#fff2d5;font:600 13px system-ui;text-align:left;background:none;border:1px solid transparent;box-shadow:none
+}
+#deck-actions small{margin-left:auto;font-variant-numeric:tabular-nums;color:#a1e0d6}
+#deck-actions kbd{min-width:22px;text-align:center;background:#091921;color:#e7ce96;border:1px solid #b790535c;border-radius:4px;padding:3px}
+#hud #deck-actions button:is(:hover,:focus-visible,[aria-current]){background:#79dbcf1c;border-color:#e3c38980}
+#panel section,#locker,#title section{
+ border:1px solid #d9b36ab0;
+ background:radial-gradient(ellipse at top left,#1b4950,transparent 57%),linear-gradient(125deg,#0c2735,#05141e);
+ box-shadow:inset 0 0 0 4px #071d29,inset 0 0 0 5px #dabb7338,0 20px 70px #0008
+}
+#panel header,#locker .lk-head{background:linear-gradient(105deg,#a17b3829,transparent);border-bottom:1px solid #dbb57855}
+#panel nav button.on,#locker .lk-list button.on{background:linear-gradient(115deg,#23605d,#123745);box-shadow:inset 0 -2px #eabb71}
+#locker .lk-list svg{padding:4px;background:#071b26;border:1px solid #eed09f45;border-radius:50%;width:34px;height:34px}
+#title section>svg{color:#eac17e;filter:drop-shadow(0 3px 12px #f8cc712e)}
+@media(max-width:720px){#hud #quick{top:49px}#hud #quick>button{font-size:12px;padding:7px}}
