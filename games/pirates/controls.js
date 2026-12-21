@@ -77,7 +77,6 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   bind('t',0,'rally','Prepare')
   bind('b',2,'swing',g.t<g.winched?'Winching':'Board',g.winched-g.t)
   bind('g',1,'cut','Cut lines')
-  if(l.kind!==19&&l.hp<=l.max*.3&&(l.crew||l.assault||l.musketeers))bind('c',3,'claim','Claim',g.winched-g.t)
   if(hero)view()
  }else if(hero){
   if(riding){

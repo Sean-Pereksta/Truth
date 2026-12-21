@@ -411,6 +411,8 @@ function ai(f,u,dt,emit){
 
 export function fightTick(f,dt,emit=silent){
   if(f.result)return f.result;
+  const boarding=f.members&&!f.defending;
+  if(boarding&&!f.landed)return '';
   f.t+=dt;const h=f.hero;
   for(const k of Object.keys(f.cd))f.cd[k]=max(0,f.cd[k]-dt);
   for(const k of ['guard','perfect','dodge','rallied'])f[k]=max(0,f[k]-dt);
@@ -429,12 +431,16 @@ export function fightTick(f,dt,emit=silent){
     zone.progress=clamp(zone.progress+dt*clamp(control,-2,2)*.26);
     if(zone.progress===1)held++;
   }
+  // Include relief still coming up the stairs. Hull casualties and the
+  // regular watch count are separate from the fighters we must defeat.
+  if(boarding)f.foes=f.members.filter(u=>u.foe&&u.hp>0).length;
   f.resolve=max(0,100-82*(f.starting-f.foes)/max(1,f.starting)-held*23);
   // A ship with no defenders surrenders even if the captain was wounded
   // in that same exchange. Island landings and repelling a raid are separate.
-  const cleared=f.members&&!f.defending&&!f.foes;
+  const cleared=boarding&&!f.foes;
   if(!h.hp&&!cleared)f.result='lose';
   else if(!f.foes||(held>=2&&f.resolve<=0)){
+    f.surrendered=f.foes>0;
     f.resolve=0;f.result='win';emit('victory',h);
   }
   return f.result;

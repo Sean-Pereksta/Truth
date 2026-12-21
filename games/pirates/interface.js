@@ -395,10 +395,11 @@
       const available = ownCrew(S.player).filter(member => !member.isCaptain && !member.boarding).length;
       const sendable = Math.min(S.player.boardParty || 8, Math.max(0, available - 4));
       const enemyDefenders = living(target).filter(member => !['player','ally'].includes(member.team)).length;
-      const ownBoardersOnTarget = ownCrew(target).length;
+      const ownBoardersOnTarget = ownCrew(target).filter(member => !member.boarding).length;
       const canGrapple = !grappled && distance <= 720;
       const canSend = grappled && distance <= 460 && sendable > 0;
-      const canCapture = grappled && distance <= 460 && (target.hp <= target.hpMax * .3 || enemyDefenders === 0);
+      // Only the game engine can confirm an objective surrender and a landed party.
+      const canCapture = !!supplied?.canCapture;
       const force = sendable + ownBoardersOnTarget;
       const label = enemyDefenders === 0 ? 'Undefended' : force > enemyDefenders * 1.2 ? 'Favorable' : force >= enemyDefenders * .8 ? 'Close fight' : 'Outnumbered';
       const stage = canCapture ? 'claim' : !grappled ? canGrapple ? 'grapple' : 'approach' : distance > 460 ? 'haul' : ownBoardersOnTarget ? 'fighting' : 'board';
@@ -458,9 +459,8 @@
         $(`boarding-step-${step}`).classList.toggle('active', step === activeStep);
         $(`boarding-step-${step}`).classList.toggle('complete', step < activeStep);
       }
-      const sendStepHTML = status.canCapture && !deployed ? 'Boarding is not required' : status.sendable > 0 ? `${deployed ? 'Reinforce with' : 'Send'} ${number(status.sendable)} sailors <kbd>B</kbd>` : deployed ? 'Your party is fighting aboard' : 'More sailors needed aboard';
+      const sendStepHTML = status.canCapture ? 'Boarding party on deck' : status.sendable > 0 ? `${deployed ? 'Reinforce with' : 'Send'} ${number(status.sendable)} sailors <kbd>B</kbd>` : deployed ? 'Your party is fighting aboard' : 'More sailors needed aboard';
       if ($('boarding-send-step').innerHTML !== sendStepHTML) $('boarding-send-step').innerHTML = sendStepHTML;
-      if (status.canCapture && !deployed) $('boarding-step-3').classList.remove('complete');
       const setAction = (id, text, key, disabled) => {
         const node = $(id);
         const html = `${esc(text)} <kbd>${key}</kbd>`;
@@ -506,15 +506,16 @@
       const selectedZone = status.zone || status.battle?.zone || 'helm';
       const stance = status.stance || status.battle?.stance || 'assault';
       const admiral = status.target.questTag === 'admiral';
-      const secured = status.enemyDefenders === 0 || !!status.battle?.surrendered;
+      const secured = arrived > 0 && (status.enemyDefenders === 0 || status.surrenderReady);
+      const landing = crossing ? 'Wait for your boarding party to land.' : 'Press B to land a boarding party.';
       this.text('boarding-battle-title', status.target.name || 'Across the gunwale');
-      this.text('boarding-battle-description', admiral ? 'The admiral refuses surrender. Boarding can weaken his crew, but his flagship must be sunk.' : secured ? 'Deck secured. Claim your prize while the line is secured.' : status.canCapture ? 'This ship is ready to surrender. Claim your prize while the line is secured.' : 'Hold two deck zones and break enemy resolve to demand surrender.');
+      this.text('boarding-battle-description', admiral ? 'The Admiral refuses surrender. Sink his flagship.' : secured ? 'Your party has secured the deck.' : !arrived ? landing : 'Defeat the defenders or hold two zones and break enemy resolve.');
       this.text('battle-own-count', deployed);
       this.text('battle-own-detail', `${arrived} on deck · ${crossing} crossing · ${ready} ready`);
       this.text('battle-enemy-count', status.enemyDefenders || 0);
       this.text('battle-control-goal', secured ? 'DECK SECURED' : `${Math.min(2,controlled)} / 2 ZONES`);
-      this.text('battle-goal-detail', admiral ? 'Admiral refuses surrender' : status.canCapture ? 'Ship ready to claim' : secured ? 'Stay linked and close to claim' : controlled >= 2 ? 'Zones secured · break their resolve' : 'Hold two zones to force surrender');
-      this.text('battle-landing-hint', secured ? admiral ? 'The enemy crew is defeated. Recall your sailors and finish his flagship at sea.' : 'Your party has secured the deck. Claim the ship or recall your sailors.' : deployed ? 'Your teal crew fights on this deck. Click a zone or use 1 / 2 / 3 to direct your squad.' : status.isAttacker === false ? 'Teal is your crew. Red is the opposing crew on this deck.' : 'Your crew crosses from your flagship; enemy crew defends this deck. Choose a landing zone, then launch.');
+      this.text('battle-goal-detail', admiral ? 'Admiral refuses surrender' : status.canCapture ? 'Ship ready to claim' : secured ? 'Stay linked and close to claim' : !arrived ? 'Land your sailors first' : controlled >= 2 ? 'Zones secured · break their resolve' : 'Hold two zones to force surrender');
+      this.text('battle-landing-hint', secured ? admiral ? 'Recall your crew and sink the flagship.' : status.canCapture ? 'Press C to choose what happens to the prize.' : 'Keep the line secured and move alongside.' : !arrived ? landing : 'Click a zone or use 1 / 2 / 3 to direct your crew.');
       this.text('battle-morale-number', `${Math.round(morale)}%`);
       this.fill('battle-morale-fill',morale / 100,morale < 30 ? 'var(--green)' : 'var(--red)');
       for (const id of ['helm','guns','bow']) {
@@ -535,8 +536,8 @@
       const rush = Math.max(0,Number(status.rushIn ?? status.battle?.rushIn ?? 10));
       const imminent = !secured && arrived > 0 && rush > 0 && rush <= 2.5;
       $('battle-rush').dataset.imminent = String(imminent);
-      this.text('battle-rush-label', secured ? 'Deck secured' : imminent ? 'Enemy rush incoming' : deployed ? 'Next enemy rush' : 'Watch for their rush');
-      this.text('battle-rush-countdown',secured ? 'No further rushes' : deployed ? `${rush.toFixed(1)} seconds` : 'Launch your party to begin');
+      this.text('battle-rush-label', secured ? 'Deck secured' : imminent ? 'Enemy rush incoming' : arrived ? 'Next enemy rush' : 'Watch for their rush');
+      this.text('battle-rush-countdown',secured ? 'No further rushes' : arrived ? `${rush.toFixed(1)} seconds` : crossing ? 'Party crossing' : 'Launch your party to begin');
       this.text('battle-rush-hint',secured ? admiral ? 'The admiral still refuses surrender.' : status.canCapture ? 'Claim your prize · C' : 'Stay linked and close to claim.' : imminent ? 'Brace now to counter · Space' : 'A well-timed brace counters the rush.');
       const abilityInfo = {
         volley:{max:12,enabled:status.canVolley,description:'Strike enemies in the selected zone'},
@@ -563,7 +564,7 @@
       setButton('battle-recall-button',`Recall ${deployed}`, 'N',status.canRecall);
       setButton('battle-claim-button','Claim ship','C',status.canCapture);
       $('battle-claim-button').classList.toggle('capture-ready',!!status.canCapture);
-      this.text('battle-message',admiral && secured ? 'Deck secured. The admiral refuses surrender. Sink his flagship.' : secured ? status.canCapture ? 'Deck secured. Claim your prize with C.' : 'Deck secured. Stay linked and close alongside to claim.' : status.canCapture ? 'The ship is ready to claim. Press C to take the prize.' : status.message || status.summary || 'Choose your landing zone and lead the party.');
+      this.text('battle-message',admiral && secured ? 'Deck secured. The admiral refuses surrender. Sink his flagship.' : secured ? status.canCapture ? 'Deck secured. Claim your prize with C.' : 'Deck secured. Stay linked and close alongside to claim.' : !arrived ? landing : status.message || status.summary || 'Choose your landing zone and lead the party.');
     }
 
     syncOverlays(S) {
@@ -654,7 +655,7 @@
 
     helpView() {
       const row = (label, keys) => `<div class="control-row"><span>${label}</span><kbd>${keys}</kbd></div>`;
-      return `${this.head('THE CAPTAIN’S GUIDE', 'Make the sea your own', 'Sail, fight, trade, and turn rival ships into a fleet.')}<div class="guide-grid"><section class="guide-block"><h3>Take the helm</h3><p>Hold W to set sail—the anchor lifts automatically. A/D steers, S slows down, and X stops the ship. Your crew can finish preparing while you sail. At full sail, a fair wind speeds long journeys while enemies are distant.</p>${row('Set sail / speed up', 'W')}${row('Steer left / right', 'A / D')}${row('Slow down', 'S')}${row('Stop the ship', 'X')}${row('Manual anchor · advanced', 'R')}${row('Helm / walk the deck', 'F')}${row('Chart / crew / pause', 'M / TAB / ESC')}${row('Zoom', '+ / −')}</section><section class="guide-block"><h3>Master the broadside</h3><p>Cannons fire from your sides. Turn alongside the enemy, line up a broadside, and watch each side’s reload. Fire and chain shot add different tactical effects.</p>${row('Port / starboard volley', 'Q / E')}${row('Both broadsides', 'SPACE')}${row('Battle / pursuit / repair', '1 / 2 / 3')}${row('Enter a nearby port', 'H')}${row('Walk while on deck', 'W A S D')}${row('Sabre while on deck', 'SPACE')}</section><section class="guide-block"><h3>Board & claim</h3><p>Attach a grapple with G; the winch pulls the ships together. Open Plan boarding to choose a landing zone and stance, or press B to launch a party and enter command view. B reinforces, N recalls, and C claims a surrendered ship.</p>${row('Grapple / cut lines', 'G')}${row('Send / recall boarders', 'B / N')}${row('Claim a weakened ship', 'C')}<p>In command, 1/2/3 directs the party to Helm/Guns/Bow. Z chooses Assault; X chooses Guard. Q fires a pistol volley, E rallies living boarders, and Space braces. Brace during the rush warning to counter it. Hold two zones and break enemy resolve to demand surrender. The 30% hull and no-defender routes still work. The admiral refuses all surrender; sink his flagship. Escape returns to sea without recalling your party.</p></section><section class="guide-block"><h3>Build your fortune</h3><p>Gold markers lead to your current objective. Visit ports to repair, recruit, and buy permanent upgrades. Click the chart to set a personal waypoint.</p><p>Gunners man each cannon. Rowers add speed. Repairers patch the hull. Boarders take the fight to the enemy. Find the balance that fits your next encounter.</p><p>Keep the fleet together using Follow, Defend, or Attack orders in the crew panel.</p><p><strong>Haunted waters:</strong> cursed islands hide skeleton pirate crews and spectral sails. Upgrade your flagship and recruit healthy sailors before you challenge them.</p></section></div><div class="guide-tip"><strong>Your first heading:</strong> hold W to leave harbor, steer with A/D, and follow the gold objective marker. Crew readiness is a status, so you can sail while sailors reach their stations. Practice a broadside in open water. Avoid the largest warships until your crew and guns are ready.</div><div class="modal-footer"><span>Touchscreen: use the directional pad to steer and adjust sails.</span>${button('Back to voyage', 'close', undefined, 'gold-button', false, 'close-footer')}</div>`;
+      return `${this.head('THE CAPTAIN’S GUIDE', 'Make the sea your own', 'Sail, fight, trade, and turn rival ships into a fleet.')}<div class="guide-grid"><section class="guide-block"><h3>Take the helm</h3><p>Hold W to set sail—the anchor lifts automatically. A/D steers, S slows down, and X stops the ship. Your crew can finish preparing while you sail. At full sail, a fair wind speeds long journeys while enemies are distant.</p>${row('Set sail / speed up', 'W')}${row('Steer left / right', 'A / D')}${row('Slow down', 'S')}${row('Stop the ship', 'X')}${row('Manual anchor · advanced', 'R')}${row('Helm / walk the deck', 'F')}${row('Chart / crew / pause', 'M / TAB / ESC')}${row('Zoom', '+ / −')}</section><section class="guide-block"><h3>Master the broadside</h3><p>Cannons fire from your sides. Turn alongside the enemy, line up a broadside, and watch each side’s reload. Fire and chain shot add different tactical effects.</p>${row('Port / starboard volley', 'Q / E')}${row('Both broadsides', 'SPACE')}${row('Battle / pursuit / repair', '1 / 2 / 3')}${row('Enter a nearby port', 'H')}${row('Walk while on deck', 'W A S D')}${row('Sabre while on deck', 'SPACE')}</section><section class="guide-block"><h3>Board & claim</h3><p>Press G to grapple and let the winch pull you alongside. Open Plan boarding to choose a landing zone and stance, or press B to launch a party and enter command view. B reinforces and N recalls. Keep at least one living boarder on the enemy deck to claim the prize with C.</p>${row('Grapple / cut lines', 'G')}${row('Send / recall boarders', 'B / N')}${row('Choose the prize’s fate', 'C')}<p>In command, 1/2/3 directs the party to Helm/Guns/Bow. Z chooses Assault and X chooses Guard. Q fires a pistol volley, E rallies living boarders, and Space braces. Brace during the rush warning to counter it. Defeat the defenders or hold two zones and break enemy resolve. Even an empty ship needs a boarding party. The Admiral refuses surrender. Sink his flagship. Escape returns to sea without recalling your party.</p></section><section class="guide-block"><h3>Build your fortune</h3><p>Gold markers lead to your current objective. Visit ports to repair, recruit, and buy permanent upgrades. Click the chart to set a personal waypoint.</p><p>Gunners man each cannon. Rowers add speed. Repairers patch the hull. Boarders take the fight to the enemy. Find the balance that fits your next encounter.</p><p>Keep the fleet together using Follow, Defend, or Attack orders in the crew panel.</p><p><strong>Haunted waters:</strong> cursed islands hide skeleton pirate crews and spectral sails. Upgrade your flagship and recruit healthy sailors before you challenge them.</p></section></div><div class="guide-tip"><strong>Your first heading:</strong> hold W to leave harbor, steer with A/D, and follow the gold objective marker. Crew readiness is a status, so you can sail while sailors reach their stations. Practice a broadside in open water. Avoid the largest warships until your crew and guns are ready.</div><div class="modal-footer"><span>Touchscreen: use the directional pad to steer and adjust sails.</span>${button('Back to voyage', 'close', undefined, 'gold-button', false, 'close-footer')}</div>`;
     }
 
     mapView(S) {

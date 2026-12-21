@@ -93,7 +93,7 @@ test('Combat holds, cooldowns and retreat depend on attack or defence',()=>{
   verify({...f,hero:{host:f.p}},'Landing party',{1:['n','Recall']})
 })
 
-test('Grapple restricts claim, and transit states suppress station bindings',()=>{
+test('Grappled ships cannot be claimed by hull damage and transit states suppress bindings',()=>{
   const h=voyage()
   h.g.winched=h.g.t+1.4
   h.l={...h.b,crew:1,hp:31,max:100}
@@ -101,7 +101,9 @@ test('Grapple restricts claim, and transit states suppress station bindings',()=
   assert.equal(map[2].cool,2)
   assert.equal(map[3],undefined)
   h.l.hp=30
-  assert.equal(verify(h,'Grappled',{3:['c','Claim']})[3].cool,2)
+  assert.equal(verify(h,'Grappled',{2:['b','Winching']})[3],undefined)
+  h.l.hp=1
+  assert.ok(!commands(h).actions.some(a=>a.key==='c'))
   h.l.hp=100;h.l.crew=0;h.l.musketeers=0;h.l.assault=0;h.g.t+=2
   assert.equal(commands(h).map[3],undefined)
   assert.equal(commands(h).map[12].key,'o')

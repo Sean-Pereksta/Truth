@@ -4,7 +4,7 @@ import {Group} from '../stonefall/three.module.js'
 import {spawn,classes,dist} from './voyage.js'
 import {boardingWatch,deckCrew,watchTargets} from './crew.js'
 import {reserveHands} from './reserve.js'
-import {muster,releaseParty,advanceParty,readyCount,standDown,awardPrize,crewLeft} from './boarding.js'
+import {muster,releaseParty,advanceParty,readyCount,standDown,awardPrize,landCaptain,crewLeft} from './boarding.js'
 import {fightTick,musketHit} from './brawl.js'
 import {assaultLimit} from './stations.js'
 import {swingRoute,clearLine,landing,pathTo} from './traversal.js'
@@ -20,6 +20,18 @@ function setup(i,j){
   deckCrew(group,s,0,.05,2)
  }
  return {a,b}
+}
+function finishCrossing(f){
+ const swing=swingRoute(f.flag,f.opponent,1)
+ swing.p=1
+ const h={host:f.flag,swing,hp:100,hero:true,foe:false,level:0,a:0,stun:0}
+ assert.ok(landCaptain(f,h))
+ assert.equal(f.hero,h)
+ assert.equal(h.host,f.opponent)
+ assert.equal(h.swing,null)
+}
+function voyage(a,b){
+ return {flag:a.id,ships:[a,b],war:[b.faction],link:b.id,target:b.id,gold:0,prizes:0}
 }
 test('Preparations borrow real berths, climb from below, and wait for the captain',()=>{
  const {a,b}=setup(10,5)
@@ -79,7 +91,7 @@ test('Boarding from different clear rails preserves different landings',()=>{
 
 test('The last defending musketeer clears the ship and the full-strength prize pays out only once',()=>{
  const {a,b}=setup(10,5)
- const g={target:b.id,gold:100,prizes:0}
+ const g=voyage(a,b);g.gold=100;a.color=0x192442
  b.guard=4;b.raid=9
  const original=b.crew
  const f=muster(a,b,1)
@@ -89,6 +101,7 @@ test('The last defending musketeer clears the ship and the full-strength prize p
  assert.ok(watchTargets(b).every(u=>!u.specialist&&!u.musket))
  releaseParty(f)
  for(let i=0;i<250;i++)advanceParty(f,.05)
+ finishCrossing(f)
  // Kill the guards without scoring any zone progress or damaging the hull.
  for(const u of foes)musketHit(f,f.hero,u,200)
  assert.equal(f.foes,1)
@@ -102,9 +115,10 @@ test('The last defending musketeer clears the ship and the full-strength prize p
  assert.equal(crewLeft(b),b.crew)
  assert.equal(fightTick(f,.01),'win')
  assert.equal(b.hp,b.max)
- assert.equal(awardPrize(g,a,b),true)
+ assert.equal(awardPrize(g,f),true)
+ assert.equal(b.color,a.color)
  standDown(f)
- assert.equal(awardPrize(g,a,b),false)
+ assert.equal(awardPrize(g,f),false)
  assert.deepEqual([b.faction,b.mission,b.order,b.guard,b.raid],[0,'Follow','Repair',undefined,undefined])
  assert.deepEqual([g.target,g.gold,g.prizes,a.xp],[null,340,1,1])
  assert.ok(!b.detachedMarks&&!b.detached)
@@ -113,21 +127,26 @@ test('The last defending musketeer clears the ship and the full-strength prize p
 test('An empty Dread Flagship takes four real sailors even on a simultaneous final hit',()=>{
  const {a,b}=setup(10,19)
  b.crew=0;b.assault=0;b.musketeers=1
- const before=a.crew,g={gold:0,prizes:0}
+ const before=a.crew,g=voyage(a,b)
  const f=muster(a,b,1)
  const last=f.members.find(u=>u.foe)
  assert.equal(f.foes,1)
+ releaseParty(f);finishCrossing(f)
  musketHit(f,f.hero,last,200)
  f.hero.hp=0
  assert.equal(crewLeft(b),0)
  assert.equal(fightTick(f,.03),'win')
- assert.ok(awardPrize(g,a,b))
+ assert.ok(awardPrize(g,f))
  standDown(f)
  assert.ok(g.bossDead)
  assert.deepEqual([a.crew,b.crew],[before-4,4])
- const wreck=setup(10,3).b
+ const {a:other,b:wreck}=setup(10,3)
+ const raid=muster(other,wreck,1)
+ releaseParty(raid);finishCrossing(raid)
+ for(const u of raid.members)if(u.foe)musketHit(raid,raid.hero,u,200)
+ assert.equal(fightTick(raid,.01),'win')
  wreck.sinking=.05
- assert.equal(awardPrize(g,a,wreck),false)
+ assert.equal(awardPrize(voyage(other,wreck),raid),false)
 })
 
 test('Every counted defender clears the stairs, spreads out and can reach the main deck on all hulls',()=>{
@@ -160,7 +179,7 @@ test('A moving watch gets clear of fittings, and a lone defender pursues around 
  assert.ok(f.members.every(u=>!u.entering&&u.y===b.deck&&clearLine(b,0,u,u)))
  const last=f.units.find(u=>u.foe)
  for(const u of f.units)if(u!==last)musketHit(f,u.foe?f.hero:last,u,200)
- Object.assign(f.hero,swingRoute(a,b,1).to)
+ finishCrossing(f)
  Object.assign(last,{x:-1.262,z:7.43,marksman:true,musket:true})
  for(let i=0;i<450&&f.hero.hp===100;i++)fightTick(f,.05)
  assert.ok(f.hero.hp<100)
@@ -177,17 +196,75 @@ test('Every defending musketeer leaves the watch, becomes targetable, and counts
  assert.equal(f.foes,f.units.filter(u=>u.foe&&u.hp>0).length)
  standDown(f)
 })
-test('An empty enemy ship transfers once, with a prize crew drawn from the flagship',()=>{
- const {a,b}=setup(10,5),g={gold:0,prizes:0,target:b.id}
+test('An abandoned vessel waits for the captain and transfers only after landing',()=>{
+ const {a,b}=setup(10,5),g=voyage(a,b)
  const crew=a.crew
  b.crew=0;b.assault=0
  assert.ok(crewLeft(b)>0)
  b.musketeers=0
  assert.equal(crewLeft(b),0)
- assert.equal(awardPrize(g,a,b),true)
+ const f=muster(a,b,1),swing=swingRoute(a,b,1)
+ const h={hero:true,host:a,swing,hp:100,a:0}
+ assert.equal(awardPrize(g,f),false)
+ releaseParty(f)
+ for(const fraction of [0,.5,.99]){
+  swing.p=fraction
+  assert.equal(landCaptain(f,h),false)
+  assert.equal(fightTick(f,.05),'')
+  assert.equal(awardPrize(g,f),false)
+  assert.equal(g.prizes,0)
+  assert.equal(b.faction,3)
+ }
+ swing.p=1
+ assert.ok(landCaptain(f,h))
+ assert.equal(fightTick(f,.01),'win')
+ assert.equal(awardPrize(g,f),true)
  assert.equal(b.faction,0)
  assert.equal(b.crew+a.crew,crew)
- assert.equal(awardPrize(g,a,b),false)
+ assert.equal(awardPrize(g,f),false)
  assert.equal(g.prizes,1)
  assert.equal(g.target,null)
+})
+
+test('No transfer during muster, while defenders live or after a recall, even with an empty crew counter',()=>{
+ const {a,b}=setup(10,0),g=voyage(a,b),f=muster(a,b,1)
+ const original=b.color
+ b.hp=1
+ b.crew=0;b.assault=0;b.musketeers=0
+ assert.equal(crewLeft(b),0)
+ assert.equal(awardPrize(g,f),false)
+ releaseParty(f)
+ finishCrossing(f)
+ f.foes=0
+ assert.equal(fightTick(f,.04),'')
+ assert.equal(f.foes,f.members.filter(u=>u.foe&&u.hp>0).length)
+ assert.ok(f.foes>0)
+ assert.equal(awardPrize(g,f),false)
+ standDown(f)
+ assert.equal(awardPrize(g,f),false)
+ assert.deepEqual([g.gold,g.prizes,b.faction,b.color],[0,0,3,original])
+})
+
+test('Only the linked deck can surrender and repelling an attack never awards its ship',()=>{
+ const {a,b}=setup(10,5),g=voyage(a,b),f=muster(a,b,1)
+ releaseParty(f);finishCrossing(f)
+ const foes=f.members.filter(u=>u.foe)
+ for(const u of foes.slice(1))musketHit(f,f.hero,u,200)
+ for(const z of f.zones.slice(0,2))z.progress=1
+ assert.equal(fightTick(f,0),'win')
+ assert.equal(f.surrendered,true)
+ g.link=null
+ assert.equal(awardPrize(g,f),false)
+ g.link=b.id
+ f.zones[0].progress=.9
+ assert.equal(awardPrize(g,f),false)
+ f.zones[0].progress=1
+ assert.equal(awardPrize(g,f),true)
+ standDown(f)
+ const {a:flag,b:attacker}=setup(10,0),incoming=muster(flag,attacker,1,true)
+ releaseParty(incoming)
+ for(const u of incoming.members)if(u.foe)musketHit(incoming,incoming.hero,u,200)
+ assert.equal(fightTick(incoming,.01),'win')
+ assert.equal(awardPrize(voyage(flag,attacker),incoming),false)
+ assert.equal(attacker.faction,3)
 })
