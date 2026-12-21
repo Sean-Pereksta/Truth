@@ -34,6 +34,18 @@ export function hullProfile(s){return [design(s)[4],design(s)[5]];}
 export const mastLocations=s=>design(s)[0];
 const pivotPositions=s=>s.length>32?[-.245,-.105,.167,.352]:[-.112,.347];
 const gunCount=(s,l)=>Math.floor(s.guns/2/s.rows)+(l<=s.guns/2%s.rows?1:0);
+// A round entering an open gunport splinters its nearest wooden jamb.
+// Keep the leak, spray, repair location and mesh at the same point.
+export function impactZ(s,z,y){
+  const level=Math.round((s.deck+.92-y)/2.65);
+  if(level<1||level>s.rows||Math.abs(y-(s.deck-level*2.65+.92))>.51)return z;
+  const n=gunCount(s,level);
+  if(!n)return z;
+  const pitch=.74*s.length/n,k=Math.round(z/pitch+(n-1)*.5);
+  if(k<0||k>=n)return z;
+  const port=pitch*(k-(n-1)*.5),margin=min(.5,pitch*.3)+.38;
+  return Math.abs(z-port)<margin?port+(z<port?-1:1)*min(margin,pitch*.5):z;
+}
 const carriage=s=>s.beam<8?.63:1;
 const capRadius=s=>min(1.31,hullHalf(s,-.365*s.length)*.51);
 const wheelPost=s=>max(1.24,min(s.beam*.173,s.length*.066)*.91);
@@ -826,13 +838,64 @@ export function makeShip(s,detail=2){
   updateShip(group,s,0,0);
   return group;
 }
+// Cut through the skin only for breaches. A glancing shot leaves splintered
+// timber on the outer face. Geometry is local so it rolls and sinks with the ship.
+function impactTimber(edges,s,side,hit,open,cut){
+  const {z,y,size:r}=hit;
+  const edge=(u,v,offset)=>{
+    const Z=max(-s.length*.499,min(s.length*.499,z+u)),Y=min(s.deck-.01,y+v);
+    return [side*(hullHalf(s,Z,Y)+offset),Y,Z];
+  };
+  if(hit.patched){
+    for(let j=-1;j<=1;j++)for(const face of [-1,1]){
+      const a=(j-.48)*r*.78,b=(j+.48)*r*.78,w=r*(1.31-.07*j*j),off=face*.095;
+      edges.quad(edge(-w,a,off),edge(w,a,off),edge(w,b,off),edge(-w,b,off),j?0xffbf76:0xf2a456,.47,.115,0,.126*(j+1));
+      for(const end of [-1,1]){
+        const u=w*.83*end,v=(a+b)/2;
+        edges.rod(edge(u,v,off),edge(u,v,off+face*.025),min(.047,.085*r),iron,undefined,6);
+      }
+    }
+    return;
+  }
+  // The cut and both lips share one ragged perimeter. Stable variation keeps
+  // old holes from changing shape when a new cannonball hits elsewhere.
+  const phase=z*9+y*4,steps=22;
+  const rim=(j,t,depth)=>{
+    const a=TAU*j/steps,R=r*t*(.96+.14*sin(9*a+phase)+.09*sin(4*a-phase));
+    return edge(cos(a)*R,sin(a)*R*.84,depth);
+  };
+  const faces=open?[1,-1]:[1];
+  for(let j=0;j<steps;j++){
+    if(open){
+      cut(rim(j,1,0));
+      edges.quad(rim(j,.96,-.13),rim(j+1,.96,-.13),rim(j+1,.96,.13),rim(j,.96,.13),j%3?oak:tar);
+    }else{
+      const center=edge(0,0,.042);
+      edges.quad(center,rim(j,.96,.08),rim(j+1,.96,.08),center,j%3?0x120d0b:0x241511);
+    }
+    for(const f of faces){
+      const lip=(i)=>rim(i,.96,f*(open?.13:.08));
+      const split=(i)=>rim(i,1.18+.1*sin(3*i+phase),f*.112);
+      const char=(i)=>rim(i,1.41+.12*cos(i*7+phase),f*.046);
+      edges.quad(lip(j),lip(j+1),split(j+1),split(j),j%4?0xe99854:bone);
+      edges.quad(split(j),split(j+1),char(j+1),char(j),j%3?0x482214:oak);
+    }
+  }
+  // Hairline splits run along the grain of the strakes.
+  for(const f of faces)for(const end of [-1,1])for(const k of [-1,1]){
+    const a=end*r,v=k*r*.31,off=f*.062;
+    const tip=edge(a*(1.96+.36*cos(phase+k+end)),v*1.35,off);
+    edges.quad(edge(a,v-.11*r,off),edge(a,v+.08*r,off),tip,tip,0x24150f);
+  }
+}
 function wounds(group,s){
-  const d=group.userData, L=s.length,B=s.beam,D=s.deck, bottom=-B*.29;
+  const d=group.userData,L=s.length,D=s.deck,bottom=-s.beam*.29;
   const edges=batch();
   for(const child of [...d.wounds.children]){
-    child.geometry.dispose(); child.material.dispose(); d.wounds.remove(child);
+    child.geometry.dispose();child.material.dispose();d.wounds.remove(child);
   }
   for(const {side,m} of d.masks){
+    for(const mark of s.scars||[])if(Math.sign(mark.x)===side)impactTimber(edges,s,side,mark,false);
     let mask=m.material.alphaMap;
     const list=(s.holes||[]).filter(h=>(h.x<0?-1:1)===side);
     if(!mask&&!list.length)continue;
@@ -842,28 +905,10 @@ function wounds(group,s){
       m.material.alphaMap=mask;m.material.alphaTest=.49;m.material.needsUpdate=true;
     }
     const w=mask.image.width,h=mask.image.height,c=mask.image.getContext('2d');
-    c.fillStyle='white'; c.fillRect(0,0,w,h);
+    c.fillStyle='white';c.fillRect(0,0,w,h);
     for(const hole of list){
-      const {z,y,size:r}=hole;
-      const edge=(u,v,offset)=>[side*(hullHalf(s,z+u,y+v)+offset),y+v,z+u];
-      if(hole.patched){
-        for(let j=-1;j<=1;j++){
-          for(const off of [.08,-.08])edges.quad(edge(-r*1.31,(j-.49)*r*.79,off),edge(r*1.31,(j-.49)*r*.79,off),
-            edge(r*1.31,(j+.49)*r*.79,off),edge(-r*1.31,(j+.49)*r*.79,off),honey);
-        }
-        continue;
-      }
       c.fillStyle='black';c.beginPath();
-      const p=(j,t=1,off=0)=>{
-        const a=TAU*j/18,R=r*(.94+.14*sin(j*TAU*7/18))*t;
-        return edge(cos(a)*R,sin(a)*R*.85,off);
-      };
-      for(let j=0;j<18;j++){
-        const a=p(j);
-        c.lineTo(w*(a[2]/L+.5),h*(D-a[1])/(D-bottom));
-        edges.quad(p(j,.99,-.16),p(j+1,.99,-.16),p(j+1,.99,.16),p(j,.99,.16),j%2?oak:honey);
-        for(const side of [-1,1])edges.quad(p(j,.99,.16*side),p(j+1,.99,.16*side),p(j+1,1.29,.04*side),p(j,1.29,.04*side),tar);
-      }
+      impactTimber(edges,s,side,hole,true,p=>c.lineTo(w*(p[2]/L+.5),h*(D-p[1])/(D-bottom)));
       c.closePath();c.fill();
     }
     mask.needsUpdate=true;
@@ -1015,8 +1060,9 @@ export function updateShip(group,s,time,wind){
   const d=group.userData;
   if(s.split&&s.sinking){wreckMotion(group,s);return}
   if(!d.detail)return;
-  const sig=(s.holes||[]).map(h=>[h.z,h.y,h.size,h.patched].join('/')).join('|');
-  if(d.detail&&sig!==d.damage){wounds(group,s);d.damage=sig;}
+  const sig=s.holes?.length||s.scars?.length?
+    [...(s.holes||[]),...(s.scars||[])].map(h=>[h.x,h.z,h.y,h.size,h.patched].join('/')).join('|'):'';
+  if(sig!==d.damage){wounds(group,s);d.damage=sig;}
   if(d.plate&&s.name!==d.name){
     d.plate.material.map.dispose();d.name=s.name;
     d.plate.material.map=transomPlate(s.name);

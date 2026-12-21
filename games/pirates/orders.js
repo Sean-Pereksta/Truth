@@ -1,4 +1,4 @@
-import {ammo,classes,clamp,orders,rate} from './voyage.js'
+import {ammo,classes,breachDeck,clamp,orders,rate} from './voyage.js'
 import {gunManned,gunsOnSide,assaultLimit} from './stations.js'
 import {boardingHands} from './brawl.js'
 import {gunRange,maxGunRange} from './battle.js'
@@ -29,7 +29,7 @@ function boarding(s,party){
 function deckDetails(g,s,sides,holes){
  let html='<h3>Gun decks</h3>'
  for(let l=1;l<=s.rows;l++){
-  const leaks=holes.filter(h=>clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)===l)
+  const leaks=holes.filter(h=>breachDeck(s,h)===l)
   const info=[]
   for(const {name,silent} of sides){
    const ports=silent.filter(v=>v.level===l).map(v=>v.index+1)

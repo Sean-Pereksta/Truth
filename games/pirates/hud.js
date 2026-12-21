@@ -3,7 +3,7 @@ import {icon} from './icons.js'
 import {broadside,gunRange} from './battle.js'
 import {keyName} from './controls.js'
 import {draft} from './depth.js'
-import {fleet,hostile,dist,houses,clamp,canDock,pierDistance} from './voyage.js'
+import {nearestBreach,breachDeck,fleet,hostile,dist,houses,clamp,canDock,pierDistance} from './voyage.js'
 import {guards} from './empire.js'
 import {yardStatus} from './harbor.js'
 
@@ -60,7 +60,16 @@ export function renderHUD(put,ctx,deck,names){
  else if(hero?.musket)info=hero.reload>0?'Reloading · '+hero.reload.toFixed(1)+' s':hero.aiming?hero.sight||'Aiming':'Musket ready'
  else if(fight)info=fight.zones.map(z=>'<span class="zone">'+z.name+meter(z.progress,z.name)+'</span>').join('')
  else if(hero?.host.r)info=hero.host.name+' · '+houses[hero.host.faction]
- else if(hero?.level)info=holes?'Hold to patch nearby breaches or pump':'Hold repair to pump'
+ else if(hero?.level){
+  const leak=nearestBreach(s,hero)
+  if(leak){
+   const side=leak.x<0?'Port':'Starboard'
+   const action=!g.wood?'Need timber':dist(hero,leak)<3?'Hold repair · '+Math.floor(100*leak.progress)+'%':
+    metres(hero,leak)+(leak.z<hero.z?' toward bow':' toward stern')
+   info=side+' breach · '+action
+  }else if(holes)info='Breach on gun deck '+breachDeck(s,s.holes.find(h=>!h.patched))+' · Hold repair to pump'
+  else info='Hold repair to pump'
+ }
  else if(l){
   const ready=Math.max(0,Math.ceil(g.winched-g.t))
   info=l.name+' · '+(ctx.party?readyCount(ctx.party)+' at rail':pct(l.hp/l.max)+' hull')+' · '+(ready?'Winching '+ready+' s':

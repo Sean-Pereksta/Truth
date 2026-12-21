@@ -14,7 +14,7 @@ import {begin,strike,fightTick} from './brawl.js'
 import {harbor,purchase,initYards,yardReport,yardStatus} from './harbor.js'
 import {command,issue} from './command.js'
 import {simulate,objective} from './admiralty.js'
-import {newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap} from './voyage.js'
+import {nearestBreach,newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap} from './voyage.js'
 
 const $=s=>document.querySelector(s),canvas=$('#ocean'),sound=new Sound(),saveKey='pirates.meridian.1'
 const keys=new Set(),g=newGame(),w=world(canvas,g)
@@ -256,7 +256,7 @@ function walk(dt,x,z){
   }
   walkDeck(s,h,u*speed,v*speed,dt)
   if(h.level&&activeKey('r')){
-   let leak=near(s.holes.filter(b=>!b.patched&&Math.abs(b.y-h.y-1)<1.45),h)
+   const leak=nearestBreach(s,h)
    if(leak&&dist(h,leak)<3&&g.wood>0){
     h.action='repair';h.phase=(g.t*2)%1;leak.progress+=dt*.48
     if(leak.progress>=1){leak.patched=true;g.wood--;sound.play('repair');note('Patch secured')}

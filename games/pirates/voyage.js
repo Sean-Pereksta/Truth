@@ -72,7 +72,7 @@ export function spawn(g,kind,x,z,faction=0){
  let k=classes[kind],id=++g.serial,max=hullStrength(kind)
  let s={...k,id,kind,x,z,faction,color:colors[faction],name:names[(id*7)%names.length]+' '+id,a:0,speed:0,sail:0,max,hp:max,
  assault:faction?Math.min(4,Math.floor(kind/4)):0,musketeers:faction?Math.min(7,1+Math.floor(kind/3)):0,
- deck:k.rows*2.65+1.25,rig:1,flood:0,fire:0,holes:[],sinking:0,lastPort:-20,lastStarboard:-20,order:'Battle',mission:'Follow',water:Array(k.rows*3).fill(0),refit:[0,0,0,0,0,0],xp:0,patrol:id%32}
+ deck:k.rows*2.65+1.25,rig:1,flood:0,fire:0,holes:[],scars:[],sinking:0,lastPort:-20,lastStarboard:-20,order:'Battle',mission:'Follow',water:Array(k.rows*3).fill(0),refit:[0,0,0,0,0,0],xp:0,patrol:id%32}
  g.ships.push(s);return s
 }
 export function newGame(){
@@ -257,20 +257,35 @@ export function move(g,s,dt,note){
   g.emit?.('wood',{...hit,y:1.3},spray,1)
  }
 }
+export const hullOverlap=(a,b)=>a.x*b.x>0&&(a.y-b.y)**2+(a.z-b.z)**2<(a.size+b.size)**2
 export function breach(s,x,y,z,size){
- let old=s.holes.find(h=>!h.patched&&Math.abs(h.z-z)<2&&x*h.x>0&&Math.abs(h.y-y)<2)
- if(old)old.size=Math.min(1.25,old.size+.18)
- else if(s.holes.filter(h=>!h.patched).length<14){
+ let hole=s.holes.find(h=>!h.patched&&Math.abs(h.z-z)<2&&x*h.x>0&&Math.abs(h.y-y)<2)
+ if(hole)hole.size=Math.min(1.25,hole.size+.18)
+ else{
+  if(s.holes.filter(h=>!h.patched).length>=14)return
   s.holes=s.holes.filter(h=>!h.patched||h.progress<2)
-  s.holes.push({x,y,z,size,patched:false,progress:0})
+  hole={x,y,z,size,patched:false,progress:0}
+  s.holes.push(hole)
  }
+ // Splintered planking gives way to an opening, including collision damage.
+ if(s.scars?.length)s.scars=s.scars.filter(mark=>!hullOverlap(mark,hole))
+ return hole
+}
+export const breachDeck=(s,h)=>clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)
+export function nearestBreach(s,hero){
+ let best=null
+ for(const h of s.holes){
+  if(h.patched||breachDeck(s,h)!==hero.level)continue
+  if(!best||dist(h,hero)<dist(best,hero))best=h
+ }
+ return best
 }
 export function damageControl(s,dt,workers,wood){
  let pumping=s.order==='Pumps',repair=s.order==='Repair',used=0
  let leaks=0,moment=0
  for(let h of s.holes){
   if(h.patched){h.progress+=dt;continue}
-  let level=clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)
+  let level=breachDeck(s,h)
   let i=(level-1)*3+clamp(Math.floor(1.5+3*h.z/s.length),0,2)
   let depth=2.35+s.flood*s.deck-h.y
   // Only submerged damage admits water. Limit the pressure increase as the

@@ -1,6 +1,6 @@
-import { active, breach, clamp, dist, enemy, local, point, rate } from './voyage.js'
+import { active, breach, clamp, dist, enemy, hullOverlap, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
-import { hullHalf } from './ship.js'
+import { hullHalf, impactZ } from './ship.js'
 
 // Indices match the names in voyage.ammo. Ranges are effective horizontal metres.
 const load = [
@@ -80,6 +80,16 @@ export function fire(g,s,side,target,emit=noop){
   return ''
 }
 
+// Surface impacts survive a save, but never take on water or spend timber.
+function scar(s,x,y,z,size){
+  const mark={x,y,z,size}
+  if(s.holes.some(h=>hullOverlap(h,mark)))return
+  const marks=s.scars??=[]
+  if(marks.some(h=>hullOverlap(h,mark)))return
+  if(marks.length>=24)marks.shift()
+  marks.push(mark)
+}
+
 function hit(g,b,s,where,emit){
   const n=b.power, a=b.ammo
   const rigging=a===1||a===6, grape=a===2, heavy=a===4, shell=a===5
@@ -106,12 +116,16 @@ function hit(g,b,s,where,emit){
   const casualties=grape?.93:shell||a===8?.36:above?.16:.045
   s.crew=Math.max(0,s.crew-Math.floor(Math.random()+casualties*n))
   const chance=a===7?.35:heavy?.28+.20*crushing:shell?.23:a===0?.115:.08
-  if(!rigging&&!grape&&!above&&Math.random()<1-(1-chance)**n){
+  if(!rigging&&!grape&&!above){
     const y=clamp(b.y,1.68,s.deck-.26)
-    const z=clamp(where.z,-s.length*.468,s.length*.468)
+    const z=impactZ(s,clamp(where.z,-s.length*.468,s.length*.468),y)
     const x=(where.x<0?-1:1)*hullHalf(s,z,y)
-    const size=(heavy?.79+.26*crushing:a===7?.72:shell?.69:.4)+random()*.09
-    breach(s,x,y,z,size)
+    let opening
+    if(Math.random()<1-(1-chance)**n){
+      const size=(heavy?.79+.26*crushing:a===7?.72:shell?.69:.4)+random()*.09
+      opening=breach(s,x,y,z,size)
+    }
+    if(!opening)scar(s,x,y,z,heavy?.46+.10*crushing:shell||a===8?.43:a===7?.38:.34)
   }
   if(!b.faction) s.lastHit=g.t
   emit('wood',b,{x:b.vx*.011,y:.34,z:b.vz*.011},crushing>.66?1.6:heavy||shell?1.23:grape?.38:.83)

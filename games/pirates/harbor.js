@@ -379,7 +379,7 @@ export function purchase(g,p,action,index=0){
     if(g.gold<cost) return insufficient
     g.gold-=cost
     s.hp=s.max;s.rig=1;s.fire=0;s.flood=0;s.list=0
-    s.holes=[];s.water.fill(0)
+    s.holes=[];s.scars=[];s.water.fill(0)
     return 'Hull sealed, bilges dry and rigging restored.'
   }
   if(action==='wood'){

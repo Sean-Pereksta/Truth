@@ -58,3 +58,48 @@ test('A ram splits both detailed and distant geometry once in the rolling ship f
   else globalThis.document=previous
  }
 })
+
+test('Shot marks, cutouts and timber patches update independently on either side',()=>{
+ const previous=globalThis.document
+ globalThis.document={createElement:canvasStub}
+ try{
+  for(const detail of [1,2]){
+   const s=spawn({ships:[],serial:0},10,0,0,0)
+   const group=makeShip(s,detail),{wounds,masks}=group.userData
+   const mask=side=>masks.find(v=>v.side===side).m.material.alphaMap
+   const update=()=>updateShip(group,s,1,0)
+   const mark={x:6,y:2.1,z:2,size:.4}
+   s.scars=[mark]
+   update()
+   assert.equal(wounds.children.length,1)
+   assert.equal(mask(1),null)
+   const starboard=wounds.children[0]
+   update()
+   assert.equal(wounds.children[0],starboard)
+   mark.x=-6
+   update()
+   assert.notEqual(wounds.children[0],starboard)
+   const xs=wounds.children[0].geometry.attributes.position
+   for(let i=0;i<xs.count;i++)assert.ok(xs.getX(i)<0)
+   s.scars=[]
+   s.holes=[{...mark,patched:false,progress:0}]
+   update()
+   assert.equal(mask(-1).channel,1)
+   assert.equal(mask(1),null)
+   const cut=mask(-1).version,opening=wounds.children[0]
+   s.holes[0].progress=.75
+   update()
+   assert.equal(mask(-1).version,cut)
+   s.holes[0].patched=true
+   update()
+   assert.ok(mask(-1).version>cut)
+   assert.notEqual(wounds.children[0],opening)
+   s.holes=[]
+   update()
+   assert.equal(wounds.children.length,0)
+  }
+ }finally{
+  if(previous===undefined)delete globalThis.document
+  else globalThis.document=previous
+ }
+})

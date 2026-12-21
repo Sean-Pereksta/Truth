@@ -1,6 +1,7 @@
 /* Crown of the Tides — articulated sailors. One skinned draw per sailor.
    Coordinates are ship-local. All orders use the same hatch as the captain. */
 import * as T from '../stonefall/three.module.js';
+import {breachDeck} from './voyage.js';
 import {hullHalf} from './ship.js';
 import {solids,freePoint,pathTo,landing} from './traversal.js';
 import {gunCount,gunStation,gunManned,musketLimit} from './stations.js';
@@ -377,7 +378,7 @@ function station(s,i,order,holes){
   const side=i%2?1:-1,slot=Math.floor(i/2),len=s.length;
   if(order==='Repair'&&holes.length&&i%3!==2&&i-Math.floor(i/3)<3*holes.length){
     const index=i-Math.floor(i/3),hole=holes[index%holes.length];
-    const level=Math.min(s.rows,Math.max(1,Math.round((s.deck+.92-hole.y)/2.65)));
+    const level=breachDeck(s,hole);
     const offset=Math.floor(index/holes.length);
     const z=T.MathUtils.clamp(hole.z,-len*.4,len*.4)+[0,-.6,.6][offset];
     const dir=hole.x<0?-1:1;
