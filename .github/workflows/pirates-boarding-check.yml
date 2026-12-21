@@ -7,7 +7,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,3 +20,23 @@ jobs:
         with:
           node-version: 22
       - run: node --test games/pirates/*.test.mjs
+      - name: Prepare browser and encoder
+        run: |
+          google-chrome --version
+          npm install --no-save --ignore-scripts playwright@1.55.0
+          if ! command -v ffmpeg; then
+            sudo apt-get -qq update
+            sudo apt-get install -y -qq ffmpeg
+          fi
+      - name: Record battle and boarding
+        run: |
+          node games/pirates/record.cjs
+          ffprobe -v error -show_entries stream=codec_name,duration,width,height,nb_frames preview/battle.mp4
+          for name in broadside boarding fight; do
+            echo "FRAME-$name $(base64 -w0 preview/$name.jpg)"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          path: preview/battle.mp4
+          archive: false
+          if-no-files-found: error
