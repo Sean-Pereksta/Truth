@@ -103,19 +103,19 @@ export function world(canvas,g){
   for(let m of crew.values())m.visible=false
   fallen.draw(t,f,duel||actors.find(a=>a.hero&&a.host.r)?.host)
   ropes.begin()
-  ropes.tow(g,f,duel)
   for(let a of actors){
    let m=crew.get(a)
-   if(!m){m=makePirate(a.color,a.hero,a.variant||0,false,!!a.specialist,a.grade);crew.set(a,m)}
+   if(!m){m=makePirate(a.color,a.hero,a.variant||0,false,!!a.specialist,Math.max(a.tier||1,a.grade||1));crew.set(a,m)}
    if(m.parent!==a.host.view)a.host.view.add(m)
    const sw=a.swing||(a.flight>0&&a.flight<1?a.lane:null)
-   const pos=sw?swingSample(a.host,sw.target,sw.from,sw.to,a.flight||sw.p):a
+   const pos=sw?swingSample(a.host,sw.target,sw.from,sw.to,a.flight||sw.p,sw.style):a
    m.visible=!a.hero||!c.first
    m.position.set(pos.x,pos.y,pos.z);m.rotation.y=a.a
-   pose(m,t,a.move,sw?'swing':a.action,a.phase,a.pitch||0)
+   pose(m,t,a.move,sw?'swing':a.action,sw?a.flight||sw.p:a.phase,a.pitch||0,sw?.style||0)
    if(sw)ropes.swing(a.host,m,sw.from.z)
   }
   for(let [a,m] of crew)if(!actors.includes(a)){m.removeFromParent();m.traverse(v=>v.skeleton?.dispose());crew.delete(a)}
+  ropes.tow(g,f,duel,actors,crew)
   const hero=actors.find(a=>a.hero)
   lantern.intensity=0
   const focused=hero?.musket&&hero.aiming&&!(hero.reload>0)

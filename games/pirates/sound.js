@@ -361,6 +361,9 @@ export class Sound {
         noise(450,3.7,1.1,0,.62); noise(1600,3.2,.29,.22,.48); break;
       case 'repair':
         for(const delay of [0,.23]){ osc(245,140,.17,.136,'wood',delay); noise(2440,.08,.19,delay); } break;
+      case 'snap':
+        noise(3700,.095,.65); noise(1700,.21,.34,.03);
+        osc(360,75,.23,.24,'lute'); ring(840,.063,.36,.06); break;
       case 'grapple':
         noise(1350,.53,.29,0,.14);
         for(let i=0;i<4;i++) ring(510+55*i,.044,.18,.052*i);

@@ -1,20 +1,33 @@
 // Self-contained boarding and shore-party simulation. All positions are local
 // to the prize or island, so maneuvers and waves cannot displace a fighter.
-import { bearing, clamp, dist } from './voyage.js';
+import { bearing, clamp, classes, dist } from './voyage.js';
 import { ground } from './islands.js';
 import { freePoint,walkDeck,clearLine,pathTo } from './traversal.js';
 import { gradeAt,fighterSkill,loseSpecialist } from './volunteers.js';
 import { assaultLimit } from './stations.js';
+import { crewProfile } from './opposition.js';
+import { cuts, cutlassPose, cutStart, cutEnd } from './cutlass.js';
 
 const {sin,cos,min,max,ceil,floor,abs,hypot,PI} = Math;
 const drift=amount=>(Math.random()*2-1)*amount;
 const silent=()=>{};
-const cooldowns={slash:.51,shoot:4.5,guard:.52,dash:2.6,rally:16};
-const attackTime=(u,shot)=>u.hero?(shot?.37:.49):u.assault?.65:(shot?.89:.82);
+const cooldowns={shoot:4.5,guard:.52,dash:2.6,rally:16};
 const available=(n,limit)=>max(0,min(limit,floor(n)));
 
 // The regular detachment leaves at least four hands on the flagship.
 export const boardingHands=flag=>available(flag.crew-4,min(9,ceil(Math.sqrt(flag.crew)*.42)+(flag.order==='Board'?3:0)));
+
+// A depleted crew must still sail and man the guns. Scale the regular
+// detachment with its remaining hands, then count each specialist once.
+function defendersOnWatch(s){
+  const full=classes[s.kind].crew;
+  const watch=min(14,ceil(2+Math.sqrt(full)*.61));
+  return available(s.crew,ceil(watch*clamp(s.crew/full)));
+}
+const assaultParty=s=>available(s.assault||0,assaultLimit(s));
+export function defenderCount(s){
+  return defendersOnWatch(s)+assaultParty(s)+(s.musketeers||0);
+}
 
 // A full assault party on a captured cutter can crowd the hatch. Reserve
 // the captain's landing spot and spread each rank onto open planks.
@@ -40,17 +53,18 @@ export function begin(host,flag,hero,island=false,opponent=host){
     Object.assign(hero,freePoint(host,0,hero.x,hero.z));
     hero.y??=host.deck;
   }
-  // The assault detachment has its own berths. The deck marksmen stay aboard.
+  // Assault fighters have their own berths. Muster adds the defending
+  // specialists separately, with their real rail positions and weapons.
   const regulars=boardingHands(flag);
-  const defenders=island?min(13,4+host.level+ceil(host.fort*.036))
-    :available(opponent.crew,min(14,ceil(2+Math.sqrt(opponent.crew)*.61)));
-  const allies=regulars+available(flag.assault||0,assaultLimit(flag));
-  const foes=defenders+(island?0:available(opponent.assault||0,assaultLimit(opponent)));
+  const defenders=island?min(13,4+host.level+ceil(host.fort*.036)):defendersOnWatch(opponent);
+  const allies=regulars+assaultParty(flag);
+  const foes=defenders+(island?0:assaultParty(opponent));
+  const tier=island?1:crewProfile(opponent).tier;
   const zones=(island?['Quay','Market','Fort']:['Helm','Guns','Bow']).map((name,i)=>({
     name,x:0,z:(island?[.72,.53,.315]:[.25,0,-.265])[i]*span,
     progress:0,radius:clamp(span*(island?.075:.1),2.4,5.8)
   }));
-  const fight={host,opponent,flag,hero,island,units:[],allies,foes,zones,resolve:100,
+  const fight={host,opponent,flag,hero,island,tier,units:[],allies,foes,zones,resolve:100,
     starting:foes,t:0,result:'',cd:{slash:0,shoot:0,guard:0,dash:0,rally:0},
     chain:0,lastCut:-2,guard:0,perfect:0,dodge:0,rallied:0};
   Object.assign(hero,{host,hero:true,foe:false,hp:hero.hp??100,action:'idle',phase:0,stun:0,attack:null});
@@ -75,11 +89,13 @@ export function begin(host,flag,hero,island=false,opponent=host){
       }
       const officer=foe&&i===base-1&&base>3;
       // Space the gun crews through the rear ranks, even in a small party.
-      const marksman=!assault&&(base===1||i%3===1);
+      const marksman=!assault&&(base===1||i%3===1)&&!(officer&&tier>1);
       const grade=assault?gradeAt(foe?opponent:flag,'assault',slot):1;
-      const hp=assault?fighterSkill(grade).hp:officer?115:foe?66+min(16,host.kind??host.level):65+min(12,flag.xp||0);
+      const skill=foe?tier:1;
+      const hp=assault?fighterSkill(max(grade,skill)).hp:
+        officer?115+18*(skill-1):foe?66+min(16,opponent.kind??host.level)+12*(skill-1):65+min(12,flag.xp||0);
       fight.units.push({
-        host,foe,x,z,y:island?ground(host,x,z):host.deck,a:foe?PI:0,move:0,
+        host,foe,tier:skill,x,z,y:island?ground(host,x,z):host.deck,a:foe?PI:0,move:0,
         hp,max:hp,grade,assault,variant:assault?1+slot%3*2:i+(foe?2:0),color:foe?opponent.color:flag.color,
         marksman,musket:marksman,pitch:0,ready:.24+.08*(i%4),
         reload:0,recoil:0,aimTime:0,aimAt:null,
@@ -128,12 +144,15 @@ function lineOfFire(f,u,v,height=1.24,endHeight=height){
   }
   return true;
 }
-function windup(u,v,shot,power){
+function windup(u,v,shot,power,cut=null){
   // Both the captain and bots commit to a heading before the weapon moves.
   // A sidestep can evade the blow and another sailor can intercept it.
-  if(v)u.a=bearing(u,v)+drift(shot?.058:.12);
-  u.action=shot?'shoot':'slash';u.phase=0;
-  u.attack={shot,power,time:0,duration:attackTime(u,shot),fired:false,heading:u.a,
+  const experience=(u.tier||1)-1;
+  if(v)u.a=bearing(u,v)+drift((shot?.058:.12)*(1-.16*experience));
+  u.action=shot?'shoot':cut.name;u.phase=0;
+  const duration=shot?(u.hero?.37:.89):u.hero?cut.duration:
+    cut.duration+.33-(u.assault?.10:0)-.06*experience;
+  u.attack={shot,cut,power,time:0,duration,fired:false,heading:u.a,
     slope:shot&&v?(v.y-u.y-.18)/max(1,dist(u,v))+drift(.029):0,
     struck:new Set()};
 }
@@ -144,7 +163,7 @@ function stagger(u,time){
 }
 
 export function strike(f,action,emit=silent){
-  if(!f||f.result||!(action in f.cd)||f.cd[action]>0)return false;
+  if(!f||f.result||!Object.hasOwn(f.cd,action)||f.cd[action]>0)return false;
   const u=f.hero;
   if(!u.hp||u.stun>0||(u.attack&&!u.attack.fired&&action!=='dash'))return false;
   if(action==='guard'){
@@ -156,13 +175,16 @@ export function strike(f,action,emit=silent){
     f.rallied=5;u.hp=min(100,u.hp+19);
     for(const a of f.units)if(!a.foe&&a.hp)a.hp=min(a.max,a.hp+24);
     emit('parry',u);
-  }else{
-    const shot=action==='shoot';
-    if(!shot){
-      f.chain=f.t-f.lastCut<1.05?(f.chain+1)%3:0;f.lastCut=f.t;
-    }
+  }else if(action==='slash'){
     f.guard=0;
-    windup(u,null,shot,shot?60:[21,24,36][f.chain]);
+    f.chain=f.t-f.lastCut<1.05?(f.chain+1)%cuts.length:0;f.lastCut=f.t;
+    const cut=cuts[f.chain];
+    windup(u,null,false,cut.power,cut);
+    f.cd.slash=cut.duration+.02;
+    return true;
+  }else{
+    f.guard=0;
+    windup(u,null,true,60);
   }
   f.cd[action]=cooldowns[action];return true;
 }
@@ -177,7 +199,8 @@ function hurt(f,u,v,power,shot,emit){
       power=2;
     }
   }else if(v.brace>0&&!shot){
-    emit('parry',v);power*=.36;
+    v.brace=0;
+    if(u.attack?.cut?.name!=='overhead'){emit('parry',v);power*=.36;}
   }
   const damage=Math.round(power*(!u.foe&&f.rallied>0?1.33:1));
   v.hp=max(0,v.hp-damage);
@@ -242,7 +265,8 @@ function musketAI(f,u,v,d,dt,emit){
   if(f.t<u.ready)return true;
   if(!u.aimAt || !u.aimAt.hp || dist(u,u.aimAt)>39 || !lineOfFire(f,u,u.aimAt)){
     u.aimAt=v;u.aimTime=0;
-    u.sight={x:v.x,y:v.y,z:v.z,yaw:drift(.043),rise:drift(.017)};
+    const spread=1-.18*((u.tier||1)-1);
+    u.sight={x:v.x,y:v.y,z:v.z,yaw:drift(.043*spread),rise:drift(.017*spread)};
   }
   const target=u.aimAt,sight=u.sight;
   const duration=.73+.075*(u.variant%4);
@@ -263,44 +287,28 @@ function musketAI(f,u,v,d,dt,emit){
   return true;
 }
 
-// Guard and tip positions sampled from the cutlass pose in crew.js. The
-// cutting stroke runs from phase .36 to .58, in steps of .02. Ignore the
-// windup and recovery even if the blade passes close to a fighter then.
-const arc=[
-  [-.86,1.42,-.11,-1.65,1.56,-.32],
-  [-.82,1.40,-.26,-1.56,1.48,-.62],
-  [-.74,1.38,-.42,-1.38,1.39,-.94],
-  [-.62,1.36,-.56,-1.10,1.29,-1.22],
-  [-.45,1.33,-.67, -.74,1.18,-1.43],
-  [-.26,1.31,-.73, -.31,1.12,-1.53],
-  [-.06,1.31,-.73,  .13,1.10,-1.51],
-  [ .13,1.32,-.68,  .53,1.09,-1.36],
-  [ .28,1.32,-.58,  .86,1.08,-1.12],
-  [ .40,1.32,-.45, 1.09,1.07, -.82],
-  [ .47,1.32,-.31, 1.22,1.06, -.50],
-  [ .49,1.32,-.18, 1.27,1.05, -.21]
-];
+// Sweep the actual grip-to-tip segment, even when a frame skips across
+// the entire active strike. Windup and follow-through cannot deal damage.
 function sweep(f,u,a,previous,emit){
-  const stop=u.hero?(a.power>=33?3:2):1;
-  if(previous>=.58||u.phase<.36||a.struck.size>=stop)return;
-  const first=max(0,(previous-.36)*50),last=min(arc.length-1,(u.phase-.36)*50);
+  const stop=u.hero?a.cut.targets:1;
+  if(previous>=cutEnd||u.phase<cutStart||a.struck.size>=stop)return;
+  const first=max(previous,cutStart),last=min(u.phase,cutEnd);
   const left=sin(a.heading),forward=cos(a.heading);
   const nearby=[f.hero,...f.units].filter(v=>v.hp&&u.foe!==v.foe&&
-    !a.struck.has(v)&&dist(u,v)<2.15);
+    !a.struck.has(v)&&dist(u,v)<2.4);
   // Limit tip travel per sample to about .15 m even on a long frame.
-  const steps=max(1,ceil((last-first)*3));
+  const steps=max(1,ceil((last-first)*160));
   for(let i=0;i<=steps&&nearby.length;i++){
-    const phase=first+(last-first)*i/steps,j=min(arc.length-2,floor(phase));
-    const pose=arc[j],next=arc[j+1];
-    const part=k=>pose[k]+(next[k]-pose[k])*(phase-j);
-    const x=part(0),y=part(1),z=part(2),dx=part(3)-x,dz=part(5)-z;
+    const phase=first+(last-first)*i/steps;
+    const [x,y,z,tipX,tipY,tipZ]=cutlassPose(a.cut.name,phase);
+    const dx=tipX-x,dz=tipZ-z;
     for(const v of nearby){
       if(a.struck.has(v))continue;
       const vx=v.x-u.x,vz=v.z-u.z;
       const rx=forward*vx-left*vz-x,rz=left*vx+forward*vz-z;
       const along=clamp((rx*dx+rz*dz)/(dx*dx+dz*dz));
       if((rx-along*dx)**2+(rz-along*dz)**2>.43**2)continue;
-      const height=y+(part(4)-y)*along,level=u.y+height-v.y;
+      const height=y+(tipY-y)*along,level=u.y+height-v.y;
       if(level<.04||level>1.9||!lineOfFire(f,u,v,height,level))continue;
       hurt(f,u,v,a.power*(a.struck.size?.6:1),false,emit);
       a.struck.add(v);
@@ -333,9 +341,10 @@ function animate(f,u,dt,emit){
     u.stun=max(0,u.stun-dt);u.phase=clamp(u.phase+dt*4);return true;
   }
   if(!a)return false;
+  u.a=a.heading;
   const previous=u.phase;
   a.time+=dt;u.phase=min(1,a.time/a.duration);
-  if(!a.fired&&u.phase>=(a.shot?.43:.36)){
+  if(!a.fired&&u.phase>=(a.shot?.43:cutStart)){
     a.fired=true;emit(a.shot?'pistol':'slash',u);
     if(a.shot)pistol(f,u,a,emit);
   }
@@ -380,20 +389,32 @@ function ai(f,u,dt,emit){
       return
     }
   }else u.path=null;
+  const experience=(u.tier||1)-1;
   if(f.t>=u.pistol&&d>3&&d<19&&lineOfFire(f,u,v)){
-    u.pistol=f.t+6.5;u.next=f.t+1.45;
-    windup(u,v,true,14);return;
+    u.pistol=f.t+6.5-.7*experience;u.next=f.t+1.45;
+    windup(u,v,true,14+3*experience);return;
   }
-  if(d<1.74&&f.t>=u.next){
-    u.next=f.t+1.18+.095*(u.variant%4);
-    if((u.turn++ + u.variant)%5===4){u.brace=.52;u.action='guard';return;}
-    windup(u,v,false,u.officer?19:u.assault?fighterSkill(u.grade).cut:u.foe?13:11);
+  // Trained defenders can read a windup aimed at them and riposte. They
+  // cannot block repeatedly and an overhead chop breaks their guard.
+  if(experience&&d<2.14&&f.t>=(u.blockAt||0)&&v.attack&&!v.attack.shot&&
+     v.phase>.25-.065*experience&&v.phase<cutStart&&cos(v.attack.heading-u.a)<-.68){
+    u.blockAt=f.t+5.6-1.25*experience;
+    u.brace=.39;u.next=f.t+.4;u.action='guard';return;
+  }
+  if(d<1.74+.14*experience&&f.t>=u.next){
+    const beat=u.turn++ + u.variant;
+    u.next=f.t+1.18+.095*(u.variant%4)-.13*experience;
+    if(beat%5===4){u.brace=.52;u.action='guard';return;}
+    const cut=cuts[d>1.72?2:beat%cuts.length];
+    let power=u.officer?19+4*experience:u.assault?fighterSkill(max(u.grade,u.tier)).cut:u.foe?13+3*experience:11;
+    if(cut.name==='overhead')power+=5;
+    windup(u,v,false,power,cut);
     return;
   }
   // Circle into openings. Avoid stacking a boarding party on one point.
   let dx=0,dz=0;
   if(d>1.43){
-    const speed=(u.assault?3.6:u.foe?2.5:3.05)+.17*(u.variant%3);
+    const speed=(u.assault?3.6:u.foe?2.5:3.05)+.17*(u.variant%3)+.27*experience;
     let flank=clamp((d-1.6)*.26,0,.32)*u.side;
     // Follow the open lane if circling would push against a fitting.
     if(!f.island&&flank&&!clearLine(f.host,0,u,{x:u.x-sin(u.a+flank)*.55,z:u.z-cos(u.a+flank)*.55}))flank=0;

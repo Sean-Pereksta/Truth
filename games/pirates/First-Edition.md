@@ -23,13 +23,14 @@ The five campaign objectives culminate at Tempest Reach. After defeating the Dre
 | Shift, Space on foot | Sprint, jump onto or over low obstacles |
 | Hold R below | Patch a nearby breach with timber or pump out water |
 | G, T, B | Grapple or cut lines, prepare boarders, swing together |
+| R while grappled | Cycle Swing, High arc or Vault before launch |
 | J or left click, Q, E, Space, Z, R, N in melee | Slash, guard or parry, fire flintlock, dodge, jump, rally, recall |
 | H, M, Tab, P | Dock or approach, sea chart, fleet, pause and audio settings |
 | Y, 6 at sea | Steer to the nearest chest, toggle fourfold sailing speed on a safe course |
 | X on foot | Draw or stow your musket on the main deck, ashore or in combat |
-| Q or right click, E or left click with musket | Toggle aim, fire a shot |
+| Hold Q, either mouse button or Aim with musket | Drag to track and release to fire. E takes a quick shot. X stows without firing. |
 
-The bottom strip changes at the helm, on deck, at the lookout, below deck, ashore and in combat. It shows keyboard shortcuts or the connected gamepad's buttons. If the browser has not detected a controller yet, press a button. The left stick moves or steers, and the right stick looks. Use D-pad left for the musket, left trigger to aim and right trigger to fire. In menus use the D-pad, bottom face button to select, right face button to close and shoulders to switch tabs. Touch controls omit key labels. Drag the water or sky to look around.
+The bottom strip changes at the helm, on deck, at the lookout, below deck, ashore and in combat. It shows keyboard shortcuts or the connected gamepad's buttons. If the browser has not detected a controller yet, press a button. The left stick moves or steers, and the right stick looks. Use D-pad left for the musket, hold the left trigger to aim and release it to fire. The right trigger takes a quick shot. In menus use the D-pad, bottom face button to select, right face button to close and shoulders to switch tabs. Touch controls omit key labels. Drag the water or sky to look around.
 
 ## Read the water
 
@@ -61,11 +62,15 @@ One gold sleeve stripe marks a veteran, two mark an elite. Fallen sailors stay o
 
 Aim with the center sight. A musket ball travels from the barrel, so give a moving target a little lead and keep your muzzle clear of masts and rails. The crew needs about four seconds to recover from recoil and reload. An ordinary sailor will usually go down with one direct hit. Officers have more health. Both boarding parties use muskets at range and switch to blades up close. A direct cannon strike can take a fighter out in one hit.
 
+Inside 200 m, compare your boarding party with the defenders. The musket symbol counts marksmen already included among the defenders. Veteran and elite crews counterattack harder. Select a ship and order Sailors to concentrate volleys on the exposed watch. The casualty counts cover the last five seconds.
+
+Watch for rope cutters. Match their speed before grappling to give your party more time. Each of the first two recent musket kills on deck buys an extra 2.5 seconds. The threatened line glows orange before it snaps. Launch before the second line breaks or you'll have to grapple again. Once the captain launches, the party finishes crossing safely.
+
 Grapple within 68 m. Press T to call a boarding party from its stations. Watch the count as the sailors come up the stairs. B starts the crossing when the ships are alongside. Ready sailors swing with you, and later arrivals follow. Move along the rail to choose your crossing point. G releases the lines. Heavy ships can break a much smaller vessel in two with a fast bow strike.
 
 Walk into the stairs from the bow end to descend or from the stern end to climb. You can pause or reverse on the steps. J and U still guide you there. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
 
-B sends the party across. You must land on the enemy deck and win the fight to take the ship. Defeating the last defender raises your fleet flag automatically. Red markers track enemies on deck and arrows point toward anyone out of view. You can also hold two zones and break their resolve. Even an abandoned ship needs a boarding party to secure it. Damaging a hull or repelling a raid alone never adds a vessel to your fleet. Defeat his boarding defenders or sink his flagship. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
+Use R to switch between the standard swing, a higher arc and a quick vault. B sends the party across. Hold J or time successive attacks to chain a slash, backhand, thrust and guard-breaking overhead cut. You must land on the enemy deck and win the fight to take the ship. Defeating the last defender raises your fleet flag automatically. Red markers track enemies on deck and arrows point toward anyone out of view. You can also hold two zones and break their resolve. Even an abandoned ship needs a boarding party to secure it. Damaging a hull or repelling a raid alone never adds a vessel to your fleet. Board the Dread Admiral’s ship or sink his flagship. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
 
 ## Rule the islands
 

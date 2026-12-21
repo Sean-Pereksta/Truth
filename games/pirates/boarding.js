@@ -2,7 +2,7 @@ import {begin,deploy} from './brawl.js'
 import {dist,clamp,bearing,active,flagship,hostile} from './voyage.js'
 import {boardingWatch,returnWatch,loseWatch,defendingMarks,restoreMarks} from './crew.js'
 import {reserveHands} from './reserve.js'
-import {pathTo,landing,swingRoute,swingSample,freePoint} from './traversal.js'
+import {pathTo,landing,swingRoute,swingSample,crossingTime,freePoint} from './traversal.js'
 
 // Each member belongs to a particular ship and berth throughout the action.
 // The detachment borrows the actor's position until that sailor returns.
@@ -47,6 +47,7 @@ export function muster(flag,opponent,side,defending=false){
    if(attackers){
     const z=scale*(.24-.49*(i+.5)/own.length)
     u.lane=swingRoute(s,host,defending?-side:side,z)
+    u.lane.style=i%3
    }
   }
  }
@@ -54,7 +55,7 @@ export function muster(flag,opponent,side,defending=false){
   const marks=defendingMarks(opponent)
   Object.defineProperty(opponent,'detachedMarks',{value:true,configurable:true})
   for(const v of marks){
-   f.members.push({station:v,...v,host:opponent,foe:true,specialist:true,entering:true,delay:0,
+   f.members.push({station:v,...v,host:opponent,foe:true,tier:f.tier,specialist:true,entering:true,delay:0,
     variant:v.index%4,color:opponent.color,side:v.index%2?1:-1,hp:68,max:68,move:0,turn:0,brace:0,
     action:'musket',marksman:true,musket:true,ready:.4,pitch:0,reload:0,recoil:0,aimTime:0,
     phase:0,stun:0,next:.4,pistol:Infinity})
@@ -147,7 +148,7 @@ export function advanceParty(f,dt){
    formRanks(f,u,dt)
    continue
   }
-  const {from,to,target}=u.lane
+  const {from,to,target,style}=u.lane
   if(!u.readyToJump){
    if(!reach(u,from,dt))continue
    u.readyToJump=true;u.a=-Math.sign(from.x)*Math.PI/2
@@ -158,8 +159,8 @@ export function advanceParty(f,dt){
    f.nextLeap=f.elapsed+.105
    u.flight=0;u.action='jump'
   }
-  u.phase=u.flight=clamp(u.flight+dt/(1.14+Math.abs(s.deck-target.deck)*.06))
-  Object.assign(u,swingSample(s,target,from,to,u.flight))
+  u.phase=u.flight=clamp(u.flight+dt/crossingTime(s,target,style))
+  Object.assign(u,swingSample(s,target,from,to,u.flight,style))
   if(u.flight===1){
    Object.assign(u,{host:target,x:to.x,y:target.deck,z:to.z,phase:0})
    arrive(f,u)

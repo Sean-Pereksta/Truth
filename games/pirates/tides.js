@@ -1,6 +1,7 @@
 import {renderOrders} from './orders.js'
-import {firearms} from './firearms.js'
-import {commands,firstPad,padNames,PadState} from './controls.js'
+import {firearms,volleyReport} from './firearms.js'
+import {armCutters,severLine} from './lines.js'
+import {commands,firstPad,padNames,PadState,AimHold} from './controls.js'
 import {renderHUD} from './hud.js'
 import {upgradeVoyage,guards,surrender,safePassage,recover} from './empire.js'
 import {initDiplomacy} from './diplomacy.js'
@@ -8,7 +9,7 @@ import {world} from './ocean.js'
 import {Sound,voyageMusic} from './sound.js'
 import {ground} from './islands.js'
 import {awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
-import {runStairs,walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,landing,lookout} from './traversal.js'
+import {runStairs,walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,swings,crossingTime,landing,lookout} from './traversal.js'
 import {fire,adjustRange,gunRange} from './battle.js'
 import {begin,strike,fightTick} from './brawl.js'
 import {harbor,purchase,initYards,yardReport,yardStatus} from './harbor.js'
@@ -30,6 +31,7 @@ const btn=(text,doit,cls='')=>'<button class="'+cls+'" data-do="'+doit+'">'+text
 const row=(a,b,act)=>'<div class="row"><span>'+a+'<small>'+b+'</small></span>'+act+'</div>'
 const put=(sel,html)=>{let node=$(sel);if(node._html!==html){node.innerHTML=html;node._html=html}}
 const muskets=firearms(g,w,c,fx,melee,note)
+const aim=new AimHold(muskets.trigger)
 let party=null,crossing=0,locals=[],defence=false
 let audition=false,orderDetail=''
 let panel='',hero=null,fight=null,down=0,quality=1,music=.68,effects=.72,timer,flash=0,pointer,before,auto=0,lastUI=-1,lastTime=0
@@ -80,12 +82,14 @@ function launch(resume){
  refresh()
 }
 function helm(){
+ aim.cancel()
  standDown(party);party=null
  if(defence||g.link)g.repelled=g.t+45
- hero=null;fight=null;crossing=0;defence=false;locals=[];g.dock=null;g.link=null;delete g.grappleAt;delete g.incoming;c.followRails=false;c.first=false;c.yaw=-.22;c.pitch=.41;c.zoom=1.32
+ hero=null;fight=null;crossing=0;defence=false;locals=[];g.dock=null;g.link=null;delete g.grappleAt;delete g.incoming;delete g.cutters;c.followRails=false;c.first=false;c.yaw=-.22;c.pitch=.41;c.zoom=1.32
  keys.clear();down=0
 }
 function stepAboard(host,island=false,assault=false){
+ aim.cancel()
  let z=island?(assault?host.r*.75:host.r+24):host.length*(assault?.25:.255)
  hero={host,hero:true,color:ship().color,x:0,z,y:island?ground(host,0,z):host.deck,a:0,level:0,hp:100,stun:0,action:'idle',phase:0,move:0}
  if(!island)Object.assign(hero,freePoint(host,0,.17*host.beam,host.length*.235))
@@ -104,7 +108,9 @@ function grapple(){
  if(s.crew<5)return note('Recruit five or more sailors')
  g.link=b.id;g.side=local(s,b).x<0?-1:1;g.winched=g.t+1.65;g.course=null
  g.grappleAt=g.t;g.incoming=false;c.followRails=!hero
- s.order='Board';sound.play('grapple');note('Winching alongside…')
+ armCutters(g,s,b,volleyReport(g,b))
+ s.order='Board';sound.play('grapple')
+ note(g.cutters?'Rope cutters on deck · Launch before both lines snap':'Winching alongside…')
 }
 function prepareBoarding(){
  const b=linked()
@@ -124,9 +130,11 @@ function board(){
  if(!hero)stepAboard(ship())
  approach(jumpTo.from,()=>{
   releaseParty(party)
+  if(g.cutters)g.cutters.stopped=true
+  jumpTo.style=g.swingStyle||0
   hero.swing=jumpTo;crossing=.001;c.first=false
   c.yaw=ship().a-g.side*.25;c.pitch=.43;sound.play('grapple')
-  note('Boarding '+b.name)
+  noteClear()
  })
 }
 function approach(target,onArrival){
@@ -181,9 +189,9 @@ function walk(dt,x,z){
   let b=linked()
   if(!b||!active(b)){helm();return}
   const a=h.swing
-  a.p=crossing=clamp(crossing+dt/(1.14+Math.abs(s.deck-b.deck)*.06))
+  a.p=crossing=clamp(crossing+dt/crossingTime(s,b,a.style))
   h.action='swing';h.phase=a.p;h.move=0;h.a=-g.side*Math.PI/2
-  Object.assign(h,swingSample(s,b,a.from,a.to,a.p))
+  Object.assign(h,swingSample(s,b,a.from,a.to,a.p,a.style))
   if(crossing===1){
    crossing=0
    if(!landCaptain(party,h)){helm();return}
@@ -251,7 +259,7 @@ function walk(dt,x,z){
  }else{
   if(!fight&&runStairs(s,h,u*speed,v*speed,dt)){
    h.action='idle'
-   if(h.musket){h.musket=h.aiming=false;h.pull=0}
+   if(h.musket){aim.cancel();h.musket=false;h.pull=0}
    return
   }
   walkDeck(s,h,u*speed,v*speed,dt)
@@ -290,7 +298,7 @@ function salvo(side){
  g.decks=original
  if(err)note(err);else c.shake=.19
 }
-function act(k){
+function act(k,source='keyboard'){
  if(panel||c.title||ship().sinking||crossing)return
  let s=ship()
  if(k==='escape'||k==='p'){show('Voyage');return}
@@ -313,8 +321,8 @@ function act(k){
   refresh();return
  }
  if(hero?.musket){
-  if(k==='q'){hero.aiming=!hero.aiming;refresh();return}
-  if(k==='e'||k===' '){muskets.trigger(hero);return}
+  if(k==='q'){aim.start(hero,source);refresh();return}
+  if(k==='e'||k===' '){aim.fire(hero);return}
   if(['j','k','v','g','b'].includes(k))return
  }
  if(hero&&!hero.level&&!hero.climb&&(k==='z'||k===' '&&!fight)){
@@ -346,6 +354,10 @@ function act(k){
  else if(k==='g')grapple()
  else if(k==='b')board()
  else if(k==='t'&&g.link)prepareBoarding()
+ else if(k==='r'&&g.link&&!hero?.level){
+  g.swingStyle=((g.swingStyle||0)+1)%swings.length
+  note('Crossing · '+swings[g.swingStyle])
+ }
  else if(k==='k'&&hero&&!hero.level&&!hero.stair){
   if(hero.climb)hero.climb.dir=-1
   else approach(lookout(s),()=>{hero.climb={p:0,dir:1};c.yaw=s.a;c.pitch=.22;c.first=true})
@@ -368,7 +380,7 @@ function content(tab,s){
  if(harbors.includes(tab))return harbor(g,g.ports[g.dock],tab)
  if(['Fleet','Factions','Chart'].includes(tab))return command(g,tab)
  if(tab==='Orders')return renderOrders(g,s,party,orderDetail)
- if(tab==='Controls')return '<h3>Take the helm</h3><p>W / S trim sail speed. A / D steer. R sets anchor or full sail. Drag to look, scroll to zoom. V switches tactical view. Turn until the ship is broadside. Guns shoot straight from each port. Lead moving targets and set distance with [ / ] or Orders. Q fires port, E starboard, Space fires the facing battery. L cycles shot. Close to 100 m and fire heavy shot square into the enemy’s side to smash through the hull. O opens orders. 1–5 choose crew stations.</p><h3>Go below</h3><p>F leaves or returns to the helm. Walk with WASD, Shift to sprint. K climbs to the lookout and back. Run aft into the stair opening to descend and forward to climb. J and U also guide you down and up. Space jumps on deck or ashore. During combat jump with Z. V changes perspective. Hold R beside a breach to patch with timber or pump anywhere below. On a gun deck Q / E fire that row.</p><h3>Board and capture</h3><p>Close to 68 m and press G. T calls your party up the stairs. B leads the swing from your nearest clear rail. G cuts the lines. J or left click swings the cutlass, Space dodges, Q guards, E fires a pistol, R rallies and N recalls. Land on the enemy deck. Defeat all defenders or hold two zones and break their resolve. Your flag rises automatically when you win. Defeat the Admiral aboard or sink the flagship.</p><h3>Musket</h3><p>Buy a musket in the Tavern. X draws or stows it on deck or ashore and switches back to cutlass and pistol in a fight. Toggle aim with Q or right click. Drag to look. Fire with E or left click. A fresh charge takes 3.9 seconds after recoil. On a controller use D-pad left to equip and the left and right triggers to aim and shoot. Hire assault sailors to lead boarding parties and musketeers to fire from your rail. In Orders choose Sailors, Gunports or Hold fire. To silence a cannon, shoot through the small gap beside or above its barrel. A spare hand can replace the gunner after 18 seconds.</p><h3>Trade and conquest</h3><p>Ask for trade news in a friendly Tavern. Compare the offers, load cargo, then set a course directly from a tip. M charts a course, Tab opens fleet command. H plots a course to the nearest pier. Press H within 18 m of its tip to dock. Close the shop to walk ashore. F returns to sea. Capture or sink the guard fleet and press H to claim the port. Alternatively, select the fort, bombard it, then land. Use Siege to send escorts. Sail over chests or press Y to steer to the nearest. Choose Sail ×4 on the chart or press 6 while underway. Combat slows time back to normal. Governors earn gold each minute.</p><p>Gamepad · Press a button to connect. Follow the icons for each station. The left stick steers or moves and the right stick looks. In menus use the D-pad to move, bottom face button to select, right face button to close and shoulders to change tabs. The right stick scrolls.</p>'
+ if(tab==='Controls')return '<h3>Take the helm</h3><p>W / S trim sail speed. A / D steer. R sets anchor or full sail. Drag to look, scroll to zoom. V switches tactical view. Turn until the ship is broadside. Guns shoot straight from each port. Lead moving targets and set distance with [ / ] or Orders. Q fires port, E starboard, Space fires the facing battery. L cycles shot. Close to 100 m and fire heavy shot square into the enemy’s side to smash through the hull. O opens orders. 1–5 choose crew stations.</p><h3>Go below</h3><p>F leaves or returns to the helm. Walk with WASD, Shift to sprint. K climbs to the lookout and back. Run aft into the stair opening to descend and forward to climb. J and U also guide you down and up. Space jumps on deck or ashore. During combat jump with Z. V changes perspective. Hold R beside a breach to patch with timber or pump anywhere below. On a gun deck Q / E fire that row.</p><h3>Board and capture</h3><p>Close to 68 m and press G. T calls your party up the stairs. R cycles Swing, High arc and Vault. B leads the crossing from your nearest clear rail. G cuts the lines. Check the crew count and rope cutters before grappling. Match their speed or shoot exposed defenders to delay the cutters. Launch before both ropes snap. Hold J or chain clicks for a slash, backhand, thrust and heavy overhead. Space dodges, Q guards, E fires a pistol, R rallies and N recalls. Land on the enemy deck. Defeat all defenders or hold two zones and break their resolve. Your flag rises automatically when you win. Defeat the Admiral aboard or sink the flagship.</p><h3>Musket</h3><p>Buy a musket in the Tavern. X draws or stows it on deck or ashore and switches back to cutlass and pistol in a fight. Hold Q, either mouse button or the Aim button. Drag to track your target and release to fire. E fires immediately. X stows without firing. A fresh charge takes 3.9 seconds after recoil. On a controller use D-pad left to equip and hold the left trigger to aim. Release to shoot or use the right trigger for quick fire. Hire assault sailors to lead boarding parties and musketeers to fire from your rail. Select an enemy ship to focus your volleys on its exposed crew. In Orders choose Sailors, Gunports or Hold fire. To silence a cannon, shoot through the small gap beside or above its barrel. A spare hand can replace the gunner after 18 seconds.</p><h3>Trade and conquest</h3><p>Ask for trade news in a friendly Tavern. Compare the offers, load cargo, then set a course directly from a tip. M charts a course, Tab opens fleet command. H plots a course to the nearest pier. Press H within 18 m of its tip to dock. Close the shop to walk ashore. F returns to sea. Capture or sink the guard fleet and press H to claim the port. Alternatively, select the fort, bombard it, then land. Use Siege to send escorts. Sail over chests or press Y to steer to the nearest. Choose Sail ×4 on the chart or press 6 while underway. Combat slows time back to normal. Governors earn gold each minute.</p><p>Gamepad · Press a button to connect. Follow the icons for each station. The left stick steers or moves and the right stick looks. In menus use the D-pad to move, bottom face button to select, right face button to close and shoulders to change tabs. The right stick scrolls.</p>'
  return '<h3>Chapter '+(g.chapter+1)+'  ·  '+objective(g)+'</h3><p>'+classes[s.kind].name+'  ·  '+g.prizes+' prizes  ·  '+g.kills+' ships sunk  ·  '+g.ports.filter(p=>p.owned).length+' territories</p>'+
  yardReport(g)+row('Captain’s log','Autosaves every 35 seconds at sea. Classic saves stay separate.',btn('Save voyage','save')+btn('Resume','close','gold'))+
  row('Music','<span id="music-status" aria-live="polite">'+(music?'Sailing and battle themes':'Music is muted')+'</span>','<input type="range" aria-label="Music" data-vol="music" value="'+music+'" min="0" max="1" step=".01">'+btn(audition?'Stop test':'Test battle music','testMusic'))+
@@ -377,6 +389,7 @@ function content(tab,s){
  row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+btn('Return to title','exit')
 }
 function show(tab,keep=false){
+ aim.cancel();holds.clear();pointer=null
  if(tab!=='Voyage')audition=false
  if(tab!=='Orders')orderDetail=''
  keys.clear()
@@ -397,7 +410,11 @@ function action(data){
  if(what==='start')return launch(a==='continue')
  if(what==='new')return put('#welcome',btn('Start over','start:fresh')+btn('Keep voyage','start:continue')+'<p>This replaces the 3D save on autosave.</p>')
  if(what==='salvage'&&!hero&&!g.link){recover(g,+a);return}
- if(what==='key')return act(a)
+ if(what==='key'){
+  // A touch Aim command is handled by pointerdown/up, never its trailing click.
+  if(a==='q'&&hero?.musket)return
+  return act(a)
+ }
  if(what==='close')return show('')
  if(what==='target'){g.target=g.target===+a?null:+a;refresh();return}
  if(what==='show'&&!crossing)return show(a)
@@ -511,8 +528,12 @@ addEventListener('keydown',e=>{
  if(['tab',' ','w','a','s','d'].includes(k))e.preventDefault()
  keys.add(k);if(!e.repeat)act(k)
 })
-addEventListener('keyup',e=>keys.delete(norm(e.key.toLowerCase())))
-addEventListener('blur',()=>{keys.clear();pointer=null;if(audition){audition=false;show('Voyage',true)}else if(!c.title&&!panel)show('Voyage')})
+addEventListener('keyup',e=>{
+ const k=norm(e.key.toLowerCase())
+ keys.delete(k)
+ if(k==='q')aim.release(hero,'keyboard')
+})
+addEventListener('blur',()=>{aim.cancel();holds.clear();keys.clear();pointer=null;if(audition){audition=false;show('Voyage',true)}else if(!c.title&&!panel)show('Voyage')})
 addEventListener('pagehide',()=>saveNow(false))
 addEventListener('resize',()=>w.size(quality))
 canvas.addEventListener('contextmenu',e=>{if(hero?.musket)e.preventDefault()})
@@ -522,13 +543,20 @@ document.addEventListener('pointerdown',e=>{
  let el=e.target.closest('button')
  if(e.pointerType==='touch'&&!touch){touch=true;setMode(names)}
  if(c.title||panel)return
+ if(hero?.musket&&((e.target===canvas&&e.pointerType==='mouse'&&(e.button===2||e.button===0))||el?.dataset.do==='key:q')){
+  // Capture on the stable canvas. The HUD buttons are rebuilt while aiming.
+  e.preventDefault()
+  canvas.setPointerCapture(e.pointerId)
+  pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,aim:true}
+  act('q',e.pointerId)
+  return
+ }
  if(el){
   let k=el.dataset.key||el.dataset.do?.split(':')[1]
   if(el.dataset.key||el.dataset.hold){
    keys.add(k);holds.set(e.pointerId,k)
   }
  }else if(e.target===canvas){
-  if(hero?.musket&&e.button===2){act('q');return}
   pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false}
   canvas.setPointerCapture(e.pointerId)
  }
@@ -541,9 +569,17 @@ addEventListener('pointermove',e=>{
 })
 function release(e){
  if(holds.has(e.pointerId)){keys.delete(holds.get(e.pointerId));holds.delete(e.pointerId)}
- if(pointer?.id===e.pointerId){if((fight||hero?.musket)&&e.button===0&&!pointer.moved&&e.type==='pointerup')act(hero?.musket?'e':'j');pointer=null}
+ if(aim.source===e.pointerId){
+  if(e.type==='pointerup')aim.release(hero,e.pointerId)
+  else aim.cancel()
+ }
+ if(pointer?.id===e.pointerId){
+  if(!pointer.aim&&(fight||hero?.musket)&&e.button===0&&!pointer.moved&&e.type==='pointerup')act(hero?.musket?'e':'j')
+  pointer=null
+ }
 }
 addEventListener('pointerup',release);addEventListener('pointercancel',release)
+canvas.addEventListener('lostpointercapture',release)
 const controller=new PadState()
 let names=null,touch=matchMedia('(pointer:coarse)').matches,lastMenuMove=0
 function setMode(next){
@@ -604,6 +640,10 @@ function pad(dt){
  if(layout!==names)setMode(layout)
  const bindings=p&&!panel?commands(context()).map:[]
  const pressed=controller.read(p,bindings)
+ if(aim.source==='pad'){
+  if(!p||aim.padIndex!==p.index||bindings[6]?.glyph!=='eye')aim.cancel()
+  else if(!p.buttons[6].pressed)aim.release(hero,'pad')
+ }
  if(!p)return [0,0]
  const axis=i=>Math.abs(p.axes[i])>.17?p.axes[i]:0
  if(panel){
@@ -619,7 +659,11 @@ function pad(dt){
   return [0,0]
  }
  look(axis(2)*dt*450,axis(3)*dt*360)
- for(const i of pressed)if(bindings[i]){act(bindings[i].key);if(panel)break}
+ for(const i of pressed)if(bindings[i]){
+  act(bindings[i].key,'pad')
+  if(aim.source==='pad')aim.padIndex=p.index
+  if(panel)break
+ }
  return [axis(0),-axis(1)]
 }
 function tick(dt,x,z){
@@ -634,10 +678,23 @@ function tick(dt,x,z){
  else if(!g.link){
   if(x||z){g.course=null;f.sail=clamp(f.sail+z*dt*.8);f.a-=x*dt*1.08*(.85-.025*f.kind)*(1+.13*f.refit[3])}
  }
+ if(aim.hero&&(hero!==aim.hero||hero.stun>0||hero.hp<=0||!hero.musket||f.sinking))aim.cancel()
  muskets.pose(hero,dt)
  muskets.update(dt)
  if(g.link&&!fight)dt*=.85
  simulate(g,dt,note,sound)
+ if(g.cutters&&!fight&&!crossing&&f===ship()&&active(f)){
+  const b=linked(),cut=severLine(g,b,party,volleyReport(g,b))
+  if(cut){
+   sound.play('snap')
+   c.shake=.15
+   if(cut===1)note('One rope left · Board now')
+   else{
+    f.sail=g.cutters.sail;f.order='Battle'
+    helm();note('They cut both ropes · Match speed or clear their deck with muskets')
+   }
+  }
+ }
  if(hero&&!fight&&hero.hp<=0){helm();note('Wounded · The first mate has the helm')}
  if(g.invasion&&!g.link&&!fight&&!f.sinking&&g.dock==null){
   let b=g.ships.find(v=>v.id===g.invasion&&active(v))
@@ -689,10 +746,11 @@ function frame(now){
  requestAnimationFrame(frame)
 }
 setMode(null)
-new ResizeObserver(entries=>{
- const height=entries[0].target.offsetHeight
- $('#hud').style.setProperty('--rail',height+'px')
-}).observe($('#controls'))
+const hudSize=new ResizeObserver(entries=>{
+ for(const {target} of entries)$('#hud').style.setProperty(target.id==='bars'?'--stores':'--rail',target.offsetHeight+'px')
+})
+hudSize.observe($('#controls'))
+hudSize.observe($('#bars'))
 ship().sail=1;ship().speed=7;g.t=8
 w.draw(.01,c,[])
 put('#welcome',save?btn('Continue voyage','start:continue')+btn('New voyage','new'):btn('New voyage','start:fresh'))

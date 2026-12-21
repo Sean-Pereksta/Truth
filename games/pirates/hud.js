@@ -1,4 +1,9 @@
 import {readyCount} from './boarding.js'
+import {crewProfile} from './opposition.js'
+import {defenderCount,boardingHands} from './brawl.js'
+import {assaultLimit} from './stations.js'
+import {volleyReport} from './firearms.js'
+import {lineRisk,lineWarning} from './lines.js'
 import {icon} from './icons.js'
 import {broadside,gunRange} from './battle.js'
 import {keyName} from './controls.js'
@@ -25,6 +30,18 @@ function shortcut(item,names){
   '<span class="verb">'+(held&&key==='r'?'Hold · ':'')+label+'</span></button>'
 }
 
+function matchup(g,s,b,info){
+ const {tier,name}=crewProfile(b),defenders=defenderCount(b)
+ const party=boardingHands({...s,order:'Board'})+Math.min(s.assault||0,assaultLimit(s))
+ const hit=volleyReport(g,b),risk=lineRisk(s,b,hit)
+ const warning=risk?(risk.delay?'Cutters delayed '+risk.delay+'s':risk.fast?'Cutters · Match speed':'Rope cutters'):''
+ const threat='<span class="crew-rank rank'+tier+'">'+(defenders?name+' · '+defenders+' defending':'Empty deck')+'</span>'
+ const guns=b.musketeers?'<span>'+symbol('musket')+b.musketeers+(b.musketeers===1?' marksman':' marksmen')+'</span>':''
+ const losses=hit?'<span class="loss">'+hit.losses+' down</span>':''
+ return '<div class="matchup">'+info+'<div class="scout"><span>'+(s.crew<5?'Need 5 hands':party+' ready')+'</span>'+threat+guns+
+  (warning?'<span class="risk">'+symbol('cut')+warning+'</span>':'')+losses+'</div></div>'
+}
+
 export function renderHUD(put,ctx,deck,names){
  const {g,s,p,b,l,hero,fight,crossing}=ctx
  const holes=s.holes.filter(h=>!h.patched).length
@@ -36,12 +53,14 @@ export function renderHUD(put,ctx,deck,names){
  const duty=(!hero&&!fight&&(s.musketeers||s.assault||missing))?'<small>'+
   [s.musketeers?symbol('musket')+s.musketeers+' '+({Deck:'Sailors',Ports:'Gunports',Hold:'Holding'}[s.musketOrder||'Deck']):'',
    s.assault?symbol('sword')+s.assault:'',missing?missing+' guns silent':''].filter(Boolean).join(' · ')+'</small>':''
+ const casualties=!fight&&volleyReport(g,s)
+ const loss=casualties?'<em>'+symbol('musket')+'Under fire · '+casualties.losses+' lost</em>':''
  const demand=g.treaties?.pending,construction=yardStatus(g)
  const call=demand&&!fight&&!l?'<button class="ultimatum" data-do="show:Factions">'+houses[demand.flag]+' · '+Math.ceil(demand.until-g.t)+'s</button>':''
  const status=fight?'<span>'+fight.allies+' vs '+fight.foes+(fight.members?.some(u=>u.hp&&u.foe&&u.entering)?' · Reinforcements':'')+'</span><span>Resolve '+Math.ceil(fight.resolve)+'%</span>':
   '<span title="Crew">'+symbol('crew')+s.crew+'</span><span title="Fleet">'+symbol('fleet')+fleet(g).length+'</span><span title="Timber">'+symbol('timber')+g.wood+'</span><span title="Gold">'+symbol('gold')+g.gold.toLocaleString('en-US')+'</span>'
  put('#bars','<div class="vessel">'+symbol(deck.mark)+'<b>'+(fight?'Captain':s.name)+'</b><strong>'+pct(health)+'</strong></div>'+
-   meter(health,fight?'Health':'Hull')+'<div class="stores">'+status+'</div>'+duty+damage+depth+
+   meter(health,fight?'Health':'Hull')+'<div class="stores">'+status+'</div>'+duty+loss+damage+depth+
    (construction&&!fight?'<small>'+symbol('hammer')+construction+'</small>':'')+call)
  const heading=(360+Math.round(-s.a*180/Math.PI)%360)%360
  const headingText=heading+'° · '+(s.speed*1.944).toFixed(1)+' kn · '+pct(s.sail)+' sail'
@@ -57,7 +76,7 @@ export function renderHUD(put,ctx,deck,names){
  let info=''
  if(crossing)info='Boarding '+l.name
  else if(hero?.onSteps)info=hero.onSteps.dir>0?'Descending · Move forward or back':'Climbing · Move forward or back'
- else if(hero?.musket)info=hero.reload>0?'Reloading · '+hero.reload.toFixed(1)+' s':hero.aiming?hero.sight||'Aiming':'Musket ready'
+ else if(hero?.musket)info=hero.reload>0?'Reloading · '+hero.reload.toFixed(1)+' s':hero.aiming?(hero.sight?hero.sight+' · ':'')+'Release to fire':'Hold Aim · Release to fire'
  else if(fight)info=fight.zones.map(z=>'<span class="zone">'+z.name+meter(z.progress,z.name)+'</span>').join('')
  else if(hero?.host.r)info=hero.host.name+' · '+houses[hero.host.faction]
  else if(hero?.level){
@@ -74,6 +93,8 @@ export function renderHUD(put,ctx,deck,names){
   const ready=Math.max(0,Math.ceil(g.winched-g.t))
   info=l.name+' · '+(ctx.party?readyCount(ctx.party)+' at rail':pct(l.hp/l.max)+' hull')+' · '+(ready?'Winching '+ready+' s':
    hero?.route?'Moving to the rail':ctx.party?'Board when ready':(l.crew||l.musketeers||l.assault)?'Board or cut lines':'Board to secure the ship')
+  const warning=lineWarning(g)
+  if(warning)info='<div class="matchup">'+info+'<div class="scout"><span class="risk">'+symbol('cut')+warning+'</span></div></div>'
  }
  else if(!hero&&canDock(s,p)&&(!b||g.course?.berth))info=p.name+' · Alongside the pier'
  else if(!hero&&g.course?.berth)info=g.course.name+' · '+Math.ceil(pierDistance(s,g.ports[g.course.portId]))+' m to pier'
@@ -89,5 +110,6 @@ export function renderHUD(put,ctx,deck,names){
   if(s.heavyUntil>g.t)info='<em>Heavy hit · '+pct(s.hp/s.max)+' hull</em>'
   else if(b?.heavyUntil>g.t)info='<strong>Heavy hit</strong> '+b.name+' · '+pct(b.hp/b.max)+' hull'
  }
+ if(!hero&&!l&&b?.deck&&hostile(g,b)&&dist(s,b)<200)info=matchup(g,s,b,info)
  put('#combat',info)
 }
