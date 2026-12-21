@@ -29,7 +29,7 @@ function visible(group){
  })
  return matrices
 }
-test('All 20 full rosters fit below deck clear of carriages, working gunners, stairs and masts',()=>{
+test('Every full roster fits below deck clear of carriages, working gunners, stairs and masts',()=>{
  for(const [kind,k] of classes.entries()){
   const s=crewed(kind),hands=reserveHands(s)
   assert.equal(hands.length,s.crew+s.assault,k.name)
@@ -51,10 +51,11 @@ test('All 20 full rosters fit below deck clear of carriages, working gunners, st
  }
 })
 
-test('Hands on narrow brigs and corvettes can walk past the casks to the stairs',()=>{
- for(const kind of [5,9]){
+test('Hands on all single-deck hulls can walk past the casks to the stairs',()=>{
+ for(const [kind,ship] of classes.entries()){
+  if(ship.rows!==1)continue
   const s=crewed(kind),stairs=landing(s,-1)
-  for(const hand of reserveHands(s))assert.ok(pathTo(s,hand.level,hand,stairs),hand.id)
+  for(const hand of reserveHands(s))assert.ok(pathTo(s,hand.level,hand,stairs),ship.name+' '+hand.id)
  }
 })
 
@@ -96,4 +97,19 @@ test('Only the detached sailors leave their berths, including swaps of the same 
  s.crew=0;s.assault=0
  renderReserve(group,s)
  assert.equal(visible(group).length,0)
+})
+
+test('Casualties among the first wave keep uncalled assault and regular berths visible',()=>{
+ const s=crewed(11),group=model(),hands=reserveHands(s)
+ assert.equal(s.assault,40)
+ s.detached=new Set(['assault:1','reserve:1'])
+ s.crew--;s.assault--
+ renderReserve(group,s)
+ assert.equal(reserveHands(s),hands)
+ assert.equal(visible(group).length,hands.length-2)
+ s.detached.add('assault:39')
+ renderReserve(group,s)
+ assert.equal(visible(group).length,hands.length-3)
+ delete s.detached
+ assert.equal(reserveHands(s).length,s.crew+s.assault)
 })

@@ -4,7 +4,7 @@
 
 Serve the repository root over HTTP or HTTPS and open `/games/pirates/`. The game uses WebGL 2 and the existing Three.js r160 module at `games/stonefall/three.module.js`. The classic game remains available via `classic.html` with its own save.
 
-The 3D campaign uses `pirates.meridian.1` in browser storage. Continue a 32-port voyage to carry its fleet and holdings onto the larger chart. Ports retain their IDs and ships move with the nearest old island. Save at sea or in port between encounters. Returning to a save starts you at the helm or aboard the lifeboat you were piloting.
+The 3D campaign uses `pirates.meridian.1` in browser storage. Continue a 32-port voyage to carry its fleet and holdings onto the larger chart. Ports retain their IDs and ships move with the nearest old island. Save at sea or in port between encounters. Returning to a save starts you at the helm, aboard your lifeboat or on the island where you left it.
 
 ## First voyage
 
@@ -82,7 +82,11 @@ One gold sleeve stripe marks a veteran, two mark an elite. Fallen sailors stay o
 
 Aim with the center sight. A musket ball travels from the barrel, so give a moving target a little lead and keep your muzzle clear of masts and rails. The crew needs about four seconds to recover from recoil and reload. An ordinary sailor will usually go down with one direct hit. Officers have more health. Both boarding parties use muskets at range and switch to blades up close. A direct cannon strike can take a fighter out in one hit.
 
-Grapple within 68 m. Press T to call a boarding party from its stations. Watch the count as the sailors come up the stairs. B starts the crossing when the ships are alongside. Ready sailors swing with you, and later arrivals follow. Move along the rail to choose your crossing point. G releases the lines. Heavy ships can break a much smaller vessel in two with a fast bow strike.
+Grapple within 68 m with **G**. Press **T** to muster the first wave. A light frigate can send up to 20 regular sailors and 16 assault troops. Larger ships can send up to 24 regulars and 16 assault troops. Musketeers ordered to board come along too. The Tavern's **Fill party** option hires assault troops for available berths, from 12 on a cutter to 80 on the Sea God.
+
+During a ship-to-ship assault, press **T** again (D-pad down) to call up to ten more fighters at a time, every four seconds. The prompt shows how many can come. At least four regulars and all assigned repair and pump crews stay aboard. The receiving deck's size limits how many fighters can join at once.
+
+ Watch the count as the sailors come up the stairs. B starts the crossing when the ships are alongside. Ready sailors swing with you, and later arrivals follow. Move along the rail to choose your crossing point. G releases the lines. Heavy ships can break a much smaller vessel in two with a fast bow strike.
 
 Walk into the stairs from the bow end to descend or from the stern end to climb. You can pause or reverse on the steps. J and U still guide you there. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
 
@@ -94,6 +98,8 @@ Ships from 34 m carry one lifeboat. Ships from 54 m carry two. Leave the helm wi
 
 - Steer with A/D and use W/S to drive forward or reverse. Hold Shift to boost from 24 to 29 m/s. Drag to look around. The boat has 65 hull points. Hard collisions and cannon fire can sink it. A marksman can hit you directly. Use X to switch weapons, right click to aim, left click to fire and R to reload.
 - Come alongside a clear rail and press E. The captain catches the nearest ladder or hooks a rope ladder over the rail and climbs aboard. You remain exposed to musket fire during the ascent. On your own ships you climb aboard and take command. An empty berth can recover the boat. At a friendly pier the Shipyard replaces missing boats for 40 gold each.
+- Pull alongside a beach or pier and press **E** to land. If a ship is also within reach, use **H** for the shore. Explore with WASD, search inland with **E** and open the arms dealer with **I** at friendly ports. The flagship must dock for trade and shipyard services.
+- Follow the boat marker back to the landing spot and press **F** to push off. The boat keeps its damage. On a hostile island you fight alone and can retreat to the boat. Defeat the garrison after the fort or its guards fall to capture the port.
 - At an enemy rail E starts a solo raid. Your crew stays behind. Win the deck fight to take the prize or press N to swim away. A raid costs the boat. Space in the lifeboat also jumps overboard. Head for a friendly rope ladder before you run out of air.
 
 At Tempest Reach the Dread Admiral sails with two escorts. The Admiral can answer threats on both sides and split repair and pump duties while the batteries keep firing. A disabled pump and successive waterline hits can still overwhelm the watch.

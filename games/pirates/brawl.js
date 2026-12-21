@@ -1,4 +1,4 @@
-import {dutyCounts} from './duties.js'
+import {dutyCounts,fallenHand} from './duties.js'
 // Self-contained boarding and shore-party simulation. All positions are local
 // to the prize or island, so maneuvers and waves cannot displace a fighter.
 import { bearing, clamp, dist } from './voyage.js';
@@ -17,8 +17,11 @@ const cooldowns={slash:.51,shoot:4.5,guard:.52,dash:2.6,rally:16};
 const attackTime=(u,shot)=>u.hero?(shot?.37:.49):u.assault?.65:(shot?.89:.82);
 const available=(n,limit)=>max(0,min(limit,floor(n)));
 
-// The regular detachment leaves at least four hands on the flagship.
-export const boardingHands=flag=>available(dutyCounts(flag).free-4,min(9,ceil(Math.sqrt(flag.crew)*.42)+(flag.order==='Board'?3:0)));
+// Send a first wave suited to the size of the crew. Reserve the helm and
+// three deck hands, and leave assigned repair and pump watches at work.
+export const boardingHands=flag=>available(dutyCounts(flag).free-4,
+  min(24,ceil(Math.sqrt(flag.crew)*1.6)+(flag.order==='Board'?4:0)));
+export const boardingAssault=flag=>available(flag.assault||0,min(16,assaultLimit(flag)));
 
 // A full assault party on a captured cutter can crowd the hatch. Reserve
 // the captain's landing spot and spread each rank onto open planks.
@@ -33,10 +36,21 @@ export function deploy(f,x,z,occupied=f.units){
       if(open(p)&&clearLine(f.host,0,f.members?start:p,p))return p;
     }
   }
+  // A packed cutter's stern may be full while its bow is still free.
+  // Only initial placement can use a distant plank. An actor physically
+  // walking to a post still needs an unobstructed route.
+  if(!f.members){
+    const s=f.host;
+    for(let z=-s.length*.435;z<s.length*.44;z+=.8)
+      for(let x=-s.beam*.5+.48;x<s.beam*.5;x+=.8){
+        const p={x,z};
+        if(open(p)&&clearLine(s,0,p,p))return p;
+      }
+  }
   return start;
 }
 
-export function begin(host,flag,hero,island=false,opponent=host){
+export function begin(host,flag,hero,island=false,opponent=host,staging=false){
   const span=island?host.r:host.length;
   // Keep the arrival clear of the stair lip so both sides can reach the captain.
   if(island)hero.y=ground(host,hero.x,hero.z)??hero.y;
@@ -45,11 +59,12 @@ export function begin(host,flag,hero,island=false,opponent=host){
     hero.y??=host.deck;
   }
   // The assault detachment has its own berths. The deck marksmen stay aboard.
-  const regulars=boardingHands(flag);
+  const solo=island&&hero.ashore;
+  const regulars=solo?0:island?min(10,boardingHands(flag)):boardingHands(flag);
   const defenders=island?min(13,4+host.level+ceil(host.fort*.036))
     :available(opponent.crew,min(14,ceil(2+Math.sqrt(opponent.crew)*.61)));
-  const allies=regulars+available(flag.assault||0,assaultLimit(flag));
-  const foes=defenders+(island?0:available(opponent.assault||0,assaultLimit(opponent)));
+  const allies=regulars+(solo?0:island?min(8,boardingAssault(flag)):boardingAssault(flag));
+  const foes=defenders+(island?0:boardingAssault(opponent));
   const zones=(island?['Quay','Market','Fort']:['Helm','Guns','Bow']).map((name,i)=>({
     name,x:0,z:(island?[.72,.53,.315]:[.25,0,-.265])[i]*span,
     progress:0,radius:clamp(span*(island?.075:.1),2.4,5.8)
@@ -72,7 +87,7 @@ export function begin(host,flag,hero,island=false,opponent=host){
       }
       if(island){
         if(ground(host,x,z)==null)x=side*.85;
-      }else{
+      }else if(!staging){
         z=clamp(z,-span*.4,span*.388);
         const spawn=deploy(fight,x,z);
         if(spawn){x=spawn.x;z=spawn.z;}
@@ -363,7 +378,7 @@ function hurt(f,u,v,power,shot,emit){
       const ship=v.origin||(v.foe?f.opponent:f.flag),roster=v.specialist?'musketeers':v.assault?'assault':'crew';
       if(roster==='crew')ship.crew=max(0,ship.crew-1);
       else loseSpecialist(ship,roster,v.grade,-1,v.role?.id);
-      if(v.station&&!v.specialist&&!v.station.id.startsWith('watch:'))ship.detached?.delete(v.station.id);
+      fallenHand(ship,v.station);
     }
   }
 }

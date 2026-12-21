@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {classes,dist,local,newGame,point,spawn} from './voyage.js'
 import {freePoint} from './traversal.js'
 import {hullHalf} from './ship.js'
-import {alongside,boatCapacity,canJumpBoat,launchSeat,launchSeats,launchTick,lowerBoat,recoverBoat,restockBoats} from './launch.js'
+import {floor,ground} from './islands.js'
+import {alongside,boatCapacity,canJumpBoat,launchSeat,launchSeats,launchTick,lowerBoat,recoverBoat,restockBoats,shoreLanding} from './launch.js'
 
 function crew(kind=10){
  const g=newGame()
@@ -160,7 +161,51 @@ test('A shallow launch can approach land but stops on the beach or the end of th
   b.x=p.x+(quay?0:30);b.z=p.z+p.r+60;b.a=0;b.speed=29
   launchTick(g,h,3,0,1,true)
   if(quay)assert.ok(b.z>=p.z+p.r+29)
-  else assert.ok(dist(b,p)>p.r)
+  else for(const offset of [-2,0,2]){
+   const tip=point(b,0,offset)
+   assert.ok(floor(p,tip.x-p.x,tip.z-p.z)<0)
+  }
+  assert.equal(shoreLanding(g,h).pier,quay)
   assert.ok(b.hp>0)
  }
+})
+test('A slow lifeboat can land on each coast and reverse out without taking damage',()=>{
+ const {g,h}=crew()
+ lowerBoat(g,h);launchTick(g,h,1)
+ const b=h.launch
+ for(const port of g.ports.filter((_,i)=>i%12===0)){
+  for(let i=0;i<8;i++){
+   const a=i*Math.PI/4
+   Object.assign(b,{x:port.x+Math.sin(a)*(port.r+36),z:port.z+Math.cos(a)*(port.r+36),a,speed:0})
+   assert.equal(shoreLanding(g,h),null)
+   launchTick(g,h,11,0,.25)
+   const land=shoreLanding(g,h)
+   assert.equal(land?.port,port)
+   assert.equal(land.pier,i===0)
+   assert.equal(land.y,ground(port,land.x,land.z))
+   assert.ok(land.y>0)
+   assert.ok(Math.hypot(port.x+land.x-b.x,port.z+land.z-b.z)<=6.001)
+   const initial=dist(b,port)
+   launchTick(g,h,2,0,-1)
+   assert.ok(dist(b,port)>initial+6)
+   assert.equal(shoreLanding(g,h),null)
+   assert.equal(b.hp,b.max)
+  }
+ }
+})
+test('Both sides of a pier are accessible from a live launch in the water',()=>{
+ const {g,h}=crew(),port=g.ports[0]
+ lowerBoat(g,h)
+ const b=h.launch
+ for(const side of [-1,1]){
+  Object.assign(b,{x:port.x+side*5,z:port.z+port.r+12,lowering:0})
+  const land=shoreLanding(g,h)
+  assert.ok(land.pier&&Math.sign(land.x)===side)
+  assert.equal(land.z,port.r+12)
+  assert.equal(land.y,ground(port,land.x,land.z))
+ }
+ b.lowering=.5
+ assert.equal(shoreLanding(g,h),null)
+ b.lowering=0;b.hp=0
+ assert.equal(shoreLanding(g,h),null)
 })

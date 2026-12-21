@@ -1,7 +1,7 @@
 import {dutyCounts} from './duties.js'
 import {ammo,classes,breachDeck,clamp,orders,rate} from './voyage.js'
 import {gunManned,gunsOnSide,assaultLimit} from './stations.js'
-import {boardingHands} from './brawl.js'
+import {boardingHands,boardingAssault} from './brawl.js'
 import {gunRange,maxGunRange} from './battle.js'
 import {veteranSummary} from './volunteers.js'
 import {icon} from './icons.js'
@@ -24,9 +24,10 @@ function boarding(s,party){
  }
  if(s.crew<5)return 'Need 5 crew'
  // Grappling sets Board before muster, regardless of the current watch.
- const ready=boardingHands({...s,order:'Board'})+Math.min(s.assault||0,assaultLimit(s))+
+ const first=boardingAssault(s),reserve=Math.min(s.assault||0,assaultLimit(s))-first
+ const ready=boardingHands({...s,order:'Board'})+first+
   (s.soldierOrder==='board'?(s.musketeers||0):0)
- return ready+' ready to board'
+ return ready+' ready to board'+(reserve>0?' · '+reserve+' assault in reserve':'')
 }
 
 function deckDetails(g,s,sides,holes){

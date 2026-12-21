@@ -32,6 +32,22 @@ function verify(ctx,role,expected){
   return map
 }
 
+test('Beach and ship boarding commands follow the captain and count available relief',()=>{
+  const h=voyage(),pilot={host:h.s,launch:{hp:65,max:65}}
+  const landing={...h,hero:pilot,shore:{port:h.p}}
+  verify(landing,'Lifeboat',{3:['e','Land']})
+  verify({...landing,boatTarget:h.s},'Lifeboat',{3:['e','Board'],1:['h','Land']})
+  const hero={host:h.p,x:0,z:0,ashore:{x:0,z:0}}
+  const beside=verify({...h,hero},'Ashore',{1:['f','Embark']})
+  assert.equal(beside[3],undefined)
+  hero.z+=10
+  verify({...h,hero},'Ashore',{1:['f','Find boat'],3:['e','Search']})
+  hero.weapon={style:'bayonet'}
+  verify({...h,hero},'Ashore',{15:['e','Search'],3:['brace','Block',true]})
+  const wave=verify({...melee(h),l:h.b,raiders:10,party:{nextCall:5,elapsed:3}},'Boarding',{13:['t','Call +10']})
+  assert.equal(wave[13].cool,2)
+})
+
 test('Helm prompts track sail, shot timers, loot, fast travel and boarding eligibility',()=>{
   const h=voyage(),{s,g}=h
   s.sail=0;s.lastPort=g.t-rate(s)+1.1;s.lastStarboard=g.t-rate(s)-1

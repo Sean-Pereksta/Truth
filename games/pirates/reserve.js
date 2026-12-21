@@ -8,16 +8,18 @@ import {boardingWatch} from './crew.js'
 // The muster and renderer share these exact ship-local coordinates.
 const berths=new WeakMap(),views=new WeakMap()
 function layout(s){
- const spaces=[],hatch=s.length*.22,step=s.kind===4||s.kind===9?.915:s.rows===1?1:1.45
+ // Leave a continuous route between the new assault berths and the hatch.
+ // The narrowest gun decks align files with gaps between their carriages.
+ const tight=[2,4,6,7].includes(s.kind)
+ const spaces=[],hatch=s.length*.22,step=tight?.915:s.kind===9?.95:s.rows===1?1:1.45
+ const stride=tight?.95:s.kind===9?1.075:step
  for(let level=1;level<=s.rows;level++){
   const y=s.deck-2.65*level,boxes=deckObstacles(s,level)
   const guns=gunsOnSide(s,1).filter(g=>g.level===level)
   // Both sides mirror each other. Keep a central passage around the masts
   // and clear of the companionway, working gun crews and pump stations.
-  // The corvette has just one deck. Line the spare hands up between gun ports.
-  const stride=s.kind===9?.74*s.length/(2*guns.length):step
   for(let row=Math.ceil(-.43*s.length/stride);row<=.404*s.length/stride;row++){
-   const z=row*stride,half=hullHalf(s,z+.4*Math.sign(z),y)
+   const z=(row-(s.kind===6?.5:0))*stride,half=hullHalf(s,z+.4*Math.sign(z),y)
    for(let x=step<1?1.01:1.12;x+.5<=half;x+=step){
     if(Math.abs(z-hatch)<2&&x<half*.2+.72)continue
     // Each berth needs an exit into the aisle. A gap behind a barrel can
@@ -51,6 +53,10 @@ function layout(s){
 export function reserveHands(s){
  let plan=berths.get(s)
  if(!plan)berths.set(s,plan=layout(s))
+ // Muster snapshots these exact stations before creating the detachment.
+ // Its set hides both departing hands and casualties until stand-down.
+ // Truncating the list after each loss would also erase a living reserve.
+ if(s.detached&&plan.list)return plan.list
  // Visible swivel crews already have a station above and must not also
  // appear as idle hands on the gun deck.
  const n=Math.max(0,s.crew-boardingWatch(s).length-(s.gunWatch?.length||0)),k=s.assault||0

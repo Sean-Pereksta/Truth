@@ -1,6 +1,7 @@
 import {Vector3} from '../stonefall/three.module.js'
 import {hullHalf,deckObstacles,mastLocations,ladders,mastPart,nestHeight} from './ship.js'
 import {loseSpecialist} from './volunteers.js'
+import {fallenHand} from './duties.js'
 import {railIntact,sceneryKey} from './scenery.js'
 import {clamp, dist, local, point} from './voyage.js'
 
@@ -245,6 +246,7 @@ export function rescueParty(f,dt){
    const s=u.origin||(u.foe?f.opponent:f.flag)
    if(u.assault||u.specialist)loseSpecialist(s,u.specialist?'musketeers':'assault',u.grade,-1,u.role?.id)
    else s.crew=Math.max(0,s.crew-1)
+   fallenHand(s,u.station)
    if(u.foe)f.foes--;else f.allies--
   }
  }

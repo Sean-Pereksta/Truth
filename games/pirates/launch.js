@@ -1,6 +1,7 @@
 import {active,clamp,dist,local,point} from './voyage.js'
 import {coast} from './regions.js'
 import {hullHalf} from './ship.js'
+import {floor,ground,shore} from './islands.js'
 
 // Davits store an empty-slot mask rather than a count. Recovering the port
 // boat on a two-boat ship must not make the starboard one disappear.
@@ -71,10 +72,47 @@ function beach(p,b,r){
   const dx=2.93+r-Math.abs(x),dz=tip+r-z
   return dx<dz?{x:Math.sign(x)||1,z:0,depth:dx}:{x:0,z:1,depth:dz}
  }
- // The shallow boat can cross the outer shoal, but not the beach. Allow
- // extra room on the rugged headland opposite the sheltered fairway.
- const d=Math.hypot(x,z),depth=p.r*(1+.089*clamp(1-z/(d||1)))+r-d
- if(depth>0)return {x:x/(d||1),z:d?z/d:1,depth}
+ // Close to shore, use the actual terrain triangles. The rendered coast
+ // has coves and high rocky outcrops well beyond the level sand.
+ const d=Math.hypot(x,z)
+ if(d>1.1*p.r+2*r)return
+ const gap=(shore(p,x,z)-.98)*p.r
+ if(gap>2*r)return
+ if(gap<-.11*p.r)return {x:x/(d||1),z:d?z/d:1,depth:r-gap}
+ const y=floor(p,x,z)
+ const nx=floor(p,x-.5,z)-floor(p,x+.5,z)
+ const nz=floor(p,x,z-.5)-floor(p,x,z+.5)
+ const slope=Math.hypot(nx,nz)
+ if(slope<.01||x*nx+z*nz<=0){
+  if(y>=-.1)return {x:x/d,z:z/d,depth:r}
+  return
+ }
+ const depth=r+(y+.1)/slope
+ if(depth>0)return {x:nx/slope,z:nz/slope,depth}
+}
+
+// Return a foot position in the island's local frame, leaving the boat
+// where the captain pulled up. Quay landings clear the posts and handrails.
+export function shoreLanding(g,h){
+ const b=h?.launch
+ if(!b||b.lowering>0||b.hp<=0||h.hp<=0||h.boardClimb||!g.ports?.length)return null
+ const reach=6
+ for(const port of coast(g,b)){
+  const dx=b.x-port.x,dz=b.z-port.z,d=Math.hypot(dx,dz)
+  if(!d||d>port.r+27+reach)continue
+  const x=clamp(dx,-1.85,1.85),z=clamp(dz,port.r*.77+1,port.r+26)
+  if(Math.hypot(x-dx,z-dz)<=reach)return {port,x,y:ground(port,x,z),z,pier:true}
+  // The outer sand lies below the tide. Step inland just far enough for
+  // solid footing, rejecting obstructions and slopes the captain cannot walk.
+  const edge=(shore(port,dx,dz)-.977)*port.r
+  if(edge>reach)continue
+  for(let inset=1.5;inset<=reach;inset+=.25){
+   const k=1-inset/d,x=dx*k,z=dz*k
+   const y=ground(port,x,z)
+   if(y>=.32&&y<=2.15)return {port,x,y,z,pier:false}
+  }
+ }
+ return null
 }
 function safeDrop(g,s,v){
  const at=point(s,v.x+v.side*2.35,v.z)

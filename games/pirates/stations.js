@@ -3,7 +3,7 @@ import {classes,clamp} from './voyage.js'
 import {hullHalf} from './ship.js'
 
 // Specialists have their own berths. A full complement can still sign them on.
-export const assaultLimit=s=>clamp(Math.floor(s.length/9),2,8)
+export const assaultLimit=s=>s.assaultBerths??classes[s.kind]?.assaultBerths??clamp(Math.floor(s.length*.6),12,80)
 export const musketLimit=s=>s.musketBerths??classes[s.kind]?.musketBerths??clamp(Math.floor(s.length/5.5),3,16)
 export const gunCount=(s,level)=>Math.floor(s.guns/2/s.rows)+(level<=s.guns/2%s.rows?1:0)
 const layouts=new WeakMap()
