@@ -7,7 +7,7 @@ import {initDiplomacy} from './diplomacy.js'
 import {world} from './ocean.js'
 import {Sound,voyageMusic} from './sound.js'
 import {ground} from './islands.js'
-import {awardPrize,crewLeft,muster,releaseParty,advanceParty,standDown} from './boarding.js'
+import {awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
 import {runStairs,walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,landing,lookout} from './traversal.js'
 import {fire,adjustRange,gunRange} from './battle.js'
 import {begin,strike,fightTick} from './brawl.js'
@@ -136,10 +136,11 @@ function approach(target,onArrival){
  if(!path)return note('Step out into the aisle and try again')
  h.route={path,onArrival}
 }
-function takePrize(b){
- const f=ship(),defended=g.ports[b.guard]
- if(!awardPrize(g,f,b))return
- if(b.id===g.link){f.order='Battle';helm()}
+function takePrize(){
+ const f=ship(),b=fight.opponent,defended=g.ports[b.guard]
+ const taken=awardPrize(g,fight)
+ f.order='Battle';helm()
+ if(!taken)return note('Boarding ended without a prize')
  note(b.name+' joins your fleet  ·  +240 gold'+(defended&&!guards(g,defended).length?'  ·  Dock to claim '+defended.name:''))
 }
 function dock(){
@@ -185,12 +186,10 @@ function walk(dt,x,z){
   Object.assign(h,swingSample(s,b,a.from,a.to,a.p))
   if(crossing===1){
    crossing=0
-   // Switch coordinate frames at the exact end of the rope, keeping health
-   // and the landing chosen at the rail. Never redeploy the captain.
-   Object.assign(h,{host:b,x:a.to.x,y:b.deck,z:a.to.z,swing:null,action:'idle',phase:0,foe:false})
-   fight=party;fight.hero=h;fight.dodge=1.2
+   if(!landCaptain(party,h)){helm();return}
+   fight=party
    c.yaw=b.a-g.side*.47;c.pitch=.41
-   note('Hold two zones or defeat the defenders')
+   note('Defeat the defenders or hold two zones and break their resolve')
   }
   return
  }
@@ -277,10 +276,9 @@ function walk(dt,x,z){
     show('Governor')
    }else if(defence){
     let b=linked()
-    if(b&&!crewLeft(b)){takePrize(b);return}
     if(b){b.hp=Math.max(1,b.hp-60);b.rig*=.68}
     helm();note('Raid repelled  ·  Their rigging is damaged')
-   }else takePrize(s)
+   }else takePrize()
   }else if(result==='lose'){if(defence)ship().hp-=65;ship().order='Battle';helm();g.gold=Math.max(0,g.gold-100);note('Repelled! The first mate took command.')}
  }
 }
@@ -348,9 +346,6 @@ function act(k){
  else if(k==='g')grapple()
  else if(k==='b')board()
  else if(k==='t'&&g.link)prepareBoarding()
- else if(k==='c'&&linked()&&g.t>=g.winched){
-  let b=linked();if(b.kind!==19&&b.hp<=b.max*.3)takePrize(b);else note(b.kind===19?'Defeat the Admiral’s defenders':'Board or reduce hull to 30%')
- }
  else if(k==='k'&&hero&&!hero.level&&!hero.stair){
   if(hero.climb)hero.climb.dir=-1
   else approach(lookout(s),()=>{hero.climb={p:0,dir:1};c.yaw=s.a;c.pitch=.22;c.first=true})
@@ -373,7 +368,7 @@ function content(tab,s){
  if(harbors.includes(tab))return harbor(g,g.ports[g.dock],tab)
  if(['Fleet','Factions','Chart'].includes(tab))return command(g,tab)
  if(tab==='Orders')return renderOrders(g,s,party,orderDetail)
- if(tab==='Controls')return '<h3>Take the helm</h3><p>W / S trim sail speed. A / D steer. R sets anchor or full sail. Drag to look, scroll to zoom. V switches tactical view. Turn until the ship is broadside. Guns shoot straight from each port. Lead moving targets and set distance with [ / ] or Orders. Q fires port, E starboard, Space fires the facing battery. L cycles shot. Close to 100 m and fire heavy shot square into the enemy’s side to smash through the hull. O opens orders. 1–5 choose crew stations.</p><h3>Go below</h3><p>F leaves or returns to the helm. Walk with WASD, Shift to sprint. K climbs to the lookout and back. Run aft into the stair opening to descend and forward to climb. J and U also guide you down and up. Space jumps on deck or ashore. During combat jump with Z. V changes perspective. Hold R beside a breach to patch with timber or pump anywhere below. On a gun deck Q / E fire that row.</p><h3>Board and capture</h3><p>Close to 68 m and press G. T calls your party up the stairs. B leads the swing from your nearest clear rail. G cuts the lines. J or left click swings the cutlass, Space dodges, Q guards, E fires a pistol, R rallies and N recalls. Hold two zones and break morale. Eliminate the defenders to capture automatically. At 30% hull, C also claims an ordinary prize. Defeat the Admiral aboard or sink the flagship.</p><h3>Musket</h3><p>Buy a musket in the Tavern. X draws or stows it on deck or ashore and switches back to cutlass and pistol in a fight. Toggle aim with Q or right click. Drag to look. Fire with E or left click. A fresh charge takes 3.9 seconds after recoil. On a controller use D-pad left to equip and the left and right triggers to aim and shoot. Hire assault sailors to lead boarding parties and musketeers to fire from your rail. In Orders choose Sailors, Gunports or Hold fire. To silence a cannon, shoot through the small gap beside or above its barrel. A spare hand can replace the gunner after 18 seconds.</p><h3>Trade and conquest</h3><p>Ask for trade news in a friendly Tavern. Compare the offers, load cargo, then set a course directly from a tip. M charts a course, Tab opens fleet command. H plots a course to the nearest pier. Press H within 18 m of its tip to dock. Close the shop to walk ashore. F returns to sea. Capture or sink the guard fleet and press H to claim the port. Alternatively, select the fort, bombard it, then land. Use Siege to send escorts. Sail over chests or press Y to steer to the nearest. Choose Sail ×4 on the chart or press 6 while underway. Combat slows time back to normal. Governors earn gold each minute.</p><p>Gamepad · Press a button to connect. Follow the icons for each station. The left stick steers or moves and the right stick looks. In menus use the D-pad to move, bottom face button to select, right face button to close and shoulders to change tabs. The right stick scrolls.</p>'
+ if(tab==='Controls')return '<h3>Take the helm</h3><p>W / S trim sail speed. A / D steer. R sets anchor or full sail. Drag to look, scroll to zoom. V switches tactical view. Turn until the ship is broadside. Guns shoot straight from each port. Lead moving targets and set distance with [ / ] or Orders. Q fires port, E starboard, Space fires the facing battery. L cycles shot. Close to 100 m and fire heavy shot square into the enemy’s side to smash through the hull. O opens orders. 1–5 choose crew stations.</p><h3>Go below</h3><p>F leaves or returns to the helm. Walk with WASD, Shift to sprint. K climbs to the lookout and back. Run aft into the stair opening to descend and forward to climb. J and U also guide you down and up. Space jumps on deck or ashore. During combat jump with Z. V changes perspective. Hold R beside a breach to patch with timber or pump anywhere below. On a gun deck Q / E fire that row.</p><h3>Board and capture</h3><p>Close to 68 m and press G. T calls your party up the stairs. B leads the swing from your nearest clear rail. G cuts the lines. J or left click swings the cutlass, Space dodges, Q guards, E fires a pistol, R rallies and N recalls. Land on the enemy deck. Defeat all defenders or hold two zones and break their resolve. Your flag rises automatically when you win. Defeat the Admiral aboard or sink the flagship.</p><h3>Musket</h3><p>Buy a musket in the Tavern. X draws or stows it on deck or ashore and switches back to cutlass and pistol in a fight. Toggle aim with Q or right click. Drag to look. Fire with E or left click. A fresh charge takes 3.9 seconds after recoil. On a controller use D-pad left to equip and the left and right triggers to aim and shoot. Hire assault sailors to lead boarding parties and musketeers to fire from your rail. In Orders choose Sailors, Gunports or Hold fire. To silence a cannon, shoot through the small gap beside or above its barrel. A spare hand can replace the gunner after 18 seconds.</p><h3>Trade and conquest</h3><p>Ask for trade news in a friendly Tavern. Compare the offers, load cargo, then set a course directly from a tip. M charts a course, Tab opens fleet command. H plots a course to the nearest pier. Press H within 18 m of its tip to dock. Close the shop to walk ashore. F returns to sea. Capture or sink the guard fleet and press H to claim the port. Alternatively, select the fort, bombard it, then land. Use Siege to send escorts. Sail over chests or press Y to steer to the nearest. Choose Sail ×4 on the chart or press 6 while underway. Combat slows time back to normal. Governors earn gold each minute.</p><p>Gamepad · Press a button to connect. Follow the icons for each station. The left stick steers or moves and the right stick looks. In menus use the D-pad to move, bottom face button to select, right face button to close and shoulders to change tabs. The right stick scrolls.</p>'
  return '<h3>Chapter '+(g.chapter+1)+'  ·  '+objective(g)+'</h3><p>'+classes[s.kind].name+'  ·  '+g.prizes+' prizes  ·  '+g.kills+' ships sunk  ·  '+g.ports.filter(p=>p.owned).length+' territories</p>'+
  yardReport(g)+row('Captain’s log','Autosaves every 35 seconds at sea. Classic saves stay separate.',btn('Save voyage','save')+btn('Resume','close','gold'))+
  row('Music','<span id="music-status" aria-live="polite">'+(music?'Sailing and battle themes':'Music is muted')+'</span>','<input type="range" aria-label="Music" data-vol="music" value="'+music+'" min="0" max="1" step=".01">'+btn(audition?'Stop test':'Test battle music','testMusic'))+
@@ -633,7 +628,8 @@ function tick(dt,x,z){
   if(defence&&g.t>=g.winched)releaseParty(party)
   advanceParty(party,dt)
  }
- muskets.prepare(hero,fight||party)
+ // Staged boarders cannot fight back until the captain lands.
+ muskets.prepare(hero,fight)
  if(hero)walk(dt,x,z)
  else if(!g.link){
   if(x||z){g.course=null;f.sail=clamp(f.sail+z*dt*.8);f.a-=x*dt*1.08*(.85-.025*f.kind)*(1+.13*f.refit[3])}
@@ -642,12 +638,6 @@ function tick(dt,x,z){
  muskets.update(dt)
  if(g.link&&!fight)dt*=.85
  simulate(g,dt,note,sound)
- if(f===ship()&&active(f)){
-  for(const other of g.ships){
-   if(!hostile(g,other)||!active(other)||dist(other,f)>355)continue
-   if(!crewLeft(other)||other.id===g.link&&party&&!defence&&party.foes===0)takePrize(other)
-  }
- }
  if(hero&&!fight&&hero.hp<=0){helm();note('Wounded · The first mate has the helm')}
  if(g.invasion&&!g.link&&!fight&&!f.sinking&&g.dock==null){
   let b=g.ships.find(v=>v.id===g.invasion&&active(v))

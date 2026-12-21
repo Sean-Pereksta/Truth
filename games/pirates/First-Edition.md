@@ -22,7 +22,7 @@ The five campaign objectives culminate at Tempest Reach. After defeating the Dre
 | F, J / U, K | Leave or return to helm, walk to hatch and descend / ascend, climb lookout |
 | Shift, Space on foot | Sprint, jump onto or over low obstacles |
 | Hold R below | Patch a nearby breach with timber or pump out water |
-| G, T, B, C | Grapple or cut lines, prepare boarders, swing together, claim a weakened prize |
+| G, T, B | Grapple or cut lines, prepare boarders, swing together |
 | J or left click, Q, E, Space, Z, R, N in melee | Slash, guard or parry, fire flintlock, dodge, jump, rally, recall |
 | H, M, Tab, P | Dock or approach, sea chart, fleet, pause and audio settings |
 | Y, 6 at sea | Steer to the nearest chest, toggle fourfold sailing speed on a safe course |
@@ -65,7 +65,7 @@ Grapple within 68 m. Press T to call a boarding party from its stations. Watch t
 
 Walk into the stairs from the bow end to descend or from the stern end to climb. You can pause or reverse on the steps. J and U still guide you there. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
 
-Defeat the last defender to take the ship automatically. Red markers track enemies on deck and arrows point toward anyone out of view. You can also hold two zones and break their resolve. C lets you take a grappled ship early at 30% hull or less, except for the Dread Admiral. Defeat his boarding defenders or sink his flagship. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
+B sends the party across. You must land on the enemy deck and win the fight to take the ship. Defeating the last defender raises your fleet flag automatically. Red markers track enemies on deck and arrows point toward anyone out of view. You can also hold two zones and break their resolve. Even an abandoned ship needs a boarding party to secure it. Damaging a hull or repelling a raid alone never adds a vessel to your fleet. Defeat his boarding defenders or sink his flagship. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
 
 ## Rule the islands
 

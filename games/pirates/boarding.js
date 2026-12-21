@@ -1,5 +1,5 @@
 import {begin,deploy} from './brawl.js'
-import {dist,clamp,bearing} from './voyage.js'
+import {dist,clamp,bearing,active,flagship,hostile} from './voyage.js'
 import {boardingWatch,returnWatch,loseWatch,defendingMarks,restoreMarks} from './crew.js'
 import {reserveHands} from './reserve.js'
 import {pathTo,landing,swingRoute,swingSample,freePoint} from './traversal.js'
@@ -66,6 +66,18 @@ export function muster(flag,opponent,side,defending=false){
 }
 
 export function releaseParty(f){f.released=true}
+
+// The captain in begin() is a placeholder until the real swing finishes.
+// Launching the assault party alone must never establish a foothold.
+export function landCaptain(f,h){
+ const sw=h?.swing
+ if(!f?.released||f.defending||f.landed||f.result||h?.host!==f.flag||
+    !sw||sw.target!==f.opponent||sw.p!==1||!active(f.opponent))return false
+ const b=f.opponent
+ Object.assign(h,{host:b,x:sw.to.x,y:b.deck,z:sw.to.z,swing:null,action:'idle',phase:0,foe:false})
+ f.hero=h;f.dodge=1.2;f.landed=true
+ return true
+}
 
 function reach(u,p,dt){
  if(!u.route){
@@ -162,6 +174,7 @@ export function readyCount(f){
 
 export function standDown(f){
  if(!f?.members)return
+ f.landed=false;f.released=false
  if(f.opponent.detachedMarks)restoreMarks(f.opponent,f.members)
  for(const u of f.members){
   const origin=u.foe?f.opponent:f.flag
@@ -178,8 +191,13 @@ export const crewLeft=s=>Math.max(0,s.crew)+(s.assault||0)+(s.musketeers||0)
 
 // Defeating the armed party brings the remaining watch to surrender. If
 // nobody survives, draw a prize crew from the flagship's actual roster.
-export function awardPrize(g,flag,b){
- if(!b.faction||b.sinking||b.hp<=0)return false
+export function awardPrize(g,f){
+ if(!f?.landed||!f.released||f.defending||f.result!=='win')return false
+ const {flag,opponent:b}=f
+ if(g.link!==b.id||!g.ships.includes(b)||flagship(g)!==flag||f.host!==b||f.hero.host!==b||
+    f.hero.swing||!active(flag)||!active(b)||!b.faction||!hostile(g,b))return false
+ if(f.members.some(u=>u.foe&&u.hp>0)&&
+    !(f.surrendered&&f.resolve===0&&f.zones.filter(z=>z.progress===1).length>=2))return false
  delete b.guard;delete b.raid
  if(b.kind===19)g.bossDead=true
  b.faction=0;b.color=flag.color;b.mission='Follow';b.order='Repair'

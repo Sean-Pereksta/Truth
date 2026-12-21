@@ -4,7 +4,7 @@ import {rigging} from './rigging.js'
 import {renderReserve} from './reserve.js'
 import {createSea} from './sea.js'
 import {makeIsland} from './islands.js'
-import {makeShip,updateShip,deckObstacles,hullHalf} from './ship.js'
+import {makeShip,updateShip,ensignColor,deckObstacles,hullHalf} from './ship.js'
 import {createMusketFX} from './musketfx.js'
 import * as sailors from './crew.js'
 import {swingSample} from './traversal.js'
@@ -85,7 +85,8 @@ export function world(canvas,g){
    let d=dist(s,f)
    if(d>940)continue
    let level=s===f||duel===s?2:d<190&&near.length<15?1:0
-   let m=model(s,s.id,[level,s.color,s.name].join(),()=>makeShip(s,level))
+   const ensign=ensignColor(s,f)
+   let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name].join(),()=>makeShip(s,level,ensign))
    let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
    let sink=s.sinking
    m.position.set(s.x,(h+b)*.45-s.flood*s.deck*.48-sink*sink*.23,s.z)

@@ -14,6 +14,8 @@
     { id: 'guns', label: 'Gun deck', x: 0 },
     { id: 'bow', label: 'Bow', x: .26 }
   ];
+  const wonObjectives = battle => battle?.surrendered === true && battle.morale <= 0 &&
+    BOARDING_ZONES.filter(zone => battle.control?.[zone.id] >= .98).length >= 2;
   const AMMO = {
     normal: { damage: 1, name: 'Round shot' },
     fire: { damage: .82, name: 'Fire shot' },
@@ -127,7 +129,7 @@
         grapple: null, grappleInitiatorId: null, ramCD: 0, throttle: team === 'player' ? 0 : .7,
         name: name || d.name || ({ sloop: 'Corsair Sloop', brig: 'Scarlet Brig', galleon: 'Iron Galleon', warship: 'Royal Man-of-War', boss: 'The Dread Sovereign', merchant: 'Eastwind Merchant', ghost: 'The Restless Mariner' }[kind]),
         skeleton: !!d.skeleton || kind === 'ghost',
-        flagColor: team === 'player' ? '#e3bd70' : team === 'ally' ? '#60d3c7' : team === 'neutral' ? '#f2e5c5' : '#e05e59',
+        flagColor: allied(team, 'player') ? S.player?.flagColor || '#e3bd70' : team === 'neutral' ? '#f2e5c5' : '#e05e59',
         ai: { phase: (this.id * .7) % TAU, fire: 1 + (this.id % 4), board: 6, roam: this.id },
         targetId: null, homeX: x, homeY: y, alerted: false
       };
@@ -329,7 +331,7 @@
       const s = this.createShip(kind, 'ally', p.x, p.y, name || `${d.name || kind} ${count}`);
       s.hpMax = d.playerHp || d.hp + 600; s.hp = s.hpMax;
       s.upgradeLevels = { speed: 0, cannons: 0, hull: 0, slot: 0 };
-      s.anchor = false; s.throttle = .7; s.flagColor = '#60d3c7';
+      s.anchor = false; s.throttle = .7;
       let placed = false;
       for (let n = 0; n < 80; n++) {
         const a = p.a + Math.PI / 2 + n * 2.3999632297, r = (p.L + s.L) * .8 + 200 + Math.floor(n / 12) * 250;
@@ -357,10 +359,10 @@
         const hand = next.crew.find(c => c.hp > 0 && !c.isCaptain && allied(c.team, 'player'));
         if (hand) { next.crew = next.crew.filter(c => c.id !== hand.id); hand.team = 'ally'; hand.isCaptain = false; old.crew.push(hand); }
       }
-      old.team = 'ally'; old.flagColor = '#60d3c7'; old.anchor = false; old.throttle = .7;
+      old.team = 'ally'; old.anchor = false; old.throttle = .7;
       for (const c of old.crew) if (allied(c.team, 'player')) { c.team = 'ally'; c.isCaptain = false; }
       this.assignNpcCrew(old);
-      next.team = 'player'; next.flagColor = '#e3bd70'; next.anchor = true; next.throttle = 0; next.vx = 0; next.vy = 0;
+      next.team = 'player'; next.flagColor = old.flagColor || '#e3bd70'; next.anchor = true; next.throttle = 0; next.vx = 0; next.vy = 0;
       for (const c of next.crew) if (allied(c.team, 'player')) { c.team = 'player'; c.isCaptain = false; }
       captain.team = 'player'; captain.isCaptain = true; captain.role = 'captain'; captain.boarding = null;
       captain.lx = -next.L * .30; captain.ly = 0; captain.meleeDamage = next.meleeDamage || 18; next.crew.push(captain);
@@ -499,11 +501,11 @@
       const S = this.state, p = S.player;
       if (S.grapple) { const stranded = S.grapple.crew.filter(c => c.hp > 0 && allied(c.team, 'player')).length; S.grapple.grapple = null; S.grapple.grappleInitiatorId = null; p.grapple = null; p.grappleInitiatorId = null; S.grapple = null; S.boardingFocus = false; this.notify(stranded ? 'Line cut. ' + stranded + ' boarders remain aboard—grapple again to recall them.' : 'Grapple cut.'); return; }
       const target = S.target;
-      if (!target || target.hp <= 0 || !this.inGrappleRange(p, target)) { this.notify('Get closer to the selected ship, then press G to attach a grapple.'); return; }
+      if (!target || target.hp <= 0 || allied(target.team, p.team) || !this.inGrappleRange(p, target)) { this.notify('Get closer to the selected ship, then press G to attach a grapple.'); return; }
       S.grapple = target; p.grapple = target.id; target.grapple = p.id;
       p.grappleInitiatorId = p.id; target.grappleInitiatorId = p.id;
       target.alerted = true;
-      if (target.team === 'neutral') { target.team = 'enemy'; target.flagColor = '#e05e59'; for (const c of target.crew) c.team = 'enemy'; }
+      if (target.team === 'neutral') { target.team = 'enemy'; for (const c of target.crew) c.team = 'enemy'; }
       this.ensureBoardingBattle(target);
       p.throttle = .15; this.notify('Grapple attached. The winch pulls automatically. Press B to send crew once alongside.'); this.sound('rope');
     }
@@ -528,18 +530,29 @@
       const label = !target ? 'Choose a target' : !enemyDefenders ? 'Undefended' : advantage >= 1.25 ? 'Favorable' : advantage >= .85 ? 'Close fight' : 'Outnumbered';
       const canGrapple = !!target && !allied(target.team, 'player') && this.inGrappleRange(p, target) && !grappled;
       const inRange = !!target && this.inBoardingRange(p, target);
-      const canSend = isAttacker && inRange && sendable > 0;
+      const surrenderReady = !!target && !allied(target.team, p.team) && !target.sinking && target.questTag !== 'admiral' &&
+        ownBoardersOnTarget > 0 && (enemyDefenders === 0 || wonObjectives(target.boardingCombat));
+      const canCapture = isAttacker && inRange && surrenderReady;
+      const canSend = isAttacker && inRange && sendable > 0 && !canCapture;
       const canRecall = grappled && this.inBoardingRange(p, target, 160) && ownBoardersOnTarget + ownBoardersEnRoute > 0;
-      const surrenderReady = !!target && (target.hp <= target.hpMax * .30 || enemyDefenders === 0 || !!target.boardingCombat?.surrendered) && target.questTag !== 'admiral';
-      const canCapture = grappled && inRange && surrenderReady;
       const stage = !target || (!grappled && !canGrapple) ? 'approach' : !grappled ? 'grapple' : !inRange ? 'haul' : canCapture ? 'claim' : ownBoardersOnTarget + ownBoardersEnRoute > 0 ? 'fighting' : 'board';
-      const summary = !target ? 'Select a ship to compare its crew.' : stage === 'approach' ? 'Sail closer until Grapple becomes available.' : stage === 'grapple' ? 'Attach the line. The winch then pulls both ships close automatically.' : stage === 'haul' ? 'Winch pulling. Send crew when the boarding button lights up; S slows your ship.' : stage === 'claim' ? 'The ship will surrender. Claim it with C.' : ownBoardersEnRoute > 0 ? ownBoardersEnRoute + ' sailors are crossing the lines.' : stage === 'fighting' ? 'Your boarders are fighting. Reinforce with B or recall with N.' : 'Send ' + sendable + ' boarders against ' + enemyDefenders + ' defenders. Four hands stay aboard.';
+      const summary = !target ? 'Select a ship to compare its crew.' :
+        stage === 'approach' ? 'Sail closer until Grapple becomes available.' :
+        stage === 'grapple' ? 'Attach the line. The winch pulls both ships together.' :
+        stage === 'haul' ? 'Wait for the winch to pull you alongside.' :
+        canCapture ? 'Deck secured. Press C to choose the prize’s fate.' :
+        target.questTag === 'admiral' ? 'The Admiral refuses surrender. Sink his flagship.' :
+        ownBoardersEnRoute > 0 && !ownBoardersOnTarget ? 'Your sailors are crossing. Wait for them to land.' :
+        !ownBoardersOnTarget ? 'Press B to land a boarding party, even on an empty deck.' :
+        'Defeat the defenders or hold two zones and break their resolve. B reinforces and N recalls.';
       return { target, totalPlayer, sendable, enemyDefenders, ownBoardersOnTarget, ownBoardersEnRoute, distance, gap, inRange, grappled, initiatorId, isAttacker, canGrapple, canSend, canRecall, canCapture, surrenderReady, advantage, label, stage, summary, pullProgress: inRange ? 1 : clamp(1 - gap / 280, 0, 1) };
     }
     board() {
       const S = this.state, p = S.player, target = S.grapple;
       if (!target || target.hp <= 0 || !this.inBoardingRange(p, target)) { this.notify(target ? 'The winch is pulling the ships closer. Send crew when the boarding button lights up.' : 'Grapple the target first with G. The winch pulls it into boarding range.'); return; }
-      if (!this.boardingStatus().isAttacker) { this.notify('The grappling side sends the boarding party. Defenders stay on their own deck.'); return; }
+      const status = this.boardingStatus();
+      if (!status.isAttacker) { this.notify('The grappling side sends the boarding party. Defenders stay on their own deck.'); return; }
+      if (status.canCapture) { this.notify(status.summary); return; }
       const available = this.boardingCandidates();
       const n = Math.min(p.boardParty || 8, Math.max(0, available.length - 4));
       if (!n) { this.notify('Keep at least four sailors aboard before sending boarders.'); return; }
@@ -634,7 +647,7 @@
           b.message = protectedParty ? 'Your brace blunted the enemy rush.' : 'Enemy rush hit your party! Watch for the next warning and brace in time.';
         }
       }
-      if (controlled >= 2 && b.morale <= 0 && ship.questTag !== 'admiral') { b.surrendered = true; b.message = ship.skeleton ? 'Their cursed command is broken. Claim the ship!' : 'Their command has collapsed. The defenders surrender—claim the ship!'; this.notify(b.message, 'gold'); }
+      if (controlled >= 2 && b.morale <= 0 && party.some(c => c.hp > 0) && ship.questTag !== 'admiral') { b.surrendered = true; b.message = ship.skeleton ? 'Their cursed command is broken. Claim the ship!' : 'Their command has collapsed. The defenders surrender—claim the ship!'; this.notify(b.message, 'gold'); }
     }
     transferCrew(c, from, to, direction = 'assault') {
       if (!c || c.hp <= 0 || from === to || !from.crew.includes(c) || to.crew.some(member => member.id === c.id) || (direction === 'assault' && (c.boarding || !allied(c.team, from.team)))) return false;
@@ -655,16 +668,19 @@
       this.notify(list.length ? list.length + ' sailors recalled.' : 'No surviving boarders to recall.');
     }
     capture() {
-      const S = this.state, p = S.player, other = S.grapple;
-      if (!other || other.hp <= 0 || !this.inBoardingRange(p, other)) { this.notify('Grapple a weakened ship and let the winch pull it into boarding range first.'); return; }
-      const defenders = other.crew.filter(c => c.hp > 0 && !allied(c.team, p.team)).length;
-      if (other.hp > other.hpMax * .30 && defenders > 0 && !other.boardingCombat?.surrendered) { this.notify('Break their resolve while holding two deck objectives, reduce hull below 30%, or defeat the defenders.'); return; }
-      if (other.questTag === 'admiral') { this.notify('The admiral refuses surrender. Sink the Dread Sovereign!'); return; }
+      const S = this.state, other = S.grapple;
+      const status = this.boardingStatus();
+      if (!other || !status.grappled || !status.inRange) { this.notify('Attach a grapple and let the winch pull you alongside.'); return; }
+      if (!status.canCapture) { this.notify(status.summary); return; }
       S.prize = other; this.setMode('prize');
     }
     resolvePrize(choice) {
       const S = this.state, other = S.prize, p = S.player;
       if (S.mode !== 'prize' || !other || !['escort', 'salvage', 'recruit'].includes(choice)) return;
+      // Validate the same deck and its surviving party again before paying out.
+      if (S.grapple !== other || !this.boardingStatus().canCapture) {
+        S.prize = null; this.setMode('play'); this.notify('Secure the enemy deck before taking the prize.'); return;
+      }
       this.markEncounterDefeated(other);
       const survivors = other.crew.filter(c => c.hp > 0 && c.team === 'player');
       for (const c of survivors) { this.transferCrew(c, other, p, 'rescue'); c.boarding = null; }
@@ -674,10 +690,10 @@
       S.stats.captured++; S.captures++;
       this.reward(Math.max(45, other.gold), 'Prize secured'); other.gold = 0;
       if (choice === 'escort') {
-        other.team = 'ally'; other.flagColor = '#5fd9c6'; other.hp = Math.max(other.hp, other.hpMax * .55);
+        other.team = 'ally'; other.flagColor = p.flagColor || '#e3bd70'; other.hp = Math.max(other.hp, other.hpMax * .55);
         other.crew = []; this.addCrew(other, Math.max(other.cannons * 2 + 2, Math.min(18, enemyCount + 4)));
         other.burn = 0; other.targetId = null; other.name = 'Prize · ' + other.name;
-        this.notify('Your prize joins the fleet. Surviving defenders have surrendered.', 'gold');
+        this.notify('Your prize joins the fleet under your colors.', 'gold');
       } else {
         if (choice === 'salvage') this.reward(Math.round(other.hpMax * .14), 'Ship salvaged');
         if (choice === 'recruit') { const room = p.crewCap - p.crew.filter(c => c.hp > 0).length; const n = Math.min(8, Math.max(0, room)); this.addCrew(p, n); S.crewPlan.boarders += n; this.notify(n + ' sailors recruited.'); }
@@ -695,7 +711,7 @@
     damage(ship, amount, from) {
       if (ship.hp <= 0) return;
       const S = this.state;
-      if (ship.team === 'neutral' && from && ['player', 'ally'].includes(from.team)) { ship.team = 'enemy'; ship.alerted = true; for (const c of ship.crew) c.team = 'enemy'; ship.flagColor = '#e05e59'; this.notify('The merchant raises the alarm!'); }
+      if (ship.team === 'neutral' && from && ['player', 'ally'].includes(from.team)) { ship.team = 'enemy'; ship.alerted = true; for (const c of ship.crew) c.team = 'enemy'; this.notify('The merchant raises the alarm!'); }
       ship.hp = Math.max(0, ship.hp - amount * (ship.armor ?? 1)); ship.alerted = true;
       if (ship === S.player) S.camera.shake = Math.min(12, S.camera.shake + 3);
       if (ship.hp === 0) {
@@ -1253,7 +1269,10 @@
         this.updatePendingEncounters();
         if (S.captain) S.captain.isCaptain = true;
         S.player.upgradeLevels ||= { ...S.upgrades }; S.upgrades = { ...S.player.upgradeLevels };
-        for (const ship of S.ships) if (ship.team === 'ally') ship.upgradeLevels ||= { speed: 0, cannons: 0, hull: 0, slot: 0 };
+        for (const ship of S.ships) if (ship.team === 'ally') {
+          ship.flagColor = S.player.flagColor || '#e3bd70';
+          ship.upgradeLevels ||= { speed: 0, cannons: 0, hull: 0, slot: 0 };
+        }
         let restoredStarter = false;
         if (data.fleetPurchaseVersion !== 1 && S.player.kind !== 'brig' && !S.originalShipRestored) {
           // Earlier versions overwrote the starting hull on a ship purchase. Keep the

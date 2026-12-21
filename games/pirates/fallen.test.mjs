@@ -4,8 +4,9 @@ import {Group,Vector3} from '../stonefall/three.module.js'
 import {makePirate,pose,poseFallen,watchTargets} from './crew.js'
 import {fallenCrew} from './fallen.js'
 import {newGame,flagship} from './voyage.js'
-import {begin,musketHit} from './brawl.js'
-import {awardPrize} from './boarding.js'
+import {fightTick,musketHit} from './brawl.js'
+import {swingRoute} from './traversal.js'
+import {muster,advanceParty,releaseParty,landCaptain,awardPrize} from './boarding.js'
 
 test('All six fall poses settle on deck with weapons down and feet planted',()=>{
  const poses=new Set(),p=new Vector3()
@@ -47,7 +48,13 @@ test('A body follows the hull through capture without joining a watch or blockin
  s.crew=1;s.assault=0;s.musketeers=0
  Object.defineProperty(s,'view',{value:new Group(),writable:true})
  scene.add(s.view)
- const f=begin(s,flag,{x:0,y:s.deck,z:2,a:0}),victim=f.units.find(u=>u.foe)
+ g.link=s.id
+ const f=muster(flag,s,1),victim=f.members.find(u=>u.foe)
+ const swing=swingRoute(flag,s,1)
+ releaseParty(f);swing.p=1
+ assert.ok(landCaptain(f,{host:flag,hero:true,hp:100,a:0,swing}))
+ for(let i=0;i<500&&victim.entering;i++)advanceParty(f,.04)
+ assert.equal(victim.level,0)
  const die=(kind,u)=>{if(kind==='blood')fallen.fall(u,10)}
  musketHit(f,f.hero,victim,180,die)
  musketHit(f,f.hero,victim,180,die)
@@ -58,7 +65,8 @@ test('A body follows the hull through capture without joining a watch or blockin
  fallen.draw(12,flag,s)
  assert.equal(body.position.y,s.deck)
  assert.equal(watchTargets(s).length,0)
- assert.ok(awardPrize(g,flag,s))
+ assert.equal(fightTick(f,.01),'win')
+ assert.ok(awardPrize(g,f))
  s.view=new Group()
  scene.add(s.view)
  s.view.position.set(30,1,-5)

@@ -1,6 +1,6 @@
 PIRATES: CROWN OF THE TIDES
 
-Open index.html in a modern desktop browser, or visit its hosted address. Keep the JavaScript, stylesheet, and assets folder beside it. The game works offline and needs no installation. For the clearest battlefield, use a wide window or fullscreen.
+Open classic.html in a modern desktop browser, or visit its hosted address. Keep the JavaScript, stylesheet, and assets folder beside it. The game works offline and needs no installation. For the clearest battlefield, use a wide window or fullscreen.
 
 FIRST VOYAGE
 Choose New voyage. Your brig begins safely anchored at Tortuga. Press H to visit its shops, or hold W to automatically raise anchor and set sail. Steer toward the gold marker. The five voyage chapters introduce sailing, a bounty, a new harbor, taking a prize, and the Dread Admiral's final fleet. You may explore freely after victory.
@@ -21,7 +21,7 @@ Tab: crew allocation and fleet orders
 G: grapple a selected ship when in reach; the winch pulls automatically; press again to cut lines
 B: send the displayed boarding party when the Send crew button lights up
 N: recall surviving boarders
-C: claim a grappled ship below 30% hull, or with no defending crew
+C: choose what to do with a secured ship while your boarding party holds the deck
 H: dock at a nearby harbor
 M: sea chart; click the chart to place a course marker
 Escape: pause or close the current panel
@@ -40,7 +40,7 @@ Follow the contextual steps: get close, press G to attach a line, let the automa
 
 INTERACTIVE DECK BATTLES
 After grappling, choose Plan boarding to select a landing point. Sending a party opens Boarding Command automatically. Teal sailors are yours; red sailors are enemies, including skeletons. Your actual crew cross from your flagship and fight on the enemy deck, with individual health bars and casualties.
-Choose Helm, Guns, or Bow before launch to set the landing point; select another zone after landing to direct the squad. Assault deals more melee damage but exposes the party; Guard trades damage for protection. Capture two zones and break enemy resolve to demand surrender while defenders remain alive. You may also claim a ship at 30% hull or with no defenders. The Dread Admiral refuses surrender and must be sunk.
+Choose Helm, Guns, or Bow before launch to set the landing point; select another zone after landing to direct the squad. Assault deals more melee damage but exposes the party; Guard trades damage for protection. Capture two zones and break enemy resolve to demand surrender while defenders remain alive. You can also win by defeating every defender. Even on an empty deck, at least one of your sailors must land and survive to claim the ship. Choose Escort to raise your flagship’s colors and add the ship to your fleet. The Dread Admiral refuses surrender and must be sunk.
 Pistol volley hits up to three defenders in the occupied, selected zone. Rally heals living boarders and briefly strengthens their attack; it never revives casualties. Brace protects the party briefly. When Enemy rush incoming appears, brace before its countdown ends to counter the rush, stagger defenders, and weaken their resolve. Each ability has its own cooldown.
 While Boarding Command is open: 1 / 2 / 3 choose Helm / Guns / Bow, Z selects Assault, X selects Guard, Q fires a pistol volley, E rallies, and Space braces. B sends reinforcements, N recalls surviving boarders, and C claims a ready prize. The same actions are available as buttons, and clicking a deck section directs the party.
 The wider sea battle continues at a slower pace while the command view is open. Back to sea or Escape closes the view without recalling your party; open Command party in the boarding guide to return. N brings survivors home. Cutting the line leaves your party aboard the enemy ship, still fighting; reattach a grapple to recall them. Their combat and positions keep updating even if your flagship sails far away. Saving preserves the deployed party, deck control, resolve, and ability cooldowns; Continue closes the command view and restores the flagship safely stopped.

@@ -1146,6 +1146,7 @@
       const leviathan = ship.kind === 'leviathan', stormark = ship.kind === 'stormark';
       const specialRig = ironclad || bombard || galley || cutter;
       const shipHull = (scale = 1) => hullPath(ctx, L, W, scale, ship.kind);
+      const colors = ['player', 'ally'].includes(ship.team) ? this.state.player?.flagColor || faction(ship) : faction(ship);
       ctx.save(); ctx.translate(ship.x, ship.y); ctx.rotate((ship.a || 0) + sunk * .17);
       ctx.globalAlpha = 1 - sunk * .9;
       if (sunk) { ctx.scale(1 - sunk * .18, 1 - sunk * .26); ctx.translate(-sunk * L * .13, 0); }
@@ -1303,9 +1304,8 @@
         line(ctx, mx - 7, -span - 6, mx - 7, span + 5, '#be9b62', 1.6);
         line(ctx, mx, -W * .08, mx, W * .08, '#4a3c2b', 8);
         circle(ctx, mx, 0, 6, '#d6b87b', '#4c412f');
-        if (leviathan || stormark) {
-          const color = leviathan ? '#203d53' : '#3a8a8c';
-          this.paintFlag(ctx, mx, -span + 6, W * (leviathan ? .20 : .18), color, t + ship.id + m, false, leviathan ? 'crown' : 'storm');
+        if (leviathan || stormark || m === 0) {
+          this.paintFlag(ctx, mx - 6, -span - 7, W * (leviathan || stormark ? .20 : .30), colors, t + ship.id + m, false, leviathan ? 'crown' : stormark ? 'storm' : 'skull');
         }
       }
       if (cutter) this.drawCutterRig(ctx, ship);
@@ -1316,6 +1316,13 @@
         this.drawLateen(ctx, -L * .24, L * .71, W * .88, ship.id + 2, '#e1d2a6');
         for (const side of [-1, 1]) line(ctx, -L * .38, side * W * .40, L * .35, side * W * .40, '#cfb476', 3);
       }
+      // The smaller rigs have a gaff or diagonal yard. Ironclads use a signal staff.
+      if (specialRig) {
+        const x = L * (cutter ? .03 : galley ? .20 - .14 * .87 : bombard ? -.34 - .14 * .63 : .24);
+        const y = -W * (cutter ? .69 : galley ? .77 : bombard ? .77 * .68 : .55);
+        if (ironclad) line(ctx, x, 0, x, y, '#674f32', 3);
+        this.paintFlag(ctx, x, y, W * .30, colors, t + ship.id);
+      }
       // Triangular headsail, jib rigging, stern ensign, and gilded transom.
       if (masts.length) {
         const jibX = masts[0];
@@ -1325,7 +1332,7 @@
       }
       line(ctx, -L * .45, -W * .02, -L * .58, -W * .27, '#674f32', 3);
       ctx.save(); ctx.translate(-L * .58, -W * .27); ctx.rotate(leviathan || stormark ? 0 : -(ship.a || 0) * .45 - .4);
-      this.paintFlag(ctx, 0, 0, W * (leviathan ? .58 : .49), leviathan ? '#203b53' : stormark ? '#3c8a8e' : ghost ? '#28523e' : ship.team === 'enemy' ? '#282d2c' : faction(ship), t + ship.id, false, leviathan ? 'crown' : stormark ? 'storm' : 'skull'); ctx.restore();
+      this.paintFlag(ctx, 0, 0, W * (leviathan ? .58 : .49), colors, t + ship.id, false, leviathan ? 'crown' : stormark ? 'storm' : 'skull'); ctx.restore();
       line(ctx, -L * .49, -W * .27, -L * .49, W * .27, '#d9b969', 3);
       // The wheel's spokes visibly turn while sailing.
       ctx.save(); ctx.translate(-L * .36, 0); ctx.rotate(Math.sin(t * .6) * .28);

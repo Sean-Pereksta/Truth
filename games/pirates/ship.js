@@ -202,8 +202,15 @@ function surfaces(){
 const palette=new Map();
 const sparHeight=(s,at)=>(s.length*.55+6)*design(s)[2]*(at>.11?.75:at<-.15?.87:1);
 const cut=(s,i)=>design(s)[1][i];
-const tint=(s,i,j,n)=>s.kind===19?(j===n-1?0xa7232d:design(s)[7])
-   :j===n-1&&s.kind>=11?s.color:design(s)[7];
+// Hull paint belongs to a vessel. Player ships share the current flagship's
+// colours, even if their own hulls were painted under an earlier captain.
+export function ensignColor(s,flagship){
+  return (s.faction===0?flagship?.color:null)??s.color??0x215876;
+}
+function tint(s,j,tiers,ensign){
+  if(j!==tiers-1)return design(s)[7];
+  return s.kind===19&&s.faction!==0?0xa7232d:ensign;
+}
 function foreAndAft(s,at,type){
   const z=s.length*at,H=sparHeight(s,at),D=s.deck,
     span=s.length*(type==='G'?.288:type==='F'?.223:.301),
@@ -273,6 +280,24 @@ function batch(){
   }
   return {quad,box,rod,mesh};
 }
+// Keep both flags legible from the helm and alongside. The stern staff
+// sits beyond the rail so it never intrudes on a sailor's path.
+function hoist(group,x,y,z,width,ensign){
+  const cloth=batch(),height=width*.475;
+  for(let j=0;j<10;j++){
+    const a=j*width/10,b=(j+1)*width/10;
+    cloth.quad([0,0,a],[0,0,b],[0,-height,b],[0,-height,a],ensign,.1,-1,j*.1,1);
+  }
+  const m=cloth.mesh(group,pennant,false);
+  m.position.set(x,y,z);
+  return m;
+}
+function flutter(m,time,bearing){
+  const a=m.geometry.attributes.position;
+  m.rotation.y=bearing;
+  for(let j=0;j<a.count;j++)a.setX(j,.125*a.getZ(j)*sin(time*5-a.getZ(j)*1.9));
+  a.needsUpdate=true;
+}
 function transomPlate(name){
   return texture(768,96,(c,w,h)=>{
     c.fillStyle='#291a19';c.fillRect(0,0,w,h);
@@ -284,7 +309,7 @@ function transomPlate(name){
 }
 // At long range draw each vessel in a single call. Keep rows, faction colour,
 // bowsprit and the full sail silhouette so the class reads on the horizon.
-function distant(s){
+function distant(s,ensign){
   const L=s.length,B=s.beam,D=s.deck, w=z=>hullHalf(s,z),
     group=new T.Group(),kit=batch(),{quad,rod}=kit;
   group.userData.detail=0;
@@ -322,7 +347,7 @@ function distant(s){
     }
     for(let j=0;j<tiers;j++){
       const y=D+4.35+(H-6)*(j+1)/tiers, h=(H-6)/tiers*.92,
-        w=B*.86*design(s)[3]*(at>.12?.72:1)*(1-.58*j/tiers), n=tint(s,index,j,tiers);
+        w=B*.86*design(s)[3]*(at>.12?.72:1)*(1-.58*j/tiers), n=tint(s,j,tiers,ensign);
       for(const side of [-1,1]){
         const x=w*side;
         quad([0,y,z],[x,y,z],[x,y-h*.5,z-h*.22],[0,y-h*.5,z-h*.39],n);
@@ -331,12 +356,12 @@ function distant(s){
     }
   }
   const [,y,z]=prev;
-  quad(prev,[0,y,z+B*.62],[0,y-B*.29,z+B*.62],[0,y-B*.29,z],s.color);
+  quad(prev,[B*.29,y,z+B*.55],[B*.29,y-B*.29,z+B*.55],[0,y-B*.29,z],ensign);
   kit.mesh(group,null);
   return group;
 }
-export function makeShip(s,detail=2){
-  if(!detail)return distant(s);
+export function makeShip(s,detail=2,ensign=ensignColor(s)){
+  if(!detail)return distant(s,ensign);
   surfaces();
   const group=new T.Group(), data=group.userData, L=s.length,B=s.beam,D=s.deck,
     mid=detail>=1, close=detail>=2, paint=s.color||0x215876,
@@ -492,6 +517,11 @@ export function makeShip(s,detail=2){
       rod([0,D+1.01,end+.2],[W*.11*side,D+.27,end+.2],.076,brass);
     }
   }
+  const staffX=-.19*W,staffZ=end+.14,fly=max(2.5,min(4.8,B*.34));
+  const staffY=D+2.1+fly*.475;
+  rod([staffX,D+.5,staffZ],[staffX,staffY+.1,staffZ],.084,oak,.055,7);
+  rod([staffX,staffY+.1,staffZ],[staffX,staffY+.32,staffZ],.135,brass,.022,7);
+  data.sternFlag=hoist(group,staffX,staffY,staffZ,fly,ensign);
   // Aft gallery with a raised lantern rail, belaying pins, and long cap rails.
   box(0,D+.18,end,W,.35,.19,paint);
   box(0,D+1.13,end,W,.13,.19,honey);
@@ -689,9 +719,9 @@ export function makeShip(s,detail=2){
     if(type!=='S'){
       const p=foreAndAft(s,at,type), a=close?14:8,b=close?10:6;
       for(let u=0;u<a;u++)for(let v=0;v<b;v++){
-        const stripe=type==='F'&&v%4===2||type==='L'&&u===0;
+        const stripe=type==='F'?v%4===2:type==='L'?u===0:v===0;
         cloth.quad(p(u/a,v/b),p((u+1)/a,v/b),p((u+1)/a,(v+1)/b),p(u/a,(v+1)/b),
-          stripe?paint:design(s)[7],1/a,-1/b,u/a,1-v/b);
+          stripe?ensign:design(s)[7],1/a,-1/b,u/a,1-v/b);
       }
       for(let u=0;u<a;u++){
         rod(p(u/a,0),p((u+1)/a,0),rad*.43,oak,rad*.43,5);
@@ -703,7 +733,7 @@ export function makeShip(s,detail=2){
       const y=D+4.35+(H-6)*(j+1)/tiers, h=(H-6)/tiers*.92,
             w=width*.5*(1-.58*j/tiers), a=mid?10:3,b=mid?6:2;
       const sail=j===0&&i===Math.floor(masts.length/2)?emblem:cloth;
-      const paintSail=tint(s,i,j,tiers);
+      const paintSail=tint(s,j,tiers,ensign);
       rod([-w*1.1,y,z],[w*1.1,y,z],rad*.55,oak,rad*.55,mid?7:4);
       if(mid)for(let side of sides){
         rod([w*side*1.07,y,z],[0,y+1.42,z],.024,tar,.024,3);
@@ -734,15 +764,7 @@ export function makeShip(s,detail=2){
       }
       data.sails.push({mast,mesh,attr,base,ceiling,at,type});
     }
-    if(i===masts.length-1){
-      const flag=batch(),fw=B*.62,fh=fw*.475;
-      for(let j=0;j<10;j++){
-        const x=j*fw/10,X=x+fw/10;
-        flag.quad([0,0,x],[0,0,X],[0,-fh,X],[0,-fh,x],paint,.1,-1,j*.1,1);
-      }
-      const m=flag.mesh(group,pennant);
-      m.position.set(0,D+H,z);data.flag=m;
-    }
+    if(i===masts.length-1)data.flag=hoist(group,0,D+H,z,B*.62,ensign);
   });
   // Each silhouette has its own use for the outer rails. Keep additions
   // outboard so they do not close the main passage or pierce the gun decks.
@@ -1105,8 +1127,7 @@ export function updateShip(group,s,time,wind){
     }
     attr.needsUpdate=true;
   }
-  const m=d.flag,a=m.geometry.attributes.position;
-  m.rotation.y=.53*sin(wind-group.rotation.y);
-  for(let j=0;j<a.count;j++)a.setX(j,.125*a.getZ(j)*sin(time*5-a.getZ(j)*1.9));
-  a.needsUpdate=true;
+  const breeze=.23*sin(wind-group.rotation.y);
+  flutter(d.flag,time,.5+breeze);
+  flutter(d.sternFlag,time+.46,.97+breeze);
 }
