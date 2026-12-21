@@ -233,8 +233,9 @@ export function world(canvas,g){
   for(let m of crew.values())m.visible=false
   fallen.draw(t,focus,duel||actors.find(a=>a.hero&&a.host?.r)?.host)
   ropes.begin()
-  // A launch raid records an opponent, but never a line to the flagship.
-  ropes.tow(g,f,g.launchRaid!=null||boat||!f?.view?.parent||!duel?.view?.parent?null:duel)
+  // A broken line ends the tow, while the fighting deck stays in view.
+  const towing=duel&&g.launchRaid==null&&g.cutOff==null&&!boat
+  ropes.tow(g,f,towing&&f?.view?.parent&&duel.view?.parent?duel:null)
   for(let a of actors){
    let m=crew.get(a)
    if(!m){m=makePirate(a.color,a.hero,a.variant||0,false,!!a.specialist,a.grade,a.role);crew.set(a,m)}
@@ -310,7 +311,7 @@ export function world(canvas,g){
    if(range>0)clipCamera(hero,at,camera.position)
    if(range>0&&camera.position.distanceToSquared(at)<.72)crew.get(hero).visible=false
    camera.rotation.set(-c.pitch,c.yaw,0,'YXZ')
-  }else if(duel&&c.followRails&&g.launchRaid==null){
+  }else if(towing&&c.followRails){
    // Look along the clear strip between the railings as the hooks haul
    // the ships together. Drag or zoom to return to manual camera control.
    const span=Math.min(f.length,duel.length)

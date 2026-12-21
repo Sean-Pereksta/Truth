@@ -197,7 +197,7 @@ export function hitScenery(g,contact,ball,emit){
  if(a===3||shell)s.fire=Math.min(1,s.fire+(a===3?.1:.025)*ball.power)
  if(!grape){
   s.hp=Math.max(0,s.hp-(a===4?4:1.8)*ball.power)
-  if(!g.launchRaid&&g.link&&(s.id===g.link||s.id===g.flag)&&v.kind==='rail'){
+  if(!g.launchRaid&&!g.cutOff&&g.link&&(s.id===g.link||s.id===g.flag)&&v.kind==='rail'){
    const parts=s.parts??={}
    parts.ropes=Math.min(1,(parts.ropes||0)+.26*ball.power)
   }

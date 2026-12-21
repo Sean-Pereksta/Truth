@@ -10,7 +10,7 @@ const byId=(g,id)=>g.ships.find(s=>s.id===id)
 const touching=(g,id)=>(g.tethers||[]).filter(t=>t.base===id||t.ship===id)
 const flank=(t,id)=>t.base===id?t.side:-t.side
 const other=(g,t,id)=>byId(g,t.base===id?t.ship:t.base)
-const grappled=g=>g.link!=null&&!g.launchAfloat&&g.launchRaid==null
+const grappled=g=>g.link!=null&&!g.launchAfloat&&g.launchRaid==null&&g.cutOff==null
 const primary=(g,s)=>grappled(g)&&(s.id===g.flag||s.id===g.link)
 const belongs=(g,s)=>grappled(g)&&(primary(g,s)||touching(g,s.id).some(t=>t.party===g.link))
 const full=(g,s,side)=>primary(g,s)&&(s.id===g.flag?g.side:-g.side)===side||touching(g,s.id).some(t=>flank(t,s.id)===side)
@@ -21,7 +21,7 @@ function moor(s,id){
 export const linkedPair=(a,b)=>!!a.moored?.has(b.id)
 
 export function grappleFleet(g,s,prey){
- if(!s||!prey||s===prey||!active(s)||!active(prey)||s.id===g.flag||s.id===g.link||prey.id===g.launchRaid||s.moored||s.detached||
+ if(!s||!prey||s===prey||!active(s)||!active(prey)||s.id===g.flag||s.id===g.link||prey.id===g.launchRaid||prey.id===g.cutOff||s.moored||s.detached||
    touching(g,s.id).length||s.parts?.ropes>=1||prey.parts?.ropes>=1||
    s.crew<5||s.castOffUntil>g.t||prey.castOffUntil>g.t||dist(s,prey)>55)return false
  const participant=belongs(g,prey)
@@ -54,7 +54,7 @@ export function leaveNetwork(g){
  delete g.boarding
 }
 export function enlist(g,f){
- if(f&&g.boarding!==f)Object.defineProperty(g,'boarding',{value:f,configurable:true})
+ if(f&&g.cutOff==null&&g.boarding!==f)Object.defineProperty(g,'boarding',{value:f,configurable:true})
 }
 function musterSupport(g){
  const core=[flagship(g),byId(g,g.link)]
@@ -114,7 +114,7 @@ export function towFleet(g,dt,note=()=>{}){
  for(const t of [...g.tethers]){
   if(!g.tethers.includes(t))continue
   const a=byId(g,t.base),b=byId(g,t.ship)
-  if(!a||!b||a.id===g.launchRaid||b.id===g.launchRaid||!active(a)||!active(b)||
+  if(!a||!b||a.id===g.launchRaid||b.id===g.launchRaid||a.id===g.cutOff||b.id===g.cutOff||!active(a)||!active(b)||
      a.parts?.ropes>=1||b.parts?.ropes>=1||t.party!=null&&(!grappled(g)||t.party!==g.link)||
      t.party==null&&(primary(g,a)||primary(g,b)||!enemy(g,a,b))||dist(a,b)>85){
    release(g,t);continue

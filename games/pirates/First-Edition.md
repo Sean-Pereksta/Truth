@@ -86,9 +86,11 @@ Grapple within 68 m with **G**. Press **T** to muster the first wave. A light fr
 
 During a ship-to-ship assault, press **T** again (D-pad down) to call up to ten more fighters at a time, every four seconds. The prompt shows how many can come. At least four regulars and all assigned repair and pump crews stay aboard. The receiving deck's size limits how many fighters can join at once.
 
- Watch the count as the sailors come up the stairs. B starts the crossing when the ships are alongside. Ready sailors swing with you, and later arrivals follow. Move along the rail to choose your crossing point. G releases the lines. Heavy ships can break a much smaller vessel in two with a fast bow strike.
+Watch the count as the sailors come up the stairs. B starts the crossing when the ships are alongside. Ready sailors swing with you, and later arrivals follow. Move along the rail to choose your crossing point. G releases the lines before boarding. Heavy ships can break a much smaller vessel in two with a fast bow strike.
 
 Walk into the stairs from the bow end to descend or from the stern end to climb. You can pause or reverse on the steps. J and U still guide you there. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
+
+**Lines cut** — If the grapple breaks before you reach the other deck, boarding ends. If it breaks after you land, you and the raiders already aboard must defeat every remaining defender. You cannot recall, cross back, or call more sailors, and holding zones no longer forces a surrender. If you fall, the raid is lost. When defending your ship, you must also deal with any attackers who made it aboard before the break.
 
 B sends the party across. You must land on the enemy deck and win the fight to take the ship. Defeating the last defender raises your fleet flag automatically. Red markers track enemies on deck and arrows point toward anyone out of view. You can also hold two zones and break their resolve. Even an abandoned ship needs a boarding party to secure it. Damaging a hull or repelling a raid alone never adds a vessel to your fleet. Defeat his boarding defenders or sink his flagship. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
 

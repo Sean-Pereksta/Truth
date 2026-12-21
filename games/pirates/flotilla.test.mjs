@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {spawn,point,dist,classes} from './voyage.js'
+import {spawn,point,dist,classes,newGame} from './voyage.js'
+import {simulate} from './admiralty.js'
+import {shots} from './battle.js'
 import {muster,releaseParty,landCaptain,advanceParty,standDown} from './boarding.js'
 import {grappleFleet,changeDeck,runningLeap,cutLine,linkedPair,enlist,towFleet,leaveNetwork,managePrize} from './flotilla.js'
 import {swingRoute,climbRoute,climbStep,knockedOverboard,splash,swim,freePoint,clearLine,pathTo,landing} from './traversal.js'
@@ -71,6 +73,70 @@ test('Cutting the reinforcing rail stops its fresh wave without erasing the prim
  tick(100)
  assert.ok(!linkedPair(prize,enemy))
 })
+test('A severed main line keeps the landed fighters and blocks both new grapnels and crossings',()=>{
+ const {g,f,flag,prize,hero,tick}=scenario()
+ tick(520)
+ const landed=f.units.filter(u=>u.hp&&u.host===prize)
+ assert.ok(landed.some(u=>u.origin!==flag&&u.origin!==prize))
+ assert.ok(g.tethers.length)
+ g.cutOff=g.link;f.cutOff=true
+ leaveNetwork(g)
+ enlist(g,f)
+ tick(30)
+ assert.equal(g.boarding,undefined)
+ assert.equal(g.link,prize.id)
+ assert.ok(landed.every(u=>f.members.includes(u)&&u.host===prize))
+ assert.equal(changeDeck(g,hero),null)
+ assert.equal(cutLine(g,hero),false)
+ const fresh=spawn(g,5,prize.x+18,prize.z)
+ assert.equal(grappleFleet(g,fresh,prize),false)
+ tick(400)
+ assert.equal(g.tethers.length,0)
+ assert.ok(!prize.moored&&!flag.moored)
+ // Unrelated naval actions elsewhere remain possible.
+ const escort=spawn(g,5,900,500),prey=spawn(g,5,920,500,3)
+ assert.ok(grappleFleet(g,escort,prey))
+ standDown(f)
+})
+
+test('Severed ships coast independently and losing the flagship cannot end the stranded fight',()=>{
+ const quiet=()=>{},sound={play:quiet}
+ for(const incoming of [false,true]){
+  const g=newGame(),[flag,prize]=g.ships
+  Object.assign(g,{ships:[flag,prize],t:6,emit:quiet,nextDispatch:Infinity,incoming,
+   grappleAt:0,winched:2,link:prize.id,cutOff:prize.id,side:1})
+  Object.assign(prize,{x:32,z:0,a:0,sail:1,speed:3})
+  flag.sail=1
+  for(let i=0;i<60;i++)simulate(g,.04,quiet,sound)
+  assert.equal(flag.sail,0)
+  assert.equal(prize.sail,0)
+  assert.deepEqual([flag.x,flag.z,prize.x],[0,0,32])
+  assert.ok(prize.z<0&&prize.z>-6)
+  assert.equal(g.link,prize.id)
+  if(incoming)continue
+  Object.assign(flag,{hp:0,sinking:11})
+  simulate(g,.04,quiet,sound)
+  assert.equal(g.flag,flag.id)
+  assert.equal(g.link,prize.id)
+  delete g.cutOff;g.link=null
+  simulate(g,.04,quiet,sound)
+  assert.notEqual(g.flag,flag.id)
+ }
+})
+
+test('Rail shots can still splinter the deck after a cut without damaging a nonexistent rope',()=>{
+ for(const severed of [false,true]){
+  const g=newGame(),[flag,prize]=g.ships
+  g.ships=[flag,prize];g.link=prize.id
+  if(severed)g.cutOff=g.link
+  g.balls=[{x:hullHalf(flag,.7)+1,z:.7,y:flag.deck+.55,vx:-105,vy:0,vz:0,
+   gravity:0,source:prize.id,faction:3,ammo:0,power:1,life:1}]
+  shots(g,.02)
+  assert.equal(flag.sceneryDamage['rail:1:8'],1)
+  assert.equal(flag.parts?.ropes??0,severed?0:.26)
+ }
+})
+
 test('A running leap requires a clear, nearby rail and a sprint toward the ship',()=>{
  const {g,flag,prize,hero}=scenario(5)
  prize.x=11.9

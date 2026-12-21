@@ -4,7 +4,7 @@ import {Group} from '../stonefall/three.module.js'
 import {spawn,classes,dist} from './voyage.js'
 import {boardingWatch,deckCrew,watchTargets} from './crew.js'
 import {reserveHands} from './reserve.js'
-import {muster,releaseParty,advanceParty,readyCount,standDown,awardPrize,landCaptain,crewLeft,callRaiders,raidersReady} from './boarding.js'
+import {severBoarding,muster,releaseParty,advanceParty,readyCount,standDown,awardPrize,landCaptain,crewLeft,callRaiders,raidersReady} from './boarding.js'
 import {fightTick,musketHit,begin} from './brawl.js'
 import {dutyCounts} from './duties.js'
 import {assaultLimit} from './stations.js'
@@ -107,6 +107,87 @@ test('A solo landing, incoming attack, severed grapple or sinking source cannot 
   standDown(f)
  }
 })
+test('Cutting the grapple keeps the landed party and bars recall, relief and surrender',()=>{
+ const {a,b}=setup(10,11),g=voyage(a,b)
+ a.musketeers=4;a.soldierOrder='board'
+ const f=muster(a,b,1)
+ assert.equal(severBoarding(g,f),false)
+ for(let i=0;i<220;i++)advanceParty(f,.04)
+ releaseParty(f)
+ assert.equal(severBoarding(g,f),false)
+ finishCrossing(f)
+ for(let i=0;i<44;i++)advanceParty(f,.04)
+ const aboard=f.members.filter(u=>u.host===b&&!u.foe)
+ assert.ok(aboard.length>0&&aboard.length<f.allies)
+ const victim=aboard[0],defenders=f.members.filter(u=>u.foe)
+ musketHit(f,defenders[0],victim,999)
+ const crew=a.crew,assault=a.assault
+ f.hero.hp=62
+ f.hero.route={onArrival(){throw Error('stale line')}}
+ f.zones.forEach(z=>z.progress=1)
+ assert.equal(severBoarding(g,f),true)
+ assert.equal(severBoarding(g,f),false)
+ assert.equal(f.hero.host,b)
+ assert.equal(f.hero.hp,62)
+ assert.equal(f.hero.route,null)
+ assert.equal(g.cutOff,b.id)
+ assert.equal(g.link,b.id)
+ assert.equal(f.allies,aboard.length-1)
+ assert.ok(f.members.every(u=>u.host===b))
+ assert.ok(f.members.includes(victim))
+ assert.equal(raidersReady(f),0)
+ assert.equal(callRaiders(f),0)
+ assert.deepEqual(f.zones,[])
+ const last=defenders.pop()
+ for(const v of defenders)musketHit(f,f.hero,v,999)
+ // Even an exhausted crew with all three zones lost must fight on.
+ f.zones=[{progress:1},{progress:1},{progress:1}]
+ f.resolve=0
+ assert.equal(fightTick(f,0),'')
+ assert.equal(f.foes,1)
+ assert.equal(awardPrize(g,{...f,result:'win',surrendered:true}),false)
+ musketHit(f,f.hero,last,999)
+ assert.equal(fightTick(f,.01),'win')
+ assert.equal(awardPrize(g,f),true)
+ assert.equal(awardPrize(g,f),false)
+ standDown(f)
+ assert.equal(g.prizes,1)
+ assert.equal(a.crew,crew)
+ assert.equal(a.assault,assault)
+ assert.ok(!a.detached&&!a.detachedMarks&&!b.detached)
+})
+
+test('Cut-off raiders must survive to claim the prize, even after their flagship sinks',()=>{
+ for(const alive of [true,false]){
+  const {a,b}=setup(10,2),g=voyage(a,b),f=muster(a,b,1)
+  releaseParty(f);finishCrossing(f)
+  assert.ok(severBoarding(g,f))
+  a.sinking=8
+  for(const u of f.members)if(u.foe)musketHit(f,f.hero,u,999)
+  if(!alive)f.hero.hp=0
+  assert.equal(fightTick(f,.02),alive?'win':'lose')
+  assert.equal(awardPrize(g,f),alive)
+  assert.equal(g.flag,alive?b.id:a.id)
+  standDown(f)
+ }
+})
+
+test('Cutting an incoming assault strands only the enemies already on our deck',()=>{
+ const {a,b}=setup(10,10),g=voyage(a,b),f=muster(a,b,1,true)
+ releaseParty(f)
+ assert.equal(severBoarding(g,f),false)
+ for(let i=0;i<600&&!f.units.some(u=>u.foe);i++)advanceParty(f,.04)
+ const landed=f.units.filter(u=>u.foe)
+ assert.ok(landed.length&&landed.length<f.foes)
+ assert.ok(severBoarding(g,f))
+ assert.equal(f.foes,landed.length)
+ assert.equal(fightTick(f,.01),'')
+ for(const v of landed)musketHit(f,f.hero,v,999)
+ assert.equal(fightTick(f,.01),'win')
+ assert.equal(awardPrize(g,f),false)
+ standDown(f)
+})
+
 test('Preparations borrow real berths, climb from below, and wait for the captain',()=>{
  const {a,b}=setup(10,5)
  const initial=new Map([...boardingWatch(a),...reserveHands(a)].map(u=>[u.id,u]))

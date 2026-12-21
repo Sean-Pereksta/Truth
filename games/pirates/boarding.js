@@ -108,7 +108,7 @@ function detach(f,u,delay,lane,legs){
 // This count excludes repair teams, the sailing watch and hands already
 // crossing. Larger decks have room for a deeper final rank of raiders.
 export function raidersReady(f){
- if(!f?.released||f.result||f.solo||f.defending||!f.reserveCrew||
+ if(!f?.released||f.result||f.solo||f.cutOff||f.defending||!f.reserveCrew||
     !active(f.flag)||!active(f.host)||f.flag.parts?.ropes>=1)return 0
  const s=f.flag
  let committed=0
@@ -136,7 +136,7 @@ export function callRaiders(f){
 // Each additional ship lends a small staggered wave from its own watch.
 // Sailors cross intermediate decks on foot, using one rope at a time.
 export function reinforce(f,s,chain,foe){
- if(f.solo||!chain.length||!f.released||f.result||s.detached||!active(s))return false
+ if(f.solo||f.cutOff||!chain.length||!f.released||f.result||s.detached||!active(s))return false
  const berths=[...reserveHands(s),...boardingWatch(s)]
  const spare=Math.max(0,dutyCounts(s).free-4)
  const detachment=berths.slice(0,Math.min(12,Math.ceil(Math.sqrt(s.crew)*1.4),spare+(s.assault||0)))
@@ -162,6 +162,29 @@ export function recallReinforcements(f,origin){
   return false
  })
  if(!origin.detached?.size){delete origin.detached;delete origin.detachedGuns;delete origin.nextClimb}
+}
+
+// The encounter outlives the tow. Return only the fighters who never
+// reached the contested hull, including anyone still waiting on a ladder.
+// Keep wounded sailors, gun-deck patrols, and the original casualty records.
+export function severBoarding(g,f){
+ if(!f?.released||f.result||f.solo||f.cutOff||g.link!==f.opponent.id||
+    f.hero?.host!==f.host||!f.hero.hp||!active(f.host))return false
+ if(f.defending){
+  if(!f.members.some(u=>u.foe&&u.hp&&u.host===f.host))return false
+ }else if(!f.landed)return false
+ for(const s of new Set(f.members.filter(u=>u.host!==f.host).map(u=>u.origin))){
+  recallReinforcements(f,s)
+ }
+ // Keep g.link as the prize's identity until the fight is resolved.
+ g.cutOff=f.opponent.id
+ f.cutOff=true
+ f.hero.route=null
+ f.surrendered=false
+ f.zones=[]
+ f.foes=f.members.filter(u=>u.foe&&u.hp>0).length
+ f.allies=f.members.filter(u=>!u.foe&&u.hp>0).length
+ return true
 }
 
 // The captain in begin() is a placeholder until the real swing finishes.
@@ -352,11 +375,12 @@ export function awardPrize(g,f){
  if(!f?.landed||!f.released||f.defending||f.result!=='win')return false
  const {flag,opponent:b}=f
  if(f.solo&&(g.launchRaid!==b.id||!f.hero.hp||f.hero.swimming))return false
- const rescue=f.solo&&flag.sinking
+ if(f.cutOff&&(g.cutOff!==b.id||!f.hero.hp||f.hero.swimming))return false
+ const rescue=(f.solo||f.cutOff)&&flag.sinking
  if(g.link!==b.id||!g.ships.includes(b)||flagship(g)!==flag||f.host!==b||f.hero.host!==b||
     f.hero.swing||!rescue&&!active(flag)||!active(b)||!b.faction||!hostile(g,b))return false
  if(f.members.some(u=>u.foe&&u.hp>0)&&
-    !(f.surrendered&&f.resolve===0&&f.zones.filter(z=>z.progress===1).length>=2))return false
+    !(!f.cutOff&&f.surrendered&&f.resolve===0&&f.zones.filter(z=>z.progress===1).length>=2))return false
  delete b.guard;delete b.raid
  if(b.kind===19)g.bossDead=true
  finishHunt(g,b,true)

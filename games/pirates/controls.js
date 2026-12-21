@@ -38,7 +38,8 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  const view=()=>bind('v',11,'eye','View')
  const helm=()=>bind('f',1,'helm','Helm')
  const swap=()=>bind('x',14,hero.musket?'sword':'musket','Swap')
- const solo=g.launchRaid!=null
+ const solo=g.launchRaid!=null,cutOff=!!fight?.cutOff
+ const canCross=fight&&l&&!solo&&!cutOff
  if(hero?.shoreStep){
   tool('p',9,'menu','Menu')
   return {actions,tools,map,role:hero.shoreStep.returning?'Launching':'Landing',mark:'walk'}
@@ -60,7 +61,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
   swap();view();tool('i',8,'chest','Inventory');tool('p',9,'menu','Menu')
   return {actions,tools,map,role:'Lifeboat',mark:'sail'}
  }
- if(s.sinking&&!solo&&!hero?.ashore){
+ if(s.sinking&&!solo&&!cutOff&&!hero?.ashore){
   if(canEscape)bind('h',3,'sail','Escape')
   return {actions,tools,map,role:hero?.swimming?'Overboard':'Sinking',mark:'leak'}
  }
@@ -74,9 +75,10 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
    tool('m',8,'chart','Chart')
    tool('tab',13,'fleet','Fleet')
   }
-  if(hero&&!hero.mount){tool('i',8,'chest','Inventory');if(raiders)bind('t',13,'crew','Call +'+raiders,(party.nextCall||0)-party.elapsed)
+  if(hero&&!hero.mount)tool('i',8,'chest','Inventory')
+  if(hero&&!hero.mount&&!cutOff){if(raiders)bind('t',13,'crew','Call +'+raiders,(party.nextCall||0)-party.elapsed)
    else if(!solo&&!hero.ashore)tool('c',13,'crew','Crew')}
-  if((!fight||defence)&&!hero?.mount&&!hero?.ashore)tool('o',fight?15:12,'orders','Orders')
+  if((!fight||defence)&&!cutOff&&!hero?.mount&&!hero?.ashore)tool('o',fight?15:12,'orders','Orders')
   tool('p',9,'menu','Menu')
  }
  if(hero?.swimming){role='Overboard';mark='leak'}
@@ -88,7 +90,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
   bind('l',4,'ammo','Shot');bind('r',2,'hammer','Reload')
   bind('f',1,'walk','Leave');view()
  }else if(hero&&(fight||hero.musket||hero.host.r)&&!hero.climb){
-  role=solo?'Solo raid':fight?defence?'Repel boarders':hero.host.r?'Landing party':'Boarding':hero.host.r?'Ashore':'On deck'
+  role=cutOff?'Last stand':solo?'Solo raid':fight?defence?'Repel boarders':hero.host.r?'Landing party':'Boarding':hero.host.r?'Ashore':'On deck'
   mark=hero.musket?'musket':'sword'
   bind('attack',7,mark,hero.musket?'Fire':'Strike',0,true)
   bind('guard',6,hero.musket?'eye':'shield',hero.musket?'Aim':'Block',0,true)
@@ -96,21 +98,26 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
   if(hero.musket)bind('r',2,'ammo','Reload',hero.reload||0)
   if(hero.weapon?.style==='bayonet'){
    bind('bayonet',5,'sword','Thrust',0,true);bind('brace',3,'shield','Block',0,true)
+   if(cutOff){
+    bind('q',13,'rally','Rally',fight.cd?.rally||0)
+    if(!hero.level)bind('k',12,'climb','Lookout')
+   }
    if(hero.ashore&&!fight&&!nearLaunch(hero))bind('e',15,'trade','Search')
   }else{
    if(fight&&!solo&&!hero.ashore)bind('q',5,'rally','Rally',fight.cd?.rally||0)
    if(hero.host.r&&!fight&&!nearLaunch(hero))bind('e',3,'trade',hero.ashore||hero.z<hero.host.r*.8?'Search':'Market')
-   else if(fight&&l&&!solo)bind('b',3,'swing','Cross')
+   else if(canCross)bind('b',3,'swing','Cross')
+   else if(cutOff&&hero.level)bind('u',3,'up','Up')
    else if(!hero.host.r)bind('k',3,'climb','Lookout')
   }
-  if(fight&&l&&!solo){
+  if(canCross){
    tool('g',12,'cut','Cut line')
    if(hero.weapon?.style==='bayonet')bind('b',10,'swing','Cross')
    if(!hero.musket)bind('k',2,'climb','Climb')
   }
-  if(fight&&!defence&&!hero.ashore)bind('n',15,'retreat',solo?'Swim away':'Recall')
+  if(fight&&!cutOff&&!defence&&!hero.ashore)bind('n',15,'retreat',solo?'Swim away':'Recall')
   if(hero.ashore)bind('f',1,'sail',nearLaunch(hero)?'Embark':'Find boat')
-  else if(!solo)bind('f',1,'helm',fight?'Use gun':hero.host.r?'Return':'Use / helm')
+  else if(!solo&&(!cutOff||!hero.host.faction&&!hero.level))bind('f',1,'helm',fight?'Use gun':hero.host.r?'Return':'Use / helm')
   view()
  }else if(l&&!hero?.level&&!riding){
   role='Grappled';mark='grapple'
@@ -121,7 +128,8 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  }else if(hero){
   if(riding){
    role='Lookout';mark='climb'
-   bind('k',3,'down','Descend');view();helm()
+   bind('k',3,'down','Descend');view()
+   if(!cutOff)helm()
    if(hero.climb.p===1&&hero.musket){
     bind('attack',7,'musket','Fire',0,true);bind('guard',6,'eye','Aim',0,true)
     bind('r',2,'ammo','Reload',hero.reload||0)
