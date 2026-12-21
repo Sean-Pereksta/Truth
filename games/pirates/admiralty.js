@@ -1,15 +1,17 @@
 import {guards,siegeTarget,territoryIncome,salvage,wreck} from './empire.js'
 import {tickYards} from './harbor.js'
 import {tickDiplomacy,raidPlan} from './diplomacy.js'
-import {active,dist,hostile,enemy,flagship,fleet,point,local,turn,navigate,move,bearing,wrap,clamp,damageControl,pier,spawn,stationFleet} from './voyage.js'
-import {fire,shots} from './battle.js'
+import {active,dist,hostile,enemy,flagship,fleet,point,local,turn,navigate,move,bearing,clamp,damageControl,demand,specialty,canDock,resolvePier,pier,spawn,stationFleet} from './voyage.js'
+import {collideShips,driftShip,towGrapple} from './collisions.js'
+import {relieveGunners} from './stations.js'
+import {fire,shots,broadside} from './battle.js'
 import {tradeAim} from './command.js'
 export const objective=g=>[
  'Set sail and travel 100 m',
  'Sink or capture a hostile ship',
  'Dock at another island',
  'Take a prize by boarding',
- 'Sink the Dread Admiral at Tempest Reach',
+ 'Defeat the Dread Admiral at Tempest Reach',
  'Crown secured  ·  Free voyage'
 ][g.chapter]
 function economy(g,note){
@@ -20,7 +22,8 @@ function economy(g,note){
    if(p.policy==='Defence')p.fort=Math.min(100,p.fort+15)
    if(p.policy==='Industry')g.wood+=6
   }
-  p.stock=p.stock.map((v,i)=>clamp(v+(p.id%15===i?8:Math.round((40-v)*.13)),0,90))
+  const needs=demand(p)
+  p.stock=p.stock.map((v,i)=>clamp(v+(specialty(p)===i?8:needs.includes(i)?-5:Math.round((40-v)*.13)),0,90))
  }
  if(coins){g.gold+=coins;note('Island revenue  +'+coins+' gold')}
  // Hostile flags periodically dispatch a squadron against a conquered island.
@@ -83,16 +86,21 @@ function captain(g,s,f,slot,dt,neighbors,note){
  if(s.flood>.28||s.fire>.21||s.holes.some(h=>!h.patched))s.order='Repair'
  else s.order='Battle'
  if(prey&&mission!=='Trade'){
-  let side=local(s,prey).x<0?-1:1
+  const {side,aligned}=broadside(s,prey)
+  s.watchSide=side
   if(!ally&&prey===f&&d<48&&s.kind!==19&&s.crew>f.crew*.7&&s.crew>6&&g.dock==null&&g.link==null&&g.t>(g.repelled||0)&&!f.sinking){
    g.invasion=s.id
   }
-  if(d<265&&g.t>9&&!(prey===f&&g.dock!=null))fire(g,s,side,prey,g.emit)
+  if(aligned&&d<265&&g.t>9&&!(prey===f&&g.dock!=null)){
+   // Captains estimate in 25 m steps and physically turn before firing.
+   s.gunRange=Math.max(50,25*Math.round(d/25))
+   fire(g,s,side,prey,g.emit)
+  }
   if(s.guard==null&&mission!=='Siege'&&s.hp<s.max*.18&&d<130){turn(s,bearing(s,prey)+Math.PI,dt);s.sail=1}
   else if(d>138)navigate(g,s,prey,dt)
   else{
-   turn(s,bearing(s,prey)+side*(d<63?2.09:1.4),dt)
-   s.sail=d<58?.76:.29
+   turn(s,bearing(s,prey)+side*(d<52?1.98:Math.PI/2+.08),dt)
+   s.sail=d<52?.65:.28
   }
  }else if(s.raid!=null&&hostile(g,s)&&g.ports[s.raid].owned){
   let p=g.ports[s.raid]
@@ -122,22 +130,6 @@ function captain(g,s,f,slot,dt,neighbors,note){
   navigate(g,s,b,dt,16)
  }
 }
-function collide(a,b){
- let r=(a.beam+b.beam)/2+1
- if(Math.abs(a.x-b.x)>a.length+b.length||Math.abs(a.z-b.z)>a.length+b.length)return
- // Closest points of two capsule keels
- let p=a,q=b
- for(let i=0;i<3;i++){
-  let la=(a.length-a.beam)*.46,lb=(b.length-b.beam)*.46
-  p=point(a,0,clamp(local(a,q).z,-la,la));q=point(b,0,clamp(local(b,p).z,-lb,lb))
- }
- let d=dist(p,q)
- if(d<r){
-  let x=d?(p.x-q.x)/d:1,z=d?(p.z-q.z)/d:0
-  a.x+=x*(r-d)*.5;a.z+=z*(r-d)*.5;b.x-=x*(r-d)*.5;b.z-=z*(r-d)*.5
-  a.speed*=.9;b.speed*=.9
- }
-}
 export function simulate(g,dt,note,sound){
  let f=flagship(g)
  if(f.sail>0||g.link||g.course||g.target||g.dock!=null||g.t>=35||f.lastPort>=0||f.lastStarboard>=0)g.engaged=true
@@ -148,34 +140,61 @@ export function simulate(g,dt,note,sound){
  if(Math.floor(g.t/60)>Math.floor((g.t-dt)/60))economy(g,note)
  const neighbors=sectors(g.ships)
  let slot=0,link=g.ships.find(s=>s.id===g.link)
+ if(f.musketeers){
+  let contact=link,reach=135
+  if(!link)for(const b of neighbors(f)){
+   if(!active(b)||!hostile(g,b))continue
+   const d=dist(f,b)
+   if(d<reach){contact=b;reach=d}
+   if(b.id===g.target&&d<110){contact=b;break}
+  }
+  if(contact)f.watchSide=link?g.side:local(f,contact).x<0?-1:1
+ }
  for(let s of g.ships){
   if(s.sinking){s.sinking+=dt;continue}
-  if(s===link)continue
+  relieveGunners(s,g.t)
+  if(link&&(s===link||s===f)){s.watchSide=s===link?-g.side:g.side;continue}
   if(s!==f)captain(g,s,f,s.faction?0:++slot,dt,neighbors(s),note)
-  else if(link||g.dock!=null){s.sail=0;s.speed=0}
+  else if(g.dock!=null){s.sail=s.speed=s.spin=s.slip=0}
   else if(g.course){
    navigate(g,f,g.course,dt,g.course.chest!=null?1:10)
-   if(g.course.chest==null&&dist(f,g.course)<21){note('Arrived at '+g.course.name);g.course=null;f.sail=0}
+   if(g.course.chest==null&&(g.course.portId!=null?canDock(f,g.ports[g.course.portId]):dist(f,g.course)<21)){note('Arrived at '+g.course.name);g.course=null;f.sail=0}
   }
+  if(s!==f||g.dock==null)driftShip(s,dt)
   move(g,s,dt,note)
   if(s===f)g.distance=(g.distance||0)+Math.abs(s.speed)*dt
  }
- if(link){
-  let b=point(f,g.side*((f.beam+link.beam)/2+2.3),0)
-  let k=1-Math.exp(-dt*1.85)
-  link.x+=(b.x-link.x)*k;link.z+=(b.z-link.z)*k;link.a+=wrap(f.a-link.a)*k;link.speed=link.sail=0
- }
- for(let i=0;i<g.ships.length;i++){
-  let a=g.ships[i]
-  if(!active(a)||a===link)continue
-  for(let b of neighbors(a)){
-   if(b.id>a.id&&active(b)&&b!==link&&Math.abs(a.x-b.x)<(a.length+b.length)*.65&&Math.abs(a.z-b.z)<(a.length+b.length)*.65)collide(a,b)
+ if(link)towGrapple(g,f,link,dt)
+ // Include both grappled ships in contacts with third parties. Resolve
+ // dense clusters again without advancing the clock or repeating damage.
+ for(let pass=0;pass<3;pass++){
+  let touched=false
+  for(const a of g.ships){
+   if(!active(a))continue
+   for(const b of neighbors(a)){
+    if(b.id<=a.id||!active(b)||link&&(a===f&&b===link||a===link&&b===f))continue
+    const limit=(a.length+b.length)*.76
+    if(Math.abs(a.x-b.x)>limit||Math.abs(a.z-b.z)>limit)continue
+    if(collideShips(g,a,b,pass?0:dt)){
+     touched=true
+     resolvePier(g,a);resolvePier(g,b)
+    }
+   }
   }
+  if(link){
+   if(touched)towGrapple(g,f,link,0)
+   // Translate the pair together when a pier stops one of the hulls.
+   for(const [a,b] of [[f,link],[link,f]]){
+    const shift=resolvePier(g,a)
+    if(shift){b.x+=shift.x;b.z+=shift.z;touched=true}
+   }
+  }
+  if(!touched)break
  }
  shots(g,dt,g.emit)
  for(let p of g.ports){
   if(p.fort>0&&hostile(g,p)&&dist(p,f)<p.r+140&&guards(g,p).length&&g.dock==null&&g.t>(p.last||0)+10){
-   p.last=g.t;g.gunfireUntil=g.t+10;g.emit('cannon',{x:p.x,z:p.z+.28*p.r,y:7},{x:0,y:0,z:1},1)
+   p.last=g.t;g.engagedFort=p.id;g.gunfireUntil=g.t+12;g.emit('cannon',{x:p.x,z:p.z+.28*p.r,y:7},{x:0,y:0,z:1},1)
    f.hp-=9;g.emit('wood',{x:f.x,y:f.deck,z:f.z},{x:0,y:1,z:0},.7)
   }
  }

@@ -40,7 +40,7 @@ export function freePoint(s,level,x,z){
  return null
 }
 export function jump(h){
- if(h.level||h.air||h.climb||h.stair||h.swing||h.route||h.stun>0)return
+ if(h.level||h.air||h.climb||h.stair||h.onSteps||h.swing||h.route||h.stun>0)return
  h.air={v:6.2,t:0}
 }
 export function walkDeck(s,h,dx,dz,dt){
@@ -64,9 +64,13 @@ export function walkDeck(s,h,dx,dz,dt){
 // A short deck-local search only runs on a travel order, never per frame.
 // Keep a clear corridor to the stair mouth, then remove superfluous turns.
 export function pathTo(s,l,from,to){
+ // Recheck narrow gaps around stern guns on a finer grid before giving up.
+ return findPath(s,l,from,to,.3)||findPath(s,l,from,to,.12)
+}
+function findPath(s,l,from,to,step){
  if(!to||support(s,l,to.x,to.z))return null
  if(clearLine(s,l,from,to))return [to]
- const step=.3,seen=new Set(),q=[{...from,parent:null}],width=Math.ceil(s.beam/step)+2
+ const seen=new Set(),q=[{...from,parent:null}],width=Math.ceil(s.beam/step)+2
  for(let i=0;i<q.length;i++){
   const a=q[i]
   if(dist(a,to)<1.75&&clearLine(s,l,a,to)){
@@ -91,7 +95,44 @@ export function pathTo(s,l,from,to){
  }
  return null
 }
-export function landing(s,dir){return {x:0,z:s.length*.22-dir*1.43}}
+// The ten treads run aft for 2 m and fall 2.65 m. Include the two
+// short landings so the captain clears the hatch rail at either end.
+const mouth=1.43,apron=mouth-1,slope=Math.hypot(2,2.65),flight=slope+2*apron
+export function landing(s,dir){return {x:0,z:s.length*.22-dir*mouth}}
+export function runStairs(s,h,dx,dz,dt){
+ if(dt<=0)return !!h.onSteps
+ const hatch=s.length*.22,room=hullHalf(s,hatch)*.2-radius-.08
+ let stair=h.onSteps,advance
+ if(!stair){
+  if(!dz||h.air||h.climb||h.swing||h.route||h.stair||h.stun>0)return false
+  const from=h.level||0,dir=Math.sign(dz),level=from+dir
+  if(level<0||level>s.rows||Math.abs(h.y-(s.deck-2.65*from))>.01)return false
+  // Only enter across the open end. The two sides and underside remain
+  // solid to ordinary movement, jumps, knockback and pathfinding.
+  const gap=(hatch-h.z)*dir-mouth
+  if(gap<-.06||gap>=Math.abs(dz))return false
+  const lip={x:h.x+dx*Math.max(gap,0)/Math.abs(dz),z:hatch-dir*mouth}
+  if(Math.abs(lip.x)>room||!clearLine(s,from,h,lip))return false
+  stair=h.onSteps={from,level,dir,t:0}
+  advance=Math.abs(dz)-gap
+ }else advance=stair.t*flight+stair.dir*dz
+ // Measure distance along the stairs, so pausing or reversing halfway
+ // follows exactly the same path with no timed animation or forced turn.
+ const {from,dir,level}=stair
+ stair.t=clamp(advance/flight)
+ const d=stair.t*flight,drop=clamp((d-apron)/slope)
+ const along=Math.min(d,apron)+2*drop+Math.max(0,d-apron-slope)
+ h.x=clamp(h.x+dx,-room,room)
+ h.z=hatch+dir*(along-mouth)
+ h.y=s.deck-2.65*(from+dir*drop)
+ if(advance<=0||advance>=flight){
+  h.level=advance<=0?from:level
+  h.onSteps=null
+  const extra=advance-clamp(advance,0,flight)
+  if(extra)walkDeck(s,h,0,dir*extra,dt)
+ }
+ return true
+}
 export function lookout(s){
  const z=mastLocations(s)[0]*s.length
  return freePoint(s,0,.64,z+.64)
@@ -100,7 +141,7 @@ export function lookout(s){
 // the hatch, and clear the entire rail corridor including pivot guns.
 function edgePoints(s,side){
  let pts=[]
- for(let i=0;i<61;i++){
+ for(let i=0;i<146;i++){
   const z=(.235+(i%2?-1:1)*Math.ceil(i/2)*.008)*s.length
   // Stay forward of the wheel. A clear stern rail can be cut off from
   // the waist by steering gear and the after guns on narrow ships.
@@ -112,12 +153,13 @@ function edgePoints(s,side){
  }
  return pts
 }
-export function swingRoute(s,b,side){
+export function swingRoute(s,b,side,station){
  const dest=edgePoints(b,-side)
  let best=null,score=Infinity
  for(const from of edgePoints(s,side))for(const to of dest){
   const dz=Math.abs(from.z-to.z)
-  const cost=dz*3+Math.abs(from.z-.235*s.length)+Math.abs(to.z-.235*b.length)
+  const cost=station!=null?dz*2+Math.abs(from.z-station)*4:
+    dz*3+Math.abs(from.z-.235*s.length)+Math.abs(to.z-.235*b.length)
   if(cost<score){best={from,to,target:b,p:0};score=cost}
  }
  return best

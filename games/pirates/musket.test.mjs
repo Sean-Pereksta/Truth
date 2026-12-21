@@ -23,7 +23,7 @@ function firingLine(){
 test('Both crews field muskets and swords',()=>{
   const f=skirmish()
   for(const foe of [true,false]){
-    const squad=f.units.filter(u=>u.foe===foe)
+    const squad=f.units.filter(u=>u.foe===foe&&!u.assault)
     const guns=squad.filter(u=>u.marksman)
     assert.ok(guns.length>0&&guns.length<squad.length)
     assert.ok(Math.abs(guns.length-squad.length/3)<1)
@@ -37,9 +37,9 @@ test('Both crews aim, emit a single shot and reload for four seconds before taki
   const emit=(event,u,target)=>{
     if(event!=='musket')return
     const v=u.foe?blue:red
-    assert.equal(target.x,v.x)
-    assert.equal(target.z,v.z)
-    assert.equal(target.y,v.y+1.18)
+    const range=Math.hypot(v.x-u.x,v.z-u.z)
+    assert.ok(Math.hypot(target.x-v.x,target.z-v.z)<=range*.044)
+    assert.ok(Math.abs(target.y-v.y-1.18)<=range*.018)
     assert.ok(u.pitch>0)
     assert.equal(target.pitch,u.pitch)
     shots.get(u).push(f.t)

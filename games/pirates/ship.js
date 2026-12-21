@@ -34,6 +34,18 @@ export function hullProfile(s){return [design(s)[4],design(s)[5]];}
 export const mastLocations=s=>design(s)[0];
 const pivotPositions=s=>s.length>32?[-.245,-.105,.167,.352]:[-.112,.347];
 const gunCount=(s,l)=>Math.floor(s.guns/2/s.rows)+(l<=s.guns/2%s.rows?1:0);
+// A round entering an open gunport splinters its nearest wooden jamb.
+// Keep the leak, spray, repair location and mesh at the same point.
+export function impactZ(s,z,y){
+  const level=Math.round((s.deck+.92-y)/2.65);
+  if(level<1||level>s.rows||Math.abs(y-(s.deck-level*2.65+.92))>.51)return z;
+  const n=gunCount(s,level);
+  if(!n)return z;
+  const pitch=.74*s.length/n,k=Math.round(z/pitch+(n-1)*.5);
+  if(k<0||k>=n)return z;
+  const port=pitch*(k-(n-1)*.5),margin=min(.5,pitch*.3)+.38;
+  return Math.abs(z-port)<margin?port+(z<port?-1:1)*min(margin,pitch*.5):z;
+}
 const carriage=s=>s.beam<8?.63:1;
 const capRadius=s=>min(1.31,hullHalf(s,-.365*s.length)*.51);
 const wheelPost=s=>max(1.24,min(s.beam*.173,s.length*.066)*.91);
@@ -826,13 +838,64 @@ export function makeShip(s,detail=2){
   updateShip(group,s,0,0);
   return group;
 }
+// Cut through the skin only for breaches. A glancing shot leaves splintered
+// timber on the outer face. Geometry is local so it rolls and sinks with the ship.
+function impactTimber(edges,s,side,hit,open,cut){
+  const {z,y,size:r}=hit;
+  const edge=(u,v,offset)=>{
+    const Z=max(-s.length*.499,min(s.length*.499,z+u)),Y=min(s.deck-.01,y+v);
+    return [side*(hullHalf(s,Z,Y)+offset),Y,Z];
+  };
+  if(hit.patched){
+    for(let j=-1;j<=1;j++)for(const face of [-1,1]){
+      const a=(j-.48)*r*.78,b=(j+.48)*r*.78,w=r*(1.31-.07*j*j),off=face*.095;
+      edges.quad(edge(-w,a,off),edge(w,a,off),edge(w,b,off),edge(-w,b,off),j?0xffbf76:0xf2a456,.47,.115,0,.126*(j+1));
+      for(const end of [-1,1]){
+        const u=w*.83*end,v=(a+b)/2;
+        edges.rod(edge(u,v,off),edge(u,v,off+face*.025),min(.047,.085*r),iron,undefined,6);
+      }
+    }
+    return;
+  }
+  // The cut and both lips share one ragged perimeter. Stable variation keeps
+  // old holes from changing shape when a new cannonball hits elsewhere.
+  const phase=z*9+y*4,steps=22;
+  const rim=(j,t,depth)=>{
+    const a=TAU*j/steps,R=r*t*(.96+.14*sin(9*a+phase)+.09*sin(4*a-phase));
+    return edge(cos(a)*R,sin(a)*R*.84,depth);
+  };
+  const faces=open?[1,-1]:[1];
+  for(let j=0;j<steps;j++){
+    if(open){
+      cut(rim(j,1,0));
+      edges.quad(rim(j,.96,-.13),rim(j+1,.96,-.13),rim(j+1,.96,.13),rim(j,.96,.13),j%3?oak:tar);
+    }else{
+      const center=edge(0,0,.042);
+      edges.quad(center,rim(j,.96,.08),rim(j+1,.96,.08),center,j%3?0x120d0b:0x241511);
+    }
+    for(const f of faces){
+      const lip=(i)=>rim(i,.96,f*(open?.13:.08));
+      const split=(i)=>rim(i,1.18+.1*sin(3*i+phase),f*.112);
+      const char=(i)=>rim(i,1.41+.12*cos(i*7+phase),f*.046);
+      edges.quad(lip(j),lip(j+1),split(j+1),split(j),j%4?0xe99854:bone);
+      edges.quad(split(j),split(j+1),char(j+1),char(j),j%3?0x482214:oak);
+    }
+  }
+  // Hairline splits run along the grain of the strakes.
+  for(const f of faces)for(const end of [-1,1])for(const k of [-1,1]){
+    const a=end*r,v=k*r*.31,off=f*.062;
+    const tip=edge(a*(1.96+.36*cos(phase+k+end)),v*1.35,off);
+    edges.quad(edge(a,v-.11*r,off),edge(a,v+.08*r,off),tip,tip,0x24150f);
+  }
+}
 function wounds(group,s){
-  const d=group.userData, L=s.length,B=s.beam,D=s.deck, bottom=-B*.29;
+  const d=group.userData,L=s.length,D=s.deck,bottom=-s.beam*.29;
   const edges=batch();
   for(const child of [...d.wounds.children]){
-    child.geometry.dispose(); child.material.dispose(); d.wounds.remove(child);
+    child.geometry.dispose();child.material.dispose();d.wounds.remove(child);
   }
   for(const {side,m} of d.masks){
+    for(const mark of s.scars||[])if(Math.sign(mark.x)===side)impactTimber(edges,s,side,mark,false);
     let mask=m.material.alphaMap;
     const list=(s.holes||[]).filter(h=>(h.x<0?-1:1)===side);
     if(!mask&&!list.length)continue;
@@ -842,39 +905,164 @@ function wounds(group,s){
       m.material.alphaMap=mask;m.material.alphaTest=.49;m.material.needsUpdate=true;
     }
     const w=mask.image.width,h=mask.image.height,c=mask.image.getContext('2d');
-    c.fillStyle='white'; c.fillRect(0,0,w,h);
+    c.fillStyle='white';c.fillRect(0,0,w,h);
     for(const hole of list){
-      const {z,y,size:r}=hole;
-      const edge=(u,v,offset)=>[side*(hullHalf(s,z+u,y+v)+offset),y+v,z+u];
-      if(hole.patched){
-        for(let j=-1;j<=1;j++){
-          for(const off of [.08,-.08])edges.quad(edge(-r*1.31,(j-.49)*r*.79,off),edge(r*1.31,(j-.49)*r*.79,off),
-            edge(r*1.31,(j+.49)*r*.79,off),edge(-r*1.31,(j+.49)*r*.79,off),honey);
-        }
-        continue;
-      }
       c.fillStyle='black';c.beginPath();
-      const p=(j,t=1,off=0)=>{
-        const a=TAU*j/18,R=r*(.94+.14*sin(j*TAU*7/18))*t;
-        return edge(cos(a)*R,sin(a)*R*.85,off);
-      };
-      for(let j=0;j<18;j++){
-        const a=p(j);
-        c.lineTo(w*(a[2]/L+.5),h*(D-a[1])/(D-bottom));
-        edges.quad(p(j,.99,-.16),p(j+1,.99,-.16),p(j+1,.99,.16),p(j,.99,.16),j%2?oak:honey);
-        for(const side of [-1,1])edges.quad(p(j,.99,.16*side),p(j+1,.99,.16*side),p(j+1,1.29,.04*side),p(j,1.29,.04*side),tar);
-      }
+      impactTimber(edges,s,side,hole,true,p=>c.lineTo(w*(p[2]/L+.5),h*(D-p[1])/(D-bottom)));
       c.closePath();c.fill();
     }
     mask.needsUpdate=true;
   }
   edges.mesh(d.wounds);
 }
+
+// A lethal ram is a one-time fracture. Cut triangles at local Z = 0, including
+// long planks, spars and sheets of canvas. Preserve the texture coordinates,
+// face normals, vertex colours and the second UV set used for breach masks.
+function splitMesh(mesh,bow,stern){
+  const g=mesh.geometry,pos=g.attributes.position,index=g.index?.array;
+  const halves=[[],[]],cuts=[];
+  const count=index?.length??pos.count;
+  for(let i=0;i<count;i+=3){
+    const a=index?index[i]:i,b=index?index[i+1]:i+1,c=index?index[i+2]:i+2;
+    const u=pos.getZ(a),v=pos.getZ(b),w=pos.getZ(c);
+    if(max(u,v,w)<=0){halves[0].push(a,b,c);continue}
+    if(min(u,v,w)>=0){halves[1].push(a,b,c);continue}
+    const polygons=[[],[]];
+    let prev=c,z=w;
+    for(const k of [a,b,c]){
+      const next=pos.getZ(k);
+      if(z*next<0){
+        const cut=pos.count+cuts.length;
+        cuts.push([prev,k,z/(z-next)]);
+        for(const p of polygons)p.push(cut);
+      }
+      if(next<=0)polygons[0].push(k);
+      if(next>=0)polygons[1].push(k);
+      prev=k;z=next;
+    }
+    polygons.forEach((p,j)=>{
+      for(let k=2;k<p.length;k++)halves[j].push(p[0],p[k-1],p[k]);
+    });
+  }
+  if(!halves[0].length||!halves[1].length){
+    (halves[0].length?bow:stern).add(mesh);
+    return;
+  }
+  for(const [j,part] of [mesh,mesh.clone(false)].entries()){
+    const ids=halves[j],piece=new T.BufferGeometry();
+    for(const [name,attr] of Object.entries(g.attributes)){
+      const size=attr.itemSize,src=attr.array,out=new Float32Array(ids.length*size);
+      let n=0;
+      for(const id of ids){
+        if(id<pos.count){
+          for(let k=0;k<size;k++)out[n++]=src[id*size+k];
+        }else{
+          const [a,b,f]=cuts[id-pos.count];
+          for(let k=0;k<size;k++){
+            const v=src[a*size+k];
+            out[n++]=v+(src[b*size+k]-v)*f;
+          }
+        }
+      }
+      piece.setAttribute(name,new T.BufferAttribute(out,size));
+    }
+    part.geometry=piece;
+    if(j){
+      part.material=mesh.material.clone();
+      if(part.material.alphaMap)part.material.alphaMap=mesh.material.alphaMap.clone();
+    }
+    (j?stern:bow).add(part);
+  }
+  g.dispose();
+}
+
+function tornFrames(part,s,side,detail){
+  const b=batch(),D=s.deck,B=s.beam,depth=-.29*B;
+  const edge=y=>hullHalf(s,0,y);
+  for(const [y,Y] of [[depth,depth*.5],[depth*.5,.5],[.5,1.25],[1.25,D]]){
+    b.quad([-edge(y),y,0],[edge(y),y,0],[edge(Y),Y,0],[-edge(Y),Y,0],eb,B/5,(Y-y)/3);
+  }
+  for(let i=0;i<=s.rows;i++){
+    const y=D-2.65*i;
+    b.box(0,y-.14,-side*.08,B,.27,.23,oak);
+    for(const sign of [-1,1]){
+      const x=sign*(B*.5-.16);
+      b.rod([x,y-2.62,0],[x,y,-side*.17],.17,honey,.12,5);
+      b.rod([x,y-1.53,-side*.09],[x*.42,y-.12,-side*.14],.14,oak,.105,4);
+    }
+    const planks=Math.ceil(B/.47);
+    for(let k=0;k<planks;k++){
+      const x=B*((k+.5)/planks-.5),length=.54+.42*sin(k*19+i*6+side);
+      b.box(x,y-.07,-side*length*.5,B/planks*.93,.13,length,k%3?deckwood:oak);
+      b.rod([x,y-.12,0],[x+.14,y+.16*cos(k),-side*length*1.6],.09,honey,.005,4);
+    }
+  }
+  for(const sign of [-1,1])for(let i=0;i<11;i++){
+    const y=.25+(D-.2)*i/11,x=sign*(edge(y)-.08);
+    b.rod([x,y,side*.32],[x+sign*.23,y+.23*sin(i),-side*(.77+.59*cos(i*8+sign))],
+      .16,i%3?oak:honey,.008,4);
+  }
+  const frame=b.mesh(part,detail?timber:null);
+  frame.name='Broken frames';frame.castShadow=!!detail;
+}
+function breakApart(group,s){
+  const bow=new T.Group(),stern=new T.Group(),meshes=[];
+  bow.name='Broken bow';stern.name='Broken stern';
+  // Actor rigs stay attached to the original root, outside the fracture.
+  group.traverse(m=>{if(m.isMesh&&!m.isSkinnedMesh&&!m.isInstancedMesh)meshes.push(m)});
+  for(const m of meshes){
+    if(m.parent!==group)group.attach(m);
+    if(m.position.lengthSq()||m.quaternion.w!==1){
+      m.updateMatrix();m.geometry.applyMatrix4(m.matrix);
+      m.position.set(0,0,0);m.quaternion.identity();m.scale.setScalar(1);
+    }
+    splitMesh(m,bow,stern);
+  }
+  const data=group.userData;
+  data.sails=[];data.sweeps=[];
+  tornFrames(bow,s,-1,data.detail);tornFrames(stern,s,1,data.detail);
+  // One draw call for the short burst of flying timber. Releasing the wreck
+  // through the ordinary mesh cleanup also releases the instance buffers.
+  const wood=new T.BoxGeometry(1,1,1);
+  const debris=new T.InstancedMesh(wood,new T.MeshLambertMaterial(),data.detail?26:8);
+  debris.name='Splinters';debris.frustumCulled=false;
+  for(let i=0;i<debris.count;i++)debris.setColorAt(i,color([oak,honey,deckwood][i%3]));
+  wood.addEventListener('dispose',()=>debris.dispose());
+  group.add(bow,stern,debris);
+  return {bow,stern,debris,chip:new T.Object3D()};
+}
+function wreckMotion(group,s){
+  const {bow,stern,debris,chip}=group.userData.wreck??=breakApart(group,s);
+  const t=s.sinking,blast=1-Math.exp(-3.3*t),drift=1-Math.exp(-.32*t);
+  const side=s.splitSide||(s.id%2?1:-1);
+  for(const dir of [-1,1]){
+    const piece=dir<0?bow:stern;
+    piece.position.set(side*dir*s.beam*.21*drift,.52*sin(3*t)*Math.exp(-t)-drift*(dir+1)*.34,
+      dir*s.length*(.085*blast+.13*drift));
+    piece.rotation.set(dir*(.12*blast+.32*drift),side*dir*(.16*blast+.19*drift),
+      side*dir*(.14*blast+.4*drift)+.052*sin(3*t+dir)*blast,'YXZ');
+  }
+  debris.visible=t<2.2;
+  if(debris.visible){
+    for(let i=0;i<debris.count;i++){
+      const k=i*11.71;
+      chip.position.set(s.beam*.44*sin(k)+t*(side*1.2+cos(k*3)*4),
+        s.deck-1+sin(k)+t*(5+3*cos(k*2)-4.9*t),sin(k*7)*t*4);
+      chip.rotation.set(k+t*9*sin(k),k+t*6,k+t*5);
+      chip.scale.set(.12,.07,.54+.38*sin(k*2));
+      chip.updateMatrix();debris.setMatrixAt(i,chip.matrix);
+    }
+    debris.instanceMatrix.needsUpdate=true;
+  }
+}
 export function updateShip(group,s,time,wind){
   const d=group.userData;
+  if(s.split&&s.sinking){wreckMotion(group,s);return}
   if(!d.detail)return;
-  const sig=(s.holes||[]).map(h=>[h.z,h.y,h.size,h.patched].join('/')).join('|');
-  if(d.detail&&sig!==d.damage){wounds(group,s);d.damage=sig;}
+  const sig=s.holes?.length||s.scars?.length?
+    [...(s.holes||[]),...(s.scars||[])].map(h=>[h.x,h.z,h.y,h.size,h.patched].join('/')).join('|'):'';
+  if(sig!==d.damage){wounds(group,s);d.damage=sig;}
   if(d.plate&&s.name!==d.name){
     d.plate.material.map.dispose();d.name=s.name;
     d.plate.material.map=transomPlate(s.name);

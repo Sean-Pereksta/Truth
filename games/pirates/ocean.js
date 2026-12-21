@@ -1,7 +1,9 @@
 import * as T from '../stonefall/three.module.js'
+import {rigging} from './rigging.js'
+import {renderReserve} from './reserve.js'
 import {createSea} from './sea.js'
 import {makeIsland} from './islands.js'
-import {makeShip,updateShip,deckObstacles,hullHalf,mastLocations} from './ship.js'
+import {makeShip,updateShip,deckObstacles,hullHalf} from './ship.js'
 import {createMusketFX} from './musketfx.js'
 import * as sailors from './crew.js'
 import {swingSample} from './traversal.js'
@@ -9,7 +11,7 @@ import {salvageView} from './flotsam.js'
 import {createFX} from './fx.js'
 import {flagship,dist,point,clamp} from './voyage.js'
 const V=T.Vector3
-const {makePirate,pose,deckCrew,grip}=sailors
+const {makePirate,pose,deckCrew}=sailors
 // Sample in the actual rolling deck frame, not a fixed world-space height.
 function clipCamera(hero,start,end){
  const s=hero.host
@@ -32,6 +34,7 @@ function remove(group){
  group.traverse(m=>{
   if(m.isSkinnedMesh){m.skeleton.dispose();return}
   if(!m.isMesh)return
+  if(m.isInstancedMesh)m.dispose()
   if(!m.geometry.userData.shared)m.geometry.dispose()
   if(!m.material.userData.shared){m.material.alphaMap?.dispose();if(m===group.userData.plate)m.material.map?.dispose();m.material.dispose()}
  })
@@ -41,25 +44,12 @@ export function world(canvas,g){
  const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
  const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene)
  const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene)
- const line=new T.Mesh(new T.CylinderGeometry(.046,.046,1,8),new T.MeshLambertMaterial({color:0x926338}))
- const gripPos=new V(),pivot=new V(),up=new V(0,1,0)
- scene.add(line)
+ const ropes=rigging(scene)
  const models=new Map(),crew=new Map()
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0x2a1811}),500)
  shells.frustumCulled=false;scene.add(shells)
  const lantern=new T.PointLight(0xffb656,0,13);scene.add(lantern)
- const plank=new T.Group()
- const board=new T.BoxGeometry(.975,.91,.053)
- for(let i=0;i<18;i++){
-  let part=new T.Mesh(board,new T.MeshLambertMaterial({color:[0xa16b43,0x9a603e,0xaa7247][i%3]}))
-  part.position.z=(i-8.5)/18;part.castShadow=true;part.receiveShadow=true;plank.add(part)
- }
- for(let x of [-.38,.38]){
-  const brace=new T.Mesh(new T.BoxGeometry(.07,.58,1),new T.MeshLambertMaterial({color:0x613a25}))
-  brace.position.set(x,-.63,0);plank.add(brace)
- }
- scene.add(plank)
- const offset=new V(),at=new V()
+ const offset=new V(),at=new V(),upAxis=new V(0,1,0)
  function size(q=1){
   renderer.shadowMap.enabled=q>=.95&&innerWidth>850
   renderer.shadowMap.type=T.PCFSoftShadowMap
@@ -103,54 +93,60 @@ export function world(canvas,g){
    updateShip(m,s,t,g.wind)
    s.workers=level?deckCrew(m,s,t,dt,level):0
    const watch=m.getObjectByName('Deck watch')
-   if(watch)watch.visible=!(s===duel&&actors[0]?.host===s)
+   if(watch)watch.visible=!s.split
+   if(level===2)renderReserve(m,s)
    if(d<320)near.push(s)
   }
   for(let [id,e] of models)if(!e.used){remove(e.node);models.delete(id)}
   for(let m of crew.values())m.visible=false
-  line.visible=false
+  ropes.begin()
+  ropes.tow(g,f,duel)
   for(let a of actors){
    let m=crew.get(a)
    if(!m){m=makePirate(a.color,a.hero,a.variant||0);crew.set(a,m)}
    if(m.parent!==a.host.view)a.host.view.add(m)
-   const sw=a.swing
-   const pos=sw?swingSample(f,sw.target,sw.from,sw.to,sw.p):a
-   m.visible=!a.hero||!c.first;m.position.set(pos.x,pos.y,pos.z);m.rotation.y=a.a;pose(m,t,a.move,a.action,a.phase,a.pitch||0)
-   if(sw){
-    line.visible=true
-    grip(m,gripPos)
-    const masts=mastLocations(f)
-    pivot.set(0,f.deck+(f.length*.55+6)*.66,masts[masts.length-1]*f.length)
-    f.view.localToWorld(pivot)
-    line.position.lerpVectors(pivot,gripPos,.5)
-    line.scale.y=gripPos.distanceTo(pivot)
-    line.quaternion.setFromUnitVectors(up,pivot.sub(gripPos).normalize())
-   }
+   const sw=a.swing||(a.flight>0&&a.flight<1?a.lane:null)
+   const pos=sw?swingSample(a.host,sw.target,sw.from,sw.to,a.flight||sw.p):a
+   m.visible=!a.hero||!c.first
+   m.position.set(pos.x,pos.y,pos.z);m.rotation.y=a.a
+   pose(m,t,a.move,sw?'swing':a.action,a.phase,a.pitch||0)
+   if(sw)ropes.swing(a.host,m,sw.from.z)
   }
   for(let [a,m] of crew)if(!actors.includes(a)){m.removeFromParent();m.traverse(v=>v.skeleton?.dispose());crew.delete(a)}
-  plank.visible=!!duel&&!actors[0]?.swing
-  if(plank.visible){
-   let z=Math.min(f.length,duel.length)*.23
-   let v=new V(g.side*f.beam*.32,f.deck+.2,z),u=new V(-g.side*duel.beam*.32,duel.deck+.2,z)
-   f.view.localToWorld(v);duel.view.localToWorld(u)
-   plank.position.lerpVectors(v,u,.5);plank.lookAt(u);plank.scale.set(2.1,.19,v.distanceTo(u))
-  }
-  const hero=actors[0]
+  const hero=actors.find(a=>a.hero)
   lantern.intensity=0
-  const focused=hero?.musket&&hero.aiming&&!hero.reload
-  const fov=focused?36:56
-  if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
+  const focused=hero?.musket&&hero.aiming&&!(hero.reload>0)
+  // Keep the sight on the same ray while the shoulder camera settles.
+  const zoom=focused?27:56
+  if(camera.fov!==zoom){
+   camera.fov+=(zoom-camera.fov)*(1-Math.exp(-dt*16))
+   if(Math.abs(zoom-camera.fov)<.05)camera.fov=zoom
+   camera.updateProjectionMatrix()
+  }
   if(hero){
    at.copy(crew.get(hero).position);at.y+=c.first?1.62:1.44;hero.host.view.localToWorld(at)
-   let inside=hero.host.deck>hero.y+1
+   let inside=!hero.swing&&hero.host.deck>hero.y+1
    if(inside||g.day<.24||g.day>.76){lantern.position.copy(at);lantern.intensity=18}
-   let range=c.first?0:inside?1.3:clamp(c.walkRange,2,7)
-   if(hero.musket)range=focused?1.75:3
-   offset.set(hero.musket?.65:0,hero.musket?.16:0,range).applyEuler(new T.Euler(-c.pitch,c.yaw,0,'YXZ'))
+   let range=c.first||hero.onSteps||hero.stair?0:inside?1.3:clamp(c.walkRange,2,7)
+   if(!range)crew.get(hero).visible=false
+   if(hero.musket)range=focused?.93:3
+   offset.set(focused?.43:hero.musket?.65:0,hero.musket?.16:0,range).applyEuler(new T.Euler(-c.pitch,c.yaw,0,'YXZ'))
    camera.position.copy(at).add(offset)
    if(range>0)clipCamera(hero,at,camera.position)
    if(range>0&&camera.position.distanceToSquared(at)<.72)crew.get(hero).visible=false
    camera.rotation.set(-c.pitch,c.yaw,0,'YXZ')
+  }else if(duel&&c.followRails){
+   // Look along the clear strip between the railings as the hooks haul
+   // the ships together. Drag or zoom to return to manual camera control.
+   const span=Math.min(f.length,duel.length)
+   const range=dist(f,duel),gap=Math.max(0,range-(f.beam+duel.beam)*.5)
+   const center=point(f,g.side*f.beam*.5,0),other=point(duel,-g.side*duel.beam*.5,0)
+   const focus=clamp((g.t-g.grappleAt-1.92)*.6)
+   const height=(f.deck+duel.deck+f.view.position.y+duel.view.position.y)*.5
+   const back=(span*(.93-.52*focus)+gap*.44)/Math.min(1,camera.aspect*1.05)
+   at.set((center.x+other.x)*.5,height+1,(center.z+other.z)*.5)
+   offset.set(0,span*(.57-.38*focus)+gap*.38,back).applyAxisAngle(upAxis,f.a)
+   camera.position.copy(at).add(offset);camera.lookAt(at)
   }else{
    at.set(f.x,f.view.position.y+f.deck+f.length*(c.title?.187:.065),f.z)
    offset.set(0,0,f.length*c.zoom/Math.min(1,camera.aspect*.84)).applyEuler(new T.Euler(-c.pitch,c.yaw+f.a,0,'YXZ'))
@@ -175,7 +171,23 @@ export function world(canvas,g){
   let v=new V(obj.x,height,obj.z).project(camera)
   return v.z>=1||v.z<0?null:{x:(v.x+1)*innerWidth*.5,y:(1-v.y)*innerHeight*.5}
  }
- return {draw,size,project,
+ // Use the rendered deck transform, including pitch, roll and heel.
+ function locate(u){
+  const p=u.host.view.localToWorld(new V(u.x,u.y+2.24,u.z))
+  const d=p.distanceTo(camera.position)
+  p.project(camera)
+  const sign=p.z>1?-1:1
+  let x=p.x*innerWidth*.5*sign,y=-p.y*innerHeight*.5*sign
+  if(sign<0&&Math.abs(x)+Math.abs(y)<.05)y=1
+  const edge=sign<0||Math.abs(x)>.46*innerWidth||Math.abs(y)>.32*innerHeight
+  const angle=Math.atan2(y,x)
+  if(edge){
+   const k=Math.max(Math.abs(x)/(.45*innerWidth),Math.abs(y)/(.29*innerHeight))||1
+   x/=k;y/=k
+  }
+  return {x:x+innerWidth*.5,y:y+innerHeight*.5,d,edge,angle}
+ }
+ return {draw,size,project,locate,
   aim:()=>({x:camera.position.x,y:camera.position.y,z:camera.position.z,dir:camera.getWorldDirection(new V())}),
   muzzleOf:a=>crew.get(a)?sailors.muzzle?.(crew.get(a),new V())??null:null,
   burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k)}

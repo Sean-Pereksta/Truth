@@ -1,7 +1,10 @@
 /* Crown of the Tides — articulated sailors. One skinned draw per sailor.
    Coordinates are ship-local. All orders use the same hatch as the captain. */
 import * as T from '../stonefall/three.module.js';
+import {breachDeck} from './voyage.js';
 import {hullHalf} from './ship.js';
+import {solids,freePoint,pathTo,landing} from './traversal.js';
+import {gunCount,gunStation,gunManned,musketLimit} from './stations.js';
 
 const pi = Math.PI, tau = 2*pi, sin = Math.sin, cos = Math.cos;
 const rigs = new WeakMap(), watches = new WeakMap(), uniforms = new Map();
@@ -25,13 +28,13 @@ for(let i=1;i<origins.length;i++) origins[i].add(origins[joints[i][0]]);
 
 // Bake the whole outfit into a single indexed buffer, including the accessories.
 // Rigid weights keep edges crisp on the tricorn, cuffs, belts and weapons.
-function outfit(color,cap,v,light){
-  const key=[color,cap,v,light].join('/');
+function outfit(color,cap,v,light,specialist){
+  const key=[color,cap,v,light,specialist].join('/');
   if(uniforms.has(key))return uniforms.get(key);
   const pos=[],rgb=[],ib=[],bones=[],weights=[];
   const skin=colors[v],headHair=hair[v],navy=0x182839,red=0xAD3427;
   const scarf=cap?red:color,shirt=[0xE8D9B5,0x99B7B6,0xDECAA6,0xD5DAD0,0xCCAF8C,0xB4C2CA][v];
-  const jacket=cap?navy:v%2?tint(color,.61):shirt;
+  const jacket=cap||specialist?navy:v%2?tint(color,.61):shirt;
   const sides=light?6:10;
   function vertex(b,x,y,z,c,lum=1){
     const center=origins[b],col=new T.Color(c);
@@ -94,6 +97,13 @@ function outfit(color,cap,v,light){
   band(1,leather,-.004,.065,.223,.154);
   box(1,gold,0,-.002,-.154,.087,.062,.02);
   box(1,leather,0,-.002,-.168,.056,.032,.009);
+  if(specialist){
+    // Crossbelts and cartridge pouch distinguish the paid firing line.
+    for(const side of [-1,1])box(1,cream,0,.248,-.17,.048,.57,.025,side*.63);
+    box(1,leather,-.174,.031,-.15,.143,.149,.092);
+    box(1,gold,-.174,.042,-.201,.035,.026,.009);
+    box(1,gold,0,.248,-.188,.075,.067,.019);
+  }
   if(!light){
     box(1,leather,-.007,.276,-.158,.058,.536,.031,.772);
     box(1,gold,-.078,.35,-.176,.066,.045,.019,.772);
@@ -206,9 +216,9 @@ function outfit(color,cap,v,light){
 export function makePirate(color,captain=false,variant=0){
   return sailor(color,captain,variant,false);
 }
-function sailor(color,captain,variant,ambient){
+function sailor(color,captain,variant,ambient,specialist=false){
   const group=new T.Group(),v=Math.abs(variant|0)%6;
-  const body=new T.SkinnedMesh(outfit(color,captain,v,ambient),cloth);
+  const body=new T.SkinnedMesh(outfit(color,captain,v,ambient,specialist),cloth);
   body.castShadow=!ambient;
   body.boundingSphere=new T.Sphere(new T.Vector3(0,1,0),2.24);
   const bones=joints.map(([,x,y,z])=>{
@@ -368,7 +378,7 @@ function station(s,i,order,holes){
   const side=i%2?1:-1,slot=Math.floor(i/2),len=s.length;
   if(order==='Repair'&&holes.length&&i%3!==2&&i-Math.floor(i/3)<3*holes.length){
     const index=i-Math.floor(i/3),hole=holes[index%holes.length];
-    const level=Math.min(s.rows,Math.max(1,Math.round((s.deck+.92-hole.y)/2.65)));
+    const level=breachDeck(s,hole);
     const offset=Math.floor(index/holes.length);
     const z=T.MathUtils.clamp(hole.z,-len*.4,len*.4)+[0,-.6,.6][offset];
     const dir=hole.x<0?-1:1;
@@ -378,41 +388,171 @@ function station(s,i,order,holes){
     const z=len*(-.23+.038*slot);
     return {level:s.rows,z,x:side*Math.min(1.22,s.beam*.128),yaw:side*pi/2,action:'load'};
   }
-  if(order==='Battle'&&i>=4){
+  if((order==='Battle'||order==='Board')&&i>=4){
     const level=1+Math.floor((i-4)/2)%s.rows;
-    const count=Math.floor(s.guns/2/s.rows)+(level<=s.guns/2%s.rows?1:0);
+    const count=gunCount(s,level);
     const k=(Math.floor((slot-2)/s.rows)+Math.floor(count/2))%count;
-    const z=.74*len/count*(k-(count-1)*.5);
-    return {level,z,x:side*Math.max(.52,hullHalf(s,z)-2.65),yaw:-side*pi/2,action:'load'};
+    const gun=gunStation(s,side,level,k);
+    // A few after guns back onto a bulkhead. Work beside it so these
+    // cannoneers can also reach the stairs when ordered to board.
+    const post=freePoint(s,level,gun.x,gun.z)||gun;
+    return {level,gun,z:post.z,x:post.x,yaw:-side*pi/2,action:'load'};
   }
-  const marksman=i<4&&(order==='Battle'||order==='Board');
-  const z=len*(marksman?(slot?.26:-.139):-.337+.666*((slot*7)%10)/9);
-  return {level:0,x:side*(hullHalf(s,z)-1.03),z,yaw:-side*pi/2,action:marksman?'musket':order==='Sail'?'sail':'idle'};
+  const marksman=i<2&&(order==='Battle'||order==='Board');
+  const z=len*(marksman?-.139:-.337+.666*((slot*7)%10)/9);
+  return {level:0,x:side*(hullHalf(s,z)-1.39),z,yaw:-side*pi/2,action:marksman?'musket':order==='Sail'?'sail':'idle'};
+}
+
+// Each hire keeps a lane clear of fittings from rail to rail. The same actor
+// can cross the deck to engage a passing ship without clipping a mast or hatch.
+function firingLine(s){
+  const spots=[],blocks=solids(s);
+  for(let z=-.37*s.length;z<.42*s.length;z+=.07){
+    const x=hullHalf(s,z)-.61;
+    if(x<.79||blocks.some(b=>Math.abs(z-b.z)<b.d/2+.30))continue;
+    if(!spots.length||z-spots.at(-1).z>=.84)spots.push({x,z});
+  }
+  const n=musketLimit(s);
+  // Start amidships, extending toward the stern and bow as more sign on.
+  return Array.from({length:n},(_,i)=>{
+    const rank=Math.floor((n-1)/2)+(i%2?(i+1)/2:-i/2);
+    return spots[Math.floor((rank+.5)*spots.length/n)];
+  });
+}
+const ordinarySlots=20;
+// Transfer every defending marksman from the rail into boarding combat.
+export function defendingMarks(s){
+  if(!s.musketeers)return [];
+  const line=onDuty.get(s)?.line, spots=firingLine(s);
+  const live=line?[...line].filter(([,m])=>m.actor.visible):[];
+  return Array.from({length:s.musketeers},(_,i)=>{
+    const [index,m]=live[i]||[ordinarySlots+i,null];
+    const side=s.watchSide||(index%2?1:-1);
+    const {x,y,z}=m?.actor.position||{x:side*spots[i].x,y:s.deck,z:spots[i].z};
+    return {id:'marks:'+index,index,x,y,z,a:m?.actor.rotation.y??-side*pi/2,level:0};
+  });
+}
+export function restoreMarks(s,members){
+  const line=onDuty.get(s)?.line;
+  for(const u of members){
+    if(!u.specialist)continue;
+    const m=line?.get(u.station.index);
+    if(!m)continue;
+    m.actor.visible=u.hp>0;
+    if(m.actor.visible)m.actor.position.set(u.x,u.y,u.z);
+  }
+  delete s.detachedMarks;
+}
+function specialists(w,s,time,dt,detail){
+  if(s.detachedMarks){
+    for(const m of w.line.values())m.actor.visible=false;
+    return;
+  }
+  const count=detail?Math.min(s.musketeers||0,musketLimit(s)):0;
+  if(!count&&!w.line.size)return;
+  w.lanes??=firingLine(s);
+  function remove(id){
+    const {actor}=w.line.get(id);
+    w.line.delete(id);w.crew.remove(actor);rigs.get(actor).body.skeleton.dispose();
+  }
+  for(const [id,m] of w.line)if(!m.actor.visible)remove(id);
+  while(w.line.size>count)remove(w.line.keys().next().value);
+  for(let i=0;w.line.size<count;i++){
+    const id=i+ordinarySlots;
+    if(w.line.has(id))continue;
+    const actor=sailor(s.color,false,i,true,true);
+    actor.scale.setScalar(.93+.018*(i%5));w.crew.add(actor);
+    w.line.set(id,{actor,level:0,specialist:true});
+  }
+  for(const [id,m] of w.line){
+    const side=s.watchSide||(id%2?1:-1);
+    if(m.side!==side){
+      const {x,z}=w.lanes[id-ordinarySlots];
+      if(!m.side)m.actor.position.set(side*x,s.deck,z);
+      m.side=side;
+      m.target={x:side*x,z,level:0,yaw:-side*pi/2,action:'musket'};
+    }
+    advance(m,s,dt,time);
+  }
+}
+const watchId=index=>'watch:'+index;
+const detached=(s,index)=>s.detached?.has(watchId(index));
+
+// Boarding takes over one numbered sailor at a time. Preserve the old place
+// in the roster while that sailor is represented by an independent fighter.
+export function boardingWatch(s){
+  const w=onDuty.get(s),members=[];
+  if(!w?.crew.parent?.visible||s.sinking)return members;
+  w.people.forEach((m,index)=>{
+    if(w.losses.has(index)||(!detached(s,index)&&(!s.crew||!m.actor.visible)))return;
+    const {x,y,z}=m.actor.position;
+    members.push({id:watchId(index),index,x,y,z,level:m.level,a:m.actor.rotation.y,
+      variant:index,gun:m.gun});
+  });
+  return members;
+}
+function resetMember(m){
+  m.stair=null;m.target=null;m.gun=null;m.ready=false;m.cue=null;m.volley=null;
+  m.returning=true;m.path=null;
+}
+function below(s,m){
+  resetMember(m);
+  m.level=1;
+  m.actor.position.set(0,s.deck-2.65,s.length*.22+1.43);
+  m.actor.rotation.y=0;
+}
+function memberSlot(w,member){
+  if(!member||member.id!==watchId(member.index)||w?.losses.has(member.index))return null;
+  return w?.people[member.index];
+}
+export function returnWatch(s,member){
+  const m=memberSlot(onDuty.get(s),member);
+  if(!m)return false;
+  if(member.below||member.x==null||member.z==null)below(s,m);
+  else{
+    resetMember(m);
+    m.level=member.level||0;
+    m.actor.position.set(member.x,member.y??s.deck-2.65*m.level,member.z);
+    m.actor.rotation.y=member.a||0;
+  }
+  return true;
+}
+export function loseWatch(s,member){
+  const w=onDuty.get(s),m=memberSlot(w,member);
+  if(!m)return false;
+  // The fight already reduced the ship's complement on the lethal hit.
+  resetMember(m);m.actor.visible=false;
+  w.losses.set(member.index,w.time+22);
+  return true;
 }
 export function watchTargets(s){
   const w=onDuty.get(s),targets=[];
-  if(!w?.crew.visible||!w.crew.parent?.visible||s.sinking||!s.crew)return targets;
-  for(const [index,m] of w.people.entries()){
-    if(!m.actor.visible)continue;
+  if(!w?.crew.visible||!w.crew.parent?.visible||s.sinking)return targets;
+  function add(m,index){
+    if(!m.actor.visible||(m.specialist?(!s.musketeers||s.detachedMarks):!s.crew||detached(s,index)))return;
     const {x,y,z}=m.actor.position;
-    targets.push({x,y,z,index,actor:m.actor,musket:m.ready,
+    targets.push({x,y,z,index,actor:m.actor,musket:m.ready,level:m.level,
+      specialist:!!m.specialist,gun:m.gun,
       reloading:m.volley!=null&&w.time-m.volley<4.3});
   }
+  w.people.forEach(add);w.line.forEach(add);
   return targets;
 }
-function targetSlot(w,target){
-  const slot=w?.people[target?.index];
+function targetSlot(s,w,target){
+  if(target?.specialist?s.detachedMarks:detached(s,target?.index))return null;
+  const slot=target?.specialist?w?.line.get(target.index):w?.people[target?.index];
   return slot&&slot.actor===target.actor&&slot.actor.visible?slot:null;
 }
 export function dropWatch(s,target){
-  const w=onDuty.get(s),m=targetSlot(w,target);
+  const w=onDuty.get(s),m=targetSlot(s,w,target);
   if(!m||!w.crew.visible)return false;
   m.actor.visible=false;m.volley=null;m.ready=false;m.cue=null;m.target=null;
-  w.losses.set(target.index,w.time+22);
+  if(m.specialist)s.musketeers=Math.max(0,s.musketeers-1);
+  else if(!target.gun)w.losses.set(target.index,w.time+22);
   return true;
 }
 export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotation.y){
-  const w=onDuty.get(s),m=targetSlot(w,target);
+  const w=onDuty.get(s),m=targetSlot(s,w,target);
   if(!m?.ready||!w.crew.visible||m.volley!=null&&w.time-m.volley<4.3)return false;
   m.cue={pitch,yaw,until:w.time+.42};
   m.volley=action==='fire'?w.time:null;
@@ -422,7 +562,7 @@ export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotatio
 }
 function advance(m,s,dt,time){
   const {actor,target}=m,p=actor.position;
-  m.ready=false;
+  m.ready=false;m.gun=null;
   const hatch=s.length*.22,changing=m.level!==target.level;
   const dir=Math.sign(target.level-m.level);
   if(m.stair){
@@ -430,23 +570,32 @@ function advance(m,s,dt,time){
     const climb=m.stair;
     climb.progress=Math.min(1,climb.progress+dt*1.2);
     p.y=s.deck-2.65*(m.level+climb.dir*climb.progress);
-    p.z=hatch+climb.dir*(2*climb.progress-1);
+    p.z=hatch+climb.dir*(2*climb.progress-1)*1.43;
     actor.rotation.y=climb.dir===1?pi:0;
-    if(climb.progress===1){m.level+=climb.dir;m.stair=null;}
+    if(climb.progress===1){m.level+=climb.dir;m.stair=null;m.path=null;}
     pose(actor,time,1);return false;
   }
-  const tx=changing?0:target.x,tz=changing?hatch-dir:target.z;
-  const dx=tx-p.x,dz=tz-p.z,d=Math.hypot(dx,dz);
+  const goal=changing?landing(s,dir):target;
+  if(m.returning&&!m.path)m.path=pathTo(s,m.level,p,goal)||[];
+  const next=m.path?.[0]||goal;
+  const dx=next.x-p.x,dz=next.z-p.z,d=Math.hypot(dx,dz);
   let moving=false;
   if(d>.02){
     const k=Math.min(1,dt*(target.hole?5.1:3.5)/d);
     p.x+=dx*k;p.z+=dz*k;
+    if(k===1&&m.path?.length)m.path.shift();
     actor.rotation.y=Math.atan2(-dx,-dz);moving=true;
+  }else if(m.path?.length>1){
+    m.path.shift();moving=true;
   }else if(changing){
     m.stair={dir,progress:0};moving=true;
-  }else actor.rotation.y=target.yaw;
+  }else{
+    m.returning=false;m.path=null;
+    actor.rotation.y=target.yaw;
+  }
   m.ready=!moving&&target.action==='musket';
-  let action=moving?'idle':target.action,phase=0,pitch=0;
+  if(!moving&&target.gun)m.gun=target.gun;
+  let action=moving&&!m.specialist?'idle':target.action,phase=0,pitch=0;
   if(m.ready&&m.cue){
     const age=m.volley==null?Infinity:time-m.volley;
     if(age<4.3||time<m.cue.until){
@@ -466,21 +615,26 @@ export function deckCrew(group,s,time,dt,detail){
   if(!watch){
     const crew=new T.Group();crew.name='Deck watch';group.add(crew);
     if(!losses.has(s))losses.set(s,new Map());
-    watches.set(group,watch={crew,people:[],holes:[],losses:losses.get(s)});
+    watches.set(group,watch={crew,people:[],line:new Map(),holes:[],losses:losses.get(s)});
   }
+  const previous=onDuty.get(s);
   onDuty.set(s,watch);watch.time=time;
-  for(const [slot,until] of watch.losses)if(time>=until)watch.losses.delete(slot);
   const order=s.order||'Battle',holes=(s.holes||[]).filter(h=>!h.patched);
   for(const h of holes){
     if(h.workers===undefined)Object.defineProperty(h,'workers',{value:0,writable:true,configurable:true});
     else h.workers=0;
   }
   const people=watch.people;
-  const capacity=detail===2?Math.min(20,Math.ceil(s.length*.38),s.guns+4):detail===1?4:0;
-  let count=0;
-  for(let hands=0;hands<s.crew&&count<capacity;count++)if(!watch.losses.has(count))hands++;
-  const changed=watch.order!==order||holes.length!==watch.holes.length||holes.some((h,i)=>h!==watch.holes[i]);
-  watch.order=order;watch.holes=holes;
+  const capacity=detail===2?Math.min(ordinarySlots,Math.ceil(s.length*.38),s.guns+4):detail===1?4:0;
+  const staging=!!s.detached?.size;
+  let count=0,spares=s.crew;
+  for(;spares>0&&count<capacity;count++)if(!watch.losses.has(count))spares--;
+  // Combat applies casualties immediately. Keep those slots until the party
+  // returns, so a change in headcount cannot retire a different living actor.
+  if(staging&&previous?.people.length)count=previous.people.length;
+  const defending=!!s.detachedMarks;
+  const changed=watch.order!==order||watch.defending!==defending||holes.length!==watch.holes.length||holes.some((h,i)=>h!==watch.holes[i]);
+  watch.order=order;watch.holes=holes;watch.defending=defending;
   while(people.length>count){
     const {actor}=people.pop();watch.crew.remove(actor);rigs.get(actor).body.skeleton.dispose();
   }
@@ -494,14 +648,29 @@ export function deckCrew(group,s,time,dt,detail){
       actor.position.set(t.x,s.deck-2.65*t.level,t.z);
       people.push(m={actor,level:t.level});
     }
-    m.actor.visible=!watch.losses.has(i);
+    if(!staging&&spares>0&&watch.losses.has(i)&&time>=watch.losses.get(i)){
+      // A reserve starts on the lower landing and climbs to the vacant post.
+      watch.losses.delete(i);spares--;below(s,m);
+    }
+    const away=detached(s,i);
+    m.actor.visible=!watch.losses.has(i)&&!away;
+    if(away)m.target=null;
     if(!m.actor.visible)continue;
     if(changed||!m.target){
+      m.path=null;
       m.target=station(s,i,order,holes);
-      rigs.get(m.actor).armed=order==='Board';
+      // Only combatants stay on the weather deck while being boarded.
+      // A spare watch must not keep firing from an unmarked, passive actor.
+      if(defending&&!m.target.level)m.target=station(s,i,'Pumps',[]);
+      rigs.get(m.actor).armed=order==='Board'&&!m.target.level;
+    }
+    if(m.target.gun&&!gunManned(s,m.target.gun)){
+      m.actor.visible=false;
+      continue;
     }
     const h=advance(m,s,dt,time);
     if(h){hands++;h.workers++;}
   }
+  specialists(watch,s,time,dt,detail);
   return hands;
 }

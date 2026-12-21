@@ -14,12 +14,53 @@ export const classes=['Cutter','Gunboat','Sloop','Schooner','Brigantine','Brig',
 const ports='Tortuga|Saint Iris|Puerto Alba|Red Bay|Port Royal|Cape Jade|Pearl Cay|Black Hook|Bellavista|Mont Clara|Rum Sound|San Marcos|Kingston|Coral Keys|Great Inagua|La Luna|Reefwatch|New Bristol|The Sawtooth|Long Cay|Isla Brava|Westhaven|Pointe Noire|Sugar Bay|Sol de Oro|Silver Shoal|Saint Mirren|Lobster Key|Firesand|Nassau|Grand Bastion|Tempest Reach'.split('|')
 const names='Vesper|Golden Hour|Rosalind|Lantern|Belladonna|Tern|Black Pearl Diver|Sapphire|Leeward|Horizon|Magpie|Sovereign|Flint|Lady Anne|Cormorant|Greyhound|Iron Gale|Ruby|Portent|Hound|Amethyst|Blue Hour|Tidecaller'.split('|')
 export const ammo=['Round','Chain','Grape','Heated','Heavy','Shell','Bar','Piercing','Mortar']
+export const castTime=.48
 export const orders=['Battle','Sail','Repair','Board','Pumps']
 export const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const bearing=(a,b)=>Math.atan2(a.x-b.x,a.z-b.z),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 export function local(s,b){let dx=b.x-s.x,dz=b.z-s.z,c=Math.cos(s.a),n=Math.sin(s.a);return {x:c*dx-n*dz,z:n*dx+c*dz}}
 export function point(s,x,z){return {x:s.x+x*Math.cos(s.a)+z*Math.sin(s.a),z:s.z+z*Math.cos(s.a)-x*Math.sin(s.a)}}
-export const pier=p=>({x:p.x,z:p.z+p.r+32})
+// A course points to open water off the south end of the quay. The generic
+// chart waypoint leaves room for a deep keel to coast in under reduced sail.
+export const pier=(p,s)=>({x:p.x,z:p.z+p.r+(s?31+s.length*.5:66)})
+export const dockingReach=18
+// The quay extends 27 m beyond the beach. Measure to the nearest point of
+// the hull capsule, so a long ship can bring her bow or flank alongside.
+export function pierDistance(s,p){
+ const {x,z}=local(s,{x:p.x,z:p.z+p.r+27})
+ const end=(s.length-s.beam)*.5
+ return Math.max(0,Math.hypot(x,z-clamp(z,-end,end))-s.beam*.5)
+}
+export const canDock=(s,p)=>pierDistance(s,p)<=dockingReach
+// The hull and the planked pier are two oriented rectangles. Test the four
+// separating axes, then push along the shallowest overlap. This protects a
+// wide stern swinging across the quay even with all sails furled.
+export function resolvePier(g,s,shores=coast(g,s)){
+ const reach=(s.length+s.beam)*.5+1
+ for(const p of shores){
+  const x=s.x-p.x,tip=p.z+p.r+27,root=p.z+.77*p.r
+  if(Math.abs(x)>reach+3||s.z>tip+reach||s.z<root-reach)continue
+  const z=s.z-(tip+root)*.5,w=5.85*.5,d=(tip-root)*.5
+  const c=Math.cos(s.a),n=Math.sin(s.a),C=Math.abs(c),N=Math.abs(n)
+  // Allow room for transom woodwork, rails and the ship's roll.
+  const beam=s.beam*.5+.65,keel=s.length*.5+.65
+  let overlap=Infinity,ax=0,az=0
+  for(const [u,v,r] of [[1,0,w+C*beam+N*keel],[0,1,d+N*beam+C*keel],
+                        [c,-n,beam+C*w+N*d],[n,c,keel+N*w+C*d]]){
+   const projected=x*u+z*v,depth=r-Math.abs(projected)
+   if(depth<overlap){
+    overlap=depth
+    ax=projected<0?-u:u;az=projected<0?-v:v
+   }
+  }
+  if(overlap<=0)continue
+  const correction={x:ax*(overlap+.01),z:az*(overlap+.01)}
+  s.x+=correction.x;s.z+=correction.z
+  if(s.speed*(n*ax+c*az)>0)s.speed=s.sail=0
+  return correction
+ }
+ return null
+}
 // Keep broadside power and structural strength in step as batteries grow.
 // Wide cargo hulls also gain strength from their larger frames.
 export function hullStrength(kind,ribs=0){
@@ -30,11 +71,12 @@ export function hullStrength(kind,ribs=0){
 export function spawn(g,kind,x,z,faction=0){
  let k=classes[kind],id=++g.serial,max=hullStrength(kind)
  let s={...k,id,kind,x,z,faction,color:colors[faction],name:names[(id*7)%names.length]+' '+id,a:0,speed:0,sail:0,max,hp:max,
- deck:k.rows*2.65+1.25,rig:1,flood:0,fire:0,holes:[],sinking:0,lastPort:-20,lastStarboard:-20,order:'Battle',mission:'Follow',water:Array(k.rows*3).fill(0),refit:[0,0,0,0,0,0],xp:0,patrol:id%32}
+ assault:faction?Math.min(4,Math.floor(kind/4)):0,musketeers:faction?Math.min(7,1+Math.floor(kind/3)):0,
+ deck:k.rows*2.65+1.25,rig:1,flood:0,fire:0,holes:[],scars:[],sinking:0,lastPort:-20,lastStarboard:-20,order:'Battle',mission:'Follow',water:Array(k.rows*3).fill(0),refit:[0,0,0,0,0,0],xp:0,patrol:id%32}
  g.ships.push(s);return s
 }
 export function newGame(){
- let g={serial:0,t:0,weather:.15,day:.39,wind:.5,gold:2200,wood:32,ammo:0,order:0,chapter:0,kills:0,prizes:0,league:0,war:[3,5],cargo:goods.map(()=>0),ports:[],ships:[],target:null,course:null,route:null,visit:[0],bossDead:false,log:[],decks:0}
+ let g={serial:0,t:0,weather:.15,day:.39,wind:.5,gold:2200,wood:32,ammo:0,order:0,hasMusket:false,chapter:0,kills:0,prizes:0,league:0,war:[3,5],cargo:goods.map(()=>0),ports:[],ships:[],target:null,course:null,route:null,visit:[0],bossDead:false,log:[],decks:0}
  g.regions=regionList();g.loot=[];g.worldVersion=2
  for(let i=0;i<96;i++){
   let {region,biome,x,z,name,faction,rank}=geography(i)
@@ -78,10 +120,22 @@ export const enemy=(g,s,b)=>s.faction===0||s.faction===g.league?hostile(g,b):
  b.faction===0||b.faction===g.league?hostile(g,s):rival[s.faction]===b.faction
 export const active=s=>!s.sinking&&s.hp>0
 export const capacity=s=>(s.kind===8?180:30+s.kind*5)+25*s.refit[5]
-export const price=(p,i)=>Math.round((24+(i*31)%76)*(p.id%goods.length===i?.56:1.25)*clamp(1.6-p.stock[i]*.012,.6,2))
+export const specialty=p=>p.id%goods.length
+// Each port exports one commodity and consumes two others. Rotate the
+// trading partners by region so repeat visits have recognizable markets.
+export function demand(p){
+ const local=specialty(p),r=p.region||0
+ return [(local+1+(r+Math.floor(p.id/15))%6)%goods.length,(local+8+r%6)%goods.length]
+}
+function quote(p,i,stock){
+ const factor=specialty(p)===i?.62:demand(p).includes(i)?1.68:1
+ return Math.round((24+(i*31)%76)*factor*clamp(1.5-stock*.012,.6,1.7))
+}
+export const price=(p,i)=>quote(p,i,p.stock[i])
+export const salePrice=(p,i,league)=>Math.floor(quote(p,i,p.stock[i]+1)*(p.owned||p.faction===league?.98:.88))
 export const income=p=>Math.round(25+p.level*22+(p.policy==='Trade'?32:0))
 export const rate=s=>Math.max(2.8,6-s.refit[1]*.5)*(s.order==='Battle'?1:1.5)*(1+Math.max(0,1-s.crew/classes[s.kind].crew))
-export const speed=s=>(16-s.kind*.34+s.refit[2]*1.2)*s.rig*(1-.62*s.flood)*(s.order==='Sail'?1.25:1)
+export const speed=s=>1.1*(16-s.kind*.34+s.refit[2]*1.2)*s.rig*(1-.62*s.flood)*(s.order==='Sail'?1.25:1)
 export function diplomacy(g,i,mode){
  if(mode==='join'){
   g.league=i;g.war=g.war.filter(n=>n!==i)
@@ -94,24 +148,30 @@ export function diplomacy(g,i,mode){
 export function trade(g,p,i,n){
  let cost=price(p,i),s=flagship(g)
  if(n>0)n=Math.min(n,p.stock[i],Math.floor(g.gold/cost),Math.max(0,capacity(s)-g.cargo.reduce((a,b)=>a+b,0)))
- else {n=-Math.min(-n,g.cargo[i]);cost=Math.floor(price({...p,stock:p.stock.map((v,j)=>j===i?v-n:v)},i)*(p.owned||p.faction===g.league?.98:.88))}
+ else {n=-Math.min(-n,g.cargo[i]);cost=salePrice(p,i,g.league)}
  if(!n)return false
  if(n<0&&g.cargo[i]<-n)return false
  g.gold-=cost*n;p.stock[i]-=n;g.cargo[i]+=n;return true
 }
 export function turn(s,b,dt){
  let a=wrap(b-s.a)
- s.a+=clamp(a,-1,1)*dt*(.85-.025*s.kind)*(1+s.refit[3]*.13)
+ s.a+=clamp(a,-1,1)*dt*1.08*(.85-.025*s.kind)*(1+s.refit[3]*.13)
 }
 export function navigate(g,s,b,dt,stop=30){
  const shores=coast(g,s)
  let aim=b,channel=null,d=dist(s,b)
  for(const p of shores){
-  if(b.x!==p.x||b.z!==p.z+p.r+32)continue
+  if(b.x!==p.x)continue
+  if((b.portId==null||b.portId!==p.id)&&b.z!==pier(p).z&&b.z!==pier(p,s).z&&b.z!==p.z+p.r+32)continue
   // Approach via the deep lane south of the pier. A ship coming around
   // a headland first sails to a staging point with ample turning room.
   const off=s.z-p.z-p.r
-  if(off>=24&&Math.abs(s.x-p.x)<15+Math.max(0,off-85)*.32)channel=p
+  if(off>=24&&Math.abs(s.x-p.x)<15+Math.max(0,off-85)*.32){
+   channel=p
+   aim={x:p.x,z:p.z+p.r+27}
+   d=pierDistance(s,p)
+   if(stop<=16)stop=Math.min(stop,9)
+  }
   else aim={x:p.x,z:p.z+p.r+151}
   break
  }
@@ -152,9 +212,11 @@ export function move(g,s,dt,note){
  }
  let v=kicking?0:s.backing?-4:s.sail*speed(s)*(.9+.14*Math.cos(s.a-g.wind))*(1-.18*g.weather)
  s.backing=false
- s.speed+=(v-s.speed)*dt*.78;s.x-=Math.sin(s.a)*s.speed*dt;s.z-=Math.cos(s.a)*s.speed*dt
+ s.speed+=(v-s.speed)*dt*.87;s.x-=Math.sin(s.a)*s.speed*dt;s.z-=Math.cos(s.a)*s.speed*dt
  const lead=s.id===g.flag
- const bottom=soundKeel(coast(g,s),s,lead)
+ const shores=coast(g,s)
+ resolvePier(g,s,shores)
+ const bottom=soundKeel(shores,s,lead)
  s.depth=bottom.depth
  if(!bottom.port||bottom.depth>draft(s)||s.recoil>0||lead&&(g.dock!=null||g.link))return
  const hit=point(s,bottom.across,bottom.along)
@@ -166,6 +228,7 @@ export function move(g,s,dt,note){
  s.sail=s.speed=0
  if(!impact){
   s.x+=out.x*dt*4;s.z+=out.z*dt*4
+  resolvePier(g,s,shores)
   return
  }
  s.groundLock=3.5
@@ -173,6 +236,7 @@ export function move(g,s,dt,note){
  const kick=4+velocity*.76
  s.recoilX=out.x*kick;s.recoilZ=out.z*kick
  s.x+=out.x*.7;s.z+=out.z*.7
+ resolvePier(g,s,shores)
  const damage=Math.ceil(s.max*clamp(.009+velocity*velocity*.00165,.012,.38))
  s.hp=Math.max(0,s.hp-damage)
  if(velocity>6.5){
@@ -193,20 +257,35 @@ export function move(g,s,dt,note){
   g.emit?.('wood',{...hit,y:1.3},spray,1)
  }
 }
+export const hullOverlap=(a,b)=>a.x*b.x>0&&(a.y-b.y)**2+(a.z-b.z)**2<(a.size+b.size)**2
 export function breach(s,x,y,z,size){
- let old=s.holes.find(h=>!h.patched&&Math.abs(h.z-z)<2&&x*h.x>0&&Math.abs(h.y-y)<2)
- if(old)old.size=Math.min(1.25,old.size+.18)
- else if(s.holes.filter(h=>!h.patched).length<14){
+ let hole=s.holes.find(h=>!h.patched&&Math.abs(h.z-z)<2&&x*h.x>0&&Math.abs(h.y-y)<2)
+ if(hole)hole.size=Math.min(1.25,hole.size+.18)
+ else{
+  if(s.holes.filter(h=>!h.patched).length>=14)return
   s.holes=s.holes.filter(h=>!h.patched||h.progress<2)
-  s.holes.push({x,y,z,size,patched:false,progress:0})
+  hole={x,y,z,size,patched:false,progress:0}
+  s.holes.push(hole)
  }
+ // Splintered planking gives way to an opening, including collision damage.
+ if(s.scars?.length)s.scars=s.scars.filter(mark=>!hullOverlap(mark,hole))
+ return hole
+}
+export const breachDeck=(s,h)=>clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)
+export function nearestBreach(s,hero){
+ let best=null
+ for(const h of s.holes){
+  if(h.patched||breachDeck(s,h)!==hero.level)continue
+  if(!best||dist(h,hero)<dist(best,hero))best=h
+ }
+ return best
 }
 export function damageControl(s,dt,workers,wood){
  let pumping=s.order==='Pumps',repair=s.order==='Repair',used=0
  let leaks=0,moment=0
  for(let h of s.holes){
   if(h.patched){h.progress+=dt;continue}
-  let level=clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)
+  let level=breachDeck(s,h)
   let i=(level-1)*3+clamp(Math.floor(1.5+3*h.z/s.length),0,2)
   let depth=2.35+s.flood*s.deck-h.y
   // Only submerged damage admits water. Limit the pressure increase as the

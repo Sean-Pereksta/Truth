@@ -1,4 +1,4 @@
-import {ammo,dist,hostile,rate} from './voyage.js'
+import {ammo,dist,hostile,rate,canDock} from './voyage.js'
 import {guards} from './empire.js'
 
 // Buttons use the browser's standard gamepad order. Prompt and input consumers
@@ -34,25 +34,25 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
  const jump=()=>bind(' ',0,'jump','Jump')
  const below=()=>bind('j',2,'down','Below')
  const riding=hero?.climb
- if(!crossing&&!hero?.stair&&!s.sinking){
+ if(!crossing&&!hero?.stair&&!hero?.onSteps&&!s.sinking){
   if(!fight&&!l){
    tool('m',8,'chart','Chart')
    tool('tab',13,'fleet','Fleet')
-   tool('o',12,'orders','Orders')
   }
+  if(!fight)tool('o',12,'orders','Orders')
   tool('p',9,'menu','Menu')
  }
  if(s.sinking){role='Sinking';mark='leak'}
  else if(crossing){role='Boarding';mark='swing'}
- else if(hero?.stair){role='Stairs';mark=hero.stair.level>hero.level?'down':'up'}
+ else if(hero?.stair||hero?.onSteps){role='Stairs';mark=(hero.stair||hero.onSteps).level>hero.level?'down':'up'}
  else if(hero?.musket){
   role='Musket';mark='musket'
   bind('q',6,'eye',hero.aiming?'Lower':'Aim')
   bind('e',7,'musket',hero.reload>0?'Loading':'Fire',hero.reload)
-  bind('x',14,'sword','Stow')
+  bind('x',14,'sword',fight?'Cutlass':'Stow')
   bind('z',0,'jump','Jump')
   if(fight){
-   bind('shift',2,'dodge','Dodge',fight.cd.dash)
+   bind(' ',2,'dodge','Dodge',fight.cd.dash)
    bind('r',3,'rally','Rally',fight.cd.rally)
    if(!defence)bind('n',1,'retreat','Recall')
   }else helm()
@@ -60,10 +60,10 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
  else if(fight){
   role=defence?'Repel boarders':hero.host.r?'Landing party':'Boarding'
   mark='sword'
-  bind(' ',0,'sword','Slash',0,true)
+  bind('j',0,'sword','Slash',0,true)
   bind('q',4,'shield','Guard',0,true)
   bind('e',5,'pistol','Pistol',fight.cd.shoot)
-  bind('shift',6,'dodge','Dodge',fight.cd.dash)
+  bind(' ',6,'dodge','Dodge',fight.cd.dash)
   bind('z',2,'jump','Jump')
   bind('r',7,'rally','Rally',fight.cd.rally)
   if(!defence)bind('n',1,'retreat','Recall')
@@ -74,9 +74,10 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   bind('f',1,'sail','Return')
  }else if(l&&!hero?.level&&!riding){
   role='Grappled';mark='grapple'
-  bind('b',2,'swing','Swing',g.winched-g.t)
+  bind('t',0,'rally','Prepare')
+  bind('b',2,'swing',g.t<g.winched?'Winching':'Board',g.winched-g.t)
   bind('g',1,'cut','Cut lines')
-  if(!l.crew||l.hp<=l.max*.3)bind('c',3,'claim','Claim',g.winched-g.t)
+  if(l.kind!==19&&l.hp<=l.max*.3&&(l.crew||l.assault||l.musketeers))bind('c',3,'claim','Claim',g.winched-g.t)
   if(hero)view()
  }else if(hero){
   if(riding){
@@ -92,7 +93,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   }else{
    role='Main deck';mark='walk'
    jump();below();bind('k',3,'climb','Lookout')
-   if(b?.deck&&b.kind!==19)bind('g',7,'grapple','Grapple')
+   if(b?.deck)bind('g',7,'grapple','Grapple')
    view();helm()
   }
  }else{
@@ -103,16 +104,16 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   bind('l',14,'ammo',ammo[g.ammo])
   bind('r',7,s.sail?'anchor':'sail',s.sail?'Anchor':'Sail')
   bind('f',1,'walk','Deck')
-  if(b?.deck&&b.kind!==19)bind('g',2,'grapple','Grapple')
-  const near=dist(p,s)<p.r+105
+  if(b?.deck)bind('g',2,'grapple','Grapple')
+  const near=canDock(s,p)
   const dock=near?(hostile(g,p)?guards(g,p).length?p.fort?'Guards':'Invade':'Claim':'Dock'):'Find port'
   bind('h',3,dock==='Claim'?'claim':'dock',dock)
   if(g.loot.some(q=>q.collected==null&&dist(q,s)<500))bind('y',15,'chest','Loot')
   if(g.course?.portId!=null)bind('6',10,'sail',g.fast?'Slow':'Sail ×4')
   view()
  }
- if(hero&&!hero.level&&!riding&&!hero.stair&&!crossing&&!hero.musket&&!s.sinking&&(fight||!l))
-  bind('x',14,'musket','Musket')
+ if(hero&&!hero.level&&!riding&&!hero.stair&&!hero.onSteps&&!crossing&&!hero.musket&&!s.sinking&&(fight||!l))
+  bind('x',14,'musket',g.hasMusket?'Musket':'Buy gun')
  if(hero&&!hero.musket&&!riding&&!fight&&!crossing&&!hero.stair)bind('shift',6,'walk','Sprint',0,true,null)
  return {actions,tools,map,role,mark}
 }
