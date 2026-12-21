@@ -121,7 +121,7 @@ function comparisons(w,against){
 }
 export function openLocker(g,port=null,onClose=()=>{}){
  if(close)return
- const p=port&&g.dock===port.id?port:null,a=initArmory(g)
+ const p=port&&(g.dock===port.id||g.shoreVisit===port.id)?port:null,a=initArmory(g)
  const store=p?shop(g,p):null
  const dialog=document.createElement('dialog')
  dialog.id='locker';dialog.setAttribute('aria-label','Captain’s armory')

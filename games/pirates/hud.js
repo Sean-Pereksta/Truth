@@ -1,3 +1,4 @@
+import {nearLaunch} from './landfall.js'
 import {keyLabel} from './preferences.js'
 import {readyCount} from './boarding.js'
 import {icon} from './icons.js'
@@ -28,7 +29,7 @@ function shortcut(item,names,g){
 }
 
 export function renderHUD(put,ctx,deck,names){
- const {g,s,p,b,l,hero,fight,crossing,boatTarget,canEscape}=ctx
+ const {g,s,p,b,l,hero,fight,crossing,boatTarget,canEscape,shore}=ctx
  const boat=hero?.launch,solo=g.launchRaid!=null
  const holes=s.holes.filter(h=>!h.patched).length
  const health=fight?hero.hp/100:s.hp/s.max
@@ -43,7 +44,7 @@ export function renderHUD(put,ctx,deck,names){
    s.assault?symbol('sword')+s.assault:'',missing?missing+' guns silent':''].filter(Boolean).join(' · ')+'</small>':''
  const demand=g.treaties?.pending,construction=yardStatus(g)
  const call=demand&&!fight&&!l?'<button class="ultimatum" data-do="show:Factions">'+houses[demand.flag]+' · '+Math.ceil(demand.until-g.t)+'s</button>':''
- const status=fight?'<span>'+(solo?1:fight.allies)+' vs '+fight.foes+(fight.members?.some(u=>u.hp&&u.foe&&u.entering)?' · Reinforcements':'')+'</span><span>Resolve '+Math.ceil(fight.resolve)+'%</span>':
+ const status=fight?'<span>'+(solo||hero.ashore?1:fight.allies)+' vs '+fight.foes+(fight.members?.some(u=>u.hp&&u.foe&&u.entering)?' · Reinforcements':'')+'</span><span>Resolve '+Math.ceil(fight.resolve)+'%</span>':
   '<span title="Crew">'+symbol('crew')+s.crew+'</span><span title="Fleet">'+symbol('fleet')+fleet(g).length+'</span><span title="Timber">'+symbol('timber')+g.wood+'</span><span title="Gold">'+symbol('gold')+g.gold.toLocaleString('en-US')+'</span>'
  if(boat){
   const hull=boat.hp/boat.max
@@ -60,12 +61,13 @@ export function renderHUD(put,ctx,deck,names){
  put('#tools',deck.tools.map(a=>shortcut(a,names,g)).join(''))
  put('#controls',deck.actions.map(a=>shortcut(a,names,g)).join(''))
  const move=hero?.swimming?'Swim':hero&&!boat?'Move':'Steer'
- const canMove=!hero?.boardClimb&&!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo)
+ const canMove=!hero?.shoreStep&&!hero?.boardClimb&&!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo||hero?.ashore)
  put('#motion',canMove?(names?'<b>LS</b> '+move+'　<b>RS</b> Look':'<b>WASD</b> '+move+'　Drag to look')+
   (hero&&!boat&&!hero.swimming&&!hero.musket&&!fight?' <b>'+(names?names[10]:keyLabel(g,'shift'))+'</b> Sprint':''):'')
  put('#reticle',hero?.mount||hero?.musket?'<span class="'+(hero.reload>0?'busy':hero.aiming?'fine':'')+(hero.hitMark>0?' struck':'')+'"></span>':'')
  let info=''
- if(hero?.boardClimb)info='Climbing aboard '+hero.boardClimb.target.name+meter(hero.boardClimb.p,'Ascent')
+ if(hero?.shoreStep)info=hero.shoreStep.returning?'Boarding lifeboat':'Landing at '+hero.shoreStep.port.name
+ else if(hero?.boardClimb)info='Climbing aboard '+hero.boardClimb.target.name+meter(hero.boardClimb.p,'Ascent')
  else if(boat&&boat.lowering)info='Lowering lifeboat'
  else if(canEscape&&!boat&&!solo)info='<strong>'+(names?names[3]:keyLabel(g,'h'))+' · Escape by lifeboat</strong>'
  else if(hero?.swimming)info=hero.swimming.climbing?'Climbing aboard':'Swim to a ladder · '+Math.max(0,Math.ceil(hero.swimming.air))+' s'
@@ -74,11 +76,13 @@ export function renderHUD(put,ctx,deck,names){
  else if(hero?.mount)info=''
  else if(hero?.musket&&hero.reload>0)info='Reload · '+hero.reload.toFixed(1)+' s '+meter(1-hero.reload/(hero.loadTime||hero.weapon.reload),'Reload')
  else if(hero?.musket&&hero.aiming)info=hero.sight||'Aiming'
+ else if(boat&&shore)info=(shore.pier?'Pier':'Beach')+' · '+shore.port.name+(hostile(g,shore.port)?' · Hostile':'')
  else if(boat){
   const action=deck.map[3]
-  info=!boatTarget?'Pull alongside to board':action?action.label+' '+boatTarget.name:
+  info=!boatTarget?'Approach a rail, beach or pier':action?action.label+' '+boatTarget.name:
    boatTarget.moored||boatTarget.detached?'Boarding in progress':'Neutral vessel'
  }
+ else if(hero?.ashore&&!fight)info=hero.host.name+' · '+(nearLaunch(hero)?'Lifeboat ready':'Lifeboat '+Math.ceil(dist(hero,hero.ashore))+' m')
  else if(hero?.musket)info=''
  else if(fight)info=fight.zones.map(z=>'<span class="zone">'+z.name+meter(z.progress,z.name)+'</span>').join('')
  else if(hero?.host.r)info=hero.host.name+' · '+houses[hero.host.faction]
@@ -112,7 +116,7 @@ export function renderHUD(put,ctx,deck,names){
   else if(b?.heavyUntil>g.t)info='<strong>Heavy hit</strong> '+b.name+' · '+pct(b.hp/b.max)+' hull'
  }
  const statusLine=[]
- if(hero?.weapon&&!hero.mount&&!crossing&&!hero.swimming&&(!boat||hero.musket)){
+ if(hero?.weapon&&!hero.shoreStep&&!hero.mount&&!crossing&&!hero.swimming&&(!boat||hero.musket)){
   statusLine.push('<b>'+hero.weapon.name+'</b>')
   if(hero.musket)statusLine.push((hero.loaded??hero.equipped?.rounds??0)+' / '+hero.weapon.capacity)
   if(!boat&&(!hero.musket||hero.weapon.style==='bayonet')){

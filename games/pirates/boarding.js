@@ -5,12 +5,14 @@ import {boardingWatch,returnWatch,loseWatch,defendingMarks,restoreMarks} from '.
 import {reserveHands} from './reserve.js'
 import {pathTo,landing,swingRoute,swingSample,freePoint,rescueParty} from './traversal.js'
 import {decorateSoldier} from './soldiers.js'
+import {gradeAt,fighterSkill} from './volunteers.js'
+import {dutyCounts} from './duties.js'
 
 // Each member belongs to a particular ship and berth throughout the action.
 // The detachment borrows the actor's position until that sailor returns.
 export function muster(flag,opponent,side,defending=false,solo=false){
  const host=defending?flag:opponent
- const f=begin(host,flag,{x:0,y:host.deck,z:0},false,opponent)
+ const f=begin(host,flag,{x:0,y:host.deck,z:0},false,opponent,true)
  f.defending=defending
  // A launch brings only its captain. Never borrow watch slots, reserve
  // hands or even a "Board Enemy" firing line from the distant flagship.
@@ -20,19 +22,19 @@ export function muster(flag,opponent,side,defending=false,solo=false){
  f.units=[]
  f.elapsed=0
  f.released=false
+ f.railSide=side
+ f.nextCall=0
  f.nextLeap=0
  for(const s of f.solo?[opponent]:[flag,opponent]){
   const attackers=s!==host
   const watch=boardingWatch(s)
-  const below=reserveHands(s).slice().reverse()
+  const below=reserveHands(s)
   const reserves=below.filter(v=>!v.assault).concat(watch.filter(v=>v.level))
   // The watch on deck fights first. Call the closest relief, not an
   // arbitrary berth five decks down at the other end of the flagship.
-  if(s===opponent&&!defending){
-   const stair=landing(s,-1)
-   const travel=v=>v.level*7+dist(v,stair)
-   reserves.sort((a,b)=>travel(a)-travel(b))
-  }
+  const stair=landing(s,-1)
+  const travel=v=>v.level*7+dist(v,stair)
+  reserves.sort((a,b)=>travel(a)-travel(b))
   const regulars=watch.filter(v=>!v.level).concat(reserves)
   const assault=below.filter(v=>v.assault)
   Object.defineProperties(s,{
@@ -54,6 +56,12 @@ export function muster(flag,opponent,side,defending=false,solo=false){
     const z=scale*(.24-.49*(i+.5)/own.length)
     u.lane=swingRoute(s,host,defending?-side:side,z)
    }
+  }
+  if(s===flag&&!defending){
+   // Preserve specialist roles before a casualty reindexes the roster.
+   // No station is detached until the captain actually calls that wave.
+   f.reserveAssault=assault.map(v=>relief(s,v,false))
+   f.reserveCrew=regulars
   }
  }
  for(const owner of f.solo?[opponent]:[opponent,flag]){
@@ -79,25 +87,63 @@ export function muster(flag,opponent,side,defending=false,solo=false){
 
 export function releaseParty(f){f.released=true}
 
+function relief(s,station,foe){
+ const i=station.index,marksman=!station.assault&&i%3===1
+ const grade=station.assault?gradeAt(s,'assault',i):1
+ const hp=station.assault?fighterSkill(grade).hp:foe?78:65+Math.min(12,s.xp||0)
+ return decorateSoldier({...station,station,origin:s,host:s,foe,entering:true,
+  variant:i,color:s.color,side:i%2?1:-1,hp,max:hp,move:0,turn:0,brace:0,
+  action:'idle',marksman,musket:marksman,ready:.4,pitch:0,reload:0,recoil:0,aimTime:0,
+  phase:0,stun:0,next:.4,pistol:Infinity,grade},s,station.assault?'assault':'crew',i)
+}
+function detach(f,u,delay,lane,legs){
+ const {origin:s,station}=u
+ Object.assign(u,{delay:f.elapsed+delay,lane,legs})
+ s.detached.add(station.id)
+ if(station.gun)s.detachedGuns.add(station.gun.id)
+ f.members.push(u)
+ if(u.foe){f.foes++;f.starting++}else f.allies++
+}
+
+// This count excludes repair teams, the sailing watch and hands already
+// crossing. Larger decks have room for a deeper final rank of raiders.
+export function raidersReady(f){
+ if(!f?.released||f.result||f.solo||f.defending||!f.reserveCrew||
+    !active(f.flag)||!active(f.host)||f.flag.parts?.ropes>=1)return 0
+ const s=f.flag
+ let committed=0
+ for(const u of f.members)if(u.hp&&u.origin===s&&!u.specialist)committed++
+ const capacity=44+Math.floor(f.host.length*.18)
+ const spare=Math.min(f.reserveCrew.length,Math.max(0,dutyCounts(s).free-4))
+ return Math.max(0,Math.min(10,capacity-committed,f.reserveAssault.length+spare))
+}
+export function callRaiders(f){
+ const count=raidersReady(f)
+ if(!count||f.elapsed<f.nextCall)return 0
+ const s=f.flag,span=Math.min(s.length,f.host.length)
+ let sent=0
+ for(let i=0;i<count;i++){
+  const lane=swingRoute(s,f.host,f.railSide,span*(.24-.49*(i+.5)/count))
+  if(!lane)break
+  const u=f.reserveAssault.shift()||relief(s,f.reserveCrew.shift(),false)
+  detach(f,u,i*.16,lane)
+  sent++
+ }
+ if(sent)f.nextCall=f.elapsed+4
+ return sent
+}
+
 // Each additional ship lends a small staggered wave from its own watch.
 // Sailors cross intermediate decks on foot, using one rope at a time.
 export function reinforce(f,s,chain,foe){
  if(f.solo||!chain.length||!f.released||f.result||s.detached||!active(s))return false
  const berths=[...reserveHands(s),...boardingWatch(s)]
- const detachment=berths.slice(0,Math.min(7,Math.floor(Math.sqrt(s.crew)),s.crew-3))
+ const spare=Math.max(0,dutyCounts(s).free-4)
+ const detachment=berths.slice(0,Math.min(12,Math.ceil(Math.sqrt(s.crew)*1.4),spare+(s.assault||0)))
  if(!detachment.length)return false
  Object.defineProperties(s,{detached:{value:new Set(),configurable:true},detachedGuns:{value:new Set(),configurable:true}})
  for(const [i,station] of detachment.entries()){
-  const marksman=!station.assault&&i%3===1
-  const u={...station,station,origin:s,host:s,foe,entering:true,delay:f.elapsed+.27*i,
-   variant:i,color:s.color,side:i%2?1:-1,hp:78,max:78,move:0,turn:0,brace:0,
-   action:'idle',marksman,musket:marksman,ready:.4,pitch:0,reload:0,recoil:0,aimTime:0,
-   phase:0,stun:0,next:.4,pistol:Infinity,lane:chain[0],legs:chain.slice(1),grade:1}
-  decorateSoldier(u,s,u.assault?'assault':'crew',station.index)
-  s.detached.add(station.id)
-  if(station.gun)s.detachedGuns.add(station.gun.id)
-  f.members.push(u)
-  if(foe){f.foes++;f.starting++}else f.allies++
+  detach(f,relief(s,station,foe),.27*i,chain[0],chain.slice(1))
  }
  return true
 }
@@ -225,7 +271,7 @@ export function advanceParty(f,dt){
    if(!u.step){
     if(!reach(u,landing(s,-1),dt)||f.elapsed<(s.nextClimb||0))continue
     // Keep a small interval between sailors on the same flight of steps.
-    Object.defineProperty(s,'nextClimb',{value:f.elapsed+.31,configurable:true})
+    Object.defineProperty(s,'nextClimb',{value:f.elapsed+.195,configurable:true})
     u.step=.001
    }
    u.step=clamp(u.step+dt*1.32)
@@ -239,7 +285,7 @@ export function advanceParty(f,dt){
    formRanks(f,u,dt)
    continue
   }
-  const {from,to,target}=u.lane
+  const {from,target}=u.lane
   if(!u.readyToJump){
    if(!reach(u,from,dt))continue
    u.readyToJump=true;u.a=-Math.sign(from.x)*Math.PI/2
@@ -247,9 +293,23 @@ export function advanceParty(f,dt){
   if(!f.released)continue
   if(!u.flight){
    if(f.elapsed<f.nextLeap)continue
-   f.nextLeap=f.elapsed+.105
+   // Separate landing spots even if several gunners use the same rope.
+   // Include those still airborne to avoid assigning the same plank twice.
+   const occupied=[]
+   for(const v of f.members){
+    if(v===u||!v.hp||v.swimming)continue
+    if(v.flight>0&&v.flight<1&&v.lane?.target===target)occupied.push(v.lane.to)
+    else if(v.host===target&&!v.level)occupied.push(v)
+   }
+   const p=u.lane.to
+   // The rope can carry someone over a low fitting if the first ranks have
+   // already occupied the rail. Keep defenders' walking paths separate.
+   const to=deploy({host:target,hero:f.hero},p.x,p.z,occupied)
+   if(to)u.lane={...u.lane,to}
+   f.nextLeap=f.elapsed+.068
    u.flight=0;u.action='jump'
   }
+  const {to}=u.lane
   u.phase=u.flight=clamp(u.flight+dt/(1.14+Math.abs(s.deck-target.deck)*.06))
   Object.assign(u,swingSample(s,target,from,to,u.flight))
   if(u.flight===1){

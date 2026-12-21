@@ -1,4 +1,5 @@
-import {launchSeat,lowerBoat,launchTick,canJumpBoat,alongside,recoverBoat} from './launch.js'
+import {advanceShoreStep,launchSave,nearLaunch,restoreLanding,startShoreStep} from './landfall.js'
+import {shoreLanding,launchSeat,lowerBoat,launchTick,canJumpBoat,alongside,recoverBoat} from './launch.js'
 import {startRaid,catchLadder,scaleLadder} from './raid.js'
 import {legendPanel,challenge} from './legends.js'
 import {assignHands,allHands} from './duties.js'
@@ -24,7 +25,7 @@ import {initDiplomacy} from './diplomacy.js'
 import {world} from './ocean.js'
 import {Sound,voyageMusic} from './sound.js'
 import {ground} from './islands.js'
-import {awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
+import {callRaiders,raidersReady,awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
 import {runStairs,walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,landing} from './traversal.js'
 import {fire,adjustRange,gunRange} from './battle.js'
 import {begin,fightTick} from './brawl.js'
@@ -67,11 +68,11 @@ function note(text){
 }
 function saveNow(show=true){
  if(c.title||fight||g.link||ship().sinking){if(show)note('Finish the encounter before saving');return}
- try{localStorage.setItem(saveKey,JSON.stringify({...g,launchAfloat:undefined,atLaunch:hero?.launch?{boat:hero.launch,hp:hero.hp}:undefined,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
+ try{localStorage.setItem(saveKey,JSON.stringify({...g,launchAfloat:undefined,atLaunch:launchSave(hero),shoreVisit:undefined,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
  catch{note('Cannot save in this browser')}
 }
 function fx(kind,p,d,k){
- const listener=hero?.launch||hero?.swimming||(g.launchRaid?hero.host:ship())
+ const listener=hero?.ashore?hero.host:hero?.launch||hero?.swimming||(g.launchRaid?hero.host:ship())
  if(dist(listener,p)>620)return
  w.burst(kind,p,d,k)
  let range=dist(listener,p)
@@ -113,17 +114,24 @@ function launch(resume){
  $('#title').hidden=true;$('#hud').hidden=false
  sound.start();sound.volume(music,effects);w.size(quality)
  if(resume&&g.atLaunch){
-  const {boat,hp}=g.atLaunch
-  stepAboard(ship())
-  Object.assign(hero,{launch:boat,x:boat.x,y:boat.y+.38,z:boat.z,a:boat.a,hp})
-  g.launchAfloat=true;c.yaw=boat.a;c.pitch=.28
+  const {boat,hp,ashore}=g.atLaunch
+  if(ashore){
+   stepAboard(g.ports[ashore.portId],true)
+   restoreLanding(g,hero,g.atLaunch)
+   g.shoreVisit=ashore.portId;c.yaw=hero.a
+  }else{
+   stepAboard(ship())
+   Object.assign(hero,{launch:boat,x:boat.x,y:boat.y+.38,z:boat.z,a:boat.a,hp})
+   c.yaw=boat.a
+  }
+  g.launchAfloat=true;c.pitch=.28
   delete g.atLaunch
  }
  if(resume)note('Welcome back, Captain')
  refresh()
 }
 function helm(){
- leaveNetwork(g);delete g.swimmerUntil;delete g.launchAfloat;delete g.launchRaid
+ leaveNetwork(g);delete g.swimmerUntil;delete g.launchAfloat;delete g.launchRaid;delete g.shoreVisit
  standDown(party);party=null
  if(defence||g.link)g.repelled=g.t+45
  hero=null;fight=null;crossing=0;defence=false;locals=[];g.dock=null;g.link=null;delete g.grappleAt;delete g.incoming;c.followRails=false;c.first=false;c.yaw=-.22;c.pitch=.41;c.zoom=1.32
@@ -134,9 +142,7 @@ function stepAboard(host,island=false,assault=false){
  hero={host,hero:true,color:ship().color,x:0,z,y:island?ground(host,0,z):host.deck,a:0,level:0,hp:100,stun:0,action:'idle',phase:0,move:0}
  syncWeapon(g,hero)
  if(!island)Object.assign(hero,freePoint(host,0,.17*host.beam,host.length*.235))
- if(island&&!assault){
-  locals=Array.from({length:10},(_,i)=>({host,variant:i,color:i%2?0x92543c:host.color,x:i%2?2:-2,z:host.r*(.35+.04*i),y:1,a:0,action:'idle',move:0,phase:0}))
- }
+ if(island&&!assault)townspeople(host)
  c.yaw=host.a||0;c.pitch=.21;c.first=false;noteClear()
  if(assault){fight=begin(host,ship(),hero,island);c.pitch=.36;c.yaw+=.43;note('Break their resolve  ·  Hold two zones or defeat the defenders')}
 }
@@ -190,7 +196,62 @@ function takePrize(){
  const reward=g.reward(b.kind>=19?'legend':b.kind>=12?'elite':'captain','ship:'+b.id)
  note(b.name+' joins your fleet  ·  +240 gold'+(reward?' · '+reward:'')+(defended&&!guards(g,defended).length?'  ·  Dock to claim '+defended.name:''))
 }
+function goAshore(site){
+ if(!site)return note('Bring the lifeboat close to a beach or pier')
+ if(!startShoreStep(hero,site))return
+ clearInput()
+ Object.assign(c,{yaw:hero.shoreStep.yaw+Math.PI,pitch:.24,first:false})
+ noteClear();refresh()
+}
+function pushOff(){
+ const h=hero
+ if(!nearLaunch(h))return note('Return to your lifeboat · '+Math.ceil(dist(h,h.ashore))+' m')
+ if(!startShoreStep(h))return
+ delete g.shoreVisit
+ clearInput()
+ Object.assign(c,{yaw:h.shoreStep.yaw,pitch:.23,first:false})
+ if(fight)fight=null
+ locals=[]
+ noteClear();refresh()
+}
+function shoreTick(dt){
+ const h=hero,step=h.shoreStep,p=step.port
+ if(h.launch.hp<=0){
+  delete h.shoreStep;h.host=ship()
+  return bailOut()
+ }
+ const state=advanceShoreStep(h,dt,w.height,ship())
+ if(!state)return
+ if(state==='landed'){
+  const enemy=hostile(g,p)
+  if(!enemy){
+   if(!g.visit.includes(p.id))g.visit.push(p.id)
+   g.shoreVisit=p.id;townspeople(p)
+   note(p.name+' · Explore inland or visit the arms dealer')
+  }else{
+   fight=begin(p,ship(),h,true)
+   note('Shore raid · Break their resolve or return to the boat')
+  }
+  sound.play('bell')
+ }else{
+  c.yaw=h.launch.a
+  note(state==='blocked'?'No clear footing · Try another stretch of beach':'Back aboard the lifeboat')
+  sound.play('splash')
+ }
+ refresh()
+}
+function townspeople(host){
+ locals=Array.from({length:10},(_,i)=>{
+  const x=i%2?2:-2,z=host.r*(.35+.04*i)
+  return {host,variant:i,color:i%2?0x92543c:host.color,x,z,y:ground(host,x,z)??1,a:0,action:'idle',move:0,phase:0}
+ })
+}
+function nextLanding(){
+ const site=shoreLanding(g,hero)
+ return site&&(!hero.launch.jump&&!hero.shoreStep)?site:null
+}
 function dock(){
+ if(hero?.ashore)return locker()
  if(hero?.host.r){show('Market');return}
  if(g.link)return note('Cut the lines first')
  let p=port(),s=ship()
@@ -291,6 +352,7 @@ function finishClimb(h){
  refresh()
 }
 function pilot(dt,x,z){
+ if(hero.shoreStep)return shoreTick(dt)
  const h=hero,b=h.launch,before=b.a
  if(h.boardClimb){
   h.stun=Math.max(0,h.stun-dt)
@@ -425,6 +487,17 @@ function fightStep(dt){
   let result=fightTick(fight,dt,melee)
   if(result==='win'){
    if(land){
+    if(hero.ashore){
+     fight=null
+     if(s.fort>0&&guards(g,s).length){
+      const loot=g.reward('island','island:'+s.id)
+      return note('Garrison defeated · '+(loot||'Shore secured')+' · The fort and guard fleet still hold the port')
+     }
+     surrender(g,s,note,true);g.shoreVisit=s.id
+     if(!g.visit.includes(s.id))g.visit.push(s.id)
+     townspeople(s)
+     return
+    }
     surrender(g,s,note,true);fight=null;g.target=null
     if(!g.visit.includes(s.id))g.visit.push(s.id)
     show('Governor')
@@ -450,9 +523,10 @@ function clearInput(){
  ord.cancel?.()
 }
 function locker(){
- if(hero?.mount||hero?.boardClimb||crossing||hero?.swing)return
+ if(hero?.shoreStep||hero?.mount||hero?.boardClimb||crossing||hero?.swing)return
  clearInput()
- const shop=g.dock!=null&&!fight&&!hostile(g,g.ports[g.dock])?g.ports[g.dock]:null
+ const port=g.ports[g.dock??g.shoreVisit]
+ const shop=port&&!fight&&!hostile(g,port)?port:null
  openLocker(g,shop,()=>{
   if(hero)syncWeapon(g,hero)
   if(panel)show(panel,true)
@@ -460,7 +534,7 @@ function locker(){
  })
 }
 function equip(key){
- if(!hero||hero.boardClimb||hero.mount||hero.stun>0||hero.attack||hero.swimming)return
+ if(!hero||hero.boardClimb||hero.shoreStep||hero.mount||hero.stun>0||hero.attack||hero.swimming)return
  captainAction(hero,fight,'cancel',melee)
  if(key==='x'||key==='next'||key==='prev')cycleSlot(g,key==='prev'?-1:1)
  else selectSlot(g,+key)
@@ -472,16 +546,32 @@ function act(k){
  if(panel||c.title||lockerOpen()||wheelOpen()||crossing)return
  const s=ship()
  if(k==='h'&&canEscape(s))return deployLaunch(s)
- if(s.sinking&&!hero?.launch&&!g.launchRaid&&k!=='p'&&k!=='escape')return
+ if(s.sinking&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&k!=='p'&&k!=='escape')return
  if(hero?.launch){
-  if((hero.boardClimb||hero.launch.jump)&&k!=='p'&&k!=='escape')return
-  if(k==='e')return boardAlongside()
+  if((hero.shoreStep||hero.boardClimb||hero.launch.jump)&&k!=='p'&&k!=='escape')return
+  if(k==='h')return goAshore(nextLanding())
+  if(k==='e'){
+   const target=alongside(g,hero),site=nextLanding()
+   if(site&&(!target||target.moored||target.detached||target.faction&&!hostile(g,target)))return goAshore(site)
+   return boardAlongside()
+  }
   if(k===' '||k==='z')return bailOut()
   if(!['i','x','1','2','3','4','prev','next','v','escape','p','r'].includes(k)&&
     !(hero.musket&&(k==='attack'||k==='guard')))return
  }else if(ord.key(hero,k,true))return
  if(k==='escape'||k==='p'){show('Voyage');return}
  if(hero?.stair||hero?.onSteps||hero?.mount)return
+ if(hero?.ashore){
+  if(k==='f'||k==='n'&&fight||k==='e'&&nearLaunch(hero)&&!fight)return pushOff()
+  if(k==='h'&&!fight)return locker()
+  if(k==='q'||k==='c'||k==='o')return
+ }
+ if(k==='t'&&fight&&party&&!defence&&!g.launchRaid){
+  const n=callRaiders(party)
+  if(n){sound.play('bell');note(n+' sailors called to the rail')}
+  else note(party.nextCall>party.elapsed?'Next wave is mustering':'No spare sailors available')
+  return refresh()
+ }
  // Boarding interactions
  if(hero?.swimming)return
  if(g.launchRaid){
@@ -546,7 +636,7 @@ function act(k){
   if(k==='e'){
    if(hero.host.r&&!fight){
     const p=hero.host
-    if(hero.z<p.r*.8){
+    if(hero.ashore||hero.z<p.r*.8){
      const reward=g.reward('island','island:'+p.id)
      return note(reward?'Found '+reward+' · I to equip':'Already searched '+p.name)
     }
@@ -673,7 +763,7 @@ function action(data){
  }
  if(what==='harbor'&&g.dock!=null&&!hostile(g,g.ports[g.dock])){note(purchase(g,g.ports[g.dock],a,+n));if(!['news','list','lot','volunteer'].includes(a))sound.play('coin')}
  if(what==='cmd'){
-  if(hero?.launch&&['course','fast','intercept','flag'].includes(a))return note('Climb aboard a ship to take command')
+  if((hero?.launch||hero?.ashore)&&['course','fast','intercept','flag'].includes(a))return note('Climb aboard a ship to take command')
   if(fight||g.link)return note('Finish boarding first')
   if(a==='flag'&&hero)return note('Return to the helm first')
   if(['course','fast','intercept'].includes(a)&&hero)helm()
@@ -692,17 +782,25 @@ function action(data){
 }
 function context(){
  return {g,s:ship(),p:port(),b:quarry(),l:linked(),hero,fight,party,crossing,defence,
-  canEscape:canEscape(ship()),boatTarget:hero?.launch?alongside(g,hero):null,
-  artillery:hero?.launch?null:ord.hud(hero),boarding:hero?.launch||hero?.swimming||g.launchRaid?null:boardingHint(g,hero,party),objective:objective(g)}
+  raiders:fight&&party&&!defence&&!g.launchRaid?raidersReady(party):0,
+  shore:hero?.launch?nextLanding():null,canEscape:canEscape(ship()),boatTarget:hero?.launch?alongside(g,hero):null,
+  artillery:hero?.launch?null:ord.hud(hero),boarding:hero?.ashore||hero?.launch||hero?.swimming||g.launchRaid?null:boardingHint(g,hero,party),objective:objective(g)}
 }
 
 function refresh(){
  if(c.title)return
  const ctx=context(),{s,b,l}=ctx
- const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!g.launchRaid&&!ctx.canEscape||hero?.climb||hero?.mount)
+ const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!ctx.canEscape||hero?.climb||hero?.mount)
  if($('#hud').dataset.locked!==String(locked))$('#hud').dataset.locked=locked
  renderHUD(put,ctx,commands(ctx),names)
  let tag=''
+ if(hero?.ashore&&!nearLaunch(hero)){
+  const spot=hero.ashore,b=spot.boat,v=w.project(b,b.y+2.4),range=Math.ceil(dist(hero,spot))
+  const angle=wrap(c.yaw-Math.atan2(hero.x-spot.x,hero.z-spot.z))
+  if(v&&v.x>62&&v.x<innerWidth-62&&v.y>95&&v.y<innerHeight-125)
+   tag+='<button class="salvage" data-do="key:f" style="left:'+Math.round(v.x)+'px;top:'+Math.round(v.y)+'px">Lifeboat · '+range+' m</button>'
+  else tag+='<span class="bearing" style="left:'+(angle>0?91:9)+'%;top:47%"><i style="transform:rotate('+(angle-Math.PI/2)+'rad)">➤</i><b>Boat '+range+' m</b></span>'
+ }
  if(!hero&&!l)for(let chest of g.loot){
   if(chest.collected!=null||dist(s,chest)>420)continue
   const v=w.project(chest,3.8)
@@ -958,7 +1056,7 @@ function tick(dt,x,z){
   note(canEscape(f)?'Abandon ship! H to board a lifeboat':'Abandon ship! Swim to a friendly rope ladder')
  }
  if(hero&&!fight&&hero.hp<=0){helm();note('Wounded · The first mate has the helm')}
- if(g.invasion&&!hero?.launch&&!g.link&&!fight&&!f.sinking&&g.dock==null){
+ if(g.invasion&&!hero?.launch&&!hero?.ashore&&!g.link&&!fight&&!f.sinking&&g.dock==null){
   let b=g.ships.find(v=>v.id===g.invasion&&active(v))
   if(b&&hostile(g,b)&&dist(f,b)<55){
    g.link=b.id;g.side=local(f,b).x<0?-1:1;g.course=null;g.winched=g.t+2
@@ -997,7 +1095,7 @@ function frame(now){
    if(now-lastUI>115){herald.update(hero,fight);refresh();lastUI=now}
    flash=Math.max(0,flash-dt*1.6);$('#injury').style.opacity=flash
   }
-  sound.update(g.t,audition?'audition':voyageMusic(g,hero?.launch||ship(),fight,panel||modal),g.weather,hero?.launch?.speed??ship().speed)
+  sound.update(g.t,audition?'audition':voyageMusic(g,hero?.ashore?hero.host:hero?.launch||ship(),fight,panel||modal),g.weather,hero?.launch?.speed??ship().speed)
   if(panel==='Voyage'){
    const status=$('#music-status')
    const text=!music?'Music is muted':!audition?'Sailing and battle themes':

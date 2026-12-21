@@ -8,7 +8,7 @@ function random(seed) {
   return ()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);
 }
 const ease=(a,b,x)=>{let f=min(1,max(0,(x-a)/(b-a)));return f*f*(3-2*f)};
-function shore(p,x,z) {
+export function shore(p,x,z) {
   const a=Math.atan2(x,z),f=p.id;
   return hypot(x,z)/p.r+(0.043*sin(3*a+f)+0.034*sin(6*a-f)+0.015*cos(13*a+f))*ease(0,.44,1-cos(a));
 }
@@ -33,7 +33,7 @@ function height(p,x,z) {
   return base+r*cliff*max(.006,ridge)+
     ease(.64,.84,abs(u))*ease(1,.81,d)*r*(.08+.038*crags);
 }
-function floor(p,x,z) {
+export function floor(p,x,z) {
   const step=2.28*p.r/N, a=Math.floor(x/step)*step,b=Math.floor(z/step)*step;
   let u=(x-a)/step,v=(z-b)/step;
   return (u+v<1?(1-u-v)*height(p,a,b):(u+v-1)*height(p,a+step,b+step))+

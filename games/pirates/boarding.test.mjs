@@ -4,8 +4,9 @@ import {Group} from '../stonefall/three.module.js'
 import {spawn,classes,dist} from './voyage.js'
 import {boardingWatch,deckCrew,watchTargets} from './crew.js'
 import {reserveHands} from './reserve.js'
-import {muster,releaseParty,advanceParty,readyCount,standDown,awardPrize,landCaptain,crewLeft} from './boarding.js'
-import {fightTick,musketHit} from './brawl.js'
+import {muster,releaseParty,advanceParty,readyCount,standDown,awardPrize,landCaptain,crewLeft,callRaiders,raidersReady} from './boarding.js'
+import {fightTick,musketHit,begin} from './brawl.js'
+import {dutyCounts} from './duties.js'
 import {assaultLimit} from './stations.js'
 import {swingRoute,clearLine,landing,pathTo,splash,swim} from './traversal.js'
 
@@ -33,6 +34,79 @@ function finishCrossing(f){
 function voyage(a,b){
  return {flag:a.id,ships:[a,b],war:[b.faction],link:b.id,target:b.id,gold:0,prizes:0}
 }
+test('A frigate can send a large boarding party and call another wave of trained assault sailors',()=>{
+ const {a,b}=setup(10,12)
+ a.training={assault:Array.from({length:a.assault},(_,i)=>i===16?3:1)}
+ const f=muster(a,b,1)
+ assert.equal(f.allies,36)
+ assert.equal(callRaiders(f),0)
+ releaseParty(f);finishCrossing(f)
+ const initial=f.members.length,crew=a.crew,assault=a.assault
+ const dead=f.members.find(u=>u.assault&&!u.foe)
+ musketHit(f,f.members.find(u=>u.foe),dead,999)
+ assert.equal(a.assault,assault-1)
+ assert.equal(raidersReady(f),10)
+ assert.equal(callRaiders(f),10)
+ const wave=f.members.slice(initial)
+ assert.equal(wave[0].grade,3)
+ assert.equal(f.allies,45)
+ assert.equal(callRaiders(f),0)
+ assert.equal(new Set(f.members.filter(u=>u.origin===a).map(u=>u.station.id)).size,46)
+ assert.ok(wave.every(u=>u.host===a&&u.entering&&u.hp&&a.detached.has(u.station.id)))
+ let crossed=false
+ for(let i=0;i<650;i++){
+  advanceParty(f,.04)
+  if(wave.some(u=>u.flight>0&&u.flight<1))crossed=true
+ }
+ assert.ok(crossed&&wave.every(u=>!u.entering&&u.host===b&&f.units.includes(u)))
+ assert.ok(raidersReady(f)>0)
+ assert.equal(a.crew,crew)
+ standDown(f)
+ assert.equal(callRaiders(f),0)
+ assert.ok(!a.detached)
+})
+test('Repeated calls draw real sailors, preserve damage control and leave four hands aboard after losses',()=>{
+ const {a,b}=setup(5,14)
+ a.assault=0
+ a.assignments={repair:6,pumps:6}
+ const f=muster(a,b,1)
+ releaseParty(f);finishCrossing(f)
+ const n=f.allies
+ const hand=f.members.find(u=>!u.foe)
+ const before=dutyCounts(a)
+ musketHit(f,f.members.find(u=>u.foe),hand,999)
+ assert.equal(a.crew,44)
+ assert.deepEqual(dutyCounts(a),before)
+ assert.equal(callRaiders(f),10)
+ assert.equal(callRaiders(f),0)
+ advanceParty(f,4.1)
+ assert.equal(callRaiders(f),45-12-4-n-10)
+ assert.deepEqual(dutyCounts(a),{repair:6,pumps:6,free:4,split:true})
+ assert.equal(raidersReady(f),0)
+ standDown(f)
+ assert.equal(dutyCounts(a).free,44-12)
+})
+test('A solo landing, incoming attack, severed grapple or sinking source cannot summon a boarding party',()=>{
+ const {a,b}=setup(10,10)
+ const p={id:4,x:0,z:0,r:88,level:3,fort:20}
+ const shore=begin(p,a,{x:0,z:66,hp:100,ashore:{boat:{}}},true)
+ assert.equal(shore.allies,0)
+ assert.ok(shore.units.every(u=>u.foe))
+ for(const u of shore.units)musketHit(shore,shore.hero,u,999)
+ assert.equal(fightTick(shore,.02),'win')
+ for(const [defending,solo] of [[false,true],[true,false],[false,false]]){
+  const f=muster(a,b,1,defending,solo)
+  releaseParty(f)
+  if(!defending&&!solo){
+   a.parts={ropes:1}
+   assert.equal(callRaiders(f),0)
+   delete a.parts
+   a.sinking=.1
+  }
+  assert.equal(callRaiders(f),0)
+  standDown(f)
+ }
+})
 test('Preparations borrow real berths, climb from below, and wait for the captain',()=>{
  const {a,b}=setup(10,5)
  const initial=new Map([...boardingWatch(a),...reserveHands(a)].map(u=>[u.id,u]))

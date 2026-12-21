@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {newGame,flagship,spawn,hostile} from './voyage.js'
 import {harbor,purchase} from './harbor.js'
 import {renderOrders} from './orders.js'
+import {assaultLimit} from './stations.js'
 import {begin,musketHit,fightTick} from './brawl.js'
 import {volunteerOffer,veteranSummary,gradeAt} from './volunteers.js'
 const tavern=(g,p)=>harbor(g,p,'Tavern')
@@ -41,17 +42,18 @@ test('A full cutter can only replace a weaker specialist',()=>{
  const g=newGame(),p=g.ports[0],bay=g.ports[3],s=spawn(g,0,0,0)
  g.flag=s.id;g.dock=p.id
  const cash=g.gold
- purchase(g,p,'assault',1);purchase(g,p,'assault',1);purchase(g,p,'musketeer',1)
+ const limit=assaultLimit(s)
+ purchase(g,p,'fillAssault',limit);purchase(g,p,'musketeer',1)
  assert.match(tavern(g,p),/Replace Lv 1/)
- recruit(g,p);recruit(g,p);g.t+=600
+ for(let i=0;i<limit;i+=2){recruit(g,p);recruit(g,p);g.t+=600}
  assert.match(tavern(g,p),/harbor:volunteer:0" disabled[^>]*>Berths full/)
  recruit(g,p)
  assert.equal(volunteerOffer(g,p).available,2)
  g.dock=bay.id
  assert.match(tavern(g,bay),/Replace Lv 2/)
  recruit(g,bay)
- assert.equal(s.assault,2)
- assert.equal(cash-g.gold,55*2+70)
+ assert.equal(s.assault,limit)
+ assert.equal(cash-g.gold,55*limit+70)
  assert.match(veteranSummary(s,'assault'),/elite/i)
  g.flag=g.ships[0].id
  assert.equal(veteranSummary(flagship(g),'assault'),'')

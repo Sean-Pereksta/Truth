@@ -186,7 +186,7 @@ export function resale(w,p){
  return Math.round(w.price*(p?rate[merchant(p)]:.5))
 }
 export function buy(g,p,id){
- if(!p||g.dock!==p.id)return false
+ if(!p||g.dock!==p.id&&g.shoreVisit!==p.id)return false
  const store=shop(g,p),index=store.ids.indexOf(id)
  if(index<0||g.gold<catalog[id].price)return false
  g.gold-=catalog[id].price
@@ -194,7 +194,7 @@ export function buy(g,p,id){
  return acquire(g,id)
 }
 export function sell(g,p,uid){
- if(!p||g.dock!==p.id)return false
+ if(!p||g.dock!==p.id&&g.shoreVisit!==p.id)return false
  const a=initArmory(g),index=a.items.findIndex(i=>i.uid===uid),item=a.items[index]
  if(!item||item.favorite||a.slots.includes(uid))return false
  g.gold+=resale(catalog[item.id],p)

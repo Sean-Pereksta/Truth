@@ -8,6 +8,7 @@ export const rival=[5,3,4,1,2,0]
 export const goods=['Sugar','Rum','Timber','Iron','Coffee','Silk','Spices','Gold','Medicine','Powder','Tobacco','Cotton','Silver','Food','Arms']
 export const classes=['Cutter','Gunboat','Sloop','Schooner','Brigantine','Brig','Xebec','War Galley','Merchant Galleon','Corvette','Light Frigate','Heavy Frigate','War Galleon','Fourth Rate','Third Rate','Second Rate','First Rate','Imperial Man-of-War','Royal Leviathan','Dread Flagship','Sea Kraken','Sea Emperor','Sea God'].map((name,i)=>({
  name,musketBerths:[5,6,9,12,14,18,20,22,21,19,27,31,32,34,36,38,40,42,46,52,24,55,60][i],
+ assaultBerths:[12,12,14,16,20,20,22,24,32,18,36,40,40,44,48,52,56,60,64,68,36,72,80][i],
  guns:[4,6,10,14,18,22,24,26,32,28,36,44,54,60,74,90,110,132,154,180,0,196,240][i],
  rows:[1,1,1,1,1,1,1,1,2,1,2,2,2,2,2,3,3,4,4,5,2,5,6][i],
  crew:[12,14,20,30,55,45,55,70,130,70,100,150,145,155,185,210,260,320,380,450,95,480,550][i],

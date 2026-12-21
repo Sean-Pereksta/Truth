@@ -5,7 +5,7 @@ import {flagship,newGame,spawn,pier} from './voyage.js'
 import {purchase,harbor} from './harbor.js'
 import {specialties,roleAt,transferSoldier,orderSoldiers,decorateSoldier} from './soldiers.js'
 import {deckCrew,watchTargets,dropWatch,makePirate,pose,muzzle,firingLine} from './crew.js'
-import {musketLimit} from './stations.js'
+import {musketLimit,assaultLimit} from './stations.js'
 import {clearLine} from './traversal.js'
 import {begin,fightTick,musketHit} from './brawl.js'
 import {muster,standDown} from './boarding.js'
@@ -26,8 +26,10 @@ test('Tavern specialties respect money, nearby assignments, and berth limits',()
  assert.equal(escort.assault,2)
  assert.equal(g.gold,gold-85-108)
  assert.equal(s.assault,0)
- assert.match(hire(g,'guard'),/full/)
  assert.deepEqual(escort.squads.assault,['pike','axe'])
+ for(let i=2;i<assaultLimit(escort);i++)hire(g,'guard')
+ assert.equal(escort.assault,12)
+ assert.match(hire(g,'guard'),/full/)
  g.gold=1
  assert.match(hire(g,'naval'),/gold/)
  escort.x+=600
@@ -71,6 +73,41 @@ test('A full firing watch can be hired in lots without losing named recruits or 
  assert.equal(g.gold,0)
  assert.equal(s.crew,crew)
  assert.deepEqual(s.squads.musketeers.slice(0,4),['marine','marine','marine','marine'])
+})
+
+test('Buy assault squads, fill the remaining berths, reload the voyage and transfer beyond six',()=>{
+ const g=newGame(),p=g.ports[0],s=flagship(g)
+ const id=specialties.findIndex(r=>r.id==='pike'),crew=s.crew
+ assert.equal(assaultLimit(s),36)
+ assert.match(harbor(g,p,'Shipyard'),/Berths for 40 raiders and 31 musketeers/)
+ purchase(g,p,'recruitTab',1)
+ assert.ok(harbor(g,p,'Tavern').includes('harbor:squad:'+id))
+ g.gold=specialties[id].cost*4-1
+ purchase(g,p,'squad',id)
+ assert.equal(s.assault,0)
+ g.gold=specialties[id].cost*4+32*55
+ purchase(g,p,'squad',id)
+ assert.equal(s.assault,4)
+ const quote=harbor(g,p,'Tavern').match(/harbor:fillAssault:([0-9]+)/)
+ assert.equal(+quote[1],32)
+ g.gold--
+ assert.match(purchase(g,p,'fillAssault',32),/quote/)
+ assert.equal(s.assault,4)
+ g.gold++
+ purchase(g,p,'fillAssault',32)
+ assert.equal(s.crew,crew)
+ assert.equal(g.gold,0)
+ assert.equal(s.assault,36)
+ assert.equal(s.squads.assault.length,36)
+ assert.deepEqual(s.squads.assault.slice(0,4),Array(4).fill('pike'))
+ const old=JSON.parse(JSON.stringify(s))
+ delete old.assaultBerths
+ assert.equal(assaultLimit(old),36)
+ const cutter=spawn(g,0,0,0)
+ for(let i=0;i<12;i++)assert.ok(transferSoldier(old,cutter,'assault'))
+ assert.ok(!transferSoldier(old,cutter,'assault'))
+ assert.deepEqual(cutter.squads.assault.slice(0,4),Array(4).fill('pike'))
+ assert.equal(old.assault,24)
 })
 
 test('A dead guard vacates their own berth. Transfer preserves rank and equipment through save/load',()=>{

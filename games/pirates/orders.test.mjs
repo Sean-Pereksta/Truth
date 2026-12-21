@@ -4,6 +4,7 @@ import {flagship,newGame,orders,ammo} from './voyage.js'
 import {gunManned,gunsOnSide,killGunner} from './stations.js'
 import {renderOrders} from './orders.js'
 import {muster,standDown} from './boarding.js'
+import {boardingHands,boardingAssault} from './brawl.js'
 
 test('Orders counts silent guns from the firing stations and identifies their deck and side',()=>{
  const g=newGame(),s=flagship(g)
@@ -27,12 +28,17 @@ test('Boarding readiness predicts the party when grappling and switches to live 
  const summary=renderOrders(g,s)
  s.order='Board'
  const party=muster(s,g.ships[1],1)
- assert.equal(party.allies,14)
+ const count=boardingHands(s)+6
+ assert.equal(party.allies,count)
  assert.ok(summary.includes(party.allies+' ready to board'))
- assert.match(renderOrders(g,s,party),/0 \/ 14 at rail/)
+ assert.ok(renderOrders(g,s,party).includes('0 / '+count+' at rail'))
  party.members.find(u=>!u.foe).readyToJump=true
- assert.match(renderOrders(g,s,party),/1 \/ 14 at rail/)
+ assert.ok(renderOrders(g,s,party).includes('1 / '+count+' at rail'))
  standDown(party)
+ s.assault=36
+ const full=renderOrders(g,s)
+ assert.ok(full.includes((boardingHands(s)+boardingAssault(s))+' ready to board'))
+ assert.match(full,/20 assault in reserve/)
  s.crew=4
  assert.match(renderOrders(g,s),/Need 5 crew/)
 })

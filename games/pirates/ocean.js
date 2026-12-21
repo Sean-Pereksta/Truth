@@ -20,7 +20,7 @@ const {makePirate,pose,deckCrew}=sailors
 // A drifting swimmer remains in world space until a ladder is caught.
 // The vessel they left can be kilometres away, sunk, or no longer visible.
 const swimmer=u=>u?.swimming&&!u.swimming.climbing?u.swimming:null
-const afloat=u=>u?.boardClimb?u:u?.launch||swimmer(u)
+const afloat=u=>u?.boardClimb||u?.shoreStep?u:u?.launch||swimmer(u)
 // One reusable mesh in ship coordinates. The ladder follows pitch and heel
 // without becoming part of the permanent fittings of the boarded ship.
 function boardingLadder(scene){
@@ -146,12 +146,18 @@ export function world(canvas,g){
  function draw(dt,c,actors,duel){
   let f=flagship(g),t=g.t,near=[]
   const hero=actors.find(a=>a.hero)
-  const boat=hero?.launch,free=afloat(hero),climb=hero?.boardClimb
-  const focus=free||(hero?.host?.deck&&hero.host)||f
-  if(boat){
+  const boat=hero?.launch,free=afloat(hero),climb=hero?.boardClimb,step=hero?.shoreStep
+  // Island actors walk in local coordinates. Stream the town, nearby
+  // ships and NPCs around the captain even if the flagship is far away.
+  const island=!free&&hero?.host?.r?hero.host:null
+  const focus=island?{x:island.x+hero.x,z:island.z+hero.z,deck:hero.y}:free||hero?.host||f
+  const moored=step?boat:hero?.ashore?.boat
+  if(boat||moored){
    if(!launch){launch=makeLaunch();scene.add(launch)}
    launch.visible=true
-   poseLaunch(launch,boat,t)
+   // The pilot's physics tick stops while ashore. Keep the hull following
+   // the same waves without advancing or modifying the saved boat.
+   poseLaunch(launch,moored?{...moored,speed:0,steer:0,surface:height,y:height(moored.x,moored.z)}:boat,t)
   }else if(launch)launch.visible=false
   if(free){
    // Detach before retiring the old hull, which can sink during a raid.
@@ -238,7 +244,7 @@ export function world(canvas,g){
    if(m.parent!==parent)parent.add(m)
    const sw=!a.boardClimb&&(a.swing||(a.flight>0&&a.flight<1?a.lane:null))
    const pos=sw?swingSample(a.host,sw.target,sw.from,sw.to,a.flight||sw.p):a
-   m.visible=!a.hero||!c.first||!!a.boardClimb
+   m.visible=!a.hero||!c.first||!!a.boardClimb||!!a.shoreStep
    if(drift){
     const y=drift.y>0?drift.y:height(drift.x,drift.z)-.89+.19*Math.sin(t*2.7)
     m.position.set(drift.x,y,drift.z)
@@ -254,7 +260,7 @@ export function world(canvas,g){
   }
   for(let [a,m] of crew)if(!actors.includes(a)){m.removeFromParent();m.traverse(v=>v.skeleton?.dispose());crew.delete(a)}
   lantern.intensity=0
-  const focused=!climb&&hero?.musket&&hero.aiming&&!(hero.reload>0)
+  const focused=!climb&&!step&&hero?.musket&&hero.aiming&&!(hero.reload>0)
   // Keep the sight on the same ray while the shoulder camera settles.
   const zoom=focused?27:56
   if(camera.fov!==zoom){
@@ -278,10 +284,10 @@ export function world(canvas,g){
   }else if(hero?.mount){
    gunCamera(camera,hero,c)
   }else if(free){
-   const eye=c.first?1.62:focused?1.46:boat?1.1:1.44
+   const eye=step?1.44:c.first?1.62:focused?1.46:boat?1.1:1.44
    at.copy(crew.get(hero).position);at.y+=eye
-   const range=c.first?0:!boat?clamp(c.walkRange,2,7):focused?.92:clamp(c.walkRange+1.45,4.8,8.45)
-   offset.set(c.first||!boat?0:focused?.45:hero.musket?.72:0,0,range)
+   const range=step?clamp(c.walkRange,3,7):c.first?0:!boat?clamp(c.walkRange,2,7):focused?.92:clamp(c.walkRange+1.45,4.8,8.45)
+   offset.set(c.first||!boat||step?0:focused?.45:hero.musket?.72:0,0,range)
     .applyEuler(new T.Euler(-c.pitch,c.yaw,0,'YXZ'))
    camera.position.copy(at).add(offset)
    if(range){
@@ -326,7 +332,7 @@ export function world(canvas,g){
   if(hero&&camera.view?.enabled)camera.clearViewOffset()
   if(c.shake>.001){camera.position.y+=Math.sin(t*83)*c.shake;c.shake*=Math.exp(-dt*6)}
   sea.update(camera,t,g.weather,g.day,near)
-  salvage(camera,focus,g)
+  salvage(camera,free?{x:free.x,z:free.z,deck:free.y||0}:focus,g)
   fx.update(dt,t,near)
   smallArms(g,dt)
   let balls=g.balls||[]
@@ -335,7 +341,7 @@ export function world(canvas,g){
   for(let i=0;i<shells.count;i++){let b=balls[i];renderShot(shells,i,tr,b,t)}
   shells.instanceMatrix.needsUpdate=true
   drawSight(scene,g,hero,c)
-  firstPersonWeapon(camera,scene,c.first&&!climb&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
+  firstPersonWeapon(camera,scene,c.first&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
   for(const watch of batched)watch.visible=false
   renderer.render(scene,camera)
   for(const watch of batched)watch.visible=true

@@ -1,9 +1,15 @@
 // Paid specialists have separate berths. Only surviving ordinary hands
 // still aboard may take a pump handle, tools, or a gun station.
 const hands=n=>Math.max(0,Math.trunc(Number(n)||0))
+// A vacant station stays hidden until stand-down. The casualty has
+// already been removed from the roster and cannot be subtracted twice.
+export function fallenHand(s,station){
+ if(station&&s.detached?.has(station.id))(s.detached.fallen??=new Set()).add(station.id)
+}
 export function dutyCounts(s){
  let away=0
- if(s.detached instanceof Set)for(const id of s.detached)if(!/^(assault|marks):/.test(id))away++
+ if(s.detached instanceof Set)for(const id of s.detached)
+  if(!/^(assault|marks):/.test(id)&&!s.detached.fallen?.has(id))away++
  const crew=hands(s.crew),remaining=Math.max(0,crew-away)
  const r=hands(s.assignments?.repair),p=hands(s.assignments?.pumps)
  const split=!!(r+p)
