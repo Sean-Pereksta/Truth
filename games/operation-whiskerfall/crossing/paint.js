@@ -12,13 +12,64 @@ let c = ctx,
   H = 0,
   dpr = 1,
   sky = 0;
-const url = (id) =>
-  window.crossingArt?.[id] ||
-  (id.startsWith('inn-') ? 'assets/tavern/' + id.slice(4) : 'crossing/art/' + id) + '.webp';
+function url(id) {
+  const packed = window.crossingArt;
+  if (!packed?.[id])
+    return (id.startsWith('inn-') ? 'assets/tavern/' + id.slice(4) : 'crossing/art/' + id) + '.webp';
+  // The first consumer may be a CSS portrait sheet or the canvas loader.
+  // Both must reuse the same short URL in the standalone build.
+  if (packed[id].startsWith('data:')) {
+    const raw = packed[id].split(',')[1];
+    const bytes =
+      typeof Uint8Array.fromBase64 === 'function'
+        ? Uint8Array.fromBase64(raw)
+        : Uint8Array.from(atob(raw), (ch) => ch.charCodeAt(0));
+    packed[id] = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
+  }
+  return packed[id];
+}
 async function loadPaint() {
+  // Use a single shared image per sheet, including in the portable build.
+  for (const name of [
+    'album',
+    'evidence',
+    'faces',
+    'atlas-world',
+    'porch',
+    'stickers',
+    'residents-0',
+    'residents-1',
+    'residents-2',
+    'residents-3',
+    'residents-4',
+  ]) {
+    const source = new URL(url(name), document.baseURI).href;
+    document.documentElement.style.setProperty('--' + name, `url("${source}")`);
+  }
   const names = [
     ...minnowArt.map((s) => 'inn-' + s),
     'title-heroes',
+    'central-berlin',
+    'relay',
+    'whiskers',
+    ...['watch', 'march', 'order', 'fire', 'stagger', 'fall', 'speech'].map((clip) => 'whiskers-' + clip),
+    'porch',
+    'meadow',
+    'firelight',
+    'album',
+    'evidence',
+    'settlement',
+    'stations',
+    'story-props',
+    'faces',
+    'order-art',
+    'stickers',
+    'interiors',
+    'express',
+    'platforms',
+    'works',
+    'villages',
+    'atlas-world',
     'target-dummy',
     'limestone',
     'stone',
@@ -98,15 +149,6 @@ async function loadPaint() {
     while (next < names.length) {
       const k = names[next++],
         img = new Image();
-      if (window.crossingArt?.[k]?.startsWith('data:')) {
-        // Short object URLs also keep inventory searches fast in the standalone file.
-        const raw = window.crossingArt[k].split(',')[1];
-        const bytes =
-          typeof Uint8Array.fromBase64 === 'function'
-            ? Uint8Array.fromBase64(raw)
-            : Uint8Array.from(atob(raw), (ch) => ch.charCodeAt(0));
-        window.crossingArt[k] = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
-      }
       img.src = url(k);
       try {
         await img.decode();
@@ -467,7 +509,16 @@ function rail(y, left, right, t, q) {
     },
   });
 }
-function scenery(p, t) {
+// Keep cover in the simulation. Fade just the artwork between the camera
+// and a scout, a live boss or the lever that brings the shield down.
+function fieldSubjects() {
+  const actors = squad();
+  for (const f of foes)
+    if (f.hp && !f.vanish && (f.director || ((f.boss || f.elite) && f.aggro))) actors.push(f);
+  if (operation?.relay) actors.push(operation.relay);
+  return actors;
+}
+function scenery(p, t, actors) {
   const { id, x, w } = p,
     y = p.y * D,
     h = ((w * art[id].height) / art[id].width) * (p.low ? 0.79 : 1);
@@ -475,32 +526,46 @@ function scenery(p, t) {
     lamp = id === 'n8',
     chest = id === 'n12',
     open = chest && S.opened.includes(p.code);
-  let behind =
-    (tree ||
-      p.house ||
-      p.monument ||
-      p.stall ||
-      (chamber && (p.r || p.talus)) ||
-      id === 'n13' ||
-      id === 'n14') &&
-    squad().some(
-      (a) => abs(a.x - x) < w * 0.48 + 16 && (p.y - a.y) * D < h + 25 && a.y <= sceneryDepth(p) + 4,
-    );
+  let cover = 0;
+  if (
+    tree ||
+    p.house ||
+    p.monument ||
+    p.stall ||
+    (chamber && (p.r || p.talus)) ||
+    id === 'n13' ||
+    id === 'n14' ||
+    h > 58
+  ) {
+    for (const a of actors) {
+      const back = (p.y - a.y) * D;
+      if (back >= h + 20 || a.y > sceneryDepth(p)) continue;
+      const reach = a.boss || a.director ? 78 : 26;
+      const across = clamp((w * 0.48 + reach - abs(a.x - x)) / (reach + min(44, 0.24 * w)), 0, 1);
+      cover = max(cover, across * clamp((h + 20 - back) / 56, 0, 1));
+    }
+  }
+  const behind = cover > 0;
   c.save();
-  if (behind)
-    c.globalAlpha = clamp(0.62 + (0.46 * min(...squad().map((a) => abs(a.x - x)))) / (w * 0.5), 0.62, 1);
+  if (behind) c.globalAlpha = 1 - 0.78 * cover;
   if (tree || /^n[567]$/.test(id) || ['s2', 's10', 's11', 's7'].includes(id)) {
     c.translate(x, y);
     c.transform(1, 0, 0.023 * sin(t * 1.7 + x * 0.006) + 0.014 * sin(t * 3.2 + p.y), 1, 0, 0);
     pic(id, 0, 0, w);
+  } else if (p.camp === 4 && id === 'camp1' && built(2)) {
+    building(2, x, y, w);
+  } else if (p.camp === 4 && id === 'camp2' && built(1)) {
+    building(1, x, y, w);
   } else if (chamber && p === chamber.door) {
     openGate(p, t, h);
   } else if (p.livestock) {
     pic(id, x + sin(t * 0.67 + p.x) * 6, y + sin(t * 3.1 + x) * 1.4, w, h, cos(t * 0.67 + p.x) < 0);
   } else if (chest) {
-    if (!open) glow(x, y - 20, 46, '255,185,31', 0.57 + 0.2 * sin(t * 4));
+    const active = !open && !operation;
+    if (active) glow(x, y - 20, 46, '255,185,31', 0.57 + 0.2 * sin(t * 4));
+    if (operation?.boss?.director) c.globalAlpha *= 0.52;
     pic(open ? 'v7' : id, x, y, w, open ? 48 : 0);
-    if (!open) label('✦', x, y - 52 + sin(t * 3) * 4, '#fff490', 18);
+    if (active) label('✦', x, y - 52 + sin(t * 3) * 4, '#fff490', 18);
   } else pic(id, x, y, w, h, p.flip);
   if (!chamber && (p.house || id === 'n14')) drawCap(id, x, y, w, h, p.flip, zone(p.x, p.y), t);
   if (id === 'v5' || id === 'farm0') {
@@ -615,17 +680,23 @@ function hand(i, aim, scale = 1, stowed = false) {
     if (two) glove(x, y, 0.86 * scale, true);
     glove(0, 1.75, scale, false);
   }
-  if (level(i.id) > 1)
-    for (let n = 1; n < level(i.id); n++)
+  const stage = weaponStage(i);
+  if (stage >= 1) {
+    const finish = ['#c8dbe4', '#e0a157', '#ffcc74', '#84e9f1', '#ffe08b'][stage - 1];
+    const tip = w * (gun ? 1 - grip : 0.69);
+    if (stage >= 3) line(2, -2, tip * 0.73, gun ? -2 : -h * 0.37, finish, 2);
+    if (stage === 5) glow(tip * 0.7, gun ? -2 : -h * 0.37, 13, '255,193,52', 0.6);
+    for (let n = 1; n <= stage; n++)
       oval(
         (n * 3 + 4) * scale,
         gun ? -4 : -n * 2 * scale,
         1.45 * scale,
         1.45 * scale,
-        '#ffd04e',
+        finish,
         '#301413',
         0.7,
       );
+  }
   c.restore();
 }
 function matchedKit(player) {
@@ -701,7 +772,7 @@ function drawScoutFrame(g, player, phase, x, y, size, effect) {
   }
   g.restore();
 }
-function cat(x, y, t, m = P, preview = false, player = S) {
+function cat(x, y, t, m = P, preview = false, player = S, previewArm = null) {
   const aim = preview ? -0.19 : m.aim,
     f = cos(aim) < 0 ? -1 : 1;
   const walk = !preview && m.walk,
@@ -723,7 +794,7 @@ function cat(x, y, t, m = P, preview = false, player = S) {
         ? 'brightness(2)'
         : '';
   if (!walk && !dash && !down) c.translate(0, -sin(3 * t + (player === S ? 0 : 2)) * 0.78);
-  if (!down) {
+  if (!down && !previewArm) {
     c.save();
     c.translate(-11, -h * 0.34);
     hand(items[player.load[1 - player.active]], -2.45, 0.73, true);
@@ -742,7 +813,7 @@ function cat(x, y, t, m = P, preview = false, player = S) {
     return;
   }
   let a = f < 0 ? turn(PI, aim) * -1 : turn(0, aim),
-    i = weapon(player);
+    i = previewArm || weapon(player);
   if (!preview) {
     if (m.swing > 0 && i.kind !== 'Lance') a += f * m.swingDir * (1 - (m.swing / m.duration) * 2) * i.arc;
     if (m.reload > 0) a += 0.92 * sin((PI * m.reload) / i.reload);
@@ -779,6 +850,7 @@ function render(t) {
   c.scale(z, z);
   c.translate(-cam.x, -cam.y * D);
   const q = [];
+  const actors = fieldSubjects();
   if (chamber) vaultGround();
   else {
     for (let y = floor((top * D) / 512); y <= floor((bot * D) / 512); y++)
@@ -790,23 +862,33 @@ function render(t) {
     for (let col = -1; col <= 1; col++) if (col * DX + 150 < r && col * DX + 1040 > l) water(col, a, b, t, q);
     for (let row = -1; row <= 1; row++)
       if (row * DY - 727 > top - 70 && row * DY - 727 < bot + 210) rail(row * DY - 727, l, r, S.seconds, q);
-    paintRoute(t);
-    paintRows(q, t);
+    if (operation?.boss?.director) {
+      c.fillStyle = '#0f0f2842';
+      c.fillRect(l, top * D, r - l, (bot - top) * D);
+    }
+    if (activeSlot >= 0) paintPaws(t);
+    paintRows(q, t, actors);
+    if (activeSlot >= 0) paintContacts(q, t);
   }
   const visible = nearby(cam.x, cam.y + 145, (W * 0.5) / z + 200, (H * 0.5) / z / D + 320).filter(
     (o) => !o.broken,
   );
   for (const p of visible) {
     lighting(p, t);
-    if (chamber && p === chamber.door)
-      q.push({ x: p.x, y: chamber.y - chamber.h - 1, render: () => scenery(p, t) });
+    if (chamber && (p === chamber.door || p.action === 'surface'))
+      q.push({ x: p.x, y: chamber.y - chamber.h - 1, render: () => scenery(p, t, actors) });
     else q.push(p);
   }
   paintLesson(q, t);
+  if (!chamber && !lesson() && !operation?.boss?.director) paintDistrict(q, t);
   drawAlly(q, t);
-  if (!chamber)
+  if (!chamber && !operation?.boss?.director)
     for (const o of civilians)
-      if ((o.crew == null || o.crew !== S.ally) && (!o.lib || S.dead.includes(o.r)) && dist(o, S) < 1600)
+      if (
+        (o.crew == null || (o.crew !== S.ally && !crewAtMarker(o))) &&
+        (!o.lib || S.dead.includes(o.r)) &&
+        dist(o, S) < 1600
+      )
         q.push({
           ...o,
           render: () => {
@@ -824,14 +906,21 @@ function render(t) {
         y: p.y,
         render: () => {
           oval(p.x, p.y * D, 28, 8, '#130e22ad', mate() ? (p === S ? '#51e0ce9c' : '#fff1cfbf') : null, 1.6);
-          cat(p.x, p.y * D - (m.roof || 0) - sin(((m.leap || 0) / 0.44) * PI) * 66, t, m, false, p);
+          cat(
+            p.x,
+            p.y * D - (m.roof || 0) - climbingHeight(p) - sin(((m.leap || 0) / 0.44) * PI) * 66,
+            t,
+            m,
+            false,
+            p,
+          );
         },
       });
     }
   q.sort((a, b) => sceneryDepth(a) - sceneryDepth(b));
   for (let p of q)
     if (p.render) p.render();
-    else scenery(p, t);
+    else scenery(p, t, actors);
   if (chamber) vaultLight(t);
   paintSpecials(q, t, true);
   drawCombat(q, t, true);
@@ -891,7 +980,7 @@ function drawCombat(q, t, front) {
         abs(f.y - cam.y) > H / 2 / D / cam.z + 360
       )
         continue;
-      if (f.practice) continue;
+      if (f.practice || f.director) continue;
       if (f.cast) tell(f);
       q.push({ ...f, render: () => enemyPaint(f, t) });
     }

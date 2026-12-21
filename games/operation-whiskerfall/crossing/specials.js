@@ -2,7 +2,8 @@
 // Specials use the campaign's original ability ids, with an independent
 // recharge clock per scout. The field slot remains free for a gadget.
 const abilityBook = C.abilities.map((a, index) => ({ ...a, icon: 'ability' + index }));
-const orders = Object.fromEntries(abilityBook.map((a) => [a.id, a]));
+const allOrders = abilityBook.concat(companionOrders);
+const orders = Object.fromEntries(allOrders.map((a) => [a.id, a]));
 const chargeLeft = (p) => max(0, (p.specialAt || 0) - S.seconds);
 function validateOrder(p, id) {
   if (p.special == null) p.special = id;
@@ -25,6 +26,7 @@ function clearSpecials() {
   for (const p of squad()) {
     const m = motionOf(p);
     m.aegis = m.mirror = m.overdrive = m.barrier = 0;
+    m.rallyAt = m.rallyGuard = m.lifeAt = 0;
   }
 }
 const atPoint = (o, d, a) => ({ x: o.x + cos(a) * d, y: o.y + sin(a) * d });
@@ -33,7 +35,13 @@ function targetInSight(p, r, arc = PI) {
   const a = motionOf(p).aim;
   return foes
     .filter(
-      (f) => f.hp > 0 && !f.vanish && dist(p, f) < r && abs(turn(a, angle(p, f))) < arc && clearLine(p, f),
+      (f) =>
+        f.hp > 0 &&
+        !(f.director && operation?.relay) &&
+        !f.vanish &&
+        dist(p, f) < r &&
+        abs(turn(a, angle(p, f))) < arc &&
+        clearLine(p, f),
     )
     .sort((a, b) => dist(a, p) - dist(b, p));
 }
@@ -125,19 +133,28 @@ function payloadPosition(b) {
   const d = b.drift * (1 - u) ** 2;
   return { x: b.x - b.dir * d, y: b.y - b.slope * d, z: b.height * (b.chute ? 1 - u : 1 - u * u) };
 }
-function airRun(point, dir, mode = 'airstrike', damage = 36, delay = 0, offset = 0, owner = null) {
+function airRun(
+  point,
+  dir,
+  mode = 'airstrike',
+  damage = 36,
+  delay = 0,
+  offset = 0,
+  owner = null,
+  boost = null,
+) {
   const enemy = mode === 'enemy',
     ally = mode === 'ally',
     wing = mode === 'bomber';
   const chute = mode === 'medic_drop' || mode === 'field_supply';
-  const count = chute || ally ? 1 : enemy ? 2 : 3;
-  const step = enemy ? 108 : wing ? 143 : 117;
+  const count = chute || ally ? 1 : enemy ? 2 : boost?.last && !wing ? 7 : 3;
+  const step = enemy ? 108 : wing ? 143 : boost?.path === 0 ? 58 : boost?.last ? 100 : 117;
   const fall = chute ? 1.22 : fallTime,
     drift = passSpeed * fallTime * 0.5;
   const slope = 0.11;
   const release = (enemy ? 0.62 : 0.96) + delay;
   const height = runHeight + (offset < 0 ? 26 : offset > 0 ? -16 : 0);
-  const r = chute ? orders[mode].radius : ally ? 74 : enemy ? 87 : wing ? 126 : 119;
+  const r = (chute ? orders[mode].radius : ally ? 74 : enemy ? 87 : wing ? 126 : 119) * (boost?.spread || 1);
   const run = {
     release,
     height,
@@ -166,7 +183,8 @@ function airRun(point, dir, mode = 'airstrike', damage = 36, delay = 0, offset =
       dir,
       slope,
       chute,
-      damage,
+      damage: damage * (boost?.first && !wing && i === 1 ? 3 : 1),
+      boost,
       mode,
       owner,
       time: 0,
@@ -196,16 +214,22 @@ function shell(o, r, damage, delay, extra = {}) {
 function resolvePayload(b) {
   if (b.chute) {
     for (const p of squad())
-      if (p.hp && dist(p, b) < b.r) {
-        if (b.mode === 'medic_drop') medic(p, 65);
+      if (dist(p, b) < b.r) {
+        if (!p.hp) {
+          if (b.mode === 'medic_drop' && b.boost?.last) restoreFallen(p, 0.55);
+          continue;
+        }
+        if (b.mode === 'medic_drop') medic(p, 65 * (b.boost?.potency || 1));
         else {
           for (const id of p.load) if (items[id].gun) p.ammo[id] = items[id].magazine;
           motionOf(p).reload = 0;
-          p.stamina = 100;
+          p.stamina = maxStamina(p);
+          if (b.boost?.last) medic(p, 52 * b.boost.potency);
+          else if (b.boost?.potency > 1) medic(p, round(42 * (b.boost.potency - 1)));
           word(p, 'Resupplied', '#bbffd9');
         }
       }
-    if (b.mode === 'field_supply') S.med++;
+    if (b.mode === 'field_supply') S.med += b.boost?.first ? 2 : 1;
     specialField('supplies', b, 69, 1.04, null, { medical: b.mode === 'medic_drop' });
     flareFrame(1, b, 157, 0.81);
     tone('heal');
@@ -218,13 +242,19 @@ function resolvePayload(b) {
   }
   explosion(b, b.r, b.damage, b.mode === 'bomber');
   if (b.cluster === 1)
-    for (let i = 0; i < 6; i++) {
-      shell(atPoint(b, 111, (i * TAU) / 6), 101, b.damage * 0.68, 0, {
-        cluster: 2,
-        owner: b.owner,
-        fall: 0.37 + i * 0.032,
-        origin: b,
-      });
+    for (let i = 0; i < (b.boost?.last ? 10 : 6); i++) {
+      shell(
+        atPoint(b, 111, (i * TAU) / (b.boost?.last ? 10 : 6)),
+        101 * (b.boost?.spread || 1),
+        b.damage * 0.68,
+        0,
+        {
+          cluster: 2,
+          owner: b.owner,
+          fall: 0.37 + i * 0.032,
+          origin: b,
+        },
+      );
     }
 }
 function barrierHit(p, n) {
@@ -241,7 +271,11 @@ function barrierHit(p, n) {
 function bounceShot(b) {
   if (!b.enemy) return;
   for (const p of squad())
-    if (p.hp && motionOf(p).mirror > 0 && dist(b, p) < orders.mirror_ward.radius) {
+    if (
+      p.hp &&
+      motionOf(p).mirror > 0 &&
+      dist(b, p) < (motionOf(p).mirrorRadius || orders.mirror_ward.radius)
+    ) {
       b.enemy = false;
       b.owner = p;
       b.color = '#85fff3';
@@ -251,8 +285,8 @@ function bounceShot(b) {
       b.force = 9;
       b.sx = b.x;
       b.sy = b.y;
-      b.pierce = 1;
-      b.n *= 2.2;
+      b.pierce = motionOf(p).prism ? 8 : 1;
+      b.n *= 2.2 * (motionOf(p).mirrorPower || 1);
       b.kind = 'mirror';
       flareFrame(2, b, 76, 0.26, 22);
       tone('parry');
@@ -273,56 +307,80 @@ function specialDash(p, m, r) {
   flareFrame(6, p, 94, 0.31, 21);
   tone('dash');
 }
-function useSpecial(p = S) {
+function useSpecial(p = S, second = false) {
   const m = motionOf(p),
-    a = orders[p.special];
-  if (!a || !p.hp || m.roof || chargeLeft(p)) return false;
-  const { id, radius: r, damage: n } = a;
+    a = orders[second ? p.rpg.reserve : p.special];
+  if (!canOrder(a, p) || !p.hp || m.roof || (second ? chargeReserve(p) : chargeLeft(p))) return false;
+  const { id } = a,
+    b = orderBoost(p, a),
+    { r, n, spread, potency, duration, first, last } = b;
   const dir = cos(m.aim) < 0 ? -1 : 1;
   switch (id) {
     case 'airstrike':
-      airRun(pickAim(p, 628), dir, id, 58, 0, 0, p);
+      airRun(snapToTarget(p, 628, b), dir, id, 58 * potency, 0, 0, p, b);
       break;
     case 'bomber': {
-      const point = pickAim(p, 615);
-      for (let i of [0, 1, -1])
-        airRun(point, dir, id, i ? 50 : 86, abs(i) * 0.41 + (i < 0 ? 0.14 : 0), i * 132, p);
+      const point = snapToTarget(p, 615, b);
+      for (let i of last ? [0, 1, -1, 2, -2] : [0, 1, -1])
+        airRun(
+          point,
+          dir,
+          id,
+          (i ? 50 : first ? 172 : 86) * potency,
+          abs(i) * 0.41 + (i < 0 ? 0.14 : 0),
+          i * 132,
+          p,
+          b,
+        );
       break;
     }
     case 'medic_drop':
     case 'field_supply':
-      airRun(p, dir, id);
+      airRun(p, dir, id, 0, 0, 0, p, b);
+      if (id === 'medic_drop' && first) airRun(p, dir, id, 0, 1.2, 0, p, b);
       break;
     case 'shockwave':
     case 'flame_burst':
     case 'frost_nova':
-      specialField(id, p, r, 0.58, p, { hit: new Set(), damage: n });
+      specialField(id, p, r, 0.58, p, { hit: new Set(), damage: n, boost: b });
+      if ((id === 'shockwave' && first) || (id === 'flame_burst' && first) || (id === 'frost_nova' && last))
+        specialField('echo', p, r, 0.7, p, { id, damage: n * 0.75 });
+      if (id === 'shockwave' && last)
+        specialField('frost_nova', p, r, 0.58, p, { hit: new Set(), damage: 20 });
+      if (id === 'flame_burst' && last) specialField('coals', p, r, 5, p, { damage: n * 0.24 });
       flareFrame(id === 'shockwave' ? 4 : id === 'frost_nova' ? 5 : 0, p, r * 0.91, 0.57);
       break;
     case 'smoke_bomb':
-      specialField(id, p, r, 5, p);
+      specialField(id, p, r, 5 * duration, p, { boost: b });
       impact('smoke', p.x, p.y, r * 0.68);
       break;
     case 'artillery': {
-      const o = pickAim(p, 688);
-      for (let i = 0; i < 7; i++)
-        shell(atPoint(o, i ? 111 : 0, i * 2.4), 111, 61, 0.27 + i * 0.19, { owner: p });
+      const o = snapToTarget(p, 688, b);
+      for (let i = 0; i < (last ? 11 : 7); i++)
+        shell(atPoint(o, i ? 111 : 0, i * 2.4), 111 * spread, 61 * potency, 0.27 + i * 0.19, { owner: p });
+      if (first) for (const delay of [0.63, 0.97]) shell(o, 115 * spread, 68 * potency, delay, { owner: p });
       break;
     }
     case 'lightning':
-      specialField(id, p, r, 1.03, p, { hit: new Set(), damage: n });
+      specialField(id, p, r, 1.03, p, { hit: new Set(), damage: n, boost: b });
+      if (first) specialField(id, p, r, 1.03, p, { hit: new Set(), damage: n * 0.65, boost: b, next: 0.2 });
       flareFrame(2, p, 162, 0.63, 26);
       break;
     case 'minefield':
-      for (let i = 0; i < 6; i++) {
-        const o = atPoint(p, 112, m.aim + (i * PI) / 3);
-        specialField(id, clearLine(p, o, 8, false) ? o : p, 101, 15, p, { damage: n, owner: p });
+      for (let i = 0; i < (last ? 10 : 6); i++) {
+        const o = atPoint(p, 112, m.aim + (i * TAU) / (last ? 10 : 6));
+        specialField(id, clearLine(p, o, 8, false) ? o : p, 101 * spread, 15, p, {
+          damage: n,
+          owner: p,
+          boost: b,
+        });
       }
       break;
     case 'reinforcements':
-      for (let i of [-1, 1]) {
+      for (let i of last ? [-1, 1, 0] : [-1, 1]) {
         const o = atPoint(p, 71, m.aim + i * 1.87);
-        specialField(id, clearLine(p, o, 12, false) ? o : p, 386, 8, p, {
+        specialField(id, clearLine(p, o, 12, false) ? o : p, 386 * spread, 8 * duration, p, {
+          boost: b,
           next: 0.48,
           side: i,
           rad: 12,
@@ -331,28 +389,48 @@ function useSpecial(p = S) {
       }
       break;
     case 'rocket_rain':
-      specialField(id, p, r, 1.46, p, { index: 0 });
+      specialField(id, p, r, last ? 2.1 : 1.46, p, { index: 0, boost: b });
       break;
     case 'cluster':
-      shell(pickAim(p, 440), 115, 77, 0, { origin: groundPoint(p), fall: 0.7, cluster: 1, owner: p });
+      shell(snapToTarget(p, 440, b), 115 * spread, (first ? 154 : 77) * potency, 0, {
+        origin: groundPoint(p),
+        fall: 0.7,
+        cluster: 1,
+        owner: p,
+        boost: b,
+      });
       break;
     case 'dashstep':
       specialDash(p, m, r);
+      m.inv = max(m.inv, 0.39 * potency);
+      if (first) p.stamina = maxStamina(p);
+      if (last) m.hide = 3;
       break;
     case 'aegis_field':
-      m.aegis = 8;
-      m.barrier = 40 + round(life(p) * 0.7);
+      for (const ally of last ? squad() : [p]) {
+        const am = motionOf(ally);
+        am.aegis = 8 * duration;
+        am.barrier = round((40 + life(ally) * 0.7) * potency * (first ? 2 : 1));
+        if (spread > 1) am.aegis *= spread;
+      }
       flareFrame(6, p, 152, 0.7, 0, p);
       break;
     case 'gravity_well':
-      specialField(id, pickAim(p, 515), r, 5, p, { damage: n });
+      specialField(id, snapToTarget(p, 515, b), r, 5 * duration, p, { damage: n, boost: b });
+      if (last) specialField(id, p, r, 5, p, { damage: n });
       break;
     case 'mirror_ward':
-      m.mirror = 4;
+      for (const ally of last ? squad() : [p])
+        Object.assign(motionOf(ally), {
+          mirror: 4 * duration,
+          mirrorRadius: r,
+          mirrorPower: potency,
+          prism: first,
+        });
       flareFrame(6, p, 132, 0.44, 0, p);
       break;
     case 'vital_siphon': {
-      const victims = targetInSight(p, r, 1.59).slice(0, 3);
+      const victims = targetInSight(p, r, last ? PI : 1.59).slice(0, last ? 8 : 3);
       if (!victims.length) {
         word(p, 'Face a nearby enemy');
         return false;
@@ -365,30 +443,36 @@ function useSpecial(p = S) {
         specialField(id, f, r, 0.72, p);
         flareFrame(7, f, 91, 0.46, 24);
       }
-      medic(p, total * 0.3);
+      for (const ally of first ? squad() : [p]) medic(ally, total * 0.3);
       flareFrame(7, p, 107, 0.87, 12, p);
       break;
     }
     case 'venom_fan':
-      for (let i = -3; i <= 3; i++)
+      for (let i = last ? -5 : -3; i <= (last ? 5 : 3); i++)
         shot(p, m.aim + 0.138 * i, 704, n, r, false, {
           owner: p,
           toxic: true,
+          blast: first ? 66 : 0,
           force: 3,
           pierce: 3,
           color: '#a9fd6f',
         });
       break;
     case 'overdrive':
-      m.overdrive = 6;
+      m.overdrive = 6 * duration * spread;
+      m.overdriveRate = max(0.32, (0.55 / potency) * (first ? 0.78 : 1));
+      if (last) {
+        p.stamina = maxStamina(p);
+        for (const id of p.load) if (items[id].gun) p.ammo[id] = items[id].magazine;
+      }
       flareFrame(4, p, 140, 0.48, 18, p);
       break;
     case 'revival_beacon':
-      specialField(id, p, r, 5, p, { revives: new Map() });
+      specialField(id, p, r, 5 * duration, p, { revives: new Map(), boost: b });
       flareFrame(1, p, 120, 0.9);
       break;
     case 'orbiting_blades':
-      specialField(id, p, r, 8, p, { last: new Map(), damage: n });
+      specialField(id, p, r, 8 * duration, p, { last: new Map(), damage: n, count: last ? 6 : 4, boost: b });
       break;
     case 'grapple_hook': {
       const f = targetInSight(p, r, 0.86).find((f) => !f.boss);
@@ -396,26 +480,42 @@ function useSpecial(p = S) {
         word(p, 'Aim at a guard in reach');
         return false;
       }
-      specialField(id, p, r, 0.62, p, { f, damage: n });
+      for (const target of last
+        ? targetInSight(p, r)
+            .filter((f) => !f.boss)
+            .slice(0, 3)
+        : [f])
+        specialField(id, p, r, 0.62, p, { f: target, damage: n, boost: b });
       break;
     }
     default:
-      return false;
+      if (!castCompanionOrder(a, b, p, m)) return false;
   }
-  p.specialAt = S.seconds + a.cooldown;
-  p.specialDuration = a.cooldown;
+  castSignature(p, a, b);
+  if (second) {
+    p.rpg.reserveAt = S.seconds + b.cooldown;
+    p.rpg.reserveDuration = b.cooldown;
+  } else {
+    p.specialAt = S.seconds + b.cooldown;
+    p.specialDuration = b.cooldown;
+  }
   tone(a.category === 'Offense' ? 'heavy' : a.category === 'Support' ? 'heal' : 'parry');
   return true;
 }
 
 function bladePoint(field, k) {
-  return atPoint(field.p, field.r, field.time * 3.9 + k * PI * 0.5);
+  return atPoint(
+    field.p,
+    field.r,
+    field.time * (field.boost?.first ? 6.3 : 3.9) + (k * TAU) / (field.count || 4),
+  );
 }
 function stepField(s, dt) {
   const { kind, p, time: t, r } = s,
     due = t >= s.next;
   const inside = (o) => dist(s, o) < r && clearLine(s, o);
   const living = (f) => f.hp > 0 && !f.vanish;
+  if (stepCompanionField(s, dt)) return;
   switch (kind) {
     case 'ink':
     case 'embers':
@@ -437,7 +537,7 @@ function stepField(s, dt) {
         }
         if (kind === 'frost_nova') {
           f.chill = f.boss ? 5 : 3;
-          if (!f.boss) f.stun = 2;
+          if (!f.boss) f.stun = s.boost?.first ? 4 : 2;
           flareFrame(5, f, 101, 0.6);
         }
       }
@@ -446,10 +546,17 @@ function stepField(s, dt) {
       if (t > 0.35 && foes.some((o) => living(o) && dist(s, o) < 61 && clearLine(s, o))) {
         s.time = s.life;
         explosion(s, r, s.damage);
+        if (s.boost?.first) shell(s, r, s.damage, 0.32, { owner: p });
       }
       break;
     case 'smoke_bomb':
-      for (const a of squad()) if (a.hp && inside(a)) motionOf(a).hide = 0.29;
+      for (const a of squad())
+        if (a.hp && inside(a)) {
+          motionOf(a).hide = max(0.29, motionOf(a).hide);
+          if (s.boost?.first && due) medic(a, 11);
+        }
+      if (s.boost?.last && due) for (const f of foes) if (!f.boss && inside(f)) f.stun = 0.53;
+      if (due) s.next = t + 0.5;
       break;
     case 'lightning': {
       if (!due || s.hit.size >= 6) break;
@@ -464,7 +571,8 @@ function stepField(s, dt) {
       flareFrame(2, f, 125, 0.35, 19);
       s.x = f.x;
       s.y = f.y;
-      s.r = 225;
+      s.r = 225 * (s.boost?.spread || 1);
+      if (s.boost?.last) f.stun = max(f.stun, f.boss ? 0.4 : 2.5);
       tone('parry');
       break;
     }
@@ -481,20 +589,26 @@ function stepField(s, dt) {
       else if (clearLine(s, to, s.rad, false)) navigate(s, to, 127, dt);
       const f = nearestEnemy(s, r);
       if (f && due) {
-        s.next = t + 0.61;
+        s.next = t + (s.boost?.first ? 0.36 : 0.61);
         s.aim = angle(s, f);
-        shot(s, s.aim, 806, 17, r + 21, false, { owner: p, force: 4, type: 'rifle', color: '#8efbdc' });
+        shot(s, s.aim, 806, 17 * (s.boost?.potency || 1), r + 21, false, {
+          owner: p,
+          force: 4,
+          type: 'rifle',
+          color: '#8efbdc',
+        });
         burst(17, s, 43, 0.22, 24);
       }
       break;
     }
     case 'rocket_rain': {
-      if (!p.hp || !due || s.index >= 8) break;
+      if (!p.hp || !due || s.index >= (s.boost?.last ? 12 : 8)) break;
       const a = motionOf(p).aim + (s.index % 2 ? 1 : -1) * (0.61 - 0.035 * s.index);
-      shot(p, a, 526, 37, 697, false, {
+      shot(p, a, 526, 37 * (s.boost?.potency || 1), 697, false, {
+        guidance: s.boost?.first ? 10 : 5,
         owner: p,
         homing: true,
-        blast: 93,
+        blast: 93 * (s.boost?.spread || 1),
         force: 14,
         breaks: true,
         type: 'rocket',
@@ -517,6 +631,7 @@ function stepField(s, dt) {
           if (due) hit(f, s.damage, a, 0, false, p);
         }
       if (due) s.next = t + 0.5;
+      if (s.boost?.first && t >= s.life) explosion({ ...s, owner: p }, r, 180);
       break;
     case 'revival_beacon':
       for (const ally of squad()) {
@@ -526,14 +641,14 @@ function stepField(s, dt) {
         }
         if (!ally.hp) {
           const age = (s.revives.get(ally) || 0) + dt;
-          if (age >= 2) {
-            ally.hp = round(life(ally) * 0.52);
+          if (age >= (s.boost?.first ? 0.65 : 2)) {
+            ally.hp = round(life(ally) * (s.boost?.last ? 1 : 0.52));
             Object.assign(motionOf(ally), hero(), { inv: 1.55 });
             flareFrame(1, ally, 152, 0.88, 0, ally);
             word(ally, 'Revived', '#87ffdc');
             tone('heal');
           } else s.revives.set(ally, age);
-        } else if (due) medic(ally, 9);
+        } else if (due) medic(ally, 9 * (s.boost?.potency || 1));
       }
       if (due) s.next = t + 0.63;
       break;
@@ -542,7 +657,7 @@ function stepField(s, dt) {
         s.time = s.life;
         break;
       }
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < (s.count || 4); k++) {
         const v = bladePoint(s, k);
         if (!clearLine(p, v)) continue;
         for (const f of foes)
@@ -562,6 +677,7 @@ function stepField(s, dt) {
       if (t < 0.17) return;
       if (s.next === 0) {
         hit(f, s.damage, angle(p, f), 0, true, p);
+        if (s.boost?.first) f.stun = 2.75;
         s.next = 1;
       }
       const d = min(max(0, dist(p, f) - 42), 1132 * dt),

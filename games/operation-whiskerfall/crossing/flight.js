@@ -155,6 +155,7 @@ function paintFlash(f) {
 }
 
 function paintField(s, q, t, front) {
+  if (paintCompanionField(s, q, t, front)) return;
   const { x, y, r, p, kind, time: u } = s,
     Y = y * D;
   c.save();
@@ -250,7 +251,7 @@ function paintField(s, q, t, front) {
       }
     }
     if (kind === 'orbiting_blades')
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < (s.count || 4); k++) {
         const b = bladePoint(s, k),
           a = u * 3.9 + (k * PI) / 2;
         if (!clearLine(p, b)) continue;

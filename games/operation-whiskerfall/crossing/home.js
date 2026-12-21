@@ -5,6 +5,7 @@ let shelfMode = 'load',
   chosen = 0,
   pendingRun = null,
   pendingPair = false,
+  startLesson = false,
   confirmSlot = null,
   setupReturn = 'pause';
 let coverClock = 0,
@@ -26,9 +27,16 @@ const gameTime = (seconds) =>
     ? floor(seconds / 60) + 'm ' + padNumber(floor(seconds) % 60) + 's'
     : floor(seconds / 3600) + 'h ' + padNumber(floor(seconds / 60) % 60) + 'm';
 const lastRegion = (s) => regionNames[zone(s.x, s.y)];
-const savedPlace = (s) => (dist(s, camps[4]) < 389 ? 'Orchard Camp' : lastRegion(s));
+const savedPlace = (s) =>
+  s.story.visit?.kind === 'room'
+    ? interiors[s.story.visit.token].title
+    : s.story.visit
+      ? visitNames[s.story.visit.kind]
+      : dist(s, camps[4]) < 389
+        ? 'Orchard Camp'
+        : lastRegion(s);
 const areaCount = (s) => s.dead.filter((n) => n < 9).length;
-const questCount = (s) => s.missions.length + completedLessons(s);
+const questCount = (s) => s.missions.length + completedLessons(s) + max(0, s.story.chapter - 1);
 const questTotal = (s) => questCount(s) + (questCount(s) === 1 ? ' quest' : ' quests');
 function crest() {
   const wing =
@@ -67,7 +75,7 @@ function homeScreen() {
     '</div>' +
     '<section class="splash" aria-label="Main menu"><div class="wordmark">' +
     crest() +
-    '<p>Operation</p><h1>Whiskerfall</h1><div><i></i> Golden Crossing <i></i></div></div>' +
+    '<p>Operation</p><h1>Whiskerfall</h1><div><i></i> The Last Train Home <i></i></div></div>' +
     '<div class="splashButtons">' +
     actions +
     '</div></section>'
@@ -211,9 +219,16 @@ function playScreen() {
           url('pearl-armor_0') +
           '&quot;)"></i></span><strong>Local co-op</strong><small>Nyx &amp; Pearl</small>',
       ) +
+      '</div><div class="lessonStart">' +
+      btn(
+        'lessonFirst',
+        startLesson ? 'Begin at the farmhouse instead' : 'Begin with combat training instead',
+      ) +
       '</div>',
     'Choose your team',
-    slotLabel(chosen) + ' &nbsp;·&nbsp; You can add a second player later from Pause.',
+    slotLabel(chosen) +
+      ' &nbsp;·&nbsp; ' +
+      (startLesson ? 'Orchard Camp · Learn combat first' : 'Before the War · Start at the farmhouse'),
     'modeSelect',
   );
 }
@@ -300,6 +315,14 @@ function coverMove(d) {
   if (!list.length) return;
   const current = document.activeElement;
   const step = d === 0 || d === 2 ? -1 : 1;
+  if (menu === 'playMode' && d === 1 && current.closest('.modes')) {
+    focusControl(panel.querySelector('[data-do="lessonFirst"]'));
+    return;
+  }
+  if (menu === 'playMode' && d === 0 && current.closest('.lessonStart')) {
+    focusControl(panel.querySelector('[data-do="play:0"]'));
+    return;
+  }
   const slots = list.filter((el) => el.matches('.slotCard'));
   const vertical =
     slots.length > 1 && slots[1].getBoundingClientRect().top > slots[0].getBoundingClientRect().bottom;
@@ -371,6 +394,7 @@ function goHome(focus = '') {
   activeSlot = -1;
   expectedSave = null;
   saveError = false;
+  releaseVaultFloor();
   chamber = null;
   defense = null;
   partner = null;
@@ -445,6 +469,10 @@ function applyDestination() {
   }
   if (shelfMode === 'new') {
     const d = newPatrol();
+    if (!startLesson) {
+      d.orchard = null;
+      d.story.visit = newVisit('home');
+    }
     d.muted = S.muted;
     d.shake = S.shake;
     launchSlot(chosen, d, pendingPair);
@@ -546,6 +574,7 @@ function coverAction(op, arg) {
         return;
       }
       if (shelfMode === 'new') {
+        startLesson = false;
         show('playMode');
         return;
       }
@@ -557,6 +586,10 @@ function coverAction(op, arg) {
         return;
       }
       replaceOrPlay();
+      return;
+    case 'lessonFirst':
+      startLesson = !startLesson;
+      renderCover(true);
       return;
     case 'play':
       pendingPair = arg === '1';

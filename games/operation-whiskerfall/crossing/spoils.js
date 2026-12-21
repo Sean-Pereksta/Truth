@@ -106,6 +106,7 @@ function tuneDropTiers() {
     items[id].damage = dmg;
 }
 function originFor(id) {
+  if (id === 'signal_ruby') return { text: 'Pearl brings this to camp when she joins the patrol.' };
   const k = keeperOf(id);
   if (k) {
     const entry = vaultEntrance(k.v);

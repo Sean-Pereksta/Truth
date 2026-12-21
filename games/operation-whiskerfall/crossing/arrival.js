@@ -341,7 +341,7 @@ function laneSteps() {
 const marketSteps = laneSteps();
 function waypointDistance(goal) {
   const index = goal?.fromCamp ? laneIndex() : -1;
-  if (index < 0 || index >= marketSteps.length - 2) return dist(goal, S);
+  if (index < 0 || index >= marketSteps.length - 2) return pawLength(goal);
   const next = marketSteps[index + 1];
   return dist(S, next) + next.remaining;
 }
@@ -360,31 +360,5 @@ function laneIndex() {
 }
 function nextBearing(goal) {
   const i = goal?.fromCamp ? laneIndex() : -1;
-  return i < 0 ? goal : marketSteps[i + 2] || goal;
-}
-function paintRoute(t) {
-  const index = laneIndex();
-  if (index < 0) return;
-  c.save();
-  c.scale(1, D);
-  for (let i = index + 1; i < min(index + 11, marketSteps.length); i++) {
-    const p = marketSteps[i];
-    const pulse = (1 + cos(t * 4 - i * 0.68)) * 0.5;
-    c.save();
-    c.translate(p.x, p.y);
-    c.rotate(p.dir + PI / 2);
-    c.translate(i % 2 ? 5 : -5, 0);
-    c.globalAlpha = (0.42 + 0.49 * pulse) * min(1, (index + 11 - i) * 0.28);
-    glow(0, 0, 23, '255,169,43', 0.54);
-    oval(0, 3.5, 6, 5, '#ffde76', '#814118', 1.4);
-    for (const [x, y] of [
-      [-7, -2],
-      [-2.7, -6],
-      [2.7, -6],
-      [7, -2],
-    ])
-      oval(x, y, 2.2, 3, '#fff4ae', '#864213', 0.7);
-    c.restore();
-  }
-  c.restore();
+  return i < 0 ? pawBearing(goal) : marketSteps[i + 2] || goal;
 }

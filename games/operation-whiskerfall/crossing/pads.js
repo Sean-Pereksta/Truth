@@ -44,7 +44,11 @@ const padLabels = {
 };
 const legendNames = { auto: 'Auto', xbox: 'Xbox', ps: 'PlayStation', switch: 'Nintendo' };
 const padStore = 'whiskerfall.crossing.controls.1';
+const reserveCommands = ['special', 'skill', 'swap', 'one', 'two', 'lock', 'reload'];
+const reserveBinding = (i) => binding(i, 'run') + ' + ' + binding(i, controls.profiles[i].reserve);
+const reserveHint = (i) => (seats[i].using ? reserveBinding(i) : i ? 'O' : 'V');
 const defaultPad = () => ({
+  reserve: 'special',
   bindings: [...buttonActions],
   glyphs: 'auto',
   deadzone: 0.18,
@@ -68,6 +72,7 @@ function loadControllers() {
     if (Number.isFinite(saved.deadzone)) p.deadzone = clamp(saved.deadzone, 0.05, 0.45);
     p.swap = saved.swap === true || saved.sticks === 'swap';
     if (typeof saved.assist === 'boolean') p.assist = saved.assist;
+    if (reserveCommands.includes(saved.reserve)) p.reserve = saved.reserve;
     return p;
   });
   return { profiles, single: raw?.single === 0 ? 0 : 1 };
@@ -148,7 +153,8 @@ function lockedEnemy(player) {
   const m = motionOf(player),
     f = m.locked;
   if (!f) return;
-  if (!player.hp || !f.hp || !foes.includes(f) || dist(player, f) > 935 || f.vanish) {
+  const leash = (f.boss || f.director) && f.aggro ? pursuit.gap : 935;
+  if (!player.hp || !f.hp || !foes.includes(f) || dist(player, f) > leash || f.vanish) {
     m.locked = null;
     return;
   }
@@ -293,6 +299,11 @@ function processField(s, pressed) {
     if (!pressed(n)) continue;
     const action = profile.bindings[n];
     if (action === 'run') continue;
+    if (action === profile.reserve && padDown(i, 'run') && p.rpg.reserve) {
+      if (i) otherAction('reserve');
+      else act('reserve');
+      continue;
+    }
     if (action === 'attack') s.attack = true;
     if (action === 'lock') {
       if (!victory && p.hp) toggleLock(p);
@@ -340,9 +351,8 @@ function previewFocusedItem(el) {
   if (el.matches('.orderTile')) {
     panel.querySelector('.orderTile.active')?.classList.remove('active');
     el.classList.add('active');
-    const view = document.createElement('template');
-    view.innerHTML = specialMenu();
-    detail.innerHTML = view.content.querySelector('.orderInfo').innerHTML;
+    studyOrder = id;
+    detail.innerHTML = abilityDetails(orders[id], currentScout());
   } else {
     panel.querySelector('.grid .selected')?.classList.remove('selected');
     el.classList.add('selected');
@@ -365,7 +375,11 @@ function menuBumper(delta) {
     selectPadConfig(1 - configScout);
     return;
   }
-  if (menu === 'map' || menu === 'journal') {
+  if (menu === 'journal') {
+    menuAct('bookTab:' + mod(journal.tab + delta, bookTabs.length));
+    return;
+  }
+  if (menu === 'map') {
     menuAct('region:' + mod(pageRegion + delta, zones.length));
     return;
   }
@@ -398,7 +412,7 @@ function menuConfirm() {
   }
   const item = el.matches('.grid .pick,.orderTile');
   const command = el.dataset.do;
-  if (el.tagName === 'BUTTON' || el.tagName === 'A') el.click();
+  if (el.matches('button,a,summary')) el.click();
   if (item) {
     const action =
       panel.querySelector('.detail button.primary:not(:disabled)') ||
@@ -413,8 +427,13 @@ function menuConfirm() {
   }
 }
 function processMenu(s, pressed, old) {
+  if (menu === 'cinema') return reelPad(s, pressed);
   const b = s.buttons,
     i = s.index;
+  if (isCharacterPage(menu) && (pressed(6) || pressed(7))) {
+    menuAct(characterPages[mod(characterPages.indexOf(menu) + (pressed(6) ? -1 : 1), 3)]);
+    return;
+  }
   if (menu === 'controls' && (captureAction || testButtons)) {
     if (pressed(9)) {
       captureAction = '';
@@ -468,14 +487,14 @@ function processMenu(s, pressed, old) {
     menuAct('controllers');
     return;
   }
-  if (pressed(2) && (menu === 'forge' || menu === 'bag' || menu === 'shop')) {
+  if (pressed(2) && (menu === 'forge' || menu === 'bag' || menu === 'shop' || menu === 'growth')) {
     const el =
       panel.querySelector('.grid .pick.selected,.orderTile.active') ||
       panel.querySelector('.grid button,.orderTile');
     focusControl(el);
     return;
   }
-  if (pressed(3) && mate() && menu === 'bag') {
+  if (pressed(3) && mate() && ['bag', 'growth', 'shop', 'forge'].includes(menu)) {
     menuAct('otherScout');
     return;
   }
@@ -548,6 +567,10 @@ function gamepad() {
 // its 9 district boundaries. The first press only enters placement mode.
 let atlasCursor = null;
 function setPinCursor(active) {
+  if (active) {
+    localAtlas = streetRegion = false;
+    if (menu === 'journal' && !$('atlas')) show('map');
+  }
   atlasCursor = active
     ? { ...groundPoint(S.mark || zones[pageRegion]), stamp: performance.now(), region: pageRegion }
     : null;

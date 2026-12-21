@@ -156,7 +156,11 @@ function menuHints() {
   const exit = panel.querySelector('header .close');
   if (!active) {
     if (exit) exit.textContent = '×';
-    if ($('atlasGuide')) $('atlasGuide').textContent = 'Click to set a waypoint   •   Red marks major bosses';
+    if ($('atlasGuide'))
+      $('atlasGuide').textContent =
+        localAtlas || streetRegion
+          ? 'Click the survey to place a waypoint. Red marks enemy posts.'
+          : 'Choose a ribbon to inspect a region. Click elsewhere to place a pin.';
     const row = panel.querySelector('.tabBumpers');
     if (row) row.replaceWith(row.querySelector('nav'));
     return;
@@ -165,7 +169,7 @@ function menuHints() {
     '<kbd data-scout="' + i + '" class="padKey ' + padStyle(i) + ' key' + n + '">' + glyph(i, n) + '</kbd>';
   const legend = (key, text) =>
     '<span>' + (Array.isArray(key) ? key.map(keycap).join(' ') : keycap(key)) + ' ' + text + '</span>';
-  const nextTab = ['forge', 'bag', 'shop'].includes(menu)
+  const nextTab = ['forge', 'bag', 'growth', 'shop', 'journal'].includes(menu)
     ? 'Tabs'
     : ['map', 'journal'].includes(menu)
       ? 'Region'
@@ -194,6 +198,7 @@ function menuHints() {
   }
   let html = legend(0, 'Select');
   if (nextTab) html += legend([4, 5], nextTab === 'Tabs' ? 'Switch tab' : nextTab);
+  if (isCharacterPage(menu)) html += legend([6, 7], 'Page');
   if (panel.querySelector('.grid,.orderGrid')) html += legend(2, 'Items');
   if (menu === 'map' || menu === 'journal') {
     if (!atlasCursor) html += legend(2, 'Set waypoint') + (S.mark ? legend(3, 'Clear') : '');
@@ -201,10 +206,10 @@ function menuHints() {
     if (label)
       label.textContent = atlasCursor
         ? 'Left stick to move   •   D-pad for precision'
-        : 'Red marks major bosses';
+        : 'Use the bumpers to choose a region.';
   }
   if (menu === 'pause') html += legend(2, 'Controller');
-  if (mate() && menu === 'bag') html += legend(3, 'Switch scout');
+  if (mate() && (menu === 'bag' || menu === 'growth')) html += legend(3, 'Switch scout');
   if (atlasCursor)
     html =
       '<span>Left stick &nbsp; Move</span><span>D-pad &nbsp; Fine aim</span>' +
@@ -244,6 +249,9 @@ function controlChange(op, arg) {
     }
     case 'assist':
       p.assist = !p.assist;
+      break;
+    case 'altBinding':
+      p.reserve = reserveCommands[mod(reserveCommands.indexOf(p.reserve) + 1, reserveCommands.length)];
       break;
     case 'swapSticks':
       p.swap = !p.swap;
@@ -345,6 +353,7 @@ function controllerPanel() {
     btn('swapSticks', p.swap ? 'Sticks · Swapped' : 'Sticks · Standard') +
     btn('assist', 'Auto aim · ' + (p.assist ? 'On' : 'Off')) +
     btn('singlePad', 'One pad in co-op · ' + scoutNames[controls.single]) +
+    btn('altBinding', 'Second ability · ' + reserveBinding(i)) +
     btn('padTest', testButtons ? 'Finish test' : 'Test buttons', testButtons ? 'selected' : '', !ready) +
     '</div></section>' +
     '<section class="bindList"><div class="controlHeader"><h2>Field controls</h2>' +

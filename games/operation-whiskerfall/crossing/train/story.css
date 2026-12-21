@@ -1,0 +1,1237 @@
+/* The field stays visible during a conversation. */
+#panel:has(.encounter) {
+  backdrop-filter: none;
+  background: linear-gradient(0deg, #09141ec9, transparent 83%);
+  align-items: end;
+}
+#panel:has(.repairCard) {
+  background: #08162166;
+  align-items: center;
+}
+.encounter {
+  align-self: end;
+  width: min(760px, 100%);
+  max-height: 92dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(108deg, #274846, #123235 72%);
+  border: 2px solid #ddaf67;
+  border-radius: 1.3em;
+  color: #fff4d6;
+  box-shadow:
+    0 0 0 4px #152328,
+    0 0 0 5px #cb8c43,
+    0 0.9em 3.1em #001022a6;
+  font-size: clamp(15px, 1.25vw, 21px);
+  overflow: hidden;
+}
+.encounter .conversation {
+  display: flex;
+  align-items: center;
+  gap: 0.95em;
+  padding: 1em 1.3em 0.9em;
+  background: linear-gradient(120deg, #37645272, #173337);
+  border-bottom: 1px solid #b4a16b7a;
+}
+#panel .encounter .faceFrame,
+#panel .encounter .monogram {
+  width: 3.3em;
+}
+#panel .encounter h2 {
+  font: 700 1.55em Georgia;
+  color: #ffe7aa;
+}
+.encounter .conversation small {
+  color: #aedacc;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  font-size: 0.71em;
+}
+.encounter .conversation button {
+  margin-left: auto;
+}
+.encounter .scroll {
+  padding: 1.18em 1.48em;
+  min-height: 0;
+  overflow: auto;
+}
+#panel .encounter p {
+  font: 1.18em/1.44 Georgia;
+  margin: 0;
+  color: #fff7df;
+}
+.replies {
+  display: flex;
+  gap: 0.61em;
+  margin-top: 1.1em;
+  justify-content: end;
+  flex-wrap: wrap;
+}
+#panel .replies button {
+  font-size: 0.92em;
+  padding: 0.77em 1.4em;
+  min-width: 10em;
+  border-radius: 0.6em;
+}
+.replies.several button {
+  flex: 1 1 12em;
+}
+.encounter .tipLine {
+  font-size: 0.92em;
+  color: #ffe29e;
+  margin-top: 0.78em;
+}
+.encounter.repairCard {
+  align-self: center;
+  width: min(520px, 100%);
+}
+#panel .repairCard p {
+  font:
+    1em/1.38 'Segoe UI',
+    sans-serif;
+  text-align: center;
+}
+.repairCard .replies {
+  justify-content: center;
+  margin: 0.65em 0 0;
+}
+.repairBox {
+  display: grid;
+  justify-items: center;
+  gap: 0.7em;
+  margin-top: 1em;
+}
+.junctions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: min(34vh, 70vw, 300px);
+  border-radius: 0.6em;
+  background: #142932;
+  padding: 0.33em;
+  border: 1px solid #bb8c54;
+}
+#panel .junctions button {
+  width: 100%;
+  padding: 0;
+  background: #112731;
+  position: relative;
+  border: 1px solid #657069;
+  aspect-ratio: 1;
+  border-radius: 0.34em;
+  color: #a77d56;
+  overflow: visible;
+}
+#panel .junctions button:hover,
+#panel .junctions button:focus {
+  background: #385549;
+}
+#panel .junctions .conducts {
+  color: #fcb63b;
+  background: #2b3b37;
+}
+#panel .junctions svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#panel .junctions .conducts svg {
+  filter: drop-shadow(0 0 0.26em #ffae36);
+}
+.junctions .startWire:after,
+.junctions .endWire:after {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 110%;
+  content: 'ϟ';
+  font: bold 2.4em Georgia;
+  color: #ffdf6d;
+  text-shadow: 0 0 0.45em #f69b26;
+}
+.junctions .endWire:after {
+  left: 110%;
+  right: auto;
+  content: '★';
+  color: #bed5cf;
+  text-shadow: none;
+  font-size: 1.73em;
+}
+.fullyLit .junctions .endWire:after {
+  color: #ffe577;
+  text-shadow: 0 0 0.4em #ffb900;
+}
+#panel .wiringCall button {
+  font-size: 0.85em;
+  color: #bcecd3;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+}
+.wiringCall {
+  color: #aeffd6;
+  font-weight: 600;
+}
+@media (max-height: 590px) {
+  #panel .encounter .conversation {
+    padding: 0.47em 0.9em;
+  }
+  #panel .encounter .scroll {
+    padding: 0.7em 1em;
+  }
+  #panel .encounter p {
+    font-size: 1em;
+  }
+  .repairBox {
+    margin-top: 0.55em;
+    gap: 0;
+  }
+  #panel .wiringCall button {
+    padding: 0.5em;
+  }
+  .repairCard .replies {
+    margin-top: 0;
+  }
+  #panel .repairCard .conversation {
+    display: none;
+  }
+}
+@media (max-width: 500px) {
+  .replies button {
+    flex: 1;
+  }
+  .encounter .scroll {
+    padding: 1em;
+  }
+}
+
+.lessonStart {
+  text-align: center;
+  margin-top: 1.1em;
+}
+#panel .lessonStart button {
+  background: #172c3a85;
+  font-size: 0.89em;
+  border-radius: 1.8em;
+  padding: 0.7em 1.5em;
+}
+.inVisit #field {
+  cursor: pointer;
+}
+.inVisit :is(#hud, #touch .reload) {
+  display: none;
+}
+.inVisit #stick {
+  left: 3%;
+  bottom: 8%;
+  width: min(24vw, 100px);
+  height: auto;
+  aspect-ratio: 1;
+}
+#visitHUD {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  padding: clamp(10px, 1.63vw, 27px);
+  font-size: clamp(14px, 1.25vw, 24px);
+  background: linear-gradient(#16121f45, transparent 20%, transparent 71%, #1217177d);
+}
+#visitHUD button {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.62em;
+  color: #fff1cf;
+  font-size: 1em;
+  background: linear-gradient(140deg, #264647, #172f31);
+  font-weight: 700;
+  border-radius: 1.65em;
+  box-shadow:
+    0 3px 0 #492d21,
+    0 4px 12px #1208105e;
+}
+.episodeHead,
+.visitLinks,
+.season {
+  display: flex;
+  align-items: center;
+  gap: 0.64em;
+}
+.episodeHead {
+  justify-content: space-between;
+}
+.season {
+  background: linear-gradient(110deg, #173339f7, #273e3bc9);
+  color: #fff3c7;
+  border: 1.5px solid #e9b875;
+  border-radius: 1em 2em 2em 1em;
+  padding: 0.5em 1.6em 0.5em 0.5em;
+  box-shadow:
+    0 3px 0 #3a2418,
+    0 5px 8px #29171459;
+}
+.season small {
+  display: block;
+  font: bold 0.61em 'Segoe UI';
+  letter-spacing: 0.14em;
+  color: #fed380;
+}
+.season strong {
+  font: 700 1.4em/1.2 Georgia;
+}
+.season .sticker {
+  width: 3.24em;
+}
+.visitLinks .faceFrame {
+  width: 1.7em;
+}
+#visitHUD .visitLinks button {
+  min-height: 2.7em;
+  min-width: 2.7em;
+  border: 1px solid #ffc770;
+}
+.visitLinks .pawIcon,
+.episodeTask .pawIcon {
+  width: 1.39em;
+  color: #fcd575;
+}
+#visitHUD .visitLinks button:not(.lit) .pawIcon {
+  color: #b2b2ae;
+}
+.episodeTask {
+  position: absolute;
+  bottom: max(19px, 4.5vh);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(96%, 44em);
+  display: flex;
+  align-items: center;
+  gap: 0.58em;
+  flex-direction: column;
+}
+.episodeTask small {
+  font-weight: 600;
+  color: #fff7df;
+  text-shadow:
+    0 0 6px #100d0b,
+    0 2px 3px #100e1b,
+    1px 1px 4px #1c1214;
+}
+#visitHUD .episodeTask button,
+.episodeTask strong {
+  font: 700 1.2em/1.25 Georgia;
+  border: 2px solid #ffdc84;
+  padding: 0.72em 1.5em;
+  color: #fff2bd;
+  background: linear-gradient(110deg, #193b3cf5, #152832f2);
+}
+#visitHUD .episodeTask button.primary {
+  background: linear-gradient(#ffe995, #e6ac50);
+  color: #352018;
+}
+#visitHUD .episodeTask button.primary svg {
+  color: #874224;
+}
+.episodeTask kbd {
+  font-size: 0.8em;
+  background: #724629;
+  color: white;
+  border: 1px solid #935d39;
+}
+@media (max-width: 690px), (max-height: 520px) {
+  #visitHUD {
+    font-size: 13px;
+  }
+  .season {
+    padding: 0.45em 0.96em 0.45em 0.45em;
+    border-radius: 1em;
+  }
+  .season small {
+    letter-spacing: 0.06em;
+    font-size: 0.66em;
+  }
+  .season strong {
+    font-size: 1.22em;
+  }
+  .season .sticker {
+    width: 2.6em;
+  }
+  #visitHUD .visitLinks button {
+    padding: 0.4em;
+    font-size: 0.92em;
+  }
+  .episodeTask {
+    bottom: 13px;
+  }
+  .touch .episodeTask {
+    width: 64%;
+    left: 64%;
+  }
+  #visitHUD .episodeTask button {
+    font-size: 1.14em;
+    padding: 0.6em 0.92em;
+  }
+}
+@media (max-width: 450px) {
+  .season .sticker {
+    display: none;
+  }
+  .visitLinks {
+    gap: 0.34em;
+  }
+  .touch .episodeTask {
+    bottom: 6vh;
+  }
+}
+
+#panel:has(.movie) {
+  backdrop-filter: none;
+  padding: 0;
+  background: transparent;
+  color: #fff2cb;
+}
+.movie {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: linear-gradient(#081118c7, #0c172100 16%, #0a112200 68%, #060d19c9);
+  font-size: clamp(14px, 1.37vw, 21px);
+}
+.reelTop,
+.reelControls,
+.cueLine,
+.filmOptions {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.reelTop {
+  padding: 1em 1.65em;
+  justify-content: space-between;
+  z-index: 1;
+}
+.reelTop small {
+  font: small-caps bold 1em Georgia;
+  text-shadow: 1px 2px 3px #000;
+  letter-spacing: 0.055em;
+}
+#panel .movie button {
+  font-weight: 600;
+  font-size: 0.78em;
+  border-radius: 2em;
+  padding: 0.59em 1em;
+  background-color: #10232dd6;
+  border: 1px solid #fff7d774;
+}
+#panel .movie button:not(.primary) {
+  color: #ffefcf;
+  background-image: none;
+}
+#panel .movie button:hover:not(:disabled) {
+  border-color: #ffe19d;
+}
+#panel .movie .skipHold:not(:disabled) {
+  background-image: linear-gradient(90deg, #a36226 var(--hold, 0%), transparent var(--hold, 0%));
+  touch-action: none;
+}
+.advanceFilm {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+.cueLine {
+  z-index: 1;
+  pointer-events: none;
+  align-items: end;
+  margin-bottom: 3vh;
+  justify-content: center;
+  padding: 0 4%;
+}
+.cueLine button,
+.filmOptions {
+  pointer-events: auto;
+}
+.cueBox {
+  width: min(85vw, 47em);
+  border-radius: 0.6em;
+  padding: 0.87em 1.5em 1.05em;
+  border-top: 1px solid #af946d9c;
+  background: linear-gradient(95deg, #101e26f0, #12232cf2, #101e26ef);
+  box-shadow: 0 0.28em 0.83em #0004;
+  text-align: center;
+  color: #fff8e7;
+}
+.cueBox.silent {
+  visibility: hidden;
+}
+.cueBox strong {
+  display: block;
+  font-size: 0.9em;
+  letter-spacing: 0.08em;
+  color: #ffe49d;
+  margin-bottom: 0.29em;
+}
+.cueBox span {
+  display: block;
+  font: 1.23em/1.33 Georgia;
+  text-wrap: balance;
+}
+#panel .movieNext {
+  position: absolute;
+  right: 2%;
+  bottom: 3.2vh;
+}
+.filmOptions {
+  margin-top: 1em;
+  justify-content: center;
+}
+#panel .filmOptions button {
+  font-size: 0.94em;
+  padding: 0.8em 1.25em;
+}
+.transcript {
+  max-height: 71vh;
+  width: min(740px, 90vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1em;
+  padding: 1.7em;
+  background: linear-gradient(145deg, #244744, #102930);
+  border: 2px solid #e3bc79;
+  border-radius: 1.1em;
+  box-shadow: 0 0 4em #030814ab;
+  position: absolute;
+  top: 54%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+#panel .transcript p {
+  font: 1.04em/1.48 Georgia;
+  margin-bottom: 0.9em;
+}
+.transcript p strong {
+  color: #ffdb92;
+  margin-right: 0.71em;
+}
+@media (max-width: 1050px) {
+  .cueBox {
+    width: min(77vw, 46em);
+  }
+  #panel .movieNext {
+    right: 0.8%;
+    font-size: 0.7em;
+  }
+}
+@media (max-width: 770px), (max-height: 480px) {
+  .reelTop {
+    justify-content: center;
+    padding: 0.6em 0.1em;
+  }
+  .reelTop small,
+  .movieNext {
+    display: none;
+  }
+  #panel .movie button {
+    padding: 0.57em 0.84em;
+  }
+  .cueLine {
+    padding: 0 1%;
+  }
+  .cueBox {
+    padding: 0.55em 0.7em;
+    width: min(96vw, 48em);
+  }
+  .cueBox span {
+    font-size: 1.09em;
+  }
+  .cueBox strong {
+    font-size: 0.84em;
+  }
+}
+@media (max-width: 520px) {
+  .filmOptions {
+    flex-direction: column;
+  }
+  .reelControls {
+    gap: 0.26em;
+  }
+  #panel .movie button {
+    padding: 0.74em 0.6em;
+  }
+  .cueLine {
+    margin-bottom: 6vh;
+  }
+  .cueBox span {
+    font-size: 1.2em;
+  }
+  .cueBox {
+    padding: 1.2em 1.03em;
+  }
+}
+
+.episodeTask.aboard {
+  bottom: max(12px, 2.4vh);
+}
+
+/* The desk keeps the chosen clue on the same page as the deduction. */
+#panel:has(.deskCard) {
+  background: #0c1b2399;
+  align-items: center;
+}
+.encounter.deskCard {
+  align-self: center;
+  width: min(860px, 100%);
+}
+#panel .deskCard p {
+  text-align: center;
+  font: bold 1.26em/1.25 Georgia;
+}
+.clueShelf,
+.filedClues {
+  display: grid;
+  gap: 0.7em;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 1.25em auto 0.9em;
+}
+#panel .clueShelf button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.6em;
+  position: relative;
+  padding: 0.7em 0.3em;
+  font-size: 0.93em;
+  border-radius: 0.7em;
+  background: radial-gradient(ellipse at center, #345657, #142829);
+  border-color: #87a59082;
+}
+#panel .clueShelf .heldClue {
+  border-color: #ffc44e;
+  color: #fff0bc;
+  background: radial-gradient(ellipse at center, #746b49, #514027);
+}
+.clueArt {
+  display: inline-block;
+  aspect-ratio: 1;
+  background-size: 406% 406%;
+  background-image: var(--evidence);
+  width: min(15vh, 19vw, 7.5em);
+  filter: drop-shadow(0.25em 0.4em 0.17em #04233152);
+  transition: transform 0.25s;
+}
+.talkCard .clueArt {
+  float: right;
+  margin: -0.5em 0 0.25em 1em;
+  transform: rotate(5deg);
+  width: min(23vw, 6.8em);
+}
+.clueShelf button:nth-child(2) .clueArt {
+  transform: rotate(-5deg);
+}
+#panel .clueShelf button:is(:hover, :focus-visible) .clueArt {
+  transform: translateY(-0.23em) rotate(4deg);
+}
+.noteSlip {
+  position: relative;
+  isolation: isolate;
+  padding: 1.2em 1.6em;
+  color: #392813;
+  background:
+    repeating-linear-gradient(transparent 0 1.39em, #9c633819 1.39em 1.45em),
+    linear-gradient(110deg, #e5cc94, #fff3ce 40%, #f2e0b8);
+  border-radius: 0.22em;
+  box-shadow: 0 0.16em 0.42em #091c17ab;
+  text-align: left;
+}
+#panel .noteSlip small {
+  display: block;
+  font-weight: bold;
+  font-size: 0.76em;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin-bottom: 0.42em;
+  color: #974125;
+}
+.noteSlip span,
+.filedClues span {
+  display: block;
+  white-space: pre-line;
+  font: 1.12em/1.42 Georgia;
+  min-height: 4.26em;
+}
+#panel .filedClues {
+  grid-template-columns: 1fr;
+  gap: 1em;
+}
+.filedClues div {
+  display: flex;
+  gap: 1.2em;
+  align-items: center;
+}
+.filedClues span {
+  font-size: 1em;
+  min-height: 0;
+}
+.filedClues .clueArt {
+  flex: none;
+  width: 4.3em;
+}
+.filedClues b {
+  display: block;
+  margin-bottom: 0.22em;
+}
+#panel .deskCard .replies button {
+  padding: 0.9em 0.5em;
+  min-width: 6.9em;
+  flex: 1 1 1%;
+}
+@media (max-width: 560px) {
+  #panel .clueShelf button {
+    font-size: 0.88em;
+  }
+  .clueShelf {
+    gap: 0.43em;
+  }
+  .noteSlip {
+    padding: 1em 1.2em;
+  }
+  .noteSlip span {
+    min-height: 5.25em;
+    font-size: 1.04em;
+  }
+  #panel .deskCard .replies button {
+    flex-basis: 100%;
+    padding: 0.66em;
+  }
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  .deskCard .conversation .faceFrame,
+  .deskCard .conversation h2 {
+    display: none;
+  }
+  .deskCard .clueShelf {
+    float: left;
+    width: 42%;
+    gap: 0.35em;
+    margin: 0.66em 0;
+  }
+  #panel .deskCard .clueShelf button {
+    font-size: 0.8em;
+    gap: 0.35em;
+  }
+  .deskCard .noteSlip {
+    float: right;
+    width: 56%;
+    margin: 0.66em 0;
+    padding: 0.66em 0.95em;
+    font-size: 0.83em;
+  }
+  .deskCard .tipLine,
+  .deskCard .replies {
+    clear: both;
+  }
+  .deskCard .clueArt {
+    width: 14vh;
+  }
+}
+
+#panel:has(.signalCard) {
+  align-items: center;
+  background: #09172177;
+}
+.encounter.signalCard {
+  align-self: center;
+  width: min(680px, 100%);
+}
+#panel .signalCard p {
+  font-size: 1.05em;
+}
+.signalBox {
+  display: grid;
+  text-align: center;
+  gap: 0.74em;
+  margin-top: 1.15em;
+  color: #acead7;
+}
+.signalCode,
+.signalKeys {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.5em;
+}
+.signalCode span {
+  display: grid;
+  place-items: center;
+  padding: 0.8em 0.1em;
+  background: #0e2226;
+  color: #fff5d4;
+  font: 700 1.01em Georgia;
+  border-radius: 0.4em;
+  border: 1px solid #d3b0647a;
+}
+.signalCode .litNote {
+  color: #183532;
+  background: #f4d083;
+}
+.signalKeys i {
+  display: block;
+  margin-bottom: 0.24em;
+  font-size: 0.95em;
+  color: #ffdb84;
+  letter-spacing: 0.1em;
+}
+#panel .signalKeys button {
+  padding: 0.86em 0.35em;
+}
+#panel .callHint {
+  justify-self: center;
+  background: transparent;
+  border: 0;
+  color: #bfdaca;
+  text-decoration: underline;
+  padding: 0.35em;
+}
+.signalCard .replies {
+  justify-content: center;
+  margin-top: 0.45em;
+}
+@media (max-height: 510px) {
+  #panel .signalCard .conversation {
+    display: none;
+  }
+  .signalBox {
+    gap: 0.4em;
+    margin-top: 0.45em;
+  }
+  .signalCode span,
+  #panel .signalKeys button {
+    padding: 0.5em 0.24em;
+  }
+}
+
+/* The portrait takes the left edge of a conversation on a wide display.
+   Its name stays beside it in a compact header on a phone. */
+#panel .encounter.illustrated {
+  width: min(945px, 100%);
+  display: grid;
+  grid-template-columns: clamp(175px, 23vw, 255px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  background: linear-gradient(120deg, #294a45, #132f32 76%);
+  min-height: min(255px, 63vh);
+}
+.illustrated .listener {
+  position: relative;
+  grid-row: span 2;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  border-right: 1px solid #d3ab6585;
+  background: radial-gradient(#aa723b80, #182a25);
+}
+#panel .illustrated .listener .faceFrame {
+  width: 90%;
+  max-height: 68vh;
+  border: 3px solid #fbde9e;
+  box-shadow:
+    0 0 0 4px #6c4c2c,
+    0 0.6em 0.9em #030f1575;
+  border-radius: 48% 48% 20% 20%;
+  margin: 0.85em 0 1.24em;
+  background-color: #1c3331;
+}
+.illustrated .listener .sticker {
+  position: absolute;
+  bottom: 0.1em;
+  right: 0.1em;
+  transform: rotate(-10deg);
+  width: 3.3em;
+}
+#panel .illustrated .conversation {
+  padding: 0.8em 1.5em 0.5em;
+  border: 0;
+  background: none;
+}
+#panel .illustrated .conversation h2 {
+  font-size: 1.65em;
+}
+#panel .illustrated .scroll {
+  display: flex;
+  flex-direction: column;
+  padding: 0.35em 1.5em 1.15em;
+}
+.illustrated .replies {
+  margin-top: auto;
+  padding-top: 1em;
+}
+#panel .illustrated .clueArt {
+  width: min(5.2em, 19vw);
+  margin: 0 0 0.24em 0.7em;
+}
+.spokenLine {
+  display: flow-root;
+}
+@media (max-width: 700px), (max-height: 540px) {
+  #panel .encounter.illustrated {
+    grid-template-columns: 6.4em 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+  .illustrated .listener {
+    grid-row: 1;
+    border: 0;
+    background: none;
+  }
+  #panel .illustrated .listener .faceFrame {
+    width: 4.75em;
+    border-radius: 50%;
+    margin: 0.85em 0 0.2em;
+    border-width: 2px;
+  }
+  .illustrated .listener .sticker {
+    width: 1.85em;
+    right: 0.23em;
+    bottom: -0.2em;
+  }
+  #panel .illustrated .conversation {
+    padding: 0.8em 0.9em 0 0.15em;
+    gap: 0.45em;
+  }
+  #panel .illustrated .scroll {
+    grid-column: 1/3;
+    padding: 1em 1.12em 1.1em;
+    display: block;
+  }
+  .illustrated .replies {
+    padding-top: 0.85em;
+  }
+}
+@media (max-height: 420px) {
+  #panel .illustrated .listener .faceFrame {
+    width: 3.6em;
+  }
+  #panel .illustrated .scroll {
+    padding: 0.67em 1em;
+  }
+}
+
+/* Two characters keep talking above the answer strip. */
+#panel:has(.roomLine) {
+  background: linear-gradient(transparent 60%, #0c151ac2);
+  padding: 0 1.6vw 3vh;
+}
+#panel .roomLine {
+  width: min(93vw, 1000px);
+  max-height: 44dvh;
+  font-size: clamp(14px, 1.3vw, 21px);
+}
+#panel .roomLine .scroll {
+  padding: 0.66em 1.25em 0.85em;
+}
+#panel .roomLine .lineHead {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  margin-bottom: 0.27em;
+}
+#panel .roomLine .lineHead strong {
+  font: bold 1.33em Georgia;
+  color: #ffe09c;
+}
+#panel .roomLine .lineHead small {
+  font-size: 0.78em;
+  font-weight: 700;
+  color: #b6d8c5;
+  letter-spacing: 0.04em;
+}
+#panel .roomLine .lineHead button {
+  margin-left: auto;
+  width: 2.2em;
+  height: 2.2em;
+  padding: 0;
+  font-size: 0.9em;
+}
+#panel .roomLine .replies {
+  margin-top: 0.63em;
+}
+#panel .roomLine .replies button {
+  padding: 0.63em 1em;
+}
+@media (max-width: 540px) {
+  #panel .roomLine {
+    max-height: 49dvh;
+  }
+  #panel .roomLine .replies button {
+    min-width: 0;
+  }
+}
+@media (max-height: 512px) {
+  #panel .roomLine {
+    max-height: 57dvh;
+  }
+  #panel .roomLine .scroll {
+    padding: 0.38em 0.88em 0.6em;
+  }
+  #panel .roomLine .lineHead strong {
+    font-size: 1.1em;
+  }
+  #panel .roomLine .replies button {
+    padding: 0.49em 0.71em;
+  }
+}
+
+#panel:has(.dispatchDesk) {
+  background: #061d2670;
+  align-items: center;
+}
+#panel .dispatchDesk {
+  align-self: center;
+  width: min(890px, 96vw);
+  max-height: 94dvh;
+  font-size: clamp(14px, 1.18vw, 19px);
+}
+#panel .dispatchDesk .conversation {
+  padding: 0.8em 1.25em;
+}
+#panel .dispatchDesk .conversation .close {
+  margin-left: 0;
+}
+#panel .dispatchDesk .checkCount {
+  color: #ffdf90;
+  margin-left: auto;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#panel .dispatchDesk p {
+  font-size: 1.15em;
+  line-height: 1.27;
+}
+#panel .dispatchDesk .dispatchBody {
+  padding: 0.9em 1.4em 0.3em;
+}
+.crewNames,
+.dispatchActions {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  justify-content: center;
+}
+.crewNames {
+  margin: 1.1em 0 0.8em;
+  flex-wrap: wrap;
+}
+.crewNames b {
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid;
+  border-radius: 50%;
+  width: 1.5em;
+  height: 1.5em;
+}
+.dispatchPlot {
+  background: radial-gradient(#234847, #102328);
+  box-shadow: inset 0 0 0 2px #cab7737a;
+  border-radius: 0.8em;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 800/288;
+}
+.dispatchPlot svg {
+  width: 100%;
+  display: block;
+}
+#panel .turnout {
+  display: grid;
+  place-items: center;
+  width: clamp(30px, 3.4vw, 48px);
+  aspect-ratio: 1;
+  min-height: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: linear-gradient(#47716b, #17322e);
+  border: 2px solid #b6ccbc;
+  color: #fff8df;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font: bold 1.23em Georgia;
+  box-shadow: 0 0.13em 0.11em #130f1d88;
+}
+#panel .turnout.swapped {
+  background: linear-gradient(#ffeba3, #e6a844);
+  border-color: #6e3b1d;
+  color: #382013;
+}
+#panel .turnout:hover,
+#panel .turnout:focus-visible {
+  box-shadow: 0 0 0.66em #ffce70;
+}
+.dispatchNote,
+.boardStatus {
+  font-size: 0.95em;
+  line-height: 1.4;
+  text-align: center;
+  color: #cae6da;
+  margin-top: 0.58em;
+}
+.boardStatus {
+  font-weight: 600;
+  color: #ffdb85;
+  margin-top: 0.25em;
+}
+.boardStatus:empty {
+  display: none;
+}
+.dispatchActions {
+  padding: 0.72em 1.2em 1em;
+  justify-content: flex-end;
+}
+.dispatchActions button:first-child {
+  margin-right: auto;
+}
+.parcelGrid {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 0.86em;
+  margin-top: 1em;
+}
+.parcelGrid > div {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 0.46em;
+}
+#panel .parcelGrid button {
+  display: flex;
+  gap: 0.74em;
+  align-items: center;
+  padding: 0.62em 0.85em;
+  min-height: 4.4em;
+  font-size: 1em;
+  line-height: 1.16;
+  text-align: left;
+  border-radius: 0.61em;
+  justify-content: start;
+}
+#panel .filePick {
+  background: #183339;
+}
+#panel .filePick.lit {
+  background: linear-gradient(140deg, #31543d, #304a45);
+  border-color: #ffd578;
+  box-shadow: inset 0 0 0 0.06em #f9db8b;
+}
+#panel .filePick .faceFrame,
+#panel .filePick .clueArt {
+  display: block;
+  flex: none;
+  width: 3.37em;
+  height: 3.37em;
+}
+#panel .parcelGrid strong {
+  font: 700 1.06em Georgia;
+  color: #ffe5a2;
+}
+#panel .parcelGrid small {
+  display: block;
+  font:
+    0.91em/1.3 'Segoe UI',
+    sans-serif;
+  color: #e5e5d7;
+  margin-top: 0.14em;
+}
+#panel .shelfPick {
+  background: #244644;
+  border-style: dashed;
+}
+#panel .shelfPick.done {
+  background: #254d38;
+  border-color: #92f3ac;
+}
+#panel .shelfPick.wrong {
+  border-color: #ec8f6c;
+}
+#panel .parcelGrid button:hover {
+  background: #446454;
+  border-color: #f7d784;
+}
+@media (max-width: 660px) {
+  #panel .dispatchDesk .conversation {
+    padding: 0.5em 0.68em;
+    gap: 0.53em;
+  }
+  #panel .dispatchDesk .conversation h2 {
+    font-size: 1.15em;
+  }
+  #panel .dispatchDesk .conversation small {
+    font-size: 0.67em;
+  }
+  #panel .dispatchDesk .dispatchBody {
+    padding: 0.8em 0.65em 0.2em;
+  }
+  #panel .dispatchDesk .checkCount {
+    font-size: 0.84em;
+  }
+  .crewNames {
+    gap: 0.47em;
+    font-size: 0.92em;
+  }
+  .dispatchActions {
+    gap: 0.46em;
+    padding: 0.65em;
+  }
+  .parcelGrid {
+    gap: 0.45em;
+  }
+  #panel .parcelGrid button {
+    padding: 0.55em 0.52em;
+    gap: 0.32em;
+  }
+  #panel .filePick .faceFrame,
+  #panel .filePick .clueArt {
+    width: 2.32em;
+    height: 2.32em;
+  }
+  #panel .turnout {
+    font-size: 0.95em;
+    width: 29px;
+    border-width: 1px;
+  }
+}
+@media (max-height: 515px) and (min-width: 601px) {
+  #panel .dispatchDesk .conversation {
+    padding: 0.4em 1em;
+  }
+  #panel .dispatchDesk .conversation .faceFrame,
+  #panel .dispatchDesk .conversation small {
+    display: none;
+  }
+  #panel .dispatchDesk .conversation h2 {
+    font-size: 1.23em;
+  }
+  #panel .dispatchDesk .dispatchBody {
+    padding: 0.35em 0.8em 0.15em;
+  }
+  #panel .dispatchDesk .dispatchBody p {
+    font-size: 1em;
+  }
+  .dispatchPlot {
+    width: min(100%, 130dvh);
+    margin: auto;
+  }
+  .crewNames {
+    margin: 0.42em 0;
+  }
+  .dispatchActions {
+    padding: 0.4em 1em;
+  }
+  .dispatchNote,
+  .boardStatus {
+    margin-top: 0.35em;
+    font-size: 0.86em;
+  }
+}

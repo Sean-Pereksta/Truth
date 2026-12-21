@@ -181,7 +181,7 @@ function traitDetails(item, p) {
   );
 }
 function spendTrait(p, key = p.kit.armor) {
-  if (!p.hp || traitTime(p, key)) return false;
+  if (!p.hp || (key !== 'ink' && !armorTraits[key]) || traitTime(p, key)) return false;
   p.perks ??= {};
   p.perks[key] = S.seconds + (key === 'ink' ? 10 : armorTraits[key].cooldown);
   return true;
@@ -277,7 +277,7 @@ function perfectTrait(p, from, parry = false) {
   const armor = p.kit.armor;
   if (armor === 'armor_7' && spendTrait(p)) {
     traitBadge(p, p, 222, 0.87, false);
-    p.stamina = min(100, p.stamina + 18);
+    p.stamina = min(maxStamina(p), p.stamina + 18);
     for (let i = 0; i < 8; i++)
       shot(p, motionOf(p).aim + (TAU * i) / 8, 648, 59, 388, false, {
         owner: p,
@@ -331,7 +331,7 @@ function tookDamage(p, raw) {
   const armor = p.kit.armor;
   if (armor === 'armor_rimeheart') pulseIce(p);
   if (armor === 'vest_6' && spendTrait(p)) {
-    p.stamina = min(100, p.stamina + 22);
+    p.stamina = min(maxStamina(p), p.stamina + 22);
     traitBadge(p, p, 158, 0.63, false);
     specialField('shockwave', p, 218, 0.58, p, { hit: new Set(), damage: 57 });
   }

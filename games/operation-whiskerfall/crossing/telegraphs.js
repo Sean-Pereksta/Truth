@@ -239,6 +239,7 @@ function aftermath(o) {
 }
 function paintHazard(h) {
   const u = 1 - h.t / h.full;
+  if (h.source?.director) return commandMark(h, u);
   paintMark(h, 0.67 + 0.33 * u);
   if (h.source && h.kind === 'anchor') chain(h.source.x, h.source.y * D - 24, h.x, h.y * D, 0.95);
   if (h.kind === 'bomb' && h.source) {
@@ -247,6 +248,7 @@ function paintHazard(h) {
   }
 }
 function projectileArt(b) {
+  if (b.enemy && b.source?.director) return commandBolt(b);
   if (b.enemy && b.element) {
     const rot = atan2(D * sin(b.a), cos(b.a)),
       x = b.x,

@@ -179,6 +179,12 @@ async function profiles(page) {
     press(1);
     check(menu === 'saves', 'Back');
     press(0);
+    // Exercise the original optional deployment tutorial with the pad.
+    press(13);
+    check(focus() === 'lessonFirst', 'Combat training option');
+    press(0);
+    press(12);
+    check(focus() === 'play:0', 'Back to solo');
     press(0);
     check(activeSlot === 0 && S.bag.length === 4 && !mate() && campSafety(S), 'Orchard solo start');
     advanceTestTime(152);
@@ -474,6 +480,7 @@ async function desktop(page) {
   );
   await click('close');
   await page.keyboard.press('m');
+  await click('atlasTab:Places');
   await click('minnowPin');
   await check(
     () => !menu && S.mark.name === 'Copper Minnow' && dist(S.mark, minnowHouse.door) < 1,
@@ -681,9 +688,9 @@ async function world(page) {
       }
       return counts;
     }),
-    [97, 10],
+    [97, 11],
   );
-  console.log('PASS · all doors, camp defense, dungeon entry, side room, all 97 weapons and 10 gadgets');
+  console.log('PASS · all doors, camp defense, dungeon entry, side room, all 97 weapons and 11 gadgets');
 }
 
 async function mobile(page) {
@@ -708,6 +715,7 @@ async function mobile(page) {
   };
   await tap('[data-do="newRun"]');
   await tap('[data-do="slot:0"]');
+  await tap('[data-do="lessonFirst"]');
   await tap('[data-do="play:0"]');
   await page.evaluate(() => {
     S.muted = true;
@@ -853,6 +861,21 @@ async function duel(page) {
       grant(id);
       S.rank[id] = 5;
     }
+    // This is a returning patrol. Feed the old five-rank loadout through
+    // the actual importer so that its damage and perks survive the update.
+    const legacy = { ...S };
+    delete legacy.rpg;
+    delete legacy.story;
+    delete legacy.workbench;
+    const upgraded = parseSave(JSON.stringify(legacy));
+    if (
+      !upgraded ||
+      upgraded.rank.freedoms_echo !== 44 ||
+      upgraded.rank.armor_5 !== 5 ||
+      !canOrder(orders.aegis_field, upgraded)
+    )
+      throw Error('Legacy vault gear was not restored');
+    startState(upgraded);
     S.hp = life();
     interact();
     if (menu !== 'vault') throw Error('Vault entrance out of reach');
@@ -999,10 +1022,14 @@ async function team(page) {
   await check(
     () =>
       mate()?.joined &&
-      scoutSheet(mate()) === art['pearl-armor_0'] &&
+      scoutSheet(mate()) === art['pearl-base'] &&
+      !mate().kit.armor &&
+      uniqueGear(S) &&
+      new Set([...S.load, ...mate().load]).size === 4 &&
+      squad().every((p) => p.load.some((id) => items[id].gun) && p.load.some((id) => items[id].blade)) &&
       $('hp2').offsetWidth > 0 &&
       $('hp2').getBoundingClientRect().top < 90,
-    'Pearl health on top',
+    'Pearl health on top, independent armor and four starting weapons',
   );
   const initial = await run(() => [S.x, S.second.x]);
   await page.keyboard.down('a');
@@ -1024,6 +1051,7 @@ async function team(page) {
   await run(() => {
     advanceTestTime(71);
     grant('armor_7');
+    partyXP(xpFloor(2));
   });
   await keypress('F3');
   await check(() => menu === 'bag' && currentScout() === S.second, 'inventory owner');
@@ -1042,18 +1070,25 @@ async function team(page) {
       scoutSheet(mate()) === art['pearl-armor_7-worn'],
     'matched helmet and personal kit',
   );
-  await click('category:Specials');
+  await click('growth');
+  await click('study:2');
   await click('order:bomber');
+  await check(
+    () => orderRank(mate(), 'bomber') === 0 && !panel.querySelector('[data-do="assign:bomber"]'),
+    'bomber starts locked',
+  );
+  await click('master');
   await click('assign:bomber');
   await check(
     () =>
       S.special === 'airstrike' &&
       mate().special === 'bomber' &&
-      panel.querySelectorAll('.orderTile').length === 24,
+      panel.querySelectorAll('.orderTile').length === 32,
     'solo order choice',
   );
   await click('otherScout');
   await click('order:aegis_field');
+  await click('master');
   await click('assign:aegis_field');
   await click('close');
   await keypress('l');
@@ -1064,7 +1099,8 @@ async function team(page) {
     'independent triggers',
   );
   await keypress('F3');
-  await click('category:Specials');
+  await click('growth');
+  await click('study:2');
   await click('order:medic_drop');
   await click('assign:medic_drop');
   await click('close');
@@ -1247,9 +1283,9 @@ async function controllerMenus(page) {
     tap(2);
     check(selected() === 'pick:' + item.id, 'X goes back to items');
     tap(4);
-    check(category === 'Weapons', 'LB returns to weapons');
+    check(category === 'Melee', 'LB returns to melee weapons');
     for (let n = 0; n < groups.length; n++) tap(5);
-    check(category === 'Weapons', 'All eight tabs wrap');
+    check(category === 'Melee', 'All gear tabs wrap');
     tap(1);
     check(!menu, 'B closes the bag');
     tap(8);

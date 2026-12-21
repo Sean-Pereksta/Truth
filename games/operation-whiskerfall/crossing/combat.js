@@ -5,7 +5,68 @@ const bullets = [],
   echoes = [],
   trails = [],
   calls = [];
-const activeBoss = () => foes.find((f) => f.boss && f.aggro && f.hp > 0);
+function activeBoss() {
+  let nearest;
+  for (const f of foes) {
+    if (!f.boss || !f.aggro || !f.hp) continue;
+    if (!nearest || teamDistance(f) < teamDistance(nearest)) nearest = f;
+  }
+  return nearest;
+}
+// Distance to the quarry and distance from the post are separate. A long
+// dodge, a bridge detour or a switch between scouts shouldn't end a fight.
+const pursuit = { gap: 2400, post: 2800, grace: 8, returnDelay: 12 };
+function stillFighting(f, home, gap = pursuit.gap) {
+  return squad().some(
+    (p) => p.hp > 0 && !campSafety(p) && dist(p, f) <= gap && dist(p, home) <= pursuit.post,
+  );
+}
+function escapedBoss(f, home, dt) {
+  f.away = stillFighting(f, home) ? 0 : (f.away || 0) + dt;
+  return f.away >= pursuit.grace;
+}
+function withdrawBoss(f) {
+  Object.assign(f, {
+    aggro: false,
+    returning: true,
+    away: 0,
+    retreat: 0,
+    cool: 1,
+    rethink: 0,
+    attack: null,
+    cast: 0,
+    rush: 0,
+  });
+}
+function reengageBoss(f) {
+  Object.assign(f, { aggro: true, returning: false, away: 0, retreat: 0, rethink: 0, wait: 0 });
+}
+function returnBoss(f, home, dt) {
+  if (stillFighting(f, home, 960)) {
+    reengageBoss(f);
+    return;
+  }
+  f.retreat = (f.retreat || 0) + dt;
+  if (dist(f, home) >= 60) {
+    // No long-running path searches across the entire map once the party
+    // really has left. Reposition only if both ends are out of view.
+    if (f.retreat > pursuit.returnDelay && teamDistance(f) > 1750 && teamDistance(home) > 1750)
+      Object.assign(f, safeAt(home.x, home.y, f.rad));
+    else navigate(f, home, 193, dt);
+    return;
+  }
+  if (f.retreat < pursuit.returnDelay) return;
+  Object.assign(f, {
+    returning: false,
+    aggro: false,
+    hp: f.max,
+    phase: 1,
+    rethink: 0,
+    patrol: 0,
+    retreat: 0,
+    damageRemainder: 0,
+  });
+}
 const hero = () => ({
   mirror: 0,
   overdrive: 0,
@@ -106,8 +167,12 @@ function hurt(n, from, player = S) {
     if (from?.hp) from.stun = from.boss?.keeper ? 0.14 : 0.7;
     return;
   }
-  const cap = from?.boss?.keeper || from?.source?.boss?.keeper ? 0.49 : 0.68;
-  const adjusted = armorGuard(player, n, from);
+  const source = from?.source || from;
+  const cap = source?.boss?.keeper || from?.boss?.keeper || source?.director ? 0.49 : 0.68;
+  const adjusted =
+    armorGuard(player, n, from) *
+    (1 - skillPoint(player, 'guard') * 0.015) *
+    (motion.rallyGuard > S.seconds ? motion.rallyGuardPower : 1);
   const reduced = max(1, round(adjusted * (1 - min(cap, total('armor', player)))));
   const dmg = barrierHit(player, absorbWard(player, reduced));
   if (!dmg) return;
@@ -123,7 +188,7 @@ function hurt(n, from, player = S) {
     let a = angle(from, player);
     slide(player, cos(a) * 18, sin(a) * 18);
   }
-  if (player.hp === 0) scoutDown(player);
+  if (player.hp === 0 && !spendNineLives(player)) scoutDown(player);
   else tookDamage(player, n);
 }
 function breakProp(p, n) {
@@ -139,12 +204,24 @@ function breakProp(p, n) {
   }
 }
 function hit(f, n, a, force = 12, breaks = false, attacker = null) {
+  if (operation && !f.sortieTag && operation.step.type !== 'escort') return;
+  if (f.director) {
+    n = generalGuard(f, n);
+    if (n <= 0) return;
+    force = 0;
+  }
   if (f.practice) {
+    if (f.range) return scoreAttack(f, n);
     strikeTarget(f, attacker);
     return;
   }
   if (attacker && campSafety(attacker)) return;
-  if (f.hp <= 0 || f.vanish > 0 || (f.boss && !f.boss.keeper && teamDistance(f) > 822)) return;
+  if (f.hp <= 0 || f.vanish > 0) return;
+  if ((f.director || (f.boss && !f.boss.keeper)) && !chamber) {
+    const home = { x: f.hx, y: f.hy };
+    if (!f.aggro && !stillFighting(f, home)) return;
+    if (f.returning) reengageBoss(f);
+  }
   if (f.shield > 0 && abs(turn(f.aim, a + PI)) < 1.76) {
     f.shield -= breaks ? n * 3 : n;
     if (f.shield <= 0) {
@@ -157,11 +234,12 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
     }
   }
   if (f.protect > 0) n *= 0.65;
-  f.hp = max(0, f.hp - round(n));
+  const applied = damageDealt(f, n);
+  f.hp = max(0, f.hp - applied);
   f.hurt = 0.077;
   f.aggro = true;
   f.last = tick;
-  if (!f.boss && (!f.shield || f.shield <= 0 || breaks)) {
+  if (!f.boss && !f.director && (!f.shield || f.shield <= 0 || breaks)) {
     if (breaks || force >= 19) {
       f.stun = breaks ? 0.55 : 0.25;
       f.cast = 0;
@@ -169,11 +247,23 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
     }
   } else force *= 0.28;
   slide(f, cos(a) * force, sin(a) * force, f.rad);
-  callout(f, round(n), breaks ? '#ffcc5a' : '#fff8df');
+  callout(f, applied, breaks ? '#ffcc5a' : '#fff8df');
   fx(f.x, f.y, breaks ? '#ffd071' : '#ffc760', breaks ? 14 : 5, breaks ? 198 : 99);
   if (f.hp <= 0) {
+    if (f.sortieTag) {
+      if (!f.director) fall(f, a);
+      tone('kill');
+      return;
+    }
     fall(f, a);
     defeatTrait(f, attacker);
+    if (!f.decoy && !f.retainer) {
+      if (f.boss?.keeper) {
+        if (!S.trials.includes(f.boss.index)) partyXP(4100);
+      } else if (f.boss) {
+        if (!S.dead.includes(f.boss.id)) partyXP(f.boss.major ? 2200 : 1500);
+      } else partyXP(f.elite ? 120 : f.role === 'shield' ? 40 : 22);
+    }
     S.kills[f.r]++;
     patrolVictory(f);
     fx(f.x, f.y, '#ffda87', 23, 170);
@@ -201,12 +291,14 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
       const id = bossDrops[b.id];
       const duplicate = grant(id);
       if (b.id === 4) {
-        for (const player of squad()) {
-          player.kit.gadget = 'hook';
-          motionOf(player).skill = 0;
-        }
+        const player = [S, S.second].includes(attacker) && attacker ? attacker : S;
+        if (!worn('hook')) player.kit.gadget = 'hook';
+        motionOf(player).skill = 0;
       }
-      if (b.id < 9) S.mark = null;
+      if (b.id < 9) {
+        S.mark = generalReady() ? { x: 0, y: 0, name: generalName } : null;
+        reinforceFront();
+      }
       hazards.length = bullets.length = 0;
       clearSpecials();
       for (const e of foes) if (e.hp > 0 && e.source === b.id) fall(e);
@@ -261,7 +353,7 @@ function reload(player = S) {
     (player.ammo[i.id] ?? i.magazine) >= i.magazine
   )
     return;
-  motion.reload = i.reload * (level(i.id) >= 3 ? 0.76 : 1) * reloadFactor(player, motion);
+  motion.reload = weaponReload(i) * reloadFactor(player, motion);
   motion.burst = 0;
   motion.charge = 0;
   tone('reload');
@@ -271,7 +363,7 @@ function dash(ax, ay, player = S) {
   if (motion.roll || motion.roof || player.stamina < 22) return;
   player.stamina -= 22;
   motion.dash = 0.205;
-  motion.roll = 0.72;
+  motion.roll = 0.72 * (1 - 0.008 * statPoint(player, 'agility'));
   motion.inv = max(0.275, motion.inv);
   motion.charge = motion.swing = motion.burst = motion.buffer = 0;
   motion.da = hypot(ax, ay) > 0.1 ? atan2(ay, ax) : motion.aim;
@@ -285,7 +377,7 @@ function swing(i, charged, player = S) {
   const motion = motionOf(player);
   const counter = motion.counter > 0,
     heavy = charged || counter;
-  const cost = counter ? 0 : charged ? 23 : 6;
+  const cost = counter ? 0 : (charged ? 23 : 6) * (weaponPerk(i, 40) === 1 ? 0.65 : 1);
   if (player.stamina < cost) {
     word(player, 'Catch your breath');
     return;
@@ -296,9 +388,9 @@ function swing(i, charged, player = S) {
   const finisher = motion.combo === 3,
     impact = heavy || finisher || i.kind === 'Hammer';
   let arc = i.arc * (heavy ? 1.42 : finisher ? 1.22 : 1),
-    r = i.range + (impact ? 20 : 0) + (level(i.id) >= 3 ? 17 : 0);
+    r = weaponReach(i) + (impact ? 20 : 0);
   motion.swingDir = motion.combo === 2 ? -1 : 1;
-  motion.cd = (1 / i.rate) * (charged ? 1.17 : 1);
+  motion.cd = bladeInterval(i) * (charged ? 1.17 : 1);
   motion.duration = motion.swing = min(0.32, motion.cd * 0.83);
   motion.parry = i.kind === 'Saber' ? 0.15 : 0;
   motion.counter = 0;
@@ -333,15 +425,26 @@ function swing(i, charged, player = S) {
         y: o.y + 0.66 * (player.y - o.y) * min(1, 68 / dist(o, player)),
       })
     )
-      breakProp(o, power(i, player) * (heavy ? 3 : 1));
+      breakProp(o, weaponPower(i, player) * (heavy ? 3 : 1));
   for (let f of foes)
     if (f.hp > 0 && inArc(f) && clearLine(player, f)) {
       const crit = Math.random() < (i.kind === 'Knife' ? 0.32 : 0.06);
-      const mult = (counter ? 3 : charged ? 2.37 : finisher ? 1.68 : 1) * (crit ? 1.58 : 1);
-      hit(f, power(i, player) * mult, angle(player, f), impact ? 52 : 12, impact, player);
+      const mult =
+        (counter ? 3 * (1 + skillPoint(player, 'parry') * 0.04) : charged ? 2.37 : finisher ? 1.68 : 1) *
+        (crit ? (weaponPerk(i, 40) === 0 ? 2.25 : 1.58) : 1) *
+        (motion.rally > S.seconds ? 1.25 : 1) *
+        (level(i.id) === 50 && finisher ? 1.25 : 1);
+      hit(
+        f,
+        weaponPower(i, player) * mult,
+        angle(player, f),
+        impact ? 52 : 12,
+        impact || level(i.id) >= 30,
+        player,
+      );
       connected = true;
       meleeTrait(player, f, impact, charged, finisher);
-      if (level(i.id) >= 5) {
+      if (weaponBurns(i)) {
         f.burn = 2;
         f.burnOwner = player;
       }
@@ -376,11 +479,14 @@ function fire(i, charged = 1, fromBurst = false, player = S) {
     return;
   }
   const m = i.mechanic;
-  player.ammo[i.id] = --ammo;
+  if (weaponPerk(i, 40) !== 1 || Math.random() >= 0.23) --ammo;
+  player.ammo[i.id] = ammo;
   motion.recoil = 0.115;
   if (!fromBurst) {
     motion.cd =
-      (1 / i.rate) * (motion.overdrive ? 0.55 : 1) * (m === 'spinup' ? 1.85 - motion.spin * 0.85 : 1);
+      (1 / i.rate) *
+      (motion.overdrive ? motion.overdriveRate || 0.55 : 1) *
+      (m === 'spinup' ? 1.85 - motion.spin * 0.85 : 1);
     if (m === 'burst') {
       motion.burst = (i.burstCount || 3) - 1;
       motion.burstTime = i.burstDelay || 0.085;
@@ -393,10 +499,12 @@ function fire(i, charged = 1, fromBurst = false, player = S) {
     motion.heat = 1;
     word(player, 'Cooling', '#ffc560');
   }
-  let multi = (motion.counter ? 2.4 : 1) * armVolley(player);
+  let multi = (motion.counter ? 2.4 * (1 + skillPoint(player, 'parry') * 0.04) : 1) * armVolley(player);
+  if (motion.rally > S.seconds) multi *= 1.25;
+  if (weaponPerk(i, 40) === 0 && Math.random() < 0.21) multi *= 1.85;
   motion.counter = 0;
   const volley = { p: player, armor: player.kit.armor, tagged: new Set() };
-  let spread = (i.spread || 0) * (motion.walk ? 1.26 : 0.8) * (level(i.id) >= 2 ? 0.86 : 1);
+  const spread = weaponSpread(i, player) * (motion.walk ? 1.26 : 0.8);
   for (let k = 0; k < i.pellets; k++) {
     let a =
       motion.aim +
@@ -405,7 +513,7 @@ function fire(i, charged = 1, fromBurst = false, player = S) {
       player,
       a,
       m === 'beam' ? 2700 : i.speed || 960,
-      power(i, player) * multi * charged,
+      weaponPower(i, player) * multi * charged,
       i.range,
       false,
       {
@@ -416,15 +524,16 @@ function fire(i, charged = 1, fromBurst = false, player = S) {
         pierce: ['explosive', 'rocket', 'homing'].includes(m)
           ? 0
           : (i.penetration ?? (['beam', 'pierce', 'penetrate', 'charge'].includes(m) ? 2 : 0)) +
-            (level(i.id) >= 4 ? 1 : 0),
+            (level(i.id) >= 30 || oldStage(i) >= 4 ? 1 : 0) +
+            (level(i.id) === 50 ? 2 : 0),
         bounce: m === 'ricochet' ? 2 : 0,
         homing: m === 'homing',
         blast:
           (m === 'explosive' ? 64 : ['rocket', 'homing'].includes(m) ? 114 : 0) *
-          (level(i.id) >= 4 ? 1.19 : 1),
+          (level(i.id) === 50 ? 1.46 : level(i.id) >= 30 || oldStage(i) >= 4 ? 1.19 : 1),
         force: i.knockback || (i.kind === 'shotgun' ? 12 : 6),
-        breaks: i.guardBreak || ['slug', 'charge', 'rocket'].includes(m),
-        burn: m === 'flame' || i.burn || level(i.id) === 5,
+        breaks: i.guardBreak || level(i.id) >= 30 || ['slug', 'charge', 'rocket'].includes(m),
+        burn: m === 'flame' || i.burn || weaponBurns(i),
         cold: i.freeze || i.id === 'winterswhisper',
         color: i.color || { plasma: '#7dfcff', flame: '#ff8233', rocket: '#ffbd61' }[i.kind] || '#ffdf8a',
         flame: m === 'flame',
@@ -467,7 +576,7 @@ function projectiles(dt) {
   for (const b of bullets) {
     if (b.homing) {
       let f = nearestEnemy(b, 440);
-      if (f) b.a += clamp(turn(b.a, angle(b, f)), -dt * 5, dt * 5);
+      if (f) b.a += clamp(turn(b.a, angle(b, f)), -dt * (b.guidance || 5), dt * (b.guidance || 5));
     }
     const steps = Math.ceil((b.v * dt) / 7),
       d = (b.v * dt) / steps;
@@ -544,6 +653,8 @@ function projectiles(dt) {
 function nearestEnemy(o, r) {
   let best;
   for (const f of foes) {
+    // Don't spend a companion order or lock a homing shot on the ward.
+    if (f.director && operation?.relay) continue;
     const d = dist(o, f);
     if (f.hp > 0 && !f.vanish && d < r && clearLine(o, f)) {
       r = d;
@@ -561,8 +672,9 @@ function skill(player = S) {
   if (motion.skill) return;
   let id = player.kit.gadget,
     l = level(id),
-    r = 230 + l * 21;
-  motion.skill = 9 - 0.62 * l;
+    amp = 1 + 0.015 * statPoint(player, 'engineering'),
+    r = (230 + l * 21) * amp;
+  motion.skill = (9 - 0.62 * l) * (1 - 0.02 * skillPoint(player, 'kit'));
   motion.skillMax = motion.skill;
   tone('parry');
   let list = foes
@@ -585,18 +697,25 @@ function skill(player = S) {
       motion.inv = 0.36;
     }
   }
-  if (id === 'aid') player.hp = min(life(player), player.hp + 25 + l * 8);
-  if (id === 'cloak' || id === 'smoke') {
-    motion.hide = motion.inv = (id === 'cloak' ? 3 : 1.3) + 0.26 * l;
-    if (id === 'cloak') player.stamina = 100;
+  if (id === 'aid') player.hp = min(life(player), player.hp + round((25 + l * 8) * amp));
+  if (id === 'signal_ruby') {
+    for (const p of squad())
+      if (p.hp && dist(player, p) < r) {
+        p.stamina = min(maxStamina(p), p.stamina + (17 + 4 * l) * amp);
+        burst(23, p, 121, 0.64, 12, true);
+      }
   }
-  if (id === 'ward') motion.inv = 2 + l * 0.5;
+  if (id === 'cloak' || id === 'smoke') {
+    motion.hide = motion.inv = ((id === 'cloak' ? 3 : 1.3) + 0.26 * l) * amp;
+    if (id === 'cloak') player.stamina = maxStamina(player);
+  }
+  if (id === 'ward') motion.inv = (2 + l * 0.5) * amp;
   const hue =
     { smoke: '#ebdaca', flare: '#ffab47', aid: '#78ffb0', frost: '#b5ebff', hook: '#ffd059' }[id] ||
     '#6bffff';
   if (id === 'storm')
     for (let k = 0; k < 14 + l * 4; k++)
-      shot(player, (k * TAU) / (14 + l * 4), 490, 31 + l * 6, 440, false, {
+      shot(player, (k * TAU) / (14 + l * 4), 490, (31 + l * 6) * amp, 440, false, {
         owner: player,
         color: hue,
         pierce: 1,
@@ -621,7 +740,7 @@ function skill(player = S) {
     }
     hit(
       f,
-      (id === 'tesla' ? 77 : id === 'hook' && l === 5 ? 150 : 23) + l * 9,
+      ((id === 'tesla' ? 77 : id === 'hook' && l === 5 ? 150 : 23) + l * 9) * amp,
       angle(player, f),
       id === 'hook' ? 0 : 36,
       true,
@@ -652,7 +771,15 @@ function heal(player = S) {
     for (const p of squad())
       if (p !== player && dist(p, player) < 240 && clearLine(p, player)) medic(p, 0.24 * life(p));
   burst(23, player, 118, 0.82, 22, true);
-  player.hp = min(life(player), player.hp + 65);
+  player.hp = min(
+    life(player),
+    player.hp +
+      round(
+        (65 + S.story.clinic * 6 + (benefit('doctor') ? 8 : 0)) *
+          commandBonus(player) *
+          (1 + 0.04 * skillPoint(player, 'medicine') + (keeps(player, 'medal') ? 0.2 : 0)),
+      ),
+  );
   ring(player, '#64ff9a');
   tone('heal');
   word(player, 'First aid', '#74ffb0');
@@ -713,7 +840,7 @@ function spawn(x, y, r, role, boss = null, source = null) {
     rush: 0,
     shield:
       role === 'shield'
-        ? 60
+        ? patrolShield(threat)
         : boss?.mode === 5
           ? hp * 0.28
           : boss?.mode === 4
@@ -757,7 +884,10 @@ function populate() {
       [763, -1363],
     ].entries()) {
       if ((S.dead.includes(z.r) && j < 5) || (z.r === 4 && j === 1)) continue;
-      spawn(z.x + x, z.y + y, z.r, j % 3 ? roles[(j + z.r * 2) % roles.length] : local[z.r]);
+      // One ordinary rifle guard, on the road from the orchard to the
+      // market. No boss or overlapping sniper as the first contact.
+      if (z.r === 4 && j === 0) spawn(-115, 264, 4, 'guard');
+      else spawn(z.x + x, z.y + y, z.r, j % 3 ? roles[(j + z.r * 2) % roles.length] : local[z.r]);
     }
   }
 }
@@ -774,6 +904,7 @@ function reinforce(f, n, decoy = false) {
       f.boss?.id ?? -1,
     );
     e.aggro = true;
+    if (f.sortieTag) e.sortieTag = f.sortieTag;
     e.cool = 1;
     e.decoy = decoy;
     if (decoy) {
@@ -797,15 +928,15 @@ function reinforce(f, n, decoy = false) {
 // Search for a route wide enough for the actor. A sight line through a
 // gap is not a movement path. Keep the route until the target moves or an
 // obstacle (such as the train) blocks the next leg.
-function route(f, target, reach = 0) {
-  const step = 32,
-    base = 2048,
+function route(f, target, reach = 0, step = 32) {
+  const base = 2048,
     open = [{ x: f.x, y: f.y, g: 0, score: 0, key: 0 }];
   const seen = new Map([[0, 0]]),
     initial = dist(f, target);
   let best = open[0],
     score = initial;
-  const goal = (o) => dist(o, target) < (reach || step) && clearLine(o, target, reach ? 4 : f.rad, !!reach);
+  const goal = (o) =>
+    dist(o, target) < (reach || step) && (reach ? clearLine(o, target, 4) : walkEdge(f, o, target));
   for (let n = 0; n < 380 && open.length; n++) {
     open.sort((a, b) => b.score - a.score);
     const o = open.pop();
@@ -828,7 +959,7 @@ function route(f, target, reach = 0) {
         g = o.g + (dx * dy ? 1.414 : 1) * step;
       if (seen.get(key) <= g) continue;
       const p = { x: o.x + dx * step, y: o.y + dy * step, key, g, prev: o };
-      if (!clearLine(o, p, f.rad + 0.3, false)) continue;
+      if (!walkEdge(f, o, p, 0.3)) continue;
       seen.set(key, g);
       const d = dist(p, target);
       p.score = g + max(0, d - reach) * 1.4;
@@ -844,20 +975,32 @@ function route(f, target, reach = 0) {
   for (let p = best; p.prev; p = p.prev) path.push({ x: p.x, y: p.y });
   return path;
 }
+// At a tangent to a small post a coarse sight line can look open even
+// though the actor's actual footsteps collide. Check the next route more
+// closely if a move stalls, including its shortcuts and last leg.
+function walkEdge(f, from, to, padding = 0) {
+  return clearLine(from, to, f.rad + padding, false, f.careful ? 4 : 16);
+}
+// A gap along a riverbank can be narrower than a single search cell.
+// Vary the cell size on the next attempt, keeping the same per-frame
+// search budget even when a train blocks every route for several seconds.
+const pathSteps = [32, 26, 20, 16, 12];
 function navigate(f, target, speed, dt, reach = 0) {
   let path = f.path;
-  if (!f.rethink || !path || dist(target, f.target) > 55) {
+  if (!f.rethink || !path || dist(target, f.target) > (dist(f, target) > 900 ? 164 : 55)) {
     f.target = { x: target.x, y: target.y };
-    const straight = clearLine(f, target, f.rad, false);
-    f.path = path = straight ? [f.target] : route(f, f.target, reach);
+    const straight = walkEdge(f, f, target);
+    const attempt = f.pathAttempt || 0;
+    f.path = path = straight ? [f.target] : route(f, f.target, reach, pathSteps[attempt]);
+    if (f.boss || f.elite || f.director) f.pathAttempt = path.length ? 0 : (attempt + 1) % pathSteps.length;
     f.rethink = straight ? 0.21 : path.length ? 1.52 : 0.41;
   }
-  while (path.length && dist(f, path[path.length - 1]) < 6) path.pop();
+  while (path.length && dist(f, path[path.length - 1]) < (f.careful ? 1.5 : 6)) path.pop();
   if (!path.length) {
-    f.rethink = min(0.17, f.rethink);
+    if (!f.pathAttempt) f.rethink = min(0.17, f.rethink);
     return;
   }
-  if (path.length > 1 && clearLine(f, path[path.length - 2], f.rad + 0.2, false)) path.pop();
+  if (path.length > 1 && walkEdge(f, f, path[path.length - 2], 0.2)) path.pop();
   const waypoint = path[path.length - 1];
   let a = angle(f, waypoint),
     v = min(dist(f, waypoint), speed * dt * (f.chill ? 0.42 : 1));
@@ -865,9 +1008,11 @@ function navigate(f, target, speed, dt, reach = 0) {
     y = f.y;
   slide(f, cos(a) * v, sin(a) * v, f.rad);
   if (hypot(f.x - x, f.y - y) < v * 0.2) {
+    if (f.boss || f.elite || f.director) f.careful = 3;
     f.rethink = 0;
     return;
   }
+  if (f.careful) f.careful = max(0, f.careful - dt);
   f.step += dt * 12;
   f.walk = true;
 }
@@ -881,12 +1026,15 @@ const lockPatrol = [
   [-536, 401],
   [-718, 401],
 ];
+// The optional Locksmith stays by his western post while Nyx is meeting
+// the crew. You can still challenge him deliberately at any time.
+const marketWatch = (f) => f.boss?.id === 13 && S.story.chapter < 4 && !liberated() && !f.intro;
 function patrolBoss(f, dt) {
   const lock = f.boss.id === 13;
   f.patrol ??= 0;
   if (f.wait) return;
   let [x, y] = lock
-    ? lockPatrol[f.patrol % lockPatrol.length]
+    ? lockPatrol[f.patrol % (marketWatch(f) ? 2 : lockPatrol.length)]
     : [f.hx + cos(f.patrol * PI * 0.5) * 77, f.hy + sin(f.patrol * PI * 0.5) * 54];
   const dest = { x, y };
   if (dist(f, dest) < 11 || obstacle(x, y, f.rad)) {
@@ -944,14 +1092,37 @@ function planMove(f, d, los, player = S) {
   return next;
 }
 function think(f, dt, player = guardTarget(f)) {
+  if (f.director) return;
+  if (operation && operation.step.type !== 'escort' && f.sortieTag !== operation.token) {
+    f.walk = false;
+    return;
+  }
   if (f.practice) {
     f.hurt = max(0, f.hurt - dt);
     return;
   }
   const motion = motionOf(player);
   const d = dist(f, player);
-  if (d > 1250 || f.hp <= 0) return;
+  if (f.hp <= 0 || (d > 1250 && !(f.boss && (f.aggro || f.returning)) && !f.elite)) return;
   const protectedCamp = campSafety(player);
+  if (f.boss && !chamber) {
+    const home = { x: f.hx, y: f.hy };
+    if (f.aggro && !f.returning) {
+      // A warning aimed at a scout who just reached the tutorial camp
+      // expires safely. The other scout may still be fighting outside.
+      if (protectedCamp && stillFighting(f, home)) {
+        f.cast = f.rush = 0;
+        f.attack = null;
+        return;
+      }
+      if (protectedCamp || escapedBoss(f, home, dt)) withdrawBoss(f);
+    }
+    if (f.returning) {
+      f.walk = false;
+      timer(f, dt, enemyTimers);
+      return returnBoss(f, home, dt);
+    }
+  }
   if (protectedCamp) {
     if (f.aggro) f.returning = true;
     f.aggro = false;
@@ -1001,13 +1172,13 @@ function think(f, dt, player = guardTarget(f)) {
   }
   let home = { x: f.hx, y: f.hy },
     leash = dist(f, home);
-  if (f.aggro && !chamber && (d > 805 || leash > 840)) {
+  if (!b && f.aggro && !chamber && (d > 805 || leash > 840)) {
     f.aggro = false;
     f.returning = true;
     f.cool = 1;
     f.rethink = 0;
   }
-  if (f.returning) {
+  if (!b && f.returning) {
     if (leash < 60) {
       f.returning = false;
       f.hp = f.max;
@@ -1020,7 +1191,8 @@ function think(f, dt, player = guardTarget(f)) {
   if (
     !protectedCamp &&
     !f.aggro &&
-    d < (f.watch || (b ? (b.id === 13 ? 251 : 348) : f.role === 'sniper' ? 425 : 315)) &&
+    d <
+      (f.watch || (b ? (marketWatch(f) ? 118 : b.id === 13 ? 251 : 348) : f.role === 'sniper' ? 425 : 315)) &&
     !motion.hide &&
     clearLine(f, player)
   ) {
@@ -1042,7 +1214,9 @@ function think(f, dt, player = guardTarget(f)) {
   if (b && !f.intro) {
     f.intro = true;
     f.cool = 0.91;
-    P.intro = 1.14;
+    if (commanderFiles[b.id] && !S.story.seenBoss.includes(b.id)) S.story.seenBoss.push(b.id);
+    P.intro = commanderFiles[b.id] ? 3.6 : 1.14;
+    if (commanderFiles[b.id]) f.cool = 1.65;
     tone('boss');
     motion.inv = max(0.7, motion.inv);
     if (mode === 4 && b.id === 4) S.mark = null;
@@ -1164,8 +1338,16 @@ function moveScout(dt, axis, attack, player = S) {
     const pace =
       (axis.run && player.stamina > 3 ? 324 : 216) *
       (motion.snared ? 0.48 : 1) *
-      (1 + total('speed', player)) *
+      min(
+        1.55,
+        1 +
+          total('speed', player) +
+          0.005 * statPoint(player, 'agility') +
+          (keeps(player, 'compass') ? 0.08 : 0) -
+          (keeps(player, 'boots') ? 0 : 0.08 * S.snow[zone(player.x, player.y)]),
+      ) *
       traitSpeed(player, motion) *
+      stretcherSpeed(player) *
       (motion.charge > 0 && i.blade ? 0.66 : motion.swing ? 0.77 : 1);
     let prev = motion.step;
     motion.step += (dt * pace) / 216;
@@ -1187,7 +1369,15 @@ function moveScout(dt, axis, attack, player = S) {
     if (axis.run && player.stamina > 3) player.stamina = max(0, player.stamina - dt * 13);
   }
   if (!motion.dash && !motion.swing && (!axis.run || !move))
-    player.stamina = min(100, player.stamina + dt * 22);
+    player.stamina = min(
+      maxStamina(player),
+      player.stamina +
+        dt *
+          22 *
+          (1 + 0.01 * statPoint(player, 'endurance') + 0.03 * skillPoint(player, 'pace')) *
+          (motion.rallyGuard > S.seconds ? 1.5 : 1) *
+          (S.story.meals > S.seconds ? 1.28 : 1),
+    );
   if (!attack)
     motion.heat = max(
       0,
@@ -1241,7 +1431,7 @@ function updateCombat(dt, axis, attack) {
   for (const h of hazards) {
     h.t -= elapsed;
     if (h.t <= 0) {
-      resolveHazard(h);
+      if (!h.disabled) resolveHazard(h);
     }
   }
   stepTraces(dt);

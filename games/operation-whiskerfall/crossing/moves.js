@@ -361,7 +361,7 @@ function chargeStep(f, dt) {
     const flag = player === S ? 1 : 2;
     if (player.hp && !(f.rushHit & flag) && dist(f, player) < f.rad + 28) {
       f.rushHit |= flag;
-      hurt(f.boss?.keeper ? keeperDamage(f) + 12 : 36 + f.phase * 4 + pressure(f) * 6.1, f, player);
+      hurt(f.boss?.keeper ? keeperDamage(f) + 12 : enemyForce(f) + 4, f, player);
     }
   }
   if (f.rush) fx(f.x, f.y, '#ffc978', 1);
