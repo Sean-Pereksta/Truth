@@ -566,7 +566,7 @@ function equip(key){
 function act(k){
  if(panel||c.title||lockerOpen()||wheelOpen()||crossing)return
  const s=ship()
- if(k==='0'){quick.toggle();refresh();return}
+ if(k==='0'){refresh();quick.toggle();refresh();return}
  if(k==='escape'&&quick.open){quick.close();return}
  if(hero?.mount&&(k==='['||k===']'))return ord.look(hero,0,k===']'?-9:9)
  if(fight?.cutOff&&['n','t','b','g','c','o','h'].includes(k))return note('Lines cut · Fight to the death')
@@ -943,7 +943,10 @@ document.addEventListener('pointerdown',e=>{
 })
 addEventListener('pointermove',e=>{
  if(panel||c.title||lockerOpen()||wheelOpen())return
- if(hero?.mount&&!pointer&&e.pointerType==='mouse'){look(e.movementX,e.movementY);return}
+ if(hero?.mount&&!pointer&&e.pointerType==='mouse'){
+  if(!quick.open&&!e.target.closest?.('#quick'))look(e.movementX,e.movementY)
+  return
+ }
  if(pointer?.id!==e.pointerId)return
  let dx=e.clientX-pointer.x,dy=e.clientY-pointer.y
  if(Math.abs(dx)+Math.abs(dy)>1)pointer.moved=true

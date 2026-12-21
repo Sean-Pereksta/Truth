@@ -14,7 +14,7 @@ export function quickDeck(root,act){
   trigger.setAttribute('aria-expanded',String(open))
  }
  toggle(false)
- trigger.onclick=()=>toggle()
+ trigger.onclick=()=>act('0')
  list.onclick=e=>{
   const button=e.target.closest('[data-order]')
   if(!button)return
