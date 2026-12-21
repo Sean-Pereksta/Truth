@@ -1,12 +1,15 @@
 import {Vector3} from '../stonefall/three.module.js'
-import {hullHalf, deckObstacles, mastLocations} from './ship.js'
+import {hullHalf,deckObstacles,mastLocations,ladders,mastPart,nestHeight} from './ship.js'
+import {loseSpecialist} from './volunteers.js'
+import {railIntact,sceneryKey} from './scenery.js'
 import {clamp, dist, local, point} from './voyage.js'
 
 const radius=.29
 const obstacles=new WeakMap()
 export function solids(s,level=0){
  let all=obstacles.get(s)
- if(!all){all=[];obstacles.set(s,all)}
+ const key=sceneryKey(s)
+ if(!all||all.key!==key){all={key};obstacles.set(s,all)}
  if(!all[level]){
   const boxes=deckObstacles(s,level).slice()
   // The companionway is reserved for stair travel, including the underside.
@@ -40,11 +43,21 @@ export function freePoint(s,level,x,z){
  return null
 }
 export function jump(h){
+ if(h.climb?.p===1){h.climb=null;h.air={v:1,t:0};return}
  if(h.level||h.air||h.climb||h.stair||h.onSteps||h.swing||h.route||h.stun>0)return
  h.air={v:6.2,t:0}
 }
 export function walkDeck(s,h,dx,dz,dt){
  const l=h.level||0,y=s.deck-l*2.65
+ // A deliberate sprint into a shattered side rail can take the captain
+ // overboard. Walking, turns and sideways grazes still stop at the edge.
+ if(dt>0&&h.hero&&h.sprinting&&!l&&!h.air&&!h.swimming&&Math.abs(dx)>Math.abs(dz)){
+  const side=Math.sign(dx),z=h.z+dz
+  if(side*h.x>0&&side*(h.x+dx)+radius+.11>hullHalf(s,z)&&!railIntact(s,side,z)){
+   const edge={x:side*(hullHalf(s,z)-radius-.12),z}
+   if(clearLine(s,0,h,edge))return splash(h,side)
+  }
+ }
  // Substep even an instant dodge or a hit impulse. Feet must clear a box
  // before movement above it can begin; land on it instead of falling through.
  const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.105))
@@ -53,6 +66,9 @@ export function walkDeck(s,h,dx,dz,dt){
   if(support(s,l,h.x+dx/n,h.z)<=lifted+.001)h.x+=dx/n
   if(support(s,l,h.x,h.z+dz/n)<=lifted+.001)h.z+=dz/n
   const floor=y+support(s,l,h.x,h.z)
+  // A carpenter can replace a crate directly under a moving fighter.
+  // Stand on the new lid so the next step can still leave its footprint.
+  if(floor>h.y+.001&&floor<=y+.93){h.y=floor;h.air=null}
   if(!h.air&&floor+.001<h.y)h.air={v:0,t:.36}
   if(h.air&&dt){
    const a=h.air
@@ -133,9 +149,105 @@ export function runStairs(s,h,dx,dz,dt){
  }
  return true
 }
-export function lookout(s){
- const z=mastLocations(s)[0]*s.length
+export function lookout(s,index=0){
+ const z=mastLocations(s)[index]*s.length
  return freePoint(s,0,.64,z+.64)
+}
+export function climbRoute(h){
+ if(h.host.parts?.nest>=1)return null
+ const s=h.host,rank=mastLocations(s).map((at,i)=>({i,at,gap:Math.abs(h.z-at*s.length)}))
+ for(const {i} of rank.sort((a,b)=>a.gap-b.gap)){
+  if(s.parts?.[mastPart(s,i)]>=1)continue
+  const base=lookout(s,i)
+  if(base&&pathTo(s,0,h,base))return {i,base,p:0,dir:1}
+ }
+}
+export function climbStep(h,dt){
+ const l=h.climb,s=h.host,H=nestHeight(s,l.i||0)
+ if(s.parts?.nest>=1||s.parts?.[mastPart(s,l.i||0)]>=1){
+  h.climb=null;h.air={v:0,t:0};return
+ }
+ l.p=clamp(l.p+dt*l.dir*Math.min(.56,8/H))
+ h.a=0;h.y=s.deck+H*l.p;h.move=l.p<1?1:0
+ if(l.p<1)h.action='climb'
+ else if(h.action==='climb')h.action='idle'
+ if(l.p===0)h.climb=null
+}
+
+export function splash(u,side){
+ const s=u.host,z=clamp(u.z,-s.length*.42,s.length*.42)
+ const pos=point(s,side*(hullHalf(s,z)+1.1),z)
+ Object.assign(u,{swimming:{...pos,air:9+Math.max(0,u.hp)*.23,fall:0,y:s.deck},
+  action:'jump',charging:false,attack:null,guarding:false,aiming:false,
+  route:null,swing:null,climb:null,air:null,onSteps:null,stair:null,level:0,move:1})
+}
+export function knockedOverboard(f,u,dx,dz){
+ const s=u.host
+ if(!s?.deck||u.level||u.swimming||u.climb||u.onSteps||u.stair||u.mount||u.swing)return false
+ const side=Math.sign(dx),end=u.x+dx
+ if(side*u.x<=0||Math.abs(dx)<(railIntact(s,side,u.z+dz)?1.16:.85)||side*end<hullHalf(s,u.z+dz)-.22)return false
+ const edge={x:side*(hullHalf(s,u.z)-.44),z:u.z}
+ if(!clearLine(s,0,u,edge,.01,.19))return false
+ splash(u,side);return true
+}
+// Swimmers keep a world position independent of the vessel they fell
+// from, so an escaping ship cannot tow them. Draw relative to its live
+// transform until the first rung of another vessel is caught.
+export function swim(u,ships,dt,t,steer=null){
+ const p=u.swimming
+ if(!p||!u.hp)return
+ const speed=(u.armored||u.gear?.speed<.9?2.3:3.75)*dt
+ let closest=Infinity,aim=null
+ if(!p.climbing)for(const ship of ships){
+  if(ship.sinking||ship.hp<=0||dist(p,ship)>ship.length*.55+48)continue
+  for(const side of [-1,1])for(const frac of ladders(ship)){
+   const z=ship.length*frac,x=side*(hullHalf(ship,z)+.86),where=point(ship,x,z),d=dist(p,where)
+   if(d<closest){aim={...where,ship,xLocal:x,zLocal:z,side};closest=d}
+  }
+ }
+ if(p.climbing?.ship.sinking)p.climbing=null
+ if(p.y<=0&&closest<1.42){p.climbing=aim;u.host=aim.ship}
+ if(p.climbing){
+  const {xLocal,zLocal,side,ship}=p.climbing
+  p.y=Math.min(ship.deck,p.y+dt*4.4)
+  const x=xLocal-side*clamp((p.y-ship.deck+1.1)/1.1)*1.65
+  Object.assign(u,{x,z:zLocal,y:p.y,a:side*Math.PI/2,action:'climb',move:1})
+  if(p.y===ship.deck){
+   Object.assign(u,freePoint(ship,0,x,zLocal),{swimming:null,action:'idle',stun:.26,move:0})
+   return 'aboard'
+  }
+  return
+ }
+ if(p.y>0){
+  p.fall+=dt;p.y=Math.max(0,p.y-13*p.fall*dt)
+ }else{
+  const delta=steer||(aim?{x:(aim.x-p.x)/closest,z:(aim.z-p.z)/closest}:{x:0,z:0})
+  const mag=Math.hypot(delta.x,delta.z),step=speed/Math.max(1,mag)
+  if(mag>.01)u.a=Math.atan2(-delta.x,-delta.z)-u.host.a
+  p.x+=step*delta.x;p.z+=step*delta.z
+  if(aim){
+   const s=aim.ship,at=local(s,p)
+   if(Math.abs(at.z)<s.length*.5&&Math.abs(at.x)<hullHalf(s,at.z)+.51)
+    Object.assign(p,point(s,Math.sign(at.x||1)*(hullHalf(s,at.z)+.51),at.z))
+  }
+  p.air-=dt;u.action='swim';u.move=1
+  if(p.air<=0){u.hp=0;return 'lost'}
+ }
+ const v=new Vector3(p.x,p.y>0?p.y:-.89+.19*Math.sin(t*2.7),p.z)
+ const pos=u.host.view?u.host.view.worldToLocal(v):{...local(u.host,p),y:v.y}
+ Object.assign(u,{x:pos.x,y:pos.y,z:pos.z})
+}
+export function rescueParty(f,dt){
+ for(const u of f.members){
+  if(!u.hp||!u.swimming)continue
+  const result=swim(u,[f.host],dt,f.elapsed)
+  if(result==='lost'){
+   const s=u.origin||(u.foe?f.opponent:f.flag)
+   if(u.assault||u.specialist)loseSpecialist(s,u.specialist?'musketeers':'assault',u.grade,-1,u.role?.id)
+   else s.crew=Math.max(0,s.crew-1)
+   if(u.foe)f.foes--;else f.allies--
+  }
+ }
 }
 // Search the clear rail on each hull. A short launch run must stay outside
 // the hatch, and clear the entire rail corridor including pivot guns.

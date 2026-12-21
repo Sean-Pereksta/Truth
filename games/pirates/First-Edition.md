@@ -8,7 +8,7 @@ The 3D campaign uses `pirates.meridian.1` in browser storage. Continue a 32-port
 
 ## First voyage
 
-You start near Tortuga with 2,200 gold aboard The Meridian. Red Jack lies off the starboard bow. Follow the turn indicator to line up the guns or close to grapple. To trade instead, press H for a course to Tortuga and press H again within 18 m of the pier. Recruit at the Tavern and order a cutter at the Shipyard. Close the menus to let work advance. From the Governor's office you can buy Tortuga's charter for 900 gold.
+You start near Tortuga with 2,200 gold aboard The Meridian with twelve marksmen on the rails. Red Jack lies off the starboard bow. Follow the turn indicator to line up the guns or close to grapple. To trade instead, press H for a course to Tortuga and press H again within 18 m of the pier. Recruit at the Tavern and order a cutter at the Shipyard. Close the menus to let work advance. From the Governor's office you can buy Tortuga's charter for 900 gold.
 
 The five campaign objectives culminate at Tempest Reach. After defeating the Dread Admiral you can keep sailing and take the remaining islands.
 
@@ -16,20 +16,41 @@ The five campaign objectives culminate at Tempest Reach. After defeating the Dre
 | --- | --- |
 | W / S, A / D | Set sail speed and turn, or walk on deck |
 | R, drag, wheel, V | Anchor or sail, look, zoom, switch view |
-| Q / E, Space, L at the helm | Port / starboard battery, facing volley, next ammunition |
+| Q / E at the helm | Tap to range. Hold and release to fire a broadside. On Sea Kraken both fire the one bow gun |
+| Space, J, L at the helm | Facing volley, toggle rolling fire, next ammunition |
 | [ / ] | Lower or raise gun sights by 25 m within the current ammunition’s range |
 | O, 1–5 | Orders, battle / sail / repair / board / pumps |
 | F, J / U, K | Leave or return to helm, walk to hatch and descend / ascend, climb lookout |
 | Shift, Space on foot | Sprint, jump onto or over low obstacles |
 | Hold R below | Patch a nearby breach with timber or pump out water |
 | G, T, B | Grapple or cut lines, prepare boarders, swing together |
-| J or left click, Q, E, Space, Z, R, N in melee | Slash, guard or parry, fire flintlock, dodge, jump, rally, recall |
+| Left and right click with a blade | Tap to slash, hold and release to strike hard. Hold right to guard or time it just before contact to parry. A hit can break your charge |
+| Alt, Q, N during boarding | Dodge, rally, recall attackers |
 | H, M, Tab, P | Dock or approach, sea chart, fleet, pause and audio settings |
 | Y, 6 at sea | Steer to the nearest chest, toggle fourfold sailing speed on a safe course |
-| X on foot | Draw or stow your musket on the main deck, ashore or in combat |
-| Q or right click, E or left click with musket | Toggle aim, fire a shot |
+| I, X, 1–4 or wheel on foot | Open inventory, cycle weapons, select a slot or scroll between them |
+| Right click, left click, R with a firearm | Hold to aim, fire, reload |
+| Z, Ctrl with a bayonet | Thrust, brace |
+| F beside a deck gun | Take or leave the gun. Aim by dragging, adjust elevation with the wheel, choose a round by number, fire with left click and reload with R |
+| C, Y on deck | Give specialist orders or cycle gunner orders |
 
-The bottom strip changes at the helm, on deck, at the lookout, below deck, ashore and in combat. It shows keyboard shortcuts or the connected gamepad's buttons. If the browser has not detected a controller yet, press a button. The left stick moves or steers, and the right stick looks. Use D-pad left for the musket, left trigger to aim and right trigger to fire. In menus use the D-pad, bottom face button to select, right face button to close and shoulders to switch tabs. Touch controls omit key labels. Drag the water or sky to look around.
+The bottom strip changes at the helm, on deck, at the lookout, below deck, ashore and in combat. It shows keyboard shortcuts or the connected gamepad's buttons. If the browser has not detected a controller yet, press a button. The left stick moves or steers, and the right stick looks. Use D-pad left to swap weapons, left trigger to aim and right trigger to fire. In menus use the D-pad, bottom face button to select, right face button to close and shoulders to switch tabs. Touch controls omit key labels. Drag the water or sky to look around.
+
+## Split the watch
+
+Open **Orders → Split the watch** to reserve repair hands and pump crews simultaneously. Use the buttons to add or remove one or five sailors. **Damage control** sends up to six to each team. Spare hands keep their previous battle, sail or boarding duties. **Reset** releases both teams. Choosing the whole-ship Repair or Pumps order also clears the split. The same hands cannot crew a battery or join the boarding party while assigned. Losses reduce the two teams proportionally.
+
+Cannon fire can break individual rails, crates and barrels. A gap remains open until the crew spends timber restoring it or a shipyard repairs the vessel. Carpenters seal leaks first, then repair systems, guns and deck fittings. A shooter on either side can use a clear line through a hull breach. Repairing the breach restores cover. Avoid sprinting through gaps in the rail. Swim to a friendly ship’s ladder to climb back aboard.
+
+## Legendary hunts
+
+At the helm, press **M** and expand **Legendary hunts**. Challenge one ship at a time. Capture by boarding to keep the vessel with its existing damage. A credited sinking also advances the hunt. Once the wreck has sunk you can challenge that ship again. Use **Tab → Take command** near a captured prize.
+
+| Prize | Unlock | Threat |
+| --- | --- | --- |
+| Sea Kraken | Sink or capture a ship | One siege cannon, 56° forward arc, 320 m reach and 11-second reload. Flank it during the reload |
+| Sea Emperor | Defeat Sea Kraken and the Dread Admiral at Tempest Reach | Five gun decks, 196 side guns and 55 marksman berths |
+| Sea God | Defeat Sea Emperor and control three ports | Six gun decks, 240 side guns and 60 marksman berths |
 
 ## Read the water
 
@@ -80,8 +101,8 @@ Press M to see eight regions with twelve ports each. Select a region and harbor 
 
 ## Build notes
 
-The twenty hull classes range from a 22 m cutter to the 96 m Dread Flagship. Nineteen can be commissioned. Rig, hull profile, fittings, sail cut and materials vary by class. Each ship tracks its own roster. The flagship and grappled ship show the active watch and reserve hands at their berths below deck. Distant ships use simplified models and pooled repair teams. The simulation tracks flooding in compartments and displays openings at impact sites. Ports use modular architecture. The game streams `piratetheme.mp3` in naval engagements and boarding actions. It fades back to the sailing or port score when the fight ends. The Music slider controls both scores. The Voyage menu has a **Test battle music** button. A failed stream retries the same file. Tap or press a key to resume if the browser blocks playback.
+The 23 hull classes range from a 22 m cutter to the 112 m Sea God. Nineteen can be commissioned. Rig, hull profile, fittings, sail cut and materials vary by class. Each ship tracks its own roster. The flagship and grappled ship show the active watch and reserve hands at their berths below deck. Distant ships use simplified models and pooled repair teams. The simulation tracks flooding in compartments and displays openings at impact sites. Ports use modular architecture. The game streams `piratetheme.mp3` in naval engagements and boarding actions. A new engagement starts at the beginning of the recording, including its quiet intro. Pausing, firing again and boarding during a fight preserve playback position. The song fades back to the sailing or port score when the fight ends. The Music slider controls both scores. The Voyage menu has a **Test battle music** button. A failed stream retries the same file. Tap or press a key to resume if the browser blocks playback.
 
 ## Checks
 
-Run `node --test games/pirates/*.test.mjs` from the repository root with Node 22.12 or later. In a browser, start a voyage, commission a cutter, go below twice on The Meridian, return to the helm and save. Reload and verify the order or launched escort. Grapple Red Jack and swing aboard. Try taking Puerto Alba by capturing or sinking its guards, collecting wreckage and docking. The large-fleet test checks command delivery to 300 escorts.
+Use `node games/pirates/fleet-bench.mjs` to measure simulation time without rendering. Run `node --test games/pirates/*.test.mjs` from the repository root with Node 22.12 or later. In a browser, start a voyage, commission a cutter, go below twice on The Meridian, return to the helm and save. Reload and verify the order or launched escort. Grapple Red Jack and swing aboard. Try taking Puerto Alba by capturing or sinking its guards, collecting wreckage and docking. The large-fleet test checks command delivery to 300 escorts.

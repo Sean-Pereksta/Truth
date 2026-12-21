@@ -34,7 +34,7 @@ test('Helm prompts track sail, shot timers, loot, fast travel and boarding eligi
   s.sail=0;s.lastPort=g.t-rate(s)+1.1;s.lastStarboard=g.t-rate(s)-1
   const helm=verify(h,'Helm',{
     0:[' ','Volley'],1:['f','Deck'],2:['g','Grapple'],3:['h','Dock'],
-    4:['q','Port'],5:['e','Starboard'],7:['r','Sail'],8:['m','Chart'],
+    4:['q','Port',true],5:['e','Starboard',true],7:['r','Sail'],8:['m','Chart'],
     9:['p','Menu'],11:['v','View'],12:['o','Orders'],13:['tab','Fleet']
   })
   assert.equal(helm[4].cool,2)
@@ -68,29 +68,35 @@ test('Hostile port prompts progress from guards to invasion or surrender',()=>{
 test('Main deck, gun decks and shore use their own commands',()=>{
   const h=voyage(),main=crew(h)
   verify(main,'Main deck',{0:[' ','Jump'],1:['f','Helm'],2:['j','Below'],
-    3:['k','Lookout'],6:['shift','Sprint',true],7:['g','Grapple']})
-  assert.equal(commands({...main,b:null}).map[7],undefined)
+    3:['k','Lookout'],10:['shift','Sprint',true],4:['g','Grapple'],7:['attack','Strike',true]})
+  assert.equal(commands({...main,b:null}).map[4],undefined)
   const top=verify(crew(h,1),'Gun deck 1',{
-    2:['j','Below'],3:['u','Up'],4:['q','Port'],5:['e','Starboard'],7:['r','Repair',true]
+    2:['j','Below'],3:['u','Up'],4:['q','Port',true],5:['e','Starboard',true],7:['r','Repair',true]
   })
   assert.equal(top[0],undefined)
   assert.equal(commands(crew(h,h.s.rows)).map[2],undefined)
-  verify({...h,hero:{host:h.p}},'Ashore',{0:[' ','Jump'],1:['f','Return'],3:['h','Market']})
+  verify({...h,hero:{host:h.p}},'Ashore',{0:[' ','Jump'],1:['f','Return'],3:['e','Market']})
   main.hero.climb={p:1}
   const lookout=verify(main,'Lookout',{3:['k','Descend'],1:['f','Helm']})
   assert.equal(lookout[6],undefined)
+  main.hero.musket=true
+  verify(main,'Lookout',{2:['r','Reload'],6:['guard','Aim',true],7:['attack','Fire',true]})
+  main.s.sinking=1;main.hero.swimming={air:25}
+  verify(main,'Overboard',{})
 })
 
 test('Combat holds, cooldowns and retreat depend on attack or defence',()=>{
   const f=melee(voyage())
   const map=verify(f,'Boarding',{
-    0:['j','Slash',true],1:['n','Recall'],2:['z','Jump'],4:['q','Guard',true],
-    5:['e','Pistol'],6:[' ','Dodge'],7:['r','Rally'],9:['p','Menu']
+    7:['attack','Strike',true],15:['n','Recall'],0:[' ','Jump'],6:['guard','Block',true],
+    4:['alt','Dodge'],5:['q','Rally'],9:['p','Menu'],8:['i','Inventory']
   })
-  assert.deepEqual([map[5].cool,map[6].cool,map[7].cool],[2,0,4])
-  assert.equal(map[8],undefined)
-  assert.equal(verify({...f,defence:true},'Repel boarders',{})[1],undefined)
-  verify({...f,hero:{host:f.p}},'Landing party',{1:['n','Recall']})
+  assert.deepEqual([map[4].cool,map[5].cool],[0,4])
+  verify({...f,defence:true},'Repel boarders',{15:['o','Orders']})
+  verify({...f,l:f.b,hero:{host:f.s,weapon:{style:'bayonet'},musket:true}},'Boarding',{
+    3:['brace','Block',true],10:['b','Cross'],5:['bayonet','Thrust',true]
+  })
+  verify({...f,hero:{host:f.p}},'Landing party',{15:['n','Recall']})
 })
 
 test('Grappled ships cannot be claimed by hull damage and transit states suppress bindings',()=>{
@@ -130,12 +136,12 @@ test('Pad detection skips holes, disconnected and incomplete controllers',()=>{
 
 test('PadState emits leading edges, releases separate holds and resets on disconnection',()=>{
   const input=new PadState(),map=commands(melee(voyage())).map
-  assert.deepEqual(input.read(pad(0,0,4,5),map),[0,4,5])
-  assert.deepEqual(input.held,new Set(['j','q']))
-  assert.deepEqual(input.read(pad(0,0,4,5),map),[])
-  assert.deepEqual(input.read(pad(0,4),map),[])
-  assert.deepEqual(input.held,new Set(['q']))
-  assert.deepEqual(input.read(pad(0,4,0),map),[0])
+  assert.deepEqual(input.read(pad(0,7,6,5),map),[5,6,7])
+  assert.deepEqual(input.held,new Set(['attack','guard']))
+  assert.deepEqual(input.read(pad(0,7,6,5),map),[])
+  assert.deepEqual(input.read(pad(0,6),map),[])
+  assert.deepEqual(input.held,new Set(['guard']))
+  assert.deepEqual(input.read(pad(0,6,7),map),[7])
   assert.deepEqual(input.read(pad(1,4),map),[4])
   assert.deepEqual(input.read(null,map),[])
   assert.equal(input.held.size,0)
@@ -146,8 +152,8 @@ test('PadState emits leading edges, releases separate holds and resets on discon
 
 test('Holding a shared keyboard equivalent across a station change cannot start a new action',()=>{
   const ctx=voyage()
-  for(const [from,to,button] of [[ctx,melee(ctx),0],[crew(ctx),melee(ctx),0],
-    [ctx,melee(ctx),4],[ctx,crew(ctx,1),7],[ctx,crew(ctx),6]]){
+  for(const [from,to,button] of [[ctx,melee(ctx),7],[crew(ctx,1),melee(ctx),6],
+    [ctx,melee(ctx),6],[ctx,crew(ctx,1),7],[ctx,crew(ctx),10]]){
     const state=new PadState(),key=pad(0,button),dest=commands(to).map
     state.read(key,commands(from).map)
     assert.deepEqual(state.read(key,dest),[])

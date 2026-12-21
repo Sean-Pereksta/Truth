@@ -52,11 +52,6 @@ class BattleTheme {
     this.blocked=false;
     this.wanted=false;
     this.pauseAt=0;
-    // The uploaded recording builds almost silently for the opening five
-    // seconds. Cue just before the downbeat, only on the initial load.
-    audio.onloadedmetadata=()=>{
-      if(audio.duration>6&&audio.currentTime<5.1)audio.currentTime=5.1;
-    };
     audio.onplaying=()=>{this.live=true;this.error=this.blocked=false};
     audio.onwaiting=audio.onpause=()=>{this.live=false};
     audio.onerror=()=>this.recover();
@@ -105,15 +100,17 @@ class BattleTheme {
       else this.recover();
     }).finally(()=>{if(this.pending===request)this.pending=null});
   }
-  update(now,combat,paused){
+  update(now,combat,paused,restart){
+    // Always include the original quiet intro, even if a new engagement
+    // begins before the previous recording has finished fading.
+    if(restart)this.audio.currentTime=0;
     if(combat!==this.wanted){
       this.wanted=combat;
       if(combat){
         if(this.audio.paused||this.error)this.play();
       }else this.pauseAt=now+(paused?.8:4);
     }
-    // Give the slow fade time to finish. Returning mid-fade reverses
-    // the gain on the same stream, at the same position.
+    // Keep the unlocked element alive for the full fade.
     if(!combat&&this.live&&now>=this.pauseAt){
       this.pending=null;
       this.audio.pause();
@@ -278,7 +275,10 @@ export class Sound {
     const now=c.currentTime;
     const combat=fighting(mode)||mode==='audition';
     const paused=mode==='pause';
-    const playback=this.theme?.update(now,combat,paused);
+    const restart=fighting(mode)&&!this.engagement;
+    // Menus, test playback and a switch to boarding don't end an encounter.
+    if(!paused&&mode!=='audition')this.engagement=fighting(mode);
+    const playback=this.theme?.update(now,combat,paused,restart);
     const score=paused?'silent':combat?(playback??'error'):'sailing';
     if(mode!==this.mode){
       if(score==='sailing'&&this.score!=='sailing'){
@@ -331,7 +331,7 @@ export class Sound {
     if(!c||!this.mix[1]||!gain||c.state!=='running') return;
     const t=c.currentTime+.004;
     // A full broadside can report dozens of impacts in a single frame.
-    const minGap=({cannon:.078,hit:.051,splash:.089,repair:.15,coin:.08})[name]||.046;
+    const minGap=({cannon:.078,hit:.051,splash:.089,repair:.15,coin:.08,thunder:.12,crackle:.32,leak:.65})[name]||.046;
     if(t-this.last[name]<minGap) return;
     this.last[name]=t;
     const pan=(Math.random()-.5)*.45;
@@ -342,6 +342,10 @@ export class Sound {
     const ring=(f,v,d,delay=0)=>[1,2.04,2.93,4.19].forEach((n,i)=>
       this.tone(this.fx,t+delay,f*n,d/(1+.55*i),v*clamp(gain)/(1+i), 'sine',.005,0,pan));
     switch(name){
+      case 'thunder':
+        noise(330,2.2,1.08,0,.065,'lowpass');osc(72,30,1.42,.54);break;
+      case 'crackle':noise(3300,.18,.29);noise(640,.55,.52,.025,.09);break;
+      case 'leak':noise(1050,1,.62,0,.17);noise(540,.89,.73,.07,.13);break;
       case 'cannon':
         noise(2350,.23,.68); noise(690,1.33,1.5,.013,.012,'lowpass');
         osc(123,29,.88,.58,'wood'); osc(64,32,1.32,.25,'sine',.061);

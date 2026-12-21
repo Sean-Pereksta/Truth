@@ -1,4 +1,6 @@
 import * as T from '../stonefall/three.module.js';
+import {deckGuns} from './mounts.js';
+import {scenery,broken,sceneryKey} from './scenery.js';
 
 // Ship space, metres. Bow is -Z. The shape is shared by the walls, flooring,
 // damage, walking and gun positions so the beam narrows towards the bow.
@@ -27,13 +29,32 @@ const designs=[
   [[-.29,-.145,0,.144], 'SSSL',1,1,   4.5,.13,0xcb9543,0xf5f5e7],
   [[-.28,-.14,0,.143],  'SSSS',1.02,1,4.6,.11,0xb7552e,0xf9c993],
   [[-.29,-.14,.01,.145],'FSSF',1.1,1, 4.7,.1, 0x655a4a,0xeffcff],
-  [[-.3,-.15,0,.145],   'SSSS',1.12,1,5.4,.07,0x912923,0x413647]
+  [[-.3,-.15,0,.145],   'SSSS',1.12,1,5.4,.07,0x912923,0x413647],
+  [[-.21,-.045,.125],   'FSF',.83,1.19,5.95,.31,0x153951,0x398887],
+  [[-.289,-.18,-.071,.038,.147],'SSSSG',1.10,1.14,5.38,.08,0x85232f,0xffdfab],
+  [[-.305,-.216,-.132,-.042,.051,.144],'SSSSSS',1.21,1.17,5.7,.072,0x123965,0xe3ffff]
 ];
 const design=s=>designs[s.kind]||designs[10];
 export function hullProfile(s){return [design(s)[4],design(s)[5]];}
 export const mastLocations=s=>design(s)[0];
-const pivotPositions=s=>s.length>32?[-.245,-.105,.167,.352]:[-.112,.347];
+export const ladders=s=>s.length>40?[-.08,.23]:[.23];
+export function mastPart(s,i){
+  const n=mastLocations(s).length;
+  // Larger rigs distribute their spars across the same three repair teams.
+  if(n>=5)return i<2?'fore':i<4?'main':'rear';
+  return n===1?'main':i===0?'fore':i===1?'main':'rear';
+}
+export const nestHeight=(s,i=0)=>sparHeight(s,mastLocations(s)[i])*.56+.22;
 const gunCount=(s,l)=>Math.floor(s.guns/2/s.rows)+(l<=s.guns/2%s.rows?1:0);
+export function openGunport(s,z,y){
+  const level=Math.round((s.deck+.92-y)/2.65);
+  const dy=y-s.deck+level*2.65;
+  if(level<1||level>s.rows||dy<.44||dy>1.38)return false;
+  const n=gunCount(s,level);
+  if(!n)return false;
+  const pitch=.74*s.length/n,i=z/pitch+(n-1)*.5,k=Math.round(i);
+  return k>=0&&k<n&&Math.abs(k-i)*pitch<min(.5,pitch*.3);
+}
 // A round entering an open gunport splinters its nearest wooden jamb.
 // Keep the leak, spray, repair location and mesh at the same point.
 export function impactZ(s,z,y){
@@ -47,31 +68,29 @@ export function impactZ(s,z,y){
   return Math.abs(z-port)<margin?port+(z<port?-1:1)*min(margin,pitch*.5):z;
 }
 const carriage=s=>s.beam<8?.63:1;
-const capRadius=s=>min(1.31,hullHalf(s,-.365*s.length)*.51);
+const capZ=s=>(s.kind===20?-.296:-.365)*s.length;
+const capRadius=s=>min(1.31,hullHalf(s,capZ(s))*.51);
 const wheelPost=s=>max(1.24,min(s.beam*.173,s.length*.066)*.91);
-const barrelX=(s,z,j)=>hullHalf(s,z)-(j?min(s.beam*.26,2.75):.72);
 const spars=s=>s.beam*.019+.048;
 export function hullHalf(s,z,y=s.deck) {
   const t=Math.min(1,Math.abs(2*z/s.length)), b=Math.max(0,(1.4-y)/(1.4+s.beam*.29));
   const d=design(s);
   return s.beam*.5*(1-(z<0?.955:d[5])*t**(z<0?d[4]:3))*(1-.72*b*b);
 }
-// Static footprints in deck-local metres. Bounds are shared by the captain
-// and boarders. The rail, stair opening and deck edge are handled separately.
+// The captain, boarders, cover checks and projectiles use the same revision
+// of the ship's footprints. Deck edges and stairways are handled separately.
 const footprints=new WeakMap();
 export function deckObstacles(s,level=0){
+  const key=sceneryKey(s);
   let decks=footprints.get(s);
-  if(!decks){decks=[];footprints.set(s,decks)}
+  if(!decks||decks.key!==key){decks={key};footprints.set(s,decks)}
   if(decks[level])return decks[level];
-  const list=decks[level]=[],L=s.length,B=s.beam,W=hullHalf(s,L*.5)*2;
+  const list=decks[level]=[],L=s.length,W=hullHalf(s,L*.5)*2;
   const hit=(x,z,w,d,h)=>list.push({x,z,w,d,h});
   for(const z of mastLocations(s))hit(0,L*z,spars(s)*2.2,spars(s)*2.2,30);
   for(const side of [-1,1]){
     if(!level){
       hit(side*wheelPost(s),.31*L,.58,.58,1.67);
-      for(const at of [-.194,.115,.391])
-        hit(side*(hullHalf(s,at*L+.46)-.85),at*L,1.13,1.57,.92);
-      for(const at of pivotPositions(s))hit(side*(hullHalf(s,at*L)-.34),at*L,.96,.39,1.57);
     }else{
       const count=gunCount(s,level);
       for(let i=0;i<count;i++){
@@ -84,14 +103,12 @@ export function deckObstacles(s,level=0){
         hit(side*W*.36,.445*L,W*.23,.08*L,1);
       }
     }
-    if(!level||B>=9)for(let i=0;i<(level?2:3);i++){
-      const z=(i*.164-.27)*L;
-      hit(side*barrelX(s,z,level),z,.71,.71,.91);
-    }
   }
+  for(const v of scenery(s))if(v.level===level&&v.kind!=='rail'&&!broken(s,v.id))list.push(v);
   if(!level){
+    for(const v of deckGuns(s))list.push({x:v.x,z:v.z,w:v.width??.83,d:v.depth??.83,h:v.width?2.9:1.3,gunMount:true});
     hit(0,.31*L-.095,1.62,.42,1.83);
-    hit(0,-.365*L,2*capRadius(s),1.16,1.25);
+    hit(0,capZ(s),2*capRadius(s),1.16,1.25);
   }else if(level===1)hit(0,L*.422,1.75,1.18,1.08);
   return list;
 }
@@ -208,6 +225,9 @@ export function ensignColor(s,flagship){
   return (s.faction===0?flagship?.color:null)??s.color??0x215876;
 }
 function tint(s,j,tiers,ensign){
+  if(j===1&&s.kind===21)return 0xbe3e32;
+  if(j===1&&s.kind===22)return 0x5fb9dd;
+  if(j===0&&s.kind===20)return 0x75ccc3;
   if(j!==tiers-1)return design(s)[7];
   return s.kind===19&&s.faction!==0?0xa7232d:ensign;
 }
@@ -278,17 +298,66 @@ function batch(){
     pos=[];rgb=[];uv=[];
     return m;
   }
-  return {quad,box,rod,mesh};
+  return {quad,box,rod,mesh,count:()=>pos.length/3};
 }
 // Keep both flags legible from the helm and alongside. The stern staff
 // sits beyond the rail so it never intrudes on a sailor's path.
-function hoist(group,x,y,z,width,ensign){
+const crests=new Map();
+function heraldry(s){
+  if(s.kind<20)return pennant;
+  if(!crests.has(s.kind))crests.set(s.kind,texture(768,512,(c,w,h)=>{
+    c.drawImage(canvas.image,0,0,w,h);
+    c.translate(w/2,h/2);c.lineJoin='round';c.lineCap='round';
+    c.strokeStyle='#251733';c.fillStyle='#251733';
+    const polygon=(...p)=>{
+      c.beginPath();c.moveTo(...p[0]);
+      for(const v of p.slice(1))c.lineTo(...v);
+      c.closePath();c.fill();
+    };
+    const disc=(x,y,r)=>{c.beginPath();c.arc(x,y,r,0,TAU);c.fill()};
+    c.lineWidth=6;c.strokeRect(-351,-222,702,444);
+    if(s.kind===20){
+      // A long mantle, slitted eyes and eight curling arms.
+      c.beginPath();c.ellipse(0,-62,96,105,0,0,TAU);c.fill();
+      for(const d of [-1,1])for(let i=0;i<4;i++){
+        c.lineWidth=28-i*2;c.beginPath();c.moveTo(d*18*i,-30);
+        c.bezierCurveTo(d*(12+28*i),145-i*44,d*(52+78*i),22-i*36,d*(46+79*i),114-i*41);
+        c.bezierCurveTo(d*(38+79*i),192-i*41,d*(10+79*i),174-i*41,d*(22+79*i),145-i*41);
+        c.stroke();
+      }
+      c.fillStyle='#fff5d8';
+      for(const d of [-1,1])polygon([d*13,-38],[d*72,-61],[d*58,-22],[d*24,-19]);
+    }else if(s.kind===21){
+      // A rising sun behind the imperial crown.
+      for(let i=0;i<19;i++){
+        const a=i*Math.PI/18;
+        polygon([145*cos(a-.044),-117*sin(a-.044)],[282*cos(a),-189*sin(a)],[145*cos(a+.044),-117*sin(a+.044)]);
+      }
+      disc(0,-26,68);c.fillStyle='#fff3d8';disc(0,-26,49);
+      c.fillStyle='#251733';
+      polygon([-158,108],[-227,-54],[-117,47],[-108,-60],[-50,47],[0,-27],[50,47],[108,-60],[117,47],[227,-54],[158,108]);
+      c.fillRect(-157,123,314,29);
+    }else{
+      polygon([0,-197],[49,-94],[15,-109],[15,163],[-15,163],[-15,-109],[-49,-94]);
+      for(const d of [-1,1]){
+        polygon([0,75],[d*126,14],[d*143,-87],[d*183,-112],[d*153,32],[0,111]);
+        polygon([d*116,-66],[d*175,-162],[d*198,-52],[d*159,-84]);
+        c.lineWidth=15;c.beginPath();c.moveTo(d*36,145);
+        c.bezierCurveTo(d*117,175,d*203,46,d*300,99);c.stroke();
+      }
+    }
+  }));
+  return crests.get(s.kind);
+}
+function hoist(group,x,y,z,width,ensign,s){
   const cloth=batch(),height=width*.475;
   for(let j=0;j<10;j++){
     const a=j*width/10,b=(j+1)*width/10;
-    cloth.quad([0,0,a],[0,0,b],[0,-height,b],[0,-height,a],ensign,.1,-1,j*.1,1);
+    const tail=f=>s.kind===20?.23*f:s.kind===22?.075*sin(3*Math.PI*f):0;
+    const left=tail(j*.1)*height,right=tail((j+1)*.1)*height;
+    cloth.quad([0,-left,a],[0,-right,b],[0,right-height,b],[0,left-height,a],ensign,.1,-1,j*.1,1);
   }
-  const m=cloth.mesh(group,pennant,false);
+  const m=cloth.mesh(group,heraldry(s),false);
   m.position.set(x,y,z);
   return m;
 }
@@ -307,6 +376,212 @@ function transomPlate(name){
     c.fillText((name||'Meridian').toUpperCase(),w*.5,h*.53,w-46);
   });
 }
+// Keep the rail cap, lower painted boards and uprights in the same range.
+// Removing that range opens the rail all the way down to the deck at the
+// actual hit, including on ships with a raised after gallery.
+function railing(s,b,p,detail){
+  const {x,y,z,w,d,side}=p,{rod,quad,box}=b;
+  if(!side){
+    box(x,y+.2,z,w,.4,.19,s.color);
+    box(x,y+1.13,z,w,.13,.19,honey);
+    if(detail){
+      box(x,y+.45,z,w,.095,.21,brass);
+      const n=max(1,Math.ceil(w/.72));
+      for(let i=0;i<n;i++){
+        const u=x+w*((i+.5)/n-.5);
+        rod([u,y+.4,z],[u,y+1.11,z],.077,tar,.045);
+        box(u,y+.93,z,.146,.12,.13,brass);
+      }
+    }
+    return;
+  }
+  const n=detail===2?3:1;
+  for(let i=0;i<n;i++){
+    const a=z+(i/n-.5)*d,c=a+d/n;
+    const pt=(v,h)=>[side*hullHalf(s,v),y+h,v];
+    const band=(h,H,color)=>quad(pt(a,h),pt(c,h),pt(c,H),pt(a,H),color);
+    band(0,.38,s.color);band(.38,.46,brass);
+    rod(pt(a,.83),pt(c,.83),.088,detail?honey:tar,.088,detail?4:3);
+    if(detail)rod(pt(a,.6),pt(c,.6),.033,brass,.033,4);
+    if(detail||p.index%2===0)box(...pt(a,.415),.115,.83,.125,tar);
+    if(detail&&c>s.length*.29){
+      const start=max(a,s.length*.29);
+      const top=v=>pt(v,.85+(v/s.length-.29)*1.46);
+      rod(top(start),top(c),.11,brass,.11,5);
+      rod(pt(start,.44),top(start),.072,s.color);
+      quad(pt(start,.45),pt(c,.45),top(c),top(start),s.color);
+    }
+  }
+}
+function stowage(s,b,p,close){
+  const {x,y,z,side}=p,{box,rod}=b;
+  if(p.kind==='crate'){
+    box(x,y+.39,z,1.05,.75,1.51,oak);
+    box(x,y+.76,z,1.11,.14,1.57,honey);
+    box(x,y+.61,z,1.115,.05,1.57,eb);
+    for(const v of [-.57,.57])box(x,y+.44,z+v,1.13,.855,.095,iron);
+    box(x-side*.57,y+.62,z,.055,.24,.21,brass);
+    if(close){
+      const end=t=>[x+.41*cos(t),y+.899+t*.004,z+.35*sin(t)];
+      for(let i=0;i<34;i++)rod(end(i*.54),end((i+1)*.54),.042,0xe4b979,.042,4);
+    }
+  }else if(p.level===s.rows&&z<-.2*s.length){
+    box(x,y+.44,z,.71,.88,.71,oak);
+    for(const k of [-1,1]){
+      box(x,y+.44,z+k*.26,.74,.9,.061,brass);
+      box(x+k*.36,y+.44,z,.05,.088,.72,tar);
+    }
+  }else{
+    const n=close?8:5;
+    for(let k=0;k<5;k++){
+      const r=.28+.08*sin(k*.628);
+      rod([x,y+.18*k,z],[x,y+.18*(k+1),z],r,k%3===1?iron:honey,.28+.08*sin((k+1)*.628),n);
+    }
+    rod([x,y+.9,z],[x,y+.901,z],.28,oak,.001,n);
+  }
+}
+function splinters(s,b,p){
+  const {x,y,z,w,d,side}=p;
+  if(p.kind==='rail'){
+    // The pointed ends of the timbers remain fixed to the surviving lips.
+    for(const sign of [-1,1]){
+      const end=(reach,h,offset)=>{
+        if(!side)return [x+sign*w*(.5-reach),y+h,z+offset];
+        const at=z+sign*d*(.5-reach);
+        return [side*hullHalf(s,at)+offset,y+h,at];
+      };
+      // Two adjacent hits have no intact post between them. Leave a few
+      // low splinters in the deck there, never a floating rail fragment.
+      const shared=broken(s,'rail:'+side+':'+(p.index+sign));
+      for(let i=0;i<(shared?1:6);i++){
+        const h=i===5?(side?.83:1.13):.045+i*.086;
+        const tip=.06+.11*Math.abs(sin(5*i+x+sign*z));
+        b.rod(end(0,h,0),end(tip,h+.075*cos(i*7+z),.09*sin(i+x)),i===5?.085:.066,
+          i%2?honey:oak,.002,4);
+      }
+    }
+  }else{
+    // Flattened, charred fragments no longer provide cover.
+    for(let i=0;i<8;i++){
+      const t=x+z+i*2.39,dx=w*cos(t),dz=d*sin(t);
+      b.rod([x+dx*.15,y+.035,z+dz*.17],[x+dx*.58,y+.04+.09*sin(i)**2,z+dz*.62],
+        .064,[tar,oak,honey,iron][i%4],.008,4);
+    }
+  }
+}
+// All intact fittings share one draw. Retain the original geometry and
+// rewrite its index only on a break/repair, keeping even distant ships in
+// one draw. The shorter index also governs the triangles split in a wreck.
+function fitScenery(s,group,kit=batch(),finish){
+  const data=group.userData,ranges=[],offset=kit.count();
+  for(const p of scenery(s)){
+    const first=kit.count();
+    if(p.kind==='rail')railing(s,kit,p,data.detail);
+    else if(data.detail===2||data.detail&&!p.level)stowage(s,kit,p,data.detail===2);
+    else continue;
+    ranges.push({p,first,end:kit.count()});
+  }
+  const tail=kit.count();
+  finish?.();
+  const mesh=kit.mesh(group,data.detail?timber:null);
+  data.fittings={mesh,ranges,offset,tail};
+  refreshScenery(group,s);
+}
+function refreshScenery(group,s){
+  const f=group.userData.fittings,key=sceneryKey(s);
+  if(!f||f.key===key)return;
+  f.key=key;
+  const geo=f.mesh.geometry;
+  if(f.fragments){
+    f.fragments.removeFromParent();f.fragments.geometry.dispose();f.fragments.material.dispose();
+    f.fragments=null;
+  }
+  if(!geo.index){
+    if(!f.ranges.some(r=>broken(s,r.p.id)))return;
+    const n=geo.attributes.position.count;
+    geo.setIndex(new T.BufferAttribute(n>65535?new Uint32Array(n):new Uint16Array(n),1));
+    for(let i=0;i<f.offset;i++)geo.index.array[i]=i;
+  }
+  const debris=batch(),index=geo.index.array;
+  let count=f.offset;
+  for(const {p,first,end} of f.ranges){
+    if(broken(s,p.id)){
+      if(group.userData.detail)splinters(s,debris,p);
+    }else for(let i=first;i<end;i++)index[count++]=i;
+  }
+  for(let i=f.tail;i<geo.attributes.position.count;i++)index[count++]=i;
+  geo.setDrawRange(0,count);geo.index.needsUpdate=true;
+  f.fragments=debris.mesh(group);
+  if(f.fragments)f.fragments.name='Shattered timbers';
+}
+// Distinct figureheads can be identified before the rig and galleries
+// resolve. They live in the ship batches, never a scene node per scale.
+function figurehead(s,kit,lights,detail){
+  if(s.kind<20)return;
+  const {rod,quad}=kit,L=s.length,B=s.beam,D=s.deck,stem=-L*.5;
+  const amber=0xffba40,bronze=0xb55727,azure=0x165ba1,sea=0x168a94,pearl=0x97ffff;
+  if(s.kind===20){
+    // The gun projects between the eyes. Paired coils wrap under the
+    // stem and end well below the traversing muzzle.
+    const at=(x,y,z)=>[x,D+y,stem+z];
+    rod(at(0,-2.82,1.8),at(0,-1.64,-2.45),2.28,0x173951,1.39,12);
+    rod(at(0,-1.64,-2.45),at(0,-1.3,-3.2),1.39,sea,.14,12);
+    for(const side of [-1,1]){
+      const eye=(r,x,n,k)=>lights.rod(at(side*1.15,-1.08,-2.26),at(side*x,-1.02,-2.84),r,n,.01,k);
+      eye(.72,1.57,amber,12);eye(.31,1.73,eb,8);
+      for(let j=0;j<4;j++){
+        if(!detail&&j===1)continue;
+        const coil=t=>at(side*(1.1+(j+.7)*1.24*t+.86*sin(t*5.24)),
+          -2.3+1.68*sin(t*6.28+j*.95)-.43*t,-1.51-5.3*sin(2.9*t)+.7*j+1.68*t);
+        const n=detail?17:8;
+        for(let i=0;i<n;i++){
+          const a=coil(i/n),b=coil((i+1)/n);
+          rod(a,b,.43-.37*i/n,j%2?sea:0x29536a,.43-.37*(i+1)/n,detail?7:3);
+          if(detail&&i%2&&i<n-3)rod(a,[a[0],a[1]+.07,a[2]-.45+.3*i/n],.145,amber,.04,6);
+        }
+      }
+    }
+    return;
+  }
+  const divine=s.kind===22;
+  const jewel=divine?pearl:amber,base=divine?azure:bronze;
+  const center=stem-L*.055;
+  const pt=(x,y,z)=>[B*x,D+B*y,center+B*z];
+  rod(pt(0,-.25,.31),pt(0,.005,0),B*.055,base,B*.045,9);
+  // A sculpted fan of gilt feathers or a pair of blue crested fins.
+  for(const side of [-1,1]){
+    const n=divine?6:8;
+    for(let i=0;i<n;i++){
+      const u=i/n;
+      const root=pt(0,-.06+.082*u,.06);
+      const tip=pt(side*(.18+.14*u),.26-.41*u,.05+.34*u);
+      const a=pt(side*.137,.022-.19*u,.066+.21*u);
+      const b=pt(side*.158,.145-.196*u,.047+.21*u);
+      quad(root,a,tip,b,i%2?base:divine?sea:0xe3992e);
+      rod(b,tip,.18,divine?pearl:bone,.024,5);
+      if(detail)rod(root,tip,.104,amber,.032,5);
+    }
+  }
+  if(divine){
+    // Three prongs, with the two barbs curving out around a luminous pearl.
+    for(const d of [-1,0,1]){
+      const tip=pt(d*.128,d?.28:.38,-.16);
+      const neck=pt(d*.128,d?.191:.29,-.119);
+      rod(pt(0,-.18,.12),pt(d*.128,.012,-.05),.44,amber,.29,8);
+      rod(pt(d*.128,.012,-.05),neck,.32,amber,.26,8);
+      rod(neck,tip,.92,bone,.008,6);
+      rod(neck,tip,.78,amber,.03,4);
+    }
+  }else{
+    for(let i=0;i<19;i++){
+      const a=TAU*i/19;
+      const p=r=>pt(r*sin(a),.014+r*cos(a),-.06);
+      rod(p(.08),p(i%2?.17:.145),.37,amber,.035,5);
+    }
+  }
+  rod(pt(0,.014,.03),pt(0,.014,-.11),B*.093,amber,B*.091,16);
+  lights.rod(pt(0,.014,-.11),pt(0,.014,-.144),B*.073,jewel,.09,16);
+}
 // At long range draw each vessel in a single call. Keep rows, faction colour,
 // bowsprit and the full sail silhouette so the class reads on the horizon.
 function distant(s,ensign){
@@ -323,21 +598,48 @@ function distant(s,ensign){
         const y=D-l*2.65;
         wall(y,y+1.55,honey);wall(y+1.55,y+2.65,tar);
       }
-      wall(D,D+.76,s.color);
     }
   }
   for(const side of [-1,1]){
     const z=side*L*.5;
-    quad([-w(z),-2,z],[w(z),-2,z],[w(z),D+.76,z],[-w(z),D+.76,z],s.color);
+    const top=side===1?D:D+.76;
+    quad([-w(z),-2,z],[w(z),-2,z],[w(z),top,z],[-w(z),top,z],s.color);
+  }
+  // Distant warships keep open gunports, rails, shrouds and quarterlights
+  // in the same draw as the hull. Only interiors and operable fittings drop.
+  for(const side of [-1,1])for(let l=1;l<=s.rows;l++){
+    const n=gunCount(s,l),y=D-l*2.65+.92;
+    for(let i=0;i<n;i++){
+      const z=(i-(n-1)*.5)*L*.74/n,x=w(z)*side;
+      kit.box(x,y,z,.58,1.08,1.08,eb);
+      kit.box(x+side*.4,y,z,1.12,.44,.44,iron);
+    }
+  }
+  for(let i=-2;i<=2;i++)kit.box(i*w(L*.5)*.35,D-.94,L*.5+.04,B*.086,.81,.12,brass);
+  kit.box(0,D+.26,L*.31,B*.29,.45,L*.08,oak);
+  kit.box(0,D+.47,capZ(s),B*.19,.88,1.27,honey);
+  for(const v of deckGuns(s)){
+    if(v.type==='siege'){
+      kit.box(0,D+.63,v.z,v.width,1.14,v.depth,oak);
+      rod([0,D+v.height,v.z+1],[0,D+v.height,v.z-6.05],1.13,iron,.73,7);
+      continue;
+    }
+    kit.box(v.x,D+.62,v.z,.5,1.26,.5,oak);
+    rod([v.x,D+1.29,v.z],[v.x-1.54*sin(v.base),D+1.35,v.z-1.54*cos(v.base)],.22,iron,.15,4);
   }
   const tip=[0,D+L*.071,-L*.677];
-  rod([0,D,-L*.42],tip,.2,honey,.11,3);
-  let prev=tip;
+  if(s.kind!==20)rod([0,D,-L*.42],tip,.2,honey,.11,3);
+  figurehead(s,kit,kit,0);
+  let prev=s.kind===20?null:tip;
   for(const at of mastLocations(s)){
     const z=at*L,H=sparHeight(s,at),
-      top=[0,D+H,z],tiers=L>55?4:L>29?3:2;
+      top=[0,D+H,z],tiers=s.kind===22?5:L>55?4:L>29?3:2;
     rod([0,D,z],top,B*.022,oak,.08,3);
-    rod(prev,top,.04,tar,.04,3);prev=top;
+    if(prev)rod(prev,top,.064,tar,.064,3);
+    prev=top;
+    for(const side of [-1,1])for(const shift of [-1,1])
+      rod([side*w(z)*.92,D+.4,z+shift*L*.058],[0,D+H*.62,z],.055,rope,.05,3);
+    kit.box(0,D+H*.6,z,1.55,.43,1.55,tar);
     const index=mastLocations(s).indexOf(at),type=cut(s,index);
     if(type!=='S'){
       const p=foreAndAft(s,at,type);
@@ -356,8 +658,7 @@ function distant(s,ensign){
     }
   }
   const [,y,z]=prev;
-  quad(prev,[B*.29,y,z+B*.55],[B*.29,y-B*.29,z+B*.55],[0,y-B*.29,z],ensign);
-  kit.mesh(group,null);
+  fitScenery(s,group,kit,()=>quad(prev,[B*.29,y,z+B*.55],[B*.29,y-B*.29,z+B*.55],[0,y-B*.29,z],ensign));
   return group;
 }
 export function makeShip(s,detail=2,ensign=ensignColor(s)){
@@ -368,7 +669,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     half=(z,y=D)=>hullHalf(s,z,y),
     kit=batch(), lights=batch(), {box,rod,quad}=kit, sides=[-1,1],
     step=close?44:mid?20:10, end=L*.5;
-  data.detail=detail;data.damage=''; data.masks=[];data.guns=[];data.sails=[];
+  data.detail=detail;data.damage=''; data.masks=[];data.guns=[];data.sails=[];data.masts=[];
   const keel=-B*.29;
   const zs=Array.from({length:step+1},(_,i)=>L*(i/step-.5));
   function skin(b,side,z,Z,y,Y,n){
@@ -380,23 +681,16 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
   }
   // Split every gun deck at exact port boundaries, leaving actual apertures.
   for(const side of sides){
-    const wall=mid?batch():kit, guns=close?batch():kit;
+    const wall=mid?batch():kit, guns=close?batch():kit,segments=[];
     for(let j=0;j<step;j++){
       const z=zs[j],Z=zs[j+1];
       skin(wall,side,z,Z,keel,keel*.5,0x6b3929);skin(wall,side,z,Z,keel*.5,.5,0x9e4521);
       skin(wall,side,z,Z,.5,1.25,tar);
-      if(mid){
-        const rail=(h,r,n)=>rod([side*half(z),D+h,z],[side*half(Z),D+h,Z],r,n,r,4);
-        rail(.83,.088,honey);rail(.6,.033,brass);
-        if(close||j%2===0)box(side*half(z),D+.415,z,.115,.83,.125,tar);
-      }
-      skin(kit,side,z,Z,D,D+(mid?.38:.75),paint);
-      if(mid)skin(kit,side,z,Z,D+.38,D+.46,brass);
     }
     for(let level=1;level<=s.rows;level++){
       const y=D-level*2.65, gy=y+.92;
       const count=gunCount(s,level);
-      const spacing=.74*L/count, r=min(.5,spacing*.3), cuts=zs.slice();
+      const spacing=.74*L/max(1,count), r=min(.5,spacing*.3), cuts=zs.slice();
       for(let k=0;k<count;k++){
         const z=spacing*(k-(count-1)*.5),x=side*half(z);
         cuts.push(z-r,z+r);
@@ -404,6 +698,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         box(x-side*.19,gy+.49,z,.6,.07,2*r,honey);
         box(x+side*.18,gy+.54,z,.39,.065,2*r,brass);
         const scale=carriage(s),axis=(d)=>[x+d*side*(d<0?scale:1),gy,z];
+        const first=guns.count();
         guns.rod(axis(close?-1.81:-.3),axis(.79),.251,iron,.166,close?10:5);
         guns.rod(axis(.69),axis(.8),.195,eb,.195,close?10:5);
         if(close){
@@ -416,6 +711,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
             guns.rod([a,y+.24,z+l*.34],[a,y+.24,z+l*.49],.24,tar,.24,8);
             guns.rod([a,y+.24,z+l*.49],[a,y+.24,z+l*.5],.24,honey,.01,8);
           }
+          segments.push({id:[side,level,k].join('/'),first,end:guns.count(),x,y});
         }
       }
       cuts.sort((a,b)=>a-b);
@@ -436,11 +732,12 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       g.setAttribute('uv1',new T.Float32BufferAttribute(uv,2));
       data.masks.push({side,m});
     }
-    if(close)data.guns.push({side,bank:guns.mesh(group)});
+    if(close)data.guns.push({side,bank:guns.mesh(group),segments});
   }
+  fitScenery(s,group);
   // Stern galleries, painted timbers, transom fan and gilded windows
   for(const z of [-end,end]){
-    for(const [y,Y] of [[keel,keel*.5],[keel*.5,1.25],[1.25,D+.42]]){
+    for(const [y,Y] of [[keel,keel*.5],[keel*.5,1.25],[1.25,z>0?D:D+.42]]){
       quad([-half(z,y),y,z],[half(z,y),y,z],[half(z,Y),Y,z],[-half(z,Y),Y,z],paint,half(z)/3,(Y-y)/3);
     }
   }
@@ -521,24 +818,8 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
   const staffY=D+2.1+fly*.475;
   rod([staffX,D+.5,staffZ],[staffX,staffY+.1,staffZ],.084,oak,.055,7);
   rod([staffX,staffY+.1,staffZ],[staffX,staffY+.32,staffZ],.135,brass,.022,7);
-  data.sternFlag=hoist(group,staffX,staffY,staffZ,fly,ensign);
-  // Aft gallery with a raised lantern rail, belaying pins, and long cap rails.
-  box(0,D+.18,end,W,.35,.19,paint);
-  box(0,D+1.13,end,W,.13,.19,honey);
-  box(0,D+.45,end,W,.095,.21,brass);
-  for(let j=-8;j<=8;j++){
-    const x=W*j/17;
-    rod([x,D+.4,end],[x,D+1.11,end],.077,tar,.045);
-    box(x,D+.93,end,.146,.12,.13,brass);
-  }
+  data.sternFlag=hoist(group,staffX,staffY,staffZ,fly,ensign,s);
   for(const side of sides){
-    for(let i=0;i<10;i++){
-      const a=L*(.29+.021*i),b=a+L*.021;
-      const reach=(z,y)=>[side*half(z),D+y+(z/L-.29)*1.46,z];
-      rod(reach(a,.85),reach(b,.85),.11,brass,.11,5);
-      rod(reach(a,.48),reach(a,.86),.072,paint);
-      quad(reach(a,.35),reach(b,.35),reach(b,.84),reach(a,.84),paint);
-    }
     for(const u of [-.32,.06,.315]){
       const z=L*u,x=side*half(z);
       box(x,D+.72,z,.16,1.43,.175,oak);
@@ -553,30 +834,14 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       rod([ax,D-1.25,az],[ax,D-.71,az+.71*dir],.13,iron);
       rod([ax,D-.81,az+.64*dir],[ax,D-.32,az+.79*dir],.225,iron,.013);
     }
-    // Low powder chests, metal straps and brass clasps
-    for(const u of [-.194,.115,.391]){
-      const z=L*u,x=side*(half(z+.46)-.85);
-      box(x,D+.39,z,1.05,.75,1.51,oak);
-      box(x,D+.76,z,1.11,.14,1.57,honey);
-      box(x,D+.61,z,1.115,.05,1.57,eb);
-      for(const v of [-.57,.57])box(x,D+.44,z+v,1.13,.855,.095,iron);
-      box(x-side*.57,D+.62,z,.055,.24,.21,brass);
-      if(close){
-        const p=t=>[x+.41*cos(t),D+.899+t*.004,z+.35*sin(t)];
-        for(let i=0;i<34;i++)rod(p(i*.54),p((i+1)*.54),.042,0xe4b979,.042,4);
+    // Outboard rescue ladders. The swimmer aims for these exact rungs.
+    if(close)for(const frac of ladders(s)){
+      const z=L*frac,x=side*(half(z)+.43);
+      for(const j of sides){
+        rod([x,-.6,z+j*.38],[x,D+.92,z+j*.38],.048,bone);
+        rod([x,D+.92,z+j*.38],[x-side*.52,D+.81,z+j*.38],.05,rope);
       }
-    }
-    // Pivot guns trained outboard at the rail
-    for(let u of pivotPositions(s)){
-      const z=L*u,x=side*half(z);
-      box(x,D+.68,z,.21,1.36,.21,tar);
-      box(x,D+1.13,z,.26,.12,.26,brass);
-      const barrel=t=>[x+t*side,D+1.355+t*.084,z];
-      rod(barrel(-.77),barrel(1.03),.188,iron,.124,8);
-      rod(barrel(.92),barrel(1.03),.16,brass,.16,8);
-      rod(barrel(1.03),barrel(1.05),.116,eb,.001,8);
-      rod(barrel(-.79),barrel(-.63),.204,brass,.204,8);
-      rod(barrel(-.81),barrel(-.79),.002,iron,.204,8);
+      for(let y=D+.68;y>-.5;y-=.35)box(x,y,z,.13,.085,.86,honey);
     }
     if(close){
       // Dark margin boards with a line of gilded inlay trace the deck edge.
@@ -609,7 +874,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       lamp(x,D+1.42,z);
     }
     // Fore capstan and grated hatches, flush with the planking.
-    const cz=L*-.365;
+    const cz=capZ(s);
     for(const [y,h,w,n] of [[0,.18,.61,tar],[.18,.97,.41,oak],[.97,1.21,.58,brass],[1.21,1.24,.58,tar]]){
       rod([0,D+y,cz],[0,D+h,cz],w,n,w,10);
     }
@@ -652,36 +917,55 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     box(0,D-2.12,L*.422,1.57,.86,1.05,oak);
     box(0,D-1.66,L*.422,1.75,.08,1.18,brass);
     box(0,D-1.6,L*.422,1.49,.026,.91,bone);
-    for(let j=0;j<=s.rows;j++){
-      const y=D-j*2.65;
-      for(let d of sides)for(let i=0;i<(j?2:3);i++){
-        const z=L*(i*.164-.27),x=d*barrelX(s,z,j);
-        if(j&&B<9)continue;
-        for(let k=0;k<5;k++){
-          const r=.28+.08*sin(k*.628);
-          rod([x,y+.18*k,z],[x,y+.18*(k+1),z],r,k%3===1?iron:honey,.28+.08*sin((k+1)*.628),8);
+    if(L>32){
+      // The chartroom sits inside the existing stern bulkhead, directly
+      // aft of the stair. Follow its brass threshold and carpet.
+      const y=D-2.65,desk=L*.422,w=half(L*.4);
+      box(0,y+.014,L*.396,w*1.11,.028,L*.143,burgundy);
+      for(const side of sides){
+        box(side*w*.51,y+.034,L*.396,.066,.013,L*.136,brass);
+        for(let j=0;j<5;j++)box(side*w*(.89-.14*j),y+2.1,L*.32+.11,.055,.92,.09,honey);
+        rod([side*.62,y+1.09,desk-.29],[side*.62,y+1.44,desk-.29],.055,bone);
+        lights.box(side*.62,y+1.51,desk-.29,.071,.14,.071,0xffdd87);
+        // Additional gold-framed inner lantern windows.
+        for(let j=0;j<3;j++){
+          const x=side*W*(.072+.152*j);
+          box(x,y+1.42,end-.041,W*.14,1.68,.067,honey);
+          lights.box(x,y+1.42,end-.083,W*.125,1.5,.035,0xffbf72);
+          box(x,y+1.42,end-.108,.052,1.55,.034,tar);
+          box(x,y+1.42,end-.11,W*.13,.052,.034,tar);
         }
-        rod([x,y+.9,z],[x,y+.901,z],.28,oak,.001,8);
       }
-      if(j)for(let i=-1;i<=1;i++)lamp(B*(i===1?.24:.09),y+2.19,L*.24*i);
+      for(let i=0;i<8;i++){
+        const x=.43*cos(i*3.91),z=desk+.32*sin(i*4.2);
+        box(x,y+1.068,z,.128,.007,.097,0x408970);
+        rod([x,y+1.08,z],[x+.03,y+1.15,z],.014,burgundy);
+      }
+    }
+    for(let j=1;j<=s.rows;j++){
+      const y=D-j*2.65;
+      for(let i=-1;i<=1;i++)lamp(B*(i===1?.24:.09),y+2.19,L*.24*i);
     }
   }
   // Bowsprit, gilded beakhead and shrouds
   const tip=[0,D+L*.071,-L*.677];
-  rod([0,D+.24,-L*.39],tip,.19,honey,.085);
-  rod([0,D-2,-end],tip,.035,tar);
-  for(let side of sides){
+  figurehead(s,kit,lights,detail);
+  if(s.kind!==20){
+    rod([0,D+.24,-L*.39],tip,.19,honey,.085);
+    rod([0,D-2,-end],tip,.035,tar);
+  }
+  if(s.kind!==20)for(let side of sides){
     const p=[side*B*.1,D+.22,-L*.485];
     rod(p,tip,.033,tar);
     rod(p,[0,D+.61,-L*.56],.17,brass,.08);
     rod([0,D-1,-L*.485],[0,D+.61,-L*.56],.18,brass,.14);
   }
   const masts=mastLocations(s);
-  let prev=tip;
+  let prev=s.kind===20?null:tip;
   // Flying jib and staysail curve in opposite planes to the square sails.
   const forward=masts[0]*L, height=sparHeight(s,masts[0]);
   const jib=batch();
-  for(const [start,peak,base] of [[-.657,.91,-.444],[-.518,.61,-.36]]){
+  if(s.kind!==20)for(const [start,peak,base] of [[-.657,.91,-.444],[-.518,.61,-.36]]){
     function panel(u,v){
       return [L*.023*sin(Math.PI*u)*(1-v),D+L*.074*(1-v)+height*peak*v,
         (1-v)*L*(start+(base-start)*u)+forward*v];
@@ -693,17 +977,28 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     }
     rod(panel(1,0),[0,D+.52,forward],.027,rope,.027,3);
   }
-  jib.mesh(group,canvas);
+  data.jib=jib.mesh(group,canvas);
   // Keep each mast's sails together for rigging damage, furling and wind response.
   masts.forEach((at,i)=>{
+    const sparsKit=batch(),{rod}=sparsKit;
     const z=L*at,H=sparHeight(s,at), width=B*1.72*design(s)[3]*(at>.12?.72:1),
-          tiers=L>55?4:L>29?3:2, top=[0,D+H,z],rad=spars(s),type=cut(s,i);
+          tiers=s.kind===22?5:L>55?4:L>29?3:2, top=[0,D+H,z],rad=spars(s),type=cut(s,i);
     rod([0,D+ (close?-2.65*s.rows:0),z],top,rad,honey,.058,mid?9:5);
-    rod(prev,top,.029,tar);prev=top;
+    if(prev)rod(prev,top,.029,tar);
+    prev=top;
     const lookout=D+H*.56;
     if(mid){
       rod([0,lookout-.44,z],[0,lookout,z],.39,tar,1.02,10);
       rod([0,lookout,z],[0,lookout+.22,z],1.02,brass,1.02,10);
+      if(close){
+        for(let j=0;j<12;j++){
+          const p=(k,h)=>[.98*cos(k*TAU/12),lookout+h,z+.98*sin(k*TAU/12)];
+          rod(p(j,.21),p(j,.91),.035,tar);
+          if(j!==1)rod(p(j,.91),p(j+1,.91),.047,honey);
+        }
+        for(const d of sides)rod([.64+d*.28,D,z+.64],[.64+d*.28,lookout,z+.64],.047,rope);
+        for(let y=D+.35;y<lookout;y+=.36)rod([.34,y,z+.64],[.94,y,z+.64],.036,honey);
+      }
       for(let j=0;j<4;j++)rod([0,D+j*.31,z],[0,D+j*.31+.12,z],rad*1.17,tar,rad*1.17);
       for(let side of sides){
         const foot=side*half(z)*.95;
@@ -751,8 +1046,12 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         for(let side of sides)rod(p(side<0?0:1,1),[side*half(z)*.92,D+.72,z+.62],.026,rope,.026,3);
       }
     }
-    const mast=new T.Group();group.add(mast);mast.position.z=z;
-    for(const [c,texture] of [[cloth,design(s)[1].includes('F')||s.kind>=9?battens:canvas],[emblem,pennant]]){
+    const pivot=new T.Group(),mast=new T.Group();
+    group.add(pivot);pivot.position.set(0,D,z);pivot.add(mast);mast.position.y=-D;
+    const spar=sparsKit.mesh(pivot);
+    spar.position.set(0,-D,-z);
+    data.masts.push({pivot,part:mastPart(s,i)});
+    for(const [c,texture] of [[cloth,design(s)[1].includes('F')||s.kind>=9?battens:canvas],[emblem,heraldry(s)]]){
       const mesh=c.mesh(mast,texture);
       if(!mesh)continue;
       mesh.position.z=-z;
@@ -764,7 +1063,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       }
       data.sails.push({mast,mesh,attr,base,ceiling,at,type});
     }
-    if(i===masts.length-1)data.flag=hoist(group,0,D+H,z,B*.62,ensign);
+    if(i===masts.length-1)data.flag=hoist(pivot,0,H,0,B*.62,ensign,s);
   });
   // Each silhouette has its own use for the outer rails. Keep additions
   // outboard so they do not close the main passage or pierce the gun decks.
@@ -790,7 +1089,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     }
     rod([0,D-2.4,-L*.42],[0,.74,-L*.661],B*.115,brass,.09,8);
   }
-  if([8,12,16,17,18,19].includes(s.kind)){
+  if([8,12,16,17,18,19,21,22].includes(s.kind)){
     // Outward-flaring stern balconies and illuminated corner turrets
     const span=min(2.5,B*.14),rise=s.kind>15?3.4:2.25;
     for(const side of sides){
@@ -805,10 +1104,39 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
           box(x+span*.55*side,D+dy-1.42,z+span*.53*i,.11,1.44,.074,tar);
         }
       }
-      rod([x,D,z],[x,D+rise*.54,z],span*.56,paint,span*.58,8);
-      rod([x,D+rise*.54,z],[x,D+rise*.62,z],span*.64,brass,span*.64,8);
-      rod([x,D+rise*.62,z],[x,D+rise+.27,z],span*.64,s.kind===19?iron:tar,.038,8);
-      lamp(x,D+rise+.34,z);
+      if(s.kind===21){
+        // Three gilded lantern tiers with swept eaves and a ruby finial.
+        for(let j=0;j<3;j++){
+          const y=D+j*2.04,r=span*(.57-.094*j);
+          lights.rod([x,y,z],[x,y+1.21,z],r*.81,0xff9f38,r*.81,8);
+          rod([x,y+1.2,z],[x,y+1.38,z],r*1.12,brass,r*1.18,8);
+          rod([x,y+1.38,z],[x,y+2.1,z],r*1.18,0xa92c25,r*.57,8);
+          for(let k=0;k<8;k++){
+            const t=k*TAU/8,a=x+r*.82*cos(t),b=z+r*.82*sin(t);
+            rod([a,y,b],[a,y+1.28,b],.085,tar,.075,4);
+            rod([a,y+1.3,b],[x+r*1.19*cos(t),y+1.69,z+r*1.19*sin(t)],.095,brass,.025,4);
+          }
+        }
+        rod([x,D+6,z],[x,D+7.42,z],.46,brass,.025,7);
+        lamp(x,D+7.45,z);
+      }else if(s.kind===22){
+        // Sapphire beacon with a ring of tall, twisted ivory ribs.
+        rod([x,D,z],[x,D+.75,z],span*.61,brass,span*.51,10);
+        lights.rod([x,D+.74,z],[x,D+4.73,z],1.04,0x45bee6,.74,10);
+        lights.rod([x,D+4.73,z],[x,D+7.62,z],.74,0xbcffff,.02,10);
+        for(let j=0;j<8;j++){
+          const p=(t,r,h)=>[x+r*cos(t),D+h,z+r*sin(t)],a=j*TAU/8;
+          rod(p(a,1.39,.69),p(a+.41,1.17,4.32),.18,bone,.12,6);
+          rod(p(a+.41,1.17,4.32),p(a+.76,.41,7.21),.12,brass,.045,6);
+        }
+        rod([x,D+4.2,z],[x,D+4.4,z],1.3,brass,1.28,10);
+        rod([x,D+6.39,z],[x,D+6.5,z],.72,brass,.68,10);
+      }else{
+        rod([x,D,z],[x,D+rise*.54,z],span*.56,paint,span*.58,8);
+        rod([x,D+rise*.54,z],[x,D+rise*.62,z],span*.64,brass,span*.64,8);
+        rod([x,D+rise*.62,z],[x,D+rise+.27,z],span*.64,s.kind===19?iron:tar,.038,8);
+        lamp(x,D+rise+.34,z);
+      }
       for(let i=0;i<4;i++)rod([x+side*span*.41,D-5.14,z+span*(i-1.5)*.43],
         [side*half(z),D-6.08,z+span*(i-1.5)*.43],.124,brass,.094,5);
     }
@@ -860,6 +1188,28 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
   updateShip(group,s,0,0);
   return group;
 }
+// The physical opening uses the same clipped polygon as the hull mask.
+const rimSteps=22;
+function breachRim(h,j,t){
+  const a=TAU*j/rimSteps,phase=h.z*9+h.y*4;
+  const R=h.size*t*(.96+.14*sin(9*a+phase)+.09*sin(4*a-phase));
+  return [cos(a)*R,sin(a)*R*.84];
+}
+export function openBreach(s,side,z,y){
+  if(y>=s.deck-.01)return false;
+  for(const h of s.holes||[]){
+    if(h.patched||(h.x<0?-1:1)!==side||Math.abs(z-h.z)>h.size*1.2||Math.abs(y-h.y)>h.size*1.01)continue;
+    let inside=false,a,b;
+    for(let j=0;j<=rimSteps;j++){
+      const [u,v]=breachRim(h,j%rimSteps,1);
+      const Z=max(-s.length*.499,min(s.length*.499,h.z+u)),Y=min(s.deck-.01,h.y+v);
+      if(j&&(b>y)!==(Y>y)&&z<a+(Z-a)*(y-b)/(Y-b))inside=!inside;
+      a=Z;b=Y;
+    }
+    if(inside)return true;
+  }
+  return false;
+}
 // Cut through the skin only for breaches. A glancing shot leaves splintered
 // timber on the outer face. Geometry is local so it rolls and sinks with the ship.
 function impactTimber(edges,s,side,hit,open,cut){
@@ -881,11 +1231,8 @@ function impactTimber(edges,s,side,hit,open,cut){
   }
   // The cut and both lips share one ragged perimeter. Stable variation keeps
   // old holes from changing shape when a new cannonball hits elsewhere.
-  const phase=z*9+y*4,steps=22;
-  const rim=(j,t,depth)=>{
-    const a=TAU*j/steps,R=r*t*(.96+.14*sin(9*a+phase)+.09*sin(4*a-phase));
-    return edge(cos(a)*R,sin(a)*R*.84,depth);
-  };
+  const phase=z*9+y*4,steps=rimSteps;
+  const rim=(j,t,depth)=>edge(...breachRim(hit,j%steps,t),depth);
   const faces=open?[1,-1]:[1];
   for(let j=0;j<steps;j++){
     if(open){
@@ -944,7 +1291,7 @@ function wounds(group,s){
 function splitMesh(mesh,bow,stern){
   const g=mesh.geometry,pos=g.attributes.position,index=g.index?.array;
   const halves=[[],[]],cuts=[];
-  const count=index?.length??pos.count;
+  const count=min(g.drawRange.count,index?.length??pos.count);
   for(let i=0;i<count;i+=3){
     const a=index?index[i]:i,b=index?index[i+1]:i+1,c=index?index[i+2]:i+2;
     const u=pos.getZ(a),v=pos.getZ(b),w=pos.getZ(c);
@@ -1080,8 +1427,20 @@ function wreckMotion(group,s){
 }
 export function updateShip(group,s,time,wind){
   const d=group.userData;
+  if(!d.wreck)refreshScenery(group,s);
   if(s.split&&s.sinking){wreckMotion(group,s);return}
   if(!d.detail)return;
+  if(d.jib)d.jib.visible=(s.parts?.[mastPart(s,0)]||0)<1;
+  for(const {pivot,part} of d.masts){
+    const damage=s.parts?.[part]||0;
+    if(damage<1){pivot.rotation.z=.09*damage;pivot.visible=true;delete pivot.broken}
+    else{
+      pivot.broken??=time;
+      const fall=min(1,(time-pivot.broken)/2.7);
+      pivot.rotation.z=(s.id%2?-1:1)*fall*fall*2.34;
+      pivot.visible=fall<1;
+    }
+  }
   const sig=s.holes?.length||s.scars?.length?
     [...(s.holes||[]),...(s.scars||[])].map(h=>[h.x,h.z,h.y,h.size,h.patched].join('/')).join('|'):'';
   if(sig!==d.damage){wounds(group,s);d.damage=sig;}
@@ -1094,9 +1453,35 @@ export function updateShip(group,s,time,wind){
     plane.visible=h>.008;
     plane.position.y=base+.034+min(2.5,h)+min(.04,h)*sin(time*3+i);
   });
-  for(const {side,bank} of d.guns){
-    const age=time-(side<0?s.lastPort:s.lastStarboard);
-    if(bank)bank.position.x=age>=0&&age<2?-side*.64*carriage(s)*(1-age/2):0;
+  for(const {side,bank,segments} of d.guns){
+    if(!bank)continue;
+    // Keep one draw per battery. Each port in the batch kicks on its own
+    // firing timestamp, stays inboard for swabbing, then runs out again.
+    const attr=bank.geometry.attributes.position;
+    for(const seg of segments){
+      const gun=s.batteries?.[seg.id],broken=gun?.damage>=1;
+      const duration=(gun?.ready||0)-(gun?.fired??-1);
+      const elapsed=time-(gun?.fired??-1);
+      const fraction=!broken&&gun?.fired!=null&&elapsed>=0&&duration>0?elapsed/duration:1;
+      const kick=fraction<1?min(1,(1-fraction)*2.2):0;
+      if(broken===!!seg.broken&&kick===(seg.kick||0))continue;
+      seg.base??=attr.array.slice(seg.first*3,seg.end*3);
+      seg.kick=kick;seg.broken=broken;
+      if(broken){
+        for(let i=seg.first;i<seg.end;i++){
+          const j=(i-seg.first)*3,x=seg.base[j]-seg.x,y=seg.base[j+1]-seg.y;
+          attr.setX(i,seg.x+x*.81-side*.49);
+          attr.setY(i,seg.y+max(.02,y*.55-side*.19*x));
+        }
+      }else{
+        attr.array.set(seg.base,seg.first*3);
+        if(kick){
+          const offset=-side*.64*carriage(s)*kick;
+          for(let i=seg.first;i<seg.end;i++)attr.array[i*3]+=offset;
+        }
+      }
+      attr.needsUpdate=true;
+    }
   }
   const rig=s.rig??1, sail=.18+(.51+.31*(s.sail??1))*rig;
   const t=Math.floor(time*(d.detail===2?24:9));
@@ -1113,8 +1498,25 @@ export function updateShip(group,s,time,wind){
       attr.needsUpdate=true;
     }
   }
-  for(const {mast,attr,base,ceiling,at,type} of d.sails){
+  for(const {mast,mesh,attr,base,ceiling,at,type} of d.sails){
     mast.rotation.y=.088*sin(wind-group.rotation.y)+.009*sin(time+at);
+    const holes=Math.floor(max(s.parts?.rigging||0,1-rig)*12);
+    if(holes!==(mesh.userData.tears||0)){
+      mesh.userData.tears=holes;
+      // Stable missing panels, with triangular tears at their edges.
+      // Retain the cloth coordinates for the wind and furl animations.
+      const geo=mesh.geometry;
+      if(!geo.index)geo.setIndex(new T.BufferAttribute(new Uint16Array(attr.count),1));
+      const indices=geo.index.array;
+      let count=0;
+      for(let i=0;i<attr.count;i+=6){
+        const hash=Math.abs(Math.sin(i*5.47+at*63)*747.21)%1;
+        if(!holes||hash>holes*.017)for(let k=0;k<3;k++)indices[count++]=i+k;
+        if(!holes||hash>holes*.011)for(let k=3;k<6;k++)indices[count++]=i+k;
+      }
+      geo.index.needsUpdate=true;
+      geo.setDrawRange(0,count);
+    }
     const square=type==='S';
     for(let k=0;k<attr.count;k++){
       const u=k*3,y=ceiling[k],v=y-base[u+1];

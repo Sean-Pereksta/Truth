@@ -31,12 +31,23 @@ export function rigging(scene){
   scene.add(wire,hook)
   return {z,wire,hook}
  }
- const tackles=[grapple(-.23),grapple(.24)]
+ const pairs=[[grapple(-.23),grapple(.24)]]
  function rail(s,side,z,out){
   out.set(side*hullHalf(s,z),s.deck+.86,z)
   s.view.localToWorld(out)
  }
  function tow(g,f,b){
+  let count=1
+  drawPair(g,f,b,pairs[0])
+  for(const t of g.tethers||[]){
+   const base=g.ships.find(a=>a.id===t.base),ship=g.ships.find(a=>a.id===t.ship)
+   if(!base?.view?.parent||!ship?.view?.parent)continue
+   const tackle=pairs[count++]??=[grapple(-.23),grapple(.24)]
+   drawPair({...t,t:g.t,incoming:true},base,ship,tackle)
+  }
+  for(let i=count;i<pairs.length;i++)for(const {wire,hook} of pairs[i])wire.visible=hook.visible=false
+ }
+ function drawPair(g,f,b,tackles){
   for(const {z,wire,hook} of tackles){
    wire.visible=hook.visible=!!b
    if(!b)continue

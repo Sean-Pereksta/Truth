@@ -1,10 +1,14 @@
+import {dutyCounts} from './duties.js'
 // Self-contained boarding and shore-party simulation. All positions are local
 // to the prize or island, so maneuvers and waves cannot displace a fighter.
 import { bearing, clamp, dist } from './voyage.js';
 import { ground } from './islands.js';
-import { freePoint,walkDeck,clearLine,pathTo } from './traversal.js';
+import { freePoint,walkDeck,clearLine,pathTo,knockedOverboard } from './traversal.js';
 import { gradeAt,fighterSkill,loseSpecialist } from './volunteers.js';
+import { decorateSoldier } from './soldiers.js';
 import { assaultLimit } from './stations.js';
+import { deckObstacles } from './ship.js';
+import { cut, bladePose } from './fencing.js';
 
 const {sin,cos,min,max,ceil,floor,abs,hypot,PI} = Math;
 const drift=amount=>(Math.random()*2-1)*amount;
@@ -14,7 +18,7 @@ const attackTime=(u,shot)=>u.hero?(shot?.37:.49):u.assault?.65:(shot?.89:.82);
 const available=(n,limit)=>max(0,min(limit,floor(n)));
 
 // The regular detachment leaves at least four hands on the flagship.
-export const boardingHands=flag=>available(flag.crew-4,min(9,ceil(Math.sqrt(flag.crew)*.42)+(flag.order==='Board'?3:0)));
+export const boardingHands=flag=>available(dutyCounts(flag).free-4,min(9,ceil(Math.sqrt(flag.crew)*.42)+(flag.order==='Board'?3:0)));
 
 // A full assault party on a captured cutter can crowd the hatch. Reserve
 // the captain's landing spot and spread each rank onto open planks.
@@ -78,34 +82,67 @@ export function begin(host,flag,hero,island=false,opponent=host){
       const marksman=!assault&&(base===1||i%3===1);
       const grade=assault?gradeAt(foe?opponent:flag,'assault',slot):1;
       const hp=assault?fighterSkill(grade).hp:officer?115:foe?66+min(16,host.kind??host.level):65+min(12,flag.xp||0);
-      fight.units.push({
+      fight.units.push(decorateSoldier({
         host,foe,x,z,y:island?ground(host,x,z):host.deck,a:foe?PI:0,move:0,
         hp,max:hp,grade,assault,variant:assault?1+slot%3*2:i+(foe?2:0),color:foe?opponent.color:flag.color,
         marksman,musket:marksman,pitch:0,ready:.24+.08*(i%4),
         reload:0,recoil:0,aimTime:0,aimAt:null,
         officer,action:marksman?'musket':'idle',phase:0,stun:0,attack:null,next:.32+.17*(i%4),
         pistol:officer&&!marksman?1.25:Infinity,side,turn:0,brace:0
-      });
+      },foe?opponent:flag,assault?'assault':'crew',slot));
     }
   }
   return fight;
 }
 
+function sameDeck(u,v){
+  return v?.hp>0&&!v.swimming&&!v.swing&&!v.entering&&u.host===v.host&&(v.level||0)===(u.level||0);
+}
 function closest(f,u,reach=Infinity){
-  let found=null;
-  if(u.foe&&f.hero.hp>0&&dist(u,f.hero)<=reach){found=f.hero;reach=dist(u,found);}
-  for(const other of f.units){
-    if(!other.hp||other.foe===u.foe)continue;
-    const d=dist(u,other);
-    if(d<reach){found=other;reach=d;}
+  const order=u.orders;
+  if(order==='focus'&&sameDeck(u,f.focus)&&f.focus.foe!==u.foe&&dist(u,f.focus)<reach)return f.focus;
+  let found=null,best=Infinity;
+  function compare(v){
+    if(!sameDeck(u,v)||v.foe===u.foe)return;
+    const d=dist(u,v);if(d>reach)return;
+    let score=d;
+    // Nearby attackers take precedence over a distant valuable target.
+    if(d>2.3){
+      if(order==='officers'||u.role?.sniper){
+        if(v.officer||v.hero)score*=.32;
+        else if(v.gun||v.marksman)score*=.66;
+      }
+      if(u.style==='aggressive'&&v.hp<(v.max||100)*.4)score*=.67;
+      if(u.style==='marine'&&u.leader&&dist(v,u.leader)<4)score*=.47;
+      if(u.role?.pellets||u.role?.blast){
+        let group=1;
+        for(const other of f.units)if(other!==v&&other.foe===v.foe&&sameDeck(v,other)&&dist(other,v)<2.55)group++;
+        score/=Math.min(3,group);
+      }
+    }
+    if(score<best){best=score;found=v;}
   }
+  compare(f.hero);
+  for(const v of f.units)compare(v);
+  if(order==='focus')f.focus=found;
   return found;
+}
+
+function friendInPath(f,u,v){
+  const dx=v.x-u.x,dz=v.z-u.z,len=dx*dx+dz*dz||1;
+  const risk=m=>{
+    if(m===u||!sameDeck(u,m)||m.foe!==u.foe)return false;
+    if(u.role?.blast&&dist(m,v)<=u.role.blast)return true;
+    const x=m.x-u.x,z=m.z-u.z,t=(dx*x+dz*z)/len;
+    return t>0&&t<1&&hypot(x-dx*t,z-dz*t)<.43+(u.role?.pellets?.085:0)*Math.sqrt(len)*t;
+  };
+  return risk(f.hero)||f.units.some(risk);
 }
 
 // Substep dashes, knockback and normal travel against the same walkable floor.
 function step(f,u,dx,dz){
-  const n=max(1,ceil(hypot(dx,dz)/.32)),h=f.host;
-  if(!f.island){walkDeck(h,u,dx,dz,0);return;}
+  const n=max(1,ceil(hypot(dx,dz)/.32)),h=u.host||f.host;
+  if(!h.r){walkDeck(h,u,dx,dz,0);return;}
   for(let j=0;j<n;j++){
     const x=u.x+dx/n,z=u.z+dz/n;
     {
@@ -120,7 +157,8 @@ function step(f,u,dx,dz){
 }
 function lineOfFire(f,u,v,height=1.24,endHeight=height){
   const start=u.y+height,end=v.y+endHeight;
-  if(!f.island)return clearLine(f.host,0,u,v,min(start,end)-f.host.deck,.05);
+  if(u.host&&v.host&&u.host!==v.host)return false;
+  if(!f.island)return clearLine(u.host||f.host,u.level||0,u,v,min(start,end)-u.y,.05);
   const n=ceil(dist(u,v)/.23);
   for(let i=1;i<n;i++){
     const p=i/n,y=ground(f.host,u.x+(v.x-u.x)*p,u.z+(v.z-u.z)*p);
@@ -139,10 +177,123 @@ function windup(u,v,shot,power){
 }
 function stagger(u,time){
   u.attack=null;u.stun=time;
+  if(u.hero)interrupt(u);
   if(u.marksman){u.aimAt=null;u.aimTime=0;}
   if(!u.hero||!u.musket){u.action='hurt';u.phase=0;}
 }
 
+// The same controls work on a quiet deck. Never serialize these temporary
+// practice targets or references to the rendered host into a voyage save.
+const drills=new WeakMap();
+function drill(h){
+  let f=drills.get(h);
+  if(f?.host!==h.host){
+    f={hero:h,host:h.host,island:!!h.host.r,units:[],t:0,
+      cd:{slash:0,guard:0,dash:0,rally:0},guard:0,perfect:0,dodge:0,rallied:0};
+    drills.set(h,f);
+  }
+  return f;
+}
+export function interrupt(h){
+  h.charging=h.guarding=false;h.held=h.charge=h.pull=0;
+  if(h.equipped){
+    h.equipped.reloadLeft=0;h.reload=0;
+    if(h.action==='reload'||h.action==='charge'||h.action==='guard')h.action='idle';
+  }
+}
+export function captainAction(h,f,action,emit=silent){
+  if(!h)return false;
+  f=f||drill(h);
+  if(action==='unguard'||action==='cancel'){
+    h.guarding=false;f.guard=f.perfect=0;
+    if(action==='cancel'){interrupt(h);h.attack=null;h.aiming=false;}
+    if(h.action==='guard')h.action='idle';
+    return true;
+  }
+  if(f.result||!h.hp||h.stun>0||h.swing||h.climb||h.swimming||h.stair||h.onSteps||h.mount){
+    if(action==='release'&&h.charging)interrupt(h);
+    return false;
+  }
+  if(action==='rally')return f.units.length>0&&strike(f,'rally',emit);
+  const yaw=h.heading??h.a;
+  if(action==='dash'){
+    if(f.cd.dash>0||h.air||h.dashTime>0||h.recovery>0)return false;
+    interrupt(h);h.attack=null;h.aiming=false;
+    const x=h.strafe||0,z=h.forward||(!x?-1:0);
+    const weight=h.gear?.weight??h.weapon?.weight??2;
+    const d=clamp(3.65-weight*.105,1.9,3.55)/hypot(x,z);
+    h.evade={x:(x*cos(yaw)-z*sin(yaw))*d,z:(-x*sin(yaw)-z*cos(yaw))*d,t:0};
+    h.dashTime=f.cd.dash=1.35;f.dodge=.205;h.action='dodge';f.guard=f.perfect=0;
+    return true;
+  }
+  if(h.musket&&h.weapon?.style!=='bayonet')return false;
+  if(h.evade||h.recovery>0)return false;
+  if(action==='guard'){
+    if(h.guarding||f.cd.guard>0||h.attack||(h.guardStrength??100)<=0)return false;
+    interrupt(h);h.aiming=false;h.a=yaw;
+    f.guard=.15;f.perfect=h.weapon?.parry??.2;f.cd.guard=.38;
+    h.guarding=true;h.action='guard';return true;
+  }
+  if(action==='press'&&h.guarding&&h.riposte>0){
+    h.guarding=false;f.guard=f.perfect=0;
+  }
+  if(h.attack||h.guarding||f.cd.slash>0)return false;
+  if(action==='press'&&!h.charging){
+    interrupt(h);h.aiming=false;h.charging=true;h.action='charge';h.a=yaw;return true;
+  }
+  if(action==='release'&&h.charging){
+    const a=h.attack=cut(h);
+    h.action='slash';h.phase=a.time/a.duration;h.a=a.heading;h.lastSide=a.side;
+    h.charging=false;h.held=h.charge=h.riposte=0;
+    f.cd.slash=a.duration-a.time;return true;
+  }
+  return false;
+}
+function updateCaptain(f,dt,emit){
+  const h=f.hero;
+  h.riposte=max(0,(h.riposte||0)-dt);
+  h.dashTime=max(0,(h.dashTime||0)-dt);
+  h.recovery=max(0,(h.recovery||0)-dt);
+  h.guardStrength=min(100,(h.guardStrength??100)+(h.guarding||h.stun>0?0:dt*23));
+  if(h.swing||h.swimming||h.climb||h.stair||h.onSteps||h.mount){
+    if(h.charging||h.guarding||h.evade||h.attack){
+      interrupt(h);h.attack=null;h.evade=null;f.guard=f.perfect=0;
+    }
+    h.stun=max(0,h.stun-dt);
+    return;
+  }
+  if(h.evade){
+    const a=h.evade,t=a.t;a.t=clamp(t+dt/.29);
+    const k=(1-t)**2-(1-a.t)**2;
+    step(f,h,k*a.x,k*a.z);h.phase=a.t;h.action='dodge';
+    if(a.t>=1)h.evade=null;
+  }else if(h.charging){
+    const previous=h.charge;
+    h.held=min(1.4,h.held+dt);h.charge=h.held/1.4;
+    if(previous<1&&h.charge>=1)emit('parry',h);
+    h.a=h.heading??h.a;h.action='charge';h.phase=h.charge;
+  }else if(h.guarding){
+    h.a=h.heading??h.a;h.action='guard';
+    h.guardStrength=max(0,h.guardStrength-dt*1.5);
+    if(!h.guardStrength){h.guarding=false;f.guard=f.perfect=0;stagger(h,.64);}
+  }else if(h.musket&&!h.attack){
+    h.stun=max(0,h.stun-dt);
+  }else if(!animate(f,h,dt,emit)){
+    if(h.action==='repair'||h.action==='load')return;
+    h.action=f.guard>0?'guard':h.air?'jump':'idle';
+    if(h.air)h.phase=clamp(h.air.t/.79);
+  }
+}
+function cool(f,dt){
+  f.t+=dt;
+  for(const k of Object.keys(f.cd))f.cd[k]=max(0,f.cd[k]-dt);
+  for(const k of ['guard','perfect','dodge','rallied'])f[k]=max(0,f[k]-dt);
+}
+export function captainTick(h,dt,emit=silent){
+  if(!h)return;
+  const f=drill(h);
+  cool(f,dt);updateCaptain(f,dt,emit);
+}
 export function strike(f,action,emit=silent){
   if(!f||f.result||!(action in f.cd)||f.cd[action]>0)return false;
   const u=f.hero;
@@ -168,25 +319,40 @@ export function strike(f,action,emit=silent){
 }
 
 function hurt(f,u,v,power,shot,emit){
-  if(!v.hp)return;
+  if(!v.hp||v.swing||v.swimming)return;
   if(v.hero){
-    if(f.dodge>0)return;
-    if(!v.musket&&v.action==='guard'&&!shot){
-      v.a=bearing(v,u);emit('parry',v);
-      if(f.perfect>0){stagger(u,.98);step(f,u,sin(u.a)*1.05,cos(u.a)*1.05);return;}
-      power=2;
+    if(f.dodge>0||(!shot&&v.host!==f.host))return;
+    if(!shot&&v.action==='guard'&&cos(bearing(v,u)-v.a)>=cos(70*PI/180)){
+      emit('parry',v);
+      if(f.perfect>0){
+        f.perfect=0;v.riposte=1.35;v.guardStrength=min(100,(v.guardStrength??100)+25);
+        stagger(u,.98);step(f,u,sin(u.a)*1.05,cos(u.a)*1.05);return;
+      }
+      const cost=(u.attack?.heavy?102:power*1.5)/(v.gear?.guard||1);
+      v.guardStrength=max(0,(v.guardStrength??100)-cost);
+      if(!v.guardStrength||u.attack?.heavy){
+        stagger(v,.72);power*=.73;f.guard=f.perfect=0;
+      }else power=min(4,power*.15);
     }
+    power*=1-(v.gear?.armor||0);
   }else if(v.brace>0&&!shot){
-    emit('parry',v);power*=.36;
+    emit('parry',v);
+    if(v.perfectUntil>f.t){stagger(u,.75);v.counterUntil=f.t+1.1;return;}
+    if((u.attack?.scale||1)*(u.weapon?.guardBreak||1)>=2){
+      v.brace=0;stagger(v,.85);
+    }else power*=.36;
   }
+  if(!v.hero&&u.hero&&v.role?.armor)power*=1-clamp(v.role.armor,0,.65)*(1-(u.weapon?.pierce||0));
   const damage=Math.round(power*(!u.foe&&f.rallied>0?1.33:1));
   v.hp=max(0,v.hp-damage);
   if(damage>4){
     // The final part of a committed enemy swing can only be interrupted by
     // a heavy finisher, pistol shot or parry. Light cuts cannot stunlock a crew.
-    if(!v.attack||(!v.hero&&(v.phase<.22||damage>=33)))stagger(v,v.hero?.105:u.hero?.28:.14);
-    const a=bearing(u,v),push=shot?.77:u.hero?.48:.15;
-    if(!v.entering)step(f,v,-sin(a)*push,-cos(a)*push);
+    const scale=shot?1:u.attack?.scale||1;
+    if(!v.attack||(!v.hero&&(v.phase<.22||damage>=33)))stagger(v,max(v.stun||0,v.hero?.105:u.hero?(scale>=1.6?.68:.28):.14));
+    const a=bearing(u,v),push=(u.weapon?.knock||1)*(shot?.77:u.hero?.48*scale**1.65:u.attack?.heavy?1.5:.15);
+    const dx=-sin(a)*push,dz=-cos(a)*push;
+    if(!v.entering&&v.hp>0&&!(push>.95&&knockedOverboard(f,v,dx,dz)))step(f,v,dx,dz);
     emit('hit',v);
   }
   if(v.hp===0){
@@ -194,17 +360,17 @@ function hurt(f,u,v,power,shot,emit){
     if(v.hero)return;
     if(v.foe)f.foes--;else f.allies--;
     if(!v.foe||!f.island){
-      const ship=v.foe?f.opponent:f.flag,roster=v.specialist?'musketeers':v.assault?'assault':'crew';
+      const ship=v.origin||(v.foe?f.opponent:f.flag),roster=v.specialist?'musketeers':v.assault?'assault':'crew';
       if(roster==='crew')ship.crew=max(0,ship.crew-1);
-      else loseSpecialist(ship,roster,v.grade);
+      else loseSpecialist(ship,roster,v.grade,-1,v.role?.id);
       if(v.station&&!v.specialist&&!v.station.id.startsWith('watch:'))ship.detached?.delete(v.station.id);
     }
   }
 }
 // Shot collision belongs to the projectile simulation. Applying damage here
 // keeps casualty counts, hit reactions and boarding morale in one place.
-export function musketHit(f,shooter,victim,power,emit=silent){
-  if(!f||f.result||!victim?.hp||!shooter||shooter.foe===victim.foe||
+export function musketHit(f,shooter,victim,power,emit=silent,friendlyFire=false){
+  if(!f||f.result||!victim?.hp||!shooter||(!friendlyFire&&shooter.foe===victim.foe)||
      !Number.isFinite(power)||power<=0)return 0;
   const before=victim.hp;
   hurt(f,shooter,victim,power,true,emit);
@@ -213,14 +379,15 @@ export function musketHit(f,shooter,victim,power,emit=silent){
 
 const loadSeconds=4.05, recoilSeconds=.28;
 function musketAI(f,u,v,d,dt,emit){
-  // Once the melee line falls, one marksman presses forward with a cutlass
-  // while the others cover the approach. Avoid a permanent ranged standoff.
+  const role=u.role,load=role?.load||loadSeconds;
+  const range=role?.pellets?13:role?.sniper?69:role?.id==='pirate'?17:39;
   const press=f.t>10&&!f.units.some(m=>m.hp&&m.foe===u.foe&&!m.marksman)&&
     f.units.find(m=>m.hp&&m.foe===u.foe)===u;
-  // Re-equip only after the enemy backs away. Preserve an unfinished reload
-  // while the sword is in use, and require a fresh sight picture afterwards.
-  if(press||d<(u.musket?3.25:5)){
+  const close=role?.bayonet&&u.reload?8:role?.pellets&&!u.reload?1.95:3.25;
+  if(press||d<(u.musket?close:5)){
     u.musket=false;u.pitch=0;u.aimAt=null;u.aimTime=0;u.recoil=0;
+    // A bayonet remains usable even with an empty barrel.
+    if(u.reload>0&&role?.bayonet)u.reload=max(0,u.reload-dt*.3);
     return false;
   }
   u.musket=true;
@@ -231,34 +398,49 @@ function musketAI(f,u,v,d,dt,emit){
   }
   if(u.reload>0){
     u.reload=max(0,u.reload-dt);
-    u.action='reload';u.phase=1-u.reload/loadSeconds;u.pitch=0;
+    u.action='reload';u.phase=clamp(1-u.reload/load);u.pitch=0;
+    if(u.orders!=='stay'&&(role?.sniper&&d<12||role?.id==='scout'||role?.id==='pirate')){
+      const yaw=u.a+(role.sniper?PI:u.side*1.24);
+      step(f,u,-sin(yaw)*dt*1.5,-cos(yaw)*dt*1.5);u.move=.56;
+    }
     return true;
   }
   u.action='musket';u.pitch=0;
-  if(d>39||!lineOfFire(f,u,v)){
+  if(u.orders==='hold'||u.orders==='cover'){
+    u.aimAt=null;u.aimTime=0;return true;
+  }
+  if(d>range||!lineOfFire(f,u,v)){
     u.aimAt=null;u.aimTime=0;
     return false;
   }
   if(f.t<u.ready)return true;
-  if(!u.aimAt || !u.aimAt.hp || dist(u,u.aimAt)>39 || !lineOfFire(f,u,u.aimAt)){
+  if(u.aimAt!==v||!sameDeck(u,u.aimAt)){
     u.aimAt=v;u.aimTime=0;
-    u.sight={x:v.x,y:v.y,z:v.z,yaw:drift(.043),rise:drift(.017)};
+    const spread=role?.drift||1;
+    u.sight={x:v.x,y:v.y,z:v.z,yaw:drift(.043*spread),rise:drift(.017*spread)};
   }
-  const target=u.aimAt,sight=u.sight;
-  const duration=.73+.075*(u.variant%4);
+  const sight=u.sight,duration=role?.aim||.73+.075*(u.variant%4);
   u.aimTime+=dt;u.phase=clamp(u.aimTime/duration);
-  // Track with some delay, then hold the aim through the trigger pull.
   if(duration-u.aimTime>.2){
     const k=1-Math.exp(-dt*6);
-    for(const axis of ['x','y','z'])sight[axis]+=(target[axis]-sight[axis])*k;
+    for(const axis of ['x','y','z'])sight[axis]+=(v[axis]-sight[axis])*k;
   }
   u.action='aim';u.a=bearing(u,sight)+sight.yaw;
-  const range=dist(u,sight),y=sight.y+1.18+range*sight.rise;
-  u.pitch=Math.atan2(u.y+1.44-y,range);
+  const distance=dist(u,sight),y=sight.y+1.18+distance*sight.rise;
+  u.pitch=Math.atan2(u.y+1.44-y,distance);
   if(u.phase===1){
-    u.recoil=recoilSeconds;u.reload=loadSeconds;
+    if(friendInPath(f,u,v)){
+      u.aimAt=null;u.aimTime=0;
+      if(u.orders!=='stay'){
+        step(f,u,cos(u.a)*dt*u.side*3,-sin(u.a)*dt*u.side*3);
+        u.move=1;
+      }
+      return true;
+    }
+    if(role?.volley&&f.t%1.2>.19){u.aimTime=max(0,duration-.23);return true;}
+    u.recoil=recoilSeconds;u.reload=load;
     u.action='fire';u.phase=0;u.aimAt=null;u.aimTime=0;
-    emit('musket',u,{x:u.x-sin(u.a)*range,y,z:u.z-cos(u.a)*range,pitch:u.pitch});
+    emit('musket',u,{x:u.x-sin(u.a)*distance,y,z:u.z-cos(u.a)*distance,pitch:u.pitch});
   }
   return true;
 }
@@ -281,19 +463,36 @@ const arc=[
   [ .49,1.32,-.18, 1.27,1.05, -.21]
 ];
 function sweep(f,u,a,previous,emit){
-  const stop=u.hero?(a.power>=33?3:2):1;
+  const stop=a.weapon?(a.thrust?2:4):u.hero?(a.power>=33?3:2):1;
   if(previous>=.58||u.phase<.36||a.struck.size>=stop)return;
   const first=max(0,(previous-.36)*50),last=min(arc.length-1,(u.phase-.36)*50);
   const left=sin(a.heading),forward=cos(a.heading);
-  const nearby=[f.hero,...f.units].filter(v=>v.hp&&u.foe!==v.foe&&
-    !a.struck.has(v)&&dist(u,v)<2.15);
+  const nearby=[f.hero,...f.units].filter(v=>v.hp&&u.foe!==v.foe&&!v.swimming&&!v.swing&&
+    v.host===u.host&&(u.level||0)===(v.level||0)&&!a.struck.has(v)&&dist(u,v)<(a.reach||1.72)+.5);
+  const solid=a.weapon&&!f.island?deckObstacles(u.host,u.level||0):null;
   // Limit tip travel per sample to about .15 m even on a long frame.
-  const steps=max(1,ceil((last-first)*3));
-  for(let i=0;i<=steps&&nearby.length;i++){
+  const steps=max(1,ceil((last-first)*(a.reach>2?6:3)));
+  for(let i=0;i<=steps&&(nearby.length||a.weapon);i++){
     const phase=first+(last-first)*i/steps,j=min(arc.length-2,floor(phase));
     const pose=arc[j],next=arc[j+1];
-    const part=k=>pose[k]+(next[k]-pose[k])*(phase-j);
+    const blade=a.weapon&&bladePose(a,.36+phase*.02);
+    const part=k=>blade?blade[k]:pose[k]+(next[k]-pose[k])*(phase-j);
     const x=part(0),y=part(1),z=part(2),dx=part(3)-x,dz=part(5)-z;
+    // A hit against a mast ends the stroke. A later target on the clear
+    // side of that mast cannot be struck by the same interrupted swing.
+    if(blade){
+      const n=ceil(a.reach/.135);
+      for(let k=0;k<=n;k++){
+        const t=k/n,bx=x+dx*t,bz=z+dz*t;
+        const px=u.x+forward*bx+left*bz,pz=u.z-left*bx+forward*bz;
+        const py=u.y+y+(part(4)-y)*t;
+        if(f.island?ground(f.host,px,pz)==null:solid.some(b=>
+          abs(px-b.x)<b.w*.5+.02&&abs(pz-b.z)<b.d*.5+.02&&py<u.host.deck-(u.level||0)*2.65+b.h)){
+          u.recovery=.17+a.recovery;u.attack=null;u.action='hurt';u.phase=.2;u.stun=.13;
+          emit('parry',{...u,x:px,y:py-1.2,z:pz});return;
+        }
+      }
+    }
     for(const v of nearby){
       if(a.struck.has(v))continue;
       const vx=v.x-u.x,vz=v.z-u.z;
@@ -309,12 +508,13 @@ function sweep(f,u,a,previous,emit){
   }
 }
 
-// The pistol traces a single 26 m shot. An intervening ally stops it safely.
+// Legacy strike('shoot') callers have no live projectile scene. In the
+// game both the captain's firearm and officer sidearms use powder rounds.
 function pistol(f,u,a,emit){
   const s=sin(a.heading),c=cos(a.heading);
   let nearest=26,hit=null;
   for(const v of [f.hero,...f.units]){
-    if(v===u||!v.hp)continue;
+    if(v===u||!v.hp||v.host!==u.host||v.swimming||v.swing)continue;
     const x=v.x-u.x,z=v.z-u.z;
     const cross=x*c-z*s+.12,along=-x*s-z*c;
     if(along<=0||abs(cross)>.39)continue;
@@ -336,75 +536,200 @@ function animate(f,u,dt,emit){
   const previous=u.phase;
   a.time+=dt;u.phase=min(1,a.time/a.duration);
   if(!a.fired&&u.phase>=(a.shot?.43:.36)){
-    a.fired=true;emit(a.shot?'pistol':'slash',u);
-    if(a.shot)pistol(f,u,a,emit);
+    a.fired=true;
+    if(a.shot&&!u.hero){
+      const x=sin(a.heading),z=cos(a.heading);
+      emit('musket',u,{x:u.x-.12*z-26*x,z:u.z+.12*x-26*z,
+        y:u.y+1.42+26*a.slope,pistol:a.power,yaw:a.heading});
+    }else{
+      emit(a.shot?'pistol':'slash',u);
+      if(a.shot)pistol(f,u,a,emit);
+    }
   }
   if(!a.shot)sweep(f,u,a,previous,emit);
-  if(u.phase>=1){u.attack=null;u.action='idle';}
+  if(u.attack&&u.phase>=1){
+    if(a.weapon)u.recovery=a.struck.size?a.recovery*.25:a.recovery+.48*a.charge**2;
+    u.attack=null;u.action='idle';
+  }
   return true;
 }
+// Decide a few times per second. Animation, collisions and short-range
+// reactions still run on every simulation step.
+function incoming(f,u){
+  const balls=f.hero.voyage?.balls;
+  if(!balls?.length||f.island||u.level||u.orders==='stay'||u.evading>0||u.evadeAgain>f.t)return;
+  const h=u.host,c=cos(h.a),s=sin(h.a),x=h.x+u.x*c+u.z*s,z=h.z+u.z*c-u.x*s;
+  for(const b of balls){
+    const dx=x-b.x,dz=z-b.z;
+    if(abs(dx)>68||abs(dz)>68||b.source===h.id)continue;
+    const vx=b.vx+h.speed*s,vz=b.vz+h.speed*c;
+    const t=(dx*vx+dz*vz)/(vx*vx+vz*vz||1);
+    if(t<.15||t>.55||t>b.life)continue;
+    const y=b.y+(b.vy-.5*(b.gravity||9.81)*t)*t;
+    if(y<u.y-.7||y>u.y+2.3||hypot(dx-vx*t,dz-vz*t)>1.54)continue;
+    // Step perpendicular to the predicted path, toward the nearest edge
+    // of the danger area. Deck collision can still trap a crowded sailor.
+    const angle=Math.atan2(vx,vz)-h.a;
+    const dir=dx*vz<dz*vx?-1:1;
+    u.evadeX=cos(angle)*dir;u.evadeZ=-sin(angle)*dir;
+    u.evading=.24;u.evadeAgain=f.t+1.75;
+    u.aimAt=null;u.aimTime=0;u.brace=0;
+    return;
+  }
+}
+function think(f,u){
+  const s=u.origin||(u.foe?f.opponent:f.flag);
+  const next=s.soldierOrder||'free';
+  if(u.orders!==next){
+    u.orders=next;
+    u.post=next==='stay'?{x:u.x,z:u.z}:null;
+    u.path=null;
+  }
+  incoming(f,u);
+  u.leader=f.units.find(v=>v!==u&&v.foe===u.foe&&v.officer&&sameDeck(u,v));
+  u.target=closest(f,u);
+  u.thinkAt=f.t+.27-.06*(u.foe?(f.difficulty??1):1)+.017*(u.variant%5);
+  u.goal=null;
+  const v=u.target;if(!v)return;
+  const d=dist(u,v);
+  // Take cover on the far side of a fitting from the observed shooter.
+  const seeking=next==='cover'||(v.aiming||v.aimAt===u)&&(u.reload>0&&u.role||!u.marksman)&&u.style!=='aggressive'||u.role?.id==='pirate'&&u.reload;
+  if(seeking&&!f.island&&d>3){
+    let nearest=8;
+    for(const b of deckObstacles(u.host,u.level||0)){
+      if(b.h<.8)continue;
+      const a=bearing(v,b);
+      const p={x:b.x-sin(a)*(b.w*.5+.55),z:b.z-cos(a)*(b.d*.5+.55)};
+      const r=dist(u,p);
+      if(r<nearest&&clearLine(u.host,u.level||0,u,p)){
+        nearest=r;u.goal=p;
+      }
+    }
+    if(u.goal)return;
+  }
+  if(next==='stay')u.goal=u.post;
+  else if(next==='follow'&&sameDeck(u,f.hero)&&dist(u,f.hero)>3.3)u.goal=f.hero;
+  else if(!f.island&&(next==='defend'||u.role?.pellets&&d>13)){
+    u.goal=freePoint(u.host,u.level||0,u.side*1.68,u.host.length*.22-1.68);
+  }else if(u.style==='marine'&&u.leader&&u.leader.hp<u.leader.max*.63&&dist(u,u.leader)>2.4){
+    u.goal=u.leader;
+  }else if(u.style==='officer'&&u.hp<u.max*.33&&d<5){
+    u.goal=f.units.find(m=>m!==u&&m.foe===u.foe&&sameDeck(u,m)&&dist(m,v)>d+2);
+  }
+}
+
 function ai(f,u,dt,emit){
+  if(u.entering||u.swimming||u.swing)return;
   u.move=0;
-  // A moving target can pull the last segment of a route across the
-  // very corner of a hatch or mast. Recover before either axis locks.
-  if(!f.island&&!clearLine(f.host,0,u,u)){
-    Object.assign(u,freePoint(f.host,0,u.x,u.z));
+  const host=u.host||f.host,level=u.level||0;
+  if(!f.island&&!clearLine(host,level,u,u)){
+    Object.assign(u,freePoint(host,level,u.x,u.z));
     u.path=null;
   }
   if(animate(f,u,dt,emit))return;
-  const v=closest(f,u);if(!v)return;
-  const d=dist(u,v);
+  if(u.target&&!sameDeck(u,u.target)||f.t>=u.thinkAt||!u.orders||u.orders!==((u.origin||(u.foe?f.opponent:f.flag)).soldierOrder||'free'))think(f,u);
+  if(u.evading>0&&u.evadeX!=null){
+    u.evading=max(0,u.evading-dt);
+    step(f,u,u.evadeX*dt*6.8,u.evadeZ*dt*6.8);
+    u.move=1;u.action='idle';
+    if(!u.evading)u.evadeX=u.evadeZ=null;
+    return;
+  }
+  const v=u.target;
+  if(!v){u.action=u.musket?'musket':'idle';return;}
+  const d=dist(u,v),role=u.role,style=u.style;
+  const difficulty=u.foe?(f.difficulty??1):1;
   u.a=bearing(u,v);u.phase=0;
   if(u.brace>0){u.brace-=dt;u.action='guard';return;}
   u.action='idle';
-  if(u.marksman&&musketAI(f,u,v,d,dt,emit))return;
-  // Route around the quay's barrels and stalls via the clear central street.
+  if(u.evading>0){
+    u.evading=max(0,u.evading-dt);
+    step(f,u,cos(u.a)*u.side*dt*7,-sin(u.a)*u.side*dt*7);
+    u.move=1;return;
+  }
+  const thrust=role?.bayonet||role?.pike,reach=role?.pike?2.59:role?.bayonet?2.22:1.74;
+  // A duelist reacts to a tell with a finite delay and cannot chain
+  // sidesteps or parries. An aggressive sailor tries to interrupt it.
+  if(d<2.65&&(v.attack&&!v.attack.shot||v.charging)){
+    if(u.reaction==null)u.reaction=f.t+.21-.046*difficulty+Math.random()*.08;
+    if(f.t>=u.reaction&&f.t>=(u.reactAgain||0)){
+      u.reactAgain=f.t+1.3+Math.random()*.7;
+      if(style==='duelist'&&(v.charging||v.attack?.heavy)&&u.orders!=='stay'){
+        u.evading=.23;u.side=-u.side;return;
+      }
+      if(style==='defensive'||style==='duelist'||style==='officer'){
+        u.brace=.53;u.action='guard';
+        u.perfectUntil=style==='duelist'?f.t+.15:0;
+        return;
+      }
+      if(style==='aggressive'&&v.charging)u.next=min(u.next,f.t);
+    }
+  }else u.reaction=null;
+  const atPost=!u.goal||dist(u,u.goal)<(u.goal===f.hero?2.5:.72);
+  if(u.marksman&&(atPost||d<=3.3)&&musketAI(f,u,v,d,dt,emit))return;
   if(f.island&&d<4&&!lineOfFire(f,u,v)){
-    const side=u.x>0?-1:1;
-    const dz=abs(u.x)<1?Math.sign(v.z-u.z):0;
+    const side=u.x>0?-1:1,dz=abs(u.x)<1?Math.sign(v.z-u.z):0;
     step(f,u,abs(u.x)<1?0:side*dt*2.7,dz*dt*2.7);
     u.move=1;return;
   }
-  if(!f.island&&!clearLine(f.host,0,u,v)){
-    if(!u.path?.length||f.t>u.rethink){
-      u.path=pathTo(f.host,0,u,v)||[];
-      u.rethink=f.t+.9;
+  const goal=u.goal&&d>reach?u.goal:v;
+  if(!f.island&&!clearLine(host,level,u,goal)){
+    if(!u.path||f.t>u.rethink){
+      u.path=pathTo(host,level,u,goal)||[];
+      u.rethink=f.t+.72+.04*(u.variant%5);
     }
-    const p=u.path[0]
+    const p=u.path[0];
     if(p){
-      const walk=min(dt*2.8,dist(u,p))
-      u.a=bearing(u,p);u.move=1
-      // Follow the same checked segments as manual stair approaches.
-      u.x-=sin(u.a)*walk;u.z-=cos(u.a)*walk;
-      if(dist(u,p)<.001)u.path.shift()
-      return
+      const walk=min(dt*(role?.speed||2.8),dist(u,p));
+      u.a=bearing(u,p);u.move=1;
+      step(f,u,-sin(u.a)*walk,-cos(u.a)*walk);
+      if(dist(u,p)<.01)u.path.shift();
+      return;
     }
   }else u.path=null;
-  if(f.t>=u.pistol&&d>3&&d<19&&lineOfFire(f,u,v)){
+  if(f.t>=u.pistol&&u.orders!=='hold'&&d>3&&d<19&&lineOfFire(f,u,v)&&!friendInPath(f,u,v)){
     u.pistol=f.t+6.5;u.next=f.t+1.45;
     windup(u,v,true,14);return;
   }
-  if(d<1.74&&f.t>=u.next){
-    u.next=f.t+1.18+.095*(u.variant%4);
-    if((u.turn++ + u.variant)%5===4){u.brace=.52;u.action='guard';return;}
-    windup(u,v,false,u.officer?19:u.assault?fighterSkill(u.grade).cut:u.foe?13:11);
+  const riposte=u.counterUntil>f.t;
+  if(d<reach&&(f.t>=u.next||riposte)){
+    const heavy=style==='heavy'&&u.turn%2===1||v.guarding&&style!=='duelist'&&Math.random()<.55;
+    const bonus=u.leader&&dist(u,u.leader)<6&&u.leader.role?.style==='officer'?1.12:1;
+    const base=role?role.cut+3*(u.grade-1):u.officer?19:u.assault?fighterSkill(u.grade).cut:u.foe?13:11;
+    u.turn++;
+    u.next=f.t+(heavy?1.82:style==='aggressive'?.89:1.11)+Math.random()*.31+.1*(1-difficulty);
+    windup(u,v,false,base*bonus*(riposte?1.62:heavy?1.54:1));
+    if(thrust)Object.assign(u.attack,{weapon:role,side:1,thrust:true,reach,charge:0,recovery:.1});
+    if(heavy){u.attack.duration=1.35;u.attack.heavy=true;u.attack.scale=2;}
+    if(riposte||v.recovery>0||v.charging&&style==='aggressive')u.attack.duration*=.71;
+    u.counterUntil=0;
     return;
   }
-  // Circle into openings. Avoid stacking a boarding party on one point.
+  if(atPost&&(u.goal||u.orders==='cover')){
+    u.action='guard';u.brace=.16;return;
+  }
   let dx=0,dz=0;
-  if(d>1.43){
-    const speed=(u.assault?3.6:u.foe?2.5:3.05)+.17*(u.variant%3);
+  const speed=role?.speed||((u.assault?3.6:u.foe?2.5:3.05)+.17*(u.variant%3));
+  if(goal!==v){
+    u.a=bearing(u,goal);
+    dx=-sin(u.a)*speed;dz=-cos(u.a)*speed;
+  }else if(d>reach-.28||style==='duelist'||v.guarding){
     let flank=clamp((d-1.6)*.26,0,.32)*u.side;
-    // Follow the open lane if circling would push against a fitting.
-    if(!f.island&&flank&&!clearLine(f.host,0,u,{x:u.x-sin(u.a+flank)*.55,z:u.z-cos(u.a+flank)*.55}))flank=0;
+    if(d<3.2&&(v.guarding||style==='duelist'))flank=u.side*(d<reach?1.69:.72);
+    if(!f.island&&flank&&!clearLine(host,level,u,{x:u.x-sin(u.a+flank)*.55,z:u.z-cos(u.a+flank)*.55}))flank=0;
     dx=-sin(u.a+flank)*speed;dz=-cos(u.a+flank)*speed;
   }
   for(const m of f.units){
-    if(m===u||!m.hp)continue;
-    const r=dist(u,m);if(r>1.05)continue;
+    if(m===u||!sameDeck(u,m))continue;
+    const r=dist(u,m);
+    if(r<3&&u.foe===m.foe&&m.aimAt&&sin(m.a)*(m.x-u.x)+cos(m.a)*(m.z-u.z)>0){
+      const across=(u.x-m.x)*cos(m.a)-(u.z-m.z)*sin(m.a);
+      if(abs(across)<.58){dx+=cos(m.a)*2*u.side;dz-=sin(m.a)*2*u.side;}
+    }
+    if(r>1.05)continue;
     const k=(1.05-r)*5/max(.12,r);dx+=(u.x-m.x)*k;dz+=(u.z-m.z)*k;
   }
-  if(dist(u,f.hero)<.84){dx+=(u.x-f.hero.x)*5;dz+=(u.z-f.hero.z)*5;}
+  if(sameDeck(u,f.hero)&&dist(u,f.hero)<.84){dx+=(u.x-f.hero.x)*5;dz+=(u.z-f.hero.z)*5;}
   u.move=clamp(hypot(dx,dz)/2.8);
   if(u.move>.01)step(f,u,dx*dt,dz*dt);
 }
@@ -413,21 +738,14 @@ export function fightTick(f,dt,emit=silent){
   if(f.result)return f.result;
   const boarding=f.members&&!f.defending;
   if(boarding&&!f.landed)return '';
-  f.t+=dt;const h=f.hero;
-  for(const k of Object.keys(f.cd))f.cd[k]=max(0,f.cd[k]-dt);
-  for(const k of ['guard','perfect','dodge','rallied'])f[k]=max(0,f[k]-dt);
-  if(h.musket){
-    // Player aim and load animation run in the input/weapon controller.
-    h.attack=null;h.stun=max(0,h.stun-dt);
-  }else if(!animate(f,h,dt,emit)){
-    h.action=(h.guarding||f.guard>0)?'guard':h.air?'jump':'idle';
-    if(h.air)h.phase=clamp(h.air.t/.79);
-  }
-  for(const u of f.units)if(u.hp>0)ai(f,u,dt,emit);
+  const h=f.hero;
+  cool(f,dt);updateCaptain(f,dt,emit);
+  for(const u of f.units)if(u.hp>0&&!u.swimming&&!u.swing)ai(f,u,dt,emit);
+  const aboard=h.host===f.host&&!h.swimming&&!h.swing;
   let held=0;
   for(const zone of f.zones){
-    let control=dist(h,zone)<zone.radius?2:0;
-    for(const u of f.units)if(u.hp&&dist(u,zone)<zone.radius)control+=u.foe?-1:1;
+    let control=aboard&&!h.level&&dist(h,zone)<zone.radius?2:0;
+    for(const u of f.units)if(u.hp&&u.host===f.host&&!u.level&&!u.swimming&&dist(u,zone)<zone.radius)control+=u.foe?-1:1;
     zone.progress=clamp(zone.progress+dt*clamp(control,-2,2)*.26);
     if(zone.progress===1)held++;
   }
@@ -435,11 +753,11 @@ export function fightTick(f,dt,emit=silent){
   // regular watch count are separate from the fighters we must defeat.
   if(boarding)f.foes=f.members.filter(u=>u.foe&&u.hp>0).length;
   f.resolve=max(0,100-82*(f.starting-f.foes)/max(1,f.starting)-held*23);
-  // A ship with no defenders surrenders even if the captain was wounded
-  // in that same exchange. Island landings and repelling a raid are separate.
-  const cleared=boarding&&!f.foes;
+  // A simultaneous final hit still wins on the prize. A captain who
+  // drowns before getting back aboard cannot claim it.
+  const cleared=boarding&&aboard&&!f.foes;
   if(!h.hp&&!cleared)f.result='lose';
-  else if(!f.foes||(held>=2&&f.resolve<=0)){
+  else if((aboard||f.defending)&&(!f.foes||(held>=2&&f.resolve<=0))){
     f.surrendered=f.foes>0;
     f.resolve=0;f.result='win';emit('victory',h);
   }

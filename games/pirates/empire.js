@@ -1,4 +1,4 @@
-import {active,classes,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet} from './voyage.js'
+import {active,classes,gunWatch,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet} from './voyage.js'
 
 // Legacy ports keep their IDs. Transfer crew, holdings and local offsets to the new chart.
 export function upgradeVoyage(g){
@@ -28,6 +28,12 @@ export function upgradeVoyage(g){
  g.loot??=[];g.fast=false
  for(const s of g.ships){
   const k=classes[s.kind],max=hullStrength(s.kind,s.refit[0])
+  // Expand undamaged, untouched NPC garrisons once. Saved player hires,
+  // prizes, specialist assignments and all recorded losses take priority.
+  if(s.musketBerths==null&&s.faction&&s.guard!=null&&!s.squads&&!s.training&&s.crew===k.crew&&
+     s.hp===s.max&&s.musketeers===Math.min(7,1+Math.floor(s.kind/3))&&s.lastHit==null)
+   s.musketeers=gunWatch(s.kind,s.id)
+  s.musketBerths=k.musketBerths
   if(s.max!==max){s.hp=s.hp/s.max*max;s.max=max}
   if(s.beam!==k.beam||s.length!==k.length){
    for(const h of s.holes){h.x*=k.beam/s.beam;h.z*=k.length/s.length}
@@ -53,7 +59,8 @@ export function surrender(g,p,note,assault=false){
  g.gold+=550
  if(g.target===-1-p.id)g.target=null
  const n=holdings(g,p)
- note(p.name+' captured  ·  +550 gold  ·  '+(n===12?'Region held +50% income':n===7?'Majority +25% income':n+'/12 in '+g.regions[p.region].name))
+ const reward=g.reward?.('fort','fort:'+p.id)
+ note(p.name+' captured  ·  +550 gold  ·  '+(n===12?'Region held +50% income':n===7?'Majority +25% income':n+'/12 in '+g.regions[p.region].name)+(reward?' · '+reward:''))
  return true
 }
 
@@ -68,7 +75,7 @@ export function wreck(g,s,note){
  for(let i=0;i<count;i++){
   const at=point(s,(i%2?1:-1)*(s.beam*.55+3),s.length*((i+.5)/count-.5)*.79)
   let coins=Math.floor(total/count)+(i<total%count?1:0)
-  g.loot.push({...at,id:s.id*4+i,coins,wood:1+Math.floor(s.kind/6),age:0,collected:null})
+  g.loot.push({...at,id:s.id*4+i,drop:i===0?(s.kind>=19?'legend':s.kind>=12?'elite':'wreck'):null,coins,wood:1+Math.floor(s.kind/6),age:0,collected:null})
  }
  if(dist(flagship(g),s)<450)note(s.name+' sunk  ·  Sail over the floating treasure')
 }
@@ -84,8 +91,9 @@ export function salvage(g,dt,note,sound){
    const v=local(s,chest)
    if(Math.hypot(v.x,Math.max(0,Math.abs(v.z)-s.length*.32))>s.beam*.5+9)continue
    chest.collected=0;g.gold+=chest.coins;g.wood+=chest.wood
+   const loot=chest.drop&&g.reward?.(chest.drop,'wreck:'+chest.id)
    if(s===f||dist(f,s)<320){
-    note('Recovered '+chest.coins+' gold  ·  '+chest.wood+' timber')
+    note('Recovered '+chest.coins+' gold  ·  '+chest.wood+' timber'+(loot?' · '+loot:''))
     sound.play('coin')
    }
    break

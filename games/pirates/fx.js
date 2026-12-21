@@ -103,7 +103,11 @@ const fragmentShader = `
 const CLOUD=0, DROP=1, EMBER=2, FLAME=3, FOAM=4, GLOW=5;
 const rand=Math.random, signed=()=>rand()*2-1;
 const spray=0xacf2ff, foam=0xfaffff;
-export function createFX(scene) {
+export function createFX(scene,g={}) {
+  const skipped={};
+  const fraction=key=>(g.graphics?.[key]??100)/100;
+  const flash=new T.PointLight(0xffa03a,0,12,1.6);
+  scene.add(flash);
   const max=2600, maxChips=320;
   const plane=new T.PlaneGeometry(1,1);
   const geometry=new T.InstancedBufferGeometry();
@@ -137,6 +141,8 @@ export function createFX(scene) {
   const particles=pool(max), timber=pool(maxChips);
   let active=0, count=0, overwrite=0, reuse=0;
   function emit(type,origin,velocity,seconds,color,w,h,alpha,growth=0,accel=0,drag=0){
+    const density=fraction(type===CLOUD?'smoke':'particles');
+    if(type!==GLOW&&type!==FLAME&&density<1&&rand()>density)return skipped;
     const p=particles[active<max?active++:(overwrite++%max)];
     p.p.copy(origin); p.v.copy(velocity); p.type=type; p.age=0; p.life=seconds;
     p.tint=tint(color); p.w=w; p.h=h; p.a=alpha; p.grow=growth;
@@ -152,6 +158,11 @@ export function createFX(scene) {
     const cone=(speed,rise,spread)=>vector.set(signed()*spread,rise+signed()*spread,signed()*spread)
       .addScaledVector(aim,speed).multiplyScalar(Math.sqrt(s));
     if(type==='cannon'||type==='shot'){
+      const power=type==='cannon'?85:17;
+      if(flash.intensity<power*s){
+        flash.position.copy(position).addScaledVector(up,1.2);
+        flash.intensity=power*s;
+      }
       const k=s*(type==='shot'?.29:1);
       offset.copy(position).addScaledVector(aim,.76*k);
       emit(GLOW,offset,cone(4,0,0),.19,0xff821d,9*k,9*k,1.4);
@@ -175,7 +186,7 @@ export function createFX(scene) {
     if(type==='sink'||type==='wood'){
       const debris=type==='sink';
       const radius=debris?5:.25;
-      for(let i=0;i<(debris?36:15);i++){
+      for(let i=0;i<Math.round((debris?36:15)*fraction('debris'));i++){
         const c=timber[count<maxChips?count++:(reuse++%maxChips)];
         c.p.copy(position).add(offset.set(signed()*radius,.1,signed()*radius));
         c.v.copy(cone(debris?2:6,4,6)); c.age=0; c.float=debris;
@@ -245,6 +256,9 @@ export function createFX(scene) {
   function update(dt,time,ships){
     dt=Math.min(.12,dt);
     if(dt>0) hazards(dt,time,ships);
+    flash.intensity*=Math.exp(-dt*16);
+    if(flash.intensity<.1)flash.intensity=0;
+    const drift=dt*(.84+2*(g.weather||0)),dx=Math.sin(g.wind||0)*drift,dz=Math.cos(g.wind||0)*drift;
     for(let i=0;i<active;){
       const p=particles[i];
       p.age+=dt;
@@ -256,6 +270,7 @@ export function createFX(scene) {
       p.v.multiplyScalar(1/(1+p.drag*dt));
       p.v.y+=p.accel*dt;
       p.p.addScaledVector(p.v,dt);
+      if(p.type===CLOUD&&!p.parent){p.p.x+=dx*f;p.p.z+=dz*f}
       pos.copy(p.p); dir.copy(p.v);
       if(p.parent){
         pos.applyMatrix4(p.parent.matrixWorld);

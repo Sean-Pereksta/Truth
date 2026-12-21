@@ -1,0 +1,252 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Group,PerspectiveCamera,Vector3,Float32BufferAttribute,BufferGeometry,Mesh} from '../stonefall/three.module.js'
+import {classes,spawn,wrap,point} from './voyage.js'
+import {deckGuns,patterns,mendParts,refitGuns,partsCost,assigned} from './mounts.js'
+import {createOrdnance,gunLine,closestMount} from './ordnance.js'
+import {renderOrdnance,gunCamera,drawSight} from './gunview.js'
+import {updateShip} from './ship.js'
+import {gunsOnSide,gunManned} from './stations.js'
+import {freePoint} from './traversal.js'
+import {deckCrew,watchTargets,dropWatch} from './crew.js'
+import {batteryReadiness,fire,shots} from './battle.js'
+import {firearms} from './firearms.js'
+
+const noop=()=>{}
+function encounter(kind=10){
+ const g={ships:[],ports:[],ammo:0,serial:0,t:1,war:[3],wood:20},c={}
+ const s=spawn(g,kind,0,0),b=spawn(g,kind,94,0,3)
+ g.flag=s.id
+ const v=deckGuns(s).find(v=>v.defence||v.type==='siege')
+ const h={host:s,hero:true,hp:100,musket:true,y:s.deck,
+  ...freePoint(s,0,v.x-Math.sign(v.x)*.95,v.z+(v.type==='siege'?3.46:0))}
+ const ord=createOrdnance(g,c,noop,noop)
+ return {g,c,s,b,h,v,ord}
+}
+
+test('Deck fittings provide a controlled manual station on every hull',()=>{
+ const found=new Set()
+ for(const i of classes.keys()){
+  const {g,s,h,v,ord}=encounter(i)
+  assert.ok(deckGuns(s).length>=1)
+  for(const gun of deckGuns(s))found.add(gun.type)
+  assert.equal(closestMount(h)?.id,v.id,classes[i].name)
+  assert.ok(ord.key(h,'f'));assert.equal(h.mount,v)
+  assert.equal(assigned(s,v,g.t),false)
+  ord.look(h,537,-140)
+  assert.ok(Math.abs(wrap(v.yaw-v.base))<=patterns[v.type].arc+.0001)
+  assert.ok(v.elevation>0)
+  ord.key(h,'escape')
+  assert.equal(h.mount,null)
+  assert.ok(h.musket)
+  assert.equal(assigned(s,v,g.t),true)
+ }
+ assert.equal(found.size,Object.keys(patterns).length)
+})
+
+test('The visible cannon pivots with the deck, fires a spread, reloads and loses a wounded operator',()=>{
+ const {g,c,s,h,v,ord}=encounter()
+ const root=new Group()
+ root.rotation.set(.03,.43,.14)
+ root.position.set(7,.38,10)
+ root.updateMatrixWorld()
+ Object.defineProperty(s,'view',{value:root})
+ renderOrdnance(root,s,g.t,2)
+ ord.key(h,'f')
+ ord.key(h,'aim')
+ ord.update(h,.02)
+ const camera=new PerspectiveCamera()
+ gunCamera(camera,h,c)
+ assert.equal(camera.fov,30)
+ const {muzzle,dir}=gunLine(s,v)
+ assert.ok(camera.getWorldDirection(new Vector3()).dot(dir)>.99)
+ ord.key(h,'2')
+ ord.key(h,' ')
+ assert.equal(g.balls.length,13)
+ assert.ok(g.balls.every(b=>b.ammo===9&&b.manual&&b.top&&muzzle.distanceTo(b)<1e-6))
+ assert.ok(g.balls.some(b=>b.vx!==g.balls[0].vx))
+ assert.ok(v.empty)
+ ord.key(h,' ');assert.equal(g.balls.length,13)
+ ord.key(h,'r');assert.ok(v.ready>g.t)
+ g.t+=.85
+ renderOrdnance(root,s,g.t,2)
+ assert.equal(root.getObjectByName('Upper battery').children[2].count,1)
+ ord.key(h,' ');assert.equal(g.balls.length,13)
+ g.t=v.ready
+ ord.key(h,' ');assert.equal(g.balls.length,26)
+ assert.equal(JSON.parse(JSON.stringify(s)).topGuns[0].manual,undefined)
+ h.hp-=10
+ ord.update(h,.016)
+ assert.equal(h.mount,null)
+})
+
+test('Practice arcs show real bore paths only at the assisted difficulty, without drawing random numbers',t=>{
+ const {s,h,g,ord,c}=encounter()
+ const scene=new Group()
+ s.speed=6;s.a=.72
+ drawSight(scene,g,null,c)
+ assert.equal(scene.children.length,0)
+ g.difficulty=0
+ drawSight(scene,g,null,c)
+ // Three.js generates random UUIDs when creating geometry. Once built,
+ // updating the guide should never roll a shot's dispersion.
+ const rng=t.mock.method(Math,'random',()=>.5)
+ drawSight(scene,g,null,c)
+ const guides=scene.getObjectByName('Gunnery guides')
+ const [port,starboard,deck]=guides.children
+ assert.ok(port.visible&&starboard.visible&&!deck.visible)
+ assert.equal(rng.mock.callCount(),0)
+ fire(g,s,1,null,noop,'single')
+ const broad=g.balls[0],start=new Vector3().fromBufferAttribute(starboard.geometry.attributes.position,0)
+ assert.ok(start.distanceTo(broad)<.0001)
+ g.assist=false
+ drawSight(scene,g,null,c)
+ assert.equal(guides.visible,false)
+ g.assist=true
+ ord.key(h,'f')
+ drawSight(scene,g,h,c)
+ assert.ok(guides.visible&&deck.visible&&!port.visible&&!starboard.visible)
+ ord.key(h,' ')
+ const lead=g.balls[1],points=deck.geometry.attributes.position
+ for(let i=0;i<12;i++){
+  const sample=new Vector3().fromBufferAttribute(points,i)
+  const t=(sample.x-lead.x)/lead.vx
+  assert.ok(Math.abs(sample.y-(lead.y+lead.vy*t-.5*lead.gravity*t*t))<.0001)
+  assert.ok(Math.abs(sample.z-(lead.z+lead.vz*t))<.0001)
+ }
+ g.difficulty=1
+ drawSight(scene,g,h,c)
+ assert.equal(guides.visible,false)
+})
+
+test('Batched gun geometry recoils independently and restores a damaged carriage in place',()=>{
+ const {s,g}=encounter()
+ fire(g,s,1,null,noop,'single')
+ const fired=g.balls[0].gun
+ const root=new Group(),attr=new Float32BufferAttribute([5,2,1,5,2,2],3)
+ const bank=new Mesh(new BufferGeometry().setAttribute('position',attr))
+ const segments=[{id:fired,first:0,end:1,x:5,y:1},{id:'other',first:1,end:2,x:5,y:1}]
+ Object.assign(root.userData,{damage:'',detail:2,masts:[],sails:[],flag:new Mesh(new BufferGeometry().setAttribute('position',attr.clone())),
+  sternFlag:new Mesh(new BufferGeometry().setAttribute('position',attr.clone())),guns:[{side:1,bank,segments}]})
+ updateShip(root,s,g.t,0)
+ assert.ok(attr.getX(0)<5)
+ assert.equal(attr.getX(1),5)
+ const gun=s.batteries[fired]
+ gun.damage=1
+ updateShip(root,s,gun.ready,0)
+ assert.ok(attr.getY(0)<2)
+ gun.damage=0
+ updateShip(root,s,gun.ready+1,0)
+ assert.deepEqual([...attr.array],[5,2,1,5,2,2])
+})
+
+test('The same manual grapeshot physically hits boarders or friendly crew in its path',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ for(const foe of [true,false]){
+  const {s,b,h,v,ord,g}=encounter()
+  ord.key(h,'f')
+  const victim={hp:85,host:s,origin:foe?b:s,foe,a:0,
+   x:v.x-4.8*Math.sin(v.yaw),z:v.z-4.8*Math.cos(v.yaw),y:s.deck}
+  const fight={units:[victim],hero:h,allies:1,foes:1,opponent:b,flag:s,host:s}
+  const arms=firearms(g,{}, {},noop,noop,noop)
+  arms.prepare(h,fight)
+  assert.equal(g.safeCannon(gunLine(s,v).muzzle,new Vector3(victim.x,s.deck+1,victim.z),s),foe)
+  const old=victim.origin.crew
+  ord.key(h,' ')
+  assert.equal(victim.hp,85)
+  shots(g,.15)
+  assert.equal(victim.hp,0)
+  assert.equal(victim.origin.crew,old-1)
+  assert.equal(h.hp,100)
+ }
+})
+
+test('A live swivel operator is targetable, and a replacement returns after relief',()=>{
+ const {s,v,g}=encounter(),root=new Group()
+ renderOrdnance(root,s,g.t,2)
+ deckCrew(root,s,g.t,.02,2)
+ const operator=watchTargets(s).find(u=>u.mount===v)
+ assert.ok(operator)
+ assert.ok(dropWatch(s,operator))
+ assert.ok(!assigned(s,v,g.t+17))
+ assert.ok(assigned(s,v,g.t+19))
+})
+
+test('A ranging shot spends only one reload, then a moving battery fires bow to stern',()=>{
+ const {g,s,ord}=encounter()
+ const count=gunsOnSide(s,1).length
+ ord.key(null,'e');g.t+=.1;ord.key(null,'e',false)
+ assert.equal(g.balls.length,1)
+ assert.equal(batteryReadiness(g,s,1).ready,count-1)
+ assert.equal(batteryReadiness(g,s,-1).ready,count)
+ g.balls=[]
+ ord.key(null,'j')
+ ord.key(null,'e');g.t+=.4;ord.key(null,'e',false)
+ assert.equal(g.balls.length,1)
+ assert.equal(s.roll.length,count-2)
+ assert.equal(batteryReadiness(g,s,1).ready,0)
+ s.x+=8;g.t+=4
+ shots(g,.001)
+ assert.equal(g.balls.length,count-1)
+ assert.ok(g.balls[1].x>g.balls[0].x+6)
+ for(let i=1;i<g.balls.length;i++)assert.ok(g.balls[i].z>=g.balls[i-1].z-.01)
+ assert.ok(!s.roll)
+ g.t+=8
+ assert.equal(batteryReadiness(g,s,1).ready,count)
+})
+
+test('A friendly hull crossing the gun line can take the full shot',()=>{
+ const {g,s,b}=encounter()
+ const ally=spawn(g,10,47,0)
+ assert.equal(fire(g,s,1,b),'')
+ shots(g,2)
+ assert.ok(ally.hp<ally.max)
+ assert.equal(b.hp,b.max)
+})
+
+test('Gunners hold for an obstructed lane and a hold-fire order, then turn, fire and reload',()=>{
+ const {g,s,b,ord}=encounter()
+ g.t=10;g.engaged=true
+ const ally=spawn(g,10,47,0)
+ s.deckOrder='Nearest';ally.deckOrder=b.deckOrder='Hold'
+ const tick=()=>{for(let i=0;i<8;i++){g.t+=.25;ord.update(null,.25,null)}}
+ tick()
+ assert.ok(!g.balls?.length)
+ ally.z=110;s.deckOrder='Hold'
+ tick()
+ assert.ok(!g.balls?.length)
+ s.deckOrder='Nearest'
+ tick()
+ assert.ok(g.balls.some(b=>b.top&&!b.manual&&b.source===s.id))
+ const fired=s.topGuns.filter(v=>v.ready>g.t)
+ assert.ok(fired.length>0)
+ assert.ok(fired.every(v=>v.x>0&&v.loading>0))
+})
+
+test('Stern hits damage steering and a direct port hit disables a single gun across save and repair',t=>{
+ t.mock.method(Math,'random',()=>.86)
+ const {g,s}=encounter()
+ const strike=(x,y,z,vx,vz,ammo=0)=>{
+  g.balls=[{...point(s,x,z),y,vx,vz,vy:0,source:-1,faction:3,gravity:0,power:1,ammo,life:1}]
+  shots(g,.02)
+ }
+ const gun=gunsOnSide(s,1)[0]
+ strike(gun.portX+.45,gun.portY,gun.z,-50,0,7)
+ assert.equal(gunManned(s,gun),false)
+ assert.equal(gunManned(s,gunsOnSide(s,1)[1]),true)
+ const before=s.max-s.hp
+ const hp=s.hp
+ strike(0,gun.portY,s.length*.5+.42,0,-50)
+ assert.ok(hp-s.hp>before*1.5)
+ assert.ok(s.parts.rudder>0)
+ const restored=JSON.parse(JSON.stringify(s))
+ assert.equal(gunManned(restored,gun),false)
+ assert.ok(partsCost(restored)>0)
+ restored.order='Repair'
+ mendParts(g,restored,7)
+ assert.equal(g.wood,19)
+ refitGuns(restored)
+ assert.equal(partsCost(restored),0)
+ restored.order='Battle'
+ assert.ok(gunManned(restored,gun))
+})

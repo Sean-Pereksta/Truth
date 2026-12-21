@@ -3,6 +3,9 @@
 import {houses,colors,classes,goods,dist,pier,capacity,flagship,fleet,hostile,active} from './voyage.js'
 import {guards,territoryIncome} from './empire.js'
 import {relations,diplomaticOrder} from './diplomacy.js'
+import {tactics,tacticalOrder,bindChart,resetTactics,orderName} from './tactics.js'
+
+export const wireTactics=(g,node,redraw,note)=>bindChart(g,node,redraw,note,release)
 
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const hex=n=>'#'+n.toString(16).padStart(6,'0')
@@ -134,6 +137,11 @@ function chart(g,f){
   html+='<small>'+(region?region.n+'/'+region.ports.length+' held · '+region.ruler+' · '+region.gold+' g/min · '+(region.bonus?'+'+region.bonus+'% dues':'7 ports for +25% dues'):
        held+'/'+g.ports.length+' ports · '+stats.filter(s=>s.bonus).length+' regions ruled · '+gold+' g/min')+'</small>'
   if(g.course)html+='<div class="atlas-line">To '+esc(g.course.name)+' · '+meters(f,g.course)+(g.fast?' · ×4':'')+btn('Cancel','stop')+'</div>'
+  if(g.conflicts?.some(e=>!e.ended)){
+    html+='<div class="atlas-register ports">'+g.conflicts.filter(e=>!e.ended).map(e=>
+     btn('<span>'+esc(e.name)+'<small>'+e.count+' ships · '+e.crew+' crew · '+meters(f,e)+'</small></span>Intercept','intercept',e.id)
+    ).join('')+'</div>'
+  }
   html+='<div class="atlas-grid"><div>'+seaChart(g,f,stats,region,selected)+
     '<small class="atlas-key"><strong>▲ Flagship</strong> · North up · '+(region?'<em>Hostile</em> · <i>Yours</i> · ⚑ Post':'Select a region to inspect its harbors.')+'</small></div>'
   if(!region){
@@ -161,9 +169,10 @@ function ships(g,f){
   const {post,home,trade}=stations(g,f)
   const orders=(id,current)=>'<div style="display:flex;flex-flow:row wrap;gap:5px;margin:.4em 0">'+
     missions.map(m=>btn(m,m,id,(m==='Trade'&&!trade||m==='Siege'&&!hostile(g,post))||current===m)).join('')+'</div>'
-  const summary=s=>classes[s.kind].name+' · '+Math.ceil(100*s.hp/s.max)+'% hull · '+s.crew+' crew · '+s.guns+' guns'
-  let html='<h3>'+all.length+' vessels · '+all.reduce((n,s)=>n+s.crew,0)+' sailors · '+all.reduce((n,s)=>n+s.guns,0)+' guns</h3>'
+  const summary=s=>classes[s.kind].name+' · '+Math.ceil(100*s.hp/s.max)+'% hull · '+s.crew+' crew · '+(s.kind===20?'1 siege gun':s.guns+' guns')
+  let html='<h3>'+all.length+' vessels · '+all.reduce((n,s)=>n+s.crew,0)+' sailors · '+all.reduce((n,s)=>n+(s.kind===20?1:s.guns),0)+' guns</h3>'
   html+=row('Flagship · '+esc(f.name),summary(f))
+  if(escorts.length)html+=tactics(g,f,btn)
   if(!escorts.length)return html+'<p>Commission ships at a port shipyard or take prizes in boarding combat. They join your fleet as escorts. Come back here to issue individual or fleet orders.</p>'
   html+='<h3>All escorts</h3><p>Follow the flagship, form a battle line, attack enemies or defend the flagship. Patrols guard the fleet post. Siege attacks its defending fleet and claims a defeated hostile island. Traders earn gold on each delivery between peaceful ports and return to the fleet if war closes either end.</p>'
   html+=row('Post · '+esc(post.name),trade?'Freight · '+esc(home.name)+' ↔ '+esc(post.name):'Trade unavailable. Choose a peaceful post on the chart.',
@@ -179,10 +188,11 @@ function ships(g,f){
       destination=' · '+esc(g.ports[s.home]?.name)+' ↔ '+esc(g.ports[s.patrol]?.name)
       destination+='<br>'+(s.freight?s.freight.qty+' '+goods[s.freight.product]:'Collecting freight')+' · Earned '+(s.earned||0)+' g'
     }
-    const blocked=g.link!=null||g.dock!=null
-    html+=row(esc(s.name)+' · '+meters(s,f),summary(s)+'<br>'+esc(s.mission)+destination,
+    const blocked=g.link!=null||g.dock!=null||s.moored
+    html+=row(esc(s.name)+' · '+meters(s,f),summary(s)+'<br>'+esc(orderName(s))+destination,
+       btn('Select','only',s.id)+btn('Protect this','ward',s.id)+
        btn(blocked?'Cast off first':far?'Out of reach':short?'Hold too small':'Take command','flag',s.id,far||short||blocked))
-    html+=orders(s.id,['Patrol','Trade','Siege'].includes(s.mission)?null:s.mission)
+    html+=orders(s.id,s.task||['Patrol','Trade','Siege'].includes(s.mission)?null:s.mission)
   }
   return html
 }
@@ -258,6 +268,8 @@ export function issue(g,action,index=0){
     g.course={...pier(p),name:p.name,portId:p.id};g.fast=action==='fast'
     return 'Course set for '+p.name+'.'
   }
+  const tactic=tacticalOrder(g,action,i,release)
+  if(tactic!=null)return tactic
   const response=diplomaticOrder(g,action,i)
   if(response!=null){
     for(const ship of fleet(g)){
@@ -273,10 +285,11 @@ export function issue(g,action,index=0){
   if(!ships.length)return 'No escorts available.'
   if(action==='flag'&&i){
     const s=ships[0]
-    if(g.link!=null||g.dock!=null)return 'Cast off before changing ships.'
+    if(g.link!=null||g.dock!=null||s.moored)return 'Cast off before changing ships.'
     if(dist(s,f)>transferRange)return 'Come within '+transferRange+' m to change ships.'
     if(capacity(s)<g.cargo.reduce((a,b)=>a+b,0))return 'Sell cargo first. This hold is too small.'
     f.mission=s.mission='Follow'
+    resetTactics(f);resetTactics(s)
     release(g,s)
     s.sail=0
     g.flag=s.id;g.fast=false
@@ -291,7 +304,9 @@ export function issue(g,action,index=0){
   if(action==='Trade'&&!trade)return 'Choose a peaceful trade post on the chart.'
   for(const s of ships){
     if(action==='Trade'&&s.mission==='Trade'&&s.patrol===post.id&&s.home===home.id)continue
+    resetTactics(s)
     s.mission=action
+    if(action==='Line')s.formation=0
     release(g,s)
     if(action==='Patrol'||action==='Trade'||action==='Siege')s.patrol=post.id
     if(action==='Trade'){

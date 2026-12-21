@@ -63,7 +63,7 @@ test('Each of eight regions pays a majority and a full-control bonus',()=>{
  const g=newGame()
  assert.equal(new Set(g.ports.map(p=>p.name)).size,96)
  assert.equal(g.regions.length,8)
- assert.equal(new Set(g.ships.filter(s=>s.guard!=null).map(s=>s.kind)).size,classes.length)
+ assert.equal(new Set(g.ships.filter(s=>s.guard!=null).map(s=>s.kind)).size,classes.length-3) // The three hunt targets spawn only when challenged.
  for(const r of g.regions){
   const ports=g.ports.filter(p=>p.region===r.id),p=ports[0]
   assert.equal(ports.length,12)

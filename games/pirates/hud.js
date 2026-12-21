@@ -1,7 +1,8 @@
+import {keyLabel} from './preferences.js'
 import {readyCount} from './boarding.js'
 import {icon} from './icons.js'
 import {broadside,gunRange} from './battle.js'
-import {keyName} from './controls.js'
+import {dutyCounts} from './duties.js'
 import {draft} from './depth.js'
 import {nearestBreach,breachDeck,fleet,hostile,dist,houses,clamp,canDock,pierDistance} from './voyage.js'
 import {guards} from './empire.js'
@@ -15,9 +16,9 @@ function symbol(name){
  if(!glyphs.has(name))glyphs.set(name,icon(name))
  return glyphs.get(name)
 }
-function shortcut(item,names){
+function shortcut(item,names,g){
  const {key,glyph,label,cool,button,held}=item
- const hot=names?names[button]:keyName(key)
+ const hot=names?names[button]:keyLabel(g,key)
  const description=(held?'Hold ':'')+hot+' · '+label+(cool?' in '+cool+' seconds':'')
  const cap='<kbd class="cap'+(names?' pad-key pad-'+button:'')+'">'+hot+'</kbd>'
  return '<button type="button" class="cmd'+(cool?' charging':'')+'" title="'+description+'" aria-label="'+description+'" data-do="key:'+key+'"'+(held?' data-hold="true"':'')+'>'+
@@ -31,7 +32,9 @@ export function renderHUD(put,ctx,deck,names){
  const health=fight?hero.hp/100:s.hp/s.max
  const alarm=holes||s.fire||s.flood>.01
  const depth=s.depth<16&&!hero&&g.dock==null?'<small class="'+(s.depth<draft(s)+1.6?'shoal':'')+'">'+symbol('leak')+s.depth.toFixed(1)+' m depth · '+draft(s).toFixed(1)+' m draft</small>':''
- const damage=alarm?'<em>'+symbol('leak')+holes+' leaks · '+pct(s.flood)+' water'+(s.fire?' · FIRE':'')+'</em>':''
+ const {repair,pumps,split}=dutyCounts(s)
+ const teams=split&&!fight?'<small>'+symbol('hammer')+repair+' repairing · '+pumps+' pumping</small>':''
+ const damage=alarm?'<em>'+symbol('leak')+holes+(holes===1?' leak · ':' leaks · ')+pct(s.flood)+' water'+(s.fire?' · FIRE':'')+'</em>':''
  const missing=Object.keys(s.vacancies||{}).length
  const duty=(!hero&&!fight&&(s.musketeers||s.assault||missing))?'<small>'+
   [s.musketeers?symbol('musket')+s.musketeers+' '+({Deck:'Sailors',Ports:'Gunports',Hold:'Holding'}[s.musketOrder||'Deck']):'',
@@ -41,23 +44,25 @@ export function renderHUD(put,ctx,deck,names){
  const status=fight?'<span>'+fight.allies+' vs '+fight.foes+(fight.members?.some(u=>u.hp&&u.foe&&u.entering)?' · Reinforcements':'')+'</span><span>Resolve '+Math.ceil(fight.resolve)+'%</span>':
   '<span title="Crew">'+symbol('crew')+s.crew+'</span><span title="Fleet">'+symbol('fleet')+fleet(g).length+'</span><span title="Timber">'+symbol('timber')+g.wood+'</span><span title="Gold">'+symbol('gold')+g.gold.toLocaleString('en-US')+'</span>'
  put('#bars','<div class="vessel">'+symbol(deck.mark)+'<b>'+(fight?'Captain':s.name)+'</b><strong>'+pct(health)+'</strong></div>'+
-   meter(health,fight?'Health':'Hull')+'<div class="stores">'+status+'</div>'+duty+damage+depth+
+   meter(health,fight?'Health':'Hull')+'<div class="stores">'+status+'</div>'+duty+damage+teams+depth+
    (construction&&!fight?'<small>'+symbol('hammer')+construction+'</small>':'')+call)
  const heading=(360+Math.round(-s.a*180/Math.PI)%360)%360
  const headingText=heading+'° · '+(s.speed*1.944).toFixed(1)+' kn · '+pct(s.sail)+' sail'
  put('#compass','<strong>'+deck.role+'</strong>'+(!hero&&!l?' '+headingText:'')+
   (g.course&&!hero?'<small>'+g.course.name+' · '+metres(g.course,s)+(g.fast?' ×4':'')+'</small>':''))
- put('#tools',deck.tools.map(a=>shortcut(a,names)).join(''))
- put('#controls',deck.actions.map(a=>shortcut(a,names)).join(''))
- const move=hero?'Move':'Steer'
- const canMove=!crossing&&!hero?.stair&&!hero?.climb&&!s.sinking
+ put('#tools',deck.tools.map(a=>shortcut(a,names,g)).join(''))
+ put('#controls',deck.actions.map(a=>shortcut(a,names,g)).join(''))
+ const move=hero?.swimming?'Swim':hero?'Move':'Steer'
+ const canMove=!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming)
  put('#motion',canMove?(names?'<b>LS</b> '+move+'　<b>RS</b> Look':'<b>WASD</b> '+move+'　Drag to look')+
-  (hero&&!hero.musket&&!fight?'　<b>'+(names?names[6]:'Shift')+'</b> Sprint':''):'')
- put('#reticle',hero?.musket?'<span class="'+(hero.reload>0?'busy':hero.aiming?'fine':'')+(hero.hitMark>0?' struck':'')+'"></span>':'')
+  (hero&&!hero.swimming&&!hero.musket&&!fight?'　<b>'+(names?names[10]:keyLabel(g,'shift'))+'</b> Sprint':''):'')
+ put('#reticle',hero?.mount||hero?.musket?'<span class="'+(hero.reload>0?'busy':hero.aiming?'fine':'')+(hero.hitMark>0?' struck':'')+'"></span>':'')
  let info=''
- if(crossing)info='Boarding '+l.name
+ if(hero?.swimming)info=hero.swimming.climbing?'Climbing aboard':'Swim to a ladder · '+Math.max(0,Math.ceil(hero.swimming.air))+' s'
+ else if(crossing)info='Boarding '+l.name
  else if(hero?.onSteps)info=hero.onSteps.dir>0?'Descending · Move forward or back':'Climbing · Move forward or back'
- else if(hero?.musket)info=hero.reload>0?'Reloading · '+hero.reload.toFixed(1)+' s':hero.aiming?hero.sight||'Aiming':'Musket ready'
+ else if(hero?.mount)info=''
+ else if(hero?.musket)info=hero.reload>0?'Reload · '+hero.reload.toFixed(1)+' s '+meter(1-hero.reload/(hero.loadTime||hero.weapon.reload),'Reload'):hero.aiming?hero.sight||'Aiming':''
  else if(fight)info=fight.zones.map(z=>'<span class="zone">'+z.name+meter(z.progress,z.name)+'</span>').join('')
  else if(hero?.host.r)info=hero.host.name+' · '+houses[hero.host.faction]
  else if(hero?.level){
@@ -80,7 +85,7 @@ export function renderHUD(put,ctx,deck,names){
  else if(!hero&&hostile(g,p)&&dist(p,s)<p.r+180&&!guards(g,p).length)info=p.name+(canDock(s,p)?' · Dock to claim':' · Approach the pier to claim')
  else if(!hero&&b){
   const {side,error,distance,aligned}=broadside(s,b)
-  const order=aligned?(side<0?'Port':'Starboard'):'Turn '+(error>0?'left ':'right ')+Math.round(Math.abs(error)*180/Math.PI)+'°'
+  const order=s.kind===20&&distance>320?'Close to 320 m':aligned?(side===0?'Bow lined up':side<0?'Port':'Starboard'):'Turn '+(error>0?'left ':'right ')+Math.round(Math.abs(error)*180/Math.PI)+'°'
   const silent=Object.keys(b.vacancies||{}).length
   info=b.name+' · '+(b.r?'Fort '+Math.ceil(b.fort)+'%':pct(b.hp/b.max))+
    (silent?' · '+silent+' silent':'')+' · '+Math.round(distance)+' m · '+order+' · Sights '+gunRange(s,g.ammo)+' m'
@@ -89,5 +94,20 @@ export function renderHUD(put,ctx,deck,names){
   if(s.heavyUntil>g.t)info='<em>Heavy hit · '+pct(s.hp/s.max)+' hull</em>'
   else if(b?.heavyUntil>g.t)info='<strong>Heavy hit</strong> '+b.name+' · '+pct(b.hp/b.max)+' hull'
  }
- put('#combat',info)
+ const statusLine=[]
+ if(hero?.weapon&&!hero.mount&&!crossing&&!hero.swimming){
+  statusLine.push('<b>'+hero.weapon.name+'</b>')
+  if(hero.musket)statusLine.push((hero.loaded??hero.equipped?.rounds??0)+' / '+hero.weapon.capacity)
+  if(!hero.musket||hero.weapon.style==='bayonet'){
+   statusLine.push('Guard '+meter((hero.guardStrength??100)/100,'Guard'))
+   if(hero.charging)statusLine.push('<strong>'+(hero.charge>=1?'Full power':'Charge')+'</strong>'+meter(hero.charge||0,'Charge'))
+   else if(hero.riposte>0)statusLine.push('<strong>Riposte!</strong>')
+  }
+  if(!fight)statusLine.unshift(pct(hero.hp/100)+' HP')
+ }
+ if(ctx.artillery)statusLine.push(ctx.artillery)
+ if(ctx.boarding)statusLine.push(ctx.boarding)
+ if(info)statusLine.push(info)
+ if(!info&&!hero&&ctx.objective)statusLine.push(ctx.objective)
+ put('#combat',statusLine.join(' <span class="sep">·</span> '))
 }

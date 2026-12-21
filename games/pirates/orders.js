@@ -1,3 +1,4 @@
+import {dutyCounts} from './duties.js'
 import {ammo,classes,breachDeck,clamp,orders,rate} from './voyage.js'
 import {gunManned,gunsOnSide,assaultLimit} from './stations.js'
 import {boardingHands} from './brawl.js'
@@ -12,7 +13,7 @@ const button=(label,action,on,attr='aria-pressed')=>
 const row=(label,info,actions)=>'<div class="row"><span>'+label+'<small>'+info+'</small></span>'+actions+'</div>'
 const symbols=['port','sail','hammer','swing','leak']
 const shots=['Hull','Rigging','Crew','Fire','Hull · Hit the side squarely inside 100 m for maximum damage',
- 'Explosive','Rigging','Waterline · Floods armored hulls','Forts']
+ 'Explosive','Rigging','Waterline · Floods armored hulls','Forts','Close defense','Shrapnel against gun crews']
 
 function boarding(s,party){
  if(party){
@@ -23,7 +24,8 @@ function boarding(s,party){
  }
  if(s.crew<5)return 'Need 5 crew'
  // Grappling sets Board before muster, regardless of the current watch.
- const ready=boardingHands({...s,order:'Board'})+Math.min(s.assault||0,assaultLimit(s))
+ const ready=boardingHands({...s,order:'Board'})+Math.min(s.assault||0,assaultLimit(s))+
+  (s.soldierOrder==='board'?(s.musketeers||0):0)
  return ready+' ready to board'
 }
 
@@ -39,9 +41,22 @@ function deckDetails(g,s,sides,holes){
   info.push(s.water.slice(l*3-3,l*3).map((v,i)=>['Bow','Center','Stern'][i]+' '+pct(v)).join(' · '))
   for(const h of leaks)info.push((h.x<0?'Port':'Starboard')+' patch '+pct(h.progress))
   html+=row('Gun deck '+l+leaksLabel(leaks.length),info.join('<br>'),
-   button('Fire this row','deck:'+l,g.decks===l))
+   s.kind===20?'':button('Fire this row','deck:'+l,g.decks===l))
  }
- return html+button('All gun decks','deck:0',!g.decks)
+ return s.kind===20?html:html+button('All gun decks','deck:0',!g.decks)
+}
+
+function watches(s,g){
+ const {repair,pumps,free,split}=dutyCounts(s)
+ const damaged=Object.values(s.sceneryDamage||{}).filter(v=>v>0).length
+ const info=split?free+' at '+s.order.toLowerCase()+' stations · '+repair+' repairing · '+pumps+' pumping':'All hands on '+s.order.toLowerCase()+' duty'
+ const adjust=(field,count,title,info)=>row(title+' · '+count,info,
+  [-5,-1,1,5].map(n=>button((n>0?'+':'−')+Math.abs(n),'duty:'+field+':'+n)).join(''))
+ return '<h3>Split the watch</h3>'+row('Crew assignments',info,
+   button('Damage control','duty:damage')+button('Reset','duty:reset'))+
+  adjust('repair',repair,'Repairs',g.wood+' timber · Seal leaks, mend equipment and restore '+damaged+' damaged deck fixture'+(damaged===1?'':'s'))+
+  adjust('pumps',pumps,'Pumps',pct(s.flood)+' water · Full flow at '+Math.max(4,s.rows*3)+' hands')+
+  '<small>Reserved hands leave gun and boarding duty. Choose Repair or Pumps above to put the entire watch on one job.</small>'
 }
 
 export function renderOrders(g,s,party,detail){
@@ -51,7 +66,7 @@ export function renderOrders(g,s,party,detail){
   return {name:side<0?'Port':'Starboard',total:guns.length,silent:guns.filter(v=>!gunManned(s,v))}
  })
  const status={
-  Battle:'Battle stations · '+Number(rate(s).toFixed(1))+' s to reload',
+  Battle:'Battle stations · '+(s.kind===20?11:Number(rate(s).toFixed(1)))+' s to reload',
   Sail:'Trimming sails for 25% more speed',
   Repair:(holes.length?(s.workers||0)+' patching leaks':'Hull sealed')+' · '+g.wood+' repair timber left',
   Board:!g.link?'Grapple within 68 m':party?.released?'Boarding underway':'Gathering the boarding party',
@@ -67,13 +82,26 @@ export function renderOrders(g,s,party,detail){
   '<span>'+icon('musket')+(s.musketeers||0)+(s.musketeers===1?' musketeer':' musketeers')+rankInfo(marksmen)+'</span></div>'
  html+='<div class="stations">'+orders.map((o,i)=>button(icon(symbols[i])+o,'order:'+i,s.order===o)).join('')+'</div>'
  html+='<p aria-live="polite">'+status[s.order]+(hint?' · '+hint:'')+'</p>'
- html+='<div class="watch-status">'+sides.map(({name,total,silent})=>
+ if(s.kind===20){
+  const cannon=s.topGuns?.[0]
+  const status=cannon?.damage>=1?'Disabled':cannon?.ready>g.t?'Reload · '+Math.ceil(cannon.ready-g.t)+' s':'Ready'
+  html+=row('Kraken siege cannon',status+' · Single bow gun. Aim the bow at your target. Tap Q or E to fire, or take the gun with F on deck.','')
+ }else html+='<div class="watch-status">'+sides.map(({name,total,silent})=>
   '<span>'+name+'<b>'+(total-silent.length)+' / '+total+' guns</b>'+(silent.length?'<em>'+silent.length+' silent</em>':'')+'</span>').join('')+
   '<span>Boarding<b>'+boarding(s,party)+'</b></span></div>'
- html+=row(ammo[g.ammo]+' shot',g.decks?'Gun deck '+g.decks:'All gun decks',
+ html+=watches(s,g)
+ if(s.kind===20){
+  html+=row('Below deck',holes.length+' open breaches',button('Inspect damage','detail:decks',decks,'aria-expanded'))
+ }else html+=row(ammo[g.ammo]+' shot',g.decks?'Gun deck '+g.decks:'All gun decks',
   button('Ammunition','detail:loads',load,'aria-expanded')+
   button('Gun decks'+leaksLabel(holes.length),'detail:decks',decks,'aria-expanded'))
- if(load)html+=ammo.map((a,i)=>row(a,shots[i]+' · '+maxGunRange(i)+' m',
+ const parts=Object.entries(s.parts||{}).filter(([,value])=>value>0)
+ const guns=(s.topGuns||[]).filter(v=>v.damage>=1).length
+ if(parts.length||guns)html+=row('Component damage',
+   [...parts.map(([key,value])=>key+' '+pct(value)),...(guns?[guns+' broken deck guns']:[])].join(' · '),
+   button('Send carpenters','order:'+orders.indexOf('Repair'),s.order==='Repair'))
+ if(decks&&s.kind!==20)html+='<small>Tap Q / E to range. Hold and release for '+(s.rolling?'rolling':'full')+' fire. J changes pattern. Walk to a deck gun and press F to take over. Y on deck changes gunner orders.</small>'
+ if(load&&s.kind!==20)html+=ammo.map((a,i)=>row(a,shots[i]+' · '+maxGunRange(i)+' m',
   button(i===g.ammo?'Loaded':'Load','ammo:'+i,g.ammo===i))).join('')
  if(decks)html+=deckDetails(g,s,sides,holes)
  html+=row('Gun sights · '+gunRange(s,g.ammo)+' m','Lead the target. [ / ] set range.',

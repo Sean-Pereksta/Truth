@@ -1,9 +1,9 @@
-import {castTime,active,breach,clamp,local,point,wrap} from './voyage.js'
+import {castTime,active,breach,clamp,local,point,wrap,enemy,turn,speed} from './voyage.js'
 
 // Conservative deck envelopes, including gun muzzles, the bowsprit (.677 L)
 // and transom lamps. Balcony turrets on the larger hulls flare beyond the
 // beam. Keep their outer faces clear even when both ships carry galleries.
-const galleries=new Set([8,12,16,17,18,19])
+const galleries=new Set([8,12,16,17,18,19,21,22])
 const width=s=>s.beam*.5+(galleries.has(s.kind)?2.35:1)
 const mass=s=>s.length*s.beam*(2+s.rows)
 const inertia=s=>mass(s)*(s.length*s.length+s.beam*s.beam)
@@ -78,16 +78,33 @@ function impulse(s,u,x,z,k,other){
  const arm=clamp(2*local(s,other).z/s.length,-1,1)
  s.spin=clamp((s.spin||0)+across*k*arm/s.length,-.45,.45)
 }
-function damage(s,other,closing,ram){
- const side=local(s,other).x<0?-1:1
+function damage(g,s,other,closing,ram){
+ const p=local(s,other),side=p.x<0?-1:1
  const ratio=mass(other)/mass(s)
+ const bow=p.z<-.35*s.length,stern=p.z>.35*s.length
+ const shock=clamp(closing/12)
+ s.disruptedUntil=Math.max(s.disruptedUntil||0,g.t+shock*2.2)
+ s.stumbleUntil=g.t+.8*shock
+ if(stern&&closing>5){
+  const parts=s.parts??={}
+  parts.rudder=clamp((parts.rudder||0)+shock*.54)
+ }
  // Only a heavy bow driven into a much lighter vessel can break its keel.
  if(ratio>=6&&ram>=8&&closing>=8.5){
   s.hp=0;s.split=true;s.splitSide=side
   return
  }
- const loss=Math.min(.36,.00068*closing*closing*ratio**.65)
+ const reinforcement=1+(s.refit[0]||0)*(bow?.16:.08)
+ const crush=ram>5&&!bow&&!stern?1.65:stern?1.32:1
+ const loss=Math.min(.36,.00068*closing*closing*ratio**.65*crush/reinforcement)
  s.hp=Math.max(0,s.hp-Math.ceil(s.max*loss))
+ if(!other.faction&&s.faction)s.lastHit=g.t
+ if(loss>.1&&s.crew>1){
+  const splash=point(s,side*(s.beam*.5+2),clamp(p.z,-.4*s.length,.4*s.length))
+  if(g.manOverboard)g.manOverboard(s,side)
+  else s.crew--
+  g.emit?.('water',{...splash,y:0},{x:side,y:1,z:0},.65)
+ }
  if(loss>.055){
   const z=clamp(local(s,other).z,-.34*s.length,.34*s.length)
   breach(s,side*.44*s.beam,1.78,z,clamp(.42+loss*2,.5,1.16))
@@ -99,7 +116,7 @@ function firstImpact(a,b,t){
  if(!seen){seen=new WeakMap();contacts.set(a,seen)}
  const last=seen.get(b)
  seen.set(b,t)
- return last==null||t-last>.6
+ return last==null||t-last>2.25
 }
 
 export function collideShips(g,a,b,dt){
@@ -118,13 +135,76 @@ export function collideShips(g,a,b,dt){
  if(k)impulse(a,A,x,z,-k*impact,b)
  if(k<1)impulse(b,B,x,z,(1-k)*impact,a)
  if(fresh&&closing>2.5){
-  damage(a,b,closing,ramB)
-  damage(b,a,closing,ramA)
+  damage(g,a,b,closing,ramB)
+  damage(g,b,a,closing,ramA)
   const hit=point(a,clamp(local(a,b).x,-a.beam*.5,a.beam*.5),clamp(local(a,b).z,-a.length*.5,a.length*.5))
   g.emit?.('wood',{...hit,y:2},{x,y:.5,z},closing>8?1.7:.9)
   g.emit?.('water',{...hit,y:0},{x,y:1,z},1.5)
  }
  return true
+}
+
+// Correct the helmsman's proposed heading *before* advancing physics. The
+// width of a crossing ship is its projected length, not merely its beam.
+// Keep the collision solver authoritative even when there is no room to turn.
+export function avoidTraffic(g,s,near,dt,initial){
+ if(s.backing||s.groundLock>0||s.moored)return
+ const horizon=3.9+s.length*.033,drive=Math.max(0,s.speed,s.sail*speed(s)*.68)
+ const scan=s.length*.7+72+horizon*(drive+17)
+ let best=0,hand=0,brake=1,blocked=false
+ for(const b of near){
+  if(b===s||Math.abs(b.x-s.x)>scan||Math.abs(b.z-s.z)>scan)continue
+  if(b.sinking>4||enemy(g,s,b)&&!b.sinking)continue
+  const p=local(s,b)
+  const rel=b.a-s.a,c=Math.cos(rel),n=Math.sin(rel)
+  const gap=.68*s.length+Math.abs(c)*.65*b.length+Math.abs(n)*width(b)+9
+  const lane=width(s)+Math.abs(c)*width(b)+Math.abs(n)*.66*b.length+6
+  if(p.z>gap||p.z<-(gap+(drive+Math.abs(b.speed))*horizon))continue
+  const vx=-n*b.speed-(s.slip||0),vz=drive-c*b.speed
+  // The predicted closest approach is measured in hull lengths and beams.
+  const u=vx/lane,v=vz/gap,x=p.x/lane,z=p.z/gap
+  const t=clamp(-(x*u+z*v)/(u*u+v*v+.0001),0,horizon)
+  const lateral=p.x+vx*t,longitudinal=p.z+vz*t
+  const priority=b.id===g.flag||b.moored||b.sinking||mass(b)>mass(s)*1.35
+  const parallel=c>.86&&Math.abs(n*b.speed)<2
+  if(parallel&&p.z<0&&Math.abs(p.x)<lane*1.3&&-p.z<gap+drive*3){
+   // Match the leader's speed rather than repeatedly overtaking and braking.
+   brake=Math.min(brake,clamp((Math.max(0,b.speed)+(-p.z-gap-6)*.32)/Math.max(1,speed(s))))
+  }
+  if(p.z>0&&vz>=0||Math.abs(lateral)>lane||Math.abs(longitudinal)>gap)continue
+  if(parallel&&vz<.8&&-p.z>gap*.92)continue
+  if(!priority&&mass(s)>mass(b)*1.35&&t>2.2)continue
+  const risk=(1-t/(horizon+1))*(priority?1.22:1)
+  if(risk<=best)continue
+  best=risk
+  // Reciprocal headings both put the tiller to starboard. On crossing
+  // courses, aim behind the stern of the vessel with right of way.
+  hand=c<-.75&&Math.abs(p.x)<lane*.6?-1:Math.sign(Math.abs(vx)>2?-vx:p.x)||-1
+  blocked=t<1.45&&p.z<0
+  brake=Math.min(brake,clamp((t-.8)/(priority?4:3),.06,.8))
+ }
+ // Avoid lining up between the flagship and its selected target, unless
+ // doing so is necessary to evade a more immediate physical collision.
+ if(!hand&&!s.faction&&g.target>0){
+  const f=near.find(b=>b.id===g.flag),target=near.find(b=>b.id===g.target)
+  if(f&&target){
+   const to=local(f,target),p=local(f,s)
+   if(p.x*to.x>0&&Math.abs(p.x)<Math.abs(to.x)&&Math.abs(p.z-to.z*p.x/to.x)<.4*f.length+width(s)){
+    hand=Math.sign(wrap(f.a+(p.z>0?Math.PI:0)-s.a));best=.45
+   }
+  }
+ }
+ if(hand){
+  if(s.avoidUntil>g.t&&best<.85)hand=s.avoidHand
+  s.avoidHand=hand;s.avoidUntil=g.t+.6
+  s.a=initial
+  turn(s,initial+hand*Math.min(1,best*1.7),dt)
+  if(blocked){
+   s.speed*=Math.exp(-dt*1.3)
+   if(s.speed<.7)s.backing=true
+  }
+ }
+ s.sail=Math.min(s.sail,brake)
 }
 
 // Reel around the bow or stern instead of cutting diagonally through a deck.

@@ -2,12 +2,30 @@ import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
 import {marksmanSkill} from './volunteers.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
-import {deckObstacles,hullHalf} from './ship.js'
+import {hullHalf,openGunport} from './ship.js'
+import {hullBlock} from './sightline.js'
 import {ground} from './islands.js'
-import {musketHit} from './brawl.js'
+import {musketHit,interrupt} from './brawl.js'
+import {currentItem,currentWeapon,gearStats} from './armory.js'
 import {gunsOnSide,gunManned,killGunner} from './stations.js'
 
 const ballSpeed=164, recoil=.4, reload=3.9
+export function syncWeapon(g,h){
+ if(!h||!g.armory)return
+ const item=currentItem(g)
+ if(!item)return
+ if(h.equipped!==item){
+  interrupt(h);h.aiming=false;h.aimTime=0;h.sight='';h.pitch=0
+  h.attack=null;h.kick=0;h.draw=.21;h.steady=0
+  h.equipped=item;h.weapon=currentWeapon(g)
+  h.musket=h.weapon.type!=='melee'
+  h.action=h.musket?'musket':'idle'
+ }
+ h.gear=gearStats(g)
+ h.loaded=item.rounds;h.loadTime=h.weapon.reload;h.reload=item.reloadLeft
+ Object.defineProperty(h,'voyage',{value:g,configurable:true})
+}
+export const hitScale=height=>height>=1.52?2.1:height<.83?.64:1
 const worldPoint=(host,v,h=0)=>{
  const out=new V(v.x,v.y+h,v.z)
  if(host.view)return out.applyMatrix4(host.view.matrixWorld)
@@ -31,29 +49,27 @@ export function rayBody(a,b,feet,r=.39){
  const u=clamp(t,lo,hi)
  return (a.x+x*u-feet.x)**2+(a.z+z*u-feet.z)**2<=r*r?u:Infinity
 }
-function obstructs(host,p,level){
- if(host.r){
-  if(Math.hypot(p.x,p.z)>host.r*.83)return false
-  const y=ground(host,p.x,p.z)
-  return y==null||p.y<y
- }
- const y=p.y-host.deck
- if(Math.abs(p.z)>host.length*.5||Math.abs(p.x)>hullHalf(host,p.z)+.1)return false
- if(y<0)return true
- if(y<.9&&Math.abs(p.x)>hullHalf(host,p.z)-.24)return true
- return deckObstacles(host,level).some(b=>y<=b.h&&Math.abs(p.x-b.x)<b.w/2&&Math.abs(p.z-b.z)<b.d/2)
-}
 // The camera and live projectiles must agree about which plank is in front.
 // Keep the contact in ship coordinates so pitch, roll and list move the ports.
 function barrier(cover,a,b){
  let nearest=null
- for(const {host,inverse} of cover){
+ const x1=Math.min(a.x,b.x),x2=Math.max(a.x,b.x),z1=Math.min(a.z,b.z),z2=Math.max(a.z,b.z)
+ for(const {host,inverse,bounds} of cover){
+  if(bounds&&(x2<bounds.x1||x1>bounds.x2||z2<bounds.z1||z1>bounds.z2))continue
   const start=a.clone().applyMatrix4(inverse),end=b.clone().applyMatrix4(inverse)
-  const r=host.r||host.length*.55
-  if(Math.min(start.x,end.x)>r||Math.max(start.x,end.x)<-r||Math.min(start.z,end.z)>r||Math.max(start.z,end.z)<-r)continue
+  const r=host.r||host.length*.51,width=host.r||host.beam*.55+.2
+  if(Math.min(start.x,end.x)>width||Math.max(start.x,end.x)<-width||Math.min(start.z,end.z)>r||Math.max(start.z,end.z)<-r)continue
+  if(!host.r){
+   const t=hullBlock(host,start,end)
+   if(t<(nearest?.t??2))nearest={host,t,p:new V().lerpVectors(start,end,t),start,end}
+   continue
+  }
   const n=Math.ceil(start.distanceTo(end)/.13),p=new V()
   for(let j=1;j<=n&&j/n<(nearest?.t??2);j++){
-   if(!obstructs(host,p.lerpVectors(start,end,j/n),0))continue
+   p.lerpVectors(start,end,j/n)
+   if(Math.hypot(p.x,p.z)>host.r*.83)continue
+   const y=ground(host,p.x,p.z)
+   if(y!=null&&p.y>=y)continue
    nearest={host,t:j/n,p,start,end}
    break
   }
@@ -66,7 +82,7 @@ export function firstBlock(cover,a,b){
 // Check the aperture in ship.js, the iron barrel, then the gunner behind it.
 // This is evaluated on impact, regardless of what the shooter originally aimed at.
 function portHit({host:s,start,end,p}){
- if(s.r||p.y>=s.deck||Math.abs(Math.abs(p.x)-hullHalf(s,p.z))>.23)return
+ if(s.r||!openGunport(s,p.z,p.y)||Math.abs(Math.abs(p.x)-hullHalf(s,p.z))>.23)return
  const side=Math.sign(p.x),dx=end.x-start.x
  if(dx*side>=-.0001)return
  const dy=(end.y-start.y)/dx,dz=(end.z-start.z)/dx
@@ -81,9 +97,14 @@ function portHit({host:s,start,end,p}){
 }
 function closestHit(targets,a,b,shot,wide=false){
  let best=null,t=Infinity
+ const r=wide?.53:.405,x1=Math.min(a.x,b.x)-r,x2=Math.max(a.x,b.x)+r,
+  z1=Math.min(a.z,b.z)-r,z2=Math.max(a.z,b.z)+r,
+  y1=Math.min(a.y,b.y)-1.89,y2=Math.max(a.y,b.y)-.04
  for(const target of targets){
+  const p=target.feet
+  if(p.x<x1||p.x>x2||p.z<z1||p.z>z2||p.y<y1||p.y>y2)continue
   if(target.dead||!shot.against(target))continue
-  const at=rayBody(a,b,target.feet,wide?.53:.405)
+  const at=rayBody(a,b,p,r)
   if(at<t){t=at;best=target}
  }
  return best?{target:best,t}:null
@@ -94,26 +115,75 @@ export function firearms(g,w,c,fx,melee,note){
  const rounds=[],powder=[]
  Object.defineProperties(g,{rounds:{value:rounds},powder:{value:powder}})
  let targets=[],cover=[],hero=null,fight=null,lastScan=-1,readyAt=0
- const aiming=new WeakMap()
+ const aiming=new WeakMap(),hulls=new WeakMap()
+ // Cannon rounds are stepped in short segments. Only look up people in
+ // cells touched by that segment, even if fifty other vessels are visible.
+ const grid=new Map(),bins=[],subset=[]
+ const tile=x=>Math.floor(x/8),cell=(x,z)=>x+65536*z
+ function localTargets(a,b){
+  if(targets.length<24)return targets
+  const x1=tile(Math.min(a.x,b.x)-.54),x2=tile(Math.max(a.x,b.x)+.54)
+  const z1=tile(Math.min(a.z,b.z)-.54),z2=tile(Math.max(a.z,b.z)+.54)
+  if(x2-x1>4||z2-z1>4)return targets
+  if(x1===x2&&z1===z2)return grid.get(cell(x1,z1))
+  subset.length=0
+  for(let x=x1;x<=x2;x++)for(let z=z1;z<=z2;z++){
+   const bin=grid.get(cell(x,z))
+   if(bin)subset.push(...bin)
+  }
+  return subset
+ }
  function prepare(h,f){
-  hero=h;fight=f;targets=[];cover=[]
+  hero=h;fight=f;targets.length=0;cover.length=0
+  for(const bin of grid.values())bin.length=0
+  grid.clear()
   const own=flagship(g)
   const add=(unit,host,foe,watch=false)=>{
-   targets.push({unit,host,foe,watch,feet:worldPoint(host,unit)})
+   const target={unit,host,foe,watch,feet:worldPoint(host,unit)}
+   targets.push(target)
+   const key=cell(tile(target.feet.x),tile(target.feet.z))
+   let bin=grid.get(key)
+   if(!bin){
+    bin=bins[grid.size]??(bins[grid.size]=[])
+    grid.set(key,bin)
+   }
+   bin.push(target)
   }
-  if(h&&h.hp>0&&!h.swing)add(h,h.host,false)
-  if(f)for(const u of f.members||f.units)if(u.hp>0)add(u,u.host,u.foe)
+  if(h&&g.armory&&h.equipped!==currentItem(g))syncWeapon(g,h)
+  if(h&&h.hp>0&&!h.swing&&!h.swimming)add(h,h.host,false)
+  if(f)for(const u of f.members||f.units)if(u.hp>0&&!u.swimming)add(u,u.host,u.foe)
   for(const s of g.ships){
    if(!active(s)||!s.view?.parent||dist(own,s)>215)continue
-   cover.push({host:s,inverse:new Matrix4().copy(s.view.matrixWorld).invert()})
-   for(const u of watchTargets(s))add(u,s,enemy(g,own,s),true)
+   let hull=hulls.get(s)
+   if(!hull){
+    hull={host:s,inverse:new Matrix4(),bounds:{}}
+    hulls.set(s,hull)
+   }
+   hull.inverse.copy(s.view.matrixWorld).invert()
+   const m=s.view.matrixWorld.elements,bounds=hull.bounds
+   const dx=Math.abs(m[0])*s.beam*.55+Math.abs(m[8])*s.length*.51+Math.abs(m[4])*s.length+1
+   const dz=Math.abs(m[2])*s.beam*.55+Math.abs(m[10])*s.length*.51+Math.abs(m[6])*s.length+1
+   bounds.x1=m[12]-dx;bounds.x2=m[12]+dx;bounds.z1=m[14]-dz;bounds.z2=m[14]+dz
+   cover.push(hull)
+   const foe=enemy(g,own,s)
+   for(const u of watchTargets(s))add(u,s,foe,true)
   }
   if(h?.host.r&&h.host.view)cover.push({host:h.host,inverse:new Matrix4().copy(h.host.view.matrixWorld).invert()})
  }
- function wound(t,shooter,cannon=false){
+ const injuries=new WeakMap()
+ function wound(t,shooter,cannon=false,power,weapon){
   const u=t.unit
-  if(t.dead)return false
+  if(t.dead||u.hp===0)return false
+  const damage=power??(cannon?190:u.hero?58:108)
   if(t.watch){
+   const key=u.actor||u.gun
+   if(key&&damage<(injuries.get(key)??65)){
+    injuries.set(key,(injuries.get(key)??65)-damage)
+    melee('hit',{...u,host:t.host})
+    if(shooter.hero)shooter.hitMark=.32
+    return true
+   }
+   if(key)injuries.delete(key)
    if(u.gun){
     if(!killGunner(t.host,u.gun,g.t))return false
     dropWatch(t.host,u)
@@ -128,22 +198,29 @@ export function firearms(g,w,c,fx,melee,note){
    melee('blood',{...p,host:t.host,watch:true,a:u.actor?.rotation.y??-p.side*Math.PI/2,
     variant:u.variant??p.index})
   }else if(fight&&(u===hero||(fight.members||fight.units).includes(u))){
-   musketHit(fight,shooter,u,cannon?190:u.hero?58:108,melee)
+   musketHit(fight,weapon?{...shooter,weapon}:shooter,u,damage,melee,true)
    t.dead=!u.hp
   }else if(u===hero){
-   u.hp=Math.max(0,u.hp-(cannon?100:56));melee('hit',u)
+   if(u.evade?.t<.7)return true
+   u.hp=Math.max(0,u.hp-Math.round(damage*(1-(u.gear?.armor||0))))
+   if(damage>=5){interrupt(u);u.stun=.14}
+   melee('hit',u)
    t.dead=!u.hp
    if(t.dead)melee('blood',u)
   }else return false
   if(shooter.hero){
    shooter.hitMark=.32
-   if(t.dead)note(u.gun?'Gunner down · Cannon silent':'Enemy down')
+   if(t.dead)note(!t.foe?'Friendly fire!':u.gun?'Gunner down · Cannon silent':'Enemy down')
   }
   return true
  }
  // Cannonballs use the same bodies and casualty accounting as small arms.
+ g.safeCannon=(from,to,owner)=>!closestHit(targets,from,to,{against:t=>
+  t.watch?t.host.faction===owner.faction:t.foe===!!owner.faction},true)
  g.hitCrew=(ball,from)=>{
-  const hit=closestHit(targets,from,ball,{against:t=>t.watch?enemy(g,ball,t.host):t.foe!==enemy(g,flagship(g),ball)},true)
+  const near=localTargets(from,ball)
+  if(!near?.length)return false
+  const hit=closestHit(near,from,ball,{against:t=>!(ball.travel<1&&ball.source===t.host.id&&(t.unit.gun||ball.manual&&t.unit===hero))},true)
   if(!hit)return false
   const u={...hit.target.unit,x:hit.target.unit.x-ball.vx,z:hit.target.unit.z-ball.vz,foe:!hit.target.foe,hero:false}
   if(!wound(hit.target,u,true))return false
@@ -151,28 +228,62 @@ export function firearms(g,w,c,fx,melee,note){
   return true
  }
  g.exposed=s=>targets.some(t=>!t.dead&&t.host===s&&t.feet.y>s.deck-.85)
- function launch(u,host,from,dest,foe,watch=false){
+ function launch(u,host,from,dest,foe,watch=false,pistol=0){
   const eye=worldPoint(host,u,1.46)
   const source=from.distanceTo(eye)<2.15?from:eye
   const direction=dest.clone().sub(source).normalize()
-  const speed=direction.multiplyScalar(ballSpeed)
+  const weapon=u.hero?u.weapon:null,role=pistol?null:u.role
+  const speed=direction.multiplyScalar(pistol?111:weapon?.velocity||ballSpeed)
   const b={x:source.x,y:source.y,z:source.z,vx:speed.x,vy:speed.y,vz:speed.z}
-  powder.push({...b})
-  fx('shot',source,direction.clone().normalize(),.75)
+  powder.push({...b,bore:weapon?.weight||2})
+  fx('shot',source,direction.clone().normalize(),pistol||weapon?.type==='pistol'?.56:.82)
   // Never spawn a projectile on the far side of a mast or deck fitting.
   if(firstBlock(cover,eye,source)){fx('wood',eye,{x:0,y:1,z:0},.18);return}
   const owner=watch?host:foe?fight?.opponent:flagship(g)
-  rounds.push({...b,shooter:u,owner,life:1.13,against:t=>t.unit!==u&&
-   (t.watch?(watch?enemy(g,host,t.host):foe?!t.host.faction:enemy(g,flagship(g),t.host)):t.foe!==foe)})
+  const pellets=weapon?.pellets||role?.pellets||1
+  // A basic rank fires quickly at close quarters. At longer ranges a body
+  // hit wounds an ordinary watchman, leaving precision shots and veteran
+  // marksmen valuable after a broadside. Player weapons use their own stats.
+  const ordinary=watch&&!role?.sniper&&!role?.penetrate&&!(u.grade>1)
+  const damage=pistol||weapon?.damage||role?.damage||(watch?u.grade>1?94:72:0)
+  for(let i=0;i<pellets;i++){
+   const vel=direction.clone()
+   if(i){
+    const spread=vel.length()*(weapon?.id==='kraken'?.26:.19)*Math.sqrt(Math.random())
+    const yaw=i*2.4,dx=Math.cos(yaw)*spread,len=Math.hypot(vel.x,vel.z)||1
+    vel.add(new V(-dx*vel.z/len,Math.sin(yaw)*spread,dx*vel.x/len))
+   }
+   const shot={...b,vx:vel.x,vy:vel.y,vz:vel.z,shooter:u,owner,weapon,
+    damage,blast:role?.blast||0,ordinary,travel:0,
+    life:pistol?26/111:pellets>1?.34:1.28,pierce:weapon?.pierce>=.7||role?.penetrate?1:0,
+    against:t=>t.unit!==u&&(!u.actor||t.unit.actor!==u.actor)&&
+     (!shot.passed||shot.passed!==(t.unit.actor||t.unit))}
+   rounds.push(shot)
+  }
  }
  function crewFire(u,point){
   const to=worldPoint(u.host,point)
-  const from=w.muzzleOf(u)||worldPoint(u.host,u,1.46)
-  launch(u,u.host,from,to,u.foe)
+  const x=Math.sin(point.yaw||0),z=Math.cos(point.yaw||0)
+  const from=point.pistol?worldPoint(u.host,{x:u.x-.12*z-.61*x,z:u.z+.12*x-.61*z,y:u.y+1.42})
+    :w.muzzleOf(u)||worldPoint(u.host,u,1.46)
+  if(closestHit(targets,from,to,{against:t=>t.foe===u.foe&&t.unit!==u}))return
+  launch(u,u.host,from,to,u.foe,false,point.pistol)
  }
  function trigger(h){
-  if(!h?.musket||h.attack||h.stun>0||h.pull||readyAt>g.t)return
+  if(!h?.musket||h.attack||h.stun>0||h.pull||h.kick>0||h.charging||h.guarding||h.evade||h.swimming||h.mount||h.climb?.p<1)return
+  if(h.equipped){
+   if(h.equipped.reloadLeft>0)return
+   if(!h.equipped.rounds){note('Empty · R to reload');return false}
+  }else if(readyAt>g.t)return
   h.pull=h.aiming&&h.aimTime>.15?.04:.21
+  return true
+ }
+ function reloadWeapon(h){
+  if(!h?.musket||!h.equipped||h.attack||h.stun>0||h.pull||h.charging||h.guarding||h.evade||h.swimming)return false
+  if(h.equipped.rounds>=h.weapon.capacity||h.equipped.reloadLeft>0)return false
+  h.equipped.reloadLeft=h.reload=h.weapon.reload
+  h.aiming=false;h.aimTime=0
+  return true
  }
  function sight(h,from){
   const aim=w.aim(),eye=new V(aim.x,aim.y,aim.z)
@@ -208,81 +319,203 @@ export function firearms(g,w,c,fx,melee,note){
   const from=w.muzzleOf(h)||worldPoint(h.host,h,1.46)
   const target=sight(h,from)
   const d=target.distanceTo(from)
-  target.y+=4.905*(d/ballSpeed)**2
-  if(!h.aiming){
+  const weapon=h.weapon
+  target.y+=4.905*(d/(weapon?.velocity||ballSpeed))**2
+  if(weapon){
+   const walk=h.move||0,settle=1-(h.steady||0)
+   const spread=d*((1-weapon.accuracy)*.037+settle*.016+walk*.022+(h.aiming?0:.029)+(h.sprinting?.072:0))
+   const sway=weapon.type==='musket'?d*.0034*weapon.sway:0
+   const horizontal=(Math.random()-.5)*spread+sway*Math.sin(g.t*1.9)
+   target.x+=Math.cos(c.yaw)*horizontal;target.z-=Math.sin(c.yaw)*horizontal
+   target.y+=(Math.random()-.5)*spread+sway*Math.sin(g.t*2.6)
+   h.loaded=--h.equipped.rounds;h.steady=0
+   h.kick=h.kickTime=weapon.capacity>1?.24:.32+weapon.weight*.025
+   c.pitch=Math.max(-.88,c.pitch-.01*weapon.weight)
+  }else if(!h.aiming){
    target.x+=d*(Math.random()-.5)*.031;target.z+=d*(Math.random()-.5)*.031
    target.y+=d*(Math.random()-.5)*.026
   }
   launch(h,h.host,from,target,false)
-  readyAt=g.t+reload+recoil;h.pull=0;c.shake=.071
+  if(!weapon)readyAt=g.t+reload+recoil
+  h.pull=0;c.shake=.071
  }
  function pose(h,dt){
   if(!h)return
   h.hitMark=Math.max(0,(h.hitMark||0)-dt)
-  h.reload=Math.max(0,readyAt-g.t)
+  h.draw=Math.max(0,(h.draw||0)-dt)
+  h.reload=h.equipped?h.equipped.reloadLeft:Math.max(0,readyAt-g.t)
   if(h.musket&&h.aiming&&!h.reload&&!(h.stun>0)){
    if(!h.sightAt||g.t>=h.sightAt){sight(h);h.sightAt=g.t+.065}
   }else{h.sight='';h.sightAt=0}
-  if(!h.musket||h.attack||h.stun>0){h.pull=0;return}
+  if(!h.musket||h.attack||h.stun>0||h.charging||h.guarding||h.evade||h.swimming||h.swing||h.climb?.p<1||h.mount||h.onSteps||h.stair||h.action==='repair'){
+   h.pull=0;return
+  }
   h.a=c.yaw-(h.host.a||0)
   h.pitch=c.pitch
   h.aimTime=h.aiming?(h.aimTime||0)+dt:0
+  h.steady=clamp((h.steady||0)+dt*(h.move>.1?-5:h.aiming?1.4:.7))
   if(h.pull>0){
    h.pull-=dt
-   if(h.pull<=0){shoot(h);h.reload=reload+recoil}
+   if(h.pull<=0){shoot(h);if(!h.equipped)h.reload=reload+recoil}
+  }
+  if(h.equipped){
+   if(h.kick>0){h.action='fire';h.phase=1-h.kick/h.kickTime;h.kick=Math.max(0,h.kick-dt)}
+   else if(h.reload>0){
+    h.equipped.reloadLeft=h.reload=Math.max(0,h.reload-dt)
+    h.action='reload';h.phase=1-h.reload/h.loadTime
+    if(!h.reload)h.loaded=h.equipped.rounds=h.weapon.capacity
+   }else{h.action=h.aiming||h.pull?'aim':'musket';h.phase=h.action==='aim'?1:0}
+   return
   }
   if(h.reload>reload){h.action='fire';h.phase=clamp((reload+recoil-h.reload)/recoil)}
   else if(h.reload>0){h.action='reload';h.phase=1-h.reload/reload}
   else{h.action=h.aiming||h.pull?'aim':'musket';h.phase=h.action==='aim'?1:0}
  }
- function deckTarget(t){
-  let best=Infinity,victim
+ function marksProfile(u){
+  const skill=marksmanSkill(u.grade),r=u.role
+  return r?{range:r.range,ports:r.range*.81,spread:skill.spread*r.drift,lead:r.sniper?.95:r.volley?.67:skill.lead}:skill
+ }
+ // Build one list per firing ship, not a new hostility scan per barrel.
+ // Claims and group sizes only last for this decision pass.
+ function battlefield(s){
+  const deck=[],guns=[],breached=new Set()
+  for(const {host} of cover)if(host.holes?.some(h=>!h.patched))breached.add(host)
   for(const v of targets){
-   if(v.dead||v.unit.level||v.unit.gun||v.feet.y<(v.host.deck||0)-1.4)continue
-   const owner=v.watch?v.host:v.foe?fight?.opponent:flagship(g)
-   if(!owner||!enemy(g,t.host,owner))continue
-   const d=t.feet.distanceTo(v.feet)
-   if(d>(t.unit.specialist?marksmanSkill(t.unit.grade).range:83))continue
+   if(v.dead)continue
+   v.below=!v.host.r&&(v.unit.level||v.unit.gun||v.unit.y<v.host.deck-1.4)
+   if(v.below&&s!==v.host&&!breached.has(v.host))continue
+   const owner=v.watch?v.host:v.unit.origin||(v.foe?fight?.opponent:flagship(g))
+   if(owner&&enemy(g,s,owner))deck.push(v)
+  }
+  for(const hull of cover)if(!hull.host.r&&enemy(g,s,hull.host))guns.push(hull)
+  return {deck,guns,claims:new Map(),focus:null}
+ }
+ function cluster(v){
+  if(v.cluster!=null)return v.cluster
+  let size=1
+  const x=tile(v.feet.x),z=tile(v.feet.z)
+  for(let i=x-1;i<=x+1;i++)for(let j=z-1;j<=z+1;j++){
+   const bin=grid.get(cell(i,j))
+   if(!bin)continue
+   for(const other of bin){
+    if(other!==v&&!other.dead&&v.foe===other.foe&&v.feet.distanceToSquared(other.feet)<6.25)size++
+   }
+  }
+  return v.cluster=Math.min(size,6)
+ }
+ // Project a breach onto the visible part of a sailor. Test the exact
+ // polygon and every intervening deck, hull and fitting before taking aim.
+ function visibleBody(from,v){
+  const {host:s,unit:u}=v
+  const hull=v.below&&hulls.get(s)
+  const a=hull&&from.clone().applyMatrix4(hull.inverse)
+  if(a&&Math.abs(a.x)>s.beam*.5){
+   const side=Math.sign(a.x)
+   for(const h of s.holes||[]){
+    if(h.patched||(h.x<0?-1:1)!==side)continue
+    const t=(side*hullHalf(s,h.z,h.y)-a.x)/(u.x-a.x)
+    if(t<=0||t>1)continue
+    const z=a.z+(h.z-a.z)/t-u.z,y=a.y+(h.y-a.y)/t-u.y
+    if(Math.abs(z)>.42+1.3*h.size/t||y<-.02-h.size/t||y>1.9+h.size/t)continue
+    const chest=worldPoint(s,u,1.18)
+    if(!firstBlock(cover,from,chest))return chest
+    const point=worldPoint(s,{x:u.x,z:u.z+clamp(z,-.26,.26),y:u.y},clamp(y,.23,1.73))
+    if(!firstBlock(cover,from,point))return point
+   }
+   return
+  }
+  const chest=worldPoint(s,u,1.18)
+  if(!firstBlock(cover,from,chest))return chest
+  // A head can clear a high stern gallery even with the chest obscured.
+  const high=worldPoint(s,u,1.72)
+  if(!firstBlock(cover,from,high))return high
+  const low=worldPoint(s,u,.62)
+  if(!firstBlock(cover,from,low))return low
+ }
+ function deckTarget(t,field,skill,last){
+  let best=Infinity,victim,point
+  const from=worldPoint(t.host,t.unit,1.46)
+  const range=t.unit.specialist?skill.range:83
+  for(const v of field.deck){
+   const d2=t.feet.distanceToSquared(v.feet)
+   if(d2>range*range){v.rank=Infinity;continue}
+   const d=Math.sqrt(d2)
    // Spread the line's fire across different defenders at similar distances.
-   const rank=d+((v.unit.index??v.unit.variant??0)+t.unit.index)%5*1.65
+   let rank=d+((v.unit.index??v.unit.variant??0)+t.unit.index)%5*1.65
+   if(t.host.soldierOrder==='focus'&&(v===field.focus||v.host.id===g.target&&!field.focus))rank*=v===field.focus?.01:.32
+   if(t.host.soldierOrder==='officers'||t.unit.role?.sniper){
+    if(v.unit.officer||v.unit.hero)rank*=.21
+    else if(v.unit.mount||v.unit.musket)rank*=.52
+   }
+   if(t.host.soldierOrder==='defend'&&v.host===t.host)rank*=.12
+   if(t.unit.role?.blast||t.unit.role?.pellets)rank*=.8**(cluster(v)-1)
+   // Send long firing lines across the opposing deck. Keep a sight picture
+   // stable through small movements rather than restarting every windup.
+   if(t.host.soldierOrder!=='focus')rank+=(field.claims.get(v)||0)*(v.unit.hero?11:2.6)
+   if(last?.key===(v.unit.actor||v.unit))rank-=6
+   v.rank=rank
    if(rank<best){victim=v;best=rank}
   }
-  if(victim){
-   const point=victim.feet.clone();point.y+=1.18
+  if(!victim)return
+  // Most barrels need a single trace. Only rank alternatives if the leading
+  // target is screened by a mast, another vessel or an intact hull section.
+  point=visibleBody(from,victim)
+  if(!point){
+   victim.rank=Infinity
+   field.deck.sort((a,b)=>a.rank-b.rank)
+   for(const v of field.deck){
+    if(v.rank===Infinity)break
+    point=visibleBody(from,v)
+    if(point){victim=v;break}
+   }
+  }
+  if(point){
+   if(t.host.soldierOrder==='focus'&&!field.focus)field.focus=victim
+   field.claims.set(victim,(field.claims.get(victim)||0)+1)
    return {point,key:victim.unit.actor||victim.unit,host:victim.host}
   }
  }
- function gunTarget(t){
+ function gunTarget(t,field,skill,last){
   let best=Infinity,target
-  for(const {host:s,inverse} of cover){
-   if(s.r||!enemy(g,t.host,s))continue
+  const from=worldPoint(t.host,t.unit,1.46)
+  for(const {host:s,inverse} of field.guns){
    const p=t.feet.clone().applyMatrix4(inverse),side=p.x<0?-1:1
+   if(Math.abs(p.x)>skill.ports+s.beam*.5||Math.abs(p.z)>skill.ports+s.length*.5)continue
    for(const gun of gunsOnSide(s,side)){
     const dx=side*(p.x-gun.portX),dz=p.z-gun.z
     if(dx<3||Math.abs(dz)>dx*.27||!gunManned(s,gun))continue
-    const d=Math.hypot(dx,dz,p.y-gun.portY)
-    if(d>marksmanSkill(t.unit.grade).ports)continue
-    const rank=d+Math.abs(dz)*.48+gun.level*.8+(gun.index+t.unit.index)%4
+    const d2=dx*dx+dz*dz+(p.y-gun.portY)**2
+    if(d2>skill.ports**2)continue
+    const rank=Math.sqrt(d2)+Math.abs(dz)*.48+gun.level*.8+(gun.index+t.unit.index)%4+
+     (field.claims.get(gun)||0)*1.7-(last?.key===gun?4:0)
     if(rank>=best)continue
     // Aim into the gap above the barrel. The shot can still strike the iron,
     // the rim, or miss the gunner as the hulls move during its flight.
     const point=worldPoint(s,{x:gun.portX,y:gun.portY+.35,z:gun.z+Math.sign(dz||1)*.29})
+    const hit=barrier(cover,from,point)
+    if(hit&&(hit.host!==s||portHit(hit)!==gun))continue
     target={point,key:gun,host:s};best=rank
    }
   }
+  if(target)field.claims.set(target.key,(field.claims.get(target.key)||0)+1)
   return target
  }
  function volley(){
   if(!g.engaged||g.t<6||g.dock!=null||g.t<lastScan+.16)return
   lastScan=g.t
+  const fields=new Map()
   for(const t of targets){
    const u=t.unit,s=t.host
    if(!t.watch||!u.musket||u.reloading||t.dead)continue
-   if(s.musketOrder==='Hold'){aiming.delete(u.actor);continue}
-   const aim=s.musketOrder==='Ports'?gunTarget(t)||deckTarget(t):deckTarget(t)||gunTarget(t)
+   if(s.musketOrder==='Hold'||s.soldierOrder==='cover'){aiming.delete(u.actor);continue}
+   let field=fields.get(s)
+   if(!field){field=battlefield(s);fields.set(s,field)}
+   const ports=s.musketOrder==='Ports'||u.role?.sniper&&s.soldierOrder!=='officers'
+   const last=aiming.get(u.actor),skill=marksProfile(u)
+   const aim=ports?gunTarget(t,field,skill,last)||deckTarget(t,field,skill,last):
+    deckTarget(t,field,skill,last)||gunTarget(t,field,skill,last)
    if(!aim){aiming.delete(u.actor);continue}
    const p=aim.point,d=t.feet.distanceTo(p)
-   const skill=marksmanSkill(u.grade)
    if(skill.lead&&aim.host.speed){
     // Estimate the target's movement during the trigger delay and flight.
     // Keep the last observed heading: a turn can still evade the shot.
@@ -292,8 +525,8 @@ export function firearms(g,w,c,fx,melee,note){
    }
    const direction=p.clone().sub(t.feet);direction.y-=1.45
    const yaw=Math.atan2(-direction.x,-direction.z)-s.a,pitch=-Math.atan2(direction.y,d)
-   const last=aiming.get(u.actor)
-   if(last?.key!==aim.key||g.t-last.since<.89+.13*(u.index%9)){
+   const aimTime=u.role?.aim??(.89+.13*(u.index%9))
+   if(last?.key!==aim.key||g.t-last.since<aimTime||u.role?.volley&&g.t%1.4>.24){
     // Hold the last sight picture through the trigger pull. Movement and
     // changes of heel during that interval can carry the victim clear.
     aiming.set(u.actor,{key:aim.key,since:last?.key===aim.key?last.since:g.t,point:p.clone()})
@@ -301,11 +534,15 @@ export function firearms(g,w,c,fx,melee,note){
    }
    const from=muzzle(u.actor,new V())
    // Call off a shot when a friendly sailor crosses the line of fire.
-   if(closestHit(targets,from,p,{against:v=>v.unit!==u&&v.foe===t.foe}))continue
+   const lane=localTargets(from,p)
+   if(lane?.length&&closestHit(lane,from,p,{against:v=>v.unit!==u&&v.foe===t.foe}))continue
+   if(u.role?.blast&&targets.some(v=>v.foe===t.foe&&v.feet.distanceTo(p)<u.role.blast))continue
    if(!aimWatch(s,u,'fire',pitch,yaw))continue
    aiming.delete(u.actor)
    p.copy(last.point)
-   const spread=(u.specialist?skill.spread:.032)*d*(1+.42*(g.weather||0))
+   const inexperienced=!(u.grade>1||u.role?.sniper)
+   const spread=(u.specialist?skill.spread:.032)*d*(1+.42*(g.weather||0))*
+    (inexperienced?1.38+clamp((d-22)/105)*.54:1)
    p.x+=(Math.random()-.5)*spread;p.z+=(Math.random()-.5)*spread
    p.y+=(Math.random()-.5)*spread*.72+4.905*(d/ballSpeed)**2
    launch(u,s,from,p,t.foe,true)
@@ -317,7 +554,9 @@ export function firearms(g,w,c,fx,melee,note){
    const b=rounds[i],start=new V(b.x,b.y,b.z)
    b.life-=dt
    b.x+=b.vx*dt;b.y+=(b.vy-4.905*dt)*dt;b.z+=b.vz*dt;b.vy-=9.81*dt
-   const end=new V(b.x,b.y,b.z),hit=closestHit(targets,start,end,b)
+   const end=new V(b.x,b.y,b.z),near=localTargets(start,end)
+   if(b.ordinary)b.travel+=start.distanceTo(end)
+   const hit=near?.length&&closestHit(near,start,end,b)
    if(hit)end.lerpVectors(start,end,hit.t)
    const block=barrier(cover,start,end)
    if(block){
@@ -334,9 +573,30 @@ export function firearms(g,w,c,fx,melee,note){
     fx('wood',end.lerpVectors(start,end,block.t),{x:0,y:1,z:0},.22);b.life=0
    }else if(end.y<=0){
     fx('water',end,{x:0,y:1,z:0},.22);b.life=0
-   }else if(hit&&wound(hit.target,b.shooter))b.life=0
+   }else if(hit){
+    const height=end.y-hit.target.feet.y
+    const falloff=b.ordinary?1-.33*clamp((b.travel-24)/61):1
+    const damage=b.damage?b.damage*hitScale(height)*falloff:undefined
+    if(wound(hit.target,b.shooter,false,damage,b.weapon)){
+     if(b.pierce>0){
+      // Resume at impact next frame so even a second body inside this
+      // frame's flight segment can intercept the weakened round.
+      b.pierce--;b.damage=(b.damage||108)*.64;b.passed=hit.target.unit.actor||hit.target.unit
+      b.x=end.x;b.y=end.y;b.z=end.z
+     }else b.life=0
+    }
+   }
+   if(b.blast&&b.life<=0){
+    fx('wood',end,{x:0,y:1,z:0},1.3)
+    for(const t of targets){
+     if(t===hit?.target||t.dead)continue
+     const chest=t.feet.clone();chest.y+=1.16
+     const d=chest.distanceTo(end)
+     if(d<b.blast&&!firstBlock(cover,end,chest))wound(t,b.shooter,false,(b.damage||56)*(1-d/b.blast))
+    }
+   }
    if(b.life<=0)rounds.splice(i,1)
   }
  }
- return {prepare,pose,trigger,crewFire,update}
+ return {prepare,pose,trigger,reload:reloadWeapon,crewFire,update}
 }

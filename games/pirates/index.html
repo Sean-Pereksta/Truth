@@ -5,8 +5,9 @@
 <script type="module" src="/Truth/hub/play-signal.mjs" data-catnmice-game="pirates"></script>
 <link rel="stylesheet" href="admiral.css">
 <link rel="stylesheet" href="atlas.css">
-<link rel="stylesheet" href="hud.css?v=7">
-<link rel="stylesheet" href="menu.css?v=7">
+<link rel="stylesheet" href="hud.css?v=8">
+<link rel="stylesheet" href="menu.css?v=8">
+<link rel="stylesheet" href="locker.css?v=8">
 </head><body>
 <canvas id="ocean"></canvas>
 <div id="title">
@@ -23,7 +24,7 @@
 </div>
 <div id="hud" hidden>
  <div id="bars" class="shade"></div><div id="compass"></div><div id="tools"></div>
- <div id="markers"></div><div id="combat"></div><div id="controls"></div>
+ <div id="callout" role="status"></div><div id="markers"></div><div id="combat"></div><div id="controls"></div>
  <div id="motion"></div><div id="move"><button data-key="w">▲</button><button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button></div>
  <div id="reticle"></div><div id="injury"></div></div>
 <div id="panel" hidden><section><header></header><nav></nav><article></article></section></div>
@@ -31,28 +32,61 @@
 <script type="importmap">
 {
   "imports": {
-    "./volunteers.js": "./volunteers.js?v=7",
-    "./fallen.js": "./fallen.js?v=7",
-    "./orders.js": "./orders.js?v=7",
-    "./rigging.js": "./rigging.js?v=7",
-    "./tides.js": "./tides.js?v=7",
-    "./admiralty.js": "./admiralty.js?v=7",
-    "./battle.js": "./battle.js?v=7",
-    "./voyage.js": "./voyage.js?v=7",
-    "./brawl.js": "./brawl.js?v=7",
-    "./controls.js": "./controls.js?v=7",
-    "./crew.js": "./crew.js?v=7",
-    "./firearms.js": "./firearms.js?v=7",
-    "./harbor.js": "./harbor.js?v=7",
-    "./hud.js": "./hud.js?v=7",
-    "./ocean.js": "./ocean.js?v=7",
-    "./sound.js": "./sound.js?v=7",
-    "./stations.js": "./stations.js?v=7",
-    "./ship.js": "./ship.js?v=7",
-    "./traversal.js": "./traversal.js?v=7",
-    "./boarding.js": "./boarding.js?v=7",
-    "./reserve.js": "./reserve.js?v=7",
-    "./collisions.js": "./collisions.js?v=7"
+    "./admiralty.js": "./admiralty.js?v=8",
+    "./armory.js": "./armory.js?v=8",
+    "./battle.js": "./battle.js?v=8",
+    "./boarding.js": "./boarding.js?v=8",
+    "./bounties.js": "./bounties.js?v=8",
+    "./brawl.js": "./brawl.js?v=8",
+    "./callouts.js": "./callouts.js?v=8",
+    "./captains.js": "./captains.js?v=8",
+    "./collisions.js": "./collisions.js?v=8",
+    "./combat-pose.js": "./combat-pose.js?v=8",
+    "./command.js": "./command.js?v=8",
+    "./conflicts.js": "./conflicts.js?v=8",
+    "./controls.js": "./controls.js?v=8",
+    "./crew.js": "./crew.js?v=8",
+    "./depth.js": "./depth.js?v=8",
+    "./diplomacy.js": "./diplomacy.js?v=8",
+    "./duties.js": "./duties.js?v=8",
+    "./empire.js": "./empire.js?v=8",
+    "./fallen.js": "./fallen.js?v=8",
+    "./fencing.js": "./fencing.js?v=8",
+    "./firearms.js": "./firearms.js?v=8",
+    "./flotilla.js": "./flotilla.js?v=8",
+    "./flotsam.js": "./flotsam.js?v=8",
+    "./fx.js": "./fx.js?v=8",
+    "./gear.js": "./gear.js?v=8",
+    "./gunview.js": "./gunview.js?v=8",
+    "./harbor.js": "./harbor.js?v=8",
+    "./horizon.js": "./horizon.js?v=8",
+    "./hud.js": "./hud.js?v=8",
+    "./icons.js": "./icons.js?v=8",
+    "./islands.js": "./islands.js?v=8",
+    "./legends.js": "./legends.js?v=8",
+    "./locker.js": "./locker.js?v=8",
+    "./mounts.js": "./mounts.js?v=8",
+    "./musketfx.js": "./musketfx.js?v=8",
+    "./ocean.js": "./ocean.js?v=8",
+    "./orders.js": "./orders.js?v=8",
+    "./ordnance.js": "./ordnance.js?v=8",
+    "./preferences.js": "./preferences.js?v=8",
+    "./regions.js": "./regions.js?v=8",
+    "./reserve.js": "./reserve.js?v=8",
+    "./rigging.js": "./rigging.js?v=8",
+    "./sailing.js": "./sailing.js?v=8",
+    "./scenery.js": "./scenery.js?v=8",
+    "./sea.js": "./sea.js?v=8",
+    "./ship.js": "./ship.js?v=8",
+    "./sightline.js": "./sightline.js?v=8",
+    "./soldiers.js": "./soldiers.js?v=8",
+    "./sound.js": "./sound.js?v=8",
+    "./stations.js": "./stations.js?v=8",
+    "./tactics.js": "./tactics.js?v=8",
+    "./tides.js": "./tides.js?v=8",
+    "./traversal.js": "./traversal.js?v=8",
+    "./volunteers.js": "./volunteers.js?v=8",
+    "./voyage.js": "./voyage.js?v=8"
   }
 }
 </script>
