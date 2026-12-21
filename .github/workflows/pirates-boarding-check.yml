@@ -1,0 +1,22 @@
+name: Pirates gameplay check
+on:
+  push:
+    branches: [codex/pirates-boarding-replay]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /games/pirates/
+            /games/stonefall/three.module.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test games/pirates/*.test.mjs
