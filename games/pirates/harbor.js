@@ -1,9 +1,9 @@
 // Harbor counters use the same unit-by-unit stock changes for quotes and orders.
-import {goods,classes,colors,flagship,capacity,trade,dist,pier,spawn,price,active,fleet,hostile} from './voyage.js'
+import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,active,fleet,hostile} from './voyage.js'
 import {territoryIncome} from './empire.js'
 
 const work = [
-  ['Oak ribs','+60 hull strength'],
+  ['Oak ribs','+8% base hull strength and better armor'],
   ['Gun tackles','½ second faster base reload'],
   ['Topsails','+1.2 m/s under full sail'],
   ['Balanced rudder','+13% base turning speed'],
@@ -29,7 +29,9 @@ const gold=n=>n.toLocaleString('en-US')+' g'
 const yardTier=kind=>Math.max(1,Math.ceil((kind-6)/3))
 const refitCost=(s,i)=>150+60*i+210*s.refit[i]
 const upgradeCost=p=>300+250*p.level
-const repairCost=s=>Math.ceil(Math.max(0,s.max-s.hp)*.6+Math.max(0,1-s.rig)*175+s.fire*80+s.flood*120+sum(s.water)*4+s.holes.length*14)
+// Price the fraction lost, so the same damage percentage costs the same
+// to repair on an existing voyage after a hull balance change.
+const repairCost=s=>Math.ceil(Math.max(0,1-s.hp/s.max)*(78+s.kind*26.4+36*s.refit[0])+Math.max(0,1-s.rig)*175+s.fire*80+s.flood*120+sum(s.water)*4+s.holes.length*14)
 const batch=g=>lots[lotIndex.get(g)??0]
 const queueLimit=3, wage=8
 const seconds=n=>Math.ceil(n)+'s'
@@ -259,7 +261,7 @@ export function purchase(g,p,action,index=0){
     const cost=refitCost(s,i)
     if(g.gold<cost) return insufficient
     g.gold-=cost;s.refit[i]++
-    if(i===0){s.max+=60;s.hp+=60}
+    if(i===0){const max=hullStrength(s.kind,s.refit[0]);s.hp+=max-s.max;s.max=max}
     return work[i][0]+' upgraded to level '+s.refit[i]+'.'
   }
   if(action==='paint' && i<paint.length){

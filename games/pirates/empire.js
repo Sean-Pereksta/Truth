@@ -1,4 +1,4 @@
-import {active,classes,colors,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet} from './voyage.js'
+import {active,classes,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet} from './voyage.js'
 
 // Legacy ports keep their IDs. Transfer crew, holdings and local offsets to the new chart.
 export function upgradeVoyage(g){
@@ -27,7 +27,8 @@ export function upgradeVoyage(g){
  }
  g.loot??=[];g.fast=false
  for(const s of g.ships){
-  const k=classes[s.kind]
+  const k=classes[s.kind],max=hullStrength(s.kind,s.refit[0])
+  if(s.max!==max){s.hp=s.hp/s.max*max;s.max=max}
   if(s.beam!==k.beam||s.length!==k.length){
    for(const h of s.holes){h.x*=k.beam/s.beam;h.z*=k.length/s.length}
    s.length=k.length;s.beam=k.beam

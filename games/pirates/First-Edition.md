@@ -36,6 +36,8 @@ Watch the bottom come into view as deep blue water turns turquoise near shore. T
 
 ## Fight and salvage
 
+Round shot wears down a hull over a sustained exchange. For a decisive hit, use L or Orders to load Heavy, close to about 100 m and fire squarely into the enemy’s side. Angled hits and long-range fire do less damage. Multi-deck captains use heavy shot on every third close broadside. Piercing shot can flood a ship even when most of its hull remains intact. Press 3 to send carpenters and 5 to run the pumps. Oak ribs add 8% of the base hull strength per level. Older saves keep their existing hull percentage.
+
 Aim with the center sight. A musket ball travels from the barrel, so give a moving target a little lead and keep your muzzle clear of masts and rails. The crew needs about four seconds to recover from recoil and reload. An ordinary sailor will usually go down with one direct hit. Officers have more health. Both boarding parties use muskets at range and switch to blades up close. A direct cannon strike can take a fighter out in one hit.
 
 Clear the rails with a rope after grappling. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
@@ -54,7 +56,7 @@ Press M to see eight regions with twelve ports each. Select a region and harbor 
 
 ## Build notes
 
-The twenty hull classes range from a 22 m cutter to the 96 m Dread Flagship. Nineteen can be commissioned. Rig, hull profile, fittings, sail cut and materials vary by class. Each ship tracks its own roster. Nearby decks show a representative watch. Distant ships use simplified models and pooled repair teams. The simulation tracks flooding in compartments and displays openings at impact sites. Ports use modular architecture. Music uses separate Web Audio arrangements for open water and encounters, with port and boarding layers.
+The twenty hull classes range from a 22 m cutter to the 96 m Dread Flagship. Nineteen can be commissioned. Rig, hull profile, fittings, sail cut and materials vary by class. Each ship tracks its own roster. Nearby decks show a representative watch. Distant ships use simplified models and pooled repair teams. The simulation tracks flooding in compartments and displays openings at impact sites. Ports use modular architecture. The game streams `piratetheme.mp3` in naval engagements and boarding actions. It fades back to the sailing or port score when the fight ends. The Music slider controls both scores. A synthesized combat theme takes over if the recording cannot play.
 
 ## Checks
 

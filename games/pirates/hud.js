@@ -61,5 +61,9 @@ export function renderHUD(put,ctx,deck,names){
   info=b.name+' · '+metres(s,b)+' · '+(b.r?'Fort '+Math.ceil(b.fort)+'%':pct(b.hp/b.max))+
    ' · '+(Math.abs(side)<dist(s,b)*.574?'Turn broadside':side<0?'Port':'Starboard')
  }
+ if(!hero&&!l){
+  if(s.heavyUntil>g.t)info='<em>Heavy hit · '+pct(s.hp/s.max)+' hull</em>'
+  else if(b?.heavyUntil>g.t)info='<strong>Heavy hit</strong> '+b.name+' · '+pct(b.hp/b.max)+' hull'
+ }
  put('#combat',info)
 }

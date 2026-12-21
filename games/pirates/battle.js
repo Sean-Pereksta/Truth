@@ -25,9 +25,12 @@ export function fire(g,s,side,target,emit=noop){
   const wait=rate(s)-(g.t-s[stamp])
   if(wait>0) return 'Reloading · '+Math.ceil(wait)+'s'
   const flagship=s.id===g.flag
-  const ammo=flagship?g.ammo:0
-  const [speed,range,,aim,gravity]=load[ammo]
   const fort=target && target.fort!==undefined
+  // Veteran gun crews can punish a ship that stays alongside. Start with
+  // round shot, then use heavy shot on every third close-range broadside.
+  const close=!flagship&&!fort&&target&&s.rows>=2&&dist(s,target)<=100
+  const ammo=flagship?g.ammo:close&&s.closeVolleys===2?4:0
+  const [speed,range,,aim,gravity]=load[ammo]
   const b=fort?gate(target):target
   const distance=b?dist(s,b):Math.min(150,range*.8)
   if(target){
@@ -89,6 +92,8 @@ export function fire(g,s,side,target,emit=noop){
     }
   }
   if(!total) return 'Gun deck flooded · man the pumps'
+  if(close)s.closeVolleys=((s.closeVolleys||0)+1)%3
+  if(target&&(flagship||target.deck&&target.id===g.flag))g.gunfireUntil=g.t+4
   s[stamp]=g.t
   return ''
 }
@@ -97,7 +102,20 @@ function hit(g,b,s,where,emit){
   const n=b.power, a=b.ammo
   const rigging=a===1||a===6, grape=a===2, heavy=a===4, shell=a===5
   const above=b.y>s.deck+.4
-  let damage=load[a][2]*(1+random()*.18)*n
+  // A group represents several independent cannonballs. Its count scales
+  // the damage once and never promotes a normal salvo to a heavy strike.
+  const incidence=Math.abs(b.vx*Math.cos(s.a)-b.vz*Math.sin(s.a))/(Math.hypot(b.vx,b.vz)||1)
+  const square=clamp((incidence-.52)/.4)
+  const close=clamp((150-b.travel)/60)
+  const low=b.y<=2.7
+  const crushing=heavy&&!above?close*square:0
+  let damage=load[a][2]*(1+random()*.13)*n
+  if(!rigging&&!grape){
+    damage*=.70+.30*incidence
+    if(a!==7)damage*=1-.27*clamp((b.travel-100)/170)
+    damage*=1+crushing*(low?1.55:1.15)
+  }
+  if(crushing>.66)s.heavyUntil=g.t+1.6
   if(above&&!grape&&!rigging) damage*=.57
   if(a!==7) damage/=1+s.refit[0]*.09
   s.hp=Math.max(0,s.hp-damage)
@@ -106,16 +124,16 @@ function hit(g,b,s,where,emit){
   if(a===8||shell) s.fire=clamp(s.fire+.018*n)
   const casualties=grape?.93:shell||a===8?.36:above?.16:.045
   s.crew=Math.max(0,s.crew-Math.floor(Math.random()+casualties*n))
-  const chance=a===7?.58:heavy?.48:shell?.41:a===0?.28:.11
+  const chance=a===7?.35:heavy?.28+.20*crushing:shell?.23:a===0?.115:.08
   if(!rigging&&!grape&&!above&&Math.random()<1-(1-chance)**n){
     const y=clamp(b.y,1.68,s.deck-.26)
     const z=clamp(where.z,-s.length*.468,s.length*.468)
     const x=(where.x<0?-1:1)*hullHalf(s,z,y)
-    const size=(heavy?.98:a===7?.72:shell?.82:.49)+random()*.11
+    const size=(heavy?.79+.26*crushing:a===7?.72:shell?.69:.4)+random()*.09
     breach(s,x,y,z,size)
   }
   if(!b.faction) s.lastHit=g.t
-  emit('wood',b,{x:b.vx*.011,y:.34,z:b.vz*.011},heavy||shell?1.23:grape?.38:.83)
+  emit('wood',b,{x:b.vx*.011,y:.34,z:b.vz*.011},crushing>.66?1.6:heavy||shell?1.23:grape?.38:.83)
 }
 
 function impact(g,b,emit){
@@ -159,7 +177,9 @@ export function shots(g,dt,emit=noop){
   const steps=Math.ceil(dt*50), h=dt/steps
   let keep=0
   for(const b of g.balls){
+    const distance=Math.hypot(b.vx,b.vz)*h
     for(let j=0;j<steps;j++){
+      b.travel=(b.travel||0)+distance
       const from=g.hitCrew?{x:b.x,y:b.y,z:b.z}:null
       b.x+=b.vx*h
       b.z+=b.vz*h

@@ -29,6 +29,56 @@ const hz = midi => 440 * 2 ** ((midi-69)/12);
 const clamp = n => Math.min(1,Math.max(0,Number(n)||0));
 const change = (param,value,at,seconds=.06) => param.setTargetAtTime(value,at,seconds);
 
+const fighting = mode => mode==='battle'||mode==='boarding';
+
+export function voyageMusic(g,f,fight,panel){
+  if(panel)return 'pause';
+  if(fight)return 'boarding';
+  if(g.dock!=null)return 'port';
+  if(g.link!=null||g.t<g.gunfireUntil)return 'battle';
+  if(g.engaged&&g.ships.some(s=>s.hp>0&&!s.sinking&&g.war.includes(s.faction)&&Math.hypot(s.x-f.x,s.z-f.z)<230))return 'battle';
+  return 'peace';
+}
+
+// Stream the full recording. Unlock it silently on the same gesture as Web
+// Audio so the first encounter can begin without another click on mobile.
+class BattleTheme {
+  constructor(sound){
+    const audio=this.audio=new Audio();
+    audio.preload='auto';
+    audio.loop=true;
+    this.bus=sound.bus(0,sound.music);
+    this.input=sound.c.createMediaElementSource(audio);
+    this.input.connect(this.bus);
+    this.live=false;
+    this.error=false;
+    this.wanted=false;
+    this.pauseAt=0;
+    audio.onplaying=()=>{this.live=true;this.error=false};
+    audio.onwaiting=audio.onpause=()=>{this.live=false};
+    audio.onerror=()=>{this.error=true;this.live=false};
+    audio.src=new URL('./piratetheme.mp3',import.meta.url).href;
+    this.play();
+  }
+  play(){
+    this.audio.play().catch(()=>{this.error=true;this.live=false});
+  }
+  update(now,combat,paused){
+    if(combat!==this.wanted){
+      this.wanted=combat;
+      if(combat){
+        this.entered=now;
+        if(this.audio.paused)this.play();
+      }else this.pauseAt=now+(paused?.8:4);
+    }
+    // Give the slow fade time to finish. Returning mid-fade reverses
+    // the gain on the same stream, at the same position.
+    if(!combat&&this.live&&now>=this.pauseAt)this.audio.pause();
+    if(!combat)return false;
+    return this.live&&!this.audio.paused;
+  }
+}
+
 export class Sound {
   constructor(){
     this.mix=[.68,.8];
@@ -48,6 +98,9 @@ export class Sound {
         if(!Audio) return;
         this.c=new Audio();
         this.setup();
+        if(globalThis.Audio&&this.c.createMediaElementSource){
+          try{this.theme=new BattleTheme(this)}catch{this.theme=null}
+        }
       }
       if(this.c.state==='suspended'||this.c.state==='interrupted') this.c.resume().catch(()=>{});
     }catch{
@@ -189,8 +242,11 @@ export class Sound {
     const c=this.c;
     if(!c || c.state!=='running') return;
     const now=c.currentTime;
-    const combat=mode==='battle'||mode==='boarding';
+    const combat=fighting(mode);
     const paused=mode==='pause';
+    const recorded=this.theme?.update(now,combat,paused);
+    const fallback=combat&&!recorded&&(!this.theme||this.theme.error||now-this.theme.entered>1.6);
+    const score=paused?'silent':recorded?'theme':fallback?'fallback':'sailing';
     if(mode!==this.mode){
       const enteringCombat=combat && this.mode!=='battle' && this.mode!=='boarding';
       if(enteringCombat || this.mode==='pause' || (!combat && !paused && ['battle','boarding'].includes(this.mode))){
@@ -198,16 +254,22 @@ export class Sound {
         this.next=now+.025;
       }
       this.mode=mode;
-      change(this.war.gain,combat?1:0,now,.16);
-      change(this.calm.gain,paused||combat?0:1,now,combat?.09:.31);
       change(this.ambient.gain,paused?0:1,now,.22);
     }
+    if(this.score!==score){
+      this.score=score;
+      // Time constants give a ~1.2 s entrance and ~2.2 s return to calm.
+      // Keep the recording on the Music slider, independent of cannons.
+      if(this.theme)change(this.theme.bus.gain,recorded?.53:0,now,paused?.11:recorded?.4:.72);
+      change(this.war.gain,fallback?1:0,now,paused?.11:.26);
+      change(this.calm.gain,score==='sailing'?1:0,now,paused?.11:combat?.36:.65);
+    }
     if(paused) return;
-    const period=mode==='boarding'?.139:combat?.168:mode==='port'?.249:.285;
+    const period=fallback?(mode==='boarding'?.139:.168):mode==='port'?.249:.285;
     // Audio clock scheduling keeps rhythm independent of frame rate.
     if(this.next<now) this.next=now+.01;
     while(this.next<now+.32){
-      if(this.mix[0]) this.bar(this.next,this.pulse,period,combat,mode==='boarding',mode==='port');
+      if(this.mix[0]&&!recorded) this.bar(this.next,this.pulse,period,fallback,mode==='boarding',mode==='port');
       this.pulse++;
       this.next+=period;
     }

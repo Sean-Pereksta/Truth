@@ -20,8 +20,15 @@ export const bearing=(a,b)=>Math.atan2(a.x-b.x,a.z-b.z),wrap=a=>Math.atan2(Math.
 export function local(s,b){let dx=b.x-s.x,dz=b.z-s.z,c=Math.cos(s.a),n=Math.sin(s.a);return {x:c*dx-n*dz,z:n*dx+c*dz}}
 export function point(s,x,z){return {x:s.x+x*Math.cos(s.a)+z*Math.sin(s.a),z:s.z+z*Math.cos(s.a)-x*Math.sin(s.a)}}
 export const pier=p=>({x:p.x,z:p.z+p.r+32})
+// Keep broadside power and structural strength in step as batteries grow.
+// Wide cargo hulls also gain strength from their larger frames.
+export function hullStrength(kind,ribs=0){
+ const {length,beam,guns,rows}=classes[kind]
+ const base=10*Math.round((180+.48*length*beam+22*guns+50*(rows-1))/10)
+ return base+Math.round(base*.08)*ribs
+}
 export function spawn(g,kind,x,z,faction=0){
- let k=classes[kind],id=++g.serial,max=130+kind*44
+ let k=classes[kind],id=++g.serial,max=hullStrength(kind)
  let s={...k,id,kind,x,z,faction,color:colors[faction],name:names[(id*7)%names.length]+' '+id,a:0,speed:0,sail:0,max,hp:max,
  deck:k.rows*2.65+1.25,rig:1,flood:0,fire:0,holes:[],sinking:0,lastPort:-20,lastStarboard:-20,order:'Battle',mission:'Follow',water:Array(k.rows*3).fill(0),refit:[0,0,0,0,0,0],xp:0,patrol:id%32}
  g.ships.push(s);return s
@@ -202,13 +209,15 @@ export function damageControl(s,dt,workers,wood){
   let level=clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)
   let i=(level-1)*3+clamp(Math.floor(1.5+3*h.z/s.length),0,2)
   let depth=2.35+s.flood*s.deck-h.y
-  let flow=h.size*clamp(depth,.018,1.6)*.047
+  // Only submerged damage admits water. Limit the pressure increase as the
+  // ship settles, so the watch has time to reach the lower compartments.
+  let flow=h.size*clamp(depth,0,1.25)*.018
   leaks+=flow;moment+=flow*Math.sign(h.x)
   s.water[i]=Math.min(1,s.water[i]+dt*flow*2.7)
   if(repair&&workers&&wood>used){
    let n=h.workers??workers
    h.progress+=dt*Math.min(3,n)*.135;workers-=Math.min(workers,n)
-   if(h.progress>=1){h.patched=true;used++;s.hp=Math.min(s.max,s.hp+15)}
+   if(h.progress>=1){h.patched=true;used++;s.hp=Math.min(s.max,s.hp+Math.min(10,s.max*.004))}
   }
  }
  s.list=moment*2.1

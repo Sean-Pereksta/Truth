@@ -4,7 +4,7 @@ import {renderHUD} from './hud.js'
 import {upgradeVoyage,guards,surrender,safePassage,recover} from './empire.js'
 import {initDiplomacy} from './diplomacy.js'
 import {world} from './ocean.js'
-import {Sound} from './sound.js'
+import {Sound,voyageMusic} from './sound.js'
 import {ground} from './islands.js'
 import {walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,landing,lookout} from './traversal.js'
 import {fire} from './battle.js'
@@ -46,7 +46,7 @@ function fx(kind,p,d,k){
  if(dist(ship(),p)>340)return
  w.burst(kind,p,d,k)
  let range=dist(ship(),p)
- if(range<ship().length*.52&&kind==='wood'){flash=.4;c.shake=.25}
+ if(range<ship().length*.52&&kind==='wood'){flash=Math.max(flash,k>=1.5?.58:.22);c.shake=Math.max(c.shake,k>=1.5?.4:.13)}
  if(kind!=='sink')sound.play(({wood:'hit',water:'splash',shot:'pistol'})[kind]||kind,clamp(1-range/320,.04,.85))
 }
 function melee(kind,a,target){
@@ -338,9 +338,9 @@ function content(tab,s){
    let leaks=s.holes.filter(h=>!h.patched&&clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)===l)
    html+=row('Gun deck '+l+'  ·  '+leaks.length+' breaches',s.water.slice(l*3-3,l*3).map((v,i)=>['Bow','Center','Stern'][i]+' '+pct(v)).join('  ·  ')+leaks.map(h=>'<br>'+(h.x<0?'Port':'Starboard')+' patch '+pct(h.progress)).join(''),btn('Fire this row','deck:'+l,g.decks===l?'on':''))
   }
-  return html+btn('All gun decks','deck:0',!g.decks?'on':'')+'<h3>Ammunition</h3>'+ammo.map((a,i)=>row(a,['Hull · 290 m','Rigging · 245 m','Crew · 125 m','Fire · 255 m','Hull · 160 m','Explosive · 245 m','Rigging · 210 m','Waterline · 290 m','Forts · 380 m'][i],btn('Load','ammo:'+i,g.ammo===i?'on':''))).join('')
+  return html+btn('All gun decks','deck:0',!g.decks?'on':'')+'<h3>Ammunition</h3>'+ammo.map((a,i)=>row(a,['Hull · 290 m','Rigging · 245 m','Crew · 125 m','Fire · 255 m','Heavy · 160 m · Hit the side squarely inside 100 m for maximum damage','Explosive · 245 m','Rigging · 210 m','Waterline · 290 m · Causes flooding through armor','Forts · 380 m'][i],btn('Load','ammo:'+i,g.ammo===i?'on':''))).join('')
  }
- if(tab==='Controls')return '<h3>Take the helm</h3><p>W / S trim sail speed. A / D steer. R sets anchor or full sail. Drag to look, scroll to zoom. V switches tactical view. Select a red pennant and turn your side toward it. Q fires port, E starboard, Space fires the facing battery. L cycles shot. O opens orders. 1–5 choose crew stations.</p><h3>Go below</h3><p>F leaves or returns to the helm. Walk with WASD, Shift to sprint. K climbs to the lookout and back. J walks you to the hatch and descends. U climbs back up. Space jumps on deck or ashore. During combat jump with Z. V changes perspective. Hold R beside a breach to patch with timber or pump anywhere below. On a gun deck Q / E fire that row.</p><h3>Board and capture</h3><p>Close to 68 m and press G, then B to swing over the rails once alongside. Space attacks nearby foes, Q guards or parries, E fires a pistol, Shift dodges, R rallies and N recalls. Hold two zones and break morale. C claims a grappled prize at 30% hull or no defenders. The Admiral must sink.</p><h3>Musket</h3><p>On deck or ashore, X draws or stows the musket. Toggle aim with Q or right click. Drag to look. Fire with E or left click. A fresh charge takes 3.9 seconds after recoil. On a controller use D-pad left to equip and the left and right triggers to aim and shoot. Boarders carry muskets and switch to swords up close.</p><h3>Trade and conquest</h3><p>M charts a course, Tab opens fleet command. H docks inside 105 m of shore or plots a course to the nearest port. Close the shop to walk ashore. F returns to sea. Capture or sink the guard fleet and press H to claim the port. Alternatively, select the fort, bombard it, then land. Use Siege to send escorts. Sail over chests or press Y to steer to the nearest. Choose Sail ×4 on the chart or press 6 while underway. Combat slows time back to normal. Governors earn gold each minute.</p><p>Gamepad · Press a button to connect. Follow the icons for each station. The left stick steers or moves and the right stick looks. In menus use the D-pad to move, bottom face button to select, right face button to close and shoulders to change tabs. The right stick scrolls.</p>'
+ if(tab==='Controls')return '<h3>Take the helm</h3><p>W / S trim sail speed. A / D steer. R sets anchor or full sail. Drag to look, scroll to zoom. V switches tactical view. Select a red pennant and turn your side toward it. Q fires port, E starboard, Space fires the facing battery. L cycles shot. Close to 100 m and fire heavy shot square into the enemy’s side to smash through the hull. O opens orders. 1–5 choose crew stations.</p><h3>Go below</h3><p>F leaves or returns to the helm. Walk with WASD, Shift to sprint. K climbs to the lookout and back. J walks you to the hatch and descends. U climbs back up. Space jumps on deck or ashore. During combat jump with Z. V changes perspective. Hold R beside a breach to patch with timber or pump anywhere below. On a gun deck Q / E fire that row.</p><h3>Board and capture</h3><p>Close to 68 m and press G, then B to swing over the rails once alongside. Space attacks nearby foes, Q guards or parries, E fires a pistol, Shift dodges, R rallies and N recalls. Hold two zones and break morale. C claims a grappled prize at 30% hull or no defenders. The Admiral must sink.</p><h3>Musket</h3><p>On deck or ashore, X draws or stows the musket. Toggle aim with Q or right click. Drag to look. Fire with E or left click. A fresh charge takes 3.9 seconds after recoil. On a controller use D-pad left to equip and the left and right triggers to aim and shoot. Boarders carry muskets and switch to swords up close.</p><h3>Trade and conquest</h3><p>M charts a course, Tab opens fleet command. H docks inside 105 m of shore or plots a course to the nearest port. Close the shop to walk ashore. F returns to sea. Capture or sink the guard fleet and press H to claim the port. Alternatively, select the fort, bombard it, then land. Use Siege to send escorts. Sail over chests or press Y to steer to the nearest. Choose Sail ×4 on the chart or press 6 while underway. Combat slows time back to normal. Governors earn gold each minute.</p><p>Gamepad · Press a button to connect. Follow the icons for each station. The left stick steers or moves and the right stick looks. In menus use the D-pad to move, bottom face button to select, right face button to close and shoulders to change tabs. The right stick scrolls.</p>'
  return '<h3>Chapter '+(g.chapter+1)+'  ·  '+objective(g)+'</h3><p>'+classes[s.kind].name+'  ·  '+g.prizes+' prizes  ·  '+g.kills+' ships sunk  ·  '+g.ports.filter(p=>p.owned).length+' territories</p>'+
  yardReport(g)+row('Captain’s log','Autosaves every 35 seconds at sea. Classic saves stay separate.',btn('Save voyage','save')+btn('Resume','close','gold'))+
  row('Music','Peaceful sailing, port, encounter and boarding scores','<input type="range" aria-label="Music" data-vol="music" value="'+music+'" min="0" max="1" step=".01">')+
@@ -598,8 +598,7 @@ function frame(now){
    if(now-lastUI>115){refresh();lastUI=now}
    flash=Math.max(0,flash-dt*1.6);$('#injury').style.opacity=flash
   }
-  let mode=panel?'pause':fight?'boarding':g.dock!=null?'port':g.engaged&&g.ships.some(s=>hostile(g,s)&&active(s)&&dist(ship(),s)<230)?'battle':'peace'
-  sound.update(g.t,mode,g.weather,ship().speed)
+  sound.update(g.t,voyageMusic(g,ship(),fight,panel),g.weather,ship().speed)
  }
  requestAnimationFrame(frame)
 }

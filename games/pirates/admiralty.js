@@ -100,7 +100,8 @@ function captain(g,s,f,slot,dt,neighbors,note){
   if(dist(p,s)<p.r+125&&g.t-(s.bombarded||0)>7&&g.dock!==p.id){
    s.bombarded=g.t
    p.fort=Math.max(0,p.fort-7)
-   s.hp-=(p.policy==='Defence'?55:12)+p.level*2
+   // Fort batteries must still be able to repel a raid on a defended port.
+   s.hp-=s.max*((p.policy==='Defence'?.125:.027)+p.level*.004)
    g.emit('cannon',{x:s.x,y:s.deck,z:s.z},{x:1,y:0,z:0},1)
    if(!p.fort){
     p.owned=false;p.faction=s.faction;p.color=s.color;p.fort=28
@@ -174,7 +175,7 @@ export function simulate(g,dt,note,sound){
  shots(g,dt,g.emit)
  for(let p of g.ports){
   if(p.fort>0&&hostile(g,p)&&dist(p,f)<p.r+140&&guards(g,p).length&&g.dock==null&&g.t>(p.last||0)+10){
-   p.last=g.t;g.emit('cannon',{x:p.x,z:p.z+.28*p.r,y:7},{x:0,y:0,z:1},1)
+   p.last=g.t;g.gunfireUntil=g.t+10;g.emit('cannon',{x:p.x,z:p.z+.28*p.r,y:7},{x:0,y:0,z:1},1)
    f.hp-=9;g.emit('wood',{x:f.x,y:f.deck,z:f.z},{x:0,y:1,z:0},.7)
   }
  }
