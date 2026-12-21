@@ -1,0 +1,132 @@
+import * as T from '../stonefall/three.module.js'
+import {createSea} from './sea.js'
+import {makeIsland} from './islands.js'
+import {makeShip,updateShip} from './ship.js'
+import {makePirate,pose,deckCrew} from './crew.js'
+import {createFX} from './fx.js'
+import {flagship,dist,point,clamp} from './voyage.js'
+const V=T.Vector3
+function remove(group){
+ group.removeFromParent()
+ group.traverse(m=>{
+  if(m.isSkinnedMesh){m.skeleton.dispose();return}
+  if(!m.isMesh)return
+  if(!m.geometry.userData.shared)m.geometry.dispose()
+  if(!m.material.userData.shared){m.material.alphaMap?.dispose();if(m===group.userData.plate)m.material.map?.dispose();m.material.dispose()}
+ })
+}
+export function world(canvas,g){
+ const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+ const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
+ const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene)
+ const models=new Map(),crew=new Map()
+ const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0x2a1811}),500)
+ shells.frustumCulled=false;scene.add(shells)
+ const lantern=new T.PointLight(0xffb656,0,13);scene.add(lantern)
+ const plank=new T.Group()
+ const board=new T.BoxGeometry(.975,.91,.053)
+ for(let i=0;i<18;i++){
+  let part=new T.Mesh(board,new T.MeshLambertMaterial({color:[0xa16b43,0x9a603e,0xaa7247][i%3]}))
+  part.position.z=(i-8.5)/18;part.castShadow=true;part.receiveShadow=true;plank.add(part)
+ }
+ for(let x of [-.38,.38]){
+  const brace=new T.Mesh(new T.BoxGeometry(.07,.58,1),new T.MeshLambertMaterial({color:0x613a25}))
+  brace.position.set(x,-.63,0);plank.add(brace)
+ }
+ scene.add(plank)
+ const offset=new V(),at=new V()
+ function size(q=1){
+  renderer.shadowMap.enabled=q>=.95&&innerWidth>850
+  renderer.shadowMap.type=T.PCFSoftShadowMap
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.45)*q)
+  renderer.setSize(innerWidth,innerHeight,false)
+ }
+ size()
+ function model(o,id,key,create){
+  let entry=models.get(id)
+  if(entry&&(entry.key!==key||entry.obj!==o)){remove(entry.node);entry=null}
+  if(!entry){
+   entry={node:create(),key,obj:o}
+   if(key.startsWith('2,')||key.startsWith('1,'))entry.node.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
+   scene.add(entry.node);models.set(id,entry)
+   Object.defineProperty(o,'view',{value:entry.node,writable:true,configurable:true})
+  }
+  entry.used=true
+  return entry.node
+ }
+ function draw(dt,c,actors,duel){
+  let f=flagship(g),t=g.t,near=[]
+  for(let v of models.values())v.used=false
+  for(let p of g.ports){
+   let d=dist(p,f)
+   if(d>1180)continue
+   let level=+(d<365)
+   model(p,'p'+p.id,[level,p.level,p.color,p.fort>0].join(),()=>makeIsland(p,level)).position.set(p.x,0,p.z)
+  }
+  for(let s of [f,...g.ships.filter(s=>s!==f)]){
+   let d=dist(s,f)
+   if(d>940)continue
+   let level=s===f||duel===s?2:d<190&&near.length<15?1:0
+   let m=model(s,s.id,[level,s.color,s.name].join(),()=>makeShip(s,level))
+   let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
+   let sink=s.sinking
+   m.position.set(s.x,(h+b)*.45-s.flood*s.deck*.48-sink*sink*.23,s.z)
+   m.rotation.set(Math.atan2(h-b,s.length*.64)+sink*.039,s.a,
+    Math.sin(t*1.15+s.id)*(.026+.065*g.weather)-clamp(s.list||0,-.21,.21)-.23*s.flood-sink*.09,'YXZ')
+   updateShip(m,s,t,g.wind)
+   s.workers=level?deckCrew(m,s,t,dt,level):0
+   const watch=m.getObjectByName('Deck watch')
+   if(watch)watch.visible=!(s===duel&&actors[0]?.host===s)
+   if(d<320)near.push(s)
+  }
+  for(let [id,e] of models)if(!e.used){remove(e.node);models.delete(id)}
+  for(let m of crew.values())m.visible=false
+  for(let a of actors){
+   let m=crew.get(a)
+   if(!m){m=makePirate(a.color,a.hero,a.variant||0);crew.set(a,m)}
+   if(m.parent!==a.host.view)a.host.view.add(m)
+   m.visible=!a.hero||!c.first;m.position.set(a.x,a.y,a.z);m.rotation.y=a.a;pose(m,t,a.move,a.action,a.phase)
+  }
+  for(let [a,m] of crew)if(!actors.includes(a)){m.removeFromParent();m.traverse(v=>v.skeleton?.dispose());crew.delete(a)}
+  plank.visible=!!duel
+  if(duel){
+   let z=Math.min(f.length,duel.length)*.23
+   let v=new V(g.side*f.beam*.32,f.deck+.2,z),u=new V(-g.side*duel.beam*.32,duel.deck+.2,z)
+   f.view.localToWorld(v);duel.view.localToWorld(u)
+   plank.position.lerpVectors(v,u,.5);plank.lookAt(u);plank.scale.set(2.1,.19,v.distanceTo(u))
+  }
+  const hero=actors[0]
+  lantern.intensity=0
+  if(hero){
+   at.set(hero.x,hero.y+(c.first?1.62:1.44),hero.z);hero.host.view.localToWorld(at)
+   let inside=hero.host.deck>hero.y+1
+   if(inside||g.day<.24||g.day>.76){lantern.position.copy(at);lantern.intensity=18}
+   let range=c.first?0:inside?1.3:clamp(c.walkRange,2,7)
+   offset.set(0,0,range).applyEuler(new T.Euler(-c.pitch,c.yaw,0,'YXZ'))
+   camera.position.copy(at).add(offset)
+   camera.rotation.set(-c.pitch,c.yaw,0,'YXZ')
+  }else{
+   at.set(f.x,f.view.position.y+f.deck+f.length*(c.title?.187:.065),f.z)
+   offset.set(0,0,f.length*c.zoom/Math.min(1,camera.aspect*.84)).applyEuler(new T.Euler(-c.pitch,c.yaw+f.a,0,'YXZ'))
+   camera.position.copy(at).add(offset);camera.lookAt(at)
+   if(c.title)camera.setViewOffset(innerWidth,innerHeight,innerWidth*-.175,0,innerWidth,innerHeight)
+   else if(camera.view?.enabled)camera.clearViewOffset()
+  }
+  if(hero&&camera.view?.enabled)camera.clearViewOffset()
+  if(c.shake>.001){camera.position.y+=Math.sin(t*83)*c.shake;c.shake*=Math.exp(-dt*6)}
+  sea.update(camera,t,g.weather,g.day,near)
+  fx.update(dt,t,near)
+  let balls=g.balls||[]
+  shells.count=Math.min(500,balls.length)
+  const tr=new T.Matrix4()
+  for(let i=0;i<shells.count;i++){let b=balls[i];shells.setMatrixAt(i,tr.makeTranslation(b.x,b.y,b.z))}
+  shells.instanceMatrix.needsUpdate=true
+  renderer.render(scene,camera)
+ }
+ function project(obj,height){
+  let v=new V(obj.x,height,obj.z).project(camera)
+  return v.z>=1||v.z<0?null:{x:(v.x+1)*innerWidth*.5,y:(1-v.y)*innerHeight*.5}
+ }
+ return {draw,size,project,burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k)}
+}

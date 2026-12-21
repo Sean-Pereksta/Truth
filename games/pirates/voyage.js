@@ -1,0 +1,129 @@
+// Crown of the Tides • campaign and maritime simulation. Distances are metres.
+export const houses=['Free Captains','Azure Crown','Sun Company','Crimson League','Emerald Pact','Dread Armada']
+export const colors=[0x12767b,0x255cb1,0xe4a638,0xb63136,0x3e925c,0x462956]
+export const rival=[5,3,4,1,2,0]
+export const goods=['Sugar','Rum','Timber','Iron','Coffee','Silk','Spices','Gold','Medicine','Powder','Tobacco','Cotton','Silver','Food','Arms']
+export const classes=['Cutter','Gunboat','Sloop','Schooner','Brigantine','Brig','Xebec','War Galley','Merchant Galleon','Corvette','Light Frigate','Heavy Frigate','War Galleon','Fourth Rate','Third Rate','Second Rate','First Rate','Imperial Man-of-War','Royal Leviathan','Dread Flagship'].map((name,i)=>({
+ name,guns:[4,6,10,14,18,22,24,26,32,28,36,44,54,60,74,90,110,132,154,180][i],
+ rows:[1,1,1,1,1,1,1,1,2,1,2,2,2,2,2,3,3,4,4,5][i],
+ crew:[8,12,18,24,32,40,45,65,55,48,65,85,110,130,165,210,260,320,380,450][i],
+ cost:300+Math.round(i*i*25+i*80),length:22+i*3.65,beam:6+i*.78}))
+const ports='Tortuga|Saint Iris|Puerto Alba|Red Bay|Port Royal|Cape Jade|Pearl Cay|Black Hook|Bellavista|Mont Clara|Rum Sound|San Marcos|Kingston|Coral Keys|Great Inagua|La Luna|Reefwatch|New Bristol|The Sawtooth|Long Cay|Isla Brava|Westhaven|Pointe Noire|Sugar Bay|Sol de Oro|Silver Shoal|Saint Mirren|Lobster Key|Firesand|Nassau|Grand Bastion|Tempest Reach'.split('|')
+const names='Vesper|Golden Hour|Rosalind|Lantern|Belladonna|Tern|Black Pearl Diver|Sapphire|Leeward|Horizon|Magpie|Sovereign|Flint|Lady Anne|Cormorant|Greyhound|Iron Gale|Ruby|Portent|Hound|Amethyst|Blue Hour|Tidecaller'.split('|')
+export const ammo=['Round','Chain','Grape','Heated','Heavy','Shell','Bar','Piercing','Mortar']
+export const orders=['Battle','Sail','Repair','Board','Pumps']
+export const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+export const bearing=(a,b)=>Math.atan2(a.x-b.x,a.z-b.z),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
+export function local(s,b){let dx=b.x-s.x,dz=b.z-s.z,c=Math.cos(s.a),n=Math.sin(s.a);return {x:c*dx-n*dz,z:n*dx+c*dz}}
+export function point(s,x,z){return {x:s.x+x*Math.cos(s.a)+z*Math.sin(s.a),z:s.z+z*Math.cos(s.a)-x*Math.sin(s.a)}}
+export const pier=p=>({x:p.x,z:p.z+p.r+32})
+export function spawn(g,kind,x,z,faction=0){
+ let k=classes[kind],id=++g.serial,max=130+kind*44
+ let s={...k,id,kind,x,z,faction,color:colors[faction],name:names[(id*7)%names.length]+' '+id,a:0,speed:0,sail:0,max,hp:max,
+ deck:k.rows*2.65+1.25,rig:1,flood:0,fire:0,holes:[],sinking:0,lastPort:-20,lastStarboard:-20,order:'Battle',mission:'Follow',water:Array(k.rows*3).fill(0),refit:[0,0,0,0,0,0],xp:0,patrol:id%32}
+ g.ships.push(s);return s
+}
+export function newGame(){
+ let g={serial:0,t:0,weather:.15,day:.39,wind:.5,gold:2200,wood:32,ammo:0,order:0,chapter:0,kills:0,prizes:0,league:0,war:[3,5],cargo:goods.map(()=>0),ports:[],ships:[],target:null,course:null,route:null,visit:[0],bossDead:false,log:[],decks:0}
+ for(let i=0;i<32;i++){
+  let a=i*2.4,d=480*Math.sqrt(i),r=i?58+(i*43)%60:91,f=i===0?0:i===31?5:i%4+1
+  let p={id:i,name:ports[i],r,x:i?Math.round(Math.sin(a)*d):-182,z:i?Math.round(Math.cos(a)*d):42,
+   faction:f,color:colors[f],level:i?1+i%4:2,fort:i?65+(i%6)*7:100,owned:false,policy:'Trade',stock:goods.map((_,j)=>18+(i*17+j*23)%47)}
+  g.ports.push(p)
+ }
+ let s=spawn(g,10,0,0);g.flag=s.id;s.name='The Meridian';s.a=0
+ let enemy=spawn(g,5,94,-112,3);enemy.a=1.6;enemy.name='Red Jack';enemy.patrol=0
+ for(let p of g.ports.slice(1)){
+  let e=spawn(g,p.id===31?19:2+(p.id*7)%16,p.x+p.r+90,p.z,p.faction)
+  e.patrol=p.id;e.a=p.id*2
+  if(p.id===31)e.name='Dread Admiral'
+  if(p.id%3===0)spawn(g,1+p.id%7,p.x-150,p.z-110,p.faction).patrol=p.id
+ }
+ for(let i of [-1,1]){let p=g.ports[31];spawn(g,i===1?11:13,p.x+i*175,p.z+128,5).patrol=31}
+ return g
+}
+export const flagship=g=>g.ships.find(s=>s.id===g.flag),fleet=g=>g.ships.filter(s=>!s.faction&&!s.sinking)
+export const hostile=(g,s)=>s&&g.war.includes(s.faction)
+export const enemy=(g,s,b)=>s.faction===0?hostile(g,b):b.faction===0?hostile(g,s):rival[s.faction]===b.faction
+export const active=s=>!s.sinking&&s.hp>0
+export const capacity=s=>(s.kind===8?180:30+s.kind*5)+25*s.refit[5]
+export const price=(p,i)=>Math.round((24+(i*31)%76)*(p.id%goods.length===i?.56:1.25)*clamp(1.6-p.stock[i]*.012,.6,2))
+export const income=p=>Math.round(25+p.level*22+(p.policy==='Trade'?32:0))
+export const rate=s=>Math.max(2.8,6-s.refit[1]*.5)*(s.order==='Battle'?1:1.5)*(1+Math.max(0,1-s.crew/classes[s.kind].crew))
+export const speed=s=>(16-s.kind*.34+s.refit[2]*1.2)*s.rig*(1-.62*s.flood)*(s.order==='Sail'?1.25:1)
+export function diplomacy(g,i,mode){
+ if(mode==='join'){
+  g.league=i;g.war=g.war.filter(n=>n!==i)
+  if(!g.war.includes(rival[i]))g.war.push(rival[i])
+ }else if(mode==='leave')g.league=0
+ else if(mode==='war'){if(i===g.league)g.league=0;if(!g.war.includes(i))g.war.push(i)}
+ else if(mode==='peace'&&g.gold>=400&&i!==5){g.gold-=400;g.war=g.war.filter(n=>n!==i)}
+ g.target=null
+}
+export function trade(g,p,i,n){
+ let cost=price(p,i),s=flagship(g)
+ if(n>0)n=Math.min(n,p.stock[i],Math.floor(g.gold/cost),Math.max(0,capacity(s)-g.cargo.reduce((a,b)=>a+b,0)))
+ else {n=-Math.min(-n,g.cargo[i]);cost=Math.floor(price({...p,stock:p.stock.map((v,j)=>j===i?v-n:v)},i)*(p.owned||p.faction===g.league?.98:.88))}
+ if(!n)return false
+ if(n<0&&g.cargo[i]<-n)return false
+ g.gold-=cost*n;p.stock[i]-=n;g.cargo[i]+=n;return true
+}
+export function turn(s,b,dt){
+ let a=wrap(b-s.a)
+ s.a+=clamp(a,-1,1)*dt*(.85-.025*s.kind)*(1+s.refit[3]*.13)
+}
+export function navigate(g,s,b,dt,stop=30){
+ let ang=bearing(s,b),d=dist(s,b)
+ for(let p of g.ports){
+  let r=p.r+s.length*.35+18,ds=dist(s,p),da=wrap(ang-bearing(s,p))
+  if(ds<r+80&&ds<d&&Math.abs(da)<Math.asin(Math.min(1,r/ds))+.2){
+   ang=bearing(s,p)+(da>=0?1:-1)*(Math.asin(Math.min(1,r/ds))+.4);break
+  }
+ }
+ turn(s,ang,dt);s.sail=d<stop?0:clamp((d-stop)/50,.25,1)*(Math.abs(wrap(ang-s.a))>1.3?.32:1)
+}
+export function move(g,s,dt){
+ let v=s.sail*speed(s)*(.9+.14*Math.cos(s.a-g.wind))*(1-.18*g.weather)
+ s.speed+=(v-s.speed)*dt*.78;s.x-=Math.sin(s.a)*s.speed*dt;s.z-=Math.cos(s.a)*s.speed*dt
+ for(let p of g.ports){
+  let d=dist(p,s),r=p.r+s.length*.33
+  if(d<r){s.x=p.x+(s.x-p.x)*r/(d||1);s.z=p.z+(s.z-p.z)*r/(d||1);s.speed*=.65}
+ }
+}
+export function breach(s,x,y,z,size){
+ let old=s.holes.find(h=>!h.patched&&Math.abs(h.z-z)<2&&x*h.x>0&&Math.abs(h.y-y)<2)
+ if(old)old.size=Math.min(1.25,old.size+.18)
+ else if(s.holes.filter(h=>!h.patched).length<14){
+  s.holes=s.holes.filter(h=>!h.patched||h.progress<2)
+  s.holes.push({x,y,z,size,patched:false,progress:0})
+ }
+}
+export function damageControl(s,dt,workers,wood){
+ let pumping=s.order==='Pumps',repair=s.order==='Repair',used=0
+ let leaks=0,moment=0
+ for(let h of s.holes){
+  if(h.patched){h.progress+=dt;continue}
+  let level=clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)
+  let i=(level-1)*3+clamp(Math.floor(1.5+3*h.z/s.length),0,2)
+  let depth=2.35+s.flood*s.deck-h.y
+  let flow=h.size*clamp(depth,.018,1.6)*.047
+  leaks+=flow;moment+=flow*Math.sign(h.x)
+  s.water[i]=Math.min(1,s.water[i]+dt*flow*2.7)
+  if(repair&&workers&&wood>used){
+   let n=h.workers??workers
+   h.progress+=dt*Math.min(3,n)*.135;workers-=Math.min(workers,n)
+   if(h.progress>=1){h.patched=true;used++;s.hp=Math.min(s.max,s.hp+15)}
+  }
+ }
+ s.list=moment*2.1
+ let pump=(pumping?.038:repair?.012:.0025)*(1+s.refit[4]*.3)*clamp(s.crew/8,0,1)
+ s.flood=clamp(s.flood+dt*(leaks*3/s.water.length-pump))
+ for(let i=0;i<s.water.length;i++){
+  let w=s.water[i]
+  if(w>.65&&i+3<s.water.length)s.water[i+3]=Math.min(1,s.water[i+3]+dt*.05)
+  s.water[i]=clamp(w+dt*((s.flood-w)*.06-pump))
+ }
+ s.hp-=dt*s.fire*4;s.fire=clamp(s.fire-dt*(repair?.098:.011))
+ if(repair)s.rig=Math.min(1,s.rig+dt*.016)
+ return used
+}
