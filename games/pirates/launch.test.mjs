@@ -153,11 +153,12 @@ test('Recovery aboard a different friendly vessel fills exactly one empty berth 
  assert.equal(launchSeats(friend).length,1)
  assert.equal(launchSeats(s).length,1)
 })
-test('A shallow launch can approach land but stops on the beach or the end of the quay',()=>{
+test('Boosting into sand or a quay stops the lifeboat without damaging it',()=>{
  for(const quay of [true,false]){
   const {g,h}=crew()
   lowerBoat(g,h);launchTick(g,h,1)
   const b=h.launch,p=g.ports[0]
+  b.hp=9 // A previously damaged boat must survive even a full-speed landing.
   b.x=p.x+(quay?0:30);b.z=p.z+p.r+60;b.a=0;b.speed=29
   launchTick(g,h,3,0,1,true)
   if(quay)assert.ok(b.z>=p.z+p.r+29)
@@ -166,7 +167,8 @@ test('A shallow launch can approach land but stops on the beach or the end of th
    assert.ok(floor(p,tip.x-p.x,tip.z-p.z)<0)
   }
   assert.equal(shoreLanding(g,h).pier,quay)
-  assert.ok(b.hp>0)
+  assert.equal(b.hp,9)
+  assert.equal(b.hitLock,0)
  }
 })
 test('A slow lifeboat can land on each coast and reverse out without taking damage',()=>{

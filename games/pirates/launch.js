@@ -166,10 +166,11 @@ function bump(g,b,hit,s){
  if(closing<=0)return
  b.speed*=1-Math.abs(along)*.92
  if(closing>7&&b.hitLock<=0){
-  b.hp=Math.max(0,b.hp-Math.min(36,Math.round((closing-6)*1.32)))
+  // Beach and pier contacts slow the boat and splash. Only hull impacts damage it.
+  if(s)b.hp=Math.max(0,b.hp-Math.min(36,Math.round((closing-6)*1.32)))
   g.emit?.('water',{x:b.x,y:b.y,z:b.z},{x:hit.x,y:1,z:hit.z},.88)
  }
- if(closing>1)b.hitLock=.72
+ if(s&&closing>1)b.hitLock=.72
 }
 function resolve(g,b,neighbors,ports){
  for(let pass=0;pass<3;pass++){
