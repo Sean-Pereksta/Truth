@@ -5,6 +5,7 @@
 <script type="module" src="/Truth/hub/play-signal.mjs" data-catnmice-game="pirates"></script>
 <link rel="stylesheet" href="admiral.css">
 <link rel="stylesheet" href="atlas.css">
+<link rel="stylesheet" href="hud.css">
 </head><body>
 <canvas id="ocean"></canvas>
 <div id="title">
@@ -22,8 +23,8 @@
 <div id="hud" hidden>
  <div id="bars" class="shade"></div><div id="compass"></div><div id="tools"></div>
  <div id="markers"></div><div id="combat"></div><div id="controls"></div>
- <div id="move"><button data-key="w">▲</button><button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button></div>
- <div id="injury"></div></div>
+ <div id="motion"></div><div id="move"><button data-key="w">▲</button><button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button></div>
+ <div id="reticle"></div><div id="injury"></div></div>
 <div id="panel" hidden><section><header></header><nav></nav><article></article></section></div>
 <div id="toast" role="status"></div>
 <script type=module>

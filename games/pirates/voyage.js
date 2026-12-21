@@ -1,4 +1,5 @@
 import {geography,regionList,coast} from './regions.js'
+import {draft,soundKeel,escapeDirection} from './depth.js'
 // Crown of the Tides • campaign and maritime simulation. Distances are metres.
 export const houses=['Free Captains','Azure Crown','Sun Company','Crimson League','Emerald Pact','Dread Armada']
 export const colors=[0x12767b,0x255cb1,0xe4a638,0xb63136,0x3e925c,0x462956]
@@ -96,21 +97,93 @@ export function turn(s,b,dt){
  s.a+=clamp(a,-1,1)*dt*(.85-.025*s.kind)*(1+s.refit[3]*.13)
 }
 export function navigate(g,s,b,dt,stop=30){
- let ang=bearing(s,b),d=dist(s,b)
- for(let p of coast(g,s)){
-  let r=p.r+s.length*.35+18,ds=dist(s,p),da=wrap(ang-bearing(s,p))
-  if(ds<r+80&&ds<d&&Math.abs(da)<Math.asin(Math.min(1,r/ds))+.2){
-   ang=bearing(s,p)+(da>=0?1:-1)*(Math.asin(Math.min(1,r/ds))+.4);break
-  }
+ const shores=coast(g,s)
+ let aim=b,channel=null,d=dist(s,b)
+ for(const p of shores){
+  if(b.x!==p.x||b.z!==p.z+p.r+32)continue
+  // Approach via the deep lane south of the pier. A ship coming around
+  // a headland first sails to a staging point with ample turning room.
+  const off=s.z-p.z-p.r
+  if(off>=24&&Math.abs(s.x-p.x)<15+Math.max(0,off-85)*.32)channel=p
+  else aim={x:p.x,z:p.z+p.r+151}
+  break
  }
- turn(s,ang,dt);s.sail=d<stop?0:clamp((d-stop)/50,.25,1)*(Math.abs(wrap(ang-s.a))>1.3?.32:1)
+ let ang=bearing(s,aim),nearest=Infinity,course=ang
+ for(const p of shores){
+  if(p===channel)continue
+  // Leave the channel stern first. A long keel turning through 180°
+  // at the quay would sweep both tips across the adjacent reef.
+  const off=s.z-p.z-p.r
+  if(off>=20&&off<55+.46*s.length&&Math.abs(s.x-p.x)<22&&Math.cos(s.a)>.82){
+   turn(s,Math.atan2(p.x-s.x,45),dt)
+   s.sail=0;s.backing=true;return
+  }
+  const ds=dist(s,p),r=p.r+57+s.length*.48
+  if(ds>r+110||ds>nearest)continue
+  const inland=bearing(s,p),da=wrap(ang-inland)
+  const tangent=Math.asin(Math.min(1,r/ds))
+  if(Math.abs(da)>tangent+.22)continue
+  if(ds>=r&&ds>dist(s,aim)&&dist(p,aim)>r)continue
+  // The reef band never extends beyond 54 m. Ships already inside
+  // the turning circle steer seaward before resuming the direct course.
+  course=inland+(da>=0?1:-1)*(tangent+.16+clamp((r-ds)/44)*.9)
+  nearest=ds
+ }
+ turn(s,course,dt)
+ const yaw=Math.abs(wrap(course-s.a))
+ s.sail=d<stop?0:clamp((d-stop)/50,.24,1)*clamp(1.35-yaw,0,1)
 }
-export function move(g,s,dt){
- let v=s.sail*speed(s)*(.9+.14*Math.cos(s.a-g.wind))*(1-.18*g.weather)
+export function move(g,s,dt,note){
+ s.groundLock=Math.max(0,(s.groundLock||0)-dt)
+ const kicking=s.recoil>0
+ if(kicking){
+  const fraction=Math.min(dt,s.recoil)
+  s.x+=fraction*s.recoilX
+  s.z+=fraction*s.recoilZ
+  s.recoil-=fraction
+  s.speed=s.sail=0
+ }
+ let v=kicking?0:s.backing?-4:s.sail*speed(s)*(.9+.14*Math.cos(s.a-g.wind))*(1-.18*g.weather)
+ s.backing=false
  s.speed+=(v-s.speed)*dt*.78;s.x-=Math.sin(s.a)*s.speed*dt;s.z-=Math.cos(s.a)*s.speed*dt
- for(let p of coast(g,s)){
-  let d=dist(p,s),r=p.r+s.length*.33
-  if(d<r){s.x=p.x+(s.x-p.x)*r/(d||1);s.z=p.z+(s.z-p.z)*r/(d||1);s.speed*=.65}
+ const lead=s.id===g.flag
+ const bottom=soundKeel(coast(g,s),s,lead)
+ s.depth=bottom.depth
+ if(!bottom.port||bottom.depth>draft(s)||s.recoil>0||lead&&(g.dock!=null||g.link))return
+ const hit=point(s,bottom.across,bottom.along)
+ const out=escapeDirection(bottom.port,hit.x,hit.z)
+ const velocity=Math.abs(s.speed)
+ const impact=velocity>.6&&!s.groundLock
+ // Stop the drive, recover into deep water, allow turning in place.
+ // A beached stationary hull may be eased free without repeated hits.
+ s.sail=s.speed=0
+ if(!impact){
+  s.x+=out.x*dt*4;s.z+=out.z*dt*4
+  return
+ }
+ s.groundLock=3.5
+ s.recoil=.62
+ const kick=4+velocity*.76
+ s.recoilX=out.x*kick;s.recoilZ=out.z*kick
+ s.x+=out.x*.7;s.z+=out.z*.7
+ const damage=Math.ceil(s.max*clamp(.009+velocity*velocity*.00165,.012,.38))
+ s.hp=Math.max(0,s.hp-damage)
+ if(velocity>6.5){
+  const side=Math.sign(bottom.across)||Math.sign(Math.sin(s.a)*out.z-Math.cos(s.a)*out.x)||1
+  // Open the planking just inside the bows or transom so carpenters
+  // and a captain working below can reach it from the lower gun deck.
+  const z=clamp(bottom.along,-s.length*.35,s.length*.35)
+  const half=s.beam*(z<-.3*s.length?.37:.45)
+  breach(s,half*side,1.78,z,clamp(.42+velocity*.037,.52,1.22))
+ }
+ if(lead){
+  g.course=null;g.fast=false
+  note?.('Grounded on '+bottom.port.name+' reef · −'+damage+' hull'+(velocity>6.5?' · Breach! Send carpenters':' · Steer into deeper water'))
+ }
+ if(lead||g.emit&&dist(flagship(g),s)<300){
+  const spray={x:out.x,y:.85,z:out.z}
+  g.emit?.('water',{...hit,y:.2},spray,1.6)
+  g.emit?.('wood',{...hit,y:1.3},spray,1)
  }
 }
 export function breach(s,x,y,z,size){

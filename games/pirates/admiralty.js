@@ -117,7 +117,7 @@ function captain(g,s,f,slot,dt,neighbors,note){
   navigate(g,s,b,dt,18)
  }else{
   let p=g.ports[s.patrol],a=g.t*.031+s.id*1.83
-  let b={x:p.x+(p.r+88)*Math.cos(a),z:p.z+(p.r+88)*Math.sin(a)}
+  let b={x:p.x+(p.r+111)*Math.cos(a),z:p.z+(p.r+111)*Math.sin(a)}
   navigate(g,s,b,dt,16)
  }
 }
@@ -156,8 +156,8 @@ export function simulate(g,dt,note,sound){
    navigate(g,f,g.course,dt,g.course.chest!=null?1:10)
    if(g.course.chest==null&&dist(f,g.course)<21){note('Arrived at '+g.course.name);g.course=null;f.sail=0}
   }
-  move(g,s,dt)
-  if(s===f)g.distance=(g.distance||0)+s.speed*dt
+  move(g,s,dt,note)
+  if(s===f)g.distance=(g.distance||0)+Math.abs(s.speed)*dt
  }
  if(link){
   let b=point(f,g.side*((f.beam+link.beam)/2+2.3),0)

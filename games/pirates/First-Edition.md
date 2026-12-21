@@ -25,8 +25,18 @@ The five campaign objectives culminate at Tempest Reach. After defeating the Dre
 | Space, Q, E, Shift, Z, R, N in melee | Slash, guard or parry, fire flintlock, dodge, jump, rally, recall |
 | H, M, Tab, P | Dock or approach, sea chart, fleet, pause and audio settings |
 | Y, 6 at sea | Steer to the nearest chest, toggle fourfold sailing speed on a safe course |
+| X on foot | Draw or stow your musket on the main deck, ashore or in combat |
+| Q or right click, E or left click with musket | Toggle aim, fire a shot |
+
+The bottom strip changes at the helm, on deck, at the lookout, below deck, ashore and in combat. It shows keyboard shortcuts or the connected gamepad's buttons. If the browser has not detected a controller yet, press a button. The left stick moves or steers, and the right stick looks. Use D-pad left for the musket, left trigger to aim and right trigger to fire. In menus use the D-pad, bottom face button to select, right face button to close and shoulders to switch tabs. Touch controls omit key labels. Drag the water or sky to look around.
+
+## Read the water
+
+Watch the bottom come into view as deep blue water turns turquoise near shore. The helm shows the shallowest depth under the hull and your ship’s draft near a shoal. Slow down and turn away before the first number falls below the second. Grounding knocks you back and damages the hull. Hitting at speed can open a leak. The deep approach to every pier lies to the south. Use chart navigation to line up for the channel.
 
 ## Fight and salvage
+
+Aim with the center sight. A musket ball travels from the barrel, so give a moving target a little lead and keep your muzzle clear of masts and rails. The crew needs about four seconds to recover from recoil and reload. An ordinary sailor will usually go down with one direct hit. Officers have more health. Both boarding parties use muskets at range and switch to blades up close. A direct cannon strike can take a fighter out in one hit.
 
 Clear the rails with a rope after grappling. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
 

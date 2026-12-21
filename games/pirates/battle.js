@@ -135,6 +135,9 @@ function impact(g,b,emit){
       if((b.ammo!==1&&b.ammo!==6)||b.y>s.deck+s.length*.64||
         Math.abs(p.z)>s.length*.41||Math.abs(p.x)>s.beam*.8) continue
     }else if(Math.abs(p.x)>hullHalf(s,p.z,b.y)) continue
+    // A ball high enough to clear the rail continues across the deck.
+    // Grape still spreads over the watch even when its centre misses.
+    else if(b.y>s.deck+.86&&b.ammo!==2&&g.exposed?.(s))continue
     hit(g,b,s,p,emit)
     return true
   }
@@ -157,12 +160,13 @@ export function shots(g,dt,emit=noop){
   let keep=0
   for(const b of g.balls){
     for(let j=0;j<steps;j++){
+      const from=g.hitCrew?{x:b.x,y:b.y,z:b.z}:null
       b.x+=b.vx*h
       b.z+=b.vz*h
       b.y+=(b.vy-.5*b.gravity*h)*h
       b.vy-=b.gravity*h
       b.life-=h
-      if(impact(g,b,emit)){ b.life=0;break }
+      if((from&&g.hitCrew(b,from))||impact(g,b,emit)){ b.life=0;break }
       if(b.life<=0) break
     }
     if(b.life>0) g.balls[keep++]=b

@@ -2,12 +2,14 @@ import * as T from '../stonefall/three.module.js'
 import {createSea} from './sea.js'
 import {makeIsland} from './islands.js'
 import {makeShip,updateShip,deckObstacles,hullHalf,mastLocations} from './ship.js'
-import {makePirate,pose,deckCrew,grip} from './crew.js'
+import {createMusketFX} from './musketfx.js'
+import * as sailors from './crew.js'
 import {swingSample} from './traversal.js'
 import {salvageView} from './flotsam.js'
 import {createFX} from './fx.js'
 import {flagship,dist,point,clamp} from './voyage.js'
 const V=T.Vector3
+const {makePirate,pose,deckCrew,grip}=sailors
 // Sample in the actual rolling deck frame, not a fixed world-space height.
 function clipCamera(hero,start,end){
  const s=hero.host
@@ -38,7 +40,7 @@ export function world(canvas,g){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
  const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
  const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene)
- const salvage=salvageView(scene,sea)
+ const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene)
  const line=new T.Mesh(new T.CylinderGeometry(.046,.046,1,8),new T.MeshLambertMaterial({color:0x926338}))
  const gripPos=new V(),pivot=new V(),up=new V(0,1,0)
  scene.add(line)
@@ -113,7 +115,7 @@ export function world(canvas,g){
    if(m.parent!==a.host.view)a.host.view.add(m)
    const sw=a.swing
    const pos=sw?swingSample(f,sw.target,sw.from,sw.to,sw.p):a
-   m.visible=!a.hero||!c.first;m.position.set(pos.x,pos.y,pos.z);m.rotation.y=a.a;pose(m,t,a.move,a.action,a.phase)
+   m.visible=!a.hero||!c.first;m.position.set(pos.x,pos.y,pos.z);m.rotation.y=a.a;pose(m,t,a.move,a.action,a.phase,a.pitch||0)
    if(sw){
     line.visible=true
     grip(m,gripPos)
@@ -135,12 +137,16 @@ export function world(canvas,g){
   }
   const hero=actors[0]
   lantern.intensity=0
+  const focused=hero?.musket&&hero.aiming&&!hero.reload
+  const fov=focused?36:56
+  if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
   if(hero){
    at.copy(crew.get(hero).position);at.y+=c.first?1.62:1.44;hero.host.view.localToWorld(at)
    let inside=hero.host.deck>hero.y+1
    if(inside||g.day<.24||g.day>.76){lantern.position.copy(at);lantern.intensity=18}
    let range=c.first?0:inside?1.3:clamp(c.walkRange,2,7)
-   offset.set(0,0,range).applyEuler(new T.Euler(-c.pitch,c.yaw,0,'YXZ'))
+   if(hero.musket)range=focused?1.75:3
+   offset.set(hero.musket?.65:0,hero.musket?.16:0,range).applyEuler(new T.Euler(-c.pitch,c.yaw,0,'YXZ'))
    camera.position.copy(at).add(offset)
    if(range>0)clipCamera(hero,at,camera.position)
    if(range>0&&camera.position.distanceToSquared(at)<.72)crew.get(hero).visible=false
@@ -157,6 +163,7 @@ export function world(canvas,g){
   sea.update(camera,t,g.weather,g.day,near)
   salvage(camera,f,g)
   fx.update(dt,t,near)
+  smallArms(g,dt)
   let balls=g.balls||[]
   shells.count=Math.min(500,balls.length)
   const tr=new T.Matrix4()
@@ -168,5 +175,8 @@ export function world(canvas,g){
   let v=new V(obj.x,height,obj.z).project(camera)
   return v.z>=1||v.z<0?null:{x:(v.x+1)*innerWidth*.5,y:(1-v.y)*innerHeight*.5}
  }
- return {draw,size,project,burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k)}
+ return {draw,size,project,
+  aim:()=>({x:camera.position.x,y:camera.position.y,z:camera.position.z,dir:camera.getWorldDirection(new V())}),
+  muzzleOf:a=>crew.get(a)?sailors.muzzle?.(crew.get(a),new V())??null:null,
+  burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k)}
 }

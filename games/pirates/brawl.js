@@ -38,12 +38,16 @@ export function begin(host,flag,hero,island=false,opponent=host){
         if(spawn){x=spawn.x;z=spawn.z;}
       }
       const officer=foe&&i===count-1&&count>3;
+      // Space the gun crews through the rear ranks, even in a small party.
+      const marksman=count===1||i%3===1;
       const hp=officer?115:foe?66+min(16,host.kind??host.level):65+min(12,flag.xp||0);
       fight.units.push({
         host,foe,x,z,y:island?ground(host,x,z):host.deck,a:foe?PI:0,move:0,
         hp,max:hp,variant:i+(foe?2:0),color:foe?opponent.color:flag.color,
-        officer,action:'idle',phase:0,stun:0,attack:null,next:.32+.17*(i%4),
-        pistol:officer?1.25:Infinity,side,turn:0,brace:0
+        marksman,musket:marksman,pitch:0,ready:.24+.08*(i%4),
+        reload:0,recoil:0,aimTime:0,aimAt:null,
+        officer,action:marksman?'musket':'idle',phase:0,stun:0,attack:null,next:.32+.17*(i%4),
+        pistol:officer&&!marksman?1.25:Infinity,side,turn:0,brace:0
       });
     }
   }
@@ -89,7 +93,9 @@ function windup(u,v,shot,power){
   u.attack={v,shot,power,time:0,duration:attackTime(u,shot),fired:false,heading:u.a};
 }
 function stagger(u,time){
-  u.attack=null;u.stun=time;u.action='hurt';u.phase=0;
+  u.attack=null;u.stun=time;
+  if(u.marksman){u.aimAt=null;u.aimTime=0;}
+  if(!u.hero||!u.musket){u.action='hurt';u.phase=0;}
 }
 
 export function strike(f,action,emit=silent){
@@ -121,7 +127,7 @@ function hurt(f,u,v,power,shot,emit){
   if(!v.hp)return;
   if(v.hero){
     if(f.dodge>0)return;
-    if(v.action==='guard'&&!shot){
+    if(!v.musket&&v.action==='guard'&&!shot){
       v.a=bearing(v,u);emit('parry',v);
       if(f.perfect>0){stagger(u,.98);step(f,u,sin(u.a)*1.05,cos(u.a)*1.05);return;}
       power=2;
@@ -149,6 +155,57 @@ function hurt(f,u,v,power,shot,emit){
       f.allies--;f.flag.crew=max(0,f.flag.crew-1);
     }
   }
+}
+// Shot collision belongs to the projectile simulation. Applying damage here
+// keeps casualty counts, hit reactions and boarding morale in one place.
+export function musketHit(f,shooter,victim,power,emit=silent){
+  if(!f||f.result||!victim?.hp||!shooter||shooter.foe===victim.foe||
+     !Number.isFinite(power)||power<=0)return 0;
+  const before=victim.hp;
+  hurt(f,shooter,victim,power,true,emit);
+  return before-victim.hp;
+}
+
+const loadSeconds=4.05, recoilSeconds=.28;
+function musketAI(f,u,v,d,dt,emit){
+  // Re-equip only after the enemy backs away. Preserve an unfinished reload
+  // while the sword is in use, and require a fresh sight picture afterwards.
+  if(d<(u.musket?3.25:5)){
+    u.musket=false;u.pitch=0;u.aimAt=null;u.aimTime=0;u.recoil=0;
+    return false;
+  }
+  u.musket=true;
+  if(u.recoil>0){
+    u.recoil=max(0,u.recoil-dt);
+    u.action='fire';u.phase=1-u.recoil/recoilSeconds;
+    return true;
+  }
+  if(u.reload>0){
+    u.reload=max(0,u.reload-dt);
+    u.action='reload';u.phase=1-u.reload/loadSeconds;u.pitch=0;
+    return true;
+  }
+  u.action='musket';u.pitch=0;
+  if(d>39||!lineOfFire(f,u,v)){
+    u.aimAt=null;u.aimTime=0;
+    return false;
+  }
+  if(f.t<u.ready)return true;
+  if(!u.aimAt || !u.aimAt.hp || dist(u,u.aimAt)>39 || !lineOfFire(f,u,u.aimAt)){
+    u.aimAt=v;u.aimTime=0;
+  }
+  const target=u.aimAt;
+  const duration=.73+.075*(u.variant%4);
+  u.aimTime+=dt;u.phase=clamp(u.aimTime/duration);
+  u.action='aim';u.a=bearing(u,target);
+  const y=target.y+1.18;
+  u.pitch=Math.atan2(u.y+1.44-y,dist(u,target));
+  if(u.phase===1){
+    u.recoil=recoilSeconds;u.reload=loadSeconds;
+    u.action='fire';u.phase=0;u.aimAt=null;u.aimTime=0;
+    emit('musket',u,{x:target.x,y,z:target.z,pitch:u.pitch});
+  }
+  return true;
 }
 function animate(f,u,dt,emit){
   const a=u.attack;
@@ -180,6 +237,7 @@ function ai(f,u,dt,emit){
   u.a=bearing(u,v);u.phase=0;
   if(u.brace>0){u.brace-=dt;u.action='guard';return;}
   u.action='idle';
+  if(u.marksman&&musketAI(f,u,v,d,dt,emit))return;
   // Route around the quay's barrels and stalls via the clear central street.
   if(f.island&&d<4&&!lineOfFire(f,u,v)){
     const side=u.x>0?-1:1;
@@ -234,7 +292,10 @@ export function fightTick(f,dt,emit=silent){
   f.t+=dt;const h=f.hero;
   for(const k of Object.keys(f.cd))f.cd[k]=max(0,f.cd[k]-dt);
   for(const k of ['guard','perfect','dodge','rallied'])f[k]=max(0,f[k]-dt);
-  if(!animate(f,h,dt,emit)){
+  if(h.musket){
+    // Player aim and load animation run in the input/weapon controller.
+    h.attack=null;h.stun=max(0,h.stun-dt);
+  }else if(!animate(f,h,dt,emit)){
     h.action=(h.guarding||f.guard>0)?'guard':h.air?'jump':'idle';
     if(h.air)h.phase=clamp(h.air.t/.79);
   }
