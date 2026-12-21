@@ -1,8 +1,7 @@
 import {clamp,dist} from './voyage.js'
 import {ground} from './islands.js'
 
-// Keep the boat separate from g.dock. A captain arriving by launch has no
-// access to the cargo, shipyard or remote crew of a flagship still at sea.
+// The parked boat stays with the captain. Only a ship at the pier sets g.dock.
 export const nearLaunch=h=>!!h?.ashore&&dist(h,h.ashore)<=3.6
 export function startShoreStep(h,landing){
  const returning=!landing

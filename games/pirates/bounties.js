@@ -1,4 +1,4 @@
-import {active,classes,dist,flagship,hostile,houses} from './voyage.js'
+import {active,classes,dist,flagship,hostile,houses,visitingPort} from './voyage.js'
 import {acquire,catalog,giveLoot,initArmory} from './armory.js'
 
 const names=['Elena Marín','Jules Picard','Isaac Shaw','Thérèse Vale','Solomon Gray','Maura Pike','Rafael Costa','Jonah Flint','Bess North','Lucien March','Inez Ward','Owen Reed']
@@ -46,7 +46,7 @@ export function bountyPanel(g,p){
   return '<h3>Active bounty</h3>'+details(g,s,g.bounty)+
    row('Capture or sink the marked ship','Your fleet must earn the kill. Defeat the officer for an extra find.',actions)
  }
- if(!p||g.dock!==p.id||hostile(g,p))return ''
+ if(!p||visitingPort(g)?.id!==p.id)return ''
  const targets=offers(g,p)
  return '<h3>Wanted captains</h3>'+(g.lastBounty?'<small>Last payment · '+esc(g.lastBounty)+'</small>':'')+(targets.length?
   '<small>Capture or sink one marked ship. Its weapon and gold go straight to you. Return to the helm to follow the course.</small>'+
@@ -64,7 +64,7 @@ function track(g,s,b){
  return 'Tracking '+b.captain+' aboard '+s.name+' · '+distance(g,s)
 }
 export function bountyAction(g,action,id){
- const p=g.ports[g.dock],b=g.bounty
+ const p=visitingPort(g),b=g.bounty
  if(!Number.isInteger(id))return 'Invalid mark.'
  if(action==='track'&&b?.id===id){
   const s=g.ships.find(s=>s.id===id)

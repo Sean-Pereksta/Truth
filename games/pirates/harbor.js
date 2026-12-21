@@ -1,5 +1,5 @@
 // Harbor counters use the same unit-by-unit stock changes for quotes and orders.
-import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,salePrice,demand,specialty,active,fleet,hostile,canDock} from './voyage.js'
+import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,salePrice,demand,specialty,active,fleet,hostile,canDock,visitingPort} from './voyage.js'
 import {territoryIncome} from './empire.js'
 import {assaultLimit,musketLimit} from './stations.js'
 import {volunteerOffer,recruitVolunteer,replacementLevel} from './volunteers.js'
@@ -217,7 +217,7 @@ function rumors(g,p){
 }
 const lifeboatPrice=40
 const missingBoats=s=>boatCapacity(s)-launchSeats(s).length
-const canSupplyBoats=(g,p,s)=>g.dock===p.id&&g.link==null&&active(s)&&!paused(g,p)&&canDock(s,p)
+const canSupplyBoats=(g,p,s)=>visitingPort(g)===p&&g.link==null&&active(s)&&(g.shoreVisit===p.id||canDock(s,p))
 function lifeboats(g,p,s){
   const docked=canSupplyBoats(g,p,s)
   return localShips(g,p).filter(b=>boatCapacity(b)&&(b===s||missingBoats(b))).map(b=>{
@@ -398,7 +398,9 @@ function launchSite(g,p,k){
 export function purchase(g,p,action,index=0){
   const s=flagship(g),i=Number(index)
   const insufficient='Not enough gold.'
-  if(!s||!active(s)||!g.ports.includes(p)||paused(g,p)||!Number.isSafeInteger(i)||i<0||!Number.isFinite(g.gold)||g.gold<0)return 'Order unavailable.'
+  // Surviving captains can run the town and order a replacement after a wreck.
+  const local=g.shoreVisit===p?.id&&['charter','expand','policy','reserve','launch','cancel','news','list'].includes(action)
+  if(!s||(!active(s)&&!local)||!g.ports.includes(p)||paused(g,p)||!Number.isSafeInteger(i)||i<0||!Number.isFinite(g.gold)||g.gold<0)return 'Order unavailable.'
   initYards(g)
   if(action==='news'||action==='list'){
     const expanded=action==='news'?heardNews:expandedMarkets

@@ -32,7 +32,7 @@ import {begin,fightTick} from './brawl.js'
 import {harbor,purchase,initYards,yardReport,yardStatus} from './harbor.js'
 import {command,issue,transferCommand} from './command.js'
 import {simulate,objective} from './admiralty.js'
-import {capacity,commission,nearestBreach,newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap} from './voyage.js'
+import {capacity,commission,nearestBreach,newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap,visitingPort} from './voyage.js'
 
 const $=s=>document.querySelector(s),canvas=$('#ocean'),sound=new Sound(),saveKey='pirates.meridian.1'
 const keys=new Set(),g=newGame(),w=world(canvas,g)
@@ -120,7 +120,8 @@ function launch(resume){
   if(ashore){
    stepAboard(g.ports[ashore.portId],true)
    restoreLanding(g,hero,g.atLaunch)
-   g.shoreVisit=ashore.portId;c.yaw=hero.a
+   if(!hostile(g,hero.host))g.shoreVisit=ashore.portId
+   c.yaw=hero.a
   }else{
    stepAboard(ship())
    Object.assign(hero,{launch:boat,x:boat.x,y:boat.y+.38,z:boat.z,a:boat.a,hp})
@@ -246,7 +247,7 @@ function shoreTick(dt){
   if(!enemy){
    if(!g.visit.includes(p.id))g.visit.push(p.id)
    g.shoreVisit=p.id;townspeople(p)
-   note(p.name+' · Explore inland or visit the arms dealer')
+   note(p.name+' · Choose Port for the market, tavern and governor')
   }else{
    fight=begin(p,ship(),h,true)
    note('Shore raid · Break their resolve or return to the boat')
@@ -270,8 +271,10 @@ function nextLanding(){
  return site&&(!hero.launch.jump&&!hero.shoreStep)?site:null
 }
 function dock(){
- if(hero?.ashore)return locker()
- if(hero?.host.r){show('Market');return}
+ if(hero?.host.r){
+  if(!fight&&visitingPort(g)===hero.host)return show('Market')
+  return note('Secure the port before visiting town')
+ }
  if(g.link)return note('Cut the lines first')
  let p=port(),s=ship()
  if(!canDock(s,p)){
@@ -515,7 +518,7 @@ function fightStep(dt){
      surrender(g,s,note,true);g.shoreVisit=s.id
      if(!g.visit.includes(s.id))g.visit.push(s.id)
      townspeople(s)
-     return
+     return show('Governor')
     }
     surrender(g,s,note,true);fight=null;g.target=null
     if(!g.visit.includes(s.id))g.visit.push(s.id)
@@ -546,8 +549,7 @@ function clearInput(){
 function locker(){
  if(hero?.shoreStep||hero?.mount||hero?.boardClimb||crossing||hero?.swing)return
  clearInput()
- const port=g.ports[g.dock??g.shoreVisit]
- const shop=port&&!fight&&!hostile(g,port)?port:null
+ const shop=fight?null:visitingPort(g)
  openLocker(g,shop,()=>{
   if(hero)syncWeapon(g,hero)
   if(panel)show(panel,true)
@@ -588,7 +590,7 @@ function act(k){
  if(hero?.stair||hero?.onSteps||hero?.mount)return
  if(hero?.ashore){
   if(k==='f'||k==='n'&&fight||k==='e'&&nearLaunch(hero)&&!fight)return pushOff()
-  if(k==='h'&&!fight)return locker()
+  if(k==='h'&&!fight)return dock()
   if(k==='q'||k==='c'||k==='o')return
  }
  if(k==='t'&&fight&&party&&!defence&&!g.launchRaid){
@@ -713,8 +715,8 @@ function act(k){
 
 const harbors=['Market','Shipyard','Refit','Tavern','Governor']
 const tabs=['Voyage','Orders','Fleet','Factions','Chart','Controls','Graphics']
-function content(tab,s){
- if(harbors.includes(tab))return (tab==='Tavern'?bountyPanel(g,g.ports[g.dock]):'')+(tab==='Market'||tab==='Tavern'?row('Arms dealer','Weapons, clothing and gear',btn('Browse stock','locker','gold')):'')+harbor(g,g.ports[g.dock],tab)
+function content(tab,s,p){
+ if(harbors.includes(tab))return (tab==='Tavern'?bountyPanel(g,p):'')+(tab==='Market'||tab==='Tavern'?row('Arms dealer','Weapons, clothing and gear',btn('Browse stock','locker','gold')):'')+harbor(g,p,tab)
  if(['Fleet','Factions','Chart'].includes(tab))return (tab==='Chart'?legendPanel(g)+bountyPanel(g,null):'')+command(g,tab)+(tab==='Fleet'?prizeDesk(g):'')
  if(tab==='Orders')return renderOrders(g,s,party,orderDetail)
  if(tab==='Controls')return controlsPanel(g)
@@ -730,6 +732,8 @@ function content(tab,s){
  row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+btn('Return to title','exit')
 }
 function show(tab,keep=false){
+ const p=fight?null:visitingPort(g),inport=harbors.includes(tab)
+ if(inport&&!p)return note('Visit a friendly port first')
  if(tab!=='Voyage')audition=false
  if(tab!=='Orders')orderDetail=''
  clearInput()
@@ -739,10 +743,9 @@ function show(tab,keep=false){
  else document.body.append($('#toast'))
  if(!tab){refresh();return}
  if(tab==='Chart')noteClear()
- let p=g.ports[g.dock],inport=harbors.includes(tab)
  $('header').innerHTML='<span>'+(inport?p.name:tab)+'  ·  '+g.gold+' g</span>'+(names?'<small class="pad-help">D-pad · '+names[0]+' Select · '+names[1]+' Back</small>':'')+btn(inport?'Walk ashore':'Close','close')
  $('nav').innerHTML=(inport?[...harbors,'Voyage']:p&&!fight?[...tabs,'Market']:tabs).map(t=>btn(t,'show:'+t,t===tab?'on':'')).join('')
- $('article').innerHTML=content(tab,ship());$('article').scrollTop=keep?old:0
+ $('article').innerHTML=content(tab,ship(),p);$('article').scrollTop=keep?old:0
  if(tab==='Fleet')wireTactics(g,$('article'),()=>show('Fleet',true),note)
  if(names)selectField($('nav .on'))
 }
@@ -783,15 +786,15 @@ function action(data){
  if(what==='full')return document.documentElement.requestFullscreen?.().catch(()=>note('Fullscreen unavailable'))
  if(what==='exit'){if(fight||g.link||ship().sinking)return note('Finish the encounter first');if(saveNow(false))location.reload();return}
  if(what==='quality'){quality=+a;w.size(quality)}
- if((what==='tradeRoute'||what==='crewRoute')&&g.dock!=null&&!fight){
+ const town=fight?null:visitingPort(g)
+ if((what==='tradeRoute'||what==='crewRoute')&&town){
   const destination=g.ports[+a]
   if(!destination||hostile(g,destination))return note('That port is no longer friendly')
-  helm()
-  ship().z+=7
+  if(!hero?.ashore){helm();ship().z+=7}
   note(issue(g,'course',destination.id))
   return show('')
  }
- if(what==='harbor'&&g.dock!=null&&!hostile(g,g.ports[g.dock])){note(purchase(g,g.ports[g.dock],a,+n));if(!['news','list','lot','volunteer'].includes(a))sound.play('coin')}
+ if(what==='harbor'&&town){note(purchase(g,town,a,+n));if(!['news','list','lot','volunteer'].includes(a))sound.play('coin')}
  if(what==='cmd'){
   if((hero?.launch||hero?.ashore)&&['course','fast','intercept','flag'].includes(a))return note('Climb aboard a ship to take command')
   if(fight||g.link)return note('Finish boarding first')

@@ -133,6 +133,11 @@ export function stationFleet(g,p){
 }
 export const flagship=g=>g.ships.find(s=>s.id===g.flag),fleet=g=>g.ships.filter(s=>!s.faction&&!s.sinking)
 export const hostile=(g,s)=>s&&g.war.includes(s.faction)
+// A shore visit opens local services without anchoring or protecting the flagship.
+export function visitingPort(g){
+ const p=g.ports?.[g.shoreVisit??g.dock]
+ return p&&!hostile(g,p)?p:null
+}
 export const enemy=(g,s,b)=>s.faction===0||s.faction===g.league?hostile(g,b):
  b.faction===0||b.faction===g.league?hostile(g,s):rival[s.faction]===b.faction
 export const active=s=>!s.sinking&&s.hp>0
