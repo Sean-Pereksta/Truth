@@ -281,8 +281,8 @@ export function createFX(scene,g={}) {
       }
     }
     if(type==='blood'){
-      for(let i=0;i<6;i++)
-        emit(DROP,position,cone(1,.5,1.4),.35,0x8c2420,.064*s,.12*s,.86,-.5,-9);
+      for(let i=0;i<9;i++)
+        emit(DROP,position,cone(1.8,.8,2.3),.38,i%3?0x98161c:0xe2372c,.09*s,.15*s,.94,-.5,-9);
     }
   }
 

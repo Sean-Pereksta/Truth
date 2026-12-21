@@ -57,6 +57,27 @@ gun('blackwater','Blackwater','musket',3,1220,3,116,8.5,.997,303,1.37,'Blackened
 gun('kraken','The Kraken','musket',5,5250,5,21,12,.61,138,.86,'A brass sea beast spits fifteen pellets.',{style:'scatter',pellets:15,knock:2.2})
 gun('lastWord','The Last Word','pistol',5,5800,2,95,8,.965,182,.35,'Twin silver barrels. Two rapid shots.',{capacity:2,knock:1.4})
 
+// Field glasses are rated relative to the normal 56 degree view.
+gun('lookout','Lookout Carbine','musket',1,245,2,61,5,.947,173,.82,'Light stock and a wide field of view.',{scope:3,sway:.8})
+gun('chartmaker','Chartmaker','pistol',2,465,2,66,5.5,.967,181,.46,'A small brass glass for picking off helmsmen.',{scope:2.5})
+gun('gannet','Gannet Rifle','musket',2,595,4,96,7.5,.982,225,1.28,'Balanced for shooting across a broadside.',{scope:4,sway:.52})
+gun('twinStar','Twin Star','musket',3,1160,4,76,11.5,.971,209,1.1,'A second shot before the smoke clears.',{scope:3.5,capacity:2,sway:.68})
+gun('meridian','Meridian','musket',3,1430,5,134,12,.995,283,1.49,'A penetrating ball and a long brass telescope.',{scope:6,pierce:.72,sway:.33})
+gun('northStar','The North Star','musket',4,3100,4,125,9.5,.999,315,1.44,'Nearly motionless at full aim.',{scope:8,sway:.15})
+
+gun('dockRat','Dock Rat','pistol',0,84,1,31,3.2,.69,94,.21,'A short lock for a scramble below decks.')
+gun('reef','Reef Runner','pistol',1,235,1,34,6,.79,121,.25,'Twin pocket barrels.',{capacity:2})
+gun('bell','Diving Bell','pistol',2,410,2,19,6.8,.72,116,.38,'Six heavy pellets and a sharp kick.',{style:'scatter',pellets:6,knock:1.6})
+gun('nail','Iron Nail','pistol',2,510,2,79,7.5,.88,179,.41,'Punches through a second rank.',{pierce:.71})
+gun('ember','Emberlock','pistol',3,960,1,62,3.4,.91,168,.33,'A fast lock for a running duel.')
+gun('widowsPair','Red Sisters','pistol',3,1140,2,71,9,.92,169,.37,'Matched dueling barrels.',{capacity:2})
+gun('coaster','Coast Guard','musket',1,295,3,62,5.7,.85,155,.9,'Short deck gun with a socket blade.',{style:'bayonet',reach:2.05,meleeDamage:32})
+gun('breaker','Reef Breaker','musket',2,530,4,22,8,.72,121,.93,'Eight heavy pellets drive boarders back.',{style:'scatter',pellets:8,knock:1.68})
+gun('courier','Packet Courier','musket',2,480,2,54,3.6,.91,198,.81,'Light courier gun for rapid reloads.')
+gun('harpoon','Harpoon Guard','musket',3,1030,5,114,9.5,.94,223,1.32,'Long socket spear and heavy lead.',{style:'bayonet',reach:2.63,meleeDamage:51,knock:1.5})
+gun('maelstrom','Maelstrom','musket',4,2590,5,16,13,.67,124,.88,'Two barrels of buckshot, fired separately.',{style:'scatter',pellets:8,capacity:2,knock:1.35})
+gun('leviathan','Leviathan','musket',5,5950,5,203,14,.976,272,1.56,'A slow, crushing shot through two ranks.',{pierce:.85,knock:2.6,sway:.7})
+
 design('plume','Corsair Plume','clothing','head',1,110,0,'A flash of crimson. +5% guard.',{slot:4,guard:.05})
 design('cockade','Admiralty Cockade','clothing','head',2,235,0,'Gold braid. +9% guard.',{slot:4,guard:.09})
 design('mantle','Brethren Mantle','clothing','coat',1,175,1,'Reinforced shoulders. Absorbs 6% of damage.',{slot:5,armor:.06})
@@ -160,12 +181,12 @@ export function shop(g,p){
  if(a.shops[p.id]?.epoch===epoch)return a.shops[p.id]
  const kind=merchant(p)
  const basics={
-  Pirate:['navalCutlass','axe','navalFlintlock','shortBlunder','militiaMusket','boots','plume'],
-  Military:['pike','navalMusket','bayonet','cuirass','greaves','medal'],
-  Capital:['officerSabre','officerPistol','dueling','cockade','broad','cuirass','longMusket'],
+  Pirate:['lookout','reef','navalCutlass','axe','navalFlintlock','shortBlunder','militiaMusket','boots','plume'],
+  Military:['gannet','coaster','pike','navalMusket','bayonet','cuirass','greaves','medal'],
+  Capital:['chartmaker','twinStar','officerSabre','officerPistol','dueling','cockade','broad','cuirass','longMusket'],
   Fishing:['dagger','militiaMusket','wornFlintlock','boots'],
   Traveling:['rapier','carbine','plume','mantle'],
-  'Black market':['twins','heavyPistol','bayonetBlunder','blackwater']
+  'Black market':['meridian','twins','heavyPistol','bayonetBlunder','blackwater']
  }
  // Stock is deterministic for a port and trading period, even across reloads.
  let seed=(p.id+113)*8191+epoch

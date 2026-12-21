@@ -74,6 +74,20 @@ function build(w,holstered=false){
     stone(gem,side*.036,-.094,.037,.008,.018,.016)
    }
   }
+  if(w.scope){
+   const length=long?.29+w.scope*.03:.23
+   const center=-length*.39
+   for(const z of [-.31,.31]){
+    box(metal,0,.061,center+z*length,.032,.08,.028)
+    tube(brass,0,.106,center+z*length,.045,.045,.026,half)
+   }
+   tube(black,0,.106,center,.036,.036,length,half)
+   for(const side of [-1,1]){
+    const end=center+side*length*.5
+    tube(trim,0,.106,end,.054,.054,.051,half)
+    tube(0x42b8c5,0,.106,end+side*.026,.042,.042,.005,half)
+   }
+  }
   for(const x of w.capacity===2?[-bore,bore]:[0]){
    tube(metal,x,0,-L*.5,bore*1.25,bore,L,half)
    tube(trim,x,0,-.041,bore*1.33,bore*1.33,.068,half)

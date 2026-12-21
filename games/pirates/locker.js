@@ -6,7 +6,7 @@ import {catalog,rarities,tints,slots,slotChoices,initArmory,itemAt,gearStats,sho
 let close=null
 export const lockerOpen=()=>!!close
 export function closeLocker(){close?.()}
-const categories=['All','Melee','Pistols','Muskets','Armor','Clothing','Rare items','Favorites']
+const categories=['All','Melee','Pistols','Muskets','Armor','Clothing','Rare items','Scoped guns','Favorites']
 const coin=n=>n.toLocaleString('en-US')+' g'
 const percent=n=>Math.round(n*100)+'%'
 const options=(values,index)=>values.map((s,i)=>'<option value="'+i+'" '+(index===i?'selected':'')+'>'+s+'</option>').join('')
@@ -15,7 +15,7 @@ const tone=w=>'style="--tone:'+tints[w.rarity]+'"'
 const label=w=>w.type==='melee'?'Melee':w.type==='pistol'?'Pistol':w.type==='musket'?'Long gun':slots[w.slot]
 const power=w=>w.damage*w.pellets
 const icon=w=>{
- const path=w.type==='melee'?'M4 20L19 5L22 3L21 8L10 18M5 12L13 20M3 19L6 22':
+ const path=w.scope?'M2 11H22M2 14H20L22 19H18L15 14M7 6H18V9H7ZM5 5V10M20 5V10':w.type==='melee'?'M4 20L19 5L22 3L21 8L10 18M5 12L13 20M3 19L6 22':
  w.capacity?'M2 7H22M2 10H21M16 10L19 18H22L20 10M11 10V14H16M18 7L16 4':
  w.style==='coat'?'M3 5L9 3Q12 10 15 3L21 5L19 10L17 9V21H7V9L5 10Z':
  w.style==='boots'?'M6 3H17L15 14L21 18V21H6V3M6 6H16':
@@ -106,7 +106,7 @@ function comparisons(w,against){
  ]:w.capacity?[
   ['Damage',power,number,false,w.pellets>1?w.damage+' × '+w.pellets:w.damage],
   ['Accuracy',a=>a.accuracy,percent],['Reload',a=>a.reload,v=>v+' s',true],
-  ['Shot velocity',a=>a.velocity,v=>v+' m/s'],['Capacity',a=>a.capacity,number],
+  ['Optic',a=>a.scope||0,v=>v?v+'×':'Iron sights'],['Shot velocity',a=>a.velocity,v=>v+' m/s'],['Capacity',a=>a.capacity,number],
   ...(w.style==='bayonet'?[['Bayonet',a=>a.meleeDamage||0,number],['Thrust reach',a=>a.meleeDamage?a.reach:0,v=>v+' m']]:[])
  ]:[
   ['Damage',power,number],['Full charge',a=>Math.round(a.damage*a.heavy),number],
@@ -136,7 +136,7 @@ export function openLocker(g,port=null,onClose=()=>{}){
  let frame,previous=[],lastMove=0
  const message=t=>{$('.lk-message').textContent=t}
  const categoryPicker=$('select'),sortPicker=$('select:last-child')
- const match=(w,item)=>[true,w.type==='melee',w.type==='pistol',w.type==='musket',w.type==='armor',w.type==='clothing',w.rarity>=2,item?.favorite][category]
+ const match=(w,item)=>[true,w.type==='melee',w.type==='pistol',w.type==='musket',w.type==='armor',w.type==='clothing',w.rarity>=2,w.scope,item?.favorite][category]
  function entries(){
   const items=trade?store.ids.map(id=>({id,uid:id})):a.items
   const result=items.filter(i=>match(catalog[i.id],i))
@@ -155,7 +155,7 @@ export function openLocker(g,port=null,onClose=()=>{}){
   list.innerHTML=optionsList.map(item=>{
    const w=catalog[item.id],idx=a.slots.indexOf(item.uid)
    return '<button data-lock="pick-'+item.uid+'" class="'+(item===pick?'on':'')+'" '+tone(w)+'>'+icon(w)+'<span>'+(item.favorite?'★ ':'')+w.name+
-    '<small>'+rarities[w.rarity]+' · '+(idx<0?label(w):slots[idx])+'</small></span>'+(trade?'<b>'+coin(w.price)+'</b>':idx>=0?'<b>✓</b>':'')+'</button>'
+    '<small>'+rarities[w.rarity]+' · '+(w.scope?w.scope+'× · ':'')+(idx<0?label(w):slots[idx])+'</small></span>'+(trade?'<b>'+coin(w.price)+'</b>':idx>=0?'<b>✓</b>':'')+'</button>'
   }).join('')||'<p>No pieces in this category.</p>'
   list.scrollTop=scroll
   $('.lk-hint').textContent=trade?p.name+' · New stock in '+Math.ceil(((store.epoch+1)*refreshTime-g.t)/60)+' min at sea':

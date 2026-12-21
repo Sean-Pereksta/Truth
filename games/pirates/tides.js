@@ -47,6 +47,8 @@ const btn=(text,doit,cls='')=>'<button class="'+cls+'" data-do="'+doit+'">'+text
 
 const row=(a,b,act)=>'<div class="row"><span>'+a+'<small>'+b+'</small></span>'+act+'</div>'
 const put=(sel,html)=>{let node=$(sel);if(node._html!==html){node.innerHTML=html;node._html=html}}
+import {quickDeck} from './quick.js'
+const quick=quickDeck($('#quick'),act)
 const ord=createOrdnance(g,c,fx,note)
 const herald=quartermaster(g,sound)
 const muskets=firearms(g,w,c,fx,melee,note)
@@ -90,7 +92,7 @@ function melee(kind,a,target){
  if(kind==='hit'&&a.hero){flash=.8;c.shake=.24}
  if(['hit','blood','parry','pistol'].includes(kind)){
   let p=a.launch?a:a.host.deck?point(a.host,a.x,a.z):{x:a.host.x+a.x,z:a.host.z+a.z}
-  w.burst(kind==='pistol'?'shot':kind==='blood'?'blood':'spark',{...p,y:a.y+1.2},{x:-Math.sin(a.a),y:.35,z:-Math.cos(a.a)},.78)
+  w.burst(kind==='pistol'?'shot':kind==='parry'?'spark':'blood',{...p,y:a.y+1.2},{x:-Math.sin(a.a),y:.35,z:-Math.cos(a.a)},.78)
  }
 }
 function launch(resume){
@@ -536,6 +538,7 @@ function salvo(side){
  if(err)note(err);else c.shake=.19
 }
 function clearInput(){
+ quick.close()
  keys.clear();pointer=null;holds.clear();mouseHeld.clear()
  if(hero){captainAction(hero,fight,'cancel',melee);hero.aiming=false}
  ord.cancel?.()
@@ -563,6 +566,9 @@ function equip(key){
 function act(k){
  if(panel||c.title||lockerOpen()||wheelOpen()||crossing)return
  const s=ship()
+ if(k==='0'){quick.toggle();refresh();return}
+ if(k==='escape'&&quick.open){quick.close();return}
+ if(hero?.mount&&(k==='['||k===']'))return ord.look(hero,0,k===']'?-9:9)
  if(fight?.cutOff&&['n','t','b','g','c','o','h'].includes(k))return note('Lines cut · Fight to the death')
  if(k==='h'&&canEscape(s))return deployLaunch(s)
  if(s.sinking&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!fight?.cutOff&&k!=='p'&&k!=='escape')return
@@ -575,7 +581,7 @@ function act(k){
    return boardAlongside()
   }
   if(k===' '||k==='z')return bailOut()
-  if(!['i','x','1','2','3','4','prev','next','v','escape','p','r'].includes(k)&&
+  if(!['i','x','1','2','3','4','prev','next','5','v','escape','p','r'].includes(k)&&
     !(hero.musket&&(k==='attack'||k==='guard')))return
  }else if(ord.key(hero,k,true))return
  if(k==='escape'||k==='p'){show('Voyage');return}
@@ -640,6 +646,11 @@ function act(k){
   if(k===' '||k==='z'){jump(hero);return}
   if(hero.level&&!fight&&!hero.musket&&hero.host===s&&(k==='q'||k==='e'))return salvo(k==='q'?-1:1)
   if(k==='alt'||k==='q'){captainAction(hero,fight,k==='alt'?'dash':'rally',melee);return}
+  if(k==='5'&&hero.musket){
+   if(hero.aiming){hero.aiming=false;hero.aimTime=0;hero.sight=''}
+   else if(!hero.reload&&!hero.attack&&!hero.evade&&!hero.swimming&&!hero.swing)act('guard')
+   return
+  }
   if(k==='r'&&hero.musket){muskets.reload(hero);return}
   if(k==='attack'||k==='guard'||k==='bayonet' ||k==='brace'||(fight&&k==='j')){
    if(hero.route||hero.stun>0||hero.climb&&(hero.climb.p<1||!hero.musket))return
@@ -812,6 +823,7 @@ function refresh(){
  const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!fight?.cutOff&&!ctx.canEscape||hero?.climb||hero?.mount)
  if($('#hud').dataset.locked!==String(locked))$('#hud').dataset.locked=locked
  renderHUD(put,ctx,commands(ctx),names)
+ quick.update(g,hero,s,crossing||hero?.swimming||hero?.stair||hero?.shoreStep||hero?.boardClimb||hero?.climb||hero?.swing||hero?.launch?.jump||(!hero&&s.sinking),gunRange(s,g.ammo),ammo[g.ammo])
  let tag=''
  if(hero?.ashore&&!nearLaunch(hero)){
   const spot=hero.ashore,b=spot.boat,v=w.project(b,b.y+2.4),range=Math.ceil(dist(hero,spot))
@@ -874,7 +886,7 @@ document.addEventListener('input',e=>{
 function look(dx,dy){
  if(ord.look(hero,dx,dy))return
  if(dx||dy)c.followRails=false
- const scale=hero?.aiming?.30:1
+ const scale=hero?.aiming?Math.min(.30,.62/(hero.weapon?.scope||1)):1
  c.yaw-=dx*.005*scale;c.pitch=clamp(c.pitch+dy*.004*scale,hero?-.88:.045,hero?.98:1.42)
 }
 const norm=k=>({arrowup:'w',arrowleft:'a',arrowright:'d',arrowdown:'s'})[k]||k
