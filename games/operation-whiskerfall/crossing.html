@@ -11,16 +11,28 @@
     <link rel="stylesheet" href="crossing/train/story.css" />
   </head>
   <body>
-    <canvas id="field" aria-label="Operation Whiskerfall, Golden Crossing adventure" tabindex="0"></canvas>
+    <canvas id="field" aria-label="Operation Whiskerfall, The Last Train Home" tabindex="0"></canvas>
     <div id="hud"></div>
     <div id="visitHUD" hidden></div>
     <div id="touch"></div>
     <div id="panel" hidden></div>
     <div id="toast" role="status"></div>
     <div id="loading">
-      <strong>Operation Whiskerfall</strong><small>✦ &nbsp; THE LAST TRAIN HOME &nbsp; ✦</small
-      ><progress id="loadProgress" aria-label="Loading illustrations" value="0"></progress
-      ><span id="loadLabel" role="status">Lighting the station lamps…</span>
+      <svg class="stationWings" viewBox="0 0 220 64" aria-hidden="true" fill="currentColor">
+        <path d="M6 17h68l4 8H17zm14 13h59l4 7H31zm16 12h47l5 6H47z
+                 M214 17h-68l-4 8h61zm-14 13h-59l-4 7h52zm-16 12h-47l-5 6h41z"/>
+        <circle cx="110" cy="32" r="29" stroke="currentColor" stroke-width="2" fill="#122d2d"/>
+        <circle cx="110" cy="32" r="25" stroke="currentColor" fill="none" opacity=".54"/>
+        <ellipse cx="104" cy="19" rx="4.4" ry="6.1" transform="rotate(-10 104 19)"/>
+        <ellipse cx="116" cy="19" rx="4.4" ry="6.1" transform="rotate(10 116 19)"/>
+        <ellipse cx="95" cy="28" rx="4" ry="5.6" transform="rotate(-24 95 28)"/>
+        <ellipse cx="125" cy="28" rx="4" ry="5.6" transform="rotate(24 125 28)"/>
+        <path d="M110 27c-5 0-15 12-13 17 2 6 9 2 13 2s11 4 13-2c2-5-8-17-13-17Z"/>
+      </svg>
+      <strong>Operation Whiskerfall</strong>
+      <small>✦ &nbsp; THE LAST TRAIN HOME &nbsp; ✦</small>
+      <progress id="loadProgress" aria-label="Loading illustrations" value="0"></progress>
+      <span id="loadLabel" role="status">Lighting the station lamps…</span>
     </div>
     <input hidden type="file" id="import" accept=".json,application/json" />
     <script src="data/content.js"></script>
