@@ -1,4 +1,5 @@
-import { active, breach, classes, clamp, dist, enemy, local, point, rate } from './voyage.js'
+import { active, breach, clamp, dist, enemy, local, point, rate } from './voyage.js'
+import { gunsOnSide, gunManned } from './stations.js'
 import { hullHalf } from './ship.js'
 
 // Indices match the names in voyage.ammo. Ranges are effective horizontal metres.
@@ -16,7 +17,21 @@ const load = [
 ]
 const random = () => Math.random()*2-1
 const gate = p => ({x:p.x, z:p.z+.28*p.r-1.7})
-const arc = Math.cos(55*Math.PI/180)
+export const gunRange=(s,ammo)=>clamp(s.gunRange||100,50,load[ammo][1])
+export function adjustRange(s,ammo,step){
+  const range=gunRange(s,ammo)
+  const next=step<0?Math.ceil(range/25)-1:Math.floor(range/25)+1
+  s.gunRange=clamp(25*next,50,load[ammo][1])
+  return s.gunRange
+}
+// How far the captain must turn the hull. Never used to steer a projectile.
+export function broadside(s,target){
+  const b=target.fort!==undefined?gate(target):target
+  const {x,z}=local(s,b),side=x<0?-1:1
+  const error=-side*Math.atan2(z,Math.abs(x))
+  const span=b.length ? Math.abs(Math.cos(s.a-b.a))*b.length*.5+Math.abs(Math.sin(s.a-b.a))*b.beam*.5 : 12
+  return {side,error,distance:dist(s,b),aligned:Math.abs(z)<.19*s.length+.54*span&&Math.abs(error)<.39}
+}
 const noop = () => {}
 
 export function fire(g,s,side,target,emit=noop){
@@ -31,69 +46,35 @@ export function fire(g,s,side,target,emit=noop){
   const close=!flagship&&!fort&&target&&s.rows>=2&&dist(s,target)<=100
   const ammo=flagship?g.ammo:close&&s.closeVolleys===2?4:0
   const [speed,range,,aim,gravity]=load[ammo]
-  const b=fort?gate(target):target
-  const distance=b?dist(s,b):Math.min(150,range*.8)
   if(target){
     if(!enemy(g,s,target)) return 'Declare war before firing on this flag'
     if(fort?target.fort<=0:!active(target)) return 'Target already defeated'
-    if(distance>range) return 'Close to '+range+' m for this ammunition'
-    if(local(s,b).x*side < distance*arc)
-      return 'Bring the target to '+(side<0?'port':'starboard')
   }
-
-  // Distribute surviving sailors along the battery. Submerged gun decks are silent.
   const row=flagship?g.decks:0
-  const staffing=clamp(s.crew/(classes[s.kind].crew*.67))*
-    ({Repair:.4,Pumps:.33,Sail:.63,Board:.52}[s.order]??1)
-  const dx=side*Math.cos(s.a), dz=-side*Math.sin(s.a)
-  const spread=distance*(.012+g.weather*.023)
-  let total=0
+  const guns=gunsOnSide(s,side).filter(v=>(!row||v.level===row)&&gunManned(s,v))
+  if(!guns.length)return 'No staffed, dry guns on this battery'
+  // Fixed bores follow the hull. Elevation comes from the chosen sight and
+  // ammunition alone, so the captain must lead the target and judge range.
+  const sight=gunRange(s,ammo),spread=.009+(g.weather||0)*.016
+  const height={hull:2.35,low:1.48,rig:11,crew:5.15,deck:5.4}[aim]
   g.balls??=[]
-  for(let level=1;level<=s.rows;level++){
-    if(row&&row!==level) continue
-    const y=s.deck-2.65*level+.92
-    if(1.28+s.flood*(s.deck-1)>=y) continue
-    // Match ship.js gun port centres. Group adjacent barrels on very large ships.
-    const count=Math.floor(s.guns/2/s.rows)+(level<=s.guns/2%s.rows?1:0)
-    const firing=Math.max(1,Math.floor(count*staffing))
-    const groups=Math.min(firing,Math.ceil((flagship?28:14)/s.rows))
-    for(let i=0;i<groups;i++){
-      const barrel=Math.floor((i+.5)*count/groups)
-      const z=(barrel-(count-1)*.5)*.74*s.length/count
-      const muzzle=point(s,side*(hullHalf(s,z)+.8),z)
-      muzzle.y=y
-      let x=muzzle.x+dx*distance, endZ=muzzle.z+dz*distance, endY=2.6
-      if(fort){
-        x=b.x+random()*8
-        endZ=b.z+random()*4
-        endY=6.6
-      }else if(target){
-        const lead=distance/speed*target.speed
-        const along=random()*.34*target.length
-        x=b.x+Math.sin(b.a)*(along-lead)
-        endZ=b.z+Math.cos(b.a)*(along-lead)
-        endY=aim==='rig'?b.deck+b.length*(.09+Math.random()*.24)
-          :aim==='crew'?b.deck+.9
-          :aim==='deck'?b.deck-.4
-          :aim==='low'?1.43
-          :1.65+Math.random()*(b.deck-1.8)
-      }
-      x+=random()*spread
-      endZ+=random()*spread
-      endY+=random()*spread*.46
-      const flight=Math.max(.08,Math.hypot(x-muzzle.x,endZ-muzzle.z)/speed)
-      const vx=(x-muzzle.x)/flight, vz=(endZ-muzzle.z)/flight
-      const vy=(endY-y)/flight+.5*gravity*flight
-      g.balls.push({...muzzle,vx,vy,vz,gravity,life:(range+22)/speed,
-        faction:s.faction,source:s.id,ammo,power:firing/groups})
-      if(i%Math.ceil(groups/5)===0)
-        emit('cannon',muzzle,{x:vx/speed,y:vy/speed,z:vz/speed},ammo===4?1.22:.84)
-      total++
-    }
+  for(const gun of guns){
+    const muzzle=point(s,gun.portX+side*.8,gun.z)
+    muzzle.y=gun.portY
+    const angle=s.a+random()*spread
+    const vx=side*Math.cos(angle)*speed,vz=-side*Math.sin(angle)*speed
+    const flight=(sight-s.beam*.5)/speed
+    const vy=(height-muzzle.y)/flight+.5*gravity*flight+random()*spread*speed*.43
+    g.balls.push({...muzzle,vx,vy,vz,gravity,life:(range+22)/speed,
+      faction:s.faction,source:s.id,ammo,power:1,gun:gun.id})
+    if(gun.index%Math.ceil(gun.count/5)===0)
+      emit('cannon',muzzle,{x:vx/speed,y:vy/speed,z:vz/speed},ammo===4?1.22:.84)
   }
-  if(!total) return 'Gun deck flooded · man the pumps'
   if(close)s.closeVolleys=((s.closeVolleys||0)+1)%3
-  if(target&&(flagship||target.deck&&target.id===g.flag))g.gunfireUntil=g.t+4
+  if(target&&(flagship||target.deck&&target.id===g.flag)){
+    g.gunfireUntil=g.t+Math.max(12,rate(s)+2)
+    if(fort)g.engagedFort=target.id
+  }
   s[stamp]=g.t
   return ''
 }
@@ -102,8 +83,7 @@ function hit(g,b,s,where,emit){
   const n=b.power, a=b.ammo
   const rigging=a===1||a===6, grape=a===2, heavy=a===4, shell=a===5
   const above=b.y>s.deck+.4
-  // A group represents several independent cannonballs. Its count scales
-  // the damage once and never promotes a normal salvo to a heavy strike.
+  // A square hit at close range is what makes heavy shot dangerous.
   const incidence=Math.abs(b.vx*Math.cos(s.a)-b.vz*Math.sin(s.a))/(Math.hypot(b.vx,b.vz)||1)
   const square=clamp((incidence-.52)/.4)
   const close=clamp((150-b.travel)/60)

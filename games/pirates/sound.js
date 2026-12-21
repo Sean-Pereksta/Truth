@@ -1,4 +1,4 @@
-// Two original 6/8 tunes. Each bar contains a bass, third, fifth, then six melody
+// The sailing tune is in 6/8. Each bar contains a bass, third, fifth, then six melody
 // pulses. Zero ties a note across pulses. Negative values mark rests.
 const landfall = [
   [38,54,57,69,0,71,74,0,76], [45,61,64,76,0,0,73,71,69],
@@ -10,19 +10,9 @@ const landfall = [
   [40,55,59,71,0,67,64,0,66], [43,59,62,67,0,71,74,0,71],
   [45,61,64,73,0,76,69,0,73], [38,54,57,74,0,0,0,-1,-1]
 ];
-const redWake = [
-  [38,53,57,62,0,62,69,0,65], [38,53,57,76,74,72,69,0,0],
-  [34,50,53,70,0,69,65,0,62], [36,52,55,67,0,64,60,0,60],
-  [38,53,57,62,0,62,69,0,65], [41,57,60,72,0,74,77,0,76],
-  [43,58,62,74,0,70,67,0,62], [33,49,52,64,65,64,61,0,57],
-  [34,50,53,62,0,65,70,0,74], [36,52,55,76,0,79,76,0,72],
-  [38,53,57,81,0,77,74,0,69], [38,53,57,65,0,64,62,0,-1],
-  [43,58,62,67,0,67,74,0,70], [34,50,53,77,0,74,70,0,65],
-  [33,49,52,64,0,65,69,0,73], [33,49,52,76,0,73,69,65,64]
-];
 const colors = {
   pipe:[1,.20,.13,.04,.02], lute:[1,.43,.23,.1,.14,.03,.07,.04],
-  viol:[1,.5,.32,.16,.1,.095,.04,.03,.02], horn:[1,.74,.55,.36,.17,.09,.04],
+  viol:[1,.5,.32,.16,.1,.095,.04,.03,.02],
   wood:[1,.35,.06,.023], reed:[1,.15,.42,.05,.19,.03,.09]
 };
 const hz = midi => 440 * 2 ** ((midi-69)/12);
@@ -35,8 +25,14 @@ export function voyageMusic(g,f,fight,panel){
   if(panel)return 'pause';
   if(fight)return 'boarding';
   if(g.dock!=null)return 'port';
-  if(g.link!=null||g.t<g.gunfireUntil)return 'battle';
-  if(g.engaged&&g.ships.some(s=>s.hp>0&&!s.sinking&&g.war.includes(s.faction)&&Math.hypot(s.x-f.x,s.z-f.z)<230))return 'battle';
+  if(g.link!=null)return 'battle';
+  // Keep the music through a distant reload. A sunk enemy or retreat out
+  // of range should still release the music immediately.
+  const recent=g.t<g.gunfireUntil;
+  if((g.engaged||recent)&&g.ships.some(s=>s.hp>0&&!s.sinking&&g.war.includes(s.faction)&&
+    Math.hypot(s.x-f.x,s.z-f.z)<(recent?355:230)))return 'battle';
+  if(recent&&g.ports.some(p=>p.fort>0&&g.war.includes(p.faction)&&
+    p.id===g.engagedFort&&Math.hypot(p.x-f.x,p.z-f.z)<p.r+390))return 'battle';
   return 'peace';
 }
 
@@ -45,6 +41,7 @@ export function voyageMusic(g,f,fight,panel){
 class BattleTheme {
   constructor(sound){
     const audio=this.audio=new Audio();
+    this.url=new URL('./piratetheme.mp3',import.meta.url).href;
     audio.preload='auto';
     audio.loop=true;
     this.bus=sound.bus(0,sound.music);
@@ -52,30 +49,79 @@ class BattleTheme {
     this.input.connect(this.bus);
     this.live=false;
     this.error=false;
+    this.blocked=false;
     this.wanted=false;
     this.pauseAt=0;
-    audio.onplaying=()=>{this.live=true;this.error=false};
+    // The uploaded recording builds almost silently for the opening five
+    // seconds. Cue just before the downbeat, only on the initial load.
+    audio.onloadedmetadata=()=>{
+      if(audio.duration>6&&audio.currentTime<5.1)audio.currentTime=5.1;
+    };
+    audio.onplaying=()=>{this.live=true;this.error=this.blocked=false};
     audio.onwaiting=audio.onpause=()=>{this.live=false};
-    audio.onerror=()=>{this.error=true;this.live=false};
-    audio.src=new URL('./piratetheme.mp3',import.meta.url).href;
+    audio.onerror=()=>this.recover();
+    audio.src=this.url;
     this.play();
   }
+  // Retry the same MP3 as a complete file if the streaming request fails.
+  // Keep the original media element and its unlocked Web Audio connection.
+  async recover(){
+    if(this.downloading||this.error)return;
+    this.pending=null;
+    this.live=false;
+    this.downloading=true;
+    try{
+      if(this.blobUrl)throw Error('Cannot play the downloaded recording');
+      const response=await fetch(this.url,{cache:'reload'});
+      if(!response.ok)throw Error('Cannot load the recording');
+      const file=await response.blob();
+      if(this.live)return; // The stream recovered during the download.
+      this.blobUrl=URL.createObjectURL(file);
+      this.audio.src=this.blobUrl;
+    }catch{
+      if(!this.live){
+        this.error=true;
+        this.retryAt=Date.now()+3000;
+      }
+      return;
+    }finally{this.downloading=false}
+    if(this.wanted)this.play();
+  }
   play(){
-    this.audio.play().catch(()=>{this.error=true;this.live=false});
+    if(this.pending||this.downloading)return;
+    if(this.error){
+      if(Date.now()<this.retryAt)return;
+      if(this.blobUrl)URL.revokeObjectURL(this.blobUrl);
+      this.blobUrl=null;
+      this.audio.src=this.url;
+      this.error=false;
+    }
+    this.blocked=false;
+    const request=this.pending=Promise.resolve(this.audio.play());
+    request.catch(err=>{
+      if(this.pending!==request)return;
+      this.live=false;
+      if(err.name==='NotAllowedError')this.blocked=true;
+      else this.recover();
+    }).finally(()=>{if(this.pending===request)this.pending=null});
   }
   update(now,combat,paused){
     if(combat!==this.wanted){
       this.wanted=combat;
       if(combat){
-        this.entered=now;
-        if(this.audio.paused)this.play();
+        if(this.audio.paused||this.error)this.play();
       }else this.pauseAt=now+(paused?.8:4);
     }
     // Give the slow fade time to finish. Returning mid-fade reverses
     // the gain on the same stream, at the same position.
-    if(!combat&&this.live&&now>=this.pauseAt)this.audio.pause();
-    if(!combat)return false;
-    return this.live&&!this.audio.paused;
+    if(!combat&&this.live&&now>=this.pauseAt){
+      this.pending=null;
+      this.audio.pause();
+    }
+    if(!combat||this.live||this.blocked||this.error)this.waitingSince=null;
+    else if(!this.blobUrl&&now-(this.waitingSince??=now)>8)this.recover();
+    if(this.live&&!this.audio.paused)return 'theme';
+    return this.blocked?'blocked':this.error?'error':'loading';
   }
 }
 
@@ -102,12 +148,20 @@ export class Sound {
           try{this.theme=new BattleTheme(this)}catch{this.theme=null}
         }
       }
-      if(this.c.state==='suspended'||this.c.state==='interrupted') this.c.resume().catch(()=>{});
+      this.unlock();
     }catch{
       this.c?.close?.().catch(()=>{});
       this.c=null;
       this.disabled=true;
     }
+  }
+  // The browser can block controller-only launches or interrupt audio
+  // after app switching. Retry on a real gesture even mid-engagement.
+  unlock(){
+    if(!this.c)return;
+    if(['suspended','interrupted'].includes(this.c.state))this.c.resume().catch(()=>{});
+    const t=this.theme;
+    if(t&&(t.blocked||t.error||t.wanted&&t.audio.paused))t.play();
   }
   setup(){
     const c=this.c;
@@ -120,7 +174,6 @@ export class Sound {
     this.fx=this.bus(this.mix[1],compressor);
     this.ambient=this.bus(0,this.fx);
     this.calm=this.bus(0,this.music);
-    this.war=this.bus(0,this.music);
     // Soft, dark early reflections. No feedback cycle to keep the tail bounded.
     for(const [sec,level,pan] of [[.097,.13,-.62],[.203,.1,.55],[.37,.06,-.25]]){
       const delay=c.createDelay();
@@ -195,81 +248,60 @@ export class Sound {
     src.start(t,Math.random()*2);
     if(d) src.stop(t+d+.02);
   }
-  bar(t,step,period,combat,board,port){
+  bar(t,step,period,port){
     const i=step%6, bar=Math.floor(step/6);
-    const row=(combat?redWake:landfall)[bar%16];
+    const row=landfall[bar%16];
     const [root,third,fifth]=row;
     const chord=[root+12,third,fifth];
-    const bus=combat?this.war:this.calm;
     const note=(n,len,v,sound,pan=0,a=.02,h=.45,delay=0,detune=1)=>
-      this.tone(bus,t+delay,hz(n)*detune,period*len,v,sound,a,h,pan);
+      this.tone(this.calm,t+delay,hz(n)*detune,period*len,v,sound,a,h,pan);
     const melody=row[i+3];
     if(melody>0){
       let beats=1;
       while(row[3+i+beats]===0) beats++;
-      if(combat){
-        note(melody,beats+.9,.101,'viol',.15,.026,.44);
-        note(melody-12,beats+.7,.088,'horn',-.21,.044,.42,.012,.998);
-      }else{
-        const solo=port?'lute':bar%32>=16?'reed':'pipe';
-        note(melody,beats+.95,.093,solo,.23,port?.005:.046,port?0:.38);
-        if(!port && beats>1) note(melody,beats+.8,.026,'pipe',.39,.13,.31,.025,1.004);
-      }
+      const solo=port?'lute':bar%32>=16?'reed':'pipe';
+      note(melody,beats+.95,.093,solo,.23,port?.005:.046,port?0:.38);
+      if(!port && beats>1) note(melody,beats+.8,.026,'pipe',.39,.13,.31,.025,1.004);
     }
     if(i===0){
       note(root,6.9,.103,'wood',-.04,.09,.53);
       if(!port) chord.forEach((n,k)=>note(n,7.4,.037,'viol',(k-1)*.55,.25,.52,.01*k,.998+.002*k));
     }
-    if(!combat){
-      const seq=bar%4<2?[0,2,1,2,3,1]:[0,1,2,3,2,1];
-      const key=seq[i];
-      note(key===3?root+24:chord[key],3.6,i%3===0?.084:.056,'lute',-.37,.005,0,.01);
-      if(i===3 && port) note(fifth-12,2.6,.073,'wood',.05,.012,.19);
-      return;
-    }
-    note(i%3===0?root:i%2?root+12:fifth-12,1.4,i%3===0?.11:.072,'viol',-.38,.012,.2);
-    if(board || i===0 || i===3 || i===5){
-      const v=i===0?.18:i===3?.14:.069;
-      this.tone(bus,t,i%3?157:115,.36,v,'wood',.001,0,0,i%3?84:45);
-      this.hiss(bus,t,.18,.26,550,.8,'lowpass');
-    }
-    if(i===3 || i===5 || board){
-      this.hiss(bus,t,.16,i===3?.104:.053,3450,.75);
-      if(board) this.hiss(bus,t+period*.5,.11,.039,2500,1.1);
-    }
+    const seq=bar%4<2?[0,2,1,2,3,1]:[0,1,2,3,2,1];
+    const key=seq[i];
+    note(key===3?root+24:chord[key],3.6,i%3===0?.084:.056,'lute',-.37,.005,0,.01);
+    if(i===3 && port) note(fifth-12,2.6,.073,'wood',.05,.012,.19);
   }
   update(time,mode,weather,speed){
     const c=this.c;
     if(!c || c.state!=='running') return;
     const now=c.currentTime;
-    const combat=fighting(mode);
+    const combat=fighting(mode)||mode==='audition';
     const paused=mode==='pause';
-    const recorded=this.theme?.update(now,combat,paused);
-    const fallback=combat&&!recorded&&(!this.theme||this.theme.error||now-this.theme.entered>1.6);
-    const score=paused?'silent':recorded?'theme':fallback?'fallback':'sailing';
+    const playback=this.theme?.update(now,combat,paused);
+    const score=paused?'silent':combat?(playback??'error'):'sailing';
     if(mode!==this.mode){
-      const enteringCombat=combat && this.mode!=='battle' && this.mode!=='boarding';
-      if(enteringCombat || this.mode==='pause' || (!combat && !paused && ['battle','boarding'].includes(this.mode))){
+      if(score==='sailing'&&this.score!=='sailing'){
         this.pulse=0;
         this.next=now+.025;
       }
       this.mode=mode;
-      change(this.ambient.gain,paused?0:1,now,.22);
+      change(this.ambient.gain,paused||mode==='audition'?0:1,now,.22);
     }
     if(this.score!==score){
       this.score=score;
-      // Time constants give a ~1.2 s entrance and ~2.2 s return to calm.
+      // Time constants give a ~1 s entrance and ~2.2 s return to calm.
       // Keep the recording on the Music slider, independent of cannons.
-      if(this.theme)change(this.theme.bus.gain,recorded?.53:0,now,paused?.11:recorded?.4:.72);
-      change(this.war.gain,fallback?1:0,now,paused?.11:.26);
+      const recorded=score==='theme';
+      if(this.theme)change(this.theme.bus.gain,recorded?.76:0,now,paused?.11:recorded?.32:.72);
       change(this.calm.gain,score==='sailing'?1:0,now,paused?.11:combat?.36:.65);
     }
     if(paused) return;
-    const period=fallback?(mode==='boarding'?.139:.168):mode==='port'?.249:.285;
+    const period=mode==='port'?.249:.285;
     // Audio clock scheduling keeps rhythm independent of frame rate.
     if(this.next<now) this.next=now+.01;
-    while(this.next<now+.32){
-      if(this.mix[0]&&!recorded) this.bar(this.next,this.pulse,period,fallback,mode==='boarding',mode==='port');
+    while(score==='sailing'&&this.next<now+.32){
+      if(this.mix[0]) this.bar(this.next,this.pulse,period,mode==='port');
       this.pulse++;
       this.next+=period;
     }

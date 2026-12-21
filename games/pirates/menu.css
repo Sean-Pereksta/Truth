@@ -1,0 +1,233 @@
+/* The header and tabs stay available while the captain scrolls the ledger. */
+#panel {
+ --gutter:clamp(12px,3vw,24px);
+ --rule:1px solid #abd9d826;
+ --muted:#b5d0d3;
+ --tap:36px;
+ grid-template:minmax(0,1fr) / minmax(0,1fr);
+ padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right))
+         max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+ background:#02121b99;
+ font-variant-numeric:tabular-nums;
+}
+#panel section {
+ max-height:min(100%,92dvh);
+ border-color:#b4d8d74d;
+ border-radius:16px;
+ background:linear-gradient(145deg,#103744,#082432 40%,#071c29 100%);
+ box-shadow:0 18px 70px #001019a8,inset 0 1px #e2d19938;
+}
+#panel header {
+ flex:none;
+ gap:10px;
+ padding:13px var(--gutter) 9px;
+ color:#ffe8b5;
+ font-size:clamp(18px,3.4vw,24px);
+ line-height:1.2;
+}
+#panel header span {overflow-wrap:anywhere}
+#panel header button {flex:none}
+#panel button {
+ max-width:100%;
+ touch-action:manipulation;
+ line-height:1.24;
+}
+#panel :is(header,nav,.row,.market-head,.news-head,.stations) button,
+#panel :is(article,.market)>button {
+ min-height:var(--tap);
+ padding:7px 12px;
+ background:#163c4c;
+ border-color:#8acad040;
+ color:#e5f4f3;
+ border-radius:8px;
+}
+#panel nav {
+ flex:none;
+ gap:4px;
+ padding:0 var(--gutter) 8px;
+ border-bottom:var(--rule);
+}
+#panel nav button {
+ flex:1;
+ min-width:0;
+ padding-inline:4px;
+ font-size:13px;
+ color:#c0d7da;
+ background:none;
+ border-color:transparent;
+}
+#panel nav button.on {
+ background:#28505a;
+ border-color:#f0ca804a;
+ color:#ffe5a7;
+ box-shadow:inset 0 -2px var(--gold);
+}
+#panel article {
+ min-height:0;
+ padding:6px var(--gutter) 18px;
+ scrollbar-width:thin;
+ scrollbar-color:#54868b #041a26;
+ scroll-padding-block:8px;
+}
+#panel :is(article,.market)>h3 {
+ display:flex;
+ align-items:center;
+ gap:10px;
+ margin:18px 0 5px;
+ font:650 12px/1.45 system-ui,sans-serif;
+ letter-spacing:.085em;
+}
+#panel :is(article,.market)>h3::after {
+ content:"";
+ flex:1;
+ border-top:var(--rule);
+}
+#panel article>h3:first-child {margin-top:9px}
+#panel article>p {
+ margin:5px 0 10px;
+ line-height:1.55;
+ font-size:13px;
+ color:var(--muted);
+}
+#panel .row {
+ padding:9px 0;
+ border-color:#a6d3d421;
+ gap:6px;
+}
+#panel .row>span,#panel .news-head>span {
+ color:#fff6df;
+ font-weight:600;
+ overflow-wrap:anywhere;
+}
+#panel .row small,#panel .news-head small {
+ color:var(--muted);
+ font-size:12px;
+ font-weight:400;
+ line-height:1.45;
+ margin-top:2px;
+}
+#panel .helm-icon {
+ width:20px;
+ height:20px;
+ vertical-align:middle;
+ margin-right:3px;
+}
+#panel .row input[type=range] {
+ margin:0;
+ min-height:var(--tap);
+ accent-color:var(--mint);
+}
+#panel :is(article,.market)>button {margin:8px 5px 0 0}
+#panel :is(.row,.trade-lots) button.on,#panel .row button.sell {
+ color:#a6f6de;
+ background:#154945;
+ border-color:#62d7bc99;
+}
+#panel .row button:is(.gold,.trade-route),#panel .stations button.on {
+ background:linear-gradient(#f7dda3,#e7ba73);
+ color:#122b30;
+ border-color:#ffd997;
+ box-shadow:inset 0 0 0 2px #70431720;
+}
+#panel button:disabled {opacity:.58}
+@media (hover:hover) {
+ #panel button:enabled:hover {filter:brightness(1.2);border-color:#f2cf8899}
+}
+#panel :is(button,input):is(:focus-visible,.pad-focus) {
+ outline:2px solid #fff0ba;
+ outline-offset:1px;
+ box-shadow:0 0 0 1px #05131c;
+}
+
+/* One status line and a stable position for each crew station. */
+#panel .watch-summary {
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ justify-content:space-around;
+ gap:6px 14px;
+ margin:6px 0;
+ padding-block:6px;
+ font-size:13px;
+ color:#d9eee9;
+}
+#panel .watch-summary span {display:flex;align-items:center;gap:3px}
+#panel .stations {
+ display:grid;
+ grid-template-columns:repeat(5,minmax(0,1fr));
+ gap:6px;
+ margin:8px 0 10px;
+}
+#panel .stations button {
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ gap:6px;
+ min-height:48px;
+ padding-inline:2px;
+}
+#panel .stations .helm-icon {margin:0;color:inherit}
+
+/* Cargo, quantity and quotes use the same columns from one good to the next. */
+#panel :is(.market-head,.news-head,.trade-lots) {
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:6px;
+}
+#panel :is(.market-head,.news-head) {
+ margin-top:6px;
+ padding:10px;
+ border-radius:10px;
+ background:#031b2799;
+ gap:8px 14px;
+}
+#panel .market-head strong,#panel .news-head>span {margin-right:auto}
+#panel .trade-lots {font-size:12px;color:var(--muted)}
+#panel .trade-lots button {min-width:40px;color:#e5f4f3}
+#panel .trade-good {padding-block:7px}
+#panel .trade-good button {min-width:138px}
+#panel .trade-tip strong {color:#ffedc8}
+#panel .trade-tip i {font-weight:650}
+
+@media (pointer:coarse) {
+ #panel {--tap:42px}
+ #panel #hull-name {font-size:16px}
+}
+@media (max-width:665px) {
+ #panel section {max-height:100%;border-radius:12px}
+ #panel header {padding-block:8px}
+ #panel :is(header,nav,.row,.market-head,.news-head) button,
+ #panel :is(article,.market)>button {padding-inline:8px;font-size:12px}
+ #panel .trade-good button {min-width:112px}
+ #panel .stations button {flex-direction:column;font-size:12px;gap:4px;padding:7px 1px}
+ #panel .watch-summary {font-size:12px;gap:5px 9px}
+ #panel .stations {gap:4px}
+}
+@media (max-width:540px) {
+ #panel nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ #panel nav:has(button:nth-child(7)) {grid-template-columns:repeat(4,minmax(0,1fr))}
+ #panel nav button {padding-inline:1px}
+ #panel .row>span:has(~button~button),#panel .row>span:has(~input~button) {flex-basis:100%}
+ #panel .row:has(button~button)>button {flex:1 1 auto}
+ #panel .row>span {min-width:min(120px,46%)}
+ #panel .row input[type=range] {flex:1;min-width:80px}
+ #panel .market-head {gap:6px}
+ #panel .market-head .trade-lots {flex:auto}
+ #panel .trade-lots button {flex:1}
+ #panel .trade-good button {min-width:min(112px,45%);padding-inline:4px}
+}
+@media (max-height:450px) {
+ #panel {--tap:36px}
+ #panel section {max-height:100%}
+ #panel header {padding-block:4px;font-size:17px}
+ #panel nav {padding-bottom:4px}
+ #panel article {padding-block:2px 6px}
+ #panel .row {padding-block:4px}
+ #panel .stations {margin-block:4px}
+ #panel .stations+p {margin:4px 0;font-size:12px}
+ #panel .watch-summary {margin-block:0;padding-block:3px}
+}
+@media (max-height:450px) and (min-width:541px) {
+ #panel .stations button {flex-direction:row;min-height:38px;padding-block:4px}
+}

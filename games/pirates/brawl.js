@@ -1,49 +1,81 @@
 // Self-contained boarding and shore-party simulation. All positions are local
 // to the prize or island, so maneuvers and waves cannot displace a fighter.
-import { bearing, clamp, dist, wrap } from './voyage.js';
+import { bearing, clamp, dist } from './voyage.js';
 import { ground } from './islands.js';
 import { freePoint,walkDeck,clearLine,pathTo } from './traversal.js';
+import { assaultLimit } from './stations.js';
 
 const {sin,cos,min,max,ceil,floor,abs,hypot,PI} = Math;
+const drift=amount=>(Math.random()*2-1)*amount;
 const silent=()=>{};
 const cooldowns={slash:.51,shoot:4.5,guard:.52,dash:2.6,rally:16};
-const attackTime=(u,shot)=>u.hero?(shot?.37:.49):(shot?.89:.82);
+const attackTime=(u,shot)=>u.hero?(shot?.37:.49):u.assault?.65:(shot?.89:.82);
 const available=(n,limit)=>max(0,min(limit,floor(n)));
+
+// A full assault party on a captured cutter can crowd the hatch. Reserve
+// the captain's landing spot and spread each rank onto open planks.
+function deploy(f,x,z){
+  const open=p=>dist(p,f.hero)>.75&&f.units.every(u=>dist(p,u)>.75);
+  const start=freePoint(f.host,0,x,z);
+  if(!start||open(start))return start;
+  for(let ring=1;ring<=7;ring++){
+    for(let i=0;i<ring*8;i++){
+      const a=i*PI/(ring*4);
+      const p={x:start.x+.82*ring*cos(a),z:start.z+.82*ring*sin(a)};
+      if(open(p)&&clearLine(f.host,0,p,p))return p;
+    }
+  }
+  return start;
+}
 
 export function begin(host,flag,hero,island=false,opponent=host){
   const span=island?host.r:host.length;
-  const allies=available(flag.crew-4,min(9,ceil(Math.sqrt(flag.crew)*.42)+(flag.order==='Board'?3:0)));
-  const foes=island?min(13,4+host.level+ceil(host.fort*.036))
+  // Keep the arrival clear of the stair lip so both sides can reach the captain.
+  if(island)hero.y=ground(host,hero.x,hero.z)??hero.y;
+  else{
+    Object.assign(hero,freePoint(host,0,hero.x,hero.z));
+    hero.y??=host.deck;
+  }
+  // The assault detachment has its own berths. The deck marksmen stay aboard.
+  const regulars=available(flag.crew-4,min(9,ceil(Math.sqrt(flag.crew)*.42)+(flag.order==='Board'?3:0)));
+  const defenders=island?min(13,4+host.level+ceil(host.fort*.036))
     :available(opponent.crew,min(14,ceil(2+Math.sqrt(opponent.crew)*.61)));
+  const allies=regulars+available(flag.assault||0,assaultLimit(flag));
+  const foes=defenders+(island?0:available(opponent.assault||0,assaultLimit(opponent)));
   const zones=(island?['Quay','Market','Fort']:['Helm','Guns','Bow']).map((name,i)=>({
     name,x:0,z:(island?[.72,.53,.315]:[.25,0,-.265])[i]*span,
     progress:0,radius:clamp(span*(island?.075:.1),2.4,5.8)
   }));
   const fight={host,opponent,flag,hero,island,units:[],allies,foes,zones,resolve:100,
     starting:foes,t:0,result:'',cd:{slash:0,shoot:0,guard:0,dash:0,rally:0},
-    chain:0,lastCut:-1,guard:0,perfect:0,dodge:0,rallied:0};
+    chain:0,lastCut:-2,guard:0,perfect:0,dodge:0,rallied:0};
   Object.assign(hero,{host,hero:true,foe:false,hp:hero.hp??100,action:'idle',phase:0,stun:0,attack:null});
   for(const foe of [true,false]){
-    const count=foe?foes:allies;
+    const count=foe?foes:allies,base=foe?defenders:regulars;
     for(let i=0;i<count;i++){
-      const rank=floor(i/2),side=i%2?1:-1;
-      const gap=foe?min(2.3,span*(island?.28:.395)/max(1,ceil(count/2))):.91;
+      const assault=i>=base,slot=assault?i-base:i;
+      const rank=floor(slot/2),side=slot%2?1:-1;
+      const gap=foe?min(2.3,span*(island?.28:.395)/max(1,ceil(base/2))):.91;
       let z=foe?zones[0].z-min(span*.125,6)-rank*gap:hero.z+rank*gap;
       let x=side*(1.05+(rank%2)*.85);
+      if(assault){
+        z=foe?zones[0].z-min(span*.125,6)-rank:hero.z-1+(island?-rank:rank);
+        x=side*min(island?2.1:host.beam*.29,2.9);
+      }
       if(island){
         if(ground(host,x,z)==null)x=side*.85;
       }else{
         z=clamp(z,-span*.4,span*.388);
-        const spawn=freePoint(host,0,x,z);
+        const spawn=deploy(fight,x,z);
         if(spawn){x=spawn.x;z=spawn.z;}
       }
-      const officer=foe&&i===count-1&&count>3;
+      const officer=foe&&i===base-1&&base>3;
       // Space the gun crews through the rear ranks, even in a small party.
-      const marksman=count===1||i%3===1;
-      const hp=officer?115:foe?66+min(16,host.kind??host.level):65+min(12,flag.xp||0);
+      const marksman=!assault&&(base===1||i%3===1);
+      const hp=assault?94:officer?115:foe?66+min(16,host.kind??host.level):65+min(12,flag.xp||0);
       fight.units.push({
         host,foe,x,z,y:island?ground(host,x,z):host.deck,a:foe?PI:0,move:0,
-        hp,max:hp,variant:i+(foe?2:0),color:foe?opponent.color:flag.color,
+        hp,max:hp,assault,variant:assault?1+slot%3*2:i+(foe?2:0),color:foe?opponent.color:flag.color,
         marksman,musket:marksman,pitch:0,ready:.24+.08*(i%4),
         reload:0,recoil:0,aimTime:0,aimAt:null,
         officer,action:marksman?'musket':'idle',phase:0,stun:0,attack:null,next:.32+.17*(i%4),
@@ -81,16 +113,24 @@ function step(f,u,dx,dz){
     }
   }
 }
-function lineOfFire(f,u,v){
-  if(!f.island)return clearLine(f.host,0,u,v,1.24,.05);
-  const n=ceil(dist(u,v));
-  for(let i=1;i<n;i++)if(ground(f.host,u.x+(v.x-u.x)*i/n,u.z+(v.z-u.z)*i/n)==null)return false;
+function lineOfFire(f,u,v,height=1.24,endHeight=height){
+  const start=u.y+height,end=v.y+endHeight;
+  if(!f.island)return clearLine(f.host,0,u,v,min(start,end)-f.host.deck,.05);
+  const n=ceil(dist(u,v)/.23);
+  for(let i=1;i<n;i++){
+    const p=i/n,y=ground(f.host,u.x+(v.x-u.x)*p,u.z+(v.z-u.z)*p);
+    if(y==null||y>=start+(end-start)*p)return false;
+  }
   return true;
 }
 function windup(u,v,shot,power){
-  if(v)u.a=bearing(u,v);
+  // Both the captain and bots commit to a heading before the weapon moves.
+  // A sidestep can evade the blow and another sailor can intercept it.
+  if(v)u.a=bearing(u,v)+drift(shot?.058:.12);
   u.action=shot?'shoot':'slash';u.phase=0;
-  u.attack={v,shot,power,time:0,duration:attackTime(u,shot),fired:false,heading:u.a};
+  u.attack={shot,power,time:0,duration:attackTime(u,shot),fired:false,heading:u.a,
+    slope:shot&&v?(v.y-u.y-.18)/max(1,dist(u,v))+drift(.029):0,
+    struck:new Set()};
 }
 function stagger(u,time){
   u.attack=null;u.stun=time;
@@ -112,13 +152,12 @@ export function strike(f,action,emit=silent){
     for(const a of f.units)if(!a.foe&&a.hp)a.hp=min(a.max,a.hp+24);
     emit('parry',u);
   }else{
-    const shot=action==='shoot',v=closest(f,u,shot?26:3.2);
-    if(shot&&(!v||!lineOfFire(f,u,v)))return false;
+    const shot=action==='shoot';
     if(!shot){
       f.chain=f.t-f.lastCut<1.05?(f.chain+1)%3:0;f.lastCut=f.t;
     }
     f.guard=0;
-    windup(u,v,shot,shot?60:[21,24,36][f.chain]);
+    windup(u,null,shot,shot?60:[21,24,36][f.chain]);
   }
   f.cd[action]=cooldowns[action];return true;
 }
@@ -142,17 +181,17 @@ function hurt(f,u,v,power,shot,emit){
     // a heavy finisher, pistol shot or parry. Light cuts cannot stunlock a crew.
     if(!v.attack||(!v.hero&&(v.phase<.22||damage>=33)))stagger(v,v.hero?.105:u.hero?.28:.14);
     const a=bearing(u,v),push=shot?.77:u.hero?.48:.15;
-    step(f,v,-sin(a)*push,-cos(a)*push);
+    if(!v.entering)step(f,v,-sin(a)*push,-cos(a)*push);
     emit('hit',v);
   }
   if(v.hp===0){
     emit('blood',v);
     if(v.hero)return;
-    if(v.foe){
-      f.foes--;
-      if(!f.island)f.opponent.crew=max(0,f.opponent.crew-1);
-    }else{
-      f.allies--;f.flag.crew=max(0,f.flag.crew-1);
+    if(v.foe)f.foes--;else f.allies--;
+    if(!v.foe||!f.island){
+      const ship=v.foe?f.opponent:f.flag,roster=v.specialist?'musketeers':v.assault?'assault':'crew';
+      ship[roster]=max(0,ship[roster]-1);
+      if(v.station&&!v.specialist&&!v.station.id.startsWith('watch:'))ship.detached?.delete(v.station.id);
     }
   }
 }
@@ -168,9 +207,13 @@ export function musketHit(f,shooter,victim,power,emit=silent){
 
 const loadSeconds=4.05, recoilSeconds=.28;
 function musketAI(f,u,v,d,dt,emit){
+  // Once the melee line falls, one marksman presses forward with a cutlass
+  // while the others cover the approach. Avoid a permanent ranged standoff.
+  const press=f.t>10&&!f.units.some(m=>m.hp&&m.foe===u.foe&&!m.marksman)&&
+    f.units.find(m=>m.hp&&m.foe===u.foe)===u;
   // Re-equip only after the enemy backs away. Preserve an unfinished reload
   // while the sword is in use, and require a fresh sight picture afterwards.
-  if(d<(u.musket?3.25:5)){
+  if(press||d<(u.musket?3.25:5)){
     u.musket=false;u.pitch=0;u.aimAt=null;u.aimTime=0;u.recoil=0;
     return false;
   }
@@ -193,19 +236,90 @@ function musketAI(f,u,v,d,dt,emit){
   if(f.t<u.ready)return true;
   if(!u.aimAt || !u.aimAt.hp || dist(u,u.aimAt)>39 || !lineOfFire(f,u,u.aimAt)){
     u.aimAt=v;u.aimTime=0;
+    u.sight={x:v.x,y:v.y,z:v.z,yaw:drift(.043),rise:drift(.017)};
   }
-  const target=u.aimAt;
+  const target=u.aimAt,sight=u.sight;
   const duration=.73+.075*(u.variant%4);
   u.aimTime+=dt;u.phase=clamp(u.aimTime/duration);
-  u.action='aim';u.a=bearing(u,target);
-  const y=target.y+1.18;
-  u.pitch=Math.atan2(u.y+1.44-y,dist(u,target));
+  // Track with some delay, then hold the aim through the trigger pull.
+  if(duration-u.aimTime>.2){
+    const k=1-Math.exp(-dt*6);
+    for(const axis of ['x','y','z'])sight[axis]+=(target[axis]-sight[axis])*k;
+  }
+  u.action='aim';u.a=bearing(u,sight)+sight.yaw;
+  const range=dist(u,sight),y=sight.y+1.18+range*sight.rise;
+  u.pitch=Math.atan2(u.y+1.44-y,range);
   if(u.phase===1){
     u.recoil=recoilSeconds;u.reload=loadSeconds;
     u.action='fire';u.phase=0;u.aimAt=null;u.aimTime=0;
-    emit('musket',u,{x:target.x,y,z:target.z,pitch:u.pitch});
+    emit('musket',u,{x:u.x-sin(u.a)*range,y,z:u.z-cos(u.a)*range,pitch:u.pitch});
   }
   return true;
+}
+
+// Guard and tip positions sampled from the cutlass pose in crew.js. The
+// cutting stroke runs from phase .36 to .58, in steps of .02. Ignore the
+// windup and recovery even if the blade passes close to a fighter then.
+const arc=[
+  [-.86,1.42,-.11,-1.65,1.56,-.32],
+  [-.82,1.40,-.26,-1.56,1.48,-.62],
+  [-.74,1.38,-.42,-1.38,1.39,-.94],
+  [-.62,1.36,-.56,-1.10,1.29,-1.22],
+  [-.45,1.33,-.67, -.74,1.18,-1.43],
+  [-.26,1.31,-.73, -.31,1.12,-1.53],
+  [-.06,1.31,-.73,  .13,1.10,-1.51],
+  [ .13,1.32,-.68,  .53,1.09,-1.36],
+  [ .28,1.32,-.58,  .86,1.08,-1.12],
+  [ .40,1.32,-.45, 1.09,1.07, -.82],
+  [ .47,1.32,-.31, 1.22,1.06, -.50],
+  [ .49,1.32,-.18, 1.27,1.05, -.21]
+];
+function sweep(f,u,a,previous,emit){
+  const stop=u.hero?(a.power>=33?3:2):1;
+  if(previous>=.58||u.phase<.36||a.struck.size>=stop)return;
+  const first=max(0,(previous-.36)*50),last=min(arc.length-1,(u.phase-.36)*50);
+  const left=sin(a.heading),forward=cos(a.heading);
+  const nearby=[f.hero,...f.units].filter(v=>v.hp&&u.foe!==v.foe&&
+    !a.struck.has(v)&&dist(u,v)<2.15);
+  // Limit tip travel per sample to about .15 m even on a long frame.
+  const steps=max(1,ceil((last-first)*3));
+  for(let i=0;i<=steps&&nearby.length;i++){
+    const phase=first+(last-first)*i/steps,j=min(arc.length-2,floor(phase));
+    const pose=arc[j],next=arc[j+1];
+    const part=k=>pose[k]+(next[k]-pose[k])*(phase-j);
+    const x=part(0),y=part(1),z=part(2),dx=part(3)-x,dz=part(5)-z;
+    for(const v of nearby){
+      if(a.struck.has(v))continue;
+      const vx=v.x-u.x,vz=v.z-u.z;
+      const rx=forward*vx-left*vz-x,rz=left*vx+forward*vz-z;
+      const along=clamp((rx*dx+rz*dz)/(dx*dx+dz*dz));
+      if((rx-along*dx)**2+(rz-along*dz)**2>.43**2)continue;
+      const height=y+(part(4)-y)*along,level=u.y+height-v.y;
+      if(level<.04||level>1.9||!lineOfFire(f,u,v,height,level))continue;
+      hurt(f,u,v,a.power*(a.struck.size?.6:1),false,emit);
+      a.struck.add(v);
+      if(!u.attack||a.struck.size===stop)return;
+    }
+  }
+}
+
+// The pistol traces a single 26 m shot. An intervening ally stops it safely.
+function pistol(f,u,a,emit){
+  const s=sin(a.heading),c=cos(a.heading);
+  let nearest=26,hit=null;
+  for(const v of [f.hero,...f.units]){
+    if(v===u||!v.hp)continue;
+    const x=v.x-u.x,z=v.z-u.z;
+    const cross=x*c-z*s+.12,along=-x*s-z*c;
+    if(along<=0||abs(cross)>.39)continue;
+    const d=max(0,along-Math.sqrt(.39**2-cross**2));
+    const h=u.y+1.42+d*a.slope-v.y;
+    if(d>=nearest||h<.04||h>1.89)continue;
+    nearest=d;hit=v;
+  }
+  if(!hit||u.foe===hit.foe)return;
+  const end={x:u.x-.12*c-nearest*s,y:u.y+nearest*a.slope,z:u.z+.12*s-nearest*c};
+  if(lineOfFire(f,u,end,1.42))hurt(f,u,hit,a.power,true,emit);
 }
 function animate(f,u,dt,emit){
   const a=u.attack;
@@ -213,19 +327,13 @@ function animate(f,u,dt,emit){
     u.stun=max(0,u.stun-dt);u.phase=clamp(u.phase+dt*4);return true;
   }
   if(!a)return false;
+  const previous=u.phase;
   a.time+=dt;u.phase=min(1,a.time/a.duration);
-  if(!a.fired&&u.phase>=(a.shot?.43:.5)){
+  if(!a.fired&&u.phase>=(a.shot?.43:.36)){
     a.fired=true;emit(a.shot?'pistol':'slash',u);
-    if(u.hero&&!a.shot){
-      const targets=f.units.filter(v=>v.foe&&v.hp&&dist(u,v)<2.36&&
-        abs(wrap(bearing(u,v)-a.heading))<1.34&&lineOfFire(f,u,v));
-      targets.sort((p,q)=>dist(u,p)-dist(u,q));
-      for(let i=0;i<min(targets.length,a.power>=33?3:2);i++)
-        hurt(f,u,targets[i],a.power*(i===0?1:.6),false,emit);
-    }else if(a.v?.hp>0&&dist(u,a.v)<=(a.shot?26:2.16)&&lineOfFire(f,u,a.v)){
-      hurt(f,u,a.v,a.power,a.shot,emit);
-    }
+    if(a.shot)pistol(f,u,a,emit);
   }
+  if(!a.shot)sweep(f,u,a,previous,emit);
   if(u.phase>=1){u.attack=null;u.action='idle';}
   return true;
 }
@@ -246,8 +354,9 @@ function ai(f,u,dt,emit){
     u.move=1;return;
   }
   if(!f.island&&d>1.1&&!clearLine(f.host,0,u,v)){
-    if(!u.path?.length||f.t>u.rethink){
-      u.path=pathTo(f.host,0,u,v)||[];
+    if(!u.path||f.t>u.rethink){
+      const to=freePoint(f.host,0,v.x,v.z);
+      u.path=pathTo(f.host,0,u,to)||[];
       u.rethink=f.t+.9;
     }
     const p=u.path[0]
@@ -267,13 +376,13 @@ function ai(f,u,dt,emit){
   if(d<1.74&&f.t>=u.next){
     u.next=f.t+1.18+.095*(u.variant%4);
     if((u.turn++ + u.variant)%5===4){u.brace=.52;u.action='guard';return;}
-    windup(u,v,false,u.officer?19:u.foe?13:11);
+    windup(u,v,false,u.officer?19:u.assault?17:u.foe?13:11);
     return;
   }
   // Circle into openings. Avoid stacking a boarding party on one point.
   let dx=0,dz=0;
   if(d>1.43){
-    const speed=(u.foe?2.5:3.05)+.17*(u.variant%3);
+    const speed=(u.assault?3.6:u.foe?2.5:3.05)+.17*(u.variant%3);
     const flank=clamp((d-1.6)*.26,0,.32)*u.side;
     dx=-sin(u.a+flank)*speed;dz=-cos(u.a+flank)*speed;
   }

@@ -8,7 +8,7 @@ The 3D campaign uses `pirates.meridian.1` in browser storage. Continue a 32-port
 
 ## First voyage
 
-You start near Tortuga with 2,200 gold aboard The Meridian. Red Jack lies to starboard. Fire with E or get close enough to grapple. To start building a fleet instead, press H to dock at Tortuga. Recruit at the Tavern and order a cutter at the Shipyard. Close the menus to let work advance. From the Governor's office you can buy Tortuga's charter for 900 gold.
+You start near Tortuga with 2,200 gold aboard The Meridian. Red Jack lies off the starboard bow. Follow the turn indicator to line up the guns or close to grapple. To trade instead, press H for a course to Tortuga and press H again within 18 m of the pier. Recruit at the Tavern and order a cutter at the Shipyard. Close the menus to let work advance. From the Governor's office you can buy Tortuga's charter for 900 gold.
 
 The five campaign objectives culminate at Tempest Reach. After defeating the Dread Admiral you can keep sailing and take the remaining islands.
 
@@ -17,12 +17,13 @@ The five campaign objectives culminate at Tempest Reach. After defeating the Dre
 | W / S, A / D | Set sail speed and turn, or walk on deck |
 | R, drag, wheel, V | Anchor or sail, look, zoom, switch view |
 | Q / E, Space, L at the helm | Port / starboard battery, facing volley, next ammunition |
+| [ / ] | Lower or raise gun sights by 25 m within the current ammunition’s range |
 | O, 1–5 | Orders, battle / sail / repair / board / pumps |
 | F, J / U, K | Leave or return to helm, walk to hatch and descend / ascend, climb lookout |
 | Shift, Space on foot | Sprint, jump onto or over low obstacles |
 | Hold R below | Patch a nearby breach with timber or pump out water |
-| G, B, C | Grapple inside 68 m, swing aboard once alongside, claim a weakened prize |
-| Space, Q, E, Shift, Z, R, N in melee | Slash, guard or parry, fire flintlock, dodge, jump, rally, recall |
+| G, T, B, C | Grapple or cut lines, prepare boarders, jump together, claim a weakened prize |
+| J or left click, Q, E, Space, Z, R, N in melee | Slash, guard or parry, fire flintlock, dodge, jump, rally, recall |
 | H, M, Tab, P | Dock or approach, sea chart, fleet, pause and audio settings |
 | Y, 6 at sea | Steer to the nearest chest, toggle fourfold sailing speed on a safe course |
 | X on foot | Draw or stow your musket on the main deck, ashore or in combat |
@@ -36,18 +37,25 @@ Watch the bottom come into view as deep blue water turns turquoise near shore. T
 
 ## Fight and salvage
 
+Guns fire straight from each port with modest dispersion. Your heading controls the line of fire. Set the sights in Orders or use [ and ] to match the distance, then lead a moving hull. Space chooses a side. A selected target can still sail clear.
+
 Round shot wears down a hull over a sustained exchange. For a decisive hit, use L or Orders to load Heavy, close to about 100 m and fire squarely into the enemy’s side. Angled hits and long-range fire do less damage. Multi-deck captains use heavy shot on every third close broadside. Piercing shot can flood a ship even when most of its hull remains intact. Press 3 to send carpenters and 5 to run the pumps. Oak ribs add 8% of the base hull strength per level. Older saves keep their existing hull percentage.
+
+Buy a musket in the Tavern for 160 gold. Returning captains keep the weapon from older voyages. Assault sailors cost 55 gold and musketeers cost 70. These berths are separate from the regular crew. Assault sailors join boarding and landing parties. Musketeers work the weather rail within 96 m. In Orders, choose Sailors, Gunports or Hold fire. A successful shot through the gap beside or above a barrel silences that gun. A replacement can take over after 18 seconds with enough hands aboard.
 
 Aim with the center sight. A musket ball travels from the barrel, so give a moving target a little lead and keep your muzzle clear of masts and rails. The crew needs about four seconds to recover from recoil and reload. An ordinary sailor will usually go down with one direct hit. Officers have more health. Both boarding parties use muskets at range and switch to blades up close. A direct cannon strike can take a fighter out in one hit.
 
-Clear the rails with a rope after grappling. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
+Grapple within 68 m. Press T to call a boarding party from its stations. Watch the count as the sailors come up the stairs. B starts the crossing when the ships are alongside. Ready sailors jump with you, and later arrivals follow. Move along the rail to choose your crossing point. G releases the lines. Heavy ships can break a much smaller vessel in two with a fast bow strike.
 
-Take two zones and break enemy resolve, defeat the defenders or claim a grappled ship with no crew or at most 30% hull. The Dread Admiral must sink. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
+Walk into the stairs from the bow end to descend or from the stern end to climb. You can pause or reverse on the steps. J and U still guide you there. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
+
+Take two zones and break enemy resolve, defeat the defenders or claim a grappled ship with no crew or at most 30% hull. Defeat the last defender to take the vessel automatically. The Dread Admiral can be taken by boarding or sunk. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
 
 ## Rule the islands
 
 Press M to see eight regions with twelve ports each. Select a region and harbor to check its faction, guards, fort, income and range. Set a course or use **Sail ×4** in safe waters. Fast sailing ends near enemies or when the hull needs attention.
 
+- The Market shows cargo, local demand and bargains first. Each island produces one specialty and consumes two goods. In the Tavern, choose **Ask for trade news** to see current deals at peaceful ports. Compare the price difference and distance, buy a lot or use cargo on hand, then choose **Set course**. Prices change with supply during your voyage.
 - Capture or sink every guard of a hostile port and dock with H for surrender. The fort can still be standing. Alternatively, bombard the fort and win a landing battle.
 - Select **Send all escorts** on the chart, or set a fleet post and give individual ships **Siege** orders in the Fleet panel. Once the defenders fall, an escort must reach the port to take it. Victors switch to Patrol.
 - Governors focus on trade, timber or fort repair. Hold seven ports for 25% more regional income, or all twelve for 50% more. Watch for raids on exposed holdings.
@@ -56,7 +64,7 @@ Press M to see eight regions with twelve ports each. Select a region and harbor 
 
 ## Build notes
 
-The twenty hull classes range from a 22 m cutter to the 96 m Dread Flagship. Nineteen can be commissioned. Rig, hull profile, fittings, sail cut and materials vary by class. Each ship tracks its own roster. Nearby decks show a representative watch. Distant ships use simplified models and pooled repair teams. The simulation tracks flooding in compartments and displays openings at impact sites. Ports use modular architecture. The game streams `piratetheme.mp3` in naval engagements and boarding actions. It fades back to the sailing or port score when the fight ends. The Music slider controls both scores. A synthesized combat theme takes over if the recording cannot play.
+The twenty hull classes range from a 22 m cutter to the 96 m Dread Flagship. Nineteen can be commissioned. Rig, hull profile, fittings, sail cut and materials vary by class. Each ship tracks its own roster. The flagship and grappled ship show the active watch and reserve hands at their berths below deck. Distant ships use simplified models and pooled repair teams. The simulation tracks flooding in compartments and displays openings at impact sites. Ports use modular architecture. The game streams `piratetheme.mp3` in naval engagements and boarding actions. It fades back to the sailing or port score when the fight ends. The Music slider controls both scores. The Voyage menu has a **Test battle music** button. A failed stream retries the same file. Tap or press a key to resume if the browser blocks playback.
 
 ## Checks
 

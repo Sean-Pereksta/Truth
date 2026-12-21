@@ -5,7 +5,8 @@
 <script type="module" src="/Truth/hub/play-signal.mjs" data-catnmice-game="pirates"></script>
 <link rel="stylesheet" href="admiral.css">
 <link rel="stylesheet" href="atlas.css">
-<link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="hud.css?v=3">
+<link rel="stylesheet" href="menu.css?v=3">
 </head><body>
 <canvas id="ocean"></canvas>
 <div id="title">
@@ -27,6 +28,30 @@
  <div id="reticle"></div><div id="injury"></div></div>
 <div id="panel" hidden><section><header></header><nav></nav><article></article></section></div>
 <div id="toast" role="status"></div>
+<script type="importmap">
+{
+  "imports": {
+    "./admiralty.js": "./admiralty.js?v=3",
+    "./battle.js": "./battle.js?v=3",
+    "./brawl.js": "./brawl.js?v=3",
+    "./controls.js": "./controls.js?v=3",
+    "./crew.js": "./crew.js?v=3",
+    "./firearms.js": "./firearms.js?v=3",
+    "./harbor.js": "./harbor.js?v=3",
+    "./hud.js": "./hud.js?v=3",
+    "./ocean.js": "./ocean.js?v=3",
+    "./sound.js": "./sound.js?v=3",
+    "./tides.js": "./tides.js?v=3",
+    "./voyage.js": "./voyage.js?v=3",
+    "./traversal.js": "./traversal.js?v=3",
+    "./ship.js": "./ship.js?v=3",
+    "./stations.js": "./stations.js?v=3",
+    "./boarding.js": "./boarding.js?v=3",
+    "./collisions.js": "./collisions.js?v=3",
+    "./reserve.js": "./reserve.js?v=3"
+  }
+}
+</script>
 <script type=module>
 import('./tides.js').catch(e=>{console.error(e);document.querySelector('#welcome').textContent='Unable to launch 3D. Check WebGL 2 or use Classic below.'})
 </script></body></html>

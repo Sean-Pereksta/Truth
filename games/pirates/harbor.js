@@ -1,6 +1,8 @@
 // Harbor counters use the same unit-by-unit stock changes for quotes and orders.
-import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,active,fleet,hostile} from './voyage.js'
+import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,salePrice,demand,specialty,active,fleet,hostile} from './voyage.js'
 import {territoryIncome} from './empire.js'
+import {assaultLimit,musketLimit} from './stations.js'
+import {icon} from './icons.js'
 
 const work = [
   ['Oak ribs','+8% base hull strength and better armor'],
@@ -20,10 +22,11 @@ const paint = [
   ['Saffron',0xd18c23],['Ivory',0xf3dcac],['Juniper',0x18543c]
 ]
 const lots=[1,10,Infinity], lotIndex=new WeakMap()
+const expandedMarkets=new WeakSet(),heardNews=new WeakSet(),lastDeal=new WeakMap()
 const sum=arr=>arr.reduce((a,b)=>a+b,0)
-const button=(text,action,i=0,disabled=false)=>
-  '<button data-do="harbor:'+action+':'+i+'"'+(disabled?' disabled':'')+'>'+text+'</button>'
-const row=(name,info,actions)=>'<div class="row"><span>'+name+'<small>'+info+'</small></span>'+actions+'</div>'
+const button=(text,action,i=0,disabled=false,style='')=>
+  '<button data-do="harbor:'+action+':'+i+'"'+(disabled?' disabled':'')+(style?' class="'+style+'"':'')+'>'+text+'</button>'
+const row=(name,info,actions,style='')=>'<div class="row'+(style?' '+style:'')+'"><span>'+name+'<small>'+info+'</small></span>'+actions+'</div>'
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const gold=n=>n.toLocaleString('en-US')+' g'
 const yardTier=kind=>Math.max(1,Math.ceil((kind-6)/3))
@@ -34,6 +37,13 @@ const upgradeCost=p=>300+250*p.level
 const repairCost=s=>Math.ceil(Math.max(0,1-s.hp/s.max)*(78+s.kind*26.4+36*s.refit[0])+Math.max(0,1-s.rig)*175+s.fire*80+s.flood*120+sum(s.water)*4+s.holes.length*14)
 const batch=g=>lots[lotIndex.get(g)??0]
 const queueLimit=3, wage=8
+const musketPrice=160, hireLots=[1,4]
+const specialists=[
+  {action:'assault',field:'assault',name:'Assault sailors',glyph:'sword',price:55,limit:assaultLimit,
+    duty:'Lead boarding attacks, storm forts and repel boarders with cutlasses.'},
+  {action:'musketeer',field:'musketeers',name:'Musketeers',glyph:'musket',price:70,limit:musketLimit,
+    duty:'Fire from the upper deck at nearby sailors and exposed gunners.'}
+]
 const seconds=n=>Math.ceil(n)+'s'
 const pct=job=>Math.floor(100*(1-job.left/job.duration))
 const paused=(g,p)=>hostile(g,p)
@@ -96,8 +106,8 @@ export function yardReport(g){
 }
 
 // Preview a transaction against isolated cargo, treasury and stock.
-function exchange(g,p,i,sign,quote){
-  const max=batch(g), room=Math.max(0,capacity(flagship(g))-sum(g.cargo))
+function exchange(g,p,i,sign,quote,max=batch(g)){
+  const room=Math.max(0,capacity(flagship(g))-sum(g.cargo))
   const limit=Math.min(max,sign===1?Math.min(room,p.stock[i]):g.cargo[i])
   if(quote){
     g={...g,cargo:g.cargo.slice()}
@@ -108,17 +118,93 @@ function exchange(g,p,i,sign,quote){
   while(count<limit && trade(g,p,i,sign)) count++
   return {count,value:Math.abs(g.gold-start)}
 }
-function market(g,p,s){
-  const special=p.id%goods.length
-  let html='<h3>Cargo '+sum(g.cargo)+' / '+capacity(s)+'</h3><p>Local specialty · '+goods[special]+'. Prices change with supply. Buttons show the total for the available lot.</p>'
-  html+=row('Lot size','Limited by funds, stock and space',lots.map((n,i)=>button(i===2?'Max':n,'lot',i,n===batch(g))).join(''))
-  for(const i of [special,...goods.map((_,i)=>i).filter(i=>i!==special)]){
-    const buy=exchange(g,p,i,1,true),sell=exchange(g,p,i,-1,true)
-    html+=row(goods[i],p.stock[i]+' in port · '+g.cargo[i]+' aboard',
-      button(buy.count?'Buy '+buy.count+' · '+gold(buy.value):'Buy · '+gold(price(p,i)),'buy',i,!buy.count)+
-      button(sell.count?'Sell '+sell.count+' · '+gold(sell.value):'Sell','sell',i,!sell.count))
+// Reports compare the next unit at each port. Cargo already aboard is valued
+// against a local sale, since recovered cargo has no recorded purchase cost.
+export function tradeNews(g,p){
+  const deals=[],room=capacity(flagship(g))-sum(g.cargo)
+  for(const to of g.ports){
+    if(to.id===p.id||hostile(g,to))continue
+    const distance=Math.round(dist(pier(p),pier(to)))
+    for(const i of demand(to)){
+      const carried=g.cargo[i],buy=price(p,i),sell=salePrice(to,i,g.league)
+      const here=carried?salePrice(p,i,g.league):buy,gain=sell-here
+      if(gain<=0||!carried&&(!p.stock[i]||room<=0||g.gold<buy))continue
+      // Reward short runs while leaving room for a high-value ocean crossing.
+      deals.push({to,i,carried,buy,sell,here,gain,distance,score:gain/(1200+distance)})
+    }
   }
-  return html
+  deals.sort((a,b)=>b.score-a.score||b.gain-a.gain)
+  const results=[],last=lastDeal.get(p)
+  const add=d=>{
+    if(d&&results.length<3&&!results.some(r=>r.to.id===d.to.id))results.push(d)
+  }
+  // Keep the route the player just stocked on screen after prices move.
+  if(last)add(deals.find(d=>d.carried&&d.to.id===last.to&&d.i===last.i))
+  for(const d of deals)if(d.carried&&!results.some(r=>r.i===d.i))add(d)
+  for(const d of deals)if(!results.some(r=>r.i===d.i))add(d)
+  for(const d of deals)add(d)
+  return results
+}
+
+// Buy only while each extra unit would still earn gold at today's prices.
+// The exchange itself goes through the normal stock and hold checks.
+function shipment(g,p,deal){
+  const {i,to}=deal,source={...p,stock:p.stock.slice()},dest={...to,stock:to.stock.slice()}
+  const max=Math.min(10,p.stock[i],capacity(flagship(g))-sum(g.cargo))
+  let count=0,cost=0
+  while(count<max){
+    const next=price(source,i)
+    if(next+cost>g.gold||next>=salePrice(dest,i,g.league))break
+    source.stock[i]--;dest.stock[i]++;cost+=next;count++
+  }
+  return {count,cost}
+}
+function market(g,p,s){
+  const special=specialty(p),wanted=demand(p),all=goods.map((_,i)=>i)
+  const carried=all.filter(i=>g.cargo[i]&&!wanted.includes(i))
+  const offers=new Set([special,...tradeNews(g,p).map(d=>d.i)])
+  const buys=[...offers].filter(i=>!g.cargo[i]&&!wanted.includes(i)&&p.stock[i]>0)
+  const rest=all.filter(i=>!wanted.includes(i)&&!carried.includes(i)&&!buys.includes(i))
+  const open=expandedMarkets.has(p)
+  function good(i){
+    const buy=exchange(g,p,i,1,true),sell=exchange(g,p,i,-1,true)
+    const info=[wanted.includes(i)||sell.count?'Pays '+gold(salePrice(p,i,g.league))+' for one':'',
+      i===special?'Local specialty':'',p.stock[i]+' in port',g.cargo[i]?g.cargo[i]+' aboard':''].filter(Boolean)
+    const label=buy.count?'Buy '+buy.count+' · '+gold(buy.value):p.stock[i]?'Buy · '+gold(price(p,i)):'Sold out'
+    return row(goods[i],info.join(' · '),button(label,'buy',i,!buy.count)+
+      (sell.count?button('Sell '+sell.count+' · '+gold(sell.value),'sell',i,false,'sell'):''),'trade-good')
+  }
+  const section=(name,list)=>list.length?'<h3>'+name+'</h3>'+list.map(good).join(''):''
+  return '<div class="market"><div class="market-head"><strong>'+icon('chest')+' Cargo '+sum(g.cargo)+' / '+capacity(s)+'</strong>'+
+    '<div class="trade-lots">Quantity '+lots.map((n,i)=>button(i===2?'Max':n,'lot',i,false,n===batch(g)?'on':'')).join('')+
+    '</div><button data-do="show:Tavern">Tavern news</button></div>'+
+    section('Wanted in '+esc(p.name),wanted)+section('In your hold',carried)+section('Local buys',buys)+
+    (rest.length?button(open?'Show fewer goods':'Show '+rest.length+' more goods','list')+(open?rest.map(good).join(''):''):'')+'</div>'
+}
+function rumors(g,p){
+  const open=heardNews.has(p),speaker=['Mara the broker','Silas the dockhand','Inés the trader','Finn the shipwright'][p.id%4]
+  let html='<div class="trade-news"><div class="news-head"><span>'+icon('trade')+' '+speaker+'</span>'+
+    button(open?'Hide trade news':'Ask for trade news','news')+'</div>'
+  if(!open)return html+'</div>'
+  const reports=tradeNews(g,p)
+  html+=reports.length?'<small>“My contacts in '+esc(reports[0].to.name)+' need '+goods[reports[0].i].toLowerCase()+
+    '. Here’s what they’re paying today.”</small>':
+    '<small>“No better offers right now. Check the local market or ask again after the next shipment.”</small>'
+  for(const d of reports){
+    const {i,to,carried,distance,gain,here,sell}=d
+    const range=distance<1000?distance+' m':(distance/1000).toFixed(1)+' km'
+    const label='<strong>'+goods[i]+' → '+esc(to.name)+'</strong> · '+range
+    const info=(carried?carried+' aboard · Sell in ':'Buy in ')+esc(p.name)+' for '+gold(here)+
+      ' · They pay '+gold(sell)+' · <i>+'+gold(gain)+' for one</i>'
+    let actions=''
+    if(!carried){
+      const {count,cost}=shipment(g,p,d)
+      actions+=button('Buy '+count+' · '+gold(cost),'supply',to.id)
+    }
+    actions+='<button class="trade-route" data-do="tradeRoute:'+to.id+'">Set course</button>'
+    html+=row(label,info,actions,'trade-tip')
+  }
+  return html+'</div>'
 }
 function yard(g,p,s){
   const cost=repairCost(s)
@@ -164,7 +250,17 @@ function crewQuote(g,s,limit=Infinity){
 const localShips=(g,p)=>fleet(g).filter(b=>active(b)&&(b.id===g.flag||dist(b,pier(p))<=220))
 function tavern(g,p,s){
   const ships=localShips(g,p)
-  let html='<h3>Reserve · '+g.reserve+' sailors</h3><p>Sign sailors for '+gold(wage)+' each. Ships take reserves first, then hire as many new hands as you can afford. Short crews reload slowly.</p>'
+  let html=rumors(g,p)+'<h3>Captain’s armory</h3>'
+  html+=row(icon('musket')+' Captain’s musket','Yours on every ship. Use X or D-pad left to equip or stow on foot.',
+    button(g.hasMusket?'Owned':'Buy · '+gold(musketPrice),'musket',0,g.hasMusket||g.gold<musketPrice))
+  html+='<h3>Specialists · '+esc(s.name)+'</h3><p>These extra berths stay with this ship. Replace fallen specialists here.</p>'
+  for(const role of specialists){
+    const hired=s[role.field]??0,max=role.limit(s)
+    html+=row(icon(role.glyph)+' '+role.name+' · '+hired+' / '+max,role.duty,
+      hired>=max?button('Full',role.action,1,true):hireLots.map(n=>
+        button('Hire '+n+' · '+gold(n*role.price),role.action,n,hired+n>max||g.gold<n*role.price)).join(''))
+  }
+  html+='<h3>Reserve · '+g.reserve+' sailors</h3><p>Sign sailors for '+gold(wage)+' each. Ships take reserves first, then hire as many new hands as you can afford. Short crews reload slowly.</p>'
   html+=row('Recruit ahead','Reserve sailors can staff a new build or replace casualties in port.',
     [1,10,50].map(n=>button('+'+n+' · '+gold(wage*n),'reserve',n,g.gold<wage*n)).join(''))
   html+='<h3>Flagship and nearby escorts</h3><p>Escorts within 220 m of this pier can take on hands.</p>'
@@ -217,6 +313,37 @@ export function purchase(g,p,action,index=0){
   const insufficient='Not enough gold.'
   if(!s||!active(s)||!g.ports.includes(p)||paused(g,p)||!Number.isSafeInteger(i)||i<0||!Number.isFinite(g.gold)||g.gold<0)return 'Order unavailable.'
   initYards(g)
+  if(action==='news'||action==='list'){
+    const expanded=action==='news'?heardNews:expandedMarkets
+    if(expanded.has(p))expanded.delete(p)
+    else expanded.add(p)
+    return ''
+  }
+  if(action==='supply'){
+    const deal=tradeNews(g,p).find(d=>d.to.id===i&&!d.carried)
+    if(!deal)return 'That offer has changed.'
+    const order=shipment(g,p,deal)
+    if(!order.count)return 'Check cargo space, stock and gold.'
+    const {count,value}=exchange(g,p,deal.i,1,false,order.count)
+    lastDeal.set(p,{to:i,i:deal.i})
+    return 'Loaded '+count+' '+goods[deal.i].toLowerCase()+' for '+gold(value)+' · Bound for '+deal.to.name
+  }
+  if(action==='musket'&&i===0){
+    if(g.hasMusket)return 'You already own a musket.'
+    if(g.gold<musketPrice)return insufficient
+    g.gold-=musketPrice
+    g.hasMusket=true
+    return 'Musket ready · On foot, use X or D-pad left to equip or stow.'
+  }
+  const role=specialists.find(r=>r.action===action)
+  if(role&&hireLots.includes(i)){
+    const hired=s[role.field]??0
+    if(hired+i>role.limit(s))return 'Not enough specialist berths.'
+    if(g.gold<i*role.price)return insufficient
+    g.gold-=i*role.price
+    s[role.field]=hired+i
+    return role.name+' aboard '+s.name+' · '+s[role.field]+' / '+role.limit(s)
+  }
   if(action==='lot' && i<lots.length){
     lotIndex.set(g,i)
     return i===2?'Trading the largest available lot.':'Lot size set to '+lots[i]+'.'

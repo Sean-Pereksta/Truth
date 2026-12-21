@@ -1,0 +1,102 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Group} from '../stonefall/three.module.js'
+import {spawn,classes,dist} from './voyage.js'
+import {boardingWatch,deckCrew,watchTargets} from './crew.js'
+import {reserveHands} from './reserve.js'
+import {awardPrize,crewLeft,muster,releaseParty,advanceParty,readyCount,standDown} from './boarding.js'
+import {assaultLimit} from './stations.js'
+import {swingRoute} from './traversal.js'
+
+function setup(i,j){
+ const g={serial:0,ships:[]}
+ const a=spawn(g,i,0,0),b=spawn(g,j,0,0,3)
+ a.assault=assaultLimit(a)
+ b.x=(a.beam+b.beam)*.5+2.3
+ for(const s of [a,b]){
+  s.order='Board'
+  const group=new Group()
+  deckCrew(group,s,0,.05,2)
+ }
+ return {a,b}
+}
+test('Preparations borrow real berths, climb from below, and wait for the captain',()=>{
+ const {a,b}=setup(10,5)
+ const initial=new Map([...boardingWatch(a),...reserveHands(a)].map(u=>[u.id,u]))
+ const f=muster(a,b,1)
+ const party=f.members.filter(u=>!u.foe)
+ assert.ok(party.length>10&&party.some(u=>u.level>0))
+ for(const u of party){
+  const station=initial.get(u.station.id)
+  assert.deepEqual([u.x,u.y,u.z],[station.x,station.y,station.z])
+ }
+ assert.equal(a.detached.size,party.length)
+ assert.ok(watchTargets(a).every(u=>!a.detached.has('watch:'+u.index)))
+ let climbing=false
+ for(let i=0;i<500;i++){
+  advanceParty(f,.04)
+  if(party.some(u=>u.y<a.deck-.3&&u.y>a.deck-2.3))climbing=true
+ }
+ assert.ok(climbing)
+ assert.equal(readyCount(f),party.length+' / '+party.length)
+ assert.equal(f.units.length,0)
+ releaseParty(f)
+ let airborne=0
+ for(let i=0;i<130;i++){
+  advanceParty(f,.035)
+  airborne=Math.max(airborne,party.filter(u=>u.flight>0&&u.flight<1).length)
+ }
+ assert.ok(airborne>=4)
+ assert.equal(f.units.length,f.members.length)
+ for(const u of party){
+  assert.equal(u.host,b)
+  assert.equal(dist(u,u.lane.to),0)
+  assert.equal(u.y,b.deck)
+ }
+ standDown(f)
+ assert.ok(!a.detached&&!b.detached)
+})
+test('Large and small attacking and defending parties reach the actual fighting deck',()=>{
+ for(const i of [0,2,5,9,10,14,17,19]){
+  const {a,b}=setup(i,19-i)
+  for(const defence of [false,true]){
+   const f=muster(a,b,1,defence)
+   releaseParty(f)
+   for(let k=0;k<750&&f.units.length<f.members.length;k++)advanceParty(f,.05)
+   const stuck=f.members.filter(u=>u.entering)
+   assert.ok(!stuck.length,classes[i].name+' '+stuck.map(u=>[u.station.id,u.level,u.x,u.z].join(':')))
+   assert.ok(f.units.every(u=>u.host===f.host&&u.y===f.host.deck))
+   standDown(f)
+  }
+ }
+})
+test('Boarding from different clear rails preserves different landings',()=>{
+ const {a,b}=setup(12,10)
+ const bow=swingRoute(a,b,1,-12),stern=swingRoute(a,b,1,12)
+ assert.ok(bow.to.z+10<stern.to.z)
+})
+test('Every defending musketeer leaves the watch, becomes targetable, and counts once',()=>{
+ const {a,b}=setup(10,5)
+ const f=muster(a,b,1)
+ assert.equal(f.members.filter(u=>u.foe).length,f.foes)
+ assert.equal(f.members.filter(u=>u.specialist).length,b.musketeers)
+ assert.equal(watchTargets(b).filter(u=>u.specialist).length,0)
+ releaseParty(f)
+ for(let i=0;i<500;i++)advanceParty(f,.04)
+ assert.equal(f.foes,f.units.filter(u=>u.foe&&u.hp>0).length)
+ standDown(f)
+})
+test('An empty enemy ship transfers once, with a prize crew drawn from the flagship',()=>{
+ const {a,b}=setup(10,5),g={gold:0,prizes:0,target:b.id}
+ const crew=a.crew
+ b.crew=0;b.assault=0
+ assert.ok(crewLeft(b)>0)
+ b.musketeers=0
+ assert.equal(crewLeft(b),0)
+ assert.equal(awardPrize(g,a,b),true)
+ assert.equal(b.faction,0)
+ assert.equal(b.crew+a.crew,crew)
+ assert.equal(awardPrize(g,a,b),false)
+ assert.equal(g.prizes,1)
+ assert.equal(g.target,null)
+})

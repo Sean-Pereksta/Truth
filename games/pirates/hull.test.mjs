@@ -12,7 +12,7 @@ function seeded(t){
 function salvo(ammo,d=70,kind=10,angle=0){
  const g={t:1,serial:0,ships:[],ports:[],war:[3,5],weather:.15,ammo,decks:0}
  const a=spawn(g,kind,0,0),b=spawn(g,kind,d,0,3)
- g.flag=a.id;b.a=angle
+ g.flag=a.id;b.a=angle;a.gunRange=Math.round(d/25)*25
  assert.equal(fire(g,a,1,b),'')
  shots(g,4)
  return b

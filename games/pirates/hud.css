@@ -107,3 +107,6 @@
 #hud #toast,#toast{top:auto;bottom:calc(var(--base,16px) + 106px);font-size:12px;padding:6px 12px;width:max-content}
 @media(max-width:720px){#toast{top:15%;bottom:auto;font-size:11px;text-align:center}#hud[data-input=touch] #controls .cmd{width:44px}#hud[data-input=touch] #controls .verb{font-size:8.8px}}
 @media(max-width:380px){#hud[data-input=touch] #controls .cmd{width:42px}}
+
+#hud #markers .bearing{position:absolute;color:#ff7962;font:700 17px/1 system-ui;filter:drop-shadow(0 1px 2px #1c0000);pointer-events:none}
+#markers .pip{box-shadow:0 0 3px #071822;pointer-events:none}

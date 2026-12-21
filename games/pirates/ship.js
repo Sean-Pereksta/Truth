@@ -870,8 +870,150 @@ function wounds(group,s){
   }
   edges.mesh(d.wounds);
 }
+
+// A lethal ram is a one-time fracture. Cut triangles at local Z = 0, including
+// long planks, spars and sheets of canvas. Preserve the texture coordinates,
+// face normals, vertex colours and the second UV set used for breach masks.
+function splitMesh(mesh,bow,stern){
+  const g=mesh.geometry,pos=g.attributes.position,index=g.index?.array;
+  const halves=[[],[]],cuts=[];
+  const count=index?.length??pos.count;
+  for(let i=0;i<count;i+=3){
+    const a=index?index[i]:i,b=index?index[i+1]:i+1,c=index?index[i+2]:i+2;
+    const u=pos.getZ(a),v=pos.getZ(b),w=pos.getZ(c);
+    if(max(u,v,w)<=0){halves[0].push(a,b,c);continue}
+    if(min(u,v,w)>=0){halves[1].push(a,b,c);continue}
+    const polygons=[[],[]];
+    let prev=c,z=w;
+    for(const k of [a,b,c]){
+      const next=pos.getZ(k);
+      if(z*next<0){
+        const cut=pos.count+cuts.length;
+        cuts.push([prev,k,z/(z-next)]);
+        for(const p of polygons)p.push(cut);
+      }
+      if(next<=0)polygons[0].push(k);
+      if(next>=0)polygons[1].push(k);
+      prev=k;z=next;
+    }
+    polygons.forEach((p,j)=>{
+      for(let k=2;k<p.length;k++)halves[j].push(p[0],p[k-1],p[k]);
+    });
+  }
+  if(!halves[0].length||!halves[1].length){
+    (halves[0].length?bow:stern).add(mesh);
+    return;
+  }
+  for(const [j,part] of [mesh,mesh.clone(false)].entries()){
+    const ids=halves[j],piece=new T.BufferGeometry();
+    for(const [name,attr] of Object.entries(g.attributes)){
+      const size=attr.itemSize,src=attr.array,out=new Float32Array(ids.length*size);
+      let n=0;
+      for(const id of ids){
+        if(id<pos.count){
+          for(let k=0;k<size;k++)out[n++]=src[id*size+k];
+        }else{
+          const [a,b,f]=cuts[id-pos.count];
+          for(let k=0;k<size;k++){
+            const v=src[a*size+k];
+            out[n++]=v+(src[b*size+k]-v)*f;
+          }
+        }
+      }
+      piece.setAttribute(name,new T.BufferAttribute(out,size));
+    }
+    part.geometry=piece;
+    if(j){
+      part.material=mesh.material.clone();
+      if(part.material.alphaMap)part.material.alphaMap=mesh.material.alphaMap.clone();
+    }
+    (j?stern:bow).add(part);
+  }
+  g.dispose();
+}
+
+function tornFrames(part,s,side,detail){
+  const b=batch(),D=s.deck,B=s.beam,depth=-.29*B;
+  const edge=y=>hullHalf(s,0,y);
+  for(const [y,Y] of [[depth,depth*.5],[depth*.5,.5],[.5,1.25],[1.25,D]]){
+    b.quad([-edge(y),y,0],[edge(y),y,0],[edge(Y),Y,0],[-edge(Y),Y,0],eb,B/5,(Y-y)/3);
+  }
+  for(let i=0;i<=s.rows;i++){
+    const y=D-2.65*i;
+    b.box(0,y-.14,-side*.08,B,.27,.23,oak);
+    for(const sign of [-1,1]){
+      const x=sign*(B*.5-.16);
+      b.rod([x,y-2.62,0],[x,y,-side*.17],.17,honey,.12,5);
+      b.rod([x,y-1.53,-side*.09],[x*.42,y-.12,-side*.14],.14,oak,.105,4);
+    }
+    const planks=Math.ceil(B/.47);
+    for(let k=0;k<planks;k++){
+      const x=B*((k+.5)/planks-.5),length=.54+.42*sin(k*19+i*6+side);
+      b.box(x,y-.07,-side*length*.5,B/planks*.93,.13,length,k%3?deckwood:oak);
+      b.rod([x,y-.12,0],[x+.14,y+.16*cos(k),-side*length*1.6],.09,honey,.005,4);
+    }
+  }
+  for(const sign of [-1,1])for(let i=0;i<11;i++){
+    const y=.25+(D-.2)*i/11,x=sign*(edge(y)-.08);
+    b.rod([x,y,side*.32],[x+sign*.23,y+.23*sin(i),-side*(.77+.59*cos(i*8+sign))],
+      .16,i%3?oak:honey,.008,4);
+  }
+  const frame=b.mesh(part,detail?timber:null);
+  frame.name='Broken frames';frame.castShadow=!!detail;
+}
+function breakApart(group,s){
+  const bow=new T.Group(),stern=new T.Group(),meshes=[];
+  bow.name='Broken bow';stern.name='Broken stern';
+  // Actor rigs stay attached to the original root, outside the fracture.
+  group.traverse(m=>{if(m.isMesh&&!m.isSkinnedMesh&&!m.isInstancedMesh)meshes.push(m)});
+  for(const m of meshes){
+    if(m.parent!==group)group.attach(m);
+    if(m.position.lengthSq()||m.quaternion.w!==1){
+      m.updateMatrix();m.geometry.applyMatrix4(m.matrix);
+      m.position.set(0,0,0);m.quaternion.identity();m.scale.setScalar(1);
+    }
+    splitMesh(m,bow,stern);
+  }
+  const data=group.userData;
+  data.sails=[];data.sweeps=[];
+  tornFrames(bow,s,-1,data.detail);tornFrames(stern,s,1,data.detail);
+  // One draw call for the short burst of flying timber. Releasing the wreck
+  // through the ordinary mesh cleanup also releases the instance buffers.
+  const wood=new T.BoxGeometry(1,1,1);
+  const debris=new T.InstancedMesh(wood,new T.MeshLambertMaterial(),data.detail?26:8);
+  debris.name='Splinters';debris.frustumCulled=false;
+  for(let i=0;i<debris.count;i++)debris.setColorAt(i,color([oak,honey,deckwood][i%3]));
+  wood.addEventListener('dispose',()=>debris.dispose());
+  group.add(bow,stern,debris);
+  return {bow,stern,debris,chip:new T.Object3D()};
+}
+function wreckMotion(group,s){
+  const {bow,stern,debris,chip}=group.userData.wreck??=breakApart(group,s);
+  const t=s.sinking,blast=1-Math.exp(-3.3*t),drift=1-Math.exp(-.32*t);
+  const side=s.splitSide||(s.id%2?1:-1);
+  for(const dir of [-1,1]){
+    const piece=dir<0?bow:stern;
+    piece.position.set(side*dir*s.beam*.21*drift,.52*sin(3*t)*Math.exp(-t)-drift*(dir+1)*.34,
+      dir*s.length*(.085*blast+.13*drift));
+    piece.rotation.set(dir*(.12*blast+.32*drift),side*dir*(.16*blast+.19*drift),
+      side*dir*(.14*blast+.4*drift)+.052*sin(3*t+dir)*blast,'YXZ');
+  }
+  debris.visible=t<2.2;
+  if(debris.visible){
+    for(let i=0;i<debris.count;i++){
+      const k=i*11.71;
+      chip.position.set(s.beam*.44*sin(k)+t*(side*1.2+cos(k*3)*4),
+        s.deck-1+sin(k)+t*(5+3*cos(k*2)-4.9*t),sin(k*7)*t*4);
+      chip.rotation.set(k+t*9*sin(k),k+t*6,k+t*5);
+      chip.scale.set(.12,.07,.54+.38*sin(k*2));
+      chip.updateMatrix();debris.setMatrixAt(i,chip.matrix);
+    }
+    debris.instanceMatrix.needsUpdate=true;
+  }
+}
 export function updateShip(group,s,time,wind){
   const d=group.userData;
+  if(s.split&&s.sinking){wreckMotion(group,s);return}
   if(!d.detail)return;
   const sig=(s.holes||[]).map(h=>[h.z,h.y,h.size,h.patched].join('/')).join('|');
   if(d.detail&&sig!==d.damage){wounds(group,s);d.damage=sig;}
