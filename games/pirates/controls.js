@@ -1,5 +1,5 @@
 import {nearLaunch} from './landfall.js'
-import {ammo,dist,hostile,rate,canDock} from './voyage.js'
+import {ammo,dist,hostile,rate,canDock,visitingPort} from './voyage.js'
 import {guards} from './empire.js'
 import {canJumpBoat,launchSeat} from './launch.js'
 
@@ -116,6 +116,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
    if(!hero.musket)bind('k',2,'climb','Climb')
   }
   if(fight&&!cutOff&&!defence&&!hero.ashore)bind('n',15,'retreat',solo?'Swim away':'Recall')
+  if(hero.host.r&&!fight&&visitingPort(g)?.id===hero.host.id)bind('h',12,'dock','Port')
   if(hero.ashore)bind('f',1,'sail',nearLaunch(hero)?'Embark':'Find boat')
   else if(!solo&&(!cutOff||!hero.host.faction&&!hero.level))bind('f',1,'helm',fight?'Use gun':hero.host.r?'Return':'Use / helm')
   view()

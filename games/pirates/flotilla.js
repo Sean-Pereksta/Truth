@@ -1,6 +1,6 @@
 // Secondary grapnels persist by ship ID. The two ends of the captain's
 // original grapple remain authoritative for the prize and its boarding zones.
-import {dist,active,enemy,flagship,local,point,wrap,clamp,hostile,classes,capacity} from './voyage.js'
+import {dist,active,enemy,flagship,local,point,wrap,clamp,hostile,classes,capacity,visitingPort} from './voyage.js'
 import {towGrapple,collideShips} from './collisions.js'
 import {swingRoute,clearLine} from './traversal.js'
 import {reinforce,recallReinforcements} from './boarding.js'
@@ -244,7 +244,7 @@ export function managePrize(g,what,id){
   return 'Recovered '+n+' powder and '+2*s.rows+' timber'
  }
  if(what==='sell'){
-  if(g.dock==null)return 'Dock before selling a prize'
+  if(g.dock==null&&!visitingPort(g))return 'Dock before selling a prize'
   g.gold+=value(s);g.ships=g.ships.filter(a=>a!==s)
   return 'Prize sold'
  }

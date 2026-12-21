@@ -58,3 +58,38 @@ test('Landing waits for the captain to be free and recovers if the shore is inva
  assert.equal(h.launch.hp,60)
  assert.equal(h.ashore,undefined)
 })
+
+test('A shore visit uses the landing port for services without moving ship or boat',async()=>{
+ const {visitingPort}=await import('./voyage.js')
+ const {harbor,purchase}=await import('./harbor.js')
+ const {bountyPanel,bountyAction}=await import('./bounties.js')
+ const {commands}=await import('./controls.js')
+ const {g,f,p,h,landing}=approach()
+ startShoreStep(h,landing)
+ assert.equal(advanceShoreStep(h,1,()=>0,f),'landed')
+ g.shoreVisit=h.ashore.portId
+ const boat=structuredClone(h.ashore.boat),at=[f.x,f.z]
+ const portKey=()=>commands({g,s:f,hero:h}).map[12]?.key
+ assert.equal(portKey(),'h')
+ assert.equal(visitingPort(g),p)
+ for(const tab of ['Market','Shipyard','Refit','Tavern','Governor'])assert.ok(harbor(g,p,tab).length)
+ assert.match(bountyPanel(g,p),/Wanted captains/)
+ const mark=g.ships.find(v=>v.name==='Red Jack')
+ bountyAction(g,'accept',mark.id)
+ assert.equal(g.bounty.id,mark.id)
+ const reserve=g.reserve
+ purchase(g,p,'reserve',1)
+ assert.equal(g.reserve,reserve+1)
+ purchase(g,p,'charter')
+ assert.ok(p.owned)
+ assert.deepEqual([f.x,f.z],at)
+ assert.deepEqual(h.ashore.boat,boat)
+ assert.equal(g.dock==null,true)
+ delete g.shoreVisit
+ assert.equal(portKey(),undefined)
+ assert.equal(visitingPort(g),null)
+ g.shoreVisit=p.id
+ p.faction=g.war[0]
+ assert.equal(visitingPort(g),null)
+ assert.equal(portKey(),undefined)
+})

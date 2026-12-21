@@ -118,7 +118,7 @@ export function diplomaticOrder(g,action,index){
     if(i===g.league)return 'Already a member.'
     if(d.lock[i]>g.t)return name+' will negotiate membership in '+clock(g,d.lock[i])+'.'
     if(!g.ports.some(p=>p.faction===i))return 'No ports remain under that flag.'
-    if(g.ports[g.dock]?.faction===rival[i])return 'Leave the rival port first.'
+    if(g.ports[g.shoreVisit??g.dock]?.faction===rival[i])return 'Leave the rival port first.'
     // Joining breaks agreements with that faction's rival.
     if(!g.war.includes(rival[i]))settleWar(g,rival[i])
     diplomacy(g,i,'join')
@@ -150,7 +150,7 @@ export function diplomaticOrder(g,action,index){
     if(pending){d.pending=null;d.next=g.t+125}
     return name+' accepted eight minutes of peace.'
   }
-  if(g.ports[g.dock]?.faction===i)return 'Leave the harbor first.'
+  if(g.ports[g.shoreVisit??g.dock]?.faction===i)return 'Leave the harbor first.'
   settleWar(g,i)
   d.next=g.t+125
   return 'War declared on '+name+'.'
