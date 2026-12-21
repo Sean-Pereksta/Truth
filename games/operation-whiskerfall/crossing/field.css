@@ -1565,17 +1565,38 @@ hr {
 }
 #loading {
   text-align: center;
-  padding: 24px;
-  background: radial-gradient(ellipse at 50% 44%, #203856, #0d2034 45%, #060d19 88%);
-  color: #ece0cc;
+  padding: 18px;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 50% 44%, #265247, #102d2f 45%, #06131b 88%);
+  color: #fff0d0;
+}
+#loading::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at center, #071f21f5, #081e20bd 43%, #091e1d35 85%),
+    linear-gradient(transparent 60%, #061518ea),
+    var(--farmhouse, none) center 34% / cover;
+}
+#loading .stationWings {
+  width: min(37vw, 192px);
+  color: #ffc976;
+  filter: drop-shadow(0 2px 3px #281827);
 }
 #loading small {
-  letter-spacing: 0.25em;
+  font-size: clamp(10px, 2.4vw, 14px);
+  letter-spacing: 0.18em;
   font-weight: bold;
-  color: #ecb969;
+  color: #ffcf84;
+  text-shadow: 0 1px 4px #091c1c;
 }
 #loading strong {
-  font-size: clamp(22px, 4.65vw, 54px);
+  font-size: clamp(22px, 8.4vw, 58px);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  color: #fff1ce;
   text-shadow:
     0 3px #281827,
     0 0 40px #f7ad6333;
@@ -1597,7 +1618,33 @@ hr {
   background: linear-gradient(90deg, #b06d36, #ffd977);
 }
 #loadLabel {
-  font-size: 13px;
+  font:
+    600 14px/1.45 system-ui,
+    sans-serif;
+  text-shadow: 0 1px 4px #041110;
+}
+#retryLoad {
+  min-width: 150px;
+  min-height: 44px;
+  background: linear-gradient(#ffe9a7, #e4ac55);
+  color: #30200b;
+  font-weight: 700;
+  border-radius: 9px;
+}
+@media (max-height: 375px) {
+  #loading {
+    gap: 8px;
+    padding: 5px 16px;
+  }
+  #loading strong {
+    font-size: 29px;
+  }
+  #loading .stationWings {
+    width: 96px;
+  }
+  #loadProgress {
+    margin: 6px 0;
+  }
 }
 .gearSearch {
   display: flex;

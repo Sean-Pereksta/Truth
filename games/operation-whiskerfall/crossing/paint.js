@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id),
   field = $('field'),
   ctx = field.getContext('2d', { alpha: false });
 const art = {},
+  recoveredArt = new Map(),
   tiles = new Map(),
   patterns = [],
   cam = { x: 0, y: 0, z: 1 },
@@ -13,6 +14,7 @@ let c = ctx,
   dpr = 1,
   sky = 0;
 function url(id) {
+  if (recoveredArt.has(id)) return recoveredArt.get(id);
   const packed = window.crossingArt;
   if (!packed?.[id])
     return (id.startsWith('inn-') ? 'assets/tavern/' + id.slice(4) : 'crossing/art/' + id) + '.webp';
@@ -28,32 +30,91 @@ function url(id) {
   }
   return packed[id];
 }
-async function loadPaint() {
-  // Use a single shared image per sheet, including in the portable build.
-  for (const name of [
-    'album',
-    'evidence',
-    'faces',
-    'atlas-world',
-    'porch',
-    'stickers',
-    'residents-0',
-    'residents-1',
-    'residents-2',
-    'residents-3',
-    'residents-4',
-  ]) {
-    const source = new URL(url(name), document.baseURI).href;
-    document.documentElement.style.setProperty('--' + name, `url("${source}")`);
+// A temporary failure on a single illustration must not strand the loading
+// screen. Only web requests need cache busting. Keep file and blob URLs intact.
+async function decodeIllustration(id) {
+  const remote = !window.crossingArt && /^https?:$/.test(location.protocol);
+  const attempts = remote ? 3 : 1;
+  const path = url(id).split('?')[0];
+  for (let i = 0; i < attempts; i++) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, i === 1 ? 350 : 1400));
+    const img = new Image();
+    let timer;
+    try {
+      img.src = url(id);
+      const decode = img.decode();
+      if (remote) {
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            img.removeAttribute('src');
+            reject(new Error('Illustration timed out'));
+          }, 15000);
+        });
+        await Promise.race([decode, timeout]);
+      } else await decode;
+      return img;
+    } catch (error) {
+      if (remote) recoveredArt.set(id, path + '?retry=' + Date.now());
+      if (i + 1 === attempts) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+}
+async function loadIllustrations(names) {
+  const list = [...new Set(names)],
+    bar = $('loadProgress'),
+    status = $('loadLabel');
+  let pending = list.filter((id) => !art[id]);
+  bar.max = list.length;
+  bar.value = list.length - pending.length;
+  while (pending.length) {
+    let next = 0,
+      failed = false;
+    async function loadNext() {
+      while (!failed && next < pending.length) {
+        const id = pending[next++];
+        try {
+          art[id] = await decodeIllustration(id);
+        } catch (error) {
+          if (!failed) console.warn('Unable to load illustration', id, error);
+          failed = true;
+          return;
+        }
+        if (id === 'porch') $('loading').style.setProperty('--farmhouse', `url("${art[id].src}")`);
+        bar.value++;
+        if (bar.value === list.length) status.textContent = 'Opening the gates…';
+        else if (bar.value % 9 === 0)
+          status.textContent = 'Lighting the station lamps… ' + floor((bar.value / list.length) * 100) + '%';
+      }
+    }
+    // Drain the other requests before showing the error. Otherwise their
+    // progress updates can overwrite it, or collide with a manual retry.
+    await Promise.all(Array.from({ length: 12 }, loadNext));
+    pending = pending.filter((id) => !art[id]);
+    if (failed) {
+      status.textContent = 'An illustration didn’t load. Your progress is safe.';
+      const retry = document.createElement('button');
+      retry.id = 'retryLoad';
+      retry.textContent = 'Try again';
+      retry.setAttribute('aria-describedby', 'loadLabel');
+      $('loading').append(retry);
+      retry.focus();
+      await new Promise((resolve) => retry.addEventListener('click', resolve, { once: true }));
+      retry.remove();
+      status.textContent = 'Retrying missing illustrations…';
+    }
+  }
+}
+async function loadPaint() {
   const names = [
+    'porch',
     ...minnowArt.map((s) => 'inn-' + s),
     'title-heroes',
     'central-berlin',
     'relay',
     'whiskers',
     ...['watch', 'march', 'order', 'fire', 'stagger', 'fall', 'speech'].map((clip) => 'whiskers-' + clip),
-    'porch',
     'meadow',
     'firelight',
     'album',
@@ -141,28 +202,24 @@ async function loadPaint() {
     for (let n = 1; n <= (i < 15 ? 3 : 1); n++) names.push('stance' + i + '-' + n);
   // Bound concurrent image decodes on phones. The loading bar advances on
   // decoded, usable art and covers the same assets in the offline build.
-  const bar = $('loadProgress'),
-    status = $('loadLabel');
-  let next = 0;
-  bar.max = names.length;
-  async function loadNext() {
-    while (next < names.length) {
-      const k = names[next++],
-        img = new Image();
-      img.src = url(k);
-      try {
-        await img.decode();
-      } catch {
-        throw Object.assign(new Error('Could not decode ' + k), { asset: k });
-      }
-      art[k] = img;
-      bar.value++;
-      if (bar.value === names.length) status.textContent = 'Opening the gates…';
-      else if (bar.value % 9 === 0)
-        status.textContent = 'Lighting the station lamps… ' + floor((bar.value / names.length) * 100) + '%';
-    }
+  await loadIllustrations(names);
+  // Menus and canvas share the same decoded sheets, including recovered URLs.
+  for (const name of [
+    'album',
+    'evidence',
+    'faces',
+    'atlas-world',
+    'porch',
+    'stickers',
+    'residents-0',
+    'residents-1',
+    'residents-2',
+    'residents-3',
+    'residents-4',
+  ]) {
+    const source = new URL(url(name), document.baseURI).href;
+    document.documentElement.style.setProperty('--' + name, `url("${source}")`);
   }
-  await Promise.all(Array.from({ length: 12 }, loadNext));
   // Coal smoke uses the same curl silhouettes as a smoke bomb.
   const steam = document.createElement('canvas');
   steam.width = 128;

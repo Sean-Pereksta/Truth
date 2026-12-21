@@ -198,6 +198,8 @@ The game prepares the next floor while you inspect your reward. If the browser r
 
 ## Saves and offline play
 
+If the connection drops on the loading screen, the game retries interrupted pictures twice. Once you’re back online, select **Try again** if it appears. The game keeps the pictures it already loaded and leaves your save slots alone.
+
 **Save game** writes the current slot. **Pause → Files → Save a copy** creates a second checkpoint and keeps you playing in the original slot. **Save & exit** returns to the title. The game also saves automatically. Reloading a vault expedition returns you to its entrance with the rewards you earned.
 
 ![Load Game shows the saved scout, location, play time, quest count and progress](media/golden-slots.jpg)
@@ -218,6 +220,7 @@ The simulation tests use the Node.js test runner. The browser suites require Pla
 
 ```sh
 node --test tests/golden-crossing.test.cjs tests/last-train.test.cjs
+node tests/loading-browser.cjs
 node tests/golden-crossing-browser.cjs
 node tests/last-train-browser.cjs
 node tests/golden-crossing-browser.cjs ../Operation-Whiskerfall.html
