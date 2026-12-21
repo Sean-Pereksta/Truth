@@ -4,9 +4,10 @@ import {Group} from '../stonefall/three.module.js'
 import {spawn,classes,dist} from './voyage.js'
 import {boardingWatch,deckCrew,watchTargets} from './crew.js'
 import {reserveHands} from './reserve.js'
-import {awardPrize,crewLeft,muster,releaseParty,advanceParty,readyCount,standDown} from './boarding.js'
+import {muster,releaseParty,advanceParty,readyCount,standDown,awardPrize,crewLeft} from './boarding.js'
+import {fightTick,musketHit} from './brawl.js'
 import {assaultLimit} from './stations.js'
-import {swingRoute} from './traversal.js'
+import {swingRoute,clearLine,landing,pathTo} from './traversal.js'
 
 function setup(i,j){
  const g={serial:0,ships:[]}
@@ -74,6 +75,96 @@ test('Boarding from different clear rails preserves different landings',()=>{
  const {a,b}=setup(12,10)
  const bow=swingRoute(a,b,1,-12),stern=swingRoute(a,b,1,12)
  assert.ok(bow.to.z+10<stern.to.z)
+})
+
+test('The last defending musketeer clears the ship and the full-strength prize pays out only once',()=>{
+ const {a,b}=setup(10,5)
+ const g={target:b.id,gold:100,prizes:0}
+ b.guard=4;b.raid=9
+ const original=b.crew
+ const f=muster(a,b,1)
+ const foes=f.members.filter(u=>u.foe),last=foes.pop()
+ assert.ok(last.specialist)
+ assert.equal(f.foes,foes.length+1)
+ assert.ok(watchTargets(b).every(u=>!u.specialist&&!u.musket))
+ releaseParty(f)
+ for(let i=0;i<250;i++)advanceParty(f,.05)
+ // Kill the guards without scoring any zone progress or damaging the hull.
+ for(const u of foes)musketHit(f,f.hero,u,200)
+ assert.equal(f.foes,1)
+ assert.equal(b.musketeers,1)
+ assert.equal(b.assault,0)
+ assert.equal(b.crew,original-foes.filter(u=>!u.specialist&&!u.assault).length)
+ assert.equal(fightTick(f,.01),'')
+ musketHit(f,f.hero,last,200)
+ assert.equal(musketHit(f,f.hero,last,200),0)
+ assert.equal(b.musketeers,0)
+ assert.equal(crewLeft(b),b.crew)
+ assert.equal(fightTick(f,.01),'win')
+ assert.equal(b.hp,b.max)
+ assert.equal(awardPrize(g,a,b),true)
+ standDown(f)
+ assert.equal(awardPrize(g,a,b),false)
+ assert.deepEqual([b.faction,b.mission,b.order,b.guard,b.raid],[0,'Follow','Repair',undefined,undefined])
+ assert.deepEqual([g.target,g.gold,g.prizes,a.xp],[null,340,1,1])
+ assert.ok(!b.detachedMarks&&!b.detached)
+})
+
+test('An empty Dread Flagship takes four real sailors even on a simultaneous final hit',()=>{
+ const {a,b}=setup(10,19)
+ b.crew=0;b.assault=0;b.musketeers=1
+ const before=a.crew,g={gold:0,prizes:0}
+ const f=muster(a,b,1)
+ const last=f.members.find(u=>u.foe)
+ assert.equal(f.foes,1)
+ musketHit(f,f.hero,last,200)
+ f.hero.hp=0
+ assert.equal(crewLeft(b),0)
+ assert.equal(fightTick(f,.03),'win')
+ assert.ok(awardPrize(g,a,b))
+ standDown(f)
+ assert.ok(g.bossDead)
+ assert.deepEqual([a.crew,b.crew],[before-4,4])
+ const wreck=setup(10,3).b
+ wreck.sinking=.05
+ assert.equal(awardPrize(g,a,wreck),false)
+})
+
+test('Every counted defender clears the stairs, spreads out and can reach the main deck on all hulls',()=>{
+ for(const [i,k] of classes.entries()){
+  const {a,b}=setup(10,i)
+  const f=muster(a,b,i%2?-1:1)
+  for(let n=0;n<260;n++)advanceParty(f,.05)
+  releaseParty(f)
+  advanceParty(f,.05)
+  const foes=f.units.filter(u=>u.foe)
+  assert.equal(foes.length,f.foes,k.name)
+  for(const u of foes){
+   assert.ok(u.host===b&&u.y===b.deck&&clearLine(b,0,u,u),k.name)
+   assert.ok(foes.every(v=>u===v||dist(u,v)>.7),k.name)
+   assert.ok(pathTo(b,0,u,landing(b,1)),k.name)
+  }
+  standDown(f)
+ }
+})
+
+test('A moving watch gets clear of fittings, and a lone defender pursues around the hatch',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ const {a,b}=setup(10,5)
+ const group=new Group()
+ b.order='Repair'
+ for(let i=0;i<70;i++)deckCrew(group,b,i*.05,.05,2)
+ const f=muster(a,b,1)
+ releaseParty(f)
+ for(let i=0;i<300;i++)advanceParty(f,.05)
+ assert.ok(f.members.every(u=>!u.entering&&u.y===b.deck&&clearLine(b,0,u,u)))
+ const last=f.units.find(u=>u.foe)
+ for(const u of f.units)if(u!==last)musketHit(f,u.foe?f.hero:last,u,200)
+ Object.assign(f.hero,swingRoute(a,b,1).to)
+ Object.assign(last,{x:-1.262,z:7.43,marksman:true,musket:true})
+ for(let i=0;i<450&&f.hero.hp===100;i++)fightTick(f,.05)
+ assert.ok(f.hero.hp<100)
+ standDown(f)
 })
 test('Every defending musketeer leaves the watch, becomes targetable, and counts once',()=>{
  const {a,b}=setup(10,5)

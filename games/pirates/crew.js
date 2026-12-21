@@ -538,7 +538,7 @@ export function watchTargets(s){
   return targets;
 }
 function targetSlot(s,w,target){
-  if(!target?.specialist&&detached(s,target?.index))return null;
+  if(target?.specialist?s.detachedMarks:detached(s,target?.index))return null;
   const slot=target?.specialist?w?.line.get(target.index):w?.people[target?.index];
   return slot&&slot.actor===target.actor&&slot.actor.visible?slot:null;
 }
@@ -631,8 +631,9 @@ export function deckCrew(group,s,time,dt,detail){
   // Combat applies casualties immediately. Keep those slots until the party
   // returns, so a change in headcount cannot retire a different living actor.
   if(staging&&previous?.people.length)count=previous.people.length;
-  const changed=watch.order!==order||holes.length!==watch.holes.length||holes.some((h,i)=>h!==watch.holes[i]);
-  watch.order=order;watch.holes=holes;
+  const defending=!!s.detachedMarks;
+  const changed=watch.order!==order||watch.defending!==defending||holes.length!==watch.holes.length||holes.some((h,i)=>h!==watch.holes[i]);
+  watch.order=order;watch.holes=holes;watch.defending=defending;
   while(people.length>count){
     const {actor}=people.pop();watch.crew.remove(actor);rigs.get(actor).body.skeleton.dispose();
   }
@@ -657,6 +658,9 @@ export function deckCrew(group,s,time,dt,detail){
     if(changed||!m.target){
       m.path=null;
       m.target=station(s,i,order,holes);
+      // Only combatants stay on the weather deck while being boarded.
+      // A spare watch must not keep firing from an unmarked, passive actor.
+      if(defending&&!m.target.level)m.target=station(s,i,'Pumps',[]);
       rigs.get(m.actor).armed=order==='Board'&&!m.target.level;
     }
     if(m.target.gun&&!gunManned(s,m.target.gun)){

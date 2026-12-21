@@ -1,4 +1,4 @@
-import {active,breach,clamp,local,point,wrap} from './voyage.js'
+import {castTime,active,breach,clamp,local,point,wrap} from './voyage.js'
 
 // Conservative deck envelopes, including gun muzzles, the bowsprit (.677 L)
 // and transom lamps. Balcony turrets on the larger hulls flare beyond the
@@ -147,6 +147,7 @@ export function towGrapple(g,f,link,dt){
   }
   if(collideShips(g,f,link,h))touched=true
   if(!active(f)||!active(link))return touched
+  if(g.t-g.grappleAt<castTime)continue
   const ease=1-Math.exp(-3*h)
   let delta=wrap(link.a-f.a)
   // An almost reciprocal heading gives two possible turns. Take the one

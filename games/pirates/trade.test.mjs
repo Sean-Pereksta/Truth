@@ -126,3 +126,23 @@ test('No cash or space still allows news for held cargo, and closed ports drop o
   purchase(g,p,'supply',to.id)
   assert.equal(g.gold,5000)
 })
+
+test('Broker quotes match an actual shipment and the alternative of selling it locally',()=>{
+  const g=newGame(),p=g.ports[0]
+  const {to,i,order,extra}=tradeNews(g,p)[0]
+  purchase(g,p,'news')
+  const fmt=n=>n.toLocaleString('en-US')+' g'
+  assert.ok(harbor(g,p,'Tavern').includes('Sell '+order.count+' for '+fmt(order.value)+' · <i>+'+fmt(extra)+' profit'))
+  assert.ok(order.count>1)
+  const start=g.gold
+  purchase(g,p,'supply',to.id)
+  assert.equal(g.gold,start-order.cost)
+  const held=tradeNews(g,p)[0]
+  assert.equal(held.carried,order.count)
+  assert.ok(harbor(g,p,'Tavern').includes('+'+fmt(held.extra)+' over selling here'))
+  const local=structuredClone(g)
+  while(local.cargo[i])assert.ok(trade(local,local.ports[p.id],i,-1))
+  while(g.cargo[i])assert.ok(trade(g,to,i,-1))
+  assert.equal(g.gold-start,extra)
+  assert.equal(g.gold-local.gold,held.extra)
+})

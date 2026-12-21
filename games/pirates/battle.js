@@ -17,7 +17,8 @@ const load = [
 ]
 const random = () => Math.random()*2-1
 const gate = p => ({x:p.x, z:p.z+.28*p.r-1.7})
-export const gunRange=(s,ammo)=>clamp(s.gunRange||100,50,load[ammo][1])
+export const maxGunRange=ammo=>load[ammo][1]
+export const gunRange=(s,ammo)=>clamp(s.gunRange||100,50,maxGunRange(ammo))
 export function adjustRange(s,ammo,step){
   const range=gunRange(s,ammo)
   const next=step<0?Math.ceil(range/25)-1:Math.floor(range/25)+1

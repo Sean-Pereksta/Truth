@@ -64,7 +64,7 @@ export function renderHUD(put,ctx,deck,names){
  else if(l){
   const ready=Math.max(0,Math.ceil(g.winched-g.t))
   info=l.name+' · '+(ctx.party?readyCount(ctx.party)+' at rail':pct(l.hp/l.max)+' hull')+' · '+(ready?'Winching '+ready+' s':
-   hero?.route?'Moving to the rail':l.kind===19?'Defeat the Admiral':l.hp>l.max*.3&&(l.crew||l.musketeers||l.assault)?'Board or cut lines · Claim at 30%':'Ready to claim')
+   hero?.route?'Moving to the rail':ctx.party?'Board when ready':l.kind===19?'Defeat the Admiral':l.hp>l.max*.3&&(l.crew||l.musketeers||l.assault)?'Board or cut lines · Claim at 30%':'Ready to claim')
  }
  else if(!hero&&canDock(s,p)&&(!b||g.course?.berth))info=p.name+' · Alongside the pier'
  else if(!hero&&g.course?.berth)info=g.course.name+' · '+Math.ceil(pierDistance(s,g.ports[g.course.portId]))+' m to pier'

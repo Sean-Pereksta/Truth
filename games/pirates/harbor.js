@@ -118,10 +118,11 @@ function exchange(g,p,i,sign,quote,max=batch(g)){
   while(count<limit && trade(g,p,i,sign)) count++
   return {count,value:Math.abs(g.gold-start)}
 }
-// Reports compare the next unit at each port. Cargo already aboard is valued
-// against a local sale, since recovered cargo has no recorded purchase cost.
+// Compare the entire load, including the effect of each sale on the next
+// unit's price. Loot already aboard has no recorded purchase cost.
 export function tradeNews(g,p){
   const deals=[],room=capacity(flagship(g))-sum(g.cargo)
+  const localSales=[]
   for(const to of g.ports){
     if(to.id===p.id||hostile(g,to))continue
     const distance=Math.round(dist(pier(p),pier(to)))
@@ -129,8 +130,15 @@ export function tradeNews(g,p){
       const carried=g.cargo[i],buy=price(p,i),sell=salePrice(to,i,g.league)
       const here=carried?salePrice(p,i,g.league):buy,gain=sell-here
       if(gain<=0||!carried&&(!p.stock[i]||room<=0||g.gold<buy))continue
+      const order=carried?{
+        count:carried,
+        cost:localSales[i]??=exchange(g,p,i,-1,true,carried).value,
+        value:exchange(g,to,i,-1,true,carried).value
+      }:shipment(g,p,{i,to})
+      const extra=order.value-order.cost
+      if(extra<=0)continue
       // Reward short runs while leaving room for a high-value ocean crossing.
-      deals.push({to,i,carried,buy,sell,here,gain,distance,score:gain/(1200+distance)})
+      deals.push({to,i,carried,buy,sell,here,gain,distance,order,extra,score:extra/(1200+distance)})
     }
   }
   deals.sort((a,b)=>b.score-a.score||b.gain-a.gain)
@@ -151,13 +159,13 @@ export function tradeNews(g,p){
 function shipment(g,p,deal){
   const {i,to}=deal,source={...p,stock:p.stock.slice()},dest={...to,stock:to.stock.slice()}
   const max=Math.min(10,p.stock[i],capacity(flagship(g))-sum(g.cargo))
-  let count=0,cost=0
+  let count=0,cost=0,value=0
   while(count<max){
-    const next=price(source,i)
-    if(next+cost>g.gold||next>=salePrice(dest,i,g.league))break
-    source.stock[i]--;dest.stock[i]++;cost+=next;count++
+    const next=price(source,i),payout=salePrice(dest,i,g.league)
+    if(next+cost>g.gold||next>=payout)break
+    source.stock[i]--;dest.stock[i]++;cost+=next;value+=payout;count++
   }
-  return {count,cost}
+  return {count,cost,value}
 }
 function market(g,p,s){
   const special=specialty(p),wanted=demand(p),all=goods.map((_,i)=>i)
@@ -188,20 +196,16 @@ function rumors(g,p){
   if(!open)return html+'</div>'
   const reports=tradeNews(g,p)
   html+=reports.length?'<small>“My contacts in '+esc(reports[0].to.name)+' need '+goods[reports[0].i].toLowerCase()+
-    '. Here’s what they’re paying today.”</small>':
+    '. These are today’s prices. They may change while you sail.”</small>':
     '<small>“No better offers right now. Check the local market or ask again after the next shipment.”</small>'
   for(const d of reports){
-    const {i,to,carried,distance,gain,here,sell}=d
+    const {i,to,carried,distance,extra,order:{count,cost,value}}=d
     const range=distance<1000?distance+' m':(distance/1000).toFixed(1)+' km'
     const label='<strong>'+goods[i]+' → '+esc(to.name)+'</strong> · '+range
-    const info=(carried?carried+' aboard · Sell in ':'Buy in ')+esc(p.name)+' for '+gold(here)+
-      ' · They pay '+gold(sell)+' · <i>+'+gold(gain)+' for one</i>'
-    let actions=''
-    if(!carried){
-      const {count,cost}=shipment(g,p,d)
-      actions+=button('Buy '+count+' · '+gold(cost),'supply',to.id)
-    }
-    actions+='<button class="trade-route" data-do="tradeRoute:'+to.id+'">Set course</button>'
+    const info=(carried?carried+' aboard · ':'')+'Sell '+count+' for '+gold(value)+
+      ' · <i>+'+gold(extra)+(carried?' over selling here':' profit')+'</i>'
+    let actions=carried?'':button('Buy '+count+' · '+gold(cost),'supply',to.id)
+    actions+='<button'+(carried?' class="trade-route"':'')+' data-do="tradeRoute:'+to.id+'">Set course</button>'
     html+=row(label,info,actions,'trade-tip')
   }
   return html+'</div>'
@@ -322,7 +326,7 @@ export function purchase(g,p,action,index=0){
   if(action==='supply'){
     const deal=tradeNews(g,p).find(d=>d.to.id===i&&!d.carried)
     if(!deal)return 'That offer has changed.'
-    const order=shipment(g,p,deal)
+    const {order}=deal
     if(!order.count)return 'Check cargo space, stock and gold.'
     const {count,value}=exchange(g,p,deal.i,1,false,order.count)
     lastDeal.set(p,{to:i,i:deal.i})

@@ -1,4 +1,4 @@
-import {begin} from './brawl.js'
+import {begin,deploy} from './brawl.js'
 import {dist,clamp,bearing} from './voyage.js'
 import {boardingWatch,returnWatch,loseWatch,defendingMarks,restoreMarks} from './crew.js'
 import {reserveHands} from './reserve.js'
@@ -19,7 +19,15 @@ export function muster(flag,opponent,side,defending=false){
   const attackers=s!==host
   const watch=boardingWatch(s)
   const below=reserveHands(s).slice().reverse()
-  const regulars=watch.filter(v=>!v.level).concat(below.filter(v=>!v.assault),watch.filter(v=>v.level))
+  const reserves=below.filter(v=>!v.assault).concat(watch.filter(v=>v.level))
+  // The watch on deck fights first. Call the closest relief, not an
+  // arbitrary berth five decks down at the other end of the flagship.
+  if(s===opponent&&!defending){
+   const stair=landing(s,-1)
+   const travel=v=>v.level*7+dist(v,stair)
+   reserves.sort((a,b)=>travel(a)-travel(b))
+  }
+  const regulars=watch.filter(v=>!v.level).concat(reserves)
   const assault=below.filter(v=>v.assault)
   Object.defineProperties(s,{
    detached:{value:new Set(),configurable:true},
@@ -61,9 +69,16 @@ export function releaseParty(f){f.released=true}
 
 function reach(u,p,dt){
  if(!u.route){
-  const from=freePoint(u.host,u.level,u.x,u.z)
-  u.route=pathTo(u.host,u.level,from||u,p)
-  if(!u.route){u.noRoute=true;return false}
+  const s=u.host
+  const from=freePoint(s,u.level,u.x,u.z)
+  u.route=from&&pathTo(s,u.level,from,p)
+  if(!u.route){
+   // An order change can catch someone inside a blocked gun alcove.
+   // Rejoin at this deck's landing instead of retrying forever below.
+   const exit=landing(s,u.level?-1:1)
+   Object.assign(u,exit)
+   u.route=pathTo(s,u.level,exit,p)||[p]
+  }
  }
  const v=u.route[0],d=dist(u,v),k=Math.min(1,dt*(u.assault?5.7:4.8)/(d||.001))
  u.a=bearing(u,v);u.x+=(v.x-u.x)*k;u.z+=(v.z-u.z)*k
@@ -80,18 +95,28 @@ function arrive(f,u){
  f.units.push(u)
 }
 
+function formRanks(f,u,dt){
+ if(!u.post){
+  // An order change may catch the watch mid-stair or inside a fitting.
+  // Ground everyone on the connected deck and clear the stair mouth
+  // as they emerge, even while waiting for the captain to cross.
+  const s=u.host,exit=landing(s,1),p=freePoint(s,0,u.x,u.z)
+  Object.assign(u,p&&pathTo(s,0,p,exit)?p:exit)
+  u.y=s.deck
+  const taken=f.members.filter(v=>v!==u&&v.hp&&!v.level&&!v.lane)
+   .map(v=>v.entering&&v.post||v)
+  u.post=deploy(f,u.x,u.z,[exit,...taken])
+  u.inPlace=dist(u,u.post)<.01
+ }
+ if(!u.inPlace)u.inPlace=reach(u,u.post,dt)
+ if(f.released&&u.inPlace)arrive(f,u)
+}
+
 export function advanceParty(f,dt){
  f.elapsed+=dt
  for(const u of f.members){
   if(!u.hp||!u.entering||f.elapsed<u.delay)continue
   const s=u.host
-  if(u.noRoute){
-   // A blocked reinforcement cannot contest the deck from behind a wall.
-   // It stays on the roster and stands down without taking a casualty.
-   u.stoodDown=true;u.entering=false
-   if(u.foe)f.foes--;else f.allies--
-   continue
-  }
   if(u.level){
    if(!u.step){
     if(!reach(u,landing(s,-1),dt)||f.elapsed<(s.nextClimb||0))continue
@@ -107,7 +132,7 @@ export function advanceParty(f,dt){
    continue
   }
   if(!u.lane){
-   if(f.released)arrive(f,u)
+   formRanks(f,u,dt)
    continue
   }
   const {from,to,target}=u.lane
@@ -131,7 +156,7 @@ export function advanceParty(f,dt){
 }
 
 export function readyCount(f){
- const line=f.members.filter(u=>u.lane&&u.hp&&!u.stoodDown)
+ const line=f.members.filter(u=>u.lane&&u.hp)
  return line.filter(u=>u.readyToJump).length+' / '+line.length
 }
 

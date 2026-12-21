@@ -1,5 +1,4 @@
-import {icon} from './icons.js'
-import {gunsOnSide,gunManned} from './stations.js'
+import {renderOrders} from './orders.js'
 import {firearms} from './firearms.js'
 import {commands,firstPad,padNames,PadState} from './controls.js'
 import {renderHUD} from './hud.js'
@@ -25,7 +24,7 @@ const port=()=>near(g.ports),linked=()=>g.ships.find(s=>s.id===g.link)
 const quarry=()=>g.ships.find(s=>s.id===g.target&&active(s)&&hostile(g,s)&&dist(ship(),s)<480)||
  (g.target<0&&g.ports[-1-g.target].fort>0&&dist(ship(),g.ports[-1-g.target])<480&&hostile(g,g.ports[-1-g.target])?g.ports[-1-g.target]:null)||
  near(g.ships.filter(s=>hostile(g,s)&&active(s)&&dist(ship(),s)<330))
-const pct=n=>Math.round(100*clamp(n))+'%',metres=b=>Math.round(dist(ship(),b))+' m'
+const metres=b=>Math.round(dist(ship(),b))+' m'
 const btn=(text,doit,cls='')=>'<button class="'+cls+'" data-do="'+doit+'">'+text+'</button>'
 
 const row=(a,b,act)=>'<div class="row"><span>'+a+'<small>'+b+'</small></span>'+act+'</div>'
@@ -82,7 +81,7 @@ function launch(resume){
 function helm(){
  standDown(party);party=null
  if(defence||g.link)g.repelled=g.t+45
- hero=null;fight=null;crossing=0;defence=false;locals=[];g.dock=null;g.link=null;c.first=false;c.yaw=-.22;c.pitch=.41;c.zoom=1.32
+ hero=null;fight=null;crossing=0;defence=false;locals=[];g.dock=null;g.link=null;delete g.grappleAt;delete g.incoming;c.followRails=false;c.first=false;c.yaw=-.22;c.pitch=.41;c.zoom=1.32
  keys.clear();down=0
 }
 function stepAboard(host,island=false,assault=false){
@@ -103,12 +102,14 @@ function grapple(){
  if(dist(s,b)>68)return note('Close to 68 m to grapple')
  if(s.crew<5)return note('Recruit five or more sailors')
  g.link=b.id;g.side=local(s,b).x<0?-1:1;g.winched=g.t+1.65;g.course=null
+ g.grappleAt=g.t;g.incoming=false;c.followRails=!hero
  s.order='Board';sound.play('grapple');note('Winching alongside…')
 }
 function prepareBoarding(){
  const b=linked()
  if(!b||fight||party)return
  party=muster(ship(),b,g.side)
+ c.followRails=!hero
  note('All hands to the rail · Board when ready')
 }
 function board(){
@@ -123,7 +124,7 @@ function board(){
  approach(jumpTo.from,()=>{
   releaseParty(party)
   hero.swing=jumpTo;crossing=.001;c.first=false
-  c.yaw=ship().a-g.side*1.25;c.pitch=.33;sound.play('grapple')
+  c.yaw=ship().a-g.side*.25;c.pitch=.43;sound.play('grapple')
   note('Boarding '+b.name)
  })
 }
@@ -187,7 +188,7 @@ function walk(dt,x,z){
    // and the landing chosen at the rail. Never redeploy the captain.
    Object.assign(h,{host:b,x:a.to.x,y:b.deck,z:a.to.z,swing:null,action:'idle',phase:0,foe:false})
    fight=party;fight.hero=h;fight.dodge=1.2
-   c.yaw=b.a-g.side*.5;c.pitch=.32
+   c.yaw=b.a-g.side*.47;c.pitch=.41
    note('Hold two zones or defeat the defenders')
   }
   return
@@ -347,7 +348,7 @@ function act(k){
  else if(k==='b')board()
  else if(k==='t'&&g.link)prepareBoarding()
  else if(k==='c'&&linked()&&g.t>=g.winched){
-  let b=linked();if(!crewLeft(b)||b.kind!==19&&b.hp<=b.max*.3)takePrize(b);else note(b.kind===19?'Defeat the Admiral’s defenders':'Board or reduce hull to 30%')
+  let b=linked();if(b.kind!==19&&b.hp<=b.max*.3)takePrize(b);else note(b.kind===19?'Defeat the Admiral’s defenders':'Board or reduce hull to 30%')
  }
  else if(k==='k'&&hero&&!hero.level&&!hero.stair){
   if(hero.climb)hero.climb.dir=-1
@@ -355,7 +356,7 @@ function act(k){
  }
  else if(k==='j'&&!hero?.climb)stairs(1)
  else if(k==='u')stairs(-1)
- else if(k==='v'){c.zoom=c.zoom>2?1.38:3.4;c.pitch=c.zoom>2?1.15:.41;c.yaw=0}
+ else if(k==='v'){c.followRails=false;c.zoom=c.zoom>2?1.38:3.4;c.pitch=c.zoom>2?1.15:.41;c.yaw=0}
  else if(k==='q'||k==='e')salvo(k==='q'?-1:1)
  else if(k===' '){let b=quarry();if(!b){salvo(-1);salvo(1)}else salvo(local(s,b).x<0?-1:1)}
  else if((k==='x'||k==='r')&&!hero){s.sail=s.sail?0:1;s.speed=0;g.course=null}
@@ -370,35 +371,8 @@ const tabs=['Voyage','Orders','Fleet','Factions','Chart','Controls']
 function content(tab,s){
  if(harbors.includes(tab))return harbor(g,g.ports[g.dock],tab)
  if(['Fleet','Factions','Chart'].includes(tab))return command(g,tab)
- if(tab==='Orders'){
-  const empty=Object.keys(s.vacancies||{}).length
-  const guns=[-1,1].map(side=>gunsOnSide(s,side).filter(v=>gunManned(s,v)).length)
-  const leaks=s.holes.filter(h=>!h.patched).length
-  const status=[
-   guns[0]+' port guns · '+guns[1]+' starboard guns staffed',
-   'Trimming sails for 25% more speed',
-   (s.workers||0)+' repairing · '+g.wood+' timber left',
-   'Extra hands assigned to the boarding party',
-   'Pumping water · '+pct(s.flood)+' flooded'
-  ]
-  let html='<div class="watch-summary"><span>'+icon('crew')+s.crew+' crew</span><span>'+icon('sword')+(s.assault||0)+' assault</span><span>'+icon('musket')+(s.musketeers||0)+' musketeers</span></div>'
-  html+='<div class="stations">'+orders.map((o,i)=>btn(icon(['port','sail','hammer','swing','leak'][i])+o,'order:'+i,s.order===o?'on':'')).join('')+'</div>'
-  html+='<p>'+status[orders.indexOf(s.order)]+(empty?' · '+empty+' unmanned · '+(s.crew<Math.ceil(classes[s.kind].crew*.67)?'Recruit at Tavern':'Relief on the way'):'')+'</p>'
-  html+=row('Musket orders','Aim at the deck or try to silence a gun.',
-   ['Deck','Ports','Hold'].map((o,i)=>btn(['Sailors','Gunports','Hold fire'][i],'marks:'+o,(s.musketOrder||'Deck')===o?'on':'')).join(''))
-  html+=row('Gun sights · '+gunRange(s,g.ammo)+' m','Lead the target. [ / ] set range.',
-   btn('− 25 m','sight:-1')+btn('+ 25 m','sight:1'))
-  html+=row(ammo[g.ammo]+' shot',g.decks?'Gun deck '+g.decks:'All gun decks',
-   btn('Ammunition','detail:loads',orderDetail==='loads'?'on':'')+btn(leaks?leaks+' leaks':'Gun decks','detail:decks',orderDetail==='decks'?'on':''))
-  if(orderDetail==='loads')return html+ammo.map((a,i)=>row(a,['Hull · 290 m','Rigging · 245 m','Crew · 125 m','Fire · 255 m','Heavy · 160 m · Hit the side squarely inside 100 m for maximum damage','Explosive · 245 m','Rigging · 210 m','Waterline · 290 m · Causes flooding through armor','Forts · 380 m'][i],btn('Load','ammo:'+i,g.ammo===i?'on':''))).join('')
-  if(orderDetail!=='decks')return html
-  for(let l=1;l<=s.rows;l++){
-   let leaks=s.holes.filter(h=>!h.patched&&clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)===l)
-   html+=row('Gun deck '+l+'  ·  '+leaks.length+' breaches',s.water.slice(l*3-3,l*3).map((v,i)=>['Bow','Center','Stern'][i]+' '+pct(v)).join('  ·  ')+leaks.map(h=>'<br>'+(h.x<0?'Port':'Starboard')+' patch '+pct(h.progress)).join(''),btn('Fire this row','deck:'+l,g.decks===l?'on':''))
-  }
-  return html+btn('All gun decks','deck:0',!g.decks?'on':'')
- }
- if(tab==='Controls')return '<h3>Take the helm</h3><p>W / S trim sail speed. A / D steer. R sets anchor or full sail. Drag to look, scroll to zoom. V switches tactical view. Turn until the ship is broadside. Guns shoot straight from each port. Lead moving targets and set distance with [ / ] or Orders. Q fires port, E starboard, Space fires the facing battery. L cycles shot. Close to 100 m and fire heavy shot square into the enemy’s side to smash through the hull. O opens orders. 1–5 choose crew stations.</p><h3>Go below</h3><p>F leaves or returns to the helm. Walk with WASD, Shift to sprint. K climbs to the lookout and back. Run aft into the stair opening to descend and forward to climb. J and U also guide you down and up. Space jumps on deck or ashore. During combat jump with Z. V changes perspective. Hold R beside a breach to patch with timber or pump anywhere below. On a gun deck Q / E fire that row.</p><h3>Board and capture</h3><p>Close to 68 m and press G. T calls your party up the stairs. B leads the jump from your nearest clear rail. G cuts the lines. J or left click swings the cutlass, Space dodges, Q guards, E fires a pistol, R rallies and N recalls. Hold two zones and break morale. Eliminate the defenders to capture automatically. At 30% hull, C also claims an ordinary prize. Defeat the Admiral aboard or sink the flagship.</p><h3>Musket</h3><p>Buy a musket in the Tavern. X draws or stows it on deck or ashore and switches back to cutlass and pistol in a fight. Toggle aim with Q or right click. Drag to look. Fire with E or left click. A fresh charge takes 3.9 seconds after recoil. On a controller use D-pad left to equip and the left and right triggers to aim and shoot. Hire assault sailors to lead boarding parties and musketeers to fire from your rail. In Orders choose Sailors, Gunports or Hold fire. To silence a cannon, shoot through the small gap beside or above its barrel. A spare hand can replace the gunner after 18 seconds.</p><h3>Trade and conquest</h3><p>M charts a course, Tab opens fleet command. H plots a course to the nearest pier. Press H within 18 m of its tip to dock. Close the shop to walk ashore. F returns to sea. Capture or sink the guard fleet and press H to claim the port. Alternatively, select the fort, bombard it, then land. Use Siege to send escorts. Sail over chests or press Y to steer to the nearest. Choose Sail ×4 on the chart or press 6 while underway. Combat slows time back to normal. Governors earn gold each minute.</p><p>Gamepad · Press a button to connect. Follow the icons for each station. The left stick steers or moves and the right stick looks. In menus use the D-pad to move, bottom face button to select, right face button to close and shoulders to change tabs. The right stick scrolls.</p>'
+ if(tab==='Orders')return renderOrders(g,s,party,orderDetail)
+ if(tab==='Controls')return '<h3>Take the helm</h3><p>W / S trim sail speed. A / D steer. R sets anchor or full sail. Drag to look, scroll to zoom. V switches tactical view. Turn until the ship is broadside. Guns shoot straight from each port. Lead moving targets and set distance with [ / ] or Orders. Q fires port, E starboard, Space fires the facing battery. L cycles shot. Close to 100 m and fire heavy shot square into the enemy’s side to smash through the hull. O opens orders. 1–5 choose crew stations.</p><h3>Go below</h3><p>F leaves or returns to the helm. Walk with WASD, Shift to sprint. K climbs to the lookout and back. Run aft into the stair opening to descend and forward to climb. J and U also guide you down and up. Space jumps on deck or ashore. During combat jump with Z. V changes perspective. Hold R beside a breach to patch with timber or pump anywhere below. On a gun deck Q / E fire that row.</p><h3>Board and capture</h3><p>Close to 68 m and press G. T calls your party up the stairs. B leads the swing from your nearest clear rail. G cuts the lines. J or left click swings the cutlass, Space dodges, Q guards, E fires a pistol, R rallies and N recalls. Hold two zones and break morale. Eliminate the defenders to capture automatically. At 30% hull, C also claims an ordinary prize. Defeat the Admiral aboard or sink the flagship.</p><h3>Musket</h3><p>Buy a musket in the Tavern. X draws or stows it on deck or ashore and switches back to cutlass and pistol in a fight. Toggle aim with Q or right click. Drag to look. Fire with E or left click. A fresh charge takes 3.9 seconds after recoil. On a controller use D-pad left to equip and the left and right triggers to aim and shoot. Hire assault sailors to lead boarding parties and musketeers to fire from your rail. In Orders choose Sailors, Gunports or Hold fire. To silence a cannon, shoot through the small gap beside or above its barrel. A spare hand can replace the gunner after 18 seconds.</p><h3>Trade and conquest</h3><p>Ask for trade news in a friendly Tavern. Compare the offers, load cargo, then set a course directly from a tip. M charts a course, Tab opens fleet command. H plots a course to the nearest pier. Press H within 18 m of its tip to dock. Close the shop to walk ashore. F returns to sea. Capture or sink the guard fleet and press H to claim the port. Alternatively, select the fort, bombard it, then land. Use Siege to send escorts. Sail over chests or press Y to steer to the nearest. Choose Sail ×4 on the chart or press 6 while underway. Combat slows time back to normal. Governors earn gold each minute.</p><p>Gamepad · Press a button to connect. Follow the icons for each station. The left stick steers or moves and the right stick looks. In menus use the D-pad to move, bottom face button to select, right face button to close and shoulders to change tabs. The right stick scrolls.</p>'
  return '<h3>Chapter '+(g.chapter+1)+'  ·  '+objective(g)+'</h3><p>'+classes[s.kind].name+'  ·  '+g.prizes+' prizes  ·  '+g.kills+' ships sunk  ·  '+g.ports.filter(p=>p.owned).length+' territories</p>'+
  yardReport(g)+row('Captain’s log','Autosaves every 35 seconds at sea. Classic saves stay separate.',btn('Save voyage','save')+btn('Resume','close','gold'))+
  row('Music','<span id="music-status" aria-live="polite">'+(music?'Sailing and battle themes':'Music is muted')+'</span>','<input type="range" aria-label="Music" data-vol="music" value="'+music+'" min="0" max="1" step=".01">'+btn(audition?'Stop test':'Test battle music','testMusic'))+
@@ -412,6 +386,8 @@ function show(tab,keep=false){
  keys.clear()
  let old=$('article').scrollTop
  panel=tab;$('#panel').hidden=!tab
+ if(tab)$('nav').after($('#toast'))
+ else document.body.append($('#toast'))
  if(!tab){refresh();return}
  if(tab==='Chart')noteClear()
  let p=g.ports[g.dock],inport=harbors.includes(tab)
@@ -489,18 +465,25 @@ function refresh(){
  if(fight){
   const edges=new Map()
   for(const u of fight.members||fight.units){
-   if(!u.hp||u.stoodDown)continue
+   if(!u.hp)continue
    const v=w.locate(u)
+   v.below=u.foe&&u.level>0;v.last=u.foe&&fight.foes===1
    if(v.edge){
     if(u.foe){
      const k=Math.round(v.angle*6)
      if(!edges.has(k)||edges.get(k).d>v.d)edges.set(k,v)
     }
    }else if(u.foe||!u.entering){
-    tag+='<span class="pip" style="left:'+(v.x-10)+'px;top:'+v.y+'px;width:'+20*u.hp/u.max+'px;background:'+(u.foe?'var(--red)':'var(--mint)')+'"></span>'
+    const label=v.below&&v.last?'Coming up':v.last?'Last defender':''
+    tag+='<span class="pip'+(u.foe?' enemy':'')+'" style="left:'+(v.x-10)+'px;top:'+v.y+'px;width:'+Math.max(3,20*u.hp/u.max)+'px;background:'+(u.foe?'var(--red)':'var(--mint)')+'">'+
+     (label?'<b>'+label+'</b>':'')+'</span>'
    }
   }
-  for(const v of edges.values())tag+='<span class="bearing" style="left:'+v.x+'px;top:'+v.y+'px;transform:translate(-50%,-50%) rotate('+v.angle+'rad)">➤</span>'
+  for(const v of edges.values()){
+   const label=v.last?(v.below?'Coming up':'Last defender')+' · ':''
+   tag+='<span class="bearing" style="--label-offset:'+(clamp(v.x,78,innerWidth-78)-v.x)+'px;left:'+v.x+'px;top:'+v.y+'px"><i style="transform:rotate('+v.angle+'rad)">➤</i>'+
+    (v.last?'<b>'+label+Math.ceil(v.d)+' m</b>':'')+'</span>'
+  }
  }
  put('#markers',tag)
 }
@@ -518,6 +501,7 @@ document.addEventListener('input',e=>{
  sound.volume(music,effects)
 })
 function look(dx,dy){
+ if(dx||dy)c.followRails=false
  const scale=hero?.aiming?.30:1
  c.yaw-=dx*.005*scale;c.pitch=clamp(c.pitch+dy*.004*scale,hero?-.88:.045,hero?.98:1.42)
 }
@@ -536,7 +520,7 @@ addEventListener('blur',()=>{keys.clear();pointer=null;if(audition){audition=fal
 addEventListener('pagehide',()=>saveNow(false))
 addEventListener('resize',()=>w.size(quality))
 canvas.addEventListener('contextmenu',e=>{if(hero?.musket)e.preventDefault()})
-canvas.addEventListener('wheel',e=>{if(hero)c.walkRange=clamp(c.walkRange+e.deltaY*.008,2,7);else c.zoom=clamp(c.zoom+e.deltaY*.001,.55,4.5)})
+canvas.addEventListener('wheel',e=>{c.followRails=false;if(hero)c.walkRange=clamp(c.walkRange+e.deltaY*.008,2,7);else c.zoom=clamp(c.zoom+e.deltaY*.001,.55,4.5)})
 const holds=new Map()
 document.addEventListener('pointerdown',e=>{
  let el=e.target.closest('button')
@@ -668,6 +652,7 @@ function tick(dt,x,z){
   let b=g.ships.find(v=>v.id===g.invasion&&active(v))
   if(b&&hostile(g,b)&&dist(f,b)<55){
    g.link=b.id;g.side=local(f,b).x<0?-1:1;g.course=null;g.winched=g.t+2
+   g.grappleAt=g.t;g.incoming=true;sound.play('grapple')
    stepAboard(f);defence=true
    party=muster(f,b,g.side,true);fight=party;fight.hero=hero
    hero.foe=false;hero.stun=0
@@ -695,7 +680,7 @@ function frame(now){
     for(let i=0;i<count;i++)tick(dt/count,clamp(x,-1,1),clamp(z,-1,1))
     if(g.fast&&!safePassage(g))g.fast=false
    }
-   let actors=[...(hero?[hero]:[]),...(party?party.members.filter(u=>u.hp>0&&!u.stoodDown):fight?fight.units.filter(u=>u.hp>0):locals)]
+   let actors=[...(hero?[hero]:[]),...(party?party.members.filter(u=>u.hp>0):fight?fight.units.filter(u=>u.hp>0):locals)]
    w.draw(dt,c,actors,linked())
    if(now-lastUI>115){refresh();lastUI=now}
    flash=Math.max(0,flash-dt*1.6);$('#injury').style.opacity=flash

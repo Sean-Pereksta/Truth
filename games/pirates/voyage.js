@@ -14,6 +14,7 @@ export const classes=['Cutter','Gunboat','Sloop','Schooner','Brigantine','Brig',
 const ports='Tortuga|Saint Iris|Puerto Alba|Red Bay|Port Royal|Cape Jade|Pearl Cay|Black Hook|Bellavista|Mont Clara|Rum Sound|San Marcos|Kingston|Coral Keys|Great Inagua|La Luna|Reefwatch|New Bristol|The Sawtooth|Long Cay|Isla Brava|Westhaven|Pointe Noire|Sugar Bay|Sol de Oro|Silver Shoal|Saint Mirren|Lobster Key|Firesand|Nassau|Grand Bastion|Tempest Reach'.split('|')
 const names='Vesper|Golden Hour|Rosalind|Lantern|Belladonna|Tern|Black Pearl Diver|Sapphire|Leeward|Horizon|Magpie|Sovereign|Flint|Lady Anne|Cormorant|Greyhound|Iron Gale|Ruby|Portent|Hound|Amethyst|Blue Hour|Tidecaller'.split('|')
 export const ammo=['Round','Chain','Grape','Heated','Heavy','Shell','Bar','Piercing','Mortar']
+export const castTime=.48
 export const orders=['Battle','Sail','Repair','Board','Pumps']
 export const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const bearing=(a,b)=>Math.atan2(a.x-b.x,a.z-b.z),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))

@@ -22,7 +22,7 @@ The five campaign objectives culminate at Tempest Reach. After defeating the Dre
 | F, J / U, K | Leave or return to helm, walk to hatch and descend / ascend, climb lookout |
 | Shift, Space on foot | Sprint, jump onto or over low obstacles |
 | Hold R below | Patch a nearby breach with timber or pump out water |
-| G, T, B, C | Grapple or cut lines, prepare boarders, jump together, claim a weakened prize |
+| G, T, B, C | Grapple or cut lines, prepare boarders, swing together, claim a weakened prize |
 | J or left click, Q, E, Space, Z, R, N in melee | Slash, guard or parry, fire flintlock, dodge, jump, rally, recall |
 | H, M, Tab, P | Dock or approach, sea chart, fleet, pause and audio settings |
 | Y, 6 at sea | Steer to the nearest chest, toggle fourfold sailing speed on a safe course |
@@ -45,11 +45,11 @@ Buy a musket in the Tavern for 160 gold. Returning captains keep the weapon from
 
 Aim with the center sight. A musket ball travels from the barrel, so give a moving target a little lead and keep your muzzle clear of masts and rails. The crew needs about four seconds to recover from recoil and reload. An ordinary sailor will usually go down with one direct hit. Officers have more health. Both boarding parties use muskets at range and switch to blades up close. A direct cannon strike can take a fighter out in one hit.
 
-Grapple within 68 m. Press T to call a boarding party from its stations. Watch the count as the sailors come up the stairs. B starts the crossing when the ships are alongside. Ready sailors jump with you, and later arrivals follow. Move along the rail to choose your crossing point. G releases the lines. Heavy ships can break a much smaller vessel in two with a fast bow strike.
+Grapple within 68 m. Press T to call a boarding party from its stations. Watch the count as the sailors come up the stairs. B starts the crossing when the ships are alongside. Ready sailors swing with you, and later arrivals follow. Move along the rail to choose your crossing point. G releases the lines. Heavy ships can break a much smaller vessel in two with a fast bow strike.
 
 Walk into the stairs from the bow end to descend or from the stern end to climb. You can pause or reverse on the steps. J and U still guide you there. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
 
-Take two zones and break enemy resolve, defeat the defenders or claim a grappled ship with no crew or at most 30% hull. Defeat the last defender to take the vessel automatically. The Dread Admiral can be taken by boarding or sunk. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
+Defeat the last defender to take the ship automatically. Red markers track enemies on deck and arrows point toward anyone out of view. You can also hold two zones and break their resolve. C lets you take a grappled ship early at 30% hull or less, except for the Dread Admiral. Defeat his boarding defenders or sink his flagship. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
 
 ## Rule the islands
 

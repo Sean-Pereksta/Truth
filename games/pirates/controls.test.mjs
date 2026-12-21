@@ -103,7 +103,8 @@ test('Grapple restricts claim, and transit states suppress station bindings',()=
   h.l.hp=30
   assert.equal(verify(h,'Grappled',{3:['c','Claim']})[3].cool,2)
   h.l.hp=100;h.l.crew=0;h.l.musketeers=0;h.l.assault=0;h.g.t+=2
-  assert.equal(commands(h).map[3].cool,0)
+  assert.equal(commands(h).map[3],undefined)
+  assert.equal(commands(h).map[12].key,'o')
   assert.equal(commands(h).map[2].label,'Board')
   assert.equal(commands({...crew(h),crossing:1}).map.length,0)
   assert.equal(commands({...crew(h),hero:{host:h.s,level:0,stair:{level:1}}}).map.length,0)

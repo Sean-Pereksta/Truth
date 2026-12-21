@@ -38,8 +38,8 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   if(!fight&&!l){
    tool('m',8,'chart','Chart')
    tool('tab',13,'fleet','Fleet')
-   tool('o',12,'orders','Orders')
   }
+  if(!fight)tool('o',12,'orders','Orders')
   tool('p',9,'menu','Menu')
  }
  if(s.sinking){role='Sinking';mark='leak'}
@@ -77,7 +77,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   bind('t',0,'rally','Prepare')
   bind('b',2,'swing',g.t<g.winched?'Winching':'Board',g.winched-g.t)
   bind('g',1,'cut','Cut lines')
-  if(!l.crew&&!l.assault&&!l.musketeers||l.kind!==19&&l.hp<=l.max*.3)bind('c',3,'claim','Claim',g.winched-g.t)
+  if(l.kind!==19&&l.hp<=l.max*.3&&(l.crew||l.assault||l.musketeers))bind('c',3,'claim','Claim',g.winched-g.t)
   if(hero)view()
  }else if(hero){
   if(riding){

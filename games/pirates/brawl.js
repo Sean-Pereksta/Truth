@@ -12,17 +12,20 @@ const cooldowns={slash:.51,shoot:4.5,guard:.52,dash:2.6,rally:16};
 const attackTime=(u,shot)=>u.hero?(shot?.37:.49):u.assault?.65:(shot?.89:.82);
 const available=(n,limit)=>max(0,min(limit,floor(n)));
 
+// The regular detachment leaves at least four hands on the flagship.
+export const boardingHands=flag=>available(flag.crew-4,min(9,ceil(Math.sqrt(flag.crew)*.42)+(flag.order==='Board'?3:0)));
+
 // A full assault party on a captured cutter can crowd the hatch. Reserve
 // the captain's landing spot and spread each rank onto open planks.
-function deploy(f,x,z){
-  const open=p=>dist(p,f.hero)>.75&&f.units.every(u=>dist(p,u)>.75);
+export function deploy(f,x,z,occupied=f.units){
+  const open=p=>dist(p,f.hero)>.75&&occupied.every(u=>dist(p,u)>.75);
   const start=freePoint(f.host,0,x,z);
   if(!start||open(start))return start;
   for(let ring=1;ring<=7;ring++){
     for(let i=0;i<ring*8;i++){
       const a=i*PI/(ring*4);
       const p={x:start.x+.82*ring*cos(a),z:start.z+.82*ring*sin(a)};
-      if(open(p)&&clearLine(f.host,0,p,p))return p;
+      if(open(p)&&clearLine(f.host,0,f.members?start:p,p))return p;
     }
   }
   return start;
@@ -37,7 +40,7 @@ export function begin(host,flag,hero,island=false,opponent=host){
     hero.y??=host.deck;
   }
   // The assault detachment has its own berths. The deck marksmen stay aboard.
-  const regulars=available(flag.crew-4,min(9,ceil(Math.sqrt(flag.crew)*.42)+(flag.order==='Board'?3:0)));
+  const regulars=boardingHands(flag);
   const defenders=island?min(13,4+host.level+ceil(host.fort*.036))
     :available(opponent.crew,min(14,ceil(2+Math.sqrt(opponent.crew)*.61)));
   const allies=regulars+available(flag.assault||0,assaultLimit(flag));
@@ -339,6 +342,12 @@ function animate(f,u,dt,emit){
 }
 function ai(f,u,dt,emit){
   u.move=0;
+  // A moving target can pull the last segment of a route across the
+  // very corner of a hatch or mast. Recover before either axis locks.
+  if(!f.island&&!clearLine(f.host,0,u,u)){
+    Object.assign(u,freePoint(f.host,0,u.x,u.z));
+    u.path=null;
+  }
   if(animate(f,u,dt,emit))return;
   const v=closest(f,u);if(!v)return;
   const d=dist(u,v);
@@ -353,10 +362,9 @@ function ai(f,u,dt,emit){
     step(f,u,abs(u.x)<1?0:side*dt*2.7,dz*dt*2.7);
     u.move=1;return;
   }
-  if(!f.island&&d>1.1&&!clearLine(f.host,0,u,v)){
-    if(!u.path||f.t>u.rethink){
-      const to=freePoint(f.host,0,v.x,v.z);
-      u.path=pathTo(f.host,0,u,to)||[];
+  if(!f.island&&!clearLine(f.host,0,u,v)){
+    if(!u.path?.length||f.t>u.rethink){
+      u.path=pathTo(f.host,0,u,v)||[];
       u.rethink=f.t+.9;
     }
     const p=u.path[0]
@@ -383,7 +391,9 @@ function ai(f,u,dt,emit){
   let dx=0,dz=0;
   if(d>1.43){
     const speed=(u.assault?3.6:u.foe?2.5:3.05)+.17*(u.variant%3);
-    const flank=clamp((d-1.6)*.26,0,.32)*u.side;
+    let flank=clamp((d-1.6)*.26,0,.32)*u.side;
+    // Follow the open lane if circling would push against a fitting.
+    if(!f.island&&flank&&!clearLine(f.host,0,u,{x:u.x-sin(u.a+flank)*.55,z:u.z-cos(u.a+flank)*.55}))flank=0;
     dx=-sin(u.a+flank)*speed;dz=-cos(u.a+flank)*speed;
   }
   for(const m of f.units){
@@ -417,7 +427,10 @@ export function fightTick(f,dt,emit=silent){
     if(zone.progress===1)held++;
   }
   f.resolve=max(0,100-82*(f.starting-f.foes)/max(1,f.starting)-held*23);
-  if(!h.hp)f.result='lose';
+  // A ship with no defenders surrenders even if the captain was wounded
+  // in that same exchange. Island landings and repelling a raid are separate.
+  const cleared=f.members&&!f.defending&&!f.foes;
+  if(!h.hp&&!cleared)f.result='lose';
   else if(!f.foes||(held>=2&&f.resolve<=0)){
     f.resolve=0;f.result='win';emit('victory',h);
   }
