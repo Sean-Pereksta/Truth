@@ -186,6 +186,9 @@ function sailor(color,captain,variant,ambient){
   return group;
 }
 
+export function grip(group,out){
+  return rigs.get(group).bones[5].getWorldPosition(out)
+}
 export function pose(group,time,move=0,action='idle',phase=0){
   const rig=rigs.get(group);
   if(!rig)return;
@@ -214,7 +217,18 @@ export function pose(group,time,move=0,action='idle',phase=0){
       b[j+1].rotation.x=.45-.28*reach;
     }
   }
-  if(fix){
+  if(action==='swing'||action==='jump'){
+    const hanging=action==='swing'
+    b[0].rotation.y=0
+    b[1].rotation.set(hanging?.1:-.17,0,0)
+    for(let i=0;i<2;i++){
+      const j=3+i*3,k=9+i*2,side=2*i-1
+      b[j].rotation.set(hanging?2.17-i*.23:.71-weight*.48,0,hanging?-.38*side:side*.78)
+      b[j+1].rotation.x=hanging?.51:.37
+      b[k].rotation.set(.18+weight*(hanging?1.14:.78)-side*.24,0,side*.1)
+      b[k+1].rotation.x=-.39-weight*.98
+    }
+  }else if(fix){
     b[3].rotation.set(1.52+.51*hammer,0,-.1);
     b[4].rotation.x=.67+.41*hammer;b[5].rotation.x=.07;
     b[6].rotation.set(1.46,0,.079);
@@ -231,7 +245,7 @@ export function pose(group,time,move=0,action='idle',phase=0){
   }else if(hurt){
     b[3].rotation.z=-.3-weight;b[6].rotation.z=.3+weight;
   }
-  b[13].scale.setScalar(rig.armed&&!fix&&!aim?1:.00001);
+  b[13].scale.setScalar(rig.armed&&!fix&&!aim&&action!=='swing'?1:.00001);
   b[14].scale.setScalar(fix?1:.00001);
   b[15].scale.setScalar(aim?1:.00001);
 }

@@ -1,0 +1,38 @@
+.atlas{padding:8px 0}
+.atlas h3{margin:0 auto 0 0;font-size:18px}
+.atlas-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:5px 0}
+.atlas-line button{padding:7px 11px}
+.atlas-grid{display:grid;grid-template-columns:minmax(0,1.86fr) minmax(224px,1fr);gap:14px;margin:12px 0}
+.atlas-sea{width:100%;display:block;background:radial-gradient(ellipse at 50% 45%,#165561,#072632);border:1px solid #d2bc82aa;border-radius:6px;box-shadow:inset 0 0 0 5px #0519237d}
+.atlas-hit{cursor:pointer;touch-action:manipulation}
+.atlas-hit:hover circle:first-of-type{fill:#ffe3aa42}
+.atlas-hit text{text-anchor:middle;fill:#fffcdf;stroke:#0009;stroke-width:3px;paint-order:stroke;font:bold 19px Georgia,serif}
+.atlas-key{margin:7px auto;text-align:center}
+.atlas-register{display:grid;gap:4px}
+.atlas-register.ports{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+.atlas-register button{display:flex;align-items:center;gap:9px;padding:4px 8px;min-height:41px;text-align:left;border-color:#43747a;line-height:1.15}
+.atlas-register button b{flex:none;display:grid;place-items:center;font:600 14px Georgia,serif;width:27px;height:27px;border:2px solid;border-radius:50%;text-shadow:0 1px 3px #000}
+.atlas-register button span{flex:1;overflow-wrap:anywhere}
+.atlas-register button small{font-size:11.5px;font-weight:400}
+.atlas-inspector{border-top:1px solid var(--edge);padding-top:10px}
+.atlas-inspector>b{font:19px Georgia,serif;color:var(--gold)}
+.atlas-inspector>p{font-size:13px;margin:9px 0}
+.atlas-facts{margin:10px 0;display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:8px 0;border-block:1px solid var(--edge)}
+.atlas-facts span{font-size:11px;color:#b2ced0}
+.atlas-facts b{display:block;color:#ffefcb;font-size:13px}
+@media(max-width:665px){
+ .atlas-grid{grid-template-columns:1fr;gap:5px}
+ .atlas-register,.atlas-register.ports{grid-template-columns:1fr 1fr}
+ .atlas-register button{min-height:48px;gap:5px;font-size:12px;padding:5px}
+ .atlas-register button>small{display:none}
+ .atlas-inspector{padding-top:5px}
+ .atlas-inspector>p,.atlas-facts{margin:5px 0}
+ .atlas-facts{display:flex;flex-flow:row wrap;justify-content:space-between;gap:4px}
+ .atlas-facts b{font-size:12px}
+ .atlas-line button{min-height:36px;padding:6px 9px}
+}
+@media(max-height:510px) and (min-width:666px){
+ .atlas-grid{grid-template-columns:1fr 1fr}
+ .atlas-register{grid-template-columns:1fr 1fr}
+ .atlas-register button>small{display:none}
+}

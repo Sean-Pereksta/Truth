@@ -1,11 +1,30 @@
 import * as T from '../stonefall/three.module.js'
 import {createSea} from './sea.js'
 import {makeIsland} from './islands.js'
-import {makeShip,updateShip} from './ship.js'
-import {makePirate,pose,deckCrew} from './crew.js'
+import {makeShip,updateShip,deckObstacles,hullHalf,mastLocations} from './ship.js'
+import {makePirate,pose,deckCrew,grip} from './crew.js'
+import {swingSample} from './traversal.js'
+import {salvageView} from './flotsam.js'
 import {createFX} from './fx.js'
 import {flagship,dist,point,clamp} from './voyage.js'
 const V=T.Vector3
+// Sample in the actual rolling deck frame, not a fixed world-space height.
+function clipCamera(hero,start,end){
+ const s=hero.host
+ if(!s.deck||hero.climb||hero.swing||hero.stair)return
+ const level=hero.level||0,boxes=deckObstacles(s,level)
+ const a=s.view.worldToLocal(start.clone()),b=s.view.worldToLocal(end.clone())
+ const steps=Math.ceil(a.distanceTo(b)/.1),p=new V()
+ for(let i=1;i<=steps;i++){
+  p.lerpVectors(a,b,i/steps)
+  const h=p.y-(s.deck-level*2.65)
+  if(h<.17||level&&(h>2.43||Math.abs(p.x)>hullHalf(s,p.z)-.18||Math.abs(p.z)>s.length*.48)
+   ||boxes.some(r=>h<r.h+.16&&Math.abs(p.x-r.x)<r.w*.5+.12&&Math.abs(p.z-r.z)<r.d*.5+.12)){
+   end.lerp(start,1-(i-1)/steps)
+   break
+  }
+ }
+}
 function remove(group){
  group.removeFromParent()
  group.traverse(m=>{
@@ -19,6 +38,10 @@ export function world(canvas,g){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
  const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
  const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene)
+ const salvage=salvageView(scene,sea)
+ const line=new T.Mesh(new T.CylinderGeometry(.046,.046,1,8),new T.MeshLambertMaterial({color:0x926338}))
+ const gripPos=new V(),pivot=new V(),up=new V(0,1,0)
+ scene.add(line)
  const models=new Map(),crew=new Map()
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0x2a1811}),500)
  shells.frustumCulled=false;scene.add(shells)
@@ -62,7 +85,8 @@ export function world(canvas,g){
    let d=dist(p,f)
    if(d>1180)continue
    let level=+(d<365)
-   model(p,'p'+p.id,[level,p.level,p.color,p.fort>0].join(),()=>makeIsland(p,level)).position.set(p.x,0,p.z)
+   const job=level&&p.yard?.[0],stage=job?job.kind+'-'+Math.ceil(6*(1-job.left/job.duration)):''
+   model(p,'p'+p.id,[level,p.level,p.color,p.fort>0,stage].join(),()=>makeIsland(p,level)).position.set(p.x,0,p.z)
   }
   for(let s of [f,...g.ships.filter(s=>s!==f)]){
    let d=dist(s,f)
@@ -82,15 +106,28 @@ export function world(canvas,g){
   }
   for(let [id,e] of models)if(!e.used){remove(e.node);models.delete(id)}
   for(let m of crew.values())m.visible=false
+  line.visible=false
   for(let a of actors){
    let m=crew.get(a)
    if(!m){m=makePirate(a.color,a.hero,a.variant||0);crew.set(a,m)}
    if(m.parent!==a.host.view)a.host.view.add(m)
-   m.visible=!a.hero||!c.first;m.position.set(a.x,a.y,a.z);m.rotation.y=a.a;pose(m,t,a.move,a.action,a.phase)
+   const sw=a.swing
+   const pos=sw?swingSample(f,sw.target,sw.from,sw.to,sw.p):a
+   m.visible=!a.hero||!c.first;m.position.set(pos.x,pos.y,pos.z);m.rotation.y=a.a;pose(m,t,a.move,a.action,a.phase)
+   if(sw){
+    line.visible=true
+    grip(m,gripPos)
+    const masts=mastLocations(f)
+    pivot.set(0,f.deck+(f.length*.55+6)*.66,masts[masts.length-1]*f.length)
+    f.view.localToWorld(pivot)
+    line.position.lerpVectors(pivot,gripPos,.5)
+    line.scale.y=gripPos.distanceTo(pivot)
+    line.quaternion.setFromUnitVectors(up,pivot.sub(gripPos).normalize())
+   }
   }
   for(let [a,m] of crew)if(!actors.includes(a)){m.removeFromParent();m.traverse(v=>v.skeleton?.dispose());crew.delete(a)}
-  plank.visible=!!duel
-  if(duel){
+  plank.visible=!!duel&&!actors[0]?.swing
+  if(plank.visible){
    let z=Math.min(f.length,duel.length)*.23
    let v=new V(g.side*f.beam*.32,f.deck+.2,z),u=new V(-g.side*duel.beam*.32,duel.deck+.2,z)
    f.view.localToWorld(v);duel.view.localToWorld(u)
@@ -99,12 +136,14 @@ export function world(canvas,g){
   const hero=actors[0]
   lantern.intensity=0
   if(hero){
-   at.set(hero.x,hero.y+(c.first?1.62:1.44),hero.z);hero.host.view.localToWorld(at)
+   at.copy(crew.get(hero).position);at.y+=c.first?1.62:1.44;hero.host.view.localToWorld(at)
    let inside=hero.host.deck>hero.y+1
    if(inside||g.day<.24||g.day>.76){lantern.position.copy(at);lantern.intensity=18}
    let range=c.first?0:inside?1.3:clamp(c.walkRange,2,7)
    offset.set(0,0,range).applyEuler(new T.Euler(-c.pitch,c.yaw,0,'YXZ'))
    camera.position.copy(at).add(offset)
+   if(range>0)clipCamera(hero,at,camera.position)
+   if(range>0&&camera.position.distanceToSquared(at)<.72)crew.get(hero).visible=false
    camera.rotation.set(-c.pitch,c.yaw,0,'YXZ')
   }else{
    at.set(f.x,f.view.position.y+f.deck+f.length*(c.title?.187:.065),f.z)
@@ -116,6 +155,7 @@ export function world(canvas,g){
   if(hero&&camera.view?.enabled)camera.clearViewOffset()
   if(c.shake>.001){camera.position.y+=Math.sin(t*83)*c.shake;c.shake*=Math.exp(-dt*6)}
   sea.update(camera,t,g.weather,g.day,near)
+  salvage(camera,f,g)
   fx.update(dt,t,near)
   let balls=g.balls||[]
   shells.count=Math.min(500,balls.length)

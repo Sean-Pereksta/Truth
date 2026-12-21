@@ -2,7 +2,7 @@
 // to the prize or island, so maneuvers and waves cannot displace a fighter.
 import { bearing, clamp, dist, wrap } from './voyage.js';
 import { ground } from './islands.js';
-import { hullHalf } from './ship.js';
+import { freePoint,walkDeck,clearLine,pathTo } from './traversal.js';
 
 const {sin,cos,min,max,ceil,floor,abs,hypot,PI} = Math;
 const silent=()=>{};
@@ -34,7 +34,8 @@ export function begin(host,flag,hero,island=false,opponent=host){
         if(ground(host,x,z)==null)x=side*.85;
       }else{
         z=clamp(z,-span*.4,span*.388);
-        x=side*min(abs(x),hullHalf(host,z)-.62);
+        const spawn=freePoint(host,0,x,z);
+        if(spawn){x=spawn.x;z=spawn.z;}
       }
       const officer=foe&&i===count-1&&count>3;
       const hp=officer?115:foe?66+min(16,host.kind??host.level):65+min(12,flag.xp||0);
@@ -63,13 +64,10 @@ function closest(f,u,reach=Infinity){
 // Substep dashes, knockback and normal travel against the same walkable floor.
 function step(f,u,dx,dz){
   const n=max(1,ceil(hypot(dx,dz)/.32)),h=f.host;
+  if(!f.island){walkDeck(h,u,dx,dz,0);return;}
   for(let j=0;j<n;j++){
     const x=u.x+dx/n,z=u.z+dz/n;
-    if(!f.island){
-      u.z=clamp(z,-.423*h.length,.418*h.length);
-      const edge=hullHalf(h,u.z)-.44;
-      u.x=clamp(x,-edge,edge);
-    }else{
+    {
       let y=ground(h,x,z);
       if(y!=null){u.x=x;u.z=z;}
       else if((y=ground(h,x,u.z))!=null)u.x=x;
@@ -80,7 +78,7 @@ function step(f,u,dx,dz){
   }
 }
 function lineOfFire(f,u,v){
-  if(!f.island)return true;
+  if(!f.island)return clearLine(f.host,0,u,v,1.24,.05);
   const n=ceil(dist(u,v));
   for(let i=1;i<n;i++)if(ground(f.host,u.x+(v.x-u.x)*i/n,u.z+(v.z-u.z)*i/n)==null)return false;
   return true;
@@ -189,6 +187,21 @@ function ai(f,u,dt,emit){
     step(f,u,abs(u.x)<1?0:side*dt*2.7,dz*dt*2.7);
     u.move=1;return;
   }
+  if(!f.island&&d>1.1&&!clearLine(f.host,0,u,v)){
+    if(!u.path?.length||f.t>u.rethink){
+      u.path=pathTo(f.host,0,u,v)||[];
+      u.rethink=f.t+.9;
+    }
+    const p=u.path[0]
+    if(p){
+      const walk=min(dt*2.8,dist(u,p))
+      u.a=bearing(u,p);u.move=1
+      // Follow the same checked segments as manual stair approaches.
+      u.x-=sin(u.a)*walk;u.z-=cos(u.a)*walk;
+      if(dist(u,p)<.001)u.path.shift()
+      return
+    }
+  }else u.path=null;
   if(f.t>=u.pistol&&d>3&&d<19&&lineOfFire(f,u,v)){
     u.pistol=f.t+6.5;u.next=f.t+1.45;
     windup(u,v,true,14);return;
@@ -221,7 +234,10 @@ export function fightTick(f,dt,emit=silent){
   f.t+=dt;const h=f.hero;
   for(const k of Object.keys(f.cd))f.cd[k]=max(0,f.cd[k]-dt);
   for(const k of ['guard','perfect','dodge','rallied'])f[k]=max(0,f[k]-dt);
-  if(!animate(f,h,dt,emit))h.action=(h.guarding||f.guard>0)?'guard':'idle';
+  if(!animate(f,h,dt,emit)){
+    h.action=(h.guarding||f.guard>0)?'guard':h.air?'jump':'idle';
+    if(h.air)h.phase=clamp(h.air.t/.79);
+  }
   for(const u of f.units)if(u.hp>0)ai(f,u,dt,emit);
   let held=0;
   for(const zone of f.zones){

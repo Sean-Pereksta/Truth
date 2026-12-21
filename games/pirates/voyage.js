@@ -1,3 +1,4 @@
+import {geography,regionList,coast} from './regions.js'
 // Crown of the Tides • campaign and maritime simulation. Distances are metres.
 export const houses=['Free Captains','Azure Crown','Sun Company','Crimson League','Emerald Pact','Dread Armada']
 export const colors=[0x12767b,0x255cb1,0xe4a638,0xb63136,0x3e925c,0x462956]
@@ -7,7 +8,8 @@ export const classes=['Cutter','Gunboat','Sloop','Schooner','Brigantine','Brig',
  name,guns:[4,6,10,14,18,22,24,26,32,28,36,44,54,60,74,90,110,132,154,180][i],
  rows:[1,1,1,1,1,1,1,1,2,1,2,2,2,2,2,3,3,4,4,5][i],
  crew:[8,12,18,24,32,40,45,65,55,48,65,85,110,130,165,210,260,320,380,450][i],
- cost:300+Math.round(i*i*25+i*80),length:22+i*3.65,beam:6+i*.78}))
+ cost:300+Math.round(i*i*25+i*80),length:[22,23,26,34,35,40,46,54,47,41,56,62,59,66,70,73,78,83,89,96][i],
+ beam:[6,7.6,6.6,7.8,8.5,9.6,8.1,7.8,14.5,9.8,12.2,13.1,16.5,15,16,17,18,19.5,21,23][i]}))
 const ports='Tortuga|Saint Iris|Puerto Alba|Red Bay|Port Royal|Cape Jade|Pearl Cay|Black Hook|Bellavista|Mont Clara|Rum Sound|San Marcos|Kingston|Coral Keys|Great Inagua|La Luna|Reefwatch|New Bristol|The Sawtooth|Long Cay|Isla Brava|Westhaven|Pointe Noire|Sugar Bay|Sol de Oro|Silver Shoal|Saint Mirren|Lobster Key|Firesand|Nassau|Grand Bastion|Tempest Reach'.split('|')
 const names='Vesper|Golden Hour|Rosalind|Lantern|Belladonna|Tern|Black Pearl Diver|Sapphire|Leeward|Horizon|Magpie|Sovereign|Flint|Lady Anne|Cormorant|Greyhound|Iron Gale|Ruby|Portent|Hound|Amethyst|Blue Hour|Tidecaller'.split('|')
 export const ammo=['Round','Chain','Grape','Heated','Heavy','Shell','Bar','Piercing','Mortar']
@@ -25,26 +27,47 @@ export function spawn(g,kind,x,z,faction=0){
 }
 export function newGame(){
  let g={serial:0,t:0,weather:.15,day:.39,wind:.5,gold:2200,wood:32,ammo:0,order:0,chapter:0,kills:0,prizes:0,league:0,war:[3,5],cargo:goods.map(()=>0),ports:[],ships:[],target:null,course:null,route:null,visit:[0],bossDead:false,log:[],decks:0}
- for(let i=0;i<32;i++){
-  let a=i*2.4,d=480*Math.sqrt(i),r=i?58+(i*43)%60:91,f=i===0?0:i===31?5:i%4+1
-  let p={id:i,name:ports[i],r,x:i?Math.round(Math.sin(a)*d):-182,z:i?Math.round(Math.cos(a)*d):42,
-   faction:f,color:colors[f],level:i?1+i%4:2,fort:i?65+(i%6)*7:100,owned:false,policy:'Trade',stock:goods.map((_,j)=>18+(i*17+j*23)%47)}
+ g.regions=regionList();g.loot=[];g.worldVersion=2
+ for(let i=0;i<96;i++){
+  let {region,biome,x,z,name,faction,rank}=geography(i)
+  let r=i?58+(i*43)%60:91
+  let level=i===0?2:rank===11?5:1+i%4
+  let p={id:i,name:ports[i]||name,region,biome,r,x,z,faction,color:colors[faction],level,fort:i?65+(i%6)*7:100,
+   owned:false,policy:'Trade',stock:goods.map((_,j)=>18+(i*17+j*23)%47)}
   g.ports.push(p)
  }
  let s=spawn(g,10,0,0);g.flag=s.id;s.name='The Meridian';s.a=0
  let enemy=spawn(g,5,94,-112,3);enemy.a=1.6;enemy.name='Red Jack';enemy.patrol=0
- for(let p of g.ports.slice(1)){
-  let e=spawn(g,p.id===31?19:2+(p.id*7)%16,p.x+p.r+90,p.z,p.faction)
-  e.patrol=p.id;e.a=p.id*2
-  if(p.id===31)e.name='Dread Admiral'
-  if(p.id%3===0)spawn(g,1+p.id%7,p.x-150,p.z-110,p.faction).patrol=p.id
- }
- for(let i of [-1,1]){let p=g.ports[31];spawn(g,i===1?11:13,p.x+i*175,p.z+128,5).patrol=31}
+ for(let p of g.ports.slice(1)) stationFleet(g,p)
  return g
+}
+// Port tier sets the weight of the flagship. Outlying harbors favor fast
+// gunboats, regional seats keep ships of the line and a pair of escorts.
+const flagships=[
+ [],[0,1,2,3,4],[4,5,6,7,8,9],[8,9,10,11,12],[12,13,14,15],[16,17,18]
+]
+function guardClass(p,slot){
+ if(p.id===31)return [19,11,13][slot]
+ if(p.id===2)return [2,4][slot]
+ if(slot)return (p.id+slot+p.region*3)%9
+ const choices=flagships[p.level]
+ return choices[(Math.floor(p.id/4)+p.region+p.faction)%choices.length]
+}
+export function stationFleet(g,p){
+ if(p.owned||!p.faction)return
+ const size=p.id===31?3:p.level===5?3:p.level>=3?2:1
+ for(let i=0;i<size;i++){
+  const kind=guardClass(p,i)
+  let a=i*Math.PI*2/size+.2
+  let ship=spawn(g,kind,p.x+(p.r+90)*Math.cos(a),p.z+(p.r+90)*Math.sin(a),p.faction)
+  ship.patrol=ship.guard=p.id;ship.a=p.id*2+a
+  if(kind===19)ship.name='Dread Admiral'
+ }
 }
 export const flagship=g=>g.ships.find(s=>s.id===g.flag),fleet=g=>g.ships.filter(s=>!s.faction&&!s.sinking)
 export const hostile=(g,s)=>s&&g.war.includes(s.faction)
-export const enemy=(g,s,b)=>s.faction===0?hostile(g,b):b.faction===0?hostile(g,s):rival[s.faction]===b.faction
+export const enemy=(g,s,b)=>s.faction===0||s.faction===g.league?hostile(g,b):
+ b.faction===0||b.faction===g.league?hostile(g,s):rival[s.faction]===b.faction
 export const active=s=>!s.sinking&&s.hp>0
 export const capacity=s=>(s.kind===8?180:30+s.kind*5)+25*s.refit[5]
 export const price=(p,i)=>Math.round((24+(i*31)%76)*(p.id%goods.length===i?.56:1.25)*clamp(1.6-p.stock[i]*.012,.6,2))
@@ -74,7 +97,7 @@ export function turn(s,b,dt){
 }
 export function navigate(g,s,b,dt,stop=30){
  let ang=bearing(s,b),d=dist(s,b)
- for(let p of g.ports){
+ for(let p of coast(g,s)){
   let r=p.r+s.length*.35+18,ds=dist(s,p),da=wrap(ang-bearing(s,p))
   if(ds<r+80&&ds<d&&Math.abs(da)<Math.asin(Math.min(1,r/ds))+.2){
    ang=bearing(s,p)+(da>=0?1:-1)*(Math.asin(Math.min(1,r/ds))+.4);break
@@ -85,7 +108,7 @@ export function navigate(g,s,b,dt,stop=30){
 export function move(g,s,dt){
  let v=s.sail*speed(s)*(.9+.14*Math.cos(s.a-g.wind))*(1-.18*g.weather)
  s.speed+=(v-s.speed)*dt*.78;s.x-=Math.sin(s.a)*s.speed*dt;s.z-=Math.cos(s.a)*s.speed*dt
- for(let p of g.ports){
+ for(let p of coast(g,s)){
   let d=dist(p,s),r=p.r+s.length*.33
   if(d<r){s.x=p.x+(s.x-p.x)*r/(d||1);s.z=p.z+(s.z-p.z)*r/(d||1);s.speed*=.65}
  }

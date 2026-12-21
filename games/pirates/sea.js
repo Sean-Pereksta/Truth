@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js';
+import {hullProfile} from './ship.js';
 
 // Metres and seconds. Buoyancy and the ocean vertex shader share the same swell.
 const waves = [
@@ -184,6 +185,7 @@ uniform vec4 keels[${wakeCount}];
 uniform vec3 dimensions[${wakeCount}];
 uniform float intact[2];
 uniform mat4 hullLocal[2];
+uniform vec2 profiles[2];
 varying vec3 world, slope;
 varying vec4 coast;
 void main() {
@@ -196,7 +198,7 @@ void main() {
       float z = local.z*2./dimensions[i].x;
       float x = abs(local.x);
       float chine = max(0.,(1.4-local.y)/(1.4+dimensions[i].y*.29));
-      float taper = z<0. ? .955*pow(-z,3.7) : .22*z*z*z;
+      float taper = z<0. ? .955*pow(-z,profiles[i].x) : profiles[i].y*z*z*z;
       if (abs(z)<.986 && x<dimensions[i].y*intact[i]*(1.-taper)*(1.-.72*chine*chine)) discard;
     }
   }
@@ -216,6 +218,18 @@ void main() {
   float peak = world.y/amplitude;
   vec3 body = mix(deep,shelf,shallow);
   body *= .86+.33*a.b+.13*b.b+.52*peak;
+  // Sunlit pools and sand ripples beneath shallow water. The reef itself
+  // stays fixed as waves refract the thin caustic pattern above it.
+  if(shallow>.006){
+    vec2 bottom=p+.27*micro+.09*n.xz;
+    float shoal=texture2D(field,bottom*.012).b;
+    float reef=smoothstep(.58,.83,shoal+.095*b.b);
+    float caustic=pow(max(0.,1.-abs(a.b+b.b-1.)*6.),4.);
+    float ripples=sin(6.*bottom.x+bottom.y+shoal*12.);
+    float visible=shallow*(1.-glide)*dayLight*(1.-storm*.88);
+    body=mix(body,body*vec3(.18,.47,.5),reef*visible);
+    body+=vec3(.33,.47,.24)*visible*(.15+.035*ripples+.42*caustic)*(1.-reef);
+  }
   body += shelf*(.13+.13*dot(n,lightDir))*smoothstep(-.25,.78,peak);
   body *= 1.-coast.w*.76;
   vec3 reflection = skyColor(vec3(r.x,abs(r.y),r.z));
@@ -248,8 +262,9 @@ void main() {
   col += lightTint*glitter*(1.-storm*.84)*(1.-coast.w);
 
   // Rolling breakers follow the sandbar, while the V wake trails the hull.
-  float wave = sin(coast.x*.79+clockTime*1.9+a.b*4.);
-  float surf = (1.-smoothstep(-2.,13.,coast.x))*(.46+.46*wave);
+  float sandbar=coast.x+4.6*(a.b-.5)+1.8*(b.b-.5);
+  float wave = sin(sandbar*.79+clockTime*1.9);
+  float surf = (1.-smoothstep(-2.,13.,sandbar))*(.62+.51*wave);
   float whitecap = smoothstep(.54,.96,peak+.08*storm+.15*(a.b-.5))*(.32+.51*storm);
   float froth = max(whitecap,max(surf,coast.y*.78+coast.z));
   float lace = a.a*.34 + b.a*.38 + c.a*.28;
@@ -321,7 +336,8 @@ export function createSea(scene,renderer,islands) {
     reefs:value(Array.from({length:reefCount},()=>new T.Vector3(1e5,1e5,0))),
     keels:value(Array.from({length:wakeCount},()=>new T.Vector4(1e5,1e5,0,1))),
     dimensions:value(Array.from({length:wakeCount},()=>new T.Vector3(1,1,0))),
-    intact:value([0,0]), hullLocal:value([new T.Matrix4(),new T.Matrix4()])
+    intact:value([0,0]), hullLocal:value([new T.Matrix4(),new T.Matrix4()]),
+    profiles:value([new T.Vector2(3.7,.22),new T.Vector2(3.7,.22)])
   };
   const water = new T.Mesh(domeGrid(low),new T.ShaderMaterial({
     uniforms,vertexShader:surfaceVertex,fragmentShader:surfaceShader,side:T.DoubleSide
@@ -370,9 +386,13 @@ export function createSea(scene,renderer,islands) {
     fog.color.addScalar(flash*.6);
     u.zenith.value.copy(color(0x040f2c)).lerp(color(0x046cbb),light)
       .lerp(color(0x4e527e),dusk*.75).multiplyScalar(1.-weather*.74);
+    const waters=[0x0fcab7,0x309aa0,0x49b39a,0x53c7d7,0x2dbdac,0x468e98,0x25d2c4,0x537f97];
+    const coast=coasts[0];
+    const reach=coast?1.-smooth(Math.hypot(x-coast.x,z-coast.z)-coast.r,55,320):0;
     u.deep.value.copy(color(0x03162f)).lerp(color(0x00516b),light)
       .lerp(color(0x154762),dusk*.6).multiplyScalar(1.-weather*.65);
     u.shelf.value.copy(color(0x08304d)).lerp(color(0x0fcab7),light)
+      .lerp(color(waters[coast?.region]||waters[0]),reach*light)
       .multiplyScalar(1.-weather*.63);
     u.foamColor.value.copy(color(0x477597)).lerp(color(0xe2fcfb),light)
       .lerp(color(0xffcfa0),dusk*.47).multiplyScalar(1.-weather*.41);
@@ -418,6 +438,7 @@ export function createSea(scene,renderer,islands) {
       u.keels.value[i].set(s.x,s.z,Math.sin(s.a),Math.cos(s.a));
       u.dimensions.value[i].set(s.length,s.beam,Math.min(1,Math.abs(s.speed||0)/8));
       if(i<2){
+        u.profiles.value[i].set(...hullProfile(s));
         u.intact.value[i]=.49*Math.max(0,1.-(s.sinking||0)*.5);
         const inverse = u.hullLocal.value[i];
         if(s.view){
