@@ -97,3 +97,21 @@ test('Only the detached sailors leave their berths, including swaps of the same 
  renderReserve(group,s)
  assert.equal(visible(group).length,0)
 })
+
+test('Lower decks share the new resting uniforms without animating hundreds of skeletons',()=>{
+ const a=crewed(19),b=crewed(19),left=model(),right=model()
+ renderReserve(left,a)
+ renderReserve(right,b)
+ const batches=left.children[0].children
+ assert.equal(batches.length,4)
+ for(const [index,batch] of batches.entries()){
+  const geometry=batch.geometry
+  assert.equal(geometry,right.children[0].children[index].geometry)
+  assert.equal(geometry.attributes.skinIndex,undefined)
+  assert.ok(geometry.userData.shared)
+  geometry.computeBoundingBox()
+  assert.ok(Math.abs(geometry.boundingBox.min.y)<.035)
+  assert.ok(geometry.boundingBox.max.y>1.64&&geometry.boundingBox.max.y<2.05)
+  assert.ok(geometry.boundingBox.max.x<.55&&geometry.boundingBox.min.x>-.55)
+ }
+})

@@ -2,7 +2,8 @@ import * as T from '../stonefall/three.module.js'
 import {classes} from './voyage.js'
 import {deckObstacles,hullHalf} from './ship.js'
 import {assaultLimit,gunsOnSide} from './stations.js'
-import {boardingWatch} from './crew.js'
+import {boardingWatch,restingUniform} from './crew.js'
+import {crewProfile} from './opposition.js'
 
 // Home stations stay fixed when a sailor joins a party, dies or changes watch.
 // The muster and renderer share these exact ship-local coordinates.
@@ -61,65 +62,6 @@ export function reserveHands(s){
 // or per-frame pose work. A boarding actor takes over when its berth empties.
 const cloth=new T.MeshLambertMaterial({vertexColors:true})
 cloth.userData.shared=true
-function outfit(color,v){
- const assault=v===3,skin=[0xf1b17b,0x9f5737,0xcd8250,0x78452d][v]
- const shirt=[0xe8d9b5,color,0xdecaa6,0x192941][v],pants=v===1?0x91704b:0x233443
- const trim=assault?0xf0bb55:color,leather=0x422c27,brass=0xe6ac4e
- const hair=[0x583725,0x241718,0x382325,0x20161c][v]
- const pos=[],rgb=[],faces=[]
- // Each cross-section is height, radius across, radius fore/aft and
- // optional offsets for the centre. The figure faces local -Z.
- function loft(ink,rings,n=6){
-  const c=new T.Color(ink),base=pos.length/3
-  for(const [y,w,d,x=0,z=0] of rings){
-   for(let j=0;j<n;j++){
-    const a=(j+.5)*Math.PI*2/n
-    pos.push(x+w*Math.sin(a),y,z+d*Math.cos(a))
-    rgb.push(c.r,c.g,c.b)
-   }
-  }
-  for(let i=base;i<pos.length/3-n;i+=n)for(let j=0;j<n;j++){
-   const p=i+j,q=i+(j+1)%n
-   faces.push(p,q,p+n,p+n,q,q+n)
-  }
-  const top=pos.length/3-n
-  for(let j=1;j<n-1;j++)faces.push(base,base+j+1,base+j,top,top+j,top+j+1)
- }
- for(const side of [-1,1]){
-  const leg=side*.108,arm=side*.22,dz=side*.038
-  loft(leather,[[0,.11,.18,leg,dz-.04],[.105,.108,.17,leg,dz-.04],[.32,.09,.09,leg,dz]],5)
-  loft(pants,[[.29,.085,.09,leg,dz],[.64,.11,.12,leg],[.91,.115,.139,leg*.85]],5)
-  loft(shirt,[[.98,.074,.084,arm,-.09],[1.12,.081,.087,arm*1.16],[1.39,.105,.119,arm*.9]],5)
-  loft(skin,[[.856,.05,.063,arm,-.115],[.991,.061,.071,arm,-.094]],5)
-  loft(trim,[[.967,.079,.087,arm,-.094],[1.03,.079,.09,arm,-.07]],5)
- }
- loft(shirt,[[.8,.233,.165],[.99,.185,.15],[1.34,.238,.16],[1.415,.18,.12]],8)
- loft(assault?0xc44a2d:leather,[[.973,.042,.021,-.151,-.113],[1.174,.043,.019,0,-.154],[1.39,.041,.022,.155,-.102]],4)
- loft(leather,[[.921,.213,.166],[1.006,.209,.167]],8)
- loft(brass,[[.937,.056,.026,0,-.155],[.99,.056,.026,0,-.155]],4)
- loft(trim,[[1.36,.185,.154],[1.465,.107,.11]],7)
- loft(skin,[[1.43,.079,.09],[1.51,.107,.133,0,-.022],[1.67,.134,.146],[1.73,.106,.114]],7)
- loft(hair,[[1.486,.084,.065,0,.049],[1.596,.138,.132,0,.041],[1.678,.13,.12,0,.022]],7)
- for(const side of [-1,1]){
-  loft(hair,[[1.569,.014,.012,side*.045,-.125],[1.59,.02,.015,side*.045,-.125]],4)
- }
- loft(skin,[[1.531,.024,.022,0,-.155],[1.59,.013,.013,0,-.143]],4)
- if(v===1||v===3)loft(hair,[[1.419,.047,.049,0,-.041],[1.494,.115,.139,0,-.027]],7)
- loft(assault?0xb52c24:color,[[1.635,.144,.156],[1.704,.155,.157],[1.77,.104,.113,.031,.015]],8)
- if(assault){
-  // Gold epaulettes and a sheathed blade distinguish the assault party.
-  for(const side of [-1,1])loft(brass,[[1.361,.106,.125,side*.206],[1.424,.079,.089,side*.193]],6)
-  loft(leather,[[.38,.026,.035,-.247,.181],[1.02,.045,.049,-.212,-.101]],5)
-  loft(brass,[[.99,.069,.071,-.212,-.1],[1.04,.069,.071,-.212,-.1]],5)
- }
- const geo=new T.BufferGeometry()
- geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
- geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
- geo.setIndex(faces)
- geo.computeVertexNormals()
- return geo
-}
-
 export function renderReserve(group,s){
  let view=views.get(group)
  if(group.userData.detail!==2||s.sinking||!s.crew&&!s.assault){
@@ -149,7 +91,8 @@ export function renderReserve(group,s){
   let batch=view.batches[v]
   if(!batch){
    const limit=hand.assault?assaultLimit(s):Math.ceil(classes[s.kind].crew/3)
-   batch=new T.InstancedMesh(outfit(s.color,v),cloth,limit)
+   const tier=Math.max(crewProfile(s).tier,hand.assault?2:1)
+   batch=new T.InstancedMesh(restingUniform(s.color,v,tier),cloth,limit)
    batch.count=0
    batch.receiveShadow=true
    view.node.add(batch)

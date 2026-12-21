@@ -1,6 +1,7 @@
 import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
 import {marksmanSkill} from './volunteers.js'
+import {crewProfile} from './opposition.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
 import {deckObstacles,hullHalf} from './ship.js'
 import {ground} from './islands.js'
@@ -8,6 +9,29 @@ import {musketHit} from './brawl.js'
 import {gunsOnSide,gunManned,killGunner} from './stations.js'
 
 const ballSpeed=164, recoil=.4, reload=3.9
+
+// A passing volley has a short tactical effect. Keep its history off the
+// hull and out of save data, and expire each casualty independently.
+const casualties=new WeakMap()
+function recentHits(g,s){
+ const report=casualties.get(s)
+ return report&&report.game===g&&report.faction===s.faction?report.hits:null
+}
+function recordLoss(g,s,u){
+ const hits=(recentHits(g,s)||[]).filter(hit=>g.t-hit.time<5)
+ hits.push({time:g.t,marksman:!!u.specialist,gunner:!!u.gun})
+ casualties.set(s,{game:g,faction:s.faction,hits})
+}
+export function volleyReport(g,s){
+ const hits=recentHits(g,s)
+ if(!hits)return null
+ let losses=0,marksmen=0,gunners=0
+ for(const hit of hits){
+  if(hit.time>g.t||g.t-hit.time>=5)continue
+  losses++;marksmen+=+hit.marksman;gunners+=+hit.gunner
+ }
+ return losses?{losses,marksmen,gunners}:null
+}
 const worldPoint=(host,v,h=0)=>{
  const out=new V(v.x,v.y+h,v.z)
  if(host.view)return out.applyMatrix4(host.view.matrixWorld)
@@ -45,15 +69,21 @@ function obstructs(host,p,level){
 }
 // The camera and live projectiles must agree about which plank is in front.
 // Keep the contact in ship coordinates so pitch, roll and list move the ports.
-function barrier(cover,a,b){
+function barrier(cover,a,b,any=false){
  let nearest=null
  for(const {host,inverse} of cover){
   const start=a.clone().applyMatrix4(inverse),end=b.clone().applyMatrix4(inverse)
-  const r=host.r||host.length*.55
-  if(Math.min(start.x,end.x)>r||Math.max(start.x,end.x)<-r||Math.min(start.z,end.z)>r||Math.max(start.z,end.z)<-r)continue
+  const half=host.r||host.beam*.5+.1,r=host.r||host.length*.5
+  if(Math.min(start.x,end.x)>half||Math.max(start.x,end.x)<-half||Math.min(start.z,end.z)>r||Math.max(start.z,end.z)<-r)continue
   const n=Math.ceil(start.distanceTo(end)/.13),p=new V()
-  for(let j=1;j<=n&&j/n<(nearest?.t??2);j++){
+  // Skip open water between the rails, retaining the exact sample positions
+  // for physical impacts. A full firing line checks many lanes at once.
+  const dx=end.x-start.x,edge=Math.sign(dx)*half
+  const first=dx?Math.max(1,Math.floor(n*(-edge-start.x)/dx)):1
+  const last=dx?Math.min(n,Math.ceil(n*(edge-start.x)/dx)):n
+  for(let j=first;j<=last&&j/n<(nearest?.t??2);j++){
    if(!obstructs(host,p.lerpVectors(start,end,j/n),0))continue
+   if(any)return true
    nearest={host,t:j/n,p,start,end}
    break
   }
@@ -61,7 +91,7 @@ function barrier(cover,a,b){
  return nearest
 }
 export function firstBlock(cover,a,b){
- return !!barrier(cover,a,b)
+ return !!barrier(cover,a,b,true)
 }
 // Check the aperture in ship.js, the iron barrel, then the gunner behind it.
 // This is evaluated on impact, regardless of what the shooter originally aimed at.
@@ -93,13 +123,15 @@ export function firearms(g,w,c,fx,melee,note){
  // Only live scene state belongs here. Keep renderer/actor pointers out of saves.
  const rounds=[],powder=[]
  Object.defineProperties(g,{rounds:{value:rounds},powder:{value:powder}})
- let targets=[],cover=[],hero=null,fight=null,lastScan=-1,readyAt=0
+ let targets=[],cover=[],hero=null,fight=null,lastScan=-1,readyAt=0,aimedPoint=null
  const aiming=new WeakMap()
  function prepare(h,f){
+  if(f?.members&&!f.defending&&!f.landed)f=null
   hero=h;fight=f;targets=[];cover=[]
   const own=flagship(g)
   const add=(unit,host,foe,watch=false)=>{
-   targets.push({unit,host,foe,watch,feet:worldPoint(host,unit)})
+   const owner=watch?host:foe?fight?.opponent:own
+   targets.push({unit,host,foe,owner,watch,feet:worldPoint(host,unit)})
   }
   if(h&&h.hp>0&&!h.swing)add(h,h.host,false)
   if(f)for(const u of f.members||f.units)if(u.hp>0)add(u,u.host,u.foe)
@@ -122,6 +154,7 @@ export function firearms(g,w,c,fx,melee,note){
     if(!u.specialist)t.host.crew=Math.max(0,t.host.crew-1)
    }
    t.dead=true
+   if(!cannon&&(shooter.hero||shooter.actor))recordLoss(g,t.host,u)
    // At lower detail the victim can be the gunner behind an open port
    // without a rendered watch slot. Use the physical gun station then.
    const p=u.actor?u:u.gun
@@ -162,8 +195,13 @@ export function firearms(g,w,c,fx,melee,note){
   // Never spawn a projectile on the far side of a mast or deck fitting.
   if(firstBlock(cover,eye,source)){fx('wood',eye,{x:0,y:1,z:0},.18);return}
   const owner=watch?host:foe?fight?.opponent:flagship(g)
-  rounds.push({...b,shooter:u,owner,life:1.13,against:t=>t.unit!==u&&
-   (t.watch?(watch?enemy(g,host,t.host):foe?!t.host.faction:enemy(g,flagship(g),t.host)):t.foe!==foe)})
+  const against=t=>{
+   if(t.unit===u)return false
+   if(watch)return t.owner&&enemy(g,host,t.owner)
+   if(!t.watch)return t.foe!==foe
+   return foe?!t.host.faction:enemy(g,flagship(g),t.host)
+  }
+  rounds.push({...b,shooter:watch?{...u,foe}:u,owner,life:1.13,against})
  }
  function crewFire(u,point){
   const to=worldPoint(u.host,point)
@@ -172,6 +210,9 @@ export function firearms(g,w,c,fx,melee,note){
  }
  function trigger(h){
   if(!h?.musket||h.attack||h.stun>0||h.pull||readyAt>g.t)return
+  // On button release the camera immediately starts moving back to the
+  // shoulder. Fire down the last aimed sight line through the trigger delay.
+  aimedPoint=h.aiming?sight(h):null
   h.pull=h.aiming&&h.aimTime>.15?.04:.21
  }
  function sight(h,from){
@@ -206,15 +247,15 @@ export function firearms(g,w,c,fx,melee,note){
  }
  function shoot(h){
   const from=w.muzzleOf(h)||worldPoint(h.host,h,1.46)
-  const target=sight(h,from)
+  const target=aimedPoint||sight(h,from)
   const d=target.distanceTo(from)
   target.y+=4.905*(d/ballSpeed)**2
-  if(!h.aiming){
+  if(!aimedPoint){
    target.x+=d*(Math.random()-.5)*.031;target.z+=d*(Math.random()-.5)*.031
    target.y+=d*(Math.random()-.5)*.026
   }
   launch(h,h.host,from,target,false)
-  readyAt=g.t+reload+recoil;h.pull=0;c.shake=.071
+  readyAt=g.t+reload+recoil;h.pull=0;c.shake=.071;aimedPoint=null
  }
  function pose(h,dt){
   if(!h)return
@@ -235,21 +276,38 @@ export function firearms(g,w,c,fx,melee,note){
   else if(h.reload>0){h.action='reload';h.phase=1-h.reload/reload}
   else{h.action=h.aiming||h.pull?'aim':'musket';h.phase=h.action==='aim'?1:0}
  }
- function deckTarget(t){
-  let best=Infinity,victim
+ function screened(t,from,to){
+  return closestHit(targets,from,to,{against:v=>v.unit!==t.unit&&v.owner&&!enemy(g,t.host,v.owner)})
+ }
+ function deckTarget(t,assigned,last){
+  const choices=[],own=flagship(g)
+  const range=t.unit.specialist?marksmanSkill(t.unit.grade).range:83
   for(const v of targets){
    if(v.dead||v.unit.level||v.unit.gun||v.feet.y<(v.host.deck||0)-1.4)continue
-   const owner=v.watch?v.host:v.foe?fight?.opponent:flagship(g)
-   if(!owner||!enemy(g,t.host,owner))continue
+   if(!v.owner||!enemy(g,t.host,v.owner))continue
    const d=t.feet.distanceTo(v.feet)
-   if(d>(t.unit.specialist?marksmanSkill(t.unit.grade).range:83))continue
-   // Spread the line's fire across different defenders at similar distances.
-   const rank=d+((v.unit.index??v.unit.variant??0)+t.unit.index)%5*1.65
-   if(rank<best){victim=v;best=rank}
+   if(d>range)continue
+   // Divide the deck between the line. Hired marksmen are an immediate
+   // threat and would otherwise join the defense when we grapple.
+   const key=v.unit.actor||v.unit
+   const focus=t.host===own&&v.host.id===g.target
+   const rank=d+(assigned.get(key)||0)*16-(v.unit.specialist?6:v.unit.musket?3:0)
+    -(focus?32:0)-(key===last?.key?9:0)
+   choices.push({v,key,rank})
   }
-  if(victim){
-   const point=victim.feet.clone();point.y+=1.18
-   return {point,key:victim.unit.actor||victim.unit,host:victim.host}
+  if(!choices.length)return
+  choices.sort((a,b)=>a.rank-b.rank)
+  const eye=t.feet.clone();eye.y+=1.46
+  // In a crowded fleet, check a short list and reassess as the ships move.
+  for(let i=0;i<Math.min(choices.length,4);i++){
+   const {v,key}=choices[i]
+   const point=v.feet.clone();point.y+=1.35
+   // Pick a different lane if this one is screened. Actual rounds still
+   // test the moving deck, guns, rails and bodies throughout their flight.
+   if(screened(t,eye,point))continue
+   if(firstBlock(cover,eye,point))continue
+   assigned.set(key,(assigned.get(key)||0)+1)
+   return {point,key,host:v.host}
   }
  }
  function gunTarget(t){
@@ -275,37 +333,37 @@ export function firearms(g,w,c,fx,melee,note){
  function volley(){
   if(!g.engaged||g.t<6||g.dock!=null||g.t<lastScan+.16)return
   lastScan=g.t
+  const assigned=new Map()
   for(const t of targets){
    const u=t.unit,s=t.host
-   if(!t.watch||!u.musket||u.reloading||t.dead)continue
-   if(s.musketOrder==='Hold'){aiming.delete(u.actor);continue}
-   const aim=s.musketOrder==='Ports'?gunTarget(t)||deckTarget(t):deckTarget(t)||gunTarget(t)
+   if(!t.watch||t.dead)continue
+   if(!u.musket||u.reloading||s.musketOrder==='Hold'){aiming.delete(u.actor);continue}
+   const last=aiming.get(u.actor)
+   const aim=s.musketOrder==='Ports'?gunTarget(t)||deckTarget(t,assigned,last):deckTarget(t,assigned,last)||gunTarget(t)
    if(!aim){aiming.delete(u.actor);continue}
    const p=aim.point,d=t.feet.distanceTo(p)
-   const skill=marksmanSkill(u.grade)
-   if(skill.lead&&aim.host.speed){
-    // Estimate the target's movement during the trigger delay and flight.
-    // Keep the last observed heading: a turn can still evade the shot.
-    const travel=aim.host.speed*(d/ballSpeed+.16)*skill.lead
+   const skill=marksmanSkill(u.grade),drill=crewProfile(s).tier-1
+   if(aim.host.speed){
+    // Track the current bearing until the order to fire. Trained lines
+    // estimate the crossing speed better, but cannot predict a turn.
+    const lead=Math.min(1,(u.specialist?.75+.24*skill.lead:.55)+drill*.09)
+    const travel=aim.host.speed*d/ballSpeed*lead
     p.x-=Math.sin(aim.host.a)*travel
     p.z-=Math.cos(aim.host.a)*travel
    }
    const direction=p.clone().sub(t.feet);direction.y-=1.45
    const yaw=Math.atan2(-direction.x,-direction.z)-s.a,pitch=-Math.atan2(direction.y,d)
-   const last=aiming.get(u.actor)
-   if(last?.key!==aim.key||g.t-last.since<.89+.13*(u.index%9)){
-    // Hold the last sight picture through the trigger pull. Movement and
-    // changes of heel during that interval can carry the victim clear.
-    aiming.set(u.actor,{key:aim.key,since:last?.key===aim.key?last.since:g.t,point:p.clone()})
+   const settle=.54+.05*(u.index%4)+.0016*d-(u.specialist?.08:0)-.05*drill
+   if(last?.key!==aim.key||g.t-last.since<settle){
+    if(last?.key!==aim.key)aiming.set(u.actor,{key:aim.key,since:g.t})
     aimWatch(s,u,'aim',pitch,yaw);continue
    }
    const from=muzzle(u.actor,new V())
    // Call off a shot when a friendly sailor crosses the line of fire.
-   if(closestHit(targets,from,p,{against:v=>v.unit!==u&&v.foe===t.foe}))continue
+   if(screened(t,from,p))continue
    if(!aimWatch(s,u,'fire',pitch,yaw))continue
    aiming.delete(u.actor)
-   p.copy(last.point)
-   const spread=(u.specialist?skill.spread:.032)*d*(1+.42*(g.weather||0))
+   const spread=(u.specialist?skill.spread:.029)*d*(1-.1*drill)*(1+.42*(g.weather||0))
    p.x+=(Math.random()-.5)*spread;p.z+=(Math.random()-.5)*spread
    p.y+=(Math.random()-.5)*spread*.72+4.905*(d/ballSpeed)**2
    launch(u,s,from,p,t.foe,true)

@@ -1,4 +1,5 @@
 import {ammo,dist,hostile,rate,canDock} from './voyage.js'
+import {swings} from './traversal.js'
 import {guards} from './empire.js'
 
 // Buttons use the browser's standard gamepad order. Prompt and input consumers
@@ -47,7 +48,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
  else if(hero?.stair||hero?.onSteps){role='Stairs';mark=(hero.stair||hero.onSteps).level>hero.level?'down':'up'}
  else if(hero?.musket){
   role='Musket';mark='musket'
-  bind('q',6,'eye',hero.aiming?'Lower':'Aim')
+  bind('q',6,'eye',hero.aiming?'Release':'Aim',0,true)
   bind('e',7,'musket',hero.reload>0?'Loading':'Fire',hero.reload)
   bind('x',14,'sword',fight?'Cutlass':'Stow')
   bind('z',0,'jump','Jump')
@@ -60,7 +61,8 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
  else if(fight){
   role=defence?'Repel boarders':hero.host.r?'Landing party':'Boarding'
   mark='sword'
-  bind('j',0,'sword','Slash',0,true)
+  const stroke=hero.attack?.cut?.name||'slash'
+  bind('j',0,'sword',stroke[0].toUpperCase()+stroke.slice(1),0,true)
   bind('q',4,'shield','Guard',0,true)
   bind('e',5,'pistol','Pistol',fight.cd.shoot)
   bind(' ',6,'dodge','Dodge',fight.cd.dash)
@@ -76,6 +78,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   role='Grappled';mark='grapple'
   bind('t',0,'rally','Prepare')
   bind('b',2,'swing',g.t<g.winched?'Winching':'Board',g.winched-g.t)
+  bind('r',5,'swing',swings[g.swingStyle||0])
   bind('g',1,'cut','Cut lines')
   if(hero)view()
  }else if(hero){
@@ -134,5 +137,30 @@ export class PadState{
    if(map[i]?.held&&map[i].glyph===this.last[i])this.held.add(map[i].key)
   }
   return pressed
+ }
+}
+
+// One input owns the sight until release. A second fire command consumes
+// the hold so it cannot fire another shot after a long reload.
+export class AimHold{
+ constructor(trigger){this.trigger=trigger}
+ start(hero,source){
+  if(this.hero||!hero?.musket||hero.stun>0||hero.attack||hero.pull)return false
+  this.source=source;this.hero=hero;hero.aiming=true;hero.aimTime=0
+  return true
+ }
+ fire(hero){
+  if(!hero?.musket)return
+  this.trigger(hero)
+  if(hero===this.hero)this.cancel()
+ }
+ release(hero,source){
+  if(!this.hero||source!==this.source)return
+  if(hero===this.hero&&hero.aiming&&hero.musket&&hero.hp>0&&!(hero.stun>0))this.fire(hero)
+  else this.cancel()
+ }
+ cancel(){
+  if(this.hero){this.hero.aiming=false;this.hero.aimTime=0;this.hero.sight=''}
+  this.hero=null;this.source=null
  }
 }

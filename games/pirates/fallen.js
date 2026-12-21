@@ -1,3 +1,4 @@
+import {crewProfile} from './opposition.js'
 import {makePirate,poseFallen} from './crew.js'
 import {clearLine,freePoint} from './traversal.js'
 import {ground} from './islands.js'
@@ -36,7 +37,7 @@ export function fallenCrew(){
   if(!u.host||![u.x,u.y,u.z].every(Number.isFinite))return
   if(bodies.length>=40)remove(0)
   const variant=u.variant??u.index??serial
-  const model=makePirate(u.color??u.host.color,!!u.hero,variant,!!u.watch,!!u.specialist,u.grade)
+  const model=makePirate(u.color??u.host.color,!!u.hero,variant,!!u.watch,!!u.specialist,Math.max(u.tier||(u.watch&&!u.specialist?crewProfile(u.host).tier:1),u.grade||1))
   model.name='Fallen sailor'
   model.scale.setScalar(u.actor?.scale?.x||1)
   const airborne=u.flight>0&&u.flight<1

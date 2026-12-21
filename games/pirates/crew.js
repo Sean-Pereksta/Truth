@@ -1,6 +1,8 @@
 /* Crown of the Tides — articulated sailors. One skinned draw per sailor.
    Coordinates are ship-local. All orders use the same hatch as the captain. */
 import * as T from '../stonefall/three.module.js';
+import {cutlassPose,cutStart,cutEnd,cuts} from './cutlass.js';
+import {crewProfile} from './opposition.js';
 import {breachDeck} from './voyage.js';
 import {gradeAt,loseSpecialist} from './volunteers.js';
 import {hullHalf} from './ship.js';
@@ -42,7 +44,7 @@ function outfit(color,cap,v,light,specialist,grade){
     pos.push(x+center.x,y+center.y,z+center.z);
     rgb.push(col.r*lum,col.g*lum,col.b*lum);bones.push(b,0,0,0);weights.push(1,0,0,0);
   }
-  function loft(b,c,rings,n=sides,warp=null){
+  function loft(b,c,rings,n=sides,warp=null,open=false){
     const first=pos.length/3;
     for(let i=0;i<rings.length;i++){
       const [h,w,d=w,cx=0,cz=0,shade=1]=rings[i];
@@ -57,6 +59,7 @@ function outfit(color,cap,v,light,specialist,grade){
         }
       }
     }
+    if(open)return;
     const end=first+(rings.length-1)*n;
     for(let i=1;i<n-1;i++)ib.push(first,first+i,first+i+1,end,end+i+1,end+i);
   }
@@ -69,108 +72,300 @@ function outfit(color,cap,v,light,specialist,grade){
       return [a*cos(rz)-e*sin(rz),y+k*cos(rx)-f*sin(rx),k*sin(rx)+f*cos(rx)];
     });
   }
-  // Breeches tucked into turned-down sea boots.
+  const veteran=grade>1,elite=grade>=3;
+  const coat=cap||specialist||veteran,tailored=coat||v%2;
+  const piping=cap||elite?gold:veteran?cream:scarf;
+  const wool=coat?navy:jacket;
+  const oxblood=0x6C3526,gunmetal=0x272C38,brass=0xc18b43;
+  const pants=cap?0x51434A:[0x324257,0x5C514B,0x6B4B38,0x333346,0x404755,0x34445A][v];
+
+  // Paired edge loops follow the curved surface under a seam or strap.
+  function ribbon(b,c,rows){
+    const first=pos.length/3;
+    for(let i=0;i<rows.length;i++){
+      const [x,y,z,w,dy=0,dz=0,lum=1]=rows[i];
+      vertex(b,x-w,y-dy,z-dz,c,lum*.84);
+      vertex(b,x+w,y+dy,z+dz,c,lum);
+      const k=first+i*2;
+      if(i)ib.push(k-2,k,k-1,k-1,k,k+1);
+    }
+  }
+  // The fitted seat closes the waist when twisting into a cut. Raised
+  // boot tops and trouser folds overlap at the articulated knee.
+  loft(0,pants,[[-.094,.127,.092,0,.016,.73],[-.048,.189,.109,0,.012],[.068,.197,.132]]);
   for(const i of [9,11]){
-    loft(i,cap?0x4E4954:navy,[[-.44,.074,.073,0,0,.56],[-.27,.108,.107],[.012,.113,.106]]);
-    const b=i+1;
-    loft(b,leather,[[-.438,.074,.105,0,-.03],[-.337,.072,.071,0,0,.66],[-.114,.087,.085],[-.069,.077],[.043,.07]]);
-    band(b,cap?0x76422A:leather,-.112,.069,.098);
-    loft(b,0x382523,[[-.472,.088,.151,0,-.047],[-.42,.088,.15,0,-.047],[-.378,.071,.115,0,-.017]]);
+    const dir=i===9?-1:1,b=i+1;
+    loft(i,pants,[[-.457,.063,.069,0,0,.56],[-.411,.081,.086,0,-.015],
+      [-.354,.088,.09,0,-.01,.78],[-.29,.096,.108],[-.14,.112,.123],[.019,.106,.12]]);
+    loft(b,leather,[[-.42,.069,.09,0,-.027,.74],[-.353,.071,.075],[-.303,.066,.07,0,.006,.58],
+      [-.186,.082,.083,0,.014],[-.115,.09,.088,0,.006],[-.048,.079,.081],[.022,.069]]);
+    loft(b,cap?oxblood:leather,[[-.139,.095,.096,0,.012,.72],[-.085,.094,.095,0,.005],
+      [-.057,.103,.104,0,.001]]);
+    loft(b,0x392622,[[-.463,.082,.149,0,-.054,.55],[-.421,.082,.148,0,-.056],
+      [-.398,.081,.139,0,-.052],[-.355,.072,.077,0,-.007]]);
+    band(b,dark,-.458,.028,.086,.154,0,-.055);
     if(!light){
-      band(b,dark,-.457,.028,.092,.157,0,-.047);
-      band(b,0x88522E,-.333,.033,.077);
-      if(cap)box(b,gold,0,-.331,-.077,.037,.035,.01);
+      band(i,tint(pants,.84),-.322,.023,.103,.106,0,-.01);
+      band(b,0x875030,-.336,.037,.078,.081);
+      box(b,brass,.061*dir,-.336,-.051,.033,.031,.017);
+      if(coat){
+        band(b,brass,-.062,.011,.103,.1,0,.006);
+        box(b,leather,.075*dir,-.203,.012,.016,.197,.03,-dir*.072);
+      }
     }
   }
-  // Coat, shirt and collar.
-  if(cap)loft(0,navy,[[-.294,.284,.153,0,.043,.65],[-.216,.259,.17,0,.027],[.07,.193,.136]]);
-  loft(1,jacket,[[-.086,.215,.147],[.066,.188,.131],[.34,.241,.148],[.46,.233,.123],[.516,.104,.087]]);
-  band(1,skin,.555,.136,.081);
-  loft(1,cream,[[.274,.016,.017,0,-.141],[.442,.1,.031,0,-.119],[.503,.078,.023,0,-.067]],6);
-  if(cap||v%2){
-    for(const i of [-1,1]){
-      box(1,cap?color:scarf,.099*i,.353,-.14,.052,.245,.026,-i*.355);
-      if(!light)for(let k=0;k<4;k++)band(1,gold,.178+k*.064,.024,.014,.014,i*(.058+.013*k),-.15,6);
+  // A split officer's coat opens over the legs. Each skirt follows the
+  // thigh below its waist seam so walking cannot pierce a rigid cone.
+  if(cap||elite)for(const dir of [-1,1]){
+    const leg=dir<0?9:11;
+    const length=cap?.258:.22;
+    function panel(c,height,trim){
+      const first=pos.length/3,sections=light?5:9;
+      for(let j=0;j<=sections;j++){
+        const a=j/sections*2.96+.2;
+        const drape=.65-.29*cos(a);
+        for(const top of [0,1]){
+          const depth=top&&!trim?-.058:height*drape-(top?.016:0);
+          const offset=top&&!trim?.004:depth*.055;
+          const x=dir*(.053+.175*sin(a)+offset),y=-depth,z=-.155*cos(a)+.01+offset;
+          const w=Math.max(0,Math.min(1,(depth+.045)*3.8));
+          vertex(0,x,y,z,c,(top?1:.77)*(.92+.08*cos(a*6)));
+          bones[bones.length-3]=leg;
+          weights[weights.length-4]=1-w;
+          weights[weights.length-3]=w;
+        }
+        const k=first+j*2;
+        if(j)ib.push(k-2,k-1,k,k,k-1,k+1);
+      }
+    }
+    panel(wool,length,false);
+    if(!light)panel(brass,length+.007,true);
+  }
+
+  // Linen undershirt, then fitted waistcoat and an inset placket.
+  const chest=[[-.066,.198,.14,0,.002,.66],[.072,.174,.118],
+    [.183,.182,.124],[.32,.221,.147],[.4,.233,.133],[.458,.227,.112],[.505,.108,.089]];
+  loft(1,wool,chest);
+  loft(1,skin,[[.44,.097,.083],[.5,.068,.068],[.609,.062,.065,0,-.004]]);
+  // Interpolate the actual chest profile for the lapel edges and baldric.
+  function surface(x,y,offset=0,back=false){
+    let k=1;
+    while(k+1<chest.length&&chest[k][0]<y)k++;
+    const [a,w,d]=chest[k-1],[b,W,D]=chest[k],u=T.MathUtils.clamp((y-a)/(b-a),0,1);
+    const z=(d+(D-d)*u)*Math.sqrt(Math.max(.07,1-(x/(w+(W-w)*u))**2));
+    return (back?1:-1)*(z+offset);
+  }
+  function seam(c,rows,depth=0,back=false){
+    ribbon(1,c,rows.map(([x,y,w,lum=1])=>{
+      const a=surface(x-w,y,depth,back),b=surface(x+w,y,depth,back);
+      return [x,y,(a+b)/2,w,0,(b-a)/2,lum];
+    }));
+  }
+  seam(cream,[[0,.148,.014],[0,.303,.041],[0,.411,.078],[0,.459,.092],[0,.496,.061]],.012);
+  for(const dir of [-1,1]){
+    const lapel=tailored?[[.033,.094,.009],[.058,.25,.018],[.096,.371,.026],
+      [.13,.427,.039],[.097,.44,.024],[.089,.489,.029]]:[[.049,.346,.006],[.1,.438,.044],[.082,.486,.035]];
+    seam(tailored?scarf:cream,lapel.map(([x,y,w])=>[x*dir,y,w]),.02);
+    if(!light&&tailored){
+      seam(piping,lapel.map(([x,y,w])=>[(x+w-.003)*dir,y,.004]),.022);
+      for(let k=0;k<5;k++){
+        const x=dir*(.036+k*.012),y=.14+k*.056;
+        band(1,brass,y,.018,.01,.009,x,surface(x,y,.023),6);
+      }
     }
   }
-  band(1,scarf,.499,.052,.127,.105);
-  band(1,scarf,.042,.102,.212,.147);
-  band(1,leather,-.004,.065,.223,.154);
-  box(1,gold,0,-.002,-.154,.087,.062,.02);
-  box(1,leather,0,-.002,-.168,.056,.032,.009);
-  if(specialist){
-    // Crossbelts and cartridge pouch distinguish the paid firing line.
-    for(const side of [-1,1])box(1,cream,0,.248,-.17,.048,.57,.025,side*.63);
-    box(1,leather,-.174,.031,-.15,.143,.149,.092);
-    box(1,gold,-.174,.042,-.201,.035,.026,.009);
-    box(1,gold,0,.248,-.188,.075,.067,.019);
+  // Knot at the throat and a pleated linen stock.
+  band(1,cap?cream:scarf,.491,.052,.104,.097);
+  if(coat){
+    loft(1,cream,[[.304,.046,.019,0,-.15],[.332,.03,.021,0,-.151,.68],
+      [.372,.051,.018,0,-.147],[.426,.02,.022,0,-.144],[.467,.057,.039,0,-.111]],7);
+    band(1,cream,.464,.035,.046,.025,0,-.12,8);
   }
+  // A coloured wrap, worn belt, buckle and rear waist ties.
+  band(1,scarf,.067,.093,.203,.143);
+  band(1,tint(scarf,.66),.058,.013,.207,.147);
+  band(1,leather,.006,.066,.216,.152);
+  box(1,brass,0,.006,-.154,.09,.061,.02);
+  box(1,leather,0,.006,-.166,.059,.032,.01);
   if(!light){
-    box(1,leather,-.007,.276,-.158,.058,.536,.031,.772);
-    box(1,gold,-.078,.35,-.176,.066,.045,.019,.772);
-    box(0,leather,.216,.025,-.05,.088,.149,.115,-.086);
-    box(0,gold,.22,.043,-.111,.024,.024,.012);
+    box(1,gold,.016,.007,-.174,.041,.007,.006);
+    band(1,0x331f1b,-.018,.013,.217,.153);
+    box(1,scarf,-.175,.074,.077,.066,.071,.073,.14);
+    for(const dir of [-1,1])ribbon(0,dir<0?scarf:tint(scarf,.79),[
+      [-.223+dir*.03,dir*.043-.037,.127,.026,.013],
+      [-.229,.064,.117,.025],[-.171,.147,.101,.027]]);
   }
-  // Sleeves and hands.
-  for(const b of [3,6]){
-    loft(b,cap?navy:shirt,[[-.313,.068],[-.193,.077],[-.084,.091],[.011,.083],[.05,.049]]);
-    band(b,cap?color:cream,-.215,.066,.087);
-    // Volunteers wear one or two brass stripes on both upper sleeves.
-    if(grade>1){
-      band(b,navy,-.108,.142,.098);
-      band(b,gold,-.082,.027,.101);
-      if(grade===3)band(b,gold,-.136,.027,.101);
-    }
-    if(cap){
-      band(b,gold,.016,.049,.124,.101);
-      band(b,0x997036,-.025,.045,.116,.094);
-    }
-    loft(b+1,cap?navy:skin,[[-.262,.048],[-.09,.071],[.004,.064]]);
-    band(b+1,cap?color:leather,-.221,.085,.068);
-    if(cap)band(b+1,gold,-.256,.021,.069);
-    loft(b+2,cap?leather:skin,[[-.069,.032],[-.035,.051,.063],[.037,.052,.061],[.056,.042]]);
-  }
-  // Face, hair, nose, eyes and brows.
-  loft(2,skin,[[.003,.057,.079,0,-.028,.75],[.071,.106,.121,0,-.014],[.187,.133,.136],[.278,.117,.123],[.309,.072]]);
-  loft(2,headHair,[[.048,.105,.054,0,.078],[.186,.145,.12,0,.042],[.275,.137,.143,0,.014],[.33,.04]]);
-  for(const i of [-1,1]){
-    band(2,skin,.14,.065,.025,.032,i*.125,.005);
-    box(2,dark,.052*i,.15,-.129,.029,.026,.014);
+  for(const dir of specialist?[-1,1]:[1]){
+    const strap=specialist?cream:leather;
+    const rows=[[.143,.046,.035],[.104,.111,.034],[.028,.229,.033],[-.03,.32,.031],
+      [-.083,.394,.032],[-.137,.46,.032],[-.142,.483,.03]].map(([x,y,w])=>[x*dir,y,w]);
+    for(const back of [false,true])seam(strap,rows,back?.013:.039+(dir===-1?.005:0),back);
+    box(1,strap,-.142*dir,.472,-.008,.068,.025,.18);
     if(!light){
-      box(2,headHair,.053*i,.181,-.131,.061,.014,.012,i*.198);
-      box(2,0xFFF6D2,.055*i,.156,-.137,.009,.01,.005);
-      box(2,headHair,.112*i,.136,-.06,.023,.092,.045);
-      if(i===-1)band(2,gold,.084,.047,.013,.014,i*.131,-.013,6);
+      const y=dir<0?.344:.358,x=-dir*(y-.27)*.69;
+      box(1,brass,x,y,surface(x,y,.039),.078,.049,.018,dir*.54);
+      box(1,strap,x,y,surface(x,y,.05),.056,.023,.012,dir*.54);
     }
   }
-  loft(2,tint(skin,.86),[[.097,.025,.032,0,-.149],[.17,.017,.013,0,-.131]],5);
-  if(cap||v%2){
-    loft(2,headHair,[[-.039,.043,.053,0,-.075],[.028,.089,.092,0,-.051],[.071,.101,.067,0,-.063]]);
-    for(const i of [-1,1])box(2,headHair,.04*i,.083,-.139,.088,.026,.026,-i*.2);
+  // A cartridge box and brass catch distinguish the firing line.
+  if(specialist)box(1,gold,0,.266,-.192,.07,.052,.016,.785);
+  if(specialist||!light){
+    const x=specialist?-.152:.163;
+    box(1,leather,x,.013,-.122,.121,.121,.086);
+    box(1,oxblood,x,.039,-.16,.128,.062,.031);
+    box(1,brass,x,.026,-.179,.023,.022,.008);
   }
-  box(2,0x642B22,0,.059,-.141,.058,.009,.01);
-  band(2,scarf,.236,.074,.147,.154);
-  if(cap){
-    // Swept triangular brim and bullion binding.
-    loft(2,navy,[[.246,.18,.181],[.37,.142,.154],[.41,.083,.086]]);
-    function curl(x,y,z,a,i){
-      const wave=(1-cos(a*3))*.5,fold=(i===0&&y<.3)?0:wave;
-      return [x*(1-fold*.32),y+fold*.079,z*(1-fold*.32)];
+  if(coat&&!light){
+    // Visible from the helm as well as on the enemy deck.
+    box(1,leather,.03,.014,.155,.192,.126,.082,.085);
+    box(1,oxblood,.03,.037,.192,.197,.066,.027,.085);
+    for(const dir of [-1,1])box(1,brass,.03+dir*.064,.016,.209,.02,.02,.009);
+    for(const dir of [-1,1])seam(tint(wool,1.8),[
+      [.074*dir,.126,.005],[.104*dir,.248,.004],[.125*dir,.354,.006],[.166*dir,.438,.005]],.005,true);
+  }
+  // Dropped sleeve heads roll over the upper-arm joint. Tapered cuffs
+  // meet the heel of the palm even when the wrist turns to parry.
+  for(const b of [3,6]){
+    const dir=b===3?-1:1,glove=cap||elite;
+    loft(b,coat?wool:shirt,[[-.338,.062],[-.253,.076],[-.221,.084,.082,0,0,.77],
+      [-.133,.078],[-.075,.092],[.009,.085],[.05,.058],[.066,.026]]);
+    if(!coat){
+      band(b,cream,-.241,.073,.087);
+      band(b,tint(shirt,.68),-.217,.011,.088);
     }
-    loft(2,0x20212D,[[.252,.145,.14],[.295,.313,.287],[.327,.316,.289]],24,curl);
-    loft(2,gold,[[.32,.319,.291],[.337,.319,.292]],24,curl);
-    box(2,gold,0,.306,-.286,.048,.052,.013,.785);
-    loft(2,color,[[.306,.018,.018,.136,.014],[.449,.058,.056,.216,.048],[.506,.033,.045,.269,.091],[.512,.008,.01,.334,.122]],7);
+    if(veteran){
+      band(b,scarf,-.126,.106,.089);
+      band(b,piping,-.104,.021,.093);
+      if(elite)band(b,gold,-.147,.021,.094);
+    }
+    if(cap||elite){
+      loft(b,brass,[[-.024,.105,.102],[.003,.117,.106],[.046,.11,.096],[.074,.077,.067]]);
+      band(b,gold,.022,.016,.119,.109);
+      if(!light)for(let k=-2;k<=2;k++)band(b,brass,-.025,.074,.013,.013,dir*.088*cos(k*.356),.089*sin(k*.356),5);
+    }
+    loft(b+1,coat?wool:skin,[[-.315,.038],[-.265,.043],[-.199,.049],[-.089,.07],
+      [-.027,.068],[.017,.058],[.052,.032]]);
+    const cuff=coat?scarf:leather;
+    loft(b+1,cuff,[[-.264,.056],[-.239,.059],[-.169,.067],[-.158,.071]]);
+    band(b+1,coat?piping:oxblood,-.171,.016,.072);
+    if(coat)band(b+1,cream,-.266,.026,.05);
+    if(!light)box(b+1,brass,dir*.061,-.211,-.01,.012,.03,.021);
+    const hand=glove?leather:skin;
+    loft(b+2,hand,[[-.056,.033,.039],[-.028,.045,.051],[.035,.043,.05],[.066,.03,.035]]);
+    if(!light){
+      // Four fingers fold over the shaft, with a thumb across the index.
+      for(let n=0;n<4;n++){
+        const y=n*.024-.043;
+        loft(b+2,tint(hand,.84+n*.044),[[y-.011,.025,.019,-dir*.011,-.038,.68],
+          [y,.043,.027,-dir*.007,-.034],[y+.011,.034,.021,-dir*.009,-.034]],6);
+      }
+      box(b+2,hand,-dir*.04,.016,-.017,.026,.061,.034,-dir*.36,.61);
+    }
+  }
+  // Sculpted jaw, cheek and brow planes. The eyes follow the slope of
+  // the face and sit behind a projecting brow.
+  const n=light?8:14,beard=cap||v===1||v===5,moustache=beard||v===3;
+  const jaw=[.079,.086,.074,.087,.07,.08][v];
+  const shadow=tint(skin,.53),flush=tint(skin,.82);
+  loft(2,skin,[[.002,.043,.056,0,-.049,.67],[.025,jaw,.084,0,-.027,.9],
+    [.066,.091,.101,0,-.011],[.099,.098,.107,0,-.006,1.04],
+    [.123,.097,.107,0,-.002,.86],[.145,.1,.112,0,-.002],
+    [.187,.102,.116,0,0],[.229,.088,.102],[.251,.044,.056]],n);
+  loft(2,headHair,[[.022,.071,.039,0,.069],[.069,.105,.086,0,.038],
+    [.133,.111,.105,0,.027],[.2,.11,.115,0,.017],[.243,.066,.072,0,.011],[.257,.027]],n);
+  for(const i of [-1,1]){
+    loft(2,skin,[[.076,.012,.016,i*.099,-.002],[.111,.018,.02,i*.102,0],[.132,.013,.014,i*.106,.003]],6);
+    const x=.037*i,eye=.119;
+    if(!light){
+      band(2,shadow,.106,.029,.009,.013,i*.109,-.009,6);
+      ribbon(2,shadow,[[x,.096,-.106,.006,0,.004*i],[x,.112,-.107,.023,.002*i,.008*i],
+        [x,.128,-.108,.022,.003*i,.008*i],[x,.137,-.108,.009,.003*i,.004*i]]);
+      loft(2,0xF3DAB8,[[eye-.008,.011,.004,x,-.106],[eye,.02,.007,x,-.106],
+        [eye+.007,.014,.004,x,-.106]],7,(a,y,z)=>[a,y+a*i*.08,z+i*a*.36]);
+      band(2,headHair,eye,.016,.009,.005,x,-.111,8);
+      box(2,dark,x,eye+.001,-.115,.01,.013,.005);
+      box(2,0xFFF8DF,x-.002,eye+.004,-.118,.004,.005,.002);
+      ribbon(2,headHair,[[.014*i,.132,-.117,.004,.006*i],[.045*i,.141,-.109,.004,.007*i,.002*i],[.069*i,.137,-.09,.003,.002*i,.002*i]]);
+      // Tapered locks frame the ears and bind at the nape.
+      loft(2,headHair,[[beard?.036:.073,.006,.013,.085*i,-.053],[.119,.012,.027,.091*i,-.039],
+        [.18,.019,.044,.087*i,-.034],[.208,.02,.041,.08*i,-.021]],6);
+      if(i===-1){
+        band(2,gold,.07,.032,.009,.009,i*.11,-.007,6);
+        band(2,brass,.057,.009,.012,.012,i*.11,-.008,6);
+      }
+    }else{
+      box(2,dark,x,eye,-.106,.024,.014,.009);
+      box(2,headHair,x,.139,-.107,.045,.01,.011,i*.15);
+    }
+  }
+  loft(2,flush,[[.075,.011,.011,0,-.117,.75],[.084,.018,.019,0,-.121],
+    [.092,.014,.018,0,-.123],[.134,.009,.012,0,-.11],[.143,.011,.009,0,-.106]],7);
+  if(!light)for(const i of [-1,1])band(2,shadow,.081,.007,.005,.006,.013*i,-.127,6);
+  if(beard){
+    const drop=cap?.044:v===5?.021:.013;
+    loft(2,headHair,[[-drop,.025,.032,0,-.078,.62],[.006,.059,.056,0,-.063,.77],
+      [.033,.08,.069,0,-.053],[.058,.087,.053,0,-.06]],
+      n,(x,y,z,a,k)=>[x,y+(k/3)*.013*(1-cos(a)),z]);
+    if(!light)for(const i of [-1,0,1]){
+      loft(2,tint(headHair,1.43),[[-drop+.007,.008,.006,.011*i,-.104],
+        [.017,.019,.013,.028*i,-.105],[.033,.017,.008,.03*i,-.109]],6);
+    }
+  }
+  ribbon(2,0x622E29,[[-.032,.049,-.109,.003,.001],[-.013,.049,-.116,.003,.004],
+    [0,.048,-.118,.003,.003],[.013,.049,-.116,.003,.004],[.032,.05,-.109,.003,.001]]);
+  if(moustache)for(const i of [-1,1]){
+    ribbon(2,headHair,[[.002*i,.067,-.124,.003,.008],[.017*i,.066,-.126,.004,.011],
+      [.035*i,.058,-.119,.003,.009],[.06*i,.048,-.104,.003,.006],[.071*i,.055,-.089,.001,.002]]);
+  }
+  if(!light)for(const i of [-1,0,1]){
+    const y=(v%3===0||cap)?.008:-.036;
+    loft(2,tint(headHair,1-.14*i),[[y,.013,.022,i*.05,.097],[.061,.035,.041,i*.063,.078],
+      [.131,.038,.038,i*.061,.071]],7);
+  }
+  const bandana=cap?red:scarf;
+  loft(2,bandana,[[.158,.112,.127,0,0,.77],[.187,.12,.136],[.21,.114,.129]],n,
+    (x,y,z)=>[x,y+.08*x,z]);
+  if(cap||elite||(specialist&&veteran)){
+    // A soft felt crown and a single upturned, three-point brim. Bind
+    // the edge on the same profile to avoid cracks through the folds.
+    const felt=cap?0x181C2A:gunmetal,nHat=light?15:30;
+    loft(2,felt,[[.188,.134,.145],[.243,.131,.141],[.307,.099,.113],[.329,.065,.073]],n);
+    function curl(x,y,z,a){
+      const wave=(1-cos(a*3))*.5;
+      return [x*(1-wave*.34),y+wave*.071,z*(1-wave*.34)];
+    }
+    loft(2,felt,[[.172,.125,.135],[.191,.173,.17],[.227,.244,.231],[.247,.25,.235]],nHat,curl,true);
+    loft(2,cap||elite?gold:cream,[[.24,.251,.237],[.254,.251,.237],[.257,.242,.227]],nHat,curl,true);
+    box(2,brass,0,.235,-.226,.033,.035,.01,.785);
+    if(cap){
+      // The plume is swept back towards the long axis of the hat.
+      loft(2,cream,[[.225,.012,.012,.136,.04],[.296,.037,.046,.162,.07],
+        [.339,.028,.069,.194,.131],[.358,.016,.056,.21,.2],[.337,.004,.006,.22,.286]],8);
+      band(2,gold,.251,.037,.023,.025,.146,.049);
+    }
   }else{
-    loft(2,scarf,[[.241,.144,.151],[.304,.133,.129],[.346,.057,.074,0,.036]]);
-    box(2,scarf,.102,.182,.146,.058,.161,.067,.35,-.4);
+    const capColor=specialist||v===2?navy:bandana;
+    loft(2,capColor,[[.192,.116,.131],[.225,.115,.122,0,.009],
+      [.263,.08,.091,.013,.023],[.273,.035,.052,.024,.035]],n);
+    box(2,bandana,.054,.167,.119,.058,.057,.055,.35,-.4);
+    for(const i of [-1,1])ribbon(2,bandana,[[.091+i*.02,.033-i*.029,.149,.022,.013*i],
+      [.083,.101,.161,.027],[.055,.169,.128,.023]]);
   }
-  // Separate bones let the hand change between cutlass, mallet and flintlock.
-  band(13,leather,0,.188,.024);
-  band(13,gold,.103,.04,.032);
-  band(13,gold,-.091,.036,.096,.055);
-  loft(13,0xD3E3ED,[[-.912,.006,.004,0,.142],[-.798,.047,.014,0,.074],[-.583,.042,.016,0,.023],[-.1,.031,.013]],5);
-  box(13,gold,-.072,.001,0,.019,.174,.024,.14);
+  const uniform={vertices:pos.length/3,indices:ib.length};
+  // Full tang cutlass. The terminal vertex lies exactly on the collision
+  // ray. A narrow polished cutting edge follows the fuller to the point.
+  band(13,leather,.008,.168,.021);
+  band(13,brass,.094,.033,.031);
+  band(13,gold,-.082,.027,.075,.048);
+  loft(13,0xC9D7DA,[[-1.05,.001,.001],[-.961,.034,.01,0,-.036],
+    [-.773,.04,.013,0,-.043],[-.427,.034,.011,0,-.019],[-.096,.029,.013]],6);
+  if(!light){
+    ribbon(13,0xf0f7ff,[[0,-1.048,0,.001],[.028,-.961,-.037,.006],
+      [.034,-.773,-.043,.006],[.028,-.427,-.019,.006],[.024,-.096,0,.005]]);
+    for(let i=0;i<4;i++)band(13,brass,-.05+i*.034,.006,.022);
+  }
+  loft(13,brass,[[-.08,.018,.022,-.052],[-.051,.015,.019,-.073],
+    [.029,.011,.016,-.072],[.08,.012,.016,-.051],[.099,.012,.012,-.012]],6);
   band(14,leather,-.088,.386,.025);
   box(14,iron,0,-.274,0,.088,.102,.237);
   box(15,leather,0,-.064,-.027,.068,.238,.072,0,-.327);
@@ -216,6 +411,7 @@ function outfit(color,cap,v,light,specialist,grade){
   geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4));
   geo.setIndex(ib);geo.computeVertexNormals();
   geo.boundingSphere=new T.Sphere(new T.Vector3(0,1,0),2.25);
+  geo.userData.uniform=uniform;
   uniforms.set(key,geo);
   return geo;
 }
@@ -235,9 +431,34 @@ function sailor(color,captain,variant,ambient,specialist=false,grade=1){
   body.add(bones[0]);
   body.bind(new T.Skeleton(bones));
   group.add(body);
-  rigs.set(group,{bones,body,captain,ambient,variant,armed:!ambient});
+  rigs.set(group,{bones,body,captain,ambient,variant,armed:!ambient,coat:captain||specialist||grade>1});
   pose(group,0,0);
   return group;
+}
+
+// Freeze the watch model in its resting pose for the lower-deck instances.
+// Bake only the clothing and body. Weapons and muzzle flashes follow them
+// in the indexed mesh and are never visible on an idle reserve.
+const resting=new WeakMap();
+export function restingUniform(color,variant,grade){
+  const source=outfit(color,false,variant,true,false,grade);
+  if(resting.has(source))return resting.get(source);
+  const group=sailor(color,false,variant,true,false,grade);
+  group.updateMatrixWorld(true);
+  const {body}=rigs.get(group),{vertices,indices}=source.userData.uniform;
+  const geo=new T.BufferGeometry(),p=new T.Vector3(),xyz=new Float32Array(3*vertices);
+  for(let i=0;i<vertices;i++){
+    p.fromBufferAttribute(source.attributes.position,i);
+    body.applyBoneTransform(i,p).toArray(xyz,3*i);
+  }
+  body.skeleton.dispose();
+  geo.setAttribute('position',new T.BufferAttribute(xyz,3));
+  geo.setAttribute('color',new T.BufferAttribute(source.attributes.color.array.slice(0,3*vertices),3));
+  geo.setIndex(new T.BufferAttribute(source.index.array.slice(0,indices),1));
+  geo.computeVertexNormals();
+  geo.userData.shared=true;
+  resting.set(source,geo);
+  return geo;
 }
 
 export function grip(group,out){
@@ -315,43 +536,119 @@ function musketPose(b,action,f,pitch,time,moving){
   }
   reachGrip(b,3,leftHand);reachGrip(b,6,rightHand);
 }
-export function pose(group,time,move=0,action='idle',phase=0,pitch=0){
+
+// Work in ribcage space for the two-bone solver. Place the feet first,
+// rotate through the hips and shoulder, then reach the shared attack path.
+const inverseTorso=new T.Quaternion(),torso=new T.Quaternion();
+const target=new T.Vector3(),blade=new T.Vector3();
+const restArm=Array.from({length:3},()=>new T.Quaternion());
+function swordPose(b,action,phase){
+  const [x,y,z,tx,ty,tz]=cutlassPose(action,phase);
+  const thrust=action==='thrust',over=action==='overhead';
+  const motion=ramp(phase,0,cutStart)*(1-ramp(phase,cutEnd,1));
+  const step=thrust?ramp(phase,.27,.47)*(1-ramp(phase,.47,.8)):motion;
+  const turn=thrust?-.78:over?-.46:-.66-x*1.46;
+  const lean=thrust?.44*step:over?(.51-.32*(y-.84))*motion:.307*motion;
+  const squat=over?.14+(1.78-y)*.36:thrust?.39:.31;
+  const bend=squat*motion;
+  let standingHeight=0;
+  b[0].position.z=thrust?-.142*step:-.08*motion;
+  b[0].rotation.y=turn*.36*motion;
+  b[1].rotation.set(-lean,turn*.64*motion,0,'YXZ');
+  b[2].rotation.set(lean*.48,-turn*.75*motion,-.07*motion,'YXZ');
+  for(const side of [-1,1]){
+    const k=side<0?9:11;
+    b[k].rotation.set(.05+bend-side*.24*step,-turn*.28*motion,side*(.035+.14*motion));
+    b[k+1].rotation.set(-.089-bend*2,0,0);
+    // Project the sole ellipse onto the ground normal. The lower of the
+    // two feet supports the lunge while the trailing boot lifts.
+    target.set(0,1,0).applyQuaternion(armInv.copy(b[k].quaternion).invert());
+    const thigh=.411*target.y;
+    target.applyQuaternion(armInv.copy(b[k+1].quaternion).invert());
+    const bottom=.472*target.y+.055*target.z+Math.hypot(.086*target.x,.154*target.z);
+    standingHeight=Math.max(standingHeight,thigh+bottom);
+  }
+  b[0].position.y=.885+motion*(standingHeight-.885);
+  // Counterbalance with the free arm rather than mirroring the sword.
+  b[6].rotation.set(-.055-.68*motion,.34*motion,.16+.55*motion);
+  b[7].rotation.set(.25+.79*motion,0,0);
+  torso.copy(b[0].quaternion).multiply(b[1].quaternion);
+  inverseTorso.copy(torso).invert();
+  target.set(x,y,z).sub(b[0].position);
+  target.y-=b[1].position.y;
+  target.applyQuaternion(inverseTorso);
+  // Shift weight over the lead foot only as far as the stroke needs.
+  blade.subVectors(target,b[3].position);
+  const extra=blade.length()-.593;
+  if(extra>0){
+    blade.setLength(extra);
+    target.sub(blade);
+    b[0].position.addScaledVector(blade.applyQuaternion(torso),motion);
+  }
+  for(let i=0;i<3;i++)restArm[i].copy(b[i+3].quaternion);
+  reachGrip(b,3,target);
+  blade.set(tx-x,ty-y,tz-z).normalize().applyQuaternion(inverseTorso);
+  b[5].quaternion.multiply(armInv.setFromUnitVectors(down,blade));
+  if(motion<1)for(let i=0;i<3;i++)b[3+i].quaternion.slerp(restArm[i],1-motion);
+}
+
+function ropePose(b,f,style){
+  const tuck=style===1,wide=style===2;
+  const arc=sin(f*pi),lead=sin((f-.36)*pi);
+  b[0].position.y=.885;
+  b[0].rotation.y=arc*(wide?.46:-.12);
+  b[1].rotation.set(.16+.09*lead,-b[0].rotation.y*.6,.11*lead);
+  b[2].rotation.set(-.14,.14*lead,-.09*lead);
+  // grip() returns the upper hand. Bring the lower fist close to it
+  // and swing the legs through at the bottom of the pendulum.
+  reachGrip(b,3,leftHand.set(-.042,.982,-.196));
+  reachGrip(b,6,rightHand.set(.003,.824,-.218));
+  for(let i=0;i<2;i++){
+    const side=i*2-1,k=9+i*2;
+    b[k].rotation.set(.24+arc*(tuck?1.38:.75)+lead*.56+side*(wide?.63:tuck?.1:.31),0,
+      side*(.095+(wide?.34:.061)*arc));
+    b[k+1].rotation.set(-.38-arc*(tuck?1.68:1.05)-.26*side*lead,0,0);
+  }
+}
+
+const swings=new Set(cuts.map(c=>c.name));
+export function pose(group,time,move=0,action='idle',phase=0,pitch=0,swingStyle=0){
   const rig=rigs.get(group);
   if(!rig)return;
   const b=rig.bones,t=time+rig.variant*2.13,step=t*10.9,breath=sin(t*2.31),swing=sin(step)*move;
-  const hit=action==='slash',hurt=action==='hurt',aim=action==='shoot',guard=action==='guard';
+  const hit=swings.has(action),hurt=action==='hurt',aim=action==='shoot',guard=action==='guard';
   const fix=action==='repair',work=action==='load'||action==='sail';
   const f=Math.min(1,Math.max(phase,0)),weight=sin(f*pi);
   const reach=sin(t*3.4),hammer=sin(t*9.2);
-  const crouch=fix?.55:work?.34+.09*reach:guard?.29:hit?.27*weight:0;
-  const sweep=hit?weight*cos(f*pi*1.65-.76):0;
-  b[0].position.y=.885-.038*swing*swing-.397*crouch*crouch;
+  const crouch=fix?.55:work?.34+.09*reach:guard?.29:0;
+  b[0].position.set(0,.885-.038*swing*swing-.397*crouch*crouch,0);
   b[0].rotation.y=-swing*.13;
   b[1].rotation.set(hurt?.58*weight:fix?-.49:work?-.45-reach*.14:-.017+.022*breath-.092*move-.22*crouch,
-    .25*swing+.87*sweep, hurt?.32*weight:.045*swing);
-  b[2].rotation.set(.024*breath,-.125*swing-.5*sweep+.159*sin(.91*t),0);
+    .25*swing, hurt?.32*weight:.045*swing,'XYZ');
+  b[2].rotation.set(.024*breath,-.125*swing+.159*sin(.91*t),0,'XYZ');
   for(let i=0;i<2;i++){
     const side=i*2-1, k=9+i*2, j=3+i*3;
     const knee=move*Math.max(0,cos(step)*side)*.78;
     b[k].rotation.set(.05+.57*swing*side+crouch+knee*.48,0,side*(.035+crouch*.21));
     b[k+1].rotation.x=-.089-crouch*2-knee;
-    b[j].rotation.set(-.055-.55*swing*side,0,side*(.159+.026*breath));
+    b[j].rotation.set(-.055-.55*swing*side,0,side*(.159+.026*breath),'XYZ');
     b[j+1].rotation.set(.256+.19*move,0,0);
-    b[j+2].rotation.set(.61,0,0);
+    b[j+2].rotation.set(.87,0,side*.17);
     if(work){
       b[j].rotation.set(1.12+.22*reach+(action==='sail'?.9:0),side*.15,side*.1);
       b[j+1].rotation.x=.45-.28*reach;
     }
   }
-  if(action==='swing'||action==='jump'){
-    const hanging=action==='swing'
+  if(action==='swing'){
+    ropePose(b,f,swingStyle);
+  }else if(action==='jump'){
     b[0].rotation.y=0
-    b[1].rotation.set(hanging?.1:-.17,0,0)
+    b[1].rotation.set(-.17,0,0)
     for(let i=0;i<2;i++){
       const j=3+i*3,k=9+i*2,side=2*i-1
-      b[j].rotation.set(hanging?2.17-i*.23:.71-weight*.48,0,hanging?-.38*side:side*.78)
-      b[j+1].rotation.x=hanging?.51:.37
-      b[k].rotation.set(.18+weight*(hanging?1.14:.78)-side*.24,0,side*.1)
+      b[j].rotation.set(.71-weight*.48,0,side*.78)
+      b[j+1].rotation.x=.37
+      b[k].rotation.set(.18+weight*.78-side*.24,0,side*.1)
       b[k+1].rotation.x=-.39-weight*.98
     }
   }else if(fix){
@@ -359,10 +656,7 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0){
     b[4].rotation.x=.67+.41*hammer;b[5].rotation.x=.07;
     b[6].rotation.set(1.46,0,.079);
   }else if(hit){
-    b[3].rotation.set(.12+weight*1.29,sweep*1.5,-.21-.47*sweep,'YXZ');
-    b[4].rotation.x=.25+.64*Math.max(sweep,0);
-    b[5].rotation.x=.55-.61*weight+.28*sweep;
-    b[6].rotation.x=-.58*weight;
+    swordPose(b,action,f);
   }else if(guard){
     b[3].rotation.set(.97,-.41,-.2,'YXZ');b[4].rotation.x=1.02;b[5].rotation.set(.89,-.2,.53);
     b[6].rotation.x=.79;b[7].rotation.x=1.26;
@@ -371,7 +665,7 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0){
   }else if(hurt){
     b[3].rotation.z=-.3-weight;b[6].rotation.z=.3+weight;
   }
-  b[13].scale.setScalar(rig.armed&&!fix&&!aim&&action!=='swing'?1:.00001);
+  b[13].scale.setScalar((rig.armed||hit)&&!fix&&!aim&&action!=='swing'?1:.00001);
   b[14].scale.setScalar(fix?1:.00001);
   b[15].scale.setScalar(aim?1:.00001);
   for(let k=16;k<=19;k++)b[k].scale.setScalar(.00001);
@@ -398,16 +692,16 @@ export function poseFallen(group,elapsed,variant=0){
   const roll=ramp(t,.11,.84);
   const bounce=ramp(t,.63,.69)*(1-ramp(t,.69,.8));
   const settle=ramp(t,.84,.93)*(1-ramp(t,.93,1.09));
-  const rest=rig.captain?.188:.14;
+  const rest=rig.coat?.212:.15;
   const fall=.885-(.885-rest)*drop*drop+.044*bounce;
   const hip=pi*.5*roll;
-  const y=rig.captain?Math.max(fall,.294*cos(hip)+.19*sin(hip)):fall;
-  const lean=rig.captain?.045:.025;
+  const y=rig.coat?Math.max(fall,.283*cos(hip)+.221*sin(hip)):fall;
+  const lean=rig.coat?.045:.025;
   const chest=hip+.26*recoil-lean*roll-.09*settle;
   b[0].position.set(0,y,.24*ramp(t,.025,.75));
   b[0].rotation.set(hip,0,0);
   b[1].rotation.set(chest-hip,lead*.24*recoil,lead*.072*roll);
-  b[2].rotation.set(-.22*recoil-(rig.captain?.267:.055)*roll-.25*settle,
+  b[2].rotation.set(-.22*recoil-(rig.coat?.267:.055)*roll-.25*settle,
     lead*.19*recoil+(.55+.18*style)*ramp(t,.47,1.24),lead*.08*roll);
   for(let i=0;i<2;i++){
     const side=2*i-1,k=9+i*2,j=3+i*3,near=side===lead;
@@ -423,10 +717,10 @@ export function poseFallen(group,elapsed,variant=0){
     const land=ramp(t,.54,near?.93:1.05);
     const reach=near?wide:narrow;
     const lift=.63*swing+.27*recoil;
-    const lower=(rig.captain?.438:.246)-lean*cos(reach);
+    const lower=(rig.coat?.438:.246)-lean*cos(reach);
     b[j].rotation.set(lift-(.63+lower)*land,0,
       side*(.16+(reach-.16)*swing+.18*recoil),'ZXY');
-    b[j+1].rotation.set(.24+.25*recoil+(rig.captain?.155:-.025)*land,0,-side*(near?.32:.15)*land);
+    b[j+1].rotation.set(.24+.25*recoil+(rig.coat?.155:-.025)*land,0,-side*(near?.32:.15)*land);
     b[j+2].rotation.set(.54*(1-land),side*.45*land,0);
   }
   for(let k=13;k<=19;k++)b[k].scale.setScalar(.00001);
@@ -691,7 +985,7 @@ export function deckCrew(group,s,time,dt,detail){
     if(h.workers===undefined)Object.defineProperty(h,'workers',{value:0,writable:true,configurable:true});
     else h.workers=0;
   }
-  const people=watch.people;
+  const people=watch.people,tier=crewProfile(s).tier;
   const capacity=detail===2?Math.min(ordinarySlots,Math.ceil(s.length*.38),s.guns+4):detail===1?4:0;
   const staging=!!s.detached?.size;
   let count=0,spares=s.crew;
@@ -709,7 +1003,7 @@ export function deckCrew(group,s,time,dt,detail){
   for(let i=0;i<count;i++){
     let m=people[i];
     if(!m){
-      const actor=sailor(s.color,false,i,true);
+      const actor=sailor(s.color,false,i,true,false,tier);
       actor.scale.setScalar(.916+.024*(i%5));watch.crew.add(actor);
       const t=station(s,i,'Battle',[]);
       actor.position.set(t.x,s.deck-2.65*t.level,t.z);

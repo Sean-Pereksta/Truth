@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {commands, firstPad, keyName, padNames, PadState} from './controls.js'
+import {commands, firstPad, keyName, padNames, PadState, AimHold} from './controls.js'
 import {newGame, flagship, rate} from './voyage.js'
 
 const pad = (index,...down) => ({
@@ -156,4 +156,44 @@ test('Holding a shared keyboard equivalent across a station change cannot start 
     assert.deepEqual(state.read(key,dest),[button])
     assert.deepEqual(state.held,new Set([dest[button].key]))
   }
+})
+
+test('Each sight hold fires on its own release, never on a stale release or after stowing',()=>{
+ const hero={musket:true,hp:100},shots=[]
+ const hold=new AimHold(h=>shots.push(h.aiming))
+ for(const source of ['keyboard','pad',7]){
+  assert.ok(hold.start(hero,source))
+  assert.equal(hold.start(hero,'other'),false)
+  hold.release(hero,'other')
+  assert.equal(hero.aiming,true)
+  hold.release(hero,source)
+  hold.release(hero,source)
+  assert.equal(hero.aiming,false)
+ }
+ assert.deepEqual(shots,[true,true,true])
+ for(const interrupt of [()=>hold.cancel(),()=>hero.stun=1,()=>hero.musket=false,()=>hero.hp=0]){
+  Object.assign(hero,{musket:true,stun:0,hp:100})
+  hold.start(hero,5)
+  interrupt()
+  hold.release(hero,5)
+  assert.equal(hero.aiming,false)
+ }
+ assert.equal(shots.length,3)
+ hero.hp=100
+ hold.start(hero,'pad')
+ hold.fire(hero)
+ hold.release(hero,'pad')
+ assert.equal(shots.length,4)
+})
+
+test('Pad prompts distinguish holding the sight from guarding and allow cycling the crossing',()=>{
+ const ctx=voyage(),armed=crew(ctx)
+ armed.hero.musket=true
+ verify(armed,'Musket',{6:['q','Aim',true],7:['e','Fire']})
+ armed.hero.aiming=true
+ verify(armed,'Musket',{6:['q','Release',true]})
+ for(const [i,name] of ['Swing','High arc','Vault'].entries()){
+  ctx.g.swingStyle=i
+  verify({...ctx,l:ctx.b},'Grappled',{5:['r',name]})
+ }
 })

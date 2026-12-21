@@ -73,7 +73,7 @@
  #panel .pad-help{font-size:10px}
 }
 @media(max-width:720px){
- #hud #compass{top:70px;white-space:normal;max-width:80%}
+ #hud #compass{top:max(70px,calc(var(--inset) + var(--stores,60px) + 2px));white-space:normal;max-width:80%}
  #hud #compass small{font-size:10px}
  #hud #controls{flex-wrap:wrap}
  #hud #tools{max-width:calc(100% - 185px);flex-wrap:nowrap}
@@ -116,3 +116,17 @@
 #markers .pip.enemy:after{content:"";position:absolute;left:6px;top:5px;border:4px solid transparent;border-top-color:var(--red);filter:drop-shadow(0 1px 1px #230907)}
 #markers .pip b,#markers .bearing b{position:absolute;bottom:7px;left:10px;transform:translateX(-50%);white-space:nowrap;color:#ffb396;border:1px solid #ee76675c;background:#251919eb;padding:3px 6px;border-radius:5px;font:600 11px system-ui}
 #markers .bearing b{bottom:20px;left:calc(50% + var(--label-offset));transform:translateX(-50%)}
+
+#combat .matchup{min-width:0;line-height:1.4}
+#combat .scout{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:3px 10px;font-size:.96em;font-weight:600;margin-top:3px}
+#combat .scout span{display:inline-flex;gap:4px;align-items:center;color:#afeee3;white-space:nowrap}
+#combat .scout .helm-icon{width:1.1em;height:1.1em}
+#combat .scout .crew-rank{color:#fff2d0}
+#combat .scout .rank2,#combat .scout .loss{color:#ffcd78}
+#combat .scout .rank3,#combat .scout .risk{color:#ff9c7e}
+@media(min-width:721px){body:has(.matchup) #toast{bottom:calc(var(--base,16px) + 125px)}}
+@media(max-width:720px){
+ #toast{top:max(18%,calc(var(--stores,60px) + 43px))}
+ #hud[data-input=touch] #combat:has(.matchup){bottom:calc(var(--base) + max(86px,var(--rail,52px)) + 5px)}
+ #combat .scout{gap:2px 7px}
+}

@@ -164,13 +164,21 @@ export function swingRoute(s,b,side,station){
  }
  return best
 }
-export function swingSample(s,b,from,to,p){
+// The same launch and landing stay clear of the rails for all three paths.
+export const swings=['Swing','High arc','Vault']
+export function crossingTime(s,b,style=0){
+ return [1.14,1.43,.94][style]+Math.abs(s.deck-b.deck)*.06
+}
+export function swingSample(s,b,from,to,p,style=0){
  // Transform the landing point through both live hulls. Even in a swell
  // the final swing frame is exactly on the moving deck's surface.
  let end
  if(s.view&&b.view)end=s.view.worldToLocal(b.view.localToWorld(new Vector3(to.x,b.deck,to.z)))
  else end={...local(s,point(b,to.x,to.z)),y:b.deck}
- const u=p*p*(3-2*p),arch=4*p*(1-p)
- const lift=(2.45+Math.abs(end.y-s.deck)*.67)*arch
- return {x:from.x+(end.x-from.x)*u,y:s.deck+(end.y-s.deck)*u+lift,z:from.z+(end.z-from.z)*u}
+ const arch=4*p*(1-p)
+ const t=style===2?p+.12*arch:style===1?p-.08*arch:p
+ const u=t*t*(3-2*t)
+ const lift=([2.45,3.68,1.95][style]+Math.abs(end.y-s.deck)*.67)*arch
+ const drift=style===1?-.62:style===2?.39:0
+ return {x:from.x+(end.x-from.x)*u,y:s.deck+(end.y-s.deck)*u+lift,z:from.z+(end.z-from.z)*u+drift*arch*arch}
 }
