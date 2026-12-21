@@ -124,6 +124,36 @@ function hud(ctx){
   return result
 }
 
+test('A last stand shows only the remaining fight on either deck, even as the flagship sinks',()=>{
+  for(const defence of [false,true]){
+    const ctx=melee(voyage()),{s,b,g,hero,fight}=ctx
+    g.link=g.cutOff=b.id
+    b.faction=g.war[0]
+    Object.assign(ctx,{defence,l:b,party:fight,raiders:10,boarding:'B · Swing to another ship'})
+    Object.assign(fight,{cutOff:true,allies:0,foes:defence?2:1,resolve:0,zones:[{name:'Bow',progress:1}],
+      members:[{foe:true,hp:30,entering:true}]})
+    Object.assign(hero,{host:defence?s:b,hp:83})
+    if(!defence){s.sinking=3;ctx.canEscape=true}
+    const map=verify(ctx,'Last stand',{
+      3:['k','Lookout'],5:['q','Rally'],6:['guard','Block',true],7:['attack','Strike',true],8:['i','Inventory']
+    })
+    assert.ok(!map.some(a=>['t','c','g','h','o','b','n'].includes(a.key)))
+    assert.equal(map[1]?.label,defence?'Use gun':undefined)
+    const ui=hud(ctx)
+    assert.match(ui['#bars'],/Lines cut/)
+    assert.match(ui['#bars'],defence?/2 raiders left/:/1 defender left/)
+    assert.match(ui['#motion'],/Move/)
+    assert.match(ui['#combat'],/Fight to the death.*You stand alone/)
+    assert.doesNotMatch(Object.values(ui).join(' '),/Resolve|Reinforcements|Bow|Swing to|lifeboat|Recall/)
+    ctx.raiders=0;hero.weapon={name:'Bayonet',style:'bayonet',capacity:1};hero.musket=true
+    const bayonet=verify(ctx,'Last stand',{3:['brace','Block',true],5:['bayonet','Thrust',true],
+      7:['attack','Fire',true],10:['shift','Sprint',true],12:['k','Lookout'],13:['q','Rally']})
+    assert.ok(!bayonet.some(a=>['b','c','t','n','g','o'].includes(a.key)))
+    hero.climb={p:1}
+    assert.equal(verify(ctx,'Lookout',{3:['k','Descend']})[1],undefined)
+  }
+})
+
 test('Davits offer a main deck launch, a jump beside the boat and a timed reset',()=>{
   const ctx=crew(voyage()),{s,hero,g}=ctx
   Object.assign(hero,{x:0,z:0,hp:100})

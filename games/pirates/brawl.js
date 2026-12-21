@@ -766,7 +766,13 @@ export function fightTick(f,dt,emit=silent){
   }
   // Include relief still coming up the stairs. Hull casualties and the
   // regular watch count are separate from the fighters we must defeat.
-  if(boarding)f.foes=f.members.filter(u=>u.foe&&u.hp>0).length;
+  if(boarding||f.cutOff)f.foes=f.members.filter(u=>u.foe&&u.hp>0).length;
+  if(f.cutOff){
+    // No surrender or simultaneous-death prize once the return line is gone.
+    if(!h.hp)f.result='lose';
+    else if(aboard&&!f.foes){f.result='win';emit('victory',h);}
+    return f.result;
+  }
   f.resolve=max(0,100-82*(f.starting-f.foes)/max(1,f.starting)-held*23);
   // A simultaneous final hit still wins on the prize. A captain who
   // drowns before getting back aboard cannot claim it.

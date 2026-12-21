@@ -25,7 +25,7 @@ import {initDiplomacy} from './diplomacy.js'
 import {world} from './ocean.js'
 import {Sound,voyageMusic} from './sound.js'
 import {ground} from './islands.js'
-import {callRaiders,raidersReady,awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
+import {severBoarding,callRaiders,raidersReady,awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
 import {runStairs,walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,landing} from './traversal.js'
 import {fire,adjustRange,gunRange} from './battle.js'
 import {begin,fightTick} from './brawl.js'
@@ -50,7 +50,7 @@ const put=(sel,html)=>{let node=$(sel);if(node._html!==html){node.innerHTML=html
 const ord=createOrdnance(g,c,fx,note)
 const herald=quartermaster(g,sound)
 const muskets=firearms(g,w,c,fx,melee,note)
-let party=null,crossing=0,locals=[],defence=false
+let party=null,crossing=0,locals=[],defence=false,anchorDamaged=false
 const swimmers=[]
 g.manOverboard=(s,side)=>{
  if(!s.crew||s.detached||dist(s,ship())>160||swimmers.length>=16)return
@@ -72,7 +72,7 @@ function saveNow(show=true){
  catch{note('Cannot save in this browser')}
 }
 function fx(kind,p,d,k){
- const listener=hero?.ashore?hero.host:hero?.launch||hero?.swimming||(g.launchRaid?hero.host:ship())
+ const listener=hero?.ashore?hero.host:hero?.launch||hero?.swimming||(g.launchRaid||g.cutOff?hero.host:ship())
  if(dist(listener,p)>620)return
  w.burst(kind,p,d,k)
  let range=dist(listener,p)
@@ -131,7 +131,7 @@ function launch(resume){
  refresh()
 }
 function helm(){
- leaveNetwork(g);delete g.swimmerUntil;delete g.launchAfloat;delete g.launchRaid;delete g.shoreVisit
+ leaveNetwork(g);delete g.swimmerUntil;delete g.launchAfloat;delete g.launchRaid;delete g.cutOff;delete g.shoreVisit
  standDown(party);party=null
  if(defence||g.link)g.repelled=g.t+45
  hero=null;fight=null;crossing=0;defence=false;locals=[];g.dock=null;g.link=null;delete g.grappleAt;delete g.incoming;c.followRails=false;c.first=false;c.yaw=-.22;c.pitch=.41;c.zoom=1.32
@@ -155,8 +155,25 @@ function grapple(){
  if(dist(s,b)>68)return note('Close to 68 m to grapple')
  if(s.crew<5)return note('Recruit five or more sailors')
  g.link=b.id;g.side=local(s,b).x<0?-1:1;g.winched=g.t+1.65;g.course=null
- g.grappleAt=g.t;g.incoming=false;c.followRails=!hero
+ g.grappleAt=g.t;g.incoming=false;anchorDamaged=b.parts?.ropes>=1;c.followRails=!hero
  s.order='Board';sound.play('grapple');note('Winching alongside…')
+}
+function breakGrapple(){
+ if(!severBoarding(g,fight)){
+  helm();note('Boarding lines severed')
+  return
+ }
+ leaveNetwork(g)
+ // The captain may have just started swinging back to the flagship.
+ // A cut rope drops them in the water beside the deck they left.
+ if(hero.swing){
+  splash(hero,Math.sign(hero.swing.from.x)||1)
+  crossing=0
+ }
+ c.followRails=false
+ sound.play('grapple')
+ note(defence?'Lines cut · Kill the remaining raiders':'Lines cut · No retreat or reinforcements')
+ refresh()
 }
 function prepareBoarding(){
  const b=linked()
@@ -371,7 +388,7 @@ function walk(dt,x,z){
  let h=hero,s=h.host,land=s.r!=null
  if(h.swimming){
   const yaw=c.yaw
-  const result=swim(h,g.ships.filter(b=>!b.faction||b===fight?.host),dt,g.t,
+  const result=swim(h,fight?.cutOff?[fight.host]:g.ships.filter(b=>!b.faction||b===fight?.host),dt,g.t,
     {x:x*Math.cos(yaw)-z*Math.sin(yaw),z:-x*Math.sin(yaw)-z*Math.cos(yaw)})
   if(result==='aboard'){
    if(!fight&&!h.host.faction){
@@ -503,8 +520,9 @@ function fightStep(dt){
     show('Governor')
    }else if(defence){
     let b=linked()
-    if(b){b.hp=Math.max(1,b.hp-60);b.rig*=.68}
-    helm();note('Raid repelled  ·  Their rigging is damaged')
+    const isolated=fight.cutOff
+    if(b&&!isolated){b.hp=Math.max(1,b.hp-60);b.rig*=.68}
+    helm();note(isolated?'Deck secured · Last raider defeated':'Raid repelled  ·  Their rigging is damaged')
    }else takePrize()
   }else if(result==='lose'){if(defence)ship().hp-=65;ship().order='Battle';helm();g.gold=Math.max(0,g.gold-100);note('Repelled! The first mate took command.')}
  }
@@ -545,8 +563,9 @@ function equip(key){
 function act(k){
  if(panel||c.title||lockerOpen()||wheelOpen()||crossing)return
  const s=ship()
+ if(fight?.cutOff&&['n','t','b','g','c','o','h'].includes(k))return note('Lines cut · Fight to the death')
  if(k==='h'&&canEscape(s))return deployLaunch(s)
- if(s.sinking&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&k!=='p'&&k!=='escape')return
+ if(s.sinking&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!fight?.cutOff&&k!=='p'&&k!=='escape')return
  if(hero?.launch){
   if((hero.shoreStep||hero.boardClimb||hero.launch.jump)&&k!=='p'&&k!=='escape')return
   if(k==='h')return goAshore(nextLanding())
@@ -581,7 +600,7 @@ function act(k){
  if(hero&&!hero.host.r&&!hero.launch){
   const host=hero.host
   if(host===s&&!g.link&&!fight&&(k==='h'||(k===' '||k==='z')&&!(s.boatDrop?.at+5>g.t)&&canJumpBoat(hero)))return deployLaunch(s,k!=='h')
-  if((k===' '||k==='z')&&g.link&&!g.launchRaid){
+  if((k===' '||k==='z')&&g.link&&!g.launchRaid&&!fight?.cutOff){
    const leap=runningLeap(g,hero)
    if(leap&&(fight||leap.target===linked())){
     if(!party)prepareBoarding()
@@ -790,7 +809,7 @@ function context(){
 function refresh(){
  if(c.title)return
  const ctx=context(),{s,b,l}=ctx
- const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!ctx.canEscape||hero?.climb||hero?.mount)
+ const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!fight?.cutOff&&!ctx.canEscape||hero?.climb||hero?.mount)
  if($('#hud').dataset.locked!==String(locked))$('#hud').dataset.locked=locked
  renderHUD(put,ctx,commands(ctx),names)
  let tag=''
@@ -813,7 +832,7 @@ function refresh(){
   tag+='<button data-do="'+(hostile(g,o)?'target:'+(o.r?-1-o.id:o.id):'show:'+(o.r?'Chart':'Fleet'))+'" class="'+(hostile(g,o)?'foe ':'')+(o===b?'selected':'')+'" style="left:'+Math.round(v.x)+'px;top:'+Math.max(52,Math.round(v.y))+'px">'+o.name+'  ·  '+metres(o)+(o.r&&hostile(g,o)?' · '+guards(g,o).length+' guards':'')+'</button>'
  }
  if(fight){
-  const edges=new Map()
+  const edges=new Map(),lastFoe=defence?'Last raider':'Last defender'
   for(const u of fight.members||fight.units){
    if(!u.hp||!u.host.view)continue
    const v=w.locate(u)
@@ -824,13 +843,13 @@ function refresh(){
      if(!edges.has(k)||edges.get(k).d>v.d)edges.set(k,v)
     }
    }else if(u.foe&&(v.last||u.hp<u.max&&v.d<11)){
-    const label=v.below&&v.last?'Coming up':v.last?'Last defender':''
+    const label=v.below&&v.last?'Coming up':v.last?lastFoe:''
     tag+='<span class="pip'+(u.foe?' enemy':'')+'" style="left:'+(v.x-10)+'px;top:'+v.y+'px;width:'+Math.max(3,20*u.hp/u.max)+'px;background:'+(u.foe?'var(--red)':'var(--mint)')+'">'+
      (label?'<b>'+label+'</b>':'')+'</span>'
    }
   }
   for(const v of edges.values()){
-   const label=v.last?(v.below?'Coming up':'Last defender')+' · ':''
+   const label=v.last?(v.below?'Coming up':lastFoe)+' · ':''
    tag+='<span class="bearing" style="--label-offset:'+(clamp(v.x,78,innerWidth-78)-v.x)+'px;left:'+v.x+'px;top:'+v.y+'px"><i style="transform:rotate('+v.angle+'rad)">➤</i>'+
     (v.last?'<b>'+label+Math.ceil(v.d)+' m</b>':'')+'</span>'
   }
@@ -1019,7 +1038,7 @@ function tick(dt,x,z){
   if(result)swimmers.splice(i,1)
  }
  if(party){
-  if(!g.launchRaid)enlist(g,party)
+  if(!g.launchRaid&&!party.cutOff)enlist(g,party)
   if(defence&&g.t>=g.winched)releaseParty(party)
   advanceParty(party,dt)
  }
@@ -1045,8 +1064,13 @@ function tick(dt,x,z){
  // Keep a swimmer visible when the wreck they jumped from is culled.
  // Swim coordinates stay in world space until they catch a ladder.
  if(hero?.swimming&&!g.ships.includes(hero.host))hero.host=ship()
- if(g.link&&!g.launchRaid&&(g.incoming?linked():f)?.parts?.ropes>=1){
-  helm();note('Boarding lines severed')
+ if(g.link&&!g.launchRaid&&!g.cutOff){
+  const b=linked(),thrower=g.incoming?b:f,anchor=g.incoming?f:b
+  // Previously destroyed grapnels on the receiving ship cannot snap a
+  // fresh line. A new break at either rail does sever the current tow.
+  const broken=anchor?.parts?.ropes>=1
+  if(thrower?.parts?.ropes>=1||broken&&!anchorDamaged)breakGrapple()
+  anchorDamaged=broken
  }
  if(hero?.host.sinking&&!hero.swimming&&!hero.launch){
   const h=hero
@@ -1060,7 +1084,7 @@ function tick(dt,x,z){
   let b=g.ships.find(v=>v.id===g.invasion&&active(v))
   if(b&&hostile(g,b)&&dist(f,b)<55){
    g.link=b.id;g.side=local(f,b).x<0?-1:1;g.course=null;g.winched=g.t+2
-   g.grappleAt=g.t;g.incoming=true;sound.play('grapple')
+   g.grappleAt=g.t;g.incoming=true;anchorDamaged=f.parts?.ropes>=1;sound.play('grapple')
    stepAboard(f);defence=true
    party=muster(f,b,g.side,true);fight=party;fight.hero=hero
    hero.foe=false;hero.stun=0
@@ -1068,7 +1092,8 @@ function tick(dt,x,z){
   }
  }
  g.invasion=null
- if(f!==ship()&&hero?.host!==ship()||g.link&&(!linked()||!active(linked())))helm()
+ // Losing a distant attacking ship cannot erase the raiders left on our deck.
+ if(f!==ship()&&hero?.host!==ship()||g.link&&!(defence&&fight?.cutOff)&&(!linked()||!active(linked())))helm()
  if(g.t-auto>35&&!fight&&!g.link){auto=g.t;saveNow(false)}
 }
 function frame(now){

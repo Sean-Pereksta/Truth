@@ -111,9 +111,9 @@ export function simulate(g,dt,note,sound){
   world.byId.set(s.id,s)
   if(s.conflict&&s.personality==='Admiral'&&active(s))world.leaders.set(s.conflict+'-'+s.faction,s)
  }
- // A raid uses the boarding encounter ID for prize ownership. There is
- // no physical grapple between the launch's parent and the target.
- const away=g.launchAfloat||g.launchRaid!=null
+ // A solo raid or a severed grapple keeps the encounter ID for victory,
+ // without a tow or a rescue that would remove the captain mid-fight.
+ const away=g.launchAfloat||g.launchRaid!=null||g.cutOff!=null
  const link=away?null:world.byId.get(g.link)
  if(f.musketeers){
   const range=bestRange(f)
@@ -131,9 +131,9 @@ export function simulate(g,dt,note,sound){
   relieveGunners(s,g.t)
   if(link&&(s===link||s===f)){s.watchSide=s===link?-g.side:g.side;continue}
   if(s.moored)continue
-  if(s.id===g.launchRaid){
-   // The crew is repelling the captain. Coast under the ship's own
-   // momentum and keep colliding with nearby hulls, even the flagship.
+  if(s.id===g.launchRaid||s.id===g.cutOff||g.cutOff!=null&&s===f){
+   // The fighting crews cannot set a new course. The hulls can drift,
+   // collide and take damage independently while the decks are contested.
    s.sail=0
   }else if(s!==f){
    const initial=s.a,near=neighbors(s)

@@ -30,7 +30,7 @@ function shortcut(item,names,g){
 
 export function renderHUD(put,ctx,deck,names){
  const {g,s,p,b,l,hero,fight,crossing,boatTarget,canEscape,shore}=ctx
- const boat=hero?.launch,solo=g.launchRaid!=null
+ const boat=hero?.launch,solo=g.launchRaid!=null,cutOff=!!fight?.cutOff
  const holes=s.holes.filter(h=>!h.patched).length
  const health=fight?hero.hp/100:s.hp/s.max
  const alarm=holes||s.fire||s.flood>.01
@@ -44,7 +44,8 @@ export function renderHUD(put,ctx,deck,names){
    s.assault?symbol('sword')+s.assault:'',missing?missing+' guns silent':''].filter(Boolean).join(' · ')+'</small>':''
  const demand=g.treaties?.pending,construction=yardStatus(g)
  const call=demand&&!fight&&!l?'<button class="ultimatum" data-do="show:Factions">'+houses[demand.flag]+' · '+Math.ceil(demand.until-g.t)+'s</button>':''
- const status=fight?'<span>'+(solo||hero.ashore?1:fight.allies)+' vs '+fight.foes+(fight.members?.some(u=>u.hp&&u.foe&&u.entering)?' · Reinforcements':'')+'</span><span>Resolve '+Math.ceil(fight.resolve)+'%</span>':
+ const status=cutOff?'<span>Lines cut</span><span>'+fight.foes+' '+(ctx.defence?'raider':'defender')+(fight.foes===1?'':'s')+' left</span>':
+  fight?'<span>'+(solo||hero.ashore?1:fight.allies)+' vs '+fight.foes+(fight.members?.some(u=>u.hp&&u.foe&&u.entering)?' · Reinforcements':'')+'</span><span>Resolve '+Math.ceil(fight.resolve)+'%</span>':
   '<span title="Crew">'+symbol('crew')+s.crew+'</span><span title="Fleet">'+symbol('fleet')+fleet(g).length+'</span><span title="Timber">'+symbol('timber')+g.wood+'</span><span title="Gold">'+symbol('gold')+g.gold.toLocaleString('en-US')+'</span>'
  if(boat){
   const hull=boat.hp/boat.max
@@ -61,7 +62,7 @@ export function renderHUD(put,ctx,deck,names){
  put('#tools',deck.tools.map(a=>shortcut(a,names,g)).join(''))
  put('#controls',deck.actions.map(a=>shortcut(a,names,g)).join(''))
  const move=hero?.swimming?'Swim':hero&&!boat?'Move':'Steer'
- const canMove=!hero?.shoreStep&&!hero?.boardClimb&&!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo||hero?.ashore)
+ const canMove=!hero?.shoreStep&&!hero?.boardClimb&&!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo||cutOff||hero?.ashore)
  put('#motion',canMove?(names?'<b>LS</b> '+move+'　<b>RS</b> Look':'<b>WASD</b> '+move+'　Drag to look')+
   (hero&&!boat&&!hero.swimming&&!hero.musket&&!fight?' <b>'+(names?names[10]:keyLabel(g,'shift'))+'</b> Sprint':''):'')
  put('#reticle',hero?.mount||hero?.musket?'<span class="'+(hero.reload>0?'busy':hero.aiming?'fine':'')+(hero.hitMark>0?' struck':'')+'"></span>':'')
@@ -69,7 +70,7 @@ export function renderHUD(put,ctx,deck,names){
  if(hero?.shoreStep)info=hero.shoreStep.returning?'Boarding lifeboat':'Landing at '+hero.shoreStep.port.name
  else if(hero?.boardClimb)info='Climbing aboard '+hero.boardClimb.target.name+meter(hero.boardClimb.p,'Ascent')
  else if(boat&&boat.lowering)info='Lowering lifeboat'
- else if(canEscape&&!boat&&!solo)info='<strong>'+(names?names[3]:keyLabel(g,'h'))+' · Escape by lifeboat</strong>'
+ else if(canEscape&&!boat&&!solo&&!cutOff)info='<strong>'+(names?names[3]:keyLabel(g,'h'))+' · Escape by lifeboat</strong>'
  else if(hero?.swimming)info=hero.swimming.climbing?'Climbing aboard':'Swim to a ladder · '+Math.max(0,Math.ceil(hero.swimming.air))+' s'
  else if(crossing)info='Boarding '+l.name
  else if(hero?.onSteps)info=hero.onSteps.dir>0?'Descending · Move forward or back':'Climbing · Move forward or back'
@@ -83,6 +84,7 @@ export function renderHUD(put,ctx,deck,names){
    boatTarget.moored||boatTarget.detached?'Boarding in progress':'Neutral vessel'
  }
  else if(hero?.ashore&&!fight)info=hero.host.name+' · '+(nearLaunch(hero)?'Lifeboat ready':'Lifeboat '+Math.ceil(dist(hero,hero.ashore))+' m')
+ else if(cutOff)info='<strong>Fight to the death</strong> · '+(fight.allies?fight.allies+(fight.allies===1?' ally':' allies'):'You stand alone')
  else if(hero?.musket)info=''
  else if(fight)info=fight.zones.map(z=>'<span class="zone">'+z.name+meter(z.progress,z.name)+'</span>').join('')
  else if(hero?.host.r)info=hero.host.name+' · '+houses[hero.host.faction]
@@ -126,9 +128,9 @@ export function renderHUD(put,ctx,deck,names){
   }
   if(!fight&&!boat)statusLine.unshift(pct(hero.hp/100)+' HP')
  }
- if(!boat&&!solo&&!canEscape){
+ if(!boat&&!solo&&(!canEscape||cutOff)){
   if(ctx.artillery)statusLine.push(ctx.artillery)
-  if(ctx.boarding)statusLine.push(ctx.boarding)
+  if(ctx.boarding&&!cutOff)statusLine.push(ctx.boarding)
   if(hero&&deck.actions.some(a=>a.key==='h')){
    const count=launchSeats(hero.host).length
    statusLine.push(count+(count===1?' lifeboat':' lifeboats'))
