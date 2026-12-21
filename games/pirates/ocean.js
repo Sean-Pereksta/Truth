@@ -1,4 +1,5 @@
 import {detailAt,distantWatch,crewRadius} from './horizon.js'
+import {drawStowed,makeLaunch,poseLaunch} from './launch-view.js'
 import {renderOrdnance,gunCamera,renderShot,drawSight} from './gunview.js'
 import {firstPersonWeapon} from './combat-pose.js'
 import * as T from '../stonefall/three.module.js'
@@ -16,6 +17,10 @@ import {createFX} from './fx.js'
 import {flagship,dist,point,clamp} from './voyage.js'
 const V=T.Vector3
 const {makePirate,pose,deckCrew}=sailors
+// A drifting swimmer remains in world space until a ladder is caught.
+// The vessel they left can be kilometres away, sunk, or no longer visible.
+const swimmer=u=>u?.swimming&&!u.swimming.climbing?u.swimming:null
+const afloat=u=>u?.launch||swimmer(u)
 // Sample in the actual rolling deck frame, not a fixed world-space height.
 function clipCamera(hero,start,end){
  const s=hero.host
@@ -30,6 +35,26 @@ function clipCamera(hero,start,end){
    ||boxes.some(r=>h<r.h+.16&&Math.abs(p.x-r.x)<r.w*.5+.12&&Math.abs(p.z-r.z)<r.d*.5+.12)){
    end.lerp(start,1-(i-1)/steps)
    break
+  }
+ }
+}
+// Closing alongside a high hull can leave the chase camera inside a gun
+// deck. Sweep the short boom in each nearby ship's rolling local frame.
+function clipLaunchView(near,start,end){
+ const length=start.distanceTo(end)
+ if(!length)return
+ const a=new V(),b=new V(),p=new V()
+ for(const s of near){
+  if(!s.view||dist(start,s)>s.length*.58+length+1)continue
+  s.view.worldToLocal(a.copy(start));s.view.worldToLocal(b.copy(end))
+  const steps=Math.ceil(length/.18)
+  for(let i=1;i<=steps;i++){
+   p.lerpVectors(a,b,i/steps)
+   if(p.y>s.deck+1.05||p.y<-.9*s.beam||Math.abs(p.z)>s.length*.5+.16)continue
+   if(Math.abs(p.x)<hullHalf(s,p.z,p.y)+.18){
+    end.lerp(start,1-(i-1)/steps)
+    break
+   }
   }
  }
 }
@@ -51,6 +76,8 @@ export function world(canvas,g){
  const ropes=rigging(scene),fallen=fallenCrew()
  const horizon=distantWatch(scene)
  const models=new Map(),crew=new Map()
+ const height=(x,z)=>sea.height(x,z,g.t,g.weather)
+ let launch=null
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0xffffff}),500)
  shells.frustumCulled=false;scene.add(shells)
  const lantern=new T.PointLight(0xffb656,0,13);scene.add(lantern)
@@ -79,13 +106,29 @@ export function world(canvas,g){
  function draw(dt,c,actors,duel){
   let f=flagship(g),t=g.t,near=[]
   const hero=actors.find(a=>a.hero)
+  const boat=hero?.launch,free=afloat(hero)
+  const focus=free||(hero?.host?.deck&&hero.host)||f
+  if(boat){
+   if(!launch){launch=makeLaunch();scene.add(launch)}
+   launch.visible=true
+   poseLaunch(launch,boat,t)
+  }else if(launch)launch.visible=false
+  if(free){
+   // Detach before retiring the old hull, which can sink during a raid.
+   const captain=crew.get(hero)
+   if(captain&&captain.parent!==scene)scene.add(captain)
+  }
   const quality=g.graphics||{distance:960,crewRange:235,shipDetail:250,sailors:60,animation:30}
   horizon.begin()
   let animated=actors.length
-  const attended=new Set(actors.map(a=>a.host))
+  const attended=new Set()
+  for(const a of actors){
+   if(!afloat(a))attended.add(a.host)
+   if(a.swing?.target)attended.add(a.swing.target)
+  }
   for(let v of models.values())v.used=false
   for(let p of g.ports){
-   let d=dist(p,f)
+   let d=dist(p,focus)
    if(d>quality.distance+220&&!attended.has(p))continue
    let level=+(d<365)
    const job=level&&p.yard?.[0],stage=job?job.kind+'-'+Math.ceil(6*(1-job.left/job.duration)):''
@@ -95,7 +138,7 @@ export function world(canvas,g){
   // in full detail even when the captain has crossed more than one line.
   const visible=[],batched=[]
   for(const s of g.ships){
-   const d=dist(s,f)
+   const d=dist(s,focus)
    if(d<=quality.distance||attended.has(s)||s===duel)visible.push({s,d})
   }
   visible.sort((a,b)=>a.d-b.d)
@@ -109,7 +152,10 @@ export function world(canvas,g){
    m.rotation.set(Math.atan2(h-b,s.length*.64)+sink*.039*(s.trim??1),s.a,
     Math.sin(t*1.15+s.id)*(.026+.065*g.weather)-clamp(s.list||0,-.21,.21)-.23*s.flood-sink*.09*(s.sinkSide??1)+(s.bank||0),'YXZ')
    updateShip(m,s,t,g.wind)
-   if(level)renderOrdnance(m,s,t,level)
+   if(level){
+    renderOrdnance(m,s,t,level)
+    drawStowed(m,s,t,level)
+   }
    // Never remove a firing position to satisfy a cosmetic detail budget.
    // All actors in musket range remain targetable even on Low.
    const visibleCrew=level===2||d<=Math.max(185,quality.crewRange)
@@ -136,17 +182,27 @@ export function world(canvas,g){
   horizon.finish()
   for(let [id,e] of models)if(!e.used){remove(e.node);models.delete(id);delete e.obj.view}
   for(let m of crew.values())m.visible=false
-  fallen.draw(t,f,duel||actors.find(a=>a.hero&&a.host.r)?.host)
+  fallen.draw(t,focus,duel||actors.find(a=>a.hero&&a.host?.r)?.host)
   ropes.begin()
-  ropes.tow(g,f,duel)
+  // A launch raid records an opponent, but never a line to the flagship.
+  ropes.tow(g,f,g.launchRaid!=null||boat||!f?.view?.parent||!duel?.view?.parent?null:duel)
   for(let a of actors){
    let m=crew.get(a)
    if(!m){m=makePirate(a.color,a.hero,a.variant||0,false,!!a.specialist,a.grade,a.role);crew.set(a,m)}
-   if(m.parent!==a.host.view)a.host.view.add(m)
+   const drift=swimmer(a)
+   const parent=afloat(a)?scene:a.host?.view
+   if(!parent)continue
+   if(m.parent!==parent)parent.add(m)
    const sw=a.swing||(a.flight>0&&a.flight<1?a.lane:null)
    const pos=sw?swingSample(a.host,sw.target,sw.from,sw.to,a.flight||sw.p):a
    m.visible=!a.hero||!c.first
-   m.position.set(pos.x,pos.y,pos.z);m.rotation.y=a.a
+   if(drift){
+    const y=drift.y>0?drift.y:height(drift.x,drift.z)-.89+.19*Math.sin(t*2.7)
+    m.position.set(drift.x,y,drift.z)
+    m.rotation.y=a.a+(a.host?.a||0)
+   }else{
+    m.position.set(pos.x,pos.y,pos.z);m.rotation.y=a.a
+   }
    if(a.hero||sw||!m.userData.lastPose||t-m.userData.lastPose>=1/quality.animation||a.action!==m.userData.action){
     pose(m,t,a.move,sw?(sw.leap?'jump':'swing'):a.action,a.phase,a.pitch||0,a)
     m.userData.lastPose=t;m.userData.action=a.action
@@ -165,6 +221,20 @@ export function world(canvas,g){
   }
   if(hero?.mount){
    gunCamera(camera,hero,c)
+  }else if(free){
+   const eye=c.first?1.62:focused?1.46:boat?1.1:1.44
+   at.copy(crew.get(hero).position);at.y+=eye
+   const range=c.first?0:!boat?clamp(c.walkRange,2,7):focused?.92:clamp(c.walkRange+1.45,4.8,8.45)
+   offset.set(c.first||!boat?0:focused?.45:hero.musket?.72:0,0,range)
+    .applyEuler(new T.Euler(-c.pitch,c.yaw,0,'YXZ'))
+   camera.position.copy(at).add(offset)
+   if(range){
+    camera.position.y=Math.max(camera.position.y,height(camera.position.x,camera.position.z)+.39)
+    clipLaunchView(near,at,camera.position)
+    if(camera.position.distanceToSquared(at)<.72)crew.get(hero).visible=false
+   }
+   camera.rotation.set(-c.pitch,c.yaw,0,'YXZ')
+   if(g.day<.24||g.day>.76){lantern.position.copy(at);lantern.intensity=13}
   }else if(hero){
    at.copy(crew.get(hero).position);at.y+=c.first?1.62:1.44;hero.host.view.localToWorld(at)
    let inside=!hero.swimming&&!hero.swing&&hero.host.deck>hero.y+1
@@ -178,7 +248,7 @@ export function world(canvas,g){
    if(range>0)clipCamera(hero,at,camera.position)
    if(range>0&&camera.position.distanceToSquared(at)<.72)crew.get(hero).visible=false
    camera.rotation.set(-c.pitch,c.yaw,0,'YXZ')
-  }else if(duel&&c.followRails){
+  }else if(duel&&c.followRails&&g.launchRaid==null){
    // Look along the clear strip between the railings as the hooks haul
    // the ships together. Drag or zoom to return to manual camera control.
    const span=Math.min(f.length,duel.length)
@@ -200,7 +270,7 @@ export function world(canvas,g){
   if(hero&&camera.view?.enabled)camera.clearViewOffset()
   if(c.shake>.001){camera.position.y+=Math.sin(t*83)*c.shake;c.shake*=Math.exp(-dt*6)}
   sea.update(camera,t,g.weather,g.day,near)
-  salvage(camera,f,g)
+  salvage(camera,focus,g)
   fx.update(dt,t,near)
   smallArms(g,dt)
   let balls=g.balls||[]
@@ -209,7 +279,7 @@ export function world(canvas,g){
   for(let i=0;i<shells.count;i++){let b=balls[i];renderShot(shells,i,tr,b,t)}
   shells.instanceMatrix.needsUpdate=true
   drawSight(scene,g,hero,c)
-  firstPersonWeapon(camera,scene,c.first&&!hero?.mount?hero:null,t)
+  firstPersonWeapon(camera,scene,c.first&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
   for(const watch of batched)watch.visible=false
   renderer.render(scene,camera)
   for(const watch of batched)watch.visible=true
@@ -220,7 +290,9 @@ export function world(canvas,g){
  }
  // Use the rendered deck transform, including pitch, roll and heel.
  function locate(u){
-  const p=u.host.view.localToWorld(new V(u.x,u.y+2.24,u.z))
+  const p=swimmer(u)&&crew.has(u)?crew.get(u).position.clone():new V(u.x,u.y,u.z)
+  p.y+=2.24
+  if(!afloat(u))u.host.view.localToWorld(p)
   const d=p.distanceTo(camera.position)
   p.project(camera)
   const sign=p.z>1?-1:1
@@ -234,8 +306,8 @@ export function world(canvas,g){
   }
   return {x:x+innerWidth*.5,y:y+innerHeight*.5,d,edge,angle}
  }
- return {draw,size,project,locate,fall:u=>fallen.fall(u,g.t),
+ return {draw,size,project,locate,height,fall:u=>{if(!afloat(u))fallen.fall(u,g.t)},
   aim:()=>({x:camera.position.x,y:camera.position.y,z:camera.position.z,dir:camera.getWorldDirection(new V())}),
   muzzleOf:a=>crew.get(a)?sailors.muzzle?.(crew.get(a),new V())??null:null,
-  burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k)}
+  burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k,d)}
 }

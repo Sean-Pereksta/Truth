@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {commands, firstPad, keyName, padNames, PadState} from './controls.js'
 import {newGame, flagship, rate} from './voyage.js'
+import {launchSeat} from './launch.js'
+import {renderHUD} from './hud.js'
+import {controlsPanel} from './preferences.js'
 
 const pad = (index,...down) => ({
   index, connected:true,
@@ -97,6 +100,86 @@ test('Combat holds, cooldowns and retreat depend on attack or defence',()=>{
     3:['brace','Block',true],10:['b','Cross'],5:['bayonet','Thrust',true]
   })
   verify({...f,hero:{host:f.p}},'Landing party',{15:['n','Recall']})
+})
+
+function hud(ctx){
+  const result={}
+  renderHUD((id,html)=>result[id]=html,ctx,commands(ctx))
+  return result
+}
+
+test('Davits offer a main deck launch, a jump beside the boat and a timed reset',()=>{
+  const ctx=crew(voyage()),{s,hero,g}=ctx
+  Object.assign(hero,{x:0,z:0,hp:100})
+  verify(ctx,'Main deck',{0:[' ','Jump'],5:['h','Lifeboat'],15:['y','Gunners']})
+  assert.match(hud(ctx)['#combat'],/2 lifeboats/)
+  const seat=launchSeat(s)
+  hero.x=seat.x+1.5;hero.z=seat.z
+  verify(ctx,'Main deck',{0:[' ','Launch']})
+  hero.musket=true;hero.weapon={style:'bayonet'}
+  verify(ctx,'On deck',{0:[' ','Launch'],5:['bayonet','Thrust',true],15:['h','Lifeboat']})
+  s.boatDrop={at:g.t-2}
+  const reset=verify(ctx,'On deck',{0:[' ','Jump']})
+  assert.equal(reset[15].cool,3)
+  s.emptyDavits=3
+  assert.ok(!commands(ctx).actions.some(a=>a.key==='h'))
+  s.length=30;s.emptyDavits=0
+  assert.ok(!commands(ctx).actions.some(a=>a.key==='h'))
+})
+
+test('A sinking ship offers H only during the escape window at helm and in the water',()=>{
+  const ctx=voyage()
+  ctx.s.sinking=1;ctx.canEscape=true
+  ctx.g.bindings={h:'k'}
+  verify(ctx,'Sinking',{3:['h','Escape']})
+  assert.match(hud(ctx)['#combat'],/K .* Escape by lifeboat/)
+  assert.match(controlsPanel(ctx.g),/Press K on the main deck/)
+  ctx.hero={swimming:{air:21},host:ctx.s}
+  verify(ctx,'Overboard',{3:['h','Escape']})
+  ctx.canEscape=false
+  assert.equal(commands(ctx).map.length,0)
+  assert.match(hud(ctx)['#combat'],/21 s/)
+})
+
+test('A lifeboat keeps independent controls, hull, compass and firearms after its flagship sinks',()=>{
+  const ctx=crew(voyage()),{s,hero}=ctx
+  s.sinking=3
+  hero.hp=73;hero.launch={a:-Math.PI/2,speed:24,hp:13,max:65,lowering:1}
+  ctx.boatTarget=s
+  const lowering=verify(ctx,'Lifeboat',{0:[' ','Bail'],8:['i','Inventory'],10:['shift','Boost',true],14:['x','Swap']})
+  assert.equal(lowering[3],undefined)
+  assert.equal(lowering[7],undefined)
+  assert.match(hud(ctx)['#combat'],/Lowering/)
+  hero.launch.lowering=0
+  verify(ctx,'Lifeboat',{3:['e','Board']})
+  ctx.boatTarget={...ctx.b,faction:ctx.g.war[0]}
+  hero.weapon={style:'bayonet',name:'Musket',capacity:1};hero.musket=true
+  verify(ctx,'Lifeboat',{2:['r','Reload'],3:['e','Raid'],6:['guard','Aim',true],7:['attack','Fire',true]})
+  const ui=hud(ctx)
+  assert.match(ui['#bars'],/Lifeboat hull 20%/)
+  assert.match(ui['#bars'],/Captain 73%/)
+  assert.match(ui['#motion'],/Steer/)
+  assert.match(ui['#compass'],/90° .* 46.7 kn/)
+  assert.match(ui['#combat'],/Raid/)
+  assert.doesNotMatch(ui['#combat'],/Guard/)
+  ctx.boatTarget.moored=true
+  assert.equal(commands(ctx).map[3],undefined)
+  assert.match(hud(ctx)['#combat'],/Boarding in progress/)
+  ctx.boatTarget={...ctx.b,faction:99}
+  assert.equal(commands(ctx).map[3],undefined)
+  assert.match(hud(ctx)['#combat'],/Neutral vessel/)
+  ctx.boatTarget=null
+  assert.equal(commands(ctx).map[3],undefined)
+})
+
+test('Solo raids retain combat and a swim escape without a crew or grapple line',()=>{
+  const ctx=melee(voyage())
+  ctx.g.launchRaid=ctx.b.id;ctx.s.sinking=2;ctx.l=ctx.b;ctx.hero.host=ctx.b
+  const map=verify(ctx,'Solo raid',{
+    0:[' ','Jump'],4:['alt','Dodge'],6:['guard','Block',true],7:['attack','Strike',true],
+    10:['shift','Sprint',true],14:['x','Swap'],15:['n','Swim away']
+  })
+  assert.ok(!map.some(a=>['q','b','c','g','h','o'].includes(a.key)))
 })
 
 test('Grappled ships cannot be claimed by hull damage and transit states suppress bindings',()=>{

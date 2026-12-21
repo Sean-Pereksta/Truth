@@ -1,3 +1,5 @@
+import {launchSeat,lowerBoat,launchTick,canJumpBoat,alongside,recoverBoat} from './launch.js'
+import {startRaid} from './raid.js'
 import {legendPanel,challenge} from './legends.js'
 import {assignHands,allHands} from './duties.js'
 import {bountyPanel,bountyAction,bountyTick,bountyOfficer} from './bounties.js'
@@ -27,9 +29,9 @@ import {runStairs,walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,landing}
 import {fire,adjustRange,gunRange} from './battle.js'
 import {begin,fightTick} from './brawl.js'
 import {harbor,purchase,initYards,yardReport,yardStatus} from './harbor.js'
-import {command,issue} from './command.js'
+import {command,issue,transferCommand} from './command.js'
 import {simulate,objective} from './admiralty.js'
-import {commission,nearestBreach,newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap} from './voyage.js'
+import {capacity,commission,nearestBreach,newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap} from './voyage.js'
 
 const $=s=>document.querySelector(s),canvas=$('#ocean'),sound=new Sound(),saveKey='pirates.meridian.1'
 const keys=new Set(),g=newGame(),w=world(canvas,g)
@@ -65,13 +67,14 @@ function note(text){
 }
 function saveNow(show=true){
  if(c.title||fight||g.link||ship().sinking){if(show)note('Finish the encounter before saving');return}
- try{localStorage.setItem(saveKey,JSON.stringify({...g,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
+ try{localStorage.setItem(saveKey,JSON.stringify({...g,launchAfloat:undefined,atLaunch:hero?.launch?{boat:hero.launch,hp:hero.hp}:undefined,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
  catch{note('Cannot save in this browser')}
 }
 function fx(kind,p,d,k){
- if(dist(ship(),p)>620)return
+ const listener=hero?.launch||hero?.swimming||(g.launchRaid?hero.host:ship())
+ if(dist(listener,p)>620)return
  w.burst(kind,p,d,k)
- let range=dist(ship(),p)
+ let range=dist(listener,p)
  if(range<ship().length*.52&&kind==='wood'){flash=Math.max(flash,k>=1.5?.58:.22);c.shake=Math.max(c.shake,k>=1.5?.4:.13)}
  if(kind==='cannon'&&range>85)return herald.thunder(range,k)
  if(kind!=='sink')sound.play(({wood:'hit',water:'splash',shot:'pistol'})[kind]||kind,clamp(1-range/320,.04,.85))
@@ -79,13 +82,13 @@ function fx(kind,p,d,k){
 function melee(kind,a,target){
  if(kind==='musket')return muskets.crewFire(a,target)
  if(kind==='blood'){
-  w.fall(a)
+  if(!a.launch)w.fall(a)
   if(a.foe&&a.officer){const reward=bountyOfficer(g,a);if(reward)note(reward)}
  }
  sound.play(kind,a.hero?1:.45)
  if(kind==='hit'&&a.hero){flash=.8;c.shake=.24}
  if(['hit','blood','parry','pistol'].includes(kind)){
-  let p=a.host.deck?point(a.host,a.x,a.z):{x:a.host.x+a.x,z:a.host.z+a.z}
+  let p=a.launch?a:a.host.deck?point(a.host,a.x,a.z):{x:a.host.x+a.x,z:a.host.z+a.z}
   w.burst(kind==='pistol'?'shot':kind==='blood'?'blood':'spark',{...p,y:a.y+1.2},{x:-Math.sin(a.a),y:.35,z:-Math.cos(a.a)},.78)
  }
 }
@@ -109,11 +112,18 @@ function launch(resume){
  Object.assign(c,{title:false,yaw:-.35,pitch:.4,zoom:1.38})
  $('#title').hidden=true;$('#hud').hidden=false
  sound.start();sound.volume(music,effects);w.size(quality)
+ if(resume&&g.atLaunch){
+  const {boat,hp}=g.atLaunch
+  stepAboard(ship())
+  Object.assign(hero,{launch:boat,x:boat.x,y:boat.y+.38,z:boat.z,a:boat.a,hp})
+  g.launchAfloat=true;c.yaw=boat.a;c.pitch=.28
+  delete g.atLaunch
+ }
  if(resume)note('Welcome back, Captain')
  refresh()
 }
 function helm(){
- leaveNetwork(g);delete g.swimmerUntil
+ leaveNetwork(g);delete g.swimmerUntil;delete g.launchAfloat;delete g.launchRaid
  standDown(party);party=null
  if(defence||g.link)g.repelled=g.t+45
  hero=null;fight=null;crossing=0;defence=false;locals=[];g.dock=null;g.link=null;delete g.grappleAt;delete g.incoming;c.followRails=false;c.first=false;c.yaw=-.22;c.pitch=.41;c.zoom=1.32
@@ -212,6 +222,77 @@ function stairs(dir){
   c.yaw=s.a+(dir>0?Math.PI:0);c.first=true;c.pitch=.35
  })
 }
+function canEscape(s){
+ return !!(s.sinking&&s.sinking<4&&launchSeat(s)&&!fight&&!g.link&&!hero?.launch&&
+  (!hero||hero.host===s&&(!hero.swimming||dist(hero.swimming,s)<s.length*.57+5)))
+}
+function deployLaunch(s,jumping=false){
+ const emergency=canEscape(s)
+ if(fight||g.link||s.sinking&&!emergency)return
+ const old=hero
+ if(emergency){
+  stepAboard(s)
+  hero.hp=old?.hp??100
+ }
+ if(!hero||hero.host!==s)return
+ const error=lowerBoat(g,hero,jumping)
+ if(error){if(emergency)hero=old;return note(error)}
+ clearInput()
+ delete g.swimmerUntil
+ g.launchAfloat=true
+ Object.assign(c,{yaw:hero.launch.a,pitch:.28,first:false,followRails:false})
+ note('Lifeboat away · Come alongside, then E to board')
+ refresh()
+}
+function bailOut(){
+ const h=hero,b=h.launch
+ if(b){
+  delete h.launch;delete g.launchAfloat
+  splash(h,1)
+  Object.assign(h.swimming,{x:b.x,y:Math.max(0,b.y),z:b.z})
+ }else{
+  const side=Math.sign(h.x)||1
+  helm();hero=h
+  splash(h,side)
+ }
+ if(ship().sinking)g.swimmerUntil=g.t+h.swimming.air
+ swim(h,[],0,g.t)
+ c.first=false;c.pitch=.22
+ note('Swim to a friendly ladder')
+ refresh()
+}
+function boardAlongside(){
+ const h=hero,s=alongside(g,h)
+ if(!s)return note('Come within 4 m of the rail')
+ if(s.faction){
+  const raid=startRaid(g,h,s)
+  if(!raid)return note('Find a hostile ship with a clear rail')
+  party=fight=raid;defence=false
+  note('Solo raid · Break their resolve or press N to jump overboard')
+ }else{
+  if(s.moored||s.detached)return note('This ship is already boarding')
+  if(s!==ship()&&!ship().sinking&&capacity(s)<g.cargo.reduce((a,b)=>a+b,0))return note('Your cargo needs a larger hold')
+  const at=local(s,h),side=Math.sign(at.x)||1
+  const deck=freePoint(s,0,side*s.beam*.34,at.z)
+  if(!deck)return note('Move closer to the waist of the ship')
+  const error=recoverBoat(g,h,s)
+  if(error)return note(error)
+  transferCommand(g,s)
+  Object.assign(h,deck,{host:s,y:s.deck,a:side*Math.PI/2,level:0,action:'idle',move:0,phase:0})
+  note('Aboard '+s.name+' · F to take the helm')
+ }
+ delete g.launchAfloat
+ clearInput()
+ Object.assign(c,{first:false,yaw:s.a+h.a,pitch:.28})
+ refresh()
+}
+function pilot(dt,x,z){
+ const h=hero,b=h.launch,before=b.a
+ if(launchTick(g,h,dt,x,z,activeKey('shift'),w.height)==='swim')return bailOut()
+ if(!h.aiming&&!h.musket)c.yaw+=b.a-before
+ h.stun=Math.max(0,h.stun-dt)
+ if(!h.musket&&!b.jump)h.action='idle'
+}
 function walk(dt,x,z){
  let h=hero,s=h.host,land=s.r!=null
  if(h.swimming){
@@ -219,8 +300,8 @@ function walk(dt,x,z){
   const result=swim(h,g.ships.filter(b=>!b.faction||b===fight?.host),dt,g.t,
     {x:x*Math.cos(yaw)-z*Math.sin(yaw),z:-x*Math.sin(yaw)-z*Math.cos(yaw)})
   if(result==='aboard'){
-   if(ship().sinking&&!h.host.faction){
-    g.flag=h.host.id;g.decks=0;g.course=null;delete g.swimmerUntil
+   if(!fight&&!h.host.faction){
+    transferCommand(g,h.host);delete g.swimmerUntil
    }
    note('Back aboard '+h.host.name)
   }
@@ -376,16 +457,29 @@ function equip(key){
  refresh()
 }
 function act(k){
- if(panel||c.title||lockerOpen()||wheelOpen()||ship().sinking||crossing)return
+ if(panel||c.title||lockerOpen()||wheelOpen()||crossing)return
  const s=ship()
- if(ord.key(hero,k,true))return
+ if(k==='h'&&canEscape(s))return deployLaunch(s)
+ if(s.sinking&&!hero?.launch&&!g.launchRaid&&k!=='p'&&k!=='escape')return
+ if(hero?.launch){
+  if(hero.launch.jump&&k!=='p'&&k!=='escape')return
+  if(k==='e')return boardAlongside()
+  if(k===' '||k==='z')return bailOut()
+  if(!['i','x','1','2','3','4','prev','next','v','escape','p','r'].includes(k)&&
+    !(hero.musket&&(k==='attack'||k==='guard')))return
+ }else if(ord.key(hero,k,true))return
  if(k==='escape'||k==='p'){show('Voyage');return}
  if(hero?.stair||hero?.onSteps||hero?.mount)return
  // Boarding interactions
  if(hero?.swimming)return
- if(hero&&!hero.host.r){
+ if(g.launchRaid){
+  if(k==='n')return bailOut()
+  if(['g','b','q','c'].includes(k))return
+ }
+ if(hero&&!hero.host.r&&!hero.launch){
   const host=hero.host
-  if((k===' '||k==='z')&&g.link){
+  if(host===s&&!g.link&&!fight&&(k==='h'||(k===' '||k==='z')&&!(s.boatDrop?.at+5>g.t)&&canJumpBoat(hero)))return deployLaunch(s,k!=='h')
+  if((k===' '||k==='z')&&g.link&&!g.launchRaid){
    const leap=runningLeap(g,hero)
    if(leap&&(fight||leap.target===linked())){
     if(!party)prepareBoarding()
@@ -448,7 +542,7 @@ function act(k){
    }
    if(hero.weapon?.style==='bayonet')return act('bayonet')
    if(fight)return act('attack')
-   if(g.link)return board()
+   if(g.link&&!g.launchRaid)return board()
    if(hero.level)return stairs(-1)
    return stairs(1)
   }
@@ -567,6 +661,7 @@ function action(data){
  }
  if(what==='harbor'&&g.dock!=null&&!hostile(g,g.ports[g.dock])){note(purchase(g,g.ports[g.dock],a,+n));if(!['news','list','lot','volunteer'].includes(a))sound.play('coin')}
  if(what==='cmd'){
+  if(hero?.launch&&['course','fast','intercept','flag'].includes(a))return note('Climb aboard a ship to take command')
   if(fight||g.link)return note('Finish boarding first')
   if(a==='flag'&&hero)return note('Return to the helm first')
   if(['course','fast','intercept'].includes(a)&&hero)helm()
@@ -585,13 +680,14 @@ function action(data){
 }
 function context(){
  return {g,s:ship(),p:port(),b:quarry(),l:linked(),hero,fight,party,crossing,defence,
-  artillery:ord.hud(hero),boarding:boardingHint(g,hero,party),objective:objective(g)}
+  canEscape:canEscape(ship()),boatTarget:hero?.launch?alongside(g,hero):null,
+  artillery:hero?.launch?null:ord.hud(hero),boarding:hero?.launch||hero?.swimming||g.launchRaid?null:boardingHint(g,hero,party),objective:objective(g)}
 }
 
 function refresh(){
  if(c.title)return
  const ctx=context(),{s,b,l}=ctx
- const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming||hero?.climb||hero?.mount)
+ const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!g.launchRaid&&!ctx.canEscape||hero?.climb||hero?.mount)
  if($('#hud').dataset.locked!==String(locked))$('#hud').dataset.locked=locked
  renderHUD(put,ctx,commands(ctx),names)
  let tag=''
@@ -664,7 +760,7 @@ addEventListener('keydown',e=>{
 })
 function lift(k){
  keys.delete(k)
- if(panel||c.title||wheelOpen()||lockerOpen()||ord.key(hero,k,false)||!hero||hero.mount)return
+ if(panel||c.title||wheelOpen()||lockerOpen()||!hero?.launch&&ord.key(hero,k,false)||!hero||hero.mount)return
  if(k==='guard'||k==='brace'){
   hero.aiming=false;captainAction(hero,fight,'unguard',melee)
  }
@@ -813,15 +909,17 @@ function tick(dt,x,z){
   if(result)swimmers.splice(i,1)
  }
  if(party){
-  enlist(g,party)
+  if(!g.launchRaid)enlist(g,party)
   if(defence&&g.t>=g.winched)releaseParty(party)
   advanceParty(party,dt)
  }
  // Staged boarders cannot fight back until the captain lands.
+ const piloting=!!hero?.launch
+ if(piloting)pilot(dt,x,z)
  muskets.prepare(hero,fight)
  if(hero){
-  walk(dt,hero.mount?0:x,hero.mount?0:z)
-  if(hero&&!fight)captainTick(hero,dt,melee)
+  if(!piloting)walk(dt,hero.mount?0:x,hero.mount?0:z)
+  if(hero&&!fight&&!hero.launch)captainTick(hero,dt,melee)
   fightStep(dt)
  }
  else if(!g.link){
@@ -837,18 +935,18 @@ function tick(dt,x,z){
  // Keep a swimmer visible when the wreck they jumped from is culled.
  // Swim coordinates stay in world space until they catch a ladder.
  if(hero?.swimming&&!g.ships.includes(hero.host))hero.host=ship()
- if(g.link&&(g.incoming?linked():f)?.parts?.ropes>=1){
+ if(g.link&&!g.launchRaid&&(g.incoming?linked():f)?.parts?.ropes>=1){
   helm();note('Boarding lines severed')
  }
- if(hero?.host.sinking&&!hero.swimming){
+ if(hero?.host.sinking&&!hero.swimming&&!hero.launch){
   const h=hero
   helm();hero=h;h.mount=null
   splash(h,Math.sign(h.x)||1)
   if(f.sinking)g.swimmerUntil=g.t+Math.min(28,h.swimming.air)
-  note('Abandon ship! Swim to a friendly rope ladder')
+  note(canEscape(f)?'Abandon ship! H to board a lifeboat':'Abandon ship! Swim to a friendly rope ladder')
  }
  if(hero&&!fight&&hero.hp<=0){helm();note('Wounded · The first mate has the helm')}
- if(g.invasion&&!g.link&&!fight&&!f.sinking&&g.dock==null){
+ if(g.invasion&&!hero?.launch&&!g.link&&!fight&&!f.sinking&&g.dock==null){
   let b=g.ships.find(v=>v.id===g.invasion&&active(v))
   if(b&&hostile(g,b)&&dist(f,b)<55){
    g.link=b.id;g.side=local(f,b).x<0?-1:1;g.course=null;g.winched=g.t+2
@@ -887,7 +985,7 @@ function frame(now){
    if(now-lastUI>115){herald.update(hero,fight);refresh();lastUI=now}
    flash=Math.max(0,flash-dt*1.6);$('#injury').style.opacity=flash
   }
-  sound.update(g.t,audition?'audition':voyageMusic(g,ship(),fight,panel||modal),g.weather,ship().speed)
+  sound.update(g.t,audition?'audition':voyageMusic(g,hero?.launch||ship(),fight,panel||modal),g.weather,hero?.launch?.speed??ship().speed)
   if(panel==='Voyage'){
    const status=$('#music-status')
    const text=!music?'Music is muted':!audition?'Sailing and battle themes':

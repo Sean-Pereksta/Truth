@@ -4,7 +4,7 @@
 
 Serve the repository root over HTTP or HTTPS and open `/games/pirates/`. The game uses WebGL 2 and the existing Three.js r160 module at `games/stonefall/three.module.js`. The classic game remains available via `classic.html` with its own save.
 
-The 3D campaign uses `pirates.meridian.1` in browser storage. Continue a 32-port voyage to carry its fleet and holdings onto the larger chart. Ports retain their IDs and ships move with the nearest old island. Save at sea or in port between encounters. Returning to a save starts you at the helm.
+The 3D campaign uses `pirates.meridian.1` in browser storage. Continue a 32-port voyage to carry its fleet and holdings onto the larger chart. Ports retain their IDs and ships move with the nearest old island. Save at sea or in port between encounters. Returning to a save starts you at the helm or aboard the lifeboat you were piloting.
 
 ## First voyage
 
@@ -40,7 +40,7 @@ The bottom strip changes at the helm, on deck, at the lookout, below deck, ashor
 
 Open **Orders → Split the watch** to reserve repair hands and pump crews simultaneously. Use the buttons to add or remove one or five sailors. **Damage control** sends up to six to each team. Spare hands keep their previous battle, sail or boarding duties. **Reset** releases both teams. Choosing the whole-ship Repair or Pumps order also clears the split. The same hands cannot crew a battery or join the boarding party while assigned. Losses reduce the two teams proportionally.
 
-Cannon fire can break individual rails, crates and barrels. A gap remains open until the crew spends timber restoring it or a shipyard repairs the vessel. Carpenters seal leaks first, then repair systems, guns and deck fittings. A shooter on either side can use a clear line through a hull breach. Repairing the breach restores cover. Avoid sprinting through gaps in the rail. Swim to a friendly ship’s ladder to climb back aboard.
+Cannon fire can break individual rails, crates and barrels. A gap remains open until the crew spends timber restoring it or a shipyard repairs the vessel. Carpenters seal leaks first, then repair systems, guns and deck fittings. If you assign more than three repair hands per open breach, spare hands can restore a badly damaged wheel, rudder or pump while the hull team works. A shooter on either side can use a clear line through a hull breach. Repairing the breach restores cover. Avoid sprinting through gaps in the rail. Swim to a friendly ship’s ladder to climb back aboard.
 
 ## Legendary hunts
 
@@ -60,7 +60,7 @@ Watch the bottom come into view as deep blue water turns turquoise near shore. T
 
 Guns fire straight from each port with modest dispersion. Your heading controls the line of fire. Set the sights in Orders or use [ and ] to match the distance, then lead a moving hull. Space chooses a side. A selected target can still sail clear.
 
-Round shot wears down a hull over a sustained exchange. For a decisive hit, use L or Orders to load Heavy, close to about 100 m and fire squarely into the enemy’s side. Angled hits and long-range fire do less damage. Multi-deck captains use heavy shot on every third close broadside. Piercing shot can flood a ship even when most of its hull remains intact. Press 3 to send carpenters and 5 to run the pumps. Oak ribs add 8% of the base hull strength per level. Older saves keep their existing hull percentage.
+Round shot wears down a hull over a sustained exchange. For a decisive hit, use L or Orders to load Heavy, close to about 100 m and fire squarely into the enemy’s side. Angled hits and long-range fire do less damage. Enemy captains choose ammunition based on their role, the target and the range. Piercing shot can flood a ship even when most of its hull remains intact. Press 3 to send carpenters and 5 to run the pumps. Oak ribs add 8% of the base hull strength per level. Older saves keep their existing hull percentage.
 
 Dark, splintered marks show where solid shot struck the outside of the ship. A shot that breaks through leaves a hole you can see from either side. Below deck, follow the breach prompt to the damaged side and hold R within 3 m. Each repair costs one timber. Fresh boards cover the opening and stop the spray. A full repair at port clears the patches and impact marks.
 
@@ -87,6 +87,16 @@ Grapple within 68 m. Press T to call a boarding party from its stations. Watch t
 Walk into the stairs from the bow end to descend or from the stern end to climb. You can pause or reverse on the steps. J and U still guide you there. On the weather deck, Space also starts the crossing once winched alongside. Masts, steering gear, guns and hatchways limit your movement. Low obstacles can support a landing. Below deck, follow the aisles to the guns and hull breaches.
 
 B sends the party across. You must land on the enemy deck and win the fight to take the ship. Defeating the last defender raises your fleet flag automatically. Red markers track enemies on deck and arrows point toward anyone out of view. You can also hold two zones and break their resolve. Even an abandoned ship needs a boarding party to secure it. Damaging a hull or repelling a raid alone never adds a vessel to your fleet. Defeat his boarding defenders or sink his flagship. Stronger ships can send boarders onto your deck. Sail over the floating chests after a sinking to collect gold and repair timber. Your escorts can collect them too. Unclaimed cargo disappears after five minutes.
+
+## Lifeboats and solo raids
+
+Ships from 34 m carry one lifeboat. Ships from 54 m carry two. Leave the helm with **F**. On the main deck press **H**, or approach a stowed boat and press **Space**. A sinking ship offers **H** for a few seconds while its davits are still above water. The crew furls the sails when you leave.
+
+- Steer with A/D and use W/S to drive forward or reverse. Hold Shift to boost from 24 to 29 m/s. Drag to look around. The boat has 65 hull points. Hard collisions and cannon fire can sink it. A marksman can hit you directly. Use X to switch weapons, right click to aim, left click to fire and R to reload.
+- Come alongside a clear rail and press E. On your own ships you climb aboard and take command. An empty berth can recover the boat. At a friendly pier the Shipyard replaces missing boats for 40 gold each.
+- At an enemy rail E starts a solo raid. Your crew stays behind. Win the deck fight to take the prize or press N to swim away. A raid costs the boat. Space in the lifeboat also jumps overboard. Head for a friendly rope ladder before you run out of air.
+
+At Tempest Reach the Dread Admiral sails with two escorts. The Admiral can answer threats on both sides and split repair and pump duties while the batteries keep firing. A disabled pump and successive waterline hits can still overwhelm the watch.
 
 ## Rule the islands
 

@@ -1,5 +1,6 @@
 import {ammo,dist,hostile,rate,canDock} from './voyage.js'
 import {guards} from './empire.js'
+import {canJumpBoat,launchSeat} from './launch.js'
 
 // Buttons use the browser's standard gamepad order. Prompt and input consumers
 // share these records, including commands that change on the same physical key.
@@ -16,7 +17,7 @@ export function firstPad(list){
  for(const p of list||[])if(p&&p.connected!==false&&p.buttons?.length>=10)return p
  return null
 }
-export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
+export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEscape}){
  const actions=[],tools=[],map=[]
  let role='Helm',mark='helm'
  function bind(key,button,glyph,label,cool=0,held=false,group=actions){
@@ -35,20 +36,39 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
  }
  const view=()=>bind('v',11,'eye','View')
  const helm=()=>bind('f',1,'helm','Helm')
- const jump=()=>bind(' ',0,'jump','Jump')
+ const swap=()=>bind('x',14,hero.musket?'sword':'musket','Swap')
+ const solo=g.launchRaid!=null
+ if(hero?.launch){
+  if(boatTarget&&!hero.launch.lowering&&!boatTarget.moored&&!boatTarget.detached&&(!boatTarget.faction||hostile(g,boatTarget)))
+   bind('e',3,boatTarget.faction?'swing':'climb',boatTarget.faction?'Raid':'Board')
+  bind(' ',0,'jump','Bail')
+  bind('shift',10,'sail','Boost',0,true)
+  if(hero.musket){
+   bind('attack',7,'musket','Fire',0,true);bind('guard',6,'eye','Aim',0,true)
+   bind('r',2,'ammo','Reload',hero.reload||0)
+  }
+  swap();view();tool('i',8,'chest','Inventory');tool('p',9,'menu','Menu')
+  return {actions,tools,map,role:'Lifeboat',mark:'sail'}
+ }
+ if(s.sinking&&!solo){
+  if(canEscape)bind('h',3,'sail','Escape')
+  return {actions,tools,map,role:hero?.swimming?'Overboard':'Sinking',mark:'leak'}
+ }
+ const launch=hero?.host===s&&!fight&&!l&&!hero.level&&launchSeat(s)
+ const wait=launch?(hero.host.boatDrop?.at??-5)+5-g.t:0
+ const jump=()=>bind(' ',0,'jump',launch&&wait<=0&&canJumpBoat(hero)?'Launch':'Jump')
  const below=()=>bind('j',2,'down','Below')
  const riding=hero?.climb
- if(!crossing&&!hero?.stair&&!hero?.onSteps&&!s.sinking){
+ if(!crossing&&!hero?.stair&&!hero?.onSteps){
   if(!fight&&!l&&!hero){
    tool('m',8,'chart','Chart')
    tool('tab',13,'fleet','Fleet')
   }
-  if(hero&&!hero.mount){tool('i',8,'chest','Inventory');tool('c',13,'crew','Crew')}
+  if(hero&&!hero.mount){tool('i',8,'chest','Inventory');if(!solo)tool('c',13,'crew','Crew')}
   if((!fight||defence)&&!hero?.mount)tool('o',fight?15:12,'orders','Orders')
   tool('p',9,'menu','Menu')
  }
  if(hero?.swimming){role='Overboard';mark='leak'}
- else if(s.sinking){role='Sinking';mark='leak'}
  else if(crossing){role='Boarding';mark='swing'}
  else if(hero?.stair||hero?.onSteps){role='Stairs';mark=(hero.stair||hero.onSteps).level>hero.level?'down':'up'}
  else if(hero?.mount){
@@ -57,7 +77,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   bind('l',4,'ammo','Shot');bind('r',2,'hammer','Reload')
   bind('f',1,'walk','Leave');view()
  }else if(hero&&(fight||hero.musket||hero.host.r)&&!hero.climb){
-  role=fight?defence?'Repel boarders':hero.host.r?'Landing party':'Boarding':hero.host.r?'Ashore':'On deck'
+  role=solo?'Solo raid':fight?defence?'Repel boarders':hero.host.r?'Landing party':'Boarding':hero.host.r?'Ashore':'On deck'
   mark=hero.musket?'musket':'sword'
   bind('attack',7,mark,hero.musket?'Fire':'Strike',0,true)
   bind('guard',6,hero.musket?'eye':'shield',hero.musket?'Aim':'Block',0,true)
@@ -66,18 +86,18 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   if(hero.weapon?.style==='bayonet'){
    bind('bayonet',5,'sword','Thrust',0,true);bind('brace',3,'shield','Block',0,true)
   }else{
-   if(fight)bind('q',5,'rally','Rally',fight.cd?.rally||0)
+   if(fight&&!solo)bind('q',5,'rally','Rally',fight.cd?.rally||0)
    if(hero.host.r&&!fight)bind('e',3,'trade',hero.z<hero.host.r*.8?'Search':'Market')
-   else if(fight&&l)bind('b',3,'swing','Cross')
+   else if(fight&&l&&!solo)bind('b',3,'swing','Cross')
    else if(!hero.host.r)bind('k',3,'climb','Lookout')
   }
-  if(fight&&l){
+  if(fight&&l&&!solo){
    tool('g',12,'cut','Cut line')
    if(hero.weapon?.style==='bayonet')bind('b',10,'swing','Cross')
    if(!hero.musket)bind('k',2,'climb','Climb')
   }
-  if(fight&&!defence)bind('n',15,'retreat','Recall')
-  bind('f',1,'helm',fight?'Use gun':hero.host.r?'Return':'Use / helm')
+  if(fight&&!defence)bind('n',15,'retreat',solo?'Swim away':'Recall')
+  if(!solo)bind('f',1,'helm',fight?'Use gun':hero.host.r?'Return':'Use / helm')
   view()
  }else if(l&&!hero?.level&&!riding){
   role='Grappled';mark='grapple'
@@ -127,10 +147,11 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence}){
   if(g.course?.portId!=null)bind('6',10,'sail',g.fast?'Slow':'Sail ×4')
   view()
  }
- if(hero&&!hero.mount&&!hero.swimming&&!riding&&!hero.stair&&!hero.onSteps&&!crossing&&!s.sinking){
-  bind('x',14,hero.musket?'sword':'musket','Swap')
+ if(hero&&!hero.mount&&!hero.swimming&&!riding&&!hero.stair&&!hero.onSteps&&!crossing){
+  swap()
   if(!map[10])bind('shift',10,'walk','Sprint',0,true,null)
-  if(!fight&&!hero.host.r&&!l&&!hero.level)bind('y',15,'orders','Gunners')
+  if(launch)bind('h',map[5]?15:5,'sail','Lifeboat',wait)
+  if(!map[15]&&!fight&&!hero.host.r&&!l&&!hero.level)bind('y',15,'orders','Gunners')
  }
  return {actions,tools,map,role,mark}
 }

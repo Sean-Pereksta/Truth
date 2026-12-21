@@ -111,7 +111,10 @@ export function simulate(g,dt,note,sound){
   world.byId.set(s.id,s)
   if(s.conflict&&s.personality==='Admiral'&&active(s))world.leaders.set(s.conflict+'-'+s.faction,s)
  }
- const link=world.byId.get(g.link)
+ // A raid uses the boarding encounter ID for prize ownership. There is
+ // no physical grapple between the launch's parent and the target.
+ const away=g.launchAfloat||g.launchRaid!=null
+ const link=away?null:world.byId.get(g.link)
  if(f.musketeers){
   const range=bestRange(f)
   let contact=link,reach=range+39
@@ -128,7 +131,11 @@ export function simulate(g,dt,note,sound){
   relieveGunners(s,g.t)
   if(link&&(s===link||s===f)){s.watchSide=s===link?-g.side:g.side;continue}
   if(s.moored)continue
-  if(s!==f){
+  if(s.id===g.launchRaid){
+   // The crew is repelling the captain. Coast under the ship's own
+   // momentum and keep colliding with nearby hulls, even the flagship.
+   s.sail=0
+  }else if(s!==f){
    const initial=s.a,near=neighbors(s)
    captain(g,s,f,dt,near,note,world)
    if(s.moored)continue
@@ -149,6 +156,7 @@ export function simulate(g,dt,note,sound){
   move(g,s,dt,note)
   if(s===f)g.distance=(g.distance||0)+Math.abs(s.speed)*dt
  }
+ if(away)g.invasion=null
  if(link)towGrapple(g,f,link,dt)
  towFleet(g,dt,note)
  // Include both grappled ships in contacts with third parties. Resolve
@@ -179,7 +187,7 @@ export function simulate(g,dt,note,sound){
  }
  shots(g,dt,g.emit)
  for(let p of g.ports){
-  if(p.fort>0&&hostile(g,p)&&dist(p,f)<p.r+140&&guards(g,p).length&&g.dock==null&&g.t>(p.last||0)+10){
+  if(!f.sinking&&p.fort>0&&hostile(g,p)&&dist(p,f)<p.r+140&&guards(g,p).length&&g.dock==null&&g.t>(p.last||0)+10){
    p.last=g.t;g.engagedFort=p.id;g.gunfireUntil=g.t+12;g.emit('cannon',{x:p.x,z:p.z+.28*p.r,y:7},{x:0,y:0,z:1},1)
    f.hp-=9;g.emit('wood',{x:f.x,y:f.deck,z:f.z},{x:0,y:1,z:0},.7)
   }
@@ -208,7 +216,7 @@ export function simulate(g,dt,note,sound){
  }
  salvage(g,dt,note,sound)
  g.ships=g.ships.filter(s=>s===f||s.sinking<11)
- if(f.sinking>5&&(!g.swimmerUntil||g.t>=g.swimmerUntil)){
+ if(!away&&f.sinking>5&&(!g.swimmerUntil||g.t>=g.swimmerUntil)){
   let next=fleet(g)[0]
   if(!next){next=spawn(g,2,g.ports[0].x,g.ports[0].z+g.ports[0].r+62);g.gold=Math.floor(g.gold*.65)}
   g.flag=next.id;g.link=null;g.dock=null;g.decks=0;g.course=null

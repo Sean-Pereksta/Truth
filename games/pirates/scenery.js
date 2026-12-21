@@ -79,6 +79,33 @@ export function deckLocal(s,p){
  return {x:x*c-z*n,y:p.y,z:x*n+z*c}
 }
 
+// Place the burst on the same timber as the scar, including wave motion.
+// A side's exterior normal follows the narrowing bow and stern. Even when
+// the shot moved inward, the splinters visible from outside travel outward.
+export function timberImpact(s,ball,point,radius=0,normal){
+ const {x,y,z}=point
+ if(!normal){
+  const slope=(hullHalf(s,z+.05,y)-hullHalf(s,z-.05,y))/.1
+  normal={x:x<0?-1:1,y:0,z:-slope}
+ }
+ const m=s.view?.parent&&s.view.matrixWorld?.elements
+ const c=Math.cos(s.a),n=Math.sin(s.a)
+ function world(x,y,z,position){
+  if(m)return {x:m[0]*x+m[4]*y+m[8]*z+(position?m[12]:0),
+   y:m[1]*x+m[5]*y+m[9]*z+(position?m[13]:0),
+   z:m[2]*x+m[6]*y+m[10]*z+(position?m[14]:0)}
+  return {x:c*x+n*z+(position?s.x:0),y,z:c*z-n*x+(position?s.z:0)}
+ }
+ const p=world(x,y,z,true),d=world(normal.x,normal.y,normal.z,false)
+ const norm=Math.hypot(d.x,d.y,d.z)||1
+ d.x/=norm;d.y/=norm;d.z/=norm
+ d.radius=radius
+ d.hot=!!ball.siege||[3,5,8,10].includes(ball.ammo)
+ d.vx=-n*s.speed+c*(s.slip||0)
+ d.vz=-c*s.speed-n*(s.slip||0)
+ return {p,d}
+}
+
 // Slab sweep against a local box. Side rails follow the tapered hull, so
 // the transverse distance is measured from the rail at each endpoint.
 function entry(v,a,b,r,ax,bx){
@@ -116,10 +143,41 @@ export function sceneryHit(s,from,ball){
  if(prop)return {s,prop,t}
 }
 
-function splinter(s,v,amount,emit,p,d){
+function fittingImpact(s,v,ball,at,radius){
+ const clamp=(a,b,half)=>Math.max(b-half,Math.min(b+half,a))
+ const y=clamp(at.y,v.y+.5*v.h,.5*v.h)
+ const z=clamp(at.z,v.z,.5*v.d)
+ if(v.kind==='rail'){
+  if(v.side)return timberImpact(s,ball,{x:v.side*hullHalf(s,z),y,z},radius)
+  const x=clamp(at.x,v.x,v.w*.5)
+  return timberImpact(s,ball,{x,y,z:v.z+.095},radius,{x:0,y:0,z:1})
+ }
+ // Project the projectile centre back onto the struck face. A secondary
+ // blast uses the face nearest the source of the explosion.
+ const dx=at.x-v.x,dz=at.z-v.z,dy=at.y-v.y-.5*v.h
+ const p={x:clamp(at.x,v.x,.5*v.w),y,z}
+ const normal={x:0,y:0,z:0}
+ if(Math.abs(dy)-.5*v.h>Math.max(Math.abs(dx)-.5*v.w,Math.abs(dz)-.5*v.d)){
+  normal.y=dy<0?-1:1
+  p.y=v.y+(dy<0?0:v.h)
+ }else if(v.kind==='barrel'&&Math.hypot(dx,dz)>0){
+  const r=Math.hypot(dx,dz)
+  normal.x=dx/r;normal.z=dz/r
+  p.x=v.x+.5*v.w*normal.x;p.z=v.z+.5*v.d*normal.z
+ }else if(Math.abs(dx)-.5*v.w>Math.abs(dz)-.5*v.d){
+  normal.x=dx<0?-1:1;p.x=v.x+normal.x*.5*v.w
+ }else{
+  normal.z=dz<0?-1:1;p.z=v.z+normal.z*.5*v.d
+ }
+ return timberImpact(s,ball,p,radius,normal)
+}
+
+function splinter(s,v,amount,emit,ball,at){
  if(broken(s,v.id))return
  const marks=s.sceneryDamage??={}
  marks[v.id]=Math.min(1,(marks[v.id]||0)+amount)
+ const radius=marks[v.id]===1?(v.kind==='rail'?.8:.48):0
+ const {p,d}=fittingImpact(s,v,ball,at,radius)
  if(marks[v.id]===1){
   invalidate(s)
   emit('wood',p,d,v.kind==='rail'?1.75:1.46)
@@ -132,28 +190,24 @@ function splinter(s,v,amount,emit,p,d){
 export function hitScenery(g,contact,ball,emit){
  const {s,prop:v}=contact
  const a=ball.ammo,grape=a===2||a===9,shell=a===5||a===8||a===10
- const speed=Math.hypot(ball.vx,ball.vz)||1
- const d={x:ball.vx/speed,y:.46,z:ball.vz/speed}
+ const center=deckLocal(s,ball)
  const amount=grape?Math.min(1,.31+1.8*ball.power):a===1||a===6?.74:1
- splinter(s,v,amount,emit,ball,d)
+ splinter(s,v,amount,emit,ball,center)
  if(!ball.faction)s.lastHit=g.t
  if(a===3||shell)s.fire=Math.min(1,s.fire+(a===3?.1:.025)*ball.power)
  if(!grape){
   s.hp=Math.max(0,s.hp-(a===4?4:1.8)*ball.power)
-  if(g.link&&(s.id===g.link||s.id===g.flag)&&v.kind==='rail'){
+  if(!g.launchRaid&&g.link&&(s.id===g.link||s.id===g.flag)&&v.kind==='rail'){
    const parts=s.parts??={}
    parts.ropes=Math.min(1,(parts.ropes||0)+.26*ball.power)
   }
  }
  if(!shell&&a!==4)return
  const r=a===8?4.2:a===4?1.7:2.95
- const center=deckLocal(s,ball)
  for(const other of scenery(s)){
   if(other===v||other.level!==v.level||broken(s,other.id))continue
   const distance=Math.hypot(other.x-center.x,other.z-center.z)
   if(distance>=r)continue
-  const c=Math.cos(s.a),n=Math.sin(s.a)
-  const pos={x:s.x+other.x*c+other.z*n,y:ball.y,z:s.z+other.z*c-other.x*n}
-  splinter(s,other,Math.min(1,1.7*(1-distance/r)),emit,pos,d)
+  splinter(s,other,Math.min(1,1.7*(1-distance/r)),emit,ball,center)
  }
 }

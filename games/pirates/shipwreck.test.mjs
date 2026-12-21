@@ -178,6 +178,53 @@ test('Rigging damage tears holes in the canvas and repairs restore the full clot
   else globalThis.document=previous
  }
 })
+test('Fresh planks hinge inward in stages, scatter and disappear without changing the aperture',()=>{
+ const previous=globalThis.document
+ globalThis.document={createElement:canvasStub}
+ try{
+  for(const side of [-1,1])for(const detail of [1,2]){
+   const s=spawn({ships:[],serial:0},20,0,0),group=makeShip(s,detail)
+   const h={x:7.5*side,y:2.8,z:2,size:1.82}
+   Object.defineProperties(h,{burstAt:{value:7},burstSize:{value:h.size}})
+   s.holes=[h]
+   const draw=t=>updateShip(group,s,t,0)
+   draw(7)
+   const {mesh}=group.userData.fracture
+   const mask=group.userData.masks.find(m=>m.side===side).m.material.alphaMap
+   const initial=mesh.count,version=mask.version
+   assert.ok(mesh.isInstancedMesh&&initial>4&&mesh.visible)
+   assert.ok(openBreach(s,side,h.z,h.y))
+   const column=j=>Array.from({length:mesh.count},(_,i)=>side*mesh.instanceMatrix.array[i*16+j])
+   draw(7.05)
+   // A board's local Z axis runs from its attached end to its broken tip.
+   assert.ok(column(8).some(x=>x<-.1)&&column(8).some(x=>Math.abs(x)<.025))
+   draw(7.32)
+   assert.ok(column(12).some(x=>x<7.2))
+   draw(7.65)
+   assert.ok(mesh.count>0&&mesh.count<initial)
+   draw(8)
+   assert.equal(mesh.count,0)
+   assert.equal(mesh.visible,false)
+   assert.equal(mask.version,version)
+   assert.ok(openBreach(s,side,h.z,h.y))
+   const saved=JSON.parse(JSON.stringify(s)),restored=makeShip(saved,detail)
+   updateShip(restored,saved,7.05,0)
+   assert.equal(restored.userData.fracture,undefined)
+   const next={...h,z:-5,burstAt:9,burstSize:h.size}
+   s.holes.push(next);draw(9.03)
+   assert.equal(group.userData.fracture.mesh,mesh)
+   assert.ok(mesh.visible)
+   next.size+=.2;draw(9.06)
+   assert.equal(mesh.visible,false)
+   next.size=h.size;next.patched=true;draw(9.09)
+   assert.equal(mesh.visible,false)
+   assert.ok(!openBreach(s,side,next.z,next.y))
+  }
+ }finally{
+  if(previous===undefined)delete globalThis.document
+  else globalThis.document=previous
+ }
+})
 test('A ram splits both detailed and distant geometry once in the rolling ship frame',()=>{
  const previous=globalThis.document
  globalThis.document={createElement:canvasStub}

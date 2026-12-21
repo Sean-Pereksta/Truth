@@ -285,7 +285,7 @@ function batch(){
       quad(left,right,h,l,n,len/6,r/k,0,.035);left=l;right=h;
     }
   }
-  function mesh(parent,map=timber,lit=true,extra={}){
+  function mesh(parent,map=timber,lit=true,extra={},instances=0){
     if(!pos.length)return;
     let g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
@@ -293,7 +293,9 @@ function batch(){
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     g.computeVertexNormals();
     const Mat=lit?T.MeshLambertMaterial:T.MeshBasicMaterial;
-    const m=new T.Mesh(g,new Mat({side:T.DoubleSide,vertexColors:true,map,...extra}));
+    const material=new Mat({side:T.DoubleSide,vertexColors:true,map,...extra});
+    const m=instances?new T.InstancedMesh(g,material,instances):new T.Mesh(g,material);
+    if(instances)g.addEventListener('dispose',()=>m.dispose());
     parent.add(m);m.receiveShadow=true;
     pos=[];rgb=[];uv=[];
     return m;
@@ -1233,6 +1235,13 @@ function impactTimber(edges,s,side,hit,open,cut){
   // old holes from changing shape when a new cannonball hits elsewhere.
   const phase=z*9+y*4,steps=rimSteps;
   const rim=(j,t,depth)=>edge(...breachRim(hit,j%steps,t),depth);
+  // Timber splits farther along the plank than across it. The fresh lip
+  // and bruised paint follow the grain without enlarging the aperture.
+  const torn=(i,outer,f)=>{
+    const j=i%steps,[u,v]=breachRim(hit,j,1);
+    const grain=.5+.5*sin(13.74*j+phase),tip=outer?.21+.35*grain:.045+.23*grain;
+    return edge(u*(1+tip),v*(1+(outer?.13:.06)*grain),f*(outer?.045:.09+.055*grain));
+  };
   const faces=open?[1,-1]:[1];
   for(let j=0;j<steps;j++){
     if(open){
@@ -1244,10 +1253,10 @@ function impactTimber(edges,s,side,hit,open,cut){
     }
     for(const f of faces){
       const lip=(i)=>rim(i,.96,f*(open?.13:.08));
-      const split=(i)=>rim(i,1.18+.1*sin(3*i+phase),f*.112);
-      const char=(i)=>rim(i,1.41+.12*cos(i*7+phase),f*.046);
-      edges.quad(lip(j),lip(j+1),split(j+1),split(j),j%4?0xe99854:bone);
-      edges.quad(split(j),split(j+1),char(j+1),char(j),j%3?0x482214:oak);
+      const split=(i)=>torn(i,false,f);
+      const char=(i)=>torn(i,true,f);
+      edges.quad(lip(j),lip(j+1),split(j+1),split(j),sin(phase+j*6.87)>.52?0xf1ba78:0xc77e49);
+      edges.quad(split(j),split(j+1),char(j+1),char(j),sin(phase+j*4.14)<.12?0x502c20:oak);
     }
   }
   // Hairline splits run along the grain of the strakes.
@@ -1283,6 +1292,105 @@ function wounds(group,s){
     mask.needsUpdate=true;
   }
   edges.mesh(d.wounds);
+}
+
+// A strake breaks along the grain. Its root is at z=0 so it can hinge on
+// the hull before the last fibres part. The jagged end exposes pale wood.
+function fractureBatch(group){
+  const wood=batch(),tip=[.83,1,.77,.95,.74,.88];
+  const pt=(side,j,end)=>[side*.5,j/(tip.length-1)-.5,end?tip[j]:0];
+  for(let j=1;j<tip.length;j++){
+    for(const face of [-1,1]){
+      wood.quad(pt(face,j-1,0),pt(face,j-1,1),pt(face,j,1),pt(face,j,0),
+        j%2?0xba7948:0xd69556,.55,.019,0,j*.019);
+    }
+    wood.quad(pt(-1,j-1,1),pt(1,j-1,1),pt(1,j,1),pt(-1,j,1),bone);
+  }
+  for(const j of [0,tip.length-1])
+    wood.quad(pt(-1,j,0),pt(1,j,0),pt(1,j,1),pt(-1,j,1),honey);
+  wood.quad(pt(-1,0,0),pt(-1,tip.length-1,0),pt(1,tip.length-1,0),pt(1,0,0),oak);
+  // Up to fourteen breaches, ten rows with two broken ends and a smaller
+  // hanging splinter on alternate rows. No scene node or buffer per hit.
+  const mesh=wood.mesh(group,timber,true,{},14*30);
+  mesh.name='Breaking planks';mesh.frustumCulled=false;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  return {mesh,part:new T.Object3D(),patterns:new WeakMap()};
+}
+function brokenStrakes(s,h,detail){
+  const pieces=[],side=h.x<0?-1:1,r=h.size;
+  const rim=Array.from({length:rimSteps},(_,j)=>breachRim(h,j,1));
+  const low=max(-.8*r,-.29*s.beam-h.y),high=min(.8*r,s.deck-h.y-.01);
+  const rows=min(detail===2?10:7,max(3,Math.ceil((high-low)/.36)));
+  const pitch=(high-low)/rows;
+  for(let i=0;i<rows;i++){
+    const v=low+pitch*(i+.5),y=h.y+v;
+    // Intersect the actual rim polygon with this horizontal course.
+    let left=Infinity,right=-Infinity;
+    for(let k=0;k<rim.length;k++){
+      const [x1,y1]=rim[k],[x2,y2]=rim[(k+1)%rim.length];
+      if((y1>v)===(y2>v))continue;
+      const u=x1+(x2-x1)*(v-y1)/(y2-y1);
+      left=min(left,u);right=max(right,u);
+    }
+    if(right<=left)continue;
+    const split=h.z+.083*r*sin(i*11+h.z);
+    for(const sign of [-1,1]){
+      const z=max(-s.length*.499,min(s.length*.499,h.z+(sign<0?left:right)));
+      if((z-split)*sign<.04||openGunport(s,(z+split)*.5,y))continue;
+      const x=side*hullHalf(s,z,y),dx=side*hullHalf(s,split,y)-x;
+      const len=Math.hypot(split-z,dx),yaw=Math.atan2(dx,split-z);
+      for(let chip=0;chip<=(i%2?0:1);chip++){
+        const seed=z*5.11+i*9.3+chip*17+y;
+        const noise=.5+.5*sin(seed),height=chip?pitch*.17:pitch*.96;
+        const delay=chip?.22+.21*noise:.11*Math.abs(v)/r+.045*noise;
+        const hinge=chip?.12+.06*noise:.074+.066*noise;
+        const angle=yaw+sign*side*(chip?.46:.84+.46*noise);
+        pieces.push({x,y:y+(chip?pitch*.28:0),z,side,sign,height,yaw,angle,delay,hinge,
+          length:len*(chip?.21+.22*noise:1.03),thickness:min(.16,r*.17)*(chip?.35:1),
+          life:chip?.22:.26+.12*noise,spin:sign*(5+7*noise),speed:chip?1.6:3+3*noise,
+          rise:1.27*sin(seed*3),color:color(chip?0xfff9cf:i%2?0xffddb3:0xe8c2a7)});
+      }
+    }
+  }
+  return pieces;
+}
+function fractureStep(group,s,time){
+  const data=group.userData;
+  let batch=data.fracture,count=0;
+  for(const h of s.holes||[]){
+    // Timestamps are transient. Restored saves, enlargements and patches
+    // show the permanent opening immediately without re-covering old hits.
+    if(h.burstAt==null||h.burstSize!==h.size||h.patched)continue;
+    const age=time-h.burstAt;
+    if(age<0||age>.85)continue;
+    if(!batch)batch=data.fracture=fractureBatch(group);
+    const {part,mesh,patterns}=batch;
+    let pieces=patterns.get(h);
+    if(!pieces){pieces=brokenStrakes(s,h,data.detail);patterns.set(h,pieces)}
+    for(const b of pieces){
+      const t=max(0,age-b.delay),fall=max(0,t-b.hinge);
+      if(fall>=b.life||count>=mesh.instanceMatrix.count)continue;
+      const flex=min(1,t/b.hinge),kick=flex*(2-flex);
+      const yaw=b.yaw+(b.angle-b.yaw)*kick+fall*b.spin;
+      const pitch=fall*b.spin*.56,half=b.length*.5;
+      // Rotate about the surviving end, then about the free board's centre
+      // of mass. Its impulse points into the hull on either broadside.
+      let x=b.x,y=b.y,z=b.z;
+      if(fall>0){
+        x+=half*(sin(b.angle)-sin(yaw)*cos(pitch))-b.side*b.speed*fall;
+        z+=half*(cos(b.angle)-cos(yaw)*cos(pitch))-b.sign*.77*fall;
+        y+=half*sin(pitch)+fall*(b.rise-4.905*fall);
+      }
+      const fade=min(1,(b.life-fall)/.075);
+      part.position.set(x,y,z);part.rotation.set(pitch,yaw,fall*b.spin*.42,'YXZ');
+      part.scale.set(b.thickness*fade,b.height*fade,b.length*fade);
+      part.updateMatrix();mesh.setMatrixAt(count,part.matrix);mesh.setColorAt(count++,b.color);
+    }
+  }
+  if(!batch)return;
+  const {mesh}=batch;
+  mesh.visible=!!count;mesh.count=count;
+  if(count){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}
 }
 
 // A lethal ram is a one-time fracture. Cut triangles at local Z = 0, including
@@ -1428,7 +1536,10 @@ function wreckMotion(group,s){
 export function updateShip(group,s,time,wind){
   const d=group.userData;
   if(!d.wreck)refreshScenery(group,s);
-  if(s.split&&s.sinking){wreckMotion(group,s);return}
+  if(s.split&&s.sinking){
+    if(d.fracture)d.fracture.mesh.visible=false;
+    wreckMotion(group,s);return
+  }
   if(!d.detail)return;
   if(d.jib)d.jib.visible=(s.parts?.[mastPart(s,0)]||0)<1;
   for(const {pivot,part} of d.masts){
@@ -1444,6 +1555,7 @@ export function updateShip(group,s,time,wind){
   const sig=s.holes?.length||s.scars?.length?
     [...(s.holes||[]),...(s.scars||[])].map(h=>[h.x,h.z,h.y,h.size,h.patched].join('/')).join('|'):'';
   if(sig!==d.damage){wounds(group,s);d.damage=sig;}
+  if(d.fracture||s.holes?.length)fractureStep(group,s,time);
   if(d.plate&&s.name!==d.name){
     d.plate.material.map.dispose();d.name=s.name;
     d.plate.material.map=transomPlate(s.name);

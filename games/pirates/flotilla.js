@@ -10,8 +10,9 @@ const byId=(g,id)=>g.ships.find(s=>s.id===id)
 const touching=(g,id)=>(g.tethers||[]).filter(t=>t.base===id||t.ship===id)
 const flank=(t,id)=>t.base===id?t.side:-t.side
 const other=(g,t,id)=>byId(g,t.base===id?t.ship:t.base)
-const primary=(g,s)=>g.link!=null&&(s.id===g.flag||s.id===g.link)
-const belongs=(g,s)=>primary(g,s)||touching(g,s.id).some(t=>t.party===g.link&&g.link!=null)
+const grappled=g=>g.link!=null&&!g.launchAfloat&&g.launchRaid==null
+const primary=(g,s)=>grappled(g)&&(s.id===g.flag||s.id===g.link)
+const belongs=(g,s)=>grappled(g)&&(primary(g,s)||touching(g,s.id).some(t=>t.party===g.link))
 const full=(g,s,side)=>primary(g,s)&&(s.id===g.flag?g.side:-g.side)===side||touching(g,s.id).some(t=>flank(t,s.id)===side)
 function moor(s,id){
  if(!s.moored)Object.defineProperty(s,'moored',{value:new Set(),configurable:true})
@@ -20,7 +21,7 @@ function moor(s,id){
 export const linkedPair=(a,b)=>!!a.moored?.has(b.id)
 
 export function grappleFleet(g,s,prey){
- if(!s||!prey||s===prey||!active(s)||!active(prey)||s.id===g.flag||s.id===g.link||s.moored||s.detached||
+ if(!s||!prey||s===prey||!active(s)||!active(prey)||s.id===g.flag||s.id===g.link||prey.id===g.launchRaid||s.moored||s.detached||
    touching(g,s.id).length||s.parts?.ropes>=1||prey.parts?.ropes>=1||
    s.crew<5||s.castOffUntil>g.t||prey.castOffUntil>g.t||dist(s,prey)>55)return false
  const participant=belongs(g,prey)
@@ -105,7 +106,7 @@ function resolveRaid(g,t,a,b,note){
 }
 export function towFleet(g,dt,note=()=>{}){
  g.tethers??=[]
- if(g.link!=null&&g.t>=g.winched&&!(g.scanBoarders>g.t)){
+ if(grappled(g)&&g.t>=g.winched&&!(g.scanBoarders>g.t)){
   g.scanBoarders=g.t+.75
   musterSupport(g)
  }
@@ -113,7 +114,8 @@ export function towFleet(g,dt,note=()=>{}){
  for(const t of [...g.tethers]){
   if(!g.tethers.includes(t))continue
   const a=byId(g,t.base),b=byId(g,t.ship)
-  if(!a||!b||!active(a)||!active(b)||a.parts?.ropes>=1||b.parts?.ropes>=1||t.party!=null&&t.party!==g.link||
+  if(!a||!b||a.id===g.launchRaid||b.id===g.launchRaid||!active(a)||!active(b)||
+     a.parts?.ropes>=1||b.parts?.ropes>=1||t.party!=null&&(!grappled(g)||t.party!==g.link)||
      t.party==null&&(primary(g,a)||primary(g,b)||!enemy(g,a,b))||dist(a,b)>85){
    release(g,t);continue
   }
@@ -153,7 +155,7 @@ export function towFleet(g,dt,note=()=>{}){
 }
 
 function choices(g,h){
- if(!h||h.level||h.climb||h.swimming||h.swing||h.air||h.onSteps||!g.link)return []
+ if(!h||h.level||h.climb||h.swimming||h.swing||h.air||h.onSteps||!grappled(g))return []
  const s=h.host,links=touching(g,s.id).filter(t=>g.t>=t.winched&&t.party===g.link)
  if(primary(g,s)&&g.t>=g.winched)links.push({base:g.flag,ship:g.link,side:g.side,primary:true})
  const side=Math.sign(h.x)||1

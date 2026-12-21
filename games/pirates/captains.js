@@ -179,7 +179,7 @@ function capitalShip(g,s,f,b,near,dt,role){
   }
  }
  if(giveSeaRoom(g,s,dt))return
- const range=s.kind===21?157:198
+ const range=s.kind===19?171:s.kind===21?157:198
  if(distance>range+49){
   // Cut across the target's wake and start turning before reaching it.
   navigate(g,s,point(b,0,b.length*.55),dt,range-27)
@@ -273,8 +273,19 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
  const invasion=event&&!event.ended&&port&&s.faction&&s.faction!==port.faction&&enemy(g,s,port)
  if(task==='Repair'||s.flood>.28||s.fire>.21||s.holes.some(h=>!h.patched)||threatened(s)||s.parts?.rudder>.45)s.order='Repair'
  else s.order='Battle'
- if(!ally&&s.legend>=20){
+ // A flagship has enough hands to work the bilge, plug leaks and keep
+ // its batteries in action. Leave a reserve even after heavy casualties.
+ if(!ally&&s.kind>=19){
+  const damaged=s.order==='Repair'||s.flood>.01||s.parts?.wheel>.35||s.parts?.pumps>.35
+  if(damaged&&s.crew>=9){
+   const team=Math.min(3*s.rows,Math.floor(s.crew/4))
+   if(!s.assignments||s.assignments.repair!==team)s.assignments={repair:team,pumps:team,automatic:true}
+   s.order='Battle'
+  }else if(s.assignments?.automatic)delete s.assignments
+ }
+ if(!ally&&(s.legend>=20||s.kind===19)){
   if(!b){
+   if(s.kind===19)return false
    if(giveSeaRoom(g,s,dt))return true
    if(s.lair&&dist(s,s.lair)>55)navigate(g,s,s.lair,dt,18)
    else s.sail=0

@@ -108,7 +108,7 @@ export function createFX(scene,g={}) {
   const fraction=key=>(g.graphics?.[key]??100)/100;
   const flash=new T.PointLight(0xffa03a,0,12,1.6);
   scene.add(flash);
-  const max=2600, maxChips=320;
+  const max=2600, maxChips=520;
   const plane=new T.PlaneGeometry(1,1);
   const geometry=new T.InstancedBufferGeometry();
   geometry.setIndex(plane.index);
@@ -123,7 +123,17 @@ export function createFX(scene,g={}) {
     blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor
   });
   const mist=new T.Mesh(geometry,material);
-  const chips=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),maxChips);
+  // A raw split end catches the light as the planks tumble. All splinters
+  // use the same jagged wedge and one instance stream, including wreckage.
+  const shard=new T.BoxGeometry(),points=shard.attributes.position,shades=[];
+  for(let i=0;i<points.count;i++){
+    const x=points.getX(i),y=points.getY(i),z=points.getZ(i);
+    points.setXYZ(x+(x>0?.33:-.16)*z+.18*y,y*(x>0?.4:1),z*(x>0?.29:1));
+    const grain=i<8?1.44:y>0?1:.63;
+    shades.push(grain,grain*.92,grain*.8);
+  }
+  shard.computeVertexNormals();shard.setAttribute('color',new T.Float32BufferAttribute(shades,3));
+  const chips=new T.InstancedMesh(shard,new T.MeshLambertMaterial({vertexColors:true}),maxChips);
   chips.instanceMatrix.setUsage(T.DynamicDrawUsage);
   mist.name='Salt spray and gunpowder';
   chips.name='Broken planking';
@@ -140,9 +150,9 @@ export function createFX(scene,g={}) {
   const pool=size=>Array.from({length:size},()=>({p:new T.Vector3(),v:new T.Vector3()}));
   const particles=pool(max), timber=pool(maxChips);
   let active=0, count=0, overwrite=0, reuse=0;
-  function emit(type,origin,velocity,seconds,color,w,h,alpha,growth=0,accel=0,drag=0){
+  function emit(type,origin,velocity,seconds,color,w,h,alpha,growth=0,accel=0,drag=0,essential=false){
     const density=fraction(type===CLOUD?'smoke':'particles');
-    if(type!==GLOW&&type!==FLAME&&density<1&&rand()>density)return skipped;
+    if(!essential&&type!==GLOW&&type!==FLAME&&density<1&&rand()>density)return skipped;
     const p=particles[active<max?active++:(overwrite++%max)];
     p.p.copy(origin); p.v.copy(velocity); p.type=type; p.age=0; p.life=seconds;
     p.tint=tint(color); p.w=w; p.h=h; p.a=alpha; p.grow=growth;
@@ -152,7 +162,67 @@ export function createFX(scene,g={}) {
     return p;
   }
   const vector=new T.Vector3(), offset=new T.Vector3(), aim=new T.Vector3();
-  function burst(type,position,direction=up,scale=1){
+  // Strike, release the outer planking, then let the powder and sawdust
+  // billow out behind it. Keep a readable core for heavy hits on Low.
+  const wood=[0x774021,0xe4a255,0x4b2417,0xffcd85,0x9a5226,0x422518];
+  let nextRipples=0;
+  function woodStrike(at,d,s){
+    const radius=d.radius||0,blast=s>=1.18||radius>.51,hot=!!d.hot;
+    const magnitude=Math.max(.19,s*.76,radius*.93);
+    const dx=aim.x,dz=aim.z,ux=d.vx||0,uz=d.vz||0;
+    const shock=Math.min(1,Math.max(0,(s-.65)*1.15));
+    const spread=Math.sqrt(magnitude);
+    const jet=(speed,side,rise)=>vector.set(ux*.73+(dx*speed-dz*side)*spread,
+      rise*spread,uz*.73+(dz*speed+dx*side)*spread);
+    const core=at.clone().addScaledVector(aim,.23*magnitude);
+    if(blast){
+      const power=(hot?126:39)*magnitude;
+      if(flash.intensity<power){flash.position.copy(core).addScaledVector(aim,1);flash.intensity=power}
+      emit(GLOW,core,jet(2,0,.7),hot?.31:.19,hot?0xff6915:0xffbe70,
+        6.3*magnitude,6.3*magnitude,hot?1.7:1.12,.44);
+      const sparks=Math.ceil((hot?13:6)*spread*(.55+fraction('particles')));
+      for(let i=0;i<sparks;i++){
+        const a=i*2.4,q=3+rand()*7;
+        emit(EMBER,core,jet(2+rand()*7,Math.cos(a)*q,Math.sin(a)*q+2.1),
+          .28+rand()*.33,i%2?0xff9f32:0xffefa5,.076*spread,.73*spread,1.9,-.6,-12,1.3,i<5);
+      }
+      if(hot)for(let i=0;i<6;i++){
+        const a=i*2.4;
+        emit(FLAME,core,jet(1+rand()*3,Math.cos(a)*2,2.2+Math.sin(a)*2),
+          .21+rand()*.22,i%3?0xff7514:0xffb643,1.39*magnitude,1.86*magnitude,1.3,.33,-3,1.3);
+      }
+    }
+    const n=Math.ceil((blast?10:1)*spread+(blast?23:6)*spread*fraction('debris'));
+    for(let i=0;i<n;i++){
+      const c=timber[count<maxChips?count++:(reuse++%maxChips)];
+      const plank=blast&&i%4===0,angle=i*2.4+signed()*.33;
+      const radius0=(.13+rand()*.74)*Math.max(.09,radius);
+      const side=Math.cos(angle),rise=Math.sin(angle);
+      c.p.copy(core);c.p.x-=dz*side*radius0;c.p.z+=dx*side*radius0;c.p.y+=rise*radius0;
+      const speed=plank?1.6+rand()*3.6:3+rand()*8;
+      c.v.copy(jet(speed,side*(2+speed*.74),3+rise*(2+speed*.54)));
+      c.age=-(i%4)*.016;c.life=plank?2.8+rand()*1.7:.54+rand()*.97;
+      c.float=plank;c.spin=signed()*(plank?9:21);c.angle=Math.atan2(dx,dz)+Math.PI/2;
+      c.length=(plank?.5+rand()*.67:.095+rand()*.39)*spread;
+      c.width=plank?.2:.108;c.color=tint(wood[i%wood.length]);
+      c.splash=blast&&(plank||i%6===0);c.drag=plank?.72:1.2;
+    }
+    const clouds=blast?9:s>.48?3:1;
+    for(let i=0;i<clouds;i++){
+      const smoke=hot&&i>3,shade=smoke?(i%2?0x574f48:0x837568):i%2?0xcc945c:0xf7d092;
+      const r=magnitude*(.88+rand()*.64);
+      const puff=emit(CLOUD,core,jet(1.4+3*rand(),signed()*3.3,1.1+signed()*2.2),
+        (smoke?1.35:blast?.69:.36)+rand()*.39,shade,r,r,smoke?.76:.65,1.83,smoke?1.5:-.3,2,blast&&i<5);
+      puff.age=-i*.024;
+    }
+    if(at.y<2.9&&blast){
+      offset.copy(core).addScaledVector(aim,.6);offset.y=.16;
+      emit(FOAM,offset,vector.set(0,.04,0),1.47,foam,magnitude*2.3,magnitude*2.3,.93,3.5);
+      for(let i=0;i<14;i++)emit(DROP,offset,jet(1+rand()*3,signed()*3,1+rand()*6),
+        .52+rand()*.46,i%2?foam:spray,.16*spread,.58*spread,1,-.53,-14,1,i<4);
+    }
+  }
+  function burst(type,position,direction=up,scale=1,impact=direction){
     const s=T.MathUtils.clamp(scale,.1,4);
     aim.copy(direction).normalize();
     const cone=(speed,rise,spread)=>vector.set(signed()*spread,rise+signed()*spread,signed()*spread)
@@ -183,15 +253,15 @@ export function createFX(scene,g={}) {
       }
       if(type==='spark') emit(GLOW,position,cone(0,0,0),.14,0xffc273,2*s,2*s,1);
     }
-    if(type==='sink'||type==='wood'){
-      const debris=type==='sink';
-      const radius=debris?5:.25;
-      for(let i=0;i<Math.round((debris?36:15)*fraction('debris'));i++){
+    if(type==='wood')woodStrike(position,impact,s);
+    if(type==='sink'){
+      const radius=5;
+      for(let i=0;i<Math.round(36*fraction('debris'));i++){
         const c=timber[count<maxChips?count++:(reuse++%maxChips)];
         c.p.copy(position).add(offset.set(signed()*radius,.1,signed()*radius));
-        c.v.copy(cone(debris?2:6,4,6)); c.age=0; c.float=debris;
-        c.life=debris?8+rand()*7:1+rand()*1.2; c.spin=signed()*10;
-        c.length=(.16+rand()*.56)*s*(debris?3:1);
+        c.v.copy(cone(2,4,6));c.age=0;c.float=true;c.splash=false;c.drag=.25;c.angle=0;c.width=.18;
+        c.life=8+rand()*7;c.spin=signed()*10;
+        c.length=(.16+rand()*.56)*s*3;
         c.color=tint([0x784628,0xc98950,0x4c2817,0xecc17d][i%4]);
         if(i<5) emit(CLOUD,position,cone(3,1,3),.71,0xca996a,1*s,1*s,.63,2,0,2);
       }
@@ -266,7 +336,8 @@ export function createFX(scene,g={}) {
         p.parent=null;
         particles[i]=particles[--active]; particles[active]=p; continue;
       }
-      const f=p.age/p.life, size=1+p.grow*f;
+      const f=Math.max(0,p.age/p.life), size=1+p.grow*f;
+      if(p.age<0){data[i*14+13]=0;++i;continue}
       p.v.multiplyScalar(1/(1+p.drag*dt));
       p.v.y+=p.accel*dt;
       p.p.addScaledVector(p.v,dt);
@@ -292,15 +363,30 @@ export function createFX(scene,g={}) {
       if(c.age>=c.life||(!c.float&&c.p.y<-.8)){
         timber[i]=timber[--count]; timber[count]=c; continue;
       }
-      c.v.y-=14*dt;
+      if(c.age<0){
+        tmp.scale.setScalar(0);tmp.updateMatrix();chips.setMatrixAt(i,tmp.matrix);
+        chips.setColorAt(i,c.color);++i;continue;
+      }
+      c.v.x/=1+c.drag*dt;c.v.z/=1+c.drag*dt;
+      c.v.y-=12.5*dt;
       c.p.addScaledVector(c.v,dt);
+      if(c.splash&&c.p.y<=.14&&c.v.y<0){
+        c.splash=false;
+        if(time>=nextRipples){
+          nextRipples=time+.055;
+          offset.copy(c.p);offset.y=.15;
+          emit(FOAM,offset,vector.set(0,0,0),.86,foam,.68,.68,.96,2.5);
+          for(let j=0;j<4;j++)emit(DROP,offset,vector.set(signed(),2+3*rand(),signed()),
+            .42,foam,.075,.35,.97,-.6,-14);
+        }
+      }
       if(c.float&&c.p.y<=.09&&c.v.y<0){
         c.p.y=.07; c.v.multiplyScalar(Math.exp(-dt*3)); c.v.y=0;
         tmp.rotation.set(.08*Math.sin(time*2+i),c.spin,.07);
-      }else tmp.rotation.set(c.age*c.spin,c.spin,c.age*6);
+      }else tmp.rotation.set(c.age*c.spin,c.angle+c.age*c.spin*.73,c.age*6);
       tmp.position.copy(c.p);
       const length=c.length*Math.min(1,(c.life-c.age)*2);
-      tmp.scale.set(length,.068*length,.18*length);
+      tmp.scale.set(length,.084*length,c.width*length);
       tmp.updateMatrix();
       chips.setMatrixAt(i,tmp.matrix);
       chips.setColorAt(i,c.color);

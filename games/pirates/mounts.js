@@ -109,15 +109,21 @@ export function refitGuns(s){
 // Repair the highest priority failed part first. Breach crews have first
 // claim on the ship's stock, then one timber rebuilds one assembly.
 export function mendParts(g,s,dt){
- if((s.order!=='Repair'&&!s.assignments?.repair)||!s.crew||s.holes.some(h=>!h.patched)||(!s.faction&&!(g.wood>0)))return
+ if((s.order!=='Repair'&&!s.assignments?.repair)||!s.crew||(!s.faction&&!(g.wood>0)))return
  const {split,repair,free}=dutyCounts(s)
  if(split?!repair:!free)return
- const key=Object.keys(s.parts||{}).find(k=>s.parts[k]>0)
+ // Each leak takes up to three carpenters. Spare hands can restore
+ // the helm or pumps even during flooding. Cosmetic work still waits.
+ const open=s.holes.reduce((n,h)=>n+!h.patched,0)
+ const spare=split?Math.max(0,repair-3*open):0
+ const urgent=['rudder','wheel','pumps'].find(k=>s.parts?.[k]>=.45)
+ if(open&&(!urgent||!spare))return
+ const key=urgent||Object.keys(s.parts||{}).find(k=>s.parts[k]>0)
  const gun=!key&&((s.topGuns||[]).find(v=>v.damage>0)||Object.values(s.batteries||{}).find(v=>v.damage>0))
  if(!key&&!gun&&!s.sceneryDamage)return
  const id=key||(gun?'gun':'scenery')
  if(s.carpentry?.id!==id)s.carpentry={id,work:0}
- s.carpentry.work+=dt*(split?clamp(repair/6,.15,1.5):clamp(free/12,.2,1))
+ s.carpentry.work+=dt*(split?clamp((open?spare:repair)/6,.15,1.5):clamp(free/12,.2,1))
  if(s.carpentry.work<6)return
  if(key)s.parts[key]=0
  else if(gun)gun.damage=0

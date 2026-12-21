@@ -1,11 +1,12 @@
 // Harbor counters use the same unit-by-unit stock changes for quotes and orders.
-import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,salePrice,demand,specialty,active,fleet,hostile} from './voyage.js'
+import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,salePrice,demand,specialty,active,fleet,hostile,canDock} from './voyage.js'
 import {territoryIncome} from './empire.js'
 import {assaultLimit,musketLimit} from './stations.js'
 import {volunteerOffer,recruitVolunteer,replacementLevel} from './volunteers.js'
 import {refitGuns,partsCost} from './mounts.js'
 import {specialties,hireSoldier,roleAt} from './soldiers.js'
 import {icon} from './icons.js'
+import {boatCapacity,launchSeats,restockBoats} from './launch.js'
 
 const work = [
   ['Oak ribs','+8% base hull strength and better armor'],
@@ -77,6 +78,7 @@ export function tickYards(g,dt,note=()=>{}){
       const at=launchSite(g,p,classes[job.kind])
       if(!at)break
       const ship=spawn(g,job.kind,at.x,at.z)
+      restockBoats(ship)
       p.yard.shift()
       note(ship.name+' launched at '+p.name+' · '+ship.crew+' hands · Following you')
     }
@@ -213,12 +215,25 @@ function rumors(g,p){
   }
   return html+'</div>'
 }
+const lifeboatPrice=40
+const missingBoats=s=>boatCapacity(s)-launchSeats(s).length
+const canSupplyBoats=(g,p,s)=>g.dock===p.id&&g.link==null&&active(s)&&!paused(g,p)&&canDock(s,p)
+function lifeboats(g,p,s){
+  const docked=canSupplyBoats(g,p,s)
+  return localShips(g,p).filter(b=>boatCapacity(b)&&(b===s||missingBoats(b))).map(b=>{
+    const slots=boatCapacity(b),n=missingBoats(b),cost=n*lifeboatPrice
+    const label=n?'Replace '+n+' &middot; '+gold(cost):'Fully stocked'
+    return row('Lifeboats &middot; '+esc(b.name),(slots-n)+' / '+slots+' aboard &middot; '+gold(lifeboatPrice)+' each',
+      button(label,'boats',b.id,!docked||!n||b.moored||cost>g.gold))
+  }).join('')
+}
 function yard(g,p,s){
   const cost=repairCost(s)
   let html='<h3>Shipwright · Tier '+p.level+'</h3>'
   html+=row(esc(s.name),Math.ceil(s.hp)+' / '+s.max+' hull · '+Math.round(s.rig*100)+'% rigging · '+s.holes.length+' patches or breaches',
     button(cost?'Repair · '+gold(cost):'Seaworthy','repair',0,!cost||g.gold<cost))
   html+=row('Repair timber',g.wood+' aboard · 1 per patch',button('+10 · 60 g','wood',0,g.gold<60))
+  html+=lifeboats(g,p,s)
   html+='<h3>Building at '+esc(p.name)+' · '+p.yard.length+' / '+queueLimit+'</h3>'
   html+='<p>Close the menu to advance construction. Each port builds one ship at a time. Ships launch here and sail to your flagship. Hostile yards suspend work until peace or capture.</p>'
   p.yard.forEach((job,j)=>{
@@ -228,11 +243,13 @@ function yard(g,p,s){
       button('Cancel · recover '+gold(refund(job)),'cancel',j))
   })
   html+='<h3>Legendary hulls</h3><p>Sea Kraken, Sea Emperor and Sea God must be taken by boarding. See Legendary hunts on the Chart.</p>'
-  html+='<h3>Commission an escort</h3><p>Prices include a full crew. Your '+g.reserve+' reserve sailors take the first berths, saving '+wage+' gold each. Larger yards build heavier warships.</p>'
+  html+='<h3>Commission an escort</h3><p>Prices include a full crew and lifeboats on ships with davits. Your '+g.reserve+' reserve sailors take the first berths, saving '+wage+' gold each. Larger yards build heavier warships.</p>'
   classes.forEach((k,i)=>{
     if(k.prizeOnly)return
     const locked=p.level<yardTier(i),job=contract(g,p,i)
-    html+=row(k.name,k.guns+' guns · '+k.rows+' gun '+(k.rows===1?'deck':'decks')+' · '+k.crew+' hands · '+seconds(job.duration),
+    const boats=boatCapacity(k)
+    html+=row(k.name,k.guns+' guns · '+k.rows+' gun '+(k.rows===1?'deck':'decks')+' · '+k.crew+' hands'+
+      (boats?' · '+boats+' lifeboat'+(boats===1?'':'s'):'')+' · '+seconds(job.duration),
       button(locked?'Tier '+yardTier(i):'Build · '+gold(job.paid),'launch',i,locked||job.paid>g.gold||p.yard.length>=queueLimit))
   })
   return html
@@ -468,6 +485,18 @@ export function purchase(g,p,action,index=0){
     s.hp=s.max;s.rig=1;s.fire=0;s.flood=0;s.list=0
     s.holes=[];s.scars=[];s.water.fill(0);refitGuns(s)
     return 'Hull sealed, bilges dry and rigging restored.'
+  }
+  if(action==='boats'){
+    if(!canSupplyBoats(g,p,s))return 'Dock at this pier before replacing lifeboats.'
+    const target=localShips(g,p).find(b=>b.id===(i||s.id))
+    if(!target||target.moored)return 'Bring that ship to the pier first.'
+    const n=missingBoats(target),cost=lifeboatPrice*n
+    if(!n)return boatCapacity(target)?'All lifeboats aboard.':'This hull has no davits.'
+    if(g.gold<cost)return insufficient
+    restockBoats(target)
+    delete target.boatDrop
+    g.gold-=cost
+    return target.name+' received '+n+' lifeboat'+(n===1?'':'s')+' for '+gold(cost)+'.'
   }
   if(action==='wood'){
     if(g.gold<60) return insufficient

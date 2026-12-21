@@ -105,7 +105,7 @@ export function tickConflicts(g,note){
    e.x=ships.reduce((sum,s)=>sum+s.x,0)/ships.length
    e.z=ships.reduce((sum,s)=>sum+s.z,0)/ships.length
   }
-  e.crew=ships.reduce((sum,s)=>sum+s.crew,0)
+  e.crew=ships.reduce((sum,s)=>sum+s.crew+s.musketeers+s.assault,0)
   e.count=ships.length
   keep.push(e)
  }

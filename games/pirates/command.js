@@ -201,6 +201,18 @@ export function command(g,tab){
   const f=flagship(g)
   return tab==='Chart'?chart(g,f):tab==='Factions'?relations(g):ships(g,f)
 }
+export function transferCommand(g,s){
+  const f=flagship(g)
+  if(s===f)return
+  f.mission=s.mission='Follow'
+  resetTactics(f);resetTactics(s)
+  release(g,s)
+  s.sail=0
+  g.flag=s.id;g.fast=false
+  g.decks=0
+  g.course=null
+  g.target=null
+}
 // Shipping contracts reserve local stock. Cancelled orders release reservations.
 function release(g,s){
   if(!s.freight)return
@@ -288,14 +300,7 @@ export function issue(g,action,index=0){
     if(g.link!=null||g.dock!=null||s.moored)return 'Cast off before changing ships.'
     if(dist(s,f)>transferRange)return 'Come within '+transferRange+' m to change ships.'
     if(capacity(s)<g.cargo.reduce((a,b)=>a+b,0))return 'Sell cargo first. This hold is too small.'
-    f.mission=s.mission='Follow'
-    resetTactics(f);resetTactics(s)
-    release(g,s)
-    s.sail=0
-    g.flag=s.id;g.fast=false
-    g.decks=0
-    g.course=null
-    g.target=null
+    transferCommand(g,s)
     return 'Now commanding '+s.name+'.'
   }
   if(!missions.includes(action))return 'Unknown order.'

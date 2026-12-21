@@ -8,16 +8,20 @@ import {decorateSoldier} from './soldiers.js'
 
 // Each member belongs to a particular ship and berth throughout the action.
 // The detachment borrows the actor's position until that sailor returns.
-export function muster(flag,opponent,side,defending=false){
+export function muster(flag,opponent,side,defending=false,solo=false){
  const host=defending?flag:opponent
  const f=begin(host,flag,{x:0,y:host.deck,z:0},false,opponent)
  f.defending=defending
- f.members=f.units
+ // A launch brings only its captain. Never borrow watch slots, reserve
+ // hands or even a "Board Enemy" firing line from the distant flagship.
+ f.solo=solo&&!defending
+ f.members=f.solo?f.units.filter(u=>u.foe):f.units
+ if(f.solo)f.allies=0
  f.units=[]
  f.elapsed=0
  f.released=false
  f.nextLeap=0
- for(const s of [flag,opponent]){
+ for(const s of f.solo?[opponent]:[flag,opponent]){
   const attackers=s!==host
   const watch=boardingWatch(s)
   const below=reserveHands(s).slice().reverse()
@@ -52,7 +56,7 @@ export function muster(flag,opponent,side,defending=false){
    }
   }
  }
- for(const owner of [opponent,flag]){
+ for(const owner of f.solo?[opponent]:[opponent,flag]){
   const foe=owner===opponent
   if(owner!==host&&owner.soldierOrder!=='board')continue
   const marks=defendingMarks(owner)
@@ -78,7 +82,7 @@ export function releaseParty(f){f.released=true}
 // Each additional ship lends a small staggered wave from its own watch.
 // Sailors cross intermediate decks on foot, using one rope at a time.
 export function reinforce(f,s,chain,foe){
- if(!chain.length||!f.released||f.result||s.detached||!active(s))return false
+ if(f.solo||!chain.length||!f.released||f.result||s.detached||!active(s))return false
  const berths=[...reserveHands(s),...boardingWatch(s)]
  const detachment=berths.slice(0,Math.min(7,Math.floor(Math.sqrt(s.crew)),s.crew-3))
  if(!detachment.length)return false
@@ -266,7 +270,8 @@ export function readyCount(f){
 export function standDown(f){
  if(!f?.members)return
  f.landed=false;f.released=false
- const origins=new Set([f.flag,f.opponent,...f.members.map(u=>u.origin).filter(Boolean)])
+ const origins=new Set([f.opponent,...f.members.map(u=>u.origin).filter(Boolean)])
+ if(!f.solo)origins.add(f.flag)
  for(const s of origins)if(s.detachedMarks)restoreMarks(s,f.members.filter(u=>u.origin===s))
  for(const u of f.members){
   const origin=u.origin||(u.foe?f.opponent:f.flag)
@@ -286,22 +291,33 @@ export const crewLeft=s=>Math.max(0,s.crew)+(s.assault||0)+(s.musketeers||0)
 export function awardPrize(g,f){
  if(!f?.landed||!f.released||f.defending||f.result!=='win')return false
  const {flag,opponent:b}=f
+ if(f.solo&&(g.launchRaid!==b.id||!f.hero.hp||f.hero.swimming))return false
+ const rescue=f.solo&&flag.sinking
  if(g.link!==b.id||!g.ships.includes(b)||flagship(g)!==flag||f.host!==b||f.hero.host!==b||
-    f.hero.swing||!active(flag)||!active(b)||!b.faction||!hostile(g,b))return false
+    f.hero.swing||!rescue&&!active(flag)||!active(b)||!b.faction||!hostile(g,b))return false
  if(f.members.some(u=>u.foe&&u.hp>0)&&
     !(f.surrendered&&f.resolve===0&&f.zones.filter(z=>z.progress===1).length>=2))return false
  delete b.guard;delete b.raid
  if(b.kind===19)g.bossDead=true
  finishHunt(g,b,true)
+ if(b.assignments?.automatic)delete b.assignments
  b.faction=0;b.color=flag.color;b.mission='Follow';b.order='Repair'
  delete b.training;delete b.squads;delete b.task;delete b.orderTarget
  b.prize=true;b.survivors=b.crew
  b.assault=0;b.musketeers=0;b.watchSide=0;b.musketOrder='Deck'
  // The captured hull keeps its breaches, fire, damaged guns and steering.
  // Repair orders above put the surviving hands to work immediately.
- const transfer=Math.min(Math.max(0,4-b.crew),Math.max(0,flag.crew-4))
- b.crew+=transfer;flag.crew-=transfer
- g.prizes++;g.gold+=240;flag.xp++
+ if(rescue){
+  // The captain can sail an empty prize away from a lost flagship.
+  b.crew=Math.max(1,b.crew)
+  b.sail=b.speed=0
+  g.flag=b.id;g.decks=0;g.course=null;g.fast=false;g.target=null
+  delete g.swimmerUntil
+ }else if(!f.solo){
+  const transfer=Math.min(Math.max(0,4-b.crew),Math.max(0,flag.crew-4))
+  b.crew+=transfer;flag.crew-=transfer
+ }
+ g.prizes++;g.gold+=240;flagship(g).xp++
  if(g.target===b.id)g.target=null
  return true
 }

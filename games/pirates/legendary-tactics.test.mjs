@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newGame,spawn,flagship,bearing,wrap,dist} from './voyage.js'
 import {simulate} from './admiralty.js'
+import {mendParts} from './mounts.js'
+import {dutyCounts} from './duties.js'
 import {challenge} from './legends.js'
 
 const quiet=()=>{},sound={play:quiet}
@@ -18,6 +20,27 @@ function trial(kind){
 function run(g,seconds){
  for(let i=0;i<seconds*20;i++)simulate(g,.05,quiet,sound)
 }
+test('The Dread Admiral can turn out of a stern ambush and keep firing while pumping',()=>{
+ const g=newGame(),f=flagship(g)
+ Object.assign(f,{x:2000,z:150})
+ Object.assign(g,{ships:[f],t:20,nextDispatch:9999,emit:quiet,engaged:true})
+ const s=spawn(g,19,f.x+110,f.z-3,5)
+ Object.assign(s,{a:-Math.PI/2,speed:2,flood:.14,parts:{rudder:1,wheel:1},
+  holes:[{x:4,y:1,z:30,size:1.2,progress:0}]})
+ run(g,.05)
+ assert.deepEqual(dutyCounts(s),{repair:15,pumps:15,free:420,split:true})
+ assert.equal(s.order,'Battle')
+ const wood=g.wood
+ mendParts(g,s,4.1)
+ assert.equal(s.parts.rudder,0)
+ mendParts(g,s,4.1)
+ assert.equal(s.parts.wheel,0)
+ assert.equal(g.wood,wood)
+ run(g,12)
+ assert.ok(s.lastPort>=20||s.lastStarboard>=20)
+ assert.ok(s.holes[0].patched&&s.flood<.14)
+ assert.equal(s.assignments,undefined)
+})
 test('Kraken hunts bow-on, fires one projectile, and backs water against an approaching small ship',()=>{
  const {g,f,s}=trial(20)
  g.course=null

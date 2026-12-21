@@ -2,7 +2,7 @@ import { active, breach, clamp, dist, enemy, hullOverlap, local, point, rate } f
 import { gunsOnSide, gunManned } from './stations.js'
 import { assigned, deckGuns, gunLine, gunState, patterns } from './mounts.js'
 import { Vector3 } from '../stonefall/three.module.js'
-import { sceneryHit, hitScenery, deckLocal } from './scenery.js'
+import { sceneryHit, hitScenery, deckLocal, timberImpact } from './scenery.js'
 import { ground } from './islands.js'
 import { hullHalf, impactZ, mastLocations, mastPart, deckObstacles } from './ship.js'
 
@@ -305,11 +305,12 @@ function fragment(g,b,emit,power){
 
 function woundGear(g,s,b,p,emit,face){
   const parts=s.parts??={},a=b.ammo
+  let shattered=false
   const force=(a===4?.68:a===7?.57:a===5||a===8?.54:a===10?.49:.35)*b.power
   const harm=(key,n)=>{
     const was=parts[key]||0
     parts[key]=clamp(was+n)
-    if(was<1&&parts[key]===1)emit('wood',b,{x:0,y:1,z:0},1.5)
+    if(was<1&&parts[key]===1)shattered=true
   }
   const y=b.y-s.deck
   const places=mastLocations(s)
@@ -319,12 +320,12 @@ function woundGear(g,s,b,p,emit,face){
     harm('rigging',(a===6?.17:.08)*b.power)
     harm(key,(a===1?.37:.16)*b.power)
     if(key==='fore'||places.length===1)harm('nest',.26*b.power)
-    return
+    return shattered
   }
   if(face==='stern')harm('rudder',force*1.23)
   if(face==='stern'||p.z>s.length*.27&&y>-.62)harm('wheel',force)
   if(y>-.2){
-    if(g.link&&(s.id===g.link||s.id===g.flag))harm('ropes',force*.46)
+    if(!g.launchRaid&&g.link&&(s.id===g.link||s.id===g.flag))harm('ropes',force*.46)
   }
   if(b.y<2.65&&Math.abs(p.z)<s.length*.13)harm('pumps',force*.14)
   if((a===5||a===3||a===8||a===7)&&Math.abs(p.z-.115*s.length)<2){
@@ -343,6 +344,7 @@ function woundGear(g,s,b,p,emit,face){
     state.damage=clamp(state.damage+force*(a===7||a===10?2.15:1.48))
     if(state.damage>=1)emit('spark',b,{x:0,y:1,z:0},.72)
   }
+  return shattered
 }
 
 function hit(g,b,s,where,emit){
@@ -367,7 +369,7 @@ function hit(g,b,s,where,emit){
   if(above&&!grape&&!rigging) damage*=.57
   if(a!==7) damage/=1+s.refit[0]*.09
   s.hp=Math.max(0,s.hp-damage)
-  if(!grape)woundGear(g,s,b,where,emit,face)
+  const shattered=!grape&&woundGear(g,s,b,where,emit,face)
   if(!grape&&!rigging&&!above){
     const weight=damage*(low?2:1)
     s.trimImpulse=(s.trimImpulse||0)-where.z/s.length*weight
@@ -387,27 +389,43 @@ function hit(g,b,s,where,emit){
   const casualties=grape?(s.id===b.source||g.exposed?.(s)?0:.93):shell||a===8?.36:above?.16:.045
   s.crew=Math.max(0,s.crew-Math.floor(Math.random()+casualties*n))
   const chance=(a===7?.35:heavy?.28+.20*crushing:shell?.23:a===0?.115:.08)+(a!==7&&b.y<=1.93?.095:0)
+  let burst
   if(!rigging&&!grape&&!above){
     const y=clamp(b.y,1.68,s.deck-.26)
     const z=impactZ(s,clamp(where.z,-s.length*.468,s.length*.468),y)
     const x=(where.x<0?-1:1)*hullHalf(s,z,y)
-    let opening
+    let opening,prior
     if(b.siege){
       const radius=2.2+.4*square
+      prior=s.holes.slice()
       opening=breach(s,x,y,z,radius)
       if(opening){
         opening.progress=0
         s.heavyUntil=g.t+2.2
-        emit('spark',b,{x:0,y:1,z:0},1.5)
       }
     }else if(Math.random()<1-(1-chance)**n){
       const size=(heavy?.79+.26*crushing:a===7?.72:shell?.69:.4)+random()*.09
+      prior=s.holes.slice()
       opening=breach(s,x,y,z,size)
     }
     if(!opening)scar(s,x,y,z,heavy?.46+.10*crushing:shell||a===8?.43:a===7?.38:.34)
+    else if(!prior.includes(opening)){
+      // Keep the transient fracture animation out of saves. An enlarged
+      // opening must never flash back to intact boards.
+      Object.defineProperties(opening,{
+        burstAt:{value:g.t,configurable:true},burstSize:{value:opening.size,configurable:true}
+      })
+    }
+    burst=timberImpact(s,b,opening||{x,y,z},opening?.size||0)
+    if(opening&&b.siege)emit('spark',burst.p,burst.d,1.5)
+  }else{
+    const p=deckLocal(s,b)
+    const overhead=p.y>s.deck||s.id===b.source
+    if(!overhead)p.x=(p.x<0?-1:1)*hullHalf(s,p.z,p.y)
+    burst=timberImpact(s,b,p,0,overhead?{x:0,y:1,z:0}:null)
   }
   if(!b.faction) s.lastHit=g.t
-  emit('wood',b,{x:b.vx*.011,y:.34,z:b.vz*.011},b.siege?2.4:crushing>.66?1.6:heavy||shell?1.23:grape?.38:.83)
+  emit('wood',burst.p,burst.d,b.siege?2.4:crushing>.66?1.6:shattered?1.5:heavy||shell?1.23:grape?.38:.83)
 }
 
 function deckContact(b,from,nearby){

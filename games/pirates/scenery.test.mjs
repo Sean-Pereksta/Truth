@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Group} from '../stonefall/three.module.js'
+import {Group,Vector3} from '../stonefall/three.module.js'
 import {deckCrew,watchTargets} from './crew.js'
-import {spawn} from './voyage.js'
+import {point,spawn} from './voyage.js'
 import {deckObstacles,hullHalf} from './ship.js'
 import {deckGuns,mendParts,partsCost,refitGuns} from './mounts.js'
 import {gunLine} from './ordnance.js'
@@ -130,4 +130,77 @@ test('The deck watch approaches the real break while the pump party is below',()
  refitGuns(s)
  deckCrew(group,s,6,.05,2)
  assert.ok(!watchTargets(s).some(v=>v.working&&!v.level))
+})
+
+test('A break throws wood out of the struck rail with the ship’s velocity',()=>{
+ for(const side of [-1,1]){
+  const {s,g,ball}=setup()
+  s.a=Math.PI*.5;s.speed=6;s.slip=1
+  g.balls=[{...ball,...point(s,side*ball.x,ball.z),vx:0,vz:side*105,ammo:3}]
+  const fx=[]
+  shots(g,.02,(kind,p,d)=>{if(kind==='wood')fx.push({p,d})})
+  assert.equal(fx.length,1)
+  const {p,d}=fx[0]
+  assert.ok(Math.abs(p.z+side*hullHalf(s,ball.z))<1e-4)
+  assert.ok(d.z*side<-.98)
+  assert.ok(d.hot)
+  assert.equal(d.radius,.8)
+  assert.ok(Math.abs(d.vx+6)<1e-6&&Math.abs(d.vz+1)<1e-6)
+ }
+})
+
+test('Hull fracture starts at the rendered opening on a rolling ship and never replays',()=>{
+ const {s,g,ball}=setup()
+ s.a=.76;s.speed=4.8
+ const view=new Group(),scene=new Group()
+ scene.add(view)
+ view.rotation.set(.04,s.a,.065,'YXZ')
+ view.position.set(s.x,.42,s.z)
+ scene.updateMatrixWorld()
+ Object.defineProperty(s,'view',{value:view})
+ const z=-10
+ const round={...ball,...point(s,hullHalf(s,z)+1,z),y:1.86,
+  vx:-110*Math.cos(s.a),vz:110*Math.sin(s.a),ammo:7,siege:true}
+ const fx=[]
+ function strike(){
+  g.balls=[{...round}]
+  shots(g,.02,(kind,p,d)=>{if(kind==='wood')fx.push({p,d})})
+ }
+ strike()
+ const h=s.holes[0],first=g.t
+ assert.ok(h&&fx.length===1)
+ const {p,d}=fx[0]
+ const expected=new Vector3(h.x,h.y,h.z).applyMatrix4(view.matrixWorld)
+ assert.ok(expected.distanceTo(p)<1e-6)
+ assert.ok(d.x*round.vx+d.z*round.vz<0)
+ assert.ok(Math.abs(Math.hypot(d.x,d.y,d.z)-1)<1e-6)
+ assert.ok(d.hot)
+ assert.equal(d.radius,h.size)
+ assert.equal(h.burstAt,first)
+ assert.equal(h.burstSize,h.size)
+ g.t+=8
+ strike()
+ assert.equal(s.holes.length,1)
+ assert.equal(h.burstAt,first)
+ const saved=JSON.parse(JSON.stringify(h))
+ assert.ok(!('burstAt' in saved)&&!('burstSize' in saved))
+ assert.equal(saved.size,h.size)
+ s.holes=[saved]
+ strike()
+ assert.ok(!('burstAt' in saved))
+})
+
+test('A surface scar still emits cold chips without the fracture radius',t=>{
+ t.mock.method(Math,'random',()=>.99)
+ const {s,g,ball}=setup()
+ g.balls=[{...ball,y:2.4}]
+ const fx=[]
+ shots(g,.02,(kind,p,d)=>{if(kind==='wood')fx.push({p,d})})
+ assert.equal(s.holes.length,0)
+ assert.equal(s.scars.length,1)
+ const {p,d}=fx[0]
+ assert.equal(d.radius,0)
+ assert.equal(d.hot,false)
+ assert.equal(p.x,s.scars[0].x)
+ assert.ok(d.x>.98)
 })
