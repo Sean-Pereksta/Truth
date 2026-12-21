@@ -43,7 +43,21 @@ Round shot wears down a hull over a sustained exchange. For a decisive hit, use 
 
 Dark, splintered marks show where solid shot struck the outside of the ship. A shot that breaks through leaves a hole you can see from either side. Below deck, follow the breach prompt to the damaged side and hold R within 3 m. Each repair costs one timber. Fresh boards cover the opening and stop the spray. A full repair at port clears the patches and impact marks.
 
-Buy a musket in the Tavern for 160 gold. Returning captains keep the weapon from older voyages. Assault sailors cost 55 gold and musketeers cost 70. These berths are separate from the regular crew. Assault sailors join boarding and landing parties. Musketeers work the weather rail within 96 m. In Orders, choose Sailors, Gunports or Hold fire. A successful shot through the gap beside or above a barrel silences that gun. A replacement can take over after 18 seconds with enough hands aboard.
+Buy a musket in the Tavern for 160 gold. Returning captains keep the weapon from older voyages. Assault sailors cost 55 gold and musketeers cost 70. These berths are separate from the regular crew. Assault sailors join boarding and landing parties. Regular musketeers shoot from the rail at exposed sailors within 96 m. In Orders, choose Sailors, Gunports or Hold fire. A successful shot through the gap beside or above a barrel silences that gun. A replacement can take over after 18 seconds with enough hands aboard.
+
+### Island volunteers
+
+Check **Tavern → Volunteers** at a friendly port. Tortuga trains veteran fighters, Saint Iris trains veteran marksmen, Red Bay trains elite fighters and San Marcos trains elite marksmen. A tavern tip lets you set a course for another school with recruits available.
+
+| Training | Fighter health | Sword damage | Marksman vs sailors | Marksman vs gunports |
+| --- | ---: | ---: | ---: | ---: |
+| Level 1 · Regular | 94 | 17 | 96 m | 80 m |
+| Level 2 · Veteran | 112 | 21 | 128 m | 104 m |
+| Level 3 · Elite | 132 | 25 | 156 m | 126 m |
+
+Veteran schools offer two free volunteers and elite schools offer one. Each school refills ten minutes of voyage time after its first recruit. If all berths are taken, **Replace** trades your lowest-level specialist for a stronger one. Volunteers stay with that ship. Orders lists their training and the longest range aboard. Veteran and elite marksmen lead moving targets, but waves, turns and cover can still spoil their shots.
+
+One gold sleeve stripe marks a veteran, two mark an elite. Fallen sailors stay on the deck or shore for about a minute and longer during extended boarding fights. They stop fighting immediately, so the last defender's fall secures the prize.
 
 Aim with the center sight. A musket ball travels from the barrel, so give a moving target a little lead and keep your muzzle clear of masts and rails. The crew needs about four seconds to recover from recoil and reload. An ordinary sailor will usually go down with one direct hit. Officers have more health. Both boarding parties use muskets at range and switch to blades up close. A direct cannon strike can take a fighter out in one hit.
 

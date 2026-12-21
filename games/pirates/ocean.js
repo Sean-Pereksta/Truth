@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js'
+import {fallenCrew} from './fallen.js'
 import {rigging} from './rigging.js'
 import {renderReserve} from './reserve.js'
 import {createSea} from './sea.js'
@@ -44,7 +45,7 @@ export function world(canvas,g){
  const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
  const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene)
  const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene)
- const ropes=rigging(scene)
+ const ropes=rigging(scene),fallen=fallenCrew()
  const models=new Map(),crew=new Map()
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0x2a1811}),500)
  shells.frustumCulled=false;scene.add(shells)
@@ -99,11 +100,12 @@ export function world(canvas,g){
   }
   for(let [id,e] of models)if(!e.used){remove(e.node);models.delete(id)}
   for(let m of crew.values())m.visible=false
+  fallen.draw(t,f,duel||actors.find(a=>a.hero&&a.host.r)?.host)
   ropes.begin()
   ropes.tow(g,f,duel)
   for(let a of actors){
    let m=crew.get(a)
-   if(!m){m=makePirate(a.color,a.hero,a.variant||0);crew.set(a,m)}
+   if(!m){m=makePirate(a.color,a.hero,a.variant||0,false,!!a.specialist,a.grade);crew.set(a,m)}
    if(m.parent!==a.host.view)a.host.view.add(m)
    const sw=a.swing||(a.flight>0&&a.flight<1?a.lane:null)
    const pos=sw?swingSample(a.host,sw.target,sw.from,sw.to,a.flight||sw.p):a
@@ -187,7 +189,7 @@ export function world(canvas,g){
   }
   return {x:x+innerWidth*.5,y:y+innerHeight*.5,d,edge,angle}
  }
- return {draw,size,project,locate,
+ return {draw,size,project,locate,fall:u=>fallen.fall(u,g.t),
   aim:()=>({x:camera.position.x,y:camera.position.y,z:camera.position.z,dir:camera.getWorldDirection(new V())}),
   muzzleOf:a=>crew.get(a)?sailors.muzzle?.(crew.get(a),new V())??null:null,
   burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k)}
