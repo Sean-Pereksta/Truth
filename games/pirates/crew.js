@@ -396,7 +396,26 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
       b[j+1].rotation.x=.45-.28*reach;
     }
   }
-  if(action==='swim'||action==='climb'){
+  if(unit?.boardClimb){
+    // Reach across the gunwale, climb hand over hand, plant one knee and
+    // push over the rail. The launch pilot's feet follow the world path.
+    const p=unit.boardClimb.p,cycle=phase*tau;
+    const grip=ramp(p,0,.14),over=ramp(p,.76,.91),land=ramp(p,.9,1);
+    const pull=over*(1-land),climbing=grip*(1-over);
+    b[0].position.y=.885-.041*climbing*cos(cycle)**2-.142*pull;
+    b[0].rotation.y=.082*sin(cycle)*climbing;
+    b[1].rotation.set(-.18*climbing-.59*pull,-.08*sin(cycle)*climbing,.038*cos(cycle)*climbing);
+    b[2].rotation.set(.16*climbing+.29*pull,0,0);
+    for(let i=0;i<2;i++){
+      const side=i*2-1,stroke=sin(cycle)*side,j=3+i*3,k=9+i*2;
+      const reach=.5+.5*stroke,high=side<0?1:.43;
+      const y=(.49+.39*reach)*climbing+.085*pull-.118*(1-grip+land);
+      const z=-.08-.248*(climbing+pull)-.044*cos(cycle)*side*climbing;
+      reachGrip(b,j,(i?rightHand:leftHand).set(side*.268,y,z));
+      b[k].rotation.set((.91-.56*stroke)*climbing+1.41*pull*high,0,side*(.05+.22*pull));
+      b[k+1].rotation.x=-.09-(.76-.52*stroke)*climbing-1.19*pull*high;
+    }
+  }else if(action==='swim'||action==='climb'){
     const swim=action==='swim',angle=t*(swim?4:7);
     b[1].rotation.x=swim?-.85:-.16;
     b[2].rotation.x=swim?.72:.07;
@@ -458,7 +477,12 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
       reachGrip(b,6,rightHand.set(-.06,.27,-.145-thrust*.4));
     }
   }
-  if(unit?.hero)combatPose(group,unit,b,reachGrip,time);
+  if(unit?.hero){
+    // Use the same stowed equipment pose as a mast climb without changing
+    // the launch pilot's gameplay state or overwriting the reaching arms.
+    const stance=unit.boardClimb?{weapon:unit.weapon,voyage:unit.voyage,climb:{p:0}}:unit;
+    combatPose(group,stance,b,reachGrip,time);
+  }
 }
 
 // Shoulders fall toward local +Z. Absolute timings let a sailor that comes

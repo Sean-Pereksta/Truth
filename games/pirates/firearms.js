@@ -402,7 +402,7 @@ export function firearms(g,w,c,fx,melee,note){
   if(h.musket&&h.aiming&&!h.reload&&!(h.stun>0)){
    if(!h.sightAt||g.t>=h.sightAt){sight(h);h.sightAt=g.t+.065}
   }else{h.sight='';h.sightAt=0}
-  if(!h.musket||h.attack||h.stun>0||h.charging||h.guarding||h.evade||h.swimming||h.launch?.jump||h.swing||h.climb?.p<1||h.mount||h.onSteps||h.stair||h.action==='repair'){
+  if(!h.musket||h.attack||h.stun>0||h.charging||h.guarding||h.evade||h.swimming||h.boardClimb||h.launch?.jump||h.swing||h.climb?.p<1||h.mount||h.onSteps||h.stair||h.action==='repair'){
    h.pull=0;return
   }
   h.a=c.yaw-(h.launch?0:h.host.a||0)

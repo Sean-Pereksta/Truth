@@ -20,7 +20,47 @@ const {makePirate,pose,deckCrew}=sailors
 // A drifting swimmer remains in world space until a ladder is caught.
 // The vessel they left can be kilometres away, sunk, or no longer visible.
 const swimmer=u=>u?.swimming&&!u.swimming.climbing?u.swimming:null
-const afloat=u=>u?.launch||swimmer(u)
+const afloat=u=>u?.boardClimb?u:u?.launch||swimmer(u)
+// One reusable mesh in ship coordinates. The ladder follows pitch and heel
+// without becoming part of the permanent fittings of the boarded ship.
+function boardingLadder(scene){
+ const mesh=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,7),new T.MeshStandardMaterial({roughness:.76}),192)
+ mesh.name='Boarding ladder';mesh.frustumCulled=false;mesh.matrixAutoUpdate=false
+ const piece=new T.Object3D(),up=new V(0,1,0),delta=new V(),paint=new T.Color()
+ scene.add(mesh)
+ function span(start,end,r,color){
+  piece.position.lerpVectors(start,end,.5)
+  delta.subVectors(end,start)
+  piece.scale.set(r,delta.length(),r)
+  piece.quaternion.setFromUnitVectors(up,delta.normalize())
+  piece.updateMatrix()
+  mesh.setMatrixAt(mesh.count,piece.matrix)
+  mesh.setColorAt(mesh.count++,paint.set(color))
+ }
+ let last
+ return climb=>{
+  mesh.visible=!!climb?.target?.view&&!climb.fixed
+  if(!mesh.visible){last=null;return}
+  const {target:s,z,side}=climb
+  s.view.updateWorldMatrix(true,false)
+  mesh.matrix.copy(s.view.matrixWorld);mesh.matrixWorldNeedsUpdate=true
+  if(last===climb)return
+  last=climb;mesh.count=0
+  const top=s.deck+1.05,x=side*(hullHalf(s,z)+.52)
+  const steps=Math.ceil((top-.25)/.35)
+  for(const dz of [-.305,.305]){
+   const knot=new V(x,top,z+dz)
+   span(new V(x,.25,z+dz),knot,.032,0xe4bd78)
+   span(knot,new V(x-side*.69,top-.17,z+dz),.036,0xe4bd78)
+  }
+  for(let i=0;i<steps;i++){
+   const y=top-(i+.45)*(top-.25)/steps
+   span(new V(x,y,z-.386),new V(x,y,z+.386),.046,0xbd7742)
+   for(const dz of [-.305,.305])span(new V(x,y-.056,z+dz),new V(x,y+.056,z+dz),.049,0x65432d)
+  }
+  mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true
+ }
+}
 // Sample in the actual rolling deck frame, not a fixed world-space height.
 function clipCamera(hero,start,end){
  const s=hero.host
@@ -77,7 +117,7 @@ export function world(canvas,g){
  const horizon=distantWatch(scene)
  const models=new Map(),crew=new Map()
  const height=(x,z)=>sea.height(x,z,g.t,g.weather)
- let launch=null
+ let launch=null,ladder=null
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0xffffff}),500)
  shells.frustumCulled=false;scene.add(shells)
  const lantern=new T.PointLight(0xffb656,0,13);scene.add(lantern)
@@ -106,7 +146,7 @@ export function world(canvas,g){
  function draw(dt,c,actors,duel){
   let f=flagship(g),t=g.t,near=[]
   const hero=actors.find(a=>a.hero)
-  const boat=hero?.launch,free=afloat(hero)
+  const boat=hero?.launch,free=afloat(hero),climb=hero?.boardClimb
   const focus=free||(hero?.host?.deck&&hero.host)||f
   if(boat){
    if(!launch){launch=makeLaunch();scene.add(launch)}
@@ -125,6 +165,7 @@ export function world(canvas,g){
   for(const a of actors){
    if(!afloat(a))attended.add(a.host)
    if(a.swing?.target)attended.add(a.swing.target)
+   if(a.boardClimb?.target)attended.add(a.boardClimb.target)
   }
   for(let v of models.values())v.used=false
   for(let p of g.ports){
@@ -181,6 +222,8 @@ export function world(canvas,g){
   }
   horizon.finish()
   for(let [id,e] of models)if(!e.used){remove(e.node);models.delete(id);delete e.obj.view}
+  if(climb&&!ladder)ladder=boardingLadder(scene)
+  ladder?.(climb)
   for(let m of crew.values())m.visible=false
   fallen.draw(t,focus,duel||actors.find(a=>a.hero&&a.host?.r)?.host)
   ropes.begin()
@@ -193,9 +236,9 @@ export function world(canvas,g){
    const parent=afloat(a)?scene:a.host?.view
    if(!parent)continue
    if(m.parent!==parent)parent.add(m)
-   const sw=a.swing||(a.flight>0&&a.flight<1?a.lane:null)
+   const sw=!a.boardClimb&&(a.swing||(a.flight>0&&a.flight<1?a.lane:null))
    const pos=sw?swingSample(a.host,sw.target,sw.from,sw.to,a.flight||sw.p):a
-   m.visible=!a.hero||!c.first
+   m.visible=!a.hero||!c.first||!!a.boardClimb
    if(drift){
     const y=drift.y>0?drift.y:height(drift.x,drift.z)-.89+.19*Math.sin(t*2.7)
     m.position.set(drift.x,y,drift.z)
@@ -211,7 +254,7 @@ export function world(canvas,g){
   }
   for(let [a,m] of crew)if(!actors.includes(a)){m.removeFromParent();m.traverse(v=>v.skeleton?.dispose());crew.delete(a)}
   lantern.intensity=0
-  const focused=hero?.musket&&hero.aiming&&!(hero.reload>0)
+  const focused=!climb&&hero?.musket&&hero.aiming&&!(hero.reload>0)
   // Keep the sight on the same ray while the shoulder camera settles.
   const zoom=focused?27:56
   if(camera.fov!==zoom){
@@ -219,7 +262,20 @@ export function world(canvas,g){
    if(Math.abs(zoom-camera.fov)<.05)camera.fov=zoom
    camera.updateProjectionMatrix()
   }
-  if(hero?.mount){
+  if(climb){
+   // Keep the captain in the middle of the shot. Rise above the rail during
+   // the final pull so the landing stays visible from outside the hull.
+   const {target:s,side,z,p}=climb
+   const over=T.MathUtils.smoothstep(p,.68,.98)
+   const end=z<-.14*s.length?-1:1
+   at.set(hero.x,hero.y+1.04,hero.z)
+   offset.set(side*(4.15+.45*over),.66+1.9*over,end*(2.54-.48*over))
+    .applyAxisAngle(upAxis,s.a)
+   camera.position.copy(at).add(offset)
+   camera.position.y=Math.max(camera.position.y,height(camera.position.x,camera.position.z)+.54)
+   camera.lookAt(at)
+   if(g.day<.24||g.day>.76){lantern.position.copy(at);lantern.intensity=15}
+  }else if(hero?.mount){
    gunCamera(camera,hero,c)
   }else if(free){
    const eye=c.first?1.62:focused?1.46:boat?1.1:1.44
@@ -279,7 +335,7 @@ export function world(canvas,g){
   for(let i=0;i<shells.count;i++){let b=balls[i];renderShot(shells,i,tr,b,t)}
   shells.instanceMatrix.needsUpdate=true
   drawSight(scene,g,hero,c)
-  firstPersonWeapon(camera,scene,c.first&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
+  firstPersonWeapon(camera,scene,c.first&&!climb&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
   for(const watch of batched)watch.visible=false
   renderer.render(scene,camera)
   for(const watch of batched)watch.visible=true

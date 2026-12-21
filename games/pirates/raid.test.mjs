@@ -5,13 +5,41 @@ import {spawn,classes,flagship,point,newGame} from './voyage.js'
 import {hullHalf} from './ship.js'
 import {deckCrew,watchTargets} from './crew.js'
 import {lowerBoat,launchTick} from './launch.js'
-import {raidTarget,startRaid} from './raid.js'
+import {raidTarget,startRaid,catchLadder,scaleLadder} from './raid.js'
 import {advanceParty,awardPrize,reinforce,standDown} from './boarding.js'
 import {fightTick,musketHit} from './brawl.js'
 import {clearLine,landing,pathTo} from './traversal.js'
 import {simulate} from './admiralty.js'
 import {changeDeck,grappleFleet,towFleet,enlist,leaveNetwork,boardingHint} from './flotilla.js'
 
+test('A captain climbs both rails of a moving hull before the raid begins',()=>{
+ for(const side of [-1,1])for(const kind of [0,5,19,22]){
+  const {g,s,h,approach}=setup(kind)
+  approach(side)
+  const ladder=catchLadder(g,h)
+  assert.ok(ladder)
+  assert.equal(catchLadder(g,h),null)
+  s.a+=.08;s.x+=.42
+  assert.equal(scaleLadder(g,h,ladder.duration*.5,()=>0),'')
+  assert.equal(h.action,'climb')
+  assert.ok(h.y>1&&h.y<s.deck)
+  assert.equal(g.link,undefined)
+  assert.equal(scaleLadder(g,h,ladder.duration*.5,()=>0),'landed')
+  const pos=point(s,ladder.deck.x,ladder.deck.z)
+  assert.ok(Math.hypot(h.x-pos.x,h.z-pos.z,h.y-s.deck)<.001)
+  assert.ok(startRaid(g,h,s))
+  assert.equal(h.host,s)
+  assert.equal(h.boardClimb,undefined)
+ }
+})
+test('Losing the target during the climb leaves the rider on the boat',()=>{
+ const {g,h,s}=setup()
+ assert.ok(catchLadder(g,h))
+ s.sinking=.2
+ assert.equal(scaleLadder(g,h,.1,()=>0),'lost')
+ assert.ok(!h.boardClimb&&h.launch&&h.x===h.launch.x)
+ assert.ok(!g.link)
+})
 function setup(kind=5){
  const g={serial:0,t:12,ships:[],ports:[],war:[3,5],gold:100,prizes:0}
  const flag=spawn(g,10,0,0),s=spawn(g,kind,380,245,3)

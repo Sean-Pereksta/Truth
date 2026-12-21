@@ -60,12 +60,13 @@ export function renderHUD(put,ctx,deck,names){
  put('#tools',deck.tools.map(a=>shortcut(a,names,g)).join(''))
  put('#controls',deck.actions.map(a=>shortcut(a,names,g)).join(''))
  const move=hero?.swimming?'Swim':hero&&!boat?'Move':'Steer'
- const canMove=!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo)
+ const canMove=!hero?.boardClimb&&!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo)
  put('#motion',canMove?(names?'<b>LS</b> '+move+'　<b>RS</b> Look':'<b>WASD</b> '+move+'　Drag to look')+
   (hero&&!boat&&!hero.swimming&&!hero.musket&&!fight?' <b>'+(names?names[10]:keyLabel(g,'shift'))+'</b> Sprint':''):'')
  put('#reticle',hero?.mount||hero?.musket?'<span class="'+(hero.reload>0?'busy':hero.aiming?'fine':'')+(hero.hitMark>0?' struck':'')+'"></span>':'')
  let info=''
- if(boat&&boat.lowering)info='Lowering lifeboat'
+ if(hero?.boardClimb)info='Climbing aboard '+hero.boardClimb.target.name+meter(hero.boardClimb.p,'Ascent')
+ else if(boat&&boat.lowering)info='Lowering lifeboat'
  else if(canEscape&&!boat&&!solo)info='<strong>'+(names?names[3]:keyLabel(g,'h'))+' · Escape by lifeboat</strong>'
  else if(hero?.swimming)info=hero.swimming.climbing?'Climbing aboard':'Swim to a ladder · '+Math.max(0,Math.ceil(hero.swimming.air))+' s'
  else if(crossing)info='Boarding '+l.name

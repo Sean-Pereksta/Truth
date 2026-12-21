@@ -38,6 +38,10 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  const helm=()=>bind('f',1,'helm','Helm')
  const swap=()=>bind('x',14,hero.musket?'sword':'musket','Swap')
  const solo=g.launchRaid!=null
+ if(hero?.boardClimb){
+  tool('p',9,'menu','Menu')
+  return {actions,tools,map,role:'Climbing aboard',mark:'climb'}
+ }
  if(hero?.launch){
   if(boatTarget&&!hero.launch.lowering&&!boatTarget.moored&&!boatTarget.detached&&(!boatTarget.faction||hostile(g,boatTarget)))
    bind('e',3,boatTarget.faction?'swing':'climb',boatTarget.faction?'Raid':'Board')

@@ -1,5 +1,5 @@
 import {launchSeat,lowerBoat,launchTick,canJumpBoat,alongside,recoverBoat} from './launch.js'
-import {startRaid} from './raid.js'
+import {startRaid,catchLadder,scaleLadder} from './raid.js'
 import {legendPanel,challenge} from './legends.js'
 import {assignHands,allHands} from './duties.js'
 import {bountyPanel,bountyAction,bountyTick,bountyOfficer} from './bounties.js'
@@ -247,7 +247,7 @@ function deployLaunch(s,jumping=false){
 function bailOut(){
  const h=hero,b=h.launch
  if(b){
-  delete h.launch;delete g.launchAfloat
+  delete h.boardClimb;delete h.launch;delete g.launchAfloat
   splash(h,1)
   Object.assign(h.swimming,{x:b.x,y:Math.max(0,b.y),z:b.z})
  }else{
@@ -264,17 +264,21 @@ function bailOut(){
 function boardAlongside(){
  const h=hero,s=alongside(g,h)
  if(!s)return note('Come within 4 m of the rail')
+ if(!s.faction&&s!==ship()&&!ship().sinking&&capacity(s)<g.cargo.reduce((a,b)=>a+b,0))return note('Your cargo needs a larger hold')
+ if(!catchLadder(g,h))return note('Find a clear rail on your own ship or an enemy vessel')
+ clearInput()
+ c.first=false;noteClear();sound.play('grapple');refresh()
+}
+function finishClimb(h){
+ const {target:s,side,deck}=h.boardClimb
+ if(s!==alongside(g,h)){delete h.boardClimb;return note('Lost the ladder')}
  if(s.faction){
   const raid=startRaid(g,h,s)
-  if(!raid)return note('Find a hostile ship with a clear rail')
+  if(!raid){delete h.boardClimb;return note('Lost the ladder')}
   party=fight=raid;defence=false
   note('Solo raid · Break their resolve or press N to jump overboard')
  }else{
-  if(s.moored||s.detached)return note('This ship is already boarding')
-  if(s!==ship()&&!ship().sinking&&capacity(s)<g.cargo.reduce((a,b)=>a+b,0))return note('Your cargo needs a larger hold')
-  const at=local(s,h),side=Math.sign(at.x)||1
-  const deck=freePoint(s,0,side*s.beam*.34,at.z)
-  if(!deck)return note('Move closer to the waist of the ship')
+  delete h.boardClimb
   const error=recoverBoat(g,h,s)
   if(error)return note(error)
   transferCommand(g,s)
@@ -288,6 +292,14 @@ function boardAlongside(){
 }
 function pilot(dt,x,z){
  const h=hero,b=h.launch,before=b.a
+ if(h.boardClimb){
+  h.stun=Math.max(0,h.stun-dt)
+  const state=scaleLadder(g,h,dt,w.height)
+  if(state==='landed')return finishClimb(h)
+  if(state==='lost')note('Lost the ladder')
+  if(!b.hp)return bailOut()
+  return
+ }
  if(launchTick(g,h,dt,x,z,activeKey('shift'),w.height)==='swim')return bailOut()
  if(!h.aiming&&!h.musket)c.yaw+=b.a-before
  h.stun=Math.max(0,h.stun-dt)
@@ -438,7 +450,7 @@ function clearInput(){
  ord.cancel?.()
 }
 function locker(){
- if(hero?.mount||crossing||hero?.swing)return
+ if(hero?.mount||hero?.boardClimb||crossing||hero?.swing)return
  clearInput()
  const shop=g.dock!=null&&!fight&&!hostile(g,g.ports[g.dock])?g.ports[g.dock]:null
  openLocker(g,shop,()=>{
@@ -448,7 +460,7 @@ function locker(){
  })
 }
 function equip(key){
- if(!hero||hero.mount||hero.stun>0||hero.attack||hero.swimming)return
+ if(!hero||hero.boardClimb||hero.mount||hero.stun>0||hero.attack||hero.swimming)return
  captainAction(hero,fight,'cancel',melee)
  if(key==='x'||key==='next'||key==='prev')cycleSlot(g,key==='prev'?-1:1)
  else selectSlot(g,+key)
@@ -462,7 +474,7 @@ function act(k){
  if(k==='h'&&canEscape(s))return deployLaunch(s)
  if(s.sinking&&!hero?.launch&&!g.launchRaid&&k!=='p'&&k!=='escape')return
  if(hero?.launch){
-  if(hero.launch.jump&&k!=='p'&&k!=='escape')return
+  if((hero.boardClimb||hero.launch.jump)&&k!=='p'&&k!=='escape')return
   if(k==='e')return boardAlongside()
   if(k===' '||k==='z')return bailOut()
   if(!['i','x','1','2','3','4','prev','next','v','escape','p','r'].includes(k)&&
@@ -958,7 +970,7 @@ function tick(dt,x,z){
   }
  }
  g.invasion=null
- if(f!==ship()||g.link&&(!linked()||!active(linked())))helm()
+ if(f!==ship()&&hero?.host!==ship()||g.link&&(!linked()||!active(linked())))helm()
  if(g.t-auto>35&&!fight&&!g.link){auto=g.t;saveNow(false)}
 }
 function frame(now){

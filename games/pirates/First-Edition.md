@@ -93,7 +93,7 @@ B sends the party across. You must land on the enemy deck and win the fight to t
 Ships from 34 m carry one lifeboat. Ships from 54 m carry two. Leave the helm with **F**. On the main deck press **H**, or approach a stowed boat and press **Space**. A sinking ship offers **H** for a few seconds while its davits are still above water. The crew furls the sails when you leave.
 
 - Steer with A/D and use W/S to drive forward or reverse. Hold Shift to boost from 24 to 29 m/s. Drag to look around. The boat has 65 hull points. Hard collisions and cannon fire can sink it. A marksman can hit you directly. Use X to switch weapons, right click to aim, left click to fire and R to reload.
-- Come alongside a clear rail and press E. On your own ships you climb aboard and take command. An empty berth can recover the boat. At a friendly pier the Shipyard replaces missing boats for 40 gold each.
+- Come alongside a clear rail and press E. The captain catches the nearest ladder or hooks a rope ladder over the rail and climbs aboard. You remain exposed to musket fire during the ascent. On your own ships you climb aboard and take command. An empty berth can recover the boat. At a friendly pier the Shipyard replaces missing boats for 40 gold each.
 - At an enemy rail E starts a solo raid. Your crew stays behind. Win the deck fight to take the prize or press N to swim away. A raid costs the boat. Space in the lifeboat also jumps overboard. Head for a friendly rope ladder before you run out of air.
 
 At Tempest Reach the Dread Admiral sails with two escorts. The Admiral can answer threats on both sides and split repair and pump duties while the batteries keep firing. A disabled pump and successive waterline hits can still overwhelm the watch.
