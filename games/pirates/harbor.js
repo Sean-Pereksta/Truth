@@ -2,6 +2,7 @@
 import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,salePrice,demand,specialty,active,fleet,hostile} from './voyage.js'
 import {territoryIncome} from './empire.js'
 import {assaultLimit,musketLimit} from './stations.js'
+import {volunteerOffer,recruitVolunteer,replacementLevel} from './volunteers.js'
 import {icon} from './icons.js'
 
 const work = [
@@ -40,9 +41,9 @@ const queueLimit=3, wage=8
 const musketPrice=160, hireLots=[1,4]
 const specialists=[
   {action:'assault',field:'assault',name:'Assault sailors',glyph:'sword',price:55,limit:assaultLimit,
-    duty:'Lead boarding attacks, storm forts and repel boarders with cutlasses.'},
+    duty:'Level 1 · 94 HP · 17 sword damage. Boards ships and storms forts.'},
   {action:'musketeer',field:'musketeers',name:'Musketeers',glyph:'musket',price:70,limit:musketLimit,
-    duty:'Fire from the upper deck at nearby sailors and exposed gunners.'}
+    duty:'Level 1 · Shoots at sailors within 96 m and gunports within 80 m.'}
 ]
 const seconds=n=>Math.ceil(n)+'s'
 const pct=job=>Math.floor(100*(1-job.left/job.duration))
@@ -252,9 +253,42 @@ function crewQuote(g,s,limit=Infinity){
   return {n:reserve+hires,reserve,cost:hires*wage}
 }
 const localShips=(g,p)=>fleet(g).filter(b=>active(b)&&(b.id===g.flag||dist(b,pier(p))<=220))
+function volunteers(g,p,s){
+  if(hostile(g,p))return ''
+  const local=volunteerOffer(g,p),from=pier(p)
+  let lead=null
+  for(const port of g.ports){
+    if(port===p||hostile(g,port))continue
+    const offer=volunteerOffer(g,port)
+    if(!offer?.available||offer.role===local?.role||replacementLevel(s,offer)===0)continue
+    const distance=dist(from,pier(port))
+    if(!lead||distance<lead.distance)lead={offer,port,distance}
+  }
+  if(!local&&!lead)return ''
+  let html='<h3>Volunteers</h3>'
+  if(local){
+    const {role,level,title,benefit,available,refillIn}=local
+    const station=specialists.find(r=>r.field===role)
+    const hired=s[role]||0,max=station.limit(s),replace=replacementLevel(s,local)
+    const label=!available?'None left':replace===0?'Berths full':replace?'Replace Lv '+replace:'Recruit 1'
+    const status=available?available+' available · Free':
+      'More in '+Math.floor(refillIn/60)+':'+String(refillIn%60).padStart(2,'0')+' at sea'
+    html+=row(icon(station.glyph)+' '+esc(title)+' · Level '+level,
+      esc(benefit)+'<br><i>'+status+'</i> · '+hired+' / '+max+' '+(role==='assault'?'assault':'musket')+' berths filled',
+      button(label,'volunteer',0,!available||replace===0,'gold'),'volunteer')
+  }
+  if(lead){
+    const {offer,port,distance}=lead
+    const range=distance<1000?Math.round(distance)+' m':(distance/1000).toFixed(1)+' km'
+    html+=row(icon('compass')+' '+esc(port.name)+' · '+range,
+      esc(offer.title)+' · Level '+offer.level+' · '+offer.available+' available',
+      '<button data-do="crewRoute:'+port.id+'">Set course</button>','volunteer-lead')
+  }
+  return html
+}
 function tavern(g,p,s){
   const ships=localShips(g,p)
-  let html=rumors(g,p)+'<h3>Captain’s armory</h3>'
+  let html=rumors(g,p)+volunteers(g,p,s)+'<h3>Captain’s armory</h3>'
   html+=row(icon('musket')+' Captain’s musket','Yours on every ship. Use X or D-pad left to equip or stow on foot.',
     button(g.hasMusket?'Owned':'Buy · '+gold(musketPrice),'musket',0,g.hasMusket||g.gold<musketPrice))
   html+='<h3>Specialists · '+esc(s.name)+'</h3><p>These extra berths stay with this ship. Replace fallen specialists here.</p>'
@@ -339,6 +373,7 @@ export function purchase(g,p,action,index=0){
     g.hasMusket=true
     return 'Musket ready · On foot, use X or D-pad left to equip or stow.'
   }
+  if(action==='volunteer'&&i===0)return recruitVolunteer(g,p,s)
   const role=specialists.find(r=>r.action===action)
   if(role&&hireLots.includes(i)){
     const hired=s[role.field]??0

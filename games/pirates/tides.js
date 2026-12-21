@@ -54,6 +54,7 @@ function fx(kind,p,d,k){
 }
 function melee(kind,a,target){
  if(kind==='musket')return muskets.crewFire(a,target)
+ if(kind==='blood')w.fall(a)
  sound.play(kind,a.hero?1:.45)
  if(kind==='hit'&&a.hero){flash=.8;c.shake=.24}
  if(['hit','blood','parry','pistol'].includes(kind)){
@@ -415,15 +416,15 @@ function action(data){
  if(what==='full')return document.documentElement.requestFullscreen?.().catch(()=>note('Fullscreen unavailable'))
  if(what==='exit'){if(fight||g.link||ship().sinking)return note('Finish the encounter first');saveNow(false);return location.reload()}
  if(what==='quality'){quality=+a;w.size(quality)}
- if(what==='tradeRoute'&&g.dock!=null&&!fight){
+ if((what==='tradeRoute'||what==='crewRoute')&&g.dock!=null&&!fight){
   const destination=g.ports[+a]
-  if(!destination||hostile(g,destination))return note('This trade route has closed')
+  if(!destination||hostile(g,destination))return note('That port is no longer friendly')
   helm()
   ship().z+=7
   note(issue(g,'course',destination.id))
   return show('')
  }
- if(what==='harbor'&&g.dock!=null&&!hostile(g,g.ports[g.dock])){note(purchase(g,g.ports[g.dock],a,+n));if(!['news','list','lot'].includes(a))sound.play('coin')}
+ if(what==='harbor'&&g.dock!=null&&!hostile(g,g.ports[g.dock])){note(purchase(g,g.ports[g.dock],a,+n));if(!['news','list','lot','volunteer'].includes(a))sound.play('coin')}
  if(what==='cmd'){
   if(fight||g.link)return note('Finish boarding first')
   if(a==='flag'&&hero)return note('Return to the helm first')

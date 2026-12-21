@@ -1,5 +1,6 @@
 import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
+import {marksmanSkill} from './volunteers.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
 import {deckObstacles,hullHalf} from './ship.js'
 import {ground} from './islands.js'
@@ -101,7 +102,7 @@ export function firearms(g,w,c,fx,melee,note){
    targets.push({unit,host,foe,watch,feet:worldPoint(host,unit)})
   }
   if(h&&h.hp>0&&!h.swing)add(h,h.host,false)
-  if(f)for(const u of f.members||f.units)if(u.hp>0&&!u.stoodDown)add(u,u.host,u.foe)
+  if(f)for(const u of f.members||f.units)if(u.hp>0)add(u,u.host,u.foe)
   for(const s of g.ships){
    if(!active(s)||!s.view?.parent||dist(own,s)>215)continue
    cover.push({host:s,inverse:new Matrix4().copy(s.view.matrixWorld).invert()})
@@ -121,12 +122,18 @@ export function firearms(g,w,c,fx,melee,note){
     if(!u.specialist)t.host.crew=Math.max(0,t.host.crew-1)
    }
    t.dead=true
+   // At lower detail the victim can be the gunner behind an open port
+   // without a rendered watch slot. Use the physical gun station then.
+   const p=u.actor?u:u.gun
+   melee('blood',{...p,host:t.host,watch:true,a:u.actor?.rotation.y??-p.side*Math.PI/2,
+    variant:u.variant??p.index})
   }else if(fight&&(u===hero||(fight.members||fight.units).includes(u))){
    musketHit(fight,shooter,u,cannon?190:u.hero?58:108,melee)
    t.dead=!u.hp
   }else if(u===hero){
    u.hp=Math.max(0,u.hp-(cannon?100:56));melee('hit',u)
    t.dead=!u.hp
+   if(t.dead)melee('blood',u)
   }else return false
   if(shooter.hero){
    shooter.hitMark=.32
@@ -235,14 +242,14 @@ export function firearms(g,w,c,fx,melee,note){
    const owner=v.watch?v.host:v.foe?fight?.opponent:flagship(g)
    if(!owner||!enemy(g,t.host,owner))continue
    const d=t.feet.distanceTo(v.feet)
-   if(d>(t.unit.specialist?96:83))continue
+   if(d>(t.unit.specialist?marksmanSkill(t.unit.grade).range:83))continue
    // Spread the line's fire across different defenders at similar distances.
    const rank=d+((v.unit.index??v.unit.variant??0)+t.unit.index)%5*1.65
    if(rank<best){victim=v;best=rank}
   }
   if(victim){
    const point=victim.feet.clone();point.y+=1.18
-   return {point,key:victim.unit.actor||victim.unit}
+   return {point,key:victim.unit.actor||victim.unit,host:victim.host}
   }
  }
  function gunTarget(t){
@@ -254,13 +261,13 @@ export function firearms(g,w,c,fx,melee,note){
     const dx=side*(p.x-gun.portX),dz=p.z-gun.z
     if(dx<3||Math.abs(dz)>dx*.27||!gunManned(s,gun))continue
     const d=Math.hypot(dx,dz,p.y-gun.portY)
-    if(d>80)continue
+    if(d>marksmanSkill(t.unit.grade).ports)continue
     const rank=d+Math.abs(dz)*.48+gun.level*.8+(gun.index+t.unit.index)%4
     if(rank>=best)continue
     // Aim into the gap above the barrel. The shot can still strike the iron,
     // the rim, or miss the gunner as the hulls move during its flight.
     const point=worldPoint(s,{x:gun.portX,y:gun.portY+.35,z:gun.z+Math.sign(dz||1)*.29})
-    target={point,key:gun};best=rank
+    target={point,key:gun,host:s};best=rank
    }
   }
   return target
@@ -275,6 +282,14 @@ export function firearms(g,w,c,fx,melee,note){
    const aim=s.musketOrder==='Ports'?gunTarget(t)||deckTarget(t):deckTarget(t)||gunTarget(t)
    if(!aim){aiming.delete(u.actor);continue}
    const p=aim.point,d=t.feet.distanceTo(p)
+   const skill=marksmanSkill(u.grade)
+   if(skill.lead&&aim.host.speed){
+    // Estimate the target's movement during the trigger delay and flight.
+    // Keep the last observed heading: a turn can still evade the shot.
+    const travel=aim.host.speed*(d/ballSpeed+.16)*skill.lead
+    p.x-=Math.sin(aim.host.a)*travel
+    p.z-=Math.cos(aim.host.a)*travel
+   }
    const direction=p.clone().sub(t.feet);direction.y-=1.45
    const yaw=Math.atan2(-direction.x,-direction.z)-s.a,pitch=-Math.atan2(direction.y,d)
    const last=aiming.get(u.actor)
@@ -290,7 +305,7 @@ export function firearms(g,w,c,fx,melee,note){
    if(!aimWatch(s,u,'fire',pitch,yaw))continue
    aiming.delete(u.actor)
    p.copy(last.point)
-   const spread=(u.specialist?.019:.032)*d*(1+.42*(g.weather||0))
+   const spread=(u.specialist?skill.spread:.032)*d*(1+.42*(g.weather||0))
    p.x+=(Math.random()-.5)*spread;p.z+=(Math.random()-.5)*spread
    p.y+=(Math.random()-.5)*spread*.72+4.905*(d/ballSpeed)**2
    launch(u,s,from,p,t.foe,true)

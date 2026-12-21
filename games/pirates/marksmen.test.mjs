@@ -4,9 +4,11 @@ import {Group,Vector3 as V} from '../stonefall/three.module.js'
 import {newGame,flagship,spawn} from './voyage.js'
 import {deckCrew,watchTargets} from './crew.js'
 import {gunStation,gunManned} from './stations.js'
+import {purchase} from './harbor.js'
+import {gradeAt} from './volunteers.js'
 import {firearms} from './firearms.js'
 
-function ships({shown=false,hires=0}={}){
+function ships({shown=false,hires=0,onHit}={}){
  const g=newGame(),s=flagship(g),b=spawn(g,10,48,0,3)
  Object.assign(g,{ships:[s,b],t:10,engaged:true})
  Object.assign(s,{watchSide:1,musketeers:hires,musketOrder:'Hold'})
@@ -27,7 +29,7 @@ function ships({shown=false,hires=0}={}){
  const aim=new V()
  const world={aim:()=>({...eye,dir:aim.clone().sub(eye).normalize()}),muzzleOf:()=>muzzle.clone()}
  const quiet=()=>{}
- const arms=firearms(g,world,{yaw:-Math.PI/2,pitch:.1},quiet,quiet,quiet)
+ const arms=firearms(g,world,{yaw:-Math.PI/2,pitch:.1},quiet,onHit||quiet,quiet)
  const h={host:s,x:4,y:s.deck,z:0,hp:100,hero:true,musket:true,aiming:true,aimTime:1}
  function step(n,hero=null){
   for(let i=0;i<n;i++){
@@ -104,4 +106,38 @@ test('A deck shot removes a hired musketeer without consuming a second sailor',(
  assert.match(shoot(new V(marksman.x,marksman.y+1.15,marksman.z)),/^Musketeer/)
  assert.equal(b.musketeers,5)
  assert.equal(b.crew,crew)
+})
+
+test('Only elite marksmen can hit a sailor when the ships are 153 m apart',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ for(const [distance,port,hit] of [[121,0,false],[121,1,true],[153,1,false],[153,11,true],[171,11,false]]){
+  const fallen=[]
+  const {g,s,b,step}=ships({hires:1,shown:true,onHit:(kind,v)=>{if(kind==='blood')fallen.push(v)}})
+  s.musketeers=0
+  if(port)purchase(g,g.ports[port],'volunteer')
+  else purchase(g,g.ports[0],'musketeer',1)
+  b.x=distance;b.view.position.x=distance;b.musketeers=1
+  s.musketOrder='Deck'
+  step(105)
+  assert.equal(g.powder.length>0,hit)
+  assert.equal(b.musketeers,hit?0:1)
+  assert.equal(fallen.length,hit?1:0)
+  if(hit){
+   assert.equal(fallen[0].host,b)
+   assert.ok(fallen[0].watch&&fallen[0].specialist)
+   assert.ok(Number.isFinite(fallen[0].y))
+  }
+ }
+})
+
+test('A dead rail volunteer loses only their own rank, including across a save',()=>{
+ const {g,b,shoot,step}=ships({shown:true})
+ b.musketeers=3;b.training={musketeers:[1,3,2]}
+ step(2)
+ const elite=watchTargets(b).find(u=>u.specialist&&u.grade===3)
+ shoot(new V(elite.x,elite.y+1.15,elite.z))
+ assert.equal(b.musketeers,2)
+ const saved=JSON.parse(JSON.stringify(b.training))
+ assert.deepEqual(saved.musketeers,[1,2])
+ assert.equal(gradeAt(b,'musketeers',1),2)
 })

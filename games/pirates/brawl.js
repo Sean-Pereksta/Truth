@@ -3,6 +3,7 @@
 import { bearing, clamp, dist } from './voyage.js';
 import { ground } from './islands.js';
 import { freePoint,walkDeck,clearLine,pathTo } from './traversal.js';
+import { gradeAt,fighterSkill,loseSpecialist } from './volunteers.js';
 import { assaultLimit } from './stations.js';
 
 const {sin,cos,min,max,ceil,floor,abs,hypot,PI} = Math;
@@ -75,10 +76,11 @@ export function begin(host,flag,hero,island=false,opponent=host){
       const officer=foe&&i===base-1&&base>3;
       // Space the gun crews through the rear ranks, even in a small party.
       const marksman=!assault&&(base===1||i%3===1);
-      const hp=assault?94:officer?115:foe?66+min(16,host.kind??host.level):65+min(12,flag.xp||0);
+      const grade=assault?gradeAt(foe?opponent:flag,'assault',slot):1;
+      const hp=assault?fighterSkill(grade).hp:officer?115:foe?66+min(16,host.kind??host.level):65+min(12,flag.xp||0);
       fight.units.push({
         host,foe,x,z,y:island?ground(host,x,z):host.deck,a:foe?PI:0,move:0,
-        hp,max:hp,assault,variant:assault?1+slot%3*2:i+(foe?2:0),color:foe?opponent.color:flag.color,
+        hp,max:hp,grade,assault,variant:assault?1+slot%3*2:i+(foe?2:0),color:foe?opponent.color:flag.color,
         marksman,musket:marksman,pitch:0,ready:.24+.08*(i%4),
         reload:0,recoil:0,aimTime:0,aimAt:null,
         officer,action:marksman?'musket':'idle',phase:0,stun:0,attack:null,next:.32+.17*(i%4),
@@ -193,7 +195,8 @@ function hurt(f,u,v,power,shot,emit){
     if(v.foe)f.foes--;else f.allies--;
     if(!v.foe||!f.island){
       const ship=v.foe?f.opponent:f.flag,roster=v.specialist?'musketeers':v.assault?'assault':'crew';
-      ship[roster]=max(0,ship[roster]-1);
+      if(roster==='crew')ship.crew=max(0,ship.crew-1);
+      else loseSpecialist(ship,roster,v.grade);
       if(v.station&&!v.specialist&&!v.station.id.startsWith('watch:'))ship.detached?.delete(v.station.id);
     }
   }
@@ -384,7 +387,7 @@ function ai(f,u,dt,emit){
   if(d<1.74&&f.t>=u.next){
     u.next=f.t+1.18+.095*(u.variant%4);
     if((u.turn++ + u.variant)%5===4){u.brace=.52;u.action='guard';return;}
-    windup(u,v,false,u.officer?19:u.assault?17:u.foe?13:11);
+    windup(u,v,false,u.officer?19:u.assault?fighterSkill(u.grade).cut:u.foe?13:11);
     return;
   }
   // Circle into openings. Avoid stacking a boarding party on one point.

@@ -183,6 +183,7 @@ export function awardPrize(g,flag,b){
  delete b.guard;delete b.raid
  if(b.kind===19)g.bossDead=true
  b.faction=0;b.color=flag.color;b.mission='Follow';b.order='Repair'
+ delete b.training
  b.assault=0;b.musketeers=0;b.watchSide=0;b.musketOrder='Deck'
  b.hp=Math.max(b.hp,b.max*.22);b.fire=0
  const transfer=Math.min(Math.max(0,4-b.crew),Math.max(0,flag.crew-4))

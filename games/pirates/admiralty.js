@@ -1,4 +1,5 @@
 import {guards,siegeTarget,territoryIncome,salvage,wreck} from './empire.js'
+import {bestRange} from './volunteers.js'
 import {tickYards} from './harbor.js'
 import {tickDiplomacy,raidPlan} from './diplomacy.js'
 import {active,dist,hostile,enemy,flagship,fleet,point,local,turn,navigate,move,bearing,clamp,damageControl,demand,specialty,canDock,resolvePier,pier,spawn,stationFleet} from './voyage.js'
@@ -141,12 +142,13 @@ export function simulate(g,dt,note,sound){
  const neighbors=sectors(g.ships)
  let slot=0,link=g.ships.find(s=>s.id===g.link)
  if(f.musketeers){
-  let contact=link,reach=135
+  const range=bestRange(f)
+  let contact=link,reach=range+39
   if(!link)for(const b of neighbors(f)){
    if(!active(b)||!hostile(g,b))continue
    const d=dist(f,b)
    if(d<reach){contact=b;reach=d}
-   if(b.id===g.target&&d<110){contact=b;break}
+   if(b.id===g.target&&d<range+14){contact=b;break}
   }
   if(contact)f.watchSide=link?g.side:local(f,contact).x<0?-1:1
  }

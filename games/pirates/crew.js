@@ -2,6 +2,7 @@
    Coordinates are ship-local. All orders use the same hatch as the captain. */
 import * as T from '../stonefall/three.module.js';
 import {breachDeck} from './voyage.js';
+import {gradeAt,loseSpecialist} from './volunteers.js';
 import {hullHalf} from './ship.js';
 import {solids,freePoint,pathTo,landing} from './traversal.js';
 import {gunCount,gunStation,gunManned,musketLimit} from './stations.js';
@@ -28,8 +29,8 @@ for(let i=1;i<origins.length;i++) origins[i].add(origins[joints[i][0]]);
 
 // Bake the whole outfit into a single indexed buffer, including the accessories.
 // Rigid weights keep edges crisp on the tricorn, cuffs, belts and weapons.
-function outfit(color,cap,v,light,specialist){
-  const key=[color,cap,v,light,specialist].join('/');
+function outfit(color,cap,v,light,specialist,grade){
+  const key=[color,cap,v,light,specialist,grade].join('/');
   if(uniforms.has(key))return uniforms.get(key);
   const pos=[],rgb=[],ib=[],bones=[],weights=[];
   const skin=colors[v],headHair=hair[v],navy=0x182839,red=0xAD3427;
@@ -114,6 +115,12 @@ function outfit(color,cap,v,light,specialist){
   for(const b of [3,6]){
     loft(b,cap?navy:shirt,[[-.313,.068],[-.193,.077],[-.084,.091],[.011,.083],[.05,.049]]);
     band(b,cap?color:cream,-.215,.066,.087);
+    // Volunteers wear one or two brass stripes on both upper sleeves.
+    if(grade>1){
+      band(b,navy,-.108,.142,.098);
+      band(b,gold,-.082,.027,.101);
+      if(grade===3)band(b,gold,-.136,.027,.101);
+    }
     if(cap){
       band(b,gold,.016,.049,.124,.101);
       band(b,0x997036,-.025,.045,.116,.094);
@@ -213,12 +220,12 @@ function outfit(color,cap,v,light,specialist){
   return geo;
 }
 
-export function makePirate(color,captain=false,variant=0){
-  return sailor(color,captain,variant,false);
+export function makePirate(color,captain=false,variant=0,ambient=false,specialist=false,grade=1){
+  return sailor(color,captain,variant,ambient,specialist,grade);
 }
-function sailor(color,captain,variant,ambient,specialist=false){
+function sailor(color,captain,variant,ambient,specialist=false,grade=1){
   const group=new T.Group(),v=Math.abs(variant|0)%6;
-  const body=new T.SkinnedMesh(outfit(color,captain,v,ambient,specialist),cloth);
+  const body=new T.SkinnedMesh(outfit(color,captain,v,ambient,specialist,grade),cloth);
   body.castShadow=!ambient;
   body.boundingSphere=new T.Sphere(new T.Vector3(0,1,0),2.24);
   const bones=joints.map(([,x,y,z])=>{
@@ -228,7 +235,7 @@ function sailor(color,captain,variant,ambient,specialist=false){
   body.add(bones[0]);
   body.bind(new T.Skeleton(bones));
   group.add(body);
-  rigs.set(group,{bones,body,ambient,variant,armed:!ambient});
+  rigs.set(group,{bones,body,captain,ambient,variant,armed:!ambient});
   pose(group,0,0);
   return group;
 }
@@ -374,6 +381,57 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0){
   }
 }
 
+// Shoulders fall toward local +Z. Absolute timings let a sailor that comes
+// back into view go straight to rest without replaying the initial impact.
+const sprawls=[
+  // raised knee, same-side arm spread, opposite arm spread
+  [.51,1.32,.44], [.24,.45,1.72], [.79,1.95,.54]
+];
+export function poseFallen(group,elapsed,variant=0){
+  const rig=rigs.get(group);
+  if(!rig)return;
+  const b=rig.bones,v=Math.abs(variant|0),style=v%3,lead=v%2?-1:1;
+  const [knee,wide,narrow]=sprawls[style];
+  const t=elapsed*(1+.06*style);
+  const recoil=ramp(t,0,.14)*(1-ramp(t,.15,.52));
+  const drop=T.MathUtils.clamp((t-.06)/.57,0,1);
+  const roll=ramp(t,.11,.84);
+  const bounce=ramp(t,.63,.69)*(1-ramp(t,.69,.8));
+  const settle=ramp(t,.84,.93)*(1-ramp(t,.93,1.09));
+  const rest=rig.captain?.188:.14;
+  const fall=.885-(.885-rest)*drop*drop+.044*bounce;
+  const hip=pi*.5*roll;
+  const y=rig.captain?Math.max(fall,.294*cos(hip)+.19*sin(hip)):fall;
+  const lean=rig.captain?.045:.025;
+  const chest=hip+.26*recoil-lean*roll-.09*settle;
+  b[0].position.set(0,y,.24*ramp(t,.025,.75));
+  b[0].rotation.set(hip,0,0);
+  b[1].rotation.set(chest-hip,lead*.24*recoil,lead*.072*roll);
+  b[2].rotation.set(-.22*recoil-(rig.captain?.267:.055)*roll-.25*settle,
+    lead*.19*recoil+(.55+.18*style)*ramp(t,.47,1.24),lead*.08*roll);
+  for(let i=0;i<2;i++){
+    const side=2*i-1,k=9+i*2,j=3+i*3,near=side===lead;
+    // Solve the thigh pitch from the heel height as the boot slides forward.
+    const bend=near?knee:.045;
+    const shin=(1.53-bend)*ramp(t,.12,.73)+.11*bounce;
+    const spread=side*(.045+roll*(near?.235:.117));
+    const heel=.472*cos(shin)+.1*sin(shin);
+    const thigh=Math.acos(T.MathUtils.clamp((y-heel)/(.411*cos(spread)),-1,1));
+    b[k].rotation.set(thigh-hip,0,spread);
+    b[k+1].rotation.set(shin-thigh,0,0);
+    const swing=ramp(t,.09,near?.47:.59);
+    const land=ramp(t,.54,near?.93:1.05);
+    const reach=near?wide:narrow;
+    const lift=.63*swing+.27*recoil;
+    const lower=(rig.captain?.438:.246)-lean*cos(reach);
+    b[j].rotation.set(lift-(.63+lower)*land,0,
+      side*(.16+(reach-.16)*swing+.18*recoil),'ZXY');
+    b[j+1].rotation.set(.24+.25*recoil+(rig.captain?.155:-.025)*land,0,-side*(near?.32:.15)*land);
+    b[j+2].rotation.set(.54*(1-land),side*.45*land,0);
+  }
+  for(let k=13;k<=19;k++)b[k].scale.setScalar(.00001);
+}
+
 function station(s,i,order,holes){
   const side=i%2?1:-1,slot=Math.floor(i/2),len=s.length;
   if(order==='Repair'&&holes.length&&i%3!==2&&i-Math.floor(i/3)<3*holes.length){
@@ -429,7 +487,7 @@ export function defendingMarks(s){
     const [index,m]=live[i]||[ordinarySlots+i,null];
     const side=s.watchSide||(index%2?1:-1);
     const {x,y,z}=m?.actor.position||{x:side*spots[i].x,y:s.deck,z:spots[i].z};
-    return {id:'marks:'+index,index,x,y,z,a:m?.actor.rotation.y??-side*pi/2,level:0};
+    return {id:'marks:'+index,index,grade:gradeAt(s,'musketeers',i),x,y,z,a:m?.actor.rotation.y??-side*pi/2,level:0};
   });
 }
 export function restoreMarks(s,members){
@@ -464,7 +522,14 @@ function specialists(w,s,time,dt,detail){
     actor.scale.setScalar(.93+.018*(i%5));w.crew.add(actor);
     w.line.set(id,{actor,level:0,specialist:true});
   }
+  let berth=0;
   for(const [id,m] of w.line){
+    const grade=gradeAt(s,'musketeers',berth++);
+    if(grade!==m.grade){
+      const rig=rigs.get(m.actor);
+      rig.body.geometry=outfit(s.color,false,rig.variant%6,true,true,grade);
+      m.grade=grade;
+    }
     const side=s.watchSide||(id%2?1:-1);
     if(m.side!==side){
       const {x,z}=w.lanes[id-ordinarySlots];
@@ -532,7 +597,7 @@ export function watchTargets(s){
     if(!m.actor.visible||(m.specialist?(!s.musketeers||s.detachedMarks):!s.crew||detached(s,index)))return;
     const {x,y,z}=m.actor.position;
     targets.push({x,y,z,index,actor:m.actor,musket:m.ready,level:m.level,
-      specialist:!!m.specialist,gun:m.gun,
+      specialist:!!m.specialist,grade:m.grade,variant:rigs.get(m.actor).variant,gun:m.gun,
       reloading:m.volley!=null&&w.time-m.volley<4.3});
   }
   w.people.forEach(add);w.line.forEach(add);
@@ -546,9 +611,11 @@ function targetSlot(s,w,target){
 export function dropWatch(s,target){
   const w=onDuty.get(s),m=targetSlot(s,w,target);
   if(!m||!w.crew.visible)return false;
+  if(m.specialist){
+    const berth=[...w.line.values()].filter(v=>v.actor.visible).indexOf(m);
+    loseSpecialist(s,'musketeers',m.grade,berth);
+  }else if(!target.gun)w.losses.set(target.index,w.time+22);
   m.actor.visible=false;m.volley=null;m.ready=false;m.cue=null;m.target=null;
-  if(m.specialist)s.musketeers=Math.max(0,s.musketeers-1);
-  else if(!target.gun)w.losses.set(target.index,w.time+22);
   return true;
 }
 export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotation.y){

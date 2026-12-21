@@ -268,3 +268,12 @@
 @media (max-height:450px) and (min-width:541px) {
  #panel .stations button {flex-direction:row;min-height:38px;padding-block:4px}
 }
+
+#panel .watch-summary.ranked {display:grid;grid-template-columns:1fr 1.2fr 1.55fr;align-items:start;text-align:center}
+#panel .watch-summary.ranked span {justify-content:center;flex-wrap:wrap}
+#panel .watch-summary.ranked small {flex-basis:100%;color:var(--mint);line-height:1.3;text-wrap:balance}
+#panel .volunteer-lead .helm-icon {color:var(--muted)}
+@media (max-width:665px) {
+ #panel .watch-summary.ranked {grid-template-columns:1fr 1.45fr}
+ #panel .watch-summary.ranked span:first-child {grid-column:1/-1}
+}

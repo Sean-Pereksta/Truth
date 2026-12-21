@@ -2,6 +2,7 @@ import {ammo,classes,breachDeck,clamp,orders,rate} from './voyage.js'
 import {gunManned,gunsOnSide,assaultLimit} from './stations.js'
 import {boardingHands} from './brawl.js'
 import {gunRange,maxGunRange} from './battle.js'
+import {veteranSummary} from './volunteers.js'
 import {icon} from './icons.js'
 
 const pct=n=>Math.round(100*clamp(n))+'%'
@@ -59,8 +60,11 @@ export function renderOrders(g,s,party,detail){
  const hint=s.crew<Math.ceil(complement*.67)?'Recruit at a tavern':
   Object.keys(s.vacancies||{}).length?'Relief gunners on the way':''
  const load=detail==='loads',decks=detail==='decks'
- let html='<div class="watch-summary"><span>'+icon('crew')+s.crew+' / '+complement+' crew</span>'+
-  '<span>'+icon('sword')+(s.assault||0)+' assault</span><span>'+icon('musket')+(s.musketeers||0)+(s.musketeers===1?' musketeer':' musketeers')+'</span></div>'
+ const fighters=veteranSummary(s,'assault'),marksmen=veteranSummary(s,'musketeers')
+ const rankInfo=summary=>summary?'<small>'+summary+'</small>':''
+ let html='<div class="watch-summary'+(fighters||marksmen?' ranked':'')+'"><span>'+icon('crew')+s.crew+' / '+complement+' crew</span>'+
+  '<span>'+icon('sword')+(s.assault||0)+' assault'+rankInfo(fighters)+'</span>'+
+  '<span>'+icon('musket')+(s.musketeers||0)+(s.musketeers===1?' musketeer':' musketeers')+rankInfo(marksmen)+'</span></div>'
  html+='<div class="stations">'+orders.map((o,i)=>button(icon(symbols[i])+o,'order:'+i,s.order===o)).join('')+'</div>'
  html+='<p aria-live="polite">'+status[s.order]+(hint?' · '+hint:'')+'</p>'
  html+='<div class="watch-status">'+sides.map(({name,total,silent})=>
