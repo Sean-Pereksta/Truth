@@ -5,7 +5,68 @@ const bullets = [],
   echoes = [],
   trails = [],
   calls = [];
-const activeBoss = () => foes.find((f) => f.boss && f.aggro && f.hp > 0);
+function activeBoss() {
+  let nearest;
+  for (const f of foes) {
+    if (!f.boss || !f.aggro || !f.hp) continue;
+    if (!nearest || teamDistance(f) < teamDistance(nearest)) nearest = f;
+  }
+  return nearest;
+}
+// Distance to the quarry and distance from the post are separate. A long
+// dodge, a bridge detour or a switch between scouts shouldn't end a fight.
+const pursuit = { gap: 2400, post: 2800, grace: 8, returnDelay: 12 };
+function stillFighting(f, home, gap = pursuit.gap) {
+  return squad().some(
+    (p) => p.hp > 0 && !campSafety(p) && dist(p, f) <= gap && dist(p, home) <= pursuit.post,
+  );
+}
+function escapedBoss(f, home, dt) {
+  f.away = stillFighting(f, home) ? 0 : (f.away || 0) + dt;
+  return f.away >= pursuit.grace;
+}
+function withdrawBoss(f) {
+  Object.assign(f, {
+    aggro: false,
+    returning: true,
+    away: 0,
+    retreat: 0,
+    cool: 1,
+    rethink: 0,
+    attack: null,
+    cast: 0,
+    rush: 0,
+  });
+}
+function reengageBoss(f) {
+  Object.assign(f, { aggro: true, returning: false, away: 0, retreat: 0, rethink: 0, wait: 0 });
+}
+function returnBoss(f, home, dt) {
+  if (stillFighting(f, home, 960)) {
+    reengageBoss(f);
+    return;
+  }
+  f.retreat = (f.retreat || 0) + dt;
+  if (dist(f, home) >= 60) {
+    // No long-running path searches across the entire map once the party
+    // really has left. Reposition only if both ends are out of view.
+    if (f.retreat > pursuit.returnDelay && teamDistance(f) > 1750 && teamDistance(home) > 1750)
+      Object.assign(f, safeAt(home.x, home.y, f.rad));
+    else navigate(f, home, 193, dt);
+    return;
+  }
+  if (f.retreat < pursuit.returnDelay) return;
+  Object.assign(f, {
+    returning: false,
+    aggro: false,
+    hp: f.max,
+    phase: 1,
+    rethink: 0,
+    patrol: 0,
+    retreat: 0,
+    damageRemainder: 0,
+  });
+}
 const hero = () => ({
   mirror: 0,
   overdrive: 0,
@@ -106,7 +167,8 @@ function hurt(n, from, player = S) {
     if (from?.hp) from.stun = from.boss?.keeper ? 0.14 : 0.7;
     return;
   }
-  const cap = from?.boss?.keeper || from?.source?.boss?.keeper ? 0.49 : 0.68;
+  const source = from?.source || from;
+  const cap = source?.boss?.keeper || from?.boss?.keeper || source?.director ? 0.49 : 0.68;
   const adjusted =
     armorGuard(player, n, from) *
     (1 - skillPoint(player, 'guard') * 0.015) *
@@ -154,7 +216,12 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
     return;
   }
   if (attacker && campSafety(attacker)) return;
-  if (f.hp <= 0 || f.vanish > 0 || (f.boss && !f.boss.keeper && teamDistance(f) > 822)) return;
+  if (f.hp <= 0 || f.vanish > 0) return;
+  if ((f.director || (f.boss && !f.boss.keeper)) && !chamber) {
+    const home = { x: f.hx, y: f.hy };
+    if (!f.aggro && !stillFighting(f, home)) return;
+    if (f.returning) reengageBoss(f);
+  }
   if (f.shield > 0 && abs(turn(f.aim, a + PI)) < 1.76) {
     f.shield -= breaks ? n * 3 : n;
     if (f.shield <= 0) {
@@ -172,7 +239,7 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
   f.hurt = 0.077;
   f.aggro = true;
   f.last = tick;
-  if (!f.boss && (!f.shield || f.shield <= 0 || breaks)) {
+  if (!f.boss && !f.director && (!f.shield || f.shield <= 0 || breaks)) {
     if (breaks || force >= 19) {
       f.stun = breaks ? 0.55 : 0.25;
       f.cast = 0;
@@ -228,7 +295,10 @@ function hit(f, n, a, force = 12, breaks = false, attacker = null) {
         if (!worn('hook')) player.kit.gadget = 'hook';
         motionOf(player).skill = 0;
       }
-      if (b.id < 9) S.mark = null;
+      if (b.id < 9) {
+        S.mark = generalReady() ? { x: 0, y: 0, name: generalName } : null;
+        reinforceFront();
+      }
       hazards.length = bullets.length = 0;
       clearSpecials();
       for (const e of foes) if (e.hp > 0 && e.source === b.id) fall(e);
@@ -583,6 +653,8 @@ function projectiles(dt) {
 function nearestEnemy(o, r) {
   let best;
   for (const f of foes) {
+    // Don't spend a companion order or lock a homing shot on the ward.
+    if (f.director && operation?.relay) continue;
     const d = dist(o, f);
     if (f.hp > 0 && !f.vanish && d < r && clearLine(o, f)) {
       r = d;
@@ -768,7 +840,7 @@ function spawn(x, y, r, role, boss = null, source = null) {
     rush: 0,
     shield:
       role === 'shield'
-        ? 60
+        ? patrolShield(threat)
         : boss?.mode === 5
           ? hp * 0.28
           : boss?.mode === 4
@@ -812,7 +884,10 @@ function populate() {
       [763, -1363],
     ].entries()) {
       if ((S.dead.includes(z.r) && j < 5) || (z.r === 4 && j === 1)) continue;
-      spawn(z.x + x, z.y + y, z.r, j % 3 ? roles[(j + z.r * 2) % roles.length] : local[z.r]);
+      // One ordinary rifle guard, on the road from the orchard to the
+      // market. No boss or overlapping sniper as the first contact.
+      if (z.r === 4 && j === 0) spawn(-115, 264, 4, 'guard');
+      else spawn(z.x + x, z.y + y, z.r, j % 3 ? roles[(j + z.r * 2) % roles.length] : local[z.r]);
     }
   }
 }
@@ -853,15 +928,15 @@ function reinforce(f, n, decoy = false) {
 // Search for a route wide enough for the actor. A sight line through a
 // gap is not a movement path. Keep the route until the target moves or an
 // obstacle (such as the train) blocks the next leg.
-function route(f, target, reach = 0) {
-  const step = 32,
-    base = 2048,
+function route(f, target, reach = 0, step = 32) {
+  const base = 2048,
     open = [{ x: f.x, y: f.y, g: 0, score: 0, key: 0 }];
   const seen = new Map([[0, 0]]),
     initial = dist(f, target);
   let best = open[0],
     score = initial;
-  const goal = (o) => dist(o, target) < (reach || step) && clearLine(o, target, reach ? 4 : f.rad, !!reach);
+  const goal = (o) =>
+    dist(o, target) < (reach || step) && (reach ? clearLine(o, target, 4) : walkEdge(f, o, target));
   for (let n = 0; n < 380 && open.length; n++) {
     open.sort((a, b) => b.score - a.score);
     const o = open.pop();
@@ -884,7 +959,7 @@ function route(f, target, reach = 0) {
         g = o.g + (dx * dy ? 1.414 : 1) * step;
       if (seen.get(key) <= g) continue;
       const p = { x: o.x + dx * step, y: o.y + dy * step, key, g, prev: o };
-      if (!clearLine(o, p, f.rad + 0.3, false)) continue;
+      if (!walkEdge(f, o, p, 0.3)) continue;
       seen.set(key, g);
       const d = dist(p, target);
       p.score = g + max(0, d - reach) * 1.4;
@@ -900,20 +975,32 @@ function route(f, target, reach = 0) {
   for (let p = best; p.prev; p = p.prev) path.push({ x: p.x, y: p.y });
   return path;
 }
+// At a tangent to a small post a coarse sight line can look open even
+// though the actor's actual footsteps collide. Check the next route more
+// closely if a move stalls, including its shortcuts and last leg.
+function walkEdge(f, from, to, padding = 0) {
+  return clearLine(from, to, f.rad + padding, false, f.careful ? 4 : 16);
+}
+// A gap along a riverbank can be narrower than a single search cell.
+// Vary the cell size on the next attempt, keeping the same per-frame
+// search budget even when a train blocks every route for several seconds.
+const pathSteps = [32, 26, 20, 16, 12];
 function navigate(f, target, speed, dt, reach = 0) {
   let path = f.path;
-  if (!f.rethink || !path || dist(target, f.target) > 55) {
+  if (!f.rethink || !path || dist(target, f.target) > (dist(f, target) > 900 ? 164 : 55)) {
     f.target = { x: target.x, y: target.y };
-    const straight = clearLine(f, target, f.rad, false);
-    f.path = path = straight ? [f.target] : route(f, f.target, reach);
+    const straight = walkEdge(f, f, target);
+    const attempt = f.pathAttempt || 0;
+    f.path = path = straight ? [f.target] : route(f, f.target, reach, pathSteps[attempt]);
+    if (f.boss || f.elite || f.director) f.pathAttempt = path.length ? 0 : (attempt + 1) % pathSteps.length;
     f.rethink = straight ? 0.21 : path.length ? 1.52 : 0.41;
   }
-  while (path.length && dist(f, path[path.length - 1]) < 6) path.pop();
+  while (path.length && dist(f, path[path.length - 1]) < (f.careful ? 1.5 : 6)) path.pop();
   if (!path.length) {
-    f.rethink = min(0.17, f.rethink);
+    if (!f.pathAttempt) f.rethink = min(0.17, f.rethink);
     return;
   }
-  if (path.length > 1 && clearLine(f, path[path.length - 2], f.rad + 0.2, false)) path.pop();
+  if (path.length > 1 && walkEdge(f, f, path[path.length - 2], 0.2)) path.pop();
   const waypoint = path[path.length - 1];
   let a = angle(f, waypoint),
     v = min(dist(f, waypoint), speed * dt * (f.chill ? 0.42 : 1));
@@ -921,9 +1008,11 @@ function navigate(f, target, speed, dt, reach = 0) {
     y = f.y;
   slide(f, cos(a) * v, sin(a) * v, f.rad);
   if (hypot(f.x - x, f.y - y) < v * 0.2) {
+    if (f.boss || f.elite || f.director) f.careful = 3;
     f.rethink = 0;
     return;
   }
+  if (f.careful) f.careful = max(0, f.careful - dt);
   f.step += dt * 12;
   f.walk = true;
 }
@@ -937,12 +1026,15 @@ const lockPatrol = [
   [-536, 401],
   [-718, 401],
 ];
+// The optional Locksmith stays by his western post while Nyx is meeting
+// the crew. You can still challenge him deliberately at any time.
+const marketWatch = (f) => f.boss?.id === 13 && S.story.chapter < 4 && !liberated() && !f.intro;
 function patrolBoss(f, dt) {
   const lock = f.boss.id === 13;
   f.patrol ??= 0;
   if (f.wait) return;
   let [x, y] = lock
-    ? lockPatrol[f.patrol % lockPatrol.length]
+    ? lockPatrol[f.patrol % (marketWatch(f) ? 2 : lockPatrol.length)]
     : [f.hx + cos(f.patrol * PI * 0.5) * 77, f.hy + sin(f.patrol * PI * 0.5) * 54];
   const dest = { x, y };
   if (dist(f, dest) < 11 || obstacle(x, y, f.rad)) {
@@ -1011,8 +1103,26 @@ function think(f, dt, player = guardTarget(f)) {
   }
   const motion = motionOf(player);
   const d = dist(f, player);
-  if (d > 1250 || f.hp <= 0) return;
+  if (f.hp <= 0 || (d > 1250 && !(f.boss && (f.aggro || f.returning)) && !f.elite)) return;
   const protectedCamp = campSafety(player);
+  if (f.boss && !chamber) {
+    const home = { x: f.hx, y: f.hy };
+    if (f.aggro && !f.returning) {
+      // A warning aimed at a scout who just reached the tutorial camp
+      // expires safely. The other scout may still be fighting outside.
+      if (protectedCamp && stillFighting(f, home)) {
+        f.cast = f.rush = 0;
+        f.attack = null;
+        return;
+      }
+      if (protectedCamp || escapedBoss(f, home, dt)) withdrawBoss(f);
+    }
+    if (f.returning) {
+      f.walk = false;
+      timer(f, dt, enemyTimers);
+      return returnBoss(f, home, dt);
+    }
+  }
   if (protectedCamp) {
     if (f.aggro) f.returning = true;
     f.aggro = false;
@@ -1062,13 +1172,13 @@ function think(f, dt, player = guardTarget(f)) {
   }
   let home = { x: f.hx, y: f.hy },
     leash = dist(f, home);
-  if (f.aggro && !chamber && (d > 805 || leash > 840)) {
+  if (!b && f.aggro && !chamber && (d > 805 || leash > 840)) {
     f.aggro = false;
     f.returning = true;
     f.cool = 1;
     f.rethink = 0;
   }
-  if (f.returning) {
+  if (!b && f.returning) {
     if (leash < 60) {
       f.returning = false;
       f.hp = f.max;
@@ -1081,7 +1191,8 @@ function think(f, dt, player = guardTarget(f)) {
   if (
     !protectedCamp &&
     !f.aggro &&
-    d < (f.watch || (b ? (b.id === 13 ? 251 : 348) : f.role === 'sniper' ? 425 : 315)) &&
+    d <
+      (f.watch || (b ? (marketWatch(f) ? 118 : b.id === 13 ? 251 : 348) : f.role === 'sniper' ? 425 : 315)) &&
     !motion.hide &&
     clearLine(f, player)
   ) {

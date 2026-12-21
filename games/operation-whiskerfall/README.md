@@ -6,6 +6,8 @@ Choose **Golden Crossing** above the original save slots or open [crossing.html]
 
 The six acts have 30 main quests, a playable prologue, 63 local stories and free exploration after the credits. Follow the golden paws to your next objective. Use **M** for the railway atlas. Open **Level** with **N**, **Items** with **I** or the **Journal** with **J**. In co-op each scout has a separate build and a pair of weapons. Gear can be traded between them.
 
+The opening Berlin patrol is the easiest. Later chapters and liberations increase the challenge across the map. Free all nine regions to draw General Adolph Whiskers into central Berlin. **M → Threats** tracks the remaining leaders and the final battle. Break three relays, dodge his volleys and defeat him to reunite the family. You can finish any remaining chapters and replay the battle after victory.
+
 **Continue** resumes your latest game. **Load Game** opens three autosave slots with file import and recovery. Older Golden Crossing saves keep their progress and can follow the new story. The original campaign below keeps its own saves.
 
 The [illustrated field guide](documentation/golden-crossing.md) covers quest markers, ability upgrades, co-op, save migration, controller prompts, all 14 keeper rewards and how to create an offline copy.

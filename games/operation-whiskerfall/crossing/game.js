@@ -166,7 +166,7 @@ function playScore(name) {
 }
 function updateScore(dt) {
   if (!music || S.muted || document.hidden || scoreSuspended) return;
-  const boss = activeBoss();
+  const boss = operation?.boss?.director || activeBoss();
   const fighting = defense || foes.some((f) => f.hp > 0 && f.aggro && teamDistance(f) < 530);
   const next = menu === 'minnow' ? 'exploration' : boss ? 'boss' : fighting ? 'combat' : 'exploration';
   holdCue = max(0, holdCue - dt);
@@ -848,7 +848,7 @@ function simulate(dt) {
   const z = region();
   if (wasRegion !== z) {
     wasRegion = z;
-    toast(regionNames[z] + '    •    Threat ' + zoneThreat(z) + ' / 6');
+    toast(regionNames[z] + '    •    Threat ' + threatLabel(z));
   }
   if (S.seconds >= (P.syncAt || 0)) {
     P.syncAt = S.seconds + 0.4;
@@ -933,6 +933,23 @@ function camera(dt, snap = false) {
     const amount = min(1, max(...sorties.map((run) => min(run.time * 3, (run.life - run.time) * 2))));
     ty += (middle / D - ty) * amount;
     scale += (flyScale - scale) * amount;
+  }
+  if (operation?.boss?.director) {
+    const op = operation;
+    // A long pursuit must not shrink a portrait viewport to a whole city.
+    // Frame nearby threats, leaving the arrow to guide longer detours.
+    const points = squad();
+    if (teamDistance(op.boss) < 690) points.push(op.boss);
+    if (op.relay && teamDistance(op.relay) < 555) points.push(op.relay);
+    const left = min(...points.map((p) => p.x)) - 95;
+    const right = max(...points.map((p) => p.x)) + 95;
+    const top = min(...points.map((p) => p.y * D - (p === op.boss ? 185 : 141)));
+    const bottom = max(...points.map((p) => p.y * D)) + 88;
+    // Keep the cats, the attack warning and the active relay together
+    // even in portrait, where the radar covers the top-right corner.
+    scale = min(scale, W / (right - left), (H * 0.68) / (bottom - top));
+    tx = (left + right) / 2;
+    ty = (top + bottom) / 2 / D;
   }
   const a = snap ? 1 : 1 - Math.exp(-dt * 8);
   cam.x += (tx - cam.x) * a;

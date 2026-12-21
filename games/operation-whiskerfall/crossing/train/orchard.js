@@ -85,7 +85,7 @@ function fireTalk(n) {
   if (!availableFriend(n)) return;
   const moment = pendingMoment(n);
   if (moment) return talkAtCamp(moment, campPlot);
-  const after = mainFinished(29),
+  const after = gameWon(),
     at = campPlot;
   const chats = [
     [
@@ -299,7 +299,7 @@ function facility(i) {
           '. Supplies return after practice.';
         actions =
           pick('training', 'Practice freely', true, !rehearsalReady()) + pick('growth', 'Level & abilities');
-        if (mainFinished(29)) actions += pick('lastBattle', 'Replay the General');
+        if (gameWon()) actions += pick('lastBattle', 'Replay the General');
         foot = withCrew(3, 0);
         break;
       case 9: {

@@ -276,7 +276,8 @@ function updateHUD(t) {
   if (mate()) updateOrderIcon(S.second, $('reserveKey2'), true);
   if (mate()) updateOrderIcon(S.second, $('orderKey2'));
   const i = weapon(),
-    b = activeBoss(),
+    general = operation?.boss?.director ? operation.boss : null,
+    b = general || activeBoss(),
     z = zones[region()];
   $('hp').style.width = (100 * S.hp) / life() + '%';
   $('st').style.width = (100 * S.stamina) / maxStamina() + '%';
@@ -328,8 +329,10 @@ function updateHUD(t) {
           ? 'Vault ' + (chamber.depth + 1) + ' / 3'
           : z.name + '  ·  ' + hint(0, 'map', 'M'),
   );
-  if (lastBoss !== (b?.boss.name || '')) {
-    lastBoss = b?.boss.name || '';
+  const bossName = general ? generalName : b?.boss.name || '';
+  if (lastBoss !== bossName) {
+    lastBoss = bossName;
+    $('boss').classList.toggle('lastStand', !!general);
     $('boss').innerHTML = b
       ? '<strong>' +
         lastBoss +
@@ -338,11 +341,23 @@ function updateHUD(t) {
   }
   if (b) {
     $('bhp').style.width = (100 * b.hp) / b.max + '%';
-    setText($('phase'), 'PHASE ' + ['', 'I', 'II', 'III'][b.phase] + (b.shield > 0 ? '   •   ARMORED' : ''));
+    const status = general
+      ? generalStatus(operation)
+      : 'PHASE ' + ['', 'I', 'II', 'III'][b.phase] + (b.shield > 0 ? '   •   ARMORED' : '');
+    const small = W <= 650 || (mate() && (W <= 920 || H <= 650));
+    const warning = b.away > 0;
+    const caption = warning
+      ? 'RETURN' + (small ? '' : ' TO BATTLE') + '  ·  ' + Math.ceil(pursuit.grace - b.away) + ' s'
+      : status;
+    setText(
+      $('phase'),
+      small && (warning || teamDistance(b) > 580) ? caption + '  ·  ' + pursuitBearing(b, true) : caption,
+    );
+    if (general) $('boss').classList.toggle('shielded', !!operation.relay);
   }
   const intro = $('intro');
-  intro.classList.toggle('active', !!b && P.intro > 0);
-  if (b && P.intro > 0)
+  intro.classList.toggle('active', !!b && !general && P.intro > 0);
+  if (b && !general && P.intro > 0)
     setText(
       intro,
       P.shortcut
@@ -368,19 +383,40 @@ function updateHUD(t) {
             : 'Defeat ' + eliteName(chamber.v, chamber.depth)
       : defense
         ? 'Wave ' + defense.wave + ' / 3 • Supplies ' + defense.health + '%'
-        : goal && !b
-          ? ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][mod(round((angle(S, nextBearing(goal)) * 4) / PI), 8)] +
-            '  ' +
-            (goal.name || 'Waypoint') +
-            '   ' +
-            round(waypointDistance(goal) / 10) +
-            ' m'
-          : '',
+        : b && (b.away > 0 || teamDistance(b) > 580)
+          ? pursuitBearing(b)
+          : general
+            ? operation.relay
+              ? 'Disable relay  ·  ' + round(teamDistance(operation.relay) / 10) + ' m'
+              : 'Strike the General'
+            : goal && !b
+              ? ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][
+                  mod(round((angle(S, nextBearing(goal)) * 4) / PI), 8)
+                ] +
+                '  ' +
+                (goal.name || 'Waypoint') +
+                '   ' +
+                round(waypointDistance(goal) / 10) +
+                ' m'
+              : '',
   );
   $('tip').hidden = !!mate() || !!chamber || !S.guide || !!menu || !!b || S.seconds > 23 || !!next;
   if (!$('tip').hidden) setText($('tip'), padGuide(0));
 }
 
+function pursuitBearing(b, compact = false) {
+  const home = { x: b.hx, y: b.hy };
+  const scout = S.hp ? S : mate() || S;
+  const goal = dist(scout, home) > pursuit.post ? home : b;
+  const arrow = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][mod(round((angle(scout, goal) * 4) / PI), 8)];
+  return (
+    arrow +
+    '  ' +
+    (compact ? '' : (goal === home ? 'Battle site' : 'Boss') + '  ·  ') +
+    round(dist(scout, goal) / 10) +
+    ' m'
+  );
+}
 const names = {
   controls: 'Controller setup',
   minnow: 'The Copper Minnow',
@@ -469,7 +505,8 @@ function show(next, selectedId = null) {
   if (menu === 'map' || menu === 'journal') pageRegion = region();
   if (menu === 'journal') {
     const k = questFocus() || 'main';
-    openJournalTab(k === 'main' ? 0 : 1, +k.slice(1));
+    if (k === 'main' || k === 'showdown') openJournalTab(0);
+    else openJournalTab(1, +k.slice(1));
   }
   if (menu === 'map') {
     localAtlas = streetRegion = false;
@@ -1156,7 +1193,11 @@ function prize() {
           (b.id === 4 ? 'Rail travel unlocked. Hook equipped. ' : '') +
           'Supply key and regional parts recovered.</p>'
         : '') +
+    (b && b.id < 9 && generalReady()
+      ? '<p><strong>All nine regions liberated!</strong> General Adolph Whiskers is waiting in central Berlin.</p>'
+      : '') +
     '<div class="wrap">' +
+    (b && b.id < 9 && generalReady() ? btn('trackGeneral', 'Track final battle', 'primary') : '') +
     (b && commanderFiles[b.id] && S.story.bosses[b.id] == null
       ? btn('surrender:' + b.id, 'Hear surrender')
       : '') +
@@ -1275,7 +1316,7 @@ function menuAct(a) {
   if (menu === 'down' && op !== 'rescue') return;
   if (menu === 'pause' && patrolAction(op, n)) return;
   if (menu === 'camp' && campAction(op, arg)) return;
-  if (menu === 'journal' && journalAction(op, arg)) return;
+  if ((menu === 'journal' || (menu === 'map' && op === 'rematch')) && journalAction(op, arg)) return;
   if (menu === 'growth' && studyAction(op, arg)) return;
   if (op !== 'salvage' && op !== 'new') confirmId = '';
   tone('click');
@@ -1496,6 +1537,9 @@ function menuAct(a) {
       return;
     case 'boss':
       mark(bosses[n]);
+      return;
+    case 'trackGeneral':
+      if (generalReady() && !operation && !chamber && !S.story.visit) mark(squarePoint(), generalName);
       return;
     case 'vaultPin': {
       let o = vaultEntrance(n);

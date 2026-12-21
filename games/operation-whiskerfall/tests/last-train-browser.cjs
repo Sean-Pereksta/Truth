@@ -434,6 +434,7 @@ async function returnToCamp({ run, hit }, touch = false) {
     d.muted = true;
     d.story.chapter = 31;
     d.story.films = filmList.slice();
+    d.dead = zones.map((z) => z.r);
     d.story.choices = { pearl: 0, rain: 0, future: 1 };
     d.missions = [31];
     startState(d, true);
@@ -666,6 +667,193 @@ async function interiorsAndPuzzles({ run, key, hit }, touch = false) {
   );
 }
 
+async function berlinFinal(test, touch = false) {
+  const { run, key, hit } = test;
+  const use = () => (touch ? hit('use') : key('e'));
+  const pair = !touch;
+  assert.deepEqual(
+    await run((pair) => {
+      window.pads = [];
+      const d = newPatrol();
+      d.muted = true;
+      d.orchard = null;
+      d.story.chapter = pair ? 29 : 6;
+      d.story.step = pair ? 3 : 0;
+      d.story.pins = ['s28', 's29'];
+      d.rpg.xp = xpFloor(32);
+      d.hp = life(d);
+      d.dead = [4, 3, 6, 1, 2, 0, 7, 5, 10, 13];
+      startState(d, pair);
+      const f = foes.find((f) => f.boss?.id === 8);
+      const wasReady = generalReady() || fieldMarkers(4).some((o) => o.final);
+      Object.assign(S, groundPoint(f));
+      muster();
+      camera(0, true);
+      hit(f, 1e6, 0, 1, true, S);
+      driveTestFrames(16, 0.1);
+      return [
+        wasReady,
+        menu,
+        generalReady(),
+        testSlot().dead.includes(8),
+        fieldMarkers(4).filter((o) => o.final).length,
+      ];
+    }, pair),
+    [false, 'prize', true, true, 1],
+  );
+  await hit('trackGeneral');
+  const start = await run(() => {
+    if (fieldGoal().name !== generalName) throw Error('missing final destination');
+    Object.assign(S, { x: -21, y: 54 });
+    muster();
+    camera(0, true);
+    driveTestFrames(2);
+    return S.rpg.xp;
+  });
+  await use();
+  await hit('reply:1');
+  assert.equal(
+    await run(() => {
+      driveTestFrames(2);
+      return generalReady() && !operation && !menu;
+    }),
+    true,
+  );
+  await use();
+  await hit('reply:0');
+  assert.deepEqual(
+    await run(() => {
+      for (let i = 0; i < 6; i++) {
+        for (let j = 0; j < 6; ++j) driveTestFrames(1, 0.093);
+        if (i < 5) advanceFilm(filmRun);
+      }
+      return [filmRun.id, filmBeat(filmRun).action];
+    }),
+    ['general', 'flash'],
+  );
+  await skip(test);
+  assert.deepEqual(
+    await run(() => {
+      driveTestFrames(3);
+      if (
+        !Object.keys(officerSheets).every((k) => {
+          const image = art[k === 'pose' ? 'whiskers' : 'whiskers-' + k];
+          return image.naturalWidth === image.naturalHeight * (k === 'march' ? 2 : 1.5);
+        })
+      )
+        throw Error('incomplete General sprite sheet');
+      show('journal');
+      const tab = journal.tab;
+      show('');
+      return [
+        operation.key,
+        tab,
+        operation.boss.max,
+        document.getElementById('boss').classList.contains('shielded'),
+      ];
+    }),
+    [pair ? 'main' : 'showdown', 0, pair ? 67332 : 36200, true],
+  );
+  for (const phase of [1, 2, 3]) {
+    assert.deepEqual(
+      await run((phase) => {
+        const op = operation,
+          b = op.boss;
+        if (op.phase !== phase || !op.relay) throw Error('missing relay ' + phase);
+        for (const p of squad()) motionOf(p).inv = 8;
+        const hp = b.hp;
+        hit(b, 1e6, 0, 1, true, S);
+        op.rounds = 0;
+        op.timer = barrageWind(op.phase) + 0.03;
+        const airborne = new Set(hazards);
+        driveTestFrames(4, 0.05);
+        const targets = op.targets.length;
+        const active = hazards.filter((h) => h.source === b && !airborne.has(h)).length;
+        const warn = officerFrame(op, S.seconds)[0];
+        for (let i = 0; i < 70 && op.targets.length; i++) driveTestFrames(1);
+        const fired = bullets.filter((s) => s.source === b).length;
+        if (!fired || op.reach.length !== targets) throw Error('missing salvo ' + phase);
+        Object.assign(S, groundPoint(op.relay));
+        muster();
+        camera(0, true);
+        driveTestFrames(2);
+        return [b.hp === hp, targets, active, warn, sitesNear()?.title];
+      }, phase),
+      [true, 3 + 2 * phase, (pair ? 2 : 1) * (phase - 1), 'order', 'Shut down relay'],
+    );
+    await use();
+    assert.equal(
+      await run(() => {
+        driveTestFrames(5, 0.05);
+        return (
+          !operation.relay &&
+          !document.getElementById('boss').classList.contains('shielded') &&
+          officerFrame(operation, S.seconds)[0] === 'stagger'
+        );
+      }),
+      true,
+    );
+    await run(() => {
+      hit(operation.boss, 1e6, 0, 1, true, S);
+      driveTestFrames(2);
+    });
+  }
+  const win = await run(() => {
+    const d = testSlot();
+    const film = filmRun.id;
+    for (let i = 0; i < filmRun.beats.length; i++) {
+      driveTestFrames(14, 0.1);
+      if (i + 1 < filmRun.beats.length) advanceFilm(filmRun);
+    }
+    return [
+      film,
+      filmBeat(filmRun).action,
+      gameWon(d),
+      d.rpg.xp,
+      d.second?.rpg.xp ?? null,
+      d.story.pins,
+      stamped('main', d),
+      familyStage(0, d),
+      familyStage(1, d),
+    ];
+  });
+  assert.deepEqual(win, [
+    'reunion',
+    'victory',
+    true,
+    start + 4900,
+    pair ? start + 4900 : null,
+    ['s28', 's29'],
+    pair ? 'c29.5' : 'c6.0',
+    4,
+    4,
+  ]);
+  await skip(test);
+  await run(() => {
+    const d = testSlot();
+    startState(d);
+    driveTestFrames(2);
+    show('map');
+  });
+  await hit('atlasTab:Threats');
+  await hit('rematch:-2');
+  assert.deepEqual(
+    await run(() => {
+      driveTestFrames(3);
+      const result = [operation?.rehearse, operation?.phase, testSlot().rpg.xp];
+      endOperation();
+      driveTestFrames(2);
+      return [...result, S.rpg.xp, generalReady()];
+    }),
+    [true, 1, start + 4900, start + 4900, false],
+  );
+  console.log(
+    'PASS · ' +
+      (touch ? 'touch' : 'paired') +
+      ' liberation, final film, shield, three volleys, relay actions, victory save and replay',
+  );
+}
+
 async function vaultStairs({ run, page }) {
   for (const pair of [false, true]) {
     await run((paired) => {
@@ -793,6 +981,7 @@ async function vaultStairs({ run, page }) {
     await workbench(desktop);
     await interiorsAndPuzzles(desktop);
     await returnToCamp(desktop);
+    await berlinFinal(desktop);
     await vaultStairs(desktop);
     await desktop.page.context().close();
     const phone = await screen(browser, true);
@@ -800,6 +989,7 @@ async function vaultStairs({ run, page }) {
     await workbench(phone);
     await interiorsAndPuzzles(phone, true);
     await returnToCamp(phone, true);
+    await berlinFinal(phone, true);
     await phone.page.context().close();
     assert.deepEqual(errors, []);
     console.log('PASS · ' + path.basename(game) + ' campaign offline');

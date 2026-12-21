@@ -26,6 +26,7 @@ const places = {
   west: [-1270, -1000],
   south: [-1190, 1000],
   plaza: [0, 114],
+  square: [0, 0, 'Central Berlin'],
   river: [378, 15, 'West bank'],
   bridge: [651, 0, 'River bridge'],
   gate: [900, 22, 'Checkpoint'],
@@ -1653,8 +1654,8 @@ campaign.push(
     29,
     'The General',
     41,
-    'Our friends hold the streets. The General still has a manual override inside headquarters. Pearl and I will have to get through the last gate together.',
-    'Headquarters liberated · road to the farmhouse',
+    'One by one, the districts are turning off their loudspeakers. Once every region is free, Whiskers will have to carry his last transmitter into the heart of Berlin.',
+    'Victory · family reunion · road to the farmhouse',
     [
       film(4, 'plaza', 'Saffron', 'Hear the final roll call', 'rollcall'),
       defend(
@@ -1672,13 +1673,13 @@ campaign.push(
         'Get Pearl through the side entrance',
         'One last window, Nyx. You still owe me a race.',
       ),
-      film(4, 'tower', 'General', 'Confront General Adolph Whiskers', 'general'),
+      film(4, 'square', 'General', 'Confront General Adolph Whiskers in central Berlin', 'general'),
       stepAt(
         'general',
         4,
-        'tower',
-        'Stop the General’s manual override',
-        'Break his field relays between volleys. Pearl and your friends are with you.',
+        'square',
+        'Defeat General Adolph Whiskers',
+        'Break the three relays in Berlin’s central square. Watch the red lanes and dodge the bombardment. Pearl and your friends are with you.',
       ),
       findClue(
         4,

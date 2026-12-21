@@ -158,6 +158,7 @@ function worldPlate(g, w, h) {
   const goal = fieldGoal(),
     party = squad();
   const avoid = [...party, goal, ...journalPins()].filter(Boolean).map(xy);
+  if (generalReady()) avoid.push(xy(squarePoint()));
   const anchors = [
     [218, 263],
     [685, 244],
@@ -233,6 +234,10 @@ function worldPlate(g, w, h) {
 }
 function atlasLabelHit(u, v) {
   if (localAtlas || streetRegion) return false;
+  if (generalReady() && !operation && !chamber && hypot(u * 1374 - 687, v * 1145 - 542) < 27) {
+    mark(squarePoint(), generalName);
+    return true;
+  }
   const r = mapBounds.findIndex((p) => abs(u * 1374 - p.x) < p.half && abs(v * 1145 - p.y) < 34);
   if (r < 0) return false;
   pageRegion = r;
@@ -265,7 +270,7 @@ function atlasDetails(r) {
         : ''
     }`;
   if (atlasTab === 'Threats')
-    return `<h3>Command posts &nbsp; · &nbsp; Threat ${zoneThreat(r)}/6</h3><div class="atlasPlaces">
+    return `<h3>Command posts &nbsp; · &nbsp; Threat ${threatLabel(r)}</h3><div class="atlasPlaces">
     ${bosses
       .filter((b) => b.r === r)
       .map((b) =>
@@ -296,6 +301,7 @@ function railwayAtlas() {
     <div class="scroll mapSheet">${atlasRegionButtons(r)}
     <div class="mapStat">${status} &nbsp; · &nbsp; ${restoration(r)}% restored &nbsp; · &nbsp; ${count} of 7 quests</div>
     <nav class="mapTabs">${['Route', 'Places', 'Threats'].map((s) => tab('atlasTab', s, s, atlasTab)).join('')}</nav>
+    ${atlasTab === 'Threats' || (atlasTab === 'Route' && (generalReady() || atFinalGate()) && !operation && !(S.mark && dist(S.mark, squarePoint()) < 8)) ? liberationCard() : ''}
     ${atlasDetails(r)}
     </div>
     <div class="atlasBottom"><div class="mapKey"><b>●</b> You <em>◆</em> Tracked <strong>1</strong> Side quest</div>

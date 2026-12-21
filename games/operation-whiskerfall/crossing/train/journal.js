@@ -110,6 +110,7 @@ const filmTitles = {
   table: 'Around the same table',
   rollcall: 'The roll call',
   general: 'The General',
+  reunion: 'Together in Berlin',
   homecoming: 'Dinner at home',
 };
 const journal = { tab: 0, side: 28, person: 0, region: 4, boss: 4, archive: '', history: false, film: false };
@@ -189,7 +190,7 @@ function mainIndex() {
       .join('')}</div>
     <h3>${q ? acts[q.act][0] : 'The road is open'}</h3>
     <p>${q ? (q.id === 0 ? 'Several summers ago' : 'Act ' + actNumerals[q.act] + '  ·  ' + acts[q.act][1]) : 'Free exploration'}</p>
-    </div>${bookChips()}${lesson() ? lessonJournal() : ''}`
+    </div>${bookChips()}${lesson() ? lessonJournal() : generalReady() || atFinalGate() || gameWon() ? liberationCard() : ''}`
   );
 }
 function questButtons(k, done, locked) {
@@ -209,7 +210,7 @@ function questLeaf(q, main, done = false) {
   const t = S.story,
     key = main ? 'main' : 's' + q.id;
   const stage = done ? q.steps.length : stageOf(key);
-  const step = q.steps[stage] || q.steps.at(-1),
+  const step = (!done && trackedStep(key)) || q.steps[stage] || q.steps.at(-1),
     r = step.r;
   const locked = !done && !available(key);
   const released = takesBranch(step) && !locked;
@@ -330,14 +331,14 @@ const familyWords = [
     'She used to draw a lamp if she’d be late getting home. Now she uses it to tell us where the patients are.',
     'Mama is risking her post for people she was told to turn away. I need to find a way out for every bed in her ward.',
     'We received twelve clean sheets and a route through the barricade. She’s stopped putting a return address on the parcels.',
-    'This morning she was asleep in a chair at the foot of a camp bed. Her uniform is gone. The squeaky medical bag is still there.',
+    'Mama ran across the square and took me in her arms. I’d forgotten the little squeak her medical bag makes when she hugs you.',
   ],
   [
     'Dad said I’d made my choice. I haven’t stopped carrying the watch he made me.',
     'Cinder says somebody in the engineering office has been asking which bridges we use. I know that handwriting.',
     'For the first time, he’s checking what the trains carry. He always taught me to check twice.',
     'The maintenance door was unlocked. He doesn’t know how to say it yet, but he let me go.',
-    'Dad is in the yard, making a spring for the motorcycle. The first person he asked for a tool was Cinder.',
+    'Dad waited a few steps behind Mama. I held out my paw. He hasn’t let go of it yet.',
   ],
 ];
 function familyIndex() {
@@ -420,7 +421,8 @@ const helperRoad = [
   'Would you mind holding the lamp? My hands aren’t quite steady yet.',
 ];
 const personalQuest = (n) => sideStories.find((q) => q.ally === n);
-const availableFriend = (n) => mainFinished(allyGates[n]) || n === 0 || (n < 3 && S.camps.length > 0);
+const availableFriend = (n) =>
+  mainFinished(allyGates[n]) || n === 0 || (n < 3 && S.camps.length > 0) || (n >= 5 && gameWon());
 const companyRank = (n) => S.story.company[n] || 0;
 const companyCost = (n) => [18, 36, 54][companyRank(n)];
 function companionIndex() {
@@ -478,7 +480,7 @@ function companionLeaf() {
 }
 function companionRemark(n) {
   if (sideFinished(personalQuest(n).id)) return personalQuest(n).after;
-  if (mainFinished(29))
+  if (gameWon())
     return [
       'Tomorrow we count beds instead of bullets.',
       'Someone brought a violin into the ward.',
@@ -507,7 +509,7 @@ function restorationLeaf(r) {
     <p>${S.dead.includes(r) ? 'Liberated · the resistance is raising its flags.' : b.name + ' still holds ' + b.site + '.'} &nbsp; · &nbsp; ${locals.length}/7 local stories</p>
     <h3>News from the district</h3>
     ${locals.map((q) => `<div class="evidence"><small>${q.who} &nbsp; · &nbsp; ${q.reward}</small><p>${q.after}</p></div>`).join('') || '<p>Help residents restore workshops and reopen shops. Rescue families, secure the camp and confront the commanders.</p>'}
-    <p>Threat ${zoneThreat(r)}/6 &nbsp; · &nbsp; ${towns.filter((v) => v.r === r && S.seen.includes(v.code)).length} towns visited &nbsp; · &nbsp; ${S.kills[r]} patrol guards defeated</p>`,
+    <p>Threat ${threatLabel(r)} &nbsp; · &nbsp; ${towns.filter((v) => v.r === r && S.seen.includes(v.code)).length} towns visited &nbsp; · &nbsp; ${S.kills[r]} patrol guards defeated</p>`,
     btn('bookSide:' + 7 * r, 'Local quests', 'primary') +
       btn('camp:' + r, 'Find camp') +
       btn('bookBoss:' + r, 'Bounties'),

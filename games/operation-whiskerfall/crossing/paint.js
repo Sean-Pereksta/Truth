@@ -49,6 +49,10 @@ async function loadPaint() {
   const names = [
     ...minnowArt.map((s) => 'inn-' + s),
     'title-heroes',
+    'central-berlin',
+    'relay',
+    'whiskers',
+    ...['watch', 'march', 'order', 'fire', 'stagger', 'fall', 'speech'].map((clip) => 'whiskers-' + clip),
     'porch',
     'meadow',
     'firelight',
@@ -505,7 +509,16 @@ function rail(y, left, right, t, q) {
     },
   });
 }
-function scenery(p, t) {
+// Keep cover in the simulation. Fade just the artwork between the camera
+// and a scout, a live boss or the lever that brings the shield down.
+function fieldSubjects() {
+  const actors = squad();
+  for (const f of foes)
+    if (f.hp && !f.vanish && (f.director || ((f.boss || f.elite) && f.aggro))) actors.push(f);
+  if (operation?.relay) actors.push(operation.relay);
+  return actors;
+}
+function scenery(p, t, actors) {
   const { id, x, w } = p,
     y = p.y * D,
     h = ((w * art[id].height) / art[id].width) * (p.low ? 0.79 : 1);
@@ -513,20 +526,28 @@ function scenery(p, t) {
     lamp = id === 'n8',
     chest = id === 'n12',
     open = chest && S.opened.includes(p.code);
-  let behind =
-    (tree ||
-      p.house ||
-      p.monument ||
-      p.stall ||
-      (chamber && (p.r || p.talus)) ||
-      id === 'n13' ||
-      id === 'n14') &&
-    squad().some(
-      (a) => abs(a.x - x) < w * 0.48 + 16 && (p.y - a.y) * D < h + 25 && a.y <= sceneryDepth(p) + 4,
-    );
+  let cover = 0;
+  if (
+    tree ||
+    p.house ||
+    p.monument ||
+    p.stall ||
+    (chamber && (p.r || p.talus)) ||
+    id === 'n13' ||
+    id === 'n14' ||
+    h > 58
+  ) {
+    for (const a of actors) {
+      const back = (p.y - a.y) * D;
+      if (back >= h + 20 || a.y > sceneryDepth(p)) continue;
+      const reach = a.boss || a.director ? 78 : 26;
+      const across = clamp((w * 0.48 + reach - abs(a.x - x)) / (reach + min(44, 0.24 * w)), 0, 1);
+      cover = max(cover, across * clamp((h + 20 - back) / 56, 0, 1));
+    }
+  }
+  const behind = cover > 0;
   c.save();
-  if (behind)
-    c.globalAlpha = clamp(0.62 + (0.46 * min(...squad().map((a) => abs(a.x - x)))) / (w * 0.5), 0.62, 1);
+  if (behind) c.globalAlpha = 1 - 0.78 * cover;
   if (tree || /^n[567]$/.test(id) || ['s2', 's10', 's11', 's7'].includes(id)) {
     c.translate(x, y);
     c.transform(1, 0, 0.023 * sin(t * 1.7 + x * 0.006) + 0.014 * sin(t * 3.2 + p.y), 1, 0, 0);
@@ -540,9 +561,11 @@ function scenery(p, t) {
   } else if (p.livestock) {
     pic(id, x + sin(t * 0.67 + p.x) * 6, y + sin(t * 3.1 + x) * 1.4, w, h, cos(t * 0.67 + p.x) < 0);
   } else if (chest) {
-    if (!open) glow(x, y - 20, 46, '255,185,31', 0.57 + 0.2 * sin(t * 4));
+    const active = !open && !operation;
+    if (active) glow(x, y - 20, 46, '255,185,31', 0.57 + 0.2 * sin(t * 4));
+    if (operation?.boss?.director) c.globalAlpha *= 0.52;
     pic(open ? 'v7' : id, x, y, w, open ? 48 : 0);
-    if (!open) label('✦', x, y - 52 + sin(t * 3) * 4, '#fff490', 18);
+    if (active) label('✦', x, y - 52 + sin(t * 3) * 4, '#fff490', 18);
   } else pic(id, x, y, w, h, p.flip);
   if (!chamber && (p.house || id === 'n14')) drawCap(id, x, y, w, h, p.flip, zone(p.x, p.y), t);
   if (id === 'v5' || id === 'farm0') {
@@ -827,6 +850,7 @@ function render(t) {
   c.scale(z, z);
   c.translate(-cam.x, -cam.y * D);
   const q = [];
+  const actors = fieldSubjects();
   if (chamber) vaultGround();
   else {
     for (let y = floor((top * D) / 512); y <= floor((bot * D) / 512); y++)
@@ -838,8 +862,12 @@ function render(t) {
     for (let col = -1; col <= 1; col++) if (col * DX + 150 < r && col * DX + 1040 > l) water(col, a, b, t, q);
     for (let row = -1; row <= 1; row++)
       if (row * DY - 727 > top - 70 && row * DY - 727 < bot + 210) rail(row * DY - 727, l, r, S.seconds, q);
+    if (operation?.boss?.director) {
+      c.fillStyle = '#0f0f2842';
+      c.fillRect(l, top * D, r - l, (bot - top) * D);
+    }
     if (activeSlot >= 0) paintPaws(t);
-    paintRows(q, t);
+    paintRows(q, t, actors);
     if (activeSlot >= 0) paintContacts(q, t);
   }
   const visible = nearby(cam.x, cam.y + 145, (W * 0.5) / z + 200, (H * 0.5) / z / D + 320).filter(
@@ -848,13 +876,13 @@ function render(t) {
   for (const p of visible) {
     lighting(p, t);
     if (chamber && (p === chamber.door || p.action === 'surface'))
-      q.push({ x: p.x, y: chamber.y - chamber.h - 1, render: () => scenery(p, t) });
+      q.push({ x: p.x, y: chamber.y - chamber.h - 1, render: () => scenery(p, t, actors) });
     else q.push(p);
   }
   paintLesson(q, t);
-  if (!chamber && !lesson()) paintDistrict(q, t);
+  if (!chamber && !lesson() && !operation?.boss?.director) paintDistrict(q, t);
   drawAlly(q, t);
-  if (!chamber)
+  if (!chamber && !operation?.boss?.director)
     for (const o of civilians)
       if (
         (o.crew == null || (o.crew !== S.ally && !crewAtMarker(o))) &&
@@ -892,7 +920,7 @@ function render(t) {
   q.sort((a, b) => sceneryDepth(a) - sceneryDepth(b));
   for (let p of q)
     if (p.render) p.render();
-    else scenery(p, t);
+    else scenery(p, t, actors);
   if (chamber) vaultLight(t);
   paintSpecials(q, t, true);
   drawCombat(q, t, true);

@@ -3821,3 +3821,81 @@ main.pause header {
     display: none;
   }
 }
+
+/* Central Berlin and the last transmitter. */
+#panel .liberation {
+  display: grid;
+  grid-template-columns: 47px minmax(0, 1fr);
+  gap: 8px 11px;
+  align-items: center;
+  padding: 12px;
+  margin: 12px 0;
+  color: #fff3cc;
+  background: linear-gradient(115deg, #203f3f, #10292e);
+  border: 1px solid #bf9347;
+  border-radius: 13px;
+}
+#panel .liberation.ready {
+  background: linear-gradient(110deg, #762d39, #391d2a);
+}
+#panel .liberation .faceFrame {
+  width: 46px;
+  height: 46px;
+}
+#panel .liberation strong {
+  display: block;
+  font: bold 18px Georgia;
+  color: #fff3cd;
+}
+#panel .liberation small {
+  display: block;
+  letter-spacing: 0.5px;
+  color: #ffe197;
+  font: bold 12px 'Segoe UI';
+  margin-bottom: 4px;
+}
+#panel .liberation p {
+  grid-column: 1/-1;
+  margin: 0;
+  color: #e9ebe1;
+  font-size: 14px;
+  line-height: 1.4;
+}
+#panel .liberation button {
+  grid-column: 1/-1;
+  min-height: 37px;
+}
+#hud #boss.lastStand strong {
+  font-size: clamp(14px, 1.7vw, 27px);
+  padding: 4px 0.8em;
+  background: linear-gradient(#59232a, #261726);
+}
+#hud #boss.lastStand .gauge {
+  position: relative;
+}
+#hud #boss.lastStand .gauge::after {
+  content: '';
+  position: absolute;
+  inset: 0 33.33%;
+  border-inline: 2px solid #ffe19aba;
+}
+#hud #boss.lastStand #phase {
+  color: #ffebae;
+  letter-spacing: 1px;
+  font-size: clamp(10px, 1vw, 13px);
+  padding: 5px 9px;
+}
+#hud #boss.shielded.lastStand #phase {
+  color: #a2efff;
+}
+@media (max-width: 950px) {
+  #hud #boss.lastStand strong {
+    font-size: 14px;
+    padding: 1px 5px;
+  }
+  #hud #boss.lastStand #phase {
+    font-size: 10px;
+    letter-spacing: 0;
+    padding: 3px 5px;
+  }
+}

@@ -35,7 +35,13 @@ function targetInSight(p, r, arc = PI) {
   const a = motionOf(p).aim;
   return foes
     .filter(
-      (f) => f.hp > 0 && !f.vanish && dist(p, f) < r && abs(turn(a, angle(p, f))) < arc && clearLine(p, f),
+      (f) =>
+        f.hp > 0 &&
+        !(f.director && operation?.relay) &&
+        !f.vanish &&
+        dist(p, f) < r &&
+        abs(turn(a, angle(p, f))) < arc &&
+        clearLine(p, f),
     )
     .sort((a, b) => dist(a, p) - dist(b, p));
 }

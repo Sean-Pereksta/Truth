@@ -1063,59 +1063,62 @@ simulation(
     assert.equal(max(...all.filter(canResearch).map((i) => i.rarity)), 2);
   },
 );
-simulation('Only new patrol types raise threat. Engaged opponents keep their HP and warning timing', () => {
-  S = newPatrol();
-  populate();
-  const idle = foes.find((f) => !f.boss && f.r === 4 && f.role === 'guard');
-  const casting = spawn(0, 124, 4, 'guard');
-  casting.aggro = true;
-  telegraph(casting, 'shot');
-  const injured = spawn(0, 131, 4, 'guard');
-  injured.hp--;
-  const bare = { r: 4, role: 'guard' };
-  assert.equal(zoneThreat(4), 1);
-  assert.equal(idle.max, 61);
-  for (let extra of [
-    { boss: {} },
-    { decoy: true },
-    { retainer: {} },
-    { practice: true },
-    { raider: true },
-    { source: 0 },
-  ])
-    patrolVictory({ ...bare, ...extra });
-  assert.equal(S.opponents.length, 0);
-  for (let i = 0; i < 14; i++) patrolVictory(bare);
-  assert.equal(zoneThreat(4), 1);
-  const wait = casting.wind;
-  patrolVictory({ r: 5, role: 'knife' }); // Even if the defeated type was in a region already at the ceiling.
-  assert.equal(zoneThreat(4), 2);
-  assert.equal(idle.max, 89);
-  assert.equal(idle.threat, 2);
-  assert.equal(injured.hp, 60);
-  assert.equal(injured.max, 61);
-  assert.equal(casting.wind, wait);
-  assert.equal(casting.threat, 1);
-  for (const role of ['officer', 'shield', 'sniper']) patrolVictory({ r: 4, role });
-  assert.equal(zoneThreat(4), 3);
-  assert.equal(idle.max, 121);
-  assert.equal(zoneThreat(5), 6);
-  assert.equal(idle.threat, 3);
-  assert.equal(casting.max, 61);
-  for (let t = 1; t < 6; t++) {
-    const first = { threat: t, phase: 1 },
-      next = { threat: t + 1, phase: 1 };
-    assert(enemyHealth(false, 'guard', t) < enemyHealth(false, 'guard', t + 1));
-    assert(enemyForce(first) < enemyForce(next));
-    assert(warningPace(first) > warningPace(next));
-    assert(recoveryPace(first) > recoveryPace(next));
-    assert(projectilePace(first) < projectilePace(next));
-  }
-  assert.equal(warningPace({ boss: { keeper: true }, threat: 6 }), 1);
-  assert.equal(projectilePace({ retainer: {}, threat: 6 }), 1);
-  populate();
-  assert.equal(foes.find((f) => !f.boss && f.r === 4 && f.role === 'guard').max, idle.max);
-});
+simulation(
+  'New patrol types add a small increase. Engaged opponents keep their HP and warning timing',
+  () => {
+    S = newPatrol();
+    populate();
+    const idle = foes.find((f) => !f.boss && f.r === 4 && f.role === 'guard');
+    const casting = spawn(0, 124, 4, 'guard');
+    casting.aggro = true;
+    telegraph(casting, 'shot');
+    const injured = spawn(0, 131, 4, 'guard');
+    injured.hp--;
+    const bare = { r: 4, role: 'guard' };
+    assert.equal(zoneThreat(4), 1);
+    assert.equal(idle.max, 46);
+    for (let extra of [
+      { boss: {} },
+      { decoy: true },
+      { retainer: {} },
+      { practice: true },
+      { raider: true },
+      { source: 0 },
+    ])
+      patrolVictory({ ...bare, ...extra });
+    assert.equal(S.opponents.length, 0);
+    for (let i = 0; i < 14; i++) patrolVictory(bare);
+    assert.equal(zoneThreat(4), 1);
+    const wait = casting.wind;
+    patrolVictory({ r: 5, role: 'knife' });
+    assert.equal(threatLabel(4), '1.2 / 10');
+    assert.equal(idle.max, 50);
+    assert.equal(idle.threat, zoneThreat(4));
+    assert.equal(injured.hp, 45);
+    assert.equal(injured.max, 46);
+    assert.equal(casting.wind, wait);
+    assert.equal(casting.threat, 1);
+    for (const role of ['officer', 'shield', 'sniper']) patrolVictory({ r: 4, role });
+    assert.equal(threatLabel(4), '1.4 / 10');
+    assert.equal(idle.max, 55);
+    assert.equal(threatLabel(5), '6.4 / 10');
+    assert.equal(idle.threat, zoneThreat(4));
+    assert.equal(casting.max, 46);
+    for (let t = 1; t < threatLimit; t++) {
+      const first = { threat: t, phase: 1 },
+        next = { threat: t + 1, phase: 1 };
+      assert(enemyHealth(false, 'guard', t) < enemyHealth(false, 'guard', t + 1));
+      assert(enemyForce(first) < enemyForce(next));
+      assert(warningPace(first) > warningPace(next));
+      assert(recoveryPace(first) > recoveryPace(next));
+      assert(projectilePace(first) < projectilePace(next));
+    }
+    assert.equal(warningPace({ boss: { keeper: true }, threat: 6 }), 1);
+    assert.equal(projectilePace({ retainer: {}, threat: 6 }), 1);
+    populate();
+    assert.equal(foes.find((f) => !f.boss && f.r === 4 && f.role === 'guard').max, idle.max);
+  },
+);
 simulation('Tougher guards find a clear firing lane around cover and punish standing still faster', () => {
   const skirmish = (types, r) => {
     S = { ...fresh(), opponents: roles.slice(0, types), x: 0, y: 115 };

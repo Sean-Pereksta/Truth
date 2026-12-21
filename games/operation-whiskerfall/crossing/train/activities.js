@@ -27,6 +27,7 @@ function beginActivity(key, player) {
   const step = trackedStep(key),
     token = stamped(key),
     base = locateQuest(key);
+  if (!step || (step.type === 'general' && !generalReady())) return false;
   if (operation || chamber || defense || S.story.visit || !base || !player.hp || dist(player, base) > 112)
     return false;
   S.mark = null;
@@ -54,8 +55,8 @@ function beginActivity(key, player) {
       op.people = reliefPlan();
       op.medicAt = 3;
       op.allyAt = 1.4;
-      if (op.people.supply) for (const p of squad()) traitWard(p, round(17 + 5 * op.people.supply));
       if (step.type === 'general') beginFinal(op);
+      if (op.people.supply) for (const p of squad()) traitWard(p, round(17 + 5 * op.people.supply));
     }
     op.prompt = step.type === 'defend' ? 'Secure the area · prepare to defend' : 'Disable the marked relay';
   }
@@ -79,6 +80,11 @@ function endOperation(message) {
   if (op.units.length) {
     for (const shot of bullets) if (shot.source?.sortieTag === op.token) shot.t = 0;
     hazards.length = bullets.length = 0;
+  }
+  if (op.outside) {
+    foes.length = 0;
+    foes.push(...op.outside);
+    clearSpecials();
   }
   if (op.rehearse) finishPractice(op);
   operation = null;
@@ -126,6 +132,7 @@ function finishTask(op) {
 
 function stepActivity(dt) {
   const o = operation;
+  if (o?.boss?.director && !o.rehearse && o.boss.hp <= 0) return winGeneral(o);
   if (!o || menu || chamber) return;
   if (o.rehearse) return stepPractice(o, dt);
   const p = missionPlayer(o);
@@ -133,7 +140,9 @@ function stepActivity(dt) {
     !p ||
     !p.hp ||
     o.token !== stamped(o.key) ||
-    (dist(p, o.base) > max(1100, dist(o.base, o.target) + 820) && o.step.type !== 'escort')
+    (o.step.type !== 'general' &&
+      o.step.type !== 'escort' &&
+      dist(p, o.base) > max(1100, dist(o.base, o.target) + 820))
   ) {
     endOperation('Regroup at the mission marker to retry');
     return;
@@ -231,105 +240,7 @@ function advanceWaves(op, dt) {
   }
   tone('boss');
 }
-function beginFinal(op) {
-  const near = workingPoint(op.base, 235, -2.18);
-  const boss = (op.boss = missionFoe(op, near, 'guard'));
-  const hp = round(3580 * totalThreat() * (1 - 0.014 * op.people.supply));
-  Object.assign(boss, { director: true, hp, max: hp, rad: 24, baseHealth: hp, stun: 0, phase: 1 });
-  op.assist = workingPoint(op.base, 111, 0.6);
-  op.timer = 2;
-  op.rounds = 0;
-  op.targets = [];
-  op.relayCount = 3;
-  triggerRelay(op);
-  toast('Marta has the evacuation route. Follow the paw trail to the relays.', 4300);
-}
-function triggerRelay(op) {
-  op.phase++;
-  const pos = workingPoint(op.base, 175 + (op.phase % 2) * 62, -0.39 - op.phase * 1.61);
-  op.relay = { ...pos, name: 'Relay ' + op.phase };
-  op.target = op.relay;
-  op.clock = 21 - op.people.railway * 3;
-  op.boss.shield = 0;
-  op.boss.phase = op.phase;
-}
-function cutRelay(op, otto = false) {
-  if (!op.relay) return;
-  fx(op.relay.x, op.relay.y, '#6effda', 34, 163);
-  ring(op.relay, '#ffed99', 104);
-  tone('craft');
-  op.relay = null;
-  op.boss.stun = 1 + companyRank(2) * 0.18;
-  op.timer = max(op.timer, 2.1);
-  toast(otto ? 'Otto rerouted the circuit. Strike now!' : 'Cinder cut the backup power. The shield is down.');
-}
-function generalGuard(f, n) {
-  const op = operation;
-  if (!op || !f.director || op.boss !== f) return n;
-  if (op.relay) return 0;
-  // A large critical hit cannot skip the next relay.
-  return min(n, max(0, f.hp - Math.floor((f.max * (op.relayCount - op.phase)) / op.relayCount)));
-}
-function advanceFinal(op, dt) {
-  const b = op.boss,
-    leader = missionPlayer(op);
-  if (!b.hp) {
-    for (const p of squad()) {
-      p.hp = life(p);
-      Object.assign(motionOf(p), { down: false, inv: 3 });
-    }
-    return finishTask(op);
-  }
-  if (teamDistance(op.base) > 688) return endOperation('Regroup at headquarters to try again');
-  if (
-    !op.relay &&
-    op.phase < op.relayCount &&
-    b.hp <= floor((b.max * (op.relayCount - op.phase)) / op.relayCount)
-  )
-    triggerRelay(op);
-  if (op.relay) {
-    op.prompt = 'Relay ' + op.phase + '/3 · shut it down to break his shield';
-    if ((op.clock -= dt) < 0) cutRelay(op, true);
-  } else {
-    op.target = { x: b.x, y: b.y, name: 'General Whiskers' };
-    op.prompt = 'Strike while his shield is down · ' + ceilHealth(b) + '%';
-  }
-  reliefStep(op, dt);
-  if (!mate()) {
-    op.assist.x += clamp(leader.x - 65 - op.assist.x, -185 * dt, 185 * dt);
-    op.assist.y += clamp(leader.y - 30 - op.assist.y, -165 * dt, 165 * dt);
-  }
-  timer(b, dt, enemyTimers);
-  if (b.stun > 0) return;
-  b.rethink = max(0, (b.rethink || 0) - dt);
-  b.walk = false;
-  op.timer -= dt;
-  if (op.timer > 1) {
-    b.aim = angle(b, leader);
-    if (dist(leader, b) > 260 || !clearLine(b, leader)) navigate(b, leader, 127, dt, 110);
-  } else if (!op.targets.length) {
-    b.aim = angle(b, leader);
-    const fans = op.phase + 1;
-    for (let i = -fans; i <= fans; i++) op.targets.push(b.aim + i * (op.rounds % 2 === 0 ? 0.17 : PI / fans));
-    tone('wind');
-  }
-  if (op.timer <= 0) {
-    for (const a of op.targets)
-      shot(b, a, 318 + op.phase * 44, 22 + op.phase * 5, 580, true, { source: b, kind: 'shot' });
-    op.targets = [];
-    tone('heavy');
-    op.rounds++;
-    op.timer = 3.2 - op.phase * 0.34;
-    if (op.rounds % 3 === 1 && op.units.filter((f) => f.hp).length < 3) {
-      const f = missionFoe(op, workingPoint(op.base, 169, op.rounds), op.phase > 1 ? 'coil' : 'knife');
-      if (op.people.surrenders > op.phase) {
-        f.hp = 0;
-        word(f, 'I surrender', '#96edce');
-      }
-    }
-  }
-}
-const ceilHealth = (f) => Math.ceil((f.hp / f.max) * 100);
+
 function drawActivity(q, t) {
   const op = operation,
     g = op.target,
@@ -343,35 +254,7 @@ function drawActivity(q, t) {
   if (kind === 'stealth') {
     drawWatch(q, op, t);
   }
-  if (kind === 'general') {
-    const b = op.boss;
-    for (const a of op.targets)
-      line(b.x, b.y * D, b.x + 555 * cos(a), (b.y + 555 * sin(a)) * D, '#ff654c9c', 4.2);
-    q.push({
-      x: b.x,
-      y: b.y,
-      render: () => {
-        fieldCast('General', b.x, b.y, t, { walk: +!!b.walk, mood: 'angry', look: cos(b.aim) }, 0.48);
-        const v = b.y * D - 123;
-        label('General Whiskers', b.x, v - 13, '#ffde8d', 17);
-        c.fillStyle = '#181629';
-        c.fillRect(b.x - 76, v - 8, 152, 11);
-        c.fillStyle = '#d64134';
-        c.fillRect(b.x - 75, v - 7, (150 * b.hp) / b.max, 9);
-        if (op.relay) oval(b.x, b.y * D - 49, 63, 81, '#63dcff32', '#98eefe', 2.5);
-      },
-    });
-    if (op.relay) {
-      const r = op.relay;
-      line(r.x, r.y * D - 51, b.x, b.y * D - 74, '#b5effb86', 3);
-      q.push({ x: r.x, y: r.y, render: () => stageProp('lever', r.x, r.y * D, 62) });
-    }
-    if (!mate())
-      q.push({
-        ...op.assist,
-        render: () => fieldCast('Pearl', op.assist.x, op.assist.y, t, { mood: 'angry' }),
-      });
-  }
+  if (kind === 'general') return drawFinale(q, op, t);
   if (g && kind !== 'defend' && !(kind === 'team' && op.ready && !op.locked))
     q.push({
       x: g.x,

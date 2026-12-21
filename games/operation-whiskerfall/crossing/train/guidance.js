@@ -110,7 +110,12 @@ function clearTrail() {
 }
 function fieldGoal() {
   if (operation) return operation.target;
-  return S.mark || goalForJournal() || lesson() || (!S.dead.includes(4) ? bosses[4] : null);
+  return (
+    S.mark ||
+    goalForJournal() ||
+    lesson() ||
+    (generalReady() ? squarePoint() : !S.dead.includes(4) ? bosses[4] : null)
+  );
 }
 function updateTrail(goal, full = false) {
   if (!goal || chamber || defense || goal.fromCamp || activeSlot < 0) {
@@ -319,7 +324,7 @@ function goldenPaw(x, y, heading, alpha, scale = 1, aqua = false) {
 }
 let groundPrints = null;
 function paintPaws(t) {
-  const goal = fieldGoal();
+  const goal = operation?.boss?.director && !operation.relay ? null : fieldGoal();
   updateTrail(goal);
   if (!S.story.paws || activeBoss() || defense) {
     groundPrints = null;
@@ -361,25 +366,29 @@ function drawRouteOnMap(g, scale, full) {
     g.save();
     g.translate(point.x, point.y);
     g.scale(1 / scale, 1 / scale);
-    const size = (full ? 16 : 18) * (k ? 0.82 : 1);
+    const final = k === -1;
+    const size = (full ? 16 : 18) * (final ? 1.24 : k ? 0.82 : 1);
     g.beginPath();
     g.moveTo(0, 0);
     g.bezierCurveTo(-size * 0.4, -size * 0.64, -size, -size, -size, -size * 1.54);
     g.arc(0, -size * 1.54, size, PI, TAU);
     g.bezierCurveTo(size, -size, size * 0.45, -size * 0.64, 0, 0);
-    g.fillStyle = k ? '#79f6dd' : '#ffce51';
-    g.strokeStyle = '#362034';
+    g.fillStyle = final ? '#99273b' : k ? '#79f6dd' : '#ffce51';
+    g.strokeStyle = final ? '#ffd276' : '#362034';
     g.lineWidth = 3;
     g.fill();
     g.stroke();
-    g.fillStyle = '#201831';
+    g.fillStyle = final ? '#fff1b8' : '#201831';
     g.font = `bold ${size * 1.4}px Georgia`;
     g.textAlign = 'center';
-    g.fillText(k ? String(k) : '!', 0, -size * 1.05);
+    g.fillText(final ? '♛' : k ? String(k) : '!', 0, -size * 1.05);
     g.restore();
   }
   for (const [k, p] of journalPins().entries()) if (p && dist(p, goal) > 8) pin(p, k + 1);
-  pin(goal, 0);
+  const general =
+    generalReady() && !operation && (full || dist(S, squarePoint()) < 754 || dist(goal, squarePoint()) < 8);
+  if (!general || dist(goal, squarePoint()) >= 8) pin(goal, 0);
+  if (general) pin(squarePoint(), -1);
   g.restore();
 }
 
@@ -395,7 +404,13 @@ function routeSummary() {
     : key
       ? questSeed(key).title
       : 'Next destination';
-  const task = S.mark ? '' : key ? taskLine(key) : lesson()?.line || '';
+  const task = S.mark
+    ? generalReady() && dist(S.mark, squarePoint()) < 8
+      ? 'Final battle · Central Berlin · Nine regions liberated'
+      : ''
+    : key
+      ? taskLine(key)
+      : lesson()?.line || '';
   const secondary = S.story.pins
     .map((id, i) =>
       id === key ? '' : btn('focusQuest:' + id, i + 1 + ' · ' + questSeed(id).title, '', !!operation),

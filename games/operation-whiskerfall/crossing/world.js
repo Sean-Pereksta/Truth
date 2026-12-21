@@ -136,8 +136,8 @@ function obstacle(x, y, r = 0, shot = false, plotting = false, surfaceOnly = fal
     }
   return false;
 }
-function clearLine(a, b, r = 1, shot = true) {
-  const n = Math.ceil(dist(a, b) / (shot ? 10 : 16));
+function clearLine(a, b, r = 1, shot = true, spacing = shot ? 10 : 16) {
+  const n = Math.ceil(dist(a, b) / spacing);
   for (let i = 1; i <= n; i++)
     if (obstacle(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, r, shot)) return false;
   return true;

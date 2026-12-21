@@ -175,8 +175,8 @@ function startPractice(id) {
   const range = id === -1,
     final = id === -2,
     b = bosses[id];
-  if (!rehearsalReady() || (!range && (final ? !mainFinished(29) : !b || !S.dead.includes(id)))) return false;
-  const base = range ? rangePost : final ? storySpot(4, 'tower') : b;
+  if (!rehearsalReady() || (!range && (final ? !gameWon() : !b || !S.dead.includes(id)))) return false;
+  const base = range ? rangePost : final ? storySpot(4, 'square') : b;
   const memory = {
     patrol: S,
     guards: foes.slice(),
@@ -252,7 +252,8 @@ function stepPractice(op, dt) {
   if (!squad().some((p) => p.hp)) return endOperation('Practice over · supplies restored');
   if (!op.boss.hp) return endOperation('Rehearsal won · ' + round(op.time) + ' s');
   if (op.final) return advanceFinal(op, dt);
-  if (teamDistance(op.base) > (op.range ? 480 : 790)) return endOperation('Practice over');
+  if (op.range ? teamDistance(op.base) > 480 : !op.boss.aggro && !op.boss.returning)
+    return endOperation('Practice over');
   if (op.range) {
     for (const p of squad()) {
       p.specialAt = min(p.specialAt, S.seconds + 2);

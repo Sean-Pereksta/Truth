@@ -10,7 +10,7 @@ Follow the little gold paws to the motorcycle. Walk with **WASD** or the left st
 
 Rotate the parts until the circuit connects. **Hint** helps with one piece at a time. Once Otto has his engine running, find Marta and help with the apples. Run through the flags in order during the race. You can finish the story whatever the result.
 
-![Nyx and Pearl follow the first set of golden paws](media/last-train-orchard.jpg)
+![Nyx follows the pawprints to Marta in the orchard](media/last-train-orchard.jpg)
 
 If you want to practice combat first, choose **Begin with combat training instead** before picking your scout. Saffron, Lumi and Cinder will take you through the three Orchard Camp lessons. Either player can speak, fetch the medical bag or hit the straw target. The farmhouse story is still available afterward.
 
@@ -25,13 +25,15 @@ In Berlin, start with Marta’s letter and show Cinder the circled time. Use **J
 
 ![The atlas tracks a main objective and two numbered side quests](media/last-train-atlas.jpg)
 
-The gold strip in the field changes as you finish each objective. Indoor scenes keep your last completed clue. Use **Pause → Return outside** to leave a room. Return to its entrance to continue. In the field, wait for both scouts at an escort stop. In solo play your helper takes the other post when a task needs two sets of paws.
+The objective strip updates after each step. As you walk, new pawprints fade in along the route. Each print stays on the ground until you pass it, then fades away. A few prints remain when you stop. During boss fights, the trail gives way to attack warnings unless there’s a relay to find.
+
+Indoor scenes keep your last completed clue. Use **Pause → Return outside** to leave a room. Return to its entrance to continue. In the field, wait for both scouts at an escort stop. In solo play your helper takes the other post when a task needs two sets of paws.
 
 ![A journal entry shows the next destination, quest reward and completed steps](media/last-train-journal.jpg)
 
 ## Dialogue and memories
 
-Scenes advance automatically. Select **Pause → Options** for the default reading speed and automatic text. A required choice waits for you, including when you skip. To revisit an unlocked scene or enlarge a collected photograph, open **Journal → Family → Memory album**.
+The 13 story scenes advance automatically. Select **Pause → Options** for the default reading speed and automatic text. A required choice waits for you, including when you skip. To revisit an unlocked scene or enlarge a collected photograph, open **Journal → Family → Memory album**.
 
 | During a scene | Keyboard | Xbox | Touch |
 | --- | --- | --- | --- |
@@ -62,9 +64,31 @@ Check **Journal → Restoration** for regional progress. Helping residents, rest
 
 ## Escalating patrols
 
-The journal shows **Threat** from 1 to 6 for each region. Berlin starts at 1. Defeating two and then five distinct enemy types raises each region’s threat by one step, up to 6. Beating the same patrol type again has no effect. The harder patrols can take more hits, move faster, and leave less time between their warning and the attack. Watch for volleys, flanking knives and guards raising their shields.
+The journal shows **Threat** from 1 to 10. The opening patrol in Berlin is the weakest. Its rifle guard has 46 health and deals 8 base damage. Hamburg and the Rhine Valley start at 2. The Eastern Front starts at 6. As you complete chapters and liberate regions, patrols toughen up across the map, even on a return visit to Berlin. Freeing all nine regions brings threat to 10.
+
+Defeating two and then five distinct patrol types also raises the threat a little. Repeated kills and gear upgrades have no effect on it. Stronger patrols can take more hits, move faster and leave less time between their warning and the attack. Watch for volleys, flanking knives and guards raising their shields.
 
 Enemies already engaged keep their current health and timing. Vault elites get tougher with each floor. Inner-vault keepers and their personal guards have their own combat patterns.
+
+## Keeping a boss in pursuit
+
+In the open world, a boss stays in the fight while either living scout is within **240 m of the boss** and **280 m of its post**. If both scouts leave that area, an eight-second countdown appears. Follow the arrow to turn back. The timer clears as soon as a scout returns to range. The training camp still provides shelter during the opening lessons.
+
+Once the boss turns back, you can still close to 96 m inside the battle area or land a hit within pursuit range to resume the fight at the same health and phase. The boss heals only after reaching its post and spending **at least 12 seconds** in retreat. Vault fights stay active in their rooms.
+
+## The final battle in Berlin
+
+Defeat **all nine regional leaders**, including the Marshal in Berlin. The other commanders, captains and vault keepers are optional. **M → Threats** shows which regions remain and can mark a leader for you. Once the last region is free, choose **Track final battle** or follow the crown to the center of Berlin. General Adolph Whiskers will be waiting in the square. Interact to challenge him when you’re ready.
+
+![A crown marks the final battle in central Berlin](media/last-train-square.jpg)
+
+1. **Crossfire.** Follow the blue cable to the numbered generator. Use **Interact** at the lever to break the shield and stagger the General. Attack while the shield is down. The baton shows when he’s about to fire. Step between the red lanes or dodge across them.
+2. **Bombardment.** A new relay powers up at two-thirds health. Keep moving out of the red rings, then pull the lever. In co-op, split up so one cat can reach the relay while the other draws fire.
+3. **Last order.** At one-third health, cut the final relay. Move clear of the purple lightning markers as well as the bomb rings. Watch for the delayed strike. If you can’t reach a lever, Otto can reroute the circuit given enough time.
+
+![Whiskers raises his baton while the second relay powers his shield](media/last-train-general.jpg)
+
+Victory reunites the family and awards **4,900 XP** to each active scout. The game saves the victory before the reunion plays. If you reached the square early, your remaining chapters are still available, including the family supper. Use **M → Threats → Replay battle** to try the General again without spending your supplies or earning the reward twice.
 
 ## Using a controller
 
@@ -145,6 +169,8 @@ There are 43 body outfits for each cat. Of those, 25 have triggered powers. Read
 ## Reaching a keeper
 
 Each region has two vaults. In either vault, clear all three floors to earn an elite drop on each floor. Check the map for the number of regions you must liberate to unlock the inner vault. On the first approach, fight through three connected halls and defeat all four sentries. Passing through the gate permanently opens a shortcut for retries. Every victory awards the keeper's signature armor. If you already own it, the duplicate becomes scrap.
+
+The game prepares the next floor while you inspect your reward. If the browser runs short of drawing memory it can switch to a simpler floor. If the room still fails to draw, you return to the surface with the rewards you’ve already earned.
 
 ![Queen Hoarfrost sends ice through the floor as two Glacial Howlers close in](media/golden-hoarfrost.jpg)
 

@@ -295,6 +295,24 @@ function screenplay(id, s = S) {
         ['General', 'Then you can all watch what happens to this city without me.', 'alarm'],
         ['Pearl', 'The relays, Nyx!', 'flash', 1.8],
       );
+    case 'reunion':
+      return [
+        ...sequence('surrender', ['', '', 'surrender', 2.68]),
+        ...sequence(
+          'square',
+          ['', '', 'silent', 2.9],
+          ['Pearl', 'Nyx. Listen.', 'hear'],
+          ['Nyx', 'I can hear the station clock.', 'clock'],
+          ['Marta', 'Nyx!', 'run', 2.5],
+          ['', '', 'embrace', 3.4],
+          ['Otto', 'I can wait here if you’d like a minute.', 'wait'],
+          ['Nyx', 'Dad. Give me your paw.', 'reach'],
+          ['', '', 'hold', 3.1],
+          ['Nyx', 'Can we all go home now?', 'home'],
+          ['Marta', 'All of us. Pearl, you too.', 'family'],
+          ['', '', 'victory', 6.3],
+        ),
+      ];
     case 'homecoming': {
       const picture = helped('photo') ? 1 : helped('orchestra') ? 6 : helped('tools') ? 5 : 2;
       const onTheMantel = {

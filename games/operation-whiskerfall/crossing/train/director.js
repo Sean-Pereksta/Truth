@@ -12,6 +12,10 @@ function launchFilm(id, mode = 'field') {
   if (filmRun || !filmList.includes(id)) return false;
   if (mode === 'replay') {
     if (!t.films.includes(id)) return false;
+  } else if (mode === 'victory') {
+    if (id !== 'reunion' || !gameWon()) return false;
+  } else if (mode === 'duel') {
+    if (id !== 'general' || !generalReady()) return false;
   } else if (mode === 'visit') {
     if (t.visit?.phase !== 7 || (t.visit.kind === 'home' ? 'opening' : 'homecoming') !== id) return false;
   } else if (trackedStep('main')?.scene !== id) return false;
@@ -67,7 +71,11 @@ function endFilm() {
   t.speed = f.speed;
   t.auto = f.auto;
   show('');
-  if (f.mode === 'visit') {
+  if (f.mode === 'duel') enterSquare(f.lead);
+  else if (f.mode === 'victory') {
+    save();
+    toast('Victory  ·  Family reunited  ·  +4,900 XP', 5500);
+  } else if (f.mode === 'visit') {
     if (!t.films.includes(f.id)) t.films.push(f.id);
     endVisit();
     if (f.id === 'opening') {
@@ -297,8 +305,18 @@ function reelStep(dt) {
 }
 function playUnderscore(f, b) {
   if (S.muted || !audio || scoreSuspended || f.playTime < f.musicAt) return;
-  const dark = ['fight', 'road', 'years', 'signal', 'office'].includes(b.room) || b.action === 'radio';
-  const warm = ['mountains', 'embrace', 'together', 'sunset', 'credits', 'laugh'].includes(b.action);
+  const dark =
+    ['fight', 'road', 'years', 'signal', 'office', 'surrender'].includes(b.room) || b.action === 'radio';
+  const warm = [
+    'mountains',
+    'embrace',
+    'together',
+    'sunset',
+    'credits',
+    'laugh',
+    'family',
+    'victory',
+  ].includes(b.action);
   const root = dark ? 146.83 : warm ? 220 : 196;
   const notes = dark
     ? [0, 7, 12, 3, 10, 7, 5, -2]

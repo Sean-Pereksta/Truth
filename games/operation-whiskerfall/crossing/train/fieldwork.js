@@ -23,6 +23,7 @@ function fieldKeys(r) {
   const t = S.story;
   const keys = [questFocus(), ...t.pins, 'main', ...Object.keys(t.side)];
   const order = keys.filter((k, i) => k && keys.indexOf(k) === i && trackedStep(k)?.r === r && available(k));
+  if (r === 4 && available('showdown')) order.push('showdown');
   if (t.chapter || !lesson())
     for (let id = r * 7; id < r * 7 + 7; id++) {
       const k = 's' + id;
@@ -42,9 +43,11 @@ function fieldMarkers(r) {
     const points = step.type === 'collect' ? remainingSites(key) : [locateQuest(key)];
     for (const p of points) {
       if (!p) continue;
-      const title =
-        fieldVerbs[step.type] + (['talk', 'escort'].includes(step.type) ? step.who : step.item || '');
-      result.push({ ...p, title, action: 'quest', key, step, main, pin, token: stamped(key) });
+      const final = step.type === 'general' || step.scene === 'general';
+      const title = final
+        ? 'Challenge ' + generalName
+        : fieldVerbs[step.type] + (['talk', 'escort'].includes(step.type) ? step.who : step.item || '');
+      result.push({ ...p, title, action: 'quest', key, step, main, pin, final, token: stamped(key) });
     }
   }
   return result;
@@ -57,8 +60,8 @@ function nearQuest(p, other) {
     closest = Infinity;
   for (const point of markers) {
     const d = dist(p, point);
-    if (d > (point.main ? 93 : 77)) continue;
-    if (!point.main && !point.pin && other && d + 24 > dist(p, other.door || other)) continue;
+    if (d > (point.main || point.final ? 93 : 77)) continue;
+    if (!point.main && !point.final && !point.pin && other && d + 24 > dist(p, other.door || other)) continue;
     const score = d - (point.main ? 140 : point.pin ? 34 : 0);
     if (score < closest) {
       best = point;
@@ -73,6 +76,7 @@ function tryQuest(o, player) {
   if (!q || step !== trackedStep(key) || token !== stamped(key) || !available(key) || dist(o, player) > 101)
     return;
   if (operation || defense || S.story.visit || victory || P.drop > 0) return;
+  if (o.final) return offerFinale(player);
   const start = key !== 'main' && stageOf(key) === 0;
   const done = (answer) => {
     if (stamped(key) !== token) return;
@@ -160,7 +164,6 @@ function openFieldStep(key, token, step, q, player, done, start = false, o) {
     case 'escort':
     case 'stealth':
     case 'defend':
-    case 'general':
       if (S.story.stops?.[token])
         return speak(
           step.who || 'Nyx',
@@ -171,7 +174,7 @@ function openFieldStep(key, token, step, q, player, done, start = false, o) {
           { aside: activityGuide(step, token) },
         );
       return speak(
-        step.who || { defend: 'Saffron', general: 'Pearl', stealth: 'Fritz' }[step.type] || 'Nyx',
+        step.who || { defend: 'Saffron', stealth: 'Fritz' }[step.type] || 'Nyx',
         q.title,
         step.detail,
         ['Begin'],
@@ -259,6 +262,10 @@ function paintContacts(q, t) {
     if (!o.main && !o.pin && o.step.type === 'collect') continue;
     if (occupied.some((p) => dist(p, o) < 50)) continue;
     occupied.push(o);
+    if (o.final) {
+      waitingGeneral(q, t, o);
+      continue;
+    }
     q.push({ x: o.x, y: o.y, render: () => fieldContact(o, t) });
     const item = o.step.type === 'collect',
       person = o.step.who && o.step.who !== 'Nyx';

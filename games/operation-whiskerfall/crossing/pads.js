@@ -153,7 +153,8 @@ function lockedEnemy(player) {
   const m = motionOf(player),
     f = m.locked;
   if (!f) return;
-  if (!player.hp || !f.hp || !foes.includes(f) || dist(player, f) > 935 || f.vanish) {
+  const leash = (f.boss || f.director) && f.aggro ? pursuit.gap : 935;
+  if (!player.hp || !f.hp || !foes.includes(f) || dist(player, f) > leash || f.vanish) {
     m.locked = null;
     return;
   }

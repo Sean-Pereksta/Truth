@@ -8,7 +8,7 @@ const fs = require('node:fs'),
   vm = require('node:vm');
 const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const scripts = [...read('crossing.html').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-function fieldTest(name, run) {
+function fieldTest(name, run, ...args) {
   test(name, () => {
     const box = vm.createContext({ assert, console, matchMedia: () => ({ matches: false }) });
     vm.runInContext('window=globalThis', box);
@@ -32,7 +32,7 @@ function fieldTest(name, run) {
     `,
       box,
     );
-    vm.runInContext('(' + run.toString() + ')()', box, { filename: name });
+    vm.runInContext('(' + run.toString() + ')(...' + JSON.stringify(args) + ')', box, { filename: name });
   });
 }
 fieldTest('Pawprints stay still, appear ahead, dissolve underfoot and retire on a turn', () => {
@@ -148,6 +148,7 @@ fieldTest(
       if (choice) S.second = newScout();
       S.story.chapter = 31;
       S.story.films = filmList.slice();
+      S.dead = zones.map((z) => z.r);
       S.story.choices = { pearl: choice, fritz: choice, rain: choice, evidence: choice };
       S.missions = sideStories.filter((q) => q.ally != null).map((q) => q.id);
       const xp = S.rpg.xp,
@@ -667,7 +668,9 @@ fieldTest(
       assert(Object.values(S.story.choices).every((k) => k === choice));
       assert.equal(S.story.choices.confide, choice);
       assert(scoutLevel() >= 40 && scoutLevel() <= 43, scoutLevel());
-      assert.equal(S.story.films.length, 12);
+      assert.equal(S.story.films.length, 13);
+      assert(gameWon() && S.story.films.includes('reunion'));
+      assert.equal(liberated(), 9);
       assert.deepEqual(Object.keys(S.story.memories).sort(), recordedScenes.slice().sort());
       assert.equal(S.story.memories.homecoming.neighbors.length, 0);
       assert.equal(S.story.memories.opening.winner >= 0, true);
@@ -1028,3 +1031,445 @@ fieldTest(
     assert(boards >= 20);
   },
 );
+
+fieldTest(
+  'Berlin starts with one rifle guard. Chapters and liberations advance the front in either order',
+  () => {
+    S = newPatrol();
+    S.orchard = null;
+    S.story.chapter = 1;
+    P = hero();
+    populate();
+    const market = storySpot(4, 'market');
+    const early = foes.filter((f) => f.r === 4).sort((a, b) => dist(market, a) - dist(market, b));
+    const starter = early[0];
+    assert.equal(starter.role, 'guard');
+    assert.equal(starter.max, 46);
+    assert.equal(enemyForce(starter), 8);
+    assert.equal(Math.ceil(starter.hp / weaponPower(items.woodland_carbine, S)), 3);
+    assert.equal(Math.ceil(starter.hp / weaponPower(items.saber, S)), 2);
+    for (const role of roles) {
+      const baseline = enemyHealth(false, role, zoneThreat(4));
+      assert(zones.every((z) => z.r === 4 || enemyHealth(false, role, zoneThreat(z.r)) > baseline));
+    }
+    const locksmith = early.find((f) => f.boss?.id === 13);
+    Object.assign(S, groundPoint(market));
+    for (let i = 0; i < 60 * 22; i++) {
+      S.seconds += 1 / 60;
+      think(locksmith, 1 / 60);
+      assert(!locksmith.aggro);
+    }
+    think(starter, 1 / 60);
+    assert(starter.aggro);
+    const stats = (f) => [f.hp, enemyForce(f), projectilePace(f), -warningPace(f), -recoveryPace(f)];
+    const initial = stats(starter);
+    const sample = (r) => stats(spawn(-40, 200, r, 'guard'));
+    let previous = initial;
+    for (let c = 2; c <= 29; c++) {
+      S.story.chapter = c;
+      const r = campaign[c].steps[0].r;
+      const current = sample(r);
+      assert(
+        current.every((v, i) => v > previous[i]),
+        'chapter ' + c,
+      );
+      previous = current;
+      for (const step of campaign[c].steps) if (step.type === 'boss') S.dead.push(step.boss);
+      reinforceFront();
+      assert.deepEqual(stats(starter), initial, 'boosted a live encounter');
+    }
+    assert(!marketWatch(locksmith));
+    for (const route of [
+      [4, 3, 1, 0, 6, 7, 2, 8, 5],
+      [5, 3, 7, 2, 1, 6, 8, 0, 4],
+    ]) {
+      S.story.chapter = 1;
+      S.dead = [13, 43];
+      let prev = 0;
+      for (const r of route) {
+        const level = zoneThreat(r);
+        assert(level > prev && level < threatLimit);
+        prev = level;
+        S.dead.push(r);
+      }
+      for (const z of zones) assert.equal(zoneThreat(z.r), threatLimit);
+    }
+    const cap = sample(4);
+    S.rpg.xp = maxExperience;
+    S.rank.saber = 50;
+    assert.deepEqual(sample(4), cap);
+    assert.equal(threatLabel(4), '10 / 10');
+  },
+);
+
+fieldTest('Every regional banner is required, including on a save from the old final fight', () => {
+  S = newPatrol();
+  S.orchard = null;
+  S.story.chapter = 29;
+  for (const stage of [3, 4]) {
+    S.story.step = stage;
+    S.story.films = stage === 4 ? ['general'] : [];
+    for (const missing of zones) {
+      // Optional commanders and captains must never substitute for the last region.
+      S.dead = bosses.filter((b) => b.id !== missing.r).map((b) => b.id);
+      S = roundTrip();
+      const key = stamped('main');
+      assert(!gameWon() && !generalReady());
+      assert(!fieldMarkers(4).some((o) => o.final));
+      assert.equal(locateQuest('main').id, missing.r);
+      assert.equal(taskLine('main').includes('8/9'), true);
+      assert(!launchFilm('general', 'duel'));
+      assert(!stepForward('main', key));
+      syncObjectives();
+      assert.equal(stamped('main'), key);
+      S.dead.push(missing.r);
+      assert(generalReady());
+      assert.equal(fieldMarkers(4).filter((o) => o.final).length, 1);
+      assert.deepEqual(groundPoint(locateQuest('main')), { x: 0, y: 0 });
+    }
+  }
+  S.dead = [];
+  S.story.step = 5;
+  assert(gameWon(roundTrip()), 'legacy victory lost');
+  S.story.step = 4;
+  S.story.films.push('reunion');
+  assert(!parseSave(JSON.stringify(S)), 'accepted an impossible victory receipt');
+});
+
+fieldTest(
+  'The square opens before or during chapter 29. Retries, replays and the epilogue never duplicate a win',
+  () => {
+    globalThis.performance = { now: () => S.seconds * 1000 };
+    globalThis.cam = {};
+    camera = () => {};
+    filmOverlay = () => {};
+    readEncounter = () => {};
+    openJournalTab = () => {};
+    globalThis.refresh = () => {};
+    for (const paired of [false, true])
+      for (const early of [true, false]) {
+        S = newPatrol();
+        P = hero();
+        S.orchard = null;
+        S.muted = true;
+        S.story.chapter = early ? 6 : 29;
+        S.story.step = early ? 0 : 4;
+        if (!early) S.story.films = ['general'];
+        S.rpg.xp = xpFloor(39);
+        S.dead = zones.map((z) => z.r);
+        S.story.pins = ['s28', 's29'];
+        Object.assign(S, { x: -5, y: 34 });
+        if (paired) S.second = newScout();
+        clearScene();
+        populate();
+        muster();
+        menu = '';
+        const player = () => mate() || S;
+        const field = foes.slice();
+        const goal = stamped('main');
+        const earnings = S.rpg.xp;
+        const live = fieldMarkers(4).find((o) => o.final);
+        assert(live);
+        const launch = () => {
+          for (const p of squad()) Object.assign(p, { x: 0, y: 52 });
+          assert(sitesNear(player()).final);
+          interact(player());
+          assert.equal(encounter.title, generalName);
+        };
+        launch();
+        respond('reply', 1);
+        assert(!operation && !filmRun);
+        launch();
+        respond('reply', 0);
+        if (early) {
+          assert.equal(filmRun.id, 'general');
+          skipFilm(filmRun);
+        }
+        assert.equal(operation.lead, +paired);
+        assert.equal(operation.key, early ? 'showdown' : 'main');
+        assert.equal(stamped('main'), goal);
+        assert(!gameWon(roundTrip()));
+        assert.equal(togglePartner(), false);
+        const initialHP = operation.boss.hp;
+        assert(initialHP > (paired ? 53728 : 29200));
+        assert.equal(foes.length, 1);
+        // Cross the old edge with a relay up. Only an extended withdrawal
+        // should end the fight. The introductory scene plays once.
+        for (const p of squad()) Object.assign(p, { x: -1330, y: 120 });
+        stepActivity(1 / 60);
+        assert(operation && !operation.boss.away);
+        for (const p of squad()) Object.assign(p, { x: -3200, y: 120 });
+        for (let i = 0; i < 70; i++) stepActivity(0.1);
+        assert(operation && operation.boss.away > 6);
+        for (let i = 0; i < 13; i++) stepActivity(0.1);
+        assert(operation.boss.returning);
+        for (let i = 0; i < 130; i++) stepActivity(0.1);
+        assert(!operation && !gameWon());
+        assert(field.every((f) => foes.includes(f)));
+        launch();
+        respond('reply', 0);
+        assert(!filmRun);
+        const op = operation,
+          b = op.boss;
+        assert.equal(b.hp, initialHP);
+        assert.equal(nearestEnemy(S, 700), undefined);
+        for (let i = 1; i <= 3; i++) {
+          assert.equal(i, op.phase);
+          const before = b.hp;
+          assert(!obstacle(op.relay.x, op.relay.y, 13));
+          hit(b, 2e6, 0, 1, true, S);
+          assert.equal(before, b.hp);
+          assert.equal(op.target, op.relay);
+          if (i === 2) {
+            op.clock = 0.01;
+            stepActivity(1 / 60);
+          } else {
+            Object.assign(player(), groundPoint(op.relay));
+            interact(player());
+          }
+          assert.equal(op.relay, null);
+          if (i === 2) {
+            // Even a phase-two retreat can be interrupted by a long shot.
+            // It mustn't bring the shield or any of the lost HP back.
+            withdrawBoss(b);
+            for (const p of squad()) Object.assign(p, { x: b.x - 1030, y: b.y });
+            hit(b, 60, 0, 0, true, S);
+            assert(b.aggro && !b.returning && b.hp < before);
+            assert.equal(op.phase, 2);
+            assert(!op.relay);
+          }
+          hit(b, 2e6, 0, 1, true, player());
+          assert.equal(b.hp, Math.floor((initialHP * (3 - i)) / 3));
+          stepActivity(1 / 60);
+        }
+        assert(!operation);
+        assert.equal(filmRun.id, 'reunion');
+        assert.equal(filmBeat(filmRun).action, 'surrender');
+        assert.equal(stamped('main'), early ? goal : 'c29.5');
+        assert(gameWon(roundTrip()));
+        assert.deepEqual(S.story.pins, ['s28', 's29']);
+        assert.equal(familyStage(0), 4);
+        assert.equal(familyStage(1), 4);
+        for (const p of squad()) assert.equal(p.rpg.xp, earnings + 4900);
+        winGeneral(op);
+        assert.equal(S.rpg.xp, earnings + 4900);
+        skipFilm(filmRun);
+        assert(!generalReady() && !fieldMarkers(4).some((o) => o.final));
+        assert(playMemory('reunion'));
+        skipFilm(filmRun);
+        menu = '';
+        const receipt = JSON.stringify(S);
+        assert(startPractice(-2));
+        assert.equal(JSON.stringify(checkpoint()), receipt);
+        for (let i = 0; i < 3; i++) {
+          cutRelay(operation);
+          hit(operation.boss, 2e6, 0, 0, true, S);
+          stepActivity(1 / 60);
+        }
+        assert(!operation && !filmRun);
+        assert.equal(JSON.stringify(S), receipt);
+        if (early) {
+          S.story.chapter = 29;
+          S.story.step = 3;
+          syncObjectives();
+          assert.equal(stamped('main'), 'c29.5');
+          assert.equal(S.rpg.xp, earnings + 4900);
+        }
+        roundTrip();
+      }
+  },
+);
+
+fieldTest(
+  'Boss pursuit uses both living scouts and keeps damage through a detour, retreat and re-engagement',
+  () => {
+    S = newPatrol();
+    S.orchard = null;
+    S.story.chapter = 5;
+    S.muted = true;
+    S.second = newScout();
+    clearScene();
+    P = hero();
+    muster();
+    const home = bosses[4];
+    const f = spawn(home.x, home.y, 4, 'boss', home);
+    Object.assign(f, { hp: Math.floor(f.hp * 0.4), phase: 2, aggro: true, intro: true, stun: 90, shield: 0 });
+    const position = (a, b = a) => {
+      Object.assign(S, { x: home.x - a, y: home.y });
+      Object.assign(S.second, { x: home.x - b, y: home.y });
+    };
+    const advance = (seconds) => {
+      for (let i = 0; i < seconds * 60; i++) {
+        S.seconds += 1 / 60;
+        think(f, 1 / 60);
+      }
+    };
+    position(1660);
+    const hp = f.hp;
+    hit(f, 41, 0, 0, true, S);
+    assert.equal(f.hp, hp - 41);
+    P.locked = f;
+    assert.equal(lockedEnemy(S), f);
+    // Pearl remains in pursuit range when Nyx crosses the boundary.
+    position(2560, 2130);
+    advance(12);
+    assert(f.aggro && !f.returning && !f.away);
+    S.second.hp = 0;
+    advance(6);
+    assert(f.aggro && f.away > 5);
+    position(2150);
+    advance(1);
+    assert(f.aggro && !f.away);
+    // Stay close to the boss a long way from the old home limit.
+    f.x = home.x - 1930;
+    advance(12);
+    assert(f.aggro && !f.returning && f.hp === hp - 41 && f.phase === 2);
+    position(3120);
+    advance(9);
+    assert(!f.aggro && f.returning && f.hp === hp - 41);
+    position(2100);
+    advance(1);
+    assert(f.aggro && !f.returning && f.hp === hp - 41 && f.phase === 2);
+    Object.assign(f, groundPoint(home));
+    position(3170);
+    advance(16);
+    assert(f.returning && f.hp === hp - 41, 'healed on arrival');
+    position(1150);
+    hit(f, 7, 0, 0, true, S);
+    assert(f.aggro && !f.returning && f.hp === hp - 48);
+    position(3170);
+    advance(21);
+    assert(!f.aggro && !f.returning && f.hp === f.max && f.phase === 1);
+    // The starter lessons still give sanctuary at the orchard.
+    S.orchard = { stage: 1, hits: 0 };
+    Object.assign(S, groundPoint(camps[4]));
+    Object.assign(S.second, { hp: 30, x: home.x - 656, y: home.y });
+    Object.assign(f, { aggro: true, attack: 'fan', targetIndex: 0, cast: 0.2 });
+    advance(1);
+    assert(f.aggro && !f.returning && guardTarget(f) === S.second);
+    Object.assign(S.second, groundPoint(camps[4]));
+    f.aggro = true;
+    advance(1);
+    assert(f.returning && !f.aggro);
+  },
+);
+fieldTest('Captains navigate around narrow posts after a 211 metre pursuit', () => {
+  S = newPatrol();
+  S.orchard = null;
+  S.muted = true;
+  S.story.chapter = 5;
+  for (const [id, i] of [
+    [36, 5],
+    [43, 6],
+    [20, 2],
+  ])
+    for (const dt of [1 / 20, 1 / 60]) {
+      const b = bosses[id];
+      clearScene();
+      P = hero();
+      const f = spawn(b.x, b.y, b.r, 'boss', b);
+      f.aggro = true;
+      P.inv = 999;
+      const p = atPoint(b, 2110, (i * TAU) / 8);
+      Object.assign(S, safeAt(p.x, p.y, 20));
+      S.seconds = 0;
+      while (S.seconds < 16 && f.aggro && !f.count) {
+        S.seconds += dt;
+        think(f, dt);
+      }
+      assert(f.aggro && f.count > 0, b.name + ' lost pursuit');
+      assert(!obstacle(f.x, f.y, f.rad));
+    }
+});
+
+// Exercise the normal cooldowns, collision, damage and manual relay controls
+// with a legal late-game build. No direct hits or invulnerability after setup.
+for (const duo of [false, true])
+  fieldTest(
+    (duo ? 'Paired scouts' : 'Solo scout') + ' can defeat the General using field controls',
+    playFinal,
+    duo,
+  );
+function playFinal(paired) {
+  globalThis.performance = { now: () => S.seconds * 1000 };
+  globalThis.cam = {};
+  globalThis.lastGun = globalThis.lastHudHints = '';
+  globalThis.lastBoss = null;
+  globalThis.hint = (i, action, key) => key;
+  globalThis.refresh = () => {};
+  camera = filmOverlay = readEncounter = openJournalTab = () => {};
+  S = newPatrol();
+  P = hero();
+  S.orchard = null;
+  S.muted = true;
+  S.story.chapter = 29;
+  S.story.step = 4;
+  S.story.films = ['general'];
+  S.rpg.xp = xpFloor(43);
+  S.dead = zones.map((z) => z.r);
+  S.seen = [16];
+  Object.assign(S, { x: 0, y: 51, med: 4, ally: -1 });
+  Math.random = seed(443);
+  if (paired) S.second = newScout();
+  clearScene();
+  populate();
+  muster();
+  for (const p of squad()) {
+    const gun = p === S ? 'freedoms_echo' : 'forgeheart';
+    const armor = p === S ? 'vest_5' : 'armor_6';
+    p.rpg.attributes = { precision: 30, vitality: 30, focus: 18, agility: 27, endurance: 13 };
+    p.rpg.skills = { guard: 8, aim: 8, medicine: 8, charge: 8, kit: 8 };
+    for (const id of [gun, armor]) {
+      if (!S.bag.includes(id)) S.bag.push(id);
+      if (!S.found.includes(id)) S.found.push(id);
+    }
+    p.active = 1;
+    p.load[1] = gun;
+    p.kit.armor = armor;
+    S.rank[gun] = 46;
+    S.rank[armor] = 4;
+  }
+  partyRest();
+  roundTrip();
+  enterSquare(0);
+  const op = operation;
+  let manual = 0,
+    dodges = 0;
+  for (let i = 0; i < 60 * 180 && operation && !menu; i++) {
+    if (i % 3 === 0)
+      for (const p of squad()) {
+        if (!p.hp) continue;
+        const b = op.boss,
+          m = motionOf(p),
+          a = angle(b, p),
+          d = dist(b, p);
+        const input = p === S ? stick : secondStick;
+        const foe = nearestEnemy(p, 650);
+        const detour = op.relay || (!clearLine(p, b) || d > 350 ? op.base : null);
+        // Circle in opposite directions. Step out of a marked lane or blast.
+        const side = p === S ? 1 : -1;
+        const turnTo = detour ? angle(p, detour) : a + side * (PI / 2 + clamp((d - 195) * 0.018, -0.9, 1.2));
+        if (op.relay && dist(p, op.relay) < 86) {
+          interact(p);
+          manual++;
+        }
+        const dodge = op.targets.length && op.timer < 0.16 && op.targets.some((t) => abs(turn(t, a)) < 0.22);
+        const impact = hazards.some((h) => h.t < 0.28 && dist(p, h) < h.r + 20);
+        if ((dodge || impact) && !m.roll && p.stamina >= 22) {
+          dash(cos(a + side * 1.56), sin(a + side * 1.56), p);
+          dodges++;
+        }
+        input.x = cos(turnTo);
+        input.y = sin(turnTo);
+        if (p === S) held = !!foe;
+        else secondHeld = !!foe;
+        if (p.hp < life(p) * 0.6 && S.med > 0) heal(p);
+        if (!op.relay && p.specialAt <= S.seconds) useSpecial(p);
+      }
+    simulate(1 / 60);
+  }
+  assert.equal(manual, 3);
+  assert(op.rounds > 5 && dodges > 3);
+  assert(gameWon(roundTrip()));
+  assert.equal(filmRun.id, 'reunion');
+}

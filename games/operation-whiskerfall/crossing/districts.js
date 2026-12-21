@@ -149,7 +149,7 @@ function marketLife() {
 // one pair of feet in depth, including when no scout is behind the roof.
 const frontageSections = (row) => max(1, Math.ceil(abs(row.slope * row.w) / 18));
 const shopDepth = (row, x, span) => frontY(row, x) - abs(row.slope) * (span * 0.5 + 32) - 4;
-function paintRows(q, t) {
+function paintRows(q, t, actors = squad()) {
   for (let row of rows) {
     let { x, base, w, h, slope, id } = row;
     if (abs(x + w / 2 - cam.x) > W / 2 / cam.z + w / 2 + 40 || abs(base - cam.y) > H / 2 / cam.z / D + 775)
@@ -163,7 +163,7 @@ function paintRows(q, t) {
         : [0.62, 0.715, 0.86][top];
     // Each shop gets its own depth and occlusion test. The source roofline
     // remains uncut. The player can walk the entire service lane behind it.
-    const obscured = squad().filter(
+    const obscured = actors.filter(
       (p) =>
         p.x > x - 152 && p.x < x + w + 152 && p.y < frontY(row, p.x) && p.y > frontY(row, p.x) - h / D - 82,
     );
@@ -180,7 +180,7 @@ function paintRows(q, t) {
         near = max(
           near,
           clamp(behind / 65, 0, 1) *
-            clamp((152 - abs(p.x - X)) / 90, 0, 1) *
+            clamp(((p.boss || p.director ? 199 : 152) - abs(p.x - X)) / 90, 0, 1) *
             clamp((h / D + 82 - behind) / 72, 0, 1),
         );
       }

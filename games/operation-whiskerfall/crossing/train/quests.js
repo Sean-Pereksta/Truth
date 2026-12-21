@@ -8,6 +8,7 @@ const stamped = (key, s = S) => (key === 'main' ? 'c' + s.story.chapter : key) +
 const takesBranch = (step, s = S) => !step.when || s.story.choices[step.when[0]] === step.when[1];
 const offeredAt = (q) => (q.ally == null ? 0 : allyGates[q.ally]);
 function available(key, s = S) {
+  if (key === 'showdown') return generalReady(s) && !atFinalGate(s);
   const q = questSeed(key, s);
   return (
     !!q &&
@@ -23,17 +24,16 @@ const benefitAt = (kind, r, s = S) =>
   s.missions.some((n) => sideStories[n]?.r === r && sideStories[n].benefit === kind);
 const familyNames = [
   ['Distant', 'Secretly communicating', 'Conflicted', 'Helping the resistance', 'Reunited'],
-  ['Hostile', 'Suspicious', 'Questioning orders', 'Secretly assisting', 'Reunited'],
+  ['Hostile', 'Suspicious', 'Questioning orders', 'Helping the resistance', 'Reunited'],
 ];
 function familyStage(parent, s = S) {
   const { chapter: c, choices: a, films } = s.story;
+  if (gameWon(s)) return 4;
   if (parent === 0) {
-    if (c > 20) return 4;
     if (c > 17 || (c > 10 && (a.promise === 0 || benefit('doctor', s) || benefit('shelter', s)))) return 3;
     if (c > 8 || films.includes('hospital') || (c > 6 && a.informant === 0)) return 2;
     return c > 1 || films.includes('letter') ? 1 : 0;
   }
-  if (c > 25) return 4;
   if (c > 19 || (c > 15 && (a.bridge === 0 || benefit('tools', s) || a.drawing === 0))) return 3;
   if (c > 14 || (c > 12 && a.drawing === 0)) return 2;
   return c > 10 || (c > 5 && benefit('tools', s)) ? 1 : 0;
@@ -114,7 +114,12 @@ function locateQuest(key) {
     const list = remainingSites(key);
     return list.sort((a, b) => teamDistance(a) - teamDistance(b))[0];
   }
-  const site = lastMeeting(stamped(key), step);
+  // Leave the approach to the command circle clear. Current and pinned
+  // quests at the plaza share this same nearby meeting point on every map.
+  const site =
+    step.r === 4 && step.place === 'plaza' && generalReady() && !S.story.stops[stamped(key)]
+      ? storySpot(4, [-155, 122, 'Whisker Crossing'])
+      : lastMeeting(stamped(key), step);
   return { ...site, name: step.who || site.name };
 }
 function taskLine(key) {
@@ -139,6 +144,7 @@ function taskLine(key) {
   return step.text;
 }
 function alreadyDone(step, s = S) {
+  if (step.type === 'general' || step.scene === 'general') return gameWon(s);
   if (step.type === 'boss') return s.dead.includes(step.boss);
   const k = jobChecks[step.type];
   return k !== undefined && jobValue({ r: step.r, k }, s) >= targets[k];
@@ -160,6 +166,7 @@ function finishChapter(key, q) {
   if (key === 'main') {
     t.chapter++;
     t.step = 0;
+    reinforceFront();
     if (q.id === 0 && S.second?.rpg.keepsake !== 'watch') S.rpg.keepsake ||= 'watch';
     if (q.id === 2 && S.ally < 0) S.ally = 0;
     if ([3, 10, 20, 27].includes(q.id)) S.med += 3;
@@ -207,6 +214,8 @@ function stepForward(key, token, answer) {
     step = trackedStep(key),
     t = S.story;
   if (!q || !step || !available(key) || token !== stamped(key)) return false;
+  if (key === 'showdown' || (key === 'main' && atFinalGate() && liberationTask())) return false;
+  if (step.type === 'general' && !gameWon()) return false;
   if (step.choice) {
     if (!integerWithin(answer, 0, step.answers.length - 1)) return false;
     t.choices[step.choice] = answer;
@@ -220,9 +229,7 @@ function stepForward(key, token, answer) {
     t.marks[token] = step.r;
   if (['find', 'puzzle', 'talk', 'repair', 'escort', 'team'].includes(step.type)) t.notes.push(token);
   const xp =
-    { puzzle: 200, repair: 350, escort: 220, team: 160, boat: 300, train: 450, defend: 250, general: 4900 }[
-      step.type
-    ] || 0;
+    { puzzle: 200, repair: 350, escort: 220, team: 160, boat: 300, train: 450, defend: 250 }[step.type] || 0;
   if (xp) partyXP(xp);
   if (step.type === 'escort') t.extractions++;
   if (step.type === 'repair') t.recovery++;
@@ -275,6 +282,7 @@ function migratePatrol(s) {
 // Imported saves only select data by id. Never render arbitrary saved text as markup.
 const filmList = [
   'opening',
+  'reunion',
   'homecoming',
   ...campaign.flatMap((q) => q.steps.filter((s) => s.scene).map((s) => s.scene)),
 ];
@@ -347,6 +355,8 @@ function validStory(s) {
     !dict(t.greetings, (k, v) => /^[a-z0-9]{1,20}$/.test(k) && integerWithin(v, 0, 1000000)) ||
     !dict(t.marks, (k, v) => stepFromStamp(k)?.r === v)
   )
+    return false;
+  if (t.films.includes('reunion') && (!t.films.includes('general') || remainingRegions(s).length))
     return false;
   if (t.memories === undefined) t.memories = {};
   if (

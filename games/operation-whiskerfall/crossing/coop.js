@@ -154,6 +154,7 @@ function guardTarget(f) {
   if (f.attack || f.rush) return f.targetIndex === 1 ? b : S;
   if (!S.hp) return b;
   if (!b.hp) return S;
+  if (f.boss && campSafety(S) !== campSafety(b)) return campSafety(S) ? b : S;
   const weight = (p, m) => dist(f, p) + (m.hide || m.roof ? 1550 : 0);
   const keep = f.targetIndex === 1 ? -36 : 36;
   let second = weight(b, secondBody) + keep < weight(S, P);

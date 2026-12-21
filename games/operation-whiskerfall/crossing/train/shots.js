@@ -14,6 +14,15 @@ function shotFrame(f, b, q) {
   }
   if (r === 'dinner' && a === 'hands') return [800, 461, 1.18];
   if (r === 'mantel') return [754 + 86 * m, 419, 1.36 - m * 0.15];
+  if (r === 'surrender') return [934 - 74 * m, 469 + 54 * m, 1.17 + 0.12 * m];
+  if (r === 'square') {
+    if (a === 'silent') return [704 + 96 * m, 404 + 46 * m, 1.31 - 0.31 * m];
+    if (a === 'embrace') return [712, 535, 1.39];
+    if (a === 'wait') return [868, 509, 1.21];
+    if (a === 'reach' || a === 'hold') return [842, 525, 1.26];
+    if (a === 'victory') return [800, 450, 1.05 - 0.05 * m];
+    return [800, 458, 1.05];
+  }
   if (r === 'window') {
     const open = a === 'arrive' ? m : +['offerBench', 'stool', 'listen', 'tomorrow'].includes(a);
     return [655 + open * 195, 433, 1.36 - open * 0.31];
@@ -70,6 +79,8 @@ function paintShot(f, b, q) {
   else if (room === 'ward' || room === 'clinic') wardShot(sc);
   else if (room === 'signal' || room === 'office' || room === 'cab') towerShot(sc);
   else if (room === 'junction') trainShot(sc);
+  else if (room === 'surrender') surrenderShot(sc);
+  else if (room === 'square') reunionShot(sc);
   else if (room === 'paper' || room === 'desk') paperShot(sc);
   else campShot(sc);
   c.restore();
@@ -80,6 +91,7 @@ function paintShot(f, b, q) {
   c.fillRect(0, H - letterbox, W, letterbox);
   if (a === 'title') openingCard(q);
   if (a === 'credits') closingCard(q);
+  if (a === 'victory') victoryCard(q);
   const out = f.beats[f.index + 1]?.room !== room;
   const fade = max(
     f.transition ? 1 - steady(f.elapsed / 0.47) : 0,
@@ -545,7 +557,7 @@ function yardShot({ t, a, q, p, draw, room }) {
         c.beginPath();
         c.rect(-61, -73, 122, 108);
         c.clip();
-        actor('General', 0, 119, 0.76, 0, { air: true, look: -0.4 });
+        whiskersSprite('pose', 0, 0, 139, 207, -1);
         c.restore();
         caption('JOIN', 0, 78, 36);
         c.restore();
@@ -719,7 +731,7 @@ function signalLever(x, y, k) {
   oval(0, -73, 22, 21, '#53352f', '#dfaf67', 6);
   c.restore();
 }
-function towerShot({ room, a, t, q, p, draw, f }) {
+function towerShot({ room, a, t, q, p, draw, f, b }) {
   const cab = room === 'cab',
     office = room === 'office';
   if (cab) expressWalls(3, t);
@@ -768,13 +780,14 @@ function towerShot({ room, a, t, q, p, draw, f }) {
       mood: office ? 'angry' : a === 'plead' ? 'cry' : 'worried',
       tail: 0.42,
     });
-    draw(office ? 'General' : 'Otto', 1031, 736, 1.99, -0.73, {
-      reach: threat + 0.4 * slam,
-      stretch: threat + 0.99 * slam,
-      tilt: a === 'plead' ? 0.12 : 0,
-      mood:
-        office || ['protest', 'strike', 'desk'].includes(a) ? 'angry' : a === 'escape' ? 'sad' : 'worried',
-    });
+    if (office) officerDialogue(t, b, q);
+    else
+      draw('Otto', 1031, 736, 1.99, -0.73, {
+        reach: threat + 0.4 * slam,
+        stretch: threat + 0.99 * slam,
+        tilt: a === 'plead' ? 0.12 : 0,
+        mood: ['protest', 'strike', 'desk'].includes(a) ? 'angry' : a === 'escape' ? 'sad' : 'worried',
+      });
     if (threat) {
       c.save();
       c.translate(944 - 85 * threat, 652 - 104 * threat);
@@ -1089,4 +1102,149 @@ function campShot({ room, t, a, p, draw, f, b }) {
       c.fillText('Trust the nurses.', 800, 469);
     }
   }
+}
+
+function surrenderShot({ t, q, draw }) {
+  c.drawImage(art['central-berlin'], 0, 0, 1600, 900);
+  c.fillStyle = '#291c37b0';
+  c.fillRect(0, 0, 1600, 900);
+  const n = q < 0.25 ? 0 : q < 0.32 ? 1 : q < 0.38 ? 2 : q < 0.46 ? 3 : q < 0.56 ? 4 : 5;
+  const hit = steady((q - 0.3) / 0.18);
+  glow(928, 491, 394, '255,159,78', 0.28);
+  oval(942, 727, 182, 24, '#1c0f219b');
+  whiskersSprite('fall', n, 945, 737, 480, -1);
+  draw('Nyx', 524, 740, 1.47, 0.79, { mood: q < 0.5 ? 'angry' : 'calm', tail: 0.27 });
+  if (hit > 0 && hit < 1) glow(922, 716, 195, '255,223,172', 0.29 * sin(PI * hit), 0.23);
+  daylight(t, 'summer', 0.47);
+}
+function reunionShot({ t, a, q, p, draw }) {
+  c.drawImage(art['central-berlin'], 0, 0, 1600, 900);
+  const early = ['silent', 'hear', 'clock'].includes(a);
+  const run = a === 'run' ? p : early ? 0 : 1;
+  const reach = a === 'reach' ? p : ['hold', 'home', 'family', 'victory'].includes(a) ? 1 : 0;
+  const echo = sin(t * 1.7) * 1.6;
+  const meet = steady((run - 0.74) / 0.26);
+  const hug = a === 'embrace' ? sin(q * PI) : 0;
+  const join = a === 'family' ? p : a === 'victory' ? 1 : 0;
+  const joy = a === 'victory' && q > 0.1;
+  const coming = run > 0 && run < 1;
+  // Steam disperses over the platform. The light catches a few petals
+  // drifting across the square after the last shot.
+  c.save();
+  for (let i = 0; i < 11; ++i) {
+    const drift = mod(0.16 * t + i * 0.112, 1);
+    glow(
+      126 + drift * 98 + 14 * cos(3 * i + t),
+      391 - drift * 145,
+      31 + drift * 64,
+      '255,222,178',
+      0.34 * (1 - drift),
+    );
+  }
+  c.restore();
+  const pearl = 1060 + 255 * run - 69 * join;
+  draw('Pearl', pearl, 719 + 14 * join, 1.5, -0.81, {
+    walk: coming || (join > 0 && join < 1) ? 0.78 : 0,
+    tail: 0.43,
+    mood: join > 0.4 ? 'joy' : 'calm',
+    tilt: -0.05 * join,
+    lean: -0.04 * join,
+  });
+  const mother = { x: 233 + 291 * run + 27 * hug, y: 576 + 170 * run, s: 0.81 + 0.92 * run };
+  const father = {
+    x: 952 + 151 * run - 87 * reach,
+    y: 538 + 114 * run + 95 * reach,
+    s: 0.68 + 0.53 * run + 0.52 * reach,
+  };
+  const left = { x: 644 + 12 * hug, y: 636 - 19 * hug + echo };
+  const right = { x: 893, y: 636 + echo };
+  if (run > 0) {
+    c.save();
+    c.globalAlpha = steady(run * 6);
+    draw('Otto', father.x, father.y, father.s, -0.83, {
+      walk: coming ? 0.58 : reach > 0 && reach < 1 ? 0.84 : 0,
+      tail: 0.46,
+      mood: joy ? 'joy' : reach > 0.74 ? 'cry' : 'worried',
+      gaze: reach > 0.65 ? 0.1 : 0.37,
+      tilt: -0.068 * reach,
+      handle: {
+        x: dissolve(father.x - 37 * father.s, right.x + 10, reach),
+        y: dissolve(father.y - 38 * father.s, right.y, reach),
+      },
+    });
+    c.restore();
+  }
+  const nyxX = 739 + 24 * run - 18 * hug;
+  const nyxLook = early
+    ? 0.63
+    : run < 1
+      ? 0.58 - 1.45 * run
+      : a === 'embrace'
+        ? -0.9
+        : a === 'wait'
+          ? -0.9 + 1.77 * p
+          : 0.87;
+  draw('Nyx', nyxX, 751, 1.57, nyxLook, {
+    arm: 1,
+    tail: 0.2,
+    mood: joy ? 'joy' : hug > 0.2 || reach > 0.6 ? 'cry' : early ? 'worried' : 'calm',
+    closed: hug > 0.39 || (a === 'hold' && p < 0.72),
+    tilt: -0.12 * hug + 0.05 * reach,
+    lean: -0.045 * hug,
+    otherHandle: { x: dissolve(nyxX - 61, left.x + 9, meet), y: dissolve(692, left.y - 1, meet) },
+    handle: { x: dissolve(nyxX + 64, right.x - 12, reach), y: dissolve(693, right.y - 2, reach) },
+  });
+  if (run > 0) {
+    c.save();
+    c.globalAlpha = steady(run * 6);
+    draw('Marta', mother.x, mother.y, mother.s, 0.89, {
+      walk: coming ? 1 : 0,
+      mood: joy ? 'joy' : meet > 0.65 ? 'cry' : 'worried',
+      closed: hug > 0.39,
+      tilt: 0.16 * hug,
+      tail: 0.41,
+      lean: 0.047 * hug,
+      cradle: 0.48 * hug,
+      handle: {
+        x: dissolve(mother.x + 45 * mother.s, left.x - 10, meet),
+        y: dissolve(mother.y - 41 * mother.s, left.y + 1, meet),
+      },
+    });
+    c.restore();
+  }
+  daylight(t, 'summer', 0.76);
+  for (let i = 1; i < 41; i++) {
+    const drift = mod(i * 0.615 + t * (0.027 + 0.009 * (i % 4)), 1);
+    const x = mod(i * 187 + drift * 216 + 29 * sin(i + t * 1.9), 1670) - 36;
+    if (x > 390 && x < 1350 && drift > 0.35 && drift < 0.77 && i % 5) continue;
+    c.save();
+    c.translate(x, drift * 957 - 28);
+    c.rotate(i + t * (0.63 + (i % 3)));
+    oval(0, 0, 2 + 1.3 * (i % 5), 1 + 2 * abs(cos(t * 2 + i)), i % 2 ? '#ffdfbedb' : '#fff3ebdb');
+    c.restore();
+  }
+}
+function victoryCard(q) {
+  c.save();
+  c.globalAlpha = steady(q * 4);
+  const size = min(W / 16.8, H / 8.9);
+  const x = W / 2,
+    y = H / 2 - min(H * 0.23, W * 0.148);
+  const w = size * 11.35,
+    h = size * 1.94;
+  c.beginPath();
+  c.roundRect(x - 0.5 * w, y - h * 0.5, w, h, size * 0.22);
+  c.fillStyle = '#0f2d30ef';
+  c.strokeStyle = '#efbf67';
+  c.lineWidth = max(1, size * 0.031);
+  c.fill();
+  c.stroke();
+  for (const sign of [-1, 1]) {
+    const anchor = x + sign * size * 4.45;
+    line(x + size * 2.48 * sign, y - size * 0.04, anchor, y - size * 0.04, '#efba5d', 2);
+    caption('✦', anchor + sign * 0.29 * size, y + size * 0.13, size * 0.48);
+  }
+  caption('Victory', x, y + 0.18 * size, size, '#ffe6a4');
+  caption('BERLIN LIBERATED    ·    FAMILY REUNITED', x, y + 0.69 * size, size * 0.31, '#fff0ce');
+  c.restore();
 }

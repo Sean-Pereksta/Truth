@@ -41,6 +41,7 @@ function newStory() {
 }
 const keeps = (p, id) => p?.rpg?.keepsake === id;
 function questSeed(key, s = S) {
+  if (key === 'showdown') return berlinChallenge;
   if (key === 'main') return campaign[s.story.chapter];
   if (/^s\d+$/.test(key)) return sideStories[Number(key.slice(1))];
 }
@@ -51,9 +52,11 @@ function trackedStep(key, s = S) {
   if (!key) return;
   const q = questSeed(key, s);
   if (!q || (key !== 'main' && sideFinished(q.id, s))) return;
+  if (key === 'main' && atFinalGate(s)) return liberationTask(s) || q.steps[s.story.step];
   return q.steps[stageOf(key, s)];
 }
 function pinQuest(key, primary) {
+  if (key === 'showdown') return false;
   if (!trackedStep(key) || !available(key) || S.story.visit || operation) return false;
   const t = S.story;
   if (primary) {
@@ -89,6 +92,10 @@ function journalPins() {
 }
 function storyStrip(boss) {
   const strip = $('lessonStrip');
+  if (operation?.boss?.director) {
+    strip.hidden = true;
+    return;
+  }
   if (operation?.rehearse) {
     const o = operation;
     strip.hidden = !o.range && !o.final;
