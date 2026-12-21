@@ -115,7 +115,7 @@ export function createMusketFX(scene){
     const norm=Math.hypot(m.vx,m.vy,m.vz)||1
     const x=m.vx/norm,y=m.vy/norm,z=m.vz/norm
     flash.position.set(m.x+x*.24,m.y+y*.24,m.z+z*.24)
-    flash.intensity=10
+    flash.intensity=7+2.4*(m.bore||2)
     for(let k=0;k<20;k++){
       const p=particles[cursor++%maxParticles]
       const cloud=k<7,spark=k>=11
@@ -126,7 +126,7 @@ export function createMusketFX(scene){
       p.vx=x*v+noise()*spread;p.vy=y*v+noise()*spread+(cloud?.42:.12);p.vz=z*v+noise()*spread
       p.kind=cloud?3:spark?1:2
       p.age=0;p.life=cloud?.72+rand()*.95:spark?.12+rand()*.23:.065+rand()*.059
-      p.size=cloud?.65+rand()*.56:spark?.023:k===7?1.58:.68-(k-8)*.16
+      p.size=cloud?.68+rand()*.56+.075*(m.bore||2):spark?.023:k===7?1.58:.68-(k-8)*.16
       p.spin=noise()*1.6;p.angle=rand()*6.28
     }
   }

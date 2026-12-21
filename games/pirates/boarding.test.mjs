@@ -7,7 +7,7 @@ import {reserveHands} from './reserve.js'
 import {muster,releaseParty,advanceParty,readyCount,standDown,awardPrize,landCaptain,crewLeft} from './boarding.js'
 import {fightTick,musketHit} from './brawl.js'
 import {assaultLimit} from './stations.js'
-import {swingRoute,clearLine,landing,pathTo} from './traversal.js'
+import {swingRoute,clearLine,landing,pathTo,splash,swim} from './traversal.js'
 
 function setup(i,j){
  const g={serial:0,ships:[]}
@@ -122,6 +122,24 @@ test('The last defending musketeer clears the ship and the full-strength prize p
  assert.deepEqual([b.faction,b.mission,b.order,b.guard,b.raid],[0,'Follow','Repair',undefined,undefined])
  assert.deepEqual([g.target,g.gold,g.prizes,a.xp],[null,340,1,1])
  assert.ok(!b.detachedMarks&&!b.detached)
+})
+
+test('A captain overboard must return to claim an empty ship and loses on drowning',()=>{
+ const {a,b}=setup(10,5)
+ b.crew=0;b.assault=0;b.musketeers=1
+ const f=muster(a,b,1)
+ releaseParty(f);finishCrossing(f)
+ const ally=f.members.find(u=>!u.foe),last=f.members.find(u=>u.foe)
+ splash(f.hero,1)
+ musketHit(f,ally,last,200)
+ assert.equal(f.foes,0)
+ assert.equal(fightTick(f,.03),'')
+ f.hero.swimming.y=0
+ f.hero.swimming.air=.01
+ assert.equal(swim(f.hero,[],.03,1),'lost')
+ assert.equal(fightTick(f,.03),'lose')
+ assert.equal(awardPrize(voyage(a,b),f),false)
+ standDown(f)
 })
 
 test('An empty Dread Flagship takes four real sailors even on a simultaneous final hit',()=>{

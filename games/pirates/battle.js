@@ -1,6 +1,10 @@
 import { active, breach, clamp, dist, enemy, hullOverlap, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
-import { hullHalf, impactZ } from './ship.js'
+import { assigned, deckGuns, gunLine, gunState, patterns } from './mounts.js'
+import { Vector3 } from '../stonefall/three.module.js'
+import { sceneryHit, hitScenery, deckLocal, timberImpact } from './scenery.js'
+import { ground } from './islands.js'
+import { hullHalf, impactZ, mastLocations, mastPart, deckObstacles } from './ship.js'
 
 // Indices match the names in voyage.ammo. Ranges are effective horizontal metres.
 const load = [
@@ -13,71 +17,261 @@ const load = [
   [74,245, 7.4,'deck',13],
   [82,210, 2.3,'rig', 9.81],
   [98,290, 4.8,'low', 9.81],
-  [54,380, 6.2,'deck',19]
+  [54,380, 6.2,'deck',19],
+  [85,65,  .3,'crew',9.81],
+  [77,210, 3.3,'deck',11]
 ]
 const random = () => Math.random()*2-1
 const gate = p => ({x:p.x, z:p.z+.28*p.r-1.7})
 export const maxGunRange=ammo=>load[ammo][1]
-export const gunRange=(s,ammo)=>clamp(s.gunRange||100,50,maxGunRange(ammo))
+export const gunRange=(s,ammo)=>s.kind===20?clamp(s.gunRange||150,60,320):clamp(s.gunRange||100,50,maxGunRange(ammo))
 export function adjustRange(s,ammo,step){
   const range=gunRange(s,ammo)
   const next=step<0?Math.ceil(range/25)-1:Math.floor(range/25)+1
-  s.gunRange=clamp(25*next,50,load[ammo][1])
+  s.gunRange=s.kind===20?clamp(25*next,60,320):clamp(25*next,50,load[ammo][1])
   return s.gunRange
 }
 // How far the captain must turn the hull. Never used to steer a projectile.
 export function broadside(s,target){
   const b=target.fort!==undefined?gate(target):target
   const {x,z}=local(s,b),side=x<0?-1:1
+  if(s.kind===20){
+    const error=Math.atan2(-x,deckGuns(s)[0].z-z),distance=dist(s,b)
+    return {side:0,error,distance,aligned:Math.abs(error)<=patterns.siege.arc&&distance<=320}
+  }
   const error=-side*Math.atan2(z,Math.abs(x))
   const span=b.length ? Math.abs(Math.cos(s.a-b.a))*b.length*.5+Math.abs(Math.sin(s.a-b.a))*b.beam*.5 : 12
   return {side,error,distance:dist(s,b),aligned:Math.abs(z)<.19*s.length+.54*span&&Math.abs(error)<.39}
 }
 const noop = () => {}
 
-export function fire(g,s,side,target,emit=noop){
+export function batteryReadiness(g,s,side,row=0){
+  let wait=Infinity,ready=0,total=0
+  if(s.kind===20){
+    const v=deckGuns(s)[0]
+    if(assigned(s,v,g.t)&&!v.empty){
+      wait=Math.max(0,Math.max(v.ready,s.disruptedUntil||0)-g.t)
+      ready=wait===0?1:0
+    }
+    return {ready,total:1,wait}
+  }
+  for(const v of gunsOnSide(s,side)){
+    if(row&&v.level!==row||!gunManned(s,v))continue
+    total++
+    const state=s.batteries?.[v.id]
+    if(state?.queued)continue
+    const legacy=s.batteries?0:s[side<0?'lastPort':'lastStarboard']+rate(s)
+    const left=Math.max(state?.ready??legacy,s.disruptedUntil||0)-g.t
+    if(left<=0)ready++
+    wait=Math.min(wait,Math.max(0,left))
+  }
+  return {ready,total,wait}
+}
+
+// Recycle the high-volume loads only. Keep the pool outside the voyage
+// so neither a long session nor a large battle can inflate a save.
+const pools=new WeakMap()
+function pool(g){
+ let cache=pools.get(g)
+ if(!cache){cache=[];pools.set(g,cache)}
+ return cache
+}
+function pellet(g,b,x,y,z){
+ const v=pool(g).pop()||{}
+ v.x=b.x;v.z=b.z;v.y=b.y
+ v.vx=x;v.vy=y;v.vz=z;v.gravity=b.gravity;v.life=b.life
+ v.faction=b.faction;v.source=b.source;v.ammo=b.ammo
+ v.power=b.power;v.gun=b.gun;v.top=b.top;v.manual=b.manual
+ v.travel=0;v.targetFlag=b.targetFlag
+ g.balls.push(v)
+}
+// All shots enter the same swept ballistic simulation. A canister opens
+// into individual pellets at the muzzle, not an area effect at the target.
+function discharge(g,b,emit,k){
+  const balls=g.balls??=[]
+  const count=b.ammo===9?13:b.ammo===2?8:1
+  if(count===1)balls.push(b)
+  else{
+    const cone=b.ammo===9?.285:.135
+    const speed=Math.hypot(b.vx,b.vz)
+    b.power*=2/count
+    for(let i=0;i<count;i++){
+      const angle=i?cone*random():0
+      pellet(g,b,b.vx-b.vz*angle,b.vy+(i?random()*speed*cone*.46:0),b.vz+b.vx*angle)
+    }
+  }
+  if(k){
+    const d=Math.hypot(b.vx,b.vy,b.vz)
+    emit('cannon',{x:b.x,y:b.y,z:b.z},{x:b.vx/d,y:b.vy/d,z:b.vz/d},k)
+  }
+}
+
+// The optional practice guide uses the same nominal muzzle, ship velocity
+// and gravity as a live shot. Only the live firing path rolls dispersion.
+export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0){
+  const [speed,range,,aim,gravity]=load[ammo]
+  const height={hull:2.35,low:1.48,rig:11,crew:5.15,deck:5.4}[aim]
+  const muzzle=point(s,gun.portX+gun.side*.8,gun.z)
+  muzzle.y=gun.portY
+  const angle=s.a+yawError
+  const vx=gun.side*Math.cos(angle)*speed,vz=-gun.side*Math.sin(angle)*speed
+  const flight=(sight-s.beam*.5)/speed
+  const vy=(height-muzzle.y)/flight+.5*gravity*flight+riseError*speed*.43
+  return {...muzzle,vx:vx-s.speed*Math.sin(s.a),vy,vz:vz-s.speed*Math.cos(s.a),
+    gravity,life:(range+22)/speed,faction:s.faction,source:s.id,ammo,power:1,gun:gun.id}
+}
+
+function broadGun(g,s,gun,ammo,sight,emit,individual,targetFlag){
+  const state=gunState(s,gun.id)
+  delete state.queued
+  if(!active(s)||!gunManned(s,gun)||g.t<s.disruptedUntil||state.ready>g.t)return
+  const spread=.009+(g.weather||0)*.016+.016*state.damage
+  const ball=broadPath(s,gun,ammo,sight,random()*spread,random()*spread)
+  ball.targetFlag=targetFlag
+  state.fired=g.t;state.ready=g.t+rate(s)*(1+.6*state.damage)
+  state.ammo=ammo;state.angle=Math.atan2(ball.vy,load[ammo][0])
+  const flash=individual||gun.index%Math.ceil(gun.count/5)===0
+  discharge(g,ball,emit,flash?(ammo===4?1.22:.84):0)
+}
+
+export function siegeTarget(g,s){
+  const chosen=g.target<0?g.ports[-1-g.target]:g.ships.find(t=>t.id===g.target&&active(t))
+  if(chosen&&enemy(g,s,chosen))return chosen
+  let nearest,reach=321
+  for(const b of g.ships){
+    if(b===s||Math.abs(s.x-b.x)>reach||Math.abs(s.z-b.z)>reach||!active(b)||!enemy(g,s,b))continue
+    const d=dist(s,b)
+    if(d<reach&&siegeAim(s,b)){nearest=b;reach=d}
+  }
+  return nearest
+}
+
+// The bow cannon rests well ahead of the hull centre. Estimate flight to
+// the near wall of a moving ship, then rotate the launch vector back into
+// the pitching deck frame. After launch the projectile is unguided.
+export function siegeAim(s,target){
+  const v=deckGuns(s)[0],spec=patterns.siege
+  const {pivot}=gunLine(s,v)
+  const fort=target?.fort!=null
+  const aim=fort?gate(target):target||point(s,0,-gunRange(s,7))
+  const range=dist(s,aim)
+  if(range>320)return
+  const ownX=Math.sin(s.a)*s.speed,ownZ=Math.cos(s.a)*s.speed
+  const leadX=target?.speed?-Math.sin(target.a)*target.speed:0
+  const leadZ=target?.speed?-Math.cos(target.a)*target.speed:0
+  const dir=new Vector3()
+  let time=dist(pivot,aim)/spec.speed
+  for(let i=0;i<4;i++){
+    const x=aim.x+leadX*time-pivot.x,z=aim.z+leadZ*time-pivot.z
+    const span=Math.hypot(x,z)
+    if(span<spec.length+1)return
+    let wall=0
+    if(target?.deck){
+      const radial=Math.atan2(x,z)-target.a
+      wall=Math.min(.5*target.beam/Math.max(.001,Math.abs(Math.sin(radial))),
+        .46*target.length/Math.max(.001,Math.abs(Math.cos(radial))))
+    }
+    const distance=Math.max(spec.length+1,span-wall)
+    dir.set(x*distance/span+ownX*time,(fort?3.3:1.76)-pivot.y+4.905*time*time,
+      z*distance/span+ownZ*time)
+    time=(dir.length()-spec.length)/spec.speed
+  }
+  if(s.view){
+    const m=s.view.matrixWorld.elements,{x,y,z}=dir
+    dir.set(x*m[0]+y*m[1]+z*m[2],x*m[4]+y*m[5]+z*m[6],x*m[8]+y*m[9]+z*m[10])
+  }else dir.applyAxisAngle(new Vector3(0,1,0),-s.a)
+  dir.normalize()
+  const yaw=Math.atan2(-dir.x,-dir.z),elevation=Math.asin(dir.y)
+  if(Math.abs(yaw)>spec.arc||elevation<-.29||elevation>.54)return
+  return {yaw,elevation}
+}
+
+export function fire(g,s,side,target,emit=noop,mode='full'){
   if(!active(s)||s.crew<1) return 'No gun crews available'
+  if(g.t<s.disruptedUntil)return 'Gun crews recovering'
   const stamp=side<0?'lastPort':'lastStarboard'
-  const wait=rate(s)-(g.t-s[stamp])
-  if(wait>0) return 'Reloading · '+Math.ceil(wait)+'s'
   const flagship=s.id===g.flag
   const fort=target && target.fort!==undefined
-  // Veteran gun crews can punish a ship that stays alongside. Start with
-  // round shot, then use heavy shot on every third close-range broadside.
   const close=!flagship&&!fort&&target&&s.rows>=2&&dist(s,target)<=100
-  const ammo=flagship?g.ammo:close&&s.closeVolleys===2?4:0
-  const [speed,range,,aim,gravity]=load[ammo]
+  const ammo=flagship?g.ammo:s.aiAmmo??(close&&s.closeVolleys===2?4:0)
   if(target){
     if(!enemy(g,s,target)) return 'Declare war before firing on this flag'
     if(fort?target.fort<=0:!active(target)) return 'Target already defeated'
   }
+  if(s.kind===20){
+    const v=deckGuns(s)[0]
+    if(!assigned(s,v,g.t))return v.damage>=1?'Siege gun wrecked':'Bow gun unavailable'
+    if(v.ready>g.t)return 'Reloading · '+Math.ceil(v.ready-g.t)+'s'
+    if(v.empty)return 'Reload the bow gun'
+    const aim=siegeAim(s,target)
+    if(!aim)return 'Point the bow at the target · 320 m maximum'
+    Object.assign(v,aim)
+    const {muzzle,dir}=gunLine(s,v)
+    fireMount(g,s,v,muzzle,dir,emit)
+    g.balls.at(-1).targetFlag=target?.faction
+    v.empty=false;v.loading=g.t;v.ready=g.t+patterns.siege.reload*(1+.55*v.damage)
+    if(fort&&flagship)g.engagedFort=target.id
+    return ''
+  }
+  if(!s.batteries){
+    // Preserve the reload clocks from saves made before independent guns.
+    for(const dir of [-1,1]){
+      const ready=s[dir<0?'lastPort':'lastStarboard']+rate(s)
+      if(ready>g.t)for(const v of gunsOnSide(s,dir))gunState(s,v.id).ready=ready
+    }
+    s.batteries??={}
+  }
   const row=flagship?g.decks:0
   const guns=gunsOnSide(s,side).filter(v=>(!row||v.level===row)&&gunManned(s,v))
   if(!guns.length)return 'No staffed, dry guns on this battery'
-  // Fixed bores follow the hull. Elevation comes from the chosen sight and
-  // ammunition alone, so the captain must lead the target and judge range.
-  const sight=gunRange(s,ammo),spread=.009+(g.weather||0)*.016
-  const height={hull:2.35,low:1.48,rig:11,crew:5.15,deck:5.4}[aim]
-  g.balls??=[]
-  for(const gun of guns){
-    const muzzle=point(s,gun.portX+side*.8,gun.z)
-    muzzle.y=gun.portY
-    const angle=s.a+random()*spread
-    const vx=side*Math.cos(angle)*speed,vz=-side*Math.sin(angle)*speed
-    const flight=(sight-s.beam*.5)/speed
-    const vy=(height-muzzle.y)/flight+.5*gravity*flight+random()*spread*speed*.43
-    g.balls.push({...muzzle,vx,vy,vz,gravity,life:(range+22)/speed,
-      faction:s.faction,source:s.id,ammo,power:1,gun:gun.id})
-    if(gun.index%Math.ceil(gun.count/5)===0)
-      emit('cannon',muzzle,{x:vx/speed,y:vy/speed,z:vz/speed},ammo===4?1.22:.84)
+  const available=guns.filter(v=>!s.batteries[v.id]?.queued&&!(s.batteries[v.id]?.ready>g.t))
+  if(!available.length){
+    const {wait}=batteryReadiness(g,s,side,row)
+    return Number.isFinite(wait)?'Reloading · '+Math.ceil(wait)+'s':'Rolling fire under way'
+  }
+  if(mode==='single'){
+    available.sort((a,b)=>Math.abs(a.z)-Math.abs(b.z)||a.level-b.level)
+    available.length=1
+  }
+  if(mode==='rolling')available.sort((a,b)=>a.z-b.z)
+  const sight=gunRange(s,ammo)
+  for(const [i,gun] of available.entries()){
+    if(i&&mode==='rolling'){
+      gunState(s,gun.id).queued=true
+      const queue=s.roll??=[]
+      queue.push({id:gun.id,side,ammo,sight,targetFlag:target?.faction,time:g.t+i*Math.min(.135,3/available.length)})
+    }else broadGun(g,s,gun,ammo,sight,emit,mode!=='full',target?.faction)
   }
   if(close)s.closeVolleys=((s.closeVolleys||0)+1)%3
   if(target&&(flagship||target.deck&&target.id===g.flag)){
     g.gunfireUntil=g.t+Math.max(12,rate(s)+2)
     if(fort)g.engagedFort=target.id
   }
-  s[stamp]=g.t
+  if(mode!=='single'){
+    s[stamp]=g.t
+    s.slip=(s.slip||0)-side*Math.min(.68,available.length*.036)
+  }
   return ''
+}
+
+export function mountPath(s,v,muzzle,dir,scatter=0){
+  const spec=patterns[v.type],ammo=spec.rack[v.load]
+  const speed=spec.speed
+  const vx=(dir.x+(scatter?scatter*random():0))*speed-Math.sin(s.a)*s.speed
+  const vz=(dir.z+(scatter?scatter*random():0))*speed-Math.cos(s.a)*s.speed
+  const vy=(dir.y+(scatter?scatter*random():0))*speed
+  const gravity=ammo===8?9.81:load[ammo][4]
+  const maxFlight=ammo===8?14:(load[ammo][1]+15)/speed
+  return {x:muzzle.x,y:muzzle.y,z:muzzle.z,vx,vy,vz,gravity,life:maxFlight,
+    faction:s.faction,source:s.id,ammo,power:spec.power,gun:v.id,top:true,manual:!!v.manual,siege:v.type==='siege'}
+}
+
+export function fireMount(g,s,v,muzzle,dir,emit=noop,pro=false){
+  const shot=mountPath(s,v,muzzle,dir,v.manual?0:v.type==='siege'?.0015:pro?.004:.016)
+  discharge(g,shot,emit,Math.sqrt(shot.power))
+  if(shot.siege)s.speed-=Math.min(1.55,Math.max(0,s.speed)*.3)
+  v.fired=g.t;v.empty=true;v.ready=0
+  g.gunfireUntil=g.t+12
 }
 
 // Surface impacts survive a save, but never take on water or spend timber.
@@ -90,9 +284,73 @@ function scar(s,x,y,z,size){
   marks.push(mark)
 }
 
+export function impactFace(s,b,p){
+  const speed=Math.hypot(b.vx,b.vz)||1
+  const side=Math.abs(b.vx*Math.cos(s.a)-b.vz*Math.sin(s.a))/speed
+  const along=(b.vz*Math.cos(s.a)+b.vx*Math.sin(s.a))/speed
+  if(p.z>.43*s.length&&along<-.48)return 'stern'
+  if(p.z<-.36*s.length&&along>.48)return 'bow'
+  return side<.76?'glance':'beam'
+}
+
+function fragment(g,b,emit,power){
+  emit('cannon',b,{x:0,y:1,z:0},power)
+  const count=b.ammo===10?18:10
+  const piece={x:b.x,y:b.y+.2,z:b.z,life:.26,gravity:14,faction:b.faction,source:b.source,power:.14,ammo:9}
+  for(let i=0;i<count;i++){
+    const a=i*6.283/count
+    pellet(g,piece,31*Math.sin(a),4+random()*8,31*Math.cos(a))
+  }
+}
+
+function woundGear(g,s,b,p,emit,face){
+  const parts=s.parts??={},a=b.ammo
+  let shattered=false
+  const force=(a===4?.68:a===7?.57:a===5||a===8?.54:a===10?.49:.35)*b.power
+  const harm=(key,n)=>{
+    const was=parts[key]||0
+    parts[key]=clamp(was+n)
+    if(was<1&&parts[key]===1)shattered=true
+  }
+  const y=b.y-s.deck
+  const places=mastLocations(s)
+  if(a===1||a===6||y>1.65){
+    const nearest=places.reduce((u,v)=>Math.abs(p.z-u*s.length)<Math.abs(p.z-v*s.length)?u:v)
+    const key=mastPart(s,places.indexOf(nearest))
+    harm('rigging',(a===6?.17:.08)*b.power)
+    harm(key,(a===1?.37:.16)*b.power)
+    if(key==='fore'||places.length===1)harm('nest',.26*b.power)
+    return shattered
+  }
+  if(face==='stern')harm('rudder',force*1.23)
+  if(face==='stern'||p.z>s.length*.27&&y>-.62)harm('wheel',force)
+  if(y>-.2){
+    if(!g.launchRaid&&g.link&&(s.id===g.link||s.id===g.flag))harm('ropes',force*.46)
+  }
+  if(b.y<2.65&&Math.abs(p.z)<s.length*.13)harm('pumps',force*.14)
+  if((a===5||a===3||a===8||a===7)&&Math.abs(p.z-.115*s.length)<2){
+    const primed=!(parts.powder>=1)
+    harm('powder',force)
+    if(primed&&parts.powder>=1){
+      s.hp=Math.max(0,s.hp-s.max*.045)
+      s.fire=clamp(s.fire+.18)
+      fragment(g,b,emit,1.9)
+    }
+  }
+  const gun=y>=-.6?deckGuns(s).find(v=>Math.abs(v.z-p.z)<1.38&&Math.abs(v.x-p.x)<1.7):
+    gunsOnSide(s,p.x<0?-1:1).find(v=>Math.abs(v.portY-b.y)<.74&&Math.abs(v.z-p.z)<.94)
+  if(gun){
+    const state=gun.type?gun:gunState(s,gun.id)
+    state.damage=clamp(state.damage+force*(a===7||a===10?2.15:1.48))
+    if(state.damage>=1)emit('spark',b,{x:0,y:1,z:0},.72)
+  }
+  return shattered
+}
+
 function hit(g,b,s,where,emit){
   const n=b.power, a=b.ammo
-  const rigging=a===1||a===6, grape=a===2, heavy=a===4, shell=a===5
+  const rigging=a===1||a===6, grape=a===2||a===9, heavy=a===4, shell=a===5||a===10
+  const face=impactFace(s,b,where)
   const above=b.y>s.deck+.4
   // A square hit at close range is what makes heavy shot dangerous.
   const incidence=Math.abs(b.vx*Math.cos(s.a)-b.vz*Math.sin(s.a))/(Math.hypot(b.vx,b.vz)||1)
@@ -101,8 +359,9 @@ function hit(g,b,s,where,emit){
   const low=b.y<=2.7
   const crushing=heavy&&!above?close*square:0
   let damage=load[a][2]*(1+random()*.13)*n
+  if(b.siege)damage*=10
   if(!rigging&&!grape){
-    damage*=.70+.30*incidence
+    damage*=face==='stern'?1.75:face==='bow'?1.25:face==='glance'?.65+.24*incidence:1
     if(a!==7)damage*=1-.27*clamp((b.travel-100)/170)
     damage*=1+crushing*(low?1.55:1.15)
   }
@@ -110,37 +369,98 @@ function hit(g,b,s,where,emit){
   if(above&&!grape&&!rigging) damage*=.57
   if(a!==7) damage/=1+s.refit[0]*.09
   s.hp=Math.max(0,s.hp-damage)
+  const shattered=!grape&&woundGear(g,s,b,where,emit,face)
+  if(!grape&&!rigging&&!above){
+    const weight=damage*(low?2:1)
+    s.trimImpulse=(s.trimImpulse||0)-where.z/s.length*weight
+    s.heelImpulse=(s.heelImpulse||0)+where.x/s.beam*weight
+    s.trim=s.trimImpulse<0?-1:1
+    s.sinkSide=s.heelImpulse<0?-1:1
+  }
+  if(shell||a===8)fragment(g,b,emit,a===8?1.4:1)
+  if(face==='stern'&&!grape&&!rigging&&b.ammo!==5&&b.ammo!==8&&b.ammo!==10){
+    b.rake=s.id
+    b.life=Math.min(b.life,s.length/Math.hypot(b.vx,b.vz))
+    s.crew=Math.max(0,s.crew-(a===7?2:1))
+  }
   if(rigging) s.rig=clamp(s.rig-(a===1?.027:.041)*n,.14,1)
   if(a===3) s.fire=clamp(s.fire+.107*n)
   if(a===8||shell) s.fire=clamp(s.fire+.018*n)
-  const casualties=grape?.93:shell||a===8?.36:above?.16:.045
+  const casualties=grape?(s.id===b.source||g.exposed?.(s)?0:.93):shell||a===8?.36:above?.16:.045
   s.crew=Math.max(0,s.crew-Math.floor(Math.random()+casualties*n))
-  const chance=a===7?.35:heavy?.28+.20*crushing:shell?.23:a===0?.115:.08
+  const chance=(a===7?.35:heavy?.28+.20*crushing:shell?.23:a===0?.115:.08)+(a!==7&&b.y<=1.93?.095:0)
+  let burst
   if(!rigging&&!grape&&!above){
     const y=clamp(b.y,1.68,s.deck-.26)
     const z=impactZ(s,clamp(where.z,-s.length*.468,s.length*.468),y)
     const x=(where.x<0?-1:1)*hullHalf(s,z,y)
-    let opening
-    if(Math.random()<1-(1-chance)**n){
+    let opening,prior
+    if(b.siege){
+      const radius=2.2+.4*square
+      prior=s.holes.slice()
+      opening=breach(s,x,y,z,radius)
+      if(opening){
+        opening.progress=0
+        s.heavyUntil=g.t+2.2
+      }
+    }else if(Math.random()<1-(1-chance)**n){
       const size=(heavy?.79+.26*crushing:a===7?.72:shell?.69:.4)+random()*.09
+      prior=s.holes.slice()
       opening=breach(s,x,y,z,size)
     }
     if(!opening)scar(s,x,y,z,heavy?.46+.10*crushing:shell||a===8?.43:a===7?.38:.34)
+    else if(!prior.includes(opening)){
+      // Keep the transient fracture animation out of saves. An enlarged
+      // opening must never flash back to intact boards.
+      Object.defineProperties(opening,{
+        burstAt:{value:g.t,configurable:true},burstSize:{value:opening.size,configurable:true}
+      })
+    }
+    burst=timberImpact(s,b,opening||{x,y,z},opening?.size||0)
+    if(opening&&b.siege)emit('spark',burst.p,burst.d,1.5)
+  }else{
+    const p=deckLocal(s,b)
+    const overhead=p.y>s.deck||s.id===b.source
+    if(!overhead)p.x=(p.x<0?-1:1)*hullHalf(s,p.z,p.y)
+    burst=timberImpact(s,b,p,0,overhead?{x:0,y:1,z:0}:null)
   }
   if(!b.faction) s.lastHit=g.t
-  emit('wood',b,{x:b.vx*.011,y:.34,z:b.vz*.011},crushing>.66?1.6:heavy||shell?1.23:grape?.38:.83)
+  emit('wood',burst.p,burst.d,b.siege?2.4:crushing>.66?1.6:shattered?1.5:heavy||shell?1.23:grape?.38:.83)
 }
 
-function impact(g,b,emit){
+function deckContact(b,from,nearby){
+  let first
+  for(const s of nearby(b)){
+    if(!active(s)||s.id===b.source&&!b.top)continue
+    const bound=s.length*.5+3
+    if(Math.abs(b.x-s.x)>bound||Math.abs(b.z-s.z)>bound||
+      Math.min(from.y,b.y)>s.deck+5||Math.max(from.y,b.y)<s.deck-5&&s.id!==b.rake)continue
+    const contact=sceneryHit(s,from,b)
+    if(contact&&(!first||contact.t<first.t))first=contact
+  }
+  return first
+}
+
+function impact(g,b,emit,nearby){
   if(b.y<=0){
     b.y=0
     emit('water',b,{x:0,y:1,z:0},.84)
     return true
   }
-  for(const s of g.ships){
+  for(const s of nearby(b)){
     const radius=.54*s.length
-    if(Math.abs(s.x-b.x)>radius||Math.abs(s.z-b.z)>radius||s.id===b.source||
-      !active(s)||!enemy(g,b,s)) continue
+    if(Math.abs(s.x-b.x)>radius||Math.abs(s.z-b.z)>radius||
+      !active(s)||s.id===b.rake) continue
+    if(s.id===b.source){
+      // A swivel firing inward can strike its own crew, spars or planks.
+      if(!b.top||b.y>s.deck+6)continue
+      const p=deckLocal(s,b)
+      if(Math.abs(p.z)>s.length*.5||Math.abs(p.x)>hullHalf(s,p.z))continue
+      const height=p.y-s.deck
+      if(height>.02&&!deckObstacles(s).some(r=>r.h>height&&Math.abs(p.x-r.x)<r.w/2&&Math.abs(p.z-r.z)<r.d/2))continue
+      hit(g,b,s,p,emit)
+      return true
+    }
     const p=local(s,b)
     if(Math.abs(p.z)>s.length*.5) continue
     if(b.y>s.deck+1.75){
@@ -148,43 +468,101 @@ function impact(g,b,emit){
       if((b.ammo!==1&&b.ammo!==6)||b.y>s.deck+s.length*.64||
         Math.abs(p.z)>s.length*.41||Math.abs(p.x)>s.beam*.8) continue
     }else if(Math.abs(p.x)>hullHalf(s,p.z,b.y)) continue
-    // A ball high enough to clear the rail continues across the deck.
-    // Grape still spreads over the watch even when its centre misses.
-    else if(b.y>s.deck+.86&&b.ammo!==2&&g.exposed?.(s))continue
+    // Broken sections open an actual line of fire. The swept test handles
+    // planks, crates and barrels before any non-destructible deck fitting.
+    else if(b.y>s.deck-3){
+      const at=deckLocal(s,b),height=at.y-s.deck
+      if(height>.035&&!deckObstacles(s).some(r=>!r.kind&&height<=r.h&&
+        Math.abs(at.x-r.x)<r.w*.5&&Math.abs(at.z-r.z)<r.d*.5))continue
+    }
     hit(g,b,s,p,emit)
-    return true
+    return !b.rake
   }
   if(b.y>13) return false
   for(const p of g.ports){
+    if(Math.abs(b.x-p.x)>p.r+5||Math.abs(b.z-p.z)>p.r+27)continue
     if(Math.abs(b.x-p.x)>17||Math.abs(b.z-p.z-.28*p.r+1.7)>10||
       p.fort<=0||!enemy(g,b,p)) continue
-    const factor=b.ammo===8?.55:b.ammo===5?.32:.16
+    if([5,8,10].includes(b.ammo))fragment(g,b,emit,1.2)
+      const factor=b.siege?1.24:b.ammo===8?.55:b.ammo===5?.32:.16
     p.fort=Math.max(0,p.fort-load[b.ammo][2]*factor*b.power)
     emit('wood',b,{x:0,y:1,z:0},1.07)
     return true
+  }
+  if(b.top&&b.y<=8)for(const p of g.ports){
+    if(Math.abs(b.x-p.x)>p.r||Math.abs(b.z-p.z)>p.r+27)continue
+    if(ground(p,b.x-p.x,b.z-p.z)>=b.y){
+      if([5,8,10].includes(b.ammo))fragment(g,b,emit,1.1)
+      emit('wood',b,{x:0,y:1,z:0},.61)
+      return true
+    }
   }
   return false
 }
 
 export function shots(g,dt,emit=noop){
+  for(const s of g.ships)if(s.roll){
+    let count=0
+    for(const shot of s.roll){
+      if(shot.time>g.t){s.roll[count++]=shot;continue}
+      const v=gunsOnSide(s,shot.side).find(g=>g.id===shot.id)
+      if(v)broadGun(g,s,v,shot.ammo,shot.sight,emit,true,shot.targetFlag)
+    }
+    if(count)s.roll.length=count
+    else delete s.roll
+  }
   if(!g.balls?.length||dt<=0) return
   // Bounded substeps keep the fastest shot from tunneling through a cutter.
   const steps=Math.ceil(dt*50), h=dt/steps
+  // Hash large fleets only while shots are in flight. Overlap each
+  // hull into adjacent cells so crossing a boundary never drops a hit.
+  const cells=new Map(),key=(x,z)=>x+65536*z
+  const partition=g.ships.length>18&&g.balls.length>7,empty=[]
+  if(partition)for(const s of g.ships){
+    const radius=.54*s.length
+    for(let i=Math.floor((s.x-radius)/100);i<=Math.floor((s.x+radius)/100);i++)
+      for(let j=Math.floor((s.z-radius)/100);j<=Math.floor((s.z+radius)/100);j++){
+        const id=key(i,j)
+        if(!cells.has(id))cells.set(id,[])
+        cells.get(id).push(s)
+      }
+  }
+  const nearby=partition?b=>cells.get(key(Math.floor(b.x/100),Math.floor(b.z/100)))||empty:()=>g.ships
   let keep=0
+  const from={x:0,y:0,z:0}
   for(const b of g.balls){
+    // Keep the campaign truce rule for a salvo already ordered against
+    // that flag. A friendly ship sailing into a hostile salvo is still hit.
+    if(b.targetFlag!=null&&!enemy(g,b,{faction:b.targetFlag}))continue
     const distance=Math.hypot(b.vx,b.vz)*h
     for(let j=0;j<steps;j++){
       b.travel=(b.travel||0)+distance
-      const from=g.hitCrew?{x:b.x,y:b.y,z:b.z}:null
+      from.x=b.x;from.y=b.y;from.z=b.z
       b.x+=b.vx*h
       b.z+=b.vz*h
       b.y+=(b.vy-.5*b.gravity*h)*h
       b.vy-=b.gravity*h
       b.life-=h
-      if((from&&g.hitCrew(b,from))||impact(g,b,emit)){ b.life=0;break }
+      const contact=deckContact(b,from,nearby)
+      if(contact){
+        // Clip the body sweep at the first intact piece of cover. A sailor
+        // on the near side can be hit, but nobody behind it takes that hit.
+        b.x=from.x+(b.x-from.x)*contact.t
+        b.y=from.y+(b.y-from.y)*contact.t
+        b.z=from.z+(b.z-from.z)*contact.t
+      }
+      const struck=g.hitCrew?.(b,from)
+      if(contact&&(!struck||b.rake||b.ammo===7)){
+        hitScenery(g,contact,b,emit)
+        if(b.ammo===5||b.ammo===8||b.ammo===10)fragment(g,b,emit,b.ammo===8?1.4:1)
+        b.life=0;break
+      }
+      if(struck&&[5,8,10].includes(b.ammo))fragment(g,b,emit,1)
+      if((struck&&!(b.rake||b.ammo===7))||impact(g,b,emit,nearby)){ b.life=0;break }
       if(b.life<=0) break
     }
     if(b.life>0) g.balls[keep++]=b
+    else if((b.ammo===2||b.ammo===9)&&pool(g).length<1200)pool(g).push(b)
   }
   g.balls.length=keep
 }

@@ -73,16 +73,18 @@ function rig(t){
 test('Battle theme fades smoothly, stays on the same stream during boarding and pauses after fading out',t=>{
  const {s,step,a}=rig(t)
  assert.ok(a.src.endsWith('/piratetheme.mp3')&&a.loop)
- a.duration=400;a.currentTime=0;a.onloadedmetadata()
- assert.equal(a.currentTime,5.1)
+ a.duration=400;a.currentTime=28
  step(0,'peace')
  assert.ok(a.paused)
  step(1,'battle')
+ assert.equal(a.currentTime,0)
  assert.equal(s.score,'theme')
+ a.currentTime=16
  const plays=a.plays,gain=s.theme.bus.gain
  assert.ok(gain.value>0&&gain.time>.2)
  assert.equal(s.calm.gain.value,0)
  step(3,'boarding')
+ assert.equal(a.currentTime,16)
  assert.equal(a.plays,plays)
  assert.equal(gain.at,1)
  step(4,'peace')
@@ -90,17 +92,32 @@ test('Battle theme fades smoothly, stays on the same stream during boarding and 
  assert.ok(gain.time>.4&&!a.paused)
  assert.equal(s.calm.gain.value,1)
  step(5,'battle')
+ assert.equal(a.currentTime,0)
+ a.currentTime=7.5
  assert.equal(a.plays,plays)
  assert.ok(gain.value>0)
  step(6,'peace')
  step(11,'peace')
  assert.ok(a.paused)
  step(12,'battle')
+ assert.equal(a.currentTime,0)
  assert.equal(a.plays,plays+1)
  s.volume(0,.75)
  assert.equal(s.music.gain.value,0)
  assert.equal(s.fx.gain.value,.75)
 })
+test('Menus and boarding preserve the current battle, while a fresh battle starts at zero',t=>{
+ const {a,step}=rig(t)
+ step(0,'audition');a.currentTime=4
+ step(1,'pause');step(3,'battle')
+ assert.equal(a.currentTime,0)
+ a.currentTime=37
+ step(4,'battle');step(5,'pause');step(7,'pause');step(9,'boarding')
+ assert.equal(a.currentTime,37)
+ step(10,'battle');step(11,'port');step(12,'boarding')
+ assert.equal(a.currentTime,0)
+})
+
 test('The sailing synth stays silent through slow loads, boarding and battle music tests',t=>{
  const {s,step,a}=rig(t)
  s.bar=()=>assert.fail('No synthesized music in combat')

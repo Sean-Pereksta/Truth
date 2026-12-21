@@ -8,19 +8,21 @@ import {boardingWatch} from './crew.js'
 // The muster and renderer share these exact ship-local coordinates.
 const berths=new WeakMap(),views=new WeakMap()
 function layout(s){
- const spaces=[],hatch=s.length*.22,step=s.rows===1?1:1.45
+ const spaces=[],hatch=s.length*.22,step=s.kind===4||s.kind===9?.915:s.rows===1?1:1.45
  for(let level=1;level<=s.rows;level++){
   const y=s.deck-2.65*level,boxes=deckObstacles(s,level)
   const guns=gunsOnSide(s,1).filter(g=>g.level===level)
   // Both sides mirror each other. Keep a central passage around the masts
   // and clear of the companionway, working gun crews and pump stations.
-  for(let row=Math.ceil(-.43*s.length/step);row<=.396*s.length/step;row++){
-   const z=row*step,half=hullHalf(s,z+.4*Math.sign(z),y)
-   for(let x=1.12;x+.5<=half;x+=step){
+  // The corvette has just one deck. Line the spare hands up between gun ports.
+  const stride=s.kind===9?.74*s.length/(2*guns.length):step
+  for(let row=Math.ceil(-.43*s.length/stride);row<=.404*s.length/stride;row++){
+   const z=row*stride,half=hullHalf(s,z+.4*Math.sign(z),y)
+   for(let x=step<1?1.01:1.12;x+.5<=half;x+=step){
     if(Math.abs(z-hatch)<2&&x<half*.2+.72)continue
     // Each berth needs an exit into the aisle. A gap behind a barrel can
     // fit a standing model while leaving it trapped between two carriages.
-    if(boxes.some(b=>Math.abs(z-b.z)<b.d*.5+.4&&b.x+b.w*.5+.4>1.12&&x>b.x-b.w*.5-.4))continue
+    if(boxes.some(b=>Math.abs(z-b.z)<b.d*.5+.4&&b.x+b.w*.5+.4>(step<1?1.01:1.12)&&x>b.x-b.w*.5-.4))continue
     if(guns.some(g=>Math.abs(z-g.z)<.76&&Math.abs(x-g.x)<.76))continue
     if(level===s.rows&&z>=-.23*s.length-.67&&z<=.115*s.length+.67&&
        Math.abs(x-Math.min(1.22,s.beam*.128))<.71)continue
@@ -49,7 +51,9 @@ function layout(s){
 export function reserveHands(s){
  let plan=berths.get(s)
  if(!plan)berths.set(s,plan=layout(s))
- const n=Math.max(0,s.crew-boardingWatch(s).length),k=s.assault||0
+ // Visible swivel crews already have a station above and must not also
+ // appear as idle hands on the gun deck.
+ const n=Math.max(0,s.crew-boardingWatch(s).length-(s.gunWatch?.length||0)),k=s.assault||0
  if(n!==plan.n||k!==plan.k){
   plan.n=n;plan.k=k
   plan.list=Object.freeze(plan.assault.slice(0,k).concat(plan.reserve.slice(0,n)))

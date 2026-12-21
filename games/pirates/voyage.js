@@ -1,3 +1,4 @@
+import {dutyCounts} from './duties.js'
 import {geography,regionList,coast} from './regions.js'
 import {draft,soundKeel,escapeDirection} from './depth.js'
 // Crown of the Tides • campaign and maritime simulation. Distances are metres.
@@ -5,15 +6,16 @@ export const houses=['Free Captains','Azure Crown','Sun Company','Crimson League
 export const colors=[0x12767b,0x255cb1,0xe4a638,0xb63136,0x3e925c,0x462956]
 export const rival=[5,3,4,1,2,0]
 export const goods=['Sugar','Rum','Timber','Iron','Coffee','Silk','Spices','Gold','Medicine','Powder','Tobacco','Cotton','Silver','Food','Arms']
-export const classes=['Cutter','Gunboat','Sloop','Schooner','Brigantine','Brig','Xebec','War Galley','Merchant Galleon','Corvette','Light Frigate','Heavy Frigate','War Galleon','Fourth Rate','Third Rate','Second Rate','First Rate','Imperial Man-of-War','Royal Leviathan','Dread Flagship'].map((name,i)=>({
- name,guns:[4,6,10,14,18,22,24,26,32,28,36,44,54,60,74,90,110,132,154,180][i],
- rows:[1,1,1,1,1,1,1,1,2,1,2,2,2,2,2,3,3,4,4,5][i],
- crew:[8,12,18,24,32,40,45,65,55,48,65,85,110,130,165,210,260,320,380,450][i],
- cost:300+Math.round(i*i*25+i*80),length:[22,23,26,34,35,40,46,54,47,41,56,62,59,66,70,73,78,83,89,96][i],
- beam:[6,7.6,6.6,7.8,8.5,9.6,8.1,7.8,14.5,9.8,12.2,13.1,16.5,15,16,17,18,19.5,21,23][i]}))
+export const classes=['Cutter','Gunboat','Sloop','Schooner','Brigantine','Brig','Xebec','War Galley','Merchant Galleon','Corvette','Light Frigate','Heavy Frigate','War Galleon','Fourth Rate','Third Rate','Second Rate','First Rate','Imperial Man-of-War','Royal Leviathan','Dread Flagship','Sea Kraken','Sea Emperor','Sea God'].map((name,i)=>({
+ name,musketBerths:[5,6,9,12,14,18,20,22,21,19,27,31,32,34,36,38,40,42,46,52,24,55,60][i],
+ guns:[4,6,10,14,18,22,24,26,32,28,36,44,54,60,74,90,110,132,154,180,0,196,240][i],
+ rows:[1,1,1,1,1,1,1,1,2,1,2,2,2,2,2,3,3,4,4,5,2,5,6][i],
+ crew:[12,14,20,30,55,45,55,70,130,70,100,150,145,155,185,210,260,320,380,450,95,480,550][i],
+ prizeOnly:i>=19,cost:[18500,39000,64000][i-20]??300+Math.round(i*i*25+i*80),length:[22,23,26,34,35,40,46,54,47,41,56,62,59,66,70,73,78,83,89,96,64,102,112][i],
+ beam:[6,7.6,6.6,7.8,8.5,9.6,8.1,7.8,14.5,9.8,12.2,13.1,16.5,15,16,17,18,19.5,21,23,15,25,28][i]}))
 const ports='Tortuga|Saint Iris|Puerto Alba|Red Bay|Port Royal|Cape Jade|Pearl Cay|Black Hook|Bellavista|Mont Clara|Rum Sound|San Marcos|Kingston|Coral Keys|Great Inagua|La Luna|Reefwatch|New Bristol|The Sawtooth|Long Cay|Isla Brava|Westhaven|Pointe Noire|Sugar Bay|Sol de Oro|Silver Shoal|Saint Mirren|Lobster Key|Firesand|Nassau|Grand Bastion|Tempest Reach'.split('|')
 const names='Vesper|Golden Hour|Rosalind|Lantern|Belladonna|Tern|Black Pearl Diver|Sapphire|Leeward|Horizon|Magpie|Sovereign|Flint|Lady Anne|Cormorant|Greyhound|Iron Gale|Ruby|Portent|Hound|Amethyst|Blue Hour|Tidecaller'.split('|')
-export const ammo=['Round','Chain','Grape','Heated','Heavy','Shell','Bar','Piercing','Mortar']
+export const ammo=['Round','Chain','Grape','Heated','Heavy','Shell','Bar','Piercing','Mortar','Canister','Shrapnel']
 export const castTime=.48
 export const orders=['Battle','Sail','Repair','Board','Pumps']
 export const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -65,13 +67,27 @@ export function resolvePier(g,s,shores=coast(g,s)){
 // Wide cargo hulls also gain strength from their larger frames.
 export function hullStrength(kind,ribs=0){
  const {length,beam,guns,rows}=classes[kind]
- const base=10*Math.round((180+.48*length*beam+22*guns+50*(rows-1))/10)
+ const armor=[980,1450,2790][kind-20]||0
+ const base=10*Math.round((180+.48*length*beam+22*guns+50*(rows-1)+armor)/10)
  return base+Math.round(base*.08)*ribs
+}
+// A fighting watch grows with the available rail. The same vessel always
+// gets the same complement. Merchantmen put more hands on cargo duty.
+export function gunWatch(kind,id,merchant=kind===8){
+ const berths=classes[kind].musketBerths
+ const ratio=(merchant?.28:kind<4?.51:kind<9?.63:kind<14?.72:.81)+((id*13+kind*7)%5)*.043
+ return Math.max(2,Math.min(berths,Math.round(berths*ratio)))
+}
+export function commission(g){
+ const flag=flagship(g)
+ flag.squads={musketeers:['naval','naval','marine','scout','naval','marine','naval','blunder','militia','pirate','naval','marine']}
+ flag.musketeers=Math.min(flag.musketBerths,flag.squads.musketeers.length)
+ flag.squads.musketeers.length=flag.musketeers
 }
 export function spawn(g,kind,x,z,faction=0){
  let k=classes[kind],id=++g.serial,max=hullStrength(kind)
- let s={...k,id,kind,x,z,faction,color:colors[faction],name:names[(id*7)%names.length]+' '+id,a:0,speed:0,sail:0,max,hp:max,
- assault:faction?Math.min(4,Math.floor(kind/4)):0,musketeers:faction?Math.min(7,1+Math.floor(kind/3)):0,
+ let s={...k,id,kind,x,z,faction,color:colors[faction],name:kind>=20?k.name:names[(id*7)%names.length]+' '+id,a:0,speed:0,sail:0,max,hp:max,
+ assault:faction?Math.min(4,Math.floor(kind/4)):0,musketeers:faction?gunWatch(kind,id):0,
  deck:k.rows*2.65+1.25,rig:1,flood:0,fire:0,holes:[],scars:[],sinking:0,lastPort:-20,lastStarboard:-20,order:'Battle',mission:'Follow',water:Array(k.rows*3).fill(0),refit:[0,0,0,0,0,0],xp:0,patrol:id%32}
  g.ships.push(s);return s
 }
@@ -135,7 +151,7 @@ export const price=(p,i)=>quote(p,i,p.stock[i])
 export const salePrice=(p,i,league)=>Math.floor(quote(p,i,p.stock[i]+1)*(p.owned||p.faction===league?.98:.88))
 export const income=p=>Math.round(25+p.level*22+(p.policy==='Trade'?32:0))
 export const rate=s=>Math.max(2.8,6-s.refit[1]*.5)*(s.order==='Battle'?1:1.5)*(1+Math.max(0,1-s.crew/classes[s.kind].crew))
-export const speed=s=>1.1*(16-s.kind*.34+s.refit[2]*1.2)*s.rig*(1-.62*s.flood)*(s.order==='Sail'?1.25:1)
+export const speed=s=>1.1*((s.kind===20?14.7:16-s.kind*.34)+s.refit[2]*1.2)*s.rig*(1-.62*s.flood)*(s.order==='Sail'?1.25:1)
 export function diplomacy(g,i,mode){
  if(mode==='join'){
   g.league=i;g.war=g.war.filter(n=>n!==i)
@@ -154,8 +170,10 @@ export function trade(g,p,i,n){
  g.gold-=cost*n;p.stock[i]-=n;g.cargo[i]+=n;return true
 }
 export function turn(s,b,dt){
- let a=wrap(b-s.a)
- s.a+=clamp(a,-1,1)*dt*1.08*(.85-.025*s.kind)*(1+s.refit[3]*.13)
+ const helm=clamp(wrap(b-s.a),-1,1),parts=s.parts
+ const steering=(1-.69*(parts?.rudder||0))*(1-.54*(parts?.wheel||0))*(1-.39*(parts?.rear||0))
+ s.turnRate=helm*1.08*(.85-.025*s.kind)*(1+s.refit[3]*.13)*steering
+ s.a+=s.turnRate*dt
 }
 export function navigate(g,s,b,dt,stop=30){
  const shores=coast(g,s)
@@ -210,9 +228,21 @@ export function move(g,s,dt,note){
   s.recoil-=fraction
   s.speed=s.sail=0
  }
- let v=kicking?0:s.backing?-4:s.sail*speed(s)*(.9+.14*Math.cos(s.a-g.wind))*(1-.18*g.weather)
+ const yaw=s.turnRate||0,weight=clamp((s.length-22)/74),parts=s.parts
+ const canvas=(1-.48*(parts?.main||0))*(1-.32*(parts?.rigging||0))
+ const acceleration=(1-.42*(parts?.fore||0))*(.55+.45*s.rig)
+ const turnDrag=1-Math.abs(yaw)*(.14+.22*weight)
+ s.turnRate=0
+ s.bank=(s.bank||0)+(clamp(-yaw*s.speed*.008,-.14,.14)-(s.bank||0))*Math.min(1,dt*3)
+ // As the rudder bites, part of the previous forward velocity carries
+ // sideways. Leave the navigator's precise low-speed quay approach intact.
+ if(yaw&&s.speed>4)s.slip=clamp((s.slip||0)+yaw*s.speed*dt*(.36+weight*.55),-6,6)
+ const anchored=s.weighAt>g.t
+ if(anchored)s.sail=0
+ let v=kicking||anchored?0:s.backing?-4:s.sail*speed(s)*canvas*turnDrag*(.9+.14*Math.cos(s.a-g.wind))*(1-.18*g.weather)
  s.backing=false
- s.speed+=(v-s.speed)*dt*.87;s.x-=Math.sin(s.a)*s.speed*dt;s.z-=Math.cos(s.a)*s.speed*dt
+ const response=anchored?2.8:v>s.speed?(1.1-.57*weight)*acceleration:1.08-.27*weight
+ s.speed+=(v-s.speed)*Math.min(dt*response,1);s.x-=Math.sin(s.a)*s.speed*dt;s.z-=Math.cos(s.a)*s.speed*dt
  const lead=s.id===g.flag
  const shores=coast(g,s)
  resolvePier(g,s,shores)
@@ -260,7 +290,7 @@ export function move(g,s,dt,note){
 export const hullOverlap=(a,b)=>a.x*b.x>0&&(a.y-b.y)**2+(a.z-b.z)**2<(a.size+b.size)**2
 export function breach(s,x,y,z,size){
  let hole=s.holes.find(h=>!h.patched&&Math.abs(h.z-z)<2&&x*h.x>0&&Math.abs(h.y-y)<2)
- if(hole)hole.size=Math.min(1.25,hole.size+.18)
+ if(hole)hole.size=Math.max(size,hole.size,Math.min(1.25,hole.size+.18))
  else{
   if(s.holes.filter(h=>!h.patched).length>=14)return
   s.holes=s.holes.filter(h=>!h.patched||h.progress<2)
@@ -281,7 +311,11 @@ export function nearestBreach(s,hero){
  return best
 }
 export function damageControl(s,dt,workers,wood){
- let pumping=s.order==='Pumps',repair=s.order==='Repair',used=0
+ const duty=dutyCounts(s)
+ const pumping=duty.split?duty.pumps>0:s.order==='Pumps'
+ const repair=duty.split?duty.repair>0:s.order==='Repair'
+ if(duty.split)workers=Math.min(workers,duty.repair)
+ let used=0
  let leaks=0,moment=0
  for(let h of s.holes){
   if(h.patched){h.progress+=dt;continue}
@@ -294,20 +328,23 @@ export function damageControl(s,dt,workers,wood){
   leaks+=flow;moment+=flow*Math.sign(h.x)
   s.water[i]=Math.min(1,s.water[i]+dt*flow*2.7)
   if(repair&&workers&&wood>used){
-   let n=h.workers??workers
-   h.progress+=dt*Math.min(3,n)*.135;workers-=Math.min(workers,n)
+   const n=Math.min(3,workers,h.workers??workers)
+   h.progress+=dt*n*.135;workers-=n
    if(h.progress>=1){h.patched=true;used++;s.hp=Math.min(s.max,s.hp+Math.min(10,s.max*.004))}
   }
  }
  s.list=moment*2.1
- let pump=(pumping?.038:repair?.012:.0025)*(1+s.refit[4]*.3)*clamp(s.crew/8,0,1)
+ const pumpRate=duty.split?.0025+.0355*clamp(duty.pumps/Math.max(4,s.rows*3)):pumping?.038:repair?.012:.0025
+ let pump=pumpRate*(1+s.refit[4]*.3)*clamp(s.crew/8,0,1)
+ pump*=1-.75*clamp(s.parts?.pumps||0)
  s.flood=clamp(s.flood+dt*(leaks*3/s.water.length-pump))
  for(let i=0;i<s.water.length;i++){
   let w=s.water[i]
   if(w>.65&&i+3<s.water.length)s.water[i+3]=Math.min(1,s.water[i+3]+dt*.05)
   s.water[i]=clamp(w+dt*((s.flood-w)*.06-pump))
  }
- s.hp-=dt*s.fire*4;s.fire=clamp(s.fire-dt*(repair?.098:.011))
- if(repair)s.rig=Math.min(1,s.rig+dt*.016)
+ const strength=duty.split?clamp(duty.repair/6):repair?1:0
+ s.hp-=dt*s.fire*4;s.fire=clamp(s.fire-dt*(.011+.087*strength))
+ if(repair)s.rig=Math.min(1,s.rig+dt*.016*strength)
  return used
 }

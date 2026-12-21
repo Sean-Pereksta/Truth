@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {commands, firstPad, keyName, padNames, PadState} from './controls.js'
 import {newGame, flagship, rate} from './voyage.js'
+import {launchSeat} from './launch.js'
+import {renderHUD} from './hud.js'
+import {controlsPanel} from './preferences.js'
 
 const pad = (index,...down) => ({
   index, connected:true,
@@ -34,7 +37,7 @@ test('Helm prompts track sail, shot timers, loot, fast travel and boarding eligi
   s.sail=0;s.lastPort=g.t-rate(s)+1.1;s.lastStarboard=g.t-rate(s)-1
   const helm=verify(h,'Helm',{
     0:[' ','Volley'],1:['f','Deck'],2:['g','Grapple'],3:['h','Dock'],
-    4:['q','Port'],5:['e','Starboard'],7:['r','Sail'],8:['m','Chart'],
+    4:['q','Port',true],5:['e','Starboard',true],7:['r','Sail'],8:['m','Chart'],
     9:['p','Menu'],11:['v','View'],12:['o','Orders'],13:['tab','Fleet']
   })
   assert.equal(helm[4].cool,2)
@@ -68,29 +71,115 @@ test('Hostile port prompts progress from guards to invasion or surrender',()=>{
 test('Main deck, gun decks and shore use their own commands',()=>{
   const h=voyage(),main=crew(h)
   verify(main,'Main deck',{0:[' ','Jump'],1:['f','Helm'],2:['j','Below'],
-    3:['k','Lookout'],6:['shift','Sprint',true],7:['g','Grapple']})
-  assert.equal(commands({...main,b:null}).map[7],undefined)
+    3:['k','Lookout'],10:['shift','Sprint',true],4:['g','Grapple'],7:['attack','Strike',true]})
+  assert.equal(commands({...main,b:null}).map[4],undefined)
   const top=verify(crew(h,1),'Gun deck 1',{
-    2:['j','Below'],3:['u','Up'],4:['q','Port'],5:['e','Starboard'],7:['r','Repair',true]
+    2:['j','Below'],3:['u','Up'],4:['q','Port',true],5:['e','Starboard',true],7:['r','Repair',true]
   })
   assert.equal(top[0],undefined)
   assert.equal(commands(crew(h,h.s.rows)).map[2],undefined)
-  verify({...h,hero:{host:h.p}},'Ashore',{0:[' ','Jump'],1:['f','Return'],3:['h','Market']})
+  verify({...h,hero:{host:h.p}},'Ashore',{0:[' ','Jump'],1:['f','Return'],3:['e','Market']})
   main.hero.climb={p:1}
   const lookout=verify(main,'Lookout',{3:['k','Descend'],1:['f','Helm']})
   assert.equal(lookout[6],undefined)
+  main.hero.musket=true
+  verify(main,'Lookout',{2:['r','Reload'],6:['guard','Aim',true],7:['attack','Fire',true]})
+  main.s.sinking=1;main.hero.swimming={air:25}
+  verify(main,'Overboard',{})
 })
 
 test('Combat holds, cooldowns and retreat depend on attack or defence',()=>{
   const f=melee(voyage())
   const map=verify(f,'Boarding',{
-    0:['j','Slash',true],1:['n','Recall'],2:['z','Jump'],4:['q','Guard',true],
-    5:['e','Pistol'],6:[' ','Dodge'],7:['r','Rally'],9:['p','Menu']
+    7:['attack','Strike',true],15:['n','Recall'],0:[' ','Jump'],6:['guard','Block',true],
+    4:['alt','Dodge'],5:['q','Rally'],9:['p','Menu'],8:['i','Inventory']
   })
-  assert.deepEqual([map[5].cool,map[6].cool,map[7].cool],[2,0,4])
-  assert.equal(map[8],undefined)
-  assert.equal(verify({...f,defence:true},'Repel boarders',{})[1],undefined)
-  verify({...f,hero:{host:f.p}},'Landing party',{1:['n','Recall']})
+  assert.deepEqual([map[4].cool,map[5].cool],[0,4])
+  verify({...f,defence:true},'Repel boarders',{15:['o','Orders']})
+  verify({...f,l:f.b,hero:{host:f.s,weapon:{style:'bayonet'},musket:true}},'Boarding',{
+    3:['brace','Block',true],10:['b','Cross'],5:['bayonet','Thrust',true]
+  })
+  verify({...f,hero:{host:f.p}},'Landing party',{15:['n','Recall']})
+})
+
+function hud(ctx){
+  const result={}
+  renderHUD((id,html)=>result[id]=html,ctx,commands(ctx))
+  return result
+}
+
+test('Davits offer a main deck launch, a jump beside the boat and a timed reset',()=>{
+  const ctx=crew(voyage()),{s,hero,g}=ctx
+  Object.assign(hero,{x:0,z:0,hp:100})
+  verify(ctx,'Main deck',{0:[' ','Jump'],5:['h','Lifeboat'],15:['y','Gunners']})
+  assert.match(hud(ctx)['#combat'],/2 lifeboats/)
+  const seat=launchSeat(s)
+  hero.x=seat.x+1.5;hero.z=seat.z
+  verify(ctx,'Main deck',{0:[' ','Launch']})
+  hero.musket=true;hero.weapon={style:'bayonet'}
+  verify(ctx,'On deck',{0:[' ','Launch'],5:['bayonet','Thrust',true],15:['h','Lifeboat']})
+  s.boatDrop={at:g.t-2}
+  const reset=verify(ctx,'On deck',{0:[' ','Jump']})
+  assert.equal(reset[15].cool,3)
+  s.emptyDavits=3
+  assert.ok(!commands(ctx).actions.some(a=>a.key==='h'))
+  s.length=30;s.emptyDavits=0
+  assert.ok(!commands(ctx).actions.some(a=>a.key==='h'))
+})
+
+test('A sinking ship offers H only during the escape window at helm and in the water',()=>{
+  const ctx=voyage()
+  ctx.s.sinking=1;ctx.canEscape=true
+  ctx.g.bindings={h:'k'}
+  verify(ctx,'Sinking',{3:['h','Escape']})
+  assert.match(hud(ctx)['#combat'],/K .* Escape by lifeboat/)
+  assert.match(controlsPanel(ctx.g),/Press K on the main deck/)
+  ctx.hero={swimming:{air:21},host:ctx.s}
+  verify(ctx,'Overboard',{3:['h','Escape']})
+  ctx.canEscape=false
+  assert.equal(commands(ctx).map.length,0)
+  assert.match(hud(ctx)['#combat'],/21 s/)
+})
+
+test('A lifeboat keeps independent controls, hull, compass and firearms after its flagship sinks',()=>{
+  const ctx=crew(voyage()),{s,hero}=ctx
+  s.sinking=3
+  hero.hp=73;hero.launch={a:-Math.PI/2,speed:24,hp:13,max:65,lowering:1}
+  ctx.boatTarget=s
+  const lowering=verify(ctx,'Lifeboat',{0:[' ','Bail'],8:['i','Inventory'],10:['shift','Boost',true],14:['x','Swap']})
+  assert.equal(lowering[3],undefined)
+  assert.equal(lowering[7],undefined)
+  assert.match(hud(ctx)['#combat'],/Lowering/)
+  hero.launch.lowering=0
+  verify(ctx,'Lifeboat',{3:['e','Board']})
+  ctx.boatTarget={...ctx.b,faction:ctx.g.war[0]}
+  hero.weapon={style:'bayonet',name:'Musket',capacity:1};hero.musket=true
+  verify(ctx,'Lifeboat',{2:['r','Reload'],3:['e','Raid'],6:['guard','Aim',true],7:['attack','Fire',true]})
+  const ui=hud(ctx)
+  assert.match(ui['#bars'],/Lifeboat hull 20%/)
+  assert.match(ui['#bars'],/Captain 73%/)
+  assert.match(ui['#motion'],/Steer/)
+  assert.match(ui['#compass'],/90° .* 46.7 kn/)
+  assert.match(ui['#combat'],/Raid/)
+  assert.doesNotMatch(ui['#combat'],/Guard/)
+  ctx.boatTarget.moored=true
+  assert.equal(commands(ctx).map[3],undefined)
+  assert.match(hud(ctx)['#combat'],/Boarding in progress/)
+  ctx.boatTarget={...ctx.b,faction:99}
+  assert.equal(commands(ctx).map[3],undefined)
+  assert.match(hud(ctx)['#combat'],/Neutral vessel/)
+  ctx.boatTarget=null
+  assert.equal(commands(ctx).map[3],undefined)
+})
+
+test('Solo raids retain combat and a swim escape without a crew or grapple line',()=>{
+  const ctx=melee(voyage())
+  ctx.g.launchRaid=ctx.b.id;ctx.s.sinking=2;ctx.l=ctx.b;ctx.hero.host=ctx.b
+  const map=verify(ctx,'Solo raid',{
+    0:[' ','Jump'],4:['alt','Dodge'],6:['guard','Block',true],7:['attack','Strike',true],
+    10:['shift','Sprint',true],14:['x','Swap'],15:['n','Swim away']
+  })
+  assert.ok(!map.some(a=>['q','b','c','g','h','o'].includes(a.key)))
 })
 
 test('Grappled ships cannot be claimed by hull damage and transit states suppress bindings',()=>{
@@ -130,12 +219,12 @@ test('Pad detection skips holes, disconnected and incomplete controllers',()=>{
 
 test('PadState emits leading edges, releases separate holds and resets on disconnection',()=>{
   const input=new PadState(),map=commands(melee(voyage())).map
-  assert.deepEqual(input.read(pad(0,0,4,5),map),[0,4,5])
-  assert.deepEqual(input.held,new Set(['j','q']))
-  assert.deepEqual(input.read(pad(0,0,4,5),map),[])
-  assert.deepEqual(input.read(pad(0,4),map),[])
-  assert.deepEqual(input.held,new Set(['q']))
-  assert.deepEqual(input.read(pad(0,4,0),map),[0])
+  assert.deepEqual(input.read(pad(0,7,6,5),map),[5,6,7])
+  assert.deepEqual(input.held,new Set(['attack','guard']))
+  assert.deepEqual(input.read(pad(0,7,6,5),map),[])
+  assert.deepEqual(input.read(pad(0,6),map),[])
+  assert.deepEqual(input.held,new Set(['guard']))
+  assert.deepEqual(input.read(pad(0,6,7),map),[7])
   assert.deepEqual(input.read(pad(1,4),map),[4])
   assert.deepEqual(input.read(null,map),[])
   assert.equal(input.held.size,0)
@@ -146,8 +235,8 @@ test('PadState emits leading edges, releases separate holds and resets on discon
 
 test('Holding a shared keyboard equivalent across a station change cannot start a new action',()=>{
   const ctx=voyage()
-  for(const [from,to,button] of [[ctx,melee(ctx),0],[crew(ctx),melee(ctx),0],
-    [ctx,melee(ctx),4],[ctx,crew(ctx,1),7],[ctx,crew(ctx),6]]){
+  for(const [from,to,button] of [[ctx,melee(ctx),7],[crew(ctx,1),melee(ctx),6],
+    [ctx,melee(ctx),6],[ctx,crew(ctx,1),7],[ctx,crew(ctx),10]]){
     const state=new PadState(),key=pad(0,button),dest=commands(to).map
     state.read(key,commands(from).map)
     assert.deepEqual(state.read(key,dest),[])

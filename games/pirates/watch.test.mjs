@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group} from '../stonefall/three.module.js'
 import {classes,spawn} from './voyage.js'
+import {assignHands} from './duties.js'
 import {clearLine} from './traversal.js'
 import {musketLimit,killGunner,relieveGunners} from './stations.js'
 import {deckCrew,watchTargets,aimWatch,dropWatch,boardingWatch,returnWatch,loseWatch} from './crew.js'
@@ -22,7 +23,9 @@ test('Every hull has a clear lane for each hired musketeer, in addition to the r
   const {s,line}=ship(i)
   const hired=line()
   assert.equal(hired.length,musketLimit(s))
-  assert.equal(new Set(hired.map(u=>u.z)).size,hired.length,s.name)
+  const lanes=hired.map(u=>u.z).sort((a,b)=>a-b)
+  assert.ok(lanes.every((z,k)=>!k||z-lanes[k-1]>=.69),classes[i].name)
+  if(!s.guns)assert.ok(watchTargets(s).every(u=>!u.gun))
   assert.equal(watchTargets(s).filter(u=>!u.specialist&&u.musket).length,2)
   for(const u of hired){
    assert.ok(u.musket&&u.level===0&&u.y===s.deck&&u.x>0)
@@ -123,8 +126,44 @@ test('A returned survivor starts where handed back, a casualty stays absent unti
  assert.equal(s.crew,remaining)
 })
 
+test('Split repair and pump parties keep distinct stations, work concurrently, and respond to reassignment',()=>{
+ const s=spawn({serial:0,ships:[]},10,0,0),group=new Group()
+ const tick=t=>deckCrew(group,s,t,.05,2)
+ tick(0)
+ s.holes=[{x:-2,z:1,y:s.deck-2.65,patched:false},{x:2,z:-9,y:s.deck-5.3,patched:false}]
+ assignHands(s,'damage')
+ assert.equal(tick(.05),0)
+ let arrived
+ for(let i=2;i<=360;i++)arrived=tick(i*.05)
+ const team=duty=>watchTargets(s).filter(u=>u.working&&u.duty===duty)
+ assert.equal(arrived,6)
+ assert.deepEqual(s.holes.map(h=>h.workers),[3,3])
+ assert.equal(team('repair').length,6)
+ const workers=[...team('repair'),...team('pumps')]
+ assert.ok(workers.every(a=>workers.every(b=>a===b||a.level!==b.level||Math.hypot(a.x-b.x,a.z-b.z)>.62)))
+ assert.equal(team('pumps').length,6)
+ assert.ok(team('pumps').every(u=>u.level===s.rows))
+ assert.ok(team('repair').some(u=>u.level===1))
+ s.holes[0].patched=true
+ assignHands(s,'repair',-3)
+ assignHands(s,'pumps',3)
+ for(let i=361;i<=775;i++)arrived=tick(i*.05)
+ assert.equal(arrived,3)
+ assert.equal(s.holes[1].workers,3)
+ assert.equal(team('pumps').length,9)
+ assert.equal(team('repair').length,3)
+ assignHands(s,'reset')
+ assert.equal(tick(39),0)
+ assert.equal(team('pumps').length+team('repair').length,0)
+ assert.equal(s.holes[1].workers,0)
+})
+
 test('A cutter with no spare hands cannot repopulate its deck by waiting',()=>{
  const {s,draw}=ship(0)
+ // A fully crewed cutter now carries relief hands. Leave one watch only.
+ s.crew=boardingWatch(s).length
+ // Test the relief watch independently of the thin-crew gun rotation.
+ s.order='Sail'
  const victim=watchTargets(s).find(u=>!u.specialist&&u.musket)
  assert.ok(dropWatch(s,victim))
  s.crew--

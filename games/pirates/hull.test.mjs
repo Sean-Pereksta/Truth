@@ -18,9 +18,10 @@ function salvo(ammo,d=70,kind=10,angle=0){
  shots(g,4)
  return b
 }
-test('Every class can withstand several ordinary full broadsides from a peer',t=>{
+test('Every broadside class can withstand several ordinary full broadsides from a peer',t=>{
  seeded(t)
  for(const [i,k] of classes.entries()){
+  if(!k.guns)continue // The bow-only Sea Kraken has a separate siege test.
   const s=salvo(0,70,i)
   assert.ok(s.hp>=s.max*.84&&s.hp<s.max,k.name)
   assert.ok(!s.heavyUntil)

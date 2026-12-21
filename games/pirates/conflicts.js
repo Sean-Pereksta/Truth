@@ -1,0 +1,138 @@
+import {active,clamp,dist,enemy,flagship,hostile,point,rival,spawn} from './voyage.js'
+
+const captains=['Hunter','Brawler','Marksman','Boarder','Destroyer','Raider','Admiral','Defensive','Coward','Veteran']
+export function personality(s){
+ return s.personality??=s.kind===19?'Admiral':s.guard!=null&&s.kind>12?'Defensive':captains[(s.id*7+s.kind)%captains.length]
+}
+const title=n=>n<5?'Pirate skirmish':n<8?'Merchant convoy':n<11?'Military patrol':n<16?'Naval engagement':n<24?'Fleet battle':n<40?'Regional invasion':'Legendary battle'
+const sides=(g,p)=>{
+ const defender=p?.faction
+ if(defender>=1&&defender<=4&&enemy(g,p,{faction:rival[defender]}))return [defender,rival[defender]]
+ // Pick actual political rivals, never invent a war to stage an encounter.
+ return enemy(g,{faction:1},{faction:3})?[1,3]:[2,4]
+}
+function clearWater(g,at,r){
+ return !g.ports.some(p=>dist(p,at)<p.r+r+55)&&!g.ships.some(s=>active(s)&&dist(s,at)<r+.72*s.length)
+}
+function berth(g,at,r){
+ if(clearWater(g,at,r))return at
+ for(let ring=1;ring<=16;ring++)for(let k=0;k<8*ring;k++){
+  const a=k*Math.PI/(4*ring)
+  const p={x:at.x+ring*44*Math.cos(a),z:at.z+ring*44*Math.sin(a)}
+  if(clearWater(g,p,r))return p
+ }
+}
+// Two forces converge in staggered columns. Every hull is a persistent world
+// ship from launch, including at the strategic simulation distance.
+export function stageBattle(g,count=30,center,port){
+ const n=clamp(Math.floor(count),2,60),f=flagship(g)
+ if(!center)center=port?{x:port.x,z:port.z+port.r+239}:point(f,0,-310)
+ const flags=sides(g,port)
+ if(port&&flags[0]!==port.faction)port=null
+ const e={x:center.x,z:center.z,id:g.serial+1,name:port?(port.level===5?'Siege of ':'Invasion of ')+port.name:title(n),
+  start:g.t,ships:[],port:port?.id,flags}
+ const column=Math.ceil(Math.sqrt(n/2)*1.24)
+ for(let i=0;i<n;i++){
+  const team=i%2,slot=i>>1,side=team?1:-1
+  const row=slot%column,file=Math.floor(slot/column)
+  const merchant=n>=5&&n<=7&&!team&&slot===0
+  const kind=merchant?8:!slot&&n>=12?(n>=40?16:11):slot===1&&n>=20?9:(slot*7+team*3)%5
+  const x=center.x+side*(69+file*62),z=center.z+(row-(column-1)*.5)*86+side*file*9
+  const at=berth(g,{x,z},kind>10?57:kind>4?36:28)
+  if(!at)continue
+  const s=spawn(g,kind,at.x,at.z,flags[team])
+  // Sailing complements differ from the maximum berth count. Large fleets
+  // need light escorts and prize crews alongside the capital batteries.
+  const complement=merchant?31:n>=40?(kind>10?99:kind>5?48:20):n>=12?(kind>5?68:28):32
+  const extra=s.musketeers+s.assault
+  s.crew=Math.min(s.crew,Math.max(Math.ceil(s.crew*.31),complement-extra))
+  if(merchant){
+   e.merchant=s.id
+   e.destination=g.ports.filter(p=>p.faction===s.faction).sort((a,b)=>dist(s,a)-dist(s,b))[0]?.id
+  }
+  s.a=team?Math.PI:0;s.speed=4;s.sail=.4
+  s.conflict=e.id;s.wing=slot;s.merchant=merchant
+  s.personality=merchant?'Coward':!slot&&n>7?'Admiral':captains[(slot+team*3)%captains.length]
+  if(port)s.patrol=port.id
+  e.ships.push(s.id)
+ }
+ e.count=e.ships.length
+ e.crew=g.ships.reduce((n,s)=>n+(s.conflict===e.id?s.crew+s.musketeers+s.assault:0),0)
+ ;(g.conflicts??=[]).push(e)
+ return e
+}
+function eventsAtSea(g){
+ const counts=[6,9,15,22,32,44,52,60]
+ const i=g.encounterIndex||0
+ const strength=g.ships.reduce((n,s)=>n+(!s.faction&&active(s)?1:0),0)
+ const tier=Math.min(counts.length-1,Math.max(i,Math.floor((g.chapter||0)*.92),Math.floor(strength/4)))
+ const count=counts[tier]
+ g.encounterIndex=i+1
+ const f=flagship(g)
+ if(count===32){
+  const coast=g.ports.filter(p=>!p.owned&&p.level>1&&p.level<5&&p.faction>=1&&p.faction<=4&&
+   enemy(g,p,{faction:rival[p.faction]})).sort((a,b)=>dist(f,a)-dist(f,b))[0]
+  if(coast)return stageBattle(g,count,undefined,coast)
+ }
+ const angle=f.a+1.64+.71*i
+ const center=point({...f,a:angle},0,-(500+count*6))
+ return stageBattle(g,count,center)
+}
+function capital(g){
+ const f=flagship(g)
+ return g.ports.filter(p=>!p.owned&&p.level===5&&p.faction>=1&&p.faction<=4&&p.fort>0&&
+  enemy(g,p,{faction:rival[p.faction]})).sort((a,b)=>Number(hostile(g,b))-Number(hostile(g,a))||dist(f,a)-dist(f,b))[0]
+}
+export function tickConflicts(g,note){
+ if(g.t<(g.nextDispatch??12))return
+ g.nextDispatch=g.t+2
+ const f=flagship(g),byId=new Map(g.ships.map(s=>[s.id,s]))
+ const keep=[],departing=new Set()
+ for(const e of g.conflicts||[]){
+  const ships=e.ships.map(id=>byId.get(id)).filter(s=>s&&s.faction&&active(s)&&s.conflict===e.id)
+  if(!ships.length)continue
+  if(ships.every(s=>s.faction===ships[0].faction)||g.t-e.start>520||e.port!=null&&g.ports[e.port]?.owned)e.ended??=g.t
+  if(e.ended!=null&&g.t-e.ended>30){
+   for(const s of ships){
+    // A player following the survivors can still board them. Retire the
+    // detachment only when offscreen, out of combat and no longer targeted.
+    if(dist(f,s)>1250&&s.id!==g.target&&s.id!==g.link&&!s.moored&&g.t-(s.lastHit??-99)>45&&
+     !g.ships.some(b=>!b.faction&&active(b)&&dist(b,s)<550))departing.add(s.id)
+   }
+   if(ships.every(s=>departing.has(s.id)))continue
+  }
+  if(e.port==null){
+   e.x=ships.reduce((sum,s)=>sum+s.x,0)/ships.length
+   e.z=ships.reduce((sum,s)=>sum+s.z,0)/ships.length
+  }
+  e.crew=ships.reduce((sum,s)=>sum+s.crew+s.musketeers+s.assault,0)
+  e.count=ships.length
+  keep.push(e)
+ }
+ if(departing.size)g.ships=g.ships.filter(s=>!departing.has(s.id))
+ g.conflicts=keep
+ if(g.t<(g.nextEncounter??12)||keep.length>=3)return
+ const event=eventsAtSea(g)
+ if(!g.capitalDispatch){
+  g.capitalDispatch=true
+  const p=capital(g)
+  if(p)stageBattle(g,36,undefined,p)
+ }
+ g.nextEncounter=g.t+104
+ if(!g.link&&g.dock==null)note(event.name+' · '+event.ships.length+' sails reported on the chart')
+}
+
+// Captains well outside sight expend a volley against a real, aligned
+// target. Carry over crew, rig, fire, flooding, HP and battery timestamps.
+export function strategicVolley(g,s,b,side){
+ const key=side<0?'lastPort':'lastStarboard'
+ if(g.t-s[key]<6||!s.crew||s.disruptedUntil>g.t)return
+ s[key]=g.t
+ const power=Math.min(s.guns*.5,s.crew)*clamp(1.2-dist(s,b)/370,.22,.88)
+ if(s.aiAmmo===1||s.aiAmmo===6)b.rig=clamp(b.rig-power*.014,.14,1)
+ if(s.aiAmmo===3)b.fire=clamp(b.fire+power*.013)
+ if(s.aiAmmo===7)b.flood=clamp(b.flood+power*.0025)
+ b.hp-=power*(s.aiAmmo===4?9:s.aiAmmo===2?1:5)
+ b.crew=Math.max(0,b.crew-Math.floor(Math.random()+power*(s.aiAmmo===2?.62:.055)))
+ if(!s.faction)b.lastHit=g.t
+}

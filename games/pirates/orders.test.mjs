@@ -27,11 +27,11 @@ test('Boarding readiness predicts the party when grappling and switches to live 
  const summary=renderOrders(g,s)
  s.order='Board'
  const party=muster(s,g.ships[1],1)
- assert.equal(party.allies,13)
+ assert.equal(party.allies,14)
  assert.ok(summary.includes(party.allies+' ready to board'))
- assert.match(renderOrders(g,s,party),/0 \/ 13 at rail/)
+ assert.match(renderOrders(g,s,party),/0 \/ 14 at rail/)
  party.members.find(u=>!u.foe).readyToJump=true
- assert.match(renderOrders(g,s,party),/1 \/ 13 at rail/)
+ assert.match(renderOrders(g,s,party),/1 \/ 14 at rail/)
  standDown(party)
  s.crew=4
  assert.match(renderOrders(g,s),/Need 5 crew/)

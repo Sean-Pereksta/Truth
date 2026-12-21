@@ -62,8 +62,8 @@ test('Reserve contracts refund the correct hands and never create gold',()=>{
   purchase(g,p,'reserve',10)
   const cash=g.gold
   purchase(g,p,'launch',0)
-  assert.equal(g.reserve,10-classes[0].crew)
-  assert.equal(cash-g.gold,classes[0].cost-classes[0].crew*8)
+  assert.equal(g.reserve,Math.max(0,10-classes[0].crew))
+  assert.equal(cash-g.gold,classes[0].cost-Math.min(10,classes[0].crew)*8)
   purchase(g,p,'cancel',0)
   purchase(g,p,'cancel',0)
   assert.equal(g.reserve,10)
@@ -101,18 +101,18 @@ test('Recruitment uses the reserve first and rejects enemies, lost vessels and d
   assert.equal(s.crew,classes[1].crew-1)
 })
 
-test('All 19 available hulls have finite costs and build times, the boss is exclusive',()=>{
+test('All 19 available hulls have finite costs and build times, the four prize hulls are exclusive',()=>{
   const g=newGame(),p=g.ports[0]
   g.gold=100000
   p.level=5
-  for(let i=0;i<classes.length-1;i++){
+  for(let i=0;i<19;i++){
     purchase(g,p,'launch',i)
     const job=p.yard[0]
     assert.ok(job.duration>=15&&job.duration<=120)
     assert.equal(job.paid,classes[i].cost)
     purchase(g,p,'cancel',0)
   }
-  for(const i of [-1,1.7,NaN,classes.length-1,classes.length])purchase(g,p,'launch',i)
+  for(const i of [-1,1.7,NaN,19,20,21,22,classes.length])purchase(g,p,'launch',i)
   assert.equal(g.gold,100000)
   assert.equal(p.yard.length,0)
 })

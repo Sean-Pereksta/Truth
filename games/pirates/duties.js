@@ -1,0 +1,33 @@
+// Paid specialists have separate berths. Only surviving ordinary hands
+// still aboard may take a pump handle, tools, or a gun station.
+const hands=n=>Math.max(0,Math.trunc(Number(n)||0))
+export function dutyCounts(s){
+ let away=0
+ if(s.detached instanceof Set)for(const id of s.detached)if(!/^(assault|marks):/.test(id))away++
+ const crew=hands(s.crew),remaining=Math.max(0,crew-away)
+ const r=hands(s.assignments?.repair),p=hands(s.assignments?.pumps)
+ const split=!!(r+p)
+ const repair=r+p>remaining?Math.round(remaining*r/(r+p)):r
+ const pumps=Math.min(p,remaining-repair)
+ return {repair,pumps,free:remaining-repair-pumps,split}
+}
+export function assignHands(s,job,amount){
+ if(job==='reset'){delete s.assignments;return}
+ const {free,repair,pumps}=dutyCounts(s)
+ const available=free+repair+pumps
+ if(job==='damage'){
+  const n=Math.min(6,Math.floor(available/3))
+  s.assignments={repair:n,pumps:n}
+ }else if(job==='repair'||job==='pumps'){
+  const next={repair,pumps}
+  next[job]=Math.min(next[job]+free,hands(next[job]+Number(amount)))
+  s.assignments=next
+ }else return
+ if(!s.assignments.repair&&!s.assignments.pumps)delete s.assignments
+ if(s.order==='Repair'||s.order==='Pumps')s.order='Battle'
+}
+export function allHands(s,order){
+ if(!order)return
+ s.order=order
+ if(order==='Repair'||order==='Pumps')delete s.assignments
+}

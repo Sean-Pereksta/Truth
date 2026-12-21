@@ -65,8 +65,9 @@ test('Real cannonball integration damages a struck boarder only once',()=>{
 test('Drawing the musket replaces sword actions with aim, fire and stow',()=>{
  const {g,h,fight}=duel()
  const {map,actions}=commands({g,s:flagship(g),hero:h,fight})
- assert.equal(map[6].key,'q')
- assert.equal(map[7].key,'e')
+ assert.equal(map[6].key,'guard')
+ assert.equal(map[7].key,'attack')
+ assert.equal(map[2].key,'r')
  assert.equal(map[14].key,'x')
  assert.ok(!actions.some(a=>a.label==='Slash'))
 })

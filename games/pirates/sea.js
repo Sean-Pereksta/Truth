@@ -636,5 +636,17 @@ export function createSea(scene,renderer,islands) {
     spray.geometry.instanceCount=sprays*dropsPerShip(low);
     spray.visible=sprays>0;
   }
-  return {update,height};
+  let quality=low?1:2;
+  function detail(next){
+    if(next===quality)return;
+    if((next<2)!==(quality<2)){
+      water.geometry.dispose();
+      water.geometry=domeGrid(next<2);
+    }
+    quality=next;
+    spray.material.visible=quality>0;
+    rain.material.visible=quality>0;
+    sun.shadow.radius=quality===3?2:1;
+  }
+  return {update,height,detail};
 }

@@ -50,7 +50,9 @@ export function recruitVolunteer(g,p,s){
  const replace=replacementLevel(s,offer)
  if(replace===0)return 'No lower-level berth available.'
  const {role,level}=offer,team=grades(s,role)
- if(replace)team[team.indexOf(replace)]=level
+ const index=replace?team.indexOf(replace):team.length
+ if(s.squads?.[role])s.squads[role][index]=null
+ if(replace)team[index]=level
  else team.push(level)
  s.training??={}
  s.training[role]=team
@@ -73,11 +75,18 @@ export function veteranSummary(s,role){
 
 // A casualty takes their own training with them. Other berths, including
 // regular hires made after the last volunteer, retain their level.
-export function loseSpecialist(s,role,grade=1,berth=-1){
+export function loseSpecialist(s,role,grade=1,berth=-1,specialty){
  if(!s[role])return
+ const team=grades(s,role),ids=s.squads?.[role]
+ // Boarding casualties arrive out of order. The first loss can shift the
+ // berth of every subsequent casualty, so match both rank and specialty.
+ const match=i=>team[i]===grade&&(ids?.[i]||null)===(specialty||null)
+ let i=team[berth]===grade?berth:team.findIndex((_,i)=>match(i))
+ if(i<0)i=team.indexOf(grade)
+ if(i<0)i=team.length-1
+ if(ids)ids.splice(i,1)
  if(s.training?.[role]){
-  const team=grades(s,role),i=team[berth]===grade?berth:team.indexOf(grade)
-  team.splice(i<0?team.length-1:i,1)
+  team.splice(i,1)
   s.training[role]=team
  }
  s[role]--

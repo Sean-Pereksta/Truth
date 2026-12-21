@@ -1,0 +1,87 @@
+// Rendering preferences affect presentation only. Do not cull combatants from the simulation.
+const labels={
+ shipDetail:['Ship detail',202,225,250,310],crewRange:['Crew distance',185,210,235,280],
+ shadows:['Shadows',0,0,1,1],water:['Water quality',0,1,2,3],
+ smoke:['Smoke density',25,50,80,100],debris:['Floating debris',15,40,75,100],
+ particles:['Particles',30,50,80,100],sailors:['Detailed sailors',16,32,60,100],
+ animation:['Animation rate',12,20,30,60],distance:['Render distance',480,720,960,1280]
+}
+const presets=['Low','Medium','High','Ultra']
+function profile(i){
+ return Object.fromEntries(Object.entries(labels).map(([k,v])=>[k,v[i+1]]))
+}
+export function initPreferences(g,quality=1){
+ const i=quality<.7?0:quality<1?1:2
+ g.graphics={preset:presets[i],...profile(i),...g.graphics}
+ g.bindings??={}
+ g.voices??=false
+ g.difficulty??=1
+}
+export function changeGraphics(g,key,v){
+ if(key==='preset'&&presets.includes(v))g.graphics={preset:v,...profile(presets.indexOf(v))}
+ else if(key==='difficulty')g.difficulty=+v
+ else if(key==='voices')g.voices=!g.voices
+ else if(labels[key]?.slice(1).includes(+v)){
+  g.graphics[key]=+v;g.graphics.preset='Custom'
+ }
+}
+const button=(title,id,on)=>'<button data-do="'+id+'" class="'+(on?'on':'')+'">'+title+'</button>'
+export function graphicsPanel(g){
+ const q=g.graphics
+ let html='<h3>Battle detail · '+q.preset+'</h3><p>Pick a preset or tune individual options for a custom profile. Resolution is in Voyage.</p>'+
+ presets.map(name=>button(name,'graphics:preset:'+name,q.preset===name)).join('')
+ for(const [k,[label,...choices]] of Object.entries(labels)){
+  const unit=['smoke','debris','particles'].includes(k)?'%':['crewRange','shipDetail','distance'].includes(k)?' m':''
+  html+='<div class="row"><span>'+label+'</span><div>'+[...new Set(choices)].map(v=>
+   button(k==='shadows'?v?'On':'Off':k==='water'?presets[v]:v+unit,'graphics:'+k+':'+v,q[k]===v)).join('')+'</div></div>'
+ }
+ return html
+}
+const commands={
+ w:'Forward / raise sail',s:'Back / trim sail',a:'Left',d:'Right',shift:'Sprint / boost',' ':'Jump / volley / bail',alt:'Dodge',q:'Rally / port battery',e:'Interact / board / starboard battery',
+ attack:'Attack / fire',guard:'Guard / aim',bayonet:'Bayonet thrust',brace:'Bayonet guard',
+ r:'Reload / repair / anchor',f:'Helm / cannon',x:'Cycle weapon',v:'Camera',g:'Lines',t:'Prepare boarding',b:'Cross',n:'Recall / swim away',
+ j:'Down / firing pattern',u:'Up',k:'Lookout',l:'Ammunition',i:'Inventory',c:'Crew orders',o:'Ship orders',h:'Dock / lifeboat',m:'Chart',tab:'Fleet'
+}
+const standard={attack:'mouse1',guard:'mouse2',bayonet:'z',brace:'control'}
+const names={' ':'Space',alt:'Alt',shift:'Shift',mouse1:'LMB',mouse2:'RMB',control:'Ctrl',tab:'Tab'}
+export function keyLabel(g,k){
+ if(k==='aim')k='guard'
+ const key=g.bindings?.[k]||standard[k]||k
+ return names[key]||key.toUpperCase()
+}
+export function logicalKey(g,k){
+ return Object.keys(commands).find(a=>(g.bindings?.[a]||standard[a]||a)===k)||
+  (commands[k]?'':k)
+}
+export function remap(g,key,v){
+ if(!commands[key]||!v||v==='escape'||v==='p'||v==='meta'||v==='enter'||/^[0-9]$/.test(v))return false
+ const previous=g.bindings[key]||standard[key]||key,other=logicalKey(g,v)
+ if(commands[other])g.bindings[other]=previous
+ g.bindings[key]=v
+ return true
+}
+export function bindKey(g,key,refresh){
+ if(key==='reset'){g.bindings={};refresh();return}
+ const btn=document.querySelector('[data-do="bind:'+key+'"]')
+ btn.textContent='Press a key…'
+ function take(e){
+  e.preventDefault();e.stopImmediatePropagation()
+  const input=e.key.toLowerCase()
+  if(input!=='escape')remap(g,key,input)
+  refresh()
+ }
+ window.addEventListener('keydown',take,{once:true,capture:true})
+ btn.addEventListener('blur',()=>{window.removeEventListener('keydown',take,true);btn.textContent=keyLabel(g,key)},{once:true})
+ btn.focus()
+}
+export function controlsPanel(g){
+ const key=k=>keyLabel(g,k)
+ return '<h3>At sea</h3><p>Drag to look. Trim sail with W / S and steer with A / D. R drops or raises anchor. Tap Q / E to range, hold and release for a broadside. J changes the firing pattern. L changes shot and [ / ] adjusts range. Space fires a volley. V changes view. M opens the chart, Tab commands the fleet and H finds a port.</p>'+
+ '<h3>Lifeboats</h3><p>Ships 34 m or longer carry lifeboats. Press '+key('h')+' on the main deck or jump beside a stowed boat. If the ship starts sinking, use '+key('h')+' to escape before it goes under. Hold '+key('shift')+' to boost or press '+key(' ')+' to bail. You are exposed to gunfire. Use '+key('x')+' to draw a gun. Pull alongside and press '+key('e')+' to board your fleet or raid an enemy alone. Press '+key('n')+' to abandon a raid and swim. Replace lost boats at friendly ports.</p>'+
+ '<h3>Boarding and guns</h3><p>G within 68 m casts lines. T musters the party and B crosses. F leaves the helm or takes a nearby gun. Aim by dragging, use the wheel for elevation, 1–6 for shot, R to reload and F to leave. K climbs, J / U take stairs. Hold R with a blade below deck to patch or pump.</p>'+
+ '<h3>On foot</h3><p>Click for a quick strike or hold to charge. Right click just before contact to parry, then strike for a riposte. Hold right to block or aim. Alt dodges. Z thrusts with a bayonet and Ctrl braces it. Use 1–4 or scroll to swap weapons, Shift + scroll for camera distance. Find equipment at arms dealers, in wreckage and by exploring inland with E. Try Nassau or Tempest Reach.</p>'+
+ '<h3>Controller</h3><p>Use the sticks to move and look. The triggers attack and guard on foot. Follow the button prompts. In menus, use the D-pad to move, bottom face button to select, right face button to return and shoulders to switch tabs.</p>'+
+ '<h3>Key bindings</h3><p>Choose an action, then press a key. Existing bindings swap. Esc cancels.</p>'+button('Restore defaults','bind:reset')+
+ Object.entries(commands).map(([key,label])=>'<div class="row"><span>'+label+'</span>'+button(keyLabel(g,key),'bind:'+key)+'</div>').join('')
+}

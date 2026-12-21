@@ -1,9 +1,12 @@
 // Harbor counters use the same unit-by-unit stock changes for quotes and orders.
-import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,salePrice,demand,specialty,active,fleet,hostile} from './voyage.js'
+import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,salePrice,demand,specialty,active,fleet,hostile,canDock} from './voyage.js'
 import {territoryIncome} from './empire.js'
 import {assaultLimit,musketLimit} from './stations.js'
 import {volunteerOffer,recruitVolunteer,replacementLevel} from './volunteers.js'
+import {refitGuns,partsCost} from './mounts.js'
+import {specialties,hireSoldier,roleAt} from './soldiers.js'
 import {icon} from './icons.js'
+import {boatCapacity,launchSeats,restockBoats} from './launch.js'
 
 const work = [
   ['Oak ribs','+8% base hull strength and better armor'],
@@ -35,7 +38,7 @@ const refitCost=(s,i)=>150+60*i+210*s.refit[i]
 const upgradeCost=p=>300+250*p.level
 // Price the fraction lost, so the same damage percentage costs the same
 // to repair on an existing voyage after a hull balance change.
-const repairCost=s=>Math.ceil(Math.max(0,1-s.hp/s.max)*(78+s.kind*26.4+36*s.refit[0])+Math.max(0,1-s.rig)*175+s.fire*80+s.flood*120+sum(s.water)*4+s.holes.length*14)
+const repairCost=s=>Math.ceil(Math.max(0,1-s.hp/s.max)*(78+s.kind*26.4+36*s.refit[0])+Math.max(0,1-s.rig)*175+s.fire*80+s.flood*120+sum(s.water)*4+s.holes.length*14)+partsCost(s)
 const batch=g=>lots[lotIndex.get(g)??0]
 const queueLimit=3, wage=8
 const musketPrice=160, hireLots=[1,4]
@@ -75,6 +78,7 @@ export function tickYards(g,dt,note=()=>{}){
       const at=launchSite(g,p,classes[job.kind])
       if(!at)break
       const ship=spawn(g,job.kind,at.x,at.z)
+      restockBoats(ship)
       p.yard.shift()
       note(ship.name+' launched at '+p.name+' · '+ship.crew+' hands · Following you')
     }
@@ -211,12 +215,25 @@ function rumors(g,p){
   }
   return html+'</div>'
 }
+const lifeboatPrice=40
+const missingBoats=s=>boatCapacity(s)-launchSeats(s).length
+const canSupplyBoats=(g,p,s)=>g.dock===p.id&&g.link==null&&active(s)&&!paused(g,p)&&canDock(s,p)
+function lifeboats(g,p,s){
+  const docked=canSupplyBoats(g,p,s)
+  return localShips(g,p).filter(b=>boatCapacity(b)&&(b===s||missingBoats(b))).map(b=>{
+    const slots=boatCapacity(b),n=missingBoats(b),cost=n*lifeboatPrice
+    const label=n?'Replace '+n+' &middot; '+gold(cost):'Fully stocked'
+    return row('Lifeboats &middot; '+esc(b.name),(slots-n)+' / '+slots+' aboard &middot; '+gold(lifeboatPrice)+' each',
+      button(label,'boats',b.id,!docked||!n||b.moored||cost>g.gold))
+  }).join('')
+}
 function yard(g,p,s){
   const cost=repairCost(s)
   let html='<h3>Shipwright · Tier '+p.level+'</h3>'
   html+=row(esc(s.name),Math.ceil(s.hp)+' / '+s.max+' hull · '+Math.round(s.rig*100)+'% rigging · '+s.holes.length+' patches or breaches',
     button(cost?'Repair · '+gold(cost):'Seaworthy','repair',0,!cost||g.gold<cost))
   html+=row('Repair timber',g.wood+' aboard · 1 per patch',button('+10 · 60 g','wood',0,g.gold<60))
+  html+=lifeboats(g,p,s)
   html+='<h3>Building at '+esc(p.name)+' · '+p.yard.length+' / '+queueLimit+'</h3>'
   html+='<p>Close the menu to advance construction. Each port builds one ship at a time. Ships launch here and sail to your flagship. Hostile yards suspend work until peace or capture.</p>'
   p.yard.forEach((job,j)=>{
@@ -225,11 +242,14 @@ function yard(g,p,s){
       gold(job.paid)+' paid · '+k.crew+' hands signed'+(job.reserve?' · '+job.reserve+' from reserve':''),
       button('Cancel · recover '+gold(refund(job)),'cancel',j))
   })
-  html+='<h3>Commission an escort</h3><p>Prices include a full crew. Your '+g.reserve+' reserve sailors take the first berths, saving '+wage+' gold each. Larger yards build heavier warships.</p>'
+  html+='<h3>Legendary hulls</h3><p>Sea Kraken, Sea Emperor and Sea God must be taken by boarding. See Legendary hunts on the Chart.</p>'
+  html+='<h3>Commission an escort</h3><p>Prices include a full crew and lifeboats on ships with davits. Your '+g.reserve+' reserve sailors take the first berths, saving '+wage+' gold each. Larger yards build heavier warships.</p>'
   classes.forEach((k,i)=>{
-    if(i===19) return // the Dread Admiral's unique ship
+    if(k.prizeOnly)return
     const locked=p.level<yardTier(i),job=contract(g,p,i)
-    html+=row(k.name,k.guns+' guns · '+k.rows+' gun '+(k.rows===1?'deck':'decks')+' · '+k.crew+' hands · '+seconds(job.duration),
+    const boats=boatCapacity(k)
+    html+=row(k.name,k.guns+' guns · '+k.rows+' gun '+(k.rows===1?'deck':'decks')+' · '+k.crew+' hands'+
+      (boats?' · '+boats+' lifeboat'+(boats===1?'':'s'):'')+' · '+seconds(job.duration),
       button(locked?'Tier '+yardTier(i):'Build · '+gold(job.paid),'launch',i,locked||job.paid>g.gold||p.yard.length>=queueLimit))
   })
   return html
@@ -286,18 +306,45 @@ function volunteers(g,p,s){
   }
   return html
 }
+// Sign a named specialist directly onto any friendly ship at the pier.
+const recruiting=new WeakMap()
+function barracks(g,p,s,ships){
+  const selection=recruiting.get(g)
+  const target=ships.find(b=>b.id===selection?.id)||s
+  if(selection&&selection.id!==target.id)recruiting.set(g,{id:target.id,role:selection.role})
+  const roster=selection?.role||'musketeers'
+  const limit=roster==='musketeers'?musketLimit(target):assaultLimit(target)
+  const full=(target[roster]||0)>=limit
+  const duty=Array.from({length:target[roster]||0},(_,i)=>roleAt(target,roster,i)?.name||'Regular')
+  let html='<h3>Recruit a specialist</h3><p>Assign recruits at this pier. Press C at sea to give orders.</p>'
+  if(ships.length>1)html+='<div>'+ships.map(b=>button(esc(b.name),'recruitShip',b.id,false,b===target?'on':'')).join('')+'</div>'
+  html+='<div>'+['Musketeers','Assault'].map((name,i)=>button(name,'recruitTab',i,false,roster===name.toLowerCase()?'on':'')).join('')+'</div>'
+  html+='<p>'+esc(target.name)+' &middot; '+duty.length+' / '+limit+' assigned'+(duty.length?' &middot; '+[...new Set(duty)].map(n=>duty.filter(t=>t===n).length+' '+n).join(', '):'')+'</p>'
+  for(const [i,r] of specialties.entries()){
+    if(r.roster!==roster)continue
+    const stats=r.range?r.range+' m &middot; '+r.load+' s reload':r.hp+' HP &middot; '+r.cut+' melee'
+    html+=row(icon(r.range?'musket':'sword')+' '+r.name,r.description+'<br>'+stats,
+      button(full?'Full':'Hire &middot; '+gold(r.cost),'specialist',i,full||g.gold<r.cost)+
+      (r.range&&duty.length+4<=limit?button('Hire 4 &middot; '+gold(4*r.cost),'squad',i,g.gold<4*r.cost):''))
+  }
+  return html
+}
 function tavern(g,p,s){
   const ships=localShips(g,p)
   let html=rumors(g,p)+volunteers(g,p,s)+'<h3>Captain’s armory</h3>'
-  html+=row(icon('musket')+' Captain’s musket','Yours on every ship. Use X or D-pad left to equip or stow on foot.',
+  if(g.armory)html+=row(icon('musket')+' Weapons and equipment','Equip weapons, browse local stock and sell loot.',button('Browse armory','musket'))
+  else html+=row(icon('musket')+' Captain’s musket','Yours on every ship. Use X or D-pad left to equip or stow on foot.',
     button(g.hasMusket?'Owned':'Buy · '+gold(musketPrice),'musket',0,g.hasMusket||g.gold<musketPrice))
   html+='<h3>Specialists · '+esc(s.name)+'</h3><p>These extra berths stay with this ship. Replace fallen specialists here.</p>'
   for(const role of specialists){
     const hired=s[role.field]??0,max=role.limit(s)
+    const fill=role.field==='musketeers'?Math.min(max-hired,Math.floor(g.gold/role.price)):0
     html+=row(icon(role.glyph)+' '+role.name+' · '+hired+' / '+max,role.duty,
       hired>=max?button('Full',role.action,1,true):hireLots.map(n=>
-        button('Hire '+n+' · '+gold(n*role.price),role.action,n,hired+n>max||g.gold<n*role.price)).join(''))
+        button('Hire '+n+' · '+gold(n*role.price),role.action,n,hired+n>max||g.gold<n*role.price)).join('')+
+        (fill>4?button((fill+hired===max?'Fill deck':'Hire max')+' &middot; '+fill+' for '+gold(fill*role.price),'fillWatch',fill):''))
   }
+  html+=barracks(g,p,s,ships)
   html+='<h3>Reserve · '+g.reserve+' sailors</h3><p>Sign sailors for '+gold(wage)+' each. Ships take reserves first, then hire as many new hands as you can afford. Short crews reload slowly.</p>'
   html+=row('Recruit ahead','Reserve sailors can staff a new build or replace casualties in port.',
     [1,10,50].map(n=>button('+'+n+' · '+gold(wage*n),'reserve',n,g.gold<wage*n)).join(''))
@@ -373,13 +420,35 @@ export function purchase(g,p,action,index=0){
     g.hasMusket=true
     return 'Musket ready · On foot, use X or D-pad left to equip or stow.'
   }
+  if(['recruitShip','recruitTab','specialist','squad'].includes(action)){
+    const chosen=recruiting.get(g)||{id:s.id,role:'musketeers'}
+    const ships=localShips(g,p)
+    const target=ships.find(b=>b.id===(action==='recruitShip'?i:chosen.id))||s
+    if(action==='specialist'||action==='squad'){
+      if(target.id!==chosen.id)return 'Choose a ship at this pier.'
+      if(action==='squad'){
+        const specialist=specialties[i]
+        if(!specialist?.range||!active(target)||target.faction)return 'No musket line available.'
+        if((target.musketeers||0)+4>musketLimit(target))return 'Not enough specialist berths.'
+        if(g.gold<specialist.cost*4)return insufficient
+        for(let j=0;j<4;j++)hireSoldier(g,target,i)
+        return 'Four recruits joined the firing line on '+target.name+'.'
+      }
+      return hireSoldier(g,target,i)
+    }
+    recruiting.set(g,{id:target.id,role:action==='recruitTab'&&i<2?['musketeers','assault'][i]:chosen.role})
+    return ''
+  }
   if(action==='volunteer'&&i===0)return recruitVolunteer(g,p,s)
-  const role=specialists.find(r=>r.action===action)
-  if(role&&hireLots.includes(i)){
+  const bulk=action==='fillWatch'
+  const role=specialists.find(r=>r.action===(bulk?'musketeer':action))
+  if(role&&(bulk?i>0:hireLots.includes(i))){
     const hired=s[role.field]??0
+    if(bulk&&i!==Math.min(role.limit(s)-hired,Math.floor(g.gold/role.price)))return 'Recruitment quote has changed.'
     if(hired+i>role.limit(s))return 'Not enough specialist berths.'
     if(g.gold<i*role.price)return insufficient
     g.gold-=i*role.price
+    if(s.squads?.[role.field])s.squads[role.field]=Array.from({length:hired+i},(_,n)=>n<hired?s.squads[role.field][n]??null:null)
     s[role.field]=hired+i
     return role.name+' aboard '+s.name+' · '+s[role.field]+' / '+role.limit(s)
   }
@@ -393,7 +462,7 @@ export function purchase(g,p,action,index=0){
     if(!count) return buy?'Check cargo space, stock and gold.':'None aboard.'
     return (buy?'Bought ':'Sold ')+count+' '+goods[i].toLowerCase()+' for '+gold(value)+'.'
   }
-  if(action==='launch' && i<classes.length-1){
+  if(action==='launch' && classes[i]&&!classes[i].prizeOnly){
     const k=classes[i],job=contract(g,p,i)
     if(p.level<yardTier(i)) return 'Visit a tier '+yardTier(i)+' yard.'
     if(p.yard.length>=queueLimit)return 'This shipyard is full.'
@@ -414,8 +483,20 @@ export function purchase(g,p,action,index=0){
     if(g.gold<cost) return insufficient
     g.gold-=cost
     s.hp=s.max;s.rig=1;s.fire=0;s.flood=0;s.list=0
-    s.holes=[];s.scars=[];s.water.fill(0)
+    s.holes=[];s.scars=[];s.water.fill(0);refitGuns(s)
     return 'Hull sealed, bilges dry and rigging restored.'
+  }
+  if(action==='boats'){
+    if(!canSupplyBoats(g,p,s))return 'Dock at this pier before replacing lifeboats.'
+    const target=localShips(g,p).find(b=>b.id===(i||s.id))
+    if(!target||target.moored)return 'Bring that ship to the pier first.'
+    const n=missingBoats(target),cost=lifeboatPrice*n
+    if(!n)return boatCapacity(target)?'All lifeboats aboard.':'This hull has no davits.'
+    if(g.gold<cost)return insufficient
+    restockBoats(target)
+    delete target.boatDrop
+    g.gold-=cost
+    return target.name+' received '+n+' lifeboat'+(n===1?'':'s')+' for '+gold(cost)+'.'
   }
   if(action==='wood'){
     if(g.gold<60) return insufficient

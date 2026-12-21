@@ -1,3 +1,20 @@
+import {launchSeat,lowerBoat,launchTick,canJumpBoat,alongside,recoverBoat} from './launch.js'
+import {startRaid,catchLadder,scaleLadder} from './raid.js'
+import {legendPanel,challenge} from './legends.js'
+import {assignHands,allHands} from './duties.js'
+import {bountyPanel,bountyAction,bountyTick,bountyOfficer} from './bounties.js'
+import {initArmory,selectSlot,cycleSlot,giveLoot} from './armory.js'
+import {openLocker,lockerOpen} from './locker.js'
+import {crewWheel,wheelOpen} from './soldiers.js'
+import {captainAction,captainTick} from './brawl.js'
+import {syncWeapon} from './firearms.js'
+import {createOrdnance} from './ordnance.js'
+import {steer,anchorTurn} from './sailing.js'
+import {wireTactics} from './command.js'
+import {boardingHint,changeDeck,runningLeap,cutLine,leaveNetwork,enlist,prizeDesk,managePrize} from './flotilla.js'
+import {climbRoute,climbStep,splash,swim} from './traversal.js'
+import {initPreferences,graphicsPanel,changeGraphics,bindKey,logicalKey,controlsPanel} from './preferences.js'
+import {quartermaster} from './callouts.js'
 import {renderOrders} from './orders.js'
 import {firearms} from './firearms.js'
 import {commands,firstPad,padNames,PadState} from './controls.js'
@@ -8,13 +25,13 @@ import {world} from './ocean.js'
 import {Sound,voyageMusic} from './sound.js'
 import {ground} from './islands.js'
 import {awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
-import {runStairs,walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,landing,lookout} from './traversal.js'
+import {runStairs,walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,landing} from './traversal.js'
 import {fire,adjustRange,gunRange} from './battle.js'
-import {begin,strike,fightTick} from './brawl.js'
+import {begin,fightTick} from './brawl.js'
 import {harbor,purchase,initYards,yardReport,yardStatus} from './harbor.js'
-import {command,issue} from './command.js'
+import {command,issue,transferCommand} from './command.js'
 import {simulate,objective} from './admiralty.js'
-import {nearestBreach,newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap} from './voyage.js'
+import {capacity,commission,nearestBreach,newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap} from './voyage.js'
 
 const $=s=>document.querySelector(s),canvas=$('#ocean'),sound=new Sound(),saveKey='pirates.meridian.1'
 const keys=new Set(),g=newGame(),w=world(canvas,g)
@@ -29,8 +46,16 @@ const btn=(text,doit,cls='')=>'<button class="'+cls+'" data-do="'+doit+'">'+text
 
 const row=(a,b,act)=>'<div class="row"><span>'+a+'<small>'+b+'</small></span>'+act+'</div>'
 const put=(sel,html)=>{let node=$(sel);if(node._html!==html){node.innerHTML=html;node._html=html}}
+const ord=createOrdnance(g,c,fx,note)
+const herald=quartermaster(g,sound)
 const muskets=firearms(g,w,c,fx,melee,note)
 let party=null,crossing=0,locals=[],defence=false
+const swimmers=[]
+g.manOverboard=(s,side)=>{
+ if(!s.crew||s.detached||dist(s,ship())>160||swimmers.length>=16)return
+ const u={host:s,hp:65,x:0,z:0,color:s.color,a:0,y:s.deck,phase:0,move:1}
+ splash(u,side);swimmers.push(u);s.crew--
+}
 let audition=false,orderDetail=''
 let panel='',hero=null,fight=null,down=0,quality=1,music=.68,effects=.72,timer,flash=0,pointer,before,auto=0,lastUI=-1,lastTime=0
 let save=null
@@ -42,23 +67,28 @@ function note(text){
 }
 function saveNow(show=true){
  if(c.title||fight||g.link||ship().sinking){if(show)note('Finish the encounter before saving');return}
- try{localStorage.setItem(saveKey,JSON.stringify({...g,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device')}
+ try{localStorage.setItem(saveKey,JSON.stringify({...g,launchAfloat:undefined,atLaunch:hero?.launch?{boat:hero.launch,hp:hero.hp}:undefined,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
  catch{note('Cannot save in this browser')}
 }
 function fx(kind,p,d,k){
- if(dist(ship(),p)>340)return
+ const listener=hero?.launch||hero?.swimming||(g.launchRaid?hero.host:ship())
+ if(dist(listener,p)>620)return
  w.burst(kind,p,d,k)
- let range=dist(ship(),p)
+ let range=dist(listener,p)
  if(range<ship().length*.52&&kind==='wood'){flash=Math.max(flash,k>=1.5?.58:.22);c.shake=Math.max(c.shake,k>=1.5?.4:.13)}
+ if(kind==='cannon'&&range>85)return herald.thunder(range,k)
  if(kind!=='sink')sound.play(({wood:'hit',water:'splash',shot:'pistol'})[kind]||kind,clamp(1-range/320,.04,.85))
 }
 function melee(kind,a,target){
  if(kind==='musket')return muskets.crewFire(a,target)
- if(kind==='blood')w.fall(a)
+ if(kind==='blood'){
+  if(!a.launch)w.fall(a)
+  if(a.foe&&a.officer){const reward=bountyOfficer(g,a);if(reward)note(reward)}
+ }
  sound.play(kind,a.hero?1:.45)
  if(kind==='hit'&&a.hero){flash=.8;c.shake=.24}
  if(['hit','blood','parry','pistol'].includes(kind)){
-  let p=a.host.deck?point(a.host,a.x,a.z):{x:a.host.x+a.x,z:a.host.z+a.z}
+  let p=a.launch?a:a.host.deck?point(a.host,a.x,a.z):{x:a.host.x+a.x,z:a.host.z+a.z}
   w.burst(kind==='pistol'?'shot':kind==='blood'?'blood':'spark',{...p,y:a.y+1.2},{x:-Math.sin(a.a),y:.35,z:-Math.cos(a.a)},.78)
  }
 }
@@ -71,15 +101,29 @@ function launch(resume){
   let ports=g.ports;ports.splice(0,ports.length,...save.ports)
   Object.assign(g,save,{ports})
   if(save.settings){({music=.68,effects=.72,quality=1}=save.settings)}
- }else Object.assign(g,{t:0,ships:newGame().ships})
+ }else{
+  Object.assign(g,{t:0,ships:newGame().ships})
+  commission(g)
+ }
+ initPreferences(g,quality)
+ initArmory(g)
+ g.reward=(source,key)=>giveLoot(g,source,key)
  initDiplomacy(g);initYards(g);g.emit=fx;g.link=null;g.dock=null
  Object.assign(c,{title:false,yaw:-.35,pitch:.4,zoom:1.38})
  $('#title').hidden=true;$('#hud').hidden=false
  sound.start();sound.volume(music,effects);w.size(quality)
+ if(resume&&g.atLaunch){
+  const {boat,hp}=g.atLaunch
+  stepAboard(ship())
+  Object.assign(hero,{launch:boat,x:boat.x,y:boat.y+.38,z:boat.z,a:boat.a,hp})
+  g.launchAfloat=true;c.yaw=boat.a;c.pitch=.28
+  delete g.atLaunch
+ }
  if(resume)note('Welcome back, Captain')
  refresh()
 }
 function helm(){
+ leaveNetwork(g);delete g.swimmerUntil;delete g.launchAfloat;delete g.launchRaid
  standDown(party);party=null
  if(defence||g.link)g.repelled=g.t+45
  hero=null;fight=null;crossing=0;defence=false;locals=[];g.dock=null;g.link=null;delete g.grappleAt;delete g.incoming;c.followRails=false;c.first=false;c.yaw=-.22;c.pitch=.41;c.zoom=1.32
@@ -88,6 +132,7 @@ function helm(){
 function stepAboard(host,island=false,assault=false){
  let z=island?(assault?host.r*.75:host.r+24):host.length*(assault?.25:.255)
  hero={host,hero:true,color:ship().color,x:0,z,y:island?ground(host,0,z):host.deck,a:0,level:0,hp:100,stun:0,action:'idle',phase:0,move:0}
+ syncWeapon(g,hero)
  if(!island)Object.assign(hero,freePoint(host,0,.17*host.beam,host.length*.235))
  if(island&&!assault){
   locals=Array.from({length:10},(_,i)=>({host,variant:i,color:i%2?0x92543c:host.color,x:i%2?2:-2,z:host.r*(.35+.04*i),y:1,a:0,action:'idle',move:0,phase:0}))
@@ -100,6 +145,7 @@ function grapple(){
  if(g.link){s.order="Battle";helm();note('Lines released');return}
  if(hero?.level||hero?.climb||hero?.stair||hero?.onSteps)return note('Grapple from the main deck')
  if(!b||!b.deck)return note('Select a hostile ship to grapple')
+ if(s.parts?.ropes>=1)return note('Repair your severed grapnels first')
  if(dist(s,b)>68)return note('Close to 68 m to grapple')
  if(s.crew<5)return note('Recruit five or more sailors')
  g.link=b.id;g.side=local(s,b).x<0?-1:1;g.winched=g.t+1.65;g.course=null
@@ -141,7 +187,8 @@ function takePrize(){
  const taken=awardPrize(g,fight)
  f.order='Battle';helm()
  if(!taken)return note('Boarding ended without a prize')
- note(b.name+' joins your fleet  ·  +240 gold'+(defended&&!guards(g,defended).length?'  ·  Dock to claim '+defended.name:''))
+ const reward=g.reward(b.kind>=19?'legend':b.kind>=12?'elite':'captain','ship:'+b.id)
+ note(b.name+' joins your fleet  ·  +240 gold'+(reward?' · '+reward:'')+(defended&&!guards(g,defended).length?'  ·  Dock to claim '+defended.name:''))
 }
 function dock(){
  if(hero?.host.r){show('Market');return}
@@ -163,11 +210,11 @@ function dock(){
  }
  g.course=null;s.sail=0;s.speed=0;s.x=p.x;s.z=p.z+p.r+29+s.beam*.5;s.a=-Math.PI/2;g.dock=p.id
  sound.play('bell');stepAboard(p,true,hostile(g,p))
- if(!fight){if(!g.visit.includes(p.id))g.visit.push(p.id);show(secured?'Governor':'Market');if(secured)note(p.name+' surrendered  ·  +550 gold')}
+ if(!fight){if(!g.visit.includes(p.id))g.visit.push(p.id);show(secured?'Governor':'Market');if(secured)note(p.name+' surrendered  ·  +550 gold · Check your locker')}
 }
 function stairs(dir){
- if(!hero||hero.host!==ship())return
- let s=ship(),level=clamp(hero.level+dir,0,s.rows)
+ if(!hero?.host.deck)return
+ let s=hero.host,level=clamp(hero.level+dir,0,s.rows)
  if(level===hero.level)return note('No further deck')
  hero.route=null
  approach(landing(s,dir),()=>{
@@ -175,17 +222,118 @@ function stairs(dir){
   c.yaw=s.a+(dir>0?Math.PI:0);c.first=true;c.pitch=.35
  })
 }
+function canEscape(s){
+ return !!(s.sinking&&s.sinking<4&&launchSeat(s)&&!fight&&!g.link&&!hero?.launch&&
+  (!hero||hero.host===s&&(!hero.swimming||dist(hero.swimming,s)<s.length*.57+5)))
+}
+function deployLaunch(s,jumping=false){
+ const emergency=canEscape(s)
+ if(fight||g.link||s.sinking&&!emergency)return
+ const old=hero
+ if(emergency){
+  stepAboard(s)
+  hero.hp=old?.hp??100
+ }
+ if(!hero||hero.host!==s)return
+ const error=lowerBoat(g,hero,jumping)
+ if(error){if(emergency)hero=old;return note(error)}
+ clearInput()
+ delete g.swimmerUntil
+ g.launchAfloat=true
+ Object.assign(c,{yaw:hero.launch.a,pitch:.28,first:false,followRails:false})
+ note('Lifeboat away · Come alongside, then E to board')
+ refresh()
+}
+function bailOut(){
+ const h=hero,b=h.launch
+ if(b){
+  delete h.boardClimb;delete h.launch;delete g.launchAfloat
+  splash(h,1)
+  Object.assign(h.swimming,{x:b.x,y:Math.max(0,b.y),z:b.z})
+ }else{
+  const side=Math.sign(h.x)||1
+  helm();hero=h
+  splash(h,side)
+ }
+ if(ship().sinking)g.swimmerUntil=g.t+h.swimming.air
+ swim(h,[],0,g.t)
+ c.first=false;c.pitch=.22
+ note('Swim to a friendly ladder')
+ refresh()
+}
+function boardAlongside(){
+ const h=hero,s=alongside(g,h)
+ if(!s)return note('Come within 4 m of the rail')
+ if(!s.faction&&s!==ship()&&!ship().sinking&&capacity(s)<g.cargo.reduce((a,b)=>a+b,0))return note('Your cargo needs a larger hold')
+ if(!catchLadder(g,h))return note('Find a clear rail on your own ship or an enemy vessel')
+ clearInput()
+ c.first=false;noteClear();sound.play('grapple');refresh()
+}
+function finishClimb(h){
+ const {target:s,side,deck}=h.boardClimb
+ if(s!==alongside(g,h)){delete h.boardClimb;return note('Lost the ladder')}
+ if(s.faction){
+  const raid=startRaid(g,h,s)
+  if(!raid){delete h.boardClimb;return note('Lost the ladder')}
+  party=fight=raid;defence=false
+  note('Solo raid · Break their resolve or press N to jump overboard')
+ }else{
+  delete h.boardClimb
+  const error=recoverBoat(g,h,s)
+  if(error)return note(error)
+  transferCommand(g,s)
+  Object.assign(h,deck,{host:s,y:s.deck,a:side*Math.PI/2,level:0,action:'idle',move:0,phase:0})
+  note('Aboard '+s.name+' · F to take the helm')
+ }
+ delete g.launchAfloat
+ clearInput()
+ Object.assign(c,{first:false,yaw:s.a+h.a,pitch:.28})
+ refresh()
+}
+function pilot(dt,x,z){
+ const h=hero,b=h.launch,before=b.a
+ if(h.boardClimb){
+  h.stun=Math.max(0,h.stun-dt)
+  const state=scaleLadder(g,h,dt,w.height)
+  if(state==='landed')return finishClimb(h)
+  if(state==='lost')note('Lost the ladder')
+  if(!b.hp)return bailOut()
+  return
+ }
+ if(launchTick(g,h,dt,x,z,activeKey('shift'),w.height)==='swim')return bailOut()
+ if(!h.aiming&&!h.musket)c.yaw+=b.a-before
+ h.stun=Math.max(0,h.stun-dt)
+ if(!h.musket&&!b.jump)h.action='idle'
+}
 function walk(dt,x,z){
  let h=hero,s=h.host,land=s.r!=null
+ if(h.swimming){
+  const yaw=c.yaw
+  const result=swim(h,g.ships.filter(b=>!b.faction||b===fight?.host),dt,g.t,
+    {x:x*Math.cos(yaw)-z*Math.sin(yaw),z:-x*Math.sin(yaw)-z*Math.cos(yaw)})
+  if(result==='aboard'){
+   if(!fight&&!h.host.faction){
+    transferCommand(g,h.host);delete g.swimmerUntil
+   }
+   note('Back aboard '+h.host.name)
+  }
+  return
+ }
  if(crossing){
-  let b=linked()
+  let b=h.swing.target
   if(!b||!active(b)){helm();return}
   const a=h.swing
-  a.p=crossing=clamp(crossing+dt/(1.14+Math.abs(s.deck-b.deck)*.06))
-  h.action='swing';h.phase=a.p;h.move=0;h.a=-g.side*Math.PI/2
+  a.p=crossing=clamp(crossing+dt/(a.duration||1.14+Math.abs(s.deck-b.deck)*.06))
+  const side=Math.sign(a.from.x)
+  h.action=a.leap?'jump':'swing';h.phase=a.p;h.move=0;h.a=-side*Math.PI/2
   Object.assign(h,swingSample(s,b,a.from,a.to,a.p))
   if(crossing===1){
    crossing=0
+   if(a.transit){
+    Object.assign(h,a.to,{host:b,y:b.deck,swing:null,action:'idle',phase:0})
+    c.yaw=b.a-side*.47;c.pitch=.41
+    note('Aboard '+b.name);return
+   }
    if(!landCaptain(party,h)){helm();return}
    fight=party
    c.yaw=b.a-g.side*.47;c.pitch=.41
@@ -212,10 +360,8 @@ function walk(dt,x,z){
   a.y=ground(s,a.x,a.z)??a.y;a.move=.65;a.a=Math.cos(g.t*.32+i*2.3)>0?Math.PI:0
  }
  if(h.climb){
-  let l=h.climb
-  l.p=clamp(l.p+dt*.48*l.dir)
-  h.a=0;h.y=s.deck+(s.length*.5+6)*l.p;h.move=l.p<1?1:0
-  if(l.p===0){h.climb=null;c.first=false}
+  climbStep(h,dt)
+  if(!h.climb)c.first=false
   return
  }
  if(h.stair){
@@ -235,11 +381,17 @@ function walk(dt,x,z){
   return
  }
  let yaw=c.yaw-(s.a||0),u=x*Math.cos(yaw)-z*Math.sin(yaw),v=-x*Math.sin(yaw)-z*Math.cos(yaw)
- let d=Math.hypot(u,v),speed=(activeKey('shift')?9:5.7)*dt/Math.max(d,1)
- if(fight&&(h.stun>0||h.attack))speed*=.21
- if(h.musket)speed*=h.aiming?.44:.72
- h.move=Math.min(d,1)
- if(!fight||!h.attack){if(d)h.a=Math.atan2(-u,-v);else if(c.first||fight)h.a=yaw}
+ const d=Math.hypot(u,v)
+ h.strafe=x;h.forward=z;h.heading=yaw
+ h.sprinting=!!d&&activeKey('shift')&&!h.charging&&!h.guarding&&!h.aiming&&!h.attack
+ let speed=(h.sprinting?9:5.7)*dt/Math.max(d,1)*(h.weapon?.movement||1)*(h.gear?.speed||1)
+ speed*=h.mount||h.evade||h.stun>0?0:h.charging?.76:h.guarding?.65:h.attack?.5:1
+ if(h.musket)speed*=h.aiming?.44:1
+ h.move=h.mount?0:Math.min(d,1)
+ if(!h.attack&&!h.mount){
+  if(h.charging||h.guarding||h.musket||c.first||fight||!d)h.a=yaw
+  else h.a=Math.atan2(-u,-v)
+ }
  if(land){
   if(ground(s,h.x+u*speed,h.z)!=null)h.x+=u*speed
   if(ground(s,h.x,h.z+v*speed)!=null)h.z+=v*speed
@@ -249,13 +401,13 @@ function walk(dt,x,z){
    if(h.y<=groundY){h.y=groundY;h.air=null}
   }else h.y=groundY
  }else{
-  if(!fight&&runStairs(s,h,u*speed,v*speed,dt)){
+  if(runStairs(s,h,u*speed,v*speed,dt)){
    h.action='idle'
-   if(h.musket){h.musket=h.aiming=false;h.pull=0}
+   h.aiming=false
    return
   }
   walkDeck(s,h,u*speed,v*speed,dt)
-  if(h.level&&activeKey('r')){
+  if(h.level&&!h.musket&&!s.faction&&activeKey('r')){
    const leak=nearestBreach(s,h)
    if(leak&&dist(h,leak)<3&&g.wood>0){
     h.action='repair';h.phase=(g.t*2)%1;leak.progress+=dt*.48
@@ -265,9 +417,11 @@ function walk(dt,x,z){
  }
  if(!fight&&land&&!h.air)h.action='idle'
  if(h.air&&!fight){h.action='jump';h.phase=clamp(h.air.t/.79)}
+}
+function fightStep(dt){
  if(fight){
-  h.guarding=!h.musket&&activeKey('q')
-  if(!h.musket&&activeKey('j')&&!h.attack){h.a=yaw;strike(fight,'slash',melee)}
+  const s=hero.host,land=s.r!=null
+  fight.difficulty=g.difficulty
   let result=fightTick(fight,dt,melee)
   if(result==='win'){
    if(land){
@@ -290,42 +444,123 @@ function salvo(side){
  g.decks=original
  if(err)note(err);else c.shake=.19
 }
+function clearInput(){
+ keys.clear();pointer=null;holds.clear();mouseHeld.clear()
+ if(hero){captainAction(hero,fight,'cancel',melee);hero.aiming=false}
+ ord.cancel?.()
+}
+function locker(){
+ if(hero?.mount||hero?.boardClimb||crossing||hero?.swing)return
+ clearInput()
+ const shop=g.dock!=null&&!fight&&!hostile(g,g.ports[g.dock])?g.ports[g.dock]:null
+ openLocker(g,shop,()=>{
+  if(hero)syncWeapon(g,hero)
+  if(panel)show(panel,true)
+  refresh()
+ })
+}
+function equip(key){
+ if(!hero||hero.boardClimb||hero.mount||hero.stun>0||hero.attack||hero.swimming)return
+ captainAction(hero,fight,'cancel',melee)
+ if(key==='x'||key==='next'||key==='prev')cycleSlot(g,key==='prev'?-1:1)
+ else selectSlot(g,+key)
+ syncWeapon(g,hero);hero.aiming=false;hero.pull=0;hero.aimTime=0;hero.sight=''
+ if(hero.musket)c.pitch=.025
+ refresh()
+}
 function act(k){
- if(panel||c.title||ship().sinking||crossing)return
- let s=ship()
+ if(panel||c.title||lockerOpen()||wheelOpen()||crossing)return
+ const s=ship()
+ if(k==='h'&&canEscape(s))return deployLaunch(s)
+ if(s.sinking&&!hero?.launch&&!g.launchRaid&&k!=='p'&&k!=='escape')return
+ if(hero?.launch){
+  if((hero.boardClimb||hero.launch.jump)&&k!=='p'&&k!=='escape')return
+  if(k==='e')return boardAlongside()
+  if(k===' '||k==='z')return bailOut()
+  if(!['i','x','1','2','3','4','prev','next','v','escape','p','r'].includes(k)&&
+    !(hero.musket&&(k==='attack'||k==='guard')))return
+ }else if(ord.key(hero,k,true))return
  if(k==='escape'||k==='p'){show('Voyage');return}
- if(hero?.stair||hero?.onSteps)return
- if(fight&&k===' '){
-  // A stationary dodge steps back. A held direction carries the dash.
-  const facing=hero.a
-  if(!hero.move)hero.a=c.yaw-(hero.host.a||0)+Math.PI
-  strike(fight,'dash',melee);hero.a=facing;return
+ if(hero?.stair||hero?.onSteps||hero?.mount)return
+ // Boarding interactions
+ if(hero?.swimming)return
+ if(g.launchRaid){
+  if(k==='n')return bailOut()
+  if(['g','b','q','c'].includes(k))return
  }
- if(k==='x'&&hero&&!hero.level&&!hero.climb&&!hero.route&&(fight||!g.link)){
-  if(!g.hasMusket){
-   if(g.dock!=null&&!fight)return show('Tavern')
-   return note('Buy a musket at a port Tavern · 160 gold')
+ if(hero&&!hero.host.r&&!hero.launch){
+  const host=hero.host
+  if(host===s&&!g.link&&!fight&&(k==='h'||(k===' '||k==='z')&&!(s.boatDrop?.at+5>g.t)&&canJumpBoat(hero)))return deployLaunch(s,k!=='h')
+  if((k===' '||k==='z')&&g.link&&!g.launchRaid){
+   const leap=runningLeap(g,hero)
+   if(leap&&(fight||leap.target===linked())){
+    if(!party)prepareBoarding()
+    releaseParty(party);hero.swing={...leap,transit:!!fight};crossing=.001;c.first=false
+    return
+   }
   }
-  if(hero.attack||hero.stun>0)return
-  hero.musket=!hero.musket;hero.aiming=false;hero.pitch=0;hero.pull=0;hero.aimTime=0;hero.sight=''
-  hero.action=hero.musket?'musket':'idle';c.first=false
-  if(hero.musket)c.pitch=.025
-  refresh();return
+  if(k==='k'&&!hero.level){
+   if(hero.climb){hero.climb.dir=-1;return}
+   const climb=climbRoute(hero)
+   if(!climb)return note('No intact mast in reach')
+   return approach(climb.base,()=>{hero.climb=climb;c.yaw=host.a+Math.PI;c.pitch=.39;c.first=true})
+  }
+  if(k==='u'&&!hero.climb)return stairs(-1)
+  if(k==='e'&&hero.level===1&&hero.z>host.length*.32&&host.prize){
+   return note(g.reward('chest','quarters:'+host.id)||'The captain’s chest is empty')
+  }
+  if(fight&&k==='g'){
+   if(!cutLine(g,hero))return note('On the flagship or prize, move to a reinforcing ship’s rail')
+   sound.play('grapple');return note('Reinforcements cut off')
+  }
+  if(fight&&k==='b'&&party?.released){
+   const lane=changeDeck(g,hero)
+   if(!lane)return note('Approach a connected rail on the weather deck')
+   return approach(lane.from,()=>{
+    if(!active(lane.target))return
+    hero.swing={...lane,transit:true};crossing=.001;c.first=false;sound.play('grapple')
+   })
+  }
  }
- if(hero?.musket){
-  if(k==='q'){hero.aiming=!hero.aiming;refresh();return}
-  if(k==='e'||k===' '){muskets.trigger(hero);return}
-  if(['j','k','v','g','b'].includes(k))return
+ if(k==='o')return show('Orders')
+ if(k==='i')return locker()
+ if(k==='c'){clearInput();return crewWheel(s,note)}
+ if(hero){
+  if(['1','2','3','4','x','prev','next'].includes(k))return equip(k)
+  if(k==='v'){c.first=!c.first;return}
+  if(k===' '||k==='z'){jump(hero);return}
+  if(hero.level&&!fight&&!hero.musket&&hero.host===s&&(k==='q'||k==='e'))return salvo(k==='q'?-1:1)
+  if(k==='alt'||k==='q'){captainAction(hero,fight,k==='alt'?'dash':'rally',melee);return}
+  if(k==='r'&&hero.musket){muskets.reload(hero);return}
+  if(k==='attack'||k==='guard'||k==='bayonet' ||k==='brace'||(fight&&k==='j')){
+   if(hero.route||hero.stun>0||hero.climb&&(hero.climb.p<1||!hero.musket))return
+   if(k==='bayonet'||k==='brace'){if(hero.weapon?.style!=='bayonet')return}
+   else if(hero.musket){
+    if(k==='guard')hero.aiming=true
+    else muskets.trigger(hero)
+    return
+   }
+   hero.a=hero.heading=c.yaw-(hero.host.a||0)
+   captainAction(hero,fight,k==='guard'||k==='brace'?'guard':'press',melee);return
+  }
+  if(k==='e'){
+   if(hero.host.r&&!fight){
+    const p=hero.host
+    if(hero.z<p.r*.8){
+     const reward=g.reward('island','island:'+p.id)
+     return note(reward?'Found '+reward+' · I to equip':'Already searched '+p.name)
+    }
+    return dock()
+   }
+   if(hero.weapon?.style==='bayonet')return act('bayonet')
+   if(fight)return act('attack')
+   if(g.link&&!g.launchRaid)return board()
+   if(hero.level)return stairs(-1)
+   return stairs(1)
+  }
  }
- if(hero&&!hero.level&&!hero.climb&&(k==='z'||k===' '&&!fight)){
-  if(!fight&&g.link)board();else jump(hero)
-  return
- }
- if(k==='v'&&hero){c.first=!c.first;return}
  if(fight){
   if(k==='n'){if(defence)return note('Repel the attackers first');ship().order="Battle";helm();note('Boarders recalled');return}
-  let a=({j:'slash',e:'shoot',q:'guard',r:'rally'})[k]
-  if(a){if(a==='shoot'||a==='slash')hero.a=c.yaw-(hero.host.a||0);strike(fight,a,melee)}
   return
  }
  if(k==='6'&&g.course&&!hero){
@@ -336,7 +571,6 @@ function act(k){
  else if(k==='y'&&!hero&&!g.link){if(!recover(g))note('No wreckage in sight')}
  else if(k==='m')show('Chart')
  else if(k==='tab'||k==='t'&&!g.link)show('Fleet')
- else if(k==='o')show('Orders')
  else if(k==='h')dock()
  else if(k==='f'){
   if(hero){let land=hero.host.r;helm();if(land){s.z+=7;s.a=-Math.PI/2}}
@@ -346,40 +580,39 @@ function act(k){
  else if(k==='g')grapple()
  else if(k==='b')board()
  else if(k==='t'&&g.link)prepareBoarding()
- else if(k==='k'&&hero&&!hero.level&&!hero.stair){
-  if(hero.climb)hero.climb.dir=-1
-  else approach(lookout(s),()=>{hero.climb={p:0,dir:1};c.yaw=s.a;c.pitch=.22;c.first=true})
- }
  else if(k==='j'&&!hero?.climb)stairs(1)
- else if(k==='u')stairs(-1)
  else if(k==='v'){c.followRails=false;c.zoom=c.zoom>2?1.38:3.4;c.pitch=c.zoom>2?1.15:.41;c.yaw=0}
  else if(k==='q'||k==='e')salvo(k==='q'?-1:1)
  else if(k===' '){let b=quarry();if(!b){salvo(-1);salvo(1)}else salvo(local(s,b).x<0?-1:1)}
- else if((k==='x'||k==='r')&&!hero){s.sail=s.sail?0:1;s.speed=0;g.course=null}
+ else if((k==='x'||k==='r')&&!hero){note(anchorTurn(g,s));g.course=null}
  else if(k==='['||k===']')note('Gun sights · '+adjustRange(s,g.ammo,k==='['?-1:1)+' m')
  else if(k==='l'){g.ammo=(g.ammo+1)%ammo.length;note(ammo[g.ammo]+' · '+gunRange(s,g.ammo)+' m')}
- else if(['1','2','3','4','5'].includes(k)){s.order=orders[+k-1];note(s.order+' stations')}
+ else if(['1','2','3','4','5'].includes(k)){allHands(s,orders[+k-1]);note(s.order+' stations')}
  refresh()
 }
 
 const harbors=['Market','Shipyard','Refit','Tavern','Governor']
-const tabs=['Voyage','Orders','Fleet','Factions','Chart','Controls']
+const tabs=['Voyage','Orders','Fleet','Factions','Chart','Controls','Graphics']
 function content(tab,s){
- if(harbors.includes(tab))return harbor(g,g.ports[g.dock],tab)
- if(['Fleet','Factions','Chart'].includes(tab))return command(g,tab)
+ if(harbors.includes(tab))return (tab==='Tavern'?bountyPanel(g,g.ports[g.dock]):'')+(tab==='Market'||tab==='Tavern'?row('Arms dealer','Weapons, clothing and gear',btn('Browse stock','locker','gold')):'')+harbor(g,g.ports[g.dock],tab)
+ if(['Fleet','Factions','Chart'].includes(tab))return (tab==='Chart'?legendPanel(g)+bountyPanel(g,null):'')+command(g,tab)+(tab==='Fleet'?prizeDesk(g):'')
  if(tab==='Orders')return renderOrders(g,s,party,orderDetail)
- if(tab==='Controls')return '<h3>Take the helm</h3><p>W / S trim sail speed. A / D steer. R sets anchor or full sail. Drag to look, scroll to zoom. V switches tactical view. Turn until the ship is broadside. Guns shoot straight from each port. Lead moving targets and set distance with [ / ] or Orders. Q fires port, E starboard, Space fires the facing battery. L cycles shot. Close to 100 m and fire heavy shot square into the enemy’s side to smash through the hull. O opens orders. 1–5 choose crew stations.</p><h3>Go below</h3><p>F leaves or returns to the helm. Walk with WASD, Shift to sprint. K climbs to the lookout and back. Run aft into the stair opening to descend and forward to climb. J and U also guide you down and up. Space jumps on deck or ashore. During combat jump with Z. V changes perspective. Hold R beside a breach to patch with timber or pump anywhere below. On a gun deck Q / E fire that row.</p><h3>Board and capture</h3><p>Close to 68 m and press G. T calls your party up the stairs. B leads the swing from your nearest clear rail. G cuts the lines. J or left click swings the cutlass, Space dodges, Q guards, E fires a pistol, R rallies and N recalls. Land on the enemy deck. Defeat all defenders or hold two zones and break their resolve. Your flag rises automatically when you win. Defeat the Admiral aboard or sink the flagship.</p><h3>Musket</h3><p>Buy a musket in the Tavern. X draws or stows it on deck or ashore and switches back to cutlass and pistol in a fight. Toggle aim with Q or right click. Drag to look. Fire with E or left click. A fresh charge takes 3.9 seconds after recoil. On a controller use D-pad left to equip and the left and right triggers to aim and shoot. Hire assault sailors to lead boarding parties and musketeers to fire from your rail. In Orders choose Sailors, Gunports or Hold fire. To silence a cannon, shoot through the small gap beside or above its barrel. A spare hand can replace the gunner after 18 seconds.</p><h3>Trade and conquest</h3><p>Ask for trade news in a friendly Tavern. Compare the offers, load cargo, then set a course directly from a tip. M charts a course, Tab opens fleet command. H plots a course to the nearest pier. Press H within 18 m of its tip to dock. Close the shop to walk ashore. F returns to sea. Capture or sink the guard fleet and press H to claim the port. Alternatively, select the fort, bombard it, then land. Use Siege to send escorts. Sail over chests or press Y to steer to the nearest. Choose Sail ×4 on the chart or press 6 while underway. Combat slows time back to normal. Governors earn gold each minute.</p><p>Gamepad · Press a button to connect. Follow the icons for each station. The left stick steers or moves and the right stick looks. In menus use the D-pad to move, bottom face button to select, right face button to close and shoulders to change tabs. The right stick scrolls.</p>'
+ if(tab==='Controls')return controlsPanel(g)
+ if(tab==='Graphics')return graphicsPanel(g)
  return '<h3>Chapter '+(g.chapter+1)+'  ·  '+objective(g)+'</h3><p>'+classes[s.kind].name+'  ·  '+g.prizes+' prizes  ·  '+g.kills+' ships sunk  ·  '+g.ports.filter(p=>p.owned).length+' territories</p>'+
  yardReport(g)+row('Captain’s log','Autosaves every 35 seconds at sea. Classic saves stay separate.',btn('Save voyage','save')+btn('Resume','close','gold'))+
  row('Music','<span id="music-status" aria-live="polite">'+(music?'Sailing and battle themes':'Music is muted')+'</span>','<input type="range" aria-label="Music" data-vol="music" value="'+music+'" min="0" max="1" step=".01">'+btn(audition?'Stop test':'Test battle music','testMusic'))+
  row('Effects','Waves, cannon fire and combat','<input type="range" aria-label="Effects" data-vol="effects" value="'+effects+'" min="0" max="1" step=".01">')+
+ row('Crew voices','Spoken alerts with captions',btn(g.voices?'On':'Off','graphics:voices'))+
+ row('Difficulty','Enemy timing and coordination',['Apprentice','Captain','Veteran'].map((name,i)=>btn(name,'graphics:difficulty:'+i,g.difficulty===i?'on':'')).join(''))+
+ (g.difficulty===0?row('Trajectory guide','Show the flight of a shot',btn(g.assist===false?'Off':'On','assist')):'')+
  row('Resolution','Reduce for large fleet engagements',[.55,.8,1].map((q,i)=>btn(['Low','Medium','High'][i],'quality:'+q,quality===q?'on':'')).join(''))+
  row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+btn('Return to title','exit')
 }
 function show(tab,keep=false){
  if(tab!=='Voyage')audition=false
  if(tab!=='Orders')orderDetail=''
- keys.clear()
+ clearInput()
  let old=$('article').scrollTop
  panel=tab;$('#panel').hidden=!tab
  if(tab)$('nav').after($('#toast'))
@@ -390,10 +623,29 @@ function show(tab,keep=false){
  $('header').innerHTML='<span>'+(inport?p.name:tab)+'  ·  '+g.gold+' g</span>'+(names?'<small class="pad-help">D-pad · '+names[0]+' Select · '+names[1]+' Back</small>':'')+btn(inport?'Walk ashore':'Close','close')
  $('nav').innerHTML=(inport?[...harbors,'Voyage']:p&&!fight?[...tabs,'Market']:tabs).map(t=>btn(t,'show:'+t,t===tab?'on':'')).join('')
  $('article').innerHTML=content(tab,ship());$('article').scrollTop=keep?old:0
+ if(tab==='Fleet')wireTactics(g,$('article'),()=>show('Fleet',true),note)
  if(names)selectField($('nav .on'))
 }
 function action(data){
  let [what,a,n]=data.split(':')
+ if(what==='prize'){
+  if(hero?.host.id===+n&&hero.host.deck)return note('Leave the prize first')
+  note(managePrize(g,a,+n));return show('Fleet',true)
+ }
+ if(what==='hunt'&&panel==='Chart'){
+  const previous=g.course
+  if(hero||g.link||fight)return note('Take the helm in open water to hunt')
+  note(challenge(g,+a))
+  if(g.course!==previous&&g.course?.hunt)return show('')
+  return show('Chart',true)
+ }
+ if(what==='bounty'&&(panel==='Tavern'||panel==='Chart'&&a==='track')){
+  note(bountyAction(g,a,+n));return show(panel,true)
+ }
+ if(what==='locker'||what==='harbor'&&a==='musket')return locker()
+ if(what==='bind')return bindKey(g,a,()=>show('Controls',true))
+ if(what==='assist'){g.assist=g.assist===false;return show(panel,true)}
+ if(what==='graphics'){changeGraphics(g,a,n);w.size(quality);return show(panel,true)}
  if(what==='start')return launch(a==='continue')
  if(what==='new')return put('#welcome',btn('Start over','start:fresh')+btn('Keep voyage','start:continue')+'<p>This replaces the 3D save on autosave.</p>')
  if(what==='salvage'&&!hero&&!g.link){recover(g,+a);return}
@@ -409,7 +661,7 @@ function action(data){
  }
  if(what==='save')return saveNow()
  if(what==='full')return document.documentElement.requestFullscreen?.().catch(()=>note('Fullscreen unavailable'))
- if(what==='exit'){if(fight||g.link||ship().sinking)return note('Finish the encounter first');saveNow(false);return location.reload()}
+ if(what==='exit'){if(fight||g.link||ship().sinking)return note('Finish the encounter first');if(saveNow(false))location.reload();return}
  if(what==='quality'){quality=+a;w.size(quality)}
  if((what==='tradeRoute'||what==='crewRoute')&&g.dock!=null&&!fight){
   const destination=g.ports[+a]
@@ -421,15 +673,17 @@ function action(data){
  }
  if(what==='harbor'&&g.dock!=null&&!hostile(g,g.ports[g.dock])){note(purchase(g,g.ports[g.dock],a,+n));if(!['news','list','lot','volunteer'].includes(a))sound.play('coin')}
  if(what==='cmd'){
+  if(hero?.launch&&['course','fast','intercept','flag'].includes(a))return note('Climb aboard a ship to take command')
   if(fight||g.link)return note('Finish boarding first')
   if(a==='flag'&&hero)return note('Return to the helm first')
-  if(['course','fast'].includes(a)&&hero)helm()
+  if(['course','fast','intercept'].includes(a)&&hero)helm()
   if(a==='war'&&hero?.host.r&&hero.host.faction===+n)return note('Leave the harbor before declaring war')
   note(issue(g,a,+n))
-  if(['course','fast'].includes(a))return show('')
+  if(['course','fast','intercept'].includes(a))return show('')
  }
  if(what==='detail')orderDetail=orderDetail===a?'':a
- if(what==='order')ship().order=orders[+a]
+ if(what==='order')allHands(ship(),orders[+a])
+ if(what==='duty')assignHands(ship(),a,+n)
  if(what==='ammo'){g.ammo=+a;orderDetail=''}
  if(what==='sight')adjustRange(ship(),g.ammo,+a)
  if(what==='marks'&&['Deck','Ports','Hold'].includes(a))ship().musketOrder=a
@@ -437,13 +691,15 @@ function action(data){
  if(panel)show(panel,!(what==='cmd'&&['world','region','inspect','here'].includes(a)))
 }
 function context(){
- return {g,s:ship(),p:port(),b:quarry(),l:linked(),hero,fight,party,crossing,defence}
+ return {g,s:ship(),p:port(),b:quarry(),l:linked(),hero,fight,party,crossing,defence,
+  canEscape:canEscape(ship()),boatTarget:hero?.launch?alongside(g,hero):null,
+  artillery:hero?.launch?null:ord.hud(hero),boarding:hero?.launch||hero?.swimming||g.launchRaid?null:boardingHint(g,hero,party),objective:objective(g)}
 }
 
 function refresh(){
  if(c.title)return
  const ctx=context(),{s,b,l}=ctx
- const locked=!!(crossing||hero?.stair||s.sinking||hero?.climb)
+ const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!g.launchRaid&&!ctx.canEscape||hero?.climb||hero?.mount)
  if($('#hud').dataset.locked!==String(locked))$('#hud').dataset.locked=locked
  renderHUD(put,ctx,commands(ctx),names)
  let tag=''
@@ -461,7 +717,7 @@ function refresh(){
  if(fight){
   const edges=new Map()
   for(const u of fight.members||fight.units){
-   if(!u.hp)continue
+   if(!u.hp||!u.host.view)continue
    const v=w.locate(u)
    v.below=u.foe&&u.level>0;v.last=u.foe&&fight.foes===1
    if(v.edge){
@@ -469,7 +725,7 @@ function refresh(){
      const k=Math.round(v.angle*6)
      if(!edges.has(k)||edges.get(k).d>v.d)edges.set(k,v)
     }
-   }else if(u.foe||!u.entering){
+   }else if(u.foe&&(v.last||u.hp<u.max&&v.d<11)){
     const label=v.below&&v.last?'Coming up':v.last?'Last defender':''
     tag+='<span class="pip'+(u.foe?' enemy':'')+'" style="left:'+(v.x-10)+'px;top:'+v.y+'px;width:'+Math.max(3,20*u.hp/u.max)+'px;background:'+(u.foe?'var(--red)':'var(--mint)')+'">'+
      (label?'<b>'+label+'</b>':'')+'</span>'
@@ -487,7 +743,9 @@ function refresh(){
 function resumeAudio(){if(!c.title)sound.unlock()}
 for(const event of ['keydown','pointerup','click'])document.addEventListener(event,resumeAudio,true)
 document.addEventListener('click',e=>{
+ if(lockerOpen()||wheelOpen())return
  let btn=e.target.closest('[data-do]')
+ if(btn?.dataset.hold&&e.detail)return
  if(btn){btn.blur?.();action(btn.dataset.do)}
  else if(e.target===$('#panel'))show('')
 })
@@ -497,6 +755,7 @@ document.addEventListener('input',e=>{
  sound.volume(music,effects)
 })
 function look(dx,dy){
+ if(ord.look(hero,dx,dy))return
  if(dx||dy)c.followRails=false
  const scale=hero?.aiming?.30:1
  c.yaw-=dx*.005*scale;c.pitch=clamp(c.pitch+dy*.004*scale,hero?-.88:.045,hero?.98:1.42)
@@ -504,47 +763,73 @@ function look(dx,dy){
 const norm=k=>({arrowup:'w',arrowleft:'a',arrowright:'d',arrowdown:'s'})[k]||k
 addEventListener('keydown',e=>{
  if(touch){touch=false;setMode(names)}
- let k=norm(e.key.toLowerCase())
- if(e.ctrlKey||e.metaKey||e.altKey)return
+ if(lockerOpen()||wheelOpen()||e.defaultPrevented||e.ctrlKey&&e.key!=='Control'||e.metaKey)return
+ let k=logicalKey(g,norm(e.key.toLowerCase()))
  if(panel){if(k==='escape'||(k==='tab'&&panel==='Fleet')){e.preventDefault();show('')}return}
  if(c.title){if(k==='enter'&&e.target===document.body)launch(!!save);return}
- if(['tab',' ','w','a','s','d'].includes(k))e.preventDefault()
+ if(['tab',' ','w','a','s','d','alt','guard','attack','brace','bayonet'].includes(k))e.preventDefault()
  keys.add(k);if(!e.repeat)act(k)
 })
-addEventListener('keyup',e=>keys.delete(norm(e.key.toLowerCase())))
-addEventListener('blur',()=>{keys.clear();pointer=null;if(audition){audition=false;show('Voyage',true)}else if(!c.title&&!panel)show('Voyage')})
+function lift(k){
+ keys.delete(k)
+ if(panel||c.title||wheelOpen()||lockerOpen()||!hero?.launch&&ord.key(hero,k,false)||!hero||hero.mount)return
+ if(k==='guard'||k==='brace'){
+  hero.aiming=false;captainAction(hero,fight,'unguard',melee)
+ }
+ if(k==='attack'||k==='bayonet'||k==='j'&&fight||k==='e')captainAction(hero,fight,'release',melee)
+}
+addEventListener('keyup',e=>lift(logicalKey(g,norm(e.key.toLowerCase()))))
+addEventListener('blur',()=>{clearInput();if(lockerOpen()||wheelOpen())return;if(audition){audition=false;show('Voyage',true)}else if(!c.title&&!panel)show('Voyage')})
 addEventListener('pagehide',()=>saveNow(false))
 addEventListener('resize',()=>w.size(quality))
-canvas.addEventListener('contextmenu',e=>{if(hero?.musket)e.preventDefault()})
-canvas.addEventListener('wheel',e=>{c.followRails=false;if(hero)c.walkRange=clamp(c.walkRange+e.deltaY*.008,2,7);else c.zoom=clamp(c.zoom+e.deltaY*.001,.55,4.5)})
-const holds=new Map()
+canvas.addEventListener('contextmenu',e=>{e.preventDefault()})
+canvas.addEventListener('wheel',e=>{if(panel||c.title||lockerOpen()||wheelOpen()||ord.wheel(hero,e.deltaY))return;c.followRails=false;if(hero&&!e.shiftKey)equip(e.deltaY>0?'next':'prev');else if(hero)c.walkRange=clamp(c.walkRange+e.deltaY*.008,2,7);else c.zoom=clamp(c.zoom+e.deltaY*.001,.55,4.5)})
+// Pointer events only report the first press and the final release of a
+// mouse chord. Track both buttons so a shot can be fired while aiming.
+const holds=new Map(),mouseHeld=new Map()
+canvas.addEventListener('mousedown',e=>{
+ if(!hero||panel||c.title||lockerOpen()||wheelOpen()||!pointer||e.button!==0&&e.button!==2)return
+ const k=hero.mount?(e.button===2?'aim':' '):logicalKey(g,e.button===2?'mouse2':'mouse1')
+ mouseHeld.set(e.button,k);act(k)
+})
+addEventListener('mouseup',e=>{
+ if(!mouseHeld.has(e.button))return
+ const k=mouseHeld.get(e.button)
+ mouseHeld.delete(e.button);lift(k)
+})
 document.addEventListener('pointerdown',e=>{
  let el=e.target.closest('button')
  if(e.pointerType==='touch'&&!touch){touch=true;setMode(names)}
- if(c.title||panel)return
+ if(c.title||panel||lockerOpen()||wheelOpen())return
  if(el){
   let k=el.dataset.key||el.dataset.do?.split(':')[1]
   if(el.dataset.key||el.dataset.hold){
    keys.add(k);holds.set(e.pointerId,k)
+   if(el.dataset.hold)act(k)
   }
  }else if(e.target===canvas){
-  if(hero?.musket&&e.button===2){act('q');return}
   pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false}
   canvas.setPointerCapture(e.pointerId)
  }
 })
 addEventListener('pointermove',e=>{
+ if(panel||c.title||lockerOpen()||wheelOpen())return
+ if(hero?.mount&&!pointer&&e.pointerType==='mouse'){look(e.movementX,e.movementY);return}
  if(pointer?.id!==e.pointerId)return
  let dx=e.clientX-pointer.x,dy=e.clientY-pointer.y
  if(Math.abs(dx)+Math.abs(dy)>1)pointer.moved=true
  look(dx,dy);pointer.x=e.clientX;pointer.y=e.clientY
 })
 function release(e){
- if(holds.has(e.pointerId)){keys.delete(holds.get(e.pointerId));holds.delete(e.pointerId)}
- if(pointer?.id===e.pointerId){if((fight||hero?.musket)&&e.button===0&&!pointer.moved&&e.type==='pointerup')act(hero?.musket?'e':'j');pointer=null}
+ if(e.type==='pointercancel'){clearInput();return}
+ if(holds.has(e.pointerId)){
+  lift(holds.get(e.pointerId))
+  holds.delete(e.pointerId)
+ }
+ if(pointer?.id===e.pointerId)pointer=null
 }
 addEventListener('pointerup',release);addEventListener('pointercancel',release)
-const controller=new PadState()
+const controller=new PadState(),padHeld=new Map()
 let names=null,touch=matchMedia('(pointer:coarse)').matches,lastMenuMove=0
 function setMode(next){
  names=next
@@ -555,7 +840,7 @@ function setMode(next){
  }
 }
 function activeKey(k){return keys.has(k)||controller.held.has(k)}
-const availableFields=()=>[...document.querySelectorAll('#panel button:enabled,#panel input:enabled')].filter(n=>n.offsetWidth)
+const availableFields=()=>[...document.querySelectorAll('#panel button:enabled,#panel input:enabled,#panel summary')].filter(n=>n.offsetWidth)
 function selectField(n){
  if(!n)return
  $('#panel .pad-focus')?.classList.remove('pad-focus')
@@ -570,6 +855,7 @@ function menuPad(i){
  if(!selected)return
  if(i===0){
   const action=selected.dataset.do
+  if(selected.tagName==='SUMMARY'){selected.click();return selectField(selected)}
   if(selected.tagName==='BUTTON')selected.click()
   if(panel)selectField(availableFields().find(n=>action&&n.dataset.do===action)||$('nav .on')||availableFields()[0])
   return
@@ -604,6 +890,9 @@ function pad(dt){
  if(layout!==names)setMode(layout)
  const bindings=p&&!panel?commands(context()).map:[]
  const pressed=controller.read(p,bindings)
+ for(const [id,k] of padHeld)if(!p?.buttons[id]?.pressed){
+  lift(k);padHeld.delete(id)
+ }
  if(!p)return [0,0]
  const axis=i=>Math.abs(p.axes[i])>.17?p.axes[i]:0
  if(panel){
@@ -619,27 +908,57 @@ function pad(dt){
   return [0,0]
  }
  look(axis(2)*dt*450,axis(3)*dt*360)
- for(const i of pressed)if(bindings[i]){act(bindings[i].key);if(panel)break}
+ for(const i of pressed)if(bindings[i]){if(bindings[i].held)padHeld.set(i,bindings[i].key);act(bindings[i].key);if(panel)break}
  return [axis(0),-axis(1)]
 }
 function tick(dt,x,z){
  let f=ship()
+ for(let i=swimmers.length-1;i>=0;i--){
+  const u=swimmers[i]
+  if(!u.host.view||!g.ships.includes(u.host)||dist(f,u.host)>280){swimmers.splice(i,1);continue}
+  const result=swim(u,g.ships.filter(s=>s.faction===u.host.faction),dt,g.t)
+  if(result==='aboard')u.host.crew=Math.min(classes[u.host.kind].crew,u.host.crew+1)
+  if(result)swimmers.splice(i,1)
+ }
  if(party){
+  if(!g.launchRaid)enlist(g,party)
   if(defence&&g.t>=g.winched)releaseParty(party)
   advanceParty(party,dt)
  }
  // Staged boarders cannot fight back until the captain lands.
+ const piloting=!!hero?.launch
+ if(piloting)pilot(dt,x,z)
  muskets.prepare(hero,fight)
- if(hero)walk(dt,x,z)
- else if(!g.link){
-  if(x||z){g.course=null;f.sail=clamp(f.sail+z*dt*.8);f.a-=x*dt*1.08*(.85-.025*f.kind)*(1+.13*f.refit[3])}
+ if(hero){
+  if(!piloting)walk(dt,hero.mount?0:x,hero.mount?0:z)
+  if(hero&&!fight&&!hero.launch)captainTick(hero,dt,melee)
+  fightStep(dt)
  }
+ else if(!g.link){
+  if(x||z){g.course=null;f.sail=clamp(f.sail+z*dt*.8)}
+  if(!g.course)steer(g,f,x,dt)
+ }
+ ord.update(hero,dt,fight)
  muskets.pose(hero,dt)
  muskets.update(dt)
  if(g.link&&!fight)dt*=.85
  simulate(g,dt,note,sound)
+ bountyTick(g,note)
+ // Keep a swimmer visible when the wreck they jumped from is culled.
+ // Swim coordinates stay in world space until they catch a ladder.
+ if(hero?.swimming&&!g.ships.includes(hero.host))hero.host=ship()
+ if(g.link&&!g.launchRaid&&(g.incoming?linked():f)?.parts?.ropes>=1){
+  helm();note('Boarding lines severed')
+ }
+ if(hero?.host.sinking&&!hero.swimming&&!hero.launch){
+  const h=hero
+  helm();hero=h;h.mount=null
+  splash(h,Math.sign(h.x)||1)
+  if(f.sinking)g.swimmerUntil=g.t+Math.min(28,h.swimming.air)
+  note(canEscape(f)?'Abandon ship! H to board a lifeboat':'Abandon ship! Swim to a friendly rope ladder')
+ }
  if(hero&&!fight&&hero.hp<=0){helm();note('Wounded · The first mate has the helm')}
- if(g.invasion&&!g.link&&!fight&&!f.sinking&&g.dock==null){
+ if(g.invasion&&!hero?.launch&&!g.link&&!fight&&!f.sinking&&g.dock==null){
   let b=g.ships.find(v=>v.id===g.invasion&&active(v))
   if(b&&hostile(g,b)&&dist(f,b)<55){
    g.link=b.id;g.side=local(f,b).x<0?-1:1;g.course=null;g.winched=g.t+2
@@ -651,7 +970,7 @@ function tick(dt,x,z){
   }
  }
  g.invasion=null
- if(f!==ship()||g.link&&(!linked()||!active(linked())))helm()
+ if(f!==ship()&&hero?.host!==ship()||g.link&&(!linked()||!active(linked())))helm()
  if(g.t-auto>35&&!fight&&!g.link){auto=g.t;saveNow(false)}
 }
 function frame(now){
@@ -662,8 +981,9 @@ function frame(now){
   g.t+=dt;c.yaw=-.72+.115*Math.sin(g.t*.14)
   w.draw(dt,c,[])
  }else{
-  let [x,z]=pad(dt)
-  if(!panel){
+  const modal=lockerOpen()||wheelOpen()
+  let [x,z]=modal?[0,0]:pad(dt)
+  if(!panel&&!modal){
    x+=Number(keys.has('d'))-Number(keys.has('a'));z+=Number(keys.has('w'))-Number(keys.has('s'))
    let count=Math.ceil(dt/.034)
    if(g.fast&&(hero||x||z||!safePassage(g)))g.fast=false
@@ -672,11 +992,12 @@ function frame(now){
     if(g.fast&&!safePassage(g))g.fast=false
    }
    let actors=[...(hero?[hero]:[]),...(party?party.members.filter(u=>u.hp>0):fight?fight.units.filter(u=>u.hp>0):locals)]
+   actors.push(...swimmers)
    w.draw(dt,c,actors,linked())
-   if(now-lastUI>115){refresh();lastUI=now}
+   if(now-lastUI>115){herald.update(hero,fight);refresh();lastUI=now}
    flash=Math.max(0,flash-dt*1.6);$('#injury').style.opacity=flash
   }
-  sound.update(g.t,audition?'audition':voyageMusic(g,ship(),fight,panel),g.weather,ship().speed)
+  sound.update(g.t,audition?'audition':voyageMusic(g,hero?.launch||ship(),fight,panel||modal),g.weather,hero?.launch?.speed??ship().speed)
   if(panel==='Voyage'){
    const status=$('#music-status')
    const text=!music?'Music is muted':!audition?'Sailing and battle themes':

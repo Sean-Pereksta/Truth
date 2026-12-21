@@ -42,6 +42,7 @@ test('Every battery reloads and obeys treaties',()=>{
  for(let i=0;i<classes.length;i++){
   let g=newGame(),f=spawn(g,i,0,0),e=g.ships[1];g.flag=f.id
   e.x=75;e.z=0
+  if(i===20)f.a=-Math.PI/2
   assert.equal(fire(g,f,1,e),'')
   assert.match(fire(g,f,1,e),/Reload/)
   issue(g,'join',3)
