@@ -19,7 +19,7 @@ test('An intact fort yields only after every guard has sunk or changed sides',()
  assert.equal(surrender(g,g.ports[0],note),false)
  assert.equal(g.gold,gold+550)
 })
-test('A siege needs a present escort and becomes a patrol upon victory',()=>{
+test('A siege dispatches troops when escorts reach the cleared harbor',()=>{
  const g=newGame(),p=g.ports[2],s=spawn(g,12,0,0)
  issue(g,'besiege',p.id)
  assert.equal(s.mission,'Siege')
@@ -30,8 +30,9 @@ test('A siege needs a present escort and becomes a patrol upon victory',()=>{
  Object.assign(s,pier(p))
  g.emit=note
  simulate(g,.03,note,sound)
- assert.ok(p.owned)
- assert.equal(s.mission,'Patrol')
+ assert.equal(p.owned,false)
+ assert.ok(g.cuttings?.some(b=>b.source===s.id))
+ assert.equal(s.mission,'Siege')
  assert.equal(s.patrol,p.id)
 })
 test('Wreck cargo survives reload, requires physical contact and pays exactly once',()=>{

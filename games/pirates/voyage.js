@@ -157,7 +157,7 @@ export const price=(p,i)=>quote(p,i,p.stock[i])
 export const salePrice=(p,i,league)=>Math.floor(quote(p,i,p.stock[i]+1)*(p.owned||p.faction===league?.98:.88))
 export const income=p=>Math.round(25+p.level*22+(p.policy==='Trade'?32:0))
 export const rate=s=>Math.max(2.8,6-s.refit[1]*.5)*(s.order==='Battle'?1:1.5)*(1+Math.max(0,1-s.crew/classes[s.kind].crew))
-export const speed=s=>1.1*((s.kind===20?14.7:16-s.kind*.34)+s.refit[2]*1.2)*s.rig*(1-.62*s.flood)*(s.order==='Sail'?1.25:1)
+export const speed=s=>1.1/(1+.12*(s.ironLoad||0))*((s.kind===20?14.7:16-s.kind*.34)+s.refit[2]*1.2)*s.rig*(1-.62*s.flood)*(s.order==='Sail'?1.25:1)
 export function diplomacy(g,i,mode){
  if(mode==='join'){
   g.league=i;g.war=g.war.filter(n=>n!==i)

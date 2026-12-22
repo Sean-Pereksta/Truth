@@ -90,7 +90,8 @@ test('Battle theme fades smoothly, stays on the same stream during boarding and 
  step(4,'peace')
  assert.equal(gain.value,0)
  assert.ok(gain.time>.4&&!a.paused)
- assert.equal(s.calm.gain.value,1)
+ assert.equal(s.calm.gain.value,0)
+ assert.ok(s.peace.bus.gain.value>0)
  step(5,'battle')
  assert.equal(a.currentTime,0)
  a.currentTime=7.5
@@ -188,4 +189,20 @@ test('An unavailable recording reports an error and can be retried without a dif
  step(5,'battle')
  assert.equal(s.score,'theme')
  assert.equal(a.plays,plays+1)
+})
+
+test('peace.mp3 loops and restarts only on leaving combat, including across menus',t=>{
+ const {s,step}=rig(t),p=s.peace.audio
+ step(0,'peace')
+ assert.ok(p.src.endsWith('/peace.mp3')&&p.loop)
+ p.currentTime=40
+ step(1,'pause');step(3,'port')
+ assert.equal(p.currentTime,40)
+ step(4,'battle');step(6,'boarding');step(8,'pause')
+ assert.equal(s.peace.bus.gain.value,0)
+ step(9,'peace')
+ assert.equal(p.currentTime,0)
+ p.currentTime=7
+ step(16,'peace')
+ assert.equal(p.currentTime,7)
 })

@@ -24,6 +24,7 @@ const fighting = mode => mode==='battle'||mode==='boarding';
 export function voyageMusic(g,f,fight,panel){
   if(panel)return 'pause';
   if(fight)return 'boarding';
+  if(g.ports?.some(p=>p.alarm?.until>g.t&&g.war.includes(p.faction)&&p.battle?.units.some(u=>!u.foe&&u.hp>0)&&Math.hypot(p.x-f.x,p.z-f.z)<p.r+390))return 'battle';
   if(g.dock!=null)return 'port';
   if(g.link!=null)return 'battle';
   // Keep the music through a distant reload. A sunk enemy or retreat out
@@ -38,10 +39,10 @@ export function voyageMusic(g,f,fight,panel){
 
 // Stream the full recording. Unlock it silently on the same gesture as Web
 // Audio so the first encounter can begin without another click on mobile.
-class BattleTheme {
-  constructor(sound){
+class Recording {
+  constructor(sound,path){
     const audio=this.audio=new Audio();
-    this.url=new URL('./piratetheme.mp3',import.meta.url).href;
+    this.url=new URL(path,import.meta.url).href;
     audio.preload='auto';
     audio.loop=true;
     this.bus=sound.bus(0,sound.music);
@@ -142,7 +143,8 @@ export class Sound {
         this.c=new Audio();
         this.setup();
         if(globalThis.Audio&&this.c.createMediaElementSource){
-          try{this.theme=new BattleTheme(this)}catch{this.theme=null}
+          try{this.theme=new Recording(this,'./piratetheme.mp3')}catch{this.theme=null}
+          try{this.peace=new Recording(this,'./peace.mp3')}catch{this.peace=null}
         }
       }
       this.unlock();
@@ -157,7 +159,7 @@ export class Sound {
   unlock(){
     if(!this.c)return;
     if(['suspended','interrupted'].includes(this.c.state))this.c.resume().catch(()=>{});
-    const t=this.theme;
+    for(const t of [this.theme,this.peace])
     if(t&&(t.blocked||t.error||t.wanted&&t.audio.paused))t.play();
   }
   setup(){
@@ -275,11 +277,13 @@ export class Sound {
     const now=c.currentTime;
     const combat=fighting(mode)||mode==='audition';
     const paused=mode==='pause';
+    const returning=!paused&&!combat&&this.engagement;
     const restart=fighting(mode)&&!this.engagement;
     // Menus, test playback and a switch to boarding don't end an encounter.
     if(!paused&&mode!=='audition')this.engagement=fighting(mode);
     const playback=this.theme?.update(now,combat,paused,restart);
-    const score=paused?'silent':combat?(playback??'error'):'sailing';
+    const calm=this.peace?.update(now,!paused&&!combat,paused,returning);
+    const score=paused?'silent':combat?(playback??'error'):calm==='theme'?'peace':'sailing';
     if(mode!==this.mode){
       if(score==='sailing'&&this.score!=='sailing'){
         this.pulse=0;
@@ -294,6 +298,7 @@ export class Sound {
       // Keep the recording on the Music slider, independent of cannons.
       const recorded=score==='theme';
       if(this.theme)change(this.theme.bus.gain,recorded?.76:0,now,paused?.11:recorded?.32:.72);
+      if(this.peace)change(this.peace.bus.gain,score==='peace'?.74:0,now,paused?.11:combat?.36:.6);
       change(this.calm.gain,score==='sailing'?1:0,now,paused?.11:combat?.36:.65);
     }
     if(paused) return;

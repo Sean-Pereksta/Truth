@@ -5,7 +5,7 @@
 <script type="module" src="/Truth/hub/play-signal.mjs" data-catnmice-game="pirates"></script>
 <link rel="stylesheet" href="admiral.css">
 <link rel="stylesheet" href="atlas.css">
-<link rel="stylesheet" href="hud.css?v=9">
+<link rel="stylesheet" href="hud.css?v=10">
 <link rel="stylesheet" href="menu.css?v=9">
 <link rel="stylesheet" href="locker.css?v=9">
 <link rel="stylesheet" href="guns.css?v=11">
@@ -27,21 +27,26 @@
  <div id="bars" class="shade"></div><div id="compass"></div><div id="tools"></div>
  <div id="callout" role="status"></div><div id="markers"></div><div id="combat"></div><div id="controls"></div>
  <div id="motion"></div><div id="move"><button data-key="w">▲</button><button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button></div>
- <div id="glass"></div><div id="quick"></div>
+ <button id="send-boats" hidden>Send boats</button><div id="glass"></div><div id="quick"></div>
  <div id="reticle"></div><div id="injury"></div></div>
 <div id="panel" hidden><section><header></header><nav></nav><article></article></section></div>
 <div id="toast" role="status"></div>
 <script type="importmap">
 {
   "imports": {
-    "./admiralty.js": "./admiralty.js?v=10",
+    "./batteries.js": "./batteries.js?v=1",
+    "./fort.js": "./fort.js?v=1",
+    "./shore-war.js": "./shore-war.js?v=1",
+    "./coastal-fire.js": "./coastal-fire.js?v=1",
+    "./siege-view.js": "./siege-view.js?v=1",
+    "./admiralty.js": "./admiralty.js?v=11",
     "./armory.js": "./armory.js?v=11",
-    "./battle.js": "./battle.js?v=10",
+    "./battle.js": "./battle.js?v=11",
     "./boarding.js": "./boarding.js?v=10",
     "./bounties.js": "./bounties.js?v=12",
-    "./brawl.js": "./brawl.js?v=11",
+    "./brawl.js": "./brawl.js?v=12",
     "./callouts.js": "./callouts.js?v=10",
-    "./captains.js": "./captains.js?v=10",
+    "./captains.js": "./captains.js?v=11",
     "./collisions.js": "./collisions.js?v=10",
     "./combat-pose.js": "./combat-pose.js?v=10",
     "./command.js": "./command.js?v=10",
@@ -51,7 +56,7 @@
     "./depth.js": "./depth.js?v=10",
     "./diplomacy.js": "./diplomacy.js?v=12",
     "./duties.js": "./duties.js?v=10",
-    "./empire.js": "./empire.js?v=10",
+    "./empire.js": "./empire.js?v=11",
     "./fallen.js": "./fallen.js?v=10",
     "./fencing.js": "./fencing.js?v=10",
     "./firearms.js": "./firearms.js?v=10",
@@ -60,11 +65,11 @@
     "./fx.js": "./fx.js?v=11",
     "./gear.js": "./gear.js?v=11",
     "./gunview.js": "./gunview.js?v=10",
-    "./harbor.js": "./harbor.js?v=12",
+    "./harbor.js": "./harbor.js?v=13",
     "./horizon.js": "./horizon.js?v=10",
-    "./hud.js": "./hud.js?v=11",
+    "./hud.js": "./hud.js?v=12",
     "./icons.js": "./icons.js?v=10",
-    "./islands.js": "./islands.js?v=10",
+    "./islands.js": "./islands.js?v=11",
     "./launch-view.js": "./launch-view.js?v=10",
     "./landfall.js": "./landfall.js?v=12",
     "./launch.js": "./launch.js?v=13",
@@ -72,8 +77,8 @@
     "./locker.js": "./locker.js?v=11",
     "./mounts.js": "./mounts.js?v=10",
     "./musketfx.js": "./musketfx.js?v=11",
-    "./ocean.js": "./ocean.js?v=11",
-    "./orders.js": "./orders.js?v=10",
+    "./ocean.js": "./ocean.js?v=12",
+    "./orders.js": "./orders.js?v=11",
     "./ordnance.js": "./ordnance.js?v=10",
     "./preferences.js": "./preferences.js?v=12",
     "./quick.js": "./quick.js?v=11",
@@ -84,16 +89,16 @@
     "./sailing.js": "./sailing.js?v=10",
     "./scenery.js": "./scenery.js?v=10",
     "./sea.js": "./sea.js?v=10",
-    "./ship.js": "./ship.js?v=10",
+    "./ship.js": "./ship.js?v=11",
     "./sightline.js": "./sightline.js?v=10",
     "./soldiers.js": "./soldiers.js?v=10",
-    "./sound.js": "./sound.js?v=10",
+    "./sound.js": "./sound.js?v=11",
     "./stations.js": "./stations.js?v=10",
     "./tactics.js": "./tactics.js?v=10",
-    "./tides.js": "./tides.js?v=12",
+    "./tides.js": "./tides.js?v=13",
     "./traversal.js": "./traversal.js?v=10",
     "./volunteers.js": "./volunteers.js?v=10",
-    "./voyage.js": "./voyage.js?v=12"
+    "./voyage.js": "./voyage.js?v=13"
   }
 }
 </script>

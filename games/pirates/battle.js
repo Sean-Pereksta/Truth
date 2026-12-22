@@ -1,9 +1,10 @@
+import {engagePort,hitCutter,shoreImpact} from './coastal-fire.js'
+import {weapon,supports} from './batteries.js'
 import { active, breach, clamp, dist, enemy, hullOverlap, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
 import { assigned, deckGuns, gunLine, gunState, patterns } from './mounts.js'
 import { Vector3 } from '../stonefall/three.module.js'
 import { sceneryHit, hitScenery, deckLocal, timberImpact } from './scenery.js'
-import { ground } from './islands.js'
 import { hullHalf, impactZ, mastLocations, mastPart, deckObstacles } from './ship.js'
 
 // Indices match the names in voyage.ammo. Ranges are effective horizontal metres.
@@ -127,8 +128,11 @@ function broadGun(g,s,gun,ammo,sight,emit,individual,targetFlag){
   if(!active(s)||!gunManned(s,gun)||g.t<s.disruptedUntil||state.ready>g.t)return
   const spread=.009+(g.weather||0)*.016+.016*state.damage
   const ball=broadPath(s,gun,ammo,sight,random()*spread,random()*spread)
+  const spec=weapon(s,gun)
+  ball.power*=spec[4]
+  ball.breaker=spec[0]==='Fortress breaker'
   ball.targetFlag=targetFlag
-  state.fired=g.t;state.ready=g.t+rate(s)*(1+.6*state.damage)
+  state.fired=g.t;state.ready=g.t+rate(s)*spec[5]*(1+.6*state.damage)
   state.ammo=ammo;state.angle=Math.atan2(ball.vy,load[ammo][0])
   const flash=individual||gun.index%Math.ceil(gun.count/5)===0
   discharge(g,ball,emit,flash?(ammo===4?1.22:.84):0)
@@ -172,7 +176,7 @@ export function siegeAim(s,target){
         .46*target.length/Math.max(.001,Math.abs(Math.cos(radial))))
     }
     const distance=Math.max(spec.length+1,span-wall)
-    dir.set(x*distance/span+ownX*time,(fort?3.3:1.76)-pivot.y+4.905*time*time,
+    dir.set(x*distance/span+ownX*time,(fort?5.3:1.76)-pivot.y+4.905*time*time,
       z*distance/span+ownZ*time)
     time=(dir.length()-spec.length)/spec.speed
   }
@@ -193,7 +197,7 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
   const flagship=s.id===g.flag
   const fort=target && target.fort!==undefined
   const close=!flagship&&!fort&&target&&s.rows>=2&&dist(s,target)<=100
-  const ammo=flagship?g.ammo:s.aiAmmo??(close&&s.closeVolleys===2?4:0)
+  let ammo=flagship?g.ammo:s.aiAmmo??(close&&s.closeVolleys===2?4:0)
   if(target){
     if(!enemy(g,s,target)) return 'Declare war before firing on this flag'
     if(fort?target.fort<=0:!active(target)) return 'Target already defeated'
@@ -210,7 +214,7 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
     fireMount(g,s,v,muzzle,dir,emit)
     g.balls.at(-1).targetFlag=target?.faction
     v.empty=false;v.loading=g.t;v.ready=g.t+patterns.siege.reload*(1+.55*v.damage)
-    if(fort&&flagship)g.engagedFort=target.id
+    if(fort){engagePort(g,target,{source:s.id,faction:s.faction});if(flagship)g.engagedFort=target.id}
     return ''
   }
   if(!s.batteries){
@@ -222,7 +226,12 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
     s.batteries??={}
   }
   const row=flagship?g.decks:0
-  const guns=gunsOnSide(s,side).filter(v=>(!row||v.level===row)&&gunManned(s,v))
+  const staffed=gunsOnSide(s,side).filter(v=>(!row||v.level===row)&&gunManned(s,v))
+  if(staffed.length&&!staffed.some(v=>supports(s,v,ammo))){
+    if(flagship)return 'No '+(g.ammo===4?'heavy ':'')+'compatible guns on this side · Change shot or refit'
+    ammo=weapon(s,staffed[0])[3][0]
+  }
+  const guns=staffed.filter(v=>supports(s,v,ammo))
   if(!guns.length)return 'No staffed, dry guns on this battery'
   const available=guns.filter(v=>!s.batteries[v.id]?.queued&&!(s.batteries[v.id]?.ready>g.t))
   if(!available.length){
@@ -242,6 +251,7 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
       queue.push({id:gun.id,side,ammo,sight,targetFlag:target?.faction,time:g.t+i*Math.min(.135,3/available.length)})
     }else broadGun(g,s,gun,ammo,sight,emit,mode!=='full',target?.faction)
   }
+  if(fort)engagePort(g,target,{source:s.id,faction:s.faction})
   if(close)s.closeVolleys=((s.closeVolleys||0)+1)%3
   if(target&&(flagship||target.deck&&target.id===g.flag)){
     g.gunfireUntil=g.t+Math.max(12,rate(s)+2)
@@ -478,24 +488,13 @@ function impact(g,b,emit,nearby){
     hit(g,b,s,p,emit)
     return !b.rake
   }
-  if(b.y>13) return false
+  if(hitCutter(g,b,emit))return true
+  if(b.y>16)return false
   for(const p of g.ports){
     if(Math.abs(b.x-p.x)>p.r+5||Math.abs(b.z-p.z)>p.r+27)continue
-    if(Math.abs(b.x-p.x)>17||Math.abs(b.z-p.z-.28*p.r+1.7)>10||
-      p.fort<=0||!enemy(g,b,p)) continue
-    if([5,8,10].includes(b.ammo))fragment(g,b,emit,1.2)
-      const factor=b.siege?1.24:b.ammo===8?.55:b.ammo===5?.32:.16
-    p.fort=Math.max(0,p.fort-load[b.ammo][2]*factor*b.power)
-    emit('wood',b,{x:0,y:1,z:0},1.07)
+    if(p.id===b.coastId||!shoreImpact(g,p,b,emit))continue
+    if([5,8,10].includes(b.ammo))fragment(g,b,emit,1.1)
     return true
-  }
-  if(b.top&&b.y<=8)for(const p of g.ports){
-    if(Math.abs(b.x-p.x)>p.r||Math.abs(b.z-p.z)>p.r+27)continue
-    if(ground(p,b.x-p.x,b.z-p.z)>=b.y){
-      if([5,8,10].includes(b.ammo))fragment(g,b,emit,1.1)
-      emit('wood',b,{x:0,y:1,z:0},.61)
-      return true
-    }
   }
   return false
 }
@@ -506,14 +505,14 @@ export function shots(g,dt,emit=noop){
     for(const shot of s.roll){
       if(shot.time>g.t){s.roll[count++]=shot;continue}
       const v=gunsOnSide(s,shot.side).find(g=>g.id===shot.id)
-      if(v)broadGun(g,s,v,shot.ammo,shot.sight,emit,true,shot.targetFlag)
+      if(v&&supports(s,v,shot.ammo))broadGun(g,s,v,shot.ammo,shot.sight,emit,true,shot.targetFlag)
     }
     if(count)s.roll.length=count
     else delete s.roll
   }
   if(!g.balls?.length||dt<=0) return
   // Bounded substeps keep the fastest shot from tunneling through a cutter.
-  const steps=Math.ceil(dt*50), h=dt/steps
+  const steps=Math.ceil(dt*(g.cuttings?.length||g.ports.some(p=>p.battle)?110:50)), h=dt/steps
   // Hash large fleets only while shots are in flight. Overlap each
   // hull into adjacent cells so crossing a boundary never drops a hit.
   const cells=new Map(),key=(x,z)=>x+65536*z

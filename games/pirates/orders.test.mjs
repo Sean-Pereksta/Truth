@@ -52,5 +52,5 @@ test('Orders keeps advanced controls within reach and hides musket orders until 
  s.musketeers=1
  const loads=renderOrders(g,s,null,'loads')
  for(const key of ['Deck','Ports','Hold'])assert.ok(loads.includes('data-do="marks:'+key+'"'))
- for(const i of ammo.keys())assert.ok(loads.includes('data-do="ammo:'+i+'"'))
+ for(const i of ammo.keys())assert.equal(loads.includes('data-do="ammo:'+i+'"'),[0,1,2].includes(i))
 })

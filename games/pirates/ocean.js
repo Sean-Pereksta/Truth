@@ -1,3 +1,4 @@
+import {animateBanner,drawLandings} from './siege-view.js'
 import {detailAt,distantWatch,crewRadius} from './horizon.js'
 import {drawStowed,makeLaunch,poseLaunch} from './launch-view.js'
 import {renderOrdnance,gunCamera,renderShot,drawSight} from './gunview.js'
@@ -7,7 +8,7 @@ import {fallenCrew} from './fallen.js'
 import {rigging} from './rigging.js'
 import {renderReserve} from './reserve.js'
 import {createSea} from './sea.js'
-import {makeIsland} from './islands.js'
+import {makeIsland,ramparts} from './islands.js'
 import {makeShip,updateShip,ensignColor,deckObstacles,hullHalf} from './ship.js'
 import {createMusketFX} from './musketfx.js'
 import * as sailors from './crew.js'
@@ -179,8 +180,13 @@ export function world(canvas,g){
    if(d>quality.distance+220&&!attended.has(p))continue
    let level=+(d<365)
    const job=level&&p.yard?.[0],stage=job?job.kind+'-'+Math.ceil(6*(1-job.left/job.duration)):''
-   model(p,'p'+p.id,[level,p.level,p.color,p.fort>0,stage].join(),()=>makeIsland(p,level)).position.set(p.x,0,p.z)
+   const root=model(p,'p'+p.id,[level,p.level,p.color,p.fort>0,stage].join(),()=>makeIsland(p,level))
+   root.position.set(p.x,0,p.z)
+   const wall=model(root.userData,'works'+p.id,[level,p.wallRevision,p.fort>0].join(),()=>ramparts(p,level))
+   wall.position.copy(root.position)
+   animateBanner(root,p,f,t)
   }
+  drawLandings(g,f,focus,height,model)
   // Spend the visible watch budget nearest first. Keep every occupied deck
   // in full detail even when the captain has crossed more than one line.
   const visible=[],batched=[]
@@ -191,7 +197,7 @@ export function world(canvas,g){
   visible.sort((a,b)=>a.d-b.d)
   for(const {s,d} of visible){
    const level=detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail)
-   const ensign=ensignColor(s,f)
+   const ensign=s.hoisted??ensignColor(s,f)
    let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name].join(),()=>makeShip(s,level,ensign))
    let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
    let sink=s.sinking
