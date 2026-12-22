@@ -1,3 +1,4 @@
+import {salvageScore} from './spoils.js'
 import {active,bearing,clamp,dist,flagship,wrap} from './voyage.js'
 
 const range=500
@@ -27,7 +28,7 @@ export function lootOrder(g,ships,stop=false){
 }
 export function boatTargets(g){
  const s=flagship(g),claimed=allotted(g)
- return nearby(g,s).filter(c=>!claimed.has(c.id)).sort((a,b)=>dist(s,a)-dist(s,b))
+ return nearby(g,s).filter(c=>!claimed.has(c.id)).sort((a,b)=>salvageScore(g,s,a,dist(s,a))-salvageScore(g,s,b,dist(s,b)))
 }
 export function assignLoot(g,launch){
  const searchers=[]
@@ -50,11 +51,11 @@ export function assignLoot(g,launch){
   }
   if(old&&q.deadline<=g.t)q.skip=old.id
   delete q.chest
-  for(const c of candidates)if(c.id!==q.skip)pairs.push({v,c,d:dist(c,v)})
+  for(const c of candidates)if(c.id!==q.skip){const d=dist(c,v);pairs.push({v,c,d,score:salvageScore(g,v,c,d)})}
  }
  // Assign closest pairs first. A sunken or recalled collector releases
  // its claim immediately, and nobody ever pursues a collected pile.
- pairs.sort((a,b)=>a.d-b.d)
+ pairs.sort((a,b)=>a.score-b.score)
  for(const {v,c,d} of pairs){
   if(v.search.chest!=null||reserved.has(c.id))continue
   v.search.chest=c.id

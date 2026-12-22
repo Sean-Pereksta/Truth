@@ -32,7 +32,13 @@ blade('judgment',"Admiral’s Judgment",'sword',4,2680,2,41,1.79,.24,.17,'A gild
 blade('king',"The King’s Executioner",'great',5,6200,5,77,2.29,.63,.53,'The Dread Flagship’s ceremonial steel shears through plate.',{heavy:2.65,pierce:.85,guardBreak:2,knock:1.84})
 
 function gun(id,name,type,rarity,price,weight,damage,reload,accuracy,velocity,barrel,trait,extra={}){
- design(id,name,type,'gun',rarity,price,weight,trait,{capacity:1,damage,reload,accuracy,velocity,barrel,...extra})
+ // Keep shop statistics and the projectile simulation on one velocity.
+ const [speed,gravity]=rarity>=4&&extra.scope?[2.2,.15]:extra.scope>=6?[2,.2]:
+  extra.scope?[1.85,.3]:type==='pistol'?[1.25,.85]:
+  id==='rifle'||id==='longMusket'||id==='blackwater'||barrel>=1.4?[1.65,.45]:
+  rarity>0?[1.5,.65]:[1.4,.75]
+ design(id,name,type,'gun',rarity,price,weight,trait,{capacity:1,damage,reload,accuracy,
+  velocity:Math.round(velocity*speed),gravity:9.81*gravity,barrel,...extra})
 }
 gun('wornFlintlock','Worn Flintlock','pistol',0,68,1,40,5,.78,111,.28,'A compact sidearm for close work.')
 gun('navalFlintlock','Naval Flintlock','pistol',1,142,1,55,4.5,.84,132,.31,'Quick to load between exchanges.')

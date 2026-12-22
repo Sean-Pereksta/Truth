@@ -1,3 +1,5 @@
+import {drawFeedback} from './impact.js'
+import {makeMarks} from './marks.js'
 import * as T from '../stonefall/three.module.js'
 
 // One instanced draw for soft smoke, flash, sparks and the ball's wake.
@@ -130,7 +132,10 @@ export function createMusketFX(scene){
       p.spin=noise()*1.6;p.angle=rand()*6.28
     }
   }
-  return (g,dt)=>{
+  const drawMarks=makeMarks(scene)
+  return (g,dt,camera,hero)=>{
+    drawMarks(g)
+    drawFeedback(g,camera,hero)
     dt=Math.max(0,Math.min(dt,.15))
     let count=0
     n=0

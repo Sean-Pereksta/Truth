@@ -1,0 +1,90 @@
+/* Keep the command desk in the regular, controller-navigable voyage panel. */
+#panel .cc {
+ --brass:#f5cc83;
+ --sea:#87e9d5;
+ color:#f6f2e7;
+ font:14px/1.4 system-ui,sans-serif;
+ overflow-wrap:anywhere;
+}
+.cc small,.cc p {color:#b7d0d3;font-size:12px;line-height:1.5}
+.cc p {margin:8px 0 14px}
+.cc h3,.cc-kicker {
+ font:650 11px/1.45 system-ui,sans-serif;
+ letter-spacing:.12em;
+ text-transform:uppercase;
+ color:var(--brass);
+}
+.cc h3 {display:flex;align-items:center;gap:12px;margin:18px 0 6px}
+.cc h3::after {content:"";height:1px;background:#d7af6438;flex:1}
+#panel .cc button {
+ min-height:var(--tap);
+ font-size:12px;
+ line-height:1.2;
+ padding:7px 11px;
+ border-radius:8px;
+ border-color:#82dad447;
+}
+#panel .cc button.active {background:#194946;color:var(--sea);border-color:#67c9b2}
+.cc-buttons,.cc-tabs {display:flex;flex-wrap:wrap;gap:6px}
+.cc-buttons:empty {display:none}
+.cc-tabs {
+ margin:4px 0 14px;
+ padding:4px;
+ background:#01152399;
+ border-radius:11px;
+}
+#panel .cc-tabs button {
+ flex:1 1 auto;
+ background:none;
+ color:#c1d9dc;
+ border-color:transparent;
+}
+#panel .cc-tabs button.active {background:#234754;color:#ffeac4;box-shadow:inset 0 -2px var(--brass)}
+.cc-card {
+ position:relative;
+ isolation:isolate;
+ overflow:hidden;
+ margin:12px 0;
+ padding:16px;
+ border:1px solid #e4c38262;
+ border-radius:11px;
+ background:linear-gradient(112deg,#164550 0%,#143242 70%,#123445);
+}
+.cc-card::after {
+ content:"";
+ position:absolute;
+ top:-74px;
+ right:-35px;
+ width:255px;
+ aspect-ratio:1;
+ border-radius:50%;
+ background:
+  radial-gradient(circle at center,transparent 45%,#e9cb76 45.3%,transparent 46.1%,transparent 61%,#e9cb76 61.3%,transparent 62.3%),
+  repeating-conic-gradient(from 0deg,#efdba0 0deg .6deg,transparent .7deg 22.5deg);
+ opacity:.15;
+ z-index:-1;
+ pointer-events:none;
+}
+.cc-card strong {display:block;font:500 clamp(21px,4vw,28px)/1.2 Georgia,serif;color:#ffedc7;margin:4px 0}
+.cc-card small {color:#d9e9e9}
+.cc-card>.cc-buttons {margin-top:11px}
+.cc-wanted .cc-card {background:linear-gradient(115deg,#50251f,#30282b 80%);border-color:#b97749}
+.cc-wanted .cc-kicker {color:#ffd273}
+.cc-item {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #80b4c122}
+.cc-item b {font-weight:600;font-size:14px}
+.cc-item small {margin-top:2px}
+.cc-item>.cc-buttons {justify-content:flex-end}
+.cc-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.cc-stats>div {background:#041c29a6;border:1px solid #77b7bc21;border-radius:9px;padding:10px}
+.cc-stats b {color:var(--sea);font-size:18px;font-weight:550}
+.cc-meter {height:4px;border-radius:3px;background:#011523;overflow:hidden;margin-bottom:6px}
+.cc-meter span {display:block;height:100%;background:var(--sea)}
+@media(max-width:560px){
+ #panel .cc-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+ #panel .cc-tabs button {padding:5px 2px}
+ .cc-stats {grid-template-columns:1fr 1fr}
+ .cc-stats>div {padding:7px 10px}
+ .cc-item {flex-wrap:wrap;gap:6px}
+ .cc-item>.cc-buttons {justify-content:flex-start}
+ .cc-card {padding:12px}
+}

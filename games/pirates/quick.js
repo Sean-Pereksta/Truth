@@ -60,6 +60,7 @@ export function quickDeck(root,act){
   if(!g.link&&!h?.mount&&(!h||h.launch)){
    const escorts=g.ships.some(v=>v.search&&!v.faction)
    const boats=g.cuttings?.some(b=>b.search&&b.salvaging)
+   if(!h)row('.','Battle near me',(g.zoneRadius||250)+' m')
    row('8',escorts?'Stop looting':'Loot with escorts','500 m',escorts)
    row('9',boats?'Recall loot boats':'Send loot boats','500 m',boats)
   }

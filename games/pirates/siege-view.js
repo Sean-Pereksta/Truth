@@ -2,6 +2,7 @@ import * as T from '../stonefall/three.module.js'
 import {makeLaunch,poseLaunch} from './launch-view.js'
 import {dist} from './voyage.js'
 import {count} from './shore-war.js'
+import {fallingGun} from './islands.js'
 
 export function animateBanner(root,p,f,t){
  const banner=root.userData.colors
@@ -52,6 +53,34 @@ function rowers(mesh,b,t){
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
 }
 export function drawLandings(g,f,focus,height,model){
+ for(const p of g.ports){
+  if(!p.collapse?.length||dist(p,focus)>Math.max(g.graphics?.distance||960,400))continue
+  const data=p.collapse
+  const capacity=2**Math.ceil(Math.log2(data.length||1))
+  const mesh=model(data,'rubble'+p.id,'fall'+capacity,()=>{
+   const m=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.94}),capacity)
+   m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true
+   return m
+  })
+  mesh.position.set(p.x,0,p.z)
+  let n=0,k=0
+  for(const r of data){
+   const a=r.turn+(r.delay>0?.022*Math.sin(g.t*29+r.y):0)
+   if(r.gun){
+    const gun=model(r,'fallenGun'+p.id+'-'+k++,'battery',fallingGun)
+    gun.position.set(p.x+r.x,r.y,p.z+r.z)
+    gun.rotation.set(a,a*.45,a*.86)
+    continue
+   }
+   dummy.position.set(r.x,r.y,r.z)
+   dummy.scale.set(1.92*r.size,1.16*r.size,1.57*r.size)
+   dummy.rotation.set(a,a*.41,a*.85);dummy.updateMatrix()
+   mesh.setMatrixAt(n,dummy.matrix)
+   mesh.setColorAt(n++,color.setHex(r.stone?(r.spin>0?0xbeaa8b:0x9b876c):0x845332))
+  }
+  mesh.count=n;mesh.instanceMatrix.needsUpdate=true
+  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
+ }
  for(const b of g.cuttings||[]){
   if(b.dock||dist(b,focus)>430)continue
   const m=model(b,'boat'+b.id,'boat',tender)

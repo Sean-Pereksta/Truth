@@ -357,6 +357,11 @@ export class Sound {
         noise(300,1.9,1.15,.14,.11); break;
       case 'pistol':
         noise(4100,.15,.52); noise(1150,.63,.57); osc(224,68,.36,.25,'wood'); break;
+      case 'dust':
+        noise(890,.3,.37);noise(275,.76,.5,.04,.026,'lowpass');
+        osc(93,31,.42,.24,'wood');
+        for(let i=0;i<3;i++)noise(1800+420*i,.083,.17,.06+i*.061);
+        break;
       case 'hit':
         noise(1130,.49,.73); osc(202,61,.35,.32,'lute');
         for(let i=0;i<4;i++) noise(2100+i*350,.08,.23,.02+.04*i); break;

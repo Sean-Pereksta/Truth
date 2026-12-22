@@ -82,7 +82,21 @@ export function distantWatch(scene){
   }
  }
  const white=new T.Color(0xffffff)
- return {draw,begin(){for(const group of groups)group.count=0},finish(){
+ // Shore ranks share the same mesh batches. World transforms stay in
+ // actor data, so shots, orders and AI still see each soldier.
+ function infantry(a,t){
+  const rifle=!!(a.specialist||a.musket||a.team==='musketeers')
+  const group=groups[+rifle],index=group.count
+  if(index>=group.instanceMatrix.count)return false
+  helper.position.set(a.host.x+a.x,a.y+.04*(a.move||0)*Math.sin(t*10+(a.variant||0)),a.host.z+a.z)
+  helper.rotation.set(a.stun?.3:a.action==='fire'?-.1:0,a.a||0,0,'YXZ')
+  helper.updateMatrix()
+  group.setMatrixAt(index,helper.matrix)
+  group.setColorAt(index,color.set(a.color??a.host.color).lerp(white,.19))
+  group.count++
+  return true
+ }
+ return {draw,infantry,begin(){for(const group of groups)group.count=0},finish(){
   for(const group of groups)if(group.count){
    group.instanceMatrix.needsUpdate=true
    group.instanceColor.needsUpdate=true

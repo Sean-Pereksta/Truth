@@ -1,9 +1,10 @@
-import {raiseColors,works,integrity} from './fort.js'
+import {raiseColors,wallAt} from './fort.js'
+import {organize,volleyReady} from './drill.js'
 import {dutyCounts,fallenHand} from './duties.js'
 // Self-contained boarding and shore-party simulation. All positions are local
 // to the prize or island, so maneuvers and waves cannot displace a fighter.
 import { bearing, clamp, dist } from './voyage.js';
-import { ground } from './islands.js';
+import { ground, floor as terrain, buildingAt } from './islands.js';
 import { freePoint,walkDeck,clearLine,pathTo,knockedOverboard } from './traversal.js';
 import { gradeAt,fighterSkill,loseSpecialist } from './volunteers.js';
 import { decorateSoldier } from './soldiers.js';
@@ -177,8 +178,8 @@ function lineOfFire(f,u,v,height=1.24,endHeight=height){
   if(!f.island)return clearLine(u.host||f.host,u.level||0,u,v,min(start,end)-u.y,.05);
   const n=ceil(dist(u,v)/.23);
   for(let i=1;i<n;i++){
-    const p=i/n,y=ground(f.host,u.x+(v.x-u.x)*p,u.z+(v.z-u.z)*p);
-    if(y==null||y>=start+(end-start)*p)return false;
+    const p=i/n,x=u.x+(v.x-u.x)*p,z=u.z+(v.z-u.z)*p,y=start+(end-start)*p;
+    if(terrain(f.host,x,z)>=y||wallAt(f.host,x,z,y)||buildingAt(f.host,x,z,y))return false;
   }
   return true;
 }
@@ -396,6 +397,16 @@ export function musketHit(f,shooter,victim,power,emit=silent,friendlyFire=false)
 }
 
 const loadSeconds=4.05, recoilSeconds=.28;
+function musketAIRecovery(u,dt){
+  u.musket=true;
+  if(u.recoil>0){
+    u.recoil=max(0,u.recoil-dt);
+    u.action='fire';u.phase=1-u.recoil/recoilSeconds;
+  }else{
+    u.reload=max(0,u.reload-dt);
+    u.action='reload';u.phase=clamp(1-u.reload/(u.role?.load||loadSeconds));u.pitch=0;
+  }
+}
 function musketAI(f,u,v,d,dt,emit){
   const role=u.role,load=role?.load||loadSeconds;
   const range=role?.pellets?13:role?.sniper?69:role?.id==='pirate'?17:39;
@@ -427,7 +438,7 @@ function musketAI(f,u,v,d,dt,emit){
   if(u.orders==='hold'||u.orders==='cover'){
     u.aimAt=null;u.aimTime=0;return true;
   }
-  if(d>range||!lineOfFire(f,u,v)){
+  if(d>range||!u.clearShot&&!lineOfFire(f,u,v)){
     u.aimAt=null;u.aimTime=0;
     return false;
   }
@@ -455,7 +466,7 @@ function musketAI(f,u,v,d,dt,emit){
       }
       return true;
     }
-    if(role?.volley&&f.t%1.2>.19){u.aimTime=max(0,duration-.23);return true;}
+    if(!volleyReady(f,u,d)){u.aimTime=max(0,duration-.23);return true;}
     u.recoil=recoilSeconds;u.reload=load;
     u.action='fire';u.phase=0;u.aimAt=null;u.aimTime=0;
     emit('musket',u,{x:u.x-sin(u.a)*distance,y,z:u.z-cos(u.a)*distance,pitch:u.pitch});
@@ -641,14 +652,18 @@ function think(f,u){
 function march(f,u,dt){
   const p=f.host,zone=f.zones[0],v=u.target;
   const threatened=f.t<(f.suppressed||0);
-  let goal=u.foe?u.postAt:zone;
-  if(u.foe&&(f.hold||f.units.some(m=>!m.foe&&m.hp>0&&dist(zone,m)<7)||f.hero.hp&&dist(f.hero,zone)<8))goal=zone;
-  if(u.foe&&threatened&&(!v||dist(u,v)>5)){
-    const cover=works(p).filter(c=>integrity(p,c,1)&&Math.abs(c.z-u.z)<23)
-      .sort((a,b)=>dist(u,a)-dist(u,b))[0];
-    if(cover)goal={x:cover.x,z:cover.z-2};
-  }else if(v&&(dist(u,v)<5||u.marksman&&dist(u,v)<(u.role?.sniper?69:39)&&lineOfFire(f,u,v)))return false;
-  else if(u.foe&&v&&dist(u,v)<14&&goal!==zone)return false;
+  let goal=u.foe?u.marchPost:zone;
+  const forming=u.foe&&u.drilled&&f.ordered&&goal&&dist(u,goal)>1.65;
+  if(v){
+    const distance=dist(u,v);
+    if(distance<5)return false;
+    if((!threatened||!u.foe)&&(!forming||distance<10)){
+      if(u.marksman&&distance<(u.role?.sniper?69:39)&&lineOfFire(f,u,v)){
+        u.clearShot=true;return false;
+      }
+      if(u.foe&&distance<14&&goal!==zone)return false;
+    }
+  }
   if(!u.foe&&u.orders==='stay')goal=u.post;
   if(!u.foe&&u.orders==='follow'&&f.hero.hp)goal=f.hero;
   if(!goal)return true;
@@ -658,18 +673,23 @@ function march(f,u,dt){
   else for(const z of [p.r*.64,p.r*.42]){
     if((goal.z-z)*towards<=0||(z-u.z)*towards<-.9||z===p.r*.42&&p.level<3)continue;
     let x=1.18*u.side;
-    for(const c of works(p))if(c.z===z&&!integrity(p,c,0)&&Math.abs(c.x-u.x)<Math.abs(x-u.x))x=c.x;
+    for(const c of f.breaches)if(c.z===z&&Math.abs(c.x-u.x)<Math.abs(x-u.x))x=c.x;
     goal={x,z:z+(Math.abs(u.x-x)>.56?-1.7:2)*towards};break;
   }
   const d=dist(u,goal);
-  if(d<.36)return true;
+  if(d<.36){
+    if(u.foe&&u.marksman){u.a=PI;u.action='musket';}
+    return true;
+  }
   const k=Math.min(1,(u.role?.speed||3.36)*dt/d);
   u.a=bearing(u,goal);u.move=1;u.action='idle';
   step(f,u,(goal.x-u.x)*k,(goal.z-u.z)*k);
   return true;
 }
 function ai(f,u,dt,emit){
+  if(u.aimAt&&(u.action!=='aim'||u.move||u.entering||u.swimming||u.swing)){u.aimAt=null;u.aimTime=0;}
   if(u.entering||u.swimming||u.swing)return;
+  u.clearShot=false;
   u.move=0;
   const host=u.host||f.host,level=u.level||0;
   if(!f.island&&!clearLine(host,level,u,u)){
@@ -685,7 +705,17 @@ function ai(f,u,dt,emit){
     if(!u.evading)u.evadeX=u.evadeZ=null;
     return;
   }
-  if(f.siege&&march(f,u,dt))return;
+  if(f.siege&&u.marksman&&!u.target){
+    if(u.recoil>0||u.reload>0){
+      musketAIRecovery(u,dt);
+      return;
+    }
+    if(u.seaAim)return;
+  }
+  if(f.siege&&march(f,u,dt)){
+    if(u.marksman){u.aimAt=null;u.aimTime=0;if(u.move)u.action='musket';}
+    return;
+  }
   const v=u.target;
   if(!v){u.action=u.musket?'musket':'idle';return;}
   const d=dist(u,v),role=u.role,style=u.style;
@@ -791,6 +821,7 @@ export function fightTick(f,dt,emit=silent){
   if(boarding&&!f.landed)return '';
   const h=f.hero;
   cool(f,dt);updateCaptain(f,dt,emit);
+  if(f.siege)organize(f);
   for(const u of f.units)if(u.hp>0&&!u.swimming&&!u.swing)ai(f,u,dt,emit);
   if(f.siege){
     f.foes=f.units.filter(u=>u.foe&&u.hp>0).length;

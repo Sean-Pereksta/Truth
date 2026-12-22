@@ -1,14 +1,15 @@
 import {boatTargets,destination} from './salvage.js'
-import {active,classes,clamp,dist,enemy,flagship,hostile,local,point} from './voyage.js'
+import {active,classes,clamp,dist,enemy,flagship,hostile,local,point,wrap} from './voyage.js'
 import {begin,fightTick} from './brawl.js'
 import {dutyCounts} from './duties.js'
 import {ground,floor,shore} from './islands.js'
 import {specialties,transferSoldier} from './soldiers.js'
 import {surrender} from './empire.js'
 import {alarm,square} from './fort.js'
+import {advanceCollapse} from './collapse.js'
+import {muster,postRanks} from './drill.js'
 
 const absence=()=>({hp:0,hero:true,stun:0,x:0,z:0,move:0})
-const roles=['swordsman','naval','pike','marine','axe','sharpshooter','grenadier','royal']
 const noop=()=>{}
 const beachSlots=[-1,1,-2,2,-3,3,-4,4,-5,5]
 export const complement=s=>[1,1,1,2,2,3,3,4,4,3,4,6,5,6,7,8,9,10,10,12,5,14,18][s.kind]||1
@@ -41,10 +42,8 @@ function place(f,m){
 function defenders(f,n){
  const p=f.host
  for(let i=0;i<n;i++){
-  const rear=i%3===0,job=roles[(i+p.id)%roles.length]
-  let x=(i%7-3)*1.22,z=rear?square(p).z+(i%5-2)*.97:p.r*(i%2?.71:.49)+Math.sin(i)*2
-  if(ground(p,x,z)==null)x=0
-  place(f,{x,z,foe:true,job,team:role(job)?.roster,officer:!i,variant:i,postAt:{x,z}})
+  const {x,z,job,officer}=muster(p,i)
+  place(f,{x,z,foe:true,job,team:role(job)?.roster,officer,variant:i,postAt:{x,z}})
  }
 }
 // Runtime actor graphs stay out of the campaign JSON.
@@ -55,20 +54,20 @@ export function joinBattle(g,p,h){
   Object.assign(f,{units:[],hero:absence(),siege:true,zones:[square(p)],hold:p.outpost?.hold||0})
   if(p.outpost){
    for(const m of p.outpost.units)place(f,m)
-   delete p.outpost
+   delete p.outpost;delete p.dormant
   }else defenders(f,([0,10,20,36,54,78][p.level]||12)+(p.guardBonus||0))
+  postRanks(f)
  }
  const f=p.battle
  if(h){f.hero=h;h.foe=false;alarm(g,p,g.flag,0)}
  return f
 }
+function snapshot(f){
+ return {hold:f.hold,units:f.units.filter(u=>u.hp>0).map(
+  ({x,z,job,team,hp,foe,grade,variant,postAt,entry,originId,officer})=>({x,z,job,team,hp,foe,grade,variant,postAt,entry,originId,officer}))}
+}
 export function archive(g){
- return g.ports.map(p=>{
-  if(!p.battle)return p
-  const f=p.battle
-  return {...p,outpost:{hold:f.hold,units:f.units.filter(u=>u.hp>0).map(
-   ({x,z,job,team,hp,foe,grade,variant,postAt,entry,originId,officer})=>({x,z,job,team,hp,foe,grade,variant,postAt,entry,originId,officer}))}}
- })
+ return g.ports.map(p=>p.battle?{...p,outpost:snapshot(p.battle)}:p)
 }
 export function leaveBattle(f){
  if(f?.siege)f.hero=absence()
@@ -266,25 +265,68 @@ function land(u,dt){
  u.a=Math.atan2(e.from.x-e.x,e.from.z-e.z);u.move=1
  if(q===1){delete u.entry;delete u.entering}
 }
-function shoreFire(g,p,f){
- if(g.t<(p.volley||0))return
- p.volley=g.t+1.2
- const boats=(g.cuttings||[]).filter(b=>!b.dock&&b.hp>0&&enemy(g,p,b)&&dist(p,b)<p.r+105)
- let shots=0
+// The sea watch uses the same shoulder, recoil and reload poses as the
+// infantry duel. An officer's whistle can release only a settled sight.
+function openLane(f,u,dx,dz,length){
+ for(const m of f.units){
+  if(m===u||!m.foe||m.hp<=0)continue
+  const x=m.x-u.x,z=m.z-u.z,along=x*dx+z*dz
+  if(along>0&&along<length&&Math.abs(x*dz-z*dx)<.44)return false
+ }
+ return true
+}
+function standDownRifle(u){
+ delete u.seaAim
+ if(u.action==='aim'&&!u.target){u.action='musket';u.pitch=0;u.phase=0}
+}
+export function shoreFire(g,p,f,dt){
+ const seek=g.t>=(p.nextSights||0),whistle=g.t>=(p.volley||0)
+ if(seek)p.nextSights=g.t+.19
+ if(whistle){p.volley=g.t+1.2;p.firingRank=1-(p.firingRank||0)}
+ let vessels,shots=0
  for(const u of f.units){
-  if(!u.foe||!u.marksman||!u.hp||u.target||u.reload>0||u.shoreReady>g.t)continue
-  const range=u.role?.sniper?155:88,start={x:p.x+u.x,z:p.z+u.z,y:u.y+1.4}
-  const v=boats.find(b=>dist(b,start)<range)||g.ships.find(b=>active(b)&&enemy(g,p,b)&&dist(b,start)<range)
-  if(!v)continue
-  const d=dist(v,start)
-  if(!clearShore(p,u,v))continue
-  u.a=Math.atan2(start.x-v.x,start.z-v.z);u.shoreReady=g.t+5
-  g.emit?.('shot',start,{x:(v.x-start.x)/d,y:0,z:(v.z-start.z)/d},.57)
+  if(!u.foe||!u.marksman)continue
+  if(!u.hp||u.target||u.attack||u.reload>0||u.recoil>0||u.stun>0||u.move>.05||!u.marchPost||dist(u,u.marchPost)>.52||
+     u.shoreReady>g.t||f.shakenUntil>f.t||f.suppressed>f.t||f.lastStand||u.entering){
+   if(u.seaAim)standDownRifle(u)
+   continue
+  }
+  if(!u.seaAim&&!seek)continue
+  const range=u.role?.sniper?155:Math.min(u.role?.range||88,88)
+  const start={x:p.x+u.x,z:p.z+u.z,y:u.y+1.47}
+  if(!u.seaAim){
+   vessels??=[...(g.cuttings||[]),...g.ships].filter(b=>!b.dock&&active(b)&&enemy(g,p,b)&&dist(p,b)<p.r+160)
+   const v=vessels.find(b=>dist(b,start)<range&&clearShore(p,u,b))
+   if(!v)continue
+   u.seaAim={v,held:0};u.aimAt=null;u.aimTime=0;u.musket=true
+  }
+  const sight=u.seaAim,v=sight.v,d=dist(v,start)
+  if(!active(v)||v.dock||!enemy(g,p,v)||d>=range||d<1||
+     (seek||whistle)&&(!(v.team?g.cuttings:g.ships)?.includes(v)||!clearShore(p,u,v))){
+   standDownRifle(u);continue
+  }
+  const dx=(v.x-start.x)/d,dz=(v.z-start.z)/d
+  const yaw=Math.atan2(-dx,-dz),turn=wrap(yaw-u.a)
+  const pitch=Math.atan2(start.y-(v.team?(v.y||0)+1.1:v.deck+1.3),d)
+  u.a+=clamp(turn,-3.8*dt,3.8*dt)
+  u.pitch=(u.pitch||0)+clamp(pitch-(u.pitch||0),-dt*1.6,dt*1.6)
+  const aligned=Math.abs(wrap(yaw-u.a))<.045&&Math.abs(pitch-u.pitch)<.045
+  const duration=Math.max(.8,u.role?.aim||.9)
+  sight.held=aligned?sight.held+Math.min(dt,.1):0
+  u.action='aim';u.phase=clamp(sight.held/duration)
+  if(!whistle||sight.held<duration||shots>=(f.ordered?6:4))continue
+  if(f.ordered&&u.drilled&&u.rank%2!==p.firingRank)continue
+  if(!openLane(f,u,dx,dz,d))continue
+  delete u.seaAim
+  u.shoreReady=g.t+5;u.action='fire';u.phase=0;u.recoil=.28;u.reload=u.role?.load||4.05
+  const barrel=u.role?.id==='pirate'||u.role?.id==='scout'?1.12:1.435
+  const direction={x:dx*Math.cos(pitch),y:-Math.sin(pitch),z:dz*Math.cos(pitch)}
+  g.emit?.('shot',{x:start.x+barrel*direction.x,y:start.y+barrel*direction.y,z:start.z+barrel*direction.z},direction,.57)
   if(Math.random()<(u.role?.sniper?.53:.28)){
    if(v.team)v.hp-=12
    else v.crew=Math.max(0,v.crew-1)
   }
-  if(++shots>=4)break
+  shots++
  }
 }
 function clearShore(p,u,v){
@@ -313,8 +355,20 @@ export function updateLandings(g,dt,note=noop){
   if(!q.left||!ready(s))delete s.landing
  }
  if(g.cuttings)g.cuttings=g.cuttings.filter(b=>!tickBoat(g,b,dt))
+ const approaching=flagship(g)
  for(const p of g.ports){
-  if(p.outpost)joinBattle(g,p)
+  const near=approaching&&Math.abs(approaching.x-p.x)<p.r+500&&Math.abs(approaching.z-p.z)<p.r+500
+  // Preserve casualties at quiet, distant garrisons without keeping an
+  // active battle graph, blocking their shipyard or slowing every broadside.
+  if(p.outpost&&(!p.dormant||near||p.collapse||p.alarm?.until>g.t)){
+   joinBattle(g,p)
+  }
+  // Lookouts muster the garrison at sight of a hostile sail. Merely sailing
+  // past does not extend the bombardment alarm or trigger a counterattack.
+  if(!p.battle&&near&&active(approaching)&&dist(p,approaching)<p.r+(g.scoutingScope?420:118)&&hostile(g,p)){
+   joinBattle(g,p).watchUntil=g.t+18
+  }
+  if(p.collapse)advanceCollapse(g,p,dt)
   const f=p.battle
   if(!f)continue
   if(!f.hero.hp&&!f.units.some(u=>u.hp>0&&!u.foe))f.hold=0
@@ -322,9 +376,14 @@ export function updateLandings(g,dt,note=noop){
    p.battle=null;delete p.alarm;continue
   }
   for(const u of f.units)if(u.entry)land(u,dt)
-  if(f.hero.hp>0){alarm(g,p,g.flag,0);shoreFire(g,p,f);continue}
-  if(f.units.some(u=>!u.foe&&u.hp>0)||p.alarm?.until>g.t&&f.suppressed>f.t){
-   alarm(g,p,g.flag,0)
+  if(f.hero.hp>0){alarm(g,p,g.flag,0);shoreFire(g,p,f,dt);continue}
+  const invaders=f.units.some(u=>!u.foe&&u.hp>0)
+  if(!invaders&&!near&&!p.collapse&&!(p.alarm?.until>g.t)&&!(f.watchUntil>g.t)){
+   p.outpost=snapshot(f);p.dormant=true;p.battle=null
+   continue
+  }
+  if(invaders||p.alarm?.until>g.t||f.watchUntil>g.t){
+   if(invaders)alarm(g,p,g.flag,0)
    f.elapsed=(f.elapsed||0)+dt
    if(f.elapsed>=.075){
     const result=fightTick(f,f.elapsed,(kind,u,t)=>{if(kind==='musket')remoteShot(g,f,u,t)})
@@ -332,7 +391,11 @@ export function updateLandings(g,dt,note=noop){
     if(result==='win'){secure(g,p,note);continue}
    }
   }
-  if(p.alarm?.until>g.t)shoreFire(g,p,f)
+  if(p.alarm?.until>g.t)shoreFire(g,p,f,dt)
+  else if(p.nextSights){
+   for(const u of f.units)if(u.seaAim)standDownRifle(u)
+   delete p.nextSights
+  }
  }
 }
 export function secure(g,p,note){
