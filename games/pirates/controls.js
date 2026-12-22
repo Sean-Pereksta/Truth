@@ -53,6 +53,8 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
    bind('e',3,boatTarget.faction?'swing':'climb',boatTarget.faction?'Raid':'Board')
   if(shore)bind(map[3]?'h':'e',map[3]?1:3,'walk',hostile(g,shore.port)?'Assault':'Land')
   bind(' ',0,'jump','Bail')
+  if(!hero.launch.lowering&&g.loot?.some(q=>q.collected==null&&dist(q,hero.launch)<500))
+   bind('y',15,'chest',hero.launch.chest!=null?'Cancel loot':'Loot')
   bind('shift',10,'sail','Boost',0,true)
   if(hero.musket){
    bind('attack',7,'musket','Fire',0,true);bind('guard',6,'eye','Aim',0,true)

@@ -1,3 +1,4 @@
+import {targetChest} from './salvage.js'
 import {prizeColors} from './fort.js'
 import {loads,fittingRoom,refitGuns} from './batteries.js'
 import {sendBoats,joinBattle,leaveBattle,archive,secure,ready,complement} from './shore-war.js'
@@ -583,6 +584,10 @@ function act(k){
  if(panel||c.title||lockerOpen()||wheelOpen()||crossing)return
  const s=ship()
  if(fight?.raising||hero?.gangway)return
+ if((k==='8'||k==='9')&&!fight&&!g.link&&!hero?.mount){
+  const searching=k==='8'?g.ships.some(v=>v.search&&!v.faction):g.cuttings?.some(b=>b.salvaging&&b.search)
+  return note(issue(g,k==='8'?(searching?'StopLoot':'Loot'):(searching?'RecallLoot':'LootBoats')))
+ }
  if(k==='0'){refresh();quick.toggle();refresh();return}
  if(k==='escape'&&quick.open){quick.close();return}
  if(hero?.mount&&(k==='['||k===']'))return ord.look(hero,0,k===']'?-9:9)
@@ -591,6 +596,10 @@ function act(k){
  if(s.sinking&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!fight?.cutOff&&k!=='p'&&k!=='escape')return
  if(hero?.launch){
   if((hero.shoreStep||hero.boardClimb||hero.launch.jump)&&k!=='p'&&k!=='escape')return
+  if(k==='y'){
+   if(hero.launch.chest!=null){delete hero.launch.chest;return note('Loot course cancelled')}
+   return note(targetChest(g,hero.launch)?'Rowing to treasure · Steer to cancel':'No treasure within 500 m')
+  }
   if(k==='h')return goAshore(nextLanding())
   if(k==='e'){
    const target=alongside(g,hero),site=nextLanding()
@@ -811,7 +820,11 @@ function action(data){
  if(what==='graphics'){changeGraphics(g,a,n);w.size(quality);return show(panel,true)}
  if(what==='start')return launch(a==='continue')
  if(what==='new')return put('#welcome',btn('Start over','start:fresh')+btn('Keep voyage','start:continue')+'<p>This replaces the 3D save on autosave.</p>')
- if(what==='salvage'&&!hero&&!g.link){recover(g,+a);return}
+ if(what==='salvage'&&!g.link){
+  if(!hero)recover(g,+a)
+  else if(hero.launch&&!hero.boardClimb&&!hero.shoreStep)targetChest(g,hero.launch,+a)
+  return
+ }
  if(what==='key')return act(a)
  if(what==='close')return show('')
  if(what==='target'){g.target=g.target===+a?null:+a;refresh();return}
@@ -901,10 +914,11 @@ function refresh(){
    tag+='<button class="salvage" data-do="key:f" style="left:'+Math.round(v.x)+'px;top:'+Math.round(v.y)+'px">Lifeboat · '+range+' m</button>'
   else tag+='<span class="bearing" style="left:'+(angle>0?91:9)+'%;top:47%"><i style="transform:rotate('+(angle-Math.PI/2)+'rad)">➤</i><b>Boat '+range+' m</b></span>'
  }
- if(!hero&&!l)for(let chest of g.loot){
-  if(chest.collected!=null||dist(s,chest)>420)continue
+ const collector=!hero?s:!hero.shoreStep&&!hero.boardClimb&&hero.launch
+ if(collector&&!l)for(let chest of g.loot){
+  if(chest.collected!=null||dist(collector,chest)>420)continue
   const v=w.project(chest,3.8)
-  if(v&&v.y>90&&v.y<innerHeight-76)tag+='<button class="salvage" data-do="salvage:'+chest.id+'" style="left:'+Math.round(v.x)+'px;top:'+Math.round(v.y)+'px">◆ '+chest.coins+' g · '+metres(chest)+'</button>'
+  if(v&&v.y>90&&v.y<innerHeight-76)tag+='<button class="salvage" data-do="salvage:'+chest.id+'" style="left:'+Math.round(v.x)+'px;top:'+Math.round(v.y)+'px">◆ '+chest.coins+' g · '+Math.round(dist(collector,chest))+' m</button>'
  }
  if(!hero&&!l)for(let o of [b,...g.ships,...g.ports].filter((v,i,all)=>v&&v!==s&&!v.sinking&&(i===0||v!==b)&&(v.r||hostile(g,v)||dist(s,v)<90)&&dist(s,v)<(v.r?530:300)).sort((a,d)=>a===b?-1:d===b?1:dist(s,a)-dist(s,d)).slice(0,innerWidth<720?2:5)){
   if(o===s||o.sinking||dist(s,o)>(o.r?530:300)||(!o.r&&!hostile(g,o)&&dist(s,o)>115))continue
@@ -1145,7 +1159,7 @@ function tick(dt,x,z){
  muskets.pose(hero,dt)
  muskets.update(dt)
  if(g.link&&!fight)dt*=.85
- simulate(g,dt,note,sound)
+ simulate(g,dt,note,sound,hero?.shoreStep||hero?.boardClimb?null:hero?.launch)
  bountyTick(g,note)
  // Keep a swimmer visible when the wreck they jumped from is culled.
  // Swim coordinates stay in world space until they catch a ladder.

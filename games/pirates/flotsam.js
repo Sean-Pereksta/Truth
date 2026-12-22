@@ -80,9 +80,10 @@ export function salvageView(scene,sea){
    if(dx*dx+dz*dz>410*410)continue
    const phase=Number(pile.id)||0,age=pile.age??g.t,t=g.t+phase
    const progress=pile.collected??0,flight=progress*progress
-   const x=pile.x+dx*flight,z=pile.z+dz*flight
+   const to=pile.pickup||flag
+   const x=pile.x+(to.x-pile.x)*flight,z=pile.z+(to.z-pile.z)*flight
    const y=sea.height(x,z,g.t,g.weather)+.21+.105*Math.sin(t*2.76)+
-    4.4*Math.sin(Math.PI*progress)+flag.deck*flight
+    4.4*Math.sin(Math.PI*progress)+to.deck*flight
    const scale=(1-flight)*Math.min(1,age*3)
    obj.rotation.set(.08*Math.sin(1.9*t),phase*1.17+.18*Math.sin(t),.1*Math.cos(t*1.4))
    put(cache,x,y,z,scale)

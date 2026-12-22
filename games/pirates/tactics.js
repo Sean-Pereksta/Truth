@@ -16,6 +16,7 @@ const targetSignals=new Set(['Attack','Focus','Sails','Board','Capture'])
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 
 export function resetTactics(s){
+ delete s.search
  if(s.previousDeckOrder!=null){s.deckOrder=s.previousDeckOrder;delete s.previousDeckOrder}
  delete s.task;delete s.orderTarget;delete s.station;delete s.aiAmmo
 }

@@ -1,3 +1,4 @@
+import {steerToChest} from './salvage.js'
 import {active,clamp,dist,local,point} from './voyage.js'
 import {coast} from './regions.js'
 import {hullHalf} from './ship.js'
@@ -219,6 +220,7 @@ export function launchTick(g,h,dt,x=0,z=0,boost=false,wave=0){
   drop(g,b,step,sample());dt-=step
   if(b.lowering>0){boardPosition(h,b);return ''}
  }
+ if(b.chest!=null)[x,z]=steerToChest(g,b,x,z)
  const ships=g.ships.filter(s=>!(s.sinking>4)&&
   Math.abs(s.x-b.x)<s.length*.61+5+dt*35&&Math.abs(s.z-b.z)<s.length*.61+5+dt*35)
  const ports=g.ports?.length?coast(g,b):[]

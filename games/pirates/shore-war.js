@@ -1,4 +1,5 @@
-import {active,classes,clamp,dist,enemy,flagship,hostile,point} from './voyage.js'
+import {boatTargets,destination} from './salvage.js'
+import {active,classes,clamp,dist,enemy,flagship,hostile,local,point} from './voyage.js'
 import {begin,fightTick} from './brawl.js'
 import {dutyCounts} from './duties.js'
 import {ground,floor,shore} from './islands.js'
@@ -78,14 +79,17 @@ function unload(f,b,x,z,from){
  place(f,{x,z,job,grade,team:k,variant:f.units.length,originId:b.source,foe:false,
   entry:{x,z,from,t:0,duration:b.dock?2.35:1.45}})
 }
-function embark(g,s,p,limit,rescue=false,dock=false){
+function embark(g,s,p,limit,rescue=false,dock=false,loot=null){
  const boats=g.cuttings??=[],team=boatTeam()
  const slots=complement(s)-(s.boatsLost||0)
  const taken=boats.filter(b=>b.source===s.id&&!b.dock)
- const slot=Array.from({length:slots},(_,i)=>i).find(i=>!taken.some(b=>b.slot===i))
+ const free=Array.from({length:slots},(_,i)=>i).filter(i=>!taken.some(b=>b.slot===i))
+ const facing=loot&&local(s,loot).x>0?1:0
+ const slot=loot?free.find(i=>i%2===facing)??free[0]:free[0]
  if(!dock&&slot==null)return 0
- const n=transfer(s,team,Math.min(8,limit),rescue?0:s.crew-Math.max(0,dutyCounts(s).free-4))
+ const n=loot?Math.min(2,Math.max(0,dutyCounts(s).free-4)):transfer(s,team,Math.min(8,limit),rescue?0:s.crew-Math.max(0,dutyCounts(s).free-4))
  if(!n)return 0
+ if(loot){s.crew-=n;team.crew=n}
  const side=slot%2?1:-1,z=((slot||0)>>1)*5.7-s.length*.19
  const pos=dock?{x:p.x,z:p.z+p.r+29}:point(s,side*(s.beam*.5+2),z)
  const ordinal=(g.boatSerial=(g.boatSerial||0)+1)
@@ -94,6 +98,25 @@ function embark(g,s,p,limit,rescue=false,dock=false){
   lower:dock?0:1,dock,goal:p?.id,rescue,beach:p?{x,z:Math.sqrt((p.r*.91)**2-x*x)}:null,
   next:g.t+(dock?.2:2),fire:g.t+2+ordinal%4})
  return n
+}
+export function dispatchLootBoats(g,recall=false){
+ const s=flagship(g)
+ if(recall){
+  for(const b of g.cuttings||[])if(b.salvaging&&!b.faction)delete b.search
+  return 'Loot boats returning'
+ }
+ if(!active(s)||s.moored||s.detached||g.link||s.landing)return 'Flagship unavailable'
+ const targets=boatTargets(g)
+ if(!targets.length)return 'No unclaimed treasure within 500 m'
+ let n=0
+ for(const c of targets){
+  if(!embark(g,s,null,2,false,false,c))break
+  const b=g.cuttings.at(-1)
+  b.salvaging=true
+  b.search={x:s.x,z:s.z,until:g.t+95,chest:c.id,deadline:g.t+55}
+  n++
+ }
+ return n?'Loot boats away · '+n:'No spare boats or sailors'
 }
 export function evacuate(g,s){
  if(s.abandoned)return
@@ -126,10 +149,40 @@ function advance(b,dest,dt,speed){
  b.x+=(dest.x-b.x)*k;b.z+=(dest.z-b.z)*k;b.speed=speed
  return d
 }
+// Use the nearest clear bow or stern when the direct path crosses a hull.
+// A tangent waypoint around a headland keeps the launch in open water.
+function rowTo(g,b,dest,dt,speed,alongside){
+ const distance=dist(b,dest)
+ if(distance<2)return advance(b,dest,dt,speed)
+ let waypoint=dest,nearest=distance
+ for(const p of g.ports){
+  const r=p.r+8,d=dist(p,b)
+  if(d>distance+r)continue
+  const dx=(dest.x-b.x)/distance,dz=(dest.z-b.z)/distance
+  const forward=(p.x-b.x)*dx+(p.z-b.z)*dz
+  const offset=(p.x-b.x)*dz-(p.z-b.z)*dx
+  if(forward<=0||forward>distance||Math.abs(offset)>=r||d>=nearest)continue
+  const angle=Math.atan2(b.x-p.x,b.z-p.z)+(offset<0?-1:1)*.42
+  waypoint={x:p.x+(r+6)*Math.sin(angle),z:p.z+(r+6)*Math.cos(angle)}
+  nearest=d
+ }
+ for(const s of g.ships){
+  if(s===alongside||!active(s)||dist(s,b)>s.length+12)continue
+  const a=local(s,b),v=local(s,waypoint),w=s.beam*.5+1.5,h=s.length*.5+2.8
+  const t=clamp(a.x/(a.x-v.x||.0001))
+  if(Math.abs(a.x+(v.x-a.x)*t)>w||Math.abs(a.z+(v.z-a.z)*t)>h)continue
+  const end=Math.sign(a.z+v.z)||1
+  const side=Math.sign(Math.abs(a.z)>=h?v.x:a.x)||1
+  waypoint=point(s,side*(w+1.7),end*(h+2))
+  break
+ }
+ advance(b,waypoint,dt,speed)
+ return distance
+}
 function rescueBoat(g,b,s,dt){
  const candidates=g.ships.filter(v=>active(v)&&v.faction===b.faction&&(!b.rejected?.includes(v.id))&&
   (!count(b.team)&&v===s||b.team.crew&&v.crew<classes[v.kind].crew||b.team.musketeers&&v.musketeers<v.musketBerths||b.team.assault&&v.assault<v.assaultBerths))
- const target=candidates.sort((a,c)=>dist(b,a)-dist(b,c))[0]
+ const target=b.salvaging&&candidates.includes(s)?s:candidates.sort((a,c)=>dist(b,a)-dist(b,c))[0]
  if(!target){
   b.speed=0
   if(g.t>(b.retry||0)){b.retry=g.t+6;b.rejected=[]}
@@ -137,7 +190,8 @@ function rescueBoat(g,b,s,dt){
  }
  const side=(b.x-target.x)*Math.cos(target.a)-(b.z-target.z)*Math.sin(target.a)>0?1:-1
  const dest=point(target,side*(target.beam*.5+1),0)
- if(advance(b,dest,dt,15)>3||g.t<b.next)return false
+ const gap=b.salvaging?rowTo(g,b,dest,dt,17,target):advance(b,dest,dt,15)
+ if(gap>3||g.t<b.next)return false
  if(!count(b.team))return true
  b.next=g.t+.47
  if(!transfer(b.team,target,1))(b.rejected??=[]).push(target.id)
@@ -158,6 +212,13 @@ function tickBoat(g,b,dt){
  if(b.lower>0){
   b.lower=Math.max(0,b.lower-dt*.58)
   b.y=b.lower*(s?.deck||4)
+  return false
+ }
+ if(b.salvaging){
+  const chest=destination(g,b)
+  if(!chest)return rescueBoat(g,b,s,dt)
+  const d=rowTo(g,b,chest,dt,Math.min(14,dist(b,chest)*1.6))
+  if(d<=5)b.speed=0
   return false
  }
  if(!b.dock&&b.team.musketeers&&g.t>b.fire){
