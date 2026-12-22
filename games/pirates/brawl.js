@@ -1,3 +1,4 @@
+import {raiseColors,works,integrity} from './fort.js'
 import {dutyCounts,fallenHand} from './duties.js'
 // Self-contained boarding and shore-party simulation. All positions are local
 // to the prize or island, so maneuvers and waves cannot displace a fighter.
@@ -376,7 +377,7 @@ function hurt(f,u,v,power,shot,emit){
     emit('blood',v);
     if(v.hero)return;
     if(v.foe)f.foes--;else f.allies--;
-    if(!v.foe||!f.island){
+    if(!f.siege&&(!v.foe||!f.island)){
       const ship=v.origin||(v.foe?f.opponent:f.flag),roster=v.specialist?'musketeers':v.assault?'assault':'crew';
       if(roster==='crew')ship.crew=max(0,ship.crew-1);
       else loseSpecialist(ship,roster,v.grade,-1,v.role?.id);
@@ -635,6 +636,38 @@ function think(f,u){
   }
 }
 
+// Paths to the court use the middle street or the nearest actual breach.
+// Staging on either side of a wall avoids steering diagonally into its edge.
+function march(f,u,dt){
+  const p=f.host,zone=f.zones[0],v=u.target;
+  const threatened=f.t<(f.suppressed||0);
+  let goal=u.foe?u.postAt:zone;
+  if(u.foe&&(f.hold||f.units.some(m=>!m.foe&&m.hp>0&&dist(zone,m)<7)||f.hero.hp&&dist(f.hero,zone)<8))goal=zone;
+  if(u.foe&&threatened&&(!v||dist(u,v)>5)){
+    const cover=works(p).filter(c=>integrity(p,c,1)&&Math.abs(c.z-u.z)<23)
+      .sort((a,b)=>dist(u,a)-dist(u,b))[0];
+    if(cover)goal={x:cover.x,z:cover.z-2};
+  }else if(v&&(dist(u,v)<5||u.marksman&&dist(u,v)<(u.role?.sniper?69:39)&&lineOfFire(f,u,v)))return false;
+  else if(u.foe&&v&&dist(u,v)<14&&goal!==zone)return false;
+  if(!u.foe&&u.orders==='stay')goal=u.post;
+  if(!u.foe&&u.orders==='follow'&&f.hero.hp)goal=f.hero;
+  if(!goal)return true;
+  if(goal===zone)goal={x:Math.sin(u.variant*2.4)*2.45,z:zone.z+Math.cos(u.variant*2.4)*2.45};
+  const towards=Math.sign(goal.z-u.z);
+  if(!u.foe&&u.z>p.r*.72&&Math.abs(u.x)>2)goal={x:u.side*1.2,z:Math.max(p.r*.73,u.z-1)};
+  else for(const z of [p.r*.64,p.r*.42]){
+    if((goal.z-z)*towards<=0||(z-u.z)*towards<-.9||z===p.r*.42&&p.level<3)continue;
+    let x=1.18*u.side;
+    for(const c of works(p))if(c.z===z&&!integrity(p,c,0)&&Math.abs(c.x-u.x)<Math.abs(x-u.x))x=c.x;
+    goal={x,z:z+(Math.abs(u.x-x)>.56?-1.7:2)*towards};break;
+  }
+  const d=dist(u,goal);
+  if(d<.36)return true;
+  const k=Math.min(1,(u.role?.speed||3.36)*dt/d);
+  u.a=bearing(u,goal);u.move=1;u.action='idle';
+  step(f,u,(goal.x-u.x)*k,(goal.z-u.z)*k);
+  return true;
+}
 function ai(f,u,dt,emit){
   if(u.entering||u.swimming||u.swing)return;
   u.move=0;
@@ -652,6 +685,7 @@ function ai(f,u,dt,emit){
     if(!u.evading)u.evadeX=u.evadeZ=null;
     return;
   }
+  if(f.siege&&march(f,u,dt))return;
   const v=u.target;
   if(!v){u.action=u.musket?'musket':'idle';return;}
   const d=dist(u,v),role=u.role,style=u.style;
@@ -758,6 +792,12 @@ export function fightTick(f,dt,emit=silent){
   const h=f.hero;
   cool(f,dt);updateCaptain(f,dt,emit);
   for(const u of f.units)if(u.hp>0&&!u.swimming&&!u.swing)ai(f,u,dt,emit);
+  if(f.siege){
+    f.foes=f.units.filter(u=>u.foe&&u.hp>0).length;
+    f.allies=f.units.filter(u=>!u.foe&&u.hp>0).length;
+    if(h.host&&!h.hp)return 'lose';
+    return raiseColors(f,dt)?'win':'';
+  }
   const aboard=h.host===f.host&&!h.swimming&&!h.swing;
   let held=0;
   for(const zone of f.zones){

@@ -1,3 +1,4 @@
+import {loads} from './batteries.js'
 import {dutyCounts} from './duties.js'
 import {ammo,classes,breachDeck,clamp,orders,rate} from './voyage.js'
 import {gunManned,gunsOnSide,assaultLimit} from './stations.js'
@@ -102,7 +103,7 @@ export function renderOrders(g,s,party,detail){
    [...parts.map(([key,value])=>key+' '+pct(value)),...(guns?[guns+' broken deck guns']:[])].join(' · '),
    button('Send carpenters','order:'+orders.indexOf('Repair'),s.order==='Repair'))
  if(decks&&s.kind!==20)html+='<small>Tap Q / E to range. Hold and release for '+(s.rolling?'rolling':'full')+' fire. J changes pattern. Walk to a deck gun and press F to take over. Y on deck changes gunner orders.</small>'
- if(load&&s.kind!==20)html+=ammo.map((a,i)=>row(a,shots[i]+' · '+maxGunRange(i)+' m',
+ if(load&&s.kind!==20)html+=ammo.map((a,i)=>!loads(s).includes(i)?'':row(a,shots[i]+' · '+maxGunRange(i)+' m',
   button(i===g.ammo?'Loaded':'Load','ammo:'+i,g.ammo===i))).join('')
  if(decks)html+=deckDetails(g,s,sides,holes)
  html+=row('Gun sights · '+gunRange(s,g.ammo)+' m','Lead the target. [ / ] set range.',

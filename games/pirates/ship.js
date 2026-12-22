@@ -361,6 +361,7 @@ function hoist(group,x,y,z,width,ensign,s){
   }
   const m=cloth.mesh(group,heraldry(s),false);
   m.position.set(x,y,z);
+  m.userData.top=y;
   return m;
 }
 function flutter(m,time,bearing){
@@ -1642,6 +1643,7 @@ export function updateShip(group,s,time,wind){
     attr.needsUpdate=true;
   }
   const breeze=.23*sin(wind-group.rotation.y);
+  for(const m of [d.flag,d.sternFlag])if(m)m.position.y=m.userData.top-(s.lowerColors||0)*Math.min(6,s.beam*.41);
   flutter(d.flag,time,.5+breeze);
   flutter(d.sternFlag,time+.46,.97+breeze);
 }

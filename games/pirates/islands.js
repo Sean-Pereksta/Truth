@@ -1,3 +1,4 @@
+import {works,integrity,wallAt,square} from './fort.js'
 import * as T from '../stonefall/three.module.js';
 
 // Each harbour is deterministic. The town occupies a level terrace above the
@@ -41,6 +42,7 @@ export function floor(p,x,z) {
 }
 const towns=new WeakMap();
 export function ground(p,x,z) {
+  if(wallAt(p,x,z))return null;
   if(abs(x)<2.8 && z>=p.r*.77 && z<=p.r+27) return QUAY;
   if(shore(p,x,z)>.977) return null;
   const y=floor(p,x,z);
@@ -459,7 +461,54 @@ export function makeIsland(p,detail){
     }else if(!dry||i%3===0)palm(x,y-.57,z,h,a);
   }
   if(detail)towns.set(p,blocked);
+  const court=square(p),pole=floor(p,0,court.z);
+  tube([0,pole,court.z],[0,pole+10,court.z],.14,.09,oak,8);
+  box(0,pole+10,court.z,.31,.35,.31,gold);
+  for(let i=0;i<36;i++){
+    const a=i*TAU/36;
+    box(court.radius*cos(a),pole+.02,court.z+court.radius*sin(a),.46,.046,.46,cream);
+  }
+  const banner=new T.Mesh(new T.PlaneGeometry(4,2.2,12,1),new T.MeshStandardMaterial({side:T.DoubleSide,color:p.color}));
+  root.userData.colors=banner;root.add(banner);
+  banner.position.set(2,pole+8.7,court.z);
+  banner.userData.top=banner.position.y;
   town.add(root,true);
   return root;
 }
 
+
+export function ramparts(p,detail){
+  const root=new T.Group(),town=new Batch()
+  const box=town.box.bind(town),tube=town.tube.bind(town)
+  const oak=0x835132,tar=0x452c22,iron=0x282c31,gold=0xedb756,stone=0xc8b495
+  // Rusticated courses, darker footings, lime joints and exposed rubble.
+  for(const c of works(p)){
+    const {x,z,rows,base,stone:cut}=c;
+    for(let j=0;j<rows;j++){
+      const hp=integrity(p,c,j),y=base+(j+.5)*1.22;
+      if(!hp){
+        if(!j)for(let i=0;i<6;i++)box(x-.76+.31*i,base+.08,z+Math.sin(i)*.66,.4,.21+.22*(i%2),.58,cut?stone:oak);
+        break;
+      }
+      const shade=cut?(!j?0x807462:[0xbfac92,0xcabb9e,0xab9b83,0xd8c9af][(j+c.key)%4]):oak;
+      box(x,y,z,1.98,1.19,1.59,hp<35?0x69584b:shade);
+      if(detail){
+        for(let n=-1;n<=1;n+=2)box(x+n*.497,y,z+.815,.967,1.13,.08,shade);
+        if(hp<100){
+          const scar=(100-hp)/100;
+          for(let n=-2;n<=2;n++)box(x+n*.245,y+.14*sin(j+n),z+.875,.26*scar,.13+scar*.55,.05,tar);
+        }
+        if(!cut)box(x,y+.35,z+.89,1.98,.13,.1,iron);
+      }
+    }
+    if(c.gun&&integrity(p,c,rows-1)>0&&p.fort>0){
+      const y=base+rows*1.22;
+      box(x,y+.23,z,1.35,.48,1.48,tar);
+      tube([x,y+.53,z-.72],[x,y+.66,z+1.89],.36,.22,iron,9);
+      tube([x,y+.66,z+1.8],[x,y+.66,z+1.98],.27,.27,gold,9);
+    }
+  }
+
+  town.add(root,true)
+  return root
+}

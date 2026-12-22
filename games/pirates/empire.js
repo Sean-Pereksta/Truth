@@ -116,7 +116,7 @@ export function siegeTarget(g,s,note){
  if(!p||!hostile(g,p)){s.mission=p?.owned?'Patrol':'Follow';return null}
  let defenders=guards(g,p)
  if(!defenders.length){
-  if(dist(s,p)<p.r+155)surrender(g,p,note)
+  if(dist(s,p)<p.r+155&&!s.landing&&!p.battle)s.landing={port:p.id,left:Math.max(0,s.crew-4)+(s.assault||0)+(s.musketeers||0)}
   return null
  }
  return defenders.reduce((a,b)=>dist(s,a)<dist(s,b)?a:b)

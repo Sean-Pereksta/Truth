@@ -44,7 +44,8 @@ export function renderHUD(put,ctx,deck,names){
    s.assault?symbol('sword')+s.assault:'',missing?missing+' guns silent':''].filter(Boolean).join(' · ')+'</small>':''
  const demand=g.treaties?.pending,construction=yardStatus(g)
  const call=demand&&!fight&&!l?'<button class="ultimatum" data-do="show:Factions">'+houses[demand.flag]+' · '+Math.ceil(demand.until-g.t)+'s</button>':''
- const status=cutOff?'<span>Lines cut</span><span>'+fight.foes+' '+(ctx.defence?'raider':'defender')+(fight.foes===1?'':'s')+' left</span>':
+ const status=fight?.raising?'<span>Raising colors · '+Math.ceil(4-fight.raising)+'s</span>':
+  fight?.siege?'<span>'+(fight.allies+1)+' vs '+fight.foes+'</span><span>'+(fight.contested?'Contested':fight.hold.toFixed(1)+' / 10 s')+'</span>':cutOff?'<span>Lines cut</span><span>'+fight.foes+' '+(ctx.defence?'raider':'defender')+(fight.foes===1?'':'s')+' left</span>':
   fight?'<span>'+(solo||hero.ashore?1:fight.allies)+' vs '+fight.foes+(fight.members?.some(u=>u.hp&&u.foe&&u.entering)?' · Reinforcements':'')+'</span><span>Resolve '+Math.ceil(fight.resolve)+'%</span>':
   '<span title="Crew">'+symbol('crew')+s.crew+'</span><span title="Fleet">'+symbol('fleet')+fleet(g).length+'</span><span title="Timber">'+symbol('timber')+g.wood+'</span><span title="Gold">'+symbol('gold')+g.gold.toLocaleString('en-US')+'</span>'
  if(boat){

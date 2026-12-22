@@ -1,3 +1,4 @@
+import {alarm} from './fort.js'
 import {active,bearing,clamp,dist,enemy,hostile,local,navigate,pier,point,rate,speed,turn,wrap} from './voyage.js'
 import {broadside,fire} from './battle.js'
 import {grappleFleet} from './flotilla.js'
@@ -249,6 +250,7 @@ function bombard(g,s,p,f,dt){
  turn(s,bearing(s,gate)+side*Math.PI*.5,dt)
  s.sail=0
  if(!aligned||g.t-s[side<0?'lastPort':'lastStarboard']<rate(s)||!p.fort)return
+ alarm(g,p,s.id,s.faction)
  s.aiAmmo=8;s.gunRange=distance
  if(dist(f,s)<440)fire(g,s,side,p,g.emit)
  else{

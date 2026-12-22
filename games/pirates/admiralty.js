@@ -1,3 +1,6 @@
+import {counterFire} from './coastal-fire.js'
+import {alarm} from './fort.js'
+import {relief,updateLandings,evacuate} from './shore-war.js'
 import {finishHunt} from './legends.js'
 import {guards,siegeTarget,territoryIncome,salvage,wreck} from './empire.js'
 import {bestRange} from './volunteers.js'
@@ -69,6 +72,16 @@ function sectors(ships){
 function captain(g,s,f,dt,neighbors,note,world){
  const ally=!s.faction
  if(s.crew<=0){s.sail=0;return}
+ const help=relief(g,s,world.alerts)
+ if(help){
+  const {p,attacker}=help
+  if(!attacker||dist(s,attacker)>295)navigate(g,s,attacker||pier(p),dt,attacker?110:22)
+  else manoeuvre(g,s,f,world.ranks.get(s),attacker,dt,neighbors,world)
+  return
+ }
+ if(s.landing&&dist(s,g.ports[s.landing.port])>g.ports[s.landing.port].r+355){
+  navigate(g,s,pier(g.ports[s.landing.port]),dt,70);return
+ }
  if(s.id===2&&g.t<35&&!g.engaged){s.sail=0;return}
  const b=ally&&s.mission==='Siege'?siegeTarget(g,s,note):quarry(g,s,f,neighbors,world)
  if(manoeuvre(g,s,f,world.ranks.get(s),b,dt,neighbors,world))return
@@ -76,12 +89,15 @@ function captain(g,s,f,dt,neighbors,note,world){
   let p=g.ports[s.raid]
   navigate(g,s,p,dt,p.r+72)
   if(dist(p,s)<p.r+125&&g.t-(s.bombarded||0)>7&&g.dock!==p.id){
-   s.bombarded=g.t
-   p.fort=Math.max(0,p.fort-7)
+   s.bombarded=g.t;alarm(g,p,s.id,s.faction)
+   p.fort=Math.max(0,p.fort-7/(1+(p.guardBonus||0)/65))
    // Fort batteries must still be able to repel a raid on a defended port.
    s.hp-=s.max*((p.policy==='Defence'?.125:.027)+p.level*.004)
    g.emit('cannon',{x:s.x,y:s.deck,z:s.z},{x:1,y:0,z:0},1)
    if(!p.fort){
+    if(!p.occupation||p.occupation.faction!==s.faction)p.occupation={faction:s.faction,since:g.t}
+    if(g.t-p.occupation.since<10)return
+    delete p.occupation;delete p.alarm;delete p.veterans;delete p.guardBonus
     p.owned=false;p.faction=s.faction;p.color=s.color;p.fort=28
     for(let b of g.ships)if(b.raid===p.id&&b.faction===p.faction&&active(b)){b.guard=p.id;delete b.raid}
     if(!guards(g,p).length)stationFleet(g,p)
@@ -106,7 +122,7 @@ export function simulate(g,dt,note,sound){
  tickConflicts(g,note)
  if(Math.floor(g.t/60)>Math.floor((g.t-dt)/60))economy(g,note)
  const neighbors=sectors(g.ships)
- const world={byId:new Map(),ranks:ranks(g,f,g.ships),events:new Map((g.conflicts||[]).map(e=>[e.id,e])),leaders:new Map()}
+ const world={alerts:g.ports.filter(p=>p.alarm?.until>g.t),byId:new Map(),ranks:ranks(g,f,g.ships),events:new Map((g.conflicts||[]).map(e=>[e.id,e])),leaders:new Map()}
  for(const s of g.ships){
   world.byId.set(s.id,s)
   if(s.conflict&&s.personality==='Admiral'&&active(s))world.leaders.set(s.conflict+'-'+s.faction,s)
@@ -187,9 +203,9 @@ export function simulate(g,dt,note,sound){
  }
  shots(g,dt,g.emit)
  for(let p of g.ports){
-  if(!f.sinking&&p.fort>0&&hostile(g,p)&&dist(p,f)<p.r+140&&guards(g,p).length&&g.dock==null&&g.t>(p.last||0)+10){
-   p.last=g.t;g.engagedFort=p.id;g.gunfireUntil=g.t+12;g.emit('cannon',{x:p.x,z:p.z+.28*p.r,y:7},{x:0,y:0,z:1},1)
-   f.hp-=9;g.emit('wood',{x:f.x,y:f.deck,z:f.z},{x:0,y:1,z:0},.7)
+  if(p.occupation&&(p.fort||!g.ships.some(v=>v.raid===p.id&&v.faction===p.occupation.faction&&active(v)&&dist(v,p)<p.r+125)))delete p.occupation
+  if(!f.sinking&&p.fort>0&&hostile(g,p)&&dist(p,f)<p.r+140&&(p.alarm?.until>g.t||guards(g,p).length)&&g.t>(p.last||0)+10){
+   if(counterFire(g,p,f)){p.last=g.t;g.engagedFort=p.id;g.gunfireUntil=g.t+12}
   }
  }
  for(let s of g.ships){
@@ -205,7 +221,7 @@ export function simulate(g,dt,note,sound){
    if(s===f){note('Breach sealed  ·  '+g.wood+' timber left');sound.play('repair')}
   }
   if(s.hp<=0||s.flood>=1){
-   s.sinking=.001;s.speed=0
+   s.sinking=.001;s.speed=0;evacuate(g,s)
    const openings=s.holes.filter(h=>!h.patched)
    if(openings.length)s.trim=clamp(-openings.reduce((n,h)=>n+h.z,0)/(s.length*.2*openings.length),-1,1)
    if(dist(s,f)<450){g.emit('sink',{x:s.x,y:2,z:s.z},{x:0,y:1,z:0},1.6);sound.play('sink')}
@@ -214,6 +230,7 @@ export function simulate(g,dt,note,sound){
    wreck(g,s,note)
   }
  }
+ updateLandings(g,dt,note)
  salvage(g,dt,note,sound)
  g.ships=g.ships.filter(s=>s===f||s.sinking<11)
  if(!away&&f.sinking>5&&(!g.swimmerUntil||g.t>=g.swimmerUntil)){

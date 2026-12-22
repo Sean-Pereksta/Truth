@@ -216,12 +216,12 @@ function rumors(g,p){
   return html+'</div>'
 }
 const lifeboatPrice=40
-const missingBoats=s=>boatCapacity(s)-launchSeats(s).length
+const missingBoats=s=>boatCapacity(s)-launchSeats(s).length+(s.boatsLost||0)
 const canSupplyBoats=(g,p,s)=>visitingPort(g)===p&&g.link==null&&active(s)&&(g.shoreVisit===p.id||canDock(s,p))
 function lifeboats(g,p,s){
   const docked=canSupplyBoats(g,p,s)
-  return localShips(g,p).filter(b=>boatCapacity(b)&&(b===s||missingBoats(b))).map(b=>{
-    const slots=boatCapacity(b),n=missingBoats(b),cost=n*lifeboatPrice
+  return localShips(g,p).filter(b=>b.boatsLost||boatCapacity(b)&&(b===s||missingBoats(b))).map(b=>{
+    const slots=boatCapacity(b)+(b.boatsLost||0),n=missingBoats(b),cost=n*lifeboatPrice
     const label=n?'Replace '+n+' &middot; '+gold(cost):'Fully stocked'
     return row('Lifeboats &middot; '+esc(b.name),(slots-n)+' / '+slots+' aboard &middot; '+gold(lifeboatPrice)+' each',
       button(label,'boats',b.id,!docked||!n||b.moored||cost>g.gold))
@@ -369,6 +369,9 @@ function govern(g,p){
   let html='<h3>'+esc(p.name)+' · Tier '+p.level+'</h3><p>'+gold(territoryIncome(g,p))+' per minute · Fort '+Math.round(p.fort)+'% · '+p.policy+' policy</p>'
   html+=row('Develop the port','Higher income and shipyard tier',button(p.level>=5?'Complete':'Expand · '+gold(cost),'expand',0,p.level>=5||cost>g.gold))
   html+='<h3>Governor’s orders</h3>'
+  const repairQuote=rebuildCost(p)
+  html+=row('Government guard',(p.guardBonus||0)+' troops stationed · Slows enemy occupation',button('Hire 10 · 650 g','guard',0,g.gold<650||(p.guardBonus||0)>=150))
+  html+=row('Repair ramparts','Restore local breaches, towers and coastal batteries',button(repairQuote?'Restore · '+repairQuote+' g':'Intact','rebuild',0,!repairQuote||repairQuote>g.gold))
   policies.forEach(([name,info],i)=>{html+=row(name,info,button(p.policy===name?'Active':'Assign','policy',i,p.policy===name))})
   return html
 }
@@ -395,11 +398,14 @@ function launchSite(g,p,k){
     }
   }
 }
+function rebuildCost(p){
+ return Math.ceil(Math.max(0,100-p.fort)*6+Object.values(p.masonry||{}).reduce((n,v)=>n+(100-v)*.3,0))
+}
 export function purchase(g,p,action,index=0){
   const s=flagship(g),i=Number(index)
   const insufficient='Not enough gold.'
   // Surviving captains can run the town and order a replacement after a wreck.
-  const local=g.shoreVisit===p?.id&&['charter','expand','policy','reserve','launch','cancel','news','list'].includes(action)
+  const local=g.shoreVisit===p?.id&&['guard','rebuild','charter','expand','policy','reserve','launch','cancel','news','list'].includes(action)
   if(!s||(!active(s)&&!local)||!g.ports.includes(p)||paused(g,p)||!Number.isSafeInteger(i)||i<0||!Number.isFinite(g.gold)||g.gold<0)return 'Order unavailable.'
   initYards(g)
   if(action==='news'||action==='list'){
@@ -498,7 +504,7 @@ export function purchase(g,p,action,index=0){
     const n=missingBoats(target),cost=lifeboatPrice*n
     if(!n)return boatCapacity(target)?'All lifeboats aboard.':'This hull has no davits.'
     if(g.gold<cost)return insufficient
-    restockBoats(target)
+    restockBoats(target);delete target.boatsLost
     delete target.boatDrop
     g.gold-=cost
     return target.name+' received '+n+' lifeboat'+(n===1?'':'s')+' for '+gold(cost)+'.'
@@ -552,6 +558,17 @@ export function purchase(g,p,action,index=0){
     if(g.gold<cost) return insufficient
     g.gold-=cost;p.level++
     return 'Port expanded to tier '+p.level+'.'
+  }
+  if(action==='rebuild'&&p.owned){
+    const cost=rebuildCost(p)
+    if(g.gold<cost)return insufficient
+    g.gold-=cost;p.fort=100;delete p.masonry;p.wallRevision=(p.wallRevision||0)+1
+    return 'Ramparts restored.'
+  }
+  if(action==='guard'&&p.owned&&(p.guardBonus||0)<150){
+    if(g.gold<650)return insufficient
+    g.gold-=650;p.guardBonus=(p.guardBonus||0)+10
+    return 'Ten troops joined the garrison.'
   }
   if(action==='policy' && p.owned && i<policies.length){
     p.policy=policies[i][0]

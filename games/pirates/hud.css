@@ -127,3 +127,7 @@
 #callout{position:absolute;top:15%;left:50%;transform:translateX(-50%);font:italic 600 17px Georgia,serif;color:#fff7d1;text-shadow:0 1px 3px #000}
 #callout:not(:empty){padding:5px 20px;background:linear-gradient(90deg,transparent,#082433d9 16%,#082433d9 84%,transparent)}
 @media(max-width:720px){#hud #combat:not(:empty){gap:3px 4px;max-width:93vw}#combat .sep{display:none}#callout{font-size:12px;top:22%;width:max-content;max-width:80%}}
+
+#hud #send-boats{position:absolute;pointer-events:auto;touch-action:none;right:var(--inset);top:92px;max-width:min(46vw,246px);font:600 12px/1.35 system-ui;padding:8px 11px;background:#102f39ea;color:#ffe4a3;border:1px solid #e0bb7e91;border-radius:8px}
+#hud #send-boats:active{background:#25675e}
+#hud #send-boats[hidden]{display:none}

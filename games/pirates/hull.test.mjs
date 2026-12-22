@@ -1,3 +1,4 @@
+import {gunsOnSide} from './stations.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {classes,flagship,newGame,hullStrength,damageControl,spawn,point,breach,nearestBreach} from './voyage.js'
@@ -13,6 +14,8 @@ function seeded(t){
 function salvo(ammo,d=70,kind=10,angle=0){
  const g={t:1,serial:0,ships:[],ports:[],war:[3,5],weather:.15,ammo,decks:0}
  const a=spawn(g,kind,0,0),b=spawn(g,kind,d,0,3)
+ // Equip the battery under test before measuring its damage curve.
+ if(ammo===4||ammo===7)a.artillery=Object.fromEntries(gunsOnSide(a,1).map(v=>[v.id,ammo===4?3:6]))
  g.flag=a.id;b.a=angle;a.gunRange=Math.round(d/25)*25
  assert.equal(fire(g,a,1,b),'')
  shots(g,4)
