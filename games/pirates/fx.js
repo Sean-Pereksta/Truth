@@ -254,6 +254,13 @@ export function createFX(scene,g={}) {
       if(type==='spark') emit(GLOW,position,cone(0,0,0),.14,0xffc273,2*s,2*s,1);
     }
     if(type==='wood')woodStrike(position,impact,s);
+    if(type==='dust'){
+      for(let i=0;i<6;i++){
+        const size=(.54+rand()*.7)*s;
+        emit(CLOUD,position,cone(.72,1.2,1.7),.64+rand()*.65,
+          i%2?0xd6c5ae:0x98836e,size,size,.6,1.9,-.35,1.9,i===0);
+      }
+    }
     if(type==='sink'){
       const radius=5;
       for(let i=0;i<Math.round(36*fraction('debris'));i++){

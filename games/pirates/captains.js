@@ -1,9 +1,10 @@
 import {alarm} from './fort.js'
+import {infamy} from './notoriety.js'
 import {active,bearing,clamp,dist,enemy,hostile,local,navigate,pier,point,rate,speed,turn,wrap} from './voyage.js'
 import {broadside,fire} from './battle.js'
 import {grappleFleet} from './flotilla.js'
 import {personality,strategicVolley} from './conflicts.js'
-import {resetTactics,station} from './tactics.js'
+import {resetTactics,station,areaTarget} from './tactics.js'
 import {coast} from './regions.js'
 
 const standOff={Hunter:114,Brawler:83,Marksman:221,Boarder:96,Destroyer:126,Raider:92,Admiral:171,Defensive:141,Coward:155,Veteran:172}
@@ -15,6 +16,11 @@ const passive=new Set(['Disengage','Repair','Regroup','Move'])
 // The lookout's estimate is an ID and a short-lived bearing, never a copy
 // of the target. Scan schedules are offset by ship, including after a load.
 export function quarry(g,s,f,near,world){
+ if(s.bountyHunter){
+  const target=world.byId.get(s.bountyHunter)
+  if(target&&active(target)&&enemy(g,s,target)&&!(target===f&&g.dock!=null))return target
+  if(!target||!active(target)||!enemy(g,s,target))delete s.bountyHunter
+ }
  if(s.faction&&s.legend>=20){
   // A hunt belongs to the captain who accepted it. Small escorts cannot
   // drag the prize to the other end of the world while the flagship is away.
@@ -30,11 +36,26 @@ export function quarry(g,s,f,near,world){
  }
  const ally=!s.faction,role=personality(s),task=s.task
  if(ally&&s.mission==='Trade')return
+ if(ally&&s.area){
+  if(task==='Advance'){
+   // Engage along the route, then defend the destination.
+   let best=s.area.radius,chosen
+   for(const v of (best>490?g.ships:near)){
+    if(v.id===g.link||!active(v)||!hostile(g,v))continue
+    const d=dist(v,s)
+    if(d<best&&dist(v,s.area)<=dist(s,s.area)+40){chosen=v;best=d}
+   }
+   return chosen
+  }
+  return areaTarget(g,s,f,world)
+ }
  const specific=ally&&attackOrders.has(task)?s.orderTarget:ally&&s.mission==='Attack'?g.target:null
  if(specific){
   const target=world.byId.get(specific)
   if(target&&active(target)&&hostile(g,target))return target
-  if(task&&s.orderTarget)resetTactics(s)
+  // On a commissioned hunt the admiral chooses the next surviving member
+  // of the squadron at the next campaign update.
+  if(task&&s.orderTarget&&!s.campaignOrder)resetTactics(s)
  }
  const estimate=estimates.get(s)
  if(estimate?.until>g.t&&estimate.task===task){
@@ -117,7 +138,8 @@ function broadsideOrder(g,s,f,b,d,near,role){
  s.watchSide=side
  if(aligned&&d<265&&g.t>9&&!(b===f&&g.dock!=null)&&
   g.t-s[side<0?'lastPort':'lastStarboard']>=rate(s)&&clearShot(s,b,near,g)){
-  const step=s.kind>=21?3:role==='Marksman'||role==='Veteran'?5:role==='Admiral'?12:25
+  const officer=s.campaignOrder&&g.council?.captains.find(a=>a.id===s.commodore)
+  const step=officer?Math.max(2,Math.round((110-officer.gunnery)*.16)):s.kind>=21?3:role==='Marksman'||role==='Veteran'?5:role==='Admiral'?12:25
   s.gunRange=Math.max(50,step*Math.round(dist(s,aim)/step))
   if(dist(s,f)>430&&dist(b,f)>430)strategicVolley(g,s,b,side)
   else fire(g,s,side,b,g.emit)
@@ -251,6 +273,7 @@ function bombard(g,s,p,f,dt){
  s.sail=0
  if(!aligned||g.t-s[side<0?'lastPort':'lastStarboard']<rate(s)||!p.fort)return
  alarm(g,p,s.id,s.faction)
+ infamy(g,s,1,'shellings')
  s.aiAmmo=8;s.gunRange=distance
  if(dist(f,s)<440)fire(g,s,side,p,g.emit)
  else{
@@ -265,6 +288,16 @@ function bombard(g,s,p,f,dt){
    g.emit?.('wood',{x:s.x,z:s.z,y:s.deck},{x:0,y:1,z:0},1)
   }
  }
+}
+
+function nextWaypoint(s){
+ const next=s.waypoints?.shift()
+ if(!next)return false
+ s.task=next.task
+ s.station={x:next.x,z:next.z}
+ if(next.task==='Move')delete s.area
+ else s.area={...s.station,radius:next.radius}
+ return true
 }
 
 export function manoeuvre(g,s,f,rank,b,dt,near,world){
@@ -295,10 +328,21 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
   else capitalShip(g,s,f,b,near,dt,role)
   return true
  }
+ if(ally&&s.area&&task==='Cover'&&!b){formUp(g,s,f,rank,dt,near);return true}
+ if(ally&&s.area&&task!=='Cover'&&(!b||task==='Guard'&&dist(s,s.station)>s.area.radius*.45)){
+  if(dist(s,s.station)>13)navigate(g,s,s.station,dt,7)
+  else{
+   s.sail=0
+   if(task==='Advance'){
+    if(!nextWaypoint(s))s.task='Guard'
+   }
+  }
+  return true
+ }
  if(task==='Move'||task==='Hold'){
   if(!s.station){delete s.task;return false}
   const delta=dist(s,s.station)
-  if(task==='Move'&&delta<12)s.task='Hold'
+  if(task==='Move'&&delta<12){if(nextWaypoint(s))return true;s.task='Hold'}
   if(delta>13)navigate(g,s,s.station,dt,7)
   else{
    s.sail=0

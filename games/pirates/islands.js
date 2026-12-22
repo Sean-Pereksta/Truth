@@ -1,4 +1,4 @@
-import {works,integrity,wallAt,square} from './fort.js'
+import {works,integrity,wallAt,square,mounted} from './fort.js'
 import * as T from '../stonefall/three.module.js';
 
 // Each harbour is deterministic. The town occupies a level terrace above the
@@ -34,22 +34,120 @@ function height(p,x,z) {
   return base+r*cliff*max(.006,ridge)+
     ease(.64,.84,abs(u))*ease(1,.81,d)*r*(.08+.038*crags);
 }
+// Static triangle corners are shared across probes by every soldier and
+// projectile. Fill only the portion of the height field actually visited.
+const grids=new WeakMap(),stride=N+1;
+function corner(p,grid,i,j){
+  const slot=(j+N/2)*stride+i+N/2;
+  if(abs(i)>N/2||abs(j)>N/2)return height(p,i*grid.step,j*grid.step);
+  const current=grid.heights[slot];
+  if(Number.isFinite(current))return current;
+  return grid.heights[slot]=height(p,i*grid.step,j*grid.step);
+}
 export function floor(p,x,z) {
-  const step=2.28*p.r/N, a=Math.floor(x/step)*step,b=Math.floor(z/step)*step;
-  let u=(x-a)/step,v=(z-b)/step;
-  return (u+v<1?(1-u-v)*height(p,a,b):(u+v-1)*height(p,a+step,b+step))+
-    min(u,1-v)*height(p,a+step,b)+min(v,1-u)*height(p,a,b+step);
+  let grid=grids.get(p);
+  if(!grid||grid.radius!==p.r||grid.region!==p.region||grid.id!==p.id){
+    grid={id:p.id,region:p.region,radius:p.r,step:2.28*p.r/N,heights:new Float64Array(stride**2).fill(NaN)};
+    grids.set(p,grid);
+  }
+  const a=x/grid.step,b=z/grid.step,i=Math.floor(a),j=Math.floor(b),u=a-i,v=b-j;
+  return (u+v<1?(1-u-v)*corner(p,grid,i,j):(u+v-1)*corner(p,grid,i+1,j+1))+
+    min(u,1-v)*corner(p,grid,i+1,j)+min(v,1-u)*corner(p,grid,i,j+1);
 }
 const towns=new WeakMap();
+const district=(i,j)=>i+4096*j;
+function indexTown(p,blocked){
+  const grid=new Map();
+  for(const box of blocked){
+    const [x,z,w,d]=box;
+    for(let i=Math.floor((x-w)/4);i<=Math.floor((x+w)/4);i++)
+      for(let j=Math.floor((z-d)/4);j<=Math.floor((z+d)/4);j++){
+        const id=district(i,j);
+        if(!grid.has(id))grid.set(id,[]);
+        grid.get(id).push(box);
+      }
+  }
+  towns.set(p,grid);
+}
+const neighborhood=(p,x,z)=>towns.get(p)?.get(district(Math.floor(x/4),Math.floor(z/4)));
+const rubbleFields=new WeakMap();
+// Settled fragments become low walkable cover. A two-metre lookup avoids
+// rescanning every fallen block on the island during a later siege.
+export function rubbleTop(p,x,z){
+  if(!p.rubble?.length)return -Infinity;
+  let field=rubbleFields.get(p.rubble);
+  if(!field){field={cells:new Map(),indexed:0};rubbleFields.set(p.rubble,field)}
+  while(field.indexed<p.rubble.length){
+    const rock=p.rubble[field.indexed++],radius=rock.gun?1.26:.82;
+    for(let i=Math.floor((rock.x-radius)/2);i<=Math.floor((rock.x+radius)/2);i++)
+      for(let j=Math.floor((rock.z-radius)/2);j<=Math.floor((rock.z+radius)/2);j++){
+        const k=district(i,j);
+        if(!field.cells.has(k))field.cells.set(k,[]);
+        field.cells.get(k).push(rock);
+      }
+  }
+  const terrain=field.cells.get(district(Math.floor(x/2),Math.floor(z/2)));
+  let top=-Infinity;
+  if(terrain)for(const rock of terrain){
+    const d=hypot(x-rock.x,z-rock.z);
+    if(d<=(rock.gun?1.26:.82))top=max(top,rock.y+(rock.gun?.57:.46)-.26*d);
+  }
+  return top;
+}
+const layouts=new WeakMap();
+// Reuse the same footprints for close detail, distant bombardment, bullets
+// and the AI, even when the port has never been streamed into the scene.
+export function townLots(p){
+  const old=layouts.get(p);
+  if(old&&old.level===p.level&&old.radius===p.r)return old.lots;
+  const lots=[],r=p.r;
+  function lot(key,x,z,w,d,h,kind,hp){
+    const base=height(p,x,z)-.3;
+    lots.push({key,x,z,w,d,h,base,kind,hp});
+  }
+  const rows=min(4,1+Math.floor(p.level/2)+Math.floor(r/94));
+  for(const s of [-1,1])for(let i=0;i<rows;i++){
+    const rng=random(933+p.id+37*i+85*s),x=s*(16.2+i*9.7+rng()*.8);
+    if(hypot(x,r*.51)>r*.68)break;
+    for(let j=0;j<min(4,2+Math.floor(p.level/2));j++){
+      const z=r*.516-j*8.9+rng()*1.29;
+      if(z<r*.05||(!i&&z<r*.28+2.9))break;
+      const w=6.2+rng()*1.4,d=5.4+rng(),h=rng()<.27+.085*p.level?7.43:4.26;
+      const kind=!j?(i+s>0?'barracks':'warehouse'):'timber';
+      lot((s>0?16:0)+4*i+j,x,z,w,d,h,kind,kind==='barracks'?790:kind==='warehouse'?540:410);
+    }
+  }
+  if(p.level>=2)lot(32,.71*r,.26*r,8.74,8.74,17.7+p.level*2,'beacon',1350);
+  layouts.set(p,{radius:r,level:p.level,lots});
+  return lots;
+}
+export function structureAt(p,x,z,y){
+  if(abs(x)<12||abs(x)>p.r*.82||z>p.r*.56+4||z< -5)return;
+  for(const lot of townLots(p)){
+    const {w,d,base,h,key,kind}=lot;
+    const pad=y==null?.31:0;
+    if(abs(x-lot.x)>w/2+pad||abs(z-lot.z)>d/2+pad||(p.buildingDamage?.[key]||0)>=lot.hp)continue;
+    if(kind==='beacon'&&hypot(x-lot.x,z-lot.z)>4.37+pad)continue;
+    if(y==null||y>=base-.62&&y<=base+h+.72)return lot;
+  }
+}
+export function buildingAt(p,x,z,y){
+  if(y<=rubbleTop(p,x,z))return 'stone';
+  const lot=structureAt(p,x,z,y);
+  if(lot)return lot.kind==='timber'?'wood':'stone';
+  const town=neighborhood(p,x,z);
+  if(town)for(const [a,b,w,d,top,surface] of town)
+    if(abs(a-x)<w-.26&&abs(b-z)<d-.26&&y<=top)return surface;
+}
 export function ground(p,x,z) {
-  if(wallAt(p,x,z))return null;
+  if(wallAt(p,x,z)||structureAt(p,x,z))return null;
   if(abs(x)<2.8 && z>=p.r*.77 && z<=p.r+27) return QUAY;
   if(shore(p,x,z)>.977) return null;
   const y=floor(p,x,z);
   if(y<.18||abs(y-floor(p,x+1,z))>1.04||abs(y-floor(p,x,z+1))>1.04)return null;
-  const town=towns.get(p);
+  const town=neighborhood(p,x,z);
   if(town)for(const [a,b,w,d] of town) if(abs(a-x)<w&&abs(b-z)<d)return null;
-  return y;
+  return max(y,rubbleTop(p,x,z));
 }
 
 // Seamless, multi-scale grain over vertex tints. No runtime asset requests.
@@ -176,7 +274,7 @@ export function makeIsland(p,detail){
   coast.add(root,false);
   const box=town.box.bind(town),tube=town.tube.bind(town),face=town.face.bind(town);
   const oak=0x835132, tar=0x452c22, iron=0x282c31, cream=0xffefcb, gold=0xedb756, stone=0xc8b495;
-  const block=(x,z,w,d)=>blocked.push([x,z,w/2+.32,d/2+.32]);
+  const block=(x,z,w,d,top=height(p,x,z)+4,surface='wood')=>blocked.push([x,z,w/2+.32,d/2+.32,top,surface]);
   // Quay runs all the way to the terrace. Leave the approach clear of props.
   const start=r*.77,end=r+27, count=detail?Math.ceil((end-start)/.43):1, plank=(end-start)/count;
   box(0,QUAY-.37,(start+end)/2,5.66,.46,end-start,tar);
@@ -203,11 +301,12 @@ export function makeIsland(p,detail){
   // A central keep, two gun towers and a flagged governor's hall.
   const gateZ=.28*r-1.7, base=3.45, intact=p.fort>0, h=intact?5.9+p.level*.54:2.15;
   const wall=gateZ-1.4;
-  box(0,base+h*.5,wall,17,h,3,stone);block(0,wall,17,3);
+  box(0,base+h*.5,wall,2,h,3,stone);block(0,wall,2,3,base+h,'stone');
   if(intact){
+    box(0,base+h*.25,wall-4,11,h*.52,6,stone);
     box(0,base+h,wall-4,11,h*.98,6,cream);
     box(0,base+h*1.49,wall-4,11.7,.5,6.8,0xaf4b32);
-    block(0,wall-4,11,6);
+    block(0,wall-4,11,6,base+h*1.49,'stone');
     for(let i=-2;i<=2;i++)box(i*2,base+h*1.23,wall-1,.84,1.58,.17,iron);
   }
   flag(0,base+(intact?h*1.49:h),wall-3,7);
@@ -215,22 +314,10 @@ export function makeIsland(p,detail){
   if(detail){
     for(let i=-3;i<=3;i++)box(i*.52,base+1.7,gateZ+.3,.48,3.4,.16,oak);
     for(let y of [.62,2.55])box(0,base+y,gateZ+.39,3.75,.21,.12,iron);
-    for(let x=-7;x<=7;x+=2)box(x,base+h+.45,wall+1,1.13,1,.89,stone);
-  }
-  for(const s of [-1,1]){
-    let x=s*9;
-    const H=h+1.35;
-    tube([x,base-1,wall],[x,base+H,wall],3.62,3.03,stone,10);
-    tube([x,base+H-.72,wall],[x,base+H,wall],3.18,3.43,0x998569,10);
-    block(x,wall,6.28,6.28);
-    if(detail)for(let i=0;i<10;i++){
-      let a=i*TAU/10;
-      box(x+2.91*cos(a),base+H+.37,wall+2.91*sin(a),.92,.82,.92,stone);
-    }
-    if(intact)tube([x,base+H+.83,wall],[x,base+H+1,wall+4.3],.45,.31,iron,8);
   }
   // The beacon marks the starboard headland of developed ports.
-  if(p.level>=2){
+  const beacon=townLots(p).find(v=>v.kind==='beacon');
+  if(beacon&&(p.buildingDamage?.[beacon.key]||0)<beacon.hp){
     const x=.71*r,z=.26*r,y=height(p,x,z),h=11+p.level*2,k=detail?12:7;
     tube([x,y-6,z],[x,y+1,z],5.35,4.52,stone,k);
     for(let i=0;i<3;i++)
@@ -245,7 +332,6 @@ export function makeIsland(p,detail){
       tube([x+2.93*cos(a),y+h+2.57,z+2.93*sin(a)],
         [x+2.93*cos(a+TAU/8),y+h+2.57,z+2.93*sin(a+TAU/8)],.065,.065,tar,4);
     }
-    block(x,z,8.78,8.78);
   }
   // Roof tiles, painted shutters and balcony rails get their own silhouette.
   const paint=pine?[0xbd905b,0xc59075,0xffefcb,0x878687]:
@@ -253,10 +339,18 @@ export function makeIsland(p,detail){
   const roofs=[0xac4b2c,0xce6436,0x8a3e2d,0x49767a,0xbc5035];
   const style=random(933+p.id);
   const stylePick=xs=>xs[Math.floor(style()*xs.length)];
-  function cottage(x,z,w,d,tall){
+  function cottage({x,z,w,d,h:tall,hp,key,kind}){
     const y=height(p,x,z)-.3,f=y+tall,front=z+d*.5;
     const render=stylePick(paint),tile=stylePick(roofs),trim=stylePick([0x285c53,0x903c28,0x334956,0x335756]);
-    block(x,z,w,d);box(x,y+tall/2-.5,z,w,tall+1,d,render);
+    const damage=p.buildingDamage?.[key]||0;
+    if(damage>=hp){
+      box(x,y+.27,z,w,.44,d,0x706251);
+      for(let n=0;n<5;n++)box(x+cos(n*2)*w*.37,y+.54,z+sin(n*2)*d*.38,.78,.61,.94,tar);
+      return;
+    }
+    box(x,y+tall/2-.5,z,w,tall+1,d,damage>hp*.5?0x827466:render);
+    if(kind==='warehouse')for(let i=-1;i<=1;i++)box(x+i*1.06,y+.76,front+.4,.94,.97,.86,oak);
+    if(kind==='barracks')flag(x+w*.32,f+.96,z,3.6);
     const ridge=f+(dry?.39:pine?d*.58:min(2.85,d*.35));
     for(const s of [-1,1]){
       const edge=z+s*(d*.5+.46), X=x+s*w*.5;
@@ -297,18 +391,8 @@ export function makeIsland(p,detail){
       for(let i=-5;i<=5;i++)box(x+i*w*.1,y+4.37,front+1,.095,1,.11,oak);
     }
   }
-  const townRows=min(4,1+Math.floor(p.level/2)+Math.floor(r/94));
+  for(const lot of townLots(p))if(lot!==beacon)cottage(lot);
   for (const s of [-1,1]){
-    for(let i=0;i<townRows;i++){
-      let x=s*(16.2+i*9.7+style()*.8);
-      if(hypot(x,r*.51)>r*.68)break;
-      for(let j=0;j<min(4,2+Math.floor(p.level/2));j++){
-        const z=r*.516-j*8.9+style()*1.29;
-        if(z<r*.05 ||(i===0&&z<gateZ+4.6))break;
-        const w=6.2+rng()*1.4,d=5.4+rng(),h=rng()<.27+.085*p.level?7.43:4.26;
-        cottage(x,z,w,d,h);
-      }
-    }
     const x=s*6.87, z=r*.53, y=height(p,x,z);
     const stripe=s>0?0x178c8a:0xc84a30;
     block(x,z,4.55,2.87);
@@ -460,7 +544,7 @@ export function makeIsland(p,detail){
       if(detail)block(x,z,2.2,2.2)
     }else if(!dry||i%3===0)palm(x,y-.57,z,h,a);
   }
-  if(detail)towns.set(p,blocked);
+  if(detail)indexTown(p,blocked);
   const court=square(p),pole=floor(p,0,court.z);
   tube([0,pole,court.z],[0,pole+10,court.z],.14,.09,oak,8);
   box(0,pole+10,court.z,.31,.35,.31,gold);
@@ -488,27 +572,68 @@ export function ramparts(p,detail){
       const hp=integrity(p,c,j),y=base+(j+.5)*1.22;
       if(!hp){
         if(!j)for(let i=0;i<6;i++)box(x-.76+.31*i,base+.08,z+Math.sin(i)*.66,.4,.21+.22*(i%2),.58,cut?stone:oak);
-        break;
+        continue;
       }
       const shade=cut?(!j?0x807462:[0xbfac92,0xcabb9e,0xab9b83,0xd8c9af][(j+c.key)%4]):oak;
-      box(x,y,z,1.98,1.19,1.59,hp<35?0x69584b:shade);
+      const face=hp<26?0x69584b:hp<51?0x907c65:shade;
+      box(x,y,z,1.98,1.19,1.59,face);
       if(detail){
-        for(let n=-1;n<=1;n+=2)box(x+n*.497,y,z+.815,.967,1.13,.08,shade);
+        for(let n=-1;n<=1;n+=2)box(x+n*.497,y,z+.815,.967,1.13,.08,face);
         if(hp<100){
           const scar=(100-hp)/100;
-          for(let n=-2;n<=2;n++)box(x+n*.245,y+.14*sin(j+n),z+.875,.26*scar,.13+scar*.55,.05,tar);
+          const x0=x+.3*sin(c.key+j),y0=y+.15*cos(c.key-j);
+          for(const side of [-1,1]){
+            const plane=z+(side>0?.87:-.81);
+            tube([x0,y0,plane],[x0,y0,plane+.01*side],.15+.24*scar,.12+.15*scar,0x392b23,7);
+            for(let n=0;n<2+Math.floor(4*scar);n++){
+              const a=n*2.38+j,d=.19+.43*scar;
+              const elbow=[x0+d*.58*cos(a+.27),y0+d*.43*sin(a+.27),plane];
+              tube([x0,y0,plane],elbow,.035+.04*scar,.028,0x372923,3);
+              tube(elbow,[x0+d*cos(a),y0+d*.77*sin(a),plane],.028,.006,0x372923,3);
+            }
+          }
         }
         if(!cut)box(x,y+.35,z+.89,1.98,.13,.1,iron);
       }
     }
-    if(c.gun&&integrity(p,c,rows-1)>0&&p.fort>0){
+    if(mounted(p,c)){
       const y=base+rows*1.22;
-      box(x,y+.23,z,1.35,.48,1.48,tar);
-      tube([x,y+.53,z-.72],[x,y+.66,z+1.89],.36,.22,iron,9);
-      tube([x,y+.66,z+1.8],[x,y+.66,z+1.98],.27,.27,gold,9);
+      battery(town,x,y+.58,z);
+    }else if(c.keep&&integrity(p,c,rows-1)>0){
+      box(x,base+rows*1.22+.33,z,1.1,.66,1.43,stone);
     }
   }
-
+  for(const r of p.rubble||[]){
+    const {x,y,z,turn}=r;
+    if(r.gun){
+      const a=[x-cos(turn),y+.35,z-sin(turn)],b=[x+cos(turn),y+.23,z+sin(turn)];
+      tube(a,b,.37,.23,iron,10);
+      tube(b,[b[0]+cos(turn)*.18,b[1],b[2]+sin(turn)*.18],.28,.27,gold,9);
+      box(x+.61,y+.15,z+.64,1.14,.28,.34,oak);
+      tube([x-.34,y+.17,z+.8],[x-.39,y+.29,z+.91],.36,.4,tar,9);
+    }else{
+      for(let n=0;n<4;n++){
+        const a=turn+n*1.55;
+        box(x+.46*cos(a),y+.11,z+.38*sin(a),.45+.28*abs(cos(a)),.31+.36*abs(sin(n+turn)),.59,r.stone?[0xbfac92,0x9a8872,0xc3b394,0x796b57][n]:oak);
+      }
+    }
+  }
   town.add(root,true)
   return root
+}
+function battery(town,x,y,z){
+  town.box(x,y-.32,z,1.35,.48,1.48,0x513222);
+  for(const sign of [-1,1]){
+    town.box(x+sign*.49,y-.08,z-.08,.17,.46,1.18,0x965123);
+    for(const d of [-.46,.46])
+      town.tube([x+sign*.62,y-.33,z+d],[x+sign*.81,y-.33,z+d],.25,.25,0x282c31,7);
+  }
+  town.tube([x,y-.05,z-.72],[x,y+.08,z+1.89],.36,.22,0x282c31,9);
+  town.tube([x,y+.08,z+1.8],[x,y+.08,z+1.98],.27,.27,0xedb756,9);
+  town.tube([x,y+.08,z+1.98],[x,y+.08,z+1.99],.19,.19,0x171513,9);
+}
+export function fallingGun(){
+  const root=new T.Group(),batch=new Batch();
+  battery(batch,0,0,0);batch.add(root,true);
+  return root;
 }

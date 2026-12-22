@@ -1,3 +1,4 @@
+import {storesPanel,priorities} from './spoils.js'
 import {lootOrder} from './salvage.js'
 import {dispatchLootBoats} from './shore-war.js'
 // Orders and the admiralty desk. Ships and routes are referenced by ID so that
@@ -122,8 +123,8 @@ function harborDetails(g,f,p){
     (raid?'<em>Raid · '+raid+' hostiles</em>':'')+
     '<p>'+summary+'</p><div class="atlas-line">'+tools+
     btn(g.route===p.id?'Fleet post':'Set fleet post','post',p.id,g.route===p.id)+'</div>'+
-    (target?'<div class="atlas-line">'+btn('Send all escorts','besiege',p.id,fleet(g).length<2)+
-     '<small>'+(assigned?assigned+' on siege duty':'Override existing orders')+'</small></div>':'')+
+    (target?'<div class="atlas-line">'+btn('Send available escorts','besiege',p.id,fleet(g).length<2)+
+     '<small>'+(assigned?assigned+' on siege duty':'Redirect available escorts')+'</small></div>':'')+
      '</div>'
 }
 
@@ -174,13 +175,17 @@ function ships(g,f){
     missions.map(m=>btn(m,m,id,(m==='Trade'&&!trade||m==='Siege'&&!hostile(g,post))||current===m)).join('')+'</div>'
   const summary=s=>classes[s.kind].name+' · '+Math.ceil(100*s.hp/s.max)+'% hull · '+s.crew+' crew · '+(s.kind===20?'1 siege gun':s.guns+' guns')
   let html='<h3>'+all.length+' vessels · '+all.reduce((n,s)=>n+s.crew,0)+' sailors · '+all.reduce((n,s)=>n+(s.kind===20?1:s.guns),0)+' guns</h3>'
+  html='<div class="fleet-banner">'+html+'<button data-do="council:tab:missions">Captain missions ↗</button></div>'
+  if(escorts.length)html+=tactics(g,f,btn)
+  html+=storesPanel(g)
+  const preferences=id=>'<div class="atlas-line"><small>Salvage first</small>'+priorities.map((name,i)=>btn(name,'prefer'+i,id,(id?g.ships.find(s=>s.id===id).lootPreference??g.lootPreference??0:g.lootPreference??0)===i)).join('')+'</div>'
+  html+=preferences(0)
   html+=row('Flagship · '+esc(f.name),summary(f))
   const searching=(g.cuttings||[]).filter(b=>b.salvaging&&b.search).length
   html+=row('Floating treasure','Loot within 500 m, then resume previous orders. Each boat takes up to two spare sailors.',
     btn('Send loot boats','LootBoats')+(searching?btn('Recall boats · '+searching,'RecallLoot'):''))
-  if(escorts.length)html+=tactics(g,f,btn)
   if(!escorts.length)return html+'<p>Commission ships at a port shipyard or take prizes in boarding combat. They join your fleet as escorts. Come back here to issue individual or fleet orders.</p>'
-  html+='<h3>All escorts</h3><p>Follow the flagship, form a battle line, attack enemies or defend the flagship. Patrols guard the fleet post. Siege attacks its defending fleet and claims a defeated hostile island. Traders earn gold on each delivery between peaceful ports and return to the fleet if war closes either end.</p>'
+  html+='<h3>Available escorts</h3><p>Follow the flagship, form a battle line, attack enemies or defend the flagship. Patrols guard the fleet post. Siege attacks its defending fleet and claims a defeated hostile island. Traders earn gold on each delivery between peaceful ports and return to the fleet if war closes either end.</p>'
   html+=row('Post · '+esc(post.name),trade?'Freight · '+esc(home.name)+' ↔ '+esc(post.name):'Trade unavailable. Choose a peaceful post on the chart.',
     g.route!=null?btn('Use nearest','nearest'):'')
   html+=orders(0)
@@ -195,10 +200,10 @@ function ships(g,f){
       destination+='<br>'+(s.freight?s.freight.qty+' '+goods[s.freight.product]:'Collecting freight')+' · Earned '+(s.earned||0)+' g'
     }
     const blocked=g.link!=null||g.dock!=null||s.moored
-    html+=row(esc(s.name)+' · '+meters(s,f),summary(s)+'<br>'+(s.search?'Looting · then ':'')+esc(orderName(s))+destination,
+    html+='<details class="escort-card"><summary>'+esc(s.name)+' · '+esc(orderName(s))+' · '+Math.ceil(100*s.hp/s.max)+'% hull · '+meters(s,f)+'</summary>'+row(esc(s.name)+' · '+meters(s,f),summary(s)+'<br>'+(s.search?'Looting · then ':'')+esc(orderName(s))+destination,
        btn('Select','only',s.id)+btn('Protect this','ward',s.id)+
        btn(blocked?'Cast off first':far?'Out of reach':short?'Hold too small':'Take command','flag',s.id,far||short||blocked))
-    html+=orders(s.id,s.task||['Patrol','Trade','Siege'].includes(s.mission)?null:s.mission)
+    html+=orders(s.id,s.task||['Patrol','Trade','Siege'].includes(s.mission)?null:s.mission)+preferences(s.id)+'</details>'
   }
   return html
 }
@@ -299,8 +304,19 @@ export function issue(g,action,index=0){
     }
     return response
   }
+  if(/^prefer[0-3]$/.test(action)){
+    const index=+action.at(-1)
+    const ship=i&&fleet(g).find(s=>s.id===i)
+    if(i&&!ship)return 'Ship unavailable'
+    if(ship)ship.lootPreference=index
+    else{
+      g.lootPreference=index
+      for(const s of fleet(g))delete s.lootPreference
+    }
+    return (ship?.name||'Fleet')+' · '+priorities[index]
+  }
   if(action==='LootBoats'||action==='RecallLoot')return dispatchLootBoats(g,action==='RecallLoot')
-  const ships=fleet(g).filter(s=>s!==f&&active(s)&&(!i||s.id===i))
+  const ships=fleet(g).filter(s=>s!==f&&active(s)&&(i?s.id===i:!s.campaignOrder))
   if(action==='Loot'||action==='StopLoot')return lootOrder(g,ships,action==='StopLoot')
   if(!ships.length)return 'No escorts available.'
   if(action==='flag'&&i){

@@ -97,6 +97,7 @@ export function tickConflicts(g,note){
     // A player following the survivors can still board them. Retire the
     // detachment only when offscreen, out of combat and no longer targeted.
     if(dist(f,s)>1250&&s.id!==g.target&&s.id!==g.link&&!s.moored&&g.t-(s.lastHit??-99)>45&&
+     !(s.warrant&&(g.course?.warrant===s.warrant||g.council?.captains.some(a=>a.mission?.warrant===s.warrant)))&&
      !g.ships.some(b=>!b.faction&&active(b)&&dist(b,s)<550))departing.add(s.id)
    }
    if(ships.every(s=>departing.has(s.id)))continue
@@ -128,11 +129,14 @@ export function strategicVolley(g,s,b,side){
  const key=side<0?'lastPort':'lastStarboard'
  if(g.t-s[key]<6||!s.crew||s.disruptedUntil>g.t)return
  s[key]=g.t
- const power=Math.min(s.guns*.5,s.crew)*clamp(1.2-dist(s,b)/370,.22,.88)
+ const officer=s.campaignOrder&&g.council?.captains.find(a=>a.id===s.commodore)
+ const training=officer?(.65+officer.gunnery*.003+officer.discipline*.0015):1
+ const power=Math.min(s.guns*.5,s.crew)*clamp(1.2-dist(s,b)/370,.22,.88)*training
  if(s.aiAmmo===1||s.aiAmmo===6)b.rig=clamp(b.rig-power*.014,.14,1)
  if(s.aiAmmo===3)b.fire=clamp(b.fire+power*.013)
  if(s.aiAmmo===7)b.flood=clamp(b.flood+power*.0025)
  b.hp-=power*(s.aiAmmo===4?9:s.aiAmmo===2?1:5)
+ b.struckAt=g.t;b.lastStriker=s.id
  b.crew=Math.max(0,b.crew-Math.floor(Math.random()+power*(s.aiAmmo===2?.62:.055)))
  if(!s.faction)b.lastHit=g.t
 }

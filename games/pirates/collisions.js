@@ -151,21 +151,23 @@ export function avoidTraffic(g,s,near,dt,initial){
  if(s.backing||s.groundLock>0||s.moored)return
  const horizon=3.9+s.length*.033,drive=Math.max(0,s.speed,s.sail*speed(s)*.68)
  const scan=s.length*.7+72+horizon*(drive+17)
+ const cos=Math.cos(s.a),sin=Math.sin(s.a),beam=width(s),weight=mass(s)
  let best=0,hand=0,brake=1,blocked=false
  for(const b of near){
   if(b===s||Math.abs(b.x-s.x)>scan||Math.abs(b.z-s.z)>scan)continue
   if(b.sinking>4||enemy(g,s,b)&&!b.sinking)continue
-  const p=local(s,b)
+  const dx=b.x-s.x,dz=b.z-s.z,bw=width(b)
+  const p={x:cos*dx-sin*dz,z:sin*dx+cos*dz}
   const rel=b.a-s.a,c=Math.cos(rel),n=Math.sin(rel)
-  const gap=.68*s.length+Math.abs(c)*.65*b.length+Math.abs(n)*width(b)+9
-  const lane=width(s)+Math.abs(c)*width(b)+Math.abs(n)*.66*b.length+6
+  const gap=.68*s.length+Math.abs(c)*.65*b.length+Math.abs(n)*bw+9
+  const lane=beam+Math.abs(c)*bw+Math.abs(n)*.66*b.length+6
   if(p.z>gap||p.z<-(gap+(drive+Math.abs(b.speed))*horizon))continue
   const vx=-n*b.speed-(s.slip||0),vz=drive-c*b.speed
   // The predicted closest approach is measured in hull lengths and beams.
   const u=vx/lane,v=vz/gap,x=p.x/lane,z=p.z/gap
   const t=clamp(-(x*u+z*v)/(u*u+v*v+.0001),0,horizon)
   const lateral=p.x+vx*t,longitudinal=p.z+vz*t
-  const priority=b.id===g.flag||b.moored||b.sinking||mass(b)>mass(s)*1.35
+  const priority=b.id===g.flag||b.moored||b.sinking||mass(b)>weight*1.35
   const parallel=c>.86&&Math.abs(n*b.speed)<2
   if(parallel&&p.z<0&&Math.abs(p.x)<lane*1.3&&-p.z<gap+drive*3){
    // Match the leader's speed rather than repeatedly overtaking and braking.
@@ -173,7 +175,7 @@ export function avoidTraffic(g,s,near,dt,initial){
   }
   if(p.z>0&&vz>=0||Math.abs(lateral)>lane||Math.abs(longitudinal)>gap)continue
   if(parallel&&vz<.8&&-p.z>gap*.92)continue
-  if(!priority&&mass(s)>mass(b)*1.35&&t>2.2)continue
+  if(!priority&&weight>mass(b)*1.35&&t>2.2)continue
   const risk=(1-t/(horizon+1))*(priority?1.22:1)
   if(risk<=best)continue
   best=risk

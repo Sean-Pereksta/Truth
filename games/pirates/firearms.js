@@ -4,12 +4,18 @@ import {marksmanSkill} from './volunteers.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
 import {hullHalf,openGunport} from './ship.js'
 import {hullBlock} from './sightline.js'
-import {ground} from './islands.js'
+import {floor,buildingAt} from './islands.js'
+import {wallRay} from './wall-ray.js'
+import {wallAt,chipWall,durability,alarm} from './fort.js'
+import {impact} from './impact.js'
+import {rememberHit} from './marks.js'
 import {musketHit,interrupt} from './brawl.js'
 import {currentItem,currentWeapon,gearStats} from './armory.js'
 import {gunsOnSide,gunManned,killGunner} from './stations.js'
 
-const ballSpeed=164, recoil=.4, reload=3.9
+const ballSpeed=230, recoil=.4, reload=3.9
+const rangeOf=w=>w?.scope?420:w?.velocity>=340?310:215
+const gravityOf=w=>w?.gravity??9.81*.75
 export function syncWeapon(g,h){
  if(!h||!g.armory)return
  const item=currentItem(g)
@@ -17,7 +23,7 @@ export function syncWeapon(g,h){
  if(h.equipped!==item){
   interrupt(h);h.aiming=false;h.aimTime=0;h.sight='';h.pitch=0
   h.attack=null;h.kick=0;h.draw=.21;h.steady=0
-  h.equipped=item;h.weapon=currentWeapon(g)
+  h.equipped=item;h.weapon=currentWeapon(g);h.scopeZoom=h.weapon.scope||0;h.holdingBreath=false
   h.musket=h.weapon.type!=='melee'
   h.action=h.musket?'musket':'idle'
  }
@@ -50,6 +56,46 @@ export function rayBody(a,b,feet,r=.39){
  const u=clamp(t,lo,hi)
  return (a.x+x*u-feet.x)**2+(a.z+z*u-feet.z)**2<=r*r?u:Infinity
 }
+// Sweep the finite island segment, then refine the first contact to millimetres.
+// Walking clearance is not bullet cover: a rifle can fire over a low course.
+function islandHit(host,start,end,until){
+ const r=host.r,dx=end.x-start.x,dz=end.z-start.z
+ let lo=0,hi=Math.min(1,until)
+ for(const [a,d,min,max] of [[start.x,dx,-r*1.12,r*1.12],[start.z,dz,-r*1.12,r+27]]){
+  if(!d){if(a<min||a>max)return;continue}
+  const t=(min-a)/d,u=(max-a)/d
+  lo=Math.max(lo,Math.min(t,u));hi=Math.min(hi,Math.max(t,u))
+ }
+ if(lo>hi)return
+ const p=new V()
+ const masonry=wallRay(host,start.x,start.y,start.z,end.x,end.y,end.z)
+ hi=Math.min(hi,masonry)
+ function sample(t){
+  const {x,y,z}=p.lerpVectors(start,end,t)
+  const wall=t>=masonry&&wallAt(host,x,z,y)
+  if(wall)return {wall,surface:wall.gun?'metal':wall.c.stone?'stone':'wood'}
+  if(Math.abs(x)<2.8&&z>=r*.77&&z<=r+27&&y<=2.15&&y>=1.52)return {surface:'wood',floor:true}
+  if(x*x+z*z>1.24*r*r||y<=0)return
+  const building=buildingAt(host,x,z,y)
+  if(building)return {surface:building,building:true}
+  if(y<=floor(host,x,z))return {surface:y<2.3?'sand':'dirt',floor:true}
+ }
+ const n=Math.max(1,Math.ceil((hi-lo)*start.distanceTo(end)/.31))
+ let prev=lo
+ for(let j=0;j<=n;j++){
+  let t=j===n?hi:lo+(hi-lo)*j/n
+  let contact=sample(t)
+  if(contact){
+   for(let k=0;k<7;k++){
+    const mid=(prev+t)*.5,v=sample(mid)
+    if(v){t=mid;contact=v}else prev=mid
+   }
+   p.lerpVectors(start,end,t)
+   return {host,start,end,t,p,...contact}
+  }
+  prev=t
+ }
+}
 // The camera and live projectiles must agree about which plank is in front.
 // Keep the contact in ship coordinates so pitch, roll and list move the ports.
 function barrier(cover,a,b){
@@ -58,22 +104,15 @@ function barrier(cover,a,b){
  for(const {host,inverse,bounds} of cover){
   if(bounds&&(x2<bounds.x1||x1>bounds.x2||z2<bounds.z1||z1>bounds.z2))continue
   const start=a.clone().applyMatrix4(inverse),end=b.clone().applyMatrix4(inverse)
-  const r=host.r||host.length*.51,width=host.r||host.beam*.55+.2
+  const r=host.r?host.r*1.12+27:host.length*.51,width=host.r?host.r*1.12:host.beam*.55+.2
   if(Math.min(start.x,end.x)>width||Math.max(start.x,end.x)<-width||Math.min(start.z,end.z)>r||Math.max(start.z,end.z)<-r)continue
   if(!host.r){
    const t=hullBlock(host,start,end)
    if(t<(nearest?.t??2))nearest={host,t,p:new V().lerpVectors(start,end,t),start,end}
    continue
   }
-  const n=Math.ceil(start.distanceTo(end)/.13),p=new V()
-  for(let j=1;j<=n&&j/n<(nearest?.t??2);j++){
-   p.lerpVectors(start,end,j/n)
-   if(Math.hypot(p.x,p.z)>host.r*.83)continue
-   const y=ground(host,p.x,p.z)
-   if(y!=null&&p.y>=y)continue
-   nearest={host,t:j/n,p,start,end}
-   break
-  }
+  const hit=islandHit(host,start,end,nearest?.t??1)
+  if(hit&&hit.t<(nearest?.t??2))nearest=hit
  }
  return nearest
 }
@@ -187,8 +226,10 @@ export function firearms(g,w,c,fx,melee,note){
    }
   }
   if(f)for(const u of f.members||f.units)if(u.hp>0&&!u.swimming)add(u,u.host,u.foe)
+  let reach=h?.musket?rangeOf(h.weapon):215
+  for(const shot of rounds)if(shot.shooter.hero)reach=Math.max(reach,rangeOf(shot.weapon))
   for(const s of g.ships){
-   if(!active(s)||!s.view?.parent||!(dist(own,s)<=215||focus&&dist(focus,s)<=215))continue
+   if(!active(s)||!s.view?.parent||!(dist(own,s)<=reach||focus&&dist(focus,s)<=reach))continue
    let hull=hulls.get(s)
    if(!hull){
     hull={host:s,inverse:new Matrix4(),bounds:{}}
@@ -203,19 +244,41 @@ export function firearms(g,w,c,fx,melee,note){
    const foe=enemy(g,own,s)
    for(const u of watchTargets(s))add(u,s,foe,true)
   }
-  if(!launch&&h?.host?.r&&h.host.view)cover.push({host:h.host,inverse:new Matrix4().copy(h.host.view.matrixWorld).invert()})
+  for(const p of g.ports||[]){
+   if(!p.view||dist(focus||own,p)>p.r+27+reach)continue
+   let hull=hulls.get(p)
+   if(!hull){
+    hull={host:p,inverse:new Matrix4()}
+    hulls.set(p,hull)
+   }
+   hull.inverse.copy(p.view.matrixWorld).invert()
+   const r=p.r*1.12
+   hull.bounds??={x1:p.x-r,x2:p.x+r,z1:p.z-r,z2:p.z+r+27}
+   cover.push(hull)
+   // Troops fighting a shore battle can be picked off from deck or launch.
+   if(p.battle&&p.battle!==f)for(const u of p.battle.units)if(u.hp>0&&!u.swimming)add(u,p,u.foe)
+  }
  }
  const injuries=new WeakMap()
- function wound(t,shooter,cannon=false,power,weapon){
+ function wound(t,shooter,cannon=false,power,weapon,point,head=false,ball){
+  const encounter=t.host.battle||fight
   const u=t.unit
   if(t.dead||u.hp===0)return false
   const damage=power??(cannon?190:u.hero?58:108)
+  const before=t.watch?injuries.get(u.actor||u.gun)??65:u.hp
+  function confirm(amount){
+   if(!shooter.hero&&(!ball||ball.source!==g.flag))return
+   const kind=!t.foe?'friendly':!amount?'deflect':head?'headshot':t.dead?'kill':!t.watch&&u.role?.armor?'armor':'hit'
+   if(shooter.hero)shooter.hitMark=.32
+   const label=t.foe&&t.dead?(head?'Headshot · Kill':u.gun?'Gunner down':u.officer?'Officer down':undefined):undefined
+   impact(g,point||t.feet,amount,kind,{ball,kills:+!!t.dead,label})
+  }
   if(t.watch){
    const key=u.actor||u.gun
    if(key&&damage<(injuries.get(key)??65)){
     injuries.set(key,(injuries.get(key)??65)-damage)
     melee('hit',{...u,host:t.host})
-    if(shooter.hero)shooter.hitMark=.32
+    confirm(damage)
     return true
    }
    if(key)injuries.delete(key)
@@ -232,8 +295,8 @@ export function firearms(g,w,c,fx,melee,note){
    const p=u.actor?u:u.gun
    melee('blood',{...p,host:t.host,watch:true,a:u.actor?.rotation.y??-p.side*Math.PI/2,
     variant:u.variant??p.index})
-  }else if(!u.launch&&fight&&(u===hero||(fight.members||fight.units).includes(u))){
-   musketHit(fight,weapon?{...shooter,weapon}:shooter,u,damage,melee,true)
+  }else if(!u.launch&&encounter&&(u===hero||(encounter.members||encounter.units).includes(u))){
+   musketHit(encounter,weapon?{...shooter,weapon}:shooter,u,damage,melee,true)
    t.dead=!u.hp
   }else if(u===hero){
    if(u.evade?.t<.7)return true
@@ -243,10 +306,8 @@ export function firearms(g,w,c,fx,melee,note){
    t.dead=!u.hp
    if(t.dead)melee('blood',u)
   }else return false
-  if(shooter.hero){
-   shooter.hitMark=.32
-   if(t.dead)note(!t.foe?'Friendly fire!':u.gun?'Gunner down · Cannon silent':'Enemy down')
-  }
+  confirm(t.watch?before:before-u.hp)
+  if(shooter.hero&&t.dead&&!t.foe)note('Friendly fire!')
   return true
  }
  // The skiff can move farther than the rider's width in one frame.
@@ -278,7 +339,7 @@ export function firearms(g,w,c,fx,melee,note){
    return true
   }
   const u={...hit.target.unit,x:hit.target.unit.x-ball.vx,z:hit.target.unit.z-ball.vz,foe:!hit.target.foe,hero:false}
-  if(!wound(hit.target,u,true))return false
+  if(!wound(hit.target,u,true,undefined,undefined,new V().lerpVectors(from,ball,hit.t),false,ball))return false
   fx('wood',ball,{x:0,y:1,z:0},.65)
   return true
  }
@@ -288,7 +349,7 @@ export function firearms(g,w,c,fx,melee,note){
   const source=from.distanceTo(eye)<2.15?from:eye
   const direction=dest.clone().sub(source).normalize()
   const weapon=u.hero?u.weapon:null,role=pistol?null:u.role
-  const speed=direction.multiplyScalar(pistol?111:weapon?.velocity||ballSpeed)
+  const speed=direction.multiplyScalar(pistol?139:weapon?.velocity||ballSpeed)
   const b={x:source.x,y:source.y,z:source.z,vx:speed.x,vy:speed.y,vz:speed.z}
   powder.push({...b,bore:weapon?.weight||2})
   fx('shot',source,direction.clone().normalize(),pistol||weapon?.type==='pistol'?.56:.82)
@@ -310,7 +371,7 @@ export function firearms(g,w,c,fx,melee,note){
    }
    const shot={...b,vx:vel.x,vy:vel.y,vz:vel.z,shooter:u,owner,weapon,
     damage,blast:role?.blast||0,ordinary,travel:0,
-    life:pistol?26/111:pellets>1?.34:1.28,pierce:weapon?.pierce>=.7||role?.penetrate?1:0,
+    gravity:gravityOf(weapon),life:pistol?26/139:pellets>1?.25:rangeOf(weapon)/vel.length(),pierce:weapon?.pierce>=.7||role?.penetrate?1:0,
     against:t=>t.unit!==u&&(!u.actor||t.unit.actor!==u.actor)&&
      (!shot.passed||shot.passed!==(t.unit.actor||t.unit))}
    rounds.push(shot)
@@ -342,15 +403,16 @@ export function firearms(g,w,c,fx,melee,note){
  }
  function sight(h,from){
   const aim=w.aim(),eye=new V(aim.x,aim.y,aim.z)
-  const end=eye.clone().addScaledVector(aim.dir,170)
+  const end=eye.clone().addScaledVector(aim.dir,rangeOf(h.weapon))
   const hit=closestHit(targets,eye,end,{against:t=>t.foe})
   if(hit)end.lerpVectors(eye,end,hit.t)
   const block=barrier(cover,eye,end)
-  const target=eye.clone().lerp(end,block?.t??(hit?1:.4))
+  const target=eye.clone().lerp(end,block?.t??(hit||h.weapon?.scope?1:.4))
   let role='',gun
   if(block){
    if(enemy(g,friendly(),block.host))gun=portHit(block)
    if(gun)role='Gunner'
+   else if(h.weapon?.scope)role=block.wall?.gun?'Cannon':block.wall?'Rampart':block.host.r?'Land':'Ship'
   }else if(hit){
    const unit=hit.target.unit
    role=unit.officer?'Officer':unit.specialist||unit.musket?'Musketeer':'Sailor'
@@ -362,7 +424,7 @@ export function firearms(g,w,c,fx,melee,note){
    target.copy(from).addScaledVector(aim.dir,68)
    role=''
   }
-  if(role){
+  if(role&&(gun||!block)){
    const obstruction=barrier(cover,from,target)
    if(firstBlock(cover,worldPoint(h.host,h,1.46),from)||
       (gun?(!obstruction||obstruction.host!==block.host||portHit(obstruction)!==gun):obstruction))role=''
@@ -375,11 +437,11 @@ export function firearms(g,w,c,fx,melee,note){
   const target=sight(h,from)
   const d=target.distanceTo(from)
   const weapon=h.weapon
-  target.y+=4.905*(d/(weapon?.velocity||ballSpeed))**2
+  target.y+=.5*gravityOf(weapon)*(d/(weapon?.velocity||ballSpeed))**2
   if(weapon){
    const walk=h.move||0,settle=1-(h.steady||0)
    const spread=d*((1-weapon.accuracy)*.037+settle*.016+walk*.022+(h.aiming?0:.029)+(h.sprinting?.072:0))
-   const sway=weapon.type==='musket'?d*.0034*weapon.sway:0
+   const sway=weapon.type==='musket'?d*(weapon.scope?.0017:.0034)*weapon.sway*(h.holdingBreath?.12:1):0
    const horizontal=(Math.random()-.5)*spread+sway*Math.sin(g.t*1.9)
    target.x+=Math.cos(c.yaw)*horizontal;target.z-=Math.sin(c.yaw)*horizontal
    target.y+=(Math.random()-.5)*spread+sway*Math.sin(g.t*2.6)
@@ -394,8 +456,12 @@ export function firearms(g,w,c,fx,melee,note){
   if(!weapon)readyAt=g.t+reload+recoil
   h.pull=0;c.shake=.071
  }
- function pose(h,dt){
+ function pose(h,dt,steady=false){
   if(!h)return
+  h.holdingBreath=!!(steady&&h.musket&&h.aiming&&h.weapon?.scope&&!h.reload&&!h.winded&&!(h.move>.1)&&!h.stun)
+  h.breath=clamp((h.breath??1)+dt*(h.holdingBreath?-.25:.16))
+  if(h.breath===0)h.winded=true
+  if(h.breath>=.55)h.winded=false
   h.hitMark=Math.max(0,(h.hitMark||0)-dt)
   h.draw=Math.max(0,(h.draw||0)-dt)
   h.reload=h.equipped?h.equipped.reloadLeft:Math.max(0,readyAt-g.t)
@@ -408,7 +474,7 @@ export function firearms(g,w,c,fx,melee,note){
   h.a=c.yaw-(h.launch?0:h.host.a||0)
   h.pitch=c.pitch
   h.aimTime=h.aiming?(h.aimTime||0)+dt:0
-  h.steady=clamp((h.steady||0)+dt*(h.move>.1?-5:h.aiming?1.4:.7))
+  h.steady=clamp((h.steady||0)+dt*(h.move>.1?-5:h.holdingBreath?3.2:h.aiming?1.4:.7))
   if(h.pull>0){
    h.pull-=dt
    if(h.pull<=0){shoot(h);if(!h.equipped)h.reload=reload+recoil}
@@ -562,7 +628,8 @@ export function firearms(g,w,c,fx,melee,note){
   const fields=new Map()
   for(const t of targets){
    const u=t.unit,s=t.host
-   if(!t.watch||!u.musket||u.reloading||t.dead)continue
+   if(!t.watch)continue
+   if(!u.musket||u.reloading||t.dead){aiming.delete(u.actor);continue}
    if(s.musketOrder==='Hold'||s.soldierOrder==='cover'){aiming.delete(u.actor);continue}
    let field=fields.get(s)
    if(!field){field=battlefield(s);fields.set(s,field)}
@@ -583,25 +650,27 @@ export function firearms(g,w,c,fx,melee,note){
    const direction=p.clone().sub(t.feet);direction.y-=1.45
    const yaw=Math.atan2(-direction.x,-direction.z)-s.a,pitch=-Math.atan2(direction.y,d)
    const aimTime=u.role?.aim??(.89+.13*(u.index%9))
-   if(last?.key!==aim.key||g.t-last.since<aimTime||u.role?.volley&&g.t%1.4>.24){
+   const continuous=!!last&&last.key===aim.key&&g.t-last.seen<.41&&last.point.distanceTo(p)/Math.max(1,d)<.11
+   if(!continuous||g.t-last.since<aimTime||u.role?.volley&&g.t%1.4>.24){
     // Hold the last sight picture through the trigger pull. Movement and
     // changes of heel during that interval can carry the victim clear.
-    aiming.set(u.actor,{key:aim.key,since:last?.key===aim.key?last.since:g.t,point:p.clone()})
-    aimWatch(s,u,'aim',pitch,yaw);continue
+    if(aimWatch(s,u,'aim',pitch,yaw))aiming.set(u.actor,{key:aim.key,since:continuous?last.since:g.t,seen:g.t,point:p.clone()})
+    else aiming.delete(u.actor)
+    continue
    }
    const from=muzzle(u.actor,new V())
    // Call off a shot when a friendly sailor crosses the line of fire.
    const lane=localTargets(from,p)
    if(lane?.length&&closestHit(lane,from,p,{against:v=>v.unit!==u&&v.foe===t.foe}))continue
    if(u.role?.blast&&targets.some(v=>v.foe===t.foe&&v.feet.distanceTo(p)<u.role.blast))continue
-   if(!aimWatch(s,u,'fire',pitch,yaw))continue
+   if(!aimWatch(s,u,'fire',pitch,yaw)){aiming.delete(u.actor);continue}
    aiming.delete(u.actor)
    p.copy(last.point)
    const inexperienced=!(u.grade>1||u.role?.sniper)
    const spread=(u.specialist?skill.spread:.032)*d*(1+.42*(g.weather||0))*
     (inexperienced?1.38+clamp((d-22)/105)*.54:1)
    p.x+=(Math.random()-.5)*spread;p.z+=(Math.random()-.5)*spread
-   p.y+=(Math.random()-.5)*spread*.72+4.905*(d/ballSpeed)**2
+   p.y+=(Math.random()-.5)*spread*.72+.5*gravityOf()*(d/ballSpeed)**2
    launch(u,s,from,p,t.foe,true)
   }
  }
@@ -610,7 +679,8 @@ export function firearms(g,w,c,fx,melee,note){
   for(let i=rounds.length-1;i>=0;i--){
    const b=rounds[i],start=new V(b.x,b.y,b.z)
    b.life-=dt
-   b.x+=b.vx*dt;b.y+=(b.vy-4.905*dt)*dt;b.z+=b.vz*dt;b.vy-=9.81*dt
+   const gravity=b.gravity??9.81
+   b.x+=b.vx*dt;b.y+=(b.vy-.5*gravity*dt)*dt;b.z+=b.vz*dt;b.vy-=gravity*dt
    const end=new V(b.x,b.y,b.z)
    if(b.ordinary)b.travel+=start.distanceTo(end)
    const hit=projectileHit(start,end,b)
@@ -618,26 +688,47 @@ export function firearms(g,w,c,fx,melee,note){
    const block=barrier(cover,start,end)
    if(block){
     const host=block.host
+    end.lerpVectors(start,end,block.t)
+    let pierced=false
     if(b.owner&&!host.r&&enemy(g,b.owner,host)){
      const gun=portHit(block)
      if(gun){
       // Distant watches omit most below-deck actors, but every actual gun
       // still has one roster slot, and a hit only consumes that slot once.
       const shown=targets.find(t=>t.host===host&&t.unit.gun?.id===gun.id)
-      wound(shown||{unit:{gun},host,watch:true},b.shooter)
+      pierced=wound(shown||{unit:{gun},host,watch:true,foe:!!host.faction},b.shooter,false,undefined,b.weapon,end)
      }
     }
-    fx('wood',end.lerpVectors(start,end,block.t),{x:0,y:1,z:0},.22);b.life=0
+    if(!pierced){
+     if(!host.r&&openGunport(host,block.p.z,block.p.y)&&
+      Math.abs(Math.abs(block.p.x)-hullHalf(host,block.p.z))<.25)block.surface='metal'
+     const surface=rememberHit(g,block,!!b.shooter.hero)
+     const material=surface==='wood'?'wood':surface==='metal'?'spark':'dust'
+     fx(material,end,{x:0,y:1,z:0},material==='dust'?.49:.28)
+     if(b.shooter.hero){
+      if(surface==='metal')impact(g,end,0,'deflect')
+      else if(block.wall&&enemy(g,friendly(),host)){
+       const chip=chipWall(host,block.wall,Math.min(2,(b.damage||70)/85))
+       const {c,j}=block.wall
+       alarm(g,host,g.flag,0)
+       impact(g,end,chip*durability(host,c,j)/100,chip?'structure':'deflect',{label:chip?surface==='stone'?'Stone chip':'Timber chip':undefined})
+      }
+     }
+    }
+    b.life=0
    }else if(hit?.hull){
     strikeLaunch(end,Math.max(1,Math.round((b.damage||72)*.16)))
     b.life=0
    }else if(end.y<=0&&!hit?.target?.unit.launch){
-    fx('water',end,{x:0,y:1,z:0},.22);b.life=0
+    // Preserve the splash at the actual surface even for a steep 690 m/s shot.
+    if(start.y>0)end.lerpVectors(start,end,start.y/(start.y-end.y))
+    end.y=0
+    fx('water',end,{x:0,y:1,z:0},.32);b.life=0
    }else if(hit){
     const height=end.y-hit.target.feet.y
     const falloff=b.ordinary?1-.33*clamp((b.travel-24)/61):1
     const damage=b.damage?b.damage*hitScale(height)*falloff:undefined
-    if(wound(hit.target,b.shooter,false,damage,b.weapon)){
+    if(wound(hit.target,b.shooter,false,damage,b.weapon,end,height>=1.52)){
      if(b.pierce>0){
       // Resume at impact next frame so even a second body inside this
       // frame's flight segment can intercept the weakened round.

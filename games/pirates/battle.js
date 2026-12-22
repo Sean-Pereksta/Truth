@@ -1,3 +1,5 @@
+import {wallRay} from './wall-ray.js'
+import {salvo,joinSalvo,salvoOf,impact as recordImpact} from './impact.js'
 import {engagePort,hitCutter,shoreImpact} from './coastal-fire.js'
 import {weapon,supports} from './batteries.js'
 import { active, breach, clamp, dist, enemy, hullOverlap, local, point, rate } from './voyage.js'
@@ -84,7 +86,7 @@ function pellet(g,b,x,y,z){
  v.faction=b.faction;v.source=b.source;v.ammo=b.ammo
  v.power=b.power;v.gun=b.gun;v.top=b.top;v.manual=b.manual
  v.travel=0;v.targetFlag=b.targetFlag
- g.balls.push(v)
+ g.balls.push(joinSalvo(v,salvoOf(b)))
 }
 // All shots enter the same swept ballistic simulation. A canister opens
 // into individual pellets at the muzzle, not an area effect at the target.
@@ -122,7 +124,7 @@ export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0){
     gravity,life:(range+22)/speed,faction:s.faction,source:s.id,ammo,power:1,gun:gun.id}
 }
 
-function broadGun(g,s,gun,ammo,sight,emit,individual,targetFlag){
+function broadGun(g,s,gun,ammo,sight,emit,individual,targetFlag,report){
   const state=gunState(s,gun.id)
   delete state.queued
   if(!active(s)||!gunManned(s,gun)||g.t<s.disruptedUntil||state.ready>g.t)return
@@ -132,6 +134,7 @@ function broadGun(g,s,gun,ammo,sight,emit,individual,targetFlag){
   ball.power*=spec[4]
   ball.breaker=spec[0]==='Fortress breaker'
   ball.targetFlag=targetFlag
+  joinSalvo(ball,report)
   state.fired=g.t;state.ready=g.t+rate(s)*spec[5]*(1+.6*state.damage)
   state.ammo=ammo;state.angle=Math.atan2(ball.vy,load[ammo][0])
   const flash=individual||gun.index%Math.ceil(gun.count/5)===0
@@ -243,13 +246,13 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
     available.length=1
   }
   if(mode==='rolling')available.sort((a,b)=>a.z-b.z)
-  const sight=gunRange(s,ammo)
+  const sight=gunRange(s,ammo),report=flagship?salvo(side):null
   for(const [i,gun] of available.entries()){
     if(i&&mode==='rolling'){
       gunState(s,gun.id).queued=true
       const queue=s.roll??=[]
-      queue.push({id:gun.id,side,ammo,sight,targetFlag:target?.faction,time:g.t+i*Math.min(.135,3/available.length)})
-    }else broadGun(g,s,gun,ammo,sight,emit,mode!=='full',target?.faction)
+      queue.push(joinSalvo({id:gun.id,side,ammo,sight,targetFlag:target?.faction,time:g.t+i*Math.min(.135,3/available.length)},report))
+    }else broadGun(g,s,gun,ammo,sight,emit,mode!=='full',target?.faction,report)
   }
   if(fort)engagePort(g,target,{source:s.id,faction:s.faction})
   if(close)s.closeVolleys=((s.closeVolleys||0)+1)%3
@@ -278,6 +281,7 @@ export function mountPath(s,v,muzzle,dir,scatter=0){
 
 export function fireMount(g,s,v,muzzle,dir,emit=noop,pro=false){
   const shot=mountPath(s,v,muzzle,dir,v.manual?0:v.type==='siege'?.0015:pro?.004:.016)
+  if(s.id===g.flag&&(v.manual||shot.siege))joinSalvo(shot,salvo(0))
   discharge(g,shot,emit,Math.sqrt(shot.power))
   if(shot.siege)s.speed-=Math.min(1.55,Math.max(0,s.speed)*.3)
   v.fired=g.t;v.empty=true;v.ready=0
@@ -307,6 +311,7 @@ function fragment(g,b,emit,power){
   emit('cannon',b,{x:0,y:1,z:0},power)
   const count=b.ammo===10?18:10
   const piece={x:b.x,y:b.y+.2,z:b.z,life:.26,gravity:14,faction:b.faction,source:b.source,power:.14,ammo:9}
+  joinSalvo(piece,salvoOf(b))
   for(let i=0;i<count;i++){
     const a=i*6.283/count
     pellet(g,piece,31*Math.sin(a),4+random()*8,31*Math.cos(a))
@@ -351,13 +356,16 @@ function woundGear(g,s,b,p,emit,face){
     gunsOnSide(s,p.x<0?-1:1).find(v=>Math.abs(v.portY-b.y)<.74&&Math.abs(v.z-p.z)<.94)
   if(gun){
     const state=gun.type?gun:gunState(s,gun.id)
+    const intact=state.damage<1
     state.damage=clamp(state.damage+force*(a===7||a===10?2.15:1.48))
+    if(intact&&state.damage>=1&&b.source===g.flag)recordImpact(g,b,0,'destroyed',{ball:b,guns:1,label:'Gun destroyed'})
     if(state.damage>=1)emit('spark',b,{x:0,y:1,z:0},.72)
   }
   return shattered
 }
 
 function hit(g,b,s,where,emit){
+  const hp=s.hp,crew=s.crew,holes=s.holes.length,burning=s.fire>0
   const n=b.power, a=b.ammo
   const rigging=a===1||a===6, grape=a===2||a===9, heavy=a===4, shell=a===5||a===10
   const face=impactFace(s,b,where)
@@ -434,13 +442,20 @@ function hit(g,b,s,where,emit){
     if(!overhead)p.x=(p.x<0?-1:1)*hullHalf(s,p.z,p.y)
     burst=timberImpact(s,b,p,0,overhead?{x:0,y:1,z:0}:null)
   }
+  s.lastStriker=b.source;s.struckAt=g.t
   if(!b.faction) s.lastHit=g.t
+  if(b.source===g.flag){
+    const hull=hp-s.hp,kills=crew-s.crew,breaches=Math.max(0,s.holes.length-holes)
+    const kind=s.faction===b.faction?'friendly':face==='stern'||crushing>.66?'critical':'hull'
+    recordImpact(g,burst.p,hull,kind,{ball:b,hull,structure:0,kills,breaches,fires:+(!burning&&s.fire>0),
+      label:kind==='friendly'?undefined:!s.hp?'Hull lost':breaches?'Breach':kind==='critical'?'Critical hull':'Hull'})
+  }
   emit('wood',burst.p,burst.d,b.siege?2.4:crushing>.66?1.6:shattered?1.5:heavy||shell?1.23:grape?.38:.83)
 }
 
 function deckContact(b,from,nearby){
   let first
-  for(const s of nearby(b)){
+  for(const s of nearby){
     if(!active(s)||s.id===b.source&&!b.top)continue
     const bound=s.length*.5+3
     if(Math.abs(b.x-s.x)>bound||Math.abs(b.z-s.z)>bound||
@@ -451,13 +466,13 @@ function deckContact(b,from,nearby){
   return first
 }
 
-function impact(g,b,emit,nearby){
+function impact(g,b,emit,nearby,ports){
   if(b.y<=0){
     b.y=0
     emit('water',b,{x:0,y:1,z:0},.84)
     return true
   }
-  for(const s of nearby(b)){
+  for(const s of nearby){
     const radius=.54*s.length
     if(Math.abs(s.x-b.x)>radius||Math.abs(s.z-b.z)>radius||
       !active(s)||s.id===b.rake) continue
@@ -489,8 +504,8 @@ function impact(g,b,emit,nearby){
     return !b.rake
   }
   if(hitCutter(g,b,emit))return true
-  if(b.y>16)return false
-  for(const p of g.ports){
+  if(b.y>18)return false
+  for(const p of ports){
     if(Math.abs(b.x-p.x)>p.r+5||Math.abs(b.z-p.z)>p.r+27)continue
     if(p.id===b.coastId||!shoreImpact(g,p,b,emit))continue
     if([5,8,10].includes(b.ammo))fragment(g,b,emit,1.1)
@@ -499,13 +514,55 @@ function impact(g,b,emit,nearby){
   return false
 }
 
+// The coastline is static between expansions. Reuse its index across
+// shots and ticks, including at a second salvo's very first wall contact.
+const coastlines=new WeakMap(),empty=[]
+const sector=(x,z)=>x+65536*z
+function coastalCells(ports){
+ let cache=coastlines.get(ports)
+ if(cache?.length===ports.length)return cache.cells
+ const cells=new Map()
+ for(const p of ports){
+  for(let x=Math.floor((p.x-p.r-9)/160);x<=Math.floor((p.x+p.r+9)/160);x++)
+   for(let z=Math.floor((p.z-p.r-31)/160);z<=Math.floor((p.z+p.r+31)/160);z++){
+    const key=sector(x,z)
+    if(!cells.has(key))cells.set(key,[])
+    cells.get(key).push(p)
+   }
+ }
+ coastlines.set(ports,{length:ports.length,cells})
+ return cells
+}
+const fleetIndices=new WeakMap()
+function fleetCells(g){
+ let state=fleetIndices.get(g)
+ if(!state){state={cells:new Map(),pool:[]};fleetIndices.set(g,state)}
+ const {cells,pool}=state
+ cells.clear()
+ for(const s of g.ships){
+  if(!active(s))continue
+  const radius=Math.max(.54*s.length,s.length*.5+3)
+  for(let i=Math.floor((s.x-radius)/64);i<=Math.floor((s.x+radius)/64);i++)
+   for(let j=Math.floor((s.z-radius)/64);j<=Math.floor((s.z+radius)/64);j++){
+    const id=sector(i,j)
+    let bin=cells.get(id)
+    if(!bin){
+     bin=pool[cells.size]??(pool[cells.size]=[])
+     bin.length=0
+     cells.set(id,bin)
+    }
+    bin.push(s)
+   }
+ }
+ return cells
+}
 export function shots(g,dt,emit=noop){
   for(const s of g.ships)if(s.roll){
     let count=0
     for(const shot of s.roll){
       if(shot.time>g.t){s.roll[count++]=shot;continue}
       const v=gunsOnSide(s,shot.side).find(g=>g.id===shot.id)
-      if(v&&supports(s,v,shot.ammo))broadGun(g,s,v,shot.ammo,shot.sight,emit,true,shot.targetFlag)
+      if(v&&supports(s,v,shot.ammo))broadGun(g,s,v,shot.ammo,shot.sight,emit,true,shot.targetFlag,salvoOf(shot))
     }
     if(count)s.roll.length=count
     else delete s.roll
@@ -515,18 +572,8 @@ export function shots(g,dt,emit=noop){
   const steps=Math.ceil(dt*(g.cuttings?.length||g.ports.some(p=>p.battle)?110:50)), h=dt/steps
   // Hash large fleets only while shots are in flight. Overlap each
   // hull into adjacent cells so crossing a boundary never drops a hit.
-  const cells=new Map(),key=(x,z)=>x+65536*z
-  const partition=g.ships.length>18&&g.balls.length>7,empty=[]
-  if(partition)for(const s of g.ships){
-    const radius=.54*s.length
-    for(let i=Math.floor((s.x-radius)/100);i<=Math.floor((s.x+radius)/100);i++)
-      for(let j=Math.floor((s.z-radius)/100);j<=Math.floor((s.z+radius)/100);j++){
-        const id=key(i,j)
-        if(!cells.has(id))cells.set(id,[])
-        cells.get(id).push(s)
-      }
-  }
-  const nearby=partition?b=>cells.get(key(Math.floor(b.x/100),Math.floor(b.z/100)))||empty:()=>g.ships
+  const coast=coastalCells(g.ports)
+  const cells=g.ships.length>18&&g.balls.length>7?fleetCells(g):null
   let keep=0
   const from={x:0,y:0,z:0}
   for(const b of g.balls){
@@ -542,6 +589,21 @@ export function shots(g,dt,emit=noop){
       b.y+=(b.vy-.5*b.gravity*h)*h
       b.vy-=b.gravity*h
       b.life-=h
+      const ports=coast.get(sector(Math.floor(b.x/160),Math.floor(b.z/160)))||empty
+      if(ports.length){
+        // Stop the body sweep at the first remaining course. The wall itself
+        // is resolved in shoreImpact, preserving all normal damage accounting.
+        let t=1
+        for(const p of ports)if(p.id!==b.coastId){
+          t=Math.min(t,wallRay(p,from.x-p.x,from.y,from.z-p.z,b.x-p.x,b.y,b.z-p.z))
+        }
+        if(t<1){
+          b.x=from.x+(b.x-from.x)*t
+          b.y=from.y+(b.y-from.y)*t
+          b.z=from.z+(b.z-from.z)*t
+        }
+      }
+      const nearby=cells?cells.get(sector(Math.floor(b.x/64),Math.floor(b.z/64)))||empty:g.ships
       const contact=deckContact(b,from,nearby)
       if(contact){
         // Clip the body sweep at the first intact piece of cover. A sailor
@@ -552,12 +614,20 @@ export function shots(g,dt,emit=noop){
       }
       const struck=g.hitCrew?.(b,from)
       if(contact&&(!struck||b.rake||b.ammo===7)){
+        const {s,prop}=contact,hp=s.hp,burning=s.fire>0,prior=s.sceneryDamage?.[prop.id]||0
         hitScenery(g,contact,b,emit)
+        s.lastStriker=b.source;s.struckAt=g.t
+        if(b.source===g.flag){
+          const hull=hp-s.hp,after=s.sceneryDamage?.[prop.id]||0
+          const structure=hull?0:(after-prior)*100
+          recordImpact(g,b,hull||structure,s.faction===b.faction?'friendly':after>=1?'destroyed':'structure',
+            {ball:b,hull,structure,fires:+(!burning&&s.fire>0),label:prop.kind+(after>=1?' broken':' hit')})
+        }
         if(b.ammo===5||b.ammo===8||b.ammo===10)fragment(g,b,emit,b.ammo===8?1.4:1)
         b.life=0;break
       }
       if(struck&&[5,8,10].includes(b.ammo))fragment(g,b,emit,1)
-      if((struck&&!(b.rake||b.ammo===7))||impact(g,b,emit,nearby)){ b.life=0;break }
+      if((struck&&!(b.rake||b.ammo===7))||impact(g,b,emit,nearby,ports)){ b.life=0;break }
       if(b.life<=0) break
     }
     if(b.life>0) g.balls[keep++]=b

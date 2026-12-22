@@ -1,6 +1,7 @@
 // Harbor counters use the same unit-by-unit stock changes for quotes and orders.
 import {goods,classes,hullStrength,colors,flagship,capacity,trade,dist,pier,spawn,price,salePrice,demand,specialty,active,fleet,hostile,canDock,visitingPort} from './voyage.js'
 import {territoryIncome} from './empire.js'
+import {expandWorks} from './fort.js'
 import {assaultLimit,musketLimit} from './stations.js'
 import {volunteerOffer,recruitVolunteer,replacementLevel} from './volunteers.js'
 import {refitGuns,partsCost} from './mounts.js'
@@ -33,7 +34,7 @@ const button=(text,action,i=0,disabled=false,style='')=>
 const row=(name,info,actions,style='')=>'<div class="row'+(style?' '+style:'')+'"><span>'+name+'<small>'+info+'</small></span>'+actions+'</div>'
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const gold=n=>n.toLocaleString('en-US')+' g'
-const yardTier=kind=>Math.max(1,Math.ceil((kind-6)/3))
+export const yardTier=kind=>Math.max(1,Math.ceil((kind-6)/3))
 const refitCost=(s,i)=>150+60*i+210*s.refit[i]
 const upgradeCost=p=>300+250*p.level
 // Price the fraction lost, so the same damage percentage costs the same
@@ -60,8 +61,30 @@ export function initYards(g){
 }
 function contract(g,p,i){
   const k=classes[i],reserve=Math.min(g.reserve,k.crew)
-  const duration=Math.max(15,Math.round((15+2*i+.21*i*i)*(1-.055*(p.level-1))))
+  const bonus=p.owned&&p.province?.governor==='Shipwright'?.8:1
+  const duration=Math.max(15,Math.round((15+2*i+.21*i*i)*(1-.055*(p.level-1))*bonus))
   return {kind:i,duration,left:duration,paid:k.cost-wage*reserve,reserve}
+}
+// A remote charter pays and reserves crew for the entire squadron at once.
+// It uses the same serial yard, cancellation and refund rules as local builds.
+export function charterQuote(g,p,kinds){
+  if(!p?.owned||paused(g,p)||!kinds.length||kinds.length+(p.yard?.length||0)>18)return
+  const book={reserve:g.reserve||0},jobs=[]
+  let total=0
+  for(const i of kinds){
+    if(!Number.isInteger(i)||!classes[i]||classes[i].prizeOnly||p.level<yardTier(i))return
+    const job=contract(book,p,i)
+    book.reserve-=job.reserve;total+=job.paid;jobs.push(job)
+  }
+  return {jobs,total,reserve:book.reserve}
+}
+export function charterFleet(g,p,kinds,officer){
+  const quote=charterQuote(g,p,kinds)
+  if(!quote||quote.total>g.gold)return false
+  g.gold-=quote.total
+  g.reserve=quote.reserve
+  for(const job of quote.jobs)(p.yard??=[]).push({...job,officer,remote:true})
+  return true
 }
 export function tickYards(g,dt,note=()=>{}){
   if(!Number.isFinite(dt)||dt<=0)return
@@ -70,6 +93,7 @@ export function tickYards(g,dt,note=()=>{}){
     let remaining=dt
     while(p.yard.length&&remaining>0){
       const job=p.yard[0]
+      if(job.remote&&!p.owned)break
       const spent=Math.min(remaining,job.left)
       job.left-=spent
       remaining-=spent
@@ -80,14 +104,18 @@ export function tickYards(g,dt,note=()=>{}){
       const ship=spawn(g,job.kind,at.x,at.z)
       restockBoats(ship)
       p.yard.shift()
-      note(ship.name+' launched at '+p.name+' · '+ship.crew+' hands · Following you')
+      if(job.remote){
+        ship.mission='Patrol';ship.patrol=p.id
+        if(job.officer!=null)ship.commodore=job.officer
+      }
+      note(ship.name+' launched at '+p.name+' · '+ship.crew+' hands · '+(job.remote?'Patrolling home waters':'Following you'))
     }
   }
 }
 function progress(g,p,j){
   const job=p.yard[j]
   const percent=pct(job)
-  const stage=paused(g,p)?'Suspended during war':j?'Queued':!job.left?'Awaiting clear water':
+  const stage=paused(g,p)||job.remote&&!p.owned?'Suspended':j?'Queued':!job.left?'Awaiting clear water':
     percent<25?'Laying the keel':percent<60?'Planking the hull':percent<85?'Setting masts':'Fitting guns'
   const eta=p.yard.slice(0,j+1).reduce((n,q)=>n+q.left,0)
   return stage+' · '+percent+'%'+(eta&&!paused(g,p)?' · '+seconds(eta)+' to launch':'')
@@ -97,7 +125,7 @@ export function yardStatus(g){
   for(const p of g.ports){
     if(!p.yard?.length)continue
     total+=p.yard.length
-    if(!paused(g,p)&&(!yard||p.yard[0].left<yard.left))yard=p.yard[0]
+    if(!paused(g,p)&&(!p.yard[0].remote||p.owned)&&(!yard||p.yard[0].left<yard.left))yard=p.yard[0]
   }
   if(!total)return ''
   if(!yard)return 'Shipbuilding suspended · '+total
@@ -234,7 +262,7 @@ function yard(g,p,s){
     button(cost?'Repair · '+gold(cost):'Seaworthy','repair',0,!cost||g.gold<cost))
   html+=row('Repair timber',g.wood+' aboard · 1 per patch',button('+10 · 60 g','wood',0,g.gold<60))
   html+=lifeboats(g,p,s)
-  html+='<h3>Building at '+esc(p.name)+' · '+p.yard.length+' / '+queueLimit+'</h3>'
+  html+='<h3>Building at '+esc(p.name)+' · '+p.yard.length+' queued · '+queueLimit+' local slots</h3>'
   html+='<p>Close the menu to advance construction. Each port builds one ship at a time. Ships launch here and sail to your flagship. Hostile yards suspend work until peace or capture.</p>'
   p.yard.forEach((job,j)=>{
     const k=classes[job.kind]
@@ -371,7 +399,7 @@ function govern(g,p){
   html+='<h3>Governor’s orders</h3>'
   const repairQuote=rebuildCost(p)
   html+=row('Government guard',(p.guardBonus||0)+' troops stationed · Slows enemy occupation',button('Hire 10 · 650 g','guard',0,g.gold<650||(p.guardBonus||0)>=150))
-  html+=row('Repair ramparts','Restore local breaches, towers and coastal batteries',button(repairQuote?'Restore · '+repairQuote+' g':'Intact','rebuild',0,!repairQuote||repairQuote>g.gold))
+  html+=row('Rebuild island','Repair damaged buildings, ramparts and coastal batteries',button(repairQuote?'Restore · '+repairQuote+' g':'Intact','rebuild',0,!repairQuote||repairQuote>g.gold))
   policies.forEach(([name,info],i)=>{html+=row(name,info,button(p.policy===name?'Active':'Assign','policy',i,p.policy===name))})
   return html
 }
@@ -386,7 +414,7 @@ export function harbor(g,p,tab){
 }
 
 // Search seaward in widening arcs. A mass purchase must not stack hulls.
-function launchSite(g,p,k){
+export function launchSite(g,p,k){
   const dock=pier(p)
   for(let ring=1;ring<=20;ring++){
     const r=ring*38+k.length*.5
@@ -398,8 +426,9 @@ function launchSite(g,p,k){
     }
   }
 }
-function rebuildCost(p){
- return Math.ceil(Math.max(0,100-p.fort)*6+Object.values(p.masonry||{}).reduce((n,v)=>n+(100-v)*.3,0))
+export function rebuildCost(p){
+ return Math.ceil(Math.max(0,100-p.fort)*6+Object.values(p.masonry||{}).reduce((n,v)=>n+(100-v)*.3,0)
+  +Object.values(p.buildingDamage||{}).reduce((n,v)=>n+v*.35,0))
 }
 export function purchase(g,p,action,index=0){
   const s=flagship(g),i=Number(index)
@@ -556,13 +585,15 @@ export function purchase(g,p,action,index=0){
   if(action==='expand' && p.owned && p.level<5){
     const cost=upgradeCost(p)
     if(g.gold<cost) return insufficient
-    g.gold-=cost;p.level++
+    g.gold-=cost;expandWorks(p)
     return 'Port expanded to tier '+p.level+'.'
   }
   if(action==='rebuild'&&p.owned){
     const cost=rebuildCost(p)
     if(g.gold<cost)return insufficient
     g.gold-=cost;p.fort=100;delete p.masonry;p.wallRevision=(p.wallRevision||0)+1
+    delete p.collapse;delete p.rubble
+    delete p.buildingDamage;p.townRevision=(p.townRevision||0)+1
     return 'Ramparts restored.'
   }
   if(action==='guard'&&p.owned&&(p.guardBonus||0)<150){

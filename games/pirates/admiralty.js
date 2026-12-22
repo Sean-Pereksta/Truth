@@ -16,6 +16,8 @@ import {manoeuvre,quarry} from './captains.js'
 import {relieveGunners} from './stations.js'
 import {shots} from './battle.js'
 import {tradeAim} from './command.js'
+import {recordLoss,infamy} from './notoriety.js'
+import {tickCampaign} from './campaign.js'
 export const objective=g=>[
  'Set sail and travel 100 m',
  'Sink or capture a hostile ship',
@@ -44,7 +46,7 @@ function economy(g,note){
   for(let i=0;i<count;i++){
    const angle=(i-(count-1)/2)*.26
    let raider=spawn(g,6+2*i,p.x+470*Math.sin(angle),p.z+470*Math.cos(angle),flag)
-   raider.raid=p.id;raider.patrol=p.id
+   raider.raid=p.id;raider.patrol=p.id;raider.wave=Math.floor(g.t/60)
   }
   note(count+' raiders approaching '+p.name+'  ·  Dispatch a patrol')
  }
@@ -93,6 +95,7 @@ function captain(g,s,f,dt,neighbors,note,world){
   navigate(g,s,p,dt,p.r+72)
   if(dist(p,s)<p.r+125&&g.t-(s.bombarded||0)>7&&g.dock!==p.id){
    s.bombarded=g.t;alarm(g,p,s.id,s.faction)
+   infamy(g,s,1,'shellings')
    p.fort=Math.max(0,p.fort-7/(1+(p.guardBonus||0)/65))
    // Fort batteries must still be able to repel a raid on a defended port.
    s.hp-=s.max*((p.policy==='Defence'?.125:.027)+p.level*.004)
@@ -101,6 +104,7 @@ function captain(g,s,f,dt,neighbors,note,world){
     if(!p.occupation||p.occupation.faction!==s.faction)p.occupation={faction:s.faction,since:g.t}
     if(g.t-p.occupation.since<10)return
     delete p.occupation;delete p.alarm;delete p.veterans;delete p.guardBonus
+    infamy(g,s,6,'ports')
     p.owned=false;p.faction=s.faction;p.color=s.color;p.fort=28
     for(let b of g.ships)if(b.raid===p.id&&b.faction===p.faction&&active(b)){b.guard=p.id;delete b.raid}
     if(!guards(g,p).length)stationFleet(g,p)
@@ -122,6 +126,7 @@ export function simulate(g,dt,note,sound,launch){
  g.weather=clamp(.15+.71*Math.sin(g.t*.024)**4+.13*Math.sin(g.t*.073),.04,.99)
  tickYards(g,dt,note)
  tickDiplomacy(g,dt,note)
+ tickCampaign(g,note)
  tickConflicts(g,note)
  if(Math.floor(g.t/60)>Math.floor((g.t-dt)/60))economy(g,note)
  assignLoot(g,launch)
@@ -225,6 +230,7 @@ export function simulate(g,dt,note,sound,launch){
    if(s===f){note('Breach sealed  ·  '+g.wood+' timber left');sound.play('repair')}
   }
   if(s.hp<=0||s.flood>=1){
+   recordLoss(g,s)
    s.sinking=.001;s.speed=0;evacuate(g,s)
    const openings=s.holes.filter(h=>!h.patched)
    if(openings.length)s.trim=clamp(-openings.reduce((n,h)=>n+h.z,0)/(s.length*.2*openings.length),-1,1)

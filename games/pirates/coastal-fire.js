@@ -1,7 +1,9 @@
 import {dist,enemy,hostile} from './voyage.js'
-import {alarm,wallAt,breakWall,works,integrity} from './fort.js'
+import {alarm,wallAt,breakWall,works,mounted,bringDown} from './fort.js'
+import {impact,joinSalvo,salvoOf} from './impact.js'
+import {scatter} from './spoils.js'
 import {joinBattle} from './shore-war.js'
-import {floor} from './islands.js'
+import {floor,structureAt,rubbleTop} from './islands.js'
 
 export function engagePort(g,p,b){
  if(!enemy(g,b,p))return
@@ -26,35 +28,69 @@ export function hitCutter(g,b,emit){
 export function shoreImpact(g,p,b,emit){
  const x=b.x-p.x,z=b.z-p.z
  const hit=wallAt(p,x,z,b.y)
- const fort=Math.abs(x)<13&&Math.abs(z-.28*p.r+2.5)<5&&b.y<14&&p.fort>0&&enemy(g,b,p)
+ const lot=!hit&&structureAt(p,x,z,b.y)
+ if(lot){
+  engagePort(g,p,b)
+  const first=p.collapse?.length||0
+  const {amount,destroyed}=bringDown(p,lot,b)
+  if(destroyed){
+   for(let i=first;i<p.collapse.length;i++)joinSalvo(p.collapse[i],salvoOf(b))
+   scatter(g,b,lot.kind==='beacon'?'stone':lot.kind)
+  }
+  const label=({warehouse:'Warehouse',timber:'House',barracks:'Barracks',beacon:'Beacon'})[lot.kind]
+  if(b.source===g.flag)impact(g,b,amount,destroyed?'destroyed':'structure',{ball:b,label:label+(destroyed?' destroyed':'')})
+  emit(lot.kind==='timber'?'wood':'dust',b,{x:0,y:1,z:0},destroyed?2.4:1)
+  return true
+ }
+ const fort=!hit&&(Math.abs(x)<1.18&&Math.abs(z-.28*p.r+2.5)<1.48||Math.abs(x)<5.5&&Math.abs(z-.28*p.r+7)<3.2)&&b.y<16&&p.fort>0&&enemy(g,b,p)
  if(!hit&&!fort&&!p.battle&&!p.outpost&&!enemy(g,b,p))return false
  if(!hit&&!fort&&b.y>7)return false
  if(!b.faction&&enemy(g,b,p)&&!p.battle)joinBattle(g,p)
  const f=p.battle,units=f?.units||[]
  const direct=units.find(u=>u.hp>0&&b.y>=u.y-.1&&b.y<u.y+1.9&&Math.hypot(x-u.x,z-u.z)<.73)
- const terrain=b.y<=floor(p,x,z)
+ const terrain=b.y<=Math.max(floor(p,x,z),rubbleTop(p,x,z))
  if(!hit&&!fort&&!direct&&!terrain)return false
  engagePort(g,p,b)
+ const initial=p.collapse?.length||0
  const debris=hit?breakWall(p,hit,b):0
+ if(hit){
+  const {damage,guns,breaches,c}=hit
+  if(p.collapse?.length>initial){
+   for(let i=initial;i<p.collapse.length;i++)joinSalvo(p.collapse[i],salvoOf(b))
+   if(debris||breaches||c.keep)scatter(g,b,c.keep?'fort':c.stone?'stone':'timber')
+  }
+  if(b.source===g.flag){
+   const kind=guns?'destroyed':debris?'collapse':'structure'
+   impact(g,b,damage,kind,{ball:b,breaches,guns,structure:damage+(hit.secondary||0),
+    label:guns?'Cannon destroyed':debris?debris+(debris===1?' block':' blocks')+' falling':undefined})
+  }
+ }
  const blast=([5,8,10].includes(b.ammo)||b.siege)
- const radius=blast?(b.ammo===8?6:4):debris?2.7:0
+ const radius=blast?(b.ammo===8?6:4):0
  if(radius||direct)for(const u of f?[f.hero,...units]:[]){
   if(!u.hp)continue
   const d=Math.hypot(x-u.x,z-u.z,b.y-u.y-1)
   if(u===direct||d<radius){
    const damage=u===direct?([2,9].includes(b.ammo)?250:130)*b.power:(1-d/radius)*(debris?116:104*b.power)
-   u.hp=Math.max(0,u.hp-Math.ceil(damage));u.stun=.37
+   const loss=Math.min(u.hp,Math.ceil(damage))
+   u.hp-=loss;u.stun=.37
+   if(b.source===g.flag)impact(g,{x:p.x+u.x,y:u.y+1,z:p.z+u.z},loss,u.foe?u.hp?'hit':'kill':'friendly',{ball:b,kills:u.foe&&!u.hp?1:0})
    emit('blood',{x:p.x+u.x,y:u.y+1,z:p.z+u.z},{x:0,y:1,z:0},.5)
   }
  }
  if(direct&&b.siege&&!hit&&!fort)return false
- if(fort)p.fort=Math.max(0,p.fort-b.power*([.95,.2,.05,.65,3,2,.4,2,4,.05,1][b.ammo]||1)*(b.siege?7:1))
- emit('wood',b,{x:0,y:1,z:0},debris?2.5:1)
+ if(fort){
+  const loss=Math.min(p.fort,b.power*([.95,.2,.05,.65,3,2,.4,2,4,.05,1][b.ammo]||1)*(b.siege?7:1))
+  p.fort-=loss
+  if(!p.fort)scatter(g,b,'fort')
+  if(b.source===g.flag)impact(g,b,loss,p.fort?'structure':'destroyed',{ball:b,label:p.fort?'Keep %':'Keep destroyed'})
+ }
+ emit(hit?.c.stone||fort||terrain?'dust':'wood',b,{x:0,y:1,z:0},debris?2.5:1)
  return true
 }
 
 export function counterFire(g,p,s){
- const guns=works(p).filter(c=>c.gun&&integrity(p,c,c.rows-1)>0)
+ const guns=works(p).filter(c=>mounted(p,c))
  if(!guns.length||p.fort<=0||p.battle?.suppressed>p.battle?.t)return false
  const c=guns[(p.gunTurn||0)%guns.length]
  p.gunTurn=(p.gunTurn||0)+1

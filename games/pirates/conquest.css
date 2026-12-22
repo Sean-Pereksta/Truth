@@ -1,0 +1,38 @@
+#panel:not([hidden]){z-index:10}
+#panel:is([data-page="Fleet"],[data-page="Council"]) section{width:min(1024px,100%);border-color:#ad9567}
+#panel:is([data-page="Fleet"],[data-page="Council"]) header{padding-block:12px}
+#panel:is([data-page="Fleet"],[data-page="Council"]) nav{padding-bottom:8px}
+.fleet-banner,.escort-card summary,.stores summary{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#ffe0a4}
+.fleet-banner h3{font:normal 18px Georgia,serif;letter-spacing:.025em;margin:9px 0}
+.fleet-banner button{color:#6af0d5}
+.battle-desk .atlas-grid{grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr);margin:0 0 16px;gap:16px}
+.battle-desk .atlas-inspector{padding:14px;background:linear-gradient(135deg,#133b47,#0a232e);border:1px solid #92826485;border-radius:8px}
+.battle-desk .atlas-inspector>b{font-size:23px}
+.battle-desk small{line-height:1.42;display:block;color:#c0d7d6;margin:4px 0}
+.battle-desk em{color:#ff957b;font-style:normal}
+.battle-desk i{color:#7ce9d0;font-style:normal}
+.battle-desk .atlas-line button{padding:7px 10px}
+.battle-desk .atlas-inspector .atlas-line button{flex:1;padding-inline:4px}
+.zone-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:12px 0}
+.zone-grid button{min-height:42px;background:#0b2c36;border-color:#446873;line-height:1.22}
+.zone-grid button:first-child{border-color:#d49772;color:#ffd9bb}
+.zone-grid button:nth-child(2){border-color:#58ad9c;color:#8df3dc}
+.zone-grid button.on,.zone-grid button:hover{background:#edc584;color:#132733}
+.fleet-key{color:#ffda77;font-size:12px;margin-top:12px}
+.battle-desk h3{margin-top:20px;padding-top:12px;border-top:1px solid #567478}
+.escort-card,.stores{padding:8px 12px;background:#092531;border:1px solid #34505a;border-radius:7px;margin:7px 0}
+.escort-card summary,.stores summary{cursor:pointer;padding:6px 0;font-weight:600}
+.escort-card summary:after,.stores summary:after{content:'+';color:#8cebd9;font-size:19px}
+.escort-card[open] summary:after,.stores[open] summary:after{content:'−'}
+#panel .row output{min-width:3em;font-variant-numeric:tabular-nums;color:#78eee0}
+#panel .row input[data-look]{accent-color:#edc584;min-width:70px;width:36vw}
+@media(max-width:750px){
+ .battle-desk .atlas-grid{grid-template-columns:1fr;gap:7px}
+ .battle-desk .atlas-inspector{padding:10px}
+ .battle-desk .atlas-line button{font-size:12px;padding-inline:7px}
+ .fleet-banner h3{font-size:15px}
+ .fleet-banner button{font-size:12px}
+ .battle-desk .atlas-sea{max-height:33vh}
+ .zone-grid{margin:7px 0;gap:4px}
+ .zone-grid button{min-height:36px}
+}

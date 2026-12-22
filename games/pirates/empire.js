@@ -1,3 +1,4 @@
+import {manifest,unpack} from './spoils.js'
 import {active,classes,gunWatch,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet} from './voyage.js'
 
 // Legacy ports keep their IDs. Transfer crew, holdings and local offsets to the new chart.
@@ -47,7 +48,10 @@ export const guards=(g,p)=>g.ships.filter(s=>s.guard===p.id&&s.faction===p.facti
 export const holdings=(g,p)=>g.ports.filter(o=>o.region===p.region&&o.owned).length
 export function territoryIncome(g,p){
  const n=holdings(g,p)
- return Math.round(income(p)*(n===12?1.5:n>=7?1.25:1))
+ const city=p.province
+ const tax=city?[.75,1,1.38][city.tax]:1
+ const commerce=city?(city.governor==='Merchant'?1.24:1)*(.65+city.wealth*.004+city.order*.002)*Math.min(1.4,city.people/city.founding):1
+ return Math.round(income(p)*(n===12?1.5:n>=7?1.25:1)*tax*commerce)
 }
 export function surrender(g,p,note,assault=false){
  if(!hostile(g,p)||p.owned||(!assault&&guards(g,p).length))return false
@@ -75,7 +79,7 @@ export function wreck(g,s,note){
  for(let i=0;i<count;i++){
   const at=point(s,(i%2?1:-1)*(s.beam*.55+3),s.length*((i+.5)/count-.5)*.79)
   let coins=Math.floor(total/count)+(i<total%count?1:0)
-  g.loot.push({...at,id:s.id*4+i,drop:i===0?(s.kind>=19?'legend':s.kind>=12?'elite':'wreck'):null,coins,wood:1+Math.floor(s.kind/6),age:0,collected:null})
+  g.loot.push({...at,id:s.id*4+i,materials:manifest(s.merchant||s.kind===8?'warehouse':'wreck',1+Math.floor(s.kind/8)),drop:i===0?(s.kind>=19?'legend':s.kind>=12?'elite':'wreck'):null,coins,wood:1+Math.floor(s.kind/6),age:0,collected:null})
  }
  if(dist(flagship(g),s)<450)note(s.name+' sunk  ·  Sail over the floating treasure')
 }
@@ -97,10 +101,17 @@ export function salvage(g,dt,note,sound,launch){
   }
   if(!collector)continue
   chest.collected=0;g.gold+=chest.coins;g.wood+=chest.wood
+  const battle=g.council?.battle
+  if(battle){battle.coins+=chest.coins;battle.timber+=chest.wood}
+  const mission=g.council?.captains.find(a=>a.mission?.token===collector.campaignOrder)?.mission
+  if(mission&&collector.campaignOrder){
+   mission.crates=(mission.crates||0)+1
+   mission.recovered=(mission.recovered||0)+chest.coins
+  }
   chest.pickup={x:collector.x,z:collector.z,deck:collector.deck||.75}
   const loot=chest.drop&&g.reward?.(chest.drop,'wreck:'+chest.id)
   const who=boat?'Lifeboat':collector===f?'Flagship':collector.name
-  note(who+' recovered '+chest.coins+' gold · '+chest.wood+' timber'+(loot?' · '+loot:''))
+  note(who+' recovered '+chest.coins+' gold · '+chest.wood+' timber'+unpack(g,chest)+(loot?' · '+loot:''))
   sound.play('coin')
  }
  g.loot=g.loot.filter(c=>c.age<300&&(c.collected==null||c.collected<1))
@@ -120,7 +131,11 @@ export function siegeTarget(g,s,note){
  if(!p||!hostile(g,p)){s.mission=p?.owned?'Patrol':'Follow';return null}
  let defenders=guards(g,p)
  if(!defenders.length){
-  if(dist(s,p)<p.r+155&&!s.landing&&!p.battle)s.landing={port:p.id,left:Math.max(0,s.crew-4)+(s.assault||0)+(s.musketeers||0)}
+  if(dist(s,p)<p.r+155&&!s.landing&&(s.campaignOrder?s.landedOn!==s.campaignOrder:s.assaultedPort!==p.id)){
+   s.landing={port:p.id,left:Math.max(0,s.crew-4)+(s.assault||0)+(s.musketeers||0)}
+   if(s.campaignOrder)s.landedOn=s.campaignOrder
+   else s.assaultedPort=p.id
+  }
   return null
  }
  return defenders.reduce((a,b)=>dist(s,a)<dist(s,b)?a:b)
