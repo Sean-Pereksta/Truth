@@ -1,3 +1,4 @@
+import {assignLoot,destination} from './salvage.js'
 import {counterFire} from './coastal-fire.js'
 import {alarm} from './fort.js'
 import {relief,updateLandings,evacuate} from './shore-war.js'
@@ -82,6 +83,8 @@ function captain(g,s,f,dt,neighbors,note,world){
  if(s.landing&&dist(s,g.ports[s.landing.port])>g.ports[s.landing.port].r+355){
   navigate(g,s,pier(g.ports[s.landing.port]),dt,70);return
  }
+ const chest=destination(g,s)
+ if(chest){navigate(g,s,chest,dt,2);return}
  if(s.id===2&&g.t<35&&!g.engaged){s.sail=0;return}
  const b=ally&&s.mission==='Siege'?siegeTarget(g,s,note):quarry(g,s,f,neighbors,world)
  if(manoeuvre(g,s,f,world.ranks.get(s),b,dt,neighbors,world))return
@@ -112,7 +115,7 @@ function captain(g,s,f,dt,neighbors,note,world){
   navigate(g,s,b,dt,16)
  }
 }
-export function simulate(g,dt,note,sound){
+export function simulate(g,dt,note,sound,launch){
  let f=flagship(g)
  if(f.sail>0||g.link||g.course||g.target||g.dock!=null||g.t>=35||f.lastPort>=0||f.lastStarboard>=0)g.engaged=true
  g.t+=dt;g.day=(.39+g.t/1020)%1;g.wind=.5+g.t*.002
@@ -121,6 +124,7 @@ export function simulate(g,dt,note,sound){
  tickDiplomacy(g,dt,note)
  tickConflicts(g,note)
  if(Math.floor(g.t/60)>Math.floor((g.t-dt)/60))economy(g,note)
+ assignLoot(g,launch)
  const neighbors=sectors(g.ships)
  const world={alerts:g.ports.filter(p=>p.alarm?.until>g.t),byId:new Map(),ranks:ranks(g,f,g.ships),events:new Map((g.conflicts||[]).map(e=>[e.id,e])),leaders:new Map()}
  for(const s of g.ships){
@@ -231,7 +235,7 @@ export function simulate(g,dt,note,sound){
   }
  }
  updateLandings(g,dt,note)
- salvage(g,dt,note,sound)
+ salvage(g,dt,note,sound,launch)
  g.ships=g.ships.filter(s=>s===f||s.sinking<11)
  if(!away&&f.sinking>5&&(!g.swimmerUntil||g.t>=g.swimmerUntil)){
   let next=fleet(g)[0]

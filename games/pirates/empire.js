@@ -79,25 +79,29 @@ export function wreck(g,s,note){
  }
  if(dist(flagship(g),s)<450)note(s.name+' sunk  ·  Sail over the floating treasure')
 }
-export function salvage(g,dt,note,sound){
+export function salvage(g,dt,note,sound,launch){
  if(!g.loot?.length)return
  const f=flagship(g)
  for(const chest of g.loot){
   chest.age+=dt
   if(chest.collected!=null){chest.collected+=dt*1.55;continue}
-  if(chest.age<1.5)continue
-  for(const s of g.ships){
+  if(chest.age<1.5||chest.age>=300)continue
+  const boat=[launch,...(g.cuttings||[])].find(b=>b&&b.hp>0&&!b.faction&&!b.dock&&!b.lower&&!b.lowering&&dist(b,chest)<=5)
+  let collector=boat
+  if(!boat)for(const s of g.ships){
    if(s.faction||!active(s)||Math.abs(s.x-chest.x)>s.length)continue
    const v=local(s,chest)
    if(Math.hypot(v.x,Math.max(0,Math.abs(v.z)-s.length*.32))>s.beam*.5+9)continue
-   chest.collected=0;g.gold+=chest.coins;g.wood+=chest.wood
-   const loot=chest.drop&&g.reward?.(chest.drop,'wreck:'+chest.id)
-   if(s===f||dist(f,s)<320){
-    note('Recovered '+chest.coins+' gold  ·  '+chest.wood+' timber'+(loot?' · '+loot:''))
-    sound.play('coin')
-   }
+   collector=s
    break
   }
+  if(!collector)continue
+  chest.collected=0;g.gold+=chest.coins;g.wood+=chest.wood
+  chest.pickup={x:collector.x,z:collector.z,deck:collector.deck||.75}
+  const loot=chest.drop&&g.reward?.(chest.drop,'wreck:'+chest.id)
+  const who=boat?'Lifeboat':collector===f?'Flagship':collector.name
+  note(who+' recovered '+chest.coins+' gold · '+chest.wood+' timber'+(loot?' · '+loot:''))
+  sound.play('coin')
  }
  g.loot=g.loot.filter(c=>c.age<300&&(c.collected==null||c.collected<1))
  if(g.course?.chest!=null&&!g.loot.some(c=>c.id===g.course.chest&&c.collected==null)){

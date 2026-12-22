@@ -1,3 +1,5 @@
+import {lootOrder} from './salvage.js'
+import {dispatchLootBoats} from './shore-war.js'
 // Orders and the admiralty desk. Ships and routes are referenced by ID so that
 // captures, sinkings and saved games never depend on the current array order.
 import {houses,colors,classes,goods,dist,pier,capacity,flagship,fleet,hostile,active} from './voyage.js'
@@ -168,10 +170,14 @@ function ships(g,f){
   const all=fleet(g).filter(active), escorts=all.filter(s=>s!==f)
   const {post,home,trade}=stations(g,f)
   const orders=(id,current)=>'<div style="display:flex;flex-flow:row wrap;gap:5px;margin:.4em 0">'+
+    btn('Loot','Loot',id)+(escorts.some(v=>(!id||v.id===id)&&v.search)?btn('Stop looting','StopLoot',id):'')+
     missions.map(m=>btn(m,m,id,(m==='Trade'&&!trade||m==='Siege'&&!hostile(g,post))||current===m)).join('')+'</div>'
   const summary=s=>classes[s.kind].name+' · '+Math.ceil(100*s.hp/s.max)+'% hull · '+s.crew+' crew · '+(s.kind===20?'1 siege gun':s.guns+' guns')
   let html='<h3>'+all.length+' vessels · '+all.reduce((n,s)=>n+s.crew,0)+' sailors · '+all.reduce((n,s)=>n+(s.kind===20?1:s.guns),0)+' guns</h3>'
   html+=row('Flagship · '+esc(f.name),summary(f))
+  const searching=(g.cuttings||[]).filter(b=>b.salvaging&&b.search).length
+  html+=row('Floating treasure','Loot within 500 m, then resume previous orders. Each boat takes up to two spare sailors.',
+    btn('Send loot boats','LootBoats')+(searching?btn('Recall boats · '+searching,'RecallLoot'):''))
   if(escorts.length)html+=tactics(g,f,btn)
   if(!escorts.length)return html+'<p>Commission ships at a port shipyard or take prizes in boarding combat. They join your fleet as escorts. Come back here to issue individual or fleet orders.</p>'
   html+='<h3>All escorts</h3><p>Follow the flagship, form a battle line, attack enemies or defend the flagship. Patrols guard the fleet post. Siege attacks its defending fleet and claims a defeated hostile island. Traders earn gold on each delivery between peaceful ports and return to the fleet if war closes either end.</p>'
@@ -189,7 +195,7 @@ function ships(g,f){
       destination+='<br>'+(s.freight?s.freight.qty+' '+goods[s.freight.product]:'Collecting freight')+' · Earned '+(s.earned||0)+' g'
     }
     const blocked=g.link!=null||g.dock!=null||s.moored
-    html+=row(esc(s.name)+' · '+meters(s,f),summary(s)+'<br>'+esc(orderName(s))+destination,
+    html+=row(esc(s.name)+' · '+meters(s,f),summary(s)+'<br>'+(s.search?'Looting · then ':'')+esc(orderName(s))+destination,
        btn('Select','only',s.id)+btn('Protect this','ward',s.id)+
        btn(blocked?'Cast off first':far?'Out of reach':short?'Hold too small':'Take command','flag',s.id,far||short||blocked))
     html+=orders(s.id,s.task||['Patrol','Trade','Siege'].includes(s.mission)?null:s.mission)
@@ -293,7 +299,9 @@ export function issue(g,action,index=0){
     }
     return response
   }
+  if(action==='LootBoats'||action==='RecallLoot')return dispatchLootBoats(g,action==='RecallLoot')
   const ships=fleet(g).filter(s=>s!==f&&active(s)&&(!i||s.id===i))
+  if(action==='Loot'||action==='StopLoot')return lootOrder(g,ships,action==='StopLoot')
   if(!ships.length)return 'No escorts available.'
   if(action==='flag'&&i){
     const s=ships[0]

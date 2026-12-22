@@ -58,6 +58,12 @@ Watch the bottom come into view as deep blue water turns turquoise near shore. T
 
 ## Fight and salvage
 
+Sail or row over floating treasure. Friendly lifeboats and ships bank the gold, timber and equipment for your fleet. Press **Y** at the helm or in your own launch to approach the nearest chest. Select a floating marker to choose one. Steer manually to cancel the course.
+
+- **8 · Loot with escorts** sends available escorts after separate caches within 500 m of each ship. Choose **Fleet → Loot** for one ship or all escorts. Ships return to their previous assignments when the search ends.
+- **9 · Send loot boats** lowers spare troop boats from the flagship with up to two regular sailors each. They return after searching. They can be sunk, so consider clearing enemy guns first.
+- Press the same key again to recall the search. Both commands are also available in Orders and the quick menu.
+
 Guns fire straight from each port with modest dispersion. Your heading controls the line of fire. Set the sights in Orders or use [ and ] to match the distance, then lead a moving hull. Space chooses a side. A selected target can still sail clear.
 
 Round shot wears down a hull over a sustained exchange. For a decisive hit, use L or Orders to load Heavy, close to about 100 m and fire squarely into the enemy’s side. Angled hits and long-range fire do less damage. Enemy captains choose ammunition based on their role, the target and the range. Piercing shot can flood a ship even when most of its hull remains intact. Press 3 to send carpenters and 5 to run the pumps. Oak ribs add 8% of the base hull strength per level. Older saves keep their existing hull percentage.

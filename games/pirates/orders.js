@@ -91,6 +91,13 @@ export function renderOrders(g,s,party,detail){
  }else html+='<div class="watch-status">'+sides.map(({name,total,silent})=>
   '<span>'+name+'<b>'+(total-silent.length)+' / '+total+' guns</b>'+(silent.length?'<em>'+silent.length+' silent</em>':'')+'</span>').join('')+
   '<span>Boarding<b>'+boarding(s,party)+'</b></span></div>'
+ if(!g.link){
+  const boats=g.cuttings?.some(b=>b.search&&b.salvaging)
+  const ships=g.ships.some(v=>v.search&&!v.faction)
+  html+=row('Floating treasure','Search within 500 m, then return to normal duties.',
+    button(ships?'Stop looting':'Loot with escorts',ships?'cmd:StopLoot:0':'cmd:Loot:0',ships)+
+    button(boats?'Recall loot boats':'Send loot boats',boats?'cmd:RecallLoot:0':'cmd:LootBoats:0',boats))
+ }
  html+=watches(s,g)
  if(s.kind===20){
   html+=row('Below deck',holes.length+' open breaches',button('Inspect damage','detail:decks',decks,'aria-expanded'))
