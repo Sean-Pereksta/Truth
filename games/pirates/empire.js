@@ -1,3 +1,4 @@
+import {patterns} from './mounts.js'
 import {launchSeats} from './launch.js'
 import {manifest,unpack} from './spoils.js'
 import {active,classes,gunWatch,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet} from './voyage.js'
@@ -28,6 +29,13 @@ export function upgradeVoyage(g){
   g.worldVersion=2
  }
  g.loot??=[];g.fast=false
+ // A saved salvo can still be airborne when the voyage resumes.
+ for(const b of g.balls||[])if(b.crewDamage){
+  b.power=patterns.gatling.power*(b.ammo===2?.25:1)
+  if(b.ammo===3&&!g.ships.find(s=>s.id===b.source)?.topGuns?.some(v=>v.id===b.gun&&v.incendiary===true)){
+   b.ammo=0
+  }
+ }
  // Reconcile tenders from saves made before they used physical davits.
  for(const b of g.cuttings||[])if(b.salvaging){
   const s=g.ships.find(s=>s.id===b.source)
@@ -39,6 +47,12 @@ export function upgradeVoyage(g){
  }
  for(const s of g.ships){
   const k=classes[s.kind],max=hullStrength(s.kind,s.refit[0])
+  // Older drums were ordered solid, heated, scatter. Retire the free
+  // heated slot without altering a purchased feed or the rounds remaining.
+  for(const v of s.topGuns||[])if(v.type==='gatling'&&v.incendiary==null){
+   v.incendiary=false
+   v.load=v.load===2?1:0
+  }
   // Expand undamaged, untouched NPC garrisons once. Saved player hires,
   // prizes, specialist assignments and all recorded losses take priority.
   if(s.musketBerths==null&&s.faction&&s.guard!=null&&!s.squads&&!s.training&&s.crew===k.crew&&

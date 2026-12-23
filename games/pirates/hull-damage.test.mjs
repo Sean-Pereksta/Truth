@@ -6,7 +6,7 @@ import {hullHalf,openBreach} from './ship.js'
 import {douse,nearbyFire} from './hull-damage.js'
 import {shots,flightTime} from './battle.js'
 import {commands} from './controls.js'
-import {burnWood} from './scenery.js'
+import {burnWood,scenery,hitScenery} from './scenery.js'
 import {hullBlock} from './sightline.js'
 import {deckCrew} from './crew.js'
 import {renderOrders} from './orders.js'
@@ -25,7 +25,7 @@ function setup(){
 function round(s,ammo,side=-1,level=y,at=z,rotary=false){
  const p=point(s,side*(hullHalf(s,at,level)+1),at)
  return {...p,y:level,vx:-side*80*Math.cos(s.a),vz:side*80*Math.sin(s.a),vy:0,
-  ammo,life:2,gravity:9.81,source:-1,power:rotary?.34:1,faction:3,crewDamage:rotary?62:undefined}
+  ammo,life:2,gravity:9.81,source:-1,power:rotary?.01:1,faction:3,crewDamage:rotary?62:undefined}
 }
 function strike(g,s,...args){
  g.balls=[round(s,...args)]
@@ -151,8 +151,49 @@ test('Waterline burn-through floods its compartment and consumes exactly one tim
  assert.equal(s.holes[0].patched,true)
 })
 
+test('Gatlings cannot roll an instant hole, even at the waterline. Three solid drums pierce one plank',t=>{
+ t.mock.method(Math,'random',()=>0)
+ for(const level of [1.82,y]){
+  const {g,s}=setup(),hp=s.hp
+  for(let i=1;i<=144;i++){
+   strike(g,s,0,-1,level,z,true)
+   if(i===48)assert.ok(s.hp<hp&&hp-s.hp<4)
+   assert.equal(s.holes.length,i===144?1:0,'shot '+i+' at '+level)
+  }
+  assert.equal(s.fire,0)
+  assert.equal(s.fires?.length||0,0)
+ }
+})
+test('Scatter cannot wear through planks. Ordinary Gatling hits cannot ignite wood or set off powder',t=>{
+ t.mock.method(Math,'random',()=>0)
+ const {g,s}=setup()
+ s.parts={powder:.999}
+ for(let i=0;i<48*8;i++)strike(g,s,2,-1,y,z,true)
+ assert.equal(s.holes.length,0)
+ assert.equal(s.scars?.length||0,0)
+ const rail=scenery(s).find(v=>v.kind==='rail')
+ const hit=ammo=>hitScenery(g,{s,prop:rail},{...round(s,ammo,-1,y,z,true),...point(s,rail.x,rail.z),y:s.deck+.4},noop)
+ for(const ammo of [0,2]){
+  strike(g,s,ammo,-1,y,s.length*.115,true)
+  hit(ammo)
+ }
+ assert.equal(s.parts.powder,.999)
+ assert.equal(s.fire,0)
+ assert.equal(s.fires?.length||0,0)
+ assert.ok(s.sceneryDamage[rail.id]<.03)
+ hit(3)
+ assert.ok(s.fire>0)
+})
+test('Incendiary Gatling hits can fail to ignite and have the same low direct wear as solid rounds',t=>{
+ t.mock.method(Math,'random',()=>.04)
+ const {g,s}=setup()
+ for(let i=0;i<48;i++)strike(g,s,3,-1,y,z,true)
+ assert.equal(s.fire,0)
+ assert.equal(s.holes.length,0)
+ assert.ok(Math.abs(s.scars[0].wear-1)<1e-6)
+})
 test('Incendiary Gatling and firearm rounds can light timber. A direct breach removes overlapping fire',t=>{
- t.mock.method(Math,'random',()=>.16)
+ t.mock.method(Math,'random',()=>.02)
  const {g,s}=setup()
  strike(g,s,3,-1,y,z,true)
  assert.ok(s.fires.length)

@@ -5,9 +5,9 @@ import {engagePort,hitCutter,shoreImpact,cutterAt,shoreCover} from './coastal-fi
 import {weapon,supports} from './batteries.js'
 import { active, breach, clamp, dist, enemy, breachDeck, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
-import { operated, deckGuns, gunLine, gunState, patterns } from './mounts.js'
+import { operated, deckGuns, gunLine, gunState, patterns, loadedAmmo } from './mounts.js'
 import { Vector3 } from '../stonefall/three.module.js'
-import {igniteTimber,strikePlank} from './hull-damage.js'
+import {igniteTimber,strikePlank,ignitionChance} from './hull-damage.js'
 import { burnWood, sceneryHit, hitScenery, deckLocal, timberImpact } from './scenery.js'
 import { hullHalf, impactZ, mastLocations, mastPart, deckObstacles } from './ship.js'
 
@@ -273,7 +273,7 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
 }
 
 export function mountPath(s,v,muzzle,dir,scatter=0){
-  const spec=patterns[v.type],ammo=spec.rack[v.load]
+  const spec=patterns[v.type],ammo=loadedAmmo(v)
   const speed=spec.speed
   const vx=(dir.x+(scatter?scatter*random():0))*speed-Math.sin(s.a)*s.speed
   const vz=(dir.z+(scatter?scatter*random():0))*speed-Math.cos(s.a)*s.speed
@@ -371,7 +371,7 @@ function woundGear(g,s,b,p,emit,face){
 
 function hit(g,b,s,where,emit){
   const hp=s.hp,crew=s.crew,holes=s.holes.filter(h=>!h.patched).length,burning=s.fire>0
-  const n=b.power, a=b.ammo
+  const rotary=!!b.crewDamage, n=b.power, a=b.ammo
   const rigging=a===1||a===6, grape=a===2||a===9, heavy=a===4, shell=a===5||a===10
   const face=impactFace(s,b,where)
   const above=b.y>s.deck+.4
@@ -392,7 +392,7 @@ function hit(g,b,s,where,emit){
   if(above&&!grape&&!rigging) damage*=.57
   if(a!==7) damage/=1+s.refit[0]*.09
   s.hp=Math.max(0,s.hp-damage)
-  const shattered=!grape&&woundGear(g,s,b,where,emit,face)
+  const shattered=!rotary&&!grape&&woundGear(g,s,b,where,emit,face)
   if(!grape&&!rigging&&!above){
     const weight=damage*(low?2:1)
     s.trimImpulse=(s.trimImpulse||0)-where.z/s.length*weight
@@ -401,7 +401,7 @@ function hit(g,b,s,where,emit){
     s.sinkSide=s.heelImpulse<0?-1:1
   }
   if(shell||a===8)fragment(g,b,emit,a===8?1.4:1)
-  if(face==='stern'&&!grape&&!rigging&&b.ammo!==5&&b.ammo!==8&&b.ammo!==10){
+  if(!rotary&&face==='stern'&&!grape&&!rigging&&b.ammo!==5&&b.ammo!==8&&b.ammo!==10){
     b.rake=s.id
     b.life=Math.min(b.life,s.length/Math.hypot(b.vx,b.vz))
     s.crew=Math.max(0,s.crew-(a===7?2:1))
@@ -421,34 +421,35 @@ function hit(g,b,s,where,emit){
     if(b.siege){
       opening=breach(s,x,y,z,2.2+.4*square,g.t)
       if(opening)s.heavyUntil=g.t+2.2
-    }else if(Math.random()<1-(1-chance)**n){
+    }else if(!rotary&&Math.random()<1-(1-chance)**n){
       const size=(heavy?.79+.26*crushing:a===7?.72:shell?.69:.4)+random()*.09
       opening=breach(s,x,y,z,size,g.t)
     }
     if(!opening){
       const size=heavy?.46+.10*crushing:shell||a===8?.43:a===7?.38:b.crewDamage?.21:.34
-      const force=b.crewDamage?.38:heavy?1.6:a===7||shell?1.25:1
+      const force=rotary?1/patterns.gatling.drum:heavy?1.6:a===7||shell?1.25:1
       opening=strikePlank(s,plank,size,force,g.t)
     }
-    if(a===3&&!opening)lit=igniteTimber(s,plank,plank,b.crewDamage?.21:.58,breachDeck(s,plank))
+    if(a===3&&!opening)lit=igniteTimber(s,plank,plank,ignitionChance(b),breachDeck(s,plank))
     burst=timberImpact(s,b,opening||{x,y,z},opening?.size||0)
     if(opening&&b.siege)emit('spark',burst.p,burst.d,1.5)
   }else{
     const p=deckLocal(s,b)
     const overhead=p.y>s.deck||s.id===b.source
     if(!overhead)p.x=(p.x<0?-1:1)*hullHalf(s,p.z,p.y)
-    if(a===3)lit=burnWood(s,p,b.crewDamage?.21:.58)
+    if(a===3)lit=burnWood(s,p,ignitionChance(b))
     burst=timberImpact(s,b,p,0,overhead?{x:0,y:1,z:0}:null)
   }
   s.lastStriker=b.source;s.struckAt=g.t
   if(!b.faction) s.lastHit=g.t
   if(b.source===g.flag){
     const hull=hp-s.hp,kills=crew-s.crew,breaches=Math.max(0,s.holes.filter(h=>!h.patched).length-holes)
-    const kind=s.faction===b.faction?'friendly':face==='stern'||crushing>.66?'critical':'hull'
+    const critical=!rotary&&face==='stern'||crushing>.66
+    const kind=s.faction===b.faction?'friendly':critical?'critical':'hull'
     recordImpact(g,burst.p,hull,kind,{ball:b,hull,structure:0,kills,breaches,fires:+(lit||!burning&&s.fire>0),
       label:kind==='friendly'?undefined:!s.hp?'Hull lost':breaches?'Breach':kind==='critical'?'Critical hull':'Hull'})
   }
-  emit('wood',burst.p,burst.d,b.siege?2.4:crushing>.66?1.6:shattered?1.5:heavy||shell?1.23:grape?.38:.83)
+  emit('wood',burst.p,burst.d,rotary&&!burst.d.radius?(grape?.15:.29):b.siege?2.4:crushing>.66?1.6:shattered?1.5:heavy||shell?1.23:grape?.38:.83)
 }
 
 function deckContact(b,from,nearby){

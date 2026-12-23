@@ -37,6 +37,8 @@ test('Every firearm and naval load has a visible wake, with distinct precision, 
  assert.ok(new Set(loads).size>=8)
  assert.equal(flightStyle({weapon:catalog.firebird}).pattern,1)
  assert.equal(flightStyle({ammo:3,crewDamage:62}).pattern,1)
+ assert.equal(flightStyle({ammo:0,crewDamage:91}).pattern,0)
+ assert.equal(flightStyle({ammo:2,crewDamage:29}).pattern,0)
  assert.notEqual(flightStyle({weapon:catalog.eclipse}),flightStyle({weapon:catalog.tempest}))
 })
 

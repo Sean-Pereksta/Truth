@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,PerspectiveCamera,Vector3,Float32BufferAttribute,BufferGeometry,Mesh} from '../stonefall/three.module.js'
 import {classes,spawn,wrap,point} from './voyage.js'
-import {deckGuns,patterns,mendParts,refitGuns,partsCost,assigned,fitGatling,gatlingPrice} from './mounts.js'
+import {deckGuns,patterns,mendParts,refitGuns,partsCost,assigned,fitGatling,gatlingPrice,fitIncendiary,incendiaryPrice,loadedAmmo} from './mounts.js'
 import {createOrdnance,gunLine,closestMount} from './ordnance.js'
 import {renderOrdnance,gunCamera,drawSight} from './gunview.js'
 import {updateShip} from './ship.js'
@@ -10,6 +10,7 @@ import {gunsOnSide,gunManned} from './stations.js'
 import {freePoint} from './traversal.js'
 import {deckCrew,watchTargets,dropWatch} from './crew.js'
 import {batteryReadiness,fire,shots,flightTime,mountPath} from './battle.js'
+import {upgradeVoyage} from './empire.js'
 import {firearms} from './firearms.js'
 
 const noop=()=>{}
@@ -283,6 +284,65 @@ test('Gatling installation uses one real station, charges once and keeps the oth
  const rotor=root.getObjectByName('Six rotating barrels')
  assert.ok(rotor&&rotor.geometry.attributes.position.array.every(Number.isFinite))
 })
+test('Gatling shot keys, the sight and the live drum respect the paid feed on this rail only',()=>{
+ const {g,h,v,ord,s}=rotaryStation(),side=Math.sign(v.x)
+ const shot=()=>{
+  const {muzzle,dir}=gunLine(s,v)
+  return mountPath(s,v,muzzle,dir)
+ }
+ ord.key(h,'f')
+ for(const [key,ammo] of [['1',0],['l',2],['l',0],['3',0]]){
+  ord.key(h,key)
+  assert.equal(shot().ammo,ammo)
+ }
+ v.load=2 // A stale selection cannot bypass the upgrade.
+ assert.equal(shot().ammo,0)
+ ord.key(h,' ');ord.key(h,' ',false)
+ assert.equal(g.balls.at(-1).ammo,0)
+ ord.key(h,'f')
+ assert.equal(incendiaryPrice,60000)
+ g.gold=incendiaryPrice-1
+ assert.match(fitIncendiary(g,s,side),/Need/)
+ assert.equal(g.gold,incendiaryPrice-1)
+ g.gold=incendiaryPrice*2+gatlingPrice
+ assert.match(fitIncendiary(g,s,-side),/Rig a Gatling/)
+ g.dock=null
+ assert.match(fitIncendiary(g,s,side),/friendly yard/)
+ g.dock=0
+ assert.match(fitGatling(g,s,-side),/rigged/)
+ assert.match(fitIncendiary(g,s,side),/feed fitted/)
+ assert.equal(shot().ammo,0)
+ assert.match(fitIncendiary(g,s,side),/already fitted/)
+ assert.equal(g.gold,incendiaryPrice)
+ const other=s.topGuns.find(u=>u!==v&&u.type==='gatling')
+ other.load=2
+ assert.equal(loadedAmmo(other),0)
+ g.t+=1
+ ord.key(h,'f');ord.key(h,'3')
+ assert.match(ord.hud(h),/Incendiary/)
+ assert.equal(shot().ammo,3)
+ ord.key(h,' ');ord.key(h,' ',false)
+ assert.equal(g.balls.at(-1).ammo,3)
+ ord.key(h,'l')
+ assert.match(ord.hud(h),/Solid/)
+})
+test('Saved Gatlings keep paid feeds, migrate old scatter and retire free heated rounds',()=>{
+ for(const [paid,load,ammo] of [[false,1,0],[false,2,2],[true,2,3]]){
+  const {g,s,v}=rotaryStation()
+  g.worldVersion=2
+  if(paid){g.gold=incendiaryPrice;fitIncendiary(g,s,Math.sign(v.x))}
+  else delete v.incendiary
+  v.load=load;v.rounds=16
+  g.balls=[{source:s.id,gun:v.id,crewDamage:62,power:paid?.01:.34,ammo:3}]
+  const saved=upgradeVoyage(upgradeVoyage(JSON.parse(JSON.stringify(g))))
+  const gun=saved.ships[0].topGuns.find(u=>u.id===v.id)
+  assert.equal(loadedAmmo(gun),ammo)
+  assert.equal(gun.rounds,16)
+  assert.equal(gun.incendiary,paid)
+  assert.equal(saved.balls[0].ammo,paid?3:0)
+  assert.equal(saved.balls[0].power,patterns.gatling.power)
+ }
+})
 test('Holding fire cranks the barrels, stops on release or injury, and never bypasses a drum reload',()=>{
  const {g,h,v,ord,s}=rotaryStation(),root=new Group()
  const tick=n=>{for(let i=0;i<n;i++){g.t+=.02;ord.update(h,.02)}}
@@ -325,6 +385,23 @@ test('Gatling rounds strike sailors or hulls along the aimed line',t=>{
  }
 })
 
+test('A mounted Gatling needs three accurately aimed drums and two reloads to open a fresh hull',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ const {s,b,h,v,ord,g}=rotaryStation(),hp=b.hp,start=g.t
+ b.x=-49;b.z=v.z;b.a=s.a=0
+ ord.key(h,'f');v.elevation=-.093
+ for(let i=1;i<=144;i++){
+  if(v.empty)ord.key(h,'r')
+  g.t=Math.max(g.t,v.ready)
+  ord.key(h,' ');ord.key(h,' ',false)
+  shots(g,.4)
+  if(i===48)assert.ok(hp-b.hp>3&&hp-b.hp<4)
+  assert.equal(b.holes.length,i===144?1:0)
+ }
+ assert.ok(g.t-start>28)
+ assert.equal(b.fire,0)
+})
+
 test('A low Gatling shot hits a cutter and the gun accepts an immediate partial reload',t=>{
  t.mock.method(Math,'random',()=>.5)
  const {g,h,s,v,ord}=rotaryStation()
@@ -334,7 +411,7 @@ test('A low Gatling shot hits a cutter and the gun accepts an immediate partial 
  ord.key(h,' ');ord.key(h,' ',false);ord.key(h,'r')
  assert.equal(v.rounds,48);assert.equal(v.ready,g.t+patterns.gatling.reload)
  shots(g,.32)
- assert.ok(boat.hp<80)
+ assert.ok(boat.hp<80&&boat.hp>79.8)
 })
 
 test('Every manual mount can turn past the stern in either direction and return to its heading',()=>{

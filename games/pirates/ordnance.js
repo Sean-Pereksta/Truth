@@ -1,7 +1,7 @@
 import {Vector3} from '../stonefall/three.module.js'
 import {active,ammo,clamp,dist,enemy,flagship,wrap} from './voyage.js'
 import {batteryReadiness,fire,fireMount,gunRange,siegeAim,siegeTarget} from './battle.js'
-import {assigned,operated,deckGuns,gunLine,gunnerPost,mendParts,patterns} from './mounts.js'
+import {assigned,operated,rackFor,loadedAmmo,deckGuns,gunLine,gunnerPost,mendParts,patterns} from './mounts.js'
 export {gunLine} from './mounts.js'
 import {freePoint} from './traversal.js'
 
@@ -34,8 +34,9 @@ function reload(g,v,master=false){
 }
 function loadName(v){
  if(v.type==='siege')return 'Siege ball'
- const spec=patterns[v.type]
- return ammo[spec.rack[v.load]]
+ const n=loadedAmmo(v)
+ if(v.type==='gatling')return n===3?'Incendiary':n===2?'Scatter':'Solid'
+ return ammo[n]
 }
 function locateOperator(h,v){
  const {x,z}=gunnerPost(v)
@@ -126,7 +127,7 @@ function automatic(g,s,b,dt,fight,fx){
   if(Math.abs(wrap(yaw-v.yaw))>.025||Math.abs(v.elevation-elevation)>.025)continue
   const {muzzle,dir}=gunLine(s,v)
   if(!clearLane(g,s,b,muzzle,p,close))continue
-  v.load=Math.max(0,spec.rack.indexOf(ammunition))
+  v.load=Math.max(0,rackFor(v).indexOf(ammunition))
   fireMount(g,s,v,muzzle,dir,fx,master)
   if(b&&!b.faction&&v.fired===g.t)b.underFireUntil=g.t+8
   if(!spec.drum)reload(g,v,master)
@@ -200,8 +201,10 @@ export function createOrdnance(g,c,fx,note){
    if(k==='v')c.first=!c.first
    if(k==='q')focus=!focus
    if(k==='l'||/^[1-6]$/.test(k)){
-    const index=k==='l'?(v.load+1)%spec.rack.length:Number(k)-1
-    if(index<spec.rack.length){v.load=index;note(loadName(v)+' · '+spec.name)}
+    const rack=rackFor(v)
+    const index=k==='l'?(v.load+1)%rack.length:Number(k)-1
+    if(index<rack.length){v.load=index;note(loadName(v)+' · '+spec.name)}
+    else if(index===2&&spec.drum)note('Incendiary feed required · Shipyard → Rig cannons')
     else note('No such round in this rack')
    }
    if(k==='r')reload(g,v)
@@ -301,7 +304,7 @@ export function createOrdnance(g,c,fx,note){
    if(spec.drum){
     const feed=v.empty?'Reload drum':v.ready>g.t&&v.loading!=null&&v.rounds===spec.drum?
      'Loading '+Math.ceil(v.ready-g.t)+'s':v.rounds+' / '+spec.drum
-    return '<span><b>Tempest Gatling · '+feed+'</b><br>'+ammo[spec.rack[v.load]]+' · Hold fire · '+Math.round(v.elevation/deg)+'°</span>'
+    return '<span><b>Tempest Gatling · '+feed+'</b><br>'+loadName(v)+' · Hold fire · '+Math.round(v.elevation/deg)+'°</span>'
    }
    const state=v.empty?'R · Reload':v.ready>g.t?'Loading '+Math.round(100*clamp((g.t-v.loading)/(v.ready-v.loading)))+'%':'Ready'
    if(v.type==='siege')return '<span><b>'+spec.name+' · '+state+'</b> · '+Math.round(v.elevation/deg)+'°<br>Siege ball · Aim at the waterline</span>'

@@ -1,3 +1,4 @@
+import {rotaryBoatDamage} from './hull-damage.js'
 import {dist,enemy,hostile} from './voyage.js'
 import {alarm,wallAt,breakWall,works,mounted,bringDown} from './fort.js'
 import {impact,joinSalvo,salvoOf} from './impact.js'
@@ -26,7 +27,7 @@ export function cutterAt(g,b){
 export function hitCutter(g,b,emit){
  const v=cutterAt(g,b)
  if(!v)return false
- v.hp-=([2,9].includes(b.ammo)?59:111)*b.power
+ v.hp-=b.crewDamage?rotaryBoatDamage(b):([2,9].includes(b.ammo)?59:111)*b.power
  emit('wood',b,{x:0,y:1,z:0},.94)
  return true
 }

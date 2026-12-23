@@ -1,5 +1,5 @@
 import {hullHalf,impactZ} from './ship.js'
-import {igniteTimber} from './hull-damage.js'
+import {igniteTimber,ignitionChance} from './hull-damage.js'
 
 // Fire can catch on a rail, fitting or deck. Inboard fires must first
 // reach the nearest strake. Gunport hits char the jamb, never empty air.
@@ -202,10 +202,10 @@ export function hitScenery(g,contact,ball,emit){
  const {s,prop:v}=contact
  const a=ball.ammo,grape=a===2||a===9,shell=a===5||a===8||a===10
  const center=deckLocal(s,ball)
- const amount=grape?Math.min(1,.31+1.8*ball.power):a===1||a===6?.74:1
+ const amount=ball.crewDamage?(grape?.0025:.02):grape?Math.min(1,.31+1.8*ball.power):a===1||a===6?.74:1
  splinter(s,v,amount,emit,ball,center)
  if(!ball.faction)s.lastHit=g.t
- if(a===3)burnWood(s,center,ball.crewDamage?.21:.58)
+ if(a===3)burnWood(s,center,ignitionChance(ball))
  if(shell)s.fire=Math.min(1,s.fire+.025*ball.power)
  if(!grape){
   s.hp=Math.max(0,s.hp-(a===4?4:1.8)*ball.power)

@@ -4,7 +4,7 @@ import {initLook,lookPanel,toggleView,freeLook,sensitivity,mouseFilter} from './
 import {storesPanel,sellStore} from './spoils.js'
 import {targetChest} from './salvage.js'
 import {prizeColors} from './fort.js'
-import {fitGatling} from './mounts.js'
+import {fitGatling,fitIncendiary} from './mounts.js'
 import {loads,fittingRoom,refitGuns} from './batteries.js'
 import {sendBoats,joinBattle,leaveBattle,archive,secure,ready,complement} from './shore-war.js'
 import {advanceShoreStep,launchSave,nearLaunch,restoreLanding,startShoreStep} from './landfall.js'
@@ -913,8 +913,9 @@ function action(data){
   if(a!=='index')fit.index=-1
   return show(panel,true)
  }
- if(what==='gatling'&&panel==='Armament'){
-  note(fitGatling(g,g.ships.find(v=>v.id===+a),+n))
+ if((what==='gatling'||what==='incendiary')&&panel==='Armament'){
+  const install=what==='gatling'?fitGatling:fitIncendiary
+  note(install(g,g.ships.find(v=>v.id===+a),+n))
   return show(panel,true)
  }
  if(what==='fit'&&panel==='Armament'&&visitingPort(g)){

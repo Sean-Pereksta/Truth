@@ -242,12 +242,12 @@ export function createFX(scene,g={}) {
     }
     if(type==='cannon'&&impact.rotary){
       // Nine shots a second. A narrow jet and a little smoke keep the sights open.
-      const heat=impact.burn?0xff3c09:0xff9b32;
+      const heat=impact.burn?0xff3c09:0xffe5ab;
       offset.copy(position).addScaledVector(aim,.13);
       emit(GLOW,offset,cone(3,0,0),.089,heat,1.55,1.55,1.34);
       for(let i=0;i<3;i++){
         offset.addScaledVector(aim,.16);
-        emit(FLAME,offset,cone(4,.15,impact.scatter?1.6:.47),.093,heat,.54-i*.1,.62,1.7,-.75);
+        if(impact.burn)emit(FLAME,offset,cone(4,.15,impact.scatter?1.6:.47),.093,heat,.54-i*.1,.62,1.7,-.75);
         emit(EMBER,offset,cone(12,.7,3),.19,0xffd677,.042,.28,1.55,-.62,-13);
       }
       emit(CLOUD,position,cone(7,.45,.82),.54,0xcdc6b5,.31,.37,.39,2.68,2,2);

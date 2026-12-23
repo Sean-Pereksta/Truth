@@ -2,7 +2,7 @@ import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
 import {marksmanSkill} from './volunteers.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
-import {strikePlank} from './hull-damage.js'
+import {strikePlank,rotaryBoatDamage} from './hull-damage.js'
 import {burnWood,timberImpact} from './scenery.js'
 import {hullHalf,openGunport} from './ship.js'
 import {hullBlock} from './sightline.js'
@@ -363,7 +363,7 @@ export function firearms(g,w,c,fx,melee,note){
   const at=new V().lerpVectors(from,ball,hit.t)
   contact?.copy(at)
   if(hit.hull){
-   strikeLaunch(at,Math.max(1,Math.round((ball.power??1)*65)))
+   strikeLaunch(at,ball.crewDamage?rotaryBoatDamage(ball):Math.max(1,Math.round((ball.power??1)*65)))
    return true
   }
   const u={...hit.target.unit,x:hit.target.unit.x-ball.vx,z:hit.target.unit.z-ball.vz,foe:!hit.target.foe,hero:false}

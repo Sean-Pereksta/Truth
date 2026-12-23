@@ -40,7 +40,12 @@ export function breach(s,x,y,z,size,time,forced=false){
  return hole
 }
 
-// Three solid rounds, two heavy hits or a sustained burst can force a
+// One drum's worth of concentrated Gatling hits wears a plank like one
+// solid cannonball. Pellets cannot pierce planks. Only fire shot can ignite.
+export const ignitionChance=b=>b.ammo===3?(b.crewDamage?.035:.58):0
+export const rotaryBoatDamage=b=>b.ammo===2?.012:.12
+
+// Three solid cannonballs, two heavy hits or sustained fire can force a
 // breach even when none of the individual shots rolled an instant hole.
 export function strikePlank(s,at,size,force,time,charred=false){
  const {x,y,z}=at
