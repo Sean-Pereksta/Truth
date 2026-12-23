@@ -276,6 +276,14 @@ function outfit(color,cap,v,light,specialist,grade,role,helm=false){
 export function makePirate(color,captain=false,variant=0,ambient=false,specialist=false,grade=1,role=null){
   return sailor(color,captain,variant,ambient,specialist,grade,role);
 }
+// Three still walks every bone under an invisible Group on each scene update.
+// A batched watch needs only local positions. Direct muzzle queries use
+// updateWorldMatrix on their own parent chain, even between render passes.
+class DeckWatch extends T.Group{
+  updateMatrixWorld(force){
+    if(this.visible)super.updateMatrixWorld(force);
+  }
+}
 function sailor(color,captain,variant,ambient,specialist=false,grade=1,role=null){
   const group=new T.Group(),v=Math.abs(variant|0)%6;
   const body=new T.SkinnedMesh(outfit(color,captain,v,ambient,specialist,grade,role),cloth);
@@ -930,7 +938,8 @@ function advance(m,s,dt,time){
 export function deckCrew(group,s,time,dt,detail,budget=Infinity){
   let watch=watches.get(group);
   if(!watch){
-    const crew=new T.Group();crew.name='Deck watch';group.add(crew);
+    const crew=new DeckWatch();crew.name='Deck watch';group.add(crew);
+    group.userData.watchNode=crew;
     if(!losses.has(s))losses.set(s,new Map());
     watches.set(group,watch={crew,people:[],line:new Map(),holes:[],losses:losses.get(s)});
   }

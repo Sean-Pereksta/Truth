@@ -1,5 +1,5 @@
 import * as T from '../stonefall/three.module.js'
-import {firingLine} from './crew.js'
+import {firingLine,watchTargets} from './crew.js'
 import {roleAt} from './soldiers.js'
 import {hullHalf} from './ship.js'
 
@@ -12,6 +12,39 @@ export function detailAt(distance,ship,q,attended,previous){
 }
 export function crewRadius(q){
  return Math.max(375,q.crewRange+220)
+}
+
+const frustum=new T.Frustum(),projection=new T.Matrix4(),bounds=new T.Sphere()
+// Use this frame's final camera, including zoom, launch and boarding views.
+// Keep nearby decks, falling masts and wrecks conservative. The temporary
+// visibility changes must never leak into targeting or the next viewport.
+export function drawFleet(renderer,scene,camera,visible,horizon,time){
+ camera.updateMatrixWorld()
+ frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+ const hidden=[]
+ try{
+  for(const {s,root,batch,distant} of visible){
+   if(root.userData.detail!==2&&!s.sinking){
+    bounds.center.copy(root.position)
+    bounds.radius=s.length*1.2+10
+    if(!frustum.intersectsSphere(bounds)){
+     if(root.visible){root.visible=false;hidden.push(root)}
+     continue
+    }
+   }
+   if(distant)horizon.draw(root,s,time)
+   if(batch){
+    const watch=root.userData.watchNode
+    horizon.draw(root,s,time,watchTargets(s))
+    watch.visible=false
+    hidden.push(watch)
+   }
+  }
+  horizon.finish()
+  renderer.render(scene,camera)
+ }finally{
+  for(const node of hidden)node.visible=true
+ }
 }
 
 // Beyond individual combat range draw the actual surviving ranks in two

@@ -234,9 +234,10 @@ export function simulate(g,dt,note,sound,launch){
   for(const a of g.ships){
    if(!active(a))continue
    for(const b of neighbors(a)){
-    if(b.id<=a.id||!active(b)||linkedPair(a,b)||pairs.some(({link,f})=>a===f&&b===link||a===link&&b===f))continue
+    if(b.id<=a.id)continue
     const limit=(a.length+b.length)*.76
     if(Math.abs(a.x-b.x)>limit||Math.abs(a.z-b.z)>limit)continue
+    if(!active(b)||linkedPair(a,b)||pairs.length&&pairs.some(({link,f})=>a===f&&b===link||a===link&&b===f))continue
     if(collideShips(g,a,b,pass?0:dt)){
      touched=true
      resolvePier(g,a);resolvePier(g,b)

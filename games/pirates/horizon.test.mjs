@@ -1,8 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {initPreferences,changeGraphics} from './preferences.js'
-import {detailAt,crewRadius} from './horizon.js'
-import {classes,commission,flagship,gunWatch,newGame} from './voyage.js'
+import {detailAt,crewRadius,drawFleet,distantWatch} from './horizon.js'
+import {classes,commission,flagship,gunWatch,newGame,spawn} from './voyage.js'
+import {Group,Scene,PerspectiveCamera,Vector3} from '../stonefall/three.module.js'
+import {makeShip} from './ship.js'
+import {deckCrew,watchTargets,aimWatch,muzzle} from './crew.js'
+import {deckLocal} from './scenery.js'
 import {upgradeVoyage} from './empire.js'
 
 test('Crowding never strips nearby ships of sails, visible hands and armaments, even on Low',()=>{
@@ -33,4 +37,79 @@ test('New commissions carry a full fighting line while saved crews and losses su
  assert.equal(s.musketeers,2)
  assert.equal(s.musketBerths,27)
  assert.equal(JSON.stringify(s.squads),before)
+})
+
+test('A culled ship keeps its rolling hit frame and returns on the next camera turn',()=>{
+ const scene=new Scene(),camera=new PerspectiveCamera(56,1,.06,2500)
+ const s=spawn({ships:[],serial:0},2,0,0),root=makeShip(s,0)
+ s.view=root
+ scene.add(root)
+ const child=root.children[0],horizon=distantWatch(scene)
+ const shown=[]
+ const renderer={render(){
+  scene.updateMatrixWorld()
+  shown.push(root.visible)
+ }}
+ function draw(){
+  horizon.begin()
+  drawFleet(renderer,scene,camera,[{s,root,distant:true}],horizon,0)
+  assert.ok(root.visible)
+ }
+ root.position.set(12,3,300)
+ root.rotation.set(.14,.8,-.2)
+ draw()
+ assert.equal(root.matrixWorld.elements[14],300)
+ assert.equal(child.matrixWorld.elements[14],0)
+ const local=new Vector3(2,4,1)
+ const hit=deckLocal(s,local.clone().applyMatrix4(root.matrix))
+ assert.ok(local.distanceTo(hit)<1e-9)
+ assert.equal(scene.getObjectByName('Distant sailors').count,0)
+ camera.rotation.y=Math.PI
+ draw()
+ assert.deepEqual(shown,[false,true])
+ assert.equal(child.matrixWorld.elements[14],300)
+ assert.ok(scene.getObjectByName('Distant sailors').count>0)
+})
+
+test('Batched ship faces retain the lighting normals of the original triangles',()=>{
+ const s=spawn({ships:[],serial:0},10,0,0)
+ const geometry=makeShip(s,0).userData.fittings.mesh.geometry
+ const original=geometry.attributes.normal.array.slice()
+ geometry.computeVertexNormals()
+ const reference=geometry.attributes.normal.array
+ assert.ok(original.every((n,i)=>Math.abs(n-reference[i])<1e-6))
+})
+
+test('Batched sailors skip bone traversal but retain live muzzles, aim and reload',()=>{
+ const scene=new Scene(),camera=new PerspectiveCamera(56,1,.06,2500)
+ const s=spawn({ships:[],serial:0},10,0,0),root=new Group()
+ root.userData.detail=1
+ root.position.z=-160
+ scene.add(root)
+ s.musketeers=3
+ deckCrew(root,s,1,.05,1)
+ const horizon=distantWatch(scene),entry={s,root,batch:true}
+ const marksmen=()=>watchTargets(s).filter(v=>v.specialist)
+ const [rifle]=marksmen()
+ assert.ok(aimWatch(s,rifle,'aim'))
+ const original=muzzle(rifle.actor)
+ const renderer={render(){scene.updateMatrixWorld()}}
+ const draw=()=>{horizon.begin();drawFleet(renderer,scene,camera,[entry],horizon,1)}
+ root.position.x=8
+ draw()
+ assert.equal(rifle.actor.matrixWorld.elements[12],rifle.x)
+ assert.ok(scene.getObjectByName('Distant musketeers').count>=3)
+ assert.ok(Math.abs(muzzle(rifle.actor).x-original.x-8)<1e-9)
+ assert.equal(marksmen().length,3)
+ assert.ok(aimWatch(s,rifle,'fire'))
+ assert.ok(marksmen()[0].reloading)
+ entry.batch=false
+ root.position.x=10
+ draw()
+ assert.equal(rifle.actor.matrixWorld.elements[12],rifle.x+10)
+ assert.equal(scene.getObjectByName('Distant musketeers').count,0)
+ entry.batch=true
+ renderer.render=()=>{throw Error('renderer interrupted')}
+ assert.throws(draw,/renderer interrupted/)
+ assert.equal(marksmen().length,3)
 })
