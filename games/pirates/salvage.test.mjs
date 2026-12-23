@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newGame,spawn,flagship} from './voyage.js'
 import {assignLoot,targetChest} from './salvage.js'
-import {salvage} from './empire.js'
+import {salvage,upgradeVoyage} from './empire.js'
 import {simulate} from './admiralty.js'
 import {issue,command} from './command.js'
-import {launchTick} from './launch.js'
-import {sendBoats} from './shore-war.js'
+import {launchTick,launchSeats,spareDavits} from './launch.js'
+import {sendBoats,updateLandings} from './shore-war.js'
 
 const noop=()=>{},sound={play:noop}
 const chest=(id,x,z)=>({id,x,z,coins:117,wood:3,drop:'wreck',age:2,collected:null})
@@ -126,4 +126,49 @@ test('A single available port boat rows around its own ship to retrieve starboar
  }
  assert.equal(g.gold,gold+117)
  assert.equal(g.cuttings.length,0)
+})
+
+
+test('Each loot boat occupies a real davit, carries one manifest and pays only on return',()=>{
+ const {g,f,run}=setup(),gold=g.gold,wood=g.wood
+ const one={...chest(1,f.x+75,f.z),materials:{silk:3}}
+ g.loot=[one,chest(2,f.x-85,f.z),chest(3,f.x+130,f.z)]
+ issue(g,'LootBoats')
+ assert.equal(g.cuttings.length,2)
+ assert.equal(launchSeats(f).length,0)
+ assert.equal(spareDavits(f).length,0)
+ const b=g.cuttings.find(b=>b.search.chest===1)
+ Object.assign(b,{x:one.x,z:one.z,lower:0})
+ salvage(g,.01,noop,sound)
+ assert.equal(g.gold,gold)
+ assert.equal(b.cargo.coins,117)
+ assert.equal(g.stores,undefined)
+ const lost=g.cuttings.find(v=>v!==b)
+ lost.hp=0
+ run(15)
+ assert.equal(launchSeats(f).length,1)
+ assert.equal(spareDavits(f).length,1)
+ assert.equal(f.boatsLost||0,0)
+ assert.equal(g.gold,gold+117)
+ assert.equal(g.wood,wood+3)
+ assert.deepEqual(g.stores,{silk:3})
+ assert.equal(g.loot.length,2)
+})
+test('A saved laden launch that sinks loses the cargo, rowers and its original boat',()=>{
+ const {g,f}=setup(),gold=g.gold,crew=f.crew
+ g.loot=[chest(1,f.x+75,f.z)]
+ issue(g,'LootBoats')
+ const b=g.cuttings[0]
+ Object.assign(b,{x:g.loot[0].x,z:f.z,lower:0})
+ salvage(g,.01,noop,sound)
+ const save=upgradeVoyage(JSON.parse(JSON.stringify(g)))
+ assert.equal(save.cuttings[0].cargo.coins,117)
+ save.cuttings[0].hp=0
+ updateLandings(save,.05)
+ const s=flagship(save)
+ assert.equal(save.gold,gold)
+ assert.equal(s.crew,crew-2)
+ assert.equal(launchSeats(s).length,1)
+ assert.equal(spareDavits(s).length,1)
+ assert.equal(save.cuttings.length,0)
 })

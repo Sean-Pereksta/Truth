@@ -30,13 +30,20 @@ export const gunsOnSide=(s,side)=>layout(s)[side]||[]
 export const gunStation=(s,side,level,index)=>gunsOnSide(s,side).find(v=>v.level===level&&v.index===index)
 
 export function gunManned(s,gun){
- if(!gun||s.batteries?.[gun.id]?.damage>=1||s.sinking||!s.crew||gun.level>s.crew||s.detachedGuns?.has(gun.id)||s.vacancies?.[gun.id]!=null)return false
+ if(!gun||s.split||s.batteries?.[gun.id]?.damage>=1||s.sinking||!s.crew||gun.level>s.crew||s.detachedGuns?.has(gun.id)||s.vacancies?.[gun.id]!=null)return false
  if(1.28+s.flood*(s.deck-1)>=gun.portY)return false
  // Distribute a thin watch along the battery, keeping its positions stable.
  const duty=dutyCounts(s)
  if(!duty.free)return false
  const share=clamp(s.crew/(classes[s.kind].crew*.67))*duty.free/s.crew*
   ({Repair:.4,Pumps:.33,Sail:.63}[s.order]??1)
+ // Reserve distinct people for upper mounts and alternating port and
+ // starboard stations. One remaining hand cannot fire an entire battery.
+ if(s.faction){
+  const below=duty.free-Math.min(s.topGuns?.length??0,Math.max(1,Math.floor(duty.free*.26)))
+  const index=gunsOnSide(s,gun.side).indexOf(gun)
+  if(index<0||index*2+Number(gun.side>0)>=below)return false
+ }
  const n=Math.max(1,Math.floor(gun.count*share))
  return Math.floor((gun.index+1)*n/gun.count)>Math.floor(gun.index*n/gun.count)
 }

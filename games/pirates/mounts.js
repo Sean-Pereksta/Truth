@@ -7,7 +7,7 @@ import {Vector3} from '../stonefall/three.module.js'
 // Mount coordinates are ship-local. An angle of zero points straight forward.
 // Rack order also defines the number keys available at each station.
 const mount=(name,arc,reload,speed,power,rack,length=1.25)=>
- ({name,arc:arc*Math.PI/360,reload,speed,power,rack,length})
+ ({name,arc:Math.PI,autoArc:arc*Math.PI/360,reload,speed,power,rack,length})
 export const patterns={
  light:mount('Light swivel',270,3.5,66,.48,[2,9,0],.96),
  heavy:mount('Heavy swivel',180,4.8,75,.78,[2,9,0,10]),
@@ -85,11 +85,17 @@ export function deckGuns(s){
  return list
 }
 export function assigned(s,v,t){
- if(!s.crew||v.damage>=1||s.sinking||v.manual||t<(v.relief||0))return false
+ if(!s.crew||s.split||s.detachedMarks||v.damage>=1||s.sinking||v.manual||t<(v.relief||0))return false
  const i=Number(v.id.slice(3)),n=s.topGuns.length
  // Reduced watches cover both rails, starting with anti-boarding stations.
  const {free}=dutyCounts(s)
  return free>0&&(2*(i%Math.ceil(n/2))+(i>=Math.ceil(n/2)?1:0))<Math.max(1,Math.floor(free*.26))
+}
+// When an enemy deck is rendered, only a live, visible gunner at this
+// fitting can fire. At distance the same roster assignment is authoritative.
+export function operated(s,v,t){
+ if(!assigned(s,v,t))return false
+ return !s.faction||!s.view||!s.gunWatch||s.gunWatch.some(u=>u.mount===v&&u.hp>0&&u.actor.visible)
 }
 export function gunState(s,id){
  const states=s.batteries??={}

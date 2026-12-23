@@ -16,9 +16,12 @@ export function launchSeats(s,includeEmpty=false){
  return seats
 }
 export const launchSeat=s=>launchSeats(s)[0]||null
+// Returning tenders own their davit even while the boat is at sea.
+export const spareDavits=s=>launchSeats(s,true).filter(v=>v.empty&&!(s.lootDavits&(1<<v.index)))
 export function restockBoats(s){
- const count=boatCapacity(s)-launchSeats(s).length
- delete s.emptyDavits
+ const count=spareDavits(s).length
+ if(s.lootDavits)s.emptyDavits=s.lootDavits
+ else delete s.emptyDavits
  return count
 }
 function onDeck(h){
@@ -264,7 +267,7 @@ export function recoverBoat(g,h,target){
  const b=h?.launch
  if(!target||!b||target!==alongside(g,h))return 'Come alongside a ship before climbing'
  if(!target.faction){
-  const empty=launchSeats(target,true).filter(v=>v.empty)
+  const empty=spareDavits(target)
   const slot=empty.find(v=>b.originId===target.id&&v.index===b.index)||empty[0]
   if(slot)target.emptyDavits&=~(1<<slot.index)
  }

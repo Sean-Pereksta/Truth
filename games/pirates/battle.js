@@ -4,7 +4,7 @@ import {engagePort,hitCutter,shoreImpact} from './coastal-fire.js'
 import {weapon,supports} from './batteries.js'
 import { active, breach, clamp, dist, enemy, hullOverlap, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
-import { assigned, deckGuns, gunLine, gunState, patterns } from './mounts.js'
+import { operated, deckGuns, gunLine, gunState, patterns } from './mounts.js'
 import { Vector3 } from '../stonefall/three.module.js'
 import { sceneryHit, hitScenery, deckLocal, timberImpact } from './scenery.js'
 import { hullHalf, impactZ, mastLocations, mastPart, deckObstacles } from './ship.js'
@@ -40,7 +40,7 @@ export function broadside(s,target){
   const {x,z}=local(s,b),side=x<0?-1:1
   if(s.kind===20){
     const error=Math.atan2(-x,deckGuns(s)[0].z-z),distance=dist(s,b)
-    return {side:0,error,distance,aligned:Math.abs(error)<=patterns.siege.arc&&distance<=320}
+    return {side:0,error,distance,aligned:Math.abs(error)<=patterns.siege.autoArc&&distance<=320}
   }
   const error=-side*Math.atan2(z,Math.abs(x))
   const span=b.length ? Math.abs(Math.cos(s.a-b.a))*b.length*.5+Math.abs(Math.sin(s.a-b.a))*b.beam*.5 : 12
@@ -52,7 +52,7 @@ export function batteryReadiness(g,s,side,row=0){
   let wait=Infinity,ready=0,total=0
   if(s.kind===20){
     const v=deckGuns(s)[0]
-    if(assigned(s,v,g.t)&&!v.empty){
+    if(operated(s,v,g.t)&&!v.empty){
       wait=Math.max(0,Math.max(v.ready,s.disruptedUntil||0)-g.t)
       ready=wait===0?1:0
     }
@@ -189,7 +189,7 @@ export function siegeAim(s,target){
   }else dir.applyAxisAngle(new Vector3(0,1,0),-s.a)
   dir.normalize()
   const yaw=Math.atan2(-dir.x,-dir.z),elevation=Math.asin(dir.y)
-  if(Math.abs(yaw)>spec.arc||elevation<-.29||elevation>.54)return
+  if(Math.abs(yaw)>spec.autoArc||elevation<-.29||elevation>.54)return
   return {yaw,elevation}
 }
 
@@ -207,7 +207,7 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
   }
   if(s.kind===20){
     const v=deckGuns(s)[0]
-    if(!assigned(s,v,g.t))return v.damage>=1?'Siege gun wrecked':'Bow gun unavailable'
+    if(!operated(s,v,g.t))return v.damage>=1?'Siege gun wrecked':'Bow gun unavailable'
     if(v.ready>g.t)return 'Reloading · '+Math.ceil(v.ready-g.t)+'s'
     if(v.empty)return 'Reload the bow gun'
     const aim=siegeAim(s,target)
@@ -215,6 +215,7 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
     Object.assign(v,aim)
     const {muzzle,dir}=gunLine(s,v)
     fireMount(g,s,v,muzzle,dir,emit)
+    if(target?.deck&&!target.faction)target.underFireUntil=g.t+8
     g.balls.at(-1).targetFlag=target?.faction
     v.empty=false;v.loading=g.t;v.ready=g.t+patterns.siege.reload*(1+.55*v.damage)
     if(fort){engagePort(g,target,{source:s.id,faction:s.faction});if(flagship)g.engagedFort=target.id}
@@ -255,6 +256,7 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
     }else broadGun(g,s,gun,ammo,sight,emit,mode!=='full',target?.faction,report)
   }
   if(fort)engagePort(g,target,{source:s.id,faction:s.faction})
+  if(target?.deck&&!target.faction)target.underFireUntil=g.t+8
   if(close)s.closeVolleys=((s.closeVolleys||0)+1)%3
   if(target&&(flagship||target.deck&&target.id===g.flag)){
     g.gunfireUntil=g.t+Math.max(12,rate(s)+2)
@@ -280,6 +282,7 @@ export function mountPath(s,v,muzzle,dir,scatter=0){
 }
 
 export function fireMount(g,s,v,muzzle,dir,emit=noop,pro=false){
+  if(s.faction&&!operated(s,v,g.t))return
   const shot=mountPath(s,v,muzzle,dir,v.manual?0:v.type==='siege'?.0015:pro?.004:.016)
   if(s.id===g.flag&&(v.manual||shot.siege))joinSalvo(shot,salvo(0))
   discharge(g,shot,emit,Math.sqrt(shot.power))

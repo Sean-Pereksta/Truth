@@ -114,13 +114,13 @@ function install(root,s,level){
   helper.rotation.y=v.base
   helper.updateMatrix()
   carriage.setMatrixAt(i,helper.matrix)
-  if(level===2&&(siege||v.defence||v.type==='heavy'&&s.beam>=12)){
+  if(level===2||s.faction&&level===1){
    const actor=makePirate(s.color,false,3+i,true)
    group.add(actor)
    operators.push({actor,mount:v,level:0,index:60+i,hp:100,variant:i})
   }
  }
- const watch=[]
+ const watch=root.userData.gunners=[]
  Object.defineProperty(s,'gunWatch',{value:watch,configurable:true})
  const state={guns,group,barrels,staff,operators,helper,watch}
  built.set(root,state)
@@ -131,8 +131,9 @@ export function renderOrdnance(root,s,time,level){
  const state=built.get(root)||install(root,s,level)
  const {guns,group,barrels,staff,operators,helper,watch}=state
  group.visible=!s.split
+ if(level<2&&time-state.updated<.12&&group.visible)return
  watch.length=0
- if(!group.visible||level<2&&time-state.updated<.12)return
+ if(!group.visible)return
  state.updated=time
  staff.count=0
  for(let i=0;i<guns.length;i++){
@@ -160,12 +161,12 @@ export function renderOrdnance(root,s,time,level){
  if(staff.count)staff.instanceMatrix.needsUpdate=true
  for(const u of operators){
   const {mount:v,actor}=u
-  actor.visible=assigned(s,v,time)&&s.crew>operators.length&&!s.detachedMarks
+  actor.visible=assigned(s,v,time)
   if(!actor.visible)continue
   if(v.yaw!==u.a){
    const {x,z}=gunnerPost(v)
    const p=freePoint(s,0,x,z)
-   if(!p){actor.visible=false;continue}
+   if(!p){actor.visible=false;u.a=undefined;continue}
    u.x=p.x;u.y=s.deck;u.z=p.z;u.a=v.yaw
    actor.position.set(u.x,u.y,u.z)
    actor.rotation.y=u.a

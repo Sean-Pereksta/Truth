@@ -628,7 +628,7 @@ export function firearms(g,w,c,fx,melee,note){
   const fields=new Map()
   for(const t of targets){
    const u=t.unit,s=t.host
-   if(!t.watch)continue
+   if(!t.watch||g.controlsShip&&!g.controlsShip(s))continue
    if(!u.musket||u.reloading||t.dead){aiming.delete(u.actor);continue}
    if(s.musketOrder==='Hold'||s.soldierOrder==='cover'){aiming.delete(u.actor);continue}
    let field=fields.get(s)
@@ -671,6 +671,7 @@ export function firearms(g,w,c,fx,melee,note){
     (inexperienced?1.38+clamp((d-22)/105)*.54:1)
    p.x+=(Math.random()-.5)*spread;p.z+=(Math.random()-.5)*spread
    p.y+=(Math.random()-.5)*spread*.72+.5*gravityOf()*(d/ballSpeed)**2
+   if(aim.host.deck&&!aim.host.faction&&s.faction)aim.host.underFireUntil=g.t+8
    launch(u,s,from,p,t.foe,true)
   }
  }

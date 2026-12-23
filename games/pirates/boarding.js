@@ -87,6 +87,20 @@ export function muster(flag,opponent,side,defending=false,solo=false){
 
 export function releaseParty(f){f.released=true}
 
+// Send commits the same sailors as Board. The captain remains a target on
+// the home deck, and only a living raider can establish a foothold.
+export function sendParty(f,h){
+ if(!f||f.released||f.defending||h?.host!==f.flag||!f.members.some(u=>!u.foe&&u.hp&&u.lane))return false
+ h.foe=false
+ f.hero=h;f.sent=true
+ releaseParty(f)
+ return true
+}
+export function landedOnEnemy(f,h){
+ if(h.host!==f.opponent||f.defending||f.landed)return
+ f.hero=h;f.landed=true;f.bracedUntil=f.t+3
+}
+
 function relief(s,station,foe){
  const i=station.index,marksman=!station.assault&&i%3===1
  const grade=station.assault?gradeAt(s,'assault',i):1
@@ -195,7 +209,7 @@ export function landCaptain(f,h){
     !sw||sw.target!==f.opponent||sw.p!==1||!active(f.opponent))return false
  const b=f.opponent
  Object.assign(h,{host:b,x:sw.to.x,y:b.deck,z:sw.to.z,swing:null,action:'idle',phase:0,foe:false})
- f.hero=h;f.dodge=1.2;f.landed=true
+ landedOnEnemy(f,h)
  return true
 }
 
@@ -372,12 +386,14 @@ export const crewLeft=s=>Math.max(0,s.crew)+(s.assault||0)+(s.musketeers||0)
 // Defeating the armed party brings the remaining watch to surrender. If
 // nobody survives, draw a prize crew from the flagship's actual roster.
 export function awardPrize(g,f){
- if(!f?.landed||!f.released||f.defending||f.result!=='win')return false
+ const remote=f?.sent&&!f.cutOff&&f.hero.host===f.flag&&f.hero.hp>0&&!f.hero.swimming&&
+  f.units.some(u=>!u.foe&&u.hp>0&&u.host===f.host&&!u.swimming)
+ if(!f?.landed&&!remote||!f.released||f.defending||f.result!=='win')return false
  const {flag,opponent:b}=f
  if(f.solo&&(g.launchRaid!==b.id||!f.hero.hp||f.hero.swimming))return false
  if(f.cutOff&&(g.cutOff!==b.id||!f.hero.hp||f.hero.swimming))return false
  const rescue=(f.solo||f.cutOff)&&flag.sinking
- if(g.link!==b.id||!g.ships.includes(b)||flagship(g)!==flag||f.host!==b||f.hero.host!==b||
+ if(g.link!==b.id||!g.ships.includes(b)||flagship(g)!==flag||f.host!==b||!remote&&f.hero.host!==b||
     f.hero.swing||!rescue&&!active(flag)||!active(b)||!b.faction||!hostile(g,b))return false
  if(f.members.some(u=>u.foe&&u.hp>0)&&
     !(!f.cutOff&&f.surrendered&&f.resolve===0&&f.zones.filter(z=>z.progress===1).length>=2))return false
@@ -385,6 +401,7 @@ export function awardPrize(g,f){
  if(b.kind===19)g.bossDead=true
  finishHunt(g,b,true)
  if(b.assignments?.automatic)delete b.assignments
+ if(g.captains)b.owner=g.seat
  b.faction=0;b.color=flag.color;b.mission='Follow';b.order='Repair'
  delete b.training;delete b.squads;delete b.task;delete b.orderTarget
  b.prize=true;b.survivors=b.crew

@@ -7,7 +7,7 @@ const galleries=new Set([8,12,16,17,18,19,21,22])
 const width=s=>s.beam*.5+(galleries.has(s.kind)?2.35:1)
 const mass=s=>s.length*s.beam*(2+s.rows)
 const inertia=s=>mass(s)*(s.length*s.length+s.beam*s.beam)
-const anchored=(g,s)=>g.dock!=null&&s.id===g.flag
+const anchored=(g,s)=>(g.captains||[g]).some(v=>v.dock!=null&&s.id===v.flag)
 function share(g,a,b){
  if(anchored(g,a))return 0
  if(anchored(g,b))return 1

@@ -90,6 +90,7 @@ export function spawn(g,kind,x,z,faction=0){
  let s={...k,id,kind,x,z,faction,color:colors[faction],name:kind>=20?k.name:names[(id*7)%names.length]+' '+id,a:0,speed:0,sail:0,max,hp:max,
  assault:faction?Math.min(4,Math.floor(kind/4)):0,musketeers:faction?gunWatch(kind,id):0,
  deck:k.rows*2.65+1.25,rig:1,flood:0,fire:0,holes:[],scars:[],sinking:0,lastPort:-20,lastStarboard:-20,order:'Battle',mission:'Follow',water:Array(k.rows*3).fill(0),refit:[0,0,0,0,0,0],xp:0,patrol:id%32}
+ if(!faction&&g.seat!=null)s.owner=g.seat
  g.ships.push(s);return s
 }
 export function newGame(){
@@ -131,15 +132,22 @@ export function stationFleet(g,p){
   if(kind===19)ship.name='Dread Admiral'
  }
 }
-export const flagship=g=>g.ships.find(s=>s.id===g.flag),fleet=g=>g.ships.filter(s=>!s.faction&&!s.sinking)
+export const flagship=g=>g.ships.find(s=>s.id===g.flag),fleet=g=>g.ships.filter(s=>!s.faction&&!s.sinking&&(g.seat==null||g.seat===(s.owner??0)))
 export const hostile=(g,s)=>s&&g.war.includes(s.faction)
 // A shore visit opens local services without anchoring or protecting the flagship.
 export function visitingPort(g){
  const p=g.ports?.[g.shoreVisit??g.dock]
  return p&&!hostile(g,p)?p:null
 }
-export const enemy=(g,s,b)=>s.faction===0||s.faction===g.league?hostile(g,b):
- b.faction===0||b.faction===g.league?hostile(g,s):rival[s.faction]===b.faction
+export function enemy(g,s,b){
+ if(g.captains){
+  const owner=o=>g.captains[o.owner??g.ships.find(v=>v.id===o.source)?.owner??g.seat]
+  if(!s.faction)return hostile(owner(s),b)
+  if(!b.faction)return hostile(owner(b),s)
+ }
+ return s.faction===0||s.faction===g.league?hostile(g,b):
+  b.faction===0||b.faction===g.league?hostile(g,s):rival[s.faction]===b.faction
+}
 export const active=s=>!s.sinking&&s.hp>0
 export const capacity=s=>(s.kind===8?180:30+s.kind*5)+25*s.refit[5]
 export const specialty=p=>p.id%goods.length
@@ -165,6 +173,7 @@ export function diplomacy(g,i,mode){
  }else if(mode==='leave')g.league=0
  else if(mode==='war'){if(i===g.league)g.league=0;if(!g.war.includes(i))g.war.push(i)}
  else if(mode==='peace'&&g.gold>=400&&i!==5){g.gold-=400;g.war=g.war.filter(n=>n!==i)}
+ if(g.captains)flagship(g).color=colors[g.league]
  g.target=null
 }
 export function trade(g,p,i,n){

@@ -8,7 +8,7 @@ export function fallenHand(s,station){
 }
 export function dutyCounts(s){
  let away=0
- if(s.detached instanceof Set)for(const id of s.detached)
+ if(s.detached?.has)for(const id of s.detached)
   if(!/^(assault|marks):/.test(id)&&!s.detached.fallen?.has(id))away++
  const crew=hands(s.crew),remaining=Math.max(0,crew-away)
  const r=hands(s.assignments?.repair),p=hands(s.assignments?.pumps)

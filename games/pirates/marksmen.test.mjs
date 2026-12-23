@@ -115,7 +115,7 @@ test('Only elite marksmen can hit a sailor when the ships are 153 m apart',t=>{
   const {g,s,b,step}=ships({hires:1,shown:true,onHit:(kind,v)=>{if(kind==='blood')fallen.push(v)}})
   s.musketeers=0
   if(port)purchase(g,g.ports[port],'volunteer')
-  else purchase(g,g.ports[0],'musketeer',1)
+  else s.musketeers=1
   b.x=distance;b.view.position.x=distance;b.musketeers=1
   s.musketOrder='Deck'
   step(105)

@@ -80,7 +80,7 @@ export function startRaid(g,h,target){
  Object.assign(h,at,{host:s,y:s.deck,level:0,hero:true,foe:false,a:side*Math.PI/2,
   action:'idle',phase:0,move:0,stun:0,attack:null,evade:null,charging:false,
   guarding:false,aiming:false,sprinting:false,pull:0})
- f.hero=h;f.landed=true;f.dodge=1.2
+ f.hero=h;f.landed=true;f.bracedUntil=f.t+3
  releaseParty(f)
  // Keep the encounter ID for victory, retreat and save restrictions. There
  // is no line to the flagship and neither ship should winch toward the other.

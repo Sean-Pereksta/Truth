@@ -1,3 +1,4 @@
+import {gunsOnSide,gunManned} from './stations.js'
 import {alarm} from './fort.js'
 import {infamy} from './notoriety.js'
 import {active,bearing,clamp,dist,enemy,hostile,local,navigate,pier,point,rate,speed,turn,wrap} from './voyage.js'
@@ -271,14 +272,15 @@ function bombard(g,s,p,f,dt){
  if(dist(s,p)>p.r+144){navigate(g,s,p,dt,p.r+112);return}
  turn(s,bearing(s,gate)+side*Math.PI*.5,dt)
  s.sail=0
- if(!aligned||g.t-s[side<0?'lastPort':'lastStarboard']<rate(s)||!p.fort)return
+ const staffed=gunsOnSide(s,side).filter(v=>gunManned(s,v)).length
+ if(!staffed||!aligned||g.t-s[side<0?'lastPort':'lastStarboard']<rate(s)||!p.fort)return
  alarm(g,p,s.id,s.faction)
  infamy(g,s,1,'shellings')
  s.aiAmmo=8;s.gunRange=distance
  if(dist(f,s)<440)fire(g,s,side,p,g.emit)
  else{
   s[side<0?'lastPort':'lastStarboard']=g.t
-  p.fort=Math.max(0,p.fort-.65*Math.min(s.crew,s.guns))
+  p.fort=Math.max(0,p.fort-.65*staffed)
  }
  // Coastal guns answer the nearest attackers, even in an unattended siege.
  if(p.fort&&g.t>(p.counterBattery||0)+6){

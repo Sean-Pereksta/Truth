@@ -1,4 +1,5 @@
 import {storesPanel,priorities} from './spoils.js'
+import {launchSeats} from './launch.js'
 import {lootOrder} from './salvage.js'
 import {dispatchLootBoats} from './shore-war.js'
 // Orders and the admiralty desk. Ships and routes are referenced by ID so that
@@ -107,7 +108,7 @@ function harborDetails(g,f,p){
   const defenders=guards(g,p), enemy=hostile(g,p)
   const target=enemy&&!p.owned
   const power=defenders.reduce((n,s)=>n+s.guns,0)
-  const tools=btn('Plot course','course',p.id)+btn('Sail ×4','fast',p.id)
+  const tools=btn('Plot course','course',p.id)+btn('Sail ×5','fast',p.id)
   let summary=p.owned?'Governor · '+p.policy:p.faction===0?'Charter this port at the governor’s office.':!enemy?'Open for trade. Declare war under Factions to attack.':
       defenders.length?'Sink or capture the guard fleet, or destroy the fort and land marines.':
       'No guards left. Dock to take control.'
@@ -139,7 +140,7 @@ function chart(g,f){
    (region?btn('All waters','world'):'')+btn('Near ship','here')+'</div>'
   html+='<small>'+(region?region.n+'/'+region.ports.length+' held · '+region.ruler+' · '+region.gold+' g/min · '+(region.bonus?'+'+region.bonus+'% dues':'7 ports for +25% dues'):
        held+'/'+g.ports.length+' ports · '+stats.filter(s=>s.bonus).length+' regions ruled · '+gold+' g/min')+'</small>'
-  if(g.course)html+='<div class="atlas-line">To '+esc(g.course.name)+' · '+meters(f,g.course)+(g.fast?' · ×4':'')+btn('Cancel','stop')+'</div>'
+  if(g.course)html+='<div class="atlas-line">To '+esc(g.course.name)+' · '+meters(f,g.course)+(g.fast?' · ×5':'')+btn('Cancel','stop')+'</div>'
   if(g.conflicts?.some(e=>!e.ended)){
     html+='<div class="atlas-register ports">'+g.conflicts.filter(e=>!e.ended).map(e=>
      btn('<span>'+esc(e.name)+'<small>'+e.count+' ships · '+e.crew+' crew · '+meters(f,e)+'</small></span>Intercept','intercept',e.id)
@@ -181,8 +182,8 @@ function ships(g,f){
   const preferences=id=>'<div class="atlas-line"><small>Salvage first</small>'+priorities.map((name,i)=>btn(name,'prefer'+i,id,(id?g.ships.find(s=>s.id===id).lootPreference??g.lootPreference??0:g.lootPreference??0)===i)).join('')+'</div>'
   html+=preferences(0)
   html+=row('Flagship · '+esc(f.name),summary(f))
-  const searching=(g.cuttings||[]).filter(b=>b.salvaging&&b.search).length
-  html+=row('Floating treasure','Loot within 500 m, then resume previous orders. Each boat takes up to two spare sailors.',
+  const searching=(g.cuttings||[]).filter(b=>b.salvaging&&b.search&&(!g.captains||b.source===g.flag)).length
+  html+=row('Floating treasure',launchSeats(f).length+' lifeboats ready · 500 m · Up to two hands per boat · One chest each, paid on return.',
     btn('Send loot boats','LootBoats')+(searching?btn('Recall boats · '+searching,'RecallLoot'):''))
   if(!escorts.length)return html+'<p>Commission ships at a port shipyard or take prizes in boarding combat. They join your fleet as escorts. Come back here to issue individual or fleet orders.</p>'
   html+='<h3>Available escorts</h3><p>Follow the flagship, form a battle line, attack enemies or defend the flagship. Patrols guard the fleet post. Siege attacks its defending fleet and claims a defeated hostile island. Traders earn gold on each delivery between peaceful ports and return to the fleet if war closes either end.</p>'
@@ -214,7 +215,7 @@ export function command(g,tab){
 }
 export function transferCommand(g,s){
   const f=flagship(g)
-  if(s===f)return
+  if(s===f||g.captains&&!fleet(g).includes(s))return
   f.mission=s.mission='Follow'
   resetTactics(f);resetTactics(s)
   release(g,s)

@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,Vector3} from '../stonefall/three.module.js'
 import {flagship,newGame,spawn,pier} from './voyage.js'
-import {purchase,harbor} from './harbor.js'
-import {specialties,roleAt,transferSoldier,orderSoldiers,decorateSoldier} from './soldiers.js'
+import {purchase,harbor,tavernRoster,tavern} from './harbor.js'
+import {hireSoldier,specialties,roleAt,transferSoldier,orderSoldiers,decorateSoldier} from './soldiers.js'
 import {deckCrew,watchTargets,dropWatch,makePirate,pose,muzzle,firingLine} from './crew.js'
 import {musketLimit,assaultLimit} from './stations.js'
 import {clearLine} from './traversal.js'
@@ -12,29 +12,31 @@ import {muster,standDown} from './boarding.js'
 import {marksmanSkill} from './volunteers.js'
 import {firearms} from './firearms.js'
 
-const hire=(g,id)=>purchase(g,g.ports[0],'specialist',specialties.findIndex(r=>r.id===id))
+const roleIndex=id=>specialties.findIndex(r=>r.id===id)
+// Combat fixtures recruit specific roles regardless of today's port roster.
+const hire=(g,id)=>hireSoldier(g,flagship(g),roleIndex(id))
 
 test('Tavern specialties respect money, nearby assignments, and berth limits',()=>{
  const g=newGame(),s=flagship(g),p=g.ports[0],at=pier(p)
  const escort=spawn(g,0,at.x+25,at.z)
  assert.match(harbor(g,p,'Tavern'),/Sharpshooter/)
  purchase(g,p,'recruitShip',escort.id)
- purchase(g,p,'recruitTab',1)
- assert.match(harbor(g,p,'Tavern'),/Pikeman/)
+ assert.match(tavern(g,p,s,'Hire',1),/Pikeman/)
+ const sign=id=>purchase(g,p,'specialist',roleIndex(id))
  const gold=g.gold
- hire(g,'pike');hire(g,'axe')
- assert.equal(escort.assault,2)
- assert.equal(g.gold,gold-85-108)
+ sign('pike');sign('pike')
+ assert.equal(escort.assault,1)
+ assert.equal(g.gold,gold-85)
  assert.equal(s.assault,0)
- assert.deepEqual(escort.squads.assault,['pike','axe'])
- for(let i=2;i<assaultLimit(escort);i++)hire(g,'guard')
- assert.equal(escort.assault,12)
- assert.match(hire(g,'guard'),/full/)
- g.gold=1
- assert.match(hire(g,'naval'),/gold/)
+ assert.deepEqual(escort.squads.assault,['pike'])
+ escort.musketeers=musketLimit(escort)
+ assert.match(sign('sharpshooter'),/full/)
+ escort.musketeers=0;g.gold=1
+ assert.match(sign('sharpshooter'),/gold/)
  escort.x+=600
- assert.match(hire(g,'militia'),/pier/)
+ assert.match(sign('sharpshooter'),/pier/)
  assert.equal(escort.musketeers,0)
+ assert.equal(tavernRoster(g,p).list.length,2)
 })
 
 test('Frigates and ships of the line muster separate, unobstructed stations across both rails',()=>{
@@ -57,44 +59,30 @@ test('Frigates and ships of the line muster separate, unobstructed stations acro
  }
 })
 
-test('A full firing watch can be hired in lots without losing named recruits or overspending',()=>{
- const g=newGame(),s=flagship(g),p=g.ports[0]
- const crew=s.crew,id=specialties.findIndex(r=>r.id==='marine')
- g.gold=4*specialties[id].cost-1
- purchase(g,p,'squad',id)
- assert.equal(s.musketeers,0)
- g.gold=4*specialties[id].cost+70*(musketLimit(s)-4)
- purchase(g,p,'squad',id)
- assert.equal(s.musketeers,4)
- const quote=harbor(g,p,'Tavern').match(/harbor:fillWatch:([0-9]+)/)
- assert.equal(+quote[1],musketLimit(s)-4)
- purchase(g,p,'fillWatch',+quote[1])
- assert.equal(s.musketeers,musketLimit(s))
- assert.equal(g.gold,0)
- assert.equal(s.crew,crew)
- assert.deepEqual(s.squads.musketeers.slice(0,4),['marine','marine','marine','marine'])
+test('Recruitment is finite per port, survives saves and restocks after ten minutes',()=>{
+ const g=newGame(),p=g.ports[0],s=flagship(g),gold=g.gold
+ const list=tavernRoster(g,p).list.slice()
+ assert.notDeepEqual(list,tavernRoster(g,g.ports[1]).list)
+ assert.ok(g.ports.every(v=>tavernRoster(g,v).list.length<=5))
+ for(const {id} of list)purchase(g,p,'specialist',id)
+ const expected=gold-list.reduce((n,r)=>n+specialties[r.id].cost,0)
+ for(const action of ['fillWatch','fillAssault','squad','specialist'])purchase(g,p,action,list[0].id)
+ assert.equal(g.gold,expected)
+ assert.equal(s.assault+s.musketeers,list.length)
+ const save=JSON.parse(JSON.stringify(g))
+ save.t=599
+ assert.equal(tavernRoster(save,save.ports[0]).list.length,0)
+ save.t++
+ assert.ok(tavernRoster(save,save.ports[0]).list.length>=3)
 })
 
-test('Buy assault squads, fill the remaining berths, reload the voyage and transfer beyond six',()=>{
+test('Full assault teams preserve existing hires and transfer beyond six after reloading',()=>{
  const g=newGame(),p=g.ports[0],s=flagship(g)
- const id=specialties.findIndex(r=>r.id==='pike'),crew=s.crew
+ const id=roleIndex('pike'),crew=s.crew
  assert.equal(assaultLimit(s),36)
  assert.match(harbor(g,p,'Shipyard'),/Berths for 40 raiders and 31 musketeers/)
- purchase(g,p,'recruitTab',1)
- assert.ok(harbor(g,p,'Tavern').includes('harbor:squad:'+id))
- g.gold=specialties[id].cost*4-1
- purchase(g,p,'squad',id)
- assert.equal(s.assault,0)
- g.gold=specialties[id].cost*4+32*55
- purchase(g,p,'squad',id)
- assert.equal(s.assault,4)
- const quote=harbor(g,p,'Tavern').match(/harbor:fillAssault:([0-9]+)/)
- assert.equal(+quote[1],32)
- g.gold--
- assert.match(purchase(g,p,'fillAssault',32),/quote/)
- assert.equal(s.assault,4)
- g.gold++
- purchase(g,p,'fillAssault',32)
+ g.gold=specialties[id].cost*36
+ for(let i=0;i<36;i++)hire(g,'pike')
  assert.equal(s.crew,crew)
  assert.equal(g.gold,0)
  assert.equal(s.assault,36)

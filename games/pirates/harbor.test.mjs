@@ -59,7 +59,7 @@ test('Three serial berths per port, parallel production at other ports and a war
 
 test('Reserve contracts refund the correct hands and never create gold',()=>{
   const g=newGame(),p=g.ports[0]
-  purchase(g,p,'reserve',10)
+  g.reserve=10
   const cash=g.gold
   purchase(g,p,'launch',0)
   assert.equal(g.reserve,Math.max(0,10-classes[0].crew))
@@ -81,11 +81,18 @@ test('Recruitment uses the reserve first and rejects enemies, lost vessels and d
   const g=newGame(),p=g.ports[0],pos=pier(p)
   const f=flagship(g),s=spawn(g,1,pos.x+70,pos.z),foe=spawn(g,2,pos.x+20,pos.z,3)
   s.crew-=4;f.crew-=9;foe.crew-=6
-  purchase(g,p,'reserve',10)
+  g.reserve=10
   const cash=g.gold
   purchase(g,p,'hire',0)
   assert.equal(g.gold,cash)
   assert.equal(g.reserve,1)
+  purchase(g,p,'muster',s.id)
+  assert.equal(s.crew,classes[1].crew-1)
+  assert.equal(p.signing.hands,0)
+  assert.equal(g.gold,cash-16)
+  purchase(g,p,'reserve',1)
+  assert.equal(g.reserve,0)
+  g.t+=600
   purchase(g,p,'muster',s.id)
   assert.equal(s.crew,classes[1].crew)
   assert.equal(g.reserve,0)

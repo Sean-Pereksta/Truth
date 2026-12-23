@@ -59,7 +59,7 @@ export function renderHUD(put,ctx,deck,names){
  const heading=(360+Math.round(-helm.a*180/Math.PI)%360)%360
  const headingText=heading+'° · '+(helm.speed*1.944).toFixed(1)+' kn'+(boat?'':' · '+pct(s.sail)+' sail')
  put('#compass','<strong>'+deck.role+'</strong>'+(boat||!hero&&!l?' '+headingText:'')+
-  (g.course&&!hero?'<small>'+g.course.name+' · '+metres(g.course,s)+(g.fast?' ×4':'')+'</small>':''))
+  (g.course&&!hero?'<small>'+g.course.name+' · '+metres(g.course,s)+(g.fast?' ×5':'')+'</small>':''))
  put('#tools',deck.tools.map(a=>shortcut(a,names,g)).join(''))
  put('#controls',deck.actions.map(a=>shortcut(a,names,g)).join(''))
  const move=hero?.swimming?'Swim':hero&&!boat?'Move':'Steer'

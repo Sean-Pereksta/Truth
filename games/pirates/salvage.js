@@ -7,6 +7,7 @@ const nearby=(g,at)=>(g.loot||[]).filter(c=>availableChest(c)&&dist(c,at)<=range
 const eligible=(g,s)=>s.id!==g.flag&&!s.faction&&active(s)&&s.crew>0&&!s.moored&&!s.detached&&!s.landing
 const allotted=(g,launch)=>{
  const ids=new Set([g.course?.chest,launch?.chest])
+ for(const v of g.captains||[])for(const id of [v.course?.chest,v.launchBoat?.chest])if(id!=null)ids.add(id)
  for(const v of [...g.ships,...(g.cuttings||[])])if(v.search?.chest!=null&&active(v))ids.add(v.search.chest)
  return ids
 }
@@ -38,7 +39,7 @@ export function assignLoot(g,launch){
  }
  for(const b of g.cuttings||[])if(b.search&&active(b))searchers.push(b)
  if(!searchers.length)return
- const reserved=new Set([g.course?.chest,launch?.chest]),pairs=[]
+ const reserved=new Set([g.course?.chest,launch?.chest,g.captains?.[1].course?.chest,g.captains?.[1].launchBoat?.chest]),pairs=[]
  for(const v of searchers){
   const q=v.search
   if(q.until<=g.t){delete v.search;continue}
