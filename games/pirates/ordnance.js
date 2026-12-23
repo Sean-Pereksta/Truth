@@ -1,7 +1,7 @@
 import {Vector3} from '../stonefall/three.module.js'
 import {active,ammo,clamp,dist,enemy,flagship,wrap} from './voyage.js'
 import {batteryReadiness,fire,fireMount,gunRange,siegeAim,siegeTarget} from './battle.js'
-import {assigned,deckGuns,gunLine,gunnerPost,mendParts,patterns} from './mounts.js'
+import {assigned,operated,deckGuns,gunLine,gunnerPost,mendParts,patterns} from './mounts.js'
 export {gunLine} from './mounts.js'
 import {freePoint} from './traversal.js'
 
@@ -63,7 +63,7 @@ function automatic(g,s,b,dt,fight,fx){
  if(s.deckOrder==='Hold'||!s.crew||s.sinking||g.t<s.disruptedUntil)return
  if(s.kind===20){
   const v=deckGuns(s)[0]
-  if(!b||!assigned(s,v,g.t)||s.deckOrder==='Defend')return
+  if(!b||!operated(s,v,g.t)||s.deckOrder==='Defend')return
   if(v.empty)reload(g,v)
   const aim=siegeAim(s,b)
   if(!aim)return
@@ -83,7 +83,7 @@ function automatic(g,s,b,dt,fight,fx){
  const list=deckGuns(s)
  for(let i=0;i<list.length;i++){
   const v=list[i],spec=patterns[v.type],master=i<experts
-  if(!assigned(s,v,g.t))continue
+  if(!operated(s,v,g.t))continue
   if(v.empty)reload(g,v,master)
   if(g.t<v.ready)continue
   // Anti-boarding swivels wait for soldiers rather than wasting their
@@ -110,7 +110,7 @@ function automatic(g,s,b,dt,fight,fx){
   }
   const {pivot}=gunLine(s,v),range=dist(pivot,p)
   const yaw=wrap(Math.atan2(pivot.x-p.x,pivot.z-p.z)-s.a)
-  if(Math.abs(wrap(yaw-v.base))>spec.arc)continue
+  if(!close&&Math.abs(wrap(yaw-v.base))>spec.autoArc)continue
   const speed2=spec.speed*spec.speed
   const disc=speed2*speed2-9.81*(9.81*range*range+2*(p.y-pivot.y)*speed2)
   if(disc<0)continue
@@ -124,6 +124,7 @@ function automatic(g,s,b,dt,fight,fx){
   if(!clearLane(g,s,b,muzzle,p,close))continue
   v.load=Math.max(0,spec.rack.indexOf(ammunition))
   fireMount(g,s,v,muzzle,dir,fx,master)
+  if(b&&!b.faction&&v.fired===g.t)b.underFireUntil=g.t+8
   reload(g,v,master)
  }
 }
@@ -145,9 +146,9 @@ export function createOrdnance(g,c,fx,note){
  function train(h,dx,dy){
   const v=h?.mount
   if(!v)return false
-  const arc=patterns[v.type].arc
+
   const turn=focus?.00135:.0047
-  v.yaw=v.base+clamp(wrap(v.yaw-v.base)-dx*turn,-arc,arc)
+  v.yaw=wrap(v.yaw-dx*turn)
   v.elevation=clamp(v.elevation-dy*turn*.64,low(v),high(v))
   locateOperator(h,v)
   return true
@@ -240,7 +241,7 @@ export function createOrdnance(g,c,fx,note){
   const scan=g.engaged&&g.t>7&&g.dock==null
   // Limit independent gun decisions to ships that have detailed decks.
   for(const s of g.ships){
-   if(!active(s))continue
+   if(!active(s)||g.controlsShip&&!g.controlsShip(s))continue
    mendParts(g,s,dt)
    if(!scan||(s.kind===20?dist(f,s)>425:Math.abs(f.x-s.x)>215||Math.abs(f.z-s.z)>215))continue
    if(s.id===g.flag&&!s.deckOrder&&!fight)continue

@@ -1,3 +1,6 @@
+import {watchCaptain} from './local.js'
+import {safePassage} from './empire.js'
+import {gunsOnSide,gunManned} from './stations.js'
 import {assignLoot,destination} from './salvage.js'
 import {counterFire} from './coastal-fire.js'
 import {alarm} from './fort.js'
@@ -93,7 +96,8 @@ function captain(g,s,f,dt,neighbors,note,world){
  if(s.raid!=null&&hostile(g,s)&&g.ports[s.raid].owned){
   let p=g.ports[s.raid]
   navigate(g,s,p,dt,p.r+72)
-  if(dist(p,s)<p.r+125&&g.t-(s.bombarded||0)>7&&g.dock!==p.id){
+  if(dist(p,s)<p.r+125&&g.t-(s.bombarded||0)>7&&g.dock!==p.id&&
+     gunsOnSide(s,local(s,p).x<0?-1:1).some(v=>gunManned(s,v))){
    s.bombarded=g.t;alarm(g,p,s.id,s.faction)
    infamy(g,s,1,'shellings')
    p.fort=Math.max(0,p.fort-7/(1+(p.guardBonus||0)/65))
@@ -119,27 +123,66 @@ function captain(g,s,f,dt,neighbors,note,world){
   navigate(g,s,b,dt,16)
  }
 }
+// Apply extra navigation/keel steps to the travelling hull only. Weapon
+// timers, other players, storms and the world clock stay at normal speed.
+export function checkTravel(g,note){
+ if(!g.fast||safePassage(g))return
+ g.fast=false
+ const f=flagship(g)
+ if(g.course&&(f.underFireUntil>g.t||f.struckAt>g.t-8||g.invasion)){
+  g.course=null
+  note('Under attack · Take the helm')
+ }else if(g.course)note('Travel interrupted · Normal speed')
+}
+function helmStep(g,f,world,near,dt,note){
+ checkTravel(g,note)
+ for(let i=0;i<(g.fast?5:1);i++){
+  if(g.dock!=null)f.sail=f.speed=f.spin=f.slip=0
+  else if(g.course){
+   const course=g.course,hunt=world.byId.get(course.hunt),event=world.events.get(course.conflict)
+   const target=hunt||event
+   if(target){course.x=target.x;course.z=target.z}
+   const initial=f.a
+   navigate(g,f,course,dt,hunt?185:course.chest!=null?1:10)
+   avoidTraffic(g,f,near,dt,initial)
+   if(course.chest==null&&(course.portId!=null?canDock(f,g.ports[course.portId]):dist(f,course)<(hunt?210:event?190:21))){
+    note('Arrived at '+course.name)
+    g.course=null;g.fast=false;f.sail=0
+   }
+  }
+  if(g.dock==null)driftShip(f,dt)
+  move(g,f,dt,note)
+  g.distance=(g.distance||0)+Math.abs(f.speed)*dt
+  checkTravel(g,note)
+ }
+}
 export function simulate(g,dt,note,sound,launch){
- let f=flagship(g)
+ const players=g.captains||[g],f=flagship(g)
+ if(players.some(v=>flagship(v).sail||v.course||v.link))g.engaged=true
  if(f.sail>0||g.link||g.course||g.target||g.dock!=null||g.t>=35||f.lastPort>=0||f.lastStarboard>=0)g.engaged=true
  g.t+=dt;g.day=(.39+g.t/1020)%1;g.wind=.5+g.t*.002
  g.weather=clamp(.15+.71*Math.sin(g.t*.024)**4+.13*Math.sin(g.t*.073),.04,.99)
  tickYards(g,dt,note)
- tickDiplomacy(g,dt,note)
+ for(const player of players)tickDiplomacy(player,dt,player.note||note)
  tickCampaign(g,note)
  tickConflicts(g,note)
  if(Math.floor(g.t/60)>Math.floor((g.t-dt)/60))economy(g,note)
  assignLoot(g,launch)
  const neighbors=sectors(g.ships)
- const world={alerts:g.ports.filter(p=>p.alarm?.until>g.t),byId:new Map(),ranks:ranks(g,f,g.ships),events:new Map((g.conflicts||[]).map(e=>[e.id,e])),leaders:new Map()}
+ const formation=players.length===1?ranks(g,f,g.ships):new Map(players.flatMap(v=>[...ranks(v,flagship(v),fleet(v))]))
+ const world={alerts:g.ports.filter(p=>p.alarm?.until>g.t),byId:new Map(),ranks:formation,events:new Map((g.conflicts||[]).map(e=>[e.id,e])),leaders:new Map()}
  for(const s of g.ships){
   world.byId.set(s.id,s)
   if(s.conflict&&s.personality==='Admiral'&&active(s))world.leaders.set(s.conflict+'-'+s.faction,s)
  }
  // A solo raid or a severed grapple keeps the encounter ID for victory,
  // without a tow or a rescue that would remove the captain mid-fight.
- const away=g.launchAfloat||g.launchRaid!=null||g.cutOff!=null
- const link=away?null:world.byId.get(g.link)
+ const helms=players.map(g=>{
+  const away=g.launchAfloat||g.launchRaid!=null||g.cutOff!=null
+  return {g,away,f:flagship(g),link:away?null:world.byId.get(g.link)}
+ })
+ const pairs=helms.filter(v=>v.link)
+ for(const {g,f,link} of helms){
  if(f.musketeers){
   const range=bestRange(f)
   let contact=link,reach=range+39
@@ -151,8 +194,11 @@ export function simulate(g,dt,note,sound,launch){
   }
   if(contact)f.watchSide=link?g.side:local(f,contact).x<0?-1:1
  }
+ }
  for(let s of g.ships){
   if(s.sinking){s.sinking+=dt*clamp(56/s.length,.56,1.35);continue}
+  const driver=players.length===1?0:watchCaptain(players,s).seat
+  const {g,f,link}=helms[driver]
   relieveGunners(s,g.t)
   if(link&&(s===link||s===f)){s.watchSide=s===link?-g.side:g.side;continue}
   if(s.moored)continue
@@ -166,24 +212,18 @@ export function simulate(g,dt,note,sound,launch){
    if(s.moored)continue
    avoidTraffic(g,s,near,dt,initial)
   }
-  else if(g.dock!=null){s.sail=s.speed=s.spin=s.slip=0}
-  else if(g.course){
-   const hunt=world.byId.get(g.course.hunt)
-   if(hunt){g.course.x=hunt.x;g.course.z=hunt.z}
-   const event=world.events.get(g.course.conflict)
-   if(event){g.course.x=event.x;g.course.z=event.z}
-   const initial=f.a
-   navigate(g,f,g.course,dt,hunt?185:g.course.chest!=null?1:10)
-   avoidTraffic(g,f,neighbors(f),dt,initial)
-   if(g.course.chest==null&&(g.course.portId!=null?canDock(f,g.ports[g.course.portId]):dist(f,g.course)<(hunt?210:event?190:21))){note('Arrived at '+g.course.name);g.course=null;f.sail=0}
+  else{
+   helmStep(g,f,world,neighbors(f),dt,g.note||note)
+   continue
   }
-  if(s!==f||g.dock==null)driftShip(s,dt)
-  move(g,s,dt,note)
-  if(s===f)g.distance=(g.distance||0)+Math.abs(s.speed)*dt
+  driftShip(s,dt)
+  move(g,s,dt,g.note||note)
  }
- if(away)g.invasion=null
- if(link)towGrapple(g,f,link,dt)
- towFleet(g,dt,note)
+ for(const {g,away,f,link} of helms){
+  if(away)g.invasion=null
+  if(link)towGrapple(g,f,link,dt)
+  towFleet(g,dt,g.note||note)
+ }
  // Include both grappled ships in contacts with third parties. Resolve
  // dense clusters again without advancing the clock or repeating damage.
  for(let pass=0;pass<3;pass++){
@@ -191,7 +231,7 @@ export function simulate(g,dt,note,sound,launch){
   for(const a of g.ships){
    if(!active(a))continue
    for(const b of neighbors(a)){
-    if(b.id<=a.id||!active(b)||linkedPair(a,b)||link&&(a===f&&b===link||a===link&&b===f))continue
+    if(b.id<=a.id||!active(b)||linkedPair(a,b)||pairs.some(({link,f})=>a===f&&b===link||a===link&&b===f))continue
     const limit=(a.length+b.length)*.76
     if(Math.abs(a.x-b.x)>limit||Math.abs(a.z-b.z)>limit)continue
     if(collideShips(g,a,b,pass?0:dt)){
@@ -200,7 +240,7 @@ export function simulate(g,dt,note,sound,launch){
     }
    }
   }
-  if(link){
+  for(const {g,link,f} of pairs){
    if(touched)towGrapple(g,f,link,0)
    // Translate the pair together when a pier stops one of the hulls.
    for(const [a,b] of [[f,link],[link,f]]){
@@ -213,12 +253,13 @@ export function simulate(g,dt,note,sound,launch){
  shots(g,dt,g.emit)
  for(let p of g.ports){
   if(p.occupation&&(p.fort||!g.ships.some(v=>v.raid===p.id&&v.faction===p.occupation.faction&&active(v)&&dist(v,p)<p.r+125)))delete p.occupation
-  if(!f.sinking&&p.fort>0&&hostile(g,p)&&dist(p,f)<p.r+140&&(p.alarm?.until>g.t||guards(g,p).length)&&g.t>(p.last||0)+10){
-   if(counterFire(g,p,f)){p.last=g.t;g.engagedFort=p.id;g.gunfireUntil=g.t+12}
+  for(const {g,f} of helms)if(!f.sinking&&p.fort>0&&hostile(g,p)&&dist(p,f)<p.r+140&&(p.alarm?.until>g.t||guards(g,p).length)&&g.t>(p.last||0)+10){
+   if(counterFire(g,p,f)){f.underFireUntil=g.t+8;p.last=g.t;g.engagedFort=p.id;g.gunfireUntil=g.t+12}
   }
  }
  for(let s of g.ships){
   if(s.sinking)continue
+  const {g,f}=helms[players.length===1?0:watchCaptain(players,s).seat]
   const repairing=s.order==='Repair'||s.assignments?.repair
   const pooled=s!==f&&repairing&&(!s.view?.userData.visibleCrew||!s.workers)
   // A flagship change leaves the original watch at work on its own ship.
@@ -240,10 +281,11 @@ export function simulate(g,dt,note,sound,launch){
    wreck(g,s,note)
   }
  }
+ for(const player of players)checkTravel(player,player.note||note)
  updateLandings(g,dt,note)
  salvage(g,dt,note,sound,launch)
- g.ships=g.ships.filter(s=>s===f||s.sinking<11)
- if(!away&&f.sinking>5&&(!g.swimmerUntil||g.t>=g.swimmerUntil)){
+ g.ships=g.ships.filter(s=>s.sinking<11||helms.some(v=>v.f===s))
+ for(const {g,f,away} of helms)if(!away&&f.sinking>5&&(!g.swimmerUntil||g.t>=g.swimmerUntil)){
   let next=fleet(g)[0]
   if(!next){next=spawn(g,2,g.ports[0].x,g.ports[0].z+g.ports[0].r+62);g.gold=Math.floor(g.gold*.65)}
   g.flag=next.id;g.link=null;g.dock=null;g.decks=0;g.course=null

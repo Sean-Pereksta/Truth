@@ -353,6 +353,7 @@ function hurt(f,u,v,power,shot,emit){
       }else{blocked=true;power=min(4,power*.15);}
     }
     power*=1-(v.gear?.armor||0);
+    if(f.t<f.bracedUntil)power*=.28;
   }else if(v.brace>0&&!shot){
     emit('parry',v);
     if(v.perfectUntil>f.t){stagger(u,.75);v.counterUntil=f.t+1.1;return;}
@@ -818,7 +819,7 @@ function ai(f,u,dt,emit){
 export function fightTick(f,dt,emit=silent){
   if(f.result)return f.result;
   const boarding=f.members&&!f.defending;
-  if(boarding&&!f.landed)return '';
+  if(boarding&&!f.landed&&!f.sent)return '';
   const h=f.hero;
   cool(f,dt);updateCaptain(f,dt,emit);
   if(f.siege)organize(f);
@@ -849,9 +850,12 @@ export function fightTick(f,dt,emit=silent){
   f.resolve=max(0,100-82*(f.starting-f.foes)/max(1,f.starting)-held*23);
   // A simultaneous final hit still wins on the prize. A captain who
   // drowns before getting back aboard cannot claim it.
+  const remote=f.sent&&h.host===f.flag&&!h.swimming&&!h.swing;
+  const foothold=remote&&f.units.some(u=>!u.foe&&u.hp>0&&u.host===f.host&&!u.swimming);
+  if(remote&&!f.members.some(u=>!u.foe&&u.hp>0))return f.result='lose';
   const cleared=boarding&&aboard&&!f.foes;
   if(!h.hp&&!cleared)f.result='lose';
-  else if((aboard||f.defending)&&(!f.foes||(held>=2&&f.resolve<=0))){
+  else if((aboard||foothold||f.defending)&&(!f.foes||(held>=2&&f.resolve<=0))){
     f.surrendered=f.foes>0;
     f.resolve=0;f.result='win';emit('victory',h);
   }

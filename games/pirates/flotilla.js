@@ -21,6 +21,7 @@ function moor(s,id){
 export const linkedPair=(a,b)=>!!a.moored?.has(b.id)
 
 export function grappleFleet(g,s,prey){
+ if(g.captains?.some(v=>v!==g&&(v.flag===prey?.id||v.link===prey?.id)))return false
  if(!s||!prey||s===prey||!active(s)||!active(prey)||s.id===g.flag||s.id===g.link||prey.id===g.launchRaid||prey.id===g.cutOff||s.moored||s.detached||
    touching(g,s.id).length||s.parts?.ropes>=1||prey.parts?.ropes>=1||
    s.crew<5||s.castOffUntil>g.t||prey.castOffUntil>g.t||dist(s,prey)>55)return false
@@ -63,7 +64,7 @@ function musterSupport(g){
  if(extended.length>=6)return
  let pair,nearest=52
  for(const a of g.ships){
-  if(!active(a)||a.moored||a.crew<5||core.includes(a)||a.castOffUntil>g.t||a.mission==='Trade')continue
+  if(g.captains&&(!a.faction&&a.owner!==g.seat||g.captains.some(c=>c.flag===a.id||c.link===a.id))||!active(a)||a.moored||a.crew<5||core.includes(a)||a.castOffUntil>g.t||a.mission==='Trade')continue
   for(const b of extended){
    const d=dist(a,b)
    if(d>=nearest||full(g,b,local(b,a).x<0?-1:1))continue
@@ -100,6 +101,7 @@ function resolveRaid(g,t,a,b,note){
   a.faction=b.faction;a.color=b.color;a.patrol=b.patrol;a.order='Repair';a.mission='Follow'
   delete a.guard;delete a.raid;delete a.task;delete a.orderTarget
   a.crew+=3;b.crew-=3
+  if(g.captains)a.owner=b.owner
   if(!b.faction){a.prize=true;note(b.name+' captured '+a.name)}
   release(g,t)
  }else if(b.crew<=4||g.t-t.grappleAt>48)release(g,t)
@@ -201,7 +203,7 @@ export function boardingHint(g,h,f){
 const captains=['Inez Ward','Tom Bell','Abel Frost','Nell Quill']
 const value=s=>Math.floor(classes[s.kind].cost*(.22+.26*s.hp/s.max))
 export function prizeDesk(g){
- const prizes=g.ships.filter(s=>s.prize&&s.id!==g.flag&&!s.faction&&active(s))
+ const prizes=g.ships.filter(s=>(!g.captains||s.owner===g.seat)&&s.prize&&s.id!==g.flag&&!s.faction&&active(s))
  if(!prizes.length)return ''
  return '<h3>Captured ships</h3>'+prizes.map(s=>{
   const button=(label,act)=>'<button data-do="prize:'+act+':'+s.id+'">'+label+'</button>'
@@ -215,7 +217,7 @@ export function prizeDesk(g){
 }
 export function managePrize(g,what,id){
  const s=byId(g,id),flag=flagship(g)
- if(!s||!s.prize||s.faction||s===flag||!active(s)||g.link||s.moored)return 'Finish the engagement first'
+ if(!s||!s.prize||g.captains&&s.owner!==g.seat||s.faction||s===flag||!active(s)||g.link||s.moored)return 'Finish the engagement first'
  if(dist(s,flag)>145)return 'Bring the prize within 145 m'
  if(what==='captain'){
   s.skipper=((s.skipper||0)+1)%captains.length

@@ -120,6 +120,10 @@ test('An isolated captain faces the real watch with no party or reinforcements f
  assert.equal(f.result,'')
  const foe=f.units[0]
  f.dodge=0
+ const health=h.hp
+ musketHit(f,foe,h,200)
+ assert.ok(h.hp>0&&h.hp<health)
+ f.t=3
  musketHit(f,foe,h,200)
  assert.equal(fightTick(f,.04),'lose')
  assert.equal(awardPrize(g,f),false)

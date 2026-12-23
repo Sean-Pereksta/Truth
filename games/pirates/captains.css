@@ -1,0 +1,37 @@
+body.inn #hud{visibility:hidden}
+#panel[data-page="Tavern"]{background:radial-gradient(ellipse,#170b0514 35%,#1609036b);backdrop-filter:none;--tap:30px;--gutter:13px}
+#panel[data-page="Tavern"] section{width:min(365px,100%);max-height:min(480px,96%);background:linear-gradient(155deg,#241a15f5,#101a1be8);border:1px solid #cd9e62b3;box-shadow:0 9px 44px #14070080;border-radius:10px;text-align:center}
+#panel[data-page="Tavern"] header{font:17px Georgia;padding:11px 13px 8px}
+#panel[data-page="Tavern"] nav{padding:0 13px 8px;justify-content:center;display:flex;flex-wrap:wrap;gap:4px}
+#panel[data-page="Tavern"] button{padding:5px 10px;font-size:12px;background:#482f21;border-color:#c39f704f}
+#panel[data-page="Tavern"] button:is(.on,.gold,:hover,.pad-focus){color:#241a15;background:#efc47d}
+#panel[data-page="Tavern"] article{padding:7px 14px 13px;font-size:13px}
+#panel[data-page="Tavern"] article>small{margin:8px 0 0;color:#edcfa5}
+#panel[data-page="Tavern"] .candidate{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px;padding:7px 0 12px}
+#panel[data-page="Tavern"] .candidate button{font:23px Georgia}
+#panel[data-page="Tavern"] .candidate h3{font:24px Georgia;margin:3px 0 6px;color:#ffe1a6}
+#panel[data-page="Tavern"] .candidate small{font-size:11px;margin:4px 0;display:block}
+#panel[data-page="Tavern"] .row{text-align:left}
+#panel header .harbor-actions{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+#panel .harbor-actions button{font-size:12px}
+#hud .destination{position:absolute;left:50%;top:24%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:5px;pointer-events:auto;padding:8px 12px;background:#061c29ed;border:1px solid #b59558;border-radius:10px;max-width:95%;font-size:13px;flex-wrap:wrap}
+#hud .destination[hidden]{display:none}
+#hud .destination button{padding:6px 10px}
+#local-play{display:flex;width:100%;height:100%;gap:2px;background:#cba76e}
+#local-play[data-axis="stack"]{flex-direction:column}
+#local-play iframe{flex:1;border:0;min-width:0;min-height:0;width:100%;height:100%}
+#welcome .seats{border:1px solid #c69855;background:#061d29e8;padding:14px;border-radius:12px;max-width:440px;margin:auto}
+#welcome .seats h3{margin:0 0 6px}
+#welcome .seats button{display:inline-block;font:600 12px system-ui;letter-spacing:.02em;text-transform:none;padding:8px;margin:3px;width:auto;background:#163544;color:#fff;border:1px solid #6d8280;box-shadow:none}
+#welcome .seats button.on,#welcome .seats [data-do*="play"]{background:#f3c577;color:#162530}
+#welcome .seats fieldset{border:1px solid #a6d6d633;border-radius:8px;margin:9px 0;color:#efcf89}
+#title:has(.seats) :is(svg,.eyebrow,h1,h2,a){display:none}
+#title:has(.seats){justify-content:center}
+#title:has(.seats) section{width:100%;margin:auto;padding:10px}
+#panel .pad-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:5px;margin-bottom:10px}
+.pad-grid button{text-align:left}
+.pad-grid b{display:inline-block;color:#ffda95;min-width:3.7em}
+.pad-focus,#title button:focus-visible,#locker :focus-visible{outline:2px solid #ffcf77!important;outline-offset:-2px}
+#panel .type-pad{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
+#panel .type-pad button{padding:6px 10px}
+.pad-lost{position:absolute;top:22%;left:50%;transform:translateX(-50%);padding:10px;background:#281810ed;color:#ffd088;z-index:9999;pointer-events:none}

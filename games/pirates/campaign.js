@@ -88,7 +88,7 @@ export const province=p=>{
  return p.province??={founding,people:founding,order:75,loyalty:70,happiness:70,wealth:50,
   tax:1,budget:0,guardGoal:20,reserve:2000,autonomy:'Manual',governor:null}
 }
-export const eligible=(s,g)=>s&&!s.faction&&active(s)&&s.id!==g.flag&&s.crew>0&&!s.detached&&!s.moored&&!s.landing&&!s.freight
+export const eligible=(s,g)=>s&&(!g.captains||s.owner===g.seat)&&!s.faction&&active(s)&&s.id!==g.flag&&s.crew>0&&!s.detached&&!s.moored&&!s.landing&&!s.freight
 export function recruit(g,i){
  const c=council(g),offer=candidates[i]
  if(!offer||c.captains.some(a=>a.id===i)||!Number.isInteger(i))return 'Officer unavailable'

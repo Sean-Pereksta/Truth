@@ -65,8 +65,8 @@ export function distantWatch(scene){
    ++mesh.count
   }
   if(watch){
-   for(const u of watch)if(!u.level)
-    place(u.specialist||u.musket,u.x,u.z,0,u.index,u.role?.coat||s.color,u.y,u.actor.rotation.y)
+   for(const u of watch)if(!u.level&&!u.mount)
+    place(!!(u.specialist||u.musket),u.x,u.z,0,u.index,u.role?.coat||s.color,u.y,u.actor.rotation.y)
    return
   }
   const n=Math.min(s.crew,Math.ceil(s.length*.21))

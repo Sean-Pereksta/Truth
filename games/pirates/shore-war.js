@@ -4,7 +4,8 @@ import {begin,fightTick} from './brawl.js'
 import {dutyCounts} from './duties.js'
 import {ground,floor,shore} from './islands.js'
 import {specialties,transferSoldier} from './soldiers.js'
-import {surrender} from './empire.js'
+import {launchSeats} from './launch.js'
+import {surrender,deliverChest} from './empire.js'
 import {alarm,square} from './fort.js'
 import {advanceCollapse} from './collapse.js'
 import {muster,postRanks} from './drill.js'
@@ -59,7 +60,7 @@ export function joinBattle(g,p,h){
   postRanks(f)
  }
  const f=p.battle
- if(h){f.hero=h;h.foe=false;alarm(g,p,g.flag,0)}
+ if(h){f.flag=flagship(g);f.hero=h;h.foe=false;alarm(g,p,g.flag,0)}
  return f
 }
 function snapshot(f){
@@ -84,11 +85,16 @@ function embark(g,s,p,limit,rescue=false,dock=false,loot=null){
  const taken=boats.filter(b=>b.source===s.id&&!b.dock)
  const free=Array.from({length:slots},(_,i)=>i).filter(i=>!taken.some(b=>b.slot===i))
  const facing=loot&&local(s,loot).x>0?1:0
- const slot=loot?free.find(i=>i%2===facing)??free[0]:free[0]
+ const seat=loot&&launchSeats(s).find(v=>free.includes(v.index)&&v.index===facing)
+ const slot=loot?(seat||launchSeats(s).find(v=>free.includes(v.index)))?.index:free[0]
  if(!dock&&slot==null)return 0
  const n=loot?Math.min(2,Math.max(0,dutyCounts(s).free-4)):transfer(s,team,Math.min(8,limit),rescue?0:s.crew-Math.max(0,dutyCounts(s).free-4))
  if(!n)return 0
- if(loot){s.crew-=n;team.crew=n}
+ if(loot){
+  s.crew-=n;team.crew=n
+  s.lootDavits=(s.lootDavits||0)|(1<<slot)
+  s.emptyDavits=(s.emptyDavits||0)|(1<<slot)
+ }
  const side=slot%2?1:-1,z=((slot||0)>>1)*5.7-s.length*.19
  const pos=dock?{x:p.x,z:p.z+p.r+29}:point(s,side*(s.beam*.5+2),z)
  const ordinal=(g.boatSerial=(g.boatSerial||0)+1)
@@ -101,7 +107,7 @@ function embark(g,s,p,limit,rescue=false,dock=false,loot=null){
 export function dispatchLootBoats(g,recall=false){
  const s=flagship(g)
  if(recall){
-  for(const b of g.cuttings||[])if(b.salvaging&&!b.faction)delete b.search
+  for(const b of g.cuttings||[])if(b.salvaging&&!b.faction&&(!g.captains||b.source===s.id))delete b.search
   return 'Loot boats returning'
  }
  if(!active(s)||s.moored||s.detached||g.link||s.landing)return 'Flagship unavailable'
@@ -126,7 +132,7 @@ export function sendBoats(g,p,all=false,dock=false,limit=Infinity){
  if(!p||!hostile(g,p))return 0
  let total=0
  for(const s of g.ships){
-  if(!active(s)||s.faction||s.moored||s.detached||(!all&&s.id!==g.flag)||s.id===g.link)continue
+  if(!active(s)||s.faction||s.moored||s.detached||g.captains&&s.owner!==g.seat||(!all&&s.id!==g.flag)||s.id===g.link)continue
   const quota=Math.min(limit,ready(s))
   if(!quota)continue
   if(dist(p,s)>p.r+355){
@@ -181,7 +187,7 @@ function rowTo(g,b,dest,dt,speed,alongside){
 function rescueBoat(g,b,s,dt){
  const candidates=g.ships.filter(v=>active(v)&&v.faction===b.faction&&(!b.rejected?.includes(v.id))&&
   (!count(b.team)&&v===s||b.team.crew&&v.crew<classes[v.kind].crew||b.team.musketeers&&v.musketeers<v.musketBerths||b.team.assault&&v.assault<v.assaultBerths))
- const target=b.salvaging&&candidates.includes(s)?s:candidates.sort((a,c)=>dist(b,a)-dist(b,c))[0]
+ const target=b.salvaging&&s&&active(s)&&s.faction===b.faction?s:candidates.sort((a,c)=>dist(b,a)-dist(b,c))[0]
  if(!target){
   b.speed=0
   if(g.t>(b.retry||0)){b.retry=g.t+6;b.rejected=[]}
@@ -191,19 +197,24 @@ function rescueBoat(g,b,s,dt){
  const dest=point(target,side*(target.beam*.5+1),0)
  const gap=b.salvaging?rowTo(g,b,dest,dt,17,target):advance(b,dest,dt,15)
  if(gap>3||g.t<b.next)return false
+ if(b.salvaging){
+  transfer(b.team,target,8)
+  g.reserve=(g.reserve||0)+b.team.crew
+  return true
+ }
  if(!count(b.team))return true
  b.next=g.t+.47
  if(!transfer(b.team,target,1))(b.rejected??=[]).push(target.id)
  return !count(b.team)
 }
-function tickBoat(g,b,dt){
+function tickBoat(g,b,dt,note){
  const s=g.ships.find(v=>v.id===b.source),p=g.ports[b.goal]
  if(b.hp<=0){
-  if(s&&!b.dock)s.boatsLost=(s.boatsLost||0)+1
+  if(s&&!b.dock&&!b.salvaging)s.boatsLost=(s.boatsLost||0)+1
   g.emit?.('water',b,{x:0,y:1,z:0},1.7)
   return true
  }
- if(b.dock&&(!s||!active(s)||g.dock!==p?.id)){
+ if(b.dock&&(!s||!active(s)||(g.captains?.[s.owner]||g).dock!==p?.id)){
   if(s&&active(s))transfer(b.team,s,8)
   return true
  }
@@ -215,7 +226,12 @@ function tickBoat(g,b,dt){
  }
  if(b.salvaging){
   const chest=destination(g,b)
-  if(!chest)return rescueBoat(g,b,s,dt)
+  if(!chest){
+   if(!rescueBoat(g,b,s,dt))return false
+   if(s)s.emptyDavits&=~(1<<b.slot)
+   if(b.cargo)deliverChest(g,b.cargo,b,note)
+   return true
+  }
   const d=rowTo(g,b,chest,dt,Math.min(14,dist(b,chest)*1.6))
   if(d<=5)b.speed=0
   return false
@@ -346,17 +362,29 @@ function remoteShot(g,f,u,t){
 }
 export function updateLandings(g,dt,note=noop){
  for(const s of g.ships)if(s.landing){
-  const q=s.landing,p=g.ports[q.port]
-  if(!active(s)||s.faction||!hostile(g,p)||q.dock&&g.dock!==p.id){delete s.landing;continue}
+  const q=s.landing,p=g.ports[q.port],owner=g.captains?.[s.owner]||g
+  if(!active(s)||s.faction||!hostile(owner,p)||q.dock&&owner.dock!==p.id){delete s.landing;continue}
   if(dist(s,p)>p.r+355)continue
   if(q.dock&&g.cuttings?.some(b=>b.dock&&b.source===s.id))continue
   let n
   while(q.left>0&&(n=embark(g,s,p,q.left,false,q.dock))){q.left-=n;if(q.dock)break}
   if(!q.left||!ready(s))delete s.landing
  }
- if(g.cuttings)g.cuttings=g.cuttings.filter(b=>!tickBoat(g,b,dt))
- const approaching=flagship(g)
+ if(g.cuttings)g.cuttings=g.cuttings.filter(b=>{
+  const source=g.ships.find(s=>s.id===b.source),owner=g.captains?.[source?.owner]||g
+  const done=tickBoat(owner,b,dt,owner.note||note)
+  if(done&&b.salvaging){
+   if(source)source.lootDavits&=~(1<<b.slot)
+  }
+  return !done
+ })
+ const players=g.captains||[g]
  for(const p of g.ports){
+  const g=players.length===1?players[0]:
+   players.find(v=>v.flag===p.battle?.flag?.id&&hostile(v,p))||
+   players.find(v=>hostile(v,p)&&dist(flagship(v),p)<p.r+500)||
+   players.find(v=>hostile(v,p))||players[0]
+  const approaching=flagship(g)
   const near=approaching&&Math.abs(approaching.x-p.x)<p.r+500&&Math.abs(approaching.z-p.z)<p.r+500
   // Preserve casualties at quiet, distant garrisons without keeping an
   // active battle graph, blocking their shipyard or slowing every broadside.

@@ -1,3 +1,4 @@
+import {gunsOnSide,gunManned} from './stations.js'
 import {active,clamp,dist,enemy,flagship,hostile,point,rival,spawn} from './voyage.js'
 
 const captains=['Hunter','Brawler','Marksman','Boarder','Destroyer','Raider','Admiral','Defensive','Coward','Veteran']
@@ -128,10 +129,12 @@ export function tickConflicts(g,note){
 export function strategicVolley(g,s,b,side){
  const key=side<0?'lastPort':'lastStarboard'
  if(g.t-s[key]<6||!s.crew||s.disruptedUntil>g.t)return
+ const staffed=gunsOnSide(s,side).filter(v=>gunManned(s,v)).length
+ if(!staffed)return
  s[key]=g.t
  const officer=s.campaignOrder&&g.council?.captains.find(a=>a.id===s.commodore)
  const training=officer?(.65+officer.gunnery*.003+officer.discipline*.0015):1
- const power=Math.min(s.guns*.5,s.crew)*clamp(1.2-dist(s,b)/370,.22,.88)*training
+ const power=staffed*clamp(1.2-dist(s,b)/370,.22,.88)*training
  if(s.aiAmmo===1||s.aiAmmo===6)b.rig=clamp(b.rig-power*.014,.14,1)
  if(s.aiAmmo===3)b.fire=clamp(b.fire+power*.013)
  if(s.aiAmmo===7)b.flood=clamp(b.flood+power*.0025)

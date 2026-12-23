@@ -43,7 +43,7 @@ test('A full cutter can only replace a weaker specialist',()=>{
  g.flag=s.id;g.dock=p.id
  const cash=g.gold
  const limit=assaultLimit(s)
- purchase(g,p,'fillAssault',limit);purchase(g,p,'musketeer',1)
+ s.assault=limit;s.musketeers=1
  assert.match(tavern(g,p),/Replace Lv 1/)
  for(let i=0;i<limit;i+=2){recruit(g,p);recruit(g,p);g.t+=600}
  assert.match(tavern(g,p),/harbor:volunteer:0" disabled[^>]*>Berths full/)
@@ -53,7 +53,7 @@ test('A full cutter can only replace a weaker specialist',()=>{
  assert.match(tavern(g,bay),/Replace Lv 2/)
  recruit(g,bay)
  assert.equal(s.assault,limit)
- assert.equal(cash-g.gold,55*limit+70)
+ assert.equal(g.gold,cash)
  assert.match(veteranSummary(s,'assault'),/elite/i)
  g.flag=g.ships[0].id
  assert.equal(veteranSummary(flagship(g),'assault'),'')
@@ -76,7 +76,7 @@ test('Taverns point to friendly ports with the other specialty, even from a port
 
 test('Veteran and elite boarding fighters use stronger cuts, stay with their berth and can be lost',()=>{
  const g=newGame(),s=flagship(g),b=g.ships[1]
- purchase(g,g.ports[0],'assault',1)
+ s.assault=1
  recruit(g,g.ports[0]);recruit(g,g.ports[3])
  const start=()=>begin(b,s,{x:0,z:6,y:b.deck,a:0})
  const f=start(),team=f.units.filter(u=>!u.foe&&u.assault),target=f.units.find(u=>u.foe)

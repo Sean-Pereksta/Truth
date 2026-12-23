@@ -4,6 +4,7 @@ import {newGame,flagship,spawn,classes,dist} from './voyage.js'
 import {clearLine} from './traversal.js'
 import {harbor,purchase} from './harbor.js'
 import {assaultLimit,musketLimit} from './stations.js'
+import {hireSoldier,specialties} from './soldiers.js'
 import {begin,musketHit} from './brawl.js'
 
 test('Captain buys a musket once, even after reloading and switching ships',()=>{
@@ -25,23 +26,18 @@ test('Captain buys a musket once, even after reloading and switching ships',()=>
 
 test('Specialists have their own ship-specific berths, prices and hire limits',()=>{
   const g=newGame(),p=g.ports[0],s=flagship(g)
-  delete s.assault
-  delete s.musketeers
   const menu=harbor(g,p,'Tavern')
   assert.equal(s.crew,classes[s.kind].crew)
-  for(const [action,field,price,limit] of [
-    ['assault','assault',55,assaultLimit(s)],
-    ['musketeer','musketeers',70,musketLimit(s)]
+  assert.doesNotMatch(menu,/fillWatch|fillAssault|squad:/)
+  for(const [role,field,limit] of [
+    ['pike','assault',assaultLimit(s)],['marine','musketeers',musketLimit(s)]
   ]){
-    assert.ok(menu.includes('harbor:'+action+':4'))
-    g.gold=price*4-1
-    purchase(g,p,action,4)
-    assert.equal(g.gold,price*4-1)
+    const i=specialties.findIndex(v=>v.id===role),price=specialties[i].cost
+    g.gold=price-1
+    hireSoldier(g,s,i)
+    assert.equal(g.gold,price-1)
     g.gold=price*(limit+5)
-    for(const n of [-1,0,1.5,3,5])purchase(g,p,action,n)
-    purchase(g,p,action,4)
-    assert.equal(s[field],4)
-    for(let i=4;i<limit+1;i++)purchase(g,p,action,1)
+    for(let j=0;j<limit+1;j++)hireSoldier(g,s,i)
     assert.equal(s[field],limit)
     assert.equal(g.gold,price*5)
   }
@@ -63,8 +59,7 @@ test('Assault parties deploy on attacks, defense and landings with separate casu
     const start=()=>begin(host,s,hero(),island,island?host:other)
     other.assault=0
     const base=start()
-    purchase(g,g.ports[0],'assault',4)
-    purchase(g,g.ports[0],'musketeer',4)
+    s.assault=s.musketeers=4
     other.assault=1
     const fight=start(),ally=fight.units.find(u=>u.assault&&!u.foe)
     const foe=fight.units.find(u=>u.foe&&(island||u.assault))

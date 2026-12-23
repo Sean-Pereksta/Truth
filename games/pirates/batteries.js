@@ -29,7 +29,7 @@ export const supports=(s,v,i)=>weapon(s,v)[3].includes(i)
 export const loads=s=>[...new Set([0,...Object.values(s.artillery||{})].filter(id=>id||Object.keys(s.artillery||{}).length<s.guns).flatMap(id=>iron[id][3]))].sort((a,b)=>a-b)
 export function refitGuns(g,s,side,row,index,id){
  const spec=iron[id]
- if(!spec||!active(s)||s.faction||s.length<spec[2])return 'Incompatible hull'
+ if(!spec||!active(s)||s.faction||g.captains&&s.owner!==g.seat||s.length<spec[2])return 'Incompatible hull'
  const slots=gunsOnSide(s,side).filter(v=>(!row||v.level===row)&&(index<0||v.index===index)&&typeOf(s,v)!==id)
  if(!slots.length)return 'No mounts to change'
  const cost=slots.length*spec[1],credit=slots.reduce((n,v)=>n+Math.floor(weapon(s,v)[1]*.5),0)
@@ -45,7 +45,7 @@ export function refitGuns(g,s,side,row,index,id){
  return slots.length+' × '+spec[0]+' installed · '+(credit-cost)+' g'
 }
 export function fittingRoom(g,p,pick,row,btn){
- const ships=g.ships.filter(s=>!s.faction&&active(s)&&s.guns&&(s.id===g.flag||dist(p,s)<p.r+115))
+ const ships=g.ships.filter(s=>!s.faction&&(!g.captains||s.owner===g.seat)&&active(s)&&s.guns&&(s.id===g.flag||dist(p,s)<p.r+115))
  if(!ships.length)return ''
  const s=ships.find(s=>s.id===pick.ship)||ships[0],side=pick.side||-1,deck=pick.deck<=s.rows?pick.deck:0
  const slots=gunsOnSide(s,side).filter(v=>!deck||v.level===deck)

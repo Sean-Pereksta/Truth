@@ -89,9 +89,10 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  else if(hero?.mount){
   role='Deck gun';mark='port'
   bind(' ',7,'port','Fire');bind('aim',6,'eye','Aim',0,true)
+  bind(']',12,'up','Raise',0,true);bind('[',13,'down','Lower',0,true)
   bind('l',4,'ammo','Shot');bind('r',2,'hammer','Reload')
   bind('f',1,'walk','Leave');view()
- }else if(hero&&(fight||hero.musket||hero.host.r)&&!hero.climb){
+ }else if(hero&&(fight||!l&&hero.musket||hero.host.r)&&!hero.climb){
   role=cutOff?'Last stand':solo?'Solo raid':fight?defence?'Repel boarders':hero.host.r?'Landing party':'Boarding':hero.host.r?'Ashore':'On deck'
   mark=hero.musket?'musket':'sword'
   bind('attack',7,mark,hero.musket?'Fire':'Strike',0,true)
@@ -125,6 +126,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  }else if(l&&!hero?.level&&!riding){
   role='Grappled';mark='grapple'
   bind('t',0,'rally','Prepare')
+  bind('m',5,'crew','Send',g.winched-g.t)
   bind('b',2,'swing',g.t<g.winched?'Winching':'Board',g.winched-g.t)
   bind('g',1,'cut','Cut lines')
   if(hero)view()
@@ -168,7 +170,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
   const dock=near?(hostile(g,p)?guards(g,p).length?p.fort?'Guards':'Invade':'Claim':'Dock'):'Find port'
   bind('h',3,dock==='Claim'?'claim':'dock',dock)
   if(g.loot.some(q=>q.collected==null&&dist(q,s)<500))bind('y',15,'chest','Loot')
-  if(g.course?.portId!=null)bind('6',10,'sail',g.fast?'Slow':'Sail ×4')
+  if(g.course?.portId!=null)bind('6',10,'sail',g.fast?'Slow':'Sail ×5')
   view()
  }
  if(hero&&!hero.mount&&!hero.swimming&&!riding&&!hero.stair&&!hero.onSteps&&!crossing){

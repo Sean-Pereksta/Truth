@@ -1,3 +1,4 @@
+import {readPad} from './pads.js'
 import * as T from '../stonefall/three.module.js'
 import {makePirate,pose} from './crew.js'
 import {wearGear,weaponModel} from './gear.js'
@@ -235,18 +236,27 @@ export function openLocker(g,port=null,onClose=()=>{}){
  dialog.onpointerdown=dialog.onwheel=e=>e.stopPropagation()
  function gamepad(t){
   frame=requestAnimationFrame(gamepad)
-  const pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected)
+  const pad=readPad()
   if(!pad)return
   const buttons=pad.buttons.map(b=>b.pressed)
   const tap=i=>buttons[i]&&previous[i]===false
   const direction=buttons[13]||buttons[15]||pad.axes[1]>.6?1:buttons[12]||buttons[14]||pad.axes[1]<-.6?-1:0
   if(tap(1)){closeLocker();return}
-  if(tap(0))document.activeElement?.click()
+  const current=dialog.querySelector('.pad-focus')||document.activeElement
+  if(tap(0)&&dialog.contains(current))current.click()
+  if(tap(2)||tap(3)){
+   const field=tap(2)?categoryPicker:sortPicker
+   field.selectedIndex=(field.selectedIndex+1)%field.options.length
+   field.onchange()
+  }
+  if(pad.axes[3])info.scrollTop+=pad.axes[3]*12
   if(tap(4)||tap(5)){changeMarket(p&&!trade);render()}
   if(direction&&t-lastMove>155){
    lastMove=t
    const fields=[...dialog.querySelectorAll('button:enabled')].filter(n=>n.offsetWidth)
-   fields[(fields.indexOf(document.activeElement)+fields.length+direction)%fields.length]?.focus()
+   const next=fields[(fields.indexOf(current)+fields.length+direction)%fields.length]
+   current?.classList.remove('pad-focus')
+   next?.classList.add('pad-focus');next?.scrollIntoView({block:'nearest'})
   }
   previous=buttons
  }

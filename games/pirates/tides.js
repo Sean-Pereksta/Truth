@@ -26,20 +26,22 @@ import {initPreferences,graphicsPanel,changeGraphics,bindKey,logicalKey,controls
 import {quartermaster} from './callouts.js'
 import {renderOrders} from './orders.js'
 import {firearms} from './firearms.js'
-import {commands,firstPad,padNames,PadState} from './controls.js'
+import {splitScreen} from './local.js'
+import {readPad,helmFrame,seating,prompts,padPanel,remapPad} from './pads.js'
+import {commands,PadState} from './controls.js'
 import {renderHUD} from './hud.js'
 import {upgradeVoyage,guards,safePassage,recover} from './empire.js'
 import {initDiplomacy} from './diplomacy.js'
 import {world} from './ocean.js'
 import {Sound,voyageMusic} from './sound.js'
 import {ground} from './islands.js'
-import {severBoarding,callRaiders,raidersReady,awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
+import {sendParty,landedOnEnemy,severBoarding,callRaiders,raidersReady,awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
 import {runStairs,walkDeck,freePoint,pathTo,jump,swingRoute,swingSample,landing} from './traversal.js'
 import {fire,adjustRange,gunRange} from './battle.js'
 import {begin,fightTick} from './brawl.js'
-import {harbor,purchase,initYards,yardReport,yardStatus} from './harbor.js'
+import {tavern,tavernRoster,harbor,purchase,initYards,yardReport,yardStatus} from './harbor.js'
 import {command,issue,transferCommand} from './command.js'
-import {simulate,objective} from './admiralty.js'
+import {simulate,objective,checkTravel} from './admiralty.js'
 import {capacity,commission,nearestBreach,newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap,visitingPort} from './voyage.js'
 
 const $=s=>document.querySelector(s),canvas=$('#ocean'),sound=new Sound(),saveKey='pirates.meridian.1'
@@ -69,7 +71,7 @@ g.manOverboard=(s,side)=>{
  splash(u,side);swimmers.push(u);s.crew--
 }
 let audition=false,orderDetail=''
-let panel='',hero=null,fight=null,down=0,quality=1,music=.68,effects=.72,timer,flash=0,pointer,before,auto=0,lastUI=-1,lastTime=0
+let panel='',hero=null,fight=null,down=0,quality=1,music=.68,effects=.72,timer,flash=0,pointer,auto=0,lastUI=-1,lastTime=0
 let save=null
 try{save=JSON.parse(localStorage.getItem(saveKey))}catch{}
 function noteClear(){clearTimeout(timer);$("#toast").textContent=""}
@@ -78,8 +80,9 @@ function note(text){
  $('#toast').textContent=text;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',3100)
 }
 function saveNow(show=true){
+ if(helmFrame||hosting)return
  if(c.title||fight||g.link||ship().sinking){if(show)note('Finish the encounter before saving');return}
- try{localStorage.setItem(saveKey,JSON.stringify({...g,ports:archive(g),launchAfloat:undefined,atLaunch:launchSave(hero),shoreVisit:undefined,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
+ try{localStorage.setItem(saveKey,JSON.stringify({...g,ports:archive(g),launchAfloat:undefined,launchBoat:undefined,atLaunch:launchSave(hero),shoreVisit:undefined,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
  catch{note('Cannot save in this browser')}
 }
 function fx(kind,p,d,k){
@@ -167,6 +170,7 @@ function grapple(){
  if(g.link){s.order="Battle";helm();note('Lines released');return}
  if(hero?.level||hero?.climb||hero?.stair||hero?.onSteps)return note('Grapple from the main deck')
  if(!b||!b.deck)return note('Select a hostile ship to grapple')
+ if(g.captains?.some(v=>v.link===b.id))return note('Another captain is already boarding')
  if(s.parts?.ropes>=1)return note('Repair your severed grapnels first')
  if(dist(s,b)>68)return note('Close to 68 m to grapple')
  if(s.crew<5)return note('Recruit five or more sailors')
@@ -198,6 +202,17 @@ function prepareBoarding(){
  c.followRails=!hero
  note('All hands to the rail · Board when ready')
 }
+function sendRaiders(){
+ if(!linked()||fight)return
+ if(g.t<g.winched)return note('Wait for the winch')
+ if(hero&&(hero.level||hero.climb||hero.stair||hero.air||hero.route||hero.mount))return note('Return to the main deck')
+ if(!party)prepareBoarding()
+ if(!hero)stepAboard(ship())
+ if(!sendParty(party,hero))return note('No boarding party ready')
+ fight=party;c.followRails=false
+ sound.play('grapple');note('Boarders away · Support them from your deck or cross at the rail')
+ refresh()
+}
 function board(){
  let b=linked()
  if(!b)return grapple()
@@ -225,12 +240,12 @@ function takePrize(){
  const f=ship(),b=fight.opponent,defended=g.ports[b.guard]
  const taken=awardPrize(g,fight)
  f.order='Battle'
- const captain=hero,view={yaw:c.yaw,pitch:c.pitch,first:c.first}
+ const aboard=hero.host===b,captain=hero,view={yaw:c.yaw,pitch:c.pitch,first:c.first}
  helm()
  if(taken){
-  hero=captain;hero.host=b;hero.hp=Math.max(1,hero.hp);hero.attack=null;hero.action='idle'
+  hero=captain;hero.mount=null;hero.hp=Math.max(1,hero.hp);hero.attack=null;hero.action='idle'
   Object.assign(c,view)
-  transferCommand(g,b)
+  if(aboard)transferCommand(g,b)
  }
  if(!taken)return note('Boarding ended without a prize')
  const reward=g.reward(b.kind>=19?'legend':b.kind>=12?'elite':'captain','ship:'+b.id)
@@ -238,6 +253,7 @@ function takePrize(){
 }
 function goAshore(site){
  if(!site)return note('Bring the lifeboat close to a beach or pier')
+ if(site.port.battle?.hero?.hp>0)return note('Your partner is leading this assault')
  if(!startShoreStep(hero,site))return
  clearInput()
  Object.assign(c,{yaw:hero.shoreStep.yaw+Math.PI,pitch:.24,first:false})
@@ -302,6 +318,7 @@ function dock(invade=false){
   return note('Approaching '+p.name+' · Dock within '+dockingReach+' m of the pier')
  }
  const enemy=hostile(g,p)
+ if(enemy&&p.battle?.hero?.hp>0)return note('Your partner is leading this assault')
  if(enemy&&!invade)return show('Invasion')
  g.course=null;s.sail=0;s.speed=0;s.x=p.x;s.z=p.z+p.r+29+s.beam*.5;s.a=-Math.PI/2;g.dock=p.id
  sound.play('bell');stepAboard(p,true)
@@ -368,6 +385,7 @@ function bailOut(){
 function boardAlongside(){
  const h=hero,s=alongside(g,h)
  if(!s)return note('Come within 4 m of the rail')
+ if(!s.faction&&g.captains&&!fleet(g).includes(s))return note('That ship belongs to the other captain')
  if(!s.faction&&s!==ship()&&!ship().sinking&&capacity(s)<g.cargo.reduce((a,b)=>a+b,0))return note('Your cargo needs a larger hold')
  if(!catchLadder(g,h))return note('Find a clear rail on your own ship or an enemy vessel')
  clearInput()
@@ -426,6 +444,7 @@ function walk(dt,x,z){
    if(!fight&&!h.host.faction){
     transferCommand(g,h.host);delete g.swimmerUntil
    }
+   if(fight)landedOnEnemy(fight,h)
    note('Back aboard '+h.host.name)
   }
   return
@@ -442,6 +461,7 @@ function walk(dt,x,z){
    crossing=0
    if(a.transit){
     Object.assign(h,a.to,{host:b,y:b.deck,swing:null,action:'idle',phase:0})
+    if(fight)landedOnEnemy(fight,h)
     c.yaw=b.a-side*.47;c.pitch=.41
     note('Aboard '+b.name);return
    }
@@ -561,6 +581,7 @@ function salvo(side){
  if(err)note(err);else c.shake=.19
 }
 function clearInput(){
+ viewPending=false;padHeld.clear();remapping=null
  sendPress=null
  quick.close()
  keys.clear();pointer=null;holds.clear();mouseHeld.clear()
@@ -587,11 +608,11 @@ function equip(key){
  refresh()
 }
 function act(k){
- if(panel||c.title||lockerOpen()||wheelOpen()||crossing)return
+ if(!k||panel||c.title||lockerOpen()||wheelOpen()||crossing)return
  const s=ship()
  if(fight?.raising||hero?.gangway)return
  if((k==='8'||k==='9')&&!fight&&!g.link&&!hero?.mount){
-  const searching=k==='8'?g.ships.some(v=>v.search&&!v.faction):g.cuttings?.some(b=>b.salvaging&&b.search)
+  const searching=k==='8'?fleet(g).some(v=>v.search):g.cuttings?.some(b=>b.salvaging&&b.search&&(!g.captains||b.source===g.flag))
   return note(issue(g,k==='8'?(searching?'StopLoot':'Loot'):(searching?'RecallLoot':'LootBoats')))
  }
  if(k==='.'&&!hero&&!g.link&&!fight)return note(issue(g,'cover'))
@@ -670,6 +691,7 @@ function act(k){
    })
   }
  }
+ if(k==='m'&&g.link&&!fight)return sendRaiders()
  if(k==='o')return show('Orders')
  if(k==='i')return locker()
  if(k==='c'){clearInput();return crewWheel(s,note)}
@@ -744,9 +766,28 @@ function act(k){
  refresh()
 }
 
+let tavernTab='Hire',candidate=0
+const tavernTabs=['Hire','Hands','News','Work']
+function back(){
+ if(panel==='Tavern')return show('Market')
+ if(panel==='Armament')return show('Shipyard')
+ if(harbors.includes(panel))return returnToBoat()
+ show('')
+}
+function returnToBoat(){
+ show('')
+ if(hero?.ashore){
+  // Use the same parked launch, including damage, even from the town centre.
+  const {x,z}=hero.ashore
+  Object.assign(hero,{x,z,y:ground(hero.host,x,z)??hero.y,air:null,stun:0,attack:null})
+  return pushOff()
+ }
+ if(hero?.host.r&&!fight)act('f')
+}
 const harbors=['Market','Shipyard','Refit','Tavern','Governor']
 const tabs=['Voyage','Orders','Fleet','Council','Factions','Chart','Controls','Graphics']
 function content(tab,s,p){
+ if(tab==='Tavern')return tavern(g,p,s,tavernTab,candidate)+(tavernTab==='Work'?btn('Wanted fleets','council:tab:wanted')+bountyPanel(g,p):'')
  if(tab==='Council')return councilPanel(g)
  if(tab==='Armament'&&p)return fittingRoom(g,p,fit,row,btn)
  if(tab==='Invasion'){
@@ -757,20 +798,20 @@ function content(tab,s,p){
    row('Beach assault',complement(s)+' boats · Eight places each · Repeat trips for reserves',btn('Send boats','boats:ship')+btn('Send fleet','boats:fleet'))
  }
  if(tab==='Shipyard')return (p.owned?btn('Manage island','council:port:'+p.id):'')+row('Armament','Fit guns by ship, side, deck and port',btn('Rig cannons','show:Armament','gold'))+harbor(g,p,tab)
- if(harbors.includes(tab))return (tab==='Market'?storesPanel(g):'')+(tab==='Governor'&&p.owned?btn('Manage island','council:port:'+p.id):'')+(tab==='Tavern'?btn('Wanted fleets','council:tab:wanted')+bountyPanel(g,p):'')+(tab==='Market'||tab==='Tavern'?row('Arms dealer','Weapons, clothing and gear',btn('Browse stock','locker','gold')):'')+harbor(g,p,tab)
+ if(harbors.includes(tab))return (tab==='Market'?storesPanel(g):'')+(tab==='Governor'&&p.owned?btn('Manage island','council:port:'+p.id):'')+(tab==='Market'?row('Arms dealer','Weapons, clothing and gear',btn('Browse stock','locker','gold')):'')+harbor(g,p,tab)
  if(['Fleet','Factions','Chart'].includes(tab))return (tab==='Chart'?legendPanel(g)+bountyPanel(g,null):'')+command(g,tab)+(tab==='Fleet'?prizeDesk(g):'')
  if(tab==='Orders')return renderOrders(g,s,party,orderDetail)
- if(tab==='Controls')return lookPanel(g)+controlsPanel(g)
+ if(tab==='Controls')return padPanel()+lookPanel(g)+controlsPanel(g)
  if(tab==='Graphics')return graphicsPanel(g)
  return '<h3>Chapter '+(g.chapter+1)+'  ·  '+objective(g)+'</h3><p>'+classes[s.kind].name+'  ·  '+g.prizes+' prizes  ·  '+g.kills+' ships sunk  ·  '+g.ports.filter(p=>p.owned).length+' territories</p>'+
- yardReport(g)+row('Captain’s log','Autosaves every 35 seconds at sea. Classic saves stay separate.',btn('Save voyage','save')+btn('Resume','close','gold'))+
+ yardReport(g)+(helmFrame?row('Local voyage · P'+(g.seat+1),'Shared treasury · Independent fleets · Session only',btn('Resume','close','gold')):row('Captain’s log','Autosaves every 35 seconds at sea. Classic saves stay separate.',btn('Save voyage','save')+btn('Resume','close','gold')))+
  row('Music','<span id="music-status" aria-live="polite">'+(music?'Sailing and battle themes':'Music is muted')+'</span>','<input type="range" aria-label="Music" data-vol="music" value="'+music+'" min="0" max="1" step=".01">'+btn(audition?'Stop test':'Test battle music','testMusic'))+
  row('Effects','Waves, cannon fire and combat','<input type="range" aria-label="Effects" data-vol="effects" value="'+effects+'" min="0" max="1" step=".01">')+
  row('Crew voices','Spoken alerts with captions',btn(g.voices?'On':'Off','graphics:voices'))+
  row('Difficulty','Enemy timing and coordination',['Apprentice','Captain','Veteran'].map((name,i)=>btn(name,'graphics:difficulty:'+i,g.difficulty===i?'on':'')).join(''))+
  (g.difficulty===0?row('Trajectory guide','Show the flight of a shot',btn(g.assist===false?'Off':'On','assist')):'')+
  row('Resolution','Reduce for large fleet engagements',[.55,.8,1].map((q,i)=>btn(['Low','Medium','High'][i],'quality:'+q,quality===q?'on':'')).join(''))+
- row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+btn('Return to title','exit')
+ row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+(helmFrame?btn('End split screen','endLocal'):btn('Return to title','exit'))
 }
 function show(tab,keep=false){
  const p=fight?null:visitingPort(g),inport=harbors.includes(tab)||tab==='Armament'
@@ -779,21 +820,64 @@ function show(tab,keep=false){
  if(tab!=='Orders')orderDetail=''
  clearInput()
  let old=$('article').scrollTop
- if(tab)releaseCursor()
+ if(tab){releaseCursor();chooseIsland(null)}
  if(tab!=='Fleet')cancelArea(g)
+ if(tab==='Tavern'&&panel!==tab){tavernTab='Hire';candidate=0}
+ document.body.classList.toggle('inn',tab==='Tavern')
  panel=tab;$('#panel').dataset.page=tab;$('#panel').hidden=!tab
  if(tab)$('nav').after($('#toast'))
  else document.body.append($('#toast'))
  if(!tab){refresh();return}
  if(tab==='Chart')noteClear()
- $('header').innerHTML='<span>'+(inport?p.name:tab)+'  ·  '+g.gold+' g</span>'+(names?'<small class="pad-help">D-pad · '+names[0]+' Select · '+names[1]+' Back</small>':'')+btn(inport?'Walk ashore':'Close','close')
- $('nav').innerHTML=(inport?[...harbors,'Voyage']:p&&!fight?[...tabs,'Market']:tabs).map(t=>btn(t,'show:'+t,t===tab?'on':'')).join('')
+ $('header').innerHTML='<span>'+(inport?p.name:tab)+'  ·  '+g.gold+' g</span>'+(names&&!inport?'<small class="pad-help">D-pad · '+names[0]+' Select · '+names[1]+' Back</small>':'')+(inport?'<div class="harbor-actions">'+btn(tab==='Tavern'||tab==='Armament'?'‹ Back':'‹ Back to boat','back')+
+   (tab==='Tavern'||tab==='Armament'?btn('To boat','toBoat'):btn('Walk ashore','close'))+'</div>':btn('Close','close'))
+ $('nav').innerHTML=tab==='Tavern'?tavernTabs.map(t=>btn(t,'inn:'+t,t===tavernTab?'on':'')).join(''):(inport?[...harbors,'Voyage']:p&&!fight?[...tabs,'Market']:tabs).map(t=>btn(t,'show:'+t,t===tab?'on':'')).join('')
  $('article').innerHTML=content(tab,ship(),p);$('article').scrollTop=keep?old:0
  if(tab==='Fleet')wireTactics(g,$('article'),()=>show('Fleet',true),note)
  if(names)selectField($('nav .on'))
 }
 function action(data){
+ if(hosting)return
  let [what,a,n]=data.split(':')
+ if(what==='setup'){
+  if(!setup.change(a,+n)){$('#welcome')._html=null;welcome()}
+  return
+ }
+ if(what==='endLocal'){
+  $('article').innerHTML='<h3>End both voyages?</h3><p>This local session will be lost.</p>'+btn('Keep playing','show:Voyage')+btn('End for both','quitLocal')
+  return
+ }
+ if(what==='quitLocal'&&helmFrame)return parent.location.reload()
+ if(what==='remap'){
+  if(a==='reset'||a==='sticks'){remapPad(a);return show('Controls',true)}
+  if(!readPad())return note('Connect a controller to this seat first')
+  remapping=+a;note('Press a new button · Esc cancels')
+  return
+ }
+ if(what==='letter'){
+  const field=$('#hull-name')
+  if(a==='erase')field.value=field.value.slice(0,-1)
+  else if(a==='done')$('.type-pad').remove()
+  else if(field.value.length<28)field.value+=a==='space'?' ':a
+  return
+ }
+ if(what==='back')return back()
+ if(what==='toBoat')return returnToBoat()
+ if(what==='inn'){tavernTab=a;return show('Tavern')}
+ if(what==='browse'){
+  const count=tavernRoster(g,visitingPort(g)).list.length
+  candidate=count?(candidate+Number(a)+count)%count:0
+  return show('Tavern')
+ }
+ if(what==='island')return chooseIsland(g.ports[+a])
+ if(what==='dismiss')return chooseIsland(null)
+ if(what==='travel'&&!hero&&!g.link&&destination){
+  const p=destination
+  chooseIsland(null)
+  note(issue(g,'fast',p.id))
+  checkTravel(g,note)
+  return refresh()
+ }
  if(what==='council'){
   if((fight||g.link)&&['assign','dispatch','contract','track','recall'].includes(a))return note('Finish boarding first')
   if(a==='track'&&hero)return note('Take the helm to track a fleet')
@@ -850,7 +934,7 @@ function action(data){
  }
  if(what==='key')return act(a)
  if(what==='close')return show('')
- if(what==='target'){g.target=g.target===+a?null:+a;refresh();return}
+ if(what==='target'){chooseIsland(null);g.target=g.target===+a?null:+a;refresh();return}
  if(what==='show'&&!crossing)return show(a)
  if(what==='testMusic'){
   audition=!audition
@@ -859,7 +943,7 @@ function action(data){
   show('Voyage',true);return
  }
  if(what==='save')return saveNow()
- if(what==='full')return document.documentElement.requestFullscreen?.().catch(()=>note('Fullscreen unavailable'))
+ if(what==='full')return (helmFrame?parent.document:document).documentElement.requestFullscreen?.().catch(()=>note('Fullscreen unavailable'))
  if(what==='exit'){if(fight||g.link||ship().sinking)return note('Finish the encounter first');if(saveNow(false))location.reload();return}
  if(what==='quality'){quality=+a;w.size(quality)}
  const town=fight?null:visitingPort(g)
@@ -918,7 +1002,16 @@ sendButton.onpointerdown=e=>{sendButton.setPointerCapture(e.pointerId);pressSend
 sendButton.onpointerup=sendRelease
 sendButton.onpointercancel=()=>{sendPress=null}
 sendButton.onclick=e=>{if(!e.detail)dispatch(false,landingTarget())}
+let destination=null
+function chooseIsland(p){
+ const box=$('.destination')
+ destination=!hero&&!g.link&&!panel?p:null
+ box.hidden=!destination
+ box.innerHTML=destination?'<b>'+p.name+'</b>'+btn('Travel ×5','travel','gold')+
+  (hostile(g,p)?btn('Target fort','target:'+(-1-p.id)):'')+btn('Cancel','dismiss'):''
+}
 function refresh(){
+ if(destination&&(hero||g.link||panel))chooseIsland(null)
  if(c.title)return
  const ctx=context(),{s,b,l}=ctx
  const goal=landingTarget()
@@ -947,7 +1040,7 @@ function refresh(){
   if(o===s||o.sinking||dist(s,o)>(o.r?530:300)||(!o.r&&!hostile(g,o)&&dist(s,o)>115))continue
   let v=w.project(o,o.r?28:o.deck+o.length*.39)
   if(!v||v.x<36||v.x>innerWidth-36||v.y<78||v.y>innerHeight-112||v.y<124&&v.x<240)continue
-  tag+='<button data-do="'+(hostile(g,o)?'target:'+(o.r?-1-o.id:o.id):'show:'+(o.r?'Chart':'Fleet'))+'" class="'+(hostile(g,o)?'foe ':'')+(o===b?'selected':'')+'" style="left:'+Math.round(v.x)+'px;top:'+Math.max(52,Math.round(v.y))+'px">'+o.name+'  ·  '+metres(o)+(o.r&&hostile(g,o)?' · '+guards(g,o).length+' guards':'')+'</button>'
+  tag+='<button data-do="'+(o.r?'island:'+o.id:hostile(g,o)?'target:'+o.id:'show:Fleet')+'" class="'+(hostile(g,o)?'foe ':'')+(o===b?'selected':'')+'" style="left:'+Math.round(v.x)+'px;top:'+Math.max(52,Math.round(v.y))+'px">'+o.name+'  ·  '+metres(o)+(o.r&&hostile(g,o)?' · '+guards(g,o).length+' guards':'')+'</button>'
  }
  if(fight){
   const edges=new Map(),lastFoe=defence?'Last raider':'Last defender'
@@ -975,14 +1068,14 @@ function refresh(){
  put('#markers',tag)
 }
 
-function resumeAudio(){if(!c.title)sound.unlock()}
+function resumeAudio(){if(!hosting&&!c.title)sound.unlock()}
 for(const event of ['keydown','pointerup','click'])document.addEventListener(event,resumeAudio,true)
 document.addEventListener('click',e=>{
  if(lockerOpen()||wheelOpen())return
  let btn=e.target.closest('[data-do]')
  if(btn?.dataset.hold&&e.detail)return
  if(btn){btn.blur?.();action(btn.dataset.do)}
- else if(e.target===$('#panel'))show('')
+ else if(e.target===$('#panel'))back()
 })
 document.addEventListener('input',e=>{
  if(e.target.dataset.look){
@@ -1024,10 +1117,12 @@ function look(dx,dy,pad=false){
 }
 const norm=k=>({arrowup:'w',arrowleft:'a',arrowright:'d',arrowdown:'s'})[k]||k
 addEventListener('keydown',e=>{
+ if(hosting||helmFrame&&Number(helmFrame.dataset.device)>=0)return
  if(e.key==='Escape')releaseCursor()
  if(touch){touch=false;setMode(names)}
  if(lockerOpen()||wheelOpen()||e.defaultPrevented||e.ctrlKey&&e.key!=='Control'&&!(panel==='Fleet'&&/^[1-9]$/.test(e.key))||e.metaKey)return
  let k=logicalKey(g,norm(e.key.toLowerCase()))
+ if(remapping!=null&&k==='escape'){remapping=null;noteClear();return}
  if(panel==='Fleet'&&!fight&&!g.link&&!e.repeat){
   if(/^[1-9]$/.test(e.key)){
    e.preventDefault();return action('cmd:'+(e.ctrlKey?'storeGroup':'group')+':'+(+e.key-1))
@@ -1035,8 +1130,8 @@ addEventListener('keydown',e=>{
   const shortcut={a:'zone:3',g:'zone:2',v:'cover:0',h:'signal:10',r:'signal:13',l:'Loot:0'}[k]
   if(shortcut){e.preventDefault();return action('cmd:'+shortcut)}
  }
- if(panel){if(k==='escape'||(k==='tab'&&panel==='Fleet')){e.preventDefault();show('')}return}
- if(c.title){if(k==='enter'&&e.target===document.body)launch(!!save);return}
+ if(panel){if(k==='escape'||(k==='tab'&&panel==='Fleet')){e.preventDefault();back()}return}
+ if(c.title){if(k==='enter'&&!setup.open&&e.target===document.body)launch(!!save);return}
  if(['tab',' ','w','a','s','d','alt','guard','attack','brace','bayonet'].includes(k))e.preventDefault()
  if(k==='7'&&!g.link&&landingTarget()){pressSend();return}
  keys.add(k);if(!e.repeat)act(k)
@@ -1050,10 +1145,10 @@ function lift(k){
  }
  if(k==='attack'||k==='bayonet'||k==='j'&&fight||k==='e')captainAction(hero,fight,'release',melee)
 }
-addEventListener('keyup',e=>lift(logicalKey(g,norm(e.key.toLowerCase()))))
-addEventListener('blur',()=>{clearInput();if(lockerOpen()||wheelOpen())return;if(audition){audition=false;show('Voyage',true)}else if(!c.title&&!panel)show('Voyage')})
+addEventListener('keyup',e=>{if(!hosting)lift(logicalKey(g,norm(e.key.toLowerCase())))})
+addEventListener('blur',()=>{if(hosting)return;clearInput();if(helmFrame)return;if(lockerOpen()||wheelOpen())return;if(audition){audition=false;show('Voyage',true)}else if(!c.title&&!panel)show('Voyage')})
 addEventListener('pagehide',()=>saveNow(false))
-addEventListener('resize',()=>w.size(quality))
+addEventListener('resize',()=>{if(!hosting)w.size(quality)})
 canvas.addEventListener('contextmenu',e=>{e.preventDefault()})
 canvas.addEventListener('wheel',e=>{if(panel||c.title||lockerOpen()||wheelOpen()||ord.wheel(hero,e.deltaY))return;
  if(hero?.aiming&&hero.weapon?.scope){
@@ -1077,7 +1172,7 @@ addEventListener('mouseup',e=>{
 document.addEventListener('pointerdown',e=>{
  let el=e.target.closest('button')
  if(e.pointerType==='touch'&&!touch){touch=true;setMode(names)}
- if(c.title||panel||lockerOpen()||wheelOpen())return
+ if(hosting||c.title||panel||lockerOpen()||wheelOpen())return
  if(el){
   let k=el.dataset.key||el.dataset.do?.split(':')[1]
   if(el.dataset.key||el.dataset.hold){
@@ -1085,7 +1180,7 @@ document.addEventListener('pointerdown',e=>{
    if(el.dataset.hold)act(k)
   }
  }else if(e.target===canvas){
-  pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false}
+  pointer={id:e.pointerId,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,button:e.button,at:performance.now(),moved:false}
   if(!document.pointerLockElement)canvas.setPointerCapture(e.pointerId)
  }
 })
@@ -1097,7 +1192,7 @@ addEventListener('pointermove',e=>{
  }
  if(pointer?.id!==e.pointerId)return
  let dx=e.clientX-pointer.x,dy=e.clientY-pointer.y
- if(Math.abs(dx)+Math.abs(dy)>1)pointer.moved=true
+ if(Math.hypot(e.clientX-pointer.x0,e.clientY-pointer.y0)>6)pointer.moved=true
  look(dx,dy);pointer.x=e.clientX;pointer.y=e.clientY
 })
 function release(e){
@@ -1106,7 +1201,11 @@ function release(e){
   lift(holds.get(e.pointerId))
   holds.delete(e.pointerId)
  }
- if(pointer?.id===e.pointerId)pointer=null
+ if(pointer?.id===e.pointerId){
+  if(!hero&&!g.link&&!panel&&!pointer.moved&&Math.hypot(e.clientX-pointer.x0,e.clientY-pointer.y0)<=6&&pointer.button===0&&performance.now()-pointer.at<550)
+   chooseIsland(w.islandAt(e.clientX,e.clientY))
+  pointer=null
+ }
 }
 addEventListener('pointerup',release);addEventListener('pointercancel',release)
 const controller=new PadState(),padHeld=new Map()
@@ -1120,24 +1219,30 @@ function setMode(next){
  }
 }
 function activeKey(k){return keys.has(k)||controller.held.has(k)}
+let remapping=null,viewPending=false
 const availableFields=()=>[...document.querySelectorAll('#panel button:enabled,#panel input:enabled,#panel summary')].filter(n=>n.offsetWidth)
 function selectField(n){
  if(!n)return
  $('#panel .pad-focus')?.classList.remove('pad-focus')
  n.classList.add('pad-focus')
- n.focus({preventScroll:true})
+ if(!helmFrame||+helmFrame.dataset.device<0)n.focus({preventScroll:true})
  n.scrollIntoView({block:'nearest',inline:'nearest'})
 }
 function menuPad(i){
- if(i===1||i===9){show('');return}
+ if(i===1||i===9){back();return}
  const choices=availableFields()
- let selected=choices.includes(document.activeElement)?document.activeElement:choices[0]
+ let selected=$('#panel .pad-focus')||(choices.includes(document.activeElement)?document.activeElement:choices[0])
  if(!selected)return
+ if(i===6||i===7)return selectField(choices[(choices.indexOf(selected)+choices.length+(i===6?-1:1))%choices.length])
  if(i===0){
+  if(selected.id==='hull-name'){
+   if(!$('.type-pad'))selected.parentNode.insertAdjacentHTML('afterend','<div class="type-pad">'+[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789','space','erase','done'].map(ch=>btn(ch,'letter:'+ch)).join('')+'</div>')
+   return selectField($('.type-pad button'))
+  }
   const action=selected.dataset.do
   if(selected.tagName==='SUMMARY'){selected.click();return selectField(selected)}
   if(selected.tagName==='BUTTON')selected.click()
-  if(panel)selectField(availableFields().find(n=>action&&n.dataset.do===action)||$('nav .on')||availableFields()[0])
+  if(panel&&!lockerOpen())selectField(availableFields().find(n=>action&&n.dataset.do===action)||$('nav .on')||availableFields()[0])
   return
  }
  if(i===4||i===5){
@@ -1165,15 +1270,24 @@ function menuPad(i){
  selectField(best||selected)
 }
 function pad(dt){
- const p=firstPad(navigator.getGamepads?.())
- const layout=p?padNames(p.id):null
+ const p=readPad()
+ const layout=p?prompts(p.id):null
+ if(helmFrame&&+helmFrame.dataset.device>=0)lost.hidden=!!p
  if(layout!==names)setMode(layout)
  const bindings=p&&!panel?commands(context()).map:[]
  const pressed=controller.read(p,bindings)
  for(const [id,k] of padHeld)if(!p?.buttons[id]?.pressed){
   lift(k);padHeld.delete(id)
  }
- if(!p)return [0,0]
+ if(!p){viewPending=false;remapping=null;if(sendPress?.pad)sendPress=null;return [0,0]}
+ if(remapping!=null){
+  if(pressed.length){
+   remapPad(remapping,pressed[0]);remapping=null;noteClear()
+   controller.reset();controller.read(readPad(),[])
+   setMode(prompts(p.id));show('Controls',true)
+  }
+  return [0,0]
+ }
  const axis=i=>Math.abs(p.axes[i])>.17?p.axes[i]:0
  if(panel){
   if(pressed.length)menuPad(pressed[0])
@@ -1189,6 +1303,44 @@ function pad(dt){
   else if(panel&&axis(3))$('article').scrollTop+=axis(3)*dt*410
   return [0,0]
  }
+ if(quick.open||destination){
+  viewPending=false
+  const list=Array.from(document.querySelectorAll(quick.open?'#deck-actions button':'.destination button'))
+  const selected=list.findIndex(el=>el.classList.contains('pad-focus'))
+  const i=pressed[0]
+  if(i===1||i===8||i===9){quick.close();chooseIsland(null)}
+  else if(i===0)list[Math.max(0,selected)]?.click()
+  else{
+   const step=i===13||i===15?1:i===12||i===14?-1:0
+   const at=selected<0?0:(selected+list.length+step)%list.length
+   list.forEach((v,n)=>v.classList.toggle('pad-focus',n===at))
+   if(step)list[at]?.scrollIntoView({block:'nearest'})
+  }
+  return [0,0]
+ }
+ if(pressed.includes(8))viewPending=true
+ if(p.buttons[8].pressed){
+  for(const i of pressed)if(i!==8){
+   viewPending=false
+   if(i===3&&!hero&&!g.link)chooseIsland(w.islandAt(innerWidth/2,innerHeight/2)||port())
+   else if((i===14||i===15)&&!hero&&!g.link){
+    const choices=g.ships.filter(s=>active(s)&&hostile(g,s)&&dist(ship(),s)<480).sort((a,b)=>dist(ship(),a)-dist(ship(),b))
+    if(!choices.length){note('No hostile sails nearby');continue}
+    const at=choices.findIndex(s=>s.id===g.target)
+    const next=choices[at<0?0:(at+choices.length+(i===14?-1:1))%choices.length]
+    g.target=next.id;note(next.name+' · '+metres(next))
+   }
+   else if(i===5){pressSend();if(sendPress)sendPress.pad=true}
+   else if(i===6&&hero?.aiming&&hero.weapon?.scope)hero.scopeZoom=clamp((hero.scopeZoom||hero.weapon.scope)-.5,1.5,hero.weapon.scope)
+   else if(i===7&&hero?.aiming&&hero.weapon?.scope)hero.scopeZoom=clamp((hero.scopeZoom||hero.weapon.scope)+.5,1.5,hero.weapon.scope)
+   else act(({0:'0',2:'9',4:'8',12:']',13:'[',14:'prev',15:'next',10:'c',11:'i'})[i])
+  }
+  if(sendPress&&!p.buttons[5].pressed)sendRelease()
+  return [0,0]
+ }
+ if(sendPress&&!p.buttons[5].pressed&&sendPress.pad)sendRelease()
+ if(viewPending){viewPending=false;if(bindings[8])act(bindings[8].key);return [0,0]}
+ if(hero?.mount&&(controller.held.has(']')||controller.held.has('[')))ord.look(hero,0,(controller.held.has(']')?-1:1)*dt*210)
  look(axis(2)*dt*450,axis(3)*dt*360,true)
  for(const i of pressed)if(bindings[i]){if(bindings[i].held)padHeld.set(i,bindings[i].key);act(bindings[i].key);if(panel)break}
  return [axis(0),-axis(1)]
@@ -1207,7 +1359,7 @@ function tick(dt,x,z){
   if(defence&&g.t>=g.winched)releaseParty(party)
   advanceParty(party,dt)
  }
- // Staged boarders cannot fight back until the captain lands.
+ // Board waits for a landing. Send starts combat with the captain on the home deck.
  const piloting=!!hero?.launch
  if(piloting)pilot(dt,x,z)
  g.scoutingScope=!!(hero?.aiming&&hero.weapon?.scope)
@@ -1224,8 +1376,10 @@ function tick(dt,x,z){
  ord.update(hero,dt,fight)
  muskets.pose(hero,dt,activeKey('shift'))
  muskets.update(dt)
- if(g.link&&!fight)dt*=.85
- simulate(g,dt,note,sound,hero?.shoreStep||hero?.boardClimb?null:hero?.launch)
+ return f
+}
+function afterOcean(f){
+ checkTravel(g,note)
  bountyTick(g,note)
  // Keep a swimmer visible when the wreck they jumped from is culled.
  // Swim coordinates stay in world space until they catch a ladder.
@@ -1259,38 +1413,90 @@ function tick(dt,x,z){
  }
  g.invasion=null
  // Losing a distant attacking ship cannot erase the raiders left on our deck.
- if(f!==ship()&&hero?.host!==ship()||g.link&&!(defence&&fight?.cutOff)&&(!linked()||!active(linked())))helm()
- if(g.t-auto>35&&!fight&&!g.link){auto=g.t;saveNow(false)}
+ if(f!==ship()&&hero?.host!==ship()||g.link&&!(defence&&fight?.cutOff)&&(!linked()||!active(linked()))){
+  helm()
+  if(panel&&harbors.includes(panel))show('')
+ }
+ if(!helmFrame&&g.t-auto>35&&!fight&&!g.link){auto=g.t;saveNow(false)}
 }
-function frame(now){
- let dt=Math.min(.115,(now-lastTime)*.001);lastTime=now
- if(c.title){
-  const p=firstPad(navigator.getGamepads?.())
-  if(p&&controller.read(p,[]).some(i=>i===0||i===9)){setMode(padNames(p.id));launch(!!save);requestAnimationFrame(frame);return}
-  g.t+=dt;c.yaw=-.72+.115*Math.sin(g.t*.14)
-  w.draw(dt,c,[])
+let hosting=false,peer=null,x=0,z=0,prior,modal=false,paused=false
+const lost=document.createElement('div')
+lost.className='pad-lost';lost.hidden=true
+if(helmFrame){
+ lost.textContent='Reconnect pad '+(Number(helmFrame.dataset.device)+1)
+ document.body.append(lost)
+}
+const setup=seating((devices,flags,axis)=>{
+ hosting=true
+ w.dispose()
+ splitScreen(devices,flags,axis)
+})
+function welcome(){
+ put('#welcome',(save?btn('Continue voyage','start:continue')+btn('New voyage','new'):btn('New voyage','start:fresh'))+btn('Split screen · 2 players','setup:open'))
+}
+function titlePad(){
+ const p=readPad(),pressed=controller.read(p,[])
+ if(!p)return
+ const buttons=Array.from(document.querySelectorAll('#welcome button:enabled,#title a')).filter(b=>b.offsetWidth)
+ const selected=Math.max(0,buttons.indexOf(document.activeElement))
+ const index=pressed[0]
+ if(index===0||index===9){
+  setMode(prompts(p.id))
+  buttons[selected]?.click()
+  if(!hosting&&c.title)$('#welcome button')?.focus()
+ }else if(index===1){
+  if(setup.open)setup.change('cancel')
+  $('#welcome')._html=null;welcome()
  }else{
-  const modal=lockerOpen()||wheelOpen()
-  if(document.pointerLockElement&&!canLook())releaseCursor()
-  let [x,z]=modal?[0,0]:pad(dt)
-  if(!panel&&!modal){
-   x+=Number(keys.has('d'))-Number(keys.has('a'));z+=Number(keys.has('w'))-Number(keys.has('s'))
-   let count=Math.ceil(dt/.034)
-   if(g.fast&&(hero||x||z||!safePassage(g)))g.fast=false
-   for(let j=0;j<(g.fast?4:1);j++){
-    for(let i=0;i<count;i++)tick(dt/count,clamp(x,-1,1),clamp(z,-1,1))
-    if(g.fast&&!safePassage(g))g.fast=false
-   }
+  const stick=performance.now()-lastMenuMove>230?(p.axes[1]>.6?1:p.axes[1]<-.6?-1:0):0
+  const step=[13,15,5].includes(index)?1:[12,14,4].includes(index)?-1:stick
+  if(step){lastMenuMove=performance.now();buttons[(selected+step+buttons.length)%buttons.length]?.focus()}
+ }
+}
+function input(dt){
+ w.activate()
+ if(document.pointerLockElement&&!canLook())releaseCursor()
+ modal=lockerOpen()||wheelOpen()
+ if(modal){
+  controller.read(readPad(),[]);x=z=0;viewPending=false
+ }else [x,z]=pad(dt)
+ paused=!!panel||modal||lockerOpen()||wheelOpen()
+ if(paused||!lost.hidden){x=z=0;return}
+ x=clamp(x+Number(keys.has('d'))-Number(keys.has('a')),-1,1)
+ z=clamp(z+Number(keys.has('w'))-Number(keys.has('s')),-1,1)
+ if(g.fast&&(hero||x||z))g.fast=false
+}
+function before(dt){
+ w.activate()
+ prior=tick(dt,x,z)
+ g.launchBoat=hero?.shoreStep||hero?.boardClimb?null:hero?.launch
+}
+function ocean(dt){
+ w.activate()
+ simulate(g,g.link&&!fight&&!helmFrame?dt*.85:dt,note,sound,g.launchBoat)
+}
+function after(){afterOcean(prior)}
+function paint(dt,now){
+ w.activate()
+ if(!paused||helmFrame&&panel!=='Tavern'){
    let actors=[...(hero?[hero]:[]),...(party?party.members.filter(u=>u.hp>0):fight?fight.units.filter(u=>u.hp>0):locals)]
    for(const p of g.ports)if(p.battle&&p.battle!==fight&&dist(p,hero?.launch||hero?.host||ship())<p.r+420){
     actors.push(...p.battle.units.filter(u=>u.hp>0))
    }
    actors.push(...swimmers)
+   const other=peer?.captain()
+   if(other&&!other.launch&&!other.swimming&&dist(other.host,hero?.host||ship())<250){
+    // A separate key keeps the remote captain animated without letting
+    // it take over this camera or acquire first-person equipment.
+    Object.assign(remote,other,{hero:false})
+    actors.push(remote)
+   }
    w.draw(dt,c,actors,linked())
    if(now-lastUI>115){herald.update(hero,fight);refresh();lastUI=now}
    flash=Math.max(0,flash-dt*1.6);$('#injury').style.opacity=flash
   }
   sound.update(g.t,audition?'audition':voyageMusic(g,hero?.ashore?hero.host:hero?.launch||ship(),fight,panel||modal),g.weather,hero?.launch?.speed??ship().speed)
+  if(panel==='Tavern')w.tavern(now*.001)
   if(panel==='Voyage'){
    const status=$('#music-status')
    const text=!music?'Music is muted':!audition?'Sailing and battle themes':
@@ -1299,15 +1505,42 @@ function frame(now){
     sound.score==='error'?'Could not load piratetheme.mp3 · Tap to retry':'Loading battle music…'
    if(status&&status.textContent!==text)status.textContent=text
   }
+
+}
+function frame(now){
+ if(hosting)return
+ const dt=Math.max(0,Math.min(.115,(now-lastTime)*.001));lastTime=now
+ if(c.title){
+  titlePad()
+  if(hosting)return
+  if(c.title){g.t+=dt;c.yaw=-.72+.115*Math.sin(g.t*.14);w.draw(dt,c,[])}
+ }else{
+  input(dt)
+  const count=Math.ceil(dt/.034)
+  if(!paused)for(let i=0;i<count;i++){before(dt/count);ocean(dt/count);after()}
+  paint(dt,now)
  }
  requestAnimationFrame(frame)
 }
 setMode(null)
 new ResizeObserver(entries=>{
+ if(hosting)return
  const height=entries[0].target.offsetHeight
  $('#hud').style.setProperty('--rail',height+'px')
 }).observe($('#controls'))
-ship().sail=1;ship().speed=7;g.t=8
-w.draw(.01,c,[])
-put('#welcome',save?btn('Continue voyage','start:continue')+btn('New voyage','new'):btn('New voyage','start:fresh'))
-requestAnimationFrame(frame)
+const remote={}
+if(helmFrame){
+ launch(false)
+ g.note=note
+ parent.joinHelm(helmFrame,{g,input,before,ocean,after,paint,captain:()=>hero,ready(other){
+  peer=other
+  if(g.seat===1){music=0;sound.volume(0,effects)}
+  quality=.8;w.size(quality)
+  controller.read(readPad(),[])
+  refresh();note('Player '+(g.seat+1)+' · '+houses[g.league])
+ }})
+}else{
+ ship().sail=1;ship().speed=7;g.t=8
+ w.draw(.01,c,[])
+ welcome();requestAnimationFrame(frame)
+}

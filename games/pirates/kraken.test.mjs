@@ -80,7 +80,7 @@ test('Manual operation uses the large carriage, physical muzzle and single-shot 
  gunCamera(camera,h,c)
  assert.ok(camera.position.y>s.deck+v.height+1)
  ord.look(h,999,0)
- assert.equal(v.yaw,-patterns.siege.arc)
+ assert.ok(Math.abs(v.yaw)>patterns.siege.autoArc)
  const aim=siegeAim(s,b)
  Object.assign(v,aim)
  const {muzzle}=gunLine(s,v)

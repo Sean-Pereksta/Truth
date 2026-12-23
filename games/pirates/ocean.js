@@ -1,3 +1,4 @@
+import {taproom} from './tavern.js'
 import {animateBanner,drawLandings} from './siege-view.js'
 import {detailAt,distantWatch,crewRadius} from './horizon.js'
 import {drawStowed,makeLaunch,poseLaunch} from './launch-view.js'
@@ -147,6 +148,13 @@ export function world(canvas,g){
  function draw(dt,c,actors,duel){
   let f=flagship(g),t=g.t,near=[]
   const hero=actors.find(a=>a.hero)
+  if(g.captains){
+   const peer=g.captains[1-g.seat].launchBoat
+   if(peer&&dist(peer,f)<500){
+    const hull=model(peer,'peer','launch',makeLaunch)
+    poseLaunch(hull,{...peer,surface:height},t)
+   }
+  }
   const boat=hero?.launch,free=afloat(hero),climb=hero?.boardClimb,step=hero?.shoreStep
   // Island actors walk in local coordinates. Stream the town, nearby
   // ships and NPCs around the captain even if the flagship is far away.
@@ -198,7 +206,7 @@ export function world(canvas,g){
   visible.sort((a,b)=>a.d-b.d)
   for(const {s,d} of visible){
    const level=Math.max(scoped&&d<=420?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
-   const ensign=s.hoisted??ensignColor(s,f)
+   const ensign=s.hoisted??ensignColor(s,g.captains&&!s.faction?flagship(g.captains[s.owner||0]):f)
    let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name].join(),()=>makeShip(s,level,ensign))
    let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
    let sink=s.sinking
@@ -382,7 +390,34 @@ export function world(canvas,g){
   }
   return {x:x+innerWidth*.5,y:y+innerHeight*.5,d,edge,angle}
  }
- return {draw,size,project,locate,height,fall:u=>{if(!afloat(u))fallen.fall(u,g.t)},
+ // Each camera owns a different set of Three objects. Activate this
+ // viewport's models before sampling muzzles, cover, ladders and crew.
+ function activate(){
+  if(!g.captains)return
+  for(const [id,e] of models){
+   if(e.obj.view!==e.node)Object.defineProperty(e.obj,'view',{value:e.node,writable:true,configurable:true})
+   if(e.node.userData.gunners)Object.defineProperty(e.obj,'gunWatch',{value:e.node.userData.gunners,configurable:true})
+  }
+ }
+ let interior
+ function islandAt(x,y){
+  const ray=new T.Raycaster()
+  ray.setFromCamera({x:x/innerWidth*2-1,y:1-y/innerHeight*2},camera)
+  let best=null,range=Infinity
+  for(const p of g.ports){
+   const model=models.get('p'+p.id)
+   if(!model||!ray.ray.intersectsSphere(new T.Sphere(new V(p.x,0,p.z),p.r*1.4)))continue
+   const hit=ray.intersectObject(model.node,true).find(h=>h.object.visible&&h.point.y>=-.3)
+   if(hit&&hit.distance<range){best=p;range=hit.distance}
+  }
+  if(best)for(const s of g.ships){
+   const model=models.get(s.id)
+   if(!model||!ray.ray.intersectsSphere(new T.Sphere(new V(s.x,s.deck,s.z),s.length)))continue
+   if(ray.intersectObject(model.node,true).some(h=>h.distance<range&&h.object.visible))return null
+  }
+  return best
+ }
+ return {draw,activate,size,project,locate,height,islandAt,dispose:()=>{renderer.dispose();renderer.forceContextLoss()},tavern:time=>(interior??=taproom(renderer))(time),fall:u=>{if(!afloat(u))fallen.fall(u,g.t)},
   aim:()=>({x:camera.position.x,y:camera.position.y,z:camera.position.z,dir:camera.getWorldDirection(new V())}),
   muzzleOf:a=>crew.get(a)?sailors.muzzle?.(crew.get(a),new V())??null:null,
   burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k,d)}

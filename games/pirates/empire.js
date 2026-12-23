@@ -1,3 +1,4 @@
+import {launchSeats} from './launch.js'
 import {manifest,unpack} from './spoils.js'
 import {active,classes,gunWatch,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet} from './voyage.js'
 
@@ -27,6 +28,15 @@ export function upgradeVoyage(g){
   g.worldVersion=2
  }
  g.loot??=[];g.fast=false
+ // Reconcile tenders from saves made before they used physical davits.
+ for(const b of g.cuttings||[])if(b.salvaging){
+  const s=g.ships.find(s=>s.id===b.source)
+  if(!s||s.lootDavits&(1<<b.slot))continue
+  const slot=launchSeats(s)[0]?.index
+  if(slot==null){delete b.search;b.salvaging=false;b.rescue=true;continue}
+  b.slot=slot;s.lootDavits=(s.lootDavits||0)|(1<<slot)
+  s.emptyDavits=(s.emptyDavits||0)|(1<<slot)
+ }
  for(const s of g.ships){
   const k=classes[s.kind],max=hullStrength(s.kind,s.refit[0])
   // Expand undamaged, untouched NPC garrisons once. Saved player hires,
@@ -83,14 +93,28 @@ export function wreck(g,s,note){
  }
  if(dist(flagship(g),s)<450)note(s.name+' sunk  ·  Sail over the floating treasure')
 }
+export function deliverChest(g,chest,collector,note=()=>{}){
+  if(chest.delivered)return
+  chest.delivered=true
+  g.gold+=chest.coins;g.wood+=chest.wood
+  const battle=g.council?.battle
+  if(battle){battle.coins+=chest.coins;battle.timber+=chest.wood}
+  const mission=g.council?.captains.find(a=>a.mission?.token===collector.campaignOrder)?.mission
+  if(mission&&collector.campaignOrder){
+   mission.crates=(mission.crates||0)+1
+   mission.recovered=(mission.recovered||0)+chest.coins
+  }
+  const loot=chest.drop&&g.reward?.(chest.drop,'wreck:'+chest.id)
+  const who=!collector.deck?'Lifeboat':collector===flagship(g)?'Flagship':collector.name
+  note(who+' recovered '+chest.coins+' gold · '+chest.wood+' timber'+unpack(g,chest)+(loot?' · '+loot:''))
+}
 export function salvage(g,dt,note,sound,launch){
  if(!g.loot?.length)return
- const f=flagship(g)
  for(const chest of g.loot){
   chest.age+=dt
   if(chest.collected!=null){chest.collected+=dt*1.55;continue}
   if(chest.age<1.5||chest.age>=300)continue
-  const boat=[launch,...(g.cuttings||[])].find(b=>b&&b.hp>0&&!b.faction&&!b.dock&&!b.lower&&!b.lowering&&dist(b,chest)<=5)
+  const boat=[launch,g.captains?.[1].launchBoat,...(g.cuttings||[])].find(b=>b&&b.hp>0&&!b.faction&&!b.dock&&!b.lower&&!b.lowering&&(!b.salvaging||!b.cargo&&b.search?.chest===chest.id)&&dist(b,chest)<=5)
   let collector=boat
   if(!boat)for(const s of g.ships){
    if(s.faction||!active(s)||Math.abs(s.x-chest.x)>s.length)continue
@@ -100,23 +124,20 @@ export function salvage(g,dt,note,sound,launch){
    break
   }
   if(!collector)continue
-  chest.collected=0;g.gold+=chest.coins;g.wood+=chest.wood
-  const battle=g.council?.battle
-  if(battle){battle.coins+=chest.coins;battle.timber+=chest.wood}
-  const mission=g.council?.captains.find(a=>a.mission?.token===collector.campaignOrder)?.mission
-  if(mission&&collector.campaignOrder){
-   mission.crates=(mission.crates||0)+1
-   mission.recovered=(mission.recovered||0)+chest.coins
-  }
+  chest.collected=0
   chest.pickup={x:collector.x,z:collector.z,deck:collector.deck||.75}
-  const loot=chest.drop&&g.reward?.(chest.drop,'wreck:'+chest.id)
-  const who=boat?'Lifeboat':collector===f?'Flagship':collector.name
-  note(who+' recovered '+chest.coins+' gold · '+chest.wood+' timber'+unpack(g,chest)+(loot?' · '+loot:''))
+  if(collector.salvaging){
+   collector.cargo={...chest}
+   delete collector.search
+   continue
+  }
+  const owner=g.captains?.find(v=>collector===v.launchBoat||collector.owner===v.seat)||g
+  deliverChest(owner,chest,collector,owner.note||note)
   sound.play('coin')
  }
  g.loot=g.loot.filter(c=>c.age<300&&(c.collected==null||c.collected<1))
- if(g.course?.chest!=null&&!g.loot.some(c=>c.id===g.course.chest&&c.collected==null)){
-  g.course=null;f.sail=0
+ for(const v of g.captains||[g])if(v.course?.chest!=null&&!g.loot.some(c=>c.id===v.course.chest&&c.collected==null)){
+  v.course=null;flagship(v).sail=0
  }
 }
 export function recover(g,id){
@@ -143,7 +164,10 @@ export function siegeTarget(g,s,note){
 export function safePassage(g){
  if(!g.course||g.link||g.dock!=null)return false
  let f=flagship(g)
- return active(f)&&!f.fire&&!f.holes.some(h=>!h.patched)&&
-  !g.ships.some(s=>active(s)&&hostile(g,s)&&dist(s,f)<355)&&
+ if(!active(f)||f.struckAt>g.t-8||f.underFireUntil>g.t||g.invasion||f.fire||f.holes.some(h=>!h.patched))return false
+ // Explicit island travel runs until an attack. Keep the wider safety
+ // perimeter for hunts and other courses near an enemy fleet.
+ if(g.course.portId!=null)return true
+ return !g.ships.some(s=>active(s)&&hostile(g,s)&&dist(s,f)<355)&&
   !g.ports.some(p=>hostile(g,p)&&p.fort>0&&dist(p,f)<p.r+200)
 }

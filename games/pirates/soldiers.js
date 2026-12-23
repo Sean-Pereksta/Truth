@@ -1,3 +1,4 @@
+import {readPad} from './pads.js'
 import {assaultLimit,musketLimit} from './stations.js'
 
 // A specialty describes a fighting style. Veteran grades belong to the
@@ -163,7 +164,7 @@ export function crewWheel(s,note=()=>{}){
  }
  let ready=false
  function gamepad(){
-  const pad=Array.from(navigator.getGamepads?.()||[]).find(Boolean)
+  const pad=readPad()
   if(pad){
    const [x,y]=pad.axes
    if(Math.hypot(x,y)>.65){
