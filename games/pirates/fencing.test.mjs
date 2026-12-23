@@ -206,6 +206,13 @@ test('Articulated arms, held model and first-person weapon remain finite through
  selectSlot(g,3);syncWeapon(g,h)
  h.action='fire';h.phase=.09;sample(2)
  assert.ok(muzzle(actor).toArray().every(Number.isFinite))
+ acquire(g,'wraps');selectSlot(g,2);syncWeapon(g,h);sample(2.5)
+ let count=0
+ scene.traverse(o=>{if(o.name===h.weapon.name)count++})
+ assert.equal(count,2)
+ acquire(g,'zenith');selectSlot(g,4);syncWeapon(g,h)
+ h.action='reload'
+ for(const phase of [0,.3,.65,1]){h.phase=phase;sample(3+phase)}
 })
 
 test('An officer pistol launches a ball on the committed heading, allowing a late sidestep',t=>{
@@ -265,4 +272,69 @@ test('A braced opponent takes chip without a second wound effect',()=>{
   assert.ok(enemy.hp<200)
   assert.deepEqual(events,brace?['parry']:['hit'])
  }
+})
+
+test('Three confirmed quick strikes lead to a finisher, then reset on a miss',()=>{
+ const d=duel(),{h,f,enemy}=d
+ for(const damage of [27,30,46]){
+  enemy.z=1.55
+  assert.equal(swing(d,0),damage)
+  fightTick(f,.12)
+ }
+ assert.equal(h.combo,0)
+ enemy.z=1.55
+ assert.equal(swing(d,0),27)
+ fightTick(f,.1)
+ enemy.z=-1
+ assert.equal(swing(d,0),0)
+ assert.equal(h.combo,0)
+})
+test('Knuckles alternate hands and a shove spends guard to break a brace at close range',()=>{
+ const d=duel(),{g,h,f,enemy}=d
+ acquire(g,'wraps');selectSlot(g,2);syncWeapon(g,h)
+ enemy.z=2
+ assert.equal(swing(d,0),25)
+ const first=h.lastSide
+ fightTick(f,.06);enemy.z=2
+ assert.equal(swing(d,0),28)
+ assert.notEqual(h.lastSide,first)
+ fightTick(f,.06)
+ Object.assign(enemy,{z:2,brace:2,stun:0,next:20,perfectUntil:-1})
+ assert.ok(captainAction(h,f,'guard'))
+ const guard=h.guardStrength
+ assert.ok(captainAction(h,f,'press'))
+ assert.equal(h.guardStrength,guard-26)
+ assert.ok(h.attack.bash)
+ fightTick(f,.19)
+ assert.equal(enemy.brace,0)
+ assert.ok(enemy.stun>0&&enemy.z<1)
+})
+test('Clip rounds survive switching and saving, and a reload restores the full clip',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ const {g,h,gun,advance,draw,enemy}=targetRange()
+ enemy.hp=enemy.max=3000
+ const rifle=acquire(g,'zenith');draw(4)
+ assert.equal(h.scopeZoom,12)
+ for(let i=12;i>0;i--){
+  assert.ok(gun.trigger(h))
+  advance(.34)
+  assert.equal(rifle.rounds,i-1)
+  if(i===9){
+   draw(3);draw(4)
+   assert.equal(JSON.parse(JSON.stringify(g.armory)).items.at(-1).rounds,8)
+  }
+ }
+ assert.ok(!gun.trigger(h))
+ assert.ok(gun.reload(h));advance(6.36)
+ assert.equal(h.loaded,12)
+})
+test('Incendiary hits apply three timed burns and stop',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ const {g,h,gun,advance,draw,enemy}=targetRange()
+ acquire(g,'brazier');draw(4)
+ assert.ok(gun.trigger(h));advance(.16)
+ assert.equal(enemy.hp,147)
+ advance(1);assert.equal(enemy.hp,134)
+ advance(2);assert.equal(enemy.hp,108)
+ advance(1);assert.equal(enemy.hp,108)
 })

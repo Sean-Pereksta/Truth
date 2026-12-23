@@ -242,7 +242,9 @@ function tickBoat(g,b,dt,note){
    g.ships.find(v=>enemy(g,b,v)&&active(v)&&dist(b,v)<70)
   if(v){
    const d=Math.max(1,dist(b,v))
-   g.emit?.('shot',{x:b.x,y:1,z:b.z},{x:(v.x-b.x)/d,y:(v.deck||0)/d,z:(v.z-b.z)/d},.4)
+   const from={x:b.x,y:(b.y||0)+1,z:b.z},to={x:v.x,y:(v.deck||v.y||0)+1,z:v.z}
+   g.emit?.('shot',from,{x:(v.x-b.x)/d,y:(to.y-from.y)/d,z:(v.z-b.z)/d},.4)
+   g.traceShot?.({visualSpeed:198},from,to,true)
    if(Math.random()<.42){if(v.team)v.hp-=17;else v.crew=Math.max(0,v.crew-1)}
   }
  }
@@ -337,7 +339,9 @@ export function shoreFire(g,p,f,dt){
   u.shoreReady=g.t+5;u.action='fire';u.phase=0;u.recoil=.28;u.reload=u.role?.load||4.05
   const barrel=u.role?.id==='pirate'||u.role?.id==='scout'?1.12:1.435
   const direction={x:dx*Math.cos(pitch),y:-Math.sin(pitch),z:dz*Math.cos(pitch)}
-  g.emit?.('shot',{x:start.x+barrel*direction.x,y:start.y+barrel*direction.y,z:start.z+barrel*direction.z},direction,.57)
+  const muzzle={x:start.x+barrel*direction.x,y:start.y+barrel*direction.y,z:start.z+barrel*direction.z}
+  g.emit?.('shot',muzzle,direction,.57)
+  g.traceShot?.({shooter:u,visualSpeed:230},muzzle,{x:v.x,y:(v.team?(v.y||0)+1.1:v.deck+1.3),z:v.z},true)
   if(Math.random()<(u.role?.sniper?.53:.28)){
    if(v.team)v.hp-=12
    else v.crew=Math.max(0,v.crew-1)
@@ -357,7 +361,10 @@ function remoteShot(g,f,u,t){
  const v=u.target
  if(!v?.hp)return
  const d=dist(u,v)
- g.emit?.('shot',{x:u.x+f.host.x,y:u.y+1.4,z:u.z+f.host.z},{x:-Math.sin(u.a),z:-Math.cos(u.a),y:0},.35)
+ const from={x:u.x+f.host.x,y:u.y+1.4,z:u.z+f.host.z}
+ g.emit?.('shot',from,{x:-Math.sin(u.a),z:-Math.cos(u.a),y:0},.35)
+ g.traceShot?.({shooter:u,pistol:!!t.pistol,visualSpeed:t.pistol?139:230},from,
+  {x:t.x+f.host.x,y:t.y,z:t.z+f.host.z},true)
  if(dist(v,t)<.79+Math.random()*.44&&Math.random()<1-d*.005)v.hp=Math.max(0,v.hp-(u.role?.damage||60))
 }
 export function updateLandings(g,dt,note=noop){

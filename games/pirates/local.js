@@ -24,7 +24,18 @@ export function shareSea(a,b,flags=[1,2]){
   flagship(g).color=colors[g.league]||colors[0]
  }
  const impact=a.hitCrew,other=b.hitCrew
- if(impact&&other)a.hitCrew=(ball,from)=>impact(ball,from)||other(ball,from)
+ if(impact&&other)a.hitCrew=(ball,from,end)=>impact(ball,from,end)||other(ball,from,end)
+ const sight=a.sightCrew,peerSight=b.sightCrew
+ if(sight&&peerSight){
+  const earliest=(ball,from)=>Math.min(sight(ball,from),peerSight(ball,from))
+  a.sightCrew=b.sightCrew=earliest
+ }
+ // Each viewport has its own GPU buffers. Mirror visual events only.
+ const firstTrace=a.traceShot,secondTrace=b.traceShot
+ if(firstTrace&&secondTrace){
+  const both=(shot,from,to,last)=>{firstTrace(shot,from,to,last);secondTrace(shot,from,to,last)}
+  for(const g of captains)Object.defineProperty(g,'traceShot',{value:both,configurable:true})
+ }
  return captains
 }
 export function watchCaptain(captains,s){

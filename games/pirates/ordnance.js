@@ -23,7 +23,11 @@ export function closestMount(h){
  return best
 }
 function reload(g,v,master=false){
- if(!v.empty)return
+ const spec=patterns[v.type]
+ if(spec.drum){
+  if(v.rounds===spec.drum)return
+  v.rounds=spec.drum
+ }else if(!v.empty)return
  v.empty=false
  v.loading=g.t
  v.ready=g.t+patterns[v.type].reload*(master?.76:1)*(1+.55*v.damage)
@@ -68,9 +72,9 @@ function automatic(g,s,b,dt,fight,fx){
   const aim=siegeAim(s,b)
   if(!aim)return
   const turn=.55*dt
-  v.yaw+=clamp(aim.yaw-v.yaw,-turn,turn)
+  v.yaw=wrap(v.yaw+clamp(wrap(aim.yaw-v.yaw),-turn,turn))
   v.elevation+=clamp(aim.elevation-v.elevation,-turn,turn)
-  if(v.ready>g.t||Math.abs(v.yaw-aim.yaw)>.005||Math.abs(v.elevation-aim.elevation)>.005)return
+  if(v.ready>g.t||Math.abs(wrap(v.yaw-aim.yaw))>.005||Math.abs(v.elevation-aim.elevation)>.005)return
   const {muzzle}=gunLine(s,v)
   if(!clearLane(g,s,b,muzzle,new Vector3(b.x,b.fort!=null?3.3:1.76,b.z),false))return
   fire(g,s,0,b,fx)
@@ -85,7 +89,7 @@ function automatic(g,s,b,dt,fight,fx){
   const v=list[i],spec=patterns[v.type],master=i<experts
   if(!operated(s,v,g.t))continue
   if(v.empty)reload(g,v,master)
-  if(g.t<v.ready)continue
+  if(v.empty||g.t<v.ready)continue
   // Anti-boarding swivels wait for soldiers rather than wasting their
   // ready shot on the hull of an approaching ship.
   const close=v.defence||(s.deckOrder||(s.id===g.flag?'Defend':'Nearest'))==='Defend'
@@ -125,13 +129,18 @@ function automatic(g,s,b,dt,fight,fx){
   v.load=Math.max(0,spec.rack.indexOf(ammunition))
   fireMount(g,s,v,muzzle,dir,fx,master)
   if(b&&!b.faction&&v.fired===g.t)b.underFireUntil=g.t+8
-  reload(g,v,master)
+  if(!spec.drum)reload(g,v,master)
  }
 }
 
 export function createOrdnance(g,c,fx,note){
  const pressed=new Map()
- let operator=null,stored,focus=false,health=0
+ let operator=null,stored,focus=false,health=0,cranking=false
+ function crank(h,v){
+  if(v.empty||v.ready>g.t||h.stun>0||v.damage>=1||g.t<h.host.disruptedUntil)return
+  const {dir,muzzle}=gunLine(h.host,v)
+  if(fireMount(g,h.host,v,muzzle,dir,fx))c.shake=.047
+ }
  function leave(){
   if(!operator)return
   const h=operator,v=stored.mount
@@ -140,7 +149,7 @@ export function createOrdnance(g,c,fx,note){
   h.musket=stored.musket;h.aiming=false;h.action=h.musket?'musket':'idle'
   c.first=stored.first;c.yaw=h.host.a+v.yaw;c.pitch=.18
   h.mount=null
-  operator=null
+  operator=null;cranking=false
   focus=false;c.precision=false
  }
  function train(h,dx,dy){
@@ -180,6 +189,11 @@ export function createOrdnance(g,c,fx,note){
   const v=h?.mount
   if(v){
    if(k==='aim'){focus=down;c.precision=down;return true}
+   if(v.type==='gatling'&&(k===' '||k==='e')){
+    cranking=down
+    if(down){if(v.empty)note('Empty drum · Reload');else crank(h,v)}
+    return true
+   }
    if(!down)return true
    const spec=patterns[v.type]
    if(k==='f'||k==='escape'){leave();return true}
@@ -234,6 +248,7 @@ export function createOrdnance(g,c,fx,note){
   }
   if(h?.mount){
    const v=h.mount
+   if(cranking&&v.type==='gatling')crank(h,v)
    h.a=v.yaw;h.action='load';h.move=0
    c.yaw=v.yaw+h.host.a;c.pitch=-v.elevation;c.precision=focus
    health=h.hp
@@ -246,7 +261,7 @@ export function createOrdnance(g,c,fx,note){
    if(!scan||(s.kind===20?dist(f,s)>425:Math.abs(f.x-s.x)>215||Math.abs(f.z-s.z)>215))continue
    if(s.id===g.flag&&!s.deckOrder&&!fight)continue
    const elapsed=g.t-(scanned.get(s)??(g.t-(s.id%7)*.04))
-   if(elapsed<.23){
+   if(elapsed<(s.topGuns?.some(v=>v.type==='gatling')?.11:.23)){
     if(!scanned.has(s))scanned.set(s,g.t-elapsed)
     continue
    }
@@ -270,7 +285,7 @@ export function createOrdnance(g,c,fx,note){
    if(s.kind===20){
     const v=deckGuns(s)[0],{ready,wait}=batteryReadiness(g,s,0)
     const state=ready?'Ready':v.damage>=1?'Wrecked':Number.isFinite(wait)?'Loading '+Math.ceil(wait)+'s':'Unmanned'
-    return '<span>Q / E · Fire bow</span><b>Kraken siege cannon · '+state+'</b><span>±28° · 320 m</span>'
+    return '<span>Q / E · Fire bow</span><b>Kraken siege cannon · '+state+'</b><span>Helm ±28° · Deck 360°</span>'
    }
    const ready=side=>{
     const {ready,total,wait}=batteryReadiness(g,s,side,g.decks)
@@ -283,6 +298,11 @@ export function createOrdnance(g,c,fx,note){
   if(!h.host.deck||h.host.faction)return ''
   if(h.mount){
    const v=h.mount,spec=patterns[v.type]
+   if(spec.drum){
+    const feed=v.empty?'Reload drum':v.ready>g.t&&v.loading!=null&&v.rounds===spec.drum?
+     'Loading '+Math.ceil(v.ready-g.t)+'s':v.rounds+' / '+spec.drum
+    return '<span><b>Tempest Gatling · '+feed+'</b><br>'+ammo[spec.rack[v.load]]+' · Hold fire · '+Math.round(v.elevation/deg)+'°</span>'
+   }
    const state=v.empty?'R · Reload':v.ready>g.t?'Loading '+Math.round(100*clamp((g.t-v.loading)/(v.ready-v.loading)))+'%':'Ready'
    if(v.type==='siege')return '<span><b>'+spec.name+' · '+state+'</b> · '+Math.round(v.elevation/deg)+'°<br>Siege ball · Aim at the waterline</span>'
    return '<span><b>'+spec.name+' · '+state+'</b> · '+Math.round(v.elevation/deg)+'°<br>'+
@@ -292,5 +312,5 @@ export function createOrdnance(g,c,fx,note){
   return gun?'<b>F · '+patterns[gun.type].name+'</b><span>'+(gun.damage>=1?'Wrecked':'Y · '+(h.host.deckOrder||'Defend'))+'</span>':''
  }
  return {key,look:train,wheel:(h,d)=>train(h,0,Math.sign(d)*5),update,hud,
-  cancel(){pressed.clear();focus=false;c.precision=false}}
+  cancel(){pressed.clear();cranking=false;focus=false;c.precision=false}}
 }

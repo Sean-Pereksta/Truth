@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {Vector3,Matrix4} from '../stonefall/three.module.js'
+import {createTracers} from './tracers.js'
+import {catalog} from './armory.js'
+import {Vector3,Matrix4,Scene} from '../stonefall/three.module.js'
 import {firearms,rayBody,firstBlock} from './firearms.js'
 import {newGame,flagship} from './voyage.js'
 import {mastLocations} from './ship.js'
@@ -70,4 +72,24 @@ test('Drawing the musket replaces sword actions with aim, fire and stow',()=>{
  assert.equal(map[2].key,'r')
  assert.equal(map[14].key,'x')
  assert.ok(!actions.some(a=>a.label==='Slash'))
+})
+
+test('A fast bullet that strikes in a single tick leaves a short wake at the body',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ const {g,h,arms,fight,v}=duel(),scene=new Scene(),draw=createTracers(scene,g)
+ const weapon=catalog.firebird
+ Object.assign(h,{hero:true,weapon,equipped:{rounds:5,reloadLeft:0},steady:1})
+ arms.prepare(h,fight)
+ assert.ok(arms.trigger(h))
+ arms.pose(h,.05)
+ assert.equal(g.rounds.length,1)
+ const prior=v.hp
+ arms.update(.05)
+ assert.equal(g.rounds.length,0)
+ assert.ok(v.hp<prior)
+ draw(.016)
+ const geo=scene.getObjectByName('Projectile wakes').geometry
+ assert.equal(geo.instanceCount,1)
+ assert.ok(Math.abs(geo.attributes.tip.getZ(0)-v.z)<1)
+ assert.equal(geo.attributes.shape.getZ(0),1)
 })

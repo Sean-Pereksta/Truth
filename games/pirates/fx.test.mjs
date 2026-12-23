@@ -2,6 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from '../stonefall/three.module.js'
 import {createFX} from './fx.js'
+import {createTracers,flightStyle} from './tracers.js'
+import {catalog} from './armory.js'
+import {ammo,newGame} from './voyage.js'
+import {shareSea} from './local.js'
 
 test('A siege impact scatters moving timber, bounds simultaneous volleys and clears the sea',()=>{
  const scene=new T.Scene(),fx=createFX(scene,{graphics:{particles:35,smoke:40}})
@@ -20,4 +24,50 @@ test('A siege impact scatters moving timber, bounds simultaneous volleys and cle
  for(let i=1;i<170;i++)fx.update(.05,.21+i*.05,[])
  assert.equal(timber.count,0)
  assert.equal(timber.visible,false)
+})
+
+test('Every firearm and naval load has a visible wake, with distinct precision, fire and scatter profiles',()=>{
+ const guns=Object.values(catalog).filter(w=>w.capacity>0)
+ const styles=guns.map(weapon=>flightStyle({weapon}))
+ const loads=ammo.map((_,i)=>flightStyle({ammo:i}))
+ for(const style of [...styles,...loads]){
+  assert.ok(style.width>0&&style.length>0&&style.light>0&&style.fade>0)
+ }
+ assert.ok(new Set(styles).size>=7)
+ assert.ok(new Set(loads).size>=8)
+ assert.equal(flightStyle({weapon:catalog.firebird}).pattern,1)
+ assert.equal(flightStyle({ammo:3,crewDamage:62}).pattern,1)
+ assert.notEqual(flightStyle({weapon:catalog.eclipse}),flightStyle({weapon:catalog.tempest}))
+})
+
+test('Both views retain the final swept segment through impact even for a reused pellet',()=>{
+ const a=newGame(),b=newGame(),scenes=[new T.Scene(),new T.Scene()]
+ const draw=scenes.map((scene,i)=>createTracers(scene,i?b:a))
+ shareSea(a,b)
+ const pellet={ammo:2},p=new T.Vector3(2,4,6),q=new T.Vector3(3,4,6)
+ a.traceShot(pellet,p,q)
+ a.traceShot(pellet,q,q.clone().setX(4),true)
+ b.traceShot(pellet,q,p,true)
+ p.set(0,0,0)
+ for(const [i,scene] of scenes.entries()){
+  const mesh=scene.getObjectByName('Projectile wakes'),geo=mesh.geometry
+  draw[i](.05)
+  assert.equal(geo.instanceCount,2)
+  assert.deepEqual([geo.attributes.tail.getX(0),geo.attributes.tip.getX(0)],[2,4])
+  assert.deepEqual([geo.attributes.tail.getX(1),geo.attributes.tip.getX(1)],[3,2])
+  draw[i](.06);draw[i](.01)
+  assert.equal(mesh.visible,false)
+ }
+})
+
+test('A packed naval volley cannot evict the captain’s shot or grow buffers',()=>{
+ const scene=new T.Scene(),g={t:0},draw=createTracers(scene,g)
+ const mesh=scene.getObjectByName('Projectile wakes'),geo=mesh.geometry
+ const p=new T.Vector3(),q=new T.Vector3(1,0,0)
+ g.traceShot({shooter:{hero:true}},p,q,true)
+ for(let i=0;i<2500;i++)g.traceShot({ammo:2},q,p,true)
+ draw(.01)
+ assert.ok(geo.instanceCount<=geo.attributes.tip.count)
+ assert.equal(geo.attributes.tip.getX(0),1)
+ assert.ok(geo.attributes.tip.data.array.every(Number.isFinite))
 })

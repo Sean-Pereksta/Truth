@@ -4,6 +4,7 @@ import {initLook,lookPanel,toggleView,freeLook,sensitivity,mouseFilter} from './
 import {storesPanel,sellStore} from './spoils.js'
 import {targetChest} from './salvage.js'
 import {prizeColors} from './fort.js'
+import {fitGatling} from './mounts.js'
 import {loads,fittingRoom,refitGuns} from './batteries.js'
 import {sendBoats,joinBattle,leaveBattle,archive,secure,ready,complement} from './shore-war.js'
 import {advanceShoreStep,launchSave,nearLaunch,restoreLanding,startShoreStep} from './landfall.js'
@@ -85,10 +86,15 @@ function saveNow(show=true){
  try{localStorage.setItem(saveKey,JSON.stringify({...g,ports:archive(g),launchAfloat:undefined,launchBoat:undefined,atLaunch:launchSave(hero),shoreVisit:undefined,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
  catch{note('Cannot save in this browser')}
 }
+function listenerAt(){
+ return hero?.ashore?hero.host:hero?.launch||hero?.swimming||(g.launchRaid||g.cutOff?hero.host:ship())
+}
 function fx(kind,p,d,k){
- const listener=hero?.ashore?hero.host:hero?.launch||hero?.swimming||(g.launchRaid||g.cutOff?hero.host:ship())
+ peer?.burst(kind,p,d,k)
+ const listener=listenerAt()
  if(dist(listener,p)>620)return
  w.burst(kind,p,d,k)
+ if(kind==='flame')return
  let range=dist(listener,p)
  if(range<ship().length*.52&&kind==='wood'){flash=Math.max(flash,k>=1.5?.58:.22);c.shake=Math.max(c.shake,k>=1.5?.4:.13)}
  if(kind==='cannon'&&range>85)return herald.thunder(range,k)
@@ -618,6 +624,10 @@ function act(k){
  if(k==='.'&&!hero&&!g.link&&!fight)return note(issue(g,'cover'))
  if(k==='0'){refresh();quick.toggle();refresh();return}
  if(k==='escape'&&quick.open){quick.close();return}
+ if(hero?.weapon?.scope&&(k==='zoomIn'||k==='zoomOut')){
+  hero.scopeZoom=clamp(hero.scopeZoom+(k==='zoomIn'?1:-1),1.5,hero.weapon.scope)
+  refresh();return
+ }
  if(hero?.mount&&(k==='['||k===']'))return ord.look(hero,0,k===']'?-9:9)
  if(fight?.cutOff&&['n','t','b','g','c','o','h'].includes(k))return note('Lines cut · Fight to the death')
  if(k==='h'&&canEscape(s))return deployLaunch(s)
@@ -809,7 +819,7 @@ function content(tab,s,p){
  row('Effects','Waves, cannon fire and combat','<input type="range" aria-label="Effects" data-vol="effects" value="'+effects+'" min="0" max="1" step=".01">')+
  row('Crew voices','Spoken alerts with captions',btn(g.voices?'On':'Off','graphics:voices'))+
  row('Difficulty','Enemy timing and coordination',['Apprentice','Captain','Veteran'].map((name,i)=>btn(name,'graphics:difficulty:'+i,g.difficulty===i?'on':'')).join(''))+
- (g.difficulty===0?row('Trajectory guide','Show the flight of a shot',btn(g.assist===false?'Off':'On','assist')):'')+
+ row('Trajectory guide','Dotted deck gun sights · Broadside arcs on Apprentice',btn(g.assist===false?'Off':'On','assist'))+
  row('Resolution','Reduce for large fleet engagements',[.55,.8,1].map((q,i)=>btn(['Low','Medium','High'][i],'quality:'+q,quality===q?'on':'')).join(''))+
  row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+(helmFrame?btn('End split screen','endLocal'):btn('Return to title','exit'))
 }
@@ -894,6 +904,10 @@ function action(data){
  if(what==='rig'&&panel==='Armament'){
   fit[a]=+n
   if(a!=='index')fit.index=-1
+  return show(panel,true)
+ }
+ if(what==='gatling'&&panel==='Armament'){
+  note(fitGatling(g,g.ships.find(v=>v.id===+a),+n))
   return show(panel,true)
  }
  if(what==='fit'&&panel==='Armament'&&visitingPort(g)){
@@ -1365,6 +1379,10 @@ function tick(dt,x,z){
  g.scoutingScope=!!(hero?.aiming&&hero.weapon?.scope)
  muskets.prepare(hero,fight)
  if(hero){
+  if(hero.mount){
+   const pitch=z+Number(keys.has(']'))-Number(keys.has('['))
+   if(x||pitch)ord.look(hero,x*dt*620,-clamp(pitch,-1,1)*dt*215)
+  }
   if(!piloting)walk(dt,hero.mount?0:x,hero.mount?0:z)
   if(hero&&!fight&&!hero.launch)captainTick(hero,dt,melee)
   fightStep(dt)
@@ -1532,7 +1550,8 @@ const remote={}
 if(helmFrame){
  launch(false)
  g.note=note
- parent.joinHelm(helmFrame,{g,input,before,ocean,after,paint,captain:()=>hero,ready(other){
+ parent.joinHelm(helmFrame,{g,input,before,ocean,after,paint,captain:()=>hero,
+  burst(kind,p,d,k){if(dist(listenerAt(),p)<=620)w.burst(kind,p,d,k)},ready(other){
   peer=other
   if(g.seat===1){music=0;sound.volume(0,effects)}
   quality=.8;w.size(quality)

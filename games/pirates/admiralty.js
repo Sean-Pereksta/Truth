@@ -103,7 +103,10 @@ function captain(g,s,f,dt,neighbors,note,world){
    p.fort=Math.max(0,p.fort-7/(1+(p.guardBonus||0)/65))
    // Fort batteries must still be able to repel a raid on a defended port.
    s.hp-=s.max*((p.policy==='Defence'?.125:.027)+p.level*.004)
-   g.emit('cannon',{x:s.x,y:s.deck,z:s.z},{x:1,y:0,z:0},1)
+   const from={x:s.x,y:s.deck,z:s.z},to={x:p.x,y:4,z:p.z+.28*p.r}
+   const range=Math.hypot(to.x-s.x,to.z-s.z)||1
+   g.emit('cannon',from,{x:(to.x-s.x)/range,y:(to.y-s.deck)/range,z:(to.z-s.z)/range},1)
+   g.traceShot?.({ammo:0,visualSpeed:88},from,to,true)
    if(!p.fort){
     if(!p.occupation||p.occupation.faction!==s.faction)p.occupation={faction:s.faction,since:g.t}
     if(g.t-p.occupation.since<10)return

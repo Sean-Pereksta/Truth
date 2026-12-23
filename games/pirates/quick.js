@@ -20,7 +20,7 @@ export function quickDeck(root,act){
   const button=e.target.closest('[data-order]')
   if(!button)return
   const key=button.dataset.order
-  if(!['[',']','j','l'].includes(key))toggle(false)
+  if(!['[',']','j','l','zoomIn','zoomOut'].includes(key))toggle(false)
   act(key)
  }
  document.addEventListener('pointerdown',e=>{if(open&&!root.contains(e.target))toggle(false)})
@@ -41,6 +41,10 @@ export function quickDeck(root,act){
    }
    if(h.musket){
     row('5',h.aiming?'Lower gun':'Raise gun',h.weapon.scope?h.weapon.scope+'×':'')
+    if(h.weapon.scope){
+     row('zoomIn','Zoom in',h.scopeZoom+'×')
+     row('zoomOut','Zoom out')
+    }
     row('r',h.reload?'Reloading…':'Reload')
    }
    row('v','Change view')
@@ -70,7 +74,7 @@ export function quickDeck(root,act){
   last=stamp
   list.replaceChildren(...rows.map(([key,title,detail,active,color])=>{
    const button=document.createElement('button'),cap=document.createElement('kbd'),info=document.createElement('small')
-   cap.textContent=keyLabel(g,key)
+   cap.textContent=key==='zoomIn'?'+':key==='zoomOut'?'−':keyLabel(g,key)
    info.textContent=detail
    button.dataset.order=key
    if(active)button.setAttribute('aria-current','true')

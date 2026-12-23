@@ -286,8 +286,11 @@ function bombard(g,s,p,f,dt){
  if(p.fort&&g.t>(p.counterBattery||0)+6){
   p.counterBattery=g.t;s.hp-=28+p.level*6
   if(dist(s,f)<440){
-   g.emit?.('cannon',{...gate,y:7},{x:0,y:0,z:1},1)
-   g.emit?.('wood',{x:s.x,z:s.z,y:s.deck},{x:0,y:1,z:0},1)
+   const from={...gate,y:7},to={x:s.x,z:s.z,y:s.deck}
+   const range=dist(from,to)||1
+   g.emit?.('cannon',from,{x:(to.x-gate.x)/range,y:(s.deck-7)/range,z:(to.z-gate.z)/range},1)
+   g.traceShot?.({ammo:0,visualSpeed:88},from,to,true)
+   g.emit?.('wood',to,{x:0,y:1,z:0},1)
   }
  }
 }

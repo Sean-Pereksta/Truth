@@ -86,32 +86,50 @@
  #locker .lk-head{gap:9px;padding:12px 15px}
  #locker .lk-list button{padding:8px 6px;gap:3px}
 }
-@media(max-width:740px),(max-height:460px){
- #locker{height:100dvh;width:100vw;border-radius:0}
- #locker .lk-head{flex-wrap:wrap;gap:5px;padding:9px 12px}
- #locker .lk-head small{display:none}
- #locker .lk-head h2,#locker .lk-head strong{font-size:17px}
- #locker .lk-head button{padding:6px 9px}
- #locker .lk-layout{display:block;overflow:auto;overscroll-behavior:contain}
- #locker .lk-list{display:grid;grid-auto-flow:column;grid-auto-columns:min(204px,57vw);overflow-x:auto;scroll-snap-type:x proximity;padding:0 0 6px}
- #locker .lk-list button{scroll-snap-align:start}
- #locker .lk-collection{border:0;padding-bottom:0}
- #locker .lk-hint{font-size:12px;margin-top:0;padding-top:5px}
- #locker .lk-center{display:grid;grid-template-columns:40% 60%;grid-template-rows:214px auto;padding-bottom:0}
- #locker .lk-portrait{grid-row:1;grid-column:1}
- #locker .lk-portrait span{font-size:8px;top:0}
- #locker .lk-slots{grid-row:1;grid-column:2;max-height:none}
- #locker .lk-slots button{padding:4px}
- #locker .lk-slots small{font-size:9px;letter-spacing:0}
- #locker .lk-slots b{font-size:11px}
- #locker .lk-bonus{grid-column:span 2;margin:6px 0}
- #locker .lk-item,#locker.lk-inspect .lk-item{border:0;display:block;padding-top:0}
- #locker .lk-stand{height:90px}
- #locker.lk-inspect .lk-stand{height:34vh}
+/* Gameplay buttons capture drags. A locker row must allow native scrolling. */
+#locker :is(button,select){touch-action:manipulation}
+#locker .lk-list button{flex:none;min-height:52px}
+#locker .lk-list span{min-width:0;overflow-wrap:anywhere}
+#locker .lk-list small{display:block}
+#locker .lk-list,#locker .lk-slots,#locker .lk-item{min-height:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y}
+#locker .lk-compact{display:none}
+@media(max-width:740px),(max-height:520px){
+ #locker{height:100dvh;width:100vw;margin:0;max-width:none;max-height:none;border:0;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+ #locker .lk-head{gap:5px;padding:7px 9px;flex-wrap:wrap}
+ #locker .lk-head>div:first-child{display:none}
+ #locker .lk-head strong{font:600 13px system-ui}
+ #locker .lk-tabs{gap:4px}
+ #locker .lk-head button{padding:8px;font-size:12px;min-height:39px}
+ #locker .lk-compact{display:block}
+ #locker .lk-layout{display:block;overflow:hidden;margin:0}
+ #locker .lk-layout>section{height:100%;border:0;padding:10px 12px}
+ #locker:not([data-view="list"]) .lk-collection,#locker:not([data-view="kit"]) .lk-center,#locker:not([data-view="item"]) .lk-item{display:none}
+ #locker .lk-list{gap:6px;scroll-padding:4px}
+ #locker .lk-list button{padding:9px 12px;gap:10px;text-align:left;font-size:14px;min-height:56px}
+ #locker .lk-list svg{display:block}
+ #locker .lk-list small{font-size:11px}
+ #locker .lk-filter{flex-wrap:nowrap}
+ #locker .lk-filter select{font-size:16px;min-height:39px}
+ #locker .lk-hint{font-size:12px;margin-top:6px;padding-top:6px}
+ #locker .lk-slots{flex:1;max-height:none;grid-auto-rows:minmax(55px,1fr)}
+ #locker .lk-center{display:flex}
+ #locker .lk-portrait{min-height:100px}
+ #locker .lk-portrait span{font-size:9px}
+ #locker[data-view="item"] .lk-item{display:block}
+ #locker .lk-stand{height:clamp(90px,23dvh,184px);margin-bottom:6px}
+ #locker.lk-inspect .lk-stand{height:40dvh;min-height:130px}
+ #locker .lk-item button{min-height:41px}
+ #locker .lk-stand canvas,#locker .lk-portrait canvas{touch-action:pan-y}
  #locker .lk-info h3{font-size:22px}
- #locker .lk-message:empty{min-height:4px;padding:0}
+ #locker .lk-message{font-size:12px;padding:3px 8px;min-height:0}
+ #locker .lk-message:empty{display:none}
 }
-@media(max-width:445px){
- #locker .lk-head>div:first-child{width:100%}
- #locker .lk-head h2{font-size:15px;letter-spacing:.02em}
+@media(max-height:520px) and (min-width:520px){
+ #locker .lk-center{display:grid;grid-template-columns:34% 66%;grid-template-rows:1fr auto}
+ #locker .lk-portrait{grid-row:1;grid-column:1}
+ #locker .lk-slots{grid-row:1;grid-column:2}
+ #locker .lk-bonus{grid-column:span 2;margin:5px}
+ #locker[data-view="item"] .lk-item{display:grid;grid-template-columns:38% 1fr;align-items:start;gap:14px}
+ #locker .lk-stand,#locker.lk-inspect .lk-stand{position:sticky;top:0;height:55dvh}
+ #locker .lk-hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }

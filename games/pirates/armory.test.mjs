@@ -166,3 +166,29 @@ test('Scoped guns have usable models and a starter port purchase survives a save
  assert.equal(currentWeapon(saved(g)).scope,3)
  assert.ok(!shop(g,p).ids.includes('lookout'))
 })
+
+test('Each harness is sold in full, a Swiss helm replaces the tricorn and plates follow the limbs',()=>{
+ const g=newGame(),actor=makePirate(0x336699,true),body=actor.children[0],hat=body.geometry
+ const pieces=Object.values(catalog).filter(w=>w.set)
+ assert.equal(pieces.length,20)
+ for(const w of pieces)assert.ok(g.ports.some(p=>shop(g,p).ids.includes(w.id)),w.name)
+ const capital=g.ports.find(p=>merchant(p)==='Capital')
+ g.gold=50000;g.dock=capital.id
+ for(let i=0;i<4;i++)assert.ok(buy(g,capital,'swiss'+i))
+ wearGear(g,actor,true)
+ assert.notEqual(body.geometry,hat)
+ assert.ok(gearStats(g).armor>.45&&gearStats(g).speed<.9)
+ for(const n of [3,4,6,7,10,12])assert.ok(body.skeleton.bones[n].children.some(o=>o.name.startsWith('Swiss Knight')))
+ assert.ok(unequip(g,itemAt(g,4).uid));wearGear(g,actor,true)
+ assert.equal(body.geometry,hat)
+})
+
+test('Existing port stock gains new equipment once without replenishing purchases',()=>{
+ const g=newGame(),p=g.ports[0]
+ initArmory(g).shops[p.id]={epoch:Math.floor(g.t/refreshTime),ids:['boots']}
+ g.dock=p.id;g.gold=2000
+ assert.ok(buy(g,p,'brazier'))
+ const ids=shop(saved(g),p).ids
+ assert.ok(ids.includes('boots')&&ids.includes('honeycomb'))
+ assert.ok(!ids.includes('brazier')&&!ids.includes('lookout'))
+})

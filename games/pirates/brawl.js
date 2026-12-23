@@ -194,7 +194,7 @@ function windup(u,v,shot,power){
 }
 function stagger(u,time){
   u.attack=null;u.stun=time;
-  if(u.hero)interrupt(u);
+  if(u.hero){interrupt(u);u.combo=u.comboTime=0;}
   if(u.marksman){u.aimAt=null;u.aimTime=0;}
   if(!u.hero||!u.musket){u.action='hurt';u.phase=0;}
 }
@@ -223,7 +223,7 @@ export function captainAction(h,f,action,emit=silent){
   f=f||drill(h);
   if(action==='unguard'||action==='cancel'){
     h.guarding=false;f.guard=f.perfect=0;
-    if(action==='cancel'){interrupt(h);h.attack=null;h.aiming=false;}
+    if(action==='cancel'){h.combo=h.comboTime=0;interrupt(h);h.attack=null;h.aiming=false;}
     if(h.action==='guard')h.action='idle';
     return true;
   }
@@ -251,6 +251,15 @@ export function captainAction(h,f,action,emit=silent){
     f.guard=.15;f.perfect=h.weapon?.parry??.2;f.cd.guard=.38;
     h.guarding=true;h.action='guard';return true;
   }
+  if(action==='press'&&h.guarding&&!(h.riposte>0)){
+    if((h.guardStrength??100)<26||h.bashWait>0||h.air)return false;
+    h.guardStrength=(h.guardStrength??100)-26;h.bashWait=1.1;
+    h.guarding=false;f.guard=f.perfect=0;h.combo=h.comboTime=0;
+    const a=h.attack={...cut(h),bash:true,scale:2,thrust:true,finisher:false,
+      power:16,duration:.36,reach:1.08,time:.036,recovery:.25};
+    h.action='slash';h.phase=.1;h.a=a.heading;f.cd.slash=a.duration-a.time;
+    return true;
+  }
   if(action==='press'&&h.guarding&&h.riposte>0){
     h.guarding=false;f.guard=f.perfect=0;
   }
@@ -268,6 +277,9 @@ export function captainAction(h,f,action,emit=silent){
 }
 function updateCaptain(f,dt,emit){
   const h=f.hero;
+  h.comboTime=max(0,(h.comboTime||0)-dt);
+  h.bashWait=max(0,(h.bashWait||0)-dt);
+  if(!h.comboTime)h.combo=0;
   h.riposte=max(0,(h.riposte||0)-dt);
   h.dashTime=max(0,(h.dashTime||0)-dt);
   h.recovery=max(0,(h.recovery||0)-dt);
@@ -357,7 +369,7 @@ function hurt(f,u,v,power,shot,emit){
   }else if(v.brace>0&&!shot){
     emit('parry',v);
     if(v.perfectUntil>f.t){stagger(u,.75);v.counterUntil=f.t+1.1;return;}
-    if((u.attack?.scale||1)*(u.weapon?.guardBreak||1)>=2){
+    if(u.attack?.bash||u.attack?.finisher||(u.attack?.scale||1)*(u.weapon?.guardBreak||1)>=2){
       v.brace=0;stagger(v,.85);
     }else{blocked=true;power*=.36;}
   }
@@ -370,11 +382,12 @@ function hurt(f,u,v,power,shot,emit){
     // The final part of a committed enemy swing can only be interrupted by
     // a heavy finisher, pistol shot or parry. Light cuts cannot stunlock a crew.
     const scale=shot?1:u.attack?.scale||1;
-    if(!v.attack||(!v.hero&&(v.phase<.22||damage>=33)))stagger(v,max(v.stun||0,v.hero?.105:u.hero?(scale>=1.6?.68:.28):.14));
-    const a=bearing(u,v),push=(u.weapon?.knock||1)*(shot?.77:u.hero?.48*scale**1.65:u.attack?.heavy?1.5:.15);
+    if(!v.attack||(!v.hero&&(u.attack?.bash||v.phase<.22||damage>=33)))stagger(v,max(v.stun||0,v.hero?.105:u.hero?(scale>=1.6?.68:.28):.14));
+    const a=bearing(u,v),push=u.attack?.bash?1.75:(u.weapon?.knock||1)*(shot?.77:u.hero?.48*scale**1.65:u.attack?.heavy?1.5:.15);
     const dx=-sin(a)*push,dz=-cos(a)*push;
     if(!v.entering&&v.hp>0&&!(push>.95&&knockedOverboard(f,v,dx,dz)))step(f,v,dx,dz);
   }
+  if(!shot&&u.hero&&u.attack?.weapon&&!blocked&&damage>0)u.attack.connected=true;
   if(v.hp===0){
     emit('blood',v);
     if(v.hero)return;
@@ -493,7 +506,7 @@ const arc=[
   [ .49,1.32,-.18, 1.27,1.05, -.21]
 ];
 function sweep(f,u,a,previous,emit){
-  const stop=a.weapon?(a.thrust?2:4):u.hero?(a.power>=33?3:2):1;
+  const stop=a.bash||a.style==='fist'?1:a.weapon?(a.thrust?2:4):u.hero?(a.power>=33?3:2):1;
   if(previous>=.58||u.phase<.36||a.struck.size>=stop)return;
   const first=max(0,(previous-.36)*50),last=min(arc.length-1,(u.phase-.36)*50);
   const left=sin(a.heading),forward=cos(a.heading);
@@ -578,6 +591,12 @@ function animate(f,u,dt,emit){
   }
   if(!a.shot)sweep(f,u,a,previous,emit);
   if(u.attack&&u.phase>=1){
+    if(u.hero&&a.weapon){
+      // Count one contact per swing. Missing, being parried, changing
+      // weapon or committing to a heavy attack breaks the sequence.
+      u.combo=a.connected&&!a.finisher&&a.charge<.25/1.4&&!a.counter&&!a.bash?a.combo:0;
+      u.comboTime=u.combo?1.05:0;u.comboWeapon=a.weapon.id;
+    }
     if(a.weapon)u.recovery=a.struck.size?a.recovery*.25:a.recovery+.48*a.charge**2;
     u.attack=null;u.action='idle';
   }
