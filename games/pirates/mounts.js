@@ -141,7 +141,7 @@ export function mendParts(g,s,dt){
  if(split?!repair:!free)return
  // Each leak takes up to three carpenters. Spare hands can restore
  // the helm or pumps even during flooding. Cosmetic work still waits.
- const open=s.holes.reduce((n,h)=>n+!h.patched,0)
+ const open=s.holes.reduce((n,h)=>n+!h.patched,s.fires?.length||0)
  const spare=split?Math.max(0,repair-3*open):0
  const urgent=['rudder','wheel','pumps'].find(k=>s.parts?.[k]>=.45)
  if(open&&(!urgent||!spare))return

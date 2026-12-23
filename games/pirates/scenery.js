@@ -1,4 +1,15 @@
-import {hullHalf} from './ship.js'
+import {hullHalf,impactZ} from './ship.js'
+import {igniteTimber} from './hull-damage.js'
+
+// Fire can catch on a rail, fitting or deck. Inboard fires must first
+// reach the nearest strake. Gunport hits char the jamb, never empty air.
+export function burnWood(s,p,chance){
+ const y=Math.max(1.45,Math.min(s.deck-.64,p.y))
+ const z=impactZ(s,Math.max(-.468*s.length,Math.min(.468*s.length,p.z)),y)
+ const x=(p.x<0?-1:1)*hullHalf(s,z,y)
+ const level=p.y>=s.deck-.08?0:Math.max(1,Math.min(s.rows,Math.round((s.deck+.92-y)/2.65)))
+ return igniteTimber(s,p,{x,y,z},chance,level)
+}
 
 // These IDs belong to the hull. Changing flags, deck detail or camera
 // distance never replaces a missing plank with a fresh one.
@@ -126,8 +137,8 @@ export function sceneryHit(s,from,ball){
  const a=deckLocal(s,from),b=deckLocal(s,ball)
  const r=ball.ammo===2||ball.ammo===9?.055:.13
  const below=Math.max(a.y,b.y)<s.deck-r
- // The solid hull protects the lower stores until a raking shot gets in.
- if(below&&ball.rake!==s.id||Math.min(a.y,b.y)>s.deck+1.4)return
+ // An open hull can also expose the lower stores to cross-deck fire.
+ if(below&&ball.rake!==s.id&&!s.holes?.some(h=>!h.patched)||Math.min(a.y,b.y)>s.deck+1.4)return
  if(Math.min(Math.abs(a.x),Math.abs(b.x))>s.beam*.5+r+.12&&a.x*b.x>=0)return
  if(Math.min(Math.abs(a.z),Math.abs(b.z))>s.length*.5+r+.12&&a.z*b.z>=0)return
  let prop,t=Infinity
@@ -194,7 +205,8 @@ export function hitScenery(g,contact,ball,emit){
  const amount=grape?Math.min(1,.31+1.8*ball.power):a===1||a===6?.74:1
  splinter(s,v,amount,emit,ball,center)
  if(!ball.faction)s.lastHit=g.t
- if(a===3||shell)s.fire=Math.min(1,s.fire+(a===3?.1:.025)*ball.power)
+ if(a===3)burnWood(s,center,ball.crewDamage?.21:.58)
+ if(shell)s.fire=Math.min(1,s.fire+.025*ball.power)
  if(!grape){
   s.hp=Math.max(0,s.hp-(a===4?4:1.8)*ball.power)
   if(!g.launchRaid&&!g.cutOff&&g.link&&(s.id===g.link||s.id===g.flag)&&v.kind==='rail'){

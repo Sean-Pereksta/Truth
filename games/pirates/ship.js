@@ -1247,7 +1247,7 @@ function impactTimber(edges,s,side,hit,open,cut){
   for(let j=0;j<steps;j++){
     if(open){
       cut(rim(j,1,0));
-      edges.quad(rim(j,.96,-.13),rim(j+1,.96,-.13),rim(j+1,.96,.13),rim(j,.96,.13),j%3?oak:tar);
+      edges.quad(rim(j,.96,-.13),rim(j+1,.96,-.13),rim(j+1,.96,.13),rim(j,.96,.13),hit.charred?0x231512:j%3?oak:tar);
     }else{
       const center=edge(0,0,.042);
       edges.quad(center,rim(j,.96,.08),rim(j+1,.96,.08),center,j%3?0x120d0b:0x241511);
@@ -1256,8 +1256,8 @@ function impactTimber(edges,s,side,hit,open,cut){
       const lip=(i)=>rim(i,.96,f*(open?.13:.08));
       const split=(i)=>torn(i,false,f);
       const char=(i)=>torn(i,true,f);
-      edges.quad(lip(j),lip(j+1),split(j+1),split(j),sin(phase+j*6.87)>.52?0xf1ba78:0xc77e49);
-      edges.quad(split(j),split(j+1),char(j+1),char(j),sin(phase+j*4.14)<.12?0x502c20:oak);
+      edges.quad(lip(j),lip(j+1),split(j+1),split(j),hit.charred?(j%3?0x372019:0x78402a):sin(phase+j*6.87)>.52?0xf1ba78:0xc77e49);
+      edges.quad(split(j),split(j+1),char(j+1),char(j),hit.charred?(j%2?0x150d0b:0x241714):sin(phase+j*4.14)<.12?0x502c20:oak);
     }
   }
   // Hairline splits run along the grain of the strakes.
@@ -1554,7 +1554,7 @@ export function updateShip(group,s,time,wind){
     }
   }
   const sig=s.holes?.length||s.scars?.length?
-    [...(s.holes||[]),...(s.scars||[])].map(h=>[h.x,h.z,h.y,h.size,h.patched].join('/')).join('|'):'';
+    [...(s.holes||[]),...(s.scars||[])].map(h=>[h.x,h.z,h.y,h.size,h.patched,h.charred].join('/')).join('|'):'';
   if(sig!==d.damage){wounds(group,s);d.damage=sig;}
   if(d.fracture||s.holes?.length)fractureStep(group,s,time);
   if(d.plate&&s.name!==d.name){

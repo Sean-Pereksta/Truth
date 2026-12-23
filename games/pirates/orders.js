@@ -56,7 +56,7 @@ function watches(s,g){
   [-5,-1,1,5].map(n=>button((n>0?'+':'−')+Math.abs(n),'duty:'+field+':'+n)).join(''))
  return '<h3>Split the watch</h3>'+row('Crew assignments',info,
    button('Damage control','duty:damage')+button('Reset','duty:reset'))+
-  adjust('repair',repair,'Repairs',g.wood+' timber · Seal leaks, mend equipment and restore '+damaged+' damaged deck fixture'+(damaged===1?'':'s'))+
+  adjust('repair',repair,'Repairs',g.wood+' timber · Douse fires, seal leaks and restore '+damaged+' damaged deck fixture'+(damaged===1?'':'s'))+
   adjust('pumps',pumps,'Pumps',pct(s.flood)+' water · Full flow at '+Math.max(4,s.rows*3)+' hands')+
   '<small>Reserved hands leave gun and boarding duty. Choose Repair or Pumps above to put the entire watch on one job.</small>'
 }
@@ -70,7 +70,7 @@ export function renderOrders(g,s,party,detail){
  const status={
   Battle:'Battle stations · '+(s.kind===20?11:Number(rate(s).toFixed(1)))+' s to reload',
   Sail:'Trimming sails for 25% more speed',
-  Repair:(holes.length?(s.workers||0)+' patching leaks':'Hull sealed')+' · '+g.wood+' repair timber left',
+  Repair:(s.fires?.length?'Dousing '+s.fires.length+(s.fires.length===1?' fire':' fires'):holes.length?(s.workers||0)+' patching leaks':'Hull sealed')+' · '+g.wood+' repair timber left',
   Board:!g.link?'Grapple within 68 m':party?.released?'Boarding underway':'Gathering the boarding party',
   Pumps:'Pumping water · '+pct(s.flood)+' flooded'
  }
@@ -84,6 +84,14 @@ export function renderOrders(g,s,party,detail){
   '<span>'+icon('musket')+(s.musketeers||0)+(s.musketeers===1?' musketeer':' musketeers')+rankInfo(marksmen)+'</span></div>'
  html+='<div class="stations">'+orders.map((o,i)=>button(icon(symbols[i])+o,'order:'+i,s.order===o)).join('')+'</div>'
  html+='<p aria-live="polite">'+status[s.order]+(hint?' · '+hint:'')+'</p>'
+ if(s.fires?.length){
+  const sites=s.fires.map(f=>{
+   const level=f.level?'Gun deck '+f.level:'Main deck'
+   const side=f.x<0?'port':'starboard',part=f.z<-s.length/6?'bow':f.z>s.length/6?'stern':'midships'
+   return level+' · '+side+' '+part
+  })
+  html+=row('Fire aboard',sites.join('<br>')+'<br>Order Repairs or hold Douse nearby with your blade drawn. Water costs no timber.','')
+ }
  if(s.kind===20){
   const cannon=s.topGuns?.[0]
   const status=cannon?.damage>=1?'Disabled':cannon?.ready>g.t?'Reload · '+Math.ceil(cannon.ready-g.t)+' s':'Ready'

@@ -47,7 +47,9 @@ export function upgradeVoyage(g){
   s.musketBerths=k.musketBerths
   if(s.max!==max){s.hp=s.hp/s.max*max;s.max=max}
   if(s.beam!==k.beam||s.length!==k.length){
-   for(const h of s.holes){h.x*=k.beam/s.beam;h.z*=k.length/s.length}
+   for(const h of [...s.holes,...(s.scars||[]),...(s.fires||[]).flatMap(f=>[f,f.plank])]){
+    h.x*=k.beam/s.beam;h.z*=k.length/s.length
+   }
    s.length=k.length;s.beam=k.beam
   }
  }

@@ -2,6 +2,8 @@ import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
 import {marksmanSkill} from './volunteers.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
+import {strikePlank} from './hull-damage.js'
+import {burnWood,timberImpact} from './scenery.js'
 import {hullHalf,openGunport} from './ship.js'
 import {hullBlock} from './sightline.js'
 import {floor,buildingAt} from './islands.js'
@@ -733,10 +735,26 @@ export function firearms(g,w,c,fx,melee,note){
      if(!host.r&&openGunport(host,block.p.z,block.p.y)&&
       Math.abs(Math.abs(block.p.x)-hullHalf(host,block.p.z))<.25)block.surface='metal'
      const surface=rememberHit(g,block,!!b.shooter.hero)
-     if(b.weapon?.burn&&surface==='wood'&&!host.r&&host!==b.owner&&enemy(g,friendly(),host)){
-      host.fire=clamp((host.fire||0)+.006*b.weapon.burn/b.weapon.pellets)
-      host.lastHit=host.struckAt=g.t;host.lastStriker=b.owner?.id
-      fx('flame',end,{x:0,y:1,z:0},1)
+     if(surface==='wood'&&!host.r&&host!==b.owner&&b.owner&&enemy(g,b.owner,host)){
+      const w=b.weapon,p=block.p,pellets=w?.pellets||1
+      const side=p.y<host.deck-.08&&p.y>0&&Math.abs(Math.abs(p.x)-hullHalf(host,p.z,p.y))<.05
+      if(side){
+       const force=clamp((b.damage||50)/390,.085,.31)/Math.sqrt(pellets)
+       const hole=strikePlank(host,p,.13,force,g.t)
+       if(hole){
+        const {p:at,d}=timberImpact(host,b,hole,hole.size)
+        fx('wood',at,d,1.35)
+        if(b.shooter.hero)impact(g,at,0,'structure',{breaches:1,label:'Breach'})
+       }
+      }
+      if(w?.burn){
+       const lit=burnWood(host,p,1-(1-clamp(w.burn*.026))**(1/pellets))
+       fx('flame',end,{x:0,y:1,z:0},lit?1.32:.54)
+      }
+      if(side||w?.burn){
+       if(!b.owner.faction)host.lastHit=g.t
+       host.struckAt=g.t;host.lastStriker=b.owner.id
+      }
      }
      const material=surface==='wood'?'wood':surface==='metal'?'spark':'dust'
      fx(material,end,{x:0,y:1,z:0},material==='dust'?.49:.28)

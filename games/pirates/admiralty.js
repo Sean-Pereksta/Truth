@@ -264,11 +264,14 @@ export function simulate(g,dt,note,sound,launch){
   if(s.sinking)continue
   const {g,f}=helms[players.length===1?0:watchCaptain(players,s).seat]
   const repairing=s.order==='Repair'||s.assignments?.repair
-  const pooled=s!==f&&repairing&&(!s.view?.userData.visibleCrew||!s.workers)
+  const pooled=s!==f&&repairing&&(!s.view?.userData.visibleCrew||!s.workers&&!s.fires?.length)
   // A flagship change leaves the original watch at work on its own ship.
-  if(pooled)for(const h of s.holes)delete h.workers
+  if(pooled){
+   for(const h of s.holes)delete h.workers
+   for(const f of s.fires||[])delete f.workers
+  }
   const workers=pooled?s.assignments?.repair||3:s.workers||0
-  const used=s.flood>=1||s.hp<=0?0:damageControl(s,dt,workers,s.faction?99:g.wood)
+  const used=s.flood>=1||s.hp<=0?0:damageControl(s,dt,workers,s.faction?99:g.wood,g)
   if(used&&!s.faction){
    g.wood-=used
    if(s===f){note('Breach sealed  ·  '+g.wood+' timber left');sound.play('repair')}

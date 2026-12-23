@@ -543,11 +543,12 @@ function station(s,i,order,holes){
   const side=i%2?1:-1,slot=Math.floor(i/2),len=s.length;
   if(order==='Repair'&&holes.length&&i%3!==2&&i-Math.floor(i/3)<3*holes.length){
     const index=i-Math.floor(i/3),hole=holes[index%holes.length];
-    const level=breachDeck(s,hole);
+    const level=hole.level??breachDeck(s,hole);
     const offset=Math.floor(index/holes.length);
     const z=T.MathUtils.clamp(hole.z,-len*.4,len*.4)+[0,-.6,.6][offset];
     const dir=hole.x<0?-1:1;
-    return {level,z,x:dir*(hullHalf(s,z)-.76),yaw:-dir*pi/2,action:'repair',hole};
+    const x=hole.heat?dir*Math.max(0,Math.min(Math.abs(hole.x),hullHalf(s,z))-.82):dir*(hullHalf(s,z)-.76);
+    return {level,z,x,yaw:-dir*pi/2,action:hole.heat?'pump':'repair',hole};
   }
   if(order==='Repair'||order==='Pumps'){
     const z=len*(-.23+.038*slot);
@@ -937,7 +938,10 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity){
   onDuty.set(s,watch);watch.time=time;
   const duties=dutyCounts(s);
   const order=duties.split&&(s.order==='Repair'||s.order==='Pumps')?'Battle':s.order||'Battle';
+  // Bucket hands use the same walkable stations and arrival accounting as
+  // carpenters. The order here also governs allocation in damageControl.
   const holes=(s.holes||[]).filter(h=>!h.patched);
+  if(s.fires?.length)holes.unshift(...s.fires);
   for(const h of holes){
     if(h.workers===undefined)Object.defineProperty(h,'workers',{value:0,writable:true,configurable:true});
     else h.workers=0;

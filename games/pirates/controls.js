@@ -1,3 +1,4 @@
+import {nearbyFire} from './hull-damage.js'
 import {nearLaunch} from './landfall.js'
 import {ammo,dist,hostile,rate,canDock,visitingPort} from './voyage.js'
 import {guards} from './empire.js'
@@ -143,7 +144,8 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
   }else if(hero.level){
    role='Gun deck '+hero.level;mark='port'
    battery(-1);battery(1)
-   bind('r',7,'hammer','Repair',0,true)
+   if(nearbyFire(s,hero))bind('r',7,'leak','Douse',0,true)
+   else bind('r',7,'hammer','Repair',0,true)
    if(hero.level<s.rows)below()
    bind('u',3,'up','Up')
    view();helm()
@@ -175,6 +177,10 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
   view()
  }
  if(hero&&!hero.mount&&!hero.swimming&&!riding&&!hero.stair&&!hero.onSteps&&!crossing){
+  if((!hero.level||fight)&&nearbyFire(s,hero)){
+   const key=[5,4,15,10].find(i=>!map[i])
+   if(key!=null)bind('r',key,'leak','Douse',0,true)
+  }
   swap()
   if(!map[10])bind('shift',10,'walk','Sprint',0,true,null)
   if(launch)bind('h',map[5]?15:5,'sail','Lifeboat',wait)
