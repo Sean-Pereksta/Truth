@@ -291,11 +291,19 @@ function refits(g,s){
   })
   return html
 }
-function crewQuote(g,p,s,limit=Infinity){
+// Ordinary hands are always available. Only specialists have island rosters.
+function crewQuote(g,s,limit=Infinity){
   const open=Math.min(limit,Math.max(0,classes[s.kind].crew-s.crew))
-  const reserve=Math.min(open,g.reserve)
-  const hires=Math.min(open-reserve,tavernRoster(g,p).hands,Math.floor(g.gold/wage))
+  const reserve=Math.min(open,g.reserve??0)
+  const hires=Math.min(open-reserve,Math.floor(g.gold/wage))
   return {n:reserve+hires,reserve,cost:hires*wage}
+}
+function crewRow(g,s){
+  const {n,cost,reserve}=crewQuote(g,s),max=classes[s.kind].crew
+  const label=s.crew>=max?'Crew full':!n?'Need '+gold(wage):
+    (s.crew+n===max?'Fill crew':'Add '+n)+' · '+gold(cost)
+  return row(esc(s.name),s.crew+' / '+max+' crew'+(reserve?' · '+reserve+' from reserve':''),
+    button(label,'muster',s.id,!n))
 }
 const localShips=(g,p)=>fleet(g).filter(b=>active(b)&&(b.id===g.flag||dist(b,pier(p))<=220))
 function volunteers(g,p,s){
@@ -343,7 +351,7 @@ export function tavernRoster(g,p){
    const id=i%2?12+(seed+2+(i>>1)*3)%8:(seed+5+(i>>1)*5)%12
    return {id,name:names[n%names.length]+' '+surnames[(p.id+n*5)%surnames.length]}
   })
-  p.signing={list,hands:2+seed%3,until:g.t+600}
+  p.signing={list,until:g.t+600}
  }
  return p.signing
 }
@@ -351,11 +359,11 @@ export function tavern(g,p,s,tab='All',index=0){
  const ships=localShips(g,p)
  const target=ships.find(b=>b.id===recruiting.get(g))||s
  recruiting.set(g,target.id)
- const {list,hands,until}=tavernRoster(g,p)
  let html=''
  if(tab==='All'||tab==='Hire'){
+  const {list,until}=tavernRoster(g,p)
   if(ships.length>1)html+='<div class="sign-ship">'+ships.map(b=>button(esc(b.name),'recruitShip',b.id,false,b===target?'on':'')).join('')+'</div>'
-  if(!list.length)html+='<p>Everyone here has signed on. Try another island.</p>'
+  if(!list.length)html+='<p>No specialists left here. Try another island.</p>'
   else{
    const pos=(index+list.length)%list.length,person=list[pos],role=specialties[person.id]
    const limit=role.range?musketLimit(target):assaultLimit(target),used=target[role.roster]||0
@@ -363,16 +371,13 @@ export function tavern(g,p,s,tab='All',index=0){
    html+='<div class="candidate"><button data-do="browse:-1" aria-label="Previous recruit">‹</button><div><small>'+esc(role.name)+' · '+(pos+1)+' / '+list.length+'</small><h3>'+person.name+'</h3>'+role.description+'<small>'+stats+' · '+used+'/'+limit+' berths</small></div><button data-do="browse:1" aria-label="Next recruit">›</button></div>'+
     button(used>=limit?'Full':'Hire · '+gold(role.cost),'specialist',person.id,used>=limit||role.cost>g.gold,'gold')
   }
-  html+='<small>New arrivals in '+Math.ceil((until-g.t)/60)+' min at sea</small>'
+  html+='<small>New specialists in '+Math.ceil((until-g.t)/60)+' min at sea</small>'
+  if(tab==='Hire'&&ships.includes(target)&&target.crew<classes[target.kind].crew)html+=crewRow(g,target)
  }
  if(tab==='All'||tab==='Hands'){
-  html+='<h3>'+hands+' deckhands · '+g.reserve+' in reserve</h3>'
-  html+=row('Sign a reserve hand','Fill vacancies now or keep them for new ships.',button('Add · '+gold(wage),'reserve',1,!hands||g.gold<wage))
-  for(const b of ships){
-   const {n,cost,reserve}=crewQuote(g,p,b)
-   html+=row(esc(b.name),b.crew+' / '+classes[b.kind].crew+' crew · '+reserve+' from reserve',
-    button(n?'Add '+n+' · '+gold(cost):'Unavailable','muster',b.id,!n))
-  }
+  html+='<h3>Deckhands · '+gold(wage)+' each</h3><small>Always available · '+(g.reserve??0)+' in reserve</small>'
+  for(const b of ships)html+=crewRow(g,b)
+  html+=row('Sign a reserve hand','Reserves fill vacancies first, including on new ships.',button('Add · '+gold(wage),'reserve',1,g.gold<wage))
   html+=volunteers(g,p,s)
  }
  if(tab==='All'||tab==='News')html+=rumors(g,p)
@@ -534,20 +539,16 @@ export function purchase(g,p,action,index=0){
     return s.name+' entered in the register.'
   }
   if(action==='reserve'&&i===1){
-    const roster=tavernRoster(g,p)
-    if(!roster.hands)return 'No deckhands left here.'
-    if(g.gold<wage*i)return insufficient
-    roster.hands--
-    g.reserve+=i
-    g.gold-=i*wage
+    if(g.gold<wage)return insufficient
+    g.reserve++
+    g.gold-=wage
     return g.reserve+' in reserve.'
   }
   if(action==='muster'||(action==='hire'&&i<=1)){
     const target=action==='hire'?s:localShips(g,p).find(b=>b.id===i)
     if(!target)return 'Bring that ship to the pier first.'
-    const {n,reserve,cost}=crewQuote(g,p,target,action==='hire'&&i===1?1:Infinity)
+    const {n,reserve,cost}=crewQuote(g,target,action==='hire'&&i===1?1:Infinity)
     if(n<1)return target.crew>=classes[target.kind].crew?'All berths filled.':insufficient
-    tavernRoster(g,p).hands-=n-reserve
     g.reserve-=reserve
     g.gold-=cost
     target.crew+=n
