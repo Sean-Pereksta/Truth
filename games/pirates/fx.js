@@ -227,6 +227,12 @@ export function createFX(scene,g={}) {
     aim.copy(direction).normalize();
     const cone=(speed,rise,spread)=>vector.set(signed()*spread,rise+signed()*spread,signed()*spread)
       .addScaledVector(aim,speed).multiplyScalar(Math.sqrt(s));
+    if(type==='flame'){
+      emit(GLOW,position,up,.25,0xff5c10,1.55*s,1.55*s,.91)
+      for(let i=0;i<4;i++)emit(FLAME,position,cone(.85,1,.48),.32+rand()*.24,0xff6a07,.62*s,1.27*s,1.45,-.62)
+      emit(EMBER,position,cone(1,2,1),.59,0xffc142,.058,.18,1.1,-.4)
+      return
+    }
     if(type==='cannon'||type==='shot'){
       const power=type==='cannon'?85:17;
       if(flash.intensity<power*s){

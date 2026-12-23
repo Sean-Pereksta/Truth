@@ -14,7 +14,7 @@ import {currentItem,currentWeapon,gearStats} from './armory.js'
 import {gunsOnSide,gunManned,killGunner} from './stations.js'
 
 const ballSpeed=230, recoil=.4, reload=3.9
-const rangeOf=w=>w?.scope?420:w?.velocity>=340?310:215
+const rangeOf=w=>w?.range||(w?.scope?420:w?.velocity>=340?310:215)
 const gravityOf=w=>w?.gravity??9.81*.75
 export function syncWeapon(g,h){
  if(!h||!g.armory)return
@@ -259,6 +259,27 @@ export function firearms(g,w,c,fx,melee,note){
    if(p.battle&&p.battle!==f)for(const u of p.battle.units)if(u.hp>0&&!u.swimming)add(u,p,u.foe)
   }
  }
+ // A single burn per victim. The identity of a watchman is its actor,
+ // since the target list is rebuilt every simulation step.
+ const burns=new Map()
+ function ignite(t,b){
+  if(!b.weapon?.burn||t.dead||t.unit.swimming)return
+  const key=t.unit.actor||t.unit
+  burns.set(key,{damage:b.weapon.burn,owner:b.shooter,left:3,next:1,glow:0})
+ }
+ function tickFire(dt){
+  for(const [key,fire] of burns){
+   const t=targets.find(v=>(v.unit.actor||v.unit)===key)
+   if(!t||t.dead||t.unit.swimming||t.unit.hp===0){burns.delete(key);continue}
+   fire.next-=dt;fire.glow-=dt
+   const at=t.feet.clone();at.y+=.94
+   if(fire.glow<=0){fx('flame',at,{x:0,y:1,z:0},.72);fire.glow=.16}
+   if(fire.next>0)continue
+   wound(t,fire.owner,false,fire.damage,undefined,at)
+   if(t.dead||!--fire.left)burns.delete(key)
+   else fire.next+=1
+  }
+ }
  const injuries=new WeakMap()
  function wound(t,shooter,cannon=false,power,weapon,point,head=false,ball){
   const encounter=t.host.battle||fight
@@ -339,7 +360,7 @@ export function firearms(g,w,c,fx,melee,note){
    return true
   }
   const u={...hit.target.unit,x:hit.target.unit.x-ball.vx,z:hit.target.unit.z-ball.vz,foe:!hit.target.foe,hero:false}
-  if(!wound(hit.target,u,true,undefined,undefined,new V().lerpVectors(from,ball,hit.t),false,ball))return false
+  if(!wound(hit.target,u,true,ball.crewDamage,undefined,new V().lerpVectors(from,ball,hit.t),false,ball))return false
   fx('wood',ball,{x:0,y:1,z:0},.65)
   return true
  }
@@ -365,7 +386,7 @@ export function firearms(g,w,c,fx,melee,note){
   for(let i=0;i<pellets;i++){
    const vel=direction.clone()
    if(i){
-    const spread=vel.length()*(weapon?.id==='kraken'?.26:.19)*Math.sqrt(Math.random())
+    const spread=vel.length()*(weapon?.cone??(weapon?.id==='kraken'?.26:.19))*Math.sqrt(Math.random())
     const yaw=i*2.4,dx=Math.cos(yaw)*spread,len=Math.hypot(vel.x,vel.z)||1
     vel.add(new V(-dx*vel.z/len,Math.sin(yaw)*spread,dx*vel.x/len))
    }
@@ -391,7 +412,7 @@ export function firearms(g,w,c,fx,melee,note){
    if(h.equipped.reloadLeft>0)return
    if(!h.equipped.rounds){note('Empty · R to reload');return false}
   }else if(readyAt>g.t)return
-  h.pull=h.aiming&&h.aimTime>.15?.04:.21
+  h.pull=h.aiming&&h.aimTime>.15?.04:h.weapon?.clip?.085:.21
   return true
  }
  function reloadWeapon(h){
@@ -445,9 +466,9 @@ export function firearms(g,w,c,fx,melee,note){
    const horizontal=(Math.random()-.5)*spread+sway*Math.sin(g.t*1.9)
    target.x+=Math.cos(c.yaw)*horizontal;target.z-=Math.sin(c.yaw)*horizontal
    target.y+=(Math.random()-.5)*spread+sway*Math.sin(g.t*2.6)
-   h.loaded=--h.equipped.rounds;h.steady=0
-   h.kick=h.kickTime=weapon.capacity>1?.24:.32+weapon.weight*.025
-   c.pitch=Math.max(-.88,c.pitch-.01*weapon.weight)
+   h.loaded=--h.equipped.rounds;h.steady=weapon.clip&&h.aiming?.65:0
+   h.kick=h.kickTime=weapon.cycle||(weapon.capacity>1?.24:.32+weapon.weight*.025)
+   c.pitch=Math.max(-.88,c.pitch-(weapon.clip?.006:.01)*weapon.weight)
   }else if(!h.aiming){
    target.x+=d*(Math.random()-.5)*.031;target.z+=d*(Math.random()-.5)*.031
    target.y+=d*(Math.random()-.5)*.026
@@ -676,6 +697,7 @@ export function firearms(g,w,c,fx,melee,note){
   }
  }
  function update(dt){
+  tickFire(dt)
   volley()
   for(let i=rounds.length-1;i>=0;i--){
    const b=rounds[i],start=new V(b.x,b.y,b.z)
@@ -704,6 +726,11 @@ export function firearms(g,w,c,fx,melee,note){
      if(!host.r&&openGunport(host,block.p.z,block.p.y)&&
       Math.abs(Math.abs(block.p.x)-hullHalf(host,block.p.z))<.25)block.surface='metal'
      const surface=rememberHit(g,block,!!b.shooter.hero)
+     if(b.weapon?.burn&&surface==='wood'&&!host.r&&host!==b.owner&&enemy(g,friendly(),host)){
+      host.fire=clamp((host.fire||0)+.006*b.weapon.burn/b.weapon.pellets)
+      host.lastHit=host.struckAt=g.t;host.lastStriker=b.owner?.id
+      fx('flame',end,{x:0,y:1,z:0},1)
+     }
      const material=surface==='wood'?'wood':surface==='metal'?'spark':'dust'
      fx(material,end,{x:0,y:1,z:0},material==='dust'?.49:.28)
      if(b.shooter.hero){
@@ -730,6 +757,7 @@ export function firearms(g,w,c,fx,melee,note){
     const falloff=b.ordinary?1-.33*clamp((b.travel-24)/61):1
     const damage=b.damage?b.damage*hitScale(height)*falloff:undefined
     if(wound(hit.target,b.shooter,false,damage,b.weapon,end,height>=1.52)){
+     ignite(hit.target,b)
      if(b.pierce>0){
       // Resume at impact next frame so even a second body inside this
       // frame's flight segment can intercept the weakened round.

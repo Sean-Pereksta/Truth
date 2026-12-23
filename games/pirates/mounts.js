@@ -1,5 +1,5 @@
 import {hullHalf} from './ship.js'
-import {clamp} from './voyage.js'
+import {clamp,active,dist,visitingPort} from './voyage.js'
 import {dutyCounts} from './duties.js'
 import {repairScenery,repairSection,sceneryCost} from './scenery.js'
 import {Vector3} from '../stonefall/three.module.js'
@@ -21,6 +21,7 @@ export const patterns={
  carronade:mount('Heavy carronade',104,7,64,1.67,[4,2,9,5],1.08),
  chain:mount('Chain cannon',90,6,86,1,[1,6,0]),
  repeater:mount('Repeating swivel',180,1.6,64,.42,[2,9,0],.95),
+ gatling:{...mount('Tempest Gatling',240,6.5,215,.34,[0,3,2],1.68),drum:48,cycle:.11},
  siege:mount('Kraken siege cannon',56,11,123,3.2,[7],6.05)
 }
 const batteries=[0,1,1,2,4,4,4,4,8,6,8,10,10,12,12,14,16,16,18,20,0,20,20]
@@ -83,6 +84,26 @@ export function deckGuns(s){
   }
  }
  return list
+}
+// Replace the waist swivel on the chosen rail. Keeping the same record means
+// the gunner, collision box, damage, vacancy and save all refer to one post.
+export const gatlingPrice=24000
+export const swivel=(s,side)=>deckGuns(s).find(v=>Math.sign(v.x)===side&&(v.defence||v.type==='gatling'))
+export function fitGatling(g,s,side){
+ const p=visitingPort(g)
+ if(!p||!s||!g.ships.includes(s)||s.faction||!active(s)||s.moored||s.detached||g.captains&&s.owner!==g.seat||
+   s.id!==g.flag&&dist(p,s)>=p.r+115)return 'Bring your ship to a friendly yard'
+ if(side!==-1&&side!==1)return 'Choose a rail'
+ const v=swivel(s,side)
+ if(!v||v.type==='gatling'||v.manual)return 'No free swivel on this rail'
+ if(v.damage>=1)return 'Repair the swivel first'
+ if(g.gold<gatlingPrice)return 'Need 24,000 gold per gun'
+ g.gold-=gatlingPrice
+ const yaw=-side*Math.PI/2
+ // Raise the trunnions so a depressed shot clears the waist rail.
+ Object.assign(v,{type:'gatling',height:1.58,defence:false,base:yaw,yaw,load:0,elevation:0,
+  rounds:patterns.gatling.drum,empty:false,ready:g.t,volley:0})
+ return 'Tempest Gatling rigged · '+(side<0?'Port':'Starboard')+' waist · Hold fire to crank'
 }
 export function assigned(s,v,t){
  if(!s.crew||s.split||s.detachedMarks||v.damage>=1||s.sinking||v.manual||t<(v.relief||0))return false

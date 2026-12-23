@@ -67,7 +67,7 @@ export function renderHUD(put,ctx,deck,names){
  put('#motion',canMove?(names?'<b>LS</b> '+move+'　<b>RS</b> Look':'<b>WASD</b> '+move+'　Drag to look')+
   (hero&&!boat&&!hero.swimming&&!hero.musket&&!fight?' <b>'+(names?names[10]:keyLabel(g,'shift'))+'</b> Sprint':''):'')
  const glass=hero?.musket&&hero.aiming&&!hero.reload&&!hero.mount&&!hero.climb&&!hero.shoreStep&&(hero.scopeZoom||hero.weapon?.scope)
- put('#glass',glass?'<b>'+glass+'×</b>':'')
+ put('#glass',glass?'<b>'+glass+'×</b>'+(hero.weapon.scope>=10?'<i class="etched"></i>':''):'')
  put('#reticle',hero?.mount||hero?.musket?'<span class="'+(hero.reload>0?'busy':hero.aiming?'fine':'')+'"></span>':'')
  let info=''
  if(hero?.shoreStep)info=hero.shoreStep.returning?'Boarding lifeboat':'Landing at '+hero.shoreStep.port.name
@@ -128,6 +128,8 @@ export function renderHUD(put,ctx,deck,names){
    statusLine.push('Guard '+meter((hero.guardStrength??100)/100,'Guard'))
    if(hero.charging)statusLine.push('<strong>'+(hero.charge>=1?'Full power':'Charge')+'</strong>'+meter(hero.charge||0,'Charge'))
    else if(hero.riposte>0)statusLine.push('<strong>Riposte!</strong>')
+   else if(hero.guarding&&!hero.bashWait&&hero.guardStrength>=26)statusLine.push('Strike to shove')
+   else if(hero.comboTime>0)statusLine.push(hero.combo===2?'<strong>Finisher ready</strong>':'Chain ×1')
   }
   if(!fight&&!boat)statusLine.unshift(pct(hero.hp/100)+' HP')
  }

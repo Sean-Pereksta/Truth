@@ -145,7 +145,8 @@ export function createMusketFX(scene){
       balls.setMatrixAt(count++,matrix.makeTranslation(b.x,b.y,b.z))
       const inv=1/(Math.hypot(b.vx,b.vy,b.vz)||1)
       const t=Math.min(.024,inv*2.85)
-      write(b.x,b.y,b.z,b.vx*t,b.vy*t,b.vz*t,0,.43,.041)
+      if(b.weapon?.burn)write(b.x,b.y,b.z,b.vx*t,b.vy*t,b.vz*t,1,1,.12)
+      else write(b.x,b.y,b.z,b.vx*t,b.vy*t,b.vz*t,0,.43,.041)
       write(b.x+.022,b.y+.021,b.z+.009,0,0,0,2,.93,.093)
     }
     balls.visible=count>0;balls.count=count

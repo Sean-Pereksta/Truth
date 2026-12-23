@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,PerspectiveCamera,Vector3,Float32BufferAttribute,BufferGeometry,Mesh} from '../stonefall/three.module.js'
 import {classes,spawn,wrap,point} from './voyage.js'
-import {deckGuns,patterns,mendParts,refitGuns,partsCost,assigned} from './mounts.js'
+import {deckGuns,patterns,mendParts,refitGuns,partsCost,assigned,fitGatling,gatlingPrice} from './mounts.js'
 import {createOrdnance,gunLine,closestMount} from './ordnance.js'
 import {renderOrdnance,gunCamera,drawSight} from './gunview.js'
 import {updateShip} from './ship.js'
@@ -41,7 +41,7 @@ test('Deck fittings provide a controlled manual station on every hull',()=>{
   assert.ok(h.musket)
   assert.equal(assigned(s,v,g.t),true)
  }
- assert.equal(found.size,Object.keys(patterns).length)
+ assert.deepEqual([...found].sort(),Object.keys(patterns).filter(k=>!patterns[k].drum).sort())
 })
 
 test('The visible cannon pivots with the deck, fires a spread, reloads and loses a wounded operator',()=>{
@@ -249,4 +249,78 @@ test('Stern hits damage steering and a direct port hit disables a single gun acr
  assert.equal(partsCost(restored),0)
  restored.order='Battle'
  assert.ok(gunManned(restored,gun))
+})
+
+function rotaryStation(){
+ const station=encounter()
+ const {s,v,g}=station
+ g.ports=[{id:0,x:600,z:600,r:40,faction:0}]
+ g.dock=0;g.gold=gatlingPrice
+ assert.match(fitGatling(g,s,Math.sign(v.x)),/rigged/)
+ return station
+}
+test('Gatling installation uses one real station, charges once and keeps the other rail intact',()=>{
+ const {s,g,v}=rotaryStation(),side=Math.sign(v.x)
+ assert.equal(g.gold,0)
+ g.gold=gatlingPrice*2
+ assert.match(fitGatling(g,s,side),/No free/)
+ assert.equal(g.gold,2*gatlingPrice)
+ g.dock=null
+ assert.match(fitGatling(g,s,-side),/friendly yard/)
+ g.dock=0
+ assert.match(fitGatling(g,s,-side),/rigged/)
+ assert.equal(g.gold,gatlingPrice)
+ const restored=JSON.parse(JSON.stringify(s)),root=new Group()
+ assert.equal(deckGuns(restored).filter(v=>v.type==='gatling').length,2)
+ renderOrdnance(root,restored,1,2)
+ const rotor=root.getObjectByName('Six rotating barrels')
+ assert.ok(rotor&&rotor.geometry.attributes.position.array.every(Number.isFinite))
+})
+test('Holding fire cranks the barrels, stops on release or injury, and never bypasses a drum reload',()=>{
+ const {g,h,v,ord,s}=rotaryStation(),root=new Group()
+ const tick=n=>{for(let i=0;i<n;i++){g.t+=.02;ord.update(h,.02)}}
+ assert.ok(ord.key(h,'f'));assert.equal(h.mount,v)
+ ord.key(h,' ');tick(32);ord.key(h,' ',false)
+ const fired=g.balls.length
+ assert.ok(fired>=5&&fired<=7)
+ tick(40);assert.equal(g.balls.length,fired)
+ renderOrdnance(root,s,g.t,2)
+ assert.ok(root.getObjectByName('Six rotating barrels').rotation.z>0)
+ ord.key(h,' ');tick(340)
+ assert.equal(g.balls.length,48);assert.equal(v.rounds,0)
+ ord.key(h,'r');tick(240)
+ assert.equal(g.balls.length,48)
+ tick(104);assert.ok(g.balls.length>48)
+ h.hp--;tick(1)
+ assert.equal(h.mount,null)
+ const stopped=g.balls.length
+ tick(20);assert.equal(g.balls.length,stopped)
+})
+test('Gatling rounds strike sailors or hulls along the aimed line',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ for(const crew of [true,false]){
+  const {s,b,h,v,ord,g}=rotaryStation()
+  b.x=-49;b.z=v.z;b.a=s.a=0
+  const victim={hp:85,host:b,origin:b,foe:true,a:0,x:0,z:0,y:b.deck}
+  const fight={units:[victim],hero:h,allies:1,foes:1,opponent:b,flag:s,host:b}
+  const arms=firearms(g,{}, {},noop,noop,noop)
+  ord.key(h,'f');v.elevation=crew?0:-.093
+  arms.prepare(h,fight)
+  const old=b.hp
+  ord.key(h,' ');ord.key(h,' ',false);shots(g,.4)
+  if(crew)assert.equal(victim.hp,0)
+  else {assert.ok(b.hp<old);assert.equal(victim.hp,85)}
+ }
+})
+
+test('A low Gatling shot hits a cutter and the gun accepts an immediate partial reload',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ const {g,h,s,v,ord}=rotaryStation()
+ const boat={x:v.x-36,z:v.z,a:0,hp:80,y:.7}
+ g.cuttings=[boat];s.a=0
+ ord.key(h,'f');v.elevation=Math.atan2(boat.y-s.deck-v.height,36)
+ ord.key(h,' ');ord.key(h,' ',false);ord.key(h,'r')
+ assert.equal(v.rounds,48);assert.equal(v.ready,g.t+patterns.gatling.reload)
+ shots(g,.32)
+ assert.ok(boat.hp<80)
 })

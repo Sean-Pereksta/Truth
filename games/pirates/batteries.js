@@ -1,4 +1,5 @@
 import {ammo,active,dist} from './voyage.js'
+import {swivel,gatlingPrice} from './mounts.js'
 import {gunsOnSide} from './stations.js'
 
 // price per tube, minimum hull length, shot, force, reload multiplier, tons
@@ -54,6 +55,11 @@ export function fittingRoom(g,p,pick,row,btn){
  for(const v of group)counts[weapon(s,v)[0]]=(counts[weapon(s,v)[0]]||0)+1
  const choose=(name,k,n,on)=>btn(name,'rig:'+k+':'+n,on?'on':'')
  return '<h3>Armament · '+s.name+'</h3>'+ships.map(v=>choose(v.name,'ship',v.id,v===s)).join('')+
+ (s.kind===20?'':row('Tempest Gatling · Upper deck','Replace a waist swivel · 48 shots per drum · Hold fire · Solid, fire or scatter · Wear down hulls or sweep a deck',
+  [-1,1].map(n=>{
+   const v=swivel(s,n),rail=n<0?'Port':'Starboard'
+   return !v?'':v.type==='gatling'?'<b>'+rail+' installed</b>':btn(rail+' · '+gatlingPrice.toLocaleString('en-US')+' g','gatling:'+s.id+':'+n)
+  }).join(' ')))+
  row('Battery','Choose a side, deck or individual port',[-1,1].map(n=>choose(n<0?'Port':'Starboard','side',n,n===side)).join(''))+
  Array.from({length:s.rows+1},(_,i)=>choose(i?'Deck '+i:'All decks','deck',i,i===deck)).join('')+
  (deck?'<p>'+choose('All guns','index',-1,index<0)+slots.map(v=>choose('#'+(v.index+1),'index',v.index,index===v.index)).join('')+'</p>':'')+

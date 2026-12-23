@@ -34,8 +34,8 @@ function build(w,holstered=false){
  function stone(c,x,y,z,rx,ry=rx,rz=rx){
   add(new T.IcosahedronGeometry(1,0),c,x,y,z,0,0,0,rx,ry,rz)
  }
- const trim=w.id==='widow'||w.id==='lastWord'?silver:w.rarity?brass:0xa17f57
- const wood=['blackwater','widow','king'].includes(w.id)?0x301e22:w.rarity>=3?0x65222a:walnut
+ const trim=w.burn?0xec7e33:w.clip?0xf0c873:w.id==='widow'||w.id==='lastWord'?silver:w.rarity?brass:0xa17f57
+ const wood=w.burn?0x521d19:w.clip?0x183442:['blackwater','widow','king'].includes(w.id)?0x301e22:w.rarity>=3?0x65222a:walnut
  const metal=w.rarity>=3?0x28394e:w.rarity?steel:0x686466
  const gem=gems[w.rarity],half=Math.PI/2
  function ornament(side,x,y,z,scale){
@@ -74,6 +74,21 @@ function build(w,holstered=false){
     stone(gem,side*.036,-.094,.037,.008,.018,.016)
    }
   }
+  if(w.clip){
+   const height=.112+w.capacity*.012
+   box(black,0,-height*.5-.029,-.168,.096,height,.115,-.11)
+   box(trim,0,-height-.028,-.155,.104,.023,.126,-.11)
+   for(const side of [-1,1])for(let i=0;i<4;i++){
+    box(i===0?trim:steel,.049*side,-height*.5-.04,-.21+i*.029,.006,height*.73,.008,-.11)
+   }
+  }
+  if(w.burn){
+   for(let i=0;i<6;i++)tube(i%2?0xffbe47:0xbf371e,0,0,-L*(.39+i*.058),bore*1.62,bore*1.48,.027,half)
+   for(const side of [-1,1]){
+    tube(0x952016,.068*side,-.024,-L*.35,.027,.027,.22,half)
+    for(const z of [-.105,.105])tube(brass,.068*side,-.024,-L*.35+z,.03,.03,.027,half)
+   }
+  }
   if(w.scope){
    const length=long?.29+w.scope*.03:.23
    const center=-length*.39
@@ -82,6 +97,14 @@ function build(w,holstered=false){
     tube(brass,0,.106,center+z*length,.045,.045,.026,half)
    }
    tube(black,0,.106,center,.036,.036,length,half)
+   if(w.scope>=10){
+    tube(steel,0,.106,center-.4*length,.04,.072,.19,half)
+    tube(trim,0,.106,center-.5*length,.077,.077,.057,half)
+    tube(0x32d8c3,0,.106,center-.5*length-.032,.064,.064,.009,half)
+    tube(trim,0,.154,center,.033,.031,.047)
+    tube(black,0,.181,center,.039,.039,.024)
+    for(let i=0;i<9;i++)tube(brass,0,.106,center+.13+i*.011,.039,.039,.004,half)
+   }
    for(const side of [-1,1]){
     const end=center+side*length*.5
     tube(trim,0,.106,end,.054,.054,.051,half)
@@ -131,6 +154,15 @@ function build(w,holstered=false){
    box(trim,.06,0,-L+.025,.082,.026,.039)
    tube(silver,.088,0,-L-.142,.024,.001,.361,half,0,4)
   }
+ }else if(w.style==='fist'){
+  box(leather,0,-.018,0,.133,.143,.123)
+  for(let i=0;i<4;i++){
+   const z=(i-1.5)*.035
+   box(metal,0,-.054,z,.148,.091,.032)
+   stone(w.id==='gauntlets'?brass:0xbf8143,0,-.106,z,.068,.026,.019)
+  }
+  for(let i=0;i<3;i++)tube(i===1?metal:trim,0,.042+i*.031,0,.086,.087,.029)
+  stone(gem,.064,.016,0,.018,.033,.039)
  }else if(w.type==='melee'){
   const L=w.reach-.65,staff=['pike','spear'].includes(w.id)
   const handle=staff?L-.32:['axe','hammer'].includes(w.style)?L-.035:.123
@@ -189,10 +221,18 @@ function build(w,holstered=false){
    function bladeFace(breadth,depth,paint){
     const profile=new T.Shape()
     profile.moveTo(-breadth,0)
-    profile.quadraticCurveTo(-breadth,-.54*(L-.108),curve*.7-.82*breadth,-.84*(L-.108))
-    profile.lineTo(curve,.108-L)
-    profile.quadraticCurveTo(curve*.82+breadth,-.87*(L-.108),curve*.44+breadth,-.66*(L-.108))
-    profile.quadraticCurveTo(breadth,-.35*(L-.108),breadth,0)
+    if(w.id==='cantons'){
+     // The edge and the darker fuller follow the same flamberge profile.
+     for(const side of [-1,1])for(let i=0;i<=48;i++){
+      const t=side<0?i/48:1-i/48
+      profile.lineTo(.028*Math.sin(t*12*Math.PI)+side*breadth*(1-.23*t)*Math.min(1,(1-t)*8),-t*(L-.108))
+     }
+    }else{
+     profile.quadraticCurveTo(-breadth,-.54*(L-.108),curve*.7-.82*breadth,-.84*(L-.108))
+     profile.lineTo(curve,.108-L)
+     profile.quadraticCurveTo(curve*.82+breadth,-.87*(L-.108),curve*.44+breadth,-.66*(L-.108))
+     profile.quadraticCurveTo(breadth,-.35*(L-.108),breadth,0)
+    }
     profile.closePath()
     add(new T.ExtrudeGeometry(profile,{depth,bevelEnabled:false,curveSegments:8}),paint,depth/2,-.108,0,0,-half,0)
    }
@@ -202,6 +242,70 @@ function build(w,holstered=false){
     const h=(L-.108)/11,at=(i+1)/11
     box(trim,0,-.108-h*(i+1),curve*at*at,.024,h*.37,width*.23,.54)
    }
+  }
+ }else if(w.set){
+  const {steel:plate,edge,sash,set}=w
+  const swiss=set==='swiss',crown=set==='regent'
+  const band=(y,r,h,d,c=plate)=>add(new T.CylinderGeometry(r,r*1.04,h,14),c,0,y,0,0,0,0,1,1,d)
+  if(w.style==='head'){
+   add(new T.SphereGeometry(1,16,10),plate,0,.226,.008,0,0,0,.174,.185,.19)
+   band(.22,.176,.052,1.105,edge)
+   if(set==='red'||set==='tide'){
+    band(.235,set==='red'?.229:.204,.024,1.21,plate)
+    for(const side of [-1,1])box(plate,side*.145,.107,-.021,.032,.169,.154,-.13)
+    box(edge,0,.163,-.18,.026,.153,.023)
+   }else{
+    band(.072,.165,.166,1.19)
+    box(black,0,.155,-.165,.266,.041,.094)
+    box(edge,0,.182,-.197,.274,.015,.046)
+    box(plate,0,.078,-.179,.248,.115,.083,-.18)
+    for(const side of [-1,1]){
+     tube(edge,side*.17,.18,0,.038,.038,.035,0,half)
+     for(let i=0;i<4;i++)box(black,side*(.03+.022*i),.076,-.226,.009,.049,.008,-.18)
+    }
+    box(edge,0,.23,-.196,.014,.12,.024)
+    box(edge,0,.052,-.223,.014,.152,.019,-.18)
+   }
+   if(crown)for(let i=0;i<9;i++){
+    const a=i*2*Math.PI/9
+    tube(edge,.154*Math.sin(a),.347,.159*Math.cos(a),.004,.049,.18,0,0,5)
+   }
+   if(swiss||set==='red'||crown){
+    tube(edge,0,.393,.019,.046,.034,.108)
+    for(let i=0;i<9;i++)add(new T.SphereGeometry(1,7,5),i%3?sash:0xffedd3,(i%3-1)*.028,.46+.011*i,.036+i*.026,.08+i*.21,0,0,.032,.113,.032)
+   }
+  }else if(w.style==='coat'){
+   add(new T.CylinderGeometry(.285,.226,.396,14),plate,0,.27,0,0,0,0,1,1,.8)
+   band(.455,.281,.027,.81,edge)
+   for(let i=0;i<4;i++)band(.126-i*.053,.23+i*.014,.054,.786,i===3?edge:plate)
+   for(let i=-4;i<=4;i++){
+    const z=-Math.sqrt(1-(i*.047/.265)**2)*.211
+    box(i%2?edge:steel,.047*i,.315,z,.011,.26,.012,-.1,0,-.038*i)
+   }
+   if(set==='tide'||set==='red')for(let i=0;i<4;i++)band(.169+i*.067,.25+i*.01,.032,.83,i%2?plate:edge)
+   for(const face of [-1,1]){
+    box(sash,0,.315,.222*face,.186,.212,.022,.105*face)
+    if(swiss){
+     box(0xfff6dc,0,.317,.239*face,.13,.044,.01)
+     box(0xfff6dc,0,.317,.239*face,.044,.13,.01)
+    }else stone(edge,0,.317,.24*face,.072,.096,.018)
+   }
+  }else if(w.style==='shoulder'){
+   add(new T.SphereGeometry(1,12,8),plate,0,-.012,0,0,0,0,.155,.131,.142)
+   for(let i=0;i<3;i++)band(-.061-i*.055,.148-i*.014,.054,.925,i===2?edge:plate)
+   band(-.223,.099,.053,1,sash)
+  }else if(w.style==='cuff'){
+   tube(plate,0,-.146,0,.092,.077,.244)
+   for(const y of [-.046,-.231])tube(edge,0,y,0,.094,.094,.021)
+  }else if(w.style==='boots'){
+   tube(plate,0,-.197,0,.112,.084,.377)
+   stone(plate,0,-.003,-.079,.119,.139,.067)
+   for(let i=0;i<4;i++)band(-.117-i*.066,.111-i*.006,.023,1,i%2?plate:edge)
+   for(let i=0;i<3;i++)box(i===2?edge:plate,0,-.372-i*.019,-.061-i*.052,.17,.057,.075,-.23)
+  }else{
+   band(.47,.204,.075,.88,plate);band(.515,.167,.037,.86,edge)
+   for(let i=-5;i<=5;i++)stone(edge,i*.033,.348+Math.abs(i)*.017,-.239+i*i*.002,.018)
+   stone(sash,0,.334,-.253,.042,.054,.019)
   }
  }else if(w.style==='head'){
   stone(trim,0,0,0,.063,.058,.015)
@@ -242,6 +346,7 @@ export function wearGear(g,group,showAll=false){
  if(cache?.serial===serial)return
  for(const old of cache?.pieces||[])old.removeFromParent()
  const pieces=[]
+ group.userData.helmet?.(!!catalog[itemAt(g,4)?.id]?.set)
  dressed.set(group,{serial,pieces})
  function mount(w,bone,x,y,z,rx=0,ry=0,rz=0){
   const model=weaponModel(w,true)
@@ -254,8 +359,19 @@ export function wearGear(g,group,showAll=false){
   if(w.type==='musket')mount(w,1,-.18*side,-.02,.22+i*.012,Math.PI/2,0,-side*.69)
   else if(w.type==='pistol')mount(w,0,.18*side,.04,-.168,-1.25,side*.06,0)
   else if(w.type==='melee'){
-   if(w.reach>2)mount(w,1,-.27*side,-.17,.251,Math.PI,0,-.63*side)
+   if(w.style==='fist')mount(w,0,.241*side,-.032,.045,0,0,.23*side)
+   else if(w.reach>2)mount(w,1,-.27*side,-.17,.251,Math.PI,0,-.63*side)
    else mount(w,0,.283*side,.051,-.023,-.79,0,side*.12)
+  }else if(w.set){
+   if(i===4)mount(w,2,0,0,0)
+   else if(i===6)for(const bone of [10,12])mount(w,bone,0,0,0)
+   else{
+    mount(w,1,0,0,0)
+    if(i===5)for(const bone of [3,6]){
+     mount({...w,id:w.id+'-shoulder',style:'shoulder'},bone,0,0,0)
+     mount({...w,id:w.id+'-cuff',style:'cuff'},bone+1,0,0,0)
+    }
+   }
   }else if(i===4)mount(w,2,0,.319,-.296)
   else if(i===5)mount(w,1,0,0,0)
   else if(i===6){mount(w,10,0,0,0);mount(w,12,0,0,0)}

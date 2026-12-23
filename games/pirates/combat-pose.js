@@ -49,7 +49,7 @@ function mounted(group,h){
   const w=h.weapon
   state.weapon=w
   state.primary=weaponModel(w);group.add(state.primary)
-  state.second=w.style==='dual'?weaponModel(w):null
+  state.second=w.style==='dual'||w.style==='fist'?weaponModel(w):null
   if(state.second)group.add(state.second)
   if(w.type!=='melee'){
    const muzzle=new T.Object3D()
@@ -62,6 +62,10 @@ function mounted(group,h){
 function gesture(h,t){
  const a=h.attack
  if(a?.weapon)return bladePose(a,h.phase)
+ if(h.weapon.style==='fist'&&!h.charging){
+  const y=h.guarding?1.54:1.31+.022*sin(5*t)
+  return [-.18,y,-.32,-.18,y,-.49]
+ }
  if(h.charging){
   const p=bladePose(cut(h),.2),k=smooth(h.held/.23)
   const rest=[-.28,1.07,-.37,-.49,1.16,-1.14]
@@ -115,7 +119,7 @@ export function combatPose(group,h,b,reachGrip,t){
   b[2].rotation.y=-s*.47*scale;b[0].position.y-=.068*scale
  }else if(h.attack?.weapon){
   const a=h.attack,phase=h.phase
-  b[1].rotation.set(-.22*sin(PI*phase),a.side*.59*cos(PI*smooth((phase-.25)/.44)),0)
+  b[1].rotation.set((a.bash?-.5:a.finisher?-.37:-.22)*sin(PI*phase),a.side*.59*cos(PI*smooth((phase-.25)/.44)),0)
   if(a.thrust)b[1].position.z=-.082*sin(PI*phase)
  }
  if(!h.attack?.thrust)b[1].position.z=0
@@ -129,8 +133,15 @@ export function combatPose(group,h,b,reachGrip,t){
   const left=new V(-.015,-.072,w.type==='pistol'?-.042:-.28).applyQuaternion(model.quaternion).add(model.position)
   if(h.action==='reload'){
    const f=h.phase
-   const paper=smooth(f/.12)*(1-smooth((f-.72)/.2))
-   right.lerp(new V(.22,1+sin(f*PI)*.61,-.31-.13*sin(f*PI*5)),paper)
+   if(w.clip){
+    // Keep the trigger hand planted while the other hand seats the clip.
+    const feed=new V(0,-.142-w.capacity*.012,-.155).applyQuaternion(model.quaternion).add(model.position)
+    const pickup=new V(-.24,.91,-.19).lerp(feed,smooth((f-.32)/.34))
+    left.lerp(pickup,smooth(f/.32)*(1-smooth((f-.8)/.2)))
+   }else{
+    const paper=smooth(f/.12)*(1-smooth((f-.72)/.2))
+    right.lerp(new V(.22,1+sin(f*PI)*.61,-.31-.13*sin(f*PI*5)),paper)
+   }
   }
   animateArms(b,6,reachGrip,right);animateArms(b,3,reachGrip,left)
  }else{
@@ -140,6 +151,7 @@ export function combatPose(group,h,b,reachGrip,t){
   model.quaternion.setFromUnitVectors(w.capacity?forward:down,direction)
   const grip=h.attack?.side===-1||h.charging&&cut(h).side===-1?6:3
   const two=w.style==='great'||w.id==='pike'||w.id==='spear'||w.weight>=5||w.capacity
+  if(h.attack?.bash&&w.style!=='fist')model.rotation.set(.1,0,-1.51*h.attack.side)
   if(w.capacity)model.position.addScaledVector(direction,.205)
   animateArms(b,grip,reachGrip,model.position)
   if(two){
@@ -147,7 +159,8 @@ export function combatPose(group,h,b,reachGrip,t){
    animateArms(b,grip===3?6:3,reachGrip,back)
   }
   if(state.second){
-   state.second.position.set(grip===3?.36:-.36,1.14,-.39)
+   if(w.style==='fist')state.second.position.set(grip===3?.18:-.18,h.guarding?1.54:1.32,-.29)
+   else state.second.position.set(grip===3?.36:-.36,1.14,-.39)
    state.second.rotation.set(1.61,.1,grip===3?.27:-.27)
    animateArms(b,grip===3?6:3,reachGrip,state.second.position)
   }
@@ -159,7 +172,9 @@ function cameraRig(scene){
  const root=new T.Group()
  const sleeve=new T.Mesh(sleeveGeo,sleeveMat),fist=new T.Mesh(fistGeo,leather)
  root.add(sleeve,fist);scene.add(root)
- const rig={root,sleeve,fist}
+ const other=new T.Group(),offHand=fist.clone(),offArm=sleeve.clone()
+ other.add(offArm,offHand);root.add(other)
+ const rig={root,sleeve,fist,other,offHand,offArm}
  views.set(scene,rig)
  return rig
 }
@@ -173,6 +188,12 @@ export function firstPersonWeapon(camera,scene,h,t){
  if(rig.weapon!==w){
   rig.model?.removeFromParent();rig.model=weaponModel(w)
   root.add(rig.model);rig.weapon=w
+  rig.second?.removeFromParent()
+  rig.other.visible=w.style==='fist'||w.style==='dual'
+  if(rig.other.visible){
+   rig.second=weaponModel(w)
+   rig.other.add(rig.second)
+  }
  }
  const m=rig.model
  if(w.capacity&&!h.charging&&!h.guarding&&!h.attack){
@@ -189,10 +210,22 @@ export function firstPersonWeapon(camera,scene,h,t){
   m.position.set(-x*.58,(y-1.47)*.43,Math.min(-.35,z-.15))
   direction.x*=-1
   m.quaternion.setFromUnitVectors(w.capacity?forward:down,direction)
+  if(h.attack?.bash&&w.style!=='fist')m.rotation.set(.1,0,-1.51*h.attack.side)
  }
  m.position.y-=h.draw||0
  fist.position.copy(m.position);fist.position.y-=w.capacity?.073:0
- const elbow=new V(.22,-.34,.025)
+ const hand=rig.other.visible&&h.attack?.side===-1?-1:1
+ forearm(sleeve,fist,hand)
+ if(rig.other.visible){
+  const punches=w.style==='fist'
+  rig.second.position.set(-hand*.157,(h.guarding?-.048:-.116)-(h.draw||0)+.006*sin(t*4),-.426)
+  rig.second.rotation.set(punches?1.47:-2.1,0,hand*(punches?.24:-.39))
+  rig.offHand.position.copy(rig.second.position)
+  forearm(rig.offArm,rig.offHand,-hand)
+ }
+}
+function forearm(sleeve,fist,side){
+ const elbow=new V(side*.22,-.34,.025)
  sleeve.position.lerpVectors(fist.position,elbow,.5)
  direction.subVectors(elbow,fist.position)
  sleeve.scale.y=direction.length()/.34

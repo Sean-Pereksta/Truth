@@ -88,7 +88,8 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  else if(hero?.stair||hero?.onSteps){role='Stairs';mark=(hero.stair||hero.onSteps).level>hero.level?'down':'up'}
  else if(hero?.mount){
   role='Deck gun';mark='port'
-  bind(' ',7,'port','Fire');bind('aim',6,'eye','Aim',0,true)
+  const crank=hero.mount.type==='gatling'
+  bind(' ',7,'port',crank?'Crank':'Fire',0,crank);bind('aim',6,'eye','Aim',0,true)
   bind(']',12,'up','Raise',0,true);bind('[',13,'down','Lower',0,true)
   bind('l',4,'ammo','Shot');bind('r',2,'hammer','Reload')
   bind('f',1,'walk','Leave');view()

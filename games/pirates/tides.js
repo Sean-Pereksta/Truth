@@ -4,6 +4,7 @@ import {initLook,lookPanel,toggleView,freeLook,sensitivity,mouseFilter} from './
 import {storesPanel,sellStore} from './spoils.js'
 import {targetChest} from './salvage.js'
 import {prizeColors} from './fort.js'
+import {fitGatling} from './mounts.js'
 import {loads,fittingRoom,refitGuns} from './batteries.js'
 import {sendBoats,joinBattle,leaveBattle,archive,secure,ready,complement} from './shore-war.js'
 import {advanceShoreStep,launchSave,nearLaunch,restoreLanding,startShoreStep} from './landfall.js'
@@ -89,6 +90,7 @@ function fx(kind,p,d,k){
  const listener=hero?.ashore?hero.host:hero?.launch||hero?.swimming||(g.launchRaid||g.cutOff?hero.host:ship())
  if(dist(listener,p)>620)return
  w.burst(kind,p,d,k)
+ if(kind==='flame')return
  let range=dist(listener,p)
  if(range<ship().length*.52&&kind==='wood'){flash=Math.max(flash,k>=1.5?.58:.22);c.shake=Math.max(c.shake,k>=1.5?.4:.13)}
  if(kind==='cannon'&&range>85)return herald.thunder(range,k)
@@ -618,6 +620,10 @@ function act(k){
  if(k==='.'&&!hero&&!g.link&&!fight)return note(issue(g,'cover'))
  if(k==='0'){refresh();quick.toggle();refresh();return}
  if(k==='escape'&&quick.open){quick.close();return}
+ if(hero?.weapon?.scope&&(k==='zoomIn'||k==='zoomOut')){
+  hero.scopeZoom=clamp(hero.scopeZoom+(k==='zoomIn'?1:-1),1.5,hero.weapon.scope)
+  refresh();return
+ }
  if(hero?.mount&&(k==='['||k===']'))return ord.look(hero,0,k===']'?-9:9)
  if(fight?.cutOff&&['n','t','b','g','c','o','h'].includes(k))return note('Lines cut · Fight to the death')
  if(k==='h'&&canEscape(s))return deployLaunch(s)
@@ -894,6 +900,10 @@ function action(data){
  if(what==='rig'&&panel==='Armament'){
   fit[a]=+n
   if(a!=='index')fit.index=-1
+  return show(panel,true)
+ }
+ if(what==='gatling'&&panel==='Armament'){
+  note(fitGatling(g,g.ships.find(v=>v.id===+a),+n))
   return show(panel,true)
  }
  if(what==='fit'&&panel==='Armament'&&visitingPort(g)){

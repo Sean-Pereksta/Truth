@@ -84,7 +84,7 @@ function pellet(g,b,x,y,z){
  v.x=b.x;v.z=b.z;v.y=b.y
  v.vx=x;v.vy=y;v.vz=z;v.gravity=b.gravity;v.life=b.life
  v.faction=b.faction;v.source=b.source;v.ammo=b.ammo
- v.power=b.power;v.gun=b.gun;v.top=b.top;v.manual=b.manual
+ v.power=b.power;v.crewDamage=b.crewDamage;v.gun=b.gun;v.top=b.top;v.manual=b.manual
  v.travel=0;v.targetFlag=b.targetFlag
  g.balls.push(joinSalvo(v,salvoOf(b)))
 }
@@ -278,17 +278,26 @@ export function mountPath(s,v,muzzle,dir,scatter=0){
   const gravity=ammo===8?9.81:load[ammo][4]
   const maxFlight=ammo===8?14:(load[ammo][1]+15)/speed
   return {x:muzzle.x,y:muzzle.y,z:muzzle.z,vx,vy,vz,gravity,life:maxFlight,
+    crewDamage:spec.drum?(ammo===2?29:ammo===3?62:91):undefined,
     faction:s.faction,source:s.id,ammo,power:spec.power,gun:v.id,top:true,manual:!!v.manual,siege:v.type==='siege'}
 }
 
 export function fireMount(g,s,v,muzzle,dir,emit=noop,pro=false){
   if(s.faction&&!operated(s,v,g.t))return
-  const shot=mountPath(s,v,muzzle,dir,v.manual?0:v.type==='siege'?.0015:pro?.004:.016)
+  const spec=patterns[v.type]
+  if(spec.drum&&(v.empty||v.ready>g.t||!v.rounds||v.damage>=1||!active(s)))return false
+  const shot=mountPath(s,v,muzzle,dir,spec.drum?.005:v.manual?0:v.type==='siege'?.0015:pro?.004:.016)
   if(s.id===g.flag&&(v.manual||shot.siege))joinSalvo(shot,salvo(0))
   discharge(g,shot,emit,Math.sqrt(shot.power))
   if(shot.siege)s.speed-=Math.min(1.55,Math.max(0,s.speed)*.3)
-  v.fired=g.t;v.empty=true;v.ready=0
+  v.fired=g.t
+  if(spec.drum){
+   v.volley=(v.volley||0)+1
+   v.empty=!--v.rounds
+   v.ready=g.t+spec.cycle
+  }else{v.empty=true;v.ready=0}
   g.gunfireUntil=g.t+12
+  return true
 }
 
 // Surface impacts survive a save, but never take on water or spend timber.

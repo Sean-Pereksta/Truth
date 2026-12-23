@@ -197,15 +197,16 @@ export function world(canvas,g){
   drawLandings(g,f,focus,height,model)
   // Spend the visible watch budget nearest first. Keep every occupied deck
   // in full detail even when the captain has crossed more than one line.
-  const scoped=hero?.musket&&hero.weapon?.scope||g.rounds?.some(b=>b.shooter?.hero&&b.weapon?.scope)
+  let scoped=hero?.musket&&hero.weapon?.scope?hero.weapon.range||420:0
+  for(const b of g.rounds||[])if(b.shooter?.hero&&b.weapon?.scope)scoped=Math.max(scoped,b.weapon.range||420)
   const visible=[],batched=[]
   for(const s of g.ships){
    const d=dist(s,focus)
-   if(d<=quality.distance||attended.has(s)||s===duel)visible.push({s,d})
+   if(d<=Math.max(quality.distance,scoped)||attended.has(s)||s===duel)visible.push({s,d})
   }
   visible.sort((a,b)=>a.d-b.d)
   for(const {s,d} of visible){
-   const level=Math.max(scoped&&d<=420?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
+   const level=Math.max(scoped&&d<=scoped?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
    const ensign=s.hoisted??ensignColor(s,g.captains&&!s.faction?flagship(g.captains[s.owner||0]):f)
    let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name].join(),()=>makeShip(s,level,ensign))
    let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
@@ -220,7 +221,7 @@ export function world(canvas,g){
    }
    // Never remove a firing position to satisfy a cosmetic detail budget.
    // All actors in musket range remain targetable even on Low.
-   const visibleCrew=scoped&&d<=420||level===2||d<=Math.max(185,quality.crewRange)
+   const visibleCrew=scoped&&d<=scoped||level===2||d<=Math.max(185,quality.crewRange)
    const cadence=animated>=quality.sailors?Math.min(10,quality.animation):quality.animation
    const old=m.userData.watchTime
    if(level===2||old==null||visibleCrew!==m.userData.visibleCrew||t-old>=1/cadence){

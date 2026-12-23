@@ -33,8 +33,8 @@ for(let i=1;i<origins.length;i++) origins[i].add(origins[joints[i][0]]);
 
 // Bake the whole outfit into a single indexed buffer, including the accessories.
 // Rigid weights keep edges crisp on the tricorn, cuffs, belts and weapons.
-function outfit(color,cap,v,light,specialist,grade,role){
-  const key=[color,cap,v,light,specialist,grade,role?.id].join('/');
+function outfit(color,cap,v,light,specialist,grade,role,helm=false){
+  const key=[color,cap,v,light,specialist,grade,role?.id,helm].join('/');
   if(uniforms.has(key))return uniforms.get(key);
   const pos=[],rgb=[],ib=[],bones=[],weights=[];
   const skin=colors[v],headHair=hair[v],navy=0x182839,red=0xAD3427;
@@ -171,7 +171,7 @@ function outfit(color,cap,v,light,specialist,grade,role){
   }
   box(2,0x642B22,0,.059,-.141,.058,.009,.01);
   band(2,scarf,.236,.074,.147,.154);
-  if(cap){
+  if(cap&&!helm){
     // Swept triangular brim and bullion binding.
     loft(2,navy,[[.246,.18,.181],[.37,.142,.154],[.41,.083,.086]]);
     function curl(x,y,z,a,i){
@@ -182,7 +182,7 @@ function outfit(color,cap,v,light,specialist,grade,role){
     loft(2,gold,[[.32,.319,.291],[.337,.319,.292]],24,curl);
     box(2,gold,0,.306,-.286,.048,.052,.013,.785);
     loft(2,color,[[.306,.018,.018,.136,.014],[.449,.058,.056,.216,.048],[.506,.033,.045,.269,.091],[.512,.008,.01,.334,.122]],7);
-  }else{
+  }else if(!helm){
     loft(2,scarf,[[.241,.144,.151],[.304,.133,.129],[.346,.057,.074,0,.036]]);
     box(2,scarf,.102,.182,.146,.058,.161,.067,.35,-.4);
   }
@@ -288,6 +288,9 @@ function sailor(color,captain,variant,ambient,specialist=false,grade=1,role=null
   body.add(bones[0]);
   body.bind(new T.Skeleton(bones));
   group.add(body);
+  if(captain)group.userData.helmet=on=>{
+    body.geometry=outfit(color,captain,v,ambient,specialist,grade,role,on);
+  };
   rigs.set(group,{bones,body,captain,ambient,variant,role,armed:!ambient});
   pose(group,0,0);
   return group;

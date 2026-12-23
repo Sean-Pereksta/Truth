@@ -26,7 +26,38 @@ function casting(type){
  const box=(x,y,z,w,h,d,col)=>part(new T.BoxGeometry(w,h,d),x,y,z,col)
  const cylinder=(x,y,z,r1,r2,h,col,horizontal=false)=>
   part(new T.CylinderGeometry(r1,r2,h,12),x,y,z,col,horizontal?-Math.PI/2:0)
- if(type==='siegeBed'){
+ if(type==='rotor'){
+  // Six dark bores, separated by three drilled brass spiders.
+  cylinder(0,0,-.92,.048,.048,1.4,iron,true)
+  for(let i=0;i<6;i++){
+   const a=i*Math.PI/3,x=.134*Math.cos(a),y=.134*Math.sin(a)
+   cylinder(x,y,-.939,.052,.059,1.47,0x263443,true)
+   cylinder(x,y,-1.64,.057,.057,.085,gold,true)
+   cylinder(x,y,-1.686,.041,.041,.012,black,true)
+   cylinder(x,y,-.32,.062,.062,.15,0xbc6e32,true)
+  }
+  for(const z of [-.48,-1.14,-1.52]){
+   cylinder(0,0,z,.208,.208,.079,gold,true)
+   cylinder(0,0,z-.046,.189,.19,.022,iron,true)
+  }
+ }else if(type==='cradle'){
+  cylinder(0,-.239,0,.203,.242,.18,iron)
+  cylinder(0,-.298,0,.252,.252,.045,gold)
+  cylinder(0,0,.055,.249,.28,.64,0x172b33,true)
+  for(const z of [-.247,.25,.369])cylinder(0,0,z,.279,.279,.038,gold,true)
+  for(const x of [-.21,.21]){
+   box(x,.036,.52,.075,.09,.29,honey)
+   cylinder(x,0,.665,.055,.055,.28,oak)
+   for(const y of [-.14,.14])cylinder(x,y,.665,.061,.061,.03,gold)
+  }
+  box(0,.368,.016,.18,.31,.3,0xa95524)
+  for(let i=0;i<7;i++)cylinder(0,.27+.038*i,0,.019,.019,.35,gold,true)
+  box(0,.536,.02,.226,.053,.37,gold)
+  box(.311,0,.04,.16,.05,.054,gold)
+  box(.401,-.11,.04,.054,.255,.054,gold)
+  box(.483,-.234,.04,.208,.063,.069,oak)
+  for(const side of [-1,1])for(let j=0;j<5;j++)cylinder(side*.261,.04,-.17+j*.083,.02,.02,.05,gold)
+ }else if(type==='siegeBed'){
   // The heavy carriage sits on runners, with iron pinions beneath the
   // trunnions and a gilded traverse ring bolted straight to the bow.
   box(0,.18,0,2.78,.36,5.26,oak)
@@ -122,7 +153,7 @@ function install(root,s,level){
  }
  const watch=root.userData.gunners=[]
  Object.defineProperty(s,'gunWatch',{value:watch,configurable:true})
- const state={guns,group,barrels,staff,operators,helper,watch}
+ const state={guns,group,barrels,staff,operators,helper,watch,rotaries:new Map()}
  built.set(root,state)
  return state
 }
@@ -143,6 +174,22 @@ export function renderOrdnance(root,s,time,level){
   const siege=v.type==='siege'
   helper.position.set(v.x,s.deck+(broken?(siege?1.51:.66):v.height||1.36),v.z)
   helper.rotation.set(broken?(siege?-.13:-.82):v.elevation,v.yaw,0,'YXZ')
+  if(spec.drum){
+   let mount=state.rotaries.get(v)
+   if(!mount){
+    const base=new T.Mesh(casting('cradle'),steel),rotor=new T.Mesh(casting('rotor'),steel)
+    base.name='Tempest Gatling';rotor.name='Six rotating barrels'
+    base.add(rotor);group.add(base)
+    mount={base,rotor};state.rotaries.set(v,mount)
+   }
+   mount.base.position.copy(helper.position);mount.base.rotation.copy(helper.rotation)
+   const kick=Math.max(0,1-(time-(v.fired??-1))/spec.cycle)
+   mount.rotor.rotation.z=((v.volley||0)-kick*kick)*Math.PI/3
+   mount.rotor.position.z=.05*kick
+   // Only replace this barrel. Each fitting keeps its pedestal and operator.
+   helper.scale.setScalar(0);helper.updateMatrix();barrels.setMatrixAt(i,helper.matrix)
+   continue
+  }
   helper.translateZ((siege?1.08:.31)*recoil)
   if(siege)helper.scale.setScalar(1)
   else helper.scale.set(girth,girth,spec.length)
@@ -185,12 +232,12 @@ export function gunCamera(camera,hero,c){
  const right=new T.Vector3().crossVectors(dir,up).normalize()
  // Raise the shoulder camera above the breech and keep the bore visible
  // in first person. Mortars need a higher pivot to avoid clipping the deck.
- const siege=v.type==='siege'
+ const siege=v.type==='siege',rotary=v.type==='gatling'
  camera.position.copy(pivot).addScaledVector(dir,siege?(aligned?-.65:-5.41):aligned?-.39:-2.95)
  camera.position.addScaledVector(right,aligned?0:.71)
- camera.position.y+=siege?(aligned?1.24:2.24):aligned?.29:1.04
+ camera.position.y+=siege?(aligned?1.24:2.24):aligned?(rotary?.72:.29):1.04
  camera.position.y=Math.max(camera.position.y,pivot.y+.24)
- camera.lookAt(pivot.addScaledVector(dir,siege?(aligned?100:28):aligned?23:v.defence?10:30))
+ camera.lookAt(pivot.addScaledVector(dir,siege?(aligned?100:28):aligned?(rotary?46:23):v.defence?10:30))
  const fov=c.precision?30:55
  if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
 }
@@ -199,7 +246,7 @@ const coal=new T.Color(0x251e1e),red=new T.Color(0xff6415),hot=new T.Color(0xffb
 const scale=new T.Vector3()
 export function renderShot(mesh,i,m,b,t){
  const spin=b.ammo===1||b.ammo===6,pellet=b.ammo===2||b.ammo===9
- const k=b.siege?3.85:pellet?.34:b.ammo===4?1.23:1
+ const k=b.siege?3.85:b.crewDamage?(pellet?.18:.42):pellet?.34:b.ammo===4?1.23:1
  if(spin)m.makeRotationY(t*19+i).scale(scale.set(3.67,.48,.54))
  else m.makeScale(k,k,k)
  m.setPosition(b.x,b.y,b.z)

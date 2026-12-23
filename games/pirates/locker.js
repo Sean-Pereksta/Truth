@@ -7,13 +7,13 @@ import {catalog,rarities,tints,slots,slotChoices,initArmory,itemAt,gearStats,sho
 let close=null
 export const lockerOpen=()=>!!close
 export function closeLocker(){close?.()}
-const categories=['All','Melee','Pistols','Muskets','Armor','Clothing','Rare items','Scoped guns','Favorites']
+const categories=['All','Melee','Pistols','Muskets','Armor','Clothing','Rare items','Scoped guns','Clip-fed','Incendiary','Scattershot','Favorites']
 const coin=n=>n.toLocaleString('en-US')+' g'
 const percent=n=>Math.round(n*100)+'%'
 const options=(values,index)=>values.map((s,i)=>'<option value="'+i+'" '+(index===i?'selected':'')+'>'+s+'</option>').join('')
 const button=(label,action,disabled=false,style='')=>'<button data-lock="'+action+'" class="'+style+'" '+(disabled?'disabled':'')+'>'+label+'</button>'
 const tone=w=>'style="--tone:'+tints[w.rarity]+'"'
-const label=w=>w.type==='melee'?'Melee':w.type==='pistol'?'Pistol':w.type==='musket'?'Long gun':slots[w.slot]
+const label=w=>w.type==='melee'?'Melee':w.type==='pistol'?'Pistol':w.type==='musket'?w.clip?'Clip rifle':'Long gun':slots[w.slot]
 const power=w=>w.damage*w.pellets
 const icon=w=>{
  const path=w.scope?'M2 11H22M2 14H20L22 19H18L15 14M7 6H18V9H7ZM5 5V10M20 5V10':w.type==='melee'?'M4 20L19 5L22 3L21 8L10 18M5 12L13 20M3 19L6 22':
@@ -107,6 +107,8 @@ function comparisons(w,against){
  ]:w.capacity?[
   ['Damage',power,number,false,w.pellets>1?w.damage+' × '+w.pellets:w.damage],
   ['Accuracy',a=>a.accuracy,percent],['Reload',a=>a.reload,v=>v+' s',true],
+  ...(w.clip?[['Clip cycle',a=>a.cycle||0,v=>v?v+' s':'—',true]]:[]),
+  ...(w.burn?[['Burn over 3 s',a=>(a.burn||0)*3,number]]:[]),
   ['Optic',a=>a.scope||0,v=>v?v+'×':'Iron sights'],['Shot velocity',a=>a.velocity,v=>v+' m/s'],['Capacity',a=>a.capacity,number],
   ...(w.style==='bayonet'?[['Bayonet',a=>a.meleeDamage||0,number],['Thrust reach',a=>a.meleeDamage?a.reach:0,v=>v+' m']]:[])
  ]:[
@@ -123,8 +125,10 @@ function comparisons(w,against){
 export function openLocker(g,port=null,onClose=()=>{}){
  if(close)return
  const p=port&&(g.dock===port.id||g.shoreVisit===port.id)?port:null,a=initArmory(g)
- const store=p?shop(g,p):null
+ let store=p?shop(g,p):null
  const dialog=document.createElement('dialog')
+ const compact=matchMedia('(max-width:740px),(max-height:520px)')
+ dialog.dataset.view='list'
  dialog.id='locker';dialog.setAttribute('aria-label','Captain’s armory')
  dialog.innerHTML='<div class="lk-head"><div><small>Captain’s armory</small><h2></h2></div><div class="lk-tabs"></div><strong></strong>'+button('Close','close')+'</div>'+
  '<div class="lk-layout"><section class="lk-collection"><div class="lk-filter"><select aria-label="Category"></select><select aria-label="Sort"></select></div><div class="lk-list"></div><small class="lk-hint"></small></section>'+
@@ -134,10 +138,23 @@ export function openLocker(g,port=null,onClose=()=>{}){
  const $=s=>dialog.querySelector(s),list=$('.lk-list'),info=$('.lk-info')
  const stage=atelier(g,$('.lk-portrait canvas'),$('.lk-stand canvas'))
  let trade=!!p,category=0,sort=0,selected=trade?null:a.slots[a.active],compare=true,inspect=false,slot=null,confirm=null
- let frame,previous=[],lastMove=0
+ let frame,previous=[],lastMove=0,listOffset=0
+ const view=()=>dialog.dataset.view
+ function page(next){
+  if(compact.matches&&view()==='list')listOffset=list.scrollTop
+  dialog.dataset.view=next
+  if(next==='list'&&compact.matches)list.scrollTop=listOffset
+  inspect=false
+  if(next==='item')$('.lk-item').scrollTop=0
+ }
+ function back(){
+  if(!compact.matches||view()==='list')return closeLocker()
+  page('list');render()
+  list.querySelector('.on')?.focus({preventScroll:true})
+ }
  const message=t=>{$('.lk-message').textContent=t}
  const categoryPicker=$('select'),sortPicker=$('select:last-child')
- const match=(w,item)=>[true,w.type==='melee',w.type==='pistol',w.type==='musket',w.type==='armor',w.type==='clothing',w.rarity>=2,w.scope,item?.favorite][category]
+ const match=(w,item)=>[true,w.type==='melee',w.type==='pistol',w.type==='musket',w.type==='armor',w.type==='clothing',w.rarity>=2,w.scope,w.clip,w.burn,w.pellets>1,item?.favorite][category]
  function entries(){
   const items=trade?store.ids.map(id=>({id,uid:id})):a.items
   const result=items.filter(i=>match(catalog[i.id],i))
@@ -145,11 +162,16 @@ export function openLocker(g,port=null,onClose=()=>{}){
   return result.sort((x,y)=>rank(y)-rank(x))
  }
  function render(){
+  if(p)store=shop(g,p)
   const scroll=list.scrollTop,optionsList=entries()
   const pick=optionsList.find(i=>i.uid===selected)??optionsList[0]
   selected=pick?.uid
+  if(!pick&&view()==='item')page('list')
   $('h2').textContent=trade?merchant(p)+' arms':'Equipment'
-  $('.lk-tabs').innerHTML=button('Inventory','bag',false,trade?'':'on')+(p?button('Shop','shop',false,trade?'on':''):'')
+  const kitView=compact.matches&&view()==='kit'
+  $('.lk-tabs').innerHTML=(view()==='list'?'':button('‹ Back','back',false,'lk-compact'))+
+   button('Inventory','bag',false,trade||kitView?'':'on')+(p?button('Shop','shop',false,trade&&!kitView?'on':''):'')+
+   button('Gear','kit',false,'lk-compact'+(kitView?' on':''))
   $('.lk-head strong').textContent=coin(g.gold)
   categoryPicker.innerHTML=options(trade?categories.slice(0,-1):categories,category)
   sortPicker.innerHTML=options(trade?['Rarity','Value','Damage']:['Rarity','Value','Damage','Newest'],sort)
@@ -190,7 +212,7 @@ export function openLocker(g,port=null,onClose=()=>{}){
  categoryPicker.onchange=()=>{category=+categoryPicker.value;selected=confirm=null;list.scrollTop=0;render()}
  sortPicker.onchange=()=>{sort=+sortPicker.value;list.scrollTop=0;render()}
  function changeMarket(value,uid=null){
-  trade=value;category=sort=0;selected=uid;slot=null;inspect=false;list.scrollTop=0
+  page('list');listOffset=0;trade=value;category=sort=0;selected=uid;slot=null;inspect=false;list.scrollTop=0
  }
  dialog.onclick=e=>{
   e.stopPropagation()
@@ -198,20 +220,24 @@ export function openLocker(g,port=null,onClose=()=>{}){
   if(!btn)return
   const [action,key]=btn.dataset.lock.split('-')
   if(action==='close'){closeLocker();return}
+  if(action==='back')return back()
   if(action!=='sell')confirm=null
   message('')
-  if(action==='pick'){selected=trade?key:+key;slot=null}
+  if(action==='pick'){selected=trade?key:+key;slot=null;page('item')}
+  else if(action==='kit')page('kit')
   else if(action==='bag'||action==='shop')changeMarket(action==='shop')
   else if(action==='slot'){
    const i=+key
    changeMarket(false,a.slots[i])
    slot=i
-   if(!selected){category=i<2?1:i<4?0:i===4||i===7?5:0;message('Choose a compatible piece for '+slots[i].toLowerCase()+'.')}
+   if(selected)page('item')
+   else{category=i<2?1:0;message('Choose a compatible piece for '+slots[i].toLowerCase()+'.')}
   }else if(action==='buy'){
    const item=buy(g,p,selected)
-   if(item){changeMarket(false,item.uid);message(catalog[item.id].name+' purchased.')}
+   if(item){changeMarket(false,item.uid);page('item');message(catalog[item.id].name+' purchased.')}
+   else message('Check the current stock and your gold.')
   }else if(action==='sell'){
-   if(confirm===selected){if(sell(g,p,selected))message('Sold to the local merchant.');confirm=null}
+   if(confirm===selected){if(sell(g,p,selected)){message('Sold to the local merchant.');page('list')}confirm=null}
    else {confirm=selected;message('Select Confirm sale to finish.')}
   }else if(action==='favorite'){
    const piece=a.items.find(i=>i.uid===selected)
@@ -224,15 +250,16 @@ export function openLocker(g,port=null,onClose=()=>{}){
   else if(action==='compare')compare=!compare
   else if(action==='swap')slot^=1
   render()
-  const focus=dialog.querySelector('[data-lock="'+btn.dataset.lock+'"]:enabled')||list.querySelector('.on')
+  const again=dialog.querySelector('[data-lock="'+btn.dataset.lock+'"]:enabled')
+  const focus=again?.offsetWidth?again:compact.matches&&view()==='item'?$('.lk-actions button:enabled'):list.querySelector('.on')
   focus?.focus({preventScroll:true})
-  if(['slot','buy'].includes(action))list.querySelector('.on')?.scrollIntoView({block:'nearest'})
+  if(!compact.matches&&['slot','buy'].includes(action))list.querySelector('.on')?.scrollIntoView({block:'nearest'})
  }
  dialog.onkeydown=e=>{
   e.stopPropagation()
-  if(e.key==='Escape'||e.key.toLowerCase()==='i'){e.preventDefault();if(!e.repeat)closeLocker()}
+  if(e.key==='Escape'||e.key.toLowerCase()==='i'){e.preventDefault();if(!e.repeat)back()}
  }
- dialog.oncancel=e=>{e.preventDefault();closeLocker()}
+ dialog.oncancel=e=>{e.preventDefault();back()}
  dialog.onpointerdown=dialog.onwheel=e=>e.stopPropagation()
  function gamepad(t){
   frame=requestAnimationFrame(gamepad)
@@ -241,15 +268,15 @@ export function openLocker(g,port=null,onClose=()=>{}){
   const buttons=pad.buttons.map(b=>b.pressed)
   const tap=i=>buttons[i]&&previous[i]===false
   const direction=buttons[13]||buttons[15]||pad.axes[1]>.6?1:buttons[12]||buttons[14]||pad.axes[1]<-.6?-1:0
-  if(tap(1)){closeLocker();return}
+  if(tap(1)){previous=buttons;back();return}
   const current=dialog.querySelector('.pad-focus')||document.activeElement
   if(tap(0)&&dialog.contains(current))current.click()
-  if(tap(2)||tap(3)){
+  if((!compact.matches||view()==='list')&&(tap(2)||tap(3))){
    const field=tap(2)?categoryPicker:sortPicker
    field.selectedIndex=(field.selectedIndex+1)%field.options.length
    field.onchange()
   }
-  if(pad.axes[3])info.scrollTop+=pad.axes[3]*12
+  if(pad.axes[3])$('.lk-item').scrollTop+=pad.axes[3]*12
   if(tap(4)||tap(5)){changeMarket(p&&!trade);render()}
   if(direction&&t-lastMove>155){
    lastMove=t
