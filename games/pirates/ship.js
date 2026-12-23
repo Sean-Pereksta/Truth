@@ -249,8 +249,21 @@ function color(n){
   if(!palette.has(n))palette.set(n,new T.Color(n));
   return palette.get(n);
 }
+// These batches are unindexed triangles. Normalize once per face rather
+// than writing and then normalizing three identical vertex normals. This
+// also handles the degenerate triangles along torn edges (zero normal).
+function faceNormals(geometry){
+  const p=geometry.attributes.position.array,n=new Float32Array(p.length);
+  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+  for(let i=0;i<p.length;i+=9){
+    b.fromArray(p,i+3);
+    a.fromArray(p,i).sub(b);
+    c.fromArray(p,i+6).sub(b).cross(a).normalize();
+    c.toArray(n,i);c.toArray(n,i+3);c.toArray(n,i+6);
+  }
+  geometry.setAttribute('normal',new T.BufferAttribute(n,3));
+}
 // One static batch for fittings, one for lamps and a separate perforable skin.
-// The primitive writer uses face normals; decorative details carry no scene nodes.
 function batch(){
   let pos=[],rgb=[],uv=[];
   function quad(a,b,c,d,n,u=.22,v=.12,x=0,y=0){
@@ -291,7 +304,7 @@ function batch(){
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
     g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-    g.computeVertexNormals();
+    faceNormals(g);
     const Mat=lit?T.MeshLambertMaterial:T.MeshBasicMaterial;
     const material=new Mat({side:T.DoubleSide,vertexColors:true,map,...extra});
     const m=instances?new T.InstancedMesh(g,material,instances):new T.Mesh(g,material);
@@ -585,11 +598,19 @@ function figurehead(s,kit,lights,detail){
   rod(pt(0,.014,.03),pt(0,.014,-.11),B*.093,amber,B*.091,16);
   lights.rod(pt(0,.014,-.11),pt(0,.014,-.144),B*.073,jewel,.09,16);
 }
+// Firearms and collision checks use the root matrix even behind the camera.
+// Only skip the render hierarchy, never the rolling deck transform.
+class ShipGroup extends T.Group{
+  updateMatrixWorld(force){
+    if(this.visible)super.updateMatrixWorld(force);
+    else this.updateWorldMatrix(false,false);
+  }
+}
 // At long range draw each vessel in a single call. Keep rows, faction colour,
 // bowsprit and the full sail silhouette so the class reads on the horizon.
 function distant(s,ensign){
   const L=s.length,B=s.beam,D=s.deck, w=z=>hullHalf(s,z),
-    group=new T.Group(),kit=batch(),{quad,rod}=kit;
+    group=new ShipGroup(),kit=batch(),{quad,rod}=kit;
   group.userData.detail=0;
   for(let j=0;j<8;j++){
     const a=L*(j/8-.5),b=a+L/8;
@@ -667,12 +688,12 @@ function distant(s,ensign){
 export function makeShip(s,detail=2,ensign=ensignColor(s)){
   if(!detail)return distant(s,ensign);
   surfaces();
-  const group=new T.Group(), data=group.userData, L=s.length,B=s.beam,D=s.deck,
+  const group=new ShipGroup(), data=group.userData, L=s.length,B=s.beam,D=s.deck,
     mid=detail>=1, close=detail>=2, paint=s.color||0x215876,
     half=(z,y=D)=>hullHalf(s,z,y),
     kit=batch(), lights=batch(), {box,rod,quad}=kit, sides=[-1,1],
     step=close?44:mid?20:10, end=L*.5;
-  data.detail=detail;data.damage=''; data.masks=[];data.guns=[];data.sails=[];data.masts=[];
+  data.detail=detail;data.masks=[];data.guns=[];data.sails=[];data.masts=[];
   const keel=-B*.29;
   const zs=Array.from({length:step+1},(_,i)=>L*(i/step-.5));
   function skin(b,side,z,Z,y,Y,n){
@@ -1267,6 +1288,21 @@ function impactTimber(edges,s,side,hit,open,cut){
     edges.quad(edge(a,v-.11*r,off),edge(a,v+.08*r,off),tip,tip,0x24150f);
   }
 }
+// Marks are mutable, including patches and charred timber. Remember just
+// the fields used by the mesh without allocating strings every frame.
+function marksChanged(cache,marks){
+  const count=marks?.length||0;
+  let changed=cache.length!==count;
+  cache.length=count;
+  for(let i=0;i<count;i++){
+    const {x,y,z,size,patched,charred}=marks[i],old=cache[i];
+    if(old&&old.x===x&&old.y===y&&old.z===z&&old.size===size&&
+       old.patched===patched&&old.charred===charred)continue;
+    cache[i]={x,y,z,size,patched,charred};
+    changed=true;
+  }
+  return changed;
+}
 function wounds(group,s){
   const d=group.userData,L=s.length,D=s.deck,bottom=-s.beam*.29;
   const edges=batch();
@@ -1553,9 +1589,11 @@ export function updateShip(group,s,time,wind){
       pivot.visible=fall<1;
     }
   }
-  const sig=s.holes?.length||s.scars?.length?
-    [...(s.holes||[]),...(s.scars||[])].map(h=>[h.x,h.z,h.y,h.size,h.patched,h.charred].join('/')).join('|'):'';
-  if(sig!==d.damage){wounds(group,s);d.damage=sig;}
+  if(s.holes?.length||s.scars?.length||d.holeMarks?.length||d.scarMarks?.length){
+    const opened=marksChanged(d.holeMarks??=[],s.holes);
+    const scarred=marksChanged(d.scarMarks??=[],s.scars);
+    if(opened||scarred)wounds(group,s);
+  }
   if(d.fracture||s.holes?.length)fractureStep(group,s,time);
   if(d.plate&&s.name!==d.name){
     d.plate.material.map.dispose();d.name=s.name;
@@ -1597,7 +1635,9 @@ export function updateShip(group,s,time,wind){
     }
   }
   const rig=s.rig??1, sail=.18+(.51+.31*(s.sail??1))*rig;
-  const t=Math.floor(time*(d.detail===2?24:9));
+  // Spread fleet canvas uploads across frames instead of animating every
+  // sail and pennant together on the same nine ticks each second.
+  const t=d.detail===2?Math.floor(time*24):Math.floor(time*9+(s.id%17)/17);
   if(d.tick===t&&d.rig===rig&&d.sail===sail)return;
   d.tick=t;d.rig=rig;d.sail=sail;
   if(d.sweeps){

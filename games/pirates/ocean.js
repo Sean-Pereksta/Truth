@@ -1,6 +1,6 @@
 import {taproom} from './tavern.js'
 import {animateBanner,drawLandings} from './siege-view.js'
-import {detailAt,distantWatch,crewRadius} from './horizon.js'
+import {detailAt,distantWatch,crewRadius,drawFleet} from './horizon.js'
 import {drawStowed,makeLaunch,poseLaunch} from './launch-view.js'
 import {renderOrdnance,gunCamera,renderShot,drawSight} from './gunview.js'
 import {firstPersonWeapon} from './combat-pose.js'
@@ -111,8 +111,7 @@ function remove(group){
   if(!m.material.userData.shared){m.material.alphaMap?.dispose();if(m===group.userData.plate)m.material.map?.dispose();m.material.dispose()}
  })
 }
-export function world(canvas,g){
- const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})){
  const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
  const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene,g)
  const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene),tracers=createTracers(scene,g)
@@ -200,16 +199,18 @@ export function world(canvas,g){
   // in full detail even when the captain has crossed more than one line.
   let scoped=hero?.musket&&hero.weapon?.scope?hero.weapon.range||420:0
   for(const b of g.rounds||[])if(b.shooter?.hero&&b.weapon?.scope)scoped=Math.max(scoped,b.weapon.range||420)
-  const visible=[],batched=[]
+  const visible=[]
   for(const s of g.ships){
    const d=dist(s,focus)
    if(d<=Math.max(quality.distance,scoped)||attended.has(s)||s===duel)visible.push({s,d})
   }
   visible.sort((a,b)=>a.d-b.d)
-  for(const {s,d} of visible){
+  for(const entry of visible){
+   const {s,d}=entry
    const level=Math.max(scoped&&d<=scoped?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
    const ensign=s.hoisted??ensignColor(s,g.captains&&!s.faction?flagship(g.captains[s.owner||0]):f)
    let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name].join(),()=>makeShip(s,level,ensign))
+   entry.root=m
    let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
    let sink=s.sinking
    m.position.set(s.x,(h+b)*.45-s.flood*s.deck*.48-sink*sink*.23,s.z)
@@ -230,16 +231,14 @@ export function world(canvas,g){
     const elapsed=old==null?dt:Math.max(dt,Math.min(.15,t-old))
     if(visibleCrew)s.workers=deckCrew(m,s,t,elapsed,level)
    }
-   if(!visibleCrew&&d<crewRadius(quality))horizon.draw(m,s,t)
+   entry.distant=!visibleCrew&&d<crewRadius(quality)
    if(visibleCrew)animated+=(level===2?Math.ceil(s.length*.38):4)+(s.musketeers||0)
-   const watch=m.userData.watchNode??=m.getObjectByName('Deck watch')
+   const watch=m.userData.watchNode
    if(watch)watch.visible=!!visibleCrew&&!s.split
    // Beyond close range draw the same moving, targetable hands with two
    // instanced meshes once the detailed animation budget is exhausted.
-   if(!scoped&&watch?.visible&&level===1&&d>quality.crewRange*.67&&animated>quality.sailors){
-    horizon.draw(m,s,t,sailors.watchTargets(s))
-    batched.push(watch)
-   }
+   entry.batch=!scoped&&watch?.visible&&level===1&&animated>quality.sailors&&
+    d>Math.max(85,quality.crewRange*.36)
    if(level===2)renderReserve(m,s)
    if(d<320)near.push(s)
   }
@@ -279,7 +278,6 @@ export function world(canvas,g){
    }
    if(sw&&!sw.leap)ropes.swing(a.host,m,sw.from.z)
   }
-  horizon.finish()
   for(let [a,m] of crew)if(!liveActors.has(a)){m.removeFromParent();m.traverse(v=>v.skeleton?.dispose());crew.delete(a)}
   lantern.intensity=0
   const focused=!climb&&!step&&hero?.musket&&hero.aiming&&!(hero.reload>0)
@@ -367,9 +365,7 @@ export function world(canvas,g){
   shells.instanceMatrix.needsUpdate=true
   drawSight(scene,g,hero,c)
   firstPersonWeapon(camera,scene,c.first&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
-  for(const watch of batched)watch.visible=false
-  renderer.render(scene,camera)
-  for(const watch of batched)watch.visible=true
+  drawFleet(renderer,scene,camera,visible,horizon,t)
  }
  function project(obj,height){
   let v=new V(obj.x,height,obj.z).project(camera)
