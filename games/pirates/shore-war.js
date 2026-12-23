@@ -445,8 +445,11 @@ export function relief(g,s,alerts){
  if(s.merchant||s.moored||s.legend||s.crew<1)return
  let best=950,help
  for(const p of alerts){
-  if(s.faction!==p.faction||!enemy(g,s,p.alarm)||dist(s,p)>p.r+850)continue
-  const attacker=g.ships.find(v=>v.id===p.alarm.source&&active(v)&&enemy(g,s,v)&&dist(p,v)<p.r+460)||
+  // The list is built once per tick. An earlier raider can take the port
+  // and clear its alarm before the rest of the squadron moves.
+  const call=p.alarm
+  if(s.faction!==p.faction||!(call?.until>g.t)||!enemy(g,s,call)||dist(s,p)>p.r+850)continue
+  const attacker=g.ships.find(v=>v.id===call.source&&active(v)&&enemy(g,s,v)&&dist(p,v)<p.r+460)||
    g.ships.filter(v=>active(v)&&enemy(g,s,v)&&dist(p,v)<p.r+370).sort((a,b)=>dist(p,a)-dist(p,b))[0]
   const d=dist(p,s)-p.r
   if(d<best){best=d;help={p,attacker}}

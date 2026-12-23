@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newGame,flagship,spawn} from './voyage.js'
+import {simulate} from './admiralty.js'
 import {fire} from './battle.js'
 import {loads,refitGuns} from './batteries.js'
 import {alarm,works,integrity,prizeColors,raiseColors,square} from './fort.js'
@@ -49,6 +50,33 @@ test('Attacked ports call their own nearby warships and release them on expiry',
  assert.equal(relief(g,v,[p]),undefined)
  v.faction=p.faction;g.t=34
  assert.equal(relief(g,v,g.ports.filter(x=>x.alarm?.until>g.t)),undefined)
+ assert.equal(relief(g,v,[p]),undefined)
+})
+test('A raiding squadron can take a player island and keep sailing after the alarm clears',()=>{
+ const g=newGame(),p=g.ports[10],f=flagship(g),messages=[]
+ Object.assign(g,{t:200,engaged:true,ships:[f],emit:quiet,nextDispatch:9999})
+ Object.assign(p,{owned:true,faction:0,color:f.color,fort:7})
+ const raiders=[spawn(g,6,p.x,p.z+p.r+78,3),spawn(g,8,p.x+90,p.z+p.r+48,3)]
+ for(const s of raiders)Object.assign(s,{raid:p.id,patrol:p.id,wave:3})
+ const step=()=>simulate(g,1/30,message=>messages.push(message),{play:quiet})
+ step()
+ assert.ok(p.owned&&p.alarm&&p.occupation)
+ // One captain clears the alarm during the same tick in which the next
+ // captain checks the list of ports that called for help.
+ for(let i=0;i<600&&p.owned;i++)step()
+ assert.equal(p.owned,false)
+ assert.equal(p.faction,3)
+ assert.equal(p.fort,28)
+ assert.equal(p.alarm,undefined)
+ assert.equal(p.occupation,undefined)
+ for(const s of raiders){
+  assert.equal(s.guard,p.id)
+  assert.equal(s.raid,undefined)
+ }
+ const captured=g.t
+ for(let i=0;i<60;i++)step()
+ assert.ok(g.t>captured+1.9)
+ assert.equal(messages.filter(m=>m===p.name+' fell to raiders').length,1)
 })
 test('A breach collapses supported courses and opens only the struck column',()=>{
  const {g,s,p}=setup(),c=works(p)[1]
