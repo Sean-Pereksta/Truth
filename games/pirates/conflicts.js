@@ -1,5 +1,7 @@
 import {gunsOnSide,gunManned} from './stations.js'
-import {active,clamp,dist,enemy,flagship,hostile,point,rival,spawn} from './voyage.js'
+import {burnWood} from './scenery.js'
+import {hullHalf} from './ship.js'
+import {active,clamp,dist,enemy,flagship,hostile,local,point,rival,spawn} from './voyage.js'
 
 const captains=['Hunter','Brawler','Marksman','Boarder','Destroyer','Raider','Admiral','Defensive','Coward','Veteran']
 export function personality(s){
@@ -136,7 +138,13 @@ export function strategicVolley(g,s,b,side){
  const training=officer?(.65+officer.gunnery*.003+officer.discipline*.0015):1
  const power=staffed*clamp(1.2-dist(s,b)/370,.22,.88)*training
  if(s.aiAmmo===1||s.aiAmmo===6)b.rig=clamp(b.rig-power*.014,.14,1)
- if(s.aiAmmo===3)b.fire=clamp(b.fire+power*.013)
+ if(s.aiAmmo===3){
+  // Distant volleys have no physical balls. Resolve their combined chance
+  // against one timber on the broadside facing the attacker.
+  const z=(Math.random()-.5)*b.length*.7,y=b.deck-1.92
+  const x=(local(b,s).x<0?-1:1)*hullHalf(b,z,y)
+  burnWood(b,{x,y,z},1-.42**power)
+ }
  if(s.aiAmmo===7)b.flood=clamp(b.flood+power*.0025)
  b.hp-=power*(s.aiAmmo===4?9:s.aiAmmo===2?1:5)
  b.struckAt=g.t;b.lastStriker=s.id

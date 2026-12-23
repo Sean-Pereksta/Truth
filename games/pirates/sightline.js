@@ -22,7 +22,7 @@ function rail(s,x,z,y,end){
  if(y>.96+max(0,z/s.length-.29)*1.46)return false
  return railIntact(s,x<0?-1:1,z)
 }
-function shell(s,a,b,x,y,z){
+export function shellContact(s,a,b,x=b.x-a.x,y=b.y-a.y,z=b.z-a.z){
  if(min(a.y,b.y)>s.deck+1.28)return Infinity
  const length=s.length*.5,beam=s.beam*.5
  // Clip the ray to the ship before locating the curved side. The remaining
@@ -72,7 +72,7 @@ function shell(s,a,b,x,y,z){
 export function hullBlock(s,a,b){
  const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z,D=s.deck
  const bottom=min(a.y,b.y),top=max(a.y,b.y),length=s.length*.5
- let nearest=shell(s,a,b,x,y,z)
+ let nearest=shellContact(s,a,b,x,y,z)
  for(let level=0;level<=(s.rows||0);level++){
   const floor=D-level*2.65
   if(top<floor-.06)continue

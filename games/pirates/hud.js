@@ -5,6 +5,7 @@ import {icon} from './icons.js'
 import {broadside,gunRange} from './battle.js'
 import {dutyCounts} from './duties.js'
 import {draft} from './depth.js'
+import {nearbyFire} from './hull-damage.js'
 import {nearestBreach,breachDeck,fleet,hostile,dist,houses,clamp,canDock,pierDistance} from './voyage.js'
 import {guards} from './empire.js'
 import {yardStatus} from './harbor.js'
@@ -31,13 +32,14 @@ function shortcut(item,names,g){
 export function renderHUD(put,ctx,deck,names){
  const {g,s,p,b,l,hero,fight,crossing,boatTarget,canEscape,shore}=ctx
  const boat=hero?.launch,solo=g.launchRaid!=null,cutOff=!!fight?.cutOff
+ const fire=nearbyFire(s,hero)
  const holes=s.holes.filter(h=>!h.patched).length
  const health=fight?hero.hp/100:s.hp/s.max
  const alarm=holes||s.fire||s.flood>.01
  const depth=s.depth<16&&!hero&&g.dock==null?'<small class="'+(s.depth<draft(s)+1.6?'shoal':'')+'">'+symbol('leak')+s.depth.toFixed(1)+' m depth · '+draft(s).toFixed(1)+' m draft</small>':''
  const {repair,pumps,split}=dutyCounts(s)
  const teams=split&&!fight?'<small>'+symbol('hammer')+repair+' repairing · '+pumps+' pumping</small>':''
- const damage=alarm?'<em>'+symbol('leak')+holes+(holes===1?' leak · ':' leaks · ')+pct(s.flood)+' water'+(s.fire?' · FIRE':'')+'</em>':''
+ const damage=alarm?'<em>'+symbol('leak')+holes+(holes===1?' leak · ':' leaks · ')+pct(s.flood)+' water'+(s.fires?.length?' · FIRE ×'+s.fires.length:s.fire?' · FIRE':'')+'</em>':''
  const missing=Object.keys(s.vacancies||{}).length
  const duty=(!hero&&!fight&&(s.musketeers||s.assault||missing))?'<small>'+
   [s.musketeers?symbol('musket')+s.musketeers+' '+({Deck:'Sailors',Ports:'Gunports',Hold:'Holding'}[s.musketOrder||'Deck']):'',
@@ -91,6 +93,7 @@ export function renderHUD(put,ctx,deck,names){
  else if(hero?.musket)info=''
  else if(fight)info=fight.zones.map(z=>'<span class="zone">'+z.name+meter(z.progress,z.name)+'</span>').join('')
  else if(hero?.host.r)info=hero.host.name+' · '+houses[hero.host.faction]
+ else if(fire)info='Hold Douse · '+Math.ceil(fire.heat*100)+'% fire left'
  else if(hero?.level){
   const leak=nearestBreach(s,hero)
   if(leak){

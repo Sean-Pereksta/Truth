@@ -21,7 +21,7 @@ export const patterns={
  carronade:mount('Heavy carronade',104,7,64,1.67,[4,2,9,5],1.08),
  chain:mount('Chain cannon',90,6,86,1,[1,6,0]),
  repeater:mount('Repeating swivel',180,1.6,64,.42,[2,9,0],.95),
- gatling:{...mount('Tempest Gatling',240,6.5,215,.34,[0,3,2],1.68),drum:48,cycle:.11},
+ gatling:{...mount('Tempest Gatling',240,6.5,215,.01,[0,2],1.68),drum:48,cycle:.11},
  siege:mount('Kraken siege cannon',56,11,123,3.2,[7],6.05)
 }
 const batteries=[0,1,1,2,4,4,4,4,8,6,8,10,10,12,12,14,16,16,18,20,0,20,20]
@@ -87,13 +87,38 @@ export function deckGuns(s){
 }
 // Replace the waist swivel on the chosen rail. Keeping the same record means
 // the gunner, collision box, damage, vacancy and save all refer to one post.
-export const gatlingPrice=24000
+export const gatlingPrice=24000,incendiaryPrice=60000
+const incendiaryRack=[...patterns.gatling.rack,3]
+// Keep solid and scatter in the same slots after upgrading. Check the rack
+// again when firing so a stale save cannot put fire rounds in a standard gun.
+export const rackFor=v=>v.type==='gatling'&&v.incendiary===true?incendiaryRack:patterns[v.type].rack
+export function loadedAmmo(v){
+ const rack=rackFor(v)
+ return rack[v.load]??rack[0]
+}
 export const swivel=(s,side)=>deckGuns(s).find(v=>Math.sign(v.x)===side&&(v.defence||v.type==='gatling'))
-export function fitGatling(g,s,side){
+function yardError(g,s,side){
  const p=visitingPort(g)
  if(!p||!s||!g.ships.includes(s)||s.faction||!active(s)||s.moored||s.detached||g.captains&&s.owner!==g.seat||
    s.id!==g.flag&&dist(p,s)>=p.r+115)return 'Bring your ship to a friendly yard'
  if(side!==-1&&side!==1)return 'Choose a rail'
+}
+export function fitIncendiary(g,s,side){
+ const error=yardError(g,s,side)
+ if(error)return error
+ const v=swivel(s,side)
+ if(v?.type!=='gatling')return 'Rig a Gatling on this rail first'
+ if(v.incendiary)return 'Incendiary feed already fitted'
+ if(v.damage>=1||v.manual)return 'Repair or leave the gun before refitting'
+ if(g.gold<incendiaryPrice)return 'Need '+incendiaryPrice.toLocaleString('en-US')+' gold per feed'
+ g.gold-=incendiaryPrice
+ v.incendiary=true
+ v.load=0
+ return (side<0?'Port':'Starboard')+' incendiary feed fitted · Select shot 3 to use it'
+}
+export function fitGatling(g,s,side){
+ const error=yardError(g,s,side)
+ if(error)return error
  const v=swivel(s,side)
  if(!v||v.type==='gatling'||v.manual)return 'No free swivel on this rail'
  if(v.damage>=1)return 'Repair the swivel first'
@@ -102,7 +127,7 @@ export function fitGatling(g,s,side){
  const yaw=-side*Math.PI/2
  // Raise the trunnions so a depressed shot clears the waist rail.
  Object.assign(v,{type:'gatling',height:1.58,defence:false,base:yaw,yaw,load:0,elevation:0,
-  rounds:patterns.gatling.drum,empty:false,ready:g.t,volley:0})
+  incendiary:false,rounds:patterns.gatling.drum,empty:false,ready:g.t,volley:0})
  return 'Tempest Gatling rigged · '+(side<0?'Port':'Starboard')+' waist · Hold fire to crank'
 }
 export function assigned(s,v,t){
@@ -141,7 +166,7 @@ export function mendParts(g,s,dt){
  if(split?!repair:!free)return
  // Each leak takes up to three carpenters. Spare hands can restore
  // the helm or pumps even during flooding. Cosmetic work still waits.
- const open=s.holes.reduce((n,h)=>n+!h.patched,0)
+ const open=s.holes.reduce((n,h)=>n+!h.patched,s.fires?.length||0)
  const spare=split?Math.max(0,repair-3*open):0
  const urgent=['rudder','wheel','pumps'].find(k=>s.parts?.[k]>=.45)
  if(open&&(!urgent||!spare))return

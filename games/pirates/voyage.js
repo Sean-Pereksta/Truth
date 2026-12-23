@@ -1,3 +1,5 @@
+import {breach,fightFires} from './hull-damage.js'
+export {breach,hullOverlap} from './hull-damage.js'
 import {dutyCounts} from './duties.js'
 import {geography,regionList,coast} from './regions.js'
 import {draft,soundKeel,escapeDirection} from './depth.js'
@@ -302,20 +304,6 @@ export function move(g,s,dt,note){
   g.emit?.('wood',{...hit,y:1.3},spray,1)
  }
 }
-export const hullOverlap=(a,b)=>a.x*b.x>0&&(a.y-b.y)**2+(a.z-b.z)**2<(a.size+b.size)**2
-export function breach(s,x,y,z,size){
- let hole=s.holes.find(h=>!h.patched&&Math.abs(h.z-z)<2&&x*h.x>0&&Math.abs(h.y-y)<2)
- if(hole)hole.size=Math.max(size,hole.size,Math.min(1.25,hole.size+.18))
- else{
-  if(s.holes.filter(h=>!h.patched).length>=14)return
-  s.holes=s.holes.filter(h=>!h.patched||h.progress<2)
-  hole={x,y,z,size,patched:false,progress:0}
-  s.holes.push(hole)
- }
- // Splintered planking gives way to an opening, including collision damage.
- if(s.scars?.length)s.scars=s.scars.filter(mark=>!hullOverlap(mark,hole))
- return hole
-}
 export const breachDeck=(s,h)=>clamp(Math.round((s.deck+.92-h.y)/2.65),1,s.rows)
 export function nearestBreach(s,hero){
  let best=null
@@ -325,21 +313,29 @@ export function nearestBreach(s,hero){
  }
  return best
 }
-export function damageControl(s,dt,workers,wood){
+export function damageControl(s,dt,workers,wood,world){
  const duty=dutyCounts(s)
  const pumping=duty.split?duty.pumps>0:s.order==='Pumps'
  const repair=duty.split?duty.repair>0:s.order==='Repair'
- if(duty.split)workers=Math.min(workers,duty.repair)
+ workers=repair?Math.min(workers,duty.split?duty.repair:duty.free):0
+ const strength=repair?Math.min(1,(duty.split?duty.repair:duty.free)/6):0
+ s.hp-=dt*s.fire*4
+ s.fire=Math.max(s.localHeat||0,s.fire-dt*(.011+.087*strength))
+ workers=fightFires(s,dt,workers,world)
  let used=0
  let leaks=0,moment=0
- for(let h of s.holes){
+ // A pooled repair party tackles the deepest inflow first. Visible hands
+ // still have to reach the corresponding station before work counts.
+ const jobs=repair&&s.holes.length>1?s.holes.slice().sort((a,b)=>a.y-b.y):s.holes
+ for(const h of jobs){
   if(h.patched){h.progress+=dt;continue}
   let level=breachDeck(s,h)
   let i=(level-1)*3+clamp(Math.floor(1.5+3*h.z/s.length),0,2)
   let depth=2.35+s.flood*s.deck-h.y
   // Only submerged damage admits water. Limit the pressure increase as the
   // ship settles, so the watch has time to reach the lower compartments.
-  let flow=h.size*clamp(depth,0,1.25)*.018
+  // A partially secured patch restricts flow before the last nail goes in.
+  const flow=h.size*clamp(depth,0,1.25)*.018*(1-.85*clamp(h.progress||0))
   leaks+=flow;moment+=flow*Math.sign(h.x)
   s.water[i]=Math.min(1,s.water[i]+dt*flow*2.7)
   if(repair&&workers&&wood>used){
@@ -358,8 +354,6 @@ export function damageControl(s,dt,workers,wood){
   if(w>.65&&i+3<s.water.length)s.water[i+3]=Math.min(1,s.water[i+3]+dt*.05)
   s.water[i]=clamp(w+dt*((s.flood-w)*.06-pump))
  }
- const strength=duty.split?clamp(duty.repair/6):repair?1:0
- s.hp-=dt*s.fire*4;s.fire=clamp(s.fire-dt*(.011+.087*strength))
  if(repair)s.rig=Math.min(1,s.rig+dt*.016*strength)
  return used
 }

@@ -4,7 +4,7 @@ import {initLook,lookPanel,toggleView,freeLook,sensitivity,mouseFilter} from './
 import {storesPanel,sellStore} from './spoils.js'
 import {targetChest} from './salvage.js'
 import {prizeColors} from './fort.js'
-import {fitGatling} from './mounts.js'
+import {fitGatling,fitIncendiary} from './mounts.js'
 import {loads,fittingRoom,refitGuns} from './batteries.js'
 import {sendBoats,joinBattle,leaveBattle,archive,secure,ready,complement} from './shore-war.js'
 import {advanceShoreStep,launchSave,nearLaunch,restoreLanding,startShoreStep} from './landfall.js'
@@ -27,6 +27,7 @@ import {initPreferences,graphicsPanel,changeGraphics,bindKey,logicalKey,controls
 import {quartermaster} from './callouts.js'
 import {renderOrders} from './orders.js'
 import {firearms} from './firearms.js'
+import {douse,nearbyFire} from './hull-damage.js'
 import {splitScreen} from './local.js'
 import {readPad,helmFrame,seating,prompts,padPanel,remapPad} from './pads.js'
 import {commands,PadState} from './controls.js'
@@ -544,7 +545,13 @@ function walk(dt,x,z){
    return
   }
   walkDeck(s,h,u*speed,v*speed,dt)
-  if(h.level&&!h.musket&&!s.faction&&activeKey('r')){
+  const fire=activeKey('r')&&!h.mount&&!h.attack&&!h.stun&&nearbyFire(s,h)
+  if(fire){
+   h.action='pump';h.phase=(g.t*2)%1
+   if(fire.dousing==null)Object.defineProperty(fire,'dousing',{value:0,writable:true})
+   fire.dousing=g.t+.15
+   if(douse(s,fire,dt)){sound.play('splash');note('Fire out')}
+  }else if(h.level&&!h.musket&&!s.faction&&activeKey('r')){
    const leak=nearestBreach(s,h)
    if(leak&&dist(h,leak)<3&&g.wood>0){
     h.action='repair';h.phase=(g.t*2)%1;leak.progress+=dt*.48
@@ -906,8 +913,9 @@ function action(data){
   if(a!=='index')fit.index=-1
   return show(panel,true)
  }
- if(what==='gatling'&&panel==='Armament'){
-  note(fitGatling(g,g.ships.find(v=>v.id===+a),+n))
+ if((what==='gatling'||what==='incendiary')&&panel==='Armament'){
+  const install=what==='gatling'?fitGatling:fitIncendiary
+  note(install(g,g.ships.find(v=>v.id===+a),+n))
   return show(panel,true)
  }
  if(what==='fit'&&panel==='Armament'&&visitingPort(g)){

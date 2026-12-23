@@ -39,7 +39,7 @@ const refitCost=(s,i)=>150+60*i+210*s.refit[i]
 const upgradeCost=p=>300+250*p.level
 // Price the fraction lost, so the same damage percentage costs the same
 // to repair on an existing voyage after a hull balance change.
-const repairCost=s=>Math.ceil(Math.max(0,1-s.hp/s.max)*(78+s.kind*26.4+36*s.refit[0])+Math.max(0,1-s.rig)*175+s.fire*80+s.flood*120+sum(s.water)*4+s.holes.length*14)+partsCost(s)
+const repairCost=s=>Math.ceil(Math.max(0,1-s.hp/s.max)*(78+s.kind*26.4+36*s.refit[0])+Math.max(0,1-s.rig)*175+s.fire*80+s.flood*120+sum(s.water)*4+s.holes.length*14+(s.scars?.length||0))+partsCost(s)
 const batch=g=>lots[lotIndex.get(g)??0]
 const queueLimit=3, wage=8
 const musketPrice=160
@@ -495,7 +495,7 @@ export function purchase(g,p,action,index=0){
     if(g.gold<cost) return insufficient
     g.gold-=cost
     s.hp=s.max;s.rig=1;s.fire=0;s.flood=0;s.list=0
-    s.holes=[];s.scars=[];s.water.fill(0);refitGuns(s)
+    s.holes=[];s.scars=[];s.fires=[];s.localHeat=0;s.water.fill(0);refitGuns(s)
     return 'Hull sealed, bilges dry and rigging restored.'
   }
   if(action==='boats'){

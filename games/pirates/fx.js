@@ -242,12 +242,12 @@ export function createFX(scene,g={}) {
     }
     if(type==='cannon'&&impact.rotary){
       // Nine shots a second. A narrow jet and a little smoke keep the sights open.
-      const heat=impact.burn?0xff3c09:0xff9b32;
+      const heat=impact.burn?0xff3c09:0xffe5ab;
       offset.copy(position).addScaledVector(aim,.13);
       emit(GLOW,offset,cone(3,0,0),.089,heat,1.55,1.55,1.34);
       for(let i=0;i<3;i++){
         offset.addScaledVector(aim,.16);
-        emit(FLAME,offset,cone(4,.15,impact.scatter?1.6:.47),.093,heat,.54-i*.1,.62,1.7,-.75);
+        if(impact.burn)emit(FLAME,offset,cone(4,.15,impact.scatter?1.6:.47),.093,heat,.54-i*.1,.62,1.7,-.75);
         emit(EMBER,offset,cone(12,.7,3),.19,0xffd677,.042,.28,1.55,-.62,-13);
       }
       emit(CLOUD,position,cone(7,.45,.82),.54,0xcdc6b5,.31,.37,.39,2.68,2,2);
@@ -328,12 +328,40 @@ export function createFX(scene,g={}) {
     for(const s of ships) {
       if(!s.view||(!s.fire&&!s.holes?.length)) continue;
       s.view.updateWorldMatrix(true,false);
-      if(s.fire>0){
-        const sites=Math.ceil(s.fire*4);
+      // Each burning plank follows the moving ship. Hot fragments and smoke
+      // detach in world space. Show the bucket spray at the actual fire.
+      for(const f of s.fires||[]){
+        const spread=Math.min(1,f.age/Math.max(.01,f.spread));
+        const side=Math.sign(f.plank.x);
+        const k=(.46+.52*f.heat)*(.86+.42*Math.min(1,f.age/9));
+        for(let j=events(18);j>0;j--){
+          const atHull=f.level>0||spread===1&&rand()<.45;
+          const source=atHull?f.plank:f;
+          const out=atHull?side*(j%3===0||rand()<.2?-.19:.19):0;
+          pos.set(source.x+out+signed()*.12,source.y+.23*k,source.z+signed()*.43*k);
+          dir.set(out*1.55,1.55*k,-.23+signed()*.25);
+          emit(FLAME,pos,dir,.27+rand()*.34,0xff4606,1.04*k,2.25*k,1.23,-.6).parent=s.view;
+          if(rand()<.38)emit(GLOW,pos,dir,.28,0xff5e0c,2.76*k,2.76*k,.72).parent=s.view;
+          if(f.workers||f.dousing>time){
+            for(let n=0;n<3;n++){
+              dir.set(side*(1+rand()*2),rand()*1.75,signed()*2.8);
+              emit(DROP,pos,dir,.46,n?spray:foam,.16,.36,.94,-.15,-14).parent=s.view;
+            }
+            if(rand()<.44)emit(CLOUD,pos,dir.set(side*.7,1.45,0),.94,foam,.65,.69,.73,1.86).parent=s.view;
+          }
+          pos.applyMatrix4(s.view.matrixWorld);
+          if(rand()<.52)emit(EMBER,pos,dir.set(signed(),3.2,signed()),.87,0xffab32,.064,.19,1,-.4);
+          if(rand()<.32)emit(CLOUD,pos,dir.set(.69,2.95,.1),2.5,0x332b26,1.54*k,1.7*k,.81,1.31);
+          if(--budget<=0)return;
+        }
+      }
+      const background=Math.max(0,s.fire-(s.localHeat||0));
+      if(background>0){
+        const sites=Math.ceil(background*4);
         for(let i=0;i<sites;i++){
           const x=(i%2?1:-1)*s.beam*.31;
           const z=[.11,-.24,.33,-.08][i]*s.length;
-          const k=.58+1.3*s.fire;
+          const k=.58+1.3*background;
           for(let j=events(15);j>0;j--){
             pos.set(x+signed()*k*.53,s.deck+.38*k,z+signed()*k*.51);
             dir.set(signed()*.6,2.3*k,-.37);

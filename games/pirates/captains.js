@@ -311,7 +311,7 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
  const event=s.conflict&&world.events.get(s.conflict)
  const port=g.ports[ally?s.patrol:event?.port]
  const invasion=event&&!event.ended&&port&&s.faction&&s.faction!==port.faction&&enemy(g,s,port)
- if(task==='Repair'||s.flood>.28||s.fire>.21||s.holes.some(h=>!h.patched)||threatened(s)||s.parts?.rudder>.45)s.order='Repair'
+ if(task==='Repair'||s.flood>.28||s.fire>.21||s.fires?.some(f=>f.age>4)||s.holes.some(h=>!h.patched)||threatened(s)||s.parts?.rudder>.45)s.order='Repair'
  else s.order='Battle'
  // A flagship has enough hands to work the bilge, plug leaks and keep
  // its batteries in action. Leave a reserve even after heavy casualties.
