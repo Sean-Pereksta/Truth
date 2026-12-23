@@ -13,17 +13,31 @@ export function engagePort(g,p,b){
   f.suppressed=f.t+3.6
  }
 }
-export function hitCutter(g,b,emit){
+export function cutterAt(g,b){
  if(b.y>14)return false
  for(const v of g.cuttings||[]){
   if(v.dock||v.hp<=0||Math.abs(b.y-v.y)>.98||Math.abs(b.x-v.x)>2.7||Math.abs(b.z-v.z)>2.7)continue
   const x=b.x-v.x,z=b.z-v.z,c=Math.cos(v.a),s=Math.sin(v.a)
   if(Math.abs(x*c-z*s)>1.17||Math.abs(z*c+x*s)>2.68)continue
-  v.hp-=([2,9].includes(b.ammo)?59:111)*b.power
-  emit('wood',b,{x:0,y:1,z:0},.94)
-  return true
+  return v
  }
  return false
+}
+export function hitCutter(g,b,emit){
+ const v=cutterAt(g,b)
+ if(!v)return false
+ v.hp-=([2,9].includes(b.ammo)?59:111)*b.power
+ emit('wood',b,{x:0,y:1,z:0},.94)
+ return true
+}
+function keepAt(g,p,b,x,z){
+ return (Math.abs(x)<1.18&&Math.abs(z-.28*p.r+2.5)<1.48||Math.abs(x)<5.5&&Math.abs(z-.28*p.r+7)<3.2)&&b.y<16&&p.fort>0&&enemy(g,b,p)
+}
+export function shoreCover(g,p,b){
+ const x=b.x-p.x,z=b.z-p.z
+ if(Math.abs(x)>p.r+5||Math.abs(z)>p.r+27)return false
+ return structureAt(p,x,z,b.y)||keepAt(g,p,b,x,z)||
+  (p.battle||p.outpost||enemy(g,b,p))&&b.y<=7&&b.y<=Math.max(floor(p,x,z),rubbleTop(p,x,z))
 }
 export function shoreImpact(g,p,b,emit){
  const x=b.x-p.x,z=b.z-p.z
@@ -42,7 +56,7 @@ export function shoreImpact(g,p,b,emit){
   emit(lot.kind==='timber'?'wood':'dust',b,{x:0,y:1,z:0},destroyed?2.4:1)
   return true
  }
- const fort=!hit&&(Math.abs(x)<1.18&&Math.abs(z-.28*p.r+2.5)<1.48||Math.abs(x)<5.5&&Math.abs(z-.28*p.r+7)<3.2)&&b.y<16&&p.fort>0&&enemy(g,b,p)
+ const fort=!hit&&keepAt(g,p,b,x,z)
  if(!hit&&!fort&&!p.battle&&!p.outpost&&!enemy(g,b,p))return false
  if(!hit&&!fort&&b.y>7)return false
  if(!b.faction&&enemy(g,b,p)&&!p.battle)joinBattle(g,p)

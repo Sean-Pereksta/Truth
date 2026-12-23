@@ -2,7 +2,7 @@ import * as T from '../stonefall/three.module.js'
 import {makePirate,pose} from './crew.js'
 import {assigned,deckGuns,gunLine,gunnerPost,patterns} from './mounts.js'
 import {freePoint} from './traversal.js'
-import {broadPath,mountPath,gunRange,siegeAim,siegeTarget} from './battle.js'
+import {broadPath,mountPath,flightTime,gunRange,siegeAim,siegeTarget} from './battle.js'
 import {gunsOnSide,gunManned} from './stations.js'
 import {flagship} from './voyage.js'
 
@@ -153,7 +153,7 @@ function install(root,s,level){
  }
  const watch=root.userData.gunners=[]
  Object.defineProperty(s,'gunWatch',{value:watch,configurable:true})
- const state={guns,group,barrels,staff,operators,helper,watch,rotaries:new Map()}
+ const state={guns,group,carriage,barrels,staff,operators,helper,watch,rotaries:new Map()}
  built.set(root,state)
  return state
 }
@@ -172,6 +172,12 @@ export function renderOrdnance(root,s,time,level){
   const recoil=v.fired==null?0:Math.max(0,1-(time-v.fired)/.62)**2
   const girth=v.type==='mortar'?1.58:v.type==='light'||v.type==='repeater'?.78:v.type==='carronade'?1.29:1
   const siege=v.type==='siege'
+  if(siege&&state.heading!==v.yaw){
+   helper.position.set(v.x,s.deck,v.z);helper.rotation.set(0,v.yaw,0)
+   helper.scale.setScalar(1);helper.updateMatrix()
+   state.carriage.setMatrixAt(i,helper.matrix);state.carriage.instanceMatrix.needsUpdate=true
+   state.heading=v.yaw
+  }
   helper.position.set(v.x,s.deck+(broken?(siege?1.51:.66):v.height||1.36),v.z)
   helper.rotation.set(broken?(siege?-.13:-.82):v.elevation,v.yaw,0,'YXZ')
   if(spec.drum){
@@ -269,7 +275,7 @@ function sightLine(group,color){
  group.add(line)
  return line
 }
-function trace(line,b,manual){
+function traceBroadside(line,b){
  const geometry=line.geometry,pos=geometry.attributes.position
  const sea=(b.vy+Math.sqrt(Math.max(0,b.vy*b.vy+2*b.gravity*b.y)))/b.gravity
  const end=Math.min(sea,b.life),span=Math.hypot(b.vx,b.vz)*end
@@ -278,12 +284,10 @@ function trace(line,b,manual){
  function sample(t){
   pos.setXYZ(i++,b.x+b.vx*t,b.y+(b.vy-.5*b.gravity*t)*t,b.z+b.vz*t)
  }
- // Near the breech use a denser pattern so the arc remains legible
- // when the camera looks directly down its length.
  for(let j=0;j<n;j++){
   const a=j/n,z=(j+.61)/n
-  sample(end*(manual?a*a:a))
-  sample(end*(manual?z*z:z))
+  sample(end*a)
+  sample(end*z)
  }
  if(sea<=b.life){
   const r=Math.max(.58,Math.min(2.5,span*.013))
@@ -297,17 +301,63 @@ function trace(line,b,manual){
  pos.needsUpdate=true
  line.visible=true
 }
+// A few small, outlined dots stay legible against sky, canvas and dark timber.
+// The last point is a hollow ring so the target remains visible through it.
+function deckSight(group){
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.BufferAttribute(new Float32Array(3*33),3).setUsage(T.DynamicDrawUsage))
+ const material=new T.ShaderMaterial({
+  depthWrite:false,depthTest:false,transparent:true,
+  uniforms:{last:{value:0},ratio:{value:1}},
+  vertexShader:`
+   uniform float last,ratio;
+   varying float ring;
+   void main(){
+    ring=step(last,float(gl_VertexID));
+    gl_PointSize=mix(4.,16.,ring)*ratio;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+   }`,
+  fragmentShader:`
+   varying float ring;
+   void main(){
+    float r=length(gl_PointCoord*2.-1.);
+    float d=ring>.5?abs(r-.69)*3.4:r;
+    if(d>1.)discard;
+    vec3 tint=mix(vec3(1.,.88,.55),vec3(.055,.084,.098),smoothstep(.41,.82,d));
+    gl_FragColor=vec4(tint,(.78+.19*ring)*(1.-smoothstep(.7,1.,d)));
+   }`
+ })
+ const dots=new T.Points(geo,material)
+ dots.name='Deck gun trajectory';dots.frustumCulled=false;dots.renderOrder=12
+ dots.onBeforeRender=renderer=>material.uniforms.ratio.value=Math.max(1,renderer.getPixelRatio())
+ group.add(dots)
+ return dots
+}
+function plotDeck(dots,g,b){
+ const end=flightTime(g,b),span=end*Math.hypot(b.vx,b.vz)
+ const count=Math.min(32,Math.max(4,Math.ceil(Math.sqrt(span)*2.3)))
+ const pos=dots.geometry.attributes.position
+ for(let i=0;i<=count;i++){
+  const t=end*(i/count)**2
+  pos.setXYZ(i,b.x+b.vx*t,b.y+(b.vy-.5*b.gravity*t)*t,b.z+b.vz*t)
+ }
+ pos.needsUpdate=true
+ dots.material.uniforms.last.value=count
+ dots.geometry.setDrawRange(0,count+1)
+ dots.visible=true
+}
 export function drawSight(scene,g,hero,c){
  let rig=guides.get(scene)
  const s=hero?.host||flagship(g)
- const allowed=g.difficulty===0&&g.assist!==false&&!c.title&&s?.deck&&!s.sinking&&
-  (hero?.mount||hero?.level||!hero&&!c.followRails&&g.dock==null)
+ const mounted=hero?.mount&&hero.mount.damage<1
+ const allowed=g.assist!==false&&!c.title&&s?.deck&&!s.sinking&&
+  (mounted||g.difficulty===0&&(hero?.level||!hero&&!c.followRails&&g.dock==null))
  if(!allowed){if(rig)rig.group.visible=false;return}
  if(!rig){
   const group=new T.Group()
   group.name='Gunnery guides'
   scene.add(group)
-  rig={group,port:sightLine(group,0xffc575),starboard:sightLine(group,0x8cfff0),deck:sightLine(group,0xffecaa)}
+  rig={group,port:sightLine(group,0xffc575),starboard:sightLine(group,0x8cfff0),deck:deckSight(group)}
   guides.set(scene,rig)
  }
  rig.group.visible=true
@@ -316,7 +366,7 @@ export function drawSight(scene,g,hero,c){
   const v=hero.mount
   if(v.damage>=1)return
   const {muzzle,dir}=gunLine(s,v)
-  trace(rig.deck,mountPath(s,v,muzzle,dir),true)
+  plotDeck(rig.deck,g,mountPath(s,v,muzzle,dir))
   return
  }
  if(s.kind===20){
@@ -325,7 +375,7 @@ export function drawSight(scene,g,hero,c){
   const aim=siegeAim(s,siegeTarget(g,s))
   if(!aim)return
   const {muzzle,dir}=gunLine(s,{...v,...aim})
-  trace(rig.deck,mountPath(s,v,muzzle,dir),true)
+  plotDeck(rig.deck,g,mountPath(s,v,muzzle,dir))
   return
  }
  const row=hero?.level||g.decks
@@ -337,7 +387,7 @@ export function drawSight(scene,g,hero,c){
    if(state?.queued||state?.ready>g.t)continue
    if(!middle||Math.abs(gun.z)<Math.abs(middle.z))middle=gun
   }
-  if(middle)trace(side<0?rig.port:rig.starboard,
-   broadPath(s,middle,g.ammo,gunRange(s,g.ammo)),false)
+  if(middle)traceBroadside(side<0?rig.port:rig.starboard,
+   broadPath(s,middle,g.ammo,gunRange(s,g.ammo)))
  }
 }

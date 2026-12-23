@@ -12,6 +12,7 @@ import {createSea} from './sea.js'
 import {makeIsland,ramparts} from './islands.js'
 import {makeShip,updateShip,ensignColor,deckObstacles,hullHalf} from './ship.js'
 import {createMusketFX} from './musketfx.js'
+import {createTracers} from './tracers.js'
 import * as sailors from './crew.js'
 import {swingSample} from './traversal.js'
 import {salvageView} from './flotsam.js'
@@ -114,7 +115,7 @@ export function world(canvas,g){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
  const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
  const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene,g)
- const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene)
+ const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene),tracers=createTracers(scene,g)
  const ropes=rigging(scene),fallen=fallenCrew()
  const horizon=distantWatch(scene)
  const models=new Map(),crew=new Map()
@@ -358,6 +359,7 @@ export function world(canvas,g){
   salvage(camera,free?{x:free.x,z:free.z,deck:free.y||0}:focus,g)
   fx.update(dt,t,near)
   smallArms(g,dt,camera,hero)
+  tracers(dt)
   let balls=g.balls||[]
   shells.count=Math.min(500,balls.length)
   const tr=new T.Matrix4()

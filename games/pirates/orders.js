@@ -87,7 +87,7 @@ export function renderOrders(g,s,party,detail){
  if(s.kind===20){
   const cannon=s.topGuns?.[0]
   const status=cannon?.damage>=1?'Disabled':cannon?.ready>g.t?'Reload · '+Math.ceil(cannon.ready-g.t)+' s':'Ready'
-  html+=row('Kraken siege cannon',status+' · Single bow gun. Aim the bow at your target. Tap Q or E to fire, or take the gun with F on deck.','')
+  html+=row('Kraken siege cannon',status+' · Single bow gun. Aim the bow at your target. Tap Q or E to fire, or take the gun with F for 360° aim on deck.','')
  }else html+='<div class="watch-status">'+sides.map(({name,total,silent})=>
   '<span>'+name+'<b>'+(total-silent.length)+' / '+total+' guns</b>'+(silent.length?'<em>'+silent.length+' silent</em>':'')+'</span>').join('')+
   '<span>Boarding<b>'+boarding(s,party)+'</b></span></div>'

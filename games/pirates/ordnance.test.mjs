@@ -9,7 +9,7 @@ import {updateShip} from './ship.js'
 import {gunsOnSide,gunManned} from './stations.js'
 import {freePoint} from './traversal.js'
 import {deckCrew,watchTargets,dropWatch} from './crew.js'
-import {batteryReadiness,fire,shots} from './battle.js'
+import {batteryReadiness,fire,shots,flightTime,mountPath} from './battle.js'
 import {firearms} from './firearms.js'
 
 const noop=()=>{}
@@ -80,7 +80,7 @@ test('The visible cannon pivots with the deck, fires a spread, reloads and loses
  assert.equal(h.mount,null)
 })
 
-test('Practice arcs show real bore paths only at the assisted difficulty, without drawing random numbers',t=>{
+test('Broadside arcs stay on Apprentice and manual deck sights work at every difficulty without rolling dispersion',t=>{
  const {s,h,g,ord,c}=encounter()
  const scene=new Group()
  s.speed=6;s.a=.72
@@ -108,14 +108,21 @@ test('Practice arcs show real bore paths only at the assisted difficulty, withou
  assert.ok(guides.visible&&deck.visible&&!port.visible&&!starboard.visible)
  ord.key(h,' ')
  const lead=g.balls[1],points=deck.geometry.attributes.position
- for(let i=0;i<12;i++){
+ assert.ok(deck.isPoints&&deck.geometry.drawRange.count>=5)
+ for(let i=0;i<deck.geometry.drawRange.count;i++){
   const sample=new Vector3().fromBufferAttribute(points,i)
   const t=(sample.x-lead.x)/lead.vx
   assert.ok(Math.abs(sample.y-(lead.y+lead.vy*t-.5*lead.gravity*t*t))<.0001)
   assert.ok(Math.abs(sample.z-(lead.z+lead.vz*t))<.0001)
  }
- g.difficulty=1
- drawSight(scene,g,h,c)
+ for(const difficulty of [1,2]){
+  g.difficulty=difficulty
+  drawSight(scene,g,h,c)
+  assert.ok(guides.visible&&deck.visible&&!port.visible&&!starboard.visible)
+ }
+ g.assist=false;drawSight(scene,g,h,c)
+ assert.equal(guides.visible,false)
+ g.assist=true;ord.key(h,'f');drawSight(scene,g,null,c)
  assert.equal(guides.visible,false)
 })
 
@@ -307,6 +314,11 @@ test('Gatling rounds strike sailors or hulls along the aimed line',t=>{
   ord.key(h,'f');v.elevation=crew?0:-.093
   arms.prepare(h,fight)
   const old=b.hp
+  const {muzzle,dir}=gunLine(s,v),predicted=mountPath(s,v,muzzle,dir)
+  const stop=flightTime(g,predicted)
+  if(crew)assert.ok(Math.abs(predicted.x+stop*predicted.vx-b.x)<1)
+  assert.equal(victim.hp,85)
+  assert.equal(b.hp,old)
   ord.key(h,' ');ord.key(h,' ',false);shots(g,.4)
   if(crew)assert.equal(victim.hp,0)
   else {assert.ok(b.hp<old);assert.equal(victim.hp,85)}
@@ -323,4 +335,47 @@ test('A low Gatling shot hits a cutter and the gun accepts an immediate partial 
  assert.equal(v.rounds,48);assert.equal(v.ready,g.t+patterns.gatling.reload)
  shots(g,.32)
  assert.ok(boat.hp<80)
+})
+
+test('Every manual mount can turn past the stern in either direction and return to its heading',()=>{
+ const kinds=new Set()
+ for(const {s,h,ord} of [...Array.from(classes.keys(),i=>encounter(i)),rotaryStation()]){
+  for(const v of deckGuns(s)){
+   if(kinds.has(v.type))continue
+   kinds.add(v.type)
+   Object.assign(h,{x:v.x,z:v.z})
+   assert.ok(ord.key(h,'f'),v.type)
+   assert.equal(h.mount,v)
+   const start=gunLine(s,v).dir,yaw=v.yaw
+   for(const sign of [1,-1])for(let i=1;i<=32;i++){
+    ord.look(h,sign*Math.PI/(16*.0047),0)
+    assert.ok(Math.abs(wrap(v.yaw-yaw+sign*i*Math.PI/16))<1e-6,v.type)
+    const dir=gunLine(s,v).dir
+    if(i===16)assert.ok(dir.x*start.x+dir.z*start.z<0,v.type)
+    if(i===32)assert.ok(dir.distanceTo(start)<1e-6,v.type)
+   }
+   ord.key(h,'f')
+  }
+ }
+ assert.deepEqual([...kinds].sort(),Object.keys(patterns).sort())
+})
+
+test('Dotted sight stops at the near hull, then open water when the target moves, without firing',()=>{
+ const {s,b,h,v,ord,g}=rotaryStation()
+ b.x=-49;b.z=v.z;b.a=s.a=0
+ ord.key(h,'f');v.elevation=-.093
+ const {muzzle,dir}=gunLine(s,v),shot=mountPath(s,v,muzzle,dir)
+ const save=JSON.stringify(g),before={...shot}
+ const impact=flightTime(g,shot)
+ assert.deepEqual(shot,before)
+ assert.equal(JSON.stringify(g),save)
+ assert.ok(muzzle.x+shot.vx*impact>b.x&&muzzle.x+shot.vx*impact<b.x+b.beam)
+ b.x=600
+ const water=flightTime(g,shot)
+ assert.ok(water>impact)
+ assert.ok(Math.abs(shot.y+(shot.vy-.5*shot.gravity*water)*water)<1e-5)
+ b.x=-49;g.balls=[shot]
+ shots(g,.36)
+ assert.equal(shot.life,0)
+ assert.ok(Math.abs(muzzle.x+shot.vx*impact-shot.x)<2)
 })

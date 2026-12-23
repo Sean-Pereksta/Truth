@@ -2,7 +2,7 @@ import {drawFeedback} from './impact.js'
 import {makeMarks} from './marks.js'
 import * as T from '../stonefall/three.module.js'
 
-// One instanced draw for soft smoke, flash, sparks and the ball's wake.
+// One instanced draw for soft smoke, flash and sparks.
 const vertexShader=`
 attribute vec3 center,drift;
 attribute vec4 shape;
@@ -31,6 +31,7 @@ void main(){
   }
   params.y*=smoothstep(.08,.54,z)*(1.-smoothstep(140.,300.,z));
   if(kind>1.5)params.y*=mix(.32,1.,smoothstep(1.,4.,z));
+  if(projectionMatrix[1][1]>5.)params.y*=smoothstep(1.8,5.,z);
   gl_Position=projectionMatrix*p;
 }
 `
@@ -79,7 +80,7 @@ void main(){
 `
 
 export function createMusketFX(scene){
-  const capacity=112,maxParticles=360
+  const capacity=192,maxParticles=360
   const balls=new T.InstancedMesh(new T.SphereGeometry(.033,8,6),
     new T.MeshPhongMaterial({color:0x302d29,specular:0xf5c676,shininess:14}),capacity)
   balls.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -88,7 +89,7 @@ export function createMusketFX(scene){
   geo.setIndex(plane.index)
   geo.setAttribute('position',plane.attributes.position)
   geo.setAttribute('uv',plane.attributes.uv)
-  const data=new Float32Array((maxParticles+2*capacity)*10)
+  const data=new Float32Array(maxParticles*10)
   const stream=new T.InstancedInterleavedBuffer(data,10).setUsage(T.DynamicDrawUsage)
   for(const [key,len,offset] of [['center',3,0],['drift',3,3],['shape',4,6]])
     geo.setAttribute(key,new T.InterleavedBufferAttribute(stream,len,offset))
@@ -120,15 +121,18 @@ export function createMusketFX(scene){
     flash.intensity=7+2.4*(m.bore||2)
     for(let k=0;k<20;k++){
       const p=particles[cursor++%maxParticles]
+      if(m.clip&&k<5)continue
       const cloud=k<7,spark=k>=11
       const v=cloud?1.1+rand()*3.3:spark?4+rand()*6:1.5
-      const spread=cloud?.75:spark?2.9:.31
+      const spread=(cloud?.75:spark?2.9:.31)*(m.scatter?1.65:1)
       const d=cloud?.16+rand()*.5:spark?.08:(k-7)*.16
       p.x=m.x+x*d;p.y=m.y+y*d;p.z=m.z+z*d
       p.vx=x*v+noise()*spread;p.vy=y*v+noise()*spread+(cloud?.42:.12);p.vz=z*v+noise()*spread
       p.kind=cloud?3:spark?1:2
       p.age=0;p.life=cloud?.72+rand()*.95:spark?.12+rand()*.23:.065+rand()*.059
       p.size=cloud?.68+rand()*.56+.075*(m.bore||2):spark?.023:k===7?1.58:.68-(k-8)*.16
+      if(m.clip&&cloud){p.size*=.72;p.life*=.54}
+      if(m.burn&&spark){p.life*=1.4;p.size*=1.4}
       p.spin=noise()*1.6;p.angle=rand()*6.28
     }
   }
@@ -143,11 +147,6 @@ export function createMusketFX(scene){
       if(count===capacity)break
       if(b.life<=0)continue
       balls.setMatrixAt(count++,matrix.makeTranslation(b.x,b.y,b.z))
-      const inv=1/(Math.hypot(b.vx,b.vy,b.vz)||1)
-      const t=Math.min(.024,inv*2.85)
-      if(b.weapon?.burn)write(b.x,b.y,b.z,b.vx*t,b.vy*t,b.vz*t,1,1,.12)
-      else write(b.x,b.y,b.z,b.vx*t,b.vy*t,b.vz*t,0,.43,.041)
-      write(b.x+.022,b.y+.021,b.z+.009,0,0,0,2,.93,.093)
     }
     balls.visible=count>0;balls.count=count
     if(count)balls.instanceMatrix.needsUpdate=true

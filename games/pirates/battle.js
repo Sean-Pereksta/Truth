@@ -1,6 +1,6 @@
 import {wallRay} from './wall-ray.js'
 import {salvo,joinSalvo,salvoOf,impact as recordImpact} from './impact.js'
-import {engagePort,hitCutter,shoreImpact} from './coastal-fire.js'
+import {engagePort,hitCutter,shoreImpact,cutterAt,shoreCover} from './coastal-fire.js'
 import {weapon,supports} from './batteries.js'
 import { active, breach, clamp, dist, enemy, hullOverlap, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
@@ -105,7 +105,8 @@ function discharge(g,b,emit,k){
   }
   if(k){
     const d=Math.hypot(b.vx,b.vy,b.vz)
-    emit('cannon',{x:b.x,y:b.y,z:b.z},{x:b.vx/d,y:b.vy/d,z:b.vz/d},k)
+    emit('cannon',{x:b.x,y:b.y,z:b.z},{x:b.vx/d,y:b.vy/d,z:b.vz/d,
+      rotary:!!b.crewDamage,burn:b.ammo===3,scatter:count>1},k)
   }
 }
 
@@ -478,6 +479,75 @@ function deckContact(b,from,nearby){
   return first
 }
 
+function hullContact(s,b){
+  const radius=.54*s.length
+  if(Math.abs(s.x-b.x)>radius||Math.abs(s.z-b.z)>radius||
+    !active(s)||s.id===b.rake) return
+  if(s.id===b.source){
+    // A swivel firing inward can strike its own crew, spars or planks.
+    if(!b.top||b.y>s.deck+6)return
+    const p=deckLocal(s,b)
+    if(Math.abs(p.z)>s.length*.5||Math.abs(p.x)>hullHalf(s,p.z))return
+    const height=p.y-s.deck
+    if(height>.02&&!deckObstacles(s).some(r=>r.h>height&&Math.abs(p.x-r.x)<r.w/2&&Math.abs(p.z-r.z)<r.d/2))return
+    return p
+  }
+  const p=local(s,b)
+  if(Math.abs(p.z)>s.length*.5) return
+  if(b.y>s.deck+1.75){
+    // Only anti-rigging loads snag high canvas.
+    if((b.ammo!==1&&b.ammo!==6)||b.y>s.deck+s.length*.64||
+      Math.abs(p.z)>s.length*.41||Math.abs(p.x)>s.beam*.8) return
+  }else if(Math.abs(p.x)>hullHalf(s,p.z,b.y)) return
+  // Broken sections open an actual line of fire. The swept test handles
+  // planks, crates and barrels before any non-destructible deck fitting.
+  else if(b.y>s.deck-3){
+    const at=deckLocal(s,b),height=at.y-s.deck
+    if(height>.035&&!deckObstacles(s).some(r=>!r.kind&&height<=r.h&&
+      Math.abs(at.x-r.x)<r.w*.5&&Math.abs(at.z-r.z)<r.d*.5))return
+  }
+  return p
+}
+
+// Trace the centre of the pattern against current cover only. Never roll
+// dispersion, move a ship, spend a round or apply damage during a preview.
+export function flightTime(g,b){
+  const speed=Math.hypot(b.vx,b.vz)
+  const sea=(b.vy+Math.sqrt(Math.max(0,b.vy*b.vy+2*b.gravity*b.y)))/b.gravity
+  const end=Math.min(b.life,sea),span=speed*end
+  const ships=g.ships.filter(s=>active(s)&&dist(s,b)<span+s.length)
+  const ports=g.ports.filter(p=>dist(p,b)<span+p.r*1.5+30)
+  const start=new Vector3().copy(b),probe={...b}
+  const steps=Math.max(1,Math.ceil(span/1.3))
+  function sample(t){
+    probe.x=b.x+b.vx*t;probe.z=b.z+b.vz*t;probe.y=b.y+(b.vy-.5*b.gravity*t)*t
+  }
+  function solid(){
+    return ships.some(s=>hullContact(s,probe))||cutterAt(g,probe)||
+      probe.y<=18&&ports.some(p=>shoreCover(g,p,probe))
+  }
+  for(let i=1;i<=steps;i++){
+    let a=(i-1)*end/steps,z=i*end/steps
+    sample(z)
+    probe.travel=z*speed
+    let fraction=deckContact(probe,start,ships)?.t??Infinity
+    if(g.sightCrew)fraction=Math.min(fraction,g.sightCrew(probe,start))
+    if(probe.y<=19)for(const p of ports)
+      fraction=Math.min(fraction,wallRay(p,start.x-p.x,start.y,start.z-p.z,probe.x-p.x,probe.y,probe.z-p.z))
+    if(fraction<=1)return a+(z-a)*fraction
+    if(solid()){
+      for(let j=0;j<6;j++){
+        const t=(a+z)*.5;sample(t)
+        if(solid())z=t
+        else a=t
+      }
+      return z
+    }
+    start.copy(probe)
+  }
+  return end
+}
+
 function impact(g,b,emit,nearby,ports){
   if(b.y<=0){
     b.y=0
@@ -485,33 +555,8 @@ function impact(g,b,emit,nearby,ports){
     return true
   }
   for(const s of nearby){
-    const radius=.54*s.length
-    if(Math.abs(s.x-b.x)>radius||Math.abs(s.z-b.z)>radius||
-      !active(s)||s.id===b.rake) continue
-    if(s.id===b.source){
-      // A swivel firing inward can strike its own crew, spars or planks.
-      if(!b.top||b.y>s.deck+6)continue
-      const p=deckLocal(s,b)
-      if(Math.abs(p.z)>s.length*.5||Math.abs(p.x)>hullHalf(s,p.z))continue
-      const height=p.y-s.deck
-      if(height>.02&&!deckObstacles(s).some(r=>r.h>height&&Math.abs(p.x-r.x)<r.w/2&&Math.abs(p.z-r.z)<r.d/2))continue
-      hit(g,b,s,p,emit)
-      return true
-    }
-    const p=local(s,b)
-    if(Math.abs(p.z)>s.length*.5) continue
-    if(b.y>s.deck+1.75){
-      // Only anti-rigging loads snag high canvas.
-      if((b.ammo!==1&&b.ammo!==6)||b.y>s.deck+s.length*.64||
-        Math.abs(p.z)>s.length*.41||Math.abs(p.x)>s.beam*.8) continue
-    }else if(Math.abs(p.x)>hullHalf(s,p.z,b.y)) continue
-    // Broken sections open an actual line of fire. The swept test handles
-    // planks, crates and barrels before any non-destructible deck fitting.
-    else if(b.y>s.deck-3){
-      const at=deckLocal(s,b),height=at.y-s.deck
-      if(height>.035&&!deckObstacles(s).some(r=>!r.kind&&height<=r.h&&
-        Math.abs(at.x-r.x)<r.w*.5&&Math.abs(at.z-r.z)<r.d*.5))continue
-    }
+    const p=hullContact(s,b)
+    if(!p)continue
     hit(g,b,s,p,emit)
     return !b.rake
   }
@@ -587,11 +632,13 @@ export function shots(g,dt,emit=noop){
   const coast=coastalCells(g.ports)
   const cells=g.ships.length>18&&g.balls.length>7?fleetCells(g):null
   let keep=0
-  const from={x:0,y:0,z:0}
+  const from={x:0,y:0,z:0},start=new Vector3(),body=new Vector3()
   for(const b of g.balls){
     // Keep the campaign truce rule for a salvo already ordered against
     // that flag. A friendly ship sailing into a hostile salvo is still hit.
     if(b.targetFlag!=null&&!enemy(g,b,{faction:b.targetFlag}))continue
+    start.copy(b)
+    let endpoint=b
     const distance=Math.hypot(b.vx,b.vz)*h
     for(let j=0;j<steps;j++){
       b.travel=(b.travel||0)+distance
@@ -624,7 +671,8 @@ export function shots(g,dt,emit=noop){
         b.y=from.y+(b.y-from.y)*contact.t
         b.z=from.z+(b.z-from.z)*contact.t
       }
-      const struck=g.hitCrew?.(b,from)
+      const struck=g.hitCrew?.(b,from,body)
+      if(struck&&!b.rake&&b.ammo!==7)endpoint=body
       if(contact&&(!struck||b.rake||b.ammo===7)){
         const {s,prop}=contact,hp=s.hp,burning=s.fire>0,prior=s.sceneryDamage?.[prop.id]||0
         hitScenery(g,contact,b,emit)
@@ -642,6 +690,7 @@ export function shots(g,dt,emit=noop){
       if((struck&&!(b.rake||b.ammo===7))||impact(g,b,emit,nearby,ports)){ b.life=0;break }
       if(b.life<=0) break
     }
+    g.traceShot?.(b,start,endpoint,b.life<=0)
     if(b.life>0) g.balls[keep++]=b
     else if((b.ammo===2||b.ammo===9)&&pool(g).length<1200)pool(g).push(b)
   }

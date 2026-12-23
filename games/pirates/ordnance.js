@@ -72,9 +72,9 @@ function automatic(g,s,b,dt,fight,fx){
   const aim=siegeAim(s,b)
   if(!aim)return
   const turn=.55*dt
-  v.yaw+=clamp(aim.yaw-v.yaw,-turn,turn)
+  v.yaw=wrap(v.yaw+clamp(wrap(aim.yaw-v.yaw),-turn,turn))
   v.elevation+=clamp(aim.elevation-v.elevation,-turn,turn)
-  if(v.ready>g.t||Math.abs(v.yaw-aim.yaw)>.005||Math.abs(v.elevation-aim.elevation)>.005)return
+  if(v.ready>g.t||Math.abs(wrap(v.yaw-aim.yaw))>.005||Math.abs(v.elevation-aim.elevation)>.005)return
   const {muzzle}=gunLine(s,v)
   if(!clearLane(g,s,b,muzzle,new Vector3(b.x,b.fort!=null?3.3:1.76,b.z),false))return
   fire(g,s,0,b,fx)
@@ -285,7 +285,7 @@ export function createOrdnance(g,c,fx,note){
    if(s.kind===20){
     const v=deckGuns(s)[0],{ready,wait}=batteryReadiness(g,s,0)
     const state=ready?'Ready':v.damage>=1?'Wrecked':Number.isFinite(wait)?'Loading '+Math.ceil(wait)+'s':'Unmanned'
-    return '<span>Q / E · Fire bow</span><b>Kraken siege cannon · '+state+'</b><span>±28° · 320 m</span>'
+    return '<span>Q / E · Fire bow</span><b>Kraken siege cannon · '+state+'</b><span>Helm ±28° · Deck 360°</span>'
    }
    const ready=side=>{
     const {ready,total,wait}=batteryReadiness(g,s,side,g.decks)

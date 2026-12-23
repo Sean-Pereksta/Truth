@@ -31,7 +31,7 @@ const vertexShader = `
   attribute vec4 shape, tint;
   varying vec4 col;
   varying vec2 coord;
-  varying float effect;
+  flat varying float effect;
   #include <fog_pars_vertex>
   void main() {
     effect = shape.w;
@@ -39,6 +39,8 @@ const vertexShader = `
     coord=uv;
     col=tint;
     col.a *= smoothstep(.12,.9,-mvPosition.z);
+    // Keep nearby powder clear of high-magnification optics.
+    if(projectionMatrix[1][1]>5.)col.a*=smoothstep(1.8,5.,-mvPosition.z);
     vec2 offset=position.xy*shape.xy;
     if (effect==4.) {
       mvPosition.xyz += mat3(viewMatrix)*vec3(offset.x,0.,-offset.y);
@@ -57,7 +59,7 @@ const vertexShader = `
 const fragmentShader = `
   varying vec4 col;
   varying vec2 coord;
-  varying float effect;
+  flat varying float effect;
   uniform sampler2D noiseMap;
   #include <fog_pars_fragment>
   void main(){
@@ -175,6 +177,11 @@ export function createFX(scene,g={}) {
     const jet=(speed,side,rise)=>vector.set(ux*.73+(dx*speed-dz*side)*spread,
       rise*spread,uz*.73+(dz*speed+dx*side)*spread);
     const core=at.clone().addScaledVector(aim,.23*magnitude);
+    if(hot&&!blast){
+      emit(GLOW,core,jet(1,0,0),.19,0xff6317,2.1,2.1,1.19);
+      for(let i=0;i<4;i++)emit(FLAME,core,jet(2,signed()*2,2+rand()*3),
+        .24+rand()*.16,0xff5815,.47,.79,1.58,-.53,-6,1);
+    }
     if(blast){
       const power=(hot?126:39)*magnitude;
       if(flash.intensity<power){flash.position.copy(core).addScaledVector(aim,1);flash.intensity=power}
@@ -233,6 +240,20 @@ export function createFX(scene,g={}) {
       emit(EMBER,position,cone(1,2,1),.59,0xffc142,.058,.18,1.1,-.4)
       return
     }
+    if(type==='cannon'&&impact.rotary){
+      // Nine shots a second. A narrow jet and a little smoke keep the sights open.
+      const heat=impact.burn?0xff3c09:0xff9b32;
+      offset.copy(position).addScaledVector(aim,.13);
+      emit(GLOW,offset,cone(3,0,0),.089,heat,1.55,1.55,1.34);
+      for(let i=0;i<3;i++){
+        offset.addScaledVector(aim,.16);
+        emit(FLAME,offset,cone(4,.15,impact.scatter?1.6:.47),.093,heat,.54-i*.1,.62,1.7,-.75);
+        emit(EMBER,offset,cone(12,.7,3),.19,0xffd677,.042,.28,1.55,-.62,-13);
+      }
+      emit(CLOUD,position,cone(7,.45,.82),.54,0xcdc6b5,.31,.37,.39,2.68,2,2);
+      if(flash.intensity<11){flash.position.copy(offset);flash.intensity=11}
+      return;
+    }
     if(type==='cannon'||type==='shot'){
       const power=type==='cannon'?85:17;
       if(flash.intensity<power*s){
@@ -244,11 +265,12 @@ export function createFX(scene,g={}) {
       emit(GLOW,offset,cone(4,0,0),.19,0xff821d,9*k,9*k,1.4);
       for(let i=0;i<5;i++) {
         offset.copy(position).addScaledVector(aim,i*k*.56);
-        emit(FLAME,offset,cone(6,.2,1.5),.12+rand()*.08,0xff6c0a,k*2.1,k*2.2,1.5,-.5);
+        emit(FLAME,offset,cone(6,.2,impact.scatter?2.7:1.5),.12+rand()*.08,
+          impact.burn?0xff3400:0xff6c0a,k*(impact.scatter?3.3:2.1),k*2.2,1.5,-.5);
       }
-      for(let i=0;i<7;i++){
+      for(let i=0;i<(impact.clip?2:7);i++){
         const r=(1+rand()*1.8)*k;
-        emit(CLOUD,position,cone(3+rand()*14,1.4,2.2),1.4+rand()*2,
+        emit(CLOUD,position,cone(3+rand()*14,1.4,2.2),impact.clip?.54:1.4+rand()*2,
           i%2?0xffeed5:0xccc3b3,r,r,.53,2.4,1,2);
       }
     }

@@ -352,16 +352,22 @@ export function firearms(g,w,c,fx,melee,note){
  // Cannonballs use the same bodies and casualty accounting as small arms.
  g.safeCannon=(from,to,owner)=>!closestHit(targets,from,to,{against:t=>
   t.watch?t.host.faction===owner.faction:t.foe===!!owner.faction},true)
- g.hitCrew=(ball,from)=>{
-  const hit=projectileHit(from,ball,{against:t=>!(ball.travel<1&&ball.source===t.host.id&&(t.unit.gun||ball.manual&&t.unit===hero))},true)
+ const crewContact=(ball,from)=>projectileHit(from,ball,{against:t=>
+  !(ball.travel<1&&ball.source===t.host.id&&(t.unit.gun||ball.manual&&t.unit===hero))},true)
+ g.sightCrew=(ball,from)=>crewContact(ball,from)?.t??Infinity
+ g.hitCrew=(ball,from,contact)=>{
+  const hit=crewContact(ball,from)
   if(!hit)return false
+  const at=new V().lerpVectors(from,ball,hit.t)
+  contact?.copy(at)
   if(hit.hull){
-   strikeLaunch(new V().lerpVectors(from,ball,hit.t),Math.max(1,Math.round((ball.power??1)*65)))
+   strikeLaunch(at,Math.max(1,Math.round((ball.power??1)*65)))
    return true
   }
   const u={...hit.target.unit,x:hit.target.unit.x-ball.vx,z:hit.target.unit.z-ball.vz,foe:!hit.target.foe,hero:false}
-  if(!wound(hit.target,u,true,ball.crewDamage,undefined,new V().lerpVectors(from,ball,hit.t),false,ball))return false
-  fx('wood',ball,{x:0,y:1,z:0},.65)
+  if(!wound(hit.target,u,true,ball.crewDamage,undefined,at,false,ball))return false
+  if(hit.target.unit.role?.armor)fx('spark',at,{x:0,y:1,z:0},.52)
+  if(ball.ammo===3)fx('flame',at,{x:0,y:1,z:0},.6)
   return true
  }
  g.exposed=s=>targets.some(t=>!t.dead&&t.host===s&&t.feet.y>s.deck-.85)
@@ -372,12 +378,13 @@ export function firearms(g,w,c,fx,melee,note){
   const weapon=u.hero?u.weapon:null,role=pistol?null:u.role
   const speed=direction.multiplyScalar(pistol?139:weapon?.velocity||ballSpeed)
   const b={x:source.x,y:source.y,z:source.z,vx:speed.x,vy:speed.y,vz:speed.z}
-  powder.push({...b,bore:weapon?.weight||2})
-  fx('shot',source,direction.clone().normalize(),pistol||weapon?.type==='pistol'?.56:.82)
+  const pellets=weapon?.pellets||role?.pellets||1
+  const flash={burn:!!weapon?.burn,clip:!!weapon?.clip,scatter:pellets>1}
+  powder.push({...b,bore:weapon?.weight||2,...flash})
+  fx('shot',source,Object.assign(direction.clone().normalize(),flash),pistol||weapon?.type==='pistol'?.56:.82)
   // Never spawn a projectile on the far side of a mast or deck fitting.
   if(firstBlock(cover,eye,source)){fx('wood',eye,{x:0,y:1,z:0},.18);return}
   const owner=watch?host:foe?fight?.opponent:friendly()
-  const pellets=weapon?.pellets||role?.pellets||1
   // A basic rank fires quickly at close quarters. At longer ranges a body
   // hit wounds an ordinary watchman, leaving precision shots and veteran
   // marksmen valuable after a broadside. Player weapons use their own stats.
@@ -391,7 +398,7 @@ export function firearms(g,w,c,fx,melee,note){
     vel.add(new V(-dx*vel.z/len,Math.sin(yaw)*spread,dx*vel.x/len))
    }
    const shot={...b,vx:vel.x,vy:vel.y,vz:vel.z,shooter:u,owner,weapon,
-    damage,blast:role?.blast||0,ordinary,travel:0,
+    damage,pistol:!!pistol,blast:role?.blast||0,ordinary,travel:0,
     gravity:gravityOf(weapon),life:pistol?26/139:pellets>1?.25:rangeOf(weapon)/vel.length(),pierce:weapon?.pierce>=.7||role?.penetrate?1:0,
     against:t=>t.unit!==u&&(!u.actor||t.unit.actor!==u.actor)&&
      (!shot.passed||shot.passed!==(t.unit.actor||t.unit))}
@@ -758,6 +765,7 @@ export function firearms(g,w,c,fx,melee,note){
     const damage=b.damage?b.damage*hitScale(height)*falloff:undefined
     if(wound(hit.target,b.shooter,false,damage,b.weapon,end,height>=1.52)){
      ignite(hit.target,b)
+     if(hit.target.unit.role?.armor||hit.target.unit.gear?.armor)fx('spark',end,{x:0,y:1,z:0},.37)
      if(b.pierce>0){
       // Resume at impact next frame so even a second body inside this
       // frame's flight segment can intercept the weakened round.
@@ -775,6 +783,7 @@ export function firearms(g,w,c,fx,melee,note){
      if(d<b.blast&&!firstBlock(cover,end,chest))wound(t,b.shooter,false,(b.damage||56)*(1-d/b.blast))
     }
    }
+   g.traceShot?.(b,start,end,b.life<=0)
    if(b.life<=0)rounds.splice(i,1)
   }
  }
