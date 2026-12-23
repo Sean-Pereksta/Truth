@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newGame,classes,flagship,spawn,fleet,dist,pier} from './voyage.js'
-import {purchase,harbor,initYards,tickYards,yardReport,yardStatus} from './harbor.js'
+import {purchase,harbor,initYards,tickYards,yardReport,yardStatus,tavern,tavernRoster} from './harbor.js'
 
 test('An order charges once and launches once after saving and resuming',()=>{
   let g=newGame(),p=g.ports[0]
@@ -87,13 +87,6 @@ test('Recruitment uses the reserve first and rejects enemies, lost vessels and d
   assert.equal(g.gold,cash)
   assert.equal(g.reserve,1)
   purchase(g,p,'muster',s.id)
-  assert.equal(s.crew,classes[1].crew-1)
-  assert.equal(p.signing.hands,0)
-  assert.equal(g.gold,cash-16)
-  purchase(g,p,'reserve',1)
-  assert.equal(g.reserve,0)
-  g.t+=600
-  purchase(g,p,'muster',s.id)
   assert.equal(s.crew,classes[1].crew)
   assert.equal(g.reserve,0)
   assert.equal(g.gold,cash-24)
@@ -106,6 +99,53 @@ test('Recruitment uses the reserve first and rejects enemies, lost vessels and d
   assert.equal(g.gold,cash-24)
   assert.equal(foe.crew,classes[2].crew-6)
   assert.equal(s.crew,classes[1].crew-1)
+})
+
+test('Every tavern fills ordinary berths in one order without changing its specialist list',()=>{
+  const g=newGame(),s=flagship(g),max=classes[s.kind].crew
+  g.war=[]
+  for(const p of g.ports){
+    g.dock=p.id
+    const recruits=structuredClone(tavernRoster(g,p))
+    s.crew=1
+    g.gold=(max-1)*8
+    assert.match(tavern(g,p,s,'Hire'),/Fill crew/)
+    assert.match(tavern(g,p,s,'Hands'),/Fill crew/)
+    purchase(g,p,'muster',s.id)
+    assert.equal(s.crew,max,p.name)
+    assert.equal(g.gold,0)
+    assert.match(tavern(g,p,s,'Hands'),/disabled>Crew full/)
+    assert.deepEqual(tavernRoster(g,p),recruits)
+  }
+})
+
+test('An exhausted legacy tavern still supplies reserves and affordable crew without rerolling specialists',()=>{
+  const g=newGame(),p=g.ports[0],s=flagship(g),max=classes[s.kind].crew
+  p.signing={hands:0,list:[],until:g.t+420}
+  s.crew=max-12
+  g.gold=8*10+3
+  for(let i=0;i<6;i++)purchase(g,p,'reserve',1)
+  assert.equal(g.reserve,6)
+  assert.match(tavern(g,p,s,'Hire'),/No specialists left/)
+  assert.match(tavern(g,p,s,'Hands'),/Add 10 · 32 g/)
+  purchase(g,p,'muster',s.id)
+  assert.equal(g.gold,3)
+  assert.equal(g.reserve,0)
+  assert.equal(s.crew,max-2)
+  assert.match(tavern(g,p,s,'Hands'),/disabled>Need 8 g/)
+  purchase(g,p,'reserve',1)
+  purchase(g,p,'muster',s.id)
+  assert.equal(g.gold,3)
+  assert.equal(s.crew,max-2)
+  g.gold=24
+  purchase(g,p,'hire',1)
+  assert.equal(s.crew,max-1)
+  purchase(g,p,'hire',0)
+  purchase(g,p,'muster',s.id)
+  assert.equal(s.crew,max)
+  assert.equal(g.gold,8)
+  assert.deepEqual(p.signing.list,[])
+  assert.equal(p.signing.until,g.t+420)
 })
 
 test('All 19 available hulls have finite costs and build times, the four prize hulls are exclusive',()=>{

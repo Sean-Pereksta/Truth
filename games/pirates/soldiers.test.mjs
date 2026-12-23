@@ -59,7 +59,7 @@ test('Frigates and ships of the line muster separate, unobstructed stations acro
  }
 })
 
-test('Recruitment is finite per port, survives saves and restocks after ten minutes',()=>{
+test('Specialist recruitment is finite per port, survives saves and restocks after ten minutes',()=>{
  const g=newGame(),p=g.ports[0],s=flagship(g),gold=g.gold
  const list=tavernRoster(g,p).list.slice()
  assert.notDeepEqual(list,tavernRoster(g,g.ports[1]).list)
