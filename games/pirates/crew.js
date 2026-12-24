@@ -3,6 +3,7 @@
 import * as T from '../stonefall/three.module.js';
 import {combatPose} from './combat-pose.js';
 import {roleAt} from './soldiers.js';
+import {watchReload} from './armory.js';
 import {dutyCounts} from './duties.js';
 import {nextSection,scenery} from './scenery.js';
 import {breachDeck} from './voyage.js';
@@ -837,7 +838,7 @@ export function watchTargets(s){
   if(s.gunWatch)for(const gunner of s.gunWatch)if(gunner.actor?.visible)targets.push(gunner);
   return targets;
 }
-const watchCycle=m=>m.role?m.role.load+.4:4.3;
+const watchCycle=m=>(m.role?.load??watchReload)+.4;
 function targetSlot(s,w,target){
   if(target?.specialist?s.detachedMarks:detached(s,target?.index))return null;
   const slot=target?.specialist?w?.line.get(target.index):w?.people[target?.index];

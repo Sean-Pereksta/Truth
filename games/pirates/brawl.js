@@ -1,4 +1,5 @@
 import {raiseColors,wallAt} from './fort.js'
+import {firearmReload,infantryReload as loadSeconds} from './armory.js'
 import {organize,volleyReady} from './drill.js'
 import {dutyCounts,fallenHand} from './duties.js'
 // Self-contained boarding and shore-party simulation. All positions are local
@@ -410,7 +411,7 @@ export function musketHit(f,shooter,victim,power,emit=silent,friendlyFire=false)
   return before-victim.hp;
 }
 
-const loadSeconds=4.05, recoilSeconds=.28;
+const recoilSeconds=.28;
 function musketAIRecovery(u,dt){
   u.musket=true;
   if(u.recoil>0){
@@ -789,7 +790,7 @@ function ai(f,u,dt,emit){
     }
   }else u.path=null;
   if(f.t>=u.pistol&&u.orders!=='hold'&&d>3&&d<19&&lineOfFire(f,u,v)&&!friendInPath(f,u,v)){
-    u.pistol=f.t+6.5;u.next=f.t+1.45;
+    u.pistol=f.t+firearmReload(6.5);u.next=f.t+1.45;
     windup(u,v,true,14);return;
   }
   const riposte=u.counterUntil>f.t;

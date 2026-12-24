@@ -1,11 +1,13 @@
 import {readPad} from './pads.js'
+import {firearmReload,infantryReload} from './armory.js'
 import {assaultLimit,musketLimit} from './stations.js'
 
 // A specialty describes a fighting style. Veteran grades belong to the
 // occupant of a berth and remain independent of equipment and ship orders.
 const shot=(id,name,cost,description,coat,stats)=>({
  id,name,cost,description,coat,roster:'musketeers',style:'marine',damage:74,
- aim:.88,drift:1,range:96,load:4.05,cut:14,hp:74,speed:2.8,...stats
+ aim:.88,drift:1,range:96,cut:14,hp:74,speed:2.8,...stats,
+ load:stats.load==null?infantryReload:firearmReload(stats.load)
 })
 const blade=(id,name,cost,description,coat,style,stats)=>({
  id,name,cost,description,coat,roster:'assault',style,cut:18,hp:96,speed:3.5,...stats
@@ -89,8 +91,8 @@ export function decorateSoldier(u,s,r,i){
  return u
 }
 export const soldierOrders=[
- ['free','Fire at Will','Engage nearby threats independently.'],
- ['hold','Hold Fire','Keep powder dry. Melee defense stays active.'],
+ ['free','Fire at Will','Musketeers and top deck guns engage nearby threats.'],
+ ['hold','Hold Fire','Silence musketeers and top deck guns. Melee defense stays active.'],
  ['focus','Concentrate Fire','Shoot one enemy together.'],
  ['officers','Target Officers','Prioritize officers and enemy marksmen.'],
  ['defend','Defend Ship','Protect the stair and repel boarders.'],

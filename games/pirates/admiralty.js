@@ -15,7 +15,7 @@ import {collideShips,driftShip,towGrapple,avoidTraffic} from './collisions.js'
 import {linkedPair,towFleet} from './flotilla.js'
 import {ranks} from './tactics.js'
 import {tickConflicts} from './conflicts.js'
-import {manoeuvre,quarry} from './captains.js'
+import {manoeuvre,quarry,autoBroadsides} from './captains.js'
 import {relieveGunners} from './stations.js'
 import {shots} from './battle.js'
 import {tradeAim} from './command.js'
@@ -139,6 +139,7 @@ export function checkTravel(g,note){
 }
 function helmStep(g,f,world,near,dt,note){
  checkTravel(g,note)
+ if(f.sideOrders)autoBroadsides(g,f,near)
  for(let i=0;i<(g.fast?5:1);i++){
   if(g.dock!=null)f.sail=f.speed=f.spin=f.slip=0
   else if(g.course){

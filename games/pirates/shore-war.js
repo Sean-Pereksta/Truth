@@ -1,4 +1,5 @@
 import {boatTargets,destination} from './salvage.js'
+import {firearmReload,infantryReload} from './armory.js'
 import {active,classes,clamp,dist,enemy,flagship,hostile,local,point,wrap} from './voyage.js'
 import {begin,fightTick} from './brawl.js'
 import {dutyCounts} from './duties.js'
@@ -9,13 +10,14 @@ import {surrender,deliverChest} from './empire.js'
 import {alarm,square} from './fort.js'
 import {advanceCollapse} from './collapse.js'
 import {muster,postRanks} from './drill.js'
+import {passengers,leaveSeat,boatFalls,fallPoint,fallTime} from './boat-combat.js'
 
 const absence=()=>({hp:0,hero:true,stun:0,x:0,z:0,move:0})
 const noop=()=>{}
 const beachSlots=[-1,1,-2,2,-3,3,-4,4,-5,5]
 export const complement=s=>[1,1,1,2,2,3,3,4,4,3,4,6,5,6,7,8,9,10,10,12,5,14,18][s.kind]||1
 const boatTeam=()=>({crew:0,musketeers:0,assault:0,assaultBerths:8,musketBerths:8})
-export const count=t=>(t.crew||0)+(t.musketeers||0)+(t.assault||0)
+export const count=passengers
 export const ready=s=>Math.max(0,dutyCounts(s).free-4)+(s.musketeers||0)+(s.assault||0)
 const role=id=>specialties.find(r=>r.id===id)
 function transfer(a,b,limit,reserve=0){
@@ -76,7 +78,8 @@ export function leaveBattle(f){
 function unload(f,b,x,z,from){
  const t=b.team,k=t.musketeers?'musketeers':t.assault?'assault':'crew'
  const i=--t[k],job=t.squads?.[k]?.[i],grade=t.training?.[k]?.[i]
- place(f,{x,z,job,grade,team:k,variant:f.units.length,originId:b.source,foe:false,
+ const passenger=leaveSeat(b,k,true)
+ place(f,{x,z,job,grade,hp:passenger?.hp<70?passenger.hp:undefined,team:k,variant:f.units.length,originId:b.source,foe:false,
   entry:{x,z,from,t:0,duration:b.dock?2.35:1.45}})
 }
 function embark(g,s,p,limit,rescue=false,dock=false,loot=null){
@@ -204,12 +207,15 @@ function rescueBoat(g,b,s,dt){
  }
  if(!count(b.team))return true
  b.next=g.t+.47
+ const {musketeers,assault}=b.team
  if(!transfer(b.team,target,1))(b.rejected??=[]).push(target.id)
+ else leaveSeat(b,b.team.musketeers<musketeers?'musketeers':b.team.assault<assault?'assault':'crew')
  return !count(b.team)
 }
 function tickBoat(g,b,dt,note){
  const s=g.ships.find(v=>v.id===b.source),p=g.ports[b.goal]
- if(b.hp<=0){
+ if(b.abandonedAt!=null&&g.t-b.abandonedAt<1.5&&b.hp>0)return false
+ if(b.hp<=0||b.abandonedAt!=null){
   if(s&&!b.dock&&!b.salvaging)s.boatsLost=(s.boatsLost||0)+1
   g.emit?.('water',b,{x:0,y:1,z:0},1.7)
   return true
@@ -237,7 +243,7 @@ function tickBoat(g,b,dt,note){
   return false
  }
  if(!b.dock&&b.team.musketeers&&g.t>b.fire){
-  b.fire=g.t+5
+  b.fire=g.t+firearmReload(5)
   const v=(g.cuttings||[]).find(v=>enemy(g,b,v)&&v.hp>0&&dist(b,v)<67)||
    g.ships.find(v=>enemy(g,b,v)&&active(v)&&dist(b,v)<70)
   if(v){
@@ -336,7 +342,7 @@ export function shoreFire(g,p,f,dt){
   if(f.ordered&&u.drilled&&u.rank%2!==p.firingRank)continue
   if(!openLane(f,u,dx,dz,d))continue
   delete u.seaAim
-  u.shoreReady=g.t+5;u.action='fire';u.phase=0;u.recoil=.28;u.reload=u.role?.load||4.05
+  u.shoreReady=g.t+firearmReload(5);u.action='fire';u.phase=0;u.recoil=.28;u.reload=u.role?.load||infantryReload
   const barrel=u.role?.id==='pirate'||u.role?.id==='scout'?1.12:1.435
   const direction={x:dx*Math.cos(pitch),y:-Math.sin(pitch),z:dz*Math.cos(pitch)}
   const muzzle={x:start.x+barrel*direction.x,y:start.y+barrel*direction.y,z:start.z+barrel*direction.z}
@@ -376,6 +382,15 @@ export function updateLandings(g,dt,note=noop){
   let n
   while(q.left>0&&(n=embark(g,s,p,q.left,false,q.dock))){q.left-=n;if(q.dock)break}
   if(!q.left||!ready(s))delete s.landing
+ }
+ if(g.cuttings?.length||g.boatFalls?.length){
+  const falls=boatFalls(g)
+  for(let i=falls.length-1;i>=0;i--){
+   const v=falls[i]
+   if(g.t-v.at<fallTime)continue
+   falls.splice(i,1)
+   g.emit?.('water',fallPoint(v,1,g.waterHeight),{x:0,y:1,z:0},1.05)
+  }
  }
  if(g.cuttings)g.cuttings=g.cuttings.filter(b=>{
   const source=g.ships.find(s=>s.id===b.source),owner=g.captains?.[source?.owner]||g

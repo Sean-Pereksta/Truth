@@ -1,7 +1,8 @@
 import {shellContact} from './sightline.js'
 import {wallRay} from './wall-ray.js'
 import {salvo,joinSalvo,salvoOf,impact as recordImpact} from './impact.js'
-import {engagePort,hitCutter,shoreImpact,cutterAt,shoreCover} from './coastal-fire.js'
+import {engagePort,shoreImpact,shoreCover} from './coastal-fire.js'
+import {boatContact,strikeBoat} from './boat-combat.js'
 import {weapon,supports} from './batteries.js'
 import { active, breach, clamp, dist, enemy, breachDeck, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
@@ -196,7 +197,10 @@ export function siegeAim(s,target){
   return {yaw,elevation}
 }
 
-export function fire(g,s,side,target,emit=noop,mode='full'){
+export const sideMode=(s,side)=>s.sideOrders?.[side<0?'port':'starboard']||'command'
+
+export function fire(g,s,side,target,emit=noop,mode='full',range){
+  if(s.kind!==20&&sideMode(s,side)==='hold')return (side<0?'Port':'Starboard')+' guns holding fire · O for Orders'
   if(!active(s)||s.crew<1) return 'No gun crews available'
   if(g.t<s.disruptedUntil)return 'Gun crews recovering'
   const stamp=side<0?'lastPort':'lastStarboard'
@@ -250,7 +254,7 @@ export function fire(g,s,side,target,emit=noop,mode='full'){
     available.length=1
   }
   if(mode==='rolling')available.sort((a,b)=>a.z-b.z)
-  const sight=gunRange(s,ammo),report=flagship?salvo(side):null
+  const sight=range??gunRange(s,ammo),report=flagship?salvo(side):null
   for(const [i,gun] of available.entries()){
     if(i&&mode==='rolling'){
       gunState(s,gun.id).queued=true
@@ -519,7 +523,7 @@ export function flightTime(g,b){
     probe.x=b.x+b.vx*t;probe.z=b.z+b.vz*t;probe.y=b.y+(b.vy-.5*b.gravity*t)*t
   }
   function solid(){
-    return ships.some(s=>hullContact(s,probe,start))||cutterAt(g,probe)||
+    return ships.some(s=>hullContact(s,probe,start))||
       probe.y<=18&&ports.some(p=>shoreCover(g,p,probe))
   }
   for(let i=1;i<=steps;i++){
@@ -527,6 +531,7 @@ export function flightTime(g,b){
     sample(z)
     probe.travel=z*speed
     let fraction=deckContact(probe,start,ships)?.t??Infinity
+    if(g.cuttings?.length)fraction=Math.min(fraction,boatContact(g,start,probe)?.t??Infinity)
     if(g.sightCrew)fraction=Math.min(fraction,g.sightCrew(probe,start))
     if(probe.y<=19)for(const p of ports)
       fraction=Math.min(fraction,wallRay(p,start.x-p.x,start.y,start.z-p.z,probe.x-p.x,probe.y,probe.z-p.z))
@@ -556,7 +561,6 @@ function impact(g,b,emit,nearby,ports,from){
     hit(g,b,s,p,emit)
     return !b.rake
   }
-  if(hitCutter(g,b,emit))return true
   if(b.y>18)return false
   for(const p of ports){
     if(Math.abs(b.x-p.x)>p.r+5||Math.abs(b.z-p.z)>p.r+27)continue
@@ -621,8 +625,9 @@ export function shots(g,dt,emit=noop){
     else delete s.roll
   }
   if(!g.balls?.length||dt<=0) return
-  // Bounded substeps keep the fastest shot from tunneling through a cutter.
-  const steps=Math.ceil(dt*(g.cuttings?.length||g.ports.some(p=>p.battle)?110:50)), h=dt/steps
+  // Cutters now sweep the whole segment. Only an active siege needs the
+  // smaller coastal steps, even when an entire fleet launches lifeboats.
+  const steps=Math.ceil(dt*(g.ports.some(p=>p.battle)?110:50)), h=dt/steps
   // Hash large fleets only while shots are in flight. Overlap each
   // hull into adjacent cells so crossing a boundary never drops a hit.
   const coast=coastalCells(g.ports)
@@ -659,10 +664,12 @@ export function shots(g,dt,emit=noop){
         }
       }
       const nearby=cells?cells.get(sector(Math.floor(b.x/64),Math.floor(b.z/64)))||empty:g.ships
-      const contact=deckContact(b,from,nearby)
+      const cover=deckContact(b,from,nearby)
+      const boat=g.cuttings?.length?boatContact(g,from,b):null
+      const contact=boat&&boat.t<(cover?.t??Infinity)?boat:cover
       if(contact){
-        // Clip the body sweep at the first intact piece of cover. A sailor
-        // on the near side can be hit, but nobody behind it takes that hit.
+        // Stop at the first fitting, boat or passenger. Deck crews and a
+        // captain in a launch can still intercept the round before it.
         b.x=from.x+(b.x-from.x)*contact.t
         b.y=from.y+(b.y-from.y)*contact.t
         b.z=from.z+(b.z-from.z)*contact.t
@@ -670,6 +677,11 @@ export function shots(g,dt,emit=noop){
       const struck=g.hitCrew?.(b,from,body)
       if(struck&&!b.rake&&b.ammo!==7)endpoint=body
       if(contact&&(!struck||b.rake||b.ammo===7)){
+        if(contact.boat){
+          strikeBoat(g,contact,b,b,emit)
+          if([5,8,10].includes(b.ammo))fragment(g,b,emit,1)
+          b.life=0;break
+        }
         const {s,prop}=contact,hp=s.hp,burning=s.fire>0,prior=s.sceneryDamage?.[prop.id]||0
         hitScenery(g,contact,b,emit)
         s.lastStriker=b.source;s.struckAt=g.t

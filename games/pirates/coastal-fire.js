@@ -1,4 +1,4 @@
-import {rotaryBoatDamage} from './hull-damage.js'
+import {boatContact,strikeBoat} from './boat-combat.js'
 import {dist,enemy,hostile} from './voyage.js'
 import {alarm,wallAt,breakWall,works,mounted,bringDown} from './fort.js'
 import {impact,joinSalvo,salvoOf} from './impact.js'
@@ -14,21 +14,10 @@ export function engagePort(g,p,b){
   f.suppressed=f.t+3.6
  }
 }
-export function cutterAt(g,b){
- if(b.y>14)return false
- for(const v of g.cuttings||[]){
-  if(v.dock||v.hp<=0||Math.abs(b.y-v.y)>.98||Math.abs(b.x-v.x)>2.7||Math.abs(b.z-v.z)>2.7)continue
-  const x=b.x-v.x,z=b.z-v.z,c=Math.cos(v.a),s=Math.sin(v.a)
-  if(Math.abs(x*c-z*s)>1.17||Math.abs(z*c+x*s)>2.68)continue
-  return v
- }
- return false
-}
 export function hitCutter(g,b,emit){
- const v=cutterAt(g,b)
- if(!v)return false
- v.hp-=b.crewDamage?rotaryBoatDamage(b):([2,9].includes(b.ammo)?59:111)*b.power
- emit('wood',b,{x:0,y:1,z:0},.94)
+ const hit=boatContact(g,b,b)
+ if(!hit)return false
+ strikeBoat(g,hit,b,b,emit)
  return true
 }
 function keepAt(g,p,b,x,z){

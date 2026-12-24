@@ -138,14 +138,14 @@ test('Chambers belong to individual guns, partial reload cancels on a hit or wea
  assert.equal(h.loaded,0);assert.equal(enemy.hp,100)
  assert.ok(!gun.trigger(h))
  assert.ok(gun.reload(h));advance(2)
- assert.ok(double.reloadLeft>5&&double.reloadLeft<7)
+ assert.ok(Math.abs(double.reloadLeft-2)<.05)
  draw(3);advance(1)
  assert.equal(double.reloadLeft,0);assert.equal(double.rounds,0)
  draw(4);assert.ok(!gun.trigger(h))
  assert.ok(gun.reload(h));advance(1)
  musketHit(f,enemy,h,6)
  assert.equal(double.reloadLeft,0);assert.equal(h.loaded,0)
- advance(.25);assert.ok(gun.reload(h));advance(8.1)
+ advance(.25);assert.ok(gun.reload(h));advance(4.1)
  assert.equal(h.loaded,2)
 })
 test('Point of contact changes bullet damage and an ally in the lane can be hit',t=>{
@@ -242,6 +242,7 @@ test('The full flagship firing line can deliver individual volleys and reload ac
  Object.assign(s,{watchSide:1,musketeers:s.musketBerths,musketOrder:'Deck'})
  Object.assign(b,{watchSide:-1,musketeers:b.musketBerths,musketOrder:'Hold'})
  const scene=new Group(),arms=firearms(g,{}, {},quiet,quiet,quiet),fired=new Set()
+ let peakReloading=0
  for(const v of g.ships){
   v.view=new Group()
   v.view.position.set(v.x,0,v.z)
@@ -251,6 +252,7 @@ test('The full flagship firing line can deliver individual volleys and reload ac
   for(const v of g.ships)deckCrew(v.view,v,g.t,.04,2)
   scene.updateMatrixWorld()
   arms.prepare(null,null);arms.update(.04);g.t+=.04
+  peakReloading=Math.max(peakReloading,watchTargets(s).filter(u=>u.specialist&&u.reloading).length)
   for(const r of g.rounds){
    assert.notEqual(r.owner,b)
    if(r.shooter.specialist)fired.add(r.shooter.actor)
@@ -258,7 +260,7 @@ test('The full flagship firing line can deliver individual volleys and reload ac
  }
  assert.ok(s.musketBerths>=40)
  assert.ok(fired.size>=s.musketBerths*.85)
- assert.ok(watchTargets(s).filter(u=>u.specialist&&u.reloading).length>s.musketBerths*.7)
+ assert.ok(peakReloading>s.musketBerths*.7)
  assert.ok(b.musketeers>0&&b.musketeers<b.musketBerths)
 })
 
