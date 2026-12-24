@@ -12,7 +12,8 @@ export function seatPose(b,i,time){
  const slot=b.seats?.[i]?.slot??i,side=slot%2?1:-1
  const armed=i<b.team.musketeers,stroke=b.speed?Math.sin(time*4.8+b.id):0
  const recoil=Math.max(0,Math.min(1,1-(time-(b.seats?.[i]?.hitAt??-1))/.25))
- return {slot,side,x:side*.39,z:((slot>>1)-1.5)*.95,armed,stroke,recoil,lean:(armed?0:stroke*.13)+recoil*.19}
+ const rows=Math.ceil((b.capacity||8)/2)
+ return {slot,side,x:side*.39,z:((slot>>1)-(rows-1)/2)*Math.min(.95,3/(rows-1)),armed,stroke,recoil,lean:(armed?0:stroke*.13)+recoil*.19}
 }
 export function leaveSeat(b,team,last=false){
  if(!b.seats)return
@@ -58,6 +59,20 @@ export function boatContact(g,a,b){
    if(t>=limit)continue
    first={boat,t,i,seat,head:head<chest};limit=t
   }
+  const ship=boat.along
+  if(ship?.raiding){
+   if(ship.view?.parent)inverse.copy(ship.view.matrixWorld).invert()
+   else inverse.makeRotationY(ship.a).setPosition(ship.x,0,ship.z).invert()
+   start.copy(a).applyMatrix4(inverse);end.copy(b).applyMatrix4(inverse)
+   delta.subVectors(end,start)
+   for(const u of ship.raiding.units){
+    if(u.boat!==boat.id||!u.entry||u.hp<=0)continue
+    const chest=box(u.x,u.y+.87,u.z,.3,.53,.3)
+    const head=box(u.x,u.y+1.59,u.z,.18,.22,.18)
+    const t=Math.min(chest,head)
+    if(t<limit){first={boat,t,climber:u,head:head<chest};limit=t}
+   }
+  }
  }
  return first
 }
@@ -82,6 +97,19 @@ export function strikeBoat(g,hit,shot,p,emit){
  const player=small?(shot.shooter.hero?g:null):g.captains?.find(v=>v.flag===shot.source)??(shot.source!=null&&shot.source===g.flag?g:null)
  const hostile=player&&enemy(player,{faction:0,owner:player.seat},b)
  const up={x:0,y:1,z:0}
+ if(hit.climber){
+  const u=hit.climber
+  const loss=Math.min(u.hp,(shot.crewDamage??(small?shot.damage||70:140))*(head?2:1))
+  u.hp-=loss
+  emit('blood',p,up,u.hp?.85:1.5)
+  if(!u.hp){
+   const falls=boatFalls(g)
+   if(falls.length>=24)falls.shift()
+   falls.push({at:g.t,x:p.x,y:p.y,z:p.z,a:b.a,side:u.side,color:b.color,slot:u.variant,distance:2.12})
+  }
+  if(player)impact(player,p,loss,hostile?'hit':'friendly',{ball:shot,label:hostile?'Climber':'Friendly fire'})
+  return
+ }
  if(!seat){
   const damage=small?(shot.damage||70)*.016:shot.crewDamage?rotaryBoatDamage(shot):([2,9].includes(shot.ammo)?59:111)*shot.power
   const loss=Math.min(b.hp,damage)

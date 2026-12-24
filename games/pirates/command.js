@@ -1,3 +1,4 @@
+import {boardingPanel,boardingOrder} from './boarding-command.js'
 import {storesPanel,priorities} from './spoils.js'
 import {launchSeats} from './launch.js'
 import {lootOrder} from './salvage.js'
@@ -177,7 +178,7 @@ function ships(g,f){
   const summary=s=>classes[s.kind].name+' · '+Math.ceil(100*s.hp/s.max)+'% hull · '+s.crew+' crew · '+(s.kind===20?'1 siege gun':s.guns+' guns')
   let html='<h3>'+all.length+' vessels · '+all.reduce((n,s)=>n+s.crew,0)+' sailors · '+all.reduce((n,s)=>n+(s.kind===20?1:s.guns),0)+' guns</h3>'
   html='<div class="fleet-banner">'+html+'<button data-do="council:tab:missions">Captain missions ↗</button></div>'
-  if(escorts.length)html+=tactics(g,f,btn)
+  if(escorts.length)html+=tactics(g,f,btn,boardingPanel(g,true))
   html+=storesPanel(g)
   const preferences=id=>'<div class="atlas-line"><small>Salvage first</small>'+priorities.map((name,i)=>btn(name,'prefer'+i,id,(id?g.ships.find(s=>s.id===id).lootPreference??g.lootPreference??0:g.lootPreference??0)===i)).join('')+'</div>'
   html+=preferences(0)
@@ -264,6 +265,7 @@ export function tradeAim(g,s){
   return wharf
 }
 
+export const issueBoarding=(g,key,i)=>boardingOrder(g,key,i,release)
 export function issue(g,action,index=0){
   const i=Number(index),f=flagship(g)
   if(!Number.isInteger(i)||i<0||!f)return 'Order unavailable.'

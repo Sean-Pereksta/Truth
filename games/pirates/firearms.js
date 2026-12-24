@@ -1,7 +1,7 @@
 import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
 import {boatContact,strikeBoat} from './boat-combat.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
-import {marksmanSkill} from './volunteers.js'
+import {marksProfile} from './volunteers.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
 import {strikePlank,rotaryBoatDamage} from './hull-damage.js'
 import {burnWood,timberImpact} from './scenery.js'
@@ -288,7 +288,8 @@ export function firearms(g,w,c,fx,melee,note){
   const encounter=t.host.battle||fight
   const u=t.unit
   if(t.dead||u.hp===0)return false
-  const damage=power??(cannon?190:u.hero?58:108)
+  const shielded=t.watch&&u.specialist&&!cannon&&t.host.defenses?.screens
+  const damage=(power??(cannon?190:u.hero?58:108))*(shielded?.75:1)
   const before=t.watch?injuries.get(u.actor||u.gun)??65:u.hp
   function confirm(amount){
    if(!shooter.hero&&(!ball||ball.source!==g.flag))return
@@ -527,10 +528,6 @@ export function firearms(g,w,c,fx,melee,note){
   else if(h.reload>0){h.action='reload';h.phase=1-h.reload/reload}
   else{h.action=h.aiming||h.pull?'aim':'musket';h.phase=h.action==='aim'?1:0}
  }
- function marksProfile(u){
-  const skill=marksmanSkill(u.grade),r=u.role
-  return r?{range:r.range,ports:r.range*.81,spread:skill.spread*r.drift,lead:r.sniper?.95:r.volley?.67:skill.lead}:skill
- }
  // Build one list per firing ship, not a new hostility scan per barrel.
  // Claims and group sizes only last for this decision pass.
  function battlefield(s){
@@ -544,7 +541,9 @@ export function firearms(g,w,c,fx,melee,note){
    if(owner&&enemy(g,s,owner))deck.push(v)
   }
   for(const hull of cover)if(!hull.host.r&&enemy(g,s,hull.host))guns.push(hull)
-  return {deck,guns,claims:new Map(),focus:null}
+  const ordered=['Screen','Capture','Grapple','Assault','Raid','Board'].includes(s.task)&&s.orderTarget!=null
+  const priority=ordered&&guns.some(v=>v.host.id===s.orderTarget)?s.orderTarget:null
+  return {deck,guns,claims:new Map(),focus:null,priority}
  }
  function cluster(v){
   if(v.cluster!=null)return v.cluster
@@ -604,10 +603,13 @@ export function firearms(g,w,c,fx,melee,note){
     else if(v.unit.mount||v.unit.musket)rank*=.52
    }
    if(t.host.soldierOrder==='defend'&&v.host===t.host)rank*=.12
+   if(t.host.defense==='repel'&&(v.host===t.host||v.unit.launch))rank*=.05
+   if(t.host.role==='gunship'&&(v.unit.gun||v.unit.specialist))rank*=.7
    if(t.unit.role?.blast||t.unit.role?.pellets)rank*=.8**(cluster(v)-1)
    // Send long firing lines across the opposing deck. Keep a sight picture
    // stable through small movements rather than restarting every windup.
    if(t.host.soldierOrder!=='focus')rank+=(field.claims.get(v)||0)*(v.unit.hero?11:2.6)
+   if(field.priority!=null&&v.host.id===field.priority)rank-=300
    if(last?.key===(v.unit.actor||v.unit))rank-=6
    v.rank=rank
    if(rank<best){victim=v;best=rank}
@@ -635,6 +637,7 @@ export function firearms(g,w,c,fx,melee,note){
   let best=Infinity,target
   const from=worldPoint(t.host,t.unit,1.46)
   for(const {host:s,inverse} of field.guns){
+   if(field.priority!=null&&s.id!==field.priority)continue
    const p=t.feet.clone().applyMatrix4(inverse),side=p.x<0?-1:1
    if(Math.abs(p.x)>skill.ports+s.beam*.5||Math.abs(p.z)>skill.ports+s.length*.5)continue
    for(const gun of gunsOnSide(s,side)){
@@ -668,8 +671,8 @@ export function firearms(g,w,c,fx,melee,note){
    if(s.musketOrder==='Hold'||s.soldierOrder==='hold'||s.soldierOrder==='cover'){aiming.delete(u.actor);continue}
    let field=fields.get(s)
    if(!field){field=battlefield(s);fields.set(s,field)}
-   const ports=s.musketOrder==='Ports'||u.role?.sniper&&s.soldierOrder!=='officers'
-   const last=aiming.get(u.actor),skill=marksProfile(u)
+   const ports=s.defense!=='repel'&&(s.musketOrder==='Ports'||u.role?.sniper&&s.soldierOrder!=='officers')
+   const last=aiming.get(u.actor),skill=marksProfile(s,u)
    const aim=ports?gunTarget(t,field,skill,last)||deckTarget(t,field,skill,last):
     deckTarget(t,field,skill,last)||gunTarget(t,field,skill,last)
    if(!aim){aiming.delete(u.actor);continue}

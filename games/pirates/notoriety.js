@@ -1,4 +1,4 @@
-import {active,classes,dist,enemy,flagship,hostile,houses,spawn} from './voyage.js'
+import {active,classes,shipRank,dist,enemy,flagship,hostile,houses,spawn} from './voyage.js'
 import {launchSite} from './harbor.js'
 
 export const council=g=>g.council??={
@@ -36,7 +36,7 @@ export function infamy(g,attacker,points,reason){
    if(s.faction!==attacker.faction||!active(s)||s.warrant!=null)continue
    if(s===attacker||attacker.conflict&&s.conflict===attacker.conflict||
       attacker.wave&&attacker.wave===s.wave||attacker.guard!=null&&s.guard===attacker.guard){
-    s.warrant=id;w.tonnage+=s.kind+1
+    s.warrant=id;w.tonnage+=shipRank(s)+1
    }
   }
   c.warrants.push(w)
@@ -76,7 +76,7 @@ export function actionDetail(b){
 export function recordLoss(g,s){
  const killer=g.t-s.struckAt<60&&g.ships.find(q=>q.id===s.lastStriker)
  if(killer&&enemy(g,killer,s)){
-  infamy(g,killer,s.merchant?4:s.kind>10?2:1,'kills')
+  infamy(g,killer,s.merchant?4:shipRank(s)>10?2:1,'kills')
   const a=council(g).captains.find(a=>a.id===killer.commodore)
   if(a?.mission)a.mission.kills++
  }
@@ -97,7 +97,7 @@ export function settleWarrants(g,note){
   if(s.faction===w.faction&&active(s))continue
   const captured=!s.faction&&s.prize
   if(hostile(g,w)&&(captured||s.faction===w.faction&&g.t-s.lastHit<100)){
-   const base=Math.max(1,Math.round(bountyValue(w)*(s.kind+1)/w.tonnage))
+   const base=Math.max(1,Math.round(bountyValue(w)*(shipRank(s)+1)/w.tonnage))
    const coins=captured?Math.round(base*1.5):base
    g.gold+=coins
    w.paid=(w.paid||0)+coins;w.rewardAt=g.t

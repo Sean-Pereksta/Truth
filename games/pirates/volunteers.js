@@ -1,5 +1,6 @@
 import {active,flagship,hostile} from './voyage.js'
 import {assaultLimit,musketLimit} from './stations.js'
+import {roleAt} from './soldiers.js'
 
 // Grade 1 is the existing paid specialist. Missing training data in old
 // voyages and newly bought berths always means the regular grade.
@@ -12,7 +13,20 @@ export const fighterSkill=grade=>fighters[grade]||fighters[1]
 export const marksmanSkill=grade=>marksmen[grade]||marksmen[1]
 export const gradeAt=(s,role,i)=>s.training?.[role]?.[i]||1
 const grades=(s,role)=>Array.from({length:s[role]||0},(_,i)=>gradeAt(s,role,i))
-export const bestRange=s=>marksmanSkill(Math.max(1,...(s.training?.musketeers||[]))).range
+// Compute the bonus at the firing station. Transferring a veteran or
+// boarding another ship must never permanently change their weapon.
+export function marksProfile(s,u){
+ const skill=marksmanSkill(u.grade),r=u.role,k=1+(s.rangeBonus||0)
+ return {range:(r?.range??skill.range)*k,ports:(r?r.range*.81:skill.ports)*k,
+  spread:skill.spread*(r?.drift??1)*(1-(s.accuracyBonus||0)),
+  lead:r?.sniper?.95:r?.volley?.67:skill.lead}
+}
+export function bestRange(s){
+ let best=0
+ for(let i=0;i<s.musketeers;i++)
+  best=Math.max(best,roleAt(s,'musketeers',i)?.range||marksmanSkill(gradeAt(s,'musketeers',i)).range)
+ return Math.round((best||marksmanSkill(1).range)*(1+(s.rangeBonus||0)))
+}
 
 // Half the taverns have a school. Offset the pattern between regions so
 // crossing a border changes which towns have a sword master or a rifle line.

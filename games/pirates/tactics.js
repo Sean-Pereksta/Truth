@@ -1,4 +1,4 @@
-import {active,clamp,classes,dist,flagship,fleet,hostile,point} from './voyage.js'
+import {active,clamp,classes,dist,flagship,fleet,hostile,point,local} from './voyage.js'
 
 export const shapes=['Line ahead','Line abreast','Wedge','Defensive circle','Encirclement','Escort','Loose','Double line','Screen','Siege arc']
 export const signals=[
@@ -30,23 +30,29 @@ export const orderName=s=>orders.get(s.task)||(s.task==='Move'?'Move to mark':s.
 const escorts=g=>fleet(g).filter(s=>s.id!==g.flag&&active(s))
 const selected=g=>escorts(g).filter(s=>g.fleetIds?g.fleetIds.includes(s.id):!s.campaignOrder)
 const byId=(g,id)=>g.ships.find(s=>s.id===id&&active(s))
-const targetSignals=new Set(['Attack','Focus','Sails','Board','Capture'])
+for(const [key,label] of Object.entries({Raid:'Send raiders',Assault:'Full assault',Grapple:'Grapple & board',Screen:'Cover assault'}))orders.set(key,label)
+const targetSignals=new Set(['Attack','Focus','Sails','Board','Capture','Raid','Assault','Grapple','Screen'])
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 
 export function resetTactics(s){
  if(s.landing&&(s.campaignOrder||s.assaultedPort!=null))delete s.landing
  delete s.assaultedPort;delete s.area;delete s.waypoints;delete s.campaignOrder;delete s.search
  if(s.previousDeckOrder!=null){s.deckOrder=s.previousDeckOrder;delete s.previousDeckOrder}
- delete s.task;delete s.orderTarget;delete s.station;delete s.aiAmmo
+ delete s.raidDispatched;delete s.raidLane;delete s.task;delete s.orderTarget;delete s.station;delete s.aiAmmo
 }
-export function assign(g,task,release,mark,append=false){
- const list=selected(g)
+export function assign(g,task,release,mark,append=false,list=selected(g)){
  if(!list.length)return 'Select at least one escort'
  const target=byId(g,g.target),ward=byId(g,g.ward),post=g.ports[g.route]
  if(targetSignals.has(task)&&!hostile(g,target))return 'Select a hostile ship on the chart'
  if(task==='Protect'&&(!ward||ward.faction))return 'Choose a ship to protect'
  if((task==='Bombard'||task==='Blockade')&&!hostile(g,post))return 'Set a hostile fleet post on the world chart'
  const f=flagship(g)
+ const grapplers=list.filter(v=>task==='Grapple'||task==='Board'||task==='Capture'&&v.role==='galley')
+ // Give each pair its nearest rail, even when selection order is reversed.
+ for(let i=0;i<grapplers.length;i+=2){
+  const a=grapplers[i],b=grapplers[i+1]
+  if(b&&local(target,a).x<local(target,b).x)[grapplers[i],grapplers[i+1]]=[b,a]
+ }
  const spacing=Math.max(...list.map(s=>s.length))*1.36+10
  for(const [i,s] of list.entries()){
   if(append&&mark&&['Move','Advance'].includes(s.task)&&s.station){
@@ -63,7 +69,9 @@ export function assign(g,task,release,mark,append=false){
    s.station={x:center.x+r*Math.sin(phase),z:center.z+r*Math.cos(phase)}
   }
   s.mission='Follow';s.task=task
-  const deckOrder=({Sails:'Sails',Capture:'Crew',Board:'Crew',Focus:'Guns',Disengage:'Hold',Repair:'Hold'})[task]
+  const lane=grapplers.indexOf(s)
+  if(lane!==-1)s.raidLane=lane%2?-1:grapplers[lane+1]?1:Math.sign(local(target,s).x)||1
+  const deckOrder=({Sails:'Sails',Capture:'Crew',Board:'Crew',Grapple:'Crew',Screen:'Crew',Raid:'Crew',Assault:'Crew',Focus:'Guns',Disengage:'Hold',Repair:'Hold'})[task]
   if(deckOrder){s.previousDeckOrder=s.deckOrder||'Defend';s.deckOrder=deckOrder}
   if(targetSignals.has(task))s.orderTarget=target.id
   if(task==='Protect'&&s!==ward)s.orderTarget=ward.id
@@ -75,7 +83,7 @@ export function assign(g,task,release,mark,append=false){
    s.station=point({...mark,a:f.a},((i%cols)-(len-1)/2)*spacing,row*spacing)
   }
  }
- return orderName(list[0])+' · '+list.length+' escorts'
+ return orderName(list[0])+' · '+list.length+(list.length===1?' escort':' escorts')
 }
 export function tacticalOrder(g,action,i,release){
  switch(action){
@@ -218,7 +226,7 @@ function tacticalChart(g,f,k){
  if(chartMode.get(g))svg+='<circle id="place-zone" cx="'+x(g.chartAim||f)+'" cy="'+z(g.chartAim||f)+'" r="'+(g.zoneRadius||250)*k+'" stroke="#ffdb91" stroke-dasharray="7 3" fill="#edce7623"/>'
  return svg+'<rect id="sweep" fill="#97f0d11f" stroke="#97f0d1" stroke-width="2" width="0" height="0"/></svg>'
 }
-export function tactics(g,f,btn){
+export function tactics(g,f,btn,boarding=''){
  const list=selected(g),all=escorts(g),k=g.chartScale||.52,ward=byId(g,g.ward),target=byId(g,g.target)
  const summary=new Set(list.map(s=>(shapes[s.mission==='Line'?0:s.formation??g.formation??2])+' · '+orderName(s)))
  const line=html=>'<div class="atlas-line">'+html+'</div>'
@@ -233,7 +241,7 @@ export function tactics(g,f,btn){
  html+='<small>Engagement radius · metres</small>'+line(radii.map((v,i)=>'<button class="'+(v===radius?'on':'')+'" data-do="cmd:radius:'+i+'">'+v+'</button>').join(''))
  if(mode)html+=line(zone('Cancel',0,false)+btn('Place at crosshair','place'))
  html+='<div class="fleet-key"><i>◆ Escort</i>　<em>◆ Hostile</em>　◆ Flagship</div>'
- html+='</div></div><h3>Formation</h3>'+line(shapes.map((n,i)=>btn(n,'shape',i)).join(''))+line(['Standard','Open','Wide gaps'].map((n,i)=>btn(n,'gap',i)).join(''))+'<h3>Signals</h3>'+line(signals.map((a,i)=>btn(a[1],'signal',i)).join(''))
+ html+='</div></div>'+boarding+'<h3>Formation</h3>'+line(shapes.map((n,i)=>btn(n,'shape',i)).join(''))+line(['Standard','Open','Wide gaps'].map((n,i)=>btn(n,'gap',i)).join(''))+'<h3>Signals</h3>'+line(signals.map((a,i)=>btn(a[1],'signal',i)).join(''))
  html+='<h3>Divisions</h3><small>Ctrl + 1–9 saves, 1–9 recalls. A attack move · G defend · V battle near me · H hold · R regroup</small>'+line([0,1,2,3,4,5,6,7,8].map(i=>btn('Recall '+(i+1),'group',i,!g.fleetGroups?.[i]?.length)+btn('Save '+(i+1),'storeGroup',i)).join(''))
  html+=line([...new Set(all.map(s=>s.kind))].map(i=>btn(classes[i].name,'class',i)).join(''))
  const enemies=g.ships.filter(s=>hostile(g,s)&&active(s)&&dist(s,f)<600).sort((a,b)=>dist(a,f)-dist(b,f)).slice(0,6)

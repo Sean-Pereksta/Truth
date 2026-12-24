@@ -1,4 +1,4 @@
-import {active,classes,dist,flagship,hostile,houses,visitingPort} from './voyage.js'
+import {active,classes,shipRank,dist,flagship,hostile,houses,visitingPort} from './voyage.js'
 import {acquire,catalog,giveLoot,initArmory} from './armory.js'
 
 const names=['Elena Marín','Jules Picard','Isaac Shaw','Thérèse Vale','Solomon Gray','Maura Pike','Rafael Costa','Jonah Flint','Bess North','Lucien March','Inez Ward','Owen Reed']
@@ -14,19 +14,20 @@ const row=(line,detail,action)=>'<div class="row"><span>'+line+'<small>'+detail+
 // Offers are tied to existing hostile hulls. Visiting a second tavern cannot
 // reroll a captain's weapon or create a duplicate encounter in the world.
 function listing(s){
- const set=s.kind>=17?named:s.kind>=11?epic:rare
+ const set=shipRank(s)>=17?named:shipRank(s)>=11?epic:rare
  const captain=s.name==='Red Jack'?'Jack Redway':s.kind===19?'Admiral Vale':names[(s.kind+7*s.id)%names.length]
  const weapon=s.name==='Red Jack'?'dueling':set[(s.kind+s.id)%set.length]
- return {id:s.id,captain,weapon,faction:s.faction,coins:100+25*s.kind}
+ return {id:s.id,captain,weapon,faction:s.faction,coins:100+25*shipRank(s)}
 }
 function offers(g,p){
- const candidates=g.ships.filter(s=>s.faction&&active(s)&&hostile(g,s)&&!s.prize&&!s.merchant&&
+ const candidates=g.ships.filter(s=>s.faction&&active(s)&&hostile(g,s)&&!s.prize&&!s.merchant&&s.role!=='citadel'&&
   !Object.hasOwn(g.armory?.claims||{},claim(s.id))).sort((a,b)=>dist(p,a)-dist(p,b)||a.id-b.id)
  // Always show a nearby hunt first, with a heavier prize and a legendary hunt
  // if those ship types are still at sea and at war with the captain.
  const results=[]
  for(const minimum of [0,11,17,0,0]){
-  const target=candidates.find(s=>s.kind>=minimum&&!results.includes(s))
+  const admiral=minimum===17&&candidates.find(s=>s.kind===19&&!results.includes(s))
+  const target=admiral||candidates.find(s=>shipRank(s)>=minimum&&!results.includes(s))
   if(target)results.push(target)
   if(results.length===3)break
  }
@@ -125,7 +126,7 @@ export function bountyOfficer(g,u){
  if(!owner||!hostile(g,owner))return ''
  const ship=!owner.r
  const marked=ship&&g.bounty?.id===owner.id
- const item=giveLoot(g,marked||owner.kind>=12?'elite':'captain','officer:'+(ship?'ship:':'port:')+owner.id)
+ const item=giveLoot(g,marked||shipRank(owner)>=12?'elite':'captain','officer:'+(ship?'ship:':'port:')+owner.id)
  if(!item)return ''
  return (marked?g.bounty.captain+'’s officer':'Fallen officer')+' · '+item
 }

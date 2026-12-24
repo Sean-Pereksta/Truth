@@ -1,6 +1,8 @@
 // Secondary grapnels persist by ship ID. The two ends of the captain's
 // original grapple remain authoritative for the prize and its boarding zones.
 import {dist,active,enemy,flagship,local,point,wrap,clamp,hostile,classes,capacity,visitingPort} from './voyage.js'
+import {hookRange,haulTime,capital} from './grapple-watch.js'
+import {sendGrapplers,raidsOn} from './raid-boats.js'
 import {towGrapple,collideShips} from './collisions.js'
 import {swingRoute,clearLine} from './traversal.js'
 import {reinforce,recallReinforcements} from './boarding.js'
@@ -23,14 +25,21 @@ export const linkedPair=(a,b)=>!!a.moored?.has(b.id)
 export function grappleFleet(g,s,prey){
  if(g.captains?.some(v=>v!==g&&(v.flag===prey?.id||v.link===prey?.id)))return false
  if(!s||!prey||s===prey||!active(s)||!active(prey)||s.id===g.flag||s.id===g.link||prey.id===g.launchRaid||prey.id===g.cutOff||s.moored||s.detached||
-   touching(g,s.id).length||s.parts?.ropes>=1||prey.parts?.ropes>=1||
-   s.crew<5||s.castOffUntil>g.t||prey.castOffUntil>g.t||dist(s,prey)>55)return false
+   touching(g,s.id).length||s.parts?.ropes>=1||
+   s.crew<5||s.castOffUntil>g.t||prey.castOffUntil>g.t||dist(s,prey)>hookRange(s))return false
  const participant=belongs(g,prey)
- if(!participant&&(prey.id===g.flag||prey.moored||touching(g,prey.id).length||!enemy(g,s,prey)||prey.kind>=19))return false
+ const ordered=!s.faction&&s.orderTarget===prey.id&&['Board','Capture','Grapple'].includes(s.task)
+ // The two sides of a prize can be winched independently. Never allow a
+ // third hull to use an AI-only casualty roll to steal a contested ship.
+ if(!participant){
+  if(prey.id===g.flag||!enemy(g,s,prey)||prey.detached||capital(prey)&&!ordered)return false
+  if(!ordered&&(prey.moored||touching(g,prey.id).length||raidsOn(g,prey)))return false
+  if(ordered&&touching(g,prey.id).some(t=>!t.ordered||t.base!==prey.id))return false
+ }
  if(participant&&(g.t<g.winched||s.faction&&s.faction!==g.league&&!hostile(g,s)))return false
  const side=local(prey,s).x<0?-1:1
  if(full(g,prey,side))return false
- const t={base:prey.id,ship:s.id,side,grappleAt:g.t,winched:g.t+1.65,next:g.t+3,party:participant?g.link:null}
+ const t={base:prey.id,ship:s.id,side,ordered,anchorDamaged:prey.parts?.ropes>=1,grappleAt:g.t,winched:g.t+haulTime(s),next:g.t+3,party:participant?g.link:null}
  ;(g.tethers??=[]).push(t)
  moor(prey,s.id);moor(s,prey.id)
  return true
@@ -50,6 +59,9 @@ function release(g,t){
  if(f&&b)recallReinforcements(f,b)
  for(const next of g.tethers)if(next.base===t.ship)release(g,next)
 }
+export function releaseEscort(g,s){
+ for(const t of touching(g,s.id))if(t.ship===s.id&&t.party==null)release(g,t)
+}
 export function leaveNetwork(g){
  for(const t of [...g.tethers||[]])if(t.party!=null&&g.tethers.includes(t))release(g,t)
  delete g.boarding
@@ -65,7 +77,10 @@ function musterSupport(g){
  let pair,nearest=52
  for(const a of g.ships){
   if(g.captains&&(!a.faction&&a.owner!==g.seat||g.captains.some(c=>c.flag===a.id||c.link===a.id))||!active(a)||a.moored||a.crew<5||core.includes(a)||a.castOffUntil>g.t||a.mission==='Trade')continue
+  if(!a.faction&&(a.role==='gunship'||['Screen','Raid','Assault','Disengage'].includes(a.task)))continue
+  if(a.faction&&g.incoming)continue
   for(const b of extended){
+   if(a.faction&&b.id===g.flag)continue
    const d=dist(a,b)
    if(d>=nearest||full(g,b,local(b,a).x<0?-1:1))continue
    if(a.faction&&a.faction!==g.league&&!hostile(g,a))continue
@@ -87,6 +102,17 @@ function routeToDeck(g,s,host){
   chain.push(route);s=next
  }
  return s===host?chain:null
+}
+function coordinatedWave(g,t,target,source,note){
+ if(g.t<t.next||g.t<t.winched)return
+ const n=g.t-t.grappleAt>100?0:sendGrapplers(g,source,target,t.side)
+ if(!n){
+  release(g,t)
+  source.raidDispatched=true
+  return
+ }
+ t.sent=true;t.next=g.t+(source.role==='galley'?3.7:5)
+ note(source.name+' · '+n+' crossing to '+target.name)
 }
 function resolveRaid(g,t,a,b,note){
  if(g.t<t.next)return
@@ -116,16 +142,27 @@ export function towFleet(g,dt,note=()=>{}){
  for(const t of [...g.tethers]){
   if(!g.tethers.includes(t))continue
   const a=byId(g,t.base),b=byId(g,t.ship)
+  // If the captain joins a fleet assault, surviving escorts reinforce
+  // the same live encounter instead of running a second capture.
+  if(a&&b&&t.ordered&&t.party==null&&grappled(g)&&a.id===g.link){
+   if(t.side===-g.side||b.detached){release(g,t);continue}
+   t.party=g.link;t.sent=false
+  }
   if(!a||!b||a.id===g.launchRaid||b.id===g.launchRaid||a.id===g.cutOff||b.id===g.cutOff||!active(a)||!active(b)||
-     a.parts?.ropes>=1||b.parts?.ropes>=1||t.party!=null&&(!grappled(g)||t.party!==g.link)||
-     t.party==null&&(primary(g,a)||primary(g,b)||!enemy(g,a,b))||dist(a,b)>85){
+     a.parts?.ropes>=1&&!t.anchorDamaged||b.parts?.ropes>=1||t.party!=null&&(!grappled(g)||t.party!==g.link)||
+     t.party==null&&(primary(g,a)||primary(g,b)||!enemy(g,a,b))||dist(a,b)>Math.max(85,(a.length+b.length)*.64)){
    release(g,t);continue
   }
+  t.anchorDamaged=a.parts?.ropes>=1
   moor(a,b.id);moor(b,a.id)
-  if(t.party==null){
-   const world={...t,t:g.t,flag:g.flag,link:b.id,emit:g.emit,dock:g.dock}
+  if(t.party==null&&t.ordered&&(!['Capture','Board','Grapple'].includes(b.task)||b.orderTarget!==a.id)){
+   release(g,t);continue
+  }
+  if(t.party==null&&(!t.ordered||g.tethers.find(v=>v.base===a.id)===t)){
+   const world={...t,incoming:true,t:g.t,flag:g.flag,link:b.id,emit:g.emit,dock:g.dock}
    towGrapple(world,a,b,dt);t.winched=world.winched
-   if(g.t>=t.winched)resolveRaid(g,t,a,b,note)
+   if(t.ordered)coordinatedWave(g,t,a,b,note)
+   else if(g.t>=t.winched)resolveRaid(g,t,a,b,note)
    continue
   }
   // A second winch must not displace the primary tow. Preserve its motion
@@ -147,6 +184,7 @@ export function towFleet(g,dt,note=()=>{}){
    }
   }
   if(d>.48||Math.abs(turn)>.05){t.winched=g.t+.12;continue}
+  if(t.party==null){coordinatedWave(g,t,a,b,note);continue}
   const f=g.boarding
   if(!f||!f.released||t.sent||g.t<t.winched||g.t<g.winched)continue
   const route=routeToDeck(g,b,f.host)

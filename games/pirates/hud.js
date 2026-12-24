@@ -144,6 +144,8 @@ export function renderHUD(put,ctx,deck,names){
    statusLine.push(count+(count===1?' lifeboat':' lifeboats'))
   }
  }
+ if(g.hookWarning)info='<em>⚓ Enemy grapples in '+Math.max(0,Math.ceil(g.hookWarning.cast-g.t))+' s · Sail clear or fortify</em>'
+ if(g.incoming&&l&&!cutOff&&!hero?.level)statusLine.push(g.cutAt?'Cutting lines · '+Math.ceil(Math.max(0,g.cutAt-g.t))+' s':'G · Cut enemy lines')
  if(info)statusLine.push(info)
  if(!info&&!hero&&ctx.objective)statusLine.push(ctx.objective)
  put('#combat',statusLine.join(' <span class="sep">·</span> '))

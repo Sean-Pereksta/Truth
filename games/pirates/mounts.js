@@ -51,7 +51,8 @@ export function gunnerPost(v){
 export function deckGuns(s){
  if(s.topGuns)return s.topGuns
  if(!s.deck||s.kind==null)return []
- const list=s.topGuns=[],n=batteries[s.kind],v=swivels[s.kind]
+ const list=s.topGuns=[],n=s.role?({raider:2,galley:2,gunship:0,citadel:20})[s.role]:batteries[s.kind],
+  v=s.role?({raider:2,galley:4,gunship:2,citadel:12})[s.role]:swivels[s.kind]
  if(s.kind===20){
   list.push({id:'top0',type:'siege',x:0,z:-.425*s.length,width:2.8,depth:5.3,height:2.08,
    base:0,yaw:0,elevation:-.012,load:0,ready:0,damage:0})
@@ -67,7 +68,7 @@ export function deckGuns(s){
  for(const side of [-1,1]){
   const count=Math.floor((v+(side===1?1:0))/2)
   const normal=-side*Math.PI/2
-  if(count)add(s.kind>=17?'repeater':'light',side,.166,side*.65,true)
+  if(count)add((s.role?s.role==='citadel':s.kind>=17)?'repeater':'light',side,.166,side*.65,true)
   if(count>=2)add('heavy',side,-.245,normal)
   if(count>=3)add('grape',side,.351,normal)
   if(count>=4)add('light',side,-.143,normal)
