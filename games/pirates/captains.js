@@ -3,6 +3,9 @@ import {alarm} from './fort.js'
 import {infamy} from './notoriety.js'
 import {active,bearing,clamp,dist,enemy,hostile,local,navigate,pier,point,rate,speed,turn,wrap} from './voyage.js'
 import {broadside,fire,maxGunRange,batteryReadiness,sideMode} from './battle.js'
+import {capital,hookRange} from './grapple-watch.js'
+import {sendRaid,raidsOn} from './raid-boats.js'
+import {bestRange} from './volunteers.js'
 import {grappleFleet} from './flotilla.js'
 import {personality,strategicVolley} from './conflicts.js'
 import {resetTactics,station,areaTarget} from './tactics.js'
@@ -11,7 +14,7 @@ import {coast} from './regions.js'
 const standOff={Hunter:114,Brawler:83,Marksman:221,Boarder:96,Destroyer:126,Raider:92,Admiral:171,Defensive:141,Coward:155,Veteran:172}
 const estimates=new WeakMap()
 const threatened=s=>s.hp<s.max*.22||s.flood>.61||s.fire>.54
-const attackOrders=new Set(['Attack','Focus','Sails','Capture','Board'])
+const attackOrders=new Set(['Attack','Focus','Sails','Capture','Board','Raid','Assault','Screen','Grapple'])
 const passive=new Set(['Disengage','Repair','Regroup','Move'])
 
 // The lookout's estimate is an ID and a short-lived bearing, never a copy
@@ -22,7 +25,7 @@ export function quarry(g,s,f,near,world){
   if(target&&active(target)&&enemy(g,s,target)&&!(target===f&&g.dock!=null))return target
   if(!target||!active(target)||!enemy(g,s,target))delete s.bountyHunter
  }
- if(s.faction&&s.legend>=20){
+ if(s.faction&&(s.legend>=20||s.role==='citadel')){
   // A hunt belongs to the captain who accepted it. Small escorts cannot
   // drag the prize to the other end of the world while the flagship is away.
   s.personality=s.kind===20?'Marksman':s.kind===21?'Admiral':'Veteran'
@@ -31,7 +34,7 @@ export function quarry(g,s,f,near,world){
    s.focusId=f.id
    return f
   }
-  const target=near.find(b=>!b.faction&&b!==f&&active(b)&&dist(s,b)<275&&(!s.lair||dist(s.lair,b)<680))
+  const target=near.find(b=>!b.faction&&b!==f&&active(b)&&enemy(g,s,b)&&dist(s,b)<275&&(!s.lair||dist(s.lair,b)<680))
   s.focusId=target?.id
   return target
  }
@@ -118,7 +121,7 @@ export function autoBroadsides(g,s,near){
   if(sideMode(s,side)!=='auto'||!batteryReadiness(g,s,side,g.decks).ready)continue
   let target,range=maxGunRange(g.ammo)
   for(const b of near){
-   if(b===s||!active(b)||!enemy(g,s,b))continue
+   if(b===s||!active(b)||!enemy(g,s,b)||raidsOn(g,b))continue
    const aim=broadside(s,b)
    if(aim.side!==side||!aim.aligned||aim.distance>maxGunRange(g.ammo))continue
    if((b.id!==g.target&&aim.distance>range)||!clearShot(s,b,near,g))continue
@@ -131,8 +134,8 @@ export function autoBroadsides(g,s,near){
 
 function ammunition(s,b,d,role){
  if(s.task==='Sails')return 1
- if(s.task==='Board'||s.task==='Capture'||role==='Boarder')return b.rig>.47||d>115?1:2
- if(s.kind>=21){
+ if(s.task==='Board'||s.task==='Capture'||s.task==='Grapple'||role==='Boarder')return b.rig>.47||d>115?1:2
+ if(capital(s)&&s.kind>=21){
   if(d<126)return 4
   if(d<207&&b.speed>7&&b.rig>.65)return 6
   if(s.kind===22&&b.fire<.09&&b.flood<.12&&d<226)return 3
@@ -158,10 +161,11 @@ function broadsideOrder(g,s,f,b,d,near,role){
  const aim=ballisticLead(s,b,d,role)
  const {side,aligned}=broadside(s,aim)
  s.watchSide=side
- if(aligned&&sideMode(s,side)!=='hold'&&d<265&&g.t>9&&!(b===f&&g.dock!=null)&&
+ const hold=!s.faction&&(s.task==='Screen'||s.task==='Raid'||s.task==='Assault'||b.id===g.link||raidsOn(g,b))
+ if(!hold&&aligned&&sideMode(s,side)!=='hold'&&d<265&&g.t>9&&!(b===f&&g.dock!=null)&&
   g.t-s[side<0?'lastPort':'lastStarboard']>=rate(s)&&clearShot(s,b,near,g)){
   const officer=s.campaignOrder&&g.council?.captains.find(a=>a.id===s.commodore)
-  const step=officer?Math.max(2,Math.round((110-officer.gunnery)*.16)):s.kind>=21?3:role==='Marksman'||role==='Veteran'?5:role==='Admiral'?12:25
+  const step=officer?Math.max(2,Math.round((110-officer.gunnery)*.16)):capital(s)&&s.kind>=21?3:role==='Marksman'||role==='Veteran'?5:role==='Admiral'?12:25
   s.gunRange=Math.max(50,step*Math.round(dist(s,aim)/step))
   if(dist(s,f)>430&&dist(b,f)>430)strategicVolley(g,s,b,side)
   else fire(g,s,side,b,g.emit)
@@ -336,7 +340,7 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
  else s.order='Battle'
  // A flagship has enough hands to work the bilge, plug leaks and keep
  // its batteries in action. Leave a reserve even after heavy casualties.
- if(!ally&&s.kind>=19){
+ if(!ally&&capital(s)){
   const damaged=s.order==='Repair'||s.flood>.01||s.parts?.wheel>.35||s.parts?.pumps>.35
   if(damaged&&s.crew>=9){
    const team=Math.min(3*s.rows,Math.floor(s.crew/4))
@@ -344,7 +348,7 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
    s.order='Battle'
   }else if(s.assignments?.automatic)delete s.assignments
  }
- if(!ally&&(s.legend>=20||s.kind===19)){
+ if(!ally&&capital(s)){
   if(!b){
    if(s.kind===19)return false
    if(giveSeaRoom(g,s,dt))return true
@@ -418,11 +422,55 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
   if(ally&&!['Patrol','Trade','Siege'].includes(s.mission)){formUp(g,s,f,rank,dt,near);return true}
   return false
  }
+ if(ally&&s.orderTarget===b.id&&['Raid','Assault','Grapple','Board','Capture','Screen'].includes(task)){
+  // A capture signal dispatches one wave per hull. Reissuing it is the
+  // captain's decision, so loitering ships cannot empty their reserves.
+  const capture=task==='Capture'
+  const boats=task==='Raid'||task==='Assault'||capture&&s.role!=='gunship'&&s.role!=='galley'
+  const hook=task==='Grapple'||task==='Board'||capture&&(s.role==='galley'||!s.role&&s.length<34)
+  if(boats&&!s.raidDispatched&&d<=235){
+   if(sendRaid(g,s,b,task!=='Raid'))s.raidDispatched=true
+  }
+  if(hook&&!s.raidDispatched){
+   const side=b.id===g.link?g.side:s.raidLane||Math.sign(local(b,s).x)||1
+   const engaged=g.tethers?.some(t=>t.base===b.id&&t.side===side)
+   const here=local(b,s)
+   if(!engaged&&d<=hookRange(s)&&(here.x*side>0||b.id!==g.link&&!g.tethers?.some(t=>t.base===b.id))){
+    s.order='Board'
+    if(grappleFleet(g,s,b))return true
+   }
+   if(!engaged){
+    // Pass around a long bow or stern when assigned the far rail.
+    const wide=here.x*side<0
+    const z=wide?(Math.sign(here.z)||side)*.74*(b.length+s.length):0
+    const x=side*((s.beam+b.beam)*.5+12)
+    navigate(g,s,point(b,wide&&Math.abs(here.z)<.68*(b.length+s.length)?here.x:x,z),dt,3)
+    if(d<95)s.sail=Math.min(.62,s.sail)
+    return true
+   }
+  }
+  // Keep a clear field for the marksmen and leave both rails open.
+  const reach=s.musketeers?Math.max(62,bestRange(s)*.8):145
+  const radius=Math.max(reach,.52*b.length+s.beam+12)
+  s.watchSide=local(s,b).x<0?-1:1
+  if(d>radius+14)navigate(g,s,b,dt,radius-15)
+  else{
+   turn(s,bearing(s,b)+s.watchSide*Math.PI/2,dt)
+   s.sail=d<radius*.7?.7:.16
+  }
+  return true
+ }
  if(s.kind===20&&task!=='Capture'&&task!=='Board'){
   trainKraken(g,s,f,b,dt,near);return true
  }
- const board=task==='Capture'||task==='Board'||role==='Boarder'||role==='Raider'&&b.kind===8
- const reach=task==='Distance'?228:board?53:standOff[role]
+ const incoming=!ally&&b===f&&s.id===g.hookWarning?.id
+ if(incoming){
+  navigate(g,s,point(f,(Math.sign(local(f,s).x)||1)*(.5*(s.beam+f.beam)+15),0),dt,6)
+  if(d<hookRange(s))s.sail=Math.min(s.sail,.21)
+  return true
+ }
+ const board=role==='Boarder'||role==='Raider'&&b.kind===8
+ const reach=task==='Distance'?228:s.role==='gunship'?Math.max(75,bestRange(s)*.78):board?53:standOff[role]
  const courage=role==='Coward'?.68:role==='Brawler'?.09:.2
  if(!ally&&(s.merchant||s.hp<s.max*courage||s.flood>.7)&&s.guard==null&&d<210){
   retreat(g,s,b,dt);return true
@@ -430,12 +478,9 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
  if(ally&&threatened(s)&&d<115&&task!=='Capture'){
   retreat(g,s,b,dt);return true
  }
- if(!ally&&b===f&&d<48&&s.kind!==19&&s.crew>f.crew*.7&&s.crew>6&&g.dock==null&&g.link==null&&g.t>(g.repelled||0)&&!f.sinking){
-  g.invasion=s.id
- }
- if(board&&d<55&&s.crew>=5){
+ if(board&&b!==f&&d<hookRange(s)&&s.crew>=5){
   s.order='Board'
-  if((task==='Capture'||s.crew>b.crew*.68||b.id===g.link)&&grappleFleet(g,s,b))return true
+  if((s.crew>b.crew*.68||b.id===g.link)&&grappleFleet(g,s,b))return true
  }
  if(s.kind===20){navigate(g,s,b,dt,37);return true}
  const heading=broadsideOrder(g,s,f,b,d,near,role)

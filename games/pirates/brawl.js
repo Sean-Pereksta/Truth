@@ -65,7 +65,7 @@ export function begin(host,flag,hero,island=false,opponent=host,staging=false){
   const solo=island&&hero.ashore;
   const regulars=solo?0:island?min(10,boardingHands(flag)):boardingHands(flag);
   const defenders=island?min(13,4+host.level+ceil(host.fort*.036))
-    :available(opponent.crew,min(14,ceil(2+Math.sqrt(opponent.crew)*.61)));
+    :available(opponent.crew,min(opponent.role==='citadel'?20:14,ceil(2+Math.sqrt(opponent.crew)*.61)));
   const allies=regulars+(solo?0:island?min(8,boardingAssault(flag)):boardingAssault(flag));
   const foes=defenders+(island?0:boardingAssault(opponent));
   const zones=(island?['Quay','Market','Fort']:['Helm','Guns','Bow']).map((name,i)=>({
@@ -374,7 +374,11 @@ function hurt(f,u,v,power,shot,emit){
       v.brace=0;stagger(v,.85);
     }else{blocked=true;power*=.36;}
   }
-  if(!v.hero&&u.hero&&v.role?.armor)power*=1-clamp(v.role.armor,0,.65)*(1-(u.weapon?.pierce||0));
+  if(!v.hero&&v.role?.armor)power*=1-clamp(v.role.armor,0,.65)*(1-(u.weapon?.pierce||0));
+  if(!v.hero&&f.host&&v.origin===f.host&&!f.island){
+    if(f.host.defenses?.hatches&&Math.hypot(v.x,v.z-.22*f.host.length)<3)power*=.75;
+    if(shot&&v.specialist&&f.units.some(m=>m.role?.shield&&m.foe===v.foe&&sameDeck(v,m)&&dist(v,m)<2.5))power*=.68;
+  }
   const damage=Math.round(power*(!u.foe&&f.rallied>0?1.33:1));
   v.hp=max(0,v.hp-damage);
   // Spawn the wound before knockback. Guard chip keeps the parry effect alone.
@@ -424,7 +428,8 @@ function musketAIRecovery(u,dt){
 }
 function musketAI(f,u,v,d,dt,emit){
   const role=u.role,load=role?.load||loadSeconds;
-  const range=role?.pellets?13:role?.sniper?69:role?.id==='pirate'?17:39;
+  const home=u.specialist&&u.host===u.origin?u.host:null;
+  const range=(role?.pellets?13:role?.sniper?69:role?.id==='pirate'?17:39)*(1+(home?.rangeBonus||0));
   const press=f.t>10&&!f.units.some(m=>m.hp&&m.foe===u.foe&&!m.marksman)&&
     f.units.find(m=>m.hp&&m.foe===u.foe)===u;
   const close=role?.bayonet&&u.reload?8:role?.pellets&&!u.reload?1.95:3.25;
@@ -460,7 +465,7 @@ function musketAI(f,u,v,d,dt,emit){
   if(f.t<u.ready)return true;
   if(u.aimAt!==v||!sameDeck(u,u.aimAt)){
     u.aimAt=v;u.aimTime=0;
-    const spread=role?.drift||1;
+    const spread=(role?.drift||1)*(1-(home?.accuracyBonus||0));
     u.sight={x:v.x,y:v.y,z:v.z,yaw:drift(.043*spread),rise:drift(.017*spread)};
   }
   const sight=u.sight,duration=role?.aim||.73+.075*(u.variant%4);
@@ -659,7 +664,11 @@ function think(f,u){
   }
   if(next==='stay')u.goal=u.post;
   else if(next==='follow'&&sameDeck(u,f.hero)&&dist(u,f.hero)>3.3)u.goal=f.hero;
-  else if(!f.island&&(next==='defend'||u.role?.pellets&&d>13)){
+  else if(u.role?.shield&&s===f.host&&d>3){
+    const ally=f.units.find(m=>m.specialist&&m.foe===u.foe&&sameDeck(u,m)&&dist(u,m)<7);
+    if(ally&&dist(u,ally)>1.25)u.goal=ally;
+  }else if(!f.island&&(next==='defend'||u.role?.pellets&&d>13||s===f.host&&
+    s.defense!=='repel'&&(u.role?.guardian||s.defense==='fortify'&&u.variant%3===0)&&d>4&&f.foes>1)){
     u.goal=freePoint(u.host,u.level||0,u.side*1.68,u.host.length*.22-1.68);
   }else if(u.style==='marine'&&u.leader&&u.leader.hp<u.leader.max*.63&&dist(u,u.leader)>2.4){
     u.goal=u.leader;
@@ -860,22 +869,25 @@ export function fightTick(f,dt,emit=silent){
   }
   // Include relief still coming up the stairs. Hull casualties and the
   // regular watch count are separate from the fighters we must defeat.
+  const reserves=boarding?f.guardReserve?.length||0:0;
   if(boarding||f.cutOff)f.foes=f.members.filter(u=>u.foe&&u.hp>0).length;
   if(f.cutOff){
     // No surrender or simultaneous-death prize once the return line is gone.
     if(!h.hp)f.result='lose';
-    else if(aboard&&!f.foes){f.result='win';emit('victory',h);}
+    else if(aboard&&!f.foes&&!reserves){f.result='win';emit('victory',h);}
     return f.result;
   }
-  f.resolve=max(0,100-82*(f.starting-f.foes)/max(1,f.starting)-held*23);
+  const citadel=boarding&&f.host.role==='citadel';
+  f.resolve=max(0,100-82*(f.starting-f.foes)/max(1,f.starting+reserves)-held*(citadel?9:23));
   // A simultaneous final hit still wins on the prize. A captain who
   // drowns before getting back aboard cannot claim it.
   const remote=f.sent&&h.host===f.flag&&!h.swimming&&!h.swing;
   const foothold=remote&&f.units.some(u=>!u.foe&&u.hp>0&&u.host===f.host&&!u.swimming);
   if(remote&&!f.members.some(u=>!u.foe&&u.hp>0))return f.result='lose';
-  const cleared=boarding&&aboard&&!f.foes;
+  const cleared=boarding&&aboard&&!f.foes&&!reserves;
   if(!h.hp&&!cleared)f.result='lose';
-  else if((aboard||foothold||f.defending)&&(!f.foes||(held>=2&&f.resolve<=0))){
+  else if((aboard||foothold||f.defending)&&(!f.foes&&!reserves||
+    (held>=(citadel?3:2)&&(!citadel||!reserves)&&f.resolve<=0))){
     f.surrendered=f.foes>0;
     f.resolve=0;f.result='win';emit('victory',h);
   }

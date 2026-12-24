@@ -6,21 +6,22 @@ import {floor,ground,shore} from './islands.js'
 
 // Davits store an empty-slot mask rather than a count. Recovering the port
 // boat on a two-boat ship must not make the starboard one disappear.
-export const boatCapacity=s=>s?.length>=54?2:s?.length>=34?1:0
+export const boatCapacity=s=>s?.boats??(s?.length>=54?2:s?.length>=34?1:0)
 export function launchSeats(s,includeEmpty=false){
  const seats=[]
  for(let index=0;index<boatCapacity(s);index++){
-  const side=index?1:-1,empty=!!((s.emptyDavits||0)&(1<<index))
-  if(!empty||includeEmpty)seats.push({index,side,empty,x:side*(s.beam*.5+.95),y:s.deck+.6,z:-s.length*.14,a:0})
+  const side=index%2?1:-1,empty=!!((s.emptyDavits||0)&(1<<index))
+  const z=-s.length*.14+(index>>1)*Math.max(5.2,s.length*.14)
+  if(!empty||includeEmpty)seats.push({index,side,empty,x:side*(s.beam*.5+.95),y:s.deck+.6,z,a:0})
  }
  return seats
 }
 export const launchSeat=s=>launchSeats(s)[0]||null
 // Returning tenders own their davit even while the boat is at sea.
-export const spareDavits=s=>launchSeats(s,true).filter(v=>v.empty&&!(s.lootDavits&(1<<v.index)))
+export const spareDavits=s=>launchSeats(s,true).filter(v=>v.empty&&!((s.lootDavits|s.raidDavits)&(1<<v.index)))
 export function restockBoats(s){
  const count=spareDavits(s).length
- if(s.lootDavits)s.emptyDavits=s.lootDavits
+ if(s.lootDavits|s.raidDavits)s.emptyDavits=s.lootDavits|s.raidDavits
  else delete s.emptyDavits
  return count
 }
@@ -118,7 +119,7 @@ export function shoreLanding(g,h){
  }
  return null
 }
-function safeDrop(g,s,v){
+export function safeDrop(g,s,v){
  const at=point(s,v.x+v.side*2.35,v.z)
  return !g.ships.some(other=>other!==s&&other.sinking<4&&contact(other,at,2.3))&&
   !(g.ports||[]).some(p=>beach(p,at,2.3))

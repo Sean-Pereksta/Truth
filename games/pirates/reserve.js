@@ -3,6 +3,7 @@ import {classes} from './voyage.js'
 import {deckObstacles,hullHalf} from './ship.js'
 import {assaultLimit,gunsOnSide} from './stations.js'
 import {boardingWatch} from './crew.js'
+import {barracks,quarters} from './defenses.js'
 
 // Home stations stay fixed when a sailor joins a party, dies or changes watch.
 // The muster and renderer share these exact ship-local coordinates.
@@ -47,12 +48,25 @@ function layout(s){
  const assault=spaces.splice(0,assaultLimit(s)).map(assign(true))
  spaces.sort((a,b)=>a.order-b.order)
  const reserve=spaces.slice(0,classes[s.kind].crew).map(assign(false))
- return {assault,reserve}
+ const extra=spaces.length-classes[s.kind].crew+barracks(s).extra
+ return {assault,reserve,extra,barracks:s.barracks}
+}
+
+function berthingPlan(s){
+ let plan=berths.get(s)
+ if(!plan||plan.barracks!==s.barracks&&!s.detached)berths.set(s,plan=layout(s))
+ return plan
+}
+// Do not sell a bunk unless both the new soldier and every regular sailor
+// have distinct, reachable stations on this particular hull.
+export function nextQuarters(s){
+ const next=quarters[(s.barracks||0)+1]
+ if(!next||next.extra>berthingPlan(s).extra)return null
+ return next.extra<=(s.role==='gunship'?18:s.length>=75?80:s.length>=60?50:s.length>=45?32:18)?next:null
 }
 
 export function reserveHands(s){
- let plan=berths.get(s)
- if(!plan)berths.set(s,plan=layout(s))
+ const plan=berthingPlan(s)
  // Muster snapshots these exact stations before creating the detachment.
  // Its set hides both departing hands and casualties until stand-down.
  // Truncating the list after each loss would also erase a living reserve.
@@ -157,6 +171,12 @@ export function renderReserve(group,s){
   if(away?.has(hand.id))continue
   const v=hand.variant
   let batch=view.batches[v]
+  if(batch&&hand.assault&&batch.instanceMatrix.count<assaultLimit(s)){
+   view.node.remove(batch)
+   batch.geometry.dispose()
+   batch.dispose()
+   batch=null
+  }
   if(!batch){
    const limit=hand.assault?assaultLimit(s):Math.ceil(classes[s.kind].crew/3)
    batch=new T.InstancedMesh(outfit(s.color,v),cloth,limit)

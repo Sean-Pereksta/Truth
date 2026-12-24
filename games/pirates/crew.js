@@ -118,6 +118,12 @@ function outfit(color,cap,v,light,specialist,grade,role,helm=false){
   }
   if(role){
     // Keep the faction sash. The coat and gear identify the actual post.
+    if(role.shield){
+      box(5,iron,-.065,-.04,0,.085,.71,.51);
+      box(5,role.coat,-.113,-.04,0,.032,.63,.43);
+      box(5,gold,-.135,-.04,0,.025,.54,.065);
+      box(5,gold,-.135,.02,0,.025,.065,.34);
+    }
     const trim=role.armor?0x9fa9a9:role.sniper?0x78674e:gold;
     for(const i of [-1,1]){
       box(1,trim,i*.087,.325,-.174,.025,.268,.018,-i*.26);

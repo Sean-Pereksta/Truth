@@ -185,6 +185,7 @@ function fittingImpact(s,v,ball,at,radius){
 
 function splinter(s,v,amount,emit,ball,at){
  if(broken(s,v.id))return
+ if(v.kind==='rail'&&s.defenses?.rails)amount*=.5
  const marks=s.sceneryDamage??={}
  marks[v.id]=Math.min(1,(marks[v.id]||0)+amount)
  const radius=marks[v.id]===1?(v.kind==='rail'?.8:.48):0

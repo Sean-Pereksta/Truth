@@ -3,7 +3,7 @@ import {castTime,active,breach,clamp,local,point,wrap,enemy,turn,speed} from './
 // Conservative deck envelopes, including gun muzzles, the bowsprit (.677 L)
 // and transom lamps. Balcony turrets on the larger hulls flare beyond the
 // beam. Keep their outer faces clear even when both ships carry galleries.
-const galleries=new Set([8,12,16,17,18,19,21,22])
+const galleries=new Set([8,12,16,17,18,19,21,22,32,33,34])
 const width=s=>s.beam*.5+(galleries.has(s.kind)?2.35:1)
 const mass=s=>s.length*s.beam*(2+s.rows)
 const inertia=s=>mass(s)*(s.length*s.length+s.beam*s.beam)
@@ -230,7 +230,8 @@ export function towGrapple(g,f,link,dt){
   if(collideShips(g,f,link,h))touched=true
   if(!active(f)||!active(link))return touched
   if(g.t-g.grappleAt<castTime)continue
-  const ease=1-Math.exp(-3*h)
+  const winch=(g.incoming?link:f).role==='galley'?1.4:1
+  const ease=1-Math.exp(-3*h*winch)
   let delta=wrap(link.a-f.a)
   // An almost reciprocal heading gives two possible turns. Take the one
   // that swings the selected rail toward the other ship and keep turning
@@ -245,15 +246,17 @@ export function towGrapple(g,f,link,dt){
    choice.until=g.t+.35
    if(delta*choice.sign<0)delta+=choice.sign*2*Math.PI
   }else turns.delete(f)
-  const turn=clamp(delta*ease,-1.24*h,1.24*h)
+  const turn=clamp(delta*ease,-1.24*h*winch,1.24*h*winch)
   f.a+=turn*yaw;link.a-=turn*(1-yaw)
   const dx=link.x-f.x,dz=link.z-f.z,d=Math.hypot(dx,dz)
-  const angle=Math.atan2(dx,dz),cap=24*h/Math.max(d,1)
+  const angle=Math.atan2(dx,dz),cap=24*h*winch/Math.max(d,1)
   const error=wrap(f.a+side*Math.PI*.5-angle)
   const heading=angle+clamp(error*ease,-cap,cap)
   // If the bigger hull swung our bow across the line, pay out enough
   // rope to round it before hauling again. Otherwise the rails bind.
-  const radius=d+clamp((goal-d)*ease,Math.abs(error)>1.5?0:-25*h,25*h)
+  const around=Math.abs(error)>1.5
+  const bypass=around&&Math.max(f.length,link.length)>112&&Math.abs(delta)<.2
+  const radius=d+clamp(((bypass?.71*(f.length+link.length):goal)-d)*ease,around?0:-25*h*winch,25*h*winch)
   shift(f,link,Math.sin(heading)*radius-dx,Math.cos(heading)*radius-dz,k)
   if(collideShips(g,f,link,0))touched=true
  }

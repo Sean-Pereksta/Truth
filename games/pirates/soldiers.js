@@ -32,7 +32,10 @@ export const specialties=[
  blade('armored','Armored Marine',146,'Absorbs punishment at the gangway',0x31425d,'defensive',{armor:.28,hp:143,cut:19,speed:2.57}),
  blade('veteran','Veteran Pirate',144,'Punishes charging enemies',0x8e3928,'aggressive',{cut:24,hp:116,speed:3.93}),
  blade('guard','Royal Guard',188,'Protects officers with heavy armor',0x782834,'marine',{armor:.23,hp:151,cut:25,speed:3.04}),
- blade('officer','Elite Boarding Officer',234,'Pistol, ripostes and nearby morale boost',0x192f54,'officer',{cut:26,hp:128,speed:3.62})
+ blade('officer','Elite Boarding Officer',234,'Pistol, ripostes and nearby morale boost',0x192f54,'officer',{cut:26,hp:128,speed:3.62}),
+ blade('shipguard','Ship Guard',98,'Holds the stairs and blocks heavy blows',0x175556,'defensive',{armor:.18,guardian:true,cut:16,hp:134,speed:3.1}),
+ blade('shield','Shield Marine',165,'Shields nearby marksmen from fire',0x143654,'defensive',{armor:.27,shield:true,cut:18,hp:150,speed:2.75}),
+ blade('cutter','Rope Cutter',110,'Cuts hostile lines 20% faster, up to three cutters',0x91490f,'aggressive',{axe:true,cut:19,hp:89,speed:4.1})
 ]
 const byId=new Map(specialties.map(r=>[r.id,r]))
 export function roleAt(s,roster,index){
@@ -63,6 +66,22 @@ export function hireSoldier(g,s,index){
  writeTeam(s,r,[...specialtyIds(s,r),role.id],[...grades(s,r),1])
  g.gold-=role.cost
  return role.name+' joined '+s.name+'.'
+}
+
+// Standard, ungraded marines and riflemen are available as a draft. Named
+// specialists and trained volunteers remain limited by each tavern's roster.
+export function draftQuote(g,s,r){
+ const price=r==='assault'?68:96
+ const count=Math.max(0,Math.min(8,capacity(s,r)-(s[r]||0),Math.floor(g.gold/price)))
+ return {count,price,cost:price*count}
+}
+export function hireDraft(g,s,r){
+ if(!s||s.faction||s.detached||s.sinking||!(s.hp>0)||!['assault','musketeers'].includes(r))return 'Ship unavailable.'
+ const {count,cost}=draftQuote(g,s,r)
+ if(!count)return 'Check free berths and gold.'
+ writeTeam(s,r,specialtyIds(s,r).concat(Array(count).fill(null)),grades(s,r).concat(Array(count).fill(1)))
+ g.gold-=cost
+ return count+' '+(r==='assault'?'marines':'riflemen')+' joined '+s.name+'.'
 }
 export function transferSoldier(from,to,roster,index=0){
  if(!from||!to||from===to||!['assault','musketeers'].includes(roster)||

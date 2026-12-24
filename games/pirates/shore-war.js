@@ -1,4 +1,5 @@
 import {boatTargets,destination} from './salvage.js'
+import {tickRaids} from './raid-boats.js'
 import {firearmReload,infantryReload} from './armory.js'
 import {active,classes,clamp,dist,enemy,flagship,hostile,local,point,wrap} from './voyage.js'
 import {begin,fightTick} from './brawl.js'
@@ -15,7 +16,7 @@ import {passengers,leaveSeat,boatFalls,fallPoint,fallTime} from './boat-combat.j
 const absence=()=>({hp:0,hero:true,stun:0,x:0,z:0,move:0})
 const noop=()=>{}
 const beachSlots=[-1,1,-2,2,-3,3,-4,4,-5,5]
-export const complement=s=>[1,1,1,2,2,3,3,4,4,3,4,6,5,6,7,8,9,10,10,12,5,14,18][s.kind]||1
+export const complement=s=>s.boats||[1,1,1,2,2,3,3,4,4,3,4,6,5,6,7,8,9,10,10,12,5,14,18][s.kind]||1
 const boatTeam=()=>({crew:0,musketeers:0,assault:0,assaultBerths:8,musketBerths:8})
 export const count=passengers
 export const ready=s=>Math.max(0,dutyCounts(s).free-4)+(s.musketeers||0)+(s.assault||0)
@@ -392,7 +393,9 @@ export function updateLandings(g,dt,note=noop){
    g.emit?.('water',fallPoint(v,1,g.waterHeight),{x:0,y:1,z:0},1.05)
   }
  }
+ tickRaids(g,dt,note,rowTo)
  if(g.cuttings)g.cuttings=g.cuttings.filter(b=>{
+  if(b.raid!=null)return !b.done
   const source=g.ships.find(s=>s.id===b.source),owner=g.captains?.[source?.owner]||g
   const done=tickBoat(owner,b,dt,owner.note||note)
   if(done&&b.salvaging){

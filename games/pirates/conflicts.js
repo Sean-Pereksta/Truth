@@ -39,7 +39,8 @@ export function stageBattle(g,count=30,center,port){
   const team=i%2,slot=i>>1,side=team?1:-1
   const row=slot%column,file=Math.floor(slot/column)
   const merchant=n>=5&&n<=7&&!team&&slot===0
-  const kind=merchant?8:!slot&&n>=12?(n>=40?16:11):slot===1&&n>=20?9:(slot*7+team*3)%5
+  const kind=merchant?8:!slot&&n>=12?(n>=40?16:11):slot===1&&n>=20?9:
+   n>=15&&n<40&&slot===3?23+(team*3+Math.floor(n/10))%9:(slot*7+team*3)%5
   const x=center.x+side*(69+file*62),z=center.z+(row-(column-1)*.5)*86+side*file*9
   const at=berth(g,{x,z},kind>10?57:kind>4?36:28)
   if(!at)continue
@@ -55,7 +56,7 @@ export function stageBattle(g,count=30,center,port){
   }
   s.a=team?Math.PI:0;s.speed=4;s.sail=.4
   s.conflict=e.id;s.wing=slot;s.merchant=merchant
-  s.personality=merchant?'Coward':!slot&&n>7?'Admiral':captains[(slot+team*3)%captains.length]
+  s.personality=s.role==='gunship'?'Marksman':s.role==='galley'||s.role==='raider'?'Boarder':merchant?'Coward':!slot&&n>7?'Admiral':captains[(slot+team*3)%captains.length]
   if(port)s.patrol=port.id
   e.ships.push(s.id)
  }

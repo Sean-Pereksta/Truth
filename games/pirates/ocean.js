@@ -27,7 +27,7 @@ const afloat=u=>u?.boardClimb||u?.shoreStep?u:u?.launch||swimmer(u)
 // One reusable mesh in ship coordinates. The ladder follows pitch and heel
 // without becoming part of the permanent fittings of the boarded ship.
 function boardingLadder(scene){
- const mesh=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,7),new T.MeshStandardMaterial({roughness:.76}),192)
+ const mesh=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,7),new T.MeshStandardMaterial({roughness:.76}),256)
  mesh.name='Boarding ladder';mesh.frustumCulled=false;mesh.matrixAutoUpdate=false
  const piece=new T.Object3D(),up=new V(0,1,0),delta=new V(),paint=new T.Color()
  scene.add(mesh)
@@ -346,7 +346,9 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    camera.position.copy(at).add(offset);camera.lookAt(at)
   }else{
    at.set(f.x,f.view.position.y+f.deck+f.length*(c.title?.187:.065),f.z)
-   offset.set(0,0,f.length*c.zoom/Math.min(1,camera.aspect*.84)).applyEuler(new T.Euler(-c.pitch,c.yaw+f.a,0,'YXZ'))
+   // A tall phone viewport can otherwise put the helm past the far clip plane.
+   const range=Math.min(1120,f.length*c.zoom/Math.min(1,camera.aspect*.84))
+   offset.set(0,0,range).applyEuler(new T.Euler(-c.pitch,c.yaw+f.a,0,'YXZ'))
    camera.position.copy(at).add(offset);camera.lookAt(at)
    if(c.title)camera.setViewOffset(innerWidth,innerHeight,innerWidth*-.175,0,innerWidth,innerHeight)
    else if(camera.view?.enabled)camera.clearViewOffset()
@@ -354,7 +356,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   if(hero&&camera.view?.enabled)camera.clearViewOffset()
   if(!g.view?.shake&&g.view)c.shake=0
   if(c.shake>.001){camera.position.y+=Math.sin(t*83)*c.shake;c.shake*=Math.exp(-dt*6)}
-  sea.update(camera,t,g.weather,g.day,near)
+  sea.update(camera,t,g.weather,g.day,near,!hero&&f.role==='citadel'?f:null)
   salvage(camera,free?{x:free.x,z:free.z,deck:free.y||0}:focus,g)
   fx.update(dt,t,near)
   smallArms(g,dt,camera,hero)

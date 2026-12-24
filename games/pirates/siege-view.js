@@ -21,11 +21,32 @@ function tender(){
  const model=makeLaunch(),{body,rig}=model.userData.launch
  rig.removeFromParent()
  // A single instanced batch for the occupants, oars and guns.
- const parts=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.81}),80)
+ const parts=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.81}),96)
  parts.frustumCulled=false
  body.add(parts)
  model.userData.rowers=parts
  return model
+}
+function climbLines(m,b){
+ let lines=m.userData.climbLines
+ if(!b.along){if(lines)lines.visible=false;return}
+ if(!lines){
+  lines=new T.InstancedMesh(new T.CylinderGeometry(.044,.044,1,5),new T.MeshLambertMaterial({color:0xd9b982}),2)
+  lines.frustumCulled=false
+  lines.name='Boarding ropes'
+  m.add(lines)
+  m.userData.climbLines=lines
+ }
+ lines.visible=true
+ const rise=b.along.deck+.44-m.position.y
+ for(const i of [0,1]){
+  dummy.position.set(-b.flank*1.21,.45+rise*.5,i?.48:-.48)
+  dummy.rotation.set(0,0,b.flank*Math.atan2(1.46,rise))
+  dummy.scale.set(1,Math.hypot(rise,1.46),1)
+  dummy.updateMatrix()
+  lines.setMatrixAt(i,dummy.matrix)
+ }
+ lines.instanceMatrix.needsUpdate=true
 }
 const dummy=new T.Object3D(),color=new T.Color()
 function rowers(mesh,b,t){
@@ -105,6 +126,7 @@ export function drawLandings(g,f,focus,height,model,range=430){
   poseLaunch(m,{...b,y,surface:height,lowering:b.lower},g.t)
   m.userData.rowTime=g.t
   rowers(m.userData.rowers,b,g.t)
+  climbLines(m,b)
  }
  for(const v of boatFalls(g)){
   if(dist(v,focus)>range+3)continue

@@ -1,4 +1,4 @@
-import {classes,dist,flagship,hostile,houses,active} from './voyage.js'
+import {classes,shipRank,dist,flagship,hostile,houses,active} from './voyage.js'
 import {territoryIncome} from './empire.js'
 import {charterQuote,purchase,rebuildCost,yardTier} from './harbor.js'
 import {council,bountyValue,stars,warrantShips,actionDetail} from './notoriety.js'
@@ -157,7 +157,7 @@ function wanted(g,c){
  if(!posted.length)return html+note('No outstanding warrants. Look for squadrons attacking ports or devastating other fleets.')
  for(const w of posted){
   const ships=warrantShips(g,w),s=ships[0],open=hostile(g,w)
-  const money=ships.reduce((n,k)=>n+Math.max(1,Math.round(bountyValue(w)*(k.kind+1)/w.tonnage)),0)
+  const money=ships.reduce((n,k)=>n+Math.max(1,Math.round(bountyValue(w)*(shipRank(k)+1)/w.tonnage)),0)
   const coast=g.ports.reduce((a,p)=>dist(p,s)<dist(a,s)?p:a)
   html+='<div class="cc-wanted">'+card('★'.repeat(stars(w.score))+' · '+houses[w.faction]+' · Admiral '+w.commander,w.name+' · '+gold(money),ships.length+' sails • '+w.kills+' sunk • '+w.shellings+' bombardments • '+w.ports+' ports taken • '+fmt(dist(flagship(g),s))+' m to '+s.name+' near '+coast.name,
    btn(open?'Track squadron':'Truce','track:'+w.id,'gold',!open||g.link!=null||g.dock!=null||g.shoreVisit!=null||g.launchAfloat)+btn('Send captain','plan:Hunt:'+w.id,'',!open))+'</div>'

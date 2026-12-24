@@ -1,3 +1,4 @@
+import {boardingPanel,defencePanel} from './boarding-command.js'
 import {loads} from './batteries.js'
 import {dutyCounts} from './duties.js'
 import {ammo,classes,breachDeck,clamp,orders,rate} from './voyage.js'
@@ -89,7 +90,7 @@ export function renderOrders(g,s,party,detail){
   Battle:'Battle stations · '+(s.kind===20?11:Number(rate(s).toFixed(1)))+' s to reload',
   Sail:'Trimming sails for 25% more speed',
   Repair:(s.fires?.length?'Dousing '+s.fires.length+(s.fires.length===1?' fire':' fires'):holes.length?(s.workers||0)+' patching leaks':'Hull sealed')+' · '+g.wood+' repair timber left',
-  Board:!g.link?'Grapple within 68 m':party?.released?'Boarding underway':'Gathering the boarding party',
+  Board:!g.link?'Grapple within '+(s.role==='galley'?85:68)+' m':party?.released?'Boarding underway':'Gathering the boarding party',
   Pumps:'Pumping water · '+pct(s.flood)+' flooded'
  }
  const hint=s.crew<Math.ceil(complement*.67)?'Recruit at a tavern':
@@ -102,6 +103,11 @@ export function renderOrders(g,s,party,detail){
   '<span>'+icon('musket')+(s.musketeers||0)+(s.musketeers===1?' musketeer':' musketeers')+rankInfo(marksmen)+'</span></div>'
  html+='<div class="stations">'+orders.map((o,i)=>button(icon(symbols[i])+o,'order:'+i,s.order===o)).join('')+'</div>'
  html+='<p aria-live="polite">'+status[s.order]+(hint?' · '+hint:'')+'</p>'
+ if(!g.link)html+=g.target>0||detail==='raid'?boardingPanel(g):
+  row('Boarding','Target a ship to send raiders.',button('Choose target','detail:raid',false,'aria-expanded'))
+ if(g.link&&!g.incoming&&g.launchRaid==null&&g.cutOff==null)html+=row('Boarding support','Nearby escorts · 250 m',
+  button('Reinforce this attack','boarding:supportFleet:1'))
+ html+=defencePanel(s,detail==='guard')
  if(s.fires?.length){
   const sites=s.fires.map(f=>{
    const level=f.level?'Gun deck '+f.level:'Main deck'

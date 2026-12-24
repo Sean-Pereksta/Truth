@@ -1,3 +1,4 @@
+import {watchGrapples} from './grapple-watch.js'
 import {watchCaptain} from './local.js'
 import {safePassage} from './empire.js'
 import {gunsOnSide,gunManned} from './stations.js'
@@ -173,6 +174,7 @@ export function simulate(g,dt,note,sound,launch){
  if(Math.floor(g.t/60)>Math.floor((g.t-dt)/60))economy(g,note)
  assignLoot(g,launch)
  const neighbors=sectors(g.ships)
+ for(const player of players)watchGrapples(player,neighbors(flagship(player)),player.note||note)
  const formation=players.length===1?ranks(g,f,g.ships):new Map(players.flatMap(v=>[...ranks(v,flagship(v),fleet(v))]))
  const world={alerts:g.ports.filter(p=>p.alarm?.until>g.t),byId:new Map(),ranks:formation,events:new Map((g.conflicts||[]).map(e=>[e.id,e])),leaders:new Map()}
  for(const s of g.ships){

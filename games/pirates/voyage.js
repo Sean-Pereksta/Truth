@@ -16,6 +16,31 @@ export const classes=['Cutter','Gunboat','Sloop','Schooner','Brigantine','Brig',
  crew:[12,14,20,30,55,45,55,70,130,70,100,150,145,155,185,210,260,320,380,450,95,480,550][i],
  prizeOnly:i>=19,cost:[18500,39000,64000][i-20]??300+Math.round(i*i*25+i*80),length:[22,23,26,34,35,40,46,54,47,41,56,62,59,66,70,73,78,83,89,96,64,102,112][i],
  beam:[6,7.6,6.6,7.8,8.5,9.6,8.1,7.8,14.5,9.8,12.2,13.1,16.5,15,16,17,18,19.5,21,23,15,25,28][i]}))
+// The hull ID is a permanent save key. A specialist's fighting weight,
+// handling and shipyard tier are independent of its place in this table.
+const specialists=[
+ // name, rank, tier, cost, length, beam, decks, guns, crew, assault, muskets, boats, m/s, helm, cargo, armor
+ ['Sea Wolf',          5,1,  1480, 42,10,1,  4, 36, 24, 6,2,19.0,.88, 26,   0],
+ ['Black Fang',        9,2,  3290, 52,11,2,  8, 56, 42,10,3,18.2,.82, 38, 120],
+ ['Terror of the Seas',13,4, 5910, 65,13,2, 12, 74, 68,16,5,17.5,.74, 52, 300],
+ ['Coastal Galley',    7,2,  2160, 53,10,2,  6, 58, 40,12,2,15.1,.61, 44, 220],
+ ['Imperial Galley',  12,3,  5160, 66,13,3, 12, 94, 80,22,4,13.5,.52, 56, 840],
+ ['Grand War Galley', 17,5,  9730, 83,16,3, 18,140,130,34,6,12.8,.44, 72,1560],
+ ['Sparrowhawk',       6,1,  1920, 45, 9,1,  4, 30,  6,24,1,18.7,.87, 32, -90],
+ ['Falcon',           10,3,  4180, 62,10,2,  8, 48, 10,42,2,18.0,.81, 44, -90],
+ ['Eagle’s Wrath',    14,4,  7160, 84,12,2, 12, 70, 16,64,2,16.5,.73, 55, -80],
+ ['Iron Cathedral',   23,0,84000,132,32,7,280,640, 96,68,4, 8.1,.31,165,3900],
+ ['Crown of Embers',  24,0,99000,152,37,8,336,760,120,82,5, 7.6,.29,195,5550],
+ ['The Worldbreaker', 25,0,125000,176,42,9,396,900,150,96,6,6.9,.27,225,7800]
+]
+for(const [index,stats] of specialists.entries()){
+ const [name,rank,tier,cost,length,beam,rows,guns,crew,assaultBerths,musketBerths,boats,cruise,agility,hold,armor]=stats
+ const role=['raider','galley','gunship','citadel'][Math.floor(index/3)]
+ const bonus=role==='gunship'?{rangeBonus:[.08,.12,.15][index%3],accuracyBonus:[.05,.08,.10][index%3]}:{}
+ classes.push({name,rank,tier,cost,length,beam,rows,guns,crew,assaultBerths,musketBerths,boats,
+  cruise,agility,hold,armor,role,prizeOnly:!tier,...bonus})
+}
+export const shipRank=s=>classes[s.kind]?.rank??s.kind
 const ports='Tortuga|Saint Iris|Puerto Alba|Red Bay|Port Royal|Cape Jade|Pearl Cay|Black Hook|Bellavista|Mont Clara|Rum Sound|San Marcos|Kingston|Coral Keys|Great Inagua|La Luna|Reefwatch|New Bristol|The Sawtooth|Long Cay|Isla Brava|Westhaven|Pointe Noire|Sugar Bay|Sol de Oro|Silver Shoal|Saint Mirren|Lobster Key|Firesand|Nassau|Grand Bastion|Tempest Reach'.split('|')
 const names='Vesper|Golden Hour|Rosalind|Lantern|Belladonna|Tern|Black Pearl Diver|Sapphire|Leeward|Horizon|Magpie|Sovereign|Flint|Lady Anne|Cormorant|Greyhound|Iron Gale|Ruby|Portent|Hound|Amethyst|Blue Hour|Tidecaller'.split('|')
 export const ammo=['Round','Chain','Grape','Heated','Heavy','Shell','Bar','Piercing','Mortar','Canister','Shrapnel']
@@ -70,7 +95,7 @@ export function resolvePier(g,s,shores=coast(g,s)){
 // Wide cargo hulls also gain strength from their larger frames.
 export function hullStrength(kind,ribs=0){
  const {length,beam,guns,rows}=classes[kind]
- const armor=[980,1450,2790][kind-20]||0
+ const armor=classes[kind].armor??[980,1450,2790][kind-20]??0
  const base=10*Math.round((180+.48*length*beam+22*guns+50*(rows-1)+armor)/10)
  return base+Math.round(base*.08)*ribs
 }
@@ -89,9 +114,17 @@ export function commission(g){
 }
 export function spawn(g,kind,x,z,faction=0){
  let k=classes[kind],id=++g.serial,max=hullStrength(kind)
- let s={...k,id,kind,x,z,faction,color:colors[faction],name:kind>=20?k.name:names[(id*7)%names.length]+' '+id,a:0,speed:0,sail:0,max,hp:max,
+ let s={...k,id,kind,x,z,faction,color:colors[faction],name:k.prizeOnly&&kind!==19?k.name:names[(id*7)%names.length]+' '+id,a:0,speed:0,sail:0,max,hp:max,
  assault:faction?Math.min(4,Math.floor(kind/4)):0,musketeers:faction?gunWatch(kind,id):0,
  deck:k.rows*2.65+1.25,rig:1,flood:0,fire:0,holes:[],scars:[],sinking:0,lastPort:-20,lastStarboard:-20,order:'Battle',mission:'Follow',water:Array(k.rows*3).fill(0),refit:[0,0,0,0,0,0],xp:0,patrol:id%32}
+ if(faction&&s.role){
+  s.personality=({raider:'Raider',galley:'Boarder',gunship:'Marksman',citadel:'Veteran'})[s.role]
+  s.assault=Math.ceil(s.assaultBerths*(s.role==='citadel'?.92:s.role==='gunship'?.35:.72))
+  if(s.role==='citadel'){
+   s.musketeers=s.musketBerths;s.deckOrder='Guns';s.lair={x,z}
+   s.color=[0x196454,0xb33428,0x31275c][kind-32]
+  }
+ }
  if(!faction&&g.seat!=null)s.owner=g.seat
  g.ships.push(s);return s
 }
@@ -109,6 +142,7 @@ export function newGame(){
  let s=spawn(g,10,0,0);g.flag=s.id;s.name='The Meridian';s.a=0
  let enemy=spawn(g,5,94,-112,3);enemy.a=1.6;enemy.name='Red Jack';enemy.patrol=0
  for(let p of g.ports.slice(1)) stationFleet(g,p)
+ stationCitadels(g)
  return g
 }
 // Port tier sets the weight of the flagship. Outlying harbors favor fast
@@ -119,6 +153,11 @@ const flagships=[
 function guardClass(p,slot){
  if(p.id===31)return [19,11,13][slot]
  if(p.id===2)return [2,4][slot]
+ // A specialist escort complements each of the nine outer squadrons.
+ if(slot===1){
+  const index=[15,19,23,35,48,95,51,72,87].indexOf(p.id)
+  if(index>=0)return 23+index
+ }
  if(slot)return (p.id+slot+p.region*3)%9
  const choices=flagships[p.level]
  return choices[(Math.floor(p.id/4)+p.region+p.faction)%choices.length]
@@ -132,6 +171,29 @@ export function stationFleet(g,p){
   let ship=spawn(g,kind,p.x+(p.r+90)*Math.cos(a),p.z+(p.r+90)*Math.sin(a),p.faction)
   ship.patrol=ship.guard=p.id;ship.a=p.id*2+a
   if(kind===19)ship.name='Dread Admiral'
+ }
+}
+// Add a single roaming fortress to each of three enemy squadrons, once
+// per campaign. Keep legacy saves intact and never duplicate a taken prize.
+export const fortressPosts=[23,87,95]
+export function stationCitadels(g){
+ if(g.citadelsDeployed)return
+ g.citadelsDeployed=true
+ for(const [index,id] of fortressPosts.entries()){
+  const p=g.ports[id],kind=32+index,k=classes[kind]
+  if(!p||g.ships.some(s=>s.kind===kind))continue
+  // Even after a port was conquered in an old save, an enemy sea patrol
+  // can still be intercepted offshore. Keep it away from the player's quay.
+  for(let i=0;i<72;i++){
+   const angle=i*Math.PI/12,d=p.r+(p.owned?710:205)+Math.floor(i/24)*150
+   const x=p.x+d*Math.cos(angle),z=p.z+d*Math.sin(angle)
+   if(g.ports.some(o=>dist(o,{x,z})<o.r+k.length*.5+80)||
+      g.ships.some(s=>dist(s,{x,z})<Math.max((k.length+s.length)*.5+20,s.faction?0:520)))continue
+   const ship=spawn(g,kind,x,z,p.faction||5)
+   ship.patrol=p.id;ship.a=-angle
+   if(!p.owned)ship.guard=p.id
+   break
+  }
  }
 }
 export const flagship=g=>g.ships.find(s=>s.id===g.flag),fleet=g=>g.ships.filter(s=>!s.faction&&!s.sinking&&(g.seat==null||g.seat===(s.owner??0)))
@@ -151,7 +213,7 @@ export function enemy(g,s,b){
   b.faction===0||b.faction===g.league?hostile(g,s):rival[s.faction]===b.faction
 }
 export const active=s=>!s.sinking&&s.hp>0
-export const capacity=s=>(s.kind===8?180:30+s.kind*5)+25*s.refit[5]
+export const capacity=s=>(s.hold??(s.kind===8?180:30+s.kind*5))+25*s.refit[5]-(s.barracksCargo||0)
 export const specialty=p=>p.id%goods.length
 // Each port exports one commodity and consumes two others. Rotate the
 // trading partners by region so repeat visits have recognizable markets.
@@ -167,7 +229,7 @@ export const price=(p,i)=>quote(p,i,p.stock[i])
 export const salePrice=(p,i,league)=>Math.floor(quote(p,i,p.stock[i]+1)*(p.owned||p.faction===league?.98:.88))
 export const income=p=>Math.round(25+p.level*22+(p.policy==='Trade'?32:0))
 export const rate=s=>Math.max(2.8,6-s.refit[1]*.5)*(s.order==='Battle'?1:1.5)*(1+Math.max(0,1-s.crew/classes[s.kind].crew))
-export const speed=s=>1.1/(1+.12*(s.ironLoad||0))*((s.kind===20?14.7:16-s.kind*.34)+s.refit[2]*1.2)*s.rig*(1-.62*s.flood)*(s.order==='Sail'?1.25:1)
+export const speed=s=>1.1/(1+.12*(s.ironLoad||0))*((s.cruise??(s.kind===20?14.7:16-s.kind*.34))+s.refit[2]*1.2)*Math.max(s.rig,s.role==='galley'?.55*clamp(s.crew/(classes[s.kind].crew*.65)):0)*(1-.62*s.flood)*(s.order==='Sail'?1.25:1)
 export function diplomacy(g,i,mode){
  if(mode==='join'){
   g.league=i;g.war=g.war.filter(n=>n!==i)
@@ -189,7 +251,7 @@ export function trade(g,p,i,n){
 export function turn(s,b,dt){
  const helm=clamp(wrap(b-s.a),-1,1),parts=s.parts
  const steering=(1-.69*(parts?.rudder||0))*(1-.54*(parts?.wheel||0))*(1-.39*(parts?.rear||0))
- s.turnRate=helm*1.08*(.85-.025*s.kind)*(1+s.refit[3]*.13)*steering
+ s.turnRate=helm*1.08*(s.agility??(.85-.025*s.kind))*(1+s.refit[3]*.13)*steering
  s.a+=s.turnRate*dt
 }
 export function navigate(g,s,b,dt,stop=30){
@@ -246,7 +308,8 @@ export function move(g,s,dt,note){
   s.speed=s.sail=0
  }
  const yaw=s.turnRate||0,weight=clamp((s.length-22)/74),parts=s.parts
- const canvas=(1-.48*(parts?.main||0))*(1-.32*(parts?.rigging||0))
+ const oars=s.role==='galley'?.72*clamp(s.crew/(classes[s.kind].crew*.65)):0
+ const canvas=Math.max(oars,(1-.48*(parts?.main||0))*(1-.32*(parts?.rigging||0)))
  const acceleration=(1-.42*(parts?.fore||0))*(.55+.45*s.rig)
  const turnDrag=1-Math.abs(yaw)*(.14+.22*weight)
  s.turnRate=0
@@ -256,9 +319,9 @@ export function move(g,s,dt,note){
  if(yaw&&s.speed>4)s.slip=clamp((s.slip||0)+yaw*s.speed*dt*(.36+weight*.55),-6,6)
  const anchored=s.weighAt>g.t
  if(anchored)s.sail=0
- let v=kicking||anchored?0:s.backing?-4:s.sail*speed(s)*canvas*turnDrag*(.9+.14*Math.cos(s.a-g.wind))*(1-.18*g.weather)
+ let v=kicking||anchored?0:s.backing?-4:s.sail*speed(s)*canvas*turnDrag*(oars+(1-oars)*(.9+.14*Math.cos(s.a-g.wind)))*(1-.18*g.weather)
  s.backing=false
- const response=anchored?2.8:v>s.speed?(1.1-.57*weight)*acceleration:1.08-.27*weight
+ const response=anchored?2.8:v>s.speed?(1.1-.57*weight)*acceleration*(s.role==='raider'?1.28:1):1.08-.27*weight
  s.speed+=(v-s.speed)*Math.min(dt*response,1);s.x-=Math.sin(s.a)*s.speed*dt;s.z-=Math.cos(s.a)*s.speed*dt
  const lead=s.id===g.flag
  const shores=coast(g,s)

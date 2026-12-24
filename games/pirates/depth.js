@@ -30,7 +30,8 @@ export function depthAt(p,x,z){
  return Math.min(95,Math.max(.3,depth,9*fairway))
 }
 export function draft(s){
- return .95+.16*(s.beam-6)+.52*(s.rows-1)+s.flood*1.5
+ // The broad, flat keels of citadels still fit a 9 m dredged approach.
+ return Math.min(8.5,.95+.16*(s.beam-6)+.52*(s.rows-1))+s.flood*1.5
 }
 
 // Sound the keel from stem to transom. On a channel approach the fairway

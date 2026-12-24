@@ -1,4 +1,4 @@
-import {active,bearing,classes,dist,flagship,point,spawn} from './voyage.js'
+import {active,bearing,classes,dist,flagship,hostile,houses,point,spawn} from './voyage.js'
 
 const hulls=[20,21,22]
 const traits=[
@@ -29,6 +29,16 @@ export function legendPanel(g){
   html+='<div class="row"><span><b>'+classes[k].name+'</b><small>'+traits[k-20]+'</small></span>'+
     (reason?'<small>'+reason+'</small>':'<button data-do="hunt:'+k+'">'+title+'</button>')+'</div>'
  }
+ html+='</details><details><summary>Sea citadels · Capture only</summary>'+
+  '<p>Each admiral commands one unique hull. Disable the sails, silence the firing line and send several crews. A sunk citadel is lost for this voyage.</p>'
+ for(const [k,spec] of classes.entries()){
+  if(spec.role!=='citadel')continue
+  const s=afloat(g,k)
+  const reason=!s?'Lost at sea':!s.faction?'Captured':!hostile(g,s)?'At peace with '+houses[s.faction]:g.dock!=null?'Depart first':''
+  const location=s?.faction&&g.ports[s.patrol]?' · '+g.ports[s.patrol].name:''
+  const action=reason?'<small>'+reason+'</small>':'<button data-do="hunt:'+k+'">Intercept · '+Math.round(dist(flagship(g),s))+' m</button>'
+  html+='<div class="row"><span><b>'+spec.name+'</b><small>'+spec.length+' m · '+spec.guns+' guns · '+spec.rows+' decks'+location+'</small></span>'+action+'</div>'
+ }
  return html+'</details>'
 }
 function deepWater(g,f){
@@ -40,10 +50,13 @@ function deepWater(g,f){
 }
 // One living adversary or prize per class, including after save and reload.
 export function challenge(g,k){
- if(!hulls.includes(k)||g.link||g.dock!=null||!active(flagship(g)))return 'Return to open water'
+ const citadel=classes[k]?.role==='citadel'
+ if(!citadel&&!hulls.includes(k)||g.link||g.dock!=null||!active(flagship(g)))return 'Return to open water'
  const f=flagship(g)
  let s=afloat(g,k)
  if(s&&!s.faction)return 'Already in your fleet'
+ if(citadel&&!s)return 'Lost at sea'
+ if(citadel&&!hostile(g,s))return 'This fleet is at peace with you'
  if(!s){
   if(g.ships.some(o=>o.kind===k||o.legend&&o.faction&&active(o)))return 'Finish the current hunt'
   const reason=requirement(g,k)
@@ -57,14 +70,14 @@ export function challenge(g,k){
   s.deckOrder=k===20?'Nearest':'Guns'
   s.color=[0x14695d,0x9a243f,0x15396d][k-20]
  }
- if(!g.war.includes(5))g.war.push(5)
+ if(!citadel&&!g.war.includes(5))g.war.push(5)
  g.target=s.id;g.fast=false
  g.course={name:classes[k].name,x:s.x,z:s.z,hunt:s.id}
  return 'Approaching '+classes[k].name+' · '+Math.round(dist(s,f))+' m'
 }
 export function finishHunt(g,s,won){
- if(!s.legend)return
- if(won)(g.legends??={})[s.kind]=true
+ if(!s.legend&&s.role!=='citadel')return
+ if(won&&s.legend)(g.legends??={})[s.kind]=true
  if(g.course?.hunt===s.id){g.course=null;g.fast=false}
  if(g.target===s.id)g.target=null
  delete s.legend;delete s.lair

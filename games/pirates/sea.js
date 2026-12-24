@@ -545,8 +545,10 @@ export function createSea(scene,renderer,islands) {
   const nearest = Array(wakeCount).fill(null);
   const distances = new Float64Array(wakeCount);
   let coasts = [], nextSort = -Infinity, lastX = 1e5, lastZ = 1e5;
-  function update(camera,time,weather,day,ships) {
-    const {x,z} = camera.position;
+  function update(camera,time,weather,day,ships,focus) {
+    // At the helm of a citadel the distant chase camera can be hundreds
+    // of metres astern. Resolve wakes and reefs around the hull.
+    const {x,z} = focus||camera.position;
     water.position.set(x,0,z);
     rain.visible = weather>.54;
     const u = uniforms, tau = Math.PI*2, smooth = T.MathUtils.smoothstep;
@@ -563,7 +565,11 @@ export function createSea(scene,renderer,islands) {
     u.amplitude.value = swell(weather);
     u.clockTime.value = time;
     u.dayLight.value = light;
-    u.mist.value = fog.density = .00162 + weather*weather*.00415;
+    // Cap optical depth to the player's own deck, using the same falloff
+    // on the sea and the hull. First-person storm visibility is unchanged.
+    const haze = .00162 + weather*weather*.00415;
+    const range = focus?Math.hypot(camera.position.x-x,camera.position.z-z,camera.position.y-focus.deck):0;
+    u.mist.value = fog.density = Math.min(haze,(.42+.38*weather)/Math.max(1,range));
     fog.color.copy(color(0x1e3654)).lerp(color(0xb6edfa),light)
       .lerp(color(0xffb281),dusk*.92).lerp(color(0x687c91),weather*.84);
     fog.color.addScalar(flash*.6);

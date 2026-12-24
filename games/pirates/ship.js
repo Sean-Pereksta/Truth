@@ -32,7 +32,21 @@ const designs=[
   [[-.3,-.15,0,.145],   'SSSS',1.12,1,5.4,.07,0x912923,0x413647],
   [[-.21,-.045,.125],   'FSF',.83,1.19,5.95,.31,0x153951,0x398887],
   [[-.289,-.18,-.071,.038,.147],'SSSSG',1.10,1.14,5.38,.08,0x85232f,0xffdfab],
-  [[-.305,-.216,-.132,-.042,.051,.144],'SSSSSS',1.21,1.17,5.7,.072,0x123965,0xe3ffff]
+  [[-.305,-.216,-.132,-.042,.051,.144],'SSSSSS',1.21,1.17,5.7,.072,0x123965,0xe3ffff],
+  // Raiders carry low, dark lateens. Galleys retain long clear oar banks.
+  [[-.23,.075],         'LG',.94,1.01,3.3,.35,0x80302a,0x635366],
+  [[-.24,.08],          'LL',.91,1.04,3.2,.33,0xa43928,0x463c4c],
+  [[-.285,-.07,.133],   'SLL',.93,1.02,3.3,.31,0xc04431,0x352d40],
+  [[-.242,.062],        'LL',.67,1,   3.1,.53,0xb15a29,0xf0b171],
+  [[-.257,.082],        'LL',.72,1,   3.2,.48,0xac3423,0xf4d9ac],
+  [[-.29,-.072,.128],   'LLL',.68,1,  3.4,.45,0x982a29,0xffd178],
+  // Gunships fly pale blue fan sails over a long, unobstructed firing line.
+  [[-.237,.06],         'FG',.88,1.16,3.3,.3, 0x306b85,0xc8ebf3],
+  [[-.245,.075],        'FF',.91,1.18,3.2,.27,0x3d728c,0xe5faff],
+  [[-.295,-.061,.141],  'FSF',.9,1.19,3.6,.27,0x244571,0xc8deff],
+  [[-.302,-.21,-.12,-.03,.06,.15],'SSSSSF',1.14,1.09,5.7,.08,0x135f54,0xd3f5d7],
+  [[-.31,-.23,-.155,-.08,-.005,.07,.145],'FSSSSSF',1.12,1.13,5.8,.07,0x912d16,0xffcc86],
+  [[-.31,-.245,-.18,-.115,-.05,.015,.08,.145],'SSSSSSSS',1.1,1.14,5.9,.06,0x33234d,0xe9ddfa]
 ];
 const design=s=>designs[s.kind]||designs[10];
 export function hullProfile(s){return [design(s)[4],design(s)[5]];}
@@ -71,7 +85,7 @@ const carriage=s=>s.beam<8?.63:1;
 const capZ=s=>(s.kind===20?-.296:-.365)*s.length;
 const capRadius=s=>min(1.31,hullHalf(s,capZ(s))*.51);
 const wheelPost=s=>max(1.24,min(s.beam*.173,s.length*.066)*.91);
-const spars=s=>s.beam*.019+.048;
+const spars=s=>Math.min(.75,s.beam*.019+.048);
 export function hullHalf(s,z,y=s.deck) {
   const t=Math.min(1,Math.abs(2*z/s.length)), b=Math.max(0,(1.4-y)/(1.4+s.beam*.29));
   const d=design(s);
@@ -319,7 +333,7 @@ function batch(){
 // sits beyond the rail so it never intrudes on a sailor's path.
 const crests=new Map();
 function heraldry(s){
-  if(s.kind<20)return pennant;
+  if(s.kind<20||!s.prizeOnly)return pennant;
   if(!crests.has(s.kind))crests.set(s.kind,texture(768,512,(c,w,h)=>{
     c.drawImage(canvas.image,0,0,w,h);
     c.translate(w/2,h/2);c.lineJoin='round';c.lineCap='round';
@@ -331,7 +345,18 @@ function heraldry(s){
     };
     const disc=(x,y,r)=>{c.beginPath();c.arc(x,y,r,0,TAU);c.fill()};
     c.lineWidth=6;c.strokeRect(-351,-222,702,444);
-    if(s.kind===20){
+    if(s.role==='citadel'){
+      // A fortified keep, with one, two or three stars above the gate.
+      for(let j=-2;j<=2;j++)c.fillRect(j*68-21,-76,42,65);
+      c.fillRect(-167,-35,334,166);
+      const n=s.kind-31;
+      for(let j=0;j<n;j++){
+        const x=(j-(n-1)/2)*91;
+        polygon([x,-187],[x+12,-151],[x+38,-143],[x+12,-134],[x,-103],[x-12,-134],[x-38,-143],[x-12,-151]);
+      }
+      c.fillStyle='#f6d8a4';disc(0,38,43);c.fillRect(-43,38,86,99);
+      for(const d of [-1,1])c.fillRect(105*d-9,-2,18,45);
+    }else if(s.kind===20){
       // A long mantle, slitted eyes and eight curling arms.
       c.beginPath();c.ellipse(0,-62,96,105,0,0,TAU);c.fill();
       for(const d of [-1,1])for(let i=0;i<4;i++){
@@ -533,7 +558,7 @@ function refreshScenery(group,s){
 // Distinct figureheads can be identified before the rig and galleries
 // resolve. They live in the ship batches, never a scene node per scale.
 function figurehead(s,kit,lights,detail){
-  if(s.kind<20)return;
+  if(s.kind<20||!s.prizeOnly)return;
   const {rod,quad}=kit,L=s.length,B=s.beam,D=s.deck,stem=-L*.5;
   const amber=0xffba40,bronze=0xb55727,azure=0x165ba1,sea=0x168a94,pearl=0x97ffff;
   if(s.kind===20){
@@ -1091,13 +1116,29 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
   });
   // Each silhouette has its own use for the outer rails. Keep additions
   // outboard so they do not close the main passage or pierce the gun decks.
-  if(s.kind===7){
+  if(s.role==='gunship'||s.role==='raider'){
+    // Outboard iron shot racks or hooked boarding irons, clear of the gun arcs.
+    for(const side of sides)for(const at of [-.33,-.275,.284,.341]){
+      const z=L*at,x=side*(half(z)+.19);
+      if(s.role==='gunship'){
+        box(x,D+.34,z,.27,.55,1.64,paint);
+        box(x,D+.65,z,.4,.11,1.71,brass);
+        for(let i=-2;i<=2;i++)rod([x,D+.68,z+i*.31],[x,D+.85,z+i*.31],.095,iron,.065,5);
+      }else{
+        const tip=[x+side*.23,D+1.78,z-.48];
+        rod([x,D+.12,z],tip,.086,iron,.065,6);
+        for(const dir of [-1,1])rod(tip,[tip[0],D+1.44,tip[2]+dir*.31],.086,brass,.024,5);
+      }
+    }
+  }
+  if(s.kind===7||s.role==='galley'){
     // Sweeps pivot together at the oarlocks. One dynamic batch per bank.
     data.sweeps=[];
     for(const side of sides){
       const sweeps=batch();
-      for(let k=0;k<18;k++){
-        const z=L*(k-8.5)*.035, x=side*half(z);
+      const count=Math.max(18,Math.round(L/3));
+      for(let k=0;k<count;k++){
+        const z=L*(k-(count-1)*.5)*.63/count, x=side*half(z);
         const start=[x,D-.43,z],tip=[x+side*B*.69,-.24,z+1.43];
         const root=tip.map((v,i)=>v*.76+start[i]*.24);
         sweeps.rod(start,root,.09,oak,.085,5);
@@ -1113,7 +1154,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     }
     rod([0,D-2.4,-L*.42],[0,.74,-L*.661],B*.115,brass,.09,8);
   }
-  if([8,12,16,17,18,19,21,22].includes(s.kind)){
+  if(s.role==='citadel'||[8,12,16,17,18,19,21,22].includes(s.kind)){
     // Outward-flaring stern balconies and illuminated corner turrets
     const span=min(2.5,B*.14),rise=s.kind>15?3.4:2.25;
     for(const side of sides){
@@ -1128,7 +1169,26 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
           box(x+span*.55*side,D+dy-1.42,z+span*.53*i,.11,1.44,.074,tar);
         }
       }
-      if(s.kind===21){
+      if(s.role==='citadel'){
+        // Octagonal watchtowers with glazed beacons and gold battlements.
+        const height=8+(s.rows-7)*1.75,glow=[0x92ffda,0xff8845,0xc6a4ff][s.rows-7];
+        rod([x,D,z],[x,D+height,z],2.25,paint,1.8,8);
+        for(let j=0;j<4;j++){
+          const y=D+height*j/4;
+          rod([x,y,z],[x,y+.23,z],2.42,brass,2.36,8);
+          for(let k=0;k<8;k++){
+            const a=k*TAU/8;
+            lights.box(x+2.15*sin(a),y+1.1,z+2.15*cos(a),.43,1.32,.43,glow);
+          }
+        }
+        const top=D+height;
+        rod([x,top,z],[x,top+.7,z],2.35,iron,2.88,8);
+        for(let k=0;k<8;k++){
+          const a=k*TAU/8;
+          box(x+2.38*sin(a),top+1.12,z+2.38*cos(a),.84,1.2,.84,brass);
+        }
+        lights.rod([x,top+.7,z],[x,top+4.5,z],1.43,glow,.23,7);
+      }else if(s.kind===21){
         // Three gilded lantern tiers with swept eaves and a ruby finial.
         for(let j=0;j<3;j++){
           const y=D+j*2.04,r=span*(.57-.094*j);

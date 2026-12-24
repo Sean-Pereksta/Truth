@@ -10,7 +10,9 @@ export function dutyCounts(s){
  let away=0
  if(s.detached?.has)for(const id of s.detached)
   if(!/^(assault|marks):/.test(id)&&!s.detached.fallen?.has(id))away++
- const crew=hands(s.crew),remaining=Math.max(0,crew-away)
+ // All hands keeps a third of the surviving watch off guns and repair
+ // details until the captain stands them down. Preserve the saved split.
+ const crew=hands(s.crew),remaining=Math.max(0,crew-(s.defense==='all'?Math.max(away,Math.floor(crew/3)):away))
  const r=hands(s.assignments?.repair),p=hands(s.assignments?.pumps)
  const split=!!(r+p)
  const repair=r+p>remaining?Math.round(remaining*r/(r+p)):r

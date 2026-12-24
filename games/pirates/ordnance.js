@@ -1,5 +1,6 @@
 import {Vector3} from '../stonefall/three.module.js'
 import {active,ammo,clamp,dist,enemy,flagship,wrap} from './voyage.js'
+import {raidsOn} from './raid-boats.js'
 import {batteryReadiness,fire,fireMount,gunRange,siegeAim,siegeTarget,sideMode} from './battle.js'
 import {assigned,operated,rackFor,loadedAmmo,deckGuns,gunLine,gunnerPost,mendParts,patterns} from './mounts.js'
 export {gunLine} from './mounts.js'
@@ -271,12 +272,13 @@ export function createOrdnance(g,c,fx,note){
    }
    scanned.set(s,g.t)
    let target,reach=s.kind===20?320:286
-   if(s.kind>=20&&s.focusId!=null){
+   if(s.faction&&s.prizeOnly&&s.focusId!=null){
     const b=s.focusId<0?g.ports[-s.focusId-1]:g.ships.find(v=>v.id===s.focusId)
     if(b&&(b.fort!=null?s.kind===20&&b.fort>0:active(b))&&enemy(g,s,b)&&dist(s,b)<reach)target=b
    }
    if(!target)for(const b of g.ships){
     if(b===s||Math.abs(b.x-s.x)>reach||Math.abs(b.z-s.z)>reach||!active(b)||!enemy(g,s,b))continue
+    if(!s.faction&&(b.id===g.link||raidsOn(g,b)||s.orderTarget===b.id&&['Screen','Raid','Assault','Capture','Board','Grapple'].includes(s.task)))continue
     const d=dist(s,b)
     if(d<reach&&(s.kind!==20||siegeAim(s,b))){target=b;reach=d}
    }

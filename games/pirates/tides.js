@@ -20,7 +20,10 @@ import {captainAction,captainTick} from './brawl.js'
 import {syncWeapon} from './firearms.js'
 import {createOrdnance} from './ordnance.js'
 import {steer,anchorTurn} from './sailing.js'
-import {wireTactics} from './command.js'
+import {hookRange,haulTime,capital,clearAdvantage} from './grapple-watch.js'
+import {cutSpeed} from './defenses.js'
+import {raidActors,raidsOn} from './raid-boats.js'
+import {wireTactics,issueBoarding} from './command.js'
 import {boardingHint,changeDeck,runningLeap,cutLine,leaveNetwork,enlist,prizeDesk,managePrize} from './flotilla.js'
 import {climbRoute,climbStep,splash,swim} from './traversal.js'
 import {initPreferences,graphicsPanel,changeGraphics,bindKey,logicalKey,controlsPanel} from './preferences.js'
@@ -159,7 +162,8 @@ function helm(){
  if(fight?.raising){delete fight.opponent.lowerColors;delete fight.opponent.hoisted}
  leaveNetwork(g);delete g.swimmerUntil;delete g.launchAfloat;delete g.launchRaid;delete g.cutOff;delete g.shoreVisit
  standDown(party);party=null
- if(defence||g.link)g.repelled=g.t+45
+ if(defence||g.link)g.repelled=Math.max(g.repelled||0,g.t+(defence?90:45))
+ delete g.cutAt
  hero=null;fight=null;crossing=0;defence=false;locals=[];g.dock=null;g.link=null;delete g.grappleAt;delete g.incoming;c.followRails=false;c.first=false;c.yaw=-.22;c.pitch=.41;c.zoom=1.32
  keys.clear();down=0
 }
@@ -172,16 +176,16 @@ function stepAboard(host,island=false,assault=false){
  c.yaw=host.a||0;c.pitch=.21;c.first=false;noteClear()
  if(assault){fight=begin(host,ship(),hero,island);c.pitch=.36;c.yaw+=.43;note('Break their resolve  ·  Hold two zones or defeat the defenders')}
 }
-function grapple(){
- let s=ship(),b=quarry()
+function grapple(b=quarry()){
+ let s=ship()
  if(g.link){s.order="Battle";helm();note('Lines released');return}
  if(hero?.level||hero?.climb||hero?.stair||hero?.onSteps)return note('Grapple from the main deck')
  if(!b||!b.deck)return note('Select a hostile ship to grapple')
  if(g.captains?.some(v=>v.link===b.id))return note('Another captain is already boarding')
  if(s.parts?.ropes>=1)return note('Repair your severed grapnels first')
- if(dist(s,b)>68)return note('Close to 68 m to grapple')
+ if(dist(s,b)>hookRange(s,true))return note('Close to '+hookRange(s,true)+' m to grapple')
  if(s.crew<5)return note('Recruit five or more sailors')
- g.link=b.id;g.side=local(s,b).x<0?-1:1;g.winched=g.t+1.65;g.course=null
+ g.link=b.id;g.side=local(s,b).x<0?-1:1;g.winched=g.t+haulTime(s);g.course=null
  g.grappleAt=g.t;g.incoming=false;anchorDamaged=b.parts?.ropes>=1;c.followRails=!hero
  s.order='Board';sound.play('grapple');note('Winching alongside…')
 }
@@ -255,7 +259,7 @@ function takePrize(){
   if(aboard)transferCommand(g,b)
  }
  if(!taken)return note('Boarding ended without a prize')
- const reward=g.reward(b.kind>=19?'legend':b.kind>=12?'elite':'captain','ship:'+b.id)
+ const reward=g.reward(capital(b)?'legend':(b.rank??b.kind)>=12?'elite':'captain','ship:'+b.id)
  note(b.name+' joins your fleet  ·  +240 gold'+(reward?' · '+reward:'')+(defended&&!guards(g,defended).length?'  ·  Invade '+defended.name:''))
 }
 function goAshore(site){
@@ -697,6 +701,10 @@ function act(k){
    return note(g.reward('chest','quarters:'+host.id)||'The captain’s chest is empty')
   }
   if(fight&&k==='g'){
+   if(defence&&!fight.cutOff&&hero.host===s&&!hero.level){
+    g.cutAt??=g.t+(linked()?.role==='galley'?5:2.5)/cutSpeed(s)
+    return note('Cutting the grappling ropes · Hold the deck')
+   }
    if(!cutLine(g,hero))return note('On the flagship or prize, move to a reinforcing ship’s rail')
    sound.play('grapple');return note('Reinforcements cut off')
   }
@@ -978,6 +986,16 @@ function action(data){
   return show('')
  }
  if(what==='harbor'&&town){note(purchase(g,town,a,+n));if(!['news','list','lot','volunteer'].includes(a))sound.play('coin')}
+ if(what==='boarding'){
+  if(a==='hook'){
+   const target=g.ships.find(v=>v.id===g.target&&active(v)&&hostile(g,v))
+   if(!target||hero?.launch||hero?.ashore||g.link||fight||g.dock!=null)return note('Choose a hostile ship in open water')
+   show('');return grapple(target)
+  }
+  if(fight&&!['stance','keep','supportFleet'].includes(a))return note('Finish boarding first')
+  note(issueBoarding(g,a,+n))
+  return show(panel,true)
+ }
  if(what==='cmd'){
   if((hero?.launch||hero?.ashore)&&['course','fast','intercept','flag'].includes(a))return note('Climb aboard a ship to take command')
   if(fight||g.link)return note('Finish boarding first')
@@ -1012,7 +1030,17 @@ function dispatch(all,p){
  const n=sendBoats(g,p,all,false,landingSize)
  note(n?(all?'Fleet':'Ship')+' · '+n+' assigned to '+p.name:'No fresh troops or boats available')
 }
+function dispatchTarget(all,p){
+ if(!p?.deck)return dispatch(all,p)
+ if(hero||g.link||p.id!==g.target||!hostile(g,p)||!active(p))return note('Select a hostile ship')
+ note(issueBoarding(g,all?'capture':'send',all?1:0))
+}
 function landingTarget(){
+ if(!hero&&!g.link&&g.target>0){
+  const b=g.ships.find(v=>v.id===g.target&&active(v)&&hostile(g,v))
+  // A ship order must never fall through to an island just off its bow.
+  if(b)return dist(ship(),b)<=350?b:null
+ }
  const p=hero?.host?.r?hero.host:near(g.ports,hero?.launch||ship())
  return !g.link&&hostile(g,p)&&dist(p,hero?.host?.r?p:hero?.launch||ship())<=p.r+350?p:null
 }
@@ -1022,13 +1050,13 @@ function pressSend(){
 }
 function sendRelease(){
  const order=sendPress;sendPress=null
- if(order&&!panel&&!c.title)dispatch(performance.now()-order.at>=1000,order.p)
+ if(order&&!panel&&!c.title)dispatchTarget(performance.now()-order.at>=1000,order.p)
 }
 const sendButton=$('#send-boats')
 sendButton.onpointerdown=e=>{sendButton.setPointerCapture(e.pointerId);pressSend()}
 sendButton.onpointerup=sendRelease
 sendButton.onpointercancel=()=>{sendPress=null}
-sendButton.onclick=e=>{if(!e.detail)dispatch(false,landingTarget())}
+sendButton.onclick=e=>{if(!e.detail)dispatchTarget(false,landingTarget())}
 let destination=null
 function chooseIsland(p){
  const box=$('.destination')
@@ -1043,7 +1071,8 @@ function refresh(){
  const ctx=context(),{s,b,l}=ctx
  const goal=landingTarget()
  sendButton.hidden=!goal
- if(goal)sendButton.textContent=(sendPress&&performance.now()-sendPress.at>=1000?'Send fleet':'Send boats')+' · '+goal.name+' · Hold 1s for fleet'
+ if(goal)sendButton.textContent=goal.deck?
+  'Raid · '+goal.name+' · Hold 1s for nearby escorts':(sendPress&&performance.now()-sendPress.at>=1000?'Send fleet':'Send boats')+' · '+goal.name+' · Hold 1s for fleet'
  if(s.kind!==20&&!loads(s).includes(g.ammo))g.ammo=loads(s)[0]??0
  const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!fight?.cutOff&&!ctx.canEscape||hero?.climb||hero?.mount)
  if($('#hud').dataset.locked!==String(locked))$('#hud').dataset.locked=locked
@@ -1067,7 +1096,9 @@ function refresh(){
   if(o===s||o.sinking||dist(s,o)>(o.r?530:300)||(!o.r&&!hostile(g,o)&&dist(s,o)>115))continue
   let v=w.project(o,o.r?28:o.deck+o.length*.39)
   if(!v||v.x<36||v.x>innerWidth-36||v.y<78||v.y>innerHeight-112||v.y<124&&v.x<240)continue
-  tag+='<button data-do="'+(o.r?'island:'+o.id:hostile(g,o)?'target:'+o.id:'show:Fleet')+'" class="'+(hostile(g,o)?'foe ':'')+(o===b?'selected':'')+'" style="left:'+Math.round(v.x)+'px;top:'+Math.max(52,Math.round(v.y))+'px">'+o.name+'  ·  '+metres(o)+(o.r&&hostile(g,o)?' · '+guards(g,o).length+' guards':'')+'</button>'
+  const threat=g.hookWarning?.id===o.id&&!o.r
+  const waves=o===b&&!o.r?raidsOn(g,o):0
+  tag+='<button data-do="'+(o.r?'island:'+o.id:hostile(g,o)?'target:'+o.id:'show:Fleet')+'" class="'+(hostile(g,o)?'foe ':'')+(o===b?'selected':'')+'" style="left:'+Math.round(v.x)+'px;top:'+Math.max(52,Math.round(v.y))+'px">'+(threat?'⚓ GRAPPLING · ':'')+o.name+'  ·  '+metres(o)+(waves?' · '+waves+' waves':'')+(o.r&&hostile(g,o)?' · '+guards(g,o).length+' guards':'')+'</button>'
  }
  if(fight){
   const edges=new Map(),lastFoe=defence?'Last raider':'Last defender'
@@ -1420,7 +1451,10 @@ function afterOcean(f){
   // Previously destroyed grapnels on the receiving ship cannot snap a
   // fresh line. A new break at either rail does sever the current tow.
   const broken=anchor?.parts?.ropes>=1
-  if(thrower?.parts?.ropes>=1||broken&&!anchorDamaged)breakGrapple()
+  if(thrower?.parts?.ropes>=1||broken&&!anchorDamaged||g.t>=g.cutAt){
+   delete g.cutAt
+   breakGrapple()
+  }
   anchorDamaged=broken
  }
  if(hero?.host.sinking&&!hero.swimming&&!hero.launch){
@@ -1431,12 +1465,16 @@ function afterOcean(f){
   note(canEscape(f)?'Abandon ship! H to board a lifeboat':'Abandon ship! Swim to a friendly rope ladder')
  }
  if(hero&&!fight&&hero.hp<=0){helm();note('Wounded · The first mate has the helm')}
- if(g.invasion&&!hero?.launch&&!hero?.ashore&&!g.link&&!fight&&!f.sinking&&g.dock==null){
+ const canDefend=!hero||hero.host===f&&!hero.swimming&&!hero.climb&&!hero.mount&&
+  !hero.onSteps&&!hero.stair&&!hero.air&&!hero.launch&&!hero.ashore
+ if(g.invasion&&canDefend&&!g.link&&!fight&&!f.sinking&&g.dock==null){
   let b=g.ships.find(v=>v.id===g.invasion&&active(v))
-  if(b&&hostile(g,b)&&dist(f,b)<55){
-   g.link=b.id;g.side=local(f,b).x<0?-1:1;g.course=null;g.winched=g.t+2
+  if(b&&clearAdvantage(g,b,f)&&dist(f,b)<=hookRange(b)){
+   g.link=b.id;g.side=local(f,b).x<0?-1:1;g.course=null;g.winched=g.t+haulTime(b)+.35
    g.grappleAt=g.t;g.incoming=true;anchorDamaged=f.parts?.ropes>=1;sound.play('grapple')
-   stepAboard(f);defence=true
+   if(!hero)stepAboard(f)
+   hero.route=null
+   defence=true
    party=muster(f,b,g.side,true);fight=party;fight.hero=hero
    hero.foe=false;hero.stun=0
    note('Incoming boarders · Defend the rail')
@@ -1514,7 +1552,7 @@ function paint(dt,now){
    for(const p of g.ports)if(p.battle&&p.battle!==fight&&dist(p,hero?.launch||hero?.host||ship())<p.r+420){
     actors.push(...p.battle.units.filter(u=>u.hp>0))
    }
-   actors.push(...swimmers)
+   actors.push(...swimmers,...raidActors(g,hero?.launch||hero?.host||ship()))
    const other=peer?.captain()
    if(other&&!other.launch&&!other.swimming&&dist(other.host,hero?.host||ship())<250){
     // A separate key keeps the remote captain animated without letting

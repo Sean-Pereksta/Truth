@@ -349,7 +349,7 @@ function woundGear(g,s,b,p,emit,face){
   if(face==='stern')harm('rudder',force*1.23)
   if(face==='stern'||p.z>s.length*.27&&y>-.62)harm('wheel',force)
   if(y>-.2){
-    if(!g.launchRaid&&!g.cutOff&&g.link&&(s.id===g.link||s.id===g.flag))harm('ropes',force*.46)
+    if(s.moored||!g.launchRaid&&!g.cutOff&&g.link&&(s.id===g.link||s.id===g.flag))harm('ropes',force*(s.role==='galley'?.23:.46))
   }
   if(b.y<2.65&&Math.abs(p.z)<s.length*.13)harm('pumps',force*.14)
   if((a===5||a===3||a===8||a===7)&&Math.abs(p.z-.115*s.length)<2){
