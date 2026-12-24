@@ -1,4 +1,5 @@
 import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
+import {boatContact,strikeBoat} from './boat-combat.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
 import {marksmanSkill} from './volunteers.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
@@ -434,7 +435,9 @@ export function firearms(g,w,c,fx,melee,note){
  function sight(h,from){
   const aim=w.aim(),eye=new V(aim.x,aim.y,aim.z)
   const end=eye.clone().addScaledVector(aim.dir,rangeOf(h.weapon))
-  const hit=closestHit(targets,eye,end,{against:t=>t.foe})
+  const body=closestHit(targets,eye,end,{against:t=>t.foe})
+  const boat=boatContact(g,eye,end)
+  const hit=boat&&boat.t<(body?.t??Infinity)?boat:body
   if(hit)end.lerpVectors(eye,end,hit.t)
   const block=barrier(cover,eye,end)
   const target=eye.clone().lerp(end,block?.t??(hit||h.weapon?.scope?1:.4))
@@ -443,6 +446,8 @@ export function firearms(g,w,c,fx,melee,note){
    if(enemy(g,friendly(),block.host))gun=portHit(block)
    if(gun)role='Gunner'
    else if(h.weapon?.scope)role=block.wall?.gun?'Cannon':block.wall?'Rampart':block.host.r?'Land':'Ship'
+  }else if(hit?.boat){
+   if(enemy(g,friendly(),hit.boat))role=hit.seat?'Boat crew':'Lifeboat'
   }else if(hit){
    const unit=hit.target.unit
    role=unit.officer?'Officer':unit.specialist||unit.musket?'Musketeer':'Sailor'
@@ -660,7 +665,7 @@ export function firearms(g,w,c,fx,melee,note){
    const u=t.unit,s=t.host
    if(!t.watch||g.controlsShip&&!g.controlsShip(s))continue
    if(!u.musket||u.reloading||t.dead){aiming.delete(u.actor);continue}
-   if(s.musketOrder==='Hold'||s.soldierOrder==='cover'){aiming.delete(u.actor);continue}
+   if(s.musketOrder==='Hold'||s.soldierOrder==='hold'||s.soldierOrder==='cover'){aiming.delete(u.actor);continue}
    let field=fields.get(s)
    if(!field){field=battlefield(s);fields.set(s,field)}
    const ports=s.musketOrder==='Ports'||u.role?.sniper&&s.soldierOrder!=='officers'
@@ -715,7 +720,9 @@ export function firearms(g,w,c,fx,melee,note){
    b.x+=b.vx*dt;b.y+=(b.vy-.5*gravity*dt)*dt;b.z+=b.vz*dt;b.vy-=gravity*dt
    const end=new V(b.x,b.y,b.z)
    if(b.ordinary)b.travel+=start.distanceTo(end)
-   const hit=projectileHit(start,end,b)
+   const body=projectileHit(start,end,b)
+   const boat=boatContact(g,start,end)
+   const hit=boat&&boat.t<(body?.t??Infinity)?boat:body
    if(hit)end.lerpVectors(start,end,hit.t)
    const block=barrier(cover,start,end)
    if(block){
@@ -768,6 +775,9 @@ export function firearms(g,w,c,fx,melee,note){
       }
      }
     }
+    b.life=0
+   }else if(hit?.boat){
+    strikeBoat(g,hit,b,end,fx)
     b.life=0
    }else if(hit?.hull){
     strikeLaunch(end,Math.max(1,Math.round((b.damage||72)*.16)))

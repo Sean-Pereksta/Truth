@@ -12,6 +12,8 @@ import {deckCrew,watchTargets,dropWatch} from './crew.js'
 import {batteryReadiness,fire,shots,flightTime,mountPath} from './battle.js'
 import {upgradeVoyage} from './empire.js'
 import {firearms} from './firearms.js'
+import {evacuate,count} from './shore-war.js'
+import {feedback} from './impact.js'
 
 const noop=()=>{}
 function encounter(kind=10){
@@ -400,6 +402,32 @@ test('A mounted Gatling needs three accurately aimed drums and two reloads to op
  }
  assert.ok(g.t-start>28)
  assert.equal(b.fire,0)
+})
+
+test('A trained Gatling shoots an evacuee out of a sinking ship’s boat without sinking the boat',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ const {g,h,s,v,b,ord}=rotaryStation()
+ b.sinking=1;evacuate(g,b)
+ const boat=g.cuttings[0],before=count(boat.team)
+ assert.ok(boat.rescue&&before>=2)
+ Object.assign(boat,{x:v.x-36,z:v.z+1.425,a:0,y:0,lower:0})
+ s.a=0
+ ord.key(h,'f');ord.look(h,0,600)
+ assert.ok(v.elevation<-1)
+ v.elevation=Math.atan2(.96-s.deck-v.height,36)
+ const {muzzle,dir}=gunLine(s,v),shot=mountPath(s,v,muzzle,dir)
+ const time=flightTime(g,shot)
+ assert.equal(count(boat.team),before)
+ assert.ok(Math.abs(shot.x+time*shot.vx-boat.x)<1)
+ ord.key(h,' ');ord.key(h,' ',false)
+ const effects=[]
+ shots(g,.32,k=>effects.push(k))
+ assert.ok(effects.includes('blood'))
+ assert.equal(count(boat.team),before-1)
+ assert.equal(boat.hp,80)
+ assert.equal(g.boatFalls[0].slot,1)
+ assert.equal(feedback(g).marker.kind,'kill')
+ assert.equal(g.balls.length,0)
 })
 
 test('A low Gatling shot hits a cutter and the gun accepts an immediate partial reload',t=>{

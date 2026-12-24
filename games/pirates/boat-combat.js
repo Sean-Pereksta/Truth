@@ -1,0 +1,106 @@
+import {Vector3,Matrix4} from '../stonefall/three.module.js'
+import {rotaryBoatDamage} from './hull-damage.js'
+import {impact} from './impact.js'
+import {enemy} from './voyage.js'
+import {loseSpecialist,gradeAt} from './volunteers.js'
+
+// Roster order matches the landing and rescue manifests. Once a passenger
+// is hit, keep physical seats stable even when a specialist leaves the boat.
+export const passengers=t=>(t?.crew||0)+(t?.musketeers||0)+(t?.assault||0)
+const roster=(t,i)=>i<t.musketeers?'musketeers':i<(t.musketeers||0)+(t.assault||0)?'assault':'crew'
+export function seatPose(b,i,time){
+ const slot=b.seats?.[i]?.slot??i,side=slot%2?1:-1
+ const armed=i<b.team.musketeers,stroke=b.speed?Math.sin(time*4.8+b.id):0
+ const recoil=Math.max(0,Math.min(1,1-(time-(b.seats?.[i]?.hitAt??-1))/.25))
+ return {slot,side,x:side*.39,z:((slot>>1)-1.5)*.95,armed,stroke,recoil,lean:(armed?0:stroke*.13)+recoil*.19}
+}
+export function leaveSeat(b,team,last=false){
+ if(!b.seats)return
+ const i=last?b.seats.findLastIndex(s=>s.team===team):b.seats.findIndex(s=>s.team===team)
+ if(i>=0)return b.seats.splice(i,1)[0]
+}
+
+// Clip the entire segment in the boat's rolling frame. A Gatling round
+// travels farther than a seated sailor is wide in one ballistics substep.
+const start=new Vector3(),end=new Vector3(),delta=new Vector3(),inverse=new Matrix4()
+function box(x,y,z,w,h,d){
+ let lo=0,hi=1
+ for(const axis of ['x','y','z']){
+  const offset=start[axis]-(axis==='x'?x:axis==='y'?y:z)
+  const span=axis==='x'?w:axis==='y'?h:d,v=delta[axis]
+  if(!v){if(Math.abs(offset)>span)return Infinity;continue}
+  const a=(-span-offset)/v,b=(span-offset)/v
+  lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b))
+  if(lo>hi)return Infinity
+ }
+ return lo
+}
+export function boatContact(g,a,b){
+ if(!g.cuttings?.length)return
+ const left=Math.min(a.x,b.x)-3,right=Math.max(a.x,b.x)+3
+ const near=Math.min(a.z,b.z)-3,far=Math.max(a.z,b.z)+3
+ let first,limit=Infinity
+ for(const boat of g.cuttings){
+  if(boat.dock||boat.hp<=0||boat.x<left||boat.x>right||boat.z<near||boat.z>far)continue
+  const model=boat.view,body=model?.parent&&model.userData.launch?.body
+  if(body)inverse.copy(body.matrixWorld).invert()
+  else inverse.makeRotationY(boat.a||0).setPosition(boat.x,boat.y||0,boat.z).invert()
+  start.copy(a).applyMatrix4(inverse);end.copy(b).applyMatrix4(inverse)
+  delta.subVectors(end,start)
+  // The gunwale covers the legs, leaving shoulders and heads exposed.
+  const hull=box(0,.10,0,.81,.43,2.17)
+  if(hull<limit){first={boat,t:hull};limit=hull}
+  for(let i=0;i<passengers(boat.team);i++){
+   const seat=seatPose(boat,i,model?.userData.rowTime??g.t),z=seat.z+seat.lean
+   const chest=box(seat.x,.8,z,.29,.27,.23)
+   const head=box(seat.x,1.26,z,.17,.20,.17)
+   const t=Math.min(chest,head)
+   if(t>=limit)continue
+   first={boat,t,i,seat,head:head<chest};limit=t
+  }
+ }
+ return first
+}
+
+// Short-lived visual state is shared by both cameras and never serialized.
+export function boatFalls(g){
+ const sea=g.captains?.[0]||g
+ if(!sea.boatFalls)Object.defineProperty(sea,'boatFalls',{value:[]})
+ return sea.boatFalls
+}
+export function strikeBoat(g,hit,shot,p,emit){
+ const {boat:b,i,head,seat}=hit
+ const small=!!shot.shooter
+ const player=small?(shot.shooter.hero?g:null):g.captains?.find(v=>v.flag===shot.source)??(shot.source!=null&&shot.source===g.flag?g:null)
+ const hostile=player&&enemy(player,{faction:0,owner:player.seat},b)
+ const up={x:0,y:1,z:0}
+ if(!seat){
+  const damage=small?(shot.damage||70)*.016:shot.crewDamage?rotaryBoatDamage(shot):([2,9].includes(shot.ammo)?59:111)*shot.power
+  const loss=Math.min(b.hp,damage)
+  b.hp-=loss
+  emit('wood',p,up,small||shot.crewDamage?.32:.94)
+  if(player)impact(player,p,loss,!hostile?'friendly':b.hp?'hull':'destroyed',
+   {ball:shot,hull:loss,label:!hostile?'Friendly boat':b.hp?'Lifeboat':'Boat sunk'})
+  return
+ }
+ const team=b.team
+ b.seats??=Array.from({length:passengers(team)},(_,slot)=>({slot,team:roster(team,slot),hp:70}))
+ const person=b.seats[i],role=person.team
+ const damage=shot.crewDamage??(small?shot.damage||70:[2,9].includes(shot.ammo)?55:140)
+ const loss=Math.min(person.hp,damage*(head?2:1))
+ person.hp-=loss
+ person.hitAt=g.t
+ emit('blood',p,up,person.hp?.85:1.5)
+ if(!person.hp){
+  const index=i-b.seats.findIndex(v=>v.team===role)
+  if(role==='crew')team.crew--
+  else loseSpecialist(team,role,gradeAt(team,role,index),index)
+  b.seats.splice(i,1)
+  const falls=boatFalls(g)
+  if(falls.length>=24)falls.shift()
+  falls.push({at:g.t,x:p.x,y:p.y,z:p.z,a:b.a||0,side:seat.side,color:b.color,slot:seat.slot})
+  if(!passengers(team)){b.speed=0;b.abandonedAt=g.t}
+ }
+ if(player)impact(player,p,loss,!hostile?'friendly':head?'headshot':person.hp?'hit':'kill',
+  {ball:shot,kills:hostile&&!person.hp?1:0,label:!hostile?'Friendly fire':head?'Headshot':person.hp?'Boat crew':'Overboard'})
+}

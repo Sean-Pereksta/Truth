@@ -25,7 +25,7 @@ import {boardingHint,changeDeck,runningLeap,cutLine,leaveNetwork,enlist,prizeDes
 import {climbRoute,climbStep,splash,swim} from './traversal.js'
 import {initPreferences,graphicsPanel,changeGraphics,bindKey,logicalKey,controlsPanel} from './preferences.js'
 import {quartermaster} from './callouts.js'
-import {renderOrders} from './orders.js'
+import {renderOrders,setFireOrder} from './orders.js'
 import {firearms} from './firearms.js'
 import {douse,nearbyFire} from './hull-damage.js'
 import {splitScreen} from './local.js'
@@ -654,7 +654,8 @@ function act(k){
   if(k===' '||k==='z')return bailOut()
   if(!['i','x','1','2','3','4','prev','next','5','v','escape','p','r'].includes(k)&&
     !(hero.musket&&(k==='attack'||k==='guard')))return
- }else if(ord.key(hero,k,true))return
+ }else if(hero?.mount&&k==='o')return show('Orders')
+ else if(ord.key(hero,k,true))return
  if(k==='escape'||k==='p'){show('Voyage');return}
  if(hero?.stair||hero?.onSteps||hero?.mount)return
  if(hero?.ashore){
@@ -988,10 +989,14 @@ function action(data){
  }
  if(what==='detail')orderDetail=orderDetail===a?'':a
  if(what==='order')allHands(ship(),orders[+a])
+ if(what==='fireOrder')setFireOrder(ship(),a,n)
  if(what==='duty')assignHands(ship(),a,+n)
  if(what==='ammo'&&loads(ship()).includes(+a)){g.ammo=+a;orderDetail=''}
  if(what==='sight')adjustRange(ship(),g.ammo,+a)
- if(what==='marks'&&['Deck','Ports','Hold'].includes(a))ship().musketOrder=a
+ if(what==='marks'&&['Deck','Ports','Hold'].includes(a)){
+  if(ship().soldierOrder==='hold')note('Top deck holding fire · Select Fire at will first')
+  else ship().musketOrder=a
+ }
  if(what==='deck')g.decks=+a
  if(panel)show(panel,!(what==='cmd'&&['world','region','inspect','here'].includes(a)))
 }

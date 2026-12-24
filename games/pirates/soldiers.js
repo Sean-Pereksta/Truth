@@ -89,8 +89,8 @@ export function decorateSoldier(u,s,r,i){
  return u
 }
 export const soldierOrders=[
- ['free','Fire at Will','Engage nearby threats independently.'],
- ['hold','Hold Fire','Keep powder dry. Melee defense stays active.'],
+ ['free','Fire at Will','Musketeers and top deck guns engage nearby threats.'],
+ ['hold','Hold Fire','Silence musketeers and top deck guns. Melee defense stays active.'],
  ['focus','Concentrate Fire','Shoot one enemy together.'],
  ['officers','Target Officers','Prioritize officers and enemy marksmen.'],
  ['defend','Defend Ship','Protect the stair and repel boarders.'],

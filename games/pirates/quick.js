@@ -50,6 +50,7 @@ export function quickDeck(root,act){
    row('v','Change view')
   }else{
    const mounted=mode==='Cannon'
+   row('o','Fire orders')
    const reading=mounted?Math.round(h.mount.elevation*180/Math.PI)+'°':range+' m'
    row(']',mounted?'Raise barrel':'Longer range',reading)
    row('[',mounted?'Lower barrel':'Shorter range')

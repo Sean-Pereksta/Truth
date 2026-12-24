@@ -3,7 +3,8 @@ import {dutyCounts} from './duties.js'
 import {ammo,classes,breachDeck,clamp,orders,rate} from './voyage.js'
 import {gunManned,gunsOnSide,assaultLimit} from './stations.js'
 import {boardingHands,boardingAssault} from './brawl.js'
-import {gunRange,maxGunRange} from './battle.js'
+import {gunRange,maxGunRange,sideMode} from './battle.js'
+import {orderSoldiers} from './soldiers.js'
 import {veteranSummary} from './volunteers.js'
 import {icon} from './icons.js'
 
@@ -61,6 +62,23 @@ function watches(s,g){
   '<small>Reserved hands leave gun and boarding duty. Choose Repair or Pumps above to put the entire watch on one job.</small>'
 }
 
+export function setFireOrder(s,group,mode){
+ if(group==='deck')return ['free','hold'].includes(mode)&&orderSoldiers(s,mode)
+ if(s.kind===20||!['port','starboard'].includes(group)||!['command','auto','hold'].includes(mode))return false
+ const side=group==='port'?-1:1
+ s.sideOrders??={}
+ s.sideOrders[group]=mode
+ if(mode==='hold'&&s.roll){
+  s.roll=s.roll.filter(shot=>{
+   if(shot.side!==side)return true
+   if(s.batteries?.[shot.id])delete s.batteries[shot.id].queued
+   return false
+  })
+  if(!s.roll.length)delete s.roll
+ }
+ return true
+}
+
 export function renderOrders(g,s,party,detail){
  const complement=classes[s.kind].crew,holes=s.holes.filter(h=>!h.patched)
  const sides=[-1,1].map(side=>{
@@ -99,6 +117,16 @@ export function renderOrders(g,s,party,detail){
  }else html+='<div class="watch-status">'+sides.map(({name,total,silent})=>
   '<span>'+name+'<b>'+(total-silent.length)+' / '+total+' guns</b>'+(silent.length?'<em>'+silent.length+' silent</em>':'')+'</span>').join('')+
   '<span>Boarding<b>'+boarding(s,party)+'</b></span></div>'
+ html+=row('Top deck','Musketeers, deck cannons and Gatlings. You can still fire a gun yourself.',
+  button('Fire at will','fireOrder:deck:free',s.deckOrder==='Nearest'&&s.musketOrder!=='Hold')+
+  button('Hold fire','fireOrder:deck:hold',s.soldierOrder==='hold'))
+ if(s.kind!==20)for(const [side,name,key] of [[-1,'Port','Q'],[1,'Starboard','E']]){
+  const prefix='fireOrder:'+name.toLowerCase()+':',mode=sideMode(s,side)
+  html+=row(name+' cannons · '+key,'Fire at will targets enemy ships in line. Hold fire locks this side.',
+   button('On command',prefix+'command',mode==='command')+
+   button('Fire at will',prefix+'auto',mode==='auto')+
+   button('Hold fire',prefix+'hold',mode==='hold'))
+ }
  if(!g.link){
   const boats=g.cuttings?.some(b=>b.search&&b.salvaging)
   const ships=g.ships.some(v=>v.search&&!v.faction)

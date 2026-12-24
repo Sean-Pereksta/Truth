@@ -2,7 +2,7 @@ import {gunsOnSide,gunManned} from './stations.js'
 import {alarm} from './fort.js'
 import {infamy} from './notoriety.js'
 import {active,bearing,clamp,dist,enemy,hostile,local,navigate,pier,point,rate,speed,turn,wrap} from './voyage.js'
-import {broadside,fire} from './battle.js'
+import {broadside,fire,maxGunRange,batteryReadiness,sideMode} from './battle.js'
 import {grappleFleet} from './flotilla.js'
 import {personality,strategicVolley} from './conflicts.js'
 import {resetTactics,station,areaTarget} from './tactics.js'
@@ -108,6 +108,27 @@ function clearShot(s,b,near,g){
  return true
 }
 
+// Player batteries never steer the helm or change the captain's manual range.
+const nextScan=new WeakMap()
+export function autoBroadsides(g,s,near){
+ if(!s.sideOrders||s.kind===20||!active(s)||g.link||g.dock!=null||g.fast||g.launchAfloat||g.launchRaid!=null||g.cutOff!=null)return
+ if((nextScan.get(s)??0)>g.t)return
+ nextScan.set(s,g.t+.16)
+ for(const side of [-1,1]){
+  if(sideMode(s,side)!=='auto'||!batteryReadiness(g,s,side,g.decks).ready)continue
+  let target,range=maxGunRange(g.ammo)
+  for(const b of near){
+   if(b===s||!active(b)||!enemy(g,s,b))continue
+   const aim=broadside(s,b)
+   if(aim.side!==side||!aim.aligned||aim.distance>maxGunRange(g.ammo))continue
+   if((b.id!==g.target&&aim.distance>range)||!clearShot(s,b,near,g))continue
+   target=b;range=aim.distance
+   if(b.id===g.target)break
+  }
+  if(target)fire(g,s,side,target,g.emit,s.rolling?'rolling':'full',Math.max(50,range))
+ }
+}
+
 function ammunition(s,b,d,role){
  if(s.task==='Sails')return 1
  if(s.task==='Board'||s.task==='Capture'||role==='Boarder')return b.rig>.47||d>115?1:2
@@ -137,7 +158,7 @@ function broadsideOrder(g,s,f,b,d,near,role){
  const aim=ballisticLead(s,b,d,role)
  const {side,aligned}=broadside(s,aim)
  s.watchSide=side
- if(aligned&&d<265&&g.t>9&&!(b===f&&g.dock!=null)&&
+ if(aligned&&sideMode(s,side)!=='hold'&&d<265&&g.t>9&&!(b===f&&g.dock!=null)&&
   g.t-s[side<0?'lastPort':'lastStarboard']>=rate(s)&&clearShot(s,b,near,g)){
   const officer=s.campaignOrder&&g.council?.captains.find(a=>a.id===s.commodore)
   const step=officer?Math.max(2,Math.round((110-officer.gunnery)*.16)):s.kind>=21?3:role==='Marksman'||role==='Veteran'?5:role==='Admiral'?12:25
@@ -273,7 +294,7 @@ function bombard(g,s,p,f,dt){
  turn(s,bearing(s,gate)+side*Math.PI*.5,dt)
  s.sail=0
  const staffed=gunsOnSide(s,side).filter(v=>gunManned(s,v)).length
- if(!staffed||!aligned||g.t-s[side<0?'lastPort':'lastStarboard']<rate(s)||!p.fort)return
+ if(!staffed||!aligned||sideMode(s,side)==='hold'||g.t-s[side<0?'lastPort':'lastStarboard']<rate(s)||!p.fort)return
  alarm(g,p,s.id,s.faction)
  infamy(g,s,1,'shellings')
  s.aiAmmo=8;s.gunRange=distance

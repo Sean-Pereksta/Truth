@@ -1,6 +1,6 @@
 import {Vector3} from '../stonefall/three.module.js'
 import {active,ammo,clamp,dist,enemy,flagship,wrap} from './voyage.js'
-import {batteryReadiness,fire,fireMount,gunRange,siegeAim,siegeTarget} from './battle.js'
+import {batteryReadiness,fire,fireMount,gunRange,siegeAim,siegeTarget,sideMode} from './battle.js'
 import {assigned,operated,rackFor,loadedAmmo,deckGuns,gunLine,gunnerPost,mendParts,patterns} from './mounts.js'
 export {gunLine} from './mounts.js'
 import {freePoint} from './traversal.js'
@@ -9,7 +9,7 @@ const deg=Math.PI/180,up=new Vector3(0,1,0)
 const fireOrders=['Defend','Crew','Sails','Guns','Nearest','Hold']
 const atSea=(s,p)=>s.view?p.applyMatrix4(s.view.matrixWorld):
  p.applyAxisAngle(up,s.a).add(new Vector3(s.x,0,s.z))
-const low=v=>v.type==='mortar'?.46:-.29
+const low=v=>v.type==='mortar'?.46:v.type==='gatling'?-1.12:-.29
 const high=v=>v.type==='mortar'?1.34:.54
 
 export function closestMount(h){
@@ -65,7 +65,7 @@ function clearLane(g,s,target,start,end,close){
 
 const scanned=new WeakMap()
 function automatic(g,s,b,dt,fight,fx){
- if(s.deckOrder==='Hold'||!s.crew||s.sinking||g.t<s.disruptedUntil)return
+ if(s.soldierOrder==='hold'||s.deckOrder==='Hold'||!s.crew||s.sinking||g.t<s.disruptedUntil)return
  if(s.kind===20){
   const v=deckGuns(s)[0]
   if(!b||!operated(s,v,g.t)||s.deckOrder==='Defend')return
@@ -222,6 +222,7 @@ export function createOrdnance(g,c,fx,note){
   }
   if(!h||!down||!h.host?.deck||h.host.faction)return false
   if(k==='y'){
+    if(h.host.soldierOrder==='hold'){note('Top deck holding fire · O for Orders');return true}
    const index=fireOrders.indexOf(h.host.deckOrder||'Defend')
    h.host.deckOrder=fireOrders[(index+1)%fireOrders.length]
    note('Deck gunners · '+h.host.deckOrder)
@@ -291,10 +292,12 @@ export function createOrdnance(g,c,fx,note){
     return '<span>Q / E · Fire bow</span><b>Kraken siege cannon · '+state+'</b><span>Helm ±28° · Deck 360°</span>'
    }
    const ready=side=>{
+    const mode=sideMode(s,side)
+    if(mode==='hold')return 'Hold'
     const {ready,total,wait}=batteryReadiness(g,s,side,g.decks)
     const t=pressed.get(side)
     if(t!=null&&g.t-t>=.245)return '<b>'+ready+' primed</b>'
-    return ready+'/'+total+(wait>0&&Number.isFinite(wait)?' · '+Math.ceil(wait)+'s':'')
+    return (mode==='auto'?'Auto · ':'')+ready+'/'+total+(wait>0&&Number.isFinite(wait)?' · '+Math.ceil(wait)+'s':'')
    }
    return '<span>Port '+ready(-1)+'</span><b>'+ammo[g.ammo]+' · '+gunRange(s,g.ammo)+' m'+(s.rolling?' · Rolling':'')+'</b><span>Starboard '+ready(1)+'</span>'
   }

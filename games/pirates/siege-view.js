@@ -2,6 +2,7 @@ import * as T from '../stonefall/three.module.js'
 import {makeLaunch,poseLaunch} from './launch-view.js'
 import {dist} from './voyage.js'
 import {count} from './shore-war.js'
+import {boatFalls,seatPose} from './boat-combat.js'
 import {fallingGun} from './islands.js'
 
 export function animateBanner(root,p,f,t){
@@ -34,13 +35,11 @@ function rowers(mesh,b,t){
   dummy.rotation.set(0,angle,tilt);dummy.updateMatrix()
   mesh.setMatrixAt(n,dummy.matrix);mesh.setColorAt(n++,color.setHex(tint))
  }
- for(let i=0;i<count(b.team);i++){
-  const side=i%2?1:-1,x=side*.39,z=(Math.floor(i/2)-1.5)*.95
-  const armed=i<b.team.musketeers,stroke=b.speed?Math.sin(t*4.8+b.id):0
-  const lean=armed?0:stroke*.13
+ for(let i=0,n=count(b.team);i<n;i++){
+  const {side,x,z,armed,stroke,lean,recoil,slot}=seatPose(b,i,t)
   block(x,.45,z-.18,.47,.24,.62,0x352d2a)
-  block(x,.78,z+lean,.46,.58,.32,b.color)
-  block(x,1.23,z+lean,.27,.33,.28,i%2?0xb2724d:0xd69470)
+  block(x,.78,z+lean,.46,.58,.32,recoil?0xff6035:b.color)
+  block(x,1.23,z+lean,.27,.33,.28,slot%2?0xb2724d:0xd69470)
   block(x,1.41,z+lean,.39,.114,.44,0x392e27)
   for(const arm of [-1,1])block(x+arm*.254,.84,z-.18+lean,.127,.15,.52,0xe4d9ba)
   if(armed)block(x+side*.24,.96,z-.47,.08,.08,1.35,0x433029)
@@ -51,6 +50,24 @@ function rowers(mesh,b,t){
  }
  mesh.count=n;mesh.instanceMatrix.needsUpdate=true
  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
+}
+function fallingRower(v){
+ const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),7)
+ mesh.name='Sailor overboard'
+ const skin=v.slot%2?0xb2724d:0xd69470
+ let i=0
+ function part(x,y,z,w,h,d,tint,tilt=0){
+  dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(0,0,tilt)
+  dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i++,color.setHex(tint))
+ }
+ part(0,0,0,.46,.58,.32,v.color)
+ part(0,.45,0,.27,.33,.28,skin)
+ part(0,.63,0,.39,.114,.44,0x392e27)
+ for(const side of [-1,1]){
+  part(side*.39,.09,0,.14,.63,.15,skin,-side*1.25)
+  part(side*.13,-.48,-.12,.2,.54,.28,0x352d2a,side*.19)
+ }
+ return mesh
 }
 export function drawLandings(g,f,focus,height,model){
  for(const p of g.ports){
@@ -86,7 +103,16 @@ export function drawLandings(g,f,focus,height,model){
   const m=model(b,'boat'+b.id,'boat',tender)
   const y=b.lower?b.y:height(b.x,b.z)
   poseLaunch(m,{...b,y,surface:height,lowering:b.lower},g.t)
+  m.userData.rowTime=g.t
   rowers(m.userData.rowers,b,g.t)
+ }
+ for(const v of boatFalls(g)){
+  if(dist(v,focus)>430)continue
+  const m=model(v,v,'overboard',()=>fallingRower(v))
+  const age=Math.min(1,(g.t-v.at)/.72),out=v.side*age*1.62
+  const x=v.x+Math.cos(v.a)*out,z=v.z-Math.sin(v.a)*out
+  m.position.set(x,v.y+(height(x,z)-.32-v.y)*age*age+1.75*age*(1-age),z)
+  m.rotation.set(-age*.8,v.a,-v.side*age*2.42,'YXZ')
  }
  const p=g.ports[g.dock]
  if(!p?.battle)return
