@@ -7,6 +7,7 @@ import {firearms} from './firearms.js'
 import {drawLandings} from './siege-view.js'
 import {updateLandings} from './shore-war.js'
 import {feedback} from './impact.js'
+import {catalog} from './armory.js'
 
 function scene(){
  const g=newGame(),f=flagship(g)
@@ -40,6 +41,39 @@ test('A musket crosses a passenger in one tick. Wounds persist, then the last ca
  assert.equal(effects.at(-1),'water')
  g.t+=1;updateLandings(g,.02)
  assert.equal(g.cuttings.length,0)
+})
+
+test('Scoped guns hit the selected rower at distance and splash once at the current wave height',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ for(const [gun,range] of [['lookout',120],['eclipse',520]]){
+  const {g,f,b}=scene(),weapon=catalog[gun],splashes=[]
+  Object.assign(f,{x:0,z:0,a:0})
+  b.z=-range+1.425
+  const from=new Vector3(-.39,f.deck+1.46,0)
+  const dir=new Vector3(-.39,.85,-range).sub(from).normalize()
+  const w={aim:()=>({...from,dir}),muzzleOf:()=>from.clone()}
+  const h={host:f,hero:true,x:from.x,y:f.deck,z:0,aiming:true,aimTime:1,steady:1,weapon,
+   musket:true,equipped:{rounds:1,reloadLeft:0},breath:1}
+  const arms=firearms(g,w,{pitch:0,yaw:0},()=>{},()=>{},()=>{})
+  assert.ok(arms.trigger(h))
+  arms.pose(h,.05,true)
+  assert.match(h.sight,/Boat crew/)
+  assert.ok(g.rounds[0].scoped)
+  h.aiming=false
+  for(let i=0;i<80&&g.rounds.length;i++){g.t+=.016;arms.update(.016)}
+  assert.equal(b.team.crew,0)
+  assert.equal(b.hp,80)
+  assert.equal(feedback(g).labels[0].caption,'Sniped · Overboard')
+  g.waterHeight=(x,z)=>.7+x*.02
+  g.emit=(type,p,dir,size)=>{if(type==='water')splashes.push({p,size})}
+  g.t+=.69;updateLandings(g,.02)
+  assert.equal(splashes.length,0)
+  g.t+=.05;updateLandings(g,.02);updateLandings(g,.02)
+  assert.equal(splashes.length,1)
+  const {p,size}=splashes[0]
+  assert.ok(p.x<-2&&size>=1)
+  assert.ok(Math.abs(p.y-g.waterHeight(p.x,p.z))<1e-6)
+ }
 })
 
 test('Rolling boats use the drawn seat positions and remove only the struck specialist',()=>{

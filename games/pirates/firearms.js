@@ -13,10 +13,10 @@ import {wallAt,chipWall,durability,alarm} from './fort.js'
 import {impact} from './impact.js'
 import {rememberHit} from './marks.js'
 import {musketHit,interrupt} from './brawl.js'
-import {currentItem,currentWeapon,gearStats} from './armory.js'
+import {currentItem,currentWeapon,gearStats,watchReload as reload} from './armory.js'
 import {gunsOnSide,gunManned,killGunner} from './stations.js'
 
-const ballSpeed=230, recoil=.4, reload=3.9
+const ballSpeed=230, recoil=.4
 const rangeOf=w=>w?.range||(w?.scope?420:w?.velocity>=340?310:215)
 const gravityOf=w=>w?.gravity??9.81*.75
 export function syncWeapon(g,h){
@@ -401,7 +401,7 @@ export function firearms(g,w,c,fx,melee,note){
     vel.add(new V(-dx*vel.z/len,Math.sin(yaw)*spread,dx*vel.x/len))
    }
    const shot={...b,vx:vel.x,vy:vel.y,vz:vel.z,shooter:u,owner,weapon,
-    damage,pistol:!!pistol,blast:role?.blast||0,ordinary,travel:0,
+    damage,scoped:!!(weapon?.scope&&u.aiming),pistol:!!pistol,blast:role?.blast||0,ordinary,travel:0,
     gravity:gravityOf(weapon),life:pistol?26/139:pellets>1?.25:rangeOf(weapon)/vel.length(),pierce:weapon?.pierce>=.7||role?.penetrate?1:0,
     against:t=>t.unit!==u&&(!u.actor||t.unit.actor!==u.actor)&&
      (!shot.passed||shot.passed!==(t.unit.actor||t.unit))}

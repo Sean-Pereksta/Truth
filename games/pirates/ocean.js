@@ -119,6 +119,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  const horizon=distantWatch(scene)
  const models=new Map(),crew=new Map()
  const height=(x,z)=>sea.height(x,z,g.t,g.weather)
+ g.waterHeight=height
  let launch=null,ladder=null
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0xffffff}),500)
  shells.frustumCulled=false;scene.add(shells)
@@ -194,11 +195,11 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    wall.position.copy(root.position)
    animateBanner(root,p,f,t)
   }
-  drawLandings(g,f,focus,height,model)
   // Spend the visible watch budget nearest first. Keep every occupied deck
   // in full detail even when the captain has crossed more than one line.
   let scoped=hero?.musket&&hero.weapon?.scope?hero.weapon.range||420:0
   for(const b of g.rounds||[])if(b.shooter?.hero&&b.weapon?.scope)scoped=Math.max(scoped,b.weapon.range||420)
+  drawLandings(g,f,focus,height,model,Math.max(430,scoped+12))
   const visible=[]
   for(const s of g.ships){
    const d=dist(s,focus)

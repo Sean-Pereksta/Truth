@@ -68,6 +68,14 @@ export function boatFalls(g){
  if(!sea.boatFalls)Object.defineProperty(sea,'boatFalls',{value:[]})
  return sea.boatFalls
 }
+// Both the falling model and the splash use the same point on the waves.
+export const fallTime=.72
+export function fallPoint(v,age,height){
+ const out=v.side*v.distance*age
+ const x=v.x+Math.cos(v.a)*out,z=v.z-Math.sin(v.a)*out
+ const surface=height?.(x,z)??0
+ return {x,y:v.y+(surface-v.y)*age*age+1.75*age*(1-age),z}
+}
 export function strikeBoat(g,hit,shot,p,emit){
  const {boat:b,i,head,seat}=hit
  const small=!!shot.shooter
@@ -87,7 +95,8 @@ export function strikeBoat(g,hit,shot,p,emit){
  b.seats??=Array.from({length:passengers(team)},(_,slot)=>({slot,team:roster(team,slot),hp:70}))
  const person=b.seats[i],role=person.team
  const damage=shot.crewDamage??(small?shot.damage||70:[2,9].includes(shot.ammo)?55:140)
- const loss=Math.min(person.hp,damage*(head?2:1))
+ // A deliberate scoped torso shot is decisive even from the light carbine.
+ const loss=Math.min(person.hp,damage*(head?2:shot.scoped?1.2:1))
  person.hp-=loss
  person.hitAt=g.t
  emit('blood',p,up,person.hp?.85:1.5)
@@ -98,9 +107,10 @@ export function strikeBoat(g,hit,shot,p,emit){
   b.seats.splice(i,1)
   const falls=boatFalls(g)
   if(falls.length>=24)falls.shift()
-  falls.push({at:g.t,x:p.x,y:p.y,z:p.z,a:b.a||0,side:seat.side,color:b.color,slot:seat.slot})
+  falls.push({at:g.t,x:p.x,y:p.y,z:p.z,a:b.a||0,side:seat.side,color:b.color,slot:seat.slot,
+   distance:shot.scoped?2.15:1.62})
   if(!passengers(team)){b.speed=0;b.abandonedAt=g.t}
  }
  if(player)impact(player,p,loss,!hostile?'friendly':head?'headshot':person.hp?'hit':'kill',
-  {ball:shot,kills:hostile&&!person.hp?1:0,label:!hostile?'Friendly fire':head?'Headshot':person.hp?'Boat crew':'Overboard'})
+  {ball:shot,kills:hostile&&!person.hp?1:0,label:!hostile?'Friendly fire':head?'Headshot':person.hp?'Boat crew':shot.scoped?'Sniped · Overboard':'Overboard'})
 }

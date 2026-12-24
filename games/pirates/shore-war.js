@@ -1,4 +1,5 @@
 import {boatTargets,destination} from './salvage.js'
+import {firearmReload,infantryReload} from './armory.js'
 import {active,classes,clamp,dist,enemy,flagship,hostile,local,point,wrap} from './voyage.js'
 import {begin,fightTick} from './brawl.js'
 import {dutyCounts} from './duties.js'
@@ -9,7 +10,7 @@ import {surrender,deliverChest} from './empire.js'
 import {alarm,square} from './fort.js'
 import {advanceCollapse} from './collapse.js'
 import {muster,postRanks} from './drill.js'
-import {passengers,leaveSeat,boatFalls} from './boat-combat.js'
+import {passengers,leaveSeat,boatFalls,fallPoint,fallTime} from './boat-combat.js'
 
 const absence=()=>({hp:0,hero:true,stun:0,x:0,z:0,move:0})
 const noop=()=>{}
@@ -242,7 +243,7 @@ function tickBoat(g,b,dt,note){
   return false
  }
  if(!b.dock&&b.team.musketeers&&g.t>b.fire){
-  b.fire=g.t+5
+  b.fire=g.t+firearmReload(5)
   const v=(g.cuttings||[]).find(v=>enemy(g,b,v)&&v.hp>0&&dist(b,v)<67)||
    g.ships.find(v=>enemy(g,b,v)&&active(v)&&dist(b,v)<70)
   if(v){
@@ -341,7 +342,7 @@ export function shoreFire(g,p,f,dt){
   if(f.ordered&&u.drilled&&u.rank%2!==p.firingRank)continue
   if(!openLane(f,u,dx,dz,d))continue
   delete u.seaAim
-  u.shoreReady=g.t+5;u.action='fire';u.phase=0;u.recoil=.28;u.reload=u.role?.load||4.05
+  u.shoreReady=g.t+firearmReload(5);u.action='fire';u.phase=0;u.recoil=.28;u.reload=u.role?.load||infantryReload
   const barrel=u.role?.id==='pirate'||u.role?.id==='scout'?1.12:1.435
   const direction={x:dx*Math.cos(pitch),y:-Math.sin(pitch),z:dz*Math.cos(pitch)}
   const muzzle={x:start.x+barrel*direction.x,y:start.y+barrel*direction.y,z:start.z+barrel*direction.z}
@@ -386,9 +387,9 @@ export function updateLandings(g,dt,note=noop){
   const falls=boatFalls(g)
   for(let i=falls.length-1;i>=0;i--){
    const v=falls[i]
-   if(g.t-v.at<.72)continue
+   if(g.t-v.at<fallTime)continue
    falls.splice(i,1)
-   g.emit?.('water',{x:v.x+Math.cos(v.a)*v.side*1.62,z:v.z-Math.sin(v.a)*v.side*1.62,y:0},{x:0,y:1,z:0},.58)
+   g.emit?.('water',fallPoint(v,1,g.waterHeight),{x:0,y:1,z:0},1.05)
   }
  }
  if(g.cuttings)g.cuttings=g.cuttings.filter(b=>{

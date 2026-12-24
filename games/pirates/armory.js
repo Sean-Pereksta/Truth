@@ -4,6 +4,11 @@ export const rarities=['Common','Uncommon','Rare','Epic','Legendary','Mythic']
 export const tints=['#c5c8c9','#84deb0','#87bdff','#d3a4ff','#ffcf63','#ff647b']
 export const slots=['Primary blade','Second blade','Primary gun','Second gun','Headwear','Coat or armor','Boots','Accessory']
 export const catalog={}
+// Only handheld firearms use this tuning. Recoil and time between shots
+// in the same magazine are separate from reloading.
+export const firearmReload=seconds=>seconds*.5
+export const watchReload=firearmReload(3.9)
+export const infantryReload=firearmReload(4.05)
 function design(id,name,type,style,rarity,price,weight,trait,stats){
  catalog[id]=Object.freeze({id,name,type,style,rarity,price,weight,trait,
   damage:0,speed:.42,recovery:.29,heavy:2.25,reach:1.6,knock:1,pierce:0,guardBreak:1,
@@ -43,7 +48,7 @@ function gun(id,name,type,rarity,price,weight,damage,reload,accuracy,velocity,ba
   extra.scope?[1.85,.3]:type==='pistol'?[1.25,.85]:
   id==='rifle'||id==='longMusket'||id==='blackwater'||barrel>=1.4?[1.65,.45]:
   rarity>0?[1.5,.65]:[1.4,.75]
- design(id,name,type,'gun',rarity,price,weight,trait,{capacity:1,damage,reload,accuracy,
+ design(id,name,type,'gun',rarity,price,weight,trait,{capacity:1,damage,reload:firearmReload(reload),accuracy,
   velocity:Math.round(velocity*speed),gravity:9.81*gravity,barrel,...extra})
 }
 gun('wornFlintlock','Worn Flintlock','pistol',0,68,1,40,5,.78,111,.28,'A compact sidearm for close work.')
@@ -135,9 +140,14 @@ const designs=Object.values(catalog)
 const byTier=rarities.map((_,i)=>designs.filter(w=>w.rarity===i&&(w.slot==null||w.set)))
 export const slotChoices=w=>w.slot!=null?[w.slot]:w.type==='melee'?[0,1]:[2,3]
 export function initArmory(g){
- if(g.armory?.version===1)return g.armory
+ if(g.armory?.version===1){
+  // Keep the fraction already loaded on saves from before the speed change.
+  for(const item of g.armory.items)if(item.reloadLeft>0)item.reloadLeft=firearmReload(item.reloadLeft)
+  g.armory.version=2
+ }
+ if(g.armory?.version===2)return g.armory
  const oldMusket=g.hasMusket
- const a=g.armory={version:1,serial:0,items:[],slots:Array(8).fill(null),active:0,shops:{},claims:{}}
+ const a=g.armory={version:2,serial:0,items:[],slots:Array(8).fill(null),active:0,shops:{},claims:{}}
  acquire(g,'rustyCutlass')
  acquire(g,'wornFlintlock')
  if(oldMusket)acquire(g,'militiaMusket')

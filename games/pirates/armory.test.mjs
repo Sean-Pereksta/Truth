@@ -7,6 +7,21 @@ import {makePirate} from './crew.js'
 import {wearGear,weaponModel} from './gear.js'
 
 const saved=g=>JSON.parse(JSON.stringify(g))
+test('Half reload times preserve the loaded fraction in a pre-update save exactly once',()=>{
+ const g={}
+ assert.equal(catalog.militiaMusket.reload,3.5)
+ assert.equal(catalog.wornFlintlock.reload,2.5)
+ assert.equal(catalog.northStar.reload,4.75)
+ assert.equal(catalog.magpie.reload,2.25)
+ assert.equal(catalog.magpie.cycle,.17)
+ const rifle=acquire(g,'northStar')
+ rifle.rounds=0;rifle.reloadLeft=6
+ g.armory.version=1
+ initArmory(g);initArmory(g)
+ assert.equal(rifle.reloadLeft,3)
+ assert.equal(rifle.rounds,0)
+ assert.equal(initArmory(saved(g)).items.at(-1).reloadLeft,3)
+})
 test('legacy captains retain their musket, crew and funds exactly once',()=>{
  for(const hasMusket of [true,false]){
   const g=newGame(),original=saved(g)

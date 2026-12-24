@@ -31,7 +31,7 @@ test('Both crews field muskets and swords',()=>{
   }
 })
 
-test('Both crews aim, emit a single shot and reload for four seconds before taking fresh aim',()=>{
+test('Both crews reload in about two seconds and take fresh aim before each shot',()=>{
   const {f,red,blue}=firingLine()
   const clips=new Map([[red,[]],[blue,[]]]),shots=new Map([[red,[]],[blue,[]]])
   const emit=(event,u,target)=>{
@@ -55,9 +55,9 @@ test('Both crews aim, emit a single shot and reload for four seconds before taki
   for(const u of f.units){
     const poses=clips.get(u)
     assert.deepEqual(poses.slice(0,6).map(p=>p.action),['musket','aim','fire','reload','aim','fire'])
-    assert.ok(poses[4].t-poses[3].t>=4)
+    assert.ok(Math.abs(poses[4].t-poses[3].t-2.025)<.051)
     assert.ok(poses[5].t-poses[4].t>=.68)
-    assert.equal(shots.get(u).length,2)
+    assert.equal(shots.get(u).length,3)
     assert.equal(u.hp,u.max,'a firing event must not also apply hitscan damage')
   }
 })

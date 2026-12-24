@@ -2,7 +2,7 @@ import * as T from '../stonefall/three.module.js'
 import {makeLaunch,poseLaunch} from './launch-view.js'
 import {dist} from './voyage.js'
 import {count} from './shore-war.js'
-import {boatFalls,seatPose} from './boat-combat.js'
+import {boatFalls,seatPose,fallTime,fallPoint} from './boat-combat.js'
 import {fallingGun} from './islands.js'
 
 export function animateBanner(root,p,f,t){
@@ -69,7 +69,7 @@ function fallingRower(v){
  }
  return mesh
 }
-export function drawLandings(g,f,focus,height,model){
+export function drawLandings(g,f,focus,height,model,range=430){
  for(const p of g.ports){
   if(!p.collapse?.length||dist(p,focus)>Math.max(g.graphics?.distance||960,400))continue
   const data=p.collapse
@@ -99,7 +99,7 @@ export function drawLandings(g,f,focus,height,model){
   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
  }
  for(const b of g.cuttings||[]){
-  if(b.dock||dist(b,focus)>430)continue
+  if(b.dock||dist(b,focus)>range)continue
   const m=model(b,'boat'+b.id,'boat',tender)
   const y=b.lower?b.y:height(b.x,b.z)
   poseLaunch(m,{...b,y,surface:height,lowering:b.lower},g.t)
@@ -107,11 +107,10 @@ export function drawLandings(g,f,focus,height,model){
   rowers(m.userData.rowers,b,g.t)
  }
  for(const v of boatFalls(g)){
-  if(dist(v,focus)>430)continue
+  if(dist(v,focus)>range+3)continue
   const m=model(v,v,'overboard',()=>fallingRower(v))
-  const age=Math.min(1,(g.t-v.at)/.72),out=v.side*age*1.62
-  const x=v.x+Math.cos(v.a)*out,z=v.z-Math.sin(v.a)*out
-  m.position.set(x,v.y+(height(x,z)-.32-v.y)*age*age+1.75*age*(1-age),z)
+  const age=Math.min(1,(g.t-v.at)/fallTime)
+  m.position.copy(fallPoint(v,age,height))
   m.rotation.set(-age*.8,v.a,-v.side*age*2.42,'YXZ')
  }
  const p=g.ports[g.dock]
