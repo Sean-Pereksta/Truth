@@ -847,7 +847,7 @@ function show(tab,keep=false){
  clearInput()
  let old=$('article').scrollTop
  if(tab){releaseCursor();chooseIsland(null)}
- if(tab!=='Fleet')cancelArea(g)
+ if(tab!=='Fleet')cancelArea(g,true)
  if(tab==='Tavern'&&panel!==tab){tavernTab='Hire';candidate=0}
  document.body.classList.toggle('inn',tab==='Tavern')
  panel=tab;$('#panel').dataset.page=tab;$('#panel').hidden=!tab
@@ -1182,6 +1182,10 @@ addEventListener('keydown',e=>{
  let k=logicalKey(g,norm(e.key.toLowerCase()))
  if(remapping!=null&&k==='escape'){remapping=null;noteClear();return}
  if(panel==='Fleet'&&!fight&&!g.link&&!e.repeat){
+  if(['-','+','='].includes(e.key)){
+   e.preventDefault()
+   return action('cmd:zoom:'+(e.key==='-'?0:1))
+  }
   if(/^[1-9]$/.test(e.key)){
    e.preventDefault();return action('cmd:'+(e.ctrlKey?'storeGroup':'group')+':'+(+e.key-1))
   }

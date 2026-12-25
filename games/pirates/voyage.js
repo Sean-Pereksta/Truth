@@ -40,6 +40,21 @@ for(const [index,stats] of specialists.entries()){
  classes.push({name,rank,tier,cost,length,beam,rows,guns,crew,assaultBerths,musketBerths,boats,
   cruise,agility,hold,armor,role,prizeOnly:!tier,...bonus})
 }
+// Construction premiums apply to new yard orders only. Captured ships
+// retain their appraisal, and existing contracts keep their paid amount.
+const warshipPrices={
+ 10:5500, 11:8000, 12:11000,                // Frigates and war galleon
+ 13:15000, 14:20000, 15:27500, 16:38000,    // Fourth through first rates
+ 17:52000, 18:70000,                        // Imperial and Royal
+ 24:4950, 25:16000,                         // Black Fang and Terror of the Seas
+ 26:3200, 27:12900, 28:46000,               // Galleys
+ 30:7600, 31:21500                          // Falcon and Eagle's Wrath
+}
+for(const [id,price] of Object.entries(warshipPrices)){
+ const hull=classes[id]
+ hull.prizeValue=hull.cost
+ hull.cost=price
+}
 export const shipRank=s=>classes[s.kind]?.rank??s.kind
 const ports='Tortuga|Saint Iris|Puerto Alba|Red Bay|Port Royal|Cape Jade|Pearl Cay|Black Hook|Bellavista|Mont Clara|Rum Sound|San Marcos|Kingston|Coral Keys|Great Inagua|La Luna|Reefwatch|New Bristol|The Sawtooth|Long Cay|Isla Brava|Westhaven|Pointe Noire|Sugar Bay|Sol de Oro|Silver Shoal|Saint Mirren|Lobster Key|Firesand|Nassau|Grand Bastion|Tempest Reach'.split('|')
 const names='Vesper|Golden Hour|Rosalind|Lantern|Belladonna|Tern|Black Pearl Diver|Sapphire|Leeward|Horizon|Magpie|Sovereign|Flint|Lady Anne|Cormorant|Greyhound|Iron Gale|Ruby|Portent|Hound|Amethyst|Blue Hour|Tidecaller'.split('|')
