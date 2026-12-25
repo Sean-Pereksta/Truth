@@ -239,7 +239,10 @@ export function boardingHint(g,h,f){
  return ''
 }
 const captains=['Inez Ward','Tom Bell','Abel Frost','Nell Quill']
-const value=s=>Math.floor(classes[s.kind].cost*(.22+.26*s.hp/s.max))
+function value(s){
+ const hull=classes[s.kind]
+ return Math.floor((hull.prizeValue??hull.cost)*(.22+.26*s.hp/s.max))
+}
 export function prizeDesk(g){
  const prizes=g.ships.filter(s=>(!g.captains||s.owner===g.seat)&&s.prize&&s.id!==g.flag&&!s.faction&&active(s))
  if(!prizes.length)return ''

@@ -9,6 +9,42 @@ export const signals=[
 ]
 export const radii=[100,250,500,1000,2000]
 const chartMode=new WeakMap()
+const scales=[.015,.03,.06,.12,.25,.52,1]
+const chartCenter=new WeakMap()
+const centerOf=g=>chartCenter.get(g)||flagship(g)
+const chartScale=g=>Number.isFinite(g.chartScale)&&g.chartScale>0?g.chartScale:.52
+const markerSize=k=>clamp(Math.sqrt(k/.25),.36,1)
+
+// Orders stay in world metres. Change only the chart projection, including
+// when a controller crosshair is already marking a point.
+function setView(g,k,center){
+ g.chartScale=k
+ if(center)chartCenter.set(g,{x:center.x,z:center.z})
+ else chartCenter.delete(g)
+ if(g.chartAim&&chartMode.get(g)){
+  const c=centerOf(g)
+  if(Math.abs(g.chartAim.x-c.x)*k>278||Math.abs(g.chartAim.z-c.z)*k>175)delete g.chartAim
+ }
+ return ''
+}
+function zoom(g,inward,anchor){
+ const old=chartScale(g),center=centerOf(g)
+ const k=inward?scales.find(n=>n>old):scales.filter(n=>n<old).at(-1)
+ if(!k)return ''
+ if(!anchor)return setView(g,k,chartCenter.get(g))
+ // Keep the world point under the mouse stationary when the scale changes.
+ return setView(g,k,{x:anchor.x-(anchor.x-center.x)*old/k,z:anchor.z-(anchor.z-center.z)*old/k})
+}
+function fitFleet(g){
+ const f=flagship(g)
+ let left=f.x,right=f.x,top=f.z,bottom=f.z
+ for(const s of escorts(g)){
+  left=Math.min(left,s.x);right=Math.max(right,s.x)
+  top=Math.min(top,s.z);bottom=Math.max(bottom,s.z)
+ }
+ // Leave room for the selection halos and distance legend on every edge.
+ return setView(g,Math.min(.52,504/(right-left),298/(bottom-top)),{x:(left+right)/2,z:(top+bottom)/2})
+}
 const orders=new Map([...signals,['Hunt','Attack near point'],['Cover','Battle near me'],['Guard','Defend point'],['Advance','Attack move']])
 export function areaTarget(g,s,f,world){
  const center=s.task==='Cover'?f:s.area
@@ -91,13 +127,15 @@ export function tacticalOrder(g,action,i,release){
   const mode=chartMode.get(g)
   if(!mode)return 'Select a command first'
   chartMode.delete(g)
-  return assign(g,mode,release,g.chartAim||flagship(g))
+  return assign(g,mode,release,g.chartAim||centerOf(g))
  }
  case 'zone':delete g.chartAim;chartMode.set(g,['','Hunt','Guard','Advance'][i]||'');return i?'Tap the chart to place the order':'Select ships or tap water to move'
  case 'cover':chartMode.delete(g);return assign(g,'Cover',release)
  case 'radius':g.zoneRadius=radii[i]||250;return ''
  case 'gap':g.spacing=[1,1.25,1.6][i]||1;return ''
- case 'spread':g.chartScale=.12;return ''
+ case 'spread':return setView(g,.12)
+ case 'zoom':return zoom(g,i===1)
+ case 'fitFleet':return fitFleet(g)
  case 'all':g.fleetIds=null;return ''
  case 'only':g.fleetIds=escorts(g).filter(s=>s.id===i).map(s=>s.id);return ''
  case 'class':g.fleetIds=escorts(g).filter(s=>s.kind===i).map(s=>s.id);return ''
@@ -144,7 +182,7 @@ export function tacticalOrder(g,action,i,release){
   return shapes[i]+' · '+list.length+' escorts'
  }
  case 'signal':cancelArea(g);return signals[i]?assign(g,signals[i][0],release):'Unknown signal'
- case 'scale':g.chartScale=[.25,.52,1][i]||.52;return ''
+ case 'scale':return setView(g,[.25,.52,1][i]||.52)
  case 'intercept':{
   const e=g.conflicts?.find(e=>e.id===i)
   if(!e)return 'The fleet has left'
@@ -200,12 +238,15 @@ export function station(g,s,f,rank){
 }
 
 function tacticalChart(g,f,k){
- const x=p=>280+(p.x-f.x)*k,z=p=>177+(p.z-f.z)*k
+ const center=centerOf(g),size=markerSize(k)
+ const x=p=>280+(p.x-center.x)*k,z=p=>177+(p.z-center.z)*k
+ const step=[50,100,200,500,1000,2000,5000].find(v=>v*k>=28)||Math.ceil(28/k)
+ const units=step>=1000?step/1000+' km':step+' m'
  let svg='<svg id="fleet-chart" class="atlas-sea" style="touch-action:none;cursor:crosshair" viewBox="0 0 560 354" aria-label="Select escorts or a target, or mark a destination">'
  svg+='<g fill="none" stroke="#85c6b94d"><path d="M0 177H560M280 0V354"/>'
- for(let m=100;m*k<350;m+=100)svg+='<circle cx="280" cy="177" r="'+m*k+'"/>'
- svg+='</g><text x="13" y="22" fill="#c4dcde" font-size="14">N ↑  ·  100 m rings</text>'
- for(const p of g.ports)if(dist(f,p)*k<450)svg+='<circle cx="'+x(p)+'" cy="'+z(p)+'" r="'+k*p.r+'" fill="#406453" stroke="#deb978"/>'
+ for(let m=step;m*k<350;m+=step)svg+='<circle cx="280" cy="177" r="'+m*k+'"/>'
+ svg+='</g><text x="13" y="22" fill="#c4dcde" font-size="14">N ↑  ·  '+units+' rings</text>'
+ for(const p of g.ports)if(dist(center,p)*k<450)svg+='<circle cx="'+x(p)+'" cy="'+z(p)+'" r="'+k*p.r+'" fill="#406453" stroke="#deb978"/>'
  const marked=new Set(selected(g)),zones=new Set()
  for(const s of marked)if(s.area){
   const center=s.task==='Cover'?f:s.area,key=center.x+','+center.z+','+s.area.radius
@@ -220,21 +261,23 @@ function tacticalChart(g,f,k){
   if(marked.has(s)&&s.waypoints?.length)svg+='<polyline points="'+[s.station,...s.waypoints].map(v=>x(v)+','+z(v)).join(' ')+'" fill="none" stroke="#97f0d1" stroke-dasharray="3 4"/>'
   if(marked.has(s)&&s.station&&s.task!=='Cover')svg+='<path d="M'+x(s)+' '+z(s)+'L'+x(s.station)+' '+z(s.station)+'" fill="none" stroke="#97f0d1" stroke-dasharray="4 3"/>'
   svg+='<g transform="translate('+x(s)+' '+z(s)+')"><title>'+esc(s.name)+' · '+s.crew+' crew · '+Math.ceil(100*s.hp/s.max)+'%</title>'
-  if(marked.has(s)||g.target===s.id||g.ward===s.id)svg+='<circle r="13" stroke="'+(s.id===g.ward?'#ffc669':color)+'" fill="none" stroke-width="2"/>'
-  svg+='<path transform="rotate('+(-s.a*180/Math.PI)+') scale('+clamp(s.length/50,.76,1.24)+')" d="M0 -11Q7 -5 4 9H-4Q-7 -5 0 -11" fill="'+color+'" stroke="#052437"/></g>'
+  const scale=s===f||g.target===s.id?Math.max(.8,size):size
+  if(marked.has(s)||g.target===s.id||g.ward===s.id)svg+='<circle r="'+13*scale+'" stroke="'+(s.id===g.ward?'#ffc669':color)+'" fill="none" stroke-width="'+Math.max(1,2*scale)+'"/>'
+  svg+='<path transform="rotate('+(-s.a*180/Math.PI)+') scale('+scale*clamp(s.length/50,.76,1.24)+')" d="M0 -11Q7 -5 4 9H-4Q-7 -5 0 -11" fill="'+color+'" stroke="#052437"/></g>'
  }
- if(chartMode.get(g))svg+='<circle id="place-zone" cx="'+x(g.chartAim||f)+'" cy="'+z(g.chartAim||f)+'" r="'+(g.zoneRadius||250)*k+'" stroke="#ffdb91" stroke-dasharray="7 3" fill="#edce7623"/>'
+ if(chartMode.get(g))svg+='<circle id="place-zone" cx="'+x(g.chartAim||center)+'" cy="'+z(g.chartAim||center)+'" r="'+(g.zoneRadius||250)*k+'" stroke="#ffdb91" stroke-dasharray="7 3" fill="#edce7623"/>'
  return svg+'<rect id="sweep" fill="#97f0d11f" stroke="#97f0d1" stroke-width="2" width="0" height="0"/></svg>'
 }
 export function tactics(g,f,btn,boarding=''){
- const list=selected(g),all=escorts(g),k=g.chartScale||.52,ward=byId(g,g.ward),target=byId(g,g.target)
+ const list=selected(g),all=escorts(g),k=chartScale(g),ward=byId(g,g.ward),target=byId(g,g.target)
  const summary=new Set(list.map(s=>(shapes[s.mission==='Line'?0:s.formation??g.formation??2])+' · '+orderName(s)))
  const line=html=>'<div class="atlas-line">'+html+'</div>'
  const radius=g.zoneRadius||250,mode=chartMode.get(g)
  const zone=(text,i,on)=>'<button class="'+(on?'on':'')+'" data-do="cmd:zone:'+i+'">'+text+'</button>'
  let html='<div class="atlas battle-desk"><div class="atlas-grid"><div>'+tacticalChart(g,f,k)
- html+=line(btn('Region','spread')+['Wide','Battle','Close'].map((label,i)=>btn(label,'scale',i)).join('')+btn('Available escorts','all'))
- html+='<small>'+(mode?'Tap to place your '+radius+' m order. Scroll for radius. Use the right stick to aim on controller.':'Drag to select. Tap water to move, Shift to queue. Right-click a foe to attack. Select a mission ship explicitly to override its captain.')+'</small></div>'
+ html+=line(btn('− Zoom out','zoom',0,k<=scales[0])+btn('+ Zoom in','zoom',1,k>=scales.at(-1))+
+  btn('Fit fleet','fitFleet')+btn('Flagship','scale',1)+btn('Available escorts','all'))
+ html+='<small>'+(mode?'Tap to place your '+radius+' m order. Scroll for radius. Use the right stick to aim on controller.':'Scroll to zoom at the pointer. Drag to select. Tap water to move, Shift to queue. Right-click a foe to attack. Select a mission ship explicitly to override its captain.')+'</small></div>'
  html+='<div class="atlas-inspector"><b>'+list.length+' of '+all.length+' escorts</b><small>'+esc(summary.size===1?[...summary][0]:summary.size?'Mixed orders':'Select a ship')+'</small>'
  html+='<small><em>Target</em> · '+(target?esc(target.name)+' · '+Math.ceil(target.hp/target.max*100)+'%':'None')+'<br><i>Protect</i> · '+(ward?esc(ward.name):'Choose below')+'</small>'
  html+='<div class="zone-grid">'+zone('Attack near point',1,mode==='Hunt')+btn('Battle near me','cover')+zone('Defend point',2,mode==='Guard')+zone('Attack move',3,mode==='Advance')+btn('Hold position','signal',10)+btn('Regroup','signal',13)+'</div>'
@@ -250,19 +293,22 @@ export function tactics(g,f,btn,boarding=''){
 }
 
 export function aimOrder(g,chart,dx,dz){
- const f=flagship(g),k=g.chartScale||.52
+ const f=centerOf(g),k=chartScale(g)
  const u=clamp(+chart.getAttribute('cx')+dx,2,558),v=clamp(+chart.getAttribute('cy')+dz,2,352)
  chart.setAttribute('cx',u);chart.setAttribute('cy',v)
  g.chartAim={x:f.x+(u-280)/k,z:f.z+(v-177)/k}
 }
-export function cancelArea(g){chartMode.delete(g);delete g.chartAim}
+export function cancelArea(g,leaving=false){
+ chartMode.delete(g);delete g.chartAim
+ if(leaving)chartCenter.delete(g)
+}
 export function bindChart(g,node,redraw,note,release){
  const chart=node.querySelector('#fleet-chart')
  if(!chart)return
- const k=g.chartScale||.52,f=flagship(g),box=chart.querySelector('#sweep')
+ const k=chartScale(g),f=flagship(g),center=centerOf(g),box=chart.querySelector('#sweep')
  const world=e=>{
   const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(chart.getScreenCTM().inverse())
-  return {x:f.x+(p.x-280)/k,z:f.z+(p.y-177)/k,u:p.x,v:p.y}
+  return {x:center.x+(p.x-280)/k,z:center.z+(p.y-177)/k,u:p.x,v:p.y}
  }
  const circle=chart.querySelector('#place-zone')
  const moveAim=p=>{
@@ -271,8 +317,15 @@ export function bindChart(g,node,redraw,note,release){
   circle.setAttribute('cx',p.u)
   circle.setAttribute('cy',p.v)
  }
- if(circle)chart.onwheel=e=>{
+ chart.onwheel=e=>{
+  if(e.ctrlKey||e.metaKey||!e.deltaY)return
   e.preventDefault()
+  if(start)return
+  if(!circle){
+   zoom(g,e.deltaY<0,world(e))
+   if(k!==chartScale(g))redraw()
+   return
+  }
   moveAim(world(e))
   const i=radii.indexOf(g.zoneRadius||250)
   g.zoneRadius=radii[clamp(i+Math.sign(e.deltaY),0,4)]
@@ -304,7 +357,8 @@ export function bindChart(g,node,redraw,note,release){
   }else if(dist(a,p)*k>9){
    g.fleetIds=escorts(g).filter(s=>(a.x-s.x)*(p.x-s.x)<=0&&(a.z-s.z)*(p.z-s.z)<=0).map(s=>s.id)
   }else{
-   const hit=g.ships.filter(s=>active(s)&&dist(s,p)*k<15).sort((a,b)=>dist(a,p)-dist(b,p))[0]
+   const reach=Math.max(7,15*markerSize(k))
+   const hit=g.ships.filter(s=>active(s)&&dist(s,p)*k<reach).sort((a,b)=>dist(a,p)-dist(b,p))[0]
    if(hit){
     if(hostile(g,hit)){
      g.target=hit.id

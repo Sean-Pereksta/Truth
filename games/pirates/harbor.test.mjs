@@ -1,7 +1,47 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newGame,classes,flagship,spawn,fleet,dist,pier} from './voyage.js'
-import {purchase,harbor,initYards,tickYards,yardReport,yardStatus,tavern,tavernRoster} from './harbor.js'
+import {purchase,harbor,initYards,tickYards,yardReport,yardStatus,tavern,tavernRoster,charterQuote,charterFleet} from './harbor.js'
+import {managePrize} from './flotilla.js'
+
+test('Large commissions charge the same premium locally and in remote squadrons',()=>{
+  const g=newGame(),p=g.ports[0]
+  Object.assign(p,{owned:true,level:5})
+  assert.deepEqual([0,5,8,23,29].map(i=>classes[i].cost),[300,1325,2540,1480,1920])
+  assert.deepEqual([16,17,18,28].map(i=>classes[i].cost),[38000,52000,70000,46000])
+  assert.match(harbor(g,p,'Shipyard'),/70,000 g/)
+  g.gold=69999
+  purchase(g,p,'launch',18)
+  assert.equal(p.yard.length,0)
+  assert.equal(g.gold,69999)
+  g.reserve=20
+  const quote=charterQuote(g,p,[18,16,28])
+  assert.equal(quote.total,70000+38000+46000-20*8)
+  assert.equal(charterFleet(g,p,[18,16,28]),false)
+  assert.equal(g.reserve,20)
+  purchase(g,p,'launch',18)
+  assert.equal(p.yard[0].paid,quote.jobs[0].paid)
+  assert.equal(g.gold,159)
+  purchase(g,p,'cancel',0)
+  assert.equal(g.gold,69999)
+  g.gold=quote.total
+  assert.equal(charterFleet(g,p,[18,16,28]),true)
+  assert.equal(g.gold,0)
+  assert.equal(g.reserve,0)
+})
+
+test('Older paid orders and captured hulls retain their original values',()=>{
+  const g=newGame(),p=g.ports[0],f=flagship(g)
+  g.gold=0
+  p.yard=[{kind:18,paid:9840,reserve:0,left:70,duration:70}]
+  purchase(g,p,'cancel',0)
+  assert.equal(g.gold,9840)
+  const prize=spawn(g,18,f.x+80,f.z)
+  prize.prize=true
+  g.dock=p.id
+  managePrize(g,'sell',prize.id)
+  assert.equal(g.gold,9840+Math.floor(9840*.48))
+})
 
 test('An order charges once and launches once after saving and resuming',()=>{
   let g=newGame(),p=g.ports[0]
