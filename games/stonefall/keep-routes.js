@@ -16,7 +16,7 @@ export class KeepRoutes {
     this.nodes=new Map();
     this.cache=new Map();
     this.last=new Map();
-    this.count=0;
+    this.count=0;this.queues=new Map();
     const keep=m.map.keep;
     for(const n of keep.floors.flat()){
       const id=key(n.floor,n.col,n.row);
@@ -89,6 +89,15 @@ export class KeepRoutes {
     }
     return a;
   }
+  // Buckets persist across ticks. A queuing monster only has to check
+  // others on its own breach, even as all four floors fill with enemies.
+  indexEntries(){
+    for(const group of this.queues.values())group.length=0;
+    for(const z of this.m.zombies)if(z.hp&&z.entry){
+      if(!this.queues.has(z.entry))this.queues.set(z.entry,[]);
+      this.queues.get(z.entry).push(z);
+    }
+  }
   entrance(){
     const m=this.m;
     const live=m.players.filter(p=>p.hp&&occupied(m,floorOf(p.y)));
@@ -98,7 +107,7 @@ export class KeepRoutes {
     for(const e of m.map.keep.entries){
       if(e.floor!==f)continue;
       const age=m.time-(this.last.get(e)??-100);
-      const traffic=m.zombies.filter(z=>z.hp&&z.entry===e).length;
+      const traffic=this.queues.get(e)?.length||0;
       const score=traffic*8+Math.max(0,10-age)+(target?gap(target,e)*.065:0)+m.random()*3;
       if(score<best){best=score;lane=e;}
     }
@@ -149,7 +158,7 @@ export function enterKeep(m,z,dt){
   z.yaw=Math.atan2(e.nx,e.nz);
   // Queue on the ground while a slower climber is still on the first rungs.
   let space=left;
-  for(const q of m.zombies){
+  for(const q of m.routes.queues.get(e)||[]){
     if(q===z||!q.hp||q.entry!==e)continue;
     const ahead=gap(z,e)-gap(q,e);
     if(q.climb){

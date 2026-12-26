@@ -2,7 +2,7 @@ import * as T from './three.module.js';
 import {SPENT_CAP,FADE} from './rebound.js';
 import {tintOf} from './strokes.js';
 import {castForm} from './figures.js';
-import {WEAPONS} from './loadouts.js';
+import {WEAPONS,weaponSlot} from './loadouts.js';
 
 const capacity=96+SPENT_CAP,up=new T.Vector3(0,1,0);
 const sizes=[1.14,1,0,1.11,1.57,0,1.48,1.18,0,1.16,1.26,0,1.12,1.26,0,1.13,1.14];
@@ -61,13 +61,14 @@ function shell(root,weapon){
 
 export class Ordnance {
   constructor(root,halo){
-    this.forms=WEAPONS.map(({speed},w)=>speed?shell(root,w):null);
+    this.forms=WEAPONS.map(({speed},w)=>speed||w===26?shell(root,w):null);
     this.trails=batch(root,new T.ConeGeometry(.055,1,6).rotateX(Math.PI),
       new T.MeshBasicMaterial({transparent:true,opacity:.56,depthWrite:false,blending:T.AdditiveBlending}));
     this.flares=batch(root,new T.PlaneGeometry(.79,.79),new T.MeshBasicMaterial({
       map:halo,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.68
     }));
-    this.batches=[...this.forms.filter(Boolean),this.trails,this.flares];
+    this.links=batch(root,new T.TorusGeometry(.026,.008,4,8),new T.MeshBasicMaterial({color:0xf3c07e}));
+    this.batches=[this.links,...this.forms.filter(Boolean),this.trails,this.flares];
     this.tmp=new T.Object3D();this.tint=new T.Color();this.dir=new T.Vector3();
   }
   add(b,spent,me,cam,time){
@@ -82,17 +83,19 @@ export class Ordnance {
       // the hand to the crosshair. The simulation always uses the aim ray.
       if(d<1.64){
         const offset=(1.64-d)/1.16;
-        tmp.position.addScaledVector(dir.set(.22,w%3===0?-.086:.075,0).applyQuaternion(cam.quaternion),offset*offset);
+        tmp.position.addScaledVector(dir.set(.22,weaponSlot(w)===0?-.086:.075,0).applyQuaternion(cam.quaternion),offset*offset);
       }
     }
     const alpha=spent?Math.min(1,b.left/FADE):1;
-    const magic=w>=6,accent=tintOf(w,b.id);
+    const magic=w>=6&&w<19,accent=tintOf(w,b.id);
     const slow=spent?Math.max(0,.72-b.left):0;
     const spin=(time-slow*slow/.72*.5)*19+b.id;
-    if(w===6||w===15||w===16){
+    if(!spent&&[24,25,26,30].includes(w)){
+      tmp.quaternion.setFromUnitVectors(up,dir.set(b.vx,b.vy,b.vz).normalize());
+    }else if(w===6||w===15||w===16||w===22||w===29){
       tmp.rotation.set(spent?spin*.63:.39,spent?spin*.41:.15*Math.sin(spin),spin);
     }else tmp.rotation.set(spin*.6,spin,spent?spin*.73:.21);
-    tmp.scale.setScalar(sizes[w]*(.78+.22*alpha));
+    tmp.scale.setScalar((sizes[w]??1)*(.78+.22*alpha));
     tmp.updateMatrix();
     mesh.setMatrixAt(mesh.count,tmp.matrix);
     mesh.geometry.attributes.fade.setX(mesh.count,alpha);
@@ -120,7 +123,24 @@ export class Ordnance {
   }
   update(m,me,cam,time){
     for(const mesh of this.batches)mesh.count=0;
-    for(const b of m.projectiles)this.add(b,false,me,cam,time);
+    for(const b of m.projectiles){
+      this.add(b,false,me,cam,time);
+      if(b.weapon!==30)continue;
+      const p=m.players?.[b.owner],{links,tmp,tint,dir}=this;
+      if(!p)continue;
+      const delta=dir.set(b.x-p.x,b.y-p.y-1.27,b.z-p.z);
+      const count=Math.ceil(delta.length()/.14);
+      if(!count)continue;
+      tmp.scale.set(1,2.5,1);
+      tmp.quaternion.setFromUnitVectors(up,delta.normalize());
+      for(let j=0;j<count&&links.count<capacity;j++){
+        const u=j/count;
+        tmp.position.set(p.x+(b.x-p.x)*u,p.y+1.27+(b.y-p.y-1.27)*u,p.z+(b.z-p.z)*u);
+        tmp.rotateY(1.57);tmp.updateMatrix();
+        links.setMatrixAt(links.count,tmp.matrix);
+        links.setColorAt(links.count++,tint.set(0xffdca2));
+      }
+    }
     for(const b of m.spent)this.add(b,true,me,cam,time);
     for(const mesh of this.batches){
       mesh.visible=mesh.count>0;

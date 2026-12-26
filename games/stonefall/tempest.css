@@ -204,3 +204,6 @@
   #hud.crystals [data-part=fort]{gap:2px;font-size:11px}
   #hud.crystals [data-part=fort] span{width:3.85em;padding:3px 0}
 }
+#menu.caldera{--teal:#ffbb67;--gold:#ffcb80;background:linear-gradient(95deg,#160d1cf2 0%,#29121cc2 27%,#310e1c18 67%)}
+#menu.caldera #chooseMode{border-color:#ff974d;background:linear-gradient(110deg,#521c22ee,#240d1ed9)}
+#menu.caldera #start{background:linear-gradient(110deg,#e67730,#ffe498 48%,#ff9943);color:#27131a}

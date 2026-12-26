@@ -5,7 +5,7 @@ import {abilities,talents,defaultBuild,warriors,armors,masteryLevel} from './car
 const extra=list=>Object.entries(list).map(([key,[name,icon,effect]])=>({key,name,icon,effect}));
 const passives=[...PERKS,...extra(talents)], actives=extra(abilities);
 const $=id=>document.getElementById(id);
-const families=['Stone','Sling','Melee'];
+const families=['Throw','Ranged','Melee'];
 const familyItems=slot=>slotItems[slot].map(id=>WEAPONS[id]);
 const displayDamage=(w,a)=>(w===10?'2×':'')+a.damage;
 const fields={rune:['Rune',RUNES],charm:['Charm',CHARMS],perk:['Passive',passives],ability:['Ability',actives]};
@@ -27,7 +27,13 @@ function statsLine(code,w) {
 function meters(code,w){
   const a=weaponStats(code,w);
   const stats=[['Damage',a.damage*(w===10?2:1),120,displayDamage(w,a)],['Cooldown',a.cooldown,1.4,a.cooldown.toFixed(2)+'s'],['Range',a.range,a.speed?95:5.5,a.range+'m']];
-  if(a.speed)stats.push(['Speed',a.speed,85,a.speed]);
+  if(a.speed){
+    stats.push(['Speed',a.speed,95,a.speed]);
+    // All shots follow the aim ray. Express precision as vertical drop
+    // after ten metres instead of inventing a random accuracy stat.
+    const drop=500*(w===29?0:w===25?3:10)/a.speed**2;
+    stats.push(['Drop / 10m',drop,80,drop.toFixed(1)+' cm']);
+  }
   return stats.map(([k,v,max,label])=>`<div><small>${k}</small><b>${label}</b><div><i style="width:${Math.min(100,100*v/max)}%"></i></div></div>`).join('');
 }
 

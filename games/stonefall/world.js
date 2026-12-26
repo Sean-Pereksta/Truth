@@ -1,3 +1,4 @@
+import {calderaWorld} from './caldera-view.js';
 import * as T from './three.module.js';
 import {arenaWeather} from './maps.js';
 import {bounceLight} from './bounce.js';
@@ -144,6 +145,7 @@ function batch(material) {
 }
 
 export function buildWorld(scene,map,quality='high',options={}) {
+  if(map.tiers)return calderaWorld(scene,map,quality,batch,random(217));
   if(map.keep)return buildKeepWorld(scene,map,quality,batch);
   const root=new T.Group(), port=map.id==='harbor', low=quality==='low';
   const edge=map.size/2, frost=map.id==='frost', forge=map.id==='forge', forest=map.id==='greenwood';
@@ -507,10 +509,12 @@ export function buildWorld(scene,map,quality='high',options={}) {
   const birds=flock.finish(root,false);
   return {
     key,sky,floor,reflect,frameTiles,impactGate:fort?.impact,frameStations:stations?.frame,
-    update(time,match) {
+    update(time,match,pressure=0) {
       updateSky(time,match);
       weatherUpdate(time,match);
-      district(time);
+      if(!pressure||time>=this.detailAt||!this.detailAt){
+        district(time);this.detailAt=time+.066;
+      }
       fort?.update(time,match);
       stations?.update(time,match?.zstate);
       clock.value=time;

@@ -1,3 +1,4 @@
+import {calderas} from './caldera.js';
 import {botConfig,PERSONALITIES} from './bots.js';
 import {CRYSTAL_HP,CRYSTAL_ROUND_SECONDS,CRYSTAL_WINS} from './siege.js';
 import {WEAPONS} from './loadouts.js';
@@ -5,7 +6,22 @@ import {WEAPONS} from './loadouts.js';
 import {ARENAS,canRain,arenaWeather} from './maps.js';
 export const arenas=ARENAS;
 export const haunted={forsaken:'The Forsaken Citadel',...arenas,citadel:'The Cursed Citadel',harbor:'Harbor of the Damned',
-  forge:'Furnace of Souls',oracle:'Oracle of the Hollow Moon',bazaar:'Midnight Bazaar',frost:'The Frozen Watch'};
+  greenwood:'The Blighted Canopy',gardens:'Hanging Graves',valley:'Valley of the Restless',
+  colosseum:'Arena of Ash',village:'Silent Village',forge:'Furnace of Souls',oracle:'Oracle of the Hollow Moon',bazaar:'Midnight Bazaar',frost:'The Frozen Watch'};
+const subset=(all,keys)=>Object.fromEntries(keys.map(k=>[k,all[k]]));
+const expeditions=subset(haunted,['forsaken','citadel','harbor','oracle','forge']);
+const defenses=subset(haunted,['forsaken','citadel','greenwood','forge','frost']);
+const outbreaks=subset(arenas,['greenwood','harbor','gardens','village','bazaar','citadel']);
+export function playable({mode,variant}){
+  if(mode==='lava')return calderas;
+  if(mode==='infected')return outbreaks;
+  if(mode!=='zombies')return arenas;
+  return variant==='expedition'?expeditions:variant==='siege'?defenses:haunted;
+}
+export function selectOperation(p,variant){
+  p.variant=variant;
+  if(!is(playable(p),p.zombieMap))p.zombieMap='forsaken';
+}
 export const levels={recruit:'Recruit',easy:'Easy',normal:'Regular',hard:'Hardened',veteran:'Veteran',legendary:'Legendary'};
 export const modes={
   team:['Team Deathmatch','Work together to reach the elimination target.','team',30],
@@ -16,7 +32,8 @@ export const modes={
   relic:['Capture the Relic','Bring the opposing relic back to your base.','moon',3],
   last:['Last Warrior','One life per round. Be the last team standing.','heart',3],
   duel:['Gladiator Duel','A one-on-one contest in the arena.','combat',10],
-  infected:['Infected','Outlast the infected. Fallen warriors join their ranks.','scarab',1],
+  lava:['The Floor Is Lava','Race up the four golden stairways. Knock rivals into the flood and hold the summit. One life.','up',55],
+  infected:['Infected','Use to choose a mutation on respawn. Survive the final 35 seconds alone or convert the last warrior.','scarab',1],
   race:['Parkour Race','Climb through each checkpoint in order.','up',1],
   siege:['Siege','Gold breaks the gates to capture the temple. Crimson holds Use inside to raise walls and repair.','star',1],
   zombies:['Zombies','Face the dead together with up to four warriors.','ffa',1]
@@ -44,10 +61,10 @@ function savedWeather(id,preferences){
 }
 export function chooseArena(p,id){
   if(p.mode==='zombies'){
-    if(is(haunted,id))p.zombieMap=id;
+    if(is(playable(p),id))p.zombieMap=id;
     return;
   }
-  if(!is(arenas,id)||p.map===id)return;
+  if(!is(playable(p),id)||p.map===id)return;
   p.weatherByMap[p.map]=arenaWeather(p.map,p.weather);
   p.map=id;
   p.weather=savedWeather(id,p.weatherByMap);
@@ -66,7 +83,8 @@ const capacity=m=>m==='duel'?2:m==='zombies'?4:12;
 export function restoreSetup(old={}){
   old=old||{};
   const mode=pick(modes,old.mode,'team'),difficulty=pick(levels,old.difficulty,'normal');
-  const map=pick(arenas,old.map,'harbor');
+  const variant=pick(variants,old.variant,'survival');
+  const map=mode==='lava'?'caldera':pick(mode==='infected'?outbreaks:arenas,old.map,'harbor');
   const weatherByMap={};
   for(const id of Object.keys(arenas)){
     const value=old.weatherByMap?.[id];
@@ -79,7 +97,10 @@ export function restoreSetup(old={}){
     return {team:b.team,personality:b.personality,difficulty:b.difficulty};
   });
   return {
-    zombieMap:pick(haunted,old.zombieMap??(mode==='zombies'?old.map:null),'forsaken'),
+    priorArena:pick(arenas,old.priorArena,'harbor'),
+    lavaTime:[105,150,210].includes(old.lavaTime)?old.lavaTime:150,
+    lavaDamage:[35,55,85].includes(old.lavaDamage)?old.lavaDamage:55,lavaTeams:!!old.lavaTeams,
+    zombieMap:pick(playable({mode:'zombies',variant}),old.zombieMap??(mode==='zombies'?old.map:null),'forsaken'),
     mode,variant:pick(variants,old.variant,'survival'),map,difficulty,
     timeOfDay:pick(times,old.timeOfDay,'day'),weather:arenaWeather(map,pick(weather,old.weather,savedWeather(map,weatherByMap))),weatherByMap,
     arenaMode:arenaMode==='zombies'?'team':arenaMode,
@@ -97,41 +118,48 @@ export function chooseMode(p,mode){
   if(p.mode===mode)return;
   if(mode==='zombies')p.arenaLimit=p.limit;
   p.limit=mode!=='gun'&&p.mode==='zombies'&&mode===p.arenaMode?p.arenaLimit:modes[mode][3];
+  if(p.mode==='lava')p.map=p.priorArena;
+  if(mode==='lava'){p.priorArena=p.map;p.map='caldera';}
   p.mode=mode;
+  if(mode==='zombies')selectOperation(p,p.variant);
+  else if(!is(playable(p),p.map))chooseArena(p,Object.keys(playable(p))[0]);
   if(mode!=='zombies')p.arenaMode=mode;
 }
 export function gameSettings(p,party){
   const {mode,difficulty,variant,limit,duration}=p;
-  const map=mode==='zombies'?p.zombieMap||'forsaken':p.map;
+  const lava=mode==='lava',maps=playable(p);
+  const map=pick(maps,mode==='zombies'?p.zombieMap:p.map,Object.keys(maps)[0]);
   const weather=map==='forsaken'?'fog':arenaWeather(map,p.weather);
   const humans=party?.roster.length||p.locals, zombie=mode==='zombies';
   const count=Math.min(capacity(mode),zombie?humans+p.companions:Math.max(humans,p.count));
   // Keep the saved time limit available when switching back to another mode.
   const series=crystalMatch(p);
   const target=mode==='gun'?WEAPONS.length:series?crystalSiege[3]:limit;
-  return {map,mode,difficulty,variant,limit:target,weather,duration:series?CRYSTAL_ROUND_SECONDS:duration,count,humans,
+  return {map,mode,difficulty,variant,limit:lava?p.lavaDamage+(p.lavaTeams?100:0):target,weather:lava?'clear':weather,duration:lava?p.lavaTime:series?CRYSTAL_ROUND_SECONDS:duration,count,humans,
     timeOfDay:zombie?'night':p.timeOfDay,restriction:mode==='gun'||map==='forsaken'?-1:p.restriction,
     bots:p.bots.slice(0,count).map(b=>({...b}))};
 }
 export function validGame(s){
-  return !!s&&is(modes,s.mode)&&is(s.mode==='zombies'?haunted:arenas,s.map)&&is(levels,s.difficulty)&&is(variants,s.variant)
+  return !!s&&is(modes,s.mode)&&is(playable(s),s.map)&&is(levels,s.difficulty)&&is(variants,s.variant)
     &&is(times,s.timeOfDay)&&is(weather,s.weather)&&int(s.seed,0,0xffffffff)
     &&int(s.count,s.mode==='zombies'?1:2,capacity(s.mode))&&int(s.humans,1,s.count)
     &&int(s.limit,1,999)&&int(s.duration,60,3600)&&int(s.restriction,-1,2)
+    &&(s.mode!=='lava'||[105,150,210].includes(s.duration)&&[35,55,85,135,155,185].includes(s.limit))
     &&(!crystalMatch(s)||s.limit===CRYSTAL_WINS&&s.duration===CRYSTAL_ROUND_SECONDS)
-    &&Array.isArray(s.bots)&&s.bots.length===s.count&&Array.from(s.bots).every(botValid);
+    &&Array.isArray(s.bots)&&s.bots.length===s.count&&Array.from(s.bots).every(botValid)
+    &&!(s.mode==='lava'&&s.limit>100&&s.bots.every(b=>b.team===s.bots[0].team));
 }
 export function setupIssue(p,party){
   const {mode,bots,humans}=gameSettings(p,party);
   if(humans>capacity(mode))return modes[mode][0]+' allows up to '+capacity(mode)+' players.';
-  if(teamMode(mode)&&bots.every(b=>b.team===bots[0].team))return 'Assign at least one fighter to each team.';
+  if((teamMode(mode)||mode==='lava'&&p.lavaTeams)&&bots.every(b=>b.team===bots[0].team))return 'Assign at least one fighter to each team.';
   return '';
 }
 const options=(list,selected)=>Object.entries(list).map(([k,v])=>
   '<option value="'+k+'"'+(String(selected)===k?' selected':'')+'>'+v+'</option>').join('');
 const range=(a,b,unit='')=>Object.fromEntries(Array.from({length:b-a+1},(_,i)=>[i+a,(i+a)+unit]));
 const titles=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,v[0]]));
-const numeric=['count','companions','locals','duration','limit','restriction','team'];
+const numeric=['lavaTime','lavaDamage','count','companions','locals','duration','limit','restriction','team'];
 export function configure(lobby,split=false){
   // Edits stay in the draft until Apply. Closing the overlay discards them.
   const p=restoreSetup(lobby.p), $=id=>document.getElementById(id);
@@ -141,7 +169,7 @@ export function configure(lobby,split=false){
     const {humans,count,mode}=gameSettings(p,party),zombie=mode==='zombies';
     const keep=zombie&&p.zombieMap==='forsaken';
     const choices=arenaModes(p.map);
-    const useTeam=teamMode(mode), duel=mode==='duel';
+    const lava=mode==='lava',useTeam=teamMode(mode)||lava&&p.lavaTeams, duel=mode==='duel';
     const columns=useTeam?'with-team':'';
     const rule=(field,id,list)=>'<select aria-label="Player '+(id+1)+' '+field+'" id="set-'+field+id+'" data-player="'+id+'" data-rule="'+field+'">'+options(list,p.bots[id][field])+'</select>';
     let rows='';
@@ -165,11 +193,13 @@ export function configure(lobby,split=false){
       (p.locals===2?select('layout','Split',{vertical:'Side by side',horizontal:'Top and bottom'}):'')+
       '</div><p id="padCount"></p>';
     const basic='<h3>Battlefield</h3><div class="rule-grid">'+
-      select(zombie?'zombieMap':'map','Arena',zombie?haunted:arenas)+(zombie?select('variant','Operation',titles(variants)):select('mode','Mode',titles(Object.fromEntries(Object.entries(choices).filter(([k])=>k!=='zombies')))))+
+      select(zombie?'zombieMap':'map','Arena',playable(p))+(zombie?select('variant','Operation',titles(variants)):select('mode','Mode',titles(Object.fromEntries(Object.entries(choices).filter(([k])=>k!=='zombies')))))+
       (zombie?select('companions','AI allies',range(0,Math.max(0,4-humans))):duel?'':select('count','Total fighters',range(Math.max(2,humans),12)))+
-      (zombie?'':crystalMatch(p)?'<label>Round format<select disabled><option>'+CRYSTAL_ROUND_SECONDS/60+' min · Best of 3</option></select></label>':select('duration','Time limit',minutes))+
-      (['gun','infected','siege','zombies'].includes(mode)?'':select('limit',mode==='race'?'Laps':mode==='last'?'Rounds to win':'Score limit',limits))+
-      (zombie?'':select('timeOfDay','Time of day',times))+(keep?'':select('weather','Weather',weatherChoices(zombie?p.zombieMap:p.map)))+
+      (lava?select('lavaTeams','Battle',{false:'Free for all',true:'Teams'})+
+       select('lavaTime','Rise speed',{210:'Slow · 210 s',150:'Normal · 150 s',105:'Fast · 105 s'})+
+       select('lavaDamage','Heat damage',{35:'35 HP/s',55:'55 HP/s',85:'85 HP/s'}):zombie?'':crystalMatch(p)?'<label>Round format<select disabled><option>'+CRYSTAL_ROUND_SECONDS/60+' min · Best of 3</option></select></label>':select('duration','Time limit',minutes))+
+      (['lava','gun','infected','siege','zombies'].includes(mode)?'':select('limit',mode==='race'?'Laps':mode==='last'?'Rounds to win':'Score limit',limits))+
+      (zombie||lava?'':select('timeOfDay','Time of day',times))+(keep||lava?'':select('weather','Weather',weatherChoices(zombie?p.zombieMap:p.map)))+
       (mode==='gun'||keep?'':select('restriction','Equipment',equipment))+'</div>'+
       (keep?'<p>Start with a Throwing Stone. Spend Obols at wall racks and shared gates. Use the ladder inside each gate to climb.</p>':'')+
       (mode==='siege'?'<p><b>'+choices.siege[0]+'</b> · '+choices.siege[1]+' '+siegeReturns+' Choose sides under Warriors.</p>':'');
@@ -197,7 +227,8 @@ export function configure(lobby,split=false){
         else {p.bots[index][key]=value;p.preset='custom';}
       } else if(key==='mode') chooseMode(p,value);
       else if(key==='map') chooseArena(p,value);
-      else p[key]=key==='keyboard'?value==='true':value;
+      else if(key==='variant')selectOperation(p,value);
+      else p[key]=key==='keyboard'||key==='lavaTeams'?value==='true':value;
       const n=party?.roster.length||p.locals;
       if(index==null&&(key==='difficulty'||key==='preset'||key==='locals')){
         if(key==='difficulty'&&p.preset==='custom'&&!zombie)p.preset='balanced';

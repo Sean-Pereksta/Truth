@@ -15,10 +15,10 @@ export const SKILL = {
 };
 export const PERSONALITIES=['aggressive','hunter','defender','flanker','acrobat','protector','objective','survivor'];
 // Bot-only variant choices. Build them with the same validation and neutral
-// modifiers as a fresh kit. The first seven warriors cover the whole roster.
+// modifiers as a fresh kit. The two seven-warrior rotations cover the whole roster.
 const rotations=[
   [2,2,2],[3,3,0],[0,1,1],[1,0,3],
-  [4,5,4],[5,4,5],[1,3,6],[0,1,1]
+  [4,5,4],[5,4,5],[1,3,6],[6,6,7],[7,7,8],[8,6,9],[6,7,10],[7,6,11],[8,7,12],[6,6,13]
 ].map(row=>row.reduce((kit,variant,slot)=>change(kit,slot,'variant',variant),0));
 export const botKit=index=>rotations[Math.max(0,index|0)%rotations.length];
 const SUN_DISC=6, STORM_SLING=7, FROST_ORB=9, TWIN_COMETS=10,
@@ -290,7 +290,7 @@ function inSight(m,p,q,skill) {
   if(!q.hp || q.hidden) return false;
   const x=q.x-p.x,z=q.z-p.z;
   const d=Math.hypot(x,z);
-  if(d>45 || -Math.sin(p.yaw)*x-Math.cos(p.yaw)*z<Math.cos(skill.fov*Math.PI/360)*d) return false;
+  if(q.veiled&&d>3.5||d>45 || -Math.sin(p.yaw)*x-Math.cos(p.yaw)*z<Math.cos(skill.fov*Math.PI/360)*d) return false;
   if(Math.abs(Math.atan2(q.y-p.y,d)-p.pitch)>1.18) return false;
   return m.visible(p,q);
 }
@@ -352,6 +352,8 @@ function chooseSlot(m,p,q,d) {
   const running=q.sprint || Math.hypot(q.vx||0,q.vz||0)>4;
   // Open with frost, then follow with a second family during its effect.
   // Comets are more effective while the two projectiles are close together.
+  if(stone===30&&d>4&&d<16&&!q.guard)return 0;
+  if(stone===22&&!p.axes)return 1;
   if(stone===FROST_ORB) return !q.chill && d<(running?13:9) ? 0 : 1;
   if(sling===TWIN_COMETS && d<10) return 1;
   if(sling===STORM_SLING && (d>10 || running && d>6)) return 1;
@@ -553,20 +555,24 @@ export function bot(p,dt) {
     pitch=Math.atan2(target.y+eye(target)*.82-p.y-eye(p)+5*t*t,Math.hypot(tx,tz))+b.errorY*spread;
     const close=!w.speed;
     const linedUp=Math.abs(angle(yaw-p.yaw))<(close && p.weapon!==SPEAR ? .56 : .115) && Math.abs(pitch-p.pitch)<.17;
-    guard=!b.volley && skill.reaction<=.375 && d<2.7 && p.stamina>30 && !target.cooldown && b.wait>.15 && !p.guard;
+    guard=!b.volley&&skill.reaction<=.375&&p.stamina>30&&!p.guard&&(
+      d<2.7&&!target.cooldown&&b.wait>.15||
+      target.charge>.44&&d<4||target.weapon===30&&d<14&&target.cooldown>2.4);
     const switching=b.slot!=null && p.weapon!=null && weaponSlot(p.weapon)!==b.slot;
     const ready=!switching && !p.swap && !p.cooldown && !p.stun && !guard && !p.guard && !(p.guardWait>.42);
     fire=linedUp && ready && b.wait<=0 && !target.shield &&
       (close?distance(p,target)<w.range-.06:d<Math.min(36,w.range));
     // Skilled bots sometimes use the same timed input as players. Timing
     // error narrows by difficulty. Both cooldown and release stay in Match.
-    if(fire && !b.volley && !p.charge && skill.reaction<=.375 && d>6 &&
+    if(fire&&!p.charge&&!b.volley&&(p.weapon===24||close&&target.guard&&skill.reaction<=.5)){
+      b.releaseAt=.76;charge=true;
+    }else if(fire && !b.volley && !p.charge && skill.reaction<=.375 && d>6 &&
         (p.weapon===SUN_DISC || p.weapon===STORM_SLING || p.weapon===TWIN_COMETS ||
           p.weapon===STARFALL || p.weapon===WHISPER_SLING && p.stamina<60) &&
         m.random()<.62) {
       b.releaseAt=.55+(m.random()-.5)*skill.error*4;
       charge=true;
-    } else if(p.charge>0 && ready && d>4 && p.charge<b.releaseAt) {
+    } else if(p.charge>0 && ready && (d>4||close||p.weapon===24) && p.charge<b.releaseAt) {
       charge=fire=true;
     }
     if(!charge && (fire || p.charge>0)) {
@@ -601,6 +607,6 @@ export function bot(p,dt) {
   return {
     yaw:facing,pitch:p.pitch+clamp(pitch-p.pitch,-skill.turn*dt,skill.turn*dt),
     forward,right:(Math.cos(facing)*mx-Math.sin(facing)*mz)*norm,
-    sprint,fire,aim:charge,charge,weapon:b.slot,jump:!!jump,crouch,guard,ability
+    sprint,fire,aim:charge&&!!m.stats(p).speed,charge,weapon:b.slot,jump:!!jump,crouch,guard,ability
   };
 }

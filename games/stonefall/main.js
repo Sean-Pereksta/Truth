@@ -1,3 +1,6 @@
+import {Chronicle} from './honors.js';
+import {Encore} from './encore.js';
+import {Ceremony} from './victory.js';
 import {getMap} from './maps.js';
 import {activeCode,startSlot,weaponSlot} from './loadouts.js';
 import {Match} from './match.js';
@@ -12,7 +15,8 @@ import {Seats} from './pads.js';
 import {fallenSound} from './fallenaudio.js';
 import {Party} from './party.js';
 import {ManagedRoom} from './managed.js';
-import {pack,Replica} from './sync.js';
+import {predict} from './forecast.js';
+import {pack,Replica,networkDelay} from './sync.js';
 
 const $=id=>document.getElementById(id);
 const profile=loadProfile();
@@ -35,6 +39,7 @@ function leave(){
 }
 
 function home(){
+  round?.ceremony?.close();
   if(round?.opening)$('loading').hidden=true;
   round=null;
   controls.enable(false);
@@ -58,6 +63,7 @@ function makeSeats(){
 }
 
 function start(settings,seats=makeSeats()){
+  round?.ceremony?.close();
   if(party)seats.bind();
   const kits=[],builds=[];
   seats.ids.forEach((id,i)=>{
@@ -81,8 +87,8 @@ function start(settings,seats=makeSeats()){
     names.add(p.name);
   }
   const me=match.players[party?.id||0];
-  const replica=party && (party.managed || !party.isHost)?new Replica(match):null;
-  round={match,me,replica,seats,countdown:3,paused:false,done:false,elapsed:0,foot:0,previousY:0,
+  const replica=party && (party.managed || !party.isHost)?new Replica(match,true):null;
+  round={match,me,replica,seats,history:new Chronicle(match),encore:new Encore(match),countdown:3,paused:false,done:false,elapsed:0,previousY:0,
     lastCount:4,network:0,events:[],feedback:[],lastFrame:performance.now()};
   lobby.close();
   $('menu').hidden=true;
@@ -92,6 +98,7 @@ function start(settings,seats=makeSeats()){
   for(const id of seats.ids)seats.reset(match.players[id],weaponSlot(match.players[id].weapon));
   controls.enable(true);
   view.start(match,seats.ids.length>1);
+  hud.profile=profile;
   hud.reset(match,seats.ids,profile.layout,seats.keyboard);
   sound.scene(settings.map,'match');
   previous=performance.now();
@@ -235,7 +242,11 @@ function act(kind,argument){
 function handleEvents(r,dt=0) {
   const {match,me,feedback}=r;
   for(const e of match.events){
-    const at=view.effect(e)||0;
+    const announce=r.history.event(match,e);
+    if(announce)e.announce=announce;
+    const predicted=e.type==='shot'&&e.by===me.id&&e.weapon===r.predictedWeapon&&view.clock<r.predictedUntil;
+    if(predicted){r.predictedUntil=0;view.strikes[e.by]=e;}
+    const at=predicted?0:view.effect(e)||0;
     feedback.push({at,e});
   }
   if(party?.isHost && !party.managed)r.events.push(...match.events);
@@ -247,6 +258,12 @@ function handleEvents(r,dt=0) {
     hud.event(e,match);
     fallenSound(sound,e,match,me);
     const self=r.seats.ids.includes(e.by);
+    if(self&&e.announce&&profile.announcer&&profile.volume&&globalThis.speechSynthesis&&!speechSynthesis.speaking&&
+      (!r.lastCall||match.time-r.lastCall>1.7)){
+      const call=new SpeechSynthesisUtterance(e.announce);
+      call.volume=profile.volume*.75;call.rate=1.1;call.pitch=.77;call.lang='en-US';
+      speechSynthesis.speak(call);r.lastCall=match.time;
+    }
     const ear=r.seats.ids.reduce((near,id)=>{
       const p=match.players[id];
       return Math.hypot(e.x-p.x,e.z-p.z)<Math.hypot(e.x-near.x,e.z-near.z)?p:near;
@@ -284,9 +301,9 @@ function handleEvents(r,dt=0) {
 function advance(r,dt){
   const {match,me,replica}=r;
   r.network-=dt;
-  const send=r.network<=0;
+  const send=r.network<=1e-7;
   const inputs=r.paused?{[me.id]:{yaw:me.yaw,pitch:me.pitch}}:
-    r.seats.read(dt,replica?send:r.elapsed+dt>=step);
+    r.seats.read(dt,replica?send:r.elapsed+dt>=step-1e-9);
   if(!inputs)return;
   if(!r.paused){
     inputs[me.id].kit=activeCode(profile);
@@ -298,19 +315,33 @@ function advance(r,dt){
       leave();home();lobby.toast('The host stopped responding.');return;
     }
     const input=inputs[me.id];
+    predict(r,input,dt,performance.now());
+    const drawing=input.charge&&(me.weapon===24||(match.stats(me).speed?input.aim:!input.aim));
+    if(!r.countdown&&!match.over&&me.hp&&!me.climb&&!me.guard&&!me.cooldown&&!r.paused&&
+        (input.fire&&!drawing||r.drawing&&!input.fire)&&!(r.predictedUntil>view.clock)){
+      view.effect({type:'shot',weapon:me.weapon,by:me.id,swing:0,swingMs:440});
+      r.predictedWeapon=me.weapon;r.predictedUntil=view.clock+.19;
+    }
+    r.drawing=input.fire&&drawing;
     if(send && replica.seq && !(match.crystals&&match.state.intermission)) {
+      input.ack=replica.seq;
       party.sendInput(input);
-      r.network=1/30;
+      r.network=networkDelay(r.network,1/30);
     }
   } else {
     if(r.countdown>0) r.countdown=Math.max(0,r.countdown-dt);
     else {
-      r.elapsed+=dt;
+      // Bound the debt after suspension. A slow frame never starts a
+      // cascade of eight or more full AI and physics updates.
+      r.elapsed=Math.min(r.elapsed+dt,step*6);
       if(party)Object.assign(inputs,party.inputs);
       const before=match.state.round;
-      while(r.elapsed>=step && !match.over){
+      let budget=4;
+      while(r.elapsed>=step-1e-9 && !match.over && budget-->0){
+        // Only the last pair of physics ticks can appear on this frame.
+        if(r.elapsed<2*step-1e-9||!budget)view.motion.capture(match);
         match.step(step,inputs);
-        r.elapsed-=step;
+        r.elapsed=Math.max(0,r.elapsed-step);
         if(match.crystals&&match.state.round!==before){
           // Align local seats to the new spawns before reading any more input.
           r.network=0;
@@ -319,10 +350,18 @@ function advance(r,dt){
       }
     }
   }
+  view.motion.alpha=replica||match.over?1:Math.min(1,r.elapsed/step);
+  if(match.mode==='infected'&&match.scores[0]===1&&!r.lastSurvivor){
+    r.lastSurvivor=true;
+    sound.play('start');
+    lobby.toast('Last survivor · '+match.players.find(p=>!p.team)?.name);
+  }
+  r.history.update(match);
+  r.encore.capture(match);
   handleEvents(r,dt);
-  if(party?.isHost && !party.managed && (r.network<=0 || match.over)){
+  if(party?.isHost && !party.managed && (r.network<=1e-7 || match.over)){
     party.sendFrame(pack(match,r.events,r.countdown));
-    r.events.length=0;r.network=1/15;
+    r.events.length=0;r.network=networkDelay(r.network,1/15);
   }
   const count=Math.ceil(match.crystals&&match.state.intermission||r.countdown);
   if(count!==r.lastCount){
@@ -331,10 +370,11 @@ function advance(r,dt){
   }
   if(me.vy>2 && r.previousY<=0)sound.play('jump');
   r.previousY=me.vy;
-  r.foot+=me.speed*dt;
-  if(r.foot>1.95 && me.grounded && me.hp){sound.play('step');r.foot=0;}
   hud.update(match,r.seats.looks,r.countdown,dt);
+  view.localPrediction=r.ghost;
   view.play(match,r.seats.ids,r.seats.looks,dt,profile.layout);
+  view.localPrediction=null;
+  if(view.views[me.id]?.footfall)sound.play('step');
   if(match.over) {
     r.done=true;
     controls.enable(false);
@@ -346,16 +386,31 @@ function advance(r,dt){
   }
 }
 
-function results({match,me}){
+function results(r){
+  const {match,me}=r;
+  match.honors=r.history.results(match);
   $('hud').hidden=true;
   const win=lobby.end(match,me);
   sound.scene(match.map.id,'result');
   sound.play(win?'win':'loss');
+  // Commit XP before the skippable sequence, even if an online host
+  // immediately starts another round or returns the room to the lobby.
+  r.ceremony=new Ceremony(r,view);
+  $('overlay').hidden=true;
 }
 
 function frame(now) {
   const dt=Math.max(0,Math.min((now-previous)/1000,.14));
   previous=now;
+  if(round?.ceremony){
+    if(!round.ceremony.frame(dt)){
+      round.ceremony.close();round.ceremony=null;
+      $('overlay').hidden=false;
+      lobby.padKey='accept';
+    }
+    requestAnimationFrame(frame);
+    return;
+  }
   if(!round||round.done||round.paused)lobby.pollPads(now);
   if(!round){
     if(!lobby.dialog || lobby.inspection || view.repaint) menuTime+=dt;
@@ -382,7 +437,7 @@ function frame(now) {
 
 addEventListener('resize',()=>{
   view.resize();
-  if(round?.paused || round?.done)view.play(round.match,round.seats.ids,round.seats.looks,0,profile.layout);
+  if(!round?.ceremony&&(round?.paused || round?.done))view.play(round.match,round.seats.ids,round.seats.looks,0,profile.layout);
 });
 addEventListener('pointerdown',e=>{
   sound.unlock();

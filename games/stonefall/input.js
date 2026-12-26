@@ -166,7 +166,7 @@ export class Controls {
       data[k]=down(code)||this.tapped.has(k)||[...this.pointers.values()].some(p=>p.bind===k);
     if(this.tapped.has('cycle'))data.cycle=true;
     if(this.tapped.has('select'))data.select=true;
-    data.charge=data.aim&&data.fire;
+    data.charge=firing||down('KeyF');
     if(consume){this.tapFire=this.tapJump=false;this.tapped.clear();}
     return data;
   }

@@ -75,8 +75,11 @@ test('online guest uses the first local layout and remapped pause cannot dismiss
   seats.bind(devices);seats.read(dt,true,devices);
   devices[0].buttons[19].pressed=true;
   seats.read(.004,false,devices);
-  assert.equal(seats.read(dt,true,devices)[5].weapon,1);
   devices[0].buttons[19].pressed=false;
+  const input=seats.read(dt,true,devices)[5];
+  assert.equal(input.weapon,1);
+  assert.equal(input.cycle,true);
+  assert.ok(!seats.read(dt,true,devices)[5].cycle);
   devices[0].buttons[1].pressed=true;
   assert.equal(seats.read(dt,true,devices),null);
   assert.deepEqual(events,['switch','pause']);

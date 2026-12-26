@@ -87,13 +87,14 @@ export class Seats {
       input.yaw=look.yaw-=rx*(.44+.56*Math.abs(rx))*speed;
       input.pitch=look.pitch=Math.max(-1.43,Math.min(1.43,look.pitch+(invert?ry:-ry)*(.38+.42*Math.abs(ry))*speed));
       for(const k of heldActions)input[k]=!!input[k]||down(b[k]);
-      if(s.pending.delete(b.switch)&&!this.controls.gun){
+      // A render-only frame must not consume a tap before physics or the next send.
+      if(consume&&s.pending.has(b.switch)&&!this.controls.gun){
         input.cycle=true;
         input.weapon=s.weapon=(input.weapon+1)%3;
         if(i===0)this.controls.weapon=s.weapon;
         this.action('switch');
       }
-      input.charge=input.aim&&input.fire;
+      input.charge=!!input.charge||now.has(b.fire);
       if(consume)s.pending.clear();
     }
     return inputs;

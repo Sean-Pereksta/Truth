@@ -1,3 +1,4 @@
+import {restoreHonors,recordHonors,bossTitles} from './honors.js';
 import {slotWeapon,startSlot,WEAPONS} from './loadouts.js';
 
 export const warriors=['Leon','Darius','Nuru','Kyra'];
@@ -28,9 +29,10 @@ const vector=(source,n)=>Array.from({length:n},(_,i)=>safe(source?.[i]));
 export const rank=p=>Math.min(55,1+Math.floor(p.xp/1000));
 export const rankName=p=>titles[Math.floor((rank(p)-1)/5)];
 export const masteryLevel=kills=>Math.min(25,Math.floor(safe(kills)/10));
+const titleIds=Object.keys(bossTitles);
 export function buildFor(profile,index=profile.selected){
   const b=profile.builds[index], code=profile.loadouts[index].code;
-  return {...b,mastery:masteryLevel(profile.mastery[slotWeapon(code,startSlot(code))])};
+  return {...b,pose:profile.honors?.pose||0,victoryTitle:titleIds.indexOf(profile.honors?.title)+1,mastery:masteryLevel(profile.mastery[slotWeapon(code,startSlot(code))])};
 }
 export function defaultBuild(i){
   return {warrior:i%4,armor:i%3,perk:'',ability:Object.keys(abilities)[i%4]};
@@ -46,7 +48,7 @@ function daily(old,date){
 }
 export function restoreCareer(old,maps,levels,date=new Date()){
   const prestige=safe(old?.prestige);
-  return {...restoreRecord(old,maps,levels),undead:restoreRecord(old?.undead,maps,levels),
+  return {honors:restoreHonors(old?.honors),...restoreRecord(old,maps,levels),undead:restoreRecord(old?.undead,maps,levels),
     xp:safe(old?.xp),prestige,mastery:vector(old?.mastery,WEAPONS.length),daily:daily(old?.daily,date),
     builds:Array.from({length:6},(_,i)=>{
       const b=old?.builds?.[i], init=defaultBuild(i);
@@ -94,6 +96,9 @@ export function recordMatch(p,match,me,win,date=new Date()){
   for(const [key,title,goal] of challenges)if(before[key]<goal&&d[key]>=goal){
     bonus+=250;unlocks.push(title);
   }
+  const contracts=recordHonors(p.honors,match,me,win,date);
+  bonus+=contracts.xp;
+  unlocks.push(...contracts.unlocks);
   p.xp+=gain+bonus;
   return {gain:gain+bonus,bonus,unlocks};
 }

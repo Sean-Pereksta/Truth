@@ -5,7 +5,13 @@ const calls = {
   climber: ['jump',1.24], legionary: ['switch',.63], screamer: ['bird',.57],
   brute: ['death',.62], plaguebearer: ['jump',.46], shadow: ['bird',.32],
   warden: ['drum',.67], minotaur: ['death',.52], pharaoh: ['spawn',.67],
-  hydra: ['bird',.24], underworld: ['death',.39]
+  hydra: ['bird',.24], underworld: ['death',.39],
+  spider:['bird',1.38],hookmaster:['switch',.45],shieldbearer:['impact',.72],
+  necromancer:['spawn',.57],executioner:['death',.69],burrower:['drum',.91],
+  mimic:['switch',1.51],banshee:['bird',.84],colossus:['drum',.56],
+  champion:['switch',.42],king:['impact',.44],queen:['bird',.36],
+  bone:['death',.57],sickle:['jump',.44],specter:['spawn',.48],
+  legion:['drum',.58],dragon:['hurt',.29],death:['death',.31]
 };
 const resonance = {
   Thunderstone: ['drum',1.43], 'Phoenix Sling':['bird',1.1],
@@ -23,6 +29,12 @@ export function fallenSound(sound,e,m,me) {
   const voice=undead ? calls[source.kind] : resonance[source.relic];
   if (!voice) return;
   const now=sound.ctx.currentTime;
+  if(source.kind==='banshee'&&m.zstate.hazards.some(f=>f.kind==='wail'&&f.owner===me.id)){
+    // Duck arena sounds for the same short span as the vignette, leaving
+    // the user's own output volume and accessibility settings untouched.
+    sound.bus?.gain.setTargetAtTime(.32,now,.055);
+    sound.bus?.gain.setTargetAtTime(1,now+1.29,.13);
+  }
   const key=undead ? 'undead' : 'oracle';
   if (now-sound.last.get(key)<.15 && !source.boss) return;
   sound.last.set(key,now);

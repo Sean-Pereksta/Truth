@@ -9,11 +9,12 @@
 <link rel="icon" href="./crest.svg">
 <link rel="preload" href="./cinzel.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="preload" href="./barlow.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="./game.css?v=7">
-<link rel="stylesheet" href="./hud.css?v=16-forsaken">
-<link rel="stylesheet" href="./armory.css?v=7">
-<link rel="stylesheet" href="./controller.css?v=7">
-<link rel="stylesheet" href="./tempest.css?v=14-greenwood">
+<link rel="stylesheet" href="./game.css?v=20-cinders">
+<link rel="stylesheet" href="./hud.css?v=20-cinders">
+<link rel="stylesheet" href="./armory.css?v=20-cinders">
+<link rel="stylesheet" href="./controller.css?v=20-cinders">
+<link rel="stylesheet" href="./tempest.css?v=20-cinders">
+<link rel="stylesheet" href="./victory.css?v=20-cinders">
 </head>
 <body>
 <canvas id="view" aria-label="Stonefall arena"></canvas>
@@ -49,9 +50,9 @@
     </section>
     <section id="armory" hidden aria-label="Loadouts"></section>
     <section id="warriors" hidden aria-label="Warriors"></section>
-    <section id="challenges" hidden aria-label="Daily challenges"></section>
+    <section id="challenges" hidden aria-label="Daily and weekly challenges"></section>
     <section id="career" hidden>
-      <div class="eyebrow"><span>Local record</span></div>
+      <div class="eyebrow"><span>Combat record</span></div>
       <div class="report">
         <img src="./crest.svg" alt=""><h2 id="rankName"></h2><b id="level"></b><progress id="xp" max="1000"></progress>
         <div class="kit-tabs"><button id="arenaStats">Arena</button><button id="zombieStats">Zombies</button><button id="masteryStats">Mastery</button></div>
@@ -106,77 +107,90 @@
 <script type="importmap">
 {
   "imports": {
-    "./forsaken.js": "./forsaken.js?v=19-sunbreak",
-    "./horde-size.js": "./horde-size.js?v=16-forsaken",
-    "./ballroom.js": "./ballroom.js?v=19-sunbreak",
-    "./crawler.js": "./crawler.js?v=17-wings",
-    "./keep-art.js": "./keep-art.js?v=19-sunbreak",
-    "./keep-reliefs.js": "./keep-reliefs.js?v=18-light",
-    "./keep-wings.js": "./keep-wings.js?v=18-light",
-    "./undead-pose.js": "./undead-pose.js?v=17-wings",
-    "./wings.js": "./wings.js?v=17-wings",
-    "./keep-routes.js": "./keep-routes.js?v=19-sunbreak",
-    "./keep-light.js": "./keep-light.js?v=18-light",
-    "./keep-world.js": "./keep-world.js?v=19-sunbreak",
-    "./arenaFx.js": "./arenaFx.js?v=16-forsaken",
-    "./armory.js": "./armory.js?v=12-tempest",
-    "./audio.js": "./audio.js?v=14-greenwood",
-    "./bots.js": "./bots.js?v=16-forsaken",
-    "./bounce.js": "./bounce.js?v=12-tempest",
-    "./build.js": "./build.js?v=12-tempest",
-    "./cape.js": "./cape.js?v=12-tempest",
-    "./career.js": "./career.js?v=12-tempest",
-    "./contact.js": "./contact.js?v=17-wings",
-    "./controller.js": "./controller.js?v=12-tempest",
-    "./daylight.js": "./daylight.js?v=12-tempest",
-    "./district.js": "./district.js?v=14-greenwood",
-    "./equipment.js": "./equipment.js?v=12-tempest",
-    "./faces.js": "./faces.js?v=12-tempest",
-    "./fallen-material.js": "./fallen-material.js?v=12-tempest",
-    "./fallen.js": "./fallen.js?v=17-wings",
-    "./fallenaudio.js": "./fallenaudio.js?v=12-tempest",
-    "./figures.js": "./figures.js?v=19-sunbreak",
-    "./flash.js": "./flash.js?v=12-tempest",
-    "./forest.js": "./forest.js?v=14-greenwood",
-    "./gatehouse.js": "./gatehouse.js?v=14-greenwood",
-    "./greenwood.js": "./greenwood.js?v=14-greenwood",
-    "./ground.js": "./ground.js?v=14-greenwood",
-    "./hud.js": "./hud.js?v=19-sunbreak",
-    "./icons.js": "./icons.js?v=12-tempest",
-    "./input.js": "./input.js?v=16-forsaken",
-    "./landmarks.js": "./landmarks.js?v=14-greenwood",
-    "./loadouts.js": "./loadouts.js?v=12-tempest",
-    "./lobby.js": "./lobby.js?v=19-sunbreak",
-    "./main.js": "./main.js?v=16-forsaken",
-    "./managed.js": "./managed.js?v=12-tempest",
-    "./maps.js": "./maps.js?v=16-forsaken",
-    "./match.js": "./match.js?v=19-sunbreak",
-    "./menu-pad.js": "./menu-pad.js?v=12-tempest",
-    "./movement.js": "./movement.js?v=19-sunbreak",
-    "./objectives.js": "./objectives.js?v=14-greenwood",
-    "./ordnance.js": "./ordnance.js?v=12-tempest",
-    "./pads.js": "./pads.js?v=16-forsaken",
-    "./paint.js": "./paint.js?v=14-greenwood",
-    "./palms.js": "./palms.js?v=12-tempest",
-    "./raised.js": "./raised.js?v=12-tempest",
-    "./panoply.js": "./panoply.js?v=12-tempest",
-    "./party.js": "./party.js?v=19-sunbreak",
-    "./inspection.js": "./inspection.js?v=12-tempest",
-    "./portrait.js": "./portrait.js?v=12-tempest",
-    "./quayside.js": "./quayside.js?v=12-tempest",
-    "./rebound.js": "./rebound.js?v=12-tempest",
-    "./render.js": "./render.js?v=19-sunbreak",
-    "./setup.js": "./setup.js?v=16-forsaken",
-    "./siege.js": "./siege.js?v=16-forsaken",
-    "./sky.js": "./sky.js?v=14-greenwood",
-    "./strokes.js": "./strokes.js?v=12-tempest",
-    "./surfaces.js": "./surfaces.js?v=18-light",
-    "./sync.js": "./sync.js?v=19-sunbreak",
-    "./tactics.js": "./tactics.js?v=14-greenwood",
-    "./tideglass.js": "./tideglass.js?v=12-tempest",
-    "./warrior-surface.js": "./warrior-surface.js?v=12-tempest",
-    "./world.js": "./world.js?v=18-light",
-    "./zombies.js": "./zombies.js?v=19-sunbreak"
+    "./forsaken.js": "./forsaken.js?v=20-cinders",
+    "./horde-size.js": "./horde-size.js?v=20-cinders",
+    "./ballroom.js": "./ballroom.js?v=20-cinders",
+    "./crawler.js": "./crawler.js?v=20-cinders",
+    "./keep-art.js": "./keep-art.js?v=20-cinders",
+    "./keep-reliefs.js": "./keep-reliefs.js?v=20-cinders",
+    "./keep-wings.js": "./keep-wings.js?v=20-cinders",
+    "./undead-pose.js": "./undead-pose.js?v=21-stride",
+    "./wings.js": "./wings.js?v=20-cinders",
+    "./keep-routes.js": "./keep-routes.js?v=20-cinders",
+    "./keep-light.js": "./keep-light.js?v=20-cinders",
+    "./keep-world.js": "./keep-world.js?v=20-cinders",
+    "./arenaFx.js": "./arenaFx.js?v=20-cinders",
+    "./armory.js": "./armory.js?v=20-cinders",
+    "./audio.js": "./audio.js?v=20-cinders",
+    "./bots.js": "./bots.js?v=20-cinders",
+    "./bounce.js": "./bounce.js?v=20-cinders",
+    "./build.js": "./build.js?v=20-cinders",
+    "./cape.js": "./cape.js?v=20-cinders",
+    "./career.js": "./career.js?v=20-cinders",
+    "./contact.js": "./contact.js?v=20-cinders",
+    "./controller.js": "./controller.js?v=20-cinders",
+    "./daylight.js": "./daylight.js?v=20-cinders",
+    "./district.js": "./district.js?v=20-cinders",
+    "./equipment.js": "./equipment.js?v=20-cinders",
+    "./faces.js": "./faces.js?v=20-cinders",
+    "./fallen-material.js": "./fallen-material.js?v=20-cinders",
+    "./fallen.js": "./fallen.js?v=21-stride",
+    "./fallenaudio.js": "./fallenaudio.js?v=20-cinders",
+    "./figures.js": "./figures.js?v=21-stride",
+    "./flash.js": "./flash.js?v=20-cinders",
+    "./forest.js": "./forest.js?v=20-cinders",
+    "./gatehouse.js": "./gatehouse.js?v=20-cinders",
+    "./greenwood.js": "./greenwood.js?v=20-cinders",
+    "./ground.js": "./ground.js?v=20-cinders",
+    "./hud.js": "./hud.js?v=20-cinders",
+    "./icons.js": "./icons.js?v=20-cinders",
+    "./input.js": "./input.js?v=20-cinders",
+    "./landmarks.js": "./landmarks.js?v=20-cinders",
+    "./loadouts.js": "./loadouts.js?v=20-cinders",
+    "./lobby.js": "./lobby.js?v=20-cinders",
+    "./main.js": "./main.js?v=21-stride",
+    "./managed.js": "./managed.js?v=20-cinders",
+    "./maps.js": "./maps.js?v=20-cinders",
+    "./match.js": "./match.js?v=20-cinders",
+    "./menu-pad.js": "./menu-pad.js?v=20-cinders",
+    "./movement.js": "./movement.js?v=20-cinders",
+    "./objectives.js": "./objectives.js?v=20-cinders",
+    "./ordnance.js": "./ordnance.js?v=20-cinders",
+    "./pads.js": "./pads.js?v=21-stride",
+    "./paint.js": "./paint.js?v=20-cinders",
+    "./palms.js": "./palms.js?v=21-stride",
+    "./raised.js": "./raised.js?v=20-cinders",
+    "./panoply.js": "./panoply.js?v=20-cinders",
+    "./party.js": "./party.js?v=20-cinders",
+    "./inspection.js": "./inspection.js?v=20-cinders",
+    "./portrait.js": "./portrait.js?v=20-cinders",
+    "./quayside.js": "./quayside.js?v=20-cinders",
+    "./rebound.js": "./rebound.js?v=20-cinders",
+    "./render.js": "./render.js?v=21-stride",
+    "./setup.js": "./setup.js?v=20-cinders",
+    "./siege.js": "./siege.js?v=20-cinders",
+    "./sky.js": "./sky.js?v=20-cinders",
+    "./strokes.js": "./strokes.js?v=20-cinders",
+    "./surfaces.js": "./surfaces.js?v=20-cinders",
+    "./sync.js": "./sync.js?v=21-stride",
+    "./tactics.js": "./tactics.js?v=20-cinders",
+    "./tideglass.js": "./tideglass.js?v=20-cinders",
+    "./warrior-surface.js": "./warrior-surface.js?v=20-cinders",
+    "./world.js": "./world.js?v=20-cinders",
+    "./zombies.js": "./zombies.js?v=21-stride",
+    "./caldera-view.js": "./caldera-view.js?v=20-cinders",
+    "./caldera.js": "./caldera.js?v=20-cinders",
+    "./encore.js": "./encore.js?v=20-cinders",
+    "./forecast.js": "./forecast.js?v=21-stride",
+    "./honors.js": "./honors.js?v=20-cinders",
+    "./keep-fire.js": "./keep-fire.js?v=20-cinders",
+    "./motion.js": "./motion.js?v=21-stride",
+    "./mutations.js": "./mutations.js?v=20-cinders",
+    "./outbreak.js": "./outbreak.js?v=20-cinders",
+    "./sunspire-glass.js": "./sunspire-glass.js?v=20-cinders",
+    "./three.module.js": "./three.module.js?v=20-cinders",
+    "./victory.js": "./victory.js?v=20-cinders",
+    "./wire.js": "./wire.js?v=20-cinders"
   }
 }
 </script>

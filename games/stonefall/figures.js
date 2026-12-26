@@ -473,6 +473,7 @@ const faceZ=[Math.PI/2,0,0];
 // Offset, depth, size and hanging loop for the rune and charm. Keeping the
 // mounts on solid surfaces leaves the disc aperture and comet cores visible.
 const mounts={
+  ...Object.fromEntries(Array.from({length:12},(_,i)=>[19+i,{y:.133,depth:.037,size:.024,loop:[.03,.127,.012]}])),
   6:{y:.191,depth:.019,size:.019,loop:[.098,.087,.014]},
   7:{y:.224,depth:.021,size:.022,loop:[.085,.246,.005]},
   8:{y:.239,depth:.035,size:.022,loop:[.117,.276,.048]},
@@ -1234,9 +1235,114 @@ export function sunbreakHammer(detail){
   return p.geometry();
 }
 
+// Forged gear is baked once per set of attachments. Keep the same hand
+// pivot and the same UV bands as the original cast and melee families.
+function forge(p,id){
+  const n=p.detail?16:7;
+  const accent=[jade,bronze,lapis,cut,gold,jade,iron,gold,lapis,plum,sea,iron][id-19];
+  const haft=(height,r=.024)=>{
+    p.rings(wood,[[-.134,0],[-.13,r], [height,r*.9],[height+.01,0]],n);
+    p.rings(hide,[[-.115,.029],[.113,.029]],n);
+    for(const y of [-.13,.097,height-.05])p.rings(gold,[[y,.028],[y+.005,.034],[y+.021,.034],[y+.026,.028]],n);
+    if(p.detail)for(let j=0;j<7;j++)p.rings(accent,[[0,.03],[.009,.03]],10,[0,-.108+j*.029,0],[.22,0,0]);
+  };
+  const blade=(h,length,width)=>{
+    p.rings(silver,[[h,width*.6,.012],[h+.056,width,.019],[h+length*.72,width*.65,.013],[h+length,.001,.001]],4);
+    for(const side of [-1,1])p.tube(accent,[[0,h+.012,side*.015],[0,h+.057,side*.019],[0,h+length*.83,side*.008]],[.008,.006,.001],4);
+  };
+  if(id===19||id===27){
+    haft(.154);
+    const d=id===19?.078:.11;
+    p.tube(gold,[[-d,.157,0],[-.044,.122,0],[0,.137,0],[.044,.122,0],[d,.157,0]],[.009,.019,.029,.019,.009]);
+    blade(.14,id===19?.245:.49,id===19?.04:.058);
+  }else if(id===20||id===21||id===22){
+    const y=id===20?.49:id===21?.66:.32,w=id===22?.097:.154;
+    haft(y+.058);
+    for(const s of id===20?[-1,1]:[1]){
+      const arc=[.05,.46,.84,1,.84,.46,.05].map((a,j)=>[y+(j-3)*w*.29,a*w*.39,.028*a,0,s*w*(1-.51*a)]);
+      p.rings(iron,arc,8);
+      p.tube(silver,arc.map(([h,r,z,_,x])=>[x+s*r,h,0]),[.003,.012,.014,.012,.014,.012,.003]);
+      p.tube(bronze,[[0,y,0],[s*w*.6,y,0]],.024);
+    }
+    if(id===21)blade(y,.18,.048);
+  }else if(id===23){
+    haft(.54);
+    p.rings(iron,[[-.18,0],[-.17,.094],[-.12,.097],[-.1,.078],[.1,.078],[.12,.097],[.17,.094],[.18,0]],8,[0,.46,0],[0,0,Math.PI/2]);
+    for(const x of [-.16,-.05,.05,.16])p.rings(gold,[[0,.098],[.014,.098]],8,[x,.46,0],[0,0,Math.PI/2]);
+    p.oval(lapis,[0,.46,.077],[.038,.038,.014]);
+  }else if(id===24||id===25){
+    const cross=id===25;
+    haft(cross?.25:.155);
+    for(const s of [-1,1]){
+      const arm=cross?[[0,.19,0],[s*.114,.17,0],[s*.22,.109,0],[s*.239,.117,0]]:
+        [[0,s*.099,0],[.033,s*.237,0],[-.088,s*.42,0],[-.081,s*.49,0]];
+      p.tube(wood,arm,[.024,.022,.015,.011]);
+      p.tube(gold,arm.map(([x,y])=>[x,y,.014]),.005);
+      p.tube(linen,[arm.at(-1),cross?[0,.02,0]:[-.123,0,0]],.003);
+      p.oval(gold,arm.at(-1),[.013,.02,.014]);
+    }
+    if(cross)blade(.227,.15,.021);
+  }else if(id===26){
+    haft(.68,.017);blade(.65,.206,.038);
+    p.tube(linen,[[0,.56,0],[.047,.5,0],[.06,.437,0]],[.014,.01,.001]);
+  }else if(id===28){
+    haft(.285);
+    for(let j=0;j<6;j++){
+      const loop=Array.from({length:13},(_,k)=>[.015*sin(TAU*k/12),.299+.035*j+.023*cos(TAU*k/12),0]);
+      p.tube(j%2?iron:gold,loop.map(([x,y])=>j%2?[0,y,x]:[x,y,0]),.005,4);
+    }
+    p.oval(iron,[0,.563,0],[.089,.089,.089]);
+    for(let i=0;i<8;i++){
+      const x=sin(i*TAU/8),y=cos(i*TAU/8);
+      p.tube(silver,[[x*.069,.563+y*.069,0],[x*.141,.563+y*.141,0]],[.032,.001]);
+    }
+  }else if(id===29){
+    for(const s of [-1,1]){
+      const wing=[[0,0,0],[s*.038,.084,0],[s*.137,.172,0],[s*.195,.19,0]];
+      p.tube(sea,wing,[.022,.034,.026,.004]);
+      p.tube(gold,wing.map(([x,y])=>[x*.97,y+.007,.022]),[.008,.007,.004,.001]);
+    }
+  }else if(id===30){
+    haft(.226,.016);
+    for(const s of [-1,1])p.tube(iron,[[0,.19,0],[s*.053,.25,0],[s*.111,.228,0],[s*.106,.143,0],[s*.053,.162,0]],[.02,.024,.018,.011,.001]);
+  }
+  p.oval(gold,[0,.133,.008],[.042,.043,.024]);
+  p.oval(accent,[0,.133,.024],[.033,.034,.014]);
+}
+
+function pairedGear(palm,hero,fp=false){
+  const anchor=group(palm);
+  let shield,dagger;
+  return (id,hide,block)=>{
+    if(shield)shield.visible=false;
+    if(dagger)dagger.visible=false;
+    anchor.visible=!hide&&(id===19||id===27);
+    if(!anchor.visible)return;
+    if(id===19){
+      if(!dagger){const p=new Part(hero);forge(p,id);dagger=p.mesh(anchor,!fp);}
+      dagger.visible=true;dagger.rotation.z=fp?.84:.1;
+    }else if(id===27){
+      if(!shield){
+        const p=new Part(hero);
+        p.rings(lapis,[[-.02,0],[-.015,.23],[0,.24],[.04,.125],[.053,0]],20);
+        p.rings(gold,[[-.016,.218],[-.008,.248],[.01,.244],[.02,.207]],20);
+        for(let i=0;i<12;i++){
+          const a=i*TAU/12;
+          p.tube(gold,[[.05*sin(a),.05,.05*cos(a)],[.19*sin(a),.024,.19*cos(a)]],[.013,.003]);
+        }
+        p.oval(bronze,[0,.051,0],[.069,.031,.069]);
+        shield=p.mesh(anchor,!fp);
+      }
+      shield.visible=true;shield.position.z=-.056;
+      shield.rotation.set(fp?-1.84:-1.57,0,fp?.25*block:0);
+    }
+  };
+}
+
 export function equip(weapon,hero,rune,charm) {
   const p=new Part(hero), n=hero?18:8, heavy=weapon>=3;
-  if(weapon===6)sunDisc(p);
+  if(weapon>=19)forge(p,weapon);
+  else if(weapon===6)sunDisc(p);
   else if(weapon===7||weapon===10)energySling(p,weapon===10);
   else if(weapon===8)dawnMaul(p);
   else if(weapon===9)frostOrb(p);
@@ -1295,7 +1401,15 @@ export function equip(weapon,hero,rune,charm) {
 // releases just its core. Never spawn the cords, forks or carrier in flight.
 export function castForm(weapon) {
   let geometry;
-  if(weaponSlot(weapon)===0){
+  if(weapon===24||weapon===25){
+    const p=new Part(false),h=weapon===24?.35:.22;
+    p.rings(wood,[[-h,.008],[h,.008]],6);
+    p.rings(silver,[[h-.03,0],[h,.035,.013],[h+.083,0]],6);
+    p.rings(linen,[[-h,.033,.004],[-h+.083,.013,.004]],4);
+    geometry=p.geometry();
+  }else if(weapon===26){
+    geometry=equip(weapon,false,0,0).translate(0,-.34,0);
+  }else if(weaponSlot(weapon)===0){
     geometry=equip(weapon,false,0,0);
     const y=weapon===0?.065:weapon===3?.119:weapon===6?.112:weapon===15?.144:mounts[weapon].y;
     geometry.translate(0,-y,weapon===0?.008:weapon===3?.014:0);
@@ -1510,6 +1624,10 @@ function inventory(palm,hero,fp=false) {
     item.scale.setScalar((orb||disc)&&item.visible?1-.57*attack/.19:1);
     // The shaft stays fixed to the driving hand. Keep grip spacing constant
     // in camera space even when portrait framing scales the gloves down.
+    if(fp&&weapon>=19){
+      const size=[.88,.8,.67,.91,.78,.71,.53,.69,.83,.76,.57,.96][weapon-19];
+      item.scale.setScalar(size);
+    }
     if(lance)item.scale.y=fp?viewLength/palm.scale.y:hero?.58:1;
     if(aura?.visible) {
       aura.rotation.set(orb?.18*sin(time*2):0,disc?0:time*(orb?1.3:5.4),disc?time*.73:0);
@@ -1545,6 +1663,10 @@ function inventory(palm,hero,fp=false) {
     const sling=family===1;
     pivot.rotation.x=lance?0:sling ? -.25+.11*sin(3*time)-TAU*(1-attack)
       : hammer||wide(weapon)?-.165:disc?-.086+.08*sin(time*1.4):-.12;
+    if(weapon===24)pivot.rotation.x=-.06+.12*hit;
+    if(weapon===25)pivot.rotation.x=-1.04+.37*hit;
+    if(weapon===28)pivot.rotation.y=.54*hit+.12*cos(time*4);
+    else pivot.rotation.y=0;
     pivot.rotation.z=lance?0:.03*sin(2*time)+dead+(weapon===10?.068*sin(3*time):0);
   };
 }
@@ -1751,7 +1873,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
   const strides=[-1,1].map(s=>legs(hips,s,skin,hero,team,metal,build,armor));
   const reach=[-1,1].map(s=>arms(chest,s,skin,hero,team,armor,build));
   const cloak=mantleCape(chest,new Part(hero),banner[team],hem[team],shade(0xffca56,2));
-  const item=inventory(reach[1].palm,hero), path={};
+  const item=inventory(reach[1].palm,hero), pair=pairedGear(reach[0].palm,hero),path={};
   const targets=armTargets(reach,hips,chest,hero);
   const distant=hero?null:distantWarrior(root,team,skin,armor,index,build,{head,chest,hips,strides,reach});
   // Mask detailed parts only on a distance transition. The inventory
@@ -1766,11 +1888,17 @@ export function createWarrior(team,index,hero=false,armor=0) {
       }else detail(node,mask);
     }
   }
-  let phase=index*2.5, pace=0, low=0, block=0,airborne=0;
+  // A split screen can see this same rig in several panels. The renderer
+  // owns the character's stride clock. Wardrobe poses retain a local clock.
+  const stepLift=[0,0];
+  let phase=index*2.5, pace=0, low=0, block=0,airborne=0,prone=0;
   function update({time=0,speed=0,weapon=0,kit=0,attack=0,swing=0,dead=0,pitch=0,aim=0,
-    crouch,slide,climb,climbProgress=0,ladderPhase,air,verticalSpeed=0,landing,guard,downed,reviving,win,mastery,relic,feet,far,farPanels=0,reaction,sunbreak},dt=.016) {
+    crouch,slide,climb,climbProgress=0,ladderPhase,air,verticalSpeed=0,landing,guard,downed,reviving,win,mastery,relic,feet,far,farPanels=0,reaction,sunbreak,charge=0,cooldown=0,
+    gaitPhase,gaitWeight,glide=slide?1:0,landDip=landing?1:0,strideForward=1,strideSide=0},dt=.016) {
     pace+=(speed-pace)*(1-Math.exp(-16*dt));
-    low+=((downed||slide?1.3:crouch||reviving?1:0)-low)*(1-Math.exp(-16*dt));
+    low+=((downed?1.3:blend(crouch||reviving?1:0,1.3,glide))-low)*(1-Math.exp(-16*dt));
+    prone+=((downed?1:0)-prone)*(1-Math.exp(-15*dt));
+    if(climb||dead)prone=0;
     block+=(Number(guard>0)-block)*(1-Math.exp(-28*dt));
     if(face.morphTargetInfluences){
       const cry=sin(Math.PI*attack);
@@ -1782,7 +1910,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
       face.morphTargetInfluences[2]=min(1,block*.57+aim*.37+cry*.96+recoil*.88);
       face.morphTargetInfluences[3]=min(1,.085+.042*sin(time*2.3)+sweep*(.76+.24*sin(phase*2)));
     }
-    phase+=dt*(5+7*pace);
+    phase=gaitPhase??(phase+dt*(5+7*pace));
     // One pose serves every player. A mixed view keeps both meshes live,
     // with mutually exclusive camera layers. Reactions use the full rig.
     const allowFar=distant&&!reaction&&!climb&&!downed&&!dead&&!reviving;
@@ -1814,12 +1942,20 @@ export function createWarrior(team,index,hero=false,armor=0) {
     const jump=airborne;
     const peak=1-ease((-verticalSpeed-1.1)/5.1);
     const bound=jump*(.32+.68*pace)*(.54+.46*peak);
-    const run=pace*(1-dead)*(air||slide?.15:1), stride=sin(phase)*run;
+    const run=(gaitWeight??(pace*(air||slide?.15:1)))*(1-dead);
+    // Keep the same supporting foot through a reversal. Only the horizontal
+    // reach changes direction. Shorten backward steps and lead with the hips.
+    const travel=sin(phase)*run;
+    const stride=travel*strideForward*(strideForward<0?.76:1);
+    const side=strideSide*run*(1-jump)*(1-rungs)*(1-tuck)*(1-prone);
+    const outward=side*sin(phase);
+    const lean=side*(1-strike)*(1-thrust)*(1-block)*(lance?0:1);
+    const tread=1-Math.exp(-29*dt);
     const breath=sin(2.1*time+index*1.31), hit=melee?0:sin(attack*Math.PI);
     const fall=dead*dead*(3-2*dead);
-    rig.rotation.x=fall*1.55-(downed?.94:0);
+    rig.rotation.x=fall*1.55-.94*prone;
     rig.position.y=.21*fall;
-    hips.position.y=.913-.046*run+.032*run*abs(cos(phase))+.006*breath-.366*low-.13*lift-(landing?.06:0);
+    hips.position.y=.913-.046*run+.032*run*abs(cos(phase))+.006*breath-.366*low-.13*lift-.06*landDip;
     const ready=(1-run)*(1-strike)*(lance?0:1)*(1-jump)*(1-tuck)*(1-rungs)*(1-dead);
     hips.rotation.y=.155*stride-.24*ready;
     chest.rotation.x=.027*pitch-.15*run-.11*hit+.014*breath-.24*low-.24*lift-.19*block-(reviving?.38:0);
@@ -1841,7 +1977,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
     }
     chest.position.z=-(hero?0:.14*thrust)-.093*tuck;
     chest.rotation.x-=.25*tuck;
-    chest.rotation.z=.083*tuck;
+    chest.rotation.z=.083*tuck-.068*lean;
     if(carry&&!hero){
       chest.rotation.x=blend(chest.rotation.x,-.39-.075*low,thrust);
       const turn=blend(-.73+.045*stride,-.98,thrust)*(1-block);
@@ -1856,7 +1992,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
       chest.rotation.z+=.115*strike*path.side;
       head.rotation.y-=.78*twist;
     }
-    head.rotation.z=-.087*bound;
+    head.rotation.z=-.087*bound+.045*lean;
     if(bound){
       chest.rotation.x-=bound*(.39+.17*strike);
       chest.rotation.z+=.13*bound;
@@ -1866,10 +2002,15 @@ export function createWarrior(team,index,hero=false,armor=0) {
     const wind=cloak(time+index*.7,pace,jump,strike,stride);
     distant?.followCloth(wind[0],wind[1]);
     for(const {s,hip,knee} of strides) {
-      const step=feet?.[s===1?1:0]||0;
-      hip.rotation.z=s*(.121+.045*run+.048*ready);
+      const i=s===1?1:0;
+      // Filter each floor probe separately so passing a stair edge never
+      // unlocks both ankles at once. No stale offset survives a climb.
+      if(climb||air||downed||dead)stepLift[i]=0;
+      else stepLift[i]+=((feet?.[i]||0)-stepLift[i])*tread;
+      const step=stepLift[i];
+      hip.rotation.z=s*(.121+.045*run+.048*ready+outward*(outward<0?.10:.24));
       hip.rotation.x=.155+s*(.055+.107*ready)+s*.77*stride+.19*run+.98*low+(.68+.34*s)*(lift+jump)+step;
-      knee.rotation.x=-.238-.096*ready-run*(.26+max(0,s*cos(phase))*.89)-low*(slide?.23:1.53)-.89*(lift+jump)-1.6*step;
+      knee.rotation.x=-.238-.096*ready-run*(.26+max(0,s*cos(phase))*.89)-low*blend(1.53,.23,glide)-.89*(lift+jump)-1.6*step;
       if(jump){
         const drive=s<0;
         hip.rotation.x=blend(hip.rotation.x,drive?.36+1.07*peak+.086*pace:.04-.38*pace*peak,jump);
@@ -1887,8 +2028,9 @@ export function createWarrior(team,index,hero=false,armor=0) {
       const a=max(0,min(1.51,hip.rotation.x-.078)),j=s>0?2:0;
       skirt.morphTargetInfluences[j]=sin(a);
       skirt.morphTargetInfluences[j+1]=1-cos(a);
-      const lift=climb||air||downed||feet?.[s===1?1:0]>0?1:max(0,s*cos(phase))*run;
-      plant((1-lift)*(1-dead),s<0&&air?run-.76*jump*peak:run+lift);
+      const lift=climb?1:max(jump,prone,ease(stepLift[s===1?1:0]/.46),max(0,s*cos(phase))*run);
+      const toe=s<0?blend(run+lift,run-.76*jump*peak,jump):run+lift;
+      plant((1-lift)*(1-dead),toe);
     }
     if(holding)targets.spear(thrust,pitch,aim,block,breath);
     else for(const {s,upper,lower,palm} of reach) {
@@ -1949,11 +2091,12 @@ export function createWarrior(team,index,hero=false,armor=0) {
         lower.rotation.z=blend(lower.rotation.z,-s*.14,plant);
         palm.rotation.x=blend(palm.rotation.x,.31-.64*press-upper.rotation.x-lower.rotation.x,plant);
         palm.rotation.z=blend(palm.rotation.z,s*1.5,plant);
-      }else if(reviving||downed||win){
-        upper.rotation.x=win?2.75+.2*sin(time*7):reviving?.93:.7+s*.29*stride;
-        lower.rotation.x=.28;
-        upper.rotation.z=s*(win?.56:.18);
-        palm.rotation.x=-.32;
+      }else if(reviving||downed||win||prone>.001&&!holding&&!attack){
+        const weight=win||reviving?1:prone;
+        upper.rotation.x=blend(upper.rotation.x,win?2.75+.2*sin(time*7):reviving?.93:.7+s*.29*stride,weight);
+        lower.rotation.x=blend(lower.rotation.x,.28,weight);
+        upper.rotation.z=blend(upper.rotation.z,s*(win?.56:.18),weight);
+        palm.rotation.x=blend(palm.rotation.x,-.32,weight);
       }else{
         upper.rotation.x+=.82*block;
         lower.rotation.x+=.48*block;
@@ -1988,10 +2131,19 @@ export function createWarrior(team,index,hero=false,armor=0) {
       }
     }
     if(climb&&carry)targets.spear(0,pitch,aim,block,breath,carry);
+    pair(weapon,climb||downed||reviving,block);
+    if(!climb&&!downed&&!reviving&&!holding){
+      const wind=ease(charge/.64);
+      reach[1].upper.rotation.x+=wind*(melee?.82:.31);
+      if(weapon===24)reach[0].lower.rotation.x+=.7+.44*wind;
+      if(weapon===25)reach[1].lower.rotation.x-=.49*sin(Math.PI*min(1,cooldown/1.43));
+      if(weapon===19&&swing===1)reach[0].upper.rotation.x+=strike*.89;
+      if(weapon===27)reach[0].lower.rotation.x+=block*.73;
+    }
     item(weapon,attack,time,dead,kit,mastery,relic,climb||downed||reviving,sunbreak);
   }
   update({});
-  return {root,update,rig,distant};
+  return {root,update,rig,distant,reach,strides,chest,head,hips};
 }
 
 export function createHands(index=0,armor=0,team=0) {
@@ -2002,21 +2154,29 @@ export function createHands(index=0,armor=0,team=0) {
     bracer(lower,skin,true,team,true,armor,s);
     return {s,palm,lower,grip,rungAngles:new T.Euler(),wrist:new T.Vector3(),axis:new T.Vector3()};
   });
-  const item=inventory(limbs[1].palm,true,true), path={};
+  const item=inventory(limbs[1].palm,true,true), pair=pairedGear(limbs[0].palm,true,true),path={};
   const down=new T.Vector3(0,-1,0);
   const shaft=new T.Vector3(),rear=new T.Vector3(),gripAxis=new T.Quaternion(),gripAngles=new T.Euler();
   const contact=new T.Quaternion(),rungView=new T.Quaternion(),up=new T.Vector3(0,1,0);
-  let phase=0, pace=0, last=-1, draw=0, guardPose=0, wasClimbing=false;
+  let phase=0, pace=0, last=-1, draw=0, guardPose=0, wasClimbing=false, prone=0;
   function update({time=0,speed=0,weapon=0,kit=0,attack=0,swing=0,aim=0,aspect=1.78,
-    climb,climbProgress=0,ladderPhase,guard=0,downed,reviving,mastery,relic,slide,air,viewCamera,sunbreak},dt=.016) {
+    climb,climbProgress=0,ladderPhase,guard=0,downed,reviving,mastery,relic,slide,air,viewCamera,sunbreak,charge=0,cooldown=0,
+    gaitPhase,gaitWeight,glide=slide?1:0,landDip=0,strideForward=1,strideSide=0},dt=.016) {
     if(last!==weapon) { draw=last<0?0:1; last=weapon; }
     draw=max(0,draw-dt*5.7);
     if(wasClimbing&&!climb&&!attack)draw=.56;
     wasClimbing=!!climb;
     pace+=(speed-pace)*(1-Math.exp(-13*dt));
     guardPose+=(Number(guard>0)-guardPose)*(1-Math.exp(-32*dt));
-    phase+=dt*(4+7*pace);
-    const sway=sin(phase)*pace*(1-aim*.7), bounce=cos(phase*2)*pace;
+    prone+=((downed?1:0)-prone)*(1-Math.exp(-15*dt));
+    if(climb)prone=0;
+    phase=gaitPhase??(phase+dt*(4+7*pace));
+    // Bound the envelope by the calibrated rest pose. Settle both axes
+    // during focus without shifting the actual aim, release or swing.
+    const travel=(gaitWeight??pace)*(1-.84*aim);
+    const sway=travel*(sin(phase)*(.78+.22*strideForward)-.13*strideSide)*.86;
+    const bounce=cos(phase*2)*travel*.78;
+    const dip=.046*glide+.009*landDip*(1-.8*aim)*(1-glide);
     attack=attackPhase(weapon,attack);
     const melee=weaponSlot(weapon)===2, sling=weaponSlot(weapon)===1,lance=weapon===SPEAR;
     if(melee&&(climb||downed||reviving))attack=0;
@@ -2025,7 +2185,7 @@ export function createHands(index=0,armor=0,team=0) {
     const rungs=climb?onRungs(climbProgress,ladderPhase):0;
     const ledge=climb?overLedge(climbProgress,ladderPhase):0;
     const lowWall=lowLedge(climb);
-    const hit=melee?0:sin(Math.PI*attack), sweep=melee?0:sin(TAU*attack), breathe=.006*sin(time*2.15);
+    const hit=melee?0:sin(Math.PI*attack), sweep=melee?0:sin(TAU*attack), breathe=.006*sin(time*2.15)*(1-.72*aim);
     const narrow=max(.3,min(1,aspect/1.12));
     const portrait=1-narrow;
     // Enlarge both palms and cuffs, preserving rung contact and weapon framing.
@@ -2036,6 +2196,9 @@ export function createHands(index=0,armor=0,team=0) {
     // Leave breathing room at the right edge of a vertical split. Move
     // the whole arm back so the proportions of the relic remain intact.
     const inset=mounts[weapon]||sunbreak?min(1,max(0,(1.4-aspect)*3.6)):0;
+    // The wider clubs and disc need a little clearance at the outer
+    // swing of a running wrist. Keep contact and release distances fixed.
+    const margin=gaitWeight==null?0:club?.056:weapon===6?.025:0;
     const setback=inset*((sunbreak?.16:wide(weapon)?.106:.067)+max(0,.56-aspect)*.44);
     const holding=lance&&!climb&&!downed&&!reviving;
     const ladder=rungs&&viewCamera&&climb.ladder;
@@ -2052,7 +2215,7 @@ export function createHands(index=0,armor=0,team=0) {
       // Establish the two-handed pose even under a climb so the support
       // hand can move between the ledge and the grip without teleporting.
       const pickup=climb?.56*ease((ledge-.57)/.38):draw;
-      const recoil=1-thrust, lift=.012*bounce+breathe-.22*pickup-(slide?.046:0);
+      const recoil=1-thrust, lift=.012*bounce+breathe-.22*pickup-dip;
       rear.set(narrow*(.181-.021*aim-.056*thrust-.024*guardPose)+.011*sway,
         -.163+.014*aim+.059*thrust+lift+.064*guardPose,
         -.511-.104*aim-.465*thrust-.084*portrait+.013*sway);
@@ -2076,7 +2239,7 @@ export function createHands(index=0,armor=0,team=0) {
       const y=right
         ? -.173+.017*spread+(sling?.014:0)+.032*aim-.032*portrait+.096*hit-.036*sweep
         : -.165+.02*aim-.01*portrait+.02*hit;
-      const z=(right?-.491-setback:-.49)-.082*aim-(right?.212*hit:.042*hit);
+      const z=(right?-.491-setback-margin*(1-hit):-.49)-.082*aim-(right?.212*hit:.042*hit);
       palm.position.set(narrow*x+.018*sway,y+breathe+.012*bounce-.24*draw,z+.019*s*sway);
       palm.scale.setScalar(handSize);
       palm.rotation.set(right?(-.235+.061*spread-.16*aim-.68*hit+.28*sweep):.32,
@@ -2158,13 +2321,35 @@ export function createHands(index=0,armor=0,team=0) {
           palm.position.lerp(wrist,rungs);
           palm.quaternion.slerp(contact,rungs);
         }
-      }else if(downed||reviving){
-        palm.position.set(s*.187*narrow,-.19+.032*sin(time*5+s)+.015*s,-.57+.034*sway);
-        palm.rotation.set(-.34,.05*s,s*1.47);
+      }else if(downed||reviving||prone>.001&&!holding&&!attack){
+        const weight=reviving?1:prone;
+        palm.position.lerp(wrist.set(s*.187*narrow,-.19+.032*sin(time*5+s)+.015*s,-.57+.034*sway),weight);
+        contact.setFromEuler(gripAngles.set(-.34,.05*s,s*1.47));
+        palm.quaternion.slerp(contact,weight);
       }else if(!holding){
         palm.position.x-=.082*guardPose*s*narrow;
-        palm.position.y+=.104*guardPose-(slide?.046:0);
+        palm.position.y+=.104*guardPose-dip;
         palm.rotation.z+=s*(right?1.03:.44)*guardPose;
+      }
+      if(!climb&&!downed&&!reviving&&!holding){
+        const wind=ease(charge/.64);
+        if(melee&&right){
+          palm.position.y+=.094*wind;
+          palm.position.x+=.054*narrow*wind;
+          palm.rotation.x+=.6*wind;
+        }
+        if(weapon===19&&!right&&swing===1){
+          palm.position.z-=.22*strike;palm.rotation.x-=strike;
+        }
+        if(weapon===24){
+          palm.position.z+=(right?-.12:.115)*wind;
+          if(!right)palm.position.x+=.254*narrow*wind;
+        }
+        if(weapon===25){
+          const reload=sin(Math.PI*min(1,cooldown/1.43));
+          palm.position.y-=(right?.085:-.067)*reload;
+          if(!right)palm.position.x+=.32*narrow*reload;
+        }
       }
       const heel=holding?(right?-.035:.013):0;
       wrist.set(0,heel*handSize,(right&&holding?.108:.079)*handSize).applyQuaternion(palm.quaternion).add(palm.position);
@@ -2188,6 +2373,7 @@ export function createHands(index=0,armor=0,team=0) {
       lower.scale.set(handSize,axis.length()/(holding?.339:.303),handSize);
       lower.quaternion.setFromUnitVectors(down,axis.normalize());
     }
+    pair(weapon,climb||downed||reviving,guardPose);
     item(weapon,attack,time,0,kit,mastery,relic,climb||downed||reviving,sunbreak);
   }
   update({});

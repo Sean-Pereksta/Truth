@@ -359,8 +359,12 @@ test('gun game locks equipment and needs a kill with each item in order',()=>{
   const [p,q]=m.players;
   for (let index=0;index<WEAPONS.length;index++) {
     Object.assign(q,{hp:150,x:0,z:3,shield:0,respawn:0});
+    Object.assign(p,{x:0,z:5,vx:0,vz:0});
     assert.equal(p.weapon,index);
-    for (let i=0; i<200 && p.kills===index; i++) play(m,1,{weapon:2,fire:true});
+    for (let i=0; i<400 && p.kills===index; i++) {
+      // A stationary target gets pushed out of dagger and hammer reach.
+      play(m,1,{weapon:2,fire:true,forward:WEAPONS[index].speed||p.z-q.z<1.45?0:1});
+    }
     assert.equal(p.kills,index+1);
     assert.equal(m.over,index===WEAPONS.length-1);
   }

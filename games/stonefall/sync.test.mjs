@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { getMap } from './maps.js';
 import { Match } from './match.js';
 import { Replica, pack } from './sync.js';
-import { WEAPONS, weaponSlot, change, presetCode, slotWeapon, startSlot, traits } from './loadouts.js';
+import { WEAPONS, slotItems, weaponSlot, change, presetCode, slotWeapon, startSlot, traits } from './loadouts.js';
 
 function pair(mode = 'team') {
   const settings = {mode, map:getMap('harbor'), count:4};
@@ -267,7 +267,7 @@ test('replicas only equip the host-approved kit when a new life begins', () => {
 test('invalid loadout codes and mismatched equipment cannot mutate the replica', () => {
   const {guest, replica, frame} = pair();
   const f = frame();
-  for (const kit of [undefined, null, NaN, -1, 1.4, 3 << 15, 1 << 25, (1 << 21) | (1 << 24) | (1 << 10), '1', {speed:999}]) {
+  for (const kit of [undefined, null, NaN, -1, 1.4, 3 << 15, 1 << 28, (1 << 27) | (1 << 21) | (1 << 24) | (1 << 10), '1', {speed:999}]) {
     f.players[0][23] = kit;
     assert.equal(replica.receive(f), false);
   }
@@ -278,10 +278,10 @@ test('invalid loadout codes and mismatched equipment cannot mutate the replica',
   assert.equal(replica.seq, 0);
 });
 
-test('all nineteen Gun Game stages and the final elimination replicate in order', () => {
+test('all thirty-one Gun Game stages and the final elimination replicate in order', () => {
   const {host, guest, replica, frame} = pair('gun');
   const [p, target] = host.players;
-  assert.equal(host.limit, 19);
+  assert.equal(host.limit, 31);
   assert.ok(replica.receive(frame()));
   for (let weapon = 0; weapon < host.limit; weapon++) {
     assert.equal(guest.players[0].weapon, weapon);
@@ -329,7 +329,7 @@ test('extended kits, high-speed shots and player chill survive quantization', ()
   const p = host.players[1], copy = guest.players[1];
   for (let weapon = 6; weapon < WEAPONS.length; weapon++) {
     const slot = weaponSlot(weapon);
-    const variant = change(0, slot, 'variant', Math.floor(weapon / 3));
+    const variant = change(0, slot, 'variant', slotItems[slot].indexOf(weapon));
     p.nextKit = change(change(variant, slot, 'rune', 3), slot, 'charm', 3);
     host.spawn(p, slot);
     assert.equal(p.weapon, weapon);

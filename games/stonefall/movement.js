@@ -91,7 +91,7 @@ export function resetMotion(p) {
     stamina:100, rest:0, winded:false, climb:null, climbProgress:0, grounded:true, landing:0,
     crouch:false, slide:0, slideSpeed:0, slideCooldown:0, slideBuffer:0,
     heldCrouch:false, heldJump:false, noise:0, roll:0,
-    takeoff:p.y, jumpWindow:0, fatigue:0, momentum:0,
+    takeoff:p.y, lateJump:0, queuedJump:0, jumpWindow:0, fatigue:0, momentum:0,
     climbs:p.climbs??0, distance:p.distance??0
   });
 }
@@ -302,7 +302,7 @@ function ledge(match,p,dx,dz,allowDeck) {
     // Jump height counts toward reach. A wall is grabbable at the apex
     // only if the hands actually get there, including on a fatigued jump.
     const ladder=!b.ladders && (b.ladder===true || b.ladder===side);
-    if (b.h-p.y>climbLimit(b,ladder,zombie)+EPS) continue;
+    if (b.h-p.y>(p.strain===5&&p.morph&&!b.noClimb?6:climbLimit(b,ladder,zombie))+EPS) continue;
     const insetX=Math.min(.25,(b.x1-b.x0)/2), insetZ=Math.min(.25,(b.z1-b.z0)/2);
     const x=clamp(p.x+t*dx,b.x0+insetX,b.x1-insetX);
     const z=clamp(p.z+t*dz,b.z0+insetZ,b.z1-insetZ);
@@ -418,13 +418,18 @@ export function walk(p,input,dt) {
     const c=Math.cos(p.yaw), s=Math.sin(p.yaw), length=Math.max(1,Math.hypot(f,r));
     const dx=(c*r-s*f)/length, dz=(-s*r-c*f)/length;
     const zombie=undead(p);
-    const takeoff=!zombie && jump && p.grounded && !p.slide;
+    if(!zombie){
+      p.lateJump=p.grounded?.085:Math.max(0,(p.lateJump||0)-dt);
+      p.queuedJump=jump?.12:Math.max(0,(p.queuedJump||0)-dt);
+    }
+    const takeoff=!zombie && p.queuedJump>0 && p.lateJump>0 && !p.slide && !p.stun;
+    if(takeoff)p.lateJump=p.queuedJump=0;
     // Route intent permits a roof approach but never launches a zombie
     // into an ordinary jump before its feet reach the wall.
     const ready=zombie ? p.grounded && input.climb!==false && !p.downed &&
       (!p.crouch || p.kind==='crawler') : !p.crouch;
     if (ready && f>.1 && !p.stun && !p.push) {
-      const grab=takeoff || p.jumpWindow>0 || zombie;
+      const grab=takeoff || p.jumpWindow>0 || zombie || p.strain===5&&p.morph;
       const allowDeck=input.climb || input.jump;
       const target=ladderAt(this,p,dx,dz,allowDeck) || (grab && ledge(this,p,dx,dz,allowDeck));
       if (target && canPay(p,target.cost)) {

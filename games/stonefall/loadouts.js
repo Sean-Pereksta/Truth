@@ -38,7 +38,31 @@ export const WEAPONS = [
   {name:'Eclipse Hammer', damage:77, cooldown:.78, speed:0, range:2.83, push:.56,
     effect:'Deals 35% more damage below half health, yours or theirs.'},
   {name:'Spear',          damage:106,cooldown:.92, speed:0, range:4.15, push:1.05,
-    effect:'Straight thrust with the longest reach, strongest push and slowest recovery.'}
+    effect:'Straight thrust down the crosshair. Aim low at crouching targets.'},
+  {name:'Dual Daggers',slot:2,damage:33,cooldown:.245,speed:0,range:2.12,push:.09,
+    effect:'Quick footwork and +55% damage from behind. Hold to lunge. Weak guard.'},
+  {name:'Battle Axe',slot:2,damage:96,cooldown:.97,speed:0,range:2.92,push:.57,
+    effect:'Crush guards. Hold and release for a shield-splitting overhead strike.'},
+  {name:'Halberd',slot:2,damage:73,cooldown:.79,speed:0,range:3.72,push:.49,
+    effect:'Sweep up to three foes. Less damage within 1.4 m. Focus for a thrust.'},
+  {name:'Throwing Axes',slot:0,damage:74,cooldown:.58,speed:32,range:33,push:.61,
+    effect:'Two axes. Recover at impact or wait for the pair to replenish.'},
+  {name:'War Hammer',slot:2,damage:109,cooldown:1.16,speed:0,range:2.83,push:1.07,
+    effect:'Break through armor. Hold for a ground slam with a 3 m shockwave.'},
+  {name:'Bow',slot:1,damage:64,cooldown:.54,speed:61,range:68,
+    effect:'Hold attack to draw. A full draw increases flight speed, range and power.'},
+  {name:'Crossbow',slot:1,damage:102,cooldown:1.43,speed:77,range:78,push:.24,
+    effect:'A powerful bolt with minimal drop. Slow automatic reload.'},
+  {name:'Javelin',slot:2,damage:69,cooldown:.71,speed:0,range:3.38,push:.62,
+    effect:'Tap to thrust. Hold and release to cast. Recover your javelin for a faster follow-up.'},
+  {name:'Sword and Shield',slot:2,damage:61,cooldown:.53,speed:0,range:2.54,push:.25,
+    effect:'Guard against arrows. Attack while guarding to bash. Counter after a parry for +50% damage.'},
+  {name:'Flail',slot:2,damage:72,cooldown:.76,speed:0,range:3.03,push:.43,
+    effect:'Wrap around guards for partial damage. Hold for a spinning attack.'},
+  {name:'Boomerang',slot:0,damage:39,cooldown:.89,speed:38,range:18,
+    effect:'Returns to your hand and can hit again. Move to curve its return path.'},
+  {name:'Chain Hook',slot:0,damage:24,cooldown:2.65,speed:40,range:20,
+    effect:'Drag a warrior off a ledge or pull them in for melee. Can be guarded.'}
 ];
 export const RUNES=[
   {name:'No rune',icon:'empty',color:'#bcc8cb',effect:'Base attributes'},
@@ -62,11 +86,11 @@ export const PERKS=[
 // Keep old item IDs and all saved slot bits stable. Variants are indexed
 // within their family, so adding a melee item needs no empty ranged slots.
 export const SPEAR=18;
-export const weaponSlot=id=>id===SPEAR ? 2 : id%3;
+export const weaponSlot=id=>id===SPEAR ? 2 : WEAPONS[id]?.slot??id%3;
 export const slotItems=[0,1,2].map(slot=>WEAPONS.flatMap((_,id)=>weaponSlot(id)===slot?[id]:[]));
 export const slotWeapon=(code,slot)=>slotItems[slot]?.[
-  (code>>(5*slot)&1)+2*(code>>(19+slot)&1)+4*(code>>(22+slot)&1)];
-export const validKit = code => Number.isInteger(code) && code>=0 && code<2**25 &&
+  (code>>(5*slot)&1)+2*(code>>(19+slot)&1)+4*(code>>(22+slot)&1)+8*(code>>(25+slot)&1)];
+export const validKit = code => Number.isInteger(code) && code>=0 && code<2**28 &&
   (code>>15&3)<3 && slotWeapon(code,0)!=null &&
   slotWeapon(code,1)!=null && slotWeapon(code,2)!=null;
 export const startSlot = code => code>>15&3;
@@ -89,13 +113,13 @@ const stats = WEAPONS.map((base,weapon)=>pairs.map(({rune,charm})=>{
 export const weaponStats = (code,weapon) => !code ? WEAPONS[weapon] : stats[weapon][code>>(5*weaponSlot(weapon)+1)&15];
 
 export function change(code,slot,field,value) {
-  const fields={variant:[5*slot,7],rune:[5*slot+1,3],charm:[5*slot+3,3],start:[15,3],perk:[17,3]};
+  const fields={variant:[5*slot,15],rune:[5*slot+1,3],charm:[5*slot+3,3],start:[15,3],perk:[17,3]};
   if(!validKit(code)||!Number.isInteger(slot)||slot<0||slot>2||!Object.hasOwn(fields,field)) return code;
   const [shift,mask]=fields[field];
   if(!Number.isInteger(value)||value<0||value>mask)return code;
   const next=field==='variant'
-    ? (code&~((1<<shift)|(1<<(19+slot))|(1<<(22+slot))))|
-      ((value&1)<<shift)|((value>>1&1)<<(19+slot))|((value>>2)<<(22+slot))
+    ? (code&~((1<<shift)|(1<<(19+slot))|(1<<(22+slot))|(1<<(25+slot))))|
+      ((value&1)<<shift)|((value>>1&1)<<(19+slot))|((value>>2&1)<<(22+slot))|((value>>3)<<(25+slot))
     : (code&~(mask<<shift))|(value<<shift);
   return validKit(next)?next:code;
 }

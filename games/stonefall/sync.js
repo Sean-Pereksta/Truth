@@ -11,8 +11,8 @@ import {gateState,applyGates,attackerTeam} from './siege.js';
 import {SPENT_CAP} from './rebound.js';
 
 // Positional rows avoid repeating key names for every member of a horde.
-const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill slideCooldown'.split(' ');
-const limits={climbProgress:1,chill:2,slideCooldown:1.45};
+const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill earned axes refill slideCooldown'.split(' ');
+const limits={axes:2,refill:30,climbProgress:1,chill:2,slideCooldown:1.45};
 const hpIndex=numeric.indexOf('maxHp');
 const extra=(p,ladders)=>[numeric.map(k=>round(p[k]??(k==='maxHp'?BASE_HP:0))),Boolean(p.crouch),Boolean(p.climb),
   Boolean(p.grounded),p.weaponKills.slice(),cleanBuild(p),p.relic||'',p.blessings?.slice()||[],p.prompt||'',p.reward||'',
@@ -47,9 +47,11 @@ function burnTimers(match) {
 export function pack(match, events = [], countdown = 0) {
   const seq = (sequence.get(match) || 0) + 1;
   sequence.set(match, seq);
+  (match.sentFrames??=[])[seq%16]={seq,time:match.time};
   const burn=burnTimers(match);
   return {
     ...(burn && {burn}),
+    ...(match.mode==='infected'&&{outbreak:match.players.map(p=>[p.strain||0,round(p.morph||0),round(p.rally||0),!!p.veiled])}),
     ...(match.gates && {gates:gateState(match)}),
     ...(match.crystals && {crystals:match.crystals.map(c=>[c.hp,milli(c.lastHit)])}),
     ...(match.spent.length && {spent:match.spent.map(b=>[
@@ -78,6 +80,7 @@ export function pack(match, events = [], countdown = 0) {
       const data=[e.type, e.by, e.weapon, milli(e.x), milli(e.y), milli(e.z),
         e.target ?? -1, Number(!!e.headshot), e.damage ?? 0, e.hp ?? 0, e.streak ?? 0];
       if(e.swing!=null)data.push(e.swing,e.swingMs);
+      else if(e.parry||e.broken||e.lava)data.push(e.lava?3:e.parry?1:2);
       return data;
     }),
   };
@@ -105,7 +108,8 @@ function validPlayer(p, last, maxHp) {
 
 function validEvent(e, last) {
   const swing=Array.isArray(e)&&e[0]==='shot'&&e[1]<100&&weaponSlot(e[2])===2;
-  if (!row(e, swing?13:11) || !['shot', 'hit', 'impact', 'spawn', 'kill', 'purchase'].includes(e[0])) return false;
+  const marked=row(e,12)&&(e[0]==='impact'&&int(e[11],1,2)||e[0]==='kill'&&e[11]===3);
+  if (!marked&&!row(e, swing?13:11) || !['shot', 'hit', 'impact', 'spawn', 'kill', 'purchase'].includes(e[0])) return false;
   if (swing && (!int(e[11],0,e[2]===SPEAR?0:2) || !int(e[12],100,e[2]===SPEAR?1100:520))) return false;
   const needsTarget = e[0] !== 'shot' && e[0] !== 'impact';
   return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && altitude(e[4]) &&
@@ -123,7 +127,7 @@ function validExtra(a,ladders){
     str(a[6])&&Array.isArray(a[7])&&a[7].length<=4&&a[7].every(str)&&str(a[8])&&str(a[9]);
 }
 const monsterActions=new Set(['','rise','strike','smash','stunned','charge','howl','summon','venom','fire','flood']);
-const hazards=new Set(['plague','fire','venom','storm','corruption','fissure','frost','lightning','sand','flood','statue']);
+const hazards=new Set(['web','ring','wail','debris','victory','warning','hook','plague','fire','venom','storm','corruption','fissure','frost','lightning','sand','flood','statue']);
 function validField(h,n,max){
   return h && hazards.has(h.kind) && between(h.x,-64,64) && between(h.y,0,48) && between(h.z,-64,64)
     && between(h.r,.01,10) && between(h.ttl,0,30)
@@ -255,6 +259,7 @@ function validFrame(f, match) {
       !row(f.players, last + 1) || !Array.isArray(f.projectiles) || f.projectiles.length > 96 ||
       !Array.isArray(f.events) || f.events.length > 128) return false;
   if(!validState(f,match))return false;
+  if(match.mode==='infected'&&!list(f.outbreak,last+1,a=>row(a,4)&&int(a[0],0,6)&&between(a[1],0,4)&&between(a[2],0,4)&&flag(a[3])))return false;
   if(match.gates){
     if(!list(f.gates,2,(a,i)=>(row(a,2)||row(a,4)&&int(a[2],0,1000)&&int(a[3],0,1000))&&
         int(a[0],0,match.gates[i].door.maxHp)&&int(a[1],0,match.gates[i].wall.maxHp)))return false;
@@ -278,14 +283,14 @@ function validFrame(f, match) {
     if(!Array.isArray(f.spent)||f.spent.length>SPENT_CAP)return false;
     for(const b of f.spent){
       if(!row(b,7)||!int(b[0],1,1000000)||ids.has(b[0])||!int(b[1],0,last)||
-          !weapon(b[2])||!WEAPONS[b[2]].speed||!coord(b[3])||!altitude(b[4])||
+          !weapon(b[2])||(!WEAPONS[b[2]].speed&&b[2]!==26)||!coord(b[3])||!altitude(b[4])||
           !coord(b[5])||!int(b[6],0,1140))return false;
       ids.add(b[0]);
     }
   }
   for (const s of f.projectiles) {
     if (!row(s, 10) || !int(s[0], 1, 1000000) || ids.has(s[0]) ||
-        !int(s[1], 0, last) || !weapon(s[2]) || !WEAPONS[s[2]].speed || !coord(s[3]) || !altitude(s[4]) ||
+        !int(s[1], 0, last) || !weapon(s[2]) || (!WEAPONS[s[2]].speed&&s[2]!==26) || !coord(s[3]) || !altitude(s[4]) ||
         !coord(s[5]) || !velocity(s[6]) || !velocity(s[7]) ||
         !velocity(s[8]) || !stat(s[9])) return false;
     ids.add(s[0]);
@@ -299,12 +304,20 @@ function unpackEvent([type, by, weapon, x, y, z, target, headshot, damage, hp, s
   if (type === 'hit' || type === 'kill') event.headshot = !!headshot;
   if (type === 'hit'||type==='impact'&&(damage||hp)) Object.assign(event, {damage, hp});
   if (type === 'kill') event.streak = streak;
-  if (swing!=null) Object.assign(event,{swing,swingMs});
+  if(swingMs!=null)Object.assign(event,{swing,swingMs});
+  else if(swing!=null)event[['','parry','broken','lava'][swing]]=true;
   return event;
 }
 
+// A send consumes one interval. Keep fractional lateness between RAF
+// callbacks, but restart the cadence after a stall that missed a whole send.
+export function networkDelay(remaining,interval){
+  return remaining<=-interval+1e-7?interval:interval+Math.min(0,remaining);
+}
+
 export class Replica {
-  constructor(match) {
+  constructor(match,adaptive=false) {
+    this.adaptive=adaptive;
     this.match = match;
     this.countdown = 3;
     this.seq = 0;
@@ -322,7 +335,16 @@ export class Replica {
     this.seq = frame.seq;
     this.countdown = frame.countdown;
     this.targets.length = 0;
-    this.left = Math.min(.1, Math.max(.04, frame.time - m.time || 1/15));
+    const now=performance.now(),period=frame.time-m.time||1/15;
+    if(this.adaptive&&this.arrival&&!snap){
+      const jitter=Math.min(.06,Math.abs((now-this.arrival)/1000-period));
+      this.jitter=(this.jitter||0)*.86+jitter*.14;
+    }else this.jitter=0;
+    this.arrival=now;
+    this.left=Math.min(.11,Math.max(.04,period+this.jitter*.65));
+    // Keep the simulation timestamp authoritative for event checks. The
+    // visible animation clock follows the same sample pair as locomotion.
+    if(snap)m.displayTime=frame.time;
     Object.assign(m, {
       time: frame.time, remaining: frame.remaining, scores: frame.scores.slice(),
       zoneTeam: frame.zoneTeam, zoneContested: frame.zoneContested,
@@ -351,6 +373,7 @@ export class Replica {
       });
       // A shot on landing should show the new attack on its first frame.
       unpackPlayer(m,id,frame.extra[id],snapPlayer||shots.has(id)?null:target);
+      if(m.mode==='infected')[player.strain,player.morph,player.rally,player.veiled]=frame.outbreak[id];
       player.burn=hp&&!player.downed ? (frame.burn?.[id]??0)/1000 : 0;
       if(!hp||player.downed)player.chill=0;
     });
@@ -401,6 +424,8 @@ export class Replica {
     if (this.left <= 0 || !(dt > 0)) return;
     const t = Math.min(1, dt / this.left);
     this.left -= dt;
+    const m=this.match;
+    m.displayTime=t===1?m.time:m.displayTime+(m.time-m.displayTime)*t;
     for (const {body, target} of this.targets) {
       body.x += (target.x - body.x) * t;
       body.y += (target.y - body.y) * t;

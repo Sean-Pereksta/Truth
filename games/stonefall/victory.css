@@ -1,0 +1,69 @@
+.laureate{
+  position:fixed;inset:0;z-index:7;isolation:isolate;text-align:center;overflow:hidden;
+  background:linear-gradient(180deg,#040913f5 0%,#06101fb8 12%,#08122a00 32%,#01051200 61%,#02091adc 81%,#020812 100%),
+    radial-gradient(ellipse at 50% 47%,transparent 32%,#0105128c);
+  font:700 clamp(12px,1.8vmin,22px)/1.15 var(--strong);text-shadow:0 2px 8px #040912;
+  letter-spacing:.09em;text-transform:uppercase;--foil:#ffcd72;
+}
+.laureate.cinder{--foil:#ff9768;box-shadow:inset 0 0 40px #d5552170}
+.laureate::after,.laureate::before{content:'';position:absolute;left:0;right:0;height:3px;top:0;
+  background:linear-gradient(90deg,transparent,var(--foil),#fff4bb,var(--foil),transparent)}
+.laureate::after{top:auto;bottom:0}
+.laureate .frame{position:absolute;top:calc(3% + var(--top));right:3%;padding:0 1em;min-height:36px;height:auto;
+  font-size:clamp(13px,1.9vmin,22px);background:#051426a8;border:1px solid #f7c97880;text-transform:uppercase}
+.laureate button:is(:hover,:focus-visible){background:#512f18;color:var(--foil);outline-color:var(--foil)}
+.laurel-title{position:absolute;left:18%;right:18%;top:calc(3.5% + var(--top));animation:laurel-rise .6s both}
+.laurel-title span,.laurel-rank{display:flex;align-items:center;gap:.9em;justify-content:center;letter-spacing:.26em;color:var(--foil)}
+.laurel-title span::before,.laurel-title span::after{display:block;content:'';width:min(9vw,144px);height:2px;background:linear-gradient(90deg,transparent,var(--foil))}
+.laurel-title span::after{transform:scaleX(-1)}
+.laurel-title h1{font:900 clamp(24px,min(6.6vh,4.4vw),88px)/1.12 var(--title);margin:.1em 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  text-shadow:0 2px 12px #030818,0 0 25px #f9bb5533;color:#fff2c9}
+.laurel-rank{gap:.55em}
+.laurel-rank::before,.laurel-rank::after{content:'';width:.62em;height:.62em;transform:rotate(45deg);background:var(--foil)}
+.laurel-honors{position:absolute;left:4vw;right:4vw;bottom:calc(3% + var(--bottom));animation:laurel-rise .72s .25s both}
+.laurel-gear{display:flex;align-items:center;justify-content:center;gap:.55em;color:var(--foil)}
+.laurel-gear svg{height:1.3em;width:1.3em}
+.laurel-metrics{display:flex;justify-content:center;margin:1.6vh auto;width:min(92vw,960px);border-block:1px solid #ffe4a75e;
+  background:linear-gradient(90deg,transparent,#0d1c35ed 16% 84%,transparent);padding:.7vh 0 1vh}
+.laurel-metrics span{flex:1;color:#d2dff7;display:flex;flex-direction:column;justify-content:center}
+.laurel-metrics span+span{border-left:1px solid #fde0a344}
+.laurel-metrics b{font-size:clamp(21px,4.2vh,50px);letter-spacing:.04em;color:#fff5d4}
+.laurel-roster{display:flex;justify-content:center;gap:.4em 1.2em;flex-wrap:wrap;font-size:.95em;color:#d5e4fb;overflow-wrap:anywhere}
+.laurel-roster span::before{content:'◆';color:var(--foil);margin-right:.4em}
+.film{border-block:4vh solid #060a13;background:linear-gradient(#0a122354,transparent 25% 74%,#050b1cb8)}
+.film-top,.film-credit{position:absolute;display:flex;align-items:center;gap:.68em}
+.film-top{top:4%;left:4%;font-size:1.25em;letter-spacing:.18em}
+.film-top i{width:.6em;height:.6em;background:#ff513a;box-shadow:0 0 1em #ff563a;border-radius:100%}
+.film-credit{bottom:5%;left:4%;right:4%;flex-wrap:wrap;justify-content:center;color:var(--foil)}
+.film-credit bdi{font-size:1.45em;color:white}
+.film-credit small{color:#c6e7ff}
+.film-meter{height:3px;background:#ffe9a3;position:absolute;bottom:0;left:0;right:0;transform-origin:left;transform:scaleX(var(--progress,0))}
+[data-part="bearing"]::before{transform:scale(var(--weight,1));height:11%;background:linear-gradient(transparent,currentColor 58%,#fffefe);
+  clip-path:polygon(0 100%,10% 45%,30% 8%,50% 0%,70% 8%,90% 45%,100% 100%,72% 55%,50% 43%,28% 55%)}
+[data-part="reward"].streak-call{color:#ffe49a;background:linear-gradient(90deg,transparent,#0c203ce8 15% 85%,transparent);border-block:1px solid #f3c67e80;text-transform:uppercase}
+[data-part="feed"] i.headshot{position:relative;color:#ffd974}
+[data-part="feed"] i.headshot::after{content:'✦';position:absolute;right:-5px;top:-6px;font-size:12px}
+@keyframes laurel-rise{from{opacity:0;transform:translateY(.8em)}}
+@media(max-width:620px){
+  .laurel-title{top:calc(9% + var(--top));left:3%;right:3%}
+  .laurel-title h1{font-size:clamp(20px,6vw,40px)}
+  .laurel-metrics{font-size:10px;letter-spacing:.035em}
+  .laurel-metrics b{font-size:24px}
+  .laurel-title span,.laurel-rank{letter-spacing:.1em}
+  .laureate .frame{top:calc(1.6% + var(--top))}
+}
+@media(max-height:450px){
+  .laurel-title{left:14%;right:14%}
+  .laurel-title span,.laurel-rank{letter-spacing:.14em}
+  .laurel-title h1{font-size:22px}
+  .laurel-metrics{margin:.6vh auto}
+  .laurel-honors{bottom:1.2%}
+}
+@media(prefers-reduced-motion:reduce){.laurel-title,.laurel-honors{animation:none}}
+#table .row{grid-template-columns:1fr minmax(78px,auto)}
+#table.objectives .row{grid-template-columns:1fr 65px minmax(78px,auto)}
+#warriors label,#career label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+#warriors select,#career select{width:60%}
+#challenges .report h3{margin:1.3em 0 .3em;color:var(--gold)}
+.ivory .laurel-rank{width:fit-content;max-width:100%;margin:auto;padding:.3em 1.5em;background:linear-gradient(105deg,#f7e8ba,#fffbe8,#f7e8ba);color:#261f14;text-shadow:none;clip-path:polygon(0 0,100% 0,96% 50%,100% 100%,0 100%,4% 50%)}
+.ivory .laurel-rank::before,.ivory .laurel-rank::after{background:#99723a}
