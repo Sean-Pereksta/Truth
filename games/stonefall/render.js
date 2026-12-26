@@ -6,6 +6,7 @@ import {flash,motif} from './flash.js';
 import {preloadPortrait} from './portrait.js';
 import {studio,poseCamera,tallCrown} from './inspection.js';
 import {localHit,flinch} from './contact.js';
+import {FrameMotion,stride,cameraHeight,cameraBob,motionFov} from './motion.js';
 import {eye,floorAt} from './movement.js';
 import {LAST_UNDEAD,MAX_BODIES} from './horde-size.js';
 import {HordeView} from './fallen.js';
@@ -21,18 +22,18 @@ import {getMap,RUNG_SPACING,FIRST_RUNG} from './maps.js';
 
 // Filter only supported steps. Collision, jumps and ladder paths keep their
 // exact heights. Store the two low-pass stages per fighter, never per camera.
-export function smoothSteps(v,p,dt) {
-  const dy=p.y-v.lastY;
+export function smoothSteps(v,p,dt,y=p.y) {
+  const dy=y-v.lastY;
   if(!p.hp || (p.displayClimb??p.climb) || !Number.isFinite(dy) || Math.abs(dy)>.7) {
-    v.stepY=v.floorY=p.y;
+    v.stepY=v.floorY=y;
   } else {
     // Carry any remaining visual offset into a jump without delaying takeoff.
     if(!p.grounded || !v.supported) {v.stepY+=dy;v.floorY+=dy;}
     const blend=1-Math.exp(-27*dt);
-    v.stepY+=(p.y-v.stepY)*blend;
+    v.stepY+=(y-v.stepY)*blend;
     v.floorY+=(v.stepY-v.floorY)*blend;
   }
-  v.lastY=p.y;
+  v.lastY=y;
   v.supported=p.grounded;
   return v.floorY;
 }
@@ -123,10 +124,10 @@ export class StatusEffects {
   begin(){
     this.mist.count=this.motes.count=0;
   }
-  add(q,cam,t,range,y) {
+  add(q,cam,t,range,y,at=q) {
     if(!(q.chill>0||q.burn>0)||!(q.hp>0)||q.downed||q.hidden)return;
     const {mist,motes,tmp,color}=this;
-    const distance=Math.hypot(cam.position.x-q.x,cam.position.z-q.z);
+    const distance=Math.hypot(cam.position.x-at.x,cam.position.z-at.z);
     const crawler=q.kind==='crawler',w=crawler?1:q.scale||1;
     const h=crawler?.39:q.slide||q.crouch?.7:w;
     if(q.kind==='pharaoh')y+=.25+.093*Math.sin(t*3);
@@ -138,7 +139,7 @@ export class StatusEffects {
       const fade=proximity*clip(remaining/(ice?.28:.48));
       const phase=t*(ice?3.7:13)+q.id*2.4;
       const pulse=1+(ice?.045:.09)*Math.sin(phase);
-      tmp.position.set(q.x,y+h*(ice?.99:.75),q.z);
+      tmp.position.set(at.x,y+h*(ice?.99:.75),at.z);
       tmp.quaternion.copy(cam.quaternion);
       tmp.scale.set(w*pulse*(ice?1.76:1.35),h*pulse*(ice?2.52:1.84),1);
       tmp.updateMatrix();
@@ -151,7 +152,7 @@ export class StatusEffects {
         const a=q.id+j*2.4+t*(ice?1.7:-.82);
         const r=w*(ice?.43:.3+.14*life);
         const size=(ice?.032:.021)*w*Math.sin(Math.PI*life)*fade;
-        tmp.position.set(q.x+r*Math.sin(a),y+h*(ice?1.74-1.57*life:.41+life*1.19),q.z+r*Math.cos(a));
+        tmp.position.set(at.x+r*Math.sin(a),y+h*(ice?1.74-1.57*life:.41+life*1.19),at.z+r*Math.cos(a));
         tmp.rotation.set(.23,a,.4*Math.sin(a));
         tmp.scale.set(size,size*(ice?1.7:2.5),size);
         tmp.updateMatrix();
@@ -432,6 +433,8 @@ export class ArenaView {
     this.warmRigs=[];
     this.nextShadow=0;
     this.views=[];
+    this.motion=new FrameMotion();
+    this.undeadPositions=[];
     this.attacks.fill(0);
     this.strikes.length=0;
     this.reactions.length=0;
@@ -457,7 +460,9 @@ export class ArenaView {
       if(this.reactions)this.reactions[e.by]=null;
       if(this.collapseAt)this.collapseAt[e.by]=0;
       if(this.hitStop&&e.by<this.hitStop.length)this.hitStop[e.by]=0;
-      if(this.views?.[e.by])this.views[e.by].lastY=undefined;
+      if(this.views)this.views[e.by]=undefined;
+      if(this.motion)this.motion.start[e.by]=undefined;
+      if(this.units?.[e.by])this.units[e.by].shown=false;
     }
     if(e.type==='kill')return this.collapseAt?.[e.target]||0;
     if(e.type==='purchase')e={...e,type:'impact',target:null};
@@ -562,20 +567,20 @@ export class ArenaView {
       if(m.instanceColor)m.instanceColor.needsUpdate=true;
     }
   }
-  pose(p,t,match,handsOnly=false) {
+  pose(p,t,match,handsOnly=false,at=p) {
     const state={
       time:t,speed:clip((p.speed||0)/7),kit:p.kit,weapon:p.weapon,
       sunbreak:!!match.map?.keep&&p.weapon===SUNBREAK,
       reaction:this.reactions?.[p.id],
       attack:this.attacks[p.id],swing:this.strikes[p.id]?.swing,dead:this.falls[p.id],aim:+!!p.aim,pitch:p.pitch,
       crouch:p.crouch,slide:p.slide,climb:p.displayClimb??p.climb,
-      climbProgress:p.displayClimbProgress??p.climbProgress??0,
+      climbProgress:p.displayClimbProgress??at.climbProgress??0,
       air:p.grounded===false,verticalSpeed:p.vy,landing:p.landing,guard:p.guard,downed:p.downed,charge:p.charge,cooldown:p.cooldown,
       reviving:p.reviveProgress>0,mastery:p.mastery,relic:relics.indexOf(p.relic),
       win:match.over&&!this.attacks[p.id]&&match.winner===(match.teamMode?p.team:p.id)
     };
     const ladder=state.climb?.ladder;
-    if(ladder)state.ladderPhase=(p.y-ladder.base-FIRST_RUNG)*Math.PI/RUNG_SPACING;
+    if(ladder)state.ladderPhase=(at.y-ladder.base-FIRST_RUNG)*Math.PI/RUNG_SPACING;
     if(!handsOnly&&!state.air&&!state.climb&&p.hp) {
       const dx=.165*Math.cos(p.yaw),dz=-.165*Math.sin(p.yaw);
       state.feet=[-1,1].map(s=>clip(floorAt(match,p.x+dx*s,p.z+dz*s,p.y+.35)-p.y)*1.68);
@@ -623,7 +628,9 @@ export class ArenaView {
     for(const p of match.actors()) {
       const id=p.id;
       const shot=this.strikes[id];
-      const x=p.x+(this.displaceX?.[id]||0),z=p.z+(this.displaceZ?.[id]||0);
+      const at=this.motion?.sample(p)??p;
+      const x=at.x+(this.displaceX?.[id]||0),z=at.z+(this.displaceZ?.[id]||0);
+      if(p.isZombie&&this.undeadPositions)this.undeadPositions[id]=at;
       const hit=this.reactions?.[id];
       if(hit){
         hit.weight=flinch(hit,t-hit.born);
@@ -640,10 +647,12 @@ export class ArenaView {
         this.bumps[id]=Math.max(0,this.bumps[id]-dt*4.5);
         // A lone camera never sees its own body. In split-screen, every
         // fighter still needs a full rig for the other players' views.
-        const state=this.views[id]??={jog:0,aim:0,height:eye(p)};
-        const floor=smoothSteps(state,p,dt);
+        const state=this.views[id]??={aim:0,height:eye(p)};
+        const floor=smoothSteps(state,p,dt,at.y);
         const solo=players.length===1&&p===players[0]&&!match.finishCam;
-        const pose=this.pose(p,t,match,solo);
+        const pose=this.pose(p,t,match,solo,at);
+        stride(state,p,at,pose,dt);
+        cameraHeight(state,p,match,dt);
         if(solo)this.soloPose=pose;
         else {
           const u=this.model(this.units,id,p,match.teamMode?p.team:1,this.actors);
@@ -653,7 +662,7 @@ export class ArenaView {
           pose.far=!this.warmRigs&&u.farPanels===(2<<players.length)-2;
           pose.farPanels=this.warmRigs||pose.far?0:u.farPanels;
           u.show=!!(p.hp||p.downed||this.falls[id]<1||p.respawn>1.15);
-          u.root.position.set(x,p.y+Math.max(-.16,Math.min(.16,floor-p.y)),z);
+          u.root.position.set(x,at.y+Math.max(-.16,Math.min(.16,floor-at.y)),z);
           const ladder=pose.climb?.ladder;
           const facing=ladder?Math.atan2(ladder.nx,ladder.nz):p.yaw;
           const turn=facing-u.root.rotation.y;
@@ -689,7 +698,8 @@ export class ArenaView {
     }
     this.shade.count=n;
     if(match.zstate?.pause>0)this.horde.prime(match.zstate.wave+1);
-    this.horde.update(match.zombies,players,match.time,range,this.attacks,this.falls,this.reactions,visible,this.displaceX,this.displaceZ);
+    const poseTime=this.motion?.clock(match)??match.displayTime??match.time;
+    this.horde.update(match.zombies,players,poseTime,range,this.attacks,this.falls,this.reactions,visible,this.displaceX,this.displaceZ,this.undeadPositions);
     this.arena.update(match,t);
   }
   drawPanel(match,me,look,dt,panel,index) {
@@ -702,24 +712,21 @@ export class ArenaView {
     renderer.setViewport(x,y,span(x,x+w),span(y,y+h));
     renderer.setScissor(x,y,span(x,x+w),span(y,y+h));
     renderer.clear();
-    const v=this.views[me.id]??={jog:0,aim:0,height:eye(me)};
-    v.jog+=dt*me.speed*2.05;
-    v.glide=(v.glide||0)+(Number(!!me.slide)-(v.glide||0))*(1-Math.exp(-15*dt));
-    v.aim+=(Number(!!look.aim)-v.aim)*(1-Math.exp(-15*dt));
+    const v=this.views[me.id]??={aim:0,height:eye(me),glide:0};
+    if(v.aimAt!==t){
+      v.aim+=(Number(!!look.aim)-v.aim)*(1-Math.exp(-15*dt));
+      v.aimAt=t;
+    }
     const shake=this.settings.shake??1,bump=this.bumps[me.id]*shake,kick=this.attacks[me.id],dead=this.falls[me.id];
-    const bob=me.grounded&&!me.slide?.023*Math.sin(v.jog)*me.speed/7:0;
+    const bob=cameraBob(v);
     const pose=match.finishCam?this.units[me.id].pose:this.soloPose||this.units[me.id].pose;
     const progress=pose.climb?pose.climbProgress:0;
     const climb=Math.sin(progress*Math.PI)**2;
-    const height=eye(me);
-    v.height=Math.min(height+.09,v.height+(height-v.height)*(1-Math.exp(-18*dt)));
-    // Ease into the same 0.1 s landing dip used on the first grounded tick.
-    // The camera and both arms consume the same interpolated pose online.
     const ladder=pose.climb?.ladder;
     const sink=pose.climb ? (ladder?.035:.098)*climb+.0455*progress**3
-      : me.landing?Math.min(1,me.landing*5)*.091:0;
+      : .091*(v.landDip||0);
     const roll=ladder ? .006*Math.sin(pose.ladderPhase) : .012;
-    cam.position.set(me.x,(v.floorY??me.y)+Math.max(.29,v.height+bob-sink-1.04*dead),me.z);
+    cam.position.set(v.x??me.x,(v.floorY??me.y)+Math.max(.29,v.height+bob-sink-1.04*dead),v.z??me.z);
     cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009*shake+(ladder ? .076 : -.029)*climb,
       look.yaw??me.yaw,.05*bump+.16*dead+.052*v.glide+roll*climb,'YXZ');
     if(this.localPrediction){cam.position.x=this.localPrediction.x;cam.position.z=this.localPrediction.z;}
@@ -738,7 +745,7 @@ export class ArenaView {
       cam.lookAt(q.x+q.vx*.1,q.y+q.vy*.1,q.z+q.vz*.1);
     }
     const aspect=w/h;
-    const fov=65-15*v.aim+Math.max(me.sprint?4:0,6*v.glide)*(1-v.aim)+Math.min(14,Math.max(0,(1.13-aspect)*24));
+    const fov=65-15*v.aim+motionFov(v)+Math.min(14,Math.max(0,(1.13-aspect)*24));
     if(Math.abs(cam.fov-fov)>.01||cam.aspect!==aspect) {
       cam.aspect=this.handcam.aspect=aspect;
       cam.fov=this.handcam.fov=fov;
@@ -755,8 +762,9 @@ export class ArenaView {
       if(!u.root.visible||(!p.hp&&!p.downed))continue;
       const enemy=match.isEnemy(me,p);
       if(enemy&&!match.visible(me,p))continue;
-      this.status.add(p,cam,t,range,u.root.position.y);
-      this.tmp.position.set(p.x,p.y+eye(p)+.72,p.z);
+      const at=u.shown?u.root.position:p;
+      this.status.add(p,cam,t,range,at.y,at);
+      this.tmp.position.set(at.x,at.y+eye(p)+.72,at.z);
       const k=p.help?.195*Math.sin(t*8)+1.45:1;
       this.tmp.scale.set(k,1.23*k,k);
       this.tmp.rotation.set(0,t*1.8,0);
@@ -766,8 +774,10 @@ export class ArenaView {
     }
     this.marker.count=n;
     for(const z of match.zombies){
-      if((z.chill>0||z.burn>0)&&z.hp>0&&!z.hidden&&match.visible(me,z))
-        this.status.add(z,cam,t,range,z.y);
+      if((z.chill>0||z.burn>0)&&z.hp>0&&!z.hidden&&match.visible(me,z)){
+        const at=this.undeadPositions?.[z.id]??z;
+        this.status.add(z,cam,t,range,at.y,at);
+      }
     }
     this.status.finish();
     this.arena.objectives(match,me,t);

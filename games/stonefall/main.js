@@ -16,7 +16,7 @@ import {fallenSound} from './fallenaudio.js';
 import {Party} from './party.js';
 import {ManagedRoom} from './managed.js';
 import {predict} from './forecast.js';
-import {pack,Replica} from './sync.js';
+import {pack,Replica,networkDelay} from './sync.js';
 
 const $=id=>document.getElementById(id);
 const profile=loadProfile();
@@ -88,7 +88,7 @@ function start(settings,seats=makeSeats()){
   }
   const me=match.players[party?.id||0];
   const replica=party && (party.managed || !party.isHost)?new Replica(match,true):null;
-  round={match,me,replica,seats,history:new Chronicle(match),encore:new Encore(match),countdown:3,paused:false,done:false,elapsed:0,foot:0,previousY:0,
+  round={match,me,replica,seats,history:new Chronicle(match),encore:new Encore(match),countdown:3,paused:false,done:false,elapsed:0,previousY:0,
     lastCount:4,network:0,events:[],feedback:[],lastFrame:performance.now()};
   lobby.close();
   $('menu').hidden=true;
@@ -301,9 +301,9 @@ function handleEvents(r,dt=0) {
 function advance(r,dt){
   const {match,me,replica}=r;
   r.network-=dt;
-  const send=r.network<=0;
+  const send=r.network<=1e-7;
   const inputs=r.paused?{[me.id]:{yaw:me.yaw,pitch:me.pitch}}:
-    r.seats.read(dt,replica?send:r.elapsed+dt>=step);
+    r.seats.read(dt,replica?send:r.elapsed+dt>=step-1e-9);
   if(!inputs)return;
   if(!r.paused){
     inputs[me.id].kit=activeCode(profile);
@@ -326,7 +326,7 @@ function advance(r,dt){
     if(send && replica.seq && !(match.crystals&&match.state.intermission)) {
       input.ack=replica.seq;
       party.sendInput(input);
-      r.network=1/30;
+      r.network=networkDelay(r.network,1/30);
     }
   } else {
     if(r.countdown>0) r.countdown=Math.max(0,r.countdown-dt);
@@ -337,9 +337,11 @@ function advance(r,dt){
       if(party)Object.assign(inputs,party.inputs);
       const before=match.state.round;
       let budget=4;
-      while(r.elapsed>=step && !match.over && budget-->0){
+      while(r.elapsed>=step-1e-9 && !match.over && budget-->0){
+        // Only the last pair of physics ticks can appear on this frame.
+        if(r.elapsed<2*step-1e-9||!budget)view.motion.capture(match);
         match.step(step,inputs);
-        r.elapsed-=step;
+        r.elapsed=Math.max(0,r.elapsed-step);
         if(match.crystals&&match.state.round!==before){
           // Align local seats to the new spawns before reading any more input.
           r.network=0;
@@ -348,6 +350,7 @@ function advance(r,dt){
       }
     }
   }
+  view.motion.alpha=replica||match.over?1:Math.min(1,r.elapsed/step);
   if(match.mode==='infected'&&match.scores[0]===1&&!r.lastSurvivor){
     r.lastSurvivor=true;
     sound.play('start');
@@ -356,9 +359,9 @@ function advance(r,dt){
   r.history.update(match);
   r.encore.capture(match);
   handleEvents(r,dt);
-  if(party?.isHost && !party.managed && (r.network<=0 || match.over)){
+  if(party?.isHost && !party.managed && (r.network<=1e-7 || match.over)){
     party.sendFrame(pack(match,r.events,r.countdown));
-    r.events.length=0;r.network=1/15;
+    r.events.length=0;r.network=networkDelay(r.network,1/15);
   }
   const count=Math.ceil(match.crystals&&match.state.intermission||r.countdown);
   if(count!==r.lastCount){
@@ -367,12 +370,11 @@ function advance(r,dt){
   }
   if(me.vy>2 && r.previousY<=0)sound.play('jump');
   r.previousY=me.vy;
-  r.foot+=me.speed*dt;
-  if(r.foot>1.95 && me.grounded && me.hp){sound.play('step');r.foot=0;}
   hud.update(match,r.seats.looks,r.countdown,dt);
   view.localPrediction=r.ghost;
   view.play(match,r.seats.ids,r.seats.looks,dt,profile.layout);
   view.localPrediction=null;
+  if(view.views[me.id]?.footfall)sound.play('step');
   if(match.over) {
     r.done=true;
     controls.enable(false);

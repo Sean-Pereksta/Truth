@@ -219,6 +219,8 @@ Career keeps the last 30 matches in this browser. Three daily challenges refresh
 
 ### Graphics
 
+The renderer blends positions between 60 Hz simulation ticks while looking and aiming use current input. Footsteps, hand sway and camera movement follow the distance traveled on foot. Aiming reduces bob and sway. Crouching, sliding and sprinting ease in and out. The player and weapon models use the same grips, with slightly fuller fingers and thumbs.
+
 All settings use local painted surfaces, sculpted hands, animated faces and fitted armor. Your free hand flexes slowly while walking or sprinting. Guarding tightens the fingers, the spear rests on your right palm, and climbing hooks the fingers over each rung. Distant fighters share the close model’s moving joints and keep their equipped item. Dynamic resolution responds to the frame rate, so try Balanced or Performance for a large horde or several local players.
 
 Quality and Ultra use detailed surface relief, sky reflections, moving shadows and light from braziers. Balanced retains those effects at reduced resolution. Performance uses smaller textures, simpler materials and baked floor shadows. The game shares terrain, lighting and character resources across split-screen views.

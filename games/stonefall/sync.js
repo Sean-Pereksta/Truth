@@ -309,6 +309,12 @@ function unpackEvent([type, by, weapon, x, y, z, target, headshot, damage, hp, s
   return event;
 }
 
+// A send consumes one interval. Keep fractional lateness between RAF
+// callbacks, but restart the cadence after a stall that missed a whole send.
+export function networkDelay(remaining,interval){
+  return remaining<=-interval+1e-7?interval:interval+Math.min(0,remaining);
+}
+
 export class Replica {
   constructor(match,adaptive=false) {
     this.adaptive=adaptive;
@@ -336,6 +342,9 @@ export class Replica {
     }else this.jitter=0;
     this.arrival=now;
     this.left=Math.min(.11,Math.max(.04,period+this.jitter*.65));
+    // Keep the simulation timestamp authoritative for event checks. The
+    // visible animation clock follows the same sample pair as locomotion.
+    if(snap)m.displayTime=frame.time;
     Object.assign(m, {
       time: frame.time, remaining: frame.remaining, scores: frame.scores.slice(),
       zoneTeam: frame.zoneTeam, zoneContested: frame.zoneContested,
@@ -415,6 +424,8 @@ export class Replica {
     if (this.left <= 0 || !(dt > 0)) return;
     const t = Math.min(1, dt / this.left);
     this.left -= dt;
+    const m=this.match;
+    m.displayTime=t===1?m.time:m.displayTime+(m.time-m.displayTime)*t;
     for (const {body, target} of this.targets) {
       body.x += (target.x - body.x) * t;
       body.y += (target.y - body.y) * t;

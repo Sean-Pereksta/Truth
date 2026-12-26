@@ -743,7 +743,7 @@ export class HordeView {
     }
     return this.batches.get(key);
   }
-  update(list,observers,time,range,attacks,falls,reactions,visible,shiftX,shiftZ){
+  update(list,observers,time,range,attacks,falls,reactions,visible,shiftX,shiftZ,positions){
     for(const parts of this.batches.values())for(const p of parts)p.mesh.count=0;
     for(const z of list){
       const fall=falls?.[z.id]||0;
@@ -754,10 +754,11 @@ export class HordeView {
       const broken=(kind==='bone'||kind==='champion'||kind==='shieldbearer')&&z.hp<=z.maxHp*.5;
       // Distant rigs have no independently animated limbs. Retain smooth
       // translation and a cheap gait, using the full pose for special moves.
+      const at=positions?.[z.id]??z;
       const pose=far&&!fall&&!z.action&&!z.climb&&!z.displayClimb&&!reactions?.[z.id]?
-        {x:z.x,y:z.y+.021*Math.sin(time*6+z.id),z:z.z,yaw:z.yaw,roll:0,pitch:0,
+        {x:at.x,y:at.y+.021*Math.sin(time*6+z.id),z:at.z,yaw:at.yaw,roll:0,pitch:0,
           scale:kind==='crawler'?1:z.scale,emerge:1,crawl:kind==='crawler'}:
-        undeadPose(z,time,attacks[z.id],fall,reactions?.[z.id]);
+        undeadPose(z,time,attacks[z.id],fall,reactions?.[z.id],at);
       const {phase,stride,scale,swing,chant,face,limp,emerge,grip,cycle,reach,pull,tilt,lean,crawl,reaction}=pose;
       pt.position.set(pose.x+(shiftX?.[z.id]||0),pose.y,pose.z+(shiftZ?.[z.id]||0));
       pt.rotation.set(pose.pitch,pose.yaw,pose.roll,'YXZ');
@@ -803,7 +804,7 @@ export class HordeView {
           if(part.part==='trail'){
             // The legs trail passively until the last hip clears the lip.
             const drag=.12*side*sin(.5*cycle)-.23*pull;
-            joint.rotation.set(grip*drag-Math.max(0,tilt-z.y),0,.06*grip*side);
+            joint.rotation.set(grip*drag-Math.max(0,tilt-at.y),0,.06*grip*side);
           }
           if(part.part==='arm'){
             joint.rotation.set(...armRotation(pose,side));

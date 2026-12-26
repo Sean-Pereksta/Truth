@@ -1888,11 +1888,17 @@ export function createWarrior(team,index,hero=false,armor=0) {
       }else detail(node,mask);
     }
   }
-  let phase=index*2.5, pace=0, low=0, block=0,airborne=0;
+  // A split screen can see this same rig in several panels. The renderer
+  // owns the character's stride clock. Wardrobe poses retain a local clock.
+  const stepLift=[0,0];
+  let phase=index*2.5, pace=0, low=0, block=0,airborne=0,prone=0;
   function update({time=0,speed=0,weapon=0,kit=0,attack=0,swing=0,dead=0,pitch=0,aim=0,
-    crouch,slide,climb,climbProgress=0,ladderPhase,air,verticalSpeed=0,landing,guard,downed,reviving,win,mastery,relic,feet,far,farPanels=0,reaction,sunbreak,charge=0,cooldown=0},dt=.016) {
+    crouch,slide,climb,climbProgress=0,ladderPhase,air,verticalSpeed=0,landing,guard,downed,reviving,win,mastery,relic,feet,far,farPanels=0,reaction,sunbreak,charge=0,cooldown=0,
+    gaitPhase,gaitWeight,glide=slide?1:0,landDip=landing?1:0,strideForward=1,strideSide=0},dt=.016) {
     pace+=(speed-pace)*(1-Math.exp(-16*dt));
-    low+=((downed||slide?1.3:crouch||reviving?1:0)-low)*(1-Math.exp(-16*dt));
+    low+=((downed?1.3:blend(crouch||reviving?1:0,1.3,glide))-low)*(1-Math.exp(-16*dt));
+    prone+=((downed?1:0)-prone)*(1-Math.exp(-15*dt));
+    if(climb||dead)prone=0;
     block+=(Number(guard>0)-block)*(1-Math.exp(-28*dt));
     if(face.morphTargetInfluences){
       const cry=sin(Math.PI*attack);
@@ -1904,7 +1910,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
       face.morphTargetInfluences[2]=min(1,block*.57+aim*.37+cry*.96+recoil*.88);
       face.morphTargetInfluences[3]=min(1,.085+.042*sin(time*2.3)+sweep*(.76+.24*sin(phase*2)));
     }
-    phase+=dt*(5+7*pace);
+    phase=gaitPhase??(phase+dt*(5+7*pace));
     // One pose serves every player. A mixed view keeps both meshes live,
     // with mutually exclusive camera layers. Reactions use the full rig.
     const allowFar=distant&&!reaction&&!climb&&!downed&&!dead&&!reviving;
@@ -1936,12 +1942,20 @@ export function createWarrior(team,index,hero=false,armor=0) {
     const jump=airborne;
     const peak=1-ease((-verticalSpeed-1.1)/5.1);
     const bound=jump*(.32+.68*pace)*(.54+.46*peak);
-    const run=pace*(1-dead)*(air||slide?.15:1), stride=sin(phase)*run;
+    const run=(gaitWeight??(pace*(air||slide?.15:1)))*(1-dead);
+    // Keep the same supporting foot through a reversal. Only the horizontal
+    // reach changes direction. Shorten backward steps and lead with the hips.
+    const travel=sin(phase)*run;
+    const stride=travel*strideForward*(strideForward<0?.76:1);
+    const side=strideSide*run*(1-jump)*(1-rungs)*(1-tuck)*(1-prone);
+    const outward=side*sin(phase);
+    const lean=side*(1-strike)*(1-thrust)*(1-block)*(lance?0:1);
+    const tread=1-Math.exp(-29*dt);
     const breath=sin(2.1*time+index*1.31), hit=melee?0:sin(attack*Math.PI);
     const fall=dead*dead*(3-2*dead);
-    rig.rotation.x=fall*1.55-(downed?.94:0);
+    rig.rotation.x=fall*1.55-.94*prone;
     rig.position.y=.21*fall;
-    hips.position.y=.913-.046*run+.032*run*abs(cos(phase))+.006*breath-.366*low-.13*lift-(landing?.06:0);
+    hips.position.y=.913-.046*run+.032*run*abs(cos(phase))+.006*breath-.366*low-.13*lift-.06*landDip;
     const ready=(1-run)*(1-strike)*(lance?0:1)*(1-jump)*(1-tuck)*(1-rungs)*(1-dead);
     hips.rotation.y=.155*stride-.24*ready;
     chest.rotation.x=.027*pitch-.15*run-.11*hit+.014*breath-.24*low-.24*lift-.19*block-(reviving?.38:0);
@@ -1963,7 +1977,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
     }
     chest.position.z=-(hero?0:.14*thrust)-.093*tuck;
     chest.rotation.x-=.25*tuck;
-    chest.rotation.z=.083*tuck;
+    chest.rotation.z=.083*tuck-.068*lean;
     if(carry&&!hero){
       chest.rotation.x=blend(chest.rotation.x,-.39-.075*low,thrust);
       const turn=blend(-.73+.045*stride,-.98,thrust)*(1-block);
@@ -1978,7 +1992,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
       chest.rotation.z+=.115*strike*path.side;
       head.rotation.y-=.78*twist;
     }
-    head.rotation.z=-.087*bound;
+    head.rotation.z=-.087*bound+.045*lean;
     if(bound){
       chest.rotation.x-=bound*(.39+.17*strike);
       chest.rotation.z+=.13*bound;
@@ -1988,10 +2002,15 @@ export function createWarrior(team,index,hero=false,armor=0) {
     const wind=cloak(time+index*.7,pace,jump,strike,stride);
     distant?.followCloth(wind[0],wind[1]);
     for(const {s,hip,knee} of strides) {
-      const step=feet?.[s===1?1:0]||0;
-      hip.rotation.z=s*(.121+.045*run+.048*ready);
+      const i=s===1?1:0;
+      // Filter each floor probe separately so passing a stair edge never
+      // unlocks both ankles at once. No stale offset survives a climb.
+      if(climb||air||downed||dead)stepLift[i]=0;
+      else stepLift[i]+=((feet?.[i]||0)-stepLift[i])*tread;
+      const step=stepLift[i];
+      hip.rotation.z=s*(.121+.045*run+.048*ready+outward*(outward<0?.10:.24));
       hip.rotation.x=.155+s*(.055+.107*ready)+s*.77*stride+.19*run+.98*low+(.68+.34*s)*(lift+jump)+step;
-      knee.rotation.x=-.238-.096*ready-run*(.26+max(0,s*cos(phase))*.89)-low*(slide?.23:1.53)-.89*(lift+jump)-1.6*step;
+      knee.rotation.x=-.238-.096*ready-run*(.26+max(0,s*cos(phase))*.89)-low*blend(1.53,.23,glide)-.89*(lift+jump)-1.6*step;
       if(jump){
         const drive=s<0;
         hip.rotation.x=blend(hip.rotation.x,drive?.36+1.07*peak+.086*pace:.04-.38*pace*peak,jump);
@@ -2009,8 +2028,9 @@ export function createWarrior(team,index,hero=false,armor=0) {
       const a=max(0,min(1.51,hip.rotation.x-.078)),j=s>0?2:0;
       skirt.morphTargetInfluences[j]=sin(a);
       skirt.morphTargetInfluences[j+1]=1-cos(a);
-      const lift=climb||air||downed||feet?.[s===1?1:0]>0?1:max(0,s*cos(phase))*run;
-      plant((1-lift)*(1-dead),s<0&&air?run-.76*jump*peak:run+lift);
+      const lift=climb?1:max(jump,prone,ease(stepLift[s===1?1:0]/.46),max(0,s*cos(phase))*run);
+      const toe=s<0?blend(run+lift,run-.76*jump*peak,jump):run+lift;
+      plant((1-lift)*(1-dead),toe);
     }
     if(holding)targets.spear(thrust,pitch,aim,block,breath);
     else for(const {s,upper,lower,palm} of reach) {
@@ -2071,11 +2091,12 @@ export function createWarrior(team,index,hero=false,armor=0) {
         lower.rotation.z=blend(lower.rotation.z,-s*.14,plant);
         palm.rotation.x=blend(palm.rotation.x,.31-.64*press-upper.rotation.x-lower.rotation.x,plant);
         palm.rotation.z=blend(palm.rotation.z,s*1.5,plant);
-      }else if(reviving||downed||win){
-        upper.rotation.x=win?2.75+.2*sin(time*7):reviving?.93:.7+s*.29*stride;
-        lower.rotation.x=.28;
-        upper.rotation.z=s*(win?.56:.18);
-        palm.rotation.x=-.32;
+      }else if(reviving||downed||win||prone>.001&&!holding&&!attack){
+        const weight=win||reviving?1:prone;
+        upper.rotation.x=blend(upper.rotation.x,win?2.75+.2*sin(time*7):reviving?.93:.7+s*.29*stride,weight);
+        lower.rotation.x=blend(lower.rotation.x,.28,weight);
+        upper.rotation.z=blend(upper.rotation.z,s*(win?.56:.18),weight);
+        palm.rotation.x=blend(palm.rotation.x,-.32,weight);
       }else{
         upper.rotation.x+=.82*block;
         lower.rotation.x+=.48*block;
@@ -2137,17 +2158,25 @@ export function createHands(index=0,armor=0,team=0) {
   const down=new T.Vector3(0,-1,0);
   const shaft=new T.Vector3(),rear=new T.Vector3(),gripAxis=new T.Quaternion(),gripAngles=new T.Euler();
   const contact=new T.Quaternion(),rungView=new T.Quaternion(),up=new T.Vector3(0,1,0);
-  let phase=0, pace=0, last=-1, draw=0, guardPose=0, wasClimbing=false;
+  let phase=0, pace=0, last=-1, draw=0, guardPose=0, wasClimbing=false, prone=0;
   function update({time=0,speed=0,weapon=0,kit=0,attack=0,swing=0,aim=0,aspect=1.78,
-    climb,climbProgress=0,ladderPhase,guard=0,downed,reviving,mastery,relic,slide,air,viewCamera,sunbreak,charge=0,cooldown=0},dt=.016) {
+    climb,climbProgress=0,ladderPhase,guard=0,downed,reviving,mastery,relic,slide,air,viewCamera,sunbreak,charge=0,cooldown=0,
+    gaitPhase,gaitWeight,glide=slide?1:0,landDip=0,strideForward=1,strideSide=0},dt=.016) {
     if(last!==weapon) { draw=last<0?0:1; last=weapon; }
     draw=max(0,draw-dt*5.7);
     if(wasClimbing&&!climb&&!attack)draw=.56;
     wasClimbing=!!climb;
     pace+=(speed-pace)*(1-Math.exp(-13*dt));
     guardPose+=(Number(guard>0)-guardPose)*(1-Math.exp(-32*dt));
-    phase+=dt*(4+7*pace);
-    const sway=sin(phase)*pace*(1-aim*.7), bounce=cos(phase*2)*pace;
+    prone+=((downed?1:0)-prone)*(1-Math.exp(-15*dt));
+    if(climb)prone=0;
+    phase=gaitPhase??(phase+dt*(4+7*pace));
+    // Bound the envelope by the calibrated rest pose. Settle both axes
+    // during focus without shifting the actual aim, release or swing.
+    const travel=(gaitWeight??pace)*(1-.84*aim);
+    const sway=travel*(sin(phase)*(.78+.22*strideForward)-.13*strideSide)*.86;
+    const bounce=cos(phase*2)*travel*.78;
+    const dip=.046*glide+.009*landDip*(1-.8*aim)*(1-glide);
     attack=attackPhase(weapon,attack);
     const melee=weaponSlot(weapon)===2, sling=weaponSlot(weapon)===1,lance=weapon===SPEAR;
     if(melee&&(climb||downed||reviving))attack=0;
@@ -2156,7 +2185,7 @@ export function createHands(index=0,armor=0,team=0) {
     const rungs=climb?onRungs(climbProgress,ladderPhase):0;
     const ledge=climb?overLedge(climbProgress,ladderPhase):0;
     const lowWall=lowLedge(climb);
-    const hit=melee?0:sin(Math.PI*attack), sweep=melee?0:sin(TAU*attack), breathe=.006*sin(time*2.15);
+    const hit=melee?0:sin(Math.PI*attack), sweep=melee?0:sin(TAU*attack), breathe=.006*sin(time*2.15)*(1-.72*aim);
     const narrow=max(.3,min(1,aspect/1.12));
     const portrait=1-narrow;
     // Enlarge both palms and cuffs, preserving rung contact and weapon framing.
@@ -2167,6 +2196,9 @@ export function createHands(index=0,armor=0,team=0) {
     // Leave breathing room at the right edge of a vertical split. Move
     // the whole arm back so the proportions of the relic remain intact.
     const inset=mounts[weapon]||sunbreak?min(1,max(0,(1.4-aspect)*3.6)):0;
+    // The wider clubs and disc need a little clearance at the outer
+    // swing of a running wrist. Keep contact and release distances fixed.
+    const margin=gaitWeight==null?0:club?.056:weapon===6?.025:0;
     const setback=inset*((sunbreak?.16:wide(weapon)?.106:.067)+max(0,.56-aspect)*.44);
     const holding=lance&&!climb&&!downed&&!reviving;
     const ladder=rungs&&viewCamera&&climb.ladder;
@@ -2183,7 +2215,7 @@ export function createHands(index=0,armor=0,team=0) {
       // Establish the two-handed pose even under a climb so the support
       // hand can move between the ledge and the grip without teleporting.
       const pickup=climb?.56*ease((ledge-.57)/.38):draw;
-      const recoil=1-thrust, lift=.012*bounce+breathe-.22*pickup-(slide?.046:0);
+      const recoil=1-thrust, lift=.012*bounce+breathe-.22*pickup-dip;
       rear.set(narrow*(.181-.021*aim-.056*thrust-.024*guardPose)+.011*sway,
         -.163+.014*aim+.059*thrust+lift+.064*guardPose,
         -.511-.104*aim-.465*thrust-.084*portrait+.013*sway);
@@ -2207,7 +2239,7 @@ export function createHands(index=0,armor=0,team=0) {
       const y=right
         ? -.173+.017*spread+(sling?.014:0)+.032*aim-.032*portrait+.096*hit-.036*sweep
         : -.165+.02*aim-.01*portrait+.02*hit;
-      const z=(right?-.491-setback:-.49)-.082*aim-(right?.212*hit:.042*hit);
+      const z=(right?-.491-setback-margin*(1-hit):-.49)-.082*aim-(right?.212*hit:.042*hit);
       palm.position.set(narrow*x+.018*sway,y+breathe+.012*bounce-.24*draw,z+.019*s*sway);
       palm.scale.setScalar(handSize);
       palm.rotation.set(right?(-.235+.061*spread-.16*aim-.68*hit+.28*sweep):.32,
@@ -2289,12 +2321,14 @@ export function createHands(index=0,armor=0,team=0) {
           palm.position.lerp(wrist,rungs);
           palm.quaternion.slerp(contact,rungs);
         }
-      }else if(downed||reviving){
-        palm.position.set(s*.187*narrow,-.19+.032*sin(time*5+s)+.015*s,-.57+.034*sway);
-        palm.rotation.set(-.34,.05*s,s*1.47);
+      }else if(downed||reviving||prone>.001&&!holding&&!attack){
+        const weight=reviving?1:prone;
+        palm.position.lerp(wrist.set(s*.187*narrow,-.19+.032*sin(time*5+s)+.015*s,-.57+.034*sway),weight);
+        contact.setFromEuler(gripAngles.set(-.34,.05*s,s*1.47));
+        palm.quaternion.slerp(contact,weight);
       }else if(!holding){
         palm.position.x-=.082*guardPose*s*narrow;
-        palm.position.y+=.104*guardPose-(slide?.046:0);
+        palm.position.y+=.104*guardPose-dip;
         palm.rotation.z+=s*(right?1.03:.44)*guardPose;
       }
       if(!climb&&!downed&&!reviving&&!holding){

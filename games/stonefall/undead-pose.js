@@ -1,16 +1,17 @@
 // Shared by the instanced renderer and the authoritative, headless simulation.
 // Display interpolation and flinch are cosmetic and optional.
+import {undeadCadence} from './zombies.js';
 import {clawWind,CLAW_RECOVERY} from './contact.js';
 import {ZOMBIE_GRIP,ZOMBIE_LIP,zombieClimbPhase} from './movement.js';
 
 const {sin,cos,PI}=Math;
 const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
 
-export function undeadPose(z,time,attack=0,fall=0,reaction){
+export function undeadPose(z,time,attack=0,fall=0,reaction,at=z){
   const kind=z.kind;
   const fly=kind==='pharaoh',crawl=kind==='crawler',action=z.action;
-  const phase=time*(3+Math.min(9,z.speed*2||0))+z.id*2.1;
-  const stride=sin(phase)*Math.min(1,(z.speed||0)*.38),scale=crawl?1:z.scale||1;
+  const phase=time*undeadCadence(kind)+z.id*2.1;
+  const stride=sin(phase)*Math.min(1,(at.speed||0)*.38),scale=crawl?1:z.scale||1;
   const aim=action==='charge'?.31:action==='stunned'?.41:0;
   const heavy=action==='smash',striking=heavy||action==='strike';
   const wind=striking?(z.actionUntil??time)-time-CLAW_RECOVERY:0;
@@ -29,25 +30,25 @@ export function undeadPose(z,time,attack=0,fall=0,reaction){
   // On alternate pulls the other hand reaches while the planted arm
   // hauls the body up. The last pull drops the chest over the edge.
   const climbing=(z.displayClimb??z.climb)&&!fall;
-  const progress=climbing?(z.displayClimbProgress??z.climbProgress??0):0;
+  const progress=climbing?(z.displayClimbProgress??at.climbProgress??0):0;
   const lip=z.keep?.82:ZOMBIE_LIP;
   const over=smooth((progress-lip)/(1-lip));
   const grip=smooth(progress/ZOMBIE_GRIP)*(1-over);
   // Match the cadence to actual rungs, including a reversed descent.
-  const cycle=!grip?0:z.keep?z.y*PI/(crawl?.475:.64*scale):zombieClimbPhase(progress);
+  const cycle=!grip?0:z.keep?at.y*PI/(crawl?.475:.64*scale):zombieClimbPhase(progress);
   const reach=crawl?cos(.5*cycle):cos(cycle);
   const pull=.5-.5*cos(cycle);
-  const tilt=crawl ? grip*(.97+.096*pull)*Math.min(1,.32+z.y) : .055*grip;
+  const tilt=crawl ? grip*(.97+.096*pull)*Math.min(1,.32+at.y) : .055*grip;
   const forward=crawl ? .197*tilt-.065*grip*(1-tilt) : -.19*grip*(scale-1);
   const heave=crawl?.066*grip*pull:.021*grip*reach*reach;
   const lurch=crawl||fly||climbing||kind==='hydra'?0:-.035-.036*sin(phase*.6);
   const lean=load*(heavy?.14:.069)-drive*(heavy?.195:.122);
   const turn=heavy||crawl?0:lead*(.21*load-.143*drive);
-  const pitch=-aim-.086*swing+1.45*fall+tilt+.096*ribs+lurch+lean,yaw=z.yaw+.087*stride+turn,
+  const pitch=-aim-.086*swing+1.45*fall+tilt+.096*ribs+lurch+lean,yaw=at.yaw+.087*stride+turn,
     roll=.039*sin(phase)*(1-grip)+grip*reach*(crawl?.13:.07);
   return {kind,fly,crawl,phase,stride,scale,load,drive,swing,lead,chant,heavy,reaction,recoil,
     face,limp,emerge,over,grip,cycle,reach,pull,tilt,lean,pitch,yaw,roll,
-    x:z.x-forward*sin(z.yaw),y:z.y+lift+.21*fall+heave,z:z.z-forward*cos(z.yaw)};
+    x:at.x-forward*sin(at.yaw),y:at.y+lift+.21*fall+heave,z:at.z-forward*cos(at.yaw)};
 }
 
 export function armRotation(pose,side){

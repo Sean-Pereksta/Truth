@@ -69,6 +69,9 @@ function encounter(w,seed) {
   }
 }
 export const undeadKinds=Object.freeze(Object.keys(creatures));
+// Use each kind's nominal walking rate for the shared pose clock. A wall
+// or a sudden slow effect should only shorten the stride, never rewind it.
+export const undeadCadence=kind=>3+Math.min(9,2*(creatures[kind]?.[3]??2));
 // Geometry hints only. Include both possible boss rolls so remote clients
 // can prepare a room without knowing the host's seed.
 export function hordeDebuts(wave){

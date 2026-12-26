@@ -9,6 +9,9 @@ export const PAD_RISE=.069,PALM_GAP=.025;
 // A loft through beveled elliptical sections, in millimetres. Duplicate the
 // long edges for clean planes, sharing the joints between sections. The
 // width axis follows each bend so the finger pads never twist inside out.
+// Thicken each digit around its own bend axis before seating pads on the
+// rung or shaft. Keep the palm, shared webs and joint centres unchanged.
+const digitFullness=1.07;
 const edgeShade=[1,1,.81,.69,.82,.82,.69,.81];
 const octagon=[[.67,1],[-.67,1],[-1,.56],[-1,-.56],[-.67,-1],[.67,-1],[1,-.56],[1,.56]];
 function loft(p,tone,rows,digit=0,root=null,rung=false){
@@ -20,8 +23,9 @@ function loft(p,tone,rows,digit=0,root=null,rung=false){
     const axis=centres[Math.min(i+1,last)].clone().sub(centres[Math.max(0,i-1)]).normalize();
     const side=axis.clone().cross(up).normalize();
     up.crossVectors(side,axis);
+    const radiusScale=(digit?digitFullness:1)*.001;
     return octagon.map(([a,b])=>centres[i].clone()
-      .addScaledVector(up,a*width*.001).addScaledVector(side,b*height*.001).toArray());
+      .addScaledVector(up,a*width*radiusScale).addScaledVector(side,b*height*radiusScale).toArray());
   });
   if(rung){
     // Align the flat of every distal pad, measured on its actual beveled
