@@ -5,7 +5,7 @@ import {waveCapacity} from './horde-size.js';
 import {armory,equipRack,owns,ranks,floorOf,suitFor,suitHP,SUNBREAK} from './forsaken.js';
 import {enterKeep,startShaft,tickTrack,atShaft} from './keep-routes.js';
 import {BASE_HP} from './equipment.js';
-import {resetMotion,blockTime,canStand,bodyHeight} from './movement.js';
+import {resetMotion,blockTime,canStand,bodyHeight,nearBlocks,floorAt} from './movement.js';
 import {clawWind,CLAW_RECOVERY} from './contact.js';
 import {batter,barrier,approachGate} from './siege.js';
 
@@ -21,13 +21,66 @@ const creatures={
   plaguebearer: ['Plaguebearer',8,65,2.53,13,1,1.58],
   shadow:       ['Shadow',11,60,3.65,22,1,1.41],
   warden:       ['The Warden',12,265,2.46,38,1.6,2.1],
+  hookmaster:   ['Hookmaster',6,105,2.24,19,1.14,1.66],
+  shieldbearer: ['Shieldbearer',5,118,1.72,18,1.15,1.74],
+  spider:       ['Vault Spider',4,43,3.55,14,.68,1.18],
+  necromancer:  ['Necromancer',12,111,1.87,21,1.1,1.55],
+  executioner:  ['Executioner',8,144,1.78,47,1.42,2.22],
+  burrower:     ['Burrower',9,77,2.21,18,.87,1.3],
+  mimic:        ['Mimic',6,101,3.6,24,.89,1.36],
+  banshee:      ['Banshee',11,72,2.92,16,1,1.38],
+  colossus:     ['Colossus',14,218,1.75,36,1.7,2.15],
+  champion:     ['Undead Champion',5,420,2.66,29,1.32,1.85],
+  king:         ['Executioner King',10,870,2.19,43,1.8,2.2],
+  queen:        ['Spider Queen',15,1010,2.99,28,1.75,1.38],
+  bone:         ['Bone Colossus',20,1440,2.17,46,1.95,2.22],
+  sickle:       ['Reaper of Ash',25,835,3.32,37,1.55,1.48],
+  specter:      ['Reaper of Mist',25,835,2.42,32,1.55,1.71],
+  legion:       ['The Fallen Army',35,2140,2.82,40,1.77,1.81],
+  dragon:       ['Ancient Dragon',40,2650,2.8,44,1.72,1.95],
+  death:        ['The God of Death',50,3490,3.3,49,2.04,1.86],
   minotaur:     ['Minotaur of Knossos',10,840,2.85,38,1.8,1.9],
   pharaoh:      ['The Fallen Pharaoh',15,1120,2.13,32,1.65,1.83],
   hydra:        ['The Hydra',20,1410,1.94,42,2,2.1],
   underworld:   ['God of the Underworld',30,1950,2.94,45,2.2,1.88]
 };
-const monsters=Object.keys(creatures).slice(0,10);
+const bossKinds=new Set(['champion','king','queen','bone','sickle','specter','legion','dragon','death',
+  'minotaur','pharaoh','hydra','underworld']);
+const monsters=Object.keys(creatures).filter(k=>!bossKinds.has(k));
+const controllers=new Set(['necromancer','hookmaster','banshee','screamer']);
+const specialKinds=new Set(['screamer','hookmaster','spider','necromancer','burrower','mimic','banshee','colossus']);
+const twin=kind=>kind==='sickle'||kind==='specter';
+const plated=kind=>kind==='bone'||kind==='champion';
+const idle={},forward={forward:1};
+function encounter(w,seed) {
+  // Pick each alternate independently so rooms can see either boss at a milestone.
+  if(w>50)return w%30===0?'underworld':w%20===0?'hydra':w%15===0?'pharaoh':w%10===0?'minotaur':'';
+  switch(w){
+    case 5:return 'champion';
+    case 10:return seed&256?'king':'minotaur';
+    case 15:return seed&16?'queen':'pharaoh';
+    case 20:return seed&32?'bone':'hydra';
+    case 25:return 'sickle';
+    case 30:return 'underworld';
+    case 35:return 'legion';
+    case 40:return 'dragon';
+    case 50:return 'death';
+    default:return '';
+  }
+}
 export const undeadKinds=Object.freeze(Object.keys(creatures));
+// Geometry hints only. Include both possible boss rolls so remote clients
+// can prepare a room without knowing the host's seed.
+export function hordeDebuts(wave){
+  const hints=[];
+  for(const kind of undeadKinds)if(creatures[kind][1]===wave){
+    hints.push([kind,false]);
+    if(!bossKinds.has(kind))hints.push([kind,true]);
+    if(plated(kind)||kind==='shieldbearer')hints.push([kind,false,true]);
+    if(kind==='mimic')hints.push(['chest',false]);
+  }
+  return hints;
+}
 const relics=['Thunderstone','Phoenix Sling','Club of Atlas','Obsidian Meteor',
   'Frostbound Stone','Echoing Fang',"Sun God's Wrath",'The Eye of Ra'];
 const blessings=['Hercules','Hermes','Athena','Apollo','Zeus','Hades','Poseidon','Artemis','Hephaestus'];
@@ -45,7 +98,7 @@ const has=(p,god)=>p.blessings.includes(god);
 const position=p=>({x:p.x,y:p.y||0,z:p.z});
 const stations=m=>m.map.stations||[];
 const isOpen=(m,i)=>m.zstate.open.includes(i);
-const credit=(p,n)=>{p.obols+=n;};
+const credit=(p,n)=>{p.obols+=n;p.earned=(p.earned||0)+n;};
 const notify=(m,p,text)=>{p.reward=text;p.rewardUntil=m.time+3;};
 const broadcast=(m,text)=>m.players.forEach(p=>notify(m,p,text));
 
@@ -67,7 +120,7 @@ export function initZombies(m,options={}) {
   m.teamMode=true;
   m.zombies=[];
   m.horde={
-    quality:options.quality||'medium',
+    quality:options.quality||'medium',seed:options.seed??m.seed,corpses:[],reinforcements:[],
     power:(difficulty[options.difficulty||m.difficulty]||1)*(variant==='nightmare'?1.25:1),
     queue:0,next:0,summons:0,boss:'',pool:[],effects:[],magic:false,roost:0,
     pulse:0,curseAt:0,stage:0,rite:0,seals:0,extract:0,spawnIndex:0
@@ -82,7 +135,7 @@ export function initZombies(m,options={}) {
     if (['gate','district','barricade'].includes(s.type)) setOpen(m,i,s.type==='barricade');
   });
   for (const p of m.players) {
-    Object.assign(p,{team:0,obols:500,blessings:[],relic:'',upgrade:0,emergency:Number(m.players.length===1),
+    Object.assign(p,{team:0,obols:500,earned:0,blessings:[],relic:'',upgrade:0,emergency:Number(m.players.length===1),
       downed:0,help:0,reviveProgress:0,revives:0,bosses:0,waves:0,reward:'',prompt:'',hordeTraits:p.passives,
       nextMagic:0,nextTide:0,requested:false});
     updateTraits(m,p);
@@ -113,7 +166,10 @@ function beginWave(m) {
     }
     p.hadesUsed=false;
   }
-  h.boss=w%30===0?'underworld':w%20===0?'hydra':w%15===0?'pharaoh':w%10===0?'minotaur':'';
+  h.boss=encounter(w,h.seed);
+  h.reinforcements.length=h.corpses.length=0;
+  h.eligible=monsters.filter(k=>creatures[k][1]<=w && k!=='warden');
+  h.raises=0;
   h.summons=0;
   h.reinforce=false;
   h.next=.5;
@@ -121,7 +177,7 @@ function beginWave(m) {
   h.curseAt=m.time+6;
   s.pause=0;
   s.remaining=h.queue;
-  s.boss=h.boss?creatures[h.boss][0]:'';
+  s.boss=twin(h.boss)?'Twin Reapers':h.boss?creatures[h.boss][0]:'';
   s.bossMax=s.bossHp=0;
   s.curse=w>=21?choose(m,curses):'';
   s.flood=h.boss==='hydra'?.52:0;
@@ -136,7 +192,8 @@ function completeWave(m) {
     p.waves++;
     p.hp=p.hp && Math.min(p.maxHp,p.hp+35);
   }
-  s.hazards.length=0;
+  // Keep the death plume visible when the boss was the final enemy.
+  s.hazards=s.hazards.filter(f=>f.kind==='victory');
   s.flood=0;
   s.boss='';
   if ((s.variant==='last'||s.variant==='siege') && s.wave>=15 ||
@@ -281,7 +338,7 @@ export function zombieAction(m,p,input={},dt) {
     return;
   }
   if (!p.hp) return;
-  const ally=m.players.find(q=>q.downed && dist(p,q)<=2.35 && m.visible(p,q));
+  const ally=m.players.length>1&&m.players.find(q=>q.downed && dist(p,q)<=2.35 && m.visible(p,q));
   if (ally) {
     p.prompt=input.use?'Reviving '+Math.floor(p.reviveProgress*100)+'%':'Hold to revive '+ally.name;
     if (p.rescueId!==ally.id) p.reviveProgress=0;
@@ -305,12 +362,13 @@ export function zombieAction(m,p,input={},dt) {
       return;
     }
   }
-  const list=stations(m);
+  const list=stations(m),floor=m.map.keep?floorOf(p.y):0;
   let best=2.6,near=-1;
   for (let i=0;i<list.length;i++) {
     const a=list[i],t=a.type;
+    if(Math.abs(a.x-p.x)>=best||Math.abs(a.z-p.z)>=best)continue;
     if(m.map.keep){
-      if(a.floor!==floorOf(p.y)||a.floor&&!isOpen(m,a.floor-1)||a.lock!=null&&!isOpen(m,a.lock))continue;
+      if(a.floor!==floor||a.floor&&!isOpen(m,a.floor-1)||a.lock!=null&&!isOpen(m,a.lock))continue;
       if(a.cost&&isOpen(m,i))continue;
       if(dist(p,a)>=best||!m.visible(p,a))continue;
     }
@@ -338,6 +396,7 @@ function spell(m,p,q,kind,r,power,ttl=.58,exclude=null) {
 }
 function resolveEffects(m) {
   const h=m.horde;
+  if(!h.effects.length)return;
   h.magic=true;
   for (const {p,at,r,power,exclude} of h.effects) {
     for (const z of m.zombies) {
@@ -387,6 +446,30 @@ export function zombieDamage(m,by,q,amount,headshot=false,burning=false,weapon=b
       }
     }
     if (q.kind==='legionary' && !headshot) amount*=.78;
+    if(!h.magic&&!burning){
+      if(q.kind==='shieldbearer'&&q.hp>q.maxHp*.5&&headshot)q.stun=.4;
+      // A shield only covers the actual wedge behind its bearer. Shots
+      // from an elevated flank and precision hits still get through.
+      if(!headshot&&q.kind!=='shieldbearer'&&s.wave>=5)for(const a of m.zombies){
+        if(a.kind!=='shieldbearer'||a.hp<=a.maxHp*.5||a.stun||a.climb||Math.abs(q.y-a.y)>.72||
+            Math.abs(by.y-a.y)>1.5)continue;
+        const x=Math.sin(a.yaw),z=Math.cos(a.yaw),dx=q.x-a.x,dz=q.z-a.z,back=dx*x+dz*z;
+        if(back>.1&&back<2.75&&Math.abs(dx*z-dz*x)<.88&&
+            (a.x-by.x)*x+(a.z-by.z)*z>gap(a,by)*.72&&m.visible(a,q)){
+          amount*=.58;break;
+        }
+      }
+      if(q.cast&&['hookmaster','banshee','necromancer'].includes(q.kind)){
+        q.cast=null;q.stun=.48;
+      }
+      if(q.action==='summon'&&q.kind==='mimic'){q.cast=null;q.stun=.42;}
+      if((q.kind==='shieldbearer'||q.kind==='champion')&&q.hp>q.maxHp*.5&&!headshot){
+        const dot=(q.x-by.x)*Math.sin(q.yaw)+(q.z-by.z)*Math.cos(q.yaw);
+        if(dot>gap(q,by)*.42&&!q.stun)amount*=.21;
+      }
+      if(q.kind==='bone')amount*=q.phase===1&&!headshot?.64:q.phase===2&&headshot?1.38:1;
+      if(q.kind==='dragon'&&q.action==='stunned')amount*=1.45;
+    }
     if (q.kind==='hydra' && h.seals<2) {
       const floor=Math.ceil(q.maxHp*(2-h.seals)/3);
       amount=Math.min(amount,Math.max(0,q.hp-floor));
@@ -417,15 +500,31 @@ export function zombieKill(m,by,q) {
   }
   q.recycleAt=m.time+.9;
   if (q.kind==='plaguebearer') addField(m,'plague',q,3.2,7,q);
-  credit(by,q.boss?800:q.kind==='warden'?260:95);
+  if(!q.boss&&!q.raised&&!q.entry&&!q.climb&&q.grounded){
+    const recent=m.horde.corpses;
+    if(recent.length===10)recent.shift();
+    recent.push({kind:q.kind,place:position(q),until:m.time+12});
+  }
+  const twinAlive=twin(q.kind)&&m.zombies.find(z=>z.hp&&z!==q&&twin(z.kind));
+  const final=q.boss&&!twinAlive&&!m.horde.boss;
+  credit(by,final?800:q.kind==='warden'||q.boss?260:95);
   for (const p of m.players) {
     if (p!==by && m.time-q.contributors[p.id]<8) credit(p,45);
-    if (q.boss) {
+    if (final) {
       p.bosses++;
       if (p!==by) credit(p,500);
     }
   }
-  if (q.boss) { m.zstate.boss='';m.zstate.bossHp=m.zstate.flood=0; }
+  if(twinAlive){
+    twinAlive.enraged=true;
+    twinAlive.special=m.time+.65;
+    broadcast(m,twinAlive.name+' enraged');
+  }else if(final){
+    m.zstate.boss='';m.zstate.bossHp=m.zstate.flood=0;
+    addField(m,'victory',q,3.5,1.55,q);
+    broadcast(m,q.name+' defeated · '+(by.name||'Hero')+' +800');
+    if(m.zstate.wave>=25)for(const p of m.players)credit(p,300);
+  }
 }
 
 function spawnPoint(m) {
@@ -448,18 +547,27 @@ function spawnPoint(m) {
 
 function spawn(m) {
   const h=m.horde,s=m.zstate,w=s.wave;
-  let kind=h.boss;
+  let kind=h.boss,revival;
   if (!kind) {
     if (h.reinforce) {
       kind='climber';
       h.reinforce=false;
     } else if (h.summons) {
-      kind=s.boss===creatures.underworld[0]?'shadow':s.boss===creatures.pharaoh[0]?'legionary':'ravenous';
+      revival=h.reinforcements.shift();
+      kind=revival?.kind||(s.boss===creatures.underworld[0]?'shadow':s.boss===creatures.pharaoh[0]?'legionary':'ravenous');
       h.summons--;
     } else if (w>=7 && (h.roost>4 && m.random()<.6 || h.queue%7===0)) kind='climber';
     else if (w>=12 && h.queue%16===0) kind='warden';
     else if (m.random()<(w<7?.42:.18)) kind='forgotten';
-    else kind=choose(m,monsters.filter(k=>creatures[k][1]<=w && k!=='warden'));
+    else {
+      kind=choose(m,h.eligible);
+      // Control effects and summoners share a budget across a wave.
+      if(controllers.has(kind)){
+        let count=0;
+        for(const z of m.zombies)if(z.hp&&controllers.has(z.kind))count++;
+        if(count>=Math.ceil(m.players.length*h.power)+1)kind='legionary';
+      }
+    }
   }
   const boss=!!h.boss;
   const [name,,health,speed,damage,scale,interval]=creatures[kind];
@@ -468,31 +576,36 @@ function spawn(m) {
     :health+Math.round(health*h.healthBonus/100);
   const pace=speed*h.pursuit*Math.sqrt(h.power)*(s.curse==='Restless dead'?1.23:1);
   const z=h.pool.pop()||{id:100+m.zombies.length};
-  const place=spawnPoint(m);
+  const a=revival?.place;
+  const place=a&&canStand(m,a.x,a.y,a.z)&&floorAt(m,a.x,a.z,a.y)===a.y?a:spawnPoint(m);
   Object.assign(z,{...position(place),name,kind,boss,hp,maxHp:hp,damage,scale,interval,pace,team:1,isZombie:true,
     weapon:2,kit:0,passives:{walk:pace,sprint:pace},kills:0,deaths:0,streak:0,bestStreak:0,shield:0,
     yaw:Math.atan2(place.x,place.z),pitch:0,vx:0,vy:0,vz:0,speed:0,aim:false,sprint:false,heldJump:false,
     lastHit:-100,attacker:-1,regen:0,cooldown:1,hidden:false,action:'rise',actionUntil:m.time+.68,
     target:null,way:null,think:m.random()*.28,phase:1,stun:0,chill:0,burn:0,push:null,wind:0,rush:0,head:0,
     special:m.time+2+m.random()*2.8,contributors:[],stuck:0,anchor:position(place),check:m.time+2,
-    strike:null,recycleAt:0,neighbor:null});
+    strike:null,recycleAt:0,neighbor:null,cast:null,raised:!!a,enraged:false,
+    steerAt:0,march:null,entry:null,masked:false});
   if(m.map.keep){z.keep=true;z.entry=place.entry;z.radius=Math.max(.38,.465*z.scale);}
   resetMotion(z);
   m.zombies.push(z);
   event(m,z,'spawn');
   if (boss) {
-    s.bossMax=s.bossHp=hp;
-    h.boss='';
-    broadcast(m,name+' has risen');
+    if(kind==='sickle')s.bossMax=s.bossHp=hp*2;
+    else if(!twin(kind))s.bossMax=s.bossHp=hp;
+    if(kind==='specter'&&!m.zombies.some(a=>a.kind==='sickle'&&a.hp))z.enraged=true;
+    h.boss=kind==='sickle'?'specter':'';
+    if(kind!=='specter')broadcast(m,s.boss+' · Prepare for battle');
   }
   h.queue--;
   h.next=h.spawnDelay;
 }
 
-function summon(m,n) {
+function summon(m,n,kind,place) {
   const h=m.horde;
   // A Screamer can reinforce a wave but cannot summon more Screamers.
   n=Math.min(n,Math.max(0,14-h.summons));
+  for(let i=0;i<n;i++)h.reinforcements.push({kind,place});
   h.summons+=n;
   h.queue+=n;
   h.next=0;
@@ -520,6 +633,18 @@ function fields(m,dt) {
       if (Math.abs(f.x)>m.edge-1) f.dx=-Math.sign(f.x)*Math.abs(f.dx);
       if (Math.abs(f.z)>m.edge-1) f.dz=-Math.sign(f.z)*Math.abs(f.dz);
     }
+    if(f.kind==='warning'||f.kind==='hook'||f.kind==='wail'||f.kind==='victory'||f.kind==='debris')continue;
+    if(f.kind==='ring'){
+      // A circular front crosses each victim once. Jumping clears the edge.
+      f.r=Math.min(9.99,f.r+3.6*dt);
+      const z=m.actor(f.owner);
+      if(z)for(const p of m.players)if(p.hp&&!((f.hits||0)&(1<<p.id))&&
+          Math.abs(p.y-f.y)<.48&&Math.abs(gap(p,f)-f.r)<.46&&m.visible(f,p)){
+        f.hits=(f.hits||0)|(1<<p.id);
+        hurt(m,z,p,26);
+      }
+      continue;
+    }
     if (!pulse) continue;
     if (f.owner>=0 && f.owner<100) {
       if (!['frost','fire'].includes(f.kind)) continue;
@@ -534,8 +659,17 @@ function fields(m,dt) {
     } else {
       const by=m.actor(f.owner)||m.zombies.find(z=>z.hp);
       if (!by) continue;
-      for (const p of m.players) if (p.hp && dist(f,p)<=f.r && Math.abs(p.y-f.y)<1.65 && m.visible(f,p))
-        hurt(m,by,p,f.kind==='fissure'?13:f.kind==='storm'?6:8);
+      for(const p of m.players){
+        if(!p.hp||Math.abs(p.y-f.y)>=1.65||dist(f,p)>f.r||!m.visible(f,p))continue;
+        if(f.kind==='web'){
+          if(!p.shield&&!(p.safeUntil>m.time)){p.chill=.88;p.safeUntil=m.time+3;}
+        }else if(p.hazardAt!==m.time){
+          // Adjacent circles form one continuous fire trail or fissure.
+          // A crowded lane must never deal six ticks of damage at once.
+          p.hazardAt=m.time;
+          hurt(m,by,p,f.kind==='fissure'?13:f.kind==='storm'?6:8);
+        }
+      }
     }
   }
 }
@@ -551,6 +685,159 @@ function demolish(m,z,reach,all=false) {
     setOpen(m,b.station,true);
     addField(m,'sand',b,2,1,z);
   }
+}
+
+// A cast records the aim point once. Even an interrupted cast leaves a
+// harmless warning there until the original deadline. No homing on release.
+function prepareCast(m,z,q){
+  const kind=z.kind,d=dist(z,q);
+  z.special=m.time+.35;
+  if(!z.grounded||q===m.map.zone||q.climb||!q.grounded||
+      Math.abs(z.y-q.y)>1.2||d>16||(!m.map.keep&&!m.visible(z,q)))return false;
+  z.yaw=Math.atan2(z.x-q.x,z.z-q.z);
+  let delay=.92,cooldown=7,action='summon',r=2.1,mark='warning',point=q;
+  switch(kind){
+    case 'champion':case 'colossus':case 'sickle':
+      if(d>10)return false;
+      animate(m,z,'charge',2.15);
+      z.rush=2.15;z.rushYaw=z.yaw;z.special=m.time+(z.phase===2?4.8:7.1);
+      return true;
+    case 'hookmaster':
+      if(d<3||d>11||q.safeUntil>m.time)return false;
+      delay=.81;mark='hook';r=.99;action='charge';break;
+    case 'banshee':
+      if(d>8)return false;
+      action='howl';point=z;r=8;cooldown=11;delay=1.2;break;
+    case 'burrower':
+      action='stunned';delay=1.14;r=1.7;cooldown=9;break;
+    case 'necromancer':
+      if(m.horde.raises>=6||!m.horde.corpses.some(c=>c.until>m.time&&dist(z,c.place)<11))return false;
+      point=z;r=1.9;cooldown=10;delay=1.28;break;
+    case 'mimic':
+      if(z.masked||d<3)return false;
+      z.masked=true;delay=5;point=z;r=0;break;
+    case 'dragon':
+      action='fire';delay=1.42;r=2.5;break;
+    case 'queen':case 'spider':
+      action='venom';r=kind==='queen'?2.9:1.4;cooldown=kind==='queen'?6:9;
+      break;
+    case 'bone':mark='debris';delay=1.27;break;
+    case 'death':point=z;r=1;action='howl';break;
+    case 'king':case 'legion':case 'specter':break;
+    default:return false;
+  }
+  if(r)addField(m,mark,point,r,delay,z);
+  const cast=z.cast={at:position(point),release:m.time+delay,r};
+  if((kind==='spider'||kind==='queen'||kind==='dragon')&&z.y===q.y){
+    const start=position(z);
+    const to=kind==='dragon'?start:cast.at;
+    // Check horizontal travel at full body height, including the lift.
+    const height=1.9*z.scale,ceiling=kind==='dragon'?2.4:4.1;
+    let lift=0;
+    for(let y=.4;y<=ceiling+.01;y+=.4){
+      if(!fits(m,z,z.x,z.z,height+y))break;
+      lift=y;
+    }
+    if(lift>.39){
+      const samples=Math.max(1,Math.ceil(gap(z,to)/.55));
+      let free=true;
+      for(let i=0;i<=samples;i++){
+        const t=i/samples,x=z.x+(to.x-z.x)*t,b=z.z+(to.z-z.z)*t;
+        if(!fits(m,z,x,b,height+lift)){free=false;break;}
+      }
+      if(free)cast.flight={start,to,lift,delay};
+    }
+  }
+  z.special=m.time+(z.enraged?cooldown*.55:z.phase===2?cooldown*.77:cooldown);
+  animate(m,z,action,delay);
+  return true;
+}
+
+// Use the same footprint as the movement sweep. The larger Citadel
+// creatures cannot blink through a sealed shaft or into a narrow port.
+function fits(m,z,x,b,height){
+  const radius=z.radius||.38;
+  if(Math.max(Math.abs(x),Math.abs(b))>(m.map.keep?.edge??m.edge)-radius)return false;
+  for(const w of nearBlocks(m,x,b)){
+    if(w.disabled||w.h<=z.y+.001||w.base>=z.y+height)continue;
+    if(x>w.x0-radius&&x<w.x1+radius&&b>w.z0-radius&&b<w.z1+radius)return false;
+  }
+  return true;
+}
+function landing(m,z,at){
+  if(z.y!==at.y||!m.visible(z,at)||floorAt(m,at.x,at.z,at.y)!==at.y||
+      !fits(m,z,at.x,at.z,1.9*z.scale))return false;
+  return !m.players.some(p=>p.hp&&dist(p,at)<(z.radius||.38)+.4);
+}
+
+function resolveCast(m,z){
+  const {at,r}=z.cast,h=m.horde;
+  z.cast=null;z.action='';z.actionUntil=m.time;
+  const impact=damage=>{
+    for(const p of m.players)if(p.hp&&dist(p,at)<r&&m.visible(at,p))hurt(m,z,p,damage);
+  };
+  z.cooldown=.49;z.think=0;
+  switch(z.kind){
+    case 'hookmaster':
+      for(const p of m.players)if(p.hp&&!p.shield&&!p.guard&&!p.climb&&
+          !(p.safeUntil>m.time)&&dist(p,at)<r&&m.visible(z,p)){
+        const d=gap(p,z),k=Math.min(3.7,Math.max(0,d-1.38))/Math.max(d,.1);
+        m.move(p,(z.x-p.x)*k,(z.z-p.z)*k);
+        p.safeUntil=m.time+3.25;
+        hurt(m,z,p,12);break;
+      }
+      break;
+    case 'banshee':
+      for(const p of m.players)if(p.hp&&!p.shield&&dist(z,p)<8&&m.visible(z,p)&&!(p.safeUntil>m.time)){
+        addField(m,'wail',p,.6,1.65,p);
+        p.safeUntil=m.time+5;
+      }
+      break;
+    case 'burrower':case 'spider':case 'queen':
+      impact(z.boss?32:14);
+      if(z.kind==='burrower'&&landing(m,z,at))Object.assign(z,at);
+      if(z.kind!=='burrower')addField(m,'web',at,r,4,z);
+      else animate(m,z,'rise',.41);
+      if(z.boss)summon(m,2,'spider');
+      break;
+    case 'necromancer':{
+      const i=h.corpses.findIndex(c=>c.until>m.time&&dist(c.place,z)<11&&m.visible(z,c.place));
+      if(i>=0&&h.raises<6){
+        const [c]=h.corpses.splice(i,1);
+        summon(m,1,c.kind,c.place);h.raises++;
+      }
+      break;
+    }
+    case 'mimic':z.stun=.28;break;
+    case 'bone':
+      impact(39);addField(m,'fissure',at,r,2.2,z);break;
+    case 'king':case 'dragon':{
+      const dragon=z.kind==='dragon';
+      for(let i=1;i<=6;i++){
+        const a=i/6,pos={x:z.x+(at.x-z.x)*a,y:at.y,z:z.z+(at.z-z.z)*a};
+        if(m.visible(z,pos))addField(m,dragon?'fire':'fissure',pos,1.44,3,z);
+      }
+      if(dragon){z.stun=1.46;animate(m,z,'stunned',z.stun);}
+      break;
+    }
+    case 'specter':impact(28);addField(m,'corruption',at,1.81,2.28,z);break;
+    case 'legion':
+      summon(m,2,'legionary');summon(m,1,'shieldbearer');
+      addField(m,'fissure',at,2.4,2.3,z);break;
+    case 'death':{
+      addField(m,'ring',z,.1,2.7,z);
+      summon(m,z.enraged?3:2,choose(m,['shadow','executioner','spider','legionary']));
+      if(z.phase===2){
+        const p=m.players.find(p=>p.hp&&p.grounded&&p.y===z.y&&m.visible(z,p));
+        if(p)for(let j=0;j<6;j++){
+          const a={x:p.x+3.6*Math.sin(j),y:p.y,z:p.z+3.6*Math.cos(j)};
+          if(landing(m,z,a)){Object.assign(z,a);animate(m,z,'rise',.6);break;}
+        }
+      }
+      break;
+    }
+  }
+  event(m,z,'shot');
 }
 
 function special(m,z,q) {
@@ -609,7 +896,8 @@ function special(m,z,q) {
       demolish(m,z,z.phase===2?100:7,true);
       z.special=m.time+(z.phase===2?4:6);
       break;
-    default:return;
+    default:
+      if(!prepareCast(m,z,q))return;
   }
   event(m,z,'shot');
 }
@@ -626,7 +914,12 @@ function charge(m,z,dt) {
   // A charging boss can run off an edge. Resume gravity immediately.
   if (!z.grounded || Math.abs(z.y-y)>.35) z.rush=0;
   for (const p of m.players) if (p.hp && dist(z,p)<1.56 && m.visible(z,p)) {
-    hurt(m,z,p,44);
+    const before=p.hp;
+    hurt(m,z,p,z.kind==='champion'?22:44);
+    if(p.hp&&p.hp<before&&!(p.safeUntil>m.time)&&z.kind!=='minotaur'){
+      m.move(p,-Math.sin(z.yaw)*2.75,-Math.cos(z.yaw)*2.75);
+      p.safeUntil=m.time+3;
+    }
     z.rush=0;break;
   }
   if (!z.rush || blocked) {
@@ -639,7 +932,8 @@ function inReach(m,z,q,r) {
   if (!q || !q.hp || q.downed || Math.abs(z.y-q.y)>1.35 || gap(z,q)>r || !m.visible(z,q)) return false;
   // A second, lower ray prevents a hit through a parapet at eye height.
   const y=z.y+(z.kind==='crawler'?.42:1);
-  for (const wall of m.blocks) if (!wall.disabled &&
+  const walls=r<=2.8?nearBlocks(m,(z.x+q.x)*.5,(z.z+q.z)*.5):m.blocks;
+  for (const wall of walls) if (!wall.disabled &&
     blockTime(wall,z.x,y,z.z,q.x-z.x,q.y+1-y,q.z-z.z,0)!==Infinity) return false;
   return true;
 }
@@ -660,7 +954,8 @@ function strike(m,z) {
   for (const p of m.players) {
     if ((q!==p && !heavy) || !inReach(m,z,p,heavy?3.3:z.reach+.31)) continue;
     hurt(m,z,p,z.damage*(heavy?1.1:1),true);
-    if (heavy && !z.stun && !p.shield) {
+    if (heavy && !z.stun && !p.shield && !(p.safeUntil>m.time)) {
+      p.safeUntil=m.time+2;
       const k=1.9/Math.max(.3,gap(z,p));
       m.move(p,(p.x-z.x)*k,(p.z-z.z)*k);
     }
@@ -715,17 +1010,32 @@ function tickMonster(m,z,dt) {
   if(z.climb?.track){tickTrack(z,dt);return;}
   if (z.stun>0 || z.action==='rise') {
     z.rush=z.wind=0;
-    z.strike=null;
+    z.strike=z.cast=z.march=null;
     if (z.stun) animate(m,z,'stunned',z.stun);
-    m.walk(z,{},dt);
+    m.walk(z,idle,dt);
     return;
   }
   if (z.boss) {
-    m.zstate.bossHp=z.hp;
-    z.phase=z.hp<=z.maxHp/2?2:1;
+    const phase=z.enraged||z.hp<=z.maxHp/2?2:1;
+    if(phase!==z.phase)broadcast(m,z.name+' · '+(plated(z.kind)?'Armor shattered':'Phase II'));
+    z.phase=phase;
+    if(z.kind==='death'&&z.hp<=z.maxHp*.25&&!z.enraged){
+      z.enraged=true;z.special=m.time+.7;broadcast(m,'Final rite · Jump the rings');
+    }
   }
   if(m.map.keep&&enterKeep(m,z,dt))return;
   if (z.rush>0) { charge(m,z,dt);return; }
+  if (z.cast) {
+    if(z.cast.flight){
+      const {start,to,lift,delay}=z.cast.flight;
+      const t=Math.min(1,1-(z.cast.release-m.time)/delay);
+      const progress=Math.max(0,Math.min(1,(t-.25)/.5));
+      z.x=start.x+(to.x-start.x)*progress;z.z=start.z+(to.z-start.z)*progress;
+      z.y=start.y+lift*Math.min(1,t*4,(1-t)*4);z.grounded=t===1;
+    }
+    if(m.time>=z.cast.release||z.kind==='mimic'&&z.target&&gap(z,z.target)<2.4)resolveCast(m,z);
+    return;
+  }
   if (z.wind>0) {
     z.wind=Math.max(0,z.wind-dt);
     if (!z.wind) strike(m,z);
@@ -735,24 +1045,38 @@ function tickMonster(m,z,dt) {
   z.think-=dt;
   if (z.climb) {
     // Finish a committed pull even if the old target fell. Replan on top.
-    m.walk(z,{forward:1},dt);
+    m.walk(z,forward,dt);
     if (!z.climb) z.think=0;
     return;
   }
+  // Animation and collision integration always run at 60 Hz. Reuse the
+  // last steering decision until the next distance-based AI slot. Entering
+  // attack range, a push or a launch immediately invalidates the slot.
+  const prior=z.target;
+  if(z.march&&z.steerAt>m.time&&prior?.hp&&z.grounded&&!z.push&&z.lastHit<z.steerSince&&
+     (z.x-prior.x)**2+(z.z-prior.z)**2>10){
+    m.walk(z,z.march,dt);
+    return;
+  }
+  z.march=null;
   // While dropping off a roof the nearest route node can still be above
   // us. Keep steering toward the landing until the feet touch down.
   if (z.think<=0 && z.grounded) think(m,z);
   const q=z.target;
-  if (!q || (q!==m.map.zone && !q.hp)) {z.think=0;m.walk(z,{},dt);return;}
-  if (!q.destructible && z.special<=m.time&&(!m.map.keep||m.visible(z,q))) special(m,z,q);
+  if (!q || (q!==m.map.zone && !q.hp)) {z.think=0;m.walk(z,idle,dt);return;}
+  if (!q.destructible&&(z.boss||specialKinds.has(z.kind))&&z.special<=m.time){
+    if(!m.map.keep||m.visible(z,q))special(m,z,q);
+    else z.special=m.time+.25;
+    if(z.cast)return;
+  }
   if (z.rush>0) return;
   const reach=z.reach=z.boss?2.35:z.kind==='crawler'?1.18:z.scale>1.2?1.97:1.56;
   const atDoor=q.destructible && Math.abs(z.x)<1.6 && z.y<.45 && dist(z,q)<reach+.23;
   if (atDoor || !q.destructible && (q===m.map.zone ? dist(z,q)<2 && m.visible(z,q) : inReach(m,z,q,reach))) {
     z.yaw=Math.atan2(z.x-q.x,z.z-q.z);
-    m.walk(z,{},dt);
+    m.walk(z,idle,dt);
     if (!z.cooldown && !z.hidden) {
-      const heavy=z.kind==='brute' || (z.kind==='warden'||z.boss) && m.random()<.54;
+      const heavy=z.kind==='brute'||z.kind==='executioner'||z.kind==='king'||z.kind==='bone'|| (z.kind==='warden'||z.boss) && m.random()<.54;
       z.strike=q;
       z.wind=clawWind(heavy);
       z.cooldown=z.interval*(z.phase===2?.82:1);
@@ -764,7 +1088,7 @@ function tickMonster(m,z,dt) {
   const step=q.destructible&&gap(z,q)<2.2&&Math.abs(z.x)<1.6?q:z.way||q;
   const d=gap(z,step);
   if(m.map.keep&&step.shaft&&d<.65){
-    if(!startShaft(m,z,step.shaft))m.walk(z,{},dt);
+    if(!startShaft(m,z,step.shaft))m.walk(z,idle,dt);
     return;
   }
   if (d<(m.map.keep ? .28 : .45) && step.y>=z.y-.35) z.think=0;
@@ -773,7 +1097,14 @@ function tickMonster(m,z,dt) {
   // Only reach up when the route calls for it. A crawler chasing someone
   // below a balcony must keep going under it instead of scaling its edge.
   const climb=!!step.jump || step.y>z.y+.35;
-  m.walk(z,{forward:1,climb,crouch:z.kind==='crawler'},dt);
+  const move=z.march=z.steering??={forward:1};
+  move.climb=climb;move.crouch=z.kind==='crawler';
+  const distance2=(q.x-z.x)**2+(q.z-z.z)**2;
+  const rate=m.map.keep&&Math.abs(q.y-z.y)>5?4:distance2>400?8:distance2>64?15:30;
+  // Never overshoot a corner or skip a climb for the sake of a slower plan.
+  z.steerSince=m.time;
+  z.steerAt=m.time+Math.min(1/rate,(d-.8)/Math.max(1,z.pace*1.25))-.00001;
+  m.walk(z,move,dt);
   if (z.climb) {
     const {gripX,gripZ,x,z:landingZ}=z.climb;
     z.yaw=Math.atan2(gripX-x,gripZ-landingZ);
@@ -781,20 +1112,21 @@ function tickMonster(m,z,dt) {
 }
 
 // Avoid all-pairs distance tests on large waves. Only neighbors in cells
-// touching the actor's footprint can collide, even on a different floor.
+// touching the actor's footprint on the same floor can collide.
 function separate(m) {
   const bins=m.horde.bins??=new Map();
   bins.clear();
   for (const z of m.zombies) {
-    if (!z.hp || z.entry || z.climb || z.hidden) continue;
+    if (!z.hp || z.entry || z.climb || z.hidden || z.cast?.flight) continue;
     const cell=m.map.keep?2.1:1;
-    const x=Math.floor(z.x/cell),y=Math.floor(z.z/cell);
+    const x=Math.floor(z.x/cell),y=Math.floor(z.z/cell)+(m.map.keep?65536*floorOf(z.y):0);
     for (let i=x-1;i<=x+1;i++) for (let j=y-1;j<=y+1;j++) {
       let a=bins.get(i*256+j);
       while (a) {
-        const d=gap(z,a);
+        const squared=(z.x-a.x)**2+(z.z-a.z)**2;
         const spacing=m.map.keep?z.radius+a.radius:.72;
-        if (d<spacing && Math.abs(z.y-a.y)<1) {
+        if (squared<spacing*spacing && Math.abs(z.y-a.y)<1) {
+          const d=Math.sqrt(squared);
           const k=(spacing-d)*.4/Math.max(.01,d);
           const dx=d?(z.x-a.x)*k:.23,dz=(z.z-a.z)*k;
           m.move(z,dx,dz);m.move(a,-dx,-dz);
@@ -810,7 +1142,7 @@ function separate(m) {
   // force the first monster right through a stationary player. Only move
   // the creature and retain the normal swept wall and gate collisions.
   for(const z of m.zombies){
-    if(!z.hp||z.entry||z.climb||z.hidden)continue;
+    if(!z.hp||z.entry||z.climb||z.hidden||z.cast?.flight)continue;
     const reach=z.kind==='crawler'?.69:.42+.465*z.scale;
     for(const p of m.players){
       if(!p.hp||p.climb||Math.abs(z.y-p.y)>1.19)continue;
@@ -898,11 +1230,13 @@ export function stepZombies(m,dt) {
     }
   }
   if (s.pause>0) {
+    if(s.hazards.length)fields(m,dt);
     s.pause=Math.max(0,s.pause-dt);
     h.extract=Math.max(0,h.extract-dt);
     if (!s.pause) beginWave(m);
     return;
   }
+  if(m.map.keep)m.routes.indexEntries();
   h.roost=!m.map.keep&&m.players.some(p=>p.hp && p.y>1.9)?h.roost+dt:0;
   if (s.wave>=7 && h.roost>9 && !m.zombies.some(z=>z.hp && z.kind==='climber')) {
     // Reinforce sustained rooftop pressure with one faster specialist
@@ -919,6 +1253,11 @@ export function stepZombies(m,dt) {
   if (s.temple<=0 || !m.players.some(p=>p.hp || p.downed && p.emergency)) {m.finish(1);return;}
   objectives(m,dt);
   s.remaining=h.queue;
-  for (const z of m.zombies) if (z.hp) s.remaining++;
+  let bossHp=h.boss==='specter'?s.bossMax/2:0;
+  for (const z of m.zombies) if (z.hp){
+    s.remaining++;
+    if(z.boss)bossHp+=z.hp;
+  }
+  s.bossHp=Math.min(s.bossMax,bossHp);
   if (!s.remaining) completeWave(m);
 }

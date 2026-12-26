@@ -1,6 +1,7 @@
 // The two doorways have fixed footprints. A destroyed door and a raised
 // inner wall switch collision on the same objects used by the navigation
 // grid, line of sight, projectiles, radar and all the split-screen cameras.
+import {weaponSlot} from './loadouts.js';
 import {blockTime} from './movement.js';
 import {armSanctum} from './greenwood.js';
 
@@ -167,7 +168,7 @@ export function batter(m,p,block,damage,x,y,z,weapon=p.weapon) {
   }
   const g=m.gates[block.gate];
   const strength=p.isZombie ? (p.boss?1.6:1) :
-    weapon===5||weapon===8||weapon===17 ? 1.35 : weapon%3===2||weapon===18 ? 1 : .58;
+    weapon===5||weapon===8||weapon===17||weapon===20||weapon===23 ? 1.35 : weaponSlot(weapon)===2 ? 1 : .58;
   const loss=Math.min(block.hp,Math.max(1,Math.round(damage*strength)));
   block.hp-=loss;
   block.disabled=block.hp===0;

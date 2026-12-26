@@ -240,13 +240,13 @@ test('locked vaults cannot be reached or purchased through masonry, opened route
   const cost=m.routes.field(m.routes.node(m.map.zone));
   for(const n of m.routes.nodes.values())assert.ok(cost[n.id]>=0,'isolated cell '+n.id);
 });
-test('all eleven racks are permanent, personal, cycleable and reset between runs',()=>{
+test('all twenty racks are permanent, personal, cycleable and reset between runs',()=>{
   const m=game(2),[p,q]=m.players,r=new Replica(game(2));
   unlock(m);
   const racks=m.map.stations.filter(s=>s.type==='rack');
-  assert.equal(racks.length,11);
+  assert.equal(racks.length,20);
   assert.deepEqual(racks.map(s=>s.cost).sort((a,b)=>a-b),
-    [2000,2600,3200,6000,7500,9000,11000,14000,18000,24000,30000]);
+    [2000,2300,2600,2800,3100,3200,3600,6000,6300,7500,7600,8100,9000,11000,14000,16100,18000,19600,24000,30000]);
   for(const s of racks){
     p.obols=s.cost-1;use(m,s);
     assert.equal(p.obols,s.cost-1);assert.match(p.prompt,/Need 1/);

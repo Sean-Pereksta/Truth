@@ -1,8 +1,9 @@
+import {rotation,poses,poseUnlock,rewardsList,bossTitles} from './honors.js';
 import {decorate,icon,weaponIcon} from './icons.js';
 import {Armory} from './armory.js';
 import {restoreLoadouts, activeCode, startSlot, slotWeapon, WEAPONS} from './loadouts.js';
 import {warriors,armors,abilities,talents,rank,rankName,challenges,rewards,restoreCareer,refreshDay,masteryLevel,recordMatch,prestige} from './career.js';
-import {restoreSetup,chooseMode,chooseArena,gameSettings,setupIssue,configure,arenas,haunted,variants,levels,arenaModes,crystalSiege,siegeReturns} from './setup.js';
+import {playable,selectOperation,restoreSetup,chooseMode,chooseArena,gameSettings,setupIssue,configure,arenas,haunted,variants,levels,arenaModes,crystalSiege,siegeReturns} from './setup.js';
 import {armorSets} from './equipment.js';
 import {mapController} from './controller.js';
 import {getMap} from './maps.js';
@@ -20,10 +21,13 @@ export function loadProfile(){
   return {
     name:clean(old?.name||'Challenger'),
     ...restoreLoadouts(old),...restoreSetup({zombieMap:'forsaken',...old}),
-    ...restoreCareer(old,Object.keys(haunted),Object.keys(levels)),
+    ...restoreCareer(old,Object.keys({...haunted,...playable({mode:'lava'})}),Object.keys(levels)),
+    direction:Number.isFinite(old?.direction)?Math.max(0,Math.min(1,old.direction)):1,
+    announcer:old?.announcer!==false,finishers:old?.finishers!==false,
     sensitivity:Math.min(2.5,Math.max(.35,Number(old?.sensitivity)||1)),
     volume:Number.isFinite(old?.volume)?Math.min(1,Math.max(0,old.volume)):.6,
-    quality:['low','medium','high','ultra'].includes(old?.quality)?old.quality:
+    shake:Number.isFinite(old?.shake)?Math.max(0,Math.min(1,old.shake)):1,
+    quality:['competitive','low','medium','high','ultra'].includes(old?.quality)?old.quality:
       (globalThis.matchMedia?.('(pointer:coarse)').matches?'low':'high')
   };
 }
@@ -81,7 +85,7 @@ export class Lobby {
     this.armory=new Armory(this);
     for(const el of document.querySelectorAll('[data-tab]')) el.onclick=()=>this.show(el.dataset.tab);
     for(const sign of [-1,1])$(sign===1?'nextMap':'prevMap').onclick=()=>{
-      const night=profile.mode==='zombies',keys=Object.keys(night?haunted:arenas);
+      const night=profile.mode==='zombies',keys=Object.keys(playable(profile));
       chooseArena(profile,keys[(keys.indexOf(night?profile.zombieMap:profile.map)+sign+keys.length)%keys.length]);
       this.refresh();action('map');
     };
@@ -136,13 +140,13 @@ export class Lobby {
     if(!zombie&&p.map!=='greenwood')list.unshift(['crystals',crystalSiege[0],
       'Switch to Greenwood Bastion. '+crystalSiege[1],crystalSiege[2]]);
     choices('modeList',list,k=>{
-      if(zombie)p.variant=k;
+      if(zombie)selectOperation(p,k);
       else if(k==='crystals'){
-        chooseArena(p,'greenwood');
         chooseMode(p,'siege');
+        chooseArena(p,'greenwood');
       }else chooseMode(p,k);
       this.close();this.refresh();
-      if(k==='crystals')this.action('map');
+      this.action('map');
       $('chooseMode').focus({preventScroll:true});
     });
     selected('modeList',zombie?p.variant:p.mode);
@@ -152,7 +156,7 @@ export class Lobby {
     const p=this.p,zombie=p.mode==='zombies';
     const selectedMap=zombie?p.zombieMap:p.map;
     const palette=['#f6c475','#67dfd2','#a9d87c','#ef9873','#ecb36f','#dbba82','#ff7554','#c2a7ff','#ffbe54','#95d9ff','#6ae5a8'];
-    const list=Object.entries(zombie?haunted:arenas).map(([id,name],i)=>{
+    const list=Object.entries(playable(p)).map(([id,name],i)=>{
       const map=getMap(id,p), half=map.size/2;
       // Draw the plan from the same solids used in the match.
       const plan=map.blocks.filter(b=>!b.disabled&&(!map.keep||b.floor===0&&b.kind!=='lintel')).map(b=>
@@ -165,7 +169,7 @@ export class Lobby {
         '<svg aria-hidden="true" viewBox="-'+half+' -'+half+' '+map.size+' '+map.size+'">'+plan+
         marks+'</svg>'+
         '<span><small>'+String(i+1).padStart(2,'0')+' · '+map.size+' × '+map.size+' m</small><b>'+name+'</b>'+
-        (map.keep?'4 floors · 34 horde ladders':forest?'Treehouses · Crystal Siege':map.checkpoints.length+' checkpoints')+'</span></button>';
+        (map.tiers?'5 terraces · Four paths to the crown':map.keep?'4 floors · 34 horde ladders':forest?'Treehouses · Crystal Siege':map.checkpoints.length+' checkpoints')+'</span></button>';
     }).join('');
     this.modal('maps','Select arena','<div class="arena-grid">'+list+'</div>');
     for(const el of $('panel').querySelectorAll('[data-arena]'))el.onclick=()=>{
@@ -191,19 +195,20 @@ export class Lobby {
     this.armory.refresh();
     $('menu').classList.toggle('undead',zombie);
     const solo=(this.tab==='play'||this.tab==='zombies')&&p.locals===1&&!party;
-    this.painted=solo&&!this.camp;
+    this.painted=solo&&!this.camp&&p.mode!=='lava';
+    $('menu').classList.toggle('caldera',p.mode==='lava');
     $('menu').classList.toggle('painted',this.painted);
-    $('backdrop').hidden=!solo;
+    $('backdrop').hidden=!solo||p.mode==='lava';
     $('backdrop').textContent=this.camp?'Show artwork':'Show camp';
     $('backdrop').setAttribute('aria-pressed',String(!!this.camp));
-    $('chapter').textContent=zombie?'Rise of the Fallen':'Competitive arena';
+    $('chapter').textContent=zombie?'Rise of the Fallen':p.mode==='lava'?'Trial of fire':'Competitive arena';
     const mode=$('chooseMode');
     mode.querySelector('i').innerHTML=icon(current[2]);
     mode.querySelector('small').textContent=guest?'Waiting for host':zombie?'Zombies · Change operation':'Change mode';
     mode.querySelector('strong').textContent=current[0];
     mode.querySelector('span').textContent=s.map==='forsaken'&&p.variant==='siege'?
       'Protect the lower altar against fifteen waves.':current[1];
-    $('briefing').textContent=s.map==='forsaken'?'Four floors · Buy armor and weapons · Find Sunbreak beneath the rose window':zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
+    $('briefing').textContent=p.mode==='lava'?(p.lavaTeams?'Teams':'Free for all')+' · '+s.duration+'s · '+p.lavaDamage+' HP/s · Jump to mantle ledges':s.map==='forsaken'?'Four floors · Buy armor and weapons · Find Sunbreak beneath the rose window':zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
       current===crystalSiege?'Best of 3 · '+CRYSTAL_ROUND_SECONDS/60+' min per round · '+(p.bots[0].team?'Crimson defends first':'Gold attacks first'):
       p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders · 6s respawn':'Gold attackers · 2.8s respawn')+' · Switch sides in Setup':
       (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+
@@ -211,8 +216,8 @@ export class Lobby {
     $('setup').querySelector('span').textContent=guest?'Host chooses the match':'Setup · '+s.count+(zombie?' in party':' fighters')+' · '+levels[p.difficulty];
     $('split').hidden=!!party;
     $('split').querySelector('b').textContent=p.locals>1?p.locals+' players':p.keyboard?'Solo':'1 controller';
-    $('mapName').textContent=(zombie?haunted:arenas)[s.map];
-    const maps=Object.keys(zombie?haunted:arenas);
+    $('mapName').textContent=(playable(p))[s.map];
+    const maps=Object.keys(playable(p));
     $('mapIndex').textContent='Maps · '+String(maps.indexOf(s.map)+1).padStart(2,'0')+' / '+maps.length+' ▾';
     mode.disabled=$('chooseMap').disabled=$('setup').disabled=$('start').disabled=$('nextMap').disabled=$('prevMap').disabled=guest;
     $('start').querySelector('span').textContent=guest?'Waiting for host':party?'Start room':zombie?'Begin night':'Start match';
@@ -258,7 +263,23 @@ export class Lobby {
       (['race','gun'].includes(p.mode)?'<p>Armor is cosmetic in Parkour Race and Gun Game.</p>':'')+(!p.prestige?'<p>Enter prestige at rank 55 to unlock Royal armor.</p>':'')+
       '<div class="row">'+icon(labels[1])+'<b>'+labels[0]+'</b><span>'+labels[2]+'</span></div>'+
       (talent?'<div class="row">'+icon(talent[1])+'<b>'+talent[0]+'</b><span>'+talent[2]+'</span></div>':'')+
+      (p.honors.laurels>=10?select('victoryFinish','Podium finish',{default:'Equipped gear',regalia:p.honors.laurels>=12?'Tideglass plate':p.honors.laurels>=11?'Froststeel weapon':'Sunburst aura'}):'')+
+      select('bossTitle','Victory title',{'':'Default',...Object.fromEntries(p.honors.titles.map(k=>[k,bossTitles[k]]))})+
+      '<label>Victory pose<select id="victoryPose">'+poses.map((name,i)=>'<option value="'+i+'"'+
+      (p.honors.laurels<poseUnlock[i]?' disabled':'')+'>'+name+(p.honors.laurels<poseUnlock[i]?' · '+poseUnlock[i]+' laurels':'')+'</option>').join('')+'</select></label>'+
       '</div>'+primary('editBuild','Edit loadout');
+    if($('victoryFinish')){
+      $('victoryFinish').value=p.honors.regalia?'regalia':'default';
+      $('victoryFinish').onchange=()=>{p.honors.regalia=$('victoryFinish').value==='regalia';save(p);};
+    }
+    $('bossTitle').value=p.honors.title;
+    $('bossTitle').onchange=()=>{p.honors.title=$('bossTitle').value;save(p);this.action('kit');};
+    $('victoryPose').value=p.honors.pose;
+    $('victoryPose').onchange=()=>{
+      const id=+$('victoryPose').value;
+      if(poseUnlock[id]<=p.honors.laurels){p.honors.pose=id;save(p);this.action('kit');}
+      else $('victoryPose').value=p.honors.pose;
+    };
     root.querySelector('h2').textContent=p.loadouts[p.selected].name;
     for(const field of ['warrior','armor'])for(const el of root.querySelectorAll('[data-'+field+']'))el.onclick=()=>{
       const i=+el.dataset[field];
@@ -308,10 +329,18 @@ export class Lobby {
   challenges(){
     const p=this.p;
     refreshDay(p);
-    $('challenges').innerHTML='<div class="report"><small>Daily challenges</small><h2>Today’s trials</h2><p>Earn 250 XP for each trial. Progress resets at local midnight.</p>'+
-      challenges.map(([k,title,goal])=>'<div class="trial'+(p.daily[k]>=goal?' complete':'')+'">'+
-        icon(p.daily[k]>=goal?'check':'star')+'<b>'+title+'</b><span>'+Math.min(goal,p.daily[k])+' / '+goal+'</span>'+
-        '<progress max="'+goal+'" value="'+p.daily[k]+'"></progress></div>').join('')+'</div>'+primary('trialsPlay','Return to play');
+    const h=p.honors;
+    $('challenges').innerHTML='<div class="report"><small>'+h.laurels+' laurels</small><h2>Challenges</h2>'+
+      '<p>Finish the daily set for 500 XP and a laurel. The weekly set earns 2,500 XP and three laurels.</p>'+
+      (rewardsList[h.laurels]?'<p>Next reward · '+rewardsList[h.laurels]+'</p>':'')+
+      rotation(h).map(({tasks,progress,end,key})=>'<h3>'+key+' · Resets '+end.toLocaleString([],{
+        weekday:'short',hour:'numeric',minute:'2-digit'})+'</h3>'+
+        tasks.map(([k,title,goal,xp])=>'<div class="trial'+(progress[k]>=goal?' complete':'')+'">'+
+          icon(progress[k]>=goal?'check':'star')+'<b>'+title+' · '+xp+' XP</b><span>'+Math.min(goal,progress[k])+' / '+goal+'</span>'+
+          '<progress max="'+goal+'" value="'+progress[k]+'"></progress></div>').join('')).join('')+
+      '<details><summary>Training goals · 250 XP each day</summary>'+
+      challenges.map(([k,title,goal])=>'<div class="row">'+title+'<b>'+Math.min(goal,p.daily[k])+' / '+goal+'</b></div>').join('')+
+      '</details></div>'+primary('trialsPlay','Return to play');
     $('trialsPlay').onclick=()=>this.show();
   }
   career(){
@@ -324,10 +353,12 @@ export class Lobby {
     if(this.record==='mastery'){
       $('stats').innerHTML='<p>Earn a level every ten eliminations with an item. Arena and Zombies both count.</p>'+
         WEAPONS.map((w,i)=>{
-          const kills=p.mastery[i],lv=masteryLevel(kills);
+          const kills=p.mastery[i],lv=masteryLevel(kills),d=p.honors.weapons[i];
           return '<div class="trial gear-trial'+(lv===25?' complete':'')+'">'+icon(weaponIcon(i))+'<b>'+w.name+'</b><span>'+lv+' / 25</span>'+
             '<progress aria-label="'+w.name+' mastery" max="250" value="'+Math.min(250,kills)+'"></progress>'+
-            '<small>'+kills+' eliminations · '+(lv===25?'Mastered':(10-kills%10)+' to next level')+'</small></div>';
+            '<small>'+kills+' eliminations · '+(lv===25?'Mastered':(10-kills%10)+' to next level')+
+            '<br>'+d.dealt+' damage · '+d.heads+' headshots · '+(d.shots?Math.min(100,Math.round(100*d.hits/d.shots))+'% accuracy':'—')+
+            '<br>'+d.range+' m longest · '+d.streak+' streak · '+Math.round(d.seconds/60)+' min</small></div>';
         }).join('')+
         '<div class="milestones">'+rewards.map((v,i)=>'<small>'+(i+1)*5+' · '+v+'</small>').join('')+'</div>';
       return;
@@ -338,10 +369,28 @@ export class Lobby {
       ['Accuracy',pct(s.hits,s.shots)],['Climbs',s.climbs],['Distance',(s.distance/1000).toFixed(1)+' km']];
     if(z)data.push(['Best wave',s.highWave],['Bosses',s.bosses],['Revives',s.revives]);
     else data.push(['K / D',(s.kills/Math.max(1,s.deaths)).toFixed(2)],['Captures',s.captures],['On objective',s.objectiveTime+'s']);
+    const e=z?p.honors.zombies:p.honors.arena;
+    data.push(['Losses',s.matches-s.wins],['Assists',e.assists],['MVPs',e.mvp],['Damage dealt',e.dealt],['Taken',e.taken],
+      ['Headshots',e.heads],['Headshot rate',pct(e.heads,s.hits)],['Blocks',e.blocks],['Parries',e.parries],['Minutes',Math.round(e.seconds/60)]);
+    if(z)data.push(['Obols earned',e.earned],['Extractions',e.extractions],['Solo wave',e.solo],['Co-op wave',e.coop]);
+    const history=p.honors.recent.filter(m=>(m.mode==='zombies')===z);
+    const names=arenaModes(p.map);
     $('stats').innerHTML='<div class="stats">'+stats(data)+'</div>'+
       '<div class="row">Favorite gear <b>'+(WEAPONS[fav(s.weaponKills)]?.name||'—')+'</b></div>'+
-      '<div class="row">Favorite arena <b>'+((z?haunted:arenas)[fav(s.visits)]||'—')+'</b></div>'+
+      '<div class="row">Favorite arena <b>'+((z?haunted:{...arenas,...playable({mode:'lava'})})[fav(s.visits)]||'—')+'</b></div>'+
+      '<details><summary>Recent matches · Last 30</summary>'+
+      select('historyMode','Mode',{'':'All',...Object.fromEntries([...new Set(history.map(m=>m.mode))].map(k=>[k,names[k]?.[0]||k]))})+
+      select('historyGear','Weapon kills',{'':'Any',...Object.fromEntries(WEAPONS.map((w,i)=>[i,w.name]))})+
+      '<div id="recentScores"></div></details>'+
       '<details><summary>Matches by difficulty</summary>'+Object.entries(levels).map(([k,v])=>'<div class="row">'+v+'<b>'+s.difficulties[k]+'</b></div>').join('')+'</details>';
+    const filter=()=>{
+      const mode=$('historyMode').value,gear=$('historyGear').value;
+      $('recentScores').innerHTML=history.filter(m=>(!mode||m.mode===mode)&&(!gear||m.gear[gear])).map(m=>
+        '<div class="row">'+new Date(m.stamp).toLocaleDateString()+' · '+(names[m.mode]?.[0]||m.mode)+
+        '<b>'+(m.win?'Won':'Lost')+' · '+m.kills+' / '+m.deaths+' / '+m.assists+'</b></div>').join('')||'<p>No matching matches.</p>';
+    };
+    $('historyMode').onchange=$('historyGear').onchange=filter;
+    filter();
   }
   promote(){
     this.modal('promote','Enter prestige','<p>Return to rank 1 and unlock Royal armor. Your results, loadouts and equipment mastery stay with you.</p>'+primary('promoteNow','Enter prestige'));
@@ -385,17 +434,23 @@ export class Lobby {
     const p=this.p;
     this.modal(inGame?'inSettings':'settings','Settings',
       (!inGame&&!this.party?'<label>Fighter name<input id="name" maxlength="18" autocomplete="off"></label>':'')+
-      (!inGame?select('quality','Graphics',{low:'Low',medium:'Medium',high:'High',ultra:'Ultra'}):'')+
+      (!inGame?select('quality','Graphics',{low:'Performance',medium:'Balanced',high:'Quality',ultra:'Ultra',competitive:'Competitive'}):'')+
+      '<label>Camera shake<input id="shake" type="range" min="0" max="1" step=".1"></label>'+
       '<label>Look sensitivity<input id="sensitivity" type="range" min=".35" max="2.5" step=".05"></label>'+
       '<label>Sound<input id="volume" type="range" min="0" max="1" step=".05"></label>'+
+      '<label>Damage direction<input id="direction" type="range" min="0" max="1" step=".1"></label>'+
+      select('announcer','Streak voice',{on:'On',off:'Off'})+
+      select('finishers','Melee replay finishers',{on:'Cinematic',off:'First person'})+
       secondary('remap','Map controller')+
       '<details open><summary>Controls</summary>'+
       '<p><b>Default controller</b> · Move with the left stick and look with the right. L3 sprints, A jumps, B crouches or slides, X interacts or revives, Y switches gear. RT attacks, LT focuses, LB defends and RB uses your ability. View shows scores. Start pauses.</p>'+
       '<p><b>Menus</b> · D-pad up and down move focus. Left and right adjust choices. A selects, B returns and the bumpers switch tabs.</p>'+
       '<p><b>Touch</b> · Drag left to move and right to look. Push the stick fully forward to sprint. Hold attack and drag to aim. Tap the crosshair to focus or gear to switch.</p>'+
       '<p><b>Desktop</b> · WASD moves. Mouse or arrows look. Left click or F attacks. Right click or E focuses. Space jumps, Shift sprints, C crouches or slides. Use 1–3 or Q to switch gear, G to defend and V for your ability. Tab shows scores. Esc pauses.</p>'+
+      '<p><b>Infected</b> · Tap Use during respawn or spawn protection to cycle available mutations. Power triggers your mutation. Hold forward near a wall during Wall grip.</p>'+
+      '<p><b>The Floor Is Lava</b> · Take the stairs or jump toward a ledge. Opening damage protection ends when lava reaches the floor. Damage increases throughout the flood.</p>'+
       '<p><b>Slide</b> · Tap C, B or Slide while moving. Steer with movement, or sprint first for a longer slide. Hold to crouch. Look for low passages near each base.</p>'+
-      '<p><b>Melee</b> · The Spear always thrusts at your crosshair. Other melee weapons cycle through three swings. Strafe to choose a side or focus for an overhead swing.</p>'+
+      '<p><b>Melee</b> · Tap Attack for a quick swing. Hold, then release to land a heavy blow or throw a Javelin. Getting hit interrupts the windup. Strafe to swing from a side or Focus for a quick overhead. Guard just before contact to parry. Hold to block at stamina cost. Attack while guarding with a shield or sprinting in melee to bash.</p>'+
       '<p><b>Timing</b> · For ranged attacks, hold focus and attack together. Release attack on gold. Jump toward a ledge and hold forward to pull up. Walk into a ladder and hold forward to climb. Pull back to drop.</p>'+
       ((inGame?this.crystalRound:p.map==='greenwood'&&p.mode!=='zombies')?
         '<p><b>Crystal Siege</b> · '+crystalSiege[1]+' Reach the fort from the forest floor or cross the canopy bridges. Attack crystals A, B and C in any order. A flashing radar letter marks a crystal under attack.</p>':
@@ -404,7 +459,7 @@ export class Lobby {
       '<p><b>Forsaken Citadel</b> · R, X or Use buys gates, armor (A) and weapons (W). Walk or jump into an open ladder and hold forward. Use at the top to descend. Armor heals you and raises max HP for this run. Find the hammer (H) beneath the ballroom rose window. Q, Y or the gear button cycles owned weapons.</p>'+
       '<p><b>Zombies</b> · Press R or X at a station. Blessings cycle at shrines. Call for help when down, or hold Interact beside a teammate to revive.</p></details>'+
       primary('done','Done')+(!inGame?'<a class="secondary" href="https://www.catnmice.com/lobby/lobby.html">Cat’N Mice lobby</a>':''));
-    for (const name of ['name','quality','sensitivity','volume']){
+    for (const name of ['name','quality','sensitivity','volume','shake']){
       const el=$(name); if(!el)continue;
       el.value=p[name];
       el.oninput=()=>{
@@ -415,6 +470,12 @@ export class Lobby {
         this.refresh();
       };
     }
+    $('direction').value=p.direction;
+    $('direction').oninput=()=>{p.direction=+$('direction').value;save(p);};
+    $('finishers').value=p.finishers?'on':'off';
+    $('finishers').onchange=()=>{p.finishers=$('finishers').value==='on';save(p);};
+    $('announcer').value=p.announcer?'on':'off';
+    $('announcer').onchange=()=>{p.announcer=$('announcer').value==='on';save(p);};
     $('remap').onclick=()=>mapController(this,inGame);
     $('done').onclick=()=>this.dismiss();
   }
@@ -487,9 +548,10 @@ export class Lobby {
       hill:['Held',p=>Math.floor(p.objectiveTime)+'s'],siege:match.crystals?['Shattered',p=>p.captures]:['On site',p=>Math.floor(p.objectiveTime)+'s'],
       zombies:['Revives',p=>p.revives],last:['Rounds',p=>match.scores[p.team]]
     }[match.mode];
+    const details=final&&match.honors;
     const table=$('table');
     table.classList.toggle('objectives',!!objective);
-    table.innerHTML='<div class="row"><small>Warrior</small>'+(objective?'<small>'+objective[0]+'</small>':'')+'<small>K / D</small></div>';
+    table.innerHTML='<div class="row"><small>Warrior</small>'+(objective?'<small>'+objective[0]+'</small>':'')+'<small>'+(details?'K / D / A':'K / D')+'</small></div>';
     const rows=[...match.players].sort((a,b)=>Number(winner(b))-Number(winner(a))||
       (race?gates(b)-gates(a):0)||b.kills-a.kills||a.deaths-b.deaths);
     for(const p of rows){
@@ -500,9 +562,9 @@ export class Lobby {
       const name=document.createElement('span');
       name.textContent=p.name+(me===p?(split?' · P1':' · You'):'');
       if(winner(p)){
-        const badge=document.createElement('small');badge.textContent='Winner';name.append(badge);
+        const badge=document.createElement('small');badge.textContent=details?.mvp===p?'MVP':'Winner';name.append(badge);
       }
-      const stat=document.createElement('b');stat.textContent=p.kills+' / '+p.deaths;
+      const stat=document.createElement('b');stat.textContent=p.kills+' / '+p.deaths+(details?' / '+details.stats[p.id].assists:'');
       row.append(name);
       if(objective){
         const total=document.createElement('b');total.textContent=objective[1](p)??0;row.append(total);
@@ -515,7 +577,7 @@ export class Lobby {
     this.crystalRound=!!match.crystals;
     this.arenaSiege=match.mode==='siege';
     this.modal(scores?'scores':'pause',scores?'Scoreboard':online?'Match live':'Paused',
-      '<p>'+arenaModes(match.map.id)[match.mode][0]+'  ·  '+(match.mode==='zombies'?haunted:arenas)[match.map.id]+'</p>'+
+      '<p>'+arenaModes(match.map.id)[match.mode][0]+'  ·  '+(playable(match))[match.map.id]+'</p>'+
       (match.crystals?'<p>Round '+match.state.round+' of 3 · Gold '+match.scores[0]+' – '+match.scores[1]+' Crimson · '+
         (attackerTeam(match)?'Crimson':'Gold')+' attacks</p>':'')+
       (this.arenaSiege&&!scores?'<p>'+siegeReturns+'</p>':'')+
@@ -543,7 +605,7 @@ export class Lobby {
     const summary=match.crystals?victor+' wins the series '+match.scores[match.winner]+' – '+match.scores[1-match.winner]:
       match.mode==='zombies'?'Wave '+(match.zstate?.wave||1):
       match.teamMode?teams[0]+' '+match.scores[0]+' – '+match.scores[1]+' '+teams[1]:
-      match.mode==='race'?match.limit+(match.limit===1?' lap':' laps'):'Target '+match.limit;
+      match.mode==='lava'?'Last standing':match.mode==='race'?match.limit+(match.limit===1?' lap':' laps'):'Target '+match.limit;
     this.modal('result','',
       '<small>'+arenaModes(match.map.id)[match.mode][0]+'   ·   '+summary+'</small><div class="stats">'+stats([['Kills',me.kills],['Streak',me.bestStreak],['XP','+'+gain]].map(([label,n])=>[split?'P1 '+label:label,n]))+'</div>'+
       (unlocks.length?'<p>'+unlocks.join(' · ')+'</p>':'')+
@@ -551,6 +613,16 @@ export class Lobby {
       secondary('exit',this.waiting?'Leave room':'Return to lobby')+'<div id="table"></div>',false);
     $('panel').querySelector('h2').textContent=title;
     this.scoreboard(match,me,true);
+    if(match.honors){
+      const awards=document.createElement('details');
+      awards.innerHTML='<summary>Match awards</summary>';
+      for(const [id,titles] of match.honors.awards){
+        const line=document.createElement('p');
+        line.textContent=match.players[id].name+' · '+titles.join(' · ');
+        awards.append(line);
+      }
+      $('table').after(awards);
+    }
     if($('again'))$('again').onclick=()=>this.action('start');
     $('exit').onclick=()=>this.action('exit');
     return win;

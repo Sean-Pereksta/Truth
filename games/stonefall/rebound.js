@@ -72,6 +72,16 @@ function tumble(m,b,dt){
 export function settle(m,dt){
   for(let i=m.spent.length-1;i>=0;i--){
     const b=m.spent[i];
+    // Retain the spent-object cap and pickup visibility on every client.
+    if(b.weapon===22||b.weapon===26){
+      const p=m.players[b.owner];
+      if(p?.hp&&Math.hypot(p.x-b.x,p.z-b.z,p.y+1-b.y)<1.64){
+        if(b.weapon===22)p.axes=Math.min(2,p.axes+1);
+        else if(p.weapon===26)p.cooldown=Math.min(.18,p.cooldown);
+        m.spent.splice(i,1);
+        continue;
+      }
+    }
     b.left-=dt;
     if(b.left<=0){m.spent.splice(i,1);continue;}
     for(let time=dt;time>1e-8&&!b.rest;time-=1/60)tumble(m,b,Math.min(time,1/60));

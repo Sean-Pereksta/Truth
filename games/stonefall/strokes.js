@@ -3,7 +3,8 @@ import {SPEAR,weaponSlot} from './loadouts.js';
 
 export const tints=[0xffc072,0xffe693,0xffb137,0xbc7eff,0xff732e,0xff6019,
   0xffc429,0x39baff,0xff8122,0x60eaff,0xff547b,0x26eaca,0xff591f,
-  0x57ff90,0xcf52ff,0xa09aff,0xffcd32,0x9950ff,0xffedb7];
+  0x57ff90,0xcf52ff,0xa09aff,0xffcd32,0x9950ff,0xffedb7,
+  0x54ffd9,0xff643a,0xffe38d,0xff9179,0xffb354,0x93ffdf,0xa9dfff,0xffe553,0x49cfff,0xdb8dff,0x45ffe3,0xffb39f];
 export const tintOf=(w,id)=>w===10&&id%2?0xa27bff:tints[w];
 
 // Trail vertices follow the equipped head through the actual wrist, elbow
@@ -48,7 +49,7 @@ export class Stroke {
     this.prev=t;this.weapon=weapon;this.swing=swing;
     const start=thrust?.055:swing===1?.21:.145;
     if(t<start||t>(thrust?.44:.78))return;
-    const heavy=weapon===5||weapon===8||weapon===17;
+    const heavy=weapon===5||weapon===8||weapon===17||weapon===20||weapon===23;
     const ttl=heavy?.146:.102;
     while(this.count&&time-stamps[this.count-1]>ttl)this.count--;
     if(t<(thrust?.28:.585)&&(!this.count||time-stamps[0]>=.005)){

@@ -93,7 +93,7 @@ export class Seats {
         if(i===0)this.controls.weapon=s.weapon;
         this.action('switch');
       }
-      input.charge=input.aim&&input.fire;
+      input.charge=!!input.charge||now.has(b.fire);
       if(consume)s.pending.clear();
     }
     return inputs;

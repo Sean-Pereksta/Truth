@@ -10,7 +10,9 @@ import {abilities} from './career.js';
 import {tintOf} from './strokes.js';
 import {attackerTeam,barrier,defender} from './siege.js';
 const teams=['Gold','Crimson'];
-const names={dom:'Domination',relic:'Capture the Relic',last:'Last Warrior',duel:'Gladiator Duel',infected:'Infected',race:'Parkour Race',siege:'Siege',zombies:'Rise of the Fallen',team:'Team Deathmatch',ffa:'Deathmatch',hill:'King of the Hill',gun:'Gun Game'};
+import {lavaHeight,spectate} from './caldera.js';
+import {strains,powers} from './outbreak.js';
+const names={lava:'The Floor Is Lava',dom:'Domination',relic:'Capture the Relic',last:'Last Warrior',duel:'Gladiator Duel',infected:'Infected',race:'Parkour Race',siege:'Siege',zombies:'Rise of the Fallen',team:'Team Deathmatch',ffa:'Deathmatch',hill:'King of the Hill',gun:'Gun Game'};
 const teal='#63efde',red='#ff7562',gold='#f4ca7c';
 const tau=Math.PI*2;
 function label(el,value) {
@@ -23,6 +25,13 @@ function circle(ctx,x,y,r) {
 function zoneColor(match,me) {
   return match.zoneTeam<0 ? gold : match.zoneTeam===me.team ? teal : red;
 }
+const counter={
+  champion:'Flank the shield',minotaur:'Dodge the charge',king:'Leave the fault line',
+  pharaoh:'Evade the sandstorm',queen:'Watch the ceiling',hydra:'Break both altar seals',
+  bone:'Break the armor',sickle:'Beware the surviving twin',specter:'Beware the surviving twin',
+  underworld:'Keep clear of fissures',legion:'Flank the formation',
+  dragon:'Strike after the fire fades',death:'Jump the expanding ring'
+};
 const siteLetter=c=>'ABC'[c.crystal];
 const underAttack=(c,time)=>c.hp>0&&c.hp<c.maxHp&&time-c.lastHit<2.5;
 
@@ -219,7 +228,7 @@ function radar(ctx,match,me,yaw,memory) {
     const dx=p.x-me.x,dz=p.z-me.z,d=Math.max(.01,Math.hypot(dx,dz));
     const hostile=match.isEnemy(me,p);
     const bearing=(-dx*Math.sin(yaw)-dz*Math.cos(yaw))/d;
-    const observed=hostile&&d<24&&bearing>(me.aim?.87:.74)&&
+    const observed=hostile&&!p.veiled&&d<24&&bearing>(me.aim?.87:.74)&&
       Math.abs(Math.atan2(p.y-me.y,d)-me.pitch)<(me.aim?.45:.66)&&match.visible(me,p);
     if(!hostile||observed){
       memory.set(p.id,{x:p.x,y:p.y,z:p.z,hostile,at:now,down:p.downed});
@@ -300,12 +309,16 @@ export class HUD {
     this.memory.clear();this.feed.replaceChildren();
     this.damage=this.marker=this.prize=this.recoil=this.scan=0;
     this.killer='';
+    this.arc=0;
+    this.reward.classList.remove('streak-call');
     this.current=-1;
     label(this.modeName,match.crystals?'Crystal Siege':names[match.mode]);
     this.fort.replaceChildren();label(this.amount,'');
     this.fort.classList.remove('breached');
-    this.hill.classList.remove('alert');
+    this.hill.classList.remove('alert','boss-life');
+    this.hud.classList.remove('wail','death-rite');
     this.hill.style.color='';
+    this.lastLife=0;
     if(match.crystals){
       for(const c of match.crystals){
         const badge=document.createElement('span');
@@ -340,6 +353,12 @@ export class HUD {
       this.damage=0;
       this.scan=0;
     }
+    if(e.target===me.id&&(e.type==='hit'||e.type==='impact')){
+      this.sourceAngle=Math.atan2(by.x-me.x,me.z-by.z);
+      this.arc=.68;
+      this.bearing.style.color=e.type==='hit'||e.broken?'#ff3c2b':'#67eaff';
+      this.bearing.style.setProperty('--weight',Math.min(1,.48+(e.damage||0)/155));
+    }
     if(e.type==='hit') {
       if(self) {
         this.marker=.22;
@@ -351,15 +370,16 @@ export class HUD {
       }
     }
     if(e.type!=='kill') return;
-    if(e.target===me.id) this.killer=by.name;
-    if(self) {
+    if(e.target===me.id) this.killer=e.lava?'Lava':by.name;
+    if(self&&e.target!==me.id) {
       this.marker=.38;
       this.hit.style.color=red;
       this.prize=1.9;
       const tag=e.headshot ? 'Headshot' : 'Eliminated';
       const streak=e.streak>1 ? '  ·  '+e.streak+' streak' : '';
       const progress=match.mode==='gun' && !match.over ? '  ·  '+WEAPONS[me.weapon].name : streak;
-      label(this.reward,tag+'  '+target.name+progress);
+      this.reward.classList.toggle('streak-call',!!e.announce);
+      label(this.reward,e.announce?e.announce+'  ·  '+target.name:tag+'  '+target.name+progress);
     }
     if(match.mode==='zombies'&&!self&&e.target!==me.id)return;
     const row=document.createElement('div');
@@ -370,8 +390,11 @@ export class HUD {
       return name;
     };
     const glyph=document.createElement('i');
-    glyph.innerHTML=icon(weaponIcon(e.weapon));
-    row.append(actor(by),glyph,actor(target));
+    glyph.innerHTML=e.lava?'<svg viewBox="0 0 24 24"><path d="M9 6 3 19h18L15 6m-6 5 3-2 3 2m-3-6V2M6 5 4 3m14 2 2-2"/></svg>':icon(weaponIcon(e.weapon));
+    glyph.title=e.lava?'Lava':WEAPONS[e.weapon]?.name||'Attack';
+    if(e.headshot){glyph.className='headshot';glyph.title+=' · Headshot';}
+    if(e.lava&&e.by===e.target)row.append(glyph,actor(target));
+    else row.append(actor(by),glyph,actor(target));
     if(self || e.target===me.id) row.className='personal';
     row.dataset.expires=match.time+4.5;
     this.feed.prepend(row);
@@ -428,26 +451,48 @@ export class HUD {
       label(this.hill,status+(distance>match.zoneRadius ? '  ·  '+Math.round(distance)+' m' : ''));
       this.hill.style.color=zoneColor(match,me);
     }
-    else if(!match.crystals)label(this.hill,objectiveLabel(match,me));
+    else if(!match.crystals&&!match.zstate)label(this.hill,objectiveLabel(match,me));
     const s=match.zstate;
     if(s){
       label(this.aScore,me.kills);label(this.bScore,s.remaining);
       label(this.clock,'W '+s.wave);label(this.target,s.pause?'Next '+Math.ceil(s.pause):'Left');
       const defense=s.variant==='siege'&&s.objective==='Protect central temple';
-      const detail=[defense?'Defend':s.objective,s.bossMax&&s.bossHp?Math.ceil(100*s.bossHp/s.bossMax)+'%':'',
+      const life=s.bossMax&&s.bossHp?Math.ceil(100*s.bossHp/s.bossMax):0;
+      const detail=[defense?'Defend':s.objective,life?life+'%':'',
         s.variant==='siege'?'Temple '+Math.ceil(s.temple/10)+'%':'',s.curse].filter(Boolean);
+      if(life&&!this.lastLife){
+        const kind=match.zombies.find(z=>z.boss&&z.hp)?.kind;
+        this.hill.dataset.counter=counter[kind]||'Prepare for battle';
+      }
+      this.hill.classList.toggle('boss-life',life>0);
+      if(life&&life!==this.lastLife)this.hill.style.setProperty('--life',life+'%');
+      this.lastLife=life;
+      this.hud.classList.toggle('wail',s.hazards.some(f=>f.kind==='wail'&&f.owner===me.id));
+      this.hud.classList.toggle('death-rite',s.boss==='The God of Death'&&life<=50&&life>0);
+      if(s.boss&&s.objective!==s.boss)detail.unshift(s.boss);
       label(this.hill,detail.join(' · '));
     }else if(match.mode==='race'){
       label(this.aScore,me.captures);label(this.bScore,Math.max(...match.players.map(p=>p.captures)));
       label(this.target,'Gates');
     }else if(match.crystals)label(this.target,'R'+match.state.round+' / 3');
     else if(['infected','siege'].includes(match.mode))label(this.target,match.mode==='infected'?'Alive':'Temple');
-    const powerName=abilities[me.ability]?.[0];
-    const info=[match.map.keep?keepLocation(me):'',s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
+    this.notice.classList.toggle('spectate',match.mode==='lava'&&!me.hp);
+    if(match.mode==='lava'){
+      label(this.target,'Alive');
+      if(!match.teamMode){label(this.aScore,match.scores[0]+match.scores[1]);label(this.bScore,match.players.length);}
+    }
+    this.hud.classList.toggle('scorched',match.mode==='lava'&&me.hp>0&&lavaHeight(match)>=me.y);
+    this.hud.classList.toggle('last-light',match.mode==='infected'&&match.scores[0]===1);
+    const powerName=match.mode==='infected'&&me.team?strains[me.strain]+' · '+powers[me.strain]:abilities[me.ability]?.[0];
+    const info=[match.mode==='infected'&&me.team&&me.shield?'Use · Change mutation':'',match.map.keep?keepLocation(me):'',s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
       powerName?powerName+(me.active>0?' active':me.abilityTime>0?' '+Math.ceil(me.abilityTime)+'s':' ready'):''];
     label(this.statusLine,info.filter(Boolean).join('  ·  '));
     const [early,late]=perfectWindow(me);
-    const ready=me.charge>=early&&me.charge<=late;
+    const spec=match.map.keep?armory.get(me.weapon):weaponStats(me.kit,me.weapon);
+    const ready=spec.speed?me.charge>=early&&me.charge<=late:me.charge>=Math.min(.74,.28+spec.cooldown*.35);
+    const actionHint=me.charge?(spec.speed?ready?'Perfect · release':me.weapon===24?'Drawing':'Focus':
+      ready?me.weapon===26?'Throw':'Heavy · release':'Windup'):me.weapon===22&&me.axes===0?'Refill · '+me.refill.toFixed(1)+'s':
+      me.weapon===25&&me.cooldown?'Reloading':'';
     this.reticle.style.color=ready?gold:me.charge?'#83e2fc':'';
     const shop=match.map.keep&&me.prompt?.includes('Use ·');
     this.prompt.classList.toggle('rack',!!shop);
@@ -458,7 +503,7 @@ export class HUD {
     const upstairs=match.mode==='siege'&&defender(match,me)&&me.hp&&countdown<=0&&!swap&&
       match.garrison?.some(s=>s.y>0&&Math.abs(me.y-s.y)<.2&&Math.hypot(me.x-s.x,me.z-s.z)<3.5);
     label(this.prompt,(shop&&me.reward?me.reward+'\n'+hint:hint)||me.reward||(me.reviveProgress?'Reviving '+Math.floor(me.reviveProgress*100)+'%':
-      match.time-me.parried<.65?'Parry':me.guard?'Guard':me.perfect?'Perfect release':ready?'Release':me.charge?'Focus':me.slide?'Sliding':
+      match.time-me.parried<.65?'Parry':me.guard?'Guard':me.perfect?'Perfect release':actionHint?actionHint:me.slide?'Sliding':
       upstairs?'Drop through the opening into the sanctum':''));
     this.energy.style.transform='scaleX('+me.stamina/100+')';
     this.scan-=dt;
@@ -489,7 +534,8 @@ export class HUD {
       this.gearIcon.innerHTML=icon(match.map.keep&&me.weapon===SUNBREAK?'dawnMaul':weaponIcon(me.weapon));
       label(this.gearName,gear.name+(gear.tier?' · '+ranks[gear.tier]:''));
     }
-    const power=Math.max(0,1-me.cooldown/(match.map.keep?armory.get(me.weapon):weaponStats(me.kit,me.weapon)).cooldown);
+    if(me.weapon===22)label(this.gearName,spec.name+' · '+(me.axes??2)+'/2');
+    const power=me.weapon===22&&me.axes===0?1-me.refill/2.1:Math.max(0,1-me.cooldown/spec.cooldown);
     this.cooldown.style.transform='scaleX('+power+')';
     this.weapon.classList.toggle('charging',me.cooldown>0);
 
@@ -501,8 +547,9 @@ export class HUD {
     if(this.prize) this.reward.style.opacity=Math.min(1,this.prize*4);
     this.hit.style.opacity=Math.min(1,this.marker*8);
     this.hurt.style.opacity=Math.min(1,this.damage*1.3+(low ? .34 : 0));
-    this.bearing.style.opacity=Math.min(1,this.damage*3.5);
-    if(this.damage) this.bearing.style.transform='translate(-50%,-50%) rotate('+(this.sourceAngle+look.yaw)+'rad)';
+    this.arc=Math.max(0,this.arc-dt);
+    this.bearing.style.opacity=Math.min(1,this.arc*3.5)*(this.profile?.direction??1);
+    if(this.arc) this.bearing.style.transform='translate(-50%,-50%) rotate('+(this.sourceAngle+look.yaw)+'rad)';
     this.hud.classList.toggle('focused',!!look.aim);
     const gap=(look.aim ? 4 : 7)+this.recoil*34+me.speed*.37;
     this.reticle.style.setProperty('--gap',gap.toFixed(1)+'px');
@@ -520,9 +567,9 @@ export class HUD {
         teams[me.team]+(defender(match,me)?' · Keep one crystal intact':' · Destroy crystals A, B and C'):
         match.map.keep?'A Armor · W Weapons · H Hammer · ◆ Gates':match.gates?defender(match,me)?'Defend · Hold Use inside to raise walls':'Break a door · Capture the temple':names[match.mode]);
     } else if(!me.hp) {
-      label(this.title,me.downed?'Down · '+Math.ceil(me.downed)+'s':s?'Return next wave':match.mode==='last'?'Out this round':
+      label(this.title,match.mode==='lava'?'Watching '+spectate(match,me).name:me.downed?'Down · '+Math.ceil(me.downed)+'s':s?'Return next wave':match.mode==='last'?'Out this round':
         match.mode==='siege'?'Respawn · '+(Math.max(1,Math.ceil(me.respawn*10-1e-6))/10).toFixed(1)+'s':'Return in '+Math.max(1,Math.ceil(me.respawn)));
-      label(this.subtitle,me.downed?'Crawl to an ally · Use to call for help':this.killer ? 'Eliminated by '+this.killer : 'Returning to the arena');
+      label(this.subtitle,match.mode==='lava'?'One life · '+(match.scores[0]+match.scores[1])+' left':match.mode==='infected'?'Use to change · '+strains[me.strain]+' / '+powers[me.strain]:me.downed?'Crawl to an ally · Use to call for help':this.killer ? 'Eliminated by '+this.killer : 'Returning to the arena');
     }
   }
 }
@@ -548,7 +595,7 @@ export class Views {
         root.append(el);
       }
       el.classList.toggle('controller',i>0||!keyboard);
-      const item=new HUD(el);
+      const item=new HUD(el);item.profile=this.profile;
       item.reset(m,m.players[id]);
       label(item.identity,split?'P'+(i+1)+'  ·  '+(i||!keyboard?'Pad '+(i+Number(!keyboard)):matchMedia('(pointer:coarse)').matches?'Touch':'Keys'):'');
       item.id=id;

@@ -20,6 +20,8 @@ function duel(weapon=0,blocks=[]){
 
 test('each cast retains its identity, rebounds away from the victim and cannot deal damage again',()=>{
   for(const weapon of ranged){
+    if(weapon===29)continue; // Returns in flight, tested separately.
+
     const m=duel(weapon),[p,q]=m.players;
     m.fire(p,weapon===15);
     const ids=m.projectiles.map(b=>b.id);
@@ -32,6 +34,7 @@ test('each cast retains its identity, rebounds away from the victim and cannot d
     }
     const hits=p.hits,events=m.events.length;
     assert.equal(hits,ids.length);
+    if(weapon===22)p.x=8; // Avoid automatic pickup while measuring bounce.
     const y=m.spent[0].y;
     settle(m,.06);
     assert.ok(m.spent[0].y>y);
@@ -107,4 +110,61 @@ test('every rendered cast keeps its mesh and fades independently, with no streak
   for(const w of ranged)assert.equal(fx.forms[w].geometry.attributes.fade.getX(0),.5);
   fx.update({projectiles:[],spent:[]},me,cam,2);
   assert.ok(fx.batches.every(b=>!b.visible));
+});
+
+test('a boomerang hits on both passes and a chain pulls without crossing cover',()=>{
+  for(const id of [29,30]){
+    const m=duel(id),[p,q]=m.players;
+    p.pitch=-.045;
+    q.z=-4;
+    m.fire(p);
+    for(let i=0;i<82;i++)m.step(1/60,[{},{}]);
+    assert.equal(m.projectiles.length,0);
+    assert.equal(p.hits,id===29?2:1);
+    if(id===30)assert.ok(q.z>0);
+    const wall=duel(id,[{x:0,z:2.5,w:6,d:.04,h:4}]);
+    wall.fire(wall.players[0]);
+    for(let i=0;i<82;i++)wall.step(1/60,[{},{}]);
+    assert.equal(wall.players[1].hp,150);
+    assert.equal(wall.projectiles.length,0);
+  }
+});
+
+test('attack windup commits on release, can be interrupted and breaks a late guard',()=>{
+  const hold={fire:true,charge:true},tick=1/60;
+  for(const kind of ['late','perfect','interrupted']){
+    const m=duel(20),[p,q]=m.players;
+    q.z=1.5;
+    for(let i=0;i<44;i++)m.step(tick,[hold,{guard:kind==='late'||i===43}]);
+    assert.equal(p.shots,0);
+    if(kind==='interrupted')m.hit(q,p,0,false,0,1,4);
+    m.step(tick,[{},{}]);
+    assert.equal(p.shots,kind==='interrupted'?0:1);
+    assert.equal(q.hp<150,kind==='late');
+    if(kind==='late')assert.ok(m.events.some(e=>e.broken));
+    if(kind==='perfect')assert.ok(p.stun&&m.events.some(e=>e.parry));
+    assert.ok(new Replica(duel(20)).receive(pack(m,m.events)));
+  }
+});
+
+test('javelin throw, bow draw, paired axes and new kit bits all replicate',()=>{
+  for(const id of [26,24,22]){
+    const m=duel(id),[p,q]=m.players,peer=new Replica(duel(id));
+    if(id===22){
+      m.fire(p);m.fire(p);m.fire(p);
+      assert.equal(m.projectiles.length,2);assert.equal(p.axes,0);
+    }else{
+      for(let i=0;i<48;i++)m.step(1/60,[{fire:true,charge:true},{}]);
+      m.step(1/60,[{},{}]);
+      assert.equal(m.projectiles.length,1);
+      assert.ok(m.projectiles[0].damage>WEAPONS[id].damage);
+    }
+    assert.ok(peer.receive(pack(m,m.events)));
+    assert.equal(peer.match.players[0].weapon,id);
+    assert.equal(peer.match.players[0].axes,p.axes);
+    for(let i=0;i<135;i++)m.step(1/60,[{},{}]);
+    assert.equal(p.axes,2);
+    assert.ok(peer.receive(pack(m)));
+    assert.ok(q.hp<150);
+  }
 });

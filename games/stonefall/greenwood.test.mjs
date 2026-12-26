@@ -34,7 +34,7 @@ test('Greenwood adds 50–75% more playable area and keeps every non-crystal rul
     assert.equal(m.blocks.some(b=>b.kind==='crystal'),mode==='siege');
     m.step(dt);
     assert.ok(!m.over);
-    assert.equal(m.map.id,map.id);
+    assert.equal(m.map.id,mode==='lava'?'caldera':map.id);
   }
   const coOp=game({mode:'zombies',variant:'siege'});
   assert.equal(coOp.gates.length,2);

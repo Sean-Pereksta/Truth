@@ -1,6 +1,7 @@
 // Each kind shares its body and joint buffers across the horde. Nearby
 // creatures have independent limbs. Distant ones bake into one mesh.
 import * as T from './three.module.js';
+import {hordeDebuts} from './zombies.js';
 import {MAX_HORDE} from './horde-size.js';
 import {shade} from './figures.js';
 import {undeadPose,armRotation} from './undead-pose.js';
@@ -10,6 +11,15 @@ import {Remains,fallenMaterial,FLESH,METAL,BONE,SCALE,CLOTH,WRAP,HIDE,LIGHT} fro
 
 const {sin,cos,PI,abs}=Math, TAU=2*PI;
 const colors={
+  hookmaster:[0x667a66,0x8e3e18,0xffc621],shieldbearer:[0x99afb5,0x825628,0xffadd5],
+  spider:[0x472653,0x52184e,0xff369e],necromancer:[0x827281,0x391357,0x4fff6e],
+  executioner:[0x784346,0x7f141e,0xff6321],burrower:[0xb49260,0x59301d,0xffbb24],
+  mimic:[0x994330,0x844623,0xff3426],banshee:[0x86a7b5,0x9ad2fe,0x98eeff],
+  colossus:[0x6c7480,0x734836,0xfc9522],champion:[0x879579,0x6c1e2a,0xfdf5a2],
+  king:[0x60211f,0x691f1d,0xff5107],queen:[0x563853,0x6e1b56,0xff1359],
+  bone:[0xdfd0ba,0x5c292b,0xffa712],sickle:[0x4a475d,0x5f1623,0xff510d],
+  specter:[0x5e9298,0x194351,0x31fafa],legion:[0x5b4854,0x8a2d20,0xffefbc],
+  dragon:[0x6b2112,0xc43716,0xffcb2b],death:[0x694874,0x24102f,0xdba4ff],
   forgotten:[0x678394,0x851c32,0x34ecff], ravenous:[0x9a8880,0x902432,0x89fbff],
   crawler:[0x87969d,0x454762,0x9cffec],climber:[0x889d9f,0x604877,0x8beeff],
   legionary:[0x638a93,0xa31d28,0x51faff],screamer:[0xc9aaa1,0x8e2c4f,0xff2d74],
@@ -45,7 +55,7 @@ function drape(p,cloth,rows,n,span=PI,rag=.05,trim){
 
 function skull(p,style,y,z){
   const {skin,cloth,eye,far,kind,armor}=style;
-  const royal=kind==='pharaoh', howl=kind==='screamer', hood=howl||kind==='shadow';
+  const royal=kind==='pharaoh', howl=kind==='screamer', hood=howl||['shadow','necromancer','death','specter','sickle','banshee'].includes(kind);
   const mask=skin;
   const at=[0,y,z], loc=(x,a,b)=>[x,y+a,z+b];
   if(far){
@@ -523,11 +533,112 @@ function arm(style,d){
   return p;
 }
 
-function model(kind,far){
+// Additional silhouettes are baked into the existing arm and body buffers.
+// Only the swaying wings and paired spider legs need their own joints.
+function regalia(body,s,broken){
+  const {kind:k,far,eye,cloth}=s,n=far?4:9;
+  if(['king','champion','death','legion','necromancer','banshee'].includes(k)){
+    for(let j=-2;j<=2;j++){
+      body.tube(k==='death'?dark:gold,[[.053*j,1.64,-.24],[.086*j,1.87-.01*abs(j),-.22],
+        [.144*j,(k==='death'?2.21:1.99)-abs(j)*.055,-.16]],[.041,.032,.001],n);
+    }
+    body.oval(eye,[0,1.76,-.267],[.027,.066,.019],undefined,n);
+  }
+  if(['sickle','specter','death','necromancer','banshee','legion'].includes(k)){
+    drape(body,cloth,[[.08,.495,.441,.22,.16],[.68,.36,.278,.159,.071],
+      [1.43,.227,.194,-.028,.048]],far?8:28,2.03,.184,eye);
+  }
+  if((k==='champion'||k==='bone')&&!broken||k==='colossus'){
+    for(const d of [-1,1])for(let j=0;j<4;j++)
+      body.tube(k==='bone'?ivory:gold,[[d*.27,1.29-.08*j,-.064],[d*.144,1.27-.085*j,-.264],
+        [0,1.2-.082*j,-.302]],[.069,.054,.031],n);
+  }
+  if(k==='bone'||k==='colossus'||k==='burrower'){
+    for(const d of [-1,1])for(let i=0;i<3;i++)
+      body.tube(bone,[[.21*d,1.3,.104*i],[d*(.45-.08*i),1.64,.23*i]],[.086,.001],n);
+  }
+  if(k==='executioner'||k==='king'){
+    body.rings(dark,[[1.42,.156,.127,-.182],[1.57,.144,.151,-.174],[1.7,.139,.146,-.17],[1.88,0,0,-.032]],n);
+    for(const d of [-1,1])body.oval(eye,[d*.05,1.596,-.317],[.035,.012,.018],undefined,n);
+  }
+}
+function weapon(arm,{kind:k,far,eye},d,broken){
+  const n=far?4:8;
+  if((k==='shieldbearer'||k==='champion')&&!broken&&d===-1){
+    arm.oval(gold,[.14,-.75,-.06],[.48,.08,.57],undefined,n*2);
+    arm.oval(iron,[.14,-.78,-.06],[.43,.09,.52],undefined,n*2);
+    arm.oval(eye,[.14,-.856,-.06],[.122,.061,.127],undefined,n);
+  }
+  if(d!==1)return;
+  if(k==='king'||k==='executioner'||k==='sickle'||k==='specter'||k==='death'||k==='champion'||k==='necromancer'){
+    const reaper=k==='sickle'||k==='specter'||k==='death';
+    arm.tube(k==='champion'?iron:leather,[[.04,-.69,.26],[.04,-.67,-1.01]],.034,n);
+    if(reaper)arm.tube(eye,[[.04,-.67,-.94],[.049,-.95,-1.099],[.065,-1.26,-.92],[.07,-1.44,-.57]],[.085,.09,.052,.001],n);
+    else if(k==='champion'){
+      arm.tube(gold,[[-.156,-.7,-.256],[.23,-.7,-.256]],.03,n);
+      arm.tube(ivory,[[.04,-.68,-.26],[.04,-.68,-.88],[.04,-.68,-1.16]],[.078,.068,.001],4);
+    }else if(k==='necromancer')arm.oval(eye,[.04,-.69,-1.03],[.125,.125,.125],undefined,n);
+    else for(const side of [-1,1])arm.patch(iron,[[0,-.69,-.67],[0,-.69,-.98],[0,-.69+.35*side,-1.14],[0,-.69+.399*side,-.83],[0,-.69+.32*side,-.52]]);
+  }
+  if(k==='hookmaster'){
+    arm.tube(iron,[[0,-.66,-.079],[0,-1.18,-.074],[0,-1.34,-.23],
+      [0,-1.24,-.407],[0,-1.05,-.35]],[.049,.04,.068,.043,.001],n);
+  }
+}
+function beast(body,style,bind){
+  const {kind,far,skin,cloth,eye}=style,dragon=kind==='dragon',n=far?5:16;
+  body.oval(skin,[0,.82,.35],[.43,.46,.75],undefined,n,.065);
+  body.oval(cloth,[0,1.21,-.13],[.352,.388,.383],undefined,n);
+  if(dragon){
+    body.tube(skin,[[0,.95,.4],[0,.81,1.05],[.23,.53,1.54],[.68,.42,1.89],[.72,.38,2.32]],[.32,.25,.17,.11,.001],n);
+    body.tube(skin,[[0,1.08,.21],[0,1.47,.065],[0,1.67,-.36],[0,1.54,-.82]],[.32,.26,.19,.13],n);
+    body.oval(dark,[0,1.569,-.57],[.213,.19,.33],undefined,n);
+    body.oval(eye,[0,1.52,-.84],[.121,.036,.05],undefined,n);
+  }
+  for(const d of [-1,1]){
+    for(let j=0;j<(dragon?1:3);j++)
+      body.oval(eye,[d*(.117+j*.044),dragon?1.64:1.35-.074*j,dragon?-.78:-.479],[.05,.044,.054],undefined,far?4:9);
+    body.tube(ivory,dragon?[[d*.151,1.67,-.42],[d*.29,1.94,.084]]:
+      [[.157*d,1.19,-.43],[d*.2,.94,-.58],[d*.041,.88,-.65]],dragon?[.084,.001]:[.071,.068,.001],n);
+    if(dragon){
+      const wing=new Remains(),hinge=[0,0,0],tip=[d*.61,.94,.09];
+      wing.tube(bone,[hinge,tip,[d*2.14,.33,.32]],[.106,.055,.002],n);
+      let last=[d*2.14,.33,.32];
+      for(let j=1;j<=6;j++){
+        const next=[d*(2.14-j*.33),.18-j*.075,.32+.25*j];
+        wing.patch(cloth,[hinge,tip,last,next]);
+        wing.tube(bronze,[tip,next],[.034,.004],far?3:6);last=next;
+      }
+      bind(wing,d*.22,1.17,0,'wing',d);
+    }
+    for(let row=0;row<2;row++){
+      if(dragon){
+        body.tube(skin,[[.21*d,.79,row*.72],[.29*d,.3,row*.67],[.37*d,.08,row*.49]],[.137,.112,.092],n);
+        continue;
+      }
+      const legs=new Remains();
+      for(let i=row;i<4;i+=2){
+        const a=(i-1.5)*.42,w=d*(.89-.388*abs(a));
+        legs.tube(skin,[[d*.084,0,a*.6],[w,.393,a],[w*1.21,-.292,a*1.38],[w*1.33,-.863,a*1.71]],
+          [.13,.103,.065,.003],n);
+        if(!far)legs.oval(bone,[w,.394,a],[.113,.128,.116],undefined,8);
+      }
+      bind(legs,0,.899,.27,'legs',d*(row?2:1));
+    }
+  }
+}
+function chest(body,far){
+  const corners=[[0,.47,.299],[.55,.47,.299],[.57,.45,.31],[1.03,.45,.31],[1.24,.334,.29],[1.24,0,0]];
+  body.rings(leather,corners,4,[0,0,0],[0,PI/4,0]);
+  for(const y of [.09,.54,1.05])body.rings(gold,[[y,.49,.32],[y+.054,.49,.32]],4,[0,0,0],[0,PI/4,0]);
+  for(const d of [-1,1])body.oval(shade(0xff4017,LIGHT),[d*.116,.614,-.227],[.037,.017,.02],undefined,far?4:10);
+}
+
+function model(kind,far,broken){
   const [c,s,e]=colors[kind]||colors.forgotten;
   const bull=kind==='minotaur',crawl=kind==='crawler',royal=kind==='pharaoh';
-  const width=bull||kind==='brute'||kind==='warden'?.327:kind==='ravenous'||kind==='climber'?.18:royal?.264:.238;
-  const armor=kind==='underworld'||kind==='warden'?iron:kind==='legionary'||bull||royal?bronze:null;
+  const width=bull||['brute','warden','king','bone','colossus'].includes(kind)?.327:kind==='ravenous'||kind==='climber'?.18:royal?.264:.238;
+  const armor=['underworld','warden','champion','shieldbearer','legion'].includes(kind)?iron:kind==='legionary'||bull||royal?bronze:null;
   const skin=shade(c,kind==='hydra'?SCALE:bull?HIDE:FLESH);
   const cloth=shade(s,kind==='hydra'?SCALE:CLOTH);
   const style={kind,far,skin,cloth,armor,eye:shade(e,LIGHT),width};
@@ -543,7 +654,9 @@ function model(kind,far){
       body.i.push(...p.i.map(i=>i+base));body.c.push(...p.c);body.uv.push(...p.uv);
     }
   };
-  if(kind==='hydra')hydra(body,style,bind);
+  if(kind==='chest')chest(body,far);
+  else if(['spider','queen','dragon'].includes(kind))beast(body,style,bind);
+  else if(kind==='hydra')hydra(body,style,bind);
   else{
     if(crawl){
       body.tube(skin,[[0,.27,.34],[0,.207,.149],[0,.296,-.064],[0,.364,-.173],[0,.454,-.305]],
@@ -566,6 +679,7 @@ function model(kind,far){
         body.oval(bronze,[.04,.44,.077],[.044,.018,.046],undefined,8);
       }
     }else torso(body,style);
+    regalia(body,style,broken);
     if(bull)minotaur(body,style,1.56,-.188);
     else skull(body,style,crawl?.497:royal?1.624:1.588,crawl?-.351:royal?-.126:-.172);
     for(const d of [-1,1]){
@@ -577,7 +691,8 @@ function model(kind,far){
         if(!far)trail.oval(dark,[d*.007,-.221,.636],[.053,.047,.116]);
         bind(trail,d*.094,.28,.2,'trail',d);
       }else if(!royal)bind(leg(style,d),d*.11,.83,0,'leg',d);
-      bind(arm(style,d),d*width,crawl?.362:1.297,crawl?-.193:-.069,'arm',d);
+      const hand=arm(style,d);weapon(hand,style,d,broken);
+      bind(hand,d*width,crawl?.362:1.297,crawl?-.193:-.069,'arm',d);
     }
   }
   const geo=body.geometry();
@@ -597,10 +712,23 @@ function model(kind,far){
 
 export class HordeView {
   constructor(parent){this.parent=parent;this.batches=new Map();}
-  batch(kind,far){
-    const key=kind+(far?'-far':'');
+  prime(wave){
+    if(this.primed===wave||!globalThis.requestIdleCallback)return;
+    this.primed=wave;
+    const hints=hordeDebuts(wave),expires=performance.now()+6500;
+    // Never build an entire set of models in a single frame. Intermissions
+    // also occur on slow devices where there may be no safe idle deadline.
+    const next=deadline=>{
+      if(this.primed!==wave||performance.now()>expires)return;
+      if(deadline.timeRemaining()>5)this.batch(...hints.shift());
+      if(hints.length)requestIdleCallback(next);
+    };
+    if(hints.length)requestIdleCallback(next);
+  }
+  batch(kind,far,broken=false){
+    const key=kind+(far?'-far':'')+(broken?'-cracked':'');
     if(!this.batches.has(key)){
-      const parts=model(kind,far), material=fallenMaterial(far);
+      const parts=model(kind,far,broken), material=fallenMaterial(far);
       for(const part of parts){
         const m=part.mesh=new T.InstancedMesh(part.geo,material,MAX_HORDE);
         m.count=0;m.visible=false;m.frustumCulled=false;
@@ -620,21 +748,44 @@ export class HordeView {
     for(const z of list){
       const fall=falls?.[z.id]||0;
       if(z.hidden||fall>=1||visible&&!visible(z,fall))continue;
-      const far=!z.boss&&observers.every(p=>(p.x-z.x)**2+(p.z-z.z)**2>range*range);
-      const kind=Object.hasOwn(colors,z.kind)?z.kind:'forgotten';
-      const pose=undeadPose(z,time,attacks[z.id],fall,reactions?.[z.id]);
+      let far=!z.boss;
+      if(far)for(const p of observers)if((p.x-z.x)**2+(p.z-z.z)**2<=range*range){far=false;break;}
+      const kind=z.kind==='mimic'&&z.action==='summon'?'chest':Object.hasOwn(colors,z.kind)?z.kind:'forgotten';
+      const broken=(kind==='bone'||kind==='champion'||kind==='shieldbearer')&&z.hp<=z.maxHp*.5;
+      // Distant rigs have no independently animated limbs. Retain smooth
+      // translation and a cheap gait, using the full pose for special moves.
+      const pose=far&&!fall&&!z.action&&!z.climb&&!z.displayClimb&&!reactions?.[z.id]?
+        {x:z.x,y:z.y+.021*Math.sin(time*6+z.id),z:z.z,yaw:z.yaw,roll:0,pitch:0,
+          scale:kind==='crawler'?1:z.scale,emerge:1,crawl:kind==='crawler'}:
+        undeadPose(z,time,attacks[z.id],fall,reactions?.[z.id]);
       const {phase,stride,scale,swing,chant,face,limp,emerge,grip,cycle,reach,pull,tilt,lean,crawl,reaction}=pose;
       pt.position.set(pose.x+(shiftX?.[z.id]||0),pose.y,pose.z+(shiftZ?.[z.id]||0));
       pt.rotation.set(pose.pitch,pose.yaw,pose.roll,'YXZ');
       pt.scale.setScalar(scale*(1-Math.pow(fall,5)));
       pt.scale.y*=emerge;
+      if(kind==='burrower'&&z.action==='stunned')pt.scale.y*=.21;
+      if(kind==='chest')pt.rotation.set(0,z.yaw,0);
+      if(z.boss&&fall){
+        // The assembled parts share their final collapse so split views
+        // always see the same defeat even when looking from opposite sides.
+        if(kind==='death'||kind==='specter'||kind==='sickle'){
+          pt.rotation.y+=fall*PI*1.3;
+          pt.position.y+=1.14*sin(PI*fall);
+          pt.scale.x*=1-fall;pt.scale.z*=1-fall;
+        }else if(kind==='queen'||kind==='dragon'){
+          pt.rotation.z+=fall*PI*.94;pt.position.y+=sin(fall*PI)*1.51;
+        }else if(kind==='bone'||kind==='champion'||kind==='legion'){
+          pt.scale.y*=1-.53*fall;
+          pt.rotation.x-=.6*fall;
+        }
+      }
       if(!z.boss&&!crawl)pt.scale.x*=1+.076*sin(4.2*z.id);
       pt.updateMatrix();
       // A sun-bleached cloth, warm ochre and colder iron read differently
       // in a crowd. The same tint stays with one spawn on every client.
       const clothTone=[0xdddfff,0xffdfbf,0xd9ffee,0xffffff][z.id%4];
       tint.set(z.phase===2?0xff9463:z.action==='stunned'?0xb0beff:z.boss?0xffffff:clothTone);
-      for(const part of this.batch(kind,far)){
+      for(const part of this.batch(kind,far,broken)){
         const {mesh,side}=part;
         if(mesh.count===mesh.instanceMatrix.count)continue;
         if(part.part==='body'){
@@ -646,6 +797,8 @@ export class HordeView {
         }
         else{
           joint.position.set(part.x,part.y,part.z);
+          if(part.part==='wing')joint.rotation.set(.04,side*.2,side*(.22+sin(phase*2)*.49-1.8*fall));
+          if(part.part==='legs')joint.rotation.set(.135*stride*side-.63*grip,.072*stride,.088*sin(phase+side)+Math.sign(side)*1.73*fall);
           if(part.part==='leg')joint.rotation.set(-lean+.49*stride*side+grip*(.18-.23*side*reach)+(reaction?.side===side?.57*limp:0),0,side*(.084+.09*grip));
           if(part.part==='trail'){
             // The legs trail passively until the last hip clears the lip.

@@ -14,6 +14,8 @@ import {lightHands} from './daylight.js';
 import {Stroke,tintOf} from './strokes.js';
 import {Ordnance} from './ordnance.js';
 import {armory,SUNBREAK} from './forsaken.js';
+import {MutationEffects} from './mutations.js';
+import {spectate} from './caldera.js';
 import {buildWorld} from './world.js';
 import {getMap,RUNG_SPACING,FIRST_RUNG} from './maps.js';
 
@@ -40,7 +42,7 @@ const Y=new T.Vector3(0,1,0);
 const colors=[0x32f3e5,0xff5536,0xffc553];
 const relics=['Thunderstone','Phoenix Sling','Club of Atlas','Obsidian Meteor',
   'Frostbound Stone','Echoing Fang',"Sun God\'s Wrath",'The Eye of Ra'];
-const quality={low:[1,680000,9],medium:[1.2,1200000,14],high:[1.75,2350000,19],ultra:[2,4000000,26]};
+const quality={competitive:[1,1050000,12],low:[1,680000,9],medium:[1.2,1200000,14],high:[1.75,2350000,19],ultra:[2,4000000,26]};
 
 // Coarse view cones for the shared instance batches. Include a generous
 // margin for the arm span, bob, hit kick and camera roll. Each creature
@@ -193,6 +195,7 @@ export class ArenaView {
     this.local=[];
     this.actors=new T.Group();
     this.scene.add(this.actors);
+    this.mutations=new MutationEffects(this.actors);
     this.foreground=new T.Scene();
     this.handcam=new T.PerspectiveCamera(65,1,this.cam.near,this.cam.far);
     const light=this.handLight=new T.DirectionalLight(0xffe0b9,2.8);
@@ -271,7 +274,8 @@ export class ArenaView {
     if(this.sceneKey===key)return;
     this.sceneKey=key;
     this.map=id;
-    this.quality=this.settings.quality;
+    this.quality=this.settings.quality==='competitive'?'low':this.settings.quality;
+    this.pressure=0;
     this.prepared=null;
     this.world?.dispose();
     this.renderer.shadowMap.enabled=this.quality!=='low';
@@ -359,11 +363,19 @@ export class ArenaView {
         id:i,hp:1,kind:['climber','legionary','forgotten','brute','plaguebearer'][i],scale:i===3?1.35:1,
         x:-3+i*1.39,y:0,z:-3.15-.47*i+.73*Math.sin(.58*t+i),yaw:Math.PI,speed:1.6
       })):[],[{x:0,z:0}],t,11,this.attacks);
-      this.world.update(t,null);
+      const lava=profile.mode==='lava';
+      if(lava){
+        this.lavaCam??=new T.PerspectiveCamera(54,1,.1,300);
+        const c=this.lavaCam;
+        c.aspect=cam.aspect;c.updateProjectionMatrix();
+        c.position.set(30*Math.sin(.045*t+.67),19,30*Math.cos(.045*t+.67));
+        c.lookAt(0,5,0);
+      }
+      this.world.update(t,lava?{time:77+13*Math.sin(t*.15),duration:150}:null);
       this.renderer.setRenderTarget(this.thumb);
       this.renderer.clear();
       this.renderer.shadowMap.needsUpdate=true;
-      this.renderer.render(this.scene,cam);
+      this.renderer.render(this.scene,lava?this.lavaCam:cam);
       this.renderer.setRenderTarget(null);
       this.portrait.background=this.thumb.texture;
     }
@@ -465,10 +477,10 @@ export class ArenaView {
   }
   burst(q){
     const w=q.weapon,parry=q.type==='impact'&&q.target!=null;
-    const heavy=w===4||w===5||w===8||w===17||q.damage&&!q.hp;
+    const heavy=w===4||w===5||w===8||w===17||w===20||w===23||q.broken||q.damage&&!q.hp;
     const splinters=q.type==='impact'&&q.damage>0;
     const crystal=splinters&&this.crystalSiege;
-    const tint=q.tint=parry?0xc9faff:crystal?0x66eeff:splinters?0xffb451:tintOf(w,q.by)??0xffdc81;
+    const tint=q.tint=q.broken?0xff8527:q.parry?0xfff7a3:parry?0xc9faff:crystal?0x66eeff:splinters?0xffb451:tintOf(w,q.by)??0xffdc81;
     q.size=parry?1.18:heavy?1.39:q.type==='hit'?1:splinters?.89:.58;
     if(q.body||w!=null||splinters){
       q.motif=crystal?motif(9,false,false):motif(w,parry,splinters);
@@ -476,7 +488,7 @@ export class ArenaView {
       q.sign=q.melee?(this.strikes[q.by]?.swing===1?1:-1):Math.random()<.5?1:-1;
       q.angle=(q.melee?-.18:.075)+.74*(Math.random()-.5);
     }
-    q.floor=w===8||w===17;
+    q.floor=w===8||w===17||w===23;
     q.lifetime=q.floor?.36:q.body?.19:.235;
     if(q.melee){
       this.hitStop[q.by]=heavy?.054:.032;
@@ -487,14 +499,14 @@ export class ArenaView {
       q.local.born=q.born;
       if(q.target<this.bumps.length)this.bumps[q.target]=.76;
     }
-    const count=(this.quality==='low'?6:12)*q.size;
+    const count=(this.pressure?4:this.quality==='low'?6:12)*q.size;
     for(let i=0;i<count&&this.bits.length<256;i++){
       const a=i*2.39996+q.z,speed=(1+Math.random()*3)*q.size;
       const frost=crystal||w===9,up=frost||w===12||splinters;
       this.bits.push({x:q.x,y:q.y,z:q.z,born:q.born,
         vx:Math.cos(a)*speed,vy:(Math.random()-(up?.14:.39))*7,vz:Math.sin(a)*speed,
         life:.09+Math.random()*(frost?.51:q.body?.14:.32),width:frost||splinters?.034:.016,
-        color:i%4===1?0xfff1cf:tint});
+        color:q.melee&&q.type==='hit'&&i%3===0?0xa42226:i%4===1?0xfff1cf:tint});
     }
   }
   effects(match,me) {
@@ -558,7 +570,7 @@ export class ArenaView {
       attack:this.attacks[p.id],swing:this.strikes[p.id]?.swing,dead:this.falls[p.id],aim:+!!p.aim,pitch:p.pitch,
       crouch:p.crouch,slide:p.slide,climb:p.displayClimb??p.climb,
       climbProgress:p.displayClimbProgress??p.climbProgress??0,
-      air:p.grounded===false,verticalSpeed:p.vy,landing:p.landing,guard:p.guard,downed:p.downed,
+      air:p.grounded===false,verticalSpeed:p.vy,landing:p.landing,guard:p.guard,downed:p.downed,charge:p.charge,cooldown:p.cooldown,
       reviving:p.reviveProgress>0,mastery:p.mastery,relic:relics.indexOf(p.relic),
       win:match.over&&!this.attacks[p.id]&&match.winner===(match.teamMode?p.team:p.id)
     };
@@ -574,7 +586,7 @@ export class ArenaView {
     const t=this.clock+=dt;
     this.soloPose=null;
     const range=(quality[this.quality]||quality.medium)[2];
-    this.world.update(t,match);
+    this.world.update(t,match,this.pressure);
     this.displaceX?.fill(0);this.displaceZ?.fill(0);
     // A strike freezes just the attacking rig at contact, never the clock
     // or another player's simulation. Age debris once for every camera.
@@ -630,13 +642,13 @@ export class ArenaView {
         // fighter still needs a full rig for the other players' views.
         const state=this.views[id]??={jog:0,aim:0,height:eye(p)};
         const floor=smoothSteps(state,p,dt);
-        const solo=players.length===1&&p===players[0];
+        const solo=players.length===1&&p===players[0]&&!match.finishCam;
         const pose=this.pose(p,t,match,solo);
         if(solo)this.soloPose=pose;
         else {
           const u=this.model(this.units,id,p,match.teamMode?p.team:1,this.actors);
           u.pose=pose;
-          const radius=range*(this.split?.51:.64);
+          const radius=range*(this.split?.51:.64)*(this.pressure>=2?.77:1);
           u.farPanels=distantPanels(p,players,radius,u.farPanels);
           pose.far=!this.warmRigs&&u.farPanels===(2<<players.length)-2;
           pose.farPanels=this.warmRigs||pose.far?0:u.farPanels;
@@ -647,8 +659,10 @@ export class ArenaView {
           const turn=facing-u.root.rotation.y;
           u.root.rotation.y=u.shown&&dt?u.root.rotation.y+Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-23*dt)):facing;
           u.shown=u.show;
-          if(u.show){
-            u.update(pose,dt);
+          if(u.show&&(!pose.far||!this.pressure||this.attacks[id]||!p.hp||t>=(u.poseAt||0))){
+            const elapsed=Math.min(.1,t-(u.poseTime??(t-dt)));
+            u.poseAt=t+.048;u.poseTime=t;
+            u.update(pose,elapsed);
             // Three uploads deformation textures on the first actual draw.
             // Bind faces, skirts and capes in the opening frame even when
             // another player spawns outside every local view.
@@ -658,6 +672,7 @@ export class ArenaView {
                 this.warmRigs.push(o);
               }
             });
+            match.finishPose?.(u,id);
             u.stroke.update(pose,!!this.warmRigs);
           }
         }
@@ -673,6 +688,7 @@ export class ArenaView {
       this.shade.setMatrixAt(n++,this.tmp.matrix);
     }
     this.shade.count=n;
+    if(match.zstate?.pause>0)this.horde.prime(match.zstate.wave+1);
     this.horde.update(match.zombies,players,match.time,range,this.attacks,this.falls,this.reactions,visible,this.displaceX,this.displaceZ);
     this.arena.update(match,t);
   }
@@ -690,9 +706,9 @@ export class ArenaView {
     v.jog+=dt*me.speed*2.05;
     v.glide=(v.glide||0)+(Number(!!me.slide)-(v.glide||0))*(1-Math.exp(-15*dt));
     v.aim+=(Number(!!look.aim)-v.aim)*(1-Math.exp(-15*dt));
-    const bump=this.bumps[me.id],kick=this.attacks[me.id],dead=this.falls[me.id];
+    const shake=this.settings.shake??1,bump=this.bumps[me.id]*shake,kick=this.attacks[me.id],dead=this.falls[me.id];
     const bob=me.grounded&&!me.slide?.023*Math.sin(v.jog)*me.speed/7:0;
-    const pose=this.soloPose||this.units[me.id].pose;
+    const pose=match.finishCam?this.units[me.id].pose:this.soloPose||this.units[me.id].pose;
     const progress=pose.climb?pose.climbProgress:0;
     const climb=Math.sin(progress*Math.PI)**2;
     const height=eye(me);
@@ -704,13 +720,22 @@ export class ArenaView {
       : me.landing?Math.min(1,me.landing*5)*.091:0;
     const roll=ladder ? .006*Math.sin(pose.ladderPhase) : .012;
     cam.position.set(me.x,(v.floorY??me.y)+Math.max(.29,v.height+bob-sink-1.04*dead),me.z);
-    cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009+(ladder ? .076 : -.029)*climb,
+    cam.rotation.set((look.pitch??me.pitch)+bump*.02+Math.sin(kick*TAU)*.009*shake+(ladder ? .076 : -.029)*climb,
       look.yaw??me.yaw,.05*bump+.16*dead+.052*v.glide+roll*climb,'YXZ');
-    const contact=this.contacts?.[me.id]||0;
+    if(this.localPrediction){cam.position.x=this.localPrediction.x;cam.position.z=this.localPrediction.z;}
+    const contact=(this.contacts?.[me.id]||0)*shake;
     if(contact)cam.rotation.x+=Math.sin(contact*8)*contact*.028;
     if(kick&&weaponSlot(me.weapon)===2){
       const tilt=pose.swing===1?-1:pose.swing===2||me.weapon===SPEAR?0:1;
-      cam.rotation.z+=tilt*Math.sin(kick*TAU)*.026;
+      cam.rotation.z+=tilt*Math.sin(kick*TAU)*.026*shake;
+    }
+    if(match.finishCam){
+      const c=match.finishCam;
+      cam.position.set(c.x,c.y,c.z);cam.lookAt(c.tx,c.ty,c.tz);
+    }else if(match.replayCam){
+      const q=match.replayCam,scale=1.3/(Math.hypot(q.vx,q.vy,q.vz)||1);
+      cam.position.set(q.x-q.vx*scale,q.y-q.vy*scale+.25,q.z-q.vz*scale);
+      cam.lookAt(q.x+q.vx*.1,q.y+q.vy*.1,q.z+q.vz*.1);
     }
     const aspect=w/h;
     const fov=65-15*v.aim+Math.max(me.sprint?4:0,6*v.glide)*(1-v.aim)+Math.min(14,Math.max(0,(1.13-aspect)*24));
@@ -720,12 +745,13 @@ export class ArenaView {
       cam.updateProjectionMatrix();this.handcam.updateProjectionMatrix();
     }
     const range=(quality[this.quality]||quality.medium)[2];
+    this.mutations?.render(match,me,t);
     this.status.begin();
     let n=0;
     for(const p of match.players) {
       const u=this.units[p.id];
-      if(p===me){if(u)u.root.visible=false;continue;}
-      u.root.visible=u.show&&!(match.mode==='race'&&Math.hypot(me.x-p.x,me.y-p.y,me.z-p.z)<.8);
+      if(p===me){if(u)u.root.visible=!!match.finishCam;continue;}
+      u.root.visible=u.show&&!(p.veiled&&p.team!==me.team)&&!(match.mode==='race'&&Math.hypot(me.x-p.x,me.y-p.y,me.z-p.z)<.8);
       if(!u.root.visible||(!p.hp&&!p.downed))continue;
       const enemy=match.isEnemy(me,p);
       if(enemy&&!match.visible(me,p))continue;
@@ -754,7 +780,7 @@ export class ArenaView {
     shadows.autoUpdate=false;
     if(index===0&&t>=this.nextShadow) {
       const rate=this.quality==='ultra'?30:this.quality==='high'?20:12;
-      this.nextShadow=t+1/(this.scale<.85?rate*.6:rate)-.0001;
+      this.nextShadow=t+1/(this.pressure>=2?rate*.45:this.scale<.85?rate*.6:rate)-.0001;
       shadows.needsUpdate=true;
     }
     // All cameras share the same pose matrices. Only the objective markers
@@ -769,7 +795,7 @@ export class ArenaView {
     if(this.split&&!shadows.needsUpdate)this.world?.frameTiles?.(cam);
     renderer.render(this.scene,cam);
     this.scene.matrixWorldAutoUpdate=true;
-    if(me.hp||me.downed){
+    if((me.hp||me.downed)&&!match.replayCam&&!match.finishCam){
       for(const h of this.local)if(h)h.root.visible=false;
       const h=this.model(this.local,index,me,match.teamMode?me.team:0,this.foreground,false,true);
       const mastery=match.map?.keep?[0,10,20,25,25][armory.get(me.weapon).tier]:this.settings.mastery?masteryLevel(this.settings.mastery[me.weapon]):me.mastery;
@@ -787,7 +813,13 @@ export class ArenaView {
     // Resizing clears the drawing buffer. Do it before drawing the new frame.
     this.adapt(dt);
     const players=Array.isArray(meOrIds)?meOrIds.map(p=>typeof p==='number'?match.players[p]:p):[meOrIds];
-    const looks=Array.isArray(lookOrArray)?lookOrArray:[lookOrArray];
+    const looks=Array.isArray(lookOrArray)?lookOrArray.slice():[lookOrArray];
+    if(match.mode==='lava'&&!match.replayCam)players.forEach((p,i)=>{
+      if(!p.hp){
+        players[i]=spectate(match,p);looks[i]=players[i];
+        if(i===0)this.localPrediction=null;
+      }
+    });
     const renderer=this.renderer;
     const tiles=panels(players.length,layout,innerWidth,innerHeight);
     this.split=players.length>1;
@@ -826,14 +858,25 @@ export class ArenaView {
     if(dt>.027)this.slowFrames++;
     if(this.elapsed>=1) {
       const rate=this.frames/this.elapsed;
-      const target=this.quality==='low'?30:this.quality==='medium'?45:60;
+      const preferred=this.settings?.quality==='competitive'?120:this.quality==='ultra'?90:60;
+      // Avoid chasing unreachable refresh rates on a 60 Hz display.
+      const target=Math.min(preferred,Math.max(60,this.peakHz||0));
+      this.peakHz=Math.max(this.peakHz||0,rate);
       // Growing buffers stalls the driver. Recover only after six stable
       // seconds, and leave some headroom for the extra pixels. In particular,
       // a split view hovering just under 45 Hz shouldn't keep upscaling.
-      const spare=rate>Math.min(54,target*1.1)&&this.slowFrames<=this.frames*.046;
+      const spare=rate>target*.93&&this.slowFrames<=this.frames*.046;
       this.fastWindows=spare?this.fastWindows+1:0;
-      const raise=rate>target*1.2?.09:.06;
-      const change=rate<target*.60?-.18:rate<target*.84?-.09:this.fastWindows>=6?raise:0;
+      const raise=rate>target*1.2?.1:.075;
+      this.pressure??=0;
+      const slow=rate<target*.87||this.slowFrames>this.frames*.12;
+      let change=0;
+      if(slow&&this.pressure<2)this.pressure++;
+      else if(slow&&(rate<target*.72||this.scale>.84))change=rate<target*.60?-.18:-.09;
+      else if(this.fastWindows>=6){
+        if(this.scale<1)change=raise;
+        else {this.pressure=Math.max(0,this.pressure-1);this.fastWindows=0;}
+      }
       const desired=this.scale+change;
       const scale=change>0&&desired>=.97?1:Math.max(.62,Math.min(1,desired));
       if(change)this.fastWindows=0;

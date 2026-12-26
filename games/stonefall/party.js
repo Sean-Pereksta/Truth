@@ -1,10 +1,11 @@
+import {encode,expand} from './wire.js';
 // Private, host-authoritative rooms. The solo game never loads the signaling client.
 import {cleanBuild} from './build.js';
 import {validKit} from './loadouts.js';
 
 // Room IDs isolate incompatible snapshot layouts before a guest joins.
-// Version 14 changes the Citadel landings, shop layout and player HP limits.
-const PREFIX = 'stonefall-v14-';
+// Version 15 adds the expanded arsenal, mutations and periodic keyframes.
+const PREFIX = 'stonefall-v15-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';
@@ -44,6 +45,7 @@ export function cleanName(value) {
 export function cleanInput(data) {
   const axis = (n, limit = 1) => Number.isFinite(n) ? Math.min(limit, Math.max(-limit, n)) : 0;
   return {
+    ...(Number.isSafeInteger(data.ack)&&data.ack>0?{ack:data.ack}:{}),
     forward: axis(data.forward), right: axis(data.right),
     yaw: Number.isFinite(data.yaw) ? data.yaw % (2 * Math.PI) : 0,
     pitch: axis(data.pitch, Math.PI / 2),
@@ -249,7 +251,12 @@ export class Party {
       this.playing = true;
       this.emit({type: 'start', settings: msg.settings});
     } else if (this.playing && msg.round === this.round) {
-      if (msg.type === 'frame' && msg.snapshot) this.emit({type: 'frame', snapshot: msg.snapshot});
+      if(msg.type==='frame'&&msg.snapshot){
+        const f=msg.snapshot;
+        if(f.base==null)this.keyframe=f;
+        const snapshot=f.base==null?f:expand(f,this.keyframe);
+        if(snapshot)this.emit({type:'frame',snapshot});
+      }
       if (msg.type === 'menu') {
         this.playing = false;
         this.emit({type: 'menu'});
@@ -273,13 +280,15 @@ export class Party {
     this.clearInputs();
     this.playing = true;
     this.round++;
+    this.keyframe=null;
     this.siegePhase=0;
     for (const link of this.clients.keys()) send(link, {type: 'start', round: this.round, settings});
   }
 
   sendFrame(snapshot) {
     if (!this.playing || !this.isHost) return;
-    const message = {type: 'frame', round: this.round, snapshot};
+    const packet=encode(snapshot,this.keyframe);
+    const message = {type:'frame',round:this.round,snapshot:packet};
     // Deliver the first frame of each break and side swap even if ordinary
     // motion samples are being skipped. Keep the room and seat IDs intact.
     let replaceable=!snapshot.over;
@@ -291,6 +300,11 @@ export class Party {
         replaceable=false;
       }
     }
+    if(snapshot.extra&&packet===snapshot){
+      this.keyframe=snapshot;
+      replaceable=false;
+    }
+    if(snapshot.events?.some(e=>e[0]==='kill'||e[0]==='spawn'))replaceable=false;
     for (const link of this.clients.keys()) send(link, message, replaceable);
   }
 

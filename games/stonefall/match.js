@@ -3,6 +3,9 @@
 import {WEAPONS, SPEAR, weaponSlot, validKit, slotWeapon, startSlot, weaponStats, traits} from './loadouts.js';
 export {WEAPONS};
 
+import {flightLead} from './forecast.js';
+import {ascend,flood} from './caldera.js';
+import {mutate,pickStrain,outbreak} from './outbreak.js';
 import {KeepRoutes} from './keep-routes.js';
 import {armory,owns,equipRack,suitFor,suitHP} from './forsaken.js';
 import {arenaWeather} from './maps.js';
@@ -146,7 +149,7 @@ export class Match {
     this.difficulty=difficulty;
     this.skill=SKILL[difficulty] || SKILL.normal;
     this.seed=seed>>>0;
-    this.teamMode=['team','hill','dom','relic','last','siege','infected','zombies'].includes(mode);
+    this.teamMode=mode==='lava'&&options.limit>100||['team','hill','dom','relic','last','siege','infected','zombies'].includes(mode);
     this.state=objectives(map,count);
     this.restriction=!map.keep&&[0,1,2].includes(options.restriction)?options.restriction:-1;
     this.zombies=[];
@@ -171,11 +174,11 @@ export class Match {
     this.blocks=map.blocks.map(b=>({...b,x0:b.x-b.w/2,x1:b.x+b.w/2,z0:b.z-b.d/2,z1:b.z+b.d/2,
       base:b.base||0,disabled:b.station!=null ? mode!=='zombies'||map.stations[b.station].type==='barricade' : !!b.disabled}));
     initFort(this);
-    this.routes=map.keep?new KeepRoutes(this):new Routes(this.blocks,map);
+    this.routes=mode==='lava'?null:map.keep?new KeepRoutes(this):new Routes(this.blocks,map);
     const names=NAMES.filter(n=>n!==name);
     for (let id=0;id<count;id++) {
       const selected=mode!=='gun' && validKit(kits?.[id]);
-      const kit=selected ? kits[id] : id>=this.humans && mode!=='gun' && mode!=='race' ? botKit(id-this.humans) : 0;
+      const kit=selected ? kits[id] : id>=this.humans && mode!=='gun' && mode!=='race' ? botKit(id-this.humans+7*(seed&1)) : 0;
       const config=options.bots?.[id]||{};
       const botIndex=(id-this.humans)%botArmor.length;
       const build=cleanBuild(options.builds?.[id]??(id<this.humans?null:{
@@ -195,6 +198,12 @@ export class Match {
       const initial=selected ? startSlot(kit) : id ? id%3 : clamp(weapon|0,0,2);
       this.spawn(p,initial);
       this.players.push(p);
+    }
+    if(mode==='lava'){
+      for(const p of this.players){
+        this.scores[p.team]++;
+        p.yaw=Math.atan2(p.x,p.z);p.pitch=.17;
+      }
     }
     if(mode==='race'){
       // Start each runner on the same approach. Racers can pass through each other.
@@ -254,7 +263,12 @@ export class Match {
   }
   spawn(p,slot) {
     this.equip(p,slot);
-    const maxHp=this.map.keep?suitHP(suitFor(p.armor),p.blessings):BASE_HP;
+    if(this.mode==='infected'&&p.team){
+      if(!p.human||p.strain==null||[3,6].includes(p.strain)&&this.players.some(q=>p!==q&&q.team&&q.hp&&q.strain===p.strain))pickStrain(this,p);
+      p.veiled=false;
+      p.morph=p.rally=p.abilityTime=0;
+    }
+    const maxHp=p.strain===3?200:this.map.keep?suitHP(suitFor(p.armor),p.blessings):BASE_HP;
     const guard=this.garrison&&defender(this,p);
     const spawns=guard?this.garrison:this.map.spawns;
     let best=-Infinity, at=spawns[0];
@@ -276,7 +290,7 @@ export class Match {
     Object.assign(p,{
       x:at.x,y:at.y||0,z:at.z,yaw:this.entrance(at),pitch:0,
       vx:0,vy:0,vz:0,speed:0,hp:maxHp,maxHp,cooldown:0,shield:1.5,respawn:0,swing:-1,
-      active:0,guard:0,guardWait:0,charge:0,perfect:0,stun:0,chill:0,burn:0,push:null,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
+      active:0,guard:0,guardWait:0,guardAt:null,axes:2,refill:0,buffer:0,charge:0,chargeLock:false,firing:false,strikeStyle:null,guardHeld:false,parried:-100,perfect:0,stun:0,chill:0,burn:0,push:null,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
       brain:{think:this.random()*.13, way:null, target:-1, seen:false,
         wait:0,errorX:0,errorY:0,strafe:p.role%2 ? -1 : 1, shift:0}
     });
@@ -291,14 +305,27 @@ export class Match {
 
   action(p,input,dt){
     for(const k of ['guard','guardWait','active','abilityTime','stun','perfect','swap','chill'])p[k]=Math.max(0,(p[k]||0)-dt);
+    if(!input.fire)p.chargeLock=false;
+    if(p.refill>0&&(p.refill-=dt)<=0){p.axes=2;p.refill=0;}
+    p.buffer=input.fire&&!p.firing?.12:Math.max(0,p.buffer-dt);
+    p.firing=!!input.fire;
     const armor=armorOf(this,p), guardCost=armor===5?6:12;
     if(input.guard&&!p.guardHeld&&!p.guardWait&&p.stamina>=guardCost&&!p.stun&&!p.climb){
-      p.guard=armor===1?.31:.24;p.guardWait=.8;p.stamina-=guardCost;p.rest=.8;
+      p.guardAt=this.time;p.guard=armor===1?.31:.24;p.guardWait=.8;p.stamina-=guardCost;p.rest=.8;
+    }
+    // Hold after the initial parry window for a sustained, stamina-limited block.
+    if(input.guard&&p.guardHeld&&p.guard&&!p.stun&&!p.climb){
+      p.stamina=Math.max(0,p.stamina-dt*(p.weapon===27?5:12));
+      p.rest=.6;
+      p.guard=p.stamina?Math.max(p.guard,.07):0;
+      p.guardWait=Math.max(p.guardWait,.5);
     }
     p.guardHeld=!!input.guard;
-    if(input.ability&&!p.abilityHeld&&p.ability&&!p.abilityTime&&!p.stun)activate(this,p);
-    p.abilityHeld=!!input.ability;
+    if(!(this.mode==='infected'&&p.team)&&input.ability&&!p.abilityHeld&&p.ability&&!p.abilityTime&&!p.stun)activate(this,p);
+
     p.moveScale=(p.active&&p.ability==='wind'?1.22:1)*(this.mode==='infected'&&p.team?1.2:1)*(p.chill?.68:1);
+    if(this.mode==='infected')mutate(this,p,input,dt);
+    p.abilityHeld=!!input.ability;
     const slot=this.mode==='infected'&&p.team?2:this.restriction>=0?this.restriction:input.weapon;
     if(this.mode!=='gun'&&Number.isInteger(slot)&&slot>=0&&slot<=2){
       let next=slotWeapon(p.kit,slot);
@@ -313,31 +340,66 @@ export class Match {
       }
       if(next!==p.weapon){
         // Quick swaps shorten recovery, never shorten the attack's own cooldown.
-        if(p.cooldown>0)p.swap=p.perk==='swift'?0:.13;
+        if(p.cooldown>0)p.swap=p.perk==='swift'?0:.085;
         if(this.map.keep)equipRack(p,next);
         else {p.weapon=next;p.charge=0;}
       }
     }
+    if(p.weapon===19)p.moveScale*=1.08;
     this.walk(p,input,dt);
     if(this.mode==='zombies')zombieAction(this,p,input,dt);
     if(this.gates)defend(this,p,input,dt);
-    if(this.mode==='race'||p.climb||p.guard||p.guardWait>.42||p.stun||p.swap||!p.hp){p.charge=0;return;}
-    const ranged=this.stats(p).speed>0;
-    const release=p.charge>0&&!input.aim;
-    // Focus and hold attack to time a release. Ordinary hip fire remains immediate.
-    if(input.aim&&input.fire&&ranged&&!p.cooldown&&input.charge){
+    if(this.mode==='race'||p.climb||p.stun||p.swap||!p.hp){p.charge=0;return;}
+    if(p.guard||p.guardWait>.42){
+      p.charge=0;
+      if(p.guard&&input.fire&&!p.cooldown&&p.stamina>=15&&(p.weapon===27||p.sprint&&weaponSlot(p.weapon)===2)){
+        p.guard=0;p.stamina-=15;p.buffer=0;
+        this.fire(p,false,input,'bash');
+      }
+      return;
+    }
+    const w=this.stats(p),ranged=w.speed>0;
+    if(p.cooldown||p.chargeLock)return;
+    // Tap to swing. All three input devices send charge while physically
+    // pressed. A latched tap (or explicit Focus melee) resolves immediately.
+    const draw=p.weapon===24||(!ranged&&!input.aim);
+    if(input.fire&&input.charge&&(draw||ranged&&input.aim)){
       p.charge+=dt;
       if(p.charge<1.15)return;
     }
-    if((input.fire||release||p.charge>0)&&!p.cooldown){
+    if(input.fire||p.buffer||p.charge>0){
       const [early,late]=perfectWindow(p);
       const timed=ranged&&p.charge>=early&&p.charge<=late;
       if(timed)p.perfect=.65;
-      this.fire(p,timed,input);p.charge=0;
+      const heavy=!ranged&&p.charge>=Math.min(.74,.28+w.cooldown*.35);
+      this.fire(p,timed,input,heavy?'heavy':'light');
+      p.buffer=p.charge=0;
     }
   }
-  fire(p,timed=false,input) {
-    const weapon=p.weapon, w=this.stats(p);
+  fire(p,timed=false,input,style='light') {
+    const weapon=p.weapon;
+    let w=this.stats(p);
+    if(this.mode==='gun'&&weapon===30)w={...w,damage:80,cooldown:1.35};
+    const heavy=style==='heavy', bash=style==='bash';
+    const thrown=weapon===26&&heavy;
+    if(bash)w={...w,damage:weapon===27?40:26,range:2.08,cooldown:.73,speed:0};
+    else if(thrown)w={...w,damage:w.damage*1.52,speed:30+19*p.charge,range:44,cooldown:1.74};
+    else if(weapon===24){
+      const pull=Math.min(1,p.charge/.76);
+      w={...w,speed:w.speed*(.65+.52*pull),range:w.range*(.55+.45*pull),damage:w.damage*(.65+.68*pull)};
+    }else if(!w.speed){
+      const counter=weapon===27&&this.time-p.parried<.9;
+      const leap=!p.grounded&&(input?.jump||p.vy<-1);
+      const scale=heavy?1.48:counter?1.5:leap?1.16:p.slide?1.12:1;
+      if(heavy&&weapon===19)shove({x:p.x+Math.sin(p.yaw),z:p.z+Math.cos(p.yaw)},p,1.4);
+      if(scale!==1)w={...w,damage:w.damage*scale,range:w.range+(heavy&&weapon===19?1.4:0),
+        cooldown:w.cooldown*(heavy?1.2:1)};
+    }
+    if(weapon===22&&!bash){
+      if(!p.axes)return;
+      if(!--p.axes)p.refill=2.1;
+    }
+    p.strikeStyle=style;
     p.cooldown=w.cooldown*(p.active&&p.ability==='haste'?.75:1);
     if(weapon!==13)p.noise=Math.max(p.noise,armorOf(this,p)===8?.475:.95);
     p.shots++;
@@ -345,16 +407,17 @@ export class Match {
     const x=p.x,y=p.y+eye(p),z=p.z;
     const shot={type:'shot',by:p.id,weapon,x,y,z};
     this.events.push(shot);
+    if(thrown){shot.swing=0;shot.swingMs=500;}
     if (!w.speed) {
-      if(weapon===SPEAR) {
+      if(weapon===SPEAR||weapon===26||weapon===21&&input?.aim){
         shot.swing=0;
-        shot.swingMs=Math.round(p.cooldown*960);
+        shot.swingMs=weapon===SPEAR?Math.min(1100,Math.round(p.cooldown*960)):500;
         return thrust(this,p,shot,w);
       }
       // Sample the direction at the start of a real swing, never on a
       // cooldown tick. Neutral attacks cycle through all three animations.
       const side=input?.right||0;
-      p.swing=input?.aim?2:side<-.45?0:side>.45?1:(p.swing+1)%3;
+      p.swing=heavy||bash||input?.aim||input?.jump?2:p.slide?1:side<-.45?0:side>.45?1:(p.swing+1)%3;
       shot.swing=p.swing;
       shot.swingMs=Math.round(Math.min(.52,p.cooldown*.96)*1000);
       let closest=w.range, target=null,contact=null;
@@ -379,10 +442,23 @@ export class Match {
         closest=d; target=q; contact=null;
       }
       if(!target)strikeGate(this,p,w,shot);
+      if(!bash&&(weapon===21||heavy&&(weapon===28||weapon===23))){
+        // Sweep only exposed foes. Hammer shock and flail spin can reach
+        // behind the wielder. A halberd cleaves the front arc only.
+        let left=weapon===21?2:6;
+        for(const q of this.actors()){
+          if(q===target||!q.hp||q.shield||q.hidden||!this.isEnemy(p,q))continue;
+          if(Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)>w.range||!this.visible(p,q))continue;
+          if(weapon===21&&Math.abs(angle(Math.atan2(x-q.x,z-q.z)-p.yaw))>1.32)continue;
+          this.hit(p,q,weapon,false,q.x,q.y+.9,q.z,w.damage*.54,true);
+          if(!(--left)||p.weapon!==weapon||this.over||p.stun)return;
+        }
+      }
       if (target) {
         const hp=target.hp;
         const point=contact||swingContact(p,target);
-        this.hit(p,target,weapon,false,point.x,point.y,point.z,w.damage);
+        const back=weapon===19&&Math.cos(target.yaw-Math.atan2(target.x-x,target.z-z))<-.45;
+        this.hit(p,target,weapon,false,point.x,point.y,point.z,w.damage*(back?1.55:weapon===21&&closest<1.4?.64:1));
         if(target.hp<hp&&p.hp){
           if(weapon===11){replenish(p,18);p.slideCooldown=0;}
           if(weapon===14)heal(p,Math.min(9,hp-target.hp));
@@ -412,7 +488,7 @@ export class Match {
       const heading=yaw+(count===2?(i?1:-1)*(timed?.007:.026):count===3?(i-1)*.068:0);
       const damage=w.damage*(timed?(weapon===7?1.4:1.15):1)*(count===3&&i!==1?.35:1);
       p.lastCast=++this.serial;
-      this.projectiles.push({id:p.lastCast,owner:p.id,weapon,x,y,z,damage,
+      this.projectiles.push({lead:flightLead(this,p,input),id:p.lastCast,owner:p.id,weapon,x,y,z,damage,
         refund:timed&&weapon===6?p.cooldown*.5:0,quietBonus:timed&&weapon===13,stagger:timed&&weapon===1,
         originX:x,originZ:z,
         vx:-Math.sin(heading)*planar,vy:Math.sin(pitch)*w.speed,vz:-Math.cos(heading)*planar,left:w.range/w.speed});
@@ -423,9 +499,15 @@ export class Match {
     // Retire any remaining projectiles on promotion so each stage needs its
     // own elimination and the leaderboard stays in step with the loadout.
     if (this.mode==='gun' && weapon!==by.weapon) return false;
+    if(weapon===29&&s.returning){
+      const rx=by.x-x,ry=by.y+eye(by)-y,rz=by.z-z,d=Math.hypot(rx,ry,rz);
+      if(!by.hp||d<=Math.max(.47,42*dt))return false;
+      s.vx=rx*42/d;s.vy=ry*42/d;s.vz=rz*42/d;
+    }
     // A range modifier can place the end of travel between ticks.
     dt=Math.min(dt,s.left);
-    const dx=s.vx*dt,dy=s.vy*dt-DROP*dt*dt/2,dz=s.vz*dt;
+    const gravity=weapon===29?0:weapon===25?3:DROP;
+    const dx=s.vx*dt,dy=s.vy*dt-gravity*dt*dt/2,dz=s.vz*dt;
     let t=y+dy<=SHOT ? (SHOT-y)/dy : Infinity;
     if (Math.abs(x+dx)>=this.edge) t=Math.min(t,(Math.sign(dx)*this.edge-x)/dx);
     if (Math.abs(z+dz)>=this.edge) t=Math.min(t,(Math.sign(dz)*this.edge-z)/dz);
@@ -439,8 +521,11 @@ export class Match {
       if(entry<t) {t=entry;wall=b;}
     }
     let target=null,headshot=false;
-    for (const q of this.actors()) {
-      if (!q.hp || !this.isEnemy(by,q)) continue;
+    // Don't concatenate the horde once per projectile per tick.
+    const seated=this.players.length;
+    for(let i=0;i<seated+this.zombies.length;i++){
+      const q=i<seated?this.players[i]:this.zombies[i-seated];
+      if (!q.hp || !this.isEnemy(by,q)||s.skip===q.id) continue;
       if(q.kind==='crawler'){
         const bound=CRAWLER_REACH+SHOT;
         if(Math.abs(q.x-x)>Math.abs(dx)+bound||Math.abs(q.z-z)>Math.abs(dz)+bound||
@@ -474,15 +559,19 @@ export class Match {
       this.events.push({type:'impact',by:owner,weapon,x:s.x,y:s.y,z:s.z});
       return s.left>0 && (elapsed===dt || this.advance(s,dt-elapsed));
     }
-    s.vy-=DROP*dt;
+    s.vy-=gravity*dt;
     s.left-=dt;
     if (t<=1) {
-      rebound(this,s,target,wall);
+      if(weapon!==29||s.returning)rebound(this,s,target,wall);
       if (target && !target.shield) {
         const hp=target.hp;
         const boost=weapon===16?1+Math.min(24,Math.hypot(s.x-s.originX,s.z-s.originZ))/60:1;
+        if(s.venom)target.chill=1.8;
         this.hit(by,target,weapon,headshot,s.x,s.y,s.z,s.damage*boost);
         if(target.hp<hp){
+          if(weapon===30&&target.hp&&!target.boss&&by.hp&&this.visible(by,target)){
+            shove(by,target,-Math.max(0,Math.min(4.2,dist(by,target)-1)));
+          }
           if(target.hp&&s.stagger)target.stun=Math.max(target.stun,.1);
           if(target.hp&&weapon===3&&target.isZombie)chill(this,target,.2);
           if(weapon===9)chill(this,target,1.1);
@@ -492,25 +581,50 @@ export class Match {
       }
       else if(target||!batter(this,by,wall,s.damage,s.x,s.y,s.z,weapon))
         this.events.push({type:'impact',by:owner,weapon,x:s.x,y:s.y,z:s.z});
-      return false;
+      if(weapon!==29||s.returning)return false;
+    }
+    if(weapon===29&&!s.returning){
+      // Pass through the first victim and allow a second contact only
+      // on the return trip. Never pierce cover.
+      if(target)s.skip=target.id;
+      if((!target&&t<=1)||s.left<=0){
+        s.returning=true;s.left=1.25;s.skip=null;
+        if(t<=1){s.x=x;s.y=y;s.z=z;}
+      }
     }
     return s.left>0;
   }
   hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage,secondary=false) {
-    if(!q.hp||this.over)return;
+    if(!q.hp||this.over||this.mode==='lava'&&this.time*150<this.duration*20)return;
     const burning=secondary&&weapon===EMBER;
-    if(!burning&&q.guard>0&&(weapon===SPEAR||dist(p,q)<=3.4)&&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
-      this.events.push({type:'impact',by:p.id,target:q.id,weapon,x,y,z});
-      p.stun=.45;p.cooldown=Math.max(.45,p.cooldown||0);
-      q.guard=0;q.guardWait=.38;q.parried=this.time;
-      if([0,3].includes(armorOf(this,q)))replenish(q,8);
-      return;
+    const melee=weaponSlot(weapon)===2&&!(weapon===26&&dist(p,q)>3.4);
+    const heavy=melee&&p.strikeStyle==='heavy';
+    if(!burning&&q.guard>0&&(melee||q.weapon===27||weapon===30||dist(p,q)<=3.4)
+        &&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
+      const parry=q.guardAt==null||this.time-q.guardAt<=(armorOf(this,q)===1?.205:.135);
+      const drain=(heavy?42:16)*(weapon===20?2.5:weapon===23?1.4:1)*(q.weapon===27?.54:q.weapon===19?1.7:1);
+      const broken=!parry&&q.stamina<drain;
+      this.events.push({type:'impact',by:p.id,target:q.id,weapon,x,y,z,parry,broken});
+      if(parry){
+        if(melee||dist(p,q)<=3.4){
+          p.stun=.45;p.cooldown=Math.max(.45,p.cooldown||0);
+        }
+        q.guard=0;q.guardWait=.38;q.parried=this.time;
+        if([0,3].includes(armorOf(this,q)))replenish(q,8);
+        return;
+      }
+      q.stamina=Math.max(0,q.stamina-drain);q.rest=.85;
+      if(broken){
+        q.guard=0;q.guardWait=1;q.stun=.51;baseDamage*=.68;
+      }else if(weapon===28)baseDamage*=.46;
+      else return;
     }
     let power=baseDamage*(headshot?1.5:1);
+    if(this.mode==='lava')power*=.26+.74*(this.time/this.duration)**2;
     const armor=armorOf(this,q);
     if(!this.horde?.magic&&weapon===17&&(p.hp<p.maxHp*.5||q.hp<q.maxHp*.5))power*=1.35;
-    if(armor===6&&power>=55)power*=.88;
-    if(armor===7&&weaponSlot(weapon)===2)power*=.88;
+    if(armor===6&&power>=55&&weapon!==23)power*=.88;
+    if(armor===7&&melee&&weapon!==23)power*=.88;
     if(armor===11&&q.hp<q.maxHp*.5)power*=.85;
     if(q.active&&q.ability==='ward')power*=.6;
     if(this.mode==='zombies')power=zombieDamage(this,p,q,power,headshot,burning,weapon);
@@ -520,7 +634,8 @@ export class Match {
       p.hits++;
       if(p.active&&p.ability==='siphon')heal(p,Math.round(damage*.15));
       if(damage>0&&!q.shield&&this.isEnemy(p,q)){
-        if(WEAPONS[weapon].push&&damage<q.hp)shove(p,q,WEAPONS[weapon].push);
+        if(melee&&p.strikeStyle==='bash'&&damage<q.hp){shove(p,q,1.48);q.stun=.25;}
+        else if(WEAPONS[weapon].push&&damage<q.hp)shove(p,q,WEAPONS[weapon].push*(heavy?1.65:1));
         if(weapon===5||weapon===3){
           q.stamina=Math.max(0,q.stamina-(weapon===5?12:6));
           q.rest=Math.max(q.rest,.55);
@@ -533,6 +648,7 @@ export class Match {
         }
       }
     }
+    if(damage&&!burning&&q.charge>0){q.charge=0;q.chargeLock=true;q.buffer=0;}
     q.hp-=damage;
     q.lastHit=this.time;
     q.attacker=p.id;
@@ -552,7 +668,11 @@ export class Match {
     p.bestStreak=Math.max(p.streak,p.bestStreak);
     this.events.push({...event,type:'kill',streak:p.streak});
     if(this.mode==='zombies')return zombieKill(this,p,q);
-    if(this.mode==='infected'&&p.team)q.team=1;
+    if(this.mode==='infected'&&p.team){
+      q.team=1;
+      if(q.strain==null)pickStrain(this,q);
+    }
+    if(this.mode==='lava'){q.respawn=0;return;}
     if(this.mode==='last')q.respawn=0;
     if(this.mode==='relic')this.state.carriers=this.state.carriers.map(id=>id===q.id?-1:id);
     if (this.mode==='team') {
@@ -664,7 +784,11 @@ export class Match {
         if (opening) this.equip(p);
       }
       if (!p.hp) {
-        if(this.mode==='last')continue;
+        if(this.mode==='last'||this.mode==='lava')continue;
+        if(this.mode==='infected'&&p.team){
+          if(request?.use&&!p.pickHeld)pickStrain(this,p);
+          p.pickHeld=!!request?.use;
+        }
         if(this.mode==='zombies'){
           if(p.downed){
             const input=request||{};
@@ -683,11 +807,14 @@ export class Match {
         p.hp=Math.min(p.maxHp,p.hp+Math.floor(p.regen));
         p.regen%=1;
       }
-      const input=request ?? (p.id ? this.bot(p,dt) : {});
+      const input=request ?? (p.id ? this.mode==='lava'?ascend(this,p,dt):this.bot(p,dt) : {});
+      if(!request&&p.id&&this.mode==='infected'&&p.team&&!p.abilityTime)input.ability=!!p.brain.seen||p.strain===5;
       this.action(p,input,dt);
       if (this.over || this.state.intermission) return;
     }
-    for(const q of this.actors())if(q.push||q.burn){
+    for(let i=0;i<this.players.length+this.zombies.length;i++){
+      const q=i<this.players.length?this.players[i]:this.zombies[i-this.players.length];
+      if(!q.push&&!q.burn)continue;
       stepImpact(this,q,dt);
       if(this.over)return;
     }
@@ -706,11 +833,20 @@ export class Match {
       }
     }
     for (let i=this.projectiles.length-1;i>=0;i--) {
-      if (!this.advance(this.projectiles[i],dt)) this.projectiles.splice(i,1);
+      const shot=this.projectiles[i];
+      let alive=true;
+      while(shot.lead>0&&alive&&!this.over){
+        const slice=Math.min(dt,shot.lead);
+        shot.lead-=slice;
+        alive=this.advance(shot,slice);
+      }
+      if (!alive||!this.over&&!this.advance(shot,dt)) this.projectiles.splice(i,1);
       if (this.over || this.state.intermission) return;
     }
     if(this.mode==='zombies')return stepZombies(this,dt,inputs);
+    if(this.mode==='lava')return flood(this,dt);
     tickObjectives(this,dt);
+    if(this.mode==='infected')outbreak(this);
     if (!this.over && this.remaining<=1e-8) this.endOnTime();
   }
 }

@@ -1,4 +1,17 @@
 const paths = {
+  daggers:'M4 20l4-4m-3-2 5 5M7 16 16 5l6-3-3 6-9 9M4 3l4 2 3 4-3 3-3-4zM13 15l4 4m2-5-5 5m3-2 4 4',
+  battleAxe:'M3 21 19 4M11 4Q4 3 3 11l7-2 5 5-2 7q8-2 7-8Z',
+  halberd:'M2 22 17 7l-1-3 6-2-2 6-3-1M10 14l6 5q6-3 5-8l-6-1M5 16l3 3',
+  throwingAxe:'M7 21 16 4M9 4q5 4 12 4l1-6-13 1ZM1 9h7M2 13h4m-3 4h2',
+  warHammer:'M2 19l9-9 3 3-9 9ZM6 6l5-5 12 12-6 5ZM9 9l6-5m-2 9 6-5',
+  bow:'M2 4q18-4 18 18ZM2 22 21 3M16 3h5v5M4 17v3h3',
+  crossbow:'M2 21l3-6 13-13 4 4-15 15zM3 2q16 2 19 19L9 15Z',
+  javelin:'M2 22 18 6m-4 0 8-4-4 8ZM5 13l6 6M5 16l3 3',
+  swordShield:'M3 4l6-2 6 2v7q0 4-6 7-6-3-6-7zM9 5v10M16 14 20 3l2 4-4 9m-4-2 7 3m-4-2-2 6',
+  flail:'M2 22l9-13 3 2-10 11ZM11 9 9 6 12 3l4 1M19 6l3 3-1 4-5 1-2-5ZM18 4v2m5 7-2-1',
+  boomerang:'M3 19 8 4Q9 1 12 4l10 12q0 4-4 2L11 11 7 21q-4 2-4-2Z',
+  hook:'M4 20l4-4 1 1-4 4zM7 17l6-6q-3-8 3-9 7 0 5 7l-3 4-4-4h4M4 13l3-3',
+
   sun:'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3',
   wave:'M2 9c4 3 5-5 10-2s6 2 10-1M2 14c4 3 5-5 10-2s6 2 10-1M2 19c4 3 5-5 10-2s6 2 10-1',
   eclipse:'M18 4a9 9 0 1 0 2 14A10 10 0 0 1 18 4ZM18 8v6m-3-3h6',
@@ -46,7 +59,7 @@ const paths = {
   close:'M5 5l14 14M5 19 19 5',check:'M4 12l5 5L20 6'
 };
 const weaponIcons=['rock','sling','club','shard','heavySling','warClub','sunDisc','stormSling','dawnMaul','frostOrb','twinComets',
-  'tidebreaker','emberSeed','whisperSling','thornScepter','starfall','daybreakSling','eclipseHammer','spear'];
+  'tidebreaker','emberSeed','whisperSling','thornScepter','starfall','daybreakSling','eclipseHammer','spear','daggers','battleAxe','halberd','throwingAxe','warHammer','bow','crossbow','javelin','swordShield','flail','boomerang','hook'];
 export function weaponIcon(id){return weaponIcons[id]??'rock';}
 export function icon(name) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(paths[name]||paths.combat)+'"/></svg>';

@@ -24,7 +24,7 @@ function cast(m){
 }
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' vs '+b);
 
-test('all seven direct melee attacks ease to different distances without changing walking speed',()=>{
+test('all direct melee attacks ease to different distances without changing walking speed',()=>{
   const distances=[];
   for(const id of slotItems[2]){
     const m=duel(id),[p,q]=m.players;
@@ -42,8 +42,8 @@ test('all seven direct melee attacks ease to different distances without changin
     ticks(long,1,.25);
     near(long.players[1].z,q.z);
   }
-  assert.equal(new Set(distances).size,7);
-  assert.equal(Math.max(...distances),WEAPONS[SPEAR].push);
+  assert.equal(new Set(distances).size,slotItems[2].length);
+  assert.equal(Math.max(...distances),WEAPONS[23].push);
 });
 
 test('a shove travels away from the attacker, stops at thin cover and resets on spawn',()=>{

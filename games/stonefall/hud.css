@@ -340,3 +340,48 @@
 @media(max-height:600px),(max-width:660px){
   [data-part=prompt].rack{font-size:11px;padding:4px 8px}
 }
+
+/* Use the objective strip so telegraphs never cover the aiming point. */
+.undead [data-part="hill"].boss-life {
+  color:#ffedc9;min-width:min(50cqw,345px);max-width:74cqw;
+  text-wrap:balance;white-space:normal;line-height:1.12;
+  background:linear-gradient(90deg,#2c1626cf,#241021ef 45%,#2c1626cf);
+  border:1px solid #ac744b;border-bottom:6px solid #261321;
+  box-shadow:0 0 0 1px #211315,0 6px 19px #100311af;
+}
+.undead [data-part="hill"].boss-life::after {
+  content:"";position:absolute;left:0;bottom:-5px;height:5px;
+  width:var(--life);transition:width .12s linear;
+  background:linear-gradient(90deg,#b41835,#ff6540 91%,#ffe5ab);
+  box-shadow:0 0 9px #fb453672;
+}
+.undead .screen.death-rite::before{background:radial-gradient(ellipse,transparent 31%,#921ed358 92%)}
+.undead .screen.wail::before{background:radial-gradient(ellipse,transparent 17%,#a1d9e32a 27%,#180b2ece 72%);backdrop-filter:saturate(.2)}
+.undead [data-part="hill"].boss-life::before {
+  content:attr(data-counter);
+  position:absolute;top:calc(100% + 10px);left:50%;width:max-content;max-width:min(72cqw,34em);
+  transform:translateX(-50%);padding:.57em 2em;
+  font:700 clamp(12px,2.6cqh,21px)/1.12 var(--strong);letter-spacing:.13em;color:#ffe4ab;
+  background:linear-gradient(90deg,transparent,#27151bde 16%,#27151bde 84%,transparent);
+  animation:boss-warning 3.6s both;
+}
+@keyframes boss-warning {
+  0%{opacity:0;clip-path:inset(0 48%)}
+  14%,80%{opacity:1;clip-path:inset(0)}
+  100%{opacity:0;clip-path:inset(0)}
+}
+@container (max-height:340px) {
+  .undead [data-part="hill"].boss-life {font-size:11px;max-width:66cqw;padding:3px 9px}
+  .undead [data-part="hill"].boss-life::before {display:none}
+}
+@media(prefers-reduced-motion:reduce) {
+  .undead [data-part="hill"].boss-life::before {animation-timing-function:steps(1,end)}
+}
+.screen.scorched::before{box-shadow:inset 0 -5vh 12vh #ff3600cc,inset 0 0 5vh #ffae31;animation:lava-glow .65s infinite alternate}
+.screen.last-light::before{background:radial-gradient(ellipse at center,transparent 50%,#99145347 85%,#ff582b60)}
+.screen.last-light [data-part=hill]{color:#ffe2ac;border-color:#fa7257;background:#500f26d6}
+@keyframes lava-glow{to{opacity:.6}}
+@media(prefers-reduced-motion:reduce){.screen.scorched::before{animation:none}}
+#hud [data-part=notice].spectate{top:auto;bottom:14%;transform:translateX(-50%);width:auto;max-width:75%;padding:.55em 1.5em}
+#hud [data-part=notice].spectate strong{font-size:clamp(15px,2vw,25px)}
+#hud [data-part=notice].spectate span{font-size:12px}

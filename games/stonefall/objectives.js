@@ -1,3 +1,4 @@
+import {lavaLabel} from './caldera.js';
 import {defender} from './siege.js';
 // Ground objectives are cylinders. Crossing a balcony overhead doesn't count.
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -120,7 +121,8 @@ export function objectiveLabel(m,p){
     case 'dom':return s.points.map((q,i)=>'ABC'[i]+' '+(q.progress?Math.round(q.progress*100)+'%':q.owner<0?'open':q.owner===t?'ours':'lost')).join('   ·   ');
     case 'race':return 'Gate '+(s.race[p.id]+1)+' / '+s.checkpoints.length+'   ·   Lap '+Math.min(m.limit,s.laps[p.id]+1)+' / '+m.limit;
     case 'last':return s.intermission?'Next round in '+Math.ceil(s.intermission):'Round '+s.round+'   ·   One life';
-    case 'infected':return t?'Convert all survivors':'Survive until time runs out';
+    case 'lava':return p.hp?lavaLabel(m,p):'Spectating';
+    case 'infected':return m.scores[0]===1?'Last survivor · '+m.players.find(q=>!q.team)?.name+' · '+Math.ceil(m.remaining)+'s':t?'Convert all survivors':'Survive until time runs out';
     case 'siege':return m.crystals?(defender(m,p)?'Defend':'Destroy')+' crystals · '+m.crystals.filter(c=>c.hp).length+' left':
       (t?'Defend':'Capture')+' the temple   ·   '+Math.ceil(s.temple)+'%';
     case 'zombies':return m.zstate.objective;

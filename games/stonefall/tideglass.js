@@ -61,7 +61,7 @@ export function wetFloor(material,port){
       return;
     }
     if(time<next&&uniforms.mirrorWeight.value)return;
-    next=time+1/(quality==='ultra'?22:13);
+    next=time+1/(view.pressure?6:quality==='ultra'?22:13);
     const width=quality==='ultra'?768:512;
     const height=Math.max(144,Math.min(768,Math.round(width/cam.aspect)));
     if(!buffer)buffer=new T.WebGLRenderTarget(width,height);

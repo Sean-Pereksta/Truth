@@ -257,8 +257,8 @@ test('private rooms keep extended kit bits and accept only family slots from gue
   await guest.join('Visitor', await host.host('Owner'));
   assert.deepEqual(guest.roster.map(p => p.kit), [sun, kit]);
   assert.deepEqual(host.roster, guest.roster);
-  guest.link.send({type: 'kit', kit: 1 << 25});
-  guest.link.send({type: 'kit', kit: kit | (1 << 24) | (1 << 10)});
+  guest.link.send({type: 'kit', kit: 1 << 28});
+  guest.link.send({type: 'kit', kit: kit | (1 << 24) | (1 << 10) | (1 << 27)});
   await delay(0);
   assert.equal(host.roster[guest.id].kit, kit);
   host.start({count: 2, mode: 'team'});
@@ -267,7 +267,7 @@ test('private rooms keep extended kit bits and accept only family slots from gue
   await delay(0);
   assert.equal(host.inputs[guest.id].kit, kit);
   assert.equal(host.inputs[guest.id].weapon, 1);
-  guest.link.send({type: 'input', round: host.round, input: {weapon: 10, kit: 1 << 25}});
+  guest.link.send({type: 'input', round: host.round, input: {weapon: 10, kit: 1 << 28}});
   await delay(0);
   assert.equal(host.inputs[guest.id].weapon, 0);
   assert.ok(!('kit' in host.inputs[guest.id]));
