@@ -236,7 +236,7 @@ test('Crystal Siege preserves side changes through congestion and clears stale c
 
 test('an older room version cannot silently accept an incompatible snapshot layout', async t => {
   const make = room(t);
-  const legacy = new LocalPeer('stonefall-v10-ABCDEF');
+  const legacy = new LocalPeer('stonefall-v17-ABCDEF');
   try {
     await assert.rejects(make().join('Guest', 'ABCDEF'), /same game version/);
     assert.equal(legacy.links.length, 0);

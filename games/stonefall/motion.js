@@ -65,7 +65,7 @@ export function stride(v,p,at,pose,dt){
   v.footfall=moving&&Math.floor(v.phase/Math.PI+.5)>Math.floor(phase/Math.PI+.5);
   v.weight=ease(v.weight??0,moving?clamp(speed/7):0,19,dt);
   v.glide=ease(v.glide??0,p.slide?1:0,18,dt);
-  v.run=ease(v.run??0,p.sprint&&walking?clamp(speed/7):0,13,dt);
+  v.run=ease(v.run??0,p.sprint&&walking?clamp(speed/7):0,12,dt);
   const dip=pose.climb?.5*pose.climbProgress**3:clamp((p.landing||0)*6);
   v.landDip=ease(v.landDip??0,dip,dip>(v.landDip||0)?33:18,dt);
   // Express the rendered displacement in the warrior's local axes. This also
@@ -105,5 +105,5 @@ export function cameraBob(v){
 }
 
 export function motionFov(v){
-  return Math.max(4*(v.run||0),6*(v.glide||0))*(1-v.aim);
+  return Math.max(5*(v.run||0),6*(v.glide||0))*(1-v.aim);
 }

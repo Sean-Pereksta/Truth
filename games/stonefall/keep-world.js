@@ -14,6 +14,33 @@ const brass=0xd29d53,iron=0x424151;
 const relief=[0xaaa19a,0x9fbed0,0xe2cfaa,0xffefc6];
 const rune=[0xf89a49,0x55e4ff,0xffcc5a,0xffe397];
 
+// A single distant fork, visible through a different breach each time.
+// Light the exterior briefly with the existing key instead of a new light.
+function keepStorm(root,batch){
+  const material=new T.MeshBasicMaterial({color:0xcddeff,side:T.DoubleSide,
+    transparent:true,depthWrite:false,fog:false});
+  const bolt=batch(material);
+  for(const branch of [false,true]){
+    const point=(i,d)=>[5+1.46*sin(i*7.09)+i*.31+d+(branch?(i-6)*1.07:0),
+      41-1.9*i,-37];
+    const width=branch?.078:.18;
+    for(let i=branch?6:0;i<(branch?14:21);i++){
+      bolt.face(point(i,0),point(i,width),point(i+1,width),point(i+1,0),0xffffff);
+    }
+  }
+  const mesh=bolt.finish(root,false);
+  mesh.name='Citadel lightning';
+  mesh.visible=false;
+  return (time,ambient)=>{
+    const phase=(time+3)%19;
+    mesh.visible=ambient&&phase<.66;
+    if(!mesh.visible)return 0;
+    mesh.rotation.y=Math.floor((time+3)/19)*PI/2;
+    material.opacity=(1-phase/.66)**2;
+    return material.opacity;
+  };
+}
+
 // Build static geometry by material. The same solids that stop the actors
 // define every wall face, shaft, threshold and exterior opening.
 export function buildKeepWorld(scene,map,quality,batch){
@@ -312,10 +339,12 @@ export function buildKeepWorld(scene,map,quality,batch){
     if(color)sources.push({x:s.x,y:s.y+1.9,z:s.z,color});
   }
   const lighting=keepLighting(root,map,sources,lights,low);
-  let clock=0;
+  const storm=keepStorm(root,batch);
+  let clock=0,flash=0;
   return {key,sky,
-    update(t,m){
+    update(t,m,pressure=0,ambient=true){
       clock=t;
+      flash=storm(t,ambient&&pressure<2);
       for(const {group,b} of gates)group.visible=!m?.zstate?.open.includes(b.station);
       for(const {model,s,center=1.57} of racks){
         model.position.y=s.y+center+.052*Math.sin(2*t+s.weapon);
@@ -334,7 +363,7 @@ export function buildKeepWorld(scene,map,quality,batch){
       sky.color.set(0xd7e4ff).lerp(daySky,sun);
       sky.intensity=2.05+sun*.39;
       key.color.set(0xc1cdff).lerp(sunlight,sun);
-      key.intensity=1.56+sun*1.44;
+      key.intensity=1.56+sun*1.44+flash*.86*(1-sun);
       key.position.set(23-16*sun,38-18*sun,-18+57*sun);
       key.updateMatrixWorld();
       lighting.frame(cam.position,clock);

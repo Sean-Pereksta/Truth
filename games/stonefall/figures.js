@@ -449,7 +449,11 @@ const lava=gleam(0xff4a0f,2.5),basalt=shade(0x28212e,3),plum=shade(0x663da2,7);
 const lilac=gleam(0xe3b4ff,1.7),arcane=gleam(0x963dff,1.8),violet=shade(0x291a42,7);
 const trims=[gold,iron,gold,gold,linen,sea,basalt,jade,silver,sunGold,silver,plum];
 const edges=[gold,silver,gold,gold,gold,silver,bronze,bronze,silver,gold,silver,plum];
-const finish=id=>({metal:metals[id],rim:trims[id],edge:edges[id]});
+// Jewel colours are part of the shared vertex palette. Only the narrow
+// inlays carry extra light, so a basalt or obsidian plate stays dark.
+const inlays=[gold,silver,foam,shade(0xd52346,7),lapis,ice,lava,
+  shade(0xe7c28b,1),lilac,sunlight,ice,arcane].map(([color])=>[color,7]);
+const finish=id=>({metal:metals[id],rim:trims[id],edge:edges[id],inlay:inlays[id]});
 // Bake the actual wearable parts into one stationary display per shop.
 export function armorBust(id,detail){
   const p=new Part(detail),colors=finish(id);

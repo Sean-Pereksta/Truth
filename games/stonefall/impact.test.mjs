@@ -171,3 +171,22 @@ test('burn does not trigger zombie relics on every tick or bypass Hydra seals',(
   cast(m);ticks(m,90);
   assert.equal(z.hp,Math.ceil(200*2/3));
 });
+
+test('rapid hits have reduced force and cannot erase a stronger ongoing launch',()=>{
+  const m=duel(5),[p,q]=m.players;
+  const hit=id=>m.hit(p,q,id,false,q.x,q.y+1,q.z,1);
+  p.strikeStyle='heavy';p.sprint=true;
+  hit(5);
+  const initial=q.push;
+  near(-initial.z,1.2*1.85);
+  assert.ok(q.vy>0&&!q.grounded);
+  hit(0);
+  assert.equal(q.push,initial);
+  ticks(m,12);
+  assert.ok(q.grounded);
+  hit(0);
+  assert.ok(-q.push.z<.30&&-q.push.z>.15);
+  ticks(m,28);
+  hit(0);
+  near(-q.push.z,.30);
+});

@@ -79,7 +79,7 @@ function projector(p,chart,rows,first,n,turn,back){
   };
 }
 
-export function emboss(p,tone,chart,rows,base,n,turn,repeat,kind,id,stamp){
+export function emboss(p,tone,chart,rows,base,n,turn,repeat,kind,id,stamp,inlay){
   if(p.reduced)return;
   const [cx,cy,sw,sh]=motifs[kind][id];
   const bronze=chart.sheet===3;
@@ -156,6 +156,19 @@ export function emboss(p,tone,chart,rows,base,n,turn,repeat,kind,id,stamp){
           const edge=abs(q)===1;
           const i=point(x+dy*r*q,y-dx*r*q,edge?-.08:q?h*.59:h,edge?0:1);
           if(j&&q!==-1)p.i.push(i-n-1,i-n,i,i-n-1,i,i-1);
+        }
+      }
+    }
+    // Set hot glass between the banks of the basalt or around the cut
+    // stone. Project both sides of the seam onto the same shell as the
+    // emboss so the wrist and chest can share the design at any size.
+    function channel(nodes){
+      if(!inlay)return;
+      for(const [j,[x,y,w]] of nodes.entries()){
+        for(const side of [-1,1]){
+          const at=surface(x0+sx*(x+side*w),y0+sy*y,.2*height);
+          const i=p.vertex(at,inlay,.5+side*.4,j/(nodes.length-1));
+          if(j&&side===1)p.i.push(i-3,i-2,i,i-3,i,i-1);
         }
       }
     }
@@ -292,6 +305,8 @@ export function emboss(p,tone,chart,rows,base,n,turn,repeat,kind,id,stamp){
       }
       case 6:{
         // Stepped basalt banks leave the central ember channel exposed.
+        channel([[0,-.94,.008],[.033,-.53,.04],[-.047,-.29,.035],
+          [.013,.067,.051],[-.095,.39,.027],[0,.87,.003]]);
         for(const s of [-1,1]){
           band([[s*.043,-.94,.032],[s*.177,-.45,.089],[s*.074,-.33,.053],
             [s*.094,.023,.046],[s*.18,.16,.048],[s*.46,-.04,.052],[s*.59,-.44,.041]],.65);
@@ -335,6 +350,8 @@ export function emboss(p,tone,chart,rows,base,n,turn,repeat,kind,id,stamp){
       }
       case 11:{
         for(const s of [-1,1]){
+          channel([[s*.089,-.92,.007],[s*.482,-.34,.044],[s*.629,.003,.026],
+            [s*.359,.464,.036],[s*.09,.93,.004]]);
           blade([s*.21,.51],[s*.812,-.43],.253,.84);
           blade([s*.126,.88],[s*.87,.014],.183,.72);
         }

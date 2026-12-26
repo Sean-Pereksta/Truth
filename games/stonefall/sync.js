@@ -2,6 +2,7 @@
 // previous packet, so Party can drop intermediate frames on a slow connection.
 import {SPEAR, WEAPONS, weaponSlot, slotWeapon, traits, validKit} from './loadouts.js';
 
+import {syncBridges} from './caldera.js';
 import {waveCapacity} from './horde-size.js';
 import {armory,suitFor,suitHP} from './forsaken.js';
 import {BASE_HP} from './equipment.js';
@@ -56,6 +57,7 @@ export function pack(match, events = [], countdown = 0) {
   const burn=burnTimers(match);
   return {
     ...(burn && {burn}),
+    ...(match.players.some(p=>p.ack)&&{acks:match.players.map(p=>p.ack||0)}),
     ...(match.mode==='infected'&&{outbreak:match.players.map(p=>[p.strain||0,round(p.morph||0),round(p.rally||0),!!p.veiled])}),
     ...(match.gates && {gates:gateState(match)}),
     ...(match.crystals && {crystals:match.crystals.map(c=>[c.hp,milli(c.lastHit)])}),
@@ -104,23 +106,23 @@ const weapon = value => int(value, 0, WEAPONS.length - 1);
 const altitude = value => int(value, 0, 128000);
 const velocity = value => int(value, -96000, 96000);
 
-function validPlayer(p, last, maxHp) {
+function validPlayer(p, last, maxHp, bed) {
   return row(p, 24) && typeof p[0] === 'string' && p[0].length <= 64 &&
     int(p[1], 0, 1) && int(p[2], 0, maxHp) && stat(p[3]) && stat(p[4]) &&
     stat(p[5]) && stat(p[6]) && weapon(p[7]) && stat(p[8]) && stat(p[9]) &&
     stat(p[10]) && int(p[11], -100000, 86401000) && int(p[12], -1, last) &&
-    int(p[13], 0, 3) && coord(p[14]) && int(p[15], 0, 48000) && coord(p[16]) &&
+    int(p[13], 0, 3) && coord(p[14]) && int(p[15], bed, 48000) && coord(p[16]) &&
     int(p[17], -3142, 3142) && int(p[18], -1571, 1571) && stat(p[19]) &&
     coord(p[20]) && coord(p[21]) && coord(p[22]) && validKit(p[23]);
 }
 
-function validEvent(e, last) {
+function validEvent(e, last, bed) {
   const swing=Array.isArray(e)&&e[0]==='shot'&&e[1]<100&&(weaponSlot(e[2])===2||row(e,13)&&[22,29,30].includes(e[2]));
   const marked=row(e,12)&&(e[0]==='impact'&&int(e[11],1,4*surfaces.length-2)&&e[11]%4!==3||e[0]==='kill'&&e[11]===3);
   if (!marked&&!row(e, swing?13:11) || !['shot', 'hit', 'impact', 'spawn', 'kill', 'purchase', 'pickup'].includes(e[0])) return false;
   if (swing && (!int(e[11],0,e[2]===SPEAR?0:2) || !int(e[12],100,e[2]===SPEAR?1100:520))) return false;
   const needsTarget = !['shot','impact','pickup'].includes(e[0]);
-  return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && altitude(e[4]) &&
+  return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && int(e[4],bed,128000) &&
     coord(e[5]) && int(e[6], needsTarget ? 0 : -1, last) && int(e[7], 0, 1) &&
     int(e[8], 0, 9999) && int(e[9], 0, 9999) && stat(e[10]);
 }
@@ -280,16 +282,18 @@ function validFrame(f, match) {
   }else if(f.crystals!==undefined)return false;
   if(f.burn!==undefined&&!list(f.burn,f.players.length+f.undead.length,v=>int(v,0,1500)))return false;
   const max=match.mode==='zombies'?99+waveCapacity(f.zstate.wave):last;
+  const bed=milli(match.map.bed??0);
+  if(f.acks!==undefined&&!list(f.acks,last+1,n=>int(n,0,f.seq)))return false;
   const badId=id=>id>last&&id<100;
   for (const [i,p] of f.players.entries()) {
     const cap=f.extra[i][0][hpIndex];
     if(!match.map.keep&&cap>BASE_HP+50)return false;
-    if (!validPlayer(p, max, cap)||badId(p[12])) return false;
+    if (!validPlayer(p, max, cap, bed)||badId(p[12])) return false;
     const equipped = p[7], kit = p[23];
     if(match.mode==='lava'&&(kit!==0||equipped!==0&&equipped!==2))return false;
     if (match.mode === 'gun' ? kit !== 0 : slotWeapon(kit, weaponSlot(equipped)) !== equipped) return false;
   }
-  for (const e of f.events) if (!validEvent(e, max)||badId(e[1])||badId(e[6])) return false;
+  for (const e of f.events) if (!validEvent(e, max, bed)||badId(e[1])||badId(e[6])) return false;
   const ids = new Set();
   if(f.drops!==undefined){
     if(!Array.isArray(f.drops)||f.drops.length>3*(last+1))return false;
@@ -377,6 +381,7 @@ export class Replica {
       zoneTeam: frame.zoneTeam, zoneContested: frame.zoneContested,
       zoneProgress: frame.zoneProgress.slice(), over: frame.over, winner: frame.winner,
     });
+    if(m.mode==='lava')syncBridges(m);
     const spawns = new Set(), shots = new Set();
     for (const event of frame.events) {
       if (event[0] === 'spawn') spawns.add(event[1]);
@@ -389,7 +394,7 @@ export class Replica {
       const player = m.players[id];
       const target = {x:x/1000, y:y/1000, z:z/1000, yaw:yaw/1000, pitch:pitch/1000, speed:speed/1000};
       const snapPlayer = snap || spawns.has(id) || (!player.hp && hp) ||
-          Math.hypot(player.x-target.x, player.z-target.z) > 3;
+          Math.hypot(player.x-target.x, player.z-target.z) > (m.mode==='lava'?4.5:3);
       if (snapPlayer) Object.assign(player, target);
       else this.targets.push({body:player, target});
       Object.assign(player, {

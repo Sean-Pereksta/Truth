@@ -9,10 +9,12 @@ import {groundMaterial} from './ground.js';
 import {grove,buildDistrict,stationModels,skyEffects} from './district.js';
 import {districtPalette,landmarks} from './landmarks.js';
 import {gatehouse} from './gatehouse.js';
-import {fittings,harbor} from './quayside.js';
+import {fittings,harbor,swell} from './quayside.js';
 import {wetFloor} from './tideglass.js';
 import {buildKeepWorld} from './keep-world.js';
 import {buildForest} from './forest.js';
+import {districtLife} from './ambience.js';
+import {foundry,foundryFloor,onGrating} from './foundry.js';
 
 const PI = Math.PI, TAU = PI * 2;
 function random(seed) {
@@ -56,7 +58,7 @@ export function tileScenery(mesh,size,parts) {
       mesh.parent.add(child);
     }
     part.setDrawRange(offset,faces.length);
-    part.boundingBox=bounds.expandByScalar(.05); // Cloth and leaf wind.
+    part.boundingBox=bounds.expandByScalar(g.attributes.mooring?.62:.05); // Ship roll or wind.
     part.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
     parts?.push(child);
     offset+=faces.length;
@@ -86,7 +88,12 @@ function batch(material) {
   }
   // Only dressed stone and board faces need distances to their four
   // edges. Supply those separately from the continuous texture UVs.
-  const joints=[];
+  const joints=[],ships=[];
+  // Mark exactly the hull, rigging and canvas of one ship across batches.
+  function moor(x,z){
+    const start=points.length/3;
+    return ()=>ships.push({x,z,start,end:points.length/3});
+  }
   function cut(a,b,c,d,tint,w,h,s,t,vertical=false){
     joints.push(points.length/3,w,h);
     face(a,b,c,d,tint,w,h,s,t,vertical);
@@ -123,6 +130,14 @@ function batch(material) {
     g.setAttribute('position',new T.Float32BufferAttribute(points,3));
     g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
+    if(ships.length){
+      const anchors=new Int8Array(2*points.length/3);
+      for(const {x,z,start,end} of ships)for(let i=start;i<end;i++){
+        anchors[2*i]=x;
+        anchors[2*i+1]=z;
+      }
+      g.setAttribute('mooring',new T.BufferAttribute(anchors,2));
+    }
     if(joints.length){
       // Millimetres. Unmarked faces have no edge within shader range.
       const edges=new Uint16Array(4*points.length/3).fill(65535);
@@ -141,7 +156,7 @@ function batch(material) {
     root.add(mesh);
     return mesh;
   }
-  return {box,turn,face,cut,finish};
+  return {box,turn,face,cut,finish,moor};
 }
 
 export function buildWorld(scene,map,quality='high',options={}) {
@@ -179,7 +194,8 @@ export function buildWorld(scene,map,quality='high',options={}) {
   root.add(key,fill,sky);
   const environment=low?null:reflectionSky({key,night,dusk,storm,cursed});
   scene.environment=environment;
-  const floor=new T.Mesh(new T.PlaneGeometry(map.size,map.size),groundMaterial(map,quality,{weather,timeOfDay:options.timeOfDay}));
+  const paving=forge?foundryFloor(map.size):new T.PlaneGeometry(map.size,map.size);
+  const floor=new T.Mesh(paving,groundMaterial(map,quality,{weather,timeOfDay:options.timeOfDay}));
   const reflect=storm?wetFloor(floor.material,port):null;
   floor.rotation.x=-PI/2; floor.receiveShadow=true;
   // Resolve near walls first so hidden floor and skyline fragments can
@@ -409,6 +425,7 @@ export function buildWorld(scene,map,quality='high',options={}) {
   }
   function rubble(x,z) {
     // Keep scattered grass and stones away from the first handholds.
+    if(forge&&onGrating(x))return;
     if(map.ladders?.some(l=>!l.base && Math.abs(l.x-x)<1 && Math.abs(l.z-z)<1)) return;
     const u=r();
     if(u<.53 && !frost && !forge) {
@@ -458,6 +475,8 @@ export function buildWorld(scene,map,quality='high',options={}) {
     r:random(9345),low,fires,luminous});
   const fort=map.fort?gatehouse({map,root,batch,surface,fires,bricks,wood,stone,metal,luminous,hanging,low,cursed}):null;
   landmarks({map,edge,palette,accent,low,r,stone,wood,distant,flags,metal,luminous,fires});
+  const underglow=[];
+  const mill=forge?foundry({root,batch,metal,distant,edge,random:random(931),low,lamps:underglow}):null;
   const district=buildDistrict({map,root,batch,surface,fires,stone,bricks,wood,flags,plants,distant,
     palette,accent,hanging,palm,
     frieze,cypress,r,low,cursed});
@@ -500,27 +519,24 @@ export function buildWorld(scene,map,quality='high',options={}) {
     `);
   };
 
-  const freeLight=low?null:bounceLight(root,map.blocks,[...fires,...props.lamps],night,cursed,clock,map.size);
-  const flock=batch(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
-  for(let i=0;i<16;i++) {
-    const x=34+r()*5, y=11+r()*7,z=(r()-.5)*29;
-    for(const s of [-1,1]) flock.face([x,y,z-.16],[x+s*.46,y+.16,z],[x,y,z+.18],null,0x39352e);
-  }
-  const birds=flock.finish(root,false);
+  if(port)swell(root,clock);
+  const freeLight=low?null:bounceLight(root,map.blocks,[...fires,...props.lamps,...underglow],night,cursed,clock,map.size);
+  const life=districtLife(root,map.id,random(3381),low);
   return {
     key,sky,floor,reflect,frameTiles,impactGate:fort?.impact,frameStations:stations?.frame,
-    update(time,match,pressure=0) {
+    update(time,match,pressure=0,ambient=true) {
       updateSky(time,match);
-      weatherUpdate(time,match);
+      weatherUpdate(time,match,pressure,ambient);
+      life(time,pressure,ambient);
+      if(ambient)mill?.(time);
       if(!pressure||time>=this.detailAt||!this.detailAt){
         district(time);this.detailAt=time+.066;
       }
       fort?.update(time,match);
       stations?.update(time,match?.zstate);
-      clock.value=time;
+      if(ambient)clock.value=time;
       water?.(time);
-      gust?.(time);
-      birds.rotation.y=time*.1; birds.position.y=Math.sin(time*.81);
+      if(ambient)gust?.(time);
     },
     dispose() {
       scene.remove(root);

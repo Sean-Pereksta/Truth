@@ -174,7 +174,34 @@ export function fittings(batch,root,metal,wood,low){
     }
     return b.finish(root,true);
   }
-  return {crate,jar,hanging,patch,lantern,lamps,rope,finish};
+  return {crate,jar,hanging,patch,lantern,lamps,rope,finish,moor:b.moor};
+}
+
+// Apply the same small pitch, roll and vertical heave to each vessel's
+// tessellated hull, ropes and sails. The quay shares materials but stays put.
+export function swell(root,clock){
+  const seen=new Set();
+  for(const o of root.children){
+    if(!o.geometry?.attributes.mooring||seen.has(o.material))continue;
+    const mat=o.material;
+    seen.add(mat);
+    const key=mat.customProgramCacheKey(),prepare=mat.onBeforeCompile;
+    mat.customProgramCacheKey=()=>key+'-swell';
+    mat.onBeforeCompile=function(shader,renderer){
+      prepare.call(this,shader,renderer);
+      shader.uniforms.swellClock=clock;
+      shader.vertexShader='attribute vec2 mooring; uniform float swellClock;\n'+
+        shader.vertexShader.replace('#include <project_vertex>',`
+          if(dot(mooring,mooring)>0.){
+            float swell=swellClock*1.21+dot(mooring,vec2(.47,.31));
+            vec2 tilt=vec2(.011*sin(swell*.83),.013*cos(swell));
+            transformed.xz+=tilt*position.y;
+            transformed.y+=.142*sin(swell)-dot(position.xz-mooring,tilt);
+          }
+          #include <project_vertex>
+        `);
+    };
+  }
 }
 
 // Local polyline for curved cables, rails, spars and loops, batched once
@@ -206,6 +233,7 @@ export function harbor({root,edge,batch,metal,wood,distant,flags,props,low,curse
   const hemp=0xd7af75,tar=0x392524;
   const wire=(points,r=.041,tint=tar)=>tube(distant,points,r,tint,4);
   function ship(x,z,scale,yaw){
+    const ends=[distant,metal,props,flags,sails].map(b=>b.moor(x,z));
     const c=cos(yaw),s=sin(yaw);
     const point=(u,v,t)=>[x+scale*(u*c-t*s),scale*v-.48,z+scale*(t*c+u*s)];
     const beam=(a,b,r,tint)=>tube(distant,[point(...a),point(...b)],r*scale,tint,6);
@@ -278,6 +306,7 @@ export function harbor({root,edge,batch,metal,wood,distant,flags,props,low,curse
     if(!low){
       for(let i=0;i<=7;i++)line([0,11.3,0],[(i/7-.5)*9.18,10.4,.35],.017,.11);
     }
+    for(const end of ends)end();
   }
   ship(-2,-edge-8,1.93,-.155);
   ship(edge+9,-16,1.76,1.36);

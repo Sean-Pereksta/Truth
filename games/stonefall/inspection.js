@@ -1,8 +1,7 @@
 import * as T from './three.module.js';
 
-// Sunforged has a plumed helm. On Bronze, leave room for Nuru's
-// crest, Darius's knot and Kyra's high ponytail.
-export const tallCrown=(warrior,armor)=>armor===9||(!armor&&warrior!==0);
+// Frame the diadems and Sunforged plume as well as the Bronze hairstyles.
+export const tallCrown=(warrior,armor)=>[3,6,8,9,11].includes(armor)||(!armor&&warrior!==0);
 
 // Centre the subject in the area beside (or above) the equipment card.
 // Keep the lens back on close-ups so perspective doesn't stretch the face.

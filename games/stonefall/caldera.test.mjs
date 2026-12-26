@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {getMap} from './maps.js';
 import {Match} from './match.js';
 import {chooseMode,chooseArena,gameSettings,playable,restoreSetup,selectOperation,validGame} from './setup.js';
-import {lavaHeight,spectate,ascend} from './caldera.js';
-import {canStand} from './movement.js';
+import {BRIDGE_FALL,inLava,lavaHeight,lavaLabel,spectate,ascend} from './caldera.js';
+import {canStand,floorAt} from './movement.js';
 import {pack,Replica} from './sync.js';
 import {expand,encode} from './wire.js';
 import {predict,flightLead} from './forecast.js';
@@ -44,6 +44,79 @@ test('every staircase reaches the actual crown under walking physics, without ju
     Object.assign(p,{x:Math.sin(yaw)*30,z:Math.cos(yaw)*30,y:0,yaw,vy:0,vx:0,vz:0});
     for(let i=0;i<280;i++)m.walk(p,{forward:1},dt);
     assert.equal(p.y,9);
+  }
+});
+test('spawn roads are dry but stepping off a side reaches real lava before the flood',()=>{
+  const m=make(),p=m.players[0];
+  for(const s of m.map.spawns){
+    assert.equal(floorAt(m,s.x,s.z),s.y);
+    assert.equal(inLava(m,s),false);
+  }
+  Object.assign(p,{x:9,y:0,z:29,yaw:0});
+  for(let i=0;i<45;i++)m.walk(p,{forward:1},dt);
+  assert.equal(p.y,m.map.bed);
+  assert.ok(inLava(m,p));
+  assert.match(lavaLabel(m,p),/BURNING/);
+  const replica=new Replica(make());
+  assert.ok(replica.receive(pack(m,[])));
+  assert.equal(replica.match.players[0].y,p.y);
+});
+test('ambient settings hide ash and vapor while the bridge warning and collapse remain visible',async()=>{
+  const {Scene}=await import('./three.module.js');
+  const {buildWorld}=await import('./world.js');
+  const scene=new Scene(),world=buildWorld(scene,getMap('caldera'),'medium');
+  const seams=scene.getObjectByName('Bridge warning'),slabs=scene.getObjectByName('Bridge slabs');
+  const particles=[];
+  scene.traverse(o=>{if(o.isPoints)particles.push(o);});
+  assert.ok(particles.length);
+  world.update(0,{time:40,duration:150});
+  assert.ok(particles.every(o=>o.visible)&&!seams.visible&&slabs.visible);
+  world.update(1,{time:BRIDGE_FALL-3,duration:150},2,false);
+  assert.ok(particles.every(o=>!o.visible)&&seams.visible&&slabs.visible);
+  world.update(2,{time:BRIDGE_FALL+1,duration:150},2,false);
+  assert.ok(!seams.visible&&!slabs.visible);
+  world.dispose();
+  assert.equal(scene.children.length,0);
+});
+test('both flank jumps and a full bridge crossing work in each orientation',()=>{
+  for(const s of [-1,1])for(const t of [-1,1])for(const turn of [false,true]){
+    const m=make(),p=m.players[0],x=s*(turn?30:18),z=t*(turn?18:30);
+    Object.assign(p,{x,z,y:0,yaw:Math.atan2(x,z),role:5});
+    let cross=false;
+    for(let i=0;i<480;i++){
+      const input=ascend(m,p,dt);
+      if(p.brain.lavaPlan==='cross')cross=true;
+      m.walk(p,input,dt);m.time+=dt;
+      assert.ok(!inLava(m,p));
+    }
+    assert.ok(cross&&p.climbs>=2);
+    assert.ok(Math.min(Math.abs(p.x),Math.abs(p.z))<5.5&&p.y>=3.6);
+  }
+});
+test('the eight side bridges telegraph and fall on the same host and guest tick on all clocks',()=>{
+  for(const duration of [105,150,210]){
+    const m=make('lava',2),guest=make('lava',2),replica=new Replica(guest);
+    m.duration=guest.duration=duration;
+    const [p,q]=m.players;
+    Object.assign(p,{x:10,y:3.6,z:18});
+    Object.assign(q,{x:0,y:9,z:0});
+    m.time=(BRIDGE_FALL-2)*duration/150;
+    assert.match(lavaLabel(m,p),/BRIDGES FALL/);
+    assert.ok(replica.receive(pack(m,[])));
+    assert.equal(floorAt(guest,p.x,p.z),3.6);
+    m.time=BRIDGE_FALL*duration/150;
+    m.step(dt,[{},{}]);
+    assert.ok(replica.receive(pack(m,[])));
+    for(const board of [m,guest]){
+      assert.equal(board.blocks.filter(b=>b.kind==='bridge'&&b.disabled).length,8);
+      assert.equal(floorAt(board,10,18),m.map.bed);
+      assert.equal(floorAt(board,18,18),3.6);
+      assert.equal(floorAt(board,0,0),9);
+    }
+    for(let i=0;i<45;i++)m.step(dt,[{},{}]);
+    assert.equal(p.y,m.map.bed);
+    assert.ok(inLava(m,p));
+    assert.ok(!m.map.blocks.some(b=>b.disabled));
   }
 });
 test('flood gives escape time, credits the shove and leaves only survivors in play',()=>{

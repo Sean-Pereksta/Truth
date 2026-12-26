@@ -31,7 +31,8 @@ test('swept segments stop on an elevated floor from either side and pass below',
 
 test('stairs can be run up and down, high-speed pushes never cross a thin wall',()=>{
   const {p,m,run}=trial(...Array.from({length:9},(_,i)=>ledge(.3*(i+1),{z1:-.62*i,z0:-.62*(i+1)})));
-  run(51,{forward:1,sprint:true});
+  // Faster acceleration reaches the top two ticks earlier.
+  run(49,{forward:1,sprint:true});
   assert.ok(Math.abs(p.y-2.7)<1e-5 && p.grounded);
   run(90,{forward:-1});
   assert.equal(p.y,0);
@@ -333,13 +334,13 @@ test('warriors reach 6 m/s walking and 8.4 m/s sprinting without speeding up the
   }
 });
 
-test('faster sprints take ten ticks to reach full speed or stop and still respect analog input',()=>{
+test('faster sprints take eight ticks to reach full speed and six to stop and still respect analog input',()=>{
   const {p,run}=trial();
-  run(9,{forward:1,sprint:true});
+  run(7,{forward:1,sprint:true});
   assert.ok(p.speed<8.4);
   run(1,{forward:1,sprint:true});
   assert.ok(Math.abs(p.speed-8.4)<1e-6);
-  run(9);
+  run(5);
   assert.ok(p.speed>0);
   run(1);
   assert.equal(p.speed,0);
@@ -368,7 +369,7 @@ test('a moving crouch tap slides from walking or sprinting, coasts and loses spe
     return d;
   };
   const walk=distance(false), sprint=distance(true);
-  assert.ok(walk>5.7 && walk<5.8 && sprint>6.8 && sprint<7);
+  assert.ok(walk>5.7 && walk<5.8 && sprint>7 && sprint<7.2);
 });
 
 test('side slides steer gradually, respond to slows and stop at walls',()=>{
@@ -456,4 +457,20 @@ test('Flow bypasses stamina limits only while active, including at exhaustion',(
   assert.ok(!tired.p.sprint);
   tired.run(1,{crouch:true,jump:true});
   assert.ok(!tired.p.slide && tired.p.grounded);
+});
+
+test('a recent push permits a deliberate catch without granting a second jump',()=>{
+  for(const age of [.21,.55]){
+    const {m,p,run}=trial(ledge(1.8));
+    m.time=10;
+    Object.assign(p,{z:.58,y:1.48,takeoff:1.8,vy:-2,grounded:false,shovedAt:m.time-age});
+    run(1,{forward:1,jump:true});
+    assert.equal(!!p.climb,age<.38);
+    assert.ok(p.vy<=0);
+    if(p.climb){
+      run(24,{forward:1});
+      assert.equal(p.y,1.8);
+      assert.equal(p.climbs,1);
+    }
+  }
 });

@@ -1,27 +1,49 @@
-// The high ground is solid all the way down. Four mirrored staircases meet
-// each landing, so slipping off a side never strands a player under the map.
+// Four straight stair routes, with a riskier shortcut across the corner
+// islands. The spaces between the spokes are open down to the lava bed.
 export const calderas={caldera:'Crown of Cinders'};
+export const BRIDGE_FALL=54;
+const bed=-.8;
 export function buildCaldera(){
   const blocks=[],spawns=[],tiers=[],point=(x,z,y=0)=>({x,y,z});
+  const deck=(kind,x,z,w,d,h,base=bed)=>blocks.push({kind,x,z,w,d,base,h,handhold:true});
+  // Rotate a section of the south approach onto the other three axes.
+  function four(kind,x,z,w,d,h,base){
+    for(const s of [-1,1]){
+      deck(kind,s*x,s*z,w,d,h,base);
+      deck(kind,s*z,-s*x,d,w,h,base);
+    }
+  }
+  four('landing',0,29.8,40,3.6,0);
   for(let n=0;n<5;n++){
-    const r=25-5*n,h=(n+1)*1.8;
-    tiers.push({r,h});
-    blocks.push({kind:'basalt',x:0,z:0,w:r*2,d:r*2,base:h-1.8,h,handhold:true});
+    const r=25-5*n,h=(n+1)*1.8,width=n<2?11:10;
+    tiers.push({r,h,width});
+    if(n<4)four('landing',0,r-2.5,width,5,h);
+    else deck('basalt',0,0,10,10,h);
     for(const side of [-1,1])for(let j=0;j<6;j++){
       const at=side*(r+2.75-.5*j),top=h-(5-j)*.3;
       for(const swap of [false,true])blocks.push({kind:'step',x:swap?0:at,z:swap?at:0,
-        w:swap?4:.5,d:swap?.5:4,base:h-1.8,h:top});
+        w:swap?4:.5,d:swap?.5:4,base:n?h-1.8:bed,h:top});
     }
   }
-  for(const s of [1,-1])for(const x of [-18,-6,6,18]){
-    spawns.push(point(s*x,s*30),point(s*30,-s*x));
+  for(const s of [1,-1]){
+    for(const x of [-18,-6,6,18])spawns.push(point(s*x,s*30),point(s*30,-s*x));
+    four('islet',s*18,24.25,2.8,4.5,1.8);
+    four('bridge',s*10.5,18,10,2.4,3.6,2.97);
   }
-  // Cover on the corner landings. Leave straight runs at all four stairs.
-  for(const {r,h} of tiers.slice(0,4))for(const a of [-1,1])for(const b of [-1,1]){
-    blocks.push({kind:'vent',x:a*(r-2.4),z:b*(r-2.4),w:2,d:2,base:h,h:h+1.15});
+  for(const a of [-1,1])for(const b of [-1,1]){
+    deck('tower',a*18,b*18,5,5,3.6);
+    deck('vent',a*19.45,b*19.45,1.6,1.6,4.95,3.6);
   }
-  return {id:'caldera',name:calderas.caldera,size:66,blocks,tiers,spawns,zone:point(0,0,9),
+  return {id:'caldera',name:calderas.caldera,size:66,bed,blocks,tiers,spawns,zone:point(0,0,9),
     ladders:[],checkpoints:[],points:[],stations:[],bases:[]};
+}
+// Derive collision from the same scaled clock on the host and replicas.
+// Only the per-match solids change, never the map used for another round.
+export function syncBridges(m){
+  const fallen=m.time*150>=BRIDGE_FALL*m.duration;
+  if(fallen===!!m.bridgesDown)return;
+  m.bridgesDown=fallen;
+  for(const b of m.blocks)if(b.kind==='bridge')b.disabled=fallen;
 }
 // The managed server already transports duration and limit. In Lava they
 // represent the flood clock and heat damage (plus 100 for team play).
@@ -48,12 +70,15 @@ export function inLava(m,p,h=lavaHeight(m),dry=crownRadius(m)){
 }
 export function lavaLabel(m,p){
   const t=m.time*150/m.duration,h=lavaHeight(m);
-  if(t<20)return 'Climb now · Pushes unlock in '+Math.ceil((20-t)*m.duration/150)+'s';
   if(inLava(m,p,h))return t>=116?'BURNING  ·  Get to the centre!':'BURNING  ·  Jump to higher ground!';
+  if(t<20)return 'Climb now · Pushes unlock in '+Math.ceil((20-t)*m.duration/150)+'s';
+  if(t>=BRIDGE_FALL-8&&t<BRIDGE_FALL&&Math.min(Math.abs(p.x),Math.abs(p.z))>5.5)
+    return 'BRIDGES FALL IN '+Math.ceil((BRIDGE_FALL-t)*m.duration/150)+'s  ·  Run to the stairs!';
   if(t>=116)return 'Summit shrinking  ·  Hold the centre';
   return (p.y-h<.8?'CLIMB NOW':'Lava rising')+'  ·  '+(p.y-h).toFixed(1)+' m clear';
 }
 export function flood(m,dt){
+  syncBridges(m);
   const h=lavaHeight(m),dry=crownRadius(m);
   let alive=0,last=-1;
   m.scores.fill(0);
@@ -94,14 +119,18 @@ export function flood(m,dt){
 export function spectate(m,p){
   return m.players.find(q=>q.hp&&(!m.teamMode||p.team===q.team))||m.players.find(q=>q.hp)||p;
 }
-// The terraces are concentric squares. A bot can reason about the live
-// shoreline and stair entrances without a graph over the 120 treads.
+// Route by distance along a spoke and offset across it. The corner path
+// has two jumps, followed by a narrow crossing back to the main stairs.
 export function ascend(m,p,dt,rank=m.skill){
   if(p.climb)return {forward:1};
   const b=p.brain,x=p.x,z=p.z,r=radius(p),h=lavaHeight(m);
   const open=m.time*150>=20*m.duration;
   const side=Math.abs(x)>Math.abs(z),lane=side?z:x;
   const sign=Math.sign(side?x:z)||1;
+  const offset=Math.abs(lane);
+  const onBridge=offset>5.5&&r>=15.3&&r<=20.65&&p.y>=3.5;
+  const islands=offset>16&&r>20.65&&(!open||p.y>0)&&
+    (r<28||p.role%2===1);
   // A body is supported while its footprint still overlaps the landing.
   // On a step, commit to the next landing before making a combat turn.
   let level=0;
@@ -112,7 +141,8 @@ export function ascend(m,p,dt,rank=m.skill){
   const cushion=Math.min(1.3,ledge*.32);
   const stairs=next&&Math.abs(lane)<2.3&&r<next.r+3.36;
   const urgent=!!next&&(p.y-h<.72+rank.think*2||p.heat>0);
-  const margin=ledge-r;
+  const width=level?m.map.tiers[level-1].width/2:20;
+  const margin=Math.min(ledge-r,width-offset);
   if(!(b.scan>m.time)){
     b.scan=m.time+rank.think;
     b.error=(m.random()*2-1)*rank.error;
@@ -143,15 +173,31 @@ export function ascend(m,p,dt,rank=m.skill){
   const climb=next&&(urgent||stairs||level<targetLevel||aim&&q.y>p.y+1.15&&d<8);
   let tx,tz,jump=false;
   const spin=b.strafe||1;
-  if(climb){
+  if(islands){
+    const across=Math.sign(lane)*18;
+    tx=side?sign*18:across;tz=side?across:sign*18;
+    jump=p.grounded&&(p.y===0&&r<28.75||p.y>1&&r<22.75);
+    b.lavaPlan='mantle';
+  }else if(onBridge){
+    // Run along the middle of the span. A sentry can throw from a tower
+    // but must leave it well before the molten seams split.
+    const sentry=offset>16&&p.role%3===1&&m.time*150<36*m.duration;
+    const align=offset>15.5&&Math.abs(r-18)>.55;
+    const across=Math.sign(lane)*(sentry?17.35:align?16.8:3);
+    tx=side?sign*18:across;tz=side?across:sign*18;
+    b.lavaPlan=sentry?'harass':'cross';
+  }else if(!level&&offset>1.24){
+    // Align on the starting runway before moving into the open gap.
+    tx=side?sign*29.6:0;tz=side?0:sign*29.6;
+    b.lavaPlan='stairs';
+  }else if(climb){
     // Mantle a clear side if the stairs would be a long detour or an
     // opponent is guarding them. Never spend the last stamina on a jump.
     const held=aim&&Math.abs(side?q.z:q.x)<2.3&&Math.abs(radius(q)-next.r)<2;
     const scale=next.r+3.45;
     const flank=!stairs&&Math.abs(lane)>2.4&&p.stamina>=24&&
       (held||urgent||Math.abs(lane)>7);
-    // Avoid the corner vents on all but the open summit.
-    const clear=next.r-(level===m.map.tiers.length-1?.85:4.12);
+    const clear=next.width/2-.85;
     const across=flank?bound(lane,clear):0;
     const along=flank||stairs||Math.abs(lane)<1.3?next.r-1:scale;
     tx=side?sign*along:across;tz=side?across:sign*along;
@@ -159,8 +205,12 @@ export function ascend(m,p,dt,rank=m.skill){
     b.lavaPlan=flank?'mantle':'stairs';
   }else if(margin<cushion||p.push&&margin<2*cushion){
     // Turn away from the brink before trying to finish an opponent.
-    const safe=Math.max(0,ledge-2.65);
+    const safe=Math.max(0,ledge-(next?1.5:2.65));
     tx=bound(x,safe);tz=bound(z,safe);
+    if(next&&level){
+      const across=(Math.sign(lane)||spin)*3.2;
+      if(side)tz=across;else tx=across;
+    }
     b.lavaPlan='recover';
   }else if(same&&d<(next?5.8:12)){
     // Approach the inside shoulder. When pinned outside, step around the
@@ -188,12 +238,10 @@ export function ascend(m,p,dt,rank=m.skill){
     tx=side?sign*edge:cut;tz=side?cut:sign*edge;
     b.lavaPlan=aim?'harass':'hold';
   }
-  if(level&&next&&Math.abs(lane)>ledge-4.02){
-    // A shove can wedge a fighter between a vent and the lip. Skirt the
-    // outer face until there is room to cut inward or take the stairs.
-    if(side){tx=sign*(ledge-.74);tz=bound(lane,ledge-4.35);}
-    else{tx=bound(lane,ledge-4.35);tz=sign*(ledge-.74);}
-    jump=false;
+  if(level&&next&&!onBridge&&!islands){
+    // A combat sidestep must stay on the current arm of the cross.
+    if(side)tz=bound(tz,width-.85);
+    else tx=bound(tx,width-.85);
   }
   const dx=tx-x,dz=tz-z,length=Math.max(1.25,Math.hypot(dx,dz));
   const club=!!p.contact||same&&d<2.66;

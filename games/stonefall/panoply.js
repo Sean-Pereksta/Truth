@@ -36,7 +36,7 @@ function cheek(p,chart,metal,rim,side,w,d,jaw,far){
     [-.13,.623,.962,327,46,69,312,328,281,322],
     [-.14,.635,.65,338,46,47,313,340,310,339]
   ];
-  const n=far?3:p.detail?12:8;
+  const n=far?3:p.detail?12:6;
   const seam=[],back=[];
   for(let j=0;j<edges.length;j++){
     const [y,inside,outside,v,left,right,fx,fy,bx,by]=edges[j];
@@ -166,11 +166,60 @@ function quill(p,id,metal,rim,start,end,normal,width,depth){
   }
 }
 
-export function helmet(p,id,actor,{metal,rim},cloth,far=false){
+// A thick, ridged blade in a radial plane. The lower point sits inside
+// the shell. Independent faces keep hard specular breaks along the spine.
+// At distance just keep the outline and the two opposing slopes.
+function blade(p,{metal,edge,inlay},angle,root,tip,width,depth,cut=.38){
+  const x=sin(angle),z=cos(angle);
+  const at=(t,w,h)=>[
+    root[0]+t*(tip[0]-root[0])+w*z+h*x,
+    root[1]+t*(tip[1]-root[1]),
+    root[2]+t*(tip[2]-root[2])-w*x+h*z
+  ];
+  const left=at(cut,-width,0),right=at(cut,width,0);
+  const keel=at(cut,0,-depth*.75),spine=at(cut,0,depth);
+  if(p.reduced){
+    p.patch(metal,[root,left,tip]);
+    p.patch(edge,[root,tip,right]);
+    return;
+  }
+  for(const side of [left,right]){
+    p.patch(metal,[root,side,keel]);
+    p.patch(metal,[keel,side,tip]);
+    p.patch(edge,[root,side,spine]);
+    p.patch(metal,[spine,side,tip]);
+  }
+  // A narrow enamel channel runs from the foot to the point.
+  for(const w of [-1,1]){
+    const lip=at(cut,w*width*.16,depth*.85);
+    const crown=at(cut,0,depth*1.12);
+    p.patch(inlay,[root,lip,crown]);
+    p.patch(inlay,[crown,lip,tip]);
+  }
+}
+
+function diadem(p,id,colors,w,d){
+  // The royal coronet curves around the temples. The volcanic sets
+  // break into swept horns while Moonveil forms a rising crescent.
+  const royal=id===3,moon=id===8;
+  const count=royal?3:moon?4:2;
+  for(let j=-count;j<=count;j++){
+    if(!royal&&!j)continue;
+    const t=abs(j)/count,a=PI-j*(royal?.44:moon?.29:.65);
+    const r=royal?.91:moon?.99:1.15,high=royal?.264-.049*t+.019*cos(PI*j):
+      moon?.122+.14*t*t:id===6?.177+.083*t:.26-.037*t;
+    const point=(f,h,z)=>[w*f*sin(a),h,d*f*cos(a)+z];
+    blade(p,colors,a,point(.954,.052,0),point(r,high,royal?.041:moon?.024:.105),
+      royal?.038:moon?.028:.039,moon?.012:.023,royal?.52:.32);
+  }
+}
+
+export function helmet(p,id,actor,colors,cloth,far=false){
+  const {metal,rim}=colors;
   const chart=gear(id,0,0),[w,d,jaw]=helmetFit[actor];
   const high=[.187,.191,.194,.201,.208,.184,.196,.204,.218,.21,.202,.217][id];
   const h=high-.033;
-  const n=far?12:p.detail?64:32;
+  const n=far?12:p.detail?64:24;
   const sideY=[16,24,38,59,85,110,132,149,172,175];
   const sideX=[0,36,61,84,101,114,124,127,128,123];
   const border=[];
@@ -202,7 +251,7 @@ export function helmet(p,id,actor,{metal,rim},cloth,far=false){
   for(const s of [-1,1]){
     cheek(p,chart,metal,rim,s,w,d,jaw,far);
     const x=w+.006;
-    p.oval(rim,[s*x,-.005,-.016],[.007,.027,.027],origin,far?5:10);
+    p.oval(rim,[s*x,-.005,-.016],[.007,.027,.027],origin,far?5:p.detail?10:8);
     if(!far){
       // Concentric rings match the painted rosette in the side chart.
       const n=p.detail?18:10;
@@ -260,13 +309,15 @@ export function helmet(p,id,actor,{metal,rim},cloth,far=false){
     }
   }
   if(id===0||id===9)plume(p,cloth,rim,far,id===9);
+  if(id===3||id===6||id===8||id===11)diadem(p,id,colors,w,d);
   if(id===1||id===4||id===8){
     const radius=id===1?.007:.016;
-    const band=Array.from({length:21},(_,k)=>{
-      const a=1.94*(k/20)-.32;
+    const count=far?7:p.detail?20:12;
+    const band=Array.from({length:count+1},(_,k)=>{
+      const a=1.94*(k/count)-.32;
       return [0,.033+(high-.033)*cos(a),d*sin(a)+.007*cos(a)];
     });
-    p.tube(id===1?rim:metal,band,band.map((v,i)=>radius*min(1,i*.33,(20-i)*.34)),6);
+    p.tube(id===1?rim:metal,band,band.map((v,i)=>radius*min(1,i*6/count,(count-i)*6/count)),far?4:6);
   }
 }
 
@@ -291,7 +342,7 @@ function stamp(p,i,chart,x,y,weight){
 // where the centre and sides of this row sit in the painted design.
 // Keeping both endpoints makes the seam and normals continuous.
 export function wrapChart(p,tone,chart,rows,{
-  n=p.reduced?8:p.detail?32:16,turn=0,offset=origin,curve,repeat=false,secondary,crest,id
+  n=p.reduced?8:p.detail?32:16,turn=0,offset=origin,curve,repeat=false,secondary,crest,id,inlay
 }={}){
   // A distant articulated body only needs the outside silhouette. Skip
   // the small lip loops without changing the coordinates of kept rows.
@@ -317,7 +368,7 @@ export function wrapChart(p,tone,chart,rows,{
       if(k===n)p.seams.push(i-n,i);
     }
   }
-  if(crest)emboss(p,tone,chart,rows,first,n,turn,repeat,crest,id,stamp);
+  if(crest)emboss(p,tone,chart,rows,first,n,turn,repeat,crest,id,stamp,inlay);
 }
 
 // Heavy plate, wrapped linen, gilded scale and crystal have different
@@ -386,7 +437,7 @@ function plateRows(rows,detail){
   return section;
 }
 
-export function breastplate(p,id,team,{metal,rim},far=false){
+export function breastplate(p,id,team,{metal,rim,inlay},far=false){
   const chart={sheet:1,width:1448,height:1086,cx:[200,550,902,1256][id%4],
     cy:[0,350,701][Math.floor(id/4)],teal:!team&&!id};
   const [r]=fit[id],v=r*.58;
@@ -400,7 +451,7 @@ export function breastplate(p,id,team,{metal,rim},far=false){
   ];
   const surface=far?rows.filter((_,i)=>[0,2,4,7,11].includes(i)):plateRows(rows,p.detail);
   wrapChart(p,metal,chart,surface,{
-    n:far?10:p.detail?64:32,crest:far?null:'chest',id,
+    n:far?10:p.detail?64:32,crest:far?null:'chest',id,inlay,
     curve(pt,uv,j,c,s){
       const y=pt[1],front=clamp(c);
       // Tideguard flares at the collar like its scallop and narrows
@@ -437,11 +488,53 @@ export function breastplate(p,id,team,{metal,rim},far=false){
   }
 }
 
-export function shoulder(p,id,side,{metal,rim},binding,team){
+// Outward reach, elevation and sweep (mm) of the ridges on each cap.
+// Keep their roots on the outer half so lifting an arm clears the jaw.
+const fans={
+  2:[[27,99,-28],[49,136,26],[44,116,81],[27,77,138]],   // jade leaves
+  3:[[27,93,-81],[46,132,-39],[64,159,0],[46,132,39],[27,93,81]],
+  5:[[18,113,10],[27,118,60],[35,96,114],[23,53,161]], // shell fin
+  6:[[43,97,-81],[77,135,-34],[56,115,8],[98,173,50],[65,106,104]],
+  7:[[58,83,-64],[86,165,0],[44,102,65]],              // bone thorns
+  9:[[28,71,-115],[58,125,-86],[66,145,-45],[87,189,0],
+    [66,145,45],[58,125,86],[28,71,115]],
+  10:[[35,92,-96],[41,145,-54],[78,203,-8],[65,163,50],[47,103,106]],
+  11:[[69,143,-61],[95,197,29],[70,119,121]]
+};
+
+// Turn the hem out over the upper arm. Hard plates have a deep, dark
+// return under a polished lip. The cloth sets fall into smaller folds.
+function shoulderHem(p,id,side,{metal,edge},binding,w,d){
+  const soft=id===4||id===8,n=p.detail?22:10;
+  const start=side*PI/2-1.49;
+  const flare=id===1?.029:soft?.006:.015;
+  const fall=id===0?.033:id===1?.009:id===4?.043:.021;
+  const rows=[[-.102,-.018,metal,.44],[-.138,flare,metal,1],
+    [-.15,flare,edge,1.06],[-.158,-.021,binding,.47]];
+  p.swatch(.072);
+  for(const [j,[y,r,color,shade]] of rows.entries()){
+    for(let k=0;k<=n;k++){
+      const t=k/n,a=start+2.98*t,bulge=sin(PI*t);
+      const lip=-.022+(r+.022)*bulge;
+      const scallop=soft?.009*cos(6*PI*t):0;
+      const i=p.vertex([(w+lip)*sin(a)+side*.017,
+        y-(fall+scallop)*bulge*min(j,1),(d+lip)*cos(a)],color,t,j/3,shade);
+      if(j&&k)p.i.push(i-n-2,i,i-n-1,i-n-2,i-1,i);
+    }
+  }
+  if(id===1&&p.detail)for(let k=-2;k<=2;k++){
+    const a=k*.43;
+    p.oval(edge,[side*(.017+(w+.024)*cos(a)),-.142,(d+.024)*sin(a)],
+      [.008,.009,.009],origin,6);
+  }
+}
+
+export function shoulder(p,id,side,colors,binding,team){
+  const {metal}=colors;
   const chart=gear(id,1,0),f=fit[id][1];
   chart.teal=!team&&!id;
   const h=.113+f,w=.119+f,d=.138+f;
-  p.rings(binding,[[-.161,.096,.108],[-.123,.102,.122],[-.072,.108,.127]],p.detail?22:12);
+  p.rings(binding,[[-.161,.096,.108],[-.123,.102,.122],[-.072,.108,.127]],p.reduced?6:p.detail?22:10);
   wrapChart(p,metal,chart,[
     [h,0,0,0,18,0],[h-.009,w*.37,d*.37,0,29,48],
     [h-.029,w*.63,d*.65,0,50,84],[h-.063,w*.84,d*.85,0,89,114],
@@ -451,7 +544,7 @@ export function shoulder(p,id,side,{metal,rim},binding,team){
     [-.091,w-.013,d-.014,0,257,121],[-.119,w-.011,d-.018,0,292,129],
     [-.146,w-.009,d-.017,0,330,136],[-.151,w-.018,d-.024,0,335,122]
   ],{
-    turn:-side*.8,repeat:true,n:p.reduced?8:p.detail?30:16,crest:'shoulder',id,
+    turn:-side*.8,repeat:true,n:p.reduced?8:p.detail?30:14,crest:'shoulder',id,
     curve(pt,uv,j,c,s){
       const l=abs(s);
       pt[0]+=side*(.014+f*.4);
@@ -465,14 +558,16 @@ export function shoulder(p,id,side,{metal,rim},binding,team){
       }
     }
   });
-  if(id===2||id===5||id===7||id===10||id===11){
-    // Sweep the rim back into small layered leaves. Keep their inside edge
-    // buried in the cap so it cannot cross the cheek in a raised-arm pose.
-    for(let k=0;k<3;k++){
-      const z=-.01+.047*k,b=side*(w-.008-.014*k);
-      const peak=[b+side*(.048+f+.008*k),.094+f*1.5-.019*k,z+.04];
-      quill(p,id,metal,rim,[b,-.039,z-.016],peak,[side,0,-.12],.029-k*.004,.012);
-    }
+  if(!p.reduced)shoulderHem(p,id,side,colors,binding,w,d);
+  const fan=fans[id];
+  if(!fan)return;
+  for(const [k,[reach,rise,sweep]] of fan.entries()){
+    if(id===7&&side<0&&k!==1)continue;
+    const z=(k-(fan.length-1)*.5)*.16/fan.length;
+    const root=[side*(w+.007-.37*abs(z)),-.04,z];
+    const tip=[side*(w+.018+reach*.001),rise*.001,sweep*.001];
+    const width=id===7?.017:id===11?.049:id===6?.036:.026;
+    blade(p,colors,side*PI/2,root,tip,width,id===6?.037:.021,id===7?.22:.43);
   }
 }
 
@@ -582,7 +677,8 @@ function sideClasp(p,id,metal,trim,rows,turn,chart,top){
   }
 }
 
-export function vambrace(p,id,s,teamCloth,{metal,rim,edge},fp,team){
+export function vambrace(p,id,s,teamCloth,colors,fp,team){
+  const {metal,edge}=colors;
   const f=fit[id][2],r=.073+f;
   const n=p.reduced?7:p.detail?36:16;
   const turn=s*(fp?1.06:-.58);
@@ -622,7 +718,7 @@ export function vambrace(p,id,s,teamCloth,{metal,rim,edge},fp,team){
       row[5]*=1.43;
     }
   }
-  wrapChart(p,metal,chart,rows,{n,repeat:true,turn,crest:'wrist',id,
+  wrapChart(p,metal,chart,rows,{n,repeat:true,turn,crest:'wrist',id,inlay:colors.inlay,
     curve(pt,uv,j,c,x){
       uv[2]=1;
       if(j<4){
@@ -649,6 +745,17 @@ export function vambrace(p,id,s,teamCloth,{metal,rim,edge},fp,team){
   if(!p.reduced){
     cuffEdge(p,edge,n,turn,f,true);
     cuffEdge(p,edge,n,turn,f,false);
+    if(p.detail){
+      // Riveted matching inlays on the elbow lip. Both faces pass in
+      // front of the camera during the throw and guard animations.
+      for(const face of [0,PI])for(const k of [-1,0,1]){
+        const angle=turn+face+PI+k*.42;
+        const point=(r,y)=>[sin(angle)*r,y,cos(angle)*r];
+        const lift=(!k?.012:0)+f;
+        blade(p,colors,angle,point(r-.001,-.141),point(r+.011,-.096+lift),
+          k?.009:.014,k?.008:.012,.57);
+      }
+    }
   }
 }
 

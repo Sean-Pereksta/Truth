@@ -373,7 +373,9 @@ function decide(m,p,skill) {
   const race=m.mode==='race',zombie=m.mode==='zombies';
   const q=race?null:observe(m,p,b,skill);
   const d=q?dist(p,q):Infinity;
-  b.think=skill.think*(.85+.3*m.random());
+  // Distant contacts still get a live sight check before each shot.
+  // Spend less time replanning the same long approach.
+  b.think=skill.think*(.85+.3*m.random())*(q&&d>24&&!m.gates&&!m.crystals?1.3:1);
   if(b.shift<=0) {
     b.shift=.65+m.random()*1.1;
     b.strafe=-(b.strafe||1);
@@ -531,7 +533,8 @@ export function bot(p,dt) {
   b.wait-=dt;
   b.shift-=dt;
   if(p.climb) { b.think=0; return {forward:1}; }
-  if(b.think<=0) decide(m,p,skill);
+  const observed=b.think<=0;
+  if(observed)decide(m,p,skill);
   if(!b.way) return {};
   if(b.recover>0) {
     b.recover-=dt;
@@ -544,7 +547,7 @@ export function bot(p,dt) {
   }
   const enemy=b.seen && m.actor(b.target);
   // Never steer or aim at a hidden actor between two decisions.
-  if(enemy && !inSight(m,p,enemy,skill)) {b.seen=false; b.think=0;}
+  if(enemy && !observed && !inSight(m,p,enemy,skill)) {b.seen=false; b.think=0;}
   if(b.volley?.disabled||b.breach?.disabled){b.volley=null;b.think=0;}
   const target=b.volley || b.seen&&enemy;
   if(b.build&&distance(p,b.build.work)<1.05&&
@@ -568,14 +571,17 @@ export function bot(p,dt) {
     const tx=target.x+(target.vx||0)*lead-p.x, tz=target.z+(target.vz||0)*lead-p.z;
     const spread=target.crystal!=null?.55:1;
     yaw=Math.atan2(-tx,-tz)+b.errorX*spread;
-    pitch=Math.atan2(target.y+eye(target)*.82-p.y-eye(p)+5*t*t,Math.hypot(tx,tz))+b.errorY*spread;
+    // Boomerangs fly level. Stay on the throwing line while one is
+    // returning so the second pass can connect after a shove.
+    const drop=p.weapon===29?0:5*t*t;
+    pitch=Math.atan2(target.y+eye(target)*.82-p.y-eye(p)+drop,Math.hypot(tx,tz))+b.errorY*spread;
     const close=!w.speed&&!cast;
     const linedUp=Math.abs(angle(yaw-p.yaw))<(close && p.weapon!==SPEAR ? .56 : .115) && Math.abs(pitch-p.pitch)<.17;
     guard=!p.contact&&!p.cast&&!b.volley&&skill.reaction<=.375&&p.stamina>30&&!p.guard&&(
       d<2.7&&!target.cooldown&&b.wait>.15||
       target.charge>.44&&d<4||target.weapon===30&&d<14&&target.cooldown>2.4);
     const switching=b.slot!=null && p.weapon!=null && weaponSlot(p.weapon)!==b.slot;
-    const ready=!switching && !p.swap && !p.cast && !(p.reload<1) && !p.cooldown && !p.stun && !guard && !p.guard && !(p.guardWait>.42);
+    const ready=!(p.weapon===29&&!p.boomerang||p.weapon===30&&!p.hook) && !switching && !p.swap && !p.cast && !(p.reload<1) && !p.cooldown && !p.stun && !guard && !p.guard && !(p.guardWait>.42);
     fire=linedUp && ready && b.wait<=0 && !target.shield &&
       (cast?d<24:close?distance(p,target)<w.range-.06:d<Math.min(36,w.range));
     // Skilled bots sometimes use the same timed input as players. Timing
@@ -592,7 +598,9 @@ export function bot(p,dt) {
       charge=fire=true;
     }
     if(!charge && (fire || p.charge>0)) {
-      b.wait=w.cooldown+skill.delay*(.6+m.random());
+      // On the fixed weapon ladder, follow through sooner before the next
+      // shove separates the duel. Weapon cooldown and aim checks still apply.
+      b.wait=w.cooldown+skill.delay*(.6+m.random())*(m.mode==='gun'?.65:1);
       varyAim(m,b,skill);
     }
     ability=skill.reaction<=.5 && p.hp<p.maxHp*.47 && d<12;
@@ -600,7 +608,7 @@ export function bot(p,dt) {
       const preferred=p.personality==='aggressive'?4:p.personality==='survivor'?12:7+p.role%4*1.6;
       const ideal=p.weapon===TWIN_COMETS?Math.min(6,preferred):p.weapon===STORM_SLING?Math.max(10,preferred):preferred;
       const chase=clamp((d-ideal)*.3,-.8,1);
-      const strafe=b.strafe*(d>ideal+4?.32:.72);
+      const strafe=p.weapon===29&&!p.boomerang?0:b.strafe*(d>ideal+4?.32:.72);
       mx=-Math.sin(yaw)*chase+Math.cos(yaw)*strafe;
       mz=-Math.cos(yaw)*chase-Math.sin(yaw)*strafe;
       sprint=false;
