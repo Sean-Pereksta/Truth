@@ -1,7 +1,7 @@
 import * as T from '../stonefall/three.module.js'
 import {classes} from './voyage.js'
 import {deckObstacles,hullHalf} from './ship.js'
-import {assaultLimit,gunsOnSide} from './stations.js'
+import {assaultLimit,gunsOnSide,gunManned} from './stations.js'
 import {boardingWatch,makePirate,pose} from './crew.js'
 import {barracks,quarters} from './defenses.js'
 
@@ -111,11 +111,12 @@ cloth.onBeforeCompile=program=>{
  `)
 }
 const outfits=new Map()
-function outfit(color,v,near){
- const key=color+'/'+v+'/'+near
+function outfit(color,v,near,gunner=false){
+ const key=color+'/'+v+'/'+near+'/'+gunner
  if(outfits.has(key))return outfits.get(key)
  const sailor=makePirate(color,false,[5,4,2,1][v],true,false,v===3?2:1,null,near||'profile')
- pose(sailor,[2.6,4.8,8.1,1.5][v],0,v===3?'guard':'idle')
+ if(gunner)pose(sailor,1.05,0,'swab',0,0,{distance:.63,loading:.42})
+ else pose(sailor,[2.6,4.8,8.1,1.5][v],0,v===3?'guard':'idle')
  sailor.updateMatrixWorld()
  const mesh=sailor.children[0],source=mesh.geometry,{position,skinIndex,color:ink}=source.attributes
  const p=new T.Vector3(),xyz=[],rgb=[],faces=[],remap=new Int32Array(position.count).fill(-1)
@@ -141,10 +142,10 @@ function outfit(color,v,near){
  return geo
 }
 
-export function renderReserve(group,s,time=0,eye=null){
+export function renderReserve(group,s,time=0,eye=null,covered=false){
  clock.value=time
  let view=views.get(group)
- if(group.userData.detail!==2||s.sinking||!s.crew&&!s.assault){
+ if(covered||group.userData.detail!==2||s.sinking||!s.crew&&!s.assault){
   if(view)view.node.visible=false
   return
  }
@@ -202,4 +203,48 @@ export function renderReserve(group,s,time=0,eye=null){
   batch.instanceMatrix.needsUpdate=true
   if(batch.visible)batch.computeBoundingSphere()
  }
+}
+
+// A fleet model has only the weather watch. Each open gunport still leads
+// to an actual duty station. Show the working half of the battery in one
+// draw, using the same occupancy rule as a shot through that opening.
+const gunRooms=new WeakMap(),gunPose=new T.Matrix4(),gunScale=new T.Vector3()
+export function renderGunRoom(root,s,time,eye){
+ let batch=gunRooms.get(root)
+ if(!eye||!s.crew||s.sinking||s.split||root.userData.detail!==1||s.detached?.size){
+  if(batch)batch.visible=false
+  return
+ }
+ // Keep these visual hands separate from the boarding roster. The close
+ // model already owns complete actor rigs, reserve berths and watch poses.
+ const side=(eye.x-s.x)*Math.cos(s.a)-(eye.z-s.z)*Math.sin(s.a)<0?-1:1
+ const guns=gunsOnSide(s,side)
+ if(!guns.length)return
+ if(!batch){
+  batch=new T.InstancedMesh(outfit(s.color,2,false,true),cloth,guns.length)
+  batch.name='Gun room watch'
+  batch.receiveShadow=true
+  batch.onBeforeRender=()=>{
+   const c=s.impactCue
+   if(c)impact.value.set(c.x,c.y,c.z,c.t)
+   else impact.value.w=-50
+  }
+  batch.frustumCulled=false
+  gunRooms.set(root,batch)
+  root.add(batch)
+ }
+ batch.count=0
+ clock.value=time
+ for(const gun of guns){
+  if(!gunManned(s,gun))continue
+  const stroke=time-(s.batteries?.[gun.id]?.fired??-100)
+  const recoil=stroke>=0&&stroke<.7?Math.sin(Math.PI*stroke/.7):0
+  const h=.97+.026*((gun.index+gun.level)%3)
+  gunPose.makeRotationY(-side*Math.PI/2).scale(gunScale.set(1,h-.075*recoil,1))
+  gunPose.setPosition(gun.x-side*recoil*.29,gun.y,gun.z)
+  batch.setMatrixAt(batch.count++,gunPose)
+ }
+ batch.visible=batch.count>0
+ if(batch.visible)batch.instanceMatrix.needsUpdate=true
+ return batch
 }

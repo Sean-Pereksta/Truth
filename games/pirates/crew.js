@@ -375,9 +375,10 @@ class DeckWatch extends T.Group{
 }
 // Geometry LOD is chosen for the final viewport, including a magnified
 // scope. No character, animation clock or collision data is replaced.
-let proximity=null,nearDistance=14,profileDistance=39,sight=null,culled=null
+let collectWatch=null,proximity=null,nearDistance=14,profileDistance=39,sight=null,culled=null
 const crewSphere=new T.Sphere()
-export function crewCamera(camera,frustum,hidden,pixels=720){
+export function crewCamera(camera,frustum,hidden,pixels=720,collect=null){
+ collectWatch=collect
  sight=frustum;culled=hidden
  proximity=camera?.position
  if(camera){
@@ -412,6 +413,7 @@ class Sailor extends T.Group{
    rig.small=small
    rig.dress()
   }
+  if(collectWatch&&small===2&&rig.ambient&&rig.body.visible&&rig.body.castShadow&&rig.body.receiveShadow)collectWatch(rig.body)
  }
 }
 function sailor(color,captain,variant,ambient,specialist=false,grade=1,role=null,detailed=false){

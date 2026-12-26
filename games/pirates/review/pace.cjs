@@ -64,8 +64,8 @@ async function measure({scenario,seconds}){
  gpu.renderBufferDirect=(camera,scene,geo,mat,object,group)=>{
   if(camera===cam){
    drawn=true
-   if(object.isSkinnedMesh)actors++
-   else if(object.isInstancedMesh&&(object.name.startsWith('Distant')||object.name==='Lower deck hands'))actors+=object.count
+   if(object.isSkinnedMesh)actors+=object.userData.members?.length||1
+   else if(object.isInstancedMesh&&(object.name.startsWith('Distant')||object.name==='Lower deck hands'||object.name==='Gun room watch'))actors+=object.count
   }
   return countDraw(camera,scene,geo,mat,object,group)
  }

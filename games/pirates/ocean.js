@@ -118,6 +118,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  function draw(dt,c,actors,duel){
   let f=flagship(g),t=g.t,near=[]
   const hero=actors.find(a=>a.hero)
+  for(const v of models.values())v.used=false
   if(g.captains){
    const peer=g.captains[1-g.seat].launchBoat
    if(peer&&dist(peer,f)<500){
@@ -152,7 +153,6 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(a.swing?.target)attended.add(a.swing.target)
    if(a.boardClimb?.target)attended.add(a.boardClimb.target)
   }
-  for(let v of models.values())v.used=false
   for(let p of g.ports){
    let d=dist(p,focus)
    if(d>quality.distance+220&&!attended.has(p))continue
@@ -218,6 +218,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
     const elapsed=old==null?dt:Math.max(dt,Math.min(.15,t-old))
     if(visibleCrew)s.workers=deckCrew(m,s,t,elapsed,level,Infinity,batch)
    }
+   entry.gunRoom=level===1&&(sharp||d<71||d<144&&s.holes?.length>0)
    entry.distant=!visibleCrew&&d<crewRadius(quality)
    if(visibleCrew)animated+=(level===2?Math.ceil(s.length*.38):4)+(s.musketeers||0)
    const watch=m.userData.watchNode
@@ -226,10 +227,10 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    // instanced meshes once the detailed animation budget is exhausted.
    entry.batch=batch&&watch?.visible&&level===1
    if(level===2){
-    renderReserve(m,s,t,hero?.host===s&&hero.level?hero:null)
-    // A solid upper deck hides the off-duty berths at the helm.
-    const hands=m.getObjectByName('Lower deck hands')
-    if(hands&&s===f&&!duel&&!s.holes?.length&&(!hero&&c.pitch>.12||hero?.host===s&&!hero.level&&!hero.stair&&Math.abs(hero.z-s.length*.22)>3.5))hands.visible=false
+    // The solid deck conceals off-duty berths at the helm. Skip the
+    // invisible muster and keep gunners, attackers and working hands live.
+    const covered=s===f&&!duel&&!s.holes?.length&&(!hero&&c.pitch>.12||hero?.host===s&&!hero.level&&!hero.stair&&Math.abs(hero.z-s.length*.22)>3.5)
+    renderReserve(m,s,t,hero?.host===s&&hero.level?hero:null,covered)
    }
    if(d<320)near.push(s)
   }
@@ -472,7 +473,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   }
   return best
  }
- return {draw,activate,size,project,locate,height,islandAt,dispose:()=>{renderer.dispose();renderer.forceContextLoss()},tavern:time=>(interior??=taproom(renderer))(time),fall:(u,source)=>{if(!afloat(u))fallen.fall(u,g.t,source,u.actor||crew.get(u))},
+ return {draw,activate,size,project,locate,height,islandAt,dispose:()=>{horizon.watch.dispose();renderer.dispose();renderer.forceContextLoss()},tavern:time=>(interior??=taproom(renderer))(time),fall:(u,source)=>{if(!afloat(u))fallen.fall(u,g.t,source,u.actor||crew.get(u))},
   aim:()=>({x:camera.position.x,y:camera.position.y,z:camera.position.z,dir:camera.getWorldDirection(new V())}),
   muzzleOf:a=>crew.get(a)?sailors.muzzle?.(crew.get(a),new V())??null:null,
   burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k,d)}

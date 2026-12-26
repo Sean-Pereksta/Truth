@@ -212,6 +212,34 @@ export function firearms(g,w,c,fx,melee,note){
   }
   return subset
  }
+ // On fleet models the ordinary watches stop at the weather deck.
+ // Expose a real gun station through a nearby tear even if its sailor is
+ // instanced. World collision still tests the exact timber, deck and gun.
+ const behindPort=new WeakMap()
+ function exposedGuns(s,foe,add){
+  const post=(hit,side)=>{
+   for(const gun of gunsOnSide(s,side)){
+    if(Math.abs(hit.z-gun.z)>hit.size*1.8+1.35||Math.abs(hit.y-gun.y-.95)>hit.size+1.2)continue
+    if(seen.has(gun)||!gunManned(s,gun))continue
+    let unit=behindPort.get(gun)
+    if(!unit){
+     unit={x:gun.x,y:gun.y,z:gun.z,level:gun.level,gun,variant:2}
+     behindPort.set(gun,unit)
+    }
+    add(unit,s,foe,true)
+    seen.add(gun)
+   }
+  }
+  seen.clear()
+  for(const u of watchRows)if(u.gun)seen.add(u.gun)
+  for(const h of s.holes){
+   if(h.patched)continue
+   const side=h.x<0?-1:1
+   post(h,side)
+   if(h.cuts)for(const cut of h.cuts)post(cut,side)
+  }
+ }
+ const seen=new Set()
  const watched=new Set(),watchRows=[],watchCache=new WeakMap(),contacts=new WeakMap()
  g.detailedVolley=s=>watched.has(s)
  function prepare(h,f){
@@ -273,7 +301,9 @@ export function firearms(g,w,c,fx,melee,note){
     add(u,s,foe,true)
     if(u.specialist||u.musket)watched.add(s)
    }
+   if(s.holes?.length&&!s.detached&&s!==f?.host&&s!==f?.opponent)exposedGuns(s,foe,add)
   }
+  seen.clear()
   watchRows.length=0
   for(const p of g.ports||[]){
    if(!p.view||dist(focus||own,p)>p.r+27+reach)continue
@@ -350,7 +380,7 @@ export function firearms(g,w,c,fx,melee,note){
    // without a rendered watch slot. Use the physical gun station then.
    const p=u.actor?u:u.gun
    melee('blood',{...p,host:t.host,watch:true,a:u.actor?.rotation.y??-p.side*Math.PI/2,
-    variant:u.variant??p.index},blow)
+    variant:u.variant??(u.gun?2:p.index)},blow)
   }else if(!u.launch&&encounter&&(u===hero||(encounter.members||encounter.units).includes(u))){
    musketHit(encounter,weapon?{...shooter,weapon}:shooter,u,damage,
     (kind,v,source)=>melee(kind,v,kind==='blood'?blow:source),true)
@@ -522,7 +552,12 @@ export function firearms(g,w,c,fx,melee,note){
    role=''
   }
   if(role&&(gun||!block)){
-   const obstruction=barrier(cover,from,target)
+   // A port sits on the first hull contact. At long range its world
+   // position can round just outside the rolled beam on the return trip.
+   // Probe a centimetre through that surface, still requiring the very
+   // same host, clear aperture and gun. The actual aim and shot stay put.
+   const endOfProbe=gun?target.clone().add(target.clone().sub(from).setLength(.01)):target
+   const obstruction=barrier(cover,from,endOfProbe)
    if(firstBlock(cover,worldPoint(h.host,h,1.46),from)||
       (gun?(!obstruction||obstruction.host!==block.host||portHit(obstruction)!==gun):obstruction))role=''
   }

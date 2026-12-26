@@ -1,5 +1,7 @@
 import * as T from '../stonefall/three.module.js'
 import {firingLine,watchPoses,crewCamera} from './crew.js'
+import {renderGunRoom} from './reserve.js'
+import {watchDraw} from './watch-draw.js'
 import {batteryBatch} from './gunview.js'
 import {roleAt} from './soldiers.js'
 import {hullHalf,updateShip} from './ship.js'
@@ -47,8 +49,9 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
  camera.updateMatrixWorld()
  frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
  const hidden=[],rows=[]
+ const watch=horizon.watch,combine=watch&&visible.length>8&&scene.matrixWorldAutoUpdate
  try{
-  for(const {s,root,batch,distant,pending} of visible){
+  for(const {s,root,batch,distant,pending,gunRoom} of visible){
    if(root.userData.detail!==2&&!s.sinking){
     bounds.center.copy(root.position)
     bounds.radius=s.length*1.2+10
@@ -61,6 +64,7 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
     updateShip(root,s,time,wind)
     root.userData.detailTick=pending
    }
+   if(root.userData.detail===1)renderGunRoom(root,s,time,gunRoom?camera.position:null)
    if(visible.length>8&&root.userData.detail===1)horizon.batteries?.draw(root,hidden)
    if(distant)horizon.draw(root,s,time)
    if(batch){
@@ -75,9 +79,18 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
    }
   }
   horizon.finish()
-  crewCamera(camera,frustum,hidden,renderer.domElement?.height)
+  crewCamera(camera,frustum,hidden,renderer.domElement?.height,combine?watch.collect:null)
+  // Assemble the watch between Three's matrix update and its render list.
+  // The matrices must be evaluated exactly once even in split screen.
+  if(combine){
+   scene.updateMatrixWorld()
+   scene.matrixWorldAutoUpdate=false
+  }
+  watch?.prepare(hidden)
   renderer.render(scene,camera)
  }finally{
+  if(combine)scene.matrixWorldAutoUpdate=true
+  watch?.finish()
   crewCamera(null)
   for(const node of hidden)node.visible=true
  }
@@ -190,7 +203,7 @@ export function distantWatch(scene){
   group.count++
   return true
  }
- return {draw,gunner,infantry,seat,batteries,begin(){batteries.begin();for(const group of groups)group.count=0},finish(){
+ return {draw,gunner,infantry,seat,batteries,watch:watchDraw(scene),begin(){batteries.begin();for(const group of groups)group.count=0},finish(){
   batteries.finish()
   for(const group of groups)if(group.count){
    for(const attr of [group.instanceMatrix,group.instanceColor]){

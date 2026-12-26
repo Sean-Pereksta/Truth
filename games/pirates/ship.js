@@ -1988,7 +1988,7 @@ function breakApart(group,s){
   }
   bow.name='Broken bow';stern.name='Broken stern';
   // Actor rigs stay attached to the original root, outside the fracture.
-  group.traverse(m=>{if(m.isMesh&&!m.isSkinnedMesh&&!m.isInstancedMesh)meshes.push(m)});
+  group.traverse(m=>{if(m.isMesh&&!m.isSkinnedMesh&&!m.isInstancedMesh&&!m.userData.dropped)meshes.push(m)});
   for(const m of meshes){
     if(m.parent!==group)group.attach(m);
     if(m.position.lengthSq()||m.quaternion.w!==1){

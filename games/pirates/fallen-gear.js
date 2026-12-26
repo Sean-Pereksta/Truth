@@ -52,6 +52,7 @@ export function dropGear(actor,body,rest,u){
  const mesh=new Mesh(geo,finish),from=new Vector3(),turn=new Quaternion()
  mesh.name='Dropped '+({13:'blade',14:'hammer',15:'flintlock',16:'musket'})[id]
  mesh.receiveShadow=true
+ mesh.userData.dropped=true
  socket(bones[id],source).decompose(from,turn,mesh.scale)
  const size=body.scale.x,start=actor.rotation.y
  from.multiplyScalar(size).applyAxisAngle(up,start).add(u)

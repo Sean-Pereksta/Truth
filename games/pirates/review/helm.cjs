@@ -19,6 +19,15 @@ browserTest(async({load})=>{
     return before.apply(this,args)
    }
   }
+  const render=gpu.renderBufferDirect.bind(gpu)
+  let joined=0
+  gpu.renderBufferDirect=(camera,scene,geo,material,obj,group)=>{
+   if(camera===cam&&obj.name==='Combined deck watch'){
+    joined++
+    for(const m of obj.userData.members)if(actors.includes(m))seen.add(m.id)
+   }
+   return render(camera,scene,geo,material,obj,group)
+  }
   const surface=document.createElement('canvas')
   const width=surface.width=gpu.domElement.width,height=surface.height=gpu.domElement.height
   const ctx=surface.getContext('2d',{willReadFrequently:true}),p=cam.position.clone()
@@ -59,10 +68,11 @@ browserTest(async({load})=>{
    prior=row
   }
   delta.sort((a,b)=>a-b)
-  return {shadows:gpu.shadowMap.enabled,initial:visible.size,missing,skips,median:delta[49],p95:delta[93],max:delta.at(-1)}
+  return {joined,shadows:gpu.shadowMap.enabled,initial:visible.size,missing,skips,median:delta[49],p95:delta[93],max:delta.at(-1)}
  })
  console.log(result)
  assert.ok(result.shadows&&result.initial>10)
+ assert.ok(result.joined>40)
  assert.equal(result.missing,0)
  assert.equal(result.skips,0)
  // Mean Rec. 601 luma change over tracked triangles. Allow small variations
