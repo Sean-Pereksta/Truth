@@ -922,7 +922,8 @@ export function defendingMarks(s){
   });
 }
 export function restoreMarks(s,members){
-  const line=onDuty.get(s)?.line;
+  const w=onDuty.get(s),line=w?.line;
+  if(w)w.sample++;
   for(const u of members){
     if(!u.specialist||u.origin&&u.origin!==s)continue;
     const m=line?.get(u.station.index);
@@ -1038,8 +1039,9 @@ function memberSlot(w,member){
   return w?.people[member.index];
 }
 export function returnWatch(s,member){
-  const m=memberSlot(onDuty.get(s),member);
+  const w=onDuty.get(s),m=memberSlot(w,member);
   if(!m)return false;
+  w.sample++;
   if(member.below||member.x==null||member.z==null)below(s,m);
   else{
     resetMember(m);
@@ -1053,6 +1055,7 @@ export function loseWatch(s,member){
   const w=onDuty.get(s),m=memberSlot(w,member);
   if(!m)return false;
   // The fight already reduced the ship's complement on the lethal hit.
+  w.sample++;
   resetMember(m);m.actor.visible=false;
   loseStation(s,member,w.time);
   return true;
@@ -1081,6 +1084,12 @@ export function watchTargets(s,targets=[],cache){
   targets.length=0
   const w=onDuty.get(s);
   if(!w?.crew.visible||!w.crew.parent?.visible||s.sinking)return targets;
+  // Several physics steps can occur between poses. Reuse the same physical
+  // stations for these steps. Boarding detachments can change mid-step, and
+  // mount operators have their own watches, so sample those independently.
+  const frozen=cache&&!s.detached?.size&&!s.detachedMarks
+  let batch=frozen&&cache.get(w)
+  const same=batch&&batch.sample===w.sample&&batch.crew===s.crew&&batch.marks===s.musketeers
   function add(m,index){
     if(!m.actor.visible||(m.specialist?(!s.musketeers||s.detachedMarks):!s.crew||detached(s,index)))return;
     const {x,y,z}=m.actor.position;
@@ -1100,7 +1109,17 @@ export function watchTargets(s,targets=[],cache){
     row.reloading=m.volley!=null&&w.time-m.volley<watchCycle(m)
     targets.push(row)
   }
-  w.people.forEach(add);w.line.forEach(add);
+  if(same){
+    for(const row of batch.rows)targets.push(row)
+  }else{
+    w.people.forEach(add);w.line.forEach(add)
+    if(frozen){
+      if(!batch){batch={rows:[]};cache.set(w,batch)}
+      batch.sample=w.sample;batch.crew=s.crew;batch.marks=s.musketeers
+      batch.rows.length=targets.length
+      for(let i=0;i<targets.length;i++)batch.rows[i]=targets[i]
+    }else if(cache)cache.delete(w)
+  }
   if(s.gunWatch)for(const gunner of s.gunWatch)if(gunner.actor?.visible)targets.push(gunner);
   return targets;
 }
@@ -1131,6 +1150,7 @@ export function dropWatch(s,target,time=onDuty.get(s)?.time||0){
   }else if(target.relieving&&s.vacancies?.[target.relieving]!=null){
     s.vacancies[target.relieving]=time+18
   }else if(!target.gun)loseStation(s,target,time);
+  w.sample++;
   m.actor.visible=false;m.volley=null;m.ready=false;m.cue=null;m.target=null;
   return true;
 }
@@ -1158,6 +1178,7 @@ export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotatio
   const w=onDuty.get(s),m=targetSlot(s,w,target);
   if(!m?.ready||!w.crew.visible||m.volley!=null&&w.time-m.volley<watchCycle(m))return false;
   m.cue={pitch,yaw,until:w.time+.42};
+  if(action==='fire'||m.volley!=null)w.sample++;
   m.volley=action==='fire'?w.time:null;
   m.actor.rotation.y=yaw;
   pose(m.actor,w.time,0,action,0,pitch);

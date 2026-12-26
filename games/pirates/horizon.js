@@ -2,7 +2,7 @@ import * as T from '../stonefall/three.module.js'
 import {firingLine,watchPoses,crewCamera} from './crew.js'
 import {batteryBatch} from './gunview.js'
 import {roleAt} from './soldiers.js'
-import {hullHalf} from './ship.js'
+import {hullHalf,updateShip} from './ship.js'
 
 // Independent radii keep a large convoy from demoting the nearest vessels.
 // Hysteresis keeps the watch, sails and gun meshes stable at the boundary.
@@ -43,12 +43,12 @@ const frustum=new T.Frustum(),projection=new T.Matrix4(),bounds=new T.Sphere()
 // Use this frame's final camera, including zoom, launch and boarding views.
 // Keep nearby decks, falling masts and wrecks conservative. The temporary
 // visibility changes must never leak into targeting or the next viewport.
-export function drawFleet(renderer,scene,camera,visible,horizon,time){
+export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
  camera.updateMatrixWorld()
  frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
  const hidden=[],rows=[]
  try{
-  for(const {s,root,batch,distant} of visible){
+  for(const {s,root,batch,distant,pending} of visible){
    if(root.userData.detail!==2&&!s.sinking){
     bounds.center.copy(root.position)
     bounds.radius=s.length*1.2+10
@@ -56,6 +56,10 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time){
      if(root.visible){root.visible=false;hidden.push(root)}
      continue
     }
+   }
+   if(pending!=null){
+    updateShip(root,s,time,wind)
+    root.userData.detailTick=pending
    }
    if(visible.length>8&&root.userData.detail===1)horizon.batteries?.draw(root,hidden)
    if(distant)horizon.draw(root,s,time)

@@ -93,3 +93,86 @@ test('Repeated volleys have a bounded body count and a split hull releases all m
  fallen.draw(50,s,null)
  assert.equal(s.view.children.length,0)
 })
+
+test('A weapon leaves a live hand, hits the deck, settles flat and fades with its owner',()=>{
+ const g=newGame(),s=flagship(g),scene=new Group()
+ s.view=new Group()
+ scene.add(s.view)
+ for(const [action,held] of [['musket','musket'],['idle','blade']]){
+  const fallen=fallenCrew(),actor=makePirate(s.color,false,2)
+  actor.rotation.y=.86
+  actor.scale.setScalar(.946)
+  const u={x:1.38,y:s.deck,z:3.1,actor,a:.86,host:s,musket:action==='musket'}
+  actor.position.copy(u)
+  pose(actor,2,0,action,.23)
+  s.view.add(actor);scene.updateMatrixWorld()
+  const bone=actor.children[0].skeleton.bones[u.musket?16:13]
+  const grip=bone.getWorldPosition(new Vector3())
+  actor.removeFromParent()
+  fallen.fall(u,5,{vx:1,vz:.1})
+  fallen.draw(5,s,null)
+  const dead=s.view.children[0],weapon=dead.getObjectByName('Dropped '+held)
+  assert.ok(weapon)
+  assert.ok(weapon.getWorldPosition(new Vector3()).distanceTo(grip)<1e-5,'starts in the hand')
+  assert.equal(dead.children[0].skeleton.bones[13].scale.x<.001,true)
+  fallen.draw(6.45,s,null)
+  const {position}=weapon.geometry.attributes,p=new Vector3()
+  let low=Infinity,high=-Infinity
+  for(let i=0;i<position.count;i++){
+   weapon.localToWorld(p.fromBufferAttribute(position,i))
+   low=Math.min(low,p.y);high=Math.max(high,p.y)
+  }
+  assert.ok(low>s.deck&&low<s.deck+.01&&high<s.deck+.26,'lies flat on the planks')
+  fallen.draw(64.5,s,null)
+  assert.equal(weapon.material.opacity,.5)
+  assert.equal(weapon.material.opacity,dead.children[0].material.opacity)
+  fallen.draw(65,s,null)
+  assert.equal(s.view.children.length,0)
+ }
+})
+
+test('A fall between moving ships makes one splash at the wave, independent of frame spacing',()=>{
+ const g=newGame(),s=flagship(g),b=g.ships[1],scene=new Group(),hits=[]
+ s.view=new Group();b.view=new Group();scene.add(s.view,b.view)
+ const height=(x,z,t)=>.45*Math.cos(t*2)+.05*z
+ const fallen=fallenCrew({height,splash:p=>hits.push(p)})
+ s.view.position.set(1,.08,0);b.view.position.set(32,0,0);s.speed=0;s.a=0
+ const u={host:s,flight:.5,lane:{target:b},x:14,z:1,y:s.deck+2,a:.9}
+ fallen.fall(u,4)
+ fallen.draw(4,s,null)
+ const dead=scene.getObjectByName('Fallen sailor')
+ assert.equal(dead.parent,scene)
+ s.view.position.x=-10
+ fallen.draw(4.3,s,null)
+ assert.equal(dead.position.x,15)
+ assert.equal(hits.length,0)
+ for(const t of [5.45,5.46,6,7,10])fallen.draw(t,s,null)
+ assert.equal(hits.length,1)
+ assert.ok(Math.abs(hits[0].x-15)<.001)
+ const flight=Math.sqrt((u.y+.08-hits[0].y)/4.905)
+ assert.ok(Math.abs(hits[0].y-height(15,1,4+flight))<.01)
+ assert.equal(dead.parent,null)
+ // The same animation above the receiving ship should finish on its deck.
+ u.x=43;u.flight=.98
+ fallen.fall(u,11);fallen.draw(12.6,s,null)
+ const landed=b.view.getObjectByName('Fallen sailor')
+ assert.equal(landed.position.y,b.deck)
+ assert.equal(hits.length,1)
+})
+
+test('Strong outward impacts can clear the rail, but a gunner below deck never falls through the hull',()=>{
+ const g=newGame(),s=flagship(g),scene=new Group(),hits=[]
+ s.view=new Group();scene.add(s.view)
+ s.speed=0;s.a=0
+ const fallen=fallenCrew({splash:p=>hits.push(p)})
+ const victim={x:s.beam*.5-.61,z:1,y:s.deck,a:1.4,host:s}
+ const force={vx:80,vz:1,heavy:true}
+ fallen.fall(victim,1,force)
+ fallen.fall({...victim,level:1,y:s.deck-2.65},1,force)
+ fallen.draw(1,s,null)
+ assert.equal(s.view.children.length,1)
+ fallen.draw(4,s,null)
+ assert.equal(hits.length,1)
+ assert.ok(hits[0].x>s.beam*.5)
+ assert.equal(s.view.children[0].position.y,s.deck-2.65)
+})

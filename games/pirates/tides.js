@@ -120,7 +120,7 @@ function fx(kind,p,d,k){
 function melee(kind,a,target){
  if(kind==='musket')return muskets.crewFire(a,target)
  if(kind==='blood'){
-  if(!a.launch)w.fall(a)
+  if(!a.launch)w.fall(a,target)
   if(a.foe&&a.officer){const reward=bountyOfficer(g,a);if(reward)note(reward)}
  }
  sound.play(kind,a.hero?1:.45)

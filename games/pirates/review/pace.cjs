@@ -5,6 +5,11 @@
 const {browserTest}=require('./lab.cjs')
 const fs=require('node:fs'),assert=require('node:assert/strict')
 const [file,label,...selected]=process.argv.slice(2)
+const sample=()=>require('node:os').cpus().reduce((s,cpu)=>{
+ s.total+=Object.values(cpu.times).reduce((a,b)=>a+b)
+ s.idle+=cpu.times.idle
+ return s
+},{total:0,idle:0})
 const save=fs.readFileSync(file,'utf8')
 const runs=+(process.env.RUNS||3),seconds=+(process.env.SECONDS||60)
 async function measure({scenario,seconds}){
@@ -151,7 +156,10 @@ browserTest(async({browser,load})=>{
  const cases=selected.length?selected:['giant','harbor','battle','scope','assault','return']
  for(const scenario of cases)for(let run=1;run<=runs;run++){
   const page=await load({save})
+  const first=sample()
   const stats=await page.evaluate(measure,{scenario,seconds})
+  const last=sample()
+  stats.systemCpuPct=+(100-100*(last.idle-first.idle)/(last.total-first.total)).toFixed(1)
   if(scenario==='giant')assert.equal(stats.ships,60)
   if(scenario==='assault')assert.ok(stats.landed>0)
   const result={run,browser:browser.version(),label,...stats}

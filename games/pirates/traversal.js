@@ -208,14 +208,17 @@ export function splash(u,side){
   action:'jump',charging:false,attack:null,guarding:false,aiming:false,
   route:null,swing:null,climb:null,ladderPose:null,air:null,onSteps:null,stair:null,level:0,move:1})
 }
-export function knockedOverboard(f,u,dx,dz){
+export function clearsRail(u,dx,dz){
  const s=u.host
  if(!s?.deck||u.level||u.swimming||u.climb||u.onSteps||u.stair||u.mount||u.swing)return false
  const side=Math.sign(dx),end=u.x+dx
  if(side*u.x<=0||Math.abs(dx)<(railIntact(s,side,u.z+dz)?1.16:.85)||side*end<hullHalf(s,u.z+dz)-.22)return false
  const edge={x:side*(hullHalf(s,u.z)-.44),z:u.z}
- if(!clearLine(s,0,u,edge,.01,.19))return false
- splash(u,side);return true
+ return clearLine(s,0,u,edge,.01,.19)
+}
+export function knockedOverboard(f,u,dx,dz){
+ if(!clearsRail(u,dx,dz))return false
+ splash(u,Math.sign(dx));return true
 }
 // Swimmers keep a world position independent of the vessel they fell
 // from, so an escaping ship cannot tow them. Draw relative to its live

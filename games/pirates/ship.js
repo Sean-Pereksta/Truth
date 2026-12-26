@@ -746,8 +746,10 @@ function fitScenery(s,group,kit=batch(),finish){
   refreshScenery(group,s);
 }
 function refreshScenery(group,s){
-  const f=group.userData.fittings,key=sceneryKey(s);
-  if(!f||f.key===key)return;
+  const f=group.userData.fittings;
+  if(!f)return;
+  const key=sceneryKey(s);
+  if(f.key===key)return;
   f.key=key;
   const geo=f.mesh.geometry;
   if(f.fragments){
@@ -2154,11 +2156,12 @@ export function updateShip(group,s,time,wind,aim=null){
   d.tick=t;d.rig=rig;d.sail=sail;
   if(d.sweeps){
     const stroke=min(1,Math.abs(s.speed||0)/5);
+    const heave=.11+stroke*.52*(1-cos(time*2.84)),pull=stroke*1.69*sin(time*2.84);
     for(const {attr,base} of d.sweeps){
       for(let k=0;k<attr.count;k++){
         const j=k*3,r=min(1,max(0,(s.deck-.43-base[j+1])/s.deck));
-        attr.setY(k,base[j+1]+r*(.11+stroke*.52*(1-cos(time*2.84))));
-        attr.setZ(k,base[j+2]+r*stroke*1.69*sin(time*2.84));
+        attr.setY(k,base[j+1]+r*heave);
+        attr.setZ(k,base[j+2]+r*pull);
       }
       attr.needsUpdate=true;
     }

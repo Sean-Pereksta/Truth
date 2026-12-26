@@ -312,13 +312,14 @@ export function firearms(g,w,c,fx,melee,note){
   }
  }
  const injuries=new WeakMap()
- function wound(t,shooter,cannon=false,power,weapon,point,head=false,ball){
+ function wound(t,shooter,cannon=false,power,weapon,point,head=false,ball,flight=ball){
   const encounter=t.host.battle||fight
   const u=t.unit
   if(t.dead||u.hp===0)return false
   const shielded=t.watch&&u.specialist&&!cannon&&t.host.defenses?.screens
   const damage=(power??(cannon?190:u.hero?58:108))*(shielded?.75:1)
   const before=t.watch?injuries.get(u.actor||u.gun)??65:u.hp
+  const blow=flight?{vx:flight.vx,vz:flight.vz,heavy:cannon&&!flight.rotary&&!flight.scatter}:shooter
   function confirm(amount){
    if(!shooter.hero&&(!ball||ball.source!==g.flag))return
    const kind=!t.foe?'friendly':!amount?'deflect':head?'headshot':t.dead?'kill':!t.watch&&u.role?.armor?'armor':'hit'
@@ -349,9 +350,10 @@ export function firearms(g,w,c,fx,melee,note){
    // without a rendered watch slot. Use the physical gun station then.
    const p=u.actor?u:u.gun
    melee('blood',{...p,host:t.host,watch:true,a:u.actor?.rotation.y??-p.side*Math.PI/2,
-    variant:u.variant??p.index})
+    variant:u.variant??p.index},blow)
   }else if(!u.launch&&encounter&&(u===hero||(encounter.members||encounter.units).includes(u))){
-   musketHit(encounter,weapon?{...shooter,weapon}:shooter,u,damage,melee,true)
+   musketHit(encounter,weapon?{...shooter,weapon}:shooter,u,damage,
+    (kind,v,source)=>melee(kind,v,kind==='blood'?blow:source),true)
    t.dead=!u.hp
   }else if(u===hero){
    if(u.evade?.t<.7)return true
@@ -359,7 +361,7 @@ export function firearms(g,w,c,fx,melee,note){
    if(damage>=5){interrupt(u);u.stun=.14}
    melee('hit',u)
    t.dead=!u.hp
-   if(t.dead)melee('blood',u)
+   if(t.dead)melee('blood',u,blow)
   }else return false
   confirm(t.watch?before:before-u.hp)
   if(shooter.hero&&t.dead&&!t.foe)note('Friendly fire!')
@@ -914,7 +916,7 @@ export function firearms(g,w,c,fx,melee,note){
     const height=end.y-hit.target.feet.y
     const falloff=b.ordinary?1-.33*clamp((b.travel-24)/61):1
     const damage=b.damage?b.damage*hitScale(height)*falloff:undefined
-    if(wound(hit.target,b.shooter,false,damage,b.weapon,end,height>=1.52)){
+    if(wound(hit.target,b.shooter,false,damage,b.weapon,end,height>=1.52,undefined,b)){
      ignite(hit.target,b)
      if(hit.target.unit.role?.armor||hit.target.unit.gear?.armor)fx('spark',end,{x:0,y:1,z:0},.37)
      if(b.pierce>0){

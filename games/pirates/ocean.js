@@ -77,10 +77,11 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
  const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene,g)
  const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene),tracers=createTracers(scene,g)
- const ropes=rigging(scene),fallen=fallenCrew()
+ const ropes=rigging(scene)
  const horizon=distantWatch(scene)
  const models=new Map(),crew=new Map()
  const height=(x,z,time=g.t)=>sea.height(x,z,time,g.weather)
+ const fallen=fallenCrew({height,splash:p=>g.emit?.('water',p,{x:0,y:-1,z:0},.52)})
  g.waterHeight=height
  let launch=null
  const ladder=boardingLadders()
@@ -192,8 +193,14 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    const busy=visible.length>14
    const distant=level!==2&&!sharp&&d>Math.min(85,Math.max(43,s.length*.72))
    if(!distant||!busy||s.sinking||m.userData.detailTick!==Math.floor(t*12+s.id*.317)){
-    m.userData.detailTick=Math.floor(t*12+s.id*.317)
-    updateShip(m,s,t,g.wind,s===f?c.battery:null)
+    const tick=Math.floor(t*12+s.id*.317)
+    // Off-camera ships keep their true transforms, crews and ordnance.
+    // Let the final camera decide whether to upload distant cloth and paint.
+    if(distant&&busy&&!s.sinking&&m.userData.detailTick!=null)entry.pending=tick
+    else{
+     m.userData.detailTick=tick
+     updateShip(m,s,t,g.wind,s===f?c.battery:null)
+    }
    }
    if(level){
     const outside=level===2&&s===f&&!hero&&!duel&&c.zoom>1.22
@@ -414,7 +421,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    camera.quaternion.slerp(shotAngle,weight)
   }else lastVaultActor=null
   firstPersonWeapon(camera,scene,c.first&&!ceremony&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
-  drawFleet(renderer,scene,camera,visible,horizon,t)
+  drawFleet(renderer,scene,camera,visible,horizon,t,g.wind)
  }
  function project(obj,height){
   let v=new V(obj.x,height,obj.z).project(camera)
@@ -465,7 +472,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   }
   return best
  }
- return {draw,activate,size,project,locate,height,islandAt,dispose:()=>{renderer.dispose();renderer.forceContextLoss()},tavern:time=>(interior??=taproom(renderer))(time),fall:u=>{if(!afloat(u))fallen.fall(u,g.t)},
+ return {draw,activate,size,project,locate,height,islandAt,dispose:()=>{renderer.dispose();renderer.forceContextLoss()},tavern:time=>(interior??=taproom(renderer))(time),fall:(u,source)=>{if(!afloat(u))fallen.fall(u,g.t,source,u.actor||crew.get(u))},
   aim:()=>({x:camera.position.x,y:camera.position.y,z:camera.position.z,dir:camera.getWorldDirection(new V())}),
   muzzleOf:a=>crew.get(a)?sailors.muzzle?.(crew.get(a),new V())??null:null,
   burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k,d)}

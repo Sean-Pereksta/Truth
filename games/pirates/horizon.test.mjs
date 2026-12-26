@@ -52,13 +52,14 @@ test('A culled ship keeps its rolling hit frame and returns on the next camera t
  }}
  function draw(){
   horizon.begin()
-  drawFleet(renderer,scene,camera,[{s,root,distant:true}],horizon,0)
+  drawFleet(renderer,scene,camera,[{s,root,distant:true,pending:8}],horizon,.7,.12)
   assert.ok(root.visible)
  }
  root.position.set(12,3,300)
  root.rotation.set(.14,.8,-.2)
  draw()
- assert.equal(root.matrixWorld.elements[14],300)
+ assert.equal(root.userData.detailTick,undefined)
+  assert.equal(root.matrixWorld.elements[14],300)
  assert.equal(child.matrixWorld.elements[14],0)
  const local=new Vector3(2,4,1)
  const hit=deckLocal(s,local.clone().applyMatrix4(root.matrix))
@@ -67,6 +68,7 @@ test('A culled ship keeps its rolling hit frame and returns on the next camera t
  camera.rotation.y=Math.PI
  draw()
  assert.deepEqual(shown,[false,true])
+  assert.equal(root.userData.detailTick,8)
  assert.equal(child.matrixWorld.elements[14],300)
  assert.ok(scene.getObjectByName('Distant sailors').count>0)
 })
