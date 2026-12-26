@@ -84,11 +84,12 @@ export function reserveHands(s){
 // Reserve berths use the same clothing and proportions as the watch.
  // Bake a relaxed pose once, discarding stowed props and skin weights.
  // The shader shifts each person's gaze and shoulders independently.
-const clock={value:0},cloth=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+const clock={value:0},impact={value:new T.Vector4(0,0,0,-50)},cloth=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
 cloth.userData.shared=true
 cloth.onBeforeCompile=program=>{
  program.uniforms.watchTime=clock
- program.vertexShader='uniform float watchTime;\n'+program.vertexShader.replace('#include <begin_vertex>',`
+ program.uniforms.shock=impact
+ program.vertexShader='uniform float watchTime; uniform vec4 shock;\n'+program.vertexShader.replace('#include <begin_vertex>',`
   #include <begin_vertex>
   float phase=dot(instanceMatrix[3].xz,vec2(4.316,2.637));
   float timer=watchTime+phase;
@@ -100,13 +101,20 @@ cloth.onBeforeCompile=program=>{
   transformed.z-=lean*.024*breathe;
   transformed.x+=lean*(.026*sin(1.23*timer)+.009*breathe);
   transformed.y+=lean*.011*breathe;
+  vec3 toHit=shock.xyz-instanceMatrix[3].xyz-vec3(0.,1.,0.);
+  float d=length(toHit);
+  float t=max(0.,watchTime-shock.w-.019*d-.017*cos(phase));
+  float startle=step(0.,shock.w)*min(1.,13.*t)*pow(max(0.,1.-t*1.26),2.)*max(0.,1.-d/6.);
+  transformed.y-=lean*startle*(.33+gaze*.15);
+  transformed.xz-=lean*startle*.47*(toHit*mat3(instanceMatrix)).xz/max(.01,d);
+  transformed.z-=gaze*.116*startle;
  `)
 }
 const outfits=new Map()
-function outfit(color,v){
- const key=color+'/'+v
+function outfit(color,v,near){
+ const key=color+'/'+v+'/'+near
  if(outfits.has(key))return outfits.get(key)
- const sailor=makePirate(color,false,[5,4,2,1][v],true,false,v===3?2:1)
+ const sailor=makePirate(color,false,[5,4,2,1][v],true,false,v===3?2:1,null,near)
  pose(sailor,[2.6,4.8,8.1,1.5][v],0,v===3?'guard':'idle')
  sailor.updateMatrixWorld()
  const mesh=sailor.children[0],source=mesh.geometry,{position,skinIndex,color:ink}=source.attributes
@@ -133,7 +141,7 @@ function outfit(color,v){
  return geo
 }
 
-export function renderReserve(group,s,time=0){
+export function renderReserve(group,s,time=0,eye=null){
  clock.value=time
  let view=views.get(group)
  if(group.userData.detail!==2||s.sinking||!s.crew&&!s.assault){
@@ -148,18 +156,23 @@ export function renderReserve(group,s,time=0){
   views.set(group,view={node,batches:[],hidden:new Set()})
  }
  view.node.visible=true
- if(view.hands===hands&&view.hidden.size===(away?.size||0)){
+ // Only hands within a few metres of the observer need the detailed
+ // outfit. Other berths stay in the shared four batches.
+ const cell=eye?[eye.level,Math.round(eye.x/3),Math.round(eye.z/3)].join('/'):null
+ if(view.cell===cell&&view.hands===hands&&view.hidden.size===(away?.size||0)){
   let same=true
   for(const id of view.hidden)if(!away.has(id)){same=false;break}
   if(same)return
  }
+ view.cell=cell
  view.hands=hands
  view.hidden=new Set(away)
  for(const batch of view.batches)if(batch)batch.count=0
  const matrix=new T.Matrix4(),scale=new T.Vector3()
  for(const hand of hands){
   if(away?.has(hand.id))continue
-  const v=hand.variant
+  const near=!!(eye&&eye.level===hand.level&&(hand.x-eye.x)**2+(hand.z-eye.z)**2<45)
+  const v=hand.variant+(near?4:0)
   let batch=view.batches[v]
   if(batch&&hand.assault&&batch.instanceMatrix.count<assaultLimit(s)){
    view.node.remove(batch)
@@ -168,8 +181,14 @@ export function renderReserve(group,s,time=0){
   }
   if(!batch){
    const limit=hand.assault?assaultLimit(s):Math.ceil(classes[s.kind].crew/3)
-   batch=new T.InstancedMesh(outfit(s.color,v),cloth,limit)
+   batch=new T.InstancedMesh(outfit(s.color,hand.variant,near),cloth,limit)
    batch.count=0
+   batch.onBeforeRender=()=>{
+    const c=s.impactCue
+    if(c)impact.value.set(c.x,c.y,c.z,c.t)
+    else impact.value.w=-50
+    cloth.uniformsNeedUpdate=true
+   }
    batch.receiveShadow=true
    view.node.add(batch)
    view.batches[v]=batch

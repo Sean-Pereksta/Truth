@@ -378,12 +378,12 @@ function hit(g,b,s,where,emit){
   const rotary=!!b.crewDamage, n=b.power, a=b.ammo
   const rigging=a===1||a===6, grape=a===2||a===9, heavy=a===4, shell=a===5||a===10
   const face=impactFace(s,b,where)
-  const above=b.y>s.deck+.4
+  const above=(where.height??b.y)>s.deck+.4
   // A square hit at close range is what makes heavy shot dangerous.
   const incidence=Math.abs(b.vx*Math.cos(s.a)-b.vz*Math.sin(s.a))/(Math.hypot(b.vx,b.vz)||1)
   const square=clamp((incidence-.52)/.4)
   const close=clamp((150-b.travel)/60)
-  const low=b.y<=2.7
+  const low=(where.height??b.y)<=2.7
   const crushing=heavy&&!above?close*square:0
   let damage=load[a][2]*(1+random()*.13)*n
   if(b.siege)damage*=10
@@ -435,7 +435,8 @@ function hit(g,b,s,where,emit){
       opening=strikePlank(s,plank,size,force,g.t)
     }
     if(a===3&&!opening)lit=igniteTimber(s,plank,plank,ignitionChance(b),breachDeck(s,plank))
-    burst=timberImpact(s,b,opening||{x,y,z},opening?.size||0)
+    const strike=opening?.cuts?.find(p=>p.burstAt===g.t&&p.z===z&&p.y===y)||opening
+    burst=timberImpact(s,b,strike||{x,y,z},strike?.size||0)
     if(opening&&b.siege)emit('spark',burst.p,burst.d,1.5)
   }else{
     const p=deckLocal(s,b)
@@ -443,6 +444,11 @@ function hit(g,b,s,where,emit){
     if(!overhead)p.x=(p.x<0?-1:1)*hullHalf(s,p.z,p.y)
     if(a===3)lit=burnWood(s,p,ignitionChance(b))
     burst=timberImpact(s,b,p,0,overhead?{x:0,y:1,z:0}:null)
+  }
+  if(!rotary&&!grape&&!rigging){
+    // Visual shock in ship space. No extra casualties, aim penalty or save event.
+    if(!s.impactCue)Object.defineProperty(s,'impactCue',{value:{},configurable:true})
+    Object.assign(s.impactCue,{x:where.x,z:where.z,y:where.height??b.y,t:g.t,scale:burst.d.radius||.36})
   }
   s.lastStriker=b.source;s.struckAt=g.t
   if(!b.faction) s.lastHit=g.t
@@ -482,14 +488,19 @@ function hullContact(s,b,from){
     if(height>.02&&!deckObstacles(s).some(r=>r.h>height&&Math.abs(p.x-r.x)<r.w/2&&Math.abs(p.z-r.z)<r.d/2))return
     return p
   }
-  // Once the skin is torn, sweep both faces of the hull. A round can
-  // enter a gap, hit crew inside and strike (or exit) the opposite side.
-  if(s.holes?.some(h=>!h.patched)&&from&&Math.max(from.y,b.y)<s.deck){
+  // Resolve the *first* strike in the heeling hull's coordinates, too.
+  // A fast ball may travel two planks into a ship in a single physics step.
+  // Once inside, keep tracing to the far wall without re-hitting the near side.
+  if(from&&Math.min(from.y,b.y)<s.deck+1.7+s.beam*.32){
     const a=deckLocal(s,from),z=deckLocal(s,b)
     if(Math.max(a.y,z.y)<s.deck){
       const t=shellContact(s,a,z)
-      if(!Number.isFinite(t))return
-      return {x:a.x+(z.x-a.x)*t,z:a.z+(z.z-a.z)*t,height:a.y+(z.y-a.y)*t}
+      if(Number.isFinite(t)){
+        return {x:a.x+(z.x-a.x)*t,z:a.z+(z.z-a.z)*t,height:a.y+(z.y-a.y)*t}
+      }
+      if(s.holes?.some(h=>!h.patched))return
+      if(Math.abs(z.z)>s.length*.5||Math.abs(z.x)>hullHalf(s,z.z,z.y))return
+      return {x:z.x,z:z.z,height:z.y}
     }
   }
   const p=local(s,b)

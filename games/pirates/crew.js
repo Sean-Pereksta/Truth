@@ -635,6 +635,16 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
       reachGrip(b,3+i*3,goal)
     }
   }
+  if(unit?.flinch){
+    // Keep feet planted as shoulders lift and head ducks at a nearby hit.
+    const k=unit.flinch,d=unit.shockSide
+    b[1].rotation.x-=k*.45
+    b[1].rotation.z+=d*k*.21
+    b[2].rotation.x-=k*.24
+    b[2].rotation.y+=d*k*.26
+    b[d>0?6:3].rotation.x+=k*.5
+    b[d>0?7:4].rotation.x+=k*.29
+  }
   if(unit?.hero){
     // Use the same stowed equipment pose as a mast climb without changing
     // the launch pilot's gameplay state or overwriting the reaching arms.
@@ -1083,7 +1093,17 @@ function advance(m,s,dt,time){
   }
   // Stagger idle ranks instead of solving four joints for every rifle
   // on every render. Movement, aiming and firing still animate immediately.
-  const idle=m.ready&&!m.cue&&action==='musket';
+  const cue=s.impactCue
+  m.flinch=0
+  if(cue&&time-cue.t<1){
+    const distance=Math.hypot(cue.x-p.x,cue.y-p.y-1,cue.z-p.z)
+    const t=time-cue.t-.019*distance
+    if(t>0&&t<.78){
+      m.flinch=Math.max(0,1-distance/(4+cue.scale*2.25))*Math.min(1,t*13)*(1-t/.78)**2
+      m.shockSide=Math.sign((cue.x-p.x)*cos(actor.rotation.y)-(cue.z-p.z)*sin(actor.rotation.y))
+    }
+  }
+  const idle=m.ready&&!m.cue&&!m.flinch&&action==='musket';
   if(!idle||!m.wasIdle||time>=m.nextIdle){
     if(action==='helm')m.turn=(s.bank||0)*2
     pose(actor,time,+moving,action,phase,pitch,m);

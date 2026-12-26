@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js';
+import {jaggedRim,throughTimber,tornPlanks} from './splinter.js';
 import {quarter,sheer,stem} from './carving.js';
 import {deckGuns} from './mounts.js';
 import {scenery,broken,sceneryKey} from './scenery.js';
@@ -80,7 +81,7 @@ export function impactZ(s,z,y){
   const pitch=.74*s.length/n,k=Math.round(z/pitch+(n-1)*.5);
   if(k<0||k>=n)return z;
   const port=pitch*(k-(n-1)*.5),margin=min(.5,pitch*.3)+.38;
-  return Math.abs(z-port)<margin?port+(z<port?-1:1)*min(margin,pitch*.5):z;
+  return Math.abs(z-port)<min(.5,pitch*.3)?port+(z<port?-1:1)*min(margin,pitch*.5):z;
 }
 const carriage=s=>s.beam<8?.63:1;
 const capZ=s=>(s.kind===20?-.296:-.365)*s.length;
@@ -824,6 +825,9 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         const z=spacing*(k-(count-1)*.5),x=side*half(z);
         cuts.push(z-r,z+r);
         if(!mid)continue;
+        // Port jambs, lids and inner ribs share the alpha cut with the planking.
+        // A detached carriage keeps its independent recoil and damage state.
+        const {box}=wall
         box(x-side*.19,gy+.49,z,.6,.07,2*r,honey);
         if(close){
           for(const d of sides){
@@ -881,6 +885,14 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       }
     }
     if(mid){
+      if(close)for(let l=1;l<=s.rows;l++){
+        const count=gunCount(s,l),y=D-l*2.65
+        for(let j=1;j<count;j++){
+          const z=.74*L/count*(j-count*.5),x=side*(half(z)-.15)
+          wall.box(x,y+1.31,z,.19,2.59,.12,oak)
+          wall.rod([x,y+1.77,z],[x-side*.73,y+2.49,z],.095,tar,.108,5)
+        }
+      }
       const m=wall.mesh(group,weathered),g=m.geometry,p=g.attributes.position,uv=[];
       for(let i=0;i<p.count;i++)uv.push(p.getZ(i)/L+.5,(p.getY(i)-keel)/(D-keel));
       g.setAttribute('uv1',new T.Float32BufferAttribute(uv,2));
@@ -1427,8 +1439,6 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       const z=.74*L/count*(j-count*.5);
       for(let side of sides){
         const x=side*(half(z)-.15);
-        box(x,y+1.31,z,.19,2.59,.12,oak);
-        rod([x,y+1.77,z],[x-side*.73,y+2.49,z],.095,tar,.108,5);
         if(j%3===0)lamp(x-side*.33,y+1.85,z);
       }
     }
@@ -1457,27 +1467,15 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
   updateShip(group,s,0,0);
   return group;
 }
-// The physical opening uses the same clipped polygon as the hull mask.
-const rimSteps=22;
-function breachRim(h,j,t){
-  const a=TAU*j/rimSteps,phase=h.z*9+h.y*4;
-  const R=h.size*t*(.96+.14*sin(9*a+phase)+.09*sin(4*a-phase));
-  return [cos(a)*R,sin(a)*R*.84];
-}
+// Contact tests and the mesh cut share a clipped, plank-by-plank outline.
 export function openBreach(s,side,z,y){
-  if(y>=s.deck-.01)return false;
+  if(y>=s.deck-.01)return false
   for(const h of s.holes||[]){
-    if(h.patched||(h.x<0?-1:1)!==side||Math.abs(z-h.z)>h.size*1.2||Math.abs(y-h.y)>h.size*1.01)continue;
-    let inside=false,a,b;
-    for(let j=0;j<=rimSteps;j++){
-      const [u,v]=breachRim(h,j%rimSteps,1);
-      const Z=max(-s.length*.499,min(s.length*.499,h.z+u)),Y=min(s.deck-.01,h.y+v);
-      if(j&&(b>y)!==(Y>y)&&z<a+(Z-a)*(y-b)/(Y-b))inside=!inside;
-      a=Z;b=Y;
-    }
-    if(inside)return true;
+    if(h.patched||(h.x<0?-1:1)!==side)continue
+    if(throughTimber(s,h,z,y))return true
+    if(h.cuts)for(const p of h.cuts)if(throughTimber(s,p,z,y))return true
   }
-  return false;
+  return false
 }
 // Cut through the skin only for breaches. A glancing shot leaves splintered
 // timber on the outer face. Geometry is local so it rolls and sinks with the ship.
@@ -1487,50 +1485,99 @@ function impactTimber(edges,s,side,hit,open,cut){
     const Z=max(-s.length*.499,min(s.length*.499,z+u)),Y=min(s.deck-.01,y+v);
     return [side*(hullHalf(s,Z,Y)+offset),Y,Z];
   };
+  const phase=z*9+y*4,noise=i=>.5+.5*sin(phase+i*5.348+sin(i*2.17)*14)
   if(hit.patched){
-    for(let j=-1;j<=1;j++)for(const face of [-1,1]){
-      const a=(j-.48)*r*.78,b=(j+.48)*r*.78,w=r*(1.31-.07*j*j),off=face*.095;
-      edges.quad(edge(-w,a,off),edge(w,a,off),edge(w,b,off),edge(-w,b,off),j?0xffbf76:0xf2a456,.47,.115,0,.126*(j+1));
+    // Strapped lengths of light repair stock over the surviving split.
+    // The opening closes for rounds on exactly the same tick as the patch.
+    const rows=max(3,Math.ceil(1.94*r/.34)),pitch=1.94*r/rows
+    for(let j=0;j<rows;j++)for(const f of [-1,1]){
+      const a=(j-rows*.5)*pitch,b=a+pitch-.009,w=r*(1.37+.12*noise(j))
+      const off=f*(.123+.032*noise(j*2)),shade=[0xe0a16a,0xf4be78,0xbb6633,0xda8a4b][j%4]
+      for(let t=0;t<4;t++){
+        const u=(t*.5-1)*w,v=u+.5*w
+        edges.quad(edge(u,a,off),edge(v,a,off),edge(v,b,off),edge(u,b,off),shade,.23,.096,t*.23,j*.126)
+        edges.quad(edge(u,a,off),edge(v,a,off),edge(v,a,.005*f),edge(u,a,.005*f),oak)
+      }
       for(const end of [-1,1]){
-        const u=w*.83*end,v=(a+b)/2;
-        edges.rod(edge(u,v,off),edge(u,v,off+face*.025),min(.047,.085*r),iron,undefined,6);
+        const u=end*r*1.08,v=(a+b)/2
+        edges.quad(edge(u-.061,a,f*.174),edge(u+.061,a,f*.174),edge(u+.061,b,f*.174),edge(u-.061,b,f*.174),iron)
+        edges.rod(edge(u,v,f*.174),edge(u,v,f*.201),min(.036,r*.09),brass,.007,6)
       }
     }
-    return;
+    return
   }
-  // The cut and both lips share one ragged perimeter. Stable variation keeps
-  // old holes from changing shape when a new cannonball hits elsewhere.
-  const phase=z*9+y*4,steps=rimSteps;
-  const rim=(j,t,depth)=>edge(...breachRim(hit,j%steps,t),depth);
-  // Timber splits farther along the plank than across it. The fresh lip
-  // and bruised paint follow the grain without enlarging the aperture.
-  const torn=(i,outer,f)=>{
-    const j=i%steps,[u,v]=breachRim(hit,j,1);
-    const grain=.5+.5*sin(13.74*j+phase),tip=outer?.21+.35*grain:.045+.23*grain;
-    return edge(u*(1+tip),v*(1+(outer?.13:.06)*grain),f*(outer?.045:.09+.055*grain));
-  };
-  const faces=open?[1,-1]:[1];
-  for(let j=0;j<steps;j++){
-    if(open){
-      cut(rim(j,1,0));
-      edges.quad(rim(j,.96,-.13),rim(j+1,.96,-.13),rim(j+1,.96,.13),rim(j,.96,.13),hit.charred?0x231512:j%3?oak:tar);
-    }else{
-      const center=edge(0,0,.042);
-      edges.quad(center,rim(j,.96,.08),rim(j+1,.96,.08),center,j%3?0x120d0b:0x241511);
+  const faces=open?[1,-1]:[1]
+  if(!open){
+    // Dents stay blind. A dark crushed core, pale fibres and two long
+    // cracks show accumulated wear before a penetrating strike.
+    const rim=(j,t,off)=>{
+      const a=TAU*(j%17)/17,k=t*r*(.64+.44*noise(j%17))
+      return edge(cos(a)*k,sin(a)*k*.74,off)
     }
-    for(const f of faces){
-      const lip=(i)=>rim(i,.96,f*(open?.13:.08));
-      const split=(i)=>torn(i,false,f);
-      const char=(i)=>torn(i,true,f);
-      edges.quad(lip(j),lip(j+1),split(j+1),split(j),hit.charred?(j%3?0x372019:0x78402a):sin(phase+j*6.87)>.52?0xf1ba78:0xc77e49);
-      edges.quad(split(j),split(j+1),char(j+1),char(j),hit.charred?(j%2?0x150d0b:0x241714):sin(phase+j*4.14)<.12?0x502c20:oak);
+    for(let i=0;i<17;i++){
+      const center=edge(0,0,.044)
+      edges.quad(center,rim(i,.61,.064),rim(i+1,.61,.064),center,i%2?0x211116:0x130d0b)
+      edges.quad(rim(i,.61,.064),rim(i+1,.61,.064),rim(i+1,1,.034),rim(i,1,.034),
+        hit.charred?0x362017:noise(i)>.4?0xe9a060:0x87412b)
+    }
+  }else{
+    // One board can have several projecting splinters and a deep cavity.
+    // Vary the separation between the outside chip, exposed beam, and the
+    // wider exit tear. The inner edge never closes off a valid ray.
+    const points=jaggedRim(hit),n=points.length
+    const others=Array.from(tornPlanks(s)).filter(h=>h!==hit&&!h.patched&&(h.x<0?-1:1)===side&&
+      Math.abs(h.z-z)<1.55*(r+h.size)&&Math.abs(h.y-y)<r+h.size)
+    const scale=min(1,r*1.5)
+    const ring=points.map(([u,v],i)=>{
+      cut(edge(u,v,0))
+      const grain=noise(i),along=Math.sign(u),top=Math.abs(v)>.745*r
+      const layer=(face)=>{
+        const d=face>0?.114:.246
+        const width=(face>0?.12:.24)*scale
+        const split=width*(.38+grain)*(top?.33:1)
+        const h=scale*Math.sign(v)*(top?.052:.017)
+        return [
+          edge(u,v,face*d),
+          edge(u+along*split,v+h,face*(d+.084*noise(7*i))),
+          edge(u+along*split*1.52,v+h*1.9,face*(d*.46)),
+          edge(u+along*(split*1.8+grain*width),v+h*2.46,face*.024)
+        ]
+      }
+      return {u,v,inboard:layer(-1),outboard:layer(1)}
+    })
+    for(let j=0;j<n;j++){
+      const a=ring[j],b=ring[(j+1)%n]
+      if(others.some(h=>throughTimber(s,h,z+(a.u+b.u)*.5,y+(a.v+b.v)*.5)))continue
+      const grain=noise(j)
+      const wood=hit.charred?0x31201a:grain>.55?0xa45930:0x733820
+      edges.quad(a.inboard[0],b.inboard[0],b.outboard[0],a.outboard[0],wood,.085,.046,.18,.05)
+      for(const f of faces){
+        const p=f>0?a.outboard:a.inboard,q=f>0?b.outboard:b.inboard
+        const pale=hit.charred?0x533021:grain>.51?0xffd292:grain>.26?0xe3a05e:0xc4814a
+        edges.quad(p[0],q[0],q[1],p[1],pale,.068,.034,.06,.054)
+        edges.quad(p[1],q[1],q[2],p[2],hit.charred?0x26120d:grain>.35?0xa45834:0x642e1b)
+        edges.quad(p[2],q[2],q[3],p[3],hit.charred?0x16110d:grain>.42?0x572519:0x391c17)
+        if(grain>.69&&Math.abs(a.u)>.6*r){
+          const u=a.u+Math.sign(a.u)*(.28+.5*grain)*scale,v=a.v+.061*sin(j*8)*scale
+          const tip=edge(u,v,f*.05)
+          edges.quad(p[2],q[2],tip,tip,grain>.85?0x341513:oak)
+          const shard=edge(a.u+Math.sign(a.u)*(.16+.19*grain)*scale,a.v+.041*cos(j),f*(.29+.256*grain)*scale)
+          edges.quad(p[0],q[1],shard,shard,pale)
+          edges.quad(p[1],p[0],shard,shard,wood)
+        }
+      }
     }
   }
-  // Hairline splits run along the grain of the strakes.
-  for(const f of faces)for(const end of [-1,1])for(const k of [-1,1]){
-    const a=end*r,v=k*r*.31,off=f*.062;
-    const tip=edge(a*(1.96+.36*cos(phase+k+end)),v*1.35,off);
-    edges.quad(edge(a,v-.11*r,off),edge(a,v+.08*r,off),tip,tip,0x24150f);
+  // Cracks split, branch and narrow with the grain.
+  for(const f of faces)for(const end of [-1,1])for(let k=-1;k<=1;k++){
+    const start=end*r*(open?1.04:.61),v=(k*.46-.063)*r,off=f*.056
+    const t=noise(k+end*3),delta=min(r,1.26)*end*(.45+t*.96)
+    const mid=edge(start+delta*.58,v+.046*t,off)
+    const tip=edge(start+delta,v-.047*t,off)
+    const base=edge(start,v-.035*r,off),high=edge(start,v+.042*r,off)
+    edges.quad(base,high,mid,mid,0x261511)
+    edges.quad(base,mid,tip,tip,0x2d1511)
+    if(open&&k)edges.quad(mid,edge(start+delta*.39,v+.041*t,off),edge(start+delta*.82,v+.087*r,off),mid,0x301815)
   }
 }
 // Marks are mutable, including patches and charred timber. Remember just
@@ -1540,10 +1587,10 @@ function marksChanged(cache,marks){
   let changed=cache.length!==count;
   cache.length=count;
   for(let i=0;i<count;i++){
-    const {x,y,z,size,patched,charred}=marks[i],old=cache[i];
+    const {x,y,z,size,patched,charred}=marks[i],old=cache[i],cuts=marks[i].cuts?.length||0;
     if(old&&old.x===x&&old.y===y&&old.z===z&&old.size===size&&
-       old.patched===patched&&old.charred===charred)continue;
-    cache[i]={x,y,z,size,patched,charred};
+       old.patched===patched&&old.charred===charred&&old.cuts===cuts)continue;
+    cache[i]={x,y,z,size,patched,charred,cuts};
     changed=true;
   }
   return changed;
@@ -1566,10 +1613,14 @@ function wounds(group,s){
     }
     const w=mask.image.width,h=mask.image.height,c=mask.image.getContext('2d');
     c.fillStyle='white';c.fillRect(0,0,w,h);
-    for(const hole of list){
+    const markHole=hole=>{
       c.fillStyle='black';c.beginPath();
       impactTimber(edges,s,side,hole,true,p=>c.lineTo(w*(p[2]/L+.5),h*(D-p[1])/(D-bottom)));
       c.closePath();c.fill();
+    }
+    for(const hole of list){
+      markHole(hole)
+      if(hole.cuts)for(const part of hole.cuts)markHole(hole.patched?{...part,patched:true}:part)
     }
     mask.needsUpdate=true;
   }
@@ -1600,7 +1651,7 @@ function fractureBatch(group){
 }
 function brokenStrakes(s,h,detail){
   const pieces=[],side=h.x<0?-1:1,r=h.size;
-  const rim=Array.from({length:rimSteps},(_,j)=>breachRim(h,j,1));
+  const rim=jaggedRim(h);
   const low=max(-.8*r,-.29*s.beam-h.y),high=min(.8*r,s.deck-h.y-.01);
   const rows=min(detail===2?10:7,max(3,Math.ceil((high-low)/.36)));
   const pitch=(high-low)/rows;
@@ -1639,7 +1690,7 @@ function brokenStrakes(s,h,detail){
 function fractureStep(group,s,time){
   const data=group.userData;
   let batch=data.fracture,count=0;
-  for(const h of s.holes||[]){
+  for(const h of tornPlanks(s)){
     // Timestamps are transient. Restored saves, enlargements and patches
     // show the permanent opening immediately without re-covering old hits.
     if(h.burstAt==null||h.burstSize!==h.size||h.patched)continue;

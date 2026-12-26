@@ -241,7 +241,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    entry.batch=!scoped&&watch?.visible&&level===1&&animated>quality.sailors&&
     d>Math.max(85,quality.crewRange*.36)
    if(level===2){
-    renderReserve(m,s,t)
+    renderReserve(m,s,t,hero?.host===s&&hero.level?hero:null)
     // A solid upper deck hides the off-duty berths at the helm.
     const hands=m.getObjectByName('Lower deck hands')
     if(hands&&s===f&&!duel&&!s.holes?.length&&(!hero&&c.pitch>.12||hero?.host===s&&!hero.level&&!hero.stair&&Math.abs(hero.z-s.length*.22)>3.5))hands.visible=false

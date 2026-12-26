@@ -1,3 +1,4 @@
+import {tornPlanks} from './splinter.js'
 import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
 import {boatContact,strikeBoat} from './boat-combat.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
@@ -566,8 +567,8 @@ export function firearms(g,w,c,fx,melee,note){
   const a=hull&&from.clone().applyMatrix4(hull.inverse)
   if(a&&Math.abs(a.x)>s.beam*.5){
    const side=Math.sign(a.x)
-   for(const h of s.holes||[]){
-    if(h.patched||(h.x<0?-1:1)!==side)continue
+   for(const h of tornPlanks(s)){
+    if((h.x<0?-1:1)!==side)continue
     const t=(side*hullHalf(s,h.z,h.y)-a.x)/(u.x-a.x)
     if(t<=0||t>1)continue
     const z=a.z+(h.z-a.z)/t-u.z,y=a.y+(h.y-a.y)/t-u.y

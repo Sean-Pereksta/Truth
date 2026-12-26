@@ -103,7 +103,9 @@ const fragmentShader = `
 `;
 
 const CLOUD=0, DROP=1, EMBER=2, FLAME=3, FOAM=4, GLOW=5;
-const rand=Math.random, signed=()=>rand()*2-1;
+// Particle budgets change with camera/quality, never with simulation rolls.
+let fxSeed=0xaf1273
+const rand=()=>((fxSeed=(Math.imul(fxSeed,1664525)+1013904223)>>>0)/4294967296),signed=()=>rand()*2-1;
 const spray=0xacf2ff, foam=0xfaffff;
 export function createFX(scene,g={}) {
   const skipped={};
@@ -130,7 +132,7 @@ export function createFX(scene,g={}) {
   const shard=new T.BoxGeometry(),points=shard.attributes.position,shades=[];
   for(let i=0;i<points.count;i++){
     const x=points.getX(i),y=points.getY(i),z=points.getZ(i);
-    points.setXYZ(x+(x>0?.33:-.16)*z+.18*y,y*(x>0?.4:1),z*(x>0?.29:1));
+    points.setXYZ(i,x+(x>0?.33:-.16)*z+.18*y,y*(x>0?.4:1),z*(x>0?.29:1));
     const grain=i<8?1.44:y>0?1:.63;
     shades.push(grain,grain*.92,grain*.8);
   }
@@ -375,11 +377,13 @@ export function createFX(scene,g={}) {
         }
       }
       for(const h of s.holes||[]){
-        if(h.patched||h.y>2.7+s.flood*s.deck) continue;
-        for(let j=events(19);j>0;j--){
-          const k=h.size;
+        const depth=2.35+s.flood*s.deck-h.y
+        if(h.patched||depth<=0)continue;
+        const head=Math.min(1,depth)*(1-.85*Math.min(1,h.progress||0))
+        for(let j=events(7+24*head);j>0;j--){
+          const k=h.size*(.58+.42*head);
           pos.set(h.x,h.y+signed()*.27*k,h.z+signed()*.46*k);
-          dir.set(-Math.sign(h.x)*(3+rand()*2),signed()*.9,signed()*.7);
+          dir.set(-Math.sign(h.x)*(1.1+head*3+rand()*1.33),signed()*.75,signed()*.88);
           emit(DROP,pos,dir,.46+rand()*.14,rand()>.5?spray:foam,.34*k,.76*k,.9,.13,-12).parent=s.view;
           if(--budget<=0) return;
         }
