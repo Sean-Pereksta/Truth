@@ -62,7 +62,8 @@ function clipLaunchView(near,start,end){
   }
  }
 }
-function remove(group){
+function remove(group,obj){
+ if(group.userData.watchNode||group.userData.gunners)sailors.retireWatch(obj,group)
  group.removeFromParent()
  group.traverse(m=>{
   if(m.isSkinnedMesh){m.skeleton.dispose();return}
@@ -103,7 +104,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  size()
  function model(o,id,key,create){
   let entry=models.get(id)
-  if(entry&&(entry.key!==key||entry.obj!==o)){remove(entry.node);entry=null}
+  if(entry&&(entry.key!==key||entry.obj!==o)){remove(entry.node,entry.obj);entry=null}
   if(!entry){
    entry={node:create(),key,obj:o}
    if(key.startsWith('2,'))entry.node.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
@@ -226,7 +227,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(d<320)near.push(s)
   }
   const liveActors=new Set(actors)
-  for(let [id,e] of models)if(!e.used){remove(e.node);models.delete(id);delete e.obj.view}
+  for(let [id,e] of models)if(!e.used){remove(e.node,e.obj);models.delete(id);if(e.obj.view===e.node)delete e.obj.view}
   ladder(climb,actors,g.cuttings)
   for(let m of crew.values())m.visible=false
   fallen.draw(t,focus,duel||actors.find(a=>a.hero&&a.host?.r)?.host)

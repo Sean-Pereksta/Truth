@@ -153,35 +153,43 @@ export function collideShips(g,a,b,dt){
 // Keep the collision solver authoritative even when there is no room to turn.
 export function avoidTraffic(g,s,near,dt,initial){
  if(s.backing||s.groundLock>0||s.moored)return
- const horizon=3.9+s.length*.033,drive=Math.max(0,s.speed,s.sail*speed(s)*.68)
+ const full=speed(s),horizon=3.9+s.length*.033,drive=Math.max(0,s.speed,s.sail*full*.68)
  const scan=s.length*.7+72+horizon*(drive+17)
  const cos=Math.cos(s.a),sin=Math.sin(s.a),beam=width(s),weight=mass(s)
- const x0=s.x,z0=s.z
+ const x0=s.x,z0=s.z,slip=s.slip||0,forward=.68*s.length
  let best=0,hand=0,brake=1,blocked=false
  for(const b of near){
   const dx=b.x-x0,dz=b.z-z0
   if(b===s||Math.abs(dx)>scan||Math.abs(dz)>scan)continue
-  if(b.sinking>4||!b.sinking&&enemy(g,s,b))continue
-  const bw=width(b)
+  if(b.sinking>4)continue
   const px=cos*dx-sin*dz,pz=sin*dx+cos*dz
+  // Conservative projected bounds before resolving faction, relative yaw
+  // and the closest approach. The 1.3 term retains the wider convoy brake.
+  const velocity=b.speed,travel=Math.abs(velocity)
+  if(pz>0&&drive>=travel)continue
+  const extent=.66*b.length+.5*b.beam+2.36
+  if(pz>forward+extent+9||-pz>forward+extent+9+(drive+travel)*horizon)continue
+  if(Math.abs(px)>1.3*(beam+extent+6)+(travel+Math.abs(slip))*horizon)continue
+  if(!b.sinking&&enemy(g,s,b))continue
+  const bw=width(b)
   const rel=b.a-s.a,c=Math.cos(rel),n=Math.sin(rel)
-  const gap=.68*s.length+Math.abs(c)*.65*b.length+Math.abs(n)*bw+9
+  const gap=forward+Math.abs(c)*.65*b.length+Math.abs(n)*bw+9
   const lane=beam+Math.abs(c)*bw+Math.abs(n)*.66*b.length+6
-  if(pz>gap||pz<-(gap+(drive+Math.abs(b.speed))*horizon))continue
-  const vx=-n*b.speed-(s.slip||0),vz=drive-c*b.speed
+  if(pz>gap||pz<-(gap+(drive+travel)*horizon))continue
+  const vx=-n*velocity-slip,vz=drive-c*velocity
   // The predicted closest approach is measured in hull lengths and beams.
   const u=vx/lane,v=vz/gap,x=px/lane,z=pz/gap
   const t=clamp(-(x*u+z*v)/(u*u+v*v+.0001),0,horizon)
   const lateral=px+vx*t,longitudinal=pz+vz*t
-  const priority=b.id===g.flag||b.moored||b.sinking||mass(b)>weight*1.35
-  const parallel=c>.86&&Math.abs(n*b.speed)<2
+  const parallel=c>.86&&Math.abs(n*velocity)<2
   if(parallel&&pz<0&&Math.abs(px)<lane*1.3&&-pz<gap+drive*3){
    // Match the leader's speed rather than repeatedly overtaking and braking.
-   brake=Math.min(brake,clamp((Math.max(0,b.speed)+(-pz-gap-6)*.32)/Math.max(1,speed(s))))
+   brake=Math.min(brake,clamp((Math.max(0,velocity)+(-pz-gap-6)*.32)/Math.max(1,full)))
   }
   if(pz>0&&vz>=0||Math.abs(lateral)>lane||Math.abs(longitudinal)>gap)continue
   if(parallel&&vz<.8&&-pz>gap*.92)continue
-  if(!priority&&weight>mass(b)*1.35&&t>2.2)continue
+  const other=mass(b),priority=b.id===g.flag||b.moored||b.sinking||other>weight*1.35
+  if(!priority&&weight>other*1.35&&t>2.2)continue
   const risk=(1-t/(horizon+1))*(priority?1.22:1)
   if(risk<=best)continue
   best=risk

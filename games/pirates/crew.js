@@ -21,7 +21,19 @@ import {gunCount,gunStation,gunManned,musketLimit} from './stations.js';
 
 const pi = Math.PI, tau = 2*pi, sin = Math.sin, cos = Math.cos;
 const rigs = new WeakMap(), watches = new WeakMap(), uniforms = new Map();
-const onDuty=new WeakMap();
+const onDuty=new WeakMap(),stagedCount=new WeakMap();
+// Ships outlive the render zone. Retaining their retired watch would also
+// retain the parent hull, every skinned mesh and all of its texture data.
+// Preserve only the number of reserved slots during a boarding transfer.
+export function retireWatch(s,group){
+  const w=watches.get(group)
+  if(w&&onDuty.get(s)===w){
+    if(s.detached?.size&&w.people.length)stagedCount.set(s,w.people.length)
+    onDuty.delete(s)
+  }
+  watches.delete(group)
+  if(group.userData.gunners&&group.userData.gunners===s.gunWatch)delete s.gunWatch
+}
 const cloth = new T.MeshStandardMaterial({vertexColors:true,roughness:.76,metalness:.065,side:T.DoubleSide});
 // Subtle woven grain in bind space follows sleeves and knees without
 // swimming. Keep a warm reflected edge even on shaded gun decks.
@@ -1073,13 +1085,18 @@ export function watchTargets(s,targets=[],cache){
     if(!m.actor.visible||(m.specialist?(!s.musketeers||s.detachedMarks):!s.crew||detached(s,index)))return;
     const {x,y,z}=m.actor.position;
     let row=cache?.get(m)
-    if(!row){row={};cache?.set(m,row)}
+    if(!row){row={variant:rigs.get(m.actor).variant};cache?.set(m,row)}
+    else if(row.sample===w.sample&&row.volley===m.volley&&row.x===x&&row.y===y&&row.z===z&&
+            row.index===index&&row.musket===m.ready&&row.gun===m.gun){
+      targets.push(row);return
+    }
+    if(cache){row.sample=w.sample;row.volley=m.volley}
     row.x=x;row.y=y;row.z=z;row.index=index;row.actor=m.actor
     row.musket=m.ready;row.level=m.level;row.relieving=m.relieving
     row.post=m.onPost?m.target?.post:undefined
     row.duty=m.working?m.target?.duty:undefined;row.working=!!m.working
     row.specialist=!!m.specialist;row.grade=m.grade;row.role=m.role
-    row.variant=rigs.get(m.actor).variant;row.gun=m.gun
+    row.gun=m.gun
     row.reloading=m.volley!=null&&w.time-m.volley<watchCycle(m)
     targets.push(row)
   }
@@ -1236,6 +1253,7 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
   }
   const previous=onDuty.get(s);
   onDuty.set(s,watch);watch.time=time;
+  watch.sample=(watch.sample||0)+1
   if(s.watchLost)relieveWatch(s,time);
   const duties=dutyCounts(s);
   const order=duties.split&&(s.order==='Repair'||s.order==='Pumps')?'Battle':s.order||'Battle';
@@ -1257,7 +1275,8 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
   for(;spares>0&&count<capacity;count++)if(!s.watchLost?.[count]||s.watchLost[count].sent!=null)spares--;
   // Combat applies casualties immediately. Keep those slots until the party
   // returns, so a change in headcount cannot retire a different living actor.
-  if(staging&&previous?.people.length)count=previous.people.length;
+  if(staging)count=previous?.people.length||stagedCount.get(s)||count
+  if(!previous||!staging)stagedCount.delete(s)
   const defending=!!s.detachedMarks;
   const timber=!holes.length&&(duties.repair||order==='Repair')&&nextSection(s);
   const site=timber?scenery(s).find(v=>v.id===timber):null;

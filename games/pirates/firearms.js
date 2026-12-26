@@ -106,26 +106,32 @@ function islandHit(host,start,end,until){
 }
 // The camera and live projectiles must agree about which plank is in front.
 // Keep the contact in ship coordinates so pitch, roll and list move the ports.
-function barrier(cover,a,b){
+// Sight tests only ask whether a line is blocked. Reuse the local line
+// there. A projectile still needs an owned record of the nearest contact.
+const lineStart=new V(),lineEnd=new V()
+function barrier(cover,a,b,any=false){
  let nearest=null
  const x1=Math.min(a.x,b.x),x2=Math.max(a.x,b.x),z1=Math.min(a.z,b.z),z2=Math.max(a.z,b.z)
  for(const {host,inverse,bounds} of cover){
   if(bounds&&(x2<bounds.x1||x1>bounds.x2||z2<bounds.z1||z1>bounds.z2))continue
-  const start=a.clone().applyMatrix4(inverse),end=b.clone().applyMatrix4(inverse)
+  const start=(any?lineStart.copy(a):a.clone()).applyMatrix4(inverse)
+  const end=(any?lineEnd.copy(b):b.clone()).applyMatrix4(inverse)
   const r=host.r?host.r*1.12+27:host.length*.51,width=host.r?host.r*1.12:host.beam*.55+.2
   if(Math.min(start.x,end.x)>width||Math.max(start.x,end.x)<-width||Math.min(start.z,end.z)>r||Math.max(start.z,end.z)<-r)continue
   if(!host.r){
    const t=hullBlock(host,start,end)
+   if(any&&t<2)return true
    if(t<(nearest?.t??2))nearest={host,t,p:new V().lerpVectors(start,end,t),start,end}
    continue
   }
   const hit=islandHit(host,start,end,nearest?.t??1)
+  if(any&&hit&&hit.t<2)return true
   if(hit&&hit.t<(nearest?.t??2))nearest=hit
  }
  return nearest
 }
 export function firstBlock(cover,a,b){
- return !!barrier(cover,a,b)
+ return !!barrier(cover,a,b,true)
 }
 // Check the aperture in ship.js, the iron barrel, then the gunner behind it.
 // This is evaluated on impact, regardless of what the shooter originally aimed at.
@@ -268,6 +274,7 @@ export function firearms(g,w,c,fx,melee,note){
     if(u.specialist||u.musket)watched.add(s)
    }
   }
+  watchRows.length=0
   for(const p of g.ports||[]){
    if(!p.view||dist(focus||own,p)>p.r+27+reach)continue
    let hull=hulls.get(p)
@@ -594,15 +601,25 @@ export function firearms(g,w,c,fx,melee,note){
  }
  // Build one list per firing ship, not a new hostility scan per barrel.
  // Claims and group sizes only last for this decision pass.
- function battlefield(s){
-  const deck=[],guns=[],breached=new Set()
+ function firingContacts(){
+  const breached=new Set(),friends=friendly()
   for(const {host} of cover)if(host.holes?.some(h=>!h.patched))breached.add(host)
   for(const v of targets){
    if(v.dead)continue
    v.below=!v.unit.launch&&!v.host.r&&(v.unit.level||v.unit.gun||v.unit.y<v.host.deck-1.4)
-   if(v.below&&s!==v.host&&!breached.has(v.host))continue
-   const owner=v.watch?v.host:v.unit.launch?friendly():v.unit.origin||(v.foe?fight?.opponent:friendly())
-   if(owner&&enemy(g,s,owner))deck.push(v)
+   v.enclosed=v.below&&!breached.has(v.host)
+   v.owner=v.watch?v.host:v.unit.launch?friends:v.unit.origin||(v.foe?fight?.opponent:friends)
+  }
+ }
+ function battlefield(s){
+  const deck=[],guns=[]
+  // Watchmen are contiguous in the original contact list. Check each
+  // owner's allegiance once per run and preserve all tie breaks.
+  let owner,opposed
+  for(const v of targets){
+   if(v.dead||v.enclosed&&s!==v.host)continue
+   if(v.owner!==owner){owner=v.owner;opposed=owner&&enemy(g,s,owner)}
+   if(opposed)deck.push(v)
   }
   for(const hull of cover)if(!hull.host.r&&enemy(g,s,hull.host))guns.push(hull)
   const ordered=['Screen','Capture','Grapple','Assault','Raid','Board'].includes(s.task)&&s.orderTarget!=null
@@ -736,7 +753,10 @@ export function firearms(g,w,c,fx,melee,note){
    if(!u.musket||u.reloading||t.dead){aiming.delete(u.actor);continue}
    if(g.t<s.disruptedUntil||s.musketOrder==='Hold'||s.soldierOrder==='hold'||s.soldierOrder==='cover'){aiming.delete(u.actor);continue}
    let field=fields.get(s)
-   if(!field){field=battlefield(s);fields.set(s,field)}
+   if(!field){
+    if(!fields.size)firingContacts()
+    field=battlefield(s);fields.set(s,field)
+   }
    const ports=s.defense!=='repel'&&(s.musketOrder==='Ports'||u.role?.sniper&&s.soldierOrder!=='officers')
    const prior=aiming.get(u.actor),skill=marksProfile(s,u)
    const last=prior?.epoch===s.fireEpoch?prior:null

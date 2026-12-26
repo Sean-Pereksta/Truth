@@ -356,6 +356,22 @@ function faceNormals(geometry){
   }
   geometry.setAttribute('normal',new T.BufferAttribute(n,3));
 }
+// Reuse materials across the fleet so the renderer can keep the lights,
+// maps and uniforms bound between draws. Geometry stays local. A damaged
+// skin gets a private material before it accepts a breach mask.
+const bySurface=new Map()
+function staticSurface(map,lit){
+  const key=lit?map:lightsKey
+  let material=bySurface.get(key)
+  if(!material){
+    const Mat=lit?T.MeshLambertMaterial:T.MeshBasicMaterial
+    material=new Mat({side:T.DoubleSide,vertexColors:true,map})
+    material.userData.shared=true
+    bySurface.set(key,material)
+  }
+  return material
+}
+const lightsKey=Symbol('lanterns')
 // One static batch for fittings, one for lamps and a separate perforable skin.
 function batch(){
   let pos=[],rgb=[],uv=[];
@@ -391,7 +407,7 @@ function batch(){
       quad(left,right,h,l,n,len/6,r/k,0,.035);left=l;right=h;
     }
   }
-  function mesh(parent,map=timber,lit=true,extra={},instances=0){
+  function mesh(parent,map=timber,lit=true,extra={},instances=0,baked=false){
     if(!pos.length)return;
     let g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
@@ -399,14 +415,15 @@ function batch(){
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     faceNormals(g);
     const Mat=lit?T.MeshLambertMaterial:T.MeshBasicMaterial;
-    const material=new Mat({side:T.DoubleSide,vertexColors:true,map,...extra});
+    const material=baked?staticSurface(map,lit):new Mat({side:T.DoubleSide,vertexColors:true,map,...extra});
     const m=instances?new T.InstancedMesh(g,material,instances):new T.Mesh(g,material);
     if(instances)g.addEventListener('dispose',()=>m.dispose());
     parent.add(m);m.receiveShadow=true;
     pos=[];rgb=[];uv=[];
     return m;
   }
-  return {quad,box,rod,mesh,count:()=>pos.length/3};
+  const baked=(parent,map,lit)=>mesh(parent,map,lit,null,0,true)
+  return {quad,box,rod,mesh,baked,count:()=>pos.length/3};
 }
 // Keep both flags legible from the helm and alongside. The stern staff
 // sits beyond the rail so it never intrudes on a sailor's path.
@@ -724,7 +741,7 @@ function fitScenery(s,group,kit=batch(),finish){
   }
   const tail=kit.count();
   finish?.();
-  const mesh=kit.mesh(group,data.detail?timber:null);
+  const mesh=kit.baked(group,data.detail?timber:null);
   data.fittings={mesh,ranges,offset,tail};
   refreshScenery(group,s);
 }
@@ -1028,12 +1045,12 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
           if(close)wall.rod([x,y+1.77,z],[x-side*.73,y+2.49,z],.095,tar,.108,5)
         }
       }
-      const m=wall.mesh(group,weathered),g=m.geometry,p=g.attributes.position,uv=[];
+      const m=wall.baked(group,weathered),g=m.geometry,p=g.attributes.position,uv=[];
       for(let i=0;i<p.count;i++)uv.push(p.getZ(i)/L+.5,(p.getY(i)-keel)/(D-keel));
       g.setAttribute('uv1',new T.Float32BufferAttribute(uv,2));
       data.masks.push({side,m});
     }
-    if(close)data.guns.push({side,bank:guns.mesh(group),segments});
+    if(close)data.guns.push({side,bank:guns.baked(group),segments});
   }
   fitScenery(s,group);
   // Stern galleries, painted timbers, transom fan and gilded windows
@@ -1252,7 +1269,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     wheel.rod(axle(-.189),axle(.09),.148,brass,.131,12)
     wheel.rod(axle(.09),axle(.155),.134,oak,.087,12)
     wheel.rod(axle(.155),axle(.158),.087,brass,.001,12)
-    data.wheel=wheel.mesh(group)
+    data.wheel=wheel.baked(group)
     data.wheel.position.set(0,D+1,z)
     const w=half(L*.32);
     for(let d of sides){
@@ -1325,7 +1342,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     }
     rod(panel(1,0),[0,D+.52,forward],.027,rope,.027,3);
   }
-  data.jib=jib.mesh(group,canvas);
+  data.jib=jib.baked(group,canvas);
   // Keep each mast's sails together for rigging damage, furling and wind response.
   masts.forEach((at,i)=>{
     const sparsKit=batch(),{rod}=sparsKit;
@@ -1431,7 +1448,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     }
     const pivot=new T.Group(),mast=new T.Group();
     group.add(pivot);pivot.position.set(0,D,z);pivot.add(mast);mast.position.y=-D;
-    const spar=sparsKit.mesh(pivot);
+    const spar=sparsKit.baked(pivot);
     spar.position.set(0,-D,-z);
     if(stay){
       stay.attr=spar.geometry.attributes.position
@@ -1489,7 +1506,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         rod([a,D+.29,z],[a+side*.1,D+.29,z],.48,brass,.48,10);
         rod([a+side*.1,D+.29,z],[a+side*.13,D+.29,z],.405,k%2?paint:burgundy,.005,10);
       }
-      const bank=sweeps.mesh(group),attr=bank.geometry.attributes.position;
+      const bank=sweeps.baked(group),attr=bank.geometry.attributes.position;
       data.sweeps.push({attr,base:attr.array.slice()});
     }
     rod([0,D-2.4,-L*.42],[0,.74,-L*.661],B*.115,brass,.09,8);
@@ -1600,7 +1617,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     rod([x,y+.83,z],[x+side*.42,y+.83,z],.081,iron,.106,8)
     rod([x,y+.98,z],[x,y+1.38,z-.63],.066,oak,.033,5)
   }
-  kit.mesh(group);lights.mesh(group,null,false);
+  kit.baked(group);lights.baked(group,null,false);
   data.half=half;
   data.wounds=new T.Group();group.add(data.wounds);
   if(!close){windFlag(data.flag);windFlag(data.sternFlag)}
@@ -1749,6 +1766,10 @@ function wounds(group,s){
     if(!mask){
       mask=texture(d.detail===2?1024:512,256,()=>{});
       mask.channel=1;mask.colorSpace=T.NoColorSpace;mask.wrapS=mask.wrapT=T.ClampToEdgeWrapping;
+      if(m.material.userData.shared){
+        m.material=m.material.clone()
+        delete m.material.userData.shared
+      }
       m.material.alphaMap=mask;m.material.alphaTest=.49;m.material.needsUpdate=true;
     }
     const w=mask.image.width,h=mask.image.height,c=mask.image.getContext('2d');
@@ -1918,7 +1939,7 @@ function splitMesh(mesh,bow,stern){
       piece.setAttribute(name,new T.BufferAttribute(out,size));
     }
     part.geometry=piece;
-    if(j){
+    if(j&&!mesh.material.userData.shared){
       part.material=mesh.material.clone();
       if(part.material.alphaMap)part.material.alphaMap=mesh.material.alphaMap.clone();
     }
