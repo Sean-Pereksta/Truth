@@ -100,7 +100,10 @@ test('Rolling boats use the drawn seat positions and remove only the struck spec
  assert.deepEqual(b.seats.map(v=>v.slot),[0,2,3])
  assert.equal(boatContact(g,p(5,.8),p(.05,.8)),undefined)
  g.t+=.2;draw()
- assert.equal(b.view.userData.rowers.count,23)
+ const {seats,blades}=b.view.userData.rowers.userData
+ assert.deepEqual([...seats].filter(([,actor])=>actor.visible).map(([slot])=>slot),[0,2,3])
+ assert.equal(blades.count,2)
+ assert.ok(seats.get(0).children[0].isSkinnedMesh)
  const fall=root.getObjectByName('Sailor overboard')
  assert.ok(fall&&fall.rotation.z<0&&fall.position.toArray().every(Number.isFinite))
 })

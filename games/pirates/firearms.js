@@ -1,3 +1,4 @@
+import {wetAt,surface as waveSurface} from './swell.js'
 import {tornPlanks} from './splinter.js'
 import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
 import {boatContact,strikeBoat} from './boat-combat.js'
@@ -724,6 +725,11 @@ export function firearms(g,w,c,fx,melee,note){
    b.x+=b.vx*dt;b.y+=(b.vy-.5*gravity*dt)*dt;b.z+=b.vz*dt;b.vy-=gravity*dt
    const end=new V(b.x,b.y,b.z)
    if(b.ordinary)b.travel+=start.distanceTo(end)
+   const wet=wetAt(g,start,end,g.t-dt,dt)
+   if(wet<=1){
+    end.lerpVectors(start,end,wet)
+    end.y=waveSurface(g,end.x,end.z,g.t-dt+wet*dt)
+   }
    const body=projectileHit(start,end,b)
    const boat=boatContact(g,start,end)
    const hit=boat&&boat.t<(body?.t??Infinity)?boat:body
@@ -786,11 +792,9 @@ export function firearms(g,w,c,fx,melee,note){
    }else if(hit?.hull){
     strikeLaunch(end,Math.max(1,Math.round((b.damage||72)*.16)))
     b.life=0
-   }else if(end.y<=0&&!hit?.target?.unit.launch){
-    // Preserve the splash at the actual surface even for a steep 690 m/s shot.
-    if(start.y>0)end.lerpVectors(start,end,start.y/(start.y-end.y))
-    end.y=0
-    fx('water',end,{x:0,y:1,z:0},.32);b.life=0
+   }else if(!hit&&wet<=1){
+    const speed=Math.hypot(b.vx,b.vz)||1
+    fx('water',end,{x:b.vx/speed,y:1,z:b.vz/speed,shot:true,rifle:true},.255);b.life=0
    }else if(hit){
     const height=end.y-hit.target.feet.y
     const falloff=b.ordinary?1-.33*clamp((b.travel-24)/61):1

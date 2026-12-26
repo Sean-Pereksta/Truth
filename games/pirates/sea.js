@@ -4,23 +4,7 @@ import {wildlife} from './wildlife.js';
 import {cloudBanks} from './cloudbanks.js';
 import {depthGLSL} from './depth.js';
 
-// Metres and seconds. Buoyancy and the ocean vertex shader share the same swell.
-const waves = [
-  [.064, .14, -.94, .48],
-  [.204, -.055, 1.47, .275],
-  [.063, .443, -2.13, .161],
-  [-.61, .167, -2.58, .098],
-];
-const swell = weather => .68 + weather * 2.05;
-function height(x, z, time, weather) {
-  let y = 0;
-  for (let i = 0; i < waves.length; i++) {
-    const w = waves[i];
-    const s = Math.sin(x*w[0] + z*w[1] + time*w[2]);
-    y += w[3]*(s + .19*(s*s - .5));
-  }
-  return y*swell(weather);
-}
+import {waves,swell,height} from './swell.js'
 
 // Periodic noise with two slope channels, a cloud field and a foam mask.
 // Built once, mipmapped, then advected independently at different scales.

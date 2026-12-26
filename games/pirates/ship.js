@@ -1189,7 +1189,8 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     const z=L*at,H=sparHeight(s,at), width=B*1.72*design(s)[3]*(at>.12?.72:1),
           tiers=s.kind===22?5:L>61?4:L>29?3:2, top=[0,D+H,z],rad=spars(s),type=cut(s,i);
     rod([0,D+ (close?-2.65*s.rows:0),z],top,rad,0x874025,.058,mid?14:5);
-    if(prev)rod(prev,top,.029,tar);
+    const stay=prev&&{start:sparsKit.count(),at:prev[2]}
+    if(prev){rod(prev,top,.029,tar);stay.end=sparsKit.count()}
     prev=top;
     const lookout=D+H*.56;
     if(mid){
@@ -1289,7 +1290,11 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     group.add(pivot);pivot.position.set(0,D,z);pivot.add(mast);mast.position.y=-D;
     const spar=sparsKit.mesh(pivot);
     spar.position.set(0,-D,-z);
-    data.masts.push({pivot,part:mastPart(s,i)});
+    if(stay){
+      stay.attr=spar.geometry.attributes.position
+      stay.base=stay.attr.array.slice(3*stay.start,3*stay.end)
+    }
+    data.masts.push({pivot,stay,part:mastPart(s,i)});
     for(const [c,texture] of [[cloth,design(s)[1].includes('F')||s.kind>=13?battens:canvas],[emblem,heraldry(s)]]){
       const mesh=c.mesh(mast,texture);
       if(!mesh)continue;
@@ -1875,15 +1880,51 @@ export function updateShip(group,s,time,wind){
   }
   if(!d.detail)return;
   if(d.wheel)d.wheel.rotation.z=2*(s.bank||0);
-  if(d.jib)d.jib.visible=(s.parts?.[mastPart(s,0)]||0)<1;
-  for(const {pivot,part} of d.masts){
+  if(d.jib)d.jib.visible=!!s.sinking||(s.parts?.[mastPart(s,0)]||0)<1;
+  for(const [index,{pivot,part}] of d.masts.entries()){
     const damage=s.parts?.[part]||0;
-    if(damage<1){pivot.rotation.z=.09*damage;pivot.visible=true;delete pivot.broken}
+    const lost=s.sinking-(.76+index*.67+(s.hp>0?1.15:0))
+    if(damage<1&&!(lost>0)){pivot.rotation.z=.09*damage;pivot.visible=true;delete pivot.broken}
     else{
       pivot.broken??=time;
-      const fall=min(1,(time-pivot.broken)/2.7);
-      pivot.rotation.z=(s.id%2?-1:1)*fall*fall*2.34;
-      pivot.visible=fall<1;
+      const fall=min(1,max((time-pivot.broken)/2.7,lost>0?lost/2.64:0));
+      pivot.rotation.z=(s.sinkSide??(s.id%2?-1:1))*fall*fall*(s.sinking?1.67:2.34);
+      pivot.visible=fall<1||!!s.sinking;
+    }
+  }
+  // A spanning stay has one end on each mast. Counter-rotate only the
+  // forward ferrule, keeping the other end fixed in its own pivot frame.
+  for(let i=0;i<d.masts.length;i++){
+    const {pivot,stay}=d.masts[i]
+    if(!stay)continue
+    const previous=d.masts[i-1]?.pivot
+    const theta=(previous?.rotation.z||0)-pivot.rotation.z
+    const broken=previous?.visible===false
+    if(theta!==(stay.angle||0)||broken!==!!stay.cut){
+      stay.angle=theta;stay.cut=broken
+      const {attr,start,base,at}=stay
+      for(let j=0;j<base.length;j+=3){
+        const x=base[j],y=base[j+1]-s.deck,z=base[j+2]
+        if(broken)attr.setXYZ(start+j/3,0,s.deck,pivot.position.z)
+        else if(Math.abs(z-at)<.1)attr.setXYZ(start+j/3,x*cos(theta)-y*sin(theta),s.deck+y*cos(theta)+x*sin(theta),z)
+        else attr.setXYZ(start+j/3,x,y+s.deck,z)
+      }
+      attr.needsUpdate=true
+    }
+  }
+  const jib=d.jib
+  if(jib&&jib.visible&&d.masts[0]){
+    const angle=d.masts[0].pivot.rotation.z
+    if(angle!==(jib.userData.heel||0)){
+      jib.userData.heel=angle
+      const attr=jib.geometry.attributes.position
+      const base=jib.userData.flat??=attr.array.slice()
+      for(let i=0;i<attr.count;i++){
+        const y=base[i*3+1]-s.deck,x=base[3*i]
+        const turn=angle*min(1,max(0,(y-s.length*.074)/(.39*s.length)))
+        attr.setXY(i,x*cos(turn)-y*sin(turn),s.deck+y*cos(turn)+x*sin(turn))
+      }
+      attr.needsUpdate=true
     }
   }
   if(s.holes?.length||s.scars?.length||d.holeMarks?.length||d.scarMarks?.length){

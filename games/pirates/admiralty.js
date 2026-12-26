@@ -285,7 +285,16 @@ export function simulate(g,dt,note,sound,launch){
    s.sinking=.001;s.speed=0;evacuate(g,s)
    const openings=s.holes.filter(h=>!h.patched)
    if(openings.length)s.trim=clamp(-openings.reduce((n,h)=>n+h.z,0)/(s.length*.2*openings.length),-1,1)
-   if(dist(s,f)<450){g.emit('sink',{x:s.x,y:2,z:s.z},{x:0,y:1,z:0},1.6);sound.play('sink')}
+   if(dist(s,f)<450){
+    const burning=s.fire>.18||s.fires?.some(f=>f.heat>.35)
+    const powder=!s.split&&s.hp<=0&&(burning||s.parts?.powder>=1||s.flood<.63)
+    const blast=powder?burning?1.16:1:0
+    g.emit('sink',{x:s.x,y:s.deck*.74,z:s.z},
+      {x:0,y:1,z:0,blast,burning,split:s.split,beam:s.beam,len:s.length,deck:s.deck,heading:s.a},
+      clamp(.96+s.beam*.061,1,2.6))
+    sound.play('sink')
+    if(blast)sound.play('powder',.92)
+   }
    if(s.kind===19)g.bossDead=true
    finishHunt(g,s,s.lastHit!=null&&g.t-s.lastHit<100)
    wreck(g,s,note)

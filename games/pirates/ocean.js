@@ -118,7 +118,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  const ropes=rigging(scene),fallen=fallenCrew()
  const horizon=distantWatch(scene)
  const models=new Map(),crew=new Map()
- const height=(x,z)=>sea.height(x,z,g.t,g.weather)
+ const height=(x,z,time=g.t)=>sea.height(x,z,time,g.weather)
  g.waterHeight=height
  let launch=null,ladder=null
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0xffffff}),500)

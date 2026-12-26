@@ -336,7 +336,7 @@ export class Sound {
     if(!c||!this.mix[1]||!gain||c.state!=='running') return;
     const t=c.currentTime+.004;
     // A full broadside can report dozens of impacts in a single frame.
-    const minGap=({cannon:.078,hit:.051,splash:.089,repair:.15,coin:.08,thunder:.12,crackle:.32,leak:.65})[name]||.046;
+    const minGap=({cannon:.078,whistle:.25,powder:.84,hit:.051,splash:.089,repair:.15,coin:.08,thunder:.12,crackle:.32,leak:.65})[name]||.046;
     if(t-this.last[name]<minGap) return;
     this.last[name]=t;
     const pan=(Math.random()-.5)*.45;
@@ -365,6 +365,18 @@ export class Sound {
       case 'hit':
         noise(1130,.49,.73); osc(202,61,.35,.32,'lute');
         for(let i=0;i<4;i++) noise(2100+i*350,.08,.23,.02+.04*i); break;
+      case 'whistle':
+        noise(1800,.29,.16,.01,.035)
+        osc(1140,430,.28,.028,'sine',.027)
+        osc(821,360,.26,.023,'sine',.05)
+        break
+      case 'powder':
+        noise(3820,.19,.68);noise(799,1.81,1.85,.014,.012,'lowpass')
+        osc(93,24,1.6,.65,'sine')
+        for(const d of [.14,.46,.67]){
+          noise(576,.79,1,d,.013,'lowpass');osc(118,48,.56,.28,'wood',d)
+        }
+        break
       case 'splash': noise(610,.88,.73,0,.04); noise(3100,1.03,.18,.062,.13); break;
       case 'slash': noise(2130,.27,.34,0,.089); noise(715,.19,.23,0,.05); break;
       case 'parry': noise(4300,.17,.37); ring(1077,.104,.83); ring(1694,.066,.5,.02); break;

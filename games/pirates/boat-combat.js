@@ -135,7 +135,7 @@ export function strikeBoat(g,hit,shot,p,emit){
   b.seats.splice(i,1)
   const falls=boatFalls(g)
   if(falls.length>=24)falls.shift()
-  falls.push({at:g.t,x:p.x,y:p.y,z:p.z,a:b.a||0,side:seat.side,color:b.color,slot:seat.slot,
+  falls.push({at:g.t,x:p.x,y:p.y,z:p.z,a:b.a||0,side:seat.side,color:b.color,slot:seat.slot,variant:(seat.slot*5+b.id)%6,armed:seat.armed,
    distance:shot.scoped?2.15:1.62})
   if(!passengers(team)){b.speed=0;b.abandonedAt=g.t}
  }

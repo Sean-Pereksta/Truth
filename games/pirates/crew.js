@@ -653,6 +653,44 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
   }
 }
 
+// Seats share the standing skeleton. The pelvis stays at thwart height,
+// and the oarlock is the mechanical pivot for both wrists and the blade.
+export function poseSeat(actor,time,seat,axis,fall=0){
+  const {armed,side,stroke,lean,recoil}=seat
+  const b=rigs.get(actor).bones
+  pose(actor,time,0,armed&&fall<.1?'aim':'idle',0,armed?-.112:0)
+  const bow=seat.slot<2
+  b[0].position.set(bow?-.053*side:0,.452,lean*.27)
+  b[0].rotation.set(0,0,0)
+  const flex=1-ramp(fall,0,.6)
+  b[1].rotation.x=lean*1.04-.047+.12*recoil-.27*fall
+  if(armed)b[1].rotation.y-=side*1.02
+  if(!armed){
+    b[1].rotation.y=side*(.052+stroke*.066)
+    b[1].rotation.z=.027*side-.055*recoil
+    b[2].rotation.x=-lean*.65+.038*sin(time+seat.slot)
+    b[2].rotation.y=side*(-.23+.14*sin(.82*time+seat.slot*7.31))
+  }
+  for(let i=0;i<2;i++){
+    const d=i*2-1,k=9+i*2,j=3+i*3
+    const direction=bow?-1:1
+    b[k].rotation.set(direction*(1.57-.053*d)*flex+.39*fall,d*.05+side*(bow?-.13:.23),d*(.018+.21*fall))
+    b[k+1].rotation.set(-direction*1.684*flex-.56*fall,0,0)
+    b[20+i].rotation.set(.084*direction*flex,-.09*d,0)
+    if(fall){
+      b[j].rotation.set(.87+fall*(1.03+d*.37),-.16*d,d*(.31+1.23*fall))
+      b[j+1].rotation.set(.42+fall*.29,0,.15*d)
+      b[j+2].rotation.set(0,d*.42,0)
+    }else if(!armed){
+      const along=d===side?.208:.572
+      const goal=i?rightHand:leftHand
+      goal.set(side*.397-axis.x*along,.648-axis.y*along-.532,-.294-axis.z*along-lean*.27)
+      armInv.copy(b[1].quaternion).invert()
+      reachGrip(b,j,goal.applyQuaternion(armInv))
+    }
+  }
+}
+
 // Shoulders fall toward local +Z. Absolute timings let a sailor that comes
 // back into view go straight to rest without replaying the initial impact.
 const sprawls=[

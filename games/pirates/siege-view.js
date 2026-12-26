@@ -1,5 +1,6 @@
 import * as T from '../stonefall/three.module.js'
-import {makeLaunch,poseLaunch} from './launch-view.js'
+import {makePirate,poseSeat} from './crew.js'
+import {makeLaunch,poseLaunch,sweeps} from './launch-view.js'
 import {dist} from './voyage.js'
 import {count} from './shore-war.js'
 import {boatFalls,seatPose,fallTime,fallPoint} from './boat-combat.js'
@@ -24,9 +25,12 @@ export function animateBanner(root,p,f,t,wind=0){
 function tender(){
  const model=makeLaunch(),{body,rig}=model.userData.launch
  rig.removeFromParent()
- // A single instanced batch for the occupants, oars and guns.
- const parts=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.81}),96)
- parts.frustumCulled=false
+ const parts=new T.Group()
+ const blades=sweeps()
+ parts.name='Launch crew'
+ parts.userData.seats=new Map()
+ parts.userData.blades=blades
+ parts.add(blades)
  body.add(parts)
  model.userData.rowers=parts
  return model
@@ -53,46 +57,47 @@ function climbLines(m,b){
  lines.instanceMatrix.needsUpdate=true
 }
 const dummy=new T.Object3D(),color=new T.Color()
-function rowers(mesh,b,t){
+const shaft=new T.Vector3(),handle=new T.Vector3(0,1,0)
+function rowers(group,b,t){
+ const {seats,blades}=group.userData
+ const phase=b.speed?Math.cos(t*4.8+b.id):1
  let n=0
- function block(x,y,z,w,h,d,tint,angle=0,tilt=0){
-  dummy.position.set(x,y,z);dummy.scale.set(w,h,d)
-  dummy.rotation.set(0,angle,tilt);dummy.updateMatrix()
-  mesh.setMatrixAt(n,dummy.matrix);mesh.setColorAt(n++,color.setHex(tint))
- }
- for(let i=0,n=count(b.team);i<n;i++){
-  const {side,x,z,armed,stroke,lean,recoil,slot}=seatPose(b,i,t)
-  block(x,.45,z-.18,.47,.24,.62,0x352d2a)
-  block(x,.78,z+lean,.46,.58,.32,recoil?0xff6035:b.color)
-  block(x,1.23,z+lean,.27,.33,.28,slot%2?0xb2724d:0xd69470)
-  block(x,1.41,z+lean,.39,.114,.44,0x392e27)
-  for(const arm of [-1,1])block(x+arm*.254,.84,z-.18+lean,.127,.15,.52,0xe4d9ba)
-  if(armed)block(x+side*.24,.96,z-.47,.08,.08,1.35,0x433029)
-  else{
-   block(x+side*.94,.48,z-.37,2.16,.078,.074,0xb68754,side*stroke*.48,-side*.32)
-   block(x+side*1.98*Math.cos(stroke*.48),.14,z-.37-stroke*.48,.55,.077,.23,0x804829,side*stroke*.48,-side*.32)
+ for(const actor of seats.values())actor.visible=false
+ for(let i=0,total=count(b.team);i<total;i++){
+  const seat=seatPose(b,i,t)
+  const {side,x,z,slot,stroke,armed}=seat
+  let actor=seats.get(slot)
+  if(!actor){
+   actor=makePirate(b.color??0x226570,false,(slot*5+b.id)%6,true,armed)
+   actor.name='Thwart '+(slot+1)
+   actor.userData.slot=slot
+   seats.set(slot,actor)
+   group.add(actor)
   }
+  actor.visible=true
+  actor.position.set(x,0,z)
+  actor.rotation.y=0
+  if(!armed){
+   const yaw=.51*stroke
+   shaft.set(side*Math.cos(yaw),-.313+.124*phase,-Math.sin(yaw)).normalize()
+   dummy.position.set(x+side*.397,.648,z-.294)
+   dummy.quaternion.setFromUnitVectors(handle,shaft)
+   dummy.scale.setScalar(1);dummy.updateMatrix()
+   blades.setMatrixAt(n++,dummy.matrix)
+  }
+  poseSeat(actor,t,seat,shaft)
  }
- mesh.count=n;mesh.instanceMatrix.needsUpdate=true
- if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
+ blades.count=n
+ blades.visible=!!n
+ blades.instanceMatrix.needsUpdate=true
 }
 function fallingRower(v){
- const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial(),7)
- mesh.name='Sailor overboard'
- const skin=v.slot%2?0xb2724d:0xd69470
- let i=0
- function part(x,y,z,w,h,d,tint,tilt=0){
-  dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(0,0,tilt)
-  dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i++,color.setHex(tint))
- }
- part(0,0,0,.46,.58,.32,v.color)
- part(0,.45,0,.27,.33,.28,skin)
- part(0,.63,0,.39,.114,.44,0x392e27)
- for(const side of [-1,1]){
-  part(side*.39,.09,0,.14,.63,.15,skin,-side*1.25)
-  part(side*.13,-.48,-.12,.2,.54,.28,0x352d2a,side*.19)
- }
- return mesh
+ const group=new T.Group()
+ group.name='Sailor overboard'
+ const actor=makePirate(v.color??0x226570,false,v.variant??v.slot,true,!!v.armed)
+ actor.position.y=-.859
+ group.add(actor)
+ return group
 }
 // A soft contact patch ties the bouncing chunks to the local slope, even
 // when a distant battery lies outside the flagship's moving shadow map.
@@ -189,6 +194,7 @@ export function drawLandings(g,f,focus,height,model,range=430){
   if(dist(v,focus)>range+3)continue
   const m=model(v,v,'overboard',()=>fallingRower(v))
   const age=Math.min(1,(g.t-v.at)/fallTime)
+  poseSeat(m.children[0],g.t,{slot:v.slot,armed:v.armed,side:v.side,stroke:0,lean:(1-age)*.16,recoil:1-age},shaft,age)
   m.position.copy(fallPoint(v,age,height))
   m.rotation.set(-age*.8,v.a,-v.side*age*2.42,'YXZ')
  }

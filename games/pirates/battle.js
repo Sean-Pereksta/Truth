@@ -1,3 +1,4 @@
+import {surface,wetAt,sprayScale} from './swell.js'
 import {shellContact} from './sightline.js'
 import {wallRay} from './wall-ray.js'
 import {salvo,joinSalvo,salvoOf,impact as recordImpact} from './impact.js'
@@ -524,12 +525,12 @@ function hullContact(s,b,from){
 // dispersion, move a ship, spend a round or apply damage during a preview.
 export function flightTime(g,b){
   const speed=Math.hypot(b.vx,b.vz)
-  const sea=(b.vy+Math.sqrt(Math.max(0,b.vy*b.vy+2*b.gravity*b.y)))/b.gravity
+  const sea=b.gravity>0?(b.vy+Math.sqrt(Math.max(0,b.vy*b.vy+2*b.gravity*(b.y+3.3))))/b.gravity:Infinity
   const end=Math.min(b.life,sea),span=speed*end
   const ships=g.ships.filter(s=>active(s)&&dist(s,b)<span+s.length)
   const ports=g.ports.filter(p=>dist(p,b)<span+p.r*1.5+30)
   const start=new Vector3().copy(b),probe={...b}
-  const steps=Math.max(1,Math.ceil(span/1.3))
+  const steps=Math.max(1,Math.ceil(span/1.3),Math.ceil(end*10))
   function sample(t){
     probe.x=b.x+b.vx*t;probe.z=b.z+b.vz*t;probe.y=b.y+(b.vy-.5*b.gravity*t)*t
   }
@@ -541,12 +542,25 @@ export function flightTime(g,b){
     let a=(i-1)*end/steps,z=i*end/steps
     sample(z)
     probe.travel=z*speed
+    const wave=wetAt(g,start,probe,g.t+a,z-a)
     let fraction=deckContact(probe,start,ships)?.t??Infinity
+    if(wave<=1){
+      // Refine the time on the parabola itself. A straight chord can put
+      // a shallow shot in the water slightly before its actual descent.
+      let lo=a,hi=z
+      for(let j=0;j<18;j++){
+        const t=.5*(lo+hi)
+        const y=b.y+(b.vy-.5*b.gravity*t)*t
+        if(y>surface(g,b.x+b.vx*t,b.z+b.vz*t,g.t+t))lo=t
+        else hi=t
+      }
+      fraction=Math.min(fraction,(hi-a)/(z-a))
+    }
     if(g.cuttings?.length)fraction=Math.min(fraction,boatContact(g,start,probe)?.t??Infinity)
     if(g.sightCrew)fraction=Math.min(fraction,g.sightCrew(probe,start))
     for(const p of ports)
       fraction=Math.min(fraction,wallRay(p,start.x-p.x,start.y,start.z-p.z,probe.x-p.x,probe.y,probe.z-p.z))
-    if(fraction<=1)return a+(z-a)*fraction
+    if(fraction<=1){z=a+(z-a)*fraction;sample(z)}
     if(solid()){
       for(let j=0;j<6;j++){
         const t=(a+z)*.5;sample(t)
@@ -555,22 +569,24 @@ export function flightTime(g,b){
       }
       return z
     }
+    if(fraction<=1)return z
     start.copy(probe)
   }
   return end
 }
 
-function impact(g,b,emit,nearby,ports,from){
-  if(b.y<=0){
-    b.y=0
-    emit('water',b,{x:0,y:1,z:0},.84)
-    return true
-  }
+function impact(g,b,emit,nearby,ports,from,water){
   for(const s of nearby){
     const p=hullContact(s,b,from)
     if(!p)continue
     hit(g,b,s,p,emit)
     return !b.rake
+  }
+  if(water){
+    const speed=Math.hypot(b.vx,b.vz)||1
+    emit('water',b,{x:b.vx/speed,y:1,z:b.vz/speed,shot:true,ammo:b.ammo,
+      steep:Math.min(1,Math.abs(b.vy)/speed),rotary:!!b.crewDamage},sprayScale(b))
+    return true
   }
   for(const p of ports){
     if(Math.abs(b.x-p.x)>p.r+5||Math.abs(b.z-p.z)>p.r+27)continue
@@ -659,6 +675,16 @@ export function shots(g,dt,emit=noop){
       b.y+=(b.vy-.5*b.gravity*h)*h
       b.vy-=b.gravity*h
       b.life-=h
+      // Stop the sweep at the first wave. A boat or plank lying in front
+      // of this point can still intercept the shot in its usual order.
+      const when=g.t-dt+j*h
+      const wet=wetAt(g,from,b,when,h)
+      let water=wet<=1
+      if(water){
+        b.x=from.x+(b.x-from.x)*wet
+        b.z=from.z+(b.z-from.z)*wet
+        b.y=surface(g,b.x,b.z,when+wet*h)
+      }
       const ports=coast.get(sector(Math.floor(b.x/160),Math.floor(b.z/160)))||empty
       if(ports.length){
         // Stop the body sweep at the first remaining course. The wall itself
@@ -668,6 +694,7 @@ export function shots(g,dt,emit=noop){
           t=Math.min(t,wallRay(p,from.x-p.x,from.y,from.z-p.z,b.x-p.x,b.y,b.z-p.z))
         }
         if(t<1){
+          water=false
           b.x=from.x+(b.x-from.x)*t
           b.y=from.y+(b.y-from.y)*t
           b.z=from.z+(b.z-from.z)*t
@@ -705,7 +732,7 @@ export function shots(g,dt,emit=noop){
         b.life=0;break
       }
       if(struck&&[5,8,10].includes(b.ammo))fragment(g,b,emit,1)
-      if((struck&&!(b.rake||b.ammo===7))||impact(g,b,emit,nearby,ports,from)){ b.life=0;break }
+      if((struck&&!(b.rake||b.ammo===7))||impact(g,b,emit,nearby,ports,from,water)){ b.life=0;break }
       if(b.life<=0) break
     }
     g.traceShot?.(b,start,endpoint,b.life<=0)
