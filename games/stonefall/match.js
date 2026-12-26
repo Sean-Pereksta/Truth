@@ -53,8 +53,8 @@ function cycleReload(p,dt){
 // Begin on the release side of the body, converge onto the sight line over
 // the first few metres. Never place the projectile across nearby cover.
 function handOrigin(m,p,shot,w){
-  const side=w===22&&!p.axes?-.22:w===24?-.11:w===25?.065:.19;
-  const lift=w===26?.065:w===22?.02:-.105;
+  const side=w===22&&!p.axes?-.22:w===24?0:w===25?.065:.19;
+  const lift=w===24?-.028:w===26?.065:w===22?.02:-.105;
   const dx=Math.cos(p.yaw)*side,dz=-Math.sin(p.yaw)*side;
   if(!clearLine(m,shot.x,shot.y,shot.z,dx,lift,dz))return;
   shot.x+=dx;shot.y+=lift;shot.z+=dz;

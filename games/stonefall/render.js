@@ -273,6 +273,7 @@ export class ArenaView {
     this.clock=0;
     this.scale=1;
     this.attacks=new Float32Array(LAST_UNDEAD+1);
+    this.castTimes=new Float32Array(LAST_UNDEAD+1);
     this.strikes=[];
     this.falls=new Float32Array(LAST_UNDEAD+1);
     this.bumps=new Float32Array(12);
@@ -684,9 +685,20 @@ export class ArenaView {
       const pause=Math.min(this.hitStop?.[id]||0,dt);
       if(pause)this.hitStop[id]-=pause;
       if(this.contacts?.[id])this.contacts[id]=Math.max(0,this.contacts[id]-dt*5.6);
+      // Fit the cast, belt reach and return to the actual recovery of this
+      // shot, including haste and runes. Prediction may precede cooldown.
+      let duration=(shot?.swingMs||450)*.001;
+      const casting=this.attacks[id]>0&&!p.isZombie&&p.weapon<18&&weaponSlot(p.weapon)!==2;
+      if(casting){
+        if(this.attacks[id]===1){
+          const recovery=p.cooldown||match.stats?.(p)?.cooldown||duration;
+          this.castTimes[id]=Math.max(.15,Math.min(.78,recovery));
+        }
+        duration=this.castTimes[id]||duration;
+      }
       // Never replay an interrupted attack when a quick vault finishes.
       this.attacks[id]=p.climb||(shot&&p.weapon!==shot.weapon)?0:
-        Math.max(0,this.attacks[id]-(dt-pause)*1000/(shot?.swingMs||450));
+        Math.max(0,this.attacks[id]-(dt-pause)/duration);
       this.falls[id]=p.hp||p.downed||t<this.collapseAt?.[id]?0:clip(this.falls[id]+dt/(p.isZombie?.81:.45));
       if(!p.isZombie){
         this.bumps[id]=Math.max(0,this.bumps[id]-dt*4.5);

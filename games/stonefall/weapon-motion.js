@@ -15,6 +15,7 @@ function hand(){
 
 export function createWeaponMotion(fp,bowPoint,crossPoint){
   const left=hand(),right=hand(),angle=new Euler(),rot=new Quaternion(),v=new Vector3();
+  let loadedSling=-1,wound=0;
   const rig={left,right,pull:0,reload:1,hide:false,hideLeft:false,twist:0,lean:0,spin:0,update};
   function place(h,x,y,z,pitch,yaw,roll,closed=true,curl=.75){
     h.position.set(x,y,z);
@@ -40,6 +41,8 @@ export function createWeaponMotion(fp,bowPoint,crossPoint){
     rig.reload=reload;
     rig.hide=w===22?axes<2:w===26?!javelin:w===29?!boomerang:w===30?!hook:false;
     rig.hideLeft=w===22&&!axes;
+    rig.emptyCast=w<18&&w%3===0&&attack>.365;
+    if(loadedSling!==w||!charge&&!attack){loadedSling=w;wound=0;}
     rig.spin=rig.twist=rig.lean=left.weight=right.weight=0;
     if(state.climb||state.downed||state.dead||state.win||state.reviving||state.sunbreak)return rig;
     // A shorter world-space reach keeps both wrists inside the IK envelope.
@@ -48,43 +51,66 @@ export function createWeaponMotion(fp,bowPoint,crossPoint){
       place(right,(.205-.045*a)*narrow,fp?-.18:-.11,fp?-.583-.061*a:-.4,-.31,.17,-.21);
     }
     if(w<18&&w%3===1){
-      const slow=w===4,storm=w===7,silent=w===13,reach=slow?.47:storm?.29:.375;
-      const toss=envelope(t,0,.19,.27,.56),feed=envelope(t,.435,.692,.787,1);
-      const arc=pull*(slow?.74:silent?.56:1);
-      rig.spin=-2*PI*(ease(t/(slow?.55:.426))+charge*(slow?1.42:storm?3:2.1));
-      if(arc||attack){
-        place(right,(.147+.136*arc-.038*toss)*narrow,(fp?-.166:-.091)+arc*.149+.091*toss-.097*feed,
-          (fp?-.584:-.342)-.178*toss,-.28-.43*toss,.21-.16*arc,-.145+.51*feed);
-        // Return the pouch to a steady position before guiding in the next
-        // charge. The FOV scales the prop and the contact by the same ratio.
-        right.weight=max(pull,toss,feed);
-        place(left,0,0,0,.31,-.54,-.52,false,.53);
-        left.position.set(-.051,w<=4?.314:.293,.048).multiplyScalar(size)
-          .applyAxisAngle(v.set(1,0,0),-.25+rig.spin+.11*sin(time*3))
-          .applyQuaternion(right.quaternion).add(right.position);
-        left.weight=feed;
-        rig.twist=reach*(toss-arc);
+      const slow=w===4,storm=w===7,silent=w===13;
+      // Continue from the last visible winding angle, even when release
+      // zeroes the simulation's charge on the same tick.
+      if(charge)wound=charge*(slow?1.42:storm?3:2.1)%1;
+      if(charge||attack){
+        const throwTime=slow?.21:storm?.145:.175;
+        const push=ease(t/throwTime),sweep=ease((t-.11)/.25);
+        const cock=attack?1-push:pull;
+        const cast=envelope(t,0,throwTime,.285,.61);
+        const reload=envelope(t,.35,.65,.795,.975);
+        const feed=envelope(t,.54,.74,.815,.959);
+        const angleProgress=charge?wound:wound+(1+(wound>.79?1:0)-wound)*ease(t/(slow?.49:.44));
+        rig.spin=-2*PI*angleProgress;
+        place(right,.239*narrow,fp?-.167:-.087,fp?-.586:-.32,-.23,.21,-.145);
+        guide(right,cock,(silent?.284:.337)*narrow,fp?.009:.156,
+          fp?-.484:.027,-.17,.13,-.28);
+        guide(right,cast,(.131-.178*sweep)*narrow,(fp?-.036:.128)-.122*sweep,
+          (fp?-.935:-.667)+.103*sweep,-.71-.36*sweep,.28,.47*sweep);
+        guide(right,reload,.138*narrow,fp?-.262:-.257,fp?-.633:-.398,-.59,.11,.327);
+        right.weight=attack?ease((1-t)/.19)*max(cast,ease(t/.063),ease(wound*6)):pull;
+        // Bring the free hand into the pouch only after the cord uncoils.
+        place(left,-.186*narrow,fp?-.195:-.13,fp?-.52:-.35,.31,-.54,-.52,false,.53);
+        guide(left,cock,-.144*narrow,fp?-.11:.057,fp?-.728:-.552,.29,-.42,-.96);
+        guide(left,cast,-.325*narrow,fp?-.229:-.255,fp?-.421:-.192,.15,-.52,-1.18);
+        v.set(-.051,w<=4?.314:.293,.048).multiplyScalar(size);
+        v.applyQuaternion(rot.setFromEuler(angle.set(-.25+rig.spin+.11*sin(time*3),0,0)));
+        v.applyQuaternion(right.quaternion).add(right.position);
+        left.position.lerp(v,feed);
+        left.weight=max(feed,cast,cock*right.weight);
+        rig.twist=.24*cast-(slow?.43:.34)*cock*right.weight;
+        rig.lean=.13*cast;
       }
     }else if(w<18&&w%3===0){
       const disc=w===6,magic=w>=9,shard=w===3;
-      const cast=envelope(t,0,shard?.084:.137,.22,magic?.81:.63);
-      if(pull||cast){
-        place(right,(.292-.235*cast)*narrow,(fp?-.151:-.041)+.125*pull+.095*cast,
-          (fp?-.488:-.261)-(magic?.304:.223)*cast,
-          -.18+.45*pull-.33*cast,.38+cast*(shard?.62:.09),disc?-1.11+.33*cast:.28+1.03*cast,
-          attack<.19,magic?.084:.177);
-        right.weight=max(pull,cast);
-        if(magic){
-          place(left,-.14*narrow,fp?-.16:-.054,fp?-.622:-.483,.23,-.65,-.78,false,.13);
-          left.weight=max(pull,cast);
-        }
-        rig.twist=.3*cast-.23*pull;
+      const cast=envelope(t,0,shard?.127:.17,.246,.54);
+      if(pull||attack){
+        const arc=ease((t-.103)/.309),belt=envelope(t,.299,.561,.701,.986);
+        const close=ease((t-.558)/.116);
+        place(right,.252*narrow,fp?-.164:-.105,fp?-.522:-.309,
+          -.21,.29,-.22,!rig.emptyCast,.084+.73*close);
+        guide(right,pull,.34*narrow,fp?.035:.198,fp?-.418:.085,.11,.18,disc?-1.18:.07);
+        guide(right,cast,narrow*(.092-(disc?.19:.131)*arc),
+          (fp?-.014:.142)-.153*arc,fp?-.914+.084*arc:-.667+.065*arc,
+          -.24-.52*arc,.34+(shard?.47:.11)*arc,disc?-.96:.79+.48*arc);
+        // The reload hand opens on the follow-through, dips below the
+        // camera at the right hip and closes around the next item there.
+        guide(right,belt,(fp?.384:.313)*narrow,fp?-.652:-.592,
+          fp?-.238:-.106,-.565,.27,-.259);
+        right.weight=attack?ease(t/.11)*ease((1-t)/.193):pull;
+        place(left,-.164*narrow,fp?-.159:-.064,fp?-.629:-.531,.23,-.65,-.78,false,.13);
+        guide(left,cast,-.305*narrow,fp?-.206:-.231,fp?-.475:-.266,.18,-.49,-1.18);
+        left.weight=(magic?1:.68)*max(pull,cast);
+        rig.twist=.285*cast-.27*pull-.183*belt;
+        rig.lean=.149*cast+.072*belt;
       }
     }else if(w===5&&(attack||pull)){
       const swingWeight=envelope(t,0,.163,.56,1),sweep=1-2*ease((t-.145)/.433);
       const across=heavy||swing===2?0:(swing===1?-1:1)*sweep;
       const lift=heavy||swing===2?sweep:.32*sweep;
-      place(right,.265*narrow,.068,fp?-.455:-.034,.44,.19,-.37);
+      place(right,.265*narrow,.068,fp?-.455:-.354,fp?.44:-.22,.19,fp?-.37:.62);
       guide(right,swingWeight,(.042+.295*across)*narrow,-.09+.203*lift,fp?-.723:-.432,
         -1.31+.97*lift,.14,-.99*across);
       place(left,0,0,0,0,0,0);
@@ -96,19 +122,40 @@ export function createWeaponMotion(fp,bowPoint,crossPoint){
       const unseat=envelope(reload,0,.11,.23,.44);
       const flutter=tired*.016*sin(12*time);
       // Tilt the bow outwards to open the line of sight to the arrow.
-      place(left,fp?narrow*(-.216+.046*a+.127*pull):-.103,
-        fp?-.157+.027*pull+.014*a+flutter:-.024+.203*pull,
-        fp?-.76-.082*pull-.06*a+.044*recoil:-.535-.046*pull,
-        .044+.055*recoil+flutter,.13+.142*pull-.137*a,-.416+.107*pull-.14*recoil);
+      const draw=max(pull,attack*(1-ease(reload/.4)));
+      place(left,fp?narrow*(-.216+.046*a):-.065,
+        fp?-.157+.027*draw+.014*a+flutter:-.058+.172*draw,
+        fp?-.76-.082*draw-.06*a+.044*recoil:-.583-.151*draw,
+        .012*recoil,0,-.416+.107*pull-.14*recoil);
+      if(fp){
+        // Keep the tip just under the reticle. Work back from the nock
+        // and the actual arrow length so focus and narrow screens agree.
+        left.quaternion.setFromEuler(angle.set(.149+.055*recoil+flutter,
+          -.034*narrow,.36-.07*draw-.125*recoil,'YXZ'));
+        bowPoint(v,1,draw);
+        v.z-=.831;
+        v.multiplyScalar(scale).applyQuaternion(left.quaternion);
+        // Keep the bow on line through release. Only lower it to nock
+        // once the shaft has cleared the grip.
+        const seated=1-envelope(reload,.055,.38,.48,.92);
+        left.position.x+=(-v.x-left.position.x)*seated;
+        left.position.y+=(-v.y-.028-left.position.y)*seated;
+        // Sway may tilt the bow without walking the shot off the sight line.
+        sway*=1-seated;
+        bob*=1-.89*seated;
+      }
       place(right,0,0,0,.15-.14*pull,.41-.21*pull,-.03-.45*unseat,false,
         .83-.69*unseat-.18*envelope(reload,.24,.36,.5,.86));
       bowPoint(right.position,reload,pull).multiplyScalar(scale).applyQuaternion(left.quaternion)
         .add(left.position);
       // The string sits in the finger pads, slightly inside the palm.
-      right.position.x+=.095*size+.046*unseat;
+      right.position.x+=(fp?.064:.095)*size+.046*unseat;
       right.position.y-=.043*size;
       right.position.z+=.047*size+.092*unseat;
-      rig.twist=-.26*pull;
+      // Let the drawing hand trail the released string briefly and keep
+      // the front shoulder extended while the arrow leaves the bow.
+      right.position.z+=(fp?.38*scale:.36)*(draw-pull);
+      rig.twist=fp?-.26*pull:-.31-.436*draw-.41*sin(PI*attack);
     }else if(w===25){
       const recoil=envelope(reload,0,.047,.07,.20),lift=envelope(reload,.09,.26,.82,1);
       const grasp=envelope(reload,.08,.25,.82,.984),bolt=envelope(reload,.51,.62,.78,.91);
@@ -129,10 +176,10 @@ export function createWeaponMotion(fp,bowPoint,crossPoint){
     }else if(w===26||thrown){
       const spear=w===26,axe=w===22,disc=w===29,side=axe&&(windup?axes===1:!axes)?-1:1;
       const hand=side===1?right:left,other=side===1?left:right;
-      const flight=thrown&&attack>0,drive=ease((windup-.21)/.79);
-      const raise=flight?0:windup?max(pull,spear?1:ease(windup/.34)):pull;
-      const follow=flight?ease((.84-t)/.57):0;
-      const trail=follow*ease(t/.33);
+      const flight=thrown&&attack>0,drive=ease((windup-.12)/.88);
+      const raise=flight?0:spear?ease(charge/.53):windup?max(pull,ease(windup/.34)):pull;
+      const follow=flight?ease((.85-t)/.56):0;
+      const trail=follow*ease(t/.37);
       if(axe){
         place(left,-.248*narrow,fp?-.173:-.1,fp?-.55:-.37,-.36,-.18,.21,!!axes);
         right.closed=axes===2;
@@ -144,15 +191,24 @@ export function createWeaponMotion(fp,bowPoint,crossPoint){
           fp?-.598-.328*stab-.04*k-.056*a:-.235-.322*stab,
           -1.175-.36*stab,.42-.28*stab,.045,!!javelin);
       }
-      // The whole silhouette moves into view above the shoulder. Drive the
-      // elbow forward first, then accelerate the wrist through the release.
-      guide(hand,raise,side*narrow*(disc?.38:.295),
-        fp?(disc?-.076:.089):(disc?0:.413),fp?-.414:(disc?-.03:.156),
-        spear?-1.45:disc?-.76:.82,side*(spear?(fp?.38:.12):.08),side*(disc?-1.44:spear?.07:-.49));
-      guide(other,raise*(axe?.19:1),-side*narrow*.156,fp?-.066:.104,fp?-.702:-.561,.24,-side*.27,-side*.86);
-      guide(hand,max(drive,follow),side*narrow*(.091-.24*trail),
-        (fp?.036:.13)-.176*trail,fp?-.774+.161*trail:-.588+.19*trail,
-        spear?-1.53-.15*trail:disc?-.33:-.84,side*.12,side*(disc?1.16:.094+.62*trail));
+      // Lift the shaft first, then draw the grip behind the ear. The
+      // eye-space wrist stops short of the near plane to keep it visible.
+      if(spear){
+        const back=ease((raise-.18)/.82);
+        guide(hand,raise,.226*narrow,fp?.052:.231,fp?-.54:-.115,
+          -1.49,fp?.235*narrow:.035,.015);
+        guide(hand,back,fp?.214*narrow:.285,fp?.05:.228,fp?-.269-.096*k:.324,
+          -Math.PI/2+.021,fp?.197*narrow:.026,0);
+      }else{
+        guide(hand,raise,side*narrow*(disc?.36:.292),
+          fp?(disc?-.078:.049):(disc?0:.284),fp?-.382:(disc?-.03:.193),
+          disc?-.76:.51,side*.08,side*(disc?-1.44:-.49));
+      }
+      const brace=(raise*(1-drive)+max(drive,follow)*(1-trail))*(axe?.21:1);
+      guide(other,brace,-side*narrow*.175,fp?-.066:.084,fp?-.736:-.592,.24,-side*.27,-side*.86);
+      guide(hand,max(drive,follow),side*narrow*(.098-.215*trail),
+        (fp?.014:.137)-.216*trail,fp?-.893+.149*trail:-.664+.147*trail,
+        spear?-1.555-.15*trail:disc?-.33:-.84,side*.12,side*(disc?1.16:.094+.62*trail));
       if(flight||rig.hide&&side===1||axe&&!axes){
         hand.closed=false;
         hand.curl=.19*(1-follow);
@@ -166,8 +222,8 @@ export function createWeaponMotion(fp,bowPoint,crossPoint){
         left.curl=.91*tug;
         right.curl=.93*tug;
       }
-      rig.twist=side*(.4*follow-.49*raise*(1-drive));
-      rig.lean=.18*trail;
+      rig.twist=side*(.34*max(drive,follow)-.48*raise*(1-drive));
+      rig.lean=.16*trail+.042*max(drive,follow);
     }else if(w===19||w===27){
       const daggers=w===19,stab=daggers?heavy:style==='counter';
       const bash=!daggers&&style==='bash';
@@ -203,8 +259,9 @@ export function createWeaponMotion(fp,bowPoint,crossPoint){
       // long weapons. In world space the hands can rise above the brow.
       if(fp&&!flail){
         guide(right,pull,.375*narrow,-.117,-.621,pole?-.96:-.51,.15,.55);
-      }else guide(right,pull,fp?.244:.28,fp?.054:.266,fp?-.46:.032,flail?-.46:.66,
-        flail?.4*sin(spin):.17,flail?-.62*cos(spin):-.43);
+      }else guide(right,max(pull,heavy?1-ease(t/.21):0),fp?.244:flail?.388:.20,
+        fp?.054:.192,fp?-.46:flail?-.238:-.342,flail?-.46:.06,
+        flail?.4*sin(spin):.17,flail?-.62*cos(spin):.55);
       if(high){
         const drop=ease((t-.114)/.273);
         guide(right,cut,.065*narrow,fp?.15-.298*drop:.3-.398*drop,fp?-.665:-.494,

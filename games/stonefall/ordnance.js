@@ -81,12 +81,12 @@ export class Ordnance {
     const d=b.owner===me.id&&!spent?tmp.position.distanceTo(cam.position):Infinity;
     if(d!==Infinity){
       if(d<.48)return;
-      // Perspective correction over the first metre joins the release at
-      // the hand to the crosshair. The simulation always uses the aim ray.
-      if(d<1.64){
+      // The nocked bow already sits on the sight plane. Applying a second
+      // hand offset here would make its arrow kick left on the first frame.
+      if(w!==24&&d<1.64){
         const offset=(1.64-d)/1.16;
-        const x=w===24?-.115:w===25?.126:w===26?.091:w===22&&me.axes===0?-.1:.15;
-        const y=w===24||w===25?-.078:w===26?.036:weaponSlot(w)===0?-.045:.075;
+        const x=w===25?.126:w===26?.091:w===22&&me.axes===0?-.1:.15;
+        const y=w===25?-.078:w===26?.036:weaponSlot(w)===0?-.045:.075;
         tmp.position.addScaledVector(dir.set(x,y,0).applyQuaternion(cam.quaternion),offset*offset);
       }
     }
@@ -100,7 +100,7 @@ export class Ordnance {
       dir.set(b.vx,b.vy,b.vz).normalize();
       tmp.quaternion.setFromUnitVectors(up,dir);
       tmp.position.addScaledVector(dir,w===26?-.765:w===24?-.357:w===25?-.225:-.16);
-      if(w===22)tmp.rotateZ(-.64);
+      if(w===22)tmp.rotateZ(1.12);
     }else if(b.rest){
       tmp.rotation.set(-Math.PI/2,0,b.id*2.39);
     }else if(!spent&&(w===24||w===25||w===26||w===30)){

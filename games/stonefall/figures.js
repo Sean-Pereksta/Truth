@@ -1253,7 +1253,7 @@ function crossPoint(vec,reload) {
 }
 function bowPoint(vec,reload,pull) {
   const reach=ease(reload/.36)*(1-ease((reload-.36)/.56));
-  return vec.set(.033+.287*reach,.072-.402*reach,
+  return vec.set(.05+.287*reach,.072-.402*reach,
     .155+.095*reach+.38*pull*ease((reload-.92)/.08));
 }
 
@@ -1435,7 +1435,7 @@ function weaponRig(item,id,hero,fp){
       pos.set(0,.36-.305*load+.027*tremor,.115);
       trigger.rotation.x=-.72*(1-ease((reload-.47)/.05));
     }
-    else pos.set(.033,.072,.155+.38*load+.037*tremor);
+    else pos.set(.05,.072,.155+.38*load+.037*tremor);
     for(let i=0;i<2;i++){
       const {arm,string,s}=lanes[i];
       // Rotate about the root of each limb. Rigid lacquered fittings retain
@@ -1567,37 +1567,51 @@ function forge(p,id,fp=false){
 
 function pairedGear(palm,hero,fp=false){
   const anchor=group(palm);
+  // Separate from the skin's camera masks, just like the main hand.
+  anchor.userData.offhand=true;
   let shield,dagger,axe;
-  return (id,hide,block)=>{
+  return (id,hidden,block)=>{
     if(shield)shield.visible=false;
     if(dagger)dagger.visible=false;
     if(axe)axe.visible=false;
-    anchor.visible=!hide&&(id===19||id===22||id===27);
+    anchor.visible=!hidden&&(id===19||id===22||id===27);
     if(!anchor.visible)return;
     if(id===19){
       if(!dagger){const p=new Part(hero);forge(p,id);dagger=p.mesh(anchor,!fp);dagger.userData.leftBlade=true;}
       dagger.visible=true;dagger.rotation.z=fp?.84:.1;
     }else if(id===22){
-      if(!axe){const p=new Part(hero);forge(p,id);axe=p.mesh(anchor,!fp);}
+      if(!axe){const p=new Part(hero);forge(p,id);axe=p.mesh(anchor,!fp);axe.name='Offhand axe';}
       axe.visible=true;
-      axe.rotation.y=fp?3.62:2.72;
+      axe.rotation.y=Math.PI/2;
       axe.scale.setScalar(fp?.91/handScale:1);
     }else if(id===27){
       if(!shield){
         const p=new Part(hero);
-        p.rings(wood,[[-.02,0],[-.015,.23],[0,.24],[.04,.125],[.053,0]],20);
-        p.rings(iron,[[-.016,.218],[-.008,.248],[.01,.244],[.02,.207]],20);
-        p.rings(gold,[[.015,.228],[.021,.215]],20);
+        // Give the shield a distinct profile and a grip on the inside.
+        p.rings(wood,[[-.027,0],[-.025,.218],[0,.24],[.04,.125],[.053,0]],24);
+        p.rings(iron,[[-.029,.205],[-.023,.243],[-.018,.249],[.013,.249],[.024,.208]],24);
+        p.rings(gold,[[-.024,.232],[-.02,.249],[-.016,.251],[.014,.251],[.021,.23]],24);
+        p.rings(bronze,[[-.012,.252],[.009,.252]],24);
+        p.tube(hide,[[0,-.019,-.098],[0,-.085,-.069],[0,-.085,.069],[0,-.019,.098]],.018,8);
+        for(const s of [-1,1]){
+          p.tube(bronze,[[.063*s,-.026,-.18],[.063*s,-.029,.18]],.009);
+        }
         for(let i=0;i<12;i++){
           const a=i*TAU/12;
           p.tube(gold,[[.05*sin(a),.05,.05*cos(a)],[.19*sin(a),.024,.19*cos(a)]],[.013,.003]);
         }
-        p.oval(bronze,[0,.051,0],[.069,.031,.069]);
+        p.oval(bronze,[0,.052,0],[.073,.047,.073]);
+        p.oval(gold,[0,.091,0],[.041,.017,.041]);
         shield=p.mesh(anchor,!fp);
-        shield.scale.setScalar(fp?1.14:1.31);
+        shield.name='Round shield';
+        shield.scale.setScalar(fp?1.14:1.4);
       }
-      shield.visible=true;shield.position.z=-.056;
-      shield.rotation.set(fp?-1.84:-1.57,0,fp?.25*block:0);
+      // Angle the face out over the left forearm at rest, then square it
+      // toward incoming blows. Pivot around the grip inside the closed fist.
+      shield.visible=true;
+      const yaw=fp?.51-.21*block:.81-.45*block;
+      shield.rotation.set(fp?-1.84:-1.66,yaw,0,'YXZ');
+      shield.position.set(0,.085*shield.scale.y,0).applyQuaternion(shield.quaternion);
     }
   };
 }
@@ -1732,10 +1746,6 @@ const wide=weapon=>weapon===8||weapon===11||weapon===17;
 const floats=weapon=>weapon===9||weapon===12||weapon===15;
 function release(weapon,attack) {
   return weaponSlot(weapon)===0&&attack>.214&&attack<.978;
-}
-function attackPhase(weapon,attack) {
-  // Shorten the return for quick stones so repeated throws still finish.
-  return max(0,1-(1-attack)*(weapon===3?1.56:weapon===0?1.14:weapon===6?1.4:1));
 }
 
 // The world rig and camera rig describe the same path in different spaces.
@@ -1911,12 +1921,14 @@ function inventory(palm,hero,fp,off) {
     }
     const family=weaponSlot(weapon),lance=weapon===SPEAR;
     if(fp)pivot.scale.setScalar(lance?1:1/handScale);
-    item.visible=weapon>=19||family!==0||attack<.19;
+    // Transfer the next stone into the fingers at the bottom of the reach.
+    // Its full silhouette should emerge with the hand, never pop into view.
+    item.visible=weapon>=19||family!==0||!action.emptyCast;
     const hit=sin(Math.PI*attack),orb=floats(weapon),disc=weapon===6;
     const yaw=lance?(fp?-.91-gripTwist:Math.PI):hammer||mounts[weapon]?(fp?-.68:hero?-2.47:-Math.PI):fp&&(weapon===2||weapon===5)?-.31:0;
     item.rotation.y=yaw+(orb?.21*sin(time*1.8):wide(weapon)?.31*hit:0);
     item.position.y=orb?.014+.011*sin(time*2.9):0;
-    item.scale.setScalar((orb||disc)&&item.visible?1-.57*attack/.19:1);
+    item.scale.setScalar(1);
     // The shaft stays fixed to the driving hand. Keep grip spacing constant
     // in camera space even when portrait framing scales the gloves down.
     if(fp&&weapon>=19)item.scale.setScalar(viewSize(weapon));
@@ -1961,6 +1973,9 @@ function inventory(palm,hero,fp,off) {
     if(weapon>=19){
       pivot.rotation.set(weapon===25?-Math.PI/2:0,0,0);
       if(weapon===24||weapon===25||weapon===28)item.rotation.y=0;
+      // The forged cutting edge is +X. Rotate around the haft to strike
+      // along -Z in both hands. Thrown copies keep their local spin axes.
+      if(weapon===20||weapon===21||weapon===22)item.rotation.y=Math.PI/2;
     }
     driveGear(item,weapon,hero,fp,time,action.pull,action.reload,attack,aura);
     // A short green pulse follows a successful heal. Eclipse darkens as
@@ -2148,13 +2163,29 @@ function armTargets(arms,hips,chest,hero) {
       solve(arm,weight*ease((rungY-.61)/.32));
     }
   }
-  function solve({s,upper,lower,palm,orientation},weight){
+  function solve({s,upper,lower,palm,orientation},weight,combat=false,overhand=0){
     const d=max(.0001,tip.length());
     line.copy(tip).normalize();
-    // Triangle at the shoulder. The pole keeps each elbow outside the ribs.
+    // The bend plane belongs to the ribcage. Rotating the pole with aim
+    // can carry it through the reach axis and flip the elbow 180 degrees.
     const along=(a*a-b*b+d*d)/(2*d);
-    pole.set(s*.83,-1,.37).applyQuaternion(local);
-    pole.addScaledVector(line,-pole.dot(line)).normalize();
+    if(combat){
+      // Down projected onto the elbow circle, plus a lateral component
+      // which stays on this shoulder's side throughout a cross-body cut.
+      const h=Math.hypot(line.x,line.z);
+      const spread=s*(.69+.43*max(0,-s*line.x));
+      pole.set(line.x*line.y-line.z*spread,-h*h,line.z*line.y+line.x*spread).normalize();
+      if(overhand){
+        // The throwing hand can travel behind the ear. The elbow stays
+        // outside the shoulder as the wrist passes directly above it.
+        side.set(s,-.38,.32);
+        side.addScaledVector(line,-side.dot(line)).normalize();
+        pole.lerp(side,overhand).normalize();
+      }
+    }else{
+      pole.set(s*.83,-1,.37).applyQuaternion(local);
+      pole.addScaledVector(line,-pole.dot(line)).normalize();
+    }
     elbow.copy(line).multiplyScalar(along).addScaledVector(pole,Math.sqrt(max(0,a*a-along*along)));
     fore.subVectors(tip,elbow).normalize();
     target.setFromUnitVectors(down,elbow.normalize());
@@ -2167,7 +2198,7 @@ function armTargets(arms,hips,chest,hero) {
     offset.y-=b;
     palm.position.lerp(offset,weight);
   }
-  function weaponPose(action,pitch,simplified){
+  function weaponPose(action,pitch,simplified,weapon){
     if(!action.right.weight&&!action.left.weight)return;
     local.copy(hips.quaternion).multiply(chest.quaternion).invert();
     target.setFromAxisAngle(across.set(1,0,0),pitch);
@@ -2180,9 +2211,20 @@ function armTargets(arms,hips,chest,hero) {
       tip.copy(h.position).applyQuaternion(local);
       tip.y+=.391;
       tip.sub(arm.upper.position).add(offset.set(0,0,heel).applyQuaternion(arm.orientation));
-      tip.clampLength(.036,a+b-.002);
+      // A wrist crossing the sternum must pass in front of the cuirass.
+      // Leave a small horizontal bend even with a vertical aim so the
+      // pole remains defined. Maintain the physical upper/lower lengths.
+      const inset=ease((.085-arm.s*tip.x)/.185);
+      // The farther a wrist cuts across the body, the more forward
+      // clearance the elbow needs. Limit the reach after this correction.
+      const cross=weaponSlot(weapon)===2?ease((-arm.s*tip.x-.24)/.34):0;
+      const front=.094+.144*inset*ease((.255-tip.y)/.20)+.285*cross;
+      const overhand=(weapon===26||weapon===22||weapon===30)?
+        ease((h.position.y+.04)/.19)*ease((arm.s*h.position.x-.105)/.115):0;
+      tip.z=blend(min(-front,tip.z),tip.z,overhand);
+      tip.clampLength(.125,a+b-.005);
       offset.set(0,0,-heel);
-      solve(arm,h.weight);
+      solve(arm,h.weight,true,overhand);
     }
   }
   return {spear,ladder,weaponPose};
@@ -2213,7 +2255,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
   let previousMask=0;
   function detail(group,mask){
     for(const node of group.children){
-      if(node.userData.inventory)continue;
+      if(node.userData.inventory||node.userData.offhand)continue;
       if(node.isMesh){
         node.visible=!!mask;
         node.layers.mask=mask;
@@ -2256,7 +2298,6 @@ export function createWarrior(team,index,hero=false,armor=0) {
       const allPanels=0b11110;
       detail(rig,simplified?0:mask?allPanels&~mask:1);
     }
-    attack=attackPhase(weapon,attack);
     const melee=weaponSlot(weapon)===2,lance=weapon===SPEAR;
     if(melee&&(climb||downed||reviving||win))attack=0;
     const strike=melee&&!lance&&state.strikeStyle!=='throw'?swingPath(path,attack,swing,weapon)*(1-block)*(1-dead):0;
@@ -2473,7 +2514,7 @@ export function createWarrior(team,index,hero=false,armor=0) {
     chest.rotation.y+=action.twist;
     chest.rotation.x-=action.lean;
     head.rotation.y-=action.twist;
-    targets.weaponPose(action,pitch,simplified);
+    targets.weaponPose(action,pitch,simplified,weapon);
     item(weapon,attack,time,dead,kit,mastery,relic,climb||downed||reviving,sunbreak,action);
   }
   update({});
@@ -2513,7 +2554,6 @@ export function createHands(index=0,armor=0,team=0) {
     const sway=travel*(sin(phase)*(.78+.22*strideForward)-.13*strideSide)*.86;
     const bounce=cos(phase*2)*travel*.78;
     const dip=.046*glide+.009*landDip*(1-.8*aim)*(1-glide);
-    attack=attackPhase(weapon,attack);
     const melee=weaponSlot(weapon)===2, sling=weaponSlot(weapon)===1,lance=weapon===SPEAR;
     if(melee&&(climb||downed||reviving))attack=0;
     const strike=melee&&!lance&&state.strikeStyle!=='throw'?swingPath(path,attack,swing,weapon)*(1-guardPose):0;
@@ -2696,6 +2736,12 @@ export function createHands(index=0,armor=0,team=0) {
         lower.position.x+=.42*strike*(palm.position.x-.255*narrow);
         lower.position.y+=.34*strike*(palm.position.y+.17);
         lower.position.z-=.12*strike;
+      }
+      if(!holding&&!ladder&&melee){
+        // The hand may follow through past centre, but the elbow stays on
+        // its own side below the frame even at the crest of an overhead cut.
+        lower.position.x=s*max(.27*narrow,s*lower.position.x);
+        lower.position.y=min(lower.position.y,lower.position.z*.86-.12*handSize);
       }
       if(holding){
         // The elbow stays below even the widest vertical field of view.
