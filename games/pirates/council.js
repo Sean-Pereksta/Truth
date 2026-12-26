@@ -6,7 +6,9 @@ import {classes,hullStrength,shipRank,dist,flagship,hostile,houses,active} from 
 import {territoryIncome} from './empire.js'
 import {charterQuote,purchase,rebuildCost,yardTier} from './harbor.js'
 import {council,bountyValue,stars,warrantShips,actionDetail} from './notoriety.js'
-import {policies,candidates,governorships,templates,missions,province,recruit,attach,build,dispatch,conclude,recommendation,squadron,reserved,slots,ranks,hands,eligible,estimate,contracts,acceptContract} from './campaign.js'
+import {policies,candidates,governorships,templates,missions,province,recruit,attach,build,dispatch,conclude,recommendation,squadron,reserved,slots,ranks,hands,eligible,estimate,contracts,acceptContract,huntForGold} from './campaign.js'
+import {lootNearby} from './salvage.js'
+import {huntBrief,lootBrief,orderTitle} from './flotillas.js'
 
 const tabs={war:'War room',captains:'Captains',missions:'Missions',islands:'Islands',yards:'Shipyards',wanted:'Wanted',reports:'Reports'}
 export function councilTabs(g,diplomacy){
@@ -32,6 +34,7 @@ const art={war:'swords',captains:'captain',missions:'scroll',islands:'island',ya
 function ornament(act){
  const [cmd,a,b]=act.split(':')
  if(cmd==='tab')return badge(art[a])
+ if(cmd==='huntGold'||cmd==='lootNearby')return badge(cmd==='huntGold'?'coins':'chest')
  if(cmd==='notices')return badge(({admirals:'captain',legends:'skull',warrants:'scroll'})[a])
  if(cmd==='harbor')return badge(({economy:'mallet',defenses:'fort',governor:'crown',yards:'yard'})[b])
  if(cmd==='rush'||cmd==='promote')return icon(cmd)
@@ -58,13 +61,22 @@ const choice=(arr,key,current)=>line(arr.map((n,i)=>btn(n,key+':'+i,current===n?
 const empty=()=>card('No territory','Secure your first harbor','Charter Tortuga at the governor’s office for 900 g or capture a hostile island. Then manage taxes, guards and construction from anywhere.',btn('Plan an invasion','tab:missions'))
 const shipsOf=(g,a)=>squadron(g,a).length+' ships • '+reserved(g,a)+' building • '+slots(a)+' command slots'
 const roster=(g,c,a)=>line(c.captains.map(o=>btn(o.name,'officer:'+o.id,a===o?'active':'')).join(''))
+const ownSquadron=(g,ships)=>!g.captains||ships.every(s=>(s.owner??0)===g.seat)
+function quickOrders(g,a,ships){
+ if(!ships.length)return ''
+ if(!ownSquadron(g,ships))return note('Another player commands this squadron.')
+ const m=a.mission,hunting=m?.kind==='Privateer'
+ const actions=(hunting?'':btn('Hunt for gold','huntGold:'+a.id,'gold'))+
+  btn('Loot nearby','lootNearby:'+a.id)+(m?btn('Recall squadron','recall:'+a.id):'')
+ return item(hunting?m.phase+' · '+m.name:'Quick orders',huntBrief(m),actions)+note(lootBrief)
+}
 function war(g,c){
  const owned=g.ports.filter(p=>p.owned),ships=g.ships.filter(s=>!s.faction&&active(s))
  const alarms=owned.filter(p=>p.alarm?.until>g.t||g.ships.some(s=>s.raid===p.id&&hostile(g,s)&&active(s)))
  const income=owned.reduce((n,p)=>n+territoryIncome(g,p),0)
  const leads=c.captains.map(a=>{
   const m=a.mission
-  if(m)return item(a.name+' · '+m.kind,m.name+' • '+m.phase,btn('Orders','officer:'+a.id+':missions'))
+  if(m)return item(a.name+' · '+orderTitle(m.kind),m.name+' • '+m.phase,btn('Orders','officer:'+a.id+':missions'))
   const task=recommendation(g,a)
   return item(a.name,task?task[0]+' • '+task[1].name:shipsOf(g,a),btn('Review','officer:'+a.id+':missions'))
  }).join('')
@@ -92,7 +104,7 @@ function captains(g,c,a){
   const ships=squadron(g,a)
   const others=g.ships.filter(s=>eligible(s,g)&&s.commodore==null)
   body=roster(g,c,a)+'<div class="captain-bio">'+portrait(a.id)+card(ranks[a.rank]+' · '+a.trait,a.name,shipsOf(g,a)+' • '+a.xp+' XP'+(a.rank<ranks.length-1?' / '+4*a.rank+' to promotion':'')+' • '+a.wins+' missions won',btn('Mission orders','tab:missions','gold')+btn('Build ships','yardFor:'+a.id))+'</div>'+
-   band([[a.navigation,'Navigation'],[a.gunnery,'Gunnery'],[a.discipline,'Discipline'],[a.infamy,'Infamy']])+title('Squadron')
+   quickOrders(g,a,ships)+band([[a.navigation,'Navigation'],[a.gunnery,'Gunnery'],[a.discipline,'Discipline'],[a.infamy,'Infamy']])+title('Squadron')
   body+=ships.map(s=>item(s.name,classes[s.kind].name+' • '+s.crew+' crew • '+Math.round(100*s.hp/s.max)+'% hull',btn('Release','assign:'+s.id,'',!!a.mission||!eligible(s,g)))).join('')
   if(!ships.length)body+=note('Assign an escort below or commission ships at a controlled yard. Your flagship always stays with you.')
   if(others.length)body+=title('Available escorts')+others.map(s=>item(s.name,classes[s.kind].name+' • '+s.crew+' crew',btn('Assign','assign:'+s.id,'',!!a.mission||ships.length+reserved(g,a)>=slots(a)))).join('')
@@ -106,10 +118,10 @@ function missionDesk(g,c,v,a){
  const ships=squadron(g,a)
  const hull=ships.reduce((n,s)=>n+s.hp/s.max,0)/Math.max(1,ships.length)*100
  let html=roster(g,c,a)+card(ranks[a.rank]+' · '+a.trait,a.name,ships.length+' sails • '+hands(ships)+' aboard • '+Math.round(hull)+'% average hull',btn('Manage ships','tab:captains')+btn(a.volunteer?'Automatic':'Manual orders','auto',a.volunteer?'active':''))+
-  meter(hull)+note('Withdraw below '+a.retreat+'% combined hull, including lost ships. Automatic captains follow the war room strategy.')+
+  quickOrders(g,a,ships)+meter(hull)+note('Withdraw below '+a.retreat+'% combined hull, including lost ships. Automatic captains follow the war room strategy.')+
   line([15,30,50].map(r=>btn(r+'%','retreat:'+r,r===a.retreat?'active':'')).join(''))
  const m=a.mission
- if(m)return html+title('Current assignment')+card(m.phase,m.kind+' · '+m.name,clock(g.t-m.started)+' elapsed • '+m.kills+' ships sunk • '+(m.kind==='Defend'?'Until recalled':clock(Math.max(0,m.deadline-g.t))+' until recall'),btn('Recall squadron','recall'))+
+ if(m)return html+title('Current assignment')+card(m.phase,orderTitle(m.kind)+' · '+m.name,clock(g.t-m.started)+' elapsed • '+m.kills+' ships sunk • '+(m.deadline==null?'Until recalled':clock(Math.max(0,m.deadline-g.t))+' until recall'))+
   (m.contract?item(m.contract.issuer+' · '+gold(m.contract.coins),m.contract.deadline>g.t?'Finish within '+clock(m.contract.deadline-g.t)+' to earn the bonus':'Bonus expired · Mission continues'):'')+
   ships.map(s=>item(s.name,classes[s.kind].name+' • '+s.crew+' crew • '+Math.round(s.hp/s.max*100)+'% hull • '+(s.task||s.mission))).join('')
  if(!ships.length)return html+item('Squadron empty','Assign a vessel or build one at a controlled port.',btn('Assign ships','tab:captains','gold')+btn('Shipyards','yardFor:'+a.id))
@@ -250,6 +262,19 @@ export function councilAction(g,cmd,arg,extra){
  }
  if(cmd==='priority'&&policies[i]){c.priority=policies[i];return}
  if(cmd==='officer'&&c.captains.some(o=>o.id===i)){v.officer=i;v.page=0;v.tab=extra==='missions'?'missions':'captains';return}
+ if(cmd==='huntGold'||cmd==='lootNearby'||cmd==='recall'){
+  const legacyRecall=cmd==='recall'&&arg==null
+  if(!a||!legacyRecall&&String(arg)!==String(a.id))return 'Choose the captain again'
+  if(g.link)return 'Finish boarding first'
+  const ships=squadron(g,a)
+  if(!ownSquadron(g,ships))return 'Another player commands this squadron'
+  if(cmd==='recall'){
+   if(!a.mission)return 'No active mission'
+   a.volunteer=false;conclude(g,a,'Recalled');return 'Squadron recalled'
+  }
+  if(!ships.length)return 'Assign ships to this captain first'
+  return cmd==='huntGold'?huntForGold(g,a,g.note):lootNearby(g)
+ }
  if(cmd==='recruit'){
   const msg=recruit(g,i)
   if(c.captains.some(o=>o.id===i)){v.officer=i;v.tab='captains'}
@@ -274,7 +299,6 @@ export function councilAction(g,cmd,arg,extra){
    if(g.link)return 'Finish boarding first'
    return dispatch(g,a,arg,j)
   }
-  if(cmd==='recall'&&a.mission){a.volunteer=false;conclude(g,a,'Recalled');return 'Squadron recalled'}
  }
  if((cmd==='port'||cmd==='focus')&&g.ports[i]?.owned){v.port=i;if(cmd==='port'){v.tab='islands';v.section='economy'};return}
  if(cmd==='yardFor'){v.tab='yards';v.retainer=i;return}

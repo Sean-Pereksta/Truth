@@ -1,13 +1,17 @@
 import {salvageScore} from './spoils.js'
-import {active,bearing,clamp,dist,flagship,wrap} from './voyage.js'
+import {active,bearing,clamp,dist,flagship,fleet,wrap} from './voyage.js'
 
 const range=500
 export const availableChest=c=>c.collected==null&&c.age<300
-const nearby=(g,at)=>(g.loot||[]).filter(c=>availableChest(c)&&dist(c,at)<=range)
+const nearby=(g,at)=>(g.loot||[]).filter(c=>availableChest(c)&&(at.wreckId==null||at.wreckId===c.wreckId)&&dist(c,at)<=range)
 const eligible=(g,s)=>s.id!==g.flag&&!s.faction&&active(s)&&s.crew>0&&!s.moored&&!s.detached&&!s.landing
-const allotted=(g,launch)=>{
+const manualClaims=(g,launch)=>{
  const ids=new Set([g.course?.chest,launch?.chest])
  for(const v of g.captains||[])for(const id of [v.course?.chest,v.launchBoat?.chest])if(id!=null)ids.add(id)
+ return ids
+}
+const allotted=(g,launch)=>{
+ const ids=manualClaims(g,launch)
  for(const v of [...g.ships,...(g.cuttings||[])])if(v.search?.chest!=null&&active(v))ids.add(v.search.chest)
  return ids
 }
@@ -27,6 +31,22 @@ export function lootOrder(g,ships,stop=false){
  }
  return n?'Loot · '+n+' escort'+(n===1?'':'s')+' searching within 500 m':'No available escort near treasure'
 }
+// A local signal borrows available escorts for one sweep. Leave both
+// flagships at their helms, and never cancel a captain's standing orders.
+const committed=new Set(['Move','Advance','Guard','Cover','Protect','Defend','Grapple','Board','Capture','Assault','Raid','Screen','Repair','Disengage'])
+export function lootNearby(g){
+ const f=flagship(g)
+ if(!f||!active(f)||g.link)return 'Return to the helm after boarding'
+ const ships=fleet(g).filter(s=>eligible(g,s)&&dist(s,f)<=range&&!s.search&&
+  !s.campaignOrder&&!s.guardStation&&!s.assaultPlan&&!s.passage?.length&&!s.freight&&
+  !['Siege','Trade','Defend'].includes(s.mission)&&!committed.has(s.task)&&!s.raidDispatched)
+ if(!ships.length)return 'No available escorts within '+range+' m'
+ const reserved=allotted(g,g.launchBoat)
+ for(const s of ships)s.search={x:s.x,z:s.z,until:g.t+95}
+ allocate(g,ships,reserved)
+ const n=ships.filter(s=>s.search).length
+ return n?'Loot · '+n+' nearby escort'+(n===1?'':'s')+' gathering treasure':'No unclaimed treasure near available escorts'
+}
 export function boatTargets(g){
  const s=flagship(g),claimed=allotted(g)
  return nearby(g,s).filter(c=>!claimed.has(c.id)).sort((a,b)=>salvageScore(g,s,a,dist(s,a))-salvageScore(g,s,b,dist(s,b)))
@@ -39,7 +59,10 @@ export function assignLoot(g,launch){
  }
  for(const b of g.cuttings||[])if(b.search&&active(b))searchers.push(b)
  if(!searchers.length)return
- const reserved=new Set([g.course?.chest,launch?.chest,g.captains?.[1].course?.chest,g.captains?.[1].launchBoat?.chest]),pairs=[]
+ allocate(g,searchers,manualClaims(g,launch))
+}
+function allocate(g,searchers,reserved){
+ const pairs=[]
  for(const v of searchers){
   const q=v.search
   if(q.until<=g.t){delete v.search;continue}

@@ -79,7 +79,7 @@ export function renderHUD(put,ctx,deck,names){
  const move=hero?.swimming?'Swim':hero&&!boat?'Move':'Steer'
  const canMove=!hero?.shoreStep&&!hero?.boardClimb&&!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo||cutOff||hero?.ashore)
  put('#motion',canMove?(names?'<b>LS</b> '+move+'　<b>RS</b> Look':'<b>WASD</b> '+move+'　Drag to look')+
-  (openSea&&names?'　<b>'+names[8]+' + ↑↓</b> Range '+gunRange(s,g.ammo)+' m':'')+
+  (openSea&&names&&s.kind!==20?'　<b>'+names[6]+' + Look ↑↓</b> Range '+gunRange(s,g.ammo)+' m':'')+
   (openSea&&!names&&s.kind!==20?'　<b>'+keyLabel(g,'guard')+'</b> Aim':'')+
   (hero&&!boat&&!hero.swimming&&!hero.musket&&!fight?' <b>'+(names?names[10]:keyLabel(g,'shift'))+'</b> Sprint':''):'')
  const glass=hero?.musket&&hero.aiming&&!hero.reload&&!hero.mount&&!hero.climb&&!hero.shoreStep&&(hero.scopeZoom||hero.weapon?.scope)

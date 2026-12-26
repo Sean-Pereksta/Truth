@@ -2,6 +2,7 @@ import {active,classes,clamp,dist,enemy,flagship,hostile,houses,speed} from './v
 import {guards} from './empire.js'
 import {charterFleet,charterQuote,purchase,rebuildCost} from './harbor.js'
 import {resetTactics} from './tactics.js'
+import {distress,gunsReady,privateerTick} from './privateering.js'
 import {council,dispatchLog,foreignShipyards,infamy,settleWarrants,warrantShips,recordImpact} from './notoriety.js'
 
 export const policies=['Balanced','Defensive','Expansionist','Commerce','Anti-piracy','Isolationist']
@@ -174,6 +175,30 @@ export function estimate(g,a,kind,p){
  return {chance,eta}
 }
 const offensive=new Set(['Invade','Bombard','Blockade'])
+// Unlike a warrant, this standing order chooses a fresh prize after
+// each collection. Validate the whole squadron before replacing orders.
+export function huntForGold(g,a,note){
+ const c=council(g)
+ if(!a||!c.captains.includes(a))return 'Captain unavailable'
+ const ships=squadron(g,a)
+ if(g.link||!ships.length||!ships.every(s=>eligible(s,g)))return 'Assign an available squadron first'
+ if(!g.war.length)return 'No hostile factions to hunt'
+ if(!ships.some(gunsReady))return 'Release the gun batteries before hunting'
+ if(ships.some(distress)||ships.reduce((n,s)=>n+s.hp/s.max,0)*100<ships.length*a.retreat)
+  return 'Repair the squadron before hunting'
+ if(a.mission?.kind==='Privateer')return a.name+' is already hunting'
+ if(a.mission)conclude(g,a,'Recalled',note)
+ a.volunteer=false
+ const m=a.mission={kind:'Privateer',token:++c.serial,owner:g.seat,ships:ships.map(s=>s.id),
+  started:g.t,name:'Open water',phase:'Searching',men:hands(ships),kills:0,recovered:0}
+ for(const s of ships){
+  resetTactics(s);s.campaignOrder=m.token;s.mission='Follow';s.task='Disengage'
+ }
+ privateerTick(g,a,ships,note)
+ const title=a.name+' · Hunt for gold'
+ dispatchLog(g,title,m.phase+' · '+m.name+' · '+ships.length+(ships.length===1?' ship':' ships'))
+ return title+' · '+(m.target==null?'Searching for isolated enemies':m.name)
+}
 export function dispatch(g,a,kind,id,plan={}){
  const c=council(g),ships=squadron(g,a)
  if(!Object.hasOwn(missions,kind)||a.mission||!ships.length||!ships.every(s=>eligible(s,g)))return 'Assign an available squadron first'
@@ -256,6 +281,7 @@ export function conclude(g,a,result,note,detail=''){
  }
  for(const s of assigned){
   unbind(g,s,m)
+  if(m.kind==='Privateer'&&result==='Retreated')s.task='Disengage'
   if(won&&p?.owned&&m.kind==='Invade'&&m.hold!==false){
    s.mission='Patrol';s.patrol=p.id;s.guardStation={port:p.id,radius:320,pursuit:500}
   }
@@ -288,6 +314,11 @@ function execute(g,a,note){
  const hull=ships.reduce((n,s)=>n+s.hp/s.max,0)/m.ships.length
  if(!ships.some(s=>s.crew>0))return end('Interrupted',' · No sailing crew')
  if(hull*100<a.retreat)return end('Retreated',' · Falling back to the flagship')
+ if(m.kind==='Privateer'){
+  if(!g.war.length)return end('Peace declared')
+  if(ships.some(distress))return end('Retreated',' · Ship in distress')
+  return privateerTick(g,a,ships,note)
+ }
  if(!m.distress&&hull<Math.max(.4,a.retreat/100+.13)){
   m.distress=true
   dispatchLog(g,a.name+' · Distress',m.name+' · '+Math.round(hull*100)+'% strength remaining',note,p?.id)
@@ -390,7 +421,10 @@ export function tickCampaign(g,note){
  c.nextTick=g.t+.8
  settleWarrants(g,note)
  annex(g,note)
- for(const a of c.captains)if(a.mission)execute(g,a,note)
+ for(const a of c.captains)if(a.mission){
+  const helm=g.captains?.[a.mission.owner]||g
+  execute(helm,a,helm.note||note)
+ }
  if(g.t>=c.nextReview){
   c.nextReview=Math.floor(g.t/60)*60+60
   strategicReview(g,note)

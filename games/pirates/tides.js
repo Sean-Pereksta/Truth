@@ -1,4 +1,4 @@
-import {aimOrder,cancelArea} from './tactics.js'
+import {aimOrder,cancelArea,panFleet} from './tactics.js'
 import {badge} from './ship-plate.js'
 import {safe} from './chart-cards.js'
 import {quickBattle,actions as encounters} from './quick-battle.js'
@@ -31,6 +31,8 @@ import {cutSpeed} from './defenses.js'
 import {raidActors} from './raid-boats.js'
 import {seaTags} from './sea-tags.js'
 import {mountChart,chartPage} from './navigator.js'
+import {followNearby} from './expedition.js'
+import {lootNearby} from './salvage.js'
 import {wireTactics,issueBoarding} from './command.js'
 import {boardingHint,changeDeck,runningLeap,cutLine,leaveNetwork,enlist,prizeDesk,managePrize} from './flotilla.js'
 import {climbRoute,climbStep,splash,swim} from './traversal.js'
@@ -958,11 +960,19 @@ function show(tab,keep=false,book=false){
  if(keep&&queueScroll&&$('.yard-jobs'))$('.yard-jobs').scrollTop=queueScroll
  if(tab==='Find')$('#book-search').focus()
  if(atlas){
-  chart=mountChart(g,$('article'),note,()=>!!fight||!!g.link)
-  if(names)selectField($('header button'))
+  chart=mountChart(g,$('article'),note,()=>!!fight||!!g.link,
+   ()=>!hero?.launch&&!hero?.ashore&&!hero?.swimming&&active(ship()),
+   message=>{
+    if(hero||g.dock!=null)helm()
+    if(c.battery)battery.close()
+    show('');note(message);checkTravel(g,note)
+   })
+  if(names)chart.activatePad(names)
   return
  }
- if(tab==='Fleet')wireTactics(g,$('article'),()=>show('Fleet',true),note)
+ if(tab==='Fleet')wireTactics(g,$('article'),()=>show('Fleet',true),note,(ids,point,island)=>{
+  show('Chart');chart.direct(ids,point,island)
+ })
  if(names)selectField($('nav .on')||$('header .selected')||$('header button'))
 }
 function action(data){
@@ -1018,12 +1028,12 @@ function action(data){
  if(what==='travel'&&!hero&&!g.link&&destination){
   const p=destination
   chooseIsland(null)
-  note(issue(g,'fast',p.id))
+  note(issue(g,a==='fast'?'fast':'course',p.id))
   checkTravel(g,note)
   return refresh()
  }
  if(what==='council'){
-  if((fight||g.link)&&['assign','dispatch','contract','track','recall'].includes(a))return note('Finish boarding first')
+  if((fight||g.link)&&['assign','dispatch','contract','track','recall','huntGold','lootNearby'].includes(a))return note('Finish boarding first')
   if(a==='track'&&hero)return note('Take the helm to track a fleet')
   const msg=councilAction(g,...data.split(':').slice(1))
   if(msg)note(msg)
@@ -1125,6 +1135,11 @@ function action(data){
   note(issueBoarding(g,a,+n))
   return show(panel,true)
  }
+ if(what==='followNearby'||what==='lootNearby'){
+  if(fight||g.link)return note('Finish boarding first')
+  note(what==='lootNearby'?lootNearby(g,note):followNearby(g,note))
+  return
+ }
  if(what==='cmd'){
   const reports=a==='intercept'||a==='relief',course=reports||a==='course'||a==='fast'
   if((hero?.launch||hero?.ashore)&&(course||a==='flag'))return note('Climb aboard a ship to take command')
@@ -1135,11 +1150,12 @@ function action(data){
    const previous=g.course,message=issue(g,a,+n)
    note(message)
    if(previous===g.course)return
+   if(data.endsWith(':normal')){g.fast=false;delete g.course.departing}
    if(hero||g.dock!=null)helm()
    checkTravel(g,note)
    return show('')
   }
-  if(course&&hero)helm()
+  if(course&&(hero||g.dock!=null))helm()
   if(a==='war'&&hero?.host.r&&hero.host.faction===+n)return note('Leave the harbor before declaring war')
   note(issue(g,a,+n))
   if(course)return show('')
@@ -1201,7 +1217,7 @@ function chooseIsland(p){
  const box=$('.destination')
  destination=!hero&&!g.link&&!panel?p:null
  box.hidden=!destination
- box.innerHTML=destination?'<b>'+p.name+'</b>'+btn('Travel ×5','travel','gold')+
+ box.innerHTML=destination?'<b>'+p.name+'</b>'+btn('Travel','travel')+btn('Fast travel ×5','travel:fast','gold')+
   (hostile(g,p)?btn('Target fort','target:'+(-1-p.id)):'')+btn('Cancel','dismiss'):''
 }
 function refresh(){
@@ -1331,6 +1347,11 @@ addEventListener('keydown',e=>{
  }
  if(panel&&e.key==='/'&&!e.target.matches('input,select')){
   e.preventDefault();return action('finder')
+ }
+ if(!chart&&panel==='Fleet'&&!fight&&!g.link&&!e.target.matches('input,select,textarea')&&
+    !e.shiftKey&&!e.ctrlKey&&['w','a','s','d'].includes(norm(e.key.toLowerCase()))){
+  e.preventDefault();panFleet(g,norm(e.key.toLowerCase()))
+  return show('Fleet',true)
  }
  if(!chart&&panel==='Fleet'&&!fight&&!g.link&&!e.repeat){
   if(['-','+','='].includes(e.key)){
@@ -1491,6 +1512,8 @@ function selectField(n){
 }
 function menuPad(i){
  if(i===1||i===9){back();return}
+ if(i===8)return chart?back():show('Chart')
+ if(i===3)return selectField($('header .selected')||$('header button'))
  const choices=availableFields()
  let selected=$('#panel .pad-focus')||(choices.includes(document.activeElement)?document.activeElement:choices[0])
  if(!selected)return
@@ -1503,7 +1526,7 @@ function menuPad(i){
   const action=selected.dataset.do
   if(selected.tagName==='SUMMARY'){selected.click();return selectField(selected)}
   if(selected.tagName==='BUTTON')selected.click()
-  if(panel&&!lockerOpen())selectField(availableFields().find(n=>action&&n.dataset.do===action)||$('nav .on')||availableFields()[0])
+  if(panel&&!chart&&!lockerOpen())selectField(availableFields().find(n=>action&&n.dataset.do===action)||$('nav .on')||availableFields()[0])
   return
  }
  if(i===4||i===5){
@@ -1534,7 +1557,11 @@ function pad(dt){
  const p=readPad()
  const layout=p?prompts(p.id):null
  if(helmFrame&&+helmFrame.dataset.device>=0)lost.hidden=!!p
- if(layout!==names)setMode(layout)
+ if(layout!==names){
+  setMode(layout)
+  if(layout)chart?.activatePad(layout)
+  else chart?.releasePad()
+ }
  let bindings=p&&!panel?commands(context()).map:[]
  const pressed=controller.read(p,bindings)
  if(!p?.buttons[8]?.pressed||panel||quick.open||destination)rangeDirection=0
@@ -1558,7 +1585,7 @@ function pad(dt){
  }
  const axis=i=>Math.abs(p.axes[i])>.17?p.axes[i]:0
  if(panel){
-  if(chart?.pad(pressed,axis,dt))return [0,0]
+  if(chart?.pad(pressed,axis,dt,p.buttons[0]?.pressed,layout))return [0,0]
   if(pressed.length)menuPad(pressed[0])
   else if(performance.now()-lastMenuMove>175){
    const x=axis(0),z=axis(1)
@@ -1612,7 +1639,18 @@ function pad(dt){
  if(sendPress&&!p.buttons[5].pressed&&sendPress.pad)sendRelease()
  if(viewPending){viewPending=false;if(bindings[8])act(bindings[8].key);return [0,0]}
  if(hero?.mount&&(controller.held.has(']')||controller.held.has('[')))ord.look(hero,0,(controller.held.has(']')?-1:1)*dt*210)
- look(axis(2)*dt*450,axis(3)*dt*360,true)
+ // Handle LT before the look axes and fire buttons, including when the
+ // captain aims, ranges and shoots in a single frame.
+ const aimPress=pressed.indexOf(6)
+ if(aimPress>=0&&!hero&&bindings[6]?.key==='guard'){
+  pressed.splice(aimPress,1)
+  padHeld.set(6,'guard')
+  act('guard')
+  bindings=commands(context()).map
+ }
+ const ranging=c.battery&&controller.held.has('guard')
+ if(ranging)battery.stick(axis(3),dt)
+ look(axis(2)*dt*450,ranging?0:axis(3)*dt*360,true)
  for(const i of pressed)if(bindings[i]){
   if(bindings[i].held)padHeld.set(i,bindings[i].key)
   const aiming=!!c.battery

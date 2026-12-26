@@ -7,7 +7,11 @@ import {guards} from './empire.js'
 export const normalize=value=>String(value||'').trim().toLowerCase()
 export const hullCount=n=>n+' ship'+(n===1?'':'s')
 export const duration=n=>n<60?Math.ceil(n)+'s':Math.floor(n/60)+'m '+Math.floor(n%60)+'s'
-export const orderTitle=name=>({Invade:'Capture',Salvage:'Loot',Protect:'Escort',Recalled:'Recall'})[name]||name
+export const orderTitle=name=>({Invade:'Capture',Salvage:'Loot',Protect:'Escort',Recalled:'Recall',Privateer:'Hunt for gold'})[name]||name
+export const huntBrief=m=>m?.kind==='Privateer'?
+ (m.kills||0)+' sunk · '+(m.recovered||0).toLocaleString('en-US')+' g recovered':
+ (m?'Hunting replaces '+orderTitle(m.kind)+'. ':'')+'Sink lone or weakened enemy ships and collect their gold.'
+export const lootBrief='Loot nearby calls all available escorts within 500 m of your flagship.'
 export const markOf=(g,s)=>s.task==='Move'||s.task==='Hold'?s.station:
  s.orderTarget?g.ships.find(v=>v.id===s.orderTarget):s.area||
  (['Patrol','Trade','Siege'].includes(s.mission)?g.ports[s.patrol]:null)
@@ -29,7 +33,12 @@ export function roster(g){
   row.title=a?.name||s.name
   row.name=a?.fleetName||s?.fleetName||(lead?'Flagship':a?a.name.split(' ').at(-1)+' Squadron':'Independent')
   row.order=orderTitle(m?.kind||(lead?(g.course?'Sailing':'At helm'):s?orderName(s):'No assignment'))
-  row.end=m?g.ports[m.port]||g.ships.find(v=>v.id===s?.orderTarget):lead?g.course:s&&markOf(g,s)
+  if(lead?g.fast:ships.some(v=>v.fastPassage))row.order+=' ×5'
+  if(m?.kind==='Privateer'){
+   const chest=ships.find(v=>v.search?.chest!=null)?.search.chest
+   row.end=m.phase==='Recovering gold'?g.loot?.find(v=>v.collected==null&&v.age<300&&
+    (chest!=null?v.id===chest:v.wreckId===m.target)):g.ships.find(v=>v.id===m.target&&active(v))
+  }else row.end=m?g.ports[m.port]||g.ships.find(v=>v.id===s?.orderTarget):lead?g.course:s&&markOf(g,s)
   row.destination=m?.name||row.end?.name||(row.end?'Chart mark':'')
   row.fields=[row.title,row.name,...ships.map(v=>v.name)].map(normalize)
  }
@@ -57,7 +66,12 @@ export function selection(rows,chosen,subset){
   if(!subset||!row.ships.length){result.push(row);continue}
   const ships=row.ships.filter(s=>subset.has(s.id))
   if(!ships.length)continue
-  result.push(ships.length===row.ships.length?row:{...row,ships,ship:ships[0],partial:row.captain,captain:null,name:row.name+' · Division'})
+  if(ships.length===row.ships.length)result.push(row)
+  else{
+   const s=ships[0]
+   result.push({...row,ships,ship:s,partial:row.captain,captain:null,name:row.name+' · Division',
+    title:ships.length===1?s.name:row.title,order:orderName(s),destination:'',end:null})
+  }
  }
  return result
 }
@@ -102,6 +116,8 @@ export function focusView(v,p,k,margin=0){
  v.x=p.x+margin/(2*k);v.z=p.z;v.k=clamp(k,v.min,5)
 }
 export function fitBounds(v,{left,right,top,bottom}){
- const k=Math.min(v.width/(right-left),v.height/(bottom-top))
- focusView(v,{x:(left+right)/2,z:(top+bottom)/2},k)
+ // Leave the northernmost ports below the chart tools on wide screens.
+ const room=Math.min(108,v.height*.13)
+ const k=Math.min(v.width/(right-left),(v.height-room)/(bottom-top))
+ focusView(v,{x:(left+right)/2,z:(top+bottom)/2-room*.2/k},k)
 }

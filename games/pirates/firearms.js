@@ -119,7 +119,7 @@ function barrier(cover,a,b,any=false){
   const r=host.r?host.r*1.12+27:host.length*.51,width=host.r?host.r*1.12:host.beam*.55+.2
   if(Math.min(start.x,end.x)>width||Math.max(start.x,end.x)<-width||Math.min(start.z,end.z)>r||Math.max(start.z,end.z)<-r)continue
   if(!host.r){
-   const t=hullBlock(host,start,end)
+   const t=hullBlock(host,start,end,null,any)
    if(any&&t<2)return true
    if(t<(nearest?.t??2))nearest={host,t,p:new V().lerpVectors(start,end,t),start,end}
    continue
@@ -190,7 +190,7 @@ export function firearms(g,w,c,fx,melee,note){
  // Only live scene state belongs here. Keep renderer/actor pointers out of saves.
  const rounds=[],powder=[]
  Object.defineProperties(g,{rounds:{value:rounds},powder:{value:powder}})
- let targets=[],cover=[],hero=null,fight=null,lastScan=-1,readyAt=0
+ let targets=[],cover=[],hero=null,fight=null,readyAt=0
  const aiming=new WeakMap(),hulls=new WeakMap()
  // A launch can be at sea after its parent hull has broken up.
  const friendly=()=>flagship(g)||{faction:0}
@@ -199,11 +199,13 @@ export function firearms(g,w,c,fx,melee,note){
  // cells touched by that segment, even if fifty other vessels are visible.
  const grid=new Map(),bins=[],subset=[]
  const tile=x=>Math.floor(x/8),cell=(x,z)=>x+65536*z
- function localTargets(a,b){
+ function localTargets(a,b,padding=.54){
   if(targets.length<24)return targets
-  const x1=tile(Math.min(a.x,b.x)-.54),x2=tile(Math.max(a.x,b.x)+.54)
-  const z1=tile(Math.min(a.z,b.z)-.54),z2=tile(Math.max(a.z,b.z)+.54)
-  if(x2-x1>4||z2-z1>4)return targets
+  const x1=tile(Math.min(a.x,b.x)-padding),x2=tile(Math.max(a.x,b.x)+padding)
+  const z1=tile(Math.min(a.z,b.z)-padding),z2=tile(Math.max(a.z,b.z)+padding)
+  // Long firing lanes often run along a single row of cells. Fall back
+  // only when checking the entire grid would cost more than the roster.
+  if((x2-x1+1)*(z2-z1+1)>Math.max(25,targets.length/8))return targets
   if(x1===x2&&z1===z2)return grid.get(cell(x1,z1))
   subset.length=0
   for(let x=x1;x<=x2;x++)for(let z=z1;z<=z2;z++){
@@ -417,7 +419,7 @@ export function firearms(g,w,c,fx,melee,note){
  }
  // Cannonballs use the same bodies and casualty accounting as small arms.
  g.safeCannon=(from,to,owner,shooter,r=.09,gun)=>{
-  const lane=r<.12?localTargets(from,to):targets
+  const lane=localTargets(from,to,r+.54)
   if(!lane?.length)return true
   const dx=to.x-from.x,dz=to.z-from.z,l2=dx*dx+dz*dz
   const x0=Math.min(from.x,to.x)-r-.54,x1=Math.max(from.x,to.x)+r+.54
@@ -707,28 +709,32 @@ export function firearms(g,w,c,fx,melee,note){
   const low=worldPoint(s,u,.62)
   if(!firstBlock(cover,from,low))return low
  }
+ const alternatives=[]
  function deckTarget(t,field,skill,last){
   let best=Infinity,victim,point
   const from=worldPoint(t.host,t.unit,1.46)
   const range=t.unit.specialist?skill.range:83
+  const order=t.host.soldierOrder,officers=order==='officers'||t.unit.role?.sniper
+  const spread=t.unit.role?.blast||t.unit.role?.pellets
+  const repel=t.host.defense==='repel',gunship=t.host.role==='gunship'
   for(const v of field.deck){
    const d2=t.feet.distanceToSquared(v.feet)
    if(d2>range*range){v.rank=Infinity;continue}
    const d=Math.sqrt(d2)
    // Spread the line's fire across different defenders at similar distances.
    let rank=d+((v.unit.index??v.unit.variant??0)+t.unit.index)%5*1.65
-   if(t.host.soldierOrder==='focus'&&(v===field.focus||v.host.id===g.target&&!field.focus))rank*=v===field.focus?.01:.32
-   if(t.host.soldierOrder==='officers'||t.unit.role?.sniper){
+   if(order==='focus'&&(v===field.focus||v.host.id===g.target&&!field.focus))rank*=v===field.focus?.01:.32
+   if(officers){
     if(v.unit.officer||v.unit.hero)rank*=.21
     else if(v.unit.mount||v.unit.musket)rank*=.52
    }
-   if(t.host.soldierOrder==='defend'&&v.host===t.host)rank*=.12
-   if(t.host.defense==='repel'&&(v.host===t.host||v.unit.launch))rank*=.05
-   if(t.host.role==='gunship'&&(v.unit.gun||v.unit.specialist))rank*=.7
-   if(t.unit.role?.blast||t.unit.role?.pellets)rank*=.8**(cluster(v)-1)
+   if(order==='defend'&&v.host===t.host)rank*=.12
+   if(repel&&(v.host===t.host||v.unit.launch))rank*=.05
+   if(gunship&&(v.unit.gun||v.unit.specialist))rank*=.7
+   if(spread)rank*=.8**(cluster(v)-1)
    // Send long firing lines across the opposing deck. Keep a sight picture
    // stable through small movements rather than restarting every windup.
-   if(t.host.soldierOrder!=='focus')rank+=(field.claims.get(v)||0)*(v.unit.hero?11:2.6)
+   if(order!=='focus')rank+=(field.claims.get(v)||0)*(v.unit.hero?11:2.6)
    if(field.priority!=null&&v.host.id===field.priority)rank-=300
    if(last?.key===(v.unit.actor||v.unit))rank-=6
    v.rank=rank
@@ -740,12 +746,15 @@ export function firearms(g,w,c,fx,melee,note){
   point=visibleBody(from,victim)
   if(!point){
    victim.rank=Infinity
-   field.deck.sort((a,b)=>a.rank-b.rank)
-   for(const v of field.deck){
-    if(v.rank===Infinity)break
+   // Most hands in a large fight are outside this musket's reach.
+   // Sort only genuine alternatives, keeping the contact list intact.
+   for(const v of field.deck)if(v.rank<Infinity)alternatives.push(v)
+   alternatives.sort((a,b)=>a.rank-b.rank)
+   for(const v of alternatives){
     point=visibleBody(from,v)
     if(point){victim=v;break}
    }
+   alternatives.length=0
   }
   if(point){
    if(t.host.soldierOrder==='focus'&&!field.focus)field.focus=victim
@@ -753,21 +762,22 @@ export function firearms(g,w,c,fx,melee,note){
    return {point,key:victim.unit.actor||victim.unit,host:victim.host}
   }
  }
+ const localShooter=new V()
  function gunTarget(t,field,skill,last){
   let best=Infinity,target
   const from=worldPoint(t.host,t.unit,1.46)
   for(const {host:s,inverse} of field.guns){
    if(field.priority!=null&&s.id!==field.priority)continue
-   const p=t.feet.clone().applyMatrix4(inverse),side=p.x<0?-1:1
+   const p=localShooter.copy(t.feet).applyMatrix4(inverse),side=p.x<0?-1:1
    if(Math.abs(p.x)>skill.ports+s.beam*.5||Math.abs(p.z)>skill.ports+s.length*.5)continue
    for(const gun of gunsOnSide(s,side)){
     const dx=side*(p.x-gun.portX),dz=p.z-gun.z
-    if(dx<3||Math.abs(dz)>dx*.27||!gunManned(s,gun))continue
+    if(dx<3||Math.abs(dz)>dx*.27)continue
     const d2=dx*dx+dz*dz+(p.y-gun.portY)**2
     if(d2>skill.ports**2)continue
     const rank=Math.sqrt(d2)+Math.abs(dz)*.48+gun.level*.8+(gun.index+t.unit.index)%4+
      (field.claims.get(gun)||0)*1.7-(last?.key===gun?4:0)
-    if(rank>=best)continue
+    if(rank>=best||!gunManned(s,gun))continue
     // Aim into the gap above the barrel. The shot can still strike the iron,
     // the rim, or miss the gunner as the hulls move during its flight.
     const point=worldPoint(s,{x:gun.portX,y:gun.portY+.35,z:gun.z+Math.sign(dz||1)*.29})
@@ -779,14 +789,36 @@ export function firearms(g,w,c,fx,melee,note){
   if(target)field.claims.set(target.key,(field.claims.get(target.key)||0)+1)
   return target
  }
+ // Keep a ship's entire firing line together for focus and shared claims.
+ // Offset different ships in a crowded engagement so a fleet doesn't
+ // perform every sight trace, trigger solve and reload on a single tick.
+ const nextLook=new WeakMap(),due=new Set(),scanPeriod=.16
  function volley(){
-  if(g.t<lastScan+.16)return
   if(!hero?.launch&&!fight?.solo&&(!g.engaged&&!g.cuttings?.length||g.t<6||g.dock!=null))return
-  lastScan=g.t
+  due.clear()
+  for(const s of watched){
+   if(g.controlsShip&&!g.controlsShip(s))continue
+   let next=nextLook.get(s)
+   if(next==null){
+    // Successive ship IDs may all belong to the same battle line.
+    const phase=watched.size>=6&&s.id!==g.flag?(s.id*.61803398875)%1:0
+    next=g.t+phase*scanPeriod
+    nextLook.set(s,next)
+   }
+   if(g.t<next)continue
+   due.add(s)
+   // Preserve phase across fractional steps. After a pause, do one
+   // current scan and skip expired slots rather than replaying a backlog.
+   // In a skirmish keep the actual time between aims, including a
+   // fractional frame, so lead on fast launches stays in sync.
+   nextLook.set(s,watched.size<6?g.t+scanPeriod:
+    next+scanPeriod*(1+Math.floor((g.t-next)/scanPeriod)))
+  }
+  if(!due.size)return
   const fields=new Map()
   for(const t of targets){
    const u=t.unit,s=t.host
-   if(!t.watch||g.controlsShip&&!g.controlsShip(s))continue
+   if(!t.watch||!due.has(s))continue
    if(!u.musket||u.reloading||t.dead){aiming.delete(u.actor);continue}
    if(g.t<s.disruptedUntil||s.musketOrder==='Hold'||s.soldierOrder==='hold'||s.soldierOrder==='cover'){aiming.delete(u.actor);continue}
    let field=fields.get(s)

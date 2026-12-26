@@ -16,12 +16,16 @@ function standDown(g,s,note,reason){
  s.mission='Follow'
  dispatchLog(g,s.name+' · Returning',reason,note,port)
 }
-function nextLeg(g,s,dt){
+export function nextLeg(g,s,dt){
  const legs=s.passage
  if(!legs?.length)return false
+ // A defender can take up its watch from any point inside the ring.
+ // Never wait in line for a waypoint while raiders fire on the port.
+ const watch=s.guardStation,p=watch&&g.ports[watch.port]
+ if(p&&dist(s,p)<=watch.radius)legs.length=0
  const turn=Math.max(24,s.length*.51)
  while(legs.length&&dist(s,legs[0])<(legs.length===1?20:turn))legs.shift()
- if(!legs.length){delete s.passage;return false}
+ if(!legs.length){delete s.passage;delete s.fastPassage;return false}
  navigate(g,s,legs[0],dt,8)
  return true
 }
@@ -81,6 +85,10 @@ export function chartHelm(g,s,f,dt,near,note,world){
    s.mission=hold?'Patrol':'Follow'
    if(hold)s.guardStation={port:p.id,radius:320,pursuit:500}
   }else s.sail=0
+  return true
+ }
+ if(s.guardStation&&(!p||hostile(g,p))){
+  standDown(g,s,note,'Port no longer friendly')
   return true
  }
  if(nextLeg(g,s,dt))return true

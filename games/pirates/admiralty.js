@@ -1,5 +1,5 @@
 import {battleEnded,pauseBattle,checkPausedBattle} from './battle-reports.js'
-import {chartHelm} from './sea-orders.js'
+import {chartHelm,nextLeg} from './sea-orders.js'
 import {relieveWatch,clearPosts} from './watch-bill.js'
 import {watchGrapples} from './grapple-watch.js'
 import {watchCaptain} from './local.js'
@@ -183,8 +183,9 @@ function helmStep(g,f,world,near,dt,note){
    const contact=course.dispatch&&event&&dist(f,event)<850&&near.some(b=>
     b.conflict===event.id&&b.faction&&active(b)&&dist(f,b)<(event.port!=null||event.ships.length>=24?335:215))
    const initial=f.a
-   navigate(g,f,course,dt,hunt?185:course.chest!=null?1:10)
-   avoidTraffic(g,f,near,dt,initial)
+   while(course.via?.length&&dist(f,course.via[0])<Math.max(24,f.length*.51))course.via.shift()
+   navigate(g,f,course.via?.[0]||course,dt,hunt?185:course.chest!=null?1:10)
+   avoidTraffic(g,f,near,dt,initial,g.fast?5:1)
    if(contact||course.chest==null&&(course.portId!=null?canDock(f,g.ports[course.portId]):dist(f,course)<(hunt?210:event?190:course.relief!=null?65:21))){
     note('Arrived at '+course.name)
     g.course=null;g.fast=false;f.sail=0
@@ -195,6 +196,19 @@ function helmStep(g,f,world,near,dt,note){
   g.distance=(g.distance||0)+Math.abs(f.speed)*dt
   checkTravel(g,note)
  }
+}
+// Only repeat the navigation step. No extra salvos, campaign ticks,
+// damage control, target selection or simulated time for the rest of the sea.
+function fastSteps(g,s,near){
+ if(!s.fastPassage)return 1
+ if(!s.passage?.length||!s.crew||s.underFireUntil>g.t||s.struckAt>g.t-8||s.fire||
+    s.holes.some(h=>!h.patched)||s.groundLock>0){
+  delete s.fastPassage
+  return 1
+ }
+ if(near.some(b=>active(b)&&hostile(g,b)&&dist(s,b)<355)||
+    g.ports.some(p=>hostile(g,p)&&p.fort>0&&dist(s,p)<p.r+200))return 1
+ return 5
 }
 // Keep a compact, transient contact row for each hull. Campaign objects
 // acquire many different shapes over time. Read their bounds once here,
@@ -297,10 +311,20 @@ export function simulate(g,dt,note,sound,launch){
    // collide and take damage independently while the decks are contested.
    s.sail=0
   }else if(s!==f){
-   const initial=s.a,near=neighbors(s)
+   const initial=s.a,near=neighbors(s),steps=fastSteps(g,s,near)
    captain(g,s,f,dt,near,note,world)
    if(s.moored)continue
-   avoidTraffic(g,s,near,dt,initial)
+   avoidTraffic(g,s,near,dt,initial,s.fastPassage?steps:1)
+   if(steps>1&&s.fastPassage){
+    driftShip(s,dt);move(g,s,dt,g.note||note)
+    for(let i=1;i<steps&&s.fastPassage&&!s.groundLock;i++){
+     const heading=s.a
+     if(!nextLeg(g,s,dt))break
+     avoidTraffic(g,s,near,dt,heading,steps)
+     driftShip(s,dt);move(g,s,dt,g.note||note)
+    }
+    continue
+   }
   }
   else{
    helmStep(g,f,world,neighbors(f),dt,g.note||note)

@@ -28,6 +28,11 @@ function setView(g,k,center){
  }
  return ''
 }
+export function panFleet(g,key){
+ const center=centerOf(g),scale=38/chartScale(g)
+ const x=center.x+scale*({a:-1,d:1}[key]||0),z=center.z+scale*({w:-1,s:1}[key]||0)
+ setView(g,chartScale(g),{x,z})
+}
 function zoom(g,inward,anchor){
  const old=chartScale(g),center=centerOf(g)
  const k=inward?scales.find(n=>n>old):scales.filter(n=>n<old).at(-1)
@@ -63,7 +68,7 @@ export function areaTarget(g,s,f,world){
  cache.set(key,chosen)
  return chosen
 }
-export const orderName=s=>orders.get(s.task)||(s.task==='Move'?'Move to mark':s.mission)
+export const orderName=s=>s.guardStation?'Defend':orders.get(s.task)||(s.task==='Move'?'Move to mark':s.mission)
 const escorts=g=>fleet(g).filter(s=>s.id!==g.flag&&active(s))
 const selected=g=>escorts(g).filter(s=>g.fleetIds?g.fleetIds.includes(s.id):!s.campaignOrder)
 const byId=(g,id)=>g.ships.find(s=>s.id===id&&active(s))
@@ -72,16 +77,16 @@ const targetSignals=new Set(['Attack','Focus','Sails','Board','Capture','Raid','
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 
 export function resetTactics(s){
- delete s.passage;delete s.guardStation;delete s.flankPort;delete s.assaultPlan;delete s.landedOn
+ delete s.passage;delete s.fastPassage;delete s.guardStation;delete s.flankPort;delete s.assaultPlan;delete s.landedOn
  if(s.landing&&(s.landing.chart||s.campaignOrder||s.assaultedPort!=null))delete s.landing
  delete s.assaultedPort;delete s.area;delete s.waypoints;delete s.campaignOrder;delete s.search
  if(s.previousDeckOrder!=null){s.deckOrder=s.previousDeckOrder;delete s.previousDeckOrder}
  delete s.raidDispatched;delete s.raidLane;delete s.task;delete s.orderTarget;delete s.station;delete s.aiAmmo
 }
-export function fleetMark(f,mark,ships,i){
+export const fleetSpacing=ships=>Math.max(...ships.map(s=>s.length))*1.36+10
+export function fleetMark(f,mark,ships,i,step=fleetSpacing(ships),behind=false){
  const cols=Math.ceil(Math.sqrt(ships.length)),row=Math.floor(i/cols),len=Math.min(cols,ships.length-row*cols)
- const step=Math.max(...ships.map(s=>s.length))*1.36+10
- return point({...mark,a:f.a},((i%cols)-(len-1)/2)*step,row*step)
+ return point({...mark,a:f.a},((i%cols)-(len-1)/2)*step,(row+(behind?1:0))*step)
 }
 export function assign(g,task,release,mark,append=false,list=selected(g)){
  if(!list.length)return 'Select at least one escort'
@@ -96,7 +101,7 @@ export function assign(g,task,release,mark,append=false,list=selected(g)){
   const a=grapplers[i],b=grapplers[i+1]
   if(b&&local(target,a).x<local(target,b).x)[grapplers[i],grapplers[i+1]]=[b,a]
  }
- const spacing=Math.max(...list.map(s=>s.length))*1.36+10
+ const spacing=fleetSpacing(list)
  for(const [i,s] of list.entries()){
   if(append&&mark&&['Move','Advance'].includes(s.task)&&s.station){
    ;(s.waypoints??=[]).push({x:mark.x,z:mark.z,task,radius:g.zoneRadius||250})
@@ -120,7 +125,7 @@ export function assign(g,task,release,mark,append=false,list=selected(g)){
   if(task==='Protect'&&s!==ward)s.orderTarget=ward.id
   if(task==='Bombard'||task==='Blockade')s.patrol=post.id
   if(task==='Hold')s.station={x:s.x,z:s.z}
-  if(task==='Move')s.station=fleetMark(f,mark,list,i)
+  if(task==='Move')s.station=fleetMark(f,mark,list,i,spacing)
  }
  return orderName(list[0])+' · '+list.length+(list.length===1?' escort':' escorts')
 }
@@ -278,7 +283,7 @@ export function tactics(g,f,btn,boarding=''){
  let html='<div class="atlas battle-desk"><div class="atlas-grid"><div>'+tacticalChart(g,f,k)
  html+=line(btn('− Zoom out','zoom',0,k<=scales[0])+btn('+ Zoom in','zoom',1,k>=scales.at(-1))+
   btn('Fit fleet','fitFleet')+btn('Flagship','scale',1)+btn('Available escorts','all'))
- html+='<small>'+(mode?'Tap to place your '+radius+' m order. Scroll for radius. Use the right stick to aim on controller.':'Scroll to zoom at the pointer. Drag to select. Tap water to move, Shift to queue. Right-click a foe to attack. Select a mission ship explicitly to override its captain.')+'</small></div>'
+ html+='<small>'+(mode?'Tap to place your '+radius+' m order. Scroll for radius. Use the right stick to aim on controller.':'WASD or arrows pan. Scroll to zoom. Left-click or drag to select. Right-click water to move, an island for orders or a foe to attack. Shift queues a waypoint. On touch, tap a destination.')+'</small></div>'
  html+='<div class="atlas-inspector"><b>'+list.length+' of '+all.length+' escorts</b><small>'+esc(summary.size===1?[...summary][0]:summary.size?'Mixed orders':'Select a ship')+'</small>'
  html+='<small><em>Target</em> · '+(target?esc(target.name)+' · '+Math.ceil(target.hp/target.max*100)+'%':'None')+'<br><i>Protect</i> · '+(ward?esc(ward.name):'Choose below')+'</small>'
  html+='<div class="zone-grid">'+zone('Attack near point',1,mode==='Hunt')+btn('Battle near me','cover')+zone('Defend point',2,mode==='Guard')+zone('Attack move',3,mode==='Advance')+btn('Hold position','signal',10)+btn('Regroup','signal',13)+'</div>'
@@ -286,7 +291,7 @@ export function tactics(g,f,btn,boarding=''){
  if(mode)html+=line(zone('Cancel',0,false)+btn('Place at crosshair','place'))
  html+='<div class="fleet-key"><i>◆ Escort</i>　<em>◆ Hostile</em>　◆ Flagship</div>'
  html+='</div></div>'+boarding+'<h3>Formation</h3>'+line(shapes.map((n,i)=>btn(n,'shape',i)).join(''))+line(['Standard','Open','Wide gaps'].map((n,i)=>btn(n,'gap',i)).join(''))+'<h3>Signals</h3>'+line(signals.map((a,i)=>btn(a[1],'signal',i)).join(''))
- html+='<h3>Divisions</h3><small>Ctrl + 1–9 saves, 1–9 recalls. A attack move · G defend · V battle near me · H hold · R regroup</small>'+line([0,1,2,3,4,5,6,7,8].map(i=>btn('Recall '+(i+1),'group',i,!g.fleetGroups?.[i]?.length)+btn('Save '+(i+1),'storeGroup',i)).join(''))
+ html+='<h3>Divisions</h3><small>Ctrl + 1–9 saves, 1–9 recalls. Shift+A attack move · G defend · V battle near me · H hold · R regroup</small>'+line([0,1,2,3,4,5,6,7,8].map(i=>btn('Recall '+(i+1),'group',i,!g.fleetGroups?.[i]?.length)+btn('Save '+(i+1),'storeGroup',i)).join(''))
  html+=line([...new Set(all.map(s=>s.kind))].map(i=>btn(classes[i].name,'class',i)).join(''))
  const enemies=g.ships.filter(s=>hostile(g,s)&&active(s)&&dist(s,f)<600).sort((a,b)=>dist(a,f)-dist(b,f)).slice(0,6)
  if(enemies.length)html+='<small>Nearest hostiles</small>'+line(enemies.map(s=>btn(esc(s.name)+' · '+esc(s.personality||classes[s.kind].name),'quarry',s.id)).join(''))
@@ -303,7 +308,7 @@ export function cancelArea(g,leaving=false){
  chartMode.delete(g);delete g.chartAim
  if(leaving)chartCenter.delete(g)
 }
-export function bindChart(g,node,redraw,note,release){
+export function bindChart(g,node,redraw,note,release,direct){
  const chart=node.querySelector('#fleet-chart')
  if(!chart)return
  const k=chartScale(g),f=flagship(g),center=centerOf(g),box=chart.querySelector('#sweep')
@@ -335,7 +340,7 @@ export function bindChart(g,node,redraw,note,release){
  let start
  chart.oncontextmenu=e=>e.preventDefault()
  chart.onpointerdown=e=>{
-  if(start)return
+  if(start||e.button===1)return
   chart.setPointerCapture(e.pointerId)
   start={...world(e),id:e.pointerId,right:e.button===2}
  }
@@ -355,11 +360,15 @@ export function bindChart(g,node,redraw,note,release){
   if(mode){
    chartMode.delete(g)
    if(!a.right)note(assign(g,mode,release,p,e.shiftKey))
-  }else if(dist(a,p)*k>9){
+  }else if(!a.right&&dist(a,p)*k>9){
    g.fleetIds=escorts(g).filter(s=>(a.x-s.x)*(p.x-s.x)<=0&&(a.z-s.z)*(p.z-s.z)<=0).map(s=>s.id)
   }else{
    const reach=Math.max(7,15*markerSize(k))
    const hit=g.ships.filter(s=>active(s)&&dist(s,p)*k<reach).sort((a,b)=>dist(a,p)-dist(b,p))[0]
+   const command=a.right||e.pointerType==='touch'
+   const port=command&&direct&&g.ports.find(q=>dist(q,p)<=q.r)
+   const ships=selected(g)
+   if(port)return direct(ships.map(s=>s.id),p,port)
    if(hit){
     if(hostile(g,hit)){
      g.target=hit.id
@@ -372,7 +381,11 @@ export function bindChart(g,node,redraw,note,release){
       g.fleetIds=[...ids]
      }else g.fleetIds=[hit.id]
     }else note('Neutral ship · use Factions to declare war')
-   }else note(assign(g,'Move',release,p,e.shiftKey))
+   }else if(command){
+    if(direct&&!e.shiftKey&&ships.some(s=>dist(s,p)>=350||s.campaignOrder))
+     return direct(ships.map(s=>s.id),{x:p.x,z:p.z})
+    note(assign(g,'Move',release,p,e.shiftKey))
+   }
   }
   redraw()
  }

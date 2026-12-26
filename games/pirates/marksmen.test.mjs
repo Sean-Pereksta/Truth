@@ -168,3 +168,35 @@ test('A dead rail volunteer loses only their own rank, including across a save',
  assert.deepEqual(saved.musketeers,[1,2])
  assert.equal(gradeAt(b,'musketeers',1),2)
 })
+
+test('Crowded firing lines scan on separate ticks, with every ship served each cycle',()=>{
+ const g=Object.assign(newGame(),{ships:[],ports:[],serial:0,flag:1,t:10,engaged:true})
+ const scene=new Group(),quiet=()=>{},checks=new Map()
+ const arms=firearms(g,{}, {},quiet,quiet,quiet)
+ for(let i=0;i<12;i++){
+  const s=spawn(g,4,(i%4)*32,Math.floor(i/4)*48,i%2?3:0)
+  s.musketeers=2
+  s.view=new Group()
+  s.view.position.set(s.x,0,s.z)
+  scene.add(s.view)
+  deckCrew(s.view,s,g.t,.01,1,Infinity,true)
+  const times=new Set()
+  checks.set(s,times)
+  // Observe the ship-level decision without relying on CPU timings.
+  Object.defineProperty(s,'musketOrder',{get(){times.add(g.t);return 'Hold'}})
+ }
+ scene.updateMatrixWorld()
+ for(let i=0;i<=32;i++){
+  g.t=10+i*.01
+  arms.prepare(null,null)
+  arms.update(.01)
+  if(i===0)for(const times of checks.values())times.clear()
+ }
+ const load=new Map()
+ for(const times of checks.values()){
+  assert.equal(times.size,2)
+  for(const time of times)load.set(time,(load.get(time)||0)+1)
+ }
+ assert.ok(Math.max(...load.values())<=3)
+ assert.equal(g.rounds.length,0)
+})

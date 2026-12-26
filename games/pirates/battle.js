@@ -36,6 +36,8 @@ export function adjustRange(s,ammo,step){
   const range=gunRange(s,ammo)
   const next=step<0?Math.ceil(range/25)-1:Math.floor(range/25)+1
   s.gunRange=s.kind===20?clamp(25*next,60,320):clamp(25*next,50,load[ammo][1])
+  // A new range order supersedes manual elevation on both beams and all decks.
+  delete s.elevations
   return s.gunRange
 }
 // How far the captain must turn the hull. Never used to steer a projectile.
@@ -123,10 +125,21 @@ function discharge(g,b,emit,k,permit=null){
   return true
 }
 
+// The sight is a shared distance. Guns on different decks need different
+// launch angles to reach the same part of the target at that mark.
+const heights={hull:2.35,low:1.48,rig:11,crew:5.15,deck:5.4}
+function sightRise(s,gun,ammo,sight){
+  const [speed,,,aim,gravity]=load[ammo],flight=(sight-s.beam*.5)/speed
+  return (heights[aim]-gun.portY)/flight+.5*gravity*flight
+}
+export function rangeElevation(s,gun,ammo,sight){
+  return layAngle(s,gun,Math.atan2(sightRise(s,gun,ammo,sight),load[ammo][0])*180/Math.PI)
+}
+
 // The optional practice guide uses the same nominal muzzle, ship velocity
 // and gravity as a live shot. Only the live firing path rolls dispersion.
 export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0,elevation=null){
-  const [speed,range,,aim,gravity]=load[ammo]
+  const [speed,range,,,gravity]=load[ammo]
   if(elevation!=null){
     const elevationRad=layAngle(s,gun,elevation)*Math.PI/180
     const pivot=.86*(s.beam<8?.63:1),reach=.803+pivot
@@ -147,13 +160,11 @@ export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0,elevation=null
       vz:v.z*speed-s.speed*Math.cos(s.a),gravity,life:(range+22)/speed,faction:s.faction,
       source:s.id,ammo,power:1,gun:gun.id}
   }
-  const height={hull:2.35,low:1.48,rig:11,crew:5.15,deck:5.4}[aim]
   const muzzle=point(s,gun.portX+gun.side*.8,gun.z)
   muzzle.y=gun.portY
   const angle=s.a+yawError
   const vx=gun.side*Math.cos(angle)*speed,vz=-gun.side*Math.sin(angle)*speed
-  const flight=(sight-s.beam*.5)/speed
-  const vy=(height-muzzle.y)/flight+.5*gravity*flight+riseError*speed*.43
+  const vy=sightRise(s,gun,ammo,sight)+riseError*speed*.43
   return {...muzzle,vx:vx-s.speed*Math.sin(s.a),vy,vz:vz-s.speed*Math.cos(s.a),
     gravity,life:(range+22)/speed,faction:s.faction,source:s.id,ammo,power:1,gun:gun.id}
 }

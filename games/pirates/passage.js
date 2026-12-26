@@ -56,11 +56,27 @@ export function passage(ports,s,end){
   }
  }
 }
+// Spread inbound squadrons over the approaches. A convoy aiming for a
+// single point can queue behind its first hull forever in a busy harbor.
+function harborStation(p,s,i,count,offset){
+ const r=p.r+Math.max(120,89+s.length*.48)
+ const angle=(i+.5)*Math.PI*2/count+offset
+ return {x:p.x+r*Math.sin(angle),z:p.z+r*Math.cos(angle)}
+}
+export function harborRoute(ports,p,s,i,count){
+ // A neighboring reef may obstruct the assigned berth, especially for a
+ // long keel. Try adjacent bearings before rejecting the entire convoy.
+ for(const offset of [0,.39,-.39,.86,-.86,Math.PI]){
+  const route=passage(ports,s,harborStation(p,s,i,count,offset))
+  if(route)return route
+ }
+}
 export function planPassage(g,ships,p,kind,{flank=kind==='Invade',radius=320,pursuit=500}={}){
  const paths={}
  let eta=0
- for(const s of ships){
-  const route=passage(g.ports,s,anchorage(p,s,kind,flank))
+ for(const [i,s] of ships.entries()){
+  const route=kind==='Defend'&&ships.length>1?harborRoute(g.ports,p,s,i,ships.length):
+   passage(g.ports,s,anchorage(p,s,kind,flank))
   if(!route)return {error:'No safe route for '+s.name+' · check flooding, rigging or reefs'}
   paths[s.id]=route.points
   eta=Math.max(eta,Math.ceil(route.length/Math.max(.5,speed(s)*.8)))

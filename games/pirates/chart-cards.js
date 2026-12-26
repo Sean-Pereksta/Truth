@@ -2,7 +2,7 @@ import {badge} from './ship-plate.js'
 import {icon} from './icons.js'
 import {active,hostile,houses} from './voyage.js'
 import {headland} from './headlands.js'
-import {assessment,defenses,duration,hullCount,orderTitle,normalize} from './flotillas.js'
+import {assessment,defenses,duration,hullCount,orderTitle,normalize,huntBrief,lootBrief} from './flotillas.js'
 export const safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export const key=(action,label,style='',off=false)=>'<button class="'+style+'" data-map="'+safe(action)+'"'+(off?' disabled':'')+'>'+safe(label)+'</button>'
 export const go=(act,label,style='')=>'<button class="'+style+'" data-do="'+act+'">'+safe(label)+'</button>'
@@ -12,7 +12,7 @@ const command=(id,title,style='')=>key('order:'+id,title||orderTitle(id),style)
 export function portWheel(p,group){
  const links=[
   ['Shipyard','dock','yards'],['Defenses','shield','defenses'],['Governor','crew','governor'],
-  [group?'Orders':'Sail here',group?'fleet':'helm',null,group?'orders':null],
+  [group?'Orders':'Travel',group?'fleet':'helm',null,'orders'],
   ['Inspect','eye',null,'detail'],['Develop','hammer','economy']
  ]
  return links.map(([label,image,pane,fn],i)=>{
@@ -36,7 +36,9 @@ export function card(g,rows,port,target,mark,plan,open){
  const lead=rows.length===1&&rows[0].lead
  const row=rows.length===1?rows[0]:null
  const captain=row?.captain,mission=captain?.mission
- const ships=rows.flatMap(r=>r.ships).filter(s=>lead||s.id!==g.flag)
+ const hunting=mission?.kind==='Privateer'
+ const ships=rows.flatMap(r=>r.ships)
+ const mixed=rows.some(r=>r.lead)&&!lead
  const {guns,condition,troops,eta}=assessment(ships,mission&&row.end)
  const foe=port&&hostile(g,port),intel=port&&defenses(g,port)
  const group=row?.title||hullCount(ships.length)+' selected'
@@ -50,42 +52,57 @@ export function card(g,rows,port,target,mark,plan,open){
   if(intel&&!plan)html+=sub(q.intel)
   if(!plan)html+='<div class="chart-actions">'+key('detail','Inspect coast')+key('post','Set fleet post')+(port.owned?go('council:port:'+port.id,'Govern'):'')+'</div>'
  }else if(target)html+=sub((active(target)?Math.round(100*target.hp/target.max)+'% hull · '+target.guns+' guns':'Lost contact'))
- if(!lead&&(port||target||mark)&&rows.length)html+='<div class="chart-owner">'+safe(group)+' · '+hullCount(ships.length)+' · '+troops+' troops</div>'
+ if(!lead&&(port||target||mark)&&rows.length)html+='<div class="chart-owner">'+(row?safe(group)+' · ':'')+hullCount(ships.length)+' selected · '+troops+' troops</div>'
+ if(mixed)html+=sub('Travel includes the flagship. Other orders go to escorts only.')
  if(plan){
   const {kind,error}=plan
   html+='<div class="chart-review"><b>'+safe(orderTitle(kind))+'</b>'
-  if(plan.risk&&kind!=='Recall')html+=sub('Replaces the current captain’s order')
+  if(plan.risk&&kind!=='Recall')html+=sub('Replaces current orders for the selected ships.')
   if(plan.paths){
-   if(plan.eta!=null)html+=sub('ETA ≈ '+duration(plan.eta)+' · Fallback to '+plan.fallback)
+   if(kind==='Move'&&!error){
+    html+=sub(Math.round(plan.distance)+' m · '+duration(plan.eta)+' at normal speed')
+    html+=sub('Fast travel slows near danger.')
+    return html+'</div><div class="chart-actions travel-actions">'+key('undo','Back')+
+     key('confirm:normal','Travel')+key('confirm:fast','Fast travel ×5','seal')+'</div>'
+   }
+   if(plan.eta!=null)html+=sub('ETA ≈ '+duration(plan.eta)+' at normal speed · Fallback to '+plan.fallback)
+   if(!error)html+=key('pace',plan.fast?'Fast travel ×5 in clear water':'Travel at normal speed')
    if(plan.chance!=null)html+=sub('Estimated success '+plan.chance+'% · '+troops+' troops at risk')
    if(plan.beach)html+=sub('Land at '+plan.beach)
   }
   if(kind==='Invade')html+=key('after',plan.hold?'After capture · Defend port':'After capture · Return to flagship')
-  if(kind==='Defend'&&!error)html+='<label>Patrol radius <output>'+plan.radius+' m</output><input data-plan="radius" type="range" min="200" max="1000" step="20" value="'+plan.radius+'"></label>'+
+  if(kind==='Defend'&&!error)html+=sub(hullCount(plan.roster.length)+' will guard this island until recalled.')+'<label>Patrol radius <output>'+plan.radius+' m</output><input data-plan="radius" type="range" min="200" max="1000" step="20" value="'+plan.radius+'"></label>'+
     '<label>Pursuit limit <output>'+plan.pursuit+' m</output><input data-plan="pursuit" type="range" min="'+plan.radius+'" max="1800" step="20" value="'+plan.pursuit+'"></label>'
   if(error)html+='<p role="alert">'+safe(error)+'</p>'
   if(kind==='Invade'||kind==='Land')html+=key('beach',plan.flank===false?'Try flank beach':'Use main approach')
   return html+'</div><div class="chart-actions">'+key('undo','Back')+key('confirm','Confirm '+orderTitle(kind),'seal',!!error)+'</div>'
  }
  let actions=''
+ const travel=key('travel:normal','Travel')+key('travel:fast','Fast travel ×5')
  if(!port&&!target&&!mark){
   html+=stats
   if(row){
-   html+=sub((mission?.phase||row.order)+(row.destination?' · '+row.destination:'')+(eta?' · ETA ≈ '+duration(eta):''))
+   html+=sub((hunting?row.order+' · ':'')+(mission?.phase||row.order)+(row.destination?' · '+row.destination:'')+(eta&&!hunting?' · ETA ≈ '+duration(eta):''))
+   if(captain&&ships.length){
+    html+=sub(huntBrief(mission))+'<div class="chart-actions">'+
+     (hunting?command('Recall','Recall squadron','seal'):key('huntGold','Hunt for gold','seal'))+
+     key('lootNearby','Loot nearby')+command('Follow')+'</div>'+sub(lootBrief)
+   }
    if(!lead&&ships.length)html+='<details'+(open?' open':'')+'><summary>Ships in command</summary>'+ships.map(s=>key('reveal:'+s.id,s.name+' · '+Math.round(s.hp/s.max*100)+'%')).join('')+'</details>'
   }
   if(captain)actions+=go('council:officer:'+captain.id,'Manage')+go('council:officer:'+captain.id+':missions','Missions')
-  if(!lead&&ships.length)actions+=command('Follow')+command('Protect')+command('Regroup')+command('Hold','Hold')+command('Loot','Loot nearby')
+  if(!lead&&ships.length)actions+=(captain?'':command('Follow'))+command('Protect')+command('Regroup')+command('Hold','Hold')+command('Loot',captain?'Loot with squadron':'Loot nearby')
   if(lead)actions+=go('show:Orders','Crew orders','seal')+go('council:tab:captains','Captains')
  }
  if(port){
-  if(lead)actions+=go('cmd:course:'+port.id,'Set course','seal')+go('cmd:fast:'+port.id,'Fast travel')
+  if((lead||!ships.length)&&!foe)actions+=key('defendAll','Defend with all escorts','seal')
   if(!lead&&ships.length){
    actions+=foe?command('Invade','Capture','seal')+command('Bombard')+command('Blockade')+command('Land','Land troops'):command('Defend','Defend','seal')+command('Patrol','Patrol 90s')
    if(captain)actions+=command('Scout')
    actions+=command('Salvage')
   }
-  if(!ships.length)actions+=go('council:tab:captains','Assign ships')
+  if(ships.length)actions+=travel
+  else actions+=go('council:tab:captains','Assign ships')
   if(!foe&&!port.owned)actions+=go('show:Factions','Diplomacy')
  }
  if(target){
@@ -94,8 +111,8 @@ export function card(g,rows,port,target,mark,plan,open){
    if(!lead&&ships.length)actions+=command('Attack')+command('Grapple','Board together')+command('Capture','Take prize')+command('Raid','Send raiders')
   }else actions+=go('show:Factions','Diplomacy')
  }
- if(mark&&!lead&&ships.length)actions+=command('Move','Move here','seal')+command('Guard','Guard')+command('Advance','Attack move')
- if(!lead&&ships.length)actions+=command('Recall','Recall')
+ if(mark&&ships.length)actions+=travel+(!lead?command('Guard','Guard')+command('Advance','Attack move'):'')
+ if(!lead&&ships.length&&(!hunting||port||target||mark))actions+=command('Recall','Recall')
  if(!lead&&!ships.length&&captain)html+=sub('Assign ships in Captains to send orders.')
  return html+(actions?'<div class="chart-actions">'+actions+'</div>':'')
 }

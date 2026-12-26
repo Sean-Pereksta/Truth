@@ -114,6 +114,18 @@ function damage(g,s,other,closing,ram){
   breach(s,side*.44*s.beam,1.78,z,clamp(.42+loss*2,.5,1.16))
  }
 }
+// Resolve travel against the owning helm, even when the shared collision
+// pass is running on player one's world. Keep a brief coasting interval
+// because arrival clears the course before the frame's contact pass.
+const owner=(g,s)=>g.captains?.[s.owner??0]||g
+const plotting=(g,s)=>s.id===g.flag?g.course||g.fast:s.passage?.length||s.fastPassage||s.task==='Move'||s.search?.chest!=null
+const pace=(g,s)=>!s.faction&&(s.id===g.flag?g.fast:s.fastPassage)?5:1
+const coasting=new WeakMap()
+function safeContact(g,s,b){
+ if(s.faction)return false
+ const helm=owner(g,s)
+ return (!b.faction||b.faction===helm.league)&&(plotting(helm,s)||coasting.get(s)>=g.t)
+}
 const contacts=new WeakMap()
 function firstImpact(a,b,t){
  let seen=contacts.get(a)
@@ -138,7 +150,7 @@ export function collideShips(g,a,b,dt){
  const impact=closing*1.06
  if(k)impulse(a,A,x,z,-k*impact,b)
  if(k<1)impulse(b,B,x,z,(1-k)*impact,a)
- if(fresh&&closing>2.5){
+ if(fresh&&closing>2.5&&!safeContact(g,a,b)&&!safeContact(g,b,a)){
   damage(g,a,b,closing,ramB)
   damage(g,b,a,closing,ramA)
   const hit=point(a,clamp(local(a,b).x,-a.beam*.5,a.beam*.5),clamp(local(a,b).z,-a.length*.5,a.length*.5))
@@ -151,11 +163,14 @@ export function collideShips(g,a,b,dt){
 // Correct the helmsman's proposed heading *before* advancing physics. The
 // width of a crossing ship is its projected length, not merely its beam.
 // Keep the collision solver authoritative even when there is no room to turn.
-export function avoidTraffic(g,s,near,dt,initial){
+export function avoidTraffic(g,s,near,dt,initial,steps=pace(g,s)){
+ const travel=!s.faction&&plotting(g,s)
+ if(travel)coasting.set(s,g.t+1)
  if(s.backing||s.groundLock>0||s.moored)return
  const full=speed(s),horizon=3.9+s.length*.033,drive=Math.max(0,s.speed,s.sail*full*.68)
  const scan=s.length*.7+72+horizon*(drive+17)
- const cos=Math.cos(s.a),sin=Math.sin(s.a),beam=width(s),weight=mass(s)
+ // Reserve room for the stern to swing as a travelling hull turns back.
+ const cos=Math.cos(s.a),sin=Math.sin(s.a),beam=width(s)+(travel ? .16*s.length*clamp(s.speed/6) : 0),weight=mass(s)
  const x0=s.x,z0=s.z,slip=s.slip||0,forward=.68*s.length
  let best=0,hand=0,brake=1,blocked=false
  for(const b of near){
@@ -163,20 +178,42 @@ export function avoidTraffic(g,s,near,dt,initial){
   if(b===s||Math.abs(dx)>scan||Math.abs(dz)>scan)continue
   if(b.sinking>4)continue
   const px=cos*dx-sin*dz,pz=sin*dx+cos*dz
+  // A fast helm advances five times per world tick. Ordinary escorts then
+  // cover just one fifth as much water per step as their speed suggests.
+  const velocity=b.speed*(travel?pace(owner(g,b),b)/steps:1),motion=Math.abs(velocity)
+  if(pz>0&&drive>=motion)continue
   // Conservative projected bounds before resolving faction, relative yaw
   // and the closest approach. The 1.3 term retains the wider convoy brake.
-  const velocity=b.speed,travel=Math.abs(velocity)
-  if(pz>0&&drive>=travel)continue
   const extent=.66*b.length+.5*b.beam+2.36
-  if(pz>forward+extent+9||-pz>forward+extent+9+(drive+travel)*horizon)continue
-  if(Math.abs(px)>1.3*(beam+extent+6)+(travel+Math.abs(slip))*horizon)continue
+  if(pz>forward+extent+9||-pz>forward+extent+9+(drive+motion)*horizon)continue
+  if(Math.abs(px)>1.3*(beam+extent+6)+(motion+Math.abs(slip))*horizon)continue
   if(!b.sinking&&enemy(g,s,b))continue
   const bw=width(b)
   const rel=b.a-s.a,c=Math.cos(rel),n=Math.sin(rel)
   const gap=forward+Math.abs(c)*.65*b.length+Math.abs(n)*bw+9
   const lane=beam+Math.abs(c)*bw+Math.abs(n)*.66*b.length+6
-  if(pz>gap||pz<-(gap+(drive+travel)*horizon))continue
+  if(pz>gap||pz<-(gap+(drive+motion)*horizon))continue
   const vx=-n*velocity-slip,vz=drive-c*velocity
+  if(travel){
+   // Use time to the first edge of the swept safety envelope, not time
+   // to the other vessel's centre. Even a large ship yields to cutters.
+   if(pz>=0||vz<=0)continue
+   const t=Math.max(0,(-gap-pz)/vz),end=Math.min(horizon,(gap-pz)/vz)
+   const entry=px+vx*t,exit=px+vx*end
+   if(t>end||Math.min(entry,exit)>lane||Math.max(entry,exit)<-lane)continue
+   const risk=1-t/(horizon+1)
+   if(risk<=best)continue
+   best=risk
+   // Pass behind a crossing vessel. For an oncoming bow keep starboard.
+   const crossing=Math.abs(c)<.7&&Math.abs(n*velocity)>1.2
+   if(c<-.75&&Math.abs(px)<lane*.6)hand=-1
+   else if(crossing)hand=Math.sign(-n*velocity)
+   else if(Math.abs(px)<lane*.5&&s.speed<4)hand=s.avoidUntil>g.t?s.avoidHand:Math.sign(s.turnRate)||-1
+   else hand=Math.sign(px)||-1
+   blocked=t<.7&&Math.abs(px)<lane*.8
+   brake=clamp(t/2,.65,1)
+   continue
+  }
   // The predicted closest approach is measured in hull lengths and beams.
   const u=vx/lane,v=vz/gap,x=px/lane,z=pz/gap
   const t=clamp(-(x*u+z*v)/(u*u+v*v+.0001),0,horizon)
@@ -201,7 +238,7 @@ export function avoidTraffic(g,s,near,dt,initial){
  }
  // Avoid lining up between the flagship and its selected target, unless
  // doing so is necessary to evade a more immediate physical collision.
- if(!hand&&!s.faction&&g.target>0){
+ if(!hand&&!travel&&!s.faction&&g.target>0){
   const f=near.find(b=>b.id===g.flag),target=near.find(b=>b.id===g.target)
   if(f&&target){
    const to=local(f,target),p=local(f,s)
@@ -210,14 +247,20 @@ export function avoidTraffic(g,s,near,dt,initial){
    }
   }
  }
+ // Hold the tangent briefly so the next navigation step does not cut
+ // straight back across a passing stern.
+ if(!hand&&travel&&s.avoidUntil>g.t&&Math.sign(s.turnRate)===-s.avoidHand){
+  s.a=initial;s.turnRate=0
+  s.sail=Math.max(s.sail,.25)
+ }
  if(hand){
   if(s.avoidUntil>g.t&&best<.85)hand=s.avoidHand
-  s.avoidHand=hand;s.avoidUntil=g.t+.6
+  s.avoidHand=hand;s.avoidUntil=g.t+.6/(travel?steps:1)
   s.a=initial
   turn(s,initial+hand*Math.min(1,best*1.7),dt)
   if(blocked){
    s.speed*=Math.exp(-dt*1.3)
-   if(s.speed<.7)s.backing=true
+   if(!travel&&s.speed<.7)s.backing=true
   }
  }
  s.sail=Math.min(s.sail,brake)

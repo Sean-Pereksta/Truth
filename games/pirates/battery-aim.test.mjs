@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,Vector3} from '../stonefall/three.module.js'
 import {spawn,dist} from './voyage.js'
-import {batteryInfo,batteryKey,setAngle,waterline,plotBattery} from './battery-aim.js'
-import {fire,shots,manualBattery} from './battle.js'
+import {batteryAim,batteryInfo,batteryKey,setAngle,waterline,plotBattery} from './battery-aim.js'
+import {fire,shots,manualBattery,gunRange} from './battle.js'
 import {gunsOnSide} from './stations.js'
 import {autoBroadsides} from './captains.js'
 import {commands} from './controls.js'
@@ -112,6 +112,79 @@ test('Controller and key remaps expose the same contextual actions and restore h
  assert.equal(logicalKey(g,'/'),']')
  assert.equal(keyLabel(g,'guard'),';')
  assert.notEqual(logicalKey(g,'mouse2'),'guard')
+})
+function sights(g){
+ const c={yaw:1.55,pitch:.32},fields=new Map()
+ const el={classList:{add(){},remove(){},toggle(){}},addEventListener(){},querySelector(key){
+  if(!fields.has(key))fields.set(key,{querySelector:el.querySelector,addEventListener(){}})
+  return fields.get(key)
+ }}
+ el.parentNode=el
+ const aim=batteryAim(g,c,()=>{},assert.fail,()=>null,el)
+ aim.begin('hold')
+ const display=()=>{aim.render([]);return fields.get('[data-lay="range"]').textContent}
+ return {aim,c,display}
+}
+test('The aim stick steps, repeats and releases without camera pitch or stick drift changing the mark',()=>{
+ const {s,g}=setup(),{aim,c,display}=sights(g)
+ const move=(y,dt=.016)=>aim.stick(y,dt)
+ move(-.45)
+ assert.equal(gunRange(s,0),100)
+ move(-.85)
+ assert.equal(display(),'125 m')
+ move(-.47);move(-.78)
+ assert.equal(s.gunRange,125)
+ move(0);move(-1)
+ assert.equal(display(),'150 m')
+ move(.8)
+ assert.equal(display(),'125 m')
+ move(0);move(.85)
+ assert.equal(display(),'100 m')
+ for(let i=0;i<44;i++)move(.9,.01)
+ assert.equal(s.gunRange,75)
+ for(let i=0;i<70;i++)move(.9,.01)
+ assert.equal(s.gunRange,50)
+ assert.equal(c.pitch,.32)
+ aim.release();move(-.95)
+ assert.equal(s.gunRange,50)
+ g.ammo=2
+ aim.begin('hold')
+ for(let i=0;i<150;i++)move(-1,.016)
+ assert.equal(display(),'125 m')
+})
+test('One ship range replaces old per-side and per-deck angles and drives the guide and live volleys',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ const {s,g}=setup()
+ s.elevations={'1/0':-4,'-1/0':6,'1/1':-2,'-1/2':5}
+ const {aim,c,display}=sights(g)
+ aim.stick(-1,.016)
+ for(const side of [-1,1]){
+  for(let row=0;row<=s.rows;row++){
+   g.decks=row
+   assert.equal(batteryInfo(g,s,-side*1.55).sight,125)
+  }
+  g.decks=0
+  aim.key(side<0?'q':'e')
+  const {ball}=plotBattery(g,s,c.battery)
+  assert.equal(display(),'125 m')
+  const before=g.balls?.length||0
+  aim.key(' ')
+  const volley=g.balls.slice(before)
+  const live=volley.find(b=>b.gun===ball.gun)
+  for(const key of ['x','y','z','vx','vy','vz'])assert.equal(live[key],ball[key])
+  assert.ok(new Set(volley.map(b=>b.y)).size>1)
+  for(const b of volley){
+   const speed=side*(b.vx*Math.cos(s.a)-b.vz*Math.sin(s.a))
+   const flight=(125-s.beam*.5)/speed
+   assert.ok(Math.abs(b.y+flight*(b.vy-.5*b.gravity*flight)-2.35)<1e-6)
+  }
+ }
+ aim.key(']')
+ assert.equal(c.battery.sight,null)
+ aim.key('q')
+ assert.equal(c.battery.sight,125)
+ aim.release();aim.begin('hold')
+ assert.equal(display(),'125 m')
 })
 test('A manually trained battery pauses its own automatic order until released',()=>{
  const {s,g}=setup()
