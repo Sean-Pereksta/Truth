@@ -2,7 +2,7 @@ import {badge} from './ship-plate.js'
 import {icon} from './icons.js'
 import {active,hostile,houses} from './voyage.js'
 import {headland} from './headlands.js'
-import {assessment,defenses,duration,hullCount,orderTitle,normalize} from './flotillas.js'
+import {assessment,defenses,duration,hullCount,orderTitle,normalize,huntBrief,lootBrief} from './flotillas.js'
 export const safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export const key=(action,label,style='',off=false)=>'<button class="'+style+'" data-map="'+safe(action)+'"'+(off?' disabled':'')+'>'+safe(label)+'</button>'
 export const go=(act,label,style='')=>'<button class="'+style+'" data-do="'+act+'">'+safe(label)+'</button>'
@@ -36,6 +36,7 @@ export function card(g,rows,port,target,mark,plan,open){
  const lead=rows.length===1&&rows[0].lead
  const row=rows.length===1?rows[0]:null
  const captain=row?.captain,mission=captain?.mission
+ const hunting=mission?.kind==='Privateer'
  const ships=rows.flatMap(r=>r.ships)
  const mixed=rows.some(r=>r.lead)&&!lead
  const {guns,condition,troops,eta}=assessment(ships,mission&&row.end)
@@ -81,11 +82,16 @@ export function card(g,rows,port,target,mark,plan,open){
  if(!port&&!target&&!mark){
   html+=stats
   if(row){
-   html+=sub((mission?.phase||row.order)+(row.destination?' · '+row.destination:'')+(eta?' · ETA ≈ '+duration(eta):''))
+   html+=sub((hunting?row.order+' · ':'')+(mission?.phase||row.order)+(row.destination?' · '+row.destination:'')+(eta&&!hunting?' · ETA ≈ '+duration(eta):''))
+   if(captain&&ships.length){
+    html+=sub(huntBrief(mission))+'<div class="chart-actions">'+
+     (hunting?command('Recall','Recall squadron','seal'):key('huntGold','Hunt for gold','seal'))+
+     key('lootNearby','Loot nearby')+command('Follow')+'</div>'+sub(lootBrief)
+   }
    if(!lead&&ships.length)html+='<details'+(open?' open':'')+'><summary>Ships in command</summary>'+ships.map(s=>key('reveal:'+s.id,s.name+' · '+Math.round(s.hp/s.max*100)+'%')).join('')+'</details>'
   }
   if(captain)actions+=go('council:officer:'+captain.id,'Manage')+go('council:officer:'+captain.id+':missions','Missions')
-  if(!lead&&ships.length)actions+=command('Follow')+command('Protect')+command('Regroup')+command('Hold','Hold')+command('Loot','Loot nearby')
+  if(!lead&&ships.length)actions+=(captain?'':command('Follow'))+command('Protect')+command('Regroup')+command('Hold','Hold')+command('Loot',captain?'Loot with squadron':'Loot nearby')
   if(lead)actions+=go('show:Orders','Crew orders','seal')+go('council:tab:captains','Captains')
  }
  if(port){
@@ -106,7 +112,7 @@ export function card(g,rows,port,target,mark,plan,open){
   }else actions+=go('show:Factions','Diplomacy')
  }
  if(mark&&ships.length)actions+=travel+(!lead?command('Guard','Guard')+command('Advance','Attack move'):'')
- if(!lead&&ships.length)actions+=command('Recall','Recall')
+ if(!lead&&ships.length&&(!hunting||port||target||mark))actions+=command('Recall','Recall')
  if(!lead&&!ships.length&&captain)html+=sub('Assign ships in Captains to send orders.')
  return html+(actions?'<div class="chart-actions">'+actions+'</div>':'')
 }

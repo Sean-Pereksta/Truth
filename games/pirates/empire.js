@@ -99,15 +99,19 @@ export function surrender(g,p,note,assault=false){
 // Split each prize across visible crates. All fleet ships can recover them, including patrols.
 export function wreck(g,s,note){
  if(!s.faction)return
- let credited=hostile(g,s)&&s.lastHit!=null&&g.t-s.lastHit<100
+ // In a shared sea the nearest player may have a treaty with the quarry.
+ // Attribute the kill to the helm whose escort struck the hostile hull.
+ const striker=g.captains&&g.ships.find(v=>v.id===s.lastStriker&&!v.faction)
+ const helm=g.captains?.[striker?.owner]||g
+ const credited=hostile(helm,s)&&s.lastHit!=null&&g.t-s.lastHit<100
  if(!credited&&dist(flagship(g),s)>450)return
  const rank=shipRank(s),count=rank<4?1:rank<12?2:3,total=165+rank*43
- if(credited){g.kills++;flagship(g).xp++}
+ if(credited){g.kills++;flagship(helm).xp++}
  g.loot??=[]
  for(let i=0;i<count;i++){
   const at=point(s,(i%2?1:-1)*(s.beam*.55+3),s.length*((i+.5)/count-.5)*.79)
   let coins=Math.floor(total/count)+(i<total%count?1:0)
-  g.loot.push({...at,id:s.id*4+i,materials:manifest(s.merchant||s.kind===8?'warehouse':'wreck',1+Math.floor(rank/8)),drop:i===0?(rank>=19?'legend':rank>=12?'elite':'wreck'):null,coins,wood:1+Math.floor(rank/6),age:0,collected:null})
+  g.loot.push({...at,id:s.id*4+i,wreckId:s.id,materials:manifest(s.merchant||s.kind===8?'warehouse':'wreck',1+Math.floor(rank/8)),drop:i===0?(rank>=19?'legend':rank>=12?'elite':'wreck'):null,coins,wood:1+Math.floor(rank/6),age:0,collected:null})
  }
  if(dist(flagship(g),s)<450)note(s.name+' sunk  ·  Sail over the floating treasure')
 }

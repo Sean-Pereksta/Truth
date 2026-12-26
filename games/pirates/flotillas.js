@@ -7,7 +7,11 @@ import {guards} from './empire.js'
 export const normalize=value=>String(value||'').trim().toLowerCase()
 export const hullCount=n=>n+' ship'+(n===1?'':'s')
 export const duration=n=>n<60?Math.ceil(n)+'s':Math.floor(n/60)+'m '+Math.floor(n%60)+'s'
-export const orderTitle=name=>({Invade:'Capture',Salvage:'Loot',Protect:'Escort',Recalled:'Recall'})[name]||name
+export const orderTitle=name=>({Invade:'Capture',Salvage:'Loot',Protect:'Escort',Recalled:'Recall',Privateer:'Hunt for gold'})[name]||name
+export const huntBrief=m=>m?.kind==='Privateer'?
+ (m.kills||0)+' sunk · '+(m.recovered||0).toLocaleString('en-US')+' g recovered':
+ (m?'Hunting replaces '+orderTitle(m.kind)+'. ':'')+'Sink lone or weakened enemy ships and collect their gold.'
+export const lootBrief='Loot nearby calls all available escorts within 500 m of your flagship.'
 export const markOf=(g,s)=>s.task==='Move'||s.task==='Hold'?s.station:
  s.orderTarget?g.ships.find(v=>v.id===s.orderTarget):s.area||
  (['Patrol','Trade','Siege'].includes(s.mission)?g.ports[s.patrol]:null)
@@ -30,7 +34,11 @@ export function roster(g){
   row.name=a?.fleetName||s?.fleetName||(lead?'Flagship':a?a.name.split(' ').at(-1)+' Squadron':'Independent')
   row.order=orderTitle(m?.kind||(lead?(g.course?'Sailing':'At helm'):s?orderName(s):'No assignment'))
   if(lead?g.fast:ships.some(v=>v.fastPassage))row.order+=' ×5'
-  row.end=m?g.ports[m.port]||g.ships.find(v=>v.id===s?.orderTarget):lead?g.course:s&&markOf(g,s)
+  if(m?.kind==='Privateer'){
+   const chest=ships.find(v=>v.search?.chest!=null)?.search.chest
+   row.end=m.phase==='Recovering gold'?g.loot?.find(v=>v.collected==null&&v.age<300&&
+    (chest!=null?v.id===chest:v.wreckId===m.target)):g.ships.find(v=>v.id===m.target&&active(v))
+  }else row.end=m?g.ports[m.port]||g.ships.find(v=>v.id===s?.orderTarget):lead?g.course:s&&markOf(g,s)
   row.destination=m?.name||row.end?.name||(row.end?'Chart mark':'')
   row.fields=[row.title,row.name,...ships.map(v=>v.name)].map(normalize)
  }

@@ -57,6 +57,10 @@ export function quarry(g,s,f,near,world){
  const specific=ally&&attackOrders.has(task)?s.orderTarget:ally&&s.mission==='Attack'?g.target:null
  if(specific){
   const target=world.byId.get(specific)
+  // Privateers must wait for the next threat assessment after a kill
+  // instead of automatically engaging a reinforcement or boarded hull.
+  if(s.mission==='Privateer'&&(!target||target.moored||target.detached||target.id===g.link||
+     !active(target)||!hostile(g,target)))return
   if(target&&active(target)&&hostile(g,target))return target
   // On a commissioned hunt the admiral chooses the next surviving member
   // of the squadron at the next campaign update.
@@ -471,7 +475,10 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
   return true
  }
  const board=role==='Boarder'||role==='Raider'&&b.kind===8
- const reach=task==='Distance'?228:s.role==='gunship'?Math.max(75,bestRange(s)*.78):board?53:standOff[role]
+ // A wounded quarry tends to break away around 210 m. Turn the guns
+ // while still inside their range instead of chasing its stern forever.
+ const standBack=task==='Distance'||s.mission==='Privateer'&&(b.merchant||b.hp<b.max*.68)
+ const reach=standBack?228:s.role==='gunship'?Math.max(75,bestRange(s)*.78):board?53:standOff[role]
  const courage=role==='Coward'?.68:role==='Brawler'?.09:.2
  if(!ally&&(s.merchant||s.hp<s.max*courage||s.flood>.7)&&s.guard==null&&d<210){
   retreat(g,s,b,dt);return true
@@ -506,7 +513,10 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
   }else if(role==='Hunter'||role==='Veteran')aim=point(b,0,b.length*.65)
   navigate(g,s,aim,dt,Math.min(reach*.3,35));return true
  }
- const close=d<reach*.64||d<.62*(s.length+b.length)
+ // Closing to a broadside on a lone cutter takes priority over staying
+ // at fleet standoff range. Otherwise a fast, tight circle can keep the
+ // cutter astern of the gun arc even after the next battery is loaded.
+ const close=d<.62*(s.length+b.length)||s.mission!=='Privateer'&&d<reach*.64
  turn(s,heading+(close?s.watchSide*.46:0),dt)
  s.sail=close?.74:d>reach+8?.37:role==='Marksman'||role==='Defensive'?.04:.21
  return true

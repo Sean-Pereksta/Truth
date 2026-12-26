@@ -9,6 +9,10 @@ import {icon} from './icons.js'
 import {card,key,go,fleetButton,portWheel} from './chart-cards.js'
 import {prepareOrder,sendOrder,availableShips,followNearby,signalRange} from './expedition.js'
 import {chartKeys,combineSelection,markedShips} from './chart-input.js'
+import {chartPad} from './chart-pad.js'
+import {helmFrame} from './pads.js'
+import {huntForGold} from './campaign.js'
+import {lootNearby} from './salvage.js'
 
 const memory=new WeakMap()
 export function chartPage(){
@@ -17,13 +21,14 @@ export function chartPage(){
    <div class="fleet-heading"><span>Fleets</span><sup id="fleet-count"></sup>${key('multi','Select','multi')}${key('drawer','×','drawer-toggle')}</div>
    <label class="find-fleet"><span aria-hidden="true">${icon("search")}</span><input id="fleet-search" type="text" autocomplete="off" spellcheck="false" placeholder="Captain, fleet or ship" aria-label="Find a captain, fleet or ship"><button data-map="reset" aria-label="Clear search" hidden>×</button></label>
    <div id="fleet-list" role="listbox" aria-label="Your fleets" aria-multiselectable="true" tabindex="0"><div></div></div>
-   <div class="chart-signals">${key('all','All escorts')}${key('follow','Follow me · '+signalRange+' m')}</div>
+   <div class="chart-signals">${key('all','All escorts')}${key('follow','Follow me · '+signalRange+' m')}${key('lootNearby','Loot nearby · '+signalRange+' m')}</div>
    <div class="chart-foot">${go('council:tab:captains','Captains')}${go('register:Fleet','Ship orders')}<div class="drawer-toggle">${go('register:Chart','Directory')}${key('world','World map')}</div></div>
   </aside>
   <div id="chart-sea">
    <canvas id="caribbean" tabindex="0" aria-label="Caribbean chart. WASD or arrows to pan. Left click or drag to select ships. Shift adds to selection. Right click to order. Plus and minus to zoom."></canvas>
    <div id="chart-box" hidden></div>
    <div class="chart-hint">WASD / arrows to pan · Drag to select · Shift to add · Right-click to order</div>
+   <div id="chart-pad-hint" hidden></div>
    <div class="chart-tools">
     ${key('drawer','Fleets','drawer-toggle')}<div id="find-island"><input aria-label="Find island" placeholder="Find island…" autocomplete="off" spellcheck="false"><div hidden></div></div>
     <button data-map="battles" aria-label="Battles and sieges" title="Battles and sieges · Left stick click">${badge('swords')}Battles <span id="dispatch-count"></span></button>
@@ -45,12 +50,13 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note){
  const list=one('#fleet-list'),space=list.firstElementChild,search=one('#fleet-search')
  const island=one('#find-island input'),matches=one('#find-island div'),toggle=one('.multi')
  const small=()=>matchMedia('(max-width:780px),(max-height:430px)').matches
+ const canFocus=!helmFrame||+helmFrame.dataset.device<0
  const f=flagship(g),bounds=worldBounds(g),state=memory.get(g)||{}
  const v={x:f.x,z:f.z,k:.6,...state.view}
  const chosen=new Set(state.selection||['s'+f.id])
  let rows=[],shown=[],term='',saved=state.scroll||0,cursor=0,first=-1,multi=false
  let port,target,mark,plan,radial=false,expanded=false,id=0,disposed=false,reportAt=0,rendered=''
- let live=false,now=g.t,refreshed=performance.now(),lastEvent
+ let live=false,now=g.t,refreshed=performance.now()
  let division=state.division&&new Set(state.division),spot
  let reports=battleReports(g),reading,dispatchTime=g.t
  const dispatchButton=one('[data-map="battles"]')
@@ -118,7 +124,7 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note){
   cursor=clamp(i,0,shown.length-1)
   const n=parseFloat(getComputedStyle(list).getPropertyValue('--row'))
   list.scrollTop=clamp(list.scrollTop,Math.max(0,(cursor+1)*n-list.clientHeight),cursor*n)
-  drawRows(true);list.focus({preventScroll:true})
+  drawRows(true);if(canFocus)list.focus({preventScroll:true})
  }
  function update(){
   const previous=reading
@@ -147,6 +153,7 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note){
    if(focus)detail.querySelector('[data-map="'+focus+'"]')?.focus({preventScroll:true})
   }
   detail.hidden=!expanded||radial;root.classList.toggle('has-card',!detail.hidden)
+  pad.refresh()
   if(reading&&previous!==reading){
    detail.scrollTop=0
    frameReport()
@@ -320,6 +327,15 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note){
   case 'follow':
    if(blocked())return tell('Finish boarding first')
    tell(followNearby(g,note));resetPoint();refreshRows();update();break
+  case 'lootNearby':
+   if(blocked())return tell('Finish boarding first')
+   tell(lootNearby(g,note));refreshRows();update();break
+  case 'huntGold':{
+   if(blocked())return tell('Finish boarding first')
+   const group=selected(),a=group.length===1&&group[0].captain
+   if(!a)return tell('Select a captain and their full squadron')
+   tell(huntForGold(g,a,note));resetPoint();refreshRows();update();break
+  }
   case 'reset':search.value='';filter();search.focus();break
   case 'multi':multi=!multi;if(!multi)drawer(false);else if(selected().every(r=>r.lead)){chosen.clear();division=null}drawRows(true);update();break
   case 'home':multi=false;select(rows.find(r=>r.lead));break
@@ -352,16 +368,12 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note){
   case 'clear':resetPoint();expanded=false;update();break
   }
  }
- function onMap(){
-  drawer(false)
-  canvas.focus({preventScroll:true})
-  reticle.hidden=false
- }
  function pointAtCenter(){
   choosePoint(map.pick(v.width*.5,v.height*.5),{x:v.x,z:v.z})
   reticle.hidden=true
  }
  function keydown(e){
+  pad.pointer()
   if(e.defaultPrevented)return
   const key=e.key
   if(e.target.matches('input')){
@@ -435,13 +447,7 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note){
   if(drag.command)return
   leaveWheel()
   drag.moved=true
-  if(!drag.pan){
-   const a=drag.start
-   box.hidden=false
-   Object.assign(box.style,{left:Math.min(next.x,a.x)+'px',top:Math.min(next.y,a.y)+'px',
-    width:Math.abs(next.x-a.x)+'px',height:Math.abs(next.y-a.y)+'px'})
-   return
-  }
+  if(!drag.pan)return showBox(drag.start,next)
   if(old.d&&next.d)zoomAt(v,next.d/old.d,old.x,old.y)
   v.x-=(next.x-old.x)/v.k;v.z-=(next.y-old.y)/v.k
   drag.at=next;dirty()
@@ -463,7 +469,32 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note){
   const {x,y}=local(e)
   leaveWheel();zoomAt(v,Math.exp(-clamp(e.deltaY*(e.deltaMode?18:1),-340,340)*.0017),x,y);dirty()
  },{passive:false})
- root.addEventListener('pointerdown',()=>{reticle.hidden=true},true)
+ function showBox(a,b){
+  box.hidden=false
+  Object.assign(box.style,{left:Math.min(b.x,a.x)+'px',top:Math.min(b.y,a.y)+'px',
+   width:Math.abs(b.x-a.x)+'px',height:Math.abs(b.y-a.y)+'px'})
+ }
+ const pad=chartPad({
+  canvas,reticle,box,showBox,detail,wheel,list,root,v,button,drawer,dirty,canFocus,
+  header:article.closest?.('#panel')?.querySelector('header'),hint:one('#chart-pad-hint'),
+  state:()=>({expanded,radial,plan,reading,port,target,mark,multi,disposed,drag}),
+  focusRow:by=>focusRow(cursor+by),
+  pickRow:()=>select(shown[cursor]),
+  clearPoint(){
+   if(port||mark||target||plan||reading){resetPoint();expanded=false;update()}
+  },
+  selectBox(a,b){
+   if(id){cancelAnimationFrame(id);draw()}
+   selectShips(map.box(a,b),multi?'add':'replace')
+  },
+  point(send){
+   if(id){cancelAnimationFrame(id);draw()}
+   const point={x:v.x,z:v.z}
+   const hit=send&&port?{p:port}:send&&target?{target}:map.pick(v.width/2,v.height/2,send)
+   choosePoint(hit,send&&mark?mark:point,false,send)
+  }
+ })
+ root.addEventListener('pointerdown',()=>{pad.pointer();reticle.hidden=true},true)
  root.addEventListener('focusin',e=>{if(e.target!==canvas)reticle.hidden=true})
  root.addEventListener('keydown',keydown)
  root.addEventListener('click',e=>{
@@ -513,58 +544,11 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note){
   },
   get live(){return live},
   setLive(value){live=value;if(reading==='empty')update()},
-  pad(buttons,axis,dt){
-   const [buttonId]=buttons
-   const inList=document.activeElement===list||list.contains(document.activeElement)
-   if(buttonId===10){button('battles');return true}
-   if(buttonId===2){drawer(true);focusRow(cursor);return true}
-   if(inList){
-    if(buttonId===0){select(shown[cursor]);if(!multi)onMap()}
-    else if(buttonId===1||buttonId===15)onMap()
-    else if(buttonId===3)button('multi')
-    else if(buttonId===12||buttonId===13)focusRow(cursor+(buttonId===12?-1:1))
-    else if(buttonId===4||buttonId===5)focusRow(cursor+(buttonId===4?-6:6))
-    else if((axis(1)||axis(3))&&performance.now()-(lastEvent||0)>145){
-     focusRow(cursor+Math.sign(axis(1)||axis(3)));lastEvent=performance.now()
-    }
-    return true
-   }
-   if(buttonId===4||buttonId===5){button(buttonId===4?'less':'more');return true}
-   if(buttonId===3){button('home');return true}
-   if(buttonId===1&&(expanded||plan)){button(plan?'undo':'clear');onMap();return true}
-   if(buttonId===14&&(!expanded||document.activeElement===canvas)){drawer(true);focusRow(cursor);return true}
-   if(buttonId===0&&(document.activeElement===canvas||!expanded&&!root.contains(document.activeElement))){
-    pointAtCenter()
-    if(!expanded)onMap()
-    else (radial?wheel:detail).querySelector('button:enabled')?.focus({preventScroll:true})
-    return true
-   }
-   if((buttonId>=12&&buttonId<=15||buttonId===0)&&expanded){
-    const host=radial?wheel:detail
-    const all=[...host.querySelectorAll('button:enabled,input[type=range],summary')].filter(n=>n.offsetWidth)
-    const i=all.indexOf(document.activeElement),n=all[i]
-    if(!all.length)return true
-    if(buttonId===0&&n){n.click();return true}
-    if(n?.type==='range'&&buttonId>=14){
-     if(buttonId===14)n.stepDown();else n.stepUp()
-     n.dispatchEvent(new Event('input',{bubbles:true}))
-     return true
-    }
-    const next=all[i<0?0:(i+all.length+([12,14].includes(buttonId)?-1:1))%all.length]
-    next.focus({preventScroll:true});next.scrollIntoView({block:'nearest'})
-    return true
-   }
-   if(!buttons.length&&(axis(0)||axis(1))){
-    leaveWheel()
-    if(document.activeElement!==canvas)onMap()
-    reticle.hidden=false
-    v.x+=axis(0)*dt*480/v.k;v.z+=axis(1)*dt*480/v.k;dirty()
-   }
-   if(!buttons.length&&!detail.hidden&&axis(3))detail.scrollTop+=axis(3)*dt*420
-   if(buttonId===12||buttonId===13){drawer(true);focusRow(cursor);return true}
-   return !buttons.length
-  },
+  pad:pad.input,
+  activatePad:pad.activate,
+  releasePad:pad.pointer,
   close(){
+   pad.pointer()
    disposed=true;stopPan();cancelAnimationFrame(id);observer.disconnect();clearInterval(timer)
    memory.set(g,{selection:[...chosen],division:division&&[...division],view:{x:v.x,z:v.z,k:v.k},scroll:term?saved:list.scrollTop})
   }

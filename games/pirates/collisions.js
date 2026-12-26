@@ -118,7 +118,7 @@ function damage(g,s,other,closing,ram){
 // pass is running on player one's world. Keep a brief coasting interval
 // because arrival clears the course before the frame's contact pass.
 const owner=(g,s)=>g.captains?.[s.owner??0]||g
-const plotting=(g,s)=>s.id===g.flag?g.course||g.fast:s.passage?.length||s.fastPassage||s.task==='Move'
+const plotting=(g,s)=>s.id===g.flag?g.course||g.fast:s.passage?.length||s.fastPassage||s.task==='Move'||s.search?.chest!=null
 const pace=(g,s)=>!s.faction&&(s.id===g.flag?g.fast:s.fastPassage)?5:1
 const coasting=new WeakMap()
 function safeContact(g,s,b){

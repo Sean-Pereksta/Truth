@@ -32,6 +32,7 @@ import {raidActors} from './raid-boats.js'
 import {seaTags} from './sea-tags.js'
 import {mountChart,chartPage} from './navigator.js'
 import {followNearby} from './expedition.js'
+import {lootNearby} from './salvage.js'
 import {wireTactics,issueBoarding} from './command.js'
 import {boardingHint,changeDeck,runningLeap,cutLine,leaveNetwork,enlist,prizeDesk,managePrize} from './flotilla.js'
 import {climbRoute,climbStep,splash,swim} from './traversal.js'
@@ -966,7 +967,7 @@ function show(tab,keep=false,book=false){
     if(c.battery)battery.close()
     show('');note(message);checkTravel(g,note)
    })
-  if(names)selectField($('header button'))
+  if(names)chart.activatePad(names)
   return
  }
  if(tab==='Fleet')wireTactics(g,$('article'),()=>show('Fleet',true),note,(ids,point,island)=>{
@@ -1032,7 +1033,7 @@ function action(data){
   return refresh()
  }
  if(what==='council'){
-  if((fight||g.link)&&['assign','dispatch','contract','track','recall'].includes(a))return note('Finish boarding first')
+  if((fight||g.link)&&['assign','dispatch','contract','track','recall','huntGold','lootNearby'].includes(a))return note('Finish boarding first')
   if(a==='track'&&hero)return note('Take the helm to track a fleet')
   const msg=councilAction(g,...data.split(':').slice(1))
   if(msg)note(msg)
@@ -1134,9 +1135,9 @@ function action(data){
   note(issueBoarding(g,a,+n))
   return show(panel,true)
  }
- if(what==='followNearby'){
+ if(what==='followNearby'||what==='lootNearby'){
   if(fight||g.link)return note('Finish boarding first')
-  note(followNearby(g,note))
+  note(what==='lootNearby'?lootNearby(g,note):followNearby(g,note))
   return
  }
  if(what==='cmd'){
@@ -1511,6 +1512,8 @@ function selectField(n){
 }
 function menuPad(i){
  if(i===1||i===9){back();return}
+ if(i===8)return chart?back():show('Chart')
+ if(i===3)return selectField($('header .selected')||$('header button'))
  const choices=availableFields()
  let selected=$('#panel .pad-focus')||(choices.includes(document.activeElement)?document.activeElement:choices[0])
  if(!selected)return
@@ -1523,7 +1526,7 @@ function menuPad(i){
   const action=selected.dataset.do
   if(selected.tagName==='SUMMARY'){selected.click();return selectField(selected)}
   if(selected.tagName==='BUTTON')selected.click()
-  if(panel&&!lockerOpen())selectField(availableFields().find(n=>action&&n.dataset.do===action)||$('nav .on')||availableFields()[0])
+  if(panel&&!chart&&!lockerOpen())selectField(availableFields().find(n=>action&&n.dataset.do===action)||$('nav .on')||availableFields()[0])
   return
  }
  if(i===4||i===5){
@@ -1554,7 +1557,11 @@ function pad(dt){
  const p=readPad()
  const layout=p?prompts(p.id):null
  if(helmFrame&&+helmFrame.dataset.device>=0)lost.hidden=!!p
- if(layout!==names)setMode(layout)
+ if(layout!==names){
+  setMode(layout)
+  if(layout)chart?.activatePad(layout)
+  else chart?.releasePad()
+ }
  let bindings=p&&!panel?commands(context()).map:[]
  const pressed=controller.read(p,bindings)
  if(!p?.buttons[8]?.pressed||panel||quick.open||destination)rangeDirection=0
@@ -1578,7 +1585,7 @@ function pad(dt){
  }
  const axis=i=>Math.abs(p.axes[i])>.17?p.axes[i]:0
  if(panel){
-  if(chart?.pad(pressed,axis,dt))return [0,0]
+  if(chart?.pad(pressed,axis,dt,p.buttons[0]?.pressed,layout))return [0,0]
   if(pressed.length)menuPad(pressed[0])
   else if(performance.now()-lastMenuMove>175){
    const x=axis(0),z=axis(1)
