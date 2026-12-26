@@ -1,5 +1,6 @@
 import {aimOrder,cancelArea} from './tactics.js'
 import {badge} from './ship-plate.js'
+import {quickBattle,actions as encounters} from './quick-battle.js'
 import {bookHeader,bookTabs,shipBook,finder} from './logbook.js'
 import {councilPanel,councilAction,councilTabs} from './council.js'
 import {initLook,lookPanel,toggleView,freeLook,sensitivity,mouseFilter} from './look.js'
@@ -93,7 +94,7 @@ function note(text){
  $('#toast').textContent=text;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',3100)
 }
 function saveNow(show=true){
- if(helmFrame||hosting)return
+ if(helmFrame||hosting||g.quickBattle)return
  if(c.title||fight||g.link||ship().sinking){if(show)note('Finish the encounter before saving');return}
  try{localStorage.setItem(saveKey,JSON.stringify({...g,ports:archive(g),launchAfloat:undefined,launchBoat:undefined,atLaunch:launchSave(hero),shoreVisit:undefined,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
  catch{note('Cannot save in this browser')}
@@ -130,7 +131,7 @@ function melee(kind,a,target){
   w.burst(kind==='pistol'?'shot':kind==='parry'?'spark':'blood',{...p,y:a.y+1.2},{x:-Math.sin(a.a),y:.35,z:-Math.cos(a.a)},.78)
  }
 }
-function launch(resume){
+function launch(resume,practice=null){
  if(resume){
   // Keep the coast array referenced by the sea shader.
   upgradeVoyage(save)
@@ -142,6 +143,11 @@ function launch(resume){
  }else{
   Object.assign(g,{t:0,ships:newGame().ships})
   commission(g)
+  if(practice&&save){
+   // Carry accessibility and input choices into practice, never progress.
+   for(const key of ['graphics','view','bindings','difficulty','voices','assist'])if(save[key]!=null)g[key]=structuredClone(save[key])
+   if(save.settings)({music=.68,effects=.72,quality=1}=save.settings)
+  }
  }
  initPreferences(g,quality);initLook(g)
  g.flyby=(b,from,to)=>{
@@ -158,6 +164,10 @@ function launch(resume){
  g.reward=(source,key)=>giveLoot(g,source,key)
  initDiplomacy(g);initYards(g);g.emit=fx;g.link=null;g.dock=null
  Object.assign(c,{title:false,yaw:.58,pitch:.247,zoom:1.07})
+ if(practice&&quickBattle(g,practice)){
+  Object.assign(c,{yaw:.27,pitch:.32,zoom:1.44})
+  note(g.quickBattle.title+' · '+g.quickBattle.ships+' ships · Steer to take over')
+ }
  $('#title').hidden=true;$('#hud').hidden=false
  sound.start();sound.volume(music,effects);w.size(quality)
  if(resume&&g.atLaunch){
@@ -819,8 +829,10 @@ function act(k,trigger){
   return
  }
  if(k==='6'&&g.course&&!hero){
-  if(g.fast)g.fast=false
-  else if(safePassage(g))g.fast=true
+  if(g.fast||g.course.departing){
+   g.fast=false;delete g.course.departing;delete g.course.nextCheck
+   note('Normal sailing speed')
+  }else if(safePassage(g))g.fast=true
   else note('Fast sailing needs clear water and a sealed hull')
  }
  else if(k==='y'&&!hero&&!g.link){if(!recover(g))note('No wreckage in sight')}
@@ -892,15 +904,15 @@ function content(tab,s,p){
  if(tab==='Orders')return renderOrders(g,s,party,orderDetail,station)
  if(tab==='Controls')return padPanel()+lookPanel(g)+controlsPanel(g)
  if(tab==='Graphics')return graphicsPanel(g)
- return '<h3>Chapter '+(g.chapter+1)+'  ·  '+objective(g)+'</h3><p>'+classes[s.kind].name+'  ·  '+g.prizes+' prizes  ·  '+g.kills+' ships sunk  ·  '+g.ports.filter(p=>p.owned).length+' territories</p>'+
- yardReport(g)+(helmFrame?row('Local voyage · P'+(g.seat+1),'Shared treasury · Independent fleets · Session only',btn('Resume','close','gold')):row('Captain’s log','Autosaves every 35 seconds at sea. Classic saves stay separate.',btn('Save voyage','save')+btn('Resume','close','gold')))+
+ return '<h3>'+(g.quickBattle?'Quick battle · '+g.quickBattle.title:'Chapter '+(g.chapter+1)+'  ·  '+objective(g))+'</h3><p>'+classes[s.kind].name+'  ·  '+g.prizes+' prizes  ·  '+g.kills+' ships sunk  ·  '+g.ports.filter(p=>p.owned).length+' territories</p>'+
+ yardReport(g)+(g.quickBattle?row('Practice session','Your saved voyage is unchanged.',btn('End quick battle','exit')+btn('Resume','close','gold')):helmFrame?row('Local voyage · P'+(g.seat+1),'Shared treasury · Independent fleets · Session only',btn('Resume','close','gold')):row('Captain’s log','Autosaves every 35 seconds at sea. Classic saves stay separate.',btn('Save voyage','save')+btn('Resume','close','gold')))+
  row('Music','<span id="music-status" aria-live="polite">'+(music?'Sailing and battle themes':'Music is muted')+'</span>','<input type="range" aria-label="Music" data-vol="music" value="'+music+'" min="0" max="1" step=".01">'+btn(audition?'Stop test':'Test battle music','testMusic'))+
  row('Effects','Waves, cannon fire and combat','<input type="range" aria-label="Effects" data-vol="effects" value="'+effects+'" min="0" max="1" step=".01">')+
  row('Crew voices','Spoken alerts with captions',btn(g.voices?'On':'Off','graphics:voices'))+
  row('Difficulty','Enemy timing and coordination',['Apprentice','Captain','Veteran'].map((name,i)=>btn(name,'graphics:difficulty:'+i,g.difficulty===i?'on':'')).join(''))+
  row('Trajectory guide','Dotted gun sights · Aim at the helm on any difficulty',btn(g.assist===false?'Off':'On','assist'))+
  row('Resolution','Reduce for large fleet engagements',[.55,.8,1].map((q,i)=>btn(['Low','Medium','High'][i],'quality:'+q,quality===q?'on':'')).join(''))+
- row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+(helmFrame?btn('End split screen','endLocal'):btn('Return to title','exit'))
+ row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+(g.quickBattle?'':helmFrame?btn('End split screen','endLocal'):btn('Return to title','exit'))
 }
 function show(tab,keep=false,book=false){
  const p=fight?null:visitingPort(g),inport=harbors.includes(tab)||tab==='Armament'
@@ -1054,6 +1066,16 @@ function action(data){
  if(what==='bind')return bindKey(g,a,()=>show('Controls',true))
  if(what==='assist'){g.assist=g.assist===false;return show(panel,true)}
  if(what==='graphics'){changeGraphics(g,a,n);w.size(quality);return show(panel,true)}
+ if(what==='practice'&&c.title){
+  if(a==='back'){welcome();$('[data-do="practice:open"]')?.focus();return}
+  if(a==='open'){
+   put('#welcome','<p class="practice-note">Quick battle · Practice without saving</p>'+
+    encounters.map(t=>btn(badge(t.icon)+'<span>'+t.label+'<small>'+t.ships+' ships</small></span>','practice:'+t.id,'encounter')).join('')+
+    btn('‹ Back','practice:back','practice-back'))
+   $('#welcome button')?.focus({preventScroll:true})
+  }else if(encounters.some(t=>t.id===a))launch(false,a)
+  return
+ }
  if(what==='start')return launch(a==='continue')
  if(what==='new')return put('#welcome',btn('Start over','start:fresh')+btn('Keep voyage','start:continue')+'<p>This replaces the 3D save on autosave.</p>')
  if(what==='salvage'&&!g.link){
@@ -1073,6 +1095,7 @@ function action(data){
  }
  if(what==='save')return saveNow()
  if(what==='full')return (helmFrame?parent.document:document).documentElement.requestFullscreen?.().catch(()=>note('Fullscreen unavailable'))
+ if(what==='exit'&&g.quickBattle)return location.reload()
  if(what==='exit'){if(fight||g.link||ship().sinking)return note('Finish the encounter first');if(saveNow(false))location.reload();return}
  if(what==='quality'){quality=+a;w.size(quality)}
  const town=fight?null:visitingPort(g)
@@ -1130,7 +1153,7 @@ function context(){
  return {g,s:ship(),p:port(),b:quarry(),l:linked(),hero,fight,party,crossing,defence,
   raiders:fight&&party&&!defence&&!g.launchRaid?raidersReady(party):0,
   shore:hero?.launch?nextLanding():null,canEscape:canEscape(ship()),boatTarget:hero?.launch?alongside(g,hero):null,
-  aiming:!!c.battery,artillery:hero?.launch?null:ord.hud(hero),boarding:hero?.ashore||hero?.launch||hero?.swimming||g.launchRaid?null:boardingHint(g,hero,party),objective:objective(g)}
+  aiming:!!c.battery,artillery:hero?.launch?null:ord.hud(hero),boarding:hero?.ashore||hero?.launch||hero?.swimming||g.launchRaid?null:boardingHint(g,hero,party),objective:g.quickBattle?'Quick battle · '+g.quickBattle.title:objective(g)}
 }
 
 function dispatch(all,p){
@@ -1309,7 +1332,11 @@ addEventListener('keydown',e=>{
   if(shortcut){e.preventDefault();return action('cmd:'+shortcut)}
  }
  if(panel){if(k==='escape'||(k==='tab'&&panel==='Fleet'&&!chart)){e.preventDefault();back()}return}
- if(c.title){if(k==='enter'&&!setup.open&&e.target===document.body)launch(!!save);return}
+ if(c.title){
+  if($('#welcome .practice-note')){if(k==='escape')action('practice:back');return}
+  if(k==='enter'&&!setup.open&&e.target===document.body)launch(!!save)
+  return
+ }
  if(['tab',' ','w','a','s','d','alt','guard','attack','brace','bayonet'].includes(k))e.preventDefault()
  if(k==='7'&&!g.link&&landingTarget()){pressSend();return}
  keys.add(k);if(!e.repeat)act(k,k==='c'?{code:e.code}:undefined)
@@ -1667,7 +1694,7 @@ function afterOcean(f){
   helm()
   if(panel&&harbors.includes(panel))show('')
  }
- if(!helmFrame&&g.t-auto>35&&!fight&&!g.link){auto=g.t;saveNow(false)}
+ if(!helmFrame&&!g.quickBattle&&g.t-auto>35&&!fight&&!g.link){auto=g.t;saveNow(false)}
 }
 let hosting=false,peer=null,x=0,z=0,prior,modal=false,paused=false
 const lost=document.createElement('div')
@@ -1682,7 +1709,7 @@ const setup=seating((devices,flags,axis)=>{
  splitScreen(devices,flags,axis)
 })
 function welcome(){
- put('#welcome',(save?btn(badge('helm')+'Continue voyage','start:continue')+btn(badge('sails')+'New voyage','new'):btn(badge('sails')+'New voyage','start:fresh'))+btn(badge('flags')+'Split screen · 2 players','setup:open'))
+ put('#welcome',(save?btn(badge('helm')+'Continue voyage','start:continue')+btn(badge('sails')+'New voyage','new'):btn(badge('sails')+'New voyage','start:fresh'))+btn(badge('swords')+'Quick battle','practice:open')+btn(badge('flags')+'Split screen · 2 players','setup:open'))
 }
 function titlePad(){
  const p=readPad(),pressed=controller.read(p,[])
@@ -1719,7 +1746,10 @@ function input(dt){
   if(hero)battery.close()
   else battery.tick(dt,activeKey,activeKey('shift'))
  }
- if(g.fast&&(hero||x||z||c.battery))g.fast=false
+ if((g.fast||g.course?.departing)&&(hero||x||z||c.battery)){
+  g.fast=false
+  if(g.course){delete g.course.departing;delete g.course.nextCheck}
+ }
 }
 function before(dt){
  w.activate()

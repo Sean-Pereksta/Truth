@@ -116,6 +116,7 @@ export function mountChart(g,article,note,blocked){
   drawRows(true);list.focus({preventScroll:true})
  }
  function update(){
+  const previous=reading
   if(Math.abs(g.t-dispatchTime)>=.72){
    reports=battleReports(g);dispatchTime=g.t
    if(reading&&!reports.some(r=>r.key===reading))reading=reports[0]?.key||'empty'
@@ -128,16 +129,23 @@ export function mountChart(g,article,note,blocked){
    if(wheel._template!==menu)wheel.innerHTML=wheel._template=menu
   }
   wheel.hidden=!radial
-  const html=reading?battleSheet(g,reports,reading,blocked()):expanded&&!radial?card(g,selected(),port,target,mark,plan,detail.querySelector('details')?.open):''
+  const html=reading?battleSheet(g,reports,reading,blocked(),live):expanded&&!radial?card(g,selected(),port,target,mark,plan,detail.querySelector('details')?.open):''
   if(html!==rendered){
    const scroll=detail.scrollTop,focus=detail.contains(document.activeElement)&&document.activeElement.dataset.map
    const act=detail.contains(document.activeElement)&&document.activeElement.dataset.do
    detail.innerHTML=rendered=html
    detail.scrollTop=scroll
-   if(act)detail.querySelector('[data-do="'+act+'"]')?.focus({preventScroll:true})
+   if(previous!==reading&&(act||focus)){
+    const first=detail.querySelector('.dispatch-mark[aria-pressed=true], [data-do="clock"]')
+    first?.focus({preventScroll:true})
+   }else if(act)detail.querySelector('[data-do="'+act+'"]')?.focus({preventScroll:true})
    if(focus)detail.querySelector('[data-map="'+focus+'"]')?.focus({preventScroll:true})
   }
   detail.hidden=!expanded||radial;root.classList.toggle('has-card',!detail.hidden)
+  if(reading&&previous!==reading){
+   detail.scrollTop=0
+   frameReport()
+  }
   toggle.textContent=multi?'Done · '+chosen.size:'Select'
   toggle.setAttribute('aria-pressed',String(multi))
   dirty()
@@ -163,7 +171,7 @@ export function mountChart(g,article,note,blocked){
   reports=battleReports(g);dispatchTime=g.t
   reading=reports.find(r=>r.key===key)?.key||reports[0]?.key||'empty'
   update();frameReport()
-  const button=detail.querySelector('.dispatch-mark[aria-pressed=true]')||detail.querySelector('.chart-close')
+  const button=detail.querySelector('.dispatch-mark[aria-pressed=true], [data-do="clock"]')||detail.querySelector('.chart-close')
   button?.focus({preventScroll:true})
   button?.parentElement?.scrollIntoView({block:'nearest'})
   dirty()
@@ -429,7 +437,7 @@ export function mountChart(g,article,note,blocked){
  return {
   battles,
   get live(){return live},
-  setLive(value){live=value},
+  setLive(value){live=value;if(reading==='empty')update()},
   pad(buttons,axis,dt){
    const [buttonId]=buttons
    const inList=document.activeElement===list||list.contains(document.activeElement)

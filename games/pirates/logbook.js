@@ -53,9 +53,9 @@ export function shipBook(g,s,local){
   link('Boarding','station:Boarding','swords',(s.assault||0)+' raiders · '+(s.musketeers||0)+' marksmen')+
   link('Fleet orders','register:Fleet','flags',count+' vessel'+(count!==1?'s':'')+' · Prizes & loot')+
   link('Weapons & clothing','locker','coat','Loadout & equipment')+'</div>'+
-  '<div class="log-line"><div><small>Chapter '+(g.chapter+1)+'</small><strong>'+safe(objective(g))+'</strong><small>'+g.prizes+' prizes · '+g.kills+' ships sunk · '+g.ports.filter(p=>p.owned).length+' ports held</small></div>'+
+  '<div class="log-line"><div><small>'+(g.quickBattle?'Practice session':'Chapter '+(g.chapter+1))+'</small><strong>'+safe(g.quickBattle?.title||objective(g))+'</strong><small>'+g.prizes+' prizes · '+g.kills+' ships sunk · '+g.ports.filter(p=>p.owned).length+' ports held</small></div>'+
   (shipyard?control(shipyard,'council:tab:yards','dock'):'')+
-  (local?control('Shared voyage','show:Voyage'):control('Save voyage','save','orders','save'))+'</div>'
+  (g.quickBattle?control('Quick battle','show:Voyage','swords'):local?control('Shared voyage','show:Voyage'):control('Save voyage','save','orders','save'))+'</div>'
 }
 // Destinations, never purchases or live fire. Only surface local services
 // at a port, and use the ordinary navigation handlers for every result.

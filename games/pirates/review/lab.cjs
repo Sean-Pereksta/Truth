@@ -24,7 +24,7 @@ async function browserTest(run){
   '--mute-audio','--js-flags=--expose-gc']})
  const errors=[]
  try{
-  async function load({width=1280,height=720,touch=false,save,seed=12431,live=false}={}){
+  async function load({width=1280,height=720,touch=false,save,seed=12431,live=false,title=false}={}){
    const page=await browser.newPage({viewport:{width,height},hasTouch:touch})
    page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
    page.on('console',m=>{if(m.type()==='error'&&m.text().includes('Shader Error'))errors.push(m.text())})
@@ -47,12 +47,16 @@ async function browserTest(run){
     return route.fulfill({contentType:types[ext],body})
    })
    await page.addInitScript(({save,seed})=>{
-    if(save)localStorage.setItem('pirates.meridian.1',save)
+    if(save&&!sessionStorage.getItem('fixtureLoaded')){
+     localStorage.setItem('pirates.meridian.1',save)
+     sessionStorage.setItem('fixtureLoaded','1')
+    }
     window.reseed=n=>{seed=n}
     Math.random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296)
    },{save,seed})
    await page.goto(directory+'index.html',{timeout:90000})
    await page.waitForFunction(()=>window.game,undefined,{timeout:20000})
+   if(title)return page
    await page.evaluate(async resume=>{
     window.v=await mod('voyage')
     const gl=gpu.getContext(),info=gl.getExtension('WEBGL_debug_renderer_info')

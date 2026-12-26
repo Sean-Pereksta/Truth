@@ -63,7 +63,7 @@ export function renderHUD(put,ctx,deck,names){
  const heading=(360+Math.round(-helm.a*180/Math.PI)%360)%360
  const headingText=heading+'° · '+(helm.speed*1.944).toFixed(1)+' kn'+(boat?'':' · '+pct(s.sail)+' sail')
  put('#compass','<strong>'+deck.role+'</strong>'+(boat||!hero&&!l?' '+headingText:'')+
-  (g.course&&!hero?'<small>'+g.course.name+' · '+metres(g.course,s)+(g.fast?' ×5':'')+'</small>':''))
+  (g.course&&!hero?'<small>'+g.course.name+' · '+metres(g.course,s)+(g.fast?' ×5':g.course.departing?' · ×5 once clear':'')+'</small>':''))
  const openSea=!l&&!hero&&!fight&&!crossing
  const tools=deck.tools.filter(a=>!openSea||a.key!=='tab').map(item=>item.key==='m'?{...item,label:'Map'}:item.key==='p'?{...item,label:'Ship'}:item)
  if(openSea&&deck.tools.some(a=>a.key==='tab'))tools.splice(1,0,{action:'show:Council',glyph:'crew',label:'Council'})

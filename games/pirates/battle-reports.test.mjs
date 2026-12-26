@@ -76,3 +76,55 @@ test('A landing and its parent siege share one marker. Troops alone keep an acti
  delete p.battle
  assert.equal(battleReports(g).length,0)
 })
+
+test('A dispatch inside the starting patrol waits for clear sea exactly once and gives up the helm under fire',()=>{
+ const g=newGame(),f=flagship(g),notes=[]
+ g.t=13
+ const event=stageBattle(g,36,{x:f.x-1700,z:f.z+1400})
+ issue(g,'intercept',event.id)
+ const check=()=>checkTravel(g,t=>notes.push(t))
+ check();check()
+ assert.ok(!g.fast&&g.course.departing)
+ assert.equal(notes.length,1)
+ Object.assign(f,{x:-5200,z:2800})
+ g.t+=.5;check()
+ assert.ok(g.fast&&!g.course.departing)
+ const nearby=spawn(g,4,f.x+265,f.z,3)
+ check()
+ assert.ok(!g.fast&&g.course.conflict===event.id)
+ nearby.x+=500;g.t+=1;check()
+ assert.ok(!g.fast,'No repeated acceleration on approach')
+ nearby.x-=500
+ issue(g,'intercept',event.id)
+ check()
+ assert.ok(g.course.departing&&!g.fast)
+ f.struckAt=g.t
+ check()
+ assert.ok(!g.fast&&!g.course)
+})
+
+test('An intercept sails from open sea to the real fleet and returns to combat speed without a teleport',t=>{
+ let seed=12431
+ t.mock.method(Math,'random',()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296))
+ const {g,f}=theatre()
+ Object.assign(f,{x:2000,z:970,a:0,speed:9,sail:1})
+ const e=stageBattle(g,18,{x:2000,z:0})
+ const before=dist(f,e),clock=g.t
+ issue(g,'intercept',e.id)
+ assert.ok(g.fast)
+ const closest=()=>Math.min(...g.ships.filter(s=>s.faction===3&&s.hp>0&&!s.sinking).map(s=>dist(f,s)))
+ let slow,step=0
+ for(let i=0;i<900;i++){
+  const prev={x:f.x,z:f.z}
+  simulate(g,1/30,quiet,sound)
+  step=Math.max(step,dist(f,prev))
+  if(!g.fast){slow??=g.t-clock}
+  if(closest()<220)break
+ }
+ assert.ok(step<3&&before-dist(f,e)>400)
+ assert.ok(slow>2&&slow<16)
+ assert.ok(!g.fast&&closest()<220)
+ assert.equal(g.conflicts.length,1)
+ assert.equal(g.conflicts[0],e)
+ assert.equal(g.serial,e.ships.at(-1))
+})

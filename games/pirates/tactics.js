@@ -190,7 +190,7 @@ export function tacticalOrder(g,action,i,release){
  case 'intercept':{
   const goal=battleCourse(g,(action==='relief'?'p':'e')+i)
   if(!goal)return 'The battle has ended'
-  g.course=goal;g.fast=true
+  goal.departing=true;g.course=goal;g.fast=true
   return 'Course set for '+goal.name
  }
  }

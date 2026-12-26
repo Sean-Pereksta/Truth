@@ -134,13 +134,28 @@ function captain(g,s,f,dt,neighbors,note,world){
 // Apply extra navigation/keel steps to the travelling hull only. Weapon
 // timers, other players, storms and the world clock stay at normal speed.
 export function checkTravel(g,note){
- if(!g.fast||safePassage(g))return
- g.fast=false
+ const course=g.course
+ if(!g.fast&&!course?.departing)return
  const f=flagship(g)
- if(g.course&&(f.underFireUntil>g.t||f.struckAt>g.t-8||g.invasion)){
-  g.course=null
+ if(course&&(f.underFireUntil>g.t||f.struckAt>g.t-8||g.invasion)){
+  g.fast=false;g.course=null
   note('Under attack · Take the helm')
- }else if(g.course)note('Travel interrupted · Normal speed')
+  return
+ }
+ // A battle can be selected inside the starting patrol perimeter. Keep
+ // that one request until the first stretch of clear sea. Later danger
+ // ends fast sailing normally, so the approach stays at combat speed.
+ if(!g.fast&&course.departing&&course.nextCheck>g.t)return
+ if(safePassage(g)){
+  if(course?.departing){
+   delete course.departing;delete course.nextCheck
+   if(!g.fast){g.fast=true;note('Clear water · Sailing ×5')}
+  }
+  return
+ }
+ if(course?.departing)course.nextCheck=g.t+.35
+ if(g.fast&&course)note(course.departing?'Normal speed · ×5 once clear':'Travel interrupted · Normal speed')
+ g.fast=false
 }
 function helmStep(g,f,world,near,dt,note){
  checkTravel(g,note)
@@ -343,6 +358,7 @@ export function simulate(g,dt,note,sound,launch){
   g.flag=next.id;g.link=null;g.dock=null;g.decks=0;g.course=null
   note('Flagship lost  ·  Rescued by '+next.name)
  }
+ if(g.quickBattle)return
  let ch=g.chapter
  while([g.distance>=100,g.kills+g.prizes>0,g.visit.length>1,g.prizes>0,g.bossDead][g.chapter])g.chapter++
  if(ch!==g.chapter){sound.play('victory');g.gold+=300;note('Chapter complete  +300 gold')}

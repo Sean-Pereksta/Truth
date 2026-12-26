@@ -580,3 +580,24 @@
 .signal-hub b{max-width:90%}
 .signal-dial button:focus-visible{outline:2px solid #fff2c4;outline-offset:1px}
 #tools [data-do="key:o"],#tools [data-do="key:c"]{touch-action:none;-webkit-touch-callout:none}
+
+/* Practice starts a separate session and never replaces a voyage. */
+#welcome .practice-note{margin:0 auto 8px;color:#ffedbe;font:600 14px/1.35 system-ui}
+#welcome .encounter{text-align:left;gap:12px}
+#welcome .encounter:first-of-type{border-color:#91d9ca}
+#welcome .encounter span{flex:1}
+#welcome .encounter small{display:block;font:600 12px/1.3 system-ui;color:#a9e4db;margin-top:3px;letter-spacing:.025em}
+#welcome>button.practice-back{border:none;box-shadow:none;justify-content:center;font:600 14px system-ui;background:transparent;min-height:40px}
+#welcome>button.practice-back:after{content:none}
+#welcome>button:focus-visible{outline:3px solid #87efdb;outline-offset:3px}
+@media(max-height:715px){
+ #title:has(#welcome button:nth-of-type(4)) .crest{display:none}
+ #title h2{margin-bottom:14px}
+ #welcome .practice-note{font-size:13px}
+}
+@media(max-height:435px){
+ #title:has(#welcome .practice-note) h1,#title:has(#welcome .practice-note) h2{display:none}
+ #title .crest{display:none}
+ #welcome .encounter{min-height:46px}
+ #welcome .practice-note{margin-top:6px}
+}
