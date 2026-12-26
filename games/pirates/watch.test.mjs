@@ -18,6 +18,30 @@ function ship(kind=10){
  return {s,draw,line}
 }
 
+test('Multiple physics ticks share only current targets until fire, displacement or a casualty',()=>{
+ const {s,draw}=ship(),cache=new WeakMap(),rows=[]
+ const targets=()=>watchTargets(s,rows,cache)
+ const snapshot=rows=>rows.map(u=>[u.index,u.x,u.y,u.z,u.level,u.reloading,u.musket])
+ const same=()=>assert.deepEqual(snapshot(targets()),snapshot(watchTargets(s)))
+ const initial=targets().find(u=>u.specialist)
+ same()
+ assert.equal(initial,targets().find(u=>u.specialist))
+ assert.ok(aimWatch(s,initial,'fire'))
+ same()
+ assert.ok(targets().find(u=>u.index===initial.index).reloading)
+ const sailor=boardingWatch(s)[0]
+ s.detached=new Set([sailor.id])
+ same()
+ assert.ok(!targets().some(u=>u.index===sailor.index))
+ delete s.detached
+ returnWatch(s,{...sailor,below:true})
+ same()
+ assert.ok(dropWatch(s,initial))
+ same()
+ assert.ok(!targets().some(u=>u.actor===initial.actor))
+ draw(.09,1)
+ same()
+})
 test('Every hull has a clear lane for each hired musketeer, in addition to the regular watch',()=>{
  for(let i=0;i<classes.length;i++){
   const {s,line}=ship(i)

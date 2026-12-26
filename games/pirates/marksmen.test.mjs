@@ -44,7 +44,7 @@ function ships({shown=false,hires=0,onHit}={}){
   arms.trigger(h);step(12,h)
   return sight
  }
- return {g,s,b,shoot,step,muzzle}
+ return {g,s,b,shoot,step,muzzle,eye}
 }
 
 test('An aimed shot through the upper gap removes one gunner even on a distant ship',()=>{
@@ -60,6 +60,33 @@ test('An aimed shot through the upper gap removes one gunner even on a distant s
   step(110)
   assert.equal(shoot(point()),'')
   assert.equal(b.crew,crew-1)
+ }
+})
+
+test('A steady port sight survives muzzle parallax on a rolling hull',()=>{
+ const missed=[]
+ for(let i=0;i<36;i++){
+  const {s,b,shoot,muzzle,eye}=ships(),gun=gunStation(b,-1,1,4)
+  const x=2000+i*.17
+  eye.x+=x;muzzle.x+=x
+  for(const ship of [s,b])ship.view.position.x=ship.x+=x
+  b.view.rotation.set(.06*Math.sin(i*.24),0,.054*Math.cos(.37*i),'YXZ')
+  const role=shoot(new V(gun.portX,gun.portY+.354,gun.z+.263))
+  if(!role.startsWith('Gunner')||gunManned(b,gun))missed.push(i)
+ }
+ assert.deepEqual(missed,[])
+})
+
+test('A high breach exposes a distant gunner above the iron. Repaired planks close that line',()=>{
+ for(const patched of [true,false]){
+  const {b,shoot}=ships()
+  const gun=gunStation(b,-1,1,4),crew=b.crew
+  b.holes=[{x:gun.portX,y:gun.portY+.7,z:gun.z,size:.64,patched}]
+  const sight=shoot(new V(gun.x,gun.y+1.56,gun.z))
+  if(patched)assert.equal(sight,'')
+  else assert.match(sight,/Gunner/)
+  assert.equal(b.crew,crew-(patched?0:1))
+  assert.equal(gunManned(b,gun),patched)
  }
 })
 

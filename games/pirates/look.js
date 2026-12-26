@@ -1,8 +1,8 @@
 const ranges={walk:['On foot',70],ship:['At the helm',55],aim:['Aiming',45],scope:['Scope',30],gun:['Deck gun',45],pad:['Controller',60],smooth:['Mouse smoothing',5,0,85],fov:['Field of view',56,45,90]}
-const switches={invert:'Invert vertical look',shake:'Camera shake',capture:'Capture mouse on foot'}
+const switches={bob:'Walking motion',flash:'Bright combat flashes',invert:'Invert vertical look',shake:'Camera shake',capture:'Capture mouse on foot'}
 const alerts={damageNumbers:'Damage numbers',hitMarkers:'Hit markers',battleReports:'Broadside reports'}
 export function initLook(g){
- g.view={...Object.fromEntries(Object.entries(ranges).map(([k,v])=>[k,v[1]])),shake:true,capture:true,invert:false,...g.view}
+ g.view={...Object.fromEntries(Object.entries(ranges).map(([k,v])=>[k,v[1]])),shake:true,bob:true,flash:true,capture:true,invert:false,...g.view}
 }
 export function lookPanel(g){
  let html='<h3>Look & aim</h3><p>Drag at the helm or in a lifeboat. On foot, move the mouse freely. Press Esc to release the cursor, click the scene to recapture it. Hold Shift to steady your scope and scroll to zoom.</p>'

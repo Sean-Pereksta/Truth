@@ -1,14 +1,14 @@
+import {badge} from './ship-plate.js'
+import {safe} from './chart-cards.js'
 import {nearLaunch} from './landfall.js'
 import {keyLabel} from './preferences.js'
 import {readyCount} from './boarding.js'
 import {icon} from './icons.js'
 import {broadside,gunRange} from './battle.js'
-import {dutyCounts} from './duties.js'
 import {draft} from './depth.js'
 import {nearbyFire} from './hull-damage.js'
 import {nearestBreach,breachDeck,fleet,hostile,dist,houses,clamp,canDock,pierDistance} from './voyage.js'
 import {guards} from './empire.js'
-import {yardStatus} from './harbor.js'
 import {launchSeats} from './launch.js'
 
 const pct=v=>Math.round(100*clamp(v))+'%'
@@ -19,16 +19,21 @@ function symbol(name){
  if(!glyphs.has(name))glyphs.set(name,icon(name))
  return glyphs.get(name)
 }
+const pictures={chart:'map',crew:'captain',fleet:'flags',orders:'scroll',menu:'sails',helm:'helm',port:'gun',starboard:'gun',ammo:'ammo',
+ anchor:'anchor',sail:'canvas',eye:'spyglass',chest:'chest',grapple:'hook',musket:'musket',sword:'blade',shield:'fort',trade:'coins',leak:'water',
+ dock:'island',hammer:'mallet',climb:'spyglass',rally:'flags',claim:'flags',swing:'swords'}
 function shortcut(item,names,g){
+ const art=item.label==='Volley'?'powder':item.label==='Inventory'?'coat':item.label==='Lifeboat'||item.label==='Embark'?'boat':item.label==='Lookout'?'spyglass':item.label==='Reload'?'ammo':pictures[item.glyph]
  const {key,glyph,label,cool,button,held}=item
- const hot=names?names[button]:keyLabel(g,key)
- const description=(held?'Hold ':'')+hot+' · '+label+(cool?' in '+cool+' seconds':'')
- const cap='<kbd class="cap'+(names?' pad-key pad-'+button:'')+'">'+hot+'</kbd>'
- return '<button type="button" class="cmd'+(cool?' charging':'')+'" title="'+description+'" aria-label="'+description+'" data-do="key:'+key+'"'+(held?' data-hold="true"':'')+'>'+
-  '<span class="sigil">'+symbol(glyph)+(cool?'<b>'+cool+'</b>':'')+'</span>'+cap+
+ const hot=key&&names?names[button]:key?keyLabel(g,key):''
+ const description=(held?'Hold ':'')+(hot?hot+' · ':'')+label+(cool?' in '+cool+' seconds':'')+(key==='o'?' · Hold for crew orders':'')
+ const cap=hot&&'<kbd class="cap'+(names?' pad-key pad-'+button:'')+'">'+hot+'</kbd>'
+ return '<button type="button" class="cmd'+(cool?' charging':'')+'" title="'+description+'" aria-label="'+description+'" data-do="'+(item.action||'key:'+key)+'"'+(held?' data-hold="true"':'')+'>'+
+  '<span class="sigil'+(glyph==='starboard'?' mirror':'')+'">'+(art?badge(art):symbol(glyph))+(cool?'<b>'+cool+'</b>':'')+'</span>'+cap+
   '<span class="verb">'+(held&&key==='r'?'Hold · ':'')+label+'</span></button>'
 }
 
+import {railBlocked} from './boat-aim.js'
 export function renderHUD(put,ctx,deck,names){
  const {g,s,p,b,l,hero,fight,crossing,boatTarget,canEscape,shore}=ctx
  const boat=hero?.launch,solo=g.launchRaid!=null,cutOff=!!fight?.cutOff
@@ -37,36 +42,45 @@ export function renderHUD(put,ctx,deck,names){
  const health=fight?hero.hp/100:s.hp/s.max
  const alarm=holes||s.fire||s.flood>.01
  const depth=s.depth<16&&!hero&&g.dock==null?'<small class="'+(s.depth<draft(s)+1.6?'shoal':'')+'">'+symbol('leak')+s.depth.toFixed(1)+' m depth · '+draft(s).toFixed(1)+' m draft</small>':''
- const {repair,pumps,split}=dutyCounts(s)
- const teams=split&&!fight?'<small>'+symbol('hammer')+repair+' repairing · '+pumps+' pumping</small>':''
  const damage=alarm?'<em>'+symbol('leak')+holes+(holes===1?' leak · ':' leaks · ')+pct(s.flood)+' water'+(s.fires?.length?' · FIRE ×'+s.fires.length:s.fire?' · FIRE':'')+'</em>':''
  const missing=Object.keys(s.vacancies||{}).length
- const duty=(!hero&&!fight&&(s.musketeers||s.assault||missing))?'<small>'+
-  [s.musketeers?symbol('musket')+s.musketeers+' '+({Deck:'Sailors',Ports:'Gunports',Hold:'Holding'}[s.musketOrder||'Deck']):'',
-   s.assault?symbol('sword')+s.assault:'',missing?missing+' guns silent':''].filter(Boolean).join(' · ')+'</small>':''
- const demand=g.treaties?.pending,construction=yardStatus(g)
+ const duty=missing&&!hero?'<em>'+missing+' guns silent</em>':''
+ const demand=g.treaties?.pending
  const call=demand&&!fight&&!l?'<button class="ultimatum" data-do="show:Factions">'+houses[demand.flag]+' · '+Math.ceil(demand.until-g.t)+'s</button>':''
  const status=fight?.raising?'<span>Raising colors · '+Math.ceil(4-fight.raising)+'s</span>':
   fight?.siege?'<span>'+(fight.allies+1)+' vs '+fight.foes+'</span><span>'+(fight.contested?'Contested':fight.hold.toFixed(1)+' / 10 s')+'</span>':cutOff?'<span>Lines cut</span><span>'+fight.foes+' '+(ctx.defence?'raider':'defender')+(fight.foes===1?'':'s')+' left</span>':
   fight?'<span>'+(solo||hero.ashore?1:fight.allies)+' vs '+fight.foes+(fight.members?.some(u=>u.hp&&u.foe&&u.entering)?' · Reinforcements':'')+'</span><span>Resolve '+Math.ceil(fight.resolve)+'%</span>':
-  '<span title="Crew">'+symbol('crew')+s.crew+'</span><span title="Fleet">'+symbol('fleet')+fleet(g).length+'</span><span title="Timber">'+symbol('timber')+g.wood+'</span><span title="Gold">'+symbol('gold')+g.gold.toLocaleString('en-US')+'</span>'
+  '<span title="Hand count">'+symbol('crew')+s.crew+'</span><span title="Sail integrity">'+badge('canvas')+pct(s.rig)+'</span><span title="Gold">'+badge('coins')+g.gold.toLocaleString('en-US')+'</span>'
  if(boat){
   const hull=boat.hp/boat.max
   put('#bars','<div class="vessel">'+symbol(deck.mark)+'<b>Lifeboat</b><strong>'+pct(hull)+'</strong></div>'+
    meter(hull,'Lifeboat hull')+'<div class="stores"><span>Captain '+pct(hero.hp/100)+'</span><span>Exposed</span></div>')
+ }else if(hero&&!fight){
+  put('#bars','<div class="vessel">'+badge('captain')+'<b>Captain</b><strong>'+pct(hero.hp/100)+'</strong></div>'+
+   meter(hero.hp/100,'Health')+(hero.mount?'':damage))
  }else put('#bars','<div class="vessel">'+symbol(deck.mark)+'<b>'+(fight?'Captain':s.name)+'</b><strong>'+pct(health)+'</strong></div>'+
-   meter(health,fight?'Health':'Hull')+'<div class="stores">'+status+'</div>'+duty+damage+teams+depth+
-   (construction&&!fight?'<small>'+symbol('hammer')+construction+'</small>':'')+call)
+   meter(health,fight?'Health':'Hull')+'<div class="stores">'+status+'</div>'+duty+damage+depth+call)
  const helm=boat||s
  const heading=(360+Math.round(-helm.a*180/Math.PI)%360)%360
  const headingText=heading+'° · '+(helm.speed*1.944).toFixed(1)+' kn'+(boat?'':' · '+pct(s.sail)+' sail')
  put('#compass','<strong>'+deck.role+'</strong>'+(boat||!hero&&!l?' '+headingText:'')+
-  (g.course&&!hero?'<small>'+g.course.name+' · '+metres(g.course,s)+(g.fast?' ×5':'')+'</small>':''))
- put('#tools',deck.tools.map(a=>shortcut(a,names,g)).join(''))
- put('#controls',deck.actions.map(a=>shortcut(a,names,g)).join(''))
+  (g.course&&!hero?'<small>'+safe(g.course.name)+' · '+metres(g.course,s)+(g.fast?' ×5':g.course.departing?' · ×5 once clear':'')+'</small>':
+   g.pausedBattle&&!hero&&!l&&!fight?'<small>Paused · '+safe(g.pausedBattle.name)+'</small>':''))
+ const openSea=!l&&!hero&&!fight&&!crossing
+ const tools=deck.tools.filter(a=>!openSea||a.key!=='tab').map(item=>item.key==='m'?{...item,label:'Map'}:item.key==='p'?{...item,label:'Ship'}:item)
+ if(openSea&&deck.tools.some(a=>a.key==='tab'))tools.splice(1,0,{action:'show:Council',glyph:'crew',label:'Council'})
+ put('#tools',tools.map(a=>shortcut(a,names,g)).join(''))
+ const visible=deck.actions.filter(a=>{
+  if(names||l||fight||crossing||canEscape||hero?.launch||hero?.mount||hero?.swimming||hero?.climb||hero?.ashore||hero?.host?.r)return true
+  if(openSea)return a.key!=='v'&&a.key!=='j'&&a.key!=='guard'
+  return a.held||!['v','x','y'].includes(a.key)
+ })
+ put('#controls',visible.map(a=>shortcut(a,names,g)).join(''))
  const move=hero?.swimming?'Swim':hero&&!boat?'Move':'Steer'
  const canMove=!hero?.shoreStep&&!hero?.boardClimb&&!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo||cutOff||hero?.ashore)
  put('#motion',canMove?(names?'<b>LS</b> '+move+'　<b>RS</b> Look':'<b>WASD</b> '+move+'　Drag to look')+
+  (openSea&&names?'　<b>'+names[8]+' + ↑↓</b> Range '+gunRange(s,g.ammo)+' m':'')+
+  (openSea&&!names&&s.kind!==20?'　<b>'+keyLabel(g,'guard')+'</b> Aim':'')+
   (hero&&!boat&&!hero.swimming&&!hero.musket&&!fight?' <b>'+(names?names[10]:keyLabel(g,'shift'))+'</b> Sprint':''):'')
  const glass=hero?.musket&&hero.aiming&&!hero.reload&&!hero.mount&&!hero.climb&&!hero.shoreStep&&(hero.scopeZoom||hero.weapon?.scope)
  put('#glass',glass?'<b>'+glass+'×</b>'+(hero.weapon.scope>=10?'<i class="etched"></i>':''):'')
@@ -109,6 +123,7 @@ export function renderHUD(put,ctx,deck,names){
   info=l.name+' · '+(ctx.party?readyCount(ctx.party)+' at rail':pct(l.hp/l.max)+' hull')+' · '+(ready?'Winching '+ready+' s':
    hero?.route?'Moving to the rail':ctx.party?'Board when ready':(l.crew||l.musketeers||l.assault)?'Board or cut lines':'Board to secure the ship')
  }
+ else if(!hero&&railBlocked(s,g.t))info='Repel boats · Rail blocked'
  else if(!hero&&canDock(s,p)&&(!b||g.course?.berth))info=p.name+' · Alongside the pier'
  else if(!hero&&g.course?.berth)info=g.course.name+' · '+Math.ceil(pierDistance(s,g.ports[g.course.portId]))+' m to pier'
  else if(!hero&&hostile(g,p)&&dist(p,s)<p.r+180&&!guards(g,p).length)info=p.name+(canDock(s,p)?' · Dock to claim':' · Approach the pier to claim')
@@ -117,7 +132,7 @@ export function renderHUD(put,ctx,deck,names){
   const order=s.kind===20&&distance>320?'Close to 320 m':aligned?(side===0?'Bow lined up':side<0?'Port':'Starboard'):'Turn '+(error>0?'left ':'right ')+Math.round(Math.abs(error)*180/Math.PI)+'°'
   const silent=Object.keys(b.vacancies||{}).length
   info=b.name+' · '+(b.r?'Fort '+Math.ceil(b.fort)+'%':pct(b.hp/b.max))+
-   (silent?' · '+silent+' silent':'')+' · '+Math.round(distance)+' m · '+order+' · Sights '+gunRange(s,g.ammo)+' m'
+   (silent?' · '+silent+' silent':'')+' · '+Math.round(distance)+' m · '+order
  }
  if(!hero&&!l&&!canEscape){
   if(s.heavyUntil>g.t)info='<em>Heavy hit · '+pct(s.hp/s.max)+' hull</em>'
@@ -134,7 +149,7 @@ export function renderHUD(put,ctx,deck,names){
    else if(hero.guarding&&!hero.bashWait&&hero.guardStrength>=26)statusLine.push('Strike to shove')
    else if(hero.comboTime>0)statusLine.push(hero.combo===2?'<strong>Finisher ready</strong>':'Chain ×1')
   }
-  if(!fight&&!boat)statusLine.unshift(pct(hero.hp/100)+' HP')
+
  }
  if(!boat&&!solo&&(!canEscape||cutOff)){
   if(ctx.artillery)statusLine.push(ctx.artillery)

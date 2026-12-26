@@ -1,4 +1,5 @@
-import {readPad} from './pads.js'
+import {signals} from './signal-wheel.js'
+export {wheelOpen} from './signal-wheel.js'
 import {firearmReload,infantryReload} from './armory.js'
 import {assaultLimit,musketLimit} from './stations.js'
 
@@ -119,96 +120,24 @@ export const soldierOrders=[
  ['board','Board Enemy','Send the firing line with the next boarding party.'],
  ['stay','Hold Position','Defend the present location.'],
  ['guns','Man Deck Cannons','Send trained gunners to the top battery.'],
- ['cover','Take Cover','Seek shelter behind fittings and reload.']
+ ['cover','Take Cover','Seek shelter behind fittings and reload.'],
+ ['boats','Repel Boats','Move to the rail. Prioritize hostile crews in launches and lifeboats.']
 ]
 export function orderSoldiers(s,order){
  const command=soldierOrders.find(([key])=>key===order)
  if(!command)return false
+ if(s.soldierOrder!==order)s.fireEpoch=(s.fireEpoch||0)+1
  s.soldierOrder=order
  s.musketOrder=order==='hold'?'Hold':'Deck'
  s.deckOrder=({hold:'Hold',defend:'Defend',focus:'Crew'})[order]||'Nearest'
  if(order==='board')s.order='Board'
- else if(order==='guns'||order==='defend')s.order='Battle'
+ else if(order==='guns'||order==='defend'||order==='boats')s.order='Battle'
  return true
 }
 
-let closeWheel
-export const wheelOpen=()=>!!closeWheel
-export function crewWheel(s,note=()=>{}){
- if(closeWheel)return closeWheel()
- const wheel=document.createElement('div')
- const active=s.soldierOrder||'free'
- wheel.setAttribute('role','dialog')
- wheel.setAttribute('aria-label','Crew commands')
- wheel.style.cssText='position:fixed;inset:0;z-index:800;background:#020d14a6;display:grid;place-items:center;touch-action:none'
- const dial=document.createElement('div')
- dial.style.cssText='position:relative;width:min(92vw,90dvh,548px);aspect-ratio:1;border:1px solid #c79445;border-radius:50%;background:radial-gradient(#112b37 35%,#957945 35.4%,#0b1f2df5 36%,#132d38ef 68%,#bc934d 69%,#102330 70%);box-shadow:0 0 44px #0007'
- const center=document.createElement('div')
- center.style.cssText='position:absolute;inset:27%;display:flex;flex-direction:column;justify-content:center;gap:.6em;align-items:center;color:#eee4cc;font:clamp(11px,2.4vmin,15px)/1.25 system-ui;text-align:center;pointer-events:none;overflow:hidden'
- const title=document.createElement('strong'),hint=document.createElement('span')
- title.style.cssText='font:700 1.25em Georgia;color:#ffd37e'
- center.append(title,hint)
- dial.append(center);wheel.append(dial)
- let selected=Math.max(0,soldierOrders.findIndex(([key])=>key===active)),frame
- function choose(i){
-  selected=(i+buttons.length)%buttons.length
-  for(const [n,b] of buttons.entries()){
-   b.style.background=n===selected?'#e4b664':'#0d2635'
-   b.style.color=n===selected?'#0c2232':'#fff1cf'
-  }
-  title.textContent=soldierOrders[selected][1];hint.textContent=soldierOrders[selected][2]
- }
- function accept(i){
-  const [key,name]=soldierOrders[i]
+export function crewWheel(s,note=()=>{},trigger){
+ return signals(soldierOrders,s.soldierOrder||'free',([key,name])=>{
   orderSoldiers(s,key)
   note('Crew · '+name)
-  closeWheel()
- }
- const buttons=soldierOrders.map(([key,name],i)=>{
-  const a=i*Math.PI/5,b=document.createElement('button')
-  b.textContent=(i+1)%10+' '+name
-  b.style.cssText='position:absolute;transform:translate(-50%,-50%);background:#0d2635;white-space:normal;line-height:1.08;overflow-wrap:anywhere;width:21.8%;height:14%;min-height:0;padding:2px;border:1px solid #ae884e;border-radius:8px;font:bold clamp(10px,2vmin,14px) Georgia;left:'+(50+39*Math.sin(a))+'%;top:'+(50-39*Math.cos(a))+'%'
-  b.setAttribute('aria-pressed',String(key===active))
-  b.onclick=()=>accept(i)
-  b.onpointerenter=b.onfocus=()=>choose(i)
-  dial.append(b)
-  return b
- })
- const onKey=e=>{
-  e.preventDefault();e.stopImmediatePropagation()
-  if(e.repeat)return
-  if(e.key==='Escape'||e.code==='KeyC')closeWheel()
-  else if(/^Digit/.test(e.code))accept((Number(e.code.slice(-1))+9)%10)
-  else if(['ArrowRight','ArrowDown','Tab'].includes(e.key))choose(selected+1)
-  else if(['ArrowLeft','ArrowUp'].includes(e.key))choose(selected-1)
-  else if(e.key==='Enter'||e.key===' ')accept(selected)
- }
- let ready=false
- function gamepad(){
-  const pad=readPad()
-  if(pad){
-   const [x,y]=pad.axes
-   if(Math.hypot(x,y)>.65){
-    const next=(Math.round(Math.atan2(x,-y)*5/Math.PI)+10)%10
-    if(selected!==next)choose(next)
-   }
-   const ok=pad.buttons[0]?.pressed,back=pad.buttons[1]?.pressed
-   if(ready&&ok)return accept(selected)
-   if(ready&&back)return closeWheel()
-   if(!ok&&!back)ready=true
-  }
-  frame=requestAnimationFrame(gamepad)
- }
- closeWheel=()=>{
-  window.removeEventListener('keydown',onKey,true)
-  cancelAnimationFrame(frame)
-  wheel.remove()
-  closeWheel=null
- }
- wheel.onclick=e=>{if(e.target===wheel||e.target===dial)closeWheel?.()}
- document.exitPointerLock?.()
- document.body.append(wheel)
- window.addEventListener('keydown',onKey,true)
- choose(selected)
- gamepad()
+ },trigger)
 }

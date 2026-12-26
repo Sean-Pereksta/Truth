@@ -1,8 +1,9 @@
+import {admiral} from './prize-fleet.js'
 import {gunsOnSide,gunManned} from './stations.js'
 import {alarm} from './fort.js'
 import {infamy} from './notoriety.js'
 import {active,bearing,clamp,dist,enemy,hostile,local,navigate,pier,point,rate,speed,turn,wrap} from './voyage.js'
-import {broadside,fire,maxGunRange,batteryReadiness,sideMode} from './battle.js'
+import {broadside,fire,maxGunRange,batteryReadiness,sideMode,manualBattery} from './battle.js'
 import {capital,hookRange} from './grapple-watch.js'
 import {sendRaid,raidsOn} from './raid-boats.js'
 import {bestRange} from './volunteers.js'
@@ -25,10 +26,10 @@ export function quarry(g,s,f,near,world){
   if(target&&active(target)&&enemy(g,s,target)&&!(target===f&&g.dock!=null))return target
   if(!target||!active(target)||!enemy(g,s,target))delete s.bountyHunter
  }
- if(s.faction&&(s.legend>=20||s.role==='citadel')){
+ if(s.faction&&(s.legend>=20||s.role==='citadel'||s.major)){
   // A hunt belongs to the captain who accepted it. Small escorts cannot
   // drag the prize to the other end of the world while the flagship is away.
-  s.personality=s.kind===20?'Marksman':s.kind===21?'Admiral':'Veteran'
+  s.personality=s.major?admiral(s).captain:s.kind===20?'Marksman':s.kind===21?'Admiral':'Veteran'
   const range=dist(s,f)
   if(g.dock==null&&active(f)&&enemy(g,s,f)&&(range<600||range<780&&g.t-s.lastHit<12)){
    s.focusId=f.id
@@ -118,7 +119,7 @@ export function autoBroadsides(g,s,near){
  if((nextScan.get(s)??0)>g.t)return
  nextScan.set(s,g.t+.16)
  for(const side of [-1,1]){
-  if(sideMode(s,side)!=='auto'||!batteryReadiness(g,s,side,g.decks).ready)continue
+  if(manualBattery.get(g)===side||sideMode(s,side)!=='auto'||!batteryReadiness(g,s,side,g.decks).ready)continue
   let target,range=maxGunRange(g.ammo)
   for(const b of near){
    if(b===s||!active(b)||!enemy(g,s,b)||raidsOn(g,b))continue
@@ -290,7 +291,7 @@ function passingMark(s,aim,leader,near){
  return pass||aim
 }
 
-function bombard(g,s,p,f,dt){
+export function bombard(g,s,p,f,dt){
  if(s.kind===20){trainKraken(g,s,f,p,dt,[s]);return}
  const gate={x:p.x,z:p.z+p.r*.28-1.7}
  const {aligned,side,distance}=broadside(s,p)

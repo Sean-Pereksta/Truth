@@ -13,7 +13,7 @@ function pair(i,j,x,z,angle,side=1){
 // bowsprit tip, lamps and gun muzzles, plus turrets on the balcony hulls.
 function model(s){
  const front=.677*s.length+.1,rear=.5*s.length+.85
- const gun=[8,12,16,17,18,19,21,22,32,33,34].includes(s.kind)?2.1:.8
+ const gun=[8,12,16,17,18,19,21,22,32,33,34,36,40,41,44,45,46].includes(s.kind)?2.1:.8
  return {w:s.beam*.5+gun,h:(front+rear)*.5,centre:point(s,0,(rear-front)*.5)}
 }
 function clear(a,b){
@@ -39,7 +39,7 @@ test('Every ship class can grapple every other class from either rail without de
   assert.ok(g.t>=g.winched,tag)
   const p=local(a,b),gap=p.x*side-(a.beam+b.beam)*.5
   assert.ok(Math.abs(p.z)<.33&&Math.abs(wrap(a.a-b.a))<.0061,tag)
-  const decorated=[8,12,16,17,18,19,21,22,32,33,34].some(k=>i===k||j===k)
+  const decorated=[8,12,16,17,18,19,21,22,32,33,34,36,40,41,44,45,46].some(k=>i===k||j===k)
   assert.ok(gap>=1.5&&gap<=(decorated?5.2:2.5),tag)
  }
 })

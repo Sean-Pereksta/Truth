@@ -1,5 +1,5 @@
-import {Group,Mesh,MeshLambertMaterial,CylinderGeometry,TorusGeometry,Vector3} from '../stonefall/three.module.js'
-import {hullHalf,mastLocations} from './ship.js'
+import {Group,Mesh,MeshLambertMaterial,CylinderGeometry,TorusGeometry,Vector3,InstancedMesh,Object3D,Color} from '../stonefall/three.module.js'
+import {hullHalf,boardingBlock} from './ship.js'
 import {castTime,clamp} from './voyage.js'
 import {grip} from './crew.js'
 
@@ -10,7 +10,18 @@ export function rigging(scene){
  const cord=new CylinderGeometry(1,1,1,7)
  const rope=new MeshLambertMaterial({color:0xdcb16b}),iron=new MeshLambertMaterial({color:0x535350})
  const ring=new TorusGeometry(.165,.05,6,12)
- const lines=[]
+ // A single draw covers all active lines, their whipping and loose ends.
+ const snag=new InstancedMesh(cord,new MeshLambertMaterial(),1200)
+ snag.name='Boarding lines';snag.frustumCulled=false;snag.count=0;snag.visible=false
+ scene.add(snag)
+ const sample=new Object3D(),tint=new Color(),low=new Vector3(),tail=new Vector3(),joint=new Vector3()
+ function length(a,b,r,color){
+  if(snag.count>=snag.instanceMatrix.count)return
+  span(sample,a,b,r)
+  sample.updateMatrix()
+  snag.setMatrixAt(snag.count,sample.matrix)
+  snag.setColorAt(snag.count++,tint.setHex(color))
+ }
  function span(segment,a,b,r){
   segment.position.lerpVectors(a,b,.5)
   segment.scale.set(r,a.distanceTo(b),r)
@@ -62,23 +73,36 @@ export function rigging(scene){
    span(wire,start,hook.position,.075)
   }
  }
- let used=0
- function begin(){
-  for(const line of lines)line.visible=false
-  used=0
- }
- function swing(s,m,z){
-  if(!lines[used]){
-   const line=new Mesh(cord,rope)
-   lines.push(line);scene.add(line)
-  }
-  const line=lines[used++]
-  line.visible=true
+ function begin(){snag.count=0;snag.visible=false}
+ function swing(s,target,m,z,side,p){
+  const source=s?.view?.parent?s:target
+  if(!source?.view?.parent)return
+  const home=source===s
+  // The working block follows the rig even as the receiving ship heels.
+  let attached=boardingBlock(source,home?side:-side,z,start)
+  if(!attached&&target?.view?.parent)attached=boardingBlock(target,-side,z,start)
+  if(!attached)return
   grip(m,hand)
-  const spar=mastLocations(s).reduce((a,b)=>Math.abs(a*s.length-z)<Math.abs(b*s.length-z)?a:b)
-  start.set(0,s.deck+(s.length*.55+6)*.66,spar*s.length)
-  s.view.localToWorld(start)
-  span(line,start,hand,.045)
+  grip(m,low,1)
+  if(p>.76){
+   // The lower hand lets go to brace for the landing.
+   low.subVectors(hand,start).normalize().multiplyScalar(.181).add(hand)
+  }
+  length(start,hand,.037,0xe6bb74)
+  joint.lerpVectors(hand,start,Math.min(1,.19/start.distanceTo(hand)))
+  length(hand,joint,.043,0xdeb476)
+  length(hand,low,.035,0xffd783)
+  const recoil=.13+.19*Math.sin(p*Math.PI)
+  tail.set(0,0,recoil).applyQuaternion(m.quaternion)
+  if(m.parent)tail.transformDirection(m.parent.matrixWorld).multiplyScalar(recoil)
+  tail.add(low);tail.y-=.511
+  joint.lerpVectors(low,tail,.49);joint.y-=.045
+  length(low,joint,.037,0xdeac65);length(joint,tail,.038,0xe9c277)
+  end.lerpVectors(tail,joint,.312)
+  length(tail,end,.057,0x70402a)
+  joint.lerpVectors(tail,end,.56);length(tail,joint,.06,0xd0944e)
+  snag.visible=snag.count>0
+  if(snag.visible)snag.instanceMatrix.needsUpdate=snag.instanceColor.needsUpdate=true
  }
  return {tow,begin,swing}
 }

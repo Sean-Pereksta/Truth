@@ -24,7 +24,7 @@ test('Only suitable hulls have davits and each boat is accessible from a free po
    continue
   }
   const seats=launchSeats(s)
-  const special=[2,3,5,2,4,6,1,2,2,4,5,6]
+  const special=[2,3,5,2,4,6,1,2,2,4,5,6,5,3,6,3,4,3,5,7,4,4,5,6]
   assert.equal(seats.length,special[kind-23]??(s.length>=54?2:1))
   assert.equal(new Set(seats.map(v=>[v.x,v.z].join())).size,seats.length)
   assert.equal(canJumpBoat(h),false)

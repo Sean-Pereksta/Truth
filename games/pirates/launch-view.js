@@ -59,6 +59,30 @@ function fitted(group,name,geo,shadow=true){
  return m
 }
 
+export function sweeps(){
+ const geometry=build('rowing sweep',({rod,face})=>{
+  rod(oak,[0,-.664,0],[0,1.59,0],.047,.035)
+  rod(teak,[0,-.693,0],[0,-.615,0],.055,.042)
+  for(const y of [-.076,.06,1.46])rod(hemp,[0,y,0],[0,y+.05,0],.062)
+  // Broad, shoal-draft blades with a wear strip on both faces.
+  for(const d of [-1,1]){
+   const edge=([x,y,z])=>[d*x,y,z]
+   for(const s of [-1,1]){
+    face(teak,edge([.029,1.42,0]),edge([.025,1.57,.095*s]),edge([.021,2.064,.117*s]),edge([.021,2.13,0]))
+    face(green,edge([.023,1.97,0]),edge([.022,1.97,.115*s]),edge([.021,2.046,.113*s]),edge([.023,2.046,0]))
+   }
+  }
+ })
+ const material=wood.clone()
+ material.side=T.DoubleSide
+ material.userData.shared=false
+ const batch=new T.InstancedMesh(geometry,material,16)
+ batch.name='Working sweeps'
+ batch.frustumCulled=false
+ batch.castShadow=batch.receiveShadow=true
+ return batch
+}
+
 // The bow narrows to a stem. The stern terminates in a square transom.
 const stations=[[-2.19,.025,.8],[-1.97,.256,.716],[-1.66,.478,.624],[-1.24,.655,.564],
  [-.72,.757,.531],[0,.81,.513],[.67,.797,.52],[1.26,.747,.545],[1.81,.628,.61],[2.15,.533,.661]]

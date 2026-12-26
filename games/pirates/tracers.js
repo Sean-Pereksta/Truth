@@ -117,9 +117,10 @@ export function createTracers(scene,g){
    const own=b.shooter?.hero||b.manual
    entry=pool[own?captain++%reserve:reserve+other++%(capacity-reserve)]
    if(entry.shot)active.delete(entry.shot)
-   entry.shot=b;entry.style=flightStyle(b);entry.start.copy(from)
+   entry.shot=b;entry.style=flightStyle(b);entry.start.copy(from);entry.passed=false
    if(!stopped)active.set(b,entry)
   }
+  if(!entry.passed&&b.ammo!=null&&!b.crewDamage&&b.ammo!==9&&b.ammo!==2&&g.flyby?.(b,from,to))entry.passed=true
   entry.end.copy(to);entry.age=0;entry.time=g.t
   if(stopped){active.delete(b);entry.shot=null}
   // Shore units resolve distant engagements without spawning physical balls.

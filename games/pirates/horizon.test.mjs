@@ -52,13 +52,14 @@ test('A culled ship keeps its rolling hit frame and returns on the next camera t
  }}
  function draw(){
   horizon.begin()
-  drawFleet(renderer,scene,camera,[{s,root,distant:true}],horizon,0)
+  drawFleet(renderer,scene,camera,[{s,root,distant:true,pending:8}],horizon,.7,.12)
   assert.ok(root.visible)
  }
  root.position.set(12,3,300)
  root.rotation.set(.14,.8,-.2)
  draw()
- assert.equal(root.matrixWorld.elements[14],300)
+ assert.equal(root.userData.detailTick,undefined)
+  assert.equal(root.matrixWorld.elements[14],300)
  assert.equal(child.matrixWorld.elements[14],0)
  const local=new Vector3(2,4,1)
  const hit=deckLocal(s,local.clone().applyMatrix4(root.matrix))
@@ -67,6 +68,7 @@ test('A culled ship keeps its rolling hit frame and returns on the next camera t
  camera.rotation.y=Math.PI
  draw()
  assert.deepEqual(shown,[false,true])
+  assert.equal(root.userData.detailTick,8)
  assert.equal(child.matrixWorld.elements[14],300)
  assert.ok(scene.getObjectByName('Distant sailors').count>0)
 })
@@ -112,4 +114,100 @@ test('Batched sailors skip bone traversal but retain live muzzles, aim and reloa
  renderer.render=()=>{throw Error('renderer interrupted')}
  assert.throws(draw,/renderer interrupted/)
  assert.equal(marksmen().length,3)
+})
+
+test('A second viewport can see the exact reloading marksman culled by a magnified camera',()=>{
+ const scene=new Scene(),root=new Group(),s=spawn({ships:[],serial:0},10,0,0)
+ root.userData.detail=2;scene.add(root);root.position.z=-65
+ const camera=new PerspectiveCamera(8,1,.06,2000),horizon=distantWatch(scene)
+ s.musketeers=4
+ deckCrew(root,s,2,.05,2)
+ const marks=()=>watchTargets(s).filter(v=>v.specialist)
+ const [a]=marks()
+ assert.ok(aimWatch(s,a,'fire'))
+ const seen=[]
+ const renderer={render(){scene.updateMatrixWorld();seen.push(a.actor.visible)}}
+ camera.rotation.y=Math.PI
+ drawFleet(renderer,scene,camera,[{s,root}],horizon,2)
+ assert.ok(marks().find(u=>u.actor===a.actor).reloading)
+ camera.rotation.y=0;camera.position.x=a.x;camera.position.y=a.y+1
+ drawFleet(renderer,scene,camera,[{s,root}],horizon,2)
+ assert.deepEqual(seen,[false,true])
+ assert.ok(marks().find(u=>u.actor===a.actor).reloading)
+ assert.equal(marks().length,4)
+})
+
+test('Switching from a distant silhouette to a scope keeps the skeletal muzzle and duty assignment',()=>{
+ const scene=new Scene(),root=new Group(),s=spawn({ships:[],serial:0},10,0,0)
+ root.userData.detail=2;scene.add(root);root.position.z=-70;s.view=root
+ const camera=new PerspectiveCamera(56,1.6,.06,2000),horizon=distantWatch(scene)
+ const renderer={render(){scene.updateMatrixWorld()}}
+ s.musketeers=4
+ deckCrew(root,s,2,.04,2)
+ const post=()=>watchTargets(s).find(v=>v.specialist)
+ const u=post()
+ assert.ok(aimWatch(s,u,'fire'))
+ camera.position.set(u.x,u.y+1,0)
+ function inspect(fov,z=0){
+  camera.fov=fov;camera.position.z=z;camera.updateProjectionMatrix()
+  drawFleet(renderer,scene,camera,[{s,root}],horizon,2)
+  assert.equal(post().actor,u.actor)
+  assert.ok(post().reloading)
+  return {geo:u.actor.children[0].geometry,tip:muzzle(u.actor)}
+ }
+ const far=inspect(56),zoom=inspect(7),wide=inspect(56)
+ assert.equal(far.geo,wide.geo)
+ assert.ok(far.geo.index.count*3<zoom.geo.index.count)
+ assert.ok(far.tip.distanceTo(zoom.tip)<1e-8&&wide.tip.distanceTo(zoom.tip)<1e-8)
+ assert.equal(inspect(56,-29).geo,far.geo)
+ assert.notEqual(inspect(56,-36).geo,far.geo)
+ assert.ok(Number.isFinite(zoom.tip.y))
+})
+
+test('A distant firing line gets the same real trigger and mid-reload pose the instant a scope returns',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ function sample(batched){
+  const root=new Group(),s=spawn({ships:[],serial:0},10,0,0)
+  root.userData.detail=1
+  root.position.set(44,1,-142);root.rotation.set(.17,.92,.13,'YXZ')
+  s.musketeers=4
+  const step=(t,coarse)=>deckCrew(root,s,t,.05,1,Infinity,coarse)
+  const post=()=>watchTargets(s).find(u=>u.specialist)
+  step(1,batched)
+  const u=post()
+  assert.ok(aimWatch(s,u,'aim',.1,1.25,true))
+  step(1.13,batched)
+  assert.ok(aimWatch(s,u,'aim',.19,1.19))
+  const tip=muzzle(u.actor)
+  assert.ok(aimWatch(s,u,'fire',.19,1.19))
+  step(1.67,batched)
+  step(1.73,false)
+  assert.equal(post().actor,u.actor)
+  assert.ok(post().reloading)
+  return [tip,muzzle(u.actor)]
+ }
+ const [a,b]=sample(false),[c,d]=sample(true)
+ assert.ok(a.distanceTo(c)<1e-8&&b.distanceTo(d)<1e-8,JSON.stringify({a,b,c,d}))
+ assert.ok(a.distanceTo(b)>.1)
+})
+
+test('A wide mast at the edge of a scope never clears real posts when the deck moves off-screen',()=>{
+ const scene=new Scene(),root=new Group(),s=spawn({ships:[],serial:0},4,0,0)
+ const camera=new PerspectiveCamera(6,1,.06,2500),horizon=distantWatch(scene)
+ s.musketeers=3
+ root.userData.detail=1
+ scene.add(root)
+ deckCrew(root,s,1,.05,1,Infinity,true)
+ const at=watchTargets(s).filter(v=>v.specialist)
+ const renderer={render(){scene.updateMatrixWorld()}}
+ const count=x=>{
+  root.position.set(x,-s.deck,-135)
+  horizon.begin()
+  drawFleet(renderer,scene,camera,[{s,root,batch:true}],horizon,1)
+  assert.deepEqual(watchTargets(s).filter(v=>v.specialist).map(v=>v.actor),at.map(v=>v.actor))
+  return scene.getObjectByName('Distant musketeers').count
+ }
+ assert.ok(count(0)>=at.length)
+ assert.equal(count(24),0)
+ assert.ok(count(0)>=at.length)
 })

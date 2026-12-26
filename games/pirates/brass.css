@@ -1,0 +1,652 @@
+/* Illustrated command pieces, over a weathered chart ground. All text
+   remains live, including costs, elapsed construction and pending orders. */
+.medallion,.ship-plate,.port-badge{
+ display:inline-block;flex:none;vertical-align:middle;aspect-ratio:1;
+ background-repeat:no-repeat;pointer-events:none;
+ filter:drop-shadow(0 2px 1px #00101eb0)
+}
+.medallion{width:29px;background-image:url("medallions.webp");background-size:400% 400%}
+.ship-plate{width:114px;aspect-ratio:448/318;background-image:url("catalog.webp");background-size:500% 700%}
+.port-badge{width:118px;height:87px;background-image:url("islands.webp");background-size:300% 300%}
+#panel .book-main .medallion{width:31px;margin-left:-4px}
+#panel .book-gold .medallion{width:25px}
+#panel .ship-link .medallion{width:49px}
+#panel .ship-banner .ship-plate{max-height:185px;width:auto;height:auto;max-width:100%;justify-self:center;align-self:center;aspect-ratio:448/318}
+#panel .ship-banner{grid-template-columns:minmax(180px,.96fr) 1.16fr 1fr}
+#panel .ship-banner .ship-plate{width:100%}
+#panel header.book .book-page.selected{background:linear-gradient(175deg,#ffedb6,#f4ca77 46%,#dc9c3e);border-color:#ffdf93;box-shadow:inset 0 0 0 2px #76502155,inset 0 2px 4px #fff2b6,0 2px 3px #0006}
+#panel:not([data-page=Tavern]) nav button .medallion{margin-right:5px;width:29px}
+#panel:is([data-page=Council],[data-page=Factions]) nav{background:linear-gradient(#12344880,#061b2dda),url("chart-water.webp") center 60%/cover}
+#panel:is([data-page=Council],[data-page=Factions]) nav button{height:49px;color:#f8ead0;font:600 13px system-ui;border-inline:1px solid #ffd48309}
+#panel:is([data-page=Council],[data-page=Factions]) nav button.on{
+ color:#ffde91;box-shadow:inset 0 -3px #ffcb68,inset 0 0 0 1px #ffcf6833;
+ background:linear-gradient(#588e830f,#f5c26933)
+}
+#panel:is([data-page=Council],[data-page=Factions]) nav button:hover{background-color:#d5a85525}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc button{
+ background:linear-gradient(172deg,#1f5162,#103246 92%);border-color:#96b4aa66;
+ box-shadow:inset 0 0 0 2px #07233899,inset 0 3px 0 #bdf3ef22,0 2px 2px #010e1e80;
+ text-shadow:0 1px 2px #052032
+}
+#panel article .cc button .helm-icon{vertical-align:-4px;width:18px;height:18px;color:#efca82}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc button:is(.active,.on){
+ color:#fff5b9;border-color:#e0bd71;background:linear-gradient(#17635f,#074040);
+ box-shadow:inset 0 0 0 2px #492e1c70,inset 0 -3px 0 #68dcb68c,0 1px 6px #021523
+}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc button:is(.buy,.gold){
+ color:#3a230e;text-shadow:0 1px #fff3bd91;
+ background:linear-gradient(173deg,#ffeab0,#f7c769 52%,#cf842d);border:1px solid #ffe3a0;
+ box-shadow:inset 0 0 0 2px #93521277,inset 0 0 4px 2px #ffffca88,0 2px 0 #613412,0 3px 4px #020e1b80;
+ border-radius:6px
+}
+#panel article .cc button.buy{
+ display:inline-flex;align-items:center;justify-content:center;gap:5px;
+ min-height:42px;padding:6px 14px
+}
+#panel article .cc button.buy .helm-icon{color:#603009;width:16px;margin:0}
+#panel article .cc button.buy .price{display:inline-flex;align-items:center;gap:2px;border-left:1px solid #8c581656;padding-left:7px;font-variant-numeric:tabular-nums}
+#panel article .cc button.buy .medallion{width:22px;filter:drop-shadow(0 1px 1px #52281294)}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc button.cancel{
+ background:linear-gradient(#612e31,#421f2a);border-color:#d783665c;
+ color:#ffd2b3;box-shadow:inset 0 0 0 2px #33142573,inset 0 3px #ef927b33
+}
+#panel article .cc .cancel .helm-icon{color:#ffac92}
+#panel article .cc button:enabled:active{transform:translateY(2px)}
+#panel article .cc button:disabled{opacity:.62;filter:saturate(.63)}
+#panel .cc .domain{
+ background:linear-gradient(92deg,#04243566,#0727338f 30%,#092632f0 69%),url("chart-water.webp") center/cover;
+ padding:0 16px 0 8px;border:1px solid #e7c17461;border-radius:6px;
+ box-shadow:inset 0 0 0 3px #0620337d;gap:15px
+}
+#panel .domain .domain-title{margin-right:auto;padding-block:10px}
+#panel .domain strong{font:italic 600 30px/1.12 Georgia}
+#panel .domain .domain-income{color:#ffdb92;font:600 15px system-ui}
+#panel .domain-income small{margin-top:3px}
+#panel .domain-income .medallion{width:22px;margin-right:7px}
+#panel .domain .choose-harbor{order:2}
+#panel .domain .choose-harbor select{max-width:130px}
+#panel .domain-tabs{display:grid;grid-template-columns:repeat(4,1fr);margin-block:9px 11px;gap:7px}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc .domain-tabs button{
+ display:flex;align-items:center;justify-content:center;gap:11px;padding:2px 8px;min-height:52px;
+ font:bold 17px Georgia,serif;border-color:#edc88566;
+ background:linear-gradient(170deg,#123f51de,#062032e8),url("chart-water.webp") 50%/cover
+}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc .domain-tabs button.active{
+ background:linear-gradient(150deg,#188783bc,#004047c9),url("chart-water.webp") 50%/cover;
+ border-color:#ffd272;box-shadow:inset 0 0 0 2px #0219268f,inset 0 0 0 3px #ffe39678,0 0 9px #ffbe4317
+}
+#panel .domain-tabs .medallion{width:43px}
+#panel .yard-berths{
+ padding:10px 14px 7px;background:linear-gradient(145deg,#081e2f,#041723);
+ border-color:#edc88569;box-shadow:inset 0 0 0 3px #020c18af,0 6px 14px #01101b88
+}
+.yard-total b{font:600 17px Georgia;color:#ffe3a5}
+.yard-berths .cc-meter{height:5px;margin:7px 0 1px;background:#153846}
+.yard-berths .cc-meter span{background:linear-gradient(90deg,#158586,#87eed6 99%,#fff7bf)}
+.berth{display:flex;gap:13px;align-items:center;min-height:51px}
+.berth+.berth{border-top:1px solid #bddbdd26}
+.berth .ship-plate{width:58px}
+.berth .cc-item{flex:1;padding-block:5px}
+.berth .cc-item b{color:#fff2d1;font:bold 16px Georgia}
+.berth-number{font:600 14px Georgia;text-align:center;width:24px;line-height:23px;color:#eec474;border:1px solid #efc78394;border-radius:50%}
+.yard-jobs .berth:first-child .berth-number{background:#0e5353;border-color:#8bc3ae}
+#panel .yard-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:start;margin:0}
+#panel .yard-tools>details{flex:1;margin:0;min-width:0}
+#panel .yard-tools>details[open]{flex-basis:100%}
+#panel:not(.chart-open) article .yard-tools details summary{
+ padding:4px 11px;display:flex;align-items:center;gap:8px;list-style:none;
+ color:#e8f3e8;background:linear-gradient(#144254,#0e3143);box-shadow:inset 0 0 0 2px #072434a6
+}
+#panel .yard-tools summary::-webkit-details-marker{display:none}
+#panel .yard-tools summary b{color:#96efdf;font-weight:500}
+#panel .yard-tools summary svg{margin-left:auto}
+#panel .yard-tools summary .medallion{width:36px}
+#panel .yard-tools details[open] summary svg{transform:rotate(180deg)}
+#panel .yard-catalog{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#panel .yard-hull{
+ gap:9px;padding:7px 11px;border:1px solid #dbbd854d;border-radius:6px;
+ background:linear-gradient(115deg,#01445680,#09273bef 49%,#061f31ee),url("chart-water.webp") center / cover
+}
+#panel .yard-hull .ship-plate{width:103px}
+#panel .yard-hull .ship-plate:hover{filter:none}
+#panel .yard-hull b{color:#ffe5a2;display:block;line-height:1.15;margin-bottom:3px}
+#panel article .yard-hull small{font:500 12px/1.4 system-ui;color:#d2e4de}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc .yard-hull button{min-width:91px;max-width:102px;flex-direction:column;gap:1px;line-height:1.1;padding:6px;font-size:13px}
+#panel article .cc .yard-hull .price{border:0;padding:0;font-weight:700}
+#panel article .cc .yard-hull .price .medallion{width:20px}
+#navigation #port-compass .medallion{width:50%}
+
+@media(max-width:920px){
+ #panel .yard-catalog{grid-template-columns:1fr}
+ #panel .yard-hull .ship-plate{width:92px}
+ #panel:not(.chart-open):not([data-page=Tavern]) article .cc .yard-hull button{min-width:105px}
+ #panel:not([data-page=Tavern]) nav button .medallion{width:23px;margin-right:2px}
+ #panel:is([data-page=Council],[data-page=Factions]) nav button{font-size:12px}
+ #panel .domain-tabs .medallion{width:35px}
+ #panel:not(.chart-open):not([data-page=Tavern]) article .cc .domain-tabs button{gap:7px;font-size:15px}
+ #panel .ship-banner .ship-plate{width:100%;max-height:none}
+}
+@media(max-width:790px){
+ #panel:is([data-page=Council],[data-page=Factions]) nav{display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}
+ #panel:is([data-page=Council],[data-page=Factions]) nav button{height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px}
+ #panel .cc .domain{gap:6px;padding:6px 10px}
+ #panel .domain .choose-harbor{order:-1;flex-basis:100%;justify-content:center}
+ #panel .domain .choose-harbor select{max-width:none;flex:1}
+ .port-badge{width:88px;height:67px}
+ #panel .ship-banner{grid-template-columns:.8fr 1fr 1fr}
+ #panel .book-main .medallion{width:26px}
+}
+@media(max-width:675px){
+ #panel:is([data-page=Council],[data-page=Factions]) nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #panel:is([data-page=Council],[data-page=Factions]) nav button{height:38px;flex-direction:row}
+ #panel .ship-banner{grid-template-columns:.69fr 1fr}
+ #panel .ship-link .medallion{width:35px}
+ #panel .ship-link{position:relative}
+ #panel .domain strong{font-size:24px}
+ #panel .cc .domain{display:grid;grid-template-columns:auto 1fr auto;gap:2px 9px}
+ #panel .domain .choose-harbor{grid-column:1/-1}
+ #panel .port-badge{grid-row:span 2;width:76px;height:60px}
+ #panel .domain .domain-title{padding:0}
+ #panel .domain .domain-income{grid-column:2;display:flex;gap:3px;align-items:center;flex-wrap:wrap;font-size:12px}
+ #panel .domain .domain-income small{font-size:11px;margin:0}
+ #panel .domain-income .medallion{width:17px;margin:0}
+ #panel .domain .upgrade{grid-row:span 2;grid-column:3;grid-row-start:1}
+ #panel .domain:has(.choose-harbor) .upgrade{grid-row-start:2}
+ #panel article .cc button.upgrade{flex-direction:column;gap:3px;min-width:82px}
+ #panel .domain .upgrade .price{padding-left:0;border:none}
+ #panel .domain .upgrade .helm-icon{display:none}
+ #panel .domain-tabs{gap:4px}
+ #panel:not(.chart-open):not([data-page=Tavern]) article .cc .domain-tabs button{
+  min-width:0;font:600 12px system-ui;flex-direction:column;gap:1px;padding:4px 2px
+ }
+ #panel .domain-tabs .medallion{width:33px}
+ #panel .yard-berths{padding:7px 9px}
+ .berth{gap:6px}
+ .berth .ship-plate{width:39px}
+ .berth-number{display:none}
+ .berth .cc-item{flex-wrap:nowrap;gap:4px}
+ .berth .cc-item b{font-size:14px}
+ .berth .cc-item .cc-buttons{flex-wrap:nowrap;gap:4px}
+ #panel .berth .cc-item button{white-space:nowrap}
+ #panel .berth .cc-item small{font-size:11px}
+ #panel .yard-total b{font-size:15px}
+ #panel .yard-tools{gap:5px}
+ #panel:not(.chart-open) article .yard-tools details summary{
+  padding:4px;gap:2px;font-size:12px;justify-content:flex-start
+ }
+ #panel .yard-tools summary svg{width:14px;margin:0 0 0 auto;flex:none}
+ #panel .yard-tools summary .medallion{width:26px}
+ #panel .yard-hull .ship-plate{width:79px}
+ #panel .yard-hull{padding:6px;gap:6px}
+ #panel:not(.chart-open):not([data-page=Tavern]) article .cc .yard-hull button{min-width:70px}
+}
+@media(max-width:570px){
+ #panel .book-main .medallion{display:none}
+ #panel .cc .domain .cc-kicker{font-size:10px;letter-spacing:.04em}
+ #panel .berth .cc-item .helm-icon{display:none}
+ #panel .cc .domain .domain-income small{flex-basis:100%}
+ #panel .ship-link .medallion{width:38px}
+ #panel .yard-hull small{font-size:11px}
+}
+@media(max-width:380px){
+ #panel .berth .ship-plate{display:none}
+ #panel .cc .port-badge{width:58px;height:47px}
+ #panel .domain .upgrade{min-width:65px}
+ #panel .yard-tools{display:grid;grid-template-columns:1fr}
+ #panel:is([data-page=Council],[data-page=Factions]) nav button .medallion{width:17px}
+ #panel .yard-hull .ship-plate{width:64px}
+}
+#panel:not(.chart-open) article .cc .yard-tools>details{margin:0}
+#panel article .cc .yard-hull button.buy .price,#panel article .cc .domain button.buy .price:only-child{padding:0;border:0}
+#panel .cc .yard-berths{margin-bottom:10px}
+
+.article-icon{background-image:url("equipment.webp")}
+#panel .stations .medallion{width:35px}
+#panel .ship-name h2{text-wrap:balance}
+#locker .lk-list .medallion{width:40px}
+#locker .lk-head{background:linear-gradient(110deg,#0320338c,#071928f2),url("chart-water.webp") center/cover}
+#locker .lk-center{
+ background:radial-gradient(ellipse at center,#1146549e,#041727e6),url("chart-water.webp") center/cover
+}
+#locker .lk-slots button{border:1px solid #c5b87e48;background:linear-gradient(155deg,#103749,#052032);border-radius:5px;box-shadow:inset 0 0 0 2px #0516257d}
+#locker .lk-slots button.on{border-color:#f7cc76;background:linear-gradient(135deg,#185750,#112e36)}
+#locker button:not(.on):enabled:hover{border-color:var(--gilt);filter:brightness(1.14)}
+#hud{--panel:linear-gradient(155deg,#092a3ae8,#031729ed);--line:1px solid #dfb86a91;--bar-size:70px}
+#hud #bars{border-radius:8px;box-shadow:inset 0 0 0 2px #041420a1,0 3px 9px #02151c74}
+#bars .vessel b{color:#ffebbf;font:600 16px Georgia}
+#bars .vessel .medallion{width:25px}
+#hud #bars .stores{margin:2px 0 0;font:550 12px system-ui}
+#bars .stores span{display:flex;align-items:center;gap:4px}
+.stores .medallion{width:20px}
+#hud #compass{background:linear-gradient(90deg,transparent,#031a2de0 14% 86%,transparent);padding:7px 35px}
+#hud #controls:not(:empty),#hud #tools:not(:empty){
+ padding:3px;border-radius:8px;gap:3px;box-shadow:inset 0 0 0 2px #011119,0 3px 12px #021b2985
+}
+#hud button.cmd,#hud #tools button.cmd{
+ background:linear-gradient(#164356d9,#092031ec);border-radius:5px;
+ border-color:#d3cd8742;box-shadow:inset 0 1px #c7fff31a;
+ grid-template-columns:auto auto;gap:1px 4px;height:59px;min-width:62px;padding:3px 8px
+}
+#hud .cmd+.cmd:before{content:none}
+#hud .sigil .medallion{width:31px}
+#hud .sigil.mirror .medallion{transform:scaleX(-1)}
+#hud .sigil svg{width:24px;height:24px}
+#hud .cmd.charging .medallion{opacity:.43;filter:saturate(.5)}
+#hud .sigil b{text-shadow:0 1px 2px #000}
+#hud .cmd .cap{color:#ffdf98;background:#031e30;border-color:#eaca8966}
+#hud #tools button.cmd{min-width:48px;height:49px;padding:2px 6px}
+#hud #tools .medallion{width:27px}
+#hud #tools button.cmd:not(:has(.cap)){grid-template-columns:1fr}
+#hud #tools .cmd .verb{font-size:11px}
+#hud :is(#tools,#controls) button.cmd:is(:hover,:focus-visible){
+ background:linear-gradient(#236763,#15414e);border-color:#fbda8a
+}
+#hud :is(#tools,#controls) button.cmd:is(:active,.holding){
+ background:linear-gradient(#997038,#613b22);border-color:#fee582
+}
+/* A raid and the battery menu share the right edge of the helm. Keep
+   the quick menu and its expanded list above the contextual launch. */
+#hud #helm-actions{top:calc(var(--inset) + 64px);right:var(--inset);display:flex;align-items:flex-end;flex-direction:column;gap:6px;z-index:3}
+#hud #quick:has([aria-expanded=true])+#send-boats{display:none}
+#hud #send-boats{
+ position:static;display:flex;align-items:center;text-align:left;gap:8px;min-height:46px;max-width:min(46vw,225px);
+ padding:6px 9px;background:linear-gradient(160deg,#17605e,#06293c);border:1px solid #ffd791ba;color:#fff2c6;
+ box-shadow:inset 0 0 0 2px #091c2d77,0 3px 8px #00132159
+}
+#send-boats .medallion{width:31px;flex:none}
+#send-boats>span{min-width:0}
+#send-boats b,#send-boats small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#send-boats small{color:#bdeadf;line-height:1.45;font-size:11px}
+#send-boats kbd{padding:2px 4px;background:#022033;border:1px solid #cea56877;font:600 11px system-ui;border-radius:4px}
+#hud #send-boats:is(:hover,:focus-visible){border-color:#ffdf90;filter:brightness(1.2)}
+#hud #send-boats:active{background:linear-gradient(#a9692b,#58391b)}
+#hud[data-input=touch] #send-boats kbd{display:none}
+@media(max-width:720px){
+ #hud #send-boats{gap:4px;padding:4px}
+ #send-boats .medallion{width:23px}
+ #send-boats b{font-size:11px}
+ #send-boats small{font-size:10px}
+}
+@media(max-width:720px) and (min-height:456px){
+ #hud #send-boats{margin-top:55px}
+ #hud #compass{width:max-content;max-width:94vw;padding-inline:12px}
+ #hud #compass small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #hud:not(.training) #callout{top:max(153px,22%)}
+ #hud:not(.training):has(#send-boats:not([hidden])) #callout:not(:empty){
+  left:var(--inset);transform:none;top:calc(var(--inset) + 153px);max-width:calc(54vw - 24px);
+  padding:6px 9px;text-align:center;white-space:normal
+ }
+}
+@media(min-width:378px) and (max-width:720px){
+ #hud[data-input=touch] #controls{max-width:calc(100% - 140px)}
+ #hud[data-input=touch] #controls:has(.cmd:nth-child(9)) button.cmd{flex-basis:17%;min-width:44px}
+}
+@media(max-width:377px){
+ #hud[data-input=touch] #controls:has(.cmd:nth-child(9)) button.cmd{flex-basis:26%}
+ #hud #bars .vessel{gap:3px}
+ #hud #bars .vessel b{font-size:12px}
+ #hud #bars .vessel .helm-icon{width:15px}
+}
+@media(max-width:349px){#hud #bars .vessel .helm-icon{display:none}}
+@media(min-width:560px) and (max-width:860px) and (max-height:455px){
+ #hud[data-input=touch] #combat:not(:empty){left:calc(50% + 62px);max-width:calc(100% - 148px)}
+}
+@media(min-width:595px) and (max-width:720px) and (max-height:455px){
+ #hud[data-input=touch] #controls button.cmd,
+ #hud[data-input=touch] #controls:has(.cmd:nth-child(9)) button.cmd{flex:1 1 44px;width:46px;min-width:44px;height:43px}
+}
+#hud #quick>button{padding:4px 10px;display:inline-flex;gap:5px;align-items:center;min-height:36px}
+#quick>button:before{margin:0}
+#quick>button .medallion{width:25px}
+#hud #deck-actions{background:linear-gradient(165deg,#0a3346f5,#021727fb);border-color:#edc989ab}
+#hud #deck-actions button{padding:6px 8px}
+#hud #deck-actions button+button{border-top:1px solid #fed89621}
+#hud #deck-actions .medallion{width:26px}
+#hud #combat:not(:empty){bottom:calc(var(--base) + 73px);font-size:13px;border-radius:6px;padding:7px 13px}
+#hud #markers button{background:#062435da;color:#fff4d6;border:1px solid #e1bd778f;font:600 12px system-ui;border-radius:5px;box-shadow:0 2px 5px #0022345c}
+#hud #markers button.foe{background:#481c1dd6;border-color:#ff9b6c;color:#ffdfbc}
+#hud #markers button.selected{border-color:#fff1ce;box-shadow:0 0 0 2px #ffb955a6}
+#hud #markers .sea-tag{display:flex;align-items:center;justify-content:center;gap:7px;box-sizing:border-box;min-height:0;padding:0 6px;overflow:hidden;white-space:nowrap}
+#hud #markers .sea-tag span{overflow:hidden;text-overflow:ellipsis}
+#hud #markers .sea-tag small{font-size:11px;font-weight:600;color:#c3ecec}
+#hud #markers .sea-tag.foe small{color:#ffdab1}
+#hud #markers .sea-tag.salvage{color:#ffe2a6;background:#311e10e0}
+#hud #markers .sea-tag.salvage small{color:#f3dea6}
+@media(max-width:720px){#hud #markers .sea-tag,#hud #markers .sea-tag small{font-size:10px}}
+#hud #markers button:hover{filter:brightness(1.2)}
+#hud #move button{border:1px solid #e1bd779e;box-shadow:inset 0 0 0 3px #05213293;background:linear-gradient(155deg,#205264d1,#082131dc);color:#ffdfa6}
+#hud #move button:active{background:#70532e}
+#hud[data-input=touch] :is(#controls,#tools) button.cmd{grid-template-columns:auto}
+#hud[data-input=touch] #controls button.cmd{min-width:50px;padding:1px 3px}
+#hud[data-input=touch] #tools button.cmd{min-width:44px;padding-inline:2px}
+@media(max-width:1000px),(max-height:530px){
+ #hud .sigil .medallion{width:25px}
+ #hud #tools .sigil .medallion{width:23px}
+ #hud #tools button.cmd{height:43px;min-width:35px;padding:3px 5px}
+ #hud #controls button.cmd{min-width:48px;height:48px;padding:1px 4px}
+ #hud #combat:not(:empty){font-size:12px;padding:5px 8px}
+ #hud #helm-actions{top:calc(var(--inset) + 56px)}
+ #hud #combat:not(:empty){bottom:calc(var(--base) + 61px)}
+ #hud #quick>button{font-size:12px;padding:2px 5px}
+ #hud #bars .stores{font-size:11px}
+ #hud #bars .stores .medallion{width:16px}
+}
+@media(max-width:720px){
+ #hud #compass{top:104px;padding:4px 22px}
+ #hud #bars{width:min(165px,43vw);padding:5px 7px}
+ #hud #bars .vessel b{font-size:13px}
+ #hud #bars .stores{gap:4px;justify-content:space-between}
+ #hud #bars .stores span{gap:2px}
+ #hud #bars .stores .medallion{width:14px}
+ #hud #tools:not(:empty){max-width:calc(55vw - 16px);gap:1px}
+ #hud #tools button.cmd,#hud[data-input=touch] #tools button.cmd{grid-template-columns:auto;min-width:25px;padding:0 3px;width:auto;flex:1}
+ #hud #tools .cmd .verb,#hud[data-input=touch] #tools .cmd .verb{font-size:9px}
+ #hud #tools .cmd:not(:has(.cap)) .verb{display:block}
+ #hud #helm-actions{top:calc(var(--inset) + 54px)}
+ #hud #controls,.destination{max-width:calc(100% - 12px)}
+ #hud #controls button.cmd{min-width:min(61px,17vw);height:46px;flex:1;padding-inline:3px}
+ #hud #controls .cmd .verb{font-size:10px}
+ #hud #controls .cmd .cap{font-size:10px;padding:2px;min-width:16px}
+ #hud[data-input=touch] #controls button.cmd{min-width:46px;width:23%;height:46px;flex:1 1 21%}
+ #hud[data-input=touch] #controls .cmd .verb{font-size:9px}
+ #hud #combat:not(:empty){bottom:calc(var(--base) + 109px);gap:2px 4px}
+ #panel .stations .medallion{width:27px}
+ #panel:not([data-page=Tavern]) nav button .medallion{margin-right:2px;width:20px}
+}
+@media(max-width:560px){
+ #panel:not([data-page=Tavern]):not([data-page=Council]):not([data-page=Factions]) nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;height:51px}
+ #panel:not([data-page=Tavern]):not([data-page=Council]):not([data-page=Factions]) nav button .medallion{width:26px}
+ #hud #bars .stores span:nth-child(3){display:none}
+}
+@media(max-width:360px){#hud #controls .cmd .verb{font-size:9px}}
+@media(max-height:455px){
+ #hud #controls .cmd .verb{font-size:9px}
+ #hud #combat:not(:empty){font-size:11px;bottom:calc(var(--base) + 54px)}
+ #hud #controls button.cmd{height:41px}
+ #hud #quick>button{min-height:28px}
+ #hud #compass{top:var(--inset)}
+ #hud #bars{padding-block:4px}
+ #hud #tools button.cmd{height:38px}
+ #hud #tools .cmd .sigil .medallion{width:21px}
+}
+
+#title{
+ background:linear-gradient(90deg,#031629f7,#051b30da 20%,#06283e75 37%,transparent 61%),
+ linear-gradient(0deg,#0213268c,transparent 28%,transparent 94%,#02102236);
+}
+#title section{
+ width:min(46%,730px);border:0;box-shadow:none;background:none;filter:drop-shadow(0 2px 14px #021424b3);
+ padding:18px 2vw
+}
+#title .crest{
+ width:clamp(135px,min(24vw,33dvh),310px);aspect-ratio:1.5;
+ background:url("crest.webp") center/contain no-repeat;margin:0 auto 4px;
+ filter:drop-shadow(0 4px 5px #06122085)
+}
+#title:has(.seats) .crest{display:none}
+#title .eyebrow{
+ font:640 clamp(9px,min(1vw,1.7dvh),14px) system-ui;letter-spacing:.29em;
+ color:#f0dba8;display:flex;align-items:center;justify-content:center;gap:10px
+}
+#title .eyebrow:before,#title .eyebrow:after{content:'';width:12%;border-top:1px solid #ffdb8f9c}
+#title h1{
+ margin:4px auto 0;letter-spacing:-.012em;font:700 clamp(52px,min(8.13vw,13.5dvh),124px)/1 Georgia;
+ background:linear-gradient(#ffe7a9 16%,#fff1c9 34%,#f8bf62 77%,#c08438);
+ background-clip:text;color:transparent;filter:drop-shadow(0 4px 0 #643417) drop-shadow(0 7px 6px #001724)
+}
+#title h2{
+ font-size:clamp(14px,min(1.89vw,3.75dvh),30px);letter-spacing:.154em;color:#fff3cd;
+ margin:8px auto min(4.5dvh,45px)
+}
+#welcome>button{
+ width:min(325px,97%);box-shadow:inset 0 0 0 2px #6642158c,inset 0 0 0 3px #ffdda38f,0 4px 8px #0016298f;
+ padding:7px 15px;display:flex;align-items:center;gap:14px;
+ font:bold 17px Georgia;letter-spacing:.015em;text-transform:none;
+ background:linear-gradient(168deg,#1f5265,#082538);border:1px solid #e0bc7b;border-radius:7px
+}
+#welcome>button:first-child{background:linear-gradient(175deg,#ffe5a3,#f5c167 54%,#d0913e);color:#382510}
+#welcome>button .medallion{width:43px}
+#welcome>button:after{content:'›';margin-left:auto;font:25px Georgia}
+#welcome>button:hover{transform:translateY(-1px);filter:brightness(1.09)}
+#title a{margin-top:9px;font:13px Georgia;letter-spacing:.03em;color:#ffdf9f}
+@media(max-aspect-ratio:85/100){
+ #title{align-items:flex-end;background:linear-gradient(0deg,#031727 22%,#041c2fe6 38%,transparent 61%)}
+ #title section{margin:auto auto 0;width:100%;padding-bottom:max(20px,env(safe-area-inset-bottom))}
+ #title .crest{width:min(37vw,17dvh);margin-bottom:4px}
+ #title .eyebrow{font-size:10px}
+ #title h1{font-size:clamp(48px,min(16vw,9dvh),88px)}
+ #title h2{font-size:clamp(14px,3.9vw,23px);margin:5px 0 14px}
+ #welcome>button{padding:4px 11px;width:min(84vw,320px)}
+ #welcome>button .medallion{width:37px}
+}
+@media(max-height:565px) and (min-aspect-ratio:85/100){
+ #title .crest{width:112px}
+ #title .eyebrow{display:none}
+ #title h1{font-size:min(9vw,13dvh)}
+ #title h2{font-size:min(2vw,3.5dvh);margin:3px 0 11px}
+ #title section{padding-block:8px}
+ #welcome>button{padding:4px 8px;font-size:14px;max-width:258px;margin-block:6px}
+ #welcome>button .medallion{width:30px}
+ #title a{margin-top:4px}
+}
+
+@media(max-width:720px){
+ #hud:not(.raising) #prize-ribbon{top:108px}
+ #hud:has(#prize-ribbon:not([hidden]))~#toast{top:192px;bottom:auto}
+}
+@media(max-height:460px){
+ #hud:not(.raising) #prize-ribbon{top:57px;max-width:260px}
+ #hud:has(#prize-ribbon:not([hidden]))~#toast{top:132px;bottom:auto}
+}
+#hud.raising>:not(#prize-ribbon):not(#injury){display:none!important}
+#hud.raising #prize-ribbon{top:4%}
+#hud.raising:before,#hud.raising:after{
+ position:absolute;left:0;width:100%;height:10%;pointer-events:none;content:"";
+ background:linear-gradient(#03132259,transparent)
+}
+#hud.raising:before{top:0}
+#hud.raising:after{bottom:0;transform:rotate(180deg)}
+/* Keep the award legible above spray and lit sails. */
+#prize-ribbon:not([hidden]){
+ position:absolute;top:clamp(76px,12vh,118px);left:50%;transform:translateX(-50%);
+ display:flex;align-items:center;gap:12px;padding:8px 19px;color:#fff2d4;pointer-events:none;
+ width:min(396px,94vw);box-sizing:border-box;z-index:6;text-align:left;
+ background:linear-gradient(106deg,#081827f5,#123e4ef7 47%,#071e2ef7);
+ border:1px solid #f1c571;border-radius:25px 5px;
+ box-shadow:0 6px 25px #00152285,inset 0 0 0 3px #04121d,inset 0 0 0 4px #b68c487a
+}
+#prize-ribbon .ship-plate{width:92px}
+#prize-ribbon .medallion{width:41px}
+#prize-ribbon>div{flex:1;min-width:0}
+#prize-ribbon small{color:#ffce76;letter-spacing:1.45px;font:800 10px system-ui;text-transform:uppercase}
+#prize-ribbon strong{display:block;font:bold italic 23px Georgia,serif;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#prize-ribbon span{color:#c4f0e6;font:600 12px system-ui}
+#prize-ribbon div i{height:4px;margin-top:7px;display:block;background:#001624;border-radius:3px;overflow:hidden}
+#prize-ribbon div i b{display:block;width:var(--raised);height:100%;background:linear-gradient(90deg,#3db9aa,#ffdd86)}
+@media(max-width:620px),(max-height:510px){
+ #prize-ribbon:not([hidden]){width:min(314px,93vw);gap:6px;padding:6px 12px;top:58px}
+ #prize-ribbon strong{font-size:18px}
+ #prize-ribbon small{font-size:9px}
+ #prize-ribbon .ship-plate{width:62px}
+ #prize-ribbon .medallion{width:29px}
+ #prize-ribbon span{font-size:10px}
+}
+
+.ship-plate.admiral{background-image:url("admirals.webp");background-size:400% 300%}
+#panel article .hunt-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#panel .hunt-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px}
+#panel .prize-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:19px 0 0;color:#76dbc5}
+#panel .prize-title strong{font:bold 25px Georgia,serif;color:#ffdfa2}
+#panel .prize-title+p{margin:6px 0 15px;color:#d2e5e4}
+#panel .prize-register{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#panel .prize-entry{
+ display:grid;grid-template-columns:39% 1fr;align-items:center;gap:5px 13px;
+ border-radius:7px;border:1px solid #dbae6577;padding:13px 17px 15px;overflow:hidden;
+ background:linear-gradient(133deg,#29717da1,#092437f2 69%),url("chart-water.webp") center/cover;
+ box-shadow:inset 0 0 0 3px #061a2999,0 3px 5px #010e1e77
+}
+#panel .prize-entry .prize-hull{
+ display:grid;grid-row:span 3;background:radial-gradient(ellipse,#ffdb8b47,transparent 68%);
+ align-self:stretch;align-items:center
+}
+#panel .prize-hull .ship-plate{width:100%;filter:drop-shadow(2px 5px 4px #0008)}
+#panel .prize-entry strong{display:block;font:700 21px Georgia,serif;color:#ffebbe;margin:2px 0}
+#panel .prize-entry small{display:block;color:#f3eddc;line-height:1.35;font-size:13px}
+#panel .prize-entry .prize-advice{color:#bedce0;margin:2px 0 6px}
+#panel .prize-entry .cc-kicker{color:#85dfca;font-size:11px}
+#panel .prize-entry .hunt-state{color:#ffda8d;font-weight:600;min-height:42px;display:flex;align-items:center;font-size:14px}
+#panel article .prize-entry button.gold .helm-icon{color:#6d360e;margin-right:5px}
+@media(max-width:950px){
+ #panel .prize-register{grid-template-columns:1fr}
+ #panel .prize-entry{grid-template-columns:minmax(90px,30%) 1fr}
+ #panel .prize-hull .ship-plate{max-width:205px;justify-self:center}
+}
+@media(max-width:610px){
+ #panel .hunt-tabs button{font-size:12px;flex-direction:column;gap:2px;line-height:1.2;padding:5px 1px}
+ #panel .hunt-tabs button .medallion{width:26px;margin:0}
+ #panel .prize-title strong{font-size:19px}
+ #panel .prize-title b{font-size:12px}
+ #panel .prize-entry{grid-template-columns:38% 1fr;padding:11px 12px;gap:7px 9px}
+ #panel .prize-entry .prize-hull{grid-row:span 1}
+ #panel .prize-entry strong{font-size:18px}
+ #panel .prize-entry .cc-kicker{font-size:10px;letter-spacing:.4px}
+ #panel .prize-entry .prize-advice,#panel .prize-entry button,#panel .prize-entry .hunt-state{grid-column:1/-1;margin:0}
+ #panel .prize-entry .hunt-state{min-height:25px}
+}
+
+/* Broadside sights belong to the active seat and leave the water clear. */
+#hud.training :is(#controls,#combat,#quick,#motion,#send-boats,.destination){display:none!important}
+#hud #battery-aim:not([hidden]){
+ position:absolute;z-index:6;bottom:calc(var(--base,10px) + 5px);left:50%;transform:translateX(-50%);
+ display:grid;gap:6px;box-sizing:border-box;width:min(575px,100% - 18px);padding:7px 10px 8px;
+ color:#fff7df;background:linear-gradient(112deg,#072637f5,#042236ed 50%,#05192df7);
+ border:1px solid #e9bd6b;box-shadow:0 4px 18px #05142088,inset 0 0 0 3px #061629,inset 0 0 0 4px #b985414f;
+ font:650 14px/1.22 system-ui;font-variant-numeric:tabular-nums;border-radius:12px;text-align:center
+}
+#battery-aim .shot-readout,#battery-aim .shot-actions{display:flex;gap:5px;align-items:center;justify-content:space-between}
+#battery-aim .shot-readout{min-height:37px}
+#battery-aim .shot-readout>*{flex:auto}
+#battery-aim .shot-readout strong{font:700 18px Georgia,serif;color:#ffdfa3}
+#battery-aim .shot-readout>[data-lay=state]{color:#ffbc89}
+#battery-aim.clear-shot .shot-readout>[data-lay=state]{color:#80f0d7}
+#hud #battery-aim button{
+ border:1px solid #548295;background:linear-gradient(#1c5261,#0e3345);border-radius:6px;color:#f5f3e6;touch-action:manipulation;
+ box-shadow:inset 0 1px #ffffff1e,0 1px 2px #031321aa;min-height:40px;flex:auto;
+ font:700 13px/1.15 system-ui;padding:5px 9px
+}
+#hud #battery-aim [data-lay=side]{display:flex;align-items:center;justify-content:center;gap:4px;background:transparent;border:none;box-shadow:none;font:700 17px Georgia,serif;color:#ffdfa3;padding:0}
+#hud #battery-aim [data-lay=side] .medallion{width:38px}
+#hud #battery-aim [data-lay=shot]{background:linear-gradient(#ffe2a0,#e5ac56);color:#362411;border-color:#ffde8f}
+#hud #battery-aim [data-lay=volley]{background:linear-gradient(#a23f25,#702619);border-color:#d39861}
+#hud #battery-aim [data-lay=close]{color:#ffe0a2;font-size:22px;flex:0 0 43px}
+#hud #battery-aim button:hover:enabled{filter:brightness(1.18)}
+#hud #battery-aim button:active:enabled{transform:translateY(1px);filter:brightness(.95)}
+#hud #battery-aim button:disabled{opacity:.6;filter:saturate(.36)}
+#battery-aim .shot-hint{font-size:12px;color:#c1d7df;white-space:pre-wrap}
+#battery-aim .shot-trim{
+ position:absolute;right:-64px;bottom:0;display:grid;place-items:center;gap:5px;
+ border-radius:9px;background:var(--panel);border:var(--line);box-shadow:0 3px 8px #061a3466;padding:4px
+}
+#hud #battery-aim .shot-trim button{width:44px;height:44px;font-size:23px;line-height:1;color:#f7d994}
+#battery-aim [data-lay=slider]{writing-mode:vertical-lr;direction:rtl;width:40px;height:clamp(74px,17vh,156px);pointer-events:auto;touch-action:none;accent-color:#efbe67;cursor:ns-resize;margin:0;padding:0}
+@media(max-width:738px),(pointer:coarse){
+ #hud #battery-aim:not([hidden]){width:min(520px,100% - 18px);font-size:12px}
+ #hud #battery-aim .shot-trim{right:-1px;bottom:calc(100% + 12px)}
+ #hud.training #move{bottom:156px;left:8px}
+}
+@media(max-width:520px){
+ #hud #battery-aim:not([hidden]){gap:4px;padding:7px}
+ #hud #battery-aim .shot-readout{display:grid;grid-template-columns:1.25fr 1fr 1.2fr;gap:3px}
+ #hud #battery-aim [data-lay=side]{min-height:31px;font-size:16px}
+ #hud #battery-aim [data-lay=side] .medallion{width:30px}
+ #hud #battery-aim .shot-actions button{min-height:45px;padding:4px 5px;font-size:12px}
+ #hud #battery-aim .shot-actions [data-lay=close]{font-size:20px}
+ #battery-aim .shot-hint{font-size:10px}
+}
+@media(max-height:510px){
+ #hud #battery-aim:not([hidden]){width:min(550px,100% - 290px);padding:5px 7px;left:54%;gap:2px;font-size:11px}
+ #hud #battery-aim .shot-trim{right:-64px;bottom:0}
+ #hud.training #callout{left:5px;top:98px;transform:none;max-width:26vw;font:italic 650 13px Georgia;text-align:center;white-space:normal}
+ #hud #battery-aim .shot-actions button{font-size:11px;padding:2px}
+ #hud #battery-aim [data-lay=side]{font-size:14px;min-height:28px}
+ #hud #battery-aim [data-lay=side] .medallion{width:27px}
+ #hud #battery-aim .shot-readout strong{font-size:14px}
+ #hud.training #move{bottom:12px}
+ #battery-aim .shot-hint{display:none}
+}
+@media(max-height:510px) and (max-width:712px){
+ #hud #battery-aim:not([hidden]){width:calc(100% - 166px);left:calc(50% + 52px)}
+ #hud #battery-aim .shot-trim{right:-7px;bottom:0;transform:translateX(73%)}
+ #hud #battery-aim .shot-readout{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+}
+
+/* Eleven command pennants around a live order and a neutral centre. */
+.crew-signals{
+ position:fixed;inset:0;z-index:800;display:grid;place-items:center;
+ background:radial-gradient(ellipse at center,#02131c44,#020e19bd);
+ touch-action:none;user-select:none
+}
+.signal-dial{
+ position:relative;width:min(95vw,95dvh,564px);aspect-ratio:1;container-type:inline-size;
+ border-radius:50%;border:2px solid #edc47a;
+ background:repeating-conic-gradient(#dfbd712c 0deg .45deg,transparent .5deg 3deg),
+ radial-gradient(#0f3444 35%,#a57641 35.5%,#092638 36%,#08202feb 68%,#c5914c 69%,#102330 70%);
+ box-shadow:inset 0 0 0 4px #061824,0 12px 52px #0008
+}
+.signal-dial button{
+ position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ transform:translate(-50%,-50%);font:700 clamp(9px,3cqi,15px)/1.06 system-ui, sans-serif;
+ gap:.6cqi;white-space:normal;min-height:0;padding:.4cqi;box-sizing:border-box;
+ color:#f7edce;background:linear-gradient(155deg,#1b4c5b,#092637 80%);
+ text-shadow:0 1px 2px #051421;border:1px solid #9b8050;
+ box-shadow:inset 0 0 0 2px #081f2a,0 3px 8px #0007;
+ border-radius:2.9cqi;cursor:pointer;touch-action:none
+}
+.signal-dial button[data-signal]{width:19.15%;height:16.4%}
+.signal-dial kbd{
+ position:absolute;top:1.13cqi;left:1.4cqi;font:bold clamp(9px,2.48cqi,12px)/1 system-ui;
+ color:#e3c287;background:none;border:0;box-shadow:none;padding:0
+}
+.signal-dial button .medallion{width:7.2cqi}
+.signal-dial button span{text-wrap:balance}
+.signal-dial button[aria-pressed=true]{
+ border-color:#63e8d9;box-shadow:inset 0 -3px 0 #40b7a5,inset 0 0 0 2px #071c28,0 1px 10px #65ffde4a
+}
+.signal-dial button.selected{
+ border-color:#ffeda9;background:linear-gradient(#ffe7a2,#edb858);
+ box-shadow:inset 0 0 0 2px #a47435,0 0 18px #f6b9556b;color:#0a2936;text-shadow:none
+}
+.signal-dial button.selected kbd{color:#744220}
+.signal-dial .signal-hub{
+ left:50%;top:50%;width:47%;aspect-ratio:1;gap:1.28cqi;
+ background:radial-gradient(#184651,#081e2e 78%);border-radius:50%;padding:3.4cqi;
+ box-shadow:inset 0 0 0 3px #081c26,inset 0 0 0 4px #937444;
+ font:500 clamp(10px,3cqi,15px)/1.24 system-ui;color:#deebed
+}
+.signal-hub strong{font:700 4.5cqi/1.04 Georgia,serif;color:#ffe2a1}
+.signal-hub small,.signal-hub b{font:700 clamp(9px,2.5cqi,13px)/1.1 system-ui;color:#89e3d5}
+.signal-hub small{letter-spacing:.15em;text-transform:uppercase;color:#edc379}
+.signal-hub b{max-width:90%}
+.signal-dial button:focus-visible{outline:2px solid #fff2c4;outline-offset:1px}
+#tools [data-do="key:o"],#tools [data-do="key:c"]{touch-action:none;-webkit-touch-callout:none}
+
+/* Practice starts a separate session and never replaces a voyage. */
+#welcome .practice-note{margin:0 auto 8px;color:#ffedbe;font:600 14px/1.35 system-ui}
+#welcome .encounter{text-align:left;gap:12px}
+#welcome .encounter:first-of-type{border-color:#91d9ca}
+#welcome .encounter span{flex:1}
+#welcome .encounter small{display:block;font:600 12px/1.3 system-ui;color:#a9e4db;margin-top:3px;letter-spacing:.025em}
+#welcome>button.practice-back{border:none;box-shadow:none;justify-content:center;font:600 14px system-ui;background:transparent;min-height:40px}
+#welcome>button.practice-back:after{content:none}
+#welcome>button:focus-visible{outline:3px solid #87efdb;outline-offset:3px}
+@media(max-height:715px){
+ #title:has(#welcome button:nth-of-type(4)) .crest{display:none}
+ #title h2{margin-bottom:14px}
+ #welcome .practice-note{font-size:13px}
+}
+@media(max-height:435px){
+ #title:has(#welcome .practice-note) h1,#title:has(#welcome .practice-note) h2{display:none}
+ #title .crest{display:none}
+ #welcome .encounter{min-height:46px}
+ #welcome .practice-note{margin-top:6px}
+}

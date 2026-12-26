@@ -1,3 +1,4 @@
+import {clearPosts} from './watch-bill.js'
 import {finishHunt} from './legends.js'
 import {begin,deploy} from './brawl.js'
 import {dist,clamp,bearing,active,flagship,hostile} from './voyage.js'
@@ -7,6 +8,7 @@ import {pathTo,landing,swingRoute,swingSample,freePoint,rescueParty} from './tra
 import {decorateSoldier} from './soldiers.js'
 import {gradeAt,fighterSkill} from './volunteers.js'
 import {dutyCounts} from './duties.js'
+import {flyColors} from './colors.js'
 import {climbTime} from './defenses.js'
 
 // Each member belongs to a particular ship and berth throughout the action.
@@ -483,7 +485,9 @@ export function awardPrize(g,f){
  flagship(g).xp++
  return true
 }
-export function commissionPrize(g,b,flag){
+export function commissionPrize(g,b,flag,raiders){
+ clearPosts(b,g.t)
+ flyColors(g,b,b.color,raiders)
  delete b.guard;delete b.raid
  if(b.kind===19)g.bossDead=true
  finishHunt(g,b,true)

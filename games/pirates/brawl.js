@@ -394,7 +394,7 @@ function hurt(f,u,v,power,shot,emit){
   }
   if(!shot&&u.hero&&u.attack?.weapon&&!blocked&&damage>0)u.attack.connected=true;
   if(v.hp===0){
-    emit('blood',v);
+    emit('blood',v,u);
     if(v.hero)return;
     if(v.foe)f.foes--;else f.allies--;
     if(!f.siege&&(!v.foe||!f.island)){

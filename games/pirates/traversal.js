@@ -166,13 +166,39 @@ export function climbRoute(h){
 export function climbStep(h,dt){
  const l=h.climb,s=h.host,H=nestHeight(s,l.i||0)
  if(s.parts?.nest>=1||s.parts?.[mastPart(s,l.i||0)]>=1){
-  h.climb=null;h.air={v:0,t:0};return
+  h.climb=null;delete h.ladderPose;h.air={v:0,t:0};return
  }
  l.p=clamp(l.p+dt*l.dir*Math.min(.56,8/H))
- h.a=0;h.y=s.deck+H*l.p;h.move=l.p<1?1:0
+ // The mast rail opens over the gap at 45 degrees. Move the boots back
+ // from the stringers and ease into the lookout at the last step.
+ const pitch=.36,z=mastLocations(s)[l.i||0]*s.length,rise=H*l.p
+ const low=smooth(rise/.61),high=smooth((rise-H+.86)/.86)
+ const top=s.deck+.35+pitch*Math.floor((H-.22-.35)/pitch)
+ h.x=l.base.x+(.64-l.base.x)*low
+ h.z=l.base.z+(z+1.02-l.base.z)*low-.38*high
+ h.a=0;h.y=s.deck+rise;h.move=l.p<1?1:0
+ if(l.p>0&&l.p<1)h.ladderPose={top,pitch,radius:.036,y:h.y,over:high,reach:low,phase:rise/(2*pitch)}
+ else delete h.ladderPose
  if(l.p<1)h.action='climb'
  else if(h.action==='climb')h.action='idle'
  if(l.p===0)h.climb=null
+}
+
+// One path for rescues, solo raids and the embarked assault crew. Let
+// the hands crest the rail, push up and swing a leg over before landing.
+const smooth=v=>{const a=clamp(v);return a*a*(3-2*a)}
+export function ladderFrame(height,lane,elapsed,duration,start=.42){
+ const grab=Math.min(.4,duration*.19),vault=Math.min(.83,duration*.32)
+ const reach=smooth(elapsed/grab)
+ const climb=clamp((elapsed-grab)/(duration-grab-vault))
+ const over=clamp((elapsed-duration+vault)/vault)
+ const tread=climb*(height+.36-start)
+ const rise=.018*Math.sin(tread*Math.PI*2/.35)*Math.sin(Math.PI*climb)
+ const cross=smooth((over-.17)/.64)
+ const y=start+tread+rise+.838*smooth(over/.43)-1.198*smooth((over-.55)/.45)
+ const rung=lane.x+lane.side*.38
+ return {x:rung+(lane.deck.x-rung)*cross,z:lane.z+(lane.deck.z-lane.z)*cross,y,
+  reach,over,climb,radius:lane.fixed?.061:.056,top:height+.68,phase:tread/.7}
 }
 
 export function splash(u,side){
@@ -180,16 +206,19 @@ export function splash(u,side){
  const pos=point(s,side*(hullHalf(s,z)+1.1),z)
  Object.assign(u,{swimming:{...pos,air:9+Math.max(0,u.hp)*.23,fall:0,y:s.deck},
   action:'jump',charging:false,attack:null,guarding:false,aiming:false,
-  route:null,swing:null,climb:null,air:null,onSteps:null,stair:null,level:0,move:1})
+  route:null,swing:null,climb:null,ladderPose:null,air:null,onSteps:null,stair:null,level:0,move:1})
 }
-export function knockedOverboard(f,u,dx,dz){
+export function clearsRail(u,dx,dz){
  const s=u.host
  if(!s?.deck||u.level||u.swimming||u.climb||u.onSteps||u.stair||u.mount||u.swing)return false
  const side=Math.sign(dx),end=u.x+dx
  if(side*u.x<=0||Math.abs(dx)<(railIntact(s,side,u.z+dz)?1.16:.85)||side*end<hullHalf(s,u.z+dz)-.22)return false
  const edge={x:side*(hullHalf(s,u.z)-.44),z:u.z}
- if(!clearLine(s,0,u,edge,.01,.19))return false
- splash(u,side);return true
+ return clearLine(s,0,u,edge,.01,.19)
+}
+export function knockedOverboard(f,u,dx,dz){
+ if(!clearsRail(u,dx,dz))return false
+ splash(u,Math.sign(dx));return true
 }
 // Swimmers keep a world position independent of the vessel they fell
 // from, so an escaping ship cannot tow them. Draw relative to its live
@@ -202,19 +231,31 @@ export function swim(u,ships,dt,t,steer=null){
  if(!p.climbing)for(const ship of ships){
   if(ship.sinking||ship.hp<=0||dist(p,ship)>ship.length*.55+48)continue
   for(const side of [-1,1])for(const frac of ladders(ship)){
-   const z=ship.length*frac,x=side*(hullHalf(ship,z)+.86),where=point(ship,x,z),d=dist(p,where)
+   const z=ship.length*frac,x=side*(hullHalf(ship,z)+.81),where=point(ship,x,z),d=dist(p,where)
    if(d<closest){aim={...where,ship,xLocal:x,zLocal:z,side};closest=d}
   }
  }
- if(p.climbing?.ship.sinking)p.climbing=null
- if(p.y<=0&&closest<1.42){p.climbing=aim;u.host=aim.ship}
+ if(p.climbing?.ship.sinking){
+  Object.assign(p,point(u.host,u.x,u.z),{climbing:null,y:Math.max(0,p.y),fall:0})
+  delete u.ladderPose
+ }
+ if(p.y<=0&&closest<1.42){
+  const {ship,xLocal:x,zLocal:z,side}=aim
+  const deck=freePoint(ship,0,x-side*1.82,z)
+  if(deck){
+   p.climbing={ship,x:x-side*.38,z,side,deck,t:0,fixed:true,duration:1.29+ship.deck*.386}
+   u.host=ship
+  }
+ }
  if(p.climbing){
-  const {xLocal,zLocal,side,ship}=p.climbing
-  p.y=Math.min(ship.deck,p.y+dt*4.4)
-  const x=xLocal-side*clamp((p.y-ship.deck+1.1)/1.1)*1.65
-  Object.assign(u,{x,z:zLocal,y:p.y,a:side*Math.PI/2,action:'climb',move:1})
-  if(p.y===ship.deck){
-   Object.assign(u,freePoint(ship,0,x,zLocal),{swimming:null,action:'idle',stun:.26,move:0})
+  const lane=p.climbing,{side,ship}=lane
+  lane.t+=dt
+  const pose=u.ladderPose=ladderFrame(ship.deck,lane,lane.t,lane.duration,-.71)
+  p.y=pose.y
+  Object.assign(u,{x:pose.x,z:pose.z,y:pose.y,a:side*Math.PI/2,action:'climb',phase:pose.phase,move:1})
+  if(lane.t>=lane.duration){
+   delete u.ladderPose
+   Object.assign(u,lane.deck,{y:ship.deck,swimming:null,action:'idle',stun:.26,move:0,phase:0})
    return 'aboard'
   }
   return
@@ -253,8 +294,13 @@ export function rescueParty(f,dt){
 }
 // Search the clear rail on each hull. A short launch run must stay outside
 // the hatch, and clear the entire rail corridor including pivot guns.
+const railCache=new WeakMap()
 function edgePoints(s,side){
- let pts=[]
+ const deck=solids(s)
+ let ends=railCache.get(deck)
+ if(!ends)railCache.set(deck,ends={})
+ if(ends[side])return ends[side]
+ const pts=ends[side]=[],masts=mastLocations(s)
  for(let i=0;i<146;i++){
   const z=(.235+(i%2?-1:1)*Math.ceil(i/2)*.008)*s.length
   // Stay forward of the wheel. A clear stern rail can be cut off from
@@ -262,8 +308,10 @@ function edgePoints(s,side){
   if(z>.30*s.length)continue
   const x=side*(hullHalf(s,z)-Math.min(s.beam*.19,1.84))
   if(Math.abs(x)<.75||support(s,0,x,z))continue
-  if(solids(s).some(b=>Math.abs(z-b.z)<b.d*.5+.39&&side*b.x+b.w*.5>Math.abs(x)-.35))continue
-  pts.push({x,z})
+  if(deck.some(b=>Math.abs(z-b.z)<b.d*.5+.39&&side*b.x+b.w*.5>Math.abs(x)-.35))continue
+  // A sailor needs room for the whole torso between the shrouds.
+  const penalty=masts.some(m=>Math.abs(z-m*s.length)<1.88)?6:0
+  pts.push({x,z,penalty})
  }
  return pts
 }
@@ -272,9 +320,9 @@ export function swingRoute(s,b,side,station){
  let best=null,score=Infinity
  for(const from of edgePoints(s,side))for(const to of dest){
   const dz=Math.abs(from.z-to.z)
-  const cost=station!=null?dz*2+Math.abs(from.z-station)*4:
-    dz*3+Math.abs(from.z-.235*s.length)+Math.abs(to.z-.235*b.length)
-  if(cost<score){best={from,to,target:b,p:0};score=cost}
+  const cost=from.penalty+to.penalty+(station!=null?dz*2+Math.abs(from.z-station)*4:
+    dz*3+Math.abs(from.z-.235*s.length)+Math.abs(to.z-.235*b.length))
+  if(cost<score){best={from:{x:from.x,z:from.z},to:{x:to.x,z:to.z},target:b,p:0};score=cost}
  }
  return best
 }
@@ -284,7 +332,15 @@ export function swingSample(s,b,from,to,p){
  let end
  if(s.view&&b.view)end=s.view.worldToLocal(b.view.localToWorld(new Vector3(to.x,b.deck,to.z)))
  else end={...local(s,point(b,to.x,to.z)),y:b.deck}
+ return swingArc(from,s.deck,end,p)
+}
+export function swingArc(from,height,end,p){
+ // Vault the first rail, let the rope take the weight through the
+ // middle, then extend for a landing on the moving receiving deck.
  const u=p*p*(3-2*p),arch=4*p*(1-p)
- const lift=(2.45+Math.abs(end.y-s.deck)*.67)*arch
- return {x:from.x+(end.x-from.x)*u,y:s.deck+(end.y-s.deck)*u+lift,z:from.z+(end.z-from.z)*u}
+ const rise=Math.abs(end.y-height)
+ const dip=.69*Math.sin(p*Math.PI)**8
+ const lift=(2.45+.67*rise)*arch-dip*Math.max(0,1-rise*.19)
+ return {x:from.x+(end.x-from.x)*u,y:height+(end.y-height)*u+lift,z:from.z+(end.z-from.z)*u}
+
 }

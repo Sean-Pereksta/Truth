@@ -1,7 +1,9 @@
+import {approach,seatAim,shipFrame,reportRail} from './boat-aim.js'
+import {safeLane} from './fire-lane.js'
 import {Vector3} from '../stonefall/three.module.js'
 import {active,ammo,clamp,dist,enemy,flagship,wrap} from './voyage.js'
 import {raidsOn} from './raid-boats.js'
-import {batteryReadiness,fire,fireMount,gunRange,siegeAim,siegeTarget,sideMode} from './battle.js'
+import {batteryReadiness,fire,fireMount,mountPath,gunRange,siegeAim,siegeTarget,sideMode} from './battle.js'
 import {assigned,operated,rackFor,loadedAmmo,deckGuns,gunLine,gunnerPost,mendParts,patterns} from './mounts.js'
 export {gunLine} from './mounts.js'
 import {freePoint} from './traversal.js'
@@ -10,7 +12,7 @@ const deg=Math.PI/180,up=new Vector3(0,1,0)
 const fireOrders=['Defend','Crew','Sails','Guns','Nearest','Hold']
 const atSea=(s,p)=>s.view?p.applyMatrix4(s.view.matrixWorld):
  p.applyAxisAngle(up,s.a).add(new Vector3(s.x,0,s.z))
-const low=v=>v.type==='mortar'?.46:v.type==='gatling'?-1.12:-.29
+const low=v=>v.type==='mortar'?.46:['gatling','light','heavy','repeater'].includes(v.type)?-1.12:-.29
 const high=v=>v.type==='mortar'?1.34:.54
 
 export function closestMount(h){
@@ -64,7 +66,33 @@ function clearLane(g,s,target,start,end,close){
  return true
 }
 
-const scanned=new WeakMap()
+const scanned=new WeakMap(),tracking=new WeakMap()
+function layGun(s,v,pivot,p,frame,spec){
+ const range=dist(pivot,p)
+ if(range<.2)return
+ const fall=mountPath(s,v,pivot,up).gravity
+ const length=spec.length+.02,speed=spec.speed
+ const dx=-Math.sin(s.a)*(s.speed||0),dz=-Math.cos(s.a)*(s.speed||0)
+ const direction=new Vector3()
+ let t=Math.max(.01,(pivot.distanceTo(p)-length)/speed)
+ if(v.type==='mortar'){
+  const disc=speed**4-fall*(fall*range*range+2*(p.y-pivot.y)*speed*speed)
+  if(disc<0)return
+  t=range/speed/Math.cos(Math.atan((speed*speed+Math.sqrt(disc))/(range*fall)))
+ }
+ // A moving gun adds the ship's velocity to a ball after it leaves the
+ // barrel. Solve flight from the muzzle, then train in the rolled deck frame.
+ for(let i=0;i<5;i++){
+  direction.subVectors(p,pivot)
+  direction.x-=dx*t;direction.z-=dz*t;direction.y+=.5*fall*t*t
+  if(v.type==='mortar')break
+  t=(direction.length()-length)/speed
+  if(t<=0||t>6)return
+ }
+ direction.transformDirection(frame)
+ return {t,yaw:Math.atan2(-direction.x,-direction.z),
+  elevation:Math.atan2(direction.y,Math.hypot(direction.x,direction.z))}
+}
 function automatic(g,s,b,dt,fight,fx){
  if(s.soldierOrder==='hold'||s.deckOrder==='Hold'||!s.crew||s.sinking||g.t<s.disruptedUntil)return
  if(s.kind===20){
@@ -83,7 +111,9 @@ function automatic(g,s,b,dt,fight,fx){
   return
  }
  const boarders=fight&&(fight.members||fight.units)?.filter(u=>u.host===s&&u.hp>0&&!u.level&&u.foe===!s.faction&&!(u.flight>0&&u.flight<1))
- if(!b&&!boarders?.length)return
+ const launches=approach(g,s)
+ if(!b&&!boarders?.length&&!launches)return
+ const frame=launches?.inverse||shipFrame(s)
  const experts=(s.squads?.musketeers||[]).filter(k=>['pirate','heavy','grenadier'].includes(k)).length+
   (s.soldierOrder==='guns'?Math.ceil((s.musketeers||0)/2):0)
  const list=deckGuns(s)
@@ -95,7 +125,10 @@ function automatic(g,s,b,dt,fight,fx){
   // Anti-boarding swivels wait for soldiers rather than wasting their
   // ready shot on the hull of an approaching ship.
   const close=v.defence||(s.deckOrder||(s.id===g.flag?'Defend':'Nearest'))==='Defend'
-  let p,ammunition
+  let p,ammunition,target
+  const {pivot}=gunLine(s,v)
+  const repel=s.soldierOrder==='boats'||s.defense==='repel'
+  const last=tracking.get(v)
   if(close&&boarders?.length){
    let d=42
    for(const u of boarders){
@@ -105,32 +138,51 @@ function automatic(g,s,b,dt,fight,fx){
    }
    ammunition=2
   }
+  if(launches&&!p&&(repel||!b||close||launches.near<42)&&v.type!=='mortar'){
+   target=seatAim(g,s,launches,pivot,Math.sign(v.x),Math.min(118,spec.speed*1.42),last,spec.speed,master?.96:.87,v)
+   if(target){
+    p=target.point
+    ammunition=spec.drum?loadedAmmo(v):spec.rack.includes(2)?2:spec.rack[0]
+   }
+  }
   if(!p){
+   tracking.delete(v)
    if(close||!b)continue
    const d=dist(s,b)
    if(d>Math.min(282,spec.speed*3)||d>100&&spec.rack[0]===2||d<50&&v.type==='mortar')continue
    const gun=s.deckOrder==='Guns',crew=s.deckOrder==='Crew',rig=s.deckOrder==='Sails'
    ammunition=rig?1:crew&&d<105?2:gun?7:spec.rack[0]
-   const lead=d/spec.speed*b.speed
+   const lead=d/spec.speed*(b.speed||0)
    p=new Vector3(b.x-Math.sin(b.a)*lead,rig?b.deck+8:crew?b.deck+1.1:gun?b.deck-1.7:2.34,b.z-Math.cos(b.a)*lead)
   }
-  const {pivot}=gunLine(s,v),range=dist(pivot,p)
-  const yaw=wrap(Math.atan2(pivot.x-p.x,pivot.z-p.z)-s.a)
-  if(!close&&Math.abs(wrap(yaw-v.base))>spec.autoArc)continue
-  const speed2=spec.speed*spec.speed
-  const disc=speed2*speed2-9.81*(9.81*range*range+2*(p.y-pivot.y)*speed2)
-  if(disc<0)continue
-  const elevation=Math.atan((speed2+(v.type==='mortar'?1:-1)*Math.sqrt(disc))/(range*9.81))
-  if(elevation<low(v)||elevation>high(v))continue
-  const turn=dt*(master?2.2:1.35)
-  v.yaw+=clamp(wrap(yaw-v.yaw),-turn,turn)
-  v.elevation+=clamp(elevation-v.elevation,-turn,turn)
-  if(Math.abs(wrap(yaw-v.yaw))>.025||Math.abs(v.elevation-elevation)>.025)continue
-  const {muzzle,dir}=gunLine(s,v)
-  if(!clearLane(g,s,b,muzzle,p,close))continue
+  const previous=v.load
   v.load=Math.max(0,rackFor(v).indexOf(ammunition))
-  fireMount(g,s,v,muzzle,dir,fx,master)
-  if(b&&!b.faction&&v.fired===g.t)b.underFireUntil=g.t+8
+  const aim=layGun(s,v,pivot,p,frame,spec)
+  v.load=previous
+  if(!aim)continue
+  const {yaw,elevation}=aim
+  if((!close||target)&&Math.abs(wrap(yaw-v.base))>spec.autoArc||
+    elevation<low(v)||elevation>high(v)){
+   if(target)reportRail(s,g.t,false)
+   continue
+  }
+  const turn=dt*(master?2.2:1.35)
+  v.yaw=wrap(v.yaw+clamp(wrap(yaw-v.yaw),-turn,turn))
+  v.elevation+=clamp(elevation-v.elevation,-turn,turn)
+  if(target){
+   const since=last&&last.epoch===s.fireEpoch&&last.key===target.key&&g.t-last.t<.52?last.since:g.t
+   tracking.set(v,{since,key:target.key,epoch:s.fireEpoch,t:g.t})
+   if(g.t-since<(master?.22:.36))continue
+  }
+  const limit=target?.009:.025
+  if(Math.abs(wrap(yaw-v.yaw))>limit||Math.abs(v.elevation-elevation)>limit)continue
+  const {muzzle,dir}=gunLine(s,v)
+  v.load=Math.max(0,rackFor(v).indexOf(ammunition))
+  const fired=fireMount(g,s,v,muzzle,dir,fx,master,(shot,cone,extra)=>
+   safeLane(g,s,shot,Math.min(shot.life,aim.t),{pivot:extra?null:pivot,frame,gun:v,cone}))
+  if(target)reportRail(s,g.t,fired)
+  if(!fired){v.load=previous;continue}
+  if(!target&&b&&!b.faction)b.underFireUntil=g.t+8
   if(!spec.drum)reload(g,v,master)
  }
 }
@@ -258,7 +310,7 @@ export function createOrdnance(g,c,fx,note){
    c.yaw=v.yaw+h.host.a;c.pitch=-v.elevation;c.precision=focus
    health=h.hp
   }
-  const scan=g.engaged&&g.t>7&&g.dock==null
+  const scan=(g.engaged||g.cuttings?.length)&&g.t>7&&g.dock==null
   // Limit independent gun decisions to ships that have detailed decks.
   for(const s of g.ships){
    if(!active(s)||g.controlsShip&&!g.controlsShip(s))continue

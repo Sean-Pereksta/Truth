@@ -26,6 +26,18 @@ const navalService=['Naval service',0,0,[0,1,2,4],1,1,0]
 const capitalService=['Capital battery',0,0,ammo.map((_,i)=>i),1,1,0]
 export const weapon=(s,v)=>s.faction&&s.rows>=2&&!s.artillery?
  (s.prizeOnly?capitalService:navalService):iron[typeOf(s,v)]
+// The trunnions sit inside the jamb. The same limit applies to the cast
+// barrel and the projectile, including mixed batteries and saved angles.
+const serviceArc=[-7,11],heavyArc=[-5,9],mortarArc=[-2,15],lightArc=[-8,13]
+export function batteryArc(s,v){
+ const kind=typeOf(s,v)
+ return kind===9||kind===13?mortarArc:kind===1||kind===7?lightArc:
+  kind===4||kind===10||kind===15?heavyArc:serviceArc
+}
+export function layAngle(s,v,angle){
+ const [low,high]=batteryArc(s,v)
+ return Math.max(low,Math.min(high,angle))
+}
 export const supports=(s,v,i)=>weapon(s,v)[3].includes(i)
 export const loads=s=>[...new Set([0,...Object.values(s.artillery||{})].filter(id=>id||Object.keys(s.artillery||{}).length<s.guns).flatMap(id=>iron[id][3]))].sort((a,b)=>a-b)
 export function refitGuns(g,s,side,row,index,id){

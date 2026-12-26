@@ -51,7 +51,7 @@ test('Every detail level flies the fleet ensign, including a captured Dread Flag
     for(const wind of [0,Math.PI/2,-Math.PI/2]){
      updateShip(model,s,5+wind,wind)
      const tip=new Vector3().fromBufferAttribute(position,position.count-2).applyQuaternion(m.quaternion)
-     assert.ok(tip.x>s.beam*.06&&tip.z>s.beam*.05,'visible from astern and abeam')
+     assert.ok(Math.abs(tip.x)>s.beam*.06&&tip.z>s.beam*.05,'visible from astern and abeam')
     }
    }
    const sails=d.sails.map(v=>v.mesh.geometry.attributes.color)

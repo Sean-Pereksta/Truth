@@ -7,13 +7,33 @@ import {loseSpecialist,gradeAt} from './volunteers.js'
 // Roster order matches the landing and rescue manifests. Once a passenger
 // is hit, keep physical seats stable even when a specialist leaves the boat.
 export const passengers=t=>(t?.crew||0)+(t?.musketeers||0)+(t?.assault||0)
+// A casualty leaves an empty seat. In an undamaged boat the last
+// occupied thwart carries the steering oar. Do not silently promote a
+// different rower while the same launch is underway.
+export function boatDuty(b,i){
+ const t=b.team,seat=b.seats?.[i]
+ if((seat?.team??roster(t,i))==='musketeers')return 'Marksman'
+ const last=b.steeringSeat??passengers(t)-1
+ return last>0&&(seat?.slot??i)===last?'Coxswain':'Rower'
+}
 const roster=(t,i)=>i<t.musketeers?'musketeers':i<(t.musketeers||0)+(t.assault||0)?'assault':'crew'
+// Keep the original seats through boarding and unloading. Animating
+// the steering sweep is independent of propulsion and steering authority.
+export function berthCrew(b){
+ const n=passengers(b.team)
+ if(n<2)return b
+ b.steeringSeat=n-1
+ b.seats=Array.from({length:n},(_,slot)=>({slot,team:roster(b.team,slot),hp:70}))
+ return b
+}
 export function seatPose(b,i,time){
  const slot=b.seats?.[i]?.slot??i,side=slot%2?1:-1
- const armed=i<b.team.musketeers,stroke=b.speed?Math.sin(time*4.8+b.id):0
+ const armed=i<b.team.musketeers,helm=boatDuty(b,i)==='Coxswain'
+ const stroke=b.speed?helm?.22*Math.sin(time*2.1+b.id):Math.sin(time*4.8+b.id):0
  const recoil=Math.max(0,Math.min(1,1-(time-(b.seats?.[i]?.hitAt??-1))/.25))
  const rows=Math.ceil((b.capacity||8)/2)
- return {slot,side,x:side*.39,z:((slot>>1)-(rows-1)/2)*Math.min(.95,3/(rows-1)),armed,stroke,recoil,lean:(armed?0:stroke*.13)+recoil*.19}
+ const z=((slot>>1)-(rows-1)/2)*Math.min(.95,3/Math.max(1,rows-1))
+ return {slot,side,x:side*.39,z,armed,helm,stroke,recoil,lean:(armed?0:stroke*.13)+recoil*.19}
 }
 export function leaveSeat(b,team,last=false){
  if(!b.seats)return
@@ -36,13 +56,55 @@ function box(x,y,z,w,h,d){
  }
  return lo
 }
-export function boatContact(g,a,b){
+// A boat can straddle two cells, a fast shot can cross several, and a
+// climber can be standing above the far gunwale. Bin extended footprints
+// once for a simulation time and a landing manifest. updateLandings gives
+// us a fresh manifest after moving the craft. No seats or hits are cached.
+const waterGrid=new WeakMap()
+const cell=x=>Math.floor(x/24),cellKey=(x,z)=>x+z*1048576,none=[]
+export function boatGrid(g){
+ const boats=g.cuttings
+ if(!boats||boats.length<9)return
+ const previous=waterGrid.get(boats)
+ if(previous?.time===g.t&&previous?.count===boats.length)return previous
+ const bins=new Map(),order=new Map()
+ for(let i=0;i<boats.length;i++){
+  const b=boats[i],span=b.along?7:3
+  order.set(b,i)
+  for(let x=cell(b.x-span);x<=cell(b.x+span);x++)for(let z=cell(b.z-span);z<=cell(b.z+span);z++){
+   const k=cellKey(x,z)
+   let list=bins.get(k)
+   if(!list)bins.set(k,list=[])
+   list.push(b)
+  }
+ }
+ const grid={bins,order,time:g.t,count:boats.length}
+ waterGrid.set(boats,grid)
+ return grid
+}
+export function nearBoats(g,a,b,margin=0,grid=boatGrid(g)){
+ if(!grid)return g.cuttings||none
+ const x0=cell(Math.min(a.x,b.x)-margin),x1=cell(Math.max(a.x,b.x)+margin)
+ const z0=cell(Math.min(a.z,b.z)-margin),z1=cell(Math.max(a.z,b.z)+margin)
+ if(x0===x1&&z0===z1)return grid.bins.get(cellKey(x0,z0))||none
+ if((x1-x0+1)*(z1-z0+1)>grid.count*.7)return g.cuttings
+ let result
+ for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
+  const list=grid.bins.get(cellKey(x,z))
+  if(!list)continue
+  if(!result)result=new Set()
+  for(const v of list)result.add(v)
+ }
+ return result?[...result].sort((a,b)=>grid.order.get(a)-grid.order.get(b)):none
+}
+export function boatContact(g,a,b,grid=null){
  if(!g.cuttings?.length)return
- const left=Math.min(a.x,b.x)-3,right=Math.max(a.x,b.x)+3
- const near=Math.min(a.z,b.z)-3,far=Math.max(a.z,b.z)+3
+ const left=Math.min(a.x,b.x),right=Math.max(a.x,b.x)
+ const near=Math.min(a.z,b.z),far=Math.max(a.z,b.z)
  let first,limit=Infinity
- for(const boat of g.cuttings){
-  if(boat.dock||boat.hp<=0||boat.x<left||boat.x>right||boat.z<near||boat.z>far)continue
+ for(const boat of grid?nearBoats(g,a,b,0,grid):g.cuttings){
+  const r=boat.along?7:3
+  if(boat.dock||boat.hp<=0||boat.x<left-r||boat.x>right+r||boat.z<near-r||boat.z>far+r)continue
   const model=boat.view,body=model?.parent&&model.userData.launch?.body
   if(body)inverse.copy(body.matrixWorld).invert()
   else inverse.makeRotationY(boat.a||0).setPosition(boat.x,boat.y||0,boat.z).invert()
@@ -120,6 +182,7 @@ export function strikeBoat(g,hit,shot,p,emit){
   return
  }
  const team=b.team
+ b.steeringSeat??=passengers(team)-1
  b.seats??=Array.from({length:passengers(team)},(_,slot)=>({slot,team:roster(team,slot),hp:70}))
  const person=b.seats[i],role=person.team
  const damage=shot.crewDamage??(small?shot.damage||70:[2,9].includes(shot.ammo)?55:140)
@@ -135,7 +198,7 @@ export function strikeBoat(g,hit,shot,p,emit){
   b.seats.splice(i,1)
   const falls=boatFalls(g)
   if(falls.length>=24)falls.shift()
-  falls.push({at:g.t,x:p.x,y:p.y,z:p.z,a:b.a||0,side:seat.side,color:b.color,slot:seat.slot,
+  falls.push({at:g.t,x:p.x,y:p.y,z:p.z,a:b.a||0,side:seat.side,color:b.color,slot:seat.slot,variant:(seat.slot*5+b.id)%6,armed:seat.armed,
    distance:shot.scoped?2.15:1.62})
   if(!passengers(team)){b.speed=0;b.abandonedAt=g.t}
  }

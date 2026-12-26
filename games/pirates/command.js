@@ -227,7 +227,7 @@ export function transferCommand(g,s){
   g.target=null
 }
 // Shipping contracts reserve local stock. Cancelled orders release reservations.
-function release(g,s){
+export function release(g,s){
   if(!s.freight)return
   const port=g.ports[s.boundHome?s.patrol:s.home]
   if(port)port.stock[s.freight.product]+=s.freight.qty

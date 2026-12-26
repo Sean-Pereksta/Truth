@@ -1,9 +1,10 @@
+import {surface,wetAt,sprayScale} from './swell.js'
 import {shellContact} from './sightline.js'
 import {wallRay} from './wall-ray.js'
 import {salvo,joinSalvo,salvoOf,impact as recordImpact} from './impact.js'
 import {engagePort,shoreImpact,shoreCover} from './coastal-fire.js'
-import {boatContact,strikeBoat} from './boat-combat.js'
-import {weapon,supports} from './batteries.js'
+import {boatGrid,boatContact,strikeBoat} from './boat-combat.js'
+import {weapon,supports,layAngle} from './batteries.js'
 import { active, breach, clamp, dist, enemy, breachDeck, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
 import { operated, deckGuns, gunLine, gunState, patterns, loadedAmmo } from './mounts.js'
@@ -93,30 +94,59 @@ function pellet(g,b,x,y,z){
 }
 // All shots enter the same swept ballistic simulation. A canister opens
 // into individual pellets at the muzzle, not an area effect at the target.
-function discharge(g,b,emit,k){
+export const shotCone=ammo=>ammo===9?.285:ammo===2?.135:0
+function discharge(g,b,emit,k,permit=null){
   const balls=g.balls??=[]
   const count=b.ammo===9?13:b.ammo===2?8:1
+  if(permit&&!permit(b,shotCone(b.ammo)))return false
   if(count===1)balls.push(b)
   else{
-    const cone=b.ammo===9?.285:.135
+    const cone=shotCone(b.ammo)
     const speed=Math.hypot(b.vx,b.vz)
+    const pending=permit?[]:null
     b.power*=2/count
     for(let i=0;i<count;i++){
       const angle=i?cone*random():0
-      pellet(g,b,b.vx-b.vz*angle,b.vy+(i?random()*speed*cone*.46:0),b.vz+b.vx*angle)
+      const x=b.vx-b.vz*angle,y=b.vy+(i?random()*speed*cone*.46:0),z=b.vz+b.vx*angle
+      if(pending){
+        if(i&&!permit({...b,vx:x,vy:y,vz:z},0,true))return false
+        pending.push(x,y,z)
+      }else pellet(g,b,x,y,z)
     }
+    if(pending)for(let i=0;i<pending.length;i+=3)pellet(g,b,pending[i],pending[i+1],pending[i+2])
   }
   if(k){
     const d=Math.hypot(b.vx,b.vy,b.vz)
     emit('cannon',{x:b.x,y:b.y,z:b.z},{x:b.vx/d,y:b.vy/d,z:b.vz/d,
       rotary:!!b.crewDamage,burn:b.ammo===3,scatter:count>1},k)
   }
+  return true
 }
 
 // The optional practice guide uses the same nominal muzzle, ship velocity
 // and gravity as a live shot. Only the live firing path rolls dispersion.
-export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0){
+export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0,elevation=null){
   const [speed,range,,aim,gravity]=load[ammo]
+  if(elevation!=null){
+    const elevationRad=layAngle(s,gun,elevation)*Math.PI/180
+    const pivot=.86*(s.beam<8?.63:1),reach=.803+pivot
+    const x=gun.portX+gun.side*(reach*Math.cos(elevationRad)-pivot)
+    const y=gun.portY+reach*Math.sin(elevationRad)
+    const rise=elevationRad+riseError*.43
+    const v=new Vector3(gun.side*Math.cos(yawError)*Math.cos(rise),Math.sin(rise),-gun.side*Math.sin(yawError)*Math.cos(rise))
+    const muzzle=new Vector3(x,y,gun.z),matrix=s.view?.matrixWorld
+    if(matrix){
+      muzzle.applyMatrix4(matrix)
+      v.transformDirection(matrix)
+    }else{
+      Object.assign(muzzle,point(s,x,gun.z))
+      v.x=gun.side*Math.cos(s.a+yawError)*Math.cos(rise)
+      v.z=-gun.side*Math.sin(s.a+yawError)*Math.cos(rise)
+    }
+    return {x:muzzle.x,y:muzzle.y,z:muzzle.z,vx:v.x*speed-s.speed*Math.sin(s.a),vy:v.y*speed,
+      vz:v.z*speed-s.speed*Math.cos(s.a),gravity,life:(range+22)/speed,faction:s.faction,
+      source:s.id,ammo,power:1,gun:gun.id}
+  }
   const height={hull:2.35,low:1.48,rig:11,crew:5.15,deck:5.4}[aim]
   const muzzle=point(s,gun.portX+gun.side*.8,gun.z)
   muzzle.y=gun.portY
@@ -128,18 +158,20 @@ export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0){
     gravity,life:(range+22)/speed,faction:s.faction,source:s.id,ammo,power:1,gun:gun.id}
 }
 
-function broadGun(g,s,gun,ammo,sight,emit,individual,targetFlag,report){
+function broadGun(g,s,gun,ammo,sight,emit,individual,targetFlag,report,elevation){
   const state=gunState(s,gun.id)
   delete state.queued
   if(!active(s)||!gunManned(s,gun)||g.t<s.disruptedUntil||state.ready>g.t)return
-  const spread=.009+(g.weather||0)*.016+.016*state.damage
-  const ball=broadPath(s,gun,ammo,sight,random()*spread,random()*spread)
+  const spread=(elevation!=null?.0028:.009)+(g.weather||0)*.016+.016*state.damage
+  const ball=broadPath(s,gun,ammo,sight,random()*spread,random()*spread,elevation)
   const spec=weapon(s,gun)
   ball.power*=spec[4]
   ball.breaker=spec[0]==='Fortress breaker'
   ball.targetFlag=targetFlag
   joinSalvo(ball,report)
   state.fired=g.t;state.ready=g.t+rate(s)*spec[5]*(1+.6*state.damage)
+  if(elevation==null)delete state.elevation
+  else state.elevation=layAngle(s,gun,elevation)
   state.ammo=ammo;state.angle=Math.atan2(ball.vy,load[ammo][0])
   const flash=individual||gun.index%Math.ceil(gun.count/5)===0
   discharge(g,ball,emit,flash?(ammo===4?1.22:.84):0)
@@ -197,9 +229,12 @@ export function siegeAim(s,target){
   return {yaw,elevation}
 }
 
+// Suppress only the battery under manual control. Never serialize a
+// held input, or an automatic battery could stay silent after loading.
+export const manualBattery=new WeakMap()
 export const sideMode=(s,side)=>s.sideOrders?.[side<0?'port':'starboard']||'command'
 
-export function fire(g,s,side,target,emit=noop,mode='full',range){
+export function fire(g,s,side,target,emit=noop,mode='full',range,elevation){
   if(s.kind!==20&&sideMode(s,side)==='hold')return (side<0?'Port':'Starboard')+' guns holding fire · O for Orders'
   if(!active(s)||s.crew<1) return 'No gun crews available'
   if(g.t<s.disruptedUntil)return 'Gun crews recovering'
@@ -259,8 +294,8 @@ export function fire(g,s,side,target,emit=noop,mode='full',range){
     if(i&&mode==='rolling'){
       gunState(s,gun.id).queued=true
       const queue=s.roll??=[]
-      queue.push(joinSalvo({id:gun.id,side,ammo,sight,targetFlag:target?.faction,time:g.t+i*Math.min(.135,3/available.length)},report))
-    }else broadGun(g,s,gun,ammo,sight,emit,mode!=='full',target?.faction,report)
+      queue.push(joinSalvo({id:gun.id,side,ammo,sight,elevation,targetFlag:target?.faction,time:g.t+i*Math.min(.135,3/available.length)},report))
+    }else broadGun(g,s,gun,ammo,sight,emit,mode!=='full',target?.faction,report,elevation)
   }
   if(fort)engagePort(g,target,{source:s.id,faction:s.faction})
   if(target?.deck&&!target.faction)target.underFireUntil=g.t+8
@@ -289,13 +324,13 @@ export function mountPath(s,v,muzzle,dir,scatter=0){
     faction:s.faction,source:s.id,ammo,power:spec.power,gun:v.id,top:true,manual:!!v.manual,siege:v.type==='siege'}
 }
 
-export function fireMount(g,s,v,muzzle,dir,emit=noop,pro=false){
+export function fireMount(g,s,v,muzzle,dir,emit=noop,pro=false,permit=null){
   if(s.faction&&!operated(s,v,g.t))return
   const spec=patterns[v.type]
   if(spec.drum&&(v.empty||v.ready>g.t||!v.rounds||v.damage>=1||!active(s)))return false
   const shot=mountPath(s,v,muzzle,dir,spec.drum?.005:v.manual?0:v.type==='siege'?.0015:pro?.004:.016)
   if(s.id===g.flag&&(v.manual||shot.siege))joinSalvo(shot,salvo(0))
-  discharge(g,shot,emit,Math.sqrt(shot.power))
+  if(!discharge(g,shot,emit,Math.sqrt(shot.power),permit))return false
   if(shot.siege)s.speed-=Math.min(1.55,Math.max(0,s.speed)*.3)
   v.fired=g.t
   if(spec.drum){
@@ -378,12 +413,12 @@ function hit(g,b,s,where,emit){
   const rotary=!!b.crewDamage, n=b.power, a=b.ammo
   const rigging=a===1||a===6, grape=a===2||a===9, heavy=a===4, shell=a===5||a===10
   const face=impactFace(s,b,where)
-  const above=b.y>s.deck+.4
+  const above=(where.height??b.y)>s.deck+.4
   // A square hit at close range is what makes heavy shot dangerous.
   const incidence=Math.abs(b.vx*Math.cos(s.a)-b.vz*Math.sin(s.a))/(Math.hypot(b.vx,b.vz)||1)
   const square=clamp((incidence-.52)/.4)
   const close=clamp((150-b.travel)/60)
-  const low=b.y<=2.7
+  const low=(where.height??b.y)<=2.7
   const crushing=heavy&&!above?close*square:0
   let damage=load[a][2]*(1+random()*.13)*n
   if(b.siege)damage*=10
@@ -435,7 +470,8 @@ function hit(g,b,s,where,emit){
       opening=strikePlank(s,plank,size,force,g.t)
     }
     if(a===3&&!opening)lit=igniteTimber(s,plank,plank,ignitionChance(b),breachDeck(s,plank))
-    burst=timberImpact(s,b,opening||{x,y,z},opening?.size||0)
+    const strike=opening?.cuts?.find(p=>p.burstAt===g.t&&p.z===z&&p.y===y)||opening
+    burst=timberImpact(s,b,strike||{x,y,z},strike?.size||0)
     if(opening&&b.siege)emit('spark',burst.p,burst.d,1.5)
   }else{
     const p=deckLocal(s,b)
@@ -443,6 +479,11 @@ function hit(g,b,s,where,emit){
     if(!overhead)p.x=(p.x<0?-1:1)*hullHalf(s,p.z,p.y)
     if(a===3)lit=burnWood(s,p,ignitionChance(b))
     burst=timberImpact(s,b,p,0,overhead?{x:0,y:1,z:0}:null)
+  }
+  if(!rotary&&!grape&&!rigging){
+    // Visual shock in ship space. No extra casualties, aim penalty or save event.
+    if(!s.impactCue)Object.defineProperty(s,'impactCue',{value:{},configurable:true})
+    Object.assign(s.impactCue,{x:where.x,z:where.z,y:where.height??b.y,t:g.t,scale:burst.d.radius||.36})
   }
   s.lastStriker=b.source;s.struckAt=g.t
   if(!b.faction) s.lastHit=g.t
@@ -482,14 +523,19 @@ function hullContact(s,b,from){
     if(height>.02&&!deckObstacles(s).some(r=>r.h>height&&Math.abs(p.x-r.x)<r.w/2&&Math.abs(p.z-r.z)<r.d/2))return
     return p
   }
-  // Once the skin is torn, sweep both faces of the hull. A round can
-  // enter a gap, hit crew inside and strike (or exit) the opposite side.
-  if(s.holes?.some(h=>!h.patched)&&from&&Math.max(from.y,b.y)<s.deck){
+  // Resolve the *first* strike in the heeling hull's coordinates, too.
+  // A fast ball may travel two planks into a ship in a single physics step.
+  // Once inside, keep tracing to the far wall without re-hitting the near side.
+  if(from&&Math.min(from.y,b.y)<s.deck+1.7+s.beam*.32){
     const a=deckLocal(s,from),z=deckLocal(s,b)
     if(Math.max(a.y,z.y)<s.deck){
       const t=shellContact(s,a,z)
-      if(!Number.isFinite(t))return
-      return {x:a.x+(z.x-a.x)*t,z:a.z+(z.z-a.z)*t,height:a.y+(z.y-a.y)*t}
+      if(Number.isFinite(t)){
+        return {x:a.x+(z.x-a.x)*t,z:a.z+(z.z-a.z)*t,height:a.y+(z.y-a.y)*t}
+      }
+      if(s.holes?.some(h=>!h.patched))return
+      if(Math.abs(z.z)>s.length*.5||Math.abs(z.x)>hullHalf(s,z.z,z.y))return
+      return {x:z.x,z:z.z,height:z.y}
     }
   }
   const p=local(s,b)
@@ -513,29 +559,43 @@ function hullContact(s,b,from){
 // dispersion, move a ship, spend a round or apply damage during a preview.
 export function flightTime(g,b){
   const speed=Math.hypot(b.vx,b.vz)
-  const sea=(b.vy+Math.sqrt(Math.max(0,b.vy*b.vy+2*b.gravity*b.y)))/b.gravity
+  const sea=b.gravity>0?(b.vy+Math.sqrt(Math.max(0,b.vy*b.vy+2*b.gravity*(b.y+3.3))))/b.gravity:Infinity
   const end=Math.min(b.life,sea),span=speed*end
   const ships=g.ships.filter(s=>active(s)&&dist(s,b)<span+s.length)
   const ports=g.ports.filter(p=>dist(p,b)<span+p.r*1.5+30)
   const start=new Vector3().copy(b),probe={...b}
-  const steps=Math.max(1,Math.ceil(span/1.3))
+  const boats=boatGrid(g)
+  const steps=Math.max(1,Math.ceil(span/1.3),Math.ceil(end*10))
   function sample(t){
     probe.x=b.x+b.vx*t;probe.z=b.z+b.vz*t;probe.y=b.y+(b.vy-.5*b.gravity*t)*t
   }
   function solid(){
     return ships.some(s=>hullContact(s,probe,start))||
-      probe.y<=18&&ports.some(p=>shoreCover(g,p,probe))
+      ports.some(p=>shoreCover(g,p,probe))
   }
   for(let i=1;i<=steps;i++){
     let a=(i-1)*end/steps,z=i*end/steps
     sample(z)
     probe.travel=z*speed
+    const wave=wetAt(g,start,probe,g.t+a,z-a)
     let fraction=deckContact(probe,start,ships)?.t??Infinity
-    if(g.cuttings?.length)fraction=Math.min(fraction,boatContact(g,start,probe)?.t??Infinity)
+    if(wave<=1){
+      // Refine the time on the parabola itself. A straight chord can put
+      // a shallow shot in the water slightly before its actual descent.
+      let lo=a,hi=z
+      for(let j=0;j<18;j++){
+        const t=.5*(lo+hi)
+        const y=b.y+(b.vy-.5*b.gravity*t)*t
+        if(y>surface(g,b.x+b.vx*t,b.z+b.vz*t,g.t+t))lo=t
+        else hi=t
+      }
+      fraction=Math.min(fraction,(hi-a)/(z-a))
+    }
+    if(g.cuttings?.length)fraction=Math.min(fraction,boatContact(g,start,probe,boats)?.t??Infinity)
     if(g.sightCrew)fraction=Math.min(fraction,g.sightCrew(probe,start))
-    if(probe.y<=19)for(const p of ports)
+    for(const p of ports)
       fraction=Math.min(fraction,wallRay(p,start.x-p.x,start.y,start.z-p.z,probe.x-p.x,probe.y,probe.z-p.z))
-    if(fraction<=1)return a+(z-a)*fraction
+    if(fraction<=1){z=a+(z-a)*fraction;sample(z)}
     if(solid()){
       for(let j=0;j<6;j++){
         const t=(a+z)*.5;sample(t)
@@ -544,24 +604,25 @@ export function flightTime(g,b){
       }
       return z
     }
+    if(fraction<=1)return z
     start.copy(probe)
   }
   return end
 }
 
-function impact(g,b,emit,nearby,ports,from){
-  if(b.y<=0){
-    b.y=0
-    emit('water',b,{x:0,y:1,z:0},.84)
-    return true
-  }
+function impact(g,b,emit,nearby,ports,from,water){
   for(const s of nearby){
     const p=hullContact(s,b,from)
     if(!p)continue
     hit(g,b,s,p,emit)
     return !b.rake
   }
-  if(b.y>18)return false
+  if(water){
+    const speed=Math.hypot(b.vx,b.vz)||1
+    emit('water',b,{x:b.vx/speed,y:1,z:b.vz/speed,shot:true,ammo:b.ammo,
+      steep:Math.min(1,Math.abs(b.vy)/speed),rotary:!!b.crewDamage},sprayScale(b))
+    return true
+  }
   for(const p of ports){
     if(Math.abs(b.x-p.x)>p.r+5||Math.abs(b.z-p.z)>p.r+27)continue
     if(p.id===b.coastId||!shoreImpact(g,p,b,emit))continue
@@ -619,7 +680,7 @@ export function shots(g,dt,emit=noop){
     for(const shot of s.roll){
       if(shot.time>g.t){s.roll[count++]=shot;continue}
       const v=gunsOnSide(s,shot.side).find(g=>g.id===shot.id)
-      if(v&&supports(s,v,shot.ammo))broadGun(g,s,v,shot.ammo,shot.sight,emit,true,shot.targetFlag,salvoOf(shot))
+      if(v&&supports(s,v,shot.ammo))broadGun(g,s,v,shot.ammo,shot.sight,emit,true,shot.targetFlag,salvoOf(shot),shot.elevation)
     }
     if(count)s.roll.length=count
     else delete s.roll
@@ -631,6 +692,7 @@ export function shots(g,dt,emit=noop){
   // Hash large fleets only while shots are in flight. Overlap each
   // hull into adjacent cells so crossing a boundary never drops a hit.
   const coast=coastalCells(g.ports)
+  const boats=boatGrid(g)
   const cells=g.ships.length>18&&g.balls.length>7?fleetCells(g):null
   let keep=0
   const from={x:0,y:0,z:0},start=new Vector3(),body=new Vector3()
@@ -649,6 +711,16 @@ export function shots(g,dt,emit=noop){
       b.y+=(b.vy-.5*b.gravity*h)*h
       b.vy-=b.gravity*h
       b.life-=h
+      // Stop the sweep at the first wave. A boat or plank lying in front
+      // of this point can still intercept the shot in its usual order.
+      const when=g.t-dt+j*h
+      const wet=wetAt(g,from,b,when,h)
+      let water=wet<=1
+      if(water){
+        b.x=from.x+(b.x-from.x)*wet
+        b.z=from.z+(b.z-from.z)*wet
+        b.y=surface(g,b.x,b.z,when+wet*h)
+      }
       const ports=coast.get(sector(Math.floor(b.x/160),Math.floor(b.z/160)))||empty
       if(ports.length){
         // Stop the body sweep at the first remaining course. The wall itself
@@ -658,6 +730,7 @@ export function shots(g,dt,emit=noop){
           t=Math.min(t,wallRay(p,from.x-p.x,from.y,from.z-p.z,b.x-p.x,b.y,b.z-p.z))
         }
         if(t<1){
+          water=false
           b.x=from.x+(b.x-from.x)*t
           b.y=from.y+(b.y-from.y)*t
           b.z=from.z+(b.z-from.z)*t
@@ -665,7 +738,7 @@ export function shots(g,dt,emit=noop){
       }
       const nearby=cells?cells.get(sector(Math.floor(b.x/64),Math.floor(b.z/64)))||empty:g.ships
       const cover=deckContact(b,from,nearby)
-      const boat=g.cuttings?.length?boatContact(g,from,b):null
+      const boat=g.cuttings?.length?boatContact(g,from,b,boats):null
       const contact=boat&&boat.t<(cover?.t??Infinity)?boat:cover
       if(contact){
         // Stop at the first fitting, boat or passenger. Deck crews and a
@@ -695,7 +768,7 @@ export function shots(g,dt,emit=noop){
         b.life=0;break
       }
       if(struck&&[5,8,10].includes(b.ammo))fragment(g,b,emit,1)
-      if((struck&&!(b.rake||b.ammo===7))||impact(g,b,emit,nearby,ports,from)){ b.life=0;break }
+      if((struck&&!(b.rake||b.ammo===7))||impact(g,b,emit,nearby,ports,from,water)){ b.life=0;break }
       if(b.life<=0) break
     }
     g.traceShot?.(b,start,endpoint,b.life<=0)

@@ -1,59 +1,21 @@
+import {caldera,chimneys} from './caldera.js'
+import {thicket,outcrop,herb,occlusion} from './gardens.js'
+import {terraces,belfry,balconies,developed,dock} from './settlement.js'
+import {block as ashlar,stoneTint,dressTower,weatherStone} from './ashlar.js'
+import {hasRedoubt,landmark} from './headlands.js'
+import {height,shore,floor,N} from './terrain.js'
+export {floor,shore} from './terrain.js'
 import {works,integrity,wallAt,square,mounted} from './fort.js'
 import * as T from '../stonefall/three.module.js';
 
 // Each harbour is deterministic. The town occupies a level terrace above the
 // beach and looks south onto the quay. Everything here is in island space.
-const {sin,cos,abs,min,max,hypot}=Math, TAU=2*Math.PI, QUAY=2.15, N=72;
+const {sin,cos,abs,min,max,hypot}=Math, TAU=2*Math.PI, QUAY=2.15;
 function random(seed) {
   let s=(seed+7)*37871;
   return ()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);
 }
 const ease=(a,b,x)=>{let f=min(1,max(0,(x-a)/(b-a)));return f*f*(3-2*f)};
-export function shore(p,x,z) {
-  const a=Math.atan2(x,z),f=p.id;
-  return hypot(x,z)/p.r+(0.043*sin(3*a+f)+0.034*sin(6*a-f)+0.015*cos(13*a+f))*ease(0,.44,1-cos(a));
-}
-function height(p,x,z) {
-  const r=p.r, u=x/r,v=z/r,k=p.id,d=shore(p,x,z);
-  if(d>1.12) return -5;
-  const crags=.55*sin(13*u+4*v+k)*cos(7*v-k)+.23*sin(23*v-20*u+k)+.1*cos(48*u+44*v);
-  const cliff=ease(.15,-.4,v)*ease(.96,.59,d);
-  const peak=1-min(1,hypot(u-.2*sin(k*6.67),v+.46)*1.78);
-  const base=QUAY+1.35*ease(.79,.64,d)-2.8*ease(.79,1,d)-4.35*ease(1,1.12,d);
-  const mountain=.15+.108*crags+(.23+.18*(k%5)/4)*peak;
-  let ridge=mountain;
-  switch(p.region){
-    case 1:ridge=.08+.07*crags+.92*peak-.29*ease(.71,.93,peak);break;
-    case 2:ridge=.02+.035*crags+.06*peak;break;
-    case 3:ridge=.12+.32*ease(.18,.27,mountain)+.17*crags;break;
-    case 4:ridge=.16+.21*peak+.065*sin(14*u+4*v+k);break;
-    case 5:ridge=mountain*1.28+.14*abs(sin(10*u+4*v+k));break;
-    case 6:ridge=.045+.053*crags+.12*peak;break;
-    case 7:ridge=mountain+.22*abs(sin(14*u-4*v+k))+.2*crags;break;
-  }
-  return base+r*cliff*max(.006,ridge)+
-    ease(.64,.84,abs(u))*ease(1,.81,d)*r*(.08+.038*crags);
-}
-// Static triangle corners are shared across probes by every soldier and
-// projectile. Fill only the portion of the height field actually visited.
-const grids=new WeakMap(),stride=N+1;
-function corner(p,grid,i,j){
-  const slot=(j+N/2)*stride+i+N/2;
-  if(abs(i)>N/2||abs(j)>N/2)return height(p,i*grid.step,j*grid.step);
-  const current=grid.heights[slot];
-  if(Number.isFinite(current))return current;
-  return grid.heights[slot]=height(p,i*grid.step,j*grid.step);
-}
-export function floor(p,x,z) {
-  let grid=grids.get(p);
-  if(!grid||grid.radius!==p.r||grid.region!==p.region||grid.id!==p.id){
-    grid={id:p.id,region:p.region,radius:p.r,step:2.28*p.r/N,heights:new Float64Array(stride**2).fill(NaN)};
-    grids.set(p,grid);
-  }
-  const a=x/grid.step,b=z/grid.step,i=Math.floor(a),j=Math.floor(b),u=a-i,v=b-j;
-  return (u+v<1?(1-u-v)*corner(p,grid,i,j):(u+v-1)*corner(p,grid,i+1,j+1))+
-    min(u,1-v)*corner(p,grid,i+1,j)+min(v,1-u)*corner(p,grid,i,j+1);
-}
 const towns=new WeakMap();
 const district=(i,j)=>i+4096*j;
 function indexTown(p,blocked){
@@ -70,30 +32,8 @@ function indexTown(p,blocked){
   towns.set(p,grid);
 }
 const neighborhood=(p,x,z)=>towns.get(p)?.get(district(Math.floor(x/4),Math.floor(z/4)));
-const rubbleFields=new WeakMap();
-// Settled fragments become low walkable cover. A two-metre lookup avoids
-// rescanning every fallen block on the island during a later siege.
-export function rubbleTop(p,x,z){
-  if(!p.rubble?.length)return -Infinity;
-  let field=rubbleFields.get(p.rubble);
-  if(!field){field={cells:new Map(),indexed:0};rubbleFields.set(p.rubble,field)}
-  while(field.indexed<p.rubble.length){
-    const rock=p.rubble[field.indexed++],radius=rock.gun?1.26:.82;
-    for(let i=Math.floor((rock.x-radius)/2);i<=Math.floor((rock.x+radius)/2);i++)
-      for(let j=Math.floor((rock.z-radius)/2);j<=Math.floor((rock.z+radius)/2);j++){
-        const k=district(i,j);
-        if(!field.cells.has(k))field.cells.set(k,[]);
-        field.cells.get(k).push(rock);
-      }
-  }
-  const terrain=field.cells.get(district(Math.floor(x/2),Math.floor(z/2)));
-  let top=-Infinity;
-  if(terrain)for(const rock of terrain){
-    const d=hypot(x-rock.x,z-rock.z);
-    if(d<=(rock.gun?1.26:.82))top=max(top,rock.y+(rock.gun?.57:.46)-.26*d);
-  }
-  return top;
-}
+import {rubbleTop} from './rubble.js'
+export {rubbleTop} from './rubble.js'
 const layouts=new WeakMap();
 // Reuse the same footprints for close detail, distant bombardment, bullets
 // and the AI, even when the port has never been streamed into the scene.
@@ -118,11 +58,12 @@ export function townLots(p){
     }
   }
   if(p.level>=2)lot(32,.71*r,.26*r,8.74,8.74,17.7+p.level*2,'beacon',1350);
+  terraces(p,lots)
   layouts.set(p,{radius:r,level:p.level,lots});
   return lots;
 }
 export function structureAt(p,x,z,y){
-  if(abs(x)<12||abs(x)>p.r*.82||z>p.r*.56+4||z< -5)return;
+  if(abs(x)<12||abs(x)>p.r*.82||z>p.r*.56+14||z< -5)return;
   for(const lot of townLots(p)){
     const {w,d,base,h,key,kind}=lot;
     const pad=y==null?.31:0;
@@ -142,6 +83,10 @@ export function buildingAt(p,x,z,y){
 export function ground(p,x,z) {
   if(wallAt(p,x,z)||structureAt(p,x,z))return null;
   if(abs(x)<2.8 && z>=p.r*.77 && z<=p.r+27) return QUAY;
+  if(developed(p)&&abs(z-p.r-.6)<1.8&&abs(x)<min(19.94,p.r*.23-.1)){
+    if(abs(x)>min(20,p.r*.23)-6.11&&abs(z+.24-p.r-.6)<.91)return null
+    return 2.124
+  }
   if(shore(p,x,z)>.977) return null;
   const y=floor(p,x,z);
   if(y<.18||abs(y-floor(p,x+1,z))>1.04||abs(y-floor(p,x,z+1))>1.04)return null;
@@ -236,13 +181,28 @@ class Batch {
       if(R)this.face(b0,b1,b,null,c);
     }
   }
-  add(root,shadow){
+  geometry(crags=false){
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(this.pos,3));
     g.setAttribute('color',new T.Float32BufferAttribute(this.col,3));
     g.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2));
     g.setIndex(this.index);g.computeVertexNormals();
-    const mesh=new T.Mesh(g,material(shadow));
+    if(!crags)return g
+    const rock=g.toNonIndexed()
+    const before=rock.attributes.normal.array.slice()
+    rock.computeVertexNormals()
+    const n=rock.attributes.normal
+    for(let i=0;i<n.count;i++){
+      const j=3*i,a=.16+.79*ease(.96,.62,Math.abs(n.getY(i)))
+      const x=before[j]*(1-a)+a*n.getX(i),y=before[j+1]*(1-a)+a*n.getY(i),z=before[j+2]*(1-a)+a*n.getZ(i)
+      const l=hypot(x,y,z)||1
+      n.setXYZ(i,x/l,y/l,z/l)
+    }
+    g.dispose()
+    return rock
+  }
+  add(root,shadow,crags=false){
+    const mesh=new T.Mesh(this.geometry(crags),material(shadow));
     mesh.castShadow=shadow;mesh.receiveShadow=true;root.add(mesh);
   }
 }
@@ -251,27 +211,59 @@ export function makeIsland(p,detail){
   const root=new T.Group(), coast=new Batch(), town=new Batch(), blocked=[];
   const rng=random(p.id), r=p.r, n=detail?N:22, step=r*2.28/n;
   const palette=[
-    [0x68a943,0x98856c,0xffdfa2],[0x798644,0x4e3d42,0x76666a],
+    [0x7eaf40,0x998b83,0xffdfa2],[0x798644,0x4e3d42,0x76666a],
     [0x487f45,0x5f6851,0xd2ac66],[0x80a34e,0xdacfb2,0xffedc0],
     [0xbe9349,0xb86e43,0xf6c575],[0x57784a,0x888188,0xcebf98],
     [0x84b453,0xc58975,0xffdbbf],[0x444c52,0x413745,0x857a85]
-  ][p.region]||[0x68a943,0x98856c,0xffdfa2];
-  const ash=p.region===1||p.region===7,dry=p.region===4,pine=p.region===5||p.region===7;
+  ][p.region]||[0x659c44,0x9a8d85,0xffdfa2];
+  const ash=p.region===1||p.region===7||p.id===3,dry=p.region===4,pine=p.region===5||p.region===7;
+  if(p.id===3)palette.splice(0,3,0x697f37,0x694645,0xc98557)
+  if(p.id===5)palette.splice(0,3,0x427738,0x9c885f,0xd9c372)
+  if(p.id===6)palette.splice(0,3,0x89b547,0xcfa580,0xffe8bb)
+  const lots=townLots(p)
   const [grass,rock,sand]=palette.map(tint),path=tint(0xe5b976);
   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
     const x=(i-n/2)*step,z=(j-n/2)*step,y=height(p,x,z),d=shore(p,x,z);
     const steep=hypot(height(p,x+1,z)-y,height(p,x,z+1)-y);
     const t=grass.clone().lerp(rock,ease(.36,1,steep)).lerp(sand,ease(.68,.84,d+sin(x)*.025));
     const veins=sin(x*.14+z*.05)*cos(.17*z)+.51*sin(x*.408-z*.415);
-    t.multiplyScalar(.95+.13*veins);
-    if(p.region===1&&y>.39*r)t.lerp(tint(0xb34526),ease(.39,.52,y/r));
+    if(steep>.46&&y>4){
+      const layer=sin(.32*x+.09*z+.08*y)+.59*cos(.41*x-.21*z+.14*y)
+      const shade=ash?0x493449:dry?0xa56040:0x625875
+      t.lerp(tint(shade),ease(.6,1.32,steep)*(.37-.19*layer))
+      t.lerp(tint(ash?0x925049:0xfedabc),ease(.44,1.3,layer)*.45)
+      t.multiplyScalar(.97+.123*layer)
+    }
+    t.multiplyScalar(.99+.13*veins);
+    if(ash&&y>.28*r)t.lerp(tint(0x453640),ease(.28,.47,y/r));
+    if(p.id===3){
+      const rim=hypot(x/r+.136,z/r+.43)
+      t.lerp(tint(0xff6425),ease(.157,.09,rim))
+      t.multiplyScalar(.91+.17*sin(Math.atan2(x+.136*r,z+.43*r)*24+y*.165))
+    }
     if(p.region===5)t.lerp(tint(0xe4edfa),ease(.39,.57,y/r+.08*veins));
     const road=max(ease(5.5,2.8,abs(x))*ease(.13,.24,z/r)*ease(.81,.74,z/r),ease(7,2,abs(z-.53*r))*ease(.67,.32,abs(x)/r));
     t.lerp(path,road*.95);
+    if(d<.82&&z>0){
+      let edge=1000
+      for(const lot of lots){
+        if(p.buildingDamage?.[lot.key]>=lot.hp)continue
+        const a=abs(x-lot.x)-lot.w*.5,b=abs(z-lot.z)-lot.d*.5
+        edge=min(edge,max(a,b))
+      }
+      const sandpath=ease(4.4,1.14,edge)
+      t.lerp(path,sandpath*.87)
+      t.multiplyScalar(1-.48*ease(2.8,-.96,edge))
+    }
+    if(hasRedoubt(p)){
+      const at=landmark(p)
+      const under=max(abs(x-at.x)-(p.id===4?16:14),abs(z-at.z)-6)
+      t.multiplyScalar(1-.58*ease(3.69,-.59,under))
+    }
     const a=coast.v(x,y,z,t,(.86+.21*rng()+sin(x*.6)*sin(z*.7)*.05)*(.6+.4*ease(-.5,.8,y)));
     if(i<n&&j<n&&d<1.15+2/n)coast.index.push(a,a+n+1,a+1,a+1,a+n+1,a+n+2);
   }
-  coast.add(root,false);
+  const shadow=occlusion(coast,step,n)
   const box=town.box.bind(town),tube=town.tube.bind(town),face=town.face.bind(town);
   const oak=0x835132, tar=0x452c22, iron=0x282c31, cream=0xffefcb, gold=0xedb756, stone=0xc8b495;
   const block=(x,z,w,d,top=height(p,x,z)+4,surface='wood')=>blocked.push([x,z,w/2+.32,d/2+.32,top,surface]);
@@ -288,6 +280,7 @@ export function makeIsland(p,detail){
       if(z-4>start&&z<end-4)for(const q of [0,1])tube([x,2.85-.33*q,z-2*q],[x,2.52+.33*q,z-2-2*q],.044,.044,0xd5ac70,4);
     }
   }
+  dock(p,town,detail)
   function flag(x,y,z,h){
     tube([x,y,z],[x,y+h,z],.12,.07,tar,5);
     const w=min(5,h*.68);
@@ -337,10 +330,11 @@ export function makeIsland(p,detail){
   const paint=pine?[0xbd905b,0xc59075,0xffefcb,0x878687]:
     p.region===3?[0xfffaf0,0xf4eedf,0x7cbcd9]:[0xf4ce8d,0xffedca,0xe5896a,0x70b3aa,0xe4ac63,0xfff0d4];
   const roofs=[0xac4b2c,0xce6436,0x8a3e2d,0x49767a,0xbc5035];
-  const style=random(933+p.id);
+  const style=random(933+p.id),flues=[];
   const stylePick=xs=>xs[Math.floor(style()*xs.length)];
-  function cottage({x,z,w,d,h:tall,hp,key,kind}){
-    const y=height(p,x,z)-.3,f=y+tall,front=z+d*.5;
+  function cottage(lot){
+    const {x,z,w,d,h:tall,hp,key,kind}=lot
+    const y=lot.base,f=y+tall,front=z+d*.5;
     const render=stylePick(paint),tile=stylePick(roofs),trim=stylePick([0x285c53,0x903c28,0x334956,0x335756]);
     const damage=p.buildingDamage?.[key]||0;
     if(damage>=hp){
@@ -348,8 +342,10 @@ export function makeIsland(p,detail){
       for(let n=0;n<5;n++)box(x+cos(n*2)*w*.37,y+.54,z+sin(n*2)*d*.38,.78,.61,.94,tar);
       return;
     }
+    if(lot.style==='tower'){belfry(town,p,lot,detail);return}
     box(x,y+tall/2-.5,z,w,tall+1,d,damage>hp*.5?0x827466:render);
-    if(kind==='warehouse')for(let i=-1;i<=1;i++)box(x+i*1.06,y+.76,front+.4,.94,.97,.86,oak);
+    balconies(town,lot,detail,render)
+    if(kind==='warehouse')box(x-w*.33,y+.76,front+.77,.94,.97,.86,oak);
     if(kind==='barracks')flag(x+w*.32,f+.96,z,3.6);
     const ridge=f+(dry?.39:pine?d*.58:min(2.85,d*.35));
     for(const s of [-1,1]){
@@ -374,13 +370,15 @@ export function makeIsland(p,detail){
     if(tall>6||pine){
       box(x+w*.26,ridge+.1,z-.48,.89,2.1,.96,stone);
       box(x+w*.26,ridge+1.21,z-.48,1,.17,1.1,tar);
+      if((key+p.id)%3===1&&flues.length<7)flues.push([x+w*.26,ridge+1.29,z-.48])
     }
-    if(tall<=6){
+    if(tall<=6&&kind!=='warehouse'){
       for(let i=0;i<7;i++){
         const a=x+(i-3.5)*.47,b=a+.48,c=i%2?trim:cream;
         face([a,y+2.95,front+1.52],[b,y+2.95,front+1.52],[b,y+3.74,front],[a,y+3.74,front],c);
       }
     }
+    if(kind==='warehouse')return
     box(x,y+1.56,front,1.67,3.08,.16,tar);
     for(let i=-2;i<=2;i++)box(x+i*.29,y+1.42,front+.1,.265,2.8,.12,trim);
     box(x+.45,y+1.64,front+.22,.19,.16,.13,gold);
@@ -391,7 +389,7 @@ export function makeIsland(p,detail){
       for(let i=-5;i<=5;i++)box(x+i*w*.1,y+4.37,front+1,.095,1,.11,oak);
     }
   }
-  for(const lot of townLots(p))if(lot!==beacon)cottage(lot);
+  for(const lot of lots)if(lot!==beacon)cottage(lot);
   for (const s of [-1,1]){
     const x=s*6.87, z=r*.53, y=height(p,x,z);
     const stripe=s>0?0x178c8a:0xc84a30;
@@ -474,51 +472,60 @@ export function makeIsland(p,detail){
     flag(3.92,QUAY,start,9);
   }
 
-  // The ridge has broad facets. Use a ring fan for cliff boulders, small
-  // shrubs and tree crowns, with a darker horizon-facing side on each.
-  function boulder(x,y,z,w,h,d,col,k){
-    const c=tint(col), start=town.v(x+.12*w,y+h,z-.14*d,c,1,.25,.25);
-    for(let i=0;i<k;i++){
-      let a=TAU*i/k;
-      town.v(x+w*cos(a),y+.37*h,z+d*sin(a),c,.87+sin(a)*.15,.25+.18*cos(a),.25+.18*sin(a));
-      town.v(x+.86*w*cos(a),y-.5*h,z+.83*d*sin(a),c,.52,.25+.23*cos(a),.25+.23*sin(a));
-    }
-    for(let i=0;i<k;i++){
-      let a=start+1+2*i,b=start+1+2*((i+1)%k);
-      town.index.push(start,b,a,a,b,b+1,a,b+1,a+1);
-    }
-  }
+  function boulder(...args){outcrop(town,...args)}
   function palm(x,y,z,h,angle){
     const bend=sin(angle)*h*.21, top=x+bend;
-    const cells=detail?5:1;
+    shadow(x+.31,z-.15,2.64,2.4,.56)
+    const cells=detail?7:1;
     const pnt=t=>[x+t*t*bend,y+h*t,z];
     for(let i=0;i<cells;i++){
       let a=i/cells,b=a+1/cells;
-      if(detail)tube(pnt(a),pnt(b),.26-.1*a,.21-.1*b,i%2?0x8e5b38:0xa37248,5);
+      if(detail)tube(pnt(a),pnt(b),.379-.16*a,.34-.16*b,i%2?0x8e5b38:0xa37248,6);
       else face([x-.21,y,z],[x+.21,y,z],[top+.12,y+h,z],[top-.12,y+h,z],oak);
     }
     if(detail){block(x,z,.41,.41);boulder(top,y+h-.38,z,.58,.61,.56,0x805435,6)}
     for(let i=0;i<(detail?11:6);i++){
-      const a=i*2.399+angle,f=i%3, spread=(.43+.07*sin(i)-.048*f)*h, color=[0x368140,0x54a142,0x83b647][f];
+      const a=i*2.399+angle,f=i%3, spread=(.54+.073*sin(i)-.058*f)*h, color=[0x237342,0x609d33,0xb1c341][f];
       const pt=(t,cross,droop)=>[top+cos(a)*t*spread-sin(a)*cross,y+h+spread*(sin(t*2.76)*.42+(.26*f-.55)*t*t)-droop,z+sin(a)*t*spread+cos(a)*cross];
       if(detail){
-        for(let j=0;j<4;j++){
-          const a=j*.25,b=a+.25;
-          for(let s of [-1,1])face(pt(a,0,0),pt(b,0,0),pt(b,s*(.085+.54*sin(b*3.1)),.16),pt(a,s*(.17+.54*sin(a*3.1)),.23),color,s>0?.96:.77);
+        const width=h*.09
+        for(let j=0;j<5;j++){
+          const a=j*.2,b=a+.2
+          const edge=(u,s,f)=>pt(u,s*width*(.061+sin(u*3.13))*f,.267*f)
+          for(const s of [-1,1]){
+            face(pt(a,0,0),pt(b,0,0),edge(b,s,1.09),edge(a,s,.84),color,s>0?1.12:.78)
+            if(j>0&&j<4)face(edge(a-.01,s,.7),edge(a+.053,s,1.13),edge(b-.018,s,1.27),null,color,1.14)
+          }
         }
       } else face(pt(.03,0,0),pt(.46,-.88,.2),pt(1,0,0),pt(.46,.88,.2),color);
     }
   }
+  // Hilltop walls, turrets and standards belong to ramparts(). Its
+  // collision and mesh both follow the surviving blocks on each course.
+  function canopy(x,y,z,w,flower=0){
+    thicket(town,x,y,z,w,detail,flower)
+    shadow(x,z,w*1.42+1,w*1.29+1,.41)
+  }
+  function rocky(x,y,z,w,h,d,color){
+    boulder(x,y,z,w,h,d,color,detail?8:5,p)
+    shadow(x,z,w*1.38,d*1.38,.39)
+  }
+  const volcanic=(x,y,z)=>p.id===3&&(y>.203*r||hypot(x+.136*r,z+.43*r)<r*.38)
+  const inside=(x,z,w)=>lots.some(q=>abs(x-q.x)<w+q.w*.5&&abs(z-q.z)<q.d*.5+w)
+  const fort=hasRedoubt(p)?landmark(p):null
+  const atop=(x,z)=>fort&&abs(x-fort.x)<(p.id===4?19:16)&&abs(z-fort.z)<9.7
   for(let i=0;i<(detail?115:27);i++){
     const a=rng()*TAU,d=.54+.42*rng(),x=cos(a)*d*r,z=sin(a)*d*r;
     const y=height(p,x,z);
-    if(y<.33 || (abs(x)<.5*r && z>0) || (z>0&&z<r*.59&&abs(x)<r*.7)
+    if(y<.33 || atop(x,z)||volcanic(x,y,z)||inside(x,z,r*.06)||(abs(x)<.5*r && z>0) || (z>0&&z<r*.59&&abs(x)<r*.7)
       || (p.level>=2 && hypot(x-.71*r,z-.26*r)<11))continue;
     const radius=r*(.026+rng()*.062);
-    if(i%4===0 || y>r*.21||ash && i%3!==0)
-      boulder(x,y,z,radius,radius*(.64+rng()*1.71),radius*.83,rock,detail?7:4);
-    else boulder(x,y,z,radius*.96,radius*1.2,radius*.83,i%2?0x356645:0x598241,detail?6:4);
-    if(detail)block(x,z,radius*1.58,radius*1.36);
+    if(i%4===0||ash&&i%3!==0){
+      const h=radius*(.53+rng()*.94)
+      rocky(x,y-.17,z,radius,h,radius*.83,rock)
+      if(!ash&&y>.1*r)canopy(x,y+h*.67,z,radius*.83)
+    }else canopy(x,y,z,radius*.97)
+    if(detail)block(x,z,radius*1.48,radius*1.29,y+radius*.82,'stone');
   }
   if(!pine)for(const sign of [-1,1]){
     const z=r*.651,x=sign*9.3;
@@ -526,24 +533,104 @@ export function makeIsland(p,detail){
   }
   for(let i=0;i<(detail?45:15);i++){
     const a=rng()*TAU,d=.61+.31*rng(),x=cos(a)*r*d,z=sin(a)*r*d,y=height(p,x,z);
-    if(y<.53 || abs(x)<7 || (z>0 && z<.59*r && abs(x)<.69*r)
+    if(y<.53 || atop(x,z)||volcanic(x,y,z)||inside(x,z,1.12)||abs(x)<7 || (z>0 && z<.59*r && abs(x)<.69*r)
       || (p.level>=2 && hypot(x-.71*r,z-.26*r)<7))continue;
-    const h=5.6+4.4*rng();
+    const h=8.1+6.8*rng();
     if(pine){
       tube([x,y-1,z],[x,y+h*.65,z],.3,.14,tar,4);
       tube([x,y+1,z],[x,y+h*1.32,z],h*.37,0,0x3e6e54,6);
       if(detail)block(x,z,.47,.47);
-    }else if(p.region===2){
+    }else if(p.region===2||p.id===5){
       for(let j=0;j<5;j++){
         const b=a+TAU*j/5;
         tube([x+1.6*cos(b),y-1,z+1.6*sin(b)],[x,y+2.1,z],.15,.25,tar,5)
       }
       tube([x,y,z],[x,y+h*.55,z],.48,.3,oak,5);
-      boulder(x,y+h*.43,z,h*.48,h*.42,h*.45,0x285a35,7);
-      boulder(x+.73,y+h*.6,z,h*.32,h*.46,h*.33,0x508a3d,7);
+      canopy(x,y+h*.563,z,h*.469);
       if(detail)block(x,z,2.2,2.2)
     }else if(!dry||i%3===0)palm(x,y-.57,z,h,a);
   }
+  const grove=random(1328+p.id)
+  if(!dry&&!pine)for(let i=0;i<(detail?104:34);i++){
+    const a=grove()*3.28-.07,d=.16+.69*grove(),x=cos(a)*d*r,z=-sin(a)*d*r
+    const y=height(p,x,z),w=r*(.019+grove()*.037)
+    if(y<1||ash&&y>r*.26||atop(x,z)||volcanic(x,y,z))continue
+    if(i%8===0&&detail)palm(x,y-.44,z,8.7+grove()*6.4,a)
+    else canopy(x,y,z,w)
+  }
+  const plant=random(82975+p.id)
+  // Keep the central approach and both landing corridors clear. The
+  // shorter shrubs and beach flowers don't obstruct a marching column.
+  if(!dry&&!pine){
+    for(let i=0;i<(detail?55:16);i++){
+      const sign=i%2?1:-1,a=plant()*.96+.29,d=r*(.713+.17*plant())
+      const x=sign*sin(a)*d,z=cos(a)*d,y=floor(p,x,z)
+      if(abs(x)<r*.37||inside(x,z,1.71)||y<.9||y>r*.18)continue
+      const w=.64+plant()*2.32
+      canopy(x,y-.21,z,w,i%4===0?1+i%3:0)
+      if(detail){
+        const X=x+w
+        herb(town,X,floor(p,X,z)-.13,z,1.05+plant(),1+i%3)
+      }
+    }
+    if(detail)for(const a of lots){
+      if(a.kind==='beacon'||p.buildingDamage?.[a.key]>=a.hp)continue
+      const sign=a.x<0?-1:1
+      for(const r of [a.w*.5,-a.w*.47]){
+        const x=a.x+sign*r,z=a.z+a.d*.5+.76
+        if(abs(x)<13.8)continue
+        if(plant()>.53)canopy(x,floor(p,x,z)-.093,z,.45+plant()*.86,1+(a.key%3))
+        else herb(town,x,floor(p,x,z)-.12,z,.56+plant()*.53,2)
+      }
+    }
+  }
+  if(fort){
+    const width=p.id===4?16:14
+    // The landward slope and the exposed rock buttresses are deliberately
+    // uneven. Leave a chute below both gun towers for loose masonry.
+    for(let i=0;i<(detail?47:22);i++){
+      const u=plant()*2-1,v=plant()
+      const x=fort.x+u*(width+8),z=fort.z+10.3+v*r*.164
+      const y=floor(p,x,z),w=1.53+plant()*3.79
+      if(abs(abs(x-fort.x)-width+4)<3.1+w*.88||y<4.17)continue
+      const tone=[0x928585,0x9f9185,0xb9a298,0x948486,0xa38c79,0x696378][i%6]
+      const h=min(w*(.91+plant()*.72),3.75+floor(p,fort.x,fort.z)-y)
+      rocky(x,y-w*.29,z,w,h,w*.76,tone)
+      if(!pine&&i%3===1)canopy(x,y+h*.65-w*.24,z,w*.73)
+    }
+    for(let i=0;i<(detail?31:13);i++){
+      const x=fort.x+(plant()-.5)*(width*2+8),z=fort.z+7.52+1.67*plant()
+      if(abs(abs(x-fort.x)-width+4)<3.01)continue
+      const y=floor(p,x,z),w=.51+plant()*1.11
+      if(i%3)canopy(x,y-.22,z,w,i%8?0:2)
+      else if(detail)herb(town,x,y-.18,z,w,i%2?2:1)
+    }
+  }
+  for(let i=0;i<(detail?45:17);i++){
+    const side=i%2?1:-1,a=plant()*.98+.438,d=r*(.86+.141*plant())
+    const x=side*sin(a)*d,z=cos(a)*d,y=floor(p,x,z)
+    if(y<-.73||abs(x)<r*.45||abs(abs(x)-r*.57)<r*.081||inside(x,z,4))continue
+    const w=(.314+plant()**2*3.36)*(p.id===6?.53:1)
+    const tone=ash?rock:[0xa8988f,0xf1c095,0xb4937e,0x716675][i%4]
+    rocky(x,y-.19,z,w,w*(.67+.39*plant()),.74*w,tone)
+    if(w>1.33&&detail)block(x,z,w*1.31,w*1.04,y+w*.73,'stone')
+  }
+  if(detail&&!pine){
+    for(const side of [-1,1]){
+      for(let j=0;j<3;j++){
+        const x=(.19+.073*j)*r*side,z=(.794+plant()*.062)*r,y=floor(p,x,z)
+        if(y<1.21||inside(x,z,3))continue
+        if(j===1&&(!dry||side===1))palm(x,y-.48,z,9.91+plant()*3.7,side*1.22)
+        const dir=side>0?1:2
+        for(let i=0;i<3;i++){
+          const X=x+plant()*1.52,Z=z+plant()*.91
+          herb(town,X,floor(p,X,Z)-.11,Z,.89+plant()*.71,dir)
+        }
+        shadow(x,z,2.16,1.91,.34)
+      }
+    }
+  }
+  coast.add(root,false,detail)
   if(detail)indexTown(p,blocked);
   const court=square(p),pole=floor(p,0,court.z);
   tube([0,pole,court.z],[0,pole+10,court.z],.14,.09,oak,8);
@@ -556,6 +643,8 @@ export function makeIsland(p,detail){
   root.userData.colors=banner;root.add(banner);
   banner.position.set(2,pole+8.7,court.z);
   banner.userData.top=banner.position.y;
+  if(p.id===3)caldera(p,root,town,detail)
+  if(detail)chimneys(root,flues)
   town.add(root,true);
   return root;
 }
@@ -570,20 +659,29 @@ export function ramparts(p,detail){
     const {x,z,rows,base,stone:cut}=c;
     for(let j=0;j<rows;j++){
       const hp=integrity(p,c,j),y=base+(j+.5)*1.22;
-      if(!hp){
-        if(!j)for(let i=0;i<6;i++)box(x-.76+.31*i,base+.08,z+Math.sin(i)*.66,.4,.21+.22*(i%2),.58,cut?stone:oak);
-        continue;
+      if(!hp)continue
+      const shade=cut?stoneTint(c,j):oak
+      const face=hp<26?0x806049:hp<51?0xaa8a6f:shade;
+      if(cut){
+        const foot=detail&&c.turret&&j<2
+        ashlar(town,x,y,z,foot?2.034:2,1.224,foot?2.04:1.733,face,c.key*37+j,(100-hp)/100,detail,true)
+        if(detail&&c.turret){
+          if(j===2&&rows>=4)box(x,y-.53,z,2.072,.159,2.12,0xe3cda7)
+          if(rows>=5&&j===rows-3){
+            box(x,y+.38,z,2.056,.145,1.87,0xab865f)
+            box(x,y+.49,z,2.143,.17,1.98,0xf8daad)
+          }
+        }
       }
-      const shade=cut?(!j?0x807462:[0xbfac92,0xcabb9e,0xab9b83,0xd8c9af][(j+c.key)%4]):oak;
-      const face=hp<26?0x69584b:hp<51?0x907c65:shade;
-      box(x,y,z,1.98,1.19,1.59,face);
+      else box(x,y,z,1.98,1.19,1.59,face)
       if(detail){
-        for(let n=-1;n<=1;n+=2)box(x+n*.497,y,z+.815,.967,1.13,.08,face);
+        if(cut)weatherStone(town,c,j,y)
+        else for(let n=-1;n<=1;n+=2)box(x+n*.497,y,z+.815,.967,1.13,.08,face);
         if(hp<100){
           const scar=(100-hp)/100;
           const x0=x+.3*sin(c.key+j),y0=y+.15*cos(c.key-j);
           for(const side of [-1,1]){
-            const plane=z+(side>0?.87:-.81);
+            const plane=z+side*(cut?(detail&&c.turret&&j<2?1.025:.885):.872);
             tube([x0,y0,plane],[x0,y0,plane+.01*side],.15+.24*scar,.12+.15*scar,0x392b23,7);
             for(let n=0;n<2+Math.floor(4*scar);n++){
               const a=n*2.38+j,d=.19+.43*scar;
@@ -596,30 +694,56 @@ export function ramparts(p,detail){
         if(!cut)box(x,y+.35,z+.89,1.98,.13,.1,iron);
       }
     }
+    const crown=base+rows*1.22
+    if(c.hill&&integrity(p,c,rows-1)>0){
+      box(x,crown-.123,z,2.12,.25,1.84,0xffe4b3)
+      box(x,crown-.36,z,2.07,.108,1.8,0xb39274)
+      if(c.outer&&integrity(p,c,rows-2)>0){
+        dressTower(town,c,crown,p.color,detail)
+      }
+      if(c.signal&&p.fort>0){
+        tube([x,crown,z],[x,crown+8.3,z],.13,.074,tar,6)
+        tube([x,crown+8.27,z],[x,crown+8.6,z],.22,.02,gold,6)
+        const flag=t=>[x+6.9*t,crown+8.19+.25*sin(7*t)-.55*t,z+.79*sin(t*7)]
+        const foot=t=>{const p=flag(t);p[1]-=3-.54*t*t;return p}
+        for(let i=0;i<12;i++){
+          const a=i/12,b=(i+1)/12
+          town.face(flag(a),foot(a),foot(b),flag(b),p.color||0xbe2d1f)
+        }
+      }
+      if(c.tower){
+        tube([x,crown,z],[x,crown+1.16,z],1.72,1.09,0xcd5032,10)
+        tube([x,crown+1.16,z],[x,crown+1.73,z],1.09,.075,0xe6753c,10)
+        tube([x,crown+1.66,z],[x,crown+2.21,z],.13,.012,gold,7)
+        box(x,crown-1.48,z+.842,.84,1.52,.091,tar)
+        continue
+      }
+    }
     if(mounted(p,c)){
       const y=base+rows*1.22;
       battery(town,x,y+.58,z);
     }else if(c.keep&&integrity(p,c,rows-1)>0){
-      box(x,base+rows*1.22+.33,z,1.1,.66,1.43,stone);
-    }
-  }
-  for(const r of p.rubble||[]){
-    const {x,y,z,turn}=r;
-    if(r.gun){
-      const a=[x-cos(turn),y+.35,z-sin(turn)],b=[x+cos(turn),y+.23,z+sin(turn)];
-      tube(a,b,.37,.23,iron,10);
-      tube(b,[b[0]+cos(turn)*.18,b[1],b[2]+sin(turn)*.18],.28,.27,gold,9);
-      box(x+.61,y+.15,z+.64,1.14,.28,.34,oak);
-      tube([x-.34,y+.17,z+.8],[x-.39,y+.29,z+.91],.36,.4,tar,9);
-    }else{
-      for(let n=0;n<4;n++){
-        const a=turn+n*1.55;
-        box(x+.46*cos(a),y+.11,z+.38*sin(a),.45+.28*abs(cos(a)),.31+.36*abs(sin(n+turn)),.59,r.stone?[0xbfac92,0x9a8872,0xc3b394,0x796b57][n]:oak);
-      }
+      ashlar(town,x,crown+.33,z,1.1,.66,1.43,0xe6c99c,c.key,.18,detail)
+      if(c.hill)box(x,crown+.663,z,1.19,.106,1.52,0xf0ddba)
     }
   }
   town.add(root,true)
   return root
+}
+let debrisBlock
+export function fallingStones(capacity){
+  if(!debrisBlock){
+    const template=new Batch()
+    ashlar(template,0,0,0,1,1,1,0xffffff,11,.52)
+    debrisBlock=template.geometry()
+    debrisBlock.userData.shared=true
+  }
+  return new T.InstancedMesh(debrisBlock,debrisMaterial(),capacity)
+}
+function debrisMaterial(){
+  const m=material(true).clone()
+  m.userData.shared=false
+  return m
 }
 function battery(town,x,y,z){
   town.box(x,y-.32,z,1.35,.48,1.48,0x513222);
@@ -628,12 +752,25 @@ function battery(town,x,y,z){
     for(const d of [-.46,.46])
       town.tube([x+sign*.62,y-.33,z+d],[x+sign*.81,y-.33,z+d],.25,.25,0x282c31,7);
   }
-  town.tube([x,y-.05,z-.72],[x,y+.08,z+1.89],.36,.22,0x282c31,9);
+  const at=t=>[x,y+.049*t,z+t]
+  town.tube(at(-.86),at(1.87),.372,.214,0x242836,14)
+  town.tube(at(-1.084),at(-.84),.121,.373,0x393d4b,12)
+  town.tube(at(-1.22),at(-1.05),.097,.125,0xb97942,10)
+  for(const [t,r] of [[-.83,.39],[-.62,.383],[-.29,.36],[.57,.319],[1.67,.259]]){
+    town.tube(at(t),at(t+.083),r,.99*r,0x4c5061,12)
+    town.tube(at(t+.083),at(t+.109),r,r,0x9d835a,12)
+  }
+  for(const side of [-1,1]){
+    town.tube([x+side*.32,y,z],[x+side*.676,y,z],.122,.128,0x343749,10)
+    town.tube([x+side*.647,y,z],[x+side*.681,y,z],.089,.09,0xe3ab55,9)
+    for(const t of [-.46,.46])town.tube([x+side*.803,y-.33,z+t],[x+side*.84,y-.33,z+t],.14,.12,0xc78546,10)
+  }
   town.tube([x,y+.08,z+1.8],[x,y+.08,z+1.98],.27,.27,0xedb756,9);
   town.tube([x,y+.08,z+1.98],[x,y+.08,z+1.99],.19,.19,0x171513,9);
 }
 export function fallingGun(){
   const root=new T.Group(),batch=new Batch();
   battery(batch,0,0,0);batch.add(root,true);
+  root.children[0].material=debrisMaterial()
   return root;
 }

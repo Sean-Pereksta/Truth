@@ -1,9 +1,12 @@
+import {throughTimber} from './splinter.js'
+
 // Hull scars and fires are in ship space. Only the torn perimeter is a leak.
 // Keep work and heat on the affected planks as the ship turns or changes hands.
-export const hullOverlap=(a,b)=>a.x*b.x>0&&(a.y-b.y)**2+(a.z-b.z)**2<(a.size+b.size)**2
+const overlap=(a,b)=>(a.y-b.y)**2+(a.z-b.z)**2<(a.size+b.size)**2
+export const hullOverlap=(a,b)=>a.x*b.x>0&&!!(overlap(a,b)||a.cuts?.some(p=>overlap(p,b))||b.cuts?.some(p=>overlap(p,a)))
 const sideOf=(p,h)=>p.x*h.x>0
 const distance2=(p,h)=>(p.z-h.z)**2+(p.y-h.y)**2
-const within=(p,h)=>sideOf(p,h)&&distance2(p,h)<(h.size+.15)**2
+const within=(p,h)=>sideOf(p,h)&&(distance2(p,h)<(h.size+.15)**2||h.cuts?.some(q=>distance2(p,q)<(q.size+.15)**2))
 
 function updateHeat(s){
  const background=Math.max(0,(s.fire||0)-(s.localHeat||0))
@@ -23,6 +26,15 @@ export function breach(s,x,y,z,size,time,forced=false){
  if(hole){
   hole.size=Math.max(size,hole.size,Math.min(1.25,hole.size+.18))
   hole.progress=0
+  // Neighbouring hits still count as one inflow and repair job. The exact
+  // gaps remain open at their own coordinates, even on a heeling vessel.
+  if(!throughTimber(s,hole,z,y)&&!(hole.cuts||[]).some(p=>throughTimber(s,p,z,y))){
+   const cuts=hole.cuts??=[]
+   cuts.push(at)
+   if(time!=null)Object.defineProperties(at,{
+    burstAt:{value:time,configurable:true},burstSize:{value:size,configurable:true}
+   })
+  }
  }else{
   if(!forced&&s.holes.filter(h=>!h.patched).length>=14)return
   hole={...at,patched:false,progress:0}
@@ -31,10 +43,10 @@ export function breach(s,x,y,z,size,time,forced=false){
    burstAt:{value:time,configurable:true},burstSize:{value:size,configurable:true}
   })
  }
- s.holes=s.holes.filter(h=>!h.patched||h.progress<2&&!hullOverlap(h,hole))
- if(s.scars?.length)s.scars=s.scars.filter(mark=>!hullOverlap(mark,hole))
+ s.holes=s.holes.filter(h=>!h.patched||h.progress<2&&!hullOverlap(h,hole)&&!hullOverlap(h,at))
+ if(s.scars?.length)s.scars=s.scars.filter(mark=>!hullOverlap(mark,hole)&&!hullOverlap(mark,at))
  if(s.fires?.length){
-  s.fires=s.fires.filter(f=>!within(f.plank,hole))
+  s.fires=s.fires.filter(f=>!within(f.plank,hole)&&!within(f.plank,at))
   updateHeat(s)
  }
  return hole
@@ -49,7 +61,7 @@ export const rotaryBoatDamage=b=>b.ammo===2?.012:.12
 // breach even when none of the individual shots rolled an instant hole.
 export function strikePlank(s,at,size,force,time,charred=false){
  const {x,y,z}=at
- const patch=s.holes.find(h=>within(at,h))
+ const patch=s.holes.find(h=>h.patched?within(at,h):sideOf(at,h)&&throughTimber(s,h,z,y))
  if(patch&&!patch.patched)return
  const marks=s.scars??=[]
  let mark=patch||marks.find(m=>sideOf(m,at)&&distance2(m,at)<(.38+Math.max(size,m.size))**2)

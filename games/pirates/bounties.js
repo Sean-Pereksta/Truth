@@ -20,7 +20,7 @@ function listing(s){
  return {id:s.id,captain,weapon,faction:s.faction,coins:100+25*shipRank(s)}
 }
 function offers(g,p){
- const candidates=g.ships.filter(s=>s.faction&&active(s)&&hostile(g,s)&&!s.prize&&!s.merchant&&s.role!=='citadel'&&
+ const candidates=g.ships.filter(s=>s.faction&&active(s)&&hostile(g,s)&&!s.prize&&!s.merchant&&s.role!=='citadel'&&!s.major&&
   !Object.hasOwn(g.armory?.claims||{},claim(s.id))).sort((a,b)=>dist(p,a)-dist(p,b)||a.id-b.id)
  // Always show a nearby hunt first, with a heavier prize and a legendary hunt
  // if those ship types are still at sea and at war with the captain.

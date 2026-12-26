@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,Vector3} from '../stonefall/three.module.js'
 import {newGame,flagship} from './voyage.js'
-import {boatContact,strikeBoat,seatPose} from './boat-combat.js'
+import {boatContact,strikeBoat,seatPose,boatDuty} from './boat-combat.js'
 import {firearms} from './firearms.js'
 import {drawLandings} from './siege-view.js'
 import {updateLandings} from './shore-war.js'
@@ -100,7 +100,57 @@ test('Rolling boats use the drawn seat positions and remove only the struck spec
  assert.deepEqual(b.seats.map(v=>v.slot),[0,2,3])
  assert.equal(boatContact(g,p(5,.8),p(.05,.8)),undefined)
  g.t+=.2;draw()
- assert.equal(b.view.userData.rowers.count,23)
+ const {seats,blades}=b.view.userData.rowers.userData
+ assert.deepEqual([...seats].filter(([,actor])=>actor.visible).map(([slot])=>slot),[0,2,3])
+ assert.equal(blades.count,2)
+ assert.ok(seats.get(0).children[0].isSkinnedMesh)
  const fall=root.getObjectByName('Sailor overboard')
  assert.ok(fall&&fall.rotation.z<0&&fall.position.toArray().every(Number.isFinite))
+})
+
+import {boatGrid,nearBoats,berthCrew} from './boat-combat.js'
+test('Swept boat grid agrees with a complete trace across cells, turns and moving manifests',()=>{
+ const {g,b}=scene()
+ g.cuttings=Array.from({length:75},(_,i)=>({...b,id:i+1,x:Math.sin(i*.98)*114,z:Math.cos(i*2.23)*82,a:i*.2}))
+ for(let n=0;n<4;n++){
+  const grid=boatGrid(g)
+  assert.equal(grid,boatGrid(g))
+  for(let i=0;i<320;i++){
+   const p=g.cuttings[i%g.cuttings.length],x=p.x-.18,z=p.z+.27,y=(i%6)*.23
+   const d=1+(i%5)*15
+   const a={x:x+Math.cos(i)*d,y,z:z+Math.sin(i)*d}
+   const c={x:x-Math.cos(i)*d,y,z:z-Math.sin(i)*d}
+   assert.deepEqual(boatContact(g,a,c,grid),boatContact(g,a,c))
+   const nearby=nearBoats(g,a,c)
+   assert.ok(nearby.includes(p))
+   assert.equal(new Set(nearby).size,nearby.length)
+  }
+  g.t+=.034
+  for(const boat of g.cuttings){boat.x+=6.1;boat.z-=4;boat.a+=.03}
+  assert.notEqual(boatGrid(g),grid)
+  g.cuttings=g.cuttings.slice(1)
+ }
+})
+
+test('Rower and coxswain losses leave empty seats without a speed or steering penalty',()=>{
+ const {g,f,b}=scene()
+ Object.assign(b.team,{crew:4,musketeers:1})
+ berthCrew(b)
+ b.speed=8
+ const casualty=i=>strikeBoat(g,{boat:b,seat:seatPose(b,i,g.t),i},{source:f.id,power:1},new Vector3(),()=>{})
+ assert.equal(boatDuty(b,0),'Marksman')
+ assert.equal(boatDuty(b,1),'Rower')
+ assert.equal(boatDuty(b,4),'Coxswain')
+ const first=seatPose(b,1,g.t)
+ casualty(4)
+ casualty(2)
+ assert.equal(b.speed,8)
+ const saved=JSON.parse(JSON.stringify(b))
+ assert.deepEqual(saved.seats.map(s=>s.slot),[0,1,3])
+ assert.deepEqual(seatPose(saved,1,g.t),first)
+ assert.equal(boatDuty(saved,2),'Rower')
+ assert.equal(saved.helmLost,undefined)
+ assert.equal(saved.lostOars,undefined)
+ casualty(2);casualty(1);casualty(0)
+ assert.equal(b.speed,0)
 })

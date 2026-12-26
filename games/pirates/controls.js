@@ -19,7 +19,7 @@ export function firstPad(list){
  for(const p of list||[])if(p&&p.connected!==false&&p.buttons?.length>=10)return p
  return null
 }
-export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEscape,shore,raiders,party}){
+export function commands({g,s,p,b,l,aiming,hero,fight,crossing,defence,boatTarget,canEscape,shore,raiders,party}){
  const actions=[],tools=[],map=[]
  let role='Helm',mark='helm'
  function bind(key,button,glyph,label,cool=0,held=false,group=actions){
@@ -67,6 +67,17 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  if(s.sinking&&!solo&&!cutOff&&!hero?.ashore){
   if(canEscape)bind('h',3,'sail','Escape')
   return {actions,tools,map,role:hero?.swimming?'Overboard':'Sinking',mark:'leak'}
+ }
+ if(!hero&&!l&&aiming){
+  bind('guard',6,'eye','Aim',0,true)
+  bind('attack',7,'port','Fire')
+  bind(' ',0,'starboard','Volley')
+  bind(']',12,'up','Raise',0,true);bind('[',13,'down','Lower',0,true)
+  bind('q',4,'port','Port');bind('e',5,'starboard','Starboard')
+  bind('j',3,'starboard','Pattern');bind('l',14,'ammo','Shot')
+  bind('\\',15,'anchor','Waterline')
+  tool('m',8,'chart','Map');tool('p',9,'menu','Menu')
+  return {actions,tools,map,role:'Broadside',mark:'port'}
  }
  const launch=hero?.host===s&&!fight&&!l&&!hero.level&&launchSeat(s)
  const wait=launch?(hero.host.boatDrop?.at??-5)+5-g.t:0
@@ -160,7 +171,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  }else{
   battery(-1)
   if(s.kind!==20){
-   bind('j',6,'starboard','Pattern')
+   bind('guard',6,'eye','Aim',0,true)
    if(b)bind(' ',0,'port','Volley')
    else bind(' ',0,'port','Volley',0,false,null)
   }
@@ -173,7 +184,9 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
   const dock=near?(hostile(g,p)?guards(g,p).length?p.fort?'Guards':'Invade':'Claim':'Dock'):'Find port'
   bind('h',3,dock==='Claim'?'claim':'dock',dock)
   if(g.loot.some(q=>q.collected==null&&dist(q,s)<500))bind('y',15,'chest','Loot')
-  if(g.course?.portId!=null)bind('6',10,'sail',g.fast?'Slow':'Sail ×5')
+  if(g.course&&(g.course.portId!=null||g.course.conflict!=null||g.course.relief!=null))
+   bind('6',10,'sail',g.fast?'Slow':g.course.departing?'Stay slow':'Sail ×5')
+  else if(!g.course&&g.pausedBattle)bind('6',10,'sail','Resume')
   view()
  }
  if(hero&&!hero.mount&&!hero.swimming&&!riding&&!hero.stair&&!hero.onSteps&&!crossing){

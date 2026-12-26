@@ -1,3 +1,4 @@
+import {hasRedoubt} from './headlands.js'
 import {works,integrity,mounted,course} from './fort.js'
 
 // A segment is in port-local metres. Test the actual masonry courses, not
@@ -16,7 +17,9 @@ function slab(x,y,z,dx,dy,dz,w,h,d){
 export function wallRay(p,x,y,z,X,Y,Z){
  const left=Math.min(x,X),right=Math.max(x,X),low=Math.min(y,Y),high=Math.max(y,Y)
  const near=Math.min(z,Z),far=Math.max(z,Z)
- if(left>21||right< -21||high<3.45||low>18||near>p.r*.64+2.05||far<p.r*.28-3.52)return Infinity
+ if(high<3.45||near>p.r*.64+2.05)return Infinity
+ const hill=hasRedoubt(p)&&near<-.28*p.r+7.31&&far>-.28*p.r-6.38
+ if(!hill&&(left>21||right< -21||low>20||far<p.r*.28-3.52))return Infinity
  const dx=X-x,dy=Y-y,dz=Z-z
  let first=Infinity
  for(const c of works(p)){

@@ -15,6 +15,17 @@ const trail=line('M2 8h4M2 12h6M2 16h4',1.5)
 const coin=ring(12,12,9.2,1.8)+ring(12,12,6.55,1)+ink('M12 6.7 13.6 10.4 17 12l-3.4 1.6L12 17.3l-1.6-3.7L7 12l3.4-1.6z')
 const person=stud(12,7,3.05)+ink('M6.6 20v-2c0-3.6 2.2-5.9 5.4-5.9s5.4 2.3 5.4 5.9v2z')
 const marks={
+  promote:line('M5 13l7-7 7 7M5 20l7-7 7 7',2.6),
+  rush:ink('M2 4l10 8L2 20zm10 0 10 8-10 8z'),
+  caret:line('M6 9l6 6 6-6',2.4),
+  lock:line('M7 10V6a5 5 0 0 1 10 0v4M5 10h14v11H5zM12 14v3',2),
+  plus:line('M12 4v16M4 12h16',2),
+  search:ring(9.8,9.8,6.7,2.2)+line('M15 15l6 6',2.6),
+  sliders:line('M3 6h5m4 0h9M3 12h12m4 0h2M3 18h2m4 0h12',2)+ring(10,6,2)+ring(17,12,2)+ring(7,18,2),
+  fort:line('M2 21h20L20 8h-4V4h-3v3h-2V4H8v4H4L2 21ZM4 12h16M10 21v-4a2 2 0 1 1 4 0v4',1.8),
+  close:line('M5 5l14 14M5 19 19 5',2.2),
+  return:line('M20 18v-3a6 6 0 0 0-6-6H3m5-5L3 9l5 5',2),
+  check:line('M3 12l6 6L21 5',2.8),
   port:gun,
   starboard:mirror(gun),
   ammo:ink('M2 20h20v2H2z')+ring(7,15,3.65,2)+ring(17,15,3.65,2)+ring(12,6.4,3.65,2)+

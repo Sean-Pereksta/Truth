@@ -88,3 +88,53 @@
  .cc-item>.cc-buttons {justify-content:flex-start}
  .cc-card {padding:12px}
 }
+
+.choose-harbor,.domain,.domain-tabs,.yard-total,.yard-hull{display:flex;align-items:center;gap:12px}
+.domain{padding:8px 0 12px;gap:16px;flex-wrap:wrap}
+.domain strong{display:block;font:italic bold 28px Georgia,serif;color:#ffe6b4}
+.domain>div:not(.choose-harbor):first-of-type,.domain .choose-harbor+div{margin-right:auto}
+.choose-harbor{gap:2px}
+.choose-harbor select{max-width:165px;color:#efdbb0}
+.domain-tabs{gap:6px;margin-bottom:8px}
+.domain-tabs button{flex:1}
+.yard-berths{
+ background:#062336;border:1px solid #b193566e;border-radius:7px;box-shadow:0 7px 12px #04172785;
+ padding:10px 14px;position:sticky;top:-1px;z-index:4;margin-block:6px 15px
+}
+.yard-total{justify-content:space-between;color:#ffe1a6;margin:0 0 5px}
+.yard-jobs{max-height:clamp(55px,16dvh,113px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-inline-end:6px}
+.yard-jobs .cc-item{padding-block:6px}
+.yard-jobs .cc-item:last-child{border:0}
+.yard-catalog{display:grid;gap:4px}
+.yard-hull{padding:6px 12px;background:#0a304041;border-bottom:1px solid #d9bc8a36}
+.yard-hull:nth-child(odd){background:#39718424}
+.yard-hull b{font:600 17px Georgia,serif;color:#fff2d0}
+.yard-hull button{margin-left:auto;min-width:128px}
+.ship-plate{width:114px;flex:none;color:#ffe19a}
+.yard-hull small{display:block}
+#panel .cc .blueprints{margin-top:12px}
+#panel .cc .blueprints summary{color:#8feadb}
+@media(max-width:610px){
+ .domain{gap:6px}
+ .domain strong{font-size:22px}
+ .domain .choose-harbor{flex-basis:100%}
+ .domain select{max-width:none;flex:1}
+ .domain>div:not(.choose-harbor){font-size:12px}
+ #panel .cc :is(.domain,.domain-tabs,.yard-jobs,.yard-hull) button{padding:5px 6px}
+ .yard-berths{padding:6px 9px}
+ .yard-total{gap:6px;font-size:13px}
+ .yard-total small{text-align:right}
+ .yard-jobs{max-height:15dvh}
+ .domain-tabs{gap:3px}
+ .yard-hull{padding:6px;gap:5px}
+ .yard-hull button{min-width:71px;max-width:88px!important}
+ .yard-hull .ship-plate{width:64px}
+}
+@media(max-height:520px){
+ .yard-berths{position:relative}
+ .yard-jobs{max-height:90px}
+}
+@media(max-width:370px){
+ .yard-hull .ship-plate{display:none}
+ .domain-tabs{display:grid;grid-template-columns:1fr 1fr}
+}

@@ -4,8 +4,36 @@ import {Group,Matrix4} from '../stonefall/three.module.js'
 import {classes,spawn} from './voyage.js'
 import {deckCrew,boardingWatch} from './crew.js'
 import {clearLine,landing,pathTo} from './traversal.js'
-import {assaultLimit,gunsOnSide} from './stations.js'
-import {reserveHands,renderReserve} from './reserve.js'
+import {assaultLimit,gunsOnSide,gunManned,killGunner,relieveGunners} from './stations.js'
+import {reserveHands,renderReserve,renderGunRoom} from './reserve.js'
+
+test('The scoped gun room shows the staffed broadside and clears a hit station until real relief',()=>{
+ const s=crewed(10),root=new Group(),at={x:-55,z:0}
+ root.userData.detail=1
+ const guns=gunsOnSide(s,-1).filter(g=>gunManned(s,g)),gun=guns[4]
+ const batch=renderGunRoom(root,s,2,at)
+ assert.equal(batch.count,guns.length)
+ const pose=(i)=>{const m=new Matrix4();batch.getMatrixAt(i,m);return m.elements.slice(12,15)}
+ for(let i=0;i<guns.length;i++){
+  const {x,y,z}=guns[i]
+  assert.ok(pose(i).every((v,j)=>Math.abs([x,y,z][j]-v)<.00001))
+ }
+ assert.ok(killGunner(s,gun,2))
+ renderGunRoom(root,s,2.1,at)
+ assert.equal(batch.count,guns.length-1)
+ assert.ok(Math.abs(pose(4)[2]-gun.z)>.12)
+ relieveGunners(s,19.999)
+ renderGunRoom(root,s,19.999,at)
+ assert.equal(batch.count,guns.length-1)
+ relieveGunners(s,20.02)
+ renderGunRoom(root,s,20.02,at)
+ assert.equal(batch.count,guns.length)
+ renderGunRoom(root,s,20.2,{x:50,z:0})
+ assert.ok(pose(0)[0]>0)
+ s.sinking=1
+ renderGunRoom(root,s,21,at)
+ assert.ok(!batch.visible)
+})
 
 function crewed(kind){
  const s=spawn({ships:[],serial:0},kind,0,0)

@@ -1,3 +1,4 @@
+import {height as seaHeight} from './swell.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,PerspectiveCamera,Vector3,Float32BufferAttribute,BufferGeometry,Mesh} from '../stonefall/three.module.js'
@@ -479,6 +480,10 @@ test('Dotted sight stops at the near hull, then open water when the target moves
  const water=flightTime(g,shot)
  assert.ok(water>impact)
  assert.ok(Math.abs(shot.y+(shot.vy-.5*shot.gravity*water)*water)<1e-5)
+ g.weather=.29
+ const eta=flightTime(g,shot)
+ const wave=seaHeight(shot.x+shot.vx*eta,shot.z+shot.vz*eta,g.t+eta,g.weather)
+ assert.ok(Math.abs(shot.y+(shot.vy-.5*shot.gravity*eta)*eta-wave)<1e-5)
  b.x=-49;g.balls=[shot]
  shots(g,.36)
  assert.equal(shot.life,0)

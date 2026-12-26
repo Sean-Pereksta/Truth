@@ -1,0 +1,248 @@
+/* The whole chart is a single focusable viewport with two independent
+   scroll areas. Interaction stays within the roster or the order sheet. */
+#panel.chart-open{
+ --charcoal:#021a29;--chart-edge:#ddb463;--rule:1px solid #f9cf754d;
+ padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));background:var(--charcoal);backdrop-filter:none
+}
+#panel.chart-open section{
+ width:100%;height:100%;max-height:100%;border:1px solid var(--chart-edge);border-radius:8px;
+ display:grid;grid-template:54px minmax(0,1fr) / minmax(0,1fr);background:var(--charcoal)
+}
+#panel.chart-open nav{display:none}
+#panel.chart-open article{height:100%;padding:0;overflow:hidden}
+#panel.chart-open #toast{position:absolute;bottom:18px;top:auto;left:50%;transform:translateX(-50%);width:max-content;max-width:74%;z-index:7;border:1px solid var(--chart-edge);border-radius:8px;padding:9px 16px;pointer-events:none}
+#navigation{position:relative;height:100%;display:flex;overflow:hidden;color:#f9edc9;isolation:isolate}
+#navigation button,#navigation input{margin:0;min-height:38px;border:1px solid #eac47869;border-radius:6px;padding:7px 11px;background:#09273b;color:#fff1cc;box-shadow:inset 0 1px #ffddab0d}
+#navigation button:hover,#navigation button:focus-visible,#navigation button[aria-pressed="true"]{border-color:#ffdf8d;background:#194860}
+#navigation input{cursor:text;user-select:text;min-width:0;width:100%;color:#fffaf0}
+#navigation input::placeholder{color:#c2d6d9}
+#fleets{
+ position:relative;flex:none;width:clamp(258px,20.8vw,338px);display:flex;flex-direction:column;padding:13px 10px 9px;z-index:4;
+ background:linear-gradient(170deg,#062038e0,#001225f5),url("chart-water.webp") center / cover;
+ border-right:3px double var(--chart-edge);box-shadow:5px 0 17px #04142270
+}
+.fleet-heading{display:flex;align-items:center;padding:0 4px 9px;gap:7px}
+.fleet-heading span{font:small-caps 32px Georgia,serif;color:#ffda8f;letter-spacing:.063em}
+.fleet-heading sup{font:600 13px system-ui;color:#a7cdce}
+#navigation .multi{margin-left:auto;padding:4px 10px;min-height:32px;font-size:12px}
+.find-fleet{display:flex;align-items:center;position:relative;margin-bottom:11px}
+.find-fleet>span{position:absolute;left:13px;transform:rotate(-45deg);font:21px Georgia;color:#e4c37c}
+#navigation .find-fleet input{background:#021323b3;padding-inline:36px 32px;height:41px;font:14px system-ui}
+#navigation .find-fleet button{position:absolute;right:0;font-size:20px;padding:0;width:35px;border:none;background:none}
+#fleet-list{
+ --row:99px;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+ scrollbar-color:#bc955c #041623;touch-action:pan-y
+}
+#fleet-list>div{position:relative;margin-right:3px}
+#navigation #fleet-list [data-fleet]{
+ position:absolute;left:0;display:flex;align-items:stretch;text-align:left;padding:0;gap:9px;width:100%;height:calc(var(--row) - 6px);
+ background:linear-gradient(115deg,#2046589e,#061e32);border-color:#ae955b8c;border-radius:8px;
+ overflow:hidden;touch-action:pan-y
+}
+#navigation #fleet-list [aria-selected="true"]{border-color:#ffdf7f;background:linear-gradient(120deg,#135257,#06414c);box-shadow:inset 0 0 0 2px #ffda6428,0 0 9px #ffcf7026}
+#navigation #fleet-list :is([data-fleet]:hover,[data-fleet]:focus-visible),#navigation #fleet-list:focus .cursor{border-color:#81fff4;box-shadow:inset 0 0 0 1px #8dfff4}
+#fleet-list i{flex:none;aspect-ratio:1;background-image:url("portraits.webp");background-size:400% 200%;mask-image:linear-gradient(to right,black 80%,transparent)}
+#fleet-list span{min-width:0;align-self:center;padding:5px 4px 5px 0;display:grid;gap:3px}
+#fleet-list :is(b,small,em){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#fleet-list b{font:600 clamp(16px,1.32vw,21px) Georgia,serif;color:#ffe5a4}
+#fleet-list small{font:520 12px/1.25 system-ui;color:#ede5ca}
+#fleet-list small+small{color:#9de2db}
+#fleet-list em{font:italic 12px Georgia;color:#ffe194}
+.empty-chart{text-align:center;padding:1.5em 8px;font-size:13px;color:#c9e9ea}
+#navigation .empty-chart button{display:block;margin:12px auto}
+.chart-foot{display:flex;gap:7px;flex:none;padding-top:9px;margin-top:6px;border-top:var(--rule)}
+.chart-foot button{flex:1}
+#chart-sea{flex:1;position:relative;min-width:0;overflow:hidden;background:#074065}
+#caribbean{cursor:grab;touch-action:none}
+#caribbean.panning{cursor:grabbing}
+.chart-tools{
+ position:absolute;top:12px;left:14px;right:14px;display:flex;align-items:flex-start;gap:6px;
+ pointer-events:none;filter:drop-shadow(0 3px 4px #00142766)
+}
+.chart-tools>*{pointer-events:auto}
+#navigation .chart-tools :is(button,input){background:#061f30ed;border-color:#eac4759e;min-height:40px}
+#find-island{width:min(220px,26%);position:relative}
+#find-island>div{margin-top:4px;position:absolute;width:100%;padding:5px;background:#051c2c;border:1px solid #e3c171a6;border-radius:6px;max-height:42dvh;overflow:auto;overscroll-behavior:contain}
+#navigation #find-island button{width:100%;text-align:left;border:0;background:transparent}
+#navigation #find-island button:hover{background:#17505a}
+.chart-zoom{margin-left:auto;display:flex;gap:5px}
+#navigation .chart-zoom button{padding:0;width:42px;font:25px Georgia}
+#chart-card{
+ position:absolute;right:18px;bottom:17px;width:min(314px,calc(100% - 36px));max-height:calc(100% - 106px);
+ padding:18px 17px 14px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+ border-radius:10px;border:3px double #77512a;
+ background:radial-gradient(ellipse at center,#ffefcdde,#f2d092df),repeating-linear-gradient(33deg,#c3995e 0 2px,#ecd6b3 2px 4px);
+ box-shadow:inset 0 0 0 2px #ffedbf,inset 0 0 22px #ac622656,0 8px 32px #001324ad;
+ color:#312619;font-size:13px
+}
+#navigation #chart-card .chart-close{position:absolute;top:7px;right:7px;background:#432917;color:#ffecac;border:2px solid #ffe19b;border-radius:50%;padding:0;width:31px;min-height:31px;font:21px Georgia}
+.chart-caption{padding-right:26px;margin-bottom:5px}
+.chart-caption b{display:block;color:#5c2017;font:bold italic 28px/1.12 Georgia,serif;overflow-wrap:anywhere}
+#chart-card small{display:block;font:510 13px/1.4 system-ui;color:#452f1e;margin-block:4px}
+#chart-card .chart-caption small{font-size:11px;text-transform:uppercase;font-weight:720;letter-spacing:.1em}
+#chart-card details{margin:6px 0}
+#chart-card details>summary{padding:5px 0;background:none;border:none;color:#73341e;font:600 14px Georgia}
+#chart-card details button{width:100%;margin:2px 0}
+.chart-owner,.chart-review{border-top:1px solid #8c592b8a;padding-top:8px;margin-top:10px;font-weight:630}
+.chart-review b{font:600 20px Georgia}
+.chart-review label{display:block;font-weight:600;margin:8px 0}
+.chart-review output{float:right}
+#chart-card input[type=range]{height:15px;padding:0;min-height:25px;accent-color:#094953;cursor:pointer}
+#chart-card p{color:#862f1c;font-weight:650;font-size:13px}
+.chart-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:11px}
+#navigation #chart-card button{flex:auto;border:1px solid #86522994;background:#ffecb8a6;color:#422616;font-weight:650}
+#navigation #chart-card button:hover{background:#f8e2a7}
+#navigation #chart-card .seal{flex-basis:100%;font:bold 17px Georgia;letter-spacing:.015em;background:linear-gradient(#96372a,#6b1813);color:#fff1bb;box-shadow:inset 0 0 0 2px #d09851;border:1px solid #572216}
+.chart-stats{display:flex;justify-content:space-between;margin:10px 0;border-block:1px solid #80512659;padding:9px 0}
+.chart-stats span{text-align:center;font-size:11px;font-weight:600}
+.chart-stats b{display:block;font:bold 20px Georgia}
+#chart-report{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#082d3c;color:#fff1c4;border:1px solid #e5c379;border-radius:6px;max-width:70%;padding:10px 15px;pointer-events:none;z-index:5}
+.drawer-toggle{display:none}
+@media(max-width:780px),(max-height:430px){
+ #panel.chart-open{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+ #panel.chart-open section{border-radius:0;grid-template-rows:46px minmax(0,1fr)}
+ #panel.chart-open header{font-size:16px;padding:4px 7px;gap:5px}
+ #panel.chart-open header small{display:none}
+ #panel.chart-open header button{padding:4px 8px;font-size:12px;min-height:36px}
+ .drawer-toggle{display:block}
+ #fleets{position:absolute;inset:0 auto 0 0;width:min(340px,98%);display:none;padding:7px}
+ #navigation.roster-open #fleets{display:flex}
+ #fleet-list{--row:88px}
+ .fleet-heading{padding-bottom:5px}
+ .fleet-heading span{font-size:24px}
+ .find-fleet{margin-bottom:5px}
+ .chart-tools{gap:4px;left:6px;right:6px;top:6px}
+ #navigation .chart-tools :is(input,button){font-size:12px;padding:6px 7px}
+ #navigation .chart-zoom button{width:38px;padding:0;font-size:22px}
+ #find-island{flex:1;max-width:175px}
+ #navigation #find-island input,#navigation .find-fleet input{font-size:16px}
+ .chart-tools [data-do="register:Chart"]{display:none}
+ #chart-card{right:9px;bottom:8px;max-height:calc(100% - 66px);padding:10px 11px}
+ #chart-card .chart-caption b{font-size:23px}
+ #chart-card .chart-caption small{margin:0 0 2px}
+ #navigation #chart-card button{min-height:40px}
+}
+@media(max-width:570px){
+ #chart-card{left:6px;right:6px;width:auto;max-height:51%}
+ .chart-tools [data-map="world"]{display:none}
+ #navigation .chart-tools [data-map="home"]{padding:6px}
+ #panel.chart-open header span{font-size:14px}
+
+ #find-island>div{width:175px}
+}
+@media(max-width:360px){#panel.chart-open header span{display:none}.chart-zoom{gap:2px}}
+
+#navigation .find-fleet span{transform:none;display:grid;place-items:center}
+#navigation .find-fleet svg{width:18px;height:18px}
+#port-compass{
+ --radius:clamp(212px,min(68dvh,32vw),316px);
+ position:absolute;left:50%;top:calc(50% + min(27px,5%));transform:translate(-50%,-50%);
+ width:var(--radius);aspect-ratio:1;pointer-events:none;border-radius:50%;border:3px double #dcac56;
+ box-shadow:0 0 0 3px #002036,0 14px 50px #021728b8,inset 0 0 0 8px #00182fa8;
+ background:radial-gradient(circle,#4da1a62b 38%,#061e31e0 39%,#082032dc 65%,#17475ff2 74%)
+}
+#port-compass:before{content:'';position:absolute;inset:4%;border:1px dashed #ffdc9d90;border-radius:50%}
+#navigation #port-compass button{
+ padding:0;pointer-events:auto;position:absolute;transform:translate(-50%,-50%);
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+ border:3px double #eabd66;box-shadow:0 4px 9px #0416279a,inset 0 0 0 2px #000e20;
+ background:linear-gradient(155deg,#22516a,#052239 60%);color:#ffe29f;
+ font-size:clamp(12px,1vw,15px);border-radius:50%;transition:background .12s
+}
+#navigation #port-compass .port-petal{width:33%;aspect-ratio:1}
+#navigation #port-compass button:is(:hover,:focus-visible){background:#106466;color:#fff8c6;border-color:#ffe794}
+#navigation #port-compass .port-petal svg.helm-icon{width:32%;height:32%;max-height:none;max-width:none;filter:drop-shadow(0 2px 2px #0b1223aa)}
+#port-compass .p0{left:50%;top:5%}
+#port-compass .p1{left:89%;top:27.5%}
+#port-compass .p2{left:89%;top:72.5%}
+#port-compass .p3{left:50%;top:95%}
+#port-compass .p4{left:11%;top:72.5%}
+#port-compass .p5{left:11%;top:27.5%}
+#navigation #port-compass .port-center{
+ left:50%;top:50%;width:50%;aspect-ratio:1;background:radial-gradient(#fff7d8,#f7d49b 73%,#875735);
+ color:#53281d;border-color:#704226;box-shadow:0 0 0 2px #ffdc94;gap:4px
+}
+#navigation #port-compass .port-center strong{color:#612519;font:bold italic clamp(16px,1.6vw,24px)/1.02 Georgia;max-width:89%}
+#navigation #port-compass small{font:600 clamp(10px,.79vw,12px)/1.13 system-ui;color:#513220}
+@media(max-width:780px),(max-height:430px){
+ .chart-foot{flex-wrap:wrap;gap:4px;margin-top:4px;padding-top:4px}
+ .chart-foot>div{display:flex;gap:4px;flex-basis:100%}
+ #port-compass{--radius:min(69vw,57dvh)}
+}
+@media(max-height:500px){
+ #port-compass{--radius:min(66vw,58dvh)}
+ #navigation #port-compass .port-petal{width:38%;font-size:11px}
+ #navigation #port-compass .port-center small{display:none}
+ #navigation .chart-foot button{min-height:32px;padding-block:3px}
+}
+#chart-cursor{position:absolute;pointer-events:none;top:50%;left:50%;transform:translate(-50%,-50%);width:22px;height:22px;border:2px solid #fff4b7;box-shadow:0 0 0 2px #062337,0 2px 8px #0008;border-radius:50%}
+#chart-cursor::before,#chart-cursor::after{content:"";position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);height:30px;width:2px;background:#fff6d3;box-shadow:0 0 1px #071724}
+#chart-cursor::after{transform:translate(-50%,-50%) rotate(90deg)}
+#navigation :is(button,input,summary):focus-visible{outline:2px solid #9fffee;outline-offset:-3px}
+
+#navigation #chart-card .chart-review button{display:block;width:100%;margin:5px 0;background:linear-gradient(#fff3c8,#e6c791);border-color:#84542c;text-align:left;padding:6px 12px}
+#navigation #chart-card .chart-review button::after{content:'⇄';float:right;font-size:1.2em;line-height:1}
+#navigation #chart-card .chart-review button:is(:hover,:focus-visible){background:#ffefb4;box-shadow:inset 0 0 0 1px #764826}
+
+#chart-card .chart-review+.chart-actions{position:sticky;bottom:-1px;display:grid;grid-template-columns:minmax(54px,.62fr) minmax(116px,1.65fr);box-shadow:0 7px 0 4px #f0d39f;background:#f0d39f}
+#navigation #chart-card .chart-review+.chart-actions button{min-height:42px}
+@media(max-width:570px){
+ #navigation #chart-card:has(.chart-review){padding:9px 11px}
+ #chart-card .chart-review,#chart-card .chart-owner{padding-top:5px;margin-top:6px}
+ #chart-card:has(.chart-review) small{margin:3px 0;font-size:12px}
+}
+
+/* Red dispatches are live destinations. The cream sheet is independently
+   scrollable so a long campaign does not move the chart underneath. */
+#navigation .chart-tools [data-map="battles"]{
+ display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;
+ background:linear-gradient(#953c30,#62221d);border:1px solid #f2bd6d;padding:4px 10px
+}
+#navigation .chart-tools [data-map="battles"]:is(:hover,[aria-pressed=true],:focus-visible){
+ background:linear-gradient(#c75f35,#872a20);box-shadow:inset 0 0 0 2px #661b18;border-color:#fff1b9
+}
+#navigation .chart-tools .medallion{width:26px}
+#dispatch-count:not(:empty){font-size:12px;line-height:19px;min-width:19px;background:#481811;border-radius:14px;color:#ffe8a5}
+#navigation #chart-card .dispatch{margin:9px 0;border:1px solid #8142175c;border-radius:7px;overflow:hidden}
+#navigation #chart-card .dispatch.reading{border-color:#90491b;background:#ffefc975;box-shadow:0 2px 5px #b583484d}
+#navigation #chart-card button.dispatch-mark{
+ background:#fff3c741;border:0;display:flex;align-items:center;text-align:left;gap:7px;padding:7px 8px;width:100%;color:#48321e
+}
+#navigation #chart-card .dispatch-mark:is(:hover,:focus-visible,[aria-pressed=true]){background:#fff1c59e}
+#navigation #chart-card .dispatch-mark:focus-visible{outline:2px solid #843a1d;outline-offset:-2px}
+#navigation .dispatch-mark :is(.medallion,.port-badge){width:60px;height:53px;filter:drop-shadow(0 2px 1px #6137144d)}
+#navigation .dispatch-mark .medallion{width:53px;margin-inline:3.5px}
+#navigation .dispatch-mark span{display:block;font-size:12px;line-height:1.45}
+#navigation .dispatch-mark em{font:600 12px system-ui;color:#784319}
+#navigation .dispatch-mark b{display:block;font:700 18px/1.13 Georgia,serif;color:#631f16}
+#navigation #chart-card .dispatch small{margin:6px 9px;font-size:12px;text-align:center;font-weight:600}
+#navigation #chart-card button.sail-report{
+ display:flex;align-items:center;justify-content:center;gap:7px;min-height:43px;
+ border:3px double #d9a54e;border-radius:6px;background:linear-gradient(#9f3829,#65211b);color:#fff2c4;
+ font:bold 17px Georgia;width:calc(100% - 12px);margin:4px 6px 7px;padding:3px
+}
+#navigation #chart-card button.sail-report:is(:hover,:focus-visible){background:#982c22;outline:2px solid #723115}
+@media(min-width:781px) and (max-width:1030px){
+ #navigation .chart-tools :is(button,input){padding-inline:7px}
+ #find-island{width:auto;min-width:78px;flex:1 1 auto}
+ #navigation .chart-tools [data-map="battles"] .medallion{display:none}
+}
+@media(max-width:570px){
+ #navigation .chart-tools [data-map="battles"]{gap:3px;padding:4px 6px}
+ #navigation .chart-tools [data-map="battles"] .medallion{display:none}
+ .chart-zoom{position:absolute;right:0;top:46px}
+ #find-island{min-width:0;max-width:none}
+ #navigation #chart-card .dispatch{margin:6px 0}
+ #navigation #chart-card button.dispatch-mark{padding:6px 7px}
+ #navigation #chart-card .chart-caption b{font-size:23px}
+}
+
+@media(max-height:480px){
+ #navigation #chart-card .dispatch{margin:5px 0}
+ #navigation #chart-card:has(.dispatch) .chart-caption small{display:none}
+ #navigation #chart-card .dispatch small{margin:4px;font-size:11px}
+ #navigation .dispatch-mark span{line-height:1.22}
+ #navigation .dispatch-mark b{font-size:16px}
+ #navigation #chart-card button.dispatch-mark{padding:5px 6px}
+ #navigation #chart-card button.sail-report{min-height:38px;margin-bottom:5px;font-size:15px}
+}

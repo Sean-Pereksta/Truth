@@ -1,3 +1,4 @@
+import {fireSector} from './headlands.js'
 import {boatContact,strikeBoat} from './boat-combat.js'
 import {dist,enemy,hostile} from './voyage.js'
 import {alarm,wallAt,breakWall,works,mounted,bringDown} from './fort.js'
@@ -26,8 +27,8 @@ function keepAt(g,p,b,x,z){
 export function shoreCover(g,p,b){
  const x=b.x-p.x,z=b.z-p.z
  if(Math.abs(x)>p.r+5||Math.abs(z)>p.r+27)return false
- return structureAt(p,x,z,b.y)||keepAt(g,p,b,x,z)||
-  (p.battle||p.outpost||enemy(g,b,p))&&b.y<=7&&b.y<=Math.max(floor(p,x,z),rubbleTop(p,x,z))
+ return wallAt(p,x,z,b.y)||structureAt(p,x,z,b.y)||keepAt(g,p,b,x,z)||
+  (p.battle||p.outpost||enemy(g,b,p))&&b.y<=Math.max(floor(p,x,z),rubbleTop(p,x,z))
 }
 export function shoreImpact(g,p,b,emit){
  const x=b.x-p.x,z=b.z-p.z
@@ -48,7 +49,7 @@ export function shoreImpact(g,p,b,emit){
  }
  const fort=!hit&&keepAt(g,p,b,x,z)
  if(!hit&&!fort&&!p.battle&&!p.outpost&&!enemy(g,b,p))return false
- if(!hit&&!fort&&b.y>7)return false
+ if(!hit&&!fort&&b.y>Math.max(7,floor(p,x,z)+2))return false
  if(!b.faction&&enemy(g,b,p)&&!p.battle)joinBattle(g,p)
  const f=p.battle,units=f?.units||[]
  const direct=units.find(u=>u.hp>0&&b.y>=u.y-.1&&b.y<u.y+1.9&&Math.hypot(x-u.x,z-u.z)<.73)
@@ -94,7 +95,13 @@ export function shoreImpact(g,p,b,emit){
 }
 
 export function counterFire(g,p,s){
- const guns=works(p).filter(c=>mounted(p,c))
+ const guns=works(p).filter(c=>{
+  if(!mounted(p,c))return false
+  const dx=s.x-p.x-c.x,dz=s.z-p.z-c.z
+  const {angle,half,range}=fireSector(p,c)
+  const distance=Math.hypot(dx,dz)
+  return distance<=range&&dx*Math.cos(angle)+dz*Math.sin(angle)>=distance*Math.cos(half)
+ })
  if(!guns.length||p.fort<=0||p.battle?.suppressed>p.battle?.t)return false
  const c=guns[(p.gunTurn||0)%guns.length]
  p.gunTurn=(p.gunTurn||0)+1
