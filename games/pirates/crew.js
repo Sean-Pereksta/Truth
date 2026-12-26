@@ -1,5 +1,6 @@
 /* Crown of the Tides — articulated sailors. One skinned draw per sailor.
    Coordinates are ship-local. All orders use the same hatch as the captain. */
+import {climbPose,swingPose,settlePose,colorsPose} from './boarding-pose.js'
 import * as T from '../stonefall/three.module.js';
 import {portrait} from './faces.js';
 import {uniform} from './wardrobe.js';
@@ -396,8 +397,8 @@ function sailor(color,captain,variant,ambient,specialist=false,grade=1,role=null
   return group;
 }
 
-export function grip(group,out){
-  return rigs.get(group).bones[5].getWorldPosition(out)
+export function grip(group,out,hand=0){
+  return rigs.get(group).bones[hand?8:5].getWorldPosition(out)
 }
 export function muzzle(group,out=new T.Vector3()){
   return (group.userData.weaponMuzzle||rigs.get(group).bones[17]).getWorldPosition(out)
@@ -481,8 +482,8 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
   const reach=sin(t*3.4),hammer=sin(t*9.2);
   const crouch=fix?.55:pumping?.42+.19*reach:work?.34+.09*reach:guard?.29:hit?.27*weight:0;
   const sweep=hit?weight*cos(f*pi*1.65-.76):0;
-  b[0].position.y=.885-.038*swing*swing-.397*crouch*crouch;
-  b[0].rotation.y=-swing*.13;
+  b[0].position.set(0,.885-.038*swing*swing-.397*crouch*crouch,0);
+  b[0].rotation.set(0,-swing*.13,0);
   b[1].rotation.set(hurt?.58*weight:fix?-.49:work?-.45-reach*.14:-.017+.022*breath-.092*move-.22*crouch,
     .25*swing+.87*sweep, hurt?.32*weight:.045*swing);
   b[2].rotation.set(.024*breath,-.125*swing-.5*sweep+.159*sin(.91*t),0);
@@ -520,26 +521,7 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
     b[6].rotation.x+=.14*scan
     b[7].rotation.x+=.17+.076*breath
   }
-  if(unit?.boardClimb){
-    // Reach across the gunwale, climb hand over hand, plant one knee and
-    // push over the rail. The launch pilot's feet follow the world path.
-    const p=unit.boardClimb.p,cycle=phase*tau;
-    const grip=ramp(p,0,.14),over=ramp(p,.76,.91),land=ramp(p,.9,1);
-    const pull=over*(1-land),climbing=grip*(1-over);
-    b[0].position.y=.885-.041*climbing*cos(cycle)**2-.142*pull;
-    b[0].rotation.y=.082*sin(cycle)*climbing;
-    b[1].rotation.set(-.18*climbing-.59*pull,-.08*sin(cycle)*climbing,.038*cos(cycle)*climbing);
-    b[2].rotation.set(.16*climbing+.29*pull,0,0);
-    for(let i=0;i<2;i++){
-      const side=i*2-1,stroke=sin(cycle)*side,j=3+i*3,k=9+i*2;
-      const reach=.5+.5*stroke,high=side<0?1:.43;
-      const y=(.49+.39*reach)*climbing+.085*pull-.118*(1-grip+land);
-      const z=-.08-.248*(climbing+pull)-.044*cos(cycle)*side*climbing;
-      reachGrip(b,j,(i?rightHand:leftHand).set(side*.268,y,z));
-      b[k].rotation.set((.91-.56*stroke)*climbing+1.41*pull*high,0,side*(.05+.22*pull));
-      b[k+1].rotation.x=-.09-(.76-.52*stroke)*climbing-1.19*pull*high;
-    }
-  }else if(action==='swim'||action==='climb'){
+  if(action==='swim'||action==='climb'&&!unit?.ladderPose&&!unit?.boardClimb?.pose){
     const swim=action==='swim',angle=t*(swim?4:7);
     b[1].rotation.x=swim?-.85:-.16;
     b[2].rotation.x=swim?.72:.07;
@@ -635,6 +617,11 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
       reachGrip(b,3+i*3,goal)
     }
   }
+  const climbing=unit?.ladderPose||unit?.boardClimb?.pose
+  if(climbing)climbPose(b,climbing,reachGrip,rig.small)
+  else if(action==='swing')swingPose(b,f,reachGrip)
+  else if(action==='idle'&&time-rig.arrived<.38)settlePose(b,time-rig.arrived)
+  if(action==='swing'||climbing)rig.arrived=time
   if(unit?.flinch){
     // Keep feet planted as shoulders lift and head ducks at a nearby hit.
     const k=unit.flinch,d=unit.shockSide
@@ -645,10 +632,12 @@ export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
     b[d>0?6:3].rotation.x+=k*.5
     b[d>0?7:4].rotation.x+=k*.29
   }
+  const salute=action==='cheer'||action==='yield'
+  if(salute)colorsPose(b,f,action==='yield',rig.variant,time,reachGrip)
   if(unit?.hero){
     // Use the same stowed equipment pose as a mast climb without changing
     // the launch pilot's gameplay state or overwriting the reaching arms.
-    const stance=unit.boardClimb?{weapon:unit.weapon,voyage:unit.voyage,climb:{p:0}}:unit;
+    const stance=unit.boardClimb||salute?{weapon:unit.weapon,voyage:unit.voyage,climb:{p:0}}:unit;
     combatPose(group,stance,b,reachGrip,time);
   }
 }

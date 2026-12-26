@@ -5,6 +5,7 @@ import {councilPanel,councilAction,councilTabs} from './council.js'
 import {initLook,lookPanel,toggleView,freeLook,sensitivity,mouseFilter} from './look.js'
 import {storesPanel,sellStore} from './spoils.js'
 import {targetChest} from './salvage.js'
+import {showPrize} from './colors.js'
 import {prizeColors} from './fort.js'
 import {fitGatling,fitIncendiary} from './mounts.js'
 import {loads,fittingRoom,refitGuns} from './batteries.js'
@@ -24,7 +25,8 @@ import {createOrdnance} from './ordnance.js'
 import {steer,anchorTurn} from './sailing.js'
 import {hookRange,haulTime,capital,clearAdvantage} from './grapple-watch.js'
 import {cutSpeed} from './defenses.js'
-import {raidActors,raidsOn} from './raid-boats.js'
+import {raidActors} from './raid-boats.js'
+import {seaTags} from './sea-tags.js'
 import {mountChart,chartPage} from './navigator.js'
 import {wireTactics,issueBoarding} from './command.js'
 import {boardingHint,changeDeck,runningLeap,cutLine,leaveNetwork,enlist,prizeDesk,managePrize} from './flotilla.js'
@@ -595,7 +597,7 @@ function fightStep(dt){
     if(b&&!isolated){b.hp=Math.max(1,b.hp-60);b.rig*=.68}
     helm();note(isolated?'Deck secured · Last raider defeated':'Raid repelled  ·  Their rigging is damaged')
    }else{
-    if(!fight.raising)note('Raising the colors · '+fight.opponent.name)
+    if(!fight.raising){noteClear();hero.aiming=false}
     if(prizeColors(fight,dt,ship().color))takePrize()
    }
   }else if(result==='lose'){if(defence)ship().hp-=65;ship().order='Battle';helm();g.gold=Math.max(0,g.gold-100);note('Repelled! The first mate took command.')}
@@ -1131,6 +1133,8 @@ function refresh(){
  if(s.kind!==20&&!loads(s).includes(g.ammo))g.ammo=loads(s)[0]??0
  const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!fight?.cutOff&&!ctx.canEscape||hero?.climb||hero?.mount)
  if($('#hud').dataset.locked!==String(locked))$('#hud').dataset.locked=locked
+ $('#hud').classList.toggle('raising',!!fight?.raising)
+ showPrize(g,fight,$('#prize-ribbon'))
  renderHUD(put,ctx,commands(ctx),names)
  quick.update(g,hero,s,crossing||hero?.swimming||hero?.stair||hero?.shoreStep||hero?.boardClimb||hero?.climb||hero?.swing||hero?.launch?.jump||(!hero&&s.sinking),gunRange(s,g.ammo),ammo[g.ammo])
  let tag=''
@@ -1142,20 +1146,8 @@ function refresh(){
   else tag+='<span class="bearing" style="left:'+(angle>0?91:9)+'%;top:47%"><i style="transform:rotate('+(angle-Math.PI/2)+'rad)">➤</i><b>Boat '+range+' m</b></span>'
  }
  const collector=!hero?s:!hero.shoreStep&&!hero.boardClimb&&hero.launch
- if(collector&&!l)for(let chest of g.loot){
-  if(chest.collected!=null||dist(collector,chest)>420)continue
-  const v=w.project(chest,3.8)
-  if(v&&v.y>90&&v.y<innerHeight-76)tag+='<button class="salvage" data-do="salvage:'+chest.id+'" style="left:'+Math.round(v.x)+'px;top:'+Math.round(v.y)+'px">◆ '+chest.coins+' g · '+Math.round(dist(collector,chest))+' m</button>'
- }
- if(!hero&&!l)for(let o of [b,...g.ships,...g.ports].filter((v,i,all)=>v&&v!==s&&!v.sinking&&(i===0||v!==b)&&(v.r||hostile(g,v)||dist(s,v)<90)&&dist(s,v)<(v.r?530:300)).sort((a,d)=>a===b?-1:d===b?1:dist(s,a)-dist(s,d)).slice(0,innerWidth<720?2:5)){
-  if(o===s||o.sinking||dist(s,o)>(o.r?530:300)||(!o.r&&!hostile(g,o)&&dist(s,o)>115))continue
-  let v=w.project(o,o.r?28:o.deck+o.length*.39)
-  if(!v||v.x<36||v.x>innerWidth-36||v.y<78||v.y>innerHeight-112||v.y<124&&v.x<240)continue
-  const threat=g.hookWarning?.id===o.id&&!o.r
-  const waves=o===b&&!o.r?raidsOn(g,o):0
-  tag+='<button data-do="'+(o.r?'island:'+o.id:hostile(g,o)?'target:'+o.id:'show:Fleet')+'" class="'+(hostile(g,o)?'foe ':'')+(o===b?'selected':'')+'" style="left:'+Math.round(v.x)+'px;top:'+Math.max(52,Math.round(v.y))+'px">'+(threat?'⚓ GRAPPLING · ':'')+o.name+'  ·  '+metres(o)+(waves?' · '+waves+' waves':'')+(o.r&&hostile(g,o)?' · '+guards(g,o).length+' guards':'')+'</button>'
- }
- if(fight){
+ if(!l&&(!hero||collector))tag+=seaTags(g,s,b,collector,!hero,w.project,innerWidth,innerHeight,$('#hud').dataset.input==='touch')
+ if(fight&&!fight.raising){
   const edges=new Map(),lastFoe=defence?'Last raider':'Last defender'
   for(const u of fight.members||fight.units){
    if(!u.hp||!u.host.view)continue

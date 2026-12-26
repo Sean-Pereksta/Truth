@@ -24,46 +24,7 @@ const {makePirate,pose,deckCrew}=sailors
 // The vessel they left can be kilometres away, sunk, or no longer visible.
 const swimmer=u=>u?.swimming&&!u.swimming.climbing?u.swimming:null
 const afloat=u=>u?.boardClimb||u?.shoreStep?u:u?.launch||swimmer(u)
-// One reusable mesh in ship coordinates. The ladder follows pitch and heel
-// without becoming part of the permanent fittings of the boarded ship.
-function boardingLadder(scene){
- const mesh=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,7),new T.MeshStandardMaterial({roughness:.76}),256)
- mesh.name='Boarding ladder';mesh.frustumCulled=false;mesh.matrixAutoUpdate=false
- const piece=new T.Object3D(),up=new V(0,1,0),delta=new V(),paint=new T.Color()
- scene.add(mesh)
- function span(start,end,r,color){
-  piece.position.lerpVectors(start,end,.5)
-  delta.subVectors(end,start)
-  piece.scale.set(r,delta.length(),r)
-  piece.quaternion.setFromUnitVectors(up,delta.normalize())
-  piece.updateMatrix()
-  mesh.setMatrixAt(mesh.count,piece.matrix)
-  mesh.setColorAt(mesh.count++,paint.set(color))
- }
- let last
- return climb=>{
-  mesh.visible=!!climb?.target?.view&&!climb.fixed
-  if(!mesh.visible){last=null;return}
-  const {target:s,z,side}=climb
-  s.view.updateWorldMatrix(true,false)
-  mesh.matrix.copy(s.view.matrixWorld);mesh.matrixWorldNeedsUpdate=true
-  if(last===climb)return
-  last=climb;mesh.count=0
-  const top=s.deck+1.05,x=side*(hullHalf(s,z)+.52)
-  const steps=Math.ceil((top-.25)/.35)
-  for(const dz of [-.305,.305]){
-   const knot=new V(x,top,z+dz)
-   span(new V(x,.25,z+dz),knot,.032,0xe4bd78)
-   span(knot,new V(x-side*.69,top-.17,z+dz),.036,0xe4bd78)
-  }
-  for(let i=0;i<steps;i++){
-   const y=top-(i+.45)*(top-.25)/steps
-   span(new V(x,y,z-.386),new V(x,y,z+.386),.046,0xbd7742)
-   for(const dz of [-.305,.305])span(new V(x,y-.056,z+dz),new V(x,y+.056,z+dz),.049,0x65432d)
-  }
-  mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true
- }
-}
+import {boardingLadders} from './ladders.js'
 // Sample in the actual rolling deck frame, not a fixed world-space height.
 function clipCamera(hero,start,end){
  const s=hero.host
@@ -120,10 +81,13 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  const models=new Map(),crew=new Map()
  const height=(x,z,time=g.t)=>sea.height(x,z,time,g.weather)
  g.waterHeight=height
- let launch=null,ladder=null
+ let launch=null
+ const ladder=boardingLadders()
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0xffffff}),500)
  shells.frustumCulled=false;scene.add(shells)
  const lantern=new T.PointLight(0xffb656,0,13);scene.add(lantern)
+ const ladderTurn=new T.Quaternion(),shotOrigin=new V(),shotAngle=new T.Quaternion()
+ let lastVault=-Infinity,lastVaultActor
  const offset=new V(),at=new V(),upAxis=new V(0,1,0)
  function size(q=1){
   renderer.shadowMap.enabled=(g.graphics?!!g.graphics.shadows:q>=.95)&&innerWidth>850
@@ -213,7 +177,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    const {s,d}=entry
    const sharp=aimed?.(s,d)
    const level=Math.max(sharp||d<=215?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
-   const ensign=s.hoisted??ensignColor(s,g.captains&&!s.faction?flagship(g.captains[s.owner||0]):f)
+   const ensign=ensignColor(s,g.captains&&!s.faction?flagship(g.captains[s.owner||0]):f)
    let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name,s.refit].join(),()=>makeShip(s,level,ensign))
    entry.root=m
    let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
@@ -260,8 +224,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   }
   const liveActors=new Set(actors)
   for(let [id,e] of models)if(!e.used){remove(e.node);models.delete(id);delete e.obj.view}
-  if(climb&&!ladder)ladder=boardingLadder(scene)
-  ladder?.(climb)
+  ladder(climb,actors,g.cuttings)
   for(let m of crew.values())m.visible=false
   fallen.draw(t,focus,duel||actors.find(a=>a.hero&&a.host?.r)?.host)
   ropes.begin()
@@ -288,11 +251,22 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    }else{
     m.position.set(pos.x,pos.y,pos.z);m.rotation.y=a.a
    }
-   if(a.hero||sw||!m.userData.lastPose||t-m.userData.lastPose>=1/quality.animation||a.action!==m.userData.action){
-    pose(m,t,a.move,sw?(sw.leap?'jump':'swing'):a.action,a.phase,a.pitch||0,a)
+   // Use this frame's pitch and heel on the ladder. The launch pilot is
+   // a world-space target until both feet have cleared the rail.
+   if(a.boardClimb?.pose&&a.boardClimb.target.view){
+    const {pose:p,target,side}=a.boardClimb
+    if(p.reach===1)m.position.copy(target.view.localToWorld(at.set(p.x,p.y,p.z)))
+    m.quaternion.copy(target.view.quaternion).multiply(ladderTurn.setFromAxisAngle(upAxis,side*Math.PI/2))
+   }else if(drift||m.rotation.x||m.rotation.z)m.rotation.set(0,drift?a.a+(a.host?.a||0):a.a,0)
+   if(a.hero||sw||a.ladderPose||!m.userData.lastPose||t-m.userData.lastPose>=1/quality.animation||a.action!==m.userData.action){
+    const struck=a.host?.lowerColors!=null&&!a.swimming&&!a.entry&&!sw
+    const action=struck?a.foe?'yield':'cheer':sw?(sw.leap?'jump':'swing'):a.action
+    const progress=struck?(a.host.hoisted!=null?1-a.host.lowerColors*.5:a.host.lowerColors*.5):a.phase
+    pose(m,t,struck?0:a.move,action,progress,a.pitch||0,a)
     m.userData.lastPose=t;m.userData.action=a.action
    }
-   if(sw&&!sw.leap)ropes.swing(a.host,m,sw.from.z)
+   if(sw&&!sw.leap)ropes.swing(a.host,sw.target,m,sw.from.z,Math.sign(sw.from.x),a.flight||sw.p)
+   else if(a.entry?.from.swing)ropes.swing(g.ships.find(v=>v.id===a.source),a.host,m,a.entry.from.start?.z??a.entry.from.z,-a.side,a.phase)
   }
   for(let [a,m] of crew)if(!liveActors.has(a)){m.removeFromParent();m.traverse(v=>v.skeleton?.dispose());crew.delete(a)}
   lantern.intensity=0
@@ -305,19 +279,45 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(Math.abs(zoom-camera.fov)<.05)camera.fov=zoom
    camera.updateProjectionMatrix()
   }
-  if(climb){
+  const ceremony=duel?.lowerColors!=null&&duel.view?.userData.sternFlag&&g.view?.bob!==false
+  if(ceremony){
+   const flag=duel.view.userData.sternFlag
+   const p=duel.hoisted!=null?1-duel.lowerColors*.5:duel.lowerColors*.5
+   const reach=Math.min(1.42,Math.max(.9,duel.beam*.093))
+   // Follow the stern halyard from the quarter, leaving the pennant,
+   // receiving deck and captured ship's name in the same shot.
+   const narrow=1-T.MathUtils.smoothstep(camera.aspect,.51,1.15)
+   const range=reach/Math.min(1,camera.aspect*1.12)
+   at.set(flag.position.x-narrow*1.27*reach,duel.deck+1.79+.29*reach,flag.position.z-.78+2.14*reach*narrow)
+   offset.set((5.72+1.06*p)*range,1.93*range,(6.98-p*2.24)*range)
+   camera.position.copy(at).add(offset)
+   duel.view.localToWorld(at);duel.view.localToWorld(camera.position)
+   camera.lookAt(at)
+   if(crew.get(hero))crew.get(hero).visible=true
+  }else if(climb){
    // Keep the captain in the middle of the shot. Rise above the rail during
    // the final pull so the landing stays visible from outside the hull.
    const {target:s,side,z,p}=climb
    const over=T.MathUtils.smoothstep(p,.68,.98)
    const end=z<-.14*s.length?-1:1
-   at.set(hero.x,hero.y+1.04,hero.z)
+   at.copy(crew.get(hero).position);at.y+=1.04
    offset.set(side*(4.15+.45*over),.66+1.9*over,end*(2.54-.48*over))
     .applyAxisAngle(upAxis,s.a)
    camera.position.copy(at).add(offset)
    camera.position.y=Math.max(camera.position.y,height(camera.position.x,camera.position.z)+.54)
    camera.lookAt(at)
    if(g.day<.24||g.day>.76){lantern.position.copy(at);lantern.intensity=15}
+  }else if(hero?.swing&&!hero.swing.leap&&!c.first&&g.view?.bob!==false){
+   // Track the captain over the water from just aft of the working block.
+   // This is camera-only. Shots and close combat still use live hull transforms.
+   const {p,from}=hero.swing,side=Math.sign(from.x)
+   const slide=Math.sin(Math.PI*p),approach=T.MathUtils.smoothstep(p,.71,1)
+   at.copy(crew.get(hero).position);at.y+=1.03
+   hero.host.view.localToWorld(at)
+   offset.set(-side*(.81+slide*.72+.88*approach),1.46-.95*slide+.21*approach,
+    3.48-.45*slide).applyAxisAngle(upAxis,hero.host.a)
+   if(camera.aspect<1)offset.multiplyScalar(1.12)
+   camera.position.copy(at).add(offset);camera.lookAt(at)
   }else if(hero?.mount){
    gunCamera(camera,hero,c)
   }else if(free){
@@ -385,7 +385,18 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   for(let i=0;i<shells.count;i++){let b=balls[i];renderShot(shells,i,tr,b,t)}
   shells.instanceMatrix.needsUpdate=true
   drawSight(scene,g,hero,c)
-  firstPersonWeapon(camera,scene,c.first&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
+  // Bridge the dismount to the regular follow view, with immediate
+  // priority for first person, weapons and reduced motion.
+  if(hero&&(ceremony||climb||hero.swing||hero.swimming?.climbing)&&!c.first&&g.view?.bob!==false){
+   shotOrigin.copy(camera.position);shotAngle.copy(camera.quaternion)
+   lastVault=t;lastVaultActor=hero
+  }else if(hero&&hero===lastVaultActor&&t-lastVault<.32&&!c.first&&!hero.aiming&&!hero.mount&&!hero.attack&&
+    !hero.launch&&!hero.swimming&&camera.position.distanceToSquared(shotOrigin)<88){
+   const weight=1-T.MathUtils.smoothstep(t-lastVault,0,.32)
+   camera.position.lerp(shotOrigin,weight)
+   camera.quaternion.slerp(shotAngle,weight)
+  }else lastVaultActor=null
+  firstPersonWeapon(camera,scene,c.first&&!ceremony&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
   if(renderer.shadowMap.enabled){
    // A range-finding shot or boarding duel always gets current contact shadows.
    // In a crowded chase, stagger the expensive light pass independently.

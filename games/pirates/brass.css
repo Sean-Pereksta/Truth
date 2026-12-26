@@ -256,6 +256,13 @@
 #hud #markers button{background:#062435da;color:#fff4d6;border:1px solid #e1bd778f;font:600 12px system-ui;border-radius:5px;box-shadow:0 2px 5px #0022345c}
 #hud #markers button.foe{background:#481c1dd6;border-color:#ff9b6c;color:#ffdfbc}
 #hud #markers button.selected{border-color:#fff1ce;box-shadow:0 0 0 2px #ffb955a6}
+#hud #markers .sea-tag{display:flex;align-items:center;justify-content:center;gap:7px;box-sizing:border-box;min-height:0;padding:0 6px;overflow:hidden;white-space:nowrap}
+#hud #markers .sea-tag span{overflow:hidden;text-overflow:ellipsis}
+#hud #markers .sea-tag small{font-size:11px;font-weight:600;color:#c3ecec}
+#hud #markers .sea-tag.foe small{color:#ffdab1}
+#hud #markers .sea-tag.salvage{color:#ffe2a6;background:#311e10e0}
+#hud #markers .sea-tag.salvage small{color:#f3dea6}
+@media(max-width:720px){#hud #markers .sea-tag,#hud #markers .sea-tag small{font-size:10px}}
 #hud #markers button:hover{filter:brightness(1.2)}
 #hud #send-boats{background:linear-gradient(160deg,#17605e,#06293c);border:1px solid #ffd791ba;color:#fff2c6;box-shadow:inset 0 0 0 2px #091c2d77}
 #hud #move button{border:1px solid #e1bd779e;box-shadow:inset 0 0 0 3px #05213293;background:linear-gradient(155deg,#205264d1,#082131dc);color:#ffdfa6}
@@ -372,4 +379,46 @@
  #welcome>button{padding:4px 8px;font-size:14px;max-width:258px;margin-block:6px}
  #welcome>button .medallion{width:30px}
  #title a{margin-top:4px}
+}
+
+@media(max-width:720px){
+ #hud:not(.raising) #prize-ribbon{top:108px}
+ #hud:has(#prize-ribbon:not([hidden]))~#toast{top:192px;bottom:auto}
+}
+@media(max-height:460px){
+ #hud:not(.raising) #prize-ribbon{top:57px;max-width:260px}
+ #hud:has(#prize-ribbon:not([hidden]))~#toast{top:132px;bottom:auto}
+}
+#hud.raising>:not(#prize-ribbon):not(#injury){display:none!important}
+#hud.raising #prize-ribbon{top:4%}
+#hud.raising:before,#hud.raising:after{
+ position:absolute;left:0;width:100%;height:10%;pointer-events:none;content:"";
+ background:linear-gradient(#03132259,transparent)
+}
+#hud.raising:before{top:0}
+#hud.raising:after{bottom:0;transform:rotate(180deg)}
+/* Keep the award legible above spray and lit sails. */
+#prize-ribbon:not([hidden]){
+ position:absolute;top:clamp(76px,12vh,118px);left:50%;transform:translateX(-50%);
+ display:flex;align-items:center;gap:12px;padding:8px 19px;color:#fff2d4;pointer-events:none;
+ width:min(396px,94vw);box-sizing:border-box;z-index:6;text-align:left;
+ background:linear-gradient(106deg,#081827f5,#123e4ef7 47%,#071e2ef7);
+ border:1px solid #f1c571;border-radius:25px 5px;
+ box-shadow:0 6px 25px #00152285,inset 0 0 0 3px #04121d,inset 0 0 0 4px #b68c487a
+}
+#prize-ribbon .ship-plate{width:92px}
+#prize-ribbon .medallion{width:41px}
+#prize-ribbon>div{flex:1;min-width:0}
+#prize-ribbon small{color:#ffce76;letter-spacing:1.45px;font:800 10px system-ui;text-transform:uppercase}
+#prize-ribbon strong{display:block;font:bold italic 23px Georgia,serif;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#prize-ribbon span{color:#c4f0e6;font:600 12px system-ui}
+#prize-ribbon div i{height:4px;margin-top:7px;display:block;background:#001624;border-radius:3px;overflow:hidden}
+#prize-ribbon div i b{display:block;width:var(--raised);height:100%;background:linear-gradient(90deg,#3db9aa,#ffdd86)}
+@media(max-width:620px),(max-height:510px){
+ #prize-ribbon:not([hidden]){width:min(314px,93vw);gap:6px;padding:6px 12px;top:58px}
+ #prize-ribbon strong{font-size:18px}
+ #prize-ribbon small{font-size:9px}
+ #prize-ribbon .ship-plate{width:62px}
+ #prize-ribbon .medallion{width:29px}
+ #prize-ribbon span{font-size:10px}
 }

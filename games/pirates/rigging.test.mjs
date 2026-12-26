@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Scene,Group,Vector3} from '../stonefall/three.module.js'
+import {Scene,Group,Vector3,Matrix4} from '../stonefall/three.module.js'
 import {castTime,spawn} from './voyage.js'
 import {towGrapple} from './collisions.js'
 import {rigging} from './rigging.js'
 import {grip,makePirate,pose} from './crew.js'
-import {hullHalf} from './ship.js'
+import {hullHalf,boardingBlock} from './ship.js'
 
 function setup(side){
  const g={serial:0,ships:[],side,grappleAt:9,t:9}
@@ -47,7 +47,9 @@ test('Grapnels fly before towing, attach to either rolling rail, then clear when
 })
 
 test('Every airborne sailor has their own hand line and the rig is reused',()=>{
- const {s,scene,ropes}=setup(1)
+ const {s,b,scene,ropes}=setup(1)
+ scene.add(s.view,b.view)
+ const line=scene.getObjectByName('Boarding lines'),span=new Matrix4()
  const size=scene.children.length
  const people=[true,false,false].map((captain,i)=>{
   const actor=makePirate(s.color,captain,i)
@@ -59,13 +61,23 @@ test('Every airborne sailor has their own hand line and the rig is reused',()=>{
  for(let i=0;i<3;i++){
   ropes.begin()
   for(const [n,actor] of people.entries()){
-   ropes.swing(s,actor,actor.position.z)
-   const line=scene.children[size+n]
-   const hand=new Vector3(0,line.scale.y*.5,0).applyQuaternion(line.quaternion).add(line.position)
-   assert.ok(hand.distanceTo(grip(actor,new Vector3()))<1e-6)
+   const first=line.count
+   ropes.swing(s,b,actor,actor.position.z,1,.5)
+   assert.ok(line.visible&&line.count>first+2)
+   line.getMatrixAt(first,span)
+   const hand=new Vector3(0,.5,0).applyMatrix4(span)
+   const block=new Vector3(0,-.5,0).applyMatrix4(span)
+   const anchor=boardingBlock(s,1,actor.position.z,new Vector3())
+   assert.ok(block.distanceTo(anchor)<.00001)
+   assert.ok(hand.distanceTo(grip(actor,new Vector3()))<.00001)
+   line.getMatrixAt(first+2,span)
+   const second=new Vector3(0,.5,0).applyMatrix4(span)
+   assert.ok(second.distanceTo(grip(actor,new Vector3(),1))<.00001)
   }
-  assert.equal(scene.children.length,size+people.length)
+  // The hand and knot transforms share one batch for the entire party.
+  assert.equal(scene.children.length,size)
  }
  ropes.begin()
- assert.ok(scene.children.slice(size).every(o=>!o.visible))
+ assert.equal(line.count,0)
+ assert.equal(line.visible,false)
 })

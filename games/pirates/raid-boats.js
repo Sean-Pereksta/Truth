@@ -2,12 +2,14 @@ import {active,bearing,clamp,classes,dist,flagship,hostile,local,point,shipRank}
 import {dutyCounts} from './duties.js'
 import {launchSeats,safeDrop} from './launch.js'
 import {hullHalf} from './ship.js'
+import {colorsAt} from './colors.js'
 import {commissionPrize} from './boarding.js'
 import {passengers,leaveSeat,seatPose,strikeBoat} from './boat-combat.js'
 import {decorateSoldier,transferSoldier} from './soldiers.js'
 import {fighterSkill,gradeAt,loseSpecialist} from './volunteers.js'
 import {assaultBoat,climbTime,defensePower} from './defenses.js'
-import {freePoint,walkDeck} from './traversal.js'
+import {freePoint,walkDeck,swingArc,swingRoute,swingSample} from './traversal.js'
+import {railLane,ladderFrame} from './boarding-lanes.js'
 
 const byId=(g,id)=>g.ships.find(s=>s.id===id)
 const own=(g,s)=>s&&active(s)&&!s.faction&&(!g.captains||s.owner===g.seat)
@@ -95,7 +97,7 @@ function cross(g,t,team,source,side,z,duration,from,delay=0,passenger){
  if(assault)loseSpecialist(team,'assault',grade,i)
  else team.crew--
  const rail=side*hullHalf(t,z)
- const to=freePoint(t,0,rail-side*1.14,z)||{x:rail-side*1.14,z}
+ const to=from.end||from.lane?.deck||freePoint(t,0,rail-side*1.14,z)||{x:rail-side*1.14,z}
  u.entry={from,rail,to,duration,at:g.t+delay}
  battle.units.push(u)
 }
@@ -108,9 +110,11 @@ export function sendGrapplers(g,s,t,side){
  const wave={id:g.boatSerial=(g.boatSerial||0)+1,source:s.id,owner:s.owner,color:s.color}
  for(let i=0;i<count;i++){
   const z=(i-(count-1)/2)*Math.min(1.8,Math.min(s.length,t.length)*.46/count)
-  const from=local(t,point(s,-side*(hullHalf(s,z)-.54),z))
+  const path=swingRoute(s,t,-side,z)
+  const start=path?.from||{x:-side*(hullHalf(s,z)-.54),z}
+  const from=local(t,point(s,start.x,start.z))
   cross(g,t,team,wave,side,z,1.2*climbTime(t),
-   {...from,y:s.deck,swing:true},i*(galley?.115:.18))
+   {...from,y:s.deck,swing:true,start,end:path?.to},i*(galley?.115:.18))
  }
  return count
 }
@@ -182,11 +186,19 @@ function tickBoat(g,b,dt,rowTo){
  }
  Object.assign(b,dest,{a:t.a,speed:0})
  if(g.t<b.next||!passengers(b.team))return
- b.next=g.t+(b.fast?.32:.43)
+ if(!b.ladders?.length){
+  const first=railLane(t,b.flank,b.lane-.65,{limit:1.42})
+  const second=railLane(t,b.flank,b.lane+.65,{avoid:first?[first]:[],limit:1.42})
+  b.ladders=[first,second].filter(Boolean)
+  if(!b.ladders.length){b.returning=true;note('Rail blocked · returning to ship');return}
+ }
+ const lane=b.ladders[passengers(b.team)%b.ladders.length]
+ b.next=g.t+(b.fast?.487:.577)*2/b.ladders.length
+ const start=seatPose(b,Math.max(0,passengers(b.team)-1),g.t)
  const seat=leaveSeat(b,b.team.assault?'assault':'crew',true)
- const z=b.lane+(passengers(b.team)%2?-.48:.48)
- cross(g,t,b.team,b,b.flank,z,(1.28+t.deck*.118)*climbTime(t)*(b.fast?.8:1),
-  {x:b.flank*(hullHalf(t,z)+1.64),y:.4,z},0,seat)
+ const z=lane.z
+ cross(g,t,b.team,b,b.flank,z,(1.28+t.deck*.362)*climbTime(t)*(b.fast?.83:1),
+  {x:b.flank*(hullHalf(t,b.lane)+1.85)+start.x,y:.4,z:b.lane+start.z,lane},0,seat)
 }
 
 // Actor positions are local to the moving deck. A save stores only the
@@ -194,14 +206,24 @@ function tickBoat(g,b,dt,rowTo){
 function enter(g,t,u){
  const {from,to,at,rail,duration}=u.entry
  const p=clamp((g.t-at)/duration)
- const grip=from.swing?p:clamp(p/.18),over=from.swing?p:clamp((p-.78)/.22)
- u.phase=from.swing?p:(p*5)%1
- u.x=from.swing?from.x+(to.x-from.x)*p:
-  from.x+(rail+u.side*.44-from.x)*grip+(to.x-rail-u.side*.44)*over
- u.y=from.swing?from.y+(t.deck-from.y)*p+2.4*Math.sin(p*Math.PI):
-  from.y+(t.deck+.48-from.y)*clamp(p/.86)-.48*clamp((p-.86)/.14)
- u.z=from.z+(to.z-from.z)*p
- if(p===1){delete u.entry;u.move=1;u.action='idle';u.phase=0}
+ if(!from.swing){
+  // Older saves retain just the destination and rail.
+  const lane=from.lane??={deck:to,side:u.side,z:to.z,x:rail+.565*u.side}
+  const pose=u.ladderPose=ladderFrame(t.deck,lane,g.t-at,duration,from.y)
+  u.phase=pose.phase
+  u.x=from.x+(pose.x-from.x)*pose.reach
+  u.z=from.z+(pose.z-from.z)*pose.reach
+  u.y=from.y+(pose.y-from.y)*pose.reach+.32*Math.sin(Math.PI*pose.reach)
+ }else{
+  u.phase=p
+  const base=from.start&&byId(g,u.source)
+  if(base&&active(base)){
+   // The direction of time is reversed because a wave is stored in
+   // the receiving hull's space. Both endpoints follow the live decks.
+   Object.assign(u,swingSample(t,base,to,from.start,1-p))
+  }else Object.assign(u,swingArc(from,from.y,{...to,y:t.deck},p))
+ }
+ if(p===1){delete u.entry;delete u.ladderPose;u.arrived=g.t;u.move=1;u.action='idle';u.phase=0}
 }
 function stationGuards(t,q,n){
  // Use a bounded front rank. Reserves are committed and lost one at a
@@ -305,7 +327,7 @@ function tickDeck(g,t,dt,note){
   }
   const flag=flagship(g)
   if(!flag)return
-  commissionPrize(g,t,flag)
+  commissionPrize(g,t,flag,q.units)
   enlistSurvivors(g,t,q)
   flag.xp++
   g.reward?.(t.prizeOnly?'legend':shipRank(t)>=12?'elite':'captain','ship:'+t.id)
@@ -323,7 +345,23 @@ export function raidActors(g,focus){
  const actors=[]
  for(const s of g.ships){
   const q=s.raiding
-  if(!q||dist(focus,s)>245)continue
+  const parade=colorsAt(s,g.t)
+  if(dist(focus,s)>245)continue
+  if(!q&&parade){
+   for(const u of parade.crew){
+    if(u.entry?.at>g.t)continue
+    // These sailors have already been counted exactly once by
+    // enlistSurvivors. Finish the crossing on the visible model only.
+    if(u.entry)enter(g,s,u)
+    if(!u.entry){
+     u.action='cheer';u.phase=(g.t-parade.start)*.25;u.move=0
+    }
+    if(!u.host)Object.defineProperty(u,'host',{value:s})
+    actors.push(u)
+    if(actors.length>=48)return actors
+   }
+  }
+  if(!q)continue
   for(const u of [...(s.detached?[]:q.guards),...q.units]){
    if(!u.hp||u.joined||u.entry?.at>g.t||s.detached&&!u.entry)continue
    if(!u.host)Object.defineProperty(u,'host',{value:s})

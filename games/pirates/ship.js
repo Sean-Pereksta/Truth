@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js';
+import {colorsAt} from './colors.js';
 import {updateBilge} from './bilge.js';
 import {jaggedRim,throughTimber,tornPlanks} from './splinter.js';
 import {quarter,sheer,stem} from './carving.js';
@@ -54,12 +55,76 @@ const designs=[
 const design=s=>designs[s.kind]||designs[10];
 export function hullProfile(s){return [design(s)[4],design(s)[5]];}
 export const mastLocations=s=>design(s)[0];
-export const ladders=s=>s.length>40?[-.08,.23]:[.23];
+// A single rescue ladder spans *all* decks. A gap in the first rate's
+// upper row can be directly over a gun on the deck below.
+export function ladderClearance(s,z){
+  let gap=Infinity
+  for(let l=1;l<=s.rows;l++){
+    const n=gunCount(s,l)
+    if(!n)continue
+    const pitch=.74*s.length/n,offset=(n-1)*.5
+    const gun=max(0,min(n-1,Math.round(z/pitch+offset)))
+    gap=min(gap,Math.abs(z-(gun-offset)*pitch)-min(.5,pitch*.3)-.43)
+  }
+  return gap
+}
+const ladderLayouts=new Map()
+export function ladders(s){
+  const key=[s.kind,s.length,s.beam,s.guns,s.rows,s.boats].join('/')
+  if(ladderLayouts.has(key))return ladderLayouts.get(key)
+  const length=s.length,boats=s.boats??(length>=54?2:length>=34?1:0)
+  const fittings=deckGuns({...s,deck:s.rows*2.65+1.25,topGuns:null})
+  const selected=[]
+  for(const near of length>40?[.23,-.08]:[.23]){
+    let site,cost=Infinity
+    for(let j=-415;j<=416;j++){
+      const at=j/1000,z=at*length,gap=ladderClearance(s,z)
+      if(gap<.12||selected.some(f=>Math.abs(at-f)<.186))continue
+      if(Math.abs(z+.347*length)<1.37)continue
+      let penalty=0
+      for(let i=0;i<boats;i+=2)if(Math.abs(z+.14*length-(i>>1)*max(5.2,length*.14))<3.08)penalty+=60
+      if(fittings.some(g=>Math.abs(z-g.z)<1.13))penalty+=32
+      if(mastLocations(s).some(f=>Math.abs(z-f*length)<1.66))penalty+=15
+      if(s.role==='raider'||s.role==='gunship'){
+        if([-.33,-.275,.284,.341].some(f=>Math.abs(z-f*length)<1.34))penalty+=11
+      }
+      const score=penalty+Math.abs(at-near)*length+1.02/(gap+.063)
+      if(score<cost){cost=score;site=at}
+    }
+    if(site!=null)selected.push(site)
+  }
+  ladderLayouts.set(key,Object.freeze(selected))
+  return selected
+}
 export function mastPart(s,i){
   const n=mastLocations(s).length;
   // Larger rigs distribute their spars across the same three repair teams.
   if(n>=5)return i<2?'fore':i<4?'main':'rear';
   return n===1?'main':i===0?'fore':i===1?'main':'rear';
+}
+// Coordinates of the first working yard or, on a fore-and-aft rig,
+// the head of the mast stay. Kept in sync with the actual sail geometry.
+export function boardingBlock(s,side,z,point){
+ const masts=mastLocations(s),spec=design(s)
+ let index=-1,best=Infinity
+ for(let i=0;i<masts.length;i++){
+  if(s.parts?.[mastPart(s,i)]>=1)continue
+  const distance=Math.abs(masts[i]*s.length-z)+(cut(s,i)==='S'?0:4)
+  if(distance<best){best=distance;index=i}
+ }
+ if(index<0)return
+ const at=masts[index],h=sparHeight(s,at)
+ const square=cut(s,index)==='S',tiers=s.kind===22?5:s.length>61?4:s.length>29?3:2
+ const x=square?side*s.beam*.856*spec[3]*(at>.12?.72:1):0
+ const y=s.deck+(square?4.35+(h-6)/tiers:.56*h)
+ point.set(x,y,at*s.length)
+ const pivot=s.view?.userData.masts?.[index]?.pivot
+ if(pivot){
+  point.z-=pivot.position.z;point.y-=s.deck
+  if(pivot.children[0])point.applyQuaternion(pivot.children[0].quaternion)
+  return pivot.localToWorld(point)
+ }
+ return s.view?.localToWorld(point)
 }
 export const nestHeight=(s,i=0)=>sparHeight(s,mastLocations(s)[i])*.56+.22;
 const gunCount=(s,l)=>Math.floor(s.guns/2/s.rows)+(l<=s.guns/2%s.rows?1:0);
@@ -400,6 +465,39 @@ function heraldry(s){
   }));
   return crests.get(s.kind);
 }
+// Medium distance rigs are outside the shadow pass. Upload their rest
+// coordinates once and run the same billow equations on the GPU. Close
+// rigs keep the CPU path so the animated cloth casts precise shadows.
+function windCloth(mesh,fall,fore,aft){
+ const settings={value:new T.Vector4(0,0,fore,aft)}
+ mesh.geometry.setAttribute('dropLength',new T.Float32BufferAttribute(fall,1))
+ mesh.material.onBeforeCompile=shader=>{
+  shader.uniforms.billow=settings
+  shader.vertexShader='attribute float dropLength; uniform vec4 billow;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   float d=dropLength;
+   transformed.y+=d*(1.-billow.y);
+   transformed.z+=.035*sin(billow.x*2.+position.x+d)*d*billow.y;
+   float span=position.z-billow.z;
+   transformed.x+=span*.026*sin(billow.x*1.9+span*.28+position.y*.31)*billow.y*billow.w;`)
+ }
+ return settings.value
+}
+function windFlag(m){
+ const paint=m.material.onBeforeCompile,clock={value:0}
+ const key=m.material.customProgramCacheKey()
+ m.material.customProgramCacheKey=()=>key+'-flag'
+ m.material.onBeforeCompile=(shader,renderer)=>{
+  paint.call(m.material,shader,renderer)
+  shader.uniforms.pennantTime=clock
+  shader.vertexShader='uniform float pennantTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   float fl=pennantTime*4.3-position.z*1.98;
+   transformed.x+=position.z*(.097*sin(fl)+.018*sin(fl*2.1-.16*position.y));
+   transformed.y+=position.z*(.041*sin(fl*.82)+.014*cos(fl*1.29)-.028);`)
+ }
+ m.userData.breeze=clock
+}
 function hoist(group,x,y,z,width,ensign,s){
   const cloth=batch(),height=width*.475;
   const n=24
@@ -426,13 +524,29 @@ function hoist(group,x,y,z,width,ensign,s){
     }
   }
   m.position.set(x,y,z);
-  m.userData.top=y;
+  m.userData.top=y;m.userData.tint=m.userData.normalTint=ensign;
   m.userData.edges=m.geometry.attributes.position.array.slice()
   return m;
+}
+function runHalyard(m,lower,tint,drop){
+  const {top,normalTint}=m.userData
+  const colorNow=tint??normalTint
+  // Gather the cloth as it reaches the cleat, switch the dye while
+  // furled, then let the new flag fill with wind as it rises.
+  const u=lower*lower*(3-2*lower),gather=u*u*u
+  m.position.y=top-u*drop
+  m.scale.set(1-gather*.83,1-gather*.47,1-gather*.96)
+  if(m.userData.tint!==colorNow){
+    const c=color(colorNow),attribute=m.geometry.attributes.color
+    for(let i=0;i<attribute.count;i++)attribute.setXYZ(i,c.r,c.g,c.b)
+    attribute.needsUpdate=true
+    m.userData.tint=colorNow
+  }
 }
 function flutter(m,time,bearing){
   const a=m.geometry.attributes.position;
   m.rotation.y=bearing;
+  if(m.userData.breeze){m.userData.breeze.value=time;return}
   const rest=m.userData.edges??=a.array.slice();
   for(let j=0;j<a.count;j++){
     const z=rest[j*3+2],y=rest[j*3+1],t=time*4.3-z*1.98
@@ -1045,13 +1159,19 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       rod([ax,D-.81,az+.64*dir],[ax,D-.32,az+.79*dir],.225,iron,.013);
     }
     // Outboard rescue ladders. The swimmer aims for these exact rungs.
-    if(close)for(const frac of ladders(s)){
+    if(mid)for(const frac of ladders(s)){
       const z=L*frac,x=side*(half(z)+.43);
       for(const j of sides){
         rod([x,-.6,z+j*.38],[x,D+.92,z+j*.38],.048,bone);
         rod([x,D+.92,z+j*.38],[x-side*.52,D+.81,z+j*.38],.05,rope);
       }
-      for(let y=D+.68;y>-.5;y-=.35)box(x,y,z,.13,.085,.86,honey);
+      for(let y=D+.68;y>-.5;y-=.35){
+        if(close){
+          rod([x,y,z-.43],[x,y,z+.43],.061,honey,.061,8)
+          for(const sign of sides)rod([x,y-.071,z+sign*.38],[x,y+.072,z+sign*.38],.076,oak,.076,6)
+        }else box(x,y,z,.13,.085,.86,honey)
+      }
+      for(const sign of sides)rod([x,D+.82,z+sign*.38],[x,D+.96,z+sign*.38],.068,brass,.068,6)
     }
     if(close){
       // Dark margin boards with a line of gilded inlay trace the deck edge.
@@ -1321,7 +1441,8 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         const level=max(1,Math.ceil((attr.getY(k)-D-4.35)*tiers/(H-6)));
         ceiling.push(type==='S'?D+4.35+level*(H-6)/tiers:attr.getY(k)+min(1.25,(attr.getY(k)-D-3)*.18));
       }
-      data.sails.push({mast,mesh,attr,base,ceiling,at,type});
+      const billow=close?null:windCloth(mesh,ceiling.map((y,k)=>y-base[k*3+1]),z,+(type!=='S'))
+      data.sails.push({mast,mesh,attr,base,ceiling,at,type,billow});
     }
     if(i===masts.length-1)data.flag=hoist(pivot,0,H,0,B*.62,ensign,s);
   });
@@ -1350,6 +1471,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       const count=Math.max(18,Math.round(L/3));
       for(let k=0;k<count;k++){
         const z=L*(k-(count-1)*.5)*.63/count, x=side*half(z);
+        if(ladders(s).some(at=>Math.abs(z-at*L)<1.13))continue;
         const start=[x,D-.43,z],tip=[x+side*B*.69,-.24,z+1.43];
         const root=tip.map((v,i)=>v*.76+start[i]*.24);
         sweeps.rod(start,root,.09,oak,.085,5);
@@ -1474,6 +1596,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
   kit.mesh(group);lights.mesh(group,null,false);
   data.half=half;
   data.wounds=new T.Group();group.add(data.wounds);
+  if(!close){windFlag(data.flag);windFlag(data.sternFlag)}
   updateShip(group,s,0,0);
   return group;
 }
@@ -1995,7 +2118,7 @@ export function updateShip(group,s,time,wind){
       attr.needsUpdate=true;
     }
   }
-  for(const {mast,mesh,attr,base,ceiling,at,type} of d.sails){
+  for(const {mast,mesh,attr,base,ceiling,at,type,billow} of d.sails){
     mast.rotation.y=.088*sin(wind-group.rotation.y)+.009*sin(time+at);
     const holes=Math.floor(max(s.parts?.rigging||0,1-rig)*12);
     if(holes!==(mesh.userData.tears||0)){
@@ -2014,6 +2137,7 @@ export function updateShip(group,s,time,wind){
       geo.index.needsUpdate=true;
       geo.setDrawRange(0,count);
     }
+    if(billow){billow.x=time;billow.y=sail;continue}
     const square=type==='S';
     for(let k=0;k<attr.count;k++){
       const u=k*3,y=ceiling[k],v=y-base[u+1];
@@ -2027,7 +2151,11 @@ export function updateShip(group,s,time,wind){
     attr.needsUpdate=true;
   }
   const breeze=.23*sin(wind-group.rotation.y);
-  for(const m of [d.flag,d.sternFlag])if(m)m.position.y=m.userData.top-(s.lowerColors||0)*Math.min(6,s.beam*.41);
+  const change=colorsAt(s,time),p=change?(time-change.start)*.25:0
+  const lower=change?1-Math.abs(2*p-1):s.lowerColors||0
+  const tint=change&&p<.5?change.old:s.hoisted
+  runHalyard(d.flag,lower,tint,Math.min(12,d.flag.userData.top*.57))
+  runHalyard(d.sternFlag,lower,tint,d.sternFlag.userData.top-s.deck-1.37)
   flutter(d.flag,time,.5+breeze);
   flutter(d.sternFlag,time+.46,-.61+breeze);
 }
