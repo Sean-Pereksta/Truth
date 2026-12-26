@@ -1,6 +1,6 @@
 import {taproom} from './tavern.js'
 import {animateBanner,drawLandings} from './siege-view.js'
-import {detailAt,distantWatch,crewRadius,drawFleet} from './horizon.js'
+import {detailAt,distantWatch,crewRadius,drawFleet,sightCone} from './horizon.js'
 import {drawStowed,makeLaunch,poseLaunch} from './launch-view.js'
 import {renderOrdnance,gunCamera,renderShot,drawSight} from './gunview.js'
 import {firstPersonWeapon} from './combat-pose.js'
@@ -199,7 +199,10 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   // in full detail even when the captain has crossed more than one line.
   let scoped=hero?.musket&&hero.weapon?.scope?hero.weapon.range||420:0
   for(const b of g.rounds||[])if(b.shooter?.hero&&b.weapon?.scope)scoped=Math.max(scoped,b.weapon.range||420)
-  drawLandings(g,f,focus,height,model,Math.max(430,scoped+12))
+  const eye=hero?.host?.deck&&!free?point(hero.host,hero.x,hero.z):focus
+  const aimed=scoped?sightCone(eye,c.yaw,camera.aspect,hero?.aiming?hero.scopeZoom||hero.weapon?.scope:1,
+   hero?.musket?hero.weapon?.range||420:0,g.rounds):null
+  drawLandings(g,f,focus,height,model,Math.max(430,scoped+12),horizon,aimed)
   const visible=[]
   for(const s of g.ships){
    const d=dist(s,focus)
@@ -208,7 +211,8 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   visible.sort((a,b)=>a.d-b.d)
   for(const entry of visible){
    const {s,d}=entry
-   const level=Math.max(scoped&&d<=scoped?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
+   const sharp=aimed?.(s,d)
+   const level=Math.max(sharp||d<=215?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
    const ensign=s.hoisted??ensignColor(s,g.captains&&!s.faction?flagship(g.captains[s.owner||0]):f)
    let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name,s.refit].join(),()=>makeShip(s,level,ensign))
    entry.root=m
@@ -217,20 +221,27 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    m.position.set(s.x,(h+b)*.45-s.flood*s.deck*.48-sink*sink*.23,s.z)
    m.rotation.set(Math.atan2(h-b,s.length*.64)+sink*.039*(s.trim??1),s.a,
     Math.sin(t*1.15+s.id)*(.026+.065*g.weather)-clamp(s.list||0,-.21,.21)-.23*s.flood-sink*.09*(s.sinkSide??1)+(s.bank||0),'YXZ')
-   updateShip(m,s,t,g.wind)
+   const busy=visible.length>14
+   const distant=level!==2&&!sharp&&d>Math.min(85,Math.max(43,s.length*.72))
+   if(!distant||!busy||s.sinking||m.userData.detailTick!==Math.floor(t*12+s.id*.317)){
+    m.userData.detailTick=Math.floor(t*12+s.id*.317)
+    updateShip(m,s,t,g.wind)
+   }
    if(level){
-    renderOrdnance(m,s,t,level)
+    const outside=level===2&&s===f&&!hero&&!duel&&c.zoom>1.22
+    renderOrdnance(m,s,t,level,outside&&!c.title&&busy,distant)
     drawStowed(m,s,t,level)
    }
    // Never remove a firing position to satisfy a cosmetic detail budget.
    // All actors in musket range remain targetable even on Low.
-   const visibleCrew=scoped&&d<=scoped||level===2||d<=Math.max(185,quality.crewRange)
+   const visibleCrew=sharp||level===2||d<=Math.max(215,quality.crewRange)
+   const batch=distant&&(busy||animated>=quality.sailors)||!sharp&&level===1&&d>115
    const cadence=animated>=quality.sailors?Math.min(10,quality.animation):quality.animation
    const old=m.userData.watchTime
    if(level===2||old==null||visibleCrew!==m.userData.visibleCrew||t-old>=1/cadence){
     m.userData.watchTime=t;m.userData.visibleCrew=visibleCrew
     const elapsed=old==null?dt:Math.max(dt,Math.min(.15,t-old))
-    if(visibleCrew)s.workers=deckCrew(m,s,t,elapsed,level)
+    if(visibleCrew)s.workers=deckCrew(m,s,t,elapsed,level,Infinity,batch)
    }
    entry.distant=!visibleCrew&&d<crewRadius(quality)
    if(visibleCrew)animated+=(level===2?Math.ceil(s.length*.38):4)+(s.musketeers||0)
@@ -238,8 +249,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(watch)watch.visible=!!visibleCrew&&!s.split
    // Beyond close range draw the same moving, targetable hands with two
    // instanced meshes once the detailed animation budget is exhausted.
-   entry.batch=!scoped&&watch?.visible&&level===1&&animated>quality.sailors&&
-    d>Math.max(85,quality.crewRange*.36)
+   entry.batch=batch&&watch?.visible&&level===1
    if(level===2){
     renderReserve(m,s,t,hero?.host===s&&hero.level?hero:null)
     // A solid upper deck hides the off-duty berths at the helm.
@@ -259,7 +269,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   const towing=duel&&g.launchRaid==null&&g.cutOff==null&&!boat
   ropes.tow(g,f,towing&&f?.view?.parent&&duel.view?.parent?duel:null)
   for(let a of actors){
-   if(!scoped&&a.action!=='aim'&&a.action!=='fire'&&a.action!=='reload'&&a.host?.r&&!a.hero&&!a.officer&&!afloat(a)&&!a.swing&&
+   if(!aimed?.({x:a.host?.x+a.x,z:a.host?.z+a.z},dist(a.host||focus,focus),4)&&a.action!=='aim'&&a.action!=='fire'&&a.action!=='reload'&&a.host?.r&&!a.hero&&!a.officer&&!afloat(a)&&!a.swing&&
       (a.host.x+a.x-focus.x)**2+(a.host.z+a.z-focus.z)**2>105**2&&
       horizon.infantry(a,t))continue
    let m=crew.get(a)
@@ -376,6 +386,16 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   shells.instanceMatrix.needsUpdate=true
   drawSight(scene,g,hero,c)
   firstPersonWeapon(camera,scene,c.first&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
+  if(renderer.shadowMap.enabled){
+   // A range-finding shot or boarding duel always gets current contact shadows.
+   // In a crowded chase, stagger the expensive light pass independently.
+   const sparse=visible.length>14&&!hero&&!duel&&!c.title
+   renderer.shadowMap.autoUpdate=!sparse
+   if(sparse&&(Math.abs((scene.userData.lightAt??-1)-t)>=.079||scene.userData.flag!==f.id)){
+    scene.userData.lightAt=t;scene.userData.flag=f.id
+    renderer.shadowMap.needsUpdate=true
+   }
+  }
   drawFleet(renderer,scene,camera,visible,horizon,t)
  }
  function project(obj,height){

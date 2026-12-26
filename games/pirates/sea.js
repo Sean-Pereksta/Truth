@@ -1,5 +1,6 @@
 import * as T from '../stonefall/three.module.js';
 import {hullProfile} from './ship.js';
+import {dryHolds,dryHoldsGLSL} from './waterline.js';
 import {wildlife} from './wildlife.js';
 import {cloudBanks} from './cloudbanks.js';
 import {depthGLSL} from './depth.js';
@@ -246,7 +247,7 @@ uniform float amplitude;
 uniform vec4 keels[${wakeCount}];
 uniform vec3 dimensions[${wakeCount}];
 uniform float intact[2];
-uniform mat4 hullLocal[2];
+${dryHoldsGLSL}
 uniform vec2 profiles[${wakeCount}];
 varying vec3 world, slope;
 varying vec4 coast;
@@ -254,25 +255,7 @@ varying vec2 sounding;
 void main() {
   vec3 viewRay = cameraPosition-world;
   float range = length(viewRay);
-  float contact=0.;
-  // Keep the bilge dry. Flood levels inside are advanced by damage control.
-  if (coast.w > .005 || coast.z>.01) {
-    for(int i=0; i<2; ++i) {
-      if(intact[i]<=0.)continue;
-      vec3 local = (hullLocal[i]*vec4(world,1.)).xyz;
-      float z = local.z*2./dimensions[i].x;
-      float x = abs(local.x);
-      float chine = max(0.,(1.4-local.y)/(1.4+dimensions[i].y*.29));
-      float taper = z<0. ? .955*pow(-z,profiles[i].x) : profiles[i].y*z*z*z;
-      float halfBeam=dimensions[i].y*intact[i]*(1.-taper)*(1.-.72*chine*chine);
-      if (abs(z)<.986 && x<halfBeam) discard;
-      float edge=max(x-max(.1,halfBeam),abs(local.z)-dimensions[i].x*.498);
-      float speed=min(1.,dimensions[i].z*.08);
-      float slap=sin(local.z*1.96-clockTime*(5.8+speed*7.)+local.y*2.4);
-      float surge=1.-smoothstep(.06,.54+speed*1.8+.19*slap,abs(edge));
-      contact=max(contact,surge*(.68+.3*speed+.26*slap));
-    }
-  }
+  float contact=hullFoam(world,clockTime);
   vec3 v = normalize(viewRay);
   vec2 p = world.xz, t = vec2(clockTime*.015,clockTime*.032);
   mat2 spin = mat2(.8,.6,-.6,.8);
@@ -571,7 +554,9 @@ export function createSea(scene,renderer,islands) {
     new T.TextureLoader().load('reef.webp',()=>{uniforms.reefReady.value=1}):new T.Texture()
   reef.wrapS=reef.wrapT=T.RepeatWrapping
   reef.colorSpace=T.SRGBColorSpace
+  const holds=dryHolds();
   const uniforms = {
+    ...holds.uniforms,intact:value([0,0]),
     waterDetail:value(low?1:2),coralBed:value(reef),reefReady:value(0),
     breach:value(Array.from({length:3},()=>new T.Vector3(1e5,1e5,-1))),
     field:value(weatherMap()), seabed:value(seabedMap()), clockTime:value(0), amplitude:value(1), dayLight:value(1),
@@ -582,7 +567,6 @@ export function createSea(scene,renderer,islands) {
     reefs:value(Array.from({length:reefCount},()=>new T.Vector4(1e5,1e5,0,-1))),
     keels:value(Array.from({length:wakeCount},()=>new T.Vector4(1e5,1e5,0,1))),
     dimensions:value(Array.from({length:wakeCount},()=>new T.Vector3(1,1,0))),
-    intact:value([0,0]), hullLocal:value([new T.Matrix4(),new T.Matrix4()]),
     bend:value(new Float32Array(wakeCount)),
     profiles:value(Array.from({length:wakeCount},()=>new T.Vector2(3.7,.22)))
   };
@@ -674,6 +658,7 @@ export function createSea(scene,renderer,islands) {
       nextSort = time+1;
       lastX = x; lastZ = z;
     }
+    holds.update(ships,flagship||focus||camera.position);
     // Bounded trailing wakes remain constant in GPU cost for very large fleets.
     distances.fill(Infinity); nearest.fill(null);
     for(const ship of ships) {
@@ -688,10 +673,10 @@ export function createSea(scene,renderer,islands) {
     let sprays=0;
     for(let i=0;i<wakeCount;i++){
       const s = nearest[i];
+      if(i<2)u.intact.value[i]=s?.49*Math.max(0,1-(s.sinking||0)*.5):0;
       if(!s){
         u.keels.value[i].set(1e5,1e5,0,1);
         u.dimensions.value[i].set(1,1,0);
-        if(i<2)u.intact.value[i]=0;
         continue;
       }
       u.keels.value[i].set(s.x,s.z,Math.sin(s.a),Math.cos(s.a));
@@ -704,14 +689,6 @@ export function createSea(scene,renderer,islands) {
       track.bearing+=turn*(1-Math.exp(-elapsed*.58));track.at=time
       wakes.set(s,track)
       u.bend.value[i]=T.MathUtils.clamp(-turn,-.53,.53)
-      if(i<2){
-        u.intact.value[i]=.49*Math.max(0,1.-(s.sinking||0)*.5);
-        const inverse = u.hullLocal.value[i];
-        if(s.view){
-          s.view.updateMatrix();
-          inverse.copy(s.view.matrix).invert();
-        }else inverse.makeRotationY(s.a).setPosition(s.x,0,s.z).invert();
-      }
     }
     animals(time,light,weather,coasts,flagship||ships[0],quality)
     spray.geometry.instanceCount=sprays*dropsPerShip(low);

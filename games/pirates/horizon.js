@@ -14,6 +14,30 @@ export function crewRadius(q){
  return Math.max(375,q.crewRange+220)
 }
 
+// A magnified view only needs extra geometry inside its sight line.
+// The hull radius, off-centre shoulder, sight sway and the complete path
+// of a bullet already in flight remain in the conservative envelope.
+export function sightCone(origin,yaw,aspect,zoom,range,rounds){
+ const x=-Math.sin(yaw),z=-Math.cos(yaw)
+ const width=Math.min(1,Math.max(.075,.53*aspect/Math.max(1,zoom)+.045))
+ const flights=[]
+ for(const b of rounds||[]){
+  if(!b.shooter?.hero||!b.weapon?.scope)continue
+  const speed=Math.hypot(b.vx,b.vz)
+  if(speed>0)flights.push({x:b.x,z:b.z,u:b.vx/speed,v:b.vz/speed,d:b.life*speed})
+ }
+ return (s,d,r=s.length*.56+6)=>{
+  const dx=s.x-origin.x,dz=s.z-origin.z
+  if(d<=range+r&&dx*x+dz*z>=-r&&Math.abs(dx*z-dz*x)<=r+width*d)return true
+  for(const f of flights){
+   const u=s.x-f.x,v=s.z-f.z
+   const a=u*f.u+v*f.v
+   if(a>=-r&&a<=f.d+r&&Math.abs(u*f.v-v*f.u)<=r+f.d*.04)return true
+  }
+  return false
+ }
+}
+
 const frustum=new T.Frustum(),projection=new T.Matrix4(),bounds=new T.Sphere()
 // Use this frame's final camera, including zoom, launch and boarding views.
 // Keep nearby decks, falling masts and wrecks conservative. The temporary
@@ -35,9 +59,11 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time){
    if(distant)horizon.draw(root,s,time)
    if(batch){
     const watch=root.userData.watchNode
-    horizon.draw(root,s,time,watchTargets(s))
-    watch.visible=false
-    hidden.push(watch)
+    const crew=watchTargets(s)
+    horizon.draw(root,s,time,crew)
+    if(watch?.visible){watch.visible=false;hidden.push(watch)}
+    // Gunners share the gun mount group, outside the weather-deck watch.
+    for(const u of crew)if(u.mount&&u.actor.visible){u.actor.visible=false;hidden.push(u.actor)}
    }
   }
   horizon.finish()
@@ -51,25 +77,26 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time){
 
 // Beyond individual combat range draw the actual surviving ranks in two
 // shared batches, including raised muskets, belts and hats in faction colors.
-function silhouettes(rifle){
+function silhouettes(rifle,seated=false){
  const vertices=[],colors=[]
- function block(x,y,z,w,h,d,col,pitch=0){
-  const mesh=new T.BoxGeometry(w,h,d).toNonIndexed()
-  mesh.rotateX(pitch).translate(x,y,z)
-  const c=new T.Color(col)
+ function form(x,y,z,h,a,b,aspect,tint,angle=0,n=5){
+  const mesh=new T.CylinderGeometry(a,b,h,n).toNonIndexed()
+  mesh.scale(1,1,aspect).rotateX(angle).translate(x,y,z)
+  const c=new T.Color(tint)
   vertices.push(...mesh.attributes.position.array)
   for(let i=0;i<mesh.attributes.position.count;i++)colors.push(c.r,c.g,c.b)
   mesh.dispose()
  }
- block(0,.43,0,.43,.86,.31,0x443f48)
- block(0,1.07,0,.62,.71,.39,0xffffff)
- block(0,.84,0,.66,.14,.42,0xe1ba77)
- block(0,1.63,0,.42,.42,.4,0xffedd0)
- block(0,1.89,0,.57,.19,.52,rifle?0x2a2132:0xf8e7be)
- if(rifle){
-  block(.22,1.35,-.47,.14,.16,1.71,0x3c2c22,.14)
-  block(-.17,1.21,-.27,.21,.21,.65,0xfafafa,.37)
+ const offset=seated?-.44:0
+ for(const side of [-1,1]){
+  if(!seated)form(side*.13,.38,side*.044,.76,.141,.081,.95,0x423641,.094*side)
+  form(side*.257,1.16+offset,-.088,.42,.103,.08,1,0xe4c79d,rifle?1.37:.81,4)
  }
+ form(0,1.1+offset,0,.62,.306,.22,.67,0xffffff)
+ form(0,.86+offset,0,.13,.258,.25,.79,0xd28f50)
+ form(0,1.56+offset,-.035,.335,.174,.138,1,0xffd0a0)
+ form(0,1.762+offset,0,.164,.166,.285,.96,rifle?0x27192b:0xffe9bc)
+ if(rifle)form(.158,1.297+offset,-.55,1.48,.046,.087,1,0x43261c,Math.PI*.52,4)
  const geo=new T.BufferGeometry()
  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
@@ -79,9 +106,10 @@ function silhouettes(rifle){
 export function distantWatch(scene){
  const helper=new T.Object3D(),color=new T.Color()
  const material=new T.MeshLambertMaterial({vertexColors:true})
- const groups=[false,true].map(rifle=>{
-  const mesh=new T.InstancedMesh(silhouettes(rifle),material,4096)
-  mesh.name=rifle?'Distant musketeers':'Distant sailors'
+ const groups=Array.from({length:4},(_,index)=>{
+  const rifle=!!(index&1),seated=index>1
+  const mesh=new T.InstancedMesh(silhouettes(rifle,seated),material,seated?1024:4096)
+  mesh.name=seated?(rifle?'Distant boat rifles':'Distant rowers'):rifle?'Distant musketeers':'Distant sailors'
   mesh.frustumCulled=false;mesh.count=0
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   scene.add(mesh);return mesh
@@ -100,10 +128,11 @@ export function distantWatch(scene){
    ++mesh.count
   }
   if(watch){
-   for(const u of watch)if(!u.level&&!u.mount)
+   for(const u of watch)if(!u.level)
     place(!!(u.specialist||u.musket),u.x,u.z,0,u.index,u.role?.coat||s.color,u.y,u.actor.rotation.y)
    return
   }
+  for(const u of s.gunWatch||[])if(u.actor.visible)place(false,u.x,u.z,0,u.index,s.color,u.y,u.actor.rotation.y)
   const n=Math.min(s.crew,Math.ceil(s.length*.21))
   for(let i=0;i<n;i++){
    const side=i%2?-1:1,z=(i/n-.48)*s.length*.68
@@ -131,10 +160,24 @@ export function distantWatch(scene){
   group.count++
   return true
  }
- return {draw,infantry,begin(){for(const group of groups)group.count=0},finish(){
+ function seat(parent,b,u){
+  const group=groups[u.armed?3:2],index=group.count
+  if(index>=group.instanceMatrix.count)return false
+  helper.position.set(u.x,0,u.z)
+  helper.rotation.set(u.lean-.046,u.armed?-u.side*1.05:u.side*.05,0,'YXZ')
+  helper.updateMatrix();helper.matrix.premultiply(parent.matrixWorld)
+  group.setMatrixAt(index,helper.matrix)
+  group.setColorAt(index,color.set(b.color??0x226570).lerp(white,.31))
+  group.count++
+  return true
+ }
+ return {draw,infantry,seat,begin(){for(const group of groups)group.count=0},finish(){
   for(const group of groups)if(group.count){
-   group.instanceMatrix.needsUpdate=true
-   group.instanceColor.needsUpdate=true
+   for(const attr of [group.instanceMatrix,group.instanceColor]){
+    attr.clearUpdateRanges?.()
+    attr.addUpdateRange?.(0,group.count*attr.itemSize)
+    attr.needsUpdate=true
+   }
   }
  }}
 }

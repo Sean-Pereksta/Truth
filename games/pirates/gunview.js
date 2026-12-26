@@ -226,10 +226,15 @@ function install(root,s,level){
  return state
 }
 const copper=new T.Color(0xffaf71),charcoal=new T.Color(0x332419),unworn=new T.Color(0xffffff)
-export function renderOrdnance(root,s,time,level){
+export function renderOrdnance(root,s,time,level,compact=false,batched=false){
  const state=built.get(root)||install(root,s,level)
  const {guns,group,barrels,staff,operators,helper,watch}=state
  group.visible=!s.split
+ if(level===2&&s.kind!==20&&compact!==state.compact){
+  state.carriage.geometry=casting(compact?'farTruck':'pedestal')
+  state.barrels.geometry=casting(compact?'farBarrel':'barrel')
+  state.compact=compact
+ }
  if(level<2&&time-state.updated<.12&&group.visible)return
  watch.length=0
  if(!group.visible)return
@@ -295,7 +300,7 @@ export function renderOrdnance(root,s,time,level){
   }
   u.loading=v.ready>time?1:0
   u.kick=Math.max(0,1-(time-(v.fired??-1))/.5)
-  pose(actor,time,0,'train',0,0,u)
+  if(!batched)pose(actor,time,0,'train',0,0,u)
   watch.push(u)
  }
 }

@@ -58,7 +58,8 @@ function climbLines(m,b){
 }
 const dummy=new T.Object3D(),color=new T.Color()
 const shaft=new T.Vector3(),handle=new T.Vector3(0,1,0)
-function rowers(group,b,t){
+function rowers(group,b,t,horizon){
+ if(horizon)group.updateWorldMatrix(true,false)
  const {seats,blades}=group.userData
  const phase=b.speed?Math.cos(t*4.8+b.id):1
  let n=0
@@ -66,17 +67,20 @@ function rowers(group,b,t){
  for(let i=0,total=count(b.team);i<total;i++){
   const seat=seatPose(b,i,t)
   const {side,x,z,slot,stroke,armed}=seat
-  let actor=seats.get(slot)
-  if(!actor){
-   actor=makePirate(b.color??0x226570,false,(slot*5+b.id)%6,true,armed)
-   actor.name='Thwart '+(slot+1)
-   actor.userData.slot=slot
-   seats.set(slot,actor)
-   group.add(actor)
+  const distant=horizon?.seat(group,b,seat)
+  if(!distant){
+   let actor=seats.get(slot)
+   if(!actor){
+    actor=makePirate(b.color??0x226570,false,(slot*5+b.id)%6,true,armed)
+    actor.name='Thwart '+(slot+1)
+    actor.userData.slot=slot
+    seats.set(slot,actor)
+    group.add(actor)
+   }
+   actor.visible=true
+   actor.position.set(x,0,z)
+   actor.rotation.y=0
   }
-  actor.visible=true
-  actor.position.set(x,0,z)
-  actor.rotation.y=0
   if(!armed){
    const yaw=.51*stroke
    shaft.set(side*Math.cos(yaw),-.313+.124*phase,-Math.sin(yaw)).normalize()
@@ -85,7 +89,7 @@ function rowers(group,b,t){
    dummy.scale.setScalar(1);dummy.updateMatrix()
    blades.setMatrixAt(n++,dummy.matrix)
   }
-  poseSeat(actor,t,seat,shaft)
+  if(!distant)poseSeat(seats.get(slot),t,seat,shaft)
  }
  blades.count=n
  blades.visible=!!n
@@ -143,7 +147,7 @@ function fadeBlock(mesh,opacity){
  }
  mesh.castShadow=opacity>.41
 }
-export function drawLandings(g,f,focus,height,model,range=430){
+export function drawLandings(g,f,focus,height,model,range=430,horizon,aimed){
  for(const p of g.ports){
   if(!(p.collapse?.length||p.rubble?.length)||dist(p,focus)>Math.max(g.graphics?.distance||960,400))continue
   const opacity=pileOpacity(p)
@@ -182,12 +186,13 @@ export function drawLandings(g,f,focus,height,model,range=430){
   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
  }
  for(const b of g.cuttings||[]){
-  if(b.dock||dist(b,focus)>range)continue
+  const d=dist(b,focus)
+  if(b.dock||d>range)continue
   const m=model(b,'boat'+b.id,'boat',tender)
   const y=b.lower?b.y:height(b.x,b.z)
   poseLaunch(m,{...b,y,surface:height,lowering:b.lower},g.t)
   m.userData.rowTime=g.t
-  rowers(m.userData.rowers,b,g.t)
+  rowers(m.userData.rowers,b,g.t,d>52&&!aimed?.(b,d,6)?horizon:null)
   climbLines(m,b)
  }
  for(const v of boatFalls(g)){

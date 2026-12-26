@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js';
+import {updateBilge} from './bilge.js';
 import {jaggedRim,throughTimber,tornPlanks} from './splinter.js';
 import {quarter,sheer,stem} from './carving.js';
 import {deckGuns} from './mounts.js';
@@ -840,11 +841,24 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         box(x+side*.18,gy+.54,z,.39,.065,2*r,brass);
         const scale=carriage(s),axis=(d)=>[x+d*side*(d<0?scale:1),gy,z];
         const first=guns.count();
-        guns.rod(axis(close?-1.81:-.3),axis(.765),.268,iron,.186,close?16:7);
-        guns.rod(axis(.64),axis(.8),.216,0x2e3945,.226,close?16:7);
+        if(!close){
+          // Open ports must lead to a gun room, even across a channel.
+          // Carry the carriage, cheeks, thresholds and framing in the same
+          // two draws as the hull. No flat backdrop across the firing lane.
+          guns.box(x-side*.94*scale,y+.416,z,1.61*scale,.568,.717,0x5d2f23)
+          guns.box(x-side*.76*scale,y+.718,z,1.22*scale,.156,.67,0x9d512b)
+          for(const d of sides)wall.box(x-side*.12,gy,z+d*(r+.061),.45,1.021,.122,tar)
+          wall.box(x-side*.168,y+.437,z,.468,.089,2*r,0x723823)
+        }
+        if(!close){
+          guns.rod(axis(-.26),axis(-.16),.241,0x2c313e,.237,9)
+          guns.rod(axis(.46),axis(.505),.235,0x58616e,.227,9)
+        }
+        guns.rod(axis(close?-1.81:-1.66),axis(.765),.268,iron,.186,close?16:10);
+        guns.rod(axis(.64),axis(.8),.216,0x2e3945,.226,close?16:10);
         if(s.refit?.[1])guns.rod(axis(.591),axis(.709),.224,brass,.228,close?14:7);
-        guns.rod(axis(.8),axis(.802),.226,0x788394,.147,close?16:7);
-        guns.rod(axis(.802),axis(.803),.147,0x090c16,.001,close?16:7);
+        guns.rod(axis(.8),axis(.802),.226,0x788394,.147,close?16:10);
+        guns.rod(axis(.802),axis(.803),.147,0x090c16,.001,close?16:10);
         if(close){
           for(const [a,r] of [[-1.78,.284],[-1.53,.277],[-1.17,.263],[-.66,.245],[.38,.212]]){
             guns.rod(axis(a),axis(a+.054),r,0x253340,r,14)
@@ -885,12 +899,12 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       }
     }
     if(mid){
-      if(close)for(let l=1;l<=s.rows;l++){
+      for(let l=1;l<=s.rows;l++){
         const count=gunCount(s,l),y=D-l*2.65
         for(let j=1;j<count;j++){
           const z=.74*L/count*(j-count*.5),x=side*(half(z)-.15)
           wall.box(x,y+1.31,z,.19,2.59,.12,oak)
-          wall.rod([x,y+1.77,z],[x-side*.73,y+2.49,z],.095,tar,.108,5)
+          if(close)wall.rod([x,y+1.77,z],[x-side*.73,y+2.49,z],.095,tar,.108,5)
         }
       }
       const m=wall.mesh(group,weathered),g=m.geometry,p=g.attributes.position,uv=[];
@@ -949,14 +963,16 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       }
     }
   }
-  for(let l=0;l<=(close?s.rows:0);l++){
+  // A closed lower deck prevents swells and sky showing through ports
+  // on other ships, even when the player is not on board.
+  for(let l=0;l<=s.rows;l++){
     const y=D-l*2.65, hatch=L*.22;
     const cuts=close&&l<s.rows?[...zs,hatch-1.05,hatch+1.05].sort((a,b)=>a-b):zs;
     for(let i=1;i<cuts.length;i++){
       const a=cuts[i-1],b=cuts[i];
       if(a>=hatch-1.05&&b<=hatch+1.05&&close&&l<s.rows){
         for(const side of sides)floor(y,side*.2,side,a,b,deckwood);
-      }else floor(y,-1,1,a,b,deckwood);
+      }else floor(y,-1,1,a,b,!close&&l?0x764631:deckwood);
     }
     if(close&&l<s.rows){
       const w=half(hatch)*.4;
@@ -1456,18 +1472,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     rod([x,y+.98,z],[x,y+1.38,z-.63],.066,oak,.033,5)
   }
   kit.mesh(group);lights.mesh(group,null,false);
-  if(close){
-    data.water=[];
-    for(let level=1;level<=s.rows;level++)for(let section=0;section<3;section++){
-      const fill=batch();
-      for(let i=0;i<16;i++){
-        const a=L*((16*section+i)/48-.5),b=a+L/48,w=half(a)*.985,v=half(b)*.985;
-        fill.quad([-w,0,a],[-v,0,b],[v,0,b],[w,0,a],0x319792);
-      }
-      const plane=fill.mesh(group,null,true,{transparent:true,opacity:.81});
-      data.water.push({plane,base:D-level*2.65});
-    }
-  }
+  data.half=half;
   data.wounds=new T.Group();group.add(data.wounds);
   updateShip(group,s,0,0);
   return group;
@@ -1823,6 +1828,11 @@ function tornFrames(part,s,side,detail){
 }
 function breakApart(group,s){
   const bow=new T.Group(),stern=new T.Group(),meshes=[];
+  const flood=group.userData.bilge
+  if(flood){
+    flood.removeFromParent();flood.geometry.dispose();flood.material.dispose();
+    delete group.userData.bilge;
+  }
   bow.name='Broken bow';stern.name='Broken stern';
   // Actor rigs stay attached to the original root, outside the fracture.
   group.traverse(m=>{if(m.isMesh&&!m.isSkinnedMesh&&!m.isInstancedMesh)meshes.push(m)});
@@ -1937,11 +1947,7 @@ export function updateShip(group,s,time,wind){
     d.plate.material.map.dispose();d.name=s.name;
     d.plate.material.map=transomPlate(s.name);
   }
-  if(d.water)d.water.forEach(({plane,base},i)=>{
-    const h=max(2.48*(s.water?.[i]||0),1.25+(s.flood||0)*(s.deck-1)-base);
-    plane.visible=h>.008;
-    plane.position.y=base+.034+min(2.5,h)+min(.04,h)*sin(time*3+i);
-  });
+  updateBilge(group,s,time,d.half);
   for(const {side,bank,segments} of d.guns){
     if(!bank)continue;
     // Keep one draw per battery. Each port in the batch kicks on its own

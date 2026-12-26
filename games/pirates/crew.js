@@ -903,7 +903,7 @@ export function restoreMarks(s,members){
   }
   delete s.detachedMarks;
 }
-function specialists(w,s,time,dt,detail,budget){
+function specialists(w,s,time,dt,detail,budget,batched){
   if(s.detachedMarks){
     for(const m of w.line.values())m.actor.visible=false;
     return;
@@ -970,7 +970,7 @@ function specialists(w,s,time,dt,detail,budget){
       if(loading||m.wasLoading){m.returning=true;m.path=null;}
       m.wasLoading=!!loading;
     }
-    advance(m,s,dt,time);
+    advance(m,s,dt,time,batched);
   }
 }
 const watchId=index=>'watch:'+index;
@@ -1074,7 +1074,7 @@ export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotatio
   pose(m.actor,w.time,0,action,0,pitch);
   return true;
 }
-function advance(m,s,dt,time){
+function advance(m,s,dt,time,batched=false){
   const {actor,target}=m,p=actor.position;
   m.ready=false;m.gun=null;
   const hatch=s.length*.22,changing=m.level!==target.level;
@@ -1087,7 +1087,7 @@ function advance(m,s,dt,time){
     p.z=hatch+climb.dir*(2*climb.progress-1)*1.43;
     actor.rotation.y=climb.dir===1?pi:0;
     if(climb.progress===1){m.level+=climb.dir;m.stair=null;m.path=null;}
-    pose(actor,time,1);return false;
+    if(!batched)pose(actor,time,1);return false;
   }
   const goal=changing?landing(s,dir):target;
   if(m.returning&&!m.path)m.path=pathTo(s,m.level,p,goal)||[];
@@ -1142,7 +1142,7 @@ function advance(m,s,dt,time){
     }
   }
   const idle=m.ready&&!m.cue&&!m.flinch&&action==='musket';
-  if(!idle||!m.wasIdle||time>=m.nextIdle){
+  if((!batched||m.cue)&&(!idle||!m.wasIdle||time>=m.nextIdle)){
     if(action==='helm')m.turn=(s.bank||0)*2
     pose(actor,time,+moving,action,phase,pitch,m);
     if(idle)m.nextIdle=time+.034+.004*(rigs.get(actor).variant%5);
@@ -1153,7 +1153,7 @@ function advance(m,s,dt,time){
 
 // Keep the watch on the ship. New orders redirect the same sailors, never
 // teleporting a gunner through the floor at the instant a hole appears.
-export function deckCrew(group,s,time,dt,detail,budget=Infinity){
+export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
   let watch=watches.get(group);
   if(!watch){
     const crew=new DeckWatch();crew.name='Deck watch';group.add(crew);
@@ -1261,7 +1261,7 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity){
       m.actor.visible=false;
       continue;
     }
-    const h=advance(m,s,dt,time);
+    const h=advance(m,s,dt,time,batched);
     m.working=!!duty&&m.level===m.target.level&&!m.stair&&
       Math.hypot(m.actor.position.x-m.target.x,m.actor.position.z-m.target.z)<.025;
     if(h){
@@ -1273,6 +1273,6 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity){
       }
     }
   }
-  specialists(watch,s,time,dt,detail,Math.max(0,budget-count));
+  specialists(watch,s,time,dt,detail,Math.max(0,budget-count),batched);
   return hands;
 }
