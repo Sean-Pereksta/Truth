@@ -1,4 +1,6 @@
-import {floor} from './islands.js'
+import {floor} from './terrain.js'
+import {structureAt} from './islands.js'
+import {collideChunks,knockWall,roll,radius,groundContact,pileLife} from './rubble.js'
 import {impact} from './impact.js'
 import {scatter} from './spoils.js'
 
@@ -23,46 +25,67 @@ function crush(g,p,r,u){
  g.emit?.('blood',at,up,.56)
  if(r.source===g.flag)impact(g,at,loss,u.foe?'crush':'friendly',{ball:r,kills:!u.hp&&u.foe?1:0})
 }
-function contact(g,p,r){
+function settle(g,p,r){
  const at=world(p,r)
  if(r.gun){
   g.emit?.('spark',at,up,1.75)
   scatter(g,at,'gun')
  }
- if(r.size===1){
-  ;(p.rubble??=[]).push({x:r.x,y:r.y-.44,z:r.z,turn:r.turn,gun:r.gun,stone:r.stone})
-  g.emit?.('dust',at,up,r.gun?2:1.4)
-  // Rebuild only after the full wave settles. Moving debris uses instances.
+ if(r.size>.48){
+  const {x,y,z,turn,tilt,yaw,gun,stone,tint,size}=r
+  ;(p.rubble??=[]).push({x,y,z,turn,tilt,yaw,gun,stone,tint,size,bed:radius(r)})
+  // One countdown per pile. Keep supporting chunks until the top has
+  // stopped moving and fade the whole stack without floating pieces.
+  p.rubbleTTL=pileLife
  }
+ if(r.size===1)g.emit?.('dust',at,up,r.gun?1.21:.53)
+}
+function clearAfter(p,dt){
+ if(!p.rubble?.length||p.collapse?.length)return
+ p.rubbleTTL=(p.rubbleTTL??pileLife)-dt
+ if(p.rubbleTTL<=0){delete p.rubble;delete p.rubbleTTL}
 }
 export function advanceCollapse(g,p,elapsed){
- let dt
- while(elapsed>0&&p.collapse?.length){
-  dt=Math.min(elapsed,1/30);elapsed-=dt
-  let n=0
+ if(!p.collapse?.length){clearAfter(p,elapsed);return}
+ while(elapsed>1e-9&&p.collapse?.length){
+  const dt=Math.min(elapsed,1/60)
+  elapsed-=dt
   for(const r of p.collapse){
    if(r.delay>0){
     r.delay-=dt
     if(r.delay<=0&&r.size===1)g.emit?.('dust',world(p,r),up,.55)
-   }else{
-    r.vy-=9.81*dt
-    r.x+=r.vx*dt;r.z+=r.vz*dt;r.y+=r.vy*dt;r.turn+=r.spin*dt
-    const ground=floor(p,r.x,r.z)+r.size*.47
-    if(r.y<ground)r.y=ground
-    if(p.battle&&r.vy< -2&&r.y<ground+2.15){
+    if(r.delay>0)continue
+   }
+   roll(r,dt)
+   knockWall(p,r)
+   if(r.z>0&&Math.abs(r.x)>11){
+    const q=structureAt(p,r.x+Math.sign(r.vx)*r.size*.68,r.z+Math.sign(r.vz)*r.size*.68,r.y)
+    if(q){
+     const dx=r.x-q.x,dz=r.z-q.z
+     if(Math.abs(dx)-q.w*.5>Math.abs(dz)-q.d*.5){
+      if(dx*r.vx<0){r.x=q.x+Math.sign(dx)*(q.w*.5+r.size*.68);r.vx*=-.24;r.vz*=.63}
+     }else if(dz*r.vz<0){
+      r.z=q.z+Math.sign(dz)*(q.d*.5+r.size*.68);r.vz*=-.26;r.vx*=.63
+     }
+    }
+   }
+  }
+  collideChunks(p.collapse)
+  let n=0
+  for(const r of p.collapse){
+   if(!(r.delay>0)){
+    if(p.battle&&r.vy< -2&&r.y<floor(p,r.x,r.z)+3.17){
      crush(g,p,r,p.battle.hero)
      for(const u of p.battle.units)crush(g,p,r,u)
     }
-    if(r.y<=ground){
-     if(!r.bounced&&r.vy< -4&&!r.gun){
-      r.vy*=-.24;r.vx*=.49;r.vz*=.49;r.spin*=.45;r.bounced=true
-      if(r.size===1)g.emit?.('dust',world(p,r),up,1.05)
-     }else{contact(g,p,r);continue}
-    }
+    const force=groundContact(p,r,dt)
+    if(force>3.12&&r.size===1)g.emit?.(r.gun?'spark':'dust',world(p,r),up,Math.min(1.6,.17*force))
+    if(r.sleep){settle(g,p,r);continue}
    }
    p.collapse[n++]=r
   }
   p.collapse.length=n
-  if(!n){delete p.collapse;p.wallRevision=(p.wallRevision||0)+1}
+  if(!n)delete p.collapse
  }
+ clearAfter(p,elapsed)
 }

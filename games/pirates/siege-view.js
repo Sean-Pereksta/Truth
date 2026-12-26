@@ -3,9 +3,13 @@ import {makeLaunch,poseLaunch} from './launch-view.js'
 import {dist} from './voyage.js'
 import {count} from './shore-war.js'
 import {boatFalls,seatPose,fallTime,fallPoint} from './boat-combat.js'
-import {fallingGun} from './islands.js'
+import {risingSmoke} from './caldera.js'
+import {floor} from './terrain.js'
+import {pileOpacity} from './rubble.js'
+import {fallingGun,fallingStones} from './islands.js'
 
-export function animateBanner(root,p,f,t){
+export function animateBanner(root,p,f,t,wind=0){
+ risingSmoke(root,t,wind)
  const banner=root.userData.colors
  const q=(p.battle?.hold||0)/10
  banner.position.y=banner.userData.top-6*(q<.4?q/.4:(1-q)/.6)
@@ -90,32 +94,85 @@ function fallingRower(v){
  }
  return mesh
 }
+// A soft contact patch ties the bouncing chunks to the local slope, even
+// when a distant battery lies outside the flagship's moving shadow map.
+let contactMap
+const normal=new T.Vector3(),vertical=new T.Vector3(0,1,0)
+function patches(capacity){
+ if(!contactMap){
+  const bytes=new Uint8Array(32*32*4)
+  for(let i=0;i<1024;i++){
+   const x=(i%32-15.5)/16,y=((i>>5)-15.5)/16
+   bytes.set([38,19,26,Math.round(146*Math.max(0,1-x*x-y*y)**2)],i*4)
+  }
+  contactMap=new T.DataTexture(bytes,32,32)
+  contactMap.minFilter=contactMap.magFilter=T.LinearFilter
+  contactMap.needsUpdate=true
+ }
+ const m=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+   new T.MeshBasicMaterial({map:contactMap,transparent:true,depthWrite:false,polygonOffset:true,
+   polygonOffsetFactor:-2,polygonOffsetUnits:-2}),capacity)
+ m.frustumCulled=false
+ return m
+}
+function contactPatch(p,r,patch,count){
+ const x=r.x,z=r.z,y=floor(p,x,z)
+ const h=Math.max(0,r.y-y-(r.bed??.66))
+ if(h>2.8)return count
+ const dx=floor(p,x+.32,z)-floor(p,x-.32,z)
+ const dz=floor(p,x,z+.32)-floor(p,x,z-.32)
+ const size=(3.87-.93*h)*(r.size??1)
+ normal.set(-dx,.64,-dz).normalize()
+ dummy.position.set(x,y+.043,z)
+ dummy.quaternion.setFromUnitVectors(vertical,normal)
+ dummy.scale.set(size,1,size)
+ dummy.updateMatrix();patch.setMatrixAt(count,dummy.matrix)
+ return count+1
+}
+function fadeBlock(mesh,opacity){
+ const m=mesh.material
+ m.opacity=opacity
+ if(m.transparent!==(opacity<1)){
+  m.transparent=opacity<1
+  m.needsUpdate=true
+ }
+ mesh.castShadow=opacity>.41
+}
 export function drawLandings(g,f,focus,height,model,range=430){
  for(const p of g.ports){
-  if(!p.collapse?.length||dist(p,focus)>Math.max(g.graphics?.distance||960,400))continue
-  const data=p.collapse
-  const capacity=2**Math.ceil(Math.log2(data.length||1))
-  const mesh=model(data,'rubble'+p.id,'fall'+capacity,()=>{
-   const m=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.94}),capacity)
+  if(!(p.collapse?.length||p.rubble?.length)||dist(p,focus)>Math.max(g.graphics?.distance||960,400))continue
+  const opacity=pileOpacity(p)
+  const count=(p.collapse?.length||0)+(p.rubble?.length||0)
+  const capacity=Math.max(32,2**Math.ceil(Math.log2(count)))
+  const mesh=model(p,'rubble'+p.id,'fall'+capacity,()=>{
+   const m=fallingStones(capacity)
    m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true
    return m
   })
   mesh.position.set(p.x,0,p.z)
-  let n=0,k=0
-  for(const r of data){
+  const shade=model(p,'grounding'+p.id,'shadow'+capacity,()=>patches(capacity))
+  shade.position.copy(mesh.position)
+  shade.material.opacity=opacity
+  let n=0,k=0,patch=0
+  fadeBlock(mesh,opacity)
+  for(const data of [p.collapse,p.rubble])if(data)for(const r of data){
+   patch=contactPatch(p,r,shade,patch)
    const a=r.turn+(r.delay>0?.022*Math.sin(g.t*29+r.y):0)
    if(r.gun){
     const gun=model(r,'fallenGun'+p.id+'-'+k++,'battery',fallingGun)
-    gun.position.set(p.x+r.x,r.y,p.z+r.z)
-    gun.rotation.set(a,a*.45,a*.86)
+    gun.position.set(p.x+r.x,r.y+(r.bed||data===p.collapse?0:.4),p.z+r.z)
+    gun.rotation.set(a,r.yaw??a*.45,r.tilt??a*.86)
+    fadeBlock(gun.children[0],opacity)
     continue
    }
-   dummy.position.set(r.x,r.y,r.z)
-   dummy.scale.set(1.92*r.size,1.16*r.size,1.57*r.size)
-   dummy.rotation.set(a,a*.41,a*.85);dummy.updateMatrix()
+   const size=r.size??.79
+   dummy.position.set(r.x,r.y+(r.bed||data===p.collapse?0:.38),r.z)
+   dummy.scale.set(1.92*size,1.16*size,1.57*size)
+   dummy.rotation.set(a,r.yaw??a*.41,r.tilt??a*.85);dummy.updateMatrix()
    mesh.setMatrixAt(n,dummy.matrix)
-   mesh.setColorAt(n++,color.setHex(r.stone?(r.spin>0?0xbeaa8b:0x9b876c):0x845332))
+   mesh.setColorAt(n++,color.setHex(r.stone?r.tint??(r.spin>0?0xe2c292:0xbaa688):0x845332))
   }
+  shade.count=patch;shade.instanceMatrix.needsUpdate=true
   mesh.count=n;mesh.instanceMatrix.needsUpdate=true
   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
  }

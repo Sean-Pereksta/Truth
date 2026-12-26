@@ -9,24 +9,33 @@ export function cloudBanks(scene){
  const stone=new T.IcosahedronGeometry(1,1).attributes.position
  for(let i=0;i<13;i++){
   const bearing=i*2*Math.PI/13+random()*.19
-  const floor=74+random()*223
+  const floor=73+random()*151
   const size=28+random()*136
   const range=1550+random()*270
-  for(let k=-4;k<=4;k++){
-   const a=bearing+k*.027+random()*.024
-   const height=size*(.33+random()*.81)*(1-.16*Math.abs(k))
-   const width=size*(.22+random()*.55)
-   const distance=range+random()*87
-   const col=.92+random()*.08
-   for(let j=0;j<stone.count;j++){
-    const x=stone.getX(j),y=stone.getY(j),z=stone.getZ(j)
-    const edge=distance+width*z*.64
-    points.push(edge*Math.sin(a)+x*width*Math.cos(a),floor+height*Math.max(-.067,.28+y*.78),edge*Math.cos(a)-x*width*Math.sin(a))
-    const band=Math.floor(3.32*(.48+y*.54-x*.232+.09*stone.getZ(j-j%3)))*.302
-    const value=col*Math.max(.0,Math.min(1,.68*band+.32*(.48+y*.65-x*.22)))
-    shades.push(.32+.81*value,.51+.59*value,.81+.31*value)
+  const puff=(a,distance,width,height,base,col,detail=stone)=>{
+   for(let j=0;j<detail.count;j++){
+    const x=detail.getX(j),y=detail.getY(j),z=detail.getZ(j)
+    const edge=distance+width*z*.68
+    const lift=Math.max(-.064,.35+y*.71)
+    points.push(edge*Math.sin(a)+x*width*Math.cos(a),base+height*lift,edge*Math.cos(a)-x*width*Math.sin(a))
+    const plane=.098*detail.getZ(j-j%3)+.087*detail.getX(j-j%3+1)
+    const value=col*Math.max(0,Math.min(1,.49+y*.75-x*.31+plane))
+    shades.push(.427+.76*value,.59+.55*value,.864+.252*value)
    }
   }
+  const length=size*1.78+64
+  puff(bearing,range+121,length*.85,size*.26,floor-.9,.72)
+  for(let k=-5;k<=5;k++){
+   const a=bearing+(k+random()*.6)*length/(range*5.6)
+   const height=size*(.36+random()*.52)*(1-.133*Math.abs(k))
+   const width=(26+size*.33)*(.75+random()*.643)
+   const distance=range+random()*41
+   const col=.86+random()*.22
+   puff(a,distance,width,height,floor+random()*2,col)
+   puff(a+.012,distance-22,width*.57,height*.72,floor+height*.066,col*.96)
+   if(k%2===0)puff(a-.01,distance-33,width*1.21,height*.31,floor-.33,col*.706)
+  }
+  puff(bearing-.024,range-49,length*.82,size*.089,floor,.63)
  }
  const geometry=new T.BufferGeometry()
  geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))

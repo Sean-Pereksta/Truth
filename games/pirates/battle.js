@@ -535,7 +535,7 @@ export function flightTime(g,b){
   }
   function solid(){
     return ships.some(s=>hullContact(s,probe,start))||
-      probe.y<=18&&ports.some(p=>shoreCover(g,p,probe))
+      ports.some(p=>shoreCover(g,p,probe))
   }
   for(let i=1;i<=steps;i++){
     let a=(i-1)*end/steps,z=i*end/steps
@@ -544,7 +544,7 @@ export function flightTime(g,b){
     let fraction=deckContact(probe,start,ships)?.t??Infinity
     if(g.cuttings?.length)fraction=Math.min(fraction,boatContact(g,start,probe)?.t??Infinity)
     if(g.sightCrew)fraction=Math.min(fraction,g.sightCrew(probe,start))
-    if(probe.y<=19)for(const p of ports)
+    for(const p of ports)
       fraction=Math.min(fraction,wallRay(p,start.x-p.x,start.y,start.z-p.z,probe.x-p.x,probe.y,probe.z-p.z))
     if(fraction<=1)return a+(z-a)*fraction
     if(solid()){
@@ -572,7 +572,6 @@ function impact(g,b,emit,nearby,ports,from){
     hit(g,b,s,p,emit)
     return !b.rake
   }
-  if(b.y>18)return false
   for(const p of ports){
     if(Math.abs(b.x-p.x)>p.r+5||Math.abs(b.z-p.z)>p.r+27)continue
     if(p.id===b.coastId||!shoreImpact(g,p,b,emit))continue

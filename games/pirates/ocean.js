@@ -193,7 +193,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    root.position.set(p.x,0,p.z)
    const wall=model(root.userData,'works'+p.id,[level,p.wallRevision,p.fort>0].join(),()=>ramparts(p,level))
    wall.position.copy(root.position)
-   animateBanner(root,p,f,t)
+   animateBanner(root,p,f,t,g.wind)
   }
   // Spend the visible watch budget nearest first. Keep every occupied deck
   // in full detail even when the captain has crossed more than one line.

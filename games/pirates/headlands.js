@@ -26,6 +26,9 @@ export function beachPoint(p,lane=0){
  const d=(.914-coastalShape(p.id,u,v))*r
  return {x:u*d,z:v*d}
 }
+export function hasRedoubt(p){
+ return p.id===0||p.id===4||p.level>=5&&p.id!=null&&![3,5,6].includes(p.id)
+}
 export function landmark(p){
  const side=p.id%2?-.34:.33
  return {x:side*p.r,z:-.28*p.r}
@@ -33,6 +36,9 @@ export function landmark(p){
 // Angles use chart coordinates, clockwise from east. The same sectors
 // bound the coastal battery controller and the explored chart.
 export function fireSector(p,w){
+ if(w.hill){
+  return {angle:Math.PI/2+Math.sign(w.x)*.18,half:p.id===0?.58:.7,range:p.r*1.26+151}
+ }
  const flank=Math.sign(w.x),outer=!w.keep&&w.z>p.r*.52
  const aim=({0:.54,3:-.08,4:.13,5:.21,6:.36})[p.id]??.26
  return {angle:Math.PI/2-flank*(outer?aim:.14),

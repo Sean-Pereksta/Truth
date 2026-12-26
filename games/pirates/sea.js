@@ -195,7 +195,7 @@ float halfBreadth(float z,vec2 profile,float beam){
 }
 `;
 const surfaceVertex = waveField + depthGLSL + `
-uniform vec3 reefs[${reefCount}];
+uniform vec4 reefs[${reefCount}];
 uniform float bend[${wakeCount}];
 varying vec3 world, slope;
 varying vec4 coast;
@@ -208,10 +208,12 @@ void main() {
   sounding=vec2(95.,0.);
   for(int i=0; i<${reefCount}; ++i) {
     vec2 delta=p-reefs[i].xy;
-    float d=length(delta)-reefs[i].z;
+    float r=length(delta);
+    float d=r-reefs[i].z;
+    if(d<40.)d+=reefs[i].z*shoreline(delta/max(1.,r),reefs[i].w);
     shore=min(shore,d);
     if(d<215.){
-      float depth=waterDepth(delta,reefs[i].z);
+      float depth=waterDepth(delta,reefs[i].z,reefs[i].w);
       if(depth<sounding.x)sounding=vec2(depth,float(i));
     }
   }
@@ -252,7 +254,7 @@ void main() {
 
 const surfaceShader = shared + depthGLSL + `
 uniform vec3 deep, shelf, foamColor;
-uniform vec3 reefs[${reefCount}];
+uniform vec4 reefs[${reefCount}];
 uniform sampler2D seabed, coralBed;
 uniform vec3 breach[3];
 uniform float reefReady, waterDetail;
@@ -319,8 +321,8 @@ void main() {
   // in the shallows so camera motion cannot move the visible shoal.
   float depth=sounding.x;
   if(depth<28. && range<280.){
-    vec3 reef=reefs[int(clamp(floor(sounding.y+.5),0.,${reefCount-1}.))];
-    float exact=waterDepth(p-reef.xy,reef.z);
+    vec4 reef=reefs[int(clamp(floor(sounding.y+.5),0.,${reefCount-1}.))];
+    float exact=waterDepth(p-reef.xy,reef.z,reef.w);
     depth=mix(depth,exact,(1.-smoothstep(18.,28.,depth))*(1.-smoothstep(190.,280.,range)));
   }
   float peak = world.y/amplitude;
@@ -593,7 +595,7 @@ export function createSea(scene,renderer,islands) {
     lightDir:value(new T.Vector3()), lightTint:value(new T.Color()), horizon:value(fog.color),
     zenith:value(new T.Color()), deep:value(new T.Color()), shelf:value(new T.Color()),
     foamColor:value(new T.Color()),
-    reefs:value(Array.from({length:reefCount},()=>new T.Vector3(1e5,1e5,0))),
+    reefs:value(Array.from({length:reefCount},()=>new T.Vector4(1e5,1e5,0,-1))),
     keels:value(Array.from({length:wakeCount},()=>new T.Vector4(1e5,1e5,0,1))),
     dimensions:value(Array.from({length:wakeCount},()=>new T.Vector3(1,1,0))),
     intact:value([0,0]), hullLocal:value([new T.Matrix4(),new T.Matrix4()]),
@@ -682,8 +684,8 @@ export function createSea(scene,renderer,islands) {
       coasts = [...islands].sort((a,b)=>d2(a)-d2(b));
       u.reefs.value.forEach((v,i)=>{
         const port = coasts[i];
-        if(port)v.set(port.x,port.z,port.r);
-        else v.set(1e5,1e5,0);
+        if(port)v.set(port.x,port.z,port.r,port.id??-1);
+        else v.set(1e5,1e5,0,-1);
       });
       nextSort = time+1;
       lastX = x; lastZ = z;

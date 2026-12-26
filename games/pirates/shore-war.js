@@ -1,3 +1,4 @@
+import {beachPoint} from './headlands.js'
 import {boatTargets,destination} from './salvage.js'
 import {tickRaids} from './raid-boats.js'
 import {firearmReload,infantryReload} from './armory.js'
@@ -104,7 +105,7 @@ function embark(g,s,p,limit,rescue=false,dock=false,loot=null){
  const ordinal=(g.boatSerial=(g.boatSerial||0)+1)
  const x=p?beachSlots[ordinal%10]*p.r*.081:0
  boats.push({...pos,id:ordinal,slot,source:s.id,faction:s.faction,color:s.color,team,hp:80,a:s.a,y:s.deck,
-  lower:dock?0:1,dock,goal:p?.id,rescue,beach:p?{x,z:Math.sqrt((p.r*.91)**2-x*x)}:null,
+  lower:dock?0:1,dock,goal:p?.id,rescue,beach:p?s.flankPort===p.id?beachPoint(p,(ordinal%5)-2):{x,z:Math.sqrt((p.r*.91)**2-x*x)}:null,
   next:g.t+(dock?.2:2),fire:g.t+2+ordinal%4})
  return n
 }
@@ -378,7 +379,7 @@ export function updateLandings(g,dt,note=noop){
  for(const s of g.ships)if(s.landing){
   const q=s.landing,p=g.ports[q.port],owner=g.captains?.[s.owner]||g
   if(!active(s)||s.faction||!hostile(owner,p)||q.dock&&owner.dock!==p.id){delete s.landing;continue}
-  if(dist(s,p)>p.r+355)continue
+  if(dist(s,p)>p.r+355||s.passage?.length)continue
   if(q.dock&&g.cuttings?.some(b=>b.dock&&b.source===s.id))continue
   let n
   while(q.left>0&&(n=embark(g,s,p,q.left,false,q.dock))){q.left-=n;if(q.dock)break}
@@ -421,7 +422,7 @@ export function updateLandings(g,dt,note=noop){
   if(!p.battle&&near&&active(approaching)&&dist(p,approaching)<p.r+(g.scoutingScope?420:118)&&hostile(g,p)){
    joinBattle(g,p).watchUntil=g.t+18
   }
-  if(p.collapse)advanceCollapse(g,p,dt)
+  if(p.collapse||p.rubble)advanceCollapse(g,p,dt)
   const f=p.battle
   if(!f)continue
   if(!f.hero.hp&&!f.units.some(u=>u.hp>0&&!u.foe))f.hold=0

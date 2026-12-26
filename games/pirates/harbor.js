@@ -657,7 +657,7 @@ export function purchase(g,p,action,index=0){
     const cost=rebuildCost(p)
     if(g.gold<cost)return insufficient
     g.gold-=cost;p.fort=100;delete p.masonry;p.wallRevision=(p.wallRevision||0)+1
-    delete p.collapse;delete p.rubble
+    delete p.collapse;delete p.rubble;delete p.rubbleTTL
     delete p.buildingDamage;p.townRevision=(p.townRevision||0)+1
     return 'Ramparts restored.'
   }
