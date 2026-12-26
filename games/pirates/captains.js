@@ -373,7 +373,7 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
  if(task==='Move'||task==='Hold'){
   if(!s.station){delete s.task;return false}
   const delta=dist(s,s.station)
-  if(task==='Move'&&delta<12){if(nextWaypoint(s))return true;s.task='Hold'}
+   if(task==='Move'&&delta<=13){if(nextWaypoint(s))return true;s.task='Hold'}
   if(delta>13)navigate(g,s,s.station,dt,7)
   else{
    s.sail=0

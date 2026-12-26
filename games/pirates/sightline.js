@@ -37,6 +37,9 @@ export function shellContact(s,a,b,x=b.x-a.x,y=b.y-a.y,z=b.z-a.z){
   lo=max(lo,min(m,n));hi=min(hi,max(m,n))
  }else if(abs(a.z)>length)return Infinity
  if(lo>hi)return Infinity
+ // A falling shot may finish below the rail long after it has passed
+ // this ship. Only the clipped interval can touch its curved sides.
+ if(a.y+y*(y<0?hi:lo)>s.deck+1.28)return Infinity
  const inside=t=>abs(a.x+x*t)<=hullHalf(s,a.z+z*t,a.y+y*t)+1e-6
  // The hull widens toward midships. If both clipped points lie outside
  // the taper, look for a crossing rather than assuming the ray missed.
@@ -58,7 +61,6 @@ export function shellContact(s,a,b,x=b.x-a.x,y=b.y-a.y,z=b.z-a.z){
   return within
  }
  if(entry)lo=contact(lo,mid??hi)
- if(exit)hi=contact(hi,mid??lo)
  const blocked=t=>{
   const X=a.x+x*t,Y=a.y+y*t,Z=a.z+z*t
   const end=abs(Z)>=length-.002
@@ -66,13 +68,18 @@ export function shellContact(s,a,b,x=b.x-a.x,y=b.y-a.y,z=b.z-a.z){
   return end||!openBreach(s,X<0?-1:1,Z,Y)
  }
  if((entry||lo>0)&&blocked(lo))return lo
+ if(exit)hi=contact(hi,mid??lo)
  if((exit||hi<1)&&blocked(hi))return hi
  return Infinity
 }
-export function hullBlock(s,a,b,ownGun=null){
+// AI visibility queries only need a yes/no answer. Projectile impacts
+// still resolve the nearest contact, even when another fitting was tested first.
+export function hullBlock(s,a,b,ownGun=null,any=false){
  const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z,D=s.deck
  const bottom=min(a.y,b.y),top=max(a.y,b.y),length=s.length*.5
  let nearest=shellContact(s,a,b,x,y,z)
+ if(any&&nearest<=1)return nearest
+ const minX=min(a.x,b.x),maxX=max(a.x,b.x),minZ=min(a.z,b.z),maxZ=max(a.z,b.z)
  for(let level=0;level<=(s.rows||0);level++){
   const floor=D-level*2.65
   if(top<floor-.06)continue
@@ -83,13 +90,18 @@ export function hullBlock(s,a,b,ownGun=null){
     const X=abs(a.x+x*t),Z=a.z+z*t
     const hatch=level<s.rows&&abs(Z-s.length*.22)<1.05&&X<hullHalf(s,Z)*.2
     if(!hatch&&X<=hullHalf(s,Z,floor))nearest=t
+    if(any&&nearest<=1)return nearest
    }
   }
   for(const p of deckObstacles(s,level)){
    if(ownGun&&p.gunMount&&p.x===ownGun.x&&p.z===ownGun.z)continue
    if(bottom>floor+p.h||top<floor)continue
+   if(minZ>p.z+p.d*.5||maxZ<p.z-p.d*.5||minX>p.x+p.w*.5||maxX<p.x-p.w*.5)continue
    const t=box(a,x,y,z,p.x,floor+p.h*.5,p.z,p.w*.5,p.h*.5,p.d*.5)
-   if(t<nearest)nearest=t
+   if(t<nearest){
+    if(any)return t
+    nearest=t
+   }
   }
  }
  return nearest

@@ -39,7 +39,8 @@ const jobs=['Select · Jump · Volley','Back · Deck / use','Reload · Grapple �
 export function padPanel(){
  const pad=assignedPad(),names=prompts(pad?.id||'')
  return '<h3>Controller · '+(pad?'Pad '+(1+pad.index):fixed===-1?'Keyboard seat':'Press a button to connect')+'</h3>'+
-  '<p>Choose a control and press its new button to swap. Hold '+names[8]+' and use '+names[12]+' / '+names[13]+' for gun range, '+names[14]+' / '+names[15]+' for targets or weapons, '+names[0]+' for quick actions, '+names[2]+' for loot boats, '+names[3]+' for island travel, or '+names[5]+' for landing boats. In menus use '+names[4]+' / '+names[5]+' for tabs and '+names[6]+' / '+names[7]+' for previous / next field.</p>'+
+  '<p>Choose a control and press its new button to swap. At the helm, hold '+names[6]+' and tilt the '+(mapping.swap?'left':'right')+' stick up or down to set both broadsides in 25 m steps. Use the D-pad to fine-tune one battery.</p>'+
+  '<p>Hold '+names[8]+' and use '+names[12]+' / '+names[13]+' for gun range, '+names[14]+' / '+names[15]+' for targets or weapons, '+names[0]+' for quick actions, '+names[2]+' for loot boats, '+names[3]+' for island travel, or '+names[5]+' for landing boats. In menus use '+names[4]+' / '+names[5]+' for tabs and '+names[6]+' / '+names[7]+' for previous / next field.</p>'+
   '<div class="pad-grid">'+jobs.map((job,i)=>'<button data-do="remap:'+i+'"><b>'+names[i]+'</b>'+job+'</button>').join('')+
   '</div><button data-do="remap:sticks">Move / look sticks · '+(mapping.swap?'Swapped':'Normal')+'</button> <button data-do="remap:reset">Restore defaults</button>'
 }

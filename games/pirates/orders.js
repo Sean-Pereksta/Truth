@@ -141,6 +141,8 @@ export function renderOrders(g,s,party,detail,section){
    button('Hold fire',prefix+'hold',mode==='hold'))
  }
  if(!g.link&&show('Crew')){
+  html+=row('Fleet signal','Call available ships within 500 m off their current orders.',
+   button('Follow me','followNearby'))
   const boats=g.cuttings?.some(b=>b.search&&b.salvaging)
   const ships=g.ships.some(v=>v.search&&!v.faction)
   html+=row('Floating treasure','Search within 500 m, then return to normal duties.',

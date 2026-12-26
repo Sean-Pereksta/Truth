@@ -29,6 +29,7 @@ export function roster(g){
   row.title=a?.name||s.name
   row.name=a?.fleetName||s?.fleetName||(lead?'Flagship':a?a.name.split(' ').at(-1)+' Squadron':'Independent')
   row.order=orderTitle(m?.kind||(lead?(g.course?'Sailing':'At helm'):s?orderName(s):'No assignment'))
+  if(lead?g.fast:ships.some(v=>v.fastPassage))row.order+=' ×5'
   row.end=m?g.ports[m.port]||g.ships.find(v=>v.id===s?.orderTarget):lead?g.course:s&&markOf(g,s)
   row.destination=m?.name||row.end?.name||(row.end?'Chart mark':'')
   row.fields=[row.title,row.name,...ships.map(v=>v.name)].map(normalize)
@@ -57,7 +58,12 @@ export function selection(rows,chosen,subset){
   if(!subset||!row.ships.length){result.push(row);continue}
   const ships=row.ships.filter(s=>subset.has(s.id))
   if(!ships.length)continue
-  result.push(ships.length===row.ships.length?row:{...row,ships,ship:ships[0],partial:row.captain,captain:null,name:row.name+' · Division'})
+  if(ships.length===row.ships.length)result.push(row)
+  else{
+   const s=ships[0]
+   result.push({...row,ships,ship:s,partial:row.captain,captain:null,name:row.name+' · Division',
+    title:ships.length===1?s.name:row.title,order:orderName(s),destination:'',end:null})
+  }
  }
  return result
 }

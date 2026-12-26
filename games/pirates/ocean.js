@@ -213,7 +213,12 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    const visibleCrew=sharp||level===2||d<=Math.max(215,quality.crewRange)
    const cadence=animated>=quality.sailors?Math.min(10,quality.animation):quality.animation
    const old=m.userData.watchTime
-   if(level===2||old==null||visibleCrew!==m.userData.visibleCrew||m.userData.batched!==batch||t-old>=1/cadence){
+   // Ships often enter view together. Spread background watch poses
+   // over their existing animation interval, preserving real elapsed
+   // time for deck movement and immediate updates on a scope change.
+   const phase=(s.id*.317)%1
+   const due=busy&&batch?Math.floor(t*cadence+phase)!==Math.floor(old*cadence+phase):t-old>=1/cadence
+   if(level===2||old==null||visibleCrew!==m.userData.visibleCrew||m.userData.batched!==batch||due){
     m.userData.batched=batch
     m.userData.watchTime=t;m.userData.visibleCrew=visibleCrew
     const elapsed=old==null?dt:Math.max(dt,Math.min(.15,t-old))

@@ -90,6 +90,8 @@ test('Wheel zoom at a point keeps the same destination under the cursor',t=>{
  map.wheel(384,125,120)
  assert.ok(g.chartScale<.52)
  map.click(384,125)
+ assert.equal(a.task,undefined)
+ map.click(384,125,2)
  assert.equal(a.task,'Move')
  assert.deepEqual(a.station,{x:1200,z:-1100})
 })

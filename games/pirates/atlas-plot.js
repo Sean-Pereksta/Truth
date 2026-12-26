@@ -1,5 +1,6 @@
 import {active,clamp,flagship,hostile} from './voyage.js'
 import {project,knownPort} from './flotillas.js'
+import {inBox} from './chart-input.js'
 import {relief} from './soundings.js'
 import {disk,legend,line,vessel,rose,insignia,colorsOf,mint,ink,gold,amber} from './engraving.js'
 
@@ -125,7 +126,7 @@ export function plot(canvas,invalidate){
      const key=Math.round(x/42)+','+Math.round(y/42)
      const a=groups.get(key)||{x,y,rows:[],count:0}
      a.rows.push(row);a.count+=row.ships.length;groups.set(key,a)
-    }else marks.push({x,y,row,s,picked:picked&&(!division||division.has(s.id))})
+    }else marks.push({x,y,row,s,group:ships!==row.ships,picked:picked&&(!division||division.has(s.id))})
    }
   }
   for(const a of groups.values()){
@@ -186,18 +187,23 @@ export function plot(canvas,invalidate){
   if(v.height>320)rose(c,small?53:82,v.height-(small?60:88),small?.52:.88)
   if(v.height>250)scale(c,v)
  }
- function pick(x,y){
+ function islandAt(x,y){
+  for(let i=lands.length-1;i>=0;i--){
+   const a=lands[i]
+   if(Math.hypot(x-a.x,y-a.y)<a.r||Math.abs(x-a.x)<a.radius&&Math.abs(y-a.y-a.dy)<18)return a
+  }
+ }
+ function pick(x,y,command=false){
+  // A battle pennant or a guard ship often covers an island under siege.
+  const port=command&&islandAt(x,y)
+  if(port)return port
   let best,delta=Infinity
   for(const m of marks){
    const d=Math.hypot(x-m.x,y-m.y)
    if(m.report&&d<20)return m
    if(d<=(m.target?14:23)&&d<=delta){best=m;delta=d}
   }
-  if(best)return best
-  for(let i=lands.length-1;i>=0;i--){
-   const a=lands[i]
-   if(Math.hypot(x-a.x,y-a.y)<a.r||Math.abs(x-a.x)<a.radius&&Math.abs(y-a.y-a.dy)<18)return a
-  }
+  return best||islandAt(x,y)
  }
- return {render,pick,invalidate(){previous=''}}
+ return {render,pick,box:(a,b)=>inBox(marks,a,b),invalidate(){previous=''}}
 }

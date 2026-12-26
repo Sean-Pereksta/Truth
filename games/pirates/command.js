@@ -10,7 +10,7 @@ import {guards,territoryIncome} from './empire.js'
 import {relations,diplomaticOrder} from './diplomacy.js'
 import {tactics,tacticalOrder,bindChart,resetTactics,orderName} from './tactics.js'
 
-export const wireTactics=(g,node,redraw,note)=>bindChart(g,node,redraw,note,release)
+export const wireTactics=(g,node,redraw,note,direct)=>bindChart(g,node,redraw,note,release,direct)
 
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const hex=n=>'#'+n.toString(16).padStart(6,'0')
@@ -174,7 +174,7 @@ function ships(g,f){
   const {post,home,trade}=stations(g,f)
   const orders=(id,current)=>'<div style="display:flex;flex-flow:row wrap;gap:5px;margin:.4em 0">'+
     btn('Loot','Loot',id)+(escorts.some(v=>(!id||v.id===id)&&v.search)?btn('Stop looting','StopLoot',id):'')+
-    missions.map(m=>btn(m,m,id,(m==='Trade'&&!trade||m==='Siege'&&!hostile(g,post))||current===m)).join('')+'</div>'
+    missions.map(m=>btn(m==='Defend'?'Defend flagship':m,m,id,(m==='Trade'&&!trade||m==='Siege'&&!hostile(g,post))||current===m)).join('')+'</div>'
   const summary=s=>classes[s.kind].name+' · '+Math.ceil(100*s.hp/s.max)+'% hull · '+s.crew+' crew · '+(s.kind===20?'1 siege gun':s.guns+' guns')
   let html='<h3>'+all.length+' vessels · '+all.reduce((n,s)=>n+s.crew,0)+' sailors · '+all.reduce((n,s)=>n+(s.kind===20?1:s.guns),0)+' guns</h3>'
   html='<div class="fleet-banner">'+html+'<button data-do="council:tab:missions">Captain missions ↗</button></div>'

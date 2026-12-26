@@ -1,7 +1,7 @@
 import {batteryArc,layAngle,supports} from './batteries.js'
 import {gunManned,gunsOnSide} from './stations.js'
 import {active,clamp,flagship,rate,ammo} from './voyage.js'
-import {broadPath,broadside,gunRange,fire,flightTime,sideMode,manualBattery} from './battle.js'
+import {broadPath,broadside,gunRange,adjustRange,rangeElevation,fire,flightTime,sideMode,manualBattery} from './battle.js'
 import {badge} from './ship-plate.js'
 import {keyLabel} from './preferences.js'
 
@@ -41,13 +41,16 @@ export function batteryInfo(g,s,yaw){
  }
  const [low,high]=gun?batteryArc(s,gun):[0,0]
  const saved=s.elevations?.[key]
- const angle=gun?layAngle(s,gun,Number.isFinite(saved)?saved:waterline(s,gun,g.ammo)):0
+ const sight=Number.isFinite(s.gunRange)&&!Number.isFinite(saved)?gunRange(s,g.ammo):null
+ const angle=!gun?0:sight!=null?degree(rangeElevation(s,gun,g.ammo,sight)):
+  layAngle(s,gun,Number.isFinite(saved)?saved:waterline(s,gun,g.ammo))
  const out=Math.abs(sin)<.5,held=sideMode(s,side)==='hold'
  const reason=out?'Out of arc':held?'Holding fire':!total?manned?'Wrong shot':'Ports blocked':
   !ready?Number.isFinite(wait)?'Loading':'Rolling fire':'Ready'
  const tilts=new Map()
- if(!out&&!held)for(const v of compatible)tilts.set(v.id,layAngle(s,v,angle))
- return {ship:s.id,side,row,key,gun,ready,total,wait,load:g.ammo,low,high,angle,out,held,reason,tilts}
+ if(!out&&!held)for(const v of compatible)tilts.set(v.id,
+  sight!=null?rangeElevation(s,v,g.ammo,sight):layAngle(s,v,angle))
+ return {ship:s.id,side,row,key,gun,ready,total,wait,load:g.ammo,low,high,angle,sight,out,held,reason,tilts}
 }
 export function setAngle(s,a,angle){
  if(!a?.gun||!Number.isFinite(angle))return
@@ -56,7 +59,7 @@ export function setAngle(s,a,angle){
 }
 export function plotBattery(g,s,a){
  if(!a?.gun||a.ship!==s.id||a.out||a.held)return
- const ball=broadPath(s,a.gun,a.load,0,0,0,a.angle)
+ const ball=broadPath(s,a.gun,a.load,a.sight,0,0,a.sight==null?a.angle:null)
  const end=flightTime(g,ball)
  a.range=Math.round(end*Math.hypot(ball.vx,ball.vz))
  a.limit=end>=ball.life
@@ -77,9 +80,9 @@ export function batteryAim(g,c,fx,note,quarry,el){
  const slider=$('slider'),hint=el.querySelector('.shot-hint')
  const cache=Object.fromEntries(['angle','range','load','count','state','shot','volley','reset','side'].map(n=>[n,$(n)]))
  cache.side=cache.side.querySelector('span')
- let dragging=null,source='',pressed=0,repeat=0,lastText=''
+ let dragging=null,source='',pressed=0,repeat=0,lastText='',stickDir=0,stickDelay=0
  function close(){
-  el.hidden=true;source='';dragging=null;pressed=0;repeat=0
+  el.hidden=true;source='';dragging=null;pressed=0;repeat=0;stickDir=0;stickDelay=0
   el.parentNode.classList.remove('training')
   manualBattery.delete(g)
   delete c.battery
@@ -88,12 +91,12 @@ export function batteryAim(g,c,fx,note,quarry,el){
   const s=flagship(g)
   if(!active(s)||s.kind===20||g.link||g.dock!=null||c.title||s.id!==c.battery?.ship)return close()
   const a=batteryInfo(g,s,c.yaw)
-  if(!a.out&&!a.held&&a.gun){
+  if(a.sight==null&&!a.out&&!a.held&&a.gun){
    // Keep a chosen angle fixed while the sea is rolling underneath it.
    if(!Number.isFinite(s.elevations?.[a.key]))setAngle(s,a,a.angle)
   }
   const prev=c.battery
-  if(prev?.gun===a.gun&&prev?.angle===a.angle&&prev?.load===a.load&&!a.out&&!a.held){
+  if(prev?.gun===a.gun&&prev?.angle===a.angle&&prev?.sight===a.sight&&prev?.load===a.load&&!a.out&&!a.held){
    a.range=prev.range;a.limit=prev.limit
   }
   c.battery=a
@@ -108,7 +111,7 @@ export function batteryAim(g,c,fx,note,quarry,el){
    (!can&&!a.out&&!a.held&&a.wait>0&&Number.isFinite(a.wait)?' '+a.wait.toFixed(1)+'s':'')
   const keys=names?[names[7],names[0],names[15]]:source==='touch'?['','','']:[keyLabel(g,'attack'),keyLabel(g,' '),keyLabel(g,'\\')]
   const fields={side:side+(a.row?' · '+a.row:''),angle:a.gun?(a.angle>0?'+':'')+a.angle.toFixed(1)+'°':'—',
-   range:a.range==null?'— m':(a.limit?'>':'')+a.range+' m',load:ammo[a.load],
+   range:a.sight!=null?a.sight+' m':a.range==null?'— m':(a.limit?'>':'')+a.range+' m',load:ammo[a.load],
    count:a.ready+'/'+a.total+' guns',state:status,shot:(keys[0]?keys[0]+' · ':'')+'Fire',
    volley:(keys[1]?keys[1]+' · ':'')+(s.rolling?'Rolling volley':'Full volley'),reset:(keys[2]?keys[2]+' · ':'')+'Waterline'}
   const text=Object.values(fields).join('/')
@@ -120,7 +123,7 @@ export function batteryAim(g,c,fx,note,quarry,el){
    slider.min=a.low;slider.max=a.high;slider.disabled=!a.gun
    if(+slider.value!==a.angle)slider.value=a.angle
   }
-  const tip=names?'D-pad ↑ ↓  Elevation     ·     Bumpers  Select side     ·     '+names[3]+'  Pattern':
+  const tip=names?'Look stick ↑ ↓  Ship range ±25 m   ·   D-pad  Elevation   ·   Bumpers  Side   ·   '+names[3]+'  Pattern':
    source==='touch'?'Drag to look  ·  Tap the gun to change sides':
    'Wheel or '+keyLabel(g,'[')+' '+keyLabel(g,']')+'  Elevation     ·     '+keyLabel(g,'shift')+'  Fine     ·     '+keyLabel(g,'q')+' / '+keyLabel(g,'e')+'  Select side'
   if(hint.textContent!==tip)hint.textContent=tip
@@ -156,7 +159,7 @@ export function batteryAim(g,c,fx,note,quarry,el){
   if(a.reason!=='Ready')return note(a.reason)
   const s=flagship(g),b=quarry(),line=b&&broadside(s,b)
   const target=line?.aligned&&line.side===a.side?b:null
-  const msg=fire(g,s,a.side,target,fx,all?s.rolling?'rolling':'full':'single',undefined,a.angle)
+  const msg=fire(g,s,a.side,target,fx,all?s.rolling?'rolling':'full':'single',a.sight,a.sight==null?a.angle:null)
   if(msg)note(msg)
   else c.shake=all?.18:.048
   update()
@@ -170,6 +173,25 @@ export function batteryAim(g,c,fx,note,quarry,el){
   else if(k==='escape')close()
   else return false
   return true
+ }
+ function stick(y,dt){
+  if(!c.battery)return
+  // A flick moves one mark. Release nearer the centre than the activation
+  // threshold so a drifting stick cannot repeatedly cross the same mark.
+  if(Math.abs(y)<.32){stickDir=0;return}
+  const dir=y<0?1:-1
+  if(dir!==stickDir){
+   if(Math.abs(y)<.58)return
+   stickDir=dir;stickDelay=.43
+  }else{
+   stickDelay-=dt
+   if(stickDelay>0)return
+   stickDelay=.2
+  }
+  const s=flagship(g)
+  if(s.id!==c.battery.ship)return
+  adjustRange(s,g.ammo,dir)
+  update()
  }
  function tick(dt,held,fine){
   if(!c.battery)return
@@ -228,6 +250,6 @@ export function batteryAim(g,c,fx,note,quarry,el){
   activate(e.target.closest('button'))
  })
  slider.addEventListener('input',()=>{if(c.battery)adjust(+slider.value,true)})
- return {begin,adjust,render,close,tick,key,startDrag,drag,drop,
+ return {begin,adjust,stick,render,close,tick,key,startDrag,drag,drop,
   release(){if(source==='hold')close()}}
 }
