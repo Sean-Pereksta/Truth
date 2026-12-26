@@ -1,3 +1,4 @@
+import {coastalShape,landmark} from './headlands.js'
 import {works,integrity,wallAt,square,mounted} from './fort.js'
 import * as T from '../stonefall/three.module.js';
 
@@ -11,7 +12,7 @@ function random(seed) {
 const ease=(a,b,x)=>{let f=min(1,max(0,(x-a)/(b-a)));return f*f*(3-2*f)};
 export function shore(p,x,z) {
   const a=Math.atan2(x,z),f=p.id;
-  return hypot(x,z)/p.r+(0.043*sin(3*a+f)+0.034*sin(6*a-f)+0.015*cos(13*a+f))*ease(0,.44,1-cos(a));
+  return hypot(x,z)/p.r+coastalShape(p.id,sin(a),cos(a))+(0.043*sin(3*a+f)+0.034*sin(6*a-f)+0.015*cos(13*a+f))*ease(0,.44,1-cos(a));
 }
 function height(p,x,z) {
   const r=p.r, u=x/r,v=z/r,k=p.id,d=shore(p,x,z);
@@ -30,6 +31,16 @@ function height(p,x,z) {
     case 5:ridge=mountain*1.28+.14*abs(sin(10*u+4*v+k));break;
     case 6:ridge=.045+.053*crags+.12*peak;break;
     case 7:ridge=mountain+.22*abs(sin(14*u-4*v+k))+.2*crags;break;
+  }
+  if(k===3){
+    const crater=hypot(u+.136,v+.43)
+    ridge=.11+.053*crags+.68*ease(.63,.087,crater)-.16*ease(.137,.073,crater)
+  }
+  if(k===5)ridge*=.47
+  if(k===6)ridge*=.28
+  if(k===0||k===4){
+    const plateau=ease(.29,.145,hypot(u-.33,v+.28))
+    ridge=ridge*(1-plateau)+.355*plateau
   }
   return base+r*cliff*max(.006,ridge)+
     ease(.64,.84,abs(u))*ease(1,.81,d)*r*(.08+.038*crags);
@@ -251,12 +262,15 @@ export function makeIsland(p,detail){
   const root=new T.Group(), coast=new Batch(), town=new Batch(), blocked=[];
   const rng=random(p.id), r=p.r, n=detail?N:22, step=r*2.28/n;
   const palette=[
-    [0x68a943,0x98856c,0xffdfa2],[0x798644,0x4e3d42,0x76666a],
+    [0x659c44,0x9a8d85,0xffdfa2],[0x798644,0x4e3d42,0x76666a],
     [0x487f45,0x5f6851,0xd2ac66],[0x80a34e,0xdacfb2,0xffedc0],
     [0xbe9349,0xb86e43,0xf6c575],[0x57784a,0x888188,0xcebf98],
     [0x84b453,0xc58975,0xffdbbf],[0x444c52,0x413745,0x857a85]
-  ][p.region]||[0x68a943,0x98856c,0xffdfa2];
-  const ash=p.region===1||p.region===7,dry=p.region===4,pine=p.region===5||p.region===7;
+  ][p.region]||[0x659c44,0x9a8d85,0xffdfa2];
+  const ash=p.region===1||p.region===7||p.id===3,dry=p.region===4,pine=p.region===5||p.region===7;
+  if(p.id===3)palette.splice(0,3,0x697f37,0x694645,0xc98557)
+  if(p.id===5)palette.splice(0,3,0x427738,0x9c885f,0xd9c372)
+  if(p.id===6)palette.splice(0,3,0x89b547,0xcfa580,0xffe8bb)
   const [grass,rock,sand]=palette.map(tint),path=tint(0xe5b976);
   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
     const x=(i-n/2)*step,z=(j-n/2)*step,y=height(p,x,z),d=shore(p,x,z);
@@ -264,7 +278,7 @@ export function makeIsland(p,detail){
     const t=grass.clone().lerp(rock,ease(.36,1,steep)).lerp(sand,ease(.68,.84,d+sin(x)*.025));
     const veins=sin(x*.14+z*.05)*cos(.17*z)+.51*sin(x*.408-z*.415);
     t.multiplyScalar(.95+.13*veins);
-    if(p.region===1&&y>.39*r)t.lerp(tint(0xb34526),ease(.39,.52,y/r));
+    if(ash&&y>.39*r)t.lerp(tint(0xb34526),ease(.39,.52,y/r));
     if(p.region===5)t.lerp(tint(0xe4edfa),ease(.39,.57,y/r+.08*veins));
     const road=max(ease(5.5,2.8,abs(x))*ease(.13,.24,z/r)*ease(.81,.74,z/r),ease(7,2,abs(z-.53*r))*ease(.67,.32,abs(x)/r));
     t.lerp(path,road*.95);
@@ -477,10 +491,11 @@ export function makeIsland(p,detail){
   // The ridge has broad facets. Use a ring fan for cliff boulders, small
   // shrubs and tree crowns, with a darker horizon-facing side on each.
   function boulder(x,y,z,w,h,d,col,k){
-    const c=tint(col), start=town.v(x+.12*w,y+h,z-.14*d,c,1,.25,.25);
+    const c=tint(col), start=town.v(x+.12*w,y+h,z-.14*d,c,1.3,.25,.25);
     for(let i=0;i<k;i++){
       let a=TAU*i/k;
-      town.v(x+w*cos(a),y+.37*h,z+d*sin(a),c,.87+sin(a)*.15,.25+.18*cos(a),.25+.18*sin(a));
+      const radius=1+.14*sin(17*a+x)
+      town.v(x+w*cos(a)*radius,y+h*(.47+.18*cos(a*3+x)),z+d*sin(a)*radius,c,.94+sin(a)*.16,.25+.18*cos(a),.25+.18*sin(a));
       town.v(x+.86*w*cos(a),y-.5*h,z+.83*d*sin(a),c,.52,.25+.23*cos(a),.25+.23*sin(a));
     }
     for(let i=0;i<k;i++){
@@ -490,7 +505,7 @@ export function makeIsland(p,detail){
   }
   function palm(x,y,z,h,angle){
     const bend=sin(angle)*h*.21, top=x+bend;
-    const cells=detail?5:1;
+    const cells=detail?7:1;
     const pnt=t=>[x+t*t*bend,y+h*t,z];
     for(let i=0;i<cells;i++){
       let a=i/cells,b=a+1/cells;
@@ -499,14 +514,43 @@ export function makeIsland(p,detail){
     }
     if(detail){block(x,z,.41,.41);boulder(top,y+h-.38,z,.58,.61,.56,0x805435,6)}
     for(let i=0;i<(detail?11:6);i++){
-      const a=i*2.399+angle,f=i%3, spread=(.43+.07*sin(i)-.048*f)*h, color=[0x368140,0x54a142,0x83b647][f];
+      const a=i*2.399+angle,f=i%3, spread=(.54+.073*sin(i)-.058*f)*h, color=[0x237342,0x609d33,0xb1c341][f];
       const pt=(t,cross,droop)=>[top+cos(a)*t*spread-sin(a)*cross,y+h+spread*(sin(t*2.76)*.42+(.26*f-.55)*t*t)-droop,z+sin(a)*t*spread+cos(a)*cross];
       if(detail){
         for(let j=0;j<4;j++){
           const a=j*.25,b=a+.25;
-          for(let s of [-1,1])face(pt(a,0,0),pt(b,0,0),pt(b,s*(.085+.54*sin(b*3.1)),.16),pt(a,s*(.17+.54*sin(a*3.1)),.23),color,s>0?.96:.77);
+          for(let s of [-1,1])face(pt(a,0,0),pt(b,0,0),pt(b,s*(.085+.82*sin(b*3.1)),.16),pt(a,s*(.17+.82*sin(a*3.1)),.23),color,s>0?.96:.77);
         }
       } else face(pt(.03,0,0),pt(.46,-.88,.2),pt(1,0,0),pt(.46,.88,.2),color);
+    }
+  }
+  // A high colonial signal fort makes an identifiable silhouette even
+  // from the outer roadstead. It falls silent with the main defenses.
+  if(intact&&(p.id===0||p.id===4||p.level===5)){
+    const at=landmark(p),x=at.x,z=at.z,y=height(p,x,z)+4.5
+    const length=p.id===4?29:21
+    box(x,y-6,z,length,12,12,stone)
+    box(x,y-.28,z,length+.5,.58,12.45,cream)
+    for(let i=0;i<10;i++)box(x+length*(i/9-.5),y+.49,z+5.8,1.45,1.1,.71,stone)
+    for(const side of [-1,1]){
+      const u=x+side*length*.45
+      tube([u,y-14,z+4.7],[u,y+1.21,z+4.7],4.4,3,stone,9)
+      tube([u,y+1.21,z+4.7],[u,y+1.76,z+4.7],3.35,3.31,cream,9)
+      box(u,y+3.16,z+4.7,2.94,3.2,2.94,cream)
+      box(u,y+3.37,z+6.2,.74,1.23,.14,tar)
+      tube([u,y+4.76,z+4.7],[u,y+6.54,z+4.7],2.47,.12,0xb3512a,8)
+      if(detail)block(u,z+4.7,6.2,6.2,y+5,'stone')
+    }
+    for(let i=-2;i<=2;i++)box(x+i*2.86,y-2.03,z+6.02,.8,.86,.1,tar)
+    flag(x,y,z+4,8.6)
+    if(detail)block(x,z,length,12,y+1,'stone')
+  }
+  const green=[0x204e3b,0x287044,0x3b803b,0x759e32,0x9eb043]
+  function canopy(x,y,z,w){
+    // Offset crowns give the trees shade below and a sunlit leading edge.
+    for(let k=0;k<(detail?5:3);k++){
+      const a=k*2.38+x,leaf=w*(1-.102*k),f=k*.13*w
+      boulder(x+f*cos(a),y+f*1.37,z+f*sin(a),leaf,leaf*.93,leaf*.93,green[k],detail?7:5)
     }
   }
   for(let i=0;i<(detail?115:27);i++){
@@ -515,9 +559,11 @@ export function makeIsland(p,detail){
     if(y<.33 || (abs(x)<.5*r && z>0) || (z>0&&z<r*.59&&abs(x)<r*.7)
       || (p.level>=2 && hypot(x-.71*r,z-.26*r)<11))continue;
     const radius=r*(.026+rng()*.062);
-    if(i%4===0 || y>r*.21||ash && i%3!==0)
-      boulder(x,y,z,radius,radius*(.64+rng()*1.71),radius*.83,rock,detail?7:4);
-    else boulder(x,y,z,radius*.96,radius*1.2,radius*.83,i%2?0x356645:0x598241,detail?6:4);
+    if(i%4===0||ash&&i%3!==0){
+      const h=radius*(.68+rng()*1.2)
+      boulder(x,y,z,radius,h,radius*.83,rock,detail?8:5)
+      if(!ash&&y>.1*r)canopy(x,y+h*.68,z,radius*.69)
+    }else canopy(x,y,z,radius*.97)
     if(detail)block(x,z,radius*1.58,radius*1.36);
   }
   if(!pine)for(const sign of [-1,1]){
@@ -528,12 +574,12 @@ export function makeIsland(p,detail){
     const a=rng()*TAU,d=.61+.31*rng(),x=cos(a)*r*d,z=sin(a)*r*d,y=height(p,x,z);
     if(y<.53 || abs(x)<7 || (z>0 && z<.59*r && abs(x)<.69*r)
       || (p.level>=2 && hypot(x-.71*r,z-.26*r)<7))continue;
-    const h=5.6+4.4*rng();
+    const h=8.1+6.8*rng();
     if(pine){
       tube([x,y-1,z],[x,y+h*.65,z],.3,.14,tar,4);
       tube([x,y+1,z],[x,y+h*1.32,z],h*.37,0,0x3e6e54,6);
       if(detail)block(x,z,.47,.47);
-    }else if(p.region===2){
+    }else if(p.region===2||p.id===5){
       for(let j=0;j<5;j++){
         const b=a+TAU*j/5;
         tube([x+1.6*cos(b),y-1,z+1.6*sin(b)],[x,y+2.1,z],.15,.25,tar,5)
@@ -543,6 +589,14 @@ export function makeIsland(p,detail){
       boulder(x+.73,y+h*.6,z,h*.32,h*.46,h*.33,0x508a3d,7);
       if(detail)block(x,z,2.2,2.2)
     }else if(!dry||i%3===0)palm(x,y-.57,z,h,a);
+  }
+  const grove=random(1328+p.id)
+  if(!dry&&!pine)for(let i=0;i<(detail?104:34);i++){
+    const a=grove()*3.28-.07,d=.16+.69*grove(),x=cos(a)*d*r,z=-sin(a)*d*r
+    const y=height(p,x,z),w=r*(.019+grove()*.037)
+    if(y<1||ash&&y>r*.26||hypot(x-.33*r,z+.28*r)<15)continue
+    if(i%8===0&&detail)palm(x,y-.44,z,8.7+grove()*6.4,a)
+    else canopy(x,y,z,w)
   }
   if(detail)indexTown(p,blocked);
   const court=square(p),pole=floor(p,0,court.z);

@@ -1,5 +1,7 @@
 import * as T from '../stonefall/three.module.js';
 import {hullProfile} from './ship.js';
+import {wildlife} from './wildlife.js';
+import {cloudBanks} from './cloudbanks.js';
 import {depthGLSL} from './depth.js';
 
 // Metres and seconds. Buoyancy and the ocean vertex shader share the same swell.
@@ -154,7 +156,7 @@ void main() {
   float high = texture2D(field,uv*.5+vec2(0.,clockTime*.001)).b;
   float n = texture2D(field,uv).b*.73 + texture2D(field,uv*3.8+clockTime*.003).b*.27;
   float cover = n+storm*.39;
-  float alpha = smoothstep(.55,.75,cover);
+  float alpha = smoothstep(.61,.82,cover)*(.24+.76*storm);
   float lit = texture2D(field,uv+lightDir.xz*.033).b;
   float edge = clamp(.4+(n-lit)*1.25 + (.6-n)*1.9,0.,1.);
   vec3 shade = mix(vec3(.006,.016,.044),vec3(.31,.47,.63),dayLight);
@@ -194,6 +196,7 @@ float halfBreadth(float z,vec2 profile,float beam){
 `;
 const surfaceVertex = waveField + depthGLSL + `
 uniform vec3 reefs[${reefCount}];
+uniform float bend[${wakeCount}];
 varying vec3 world, slope;
 varying vec4 coast;
 varying vec2 sounding;
@@ -219,7 +222,8 @@ void main() {
     float len = dimensions[j].x, beam = dimensions[j].y;
     if(dot(q,q)>len*len*16.)continue;
     float z = dot(q,keel.zw);
-    float x = abs(dot(q,vec2(keel.w,-keel.z)));
+    float crossWake=dot(q,vec2(keel.w,-keel.z));
+    float x=abs(crossWake);
     float speed = min(1.,dimensions[j].z*.08);
     float aft = z+.5*len;
     float edge = halfBreadth(z*2./len,profiles[j],beam);
@@ -230,13 +234,15 @@ void main() {
     float pressure=(1.-smoothstep(.02,.41,aft/len))*speed;
     wash = max(wash,spray*(.15+.38*speed+.33*pressure+.17*strike));
     world.y+=spray*(.08*amplitude+.48*pressure+.19*speed)*(.55+strike);
-    float arm=x-beam*.17-aft*.3;
+    float tail=max(z-.44*len,0.);
+    float span=abs(crossWake-bend[j]*tail*min(tail/len,1.));
+    float arm=span-beam*.17-aft*(.174+.105*speed);
     float bow = 1.-smoothstep(.15,2.2+max(aft,0.)*.044,abs(arm));
     float bowLift=speed*bow*smoothstep(0.,5.,aft)*(1.-smoothstep(.12,1.2,aft/len));
     world.y+=bowLift*.32;
     slope.xz+=vec2(keel.w,-keel.z)*sign(dot(q,vec2(keel.w,-keel.z)))*
               (.15*bowLift*sign(arm)+spray*(.08+.16*strike)*(.4+pressure));
-    float prop = 1.-smoothstep(0.,beam*.83+max(z,0.)*.09,x);
+    float prop = 1.-smoothstep(0.,beam*.83+max(z,0.)*.09,span);
     trail = max(trail,(bow*.94+prop*smoothstep(.27,.55,z/len))*speed
          *smoothstep(0.,4.,aft)*(1.-smoothstep(.35,3.8,aft/len)));
   }
@@ -247,7 +253,9 @@ void main() {
 const surfaceShader = shared + depthGLSL + `
 uniform vec3 deep, shelf, foamColor;
 uniform vec3 reefs[${reefCount}];
-uniform sampler2D seabed;
+uniform sampler2D seabed, coralBed;
+uniform vec3 breach[3];
+uniform float reefReady, waterDetail;
 uniform float amplitude;
 uniform vec4 keels[${wakeCount}];
 uniform vec3 dimensions[${wakeCount}];
@@ -288,7 +296,22 @@ void main() {
   float fade = 1.-smoothstep(28.,210.,range);
   vec2 micro = (a.rg-.5)*.22+((b.rg-.5)*spin)*.16+(c.rg-.5)*.14*fade;
   float agitation=max(coast.z,contact);
-  vec3 n = normalize(slope + vec3(micro.x,0.,micro.y)*(.84+storm*.83+agitation));
+  // Wind-swept facets are anchored in world coordinates. They perturb
+  // shading only, keeping the swell identical to the hull and shot model.
+  vec2 grid=mat2(.14,.04,-.047,.22)*(p+vec2(1.1,-.6)*clockTime);
+  vec2 cell=floor(grid);
+  float corner=step(1.,dot(fract(grid),vec2(1.)));
+  vec3 facet=texture2D(field,(cell+vec2(.5+corner*4.,.5))*vec2(.0367,.0521)).rgb-.5;
+  float faceted=1.-smoothstep(120.,360.,range);
+  vec2 ripple=mix(micro,facet.rg*.24,faceted*.34);
+  vec2 chop = vec2(0.);
+  if(range<110.&&waterDetail>0.){
+    vec2 sheet=mat2(.085,.041,-.071,.32)*p;
+    vec4 wind=texture2D(field,sheet+t*1.65+.047*b.rg);
+    chop=(wind.rg-.5)*vec2(.076,.134)*(1.-smoothstep(40.,110.,range));
+    ripple+=chop;
+  }
+  vec3 n = normalize(slope + vec3(ripple.x,0.,ripple.y)*(.88+storm*.83+agitation));
   vec3 r = reflect(-v,n);
   float sun = max(dot(r,lightDir),0.);
   float glide = pow(clamp(1.-dot(v,n),0.,1.),4.5);
@@ -301,10 +324,14 @@ void main() {
     depth=mix(depth,exact,(1.-smoothstep(18.,28.,depth))*(1.-smoothstep(190.,280.,range)));
   }
   float peak = world.y/amplitude;
-  float shelfLight=exp(-.061*depth);
+  float shelfLight=exp(-.098*depth);
+  // Cloud shadows and moving light streaks cut across the long swell.
+  vec4 shadow=texture2D(field,p*.0027+t*.029);
+  float shaft=smoothstep(.31,.72,shadow.b+.25*(a.b-.5));
   vec3 body=mix(deep,shelf*vec3(.22,.97,.85),shelfLight);
   body+=shelf*vec3(.012,.054,.22)*exp(-.022*depth);
-  body*=.83+.23*a.b+.15*b.b+.29*peak;
+  body*=.64+.23*a.b+.26*b.b+.42*peak+facet.b*.38*faceted+.34*shaft;
+  body+=shelf*vec3(.018,.105,.17)*smoothstep(.04,.33,a.b-.35+facet.g*.43)*faceted;
   // Refract the eye ray onto the floor. Red light dies out first, leaving
   // pale sand, clear turquoise, jade, then the blue of the deeper water.
   if(depth<30.){
@@ -323,15 +350,41 @@ void main() {
     vec3 rock=mix(vec3(.038,.12,.078),vec3(.46,.27,.12),heads.g)*relief;
     vec3 sand=vec3(1.,.86,.56)*(.58+.38*bed.b+.25*channel.b);
     vec3 floorColor=mix(sand,rock,coral);
+    if(reefReady>.5 && depth<15. && range<173.){
+      vec2 uv=bottom*.052+(channel.rg-.5)*.054+.021*bed.rb;
+      vec3 painted=texture2D(coralBed,uv).rgb;
+      float shelves=smoothstep(.22,.62,.57*channel.b+.43*mottling.b+.19*heads.g);
+      float cover=clamp(.2*shoal+.27*coral+shelves,0.,1.);
+      float visible=1.-smoothstep(7.,15.,depth);
+      floorColor=mix(floorColor,painted*vec3(1.36,1.2,1.09),visible*cover*(1.-smoothstep(112.,173.,range)));
+    }
     vec2 focus=bottom*.082+.038*(a.rg+b.rg-1.);
     float caustic=texture2D(seabed,focus+t*.61).r;
     float lens=texture2D(seabed,spin*focus*1.37-t*.48).r;
     float sunlit=.69+.38*max(lightDir.y,0.);
     float sunlight=dayLight*(1.-storm*.78);
     floorColor*=.06*vec3(.32,.66,1.)+lightTint*sunlight*sunlit*
-                (.85+.34*caustic+.22*lens+1.12*caustic*lens);
-    vec3 transmittance=exp(-vec3(.58,.134,.183)*path*(1.+.68*storm));
+                (.73+.48*caustic+.33*lens+1.58*caustic*lens)*(.73+.38*shaft);
+    vec3 transmittance=exp(-vec3(.34,.12,.175)*path*(1.+.68*storm));
     body=mix(body,floorColor,transmittance*(1.-smoothstep(19.,30.,depth)));
+    // Distant darting schools just below the ripples. Floored cells
+    // stagger the fins so adjacent fish never pulse in lockstep.
+    if(waterDetail>1. && range<78. && depth>1.25){
+      vec2 school=(p+down.xz*1.2)*spin-vec2(.98*clockTime,.6*sin(.72*clockTime));
+      float shoalMask=smoothstep(.65,.81,texture2D(field,school*.034).b);
+      vec2 fish=school*vec2(.51,.71);
+      vec2 lane=floor(fish);
+      vec2 q=fract(fish)-.5;
+      vec4 traits=texture2D(field,lane*.173);
+      q+=(traits.rg-.5)*.53;
+      q.y+=q.x*(.82*traits.b-.41);
+      q*=1.+.76*traits.g;
+      shoalMask*=smoothstep(.27,.46,traits.a+.35*traits.b);
+      q.y+=.18*q.x*sin(13.*clockTime+lane.x*16.4+lane.y*5.);
+      float bodyMask=1.-smoothstep(.19,.27,length(q*vec2(1.,3.8)));
+      float tail=(1.-smoothstep(.05,.08,abs(q.x+.246)))*step(abs(q.y),max(0.,-.14-.97*q.x)*.61);
+      body=mix(body,deep*vec3(.7,1.04,.93)+.07*step(.06,q.x)*traits.b,shoalMask*max(tail,bodyMask)*.59*(1.-smoothstep(41.,78.,range)));
+    }
   }
   body += shelf*(.06+.09*max(dot(n,lightDir),0.))*smoothstep(-.25,.78,peak)*(.44+.56*shelfLight);
   body *= 1.-coast.w*.7;
@@ -360,8 +413,12 @@ void main() {
       }
     }
   }
-  vec3 col = mix(body,reflection,(.029+.81*glide)*(1.-coast.w*.65));
-  float glitter = .17*pow(sun,28.)+1.25*pow(sun,172.)+3.6*pow(sun,780.);
+  vec3 col = mix(body,reflection,(.012+.45*glide)*(1.-coast.w*.65));
+  float glitter = .115*pow(sun,28.)+.85*pow(sun,172.)+3.8*pow(sun,780.);
+  float sliver=smoothstep(.29,.64,peak+dot(chop,vec2(2.,6.))+.24*(a.b-.5));
+  float rim=smoothstep(.47,.77,b.a)*smoothstep(.48,.81,c.b+.33*facet.g);
+  glitter+=sliver*rim*dayLight*(.11+.8*pow(sun,8.))*(1.-smoothstep(87.,205.,range));
+  col+=vec3(.01,.046,.064)*sliver*(.3+.75*dayLight)*(1.-coast.w);
   col += lightTint*glitter*(1.-storm*.84)*(1.-coast.w);
 
   // Rolling breakers follow the sandbar, while the V wake trails the hull.
@@ -369,13 +426,27 @@ void main() {
   float wave=sin(sandbar*.83+clockTime*2.74);
   float breaker=(1.-smoothstep(1.45,3.3,depth))*smoothstep(.03,.52,peak+.22*wave);
   float surf=max((1.-smoothstep(-2.,9.,sandbar))*(.63+.56*wave),breaker*.76);
-  float whitecap=smoothstep(.52,.9,peak+.12*storm+.24*(a.b-.5))*(.30+.72*storm);
-  float froth=max(whitecap,max(surf,max(contact,min(1.15,coast.y*.78+coast.z*.85))));
+  float lip=peak+.115*storm+.28*(a.b-.5)+.16*(b.b-.5)+.11*facet.b;
+  float breakerLine=smoothstep(.47,.54,lip)*(1.-smoothstep(.55,.63,lip));
+  float whitecap=smoothstep(.62,.76,lip)*(.31+.62*storm);
+  float strand=smoothstep(.62,.72,lip)*(1.-smoothstep(.72,.78,lip));
+  whitecap+=strand*smoothstep(.33,.73,b.a)*.6;
+  whitecap+=breakerLine*smoothstep(.45,.78,a.b+.3*(c.a-.5))*.74;
+  if(range<165. && waterDetail>0.)for(int i=0;i<3;i++){
+    if(breach[i].z<0.)continue;
+    float u=breach[i].z, d=distance(p,breach[i].xy);
+    float ring=abs(d-3.3*u+.21*(a.b-.5));
+    whitecap=max(whitecap,(1.-smoothstep(.02,.44,ring))*(1.-smoothstep(.14,.6,u)));
+  }
+  float froth=max(whitecap,max(surf,max(contact,min(1.15,coast.y*.91+coast.z*.93))));
   float lace=a.a*.33+b.a*.39+c.a*.28;
   if(froth>.09) {
     vec2 bubbles=p*.135+vec2(.054,-.041)*clockTime+.06*a.rg+.031*b.rg;
-    float cells=texture2D(seabed,bubbles).a;
-    float foam=smoothstep(.56,1.06,froth*(.56+.38*c.a+.34*cells)+lace*.71);
+    vec4 fizz=texture2D(seabed,bubbles);
+    float cells=fizz.a;
+    float drag=smoothstep(.13,.54,coast.y+.48*contact+.5*coast.z);
+    col=mix(col,foamColor*.67,drag*(.16+.33*fizz.r)*(.48+.72*b.b));
+    float foam=smoothstep(.72,.94,froth*(.65+.42*c.a+.36*cells)+lace*.65);
     col=mix(col,foamColor*(.68+.35*b.b+.09*cells),foam*.91);
   }
   float f = 1.-exp(-mist*mist*range*range);
@@ -510,7 +581,13 @@ export function createSea(scene,renderer,islands) {
   sun.shadow.bias = -.00024;
   scene.add(sun,sun.target,ambient,fill);
   const value = x => ({value:x});
+  const reef=typeof document!=='undefined'&&document.createElementNS?
+    new T.TextureLoader().load('reef.webp',()=>{uniforms.reefReady.value=1}):new T.Texture()
+  reef.wrapS=reef.wrapT=T.RepeatWrapping
+  reef.colorSpace=T.SRGBColorSpace
   const uniforms = {
+    waterDetail:value(low?1:2),coralBed:value(reef),reefReady:value(0),
+    breach:value(Array.from({length:3},()=>new T.Vector3(1e5,1e5,-1))),
     field:value(weatherMap()), seabed:value(seabedMap()), clockTime:value(0), amplitude:value(1), dayLight:value(1),
     storm:value(0), flash:value(0), mist:value(fog.density),
     lightDir:value(new T.Vector3()), lightTint:value(new T.Color()), horizon:value(fog.color),
@@ -520,6 +597,7 @@ export function createSea(scene,renderer,islands) {
     keels:value(Array.from({length:wakeCount},()=>new T.Vector4(1e5,1e5,0,1))),
     dimensions:value(Array.from({length:wakeCount},()=>new T.Vector3(1,1,0))),
     intact:value([0,0]), hullLocal:value([new T.Matrix4(),new T.Matrix4()]),
+    bend:value(new Float32Array(wakeCount)),
     profiles:value(Array.from({length:wakeCount},()=>new T.Vector2(3.7,.22)))
   };
   const water = new T.Mesh(domeGrid(low),new T.ShaderMaterial({
@@ -527,6 +605,8 @@ export function createSea(scene,renderer,islands) {
   }));
   water.frustumCulled = false;
   water.renderOrder = 4;
+  const clouds=cloudBanks(scene);
+  const animals=wildlife(scene,uniforms,height);
   const sky = new T.Mesh(new T.SphereGeometry(1,32,20),new T.ShaderMaterial({
     uniforms,side:T.BackSide,depthWrite:false,
     vertexShader:`
@@ -542,10 +622,11 @@ export function createSea(scene,renderer,islands) {
   const rain = makeRain(uniforms), spray=makeSpray(uniforms,low);
   scene.add(sky,water,rain,spray);
 
+  const wakes=new WeakMap();
   const nearest = Array(wakeCount).fill(null);
   const distances = new Float64Array(wakeCount);
   let coasts = [], nextSort = -Infinity, lastX = 1e5, lastZ = 1e5;
-  function update(camera,time,weather,day,ships,focus) {
+  function update(camera,time,weather,day,ships,focus,flagship,allowFlash=true) {
     // At the helm of a citadel the distant chase camera can be hundreds
     // of metres astern. Resolve wakes and reefs around the hull.
     const {x,z} = focus||camera.position;
@@ -555,10 +636,11 @@ export function createSea(scene,renderer,islands) {
     const phase = (day-.25)*tau, altitude = Math.sin(phase);
     const light = smooth(altitude,-.18,.28), gold = 1.-smooth(Math.abs(altitude),.08,.86);
     const dusk = gold*smooth(altitude,-.24,.03);
+    clouds(camera,time,light,dusk,weather);
     const bolt = time%21;
-    const flash = smooth(weather,.76,1.)*(Math.max(0,1.-Math.abs(bolt-10.)*9.)+
+    const flash = (allowFlash?1:0)*smooth(weather,.76,1.)*(Math.max(0,1.-Math.abs(bolt-10.)*9.)+
       Math.max(0,1.-Math.abs(bolt-10.31)*13.)*.64);
-    const dir = u.lightDir.value.set(Math.cos(phase)*.79,altitude*.68,-.67).normalize();
+    const dir = u.lightDir.value.set(Math.cos(phase)*.98,altitude*.82,.43).normalize();
     if(altitude<0)dir.negate();
     u.storm.value = weather;
     u.flash.value = flash;
@@ -567,34 +649,34 @@ export function createSea(scene,renderer,islands) {
     u.dayLight.value = light;
     // Cap optical depth to the player's own deck, using the same falloff
     // on the sea and the hull. First-person storm visibility is unchanged.
-    const haze = .00162 + weather*weather*.00415;
+    const haze = .00118 + weather*weather*.00415;
     const range = focus?Math.hypot(camera.position.x-x,camera.position.z-z,camera.position.y-focus.deck):0;
     u.mist.value = fog.density = Math.min(haze,(.42+.38*weather)/Math.max(1,range));
-    fog.color.copy(color(0x1e3654)).lerp(color(0xb6edfa),light)
+    fog.color.copy(color(0x1e3654)).lerp(color(0x97c3ee),light)
       .lerp(color(0xffb281),dusk*.92).lerp(color(0x687c91),weather*.84);
     fog.color.addScalar(flash*.6);
-    u.zenith.value.copy(color(0x040f2c)).lerp(color(0x046cbb),light)
+    u.zenith.value.copy(color(0x040f2c)).lerp(color(0x1267c0),light)
       .lerp(color(0x4e527e),dusk*.75).multiplyScalar(1.-weather*.74);
-    const waters=[0x0fcab7,0x309aa0,0x49b39a,0x53c7d7,0x2dbdac,0x468e98,0x25d2c4,0x537f97];
+    const waters=[0x0ddbc4,0x309aa0,0x49b39a,0x53c7d7,0x2dbdac,0x468e98,0x25d2c4,0x537f97];
     const coast=coasts[0];
     const reach=coast?1.-smooth(Math.hypot(x-coast.x,z-coast.z)-coast.r,55,320):0;
-    u.deep.value.copy(color(0x020a1c)).lerp(color(0x02295a),light)
+    u.deep.value.copy(color(0x020a1c)).lerp(color(0x003866),light)
       .lerp(color(0x092b4c),dusk*.6).multiplyScalar(1.-weather*.65);
-    u.shelf.value.copy(color(0x08304d)).lerp(color(0x0fcab7),light)
+    u.shelf.value.copy(color(0x08304d)).lerp(color(0x0ddbc4),light)
       .lerp(color(waters[coast?.region]||waters[0]),reach*light)
       .multiplyScalar(1.-weather*.63);
     u.foamColor.value.copy(color(0x477597)).lerp(color(0xe2fcfb),light)
       .lerp(color(0xffcfa0),dusk*.47).multiplyScalar(1.-weather*.41);
-    u.lightTint.value.copy(color(0x7ca8d2)).lerp(color(0xfff8da),light)
+    u.lightTint.value.copy(color(0x7ca8d2)).lerp(color(0xffdfa9),light)
       .lerp(color(0xff904d),dusk*.92).multiplyScalar(1.-weather*.53);
     sun.color.copy(u.lightTint.value);
-    sun.intensity = (.67+light*1.62)*(1.-weather*.67)+flash*3;
+    sun.intensity = (.8+light*2.76)*(1.-weather*.67)+flash*3;
     sun.target.position.set(ships[0]?.x??x,6,ships[0]?.z??z);
     sun.position.copy(sun.target.position).addScaledVector(dir,185);
-    ambient.color.copy(color(0x8aaadd)).lerp(color(0xe0f5ff),light);
-    ambient.groundColor.copy(color(0x435677)).lerp(color(0xd5bb94),light);
-    ambient.intensity = .71 + light*.91 + flash*2;
-    fill.intensity = .15 + light*.39;
+    ambient.color.copy(color(0x8aaadd)).lerp(color(0xc1dbff),light);
+    ambient.groundColor.copy(color(0x435677)).lerp(color(0xd09a78),light);
+    ambient.intensity = .57 + light*.76 + flash*2;
+    fill.intensity = .15 + light*.46;
     if (time>=nextSort || time<nextSort-2 || Math.abs(x-lastX)+Math.abs(z-lastZ)>70) {
       const d2 = p => (p.x-x)**2+(p.z-z)**2;
       coasts = [...islands].sort((a,b)=>d2(a)-d2(b));
@@ -630,6 +712,12 @@ export function createSea(scene,renderer,islands) {
       if(distances[i]<240*240)sprays=i+1;
       u.dimensions.value[i].set(s.length,s.beam,Math.abs(s.speed||0)*Math.max(0,1.-(s.sinking||0)*.5));
       u.profiles.value[i].set(...hullProfile(s));
+      const track=wakes.get(s)||{bearing:s.a,at:time}
+      const elapsed=Math.max(0,time-track.at)
+      const turn=Math.atan2(Math.sin(s.a-track.bearing),Math.cos(s.a-track.bearing))
+      track.bearing+=turn*(1-Math.exp(-elapsed*.58));track.at=time
+      wakes.set(s,track)
+      u.bend.value[i]=T.MathUtils.clamp(-turn,-.53,.53)
       if(i<2){
         u.intact.value[i]=.49*Math.max(0,1.-(s.sinking||0)*.5);
         const inverse = u.hullLocal.value[i];
@@ -639,6 +727,7 @@ export function createSea(scene,renderer,islands) {
         }else inverse.makeRotationY(s.a).setPosition(s.x,0,s.z).invert();
       }
     }
+    animals(time,light,weather,coasts,flagship||ships[0],quality)
     spray.geometry.instanceCount=sprays*dropsPerShip(low);
     spray.visible=sprays>0;
   }
@@ -649,7 +738,7 @@ export function createSea(scene,renderer,islands) {
       water.geometry.dispose();
       water.geometry=domeGrid(next<2);
     }
-    quality=next;
+    quality=next;uniforms.waterDetail.value=next;
     spray.material.visible=quality>0;
     rain.material.visible=quality>0;
     sun.shadow.radius=quality===3?2:1;

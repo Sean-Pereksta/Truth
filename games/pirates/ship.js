@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js';
+import {quarter,sheer,stem} from './carving.js';
 import {deckGuns} from './mounts.js';
 import {scenery,broken,sceneryKey} from './scenery.js';
 
@@ -20,7 +21,7 @@ const designs=[
   [[-.242,.062],        'LL',.69,1,   2.7,.57,0xb77638,0xda6442],
   [[-.24,.084],         'SF',.95,.94, 5.3,.11,0xd59050,0xf9d1a5],
   [[-.26,-.07,.115],    'SSG',1,1.08, 3.4,.41,0x956338,0xd5eff2],
-  [[-.29,-.04,.138],    'SSS',1,1,    3.7,.22,0xcd8342,0xfff7e7],
+  [[-.29,-.04,.138],    'SSS',1,1,    3.7,.22,0xbd6139,0xfff7e7],
   [[-.273,-.06,.135],   'SSL',1.04,1, 4.1,.21,0xc6743d,0xffe7be],
   [[-.27,-.05,.14],     'SGL',.96,.92,5.2,.09,0x8b3936,0xfbd6a7],
   [[-.27,-.065,.115],   'SSS',1,1.05, 4.1,.16,0xcd8f45,0xfff4d8],
@@ -126,8 +127,8 @@ export function deckObstacles(s,level=0){
   }else if(level===1)hit(0,L*.422,1.75,1.18,1.08);
   return list;
 }
-const tar=0x35222a, eb=0x201c21, oak=0x9c5132, honey=0xcd8342, bone=0xffedbe, brass=0xf3b84d,
-      rope=0x624531,iron=0x434447, deckwood=0xd59a65, burgundy=0x8f3223;
+const tar=0x35222a, eb=0x201c21, oak=0x97432b, honey=0xd27c46, bone=0xffedbe, brass=0xffc052,
+      rope=0x624531,iron=0x465166, deckwood=0xdb8755, burgundy=0x8f3223;
 function texture(w,h,draw) {
   const canvas=document.createElement('canvas');
   canvas.width=w; canvas.height=h;
@@ -145,11 +146,15 @@ function surfaces(){
   timber=texture(1024,512,(c,w,h)=>{
     for(let j=0;j<8;j++){
       const y=j*64,x0=Math.floor(random()*w);
-      c.fillStyle='hsl(34 8% '+(78+random()*16)+'%)'; c.fillRect(0,y,w,64);
+      c.fillStyle='hsl(30 13% '+(78+random()*20)+'%)'; c.fillRect(0,y,w,64);
       for(let i=0;i<140;i++){
         const x=random()*w,z=y+random()*62;
-        c.strokeStyle=random()>.52?'#170a0527':'#fffede55';c.lineWidth=.3+random()*1.5;
+        c.strokeStyle=random()>.52?'#29111922':'#fffede3a';c.lineWidth=.3+random()*1.5;
         c.beginPath(); c.moveTo(x,z); c.bezierCurveTo(x+50,z+3,x+130,z-4,x+180+random()*240,z);c.stroke();
+      }
+      for(let i=0;i<75;i++){
+        c.fillStyle=i%3?'#4d21120f':'#fff4d525'
+        c.fillRect(random()*w,y+random()*60,6+random()*115,random()*5)
       }
       c.fillStyle='#201820bd';c.fillRect(0,y,w,3);c.fillRect(x0,y,4,64);
       c.fillStyle='#ffffffd7';c.fillRect(0,y+3,w,1.5);
@@ -164,7 +169,7 @@ function surfaces(){
   });
   function cloth(c,w,h,flag){
     const g=c.createLinearGradient(0,0,0,h);
-    g.addColorStop(0,'#bca589');g.addColorStop(.25,'#fff9e7');g.addColorStop(.7,'#f2dfbb');g.addColorStop(1,'#c2a98a');
+    g.addColorStop(0,'#c89863');g.addColorStop(.32,'#fff8df');g.addColorStop(.76,'#ffeabe');g.addColorStop(1,'#cba879');
     c.fillStyle=g;c.fillRect(0,0,w,h);
     for(let i=0;i<w;i++){
       c.fillStyle='rgba(63,30,12,'+(.035*(1+cos(i*.21)+random()))+')';
@@ -174,13 +179,13 @@ function surfaces(){
       c.fillStyle='#572e1115';c.fillRect(random()*w,random()*h,1,random()*12);
     }
     for(let i=0;i<w;i+=64){
-      c.fillStyle='#3c210f57';c.fillRect(i,0,2,h);
+      c.fillStyle='#63320d35';c.fillRect(i,0,2,h);
       c.fillStyle='#ffffff9d';c.fillRect(i+2,0,2,h);
     }
     c.lineWidth=6;c.strokeStyle='#442419a0';c.strokeRect(5,5,w-10,h-10);
     c.setLineDash([7,5]);c.lineWidth=2;c.strokeRect(14,14,w-28,h-28);
     if(!flag)return;
-    c.translate(w*.5,h*.5);c.scale(.72,1);c.fillStyle='#31211df0';c.strokeStyle=c.fillStyle;
+    c.translate(w*.5,h*.5);c.scale(.72,1);c.fillStyle='#71391878';c.strokeStyle=c.fillStyle;
     c.setLineDash([]);c.lineWidth=9;
     for(const r of [104,123]){c.beginPath();c.arc(0,0,r,0,TAU);c.stroke()}
     for(let i=0;i<8;i++){
@@ -195,10 +200,10 @@ function surfaces(){
   battens=texture(1024,512,(c,w,h)=>{
     cloth(c,w,h,false);
     for(let i=46;i<h;i+=96){
-      c.fillStyle='#4125236a';c.fillRect(0,i,w,5);
+      c.fillStyle='#67392136';c.fillRect(0,i,w,5);
       c.fillStyle='#fff4d883';c.fillRect(0,i+5,w,2);
       for(let j=28;j<w;j+=48){
-        c.fillStyle='#422517c0';c.beginPath();c.arc(j,i+2,3.5,0,TAU);c.fill();
+        c.fillStyle='#42251790';c.beginPath();c.arc(j,i+2,3.5,0,TAU);c.fill();
       }
     }
     for(const x of [0,w])for(const y of [0,h]){
@@ -211,6 +216,10 @@ function surfaces(){
   weathered=texture(1024,512,(c,w,h)=>{
     c.drawImage(timber.image,0,0);
     for(let y=0;y<h;y+=64){
+      for(let i=0;i<600;i++){
+        c.fillStyle=i%2?'#61231334':'#ffe7b12a'
+        c.fillRect(random()*w,y+random()*64,3+random()**3*49,.4+random()*3.5)
+      }
       const patina=c.createLinearGradient(0,y,0,y+64);
       patina.addColorStop(0,'#130c08bc');patina.addColorStop(.1,'#28171067');
       patina.addColorStop(.5,'#ffffff0a');patina.addColorStop(1,'#2c1b156a');
@@ -391,21 +400,43 @@ function heraldry(s){
 }
 function hoist(group,x,y,z,width,ensign,s){
   const cloth=batch(),height=width*.475;
-  for(let j=0;j<10;j++){
-    const a=j*width/10,b=(j+1)*width/10;
+  const n=24
+  for(let j=0;j<n;j++){
+    const a=j*width/n,b=(j+1)*width/n;
     const tail=f=>s.kind===20?.23*f:s.kind===22?.075*sin(3*Math.PI*f):0;
-    const left=tail(j*.1)*height,right=tail((j+1)*.1)*height;
-    cloth.quad([0,-left,a],[0,-right,b],[0,right-height,b],[0,left-height,a],ensign,.1,-1,j*.1,1);
+    const left=tail(j/n)*height,right=tail((j+1)/n)*height;
+    cloth.quad([0,-left,a],[0,-right,b],[0,right-height,b],[0,left-height,a],ensign,1/n,-1,j/n,1);
   }
   const m=cloth.mesh(group,heraldry(s),false);
+  if(s.kind<19||!s.prizeOnly){
+    // A gold lozenge painted into the flag itself. It folds with the cloth.
+    m.material.map=canvas;
+    m.material.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec2 point=abs(vMapUv-vec2(.46,.5))*vec2(1.88,1.);
+        float seal=point.x+point.y;
+        float gold=max(1.-smoothstep(.033,.042,abs(seal-.255)),1.-smoothstep(.054,.063,seal));
+        gold=max(gold,(1.-smoothstep(.022,.032,point.y))*step(.235,seal));
+        diffuseColor.rgb*=.91+.12*sin(16.*vMapUv.x);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.61,.098),gold);
+      `)
+    }
+  }
   m.position.set(x,y,z);
   m.userData.top=y;
+  m.userData.edges=m.geometry.attributes.position.array.slice()
   return m;
 }
 function flutter(m,time,bearing){
   const a=m.geometry.attributes.position;
   m.rotation.y=bearing;
-  for(let j=0;j<a.count;j++)a.setX(j,.125*a.getZ(j)*sin(time*5-a.getZ(j)*1.9));
+  const rest=m.userData.edges??=a.array.slice();
+  for(let j=0;j<a.count;j++){
+    const z=rest[j*3+2],y=rest[j*3+1],t=time*4.3-z*1.98
+    a.setX(j,z*(.097*sin(t)+.018*sin(t*2.1-.16*y)))
+    a.setY(j,y+z*(.041*sin(t*.82)+.014*cos(t*1.29)-.028))
+  }
   a.needsUpdate=true;
 }
 function transomPlate(name){
@@ -445,6 +476,14 @@ function railing(s,b,p,detail){
     rod(pt(a,.83),pt(c,.83),.088,detail?honey:tar,.088,detail?4:3);
     if(detail)rod(pt(a,.6),pt(c,.6),.033,brass,.033,4);
     if(detail||p.index%2===0)box(...pt(a,.415),.115,.83,.125,tar);
+    if(detail){
+      const lift=v=>Math.pow(Math.abs(v)*2/s.length,6)*(v>0?.4:.31)
+      const cap=v=>pt(v,.853+lift(v))
+      if(lift(a)+lift(c)>.074){
+        rod(cap(a),cap(c),.091,brass,.088,6)
+        quad(pt(a,.74),pt(c,.74),cap(c),cap(a),oak)
+      }
+    }
     if(detail&&c>s.length*.29){
       const start=max(a,s.length*.29);
       const top=v=>pt(v,.85+(v/s.length-.29)*1.46);
@@ -463,8 +502,25 @@ function stowage(s,b,p,close){
     for(const v of [-.57,.57])box(x,y+.44,z+v,1.13,.855,.095,iron);
     box(x-side*.57,y+.62,z,.055,.24,.21,brass);
     if(close){
-      const end=t=>[x+.41*cos(t),y+.899+t*.004,z+.35*sin(t)];
-      for(let i=0;i<34;i++)rod(end(i*.54),end((i+1)*.54),.042,0xe4b979,.042,4);
+      for(const d of [-1,1]){
+        for(const j of [-.57,.57])for(const h of [.141,.708])
+          rod([x+d*.564,y+h,z+j],[x+d*.582,y+h,z+j],.026,brass,.014,5)
+        rod([x+d*.541,y+.096,z-.531],[x+d*.541,y+.583,z+.545],.052,honey,.052,4)
+        for(const h of [.11,.57])box(x,y+h,z+.71*d,1.118,.062,.081,honey)
+      }
+      // Laid rope with a continuous section at every turn, flat on the lid.
+      const P=(i,k)=>{
+        const a=i*TAU/20,v=TAU*k/6+.211*i,r=.109+.00411*i+.041*cos(v)
+        return [x+r*cos(a),y+.875+.041*sin(v),z+r*1.135*sin(a)]
+      }
+      for(let i=0;i<76;i++)for(let k=0;k<6;k++){
+        b.quad(P(i,k),P(i+1,k),P(i+1,k+1),P(i,k+1),k%2?0xfbd395:0xd6a663,.062,.024,.08,.035)
+      }
+      if(s.refit?.[5]){
+        box(x-side*.584,y+.37,z,.048,.245,.48,eb)
+        for(const d of [-1,1])box(x-side*.621,y+.37+d*.093,z,.029,.026,.5,brass)
+        for(let i=-1;i<=1;i++)box(x-side*.618,y+.379,z+i*.116,.033,.096,.062,brass)
+      }
     }
   }else if(p.level===s.rows&&z<-.2*s.length){
     box(x,y+.44,z,.71,.88,.71,oak);
@@ -473,12 +529,35 @@ function stowage(s,b,p,close){
       box(x+k*.36,y+.44,z,.05,.088,.72,tar);
     }
   }else{
-    const n=close?8:5;
-    for(let k=0;k<5;k++){
-      const r=.28+.08*sin(k*.628);
-      rod([x,y+.18*k,z],[x,y+.18*(k+1),z],r,k%3===1?iron:honey,.28+.08*sin((k+1)*.628),n);
+    const n=close?14:7
+    const radius=h=>.286+.062*sin(Math.PI*h/.9)
+    const point=(i,h,r=radius(h))=>[x+r*cos(TAU*i/n),y+h,z+r*sin(TAU*i/n)]
+    const staves=[0xd78140,0xc87036,0xae5731,0xe48d47,0xbf6132]
+    for(let i=0;i<n;i++){
+      for(let j=0;j<4;j++){
+        const a=.225*j,c=a+.225
+        b.quad(point(i,a),point(i,c),point(i+(close?.96:1),c),point(i+(close?.96:1),a),staves[i%5],.17,.048,.22,.032)
+        if(close)b.quad(point(i+.96,a),point(i+.96,c),point(i+1,c),point(i+1,a),tar)
+      }
+      b.quad(point(i,.9),point(i+1,.9),point(i+1,.895,.253),point(i,.895,.253),honey)
+      if(close)b.quad(point(i,.895,.253),point(i+1,.895,.253),point(i+1,.857,.253),point(i,.857,.253),tar)
     }
-    rod([x,y+.9,z],[x,y+.901,z],.28,oak,.001,n);
+    for(const h of [.043,.267,.671,.861]){
+      const a=h-.034,c=h+.034
+      rod([x,y+a,z],[x,y+c,z],radius(a)+.012,iron,radius(c)+.012,n)
+      if(close){
+        for(const v of [a,c])rod([x,y+v,z],[x,y+v+.008,z],radius(v)+.017,0x858788,radius(v)+.018,n)
+        for(let i=0;i<n;i+=2)rod(point(i,h),point(i,h,radius(h)+.024),.022,0xbb8b57,.005,6)
+      }
+    }
+    rod([x,y+.868,z],[x,y+.87,z],.258,oak,.001,n)
+    if(close){
+      for(let i=-2;i<=2;i++){
+        const r=Math.sqrt(.254**2-(i*.086)**2)
+        box(x,y+.872,z+i*.086,2*r,.004,.006,tar)
+      }
+      rod([x+.091,y+.878,z+.13],[x+.091,y+.892,z+.13],.05,honey,.005,8)
+    }
   }
 }
 function splinters(s,b,p){
@@ -642,10 +721,10 @@ function distant(s,ensign){
     quad([-w(a),D,a],[w(a),D,a],[w(b),D,b],[-w(b),D,b],honey);
     for(const side of [-1,1]){
       const wall=(y,h,color)=>quad([side*w(a),y,a],[side*w(b),y,b],[side*w(b),h,b],[side*w(a),h,a],color);
-      wall(-B*.24,1.25,tar);
+      wall(-B*.24,1.25,oak);
       for(let l=1;l<=s.rows;l++){
         const y=D-l*2.65;
-        wall(y,y+1.55,honey);wall(y+1.55,y+2.65,tar);
+        wall(y,y+1.55,design(s)[6]);wall(y+1.55,y+2.65,l===1?s.color:oak);
       }
     }
   }
@@ -682,7 +761,7 @@ function distant(s,ensign){
   let prev=s.kind===20?null:tip;
   for(const at of mastLocations(s)){
     const z=at*L,H=sparHeight(s,at),
-      top=[0,D+H,z],tiers=s.kind===22?5:L>55?4:L>29?3:2;
+      top=[0,D+H,z],tiers=s.kind===22?5:L>61?4:L>29?3:2;
     rod([0,D,z],top,B*.022,oak,.08,3);
     if(prev)rod(prev,top,.064,tar,.064,3);
     prev=top;
@@ -735,6 +814,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       const z=zs[j],Z=zs[j+1];
       skin(wall,side,z,Z,keel,keel*.5,0x6b3929);skin(wall,side,z,Z,keel*.5,.5,0x9e4521);
       skin(wall,side,z,Z,.5,1.25,tar);
+      sheer(s,wall,half,side,z,Z,close);
     }
     for(let level=1;level<=s.rows;level++){
       const y=D-level*2.65, gy=y+.92;
@@ -745,20 +825,45 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         cuts.push(z-r,z+r);
         if(!mid)continue;
         box(x-side*.19,gy+.49,z,.6,.07,2*r,honey);
+        if(close){
+          for(const d of sides){
+            box(x+side*.028,gy,z+d*(r+.034),.18,.99,.091,eb)
+            box(x+side*.029,gy+d*.486,z,.17,.082,2*r+.16,eb)
+          }
+          box(x+side*.062,gy+.58,z,.14,.16,2*r+.25,oak)
+          for(const d of sides)box(x+side*.156,gy+.58,z+d*r*.7,.041,.17,.084,brass)
+        }
         box(x+side*.18,gy+.54,z,.39,.065,2*r,brass);
         const scale=carriage(s),axis=(d)=>[x+d*side*(d<0?scale:1),gy,z];
         const first=guns.count();
-        guns.rod(axis(close?-1.81:-.3),axis(.79),.251,iron,.166,close?10:5);
-        guns.rod(axis(.69),axis(.8),.195,eb,.195,close?10:5);
+        guns.rod(axis(close?-1.81:-.3),axis(.765),.268,iron,.186,close?16:7);
+        guns.rod(axis(.64),axis(.8),.216,0x2e3945,.226,close?16:7);
+        if(s.refit?.[1])guns.rod(axis(.591),axis(.709),.224,brass,.228,close?14:7);
+        guns.rod(axis(.8),axis(.802),.226,0x788394,.147,close?16:7);
+        guns.rod(axis(.802),axis(.803),.147,0x090c16,.001,close?16:7);
         if(close){
-          guns.rod(axis(.8),axis(.801),.172,0x110e11,.001,10);
-          for(const d of [-1.66,-1.27,-.62])guns.rod(axis(d),axis(d+.085),.26,brass,.26,9);
-          guns.box(x-side*1.08*scale,y+.48,z,1.65*scale,.32,.72,burgundy);
-          guns.box(x-side*1.8*scale,y+.85,z,.18*scale,.34,.4,eb);
-          for(const d of [-.55,-1.56])for(const l of sides){
-            const a=x+side*d*scale;
-            guns.rod([a,y+.24,z+l*.34],[a,y+.24,z+l*.49],.24,tar,.24,8);
-            guns.rod([a,y+.24,z+l*.49],[a,y+.24,z+l*.5],.24,honey,.01,8);
+          for(const [a,r] of [[-1.78,.284],[-1.53,.277],[-1.17,.263],[-.66,.245],[.38,.212]]){
+            guns.rod(axis(a),axis(a+.054),r,0x253340,r,14)
+            guns.rod(axis(a+.054),axis(a+.074),r,0x727c89,r,14)
+          }
+          guns.rod(axis(-1.81),axis(-1.95),.27,0x354053,.092,14)
+          guns.rod(axis(-1.95),axis(-2.04),.107,brass,.08,10)
+          guns.rod(axis(-2.04),axis(-2.05),.08,eb,.001,9)
+          guns.box(x-side*1.08*scale,y+.39,z,1.65*scale,.235,.72,oak)
+          for(const l of sides){
+            guns.box(x-side*1.05*scale,y+.614,z+l*.279,1.59*scale,.345,.147,0xb5582a)
+            guns.box(x-side*.91*scale,y+.82,z+l*.279,.97*scale,.117,.14,honey)
+            guns.box(x-side*.96*scale,y+.663,z+l*.361,.123,.419,.03,iron)
+            for(const d of [-.55,-1.56]){
+              const a=x+side*d*scale
+              const at=(t,h=.24)=>[a,y+h,z+l*t]
+              guns.rod(at(.33),at(.485),.239,eb,.239,12)
+              guns.rod(at(.485),at(.49),.237,iron,.193,12)
+              guns.rod(at(.49),at(.493),.195,honey,.001,12)
+              guns.rod(at(.493),at(.54),.093,iron,.091,9)
+              guns.rod(at(.54),at(.548),.09,brass,.001,9)
+              guns.rod(at(.348,.683),at(.384,.683),.038,brass,.001,7)
+            }
           }
           segments.push({id:[side,level,k].join('/'),first,end:guns.count(),x,y});
         }
@@ -768,10 +873,10 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         const z=cuts[i-1],Z=cuts[i],k=((z+Z)*.5)/spacing+(count-1)*.5;
         if(Z-z<.0001)continue;
         const hole=Math.round(k)>=0&&Math.round(k)<count&&Math.abs(k-Math.round(k))<r/spacing;
-        skin(wall,side,z,Z,y,y+.44,tar);
+        skin(wall,side,z,Z,y,y+.44,0x8c3b24);
         if(!hole||!mid)skin(wall,side,z,Z,y+.44,y+1.38,hole?eb:design(s)[6]);
         skin(wall,side,z,Z,y+1.38,y+1.54,brass);
-        skin(wall,side,z,Z,y+1.54,y+2.48,level===1?paint:tar);
+        skin(wall,side,z,Z,y+1.54,y+2.48,level===1?paint:oak);
         skin(wall,side,z,Z,y+2.48,y+2.65,brass);
       }
     }
@@ -795,7 +900,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     const width=W*.53;
     const plate=new T.Mesh(new T.PlaneGeometry(width,width/8),
       new T.MeshLambertMaterial({map:transomPlate(s.name)}));
-    plate.position.set(0,D+.128,end+.366);
+    plate.position.set(0,D+.139,end+.481);
     plate.material.addEventListener('dispose',()=>plate.material.map.dispose());
     group.add(plate);data.plate=plate;data.name=s.name;
   }
@@ -803,15 +908,22 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     const y=D-2.65*l;
     box(0,y+.25,end+.09,W*1.04,.27,.34,brass);
     box(0,y+2.41,end+.1,W*1.05,.26,.39,honey);
-    const panes=Math.ceil(W/1.18);
+    const panes=Math.min(7,Math.max(3,Math.round(W/1.9)));
     for(let i=0;i<panes;i++){
       const w=W*.91/panes,x=(i-(panes-1)*.5)*w;
-      box(x,y+1.37,end+.06,w*.89,1.63,.12,tar);
-      lights.box(x,y+1.37,end+.13,w*.74,1.45,.042,0xffbd64);
+      box(x,y+1.37,end+.06,w*.84,1.68,.13,0x102739);
+      box(x,y+1.37,end+.141,w*.69,1.42,.043,0x18404e);
       if(mid){
-        box(x,y+1.37,end+.18,.055,1.55,.065,tar);
-        box(x,y+1.37,end+.18,w,.07,.07,tar);
-        box(x+w*.47,y+1.37,end+.185,.079,1.92,.09,brass);
+        const edge=w*.38
+        for(const d of sides){
+          box(x+d*edge,y+1.28,end+.19,.085,1.55,.097,brass)
+          rod([x+d*edge,y+2.04,end+.19],[x,y+2.28,end+.19],.068,brass,.068,7)
+          box(x,y+1.27+d*.258,end+.18,w*.73,.053,.07,0xe3953f)
+        }
+        box(x,y+1.39,end+.18,.061,1.76,.072,honey)
+        box(x,y+.516,end+.19,w*.863,.092,.123,brass)
+        box(x+w*.48,y+1.37,end+.15,.108,2.04,.146,oak)
+        if(close)for(const d of sides)box(x+d*w*.178,y+1.782,end+.167,w*.263,.038,.009,0x71a8ac)
       }
     }
   }
@@ -845,25 +957,46 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       for(let j=0;j<10;j++)box(0,y-j*.265-.1,hatch-1+j*.2,w,.14,.25,oak);
     }
   }
+  if(mid){
+    const foot=D-min(3,s.rows)*2.65,center=end+.29
+    for(const d of sides){
+      rod([d*W*.52,foot+.07,center],[d*W*.48,D+.16,center],.17,brass,.129,8)
+      rod([d*W*.52,foot+.07,center],[d*W*.41,foot-.84,center],.15,brass,.143,8)
+      rod([d*W*.41,foot-.84,center],[0,foot-.94,center],.13,honey,.119,7)
+      for(const h of [-.44,.41])rod([0,foot-.39+h,center+.02],[d*.645,foot-.39,center+.02],.076,brass,.073,8)
+    }
+    box(0,foot-.38,end+.108,.957*W,.87,.25,paint)
+  }
   function lamp(x,y,z) {
-    lights.box(x,y,z,.23,.41,.23,0xffce74);
-    for(const d of sides)box(x,y+d*.23,z,.32,.085,.32,brass);
-    if(close)for(const d of sides)box(x+d*.118,y,z,.034,.4,.27,tar);
+    if(!close){
+      lights.box(x,y,z,.23,.41,.23,0xffce74)
+      for(const d of sides)box(x,y+d*.23,z,.32,.085,.32,brass)
+      return
+    }
+    const a=(h)=>[x,y+h,z],P=(i,h,r)=>[x+r*cos(i*TAU/6),y+h,z+r*sin(i*TAU/6)]
+    lights.rod(a(-.209),a(.21),.134,0xffd780,.177,6)
+    for(let i=0;i<6;i++){
+      rod(P(i,-.21,.135),P(i,.217,.181),.015,eb,.016,5)
+      rod(P(i,.279,.211),a(.429),.016,brass,.007,4)
+    }
+    for(const [h,r,R] of [[-.271,.119,.169],[-.217,.169,.152],[.189,.186,.227],[.244,.225,.215]]){
+      rod(a(h),a(h+.051),r,brass,R,6)
+    }
+    rod(a(.293),a(.428),.211,tar,.043,6)
+    rod(a(.414),a(.507),.057,brass,.018,7)
+    rod(a(-.281),a(-.515),.071,tar,.048,7)
+    rod(a(.008),a(.031),.166,tar,.166,6)
   }
   for(const side of sides){
     box(side*W*.46,D+.73,end,.21,1.6,.22,oak);
     lamp(side*W*.46,D+1.6,end);
     if(mid){
-      for(let j=0;j<13;j++){
-        const a=j*.54,b=a+.54;
-        const point=t=>[side*W*(.31+.012*t*cos(t)),D+.47+.084*t*sin(t),end+.22];
-        rod(point(a),point(b),.063,brass,.063,5);
-      }
-      rod([0,D+.55,end+.2],[W*.38*side,D+.25,end+.2],.083,brass);
-      rod([0,D+1.01,end+.2],[W*.11*side,D+.27,end+.2],.076,brass);
+      rod([side*W*.46,D+.86,end],[side*W*.46,D+1.39,end],.124,brass,.116,8)
     }
   }
-  const staffX=-.19*W,staffZ=end+.14,fly=max(2.5,min(4.8,B*.34));
+  quarter(s,kit,lights,half,close)
+  stem(s,kit,half,close)
+  const staffX=-.205*W,staffZ=end+.21,fly=max(3.17,min(6.25,B*.472));
   const staffY=D+2.1+fly*.475;
   rod([staffX,D+.5,staffZ],[staffX,staffY+.1,staffZ],.084,oak,.055,7);
   rod([staffX,staffY+.1,staffZ],[staffX,staffY+.32,staffZ],.135,brass,.022,7);
@@ -947,14 +1080,25 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     const z=L*.31;
     box(0,D+.53,z-.16,.26,1.06,.29,honey);
     box(0,D+.15,z-.16,.58,.29,.51,tar);
+    const wheel=batch(),axle=(dz)=>[0,0,dz];
     for(let i=0;i<12;i++){
       const t=TAU*i/12;
-      const p=(a,r)=>[r*cos(a),D+1+r*sin(a),z];
-      rod(p(t,0),p(t,.78),.035,honey,.04);
-      rod(p(t,.68),p(t,.83),.053,brass,.03);
-      rod(p(t,.59),p(t+TAU/12,.59),.073,tar);
+      const p=(a,r,dz=0)=>[r*cos(a),r*sin(a),dz];
+      wheel.rod(p(t,0),p(t,.78),.035,honey,.04,8);
+      wheel.rod(p(t,.68),p(t,.78),.048,brass,.057,9);
+      wheel.rod(p(t,.78),p(t,.826),.059,brass,.017,9);
+      for(let j=0;j<3;j++){
+        const u=t+TAU*j/36,U=u+TAU/36;
+        wheel.rod(p(u,.553),p(U,.553),.069,tar,.069,7);
+        wheel.rod(p(u,.591,.053),p(U,.591,.053),.017,brass,.017,4);
+      }
+      wheel.rod(p(t,.553,-.078),p(t,.553,.079),.045,brass,.043,6)
     }
-    rod([0,D+1,z-.18],[0,D+1,z+.12],.13,brass,.08,12);
+    wheel.rod(axle(-.189),axle(.09),.148,brass,.131,12)
+    wheel.rod(axle(.09),axle(.155),.134,oak,.087,12)
+    wheel.rod(axle(.155),axle(.158),.087,brass,.001,12)
+    data.wheel=wheel.mesh(group)
+    data.wheel.position.set(0,D+1,z)
     const w=half(L*.32);
     for(let d of sides){
       box(d*(w+.82)/2,D-1.325,L*.32,w-.82,2.65,.16,paint);
@@ -1031,8 +1175,8 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
   masts.forEach((at,i)=>{
     const sparsKit=batch(),{rod}=sparsKit;
     const z=L*at,H=sparHeight(s,at), width=B*1.72*design(s)[3]*(at>.12?.72:1),
-          tiers=s.kind===22?5:L>55?4:L>29?3:2, top=[0,D+H,z],rad=spars(s),type=cut(s,i);
-    rod([0,D+ (close?-2.65*s.rows:0),z],top,rad,honey,.058,mid?9:5);
+          tiers=s.kind===22?5:L>61?4:L>29?3:2, top=[0,D+H,z],rad=spars(s),type=cut(s,i);
+    rod([0,D+ (close?-2.65*s.rows:0),z],top,rad,0x874025,.058,mid?14:5);
     if(prev)rod(prev,top,.029,tar);
     prev=top;
     const lookout=D+H*.56;
@@ -1048,10 +1192,34 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         for(const d of sides)rod([.64+d*.28,D,z+.64],[.64+d*.28,lookout,z+.64],.047,rope);
         for(let y=D+.35;y<lookout;y+=.36)rod([.34,y,z+.64],[.94,y,z+.64],.036,honey);
       }
-      for(let j=0;j<4;j++)rod([0,D+j*.31,z],[0,D+j*.31+.12,z],rad*1.17,tar,rad*1.17);
+      for(const [h,c] of [[.045,eb],[.234,oak],[.92,brass],[1.076,brass],[3.02,tar]]){
+        rod([0,D+h,z],[0,D+h+.125,z],rad*1.14,c,rad*1.14,12)
+      }
+      if(close){
+        for(let k=0;k<12;k++){
+          const a=k*TAU/12,p=d=>[d*rad*cos(a),D+1.052,z+d*rad*sin(a)]
+          rod(p(1.08),p(1.225),.045,0xffd979,.028,7)
+        }
+        for(const side of sides){
+          const loop=t=>[side*(rad+.059+.006*t),D+.56+.36*cos(t),z+.29*sin(t)]
+          for(let n=0;n<36;n++)rod(loop(n*.52),loop((n+1)*.52),.037,0xe5b774,.036,5)
+        }
+      }
       for(let side of sides){
         const foot=side*half(z)*.95;
-        for(let j=-1;j<=1;j++)rod([foot,D+.45,z+j*1.3],[0,lookout,z],.039,tar,.024,4);
+        for(let j=-1;j<=1;j++){
+          const a=z+j*1.3
+          rod([foot,D+.45,a],[0,lookout,z],.039,tar,.024,4)
+          if(close){
+            const block=(x,h)=>[foot+side*x-h*foot/(lookout-D),D+h,a-h*j*1.3/(lookout-D)]
+            for(const y of [.61,1.04]){
+              rod(block(-.072,y),block(.072,y),.14,tar,.14,9)
+              rod(block(-.074,y),block(-.075,y),.14,honey,.001,9)
+              rod(block(.073,y),block(.074,y),.14,honey,.001,9)
+            }
+            for(const l of [-1,0,1])rod(block(l*.055,.61),block(l*.055,1.04),.022,bone,.022,4)
+          }
+        }
         if(close)for(let j=.68;j<H*.47;j+=.43){
           const u=1-j/(lookout-D);
           rod([foot*u,D+j,z-1.3*u],[foot*u,D+j,z+1.3*u],.022,rope,.022,3);
@@ -1075,22 +1243,32 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
       for(let u of [0,1])rod(p(u,0),top,.028,rope,.028,3);
     }else for(let j=0;j<tiers;j++){
       const y=D+4.35+(H-6)*(j+1)/tiers, h=(H-6)/tiers*.92,
-            w=width*.5*(1-.58*j/tiers), a=mid?10:3,b=mid?6:2;
+            w=width*.5*(1-.58*j/tiers), a=close?16:8,b=close?8:5;
       const sail=j===0&&i===Math.floor(masts.length/2)?emblem:cloth;
       const paintSail=tint(s,j,tiers,ensign);
       rod([-w*1.1,y,z],[w*1.1,y,z],rad*.55,oak,rad*.55,mid?7:4);
       if(mid)for(let side of sides){
+        if(close){
+          for(const j of [.27,.66,.966,1.045]){
+            const X=w*side*j,r=rad*.617
+            rod([X,y,z],[X+side*.128,y,z],r,j===.966?tar:brass,r,8)
+          }
+          for(let j=1;j<=8;j++){
+            const X=w*side*j/9,r=rad*.588
+            rod([X,y,z],[X+side*.081,y,z],r,0xc79e6a,r,7)
+          }
+        }
         rod([w*side*1.07,y,z],[0,y+1.42,z],.024,tar,.024,3);
         rod([w*side*1.07,y,z],[side*half(z)*.96,D+.61,z+1.3],.021,rope,.021,3);
       }
       function p(u,v){
         const x=u*2-1;
-        return [x*w*(1+.08*v),y-v*(h-.095*h*(1-x*x))-.061,
-          z-.18-h*(.22+.17*(1-x*x))*sin(v*2.88)];
+        return [x*w*(1+.117*v-.074*sin(v*3.14)),y-v*(h-.206*h*(1-x*x))-.061,
+          z-.18-h*(.189+.218*(1-x*x)+.014*cos(21*x))*sin(v*2.78)];
       }
       for(let u=0;u<a;u++)for(let v=0;v<b;v++)
         sail.quad(p(u/a,v/b),p((u+1)/a,v/b),p((u+1)/a,(v+1)/b),p(u/a,(v+1)/b),
-          paintSail,1/a,-1/b,u/a,1-v/b);
+          j===tiers-1&&s.kind!==19&&s.kind<20&&v>(s.refit?.[2]||0)*.49?design(s)[7]:paintSail,1/a,-1/b,u/a,1-v/b);
       if(close){
         for(let side of sides)rod(p(side<0?0:1,1),[side*half(z)*.92,D+.72,z+.62],.026,rope,.026,3);
       }
@@ -1100,7 +1278,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     const spar=sparsKit.mesh(pivot);
     spar.position.set(0,-D,-z);
     data.masts.push({pivot,part:mastPart(s,i)});
-    for(const [c,texture] of [[cloth,design(s)[1].includes('F')||s.kind>=9?battens:canvas],[emblem,heraldry(s)]]){
+    for(const [c,texture] of [[cloth,design(s)[1].includes('F')||s.kind>=13?battens:canvas],[emblem,heraldry(s)]]){
       const mesh=c.mesh(mast,texture);
       if(!mesh)continue;
       mesh.position.z=-z;
@@ -1254,6 +1432,13 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
         if(j%3===0)lamp(x-side*.33,y+1.85,z);
       }
     }
+  }
+  if(s.refit?.[4]&&close)for(const side of sides){
+    const z=L*.422,x=side*(half(z)-.246),y=D-2.65
+    rod([x,y+.04,z],[x,y+1.08,z],.151,iron,.139,9)
+    for(const h of [.24,.88,1])rod([x,y+h,z],[x,y+h+.056,z],.17,brass,.17,9)
+    rod([x,y+.83,z],[x+side*.42,y+.83,z],.081,iron,.106,8)
+    rod([x,y+.98,z],[x,y+1.38,z-.63],.066,oak,.033,5)
   }
   kit.mesh(group);lights.mesh(group,null,false);
   if(close){
@@ -1638,6 +1823,7 @@ export function updateShip(group,s,time,wind){
     wreckMotion(group,s);return
   }
   if(!d.detail)return;
+  if(d.wheel)d.wheel.rotation.z=2*(s.bank||0);
   if(d.jib)d.jib.visible=(s.parts?.[mastPart(s,0)]||0)<1;
   for(const {pivot,part} of d.masts){
     const damage=s.parts?.[part]||0;
@@ -1745,5 +1931,5 @@ export function updateShip(group,s,time,wind){
   const breeze=.23*sin(wind-group.rotation.y);
   for(const m of [d.flag,d.sternFlag])if(m)m.position.y=m.userData.top-(s.lowerColors||0)*Math.min(6,s.beam*.41);
   flutter(d.flag,time,.5+breeze);
-  flutter(d.sternFlag,time+.46,.97+breeze);
+  flutter(d.sternFlag,time+.46,-.61+breeze);
 }

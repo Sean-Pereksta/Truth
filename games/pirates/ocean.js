@@ -210,7 +210,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    const {s,d}=entry
    const level=Math.max(scoped&&d<=scoped?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
    const ensign=s.hoisted??ensignColor(s,g.captains&&!s.faction?flagship(g.captains[s.owner||0]):f)
-   let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name].join(),()=>makeShip(s,level,ensign))
+   let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name,s.refit].join(),()=>makeShip(s,level,ensign))
    entry.root=m
    let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
    let sink=s.sinking
@@ -240,7 +240,12 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    // instanced meshes once the detailed animation budget is exhausted.
    entry.batch=!scoped&&watch?.visible&&level===1&&animated>quality.sailors&&
     d>Math.max(85,quality.crewRange*.36)
-   if(level===2)renderReserve(m,s)
+   if(level===2){
+    renderReserve(m,s,t)
+    // A solid upper deck hides the off-duty berths at the helm.
+    const hands=m.getObjectByName('Lower deck hands')
+    if(hands&&s===f&&!duel&&!s.holes?.length&&(!hero&&c.pitch>.12||hero?.host===s&&!hero.level&&!hero.stair&&Math.abs(hero.z-s.length*.22)>3.5))hands.visible=false
+   }
    if(d<320)near.push(s)
   }
   const liveActors=new Set(actors)
@@ -322,7 +327,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   }else if(hero){
    at.copy(crew.get(hero).position);at.y+=c.first?1.62:1.44;hero.host.view.localToWorld(at)
    let inside=!hero.swimming&&!hero.swing&&hero.host.deck>hero.y+1
-   if(inside||g.day<.24||g.day>.76){lantern.position.copy(at);lantern.intensity=18}
+   if(inside||g.day<.24||g.day>.76){lantern.position.copy(at);lantern.position.y+=.62;lantern.intensity=7.2}
    let range=c.first||hero.onSteps||hero.stair?0:inside?1.3:clamp(c.walkRange,2,7)
    if(!range)crew.get(hero).visible=false
    if(hero.musket&&!c.first)range=focused?.93:3
@@ -356,7 +361,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   if(hero&&camera.view?.enabled)camera.clearViewOffset()
   if(!g.view?.shake&&g.view)c.shake=0
   if(c.shake>.001){camera.position.y+=Math.sin(t*83)*c.shake;c.shake*=Math.exp(-dt*6)}
-  sea.update(camera,t,g.weather,g.day,near,!hero&&f.role==='citadel'?f:null)
+  sea.update(camera,t,g.weather,g.day,near,!hero&&f.role==='citadel'?f:null,f,g.view?.flash!==false)
   salvage(camera,free?{x:free.x,z:free.z,deck:free.y||0}:focus,g)
   fx.update(dt,t,near)
   smallArms(g,dt,camera,hero)
