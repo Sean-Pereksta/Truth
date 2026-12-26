@@ -26,7 +26,7 @@ function path(c,v,s,via,p,color,battle){
 }
 function route(c,v,row,plan){
  if(!row.ship)return
- const m=plan||row.captain?.mission
+ const m=plan||row.captain?.mission||(row.ship.guardStation?{kind:'Defend',...row.ship.guardStation}:row.ship.assaultPlan?{kind:'Invade'}:null)
  const attack=['Invade','Bombard','Blockade'].includes(m?.kind)
  const defend=['Defend','Patrol'].includes(m?.kind)
  const target=plan?.port||row.end
@@ -113,7 +113,7 @@ export function plot(canvas,invalidate){
     const ship=row.ships.find(s=>plan.paths[s.id])
     if(ship)route(c,v,{...row,ship},plan)
    }
-   else if(row.captain?.mission||row.lead||picked||row.ship?.passage?.length)route(c,v,row)
+   else if(row.captain?.mission||row.lead||picked||row.ship?.passage?.length||row.ship?.guardStation||row.ship?.assaultPlan)route(c,v,row)
    if(!row.ship)continue
    const ships=k>=.34||picked?row.ships:[row.ship]
    for(const s of ships){
@@ -144,14 +144,21 @@ export function plot(canvas,invalidate){
    marks.push({x,y,target:s})
   }
   marks.sort((a,b)=>Number(!!a.picked)-Number(!!b.picked))
+  const labels=[]
   for(const m of marks){
    if(!m.s)continue
    const {x,y,s,picked,row}=m
    const scale=world?.48:clamp(k*1.33,.57,1.06)*(row.lead?1.21:1)
    vessel(c,x,y,s,row.lead?'#0d9685':'#167582',scale,picked)
    if(s.id===spot){disk(c,x,y,35*scale,null,mint,2.1);legend(c,s.name,x,y-36*scale-10,mint,15)}
-   if(s===row.ship&&(picked||row.lead)&&!world)legend(c,row.lead?s.name:row.title,x,y+34*scale+8,'#fff6ce',15)
-   if(!world&&k<.34&&row.ships.length>1)legend(c,row.ships.length,x+17,y+6,mint,13)
+   if(s===row.ship&&(picked||row.lead)&&!world&&(!plan||v.width>600))labels.push({row,x,y:y+34*scale+8,scale})
+   if(!world&&k<.34&&!picked&&row.ships.length>1)legend(c,row.ships.length,x+17,y+6,mint,13)
+  }
+  for(const label of labels){
+   const {row,x,scale}=label
+   for(const m of marks)if(m.row===row&&m.s&&Math.abs(x-m.x)<84)
+    label.y=Math.max(label.y,m.y+34*scale+9)
+   legend(c,row.lead?row.ship.name:row.title,x,label.y,'#fff6ce',15)
   }
   if(mark){
    const {x,y}=project(v,mark)

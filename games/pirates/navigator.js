@@ -64,6 +64,7 @@ export function mountChart(g,article,note,blocked){
    v.z=f.z-(small()?175:545);v.initial=true
   }
   if(radial&&port)centerWheel()
+  if(plan?.paths)framePlan()
   drawRows(true);dirty()
  }
  function drawRows(force=false){
@@ -186,16 +187,25 @@ export function mountChart(g,article,note,blocked){
   matches.innerHTML=hits.slice(0,18).map(p=>key('port:'+p.id,p.name)).join('')||'<small>No island found</small>'
   matches.hidden=false
  }
+ function framePlan(){
+  // Keep both ends of the route above the bottom sheet in portrait, or
+  // alongside the manifest in landscape. Respect zoom after the initial fit.
+  if(!plan?.paths||plan.error||!v.width||!v.height)return
+  const anchors=[...selected().flatMap(r=>r.ships),...Object.values(plan.paths).flat()]
+  if(port)anchors.push(port)
+  if(!anchors.length)return
+  const xs=anchors.map(p=>p.x),zs=anchors.map(p=>p.z)
+  const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...zs),bottom=Math.max(...zs)
+  const sheet=detail.offsetWidth>v.width*.83
+  const rightPad=sheet?0:detail.offsetWidth+16,bottomPad=sheet?detail.offsetHeight+14:0
+  const width=Math.max(140,v.width-rightPad),height=Math.max(130,v.height-bottomPad)
+  const k=clamp(Math.min((width-86)/(right-left+166),(height-180)/(bottom-top+164)),v.min,1.2)
+  focusView(v,{x:(left+right)/2+rightPad/(2*k),z:(top+bottom)/2+(bottomPad-74)/(2*k)},k)
+  dirty()
+ }
  function order(kind,settings={}){
   plan=prepareOrder(g,selected(),kind,{port,mark,target,...settings})
-  if(!plan.error&&plan.paths&&port){
-   const anchors=[port,...selected().flatMap(r=>r.ships),...Object.values(plan.paths).flat()]
-   const xs=anchors.map(p=>p.x),zs=anchors.map(p=>p.z)
-   const left=Math.min(...xs)-220,right=Math.max(...xs)+220,top=Math.min(...zs)-220,bottom=Math.max(...zs)+220
-   const scale=clamp(Math.min((v.width-(small()?0:300))/(right-left),v.height/(bottom-top)),v.min,1.2)
-   center({x:(left+right)/2,z:(top+bottom)/2},scale)
-  }
-  update()
+  detail.scrollTop=0;update();framePlan()
  }
  function execute(){
   if(!plan||plan.error)return
@@ -231,7 +241,8 @@ export function mountChart(g,article,note,blocked){
   case 'post':if(port)tell(issue(g,'post',port.id));break
   case 'order':order(arg);break
   case 'undo':plan=null;update();break
-  case 'beach':if(plan)order(plan.kind,{flank:plan.flank===false});break
+  case 'beach':if(plan)order(plan.kind,{flank:plan.flank===false,hold:plan.hold});break
+  case 'after':if(plan){plan.hold=!plan.hold;update()}break
   case 'confirm':execute();break
   case 'clear':resetPoint();expanded=false;update();break
   }

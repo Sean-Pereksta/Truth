@@ -60,7 +60,8 @@ export function card(g,rows,port,target,mark,plan,open){
    if(plan.chance!=null)html+=sub('Estimated success '+plan.chance+'% · '+troops+' troops at risk')
    if(plan.beach)html+=sub('Land at '+plan.beach)
   }
-  if(kind==='Defend')html+='<label>Patrol radius <output>'+plan.radius+' m</output><input data-plan="radius" type="range" min="200" max="1000" step="20" value="'+plan.radius+'"></label>'+
+  if(kind==='Invade')html+=key('after',plan.hold?'After capture · Defend port':'After capture · Return to flagship')
+  if(kind==='Defend'&&!error)html+='<label>Patrol radius <output>'+plan.radius+' m</output><input data-plan="radius" type="range" min="200" max="1000" step="20" value="'+plan.radius+'"></label>'+
     '<label>Pursuit limit <output>'+plan.pursuit+' m</output><input data-plan="pursuit" type="range" min="'+plan.radius+'" max="1800" step="20" value="'+plan.pursuit+'"></label>'
   if(error)html+='<p role="alert">'+safe(error)+'</p>'
   if(kind==='Invade'||kind==='Land')html+=key('beach',plan.flank===false?'Try flank beach':'Use main approach')

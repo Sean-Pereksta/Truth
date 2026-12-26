@@ -105,7 +105,7 @@ function embark(g,s,p,limit,rescue=false,dock=false,loot=null){
  const ordinal=(g.boatSerial=(g.boatSerial||0)+1)
  const x=p?beachSlots[ordinal%10]*p.r*.081:0
  boats.push(berthCrew({...pos,id:ordinal,slot,source:s.id,faction:s.faction,color:s.color,team,hp:80,a:s.a,y:s.deck,
-  lower:dock?0:1,dock,goal:p?.id,rescue,beach:p?s.flankPort===p.id?beachPoint(p,(ordinal%5)-2):{x,z:Math.sqrt((p.r*.91)**2-x*x)}:null,
+  lower:dock?0:1,dock,goal:p?.id,rescue,flank:!!p&&s.flankPort===p.id,beach:p?s.flankPort===p.id?beachPoint(p,(ordinal%5)-2):{x,z:Math.sqrt((p.r*.91)**2-x*x)}:null,
   next:g.t+(dock?.2:2),fire:g.t+2+ordinal%4}))
  return n
 }
@@ -260,11 +260,14 @@ function tickBoat(g,b,dt,note){
  const f=joinBattle(g,p)
  if(!b.dock&&!b.beached){
   let dest={x:p.x+b.beach.x,z:p.z+b.beach.z}
-  // Round the headland before turning in toward the south beach.
+  // Round the headland outside the reef. A flank landing lines up with
+  // the surveyed cove instead of steering back across the central guns.
   if(!b.approach){
-   if(b.z>p.z+p.r*.89&&Math.abs(b.x-p.x)<p.r*.79)b.approach=true
+   const a=Math.atan2(b.x-p.x,b.z-p.z),bearing=b.flank?Math.atan2(b.beach.x,b.beach.z):0
+   const error=wrap(a-bearing)
+   if(b.flank?Math.abs(error)<.23:b.z>p.z+p.r*.89&&Math.abs(b.x-p.x)<p.r*.79)b.approach=true
    else{
-    const a=Math.atan2(b.x-p.x,b.z-p.z),next=a-Math.sign(a)*Math.min(.42,Math.abs(a))
+    const next=a-Math.sign(error)*Math.min(.42,Math.abs(error))
     dest={x:p.x+Math.sin(next)*(p.r+19),z:p.z+Math.cos(next)*(p.r+19)}
    }
   }

@@ -1,3 +1,4 @@
+import {chartHelm} from './sea-orders.js'
 import {relieveWatch,clearPosts} from './watch-bill.js'
 import {watchGrapples} from './grapple-watch.js'
 import {watchCaptain} from './local.js'
@@ -80,7 +81,8 @@ export function sectors(ships){
 function captain(g,s,f,dt,neighbors,note,world){
  const ally=!s.faction
  if(s.crew<=0){s.sail=0;return}
- const help=relief(g,s,world.alerts)
+ if(ally&&chartHelm(g,s,f,dt,neighbors,note,world))return
+ const help=ally&&(s.campaignOrder||s.task||s.landing)?null:relief(g,s,world.alerts)
  if(help){
   const {p,attacker}=help
   if(!attacker||dist(s,attacker)>295)navigate(g,s,attacker||pier(p),dt,attacker?110:22)

@@ -291,7 +291,7 @@ function passingMark(s,aim,leader,near){
  return pass||aim
 }
 
-function bombard(g,s,p,f,dt){
+export function bombard(g,s,p,f,dt){
  if(s.kind===20){trainKraken(g,s,f,p,dt,[s]);return}
  const gate={x:p.x,z:p.z+p.r*.28-1.7}
  const {aligned,side,distance}=broadside(s,p)
