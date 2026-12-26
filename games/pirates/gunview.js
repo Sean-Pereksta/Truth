@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js'
+import {plotBattery} from './battery-aim.js'
 import {approachGun} from './relief-path.js'
 import {makePirate,pose} from './crew.js'
 import {assigned,deckGuns,gunLine,gunnerPost,patterns} from './mounts.js'
@@ -471,8 +472,8 @@ function deckSight(group){
  group.add(dots)
  return dots
 }
-function plotDeck(dots,g,b){
- const end=flightTime(g,b),span=end*Math.hypot(b.vx,b.vz)
+function plotDeck(dots,g,b,end=flightTime(g,b)){
+ const span=end*Math.hypot(b.vx,b.vz)
  const count=Math.min(32,Math.max(4,Math.ceil(Math.sqrt(span)*2.3)))
  const pos=dots.geometry.attributes.position
  for(let i=0;i<=count;i++){
@@ -488,8 +489,9 @@ export function drawSight(scene,g,hero,c){
  let rig=guides.get(scene)
  const s=hero?.host||flagship(g)
  const mounted=hero?.mount&&hero.mount.damage<1
+ const battery=!hero&&c.battery&&s?plotBattery(g,s,c.battery):null
  const allowed=g.assist!==false&&!c.title&&s?.deck&&!s.sinking&&
-  (mounted||g.difficulty===0&&(hero?.level||!hero&&!c.followRails&&g.dock==null))
+  (mounted||battery||g.difficulty===0&&(hero?.level||!hero&&!c.manualSight&&!c.followRails&&g.dock==null))
  if(!allowed){if(rig)rig.group.visible=false;return}
  if(!rig){
   const group=new T.Group()
@@ -500,6 +502,10 @@ export function drawSight(scene,g,hero,c){
  }
  rig.group.visible=true
  rig.port.visible=rig.starboard.visible=rig.deck.visible=false
+ if(battery){
+  plotDeck(rig.deck,g,battery.ball,battery.end)
+  return
+ }
  if(hero?.mount){
   const v=hero.mount
   if(v.damage>=1)return

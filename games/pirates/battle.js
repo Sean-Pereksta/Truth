@@ -4,7 +4,7 @@ import {wallRay} from './wall-ray.js'
 import {salvo,joinSalvo,salvoOf,impact as recordImpact} from './impact.js'
 import {engagePort,shoreImpact,shoreCover} from './coastal-fire.js'
 import {boatGrid,boatContact,strikeBoat} from './boat-combat.js'
-import {weapon,supports} from './batteries.js'
+import {weapon,supports,layAngle} from './batteries.js'
 import { active, breach, clamp, dist, enemy, breachDeck, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
 import { operated, deckGuns, gunLine, gunState, patterns, loadedAmmo } from './mounts.js'
@@ -125,8 +125,28 @@ function discharge(g,b,emit,k,permit=null){
 
 // The optional practice guide uses the same nominal muzzle, ship velocity
 // and gravity as a live shot. Only the live firing path rolls dispersion.
-export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0){
+export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0,elevation=null){
   const [speed,range,,aim,gravity]=load[ammo]
+  if(elevation!=null){
+    const elevationRad=layAngle(s,gun,elevation)*Math.PI/180
+    const pivot=.86*(s.beam<8?.63:1),reach=.803+pivot
+    const x=gun.portX+gun.side*(reach*Math.cos(elevationRad)-pivot)
+    const y=gun.portY+reach*Math.sin(elevationRad)
+    const rise=elevationRad+riseError*.43
+    const v=new Vector3(gun.side*Math.cos(yawError)*Math.cos(rise),Math.sin(rise),-gun.side*Math.sin(yawError)*Math.cos(rise))
+    const muzzle=new Vector3(x,y,gun.z),matrix=s.view?.matrixWorld
+    if(matrix){
+      muzzle.applyMatrix4(matrix)
+      v.transformDirection(matrix)
+    }else{
+      Object.assign(muzzle,point(s,x,gun.z))
+      v.x=gun.side*Math.cos(s.a+yawError)*Math.cos(rise)
+      v.z=-gun.side*Math.sin(s.a+yawError)*Math.cos(rise)
+    }
+    return {x:muzzle.x,y:muzzle.y,z:muzzle.z,vx:v.x*speed-s.speed*Math.sin(s.a),vy:v.y*speed,
+      vz:v.z*speed-s.speed*Math.cos(s.a),gravity,life:(range+22)/speed,faction:s.faction,
+      source:s.id,ammo,power:1,gun:gun.id}
+  }
   const height={hull:2.35,low:1.48,rig:11,crew:5.15,deck:5.4}[aim]
   const muzzle=point(s,gun.portX+gun.side*.8,gun.z)
   muzzle.y=gun.portY
@@ -138,18 +158,20 @@ export function broadPath(s,gun,ammo,sight,yawError=0,riseError=0){
     gravity,life:(range+22)/speed,faction:s.faction,source:s.id,ammo,power:1,gun:gun.id}
 }
 
-function broadGun(g,s,gun,ammo,sight,emit,individual,targetFlag,report){
+function broadGun(g,s,gun,ammo,sight,emit,individual,targetFlag,report,elevation){
   const state=gunState(s,gun.id)
   delete state.queued
   if(!active(s)||!gunManned(s,gun)||g.t<s.disruptedUntil||state.ready>g.t)return
-  const spread=.009+(g.weather||0)*.016+.016*state.damage
-  const ball=broadPath(s,gun,ammo,sight,random()*spread,random()*spread)
+  const spread=(elevation!=null?.0028:.009)+(g.weather||0)*.016+.016*state.damage
+  const ball=broadPath(s,gun,ammo,sight,random()*spread,random()*spread,elevation)
   const spec=weapon(s,gun)
   ball.power*=spec[4]
   ball.breaker=spec[0]==='Fortress breaker'
   ball.targetFlag=targetFlag
   joinSalvo(ball,report)
   state.fired=g.t;state.ready=g.t+rate(s)*spec[5]*(1+.6*state.damage)
+  if(elevation==null)delete state.elevation
+  else state.elevation=layAngle(s,gun,elevation)
   state.ammo=ammo;state.angle=Math.atan2(ball.vy,load[ammo][0])
   const flash=individual||gun.index%Math.ceil(gun.count/5)===0
   discharge(g,ball,emit,flash?(ammo===4?1.22:.84):0)
@@ -207,9 +229,12 @@ export function siegeAim(s,target){
   return {yaw,elevation}
 }
 
+// Suppress only the battery under manual control. Never serialize a
+// held input, or an automatic battery could stay silent after loading.
+export const manualBattery=new WeakMap()
 export const sideMode=(s,side)=>s.sideOrders?.[side<0?'port':'starboard']||'command'
 
-export function fire(g,s,side,target,emit=noop,mode='full',range){
+export function fire(g,s,side,target,emit=noop,mode='full',range,elevation){
   if(s.kind!==20&&sideMode(s,side)==='hold')return (side<0?'Port':'Starboard')+' guns holding fire · O for Orders'
   if(!active(s)||s.crew<1) return 'No gun crews available'
   if(g.t<s.disruptedUntil)return 'Gun crews recovering'
@@ -269,8 +294,8 @@ export function fire(g,s,side,target,emit=noop,mode='full',range){
     if(i&&mode==='rolling'){
       gunState(s,gun.id).queued=true
       const queue=s.roll??=[]
-      queue.push(joinSalvo({id:gun.id,side,ammo,sight,targetFlag:target?.faction,time:g.t+i*Math.min(.135,3/available.length)},report))
-    }else broadGun(g,s,gun,ammo,sight,emit,mode!=='full',target?.faction,report)
+      queue.push(joinSalvo({id:gun.id,side,ammo,sight,elevation,targetFlag:target?.faction,time:g.t+i*Math.min(.135,3/available.length)},report))
+    }else broadGun(g,s,gun,ammo,sight,emit,mode!=='full',target?.faction,report,elevation)
   }
   if(fort)engagePort(g,target,{source:s.id,faction:s.faction})
   if(target?.deck&&!target.faction)target.underFireUntil=g.t+8
@@ -655,7 +680,7 @@ export function shots(g,dt,emit=noop){
     for(const shot of s.roll){
       if(shot.time>g.t){s.roll[count++]=shot;continue}
       const v=gunsOnSide(s,shot.side).find(g=>g.id===shot.id)
-      if(v&&supports(s,v,shot.ammo))broadGun(g,s,v,shot.ammo,shot.sight,emit,true,shot.targetFlag,salvoOf(shot))
+      if(v&&supports(s,v,shot.ammo))broadGun(g,s,v,shot.ammo,shot.sight,emit,true,shot.targetFlag,salvoOf(shot),shot.elevation)
     }
     if(count)s.roll.length=count
     else delete s.roll

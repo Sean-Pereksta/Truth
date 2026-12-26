@@ -3,7 +3,7 @@ import {gunsOnSide,gunManned} from './stations.js'
 import {alarm} from './fort.js'
 import {infamy} from './notoriety.js'
 import {active,bearing,clamp,dist,enemy,hostile,local,navigate,pier,point,rate,speed,turn,wrap} from './voyage.js'
-import {broadside,fire,maxGunRange,batteryReadiness,sideMode} from './battle.js'
+import {broadside,fire,maxGunRange,batteryReadiness,sideMode,manualBattery} from './battle.js'
 import {capital,hookRange} from './grapple-watch.js'
 import {sendRaid,raidsOn} from './raid-boats.js'
 import {bestRange} from './volunteers.js'
@@ -119,7 +119,7 @@ export function autoBroadsides(g,s,near){
  if((nextScan.get(s)??0)>g.t)return
  nextScan.set(s,g.t+.16)
  for(const side of [-1,1]){
-  if(sideMode(s,side)!=='auto'||!batteryReadiness(g,s,side,g.decks).ready)continue
+  if(manualBattery.get(g)===side||sideMode(s,side)!=='auto'||!batteryReadiness(g,s,side,g.decks).ready)continue
   let target,range=maxGunRange(g.ammo)
   for(const b of near){
    if(b===s||!active(b)||!enemy(g,s,b)||raidsOn(g,b))continue

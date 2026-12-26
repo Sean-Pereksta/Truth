@@ -987,6 +987,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
           guns.rod(axis(-1.81),axis(-1.95),.27,0x354053,.092,14)
           guns.rod(axis(-1.95),axis(-2.04),.107,brass,.08,10)
           guns.rod(axis(-2.04),axis(-2.05),.08,eb,.001,9)
+          const tubeEnd=guns.count()
           guns.box(x-side*1.08*scale,y+.39,z,1.65*scale,.235,.72,oak)
           for(const l of sides){
             guns.box(x-side*1.05*scale,y+.614,z+l*.279,1.59*scale,.345,.147,0xb5582a)
@@ -1003,7 +1004,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
               guns.rod(at(.348,.683),at(.384,.683),.038,brass,.001,7)
             }
           }
-          segments.push({id:[side,level,k].join('/'),first,end:guns.count(),x,y});
+          segments.push({id:[side,level,k].join('/'),first,tubeEnd,end:guns.count(),x,y});
         }
       }
       cuts.sort((a,b)=>a-b);
@@ -2010,7 +2011,7 @@ function wreckMotion(group,s){
     debris.instanceMatrix.needsUpdate=true;
   }
 }
-export function updateShip(group,s,time,wind){
+export function updateShip(group,s,time,wind,aim=null){
   const d=group.userData;
   if(!d.wreck)refreshScenery(group,s);
   if(s.split&&s.sinking){
@@ -2088,7 +2089,9 @@ export function updateShip(group,s,time,wind){
       const elapsed=time-(gun?.fired??-1);
       const fraction=!broken&&gun?.fired!=null&&elapsed>=0&&duration>0?elapsed/duration:1;
       const kick=fraction<1?min(1,(1-fraction)*2.2):0;
-      if(broken===!!seg.broken&&kick===(seg.kick||0))continue;
+      const tilt=broken?0:(aim?.tilts?.get(seg.id)??gun?.elevation??0)
+      if(broken===!!seg.broken&&kick===(seg.kick||0)&&tilt===(seg.tilt||0))continue;
+      seg.tilt=tilt;
       seg.base??=attr.array.slice(seg.first*3,seg.end*3);
       seg.kick=kick;seg.broken=broken;
       if(broken){
@@ -2099,6 +2102,15 @@ export function updateShip(group,s,time,wind){
         }
       }else{
         attr.array.set(seg.base,seg.first*3);
+        if(tilt){
+          const turn=side*tilt*Math.PI/180,C=cos(turn),S=sin(turn)
+          const px=seg.x-side*.86*carriage(s),py=seg.y+.92
+          for(let i=seg.first;i<seg.tubeEnd;i++){
+            const j=(i-seg.first)*3,x=seg.base[j]-px,y=seg.base[j+1]-py
+            attr.setX(i,px+C*x-S*y)
+            attr.setY(i,py+S*x+C*y)
+          }
+        }
         if(kick){
           const offset=-side*.64*carriage(s)*kick;
           for(let i=seg.first;i<seg.end;i++)attr.array[i*3]+=offset;
@@ -2107,10 +2119,16 @@ export function updateShip(group,s,time,wind){
       attr.needsUpdate=true;
     }
   }
-  const rig=s.rig??1, sail=.18+(.51+.31*(s.sail??1))*rig;
+  const rig=s.rig??1, target=.18+(.51+.31*(s.sail??1))*rig;
+  const elapsed=time-d.trimTime
+  // Catch sudden helm or autopilot trim commands with the yard tackles.
+  // Damage and a time discontinuity still take effect immediately.
+  const sail=d.detail===2&&elapsed>=0&&elapsed<.5&&rig===d.rig?
+    d.sail+max(-elapsed*1.1,min(elapsed*1.1,target-d.sail)):target
+  d.trimTime=time
   // Spread fleet canvas uploads across frames instead of animating every
   // sail and pennant together on the same nine ticks each second.
-  const t=d.detail===2?Math.floor(time*24):Math.floor(time*9+(s.id%17)/17);
+  const t=d.detail===2?time:Math.floor(time*9+(s.id%17)/17);
   if(d.tick===t&&d.rig===rig&&d.sail===sail)return;
   d.tick=t;d.rig=rig;d.sail=sail;
   if(d.sweeps){

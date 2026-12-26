@@ -19,7 +19,7 @@ export function firstPad(list){
  for(const p of list||[])if(p&&p.connected!==false&&p.buttons?.length>=10)return p
  return null
 }
-export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEscape,shore,raiders,party}){
+export function commands({g,s,p,b,l,aiming,hero,fight,crossing,defence,boatTarget,canEscape,shore,raiders,party}){
  const actions=[],tools=[],map=[]
  let role='Helm',mark='helm'
  function bind(key,button,glyph,label,cool=0,held=false,group=actions){
@@ -67,6 +67,17 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  if(s.sinking&&!solo&&!cutOff&&!hero?.ashore){
   if(canEscape)bind('h',3,'sail','Escape')
   return {actions,tools,map,role:hero?.swimming?'Overboard':'Sinking',mark:'leak'}
+ }
+ if(!hero&&!l&&aiming){
+  bind('guard',6,'eye','Aim',0,true)
+  bind('attack',7,'port','Fire')
+  bind(' ',0,'starboard','Volley')
+  bind(']',12,'up','Raise',0,true);bind('[',13,'down','Lower',0,true)
+  bind('q',4,'port','Port');bind('e',5,'starboard','Starboard')
+  bind('j',3,'starboard','Pattern');bind('l',14,'ammo','Shot')
+  bind('\\',15,'anchor','Waterline')
+  tool('m',8,'chart','Map');tool('p',9,'menu','Menu')
+  return {actions,tools,map,role:'Broadside',mark:'port'}
  }
  const launch=hero?.host===s&&!fight&&!l&&!hero.level&&launchSeat(s)
  const wait=launch?(hero.host.boatDrop?.at??-5)+5-g.t:0
@@ -160,7 +171,7 @@ export function commands({g,s,p,b,l,hero,fight,crossing,defence,boatTarget,canEs
  }else{
   battery(-1)
   if(s.kind!==20){
-   bind('j',6,'starboard','Pattern')
+   bind('guard',6,'eye','Aim',0,true)
    if(b)bind(' ',0,'port','Volley')
    else bind(' ',0,'port','Volley',0,false,null)
   }

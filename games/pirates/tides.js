@@ -21,6 +21,7 @@ import {openLocker,lockerOpen} from './locker.js'
 import {crewWheel,wheelOpen,orderSoldiers} from './soldiers.js'
 import {captainAction,captainTick} from './brawl.js'
 import {syncWeapon} from './firearms.js'
+import {batteryAim} from './battery-aim.js'
 import {createOrdnance} from './ordnance.js'
 import {steer,anchorTurn} from './sailing.js'
 import {hookRange,haulTime,capital,clearAdvantage} from './grapple-watch.js'
@@ -71,6 +72,7 @@ const put=(sel,html)=>{let node=$(sel);if(node._html!==html){node.innerHTML=html
 import {quickDeck} from './quick.js'
 const quick=quickDeck($('#quick'),act)
 const ord=createOrdnance(g,c,fx,note)
+const battery=batteryAim(g,c,fx,note,quarry,$('#battery-aim'))
 const herald=quartermaster(g,sound)
 const muskets=firearms(g,w,c,fx,melee,note)
 let fit={},landingSize=Infinity,sendPress=null
@@ -188,6 +190,7 @@ function helm(){
  keys.clear();down=0
 }
 function stepAboard(host,island=false,assault=false){
+ if(c.battery)battery.close()
  let z=island?(assault?host.r*.75:host.r+24):host.length*(assault?.25:.255)
  hero={host,hero:true,color:ship().color,x:0,z,y:island?ground(host,0,z):host.deck,a:0,level:0,hp:100,stun:0,action:'idle',phase:0,move:0}
  syncWeapon(g,hero)
@@ -624,6 +627,7 @@ function clearInput(){
  keys.clear();pointer=null;holds.clear();mouseHeld.clear()
  if(hero){captainAction(hero,fight,'cancel',melee);hero.aiming=false}
  ord.cancel?.()
+ battery.close()
 }
 function locker(){
  if(hero?.shoreStep||hero?.mount||hero?.boardClimb||crossing||hero?.swing)return
@@ -658,7 +662,18 @@ function act(k){
   return note(repel?'Top deck · Repel boats':'Top deck · Fire at will')
  }
  if(k==='.'&&!hero&&!g.link&&!fight)return note(issue(g,'cover'))
- if(k==='0'){refresh();quick.toggle();refresh();return}
+ if(k==='0'){battery.close();refresh();quick.toggle();refresh();return}
+ if(!hero&&!g.link&&s.kind!==20){
+  if(k==='guard'){
+   if(!quick.open&&battery.begin('hold')){
+    ord.cancel()
+    chooseIsland(null)
+    battery.render(names)
+   }
+   return
+  }
+  if(c.battery&&battery.key(k,activeKey('shift'))){battery.render(names);return}
+ }
  if(k==='escape'&&quick.open){quick.close();return}
  if(hero?.weapon?.scope&&(k==='zoomIn'||k==='zoomOut')){
   hero.scopeZoom=clamp(hero.scopeZoom+(k==='zoomIn'?1:-1),1.5,hero.weapon.scope)
@@ -869,7 +884,7 @@ function content(tab,s,p){
  row('Effects','Waves, cannon fire and combat','<input type="range" aria-label="Effects" data-vol="effects" value="'+effects+'" min="0" max="1" step=".01">')+
  row('Crew voices','Spoken alerts with captions',btn(g.voices?'On':'Off','graphics:voices'))+
  row('Difficulty','Enemy timing and coordination',['Apprentice','Captain','Veteran'].map((name,i)=>btn(name,'graphics:difficulty:'+i,g.difficulty===i?'on':'')).join(''))+
- row('Trajectory guide','Dotted deck gun sights · Broadside arcs on Apprentice',btn(g.assist===false?'Off':'On','assist'))+
+ row('Trajectory guide','Dotted gun sights · Aim at the helm on any difficulty',btn(g.assist===false?'Off':'On','assist'))+
  row('Resolution','Reduce for large fleet engagements',[.55,.8,1].map((q,i)=>btn(['Low','Medium','High'][i],'quality:'+q,quality===q?'on':'')).join(''))+
  row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+(helmFrame?btn('End split screen','endLocal'):btn('Return to title','exit'))
 }
@@ -1090,7 +1105,7 @@ function context(){
  return {g,s:ship(),p:port(),b:quarry(),l:linked(),hero,fight,party,crossing,defence,
   raiders:fight&&party&&!defence&&!g.launchRaid?raidersReady(party):0,
   shore:hero?.launch?nextLanding():null,canEscape:canEscape(ship()),boatTarget:hero?.launch?alongside(g,hero):null,
-  artillery:hero?.launch?null:ord.hud(hero),boarding:hero?.ashore||hero?.launch||hero?.swimming||g.launchRaid?null:boardingHint(g,hero,party),objective:objective(g)}
+  aiming:!!c.battery,artillery:hero?.launch?null:ord.hud(hero),boarding:hero?.ashore||hero?.launch||hero?.swimming||g.launchRaid?null:boardingHint(g,hero,party),objective:objective(g)}
 }
 
 function dispatch(all,p){
@@ -1238,7 +1253,7 @@ function look(dx,dy,pad=false){
  if(dx||dy)c.followRails=false
  c.yaw-=dx*.005*scale;c.pitch=clamp(c.pitch+dy*.004*scale,hero?-.88:.045,hero?.98:1.42)
 }
-const norm=k=>({arrowup:'w',arrowleft:'a',arrowright:'d',arrowdown:'s'})[k]||k
+const norm=k=>({arrowup:'w',arrowleft:'a',arrowright:'d',arrowdown:'s','{':'[','}':']','|':'\\'})[k]||k
 addEventListener('keydown',e=>{
  if(hosting||helmFrame&&Number(helmFrame.dataset.device)>=0)return
  if(e.key==='Escape')releaseCursor()
@@ -1275,6 +1290,7 @@ addEventListener('keydown',e=>{
  keys.add(k);if(!e.repeat)act(k)
 })
 function lift(k){
+ if(k==='guard')battery.release()
  if(k==='7'&&sendPress)return sendRelease()
  keys.delete(k)
  if(panel||c.title||wheelOpen()||lockerOpen()||!hero?.launch&&ord.key(hero,k,false)||!hero||hero.mount)return
@@ -1288,7 +1304,11 @@ addEventListener('blur',()=>{if(hosting)return;clearInput();if(helmFrame)return;
 addEventListener('pagehide',()=>saveNow(false))
 addEventListener('resize',()=>{if(!hosting)w.size(quality)})
 canvas.addEventListener('contextmenu',e=>{e.preventDefault()})
-canvas.addEventListener('wheel',e=>{if(panel||c.title||lockerOpen()||wheelOpen()||ord.wheel(hero,e.deltaY))return;
+canvas.addEventListener('wheel',e=>{
+ if(panel||c.title||lockerOpen()||wheelOpen()||!e.deltaY)return
+ e.preventDefault()
+ if(c.battery){battery.adjust(-Math.sign(e.deltaY)*((e.shiftKey||activeKey('shift'))?.1:.5));battery.render(names);return}
+ if(ord.wheel(hero,e.deltaY))return
  if(hero?.aiming&&hero.weapon?.scope){
   hero.scopeZoom=clamp((hero.scopeZoom||hero.weapon.scope)+(e.deltaY<0?.5:-.5),1.5,hero.weapon.scope)
   return
@@ -1298,8 +1318,12 @@ canvas.addEventListener('wheel',e=>{if(panel||c.title||lockerOpen()||wheelOpen()
 // mouse chord. Track both buttons so a shot can be fired while aiming.
 const holds=new Map(),mouseHeld=new Map()
 canvas.addEventListener('mousedown',e=>{
- if(!hero||panel||c.title||lockerOpen()||wheelOpen()||!pointer||e.button!==0&&e.button!==2)return
- const k=hero.mount?(e.button===2?'aim':' '):logicalKey(g,e.button===2?'mouse2':'mouse1')
+ if(panel||c.title||lockerOpen()||wheelOpen()||!pointer||e.button!==0&&e.button!==2)return
+ const k=hero?.mount?(e.button===2?'aim':' '):logicalKey(g,e.button===2?'mouse2':'mouse1')
+ if(!hero){
+  if(!k||k==='attack'&&!c.battery)return
+  pointer.command=true
+ }
  mouseHeld.set(e.button,k);act(k)
 })
 addEventListener('mouseup',e=>{
@@ -1315,6 +1339,7 @@ document.addEventListener('pointerdown',e=>{
   let k=el.dataset.key||el.dataset.do?.split(':')[1]
   if(el.dataset.key||el.dataset.hold){
    keys.add(k);holds.set(e.pointerId,k)
+   if(!hero&&!g.link&&ship().kind!==20&&(k==='q'||k==='e'))battery.startDrag(e,k)
    if(el.dataset.hold)act(k)
   }
  }else if(e.target===canvas){
@@ -1324,6 +1349,13 @@ document.addEventListener('pointerdown',e=>{
 })
 addEventListener('pointermove',e=>{
  if(panel||c.title||lockerOpen()||wheelOpen())return
+ if(battery.drag(e)){
+  // Convert the touch press to a slider before releasing the battery.
+  // Do not release the ordinary tap/hold command underneath it.
+  keys.delete(holds.get(e.pointerId));holds.delete(e.pointerId);ord.cancel()
+  battery.render(names)
+  return
+ }
  if(canLook()&&e.pointerType==='mouse'){
   if(document.pointerLockElement===canvas||e.target===canvas)look(...filterMouse(e.movementX,e.movementY,e.timeStamp,g.view))
   return
@@ -1335,12 +1367,13 @@ addEventListener('pointermove',e=>{
 })
 function release(e){
  if(e.type==='pointercancel'){clearInput();return}
+ battery.drop(e)
  if(holds.has(e.pointerId)){
   lift(holds.get(e.pointerId))
   holds.delete(e.pointerId)
  }
  if(pointer?.id===e.pointerId){
-  if(!hero&&!g.link&&!panel&&!pointer.moved&&Math.hypot(e.clientX-pointer.x0,e.clientY-pointer.y0)<=6&&pointer.button===0&&performance.now()-pointer.at<550)
+  if(!hero&&!c.battery&&!pointer.command&&!g.link&&!panel&&!pointer.moved&&Math.hypot(e.clientX-pointer.x0,e.clientY-pointer.y0)<=6&&pointer.button===0&&performance.now()-pointer.at<550)
    chooseIsland(w.islandAt(e.clientX,e.clientY))
   pointer=null
  }
@@ -1412,10 +1445,12 @@ function pad(dt){
  const layout=p?prompts(p.id):null
  if(helmFrame&&+helmFrame.dataset.device>=0)lost.hidden=!!p
  if(layout!==names)setMode(layout)
- const bindings=p&&!panel?commands(context()).map:[]
+ let bindings=p&&!panel?commands(context()).map:[]
  const pressed=controller.read(p,bindings)
  for(const [id,k] of padHeld)if(!p?.buttons[id]?.pressed){
-  lift(k);padHeld.delete(id)
+  if(!p&&(!hero||k==='guard')){ord.cancel();battery.close()}
+  else lift(k)
+  padHeld.delete(id)
  }
  if(!p){viewPending=false;remapping=null;if(sendPress?.pad)sendPress=null;return [0,0]}
  if(remapping!=null){
@@ -1481,7 +1516,13 @@ function pad(dt){
  if(viewPending){viewPending=false;if(bindings[8])act(bindings[8].key);return [0,0]}
  if(hero?.mount&&(controller.held.has(']')||controller.held.has('[')))ord.look(hero,0,(controller.held.has(']')?-1:1)*dt*210)
  look(axis(2)*dt*450,axis(3)*dt*360,true)
- for(const i of pressed)if(bindings[i]){if(bindings[i].held)padHeld.set(i,bindings[i].key);act(bindings[i].key);if(panel)break}
+ for(const i of pressed)if(bindings[i]){
+  if(bindings[i].held)padHeld.set(i,bindings[i].key)
+  const aiming=!!c.battery
+  act(bindings[i].key)
+  if(panel)break
+  if(aiming!==!!c.battery)bindings=commands(context()).map
+ }
  return [axis(0),-axis(1)]
 }
 function tick(dt,x,z){
@@ -1616,7 +1657,11 @@ function input(dt){
  if(paused||!lost.hidden){x=z=0;return}
  x=clamp(x+Number(keys.has('d'))-Number(keys.has('a')),-1,1)
  z=clamp(z+Number(keys.has('w'))-Number(keys.has('s')),-1,1)
- if(g.fast&&(hero||x||z))g.fast=false
+ if(c.battery){
+  if(hero)battery.close()
+  else battery.tick(dt,activeKey,activeKey('shift'))
+ }
+ if(g.fast&&(hero||x||z||c.battery))g.fast=false
 }
 function before(dt){
  w.activate()
@@ -1644,6 +1689,7 @@ function paint(dt,now){
     actors.push(remote)
    }
    w.draw(dt,c,actors,linked())
+   if(c.battery)battery.render(names)
    if(now-lastUI>115){herald.update(hero,fight);refresh();lastUI=now}
    flash=Math.max(0,flash-dt*1.6);$('#injury').style.opacity=g.view?.flash===false?flash*.24:flash
   }

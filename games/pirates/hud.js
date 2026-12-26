@@ -70,13 +70,14 @@ export function renderHUD(put,ctx,deck,names){
  put('#tools',tools.map(a=>shortcut(a,names,g)).join(''))
  const visible=deck.actions.filter(a=>{
   if(names||l||fight||crossing||canEscape||hero?.launch||hero?.mount||hero?.swimming||hero?.climb||hero?.ashore||hero?.host?.r)return true
-  if(openSea)return a.key!=='v'&&a.key!=='j'
+  if(openSea)return a.key!=='v'&&a.key!=='j'&&a.key!=='guard'
   return a.held||!['v','x','y'].includes(a.key)
  })
  put('#controls',visible.map(a=>shortcut(a,names,g)).join(''))
  const move=hero?.swimming?'Swim':hero&&!boat?'Move':'Steer'
  const canMove=!hero?.shoreStep&&!hero?.boardClimb&&!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo||cutOff||hero?.ashore)
  put('#motion',canMove?(names?'<b>LS</b> '+move+'　<b>RS</b> Look':'<b>WASD</b> '+move+'　Drag to look')+
+  (openSea&&!names&&s.kind!==20?'　<b>'+keyLabel(g,'guard')+'</b> Aim':'')+
   (hero&&!boat&&!hero.swimming&&!hero.musket&&!fight?' <b>'+(names?names[10]:keyLabel(g,'shift'))+'</b> Sprint':''):'')
  const glass=hero?.musket&&hero.aiming&&!hero.reload&&!hero.mount&&!hero.climb&&!hero.shoreStep&&(hero.scopeZoom||hero.weapon?.scope)
  put('#glass',glass?'<b>'+glass+'×</b>'+(hero.weapon.scope>=10?'<i class="etched"></i>':''):'')

@@ -93,6 +93,9 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   renderer.shadowMap.enabled=(g.graphics?!!g.graphics.shadows:q>=.95)&&innerWidth>850
   if(g.graphics)sea.detail(g.graphics.water)
   renderer.shadowMap.type=T.PCFSoftShadowMap
+  // The light follows a moving, heeling ship. A reused depth map places
+  // shadows from the previous hull position over today's sails and hands.
+  renderer.shadowMap.autoUpdate=true
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.45)*q)
   renderer.setSize(innerWidth,innerHeight,false)
@@ -189,7 +192,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    const distant=level!==2&&!sharp&&d>Math.min(85,Math.max(43,s.length*.72))
    if(!distant||!busy||s.sinking||m.userData.detailTick!==Math.floor(t*12+s.id*.317)){
     m.userData.detailTick=Math.floor(t*12+s.id*.317)
-    updateShip(m,s,t,g.wind)
+    updateShip(m,s,t,g.wind,s===f?c.battery:null)
    }
    if(level){
     const outside=level===2&&s===f&&!hero&&!duel&&c.zoom>1.22
@@ -273,8 +276,14 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   const focused=!climb&&!step&&hero?.musket&&hero.aiming&&!(hero.reload>0)
   // Keep the sight on the same ray while the shoulder camera settles.
   const optic=focused&&(hero.scopeZoom||hero.weapon?.scope)
-  const zoom=optic?360/Math.PI*Math.atan(Math.tan(28*Math.PI/180)/optic):focused?27:g.view?.fov||56
-  if(camera.fov!==zoom){
+  const fromRail=!hero&&!duel&&c.battery&&!c.battery.out
+  const zoom=fromRail?Math.min(g.view?.fov||56,camera.aspect<.88?55:39):optic?360/Math.PI*Math.atan(Math.tan(28*Math.PI/180)/optic):focused?27:g.view?.fov||56
+  // Use the extra depth precision at the helm to resolve the close-set
+  // brass, planks and embroidery when zoomed far out. First person still
+  // needs a near plane within arm's reach.
+  const nearClip=(hero||duel||fromRail)?.06:Math.max(.06,Math.min(.95,f.length*(c.zoom-.5)*.32))
+  if(camera.fov!==zoom||camera.near!==nearClip){
+   camera.near=nearClip
    camera.fov+=(zoom-camera.fov)*(1-Math.exp(-dt*16))
    if(Math.abs(zoom-camera.fov)<.05)camera.fov=zoom
    camera.updateProjectionMatrix()
@@ -347,6 +356,13 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(range>0)clipCamera(hero,at,camera.position)
    if(range>0&&camera.position.distanceToSquared(at)<.72)crew.get(hero).visible=false
    camera.rotation.set(-c.pitch,c.yaw,0,'YXZ')
+  }else if(fromRail){
+   // Looking through all three masts from the far side obscures a breach.
+   // Sight down the rail from eye height above the active gun deck.
+   const side=c.battery.side
+   at.set(side*Math.max(.65,f.beam*.5-2.1),f.deck+2.65,1.5)
+   camera.position.copy(f.view.localToWorld(at))
+   camera.rotation.set(-clamp(c.pitch*.5,.02,.74),c.yaw+f.a,0,'YXZ')
   }else if(towing&&c.followRails){
    // Look along the clear strip between the railings as the hooks haul
    // the ships together. Drag or zoom to return to manual camera control.
@@ -397,16 +413,6 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    camera.quaternion.slerp(shotAngle,weight)
   }else lastVaultActor=null
   firstPersonWeapon(camera,scene,c.first&&!ceremony&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
-  if(renderer.shadowMap.enabled){
-   // A range-finding shot or boarding duel always gets current contact shadows.
-   // In a crowded chase, stagger the expensive light pass independently.
-   const sparse=visible.length>14&&!hero&&!duel&&!c.title
-   renderer.shadowMap.autoUpdate=!sparse
-   if(sparse&&(Math.abs((scene.userData.lightAt??-1)-t)>=.079||scene.userData.flag!==f.id)){
-    scene.userData.lightAt=t;scene.userData.flag=f.id
-    renderer.shadowMap.needsUpdate=true
-   }
-  }
   drawFleet(renderer,scene,camera,visible,horizon,t)
  }
  function project(obj,height){

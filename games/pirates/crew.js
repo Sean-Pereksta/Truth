@@ -1196,7 +1196,7 @@ function advance(m,s,dt,time,batched=false){
       m.shockSide=Math.sign((cue.x-p.x)*cos(actor.rotation.y)-(cue.z-p.z)*sin(actor.rotation.y))
     }
   }
-  const idle=m.ready&&!m.cue&&!m.flinch&&action==='musket';
+  const idle=m.ready&&!m.cue&&!m.flinch&&action==='musket'&&!actor.children[0].castShadow;
   if((!batched||m.cue)&&(!idle||!m.wasIdle||time>=m.nextIdle)){
     if(action==='helm')m.turn=(s.bank||0)*2
     pose(actor,time,+moving,action,phase,pitch,m);

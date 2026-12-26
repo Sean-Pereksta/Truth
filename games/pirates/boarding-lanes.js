@@ -28,4 +28,3 @@ export function railLane(s,side,near,{fixed=false,avoid=[],limit=3.4}={}){
   return {...option,side,deck,x:side*(rail+stand)}
  }
 }
-
