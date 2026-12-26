@@ -1,3 +1,4 @@
+import {battleEnded} from './battle-reports.js'
 import {chartHelm} from './sea-orders.js'
 import {relieveWatch,clearPosts} from './watch-bill.js'
 import {watchGrapples} from './grapple-watch.js'
@@ -148,12 +149,17 @@ function helmStep(g,f,world,near,dt,note){
   if(g.dock!=null)f.sail=f.speed=f.spin=f.slip=0
   else if(g.course){
    const course=g.course,hunt=world.byId.get(course.hunt),event=world.events.get(course.conflict)
+   if(battleEnded(g,course,event)){
+    g.course=null;g.fast=false;f.sail=0
+    note(course.name+' has ended · Take the helm')
+    continue
+   }
    const target=hunt||event
    if(target){course.x=target.x;course.z=target.z}
    const initial=f.a
    navigate(g,f,course,dt,hunt?185:course.chest!=null?1:10)
    avoidTraffic(g,f,near,dt,initial)
-   if(course.chest==null&&(course.portId!=null?canDock(f,g.ports[course.portId]):dist(f,course)<(hunt?210:event?190:21))){
+   if(course.chest==null&&(course.portId!=null?canDock(f,g.ports[course.portId]):dist(f,course)<(hunt?210:event?190:course.relief!=null?65:21))){
     note('Arrived at '+course.name)
     g.course=null;g.fast=false;f.sail=0
    }

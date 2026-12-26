@@ -99,7 +99,7 @@ export function plot(canvas,invalidate){
   edge.addColorStop(0,'#05223a00');edge.addColorStop(.7,'#05223a00');edge.addColorStop(1,'#00152855')
   b.fillStyle=edge;b.fillRect(0,0,width,height)
  }
- function render(g,v,rows,chosen,selected,plan,quarry,mark,division,spot){
+ function render(g,v,rows,chosen,selected,plan,quarry,mark,division,spot,reports=[],reading){
   if(!v.width||!v.height)return
   ratio=Math.min(2,devicePixelRatio||1)
   repaint(g,v,selected)
@@ -107,6 +107,8 @@ export function plot(canvas,invalidate){
   c.setTransform(ratio,0,0,ratio,0,0);c.lineJoin='round'
   const k=v.k,world=k<.16,groups=new Map(),ports=new Set(lands.map(l=>l.p.id))
   marks=[]
+  const dispatch=reports.find(r=>r.key===reading)
+  if(dispatch)path(c,v,flagship(g),[],dispatch,amber,null)
   for(const row of rows){
    const picked=chosen.has(row.key)
    if(picked&&plan?.paths&&!plan.error){
@@ -135,7 +137,7 @@ export function plot(canvas,invalidate){
    const {x,y}=project(v,s),picked=s===quarry
    if(!inside(v,x,y,44)||!picked&&(world||s.guard!=null&&(!ports.has(s.guard)||!knownPort(g,g.ports[s.guard]))))continue
    const r=clamp(k*20,5,14)
-   if(k>.82||picked)vessel(c,x,y,s,colorsOf(s.color),.65,picked)
+   if(k>.82||picked||dispatch?.hulls.has(s.id))vessel(c,x,y,s,colorsOf(s.color),k>.82||picked?.65:clamp(k*.86,.38,.59),picked)
    else{
     c.save();c.translate(x,y);c.rotate(-s.a)
     line(c,[[0,-r*1.3],[-r*.64,r],[0,.55*r],[r*.64,r]],hostile(g,s)?'#ffdbb4':'#091e2b',1.4,colorsOf(s.color))
@@ -164,6 +166,22 @@ export function plot(canvas,invalidate){
    const {x,y}=project(v,mark)
    for(const side of [-1,1])line(c,[[x+side*9,y-9],[x-side*9,y+9]],gold,3)
   }
+  for(const report of reports){
+   const {x,y}=project(v,report)
+   if(!inside(v,x,y,62))continue
+   // Offset the pennant from the action to leave the hulls selectable.
+   const mx=x+13,my=y-34,picked=dispatch===report
+   line(c,[[x,y],[mx,my]],ink,4);line(c,[[x,y],[mx,my]],gold,1.7)
+   disk(c,mx,my,picked?21:18,report.home?'#104c5a':'#862d22',ink,5)
+   disk(c,mx,my,picked?21:18,null,picked?'#fff5a9':gold,picked?3:1.6)
+   c.save();c.translate(mx,my);c.scale(.75,.75);insignia(c,0,0,!report.home);c.restore()
+   if(report.size){
+    disk(c,mx+15,my+13,11,ink,gold,1)
+    legend(c,report.size,mx+15,my+13,'#fff5b9',12)
+   }
+   if(picked||!world&&k>.36)legend(c,report.name,mx,my-33,'#ffecb2',14)
+   marks.push({x:mx,y:my,report})
+  }
   const small=v.width<640||v.height<435
   if(v.height>320)rose(c,small?53:82,v.height-(small?60:88),small?.52:.88)
   if(v.height>250)scale(c,v)
@@ -172,6 +190,7 @@ export function plot(canvas,invalidate){
   let best,delta=Infinity
   for(const m of marks){
    const d=Math.hypot(x-m.x,y-m.y)
+   if(m.report&&d<20)return m
    if(d<=(m.target?14:23)&&d<=delta){best=m;delta=d}
   }
   if(best)return best

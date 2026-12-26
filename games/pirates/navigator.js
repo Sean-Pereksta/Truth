@@ -2,6 +2,9 @@ import {clamp,flagship,active,hostile} from './voyage.js'
 import {issue} from './command.js'
 import {roster,selection,findRows,normalize,zoomAt,focusView,fitBounds,worldBounds,unproject} from './flotillas.js'
 import {plot} from './atlas-plot.js'
+import {badge} from './ship-plate.js'
+import {battleReports} from './battle-reports.js'
+import {battleSheet} from './battle-sheet.js'
 import {icon} from './icons.js'
 import {card,key,go,fleetButton,portWheel} from './chart-cards.js'
 import {prepareOrder,sendOrder} from './expedition.js'
@@ -19,6 +22,7 @@ export function chartPage(){
    <canvas id="caribbean" tabindex="0" aria-label="Caribbean chart. Drag or use arrows to pan, plus and minus to zoom. Select a fleet, then choose a destination."></canvas>
    <div class="chart-tools">
     ${key('drawer','Fleets','drawer-toggle')}<div id="find-island"><input aria-label="Find island" placeholder="Find island…" autocomplete="off" spellcheck="false"><div hidden></div></div>
+    <button data-map="battles" aria-label="Battles and sieges" title="Battles and sieges · Left stick click">${badge('swords')}Battles <span id="dispatch-count"></span></button>
     ${key('home','Flagship')}${key('world','World')}${go('register:Chart','Directory')}
     <div class="chart-zoom">${key('less','−')}${key('more','+')}</div>
    </div>
@@ -43,11 +47,13 @@ export function mountChart(g,article,note,blocked){
  let port,target,mark,plan,radial=false,expanded=false,id=0,disposed=false,reportAt=0,rendered=''
  let live=false,now=g.t,refreshed=performance.now(),lastEvent
  let division=state.division&&new Set(state.division),spot
+ let reports=battleReports(g),reading,dispatchTime=g.t
+ const dispatchButton=one('[data-map="battles"]')
  const reticle=one('#chart-cursor')
  const selected=()=>selection(rows,chosen,division)
  const draw=()=>{
   id=0
-  if(!disposed)map.render(g,v,rows,chosen,port,plan,target,mark,division,spot)
+  if(!disposed)map.render(g,v,rows,chosen,port,plan,target,mark,division,spot,reports,reading)
  }
  function dirty(){if(!disposed&&!id)id=requestAnimationFrame(draw)}
  const map=plot(canvas,dirty)
@@ -65,6 +71,7 @@ export function mountChart(g,article,note,blocked){
   }
   if(radial&&port)centerWheel()
   if(plan?.paths)framePlan()
+  if(reading)frameReport()
   drawRows(true);dirty()
  }
  function drawRows(force=false){
@@ -109,17 +116,25 @@ export function mountChart(g,article,note,blocked){
   drawRows(true);list.focus({preventScroll:true})
  }
  function update(){
+  if(Math.abs(g.t-dispatchTime)>=.72){
+   reports=battleReports(g);dispatchTime=g.t
+   if(reading&&!reports.some(r=>r.key===reading))reading=reports[0]?.key||'empty'
+  }
+  one('#dispatch-count').textContent=reports.length||''
+  dispatchButton.setAttribute('aria-pressed',String(!!reading))
   if(!port?.owned||!expanded||plan)radial=false
   if(radial){
    const menu=portWheel(port,selected().some(r=>!r.lead))
    if(wheel._template!==menu)wheel.innerHTML=wheel._template=menu
   }
   wheel.hidden=!radial
-  const html=expanded&&!radial?card(g,selected(),port,target,mark,plan,detail.querySelector('details')?.open):''
+  const html=reading?battleSheet(g,reports,reading,blocked()):expanded&&!radial?card(g,selected(),port,target,mark,plan,detail.querySelector('details')?.open):''
   if(html!==rendered){
    const scroll=detail.scrollTop,focus=detail.contains(document.activeElement)&&document.activeElement.dataset.map
+   const act=detail.contains(document.activeElement)&&document.activeElement.dataset.do
    detail.innerHTML=rendered=html
    detail.scrollTop=scroll
+   if(act)detail.querySelector('[data-do="'+act+'"]')?.focus({preventScroll:true})
    if(focus)detail.querySelector('[data-map="'+focus+'"]')?.focus({preventScroll:true})
   }
   detail.hidden=!expanded||radial;root.classList.toggle('has-card',!detail.hidden)
@@ -127,7 +142,32 @@ export function mountChart(g,article,note,blocked){
   toggle.setAttribute('aria-pressed',String(multi))
   dirty()
  }
- function resetPoint(){port=target=mark=plan=null;spot=null;detail.scrollTop=0;radial=false}
+ function resetPoint(){port=target=mark=plan=reading=null;spot=null;detail.scrollTop=0;radial=false}
+ function frameReport(){
+  const r=reports.find(item=>item.key===reading)
+  if(!r||!v.width||!v.height)return
+  const sheet=detail.offsetWidth>v.width*.83
+  const width=v.width-(sheet?0:detail.offsetWidth+18),height=v.height-(sheet?detail.offsetHeight+10:0)
+  const k=clamp(Math.min(width,height)/(r.size>30?770:540),.24,.95)
+  const action=detail.querySelector('.sail-report')
+  if(action){
+   const box=action.getBoundingClientRect(),pane=detail.getBoundingClientRect()
+   if(box.bottom>pane.bottom-10)detail.scrollTop+=box.bottom-pane.bottom+10
+   if(box.top<pane.top+10)detail.scrollTop-=pane.top+10-box.top
+  }
+  focusView(v,r,k,v.width-width)
+  v.z+=(v.height-height-88)/(2*v.k)
+ }
+ function battles(key){
+  resetPoint();drawer(false);expanded=true
+  reports=battleReports(g);dispatchTime=g.t
+  reading=reports.find(r=>r.key===key)?.key||reports[0]?.key||'empty'
+  update();frameReport()
+  const button=detail.querySelector('.dispatch-mark[aria-pressed=true]')||detail.querySelector('.chart-close')
+  button?.focus({preventScroll:true})
+  button?.parentElement?.scrollIntoView({block:'nearest'})
+  dirty()
+ }
  function centerWheel(){
   focusView(v,port,clamp(v.k,.37,.89))
   v.z-=Math.min(27,v.height*.05)/v.k
@@ -161,6 +201,7 @@ export function mountChart(g,article,note,blocked){
   drawRows(true);update()
  }
  function choosePoint(hit,point,add=false){
+  if(hit?.report)return battles(hit.report.key)
   if(hit?.row)return select(hit.row,add,false)
   resetPoint()
   if(hit?.rows){
@@ -219,6 +260,8 @@ export function mountChart(g,article,note,blocked){
  function button(code){
   const [act,arg]=code.split(':')
   switch(act){
+  case 'report':battles(arg);break
+  case 'battles':if(reading)button('clear');else battles();break
   case 'drawer':drawer(!root.classList.contains('roster-open'));break
   case 'reset':search.value='';filter();search.focus();break
   case 'multi':multi=!multi;if(!multi)drawer(false);else if(selected().every(r=>r.lead))chosen.clear();drawRows(true);update();break
@@ -374,7 +417,7 @@ export function mountChart(g,article,note,blocked){
   const time=performance.now()
   if(time>reportAt)report.hidden=true
   if(now===g.t&&time-refreshed<1100)return
-  if(now===g.t&&!live)return
+  if(now===g.t&&!live||detail.querySelector(':active'))return
   now=g.t;refreshed=time
   if(target&&!active(target))resetPoint()
   if(!root.contains(document.activeElement)||document.activeElement?.type!=='range'){
@@ -384,11 +427,13 @@ export function mountChart(g,article,note,blocked){
   }else dirty()
  },240)
  return {
+  battles,
   get live(){return live},
   setLive(value){live=value},
   pad(buttons,axis,dt){
    const [buttonId]=buttons
    const inList=document.activeElement===list||list.contains(document.activeElement)
+   if(buttonId===10){button('battles');return true}
    if(buttonId===2){drawer(true);focusRow(cursor);return true}
    if(inList){
     if(buttonId===0){select(shown[cursor]);if(!multi)onMap()}

@@ -1,3 +1,4 @@
+import {battleCourse} from './battle-reports.js'
 import {active,clamp,classes,dist,flagship,fleet,hostile,point,local} from './voyage.js'
 
 export const shapes=['Line ahead','Line abreast','Wedge','Defensive circle','Encirclement','Escort','Loose','Double line','Screen','Siege arc']
@@ -185,11 +186,12 @@ export function tacticalOrder(g,action,i,release){
  }
  case 'signal':cancelArea(g);return signals[i]?assign(g,signals[i][0],release):'Unknown signal'
  case 'scale':return setView(g,[.25,.52,1][i]||.52)
+ case 'relief':
  case 'intercept':{
-  const e=g.conflicts?.find(e=>e.id===i)
-  if(!e)return 'The fleet has left'
-  g.course={x:e.x,z:e.z,name:e.name,conflict:e.id};g.fast=true
-  return 'Course set for '+e.name
+  const goal=battleCourse(g,(action==='relief'?'p':'e')+i)
+  if(!goal)return 'The battle has ended'
+  g.course=goal;g.fast=true
+  return 'Course set for '+goal.name
  }
  }
 }

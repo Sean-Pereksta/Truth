@@ -191,3 +191,58 @@
  #chart-card .chart-review,#chart-card .chart-owner{padding-top:5px;margin-top:6px}
  #chart-card:has(.chart-review) small{margin:3px 0;font-size:12px}
 }
+
+/* Red dispatches are live destinations. The cream sheet is independently
+   scrollable so a long campaign does not move the chart underneath. */
+#navigation .chart-tools [data-map="battles"]{
+ display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;
+ background:linear-gradient(#953c30,#62221d);border:1px solid #f2bd6d;padding:4px 10px
+}
+#navigation .chart-tools [data-map="battles"]:is(:hover,[aria-pressed=true],:focus-visible){
+ background:linear-gradient(#c75f35,#872a20);box-shadow:inset 0 0 0 2px #661b18;border-color:#fff1b9
+}
+#navigation .chart-tools .medallion{width:26px}
+#dispatch-count:not(:empty){font-size:12px;line-height:19px;min-width:19px;background:#481811;border-radius:14px;color:#ffe8a5}
+#navigation #chart-card .dispatch{margin:9px 0;border:1px solid #8142175c;border-radius:7px;overflow:hidden}
+#navigation #chart-card .dispatch.reading{border-color:#90491b;background:#ffefc975;box-shadow:0 2px 5px #b583484d}
+#navigation #chart-card button.dispatch-mark{
+ background:#fff3c741;border:0;display:flex;align-items:center;text-align:left;gap:7px;padding:7px 8px;width:100%;color:#48321e
+}
+#navigation #chart-card .dispatch-mark:is(:hover,:focus-visible,[aria-pressed=true]){background:#fff1c59e}
+#navigation #chart-card .dispatch-mark:focus-visible{outline:2px solid #843a1d;outline-offset:-2px}
+#navigation .dispatch-mark :is(.medallion,.port-badge){width:60px;height:53px;filter:drop-shadow(0 2px 1px #6137144d)}
+#navigation .dispatch-mark .medallion{width:53px;margin-inline:3.5px}
+#navigation .dispatch-mark span{display:block;font-size:12px;line-height:1.45}
+#navigation .dispatch-mark em{font:600 12px system-ui;color:#784319}
+#navigation .dispatch-mark b{display:block;font:700 18px/1.13 Georgia,serif;color:#631f16}
+#navigation #chart-card .dispatch small{margin:6px 9px;font-size:12px;text-align:center;font-weight:600}
+#navigation #chart-card button.sail-report{
+ display:flex;align-items:center;justify-content:center;gap:7px;min-height:43px;
+ border:3px double #d9a54e;border-radius:6px;background:linear-gradient(#9f3829,#65211b);color:#fff2c4;
+ font:bold 17px Georgia;width:calc(100% - 12px);margin:4px 6px 7px;padding:3px
+}
+#navigation #chart-card button.sail-report:is(:hover,:focus-visible){background:#982c22;outline:2px solid #723115}
+@media(min-width:781px) and (max-width:1030px){
+ #navigation .chart-tools :is(button,input){padding-inline:7px}
+ #find-island{width:auto;min-width:78px;flex:1 1 auto}
+ #navigation .chart-tools [data-map="battles"] .medallion{display:none}
+}
+@media(max-width:570px){
+ #navigation .chart-tools [data-map="battles"]{gap:3px;padding:4px 6px}
+ #navigation .chart-tools [data-map="battles"] .medallion{display:none}
+ .chart-zoom{position:absolute;right:0;top:46px}
+ #find-island{min-width:0;max-width:none}
+ #navigation #chart-card .dispatch{margin:6px 0}
+ #navigation #chart-card button.dispatch-mark{padding:6px 7px}
+ #navigation #chart-card .chart-caption b{font-size:23px}
+}
+
+@media(max-height:480px){
+ #navigation #chart-card .dispatch{margin:5px 0}
+ #navigation #chart-card:has(.dispatch) .chart-caption small{display:none}
+ #navigation #chart-card .dispatch small{margin:4px;font-size:11px}
+ #navigation .dispatch-mark span{line-height:1.22}
+ #navigation .dispatch-mark b{font-size:16px}
+ #navigation #chart-card button.dispatch-mark{padding:5px 6px}
+ #navigation #chart-card button.sail-report{min-height:38px;margin-bottom:5px;font-size:15px}
+}

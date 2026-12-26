@@ -67,6 +67,7 @@ const destinations=[
  ['Gear','locker','pistol','armor clothing outfits loadout locker arms equipment pistol rifle musket sword weapon inventory'],
  ['Ship orders & prizes','register:Fleet','fleet','division escorts transfer flagship take command group select battle line formation strategy patrol trade protect loot'],
  ['Caribbean map','show:Chart','chart','fleets routes fast travel course ships defend capture attack island order'],
+ ['Battles & sieges','battles','sword','find action battle conflict combat war fleet relief intercept join invasion fast travel'],
  ['Island directory','register:Chart','compass','bounties world regions voyage legends hunt'],
  ['Captains','council:tab:captains','crew','hire ship squadron attach assign rank captain'],
  ['Captain missions','council:tab:missions','flag','commission dispatch recall blockade contracts'],

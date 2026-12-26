@@ -955,6 +955,7 @@ function action(data){
   if(panel==='Find')return back()
   lastPanel=panel||'Ship';return show('Find')
  }
+ if(what==='battles'){show('Chart');return chart?.battles()}
  if(what==='register')return show(a,false,true)
  if(what==='clock'&&chart){
   chart.setLive(!chart.live)
@@ -1094,13 +1095,23 @@ function action(data){
   return show(panel,true)
  }
  if(what==='cmd'){
-  if((hero?.launch||hero?.ashore)&&['course','fast','intercept','flag'].includes(a))return note('Climb aboard a ship to take command')
+  const reports=a==='intercept'||a==='relief',course=reports||a==='course'||a==='fast'
+  if((hero?.launch||hero?.ashore)&&(course||a==='flag'))return note('Climb aboard a ship to take command')
   if(fight||g.link)return note('Finish boarding first')
   if(a==='flag'&&hero)return note('Return to the helm first')
-  if(['course','fast','intercept'].includes(a)&&hero)helm()
+  if(reports){
+   if(!active(ship()))return note('Your flagship cannot sail')
+   const previous=g.course,message=issue(g,a,+n)
+   note(message)
+   if(previous===g.course)return
+   if(hero||g.dock!=null)helm()
+   checkTravel(g,note)
+   return show('')
+  }
+  if(course&&hero)helm()
   if(a==='war'&&hero?.host.r&&hero.host.faction===+n)return note('Leave the harbor before declaring war')
   note(issue(g,a,+n))
-  if(['course','fast','intercept'].includes(a))return show('')
+  if(course)return show('')
  }
  if(what==='detail')orderDetail=orderDetail===a?'':a
  if(what==='order')allHands(ship(),orders[+a])
