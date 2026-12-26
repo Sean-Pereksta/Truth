@@ -1,3 +1,4 @@
+import {clearPosts} from './watch-bill.js'
 import {finishHunt} from './legends.js'
 import {begin,deploy} from './brawl.js'
 import {dist,clamp,bearing,active,flagship,hostile} from './voyage.js'
@@ -485,6 +486,7 @@ export function awardPrize(g,f){
  return true
 }
 export function commissionPrize(g,b,flag,raiders){
+ clearPosts(b,g.t)
  flyColors(g,b,b.color,raiders)
  delete b.guard;delete b.raid
  if(b.kind===19)g.bossDead=true

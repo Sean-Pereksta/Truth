@@ -1,7 +1,8 @@
+import {roleName,stationMessage} from './watch-bill.js'
 import {wetAt,surface as waveSurface} from './swell.js'
 import {tornPlanks} from './splinter.js'
 import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
-import {boatGrid,boatContact,strikeBoat} from './boat-combat.js'
+import {boatGrid,boatContact,strikeBoat,boatDuty} from './boat-combat.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
 import {marksProfile} from './volunteers.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
@@ -297,7 +298,9 @@ export function firearms(g,w,c,fx,melee,note){
    if(!shooter.hero&&(!ball||ball.source!==g.flag))return
    const kind=!t.foe?'friendly':!amount?'deflect':head?'headshot':t.dead?'kill':!t.watch&&u.role?.armor?'armor':'hit'
    if(shooter.hero)shooter.hitMark=.32
-   const label=t.foe&&t.dead?(head?'Headshot · Kill':u.gun?'Gunner down':u.officer?'Officer down':undefined):undefined
+   const report=t.foe&&t.dead&&t.watch?stationMessage(u,t.host,g.t):null
+   if(report&&shooter.hero)note(report)
+   const label=report||(t.foe&&t.dead?(head?'Headshot · Kill':u.officer?'Officer down':undefined):undefined)
    impact(g,point||t.feet,amount,kind,{ball,kills:+!!t.dead,label})
   }
   if(t.watch){
@@ -311,9 +314,9 @@ export function firearms(g,w,c,fx,melee,note){
    if(key)injuries.delete(key)
    if(u.gun){
     if(!killGunner(t.host,u.gun,g.t))return false
-    dropWatch(t.host,u)
+    dropWatch(t.host,u,g.t)
    }else{
-    if(!dropWatch(t.host,u))return false
+    if(!dropWatch(t.host,u,g.t))return false
     if(!u.specialist)t.host.crew=Math.max(0,t.host.crew-1)
    }
    t.dead=true
@@ -435,6 +438,7 @@ export function firearms(g,w,c,fx,melee,note){
   h.aiming=false;h.aimTime=0
   return true
  }
+ const identification=new WeakMap()
  function sight(h,from){
   const aim=w.aim(),eye=new V(aim.x,aim.y,aim.z)
   const end=eye.clone().addScaledVector(aim.dir,rangeOf(h.weapon))
@@ -447,13 +451,13 @@ export function firearms(g,w,c,fx,melee,note){
   let role='',gun
   if(block){
    if(enemy(g,friendly(),block.host))gun=portHit(block)
-   if(gun)role='Gunner'
+   if(gun)role=roleName({gun})
    else if(h.weapon?.scope)role=block.wall?.gun?'Cannon':block.wall?'Rampart':block.host.r?'Land':'Ship'
   }else if(hit?.boat){
-   if(enemy(g,friendly(),hit.boat))role=hit.seat?'Boat crew':'Lifeboat'
+   if(enemy(g,friendly(),hit.boat))role=hit.seat?'Boat crew · '+boatDuty(hit.boat,hit.i):hit.climber?'Boarder':'Lifeboat'
   }else if(hit){
    const unit=hit.target.unit
-   role=unit.officer?'Officer':unit.specialist||unit.musket?'Musketeer':'Sailor'
+   role=roleName(unit)
   }
   // The over-shoulder camera can see past a spar that blocks the muzzle.
   // Don't mark that as a clear shot or pull the shot backwards into the camera.
@@ -467,6 +471,17 @@ export function firearms(g,w,c,fx,melee,note){
    if(firstBlock(cover,worldPoint(h.host,h,1.46),from)||
       (gun?(!obstruction||obstruction.host!==block.host||portHit(obstruction)!==gun):obstruction))role=''
   }
+  // A gap seen over a shoulder is not sufficient. Keep the crosshair
+  // on one unobstructed body, and settle it again after moving to another.
+  if(role&&(gun||!block)){
+   const id=gun||hit?.target?.unit.actor||hit?.target?.unit||hit?.climber||hit?.boat
+   const prior=identification.get(h)
+   const steady=h.aiming&&!(h.move>.1||h.sprinting||h.stun>0||h.kick>0)
+   const since=steady&&prior?.id===id?prior.since:prior?g.t:g.t-(h.aimTime||0)
+   identification.set(h,{id,since:steady?since:g.t})
+   const other=closestHit(targets,from,target,{against:t=>t.unit!==h&&t!==hit?.target})
+   if(!steady||g.t-since<.29||(h.steady??1)<.35||other)role=''
+  }else identification.set(h,{id:null,since:g.t})
   h.sight=role?role+' · '+Math.round(from.distanceTo(target))+' m':''
   return target
  }
@@ -505,7 +520,7 @@ export function firearms(g,w,c,fx,melee,note){
   h.reload=h.equipped?h.equipped.reloadLeft:Math.max(0,readyAt-g.t)
   if(h.musket&&h.aiming&&!h.reload&&!(h.stun>0)){
    if(!h.sightAt||g.t>=h.sightAt){sight(h);h.sightAt=g.t+.065}
-  }else{h.sight='';h.sightAt=0}
+  }else{h.sight='';h.sightAt=0;identification.delete(h)}
   if(!h.musket||h.attack||h.stun>0||h.charging||h.guarding||h.evade||h.swimming||h.shoreStep||h.boardClimb||h.launch?.jump||h.swing||h.climb?.p<1||h.mount||h.onSteps||h.stair||h.action==='repair'){
    h.pull=0;return
   }

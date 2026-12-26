@@ -1,3 +1,4 @@
+import {relieveWatch,clearPosts} from './watch-bill.js'
 import {watchGrapples} from './grapple-watch.js'
 import {watchCaptain} from './local.js'
 import {safePassage} from './empire.js'
@@ -254,6 +255,7 @@ export function simulate(g,dt,note,sound,launch){
   const driver=players.length===1?0:watchCaptain(players,s).seat
   const {g,f,link}=helms[driver]
   relieveGunners(s,g.t)
+  if(s.watchLost)relieveWatch(s,g.t)
   if(link&&(s===link||s===f)){s.watchSide=s===link?-g.side:g.side;continue}
   if(s.moored)continue
   if(s.id===g.launchRaid||s.id===g.cutOff||g.cutOff!=null&&s===f){
@@ -304,6 +306,7 @@ export function simulate(g,dt,note,sound,launch){
   }
   if(s.hp<=0||s.flood>=1){
    recordLoss(g,s)
+   clearPosts(s,g.t)
    s.sinking=.001;s.speed=0;evacuate(g,s)
    const openings=s.holes.filter(h=>!h.patched)
    if(openings.length)s.trim=clamp(-openings.reduce((n,h)=>n+h.z,0)/(s.length*.2*openings.length),-1,1)

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,Vector3} from '../stonefall/three.module.js'
 import {newGame,flagship} from './voyage.js'
-import {boatContact,strikeBoat,seatPose} from './boat-combat.js'
+import {boatContact,strikeBoat,seatPose,boatDuty,rowingRate} from './boat-combat.js'
 import {firearms} from './firearms.js'
 import {drawLandings} from './siege-view.js'
 import {updateLandings} from './shore-war.js'
@@ -130,4 +130,27 @@ test('Swept boat grid agrees with a complete trace across cells, turns and movin
   assert.notEqual(boatGrid(g),grid)
   g.cuttings=g.cuttings.slice(1)
  }
+})
+
+test('Rower and steering losses follow the occupied thwart and survive saving',()=>{
+ const {g,f,b}=scene()
+ Object.assign(b.team,{crew:4,musketeers:1})
+ const casualty=i=>strikeBoat(g,{boat:b,seat:seatPose(b,i,g.t),i},{source:f.id,power:1},new Vector3(),()=>{})
+ assert.equal(boatDuty(b,0),'Marksman')
+ assert.equal(boatDuty(b,1),'Rower')
+ assert.equal(boatDuty(b,4),'Coxswain')
+ casualty(0)
+ assert.equal(rowingRate(b),1)
+ casualty(1)
+ const part=rowingRate(b)
+ assert.ok(part<1&&part>.5)
+ assert.equal(boatDuty(b,2),'Coxswain')
+ casualty(2)
+ const saved=JSON.parse(JSON.stringify(b))
+ assert.ok(saved.helmLost&&rowingRate(saved)<part)
+ assert.equal(boatDuty(saved,1),'Rower')
+ assert.equal(saved.lostOars,1)
+ casualty(1)
+ casualty(0)
+ assert.equal(rowingRate(b),0)
 })

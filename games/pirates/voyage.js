@@ -1,7 +1,8 @@
+import {unmannedHelm} from './watch-bill.js'
 import {admiral,admirals} from './prize-fleet.js'
 import {breach,fightFires} from './hull-damage.js'
 export {breach,hullOverlap} from './hull-damage.js'
-import {dutyCounts} from './duties.js'
+import {dutyCounts,missingHands} from './duties.js'
 import {geography,regionList,coast} from './regions.js'
 import {draft,soundKeel,escapeDirection} from './depth.js'
 // Crown of the Tides • campaign and maritime simulation. Distances are metres.
@@ -278,7 +279,7 @@ export function trade(g,p,i,n){
 }
 export function turn(s,b,dt){
  const helm=clamp(wrap(b-s.a),-1,1),parts=s.parts
- const steering=(1-.69*(parts?.rudder||0))*(1-.54*(parts?.wheel||0))*(1-.39*(parts?.rear||0))
+ const steering=(unmannedHelm(s)?.43:1)*(1-.69*(parts?.rudder||0))*(1-.54*(parts?.wheel||0))*(1-.39*(parts?.rear||0))
  s.turnRate=helm*1.08*(s.agility??(.85-.025*s.kind))*(1+s.refit[3]*.13)*steering
  s.a+=s.turnRate*dt
 }
@@ -443,7 +444,7 @@ export function damageControl(s,dt,workers,wood,world){
   }
  }
  s.list=moment*2.1
- const pumpRate=duty.split?.0025+.0355*clamp(duty.pumps/Math.max(4,s.rows*3)):pumping?.038:repair?.012:.0025
+ const pumpRate=duty.split?.0025+.0355*clamp(duty.pumps/Math.max(4,s.rows*3)):pumping?.0025+.0355*clamp(1-missingHands(s,'pumps')/Math.max(4,s.rows*3)):repair?.012:.0025
  let pump=pumpRate*(1+s.refit[4]*.3)*clamp(s.crew/8,0,1)
  pump*=1-.75*clamp(s.parts?.pumps||0)
  s.flood=clamp(s.flood+dt*(leaks*3/s.water.length-pump))

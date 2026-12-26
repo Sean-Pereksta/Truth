@@ -12,7 +12,7 @@ import {surrender,deliverChest} from './empire.js'
 import {alarm,square} from './fort.js'
 import {advanceCollapse} from './collapse.js'
 import {muster,postRanks} from './drill.js'
-import {passengers,leaveSeat,boatFalls,fallPoint,fallTime} from './boat-combat.js'
+import {passengers,leaveSeat,rowingRate,boatFalls,fallPoint,fallTime} from './boat-combat.js'
 
 const absence=()=>({hp:0,hero:true,stun:0,x:0,z:0,move:0})
 const noop=()=>{}
@@ -154,9 +154,18 @@ export function sendBoats(g,p,all=false,dock=false,limit=Infinity){
  return total
 }
 function advance(b,dest,dt,speed){
- const d=dist(b,dest),k=Math.min(1,speed*dt/Math.max(.01,d))
- b.a=Math.atan2(b.x-dest.x,b.z-dest.z)
- b.x+=(dest.x-b.x)*k;b.z+=(dest.z-b.z)*k;b.speed=speed
+ const d=dist(b,dest),desired=Math.atan2(b.x-dest.x,b.z-dest.z)
+ speed*=rowingRate(b)
+ const error=wrap(desired-(b.a||0))
+ if(b.helmLost&&Math.abs(error)>dt*1.25){
+  b.a=(b.a||0)+Math.sign(error)*dt*1.25
+  speed*=Math.max(0,Math.cos(error))**3*Math.min(1,d/12)
+  b.x-=Math.sin(b.a)*dt*speed;b.z-=Math.cos(b.a)*dt*speed
+ }else{
+  const k=Math.min(1,speed*dt/Math.max(.01,d))
+  b.a=desired;b.x+=(dest.x-b.x)*k;b.z+=(dest.z-b.z)*k
+ }
+ b.speed=speed
  return d
 }
 // Use the nearest clear bow or stern when the direct path crosses a hull.

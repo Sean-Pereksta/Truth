@@ -7,6 +7,22 @@ import {loseSpecialist,gradeAt} from './volunteers.js'
 // Roster order matches the landing and rescue manifests. Once a passenger
 // is hit, keep physical seats stable even when a specialist leaves the boat.
 export const passengers=t=>(t?.crew||0)+(t?.musketeers||0)+(t?.assault||0)
+// A casualty leaves an empty seat. In an undamaged boat the last
+// occupied thwart carries the steering oar. Do not silently promote a
+// different rower while the same launch is underway.
+export function boatDuty(b,i){
+ const t=b.team,seat=b.seats?.[i]
+ if((seat?.team??roster(t,i))==='musketeers')return 'Marksman'
+ const last=b.steeringSeat??passengers(t)-1
+ return last>0&&(seat?.slot??i)===last?'Coxswain':'Rower'
+}
+export function rowingRate(b){
+ const n=passengers(b.team)
+ if(!n&&b.abandonedAt!=null)return 0
+ if(!b.lostOars&&!b.helmLost)return 1
+ const rowers=Math.max(0,n-(b.team.musketeers||0))
+ return (.31+.69*rowers/Math.max(1,rowers+(b.lostOars||0)))*(b.helmLost?.83:1)
+}
 const roster=(t,i)=>i<t.musketeers?'musketeers':i<(t.musketeers||0)+(t.assault||0)?'assault':'crew'
 export function seatPose(b,i,time){
  const slot=b.seats?.[i]?.slot??i,side=slot%2?1:-1
@@ -162,6 +178,7 @@ export function strikeBoat(g,hit,shot,p,emit){
   return
  }
  const team=b.team
+ b.steeringSeat??=passengers(team)-1
  b.seats??=Array.from({length:passengers(team)},(_,slot)=>({slot,team:roster(team,slot),hp:70}))
  const person=b.seats[i],role=person.team
  const damage=shot.crewDamage??(small?shot.damage||70:[2,9].includes(shot.ammo)?55:140)
@@ -171,6 +188,9 @@ export function strikeBoat(g,hit,shot,p,emit){
  person.hitAt=g.t
  emit('blood',p,up,person.hp?.85:1.5)
  if(!person.hp){
+  const post=boatDuty(b,i)
+  if(post==='Coxswain')b.helmLost=true
+  else if(post==='Rower')b.lostOars=(b.lostOars||0)+1
   const index=i-b.seats.findIndex(v=>v.team===role)
   if(role==='crew')team.crew--
   else loseSpecialist(team,role,gradeAt(team,role,index),index)

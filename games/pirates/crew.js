@@ -1,5 +1,7 @@
 /* Crown of the Tides — articulated sailors. One skinned draw per sailor.
    Coordinates are ship-local. All orders use the same hatch as the captain. */
+import {approachGun} from './relief-path.js'
+import {loseStation,relieveWatch,watchSize} from './watch-bill.js'
 import {climbPose,swingPose,settlePose,colorsPose} from './boarding-pose.js'
 import * as T from '../stonefall/three.module.js';
 import {portrait} from './faces.js';
@@ -10,7 +12,7 @@ import {roleAt} from './soldiers.js';
 import {watchReload} from './armory.js';
 import {dutyCounts} from './duties.js';
 import {nextSection,scenery} from './scenery.js';
-import {breachDeck} from './voyage.js';
+import {breachDeck,classes} from './voyage.js';
 import {gradeAt,loseSpecialist} from './volunteers.js';
 import {hullHalf,mastLocations,mastPart,nestHeight} from './ship.js';
 import {solids,freePoint,pathTo,landing,clearLine} from './traversal.js';
@@ -18,7 +20,7 @@ import {gunCount,gunStation,gunManned,musketLimit} from './stations.js';
 
 const pi = Math.PI, tau = 2*pi, sin = Math.sin, cos = Math.cos;
 const rigs = new WeakMap(), watches = new WeakMap(), uniforms = new Map();
-const onDuty=new WeakMap(), losses=new WeakMap();
+const onDuty=new WeakMap();
 const cloth = new T.MeshStandardMaterial({vertexColors:true,roughness:.76,metalness:.065,side:T.DoubleSide});
 // Subtle woven grain in bind space follows sleeves and knees without
 // swimming. Keep a warm reflected edge even on shaded gun decks.
@@ -977,6 +979,7 @@ function specialists(w,s,time,dt,detail,budget,batched){
   }
 }
 const watchId=index=>'watch:'+index;
+const vacant=(s,index)=>s.watchLost?.[index]&&s.watchLost[index].sent==null;
 const detached=(s,index)=>s.detached?.has(watchId(index));
 
 // Boarding takes over one numbered sailor at a time. Preserve the old place
@@ -985,7 +988,7 @@ export function boardingWatch(s){
   const w=onDuty.get(s),members=[];
   if(!w?.crew.parent?.visible||s.sinking)return members;
   w.people.forEach((m,index)=>{
-    if(w.losses.has(index)||(!detached(s,index)&&(!s.crew||!m.actor.visible)))return;
+    if(vacant(s,index)||(!detached(s,index)&&(!s.crew||!m.actor.visible)))return;
     const {x,y,z}=m.actor.position;
     members.push({id:watchId(index),index,x,y,z,level:m.level,a:m.actor.rotation.y,
       variant:index,gun:m.gun});
@@ -1003,7 +1006,7 @@ function below(s,m){
   m.actor.rotation.y=0;
 }
 function memberSlot(w,member){
-  if(!member||member.id!==watchId(member.index)||w?.losses.has(member.index))return null;
+  if(!member||member.id!==watchId(member.index)||!w||vacant(w.ship,member.index))return null;
   return w?.people[member.index];
 }
 export function returnWatch(s,member){
@@ -1023,7 +1026,7 @@ export function loseWatch(s,member){
   if(!m)return false;
   // The fight already reduced the ship's complement on the lethal hit.
   resetMember(m);m.actor.visible=false;
-  w.losses.set(member.index,w.time+22);
+  loseStation(s,member,w.time);
   return true;
 }
 // Rendering a squadron needs poses, not the full per-projectile hit records.
@@ -1051,7 +1054,7 @@ export function watchTargets(s){
     if(!m.actor.visible||(m.specialist?(!s.musketeers||s.detachedMarks):!s.crew||detached(s,index)))return;
     const {x,y,z}=m.actor.position;
     targets.push({x,y,z,index,actor:m.actor,musket:m.ready,level:m.level,
-      post:m.target?.post,duty:m.target?.duty,working:!!m.working,
+      relieving:m.relieving,post:m.onPost?m.target?.post:undefined,duty:m.working?m.target?.duty:undefined,working:!!m.working,
       specialist:!!m.specialist,grade:m.grade,role:m.role,variant:rigs.get(m.actor).variant,gun:m.gun,
       reloading:m.volley!=null&&w.time-m.volley<watchCycle(m)});
   }
@@ -1065,10 +1068,12 @@ function targetSlot(s,w,target){
   const slot=target?.specialist?w?.line.get(target.index):w?.people[target?.index];
   return slot&&slot.actor===target.actor&&slot.actor.visible?slot:null;
 }
-export function dropWatch(s,target){
+export function dropWatch(s,target,time=onDuty.get(s)?.time||0){
   if(target?.mount){
     if(!target.actor.visible||!s.gunWatch?.includes(target))return false;
-    target.mount.relief=(onDuty.get(s)?.time||0)+18;
+    const v=target.mount
+    v.relief=time+18
+    if(v.ready>time)v.ready+=18
     target.actor.visible=false;
     return true;
   }
@@ -1082,7 +1087,9 @@ export function dropWatch(s,target){
       s.squads.musketeers=Array.from({length:s.musketeers},(_,i)=>roleAt(s,'musketeers',i)?.id||null);
     }
     loseSpecialist(s,'musketeers',m.grade,berth);
-  }else if(!target.gun)w.losses.set(target.index,w.time+22);
+  }else if(target.relieving&&s.vacancies?.[target.relieving]!=null){
+    s.vacancies[target.relieving]=time+18
+  }else if(!target.gun)loseStation(s,target,time);
   m.actor.visible=false;m.volley=null;m.ready=false;m.cue=null;m.target=null;
   return true;
 }
@@ -1097,7 +1104,7 @@ export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotatio
 }
 function advance(m,s,dt,time,batched=false){
   const {actor,target}=m,p=actor.position;
-  m.ready=false;m.gun=null;
+  m.onPost=false;m.ready=false;m.gun=null;
   const hatch=s.length*.22,changing=m.level!==target.level;
   const dir=Math.sign(target.level-m.level);
   if(m.stair){
@@ -1128,6 +1135,7 @@ function advance(m,s,dt,time,batched=false){
     m.returning=false;m.path=null;
     actor.rotation.y=target.yaw;
   }
+  m.onPost=!moving;
   m.ready=!moving&&target.action==='musket';
   if(!moving&&target.gun)m.gun=target.gun;
   let action=moving&&(!m.specialist||m.gunner)?'idle':target.action,phase=0,pitch=0;
@@ -1179,11 +1187,11 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
   if(!watch){
     const crew=new DeckWatch();crew.name='Deck watch';group.add(crew);
     group.userData.watchNode=crew;
-    if(!losses.has(s))losses.set(s,new Map());
-    watches.set(group,watch={crew,people:[],line:new Map(),holes:[],losses:losses.get(s)});
+    watches.set(group,watch={crew,ship:s,people:[],line:new Map(),holes:[]});
   }
   const previous=onDuty.get(s);
   onDuty.set(s,watch);watch.time=time;
+  if(s.watchLost)relieveWatch(s,time);
   const duties=dutyCounts(s);
   const order=duties.split&&(s.order==='Repair'||s.order==='Pumps')?'Battle':s.order||'Battle';
   // Bucket hands use the same walkable stations and arrival accounting as
@@ -1198,10 +1206,10 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
   // Never drop a committed boarding actor because a distant watch used up
   // the animation budget. Other ships spend the remaining slots in order.
   budget=s.detached?.size?Infinity:Math.max(0,Math.floor(budget));
-  const capacity=Math.min(budget,detail===2?Math.min(ordinarySlots,Math.ceil(s.length*.38),s.guns+4):detail===1?4:0);
+  const capacity=Math.min(budget,detail===2?watchSize(s):detail===1?4:0);
   const staging=!!s.detached?.size;
   let count=0,spares=s.crew;
-  for(;spares>0&&count<capacity;count++)if(!watch.losses.has(count))spares--;
+  for(;spares>0&&count<capacity;count++)if(!s.watchLost?.[count]||s.watchLost[count].sent!=null)spares--;
   // Combat applies casualties immediately. Keep those slots until the party
   // returns, so a change in headcount cannot retire a different living actor.
   if(staging&&previous?.people.length)count=previous.people.length;
@@ -1225,12 +1233,12 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
       actor.position.set(t.x,s.deck-2.65*t.level,t.z);
       people.push(m={actor,level:t.level});
     }
-    if(!staging&&spares>0&&watch.losses.has(i)&&time>=watch.losses.get(i)){
-      // A reserve starts on the lower landing and climbs to the vacant post.
-      watch.losses.delete(i);spares--;below(s,m);
+    const loss=s.watchLost?.[i],out=loss&&loss.sent==null;
+    if(loss&&loss.sent!=null&&m.relief!==loss.sent){
+      m.relief=loss.sent;below(s,m);
     }
     const away=detached(s,i);
-    m.actor.visible=!watch.losses.has(i)&&!away;
+    m.actor.visible=!out&&!away;
     if(away)m.target=null;
     if(m.actor.visible)available++;
   }
@@ -1278,8 +1286,22 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
       rigs.get(m.actor).armed=order==='Board'&&!m.target.level;
     }
     if(duty)taken.push(m.target);
+    if(m.relieving&&m.relieving===m.target.gun?.id&&s.vacancies?.[m.relieving]==null){
+      // Consume the end of the path even if the camera skipped the last
+      // few frames. The simulation has already put this hand on the gun.
+      m.actor.position.set(m.target.x,s.deck-2.65*m.target.level,m.target.z)
+      m.level=m.target.level;m.path=null;m.returning=false
+    }
+    m.relieving=null
     if(m.target.gun&&!gunManned(s,m.target.gun)){
-      m.actor.visible=false;
+      const id=m.target.gun.id,until=s.vacancies?.[id]
+      m.gun=null;m.ready=false;m.onPost=false;m.working=false
+      m.actor.visible=until!=null&&s.crew>=Math.ceil(classes[s.kind].crew*.67)&&
+        approachGun(m.actor,s,m.target.level,m.target,until,time)
+      if(m.actor.visible){
+        m.level=m.target.level;m.relieving=id
+        if(!batched)pose(m.actor,time,1,'idle',0,0,m)
+      }
       continue;
     }
     const h=advance(m,s,dt,time,batched);

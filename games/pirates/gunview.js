@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js'
+import {approachGun} from './relief-path.js'
 import {makePirate,pose} from './crew.js'
 import {assigned,deckGuns,gunLine,gunnerPost,patterns} from './mounts.js'
 import {freePoint} from './traversal.js'
@@ -288,7 +289,19 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
  for(const u of operators){
   const {mount:v,actor}=u
   actor.visible=assigned(s,v,time)
-  if(!actor.visible)continue
+  if(!actor.visible){
+   if(v.relief>time&&assigned(s,v,v.relief)){
+    const at=gunnerPost(v),post=freePoint(s,0,at.x,at.z)
+    if(post&&approachGun(actor,s,0,post,v.relief,time)){
+     actor.visible=true;u.relieving=v.id;u.a=undefined
+     u.x=actor.position.x;u.y=s.deck;u.z=actor.position.z
+     if(!batched)pose(actor,time,1,'idle')
+     watch.push(u)
+    }
+   }
+   continue
+  }
+  u.relieving=null
   if(v.yaw!==u.a){
    const {x,z}=gunnerPost(v)
    const p=freePoint(s,0,x,z)

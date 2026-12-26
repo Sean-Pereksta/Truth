@@ -6,6 +6,12 @@ const hands=n=>Math.max(0,Math.trunc(Number(n)||0))
 export function fallenHand(s,station){
  if(station&&s.detached?.has(station.id))(s.detached.fallen??=new Set()).add(station.id)
 }
+export function missingHands(s,role){
+ if(!s.watchLost)return 0
+ let n=0
+ for(const index in s.watchLost)if(s.watchLost[index].duty===role)n++
+ return n
+}
 export function dutyCounts(s){
  let away=0
  if(s.detached?.has)for(const id of s.detached)
@@ -17,11 +23,16 @@ export function dutyCounts(s){
  const split=!!(r+p)
  const repair=r+p>remaining?Math.round(remaining*r/(r+p)):r
  const pumps=Math.min(p,remaining-repair)
- return {repair,pumps,free:remaining-repair-pumps,split}
+ // Hold explicit billets open while relief is on its way. The missing
+ // hand has already left the crew count and cannot be subtracted twice.
+ const working=Math.max(0,repair-missingHands(s,'repair'))
+ const bailing=Math.max(0,pumps-missingHands(s,'pumps'))
+ return {repair:working,pumps:bailing,free:remaining-working-bailing,split}
 }
 export function assignHands(s,job,amount){
  if(job==='reset'){delete s.assignments;return}
- const {free,repair,pumps}=dutyCounts(s)
+ // Edit the requested roster, not the temporarily depleted working party.
+ const {free,repair,pumps}=dutyCounts(s.watchLost?{...s,watchLost:null}:s)
  const available=free+repair+pumps
  if(job==='damage'){
   const n=Math.min(6,Math.floor(available/3))
