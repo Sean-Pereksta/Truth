@@ -530,3 +530,53 @@
  #hud #battery-aim .shot-trim{right:-7px;bottom:0;transform:translateX(73%)}
  #hud #battery-aim .shot-readout{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
 }
+
+/* Eleven command pennants around a live order and a neutral centre. */
+.crew-signals{
+ position:fixed;inset:0;z-index:800;display:grid;place-items:center;
+ background:radial-gradient(ellipse at center,#02131c44,#020e19bd);
+ touch-action:none;user-select:none
+}
+.signal-dial{
+ position:relative;width:min(95vw,95dvh,564px);aspect-ratio:1;container-type:inline-size;
+ border-radius:50%;border:2px solid #edc47a;
+ background:repeating-conic-gradient(#dfbd712c 0deg .45deg,transparent .5deg 3deg),
+ radial-gradient(#0f3444 35%,#a57641 35.5%,#092638 36%,#08202feb 68%,#c5914c 69%,#102330 70%);
+ box-shadow:inset 0 0 0 4px #061824,0 12px 52px #0008
+}
+.signal-dial button{
+ position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ transform:translate(-50%,-50%);font:700 clamp(9px,3cqi,15px)/1.06 system-ui, sans-serif;
+ gap:.6cqi;white-space:normal;min-height:0;padding:.4cqi;box-sizing:border-box;
+ color:#f7edce;background:linear-gradient(155deg,#1b4c5b,#092637 80%);
+ text-shadow:0 1px 2px #051421;border:1px solid #9b8050;
+ box-shadow:inset 0 0 0 2px #081f2a,0 3px 8px #0007;
+ border-radius:2.9cqi;cursor:pointer;touch-action:none
+}
+.signal-dial button[data-signal]{width:19.15%;height:16.4%}
+.signal-dial kbd{
+ position:absolute;top:1.13cqi;left:1.4cqi;font:bold clamp(9px,2.48cqi,12px)/1 system-ui;
+ color:#e3c287;background:none;border:0;box-shadow:none;padding:0
+}
+.signal-dial button .medallion{width:7.2cqi}
+.signal-dial button span{text-wrap:balance}
+.signal-dial button[aria-pressed=true]{
+ border-color:#63e8d9;box-shadow:inset 0 -3px 0 #40b7a5,inset 0 0 0 2px #071c28,0 1px 10px #65ffde4a
+}
+.signal-dial button.selected{
+ border-color:#ffeda9;background:linear-gradient(#ffe7a2,#edb858);
+ box-shadow:inset 0 0 0 2px #a47435,0 0 18px #f6b9556b;color:#0a2936;text-shadow:none
+}
+.signal-dial button.selected kbd{color:#744220}
+.signal-dial .signal-hub{
+ left:50%;top:50%;width:47%;aspect-ratio:1;gap:1.28cqi;
+ background:radial-gradient(#184651,#081e2e 78%);border-radius:50%;padding:3.4cqi;
+ box-shadow:inset 0 0 0 3px #081c26,inset 0 0 0 4px #937444;
+ font:500 clamp(10px,3cqi,15px)/1.24 system-ui;color:#deebed
+}
+.signal-hub strong{font:700 4.5cqi/1.04 Georgia,serif;color:#ffe2a1}
+.signal-hub small,.signal-hub b{font:700 clamp(9px,2.5cqi,13px)/1.1 system-ui;color:#89e3d5}
+.signal-hub small{letter-spacing:.15em;text-transform:uppercase;color:#edc379}
+.signal-hub b{max-width:90%}
+.signal-dial button:focus-visible{outline:2px solid #fff2c4;outline-offset:1px}
+#tools [data-do="key:o"],#tools [data-do="key:c"]{touch-action:none;-webkit-touch-callout:none}

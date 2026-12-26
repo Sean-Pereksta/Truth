@@ -3,7 +3,7 @@ import {nearLaunch} from './landfall.js'
 import {keyLabel} from './preferences.js'
 import {readyCount} from './boarding.js'
 import {icon} from './icons.js'
-import {broadside} from './battle.js'
+import {broadside,gunRange} from './battle.js'
 import {draft} from './depth.js'
 import {nearbyFire} from './hull-damage.js'
 import {nearestBreach,breachDeck,fleet,hostile,dist,houses,clamp,canDock,pierDistance} from './voyage.js'
@@ -25,7 +25,7 @@ function shortcut(item,names,g){
  const art=item.label==='Volley'?'powder':item.label==='Inventory'?'coat':item.label==='Lifeboat'||item.label==='Embark'?'boat':item.label==='Lookout'?'spyglass':item.label==='Reload'?'ammo':pictures[item.glyph]
  const {key,glyph,label,cool,button,held}=item
  const hot=key&&names?names[button]:key?keyLabel(g,key):''
- const description=(held?'Hold ':'')+(hot?hot+' · ':'')+label+(cool?' in '+cool+' seconds':'')
+ const description=(held?'Hold ':'')+(hot?hot+' · ':'')+label+(cool?' in '+cool+' seconds':'')+(key==='o'?' · Hold for crew orders':'')
  const cap=hot&&'<kbd class="cap'+(names?' pad-key pad-'+button:'')+'">'+hot+'</kbd>'
  return '<button type="button" class="cmd'+(cool?' charging':'')+'" title="'+description+'" aria-label="'+description+'" data-do="'+(item.action||'key:'+key)+'"'+(held?' data-hold="true"':'')+'>'+
   '<span class="sigil'+(glyph==='starboard'?' mirror':'')+'">'+(art?badge(art):symbol(glyph))+(cool?'<b>'+cool+'</b>':'')+'</span>'+cap+
@@ -77,6 +77,7 @@ export function renderHUD(put,ctx,deck,names){
  const move=hero?.swimming?'Swim':hero&&!boat?'Move':'Steer'
  const canMove=!hero?.shoreStep&&!hero?.boardClimb&&!hero?.mount&&!crossing&&!hero?.stair&&!hero?.climb&&(!s.sinking||hero?.swimming||boat||solo||cutOff||hero?.ashore)
  put('#motion',canMove?(names?'<b>LS</b> '+move+'　<b>RS</b> Look':'<b>WASD</b> '+move+'　Drag to look')+
+  (openSea&&names?'　<b>'+names[8]+' + ↑↓</b> Range '+gunRange(s,g.ammo)+' m':'')+
   (openSea&&!names&&s.kind!==20?'　<b>'+keyLabel(g,'guard')+'</b> Aim':'')+
   (hero&&!boat&&!hero.swimming&&!hero.musket&&!fight?' <b>'+(names?names[10]:keyLabel(g,'shift'))+'</b> Sprint':''):'')
  const glass=hero?.musket&&hero.aiming&&!hero.reload&&!hero.mount&&!hero.climb&&!hero.shoreStep&&(hero.scopeZoom||hero.weapon?.scope)

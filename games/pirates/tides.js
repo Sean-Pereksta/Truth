@@ -620,8 +620,22 @@ function salvo(side){
  g.decks=original
  if(err)note(err);else c.shake=.19
 }
+let crewPress
+function cancelCrewPress(){
+ if(crewPress)clearTimeout(crewPress.timer)
+ crewPress=null
+}
+function holdOrders(trigger){
+ cancelCrewPress()
+ crewPress={...trigger,timer:setTimeout(()=>{
+  crewPress=null
+  if(trigger.pad!=null&&!readPad()?.buttons[trigger.pad]?.pressed)return
+  act('c',trigger)
+ },235)}
+}
 function clearInput(){
- viewPending=false;padHeld.clear();remapping=null
+ cancelCrewPress()
+ viewPending=false;rangeDirection=0;padHeld.clear();remapping=null
  sendPress=null
  quick.close()
  keys.clear();pointer=null;holds.clear();mouseHeld.clear()
@@ -648,7 +662,7 @@ function equip(key){
  if(hero.musket)c.pitch=.025
  refresh()
 }
-function act(k){
+function act(k,trigger){
  if(!k||panel||c.title||lockerOpen()||wheelOpen()||crossing)return
  const s=ship()
  if(fight?.raising||hero?.gangway)return
@@ -760,7 +774,7 @@ function act(k){
  if(k==='m'&&g.link&&!fight)return sendRaiders()
  if(k==='o')return show('Orders')
  if(k==='i')return locker()
- if(k==='c'){clearInput();return crewWheel(s,note)}
+ if(k==='c'){clearInput();return crewWheel(s,note,{...trigger,matches:e=>logicalKey(g,norm(e.key.toLowerCase()))==='c'})}
  if(hero){
   if(['1','2','3','4','x','prev','next'].includes(k))return equip(k)
   if(k==='v'){c.first=!c.first;return}
@@ -1287,7 +1301,7 @@ addEventListener('keydown',e=>{
  if(c.title){if(k==='enter'&&!setup.open&&e.target===document.body)launch(!!save);return}
  if(['tab',' ','w','a','s','d','alt','guard','attack','brace','bayonet'].includes(k))e.preventDefault()
  if(k==='7'&&!g.link&&landingTarget()){pressSend();return}
- keys.add(k);if(!e.repeat)act(k)
+ keys.add(k);if(!e.repeat)act(k,k==='c'?{code:e.code}:undefined)
 })
 function lift(k){
  if(k==='guard')battery.release()
@@ -1337,6 +1351,9 @@ document.addEventListener('pointerdown',e=>{
  if(hosting||c.title||panel||lockerOpen()||wheelOpen())return
  if(el){
   let k=el.dataset.key||el.dataset.do?.split(':')[1]
+  if(el.dataset.do==='key:o'||el.dataset.do==='key:c'){
+   if(e.button===0)holdOrders({id:e.pointerId,x:e.clientX,y:e.clientY})
+  }
   if(el.dataset.key||el.dataset.hold){
    keys.add(k);holds.set(e.pointerId,k)
    if(!hero&&!g.link&&ship().kind!==20&&(k==='q'||k==='e'))battery.startDrag(e,k)
@@ -1366,6 +1383,7 @@ addEventListener('pointermove',e=>{
  look(dx,dy);pointer.x=e.clientX;pointer.y=e.clientY
 })
 function release(e){
+ if(crewPress?.id===e.pointerId)cancelCrewPress()
  if(e.type==='pointercancel'){clearInput();return}
  battery.drop(e)
  if(holds.has(e.pointerId)){
@@ -1390,7 +1408,29 @@ function setMode(next){
  }
 }
 function activeKey(k){return keys.has(k)||controller.held.has(k)}
-let remapping=null,viewPending=false
+let remapping=null,viewPending=false,rangeDirection=0,rangeDelay=0
+// View by itself is still a tap for the map. The chord takes ownership of
+// both buttons until release, even at the nearest/farthest range stop.
+function viewRange(p,dt){
+ const up=p.buttons[12]?.pressed,down=p.buttons[13]?.pressed
+ const dir=Number(!!up)-Number(!!down)
+ if(up||down)viewPending=false
+ if(!dir){rangeDirection=0;return}
+ if(dir!==rangeDirection){
+  rangeDirection=dir;rangeDelay=.34
+  act(dir>0?']':'[')
+  return
+ }
+ // In the rail sights battery.tick already owns D-pad auto-repeat.
+ if(c.battery)return
+ if(hero?.mount)return ord.look(hero,0,-dir*dt*210)
+ if(hero||g.link)return
+ rangeDelay-=dt
+ if(rangeDelay<=0){
+  rangeDelay+=.14
+  act(dir>0?']':'[')
+ }
+}
 const availableFields=()=>[...document.querySelectorAll('#panel button:enabled,#panel input:enabled,#panel summary')].filter(n=>n.offsetWidth)
 function selectField(n){
  if(!n)return
@@ -1447,10 +1487,15 @@ function pad(dt){
  if(layout!==names)setMode(layout)
  let bindings=p&&!panel?commands(context()).map:[]
  const pressed=controller.read(p,bindings)
+ if(!p?.buttons[8]?.pressed||panel||quick.open||destination)rangeDirection=0
  for(const [id,k] of padHeld)if(!p?.buttons[id]?.pressed){
   if(!p&&(!hero||k==='guard')){ord.cancel();battery.close()}
   else lift(k)
   padHeld.delete(id)
+ }
+ if(crewPress?.pad!=null&&!p?.buttons[crewPress.pad]?.pressed){
+  cancelCrewPress()
+  if(p){act('8');return [0,0]}
  }
  if(!p){viewPending=false;remapping=null;if(sendPress?.pad)sendPress=null;return [0,0]}
  if(remapping!=null){
@@ -1494,7 +1539,8 @@ function pad(dt){
  }
  if(pressed.includes(8))viewPending=true
  if(p.buttons[8].pressed){
-  for(const i of pressed)if(i!==8){
+  viewRange(p,dt)
+  for(const i of pressed)if(i!==8&&i!==12&&i!==13){
    viewPending=false
    if(i===3&&!hero&&!g.link)chooseIsland(w.islandAt(innerWidth/2,innerHeight/2)||port())
    else if((i===14||i===15)&&!hero&&!g.link){
@@ -1504,10 +1550,11 @@ function pad(dt){
     const next=choices[at<0?0:(at+choices.length+(i===14?-1:1))%choices.length]
     g.target=next.id;note(next.name+' · '+metres(next))
    }
+   else if(i===4)holdOrders({pad:4,chord:true})
    else if(i===5){pressSend();if(sendPress)sendPress.pad=true}
    else if(i===6&&hero?.aiming&&hero.weapon?.scope)hero.scopeZoom=clamp((hero.scopeZoom||hero.weapon.scope)-.5,1.5,hero.weapon.scope)
    else if(i===7&&hero?.aiming&&hero.weapon?.scope)hero.scopeZoom=clamp((hero.scopeZoom||hero.weapon.scope)+.5,1.5,hero.weapon.scope)
-   else act(({0:'0',2:'9',4:'8',12:']',13:'[',14:'prev',15:'next',10:'c',11:'i'})[i])
+   else act(({0:'0',2:'9',14:'prev',15:'next',10:'c',11:'i'})[i],i===10?{pad:i}:undefined)
   }
   if(sendPress&&!p.buttons[5].pressed)sendRelease()
   return [0,0]
@@ -1519,8 +1566,8 @@ function pad(dt){
  for(const i of pressed)if(bindings[i]){
   if(bindings[i].held)padHeld.set(i,bindings[i].key)
   const aiming=!!c.battery
-  act(bindings[i].key)
-  if(panel)break
+  act(bindings[i].key,bindings[i].key==='c'?{pad:i}:undefined)
+  if(panel||wheelOpen())break
   if(aiming!==!!c.battery)bindings=commands(context()).map
  }
  return [axis(0),-axis(1)]

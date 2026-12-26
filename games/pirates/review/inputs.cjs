@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const {browserTest}=require('./lab.cjs')
 const read=page=>page.evaluate(()=>{
  const {g,c}=game,a=c.battery
- return {side:a?.side,angle:a?.angle,range:a?.range,reason:a?.reason,zoom:c.zoom,balls:g.balls?.length||0,
+ return {mark:game.ship().gunRange||100,side:a?.side,angle:a?.angle,range:a?.range,reason:a?.reason,zoom:c.zoom,balls:g.balls?.length||0,
   hidden:document.querySelector('#battery-aim').hidden,panel:game.panel||'',sail:game.ship().sail}
 })
 const setup=page=>page.evaluate(()=>{
@@ -99,6 +99,30 @@ browserTest(async({load})=>{
  assert.equal((await read(page)).balls,initial.balls+2,'simultaneous triggers fire once')
  assert.equal((await read(page)).sail,initial.sail)
  await pad([])
+ const start=await read(page)
+ await pad([8]);await pad([8,12]);await pad([8])
+ assert.equal((await read(page)).mark,start.mark+25,'View + up = one longer range mark')
+ await pad([8,13]);await pad([])
+ assert.equal((await read(page)).mark,start.mark,'View + down reverses one mark')
+ await pad([8,12],15)
+ const held=await read(page)
+ assert.ok(held.mark>start.mark+25)
+ await pad([8,12,13],8)
+ assert.equal((await read(page)).mark,held.mark,'opposed D-pad must not repeat')
+ await pad([8,13],11);await pad([13]);await pad([])
+ const lower=await read(page)
+ assert.ok(lower.mark<held.mark)
+ assert.equal(lower.panel,'','chord release cannot open the map or Orders')
+ assert.equal(lower.sail,start.sail)
+ assert.equal(lower.balls,start.balls)
+ assert.equal(lower.zoom,start.zoom)
+ await pad([6]);const aimed=await read(page)
+ await pad([6,8,12]);await pad([6,8])
+ delta((await read(page)).angle,aimed.angle,.5)
+ assert.equal((await read(page)).mark,lower.mark,'each input has only one owner')
+ await pad([]);await pad([8]);await pad([])
+ assert.ok(['Chart','Fleet'].includes((await read(page)).panel),'View alone opens map')
+ console.log('View + D-pad taps, hold, direction changes and clean release OK')
  console.log('simulated pad, held D-pad, simultaneous triggers and restored helm OK')
  await page.close()
  for(const [width,height] of [[390,844],[844,390]]){
