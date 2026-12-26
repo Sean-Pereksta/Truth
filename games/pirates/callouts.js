@@ -14,14 +14,14 @@ export function quartermaster(g,sound){
   voice.lang='en-US';voice.pitch=.79;voice.rate=1.15;voice.volume=sound.mix[1]*.8
   speechSynthesis.speak(voice)
  }
- function thunder(range,k=1){
+ function thunder(range,k=1,pan=0){
   if(g.t-lastReport<.08||queue.length>=18)return
   lastReport=g.t
-  queue.push({time:g.t+range/343,gain:clamp(.82*k/(1+range/165),.04,.7)})
+  queue.push({time:g.t+range/343,range,pan,gain:clamp(.82*k/(1+range/165),.04,.7)})
  }
  function update(hero,fight){
   for(let i=queue.length-1;i>=0;i--)if(queue[i].time<=g.t){
-   sound.play('thunder',queue[i].gain);queue.splice(i,1)
+   sound.play('thunder',queue[i].gain,queue[i].pan,queue[i].range);queue.splice(i,1)
   }
   const f=flagship(g),caption=document.querySelector('#callout')
   if(g.t>speakingUntil&&caption.textContent)caption.textContent=''

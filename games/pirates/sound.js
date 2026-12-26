@@ -16,6 +16,7 @@ const colors = {
   wood:[1,.35,.06,.023], reed:[1,.15,.42,.05,.19,.03,.09]
 };
 const hz = midi => 440 * 2 ** ((midi-69)/12);
+import {Foley} from './foley.js'
 const clamp = n => Math.min(1,Math.max(0,Number(n)||0));
 const change = (param,value,at,seconds=.06) => param.setTargetAtTime(value,at,seconds);
 
@@ -168,7 +169,19 @@ export class Sound {
     compressor.threshold.value=-14;
     compressor.ratio.value=5;
     compressor.attack.value=.003;
-    compressor.connect(c.destination);
+    // A rolling battery can exceed full scale before the compressor
+    // catches the transient. Leave a linear path up to -4 dBFS, then
+    // ease the crest into a soft ceiling with margin for speaker output.
+    if(c.createWaveShaper){
+      const peak=c.createWaveShaper(),curve=new Float32Array(4097)
+      for(let i=0;i<curve.length;i++){
+        const x=(i/2048-1)*4,a=Math.abs(x)
+        curve[i]=a<.63?x:Math.sign(x)*(.63+.27*Math.tanh((a-.63)/.27))
+      }
+      peak.curve=curve
+      const pad=c.createGain();pad.gain.value=.25
+      compressor.connect(pad);pad.connect(peak);peak.connect(c.destination)
+    }else compressor.connect(c.destination)
     this.music=this.bus(this.mix[0],compressor);
     this.fx=this.bus(this.mix[1],compressor);
     this.ambient=this.bus(0,this.fx);
@@ -193,6 +206,8 @@ export class Sound {
     this.surf=this.bus(0,this.ambient,-.15);
     this.wind=this.bus(0,this.ambient,.12);
     this.foam=this.bus(0,this.ambient,.23);
+    this.foley=new Foley(this)
+    this.ready=this.foley.load()
     this.hiss(this.surf,0,0,0,470,.7,'lowpass');
     this.hiss(this.wind,0,0,0,230,1.8);
     this.hiss(this.foam,0,0,0,2700,.85);
@@ -314,8 +329,10 @@ export class Sound {
     this.check=now+.13;
     const storm=clamp(weather), underway=clamp(Math.abs(speed)/15);
     const swell=.5+.34*Math.sin(now*1.17)+.16*Math.sin(now*1.93);
-    change(this.surf.gain,.12+.16*swell+.19*storm,now,.17);
-    change(this.foam.gain,(.012+.04*underway+.033*storm)*(.52+swell),now,.13);
+    this.foley?.sea(storm,underway,mode==='port')
+    const windward=this.foley?.data?.42:1
+    change(this.surf.gain,windward*(.12+.16*swell+.19*storm),now,.17);
+    change(this.foam.gain,windward*(.012+.04*underway+.033*storm)*(.52+swell),now,.13);
     change(this.wind.gain,(.024+.14*storm+.061*underway)*(1-.3*swell),now,.34);
     if(this.seabird<now && !combat && storm<.55){
       this.seabird=now+14+18*Math.random();
@@ -331,15 +348,18 @@ export class Sound {
       this.hiss(this.ambient,now,.6,.06,394,3,'bandpass',.16,-.5);
     }
   }
-  play(name,gain=1){
+  play(name,gain=1,side,range=0){
     const c=this.c;
     if(!c||!this.mix[1]||!gain||c.state!=='running') return;
     const t=c.currentTime+.004;
     // A full broadside can report dozens of impacts in a single frame.
-    const minGap=({cannon:.078,whistle:.25,powder:.84,hit:.051,splash:.089,repair:.15,coin:.08,thunder:.12,crackle:.32,leak:.65})[name]||.046;
+    const minGap=({step:.119,rung:.085,land:.19,timber:.083,victory:2.5,cannon:.078,whistle:.25,powder:.84,hit:.051,splash:.089,repair:.15,coin:.08,thunder:.12,crackle:.32,leak:.65})[name]||.046;
     if(t-this.last[name]<minGap) return;
     this.last[name]=t;
-    const pan=(Math.random()-.5)*.45;
+    const pan=side??(Math.random()-.5)*.45;
+    if(this.foley?.play(name,t,clamp(gain),pan,range))return
+    if(name==='timber')name='hit'
+    if(name==='swing')name='grapple'
     const r=.94+Math.random()*.12;
     const osc=(f,end,d,v,w='sine',delay=0)=>this.tone(this.fx,t+delay,f*r,d,v*clamp(gain),w,.003,0,pan,end*r);
     const noise=(f,d,v,delay=0,attack=.002,type='bandpass')=>

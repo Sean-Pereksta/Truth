@@ -43,6 +43,7 @@ import {renderHUD} from './hud.js'
 import {upgradeVoyage,guards,safePassage,recover} from './empire.js'
 import {initDiplomacy} from './diplomacy.js'
 import {world} from './ocean.js'
+import {stereoPosition} from './foley.js'
 import {Sound,voyageMusic} from './sound.js'
 import {ground} from './islands.js'
 import {sendParty,landedOnEnemy,severBoarding,callRaiders,raidersReady,awardPrize,landCaptain,muster,releaseParty,advanceParty,standDown} from './boarding.js'
@@ -106,8 +107,13 @@ function fx(kind,p,d,k){
  if(kind==='flame')return
  let range=dist(listener,p)
  if(range<ship().length*.52&&kind==='wood'){flash=Math.max(flash,k>=1.5?.58:.22);c.shake=Math.max(c.shake,k>=1.5?.4:.13)}
- if(kind==='cannon'&&range>85)return herald.thunder(range,k)
- if(kind!=='sink')sound.play(({wood:'hit',water:'splash',shot:'pistol'})[kind]||kind,clamp(1-range/320,.04,.85))
+ if(kind!=='sink'){
+  const yaw=c.yaw+(hero?0:ship().a)
+  const ear=hero?.host?.deck&&!hero.launch&&!hero.swimming?point(hero.host,hero.x,hero.z):listener
+  const pan=stereoPosition(ear,p,yaw)
+  if(kind==='cannon'&&range>85)return herald.thunder(range,k,pan)
+  sound.play(({wood:'timber',water:'splash',shot:'pistol'})[kind]||kind,clamp(1-range/320,.04,.85),pan,range)
+ }
 }
 function melee(kind,a,target){
  if(kind==='musket')return muskets.crewFire(a,target)
@@ -142,7 +148,7 @@ function launch(resume){
   const dx=listener.x-from.x,dz=listener.z-from.z,dist2=dx*dx+dz*dz
   if(dist2>34*34||to.y>(listener.deck||0)+15)return false
   if(dx*(to.x-from.x)+dz*(to.z-from.z)<0)return false
-  sound.play('whistle',.85*(1-Math.sqrt(dist2)/34))
+  sound.play('whistle',.85*(1-Math.sqrt(dist2)/34),stereoPosition(listener,from,c.yaw+(hero?0:ship().a)))
   return true
  }
  g.hitCue=kind=>sound.play(kind==='kill'?'coin':kind==='critical'?'parry':'hit',.22)
@@ -250,7 +256,7 @@ function board(){
  approach(jumpTo.from,()=>{
   releaseParty(party)
   hero.swing=jumpTo;crossing=.001;c.first=false
-  c.yaw=ship().a-g.side*.25;c.pitch=.43;sound.play('grapple')
+  c.yaw=ship().a-g.side*.25;c.pitch=.43;sound.play('swing')
   note('Boarding '+b.name)
  })
 }
@@ -727,7 +733,7 @@ function act(k){
    if(!lane)return note('Approach a connected rail on the weather deck')
    return approach(lane.from,()=>{
     if(!active(lane.target))return
-    hero.swing={...lane,transit:true};crossing=.001;c.first=false;sound.play('grapple')
+    hero.swing={...lane,transit:true};crossing=.001;c.first=false;sound.play('swing')
    })
   }
  }
@@ -1500,6 +1506,7 @@ function tick(dt,x,z){
   if(!piloting)walk(dt,hero.mount?0:x,hero.mount?0:z)
   if(hero&&!fight&&!hero.launch)captainTick(hero,dt,melee)
   fightStep(dt)
+  sound.foley?.step(hero,g.t)
  }
  else if(!g.link){
   if(x||z){g.course=null;f.sail=clamp(f.sail+z*dt*.8)}
