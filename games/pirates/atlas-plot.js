@@ -2,6 +2,8 @@ import {active,clamp,flagship,hostile} from './voyage.js'
 import {project,knownPort} from './flotillas.js'
 import {inBox} from './chart-input.js'
 import {relief} from './soundings.js'
+import {seaLayer} from './atlas-sea.js'
+import {chartLabels} from './chart-labels.js'
 import {disk,legend,line,vessel,rose,insignia,colorsOf,mint,ink,gold,amber} from './engraving.js'
 
 const stock={}
@@ -53,59 +55,58 @@ function scale(c,v){
 export function plot(canvas,invalidate){
  const c=canvas.getContext('2d',{alpha:false})
  const base=document.createElement('canvas'),b=base.getContext('2d',{alpha:false})
- const sea=art('chart-water',invalidate),sheet=art('islands',invalidate)
- let previous='',lands=[],marks=[],ratio=1,pattern
+ const sea=art('chart-water',invalidate),sheet=art('atlas-isles',invalidate)
+ const ports=art('atlas-ports',invalidate)
+ const painting=art('atlas-sea',invalidate),water=seaLayer(b,sea,painting)
+ let previous='',lands=[],marks=[],ratio=1,frame
  const inside=(v,x,y,r)=>x>-r&&y>-r&&x<v.width+r&&y<v.height+r
  function repaint(g,v,selected){
-  const {width,height,k}=v
-  const key=[width,height,k,v.x,v.z,selected?.id,sea.naturalWidth,sheet.naturalWidth,
-   ...g.ports.map(p=>p.faction+':'+(p.alarm?.until>g.t?1:0)+':'+(p.wallRevision||0)+':'+(p.townRevision||0)+':'+p.level)].join('|')
-  if(previous===key)return
+  const {k}=v
+  const key=[v.width,v.height,ratio,k,selected?.id,sea.naturalWidth,painting.naturalWidth,sheet.naturalWidth,ports.naturalWidth,
+   ...g.ports.map(p=>[p.x,p.z,p.r,p.region,p.faction,p.owned,p.alarm?.until>g.t,p.wallRevision,p.townRevision,p.level].join(':'))].join('|')
+  // Cache a margin around the camera. Panning then needs just a blit
+  // and a fresh projection of labels and interactive targets.
+  const margin=Math.min(160,Math.ceil(Math.min(v.width,v.height)*.18))
+  if(previous===key&&Math.max(Math.abs(frame.x-v.x),Math.abs(frame.z-v.z))*k<=margin)return
   previous=key
-  const w=Math.round(width*ratio),h=Math.round(height*ratio)
+  const width=v.width+margin*2,height=v.height+margin*2
+  frame={...v,width,height,margin}
+  const w=Math.round(v.width*ratio),h=Math.round(v.height*ratio)
   if(canvas.width!==w||canvas.height!==h){
-   canvas.width=base.width=w;canvas.height=base.height=h
+   canvas.width=w;canvas.height=h
+  }
+  if(base.width!==Math.ceil(width*ratio)||base.height!==Math.ceil(height*ratio)){
+   base.width=Math.ceil(width*ratio);base.height=Math.ceil(height*ratio)
   }
   b.setTransform(ratio,0,0,ratio,0,0)
-  b.fillStyle='#084965';b.fillRect(0,0,width,height)
-  if(sea.naturalWidth){
-   pattern??=b.createPattern(sea,'repeat')
-   const size=680,sc=size/sea.naturalWidth
-   const x=(width/2-v.x*k)%size,y=(height/2-v.z*k)%size
-   b.save();b.translate(x,y);b.scale(sc,sc);b.fillStyle=pattern
-   b.fillRect(-x/sc,-y/sc,width/sc,height/sc);b.restore()
-  }
-  const step=[25,50,100,200,500,1000,2000,4000].find(n=>n*k>110)||4000
-  const stride=step*k
-  for(let x=(width/2-v.x*k)%stride;x<width;x+=stride)line(b,[[x,0],[x,height]],'#a8f8e11a')
-  for(let y=(height/2-v.z*k)%stride;y<height;y+=stride)line(b,[[0,y],[width,y]],'#a8f8e11a')
+  b.imageSmoothingQuality='low'
+  water(frame)
+  b.imageSmoothingQuality='medium'
   b.lineJoin='round'
   lands=[]
-  const world=k<.16
   const visible=[]
   for(const p of g.ports){
-   const {x,y}=project(v,p)
-   if(!inside(v,x,y,Math.max(130,(p.r+200)*k)))continue
+   const {x,y}=project(frame,p)
+   if(!inside(frame,x,y,Math.max(130,(p.r+210)*k)))continue
    visible.push({p,x,y})
   }
   visible.sort((a,b)=>Number(a.p===selected)-Number(b.p===selected))
   for(const {p,x,y} of visible){
-   lands.push(relief(b,g,p,x,y,k,sheet,p===selected,(!world&&k>.25)||p===selected||p.owned||k>=.14&&p.id%3===0))
-  }
-  if(k<.12)for(const r of g.regions||[]){
-   const {x,y}=project(v,r)
-   if(inside(v,x,y,100))legend(b,r.name,x,y-62,'#ffedc1',width<600?13:17)
+   lands.push(relief(b,g,p,x,y,k,sheet,ports,p===selected))
   }
   const edge=b.createRadialGradient(width/2,height/2,0,width/2,height/2,Math.hypot(width,height)/2)
-  edge.addColorStop(0,'#05223a00');edge.addColorStop(.7,'#05223a00');edge.addColorStop(1,'#00152855')
+  edge.addColorStop(0,'#05223a00');edge.addColorStop(.7,'#05223a00');edge.addColorStop(1,'#00152833')
   b.fillStyle=edge;b.fillRect(0,0,width,height)
  }
  function render(g,v,rows,chosen,selected,plan,quarry,mark,division,spot,reports=[],reading){
   if(!v.width||!v.height)return
   ratio=Math.min(2,devicePixelRatio||1)
   repaint(g,v,selected)
-  c.resetTransform();c.drawImage(base,0,0)
+  const dx=(frame.x-v.x)*v.k-frame.margin,dy=(frame.z-v.z)*v.k-frame.margin
+  c.resetTransform();c.drawImage(base,Math.round(dx*ratio),Math.round(dy*ratio))
   c.setTransform(ratio,0,0,ratio,0,0);c.lineJoin='round'
+  for(const a of lands)Object.assign(a,project(v,a.p))
+  chartLabels(c,g,v,lands,selected)
   const k=v.k,world=k<.16,groups=new Map(),ports=new Set(lands.map(l=>l.p.id))
   marks=[]
   const dispatch=reports.find(r=>r.key===reading)
@@ -161,6 +162,8 @@ export function plot(canvas,invalidate){
    const {row,x,scale}=label
    for(const m of marks)if(m.row===row&&m.s&&Math.abs(x-m.x)<84)
     label.y=Math.max(label.y,m.y+34*scale+9)
+   for(const a of lands)if(Math.abs(x-a.x)<a.r+63&&label.y>a.y-a.top-10&&label.y<a.y+a.bottom+10)
+    label.y=Math.min(label.y+28,a.y+a.bottom+13)
    legend(c,row.lead?row.ship.name:row.title,x,label.y,'#fff6ce',15)
   }
   if(mark){
@@ -188,10 +191,14 @@ export function plot(canvas,invalidate){
   if(v.height>250)scale(c,v)
  }
  function islandAt(x,y){
+  let nearest,delta=Infinity,label
   for(let i=lands.length-1;i>=0;i--){
    const a=lands[i]
-   if(Math.hypot(x-a.x,y-a.y)<a.r||Math.abs(x-a.x)<a.radius&&Math.abs(y-a.y-a.dy)<18)return a
+   const d=Math.hypot(x-a.x,y-a.y)
+   if(d<a.r&&d<delta){nearest=a;delta=d}
+   if(Math.abs(x-a.x)<a.radius&&Math.abs(y-a.y-a.dy)<18)label=a
   }
+  return nearest||label
  }
  function pick(x,y,command=false){
   // A battle pennant or a guard ship often covers an island under siege.

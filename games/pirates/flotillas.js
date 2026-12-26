@@ -116,6 +116,8 @@ export function focusView(v,p,k,margin=0){
  v.x=p.x+margin/(2*k);v.z=p.z;v.k=clamp(k,v.min,5)
 }
 export function fitBounds(v,{left,right,top,bottom}){
- const k=Math.min(v.width/(right-left),v.height/(bottom-top))
- focusView(v,{x:(left+right)/2,z:(top+bottom)/2},k)
+ // Leave the northernmost ports below the chart tools on wide screens.
+ const room=Math.min(108,v.height*.13)
+ const k=Math.min(v.width/(right-left),(v.height-room)/(bottom-top))
+ focusView(v,{x:(left+right)/2,z:(top+bottom)/2-room*.2/k},k)
 }
