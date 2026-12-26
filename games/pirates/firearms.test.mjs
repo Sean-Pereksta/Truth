@@ -42,6 +42,18 @@ test('A mast stops a bullet, a clear aisle allows the shot through',()=>{
  assert.ok(firstBlock(cover,vec(-2,y,z),vec(2,y,z)))
  assert.ok(!firstBlock(cover,vec(2,y,z),vec(2,y,z+3)))
 })
+test('Pressing just before the sights settle does not restart the full trigger delay',()=>{
+ const {arms,h,advance,g}=duel()
+ h.aimTime=.12
+ assert.ok(arms.trigger(h))
+ assert.ok(Math.abs(h.pull-.07)<1e-9)
+ assert.ok(!arms.trigger(h))
+ advance(3)
+ assert.equal(g.rounds.length,0)
+ advance(1)
+ assert.equal(g.rounds.length,1)
+})
+
 test('An aimed shot takes flight, removes one defender, kicks and reloads before a second shot',()=>{
  const {g,h,v,arms,host,advance}=duel(),crew=host.crew
  arms.trigger(h);advance(2)

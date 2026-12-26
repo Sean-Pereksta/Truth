@@ -223,7 +223,7 @@ function casting(type){
   cylinder(0,0,.662,.045,.07,.045,gold,true)
   box(0,.15,-.74,.026,.069,.031,gold)
   box(0,.212,.33,.074,.029,.047,0x92602a)
-  box(0,.228,.33,.024,.017,.021,black)
+  for(const side of [-1,1])box(side*.028,.237,.33,.018,.034,.021,gold)
   for(const d of [-1,1]){
    box(.105*d,-.042,.541,.04,.049,.283,oak)
    cylinder(.105*d,-.042,.689,.03,.031,.028,gold,true)
@@ -271,6 +271,9 @@ function install(root,s,level){
  return state
 }
 const copper=new T.Color(0xffaf71),charcoal=new T.Color(0x332419),unworn=new T.Color(0xffffff)
+function barrelScale(type){
+ return type==='mortar'?1.58:type==='light'||type==='repeater'?.78:type==='carronade'?1.29:1
+}
 export function renderOrdnance(root,s,time,level,compact=false,batched=false){
  const state=built.get(root)||install(root,s,level)
  const {guns,group,barrels,staff,operators,helper,watch}=state
@@ -291,7 +294,7 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
  for(let i=0;i<guns.length;i++){
   const v=guns[i],spec=patterns[v.type],broken=v.damage>=1
   const recoil=v.fired==null?0:Math.max(0,1-(time-v.fired)/.62)**2
-  const girth=v.type==='mortar'?1.58:v.type==='light'||v.type==='repeater'?.78:v.type==='carronade'?1.29:1
+  const girth=barrelScale(v.type)
   const siege=v.type==='siege'
   if(state.headings?.[i]!==v.yaw){
    helper.position.set(v.x,s.deck,v.z);helper.rotation.set(0,v.yaw,0)
@@ -419,7 +422,8 @@ export function frameBattery(root,camera,pixels=720){
 // the ship so a close camera or the other player can use the same post.
 export function batteryBatch(scene){
  const batches=new Map(),frame=new T.Matrix4(),ink=new T.Color()
- function collect(node,world,hidden){
+ const bounds=new T.Sphere()
+ function collect(node,world,hidden,view){
   if(!node.visible)return
   const geo=node.geometry
   let group=batches.get(geo)
@@ -433,7 +437,12 @@ export function batteryBatch(scene){
   if(node.count&&group.count+node.count>group.instanceMatrix.count)return
   for(let i=0;i<node.count;i++){
    node.getMatrixAt(i,frame)
-   group.setMatrixAt(group.count,frame.premultiply(world))
+   frame.premultiply(world)
+   if(view){
+    if(!geo.boundingSphere)geo.computeBoundingSphere()
+    if(!view.intersectsSphere(bounds.copy(geo.boundingSphere).applyMatrix4(frame)))continue
+   }
+   group.setMatrixAt(group.count,frame)
    if(node.instanceColor){node.getColorAt(i,ink);group.setColorAt(group.count,ink)}
    group.count++
   }
@@ -441,14 +450,14 @@ export function batteryBatch(scene){
  }
  return {
   begin(){for(const group of batches.values())group.count=0},
-  draw(root,hidden){
+  draw(root,hidden,view){
    const state=built.get(root)
    if(!state?.group.visible)return
    root.updateWorldMatrix(true,false)
    const {matrixWorld}=root
-   collect(state.carriage,matrixWorld,hidden)
-   collect(state.barrels,matrixWorld,hidden)
-   collect(state.staff,matrixWorld,hidden)
+   collect(state.carriage,matrixWorld,hidden,view)
+   collect(state.barrels,matrixWorld,hidden,view)
+   collect(state.staff,matrixWorld,hidden,view)
   },
   finish(){
    for(const group of batches.values()){
@@ -470,13 +479,17 @@ export function gunCamera(camera,hero,c){
  const {pivot,dir}=gunLine(hero.host,v)
  const aligned=c.first||c.precision
  const right=new T.Vector3().crossVectors(dir,up).normalize()
- // Raise the shoulder camera above the breech and keep the bore visible
- // in first person. Mortars need a higher pivot to avoid clipping the deck.
+ // Offset normal to the pitched bore. A vertical lift alone vanishes
+ // at high mortar angles and lets wide barrels cover the firing ray.
  const siege=v.type==='siege',rotary=v.type==='gatling'
- camera.position.copy(pivot).addScaledVector(dir,siege?(aligned?-.65:-5.41):aligned?-.39:-2.95)
- camera.position.addScaledVector(right,aligned?0:.71)
- camera.position.y+=siege?(aligned?1.24:2.24):aligned?(rotary?.72:.29):1.04
- camera.position.y=Math.max(camera.position.y,pivot.y+.24)
+ if(aligned){
+  const lift=siege?1.24:rotary?.72:Math.max(.29,.286*barrelScale(v.type))
+  const normal=new T.Vector3().crossVectors(right,dir)
+  camera.position.copy(pivot).addScaledVector(dir,siege?-.65:-.39).addScaledVector(normal,lift)
+ }else{
+  camera.position.copy(pivot).addScaledVector(dir,siege?-5.41:-2.95).addScaledVector(right,.71)
+  camera.position.y=Math.max(camera.position.y+(siege?2.24:1.04),pivot.y+.24)
+ }
  camera.lookAt(pivot.addScaledVector(dir,siege?(aligned?100:28):aligned?(rotary?46:23):v.defence?10:30))
  const fov=c.precision?30:55
  if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}

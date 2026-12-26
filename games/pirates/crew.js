@@ -1010,10 +1010,11 @@ function specialists(w,s,time,dt,detail,budget,batched){
     // Build the correct uniform at spawn instead of constructing and then
     // discarding a second skinned model for every specialist.
     const roster=w.line.size;
-    const actor=sailor(s.color,false,i,true,true,gradeAt(s,'musketeers',roster),roleAt(s,'musketeers',roster));
+    const grade=gradeAt(s,'musketeers',roster),role=roleAt(s,'musketeers',roster);
+    const actor=sailor(s.color,false,i,true,true,grade,role);
     actor.children[0].castShadow=actor.children[0].receiveShadow=detail===2;
     actor.scale.setScalar(.93+.018*(i%5));w.crew.add(actor);
-    w.line.set(id,{actor,level:0,specialist:true});
+    w.line.set(id,{actor,level:0,specialist:true,grade,role});
   }
   let berth=0,nest=0;
   const gunRank={1:0,[-1]:0};

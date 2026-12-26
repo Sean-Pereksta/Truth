@@ -26,6 +26,19 @@ test('A siege impact scatters moving timber, bounds simultaneous volleys and cle
  assert.equal(timber.visible,false)
 })
 
+test('Offscreen powder stays alive without filling the sprite upload',()=>{
+ const scene=new T.Scene(),fx=createFX(scene),camera=new T.PerspectiveCamera(56,1,.06,2500)
+ fx.burst('cannon',new T.Vector3(0,4,100),new T.Vector3(0,0,1),1)
+ const mist=scene.getObjectByName('Salt spray and gunpowder')
+ fx.update(.03,.03,[],camera)
+ assert.equal(mist.geometry.instanceCount,0)
+ camera.rotation.y=Math.PI
+ fx.update(.03,.06,[],camera)
+ const count=mist.geometry.instanceCount
+ assert.ok(count>0)
+ assert.deepEqual(mist.geometry.attributes.origin.data.updateRanges,[{start:0,count:count*14}])
+})
+
 test('Every firearm and naval load has a visible wake, with distinct precision, fire and scatter profiles',()=>{
  const guns=Object.values(catalog).filter(w=>w.capacity>0)
  const styles=guns.map(weapon=>flightStyle({weapon}))

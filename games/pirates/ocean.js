@@ -407,14 +407,18 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   if(c.shake>.001){camera.position.y+=Math.sin(t*83)*c.shake;c.shake*=Math.exp(-dt*6)}
   sea.update(camera,t,g.weather,g.day,near,!hero&&f.role==='citadel'?f:null,f,g.view?.flash!==false)
   salvage(camera,free?{x:free.x,z:free.z,deck:free.y||0}:focus,g)
-  fx.update(dt,t,near)
   smallArms(g,dt,camera,hero)
   tracers(dt)
   let balls=g.balls||[]
   shells.count=Math.min(500,balls.length)
   const tr=new T.Matrix4()
   for(let i=0;i<shells.count;i++){let b=balls[i];renderShot(shells,i,tr,b,t)}
-  shells.instanceMatrix.needsUpdate=true
+  shells.visible=!!shells.count
+  if(shells.visible){
+   shells.instanceMatrix.clearUpdateRanges()
+   shells.instanceMatrix.addUpdateRange(0,shells.count*16)
+   shells.instanceMatrix.needsUpdate=true
+  }
   drawSight(scene,g,hero,c)
   // Bridge the dismount to the regular follow view, with immediate
   // priority for first person, weapons and reduced motion.
@@ -427,7 +431,9 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    camera.position.lerp(shotOrigin,weight)
    camera.quaternion.slerp(shotAngle,weight)
   }else lastVaultActor=null
+  if(optic&&crew.has(hero))crew.get(hero).visible=false
   firstPersonWeapon(camera,scene,c.first&&!ceremony&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
+  fx.update(dt,t,near,camera)
   drawFleet(renderer,scene,camera,visible,horizon,t,g.wind)
  }
  function project(obj,height){
