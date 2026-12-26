@@ -75,7 +75,7 @@ browserTest(async({load})=>{
  assert.ok(result.joined>40)
  assert.equal(result.missing,0)
  assert.equal(result.skips,0)
- // Mean Rec. 601 luma change over tracked triangles. Allow small variations
+ // Mean absolute change in weighted brightness over tracked triangles. Allow small variations
  // from antialiasing and passing spars without accepting a periodic recast.
  assert.ok(result.max<9)
  await page.close()
