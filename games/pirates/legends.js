@@ -1,5 +1,9 @@
 import {active,bearing,classes,dist,flagship,hostile,houses,point,spawn} from './voyage.js'
 
+import {admirals} from './prize-fleet.js'
+import {shipPlate} from './ship-plate.js'
+import {icon} from './icons.js'
+
 const hulls=[20,21,22]
 const traits=[
  'One bow cannon · punches through the waterline. Approach on the beam.',
@@ -41,6 +45,27 @@ export function legendPanel(g){
  }
  return html+'</details>'
 }
+export function patrolPanel(g){
+ const f=flagship(g)
+ const records=admirals.map(entry=>({entry,s:afloat(g,entry.kind)}))
+ const captured=records.filter(r=>r.s&&!r.s.faction).length
+ const state=record=>!record.s?3:!record.s.faction?2:hostile(g,record.s)?0:1
+ records.sort((a,b)=>state(a)-state(b)||(a.s&&b.s?dist(f,a.s)-dist(f,b.s):0))
+ const cards=records.map(({entry,s})=>{
+  const {kind,type,post,hull,notes}=entry
+  const area=s?.faction?g.ports[post]?.name:''
+  const reason=!s?'Lost at sea':!s.faction?'In your fleet':!hostile(g,s)?'At peace · '+houses[s.faction]:
+   g.dock!=null||g.link||g.shoreVisit!=null||g.launchAfloat?'Take the helm':''
+  const action=reason?'<span class="hunt-state">'+reason+'</span>':
+   '<button class="gold" data-do="hunt:'+kind+'" aria-label="Intercept '+hull.name+'">'+icon('compass')+' Intercept · '+Math.round(dist(f,s)).toLocaleString('en-US')+' m</button>'
+  return '<section class="prize-entry"><div class="prize-hull">'+shipPlate(kind)+'</div>'+
+   '<div><div class="cc-kicker">'+type+(area?' · '+area:'')+'</div><strong>'+hull.name+'</strong>'+
+   '<small>'+hull.length+' m · '+hull.guns+' guns · '+hull.crew+' hands</small></div>'+
+   '<small class="prize-advice">'+notes+'</small>'+action+'</section>'
+ }).join('')
+ return '<div class="prize-title"><strong>Roaming admirals</strong><b>'+captured+' / '+records.length+' taken</b></div>'+
+  '<p>Board to claim a ship. Each sails once per voyage. A sunken hull is lost for good.</p><div class="prize-register">'+cards+'</div>'
+}
 function deepWater(g,f){
  for(const d of [420,500,595,710])for(let i=0;i<24;i++){
   const angle=Math.ceil(i/2)*(i%2?1:-1)*Math.PI/12
@@ -50,13 +75,13 @@ function deepWater(g,f){
 }
 // One living adversary or prize per class, including after save and reload.
 export function challenge(g,k){
- const citadel=classes[k]?.role==='citadel'
- if(!citadel&&!hulls.includes(k)||g.link||g.dock!=null||!active(flagship(g)))return 'Return to open water'
+ const patrol=classes[k]?.role==='citadel'||classes[k]?.major
+ if(!patrol&&!hulls.includes(k)||g.link||g.dock!=null||!active(flagship(g)))return 'Return to open water'
  const f=flagship(g)
  let s=afloat(g,k)
  if(s&&!s.faction)return 'Already in your fleet'
- if(citadel&&!s)return 'Lost at sea'
- if(citadel&&!hostile(g,s))return 'This fleet is at peace with you'
+ if(patrol&&!s)return 'Lost at sea'
+ if(patrol&&!hostile(g,s))return 'This fleet is at peace with you'
  if(!s){
   if(g.ships.some(o=>o.kind===k||o.legend&&o.faction&&active(o)))return 'Finish the current hunt'
   const reason=requirement(g,k)
@@ -70,13 +95,13 @@ export function challenge(g,k){
   s.deckOrder=k===20?'Nearest':'Guns'
   s.color=[0x14695d,0x9a243f,0x15396d][k-20]
  }
- if(!citadel&&!g.war.includes(5))g.war.push(5)
+ if(!patrol&&!g.war.includes(5))g.war.push(5)
  g.target=s.id;g.fast=false
  g.course={name:classes[k].name,x:s.x,z:s.z,hunt:s.id}
  return 'Approaching '+classes[k].name+' · '+Math.round(dist(s,f))+' m'
 }
 export function finishHunt(g,s,won){
- if(!s.legend&&s.role!=='citadel')return
+ if(!s.legend&&s.role!=='citadel'&&!s.major)return
  if(won&&s.legend)(g.legends??={})[s.kind]=true
  if(g.course?.hunt===s.id){g.course=null;g.fast=false}
  if(g.target===s.id)g.target=null

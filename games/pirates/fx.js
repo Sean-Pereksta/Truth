@@ -1,3 +1,5 @@
+import {spindrift} from './spindrift.js'
+import {surface} from './swell.js'
 import * as T from '../stonefall/three.module.js';
 
 // One tiling noise map for powder clouds, sea spray, foam and tongues of fire.
@@ -46,7 +48,7 @@ const vertexShader = `
       mvPosition.xyz += mat3(viewMatrix)*vec3(offset.x,0.,-offset.y);
     } else {
       vec2 axis=vec2(sin(shape.z),cos(shape.z));
-      if (effect==1. || effect==2.) {
+      if (effect==1. || effect==2. || effect==6.) {
         vec2 v=(mat3(viewMatrix)*velocity).xy;
         if (dot(v,v)>.001) axis=normalize(v);
       }
@@ -84,6 +86,18 @@ const fragmentShader = `
     } else if (effect==4.) {
       float f=texture2D(noiseMap,coord*2.).r;
       a*=f*(1.-smoothstep(.01,.19,abs(sqrt(r2)-.77+.13*(f-.5))));
+    } else if (effect==7.) {
+      float n=texture2D(noiseMap,coord).r;
+      float d=sqrt(r2)+.69*(n-.44);
+      float hot=(1.-smoothstep(.31,1.,d))*(.28+.72*a);
+      a*=1.-smoothstep(.42,1.,d);
+      rgb=mix(vec3(.165,.046,.029),rgb,smoothstep(.093,.41,hot));
+      rgb=mix(rgb,vec3(1.58,1.15,.42),smoothstep(.38,.87,hot));
+    } else if (effect==6.) {
+      // Backlit beads have a hard leading face and a soft, cool tail.
+      a*=1.-smoothstep(.18,1.,r2);
+      rgb=mix(vec3(.06,.37,.635),rgb,.7+.25*p.y);
+      rgb+=.45*(1.-smoothstep(.05,.58,length(p-vec2(.2,.32))));
     } else if (effect==5.) {
       a*=pow(1.-sqrt(r2),3.);
       luminous=true;
@@ -102,8 +116,10 @@ const fragmentShader = `
   }
 `;
 
-const CLOUD=0, DROP=1, EMBER=2, FLAME=3, FOAM=4, GLOW=5;
-const rand=Math.random, signed=()=>rand()*2-1;
+const CLOUD=0, DROP=1, EMBER=2, FLAME=3, FOAM=4, GLOW=5, SALT=6, POWDER=7;
+// Particle budgets change with camera/quality, never with simulation rolls.
+let fxSeed=0xaf1273
+const rand=()=>((fxSeed=(Math.imul(fxSeed,1664525)+1013904223)>>>0)/4294967296),signed=()=>rand()*2-1;
 const spray=0xacf2ff, foam=0xfaffff;
 export function createFX(scene,g={}) {
   const skipped={};
@@ -124,13 +140,14 @@ export function createFX(scene,g={}) {
     vertexShader,fragmentShader,transparent:true,depthWrite:false,fog:true,
     blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor
   });
+  const waves=spindrift(scene,g,material.uniforms.noiseMap.value)
   const mist=new T.Mesh(geometry,material);
   // A raw split end catches the light as the planks tumble. All splinters
   // use the same jagged wedge and one instance stream, including wreckage.
   const shard=new T.BoxGeometry(),points=shard.attributes.position,shades=[];
   for(let i=0;i<points.count;i++){
     const x=points.getX(i),y=points.getY(i),z=points.getZ(i);
-    points.setXYZ(x+(x>0?.33:-.16)*z+.18*y,y*(x>0?.4:1),z*(x>0?.29:1));
+    points.setXYZ(i,x+(x>0?.33:-.16)*z+.18*y,y*(x>0?.4:1),z*(x>0?.29:1));
     const grain=i<8?1.44:y>0?1:.63;
     shades.push(grain,grain*.92,grain*.8);
   }
@@ -160,7 +177,7 @@ export function createFX(scene,g={}) {
     p.tint=tint(color); p.w=w; p.h=h; p.a=alpha; p.grow=growth;
     p.spin=type===CLOUD?signed()*.57:0;
     p.angle=type===CLOUD?rand()*6.28:signed()*.29;
-    p.accel=accel; p.drag=drag; p.parent=null;
+    p.accel=accel; p.drag=drag; p.parent=null;p.splash=false;
     return p;
   }
   const vector=new T.Vector3(), offset=new T.Vector3(), aim=new T.Vector3();
@@ -229,6 +246,100 @@ export function createFX(scene,g={}) {
         .52+rand()*.46,i%2?foam:spray,.16*spread,.58*spread,1,-.53,-14,1,i<4);
     }
   }
+  function splash(at,v,size,sink){
+    const shot=v.shot,scale=size*(sink?1.97:1),small=scale<.45
+    const strength=sink?.57:shot?(small?.76:.94+.29*(v.steep||0)):.49
+    const energy=Math.sqrt(scale)
+    const direction=shot?1.92:0
+    waves.strike(at,v,scale,strength)
+    // Wind separates the thinner outer spray from the central jet.
+    if(!small)for(let i=0;i<(shot?15:8);i++){
+      const a=i*2.398,r=.37+.93*rand()
+      const width=(.6+.97*rand())*scale
+      const kick=(4.72+rand()*6.37)*strength
+      vector.set((Math.cos(a)*r+v.x*direction*.56)*energy,kick*energy,
+          (Math.sin(a)*r+v.z*direction*.56)*energy)
+      const sheet=emit(CLOUD,at,vector,(.75+.51*rand())*energy,
+        i%4?foam:0x77cce8,width,width*1.47,.47,.86,-14,.47,i%3===1)
+      sheet.age=-.011*i
+    }
+    const dots=Math.ceil((small?3:9)+(small?6:sink?72:63)*fraction('particles'))
+    for(let i=0;i<dots;i++){
+      const phi=i*2.39996+signed()*.29
+      const fast=i%3!==0,speed=fast?1.8+rand()*3.89:1.69+rand()*8.8
+      const lift=(fast?7.2+rand()*10.28:3+rand()*7.19)*(.64+.36*strength)
+      const angle=fast?.63:1.1
+      vector.set(Math.cos(phi)*speed*angle+direction*v.x,lift,
+        Math.sin(phi)*speed*angle+direction*v.z)
+      vector.multiplyScalar(energy)
+      const radius=small?.042:(.029+.105*rand()**1.53)*energy
+      const drop=emit(SALT,at,vector,(.59+lift*.064)*energy,i%4?foam:spray,
+        radius,radius*(1.29+2.17*rand()),1.06,-.55,-18,.44,i<(small?2:8))
+      drop.splash=true
+      if(!small&&i%5===0){
+        const w=(.48+rand()*.99)*scale
+        vector.multiplyScalar(.73)
+        const top=emit(CLOUD,at,vector,(.59+rand()*.46)*energy,foam,w,w*1.73,.74,
+          1.09,-11,1.12,i===0)
+        top.age=-.048*(i%4)
+      }
+    }
+  }
+  // The loss is decided before this call. The magazine and subsequent
+  // bursts only kick up light, smoke and splinters, never additional hits.
+  const wrecks=new WeakMap()
+  function magazine(at,k,initial){
+    const force=k*(initial?1:.59)
+    const power=force*(initial?435:143)
+    if(flash.intensity<power){flash.position.copy(at).addScaledVector(up,1.6);flash.intensity=power}
+    const pop=(kind,i,seconds,hex,diameter,alpha,expansion,gravity,drag,essential)=>{
+      const p=emit(kind,offset,vector,seconds,hex,diameter,diameter,alpha,expansion,gravity,drag,essential)
+      p.age=-i*(initial?.022:.019)
+      if(p!==skipped)p.spin=signed()
+    }
+    offset.copy(at)
+    vector.set(0,1.9,0)
+    pop(GLOW,0,.35,0xffab39,18*force,1.81,1.15,0,.1,true)
+    for(let i=0;i<(initial?21:8);i++){
+      const a=i*2.4,expansion=.64+rand()*1.37
+      const reach=(.65+rand()*2.62)*force
+      offset.copy(at);offset.x+=Math.cos(a)*reach*.6;offset.z+=Math.sin(a)*reach*.84;offset.y+=rand()*force
+      const drift=(1.8+rand()*3.8)*force
+      vector.set(Math.cos(a)*drift,(3.1+rand()*6.84)*force,Math.sin(a)*drift)
+      pop(POWDER,i,.41+rand()*.37,i%4?0xff6115:0xffab32,(2.86+rand()*3.24)*force,1.45,expansion,-2.11,1.72,i<7)
+      vector.multiplyScalar(.88)
+      pop(CLOUD,i+4,2.62+rand()*2.57,i%2?0x473836:0x736256,
+        (3.29+rand()*2.2)*force,.83,1.27,1.16,1,i<4)
+    }
+    const amount=Math.round((initial?65:26)*(.42+.58*fraction('particles')))
+    for(let i=0;i<amount;i++){
+      const a=i*2.4,d=(1.87+9.76*rand())*force,v=(6+11.31*rand())*force
+      offset.copy(at);offset.x+=signed()*force;offset.z+=signed()*force
+      vector.set(d*Math.cos(a),v,d*Math.sin(a))
+      const fire=i%5===0
+      pop(fire?FLAME:EMBER,i%7,fire?.74:.47+rand()*1.26,i%2?0xff9627:0xffda76,
+        force*(fire?.92:.119),fire?1.27:1.48,fire?-.42:-.18,-17,1.12,i<9)
+    }
+  }
+  function sinking(s){
+    if(!s.sinking)return
+    const t=s.sinking,prev=wrecks.get(s)??Math.max(t-.08,0)
+    wrecks.set(s,t)
+    const k=Math.min(2.5,1.37+s.beam*.043)
+    const major=s.hp<=0&&!s.split&&(s.fire>.18||s.flood<.63)
+    const from=(side,z,y)=>{
+      const a=s.a,x=side*s.beam*.49,Z=z*s.length
+      return pos.set(s.x+x*Math.cos(a)+Z*Math.sin(a),y,s.z-x*Math.sin(a)+Z*Math.cos(a))
+    }
+    if(major)for(const [when,sense,lane] of [[.62,1,.214],[1.47,-1,-.247]]){
+      if(prev<when&&t>=when)magazine(from(.53*sense,lane,s.deck*.96-.32*t),k*.744,false)
+    }
+    for(const [when,side,z] of [[.35,1,.03],[.58,-1,.11],[1.87,1,-.31],[2.85,-1,.28],[4.1,1,.05],[4.4,-1,-.04],[5.18,1,.3]]){
+      if(prev>=when||t<when)continue
+      const p=from(side,z,0);p.y=surface(g,p.x,p.z)
+      splash(p,dir.set(side*Math.cos(s.a),1,-side*Math.sin(s.a)),k*(when>3?1.29:.74),false)
+    }
+  }
   function burst(type,position,direction=up,scale=1,impact=direction){
     const s=T.MathUtils.clamp(scale,.1,4);
     aim.copy(direction).normalize();
@@ -290,31 +401,24 @@ export function createFX(scene,g={}) {
       }
     }
     if(type==='sink'){
-      const radius=5;
+      const radius=Math.max(3.7,(impact.beam||9)*.47)
+      if(impact.blast)magazine(position,s*impact.blast,true)
       for(let i=0;i<Math.round(36*fraction('debris'));i++){
         const c=timber[count<maxChips?count++:(reuse++%maxChips)];
         c.p.copy(position).add(offset.set(signed()*radius,.1,signed()*radius));
-        c.v.copy(cone(2,4,6));c.age=0;c.float=true;c.splash=false;c.drag=.25;c.angle=0;c.width=.18;
+        if(impact.len){
+          const z=signed()*impact.len*.29
+          c.p.x+=Math.sin(impact.heading)*z;c.p.z+=Math.cos(impact.heading)*z
+        }
+        c.v.copy(cone(2,4,6)).multiplyScalar(impact.blast?1.19:.71)
+        c.age=0;c.float=true;c.splash=true;c.drag=.25;c.angle=0;c.width=.18;
         c.life=8+rand()*7;c.spin=signed()*10;
         c.length=(.16+rand()*.56)*s*3;
         c.color=tint([0x784628,0xc98950,0x4c2817,0xecc17d][i%4]);
         if(i<5) emit(CLOUD,position,cone(3,1,3),.71,0xca996a,1*s,1*s,.63,2,0,2);
       }
     }
-    if(type==='water'||type==='sink'){
-      const big=type==='sink';
-      const r=s*(big?2.8:1);
-      emit(FOAM,position,vector.set(0,.08,0),1.9,foam,2*r,2*r,1,6);
-      for(let i=0;i<(big?75:26);i++){
-        const phi=rand()*Math.PI*2, speed=rand()*4.8*r;
-        vector.set(Math.cos(phi)*speed,(4+rand()*8)*Math.sqrt(r),Math.sin(phi)*speed);
-        emit(DROP,position,vector,.5+rand()*.8,i%2?spray:foam,.12*r,.75*r,1,-.7,-17,.43);
-        if(i%4===0) {
-          vector.multiplyScalar(.68);
-          emit(CLOUD,position,vector,.55+rand()*.68,foam,.97*r,2.75*r,.9,.66,-8,.92);
-        }
-      }
-    }
+    if(type==='water'||type==='sink')splash(position,impact,s,type==='sink')
     if(type==='blood'){
       for(let i=0;i<9;i++)
         emit(DROP,position,cone(1.8,.8,2.3),.38,i%3?0x98161c:0xe2372c,.09*s,.15*s,.94,-.5,-9);
@@ -325,6 +429,7 @@ export function createFX(scene,g={}) {
   function hazards(dt,time,ships){
     let budget=68;
     const events=rate=>Math.floor(time*rate)-Math.floor((time-dt)*rate);
+    for(const s of ships)sinking(s)
     for(const s of ships) {
       if(!s.view||(!s.fire&&!s.holes?.length)) continue;
       s.view.updateWorldMatrix(true,false);
@@ -375,11 +480,13 @@ export function createFX(scene,g={}) {
         }
       }
       for(const h of s.holes||[]){
-        if(h.patched||h.y>2.7+s.flood*s.deck) continue;
-        for(let j=events(19);j>0;j--){
-          const k=h.size;
+        const depth=2.35+s.flood*s.deck-h.y
+        if(h.patched||depth<=0)continue;
+        const head=Math.min(1,depth)*(1-.85*Math.min(1,h.progress||0))
+        for(let j=events(7+24*head);j>0;j--){
+          const k=h.size*(.58+.42*head);
           pos.set(h.x,h.y+signed()*.27*k,h.z+signed()*.46*k);
-          dir.set(-Math.sign(h.x)*(3+rand()*2),signed()*.9,signed()*.7);
+          dir.set(-Math.sign(h.x)*(1.1+head*3+rand()*1.33),signed()*.75,signed()*.88);
           emit(DROP,pos,dir,.46+rand()*.14,rand()>.5?spray:foam,.34*k,.76*k,.9,.13,-12).parent=s.view;
           if(--budget<=0) return;
         }
@@ -388,8 +495,10 @@ export function createFX(scene,g={}) {
   }
   function update(dt,time,ships){
     dt=Math.min(.12,dt);
+    waves.update(dt,time)
     if(dt>0) hazards(dt,time,ships);
     flash.intensity*=Math.exp(-dt*16);
+    if(g.view?.flash===false)flash.intensity=0;
     if(flash.intensity<.1)flash.intensity=0;
     const drift=dt*(.84+2*(g.weather||0)),dx=Math.sin(g.wind||0)*drift,dz=Math.cos(g.wind||0)*drift;
     for(let i=0;i<active;){
@@ -404,6 +513,17 @@ export function createFX(scene,g={}) {
       p.v.multiplyScalar(1/(1+p.drag*dt));
       p.v.y+=p.accel*dt;
       p.p.addScaledVector(p.v,dt);
+      if(p.splash&&p.v.y<0&&p.p.y<3.3&&p.p.y<surface(g,p.p.x,p.p.z,time)){
+        if(time>=nextRipples){
+          nextRipples=time+.049
+          offset.copy(p.p);offset.y=surface(g,p.p.x,p.p.z,time)+.11
+          emit(FOAM,offset,vector.set(0,0,0),.61,foam,.66,.66,.91,3.66)
+        }
+        p.age=p.life
+        data[i*14+13]=0
+        ++i;continue
+      }
+      if(p.type===FOAM)p.p.y=surface(g,p.p.x,p.p.z,time)+.147
       if(p.type===CLOUD&&!p.parent){p.p.x+=dx*f;p.p.z+=dz*f}
       pos.copy(p.p); dir.copy(p.v);
       if(p.parent){
@@ -414,7 +534,10 @@ export function createFX(scene,g={}) {
       pos.toArray(data,idx); dir.toArray(data,idx+3);
       data[idx+6]=p.w*size; data[idx+7]=p.h*size;
       data[idx+8]=p.angle+p.spin*p.age; data[idx+9]=p.type;
-      p.tint.toArray(data,idx+10); data[idx+13]=p.a*(1-f*f);
+      p.tint.toArray(data,idx+10)
+      const reduce=g.view?.flash===false
+      const tone=reduce?(p.type===GLOW?.08:p.type===EMBER?.47:p.type===FLAME||p.type===POWDER?.62:1):1
+      data[idx+13]=tone*p.a*(1-f*f);
       ++i;
     }
     geometry.instanceCount=active;
@@ -433,7 +556,8 @@ export function createFX(scene,g={}) {
       c.v.x/=1+c.drag*dt;c.v.z/=1+c.drag*dt;
       c.v.y-=12.5*dt;
       c.p.addScaledVector(c.v,dt);
-      if(c.splash&&c.p.y<=.14&&c.v.y<0){
+      const water=(c.splash||c.float)&&c.p.y<3.55?surface(g,c.p.x,c.p.z,time):0
+      if(c.splash&&c.p.y<=water+.14&&c.v.y<0){
         c.splash=false;
         if(time>=nextRipples){
           nextRipples=time+.055;
@@ -443,8 +567,8 @@ export function createFX(scene,g={}) {
             .42,foam,.075,.35,.97,-.6,-14);
         }
       }
-      if(c.float&&c.p.y<=.09&&c.v.y<0){
-        c.p.y=.07; c.v.multiplyScalar(Math.exp(-dt*3)); c.v.y=0;
+      if(c.float&&c.p.y<=water+.09&&c.v.y<0){
+        c.p.y=water+.07; c.v.multiplyScalar(Math.exp(-dt*3)); c.v.y=0;
         tmp.rotation.set(.08*Math.sin(time*2+i),c.spin,.07);
       }else tmp.rotation.set(c.age*c.spin,c.angle+c.age*c.spin*.73,c.age*6);
       tmp.position.copy(c.p);

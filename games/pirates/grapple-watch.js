@@ -4,7 +4,7 @@ import {boardingHands,boardingAssault} from './brawl.js'
 
 export const hookRange=(s,manual=false)=>s.role==='galley'?(manual?85:68.75):manual?68:55
 export const haulTime=s=>s.role==='galley'?1.18:1.65
-export const capital=s=>s.kind>=19&&s.kind<=22||s.role==='citadel'
+export const capital=s=>s.kind>=19&&s.kind<=22||s.role==='citadel'||!!s.major
 
 // Compare the force actually able to cross in the first wave, not the number
 // of gun crews below. Count guards, ready marksmen, and the captain at home.

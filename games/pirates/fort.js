@@ -1,3 +1,7 @@
+import {stoneTint} from './ashlar.js'
+import {hasRedoubt,landmark,redoubtHeight} from './headlands.js'
+import {floor} from './terrain.js'
+
 // Stable column/course addresses keep damage independent of mesh detail.
 // Plans and their row index are immutable and never enter voyage JSON.
 const plans=new WeakMap()
@@ -13,16 +17,38 @@ export function works(p){
   for(let i=-n;i<=n;i++){
    if(Math.abs(i)<(keep?1:2))continue
    const turret=Math.abs(i)>=n-1
-   const rows=keep?(turret?5+level:4+Math.ceil(level*.5)):turret?4+level:stone?3+(i%2===0?1:0):2
+   const regular=keep?(turret?5+level:4+Math.ceil(level*.5)):turret?4+level:stone?3+(i%2===0?1:0):2
+   const rows=regular+(!keep&&turret?Math.round(redoubtHeight(p)/course):0)
    const key=list.length
    const c={x:i*2,z,stone,rows,key,gun:turret&&Math.abs(i)===n,base:3.45,turret,keep}
    list.push(c);row.set(i,c)
   }
   lines.push({z,row})
  }
- line(p.r*.64,5+level,level>=2)
+ line(p.r*.64,5+level,level>=2||p.id===4)
  if(level>=3)line(p.r*.42,5,true)
  line(p.r*.28-2.4,5,true,true)
+ if(hasRedoubt(p)){
+  // Keep numeric addresses for every existing curtain. Build the enclosed
+  // hill fort afterwards, in independent rows on the raised stone terrace.
+  const at=landmark(p),width=p.id===4?7:6,base=floor(p,at.x,at.z)-.12
+  for(let k=0;k<7;k++){
+   const z=at.z+(3-k)*1.75,row=new Map()
+   for(let i=-width;i<=width;i++){
+    const edge=Math.abs(i),corner=edge>=width-1&&(k<2||k>4)
+    if(k!==0&&k!==6&&edge!==width&&!corner)continue
+    if(!i&&k===6)continue
+    const signal=i===0&&k===0
+    const gun=k===0&&edge===width-1
+    const tower=corner&&k===5&&edge===width-1
+    const rows=(tower?10:corner?7:4)+(p.id===4||level>=4?1:0)
+    const c={x:at.x+i*2,z,stone:true,rows,key:2000+20*k+i+8,base,gun,signal,hill:true,
+      turret:corner,keep:true,tower,outer:k===0||k===6}
+    list.push(c);row.set(i,c)
+   }
+   lines.push({z,row,origin:at.x})
+  }
+ }
  plans.set(p,{level,radius:p.r,list,lines})
  return list
 }
@@ -30,15 +56,18 @@ export const integrity=(p,c,j)=>p.masonry?.[c.key+'/'+j]??100
 export const durability=(p,c,j)=>!c.stone?(j?200:350):c.keep?900:!j?850:c.turret?780:650
 export const mounted=(p,c)=>c.gun&&p.fort>0&&integrity(p,c,c.rows-1)>0
 export function wallAt(p,x,z,y){
- if(Math.abs(x)>21.2||z<p.r*.28-3.75||z>p.r*.64+2.1)return
+ if(z>p.r*.64+2.1)return
+ if(Math.abs(x)>21.2||z<p.r*.28-3.75){
+  if(!hasRedoubt(p)||Math.abs(z+.28*p.r)>7.31)return
+ }
  works(p)
  const walking=y==null
- for(const {z:depth,row} of plans.get(p).lines){
+ for(const {z:depth,row,origin=0} of plans.get(p).lines){
   const dz=z-depth
   if(dz< -1.12||dz>2.05)continue
-  const nearest=Math.round(x/2)
+  const nearest=Math.round((x-origin)/2)
   for(let k=0;k<(walking?2:1);k++){
-   const c=row.get(nearest+(k?Math.sign(x-nearest*2):0))
+   const c=row.get(nearest+(k?Math.sign(x-origin-nearest*2):0))
    if(!c)continue
    if(walking){
     if(Math.abs(c.x-x)>1.19||Math.abs(dz)>1.12)continue
@@ -92,11 +121,15 @@ function release(p,c,j,b,gun,fragment=0){
  const angle=n*2.4
  const size=fragment?.35+n*.008:1
  const y=c.base+(j+.5)*course
+ // Unsupported is not the same as struck. The overhanging face peels
+ // away from its supports while the shot drives the smaller chips inward.
+ const spillFront=c.hill&&c.outer&&!gun&&n%3!==0
+ const kick=spillFront?(c.z>-.28*p.r?1:-1)*(2.58+.088*n+Math.min(1.25,j*.21)):dz*spill
  ;(p.collapse??=[]).push({
   x:c.x+(fragment?.45*Math.sin(angle):0),y,z:c.z+(gun?.38:0),
   vx:dx*spill+Math.sin(angle)*(fragment?4:1.12),vy:fragment?2.6+n*.08:.17,
-  vz:dz*spill+Math.cos(angle)*(fragment?4.3:1.2),size,gun,stone:c.stone,
-  delay:fragment?0:.16+j*.035,spin:(n%2?1:-1)*(.84+n*.074),turn:0,
+  vz:kick+Math.cos(angle)*(fragment?4.3:1.2),size,gun,stone:c.stone,tint:c.stone?stoneTint(c,j):undefined,
+  delay:fragment?0:.16+j*.035,spin:(n%2?1:-1)*(.84+n*.074),spinZ:Math.cos(angle)*1.87,turn:0,yaw:0,tilt:0,
   source:b.source
  })
 }
@@ -142,7 +175,7 @@ export function breakWall(p,hit,b){
   for(let i=0;i<row.length;i++){
    const v=row[i]
    if(h>=v.rows||!integrity(p,v,h)||integrity(p,v,h-1))continue
-   const supports=q=>q&&Math.abs(q.x-v.x)===2&&h<q.rows&&integrity(p,q,h)>35&&integrity(p,q,h-1)>35
+   const supports=q=>q&&Math.abs(Math.abs(q.x-v.x)-2)<.001&&h<q.rows&&integrity(p,q,h)>35&&integrity(p,q,h-1)>35
    if(v.stone&&!v.turret&&supports(row[i-1])&&supports(row[i+1]))continue
    hit.secondary=(hit.secondary||0)+integrity(p,v,h)*durability(p,v,h)/100
    m[v.key+'/'+h]=0;falling++

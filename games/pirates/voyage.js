@@ -1,6 +1,7 @@
+import {admiral,admirals} from './prize-fleet.js'
 import {breach,fightFires} from './hull-damage.js'
 export {breach,hullOverlap} from './hull-damage.js'
-import {dutyCounts} from './duties.js'
+import {dutyCounts,missingHands} from './duties.js'
 import {geography,regionList,coast} from './regions.js'
 import {draft,soundKeel,escapeDirection} from './depth.js'
 // Crown of the Tides • campaign and maritime simulation. Distances are metres.
@@ -40,6 +41,7 @@ for(const [index,stats] of specialists.entries()){
  classes.push({name,rank,tier,cost,length,beam,rows,guns,crew,assaultBerths,musketBerths,boats,
   cruise,agility,hold,armor,role,prizeOnly:!tier,...bonus})
 }
+classes.push(...admirals.map(entry=>entry.hull))
 // Construction premiums apply to new yard orders only. Captured ships
 // retain their appraisal, and existing contracts keep their paid amount.
 const warshipPrices={
@@ -135,7 +137,11 @@ export function spawn(g,kind,x,z,faction=0){
  if(faction&&s.role){
   s.personality=({raider:'Raider',galley:'Boarder',gunship:'Marksman',citadel:'Veteran'})[s.role]
   s.assault=Math.ceil(s.assaultBerths*(s.role==='citadel'?.92:s.role==='gunship'?.35:.72))
-  if(s.role==='citadel'){
+  if(s.major){
+   const captain=admiral(s)
+   s.personality=captain.captain;s.color=captain.colors;s.lair={x,z}
+   s.musketeers=s.musketBerths;s.deckOrder='Guns'
+  }else if(s.role==='citadel'){
    s.musketeers=s.musketBerths;s.deckOrder='Guns';s.lair={x,z}
    s.color=[0x196454,0xb33428,0x31275c][kind-32]
   }
@@ -158,6 +164,7 @@ export function newGame(){
  let enemy=spawn(g,5,94,-112,3);enemy.a=1.6;enemy.name='Red Jack';enemy.patrol=0
  for(let p of g.ports.slice(1)) stationFleet(g,p)
  stationCitadels(g)
+ stationAdmirals(g)
  return g
 }
 // Port tier sets the weight of the flagship. Outlying harbors favor fast
@@ -194,9 +201,16 @@ export const fortressPosts=[23,87,95]
 export function stationCitadels(g){
  if(g.citadelsDeployed)return
  g.citadelsDeployed=true
- for(const [index,id] of fortressPosts.entries()){
-  const p=g.ports[id],kind=32+index,k=classes[kind]
-  if(!p||g.ships.some(s=>s.kind===kind))continue
+ for(const [index,id] of fortressPosts.entries())offshoreGuard(g,id,32+index)
+}
+export function stationAdmirals(g){
+ if(g.admiralsDeployed)return
+ g.admiralsDeployed=true
+ for(const {post,kind} of admirals)offshoreGuard(g,post,kind)
+}
+function offshoreGuard(g,id,kind){
+  const p=g.ports[id],k=classes[kind]
+  if(!p||g.ships.some(s=>s.kind===kind))return
   // Even after a port was conquered in an old save, an enemy sea patrol
   // can still be intercepted offshore. Keep it away from the player's quay.
   for(let i=0;i<72;i++){
@@ -207,9 +221,8 @@ export function stationCitadels(g){
    const ship=spawn(g,kind,x,z,p.faction||5)
    ship.patrol=p.id;ship.a=-angle
    if(!p.owned)ship.guard=p.id
-   break
+   return
   }
- }
 }
 export const flagship=g=>g.ships.find(s=>s.id===g.flag),fleet=g=>g.ships.filter(s=>!s.faction&&!s.sinking&&(g.seat==null||g.seat===(s.owner??0)))
 export const hostile=(g,s)=>s&&g.war.includes(s.faction)
@@ -392,6 +405,13 @@ export function nearestBreach(s,hero){
  return best
 }
 export function damageControl(s,dt,workers,wood,world){
+ // Most of a large fleet is still watertight. Keep wet compartments
+ // draining even when the aggregate flood gauge has already reached zero.
+ if(!s.fire&&!s.localHeat&&!s.holes.length&&!s.fires?.length&&!s.flood&&s.rig===1&&
+    !s.water.some(w=>w!==0)){
+  s.list=0
+  return 0
+ }
  const duty=dutyCounts(s)
  const pumping=duty.split?duty.pumps>0:s.order==='Pumps'
  const repair=duty.split?duty.repair>0:s.order==='Repair'
@@ -423,7 +443,7 @@ export function damageControl(s,dt,workers,wood,world){
   }
  }
  s.list=moment*2.1
- const pumpRate=duty.split?.0025+.0355*clamp(duty.pumps/Math.max(4,s.rows*3)):pumping?.038:repair?.012:.0025
+ const pumpRate=duty.split?.0025+.0355*clamp(duty.pumps/Math.max(4,s.rows*3)):pumping?.0025+.0355*clamp(1-missingHands(s,'pumps')/Math.max(4,s.rows*3)):repair?.012:.0025
  let pump=pumpRate*(1+s.refit[4]*.3)*clamp(s.crew/8,0,1)
  pump*=1-.75*clamp(s.parts?.pumps||0)
  s.flood=clamp(s.flood+dt*(leaks*3/s.water.length-pump))

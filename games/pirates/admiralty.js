@@ -1,3 +1,6 @@
+import {battleEnded,pauseBattle,checkPausedBattle} from './battle-reports.js'
+import {chartHelm} from './sea-orders.js'
+import {relieveWatch,clearPosts} from './watch-bill.js'
 import {watchGrapples} from './grapple-watch.js'
 import {watchCaptain} from './local.js'
 import {safePassage} from './empire.js'
@@ -56,7 +59,7 @@ function economy(g,note){
  }
 }
 // Small sea sectors keep distant fleets out of each captain's scan.
-function sectors(ships){
+export function sectors(ships){
  const bins=new Map(),key=(x,z)=>x+z*1048576
  for(const s of ships){
   let k=key(Math.floor(s.x/500),Math.floor(s.z/500))
@@ -79,7 +82,8 @@ function sectors(ships){
 function captain(g,s,f,dt,neighbors,note,world){
  const ally=!s.faction
  if(s.crew<=0){s.sail=0;return}
- const help=relief(g,s,world.alerts)
+ if(ally&&chartHelm(g,s,f,dt,neighbors,note,world))return
+ const help=ally&&(s.campaignOrder||s.task||s.landing)?null:relief(g,s,world.alerts)
  if(help){
   const {p,attacker}=help
   if(!attacker||dist(s,attacker)>295)navigate(g,s,attacker||pier(p),dt,attacker?110:22)
@@ -130,13 +134,33 @@ function captain(g,s,f,dt,neighbors,note,world){
 // Apply extra navigation/keel steps to the travelling hull only. Weapon
 // timers, other players, storms and the world clock stay at normal speed.
 export function checkTravel(g,note){
- if(!g.fast||safePassage(g))return
- g.fast=false
+ if(g.pausedBattle)checkPausedBattle(g)
+ const course=g.course
+ const travelling=g.fast||course?.departing
+ if(!travelling&&!course?.dispatch)return
  const f=flagship(g)
- if(g.course&&(f.underFireUntil>g.t||f.struckAt>g.t-8||g.invasion)){
-  g.course=null
-  note('Under attack · Take the helm')
- }else if(g.course)note('Travel interrupted · Normal speed')
+ const resuming=course?.resuming&&!g.fast
+ if(course&&(g.invasion||!resuming&&(f.underFireUntil>g.t||f.struckAt>g.t-8))){
+  pauseBattle(g,course)
+  g.fast=false;g.course=null
+  note(g.pausedBattle?'Under attack · Battle course paused':'Under attack · Take the helm')
+  return
+ }
+ if(!travelling)return
+ // A battle can be selected inside the starting patrol perimeter. Keep
+ // that one request until the first stretch of clear sea. Later danger
+ // ends fast sailing normally, so the approach stays at combat speed.
+ if(!g.fast&&course.departing&&course.nextCheck>g.t)return
+ if(safePassage(g)){
+  if(course?.departing){
+   delete course.departing;delete course.nextCheck;delete course.resuming
+   if(!g.fast){g.fast=true;note('Clear water · Sailing ×5')}
+  }
+  return
+ }
+ if(course?.departing)course.nextCheck=g.t+.35
+ if(g.fast&&course)note(course.departing?'Normal speed · ×5 once clear':'Travel interrupted · Normal speed')
+ g.fast=false
 }
 function helmStep(g,f,world,near,dt,note){
  checkTravel(g,note)
@@ -145,12 +169,23 @@ function helmStep(g,f,world,near,dt,note){
   if(g.dock!=null)f.sail=f.speed=f.spin=f.slip=0
   else if(g.course){
    const course=g.course,hunt=world.byId.get(course.hunt),event=world.events.get(course.conflict)
+   if(battleEnded(g,course,event)){
+    g.course=null;g.fast=false;f.sail=0
+    note(course.name+' has ended · Take the helm')
+    continue
+   }
    const target=hunt||event
    if(target){course.x=target.x;course.z=target.z}
+   // A large formation can stretch hundreds of metres from its marker.
+   // Hand over at the near line even if it is neutral. At a siege or
+   // major engagement stop just inside the 350 m launch range so the
+   // captain can pick a flank before running into concentrated fire.
+   const contact=course.dispatch&&event&&dist(f,event)<850&&near.some(b=>
+    b.conflict===event.id&&b.faction&&active(b)&&dist(f,b)<(event.port!=null||event.ships.length>=24?335:215))
    const initial=f.a
    navigate(g,f,course,dt,hunt?185:course.chest!=null?1:10)
    avoidTraffic(g,f,near,dt,initial)
-   if(course.chest==null&&(course.portId!=null?canDock(f,g.ports[course.portId]):dist(f,course)<(hunt?210:event?190:21))){
+   if(contact||course.chest==null&&(course.portId!=null?canDock(f,g.ports[course.portId]):dist(f,course)<(hunt?210:event?190:course.relief!=null?65:21))){
     note('Arrived at '+course.name)
     g.course=null;g.fast=false;f.sail=0
    }
@@ -159,6 +194,54 @@ function helmStep(g,f,world,near,dt,note){
   move(g,f,dt,note)
   g.distance=(g.distance||0)+Math.abs(f.speed)*dt
   checkTravel(g,note)
+ }
+}
+// Keep a compact, transient contact row for each hull. Campaign objects
+// acquire many different shapes over time. Read their bounds once here,
+// and always refresh both ends of a collision before examining the next
+// pair. A stationary pair cannot acquire a new overlap on the second pass.
+const contactRows=new WeakMap()
+function updateBounds(row,pass){
+ const s=row.ship
+ row.x=s.x;row.z=s.z;row.last=pass
+}
+export function resolveTraffic(g,neighbors,pairs,dt){
+ for(const s of g.ships){
+  let row=contactRows.get(s)
+  if(!row){row={ship:s,x:0,z:0,length:0,id:0,last:-1};contactRows.set(s,row)}
+  row.id=s.id;row.length=s.length;updateBounds(row,-1)
+ }
+ for(let pass=0;pass<3;pass++){
+  let touched=false
+  for(const a of g.ships){
+   if(!active(a))continue
+   const A=contactRows.get(a),near=neighbors(a)
+   // Each sector list belongs to just this tick. Preserve its encounter
+   // order so a ship pushed sideways can still strike the next ship.
+   const rows=near.contacts??=near.map(s=>contactRows.get(s))
+   for(let i=0;i<rows.length;i++){
+    const B=rows[i]
+    if(B.id<=A.id||pass&&A.last<pass-1&&B.last<pass-1)continue
+    const limit=(A.length+B.length)*.76
+    if(Math.abs(A.x-B.x)>limit||Math.abs(A.z-B.z)>limit)continue
+    const b=B.ship
+    if(!active(b)||linkedPair(a,b)||pairs.length&&pairs.some(({link,f})=>a===f&&b===link||a===link&&b===f))continue
+    if(collideShips(g,a,b,pass?0:dt)){
+     touched=true
+     resolvePier(g,a);resolvePier(g,b)
+     updateBounds(A,pass);updateBounds(B,pass)
+    }
+   }
+  }
+  for(const {g,link,f} of pairs){
+   if(touched)towGrapple(g,f,link,0)
+   for(const [a,b] of [[f,link],[link,f]]){
+    const shift=resolvePier(g,a)
+    if(shift){b.x+=shift.x;b.z+=shift.z;touched=true}
+   }
+   if(touched){updateBounds(contactRows.get(f),pass);updateBounds(contactRows.get(link),pass)}
+  }
+  if(!touched)break
  }
 }
 export function simulate(g,dt,note,sound,launch){
@@ -206,6 +289,7 @@ export function simulate(g,dt,note,sound,launch){
   const driver=players.length===1?0:watchCaptain(players,s).seat
   const {g,f,link}=helms[driver]
   relieveGunners(s,g.t)
+  if(s.watchLost)relieveWatch(s,g.t)
   if(link&&(s===link||s===f)){s.watchSide=s===link?-g.side:g.side;continue}
   if(s.moored)continue
   if(s.id===g.launchRaid||s.id===g.cutOff||g.cutOff!=null&&s===f){
@@ -230,33 +314,7 @@ export function simulate(g,dt,note,sound,launch){
   if(link)towGrapple(g,f,link,dt)
   towFleet(g,dt,g.note||note)
  }
- // Include both grappled ships in contacts with third parties. Resolve
- // dense clusters again without advancing the clock or repeating damage.
- for(let pass=0;pass<3;pass++){
-  let touched=false
-  for(const a of g.ships){
-   if(!active(a))continue
-   for(const b of neighbors(a)){
-    if(b.id<=a.id)continue
-    const limit=(a.length+b.length)*.76
-    if(Math.abs(a.x-b.x)>limit||Math.abs(a.z-b.z)>limit)continue
-    if(!active(b)||linkedPair(a,b)||pairs.length&&pairs.some(({link,f})=>a===f&&b===link||a===link&&b===f))continue
-    if(collideShips(g,a,b,pass?0:dt)){
-     touched=true
-     resolvePier(g,a);resolvePier(g,b)
-    }
-   }
-  }
-  for(const {g,link,f} of pairs){
-   if(touched)towGrapple(g,f,link,0)
-   // Translate the pair together when a pier stops one of the hulls.
-   for(const [a,b] of [[f,link],[link,f]]){
-    const shift=resolvePier(g,a)
-    if(shift){b.x+=shift.x;b.z+=shift.z;touched=true}
-   }
-  }
-  if(!touched)break
- }
+ resolveTraffic(g,neighbors,pairs,dt)
  shots(g,dt,g.emit)
  for(let p of g.ports){
   if(p.occupation&&(p.fort||!g.ships.some(v=>v.raid===p.id&&v.faction===p.occupation.faction&&active(v)&&dist(v,p)<p.r+125)))delete p.occupation
@@ -282,10 +340,20 @@ export function simulate(g,dt,note,sound,launch){
   }
   if(s.hp<=0||s.flood>=1){
    recordLoss(g,s)
+   clearPosts(s,g.t)
    s.sinking=.001;s.speed=0;evacuate(g,s)
    const openings=s.holes.filter(h=>!h.patched)
    if(openings.length)s.trim=clamp(-openings.reduce((n,h)=>n+h.z,0)/(s.length*.2*openings.length),-1,1)
-   if(dist(s,f)<450){g.emit('sink',{x:s.x,y:2,z:s.z},{x:0,y:1,z:0},1.6);sound.play('sink')}
+   if(dist(s,f)<450){
+    const burning=s.fire>.18||s.fires?.some(f=>f.heat>.35)
+    const powder=!s.split&&s.hp<=0&&(burning||s.parts?.powder>=1||s.flood<.63)
+    const blast=powder?burning?1.16:1:0
+    g.emit('sink',{x:s.x,y:s.deck*.74,z:s.z},
+      {x:0,y:1,z:0,blast,burning,split:s.split,beam:s.beam,len:s.length,deck:s.deck,heading:s.a},
+      clamp(.96+s.beam*.061,1,2.6))
+    sound.play('sink')
+    if(blast)sound.play('powder',.92)
+   }
    if(s.kind===19)g.bossDead=true
    finishHunt(g,s,s.lastHit!=null&&g.t-s.lastHit<100)
    wreck(g,s,note)
@@ -301,6 +369,7 @@ export function simulate(g,dt,note,sound,launch){
   g.flag=next.id;g.link=null;g.dock=null;g.decks=0;g.course=null
   note('Flagship lost  ·  Rescued by '+next.name)
  }
+ if(g.quickBattle)return
  let ch=g.chapter
  while([g.distance>=100,g.kills+g.prizes>0,g.visit.length>1,g.prizes>0,g.bossDead][g.chapter])g.chapter++
  if(ch!==g.chapter){sound.play('victory');g.gold+=300;note('Chapter complete  +300 gold')}

@@ -28,13 +28,13 @@ function build(w,holstered=false){
  function box(c,x,y,z,dx,dy,dz,rx=0,ry=0,rz=0){
   add(new T.BoxGeometry(dx,dy,dz),c,x,y,z,rx,ry,rz)
  }
- function tube(c,x,y,z,r,base,h,rx=0,rz=0,n=10){
+ function tube(c,x,y,z,r,base,h,rx=0,rz=0,n=16){
   add(new T.CylinderGeometry(r,base,h,n),c,x,y,z,rx,0,rz)
  }
  function stone(c,x,y,z,rx,ry=rx,rz=rx){
-  add(new T.IcosahedronGeometry(1,0),c,x,y,z,0,0,0,rx,ry,rz)
+  add(new T.IcosahedronGeometry(1,1),c,x,y,z,0,0,0,rx,ry,rz)
  }
- const trim=w.burn?0xec7e33:w.clip?0xf0c873:w.id==='widow'||w.id==='lastWord'?silver:w.rarity?brass:0xa17f57
+ const trim=w.burn?0xec7e33:w.clip?0xf0c873:w.id==='widow'||w.id==='lastWord'?silver:w.rarity?brass:0xce8b39
  const wood=w.burn?0x521d19:w.clip?0x183442:['blackwater','widow','king'].includes(w.id)?0x301e22:w.rarity>=3?0x65222a:walnut
  const metal=w.rarity>=3?0x28394e:w.rarity?steel:0x686466
  const gem=gems[w.rarity],half=Math.PI/2
@@ -121,6 +121,17 @@ function build(w,holstered=false){
    }
    tube(black,x,0,-L-.005,bore*(flare?2.28:.84),bore*(flare?2.28:.84),.015,half)
   }
+  // Engraved side plate, frizzen, steel spring, ramrod and stepped breech.
+  for(const side of [-1,1]){
+   for(let i=0;i<3;i++)stone(i===1?black:brass,side*.045,-.016,-.095+.049*i,.009,.009,.01)
+   box(trim,side*.032,-.04,-L*.39,.006,.006,L*.59)
+  }
+  tube(steel,0,-.061,-L*.5,.009,.009,L*.77,half)
+  for(const z of [.21,.44,.8])tube(trim,0,-.06,-L*z,.013,.013,.034,half)
+  tube(trim,0,0,.002,bore*1.3,bore*1.32,.022,half)
+  tube(black,0,0,.019,bore*1.16,bore*1.29,.012,half)
+  box(black,.038,.037,-.074,.022,.039,.014,.41)
+  box(brass,.036,.012,-.069,.04,.017,.052)
   box(trim,0,bore+.008,-L*.9,.012,.024,.028)
   box(steel,.044,.035,-.016,.026,.089,.03,-.46)
   box(silver,.044,.069,-.043,.029,.026,.053)
@@ -201,8 +212,9 @@ function build(w,holstered=false){
    const great=w.style==='great',fine=w.id==='rapier',short=['dagger','dual'].includes(w.style)
    const width=great?.083:w.id==='broad'?.063:fine?.016:short?.028:.041
    const curve=w.style==='sword'&&w.id!=='broad'?L*(w.id==='cavalry'?.19:.119):0
-   const edge=w.id==='rustyCutlass'?0xb89370:silver
-   box(trim,0,-.108,0,.049,.035,great?.426:short?.149:.24)
+   const edge=w.id==='rustyCutlass'?0xe8d1a0:silver
+   if(w.style==='sword')tube(trim,0,-.108,0,.014,.017,.204,half)
+   else box(trim,0,-.108,0,.049,.035,great?.426:short?.149:.24)
    if(great){
     tube(leather,0,.212,0,.024,.027,.164)
     stone(trim,0,.306,0,.043)
@@ -214,7 +226,7 @@ function build(w,holstered=false){
     for(const side of [-1,1])stone(gem,side*.038,-.136,0,.021,.047,.042)
    }
    if(fine||w.style==='sword'){
-    add(new T.TorusGeometry(.101,.012,6,16,Math.PI),trim,0,0,0,-half,half,0)
+    add(new T.TorusGeometry(.101,.009,9,24,Math.PI),trim,0,0,0,-half,half,0)
     if(fine)stone(trim,0,-.102,0,.079,.046,.093)
    }
    // A continuous curved outline keeps the polished edge unbroken at the tip.
@@ -236,8 +248,22 @@ function build(w,holstered=false){
     profile.closePath()
     add(new T.ExtrudeGeometry(profile,{depth,bevelEnabled:false,curveSegments:8}),paint,depth/2,-.108,0,0,-half,0)
    }
+   if(w.style==='sword'&&!great){
+    tube(trim,0,-.095,0,.072,.096,.032,0,0,16)
+    tube(brass,0,-.118,0,.082,.082,.013,0,0,16)
+    tube(black,0,-.127,0,.054,.055,.009,0,0,16)
+    for(let j=0;j<16;j++)stone(brass,.092*Math.sin(j*.392699),-.095,.092*Math.cos(j*.392699),.004)
+   }
    bladeFace(width,.018,edge)
-   if(!fine)bladeFace(width*.5,.022,w.rarity>2?metal:0x899da5)
+   if(!fine){
+    bladeFace(width*.81,.021,w.rarity>2?metal:0x8a99ab)
+    bladeFace(width*.56,.022,w.rarity>2?steel:0x728599)
+    bladeFace(width*.31,.023,w.rarity>2?metal:0x94a7b3)
+    if(w.id==='rustyCutlass')for(const side of [-1,1])for(let j=0;j<24;j++){
+     const t=.01+.49*((j*17)%27)/27
+     stone(j%3?0x84634d:0xb58159,side*.011,-.127-t,curve*t*t+.018*Math.sin(17*j),.0014,.012+.008*Math.cos(j),.003+.001*Math.sin(j))
+    }
+   }
    if(w.rarity>=3)for(let i=0;i<7;i++){
     const h=(L-.108)/11,at=(i+1)/11
     box(trim,0,-.108-h*(i+1),curve*at*at,.024,h*.37,width*.23,.54)

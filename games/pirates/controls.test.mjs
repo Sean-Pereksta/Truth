@@ -292,3 +292,34 @@ test('Holding a shared keyboard equivalent across a station change cannot start 
     assert.deepEqual(state.held,new Set([dest[button].key]))
   }
 })
+
+test('At-sea help points to live dispatches and follows the player’s chart, aim and boarding bindings',()=>{
+ const text=controlsPanel({bindings:{m:'l',tab:'r',guard:'x',attack:'z',b:'v'}})
+ assert.match(text,/Press L at the helm and choose Battles/)
+ assert.match(text,/Watch for battles/)
+ assert.match(text,/Sail to battle/)
+ assert.match(text,/map with L or R/)
+ assert.match(text,/open Ship orders and choose Fit fleet/)
+ assert.match(text,/Hold X or the left trigger/)
+ assert.match(text,/Press Z or pull the right trigger/)
+ assert.match(text,/V crosses and L sends them/)
+})
+
+test('A paused battle takes one helm slot on touch, keyboard and the left stick. Crew on foot keep their own controls',()=>{
+ const ctx=voyage(),{g}=ctx
+ g.pausedBattle={key:'e55',name:'Siege of Sugar Bay',flag:g.flag}
+ const map=verify(ctx,'Helm',{10:['6','Resume']})
+ assert.equal(commands(crew(ctx)).actions.some(a=>a.key==='6'),false)
+ const output={}
+ renderHUD((key,value)=>{output[key]=value},ctx,commands(ctx),null)
+ assert.match(output['#controls'],/key:6/)
+ assert.match(output['#controls'],/Resume/)
+ assert.match(output['#compass'],/Paused.*Sugar Bay/)
+ const padInput=new PadState()
+ padInput.read(pad(0),map)
+ const press=padInput.read(pad(0,10),map)
+ assert.equal(press.length,1)
+ g.course={conflict:55,departing:true}
+ const next=verify(ctx,'Helm',{10:['6','Stay slow']})
+ assert.equal(padInput.read(pad(0,10),next).length,0)
+})

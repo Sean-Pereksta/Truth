@@ -1,0 +1,181 @@
+/* One command bar across ship, map, Council and harbor services. */
+:root{
+ --velvet:#061c2c;--sea-ink:#0b3241;--gilt:#f7cc7d;--cream:#fff0ca;
+ --warm-line:#efc47c52;--foam:#80ebd8;--cool-line:#a7ded639
+}
+#panel:not(.chart-open):not([data-page="Tavern"]) section{
+ width:min(990px,100%);border:1px solid #cfad69;
+ background:linear-gradient(130deg,#0c3040f5,#041b2cf9 65%,#092939f4),url("chart-water.webp") 50% / cover;
+ border-radius:11px;box-shadow:0 16px 62px #000a14bd,inset 0 0 0 3px #051d2e
+}
+#panel:not(.chart-open):not([data-page="Tavern"]) article{padding-block:13px 22px;scroll-padding-block:16px}
+#panel [hidden]{display:none!important}
+#panel header.book{
+ --bar-gutter:clamp(10px,1.5vw,19px);
+ display:flex;gap:14px;align-items:center;justify-content:space-between;
+ background:linear-gradient(115deg,#092c3b,#051929);
+ padding:7px var(--bar-gutter);border-bottom:1px solid var(--warm-line);font:17px Georgia,serif;
+}
+#panel .book-main{display:flex;align-items:center;gap:6px;flex:none}
+#panel .book-brand{margin-right:auto;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;letter-spacing:.02em;font:italic 18px Georgia}
+#panel .book-gold{display:flex;align-items:center;gap:3px;color:var(--gilt);font:600 14px system-ui}
+#panel header.book button{
+ display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 13px;height:39px;
+ color:#d7e7df;font:600 14px system-ui;border:1px solid transparent;background:none;box-shadow:none;border-radius:6px;
+}
+#panel header.book span{display:inline;margin:0;letter-spacing:0}
+#panel header.book .helm-icon{width:20px;height:20px;flex:none;color:var(--gilt);margin:0}
+#panel header.book .book-page.selected,#panel header.book button.selected{
+ background:linear-gradient(#f9d998,#e2ad5b);color:#102736;
+ box-shadow:0 2px 4px #01142173,inset 0 0 0 2px #8e612535;border-color:#ffdf96
+}
+#panel header.book .selected svg{color:#122d36}
+#panel header.book .book-icon{padding:0;width:39px;border-color:#ffdb8a38}
+#panel header.book .book-icon span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#panel header.book .resume{background:#153d4d;border-color:#e4b75b99}
+#panel header.book .map-live{border-color:var(--cool-line);color:#a4f8d9}
+#panel header.book .map-live:before{content:'';display:block;width:8px;height:8px;border-radius:50%;border:1px solid var(--foam)}
+#panel header.book .map-live[aria-pressed=true]:before{background:var(--foam);box-shadow:0 0 10px #61f7b9}
+#panel header.book button:not(.selected):hover{background:#164654;color:#fff3bd}
+#panel:not([data-page=Tavern]) nav{
+ background:#03172666;padding:0 12px;gap:0;border-bottom:1px solid var(--warm-line)
+}
+#panel:not([data-page=Tavern]) nav button{
+ background:transparent;border:0;border-radius:0;height:43px;box-shadow:none;
+ font:560 13px system-ui;color:#b6d1d6;white-space:nowrap
+}
+#panel:not([data-page=Tavern]) nav button.on{
+ color:#ffe6a7;background:linear-gradient(transparent,#e9c77814);box-shadow:inset 0 -2px var(--gilt)
+}
+#panel:not([data-page=Tavern]) nav button:hover{color:var(--cream)}
+#panel:not(.chart-open):not([data-page=Tavern]) article button,#locker button{
+ color:#fff1d5;background:linear-gradient(155deg,#184559,#0e3041);
+ border-radius:5px;min-height:38px;padding:7px 12px;border:1px solid #9dcfce48;
+ box-shadow:inset 0 1px #afffed0e,0 2px 3px #03131e45;
+ font:600 13px/1.22 system-ui;transition:background-color .12s,color .12s,border-color .12s;
+}
+#panel:not(.chart-open):not([data-page=Tavern]) article button:is(.active,.on,[aria-pressed=true]),#locker button.on{
+ color:#c1ffed;background:linear-gradient(#166158,#104745);border-color:#77e5c696;box-shadow:inset 0 -2px #64d3b670
+}
+#panel:not(.chart-open):not([data-page=Tavern]) article button:is(.gold,.save,.trade-route),#locker button.gold{
+ background:linear-gradient(#ffdfa1,#e4b469);border-color:#ffdc97;color:#092735;
+ box-shadow:inset 0 0 0 2px #8556262e,0 2px 5px #01142355
+}
+#panel:not(.chart-open):not([data-page=Tavern]) article button:enabled:hover,#locker button:enabled:hover{border-color:var(--gilt);filter:brightness(1.13)}
+#panel:not(.chart-open) article :is(small,.muted){color:#bfd4d6}
+#panel:not(.chart-open) article :is(.row,.cc-item){border-color:#cbdcd91e}
+#panel:not(.chart-open) article h3{color:#f6ce83;letter-spacing:.095em;text-transform:uppercase;font:650 12px/1.5 system-ui}
+#panel:not(.chart-open) article summary{min-height:39px;padding:10px 12px;background:#12405287;border:1px solid #afd6cc2e;border-radius:5px;font:600 14px/1.35 system-ui;color:var(--cream)}
+#panel:not(.chart-open) article details[open]>summary{margin-bottom:9px}
+#panel:not(.chart-open) article details+details{margin-top:5px}
+#panel .cc .yard-berths{top:-13px;background:#09273a}
+#panel :is(.assign-yard,.blueprints){margin-block:8px}
+#panel .ship-banner{
+ position:relative;display:grid;grid-template-columns:1fr 1.25fr 1fr;align-items:center;gap:18px;
+ overflow:hidden;padding:20px 26px;
+ background:linear-gradient(106deg,#00374842,#052735db 40%,#061929ee),url("chart-water.webp") center/cover;
+ border:1px solid #e4bc7191;border-radius:7px;color:var(--cream);
+ box-shadow:inset 0 0 0 3px #04152488
+}
+#panel .ship-banner:after{content:'';position:absolute;inset:4px;border:1px solid #f9d78440;pointer-events:none}
+.ship-banner .ship-plate{width:100%;filter:drop-shadow(0 6px 8px #031624c4)}
+.ship-name h2{text-transform:none;letter-spacing:0;font:italic bold clamp(25px,3vw,40px)/1.1 Georgia,serif;color:#ffdf99;margin:.16em 0 .28em;overflow-wrap:anywhere}
+.ship-name div{font:500 13px system-ui}
+#panel .ship-name small,#panel .log-line small:first-child{font:670 12px system-ui;letter-spacing:.11em;text-transform:uppercase;color:#80ebd8}
+.ship-bars{display:grid;gap:10px}
+.ship-bars>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;font:500 12px system-ui;color:#eef6ed}
+.ship-bars i{display:block;flex-basis:100%;border-radius:3px;background:#000c168f;overflow:hidden}
+.ship-bars u{display:block;height:6px;background:linear-gradient(90deg,#2f9e97,#85edc9)}
+.ship-bars>div:last-child u{background:#ff925e}
+.ship-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+#panel .ship-link{display:flex;align-items:center;text-align:left;gap:10px}
+#panel:not(.chart-open):not([data-page=Tavern]) article button.ship-link{padding:15px 12px;background:linear-gradient(135deg,#15414ffa,#0b283b);border-color:#eac99242}
+#panel .ship-link .helm-icon{flex:none;width:28px;height:28px;color:var(--gilt)}
+#panel .ship-link b{display:block;font:600 17px/1.25 Georgia;color:#ffe5a8}
+#panel .ship-link small{display:block;font:500 12px/1.4 system-ui;margin-top:4px}
+.log-line{display:flex;flex-wrap:wrap;align-items:center;padding-top:14px;gap:10px;border-top:1px solid var(--warm-line)}
+.log-line>div{margin-right:auto}
+#panel .log-line button.save svg{color:inherit}
+.log-line strong{display:block;margin:5px 0;font:500 18px Georgia;color:var(--cream)}
+#panel[data-page=Find] label{position:relative;display:block;margin-bottom:14px}
+#panel[data-page=Find] label svg{position:absolute;left:14px;top:14px;color:#f5cd88}
+#book-search{width:100%;height:48px;user-select:text;font:16px system-ui;padding:10px 12px 10px 46px;background:#031928}
+.finder-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:7px}
+.finder-list button{text-align:left}
+#panel .finder-list button .helm-icon{color:var(--gilt);margin-right:10px}
+#panel .finder-list button:first-of-type{border-color:var(--gilt)}
+
+@media(max-width:960px){
+ #panel .book-brand{display:none}
+ #panel header.book{gap:6px}
+ #panel header.book .book-gold{margin-left:auto;margin-right:8px}
+ #panel .ship-banner{padding:15px 19px;gap:12px}
+ .ship-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #panel:not(.chart-open):not([data-page=Tavern]) article button{font-size:12px;padding:7px 9px}
+}
+@media(max-width:780px),(max-height:460px){
+ #panel:not(.chart-open):not([data-page=Tavern]) section{max-height:100%}
+ #panel header.book{padding:4px 6px}
+ #panel .book-main{gap:3px}
+ #panel header.book button{padding:0 8px;font-size:13px;height:36px}
+ #panel header.book .book-icon{width:36px}
+ #panel:not([data-page=Tavern]) nav{display:flex;flex-wrap:wrap;padding:0 5px}
+ #panel:not([data-page=Tavern]) nav button{padding:5px 3px;font-size:12px;height:36px;min-height:36px;flex:1 1 auto}
+ #panel .ship-banner{grid-template-columns:.72fr 1fr 1fr}
+ #panel .ship-link b{font-size:16px}
+ #panel .ship-link .helm-icon{width:24px;height:24px;margin:0}
+}
+@media(max-width:650px){
+ #panel header.book .book-gold{margin-right:0}
+ #panel header.book .book-page .helm-icon{display:none}
+ #panel .ship-banner{grid-template-columns:.67fr 1fr;gap:14px 8px}
+ #panel .ship-bars{grid-column:1/-1;display:flex}
+ .ship-bars>div{flex:1;font-size:11px;gap:4px}
+ .ship-bars b{display:block;flex-basis:100%}
+ #panel:is([data-page=Council],[data-page=Factions]) nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+ #panel:not(.chart-open):not([data-page=Tavern]) article button.ship-link{display:grid;align-content:start;gap:5px;padding:10px}
+ #panel .ship-link small{margin-top:2px}
+ #panel .ship-link .helm-icon{width:21px;height:21px}
+ .ship-links{gap:5px;margin-block:9px}
+ .ship-name div{font-size:12px}
+ .ship-name h2{font-size:23px}
+ .log-line{gap:6px;padding-top:8px}
+ #panel .log-line strong{font-size:16px}
+ .log-line>div{flex-basis:100%}
+}
+@media(max-width:500px){
+ #panel:not(.chart-open){--gutter:10px;--tap:40px;padding-inline:max(env(safe-area-inset-left),4px) max(env(safe-area-inset-right),4px)}
+ #panel header.book button{padding:0 6px;font-size:12px}
+ #panel header.book .book-gold{font-size:12px;gap:2px}
+ #panel header.book .book-gold .helm-icon{width:14px;height:14px}
+ #panel header.book .map-live{padding:0 5px}
+ #panel header.book .map-live:before,#panel.chart-open header.book .book-gold{display:none}
+ #panel .book-main{gap:1px}
+ #panel header.book .book-icon{width:32px}
+ #panel .book-util{margin-left:auto}
+ #panel .cc .yard-berths{padding:5px 9px}
+ #panel .cc .yard-jobs{max-height:14dvh}
+ #panel:not(.chart-open):not([data-page=Tavern]) article :is(.cc,.stations) button{padding:6px 5px}
+ #panel .cc .domain-tabs button{min-width:0}
+ #panel .ship-banner{padding:12px 14px}
+}
+@media(max-width:390px){
+ #panel header.book .book-gold{display:none}
+ #panel header.book button{padding-inline:5px}
+ #panel:not([data-page=Tavern]) nav button{font-size:11px;padding:4px 2px}
+}
+@media(max-height:460px){
+ #panel:not(.chart-open):not([data-page=Tavern]) article{padding-block:6px 10px}
+ #panel .ship-banner{padding:8px 16px;grid-template-columns:1fr 2fr 1.25fr}
+ #panel .ship-banner .ship-plate{max-height:95px}
+ .ship-links{grid-template-columns:repeat(3,minmax(0,1fr));margin-block:6px}
+ #panel:not(.chart-open):not([data-page=Tavern]) article button.ship-link{padding:7px}
+ .ship-bars{gap:5px}
+}
+
+.captain-bio,.recruit-bio{display:flex;align-items:center;gap:12px}
+.captain-bio>.cc-card,.recruit-bio>.cc-item{flex:1}
+.captain-portrait{display:block;width:69px;aspect-ratio:1;background:url('portraits.webp') 0 0/400% 200%;border-radius:4px;border:1px solid var(--warm-line)}
+.captain-bio .captain-portrait{width:132px;border:3px double #ecd090ad}
+@media(max-width:580px){.captain-bio .captain-portrait{width:82px}.captain-bio{gap:5px}}
+@media(max-width:370px){.captain-bio .captain-portrait{display:none}}

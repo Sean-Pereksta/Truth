@@ -35,6 +35,7 @@ export const missions={
  Bombard:'Break the coastal guns, then withdraw.',
  Blockade:'Keep the approaches under guard for 90 seconds.',
  Patrol:'Defend the port for 90 seconds.',
+ Defend:'Maintain a patrol until recalled. Break off pursuit beyond the perimeter.',
  Scout:'Reach the coast and report on defenses.',
  Trade:'Collect a shipment and deliver it for profit.',
  Salvage:'Collect floating treasure in these waters.',
@@ -173,14 +174,14 @@ export function estimate(g,a,kind,p){
  return {chance,eta}
 }
 const offensive=new Set(['Invade','Bombard','Blockade'])
-export function dispatch(g,a,kind,id){
+export function dispatch(g,a,kind,id,plan={}){
  const c=council(g),ships=squadron(g,a)
  if(!Object.hasOwn(missions,kind)||a.mission||!ships.length||!ships.every(s=>eligible(s,g)))return 'Assign an available squadron first'
  const warrant=kind==='Hunt'&&c.warrants.find(w=>w.id===id)
  const target=warrant&&warrantShips(g,warrant)[0]
  const p=kind==='Hunt'?target:g.ports[id]
  if(!p||kind==='Hunt'&&!hostile(g,p)||offensive.has(kind)&&(!hostile(g,p)||p.owned)||
-   ['Patrol','Trade'].includes(kind)&&hostile(g,p))return 'Invalid destination for this mission'
+   ['Patrol','Trade','Defend'].includes(kind)&&hostile(g,p))return 'Invalid destination for this mission'
  if(kind==='Bombard'&&!p.fort)return 'Defenses are already down'
  const home=homePort(g,ships,kind==='Trade'?p:null)
  if(!home&&kind==='Trade')return 'No other friendly trading partner'
@@ -188,12 +189,20 @@ export function dispatch(g,a,kind,id){
  const m=a.mission={token:++c.serial,kind,name:warrant?.name||p.name,started:g.t,
   home:home?.id,port:warrant?null:id,warrant:warrant?.id,deadline:g.t+Math.max(480,3*eta+240),
   ships:ships.map(s=>s.id),men:hands(ships),earned:0,kills:0,phase:'Under way'}
+ if(kind==='Defend'){
+  m.radius=clamp(plan.radius||320,200,1000)
+  m.pursuit=clamp(plan.pursuit||500,m.radius,1800)
+  delete m.deadline
+ }else if(plan.eta)m.deadline=Math.max(m.deadline,g.t+plan.eta*3+240)
+ if(kind==='Invade')m.hold=plan.hold!==false
  if(kind==='Trade')m.deadline+=Math.ceil(dist(home,p)/4)
  for(const s of ships){
   resetTactics(s)
   s.campaignOrder=m.token
   s.mission='Patrol'
   s.patrol=warrant?(home?.id??0):id
+  if(plan.paths?.[s.id])s.passage=plan.paths[s.id].map(v=>({...v}))
+  if(kind==='Defend')s.guardStation={port:id,radius:m.radius,pursuit:m.pursuit}
   if(kind==='Invade')s.mission='Siege'
   if(kind==='Trade'){
    s.mission='Trade';s.home=home.id;s.boundHome=false;m.earned+=s.earned||0
@@ -202,6 +211,7 @@ export function dispatch(g,a,kind,id){
   if(kind==='Hunt'){s.task='Focus';s.orderTarget=target.id}
   if(kind==='Scout'){s.task='Move';s.station={x:p.x,z:p.z+p.r+175}}
  }
+ dispatchLog(g,a.name+' · Departed',kind+' · '+m.name+' · '+ships.length+' ships',null,p.id)
  return a.name+' · '+kind+' · '+m.name
 }
 function unbind(g,s,m){
@@ -246,7 +256,9 @@ export function conclude(g,a,result,note,detail=''){
  }
  for(const s of assigned){
   unbind(g,s,m)
-  if(won&&p?.owned&&m.kind==='Invade'){s.mission='Patrol';s.patrol=p.id}
+  if(won&&p?.owned&&m.kind==='Invade'&&m.hold!==false){
+   s.mission='Patrol';s.patrol=p.id;s.guardStation={port:p.id,radius:320,pursuit:500}
+  }
  }
  if(m.crates)detail+=' · '+m.crates+' crates · +'+m.recovered+' g recovered'
  const deployed=Math.max(0,m.men-hands(ships))
@@ -259,7 +271,10 @@ function execute(g,a,note){
  const end=(result,detail)=>conclude(g,a,result,note,detail)
  const p=g.ports[m.port]
  if(!ships.length)return end('Interrupted',' · No ships remain under orders')
- const arrived=p&&ships.some(s=>dist(p,s)<=p.r+205)
+ const arrived=p&&ships.some(s=>!s.passage?.length&&dist(p,s)<=Math.max(p.r+205,m.radius||0))
+ if(m.port!=null&&!p)return end('Interrupted',' · Destination lost')
+ const blocked=ships.filter(s=>s.assaultPlan?.blocked)
+ if(blocked.length===ships.length)return end('Retreated',' · '+blocked[0].assaultPlan.blocked)
  if(m.kind==='Invade'&&p.owned)return end(m.landed?'Complete':'Stood down',' · Port secured')
  if(m.kind==='Hunt'){
   const w=c.warrants.find(w=>w.id===m.warrant)
@@ -268,10 +283,25 @@ function execute(g,a,note){
   if(!hostile(g,target))return end('Peace declared')
   for(const s of ships)s.orderTarget=target.id
  }
- if(g.t>m.deadline)return end('Timed out')
- if(offensive.has(m.kind)&&!hostile(g,p)||m.kind==='Trade'&&[p,g.ports[m.home]].some(v=>hostile(g,v))||m.kind==='Patrol'&&hostile(g,p))return end('Treaty changed')
+ if(m.deadline!=null&&g.t>m.deadline)return end('Timed out')
+ if(offensive.has(m.kind)&&!hostile(g,p)||m.kind==='Trade'&&[p,g.ports[m.home]].some(v=>hostile(g,v))||['Patrol','Defend'].includes(m.kind)&&hostile(g,p))return end('Treaty changed')
  const hull=ships.reduce((n,s)=>n+s.hp/s.max,0)/m.ships.length
- if(hull*100<a.retreat)return end('Retreated')
+ if(!ships.some(s=>s.crew>0))return end('Interrupted',' · No sailing crew')
+ if(hull*100<a.retreat)return end('Retreated',' · Falling back to the flagship')
+ if(!m.distress&&hull<Math.max(.4,a.retreat/100+.13)){
+  m.distress=true
+  dispatchLog(g,a.name+' · Distress',m.name+' · '+Math.round(hull*100)+'% strength remaining',note,p?.id)
+ }
+ if(p&&arrived){
+  p.surveyed=true
+  const contact=ships.some(s=>s.guardStation?.target||s.underFireUntil>g.t||s.lastHit>g.t-4)
+  if(contact&&!m.contact&&(!m.lastContact||g.t-m.lastContact>20)){
+   m.lastContact=g.t
+   dispatchLog(g,a.name+' · Contact',m.name+' · '+ships.length+' ships engaged',note,p.id)
+  }
+  m.contact=contact
+  if(m.kind==='Defend')m.phase=contact?'Intercepting':ships.some(s=>s.guardStation?.returning)?'Returning to station':'On station'
+ }
  if(m.kind==='Trade'){
   const coins=ships.reduce((n,s)=>n+(s.earned||0),0)-m.earned
   if(coins>0){
@@ -282,7 +312,14 @@ function execute(g,a,note){
  }
  if(m.kind==='Invade'&&arrived){
   m.landed||=ships.some(s=>s.landedOn===m.token)||!!p.battle?.units.some(u=>ships.some(s=>u.originId===s.id))
-  m.phase=m.landed?'Storming the square':guards(g,p).length?'Fighting the guard fleet':'Launching boats'
+  const wave=g.cuttings?.some(b=>b.goal===p.id&&!b.returning&&m.ships.includes(b.source)&&b.hp>0)
+  const party=p.battle?.units.some(u=>!u.foe&&u.hp>0&&m.ships.includes(u.originId))
+  m.phase=party?'Storming the square':wave?'Landing troops':guards(g,p).length?'Fighting the guard fleet':
+   ships.some(s=>s.assaultPlan&&!s.assaultPlan.covered&&p.fort)?'Suppressing batteries':'Launching boats'
+  if(m.landed&&!wave&&!party&&!ships.some(s=>s.landing||s.passage?.length)){
+   m.failedAt??=g.t
+   if(g.t-m.failedAt>9)return end('Retreated',' · Landing repelled')
+  }else delete m.failedAt
  }
  if(m.kind==='Bombard'&&!p.fort)return end(arrived?'Complete':'Stood down')
  if(m.kind==='Scout'&&arrived)return end('Complete',' · '+Math.round(p.fort)+'% fort · '+guards(g,p).length+' guard ships · '+(p.guardBonus||0)+' reserve troops')

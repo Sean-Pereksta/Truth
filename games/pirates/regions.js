@@ -36,7 +36,7 @@ export function regionList(){
 }
 export function coast(g,s){
  // Quantize only the lookup; precise navigation and hull contacts still use metres.
- const ix=Math.floor(s.x/512),iz=Math.floor(s.z/512),key=ix+':'+iz
+ const ix=Math.floor(s.x/512),iz=Math.floor(s.z/512),key=ix+iz*1048576
  if(!g._grid)Object.defineProperty(g,'_grid',{value:new Map(),configurable:true})
  if(!g._grid.has(key)){
   if(g._grid.size>1024)g._grid.clear()

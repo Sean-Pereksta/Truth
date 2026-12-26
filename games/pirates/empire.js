@@ -1,7 +1,7 @@
 import {patterns} from './mounts.js'
 import {launchSeats} from './launch.js'
 import {manifest,unpack} from './spoils.js'
-import {active,classes,gunWatch,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet,stationCitadels,shipRank} from './voyage.js'
+import {active,classes,gunWatch,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet,stationCitadels,stationAdmirals,shipRank} from './voyage.js'
 
 // Legacy ports keep their IDs. Transfer crew, holdings and local offsets to the new chart.
 export function upgradeVoyage(g){
@@ -29,6 +29,7 @@ export function upgradeVoyage(g){
   g.worldVersion=2
  }
  stationCitadels(g)
+ stationAdmirals(g)
  g.loot??=[];g.fast=false
  // A saved salvo can still be airborne when the voyage resumes.
  for(const b of g.balls||[])if(b.crewDamage){
@@ -178,13 +179,13 @@ export function siegeTarget(g,s,note){
  }
  return defenders.reduce((a,b)=>dist(s,a)<dist(s,b)?a:b)
 }
-export function safePassage(g){
- if(!g.course||g.link||g.dock!=null)return false
+export function safePassage(g,course=g.course){
+ if(!course||g.link||g.dock!=null)return false
  let f=flagship(g)
  if(!active(f)||f.struckAt>g.t-8||f.underFireUntil>g.t||g.invasion||f.fire||f.holes.some(h=>!h.patched))return false
  // Explicit island travel runs until an attack. Keep the wider safety
  // perimeter for hunts and other courses near an enemy fleet.
- if(g.course.portId!=null)return true
+ if(course.portId!=null)return true
  return !g.ships.some(s=>active(s)&&hostile(g,s)&&dist(s,f)<355)&&
   !g.ports.some(p=>hostile(g,p)&&p.fort>0&&dist(p,f)<p.r+200)
 }

@@ -269,7 +269,7 @@ function yard(g,p,s){
       gold(job.paid)+' paid · '+k.crew+' hands signed'+(job.reserve?' · '+job.reserve+' from reserve':''),
       button('Cancel · recover '+gold(refund(job)),'cancel',j))
   })
-  html+='<h3>Legendary hulls</h3><p>Hunt the Sea Kraken, Sea Emperor and Sea God or intercept the three citadels on the Chart. These hulls can only be taken by boarding.</p>'
+  html+='<h3>Legendary hulls</h3><p>Open Council → Wanted to hunt legends, intercept a citadel or track a roaming admiral. Board the vessel to take it alive.</p>'
   html+='<h3>Commission an escort</h3><p>Prices include a full crew and lifeboats on ships with davits. Your '+g.reserve+' reserve sailors take the first berths, saving '+wage+' gold each. Larger yards build heavier warships.</p>'
   classes.forEach((k,i)=>{
     if(k.prizeOnly)return
@@ -657,7 +657,7 @@ export function purchase(g,p,action,index=0){
     const cost=rebuildCost(p)
     if(g.gold<cost)return insufficient
     g.gold-=cost;p.fort=100;delete p.masonry;p.wallRevision=(p.wallRevision||0)+1
-    delete p.collapse;delete p.rubble
+    delete p.collapse;delete p.rubble;delete p.rubbleTTL
     delete p.buildingDamage;p.townRevision=(p.townRevision||0)+1
     return 'Ramparts restored.'
   }

@@ -3,25 +3,24 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071e27"><title>Pirates • Crown of the Tides</title>
 <script type="module" src="/Truth/hub/play-signal.mjs" data-catnmice-game="pirates"></script>
-<link rel="stylesheet" href="admiral.css">
-<link rel="stylesheet" href="atlas.css">
-<link rel="stylesheet" href="hud.css?v=10">
-<link rel="stylesheet" href="menu.css?v=9">
-<link rel="stylesheet" href="locker.css?v=10">
-<link rel="stylesheet" href="guns.css?v=12">
-<link rel="stylesheet" href="conquest.css">
-<link rel="stylesheet" href="impact.css">
-<link rel="stylesheet" href="council.css">
-<link rel="stylesheet" href="captains.css?v=26">
+<link rel="stylesheet" href="admiral.css?v=portroyal6">
+<link rel="stylesheet" href="atlas.css?v=portroyal6">
+<link rel="stylesheet" href="hud.css?v=portroyal6">
+<link rel="stylesheet" href="menu.css?v=portroyal6">
+<link rel="stylesheet" href="locker.css?v=portroyal6">
+<link rel="stylesheet" href="guns.css?v=portroyal6">
+<link rel="stylesheet" href="conquest.css?v=portroyal6">
+<link rel="stylesheet" href="impact.css?v=portroyal6">
+<link rel="stylesheet" href="council.css?v=portroyal6">
+<link rel="stylesheet" href="captains.css?v=portroyal6">
+<link rel="stylesheet" href="navigation.css?v=portroyal6">
+<link rel="stylesheet" href="book.css?v=portroyal6">
+<link rel="stylesheet" href="brass.css?v=portroyal6">
 </head><body>
 <canvas id="ocean"></canvas>
 <div id="title">
  <section>
- <svg width="122" height="101" viewBox="-60 -50 120 100" fill="none" stroke="currentColor">
- <circle r="37"/><circle r="33" stroke-dasharray="1 5"/>
- <path d="M-49 0H49 M0 -46V46 M-31 -31L31 31 M-31 31L31 -31"/>
- <path fill="#0b2932" d="M0 -42L8 -8L40 0L8 8L0 42L-8 8L-40 0L-8 -8Z"/>
- <path fill="currentColor" d="M0 -42L8 -8L0 0ZM40 0L8 8L0 0ZM0 42L-8 8L0 0ZM-40 0L-8 -8L0 0Z"/><circle r="6" fill="#102e32"/></svg>
+ <div class="crest" aria-hidden="true"></div>
  <div class="eyebrow">The Age of Conquest</div>
  <h1>Pirates</h1><h2>Crown of the Tides</h2>
  <div id="welcome"><p>Preparing the fleet…</p></div>
@@ -29,97 +28,153 @@
 </div>
 <div id="hud" hidden>
  <div id="bars" class="shade"></div><div id="compass"></div><div id="tools"></div>
- <div id="callout" role="status"></div><div id="markers"></div><div class="destination" hidden></div><div id="combat"></div><div id="controls"></div>
+ <div id="callout" role="status"></div><div id="prize-ribbon" role="status" hidden></div><div id="markers"></div><div class="destination" hidden></div><section id="battery-aim" aria-label="Broadside sights" hidden></section><div id="combat"></div><div id="controls"></div>
  <div id="motion"></div><div id="move"><button data-key="w">▲</button><button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button></div>
- <button id="send-boats" hidden>Send boats</button><div id="glass"></div><div id="quick"></div>
+ <div id="glass"></div><div id="helm-actions"><div id="quick"></div><button id="send-boats" hidden>Send boats</button></div>
  <div id="reticle"></div><div id="injury"></div></div>
 <div id="panel" hidden><section><header></header><nav></nav><article></article></section></div>
 <div id="toast" role="status"></div>
 <script type="importmap">
 {
   "imports": {
-    "./admiralty.js": "./admiralty.js?v=33",
-    "./armory.js": "./armory.js?v=34",
-    "./batteries.js": "./batteries.js?v=29",
-    "./battle.js": "./battle.js?v=33",
-    "./boat-combat.js": "./boat-combat.js?v=34",
-    "./boarding.js": "./boarding.js?v=29",
-    "./bounties.js": "./bounties.js?v=29",
-    "./brawl.js": "./brawl.js?v=34",
-    "./callouts.js": "./callouts.js?v=29",
-    "./campaign.js": "./campaign.js?v=29",
-    "./captains.js": "./captains.js?v=33",
-    "./coastal-fire.js": "./coastal-fire.js?v=33",
-    "./collapse.js": "./collapse.js?v=29",
-    "./collisions.js": "./collisions.js?v=29",
-    "./combat-pose.js": "./combat-pose.js?v=29",
-    "./command.js": "./command.js?v=29",
-    "./conflicts.js": "./conflicts.js?v=29",
-    "./controls.js": "./controls.js?v=29",
-    "./council.js": "./council.js?v=29",
-    "./crew.js": "./crew.js?v=34",
-    "./depth.js": "./depth.js?v=29",
-    "./diplomacy.js": "./diplomacy.js?v=29",
-    "./drill.js": "./drill.js?v=29",
-    "./duties.js": "./duties.js?v=29",
-    "./empire.js": "./empire.js?v=29",
-    "./fallen.js": "./fallen.js?v=29",
-    "./fencing.js": "./fencing.js?v=29",
-    "./firearms.js": "./firearms.js?v=34",
-    "./flotilla.js": "./flotilla.js?v=29",
-    "./flotsam.js": "./flotsam.js?v=29",
-    "./fort.js": "./fort.js?v=29",
-    "./fx.js": "./fx.js?v=29",
-    "./gear.js": "./gear.js?v=29",
-    "./gunview.js": "./gunview.js?v=29",
-    "./harbor.js": "./harbor.js?v=30",
-    "./horizon.js": "./horizon.js?v=31",
-    "./hull-damage.js": "./hull-damage.js?v=29",
-    "./hud.js": "./hud.js?v=29",
-    "./icons.js": "./icons.js?v=29",
-    "./impact.js": "./impact.js?v=29",
-    "./islands.js": "./islands.js?v=29",
-    "./landfall.js": "./landfall.js?v=29",
-    "./launch-view.js": "./launch-view.js?v=29",
-    "./launch.js": "./launch.js?v=29",
-    "./legends.js": "./legends.js?v=29",
-    "./locker.js": "./locker.js?v=29",
-    "./look.js": "./look.js?v=29",
-    "./marks.js": "./marks.js?v=29",
-    "./mounts.js": "./mounts.js?v=29",
-    "./musketfx.js": "./musketfx.js?v=29",
-    "./notoriety.js": "./notoriety.js?v=29",
-    "./ocean.js": "./ocean.js?v=34",
-    "./orders.js": "./orders.js?v=33",
-    "./ordnance.js": "./ordnance.js?v=33",
-    "./preferences.js": "./preferences.js?v=29",
-    "./quick.js": "./quick.js?v=33",
-    "./raid.js": "./raid.js?v=29",
-    "./regions.js": "./regions.js?v=29",
-    "./reserve.js": "./reserve.js?v=29",
-    "./rigging.js": "./rigging.js?v=29",
-    "./sailing.js": "./sailing.js?v=29",
-    "./salvage.js": "./salvage.js?v=29",
-    "./scenery.js": "./scenery.js?v=29",
-    "./sea.js": "./sea.js?v=29",
-    "./ship.js": "./ship.js?v=31",
-    "./shore-war.js": "./shore-war.js?v=34",
-    "./siege-view.js": "./siege-view.js?v=34",
-    "./sightline.js": "./sightline.js?v=29",
-    "./soldiers.js": "./soldiers.js?v=34",
-    "./sound.js": "./sound.js?v=29",
-    "./spoils.js": "./spoils.js?v=29",
-    "./stations.js": "./stations.js?v=29",
-    "./tactics.js": "./tactics.js?v=29",
-    "./pads.js": "./pads.js?v=29",
-    "./local.js": "./local.js?v=29",
-    "./tavern.js": "./tavern.js?v=29",
-    "./tides.js": "./tides.js?v=33",
-    "./tracers.js": "./tracers.js?v=29",
-    "./traversal.js": "./traversal.js?v=29",
-    "./volunteers.js": "./volunteers.js?v=29",
-    "./voyage.js": "./voyage.js?v=29",
-    "./wall-ray.js": "./wall-ray.js?v=29"
+    "./admiral-art.js": "./admiral-art.js?v=portroyal6",
+    "./admiralty.js": "./admiralty.js?v=portroyal6",
+    "./armory.js": "./armory.js?v=portroyal6",
+    "./ashlar.js": "./ashlar.js?v=portroyal6",
+    "./atlas-plot.js": "./atlas-plot.js?v=portroyal6",
+    "./batteries.js": "./batteries.js?v=portroyal6",
+    "./battery-aim.js": "./battery-aim.js?v=portroyal6",
+    "./battle-reports.js": "./battle-reports.js?v=portroyal6",
+    "./battle-sheet.js": "./battle-sheet.js?v=portroyal6",
+    "./battle.js": "./battle.js?v=portroyal6",
+    "./bilge.js": "./bilge.js?v=portroyal6",
+    "./boarding-command.js": "./boarding-command.js?v=portroyal6",
+    "./boarding-lanes.js": "./boarding-lanes.js?v=portroyal6",
+    "./boarding-pose.js": "./boarding-pose.js?v=portroyal6",
+    "./boarding.js": "./boarding.js?v=portroyal6",
+    "./boat-aim.js": "./boat-aim.js?v=portroyal6",
+    "./boat-combat.js": "./boat-combat.js?v=portroyal6",
+    "./bounties.js": "./bounties.js?v=portroyal6",
+    "./brawl.js": "./brawl.js?v=portroyal6",
+    "./caldera.js": "./caldera.js?v=portroyal6",
+    "./callouts.js": "./callouts.js?v=portroyal6",
+    "./campaign.js": "./campaign.js?v=portroyal6",
+    "./captains.js": "./captains.js?v=portroyal6",
+    "./carving.js": "./carving.js?v=portroyal6",
+    "./chart-cards.js": "./chart-cards.js?v=portroyal6",
+    "./cloudbanks.js": "./cloudbanks.js?v=portroyal6",
+    "./coast-plate.js": "./coast-plate.js?v=portroyal6",
+    "./coastal-fire.js": "./coastal-fire.js?v=portroyal6",
+    "./collapse.js": "./collapse.js?v=portroyal6",
+    "./collisions.js": "./collisions.js?v=portroyal6",
+    "./colors.js": "./colors.js?v=portroyal6",
+    "./combat-pose.js": "./combat-pose.js?v=portroyal6",
+    "./command.js": "./command.js?v=portroyal6",
+    "./conflicts.js": "./conflicts.js?v=portroyal6",
+    "./controls.js": "./controls.js?v=portroyal6",
+    "./council.js": "./council.js?v=portroyal6",
+    "./crew.js": "./crew.js?v=portroyal6",
+    "./defenses.js": "./defenses.js?v=portroyal6",
+    "./depth.js": "./depth.js?v=portroyal6",
+    "./diplomacy.js": "./diplomacy.js?v=portroyal6",
+    "./drill.js": "./drill.js?v=portroyal6",
+    "./duties.js": "./duties.js?v=portroyal6",
+    "./empire.js": "./empire.js?v=portroyal6",
+    "./engraving.js": "./engraving.js?v=portroyal6",
+    "./expedition.js": "./expedition.js?v=portroyal6",
+    "./faces.js": "./faces.js?v=portroyal6",
+    "./fallen-gear.js": "./fallen-gear.js?v=portroyal6",
+    "./fallen.js": "./fallen.js?v=portroyal6",
+    "./fencing.js": "./fencing.js?v=portroyal6",
+    "./fire-lane.js": "./fire-lane.js?v=portroyal6",
+    "./firearms.js": "./firearms.js?v=portroyal6",
+    "./flotilla.js": "./flotilla.js?v=portroyal6",
+    "./flotillas.js": "./flotillas.js?v=portroyal6",
+    "./flotsam.js": "./flotsam.js?v=portroyal6",
+    "./foley.js": "./foley.js?v=portroyal6",
+    "./fort.js": "./fort.js?v=portroyal6",
+    "./fx.js": "./fx.js?v=portroyal6",
+    "./gardens.js": "./gardens.js?v=portroyal6",
+    "./gear.js": "./gear.js?v=portroyal6",
+    "./grapple-watch.js": "./grapple-watch.js?v=portroyal6",
+    "./gunview.js": "./gunview.js?v=portroyal6",
+    "./harbor.js": "./harbor.js?v=portroyal6",
+    "./headlands.js": "./headlands.js?v=portroyal6",
+    "./horizon.js": "./horizon.js?v=portroyal6",
+    "./hud.js": "./hud.js?v=portroyal6",
+    "./hull-damage.js": "./hull-damage.js?v=portroyal6",
+    "./icons.js": "./icons.js?v=portroyal6",
+    "./impact.js": "./impact.js?v=portroyal6",
+    "./islands.js": "./islands.js?v=portroyal6",
+    "./ladders.js": "./ladders.js?v=portroyal6",
+    "./landfall.js": "./landfall.js?v=portroyal6",
+    "./launch-view.js": "./launch-view.js?v=portroyal6",
+    "./launch.js": "./launch.js?v=portroyal6",
+    "./legends.js": "./legends.js?v=portroyal6",
+    "./local.js": "./local.js?v=portroyal6",
+    "./locker.js": "./locker.js?v=portroyal6",
+    "./logbook.js": "./logbook.js?v=portroyal6",
+    "./look.js": "./look.js?v=portroyal6",
+    "./marks.js": "./marks.js?v=portroyal6",
+    "./mounts.js": "./mounts.js?v=portroyal6",
+    "./musketfx.js": "./musketfx.js?v=portroyal6",
+    "./navigator.js": "./navigator.js?v=portroyal6",
+    "./notoriety.js": "./notoriety.js?v=portroyal6",
+    "./ocean.js": "./ocean.js?v=portroyal6",
+    "./orders.js": "./orders.js?v=portroyal6",
+    "./ordnance.js": "./ordnance.js?v=portroyal6",
+    "./pads.js": "./pads.js?v=portroyal6",
+    "./passage.js": "./passage.js?v=portroyal6",
+    "./preferences.js": "./preferences.js?v=portroyal6",
+    "./prize-fleet.js": "./prize-fleet.js?v=portroyal6",
+    "./quick-battle.js": "./quick-battle.js?v=portroyal6",
+    "./quick.js": "./quick.js?v=portroyal6",
+    "./raid-boats.js": "./raid-boats.js?v=portroyal6",
+    "./raid.js": "./raid.js?v=portroyal6",
+    "./regions.js": "./regions.js?v=portroyal6",
+    "./relief-path.js": "./relief-path.js?v=portroyal6",
+    "./reserve.js": "./reserve.js?v=portroyal6",
+    "./rigging.js": "./rigging.js?v=portroyal6",
+    "./rubble.js": "./rubble.js?v=portroyal6",
+    "./sailing.js": "./sailing.js?v=portroyal6",
+    "./salvage.js": "./salvage.js?v=portroyal6",
+    "./scenery.js": "./scenery.js?v=portroyal6",
+    "./sea-orders.js": "./sea-orders.js?v=portroyal6",
+    "./sea-tags.js": "./sea-tags.js?v=portroyal6",
+    "./sea.js": "./sea.js?v=portroyal6",
+    "./settlement.js": "./settlement.js?v=portroyal6",
+    "./ship-plate.js": "./ship-plate.js?v=portroyal6",
+    "./ship.js": "./ship.js?v=portroyal6",
+    "./shore-war.js": "./shore-war.js?v=portroyal6",
+    "./siege-view.js": "./siege-view.js?v=portroyal6",
+    "./sightline.js": "./sightline.js?v=portroyal6",
+    "./signal-wheel.js": "./signal-wheel.js?v=portroyal6",
+    "./sleeves.js": "./sleeves.js?v=portroyal6",
+    "./soldiers.js": "./soldiers.js?v=portroyal6",
+    "./sound.js": "./sound.js?v=portroyal6",
+    "./soundings.js": "./soundings.js?v=portroyal6",
+    "./spindrift.js": "./spindrift.js?v=portroyal6",
+    "./splinter.js": "./splinter.js?v=portroyal6",
+    "./spoils.js": "./spoils.js?v=portroyal6",
+    "./stations.js": "./stations.js?v=portroyal6",
+    "./swell.js": "./swell.js?v=portroyal6",
+    "./tactics.js": "./tactics.js?v=portroyal6",
+    "./tailor.js": "./tailor.js?v=portroyal6",
+    "./tavern.js": "./tavern.js?v=portroyal6",
+    "./terrain.js": "./terrain.js?v=portroyal6",
+    "./tides.js": "./tides.js?v=portroyal6",
+    "./tracers.js": "./tracers.js?v=portroyal6",
+    "./traversal.js": "./traversal.js?v=portroyal6",
+    "./volunteers.js": "./volunteers.js?v=portroyal6",
+    "./voyage.js": "./voyage.js?v=portroyal6",
+    "./wall-ray.js": "./wall-ray.js?v=portroyal6",
+    "./wardrobe.js": "./wardrobe.js?v=portroyal6",
+    "./watch-bill.js": "./watch-bill.js?v=portroyal6",
+    "./watch-draw.js": "./watch-draw.js?v=portroyal6",
+    "./watch-profile.js": "./watch-profile.js?v=portroyal6",
+    "./waterline.js": "./waterline.js?v=portroyal6",
+    "./waves-bank.js": "./waves-bank.js?v=portroyal6",
+    "./wildlife.js": "./wildlife.js?v=portroyal6"
   }
 }
 </script>

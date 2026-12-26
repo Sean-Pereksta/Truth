@@ -7,6 +7,7 @@ import {boardingHands,boardingAssault} from './brawl.js'
 import {gunRange,maxGunRange,sideMode} from './battle.js'
 import {orderSoldiers} from './soldiers.js'
 import {veteranSummary} from './volunteers.js'
+import {badge} from './ship-plate.js'
 import {icon} from './icons.js'
 
 const pct=n=>Math.round(100*clamp(n))+'%'
@@ -14,7 +15,7 @@ const leaksLabel=n=>n?' · '+n+(n===1?' leak':' leaks'):''
 const button=(label,action,on,attr='aria-pressed')=>
  '<button data-do="'+action+'"'+(on==null?'':' '+attr+'="'+on+'"')+(on?' class="on"':'')+'>'+label+'</button>'
 const row=(label,info,actions)=>'<div class="row"><span>'+label+'<small>'+info+'</small></span>'+actions+'</div>'
-const symbols=['port','sail','hammer','swing','leak']
+const symbols=['gun','canvas','mallet','swords','water']
 const shots=['Hull','Rigging','Crew','Fire','Hull · Hit the side squarely inside 100 m for maximum damage',
  'Explosive','Rigging','Waterline · Floods armored hulls','Forts','Close defense','Shrapnel against gun crews']
 
@@ -64,7 +65,7 @@ function watches(s,g){
 }
 
 export function setFireOrder(s,group,mode){
- if(group==='deck')return ['free','hold'].includes(mode)&&orderSoldiers(s,mode)
+ if(group==='deck')return ['free','hold','boats'].includes(mode)&&orderSoldiers(s,mode)
  if(s.kind===20||!['port','starboard'].includes(group)||!['command','auto','hold'].includes(mode))return false
  const side=group==='port'?-1:1
  s.sideOrders??={}
@@ -80,7 +81,8 @@ export function setFireOrder(s,group,mode){
  return true
 }
 
-export function renderOrders(g,s,party,detail){
+export function renderOrders(g,s,party,detail,section){
+ const show=name=>!section||section===name
  const complement=classes[s.kind].crew,holes=s.holes.filter(h=>!h.patched)
  const sides=[-1,1].map(side=>{
   const guns=gunsOnSide(s,side)
@@ -95,20 +97,22 @@ export function renderOrders(g,s,party,detail){
  }
  const hint=s.crew<Math.ceil(complement*.67)?'Recruit at a tavern':
   Object.keys(s.vacancies||{}).length?'Relief gunners on the way':''
- const load=detail==='loads',decks=detail==='decks'
+ const load=detail==='loads',decks=detail==='decks'||section==='Damage'
  const fighters=veteranSummary(s,'assault'),marksmen=veteranSummary(s,'musketeers')
  const rankInfo=summary=>summary?'<small>'+summary+'</small>':''
  let html='<div class="watch-summary'+(fighters||marksmen?' ranked':'')+'"><span>'+icon('crew')+s.crew+' / '+complement+' crew</span>'+
   '<span>'+icon('sword')+(s.assault||0)+' assault'+rankInfo(fighters)+'</span>'+
   '<span>'+icon('musket')+(s.musketeers||0)+(s.musketeers===1?' musketeer':' musketeers')+rankInfo(marksmen)+'</span></div>'
- html+='<div class="stations">'+orders.map((o,i)=>button(icon(symbols[i])+o,'order:'+i,s.order===o)).join('')+'</div>'
+ html+='<div class="stations">'+orders.map((o,i)=>button(badge(symbols[i])+o,'order:'+i,s.order===o)).join('')+'</div>'
  html+='<p aria-live="polite">'+status[s.order]+(hint?' · '+hint:'')+'</p>'
+ if(show('Boarding')){
  if(!g.link)html+=g.target>0||detail==='raid'?boardingPanel(g):
   row('Boarding','Target a ship to send raiders.',button('Choose target','detail:raid',false,'aria-expanded'))
  if(g.link&&!g.incoming&&g.launchRaid==null&&g.cutOff==null)html+=row('Boarding support','Nearby escorts · 250 m',
   button('Reinforce this attack','boarding:supportFleet:1'))
  html+=defencePanel(s,detail==='guard')
- if(s.fires?.length){
+ }
+ if(s.fires?.length&&show('Damage')){
   const sites=s.fires.map(f=>{
    const level=f.level?'Gun deck '+f.level:'Main deck'
    const side=f.x<0?'port':'starboard',part=f.z<-s.length/6?'bow':f.z>s.length/6?'stern':'midships'
@@ -116,6 +120,7 @@ export function renderOrders(g,s,party,detail){
   })
   html+=row('Fire aboard',sites.join('<br>')+'<br>Order Repairs or hold Douse nearby with your blade drawn. Water costs no timber.','')
  }
+ if(show('Guns')||show('Crew')){
  if(s.kind===20){
   const cannon=s.topGuns?.[0]
   const status=cannon?.damage>=1?'Disabled':cannon?.ready>g.t?'Reload · '+Math.ceil(cannon.ready-g.t)+' s':'Ready'
@@ -124,40 +129,42 @@ export function renderOrders(g,s,party,detail){
   '<span>'+name+'<b>'+(total-silent.length)+' / '+total+' guns</b>'+(silent.length?'<em>'+silent.length+' silent</em>':'')+'</span>').join('')+
   '<span>Boarding<b>'+boarding(s,party)+'</b></span></div>'
  html+=row('Top deck','Musketeers, deck cannons and Gatlings. You can still fire a gun yourself.',
-  button('Fire at will','fireOrder:deck:free',s.deckOrder==='Nearest'&&s.musketOrder!=='Hold')+
+  button('Fire at will','fireOrder:deck:free',s.deckOrder==='Nearest'&&s.musketOrder!=='Hold'&&s.soldierOrder!=='boats')+
+  button('Repel boats','fireOrder:deck:boats',s.soldierOrder==='boats')+
   button('Hold fire','fireOrder:deck:hold',s.soldierOrder==='hold'))
- if(s.kind!==20)for(const [side,name,key] of [[-1,'Port','Q'],[1,'Starboard','E']]){
+ }
+ if(show('Guns')&&s.kind!==20)for(const [side,name,key] of [[-1,'Port','Q'],[1,'Starboard','E']]){
   const prefix='fireOrder:'+name.toLowerCase()+':',mode=sideMode(s,side)
   html+=row(name+' cannons · '+key,'Fire at will targets enemy ships in line. Hold fire locks this side.',
    button('On command',prefix+'command',mode==='command')+
    button('Fire at will',prefix+'auto',mode==='auto')+
    button('Hold fire',prefix+'hold',mode==='hold'))
  }
- if(!g.link){
+ if(!g.link&&show('Crew')){
   const boats=g.cuttings?.some(b=>b.search&&b.salvaging)
   const ships=g.ships.some(v=>v.search&&!v.faction)
   html+=row('Floating treasure','Search within 500 m, then return to normal duties.',
     button(ships?'Stop looting':'Loot with escorts',ships?'cmd:StopLoot:0':'cmd:Loot:0',ships)+
     button(boats?'Recall loot boats':'Send loot boats',boats?'cmd:RecallLoot:0':'cmd:LootBoats:0',boats))
  }
- html+=watches(s,g)
- if(s.kind===20){
+ if(show('Crew')||show('Damage'))html+=watches(s,g)
+ if(show('Guns')&&s.kind===20){
   html+=row('Below deck',holes.length+' open breaches',button('Inspect damage','detail:decks',decks,'aria-expanded'))
- }else html+=row(ammo[g.ammo]+' shot',g.decks?'Gun deck '+g.decks:'All gun decks',
+ }else if(show('Guns'))html+=row(ammo[g.ammo]+' shot',g.decks?'Gun deck '+g.decks:'All gun decks',
   button('Ammunition','detail:loads',load,'aria-expanded')+
   button('Gun decks'+leaksLabel(holes.length),'detail:decks',decks,'aria-expanded'))
  const parts=Object.entries(s.parts||{}).filter(([,value])=>value>0)
  const guns=(s.topGuns||[]).filter(v=>v.damage>=1).length
- if(parts.length||guns)html+=row('Component damage',
+ if((parts.length||guns)&&show('Damage'))html+=row('Component damage',
    [...parts.map(([key,value])=>key+' '+pct(value)),...(guns?[guns+' broken deck guns']:[])].join(' · '),
    button('Send carpenters','order:'+orders.indexOf('Repair'),s.order==='Repair'))
- if(decks&&s.kind!==20)html+='<small>Tap Q / E to range. Hold and release for '+(s.rolling?'rolling':'full')+' fire. J changes pattern. Walk to a deck gun and press F to take over. Y on deck changes gunner orders.</small>'
- if(load&&s.kind!==20)html+=ammo.map((a,i)=>!loads(s).includes(i)?'':row(a,shots[i]+' · '+maxGunRange(i)+' m',
+ if(show('Guns')&&decks&&s.kind!==20)html+='<small>Tap Q / E to range. Hold and release for '+(s.rolling?'rolling':'full')+' fire. J changes pattern. Walk to a deck gun and press F to take over. Y on deck changes gunner orders.</small>'
+ if(show('Guns')&&load&&s.kind!==20)html+=ammo.map((a,i)=>!loads(s).includes(i)?'':row(a,shots[i]+' · '+maxGunRange(i)+' m',
   button(i===g.ammo?'Loaded':'Load','ammo:'+i,g.ammo===i))).join('')
  if(decks)html+=deckDetails(g,s,sides,holes)
- html+=row('Gun sights · '+gunRange(s,g.ammo)+' m','Lead the target. [ / ] set range.',
+ if(show('Guns'))html+=row('Gun sights · '+gunRange(s,g.ammo)+' m','Lead the target. [ / ] set range.',
   button('− 25 m','sight:-1')+button('+ 25 m','sight:1'))
- if(s.musketeers)html+=row('Musket orders','Choose a target for the musketeers.',
+ if(show('Guns')&&s.musketeers)html+=row('Musket orders','Choose a target for the musketeers.',
   ['Deck','Ports','Hold'].map((o,i)=>button(['Sailors','Gunports','Hold fire'][i],'marks:'+o,(s.musketOrder||'Deck')===o)).join(''))
  return html
 }

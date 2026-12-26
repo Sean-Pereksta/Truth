@@ -1,3 +1,4 @@
+import {sailToReport} from './battle-reports.js'
 import {active,clamp,classes,dist,flagship,fleet,hostile,point,local} from './voyage.js'
 
 export const shapes=['Line ahead','Line abreast','Wedge','Defensive circle','Encirclement','Escort','Loose','Double line','Screen','Siege arc']
@@ -71,10 +72,16 @@ const targetSignals=new Set(['Attack','Focus','Sails','Board','Capture','Raid','
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 
 export function resetTactics(s){
- if(s.landing&&(s.campaignOrder||s.assaultedPort!=null))delete s.landing
+ delete s.passage;delete s.guardStation;delete s.flankPort;delete s.assaultPlan;delete s.landedOn
+ if(s.landing&&(s.landing.chart||s.campaignOrder||s.assaultedPort!=null))delete s.landing
  delete s.assaultedPort;delete s.area;delete s.waypoints;delete s.campaignOrder;delete s.search
  if(s.previousDeckOrder!=null){s.deckOrder=s.previousDeckOrder;delete s.previousDeckOrder}
  delete s.raidDispatched;delete s.raidLane;delete s.task;delete s.orderTarget;delete s.station;delete s.aiAmmo
+}
+export function fleetMark(f,mark,ships,i){
+ const cols=Math.ceil(Math.sqrt(ships.length)),row=Math.floor(i/cols),len=Math.min(cols,ships.length-row*cols)
+ const step=Math.max(...ships.map(s=>s.length))*1.36+10
+ return point({...mark,a:f.a},((i%cols)-(len-1)/2)*step,row*step)
 }
 export function assign(g,task,release,mark,append=false,list=selected(g)){
  if(!list.length)return 'Select at least one escort'
@@ -113,11 +120,7 @@ export function assign(g,task,release,mark,append=false,list=selected(g)){
   if(task==='Protect'&&s!==ward)s.orderTarget=ward.id
   if(task==='Bombard'||task==='Blockade')s.patrol=post.id
   if(task==='Hold')s.station={x:s.x,z:s.z}
-  if(task==='Move'){
-   const cols=Math.ceil(Math.sqrt(list.length))
-   const row=Math.floor(i/cols),len=Math.min(cols,list.length-row*cols)
-   s.station=point({...mark,a:f.a},((i%cols)-(len-1)/2)*spacing,row*spacing)
-  }
+  if(task==='Move')s.station=fleetMark(f,mark,list,i)
  }
  return orderName(list[0])+' · '+list.length+(list.length===1?' escort':' escorts')
 }
@@ -183,11 +186,9 @@ export function tacticalOrder(g,action,i,release){
  }
  case 'signal':cancelArea(g);return signals[i]?assign(g,signals[i][0],release):'Unknown signal'
  case 'scale':return setView(g,[.25,.52,1][i]||.52)
+ case 'relief':
  case 'intercept':{
-  const e=g.conflicts?.find(e=>e.id===i)
-  if(!e)return 'The fleet has left'
-  g.course={x:e.x,z:e.z,name:e.name,conflict:e.id};g.fast=true
-  return 'Course set for '+e.name
+  return sailToReport(g,(action==='relief'?'p':'e')+i)
  }
  }
 }
