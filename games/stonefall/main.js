@@ -20,6 +20,22 @@ import {pack,Replica,networkDelay} from './sync.js';
 
 const $=id=>document.getElementById(id);
 const profile=loadProfile();
+const stats=$('frameStats');
+// Measure input-to-snapshot turnaround on the guest's own clock. Hosts
+// echo a frame ID only, so this works without synchronizing wall clocks.
+function showStats(r,now){
+  if(!profile.telemetry){stats.hidden=true;r.sampleStart=0;return;}
+  if(!r.sampleStart){r.sampleStart=now;r.frames=0;stats.hidden=true;return;}
+  r.frames++;
+  const elapsed=now-r.sampleStart;
+  if(elapsed<500)return;
+  const ms=elapsed/r.frames;
+  const network=r.replica?
+    (r.inputRtt!=null?'\nInput RTT '+Math.round(r.inputRtt)+' ms':'')+
+    '\nJitter '+Math.round((r.replica.jitter||0)*1000)+' ms':'';
+  stats.textContent=Math.round(1000/ms)+' FPS · '+ms.toFixed(1)+' ms'+network;
+  stats.hidden=false;r.sampleStart=now;r.frames=0;
+}
 const sound=new Soundscape();
 const lobby=new Lobby(profile,act);
 const controls=new Controls(profile,act);
@@ -89,7 +105,7 @@ function start(settings,seats=makeSeats()){
   const me=match.players[party?.id||0];
   const replica=party && (party.managed || !party.isHost)?new Replica(match,true):null;
   round={match,me,replica,seats,history:new Chronicle(match),encore:new Encore(match),countdown:3,paused:false,done:false,elapsed:0,previousY:0,
-    lastCount:4,network:0,events:[],feedback:[],lastFrame:performance.now()};
+    sent:[],lastCount:4,network:0,events:[],feedback:[],lastFrame:performance.now()};
   lobby.close();
   $('menu').hidden=true;
   $('hud').hidden=false;
@@ -137,6 +153,12 @@ function receive(e){
     if(round.replica.receive(e.snapshot)){
       round.countdown=round.replica.countdown;
       round.lastFrame=performance.now();
+      const ack=e.snapshot.acks?.[round.me.id],sent=round.sent[ack%32];
+      if(sent&&sent.seq===ack){
+        const sample=round.lastFrame-sent.time;
+        if(sample>=0&&sample<1000)round.inputRtt=round.inputRtt==null?sample:round.inputRtt*.8+sample*.2;
+        round.sent[ack%32]=null;
+      }
       if(round.match.crystals&&round.match.state.round!==before){
         // The packet with the spawn event can be missed during a side swap.
         round.seats.reset(round.me,weaponSlot(round.me.weapon));
@@ -340,6 +362,8 @@ function advance(r,dt){
     r.drawing=input.fire&&drawing;
     if(send && replica.seq && !(match.crystals&&match.state.intermission)) {
       input.ack=replica.seq;
+      const i=input.ack%32;
+      if(r.sent[i]?.seq!==input.ack)r.sent[i]={seq:input.ack,time:performance.now()};
       party.sendInput(input);
       r.network=networkDelay(r.network,1/30);
     }
@@ -386,6 +410,7 @@ function advance(r,dt){
   if(me.vy>2 && r.previousY<=0)sound.play('jump');
   r.previousY=me.vy;
   hud.update(match,r.seats.looks,r.countdown,dt);
+  showStats(r,performance.now());
   view.localPrediction=r.ghost;
   view.play(match,r.seats.ids,r.seats.looks,dt,profile.layout);
   view.localPrediction=null;

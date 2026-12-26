@@ -10,7 +10,7 @@ import {abilities} from './career.js';
 import {tintOf} from './strokes.js';
 import {attackerTeam,barrier,defender} from './siege.js';
 const teams=['Gold','Crimson'];
-import {inLava,spectate} from './caldera.js';
+import {inLava,lavaHeight,spectate} from './caldera.js';
 import {strains,powers} from './outbreak.js';
 const names={lava:'The Floor Is Lava',dom:'Domination',relic:'Capture the Relic',last:'Last Warrior',duel:'Gladiator Duel',infected:'Infected',race:'Parkour Race',siege:'Siege',zombies:'Rise of the Fallen',team:'Team Deathmatch',ffa:'Deathmatch',hill:'King of the Hill',gun:'Gun Game'};
 const teal='#63efde',red='#ff7562',gold='#f4ca7c';
@@ -111,20 +111,24 @@ function margin(ctx,id,h){
   }
 }
 
-// Bake the fixed plan once per match. All split-screen seats share it, while
-// open gates and barricades still follow the live simulation.
+// Split-screen seats share a plan. On the caldera, refresh it when the
+// flood covers another tread or the outer bridges break.
 const plans=new WeakMap();
 function plan(match,floor){
   const key=match.map.keep?match.map.keep.floors[floor]:match;
-  if(plans.has(key))return plans.get(key);
-  const solids=match.map.keep?match.blocks.filter(b=>b.floor===floor):match.blocks;
+  const tide=match.mode==='lava'?lavaHeight(match):null;
+  const stage=tide===null?0:Math.floor(tide/.3)*2+Number(!!match.bridgesDown);
+  const cached=plans.get(key);
+  if(cached?.stage===stage)return cached;
+  const solids=match.map.keep?match.blocks.filter(b=>b.floor===floor):
+    tide===null?match.blocks:match.blocks.filter(b=>b.h>tide);
   const h=match.map.size/2, canvas=document.createElement('canvas'),gates=[];
   canvas.width=canvas.height=(match.map.size+54)*8;
   const ctx=canvas.getContext('2d');
   ctx.translate(canvas.width/2,canvas.height/2);
   ctx.scale(8,8);
   margin(ctx,match.map.id,h);
-  ctx.fillStyle=({harbor:'#123c51',forge:'#42303c',gardens:'#233f3f',
+  ctx.fillStyle=({harbor:'#123c51',forge:'#42303c',caldera:'#813421',gardens:'#233f3f',
     frost:'#254362',oracle:'#353550',greenwood:'#163e34'})[match.map.id]||'#29394c';
   ctx.fillRect(-h,-h,h*2,h*2);
   ctx.lineWidth=.22;
@@ -166,7 +170,7 @@ function plan(match,floor){
       ctx.fillStyle='#ffdfaa9c';ctx.fillRect(x,z,b.w,.22);ctx.fillRect(x,z,.19,b.d);
     }
   }
-  const result={canvas,gates};
+  const result={canvas,gates,stage};
   plans.set(key,result);
   return result;
 }

@@ -199,6 +199,10 @@ export function warriorSurface() {
       outgoingLight+=edgeLight*smoothstep(.57,.82,graze)*sheen;
       float glint=dot(reflect(-eyeDir,normal),vec3(.35,.84,.415));
       outgoingLight+=metalnessFactor*(.25*smoothstep(.36,.43,glint)+1.75*smoothstep(.89,.93,glint))*vec3(1.,.57,.195);
+      // Overbright glass vertices mark luminous inlays. Keep their colour
+      // in shadow without adding lights or a separate emissive draw.
+      float inlay=step(.875,vMapUv.y)*step(1.4,max(vColor.r,max(vColor.g,vColor.b)));
+      outgoingLight=max(outgoingLight,.78*inlay*vColor.rgb);
       #include <opaque_fragment>`);
   };
   portraits(surface,'heroes');

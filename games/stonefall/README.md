@@ -20,7 +20,7 @@ Select the arena name to view compatible layouts. The ten original arenas measur
 
 Warriors start with 150 HP, rising to 200 with Hercules in Zombies. Ranged attacks deal about 10% less base damage. You can keep sprinting while swinging a melee weapon. The Vanguard Club deals 75 damage per hit against an unguarded opponent without damage reduction.
 
-Balanced warriors walk at 6 m/s and sprint at 8.4 m/s. Tap Slide while moving to carry your momentum for up to 0.65 seconds. Steer with the movement stick or keys. Sprint first for extra distance. Each slide costs 15 stamina and recovers in 1.45 seconds, or 1.05 in Dune Silk. Aqua chevrons mark low shortcuts near each base. Hold the same button to crouch.
+Balanced warriors walk at 6 m/s and sprint at 8.4 m/s. On flat ground they reach full sprint in eight ticks and stop in six. A running mantle carries some forward speed over the lip. Tap Slide while moving to carry your momentum for up to 0.65 seconds. Steer with the movement stick or keys. Sprint first for extra distance. Each slide costs 15 stamina and recovers in 1.45 seconds, or 1.05 in Dune Silk. Aqua chevrons mark low shortcuts near each base. Hold the same button to crouch.
 
 The **Spear** delivers one straight thrust at your crosshair. Its base stats are 106 damage, 4.15 m reach and 0.92 seconds between attacks. For comparison, the standard Club has 79 damage, 2.6 m reach and a 0.49 second cooldown. Aim down at crouched targets. Strafing and Focus never turn a thrust into a swing.
 
@@ -83,13 +83,13 @@ Bots can raid, guard home, screen an approach or escort a carrier. If a rival st
 
 ### The Floor Is Lava
 
-Choose **Play → Change mode → The Floor Is Lava**. This selects Crown of Cinders. Four golden stairways climb five terraces to a nine-metre summit. You can also jump toward a wall while moving forward to pull yourself onto a terrace. The corners provide cover, but they disappear under the flood.
+Choose **Play → Change mode → The Floor Is Lava**. This selects Crown of Cinders. Four stairways rise from the outer runways to a nine-metre summit. Jump across the basalt islands to flank enemies from a corner tower. Watch the eight side bridges. On the normal clock they start cracking at 46 seconds and fall at 54 seconds. Other clocks scale both times. The lava below the paths is dangerous from the start, even while pushes are locked.
 
-Everyone has a throwing stone and a club. Press **Q**, the controller switch button (default **Y**) or the weapon icon to alternate. **1** selects the stone and **2** or **3** selects the club. Armor is cosmetic and loadout bonuses and active abilities are disabled. A stone nudges a rival up to 0.48 m along its flight path. A club pushes up to 1.65 m, or 2 m for a charged swing. Face the attacker and guard to stop the push. Walls absorb the remaining movement. Teammates are immune to attacks.
+Everyone has a throwing stone and a club. Press **Q**, the controller switch button (default **Y**) or the weapon icon to alternate. **1** selects the stone and **2** or **3** selects the club. Armor is cosmetic and loadout bonuses and active abilities are disabled. A stone pushes a rival up to 0.85 m along its flight path. A club pushes up to 2.3 m, or 3.2 m with a charged swing. Face the attacker and guard to stop the push. Walls absorb the remaining movement. Teammates are immune to attacks.
 
 Only lava takes health. Bots can follow the stairs, mantle a flank, throw at exposed targets, press with a club, guard or retreat to safety. The dry part of the summit shrinks toward the centre during the final rise.
 
-**Setup** offers solo competition or teams, a 105, 150 or 210 second clock, and 35, 55 or 85 heat damage per second. At normal speed, warriors are protected for 20 seconds. The flood rises one terrace every 24 seconds at normal speed. Escape within the first 0.48 seconds of contact to avoid burns. The grace period recharges over two seconds out of the lava. The last enemy to move you with a hit gets elimination credit if you die in lava within five seconds. After elimination, follow a surviving teammate or another fighter.
+**Setup** offers solo competition or teams, a 105, 150 or 210 second clock, and 35, 55 or 85 heat damage per second. At normal speed, warriors are protected from attacks for 20 seconds. The flood rises one terrace every 24 seconds at normal speed. Escape within the first 0.48 seconds of contact to avoid burns. The grace period recharges over two seconds out of the lava. The last enemy to move you with a hit gets elimination credit if you die in lava within five seconds. After elimination, follow a surviving teammate or another fighter.
 
 ### Infected
 
@@ -159,7 +159,7 @@ Classic night maps use the same traversal geometry with different atmosphere, st
 
 ### Armor and abilities
 
-In **Warriors → Inspect in 3D**, turn the model, cycle through sets and equip one. Each set has a fitted helmet, breastplate, shoulders, bracers, belt and greaves. Turn the model sideways to see the raised rims, layered plates and inset stones catch the light. Royal requires prestige. Armor bonuses stay off in Gun Game and Parkour Race.
+In **Warriors → Inspect in 3D**, turn the model, cycle through sets and equip one. Each set has a fitted helmet, breastplate, shoulders, bracers, belt and greaves. Turn the model sideways to see the new shoulder profiles, raised helmet ornaments and matching wrist inlays. Cinderplate and Obsidian have luminous seams. Royal requires prestige. Armor bonuses stay off in Gun Game and Parkour Race.
 
 | Set | Effect |
 | --- | --- |
@@ -185,16 +185,16 @@ In **Loadouts**, select **Customize**, choose a slot, then select its current na
 
 | Slot | Variant | Special effect |
 | --- | --- | --- |
-| Stone | Throwing Stone | Push a target back 0.12 m. |
+| Stone | Throwing Stone | Push a target back 0.30 m. |
 | Stone | Obsidian Shard | Drain 6 stamina from a warrior or briefly slow an undead target. |
 | Sling | Sling | A perfect hit briefly staggers the target. |
-| Sling | Heavy Sling | A hit pushes the target back 0.52 m. |
+| Sling | Heavy Sling | A hit pushes the target back 0.85 m. |
 | Stone | Sun Disc | Bounces once off a wall or arena edge. A bounce deals 25% of cast damage without a headshot bonus. A perfect hit refunds up to half the cooldown. |
 | Stone | Frost Orb | A blue aura marks chilled enemies for 1.1 seconds. Fighters move 32% slower and undead move 56% slower. Bosses recover sooner. |
 | Sling | Storm Sling | A perfect release gives a 40% damage bonus. |
 | Sling | Twin Comets | Sends out two projectiles. Perfect timing brings them closer together. |
-| Melee | Club | Quick swings push a target back 0.34 m. |
-| Melee | War Club | A heavy swing pushes a target back 0.68 m and drains 12 stamina. |
+| Melee | Club | Quick swings push a target back 0.65 m. |
+| Melee | War Club | A heavy swing pushes a target back 1.20 m and drains 12 stamina. |
 | Melee | Dawn Maul | The shockwave reaches one nearby enemy for half damage. Only the direct hit pushes. Cover blocks the shockwave. |
 | Melee | Tidebreaker | Restore 18 stamina and reset slide recovery on a hit. |
 | Stone | Ember Seed | Deal 24 base damage and leave a burn that deals 3 damage every half second for 1.5 seconds. Further hits refresh the burn. |
@@ -203,12 +203,12 @@ In **Loadouts**, select **Customize**, choose a slot, then select its current na
 | Stone | Starfall | A perfect release sends out two additional stars at 35% power. |
 | Sling | Daybreak Sling | Gain up to 40% damage over 24 metres. |
 | Melee | Eclipse Hammer | Deal 35% more damage when either fighter is below half health. |
-| Melee | Spear | Thrust at a single target along the crosshair with the strongest push at 1.05 m. |
+| Melee | Spear | Thrust at a single target along the crosshair with a 1.45 m push. |
 | Melee | Dual Daggers | Lunge with a charged attack and strike from behind. |
 | Melee | Battle Axe | Drain stamina and break a weakened guard. |
 | Melee | Halberd | Sweep up to three enemies or focus to thrust. |
 | Stone | Throwing Axes | Throw two axes independently. Recover each where it lands. |
-| Melee | War Hammer | Charge for an area slam. |
+| Melee | War Hammer | Push 1.55 m on a direct hit or charge for an area slam. |
 | Sling | Bow | Hold attack to draw and release for greater range. |
 | Sling | Crossbow | Fire a loaded bolt. Switching away pauses the 1.65-second reload. |
 | Melee | Javelin | Tap to thrust. Hold and release to throw your only javelin. |
@@ -225,7 +225,7 @@ Tap attack to swing or hold without Focus to charge a heavy attack. Taking damag
 
 Direct hits flash where they connect. Head, arm, chest and leg hits have different reactions. Casts rebound off a target, tumble and fade. The spent item can no longer deal damage. The Sun Disc's live bank shot is a separate effect.
 
-Direct melee hits push fighters and undead over 0.15 seconds. Cover stops the push. A hit that pushes a climber away from the ledge breaks their grip. Guards and spawn protection prevent the push.
+Direct melee hits push fighters and undead over 0.15 seconds. Cover stops the push. Follow-up hits have reduced force for 0.45 seconds. A strong charged blow can lift a grounded opponent. Sprinting into a heavy swing adds force outside The Floor Is Lava. A hit that pushes a climber away from the ledge breaks their grip. Within 0.38 seconds of being shoved, face a reachable edge, hold forward and tap Jump to catch it. Guards and spawn protection prevent the push.
 
 ### Highlights and challenges
 
@@ -234,6 +234,10 @@ A decisive elimination can trigger a four-second replay with slow motion. Toggle
 Career keeps the last 30 matches in this browser. Three daily challenges refresh at local midnight. Five weekly challenges refresh on Monday. Completing a set awards bonus XP and laurels. Choose a victory pose, boss title and unlocked podium finish in Warriors. These rewards are cosmetic.
 
 ### Graphics
+
+In **Settings**, tune head bob, movement effects (lean, landing and sprint zoom) and camera shake separately. **Performance display** shows FPS and average frame time. Guests also see snapshot jitter and, with an updated host, the time from sending an input to receiving its acknowledgement. That includes host processing and snapshot scheduling.
+
+**Ambient effects** controls details such as drifting leaves, gulls and ash. Hazard warnings remain visible. The iron gratings over four molten channels in Ashen Forge are safe to walk across. In Crown of Cinders, open lava burns.
 
 The renderer blends positions between 60 Hz simulation ticks while looking and aiming use current input. Footsteps, hand sway and camera movement follow the distance traveled on foot. Aiming reduces bob and sway. Crouching, sliding and sprinting ease in and out. The player and weapon models use the same grips, with slightly fuller fingers and thumbs.
 
@@ -245,7 +249,7 @@ Competitive uses the lighter materials with a higher refresh target. Frame pacin
 
 ### Private rooms
 
-Reload before playing so everyone uses the same version. Private rooms use protocol 17 so a lava host and its guests agree on the fixed equipment, push rules and summit boundary. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between matches to invite more players.
+Reload before playing so everyone uses the same version. Private rooms use protocol 18 so a lava host and its guests agree on the pathways, bridge timing and push rules. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between matches to invite more players.
 
 Private matches load [PeerJS 1.5.5](https://github.com/peers/peerjs/tree/v1.5.5) from jsDelivr on demand and use PeerServer Cloud for signaling. Join people you trust. WebRTC connects devices directly and can disclose network addresses to peers. Restrictive networks can prevent connections. Rooms end when the host leaves. Solo games require no signaling or account.
 

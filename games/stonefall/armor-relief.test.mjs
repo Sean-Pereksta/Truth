@@ -75,3 +75,41 @@ test('only the two padded cuff ends carry visible sleeve fabric',()=>{
     retireModel(unit);
   }
 });
+
+test('gem inlays share a luminous colour across the sleeve, chest and both shoulders',()=>{
+  const silhouettes=new Set();
+  for(const id of [6,11]){
+    const unit=createWarrior(0,2,false,id),hands=createHands(0,id,0);
+    const material=unit.root.getObjectByName('Cuirass').material;
+    let gem;
+    const check=mesh=>{
+      const g=mesh.geometry,{color,uv}=g.attributes;
+      assert.equal(mesh.material,material);
+      assert.equal(g.groups.length,0);
+      let count=0;
+      for(let i=0;i<color.count;i++){
+        if(Math.floor(uv.getY(i)*bands)!==7)continue;
+        const rgb=[color.getX(i),color.getY(i),color.getZ(i)];
+        if(Math.max(...rgb)<1.4)continue;
+        gem??=rgb;
+        assert.deepEqual(rgb,gem);
+        count++;
+      }
+      assert.ok(count>=8);
+      if(mesh.name==='Pauldron'){
+        g.computeBoundingBox();
+        const {min,max}=g.boundingBox;
+        assert.ok(Math.max(-min.x,max.x)>.24&&max.y>.17);
+        silhouettes.add(max.y);
+      }
+    };
+    unit.root.traverse(mesh=>{
+      if(mesh.name==='Pauldron'||mesh.name==='Cuirass')check(mesh);
+    });
+    hands.root.traverse(mesh=>{if(mesh.name==='Bracer')check(mesh);});
+    assert.ok(unit.distant.geometry.index.count/3<3000);
+    retireModel(unit);
+    retireModel(hands);
+  }
+  assert.equal(silhouettes.size,2);
+});

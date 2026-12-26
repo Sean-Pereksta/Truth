@@ -46,7 +46,7 @@ test('all seats use the same two tools, even when a custom kit or restriction is
 });
 
 test('the rock follows its flight direction and a club sweeps farther, with zero damage on host and guest',()=>{
-  for(const [weapon,heavy,push] of [[0,false,.48],[2,false,1.65],[2,true,2]]){
+  for(const [weapon,heavy,push] of [[0,false,.85],[2,false,2.3],[2,true,3.2]]){
     const m=arena(),[p,q]=m.players;
     m.time=30;
     tick(m,heavy?36:1,{weapon,fire:true,charge:heavy});

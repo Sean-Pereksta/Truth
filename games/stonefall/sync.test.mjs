@@ -385,3 +385,16 @@ test('paired comets retain separate identities when reordered, blended and retir
   assert.equal(guest.projectiles.length, 1);
   assert.equal(guest.projectiles[0], b);
 });
+
+test('input receipts echo only recent host frame IDs and malformed arrays are ignored',()=>{
+  const {host,replica,frame}=pair();
+  const first=frame();
+  assert.equal(first.acks,undefined);
+  assert.ok(replica.receive(first));
+  host.step(1/60,[{}, {ack:first.seq}, {ack:9999}, {}]);
+  const second=frame();
+  assert.deepEqual(second.acks,[0,first.seq,0,0]);
+  assert.equal(replica.receive({...second,acks:[0,1,2,9999]}),false);
+  assert.equal(replica.receive({...second,acks:[0,1]}),false);
+  assert.ok(replica.receive(second));
+});

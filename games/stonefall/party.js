@@ -4,8 +4,8 @@ import {cleanBuild} from './build.js';
 import {validKit} from './loadouts.js';
 
 // Room IDs isolate incompatible snapshot layouts before a guest joins.
-// Version 17 requires the fixed lava kit and zero-damage impact rules.
-const PREFIX = 'stonefall-v17-';
+// Version 18 shares the open lava bed, collapsing bridges and updated movement.
+const PREFIX = 'stonefall-v18-';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const OFFLINE = 'Could not reach the room service. Check your connection or play solo.';
 const TIMEOUT = 'Could not connect to the room. Check the code and network, then try again.';

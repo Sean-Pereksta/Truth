@@ -911,8 +911,12 @@ export function skyEffects({root,r,low,key,scene,weather,cursed,port,edge,forge,
   const motes=new T.Points(geometry,mat);
   motes.frustumCulled=false;
   root.add(motes);
-  return (t,m)=>{
+  return (t,m,pressure=0,ambient=true)=>{
     const state=m?.zstate, dust=sand||state?.boss==='The Fallen Pharaoh';
+    // Preserve the chosen weather while dropping incidental motes first.
+    // Keep the storm and boss cues even on the lowest effects budget.
+    motes.visible=rain||dust||ambient;
+    geometry.setDrawRange(0,Math.floor(count*(pressure>=2?.25:pressure?.55:1)));
     const gale=cursed&&port?Math.max(0,Math.sin(t*.32)):0;
     clock.value=t;
     mat.color.set(dust?0xffc870:rain?0xbce1ff:frost?0xecfaff:forge||cursed?0xff7850:0xffdb93);

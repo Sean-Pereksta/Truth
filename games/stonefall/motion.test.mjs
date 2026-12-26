@@ -131,3 +131,23 @@ test('undead turns take the short arc and late-wave speed changes cannot restart
   assert.ok(after.phase>before.phase&&after.phase-before.phase<.105);
   near(z.yaw,-Math.PI+.1);
 });
+
+test('camera lead scales with measured latency, decays on stalls and stays bounded',()=>{
+  const match=new Match({map:getMap('citadel'),count:2,humans:2,seed:2});
+  match.blocks=[];
+  const me=match.players[0];
+  Object.assign(me,{x:0,y:0,z:0,yaw:0,grounded:true});
+  function lead(inputRtt){
+    const r={me,match,lastFrame:0,inputRtt};
+    for(let i=0;i<12;i++)predict(r,{forward:1},step,80);
+    const distance=-r.ghost.z;
+    predict(r,{forward:1},step,203);
+    assert.ok(-r.ghost.z<distance);
+    predict(r,{},step,321);
+    assert.equal(r.ghost,null);
+    return distance;
+  }
+  assert.ok(lead(40)<lead(120));
+  near(lead(200),lead(900));
+  assert.equal(me.z,0);
+});

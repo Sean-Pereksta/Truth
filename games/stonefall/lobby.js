@@ -23,6 +23,9 @@ export function loadProfile(){
     ...restoreLoadouts(old),...restoreSetup({zombieMap:'forsaken',...old}),
     ...restoreCareer(old,Object.keys({...haunted,...playable({mode:'lava'})}),Object.keys(levels)),
     direction:Number.isFinite(old?.direction)?Math.max(0,Math.min(1,old.direction)):1,
+    ambient:old?.ambient!==false,telemetry:old?.telemetry===true,
+    bob:Number.isFinite(old?.bob)?Math.max(0,Math.min(1,old.bob)):1,
+    motion:Number.isFinite(old?.motion)?Math.max(0,Math.min(1,old.motion)):1,
     announcer:old?.announcer!==false,finishers:old?.finishers!==false,
     sensitivity:Math.min(2.5,Math.max(.35,Number(old?.sensitivity)||1)),
     volume:Number.isFinite(old?.volume)?Math.min(1,Math.max(0,old.volume)):.6,
@@ -169,7 +172,7 @@ export class Lobby {
         '<svg aria-hidden="true" viewBox="-'+half+' -'+half+' '+map.size+' '+map.size+'">'+plan+
         marks+'</svg>'+
         '<span><small>'+String(i+1).padStart(2,'0')+' · '+map.size+' × '+map.size+' m</small><b>'+name+'</b>'+
-        (map.tiers?'5 terraces · Four paths to the crown':map.keep?'4 floors · 34 horde ladders':forest?'Treehouses · Crystal Siege':map.checkpoints.length+' checkpoints')+'</span></button>';
+        (map.tiers?'4 stairways · Falling bridges':map.keep?'4 floors · 34 horde ladders':forest?'Treehouses · Crystal Siege':map.checkpoints.length+' checkpoints')+'</span></button>';
     }).join('');
     this.modal('maps','Select arena','<div class="arena-grid">'+list+'</div>');
     for(const el of $('panel').querySelectorAll('[data-arena]'))el.onclick=()=>{
@@ -435,6 +438,10 @@ export class Lobby {
     this.modal(inGame?'inSettings':'settings','Settings',
       (!inGame&&!this.party?'<label>Fighter name<input id="name" maxlength="18" autocomplete="off"></label>':'')+
       (!inGame?select('quality','Graphics',{low:'Performance',medium:'Balanced',high:'Quality',ultra:'Ultra',competitive:'Competitive'}):'')+
+      select('ambient','Ambient effects',{on:'On',off:'Off'})+
+      select('telemetry','Performance display',{on:'On',off:'Off'})+
+      '<label>Head bob<input id="bob" type="range" min="0" max="1" step=".1"></label>'+
+      '<label>Movement effects<input id="motion" type="range" min="0" max="1" step=".1"></label>'+
       '<label>Camera shake<input id="shake" type="range" min="0" max="1" step=".1"></label>'+
       '<label>Look sensitivity<input id="sensitivity" type="range" min=".35" max="2.5" step=".05"></label>'+
       '<label>Sound<input id="volume" type="range" min="0" max="1" step=".05"></label>'+
@@ -448,7 +455,7 @@ export class Lobby {
       '<p><b>Touch</b> · Drag left to move and right to look. Push the stick fully forward to sprint. Hold attack and drag to aim. Tap the crosshair to focus or gear to switch.</p>'+
       '<p><b>Desktop</b> · WASD moves. Mouse or arrows look. Left click or F attacks. Right click or E focuses. Space jumps, Shift sprints, C crouches or slides. Use 1–3 or Q to switch gear, G to defend and V for your ability. Tab shows scores. Esc pauses.</p>'+
       '<p><b>Infected</b> · Tap Use during respawn or spawn protection to cycle available mutations. Power triggers your mutation. Hold forward near a wall during Wall grip.</p>'+
-      '<p><b>The Floor Is Lava</b> · One life. Only lava hurts. Climb the gold stairs or jump to mantle. When the flood starts, use stones to nudge rivals and clubs to shove them off ledges. Hold to charge a stronger swing. Switch with Q, Y or the weapon icon. Face attackers and guard to stop a push.</p>'+
+      '<p><b>The Floor Is Lava</b> · One life. Only lava hurts. Follow the gold stairs or jump to mantle. Leave cracked bridges before they fall. When the flood starts, use stones to push rivals and clubs to shove them off ledges. Hold to charge a stronger swing. Switch with Q, Y or the weapon icon. Face attackers and guard to stop a push.</p>'+
       '<p><b>Slide</b> · Tap C, B or Slide while moving. Steer with movement, or sprint first for a longer slide. Hold to crouch. Look for low passages near each base.</p>'+
       '<p><b>Melee</b> · Tap Attack for a quick swing. Hold, then release to land a heavy blow or throw a Javelin. Getting hit interrupts the windup. Strafe to swing from a side or Focus for a quick overhead. Guard just before contact to parry. Hold to block at stamina cost. Attack while guarding with a shield or sprinting in melee to bash.</p>'+
       '<p><b>Timing</b> · For ranged attacks, hold focus and attack together. Release attack on gold. Jump toward a ledge and hold forward to pull up. Walk into a ladder and hold forward to climb. Pull back to drop.</p>'+
@@ -459,7 +466,7 @@ export class Lobby {
       '<p><b>Forsaken Citadel</b> · R, X or Use buys gates, armor (A) and weapons (W). Walk or jump into an open ladder and hold forward. Use at the top to descend. Armor heals you and raises max HP for this run. Find the hammer (H) beneath the ballroom rose window. Q, Y or the gear button cycles owned weapons.</p>'+
       '<p><b>Zombies</b> · Press R or X at a station. Blessings cycle at shrines. Call for help when down, or hold Interact beside a teammate to revive.</p></details>'+
       primary('done','Done')+(!inGame?'<a class="secondary" href="https://www.catnmice.com/lobby/lobby.html">Cat’N Mice lobby</a>':''));
-    for (const name of ['name','quality','sensitivity','volume','shake']){
+    for (const name of ['name','quality','sensitivity','volume','shake','bob','motion']){
       const el=$(name); if(!el)continue;
       el.value=p[name];
       el.oninput=()=>{
@@ -469,6 +476,11 @@ export class Lobby {
         if(name==='volume')this.action('volume');
         this.refresh();
       };
+    }
+    for(const name of ['ambient','telemetry']){
+      const el=$(name);
+      el.value=p[name]?'on':'off';
+      el.onchange=()=>{p[name]=el.value==='on';save(p);};
     }
     $('direction').value=p.direction;
     $('direction').oninput=()=>{p.direction=+$('direction').value;save(p);};

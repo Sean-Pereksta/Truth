@@ -4,7 +4,7 @@ import * as T from './three.module.js';
 import {ARENAS,getMap} from './maps.js';
 import {Match} from './match.js';
 import {resetMotion} from './movement.js';
-import {ArenaView,StatusEffects,panels,smoothSteps,distantPanels} from './render.js';
+import {ArenaView,StatusEffects,panels,smoothSteps,distantPanels,hordeVisibility} from './render.js';
 import {HordeView} from './fallen.js';
 import {Stroke} from './strokes.js';
 import {createWarrior,createHands,retireModel} from './figures.js';
@@ -270,4 +270,41 @@ test('climbing, guard, crouch, downed and mastery poses keep finite joint transf
     }
     retireModel(model);
   }
+});
+
+test('offscreen warriors get sparse shadow poses and update immediately when any camera turns',()=>{
+  const m=new Match({map:getMap('citadel'),count:2,humans:2,seed:48});
+  const [me,other]=m.players;
+  Object.assign(me,{x:0,y:0,z:0,yaw:0,pitch:0});
+  Object.assign(other,{x:0,y:0,z:16});
+  let updates=0;
+  const unit={root:new T.Group(),update(){updates++;},stroke:{update(){}}};
+  const v=Object.assign(Object.create(ArenaView.prototype),{
+    clock:0,views:[],strikes:[],units:[],quality:'medium',
+    attacks:new Float32Array(2),bumps:new Float32Array(2),falls:new Float32Array(2),
+    tmp:new T.Object3D(),shade:{setMatrixAt(){}},horde:{update(){}},world:{update(){}},
+    arena:{update(){}},model:()=>unit
+  });
+  const tiles=panels(1,'vertical',1280,720);
+  const forward=hordeVisibility([me],[me],tiles);
+  for(let i=0;i<60;i++)v.animate(m,[me],1/60,forward);
+  assert.ok(updates>=8&&updates<=10);
+  assert.ok(unit.offscreen);
+  const before=updates;
+  const both=hordeVisibility([me,me],[me,{yaw:Math.PI}],panels(2,'vertical',1280,720));
+  v.animate(m,[me],1/60,both);
+  assert.equal(updates,before+1);
+  assert.equal(unit.offscreen,false);
+});
+
+test('sustained slow frames reduce cosmetic work before reducing resolution',()=>{
+  const v=Object.assign(Object.create(ArenaView.prototype),{
+    scale:1,elapsed:0,frames:0,fastWindows:0,slowFrames:0,pressure:0,
+    quality:'medium',resize(){}
+  });
+  for(let i=0;i<10;i++)v.adapt(.055);
+  assert.equal(v.pressure,2);
+  assert.equal(v.scale,1);
+  for(let i=0;i<10;i++)v.adapt(.055);
+  assert.ok(Math.abs(v.scale-.82)<1e-6);
 });

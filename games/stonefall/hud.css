@@ -385,3 +385,11 @@
 #hud [data-part=notice].spectate{top:auto;bottom:14%;transform:translateX(-50%);width:auto;max-width:75%;padding:.55em 1.5em}
 #hud [data-part=notice].spectate strong{font-size:clamp(15px,2vw,25px)}
 #hud [data-part=notice].spectate span{font-size:12px}
+
+#frameStats {
+  position:absolute; z-index:12; left:var(--left); top:calc(var(--up) + var(--compass) + 7px);
+  pointer-events:none; white-space:pre-line; text-transform:none; letter-spacing:0;
+  padding:3px 8px; border-radius:4px; background:#07171ed9; color:#b1fff4;
+  font:600 clamp(9px,1.28vw,12px)/1.35 ui-monospace,Consolas,monospace;
+}
+#hud.split #frameStats {top:calc(var(--up) + var(--compass) + 30px)}

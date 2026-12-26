@@ -1,5 +1,5 @@
 import * as T from './three.module.js';
-import {lavaHeight,crownRadius,CROWN_EDGE} from './caldera.js';
+import {lavaHeight,crownRadius,CROWN_EDGE,BRIDGE_FALL} from './caldera.js';
 import {materialFactory} from './surfaces.js';
 
 // The collision plane follows the host clock. Only the shallow ripples,
@@ -63,7 +63,24 @@ export function calderaWorld(scene,map,quality,batch,rand){
       fire.turn((R-2.34)*x,-1,(R-2.34)*z,.41,.18,h-1,0xffc147,6);
     }
   }
-  tile.box(0,-1,0,66,1,66,0x544355);
+  // All spans share two stone batches. Their alternating segments separate
+  // after the warning, with no per-tile objects or draw calls.
+  const spans=[batch(surface('stone')),batch(surface('stone'))];
+  const fissures=batch(new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false}));
+  const falls=batch(new T.ShaderMaterial({
+    uniforms,side:T.DoubleSide,
+    vertexShader:`varying vec2 flow;void main(){
+      flow=uv;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+    fragmentShader:noise+`
+    varying vec2 flow;uniform float t;
+    void main(){
+      float hot=rock(vec2(flow.x*12.,flow.y*1.5+t*4.));
+      float veil=smoothstep(.15,.48,abs(flow.x-.5));
+      vec3 c=mix(vec3(4.,.28+.93*hot,.045),vec3(.42,.027,.009),veil*(1.-.6*hot));
+      gl_FragColor=vec4(c,1.);`+output
+  }));
   for(const b of map.blocks){
     const {x,z,base:y,h,w,d,kind}=b;
     if(kind==='step'){
@@ -71,31 +88,60 @@ export function calderaWorld(scene,map,quality,batch,rand){
       fire.box(x,h-.06,z,w+.012,.039,d+.012,0xffce67);
     }else if(kind==='vent'){
       rock.box(x,y,z,w,h-y,d,0x423449,.8);
-      fire.box(x,h-.16,z,1.75,.065,1.7,0xff7130);
-      tile.box(x,h-.08,z,1.79,.092,1.79,0x8b6452);
+      fire.box(x,h-.16,z,1.48,.065,1.48,0xff7130);
+      tile.box(x,h-.08,z,1.56,.08,1.56,0x8b6452);
+      fire.turn(x,h+.004,z,.53,.38,.018,0xffbb33,8);
+    }else if(kind==='bridge'){
+      const alongX=w>d,dx=alongX?1:0,dz=1-dx;
+      const at=(u,v)=>[x+dx*u+dz*v,h+.009,z+dz*u+dx*v];
+      for(let j=0;j<8;j++){
+        const u=(j-3.5)*1.25;
+        spans[j%2].box(x+dx*u,y,z+dz*u,alongX?1.23:w,h-y,alongX?d:1.23,
+          j%2?0x896454:0x73524b);
+        // Branching fissures cross each seam before the blocks fall.
+        const seam=u+.625;
+        if(j<7)for(const s of [-1,1]){
+          const v=rand()-.5,a=seam-.19-s*.15;
+          fissures.face(at(seam-.04,v),at(seam+.04,v),at(a+.03,s*.76),at(a-.03,s*.76),0xffb326);
+          fissures.face(at(a-.03,s*.76),at(a+.03,s*.76),at(a+.21,s*1.2),null,0xff5b10);
+        }
+      }
     }else{
-      rock.box(0,y,0,w,h-y-.14,d,0x493d55);
-      tile.box(0,h-.14,0,w,.14,d,0x806257);
-      for(const s of [-1,1]){
-        for(const swap of [0,1]){
-          const strip=(along,offset,height,length,thick,depth,batch,color)=>{
-            batch.box(swap?offset:along,height,swap?along:offset,swap?depth:length,thick,swap?length:depth,color);
-          };
-          const edge=s*w/2;
-          strip(0,edge,h-.26,w,.046,.04,fire,0xff9432);
-          for(let a=-w/2+1;a<w/2;a+=2){
-            if(Math.abs(a)<2)continue;
-            strip(a,edge,h-1.8,.24,1.6,.16,rock,0x30263b);
-            strip(a,edge,h-.9,.1,.32,.18,fire,0xffb535);
-          }
-          for(const side of [-1,1]){
-            strip(side*2.07,edge+s*1.45,h-1.8,.14,.07,2.9,fire,0xffbd42);
-            strip(side*2.07,edge-s*.95,h+.004,.11,.012,1.92,fire,0xffd06b);
-          }
+      rock.box(x,y,z,w,h-y-.21,d,0x39303f);
+      tile.box(x,h-.21,z,w,.21,d,kind==='islet'?0xab6946:0x88695c);
+      fire.box(x,h-.27,z,w+.024,.045,d+.024,0xff9329);
+      if(h<1)continue;
+      for(const s of [-1,1])for(const swap of [false,true]){
+        const length=swap?d:w,edge=s*(swap?w:d)/2;
+        const at=(u,v,Y)=>[x+(swap?v:u),Y,z+(swap?u:v)];
+        // Leave the stairs clear. An exposed scupper midway down each side
+        // spills into the same moving lava plane as the distant waterfalls.
+        const exposed=kind==='landing'&&(swap?Math.abs(z)>Math.abs(x):Math.abs(x)>Math.abs(z));
+        if(exposed){
+          const a=edge+s*.09;
+          falls.face(at(-.37,a,map.bed),at(.37,a,map.bed),at(.31,a,h-.29),
+            at(-.31,a,h-.29),0xffffff,1,h-.29-map.bed);
+          tile.box(...at(0,edge,h-.47),swap?.31:1.12,.28,swap?1.12:.31,0x74433b);
+        }
+        for(const dir of [-1,1]){
+          const u=dir*(length/2-.56);
+          rock.box(...at(u,edge,y),.21,h-y-.29,.21,0x322338);
+          fire.box(...at(u,edge,h-.99),.13,.36,.24,0xff8a1c);
+        }
+      }
+      if(kind==='islet'||kind==='tower'){
+        for(const s of [-1,1]){
+          fire.box(x+s*(w/2-.16),h+.005,z,.065,.01,d-.25,0xffc75e);
+          fire.box(x,h+.005,z+s*(d/2-.16),w-.25,.01,.065,0xffc75e);
         }
       }
     }
   }
+  const spanMeshes=spans.map(parts=>parts.finish(root,true));
+  const seams=fissures.finish(root,false);
+  seams.name='Bridge warning';
+  for(const span of spanMeshes)span.name='Bridge slabs';
+  falls.finish(root,false);
   // A compass rose cut into the upper landing.
   for(let i=0;i<32;i++){
     const at=(a,r)=>[Math.sin(a)*r,9.012,Math.cos(a)*r],a=i*Math.PI/16,b=(i+1)*Math.PI/16;
@@ -119,11 +165,20 @@ export function calderaWorld(scene,map,quality,batch,rand){
       #ifdef CROWN
       p+=depth*vec2(.4,.7);
       #endif
+      #ifdef LIGHT
+      p+=.27*vec2(sin(p.y+t*.4),cos(p.x-t*.37));
+      #else
       p+=.51*vec2(rock(p+t*.14),rock(p.yx-t*.17));
+      #endif
       p+=vec2(.072,-.08)*t;
+      #ifdef LIGHT
+      float grain=rock(p*2.63);
+      float n=rock(p)*.73+.27*grain;
+      #else
       float n=rock(p)*.63+.25*rock(p*2.63)+.12*rock(p*6.4);
-      float crack=abs(n-.51);
       float grain=rock(p*19.);
+      #endif
+      float crack=abs(n-.51);
       vec3 c=mix(vec3(.024,.008,.019),vec3(.36,.026,.006),grain*(1.-smoothstep(.07,.32,crack)));
       c+=vec3(3.,.19,.004)*exp(-crack*19.);
       c+=vec3(3.,1.52,.13)*exp(-crack*58.);
@@ -131,8 +186,9 @@ export function calderaWorld(scene,map,quality,batch,rand){
       c+=vec3(4.,1.5,.1)*exp(-edge*12.);
       #endif
       gl_FragColor=vec4(c,1.);`+output;
-  const lava=new T.Mesh(new T.PlaneGeometry(110,110,low?48:160,low?48:160),new T.ShaderMaterial({
-    side:T.DoubleSide,uniforms,
+  const defines=low?{LIGHT:1}:{};
+  const lava=new T.Mesh(new T.PlaneGeometry(110,110,low?48:112,low?48:112),new T.ShaderMaterial({
+    side:T.DoubleSide,uniforms,defines,
     vertexShader:`uniform float t,level;varying vec2 uvw;
       void main(){uvw=position.xy;vec3 p=vec3(uvw.x,level+.032*sin(t*2.+uvw.x)*cos(t+uvw.y),uvw.y);
       gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
@@ -148,7 +204,7 @@ export function calderaWorld(scene,map,quality,batch,rand){
       depth=1.-position.y;
       gl_Position=projectionMatrix*modelViewMatrix*vec4(uvw.x,9.1-depth,uvw.y,1.);
     }`,
-    defines:{CROWN:1},fragmentShader:moltenSurface
+    defines:{...defines,CROWN:1},fragmentShader:moltenSurface
   }));
   rim.frustumCulled=false;rim.visible=false;root.add(rim);
   const geometry=new T.BufferGeometry(),seeds=[];
@@ -190,12 +246,21 @@ export function calderaWorld(scene,map,quality,batch,rand){
       }`}));
     vapor.frustumCulled=false;root.add(vapor);
   }
-  return {key,sky,update(t,m,pressure=0){
+  return {key,sky,update(t,m,pressure=0,ambient=true){
     clock.value=t;level.value=m?lavaHeight(m):-.4;
+    const age=m?m.time*150/m.duration-BRIDGE_FALL:-BRIDGE_FALL;
+    seams.visible=age>=-8&&age<0;
+    if(seams.visible)seams.material.color.setScalar((1+age/10)*(1.65+.62*Math.sin(t*11)));
+    for(let i=0;i<spanMeshes.length;i++){
+      const span=spanMeshes[i];
+      span.position.y=age>0?-(i?14:25)*age*age:0;
+      span.visible=span.position.y+3.6>=level.value-.06;
+    }
     const dry=m?crownRadius(m):CROWN_EDGE;
     rim.visible=dry<CROWN_EDGE&&level.value<9.14;
     rim.material.uniforms.dry.value=dry;
-    if(vapor)vapor.visible=!pressure&&level.value>=0.&&level.value<9.;
+    if(vapor)vapor.visible=ambient&&!pressure&&level.value>=0.&&level.value<9.;
+    ash.visible=ambient;
     ash.geometry.setDrawRange(0,pressure?150:seeds.length/3);
     sky.intensity=1.45+.09*Math.sin(t*3)+Math.max(0,level.value)*.055;
   },dispose(){

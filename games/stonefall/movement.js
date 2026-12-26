@@ -5,7 +5,7 @@ import {weaponSlot} from './loadouts.js';
 // All heights are measured from a player's feet. A block fills [base, h].
 // Rocks, floors and hanging platforms use the same solid for movement and sight.
 const R=.38, HEIGHT=1.9, STEP=.35, EPS=1e-6;
-const WARRIOR_PACE=1.2, WARRIOR_RESPONSE=1.12, SLIDE_TIME=.65, SLIDE_COST=15;
+const WARRIOR_PACE=1.2, AIR_RESPONSE=1.12, SLIDE_TIME=.65, SLIDE_COST=15;
 // The body and pose use the same normalized time in local and remote views.
 export const LEDGE_LIP=.60, LADDER_LIP=.8, ZOMBIE_GRIP=.10, ZOMBIE_LIP=.70;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -74,13 +74,13 @@ const covers=(b,x,z)=>!b.disabled && x>b.x0-R+EPS && x<b.x1+R-EPS &&
 const overlaps=(b,y,h)=>y<b.h-EPS && y+h>(b.base??0)+EPS;
 
 export function canStand(match,x,y,z,h=HEIGHT) {
-  if (Math.max(Math.abs(x),Math.abs(z))>match.edge-R+EPS || y<0) return false;
+  if (Math.max(Math.abs(x),Math.abs(z))>match.edge-R+EPS || y<(match.map?.bed??0)-EPS) return false;
   for (const b of nearBlocks(match,x,z))
     if (covers(b,x,z) && overlaps(b,y,h)) return false;
   return true;
 }
 export function floorAt(match,x,z,ceiling=Infinity) {
-  let y=0;
+  let y=match.map?.bed??0;
   for (const b of nearBlocks(match,x,z))
     if (b.h>y && b.h<=ceiling+EPS && covers(b,x,z)) y=b.h;
   return y;
@@ -171,7 +171,7 @@ function startSlide(match,p,duck,moving,scale) {
   p.slide=SLIDE_TIME;
   p.slideCooldown=p.armor===4 && match.mode!=='gun' && match.mode!=='race' && match.mode!=='lava' ? 1.05 : 1.45;
   // Keep speed in base units so slows and boosts still apply mid-slide.
-  p.slideSpeed=Math.min(p.passives.sprint*1.78,p.speed/scale+5.3);
+  p.slideSpeed=Math.min(p.passives.sprint*1.88,p.speed/scale+5.3+.65*p.momentum);
   p.momentum=0;
   noise(p,.55);
 }
@@ -360,6 +360,9 @@ function climb(match,p,f,dt) {
     p.grounded=true;
     p.landing=.1;
     p.momentum=.45;
+    if(c.exitX!=null&&f>.1&&c.hang===1.25){
+      p.vx=c.exitX;p.vz=c.exitZ;p.speed=Math.hypot(p.vx,p.vz);
+    }
     noise(p,.3);
   }
 }
@@ -419,10 +422,14 @@ export function walk(p,input,dt) {
     const dx=(c*r-s*f)/length, dz=(-s*r-c*f)/length;
     const zombie=undead(p);
     if(!zombie){
-      p.lateJump=p.grounded?.085:Math.max(0,(p.lateJump||0)-dt);
+      p.lateJump=p.grounded?.10:Math.max(0,(p.lateJump||0)-dt);
       p.queuedJump=jump?.12:Math.max(0,(p.queuedJump||0)-dt);
     }
-    const takeoff=!zombie && p.queuedJump>0 && p.lateJump>0 && !p.slide && !p.stun;
+    // After a shove, turn back and press jump to catch a reachable lip.
+    // Reuse the mantle sweep and stamina cost. This grants no upward velocity.
+    if(!zombie&&!p.grounded&&!p.push&&p.queuedJump>0&&this.time-p.shovedAt<=.38)
+      p.jumpWindow=Math.max(p.jumpWindow,.09);
+    const takeoff=!zombie && p.queuedJump>0 && p.lateJump>EPS && !p.slide && !p.stun;
     if(takeoff)p.lateJump=p.queuedJump=0;
     // Route intent permits a roof approach but never launches a zombie
     // into an ordinary jump before its feet reach the wall.
@@ -433,7 +440,13 @@ export function walk(p,input,dt) {
       const allowDeck=input.climb || input.jump;
       const target=ladderAt(this,p,dx,dz,allowDeck) || (grab && ledge(this,p,dx,dz,allowDeck));
       if (target && canPay(p,target.cost)) {
+        // Cache forward momentum through short mantles, never a ladder or hang.
+        if(!zombie&&!target.ladder&&!p.slide&&target.kind!=='grab'){
+          const carry=Math.min(3.6,Math.max(0,p.vx*dx+p.vz*dz)*.55);
+          target.exitX=dx*carry;target.exitZ=dz*carry;
+        }
         p.climb=target;
+        p.queuedJump=0;
         p.climbProgress=0;
         p.jumpWindow=0;
         pay(p,target.cost);
@@ -463,12 +476,21 @@ export function walk(p,input,dt) {
       const speed=p.downed ? 1.35 : (p.sprint ? sprint : walk+carry) *
         (p.crouch && !prone(p) ? .53 : p.aim ? .63 : 1)*scale;
       const pace=speed*(1-Math.max(0,p.landing-.1)*2);
-      // Preserve the time to reach full stride and reverse direction at the faster pace.
-      const response=p.isZombie || p.downed ? 1 : WARRIOR_RESPONSE;
-      const accel=dt*response*(p.grounded ? 49 : p.momentum>.3 && f<.1 ? 6 : 23);
+      // The same response time applies to diagonal and axial movement.
+      // Keep the old airborne steering and creature/crawl acceleration.
+      const runner=p.grounded&&!p.isZombie&&!p.downed;
+      const response=p.isZombie||p.downed?1:AIR_RESPONSE;
+      const accel=dt*response*(p.grounded?49:p.momentum>.3&&f<.1?6:23);
       let slidePace=0;
       if (p.slide) {
         slidePace=steerSlide(p,dx,dz,scale,dt);
+      } else if(runner){
+        const ax=dx*pace-p.vx,az=dz*pace-p.vz;
+        const braking=!(f||r)||p.vx*dx+p.vz*dz<0;
+        const limit=Math.max(p.speed||0,pace,(braking?sprint:walk)*scale)*dt/(braking?.10:.12);
+        const blend=Math.min(1,(limit+EPS)/Math.max(Math.hypot(ax,az),EPS));
+        p.vx+=ax*blend;
+        p.vz+=az*blend;
       } else {
         p.vx=approach(p.vx,dx*pace,accel);
         p.vz=approach(p.vz,dz*pace,accel);

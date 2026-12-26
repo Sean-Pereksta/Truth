@@ -31,8 +31,8 @@ const clamp = (a,lo,hi) => Math.min(hi,Math.max(lo,a));
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const angle = a => Math.atan2(Math.sin(a),Math.cos(a));
 const lavaGear={
-  0:{...WEAPONS[0],damage:0,push:.48},
-  2:{...WEAPONS[2],damage:0,push:1.65}
+  0:{...WEAPONS[0],damage:0,push:.85},
+  2:{...WEAPONS[2],damage:0,push:2.30}
 };
 const windupTime={22:.14,26:.18,29:.12,30:.16};
 function empty(p,id){
@@ -142,6 +142,22 @@ function shove(p,q,metres,flight) {
   }
   q.push={x:metres*(d?dx/d:-Math.sin(p.yaw)),z:metres*(d?dz/d:-Math.cos(p.yaw)),left:1,dx:0,dz:0};
   return q.push;
+}
+
+// A flurry of hits cannot repeatedly launch a fighter or cancel the
+// remainder of a stronger push. A clean hit is back to full force at 450 ms.
+function strikePush(m,p,q,metres,flight,charged){
+  const recovery=clamp((m.time-(q.shovedAt??-1))/.45,0,1);
+  const distance=metres*(.52+.48*recovery);
+  if(q.push&&distance<Math.hypot(q.push.x,q.push.z)*q.push.left**2)return;
+  const push=shove(p,q,distance,flight);
+  if(!push)return;
+  q.shovedAt=m.time;
+  if(charged&&recovery===1&&q.grounded&&!q.isZombie&&!q.downed&&distance>=1.8){
+    // A low arc, integrated by ordinary gravity and ceiling collision.
+    q.vy=1.85;q.grounded=false;q.lateJump=0;
+  }
+  return push;
 }
 
 function stepImpact(m,q,dt) {
@@ -338,7 +354,7 @@ export class Match {
       javelin:1,boomerang:1,hook:1,reload:1,loads:{},pickup:0,pickupWeapon:0,windup:0,
       cast:null,contact:null,autoSwap:0,
       vx:0,vy:0,vz:0,speed:0,hp:maxHp,maxHp,cooldown:0,shield:1.5,respawn:0,swing:-1,
-      active:0,guard:0,guardWait:0,guardAt:null,axes:2,refill:0,buffer:0,charge:0,chargeLock:false,firing:false,strikeStyle:null,guardHeld:false,parried:-100,perfect:0,stun:0,chill:0,burn:0,push:null,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
+      active:0,guard:0,guardWait:0,guardAt:null,axes:2,refill:0,buffer:0,charge:0,chargeLock:false,firing:false,strikeStyle:null,guardHeld:false,parried:-100,perfect:0,stun:0,chill:0,burn:0,push:null,shovedAt:-1,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
       brain:{think:this.random()*.13, way:null, target:-1, seen:false,
         wait:0,errorX:0,errorY:0,strafe:p.role%2 ? -1 : 1, shift:0}
     });
@@ -776,12 +792,8 @@ export class Match {
     if(lava){
       // No health damage, even on a headshot, guard break or charged attack.
       // Use the direction at impact if a rock's owner has moved since release.
-      const metres=heavy?2:lavaGear[weapon].push;
-      const current=q.push;
-      if(!current||metres>=Math.hypot(current.x,current.z)*current.left**2){
-        const push=shove(p,q,metres,flight);
-        if(push){push.by=p.id;push.weapon=weapon;}
-      }
+      const push=strikePush(this,p,q,heavy?3.2:lavaGear[weapon].push,flight,heavy);
+      if(push){push.by=p.id;push.weapon=weapon;}
       p.hits++;
       this.events.push({type:'hit',by:p.id,target:q.id,weapon,x,y,z,headshot:false,damage:0,hp:q.hp});
       return;
@@ -800,8 +812,11 @@ export class Match {
       p.hits++;
       if(p.active&&p.ability==='siphon')heal(p,Math.round(damage*.15));
       if(damage>0&&!q.shield&&this.isEnemy(p,q)){
-        if(melee&&p.strikeStyle==='bash'&&damage<q.hp){shove(p,q,1.48);q.stun=.25;}
-        else if(WEAPONS[weapon].push&&damage<q.hp)shove(p,q,WEAPONS[weapon].push*(heavy?1.65:1));
+        if(melee&&p.strikeStyle==='bash'&&damage<q.hp){strikePush(this,p,q,1.48);q.stun=.25;}
+        else if(WEAPONS[weapon].push&&damage<q.hp){
+          const force=heavy?(p.sprint?1.85:1.65):1;
+          strikePush(this,p,q,WEAPONS[weapon].push*force,flight,heavy);
+        }
         if(weapon===5||weapon===3){
           q.stamina=Math.max(0,q.stamina-(weapon===5?12:6));
           q.rest=Math.max(q.rest,.55);
@@ -944,6 +959,8 @@ export class Match {
       // Only validated codes cross the network. Stats always come from the
       // host's table. A change after round start waits for the next spawn.
       const request=inputs[p.id];
+      // Echo only an actual recent snapshot ID for the guest's input timer.
+      if(request?.ack&&this.sentFrames?.[request.ack%16]?.seq===request.ack)p.ack=request.ack;
       if(request?.build&&this.mode!=='gun'&&this.mode!=='lava'){
         p.nextBuild=cleanBuild(request.build);
         if(this.map.keep)p.nextBuild.armor=p.armor;
