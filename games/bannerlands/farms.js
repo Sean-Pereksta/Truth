@@ -59,14 +59,14 @@ export function villageOwner(g,v,team,requireSecure=true){
 
 // An immutable footprint index keeps construction checks local even when the
 // AI scans every buildable tile of the largest map.
-export function farmFootprint(g,x,y){
+export function farmFootprint(g,x,y,scenery=false){
   const key=g.farms?.[0];
   if(!key)return false;
   let index=reserved.get(key);
   if(!index){
     index=new Map();
     for(const p of [...g.farms,...farmVillages(g)]){
-      for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){
+      for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){
         const cell=(Math.floor(p.y)+j)*g.W+Math.floor(p.x)+i;
         if(!index.has(cell))index.set(cell,[]);
         index.get(cell).push(p);
@@ -75,7 +75,13 @@ export function farmFootprint(g,x,y){
     reserved.set(key,index);
   }
   const plots=index.get(Math.floor(y)*g.W+Math.floor(x));
-  if(plots)for(const p of plots)if((p.x-x)**2+(p.y-y)**2<4)return true;
+  if(plots)for(const p of plots){
+    const dx=x-p.x,dy=y-p.y;
+    if(!scenery){if(dx*dx+dy*dy<4)return true;}
+    // Include the fence corners and allow for crowns projecting back
+    // over the near side of the field. Construction rules remain unchanged.
+    else if(Math.abs(dx-dy)<4.15&&dx+dy> -3.8&&dx+dy<5.1&&Math.max(Math.abs(dx),Math.abs(dy))<3.25)return true;
+  }
   return false;
 }
 
@@ -87,7 +93,16 @@ export function placeFarms(g){
     const p={x:t.x+.5,y:t.y+.5};
     if(g.castles.some(k=>distance(k,p)<100)||g.objectives.some(o=>distance(o,p)<64))continue;
     if(!g.buildingGround('keep',p.x,p.y))continue;
-    p.bias=(t.terrain==='grass'?0:2)+t.variation;
+    // Rank the whole fenced field, not just the mill's center tile.
+    // Retain fallback sites on narrow maps so each capital gets its farms.
+    let rough=0;
+    for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){
+      const ground=g.tiles[(t.y+j)*g.W+t.x+i];
+      if(ground.terrain==='forest'||ground.terrain==='water'||ground.terrain==='mountain')
+        rough+=Math.abs(i)<2&&Math.abs(j)<2?1:.3;
+    }
+    p.rough=rough;
+    p.bias=(t.terrain==='grass'?0:2)+t.variation+rough*2;
     p.gap=Infinity;
     grid[t.y*g.W+t.x]=p;
     candidates.push(p);
@@ -114,7 +129,7 @@ export function placeFarms(g){
     let best,cost=Infinity;
     for(const p of candidates){
       if(p.gap<100)continue;
-      const d=Math.sqrt(distance(p,h)),v=Math.abs(d-12)+p.bias+Math.hypot(p.x-g.W/2,p.y-g.H/2)*.07;
+      const d=Math.sqrt(distance(p,h)),v=(d>=19?100:0)+Math.abs(d-12)+p.bias+Math.hypot(p.x-g.W/2,p.y-g.H/2)*.07;
       if(v<cost){cost=v;best=p;}
     }
     if(best){
@@ -133,7 +148,7 @@ export function placeFarms(g){
       const points=offsets.map(([dx,dy])=>grid[key+dy*g.W+dx]);
       if(points.some(q=>!q||q.gap<49))continue;
       if(offsets.some(([dx,dy])=>!g.isWalkable(p.x+dx/2,p.y+dy/2)))continue;
-      triplets.push({p,points});
+      triplets.push({p,points,rough:points.reduce((total,q)=>total+q.rough,0)});
       break;
     }
   }
@@ -154,7 +169,7 @@ export function placeFarms(g){
       const {p,points}=t;
       if(p.gap<100||points.some(q=>q.gap<49))continue;
       const edge=Math.min(p.x,p.y,g.W-p.x,g.H-p.y);
-      const v=Math.min(p.gap,edge*edge*1.6,350)-p.bias*12-distance(p,patron)*.42;
+      const v=Math.min(p.gap,edge*edge*1.6,350)-p.bias*12-distance(p,patron)*.42-t.rough*22;
       if(v>best){best=v;selected=t;}
     }
     if(!selected)break;

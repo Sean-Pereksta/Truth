@@ -8,7 +8,7 @@ import {TurnArt} from './turn-art.js';
 import {LevyRenderer,levyKit,drawFolkPortrait} from './levy-art.js';
 import {folkKit} from './folk-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
-import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew,drawEngineLivery} from './siege-art.js';
+import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew,drawEngineLivery,crewActivity} from './siege-art.js';
 import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonLift,dragonWing,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
 import {flightFrames} from './dragon-flight.js';
@@ -173,6 +173,35 @@ function prepareFlightArt(frames){
   return {arrow:sprite('arrow',22),bolt:sprite('bolt',16),heavy:sprite('bolt',26),
     sling:sprite('rock',5),rock:sprite('rock',10),boulder:sprite('rock',15),shadow,
     firepot:Array.from({length:8},(_,i)=>sprite('firepot',9,i/8))};
+}
+
+// Light the painted alpha, never the surrounding transparent rectangle.
+// This runs once per cached sprite, including the distant scenery atlas.
+function lightRelief(c,x,y,w,h,foliage=false){
+  c.save();
+  c.globalCompositeOperation='source-atop';
+  const light=c.createLinearGradient(x,y,x+w*.84,y+h);
+  light.addColorStop(0,foliage?'#ffe6a549':'#ffe2a841');
+  light.addColorStop(.43,'#ffedbf00');
+  light.addColorStop(.68,foliage?'#102e3728':'#29334016');
+  light.addColorStop(1,foliage?'#08232794':'#181b3266');
+  c.fillStyle=light;c.fillRect(x,y,w,h);
+  c.restore();
+}
+function canopy(sprite,w,h,variant){
+  const image=makeCanvas(192,224),c=image.getContext('2d');
+  c.scale(2,2);c.translate(48,100);
+  // Project the crown silhouette onto the ground away from the light.
+  c.save();c.transform(.76,0,-.29,-.115,0,0);
+  c.drawImage(sprite,-48,-100,96,112);c.restore();
+  c.globalCompositeOperation='source-in';c.fillStyle='#12232156';c.fillRect(-48,-100,96,112);
+  c.globalCompositeOperation='source-over';
+  ellipse(c,1,0,w*.29,4,'#14201f65');
+  const lift=variant%3===0?4:2;
+  polygon(c,[[-3,1],[-1,-14],[1,-14],[3,1]],'#443526');
+  line(c,-1.4,0,-.6,-10,'#997240',1);
+  c.drawImage(sprite,-48,-100-lift,96,112);
+  return image;
 }
 
 export class Renderer{
@@ -431,6 +460,7 @@ export class Renderer{
       for(let i=0;i<data.length;i+=4){if(data[i+3]<30)continue;const r=data[i],g=data[i+1],b=data[i+2],blue=b-Math.max(r,g);if(blue>12&&b>r*1.12&&b>g*1.05){const shade=clamp(b/175,.2,1.25),mix=clamp(blue/42,.3,.95);data[i]=r*(1-mix)+Math.min(255,target[0]*shade)*mix;data[i+1]=g*(1-mix)+Math.min(255,target[1]*shade)*mix;data[i+2]=b*(1-mix)+Math.min(255,target[2]*shade)*mix;}}
       c.putImageData(pixels,0,0);
     }
+    lightRelief(c,0,0,sprite.width,sprite.height);
     this.campaignSprites.set(key,sprite);return sprite;
   }
   async loadTroops(src='./assets/troops-atlas.png'){
@@ -810,11 +840,15 @@ export class Renderer{
     const key=type+'|'+(f.house?'house:'+f.house:color);if(this.structureSprites.has(key))return this.structureSprites.get(key);
     const a=makeCanvas(280,320),c=a.getContext('2d',{willReadFrequently:true});c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
     c.drawImage(f.image,f.left,f.top,f.width,f.height,(70-f.drawWidth/2)*2,(146-f.drawHeight)*2,f.drawWidth*2,f.drawHeight*2);
-    if(f.house){this.structureSprites.set(key,a);return a;}
+    const finish=()=>{
+      lightRelief(c,140-f.drawWidth,292-f.drawHeight*2,f.drawWidth*2,f.drawHeight*2);
+      this.structureSprites.set(key,a);return a;
+    };
+    if(f.house)return finish();
     const pixels=c.getImageData(0,0,a.width,a.height),data=pixels.data;
     const target=/^#[0-9a-f]{6}$/i.test(color)?[parseInt(color.slice(1,3),16),parseInt(color.slice(3,5),16),parseInt(color.slice(5,7),16)]:[125,180,220];
     for(let i=0;i<data.length;i+=4){if(data[i+3]<16)continue;const r=data[i],g=data[i+1],b=data[i+2],blue=b-Math.max(r,g);if(blue>9&&b>r*1.1&&b>g*1.04){const shade=clamp(b/148,.14,1.18),mix=clamp(blue/38,.3,1);data[i]=r*(1-mix)+Math.min(255,target[0]*shade)*mix;data[i+1]=g*(1-mix)+Math.min(255,target[1]*shade)*mix;data[i+2]=b*(1-mix)+Math.min(255,target[2]*shade)*mix;}}
-    c.putImageData(pixels,0,0);this.structureSprites.set(key,a);return a;
+    c.putImageData(pixels,0,0);return finish();
   }
   async loadTerrain(groundSrc='./assets/ground-textures.png',propsSrc='./assets/terrain-props.png'){
     this.terrainReady=false;const load=src=>new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('The terrain artwork could not be loaded.'));queueArtwork(im,src);});
@@ -938,7 +972,14 @@ export class Renderer{
   }
   landsPropSprite(kind,variant=0){
     const f=this.landsFrames?.[kind];if(!f)return null;const key='lands|'+kind+'|'+variant;if(this.treeSprites.has(key))return this.treeSprites.get(key);
-    const size=kind==='mountain'?[72+variant%3*8,70+variant%4*9]:kind==='woodland'?[68,72]:kind==='waymarker'?[22,34]:kind==='pass'?[60,48]:[66,42],scale=Math.min(size[0]/f.width,size[1]/f.height),w=f.width*scale,h=f.height*scale,a=makeCanvas(192,224),c=a.getContext('2d');c.scale(2,2);c.translate(48,100);if(variant%2)c.scale(-1,1);if(kind==='mountain')c.filter='saturate(.62) brightness('+(variant%3===0?.72:variant%3===1?.87:1)+')';c.drawImage(f.image,f.left,f.top,f.width,f.height,-w/2,-h+3,w,h);this.treeSprites.set(key,a);return a;
+    const size=kind==='mountain'?[72+variant%3*8,70+variant%4*9]:kind==='woodland'?[68,72]:kind==='waymarker'?[22,34]:kind==='pass'?[60,48]:[66,42],scale=Math.min(size[0]/f.width,size[1]/f.height),w=f.width*scale,h=f.height*scale,a=makeCanvas(192,224),c=a.getContext('2d');c.scale(2,2);c.translate(48,100);if(variant%2)c.scale(-1,1);if(kind==='mountain')c.filter='saturate(.62) brightness('+(variant%3===0?.72:variant%3===1?.87:1)+')';c.drawImage(f.image,f.left,f.top,f.width,f.height,-w/2,-h+3,w,h);
+    if(kind==='woodland'){
+      if(variant%2)c.scale(-1,1);
+      lightRelief(c,-w/2,3-h,w,h,true);
+      const stand=canopy(a,w,h,variant);
+      this.treeSprites.set(key,stand);return stand;
+    }
+    this.treeSprites.set(key,a);return a;
   }
   setTerrainAtlases(ground,props){
     const gw=ground.naturalWidth||ground.width,gh=ground.naturalHeight||ground.height,pw=props.naturalWidth||props.width,ph=props.naturalHeight||props.height;
@@ -957,6 +998,12 @@ export class Renderer{
     if(!this.terrainReady)return null;const key=kind+'|'+variant;if(this.treeSprites.has(key))return this.treeSprites.get(key);const f=this.propFrames[kind]||this.propFrames.pine;
     const sizes={pine:[51,74],oak:[69,64],rock:[39,24]},size=sizes[kind]||sizes.pine,scale=Math.min(size[0]/f.width,size[1]/f.height),w=f.width*scale,h=f.height*scale,a=makeCanvas(192,224),c=a.getContext('2d');
     c.scale(2,2);c.translate(48,100);if(variant%2)c.scale(-1,1);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.drawImage(f.image,f.left,f.top,f.width,f.height,-w/2,-h,w,h);
+    if(kind==='pine'||kind==='oak'){
+      if(variant%2)c.scale(-1,1);
+      lightRelief(c,-w/2,-h,w,h,true);
+      const crown=canopy(a,w,h,variant);
+      this.treeSprites.set(key,crown);return crown;
+    }
     this.treeSprites.set(key,a);return a;
   }
   groundTileSprite(kind,variant=0){
@@ -1030,6 +1077,25 @@ export class Renderer{
     const highland=['highlands','mountain-crown'].includes(g.landscape?.id),
       river=['riverlands','four-rivers','twin-lakes','coast'].includes(g.landscape?.id),crags=highland&&this.highlandCrags;
     if(crags)placeHighlandCrags(g,this.decor);
+    // Keep the painted crowns distinct in the isometric view. This index
+    // lives only during map preparation. Soldiers still use the cover grid.
+    const crowns=new Map();
+    function plant(x,y,variant,scale){
+      const p=iso(x,y),broad=variant%3===0;
+      const width=(broad?23:17)*scale;
+      const cx=Math.floor(p.x/64),cy=Math.floor(p.y/64);
+      for(let j=cy-1;j<=cy+1;j++)for(let i=cx-1;i<=cx+1;i++){
+        const neighbors=crowns.get(j*65536+i);
+        if(!neighbors)continue;
+        for(const q of neighbors){
+          if(((q.x-p.x)/(q.width+width))**2+((q.y-p.y)/34)**2<1)return false;
+        }
+      }
+      const key=cy*65536+cx;
+      if(!crowns.has(key))crowns.set(key,[]);
+      crowns.get(key).push({x:p.x,y:p.y,width});
+      return true;
+    }
     for(const t of g.tiles){const r=hash(t.x,t.y),i=(t.y*g.W+t.x)*4,color=t.feature==='bridge'?[218,197,142]:t.feature==='ford'?[131,174,169]:t.feature==='road'?[180,159,108]:t.feature==='pass'?[177,168,136]:t.terrain==='mountain'?[102,105,101]:t.terrain==='water'?[35,100,116]:t.terrain==='forest'?[48,71,37]:t.terrain==='hill'?[114,105,75]:[91,115,52];miniData.data.set([...color,255],i);if(t.feature||t.terrain==='water')continue;
       if(t.terrain==='mountain'){
         if(crags)continue;
@@ -1045,11 +1111,16 @@ export class Renderer{
           // exact cover boundary, including the gaps between painted crowns.
           const grove=hash(Math.floor(t.x/4),Math.floor(t.y/4)),oak=river?grove>.28:grove>.86;
           const variant=river||highland?(oak?(r>.6?3:0):r>.6?1:2):Math.floor(r*6);
-          this.decor.push({x:t.x+.23+hash(t.x*2,t.y)*.5,y:t.y+.15+hash(t.x,t.y*3)*.65,kind:this.landsArtReady&&r>.82?'woodland':'tree',variant,scale:.72+hash(t.x*3,t.y)*.35});
+          const x=t.x+.18+hash(t.x*2,t.y)*.64,y=t.y+.15+hash(t.x,t.y*3)*.68;
+          const scale=.87+grove*.12+hash(t.x*3,t.y)*.19;
+          if(!farmFootprint(g,x,y,true)&&plant(x,y,variant,scale))
+            this.decor.push({x,y,kind:'tree',variant,scale});
         }
       }else if(t.terrain==='hill'){
         if(r>(crags ? .87 : .58))this.decor.push({x:t.x+.2,y:t.y+.15,kind:'rock',variant:Math.floor(r*3),scale:.48+r*.45});
-      }else if(r>.94&&!onPaintedApproach(this.paintedGround,t.x+.05,t.y+.08)){this.decor.push({x:t.x+.05,y:t.y+.08,kind:'bush',variant:0,scale:.6+r*.2});}
+      }else if(r>.956&&this.sliceDetails?.heather&&!t.feature&&t.terrain==='grass'&&!onPaintedApproach(this.paintedGround,t.x+.05,t.y+.08)){
+        this.decor.push({x:t.x+.05,y:t.y+.08,kind:'heather',variant:0,scale:.66+r*.16});
+      }
     }
     if(this.sliceDetails)this.addPaintedScenery(g,river);
     if(this.bridgeArtwork?.spanReady)this.decor=this.bridgeArtwork.clearDecor(g,this.decor);
@@ -1559,6 +1630,10 @@ export class Renderer{
       c.drawImage(foundation, -fw*.5, 12-fh*.76,fw,fh);
     }
     // A contact shadow and a shallow, bevelled stone apron seat each post on the ground.
+    if(sprite){
+      const reach=Math.min(42,h*.34);
+      polygon(c,[[-w*.35,4],[reach-w*.12,9+reach*.27],[w*.4+reach,5+reach*.22],[w*.36,-7]],'#18212252');
+    }
     if(sprite&&!this.lowDetail){
       const rx=Math.min(w*.40,keep?62:tower?29:41),ry=rx*.39;
       ellipse(c,3,8,rx+5,ry+2,'rgba(21,24,16,.28)');
@@ -1777,6 +1852,16 @@ export class Renderer{
     const definition=UNIT_DEFS[u.type],unitClass=g.unitClass?.(u)||definition?.class||u.type;
     const vx=Number.isFinite(u.motionVX)?u.motionVX:(u.vx||0),vy=Number.isFinite(u.motionVY)?u.motionVY:(u.vy||0);
     const selected=ui.selected?.has(u.id),speed2=vx*vx+vy*vy;
+    // At full-map scale an infantryman is just a few pixels high. Use
+    // formation colours without sampling animation or touching the atlas.
+    if(zoom<.21&&u.hp>0&&unitClass!=='hero'&&unitClass!=='siege'&&u.type!=='dragon'&&!definition?.train){
+      const unit=Math.max(1,1/(zoom*9)),width=(unitClass==='cavalry'?17:12)*unit;
+      c.fillStyle=selected?'#ffdf90':'#13211f';
+      c.fillRect(p.x-width*.5-2*unit,p.y-18*unit,width+4*unit,20*unit);
+      c.fillStyle=team.teamColor||team.color;
+      c.fillRect(p.x-width*.5,p.y-15*unit,width,13*unit);
+      return;
+    }
     const dragon=u.type==='dragon',mounted=unitClass==='cavalry'||u.type==='sun_horse_archer';
     const planted=u.spearState==='braced'||u.spearState==='lowering';
     const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
@@ -1820,14 +1905,6 @@ export class Renderer{
       const rx=dragon?35:unitClass==='cavalry'?11:8,ry=dragon?15:unitClass==='cavalry'?5:3.8;
       ellipse(c,p.x,p.y+1,rx,ry,'rgba(224,215,144,.19)');c.beginPath();c.ellipse(p.x,p.y+1,rx,ry,0,0,TAU);c.strokeStyle='#f6d986';c.lineWidth=dragon?1.6:1;c.stroke();
     }
-    if(marked&&!dragon&&zoom>.55){
-      const axis=iso(direction.x,direction.y),len=Math.hypot(axis.x,axis.y);
-      if(len>.01){
-        const dx=axis.x/len,dy=axis.y/len,x=p.x+dx*(mounted?16:13),y=p.y+dy*9+1;
-        polygon(c,[[x+dx*4,y+dy*4],[x-dx*2-dy*4,y-dy*2+dx*4],[x-dx*2+dy*4,y-dy*2-dx*4]],
-          planted?'#9be1df':'#ffe297');
-      }
-    }
     if(u.type==='hero'){c.beginPath();c.ellipse(p.x,p.y+1,11,5,0,0,TAU);c.strokeStyle='#e5cb74';c.lineWidth=1.5;c.stroke();}
     const braced=zoom>.6&&u.braceDir&&(u.braceTime||0)>=.45&&!(u.knockT>0);
     const train=definition?.train;
@@ -1836,7 +1913,17 @@ export class Renderer{
       // Keep the normal ranger artwork seated inside the moving hull.
       c.save();c.beginPath();c.rect(p.x-48,p.y-80,96,80);c.clip();c.translate(0,9);
     }
-    const fieldArt=(!train||levyKit(u))&&this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.crossbow?pose.dx:pose?.hitX,dragon?0:pose?.crossbow?pose.dy:pose?.hitY,motion);
+    const engine=(u.type==='siege'||u.type==='trebuchet')&&u.hp>0&&!sailing;
+    if(engine){
+      const folding=u.trebuchetState==='takingDown';
+      const duration=folding?TREBUCHET_TIMES.takedown:TREBUCHET_TIMES.setup;
+      const progress=u.type==='siege'?1:u.trebuchetState?clamp(1-(u.trebuchetRemaining||0)/duration,0,1):
+        clamp((u.setupProgress||0)/UNIT_DEFS.trebuchet.setupSeconds,0,1);
+      const time=g.time+(ui.localPoseMix==null?0:(ui.localPoseMix-1)/30);
+      const job=crewActivity(u,time,progress);
+      drawTrain(c,u,team,p,time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,job);
+    }
+    const fieldArt=engine||(!train||levyKit(u))&&this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.crossbow?pose.dx:pose?.hitX,dragon?0:pose?.crossbow?pose.dy:pose?.hitY,motion);
     if(train&&!fieldArt)drawTrain(c,u,team,p,g.time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette);
     const drawn=train||fieldArt;
     // Keep tags above each silhouette. A fixed height per role prevents
@@ -1895,7 +1982,7 @@ export class Renderer{
     }
     if(marked&&!sailing&&!buildingCanoe&&zoom>.55&&Math.hypot(direction.x,direction.y)>.01){
       const screenFacing=iso(direction.x,direction.y),faceLength=Math.hypot(screenFacing.x,screenFacing.y)||1;
-      const dx=screenFacing.x/faceLength,dy=screenFacing.y/faceLength,color=u.backpedaling?'#a8ddd1':'#e7cc89';
+      const dx=screenFacing.x/faceLength,dy=screenFacing.y/faceLength,color=planted?'#9be1df':u.backpedaling?'#a8ddd1':'#ffe297';
       c.save();c.globalAlpha=.85;line(c,p.x+dx*9,p.y+1+dy*9,p.x+dx*17,p.y+1+dy*17,color,1.2);
       line(c,p.x+dx*17,p.y+1+dy*17,p.x+dx*13-dy*2.5,p.y+1+dy*13+dx*2.5,color,1.2);line(c,p.x+dx*17,p.y+1+dy*17,p.x+dx*13+dy*2.5,p.y+1+dy*13-dx*2.5,color,1.2);c.restore();
     }
@@ -2214,7 +2301,8 @@ export class Renderer{
     this.sky=worldClimate(g);
     const level=this.qualityLevel=ui.qualityLevel??({performance:0,mobile:1,balanced:2,high:3,ultra:4}[ui.quality]??(ui.lowDetail?0:2));
     const lowDetail=level===0||level===1&&v.zoom<1||level===2&&v.zoom<.75;
-    const layerScenery=!lowDetail&&v.zoom>=(level>=3?.55:.75);
+    // Use the precomposed woodland at strategic zoom, including high quality.
+    const layerScenery=!lowDetail&&v.zoom>=(level>=3?.68:.75);
     this.lowDetail=lowDetail;
     this.compactFire=lowDetail||level<=1;
     this.fireSheet=this.compactFlame&&(this.compactFire||level<=2||this.directionalDisplayScale<1.3)?this.compactFlame:this.dragonFlame;
@@ -2348,10 +2436,7 @@ export class Renderer{
           overSelection=selectedColumns.get(column)?.some(foot=>foot.y<p.y&&foot.y>=p.y-90*s&&Math.abs(foot.x-p.x)<reach);
         }
         const wind=(this.reducedMotion?0:.6+this.sky.wind*1.7)*(.014*Math.sin(g.time*1.3+z.x*.37+z.y*.23)+.008*Math.sin(g.time*.57+z.y*.41));
-        if(level>=2){
-          const shadow=1+Math.max(this.sky.dawn,this.sky.sunset);
-          ellipse(c,p.x+8*s*shadow,p.y+1,19*s*shadow,7*s,'rgba(19,31,22,.16)');
-        }
+        // Ground shadows are baked into each crown, even at map zoom.
         c.save();c.translate(p.x,p.y);c.transform(1,0,wind,1,0,0);
         c.globalAlpha=overSelection?.42:1;
         c.drawImage(image,-48*s,-100*s,96*s,112*s);c.restore();

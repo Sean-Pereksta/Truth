@@ -259,7 +259,11 @@ function paintCell(c,cell,scale=1){
   if(cell.image){
     const {image,left,top,width,height,ax,ay,wall}=cell;
     const u=scale/3;
-    if(wall)line(c,-14*scale,-5*scale,14*scale,9*scale,'#24161960',8*scale);
+    if(wall){
+      line(c,-14*scale,-5*scale,14*scale,9*scale,'#24161965',8*scale);
+      line(c,-15*scale,-4*scale,13*scale,10*scale,'#493d32',3*scale);
+      line(c,-15*scale,-5*scale,13*scale,9*scale,'#c3ad87',.9*scale);
+    }
     else if(!cell.water){
       oval(c,2*scale,0,width*u*.52,width*u*.21,'#1c151b40');
       oval(c,0,0,width*u*.4,width*u*.15,'#21162250');
@@ -407,6 +411,8 @@ export class CityDistricts{
     }
     if(blocked||k.remembered)c.globalAlpha*=.33;
     if(plot.born!=null)c.globalAlpha*=clamp((g.time-plot.born)*.55);
+    if(live&&['market','house','forge','hall','watch'].includes(plot.type))
+      oval(c,plot.scale*8,plot.scale*3,plot.scale*16,plot.scale*5,'#1d252459');
     c.scale(plot.flip?-plot.scale:plot.scale,plot.scale);
     if(live&&plot.type==='paddock')horse(c,t);
     paintCell(c,this.atlas.get(team,plot.type));
@@ -435,6 +441,10 @@ export class CityDistricts{
     const t=b.remembered?(b.lastSeen||0):g.time,p=iso(b.x,b.y),h=deckHeights[b.type],progress=b.progress??1;
     const active=!this.low&&!this.far&&!b.remembered;
     c.save();c.translate(p.x,p.y);
+    if(h>4&&progress>0){
+      const run=Math.min(14,h*.36)*progress;
+      oval(c,run,2+run*.28,17,7,'#15202252');
+    }
     if(b.axis==='y')c.scale(-1,1);
     if(progress<1){
       poly(c,[[-19,-3],[-8,-9],[19,4],[8,10]],'#876542','#e3bd74',.9);
@@ -504,7 +514,31 @@ export class CityDistricts{
     const w=h*frame.width/frame.height;
     const health=clamp(b.hp/b.maxHp);
     c.save();c.translate(p.x,p.y);
-    oval(c,4,-1,w*.61,w*.2,'#1d161e57');oval(c,0,0,w*.5,w*.17,'#23141a65');
+    // The keep rises on a coursed stone terrace, including the opening outpost.
+    const span=w*.53,rise=3+stage,lip=span*.36;
+    oval(c,w*.11,3,w*.57,w*.2,'#19222242');
+    poly(c,[[-span,1],[0,1+lip],[0,1+lip+rise],[-span,1+rise]],'#9e8562','#4d4034');
+    poly(c,[[0,1+lip],[span,1],[span,1+rise],[0,1+lip+rise]],'#584d40','#342c28');
+    poly(c,[[-span,1],[0,1-lip],[span,1],[0,1+lip]],'#82735b','#c4ab80');
+    if(!this.far){
+      for(let i=-5;i<=5;i++){
+        const x=i*span/6,y=1+lip*(1-Math.abs(i)/6);
+        line(c,x,y+1,x,y+rise,'#3029239c',.9);
+      }
+      // Paving follows the projected diagonals. The stair bridges the
+      // exposed lip at the front of the court.
+      for(let i=-4;i<=4;i++){
+        const x=i*span/7,y=1+lip*(1-Math.abs(i)/7);
+        line(c,x,y,x+(i<0?1:-1)*span/7,y-lip/7,'#5149399e',.86);
+        line(c,x,y-1,x+(i<0?1:-1)*span/7,y-lip/7-1,'#caba9670',.8);
+      }
+      for(let i=0;i<4;i++){
+        const y=lip*.58+i*(rise+lip*.45)/4,half=span*.18+i;
+        poly(c,[[-half,y],[half,y],[half+1,y+3],[-half-1,y+3]],'#ad9877','#514335',.85);
+        line(c,-half,y,half,y,'#e3c695',.9);
+      }
+      oval(c,1,-1,w*.43,w*.12,'#23141a52');
+    }
     // The ancestral keep, in its original painted house livery. At higher
     // stages add enclosed halls, elevated bastions and twin royal standards.
     if(stage===1&&defense===1){

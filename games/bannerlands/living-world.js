@@ -109,11 +109,16 @@ export function addBiomes(surface,g,frames){
     for(let i=0;i<ids.length;i++){
       const {x,y}=g.tiles[i];
       const v=noise(x*.11,y*.13,seed^81)-.5+.45*(noise(x*.32,y*.25,seed^448)-.5);
-      const light=v>0;
+      // The canopy shades the ground. Warm the open edge facing the same
+      // northwest light as the roofs, leaving roads and water untouched.
+      const wooded=g.tiles[i].terrain==='forest';
+      const shelter=wooded&&x>0&&y>0&&g.tiles[i-1].terrain==='forest'&&g.tiles[i-g.W].terrain==='forest';
+      const exposure=v+(wooded?(shelter?-.29:.08):0);
+      const light=exposure>0;
       pixels.data[i*4]=light?243:22;
       pixels.data[i*4+1]=light?211:42;
       pixels.data[i*4+2]=light?126:65;
-      pixels.data[i*4+3]=Math.abs(v)*(light?70:106);
+      pixels.data[i*4+3]=Math.abs(exposure)*(light?78:110);
     }
     c.putImageData(pixels,0,0);
   }

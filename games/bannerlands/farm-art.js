@@ -53,7 +53,10 @@ function bake(variant){
     for(let n=0;n<6;n++)oval(c,sign*(33+n*7),-20+n*3.5,3+r()*3,2+r()*3,n%2?'#536934':'#788236');
   }
   oval(c,3,-2,43,13,'#412d237a');
+  // Project the mill cap and cottage onto the furrows in the cached field.
+  poly(c,[[-29,1],[-12,8],[14,9],[32,4],[25,-3],[-6,-7]],'#17211e52');
   const m=farm.c;
+  oval(m,-17,2,15,6,'#30292485');
   m.save();m.translate(10,4);
   cottage(m,{stone:'#e3bf89',wood:'#865130',roof:['#a7492c','#894332','#aa612b'][variant],style:'slate'},r,true);m.restore();
   for(let n=0;n<3;n++){
@@ -96,7 +99,9 @@ function bake(variant){
 }
 
 function house(c,r,x,y,scale,roof,style='slate',large=false,mirror=false){
-  c.save();c.translate(x,y);c.scale(mirror?-scale:scale,scale);
+  c.save();c.translate(x,y);
+  oval(c,scale*10,scale*2,scale*(large?24:19),scale*6,'#2024234d');
+  c.scale(mirror?-scale:scale,scale);
   oval(c,3,-3,large?23:17,large?7:5,'#422a2075');
   cottage(c,{stone:'#eac994',wood:'#84502f',roof,style},r,large);
   c.restore();
@@ -616,6 +621,25 @@ function villageLabel(c,g,item,zoom){
   c.restore();
 }
 
+// One feathered verge per crop colour, reused at every zoom. Its irregular
+// grass and earth extend past the straight fences into the surrounding soil.
+const verges=[];
+function verge(index){
+  if(verges[index])return verges[index];
+  const {a,c}=layer(252,132,126,66,1.5),r=dice(329+index);
+  c.scale(1,.5);
+  const grass=c.createRadialGradient(0,0,48,0,0,123);
+  grass.addColorStop(0,'#897343');
+  grass.addColorStop(.4,['#918343ed','#898448ed','#967447ed'][index]);
+  grass.addColorStop(.68,'#89824d95');grass.addColorStop(1,'#79774600');
+  c.fillStyle=grass;c.fillRect(-126,-126,252,252);
+  for(let i=0;i<490;i++){
+    const theta=r()*Math.PI*2,dist=60+r()*54,x=dist*Math.cos(theta),y=dist*Math.sin(theta);
+    oval(c,x,y,1+r()*4,1+r()*2,i%3?'#48552c59':'#e7c47961');
+    if(i%4===0)line(c,x,y,x+1,y-4,'#c5b9728a',.8);
+  }
+  return verges[index]=a;
+}
 export function farmGround(c,g,v,bounds,items,low=false,castles=[]){
   const tiny=v.zoom<.21,compact=v.zoom<.62||low&&v.zoom<.84;
   if(g.supplyOverlay)supplyLinks(c,g,castles,1,0,0,1.6/v.zoom,bounds);
@@ -630,6 +654,7 @@ export function farmGround(c,g,v,bounds,items,low=false,castles=[]){
       smallMark(c,x,y,2.7/v.zoom,color,false);
       continue;
     }
+    c.drawImage(verge(f.id%3),x-126,y-66,252,132);
     const burnt=info.recoveryUntil>g.time;
     const sprites=burnt?ashes||bakeRuins():patches[f.id%3]||bake(f.id%3);
     if(compact){
