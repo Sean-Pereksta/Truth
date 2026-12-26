@@ -42,7 +42,9 @@ export function formationObstacles(g,team,nav){
     .map(b=>({x:b.x,y:b.y,radius:g.buildingRadius?.(b)??b.radius??.6}));
 }
 export const FORMATION_PRESETS=Object.freeze({line:'Line',pike:'Pike Block',shield:'Shield Wall',wedge:'Wedge',loose:'Loose',dense:'Block',column:'Assault Column'});
-const FORMATION_SPACING=Object.freeze({line:.56,pike:.52,shield:.48,wedge:.58,loose:.78,dense:.48,column:.52});
+export const FORMATION_SPACING=Object.freeze({line:.62,pike:.52,shield:.48,wedge:.64,loose:.88,dense:.48,column:.52});
+export const marchColumns=(count,formation)=>formation==='column'||formation==='dense'
+  ?compactFiles(count,formation):Math.max(3,Math.ceil(Math.sqrt(count)*1.45));
 export function marchSlot(index,count,columns,formation){
   const spacing=FORMATION_SPACING[formation==='spread'?'loose':formation]??FORMATION_SPACING.line,rank=Math.floor(index/columns),rows=Math.ceil(count/columns);
   if(formation==='wedge'&&count>1){

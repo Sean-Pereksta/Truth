@@ -1,3 +1,4 @@
+import {FORMATION_SPACING,marchSlot,marchColumns} from './formation-placement.js';
 import {farmGround,farmMill,farmMap} from './farm-art.js';
 import {farmFootprint} from './farms.js';
 import {FLAG_PERKS} from './flag-economy.js';
@@ -1557,6 +1558,20 @@ export class Renderer{
       const fw=w*1.08,fh=fw*foundation.height/foundation.width;
       c.drawImage(foundation, -fw*.5, 12-fh*.76,fw,fh);
     }
+    // A contact shadow and a shallow, bevelled stone apron seat each post on the ground.
+    if(sprite&&!this.lowDetail){
+      const rx=Math.min(w*.40,keep?62:tower?29:41),ry=rx*.39;
+      ellipse(c,3,8,rx+5,ry+2,'rgba(21,24,16,.28)');
+      polygon(c,[[-rx,5],[0,5-ry],[rx,5],[rx,9],[0,9+ry],[-rx,9]],'#494436');
+      polygon(c,[[-rx,5],[0,5-ry],[rx,5],[0,5+ry]],'#85775c');
+      line(c,-rx,5,0,5+ry,'#c0a77b',1.6);
+      line(c,0,5+ry,rx,5,'#9d8963',1.3);
+      for(let i=1;i<5;i++){
+        const x=rx*i/5,y=5+ry*(1-i/5);
+        line(c,-x,y,-x,y+4,'#413c32',.85);
+        line(c,x,y,x,y+4,'#413c32',.85);
+      }
+    }
     if(sprite){if(f.campaign)c.drawImage(sprite,-w/2,12-h,w,h);else c.drawImage(sprite,-70,-134,140,160);}
     // The painted structure is a genuine PNG; lightweight overlays animate its life.
     const flagPin={keep:[.045,.84,.65],barracks:[.15,.76,.43],spear_camp:[-.08,.8,.4],range:[.11,.8,.42],stables:[-.15,.68,.35],tower:[0,.84,.56],workshop:[-.25,.65,.35]}[b.type]||[.12,.83,.4];
@@ -1805,6 +1820,14 @@ export class Renderer{
       const rx=dragon?35:unitClass==='cavalry'?11:8,ry=dragon?15:unitClass==='cavalry'?5:3.8;
       ellipse(c,p.x,p.y+1,rx,ry,'rgba(224,215,144,.19)');c.beginPath();c.ellipse(p.x,p.y+1,rx,ry,0,0,TAU);c.strokeStyle='#f6d986';c.lineWidth=dragon?1.6:1;c.stroke();
     }
+    if(marked&&!dragon&&zoom>.55){
+      const axis=iso(direction.x,direction.y),len=Math.hypot(axis.x,axis.y);
+      if(len>.01){
+        const dx=axis.x/len,dy=axis.y/len,x=p.x+dx*(mounted?16:13),y=p.y+dy*9+1;
+        polygon(c,[[x+dx*4,y+dy*4],[x-dx*2-dy*4,y-dy*2+dx*4],[x-dx*2+dy*4,y-dy*2-dx*4]],
+          planted?'#9be1df':'#ffe297');
+      }
+    }
     if(u.type==='hero'){c.beginPath();c.ellipse(p.x,p.y+1,11,5,0,0,TAU);c.strokeStyle='#e5cb74';c.lineWidth=1.5;c.stroke();}
     const braced=zoom>.6&&u.braceDir&&(u.braceTime||0)>=.45&&!(u.knockT>0);
     const train=definition?.train;
@@ -1916,12 +1939,13 @@ export class Renderer{
   }
   facingPreview(c,g,preview,zoom){
     const {x,y,faceX,faceY}=preview,length=Math.hypot(faceX,faceY);if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(length)||length<.001)return;
-    const fx=faceX/length,fy=faceY/length,sx=-fy,sy=fx,count=Math.max(1,Math.min(100000,Number.isFinite(preview.count)?Math.floor(preview.count):1)),spacing=preview.formation==='spread'?.7:.43,cols=Math.max(3,Math.ceil(Math.sqrt(count)*1.45)),rows=Math.ceil(count/cols),shown=Math.min(36,count),color='#e9cd8b';
+    const fx=faceX/length,fy=faceY/length,sx=-fy,sy=fx,count=Math.max(1,Math.min(100000,Number.isFinite(preview.count)?Math.floor(preview.count):1)),spacing=FORMATION_SPACING[preview.formation==='spread'?'loose':preview.formation]??FORMATION_SPACING.line,cols=marchColumns(count,preview.formation),rows=Math.ceil(count/cols),shown=Math.min(36,count),color='#e9cd8b';
     c.save();c.lineWidth=1.2/zoom;c.strokeStyle=color;c.fillStyle=color;c.globalAlpha=.85;
     // Sample a bounded number of slots while preserving the commanded width.
     for(let sample=0;sample<shown;sample++){
-      const i=shown===1?0:Math.round(sample*(count-1)/(shown-1));let side=(i%cols-(Math.min(cols,count)-1)/2)*spacing,back=(Math.floor(i/cols)-(rows-1)/2)*spacing;
-      if(preview.formation==='wedge'&&count>1){side=(i%cols-(cols-1)/2)*spacing;back=Math.abs(side)*.7+Math.floor(i/cols)*spacing-rows*spacing*.45;}
+      const i=shown===1?0:Math.round(sample*(count-1)/(shown-1));
+      const {side,back}=marchSlot(i,count,cols,preview.formation);
+
       const wx=x+sx*side-fx*back,wy=y+sy*side-fy*back,p=iso(wx,wy);
       if(g.isWalkable?.(wx,wy)!==false){c.beginPath();c.ellipse(p.x,p.y,4.5,2.3,0,0,TAU);c.fill();}
       else{line(c,p.x-3,p.y-3,p.x+3,p.y+3,'#e3a184',1.2/zoom);line(c,p.x-3,p.y+3,p.x+3,p.y-3,'#e3a184',1.2/zoom);}
@@ -2280,8 +2304,8 @@ export class Renderer{
       const pad=u.type==='dragon'?Math.max(110,(u.attackVisual?.distance||0)*40):0;
       // The larger margin covers engines, command banners and elevated
       // troops. Rank-and-file troops have a smaller horizontal footprint.
-      const compact=lowDetail&&!u.onWall&&!u.pennant&&!ui.selected?.has(u.id)&&
-        (u.type==='infantry'||u.type==='archer'||u.type==='cavalry');
+      const compact=!u.onWall&&!u.pennant&&!ui.selected?.has(u.id)&&
+        (u.type==='infantry'||u.type==='archer'||u.type==='cavalry'||u.type.startsWith('freefolk_'));
       const side=compact?-76:pad,top=compact?-48:pad;
       if(p.x>bounds.left-side&&p.x<bounds.right+side&&p.y>bounds.top-top&&p.y<bounds.bottom+pad){
         const unitDepth=p.y+(u.onWall?9:0)+(u.type==='dragon'?this.mapH+512:0);

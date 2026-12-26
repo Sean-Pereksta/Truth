@@ -102,6 +102,40 @@ try{
   assert.notEqual(await page.evaluate(()=>window.__bannerlands.game.byId.get(window.__crossbow).order.mode),'advance');
   await page.mouse.click(advancePoint.x,advancePoint.y);
   assert.equal(await page.evaluate(()=>window.__bannerlands.game.byId.get(window.__crossbow).order.mode),'advance');
+  // Keep other UI, orders and number groups inert while choosing a structure.
+  await page.evaluate(()=>{
+    const g=window.__prepare(),{ui}=window.__bannerlands;
+    window.__ours=Array.from({length:24},(_,i)=>{
+      const u=g.addUnit(0,'infantry',30-Math.floor(i/6)*.62,40+(i%6-2.5)*.62);
+      ui.selected.add(u.id);
+      return u.id;
+    });
+    g.addUnit(0,'archer',23,40);
+  });
+  await page.keyboard.press('Control+1');
+  await page.keyboard.press('b');
+  assert.equal(await page.locator('#commandPanel').getAttribute('aria-modal'),'true');
+  assert.equal(await page.locator('#battlefield').evaluate(el=>el.inert),true);
+  await page.mouse.click(150,260);
+  await page.keyboard.press('q');
+  await page.keyboard.press('w');
+  await page.keyboard.press('o');
+  assert.equal(await page.locator('#commandPanel').getAttribute('data-pane'),'build');
+  assert.equal(await page.evaluate(()=>window.__bannerlands.ui.selected.size),24);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#battlefield').evaluate(el=>el.inert),false);
+  await page.keyboard.press('q');
+  await page.keyboard.press('1');
+  await page.keyboard.press('1');
+  assert.equal(await page.evaluate(()=>window.__bannerlands.ui.selected.size),24);
+  await page.keyboard.press('z');
+  await page.locator('#formShapes [data-shape="loose"]').click();
+  const flank=await page.evaluate(()=>window.__point(37,40));
+  await page.mouse.click(flank.x,flank.y);
+  await page.locator('#formAdvanceButton').click();
+  assert.equal(await page.evaluate(()=>window.__bannerlands.game.byId.get(window.__ours[0]).order.mode),'advance');
+  console.log('PASS Exclusive Build input, group recall and loose formation advance.');
+
   assert.deepEqual(errors,[],'Browser runtime and console errors');
   console.log('PASS Accessible advance button works and the full browser smoke run has no script errors.');
 }finally{await browser.close();if(server)await new Promise(resolve=>server.close(resolve));}

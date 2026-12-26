@@ -157,3 +157,20 @@ console.log('PASS Rival spending, construction and reinforcements obey the same 
   assert.equal(post.type,'spear_camp');assert.equal(post.hp/post.maxHp,.5);
 }
 console.log('PASS Older Free Folk forces convert without healing or losing their units.');
+
+{
+  const g=campaign(),raider=g.addUnit(0,'freefolk_slinger',30,30);
+  const target=g.addUnit(1,'archer',31,30);
+  target.facingX=1;target.facingY=0;
+  const shot={team:0,type:raider.type,impactKind:'weapon',projectileType:'sling',originX:30,originY:30};
+  assert.equal(g.facingDamageMultiplier(target,shot),1.15);
+  assert.equal(g.facingDamageMultiplier(target,{...shot,travelX:0,travelY:1}),1.15);
+  assert.equal(g.facingDamageMultiplier(target,{...shot,travelX:-1,travelY:0}),1);
+  assert.equal(g.facingDamageMultiplier(target,{...shot,secondary:true}),1);
+  assert.equal(g.facingDamageMultiplier(target,{...shot,type:'archer'}),1);
+  raider.order={mode:'attack'};
+  const base=g.houseMovementMultiplier(raider);
+  raider.order.mode='move';
+  assert.equal(g.houseMovementMultiplier(raider),base*1.12);
+}
+console.log('PASS Raiders run on move orders and use the incoming angle for flank attacks.');
