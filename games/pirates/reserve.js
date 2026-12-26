@@ -2,7 +2,7 @@ import * as T from '../stonefall/three.module.js'
 import {classes} from './voyage.js'
 import {deckObstacles,hullHalf} from './ship.js'
 import {assaultLimit,gunsOnSide} from './stations.js'
-import {boardingWatch} from './crew.js'
+import {boardingWatch,makePirate,pose} from './crew.js'
 import {barracks,quarters} from './defenses.js'
 
 // Home stations stay fixed when a sailor joins a party, dies or changes watch.
@@ -81,70 +81,60 @@ export function reserveHands(s){
  return plan.list
 }
 
-// Bake each uniform once per ship model. The four batches have no skeletons
-// or per-frame pose work. A boarding actor takes over when its berth empties.
-const cloth=new T.MeshLambertMaterial({vertexColors:true})
+// Reserve berths use the same clothing and proportions as the watch.
+ // Bake a relaxed pose once, discarding stowed props and skin weights.
+ // The shader shifts each person's gaze and shoulders independently.
+const clock={value:0},cloth=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
 cloth.userData.shared=true
+cloth.onBeforeCompile=program=>{
+ program.uniforms.watchTime=clock
+ program.vertexShader='uniform float watchTime;\n'+program.vertexShader.replace('#include <begin_vertex>',`
+  #include <begin_vertex>
+  float phase=dot(instanceMatrix[3].xz,vec2(4.316,2.637));
+  float timer=watchTime+phase;
+  float breathe=sin(2.33*timer);
+  float lean=smoothstep(.32,1.33,position.y);
+  float gaze=smoothstep(1.43,1.55,position.y);
+  float wag=(.1*lean+.38*gaze)*sin(timer*.96)+.17*gaze*cos(timer*1.83);
+  transformed.xz=mat2(cos(wag),sin(wag),-sin(wag),cos(wag))*transformed.xz;
+  transformed.z-=lean*.024*breathe;
+  transformed.x+=lean*(.026*sin(1.23*timer)+.009*breathe);
+  transformed.y+=lean*.011*breathe;
+ `)
+}
+const outfits=new Map()
 function outfit(color,v){
- const assault=v===3,skin=[0xf1b17b,0x9f5737,0xcd8250,0x78452d][v]
- const shirt=[0xe8d9b5,color,0xdecaa6,0x192941][v],pants=v===1?0x91704b:0x233443
- const trim=assault?0xf0bb55:color,leather=0x422c27,brass=0xe6ac4e
- const hair=[0x583725,0x241718,0x382325,0x20161c][v]
- const pos=[],rgb=[],faces=[]
- // Each cross-section is height, radius across, radius fore/aft and
- // optional offsets for the centre. The figure faces local -Z.
- function loft(ink,rings,n=6){
-  const c=new T.Color(ink),base=pos.length/3
-  for(const [y,w,d,x=0,z=0] of rings){
-   for(let j=0;j<n;j++){
-    const a=(j+.5)*Math.PI*2/n
-    pos.push(x+w*Math.sin(a),y,z+d*Math.cos(a))
-    rgb.push(c.r,c.g,c.b)
-   }
+ const key=color+'/'+v
+ if(outfits.has(key))return outfits.get(key)
+ const sailor=makePirate(color,false,[5,4,2,1][v],true,false,v===3?2:1)
+ pose(sailor,[2.6,4.8,8.1,1.5][v],0,v===3?'guard':'idle')
+ sailor.updateMatrixWorld()
+ const mesh=sailor.children[0],source=mesh.geometry,{position,skinIndex,color:ink}=source.attributes
+ const p=new T.Vector3(),xyz=[],rgb=[],faces=[],remap=new Int32Array(position.count).fill(-1)
+ for(let i=0;i<source.index.count;i++){
+  const j=source.index.getX(i),bone=skinIndex.getX(j)
+  if(bone>=13&&bone<20)continue
+  if(remap[j]<0){
+   mesh.applyBoneTransform(j,p.fromBufferAttribute(position,j))
+   remap[j]=xyz.length/3
+   xyz.push(p.x,p.y,p.z)
+   rgb.push(ink.getX(j),ink.getY(j),ink.getZ(j))
   }
-  for(let i=base;i<pos.length/3-n;i+=n)for(let j=0;j<n;j++){
-   const p=i+j,q=i+(j+1)%n
-   faces.push(p,q,p+n,p+n,q,q+n)
-  }
-  const top=pos.length/3-n
-  for(let j=1;j<n-1;j++)faces.push(base,base+j+1,base+j,top,top+j,top+j+1)
+  faces.push(remap[j])
  }
- for(const side of [-1,1]){
-  const leg=side*.108,arm=side*.22,dz=side*.038
-  loft(leather,[[0,.11,.18,leg,dz-.04],[.105,.108,.17,leg,dz-.04],[.32,.09,.09,leg,dz]],5)
-  loft(pants,[[.29,.085,.09,leg,dz],[.64,.11,.12,leg],[.91,.115,.139,leg*.85]],5)
-  loft(shirt,[[.98,.074,.084,arm,-.09],[1.12,.081,.087,arm*1.16],[1.39,.105,.119,arm*.9]],5)
-  loft(skin,[[.856,.05,.063,arm,-.115],[.991,.061,.071,arm,-.094]],5)
-  loft(trim,[[.967,.079,.087,arm,-.094],[1.03,.079,.09,arm,-.07]],5)
- }
- loft(shirt,[[.8,.233,.165],[.99,.185,.15],[1.34,.238,.16],[1.415,.18,.12]],8)
- loft(assault?0xc44a2d:leather,[[.973,.042,.021,-.151,-.113],[1.174,.043,.019,0,-.154],[1.39,.041,.022,.155,-.102]],4)
- loft(leather,[[.921,.213,.166],[1.006,.209,.167]],8)
- loft(brass,[[.937,.056,.026,0,-.155],[.99,.056,.026,0,-.155]],4)
- loft(trim,[[1.36,.185,.154],[1.465,.107,.11]],7)
- loft(skin,[[1.43,.079,.09],[1.51,.107,.133,0,-.022],[1.67,.134,.146],[1.73,.106,.114]],7)
- loft(hair,[[1.486,.084,.065,0,.049],[1.596,.138,.132,0,.041],[1.678,.13,.12,0,.022]],7)
- for(const side of [-1,1]){
-  loft(hair,[[1.569,.014,.012,side*.045,-.125],[1.59,.02,.015,side*.045,-.125]],4)
- }
- loft(skin,[[1.531,.024,.022,0,-.155],[1.59,.013,.013,0,-.143]],4)
- if(v===1||v===3)loft(hair,[[1.419,.047,.049,0,-.041],[1.494,.115,.139,0,-.027]],7)
- loft(assault?0xb52c24:color,[[1.635,.144,.156],[1.704,.155,.157],[1.77,.104,.113,.031,.015]],8)
- if(assault){
-  // Gold epaulettes and a sheathed blade distinguish the assault party.
-  for(const side of [-1,1])loft(brass,[[1.361,.106,.125,side*.206],[1.424,.079,.089,side*.193]],6)
-  loft(leather,[[.38,.026,.035,-.247,.181],[1.02,.045,.049,-.212,-.101]],5)
-  loft(brass,[[.99,.069,.071,-.212,-.1],[1.04,.069,.071,-.212,-.1]],5)
- }
+ mesh.skeleton.dispose()
  const geo=new T.BufferGeometry()
- geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+ geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
  geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
  geo.setIndex(faces)
  geo.computeVertexNormals()
+ geo.userData.shared=true
+ outfits.set(key,geo)
  return geo
 }
 
-export function renderReserve(group,s){
+export function renderReserve(group,s,time=0){
+ clock.value=time
  let view=views.get(group)
  if(group.userData.detail!==2||s.sinking||!s.crew&&!s.assault){
   if(view)view.node.visible=false
@@ -173,7 +163,6 @@ export function renderReserve(group,s){
   let batch=view.batches[v]
   if(batch&&hand.assault&&batch.instanceMatrix.count<assaultLimit(s)){
    view.node.remove(batch)
-   batch.geometry.dispose()
    batch.dispose()
    batch=null
   }

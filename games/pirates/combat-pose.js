@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js'
+import {captainArm} from './tailor.js'
 import {weaponModel,wearGear} from './gear.js'
 import {bladePose,cut} from './fencing.js'
 import {clamp} from './voyage.js'
@@ -166,11 +167,9 @@ export function combatPose(group,h,b,reachGrip,t){
   }
  }
 }
-const sleeveGeo=new T.CylinderGeometry(.05,.081,.34,8),fistGeo=new T.SphereGeometry(.054,8,6)
-const sleeveMat=new T.MeshStandardMaterial({color:0x172738}),leather=new T.MeshStandardMaterial({color:0x5b3527})
 function cameraRig(scene){
  const root=new T.Group()
- const sleeve=new T.Mesh(sleeveGeo,sleeveMat),fist=new T.Mesh(fistGeo,leather)
+ const {arm:sleeve,palm:fist}=captainArm()
  root.add(sleeve,fist);scene.add(root)
  const other=new T.Group(),offHand=fist.clone(),offArm=sleeve.clone()
  other.add(offArm,offHand);root.add(other)
@@ -189,8 +188,8 @@ export function firstPersonWeapon(camera,scene,h,t){
   rig.model?.removeFromParent();rig.model=weaponModel(w)
   root.add(rig.model);rig.weapon=w
   rig.second?.removeFromParent()
-  rig.other.visible=w.style==='fist'||w.style==='dual'
-  if(rig.other.visible){
+  rig.other.visible=w.style==='fist'||w.style==='dual'||w.type==='musket'
+  if(rig.other.visible&&w.type!=='musket'){
    rig.second=weaponModel(w)
    rig.other.add(rig.second)
   }
@@ -202,8 +201,15 @@ export function firstPersonWeapon(camera,scene,h,t){
   const loading=h.action==='reload'?sin(h.phase*PI):0
   const d=w.type==='pistol'?.44:.37
   const sway=sin(t*2.6)*w.sway*.004
-  m.position.set(.19*(1-aim)-.12*loading,-.18+.092*aim+.04*loading+sway,-d+.064*kick)
-  m.rotation.set(.09*kick-.011*aim+.81*loading+sway,.145*(1-aim),.29*loading,'YXZ')
+  m.position.set(.172*(1-aim)-.12*loading,-.128+.079*aim+.04*loading+sway,-d-.044+.064*kick)
+  m.rotation.set(.09*kick-.011*aim+.81*loading+sway,.29*(1-aim),.29*loading,'YXZ')
+ }else if(!h.attack&&!h.charging&&!h.guarding&&!h.evade&&w.style==='sword'){
+  // Keep the broad face of the blade in the lower quarter of the view.
+  const sway=.005*sin(t*2.7)+.012*sin(t*10.9)*(h.move||0)
+  m.position.set(.268,-.224+sway,-.62)
+  direction.set(-.72,.112+sway,-.82).normalize()
+  m.quaternion.setFromUnitVectors(down,direction)
+  m.rotateY(1.16)
  }else{
   const [x,y,z,X,Y,Z]=gesture(h,t)
   direction.set(X-x,Y-y,Z-z).normalize()
@@ -213,10 +219,15 @@ export function firstPersonWeapon(camera,scene,h,t){
   if(h.attack?.bash&&w.style!=='fist')m.rotation.set(.1,0,-1.51*h.attack.side)
  }
  m.position.y-=h.draw||0
- fist.position.copy(m.position);fist.position.y-=w.capacity?.073:0
+ fist.position.copy(m.position);fist.position.y-=w.capacity?.066:0
+ fist.rotation.set(-.23,w.capacity?.19:.38,w.capacity?-.18:-1.53)
  const hand=rig.other.visible&&h.attack?.side===-1?-1:1
  forearm(sleeve,fist,hand)
- if(rig.other.visible){
+ if(w.type==='musket'){
+  rig.offHand.position.set(0,-.063,-Math.min(.43,w.barrel*.46)).applyQuaternion(m.quaternion).add(m.position)
+  rig.offHand.rotation.set(0,0,1.58)
+  forearm(rig.offArm,rig.offHand,-1)
+ }else if(rig.other.visible){
   const punches=w.style==='fist'
   rig.second.position.set(-hand*.157,(h.guarding?-.048:-.116)-(h.draw||0)+.006*sin(t*4),-.426)
   rig.second.rotation.set(punches?1.47:-2.1,0,hand*(punches?.24:-.39))
@@ -225,7 +236,7 @@ export function firstPersonWeapon(camera,scene,h,t){
  }
 }
 function forearm(sleeve,fist,side){
- const elbow=new V(side*.22,-.34,.025)
+ const elbow=new V(side*.43,-.26,-.08)
  sleeve.position.lerpVectors(fist.position,elbow,.5)
  direction.subVectors(elbow,fist.position)
  sleeve.scale.y=direction.length()/.34

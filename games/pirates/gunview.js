@@ -6,8 +6,8 @@ import {broadPath,mountPath,flightTime,gunRange,siegeAim,siegeTarget} from './ba
 import {gunsOnSide,gunManned} from './stations.js'
 import {flagship} from './voyage.js'
 
-const iron=0x35444c,oak=0x69331d,honey=0xbb7541,gold=0xe7b052,black=0x15151c
-const geometry=new Map(),steel=new T.MeshStandardMaterial({vertexColors:true,roughness:.53,metalness:.26})
+const iron=0x3d495c,oak=0x72351b,honey=0xc06a2c,gold=0xefad43,black=0x101325
+const geometry=new Map(),steel=new T.MeshStandardMaterial({vertexColors:true,roughness:.36,metalness:.32})
 steel.userData.shared=true
 
 // Merge castings and brass details once. Three instanced draws per ship
@@ -25,8 +25,19 @@ function casting(type){
  }
  const box=(x,y,z,w,h,d,col)=>part(new T.BoxGeometry(w,h,d),x,y,z,col)
  const cylinder=(x,y,z,r1,r2,h,col,horizontal=false)=>
-  part(new T.CylinderGeometry(r1,r2,h,12),x,y,z,col,horizontal?-Math.PI/2:0)
- if(type==='rotor'){
+  part(new T.CylinderGeometry(r1,r2,h,type==='barrel'?24:type.startsWith('far')?7:14),x,y,z,col,horizontal?-Math.PI/2:0)
+ if(type==='farTruck'){
+  box(0,.377,0,.64,.46,.8,oak)
+  box(0,.792,0,.571,.449,.68,honey)
+  box(0,1.087,0,.49,.316,.45,oak)
+  cylinder(0,1.203,0,.31,.31,.062,gold)
+  for(const d of [-1,1])for(const z of [-.26,.26])part(new T.CylinderGeometry(.195,.195,.119,7).rotateZ(Math.PI/2),d*.32,.201,z,iron)
+ }else if(type==='farBarrel'){
+  cylinder(0,0,-.202,.145,.216,1.547,iron,true)
+  cylinder(0,0,-.962,.17,.17,.075,0x56677a,true)
+  cylinder(0,0,-1,.119,.119,.01,black,true)
+  for(const z of [-.25,.364])cylinder(0,0,z,.221,.221,.057,gold,true)
+ }else if(type==='rotor'){
   // Six dark bores, separated by three drilled brass spiders.
   cylinder(0,0,-.92,.048,.048,1.4,iron,true)
   for(let i=0;i<6;i++){
@@ -97,26 +108,82 @@ function casting(type){
   }
   box(0,.81,-5.82,.078,.21,.09,gold)
  }else if(type==='pedestal'){
-  cylinder(0,.1,0,.39,.43,.2,iron)
-  cylinder(0,.23,0,.32,.4,.12,gold)
-  cylinder(0,.655,0,.189,.25,.8,oak)
-  for(const y of [.36,.88,1.03])cylinder(0,y,0,.246,.265,.075,y>.9?gold:iron)
-  for(const side of [-1,1]){
-   box(side*.224,1.196,0,.086,.411,.29,honey)
-   box(side*.224,1.34,0,.091,.079,.304,gold)
+  // A short oak truck, iron tires and a bolted swivel yoke share a
+  // narrow footprint. The carriage turns with the gun on its race.
+  const band=0x273040
+  const axle=(x,y,z,r,len,c)=>part(new T.CylinderGeometry(r,r,len,10).rotateZ(Math.PI/2),x,y,z,c)
+  cylinder(0,.05,0,.41,.425,.1,band)
+  cylinder(0,.119,0,.367,.394,.051,gold)
+  box(0,.335,0,.64,.27,.89,oak)
+  box(0,.485,0,.67,.068,.91,honey)
+  for(const d of [-1,1]){
+   for(const z of [-.29,.29]){
+    const x=d*.318
+    axle(x,.211,z,.203,.126,band)
+    axle(x+d*.069,.211,z,.164,.019,0x92502c)
+    axle(x+d*.084,.211,z,.095,.04,iron)
+    axle(x+d*.105,.211,z,.052,.015,gold)
+    for(let i=0;i<6;i++){
+     const a=i*Math.PI/3
+     axle(x+d*.087,.211+.128*Math.sin(a),z+.128*Math.cos(a),.014,.015,0xe7ac65)
+    }
+   }
+   box(d*.217,.681,0,.161,.398,.76,0x87421e)
+   box(d*.217,.941,0,.147,.21,.607,honey)
+   box(d*.217,1.115,0,.141,.233,.454,0x9f4f25)
+   for(const z of [-.251,.251]){
+    box(d*.302,.721,z,.022,.39,.062,band)
+    for(const y of [.59,.807])axle(d*.316,y,z,.022,.023,gold)
+   }
+   for(const y of [.393,.551,.757,.88,1.024]){
+    const x=y<.5?.321:y<.94?.3:.291
+    const w=y<.5?.87:y<.94?.72:.54
+    box(d*x,y,0,.007,.013,w,0x502a1f)
+    box(d*x,y+.014,0,.008,.011,w,0xd38845)
+   }
+   for(const z of [-.267,.267])axle(d*.302,.648,z,.023,.051,gold)
+   box(d*.217,1.232,0,.154,.07,.456,gold)
+   box(d*.217,1.32,0,.135,.166,.311,band)
+   axle(d*.242,1.36,0,.116,.171,iron)
+   axle(d*.342,1.36,0,.063,.036,gold)
+   axle(d*.36,1.36,0,.037,.022,black)
+   part(new T.TorusGeometry(.067,.013,5,10),d*.216,.658,.407,iron)
   }
+  box(0,1.057,0,.438,.118,.47,oak)
+  box(0,.411,.456,.66,.081,.023,band)
+  for(const d of [-1,1])box(d*.221,.411,.47,.041,.041,.03,gold)
  }else if(type==='barrel'){
-  cylinder(0,0,-.228,.136,.217,1.505,iron,true)
-  for(const [z,r] of [[-.91,.164],[-.39,.181],[.235,.217],[.43,.233]]){
-   cylinder(0,0,z,r,r,.049,gold,true)
+  const lip=0x67778d
+  cylinder(0,0,-.214,.141,.208,1.39,iron,true)
+  cylinder(0,0,.126,.203,.22,.613,0x303849,true)
+  cylinder(0,0,.43,.219,.167,.15,iron,true)
+  for(const [z,r] of [[-.854,.158],[-.383,.174],[-.19,.212],[.21,.225],[.413,.23]]){
+   cylinder(0,0,z,r,r,.029,lip,true)
+   cylinder(0,0,z-.023,r+.002,r,.015,black,true)
+   cylinder(0,0,z+.024,r,r,.012,gold,true)
   }
-  cylinder(0,0,-.984,.17,.17,.052,iron,true)
-  cylinder(0,0,-1.012,.108,.108,.005,black,true)
-  cylinder(0,0,.56,.198,.105,.084,black,true)
-  cylinder(0,0,.62,.071,.071,.113,gold,true)
-  cylinder(0,0,.77,.038,.041,.205,oak,true)
-  box(0,.151,-.74,.032,.086,.035,gold)
-  box(0,.214,.348,.084,.04,.041,gold)
+  cylinder(0,0,-.924,.182,.146,.081,iron,true)
+  cylinder(0,0,-.972,.181,.183,.05,lip,true)
+  cylinder(0,0,-.997,.148,.148,.005,0x161b2b,true)
+  cylinder(0,0,-1,.125,.125,.009,0x06060a,true)
+  for(const d of [-1,1]){
+   for(let i=0;i<7;i++){
+    const a=(i-3)*.076
+    box(d*.204,.018+.045*Math.cos(a*8),a*.67,.006,.011,.058,0xbc914f)
+   }
+   box(.078*d,.186,.026,.011,.013,.261,gold)
+  }
+  cylinder(0,0,.504,.145,.159,.068,black,true)
+  cylinder(0,0,.552,.059,.076,.08,gold,true)
+  cylinder(0,0,.61,.089,.085,.085,iron,true)
+  cylinder(0,0,.662,.045,.07,.045,gold,true)
+  box(0,.15,-.74,.026,.069,.031,gold)
+  box(0,.212,.33,.074,.029,.047,0x92602a)
+  box(0,.228,.33,.024,.017,.021,black)
+  for(const d of [-1,1]){
+   box(.105*d,-.042,.541,.04,.049,.283,oak)
+   cylinder(.105*d,-.042,.689,.03,.031,.028,gold,true)
+  }
  }else{
   cylinder(0,0,-.05,.026,.026,1.58,honey,true)
   cylinder(0,0,.67,.084,.084,.26,black,true)
@@ -133,12 +200,12 @@ function install(root,s,level){
  root.add(group);group.name='Upper battery'
  function set(type){
   const mesh=new T.InstancedMesh(casting(type),steel,guns.length)
-  mesh.frustumCulled=false;mesh.receiveShadow=true
+  mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=level===2
   group.add(mesh)
   return mesh
  }
  const siege=s.kind===20
- const carriage=set(siege?'siegeBed':'pedestal'),barrels=set(siege?'siegeBore':'barrel'),staff=set('rammer')
+ const carriage=set(siege?'siegeBed':level===2?'pedestal':'farTruck'),barrels=set(siege?'siegeBore':level===2?'barrel':'farBarrel'),staff=set('rammer')
  const helper=new T.Object3D(),operators=[]
  for(const [i,v] of guns.entries()){
   helper.position.set(v.x,s.deck,v.z)
@@ -147,6 +214,7 @@ function install(root,s,level){
   carriage.setMatrixAt(i,helper.matrix)
   if(level===2||s.faction&&level===1){
    const actor=makePirate(s.color,false,3+i,true)
+   actor.children[0].castShadow=actor.children[0].receiveShadow=level===2
    group.add(actor)
    operators.push({actor,mount:v,level:0,index:60+i,hp:100,variant:i})
   }
@@ -172,11 +240,11 @@ export function renderOrdnance(root,s,time,level){
   const recoil=v.fired==null?0:Math.max(0,1-(time-v.fired)/.62)**2
   const girth=v.type==='mortar'?1.58:v.type==='light'||v.type==='repeater'?.78:v.type==='carronade'?1.29:1
   const siege=v.type==='siege'
-  if(siege&&state.heading!==v.yaw){
+  if(state.headings?.[i]!==v.yaw){
    helper.position.set(v.x,s.deck,v.z);helper.rotation.set(0,v.yaw,0)
    helper.scale.setScalar(1);helper.updateMatrix()
    state.carriage.setMatrixAt(i,helper.matrix);state.carriage.instanceMatrix.needsUpdate=true
-   state.heading=v.yaw
+   ;(state.headings??=[])[i]=v.yaw
   }
   helper.position.set(v.x,s.deck+(broken?(siege?1.51:.66):v.height||1.36),v.z)
   helper.rotation.set(broken?(siege?-.13:-.82):v.elevation,v.yaw,0,'YXZ')
@@ -221,10 +289,13 @@ export function renderOrdnance(root,s,time,level){
    const p=freePoint(s,0,x,z)
    if(!p){actor.visible=false;u.a=undefined;continue}
    u.x=p.x;u.y=s.deck;u.z=p.z;u.a=v.yaw
+   u.distance=Math.hypot(v.x-p.x,v.z-p.z)
    actor.position.set(u.x,u.y,u.z)
    actor.rotation.y=u.a
   }
-  pose(actor,time,0,v.ready>time?'load':'idle')
+  u.loading=v.ready>time?1:0
+  u.kick=Math.max(0,1-(time-(v.fired??-1))/.5)
+  pose(actor,time,0,'train',0,0,u)
   watch.push(u)
  }
 }

@@ -1,5 +1,5 @@
 import * as T from '../stonefall/three.module.js'
-import {firingLine,watchTargets} from './crew.js'
+import {firingLine,watchTargets,crewCamera} from './crew.js'
 import {roleAt} from './soldiers.js'
 import {hullHalf} from './ship.js'
 
@@ -41,8 +41,10 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time){
    }
   }
   horizon.finish()
+  crewCamera(camera)
   renderer.render(scene,camera)
  }finally{
+  crewCamera(null)
   for(const node of hidden)node.visible=true
  }
 }

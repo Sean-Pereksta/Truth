@@ -23,10 +23,13 @@ test('All six fall poses settle on deck with weapons down and feet planted',()=>
    m.updateMatrixWorld(true)
    assert.equal(m.rotation.y,.73)
    assert.deepEqual(m.position.toArray(),[8,5,-7])
-   assert.ok(bones.slice(13).every(b=>b.scale.x<.001))
+   // The prop bones end at the cartridge. Ankles, eyes and eyebrows
+   // follow it and must remain attached to the fallen sailor.
+   assert.ok(bones.slice(13,20).every(b=>b.scale.x<.001))
+   assert.ok(bones.slice(20).every(b=>b.scale.x===1))
    let low=Infinity,high=-Infinity
    for(let j=0;j<position.count;j++){
-    if(skinIndex.getX(j)>12)continue
+    if(skinIndex.getX(j)>=13&&skinIndex.getX(j)<20)continue
     body.applyBoneTransform(j,p.fromBufferAttribute(position,j))
     low=Math.min(low,p.y)
     high=Math.max(high,p.y)
