@@ -1,6 +1,7 @@
 /* Crown of the Tides — articulated sailors. One skinned draw per sailor.
    Coordinates are ship-local. All orders use the same hatch as the captain. */
 import {approachGun} from './relief-path.js'
+import {distantUniform} from './watch-profile.js'
 import {loseStation,relieveWatch,watchSize} from './watch-bill.js'
 import {climbPose,swingPose,settlePose,colorsPose} from './boarding-pose.js'
 import * as T from '../stonefall/three.module.js';
@@ -133,6 +134,8 @@ function outfit(color,cap,v,light,specialist,grade,role,helm=false){
     }
   }
   const kit={loft,pipe,bead,band,box,tint,skin,headHair,gold,v,cap,scarf,helm,role,specialist,navy,color,shirt,grade,jacket,leather,cream};
+  if(light===2)distantUniform(kit)
+  else {
   if(!light)uniform(kit);
   else {
   // Simplified breeches, shirt and trim for distant watches.
@@ -335,6 +338,7 @@ function outfit(color,cap,v,light,specialist,grade,role,helm=false){
     tube(17,core,.06,.215,.055,.002,side*.066);
     tube(17,blaze,.084,.285,.048,.003,0,side*.077);
   }
+  }
   const geo=new T.BufferGeometry();
   for(const [name,arr] of [['position',pos],['color',rgb]])geo.setAttribute(name,new T.Float32BufferAttribute(arr,3));
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
@@ -359,12 +363,16 @@ class DeckWatch extends T.Group{
 }
 // Geometry LOD is chosen for the final viewport, including a magnified
 // scope. No character, animation clock or collision data is replaced.
-let proximity=null,nearDistance=14,sight=null,culled=null
+let proximity=null,nearDistance=14,profileDistance=39,sight=null,culled=null
 const crewSphere=new T.Sphere()
-export function crewCamera(camera,frustum,hidden){
+export function crewCamera(camera,frustum,hidden,pixels=720){
  sight=frustum;culled=hidden
  proximity=camera?.position
- if(camera)nearDistance=14*Math.max(1,Math.min(18,56/camera.fov))
+ if(camera){
+  const magnification=Math.max(1,Math.min(18,56/camera.fov))
+  nearDistance=14*magnification
+  profileDistance=Math.max(38,pixels/19)*magnification
+ }
 }
 class Sailor extends T.Group{
  updateMatrixWorld(force){
@@ -385,7 +393,9 @@ class Sailor extends T.Group{
   if(!proximity)return
   const rig=rigs.get(this),m=this.matrixWorld.elements
   const d2=(m[12]-proximity.x)**2+(m[13]+1-proximity.y)**2+(m[14]-proximity.z)**2
-  const small=d2>(nearDistance+(rig.small?0:2))**2
+  // Hysteresis prevents a wave from toggling the cut of a uniform.
+  const small=d2>(profileDistance+(rig.small===2?0:5))**2?2:
+   d2>(nearDistance+(rig.small?0:2))**2
   if(rig.small!==small){
    rig.small=small
    rig.dress()
@@ -394,9 +404,9 @@ class Sailor extends T.Group{
 }
 function sailor(color,captain,variant,ambient,specialist=false,grade=1,role=null,detailed=false){
   const group=new Sailor(),v=Math.abs(variant|0)%6;
-  const small=ambient&&!detailed;
+  const small=detailed==='profile'?2:ambient&&!detailed;
   const body=new T.SkinnedMesh(outfit(color,captain,v,small,specialist,grade,role),cloth);
-  body.castShadow=body.receiveShadow=!ambient||detailed;
+  body.castShadow=body.receiveShadow=!ambient||detailed===true;
   body.boundingSphere=new T.Sphere(new T.Vector3(0,1,0),2.24);
   const bones=joints.map(([,x,y,z])=>{
     const bone=new T.Bone();bone.position.set(x,y,z);return bone;
@@ -1053,16 +1063,25 @@ export function watchPoses(s,rows){
  rows.length=n
  return rows
 }
-export function watchTargets(s){
-  const w=onDuty.get(s),targets=[];
+// Public callers get snapshots. The simulation can reuse rows by watch
+// member across substeps, with no shared state between viewports.
+export function watchTargets(s,targets=[],cache){
+  targets.length=0
+  const w=onDuty.get(s);
   if(!w?.crew.visible||!w.crew.parent?.visible||s.sinking)return targets;
   function add(m,index){
     if(!m.actor.visible||(m.specialist?(!s.musketeers||s.detachedMarks):!s.crew||detached(s,index)))return;
     const {x,y,z}=m.actor.position;
-    targets.push({x,y,z,index,actor:m.actor,musket:m.ready,level:m.level,
-      relieving:m.relieving,post:m.onPost?m.target?.post:undefined,duty:m.working?m.target?.duty:undefined,working:!!m.working,
-      specialist:!!m.specialist,grade:m.grade,role:m.role,variant:rigs.get(m.actor).variant,gun:m.gun,
-      reloading:m.volley!=null&&w.time-m.volley<watchCycle(m)});
+    let row=cache?.get(m)
+    if(!row){row={};cache?.set(m,row)}
+    row.x=x;row.y=y;row.z=z;row.index=index;row.actor=m.actor
+    row.musket=m.ready;row.level=m.level;row.relieving=m.relieving
+    row.post=m.onPost?m.target?.post:undefined
+    row.duty=m.working?m.target?.duty:undefined;row.working=!!m.working
+    row.specialist=!!m.specialist;row.grade=m.grade;row.role=m.role
+    row.variant=rigs.get(m.actor).variant;row.gun=m.gun
+    row.reloading=m.volley!=null&&w.time-m.volley<watchCycle(m)
+    targets.push(row)
   }
   w.people.forEach(add);w.line.forEach(add);
   if(s.gunWatch)for(const gunner of s.gunWatch)if(gunner.actor?.visible)targets.push(gunner);

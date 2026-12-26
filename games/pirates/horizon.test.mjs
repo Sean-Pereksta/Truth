@@ -134,3 +134,30 @@ test('A second viewport can see the exact reloading marksman culled by a magnifi
  assert.ok(marks().find(u=>u.actor===a.actor).reloading)
  assert.equal(marks().length,4)
 })
+
+test('Switching from a distant silhouette to a scope keeps the skeletal muzzle and duty assignment',()=>{
+ const scene=new Scene(),root=new Group(),s=spawn({ships:[],serial:0},10,0,0)
+ root.userData.detail=2;scene.add(root);root.position.z=-70;s.view=root
+ const camera=new PerspectiveCamera(56,1.6,.06,2000),horizon=distantWatch(scene)
+ const renderer={render(){scene.updateMatrixWorld()}}
+ s.musketeers=4
+ deckCrew(root,s,2,.04,2)
+ const post=()=>watchTargets(s).find(v=>v.specialist)
+ const u=post()
+ assert.ok(aimWatch(s,u,'fire'))
+ camera.position.set(u.x,u.y+1,0)
+ function inspect(fov,z=0){
+  camera.fov=fov;camera.position.z=z;camera.updateProjectionMatrix()
+  drawFleet(renderer,scene,camera,[{s,root}],horizon,2)
+  assert.equal(post().actor,u.actor)
+  assert.ok(post().reloading)
+  return {geo:u.actor.children[0].geometry,tip:muzzle(u.actor)}
+ }
+ const far=inspect(56),zoom=inspect(7),wide=inspect(56)
+ assert.equal(far.geo,wide.geo)
+ assert.ok(far.geo.index.count*3<zoom.geo.index.count)
+ assert.ok(far.tip.distanceTo(zoom.tip)<1e-8&&wide.tip.distanceTo(zoom.tip)<1e-8)
+ assert.equal(inspect(56,-29).geo,far.geo)
+ assert.notEqual(inspect(56,-36).geo,far.geo)
+ assert.ok(Number.isFinite(zoom.tip.y))
+})

@@ -71,7 +71,7 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time){
    }
   }
   horizon.finish()
-  crewCamera(camera,frustum,hidden)
+  crewCamera(camera,frustum,hidden,renderer.domElement?.height)
   renderer.render(scene,camera)
  }finally{
   crewCamera(null)

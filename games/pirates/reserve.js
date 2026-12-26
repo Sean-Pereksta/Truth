@@ -114,7 +114,7 @@ const outfits=new Map()
 function outfit(color,v,near){
  const key=color+'/'+v+'/'+near
  if(outfits.has(key))return outfits.get(key)
- const sailor=makePirate(color,false,[5,4,2,1][v],true,false,v===3?2:1,null,near)
+ const sailor=makePirate(color,false,[5,4,2,1][v],true,false,v===3?2:1,null,near||'profile')
  pose(sailor,[2.6,4.8,8.1,1.5][v],0,v===3?'guard':'idle')
  sailor.updateMatrixWorld()
  const mesh=sailor.children[0],source=mesh.geometry,{position,skinIndex,color:ink}=source.attributes

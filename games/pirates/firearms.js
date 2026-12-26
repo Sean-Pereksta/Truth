@@ -40,8 +40,8 @@ export function syncWeapon(g,h){
  Object.defineProperty(h,'voyage',{value:g,configurable:true})
 }
 export const hitScale=height=>height>=1.52?2.1:height<.83?.64:1
-const worldPoint=(host,v,h=0)=>{
- const out=new V(v.x,v.y+h,v.z)
+const worldPoint=(host,v,h=0,out=new V())=>{
+ out.set(v.x,v.y+h,v.z)
  if(v.launch)return out // The rider stays in world coordinates until boarding.
  if(host.view)return out.applyMatrix4(host.view.matrixWorld)
  return out.applyAxisAngle(new V(0,1,0),host.a||0).add(new V(host.x,0,host.z))
@@ -206,7 +206,7 @@ export function firearms(g,w,c,fx,melee,note){
   }
   return subset
  }
- const watched=new Set()
+ const watched=new Set(),watchRows=[],watchCache=new WeakMap(),contacts=new WeakMap()
  g.detailedVolley=s=>watched.has(s)
  function prepare(h,f){
   watched.clear()
@@ -215,7 +215,17 @@ export function firearms(g,w,c,fx,melee,note){
   grid.clear()
   const own=friendly(),launch=h?.launch,focus=launch||f?.host||h?.host
   const add=(unit,host,foe,watch=false)=>{
-   const target={unit,host,foe,watch,feet:worldPoint(host,unit)}
+   // A rider needs last step's world point for swept tests. Watchmen can
+   // reuse their own contact and vector, never a different actor's record.
+   let target=watch&&contacts.get(unit)
+   if(!target){
+    target={unit,host,foe,watch,feet:new V(),dead:false,cluster:null,rank:Infinity,below:false}
+    if(watch)contacts.set(unit,target)
+   }else{
+    target.host=host;target.foe=foe;target.dead=false
+    target.cluster=null;target.rank=Infinity;target.below=false
+   }
+   worldPoint(host,unit,0,target.feet)
    targets.push(target)
    const key=cell(tile(target.feet.x),tile(target.feet.z))
    let bin=grid.get(key)
@@ -253,7 +263,7 @@ export function firearms(g,w,c,fx,melee,note){
    bounds.x1=m[12]-dx;bounds.x2=m[12]+dx;bounds.z1=m[14]-dz;bounds.z2=m[14]+dz
    cover.push(hull)
    const foe=enemy(g,own,s)
-   for(const u of watchTargets(s)){
+   for(const u of watchTargets(s,watchRows,watchCache)){
     add(u,s,foe,true)
     if(u.specialist||u.musket)watched.add(s)
    }
@@ -422,6 +432,8 @@ export function firearms(g,w,c,fx,melee,note){
   if(!trigger)report()
   if(blocked){fx('wood',eye,{x:0,y:1,z:0},.18);return false}
   const owner=watch?host:foe?fight?.opponent:friendly()
+  // Flight and burning damage can outlive this step's target list.
+  if(watch)u={...u}
   // A basic rank fires quickly at close quarters. At longer ranges a body
   // hit wounds an ordinary watchman, leaving precision shots and veteran
   // marksmen valuable after a broadside. Player weapons use their own stats.
