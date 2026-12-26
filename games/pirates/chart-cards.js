@@ -1,0 +1,100 @@
+import {badge} from './ship-plate.js'
+import {icon} from './icons.js'
+import {active,hostile,houses} from './voyage.js'
+import {headland} from './headlands.js'
+import {assessment,defenses,duration,hullCount,orderTitle,normalize} from './flotillas.js'
+export const safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+export const key=(action,label,style='',off=false)=>'<button class="'+style+'" data-map="'+safe(action)+'"'+(off?' disabled':'')+'>'+safe(label)+'</button>'
+export const go=(act,label,style='')=>'<button class="'+style+'" data-do="'+act+'">'+safe(label)+'</button>'
+const sub=text=>'<small>'+safe(text)+'</small>'
+const heading=(title,caption)=>'<div class="chart-caption">'+sub(caption)+'<b>'+safe(title)+'</b></div>'
+const command=(id,title,style='')=>key('order:'+id,title||orderTitle(id),style)
+export function portWheel(p,group){
+ const links=[
+  ['Shipyard','dock','yards'],['Defenses','shield','defenses'],['Governor','crew','governor'],
+  [group?'Orders':'Sail here',group?'fleet':'helm',null,group?'orders':null],
+  ['Inspect','eye',null,'detail'],['Develop','hammer','economy']
+ ]
+ return links.map(([label,image,pane,fn],i)=>{
+  const data=pane?'data-do="council:harbor:'+p.id+':'+pane+'"':fn?'data-map="'+fn+'"':'data-do="cmd:course:'+p.id+'"'
+  return '<button '+data+' class="port-petal p'+i+'">'+badge(['yard','fort','crown',group?'flags':'sails','island','mallet'][i])+'<b>'+label+'</b></button>'
+ }).join('')+'<button data-map="orders" class="port-center" title="Harbor details"><strong>'+safe(p.name)+'</strong>'+sub('Tier '+p.level+' · '+Math.round(p.fort)+'% fort')+sub((p.yard?.length||0)+' in queue')+'</button>'
+}
+export function fleetButton(row,term,selected,i){
+ const q=normalize(term)
+ const {title,name,ships,order,destination,portrait}=row
+ const match=q&&ships.find(s=>normalize(s.name).includes(q)&&s.name!==title)
+ const orders=order+(destination?' → '+destination:'')
+ const detail=name+' · '+hullCount(ships.length)
+ return '<button role="option" tabindex="-1" aria-selected="'+selected+'" data-fleet="'+row.key+'" data-index="'+i+'" id="fleet-'+row.key+
+  '" title="'+safe([title,detail,orders,match?.name].filter(Boolean).join(' · '))+'" style="top:var(--offset);--offset:calc(var(--row) * '+i+')">'+
+  '<i aria-hidden="true" style="background-position:'+(portrait%4)*100/3+'% '+(portrait>3?100:0)+'%"></i>'+
+  '<span><b>'+safe(title)+'</b>'+sub(detail)+sub(orders)+(match?'<em>'+safe(match.name)+'</em>':'')+'</span></button>'
+}
+function stat(value,label){return '<span><b>'+safe(value)+'</b>'+safe(label)+'</span>'}
+export function card(g,rows,port,target,mark,plan,open){
+ const lead=rows.length===1&&rows[0].lead
+ const row=rows.length===1?rows[0]:null
+ const captain=row?.captain,mission=captain?.mission
+ const ships=rows.flatMap(r=>r.ships).filter(s=>lead||s.id!==g.flag)
+ const {guns,condition,troops,eta}=assessment(ships,mission&&row.end)
+ const foe=port&&hostile(g,port),intel=port&&defenses(g,port)
+ const group=row?.title||hullCount(ships.length)+' selected'
+ const place=port?.name||target?.name||(mark?'Open water':group)
+ const flag=port?port.owned?'Your territory':(foe?'Hostile':'At peace')+' · '+houses[port.faction]:target?houses[target.faction]:mark?'Chart mark':row?.name||'Combined fleet'
+ const stats='<div class="chart-stats">'+stat(ships.length,'Ships')+stat(guns,'Guns')+stat(troops,'Landing')+stat(condition+'%','Hull')+'</div>'
+ let html=key('clear','×','chart-close')+heading(place,flag)
+ if(port){
+  const q=headland(port)
+  html+=sub(q.name+' · '+(intel?intel.guns.length+' guns · '+intel.garrison+' troops · '+intel.guards+' guards':'Uncharted defenses'))
+  if(intel&&!plan)html+=sub(q.intel)
+  if(!plan)html+='<div class="chart-actions">'+key('detail','Inspect coast')+key('post','Set fleet post')+(port.owned?go('council:port:'+port.id,'Govern'):'')+'</div>'
+ }else if(target)html+=sub((active(target)?Math.round(100*target.hp/target.max)+'% hull · '+target.guns+' guns':'Lost contact'))
+ if(!lead&&(port||target||mark)&&rows.length)html+='<div class="chart-owner">'+safe(group)+' · '+hullCount(ships.length)+' · '+troops+' troops</div>'
+ if(plan){
+  const {kind,error}=plan
+  html+='<div class="chart-review"><b>'+safe(orderTitle(kind))+'</b>'
+  if(plan.risk&&kind!=='Recall')html+=sub('Replaces the current captain’s order')
+  if(plan.paths){
+   if(plan.eta!=null)html+=sub('ETA ≈ '+duration(plan.eta)+' · Fallback to '+plan.fallback)
+   if(plan.chance!=null)html+=sub('Estimated success '+plan.chance+'% · '+troops+' troops at risk')
+   if(plan.beach)html+=sub('Land at '+plan.beach)
+  }
+  if(kind==='Defend')html+='<label>Patrol radius <output>'+plan.radius+' m</output><input data-plan="radius" type="range" min="200" max="1000" step="20" value="'+plan.radius+'"></label>'+
+    '<label>Pursuit limit <output>'+plan.pursuit+' m</output><input data-plan="pursuit" type="range" min="'+plan.radius+'" max="1800" step="20" value="'+plan.pursuit+'"></label>'
+  if(error)html+='<p role="alert">'+safe(error)+'</p>'
+  if(kind==='Invade'||kind==='Land')html+=key('beach',plan.flank===false?'Try flank beach':'Use main approach')
+  return html+'</div><div class="chart-actions">'+key('undo','Back')+key('confirm','Confirm '+orderTitle(kind),'seal',!!error)+'</div>'
+ }
+ let actions=''
+ if(!port&&!target&&!mark){
+  html+=stats
+  if(row){
+   html+=sub((mission?.phase||row.order)+(row.destination?' · '+row.destination:'')+(eta?' · ETA ≈ '+duration(eta):''))
+   if(!lead&&ships.length)html+='<details'+(open?' open':'')+'><summary>Ships in command</summary>'+ships.map(s=>key('reveal:'+s.id,s.name+' · '+Math.round(s.hp/s.max*100)+'%')).join('')+'</details>'
+  }
+  if(captain)actions+=go('council:officer:'+captain.id,'Manage')+go('council:officer:'+captain.id+':missions','Missions')
+  if(!lead&&ships.length)actions+=command('Follow')+command('Protect')+command('Regroup')+command('Hold','Hold')+command('Loot','Loot nearby')
+  if(lead)actions+=go('show:Orders','Crew orders','seal')+go('council:tab:captains','Captains')
+ }
+ if(port){
+  if(lead)actions+=go('cmd:course:'+port.id,'Set course','seal')+go('cmd:fast:'+port.id,'Fast travel')
+  if(!lead&&ships.length){
+   actions+=foe?command('Invade','Capture','seal')+command('Bombard')+command('Blockade')+command('Land','Land troops'):command('Defend','Defend','seal')+command('Patrol','Patrol 90s')
+   if(captain)actions+=command('Scout')
+   actions+=command('Salvage')
+  }
+  if(!ships.length)actions+=go('council:tab:captains','Assign ships')
+  if(!foe&&!port.owned)actions+=go('show:Factions','Diplomacy')
+ }
+ if(target){
+  if(hostile(g,target)){
+   actions+=key('lock','Mark target','seal')
+   if(!lead&&ships.length)actions+=command('Attack')+command('Grapple','Board together')+command('Capture','Take prize')+command('Raid','Send raiders')
+  }else actions+=go('show:Factions','Diplomacy')
+ }
+ if(mark&&!lead&&ships.length)actions+=command('Move','Move here','seal')+command('Guard','Guard')+command('Advance','Attack move')
+ if(!lead&&ships.length)actions+=command('Recall','Recall')
+ if(!lead&&!ships.length&&captain)html+=sub('Assign ships in Captains to send orders.')
+ return html+(actions?'<div class="chart-actions">'+actions+'</div>':'')
+}

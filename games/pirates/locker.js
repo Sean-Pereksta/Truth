@@ -1,3 +1,4 @@
+import {badge} from './ship-plate.js'
 import {readPad} from './pads.js'
 import * as T from '../stonefall/three.module.js'
 import {makePirate,pose} from './crew.js'
@@ -16,6 +17,11 @@ const tone=w=>'style="--tone:'+tints[w.rarity]+'"'
 const label=w=>w.type==='melee'?'Melee':w.type==='pistol'?'Pistol':w.type==='musket'?w.clip?'Clip rifle':'Long gun':slots[w.slot]
 const power=w=>w.damage*w.pellets
 const icon=w=>{
+ if(w.type==='melee')return badge('blade')
+ if(w.type==='musket')return badge('musket')
+ if(w.type==='pistol')return badge('pistol')
+ if(w.style==='head')return badge('captain')
+ if(w.style==='coat')return badge('coat')
  const path=w.scope?'M2 11H22M2 14H20L22 19H18L15 14M7 6H18V9H7ZM5 5V10M20 5V10':w.type==='melee'?'M4 20L19 5L22 3L21 8L10 18M5 12L13 20M3 19L6 22':
  w.capacity?'M2 7H22M2 10H21M16 10L19 18H22L20 10M11 10V14H16M18 7L16 4':
  w.style==='coat'?'M3 5L9 3Q12 10 15 3L21 5L19 10L17 9V21H7V9L5 10Z':

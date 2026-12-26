@@ -1,10 +1,18 @@
-import {classes,shipRank,dist,flagship,hostile,houses,active} from './voyage.js'
+import {badge,portBadge,shipPlate} from './ship-plate.js'
+import {icon} from './icons.js'
+import {mounted,works} from './fort.js'
+import {classes,hullStrength,shipRank,dist,flagship,hostile,houses,active} from './voyage.js'
 import {territoryIncome} from './empire.js'
 import {charterQuote,purchase,rebuildCost,yardTier} from './harbor.js'
 import {council,bountyValue,stars,warrantShips,actionDetail} from './notoriety.js'
 import {policies,candidates,governorships,templates,missions,province,recruit,attach,build,dispatch,conclude,recommendation,squadron,reserved,slots,ranks,hands,eligible,estimate,contracts,acceptContract} from './campaign.js'
 
 const tabs={war:'War room',captains:'Captains',missions:'Missions',islands:'Islands',yards:'Shipyards',wanted:'Wanted',reports:'Reports'}
+export function councilTabs(g,diplomacy){
+ const {v}=context(g)
+ return Object.entries(tabs).map(([key,label])=>btn(label,'tab:'+key,!diplomacy&&v.tab===key?'on':'')).join('')+
+  '<button data-do="show:Factions" class="'+(diplomacy?'on':'')+'">'+badge('flags')+'Diplomacy</button>'
+}
 const views=new WeakMap()
 function context(g){
  const c=council(g)
@@ -19,8 +27,25 @@ const fmt=n=>Math.round(n).toLocaleString('en-US')
 const gold=n=>fmt(n)+' g'
 const clock=t=>Math.floor(t/60)+'m '+Math.floor(t%60)+'s'
 const meter=n=>'<div class="cc-meter"><span style="width:'+Math.max(0,Math.min(100,Math.round(n)))+'%"></span></div>'
-const btn=(title,act,style='',off=false)=>'<button data-do="council:'+act+'" class="'+style+'"'+(off?' disabled':'')+'>'+esc(title)+'</button>'
+const art={war:'swords',captains:'captain',missions:'scroll',islands:'island',yards:'anchor',wanted:'skull',reports:'log'}
+function ornament(act){
+ const [cmd,a,b]=act.split(':')
+ if(cmd==='tab')return badge(art[a])
+ if(cmd==='harbor')return badge(({economy:'mallet',defenses:'fort',governor:'crown',yards:'yard'})[b])
+ if(cmd==='rush'||cmd==='promote')return icon(cmd)
+ if(cmd==='local')return icon(({cancel:'close',expand:'promote',rebuild:'hammer',guard:'shield'})[a])
+ if(cmd==='assign'||cmd==='recruit'||cmd==='appoint'||cmd==='yardFor')return icon(cmd==='yardFor'?'dock':'crew')
+ if(cmd==='track'||cmd==='dispatch'||cmd==='recall')return icon(cmd==='recall'?'return':'compass')
+ return ''
+}
+function btn(title,act,style='',off=false){
+ const buy=/^(package|hull):/.test(act),price=title.match(/^(Build|Upgrade) · ([\d,]+) g$/)
+ const label=price?'<span>'+price[1]+'</span><span class="price">'+badge('coins')+price[2]+'</span>':esc(title)
+ const prefix=buy&&!price?icon('lock'):ornament(act)
+ return '<button data-do="council:'+act+'" class="'+style+(price?' buy':'')+'"'+(off?' disabled':'')+(price?' aria-label="'+esc(title)+'"':'')+'>'+prefix+label+'</button>'
+}
 const item=(name,detail,buttons='')=>'<div class="cc-item"><div><b>'+esc(name)+'</b><small>'+esc(detail)+'</small></div><div class="cc-buttons">'+buttons+'</div></div>'
+const portrait=id=>'<i aria-hidden="true" class="captain-portrait" style="background-position:'+(id%4)*100/3+'% '+(id%8>3?100:0)+'%"></i>'
 const card=(label,headline,detail,buttons='')=>'<div class="cc-card"><div class="cc-kicker">'+esc(label)+'</div><strong>'+esc(headline)+'</strong><small>'+esc(detail)+'</small><div class="cc-buttons">'+buttons+'</div></div>'
 const note=text=>'<p>'+esc(text)+'</p>'
 const title=text=>'<h3>'+esc(text)+'</h3>'
@@ -64,15 +89,15 @@ function captains(g,c,a){
  if(a){
   const ships=squadron(g,a)
   const others=g.ships.filter(s=>eligible(s,g)&&s.commodore==null)
-  body=roster(g,c,a)+card(ranks[a.rank]+' · '+a.trait,a.name,shipsOf(g,a)+' • '+a.xp+' XP'+(a.rank<ranks.length-1?' / '+4*a.rank+' to promotion':'')+' • '+a.wins+' missions won',btn('Mission orders','tab:missions','gold')+btn('Build ships','yardFor:'+a.id))+
+  body=roster(g,c,a)+'<div class="captain-bio">'+portrait(a.id)+card(ranks[a.rank]+' · '+a.trait,a.name,shipsOf(g,a)+' • '+a.xp+' XP'+(a.rank<ranks.length-1?' / '+4*a.rank+' to promotion':'')+' • '+a.wins+' missions won',btn('Mission orders','tab:missions','gold')+btn('Build ships','yardFor:'+a.id))+'</div>'+
    band([[a.navigation,'Navigation'],[a.gunnery,'Gunnery'],[a.discipline,'Discipline'],[a.infamy,'Infamy']])+title('Squadron')
   body+=ships.map(s=>item(s.name,classes[s.kind].name+' • '+s.crew+' crew • '+Math.round(100*s.hp/s.max)+'% hull',btn('Release','assign:'+s.id,'',!!a.mission||!eligible(s,g)))).join('')
   if(!ships.length)body+=note('Assign an escort below or commission ships at a controlled yard. Your flagship always stays with you.')
   if(others.length)body+=title('Available escorts')+others.map(s=>item(s.name,classes[s.kind].name+' • '+s.crew+' crew',btn('Assign','assign:'+s.id,'',!!a.mission||ships.length+reserved(g,a)>=slots(a)))).join('')
  }
- body+=title('Officers available')
+ if(c.captains.length<candidates.length)body+=title('Officers available')
  return body+candidates.map(([name,trait,nav,gun,disc,retreat],id)=>c.captains.some(o=>o.id===id)?'':
-  item(name+' · '+trait,'Navigation '+nav+' • Gunnery '+gun+' • Discipline '+disc+' • Withdraw below '+retreat+'% hull',btn('Hire · 400 g','recruit:'+id,'',g.gold<400))).join('')
+  '<div class="recruit-bio">'+portrait(id)+item(name+' · '+trait,'Navigation '+nav+' • Gunnery '+gun+' • Discipline '+disc+' • Withdraw below '+retreat+'% hull',btn('Hire · 400 g','recruit:'+id,'',g.gold<400))+'</div>').join('')
 }
 function missionDesk(g,c,v,a){
  if(!a)return card('No commissions','Select your first captain','A senior captain can lead three ships. Missions earn promotions and larger commands.',btn('Choose captain','tab:captains','gold'))
@@ -82,7 +107,7 @@ function missionDesk(g,c,v,a){
   meter(hull)+note('Withdraw below '+a.retreat+'% combined hull, including lost ships. Automatic captains follow the war room strategy.')+
   line([15,30,50].map(r=>btn(r+'%','retreat:'+r,r===a.retreat?'active':'')).join(''))
  const m=a.mission
- if(m)return html+title('Current assignment')+card(m.phase,m.kind+' · '+m.name,clock(g.t-m.started)+' elapsed • '+m.kills+' ships sunk • '+clock(Math.max(0,m.deadline-g.t))+' until recall',btn('Recall squadron','recall'))+
+ if(m)return html+title('Current assignment')+card(m.phase,m.kind+' · '+m.name,clock(g.t-m.started)+' elapsed • '+m.kills+' ships sunk • '+(m.kind==='Defend'?'Until recalled':clock(Math.max(0,m.deadline-g.t))+' until recall'),btn('Recall squadron','recall'))+
   (m.contract?item(m.contract.issuer+' · '+gold(m.contract.coins),m.contract.deadline>g.t?'Finish within '+clock(m.contract.deadline-g.t)+' to earn the bonus':'Bonus expired · Mission continues'):'')+
   ships.map(s=>item(s.name,classes[s.kind].name+' • '+s.crew+' crew • '+Math.round(s.hp/s.max*100)+'% hull • '+(s.task||s.mission))).join('')
  if(!ships.length)return html+item('Squadron empty','Assign a vessel or build one at a controlled port.',btn('Assign ships','tab:captains','gold')+btn('Shipyards','yardFor:'+a.id))
@@ -93,7 +118,7 @@ function missionDesk(g,c,v,a){
  html+=title('Choose an objective')+line(Object.keys(missions).map(k=>btn(k,'kind:'+k,k===v.kind?'active':'')).join(''))+note(missions[v.kind])
  const kind=v.kind
  const targets=kind==='Hunt'?c.warrants.filter(w=>hostile(g,w)&&warrantShips(g,w).length):
-  g.ports.filter(p=>kind==='Scout'||kind==='Salvage'||(kind==='Trade'||kind==='Patrol'?!hostile(g,p):hostile(g,p)&&!p.owned&&(kind!=='Bombard'||p.fort>0)))
+  g.ports.filter(p=>kind==='Scout'||kind==='Salvage'||(kind==='Trade'||kind==='Patrol'||kind==='Defend'?!hostile(g,p):hostile(g,p)&&!p.owned&&(kind!=='Bombard'||p.fort>0)))
  const pos=h=>kind==='Hunt'?warrantShips(g,h)[0]:h
  targets.sort((x,y)=>Number(y.id===v.target)-Number(x.id===v.target)||dist(ships[0],pos(x))-dist(ships[0],pos(y)))
  const max=Math.max(0,Math.ceil(targets.length/6)-1),page=Math.min(v.page,max)
@@ -109,22 +134,45 @@ function missionDesk(g,c,v,a){
 }
 const houseName=p=>p.owned?'Your territory':houses[p.faction]
 function harborTabs(g,p){
- const ports=g.ports.filter(q=>q.owned)
- return ports.length===1?'':line(ports.map(q=>btn(q.name,'focus:'+q.id,q===p?'active':'')).join(''))
+ const ports=g.ports.filter(q=>q.owned),i=ports.indexOf(p)
+ if(ports.length<2)return ''
+ return '<div class="choose-harbor">'+btn('‹','focus:'+ports[(i+ports.length-1)%ports.length].id)+
+   '<select aria-label="Managed port" id="harbor-select">'+ports.map(q=>'<option value="'+q.id+'"'+(q===p?' selected':'')+'>'+esc(q.name)+'</option>').join('')+'</select>'+
+   btn('›','focus:'+ports[(i+1)%ports.length].id)+'</div>'
 }
 const tax=['Low','Regular','High'],authority=['Manual','Limited','Full'],ceilings=[0,650,1500,3000],reserves=[0,2000,5000,20000],garrisons=[20,50,100,150]
-function governance(g,p){
+const divisions={economy:'Develop',defenses:'Defenses',governor:'Governor',yards:'Shipyard'}
+function harborHead(g,p,tab){
+ const cost=300+p.level*250
+ const expand=btn(p.level>=5?'Fully developed':'Upgrade · '+gold(cost),'local:expand','upgrade',p.level>=5||g.gold<cost)
+ return '<div class="domain">'+harborTabs(g,p)+portBadge(p)+'<div class="domain-title"><span class="cc-kicker">Island &amp; shipyard · Tier '+p.level+'</span><strong>'+esc(p.name)+'</strong></div>'+
+   '<div class="domain-income">'+badge('coins')+fmt(territoryIncome(g,p))+' / min<small>'+Math.round(p.fort)+'% fort · '+p.stock[13]+' food</small></div>'+
+   expand+'</div><div class="domain-tabs">'+
+   Object.entries(divisions).map(([id,label])=>btn(label,'harbor:'+p.id+':'+id,id===tab?'active':'')).join('')+'</div>'
+}
+function governance(g,p,tab='economy'){
  if(!p)return empty()
  const v=province(p),cost=rebuildCost(p)
- const food=p.stock[13]
- return harborTabs(g,p)+card('Island government · Tier '+p.level,p.name,gold(territoryIncome(g,p))+' / min • '+Math.round(p.fort)+'% fort • '+(p.guardBonus||0)+' reserve troops • '+food+' food',btn('Shipyard','tab:yards','gold')+
-  btn('Expand · '+gold(300+p.level*250),'local:expand','',p.level>=5||g.gold<300+p.level*250)+btn('10 guards · 650 g','local:guard','',g.gold<650||(p.guardBonus||0)>=150)+btn('Restore · '+gold(cost),'local:rebuild','',!cost||cost>g.gold))+
+ const head=harborHead(g,p,tab)
+ if(tab==='defenses'){
+  const guns=works(p).filter(w=>w.gun)
+  return head+band([[Math.round(p.fort)+'%','Fort'],[guns.filter(w=>mounted(p,w)).length+' / '+guns.length,'Guns'],[p.guardBonus||0,'Reserves'],[v.order+'%','Public order']])+
+    item('Rebuild fort & town','Repairs walls, coastal batteries and damaged buildings.',btn(cost?'Restore · '+gold(cost):'Intact','local:rebuild','',!cost||cost>g.gold))+
+    item('Hire guards','Add 10 troops to the island reserve, up to 150.',btn('Hire · 650 g','local:guard','',g.gold<650||(p.guardBonus||0)>=150))+
+    title('Governor’s reserve target')+choice(garrisons,'guards',v.guardGoal)+note('A governor with limited or full authority may recruit guards up to this target.')+
+    title('Local priority')+choice(['Trade','Defence','Industry'],'policy',p.policy)
+ }
+ if(tab==='governor')return head+
+  title('Governor · '+(v.governor||'Vacant'))+governorships.map(([name,info],i)=>item(name,info,btn(v.governor===name?'In office':'Appoint · 300 g','appoint:'+i,v.governor===name?'active':'',v.governor===name||g.gold<300))).join('')+
+  title('Authority')+choice(authority,'authority',v.autonomy)+note('Limited governors can repair defenses and hire guards. Full authority adds port expansion and policy changes. One purchase per minute, within both limits.')+
+  title('Spending cap per minute')+choice(ceilings,'budget',v.budget)+title('Protect this much gold')+choice(reserves,'reserve',v.reserve)
+ return head+
   band([[fmt(v.people),'Residents'],[v.happiness+'%','Happiness'],[v.loyalty+'%','Loyalty'],[v.order+'%','Public order']])+
   title('Taxes · '+v.wealth+'% prosperity')+choice(tax,'tax',tax[v.tax])+note('Low tax cuts receipts by 25% and raises happiness. High tax adds 38% but can erode loyalty. Low food slows growth.')+
   title('Local priority')+choice(['Trade','Defence','Industry'],'policy',p.policy)+
-  title('Governor · '+(v.governor||'Vacant'))+governorships.map(([name,info],i)=>item(name,info,btn(v.governor===name?'In office':'Appoint · 300 g','appoint:'+i,v.governor===name?'active':'',v.governor===name||g.gold<300))).join('')+
-  title('Authority')+choice(authority,'authority',v.autonomy)+note('Limited governors can repair defenses and hire guards. Full authority adds port expansion and local policy changes. One purchase per minute, within both limits.')+
-  title('Spending cap per minute')+choice(ceilings,'budget',v.budget)+title('Protect this much gold')+choice(reserves,'reserve',v.reserve)+title('Reserve troop target')+choice(garrisons,'guards',v.guardGoal)
+  note('Upgrade the island to increase its income, expand the fort and unlock heavier ships at the yard.')+
+  item('Governor · '+(v.governor||'Vacant'),v.autonomy+' authority',btn('Manage','harbor:'+p.id+':governor'))+
+  item('Coastal defenses',(p.guardBonus||0)+' reserve troops',btn('Inspect','harbor:'+p.id+':defenses'))
 }
 function yards(g,c,v,p){
  if(!p)return empty()
@@ -133,21 +181,27 @@ function yards(g,c,v,p){
  const filters=btn('Local patrol','retainer:none',office?'':'active')+c.captains.map(a=>btn(a.name,'retainer:'+a.id,office===a?'active':'')).join('')
  const list=[...templates,...c.custom||[]]
  function quote(name,kinds,action){
-  const tier=Math.max(...kinds.map(yardTier)),cost=charterQuote(g,p,kinds)?.total
+  const tier=Math.max(...kinds.map(yardTier)),book=charterQuote(g,p,kinds)
   const full=office&&squadron(g,office).length+reserved(g,office)+kinds.length>slots(office)
-  const label=tier>p.level?'Tier '+tier:full?'Command full':cost==null?'Queue full':gold(cost)
+  const label=tier>p.level?'Tier '+tier:full?'Command full':!book?(jobs.length+kinds.length>18?'Queue full':'Unavailable'):'Build · '+gold(book.total)
+  const buy=btn(label,action,'',full||!book||book.total>g.gold)
+  const i=kinds[0],k=classes[i]
+  if(action.startsWith('hull:'))return '<div class="yard-hull">'+shipPlate(i)+'<div><b>'+esc(name)+'</b><small>'+k.guns+' guns · '+k.crew+' hands · '+fmt(hullStrength(i))+' hull</small>'+
+    '<small>'+k.length+' m · '+k.rows+' gun deck'+(k.rows>1?'s':'')+(book?' · '+clock(book.jobs[0].duration):'')+'</small></div>'+buy+'</div>'
   const desc=[...new Set(kinds)].map(i=>kinds.filter(k=>k===i).length+' × '+classes[i].name).join(' • ')
-  return item(name,desc,btn(label,action,'',full||cost==null||cost>g.gold))
+  return item(name,desc,buy)
  }
- return harborTabs(g,p)+card('Remote construction · Tier '+p.level,p.name,jobs.length+' / 18 orders • '+(g.reserve||0)+' reserve sailors • '+(g.stores?.iron||0)+' iron',btn('Governor','tab:islands'))+
-   title('Launch assignment')+line(filters)+note(office?shipsOf(g,office)+' • New launches join the next mission.':'All vessels launch crewed and patrol this harbor. Contracts include materials and reserve sailors are used first.')+
-   jobs.map((job,i)=>item((i+1)+' · '+classes[job.kind].name,clock(job.left)+' left • '+(c.captains.find(a=>a.id===job.officer)?.name||(job.remote?'Local patrol':'Flagship escort')),
-    (i===0?btn('Rush · 4 iron','rush','',(g.stores?.iron||0)<4||job.left<=1):btn('Prioritize','promote:'+i))+btn('Cancel','local:cancel:'+i))).join('')+
+ const queue=jobs.map((job,i)=>'<div class="berth"><span class="berth-number">'+(i+1)+'</span>'+shipPlate(job.kind)+item(classes[job.kind].name,clock(job.left)+' left · '+(c.captains.find(a=>a.id===job.officer)?.name||(job.remote?'Local patrol':'Flagship escort')),
+    (i===0?btn('Rush · 4 iron','rush','',(g.stores?.iron||0)<4||job.left<=1):btn('Prioritize','promote:'+i))+btn('Cancel','local:cancel:'+i,'cancel'))+'</div>').join('')
+ const next=jobs[0]
+ return harborHead(g,p,'yards')+'<div class="yard-berths"><div class="yard-total"><b>Build queue · '+jobs.length+' / 18</b><small>'+(g.reserve||0)+' reserve hands · '+(g.stores?.iron||0)+' iron</small></div>'+
+   (next?meter(100*(1-next.left/(next.duration||next.left||1)))+'<div class="yard-jobs" tabindex="0" aria-label="Queued launches">'+queue+'</div>':'<small>No ships under construction</small>')+'</div>'+
+   '<div class="yard-tools"><details class="assign-yard"><summary>'+badge('captain')+'Launch to <b>'+esc(office?.name||'Local patrol')+'</b>'+icon('caret')+'</summary>'+line(filters)+note(office?shipsOf(g,office)+' · New launches join the next mission.':'Launches patrol this harbor. Prices include crew and materials. Ships build one at a time while you sail.')+'</details>'+
+   '<details class="blueprints"><summary>'+badge('plans')+'Squadron blueprints <b>'+list.length+'</b>'+icon('caret')+'</summary>'+list.map(([name,kinds],i)=>quote(name,kinds,'package:'+i)).join('')+'</details></div>'+
    (p.replacements?item('Replace losses',gold(p.replacements.budget)+' available • One hull per minute while the yard is idle.',btn('Stop','stopPlan')):'')+
    (office?title('Standing orders')+note('Save this squadron as a blueprint or authorize the yard to replace missing hulls. Replacement spending stops at 5,000 g and respects the island treasury reserve.')+
     line(btn('Save layout','saveLayout','',!squadron(g,office).length)+btn('Replace losses · 5,000 g cap','replace','',!squadron(g,office).length)):'')+
-   title('Squadron blueprints')+list.map(([name,kinds],i)=>quote(name,kinds,'package:'+i)).join('')+
-   title('Individual commissions')+classes.map((k,i)=>k.prizeOnly?'':quote(k.name,[i],'hull:'+i)).join('')+
+   title('Commission a ship')+'<div class="yard-catalog">'+classes.map((k,i)=>({k,i})).filter(x=>!x.k.prizeOnly).sort((a,b)=>yardTier(a.i)-yardTier(b.i)).map(({i,k})=>quote(k.name,[i],'hull:'+i)).join('')+'</div>'+
    note('Legendary and prize-only flagships must be captured at sea.')
 }
 function wanted(g,c){
@@ -171,16 +225,22 @@ function journal(g,c){
 }
 export function councilPanel(g){
  const {c,v,p,a}=context(g)
- const fn={war:()=>war(g,c),captains:()=>captains(g,c,a),missions:()=>missionDesk(g,c,v,a),islands:()=>governance(g,p),yards:()=>yards(g,c,v,p),wanted:()=>wanted(g,c),reports:()=>journal(g,c)}
- return '<div class="cc"><div class="cc-tabs">'+Object.entries(tabs).map(([key,label])=>btn(label,'tab:'+key,v.tab===key?'active':'')).join('')+'</div>'+fn[v.tab]()+'</div>'
+ const fn={war:()=>war(g,c),captains:()=>captains(g,c,a),missions:()=>missionDesk(g,c,v,a),islands:()=>governance(g,p,v.section),yards:()=>yards(g,c,v,p),wanted:()=>wanted(g,c),reports:()=>journal(g,c)}
+ return '<div class="cc">'+fn[v.tab]()+'</div>'
 }
 
 export function councilAction(g,cmd,arg,extra){
  const {c,v,p,a}=context(g)
  const i=Number(arg),j=Number(extra)
  if(cmd==='tab'&&Object.hasOwn(tabs,arg)){v.tab=arg;v.page=0;return}
+ if(cmd==='harbor'&&Object.hasOwn(divisions,extra)){
+  if(!g.ports[i]?.owned)return 'This harbor is no longer yours'
+  v.port=i;v.tab=extra==='yards'?'yards':'islands'
+  if(extra!=='yards')v.section=extra
+  return
+ }
  if(cmd==='priority'&&policies[i]){c.priority=policies[i];return}
- if(cmd==='officer'&&c.captains.some(o=>o.id===i)){v.officer=i;v.page=0;if(extra==='missions')v.tab='missions';return}
+ if(cmd==='officer'&&c.captains.some(o=>o.id===i)){v.officer=i;v.page=0;v.tab=extra==='missions'?'missions':'captains';return}
  if(cmd==='recruit'){
   const msg=recruit(g,i)
   if(c.captains.some(o=>o.id===i)){v.officer=i;v.tab='captains'}
@@ -207,7 +267,7 @@ export function councilAction(g,cmd,arg,extra){
   }
   if(cmd==='recall'&&a.mission){a.volunteer=false;conclude(g,a,'Recalled');return 'Squadron recalled'}
  }
- if((cmd==='port'||cmd==='focus')&&g.ports[i]?.owned){v.port=i;if(cmd==='port')v.tab='islands';return}
+ if((cmd==='port'||cmd==='focus')&&g.ports[i]?.owned){v.port=i;if(cmd==='port'){v.tab='islands';v.section='economy'};return}
  if(cmd==='yardFor'){v.tab='yards';v.retainer=i;return}
  if(!p||!p.owned)return 'Secure a harbor to manage it'
  const city=province(p)

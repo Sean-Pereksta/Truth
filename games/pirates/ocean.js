@@ -355,7 +355,10 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    const range=Math.min(1120,f.length*c.zoom/Math.min(1,camera.aspect*.84))
    offset.set(0,0,range).applyEuler(new T.Euler(-c.pitch,c.yaw+f.a,0,'YXZ'))
    camera.position.copy(at).add(offset);camera.lookAt(at)
-   if(c.title)camera.setViewOffset(innerWidth,innerHeight,innerWidth*-.175,0,innerWidth,innerHeight)
+   if(c.title){
+    const phone=camera.aspect<.85
+    camera.setViewOffset(innerWidth,innerHeight,innerWidth*(phone?-.012:-.18),phone?innerHeight*.224:0,innerWidth,innerHeight)
+   }
    else if(camera.view?.enabled)camera.clearViewOffset()
   }
   if(hero&&camera.view?.enabled)camera.clearViewOffset()

@@ -71,6 +71,7 @@ const targetSignals=new Set(['Attack','Focus','Sails','Board','Capture','Raid','
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 
 export function resetTactics(s){
+ delete s.passage;delete s.guardStation;delete s.flankPort
  if(s.landing&&(s.campaignOrder||s.assaultedPort!=null))delete s.landing
  delete s.assaultedPort;delete s.area;delete s.waypoints;delete s.campaignOrder;delete s.search
  if(s.previousDeckOrder!=null){s.deckOrder=s.previousDeckOrder;delete s.previousDeckOrder}

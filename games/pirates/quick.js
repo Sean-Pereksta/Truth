@@ -1,3 +1,4 @@
+import {badge} from './ship-plate.js'
 import {catalog,itemAt,tints} from './armory.js'
 import {fleet} from './voyage.js'
 import {keyLabel} from './preferences.js'
@@ -26,7 +27,7 @@ export function quickDeck(root,act){
  document.addEventListener('pointerdown',e=>{if(open&&!root.contains(e.target))toggle(false)})
  function update(g,h,s,disabled,range,ammo){
   const next=disabled?'':h?.mount?'Cannon':h?'Arms':'Battery'
-  if(next!==mode){mode=next;toggle(false);root.hidden=!mode;trigger.textContent=mode+' ▾'}
+  if(next!==mode){mode=next;toggle(false);root.hidden=!mode;trigger.innerHTML=badge(h?.mount?'gun':h?'blade':'gun')+mode+' ▾'}
   if(!mode||!open)return
   const rows=[]
   function row(key,title,detail='',active=false,color=''){
@@ -47,10 +48,13 @@ export function quickDeck(root,act){
     }
     row('r',h.reload?'Reloading…':'Reload')
    }
+   if(!h.host?.r&&!h.level&&!g.link)row('y','Gunner orders')
+   row('x','Swap weapon')
    row('v','Change view')
   }else{
    const mounted=mode==='Cannon'
    row('o','Fire orders')
+   if(!mounted)row('v','Change view')
    const reading=mounted?Math.round(h.mount.elevation*180/Math.PI)+'°':range+' m'
    row(']',mounted?'Raise barrel':'Longer range',reading)
    row('[',mounted?'Lower barrel':'Shorter range')
@@ -80,6 +84,8 @@ export function quickDeck(root,act){
    button.dataset.order=key
    if(active)button.setAttribute('aria-current','true')
    if(color)button.style.color=color
+   const mark=({o:'scroll','8':'chest','9':'boat',j:'gun',l:'ammo',v:'spyglass',x:'pistol',y:'captain','1':'blade','2':'blade','3':'pistol','4':'musket','5':'musket','.':'swords',r:'powder'})[key]
+   if(mark)button.insertAdjacentHTML('afterbegin',badge(mark))
    button.append(cap,title,info)
    return button
   }))
