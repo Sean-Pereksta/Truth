@@ -36,24 +36,29 @@ export class Stroke {
     this.shade=new T.Color();
     this.count=0;
   }
-  update({weapon,attack,swing,time,climb,guard,downed,dead,reviving,win},opening=false){
+  update({weapon,attack,swing,time,climb,guard,downed,dead,reviving,win,shots,strikeStyle},opening=false){
     const {mount,mesh,matrix,xyz,color,stamps,shade}=this;
     // Bind the ribbon shader during loading without drawing an old trail.
     mesh.visible=opening;
     if(opening)mesh.geometry.setDrawRange(0,0);
-    if(!mount||!attack||weaponSlot(weapon)!==2||climb||guard||downed||dead||reviving||win){
+    if(!mount?.visible||!attack||strikeStyle==='throw'||strikeStyle==='bash'||
+        weaponSlot(weapon)!==2||climb||guard||downed||dead||reviving||win){
       this.count=0;return;
     }
     const t=1-attack,thrust=weapon===SPEAR;
     if(t<this.prev||weapon!==this.weapon||swing!==this.swing)this.count=0;
     this.prev=t;this.weapon=weapon;this.swing=swing;
-    const start=thrust?.055:swing===1?.21:.145;
-    if(t<start||t>(thrust?.44:.78))return;
+    const start=thrust?.132:swing===1?.21:.145;
+    if(t<start||t>(thrust?.61:.78))return;
     const heavy=weapon===5||weapon===8||weapon===17||weapon===20||weapon===23;
     const ttl=heavy?.146:.102;
     while(this.count&&time-stamps[this.count-1]>ttl)this.count--;
-    if(t<(thrust?.28:.585)&&(!this.count||time-stamps[0]>=.005)){
-      const item=mount.children[0];
+    if(t<(thrust?.454:.585)&&(!this.count||time-stamps[0]>=.005)){
+      const offhand=weapon===19&&strikeStyle!=='heavy'&&(shots??swing)%2===1;
+      if(offhand&&!this.leftBlade){
+        this.root.traverse(o=>{if(o.userData.leftBlade)this.leftBlade=o;});
+      }
+      const item=offhand&&this.leftBlade?this.leftBlade:mount.children[0];
       matrix.identity();
       for(let node=item;node&&node!==this.root;node=node.parent){
         node.updateMatrix();matrix.premultiply(node.matrix);
@@ -63,7 +68,8 @@ export class Stroke {
       xyz.array.copyWithin(3*rows,0,3*rows*(steps-1));
       const e=matrix.elements;
       for(let j=0;j<rows;j++){
-        const h=thrust?2.82:[.22,.451,.503,heavy?.64:.58][j];
+        const length=weapon===19?.39:weapon===26||weapon===21?.84:heavy?.64:.58;
+        const h=thrust?2.82:length*[.38,.77,.86,1][j];
         const w=thrust?[-.11,-.015,.015,.11][j]:0;
         xyz.setXYZ(j,e[12]+e[4]*h+e[0]*w,e[13]+e[5]*h+e[1]*w,e[14]+e[6]*h+e[2]*w);
       }

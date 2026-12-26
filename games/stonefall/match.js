@@ -16,7 +16,7 @@ import {objectives,tickObjectives,goal} from './objectives.js';
 import {BASE_HP,activate,armorOf,chill,heal,perfectWindow,replenish} from './equipment.js';
 import {cleanBuild} from './build.js';
 import {fortify,initFort,defender,defend,batter,strikeGate,attackerTeam,resetCrystals,winCrystalRound} from './siege.js';
-import {rebound,settle,RADIUS} from './rebound.js';
+import {rebound,settle,RADIUS,collect,recoverable,surface} from './rebound.js';
 import {crawlerHit,crawlerParts,CRAWLER_REACH} from './crawler.js';
 import {swingContact} from './contact.js';
 
@@ -30,6 +30,36 @@ const EMBER=12, BURN_TIME=1.5, BURN_INTERVAL=.5, PUSH_TIME=.15;
 const clamp = (a,lo,hi) => Math.min(hi,Math.max(lo,a));
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const angle = a => Math.atan2(Math.sin(a),Math.cos(a));
+const windupTime={22:.14,26:.18,29:.12,30:.16};
+function empty(p,id){
+  return id===22?!p.axes:id===26?!p.javelin:id===29?!p.boomerang:id===30?!p.hook:false;
+}
+
+// Releasing a throw and settling a melee contact are different steps.
+// Only the host owns these pending actions. Switching, guarding or losing
+// control before the active frame cancels them without dropping an item.
+function cancel(p){
+  p.contact=p.cast=null;
+  p.charge=p.windup=p.buffer=0;
+}
+function cycleReload(p,dt){
+  const load=p.loads[p.weapon];
+  if(!load){p.reload=1;return;}
+  if(!p.guard&&!p.climb&&!p.stun&&!p.swap)load.left-=dt;
+  if(load.left<=1e-8){delete p.loads[p.weapon];p.reload=1;return;}
+  p.reload=1-load.left/load.time;
+}
+
+// Begin on the release side of the body, converge onto the sight line over
+// the first few metres. Never place the projectile across nearby cover.
+function handOrigin(m,p,shot,w){
+  const side=w===22&&!p.axes?-.22:w===24?-.11:w===25?.065:.19;
+  const lift=w===26?.065:w===22?.02:-.105;
+  const dx=Math.cos(p.yaw)*side,dz=-Math.sin(p.yaw)*side;
+  if(!clearLine(m,shot.x,shot.y,shot.z,dx,lift,dz))return;
+  shot.x+=dx;shot.y+=lift;shot.z+=dz;
+  return {x:dx,y:lift,z:dz};
+}
 // The collision grid includes a 1.5 m margin around each cell. Sampling
 // the midpoint of spans up to 2.8 m covers both ends, even across corners.
 // Always check the original, unsplit segment against candidate blocks.
@@ -169,6 +199,7 @@ export class Match {
     this.players=[];
     this.projectiles=[];
     this.spent=[];
+    this.drops=[];
     this.serial=0;
     this.edge=map.size/2;
     this.blocks=map.blocks.map(b=>({...b,x0:b.x-b.w/2,x1:b.x+b.w/2,z0:b.z-b.d/2,z1:b.z+b.d/2,
@@ -262,6 +293,9 @@ export class Match {
     return this.mode==='gun' ? WEAPONS[p.weapon] : weaponStats(p.kit,p.weapon);
   }
   spawn(p,slot) {
+    // An old-life projectile must never grant a second copy on pickup.
+    this.drops=this.drops.filter(b=>b.owner!==p.id);
+    this.projectiles=this.projectiles.filter(s=>s.owner!==p.id||!recoverable(s.weapon)&&s.weapon!==30);
     this.equip(p,slot);
     if(this.mode==='infected'&&p.team){
       if(!p.human||p.strain==null||[3,6].includes(p.strain)&&this.players.some(q=>p!==q&&q.team&&q.hp&&q.strain===p.strain))pickStrain(this,p);
@@ -289,6 +323,8 @@ export class Match {
     }
     Object.assign(p,{
       x:at.x,y:at.y||0,z:at.z,yaw:this.entrance(at),pitch:0,
+      javelin:1,boomerang:1,hook:1,reload:1,loads:{},pickup:0,pickupWeapon:0,windup:0,
+      cast:null,contact:null,autoSwap:0,
       vx:0,vy:0,vz:0,speed:0,hp:maxHp,maxHp,cooldown:0,shield:1.5,respawn:0,swing:-1,
       active:0,guard:0,guardWait:0,guardAt:null,axes:2,refill:0,buffer:0,charge:0,chargeLock:false,firing:false,strikeStyle:null,guardHeld:false,parried:-100,perfect:0,stun:0,chill:0,burn:0,push:null,lastCast:0,swap:0,aim:false,sprint:false,heldJump:false,regen:0,lastHit:-100,attacker:-1,
       brain:{think:this.random()*.13, way:null, target:-1, seen:false,
@@ -306,11 +342,12 @@ export class Match {
   action(p,input,dt){
     for(const k of ['guard','guardWait','active','abilityTime','stun','perfect','swap','chill'])p[k]=Math.max(0,(p[k]||0)-dt);
     if(!input.fire)p.chargeLock=false;
-    if(p.refill>0&&(p.refill-=dt)<=0){p.axes=2;p.refill=0;}
+    p.pickup=Math.max(0,p.pickup-dt);
+    p.autoSwap=Math.max(0,p.autoSwap-dt);
     p.buffer=input.fire&&!p.firing?.12:Math.max(0,p.buffer-dt);
     p.firing=!!input.fire;
     const armor=armorOf(this,p), guardCost=armor===5?6:12;
-    if(input.guard&&!p.guardHeld&&!p.guardWait&&p.stamina>=guardCost&&!p.stun&&!p.climb){
+    if(input.guard&&!empty(p,p.weapon)&&!p.guardHeld&&!p.guardWait&&p.stamina>=guardCost&&!p.stun&&!p.climb){
       p.guardAt=this.time;p.guard=armor===1?.31:.24;p.guardWait=.8;p.stamina-=guardCost;p.rest=.8;
     }
     // Hold after the initial parry window for a sustained, stamina-limited block.
@@ -338,88 +375,160 @@ export class Match {
         p.lastSlot=slot;
         p.cycling=!!input.cycle;
       }
+      // Ignore the last selected slot that clients keep sending every tick
+      // while its physical item is away. A locked playlist has no fallback.
+      if(empty(p,next)&&next!==p.weapon)next=p.weapon;
       if(next!==p.weapon){
+        cancel(p);
         // Quick swaps shorten recovery, never shorten the attack's own cooldown.
         if(p.cooldown>0)p.swap=p.perk==='swift'?0:.085;
         if(this.map.keep)equipRack(p,next);
         else {p.weapon=next;p.charge=0;}
       }
     }
+    if(!p.autoSwap&&empty(p,p.weapon)&&p.weapon!==30&&
+       (p.weapon!==29||this.drops.some(b=>b.owner===p.id&&b.weapon===29))&&
+       this.mode!=='gun'&&this.restriction<0&&!this.map.keep&&!(this.mode==='infected'&&p.team)){
+      cancel(p);
+      p.weapon=slotWeapon(p.kit,1);
+      p.swap=.085;
+    }
     if(p.weapon===19)p.moveScale*=1.08;
     this.walk(p,input,dt);
     if(this.mode==='zombies')zombieAction(this,p,input,dt);
     if(this.gates)defend(this,p,input,dt);
-    if(this.mode==='race'||p.climb||p.stun||p.swap||!p.hp){p.charge=0;return;}
+    cycleReload(p,dt);
+    if(this.mode==='race'||p.climb||p.stun||p.swap||!p.hp){cancel(p);return;}
+    if(p.contact){
+      const a=p.contact;
+      if(p.guard||a.weapon!==p.weapon)p.contact=null;
+      else if((a.left-=dt)<=1e-8){
+        p.contact=null;
+        this.strike(p,a.w,a.shot,a.thrust);
+      }
+      return;
+    }
     if(p.guard||p.guardWait>.42){
-      p.charge=0;
-      if(p.guard&&input.fire&&!p.cooldown&&p.stamina>=15&&(p.weapon===27||p.sprint&&weaponSlot(p.weapon)===2)){
+      if(p.cast||p.charge)p.chargeLock=true;
+      cancel(p);
+      if(p.guard&&input.fire&&!p.chargeLock&&!p.cooldown&&p.stamina>=15&&!empty(p,p.weapon)&&(p.weapon===27||p.sprint&&weaponSlot(p.weapon)===2)){
         p.guard=0;p.stamina-=15;p.buffer=0;
-        this.fire(p,false,input,'bash');
+        this.fire(p,false,input,'bash',true);
+      }
+      return;
+    }
+    if(p.cast){
+      const cast=p.cast;
+      if(cast.weapon!==p.weapon){cancel(p);return;}
+      cast.left-=dt;
+      p.windup=Math.min(1,1-cast.left/cast.time);
+      if(cast.left<=1e-8){
+        this.fire(p,cast.timed,input,cast.style,true);
+        cancel(p);
       }
       return;
     }
     const w=this.stats(p),ranged=w.speed>0;
-    if(p.cooldown||p.chargeLock)return;
+    if(p.cooldown||p.chargeLock||p.reload<1||empty(p,p.weapon)||p.pickup&&p.pickupWeapon===p.weapon)return;
     // Tap to swing. All three input devices send charge while physically
     // pressed. A latched tap (or explicit Focus melee) resolves immediately.
-    const draw=p.weapon===24||(!ranged&&!input.aim);
+    const draw=p.weapon===24||p.weapon===22||p.weapon===26||(!ranged&&!input.aim);
     if(input.fire&&input.charge&&(draw||ranged&&input.aim)){
-      p.charge+=dt;
-      if(p.charge<1.15)return;
+      p.charge=Math.min(4,p.charge+dt);
+      if(p.charge<1.15||[22,24,26].includes(p.weapon))return;
     }
     if(input.fire||p.buffer||p.charge>0){
       const [early,late]=perfectWindow(p);
-      const timed=ranged&&p.charge>=early&&p.charge<=late;
+      const timed=p.weapon===24?p.charge>=.8&&p.charge<=(p.active&&p.ability==='focus'?1.21:.96):
+        ranged&&p.charge>=early&&p.charge<=late;
       if(timed)p.perfect=.65;
       const heavy=!ranged&&p.charge>=Math.min(.74,.28+w.cooldown*.35);
-      this.fire(p,timed,input,heavy?'heavy':'light');
+      const style=heavy?'heavy':'light';
+      const delay=windupTime[p.weapon];
+      if(delay&&(p.weapon!==26||heavy)){
+        p.cast={weapon:p.weapon,time:delay,left:delay,timed,style};
+        p.windup=.001;
+        p.strikeStyle='throw';
+        p.buffer=0;
+        return;
+      }
+      this.fire(p,timed,input,style,true);
       p.buffer=p.charge=0;
     }
   }
-  fire(p,timed=false,input,style='light') {
+  fire(p,timed=false,input,style='light',animate=false) {
     const weapon=p.weapon;
+    if(empty(p,weapon)||p.loads[weapon])return;
     let w=this.stats(p);
     if(this.mode==='gun'&&weapon===30)w={...w,damage:80,cooldown:1.35};
     const heavy=style==='heavy', bash=style==='bash';
     const thrown=weapon===26&&heavy;
     if(bash)w={...w,damage:weapon===27?40:26,range:2.08,cooldown:.73,speed:0};
-    else if(thrown)w={...w,damage:w.damage*1.52,speed:30+19*p.charge,range:44,cooldown:1.74};
+    else if(thrown)w={...w,damage:w.damage*1.52,speed:30+19*Math.min(1.15,p.charge),range:44,cooldown:.52};
+    else if(weapon===22){
+      const pull=Math.min(1,p.charge/.75);
+      w={...w,speed:w.speed*(1+.34*pull),damage:w.damage*(1+.22*pull)};
+    }
     else if(weapon===24){
-      const pull=Math.min(1,p.charge/.76);
-      w={...w,speed:w.speed*(.65+.52*pull),range:w.range*(.55+.45*pull),damage:w.damage*(.65+.68*pull)};
+      const pull=Math.min(1,p.charge/.8);
+      w={...w,speed:w.speed*(.65+.52*pull),range:w.range*(.55+.45*pull),damage:w.damage*(42+43*pull)/64};
     }else if(!w.speed){
       const counter=weapon===27&&this.time-p.parried<.9;
+      if(counter&&!heavy){style='counter';p.parried=-100;}
       const leap=!p.grounded&&(input?.jump||p.vy<-1);
       const scale=heavy?1.48:counter?1.5:leap?1.16:p.slide?1.12:1;
       if(heavy&&weapon===19)shove({x:p.x+Math.sin(p.yaw),z:p.z+Math.cos(p.yaw)},p,1.4);
       if(scale!==1)w={...w,damage:w.damage*scale,range:w.range+(heavy&&weapon===19?1.4:0),
         cooldown:w.cooldown*(heavy?1.2:1)};
     }
-    if(weapon===22&&!bash){
-      if(!p.axes)return;
-      if(!--p.axes)p.refill=2.1;
-    }
+    if(weapon===22)p.axes--;
+    if(thrown)p.javelin=0;
+    if(weapon===29)p.boomerang=0;
+    if(weapon===30)p.hook=0;
+    if(empty(p,weapon))p.autoSwap=.38;
+    if(weapon===22||thrown||weapon===29||weapon===30)style='throw';
+    else if(!bash&&(weapon===SPEAR||weapon===26||weapon===21&&input?.aim))style='thrust';
     p.strikeStyle=style;
     p.cooldown=w.cooldown*(p.active&&p.ability==='haste'?.75:1);
+    if(weapon===24||weapon===25){
+      p.loads[weapon]={left:p.cooldown,time:p.cooldown};
+      p.reload=0;
+    }
     if(weapon!==13)p.noise=Math.max(p.noise,armorOf(this,p)===8?.475:.95);
     p.shots++;
     p.shield=0;
     const x=p.x,y=p.y+eye(p),z=p.z;
     const shot={type:'shot',by:p.id,weapon,x,y,z};
     this.events.push(shot);
-    if(thrown){shot.swing=0;shot.swingMs=500;}
+    if(style==='throw'){shot.swing=0;shot.swingMs=500;}
     if (!w.speed) {
-      if(weapon===SPEAR||weapon===26||weapon===21&&input?.aim){
+      if(style==='thrust'){
         shot.swing=0;
         shot.swingMs=weapon===SPEAR?Math.min(1100,Math.round(p.cooldown*960)):500;
-        return thrust(this,p,shot,w);
+      }else{
+        // Sample the direction at the start of a real swing, never on a
+        // cooldown tick. Neutral attacks cycle through all three animations.
+        const side=input?.right||0;
+        p.swing=heavy||bash||input?.aim||input?.jump?2:p.slide?1:side<-.45?0:side>.45?1:(p.swing+1)%3;
+        shot.swing=p.swing;
+        shot.swingMs=Math.round(Math.min(.52,p.cooldown*.96)*1000);
       }
-      // Sample the direction at the start of a real swing, never on a
-      // cooldown tick. Neutral attacks cycle through all three animations.
-      const side=input?.right||0;
-      p.swing=heavy||bash||input?.aim||input?.jump?2:p.slide?1:side<-.45?0:side>.45?1:(p.swing+1)%3;
-      shot.swing=p.swing;
-      shot.swingMs=Math.round(Math.min(.52,p.cooldown*.96)*1000);
+      if(animate){
+        p.contact={weapon,w,shot,thrust:style==='thrust',left:shot.swingMs*.00036};
+        return;
+      }
+      return this.strike(p,w,shot,style==='thrust');
+    }
+    this.launch(p,w,shot,timed,input);
+  }
+  strike(p,w,shot,poke){
+      const {weapon}=shot,heavy=p.strikeStyle==='heavy',bash=p.strikeStyle==='bash';
+      const x=p.x,y=p.y+eye(p),z=p.z;
+      if(poke)return thrust(this,p,{...shot,x,y,z},w);
+      if(heavy&&weapon===23){
+        w={...w,range:3};
+        this.events.push({type:'impact',by:p.id,weapon,x,y:p.y+.04,z,material:'slam'});
+      }
       let closest=w.range, target=null,contact=null;
       for (const q of this.actors()) {
         if (!q.hp || !this.isEnemy(p,q) || q.shield) continue;
@@ -451,6 +560,7 @@ export class Match {
           if(Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)>w.range||!this.visible(p,q))continue;
           if(weapon===21&&Math.abs(angle(Math.atan2(x-q.x,z-q.z)-p.yaw))>1.32)continue;
           this.hit(p,q,weapon,false,q.x,q.y+.9,q.z,w.damage*.54,true);
+          if(weapon===23&&q.hp)q.stun=Math.max(q.stun||0,.28);
           if(!(--left)||p.weapon!==weapon||this.over||p.stun)return;
         }
       }
@@ -460,6 +570,7 @@ export class Match {
         const back=weapon===19&&Math.cos(target.yaw-Math.atan2(target.x-x,target.z-z))<-.45;
         this.hit(p,target,weapon,false,point.x,point.y,point.z,w.damage*(back?1.55:weapon===21&&closest<1.4?.64:1));
         if(target.hp<hp&&p.hp){
+          if(weapon===23&&heavy&&target.hp)target.stun=Math.max(target.stun||0,.28);
           if(weapon===11){replenish(p,18);p.slideCooldown=0;}
           if(weapon===14)heal(p,Math.min(9,hp-target.hp));
         }
@@ -476,21 +587,25 @@ export class Match {
           if(second)this.hit(p,second,weapon,false,second.x,second.y+.88,second.z,w.damage*.5,true);
         }
       }
-      return;
-    }
+  }
+  launch(p,w,shot,timed,input){
     // Fire along the camera direction on every input device. Keep shot
     // values fixed even if the owner switches slots before impact.
-    const {yaw,pitch}=p;
+    const weapon=shot.weapon;
+    const offset=weapon>=22?handOrigin(this,p,shot,weapon):null;
+    const {x,y,z}=shot;
+    const fatigue=weapon===24?Math.min(.024,Math.max(0,p.charge-1.45)*.013):0;
+    const yaw=p.yaw+fatigue*Math.sin(8*this.time),pitch=p.pitch+fatigue*Math.cos(6*this.time);
     const planar=w.speed*Math.cos(pitch);
     const count=weapon===10?2:weapon===15&&timed?3:1;
     p.shots+=count-1;
     for(let i=0;i<count;i++){
       const heading=yaw+(count===2?(i?1:-1)*(timed?.007:.026):count===3?(i-1)*.068:0);
-      const damage=w.damage*(timed?(weapon===7?1.4:1.15):1)*(count===3&&i!==1?.35:1);
+      const damage=w.damage*(timed?(weapon===7?1.4:weapon===24?95/85:1.15):1)*(count===3&&i!==1?.35:1);
       p.lastCast=++this.serial;
       this.projectiles.push({lead:flightLead(this,p,input),id:p.lastCast,owner:p.id,weapon,x,y,z,damage,
         refund:timed&&weapon===6?p.cooldown*.5:0,quietBonus:timed&&weapon===13,stagger:timed&&weapon===1,
-        originX:x,originZ:z,
+        originX:x,originZ:z,offset,align:offset?3/w.speed:0,
         vx:-Math.sin(heading)*planar,vy:Math.sin(pitch)*w.speed,vz:-Math.cos(heading)*planar,left:w.range/w.speed});
     }
   }
@@ -499,15 +614,32 @@ export class Match {
     // Retire any remaining projectiles on promotion so each stage needs its
     // own elimination and the leaderboard stays in step with the loadout.
     if (this.mode==='gun' && weapon!==by.weapon) return false;
-    if(weapon===29&&s.returning){
+    if((weapon===29||weapon===30)&&s.returning){
       const rx=by.x-x,ry=by.y+eye(by)-y,rz=by.z-z,d=Math.hypot(rx,ry,rz);
-      if(!by.hp||d<=Math.max(.47,42*dt))return false;
+      if(!by.hp||d<=Math.max(.47,42*dt)){
+        if(weapon===30)by.hook=1;
+        else if(by.hp&&clearLine(this,x,y,z,rx,ry,rz))collect(this,by,s);
+        else rebound(this,s,null,null,true);
+        return false;
+      }
       s.vx=rx*42/d;s.vy=ry*42/d;s.vz=rz*42/d;
+      if(weapon===30){
+        // The retracting chain is cosmetic and can never score a second hit.
+        s.x+=s.vx*dt;s.y+=s.vy*dt;s.z+=s.vz*dt;s.left-=dt;
+        if(s.left<=0)by.hook=1;
+        return s.left>0;
+      }
     }
     // A range modifier can place the end of travel between ticks.
     dt=Math.min(dt,s.left);
     const gravity=weapon===29?0:weapon===25?3:DROP;
-    const dx=s.vx*dt,dy=s.vy*dt-gravity*dt*dt/2,dz=s.vz*dt;
+    let dx=s.vx*dt,dy=s.vy*dt-gravity*dt*dt/2,dz=s.vz*dt;
+    if(s.align>0&&!s.returning){
+      const f=Math.min(1,dt/s.align),off=s.offset;
+      dx-=off.x*f;dy-=off.y*f;dz-=off.z*f;
+      off.x*=1-f;off.y*=1-f;off.z*=1-f;
+      s.align-=dt;
+    }
     let t=y+dy<=SHOT ? (SHOT-y)/dy : Infinity;
     if (Math.abs(x+dx)>=this.edge) t=Math.min(t,(Math.sign(dx)*this.edge-x)/dx);
     if (Math.abs(z+dz)>=this.edge) t=Math.min(t,(Math.sign(dz)*this.edge-z)/dz);
@@ -523,7 +655,7 @@ export class Match {
     let target=null,headshot=false;
     // Don't concatenate the horde once per projectile per tick.
     const seated=this.players.length;
-    for(let i=0;i<seated+this.zombies.length;i++){
+    for(let i=0;!s.harmless&&i<seated+this.zombies.length;i++){
       const q=i<seated?this.players[i]:this.zombies[i-seated];
       if (!q.hp || !this.isEnemy(by,q)||s.skip===q.id) continue;
       if(q.kind==='crawler'){
@@ -562,7 +694,9 @@ export class Match {
     s.vy-=gravity*dt;
     s.left-=dt;
     if (t<=1) {
-      if(weapon!==29||s.returning)rebound(this,s,target,wall);
+      const blocked=target?.guard>0&&(target.weapon===27||weapon===30||dist(by,target)<=3.4)&&
+        Math.abs(angle(Math.atan2(target.x-by.x,target.z-by.z)-target.yaw))<1.45;
+      if(weapon!==30&&(weapon!==29||s.returning&&!target))rebound(this,s,target,wall,false,blocked);
       if (target && !target.shield) {
         const hp=target.hp;
         const boost=weapon===16?1+Math.min(24,Math.hypot(s.x-s.originX,s.z-s.originZ))/60:1;
@@ -580,8 +714,13 @@ export class Match {
         }
       }
       else if(target||!batter(this,by,wall,s.damage,s.x,s.y,s.z,weapon))
-        this.events.push({type:'impact',by:owner,weapon,x:s.x,y:s.y,z:s.z});
-      if(weapon!==29||s.returning)return false;
+        this.events.push({type:'impact',by:owner,weapon,x:s.x,y:s.y,z:s.z,material:target?'shield':surface(this,wall,s.y)});
+      if(weapon===29&&s.returning&&target){s.skip=target.id;s.harmless=true;}
+      else if(weapon!==30&&(weapon!==29||s.returning))return false;
+    }
+    if(weapon===30&&(t<=1||s.left<=0)){
+      s.returning=true;s.left=1.25;
+      return true;
     }
     if(weapon===29&&!s.returning){
       // Pass through the first victim and allow a second contact only
@@ -592,19 +731,20 @@ export class Match {
         if(t<=1){s.x=x;s.y=y;s.z=z;}
       }
     }
+    if(s.left<=0&&recoverable(weapon))rebound(this,s,null,null,true);
     return s.left>0;
   }
   hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage,secondary=false) {
     if(!q.hp||this.over||this.mode==='lava'&&this.time*150<this.duration*20)return;
     const burning=secondary&&weapon===EMBER;
-    const melee=weaponSlot(weapon)===2&&!(weapon===26&&dist(p,q)>3.4);
+    const melee=weaponSlot(weapon)===2&&!(weapon===26&&(!p.javelin||dist(p,q)>3.4));
     const heavy=melee&&p.strikeStyle==='heavy';
     if(!burning&&q.guard>0&&(melee||q.weapon===27||weapon===30||dist(p,q)<=3.4)
         &&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
       const parry=q.guardAt==null||this.time-q.guardAt<=(armorOf(this,q)===1?.205:.135);
       const drain=(heavy?42:16)*(weapon===20?2.5:weapon===23?1.4:1)*(q.weapon===27?.54:q.weapon===19?1.7:1);
       const broken=!parry&&q.stamina<drain;
-      this.events.push({type:'impact',by:p.id,target:q.id,weapon,x,y,z,parry,broken});
+      this.events.push({type:'impact',by:p.id,target:q.id,weapon,x,y,z,parry,broken,material:q.weapon===27?'shield':'metal'});
       if(parry){
         if(melee||dist(p,q)<=3.4){
           p.stun=.45;p.cooldown=Math.max(.45,p.cooldown||0);
@@ -648,7 +788,7 @@ export class Match {
         }
       }
     }
-    if(damage&&!burning&&q.charge>0){q.charge=0;q.chargeLock=true;q.buffer=0;}
+    if(damage&&!burning&&(q.charge>0||q.cast)){cancel(q);q.chargeLock=true;}
     q.hp-=damage;
     q.lastHit=this.time;
     q.attacker=p.id;
@@ -657,6 +797,7 @@ export class Match {
     // A burn updates health and can earn a kill, without replaying impact FX.
     if(!burning)this.events.push({...event,type:'hit',damage,hp:q.hp});
     if (q.hp) return;
+    if(!q.isZombie)cancel(q);
     q.chill=q.burn=0;
     q.respawn=this.mode==='siege'&&defender(this,q)?6:2.8;
     q.deaths++;
@@ -680,7 +821,12 @@ export class Match {
     } else if (!this.teamMode) {
       if (this.mode==='gun') {
         if (weapon===WEAPONS.length-1) this.finish(p.id);
-        else p.weapon++;
+        else {
+          cancel(p);
+          p.weapon++;
+          p.reload=1;
+          this.drops=this.drops.filter(b=>b.owner!==p.id);
+        }
       } else if (p.kills>=this.limit) this.finish(p.id);
     }
   }

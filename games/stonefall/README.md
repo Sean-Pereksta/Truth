@@ -24,7 +24,7 @@ Balanced warriors walk at 6 m/s and sprint at 8.4 m/s. Tap Slide while moving to
 
 The **Spear** delivers one straight thrust at your crosshair. Its base stats are 106 damage, 4.15 m reach and 0.92 seconds between attacks. For comparison, the standard Club has 79 damage, 2.6 m reach and a 0.49 second cooldown. Aim down at crouched targets. Strafing and Focus never turn a thrust into a swing.
 
-Hold **Attack** with other melee weapons to cycle through a leftward swing, a rightward swing and an overhead strike. Strafe left or right to choose the direction of the next swing, or use **Focus + Attack** to swing overhead. The direction changes the animation for you and other players. Damage, reach and cooldown still come from your loadout.
+Tap **Attack** for a light strike or hold and release for a heavy attack. A javelin thrust becomes an overhead throw after roughly half a second. Press **Guard** to cancel a draw or windup. Strafe to steer a sweep, or use **Focus + Attack** to thrust with the halberd.
 
 ### Shared-screen play
 
@@ -195,15 +195,19 @@ In **Loadouts**, select **Customize**, choose a slot, then select its current na
 | Melee | Dual Daggers | Lunge with a charged attack and strike from behind. |
 | Melee | Battle Axe | Drain stamina and break a weakened guard. |
 | Melee | Halberd | Sweep up to three enemies or focus to thrust. |
-| Stone | Throwing Axes | Retrieve a spent axe or wait for a refill. |
+| Stone | Throwing Axes | Throw two axes independently. Recover each where it lands. |
 | Melee | War Hammer | Charge for an area slam. |
 | Sling | Bow | Hold attack to draw and release for greater range. |
-| Sling | Crossbow | Fire a fast bolt with a long reload. |
-| Melee | Javelin | Thrust or charge to throw. |
+| Sling | Crossbow | Fire a loaded bolt. Switching away pauses the 1.65-second reload. |
+| Melee | Javelin | Tap to thrust. Hold and release to throw your only javelin. |
 | Melee | Sword and Shield | Bash from guard and counter after a parry. |
 | Melee | Flail | Deal partial damage through a held guard. |
-| Stone | Boomerang | Reposition to lead the return across a second target. |
+| Stone | Boomerang | Move to curve the return. Pick it up if the return path is blocked. |
 | Stone | Chain Hook | Pull enemies toward you. |
+
+The bow automatically nocks an arrow in 0.55 seconds. Draw for 0.8 seconds and release just as the reticle turns gold for peak power. Holding past 1.45 seconds causes aim drift. Crossbows cock and seat a bolt before they can fire again. Arrows and bolts have unlimited reserves. Weapon modifiers can change these times.
+
+Thrown axes and javelins stay in the arena until recovered. Follow the gold radar diamond and distance prompt. Walk within reach with a clear path to collect your own item, even with a different weapon equipped. Submerged or out-of-bounds drops move to safer ground. In Gun Game and restricted playlists, retrieve the weapon before your next attack. Starting a new life resets inventory.
 
 Tap attack to swing or hold without Focus to charge a heavy attack. Taking damage interrupts the windup. A timed block parries the attacker. Keep holding to guard at a stamina cost. Attack from a sprinting guard to bash. Sliding and airborne attacks gain damage.
 

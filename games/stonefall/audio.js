@@ -207,6 +207,26 @@ function sample(ctx, kind, variant) {
       tone(.28, .31, .1, 1800, 1140, .07);
       tone(.74, .24, .09, 1300, 1560, .04);
       break;
+    case 'ratchet':
+      noise(0,.41,.34,540,1,.012);
+      for(let j=0;j<5;j++)tone(j*.066,.04,.23,580+90*j,282);
+      break;
+    case 'latch': case 'metal': case 'shield':
+      noise(0,.058,.74,2380);bronze(.007,kind==='latch'?1680:1180,kind==='latch'?.21:.54);
+      if(kind==='shield')tone(0,.25,.58,210,83);
+      break;
+    case 'bolt': case 'nock': case 'pickup':
+      noise(0,.095,.52,1830);tone(.045,.082,.24,930,490);
+      if(kind!=='nock')bronze(.061,1940,.17);
+      break;
+    case 'drawArrow':noise(0,.19,.36,2600,.65,.038);break;
+    case 'catch': case 'wood': case 'dirt':
+      noise(0,.12,.65,kind==='dirt'?380:840);tone(0,.13,.51,202,70);
+      if(kind==='wood')noise(.016,.13,.48,2150);
+      break;
+    case 'stone':grit(0,.56);bronze(.004,1940,.21);break;
+    case 'slam':
+      tone(0,.55,1.12,138,42);noise(0,.56,1.26,195);grit(.03,.96);break;
     case 'shot': {
       if (variant>=6) { enchanted(false); break; }
       const club = variant % 3 === 2, sling = variant % 3 === 1;

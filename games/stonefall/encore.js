@@ -12,7 +12,10 @@ function finale(m,hit,frames,aspect){
   if(!sample)return;
   const a=sample.players[hit.by],b=sample.players[hit.target];
   if(a.weapon!==hit.weapon||!a.hp||a.climb||Math.abs(a.y-b.y)>1.45)return;
-  const shot=sample.events.find(e=>e.type==='shot'&&e.by===hit.by&&e.weapon===hit.weapon);
+  const shot=frames.slice().reverse().find(f=>f.time<=sample.time&&f.time>=sample.time-.45&&
+    f.events.some(e=>e.type==='shot'&&e.by===hit.by&&e.weapon===hit.weapon))?.events
+    .find(e=>e.type==='shot'&&e.by===hit.by&&e.weapon===hit.weapon);
+  if(a.strikeStyle==='throw')return;
   if(shot?.swing==null)return;
   const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);
   if(d<.42||d>5.3)return;
@@ -31,7 +34,7 @@ function finale(m,hit,frames,aspect){
         c.x-p.x,c.y-p.y-1,c.z-p.z,.16)!==Infinity));
     });
     if(!clear)continue;
-    const contact=shot.swingMs*.001*(hit.weapon===18?.171:shot.swing===1?.39:.355);
+    const contact=0; // The recorded hit marks actual contact.
     return (world,time)=>{
       const t=Math.max(0,Math.min(1,(time+.12)/.77));
       world.finishCam=at(side,t*t*(3-2*t));
@@ -57,7 +60,7 @@ function finale(m,hit,frames,aspect){
 
 const continuous=['x','y','z','pitch','speed','climbProgress','vy'];
 const fields=[...continuous,'yaw','hp','weapon','kit','crouch','slide','grounded','guard','team',
-  'landing','respawn','sprint','aim','climb','mastery','shield','burn','chill','charge','armor'];
+  'landing','respawn','sprint','aim','climb','mastery','shield','burn','chill','charge','armor','maxHp','reload','cooldown','axes','javelin','boomerang','hook','windup','pickup','pickupWeapon','strikeStyle','shots'];
 const size=64;
 export class Encore {
   constructor(m){
@@ -80,8 +83,12 @@ export class Encore {
       const q=f.players[p.id];
       for(const k of fields)q[k]=p[k];
     }
-    for(let i=0;i<m.projectiles.length;i++)Object.assign(f.shots[i]??={},m.projectiles[i]);
+    for(let i=0;i<m.projectiles.length;i++){
+      const s=m.projectiles[i];
+      Object.assign(f.shots[i]??={},s,{returning:!!s.returning});
+    }
     f.shots.length=m.projectiles.length;
+    f.drops=(m.drops||[]).map(b=>({...b}));
     f.events.length=0;f.events.push(...this.queue);this.queue.length=0;
     this.index=(this.index+1)%size;
     this.count=Math.min(size,this.count+1);
@@ -124,6 +131,7 @@ export class Encore {
       p.yaw+=Math.atan2(Math.sin(r.yaw-q.yaw),Math.cos(r.yaw-q.yaw))*f;
     }
     m.time=this.current;
+    m.drops=a.drops;
     m.projectiles.length=a.shots.length;
     m.replayCam=null;
     for(let i=0;i<a.shots.length;i++){
