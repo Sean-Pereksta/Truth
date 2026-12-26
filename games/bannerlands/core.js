@@ -1176,7 +1176,8 @@ export class Game {
     const origin=this.recruitmentOrigin(team,type),incubation=type==='dragon'&&origin?this.productionStatus(origin):null;
     const remaining=incubation?.remaining??(d.musterSeconds?Math.max(0,origin?.musterCooldown||0):0);
     multiplier*=heroRecruitmentMultiplier(this,team,origin);
-    return {...d,cost:Math.max(0,Math.ceil(d.cost*multiplier-1e-9)),batch,requiredBuilding,unlocked,remaining,manpowerCost:batch*manpowerCost(type),supplyRequired:batch*(d.supply||1),blocked:incubation?.blocked||''};
+    const field=type==='engineers'&&['beacon','bridge'].includes(s.sigil);
+    return {...d,...(field?{label:'Field Engineers',role:'Repair and build barricades · L then Shift-click · '+BUILD_DEFS.barricade.cost+' gold each'}:{}),cost:Math.max(0,Math.ceil(d.cost*multiplier-1e-9)),batch,requiredBuilding,unlocked,remaining,manpowerCost:batch*manpowerCost(type),supplyRequired:batch*(d.supply||1),blocked:incubation?.blocked||''};
   }
   recruit(type,team=0){
     const s=this.teams[team],d=this.recruitDetails(type,team);if(!s||!s.alive||!d||this.unitClass(type)==='hero')return result(false,'Choose a regiment to recruit.');
@@ -1281,7 +1282,14 @@ export class Game {
     const tiles=this.teams[team]?.tiles||0;
     return {count:this.buildings.filter(b=>b.hp>0&&b.team===team&&!b.fort).length,cap:16+Math.floor(tiles/8),nextTiles:8-tiles%8};
   }
-  build(type,x,y,team=0){
+  barricadeSite(x,y,team=this.playerTeam??0,commit=false){
+    x=Math.floor(x)+.5;y=Math.floor(y)+.5;
+    const t=this.tileAt(x,y);
+    if(!isPassableTile(t)||farmFootprint(this,x,y)||!this.isVisibleTo(team,{x,y}))return result(false,'Choose visible, solid ground outside a farm.');
+    return Forts.fieldBarricade(this,team,x,y,commit);
+  }
+  build(type,x,y,team=this.playerTeam??0){
+    if(type==='barricade')return this.barricadeSite(x,y,team,true);
     const s=this.teams[team],d=BUILD_DEFS[type],tile=this.tileAt(x,y);if(d?.fortification)return result(false,'Select a keep and open Fortifications.');if(!s?.alive||!d||type==='keep')return result(false,'Choose a building.');
     if(type==='siege_camp')return result(false,'Select an army near a hostile castle and choose Lay siege.');
     if(d.house&&d.house!==s.sigil)return result(false,'Only this house can build its specialist production structure.');

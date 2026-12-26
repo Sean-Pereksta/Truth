@@ -1,5 +1,5 @@
 import {FORMATION_SPACING,marchSlot,marchColumns} from './formation-placement.js';
-import {farmGround,farmMill,farmMap} from './farm-art.js';
+import {farmGround,farmMill,farmMap,installFarmArt} from './farm-art.js';
 import {farmFootprint} from './farms.js';
 import {FLAG_PERKS} from './flag-economy.js';
 import {loadPortraitAtlas} from './portrait-atlas.js';
@@ -515,7 +515,11 @@ export class Renderer{
     const district=this.cityDistricts??=new CityDistricts();
     return new Promise(resolve=>{
       const image=new Image();
-      image.onload=()=>resolve(district.atlas.install(image,citySheets));
+      image.onload=()=>{
+        const ready=district.atlas.install(image,citySheets);
+        if(ready)installFarmArt(district.atlas);
+        resolve(ready);
+      };
       image.onerror=()=>resolve(false);
       queueArtwork(image,src);
     });
@@ -2450,7 +2454,7 @@ export class Renderer{
     if(g.config?.fogOfWar)for(const standard of g.standards||[]){if(standard.team===(g.playerTeam??0)&&standard.carrierId==null&&!g.isVisibleTo((g.playerTeam??0),standard)&&!(standard.handlingHeroId!=null&&heroOwnsVisibleStandard(g.byId?.get(standard.handlingHeroId),g)))this.battleStandard(c,standard,g);}
     this.teamOrderMarkers(c,g,v.zoom);
     if(ui.teamOrderMode&&ui.hover){const p=iso(ui.hover.x,ui.hover.y),color=ui.teamOrderMode==='defend'?'#8fdfca':'#f3b77c';c.save();c.strokeStyle=color;c.lineWidth=2/v.zoom;c.setLineDash([5/v.zoom,4/v.zoom]);diamond(c,p.x,p.y,32,16,null,color);c.setLineDash([]);this.flag(c,p.x,p.y,color,g.time,.8);c.restore();}
-    if(ui.hover&&ui.hover.x>=0&&ui.hover.y>=0&&ui.hover.x<g.W&&ui.hover.y<g.H){const tx=Math.floor(ui.hover.x),ty=Math.floor(ui.hover.y),p=iso(tx+.5,ty+.5),tile=g.tiles[ty*g.W+tx];c.lineWidth=1.2;diamond(c,p.x,p.y,HW,HH,null,ui.buildMode?(tile.owner===(g.playerTeam??0)&&g.isWalkable(tx+.5,ty+.5)&&!['bridge','ford','pass'].includes(tile.feature)?'#e8d38a':'#e28a71'):'rgba(229,223,174,.6)');if(ui.buildMode){c.globalAlpha=.55;this.building(c,{type:ui.buildMode,x:tx+.5,y:ty+.5,team:(g.playerTeam??0),hp:1,maxHp:1},g);c.globalAlpha=1;}}
+    if(ui.hover&&ui.hover.x>=0&&ui.hover.y>=0&&ui.hover.x<g.W&&ui.hover.y<g.H){const tx=Math.floor(ui.hover.x),ty=Math.floor(ui.hover.y),p=iso(tx+.5,ty+.5),tile=g.tiles[ty*g.W+tx];c.lineWidth=1.2;diamond(c,p.x,p.y,HW,HH,null,ui.buildMode?((ui.buildMode==='barricade'?g.barricadeSite(tx,ty).ok:tile.owner===(g.playerTeam??0)&&g.isWalkable(tx+.5,ty+.5)&&!['bridge','ford','pass'].includes(tile.feature))?'#e8d38a':'#e28a71'):'rgba(229,223,174,.6)');if(ui.buildMode){c.globalAlpha=.55;this.building(c,{type:ui.buildMode,x:tx+.5,y:ty+.5,team:(g.playerTeam??0),hp:1,maxHp:1},g);c.globalAlpha=1;}}
     if(ui.advancePreview)this.advancePreview(c,ui.advancePreview,v.zoom);
     c.restore();
     drawWorldSky(c,this,g,v);

@@ -307,6 +307,24 @@ function world(g){
  if(!w){w={solid:new Map(),posts:new Map(),rubble:new Map(),dirty:true};worlds.set(g,w);}
  return w;
 }
+// Field works have no parent keep. Entity IDs are positive.
+const FIELD=-1;
+export function fieldBarricade(g,team,x,y,commit){
+ const s=g.teams[team],d=FORTS.barricade,p={x,y};
+ if(!s?.alive||!['beacon','bridge'].includes(s.sigil))return fail('Only Hightower and Frey field engineers build barricades.');
+ if(s.gold<d.cost)return fail('Each barricade costs '+d.cost+' gold.');
+ if(!g.units.some(u=>u.team===team&&u.hp>0&&!u.onWall&&(u.type==='engineers'||u.type==='beacon_engineer')&&near2(u,p)<=16))
+   return fail('Move a field engineer within 4 tiles.');
+ if(g.buildings.some(b=>b.hp>0&&near2(b,p)<(b.type==='barricade'?.99:g.buildingRadius(b)+.55)**2)||
+    g.castles.some(c=>c.ruined&&near2(c,p)<4)||g.units.some(u=>u.hp>0&&u.type!=='dragon'&&Math.abs(u.x-x)<.51&&Math.abs(u.y-y)<.51))
+   return fail('Choose an empty tile.');
+ if(!commit)return ok('Clear site.');
+ const b=g.addBuilding(team,'barricade',x,y);
+ Object.assign(b,{fort:FIELD,progress:1,axis:g.buildings.some(other=>other!==b&&other.type==='barricade'&&other.x===x&&Math.abs(other.y-y)===1)?'y':'x'});
+ s.gold-=d.cost;
+ refresh(g,world(g));
+ return ok('Barricade built for '+d.cost+' gold.');
+}
 function refresh(g,w){
  w.dirty=false;w.posts.clear();w.rubble.clear();
  const solid=new Map();
@@ -325,6 +343,7 @@ function refresh(g,w){
 }
 export function destroyFort(g,b){
  const w=world(g);w.dirty=true;
+ if(b.fort===FIELD){refresh(g,w);return;}
  if(b.type==='keep'){
   for(const part of ownedParts(g,b))part.hp=0;
   return;
@@ -740,7 +759,7 @@ export function updateForts(g,dt){
  for(const b of g.buildings){
   if(b.hp<=0)continue;
   if(b.type==='keep'){keeps.push(b);b.manned=0;b.innerGuard=false;b.hasRepairYard=false;continue;}
-  if(!b.fort)continue;
+  if(!b.fort||b.fort===FIELD)continue;
   const k=g.byId.get(b.fort);
   if(!k||k.hp<=0){b.hp=0;w.dirty=true;continue;}
   let set=parts.get(k.id);if(!set){set=[];parts.set(k.id,set);}set.push(b);

@@ -5,6 +5,20 @@ import {HALF_TILE_WIDTH as HW,HALF_TILE_HEIGHT as HH} from './projectile-flight.
 // Bake the furrows and architecture independently. Troops walk on the crop
 // rows and pass in front of or behind the mill in the normal depth queue.
 const patches=[],hamlets=[],farmBuildings=[];
+let ruralAtlas;
+export function installFarmArt(atlas){
+  ruralAtlas=atlas;
+  patches.length=hamlets.length=0;
+}
+// Rural buildings share the city's timber and masonry atlas. Regional
+// variations are tied to the site, independent of occupation or visibility.
+function ruralHouse(c,variant,type,width){
+  const frame=ruralAtlas?.frame({sigil:['wolf','lion','stag'][variant]},type);
+  if(!frame)return false;
+  const {image,left,top,width:w,height:h,ax,ay}=frame,scale=width/w;
+  c.drawImage(image,left,top,w,h,-ax*scale,-ay*scale,w*scale,h*scale);
+  return true;
+}
 let garlands,orchard;
 const tierOf=f=>f.unseen?1:f.level||1;
 // A single ruined mill is shared across all field variants. Empty furrows,
@@ -26,10 +40,10 @@ function reduced(source,w,h){
 }
 function bake(variant){
   const r=dice(601+variant*251),field=layer(200,106,100,53),farm=layer(104,88,52,69),sail=layer(46,46,23,23);
-  const grass=['#a89347','#95a04b','#c2823a'][variant];
+  const grass=['#9c8c49','#83873d','#b77f41'][variant];
   const c=field.c;
   poly(c,[[0,-46],[92,0],[0,46],[-92,0]],'#453b26a6',null);
-  poly(c,[[0,-45],[90,0],[0,43],[-90,0]],'#bda066','#755634',1.2);
+  poly(c,[[0,-45],[90,0],[0,43],[-90,0]],'#8a774a','#705930',.75);
   c.save();c.transform(1,.5,-1,.5,0,-43);
   for(let x=1;x<83;x+=43)for(let y=1;y<83;y+=43){
     c.fillStyle='#6c4e2f';c.fillRect(x,y,40,40);
@@ -37,7 +51,10 @@ function bake(variant){
       c.fillStyle=row%3?grass:'#b89a50';c.fillRect(x+row,y,3,39);
       for(let k=0;k<39;k++){
         const a=x+row+r()*3,b=y+k;
-        line(c,a,b,a-1.8,b-1.5,r()<.5?'#ffe693':'#d5b64b',.9);
+        const h=1.1+r()*2;
+        line(c,a+.7,b+.5,a-h+.4,b-h+.4,'#47361769',1.1);
+        line(c,a,b,a-h,b-h,variant===1?'#c4bd69':r()<.5?'#ebcb7c':'#b9944d',.62);
+        oval(c,a-h,b-h,.49,.72,variant===1?'#cec576':'#f1da94');
       }
     }
   }
@@ -50,7 +67,14 @@ function bake(variant){
       line(c,a,b-4,a+sign*9,b-8.5,'#d3ac72',.7);
       line(c,a,b,a,b-6,'#503322',1.9);line(c,a-.35,b-1,a-.35,b-6,'#deb676',.65);
     }
-    for(let n=0;n<6;n++)oval(c,sign*(33+n*7),-20+n*3.5,3+r()*3,2+r()*3,n%2?'#536934':'#788236');
+    for(let n=0;n<6;n++){
+      const x=sign*(33+n*7),y=-20+n*3.5;
+      oval(c,x+2,y+1,6,2.6,'#3028157c');
+      for(let k=0;k<22;k++){
+        const dx=r()*8-4,dy=r()*5-3;
+        oval(c,x+dx,y+dy,1+r()*1.8,1+r(),dx+dy< -2?'#94a35d':dy>0?'#464f25':'#6e773a');
+      }
+    }
   }
   oval(c,3,-2,43,13,'#412d237a');
   // Project the mill cap and cottage onto the furrows in the cached field.
@@ -58,7 +82,9 @@ function bake(variant){
   const m=farm.c;
   oval(m,-17,2,15,6,'#30292485');
   m.save();m.translate(10,4);
-  cottage(m,{stone:'#e3bf89',wood:'#865130',roof:['#a7492c','#894332','#aa612b'][variant],style:'slate'},r,true);m.restore();
+  if(!ruralHouse(m,variant,'storehouse',39))
+    cottage(m,{stone:'#d2b58a',wood:'#765136',roof:['#64534b','#894332','#87612b'][variant],style:'slate'},r,true);
+  m.restore();
   for(let n=0;n<3;n++){
     const x=29+n*5,y=2-n*3;
     oval(m,x,y,5,2,'#463023');
@@ -69,15 +95,35 @@ function bake(variant){
   // Stone windmill, slate cap and projecting gallery.
   m.translate(-17,0);
   const stone=m.createLinearGradient(-14,0,14,0);
-  ['#7b5840','#f9dda6','#c99d66','#926944','#593e31'].forEach((v,i)=>stone.addColorStop(i/4,v));
+  ['#685448','#d5c19e','#b5a081','#857365','#484043'].forEach((v,i)=>stone.addColorStop(i/4,v));
   poly(m,[[-13,0],[-9,-34],[9,-34],[13,0],[3,4],[-6,3]],stone,'#402b21',1);
-  for(let n=0;n<46;n++){const x=r()*17-9,y=r()*29-30;line(m,x,y,x+2,y,'#442c223f',.6);}
-  poly(m,[[-13,-31],[0,-48],[13,-31],[1,-28]],'#743e2b');
-  poly(m,[[-12,-32],[0,-48],[-4,-30]],'#cc7740');
+  for(let row=0;row<13;row++){
+    const y=-31+row*2.5,w=8.5+row*.29;
+    for(let x=-w+(row%2)*2;x<w-1;x+=4.5){
+      const edge=Math.min(x+4.1,w),rise=.8*(1-x*x/(w*w));
+      line(m,x,y+rise,edge,y+rise,'#392f2d77',.5);
+      line(m,x,y+rise+.35,edge,y+rise+.35,'#fff1ce72',.37);
+      line(m,x,y+rise,x,y+rise+2.3,'#3c2c282e',.48);
+    }
+  }
+  const roof=m.createLinearGradient(-12,0,12,0);
+  ['#2a2831','#777f86','#525966','#242331'].forEach((col,i)=>roof.addColorStop(i/3,col));
+  poly(m,[[-13,-31],[0,-48],[13,-31],[1,-28]],roof);
+  for(let j=1;j<=6;j++){
+    const w=2*j,y=-48+j*2.75;
+    line(m,-w,y,0,y+j*.37,'#abb3af',.58);
+    line(m,0,y+j*.37,w,y,'#272931',.82);
+  }
+  line(m,0,-48,-13,-31,'#ac8053',1.1);
+  oval(m,0,-48,1.2,1.5,'#c59d62');
   for(const y of [-16,-13])line(m,-13,y,13,y,'#5b3b2a',1.6);
   for(let x=-12;x<=12;x+=4)line(m,x,-12,x,-17,'#513624',1);
   oval(m,-3,-5,3,4,'#432d22');m.fillStyle='#432d22';m.fillRect(-6,-5,6,7);
   m.fillStyle='#3d281e';m.fillRect(4,-25,3,5);
+  m.fillStyle='#ffc476';m.fillRect(4.5,-24.5,1.7,3.5);
+  for(let i=0;i<5;i++)line(m,-5+i,-6,-5+i,1,i%2?'#805233':'#5c402e',.9);
+  line(m,-6,-3,-1,-3,'#2c2525',1);
+  line(m,-6,0,-1,0,'#281e1d',.7);
   const d=sail.c;
   for(let i=0;i<4;i++){
     d.rotate(Math.PI/2);
@@ -103,7 +149,8 @@ function house(c,r,x,y,scale,roof,style='slate',large=false,mirror=false){
   oval(c,scale*10,scale*2,scale*(large?24:19),scale*6,'#2024234d');
   c.scale(mirror?-scale:scale,scale);
   oval(c,3,-3,large?23:17,large?7:5,'#422a2075');
-  cottage(c,{stone:'#eac994',wood:'#84502f',roof,style},r,large);
+  if(!ruralHouse(c,Math.abs(Math.round(x+y))%3,large?'hall':'house',large?37:29))
+    cottage(c,{stone:'#eac994',wood:'#84502f',roof,style},r,large);
   c.restore();
 }
 function fence(c,x,y,step,count){
