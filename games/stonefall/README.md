@@ -70,24 +70,34 @@ Jump toward a wall and hold forward to pull over any reachable edge with a clear
 | Capture the Relic | Carry the opposing relic home. A fallen carrier loses it. |
 | Last Warrior | Win single-life team rounds. |
 | Gladiator Duel | Win a head-to-head match. |
-| The Floor Is Lava | Stay alive on the rising terraces. The last fighter or team wins. |
+| The Floor Is Lava | Use stones and clubs to knock rivals into lava. The last fighter or team wins. |
 | Infected | Outlast the infected or convert every survivor. |
 | Parkour Race | Finish the selected laps in checkpoint order. |
 | Siege | Greenwood has a best-of-three fight over three crystals. On the other maps, Gold breaks through a gate and captures the temple. Crimson wins at timeout. |
 
 Setup includes duration, targets, weather, time of day, equipment limits, individual bot settings and team composition. The six difficulties vary perception and decision-making. Personalities affect how each bot moves and pursues objectives.
 
+### Capture the Relic
+
+Bots can raid, guard home, screen an approach or escort a carrier. If a rival steals the relic, one bot can pursue while another cuts off the route to the opposing base. After losing sight of a carrier, defenders predict the route from their last team sighting. Attackers compare the middle and both side lanes against recent contacts. The score, time and positions of living teammates influence who changes jobs.
+
 ### The Floor Is Lava
 
 Choose **Play → Change mode → The Floor Is Lava**. This selects Crown of Cinders. Four golden stairways climb five terraces to a nine-metre summit. You can also jump toward a wall while moving forward to pull yourself onto a terrace. The corners provide cover, but they disappear under the flood.
 
-**Setup** offers solo competition or teams, a 105, 150 or 210 second clock, and 35, 55 or 85 heat damage per second. At normal speed, warriors are protected for 20 seconds. The flood rises one terrace every 24 seconds at normal speed. Escape within the first 0.48 seconds of contact to avoid burns. Knock an opponent into the lava within five seconds of your hit for elimination credit. After elimination, follow a surviving teammate or another fighter.
+Everyone has a throwing stone and a club. Press **Q**, the controller switch button (default **Y**) or the weapon icon to alternate. **1** selects the stone and **2** or **3** selects the club. Armor is cosmetic and loadout bonuses and active abilities are disabled. A stone nudges a rival up to 0.48 m along its flight path. A club pushes up to 1.65 m, or 2 m for a charged swing. Face the attacker and guard to stop the push. Walls absorb the remaining movement. Teammates are immune to attacks.
+
+Only lava takes health. Bots can follow the stairs, mantle a flank, throw at exposed targets, press with a club, guard or retreat to safety. The dry part of the summit shrinks toward the centre during the final rise.
+
+**Setup** offers solo competition or teams, a 105, 150 or 210 second clock, and 35, 55 or 85 heat damage per second. At normal speed, warriors are protected for 20 seconds. The flood rises one terrace every 24 seconds at normal speed. Escape within the first 0.48 seconds of contact to avoid burns. The grace period recharges over two seconds out of the lava. The last enemy to move you with a hit gets elimination credit if you die in lava within five seconds. After elimination, follow a surviving teammate or another fighter.
 
 ### Infected
 
 Infected rotates between Greenwood, Harbor, Gardens, Village, Bazaar and Citadel. Use **R**, **X** or **Use** while respawning to cycle unlocked mutations. The initial infected can switch during spawn protection. More mutations unlock as the infection spreads or time passes. Use Power to activate Rush, Pounce, Veil, Quake, Venom, Wall grip or Howl. The last survivor recovers stamina faster and has at most 35 seconds left to survive.
 
 ### Crystal Siege at Greenwood Bastion
+
+Bots compare crystal health, recent attacks, distance and teammate positions before choosing a lane. Attackers can advance together, cover a crossing or finish a damaged crystal. Defenders can respond to a threatened site and redeploy when a crystal falls.
 
 Select **Play → Change mode → Crystal Siege** to load the forest and its objectives together. To keep your current mode, choose **Greenwood Bastion** from the arena grid instead.
 
@@ -100,6 +110,8 @@ The first team to win two rounds wins the match. Each round lasts up to **three 
 In every **Arena Siege** match, attackers return after 2.8 seconds. Defenders return after 6 seconds on the upper floor. Follow the gold markings and drop into the sanctum to defend it. Greenwood has two drop shafts above the Keep. The other temples have open inner balconies. The upstairs floor never counts as occupying the temple.
 
 ### Guarding the temple
+
+Attackers compare barrier strength, nearby defenders, crowding and walking distance. They can change entrances, shoot on approach or rush a breach. Defenders divide repairs, firing slits and the capture area between available players, with the room taking priority during a contest.
 
 In **Play → Setup**, choose **Siege** and set your team under **Warriors**. Pick Crimson to defend or Gold to attack. The temple rules below apply to the ten original Arena maps and to **Zombies → Setup → Siege** on the eleven classic maps. Zombies keeps its own co-op revival and wave rules.
 
@@ -233,7 +245,7 @@ Competitive uses the lighter materials with a higher refresh target. Frame pacin
 
 ### Private rooms
 
-Reload before playing so everyone uses the same version. Private rooms use protocol 15 to synchronize Citadel purchases, the expanded horde, round wins, side changes, crystal damage, fortifications and spent casts. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between matches to invite more players.
+Reload before playing so everyone uses the same version. Private rooms use protocol 17 so a lava host and its guests agree on the fixed equipment, push rules and summit boundary. Update both server and client packs when using the Game Hub. Open Friends and share the six-character code with up to seven guests for Arena or three for Zombies. The host chooses the mode and runs the simulation, including a single shared horde. Keep the host tab active. Online play continues while the pause menu is open. Return to the lobby between matches to invite more players.
 
 Private matches load [PeerJS 1.5.5](https://github.com/peers/peerjs/tree/v1.5.5) from jsDelivr on demand and use PeerServer Cloud for signaling. Join people you trust. WebRTC connects devices directly and can disclose network addresses to peers. Restrictive networks can prevent connections. Rooms end when the host leaves. Solo games require no signaling or account.
 

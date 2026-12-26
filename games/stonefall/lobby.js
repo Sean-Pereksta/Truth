@@ -180,7 +180,7 @@ export class Lobby {
     };
     $('panel').querySelector('[aria-pressed=true]')?.focus();
   }
-  get heroKit(){return this.tab==='armory'||this.p.mode!=='gun'||this.waiting ? activeCode(this.p) : 0;}
+  get heroKit(){return this.tab==='armory'||!['gun','lava'].includes(this.p.mode)||this.waiting ? activeCode(this.p) : 0;}
   get heroWeapon(){
     if(this.tab==='armory')return this.armory.weapon;
     return this.p.mode==='gun'&&!this.waiting?WEAPONS.length-1:slotWeapon(this.heroKit,startSlot(this.heroKit));
@@ -208,7 +208,7 @@ export class Lobby {
     mode.querySelector('strong').textContent=current[0];
     mode.querySelector('span').textContent=s.map==='forsaken'&&p.variant==='siege'?
       'Protect the lower altar against fifteen waves.':current[1];
-    $('briefing').textContent=p.mode==='lava'?(p.lavaTeams?'Teams':'Free for all')+' · '+s.duration+'s · '+p.lavaDamage+' HP/s · Jump to mantle ledges':s.map==='forsaken'?'Four floors · Buy armor and weapons · Find Sunbreak beneath the rose window':zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
+    $('briefing').textContent=p.mode==='lava'?(p.lavaTeams?'Teams':'Free for all')+' · '+s.duration+'s · '+p.lavaDamage+' HP/s heat · Stone + club · Push rivals into lava':s.map==='forsaken'?'Four floors · Buy armor and weapons · Find Sunbreak beneath the rose window':zombie?p.variant==='siege'?'15 waves · Guard both doors · 1,000 temple HP':'Earn Obols at night. Use shrines for blessings and hold Interact near fallen allies.':
       current===crystalSiege?'Best of 3 · '+CRYSTAL_ROUND_SECONDS/60+' min per round · '+(p.bots[0].team?'Crimson defends first':'Gold attacks first'):
       p.mode==='siege'?p.duration/60+' min · '+(p.bots[0].team?'Crimson defenders · 6s respawn':'Gold attackers · 2.8s respawn')+' · Switch sides in Setup':
       (p.mode==='gun'?'Fixed gear · ':p.restriction!==-1?['Stone','Sling','Melee'][p.restriction]+' only · ':'')+p.duration/60+' min'+
@@ -260,7 +260,7 @@ export class Lobby {
     const labels=abilities[b.ability],talent=talents[b.perk];
     root.innerHTML='<div class="report"><small>Equipped loadout</small><h2></h2><h3>Warrior</h3>'+pick('warrior',warriors)+
       '<div class="armor-heading"><h3>Armor</h3><button class="frame" id="inspect">Inspect in 3D '+icon('next')+'</button></div>'+pick('armor',armors)+'<div class="armor-note" aria-live="polite"><b>'+armors[b.armor]+'</b> · '+armorSets[b.armor][2]+'</div>'+
-      (['race','gun'].includes(p.mode)?'<p>Armor is cosmetic in Parkour Race and Gun Game.</p>':'')+(!p.prestige?'<p>Enter prestige at rank 55 to unlock Royal armor.</p>':'')+
+      (['race','gun','lava'].includes(p.mode)?'<p>Armor is cosmetic in Parkour Race, Gun Game and The Floor Is Lava.</p>':'')+(!p.prestige?'<p>Enter prestige at rank 55 to unlock Royal armor.</p>':'')+
       '<div class="row">'+icon(labels[1])+'<b>'+labels[0]+'</b><span>'+labels[2]+'</span></div>'+
       (talent?'<div class="row">'+icon(talent[1])+'<b>'+talent[0]+'</b><span>'+talent[2]+'</span></div>':'')+
       (p.honors.laurels>=10?select('victoryFinish','Podium finish',{default:'Equipped gear',regalia:p.honors.laurels>=12?'Tideglass plate':p.honors.laurels>=11?'Froststeel weapon':'Sunburst aura'}):'')+
@@ -448,7 +448,7 @@ export class Lobby {
       '<p><b>Touch</b> · Drag left to move and right to look. Push the stick fully forward to sprint. Hold attack and drag to aim. Tap the crosshair to focus or gear to switch.</p>'+
       '<p><b>Desktop</b> · WASD moves. Mouse or arrows look. Left click or F attacks. Right click or E focuses. Space jumps, Shift sprints, C crouches or slides. Use 1–3 or Q to switch gear, G to defend and V for your ability. Tab shows scores. Esc pauses.</p>'+
       '<p><b>Infected</b> · Tap Use during respawn or spawn protection to cycle available mutations. Power triggers your mutation. Hold forward near a wall during Wall grip.</p>'+
-      '<p><b>The Floor Is Lava</b> · Take the stairs or jump toward a ledge. Opening damage protection ends when lava reaches the floor. Damage increases throughout the flood.</p>'+
+      '<p><b>The Floor Is Lava</b> · One life. Only lava hurts. Climb the gold stairs or jump to mantle. When the flood starts, use stones to nudge rivals and clubs to shove them off ledges. Hold to charge a stronger swing. Switch with Q, Y or the weapon icon. Face attackers and guard to stop a push.</p>'+
       '<p><b>Slide</b> · Tap C, B or Slide while moving. Steer with movement, or sprint first for a longer slide. Hold to crouch. Look for low passages near each base.</p>'+
       '<p><b>Melee</b> · Tap Attack for a quick swing. Hold, then release to land a heavy blow or throw a Javelin. Getting hit interrupts the windup. Strafe to swing from a side or Focus for a quick overhead. Guard just before contact to parry. Hold to block at stamina cost. Attack while guarding with a shield or sprinting in melee to bash.</p>'+
       '<p><b>Timing</b> · For ranged attacks, hold focus and attack together. Release attack on gold. Jump toward a ledge and hold forward to pull up. Walk into a ladder and hold forward to climb. Pull back to drop.</p>'+
@@ -583,7 +583,7 @@ export class Lobby {
       (this.arenaSiege&&!scores?'<p>'+siegeReturns+'</p>':'')+
       (match.crystals?'<p>'+match.crystals.map((c,i)=>'ABC'[i]+' · '+c.name+' '+(c.hp?Math.ceil(100*c.hp/c.maxHp)+'%':'shattered')).join('   /   ')+'</p>':'')+
       (scores?'<div id="table"></div>':online?'<p>The match continues while this menu is open.</p>':'')+
-      primary('resume','Resume')+(match.mode==='gun'?'':secondary('chooseKit','Change loadout'))+secondary('options','Settings')+secondary('exit',this.waiting?'Leave room':'Return to lobby'));
+      primary('resume','Resume')+(['gun','lava'].includes(match.mode)?'':secondary('chooseKit','Change loadout'))+secondary('options','Settings')+secondary('exit',this.waiting?'Leave room':'Return to lobby'));
     if(scores) this.scoreboard(match,me);
     if($('chooseKit')) {
       $('chooseKit').textContent=(me.kit===activeCode(this.p)?'Loadout':'Next spawn')+' · '+this.p.loadouts[this.p.selected].name;

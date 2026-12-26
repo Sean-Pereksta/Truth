@@ -1,7 +1,8 @@
 import {eye,climbLimit,nearBlocks} from './movement.js';
-import {approachGate,defender,barrier} from './siege.js';
-import {siegeOrder} from './tactics.js';
+import {defender,barrier} from './siege.js';
+import {siegeOrder,templeOrder} from './tactics.js';
 import {startShaft} from './keep-routes.js';
+import {flagOrder,flagPriority} from './flag-tactics.js';
 import {SPEAR,change,weaponSlot,slotWeapon,weaponStats} from './loadouts.js';
 // Perception, decisions and navigation. Bots return the same controls as a
 // human. They never set their coordinates, health, equipment or damage.
@@ -311,7 +312,8 @@ function observe(m,p,b,skill) {
     }
     const score=d+(q.shield>0?7:0)-(q.id===b.target?2:0)-
       (q.id===p.attacker && m.time-p.lastHit<2 ? 3 : 0)-
-      (m.mode==='hill' && dist(q,m.map.zone)<3.8 ? 5 : 0);
+      (m.mode==='hill' && dist(q,m.map.zone)<3.8 ? 5 : 0)-
+      (m.mode==='relic' ? flagPriority(m,p,q) : 0);
     if(score<best && inSight(m,p,q,skill)) {best=score;contact=q;}
   }
   if(contact) {
@@ -385,6 +387,7 @@ function decide(m,p,skill) {
   b.hold=false;
   b.breach=b.build=null;
   if(m.crystals)goal=siegeOrder(m,p,skill,q);
+  else if(m.mode==='siege'&&m.gates)goal=templeOrder(m,p,q);
   if(zombie && d>3.5) {
     const ally=closest(p,m.players.filter(a=>a!==p && a.downed>0));
     if(ally) {
@@ -394,39 +397,31 @@ function decide(m,p,skill) {
       if(b.hold) b.recover=0;
     }
   }
-  if(m.gates&&!goal){
-    if(!defender(m,p)){
-      const gate=approachGate(m,p);
-      if(gate){
-        b.breach=barrier(gate);
-        goal=gate.approach;
-        b.hold=distance(p,goal)<.58;
-      }
-    }else{
-      // Post sentries beside the firing slots. Only the first two
-      // engineers take a repair shift, using the same inputs as a player.
-      const gate=m.gates[p.role%2];
-      const breached=m.gates.some(g=>!barrier(g));
-      const duty=p.role<2&&m.time>1.5&&(gate.repairAt<=m.time||gate.door.hp&&!gate.wall.hp)&&
-        (gate.door.hp<gate.door.maxHp||gate.wall.hp<gate.wall.maxHp);
-      if(duty&&d>3.2){
-        b.build=gate;
-        goal=gate.work;
-      }else if(!breached){
-        goal={x:(p.role%4<2?1:-1)*3.07,y:0,z:gate.s*4.86};
-      }else goal=zone;
-      b.hold=distance(p,goal)<.65;
-    }
+  if(zombie&&m.gates&&!goal){
+    // In co-op only the first two engineers spend Obols on repairs.
+    const gate=m.gates[p.role%2];
+    const breached=m.gates.some(g=>!barrier(g));
+    const duty=p.role<2&&m.time>1.5&&(gate.repairAt<=m.time||gate.door.hp&&!gate.wall.hp)&&
+      (gate.door.hp<gate.door.maxHp||gate.wall.hp<gate.wall.maxHp);
+    if(duty&&d>3.2){
+      b.build=gate;
+      goal=gate.work;
+    }else if(!breached){
+      goal={x:(p.role%4<2?1:-1)*3.07,y:0,z:gate.s*4.86};
+    }else goal=zone;
+    b.hold=distance(p,goal)<.65;
   }
   // A locked loadout (especially a Gun Game stage) must retrieve before
   // it can progress. Otherwise leave combat and objectives uninterrupted.
-  if(!goal&&!race&&m.drops?.length){
+  if((!goal||m.mode==='siege'&&m.restriction>=0)&&!race&&m.drops?.length){
     const drop=closest(p,m.drops.filter(a=>a.owner===p.id&&a.rest&&a.lodged==null));
     if(drop&&(m.mode==='gun'||m.restriction>=0||d>5&&(!(press||m.mode==='hill')||distance(p,drop)<5))){
       goal=drop;
       b.hold=false;
+      if(m.mode==='siege')b.breach=b.build=b.volley=null;
     }
   }
+  if(m.mode==='relic' && (!goal || m.state.carriers.includes(p.id)))goal=flagOrder(m,p,q);
   if(!goal && critical && q) {
     const cover=m.map.spawns.filter(s=>dist(s,q)>d+5 && !m.visible({...s,y:0},q));
     goal=closest(p,cover);
@@ -496,7 +491,10 @@ function decide(m,p,skill) {
   if(race || waypoint.jump || p.y>0) b.think=Math.min(b.think,.09);
   b.slot=!m.map.keep && q && m.mode!=='gun' && p.cooldown<=.18 ? chooseSlot(m,p,q,d) : undefined;
   if(b.volley&&p.cooldown<=.18){
-    b.slot=m.restriction>=0?m.restriction:b.volley.crystal!=null&&distance(p,b.volley)<2.4?2:1;
+    const melee=slotWeapon(p.kit,2);
+    const canStrike=b.volley.crystal!=null&&(melee!==26||p.javelin)&&
+      distance(p,b.volley)<weaponStats(p.kit,melee).range-.06;
+    b.slot=m.restriction>=0?m.restriction:canStrike?2:1;
   }
   if(b.anchor && distance(p,b.anchor)<.22 && !b.hold && !p.climb &&
       (!b.way.jump || p.stamina>=21) && (b.route || !q)) {
@@ -547,9 +545,10 @@ export function bot(p,dt) {
   const enemy=b.seen && m.actor(b.target);
   // Never steer or aim at a hidden actor between two decisions.
   if(enemy && !inSight(m,p,enemy,skill)) {b.seen=false; b.think=0;}
-  if(b.volley?.disabled){b.volley=null;b.think=0;}
+  if(b.volley?.disabled||b.breach?.disabled){b.volley=null;b.think=0;}
   const target=b.volley || b.seen&&enemy;
-  if(b.build&&distance(p,b.build.work)<1.05&&!b.seen)
+  if(b.build&&distance(p,b.build.work)<1.05&&
+      (!b.seen||m.mode==='siege'&&b.build.door.hp&&dist(p,target)>5))
     return {use:true,yaw:b.build.s>0?Math.PI:0,pitch:0};
   if(b.breach&&!b.breach.disabled&&Math.abs(p.x)<1.55&&p.y<.45&&distance(p,b.breach)<2.42 &&
       (!b.seen||dist(p,target)>2)){

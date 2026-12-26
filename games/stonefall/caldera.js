@@ -32,21 +32,35 @@ export function lavaHeight(m){
   const f=(t-20-stage*24)/24;
   return stage*1.8+Math.min(1,f)*1.8+Math.max(0,t-140)*.42;
 }
+// The last terrace would otherwise submerge all survivors on the same tick.
+// Lava spills across its rim during the last rise, leaving the centre dry longest.
+// Includes the top stair (0.5 m) and a fighter's supporting radius (0.38 m).
+export const CROWN_EDGE=5.9;
+export function crownRadius(m){
+  // Leave more time to fight over the last few metres.
+  const f=Math.max(0,Math.min(1,(140-m.time*150/m.duration)/24));
+  return CROWN_EDGE*f*(.3+.7*f);
+}
+export function inLava(m,p,h=lavaHeight(m),dry=crownRadius(m)){
+  if(p.y<=h)return true;
+  const r=Math.max(Math.abs(p.x),Math.abs(p.z));
+  return dry<CROWN_EDGE&&r>=dry&&r<=CROWN_EDGE&&p.y<=9.1;
+}
 export function lavaLabel(m,p){
   const t=m.time*150/m.duration,h=lavaHeight(m);
-  if(t<20)return 'Protected · Gold stairs · Flood in '+Math.ceil((20-t)*m.duration/150)+'s';
-  if(h>=p.y)return 'BURNING  ·  Jump to higher ground!';
-  if(t>=116)return 'Final ascent  ·  Hold the crown';
+  if(t<20)return 'Climb now · Pushes unlock in '+Math.ceil((20-t)*m.duration/150)+'s';
+  if(inLava(m,p,h))return t>=116?'BURNING  ·  Get to the centre!':'BURNING  ·  Jump to higher ground!';
+  if(t>=116)return 'Summit shrinking  ·  Hold the centre';
   return (p.y-h<.8?'CLIMB NOW':'Lava rising')+'  ·  '+(p.y-h).toFixed(1)+' m clear';
 }
 export function flood(m,dt){
-  const h=lavaHeight(m);
+  const h=lavaHeight(m),dry=crownRadius(m);
   let alive=0,last=-1;
   m.scores.fill(0);
   for(const p of m.players){
     if(!p.hp)continue;
-    if(p.y<=h){
-      p.heat=(p.heat||0)+dt;
+    if(inLava(m,p,h,dry)){
+      p.heat=Math.min(.5,(p.heat||0)+dt);
       if(p.heat>.48){
         p.scorch=(p.scorch||0)+dt*(m.limit%100||55);
         const damage=Math.floor(p.scorch);
@@ -55,17 +69,23 @@ export function flood(m,dt){
         p.regen=0;
         if(!p.hp){
           p.deaths++;p.streak=0;p.respawn=0;p.burn=0;
-          const a=m.players[p.attacker],credit=a&&a!==p&&m.time-p.lastHit<5?a:p;
+          const a=m.players[p.attacker],credit=a&&m.isEnemy(a,p)&&m.time-p.lastHit<5?a:p;
+          const weapon=credit===p?p.weapon:p.pushWeapon??credit.weapon;
           if(credit!==p){
             credit.kills++;
+            credit.weaponKills[weapon]++;
             if(credit.hp)credit.bestStreak=Math.max(credit.bestStreak,++credit.streak);
           }
-          m.events.push({type:'kill',by:credit.id,target:p.id,weapon:credit.weapon,lava:true,
+          m.events.push({type:'kill',by:credit.id,target:p.id,weapon,lava:true,
             x:p.x,y:p.y,z:p.z,streak:credit.streak});
           continue;
         }
       }
-    }else p.heat=0;
+    }else{
+      // Brief hops stop burns immediately. Repeated dips share the grace
+      // period until the fighter has had a moment to cool down.
+      p.heat=Math.max(0,(p.heat||0)-dt*.25);
+    }
     m.scores[p.team]++;alive++;last=m.teamMode?p.team:p.id;
   }
   if(alive<=1||m.teamMode&&!Math.min(...m.scores))m.finish(last);
@@ -74,46 +94,134 @@ export function flood(m,dt){
 export function spectate(m,p){
   return m.players.find(q=>q.hp&&(!m.teamMode||p.team===q.team))||m.players.find(q=>q.hp)||p;
 }
-// Analytic steering avoids baking a generic navigation graph for 120 treads.
-export function ascend(m,p,dt){
+// The terraces are concentric squares. A bot can reason about the live
+// shoreline and stair entrances without a graph over the 120 treads.
+export function ascend(m,p,dt,rank=m.skill){
   if(p.climb)return {forward:1};
-  const b=p.brain,x=p.x,z=p.z,r=Math.max(Math.abs(x),Math.abs(z));
-  const tier=m.map.tiers.find(v=>r>v.r-.8);
-  const onX=Math.abs(x)>Math.abs(z);
-  const lane=onX?z:x;
-  const edge=tier?tier.r+3.9:0;
-  const along=Math.abs(lane)>1.2&&r>edge-1?edge:Math.max(0,edge-5);
-  let dx=(onX?Math.sign(x)*along:0)-x,dz=(onX?0:Math.sign(z)*along)-z;
-  if(!tier){
-    const t=m.time*.57+p.id*2.4;
-    dx=2.9*Math.sin(t)-x;dz=2.9*Math.cos(t)-z;
-  }
-  // Spread bots along the safe rim. Move up before the floor is lost.
-  const floor=Math.max(0,Math.round(p.y/1.8));
-  if(tier&&p.grounded&&floor&&floor<5&&p.y-lavaHeight(m)>.75+p.id%4*.21){
-    const edge=27.3-floor*5,side=(p.id%2?1:-1);
-    const lane=side*(3+Math.abs(Math.sin(m.time*.48+p.id))*(edge-5));
-    dx=(onX?Math.sign(x)*edge:lane)-x;
-    dz=(onX?lane:Math.sign(z)*edge)-z;
-  }
-  const length=Math.max(1.4,Math.hypot(dx,dz));
+  const b=p.brain,x=p.x,z=p.z,r=radius(p),h=lavaHeight(m);
+  const open=m.time*150>=20*m.duration;
+  const side=Math.abs(x)>Math.abs(z),lane=side?z:x;
+  const sign=Math.sign(side?x:z)||1;
+  // A body is supported while its footprint still overlaps the landing.
+  // On a step, commit to the next landing before making a combat turn.
+  let level=0;
+  while(level<m.map.tiers.length&&r<m.map.tiers[level].r+.38)level++;
+  const next=m.map.tiers[level];
+  const lip=level?m.map.tiers[level-1].r:m.edge;
+  const ledge=next?lip:Math.min(lip+.38,crownRadius(m));
+  const cushion=Math.min(1.3,ledge*.32);
+  const stairs=next&&Math.abs(lane)<2.3&&r<next.r+3.36;
+  const urgent=!!next&&(p.y-h<.72+rank.think*2||p.heat>0);
+  const margin=ledge-r;
   if(!(b.scan>m.time)){
-    b.error=(m.random()-.5)*(p.difficulty==='legendary'?.055:.25);b.scan=m.time+.14;b.target=-1;
-    let near=35;
-    for(const q of m.players)if(q.hp&&m.isEnemy(p,q)){
-      const d=Math.hypot(x-q.x,z-q.z);
-      if(d<near&&m.visible(p,q)){near=d;b.target=q.id;}
+    b.scan=m.time+rank.think;
+    b.error=(m.random()*2-1)*rank.error;
+    b.defensive=m.random()<.15+.34*rank.lead;
+    let best=-Infinity;
+    const previous=b.target;
+    b.target=-1;
+    if(open)for(const foe of m.players){
+      if(!foe.hp||foe.shield||!m.isEnemy(p,foe))continue;
+      const d=Math.hypot(foe.x-x,foe.z-z);
+      if(d>28||!m.visible(p,foe))continue;
+      // Prefer exposed targets and enemies threatening a teammate, while
+      // giving an immediate close threat priority over a distant shot.
+      const exposed=ledge-radius(foe)<1.65&&Math.abs(foe.y-p.y)<.7&&radius(foe)>r;
+      const ally=m.teamMode&&m.players.some(a=>a!==p&&a.team===p.team&&a.hp&&
+        Math.hypot(a.x-foe.x,a.y-foe.y,a.z-foe.z)<2.6);
+      const value=(d<2.7?8:0)+(exposed?3.4:0)+(ally?2:0)+(previous===foe.id?.9:0)-d;
+      if(value>best){best=value;b.target=foe.id;}
     }
   }
-  const q=m.players[b.target],aim=q?.hp&&lavaHeight(m)>0;
-  const d=aim?Math.hypot(q.x-x,q.z-z):99;
-  const goal=aim?Math.atan2(x-q.x,z-q.z)+b.error:Math.atan2(-dx,-dz);
+  const q=m.players[b.target];
+  const aim=open&&q?.hp&&!q.shield&&m.isEnemy(p,q);
+  const d=aim?Math.hypot(q.x-x,q.z-z):Infinity;
+  const same=aim&&Math.abs(p.y-q.y)<.9;
+  const inside=same&&radius(q)>r+.24;
+  // Stagger teammates a landing apart, then regroup as the flood rises.
+  const targetLevel=Math.max(2,Math.floor(h/1.8)+2)+(p.role%3===0?1:0);
+  const climb=next&&(urgent||stairs||level<targetLevel||aim&&q.y>p.y+1.15&&d<8);
+  let tx,tz,jump=false;
+  const spin=b.strafe||1;
+  if(climb){
+    // Mantle a clear side if the stairs would be a long detour or an
+    // opponent is guarding them. Never spend the last stamina on a jump.
+    const held=aim&&Math.abs(side?q.z:q.x)<2.3&&Math.abs(radius(q)-next.r)<2;
+    const scale=next.r+3.45;
+    const flank=!stairs&&Math.abs(lane)>2.4&&p.stamina>=24&&
+      (held||urgent||Math.abs(lane)>7);
+    // Avoid the corner vents on all but the open summit.
+    const clear=next.r-(level===m.map.tiers.length-1?.85:4.12);
+    const across=flank?bound(lane,clear):0;
+    const along=flank||stairs||Math.abs(lane)<1.3?next.r-1:scale;
+    tx=side?sign*along:across;tz=side?across:sign*along;
+    jump=flank&&p.grounded&&r<next.r+.81&&Math.abs(lane)<clear+.18;
+    b.lavaPlan=flank?'mantle':'stairs';
+  }else if(margin<cushion||p.push&&margin<2*cushion){
+    // Turn away from the brink before trying to finish an opponent.
+    const safe=Math.max(0,ledge-2.65);
+    tx=bound(x,safe);tz=bound(z,safe);
+    b.lavaPlan='recover';
+  }else if(same&&d<(next?5.8:12)){
+    // Approach the inside shoulder. When pinned outside, step around the
+    // opponent first instead of gifting them a shove toward safety.
+    const flank=!inside&&d<3.45;
+    const u=(q.x-x)/(d||1),v=(q.z-z)/(d||1);
+    const spacing=flank?1.35:p.contact?1.04:1.56;
+    tx=q.x-u*spacing+(flank?spin*v*1.65:0);
+    tz=q.z-v*spacing-(flank?spin*u*1.65:0);
+    // Spread around a contested target rather than stacking in the centre.
+    for(const a of m.players){
+      if(a===q||a===p||!a.hp||Math.abs(a.y-p.y)>.9)continue;
+      const gap=Math.hypot(x-a.x,z-a.z);
+      if(gap&&gap<3){
+        const steer=(3-gap)/gap;
+        tx+=(x-a.x)*steer;tz+=(z-a.z)*steer;
+      }
+    }
+    tx=bound(tx,ledge-cushion);tz=bound(tz,ledge-cushion);
+    b.lavaPlan=flank?'circle':'press';
+  }else{
+    // Watch the stair exit from an offset, leaving room for allies.
+    const edge=Math.max(0,ledge-1.5);
+    const cut=spin*Math.min(edge,2.8+.92*Math.sin(m.time*.78+p.id));
+    tx=side?sign*edge:cut;tz=side?cut:sign*edge;
+    b.lavaPlan=aim?'harass':'hold';
+  }
+  if(level&&next&&Math.abs(lane)>ledge-4.02){
+    // A shove can wedge a fighter between a vent and the lip. Skirt the
+    // outer face until there is room to cut inward or take the stairs.
+    if(side){tx=sign*(ledge-.74);tz=bound(lane,ledge-4.35);}
+    else{tx=bound(lane,ledge-4.35);tz=sign*(ledge-.74);}
+    jump=false;
+  }
+  const dx=tx-x,dz=tz-z,length=Math.max(1.25,Math.hypot(dx,dz));
+  const club=!!p.contact||same&&d<2.66;
+  // A leap requires facing the lip. Outside escape moves, locomotion and
+  // aim are independent so a bot can contest a lane while backing up.
+  const attack=aim&&!urgent&&b.lavaPlan!=='mantle'&&!stairs;
+  const lead=attack?rank.lead*(club?.15:d/31):0;
+  const goal=attack?Math.atan2(x-q.x-q.vx*lead,z-q.z-q.vz*lead)+b.error:Math.atan2(-dx,-dz);
   const delta=Math.atan2(Math.sin(goal-p.yaw),Math.cos(goal-p.yaw));
-  const yaw=p.yaw+Math.max(-5*dt,Math.min(5*dt,delta)),sin=Math.sin(yaw),cos=Math.cos(yaw);
-  const speed=m.stats(p).speed||36;
-  return {yaw,pitch:aim?Math.atan2(q.y-p.y-.23+5*(d/speed)**2,d):.14,
-    forward:-(sin*dx+cos*dz)/length,right:(cos*dx-sin*dz)/length,
-    jump:!!tier&&p.grounded&&p.speed<.4&&m.time%1<.13,
-    sprint:tier&&p.y-lavaHeight(m)<1,weapon:d<2.35?2:p.id%2,
-    fire:!!aim&&m.time%(2.5+p.id*.15)<.27&&Math.abs(delta)<.2&&!q.shield&&!p.cooldown};
+  const yaw=p.yaw+bound(delta,rank.turn*dt),sin=Math.sin(yaw),cos=Math.cos(yaw);
+  const advance=-(sin*dx+cos*dz)/length;
+  // Cover a retreat or a committed windup. Guards cost stamina, so a
+  // tired fighter prioritises climbing and creating distance instead.
+  const guard=attack&&same&&d<2.55&&q.weapon===2&&Math.abs(delta)<.8&&
+    !p.contact&&!p.guardWait&&p.stamina>34&&b.defensive&&
+    (q.charge>.22||margin<cushion||!inside&&q.cooldown<.12);
+  if(p.shots&&b.counted!==p.shots){
+    b.counted=p.shots;
+    b.nextCast=m.time+p.cooldown+rank.delay*(.32+.66*m.random());
+  }
+  const fire=!!attack&&!guard&&!p.contact&&!p.cooldown&&!p.swap&&!p.guardWait&&
+    !(b.nextCast>m.time)&&Math.abs(delta)<(club?.37:.126)&&
+    (!club||d<2.4&&(inside||d<1.6||margin<cushion));
+  const pace=urgent||jump||b.lavaPlan==='recover'?1:rank.pace;
+  return {yaw,pitch:attack?Math.atan2(q.y-p.y-.49+5*(d/31)**2,d):.1,
+    forward:advance*pace,right:pace*(cos*dx-sin*dz)/length,
+    jump:jump&&advance>.6&&!p.push,sprint:urgent&&p.stamina>25,
+    weapon:club?2:0,guard:!!guard,fire};
 }
+const radius=p=>Math.max(Math.abs(p.x),Math.abs(p.z));
+const bound=(v,n)=>Math.max(-n,Math.min(n,v));

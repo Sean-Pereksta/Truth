@@ -1,5 +1,5 @@
 import * as T from './three.module.js';
-import {lavaHeight} from './caldera.js';
+import {lavaHeight,crownRadius,CROWN_EDGE} from './caldera.js';
 import {materialFactory} from './surfaces.js';
 
 // The collision plane follows the host clock. Only the shallow ripples,
@@ -103,15 +103,22 @@ export function calderaWorld(scene,map,quality,batch,rand){
     fire.face(at(a,1.35),at((a+b)/2,i%4===0?3.45:i%2===0?2.55:1.76),at(b,1.35),null,0xff9940);
   }
   distant.finish(root,false);rock.finish(root,true);tile.finish(root,true);fire.finish(root,false);
-  const lava=new T.Mesh(new T.PlaneGeometry(110,110,low?48:160,low?48:160),new T.ShaderMaterial({
-    side:T.DoubleSide,uniforms,
-    vertexShader:`uniform float t,level;varying vec2 uvw;
-      void main(){uvw=position.xy;vec3 p=vec3(uvw.x,level+.032*sin(t*2.+uvw.x)*cos(t+uvw.y),uvw.y);
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
-    fragmentShader:noise+`
-    uniform float t; varying vec2 uvw;
+  const moltenSurface=noise+`
+    uniform float t;
+    #ifdef CROWN
+    uniform float dry;
+    varying float depth;
+    #endif
+    varying vec2 uvw;
     void main(){
+      #ifdef CROWN
+      float edge=max(abs(uvw.x),abs(uvw.y))-dry;
+      if(edge<0.)discard;
+      #endif
       vec2 p=uvw*.67;
+      #ifdef CROWN
+      p+=depth*vec2(.4,.7);
+      #endif
       p+=.51*vec2(rock(p+t*.14),rock(p.yx-t*.17));
       p+=vec2(.072,-.08)*t;
       float n=rock(p)*.63+.25*rock(p*2.63)+.12*rock(p*6.4);
@@ -120,9 +127,30 @@ export function calderaWorld(scene,map,quality,batch,rand){
       vec3 c=mix(vec3(.024,.008,.019),vec3(.36,.026,.006),grain*(1.-smoothstep(.07,.32,crack)));
       c+=vec3(3.,.19,.004)*exp(-crack*19.);
       c+=vec3(3.,1.52,.13)*exp(-crack*58.);
-      gl_FragColor=vec4(c,1.);`+output
+      #ifdef CROWN
+      c+=vec3(4.,1.5,.1)*exp(-edge*12.);
+      #endif
+      gl_FragColor=vec4(c,1.);`+output;
+  const lava=new T.Mesh(new T.PlaneGeometry(110,110,low?48:160,low?48:160),new T.ShaderMaterial({
+    side:T.DoubleSide,uniforms,
+    vertexShader:`uniform float t,level;varying vec2 uvw;
+      void main(){uvw=position.xy;vec3 p=vec3(uvw.x,level+.032*sin(t*2.+uvw.x)*cos(t+uvw.y),uvw.y);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+    fragmentShader:moltenSurface
   }));
   lava.frustumCulled=false;lava.renderOrder=2;root.add(lava);
+  // Render the same square shoreline the host uses for heat and bot navigation.
+  // Reuse the moving crust and add a bright meniscus on the advancing edge.
+  const rim=new T.Mesh(new T.BoxGeometry(2*CROWN_EDGE,2,2*CROWN_EDGE),new T.ShaderMaterial({
+    side:T.DoubleSide,uniforms:{...uniforms,dry:{value:CROWN_EDGE}},
+    vertexShader:`varying vec2 uvw;varying float depth;void main(){
+      uvw=position.xz;
+      depth=1.-position.y;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(uvw.x,9.1-depth,uvw.y,1.);
+    }`,
+    defines:{CROWN:1},fragmentShader:moltenSurface
+  }));
+  rim.frustumCulled=false;rim.visible=false;root.add(rim);
   const geometry=new T.BufferGeometry(),seeds=[];
   for(let i=0;i<(low?220:950);i++)seeds.push(rand()*72-36,rand(),rand()*72-36);
   geometry.setAttribute('position',new T.Float32BufferAttribute(seeds,3));
@@ -164,6 +192,9 @@ export function calderaWorld(scene,map,quality,batch,rand){
   }
   return {key,sky,update(t,m,pressure=0){
     clock.value=t;level.value=m?lavaHeight(m):-.4;
+    const dry=m?crownRadius(m):CROWN_EDGE;
+    rim.visible=dry<CROWN_EDGE&&level.value<9.14;
+    rim.material.uniforms.dry.value=dry;
     if(vapor)vapor.visible=!pressure&&level.value>=0.&&level.value<9.;
     ash.geometry.setDrawRange(0,pressure?150:seeds.length/3);
     sky.intensity=1.45+.09*Math.sin(t*3)+Math.max(0,level.value)*.055;

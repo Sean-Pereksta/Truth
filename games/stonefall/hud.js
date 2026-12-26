@@ -10,7 +10,7 @@ import {abilities} from './career.js';
 import {tintOf} from './strokes.js';
 import {attackerTeam,barrier,defender} from './siege.js';
 const teams=['Gold','Crimson'];
-import {lavaHeight,spectate} from './caldera.js';
+import {inLava,spectate} from './caldera.js';
 import {strains,powers} from './outbreak.js';
 const names={lava:'The Floor Is Lava',dom:'Domination',relic:'Capture the Relic',last:'Last Warrior',duel:'Gladiator Duel',infected:'Infected',race:'Parkour Race',siege:'Siege',zombies:'Rise of the Fallen',team:'Team Deathmatch',ffa:'Deathmatch',hill:'King of the Hill',gun:'Gun Game'};
 const teal='#63efde',red='#ff7562',gold='#f4ca7c';
@@ -337,7 +337,8 @@ export class HUD {
     this.reward.hidden=this.notice.hidden=true;
     this.hill.hidden=match.mode!=='hill'&&!objectiveLabel(match,me);
     this.weapon.classList.toggle('locked',match.mode==='gun'||match.mode==='race'||match.restriction>=0);
-    this.weapon.title=match.mode==='gun' ? 'Advance with each elimination' : 'Switch equipment (Q)';
+    this.weapon.title=match.mode==='gun' ? 'Advance with each elimination' :
+      match.mode==='lava'?'Switch stone / club (Q)':'Switch equipment (Q)';
     label(this.target,(match.teamMode ? 'First to ' : 'Goal ')+match.limit);
     this.aScore.title=match.crystals?teams[me.team]:match.teamMode ? 'Your team' : 'Your eliminations';
     this.bScore.title=match.crystals?teams[1-me.team]:match.teamMode ? 'Opposing team' : 'Top rival';
@@ -352,7 +353,7 @@ export class HUD {
     if(self&&(e.type==='hit'||e.type==='impact'&&e.damage)){
       const c=tintOf(e.weapon,e.by);
       this.amount.style.color=e.headshot?'#ffdc75':c?'#'+c.toString(16).padStart(6,'0'):'#fff';
-      label(this.amount,e.type==='impact'&&!e.hp?(match.crystals?'Shattered':'Breach'):e.damage);
+      label(this.amount,match.mode==='lava'?(e.weapon===2?'Shove':'Nudge'):e.type==='impact'&&!e.hp?(match.crystals?'Shattered':'Breach'):e.damage);
       this.amountTime=.56;
     }
     if(e.type==='spawn' && self) {
@@ -363,7 +364,7 @@ export class HUD {
     if(e.target===me.id&&(e.type==='hit'||e.type==='impact')){
       this.sourceAngle=Math.atan2(by.x-me.x,me.z-by.z);
       this.arc=.68;
-      this.bearing.style.color=e.type==='hit'||e.broken?'#ff3c2b':'#67eaff';
+      this.bearing.style.color=match.mode!=='lava'&&(e.type==='hit'||e.broken)?'#ff3c2b':'#67eaff';
       this.bearing.style.setProperty('--weight',Math.min(1,.48+(e.damage||0)/155));
     }
     if(e.type==='hit') {
@@ -371,7 +372,7 @@ export class HUD {
         this.marker=.22;
         this.hit.style.color=e.headshot ? gold : '#fff';
       }
-      if(e.target===me.id) {
+      if(e.target===me.id&&e.damage>0) {
         this.damage=.78;
         this.sourceAngle=Math.atan2(by.x-me.x,me.z-by.z);
       }
@@ -488,10 +489,11 @@ export class HUD {
       label(this.target,'Alive');
       if(!match.teamMode){label(this.aScore,match.scores[0]+match.scores[1]);label(this.bScore,match.players.length);}
     }
-    this.hud.classList.toggle('scorched',match.mode==='lava'&&me.hp>0&&lavaHeight(match)>=me.y);
+    this.hud.classList.toggle('scorched',match.mode==='lava'&&me.hp>0&&inLava(match,me));
     this.hud.classList.toggle('last-light',match.mode==='infected'&&match.scores[0]===1);
     const powerName=match.mode==='infected'&&me.team?strains[me.strain]+' · '+powers[me.strain]:abilities[me.ability]?.[0];
     const info=[match.mode==='infected'&&me.team&&me.shield?'Use · Change mutation':'',match.map.keep?keepLocation(me):'',s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
+      match.mode==='lava'?(me.weapon===2?'Club · Strong shove':'Stone · Light push'):
       powerName?powerName+(me.active>0?' active':me.abilityTime>0?' '+Math.ceil(me.abilityTime)+'s':' ready'):''];
     label(this.statusLine,info.filter(Boolean).join('  ·  '));
     const [early,late]=me.weapon===24?[.8,me.active&&me.ability==='focus'?1.21:.96]:perfectWindow(me);

@@ -32,7 +32,7 @@ export const modes={
   relic:['Capture the Relic','Bring the opposing relic back to your base.','moon',3],
   last:['Last Warrior','One life per round. Be the last team standing.','heart',3],
   duel:['Gladiator Duel','A one-on-one contest in the arena.','combat',10],
-  lava:['The Floor Is Lava','Race up the four golden stairways. Knock rivals into the flood and hold the summit. One life.','up',55],
+  lava:['The Floor Is Lava','Nudge with stones. Shove with clubs. Only lava hurts. Be the last fighter or team standing.','up',55],
   infected:['Infected','Use to choose a mutation on respawn. Survive the final 35 seconds alone or convert the last warrior.','scarab',1],
   race:['Parkour Race','Climb through each checkpoint in order.','up',1],
   siege:['Siege','Gold breaks the gates to capture the temple. Crimson holds Use inside to raise walls and repair.','star',1],
@@ -136,7 +136,7 @@ export function gameSettings(p,party){
   const series=crystalMatch(p);
   const target=mode==='gun'?WEAPONS.length:series?crystalSiege[3]:limit;
   return {map,mode,difficulty,variant,limit:lava?p.lavaDamage+(p.lavaTeams?100:0):target,weather:lava?'clear':weather,duration:lava?p.lavaTime:series?CRYSTAL_ROUND_SECONDS:duration,count,humans,
-    timeOfDay:zombie?'night':p.timeOfDay,restriction:mode==='gun'||map==='forsaken'?-1:p.restriction,
+    timeOfDay:zombie?'night':p.timeOfDay,restriction:lava||mode==='gun'||map==='forsaken'?-1:p.restriction,
     bots:p.bots.slice(0,count).map(b=>({...b}))};
 }
 export function validGame(s){
@@ -175,7 +175,7 @@ export function configure(lobby,split=false){
     let rows='';
     for(let i=0;i<count;i++){
       const human=i<humans;
-      const kit=human&&!party&&i>0&&!keep&&mode!=='gun';
+      const kit=human&&!party&&i>0&&!keep&&!lava&&mode!=='gun';
       rows+='<div class="config-row '+columns+'"><b data-member="'+i+'"></b>'+
         (useTeam?rule('team',i,teams):'')+(human?
           (kit?'<select class="wide-slot" id="set-slot'+i+'" aria-label="Player '+(i+1)+' loadout" data-player="'+i+'" data-rule="slot">'+options(lobby.p.loadouts.map(l=>l.name),p.localSlots[i-1])+'</select>':
@@ -200,7 +200,7 @@ export function configure(lobby,split=false){
        select('lavaDamage','Heat damage',{35:'35 HP/s',55:'55 HP/s',85:'85 HP/s'}):zombie?'':crystalMatch(p)?'<label>Round format<select disabled><option>'+CRYSTAL_ROUND_SECONDS/60+' min · Best of 3</option></select></label>':select('duration','Time limit',minutes))+
       (['lava','gun','infected','siege','zombies'].includes(mode)?'':select('limit',mode==='race'?'Laps':mode==='last'?'Rounds to win':'Score limit',limits))+
       (zombie||lava?'':select('timeOfDay','Time of day',times))+(keep||lava?'':select('weather','Weather',weatherChoices(zombie?p.zombieMap:p.map)))+
-      (mode==='gun'||keep?'':select('restriction','Equipment',equipment))+'</div>'+
+      (lava||mode==='gun'||keep?'':select('restriction','Equipment',equipment))+'</div>'+
       (keep?'<p>Start with a Throwing Stone. Spend Obols at wall racks and shared gates. Use the ladder inside each gate to climb.</p>':'')+
       (mode==='siege'?'<p><b>'+choices.siege[0]+'</b> · '+choices.siege[1]+' '+siegeReturns+' Choose sides under Warriors.</p>':'');
     lobby.modal('setup',split?'Split-screen':'Match setup',local+basic+
