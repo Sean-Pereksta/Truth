@@ -292,3 +292,15 @@ test('Holding a shared keyboard equivalent across a station change cannot start 
     assert.deepEqual(state.held,new Set([dest[button].key]))
   }
 })
+
+test('At-sea help points to live dispatches and follows the player’s chart, aim and boarding bindings',()=>{
+ const text=controlsPanel({bindings:{m:'l',tab:'r',guard:'x',attack:'z',b:'v'}})
+ assert.match(text,/Press L at the helm and choose Battles/)
+ assert.match(text,/Watch for battles/)
+ assert.match(text,/Sail to battle/)
+ assert.match(text,/map with L or R/)
+ assert.match(text,/open Ship orders and choose Fit fleet/)
+ assert.match(text,/Hold X or the left trigger/)
+ assert.match(text,/Press Z or pull the right trigger/)
+ assert.match(text,/V crosses and L sends them/)
+})
