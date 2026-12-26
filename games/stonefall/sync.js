@@ -218,6 +218,7 @@ function unpackPlayer(m,i,extra,target){
   const [javelin,boomerang,hook,reload,pickup,pickupWeapon,style,windup]=extra[11];
   Object.assign(p,{javelin,boomerang,hook,reload:reload/1000,pickup:pickup/1000,pickupWeapon,strikeStyle:styles[style],windup:windup/1000});
   Object.assign(p,cleanBuild(build),{crouch,climb,grounded,weaponKills,relic,blessings,prompt,reward});
+  if(m.mode==='lava'){p.ability='';p.perk='';}
   if(p.perk)p.passives=traits(0);
   // A completed pull increments climbs. A drop cancels the pose immediately.
   blendClimb(p,target,previous,p.climbs>completed);
@@ -285,6 +286,7 @@ function validFrame(f, match) {
     if(!match.map.keep&&cap>BASE_HP+50)return false;
     if (!validPlayer(p, max, cap)||badId(p[12])) return false;
     const equipped = p[7], kit = p[23];
+    if(match.mode==='lava'&&(kit!==0||equipped!==0&&equipped!==2))return false;
     if (match.mode === 'gun' ? kit !== 0 : slotWeapon(kit, weaponSlot(equipped)) !== equipped) return false;
   }
   for (const e of f.events) if (!validEvent(e, max)||badId(e[1])||badId(e[6])) return false;
@@ -310,6 +312,7 @@ function validFrame(f, match) {
     }
   }
   for (const s of f.projectiles) {
+    if(match.mode==='lava'&&s?.[2]!==0)return false;
     if (!row(s, 10) || !int(s[0], 1, 1000000) || ids.has(s[0]) ||
         !int(s[1], 0, last) || !weapon(s[2]) || (!WEAPONS[s[2]].speed&&s[2]!==26) || !coord(s[3]) || !altitude(s[4]) ||
         !coord(s[5]) || !velocity(s[6]) || !velocity(s[7]) ||

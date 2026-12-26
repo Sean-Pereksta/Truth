@@ -545,7 +545,7 @@ export class ArenaView {
       this.bits.push({x:q.x,y:q.y,z:q.z,born:q.born,
         vx:Math.cos(a)*speed,vy:(Math.random()-(up?.14:.39))*7,vz:Math.sin(a)*speed,
         life:.09+Math.random()*(frost?.51:q.body?.14:.32),width:frost||splinters?.034:.016,
-        color:q.type==='hit'&&i%3===0?0xa42226:i%4===1?0xfff1cf:tint});
+        color:q.type==='hit'&&q.damage&&i%3===0?0xa42226:i%4===1?0xfff1cf:tint});
     }
   }
   effects(match,me) {

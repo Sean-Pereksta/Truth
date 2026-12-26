@@ -27,7 +27,7 @@ export const abilities={
   frost:['Cold Snap','moon','Chill visible enemies within 7 m for 2s. Bosses thaw faster.'],
   focus:['Stillness','eclipse','Widen the perfect release window for 6s.']
 };
-export const armorOf=(m,p)=>m.mode==='gun'||m.mode==='race'||p.isZombie?-1:p.armor;
+export const armorOf=(m,p)=>m.mode==='gun'||m.mode==='race'||m.mode==='lava'||p.isZombie?-1:p.armor;
 export const heal=(p,hp)=>{if(p.hp>0)p.hp=Math.min(p.maxHp,p.hp+hp);};
 export const replenish=(p,n)=>{p.stamina=Math.min(100,p.stamina+n);};
 export const perfectWindow=p=>p.active&&p.ability==='focus'?[.3,.88]:[.48,.64];

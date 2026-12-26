@@ -131,7 +131,7 @@ export class Controls {
       this.tapped.add('cycle');
       index=(this.weapon+1)%3;
     }else this.tapped.add('select');
-    this.weapon=index;
+    this.weapon=this.lava?(index===0?0:2):index;
     this.action('switch');
   }
   lock(){
@@ -161,7 +161,7 @@ export class Controls {
     this.look.pitch=clamp(this.look.pitch+dt*1.6*(down('ArrowUp')-down('ArrowDown')),1.43);
     const data={...this.look,forward:down('KeyW')-down('KeyS')+this.stickY,right:down('KeyD')-down('KeyA')+this.stickX,
       sprint:down('ShiftLeft')||this.stickY>.91,fire:firing||this.tapFire||down('KeyF'),jump:jumping||this.tapJump,
-      weapon:this.weapon,kit:this.gun?0:activeCode(this.settings)};
+      weapon:this.weapon,kit:this.gun||this.lava?0:activeCode(this.settings)};
     for(const [k,code] of [['ability','KeyV'],['guard','KeyG'],['crouch','KeyC'],['use','KeyR']])
       data[k]=down(code)||this.tapped.has(k)||[...this.pointers.values()].some(p=>p.bind===k);
     if(this.tapped.has('cycle'))data.cycle=true;

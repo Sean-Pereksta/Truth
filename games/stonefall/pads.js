@@ -90,7 +90,7 @@ export class Seats {
       // A render-only frame must not consume a tap before physics or the next send.
       if(consume&&s.pending.has(b.switch)&&!this.controls.gun){
         input.cycle=true;
-        input.weapon=s.weapon=(input.weapon+1)%3;
+        input.weapon=s.weapon=this.controls.lava?(input.weapon===0?2:0):(input.weapon+1)%3;
         if(i===0)this.controls.weapon=s.weapon;
         this.action('switch');
       }

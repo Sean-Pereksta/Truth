@@ -169,7 +169,7 @@ function startSlide(match,p,duck,moving,scale) {
   pay(p,SLIDE_COST);
   p.slideBuffer=0;
   p.slide=SLIDE_TIME;
-  p.slideCooldown=p.armor===4 && match.mode!=='gun' && match.mode!=='race' ? 1.05 : 1.45;
+  p.slideCooldown=p.armor===4 && match.mode!=='gun' && match.mode!=='race' && match.mode!=='lava' ? 1.05 : 1.45;
   // Keep speed in base units so slows and boosts still apply mid-slide.
   p.slideSpeed=Math.min(p.passives.sprint*1.78,p.speed/scale+5.3);
   p.momentum=0;

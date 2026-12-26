@@ -30,6 +30,10 @@ const EMBER=12, BURN_TIME=1.5, BURN_INTERVAL=.5, PUSH_TIME=.15;
 const clamp = (a,lo,hi) => Math.min(hi,Math.max(lo,a));
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const angle = a => Math.atan2(Math.sin(a),Math.cos(a));
+const lavaGear={
+  0:{...WEAPONS[0],damage:0,push:.48},
+  2:{...WEAPONS[2],damage:0,push:1.65}
+};
 const windupTime={22:.14,26:.18,29:.12,30:.16};
 function empty(p,id){
   return id===22?!p.axes:id===26?!p.javelin:id===29?!p.boomerang:id===30?!p.hook:false;
@@ -126,8 +130,8 @@ function thrust(match,p,shot,w) {
   else strikeGate(match,p,w,shot);
 }
 
-function shove(p,q,metres) {
-  const dx=q.x-p.x, dz=q.z-p.z, d=Math.hypot(dx,dz);
+function shove(p,q,metres,flight) {
+  const dx=flight?.vx??q.x-p.x, dz=flight?.vz??q.z-p.z, d=Math.hypot(dx,dz);
   if(q.entry||q.climb?.track)return;
   if(q.climb){
     // Only release a grip when pushed away from the landing. The wall
@@ -137,6 +141,7 @@ function shove(p,q,metres) {
     q.climbProgress=0;
   }
   q.push={x:metres*(d?dx/d:-Math.sin(p.yaw)),z:metres*(d?dz/d:-Math.cos(p.yaw)),left:1,dx:0,dz:0};
+  return q.push;
 }
 
 function stepImpact(m,q,dt) {
@@ -150,6 +155,11 @@ function stepImpact(m,q,dt) {
     m.move(q,push.x*part,push.z*part);
     // Accumulate actual travel after collision. A delayed visual recoil
     // cannot overshoot the space left in front of a wall.
+    // A fully blocked push must not steal credit for an earlier ring-out.
+    if(push.by!=null&&(x!==q.x||z!==q.z)){
+      q.lastHit=m.time;q.attacker=push.by;q.pushWeapon=push.weapon;
+      push.by=null;
+    }
     push.dx+=q.x-x;push.dz+=q.z-z;
     push.left=left;
     if(left<1e-8||q.climb)q.push=null;
@@ -181,7 +191,7 @@ export class Match {
     this.seed=seed>>>0;
     this.teamMode=mode==='lava'&&options.limit>100||['team','hill','dom','relic','last','siege','infected','zombies'].includes(mode);
     this.state=objectives(map,count);
-    this.restriction=!map.keep&&[0,1,2].includes(options.restriction)?options.restriction:-1;
+    this.restriction=mode!=='lava'&&!map.keep&&[0,1,2].includes(options.restriction)?options.restriction:-1;
     this.zombies=[];
     this.humans=options.humans??1;
     this.weather=arenaWeather(map.id,options.weather);this.timeOfDay=options.timeOfDay;
@@ -280,7 +290,8 @@ export class Match {
     const armor=this.map.keep&&this.zstate?p.armor:0;
     if(p.nextBuild)Object.assign(p,p.nextBuild);
     if(this.map.keep)p.armor=armor;
-    if(this.mode==='gun'){p.perk='';p.ability='';}
+    if(this.mode==='lava'){p.kit=p.nextKit=0;slot=0;}
+    if(this.mode==='gun'||this.mode==='lava'){p.perk='';p.ability='';}
     // A traversal talent replaces the base passive, so choosing one never stacks bonuses.
     p.passives=traits(p.perk?0:p.kit);
     if(this.map.keep)return;
@@ -290,6 +301,7 @@ export class Match {
   }
   stats(p) {
     if(this.map.keep&&!p.isZombie)return armory.get(p.weapon);
+    if(this.mode==='lava')return lavaGear[p.weapon];
     return this.mode==='gun' ? WEAPONS[p.weapon] : weaponStats(p.kit,p.weapon);
   }
   spawn(p,slot) {
@@ -365,7 +377,7 @@ export class Match {
     p.abilityHeld=!!input.ability;
     const slot=this.mode==='infected'&&p.team?2:this.restriction>=0?this.restriction:input.weapon;
     if(this.mode!=='gun'&&Number.isInteger(slot)&&slot>=0&&slot<=2){
-      let next=slotWeapon(p.kit,slot);
+      let next=this.mode==='lava'?(slot===0?0:2):slotWeapon(p.kit,slot);
       if(this.map.keep){
         // A held slot on the wire must not undo an automatic rack equip.
         if(input.cycle&&!p.cycling){
@@ -701,7 +713,7 @@ export class Match {
         const hp=target.hp;
         const boost=weapon===16?1+Math.min(24,Math.hypot(s.x-s.originX,s.z-s.originZ))/60:1;
         if(s.venom)target.chill=1.8;
-        this.hit(by,target,weapon,headshot,s.x,s.y,s.z,s.damage*boost);
+        this.hit(by,target,weapon,headshot,s.x,s.y,s.z,s.damage*boost,false,s);
         if(target.hp<hp){
           if(weapon===30&&target.hp&&!target.boss&&by.hp&&this.visible(by,target)){
             shove(by,target,-Math.max(0,Math.min(4.2,dist(by,target)-1)));
@@ -734,12 +746,14 @@ export class Match {
     if(s.left<=0&&recoverable(weapon))rebound(this,s,null,null,true);
     return s.left>0;
   }
-  hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage,secondary=false) {
-    if(!q.hp||this.over||this.mode==='lava'&&this.time*150<this.duration*20)return;
+  hit(p,q,weapon,headshot,x,y,z,baseDamage=WEAPONS[weapon].damage,secondary=false,flight=null) {
+    const lava=this.mode==='lava';
+    if(!q.hp||this.over)return;
+    if(lava&&(this.time*150<this.duration*20||q.shield||!this.isEnemy(p,q)||!lavaGear[weapon]))return;
     const burning=secondary&&weapon===EMBER;
     const melee=weaponSlot(weapon)===2&&!(weapon===26&&(!p.javelin||dist(p,q)>3.4));
     const heavy=melee&&p.strikeStyle==='heavy';
-    if(!burning&&q.guard>0&&(melee||q.weapon===27||weapon===30||dist(p,q)<=3.4)
+    if(!burning&&q.guard>0&&(lava||melee||q.weapon===27||weapon===30||dist(p,q)<=3.4)
         &&Math.abs(angle(Math.atan2(q.x-p.x,q.z-p.z)-q.yaw))<1.45){
       const parry=q.guardAt==null||this.time-q.guardAt<=(armorOf(this,q)===1?.205:.135);
       const drain=(heavy?42:16)*(weapon===20?2.5:weapon===23?1.4:1)*(q.weapon===27?.54:q.weapon===19?1.7:1);
@@ -759,8 +773,20 @@ export class Match {
       }else if(weapon===28)baseDamage*=.46;
       else return;
     }
+    if(lava){
+      // No health damage, even on a headshot, guard break or charged attack.
+      // Use the direction at impact if a rock's owner has moved since release.
+      const metres=heavy?2:lavaGear[weapon].push;
+      const current=q.push;
+      if(!current||metres>=Math.hypot(current.x,current.z)*current.left**2){
+        const push=shove(p,q,metres,flight);
+        if(push){push.by=p.id;push.weapon=weapon;}
+      }
+      p.hits++;
+      this.events.push({type:'hit',by:p.id,target:q.id,weapon,x,y,z,headshot:false,damage:0,hp:q.hp});
+      return;
+    }
     let power=baseDamage*(headshot?1.5:1);
-    if(this.mode==='lava')power*=.26+.74*(this.time/this.duration)**2;
     const armor=armorOf(this,q);
     if(!this.horde?.magic&&weapon===17&&(p.hp<p.maxHp*.5||q.hp<q.maxHp*.5))power*=1.35;
     if(armor===6&&power>=55&&weapon!==23)power*=.88;
@@ -813,7 +839,6 @@ export class Match {
       q.team=1;
       if(q.strain==null)pickStrain(this,q);
     }
-    if(this.mode==='lava'){q.respawn=0;return;}
     if(this.mode==='last')q.respawn=0;
     if(this.mode==='relic')this.state.carriers=this.state.carriers.map(id=>id===q.id?-1:id);
     if (this.mode==='team') {
@@ -919,13 +944,13 @@ export class Match {
       // Only validated codes cross the network. Stats always come from the
       // host's table. A change after round start waits for the next spawn.
       const request=inputs[p.id];
-      if(request?.build&&this.mode!=='gun'){
+      if(request?.build&&this.mode!=='gun'&&this.mode!=='lava'){
         p.nextBuild=cleanBuild(request.build);
         if(this.map.keep)p.nextBuild.armor=p.armor;
         if(opening&&p.perk!==p.nextBuild.perk)this.equip(p);
         if(opening)Object.assign(p,p.nextBuild);
       }
-      if (!this.map.keep && this.mode!=='gun' && validKit(request?.kit) && p.nextKit!==request.kit) {
+      if (!this.map.keep && this.mode!=='gun' && this.mode!=='lava' && validKit(request?.kit) && p.nextKit!==request.kit) {
         p.nextKit=request.kit;
         if (opening) this.equip(p);
       }
@@ -948,12 +973,12 @@ export class Match {
       }
       p.shield=Math.max(0,p.shield-dt);
       p.cooldown=Math.max(0,p.cooldown-dt);
-      if (this.time-p.lastHit>p.passives.regenDelay && p.hp<p.maxHp) {
+      if (this.time-p.lastHit>p.passives.regenDelay && p.hp<p.maxHp && !(this.mode==='lava'&&p.heat)) {
         p.regen+=(p.passives.regenRate+(armorOf(this,p)===2?4:0))*dt;
         p.hp=Math.min(p.maxHp,p.hp+Math.floor(p.regen));
         p.regen%=1;
       }
-      const input=request ?? (p.id ? this.mode==='lava'?ascend(this,p,dt):this.bot(p,dt) : {});
+      const input=request ?? (p.id ? this.mode==='lava'?ascend(this,p,dt,SKILL[p.difficulty]||this.skill):this.bot(p,dt) : {});
       if(!request&&p.id&&this.mode==='infected'&&p.team&&!p.abilityTime)input.ability=!!p.brain.seen||p.strain===5;
       this.action(p,input,dt);
       if (this.over || this.state.intermission) return;

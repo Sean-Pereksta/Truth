@@ -93,6 +93,7 @@ function start(settings,seats=makeSeats()){
   lobby.close();
   $('menu').hidden=true;
   $('hud').hidden=false;
+  controls.lava=match.mode==='lava';
   controls.gun=['gun','race'].includes(match.mode)||match.restriction>=0;
   controls.padOnly=!seats.keyboard;
   for(const id of seats.ids)seats.reset(match.players[id],weaponSlot(match.players[id].weapon));
@@ -230,7 +231,7 @@ function act(kind,argument){
       break;
     case 'kit':
       party?.setKit(activeCode(profile),buildFor(profile));
-      if(round&&!round.done&&round.countdown>0)round.seats.seats[0].weapon=controls.weapon=startSlot(activeCode(profile));
+      if(round&&!round.done&&round.match.mode!=='lava'&&round.countdown>0)round.seats.seats[0].weapon=controls.weapon=startSlot(activeCode(profile));
       break;
     case 'switch':sound.play('switch');break;
     case 'volume':sound.setVolume(profile.volume);break;
@@ -305,7 +306,7 @@ function handleEvents(r,dt=0) {
     if(e.type==='hit'&&e.weapon>=6)sound.play('impact',{weapon:e.weapon,distance,pan});
     if(e.type==='hit' || e.type==='kill'){
       if(self)sound.play(e.type,{headshot:e.headshot});
-      if(r.seats.ids.includes(e.target))sound.play(e.type==='hit'?'hurt':'death',{pan});
+      if(r.seats.ids.includes(e.target))sound.play(e.type==='hit'?(e.damage?'hurt':'wood'):'death',{pan});
     }
   }
   feedback.length=keep;
@@ -318,7 +319,7 @@ function advance(r,dt){
   const inputs=r.paused?{[me.id]:{yaw:me.yaw,pitch:me.pitch}}:
     r.seats.read(dt,replica?send:r.elapsed+dt>=step-1e-9);
   if(!inputs)return;
-  if(!r.paused){
+  if(!r.paused&&match.mode!=='lava'){
     inputs[me.id].kit=activeCode(profile);
     inputs[me.id].build=buildFor(profile);
   }
