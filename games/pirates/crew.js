@@ -74,12 +74,43 @@ const joints=[
 const origins=joints.map(([,x,y,z])=>new T.Vector3(x,y,z));
 for(let i=1;i<origins.length;i++) origins[i].add(origins[joints[i][0]]);
 
+// Append a second index range for the depth pass. The shadow reads
+// exactly the same skin weights and current joints as the color pass.
+// A shadow texel spans about 7 cm. Skip embroidery and facial details,
+// and sample alternate edges on long rings of the same silhouette.
+function shadowRings(out,first,rings,n,b){
+  if(b>21||b===17||b===19)return;
+  let widest=0;
+  for(const r of rings)widest=Math.max(widest,r[1],r[2]??0);
+  if(widest<.027&&Math.abs(rings[0][0]-rings.at(-1)[0])<.15)return;
+  const sides=Math.min(n,widest>.14?8:6);
+  const step=i=>Math.floor(i*n/sides);
+  const end=first+(rings.length-1)*n;
+  for(let i=0;i<sides;i++){
+    const x=step(i),z=step((i+1)%sides);
+    for(let row=first;row<end;){
+      const next=Math.min(row+(rings.length>4?2:1)*n,end);
+      out.push(row+x,next+x,row+z,row+z,next+x,next+z);
+      row=next;
+    }
+    if(i>0&&i<sides-1)out.push(first,first+x,first+z,end,end+z,end+x);
+  }
+}
+function castSilhouette(){
+  const g=this.geometry,start=g.userData.colorCount;
+  if(start)g.setDrawRange(start,g.index.count-start);
+}
+function restoreUniform(){
+  const g=this.geometry;
+  if(g.userData.colorCount)g.setDrawRange(0,g.userData.colorCount);
+}
+
 // Bake the whole outfit into a single indexed buffer, including the accessories.
 // Rigid weights keep edges crisp on the tricorn, cuffs, belts and weapons.
 function outfit(color,cap,v,light,specialist,grade,role,helm=false){
   const key=[color,cap,v,light,specialist,grade,role?.id,helm].join('/');
   if(uniforms.has(key))return uniforms.get(key);
-  const pos=[],rgb=[],ib=[],bones=[],weights=[],uv=[];
+  const pos=[],rgb=[],ib=[],bones=[],weights=[],uv=[],shade=[];
   const skin=colors[v],headHair=hair[v],navy=0x182839,red=0xAD3427;
   const scarf=cap||!specialist&&v%3!==1?red:color,shirt=[0xF9E6BE,0xFFEDC8,0xEBD4AE,0xF9E6CE,0xE9C49B,0xEAD7B0][v];
   const jacket=role?.coat??(cap||specialist?navy:v===1||v===4?tint(color,.63):shirt);
@@ -108,6 +139,7 @@ function outfit(color,cap,v,light,specialist,grade,role,helm=false){
         }
       }
     }
+    if(!light)shadowRings(shade,first,rings,n,b);
     const end=first+(rings.length-1)*n;
     for(let i=1;i<n-1;i++)ib.push(first,first+i,first+i+1,end,end+i+1,end+i);
   }
@@ -357,6 +389,11 @@ function outfit(color,cap,v,light,specialist,grade,role,helm=false){
   geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(bones,4));
   geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4));
   geo.setIndex(ib);geo.computeVertexNormals();
+  if(shade.length){
+    geo.userData.colorCount=ib.length
+    geo.setIndex(ib.concat(shade))
+    geo.setDrawRange(0,ib.length)
+  }
   geo.boundingSphere=new T.Sphere(new T.Vector3(0,1,0),2.25);
   uniforms.set(key,geo);
   return geo;
@@ -421,6 +458,8 @@ function sailor(color,captain,variant,ambient,specialist=false,grade=1,role=null
   const small=detailed==='profile'?2:ambient&&!detailed;
   const body=new T.SkinnedMesh(outfit(color,captain,v,small,specialist,grade,role),cloth);
   body.castShadow=body.receiveShadow=!ambient||detailed===true;
+  body.onBeforeShadow=castSilhouette;
+  body.onAfterShadow=restoreUniform;
   body.boundingSphere=new T.Sphere(new T.Vector3(0,1,0),2.24);
   const bones=joints.map(([,x,y,z])=>{
     const bone=new T.Bone();bone.position.set(x,y,z);return bone;
@@ -471,17 +510,25 @@ function ramp(x,a,b){
   const t=T.MathUtils.clamp((x-a)/(b-a),0,1);
   return t*t*(3-2*t);
 }
-function musketPose(b,action,f,pitch,time,moving){
-  const firing=action==='fire',loading=action==='reload',carry=action==='musket';
-  const kick=firing?Math.sin(Math.min(1,f*3.8)*pi)*.91+sin(f*pi)*.09:0;
-  const stand=loading?ramp(f,0,.17)*(1-ramp(f,.79,1)):0;
-  // Bring the stock up to the shoulder before settling onto the sights.
+// The shoulder lift is part of the firing solution. Advance it even when
+// this viewport only needs a distant silhouette, without solving both arms.
+function raiseStock(b,action,f,time){
   const shoulder=b[16].userData;
   const dt=Math.min(.08,Math.max(0,time-(shoulder.last??time)));
   shoulder.last=time;
-  shoulder.raise=loading?1-ramp(f,0,.1):firing?1:
-    T.MathUtils.clamp((shoulder.raise??0)+(carry?-1:1)*dt*5.6,0,1);
-  const aim=ramp(shoulder.raise,0,1);
+  shoulder.raise=action==='reload'?1-ramp(f,0,.1):action==='fire'?1:
+    T.MathUtils.clamp((shoulder.raise??0)+(action==='musket'?-1:1)*dt*5.6,0,1);
+  return ramp(shoulder.raise,0,1);
+}
+function trackStock(actor,time,action,phase=0){
+  const rig=rigs.get(actor)
+  raiseStock(rig.bones,action,Math.min(1,Math.max(phase,0)),time+rig.variant*2.13)
+}
+function musketPose(b,action,f,pitch,time,moving){
+  const firing=action==='fire',loading=action==='reload';
+  const kick=firing?Math.sin(Math.min(1,f*3.8)*pi)*.91+sin(f*pi)*.09:0;
+  const stand=loading?ramp(f,0,.17)*(1-ramp(f,.79,1)):0;
+  const aim=raiseStock(b,action,f,time);
   const sway=sin(time*2.6)*.009+moving*sin(time*10.9)*.026;
   const rifle=b[16],flash=b[17],rod=b[18],paper=b[19];
   b[0].rotation.y=0;
@@ -1073,6 +1120,10 @@ export function watchPoses(s,rows){
    if(m.level||!m.actor.visible||(m.specialist?(!s.musketeers||s.detachedMarks):!s.crew||detached(s,index)))return
    const p=m.actor.position,r=rows[n]??={}
    r.x=p.x;r.y=p.y;r.z=p.z;r.index=index;r.actor=m.actor
+   const age=m.volley==null?Infinity:w.time-m.volley
+   const recoil=age<.38?.17*(1-age/.38):0
+   const loading=age>.38&&age<watchCycle(m)
+   r.lean=(loading?-.23:m.cue?-Math.max(-.3,Math.min(.3,m.cue.pitch))*.54:0)-recoil
    r.role=m.role;r.musket=m.ready;r.specialist=!!m.specialist;n++
   }
   w.people.forEach(add);w.line.forEach(add)
@@ -1176,14 +1227,15 @@ export function repelWatch(s,side,time){
     w.repel.spots[i]={x:side*spot.x,z:spot.z,action:'musket',level:0,yaw:-side*pi/2};
   }
 }
-export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotation.y){
+export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotation.y,tracking=false){
   const w=onDuty.get(s),m=targetSlot(s,w,target);
   if(!m?.ready||!w.crew.visible||m.volley!=null&&w.time-m.volley<watchCycle(m))return false;
   m.cue={pitch,yaw,until:w.time+.42};
   if(action==='fire'||m.volley!=null)w.sample++;
   m.volley=action==='fire'?w.time:null;
   m.actor.rotation.y=yaw;
-  pose(m.actor,w.time,0,action,0,pitch);
+  if(tracking&&w.batched&&action==='aim')trackStock(m.actor,w.time,action);
+  else pose(m.actor,w.time,0,action,0,pitch);
   return true;
 }
 function advance(m,s,dt,time,batched=false){
@@ -1256,12 +1308,16 @@ function advance(m,s,dt,time,batched=false){
     }
   }
   const idle=m.ready&&!m.cue&&!m.flinch&&action==='musket'&&!actor.children[0].castShadow;
-  if((!batched||m.cue)&&(!idle||!m.wasIdle||time>=m.nextIdle)){
+  // The distant watch has its own animated draw. Let the trigger solve
+  // its true muzzle pose, and catch up immediately when an eye zooms in.
+  if(batched){
+    if(action==='musket'||action==='aim'||action==='fire'||action==='reload')trackStock(actor,time,action,phase)
+  }else if(!idle||!m.wasIdle||time>=m.nextIdle){
     if(action==='helm')m.turn=(s.bank||0)*2
     pose(actor,time,+moving,action,phase,pitch,m);
     if(idle)m.nextIdle=time+.034+.004*(rigs.get(actor).variant%5);
   }
-  m.wasIdle=idle;
+  m.wasIdle=idle&&!batched;
   return !moving&&target.hole;
 }
 
@@ -1275,7 +1331,7 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
     watches.set(group,watch={crew,ship:s,people:[],line:new Map(),holes:[]});
   }
   const previous=onDuty.get(s);
-  onDuty.set(s,watch);watch.time=time;
+  onDuty.set(s,watch);watch.time=time;watch.batched=batched;
   watch.sample=(watch.sample||0)+1
   if(s.watchLost)relieveWatch(s,time);
   const duties=dutyCounts(s);

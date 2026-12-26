@@ -163,3 +163,51 @@ test('Switching from a distant silhouette to a scope keeps the skeletal muzzle a
  assert.notEqual(inspect(56,-36).geo,far.geo)
  assert.ok(Number.isFinite(zoom.tip.y))
 })
+
+test('A distant firing line gets the same real trigger and mid-reload pose the instant a scope returns',t=>{
+ t.mock.method(Math,'random',()=>.5)
+ function sample(batched){
+  const root=new Group(),s=spawn({ships:[],serial:0},10,0,0)
+  root.userData.detail=1
+  root.position.set(44,1,-142);root.rotation.set(.17,.92,.13,'YXZ')
+  s.musketeers=4
+  const step=(t,coarse)=>deckCrew(root,s,t,.05,1,Infinity,coarse)
+  const post=()=>watchTargets(s).find(u=>u.specialist)
+  step(1,batched)
+  const u=post()
+  assert.ok(aimWatch(s,u,'aim',.1,1.25,true))
+  step(1.13,batched)
+  assert.ok(aimWatch(s,u,'aim',.19,1.19))
+  const tip=muzzle(u.actor)
+  assert.ok(aimWatch(s,u,'fire',.19,1.19))
+  step(1.67,batched)
+  step(1.73,false)
+  assert.equal(post().actor,u.actor)
+  assert.ok(post().reloading)
+  return [tip,muzzle(u.actor)]
+ }
+ const [a,b]=sample(false),[c,d]=sample(true)
+ assert.ok(a.distanceTo(c)<1e-8&&b.distanceTo(d)<1e-8,JSON.stringify({a,b,c,d}))
+ assert.ok(a.distanceTo(b)>.1)
+})
+
+test('A wide mast at the edge of a scope never clears real posts when the deck moves off-screen',()=>{
+ const scene=new Scene(),root=new Group(),s=spawn({ships:[],serial:0},4,0,0)
+ const camera=new PerspectiveCamera(6,1,.06,2500),horizon=distantWatch(scene)
+ s.musketeers=3
+ root.userData.detail=1
+ scene.add(root)
+ deckCrew(root,s,1,.05,1,Infinity,true)
+ const at=watchTargets(s).filter(v=>v.specialist)
+ const renderer={render(){scene.updateMatrixWorld()}}
+ const count=x=>{
+  root.position.set(x,-s.deck,-135)
+  horizon.begin()
+  drawFleet(renderer,scene,camera,[{s,root,batch:true}],horizon,1)
+  assert.deepEqual(watchTargets(s).filter(v=>v.specialist).map(v=>v.actor),at.map(v=>v.actor))
+  return scene.getObjectByName('Distant musketeers').count
+ }
+ assert.ok(count(0)>=at.length)
+ assert.equal(count(24),0)
+ assert.ok(count(0)>=at.length)
+})

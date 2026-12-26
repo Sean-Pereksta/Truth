@@ -820,7 +820,7 @@ export function firearms(g,w,c,fx,melee,note){
    const continuous=!!last&&last.key===aim.key&&g.t-last.seen<.41&&
     last.point.distanceTo(p)/Math.max(1,d)<(aim.boat?.38:.11)
    if(!continuous||g.t-last.since<aimTime||u.role?.volley&&g.t%1.4>.24){
-    if(aimWatch(s,u,'aim',pitch,yaw))aiming.set(u.actor,{epoch:s.fireEpoch,key:aim.key,
+    if(aimWatch(s,u,'aim',pitch,yaw,true))aiming.set(u.actor,{epoch:s.fireEpoch,key:aim.key,
       since:continuous?last.since:g.t,seen:g.t,point:p.clone()})
     else aiming.delete(u.actor)
     continue

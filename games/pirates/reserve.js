@@ -120,7 +120,8 @@ function outfit(color,v,near,gunner=false){
  sailor.updateMatrixWorld()
  const mesh=sailor.children[0],source=mesh.geometry,{position,skinIndex,color:ink}=source.attributes
  const p=new T.Vector3(),xyz=[],rgb=[],faces=[],remap=new Int32Array(position.count).fill(-1)
- for(let i=0;i<source.index.count;i++){
+ const count=source.userData.colorCount||source.index.count
+ for(let i=0;i<count;i++){
   const j=source.index.getX(i),bone=skinIndex.getX(j)
   if(bone>=13&&bone<20)continue
   if(remap[j]<0){

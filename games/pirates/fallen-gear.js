@@ -12,7 +12,7 @@ function extract(body,id,role){
  if(weapons.has(key))return weapons.get(key)
  const src=body.geometry,{skinIndex,position,color}=src.attributes
  const xyz=[],rgb=[],indices=[],map=new Map(),p=new Vector3()
- for(const i of src.index.array){
+ for(const i of src.index.array.subarray(0,src.userData.colorCount||src.index.count)){
   if(skinIndex.getX(i)!==id)continue
   if(!map.has(i)){
    p.fromBufferAttribute(position,i).applyMatrix4(body.skeleton.boneInverses[id])

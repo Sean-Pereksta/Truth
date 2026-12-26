@@ -202,18 +202,19 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
      updateShip(m,s,t,g.wind,s===f?c.battery:null)
     }
    }
+   const batch=distant&&(busy||animated>=quality.sailors)||!sharp&&level===1&&d>115
    if(level){
     const outside=level===2&&s===f&&!hero&&!duel&&c.zoom>1.22
-    renderOrdnance(m,s,t,level,outside&&!c.title&&busy,distant)
+    renderOrdnance(m,s,t,level,outside&&!c.title&&busy&&!c.battery,batch)
     drawStowed(m,s,t,level)
    }
    // Never remove a firing position to satisfy a cosmetic detail budget.
    // All actors in musket range remain targetable even on Low.
    const visibleCrew=sharp||level===2||d<=Math.max(215,quality.crewRange)
-   const batch=distant&&(busy||animated>=quality.sailors)||!sharp&&level===1&&d>115
    const cadence=animated>=quality.sailors?Math.min(10,quality.animation):quality.animation
    const old=m.userData.watchTime
-   if(level===2||old==null||visibleCrew!==m.userData.visibleCrew||t-old>=1/cadence){
+   if(level===2||old==null||visibleCrew!==m.userData.visibleCrew||m.userData.batched!==batch||t-old>=1/cadence){
+    m.userData.batched=batch
     m.userData.watchTime=t;m.userData.visibleCrew=visibleCrew
     const elapsed=old==null?dt:Math.max(dt,Math.min(.15,t-old))
     if(visibleCrew)s.workers=deckCrew(m,s,t,elapsed,level,Infinity,batch)

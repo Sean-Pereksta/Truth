@@ -2,7 +2,7 @@ import * as T from '../stonefall/three.module.js'
 import {firingLine,watchPoses,crewCamera} from './crew.js'
 import {renderGunRoom} from './reserve.js'
 import {watchDraw} from './watch-draw.js'
-import {batteryBatch} from './gunview.js'
+import {batteryBatch,frameBattery} from './gunview.js'
 import {roleAt} from './soldiers.js'
 import {hullHalf,updateShip} from './ship.js'
 
@@ -49,7 +49,7 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
  camera.updateMatrixWorld()
  frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
  const hidden=[],rows=[]
- const watch=horizon.watch,combine=watch&&visible.length>8&&scene.matrixWorldAutoUpdate
+ const watch=horizon.watch,combine=watch&&scene.matrixWorldAutoUpdate
  try{
   for(const {s,root,batch,distant,pending,gunRoom} of visible){
    if(root.userData.detail!==2&&!s.sinking){
@@ -64,17 +64,18 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
     updateShip(root,s,time,wind)
     root.userData.detailTick=pending
    }
+   if(root.userData.detail===2)frameBattery(root,camera,renderer.domElement?.height)
    if(root.userData.detail===1)renderGunRoom(root,s,time,gunRoom?camera.position:null)
    if(visible.length>8&&root.userData.detail===1)horizon.batteries?.draw(root,hidden)
-   if(distant)horizon.draw(root,s,time)
+   if(distant)horizon.draw(root,s,time,null,frustum)
    if(batch){
     const watch=root.userData.watchNode
     const crew=watchPoses(s,rows)
-    horizon.draw(root,s,time,crew)
+    horizon.draw(root,s,time,crew,frustum)
     if(watch?.visible){watch.visible=false;hidden.push(watch)}
     // Gunners share the gun mount group, outside the weather-deck watch.
     for(const u of s.gunWatch||[])if(u.actor?.visible){
-     horizon.gunner?.(root,s,time,u);u.actor.visible=false;hidden.push(u.actor)
+     horizon.gunner?.(root,s,time,u,frustum);u.actor.visible=false;hidden.push(u.actor)
     }
    }
   }
@@ -136,24 +137,32 @@ export function distantWatch(scene){
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   scene.add(mesh);return mesh
  })
- function gunner(root,s,time,u){
+ // A mast can be visible while the deck is off screen. Allow for the
+ // longest weapon, and keep the physical post in the simulation.
+ const body=new T.Sphere(new T.Vector3(),2.55)
+ function inView(view,matrix,x,y,z){
+  if(!view)return true
+  body.center.set(x,y,z).applyMatrix4(matrix)
+  return view.intersectsSphere(body)
+ }
+ function gunner(root,s,time,u,view){
   if(s.split||s.sinking>2)return
   const mesh=groups[0],i=mesh.count
-  if(i>=mesh.instanceMatrix.count)return
+  if(i>=mesh.instanceMatrix.count||!inView(view,root.matrix,u.x,u.y,u.z))return
   helper.position.set(u.x,u.y,u.z)
   helper.rotation.set(-.12,u.actor.rotation.y,0,'YXZ')
   helper.updateMatrix();helper.matrix.premultiply(root.matrix)
   mesh.setMatrixAt(i,helper.matrix);mesh.setColorAt(i,color.set(s.color).lerp(white,.22))
   mesh.count++
  }
- function draw(root,s,time,watch){
+ function draw(root,s,time,watch,view){
   if(s.split||s.sinking>2)return
   root.updateMatrix()
-  function place(armed,x,z,side,index,tint,y=s.deck+.03,yaw=-side*Math.PI/2){
+  function place(armed,x,z,side,index,tint,y=s.deck+.03,yaw=-side*Math.PI/2,lean=0){
    const mesh=groups[+armed],i=mesh.count
-   if(i>=mesh.instanceMatrix.count)return
+   if(i>=mesh.instanceMatrix.count||!inView(view,root.matrix,x,y,z))return
    helper.position.set(x,y,z)
-   helper.rotation.set(.075*Math.sin(time*2.7+index),yaw,0,'YXZ')
+   helper.rotation.set(lean+.075*Math.sin(time*2.7+index),yaw,0,'YXZ')
    helper.updateMatrix();helper.matrix.premultiply(root.matrix)
    mesh.setMatrixAt(i,helper.matrix)
    mesh.setColorAt(i,color.set(tint).lerp(white,.22))
@@ -161,7 +170,7 @@ export function distantWatch(scene){
   }
   if(watch){
    for(const u of watch)if(!u.level)
-    place(!!(u.specialist||u.musket),u.x,u.z,0,u.index,u.role?.coat||s.color,u.y,u.actor.rotation.y)
+    place(!!(u.specialist||u.musket),u.x,u.z,0,u.index,u.role?.coat||s.color,u.y,u.actor.rotation.y,u.lean)
    return
   }
   for(const u of s.gunWatch||[])if(u.actor.visible)place(false,u.x,u.z,0,u.index,s.color,u.y,u.actor.rotation.y)

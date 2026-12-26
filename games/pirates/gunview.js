@@ -16,18 +16,19 @@ steel.userData.shared=true
 // regardless of armament, with independent barrel pitch and loading motion.
 function casting(type){
  if(geometry.has(type))return geometry.get(type)
- const pos=[],normal=[],rgb=[]
- function part(mesh,x,y,z,col,rx=0){
-  const g=mesh.toNonIndexed()
+ const pos=[],normal=[],rgb=[],indices=[]
+ function part(g,x,y,z,col,rx=0){
+  const base=pos.length/3
+  for(const i of g.index.array)indices.push(base+i)
   g.rotateX(rx);g.translate(x,y,z)
   const c=new T.Color(col)
   for(let i=0;i<g.attributes.position.count;i++)rgb.push(c.r,c.g,c.b)
   pos.push(...g.attributes.position.array);normal.push(...g.attributes.normal.array)
-  mesh.dispose();g.dispose()
+  g.dispose()
  }
  const box=(x,y,z,w,h,d,col)=>part(new T.BoxGeometry(w,h,d),x,y,z,col)
  const cylinder=(x,y,z,r1,r2,h,col,horizontal=false)=>
-  part(new T.CylinderGeometry(r1,r2,h,type==='barrel'?24:type.startsWith('far')?7:14),x,y,z,col,horizontal?-Math.PI/2:0)
+  part(new T.CylinderGeometry(r1,r2,h,type==='barrel'?24:type.startsWith('far')?7:type.startsWith('rail')?10:14),x,y,z,col,horizontal?-Math.PI/2:0)
  if(type==='farTruck'){
   box(0,.377,0,.64,.46,.8,oak)
   box(0,.792,0,.571,.449,.68,honey)
@@ -39,6 +40,47 @@ function casting(type){
   cylinder(0,0,-.962,.17,.17,.075,0x56677a,true)
   cylinder(0,0,-1,.119,.119,.01,black,true)
   for(const z of [-.25,.364])cylinder(0,0,z,.221,.221,.057,gold,true)
+ }else if(type==='railTruck'){
+  // Preserve the working silhouette, tires and yoke. At this distance a
+  // wheel bolt is less than a pixel across.
+  const band=0x273040
+  const axle=(x,y,z,r,len,c)=>part(new T.CylinderGeometry(r,r,len,8).rotateZ(Math.PI/2),x,y,z,c)
+  cylinder(0,.05,0,.41,.425,.1,band)
+  cylinder(0,.119,0,.367,.394,.051,gold)
+  box(0,.335,0,.64,.27,.89,oak)
+  box(0,.485,0,.67,.068,.91,honey)
+  for(const d of [-1,1]){
+   for(const z of [-.29,.29]){
+    axle(d*.318,.211,z,.203,.126,band)
+    axle(d*.39,.211,z,.164,.02,0x92502c)
+    axle(d*.415,.211,z,.066,.036,gold)
+    box(d*.302,.721,z*.866,.022,.39,.062,band)
+   }
+   box(d*.217,.681,0,.161,.398,.76,0x87421e)
+   box(d*.217,.941,0,.147,.21,.607,honey)
+   box(d*.217,1.115,0,.141,.233,.454,0x9f4f25)
+   box(d*.217,1.232,0,.154,.07,.456,gold)
+   box(d*.217,1.32,0,.135,.166,.311,band)
+   axle(d*.242,1.36,0,.116,.171,iron)
+   axle(d*.342,1.36,0,.063,.036,gold)
+  }
+  box(0,1.057,0,.438,.118,.47,oak)
+  box(0,.411,.456,.66,.081,.023,band)
+ }else if(type==='railBarrel'){
+  cylinder(0,0,-.214,.141,.208,1.39,iron,true)
+  cylinder(0,0,.126,.203,.22,.613,0x303849,true)
+  cylinder(0,0,.43,.219,.167,.15,iron,true)
+  for(const [z,r] of [[-.854,.158],[-.383,.174],[-.19,.212],[.21,.225],[.413,.23]]){
+   cylinder(0,0,z,r,r,.049,0x67778d,true)
+   cylinder(0,0,z+.024,r+.002,r+.002,.012,gold,true)
+  }
+  cylinder(0,0,-.924,.182,.146,.081,iron,true)
+  cylinder(0,0,-.972,.181,.183,.05,0x67778d,true)
+  cylinder(0,0,-1,.125,.125,.009,0x06060a,true)
+  cylinder(0,0,.504,.145,.159,.068,black,true)
+  cylinder(0,0,.604,.075,.084,.16,gold,true)
+  box(0,.15,-.74,.026,.069,.031,gold)
+  box(0,.212,.33,.074,.029,.047,0x92602a)
  }else if(type==='rotor'){
   // Six dark bores, separated by three drilled brass spiders.
   cylinder(0,0,-.92,.048,.048,1.4,iron,true)
@@ -192,6 +234,7 @@ function casting(type){
  }
  const g=new T.BufferGeometry()
  for(const [k,a] of [['position',pos],['normal',normal],['color',rgb]])g.setAttribute(k,new T.Float32BufferAttribute(a,3))
+ g.setIndex(indices)
  g.userData.shared=true
  geometry.set(type,g)
  return g
@@ -223,7 +266,7 @@ function install(root,s,level){
  }
  const watch=root.userData.gunners=[]
  Object.defineProperty(s,'gunWatch',{value:watch,configurable:true})
- const state={guns,group,carriage,barrels,staff,operators,helper,watch,rotaries:new Map()}
+ const state={guns,group,siege,carriage,barrels,staff,operators,helper,watch,rotaries:new Map()}
  built.set(root,state)
  return state
 }
@@ -235,9 +278,12 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
  if(level===2&&s.kind!==20&&compact!==state.compact){
   state.carriage.geometry=casting(compact?'farTruck':'pedestal')
   state.barrels.geometry=casting(compact?'farBarrel':'barrel')
+  if(state.groups)for(const pair of state.groups)for(const mesh of pair)mesh.visible=false
+  state.carriage.visible=state.barrels.visible=true
   state.compact=compact
  }
- if(level<2&&time-state.updated<.12&&group.visible)return
+ if(level<2&&time-state.updated<.12&&group.visible&&state.batched===batched)return
+ state.batched=batched
  watch.length=0
  if(!group.visible)return
  state.updated=time
@@ -316,6 +362,55 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
   u.kick=Math.max(0,1-(time-(v.fired??-1))/.5)
   if(!batched)pose(actor,time,0,'train',0,0,u)
   watch.push(u)
+ }
+}
+
+// Upper guns are instanced in mounting order. Keep those matrices as the
+// authoritative set and split their draws only when a camera is on deck.
+// Each viewport chooses independently after zoom, aim and ship roll.
+const eye=new T.Vector3(),copy=new T.Matrix4(),paint=new T.Color()
+export function frameBattery(root,camera,pixels=720){
+ const state=built.get(root)
+ if(!state?.group.visible||state.compact||state.siege||!state.guns.length)return
+ const {carriage,barrels,guns}=state
+ const tiers=state.tiers??=new Uint8Array(guns.length)
+ root.worldToLocal(eye.copy(camera.position))
+ const scale=Math.max(1,pixels/800)*Math.max(1,56/camera.fov)
+ let near=0
+ for(let i=0;i<guns.length;i++){
+  const {x,z}=guns[i],height=carriage.instanceMatrix.array[16*i+13]+1.36
+  const distance=(eye.x-x)**2+(eye.y-height)**2+(eye.z-z)**2
+  tiers[i]=+(distance>((tiers[i]?16:20)*scale)**2)
+  near+=1-tiers[i]
+ }
+ const mixed=near>0&&near<guns.length
+ carriage.visible=barrels.visible=!mixed
+ if(state.groups)for(const pair of state.groups)for(const mesh of pair)mesh.visible=mixed
+ if(!mixed){
+  carriage.geometry=casting(near?'pedestal':'railTruck')
+  barrels.geometry=casting(near?'barrel':'railBarrel')
+  return
+ }
+ const groups=state.groups??=[['pedestal','barrel'],['railTruck','railBarrel']].map(pair=>pair.map(type=>{
+  const m=new T.InstancedMesh(casting(type),steel,guns.length)
+  m.name=type;m.receiveShadow=m.castShadow=true;m.frustumCulled=false
+  m.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  state.group.add(m)
+  return m
+ }))
+ for(const [a,b] of groups)a.count=b.count=0
+ for(let i=0;i<guns.length;i++){
+  const [a,b]=groups[tiers[i]]
+  carriage.getMatrixAt(i,copy)
+  a.setMatrixAt(a.count++,copy)
+  barrels.getMatrixAt(i,copy)
+  b.setMatrixAt(b.count,copy)
+  if(barrels.instanceColor){barrels.getColorAt(i,paint);b.setColorAt(b.count,paint)}
+  b.count++
+ }
+ for(const [a,b] of groups){
+  a.instanceMatrix.needsUpdate=b.instanceMatrix.needsUpdate=true
+  if(b.instanceColor)b.instanceColor.needsUpdate=true
  }
 }
 
