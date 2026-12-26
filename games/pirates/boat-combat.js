@@ -36,13 +36,55 @@ function box(x,y,z,w,h,d){
  }
  return lo
 }
-export function boatContact(g,a,b){
+// A boat can straddle two cells, a fast shot can cross several, and a
+// climber can be standing above the far gunwale. Bin extended footprints
+// once for a simulation time and a landing manifest. updateLandings gives
+// us a fresh manifest after moving the craft. No seats or hits are cached.
+const waterGrid=new WeakMap()
+const cell=x=>Math.floor(x/24),cellKey=(x,z)=>x+z*1048576,none=[]
+export function boatGrid(g){
+ const boats=g.cuttings
+ if(!boats||boats.length<9)return
+ const previous=waterGrid.get(boats)
+ if(previous?.time===g.t&&previous?.count===boats.length)return previous
+ const bins=new Map(),order=new Map()
+ for(let i=0;i<boats.length;i++){
+  const b=boats[i],span=b.along?7:3
+  order.set(b,i)
+  for(let x=cell(b.x-span);x<=cell(b.x+span);x++)for(let z=cell(b.z-span);z<=cell(b.z+span);z++){
+   const k=cellKey(x,z)
+   let list=bins.get(k)
+   if(!list)bins.set(k,list=[])
+   list.push(b)
+  }
+ }
+ const grid={bins,order,time:g.t,count:boats.length}
+ waterGrid.set(boats,grid)
+ return grid
+}
+export function nearBoats(g,a,b,margin=0,grid=boatGrid(g)){
+ if(!grid)return g.cuttings||none
+ const x0=cell(Math.min(a.x,b.x)-margin),x1=cell(Math.max(a.x,b.x)+margin)
+ const z0=cell(Math.min(a.z,b.z)-margin),z1=cell(Math.max(a.z,b.z)+margin)
+ if(x0===x1&&z0===z1)return grid.bins.get(cellKey(x0,z0))||none
+ if((x1-x0+1)*(z1-z0+1)>grid.count*.7)return g.cuttings
+ let result
+ for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
+  const list=grid.bins.get(cellKey(x,z))
+  if(!list)continue
+  if(!result)result=new Set()
+  for(const v of list)result.add(v)
+ }
+ return result?[...result].sort((a,b)=>grid.order.get(a)-grid.order.get(b)):none
+}
+export function boatContact(g,a,b,grid=null){
  if(!g.cuttings?.length)return
- const left=Math.min(a.x,b.x)-3,right=Math.max(a.x,b.x)+3
- const near=Math.min(a.z,b.z)-3,far=Math.max(a.z,b.z)+3
+ const left=Math.min(a.x,b.x),right=Math.max(a.x,b.x)
+ const near=Math.min(a.z,b.z),far=Math.max(a.z,b.z)
  let first,limit=Infinity
- for(const boat of g.cuttings){
-  if(boat.dock||boat.hp<=0||boat.x<left||boat.x>right||boat.z<near||boat.z>far)continue
+ for(const boat of grid?nearBoats(g,a,b,0,grid):g.cuttings){
+  const r=boat.along?7:3
+  if(boat.dock||boat.hp<=0||boat.x<left-r||boat.x>right+r||boat.z<near-r||boat.z>far+r)continue
   const model=boat.view,body=model?.parent&&model.userData.launch?.body
   if(body)inverse.copy(body.matrixWorld).invert()
   else inverse.makeRotationY(boat.a||0).setPosition(boat.x,boat.y||0,boat.z).invert()

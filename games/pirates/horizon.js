@@ -1,5 +1,6 @@
 import * as T from '../stonefall/three.module.js'
 import {firingLine,watchTargets,crewCamera} from './crew.js'
+import {batteryBatch} from './gunview.js'
 import {roleAt} from './soldiers.js'
 import {hullHalf} from './ship.js'
 
@@ -56,6 +57,7 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time){
      continue
     }
    }
+   if(visible.length>8&&root.userData.detail===1)horizon.batteries?.draw(root,hidden)
    if(distant)horizon.draw(root,s,time)
    if(batch){
     const watch=root.userData.watchNode
@@ -104,6 +106,7 @@ function silhouettes(rifle,seated=false){
  return geo
 }
 export function distantWatch(scene){
+ const batteries=batteryBatch(scene)
  const helper=new T.Object3D(),color=new T.Color()
  const material=new T.MeshLambertMaterial({vertexColors:true})
  const groups=Array.from({length:4},(_,index)=>{
@@ -171,7 +174,8 @@ export function distantWatch(scene){
   group.count++
   return true
  }
- return {draw,infantry,seat,begin(){for(const group of groups)group.count=0},finish(){
+ return {draw,infantry,seat,batteries,begin(){batteries.begin();for(const group of groups)group.count=0},finish(){
+  batteries.finish()
   for(const group of groups)if(group.count){
    for(const attr of [group.instanceMatrix,group.instanceColor]){
     attr.clearUpdateRanges?.()

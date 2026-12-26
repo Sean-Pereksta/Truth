@@ -152,11 +152,13 @@ export function avoidTraffic(g,s,near,dt,initial){
  const horizon=3.9+s.length*.033,drive=Math.max(0,s.speed,s.sail*speed(s)*.68)
  const scan=s.length*.7+72+horizon*(drive+17)
  const cos=Math.cos(s.a),sin=Math.sin(s.a),beam=width(s),weight=mass(s)
+ const x0=s.x,z0=s.z
  let best=0,hand=0,brake=1,blocked=false
  for(const b of near){
-  if(b===s||Math.abs(b.x-s.x)>scan||Math.abs(b.z-s.z)>scan)continue
-  if(b.sinking>4||enemy(g,s,b)&&!b.sinking)continue
-  const dx=b.x-s.x,dz=b.z-s.z,bw=width(b)
+  const dx=b.x-x0,dz=b.z-z0
+  if(b===s||Math.abs(dx)>scan||Math.abs(dz)>scan)continue
+  if(b.sinking>4||!b.sinking&&enemy(g,s,b))continue
+  const bw=width(b)
   const p={x:cos*dx-sin*dz,z:sin*dx+cos*dz}
   const rel=b.a-s.a,c=Math.cos(rel),n=Math.sin(rel)
   const gap=.68*s.length+Math.abs(c)*.65*b.length+Math.abs(n)*bw+9

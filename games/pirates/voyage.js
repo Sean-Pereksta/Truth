@@ -392,6 +392,13 @@ export function nearestBreach(s,hero){
  return best
 }
 export function damageControl(s,dt,workers,wood,world){
+ // Most of a large fleet is still watertight. Keep wet compartments
+ // draining even when the aggregate flood gauge has already reached zero.
+ if(!s.fire&&!s.localHeat&&!s.holes.length&&!s.fires?.length&&!s.flood&&s.rig===1&&
+    !s.water.some(w=>w!==0)){
+  s.list=0
+  return 0
+ }
  const duty=dutyCounts(s)
  const pumping=duty.split?duty.pumps>0:s.order==='Pumps'
  const repair=duty.split?duty.repair>0:s.order==='Repair'

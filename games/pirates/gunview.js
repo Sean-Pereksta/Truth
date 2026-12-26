@@ -305,6 +305,55 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
  }
 }
 
+// Merge visible medium-range gun decks across ships for this viewport.
+// Only copy matrices. The real weapon, gunner, reload and recoil stay on
+// the ship so a close camera or the other player can use the same post.
+export function batteryBatch(scene){
+ const batches=new Map(),frame=new T.Matrix4(),ink=new T.Color()
+ function collect(node,world,hidden){
+  if(!node.visible)return
+  const geo=node.geometry
+  let group=batches.get(geo)
+  if(node.count&&!group){
+   group=new T.InstancedMesh(geo,steel,1536)
+   group.name='Fleet battery'
+   group.count=0;group.frustumCulled=false;group.receiveShadow=true
+   batches.set(geo,group)
+   scene.add(group)
+  }
+  if(node.count&&group.count+node.count>group.instanceMatrix.count)return
+  for(let i=0;i<node.count;i++){
+   node.getMatrixAt(i,frame)
+   group.setMatrixAt(group.count,frame.premultiply(world))
+   if(node.instanceColor){node.getColorAt(i,ink);group.setColorAt(group.count,ink)}
+   group.count++
+  }
+  node.visible=false;hidden.push(node)
+ }
+ return {
+  begin(){for(const group of batches.values())group.count=0},
+  draw(root,hidden){
+   const state=built.get(root)
+   if(!state?.group.visible)return
+   root.updateWorldMatrix(true,false)
+   const {matrixWorld}=root
+   collect(state.carriage,matrixWorld,hidden)
+   collect(state.barrels,matrixWorld,hidden)
+   collect(state.staff,matrixWorld,hidden)
+  },
+  finish(){
+   for(const group of batches.values()){
+    group.visible=group.count>0
+    if(!group.visible)continue
+    for(const attr of [group.instanceMatrix,group.instanceColor])if(attr){
+     attr.clearUpdateRanges?.()
+     attr.addUpdateRange?.(0,attr.itemSize*group.count)
+     attr.needsUpdate=true
+    }
+   }
+  }
+ }
+}
 const up=new T.Vector3(0,1,0)
 export function gunCamera(camera,hero,c){
  const v=hero.mount

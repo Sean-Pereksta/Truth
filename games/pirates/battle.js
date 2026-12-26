@@ -3,7 +3,7 @@ import {shellContact} from './sightline.js'
 import {wallRay} from './wall-ray.js'
 import {salvo,joinSalvo,salvoOf,impact as recordImpact} from './impact.js'
 import {engagePort,shoreImpact,shoreCover} from './coastal-fire.js'
-import {boatContact,strikeBoat} from './boat-combat.js'
+import {boatGrid,boatContact,strikeBoat} from './boat-combat.js'
 import {weapon,supports} from './batteries.js'
 import { active, breach, clamp, dist, enemy, breachDeck, local, point, rate } from './voyage.js'
 import { gunsOnSide, gunManned } from './stations.js'
@@ -530,6 +530,7 @@ export function flightTime(g,b){
   const ships=g.ships.filter(s=>active(s)&&dist(s,b)<span+s.length)
   const ports=g.ports.filter(p=>dist(p,b)<span+p.r*1.5+30)
   const start=new Vector3().copy(b),probe={...b}
+  const boats=boatGrid(g)
   const steps=Math.max(1,Math.ceil(span/1.3),Math.ceil(end*10))
   function sample(t){
     probe.x=b.x+b.vx*t;probe.z=b.z+b.vz*t;probe.y=b.y+(b.vy-.5*b.gravity*t)*t
@@ -556,7 +557,7 @@ export function flightTime(g,b){
       }
       fraction=Math.min(fraction,(hi-a)/(z-a))
     }
-    if(g.cuttings?.length)fraction=Math.min(fraction,boatContact(g,start,probe)?.t??Infinity)
+    if(g.cuttings?.length)fraction=Math.min(fraction,boatContact(g,start,probe,boats)?.t??Infinity)
     if(g.sightCrew)fraction=Math.min(fraction,g.sightCrew(probe,start))
     for(const p of ports)
       fraction=Math.min(fraction,wallRay(p,start.x-p.x,start.y,start.z-p.z,probe.x-p.x,probe.y,probe.z-p.z))
@@ -657,6 +658,7 @@ export function shots(g,dt,emit=noop){
   // Hash large fleets only while shots are in flight. Overlap each
   // hull into adjacent cells so crossing a boundary never drops a hit.
   const coast=coastalCells(g.ports)
+  const boats=boatGrid(g)
   const cells=g.ships.length>18&&g.balls.length>7?fleetCells(g):null
   let keep=0
   const from={x:0,y:0,z:0},start=new Vector3(),body=new Vector3()
@@ -702,7 +704,7 @@ export function shots(g,dt,emit=noop){
       }
       const nearby=cells?cells.get(sector(Math.floor(b.x/64),Math.floor(b.z/64)))||empty:g.ships
       const cover=deckContact(b,from,nearby)
-      const boat=g.cuttings?.length?boatContact(g,from,b):null
+      const boat=g.cuttings?.length?boatContact(g,from,b,boats):null
       const contact=boat&&boat.t<(cover?.t??Infinity)?boat:cover
       if(contact){
         // Stop at the first fitting, boat or passenger. Deck crews and a

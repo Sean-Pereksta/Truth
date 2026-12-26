@@ -107,3 +107,27 @@ test('Rolling boats use the drawn seat positions and remove only the struck spec
  const fall=root.getObjectByName('Sailor overboard')
  assert.ok(fall&&fall.rotation.z<0&&fall.position.toArray().every(Number.isFinite))
 })
+
+import {boatGrid,nearBoats} from './boat-combat.js'
+test('Swept boat grid agrees with a complete trace across cells, turns and moving manifests',()=>{
+ const {g,b}=scene()
+ g.cuttings=Array.from({length:75},(_,i)=>({...b,id:i+1,x:Math.sin(i*.98)*114,z:Math.cos(i*2.23)*82,a:i*.2}))
+ for(let n=0;n<4;n++){
+  const grid=boatGrid(g)
+  assert.equal(grid,boatGrid(g))
+  for(let i=0;i<320;i++){
+   const p=g.cuttings[i%g.cuttings.length],x=p.x-.18,z=p.z+.27,y=(i%6)*.23
+   const d=1+(i%5)*15
+   const a={x:x+Math.cos(i)*d,y,z:z+Math.sin(i)*d}
+   const c={x:x-Math.cos(i)*d,y,z:z-Math.sin(i)*d}
+   assert.deepEqual(boatContact(g,a,c,grid),boatContact(g,a,c))
+   const nearby=nearBoats(g,a,c)
+   assert.ok(nearby.includes(p))
+   assert.equal(new Set(nearby).size,nearby.length)
+  }
+  g.t+=.034
+  for(const boat of g.cuttings){boat.x+=6.1;boat.z-=4;boat.a+=.03}
+  assert.notEqual(boatGrid(g),grid)
+  g.cuttings=g.cuttings.slice(1)
+ }
+})

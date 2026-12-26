@@ -1,7 +1,7 @@
 import {wetAt,surface as waveSurface} from './swell.js'
 import {tornPlanks} from './splinter.js'
 import {Vector3 as V,Matrix4} from '../stonefall/three.module.js'
-import {boatContact,strikeBoat} from './boat-combat.js'
+import {boatGrid,boatContact,strikeBoat} from './boat-combat.js'
 import {active,enemy,flagship,dist,clamp} from './voyage.js'
 import {marksProfile} from './volunteers.js'
 import {aimWatch,dropWatch,watchTargets,muzzle} from './crew.js'
@@ -718,6 +718,7 @@ export function firearms(g,w,c,fx,melee,note){
  function update(dt){
   tickFire(dt)
   volley()
+  const boats=rounds.length&&boatGrid(g)
   for(let i=rounds.length-1;i>=0;i--){
    const b=rounds[i],start=new V(b.x,b.y,b.z)
    b.life-=dt
@@ -731,7 +732,7 @@ export function firearms(g,w,c,fx,melee,note){
     end.y=waveSurface(g,end.x,end.z,g.t-dt+wet*dt)
    }
    const body=projectileHit(start,end,b)
-   const boat=boatContact(g,start,end)
+   const boat=boatContact(g,start,end,boats)
    const hit=boat&&boat.t<(body?.t??Infinity)?boat:body
    if(hit)end.lerpVectors(start,end,hit.t)
    const block=barrier(cover,start,end)
