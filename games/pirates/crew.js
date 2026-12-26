@@ -419,6 +419,11 @@ export function grip(group,out,hand=0){
 export function muzzle(group,out=new T.Vector3()){
   return (group.userData.weaponMuzzle||rigs.get(group).bones[17]).getWorldPosition(out)
 }
+export function watchLine(actor){
+  const bones=rigs.get(actor).bones
+  const tip=muzzle(actor),stock=bones[16].getWorldPosition(new T.Vector3())
+  return {tip,dir:tip.clone().sub(stock).normalize()}
+}
 // Two-link inverse kinematics in the space of the shirt. Keep both hands on
 // a rigid stock as its pitch changes, including the recoil and loading drill.
 const down=new T.Vector3(0,-1,0),axis=new T.Vector3(),bend=new T.Vector3();
@@ -674,7 +679,7 @@ export function poseSeat(actor,time,seat,axis,fall=0){
     b[1].rotation.y=side*(.052+stroke*.066)
     b[1].rotation.z=.027*side-.055*recoil
     b[2].rotation.x=-lean*.65+.038*sin(time+seat.slot)
-    b[2].rotation.y=side*(-.23+.14*sin(.82*time+seat.slot*7.31))
+    b[2].rotation.y=side*(seat.helm?-.38+.38*sin(time*1.43+seat.slot):-.23+.14*sin(.82*time+seat.slot*7.31))
   }
   for(let i=0;i<2;i++){
     const d=i*2-1,k=9+i*2,j=3+i*3
@@ -950,7 +955,8 @@ function specialists(w,s,time,dt,detail,budget,batched){
       m.side=null;
       m.grade=grade;
     }
-    const side=s.soldierOrder==='stay'&&m.side||s.watchSide||(id%2?1:-1);
+    const tending=w.repel?.until>time&&s.soldierOrder!=='hold'&&s.soldierOrder!=='stay';
+    const side=s.soldierOrder==='stay'&&m.side||tending&&w.repel.side||s.watchSide||(id%2?1:-1);
     // When the captain calls for deck gunners, detach every other
     // marksman to help the battery. A loader cannot shoot a musket too.
     const gunner=s.soldierOrder==='guns'&&berth%2===1;
@@ -972,7 +978,7 @@ function specialists(w,s,time,dt,detail,budget,batched){
       }
       m.side=side;
       m.target={...at,level:0,yaw:-side*pi/2,action:gunner?'load':cover?'guard':'musket'};
-      if(loading||m.wasLoading){m.returning=true;m.path=null;}
+      if(loading||m.wasLoading||tending&&!high){m.returning=true;m.path=null;}
       m.wasLoading=!!loading;
     }
     advance(m,s,dt,time,batched);
@@ -1073,7 +1079,6 @@ export function dropWatch(s,target,time=onDuty.get(s)?.time||0){
     if(!target.actor.visible||!s.gunWatch?.includes(target))return false;
     const v=target.mount
     v.relief=time+18
-    if(v.ready>time)v.ready+=18
     target.actor.visible=false;
     return true;
   }
@@ -1093,6 +1098,26 @@ export function dropWatch(s,target,time=onDuty.get(s)?.time||0){
   m.actor.visible=false;m.volley=null;m.ready=false;m.cue=null;m.target=null;
   return true;
 }
+// Use the open berths of the same firing line as the specialists. Do
+// not teleport a lookout across a mast to get a clear shot over the rail.
+export function repelWatch(s,side,time){
+  const w=onDuty.get(s);
+  if(!w||!side||s.soldierOrder==='stay'||s.soldierOrder==='hold')return;
+  if(w.repel?.side===side&&w.repel.count===s.musketeers&&w.repel.until>=time){
+    w.repel.until=time+.67;return;
+  }
+  const line=firingLine(s),count=s.musketeers||0;
+  const open=line.slice(count).filter(Boolean);
+  w.repel={side,count:s.musketeers,until:time+.67,spots:[]};
+  for(let i=0;i<2&&open.length;i++){
+    const m=w.people[i];
+    if(!m||m.target?.action!=='musket')continue;
+    const z=m.actor.position.z;
+    open.sort((a,b)=>Math.abs(a.z-z)-Math.abs(b.z-z));
+    const spot=open.shift();
+    w.repel.spots[i]={x:side*spot.x,z:spot.z,action:'musket',level:0,yaw:-side*pi/2};
+  }
+}
 export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotation.y){
   const w=onDuty.get(s),m=targetSlot(s,w,target);
   if(!m?.ready||!w.crew.visible||m.volley!=null&&w.time-m.volley<watchCycle(m))return false;
@@ -1103,7 +1128,8 @@ export function aimWatch(s,target,action='aim',pitch=0,yaw=target?.actor.rotatio
   return true;
 }
 function advance(m,s,dt,time,batched=false){
-  const {actor,target}=m,p=actor.position;
+  const {actor}=m,p=actor.position;
+  const target=m.rail||m.target;
   m.onPost=false;m.ready=false;m.gun=null;
   const hatch=s.length*.22,changing=m.level!==target.level;
   const dir=Math.sign(target.level-m.level);
@@ -1303,6 +1329,11 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
         if(!batched)pose(m.actor,time,1,'idle',0,0,m)
       }
       continue;
+    }
+    if(i<2){
+      const next=watch.repel?.until>time&&m.target.action==='musket'&&s.soldierOrder!=='hold'
+        ?watch.repel.spots[i]:undefined;
+      if(next!==m.rail){m.rail=next;m.path=null;m.returning=true;m.cue=null}
     }
     const h=advance(m,s,dt,time,batched);
     m.working=!!duty&&m.level===m.target.level&&!m.stair&&

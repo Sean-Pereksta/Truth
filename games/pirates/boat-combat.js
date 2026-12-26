@@ -16,20 +16,24 @@ export function boatDuty(b,i){
  const last=b.steeringSeat??passengers(t)-1
  return last>0&&(seat?.slot??i)===last?'Coxswain':'Rower'
 }
-export function rowingRate(b){
- const n=passengers(b.team)
- if(!n&&b.abandonedAt!=null)return 0
- if(!b.lostOars&&!b.helmLost)return 1
- const rowers=Math.max(0,n-(b.team.musketeers||0))
- return (.31+.69*rowers/Math.max(1,rowers+(b.lostOars||0)))*(b.helmLost?.83:1)
-}
 const roster=(t,i)=>i<t.musketeers?'musketeers':i<(t.musketeers||0)+(t.assault||0)?'assault':'crew'
+// Keep the original seats through boarding and unloading. Animating
+// the steering sweep is independent of propulsion and steering authority.
+export function berthCrew(b){
+ const n=passengers(b.team)
+ if(n<2)return b
+ b.steeringSeat=n-1
+ b.seats=Array.from({length:n},(_,slot)=>({slot,team:roster(b.team,slot),hp:70}))
+ return b
+}
 export function seatPose(b,i,time){
  const slot=b.seats?.[i]?.slot??i,side=slot%2?1:-1
- const armed=i<b.team.musketeers,stroke=b.speed?Math.sin(time*4.8+b.id):0
+ const armed=i<b.team.musketeers,helm=boatDuty(b,i)==='Coxswain'
+ const stroke=b.speed?helm?.22*Math.sin(time*2.1+b.id):Math.sin(time*4.8+b.id):0
  const recoil=Math.max(0,Math.min(1,1-(time-(b.seats?.[i]?.hitAt??-1))/.25))
  const rows=Math.ceil((b.capacity||8)/2)
- return {slot,side,x:side*.39,z:((slot>>1)-(rows-1)/2)*Math.min(.95,3/(rows-1)),armed,stroke,recoil,lean:(armed?0:stroke*.13)+recoil*.19}
+ const z=((slot>>1)-(rows-1)/2)*Math.min(.95,3/Math.max(1,rows-1))
+ return {slot,side,x:side*.39,z,armed,helm,stroke,recoil,lean:(armed?0:stroke*.13)+recoil*.19}
 }
 export function leaveSeat(b,team,last=false){
  if(!b.seats)return
@@ -188,9 +192,6 @@ export function strikeBoat(g,hit,shot,p,emit){
  person.hitAt=g.t
  emit('blood',p,up,person.hp?.85:1.5)
  if(!person.hp){
-  const post=boatDuty(b,i)
-  if(post==='Coxswain')b.helmLost=true
-  else if(post==='Rower')b.lostOars=(b.lostOars||0)+1
   const index=i-b.seats.findIndex(v=>v.team===role)
   if(role==='crew')team.crew--
   else loseSpecialist(team,role,gradeAt(team,role,index),index)

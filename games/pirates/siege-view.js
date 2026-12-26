@@ -61,8 +61,8 @@ function rowers(group,b,t,horizon){
    actor.rotation.y=0
   }
   if(!armed){
-   const yaw=.51*stroke
-   shaft.set(side*Math.cos(yaw),-.313+.124*phase,-Math.sin(yaw)).normalize()
+   const yaw=seat.helm?-.55+.29*stroke:.51*stroke
+   shaft.set(side*Math.cos(yaw),seat.helm?-.379+.035*phase:-.313+.124*phase,-Math.sin(yaw)).normalize()
    dummy.position.set(x+side*.397,.648,z-.294)
    dummy.quaternion.setFromUnitVectors(handle,shaft)
    dummy.scale.setScalar(1);dummy.updateMatrix()

@@ -4,7 +4,7 @@ import {launchSeats,safeDrop} from './launch.js'
 import {hullHalf} from './ship.js'
 import {colorsAt} from './colors.js'
 import {commissionPrize} from './boarding.js'
-import {passengers,leaveSeat,seatPose,strikeBoat} from './boat-combat.js'
+import {passengers,leaveSeat,seatPose,berthCrew,boatContact,strikeBoat} from './boat-combat.js'
 import {decorateSoldier,transferSoldier} from './soldiers.js'
 import {fighterSkill,gradeAt,loseSpecialist} from './volunteers.js'
 import {assaultBoat,climbTime,defensePower} from './defenses.js'
@@ -66,7 +66,7 @@ export function sendRaid(g,s,t,all=false){
    id:g.boatSerial=(g.boatSerial||0)+1,source:s.id,owner:s.owner,raid:t.id,
    team:embark(s,n),capacity:kit.seats,hp:Math.round(80*kit.hp),color:s.color,faction:0,
    pace:kit.speed,fast:s.role==='raider',until:g.t+48,fire:g.t+1.8}
-  ;(g.cuttings??=[]).push(b)
+  ;(g.cuttings??=[]).push(berthCrew(b))
   left-=n;sent++
   if(!all)break
  }
@@ -139,18 +139,23 @@ function recover(g,s,b,dt,rowTo){
 // A rail watch can fire back while the launch is still exposed. Use
 // shared boat damage, wounds, overboard animation and splash handling.
 function volley(g,t,b){
- if(!t.musketeers||t.musketOrder==='Hold'||t.soldierOrder==='hold'||g.t<b.fire||dist(b,t)>t.beam/2+94)return
+ if(g.detailedVolley?.(t)||g.t<t.disruptedUntil||!t.musketeers||t.musketOrder==='Hold'||t.soldierOrder==='hold'||g.t<b.fire||dist(b,t)>t.beam/2+94)return
  b.fire=g.t+3.3
  const i=Math.floor(Math.random()*passengers(b.team)),seat=seatPose(b,i,g.t)
  const from={...point(t,b.flank*hullHalf(t,b.lane),b.lane),y:t.deck+1.35}
- const end={...point(b,seat.x,seat.z),y:.85}
+ const end={...point(b,seat.x,seat.z+seat.lean),y:(b.y||0)+.93}
  const hit=Math.random()<Math.min(.67,.08+t.musketeers*.011)
  if(!hit){end.y=0;end.x+=3}
  const d=Math.max(1,dist(from,end))
+ const contact=boatContact(g,from,end)
+ if(contact&&contact.boat!==b)return
+ if(g.safeCannon&&!g.safeCannon(from,end,t))return
  g.emit?.('shot',from,{x:(end.x-from.x)/d,y:(end.y-from.y)/d,z:(end.z-from.z)/d},.4)
  g.traceShot?.({visualSpeed:220},from,end,true)
- if(hit)strikeBoat(g,{boat:b,i,seat},{shooter:t,damage:74},end,g.emit||(()=>{}))
- else g.emit?.('water',end,{x:0,y:1,z:0},.38)
+ if(contact){
+  const at={x:from.x+(end.x-from.x)*contact.t,y:from.y+(end.y-from.y)*contact.t,z:from.z+(end.z-from.z)*contact.t}
+  strikeBoat(g,contact,{shooter:t,damage:74},at,g.emit||(()=>{}))
+ }else g.emit?.('water',end,{x:0,y:1,z:0},.38)
 }
 function tickBoat(g,b,dt,rowTo){
  const s=byId(g,b.source),t=byId(g,b.raid)

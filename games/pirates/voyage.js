@@ -1,4 +1,3 @@
-import {unmannedHelm} from './watch-bill.js'
 import {admiral,admirals} from './prize-fleet.js'
 import {breach,fightFires} from './hull-damage.js'
 export {breach,hullOverlap} from './hull-damage.js'
@@ -279,7 +278,7 @@ export function trade(g,p,i,n){
 }
 export function turn(s,b,dt){
  const helm=clamp(wrap(b-s.a),-1,1),parts=s.parts
- const steering=(unmannedHelm(s)?.43:1)*(1-.69*(parts?.rudder||0))*(1-.54*(parts?.wheel||0))*(1-.39*(parts?.rear||0))
+ const steering=(1-.69*(parts?.rudder||0))*(1-.54*(parts?.wheel||0))*(1-.39*(parts?.rear||0))
  s.turnRate=helm*1.08*(s.agility??(.85-.025*s.kind))*(1+s.refit[3]*.13)*steering
  s.a+=s.turnRate*dt
 }

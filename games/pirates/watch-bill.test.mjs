@@ -4,7 +4,7 @@ import {Group,Vector3} from '../stonefall/three.module.js'
 import {newGame,spawn,flagship,turn,damageControl} from './voyage.js'
 import {watchTargets,deckCrew,dropWatch} from './crew.js'
 import {firearms} from './firearms.js'
-import {loseStation,unmannedHelm,relieveWatch,roleName} from './watch-bill.js'
+import {loseStation,relieveWatch,roleName} from './watch-bill.js'
 import {assignHands,dutyCounts} from './duties.js'
 import {commissionPrize} from './boarding.js'
 import {gunManned,killGunner,relieveGunners} from './stations.js'
@@ -40,45 +40,46 @@ function scene(){
  return {g,b,s,h,arms,notes,draw,step,at,who}
 }
 
-test('Only a settled muzzle identifies a visible helmsman. A real shot delays the turn until the relief walks up',()=>{
+test('A visible helmsman can be hit and relieved without disabling the ship',()=>{
  const {g,b,h,step,arms,notes,who}=scene()
  const crew=b.crew
+ const steer=s=>{s.a=0;turn(s,1,1);return s.a}
+ const healthy=steer({...b})
  step(3);assert.equal(h.sight,'')
  step(9);assert.match(h.sight,/Helmsman/)
  assert.equal(arms.trigger(h),true)
  step(1);assert.equal(b.crew,crew)
  step(12)
  assert.equal(b.crew,crew-1)
- assert.match(notes.join(' '),/Helm unmanned/)
+ assert.doesNotMatch(notes.join(' '),/slow turn|unmanned/i)
  assert.equal(who('helm'),undefined)
- assert.ok(unmannedHelm(b))
  const restored=JSON.parse(JSON.stringify(b))
- const steer=s=>{s.a=0;turn(s,1,1);return s.a}
- assert.equal(steer(restored),steer(b))
- const slow=steer(b)
+ assert.equal(steer(restored),healthy)
+ assert.equal(steer(b),healthy)
  step(86)
  const relief=watchTargets(b).find(u=>u.index===2)
  assert.ok(relief&&!relief.post&&relief.y<b.deck)
  step(170)
  assert.ok(who('helm'))
- assert.ok(steer(b)>slow*1.9)
+ assert.equal(steer(b),healthy)
  relieveWatch(restored,g.t-5);relieveWatch(restored,g.t)
  assert.equal(steer(restored),steer(b))
  assert.equal(b.crew,crew-1)
 })
 
-test('Loss of an officer interrupts only that hull. A second officer cannot reset the cooldown',()=>{
+test('Officer casualties do not interrupt gun crews or delay orders',()=>{
  const {s,b,who}=scene()
  const officer=who('officer')
  assert.equal(roleName(officer),'Officer')
  assert.ok(dropWatch(b,officer,10))
  assert.ok(!dropWatch(b,officer,10))
- assert.equal(b.disruptedUntil,13.6)
+ assert.equal(b.disruptedUntil,undefined)
  assert.equal(s.disruptedUntil,undefined)
  relieveWatch(b,16.5);relieveWatch(b,24)
  loseStation(b,officer,24)
- assert.equal(b.disruptedUntil,13.6)
- assert.ok(!unmannedHelm(b))
+ assert.equal(b.disruptedUntil,undefined)
+ loseStation(b,{index:1,duty:'repair',level:0},25)
+ assert.ok(!b.watchLost[1].duty)
 })
 
 test('A struck pump hand cannot contribute until relieved. A deckhand does not disable steering or commands',()=>{
@@ -96,7 +97,7 @@ test('A struck pump hand cannot contribute until relieved. A deckhand does not d
  saved.flood=.5;damageControl(saved,.5,0,0)
  assert.ok(saved.flood<one)
  loseStation(saved,{index:5},60)
- assert.ok(!saved.disruptedUntil&&!unmannedHelm(saved)&&!saved.vacancies)
+ assert.ok(!saved.disruptedUntil&&!saved.vacancies)
 })
 
 test('A vacant gun keeps its remaining reload, even across save, a casualty en route and a second relief',()=>{

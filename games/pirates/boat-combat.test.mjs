@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,Vector3} from '../stonefall/three.module.js'
 import {newGame,flagship} from './voyage.js'
-import {boatContact,strikeBoat,seatPose,boatDuty,rowingRate} from './boat-combat.js'
+import {boatContact,strikeBoat,seatPose,boatDuty} from './boat-combat.js'
 import {firearms} from './firearms.js'
 import {drawLandings} from './siege-view.js'
 import {updateLandings} from './shore-war.js'
@@ -108,7 +108,7 @@ test('Rolling boats use the drawn seat positions and remove only the struck spec
  assert.ok(fall&&fall.rotation.z<0&&fall.position.toArray().every(Number.isFinite))
 })
 
-import {boatGrid,nearBoats} from './boat-combat.js'
+import {boatGrid,nearBoats,berthCrew} from './boat-combat.js'
 test('Swept boat grid agrees with a complete trace across cells, turns and moving manifests',()=>{
  const {g,b}=scene()
  g.cuttings=Array.from({length:75},(_,i)=>({...b,id:i+1,x:Math.sin(i*.98)*114,z:Math.cos(i*2.23)*82,a:i*.2}))
@@ -132,25 +132,25 @@ test('Swept boat grid agrees with a complete trace across cells, turns and movin
  }
 })
 
-test('Rower and steering losses follow the occupied thwart and survive saving',()=>{
+test('Rower and coxswain losses leave empty seats without a speed or steering penalty',()=>{
  const {g,f,b}=scene()
  Object.assign(b.team,{crew:4,musketeers:1})
+ berthCrew(b)
+ b.speed=8
  const casualty=i=>strikeBoat(g,{boat:b,seat:seatPose(b,i,g.t),i},{source:f.id,power:1},new Vector3(),()=>{})
  assert.equal(boatDuty(b,0),'Marksman')
  assert.equal(boatDuty(b,1),'Rower')
  assert.equal(boatDuty(b,4),'Coxswain')
- casualty(0)
- assert.equal(rowingRate(b),1)
- casualty(1)
- const part=rowingRate(b)
- assert.ok(part<1&&part>.5)
- assert.equal(boatDuty(b,2),'Coxswain')
+ const first=seatPose(b,1,g.t)
+ casualty(4)
  casualty(2)
+ assert.equal(b.speed,8)
  const saved=JSON.parse(JSON.stringify(b))
- assert.ok(saved.helmLost&&rowingRate(saved)<part)
- assert.equal(boatDuty(saved,1),'Rower')
- assert.equal(saved.lostOars,1)
- casualty(1)
- casualty(0)
- assert.equal(rowingRate(b),0)
+ assert.deepEqual(saved.seats.map(s=>s.slot),[0,1,3])
+ assert.deepEqual(seatPose(saved,1,g.t),first)
+ assert.equal(boatDuty(saved,2),'Rower')
+ assert.equal(saved.helmLost,undefined)
+ assert.equal(saved.lostOars,undefined)
+ casualty(2);casualty(1);casualty(0)
+ assert.equal(b.speed,0)
 })

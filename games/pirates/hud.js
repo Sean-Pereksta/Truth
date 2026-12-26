@@ -32,6 +32,7 @@ function shortcut(item,names,g){
   '<span class="verb">'+(held&&key==='r'?'Hold · ':'')+label+'</span></button>'
 }
 
+import {railBlocked} from './boat-aim.js'
 export function renderHUD(put,ctx,deck,names){
  const {g,s,p,b,l,hero,fight,crossing,boatTarget,canEscape,shore}=ctx
  const boat=hero?.launch,solo=g.launchRaid!=null,cutOff=!!fight?.cutOff
@@ -118,6 +119,7 @@ export function renderHUD(put,ctx,deck,names){
   info=l.name+' · '+(ctx.party?readyCount(ctx.party)+' at rail':pct(l.hp/l.max)+' hull')+' · '+(ready?'Winching '+ready+' s':
    hero?.route?'Moving to the rail':ctx.party?'Board when ready':(l.crew||l.musketeers||l.assault)?'Board or cut lines':'Board to secure the ship')
  }
+ else if(!hero&&railBlocked(s,g.t))info='Repel boats · Rail blocked'
  else if(!hero&&canDock(s,p)&&(!b||g.course?.berth))info=p.name+' · Alongside the pier'
  else if(!hero&&g.course?.berth)info=g.course.name+' · '+Math.ceil(pierDistance(s,g.ports[g.course.portId]))+' m to pier'
  else if(!hero&&hostile(g,p)&&dist(p,s)<p.r+180&&!guards(g,p).length)info=p.name+(canDock(s,p)?' · Dock to claim':' · Approach the pier to claim')

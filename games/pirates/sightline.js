@@ -69,7 +69,7 @@ export function shellContact(s,a,b,x=b.x-a.x,y=b.y-a.y,z=b.z-a.z){
  if((exit||hi<1)&&blocked(hi))return hi
  return Infinity
 }
-export function hullBlock(s,a,b){
+export function hullBlock(s,a,b,ownGun=null){
  const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z,D=s.deck
  const bottom=min(a.y,b.y),top=max(a.y,b.y),length=s.length*.5
  let nearest=shellContact(s,a,b,x,y,z)
@@ -86,6 +86,7 @@ export function hullBlock(s,a,b){
    }
   }
   for(const p of deckObstacles(s,level)){
+   if(ownGun&&p.gunMount&&p.x===ownGun.x&&p.z===ownGun.z)continue
    if(bottom>floor+p.h||top<floor)continue
    const t=box(a,x,y,z,p.x,floor+p.h*.5,p.z,p.w*.5,p.h*.5,p.d*.5)
    if(t<nearest)nearest=t

@@ -94,24 +94,33 @@ function pellet(g,b,x,y,z){
 }
 // All shots enter the same swept ballistic simulation. A canister opens
 // into individual pellets at the muzzle, not an area effect at the target.
-function discharge(g,b,emit,k){
+export const shotCone=ammo=>ammo===9?.285:ammo===2?.135:0
+function discharge(g,b,emit,k,permit=null){
   const balls=g.balls??=[]
   const count=b.ammo===9?13:b.ammo===2?8:1
+  if(permit&&!permit(b,shotCone(b.ammo)))return false
   if(count===1)balls.push(b)
   else{
-    const cone=b.ammo===9?.285:.135
+    const cone=shotCone(b.ammo)
     const speed=Math.hypot(b.vx,b.vz)
+    const pending=permit?[]:null
     b.power*=2/count
     for(let i=0;i<count;i++){
       const angle=i?cone*random():0
-      pellet(g,b,b.vx-b.vz*angle,b.vy+(i?random()*speed*cone*.46:0),b.vz+b.vx*angle)
+      const x=b.vx-b.vz*angle,y=b.vy+(i?random()*speed*cone*.46:0),z=b.vz+b.vx*angle
+      if(pending){
+        if(i&&!permit({...b,vx:x,vy:y,vz:z},0,true))return false
+        pending.push(x,y,z)
+      }else pellet(g,b,x,y,z)
     }
+    if(pending)for(let i=0;i<pending.length;i+=3)pellet(g,b,pending[i],pending[i+1],pending[i+2])
   }
   if(k){
     const d=Math.hypot(b.vx,b.vy,b.vz)
     emit('cannon',{x:b.x,y:b.y,z:b.z},{x:b.vx/d,y:b.vy/d,z:b.vz/d,
       rotary:!!b.crewDamage,burn:b.ammo===3,scatter:count>1},k)
   }
+  return true
 }
 
 // The optional practice guide uses the same nominal muzzle, ship velocity
@@ -290,13 +299,13 @@ export function mountPath(s,v,muzzle,dir,scatter=0){
     faction:s.faction,source:s.id,ammo,power:spec.power,gun:v.id,top:true,manual:!!v.manual,siege:v.type==='siege'}
 }
 
-export function fireMount(g,s,v,muzzle,dir,emit=noop,pro=false){
+export function fireMount(g,s,v,muzzle,dir,emit=noop,pro=false,permit=null){
   if(s.faction&&!operated(s,v,g.t))return
   const spec=patterns[v.type]
   if(spec.drum&&(v.empty||v.ready>g.t||!v.rounds||v.damage>=1||!active(s)))return false
   const shot=mountPath(s,v,muzzle,dir,spec.drum?.005:v.manual?0:v.type==='siege'?.0015:pro?.004:.016)
   if(s.id===g.flag&&(v.manual||shot.siege))joinSalvo(shot,salvo(0))
-  discharge(g,shot,emit,Math.sqrt(shot.power))
+  if(!discharge(g,shot,emit,Math.sqrt(shot.power),permit))return false
   if(shot.siege)s.speed-=Math.min(1.55,Math.max(0,s.speed)*.3)
   v.fired=g.t
   if(spec.drum){

@@ -18,7 +18,7 @@ import {assignHands,allHands} from './duties.js'
 import {bountyPanel,bountyAction,bountyTick,bountyOfficer} from './bounties.js'
 import {initArmory,selectSlot,cycleSlot,giveLoot} from './armory.js'
 import {openLocker,lockerOpen} from './locker.js'
-import {crewWheel,wheelOpen} from './soldiers.js'
+import {crewWheel,wheelOpen,orderSoldiers} from './soldiers.js'
 import {captainAction,captainTick} from './brawl.js'
 import {syncWeapon} from './firearms.js'
 import {createOrdnance} from './ordnance.js'
@@ -651,6 +651,11 @@ function act(k){
  if((k==='8'||k==='9')&&!fight&&!g.link&&!hero?.mount){
   const searching=k==='8'?fleet(g).some(v=>v.search):g.cuttings?.some(b=>b.salvaging&&b.search&&(!g.captains||b.source===g.flag))
   return note(issue(g,k==='8'?(searching?'StopLoot':'Loot'):(searching?'RecallLoot':'LootBoats')))
+ }
+ if(k==='repelBoats'&&!hero?.launch&&!hero?.ashore&&!s.sinking){
+  const repel=s.soldierOrder!=='boats'
+  orderSoldiers(s,repel?'boats':'free')
+  return note(repel?'Top deck · Repel boats':'Top deck · Fire at will')
  }
  if(k==='.'&&!hero&&!g.link&&!fight)return note(issue(g,'cover'))
  if(k==='0'){refresh();quick.toggle();refresh();return}

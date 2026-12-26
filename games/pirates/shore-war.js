@@ -12,7 +12,7 @@ import {surrender,deliverChest} from './empire.js'
 import {alarm,square} from './fort.js'
 import {advanceCollapse} from './collapse.js'
 import {muster,postRanks} from './drill.js'
-import {passengers,leaveSeat,rowingRate,boatFalls,fallPoint,fallTime} from './boat-combat.js'
+import {passengers,leaveSeat,berthCrew,boatFalls,fallPoint,fallTime} from './boat-combat.js'
 
 const absence=()=>({hp:0,hero:true,stun:0,x:0,z:0,move:0})
 const noop=()=>{}
@@ -104,9 +104,9 @@ function embark(g,s,p,limit,rescue=false,dock=false,loot=null){
  const pos=dock?{x:p.x,z:p.z+p.r+29}:point(s,side*(s.beam*.5+2),z)
  const ordinal=(g.boatSerial=(g.boatSerial||0)+1)
  const x=p?beachSlots[ordinal%10]*p.r*.081:0
- boats.push({...pos,id:ordinal,slot,source:s.id,faction:s.faction,color:s.color,team,hp:80,a:s.a,y:s.deck,
+ boats.push(berthCrew({...pos,id:ordinal,slot,source:s.id,faction:s.faction,color:s.color,team,hp:80,a:s.a,y:s.deck,
   lower:dock?0:1,dock,goal:p?.id,rescue,beach:p?s.flankPort===p.id?beachPoint(p,(ordinal%5)-2):{x,z:Math.sqrt((p.r*.91)**2-x*x)}:null,
-  next:g.t+(dock?.2:2),fire:g.t+2+ordinal%4})
+  next:g.t+(dock?.2:2),fire:g.t+2+ordinal%4}))
  return n
 }
 export function dispatchLootBoats(g,recall=false){
@@ -154,18 +154,9 @@ export function sendBoats(g,p,all=false,dock=false,limit=Infinity){
  return total
 }
 function advance(b,dest,dt,speed){
- const d=dist(b,dest),desired=Math.atan2(b.x-dest.x,b.z-dest.z)
- speed*=rowingRate(b)
- const error=wrap(desired-(b.a||0))
- if(b.helmLost&&Math.abs(error)>dt*1.25){
-  b.a=(b.a||0)+Math.sign(error)*dt*1.25
-  speed*=Math.max(0,Math.cos(error))**3*Math.min(1,d/12)
-  b.x-=Math.sin(b.a)*dt*speed;b.z-=Math.cos(b.a)*dt*speed
- }else{
-  const k=Math.min(1,speed*dt/Math.max(.01,d))
-  b.a=desired;b.x+=(dest.x-b.x)*k;b.z+=(dest.z-b.z)*k
- }
- b.speed=speed
+ const d=dist(b,dest),k=Math.min(1,speed*dt/Math.max(.01,d))
+ b.a=Math.atan2(b.x-dest.x,b.z-dest.z)
+ b.x+=(dest.x-b.x)*k;b.z+=(dest.z-b.z)*k;b.speed=speed
  return d
 }
 // Use the nearest clear bow or stern when the direct path crosses a hull.

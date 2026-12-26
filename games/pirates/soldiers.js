@@ -119,16 +119,18 @@ export const soldierOrders=[
  ['board','Board Enemy','Send the firing line with the next boarding party.'],
  ['stay','Hold Position','Defend the present location.'],
  ['guns','Man Deck Cannons','Send trained gunners to the top battery.'],
- ['cover','Take Cover','Seek shelter behind fittings and reload.']
+ ['cover','Take Cover','Seek shelter behind fittings and reload.'],
+ ['boats','Repel Boats','Move to the rail. Prioritize hostile crews in launches and lifeboats.']
 ]
 export function orderSoldiers(s,order){
  const command=soldierOrders.find(([key])=>key===order)
  if(!command)return false
+ if(s.soldierOrder!==order)s.fireEpoch=(s.fireEpoch||0)+1
  s.soldierOrder=order
  s.musketOrder=order==='hold'?'Hold':'Deck'
  s.deckOrder=({hold:'Hold',defend:'Defend',focus:'Crew'})[order]||'Nearest'
  if(order==='board')s.order='Board'
- else if(order==='guns'||order==='defend')s.order='Battle'
+ else if(order==='guns'||order==='defend'||order==='boats')s.order='Battle'
  return true
 }
 
@@ -165,8 +167,8 @@ export function crewWheel(s,note=()=>{}){
   closeWheel()
  }
  const buttons=soldierOrders.map(([key,name],i)=>{
-  const a=i*Math.PI/5,b=document.createElement('button')
-  b.textContent=(i+1)%10+' '+name
+  const a=i*2*Math.PI/soldierOrders.length,b=document.createElement('button')
+  b.textContent=(i===10?'R':(i+1)%10)+' '+name
   b.style.cssText='position:absolute;transform:translate(-50%,-50%);background:#0d2635;white-space:normal;line-height:1.08;overflow-wrap:anywhere;width:21.8%;height:14%;min-height:0;padding:2px;border:1px solid #ae884e;border-radius:8px;font:bold clamp(10px,2vmin,14px) Georgia;left:'+(50+39*Math.sin(a))+'%;top:'+(50-39*Math.cos(a))+'%'
   b.setAttribute('aria-pressed',String(key===active))
   b.onclick=()=>accept(i)
@@ -178,6 +180,7 @@ export function crewWheel(s,note=()=>{}){
   e.preventDefault();e.stopImmediatePropagation()
   if(e.repeat)return
   if(e.key==='Escape'||e.code==='KeyC')closeWheel()
+  else if(e.code==='KeyR')accept(10)
   else if(/^Digit/.test(e.code))accept((Number(e.code.slice(-1))+9)%10)
   else if(['ArrowRight','ArrowDown','Tab'].includes(e.key))choose(selected+1)
   else if(['ArrowLeft','ArrowUp'].includes(e.key))choose(selected-1)
@@ -189,7 +192,7 @@ export function crewWheel(s,note=()=>{}){
   if(pad){
    const [x,y]=pad.axes
    if(Math.hypot(x,y)>.65){
-    const next=(Math.round(Math.atan2(x,-y)*5/Math.PI)+10)%10
+    const next=(Math.round(Math.atan2(x,-y)*buttons.length/(2*Math.PI))+buttons.length)%buttons.length
     if(selected!==next)choose(next)
    }
    const ok=pad.buttons[0]?.pressed,back=pad.buttons[1]?.pressed

@@ -67,6 +67,7 @@ export function quickDeck(root,act){
     row('j','Broadside',s.rolling?'Rolling':'Together')
    }
   }
+  if(!h?.launch&&!h?.ashore&&!s.sinking)row('repelBoats','Repel boats',s.soldierOrder==='boats'?'On · tap to clear':'Top deck',s.soldierOrder==='boats')
   if(!g.link&&!h?.mount&&(!h||h.launch)){
    const escorts=fleet(g).some(v=>v.search)
    const boats=g.cuttings?.some(b=>b.search&&b.salvaging&&(!g.captains||b.source===g.flag))
@@ -79,12 +80,13 @@ export function quickDeck(root,act){
   last=stamp
   list.replaceChildren(...rows.map(([key,title,detail,active,color])=>{
    const button=document.createElement('button'),cap=document.createElement('kbd'),info=document.createElement('small')
-   cap.textContent=key==='zoomIn'?'+':key==='zoomOut'?'−':keyLabel(g,key)
+   cap.hidden=key==='repelBoats'
+   cap.textContent=cap.hidden?'':key==='zoomIn'?'+':key==='zoomOut'?'−':keyLabel(g,key)
    info.textContent=detail
    button.dataset.order=key
    if(active)button.setAttribute('aria-current','true')
    if(color)button.style.color=color
-   const mark=({o:'scroll','8':'chest','9':'boat',j:'gun',l:'ammo',v:'spyglass',x:'pistol',y:'captain','1':'blade','2':'blade','3':'pistol','4':'musket','5':'musket','.':'swords',r:'powder'})[key]
+   const mark=({repelBoats:'boat',o:'scroll','8':'chest','9':'boat',j:'gun',l:'ammo',v:'spyglass',x:'pistol',y:'captain','1':'blade','2':'blade','3':'pistol','4':'musket','5':'musket','.':'swords',r:'powder'})[key]
    if(mark)button.insertAdjacentHTML('afterbegin',badge(mark))
    button.append(cap,title,info)
    return button

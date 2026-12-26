@@ -65,7 +65,7 @@ function watches(s,g){
 }
 
 export function setFireOrder(s,group,mode){
- if(group==='deck')return ['free','hold'].includes(mode)&&orderSoldiers(s,mode)
+ if(group==='deck')return ['free','hold','boats'].includes(mode)&&orderSoldiers(s,mode)
  if(s.kind===20||!['port','starboard'].includes(group)||!['command','auto','hold'].includes(mode))return false
  const side=group==='port'?-1:1
  s.sideOrders??={}
@@ -129,7 +129,8 @@ export function renderOrders(g,s,party,detail,section){
   '<span>'+name+'<b>'+(total-silent.length)+' / '+total+' guns</b>'+(silent.length?'<em>'+silent.length+' silent</em>':'')+'</span>').join('')+
   '<span>Boarding<b>'+boarding(s,party)+'</b></span></div>'
  html+=row('Top deck','Musketeers, deck cannons and Gatlings. You can still fire a gun yourself.',
-  button('Fire at will','fireOrder:deck:free',s.deckOrder==='Nearest'&&s.musketOrder!=='Hold')+
+  button('Fire at will','fireOrder:deck:free',s.deckOrder==='Nearest'&&s.musketOrder!=='Hold'&&s.soldierOrder!=='boats')+
+  button('Repel boats','fireOrder:deck:boats',s.soldierOrder==='boats')+
   button('Hold fire','fireOrder:deck:hold',s.soldierOrder==='hold'))
  }
  if(show('Guns')&&s.kind!==20)for(const [side,name,key] of [[-1,'Port','Q'],[1,'Starboard','E']]){
