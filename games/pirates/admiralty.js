@@ -56,7 +56,7 @@ function economy(g,note){
  }
 }
 // Small sea sectors keep distant fleets out of each captain's scan.
-function sectors(ships){
+export function sectors(ships){
  const bins=new Map(),key=(x,z)=>x+z*1048576
  for(const s of ships){
   let k=key(Math.floor(s.x/500),Math.floor(s.z/500))
@@ -161,6 +161,54 @@ function helmStep(g,f,world,near,dt,note){
   checkTravel(g,note)
  }
 }
+// Keep a compact, transient contact row for each hull. Campaign objects
+// acquire many different shapes over time. Read their bounds once here,
+// and always refresh both ends of a collision before examining the next
+// pair. A stationary pair cannot acquire a new overlap on the second pass.
+const contactRows=new WeakMap()
+function updateBounds(row,pass){
+ const s=row.ship
+ row.x=s.x;row.z=s.z;row.last=pass
+}
+export function resolveTraffic(g,neighbors,pairs,dt){
+ for(const s of g.ships){
+  let row=contactRows.get(s)
+  if(!row){row={ship:s,x:0,z:0,length:0,id:0,last:-1};contactRows.set(s,row)}
+  row.id=s.id;row.length=s.length;updateBounds(row,-1)
+ }
+ for(let pass=0;pass<3;pass++){
+  let touched=false
+  for(const a of g.ships){
+   if(!active(a))continue
+   const A=contactRows.get(a),near=neighbors(a)
+   // Each sector list belongs to just this tick. Preserve its encounter
+   // order so a ship pushed sideways can still strike the next ship.
+   const rows=near.contacts??=near.map(s=>contactRows.get(s))
+   for(let i=0;i<rows.length;i++){
+    const B=rows[i]
+    if(B.id<=A.id||pass&&A.last<pass-1&&B.last<pass-1)continue
+    const limit=(A.length+B.length)*.76
+    if(Math.abs(A.x-B.x)>limit||Math.abs(A.z-B.z)>limit)continue
+    const b=B.ship
+    if(!active(b)||linkedPair(a,b)||pairs.length&&pairs.some(({link,f})=>a===f&&b===link||a===link&&b===f))continue
+    if(collideShips(g,a,b,pass?0:dt)){
+     touched=true
+     resolvePier(g,a);resolvePier(g,b)
+     updateBounds(A,pass);updateBounds(B,pass)
+    }
+   }
+  }
+  for(const {g,link,f} of pairs){
+   if(touched)towGrapple(g,f,link,0)
+   for(const [a,b] of [[f,link],[link,f]]){
+    const shift=resolvePier(g,a)
+    if(shift){b.x+=shift.x;b.z+=shift.z;touched=true}
+   }
+   if(touched){updateBounds(contactRows.get(f),pass);updateBounds(contactRows.get(link),pass)}
+  }
+  if(!touched)break
+ }
+}
 export function simulate(g,dt,note,sound,launch){
  const players=g.captains||[g],f=flagship(g)
  if(players.some(v=>flagship(v).sail||v.course||v.link))g.engaged=true
@@ -230,33 +278,7 @@ export function simulate(g,dt,note,sound,launch){
   if(link)towGrapple(g,f,link,dt)
   towFleet(g,dt,g.note||note)
  }
- // Include both grappled ships in contacts with third parties. Resolve
- // dense clusters again without advancing the clock or repeating damage.
- for(let pass=0;pass<3;pass++){
-  let touched=false
-  for(const a of g.ships){
-   if(!active(a))continue
-   for(const b of neighbors(a)){
-    if(b.id<=a.id)continue
-    const limit=(a.length+b.length)*.76
-    if(Math.abs(a.x-b.x)>limit||Math.abs(a.z-b.z)>limit)continue
-    if(!active(b)||linkedPair(a,b)||pairs.length&&pairs.some(({link,f})=>a===f&&b===link||a===link&&b===f))continue
-    if(collideShips(g,a,b,pass?0:dt)){
-     touched=true
-     resolvePier(g,a);resolvePier(g,b)
-    }
-   }
-  }
-  for(const {g,link,f} of pairs){
-   if(touched)towGrapple(g,f,link,0)
-   // Translate the pair together when a pier stops one of the hulls.
-   for(const [a,b] of [[f,link],[link,f]]){
-    const shift=resolvePier(g,a)
-    if(shift){b.x+=shift.x;b.z+=shift.z;touched=true}
-   }
-  }
-  if(!touched)break
- }
+ resolveTraffic(g,neighbors,pairs,dt)
  shots(g,dt,g.emit)
  for(let p of g.ports){
   if(p.occupation&&(p.fort||!g.ships.some(v=>v.raid===p.id&&v.faction===p.occupation.faction&&active(v)&&dist(v,p)<p.r+125)))delete p.occupation

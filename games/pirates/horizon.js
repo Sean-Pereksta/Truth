@@ -1,5 +1,5 @@
 import * as T from '../stonefall/three.module.js'
-import {firingLine,watchTargets,crewCamera} from './crew.js'
+import {firingLine,watchPoses,crewCamera} from './crew.js'
 import {batteryBatch} from './gunview.js'
 import {roleAt} from './soldiers.js'
 import {hullHalf} from './ship.js'
@@ -46,7 +46,7 @@ const frustum=new T.Frustum(),projection=new T.Matrix4(),bounds=new T.Sphere()
 export function drawFleet(renderer,scene,camera,visible,horizon,time){
  camera.updateMatrixWorld()
  frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
- const hidden=[]
+ const hidden=[],rows=[]
  try{
   for(const {s,root,batch,distant} of visible){
    if(root.userData.detail!==2&&!s.sinking){
@@ -61,15 +61,17 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time){
    if(distant)horizon.draw(root,s,time)
    if(batch){
     const watch=root.userData.watchNode
-    const crew=watchTargets(s)
+    const crew=watchPoses(s,rows)
     horizon.draw(root,s,time,crew)
     if(watch?.visible){watch.visible=false;hidden.push(watch)}
     // Gunners share the gun mount group, outside the weather-deck watch.
-    for(const u of crew)if(u.mount&&u.actor.visible){u.actor.visible=false;hidden.push(u.actor)}
+    for(const u of s.gunWatch||[])if(u.actor?.visible){
+     horizon.gunner?.(root,s,time,u);u.actor.visible=false;hidden.push(u.actor)
+    }
    }
   }
   horizon.finish()
-  crewCamera(camera)
+  crewCamera(camera,frustum,hidden)
   renderer.render(scene,camera)
  }finally{
   crewCamera(null)
@@ -117,6 +119,16 @@ export function distantWatch(scene){
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   scene.add(mesh);return mesh
  })
+ function gunner(root,s,time,u){
+  if(s.split||s.sinking>2)return
+  const mesh=groups[0],i=mesh.count
+  if(i>=mesh.instanceMatrix.count)return
+  helper.position.set(u.x,u.y,u.z)
+  helper.rotation.set(-.12,u.actor.rotation.y,0,'YXZ')
+  helper.updateMatrix();helper.matrix.premultiply(root.matrix)
+  mesh.setMatrixAt(i,helper.matrix);mesh.setColorAt(i,color.set(s.color).lerp(white,.22))
+  mesh.count++
+ }
  function draw(root,s,time,watch){
   if(s.split||s.sinking>2)return
   root.updateMatrix()
@@ -174,7 +186,7 @@ export function distantWatch(scene){
   group.count++
   return true
  }
- return {draw,infantry,seat,batteries,begin(){batteries.begin();for(const group of groups)group.count=0},finish(){
+ return {draw,gunner,infantry,seat,batteries,begin(){batteries.begin();for(const group of groups)group.count=0},finish(){
   batteries.finish()
   for(const group of groups)if(group.count){
    for(const attr of [group.instanceMatrix,group.instanceColor]){

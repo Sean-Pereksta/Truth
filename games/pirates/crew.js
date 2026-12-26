@@ -357,14 +357,28 @@ class DeckWatch extends T.Group{
 }
 // Geometry LOD is chosen for the final viewport, including a magnified
 // scope. No character, animation clock or collision data is replaced.
-let proximity=null,nearDistance=14
-export function crewCamera(camera){
+let proximity=null,nearDistance=14,sight=null,culled=null
+const crewSphere=new T.Sphere()
+export function crewCamera(camera,frustum,hidden){
+ sight=frustum;culled=hidden
  proximity=camera?.position
  if(camera)nearDistance=14*Math.max(1,Math.min(18,56/camera.fov))
 }
 class Sailor extends T.Group{
  updateMatrixWorld(force){
   if(!this.visible&&proximity)return
+  // The parent has already rolled with the deck. Reject the entire skeleton
+  // before computing its 22 joint matrices. Leave room for outstretched
+  // weapons and for displaced shadows at the sides of the view.
+  if(sight&&this.parent){
+   crewSphere.center.copy(this.position).applyMatrix4(this.parent.matrixWorld)
+   crewSphere.center.y+=1
+   crewSphere.radius=this.children[0]?.castShadow?8:3.2
+   if(!sight.intersectsSphere(crewSphere)){
+    this.visible=false;culled.push(this)
+    return
+   }
+  }
   super.updateMatrixWorld(force)
   if(!proximity)return
   const rig=rigs.get(this),m=this.matrixWorld.elements
@@ -1011,6 +1025,24 @@ export function loseWatch(s,member){
   resetMember(m);m.actor.visible=false;
   w.losses.set(member.index,w.time+22);
   return true;
+}
+// Rendering a squadron needs poses, not the full per-projectile hit records.
+// Borrow these rows only until the next draw. Gun operators have their own
+// mounts and are hidden and restored by drawFleet.
+export function watchPoses(s,rows){
+ const w=onDuty.get(s)
+ let n=0
+ if(w?.crew.visible&&w.crew.parent?.visible&&!s.sinking){
+  const add=(m,index)=>{
+   if(m.level||!m.actor.visible||(m.specialist?(!s.musketeers||s.detachedMarks):!s.crew||detached(s,index)))return
+   const p=m.actor.position,r=rows[n]??={}
+   r.x=p.x;r.y=p.y;r.z=p.z;r.index=index;r.actor=m.actor
+   r.role=m.role;r.musket=m.ready;r.specialist=!!m.specialist;n++
+  }
+  w.people.forEach(add);w.line.forEach(add)
+ }
+ rows.length=n
+ return rows
 }
 export function watchTargets(s){
   const w=onDuty.get(s),targets=[];

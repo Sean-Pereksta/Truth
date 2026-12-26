@@ -4,7 +4,7 @@ import {castTime,active,breach,clamp,local,point,wrap,enemy,turn,speed} from './
 // and transom lamps. Balcony turrets on the larger hulls flare beyond the
 // beam. Keep their outer faces clear even when both ships carry galleries.
 const galleries=new Set([8,12,16,17,18,19,21,22,32,33,34])
-const width=s=>s.beam*.5+(galleries.has(s.kind)?2.35:1)
+const width=s=>s.beam*.5+(galleries.has(s.kind)||s.major&&s.role==='battery'?2.35:1)
 const mass=s=>s.length*s.beam*(2+s.rows)
 const inertia=s=>mass(s)*(s.length*s.length+s.beam*s.beam)
 const anchored=(g,s)=>(g.captains||[g]).some(v=>v.dock!=null&&s.id===v.flag)
@@ -46,29 +46,33 @@ const extent=(u,x,z)=>u.w*Math.abs(u.c*x-u.n*z)+u.h*Math.abs(u.n*x+u.c*z)
 // face even if a fast bow has crossed the other ship's centre this frame.
 function contact(a,b,A,B,dt,sideHint){
  const dx=b.x-a.x+B.n*B.offset-A.n*A.offset,dz=b.z-a.z+B.c*B.offset-A.c*A.offset
- let enter=-Infinity,leave=1,depth=Infinity,near,first
- for(const [x,z] of [[A.c,-A.n],[A.n,A.c],[B.c,-B.n],[B.n,B.c]]){
+ let enter=-Infinity,leave=1,depth=Infinity,nx,nz,fx,fz,firstDepth
+ const travelX=B.vx-A.vx,travelZ=B.vz-A.vz
+ // Same four axes, in contact order. Avoid allocating arrays and temporary
+ // contact records for every near miss in a packed column.
+ for(let i=0;i<4;i++){
+  const u=i<2?A:B,x=i&1?u.n:u.c,z=i&1?u.c:-u.n
   const radius=extent(A,x,z)+extent(B,x,z)
-  const end=dx*x+dz*z,travel=((B.vx-A.vx)*x+(B.vz-A.vz)*z)*dt
+  const end=dx*x+dz*z,travel=(travelX*x+travelZ*z)*dt
   const start=end-travel
   if(Math.min(start,end)>radius||Math.max(start,end)<-radius)return
   const overlap=radius-Math.abs(end)
   if(overlap<depth){
    depth=overlap
    const side=Math.sign(end)||Math.sign(start)||sideHint
-   near={x:side*x,z:side*z,depth}
+   nx=side*x;nz=side*z
   }
   if(Math.abs(travel)<1e-9)continue
   const side=-Math.sign(travel)
   const t=(side*radius-start)/travel
   if(t>enter){
    enter=t
-   first={x:side*x,z:side*z,depth:radius-side*end}
+   fx=side*x;fz=side*z;firstDepth=radius-side*end
   }
   leave=Math.min(leave,(-side*radius-start)/travel)
   if(enter>leave)return
  }
- return enter>=0?first:depth>=0?near:null
+ return enter>=0?{x:fx,z:fz,depth:firstDepth}:depth>=0?{x:nx,z:nz,depth}:null
 }
 
 function impulse(s,u,x,z,k,other){
@@ -159,32 +163,32 @@ export function avoidTraffic(g,s,near,dt,initial){
   if(b===s||Math.abs(dx)>scan||Math.abs(dz)>scan)continue
   if(b.sinking>4||!b.sinking&&enemy(g,s,b))continue
   const bw=width(b)
-  const p={x:cos*dx-sin*dz,z:sin*dx+cos*dz}
+  const px=cos*dx-sin*dz,pz=sin*dx+cos*dz
   const rel=b.a-s.a,c=Math.cos(rel),n=Math.sin(rel)
   const gap=.68*s.length+Math.abs(c)*.65*b.length+Math.abs(n)*bw+9
   const lane=beam+Math.abs(c)*bw+Math.abs(n)*.66*b.length+6
-  if(p.z>gap||p.z<-(gap+(drive+Math.abs(b.speed))*horizon))continue
+  if(pz>gap||pz<-(gap+(drive+Math.abs(b.speed))*horizon))continue
   const vx=-n*b.speed-(s.slip||0),vz=drive-c*b.speed
   // The predicted closest approach is measured in hull lengths and beams.
-  const u=vx/lane,v=vz/gap,x=p.x/lane,z=p.z/gap
+  const u=vx/lane,v=vz/gap,x=px/lane,z=pz/gap
   const t=clamp(-(x*u+z*v)/(u*u+v*v+.0001),0,horizon)
-  const lateral=p.x+vx*t,longitudinal=p.z+vz*t
+  const lateral=px+vx*t,longitudinal=pz+vz*t
   const priority=b.id===g.flag||b.moored||b.sinking||mass(b)>weight*1.35
   const parallel=c>.86&&Math.abs(n*b.speed)<2
-  if(parallel&&p.z<0&&Math.abs(p.x)<lane*1.3&&-p.z<gap+drive*3){
+  if(parallel&&pz<0&&Math.abs(px)<lane*1.3&&-pz<gap+drive*3){
    // Match the leader's speed rather than repeatedly overtaking and braking.
-   brake=Math.min(brake,clamp((Math.max(0,b.speed)+(-p.z-gap-6)*.32)/Math.max(1,speed(s))))
+   brake=Math.min(brake,clamp((Math.max(0,b.speed)+(-pz-gap-6)*.32)/Math.max(1,speed(s))))
   }
-  if(p.z>0&&vz>=0||Math.abs(lateral)>lane||Math.abs(longitudinal)>gap)continue
-  if(parallel&&vz<.8&&-p.z>gap*.92)continue
+  if(pz>0&&vz>=0||Math.abs(lateral)>lane||Math.abs(longitudinal)>gap)continue
+  if(parallel&&vz<.8&&-pz>gap*.92)continue
   if(!priority&&weight>mass(b)*1.35&&t>2.2)continue
   const risk=(1-t/(horizon+1))*(priority?1.22:1)
   if(risk<=best)continue
   best=risk
   // Reciprocal headings both put the tiller to starboard. On crossing
   // courses, aim behind the stern of the vessel with right of way.
-  hand=c<-.75&&Math.abs(p.x)<lane*.6?-1:Math.sign(Math.abs(vx)>2?-vx:p.x)||-1
-  blocked=t<1.45&&p.z<0
+  hand=c<-.75&&Math.abs(px)<lane*.6?-1:Math.sign(Math.abs(vx)>2?-vx:px)||-1
+  blocked=t<1.45&&pz<0
   brake=Math.min(brake,clamp((t-.8)/(priority?4:3),.06,.8))
  }
  // Avoid lining up between the flagship and its selected target, unless

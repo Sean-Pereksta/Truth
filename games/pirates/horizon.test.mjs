@@ -113,3 +113,24 @@ test('Batched sailors skip bone traversal but retain live muzzles, aim and reloa
  assert.throws(draw,/renderer interrupted/)
  assert.equal(marksmen().length,3)
 })
+
+test('A second viewport can see the exact reloading marksman culled by a magnified camera',()=>{
+ const scene=new Scene(),root=new Group(),s=spawn({ships:[],serial:0},10,0,0)
+ root.userData.detail=2;scene.add(root);root.position.z=-65
+ const camera=new PerspectiveCamera(8,1,.06,2000),horizon=distantWatch(scene)
+ s.musketeers=4
+ deckCrew(root,s,2,.05,2)
+ const marks=()=>watchTargets(s).filter(v=>v.specialist)
+ const [a]=marks()
+ assert.ok(aimWatch(s,a,'fire'))
+ const seen=[]
+ const renderer={render(){scene.updateMatrixWorld();seen.push(a.actor.visible)}}
+ camera.rotation.y=Math.PI
+ drawFleet(renderer,scene,camera,[{s,root}],horizon,2)
+ assert.ok(marks().find(u=>u.actor===a.actor).reloading)
+ camera.rotation.y=0;camera.position.x=a.x;camera.position.y=a.y+1
+ drawFleet(renderer,scene,camera,[{s,root}],horizon,2)
+ assert.deepEqual(seen,[false,true])
+ assert.ok(marks().find(u=>u.actor===a.actor).reloading)
+ assert.equal(marks().length,4)
+})
