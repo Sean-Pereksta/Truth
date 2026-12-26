@@ -1,4 +1,4 @@
-import {battleEnded} from './battle-reports.js'
+import {battleEnded,pauseBattle,checkPausedBattle} from './battle-reports.js'
 import {chartHelm} from './sea-orders.js'
 import {relieveWatch,clearPosts} from './watch-bill.js'
 import {watchGrapples} from './grapple-watch.js'
@@ -134,21 +134,26 @@ function captain(g,s,f,dt,neighbors,note,world){
 // Apply extra navigation/keel steps to the travelling hull only. Weapon
 // timers, other players, storms and the world clock stay at normal speed.
 export function checkTravel(g,note){
+ if(g.pausedBattle)checkPausedBattle(g)
  const course=g.course
- if(!g.fast&&!course?.departing)return
+ const travelling=g.fast||course?.departing
+ if(!travelling&&!course?.dispatch)return
  const f=flagship(g)
- if(course&&(f.underFireUntil>g.t||f.struckAt>g.t-8||g.invasion)){
+ const resuming=course?.resuming&&!g.fast
+ if(course&&(g.invasion||!resuming&&(f.underFireUntil>g.t||f.struckAt>g.t-8))){
+  pauseBattle(g,course)
   g.fast=false;g.course=null
-  note('Under attack · Take the helm')
+  note(g.pausedBattle?'Under attack · Battle course paused':'Under attack · Take the helm')
   return
  }
+ if(!travelling)return
  // A battle can be selected inside the starting patrol perimeter. Keep
  // that one request until the first stretch of clear sea. Later danger
  // ends fast sailing normally, so the approach stays at combat speed.
  if(!g.fast&&course.departing&&course.nextCheck>g.t)return
  if(safePassage(g)){
   if(course?.departing){
-   delete course.departing;delete course.nextCheck
+   delete course.departing;delete course.nextCheck;delete course.resuming
    if(!g.fast){g.fast=true;note('Clear water · Sailing ×5')}
   }
   return
@@ -171,10 +176,16 @@ function helmStep(g,f,world,near,dt,note){
    }
    const target=hunt||event
    if(target){course.x=target.x;course.z=target.z}
+   // A large formation can stretch hundreds of metres from its marker.
+   // Hand over at the near line even if it is neutral. At a siege or
+   // major engagement stop just inside the 350 m launch range so the
+   // captain can pick a flank before running into concentrated fire.
+   const contact=course.dispatch&&event&&dist(f,event)<850&&near.some(b=>
+    b.conflict===event.id&&b.faction&&active(b)&&dist(f,b)<(event.port!=null||event.ships.length>=24?335:215))
    const initial=f.a
    navigate(g,f,course,dt,hunt?185:course.chest!=null?1:10)
    avoidTraffic(g,f,near,dt,initial)
-   if(course.chest==null&&(course.portId!=null?canDock(f,g.ports[course.portId]):dist(f,course)<(hunt?210:event?190:course.relief!=null?65:21))){
+   if(contact||course.chest==null&&(course.portId!=null?canDock(f,g.ports[course.portId]):dist(f,course)<(hunt?210:event?190:course.relief!=null?65:21))){
     note('Arrived at '+course.name)
     g.course=null;g.fast=false;f.sail=0
    }

@@ -1,4 +1,4 @@
-import {battleCourse} from './battle-reports.js'
+import {sailToReport} from './battle-reports.js'
 import {active,clamp,classes,dist,flagship,fleet,hostile,point,local} from './voyage.js'
 
 export const shapes=['Line ahead','Line abreast','Wedge','Defensive circle','Encirclement','Escort','Loose','Double line','Screen','Siege arc']
@@ -188,10 +188,7 @@ export function tacticalOrder(g,action,i,release){
  case 'scale':return setView(g,[.25,.52,1][i]||.52)
  case 'relief':
  case 'intercept':{
-  const goal=battleCourse(g,(action==='relief'?'p':'e')+i)
-  if(!goal)return 'The battle has ended'
-  goal.departing=true;g.course=goal;g.fast=true
-  return 'Course set for '+goal.name
+  return sailToReport(g,(action==='relief'?'p':'e')+i)
  }
  }
 }

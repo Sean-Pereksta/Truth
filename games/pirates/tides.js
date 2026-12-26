@@ -1,5 +1,6 @@
 import {aimOrder,cancelArea} from './tactics.js'
 import {badge} from './ship-plate.js'
+import {safe} from './chart-cards.js'
 import {quickBattle,actions as encounters} from './quick-battle.js'
 import {bookHeader,bookTabs,shipBook,finder} from './logbook.js'
 import {councilPanel,councilAction,councilTabs} from './council.js'
@@ -54,6 +55,7 @@ import {fire,adjustRange,gunRange} from './battle.js'
 import {begin,fightTick} from './brawl.js'
 import {tavern,tavernRoster,harbor,purchase,initYards,yardReport,yardStatus} from './harbor.js'
 import {command,issue,transferCommand} from './command.js'
+import {sailToReport} from './battle-reports.js'
 import {simulate,objective,checkTravel} from './admiralty.js'
 import {capacity,commission,nearestBreach,newGame,classes,houses,flagship,orders,clamp,dist,local,point,ammo,rate,pier,pierDistance,canDock,dockingReach,active,hostile,fleet,wrap,visitingPort} from './voyage.js'
 
@@ -828,9 +830,15 @@ function act(k,trigger){
   if(k==='n'){if(defence)return note('Repel the attackers first');ship().order="Battle";helm();note('Boarders recalled');return}
   return
  }
- if(k==='6'&&g.course&&!hero){
+ if(k==='6'&&!hero&&!g.course&&g.pausedBattle&&!g.link){
+  checkTravel(g,note)
+  if(!g.pausedBattle)return note('Course no longer available')
+  note(sailToReport(g,g.pausedBattle.key))
+  checkTravel(g,note)
+ }
+ else if(k==='6'&&g.course&&!hero){
   if(g.fast||g.course.departing){
-   g.fast=false;delete g.course.departing;delete g.course.nextCheck
+   g.fast=false;delete g.course.departing;delete g.course.nextCheck;delete g.course.resuming
    note('Normal sailing speed')
   }else if(safePassage(g))g.fast=true
   else note('Fast sailing needs clear water and a sealed hull')
@@ -1202,8 +1210,12 @@ function refresh(){
  const ctx=context(),{s,b,l}=ctx
  const goal=landingTarget()
  sendButton.hidden=!goal
- if(goal)sendButton.textContent=goal.deck?
-  'Raid · '+goal.name+' · Hold 1s for nearby escorts':(sendPress&&performance.now()-sendPress.at>=1000?'Send fleet':'Send boats')+' · '+goal.name+' · Hold 1s for fleet'
+ if(goal){
+  const all=sendPress&&performance.now()-sendPress.at>=1000
+  const label=goal.deck?(all?'Capture':'Raid'):(all?'Send fleet':'Send boats')
+  const hint=all?'Release to send':goal.deck?'Hold 1s for escorts':'Hold 1s for fleet'
+  put('#send-boats',badge(goal.deck?'hook':'boat')+'<span><b>'+label+' · '+safe(goal.name)+'</b><small>'+hint+'</small></span><kbd>'+(names?names[8]+' + '+names[5]:'7')+'</kbd>')
+ }
  if(s.kind!==20&&!loads(s).includes(g.ammo))g.ammo=loads(s)[0]??0
  const locked=!!(crossing||hero?.stair||s.sinking&&!hero?.swimming&&!hero?.launch&&!hero?.ashore&&!g.launchRaid&&!fight?.cutOff&&!ctx.canEscape||hero?.climb||hero?.mount)
  if($('#hud').dataset.locked!==String(locked))$('#hud').dataset.locked=locked
@@ -1748,7 +1760,7 @@ function input(dt){
  }
  if((g.fast||g.course?.departing)&&(hero||x||z||c.battery)){
   g.fast=false
-  if(g.course){delete g.course.departing;delete g.course.nextCheck}
+  if(g.course){delete g.course.departing;delete g.course.nextCheck;delete g.course.resuming}
  }
 }
 function before(dt){

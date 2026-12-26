@@ -82,3 +82,38 @@ export function battleEnded(g,course,event){
  course.checked=g.t
  return !battleReports(g).some(r=>r.key==='p'+p.id)
 }
+
+// Keep just a reference to the interrupted dispatch for this captain. Once the
+// player chooses Resume, sail at normal speed through the existing exchange.
+// The first clear stretch consumes that choice. A later attack interrupts again.
+export function pauseBattle(g,course){
+ if(g.invasion||g.link||g.dock!=null||course.conflict==null&&course.relief==null)return
+ const key=course.conflict!=null?'e'+course.conflict:'p'+course.relief
+ g.pausedBattle={key,flag:g.flag,held:course.held,name:course.name}
+}
+export function checkPausedBattle(g){
+ const q=g.pausedBattle
+ if(!q)return
+ const f=flagship(g)
+ if(g.course||g.flag!==q.flag||g.invasion||g.link||g.dock!=null||!f||!active(f)){
+  delete g.pausedBattle;return
+ }
+ if(g.t<q.nextCheck&&q.nextCheck-g.t<=.75)return
+ const goal=battleCourse(g,q.key)
+ if(!goal||goal.held!==q.held){delete g.pausedBattle;return}
+ q.nextCheck=g.t+.75
+}
+export function sailToReport(g,key){
+ const q=g.pausedBattle,goal=battleCourse(g,key)
+ const resume=q?.key===key&&q.flag===g.flag
+ if(!goal||resume&&q.held!==goal.held){
+  if(resume)delete g.pausedBattle
+  return 'The battle has ended'
+ }
+ if(g.invasion||g.link||g.dock!=null&&resume)return 'Return to the helm first'
+ goal.dispatch=true
+ if(resume)goal.resuming=true
+ delete g.pausedBattle
+ goal.departing=true;g.course=goal;g.fast=!resume
+ return (resume?'Resuming · ':'Course set for ')+goal.name
+}

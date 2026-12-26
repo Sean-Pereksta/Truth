@@ -20,17 +20,19 @@ export function battleSheet(g,list,choice,locked,live=false){
   const p=g.ports[r.port],picked=selected===r
   const units=[text(r.size,'ship'),r.crew?r.crew+' crew':null,r.field?r.field+' ashore':null].filter(Boolean)
   const action=r.key[0]==='e'?'intercept':'relief'
+  const resume=g.pausedBattle?.key===r.key&&!g.invasion
   return '<div class="dispatch'+(picked?' reading':'')+'">'+
    '<button class="dispatch-mark" data-map="report:'+r.key+'" aria-pressed="'+picked+'">'+
     (p?portBadge(p):badge('swords'))+'<span><b>'+safe(r.name)+'</b><span>'+units.join(' · ')+'</span>'+
     '<em>'+range(r.distance)+(r.home?' · Your island':p?' · Siege':' · At sea')+'</em></span></button>'+
    (picked?'<small>'+r.sides.map(safe).join(' vs ')+'</small>'+
     (locked?'<small>Finish boarding to take the helm.</small>':
-     danger?'<small role="status">Under fire · Break contact to set a course.</small>':
+     danger&&!resume?'<small role="status">Under fire · Break contact to set a course.</small>':
     '<button class="sail-report" data-do="cmd:'+action+':'+r.key.slice(1)+'">'+badge('helm')+
-     '<span>Sail to battle'+(quick?' ×5':'')+'</span></button>'):'')+'</div>'
+     '<span>'+(resume?'Resume course':'Sail to battle')+(quick?' ×5':'')+'</span></button>'):'')+'</div>'
  })
- const note=locked||danger?'':quick?'Fast sailing slows near danger. Steer to take over.':
-  'Sail at normal speed until clear, then ×5. Taking fire stops the route.'
+ const note=locked?'':selected&&g.pausedBattle?.key===selected.key&&!g.invasion?
+  'Resume at normal speed under fire. Sailing speeds up to ×5 once clear.':danger?'':quick?'Fast sailing slows near danger. Steer to take over.':
+  'Sail at normal speed until clear, then ×5. Taking fire pauses the route.'
  return title+blocks.join('')+(note?'<small>'+note+'</small>':'')
 }

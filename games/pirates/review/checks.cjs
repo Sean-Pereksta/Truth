@@ -4,7 +4,7 @@
 const path=require('node:path')
 const {spawnSync}=require('node:child_process')
 const [save='fixture.json',...only]=process.argv.slice(2)
-const cases=['quick','scope','dispatch-start','seats','voyage','roster','inputs','signals','dispatch','retire','masks','combined','silhouettes','helm']
+const cases=['quick','scope','dispatch-start','approach','helm-actions','seats','voyage','roster','inputs','signals','dispatch','retire','masks','combined','silhouettes','helm']
 const failed=[]
 for(const name of only.length?only:cases){
  if(!cases.includes(name))throw Error('Unknown case '+name)

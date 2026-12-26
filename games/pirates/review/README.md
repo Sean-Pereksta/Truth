@@ -2,7 +2,9 @@
 
 Open `games/pirates/` from the repository web server. Use **Quick battle** for an unsaved session at cannon range. Choose 18 ships for a fleet clash, 36 for the siege at Sugar Bay or 60 for a grand battle. Each count excludes your ship. Open the Ship menu and choose Settings to end the session.
 
-For a campaign, press **M → Battles**. The chart lists live engagements, landing actions, sieges and raids against your islands. Select a report to see the sides and choose **Sail to battle**. The helm follows the action at up to five times sailing speed in clear water. The world clock and reloads stay at normal speed. A nearby enemy slows the approach. An incoming attack interrupts the trip. Steer to cancel. Use **Watch for battles** if no dispatch has arrived.
+For a campaign, press **M → Battles**. The chart lists live engagements, landing actions, sieges and raids against your islands. Select a report to see the sides and choose **Sail to battle**. The helm follows the action at up to five times sailing speed in clear water. The world clock and reloads stay at normal speed. A nearby enemy slows the approach. Steer to cancel. Use **Watch for battles** if no dispatch has arrived.
+
+Under fire the player gets the helm back and the destination stays marked. Press **6**, click the **left stick** or tap **Resume** to follow the report at normal speed. You can also choose **Resume course** on the map. The helm can use ×5 again after the danger has passed and leaks are sealed. A later attack can interrupt the trip again. The approach stops at the near battle line. In a siege or a battle with at least 24 ships, the helm aims to hand back control within launch range of a participant. Check which flag that ship flies before choosing a target.
 
 ## Controls to try
 
@@ -15,7 +17,7 @@ For a campaign, press **M → Battles**. The chart lists live engagements, landi
 
 ## In-game captures
 
-These images come from the live 3D renderer. The camera angles and fights were staged for comparison. The two views of the Meridian share a camera position.
+These images come from the live 3D renderer. Most camera angles and encounters were staged for comparison. The last pair follows a new campaign from the first dispatch to the fleet. The two views of the Meridian share a camera position.
 
 | Original | Overhaul |
 |---|---|
@@ -28,6 +30,7 @@ These images come from the live 3D renderer. The camera angles and fights were s
 | ![Boarding ladders](assault.webp) | ![Captured colors](colors.webp) |
 | ![Fleet and island chart](atlas.webp) | ![Siege dispatches](dispatch.webp) |
 | ![Shipyard queue](yard.webp) | ![Quick battle](quick.webp) |
+| ![Route paused under fire](interrupted.webp) | ![Arrival at the siege of Sugar Bay](arrival.webp) |
 
 ## Reproduce the checks
 
@@ -56,6 +59,8 @@ Use a new output prefix for each full performance comparison. The paired and pra
 |---|---|
 | quick | Three practice encounters, leaving for the title and continuing an untouched voyage |
 | dispatch, dispatch-start | Empty chart, watching for a real first report, simultaneous 60 and 36 ship engagements, speed and steering |
+| approach | New campaign, two patrol interruptions, real repair and gunnery orders, resuming and handing back the helm at the siege |
+| helm-actions | 13 viewport sizes, separation of raid, battery and movement buttons, resuming from both the helm and the chart on touch |
 | inputs, signals | Mouse, keyboard, remapping, touch, simulated gamepad, interrupted aim and order selection |
 | roster | 130 captains, duplicate names, partial searches, scrolling, selection, touch swipe and pinch |
 | seats | Split screen in both layouts, shared clock, isolated cameras, controller reconnect and effect forwarding |
@@ -66,8 +71,8 @@ Use a new output prefix for each full performance comparison. The paired and pra
 
 ## Checks on the updated game
 
-- 516 Node tests passed, with zero failures, skips or cancellations. These include collision and avoidance checks, boarding, launch defense, real barrel elevation, capture and defense, seepage, relief and port loss.
-- All 14 browser checks in `checks.cjs` passed in Chrome. Input tests use the browser’s mouse and keyboard, emulated touch in both orientations and a simulated standard gamepad. The roster test had 130 captains. Split-screen tests ran side by side and stacked. The shared world produced one splash per view and a range change in just the intended seat.
+- 521 Node tests passed, with zero failures, skips or cancellations. These include collision and avoidance checks, boarding, launch defense, real barrel elevation, capture and defense, seepage, relief and port loss.
+- All 16 browser checks in `checks.cjs` passed in Chrome. Input tests use the browser’s mouse and keyboard, emulated touch in both orientations and a simulated standard gamepad. The roster test had 130 captains. Split-screen tests ran side by side and stacked. The shared world produced one splash per view and a range change in just the intended seat.
 - All three Quick battle sizes exchanged live fire. Closing each session left the campaign save intact. The campaign test reloaded an older fixture between three captures. Twelve admirals remained after each load, the same gun stayed vacant and listener counts did not increase. When Tortuga fell to raiders the defense order ended and simulation continued. The startup dispatch test advances the clock to the first conflict and moves the ship outside the starting patrol to check the safe-water transition.
 - Low and High targeted the same port gunner at 119 m, followed the same muzzle and flight, took one crew member and left one gun vacant. A separate test checks that the sighting and reloading poses agree when moving between full and distant crew.
 - In the 100-frame crowded helm test there were no skipped updates to the sampled sail buffer and no missing submissions among 50 tracked sail and crew meshes. The largest mean absolute frame-to-frame change in sampled sail brightness was 2.40 on a scale of 255. The test tracks sail triangles under moving shadows. This check covers one camera path and graphics driver.
@@ -75,11 +80,15 @@ Use a new output prefix for each full performance comparison. The paired and pra
 - Three visits to a 60-ship formation each returned to zero visible ships, zero crew targets, zero working gun lists, 58 geometries and 62 textures after leaving. The last two away samples used about 18 MB of JS heap and 44 MB of backing storage. This short, stationary, forced-GC test is distinct from the live battle cleanup samples below.
 - The companion offline preview was tested separately in Chrome with HTTP requests blocked. New voyage, saving, reopening, Continue, a practice siege, the split-screen chart, the fleet drawer and a controller disconnect and reconnect all passed. There were zero external requests and no page errors. The single-file build has a separate save and omits the soundtrack, shared hub and Classic edition.
 
-During a separate unassisted launch of a fresh campaign, the first dispatch listed a 36-ship siege 4.4 km away. The opening patrol fired about two seconds into the trip. The safety check gave the player the helm before the first hit.
+### From a new voyage to the fleet
+
+In the `approach` run pictured above, the first dispatch listed a 36-ship siege 4,438 m away. The opening patrol fired less than two seconds into the trip. The captain chose damage control, fire at will for both batteries and Sail stations. The test used **6** to resume, sailed at ×5 in clear water, slowed near danger, then used the on-screen **Resume** control when the next patrol fired.
+
+The same siege still had 22 ships fighting when the helm handed control back 334 m from the nearest participant. The Meridian retained about 88% of its hull. A second replay had 17 ships and about 80% hull remaining at the same handoff distance. The script advances all simulation steps, samples the renderer every ninth step during sailing and checks for arrival at the active engagement. It never repositions the ship or sets the world clock. The companion offline build also completed a real-time check through the first attack, saving with the course paused, reloading, resuming and steering to take over.
 
 ## Measurement method
 
-These measurements compare the original game at 6537b18 with the updated game at 80c3758. Each of six scenarios alternates revision order for three pairs. Each run starts from the same earlier save with 161 ships, a fixed random seed and identical camera instructions. The fixture suppresses the twelve extra admiral patrols on the new build for a like-sized world. The separate migration check removes that marker. The fixture is generated for testing and contains no player data.
+The 36 paired runs compare the original game at 6537b18 with the updated game at 80c3758. Another twelve runs measure the new Quick battle choices on 80c3758. Timing preceded the Resume shortcut, handoff at the near battle line and changes to the helm layout. The functional checks above include those changes. Each of six scenarios alternates revision order for three pairs. Each run starts from the same earlier save with 161 ships, a fixed random seed and identical camera instructions. The fixture suppresses the twelve extra admiral patrols on the new build for a like-sized world. The separate migration check removes that marker. The fixture is generated for testing and contains no player data.
 
 Hardware was a Ryzen 7 5825U with integrated Radeon graphics, running Chrome 159.0.8154.113 through ANGLE and D3D11 at 1280 × 720, High, with shadows. Each run discards the first four seconds and samples the next 60 seconds. System CPU load varied significantly. These are observations on this computer. Timing changes alter the number of simulation substeps and the course of a live fight. Fixed-seed mechanical tests cover combat rules separately.
 

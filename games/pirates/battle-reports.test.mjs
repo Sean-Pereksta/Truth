@@ -128,3 +128,97 @@ test('An intercept sails from open sea to the real fleet and returns to combat s
  assert.equal(g.conflicts[0],e)
  assert.equal(g.serial,e.ships.at(-1))
 })
+
+test('An interrupted dispatch needs an explicit resume. It can neither rush through fire nor override a later attack',()=>{
+ const {g,f}=theatre()
+ const e=stageBattle(g,12,{x:f.x,z:f.z-1800})
+ const n=g.ships.length
+ issue(g,'intercept',e.id)
+ f.underFireUntil=g.t+8
+ checkTravel(g,quiet)
+ assert.equal(g.course,null)
+ assert.equal(g.fast,false)
+ assert.equal(g.pausedBattle.key,'e'+e.id)
+ // The battle is moving. Restoring a pointer to its first position would
+ // send the flagship to an empty patch of sea after the player fights back.
+ e.x+=128
+ g.pausedBattle=JSON.parse(JSON.stringify(g.pausedBattle))
+ checkTravel(g,quiet)
+ assert.equal(g.course,null)
+ assert.match(issue(g,'intercept',e.id),/Resuming/)
+ assert.equal(g.pausedBattle,undefined)
+ assert.equal(g.course.x,e.x)
+ assert.ok(g.course.resuming)
+ for(let i=0;i<12;i++){
+  g.t+=.5
+  checkTravel(g,quiet)
+  assert.ok(g.course.resuming&&!g.fast)
+ }
+ g.t+=3
+ f.holes=[{patched:false}]
+ checkTravel(g,quiet)
+ assert.ok(!g.fast)
+ f.holes[0].patched=true
+ g.t+=1;checkTravel(g,quiet)
+ assert.ok(g.fast&&!g.course.resuming&&!g.course.departing)
+ f.struckAt=g.t
+ checkTravel(g,quiet)
+ assert.ok(g.pausedBattle&&!g.fast&&!g.course)
+ assert.equal(g.ships.length,n)
+ e.ended=g.t
+ assert.match(issue(g,'intercept',e.id),/ended/)
+ assert.ok(!g.course&&!g.pausedBattle&&!g.fast)
+})
+test('A paused island defense cannot restart after loss of the port, boarding or a change of flagship',()=>{
+ for(const why of ['port','grapple','captain','sinking','different course']){
+  const {g,f}=theatre(),p=g.ports[0]
+  Object.assign(p,{owned:true,faction:0})
+  const raider=spawn(g,1,p.x,p.z+p.r+85,3)
+  raider.raid=p.id
+  issue(g,'relief',0)
+  f.underFireUntil=g.t+7
+  checkTravel(g,quiet)
+  assert.equal(g.pausedBattle.key,'p0')
+  if(why==='port'){p.owned=false;p.faction=3}
+  if(why==='grapple')g.link=raider.id
+  if(why==='captain')g.flag=spawn(g,1,f.x+40,f.z).id
+  if(why==='sinking')f.sinking=.3
+  if(why==='different course')g.course={portId:1}
+  g.t+=.9;checkTravel(g,quiet)
+  assert.equal(g.pausedBattle,undefined,why)
+  assert.equal(g.fast,false)
+  if(why==='different course')assert.equal(g.course.portId,1)
+ }
+})
+test('A normal port course never acquires the battle resume action',()=>{
+ const {g,f}=theatre()
+ g.fast=true;g.course={name:'Port',portId:1}
+ f.struckAt=g.t
+ checkTravel(g,quiet)
+ assert.ok(!g.fast&&!g.course&&!g.pausedBattle)
+})
+
+test('A slowed intercept pauses under fire and hands over at the near line of the chosen fleet',()=>{
+ const {g,f}=theatre()
+ const e=stageBattle(g,12,{x:f.x,z:f.z-630})
+ const lead=g.ships.find(s=>s.conflict===e.id&&s.faction===1)
+ assert.ok(lead)
+ issue(g,'intercept',e.id)
+ checkTravel(g,quiet)
+ assert.ok(g.fast&&!g.course.departing)
+ const other=spawn(g,1,f.x+180,f.z+40,3)
+ checkTravel(g,quiet)
+ assert.ok(!g.fast&&g.course&&!g.course.departing)
+ simulate(g,.03,quiet,sound)
+ assert.ok(g.course,'A different patrol does not count as the target fleet')
+ f.underFireUntil=g.t+8
+ checkTravel(g,quiet)
+ assert.ok(!g.course&&g.pausedBattle)
+ issue(g,'intercept',e.id)
+ Object.assign(lead,{x:f.x,z:f.z-207})
+ const notes=[]
+ simulate(g,.03,msg=>notes.push(msg),sound)
+ assert.ok(!g.course&&!g.fast&&!g.pausedBattle&&f.sail===0)
+ assert.ok(dist(f,e)>500&&other.conflict!==e.id)
+ assert.ok(notes.some(s=>s.includes('Arrived')))
+})

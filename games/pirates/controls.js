@@ -186,6 +186,7 @@ export function commands({g,s,p,b,l,aiming,hero,fight,crossing,defence,boatTarge
   if(g.loot.some(q=>q.collected==null&&dist(q,s)<500))bind('y',15,'chest','Loot')
   if(g.course&&(g.course.portId!=null||g.course.conflict!=null||g.course.relief!=null))
    bind('6',10,'sail',g.fast?'Slow':g.course.departing?'Stay slow':'Sail ×5')
+  else if(!g.course&&g.pausedBattle)bind('6',10,'sail','Resume')
   view()
  }
  if(hero&&!hero.mount&&!hero.swimming&&!riding&&!hero.stair&&!hero.onSteps&&!crossing){

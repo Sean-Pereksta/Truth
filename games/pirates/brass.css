@@ -244,7 +244,57 @@
 #hud :is(#tools,#controls) button.cmd:is(:active,.holding){
  background:linear-gradient(#997038,#613b22);border-color:#fee582
 }
-#hud #quick{top:calc(var(--inset) + 64px)}
+/* A raid and the battery menu share the right edge of the helm. Keep
+   the quick menu and its expanded list above the contextual launch. */
+#hud #helm-actions{top:calc(var(--inset) + 64px);right:var(--inset);display:flex;align-items:flex-end;flex-direction:column;gap:6px;z-index:3}
+#hud #quick:has([aria-expanded=true])+#send-boats{display:none}
+#hud #send-boats{
+ position:static;display:flex;align-items:center;text-align:left;gap:8px;min-height:46px;max-width:min(46vw,225px);
+ padding:6px 9px;background:linear-gradient(160deg,#17605e,#06293c);border:1px solid #ffd791ba;color:#fff2c6;
+ box-shadow:inset 0 0 0 2px #091c2d77,0 3px 8px #00132159
+}
+#send-boats .medallion{width:31px;flex:none}
+#send-boats>span{min-width:0}
+#send-boats b,#send-boats small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#send-boats small{color:#bdeadf;line-height:1.45;font-size:11px}
+#send-boats kbd{padding:2px 4px;background:#022033;border:1px solid #cea56877;font:600 11px system-ui;border-radius:4px}
+#hud #send-boats:is(:hover,:focus-visible){border-color:#ffdf90;filter:brightness(1.2)}
+#hud #send-boats:active{background:linear-gradient(#a9692b,#58391b)}
+#hud[data-input=touch] #send-boats kbd{display:none}
+@media(max-width:720px){
+ #hud #send-boats{gap:4px;padding:4px}
+ #send-boats .medallion{width:23px}
+ #send-boats b{font-size:11px}
+ #send-boats small{font-size:10px}
+}
+@media(max-width:720px) and (min-height:456px){
+ #hud #send-boats{margin-top:55px}
+ #hud #compass{width:max-content;max-width:94vw;padding-inline:12px}
+ #hud #compass small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #hud:not(.training) #callout{top:max(153px,22%)}
+ #hud:not(.training):has(#send-boats:not([hidden])) #callout:not(:empty){
+  left:var(--inset);transform:none;top:calc(var(--inset) + 153px);max-width:calc(54vw - 24px);
+  padding:6px 9px;text-align:center;white-space:normal
+ }
+}
+@media(min-width:378px) and (max-width:720px){
+ #hud[data-input=touch] #controls{max-width:calc(100% - 140px)}
+ #hud[data-input=touch] #controls:has(.cmd:nth-child(9)) button.cmd{flex-basis:17%;min-width:44px}
+}
+@media(max-width:377px){
+ #hud[data-input=touch] #controls:has(.cmd:nth-child(9)) button.cmd{flex-basis:26%}
+ #hud #bars .vessel{gap:3px}
+ #hud #bars .vessel b{font-size:12px}
+ #hud #bars .vessel .helm-icon{width:15px}
+}
+@media(max-width:349px){#hud #bars .vessel .helm-icon{display:none}}
+@media(min-width:560px) and (max-width:860px) and (max-height:455px){
+ #hud[data-input=touch] #combat:not(:empty){left:calc(50% + 62px);max-width:calc(100% - 148px)}
+}
+@media(min-width:595px) and (max-width:720px) and (max-height:455px){
+ #hud[data-input=touch] #controls button.cmd,
+ #hud[data-input=touch] #controls:has(.cmd:nth-child(9)) button.cmd{flex:1 1 44px;width:46px;min-width:44px;height:43px}
+}
 #hud #quick>button{padding:4px 10px;display:inline-flex;gap:5px;align-items:center;min-height:36px}
 #quick>button:before{margin:0}
 #quick>button .medallion{width:25px}
@@ -264,7 +314,6 @@
 #hud #markers .sea-tag.salvage small{color:#f3dea6}
 @media(max-width:720px){#hud #markers .sea-tag,#hud #markers .sea-tag small{font-size:10px}}
 #hud #markers button:hover{filter:brightness(1.2)}
-#hud #send-boats{background:linear-gradient(160deg,#17605e,#06293c);border:1px solid #ffd791ba;color:#fff2c6;box-shadow:inset 0 0 0 2px #091c2d77}
 #hud #move button{border:1px solid #e1bd779e;box-shadow:inset 0 0 0 3px #05213293;background:linear-gradient(155deg,#205264d1,#082131dc);color:#ffdfa6}
 #hud #move button:active{background:#70532e}
 #hud[data-input=touch] :is(#controls,#tools) button.cmd{grid-template-columns:auto}
@@ -276,7 +325,7 @@
  #hud #tools button.cmd{height:43px;min-width:35px;padding:3px 5px}
  #hud #controls button.cmd{min-width:48px;height:48px;padding:1px 4px}
  #hud #combat:not(:empty){font-size:12px;padding:5px 8px}
- #hud #quick{top:calc(var(--inset) + 56px)}
+ #hud #helm-actions{top:calc(var(--inset) + 56px)}
  #hud #combat:not(:empty){bottom:calc(var(--base) + 61px)}
  #hud #quick>button{font-size:12px;padding:2px 5px}
  #hud #bars .stores{font-size:11px}
@@ -293,7 +342,7 @@
  #hud #tools button.cmd,#hud[data-input=touch] #tools button.cmd{grid-template-columns:auto;min-width:25px;padding:0 3px;width:auto;flex:1}
  #hud #tools .cmd .verb,#hud[data-input=touch] #tools .cmd .verb{font-size:9px}
  #hud #tools .cmd:not(:has(.cap)) .verb{display:block}
- #hud #quick{top:calc(var(--inset) + 54px)}
+ #hud #helm-actions{top:calc(var(--inset) + 54px)}
  #hud #controls,.destination{max-width:calc(100% - 12px)}
  #hud #controls button.cmd{min-width:min(61px,17vw);height:46px;flex:1;padding-inline:3px}
  #hud #controls .cmd .verb{font-size:10px}
