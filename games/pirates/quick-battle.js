@@ -25,7 +25,7 @@ export function quickBattle(g,id){
  // Start to one side of the centreline, so both battle lines can be seen
  // clear of the masts. Choose deep water behind the last rank of sails.
  const back=Math.max(...g.ships.filter(s=>s!==f&&active(s)&&hostile(g,s)).map(s=>s.z-event.z))
- const start={x:event.x-86,z:event.z+back+115}
+ const start={x:event.x-86,z:event.z+back+103}
  Object.assign(f,start,{speed:9,sail:1,a:bearing(start,event),assault:24})
  acquire(g,'osprey')
  g.quickBattle={id,title:choice.label,ships:event.count,event:event.id}

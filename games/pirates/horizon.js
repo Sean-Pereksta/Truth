@@ -66,7 +66,7 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
    }
    if(root.userData.detail===2)frameBattery(root,camera,renderer.domElement?.height)
    if(root.userData.detail===1)renderGunRoom(root,s,time,gunRoom?camera.position:null)
-   if(visible.length>8&&root.userData.detail===1)horizon.batteries?.draw(root,hidden)
+   if(visible.length>8&&root.userData.detail===1)horizon.batteries?.draw(root,hidden,frustum)
    if(distant)horizon.draw(root,s,time,null,frustum)
    if(batch){
     const watch=root.userData.watchNode

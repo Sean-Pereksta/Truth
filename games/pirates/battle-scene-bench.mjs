@@ -28,17 +28,20 @@ Object.assign(globalThis,{
 // Walk the visible scene and update skeletons that survive mesh culling.
 // Count individual meshes, not GPU calls or shadow passes.
 const frustum=new Frustum(),projection=new Matrix4()
-let meshes,skinned
+let meshes,skinned,powder,batteries
 const renderer={
  shadowMap:{},setPixelRatio:quiet,setSize:quiet,
  render(scene,camera){
-  scene.updateMatrixWorld()
+  // drawFleet can already have updated the scene for the watch batch.
+  if(scene.matrixWorldAutoUpdate)scene.updateMatrixWorld()
   camera.updateMatrixWorld()
   frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
-  meshes=skinned=0
+  meshes=skinned=powder=batteries=0
   scene.traverseVisible(v=>{
    if(!v.isMesh||!v.material.visible||v.frustumCulled&&!frustum.intersectsObject(v))return
    meshes++
+   if(v.name==='Salt spray and gunpowder')powder+=v.geometry.instanceCount
+   if(v.name==='Fleet battery')batteries+=v.count
    if(v.isSkinnedMesh){skinned++;v.skeleton.update()}
   })
  }
@@ -63,13 +66,13 @@ for(let i=0;i<240;i++){
  const draw=performance.now()
  w.draw(dt,c,[])
  const end=performance.now()
- if(i>=30)samples.push([end-start,draw-start,end-draw,meshes,skinned])
+ if(i>=30)samples.push([end-start,draw-start,end-draw,meshes,skinned,powder,batteries])
  peakBalls=Math.max(peakBalls,g.balls?.length||0)
  peakTargets=Math.max(peakTargets,g.ships.reduce((n,s)=>n+watchTargets(s).length,0))
 }
 console.log({ships:event.count,crew:event.crew,peakBalls,peakTargets,frames:samples.length})
 const summary={}
-for(const [i,name] of ['cpuMs','simulationMs','sceneMs','meshes','skinned'].entries()){
+for(const [i,name] of ['cpuMs','simulationMs','sceneMs','meshes','skinned','powder','batteries'].entries()){
  const x=samples.map(s=>s[i]).sort((a,b)=>a-b)
  const mean=x.reduce((a,b)=>a+b)/x.length
  summary[name]={mean:+mean.toFixed(3),p95:+x[Math.floor(x.length*.95)].toFixed(3)}

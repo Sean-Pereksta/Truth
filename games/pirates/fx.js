@@ -493,7 +493,20 @@ export function createFX(scene,g={}) {
       }
     }
   }
-  function update(dt,time,ships){
+  const view=new T.Frustum(),projection=new T.Matrix4(),bounds=new T.Sphere();
+  function upload(buffer,size){
+    buffer.clearUpdateRanges();
+    buffer.addUpdateRange(0,size);
+    buffer.needsUpdate=true;
+  }
+  function update(dt,time,ships,camera){
+    // Keep all trajectories alive, but pack only visible, active sprites
+    // into this viewport's upload. A camera turn can reveal them again.
+    let shown=0;
+    if(camera){
+      camera.updateMatrixWorld();
+      view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    }
     dt=Math.min(.12,dt);
     waves.update(dt,time)
     if(dt>0) hazards(dt,time,ships);
@@ -509,7 +522,7 @@ export function createFX(scene,g={}) {
         particles[i]=particles[--active]; particles[active]=p; continue;
       }
       const f=Math.max(0,p.age/p.life), size=1+p.grow*f;
-      if(p.age<0){data[i*14+13]=0;++i;continue}
+      if(p.age<0){++i;continue}
       p.v.multiplyScalar(1/(1+p.drag*dt));
       p.v.y+=p.accel*dt;
       p.p.addScaledVector(p.v,dt);
@@ -520,7 +533,6 @@ export function createFX(scene,g={}) {
           emit(FOAM,offset,vector.set(0,0,0),.61,foam,.66,.66,.91,3.66)
         }
         p.age=p.life
-        data[i*14+13]=0
         ++i;continue
       }
       if(p.type===FOAM)p.p.y=surface(g,p.p.x,p.p.z,time)+.147
@@ -530,7 +542,12 @@ export function createFX(scene,g={}) {
         pos.applyMatrix4(p.parent.matrixWorld);
         dir.transformDirection(p.parent.matrixWorld);
       }
-      let idx=i*14;
+      if(camera){
+        bounds.center.copy(pos);
+        bounds.radius=.71*Math.max(p.w,p.h)*size;
+        if(!view.intersectsSphere(bounds)){++i;continue}
+      }
+      const idx=shown++*14;
       pos.toArray(data,idx); dir.toArray(data,idx+3);
       data[idx+6]=p.w*size; data[idx+7]=p.h*size;
       data[idx+8]=p.angle+p.spin*p.age; data[idx+9]=p.type;
@@ -540,9 +557,9 @@ export function createFX(scene,g={}) {
       data[idx+13]=tone*p.a*(1-f*f);
       ++i;
     }
-    geometry.instanceCount=active;
-    mist.visible=active>0;
-    if(active) stream.needsUpdate=true;
+    geometry.instanceCount=shown;
+    mist.visible=shown>0;
+    if(shown)upload(stream,shown*14);
     for(let i=0;i<count;){
       const c=timber[i];
       c.age+=dt;
@@ -581,7 +598,7 @@ export function createFX(scene,g={}) {
     }
     chips.count=count;
     chips.visible=count>0;
-    if(count){ chips.instanceMatrix.needsUpdate=true; chips.instanceColor.needsUpdate=true; }
+    if(count){upload(chips.instanceMatrix,count*16);upload(chips.instanceColor,count*3)}
   }
   return {burst,update};
 }

@@ -347,12 +347,14 @@ function color(n){
 // also handles the degenerate triangles along torn edges (zero normal).
 function faceNormals(geometry){
   const p=geometry.attributes.position.array,n=new Float32Array(p.length);
-  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
   for(let i=0;i<p.length;i+=9){
-    b.fromArray(p,i+3);
-    a.fromArray(p,i).sub(b);
-    c.fromArray(p,i+6).sub(b).cross(a).normalize();
-    c.toArray(n,i);c.toArray(n,i+3);c.toArray(n,i+6);
+    const ax=p[i]-p[i+3],ay=p[i+1]-p[i+4],az=p[i+2]-p[i+5];
+    const cx=p[i+6]-p[i+3],cy=p[i+7]-p[i+4],cz=p[i+8]-p[i+5];
+    const x=cy*az-cz*ay,y=cz*ax-cx*az,z=cx*ay-cy*ax;
+    const scale=1/(Math.sqrt(x*x+y*y+z*z)||1);
+    n[i]=n[i+3]=n[i+6]=x*scale;
+    n[i+1]=n[i+4]=n[i+7]=y*scale;
+    n[i+2]=n[i+5]=n[i+8]=z*scale;
   }
   geometry.setAttribute('normal',new T.BufferAttribute(n,3));
 }
@@ -374,13 +376,29 @@ function staticSurface(map,lit){
 const lightsKey=Symbol('lanterns')
 // One static batch for fittings, one for lamps and a separate perforable skin.
 function batch(){
-  let pos=[],rgb=[],uv=[];
+  // Append to typed buffers. Large batteries used to grow three JS arrays
+  // and then copy every number again at the end of a detail transition.
+  let pos,rgb,uv,count=0;
+  function grow(old,size){
+    const buffer=new Float32Array(size);
+    if(old)buffer.set(old);
+    return buffer;
+  }
+  function vertex(p,col){
+    const i=count++*3;
+    pos[i]=p[0];pos[i+1]=p[1];pos[i+2]=p[2];
+    rgb[i]=col.r;rgb[i+1]=col.g;rgb[i+2]=col.b;
+  }
   function quad(a,b,c,d,n,u=.22,v=.12,x=0,y=0){
-    let col=color(n);
-    for(const p of [a,b,d,b,c,d]){
-      pos.push(p[0],p[1],p[2]); rgb.push(col.r,col.g,col.b);
+    if(!pos||count*3===pos.length){
+      const size=count?count*2:192;
+      pos=grow(pos,size*3);rgb=grow(rgb,size*3);uv=grow(uv,size*2);
     }
-    uv.push(x,y,x+u,y,x,y+v,x+u,y,x+u,y+v,x,y+v);
+    const col=color(n),i=count*2;
+    vertex(a,col);vertex(b,col);vertex(d,col);
+    vertex(b,col);vertex(c,col);vertex(d,col);
+    uv[i]=uv[i+4]=uv[i+10]=x;uv[i+2]=uv[i+6]=uv[i+8]=x+u;
+    uv[i+1]=uv[i+3]=uv[i+7]=y;uv[i+5]=uv[i+9]=uv[i+11]=y+v;
   }
   function box(x,y,z,w,h,l,n){
     const a=x-w/2,b=x+w/2,c=y-h/2,d=y+h/2,e=z-l/2,f=z+l/2;
@@ -408,22 +426,22 @@ function batch(){
     }
   }
   function mesh(parent,map=timber,lit=true,extra={},instances=0,baked=false){
-    if(!pos.length)return;
+    if(!count)return;
     let g=new T.BufferGeometry();
-    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-    g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
-    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    g.setAttribute('position',new T.BufferAttribute(pos.slice(0,count*3),3));
+    g.setAttribute('color',new T.BufferAttribute(rgb.slice(0,count*3),3));
+    g.setAttribute('uv',new T.BufferAttribute(uv.slice(0,count*2),2));
     faceNormals(g);
     const Mat=lit?T.MeshLambertMaterial:T.MeshBasicMaterial;
     const material=baked?staticSurface(map,lit):new Mat({side:T.DoubleSide,vertexColors:true,map,...extra});
     const m=instances?new T.InstancedMesh(g,material,instances):new T.Mesh(g,material);
     if(instances)g.addEventListener('dispose',()=>m.dispose());
     parent.add(m);m.receiveShadow=true;
-    pos=[];rgb=[];uv=[];
+    count=0;
     return m;
   }
   const baked=(parent,map,lit)=>mesh(parent,map,lit,null,0,true)
-  return {quad,box,rod,mesh,baked,count:()=>pos.length/3};
+  return {quad,box,rod,mesh,baked,count:()=>count};
 }
 // Keep both flags legible from the helm and alongside. The stern staff
 // sits beyond the rail so it never intrudes on a sailor's path.
@@ -1047,9 +1065,9 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
           if(close)wall.rod([x,y+1.77,z],[x-side*.73,y+2.49,z],.095,tar,.108,5)
         }
       }
-      const m=wall.baked(group,weathered),g=m.geometry,p=g.attributes.position,uv=[];
-      for(let i=0;i<p.count;i++)uv.push(p.getZ(i)/L+.5,(p.getY(i)-keel)/(D-keel));
-      g.setAttribute('uv1',new T.Float32BufferAttribute(uv,2));
+      const m=wall.baked(group,weathered),g=m.geometry,p=g.attributes.position,uv=new Float32Array(2*p.count);
+      for(let i=0;i<p.count;i++){uv[2*i]=p.getZ(i)/L+.5;uv[2*i+1]=(p.getY(i)-keel)/(D-keel)}
+      g.setAttribute('uv1',new T.BufferAttribute(uv,2));
       data.masks.push({side,m});
     }
     if(close)data.guns.push({side,bank:guns.baked(group),segments});

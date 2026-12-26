@@ -515,7 +515,10 @@ export function firearms(g,w,c,fx,melee,note){
    if(h.equipped.reloadLeft>0)return
    if(!h.equipped.rounds){note('Empty · R to reload');return false}
   }else if(readyAt>g.t)return
-  h.pull=h.aiming&&h.aimTime>.15?.04:h.weapon?.clip?.085:.21
+  // A press during the raise waits only for the remaining motion and
+  // lock time. Keep the faster clip action and the hip-fire delay.
+  const delay=h.weapon?.clip?.085:.21
+  h.pull=h.aiming?Math.min(delay,.04+Math.max(0,.15-(h.aimTime||0))):delay
   return true
  }
  function reloadWeapon(h){

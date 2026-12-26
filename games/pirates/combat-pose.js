@@ -1,6 +1,6 @@
 import * as T from '../stonefall/three.module.js'
 import {captainArm} from './tailor.js'
-import {weaponModel,wearGear} from './gear.js'
+import {weaponModel,wearGear,sightHeight} from './gear.js'
 import {bladePose,cut} from './fencing.js'
 import {clamp} from './voyage.js'
 
@@ -178,7 +178,7 @@ function cameraRig(scene){
  return rig
 }
 export function firstPersonWeapon(camera,scene,h,t){
- const visible=h?.weapon&&!(h.climb?.p<1)&&!h.swimming&&!h.mount&&!h.stair&&!h.swing&&h.action!=='repair'&&h.action!=='load'
+ const visible=h?.weapon&&!(h.aiming&&h.weapon.scope&&!h.reload)&&!(h.climb?.p<1)&&!h.swimming&&!h.mount&&!h.stair&&!h.swing&&h.action!=='repair'&&h.action!=='load'
  let rig=views.get(scene)
  if(!visible){if(rig)rig.root.visible=false;return}
  if(!rig)rig=cameraRig(scene)
@@ -196,13 +196,17 @@ export function firstPersonWeapon(camera,scene,h,t){
  }
  const m=rig.model
  if(w.capacity&&!h.charging&&!h.guarding&&!h.attack){
-  const aim=h.aiming&&!h.reload?smooth(h.aimTime/.18):0
+  const aim=h.aiming&&!h.reload?smooth((h.aimTime||0)/.15):0
   const kick=h.action==='fire'?sin(clamp(h.phase*2.4)*PI):0
   const loading=h.action==='reload'?sin(h.phase*PI):0
   const d=w.type==='pistol'?.44:.37
-  const sway=sin(t*2.6)*w.sway*.004
-  m.position.set(.172*(1-aim)-.12*loading,-.128+.079*aim+.04*loading+sway,-d-.044+.064*kick)
-  m.rotation.set(.09*kick-.011*aim+.81*loading+sway,.29*(1-aim),.29*loading,'YXZ')
+  // Align both sights with the camera. Recoil comes back into the shoulder
+  // and pivots around the bead so the muzzle never climbs over the target.
+  const hip=1-aim,sway=hip*sin(t*2.6)*w.sway*.004
+  const eye=sightHeight(w),rest=w.scope?.215:Math.max(.128,eye+.012)
+  const rise=.046*kick
+  m.position.set(.172*hip+.11*loading,-eye-(rest-eye)*hip+sway-rise*w.barrel,-d-.044+.056*kick)
+  m.rotation.set(rise+.65*loading+sway,.29*hip-.58*loading,.29*loading,'YXZ')
  }else if(!h.attack&&!h.charging&&!h.guarding&&!h.evade&&w.style==='sword'){
   // Keep the broad face of the blade in the lower quarter of the view.
   const sway=.005*sin(t*2.7)+.012*sin(t*10.9)*(h.move||0)

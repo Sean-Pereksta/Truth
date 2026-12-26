@@ -7,6 +7,13 @@ const models=new Map(),dressed=new WeakMap()
 const finish=new T.MeshStandardMaterial({vertexColors:true,roughness:.48,metalness:.22,side:T.DoubleSide})
 const walnut=0x824626,leather=0x542b21,brass=0xe5ad54,silver=0xcbdee5,steel=0x647f93,black=0x172130
 const gems=[0xb18f79,0x44c89b,0x388df9,0xab56ed,0xffbe35,0xe22842]
+const boreRadius=w=>w.weight>=5?.047:w.type==='musket'?.031:.026
+// Height of the clear sight line above the bore, in model metres. Include
+// the bell, incendiary bands and the Kraken's raised arms in the envelope.
+export function sightHeight(w){
+ const rim=boreRadius(w)*(w.pellets>1?2.61:w.burn?1.62:1.33)
+ return Math.max(rim,w.id==='kraken'?.136:0)+.035
+}
 function build(w,holstered=false){
  const positions=[],colors=[],normals=[],matrix=new T.Matrix4(),normalMatrix=new T.Matrix3()
  const pos=new T.Vector3(),normal=new T.Vector3(),color=new T.Color(),rotation=new T.Quaternion()
@@ -46,8 +53,8 @@ function build(w,holstered=false){
   stone(gem,x*side,y,z,.009,.013*scale,.013*scale)
  }
  if(w.capacity){
-  const long=w.type==='musket',L=w.barrel,flare=w.pellets>1,large=w.weight>=5
-  const bore=large?.047:long?.031:.026
+  const long=w.type==='musket',L=w.barrel,flare=w.pellets>1
+  const bore=boreRadius(w)
   if(long){
    box(wood,0,-.062,.195,.09,.118,.36,.13)
    box(trim,0,-.086,.37,.098,.125,.02,.13)
@@ -55,8 +62,7 @@ function build(w,holstered=false){
    box(metal,0,-.081,-L*.42,.015,.015,L*.91)
    if(w.rarity>1)for(const side of [-1,1])ornament(side,.046,-.061,.182,1.4)
    if(w.id==='rifle'||w.id==='blackwater'){
-    box(trim,0,.04,-.194,.04,.04,.024)
-    box(black,0,.052,-.184,.012,.016,.012)
+    box(trim,0,.036,-.194,.04,.018,.024)
     for(const z of [.47,.53,.59])tube(trim,0,0,-L*z,.044,.044,.009,half)
    }
   }else{
@@ -132,7 +138,25 @@ function build(w,holstered=false){
   tube(black,0,0,.019,bore*1.16,bore*1.29,.012,half)
   box(black,.038,.037,-.074,.022,.039,.014,.41)
   box(brass,.036,.012,-.069,.04,.017,.052)
-  box(trim,0,bore+.008,-L*.9,.012,.024,.028)
+  // Slung muskets share the same cached geometry as equipped ones.
+  if(!w.scope&&(long||!holstered)){
+   // An open rear notch with bright shoulders and a narrow brass bead.
+   // A short bridge straddles both tubes on double-barrelled pieces.
+   const eye=sightHeight(w),rear=-.105,front=-L*(flare?.977:.9)
+   const base=bore*1.1,tip=eye-.014
+   for(const z of [rear,front]){
+    box(black,0,base,z,w.capacity===2?bore*2.5:.044,.019,.032)
+   }
+   const seat=eye-.029
+   box(metal,0,(base+seat)/2,rear,.049,seat-base,.026)
+   box(trim,0,seat-.005,rear,.052,.003,.028)
+   for(const side of [-1,1]){
+    box(black,side*.018,(seat+eye)/2,rear,.011,eye-seat,.025)
+    box(trim,side*.018,eye,rear,.011,.004,.026)
+   }
+   box(black,0,(base+tip)/2,front,.011,tip-base,.024)
+   box(trim,0,tip-.004,front,.012,.009,.027)
+  }
   box(steel,.044,.035,-.016,.026,.089,.03,-.46)
   box(silver,.044,.069,-.043,.029,.026,.053)
   box(trim,0,-.078,-.046,.024,.013,.082)
