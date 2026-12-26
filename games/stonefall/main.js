@@ -241,6 +241,17 @@ function act(kind,argument){
 // sound and the kill feed at the contact frame of the local animation.
 function handleEvents(r,dt=0) {
   const {match,me,feedback}=r;
+  // Trigger mechanical sounds at the visible step, including resumed reloads.
+  for(const id of r.seats.ids){
+    const p=match.players[id], w=p.weapon;
+    if(!p.hp||p.reload==null||!(w===24||w===25))continue;
+    const key=id+'/'+w,prev=(r.loading??={})[key]??1;
+    const from=p.reload<prev?0:prev;
+    for(const [at,name] of w===25?[[.22,'ratchet'],[.52,'latch'],[.79,'bolt']]:[[.3,'drawArrow'],[.81,'nock']]){
+      if(from<at&&p.reload>=at)sound.play(name);
+    }
+    r.loading[key]=p.reload;
+  }
   for(const e of match.events){
     const announce=r.history.event(match,e);
     if(announce)e.announce=announce;
@@ -288,7 +299,9 @@ function handleEvents(r,dt=0) {
     if(match.crystals&&e.type==='impact'&&e.damage>0){
       // A crystal breaking is a team-wide cue, including at the far spawn.
       sound.play(e.hp?'crystal':'shatter',{distance:e.hp?distance:Math.min(6,distance),pan});
-    }else if((e.type==='shot'&&(self||e.weapon!==13))||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});
+    }else if(e.type==='pickup')sound.play(e.weapon===29?'catch':'pickup',{distance,pan});
+    else if(e.type==='impact'&&e.material)sound.play(e.material,{distance,pan});
+    else if((e.type==='shot'&&(self||e.weapon!==13))||e.type==='impact')sound.play(e.type,{weapon:e.weapon,distance,pan});
     if(e.type==='hit'&&e.weapon>=6)sound.play('impact',{weapon:e.weapon,distance,pan});
     if(e.type==='hit' || e.type==='kill'){
       if(self)sound.play(e.type,{headshot:e.headshot});
@@ -318,6 +331,7 @@ function advance(r,dt){
     predict(r,input,dt,performance.now());
     const drawing=input.charge&&(me.weapon===24||(match.stats(me).speed?input.aim:!input.aim));
     if(!r.countdown&&!match.over&&me.hp&&!me.climb&&!me.guard&&!me.cooldown&&!r.paused&&
+        ![22,24,25,26,29,30].includes(me.weapon)&&
         (input.fire&&!drawing||r.drawing&&!input.fire)&&!(r.predictedUntil>view.clock)){
       view.effect({type:'shot',weapon:me.weapon,by:me.id,swing:0,swingMs:440});
       r.predictedWeapon=me.weapon;r.predictedUntil=view.clock+.19;

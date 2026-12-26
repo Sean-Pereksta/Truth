@@ -14,9 +14,14 @@ import {SPENT_CAP} from './rebound.js';
 const numeric='stamina slide climbProgress landing noise guard active abilityTime charge perfect shots hits objectiveTime captures revives climbs distance bosses waves obols downed reviveProgress emergency maxHp help upgrade chill earned axes refill slideCooldown'.split(' ');
 const limits={axes:2,refill:30,climbProgress:1,chill:2,slideCooldown:1.45};
 const hpIndex=numeric.indexOf('maxHp');
+const styles=[null,'light','heavy','throw','bash','counter','thrust'];
+const surfaces=[null,'wood','stone','dirt','shield','metal','slam'];
+// Keep the numeric diff mask below 32 bits. Gear changes independently.
+const gear=p=>[p.javelin??1,p.boomerang??1,p.hook??1,milli(p.reload??1),
+  milli(p.pickup||0),p.pickupWeapon??-1,Math.max(0,styles.indexOf(p.strikeStyle)),milli(p.windup||0)];
 const extra=(p,ladders)=>[numeric.map(k=>round(p[k]??(k==='maxHp'?BASE_HP:0))),Boolean(p.crouch),Boolean(p.climb),
   Boolean(p.grounded),p.weaponKills.slice(),cleanBuild(p),p.relic||'',p.blessings?.slice()||[],p.prompt||'',p.reward||'',
-  p.climb?.ladder ? ladders.indexOf(p.climb.ladder) : -1];
+  p.climb?.ladder ? ladders.indexOf(p.climb.ladder) : -1,gear(p)];
 const undead=(z,time)=>[z.id,z.kind,z.name,z.hp,z.maxHp,z.scale,z.boss,z.hidden,z.action,z.phase,
   ...[z.x,z.y,z.z,radians(z.yaw),z.speed,z.climbProgress,z.noise,z.head,z.wind,z.rush,z.stun,
     Math.max(0,z.actionUntil-time),z.chill].map(x=>milli(x||0))];
@@ -54,8 +59,11 @@ export function pack(match, events = [], countdown = 0) {
     ...(match.mode==='infected'&&{outbreak:match.players.map(p=>[p.strain||0,round(p.morph||0),round(p.rally||0),!!p.veiled])}),
     ...(match.gates && {gates:gateState(match)}),
     ...(match.crystals && {crystals:match.crystals.map(c=>[c.hp,milli(c.lastHit)])}),
+    ...(match.drops?.length&&{drops:match.drops.map(b=>[b.id,b.owner,b.weapon,
+      milli(b.x),milli(b.y),milli(b.z),milli(b.vx||0),milli(b.vy||0),milli(b.vz||0),!!b.rest,!!b.stuck])}),
+    ...(match.projectiles.some(s=>s.returning)&&{returns:match.projectiles.filter(s=>s.returning).map(s=>s.id)}),
     ...(match.spent.length && {spent:match.spent.map(b=>[
-      b.id,b.owner,b.weapon,milli(b.x),milli(b.y),milli(b.z),milli(b.left)
+      b.id,b.owner,b.weapon,milli(b.x),milli(b.y),milli(b.z),milli(b.left),...(b.stuck?[milli(b.vx||0),milli(b.vy||0),milli(b.vz||0)]:[])
     ])}),
     extra:match.players.map(p=>extra(p,match.map.ladders)),state:snapshotState(match),
     undead:match.zombies.map(z=>undead(z,match.time)),zstate:match.zstate?structuredClone(match.zstate):null,
@@ -80,7 +88,7 @@ export function pack(match, events = [], countdown = 0) {
       const data=[e.type, e.by, e.weapon, milli(e.x), milli(e.y), milli(e.z),
         e.target ?? -1, Number(!!e.headshot), e.damage ?? 0, e.hp ?? 0, e.streak ?? 0];
       if(e.swing!=null)data.push(e.swing,e.swingMs);
-      else if(e.parry||e.broken||e.lava)data.push(e.lava?3:e.parry?1:2);
+      else if(e.material||e.parry||e.broken||e.lava)data.push((e.lava?3:e.parry?1:e.broken?2:0)+4*Math.max(0,surfaces.indexOf(e.material)));
       return data;
     }),
   };
@@ -107,11 +115,11 @@ function validPlayer(p, last, maxHp) {
 }
 
 function validEvent(e, last) {
-  const swing=Array.isArray(e)&&e[0]==='shot'&&e[1]<100&&weaponSlot(e[2])===2;
-  const marked=row(e,12)&&(e[0]==='impact'&&int(e[11],1,2)||e[0]==='kill'&&e[11]===3);
-  if (!marked&&!row(e, swing?13:11) || !['shot', 'hit', 'impact', 'spawn', 'kill', 'purchase'].includes(e[0])) return false;
+  const swing=Array.isArray(e)&&e[0]==='shot'&&e[1]<100&&(weaponSlot(e[2])===2||row(e,13)&&[22,29,30].includes(e[2]));
+  const marked=row(e,12)&&(e[0]==='impact'&&int(e[11],1,4*surfaces.length-2)&&e[11]%4!==3||e[0]==='kill'&&e[11]===3);
+  if (!marked&&!row(e, swing?13:11) || !['shot', 'hit', 'impact', 'spawn', 'kill', 'purchase', 'pickup'].includes(e[0])) return false;
   if (swing && (!int(e[11],0,e[2]===SPEAR?0:2) || !int(e[12],100,e[2]===SPEAR?1100:520))) return false;
-  const needsTarget = e[0] !== 'shot' && e[0] !== 'impact';
+  const needsTarget = !['shot','impact','pickup'].includes(e[0]);
   return int(e[1], 0, last) && weapon(e[2]) && coord(e[3]) && altitude(e[4]) &&
     coord(e[5]) && int(e[6], needsTarget ? 0 : -1, last) && int(e[7], 0, 1) &&
     int(e[8], 0, 9999) && int(e[9], 0, 9999) && stat(e[10]);
@@ -121,7 +129,7 @@ const str=x=>typeof x==='string'&&x.length<=180;
 const flag=x=>typeof x==='boolean';
 const list=(a,n,ok)=>row(a,n)&&Array.from(a).every(ok);
 function validExtra(a,ladders){
-  return row(a,11)&&int(a[10],-1,a[2]?(ladders?.length??0)-1:-1)&&
+  return row(a,12)&&row(a[11],8)&&a[11].every((v,i)=>int(v,i===5?-1:0,[1,1,1,1000,500,30,styles.length-1,1000][i]))&&int(a[10],-1,a[2]?(ladders?.length??0)-1:-1)&&
     list(a[0],numeric.length,(x,i)=>between(x,0,limits[numeric[i]]??1e8))&&
     flag(a[1])&&flag(a[2])&&flag(a[3])&&list(a[4],WEAPONS.length,stat)&&
     str(a[6])&&Array.isArray(a[7])&&a[7].length<=4&&a[7].every(str)&&str(a[8])&&str(a[9]);
@@ -207,6 +215,8 @@ function unpackPlayer(m,i,extra,target){
   const p=m.players[i], previous=p.climb, completed=p.climbs;
   if(track>=0)climb={kind:'ladder',ladder:m.map.ladders[track]};
   numeric.forEach((k,j)=>p[k]=nums[j]);
+  const [javelin,boomerang,hook,reload,pickup,pickupWeapon,style,windup]=extra[11];
+  Object.assign(p,{javelin,boomerang,hook,reload:reload/1000,pickup:pickup/1000,pickupWeapon,strikeStyle:styles[style],windup:windup/1000});
   Object.assign(p,cleanBuild(build),{crouch,climb,grounded,weaponKills,relic,blessings,prompt,reward});
   if(p.perk)p.passives=traits(0);
   // A completed pull increments climbs. A drop cancels the pose immediately.
@@ -279,10 +289,21 @@ function validFrame(f, match) {
   }
   for (const e of f.events) if (!validEvent(e, max)||badId(e[1])||badId(e[6])) return false;
   const ids = new Set();
+  if(f.drops!==undefined){
+    if(!Array.isArray(f.drops)||f.drops.length>3*(last+1))return false;
+    for(const b of f.drops){
+      if(!row(b,11)||!int(b[0],1,1000000)||ids.has(b[0])||!int(b[1],0,last)||
+         ![22,26,29].includes(b[2])||!coord(b[3])||!altitude(b[4])||!coord(b[5])||
+         !b.slice(6,9).every(velocity)||!flag(b[9])||!flag(b[10]))return false;
+      ids.add(b[0]);
+    }
+  }
+  if(f.returns!==undefined&&(!Array.isArray(f.returns)||f.returns.length>f.projectiles.length||
+    !f.returns.every(id=>f.projectiles.some(s=>Array.isArray(s)&&s[0]===id&&[29,30].includes(s[2])))))return false;
   if(f.spent!==undefined){
     if(!Array.isArray(f.spent)||f.spent.length>SPENT_CAP)return false;
     for(const b of f.spent){
-      if(!row(b,7)||!int(b[0],1,1000000)||ids.has(b[0])||!int(b[1],0,last)||
+      if(!(row(b,7)||row(b,10)&&b.slice(7).every(velocity))||!int(b[0],1,1000000)||ids.has(b[0])||!int(b[1],0,last)||
           !weapon(b[2])||(!WEAPONS[b[2]].speed&&b[2]!==26)||!coord(b[3])||!altitude(b[4])||
           !coord(b[5])||!int(b[6],0,1140))return false;
       ids.add(b[0]);
@@ -305,7 +326,10 @@ function unpackEvent([type, by, weapon, x, y, z, target, headshot, damage, hp, s
   if (type === 'hit'||type==='impact'&&(damage||hp)) Object.assign(event, {damage, hp});
   if (type === 'kill') event.streak = streak;
   if(swingMs!=null)Object.assign(event,{swing,swingMs});
-  else if(swing!=null)event[['','parry','broken','lava'][swing]]=true;
+  else if(swing!=null){
+    if(swing%4)event[['','parry','broken','lava'][swing%4]]=true;
+    if(swing>=4)event.material=surfaces[swing>>2];
+  }
   return event;
 }
 
@@ -399,13 +423,17 @@ export class Replica {
       return body;
     });
     const previous = new Map(m.projectiles.map(s => [s.id, s]));
+    m.drops=(frame.drops||[]).map(([id,owner,weapon,x,y,z,vx,vy,vz,rest,stuck])=>({
+      id,owner,weapon,x:x/1000,y:y/1000,z:z/1000,vx:vx/1000,vy:vy/1000,vz:vz/1000,rest,stuck}));
     const debris=new Map(m.spent.map(s=>[s.id,s]));
-    m.spent=(frame.spent||[]).map(([id,owner,weapon,x,y,z,left])=>{
+    m.spent=(frame.spent||[]).map(([id,owner,weapon,x,y,z,left,vx,vy,vz])=>{
       const body=debris.get(id)||{id,owner,weapon};
       const target={x:x/1000,y:y/1000,z:z/1000};
       if(snap||!debris.has(id))Object.assign(body,target);
       else this.targets.push({body,target});
       body.left=left/1000;
+      body.stuck=vx!=null;
+      if(body.stuck)Object.assign(body,{vx:vx/1000,vy:vy/1000,vz:vz/1000});
       return body;
     });
     m.projectiles = frame.projectiles.map(([id, owner, weapon, x, y, z, vx, vy, vz, left]) => {
@@ -413,7 +441,7 @@ export class Replica {
       const body = previous.get(id) || {};
       if (snap || !previous.has(id)) Object.assign(body, target);
       else this.targets.push({body, target});
-      return Object.assign(body, {id, owner, weapon, vx:vx/1000, vy:vy/1000, vz:vz/1000, left:left/1000});
+      return Object.assign(body, {id, owner, weapon, returning:!!frame.returns?.includes(id), vx:vx/1000, vy:vy/1000, vz:vz/1000, left:left/1000});
     });
     return true;
   }

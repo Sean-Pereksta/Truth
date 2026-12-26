@@ -219,6 +219,13 @@ function radar(ctx,match,me,yaw,memory) {
     ctx.rotate(tau/32);
   }
   ctx.restore();
+  for(const item of match.drops||[]){
+    if(item.owner!==me.id)continue;
+    const dx=item.x-me.x,dz=item.z-me.z,k=Math.min(scale,124/(Math.hypot(dx,dz)||1));
+    ctx.save();ctx.translate(dx*k,dz*k);ctx.rotate(Math.PI/4-yaw);
+    ctx.fillStyle='#ffe697';ctx.fillRect(-6,-6,12,12);
+    ctx.fillStyle='#362518';ctx.fillRect(-3,-3,6,6);ctx.restore();
+  }
   // Keep a last sighting fixed in world space. Sound conveys a bearing only.
   const hearing=me.active&&me.ability==='echo'?22:me.perk==='explorer'?16:11;
   const now=match.time;
@@ -487,12 +494,25 @@ export class HUD {
     const info=[match.mode==='infected'&&me.team&&me.shield?'Use · Change mutation':'',match.map.keep?keepLocation(me):'',s?me.obols+' obols':'',me.relic,me.blessings?.join(' + '),
       powerName?powerName+(me.active>0?' active':me.abilityTime>0?' '+Math.ceil(me.abilityTime)+'s':' ready'):''];
     label(this.statusLine,info.filter(Boolean).join('  ·  '));
-    const [early,late]=perfectWindow(me);
+    const [early,late]=me.weapon===24?[.8,me.active&&me.ability==='focus'?1.21:.96]:perfectWindow(me);
     const spec=match.map.keep?armory.get(me.weapon):weaponStats(me.kit,me.weapon);
     const ready=spec.speed?me.charge>=early&&me.charge<=late:me.charge>=Math.min(.74,.28+spec.cooldown*.35);
-    const actionHint=me.charge?(spec.speed?ready?'Perfect · release':me.weapon===24?'Drawing':'Focus':
-      ready?me.weapon===26?'Throw':'Heavy · release':'Windup'):me.weapon===22&&me.axes===0?'Refill · '+me.refill.toFixed(1)+'s':
-      me.weapon===25&&me.cooldown?'Reloading':'';
+    let recovery='',nearest=Infinity;
+    for(const item of match.drops||[]){
+      if(item.owner!==me.id)continue;
+      const dx=item.x-me.x,dz=item.z-me.z,d=Math.hypot(dx,dz,item.y-me.y);
+      if(d>=nearest)continue;
+      nearest=d;
+      const angle=Math.atan2(-dx,-dz)-look.yaw;
+      const direction=['↑','↖','←','↙','↓','↘','→','↗'][(Math.round(angle*4/Math.PI)%8+8)%8];
+      recovery=direction+' '+(item.weapon===22?'Axe':WEAPONS[item.weapon].name)+' · '+Math.round(d)+' m';
+    }
+    const actionHint=me.pickup?'Recovered · '+WEAPONS[me.pickupWeapon].name:me.windup?'Throw':
+      me.charge?(me.weapon===24&&me.charge>1.45?'Fatigue · release':spec.speed?ready?'Perfect · release':
+        me.weapon===24?'Drawing':me.weapon===22?'Throw':'Focus':
+        ready?me.weapon===26?'Throw':'Heavy · release':'Windup'):
+      me.weapon===25&&me.reload<1?(me.reload<.55?'Cocking':'Loading bolt'):
+      me.weapon===24&&me.reload<1?'Nocking':recovery;
     this.reticle.style.color=ready?gold:me.charge?'#83e2fc':'';
     const shop=match.map.keep&&me.prompt?.includes('Use ·');
     this.prompt.classList.toggle('rack',!!shop);
@@ -534,10 +554,19 @@ export class HUD {
       this.gearIcon.innerHTML=icon(match.map.keep&&me.weapon===SUNBREAK?'dawnMaul':weaponIcon(me.weapon));
       label(this.gearName,gear.name+(gear.tier?' · '+ranks[gear.tier]:''));
     }
-    if(me.weapon===22)label(this.gearName,spec.name+' · '+(me.axes??2)+'/2');
-    const power=me.weapon===22&&me.axes===0?1-me.refill/2.1:Math.max(0,1-me.cooldown/spec.cooldown);
+    if(me.weapon===22){
+      label(this.gearName,spec.name+' · '+(me.axes??2)+'/2');
+      if(this.gearIcon.children.length!==2)this.gearIcon.innerHTML=icon('throwingAxe').repeat(2);
+      for(let i=0;i<2;i++){
+        const axe=this.gearIcon.children[i];
+        axe.style.width='50%';axe.style.opacity=i<me.axes?'1':'.22';
+      }
+    }
+    const power=me.weapon===24||me.weapon===25?me.reload??1:
+      me.weapon===22&&!me.axes||me.weapon===26&&!me.javelin||me.weapon===29&&!me.boomerang||me.weapon===30&&!me.hook?
+      0:Math.max(0,1-me.cooldown/spec.cooldown);
     this.cooldown.style.transform='scaleX('+power+')';
-    this.weapon.classList.toggle('charging',me.cooldown>0);
+    this.weapon.classList.toggle('charging',power<1);
 
     this.prize=Math.max(0,this.prize-dt);
     this.marker=Math.max(0,this.marker-dt);

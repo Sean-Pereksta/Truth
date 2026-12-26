@@ -95,6 +95,7 @@ test('legacy touch input cannot widen a melee strike',()=>{
     const m=session();
     m.players[1].z=3;
     play(m,1,{weapon:2,yaw:.88,fire:true,assist});
+    play(m,12);
     assert.equal(m.players[1].hp,150);
   }
 });
@@ -174,7 +175,7 @@ test('attachment effects apply to all slots and persist on a launched projectile
       p.nextKit=presetCode((i+1)%6);
       m.equip(p);
       play(m,32,{weapon:(slot+1)%3});
-    }
+    }else play(m,12);
     assert.equal(q.hp,Math.max(0,150-Math.round(w.damage)));
   }
 });
@@ -196,6 +197,7 @@ test('custom range modifiers affect both travel lifetime and melee reach',()=>{
     p.cooldown=0;
     q.z=p.z-2.6;
     play(m,1,{weapon:2,fire:true});
+    play(m,12);
     assert.equal(q.hp<150,kit===long);
   }
 });
@@ -247,6 +249,7 @@ test('club only registers within reach and never across a barrier',()=>{
     const [p,q]=m.players;
     play(m,1,{weapon:2,fire:true});
     assert.equal(q.hp,150);
+    play(m,12);
     q.z=3;
     play(m,35,{weapon:2,fire:true});
     assert.equal(q.hp,blocked ? 150 : 150-WEAPONS[2].damage);
@@ -294,8 +297,10 @@ test('direction and focus select a swing on each swinging melee model without ch
     const event=m.events.find(e=>e.type==='shot');
     assert.equal(event.swing,swing);
     assert.equal(event.weapon,2+3*variant);
-    assert.equal(q.hp,150-m.stats(p).damage);
     assert.equal(p.cooldown,m.stats(p).cooldown);
+    assert.equal(q.hp,150);
+    play(m,12);
+    assert.equal(q.hp,150-m.stats(p).damage);
   }
 });
 
@@ -314,12 +319,14 @@ test('Spear reaches past clubs, hits only down the sightline and recovers after 
     play(m,1,{weapon:2,fire:true,aim:true,right:1,pitch});
     assert.equal(p.weapon,SPEAR);
     assert.equal(p.cooldown,spear.cooldown);
-    assert.equal(q.hp,hit?150-spear.damage:150);
+    assert.equal(q.hp,150);
     assert.equal(m.projectiles.length,0);
     const shot=m.events.find(e=>e.type==='shot');
     assert.equal(shot.swing,0);
     assert.equal(shot.swingMs,Math.round(spear.cooldown*960));
-    play(m,54,{fire:true,right:-1});
+    play(m,20);
+    assert.equal(q.hp,hit?150-spear.damage:150);
+    play(m,34,{fire:true,right:-1});
     assert.equal(p.shots,1);
     play(m,2,{fire:true,right:-1});
     assert.equal(p.shots,2);

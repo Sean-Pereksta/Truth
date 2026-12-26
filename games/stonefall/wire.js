@@ -41,7 +41,7 @@ export function expand(f,base){
   for(let i=0;i<f.extra.length;i++){
     if(!Array.isArray(base.extra[i])||!Array.isArray(base.extra[i][0]))return null;
     const data=f.extra[i],copy=base.extra[i].slice();
-    if(!Array.isArray(data)||data.length%2!==1||data.length>21)return null;
+    if(!Array.isArray(data)||data.length%2!==1||data.length>23)return null;
     copy[0]=restore(data[0],copy[0],copy[0].length);
     if(!copy[0])return null;
     for(let j=1;j<data.length;j+=2){

@@ -169,6 +169,24 @@ export class StatusEffects {
   }
 }
 
+const contactTint={wood:0xc8844c,metal:0xffcf70,shield:0xffe4a8,stone:0xc5bbaa,dirt:0xb8966c,slam:0xf1bc6c};
+function fissureMap(){
+  const c=document.createElement('canvas');c.width=c.height=256;
+  const ctx=c.getContext('2d');ctx.translate(128,128);
+  for(let i=0;i<11;i++){
+    ctx.rotate(2.4);ctx.strokeStyle='#401d0c';
+    let y=0;
+    for(let j=1;j<=7;j++){
+      ctx.beginPath();ctx.moveTo((j-1)*15,y);
+      y+=9*Math.sin(j*13.4+i*4.9);
+      ctx.lineTo(j*15,y);
+      if(j===4){ctx.moveTo(60,y);ctx.lineTo(72,y+9);ctx.lineTo(88,y+8);}
+      ctx.lineWidth=4-j*.5;ctx.stroke();
+    }
+  }
+  return new T.CanvasTexture(c);
+}
+
 export class ArenaView {
   constructor(canvas,settings) {
     this.settings=settings;
@@ -223,19 +241,24 @@ export class ArenaView {
       ...additive,side:T.DoubleSide,opacity:.75
     }),48);
     this.specks=pool(this.actors,new T.OctahedronGeometry(1),new T.MeshBasicMaterial({...additive}),256);
+    this.cracks=pool(this.actors,new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({
+      map:fissureMap(),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2
+    }),48);
     this.flashes=flash(this.actors);
     // Allocate the instance colour stream before compiling the program.
     // Otherwise its first real hit would produce a different shader key.
     const white=new T.Color(0xffffff);
     this.fx=new T.Group();
     this.actors.add(this.fx);
-    this.fx.add(this.flashes,this.flares,this.waves,this.specks,this.marker,
+    this.fx.add(this.cracks,this.flashes,this.flares,this.waves,this.specks,this.marker,
       this.status.mist,this.status.motes,...this.ordnance.batches);
     for(const particle of this.fx.children)particle.setColorAt(0,white);
     this.reactions=[];
     this.collapseAt=new Float64Array(LAST_UNDEAD+1);
     this.displaceX=new Float32Array(LAST_UNDEAD+1);
     this.displaceZ=new Float32Array(LAST_UNDEAD+1);
+    this.deflections=[];
+    this.restores=[];
     this.contacts=new Float32Array(LAST_UNDEAD+1);
     this.hitStop=new Float32Array(12);
     this.tmp=new T.Object3D();
@@ -250,6 +273,7 @@ export class ArenaView {
     this.clock=0;
     this.scale=1;
     this.attacks=new Float32Array(LAST_UNDEAD+1);
+    this.castTimes=new Float32Array(LAST_UNDEAD+1);
     this.strikes=[];
     this.falls=new Float32Array(LAST_UNDEAD+1);
     this.bumps=new Float32Array(12);
@@ -439,6 +463,7 @@ export class ArenaView {
     this.strikes.length=0;
     this.reactions.length=0;
     this.collapseAt.fill(0);
+    this.deflections.length=this.restores.length=0;
     this.contacts.fill(0);
     this.hitStop.fill(0);
     this.falls.fill(0);
@@ -457,6 +482,7 @@ export class ArenaView {
     if(e.type==='spawn'){
       this.falls[e.by]=this.attacks[e.by]=0;
       this.strikes[e.by]=null;
+      if(this.deflections)this.deflections[e.by]=this.restores[e.by]=null;
       if(this.reactions)this.reactions[e.by]=null;
       if(this.collapseAt)this.collapseAt[e.by]=0;
       if(this.hitStop&&e.by<this.hitStop.length)this.hitStop[e.by]=0;
@@ -470,8 +496,15 @@ export class ArenaView {
     if(e.type!=='hit' && e.type!=='impact') return;
     if(!Number.isFinite(e.x+e.y+e.z))return;
     const strike=this.strikes[e.by];
-    const melee=strike?.swing!=null&&strike.weapon===e.weapon&&this.attacks[e.by]>.82;
-    const delay=melee?strike.swingMs*.001*(e.weapon===SPEAR?.171:strike.swing===1?.39:.355):0;
+    const melee=strike?.swing!=null&&weaponSlot(e.weapon)===2&&strike.weapon===e.weapon&&this.attacks[e.by]>.15&&
+      !(e.weapon===26&&strike.swingMs===500&&strike.swing===0);
+    // The host has already advanced to the contact frame.
+    const delay=0;
+    if(e.type==='impact'&&e.target!=null&&this.deflections){
+      this.deflections[e.target]={at:this.clock,force:e.broken?1.6:.62};
+      if(e.parry)this.deflections[e.by]={at:this.clock,force:1.15,parried:true};
+    }
+    if(e.type==='hit'&&e.weapon===14&&this.restores)this.restores[e.by]=this.clock;
     if(e.type==='impact'&&e.damage>0)this.world?.impactGate?.(e.z,this.clock+delay);
     this.pulses??=[];
     if(this.pulses.length>=48)this.pulses.shift();
@@ -483,9 +516,10 @@ export class ArenaView {
   burst(q){
     const w=q.weapon,parry=q.type==='impact'&&q.target!=null;
     const heavy=w===4||w===5||w===8||w===17||w===20||w===23||q.broken||q.damage&&!q.hp;
-    const splinters=q.type==='impact'&&q.damage>0;
-    const crystal=splinters&&this.crystalSiege;
-    const tint=q.tint=q.broken?0xff8527:q.parry?0xfff7a3:parry?0xc9faff:crystal?0x66eeff:splinters?0xffb451:tintOf(w,q.by)??0xffdc81;
+    const splinters=q.material==='wood'||q.type==='impact'&&q.damage>0;
+    const crystal=splinters&&q.damage>0&&this.crystalSiege;
+    if(q.material==='slam'&&q.by<this.bumps.length)this.bumps[q.by]=1.6;
+    const tint=q.tint=q.broken?0xff8527:q.parry?0xfff7a3:contactTint[q.material]??(parry?0xc9faff:crystal?0x66eeff:splinters?0xffb451:tintOf(w,q.by)??0xffdc81);
     q.size=parry?1.18:heavy?1.39:q.type==='hit'?1:splinters?.89:.58;
     if(q.body||w!=null||splinters){
       q.motif=crystal?motif(9,false,false):motif(w,parry,splinters);
@@ -494,7 +528,7 @@ export class ArenaView {
       q.angle=(q.melee?-.18:.075)+.74*(Math.random()-.5);
     }
     q.floor=w===8||w===17||w===23;
-    q.lifetime=q.floor?.36:q.body?.19:.235;
+    q.lifetime=q.material==='slam'?.76:q.floor?.36:q.body?.19:.235;
     if(q.melee){
       this.hitStop[q.by]=heavy?.054:.032;
       this.contacts[q.by]=1;
@@ -511,13 +545,13 @@ export class ArenaView {
       this.bits.push({x:q.x,y:q.y,z:q.z,born:q.born,
         vx:Math.cos(a)*speed,vy:(Math.random()-(up?.14:.39))*7,vz:Math.sin(a)*speed,
         life:.09+Math.random()*(frost?.51:q.body?.14:.32),width:frost||splinters?.034:.016,
-        color:q.melee&&q.type==='hit'&&i%3===0?0xa42226:i%4===1?0xfff1cf:tint});
+        color:q.type==='hit'&&i%3===0?0xa42226:i%4===1?0xfff1cf:tint});
     }
   }
   effects(match,me) {
     const {tmp,tint,dir,specks,flares,waves,flashes}=this;
     this.ordnance.update(match,me,this.cam,this.clock);
-    flashes.count=waves.count=flares.count=specks.count=0;
+    this.cracks.count=flashes.count=waves.count=flares.count=specks.count=0;
     for(const q of this.pulses){
       if(!q.lifetime)continue;
       const t=(this.clock-q.born)/q.lifetime;
@@ -542,14 +576,21 @@ export class ArenaView {
       flares.setColorAt(flares.count++,tint.set(q.tint).multiplyScalar(1.6*power));
       if(!q.floor)continue;
       if(q.floor){
-        tmp.position.y=Math.max(.045,(q.base??q.y-1.16)+.045);
+        tmp.position.y=q.material==='slam'?q.y+.025:Math.max(.045,(q.base??q.y-1.16)+.045);
         tmp.rotation.set(-Math.PI/2,0,0);
       }
-      tmp.scale.setScalar((.14+(1-power)*(q.weapon===8?1.71:1.25))*Math.min(1,q.size));
+      if(q.material==='slam'){
+        tmp.scale.setScalar(4.75*Math.min(1,t*6));tmp.updateMatrix();
+        this.cracks.setMatrixAt(this.cracks.count,tmp.matrix);
+        this.cracks.setColorAt(this.cracks.count++,tint.setScalar(1-t));
+      }
+      tmp.scale.setScalar(q.material==='slam'?.18+2.82*(1-power):(.14+(1-power)*(q.weapon===8?1.71:1.25))*Math.min(1,q.size));
       tmp.updateMatrix();
       waves.setMatrixAt(waves.count,tmp.matrix);
       waves.setColorAt(waves.count++,tint.set(q.tint).multiplyScalar(1-t));
     }
+    this.cracks.instanceMatrix.needsUpdate=true;
+    if(this.cracks.instanceColor)this.cracks.instanceColor.needsUpdate=true;
     for(const b of this.bits){
       const t=this.clock-b.born,k=1-t/b.life;
       tmp.position.set(b.x+b.vx*t,b.y+(b.vy-t*5.5)*t,b.z+b.vz*t);
@@ -568,7 +609,10 @@ export class ArenaView {
     }
   }
   pose(p,t,match,handsOnly=false,at=p) {
+    const deflect=this.deflections?.[p.id];
     const state={
+      vitality:p.hp/(p.maxHp||150),restore:clip(1-(t-(this.restores?.[p.id]??-1))/.42),
+      deflect:deflect?deflect.force*Math.sin(Math.PI*clip((t-deflect.at)/.31)):0,parried:deflect?.parried,
       time:t,speed:clip((p.speed||0)/7),kit:p.kit,weapon:p.weapon,
       sunbreak:!!match.map?.keep&&p.weapon===SUNBREAK,
       reaction:this.reactions?.[p.id],
@@ -576,6 +620,8 @@ export class ArenaView {
       crouch:p.crouch,slide:p.slide,climb:p.displayClimb??p.climb,
       climbProgress:p.displayClimbProgress??at.climbProgress??0,
       air:p.grounded===false,verticalSpeed:p.vy,landing:p.landing,guard:p.guard,downed:p.downed,charge:p.charge,cooldown:p.cooldown,
+      axes:p.axes,javelin:p.javelin,boomerang:p.boomerang,hook:p.hook,reload:p.reload,
+      pickup:p.pickup,pickupWeapon:p.pickupWeapon,strikeStyle:p.strikeStyle,windup:p.windup,shots:p.shots,
       reviving:p.reviveProgress>0,mastery:p.mastery,relic:relics.indexOf(p.relic),
       win:match.over&&!this.attacks[p.id]&&match.winner===(match.teamMode?p.team:p.id)
     };
@@ -639,9 +685,20 @@ export class ArenaView {
       const pause=Math.min(this.hitStop?.[id]||0,dt);
       if(pause)this.hitStop[id]-=pause;
       if(this.contacts?.[id])this.contacts[id]=Math.max(0,this.contacts[id]-dt*5.6);
+      // Fit the cast, belt reach and return to the actual recovery of this
+      // shot, including haste and runes. Prediction may precede cooldown.
+      let duration=(shot?.swingMs||450)*.001;
+      const casting=this.attacks[id]>0&&!p.isZombie&&p.weapon<18&&weaponSlot(p.weapon)!==2;
+      if(casting){
+        if(this.attacks[id]===1){
+          const recovery=p.cooldown||match.stats?.(p)?.cooldown||duration;
+          this.castTimes[id]=Math.max(.15,Math.min(.78,recovery));
+        }
+        duration=this.castTimes[id]||duration;
+      }
       // Never replay an interrupted attack when a quick vault finishes.
       this.attacks[id]=p.climb||(shot&&p.weapon!==shot.weapon)?0:
-        Math.max(0,this.attacks[id]-(dt-pause)*1000/(shot?.swingMs||450));
+        Math.max(0,this.attacks[id]-(dt-pause)/duration);
       this.falls[id]=p.hp||p.downed||t<this.collapseAt?.[id]?0:clip(this.falls[id]+dt/(p.isZombie?.81:.45));
       if(!p.isZombie){
         this.bumps[id]=Math.max(0,this.bumps[id]-dt*4.5);

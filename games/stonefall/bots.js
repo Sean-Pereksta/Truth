@@ -347,13 +347,15 @@ function chooseSlot(m,p,q,d) {
   if(m.restriction>=0) return m.restriction;
   const kit=p.kit??0;
   const reach=weaponStats(kit,slotWeapon(kit,2)).range;
-  if(Math.hypot(d,p.y-q.y)<reach-.06) return 2;
+  const javelin=slotWeapon(kit,2)===26;
+  if((!javelin||p.javelin)&&Math.hypot(d,p.y-q.y)<reach-.06) return 2;
+  if(javelin&&p.javelin&&d>5&&d<15&&!q.guard)return 2;
   const stone=slotWeapon(kit,0), sling=slotWeapon(kit,1);
   const running=q.sprint || Math.hypot(q.vx||0,q.vz||0)>4;
   // Open with frost, then follow with a second family during its effect.
   // Comets are more effective while the two projectiles are close together.
   if(stone===30&&d>4&&d<16&&!q.guard)return 0;
-  if(stone===22&&!p.axes)return 1;
+  if(stone===22&&!p.axes||stone===29&&!p.boomerang||stone===30&&!p.hook)return 1;
   if(stone===FROST_ORB) return !q.chill && d<(running?13:9) ? 0 : 1;
   if(sling===TWIN_COMETS && d<10) return 1;
   if(sling===STORM_SLING && (d>10 || running && d>6)) return 1;
@@ -416,6 +418,15 @@ function decide(m,p,skill) {
       b.hold=distance(p,goal)<.65;
     }
   }
+  // A locked loadout (especially a Gun Game stage) must retrieve before
+  // it can progress. Otherwise leave combat and objectives uninterrupted.
+  if(!goal&&!race&&m.drops?.length){
+    const drop=closest(p,m.drops.filter(a=>a.owner===p.id&&a.rest&&a.lodged==null));
+    if(drop&&(m.mode==='gun'||m.restriction>=0||d>5&&(!(press||m.mode==='hill')||distance(p,drop)<5))){
+      goal=drop;
+      b.hold=false;
+    }
+  }
   if(!goal && critical && q) {
     const cover=m.map.spawns.filter(s=>dist(s,q)>d+5 && !m.visible({...s,y:0},q));
     goal=closest(p,cover);
@@ -436,6 +447,11 @@ function decide(m,p,skill) {
     }
     if(b.detour && distance(p,b.detour)<1.3) b.detour=null;
     if(b.detour && m.time<b.commit) goal=b.detour;
+  }
+  if(!goal&&m.mode==='hill'&&q&&p.role%2===1&&m.players.some(a=>a!==p&&a.hp&&a.team===p.team&&dist(a,zone)<3.8)&&
+      dist(p,zone)>4&&dist(p,zone)<10&&d>4){
+    // Keep an archer just outside the scrum while another warrior holds the zone.
+    goal=p;b.hold=true;
   }
   if(!goal && objective && (press || d>3.4 || race)) {
     goal=objective;
@@ -547,25 +563,26 @@ export function bot(p,dt) {
   let sprint=p.stamina>31,fire=false,guard=false,ability=false,crouch=false,charge=false;
   if(target && !b.way.jump) {
     const w=m.stats(p),d=dist(p,target);
-    const t=w.speed ? d/w.speed : 0;
+    const cast=p.weapon===26&&p.javelin&&d>4;
+    const t=cast?d/45:w.speed ? d/w.speed : 0;
     const lead=t*skill.lead;
     const tx=target.x+(target.vx||0)*lead-p.x, tz=target.z+(target.vz||0)*lead-p.z;
     const spread=target.crystal!=null?.55:1;
     yaw=Math.atan2(-tx,-tz)+b.errorX*spread;
     pitch=Math.atan2(target.y+eye(target)*.82-p.y-eye(p)+5*t*t,Math.hypot(tx,tz))+b.errorY*spread;
-    const close=!w.speed;
+    const close=!w.speed&&!cast;
     const linedUp=Math.abs(angle(yaw-p.yaw))<(close && p.weapon!==SPEAR ? .56 : .115) && Math.abs(pitch-p.pitch)<.17;
-    guard=!b.volley&&skill.reaction<=.375&&p.stamina>30&&!p.guard&&(
+    guard=!p.contact&&!p.cast&&!b.volley&&skill.reaction<=.375&&p.stamina>30&&!p.guard&&(
       d<2.7&&!target.cooldown&&b.wait>.15||
       target.charge>.44&&d<4||target.weapon===30&&d<14&&target.cooldown>2.4);
     const switching=b.slot!=null && p.weapon!=null && weaponSlot(p.weapon)!==b.slot;
-    const ready=!switching && !p.swap && !p.cooldown && !p.stun && !guard && !p.guard && !(p.guardWait>.42);
+    const ready=!switching && !p.swap && !p.cast && !(p.reload<1) && !p.cooldown && !p.stun && !guard && !p.guard && !(p.guardWait>.42);
     fire=linedUp && ready && b.wait<=0 && !target.shield &&
-      (close?distance(p,target)<w.range-.06:d<Math.min(36,w.range));
+      (cast?d<24:close?distance(p,target)<w.range-.06:d<Math.min(36,w.range));
     // Skilled bots sometimes use the same timed input as players. Timing
     // error narrows by difficulty. Both cooldown and release stay in Match.
-    if(fire&&!p.charge&&!b.volley&&(p.weapon===24||close&&target.guard&&skill.reaction<=.5)){
-      b.releaseAt=.76;charge=true;
+    if(fire&&!p.charge&&!b.volley&&(p.weapon===24||cast||close&&target.guard&&skill.reaction<=.5)){
+      b.releaseAt=p.weapon===24?.81:.76;charge=true;
     }else if(fire && !b.volley && !p.charge && skill.reaction<=.375 && d>6 &&
         (p.weapon===SUN_DISC || p.weapon===STORM_SLING || p.weapon===TWIN_COMETS ||
           p.weapon===STARFALL || p.weapon===WHISPER_SLING && p.stamina<60) &&
@@ -607,6 +624,6 @@ export function bot(p,dt) {
   return {
     yaw:facing,pitch:p.pitch+clamp(pitch-p.pitch,-skill.turn*dt,skill.turn*dt),
     forward,right:(Math.cos(facing)*mx-Math.sin(facing)*mz)*norm,
-    sprint,fire,aim:charge&&!!m.stats(p).speed,charge,weapon:b.slot,jump:!!jump,crouch,guard,ability
+    sprint,fire,aim:charge&&!!m.stats(p).speed,charge,weapon:p.cast||p.contact||p.charge?undefined:b.slot,jump:!!jump,crouch,guard,ability
   };
 }
