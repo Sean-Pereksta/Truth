@@ -842,7 +842,7 @@ function content(tab,s,p){
   if(!register)return chartPage()
   return (tab==='Chart'?legendPanel(g)+bountyPanel(g,null):'')+command(g,tab)+(tab==='Fleet'?prizeDesk(g):'')
  }
- if(tab==='Tavern')return tavern(g,p,s,tavernTab,candidate)+(tavernTab==='Work'?btn('Wanted fleets','council:tab:wanted')+bountyPanel(g,p):'')
+ if(tab==='Tavern')return tavern(g,p,s,tavernTab,candidate)+(tavernTab==='Work'?btn('Wanted fleets','council:notices:warrants')+bountyPanel(g,p):'')
  if(tab==='Council')return councilPanel(g)
  if(tab==='Armament'&&p)return fittingRoom(g,p,fit,row,btn)
  if(tab==='Invasion'){
@@ -973,7 +973,7 @@ function action(data){
   const msg=councilAction(g,...data.split(':').slice(1))
   if(msg)note(msg)
   if(a==='track'&&g.course?.warrant===+n)return show('')
-  return show('Council',!['tab','port','officer','harbor','focus','yardFor','plan'].includes(a))
+  return show('Council',!['tab','notices','port','officer','harbor','focus','yardFor','plan'].includes(a))
  }
  if(what==='vision'){toggleView(g,a);return show('Controls',true)}
  if(what==='sellStore'){
@@ -1005,12 +1005,12 @@ function action(data){
   if(hero?.host.id===+n&&hero.host.deck)return note('Leave the prize first')
   note(managePrize(g,a,+n));return show('Fleet',true)
  }
- if(what==='hunt'&&panel==='Chart'){
+ if(what==='hunt'&&(panel==='Chart'||panel==='Council')){
   const previous=g.course
   if(hero||g.link||fight)return note('Take the helm in open water to hunt')
   note(challenge(g,+a))
   if(g.course!==previous&&g.course?.hunt)return show('')
-  return show('Chart',true)
+  return show(panel,true)
  }
  if(what==='bounty'&&(panel==='Tavern'||panel==='Chart'&&a==='track')){
   note(bountyAction(g,a,+n));return show(panel,true)

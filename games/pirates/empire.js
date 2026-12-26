@@ -1,7 +1,7 @@
 import {patterns} from './mounts.js'
 import {launchSeats} from './launch.js'
 import {manifest,unpack} from './spoils.js'
-import {active,classes,gunWatch,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet,stationCitadels,shipRank} from './voyage.js'
+import {active,classes,gunWatch,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet,stationCitadels,stationAdmirals,shipRank} from './voyage.js'
 
 // Legacy ports keep their IDs. Transfer crew, holdings and local offsets to the new chart.
 export function upgradeVoyage(g){
@@ -29,6 +29,7 @@ export function upgradeVoyage(g){
   g.worldVersion=2
  }
  stationCitadels(g)
+ stationAdmirals(g)
  g.loot??=[];g.fast=false
  // A saved salvo can still be airborne when the voyage resumes.
  for(const b of g.balls||[])if(b.crewDamage){

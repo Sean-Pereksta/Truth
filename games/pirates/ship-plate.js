@@ -1,8 +1,10 @@
+import {firstAdmiral,admirals} from './prize-fleet.js'
 // Baked from the in-game hulls at outfit quality. Each cell uses a
 // transparent ground so the yard and the log can share a single atlas.
 const cell=(i,cols,rows)=>'background-position:'+(i%cols)*100/(cols-1)+'% '+Math.floor(i/cols)*100/(rows-1)+'%'
 export function shipPlate(i){
- if(!Number.isInteger(i)||i<0||i>=35)return ''
+ if(!Number.isInteger(i)||i<0||i>=firstAdmiral+admirals.length)return ''
+ if(i>=firstAdmiral)return '<i aria-hidden="true" class="ship-plate admiral" style="'+cell(i-firstAdmiral,4,3)+'"></i>'
  return '<i aria-hidden="true" class="ship-plate" style="'+cell(i,5,7)+'"></i>'
 }
 const art=['swords','captain','scroll','island','anchor','skull','log','flags','mallet','fort','crown','yard','gun','sails','plans','coins']

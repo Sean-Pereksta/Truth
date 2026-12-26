@@ -422,3 +422,45 @@
  #prize-ribbon .medallion{width:29px}
  #prize-ribbon span{font-size:10px}
 }
+
+.ship-plate.admiral{background-image:url("admirals.webp");background-size:400% 300%}
+#panel article .hunt-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#panel .hunt-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px}
+#panel .prize-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:19px 0 0;color:#76dbc5}
+#panel .prize-title strong{font:bold 25px Georgia,serif;color:#ffdfa2}
+#panel .prize-title+p{margin:6px 0 15px;color:#d2e5e4}
+#panel .prize-register{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#panel .prize-entry{
+ display:grid;grid-template-columns:39% 1fr;align-items:center;gap:5px 13px;
+ border-radius:7px;border:1px solid #dbae6577;padding:13px 17px 15px;overflow:hidden;
+ background:linear-gradient(133deg,#29717da1,#092437f2 69%),url("chart-water.webp") center/cover;
+ box-shadow:inset 0 0 0 3px #061a2999,0 3px 5px #010e1e77
+}
+#panel .prize-entry .prize-hull{
+ display:grid;grid-row:span 3;background:radial-gradient(ellipse,#ffdb8b47,transparent 68%);
+ align-self:stretch;align-items:center
+}
+#panel .prize-hull .ship-plate{width:100%;filter:drop-shadow(2px 5px 4px #0008)}
+#panel .prize-entry strong{display:block;font:700 21px Georgia,serif;color:#ffebbe;margin:2px 0}
+#panel .prize-entry small{display:block;color:#f3eddc;line-height:1.35;font-size:13px}
+#panel .prize-entry .prize-advice{color:#bedce0;margin:2px 0 6px}
+#panel .prize-entry .cc-kicker{color:#85dfca;font-size:11px}
+#panel .prize-entry .hunt-state{color:#ffda8d;font-weight:600;min-height:42px;display:flex;align-items:center;font-size:14px}
+#panel article .prize-entry button.gold .helm-icon{color:#6d360e;margin-right:5px}
+@media(max-width:950px){
+ #panel .prize-register{grid-template-columns:1fr}
+ #panel .prize-entry{grid-template-columns:minmax(90px,30%) 1fr}
+ #panel .prize-hull .ship-plate{max-width:205px;justify-self:center}
+}
+@media(max-width:610px){
+ #panel .hunt-tabs button{font-size:12px;flex-direction:column;gap:2px;line-height:1.2;padding:5px 1px}
+ #panel .hunt-tabs button .medallion{width:26px;margin:0}
+ #panel .prize-title strong{font-size:19px}
+ #panel .prize-title b{font-size:12px}
+ #panel .prize-entry{grid-template-columns:38% 1fr;padding:11px 12px;gap:7px 9px}
+ #panel .prize-entry .prize-hull{grid-row:span 1}
+ #panel .prize-entry strong{font-size:18px}
+ #panel .prize-entry .cc-kicker{font-size:10px;letter-spacing:.4px}
+ #panel .prize-entry .prize-advice,#panel .prize-entry button,#panel .prize-entry .hunt-state{grid-column:1/-1;margin:0}
+ #panel .prize-entry .hunt-state{min-height:25px}
+}

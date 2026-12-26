@@ -1,3 +1,4 @@
+import {admiral} from './prize-fleet.js'
 import {gunsOnSide,gunManned} from './stations.js'
 import {alarm} from './fort.js'
 import {infamy} from './notoriety.js'
@@ -25,10 +26,10 @@ export function quarry(g,s,f,near,world){
   if(target&&active(target)&&enemy(g,s,target)&&!(target===f&&g.dock!=null))return target
   if(!target||!active(target)||!enemy(g,s,target))delete s.bountyHunter
  }
- if(s.faction&&(s.legend>=20||s.role==='citadel')){
+ if(s.faction&&(s.legend>=20||s.role==='citadel'||s.major)){
   // A hunt belongs to the captain who accepted it. Small escorts cannot
   // drag the prize to the other end of the world while the flagship is away.
-  s.personality=s.kind===20?'Marksman':s.kind===21?'Admiral':'Veteran'
+  s.personality=s.major?admiral(s).captain:s.kind===20?'Marksman':s.kind===21?'Admiral':'Veteran'
   const range=dist(s,f)
   if(g.dock==null&&active(f)&&enemy(g,s,f)&&(range<600||range<780&&g.t-s.lastHit<12)){
    s.focusId=f.id

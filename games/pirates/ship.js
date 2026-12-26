@@ -1,3 +1,5 @@
+import {patrolRigs,patrolSeal,patrolProw} from './admiral-art.js';
+import {firstAdmiral} from './prize-fleet.js';
 import * as T from '../stonefall/three.module.js';
 import {colorsAt} from './colors.js';
 import {updateBilge} from './bilge.js';
@@ -50,7 +52,8 @@ const designs=[
   [[-.295,-.061,.141],  'FSF',.9,1.19,3.6,.27,0x244571,0xc8deff],
   [[-.302,-.21,-.12,-.03,.06,.15],'SSSSSF',1.14,1.09,5.7,.08,0x135f54,0xd3f5d7],
   [[-.31,-.23,-.155,-.08,-.005,.07,.145],'FSSSSSF',1.12,1.13,5.8,.07,0x912d16,0xffcc86],
-  [[-.31,-.245,-.18,-.115,-.05,.015,.08,.145],'SSSSSSSS',1.1,1.14,5.9,.06,0x33234d,0xe9ddfa]
+  [[-.31,-.245,-.18,-.115,-.05,.015,.08,.145],'SSSSSSSS',1.1,1.14,5.9,.06,0x33234d,0xe9ddfa],
+  ...patrolRigs
 ];
 const design=s=>designs[s.kind]||designs[10];
 export function hullProfile(s){return [design(s)[4],design(s)[5]];}
@@ -421,7 +424,9 @@ function heraldry(s){
     };
     const disc=(x,y,r)=>{c.beginPath();c.arc(x,y,r,0,TAU);c.fill()};
     c.lineWidth=6;c.strokeRect(-351,-222,702,444);
-    if(s.role==='citadel'){
+    if(s.major){
+      patrolSeal(c,s.kind-firstAdmiral);
+    }else if(s.role==='citadel'){
       // A fortified keep, with one, two or three stars above the gate.
       for(let j=-2;j<=2;j++)c.fillRect(j*68-21,-76,42,65);
       c.fillRect(-167,-35,334,166);
@@ -754,6 +759,7 @@ function refreshScenery(group,s){
 // resolve. They live in the ship batches, never a scene node per scale.
 function figurehead(s,kit,lights,detail){
   if(s.kind<20||!s.prizeOnly)return;
+  if(s.major)return patrolProw(s,s.kind-firstAdmiral,kit,lights,detail);
   const {rod,quad}=kit,L=s.length,B=s.beam,D=s.deck,stem=-L*.5;
   const amber=0xffba40,bronze=0xb55727,azure=0x165ba1,sea=0x168a94,pearl=0x97ffff;
   if(s.kind===20){
@@ -1393,7 +1399,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     }else for(let j=0;j<tiers;j++){
       const y=D+4.35+(H-6)*(j+1)/tiers, h=(H-6)/tiers*.92,
             w=width*.5*(1-.58*j/tiers), a=close?16:8,b=close?8:5;
-      const sail=j===0&&i===Math.floor(masts.length/2)?emblem:cloth;
+      const sail=j===0&&i===(s.major?design(s)[1].indexOf('S'):Math.floor(masts.length/2))?emblem:cloth;
       const paintSail=tint(s,j,tiers,ensign);
       rod([-w*1.1,y,z],[w*1.1,y,z],rad*.55,oak,rad*.55,mid?7:4);
       if(mid)for(let side of sides){
@@ -1487,7 +1493,7 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     }
     rod([0,D-2.4,-L*.42],[0,.74,-L*.661],B*.115,brass,.09,8);
   }
-  if(s.role==='citadel'||[8,12,16,17,18,19,21,22].includes(s.kind)){
+  if(s.role==='citadel'||s.major&&s.role==='battery'||[8,12,16,17,18,19,21,22].includes(s.kind)){
     // Outward-flaring stern balconies and illuminated corner turrets
     const span=min(2.5,B*.14),rise=s.kind>15?3.4:2.25;
     for(const side of sides){

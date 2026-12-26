@@ -78,7 +78,7 @@ export function quarter(s,kit,lights,half,close){
   }
   // Swept quarter galleries: facets wrap the glazing onto the stern.
   // Start aft of the final gun on each deck.
-  const ornate=s.role==='citadel'||[8,12,16,17,18,19,21,22].includes(s.kind)
+  const ornate=s.role==='citadel'||s.major&&s.role==='battery'||[8,12,16,17,18,19,21,22].includes(s.kind)
   const n=light?0:min(s.rows,3)
   const span=min(1.84,B*(capital?.12:.107)),run=min(L*.112,7.1)
   if(n&&!ornate)for(const side of sides){
@@ -170,7 +170,7 @@ export function stem(s,kit,half,close){
       quad(cut(a),cut(b),[d*.133,cut(b)[1],-L*.49],[d*.133,cut(a)[1],-L*.49],dark)
       rod(cut(a),cut(b),.127,teak,.142,6)
     }
-    if(!close||[1,6,7,12,15,17,18,19,20,21,22].includes(s.kind))continue
+    if(!close||s.major||[1,6,7,12,15,17,18,19,20,21,22].includes(s.kind))continue
     // A diving petrel at the prow, feathers raking aft.
     const neck=[0,D+.41*rise,-L*.545]
     for(let j=0;j<7;j++){

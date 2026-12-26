@@ -1,3 +1,4 @@
+import {legendPanel,patrolPanel} from './legends.js'
 import {badge,portBadge,shipPlate} from './ship-plate.js'
 import {icon} from './icons.js'
 import {mounted,works} from './fort.js'
@@ -31,6 +32,7 @@ const art={war:'swords',captains:'captain',missions:'scroll',islands:'island',ya
 function ornament(act){
  const [cmd,a,b]=act.split(':')
  if(cmd==='tab')return badge(art[a])
+ if(cmd==='notices')return badge(({admirals:'captain',legends:'skull',warrants:'scroll'})[a])
  if(cmd==='harbor')return badge(({economy:'mallet',defenses:'fort',governor:'crown',yards:'yard'})[b])
  if(cmd==='rush'||cmd==='promote')return icon(cmd)
  if(cmd==='local')return icon(({cancel:'close',expand:'promote',rebuild:'hammer',guard:'shield'})[a])
@@ -204,7 +206,13 @@ function yards(g,c,v,p){
    title('Commission a ship')+'<div class="yard-catalog">'+classes.map((k,i)=>({k,i})).filter(x=>!x.k.prizeOnly).sort((a,b)=>yardTier(a.i)-yardTier(b.i)).map(({i,k})=>quote(k.name,[i],'hull:'+i)).join('')+'</div>'+
    note('Legendary and prize-only flagships must be captured at sea.')
 }
-function wanted(g,c){
+function wanted(g,c,v){
+ const page=v.notices||'admirals'
+ const tabs=[['admirals','Roaming admirals'],['legends','Legends & citadels'],['warrants','Bounties · '+c.warrants.filter(w=>warrantShips(g,w).length).length]]
+ return '<div class="hunt-tabs">'+tabs.map(([key,label],i)=>btn(label,'notices:'+key,key===page?'on':'')).join('')+'</div>'+
+  (page==='admirals'?patrolPanel(g):page==='legends'?legendPanel(g):warrants(g,c))
+}
+function warrants(g,c){
  const posted=c.warrants.filter(w=>warrantShips(g,w).length).sort((a,b)=>b.score-a.score)
  let html=card('Admiralty notices','Infamy · '+c.infamy,c.infamy>=8?'Hostile powers can commission hunters against you.':'At 8 infamy, hostile factions can commission hunters. Sinkings and bombardment raise notoriety.')+
   note('Each enemy hull pays its share once. Capture it alive for 50% extra. A truce suspends all payments against that flag.')
@@ -225,7 +233,7 @@ function journal(g,c){
 }
 export function councilPanel(g){
  const {c,v,p,a}=context(g)
- const fn={war:()=>war(g,c),captains:()=>captains(g,c,a),missions:()=>missionDesk(g,c,v,a),islands:()=>governance(g,p,v.section),yards:()=>yards(g,c,v,p),wanted:()=>wanted(g,c),reports:()=>journal(g,c)}
+ const fn={war:()=>war(g,c),captains:()=>captains(g,c,a),missions:()=>missionDesk(g,c,v,a),islands:()=>governance(g,p,v.section),yards:()=>yards(g,c,v,p),wanted:()=>wanted(g,c,v),reports:()=>journal(g,c)}
  return '<div class="cc">'+fn[v.tab]()+'</div>'
 }
 
@@ -233,6 +241,7 @@ export function councilAction(g,cmd,arg,extra){
  const {c,v,p,a}=context(g)
  const i=Number(arg),j=Number(extra)
  if(cmd==='tab'&&Object.hasOwn(tabs,arg)){v.tab=arg;v.page=0;return}
+ if(cmd==='notices'&&['admirals','legends','warrants'].includes(arg)){v.tab='wanted';v.notices=arg;return}
  if(cmd==='harbor'&&Object.hasOwn(divisions,extra)){
   if(!g.ports[i]?.owned)return 'This harbor is no longer yours'
   v.port=i;v.tab=extra==='yards'?'yards':'islands'
