@@ -2009,7 +2009,14 @@ export class Game {
     angle+=clamp(delta,-turnRate*dt,turnRate*dt);
     const order=returnGoal||u.order,arriving=order&&!u.charging&&(!u.target||order.mode==='move');
     let goalX=0,goalY=0,goalDistance=Infinity;
-    if(arriving){goalX=order.x-u.x;goalY=order.y-u.y;goalDistance=Math.hypot(goalX,goalY);wantedSpeed=Math.min(wantedSpeed,Math.sqrt(14*Math.max(0,goalDistance-.1)));}
+    if(arriving){
+      goalX=order.x-u.x;goalY=order.y-u.y;goalDistance=Math.hypot(goalX,goalY);
+      // Brake toward the file's speed while it moves. Only a fixed
+      // destination needs the final tenth of a tile to come to rest.
+      const pace=order.mode==='advance'&&order.advanceSpeed>0?order.advanceSpeed:0;
+      const runway=Math.max(0,goalDistance-(pace?pace*dt:.1));
+      wantedSpeed=Math.min(wantedSpeed,Math.sqrt(pace*pace+14*runway));
+    }
     // Even a full gallop can be reined in within roughly a third of a cell.
     const stopping=wantedSpeed<.001,brake=stopping?Math.max(7,u.motionBraking||0,speed*speed/.72):7,change=(wantedSpeed>speed?5:brake)*dt;
     u.motionBraking=stopping?brake:0;
@@ -2094,7 +2101,11 @@ export class Game {
       const shield=this.shieldContact(e,dir,dot);
       const resistance=shield?1:braced?.78:this.unitClass(e)==='hero'?.6:this.unitClass(e)==='siege'?.65:this.unitClass(e)==='cavalry'?.78:this.unitClass(e)==='archer'?1.12:.95;
       const cost=(braced?.2:this.unitClass(e)==='infantry'?.16:this.unitClass(e)==='hero'?.4:this.unitClass(e)==='siege'?.35:this.unitClass(e)==='cavalry'?.28:.105)*(rear?.45:flank?.75:1)*(this.teams[u.team].sigil==='stag'?.75:1)*(u.stormUntil>this.time?.75:1)*(lancer?.65:1);
-      const firstLance=champion&&u.lanceFirstStrike,amount=(24+62*power)*this.upgradeMultiplier('weapons',this.teams[u.team].upgrades.weapons)*resistance*(rear&&shield?1.45:UNIT_DEFS[e.type].shieldType?1:rear?1.45:flank?1.15:1)*(lancer?1.2:1)*(lancer&&braced&&!shield?.supports?1.25:1)*(champion?(firstLance?1.8:.5):1);
+      // Passing a shield's edge helps a little. Keep frontal bracing, rear
+      // contacts and sustained weapon damage on their existing rules.
+      const hasShield=UNIT_DEFS[e.type].shieldType;
+      const angleBonus=flank?(hasShield?1.04:1.2):rear&&(shield||!hasShield)?1.45:1;
+      const firstLance=champion&&u.lanceFirstStrike,amount=(24+62*power)*this.upgradeMultiplier('weapons',this.teams[u.team].upgrades.weapons)*resistance*angleBonus*(lancer?1.2:1)*(lancer&&braced&&!shield?.supports?1.25:1)*(champion?(firstLance?1.8:.5):1);
       if(champion){u.lanceFirstStrike=false;u.championChargeHit=true;}
       const impact={...this.unitSource(u,'charge'),originX:e.x-dir.x,originY:e.y-dir.y,chargeGuard:shield?.guard};
       const before=e.hp;
@@ -2472,7 +2483,11 @@ export class Game {
       // during the scramble is still the order followed when it ends.
       const order=u.order,mode=flight?'panic':order.mode,locked=!flight&&this.hasFacingOrder(u),autonomous=!flight&&this.autonomousAggro(u);u.backpedaling=false;
       const preciseSlot=mode==='advance'||(mode==='move'&&order.placementId!=null&&!order.slotBlocked);
-      const arrival=mode==='advance'&&order.forward ? .009 : preciseSlot ? .075 : .16;
+      // A moving slot advances less than the usual arrival radius each tick.
+      // Applying that radius en route makes a whole rank stop, lower pikes
+      // and sprint to catch up. Keep the tolerance for stationary goals.
+      const following=mode==='advance'&&order.advanceSpeed>0;
+      const arrival=following ? .0001 : mode==='advance'&&order.forward ? .009 : preciseSlot ? .075 : .16;
       if(locked)this.turnFacing(u,order.facingX,order.facingY,dt);else if(!flight&&d.spearBrace&&u.braceDir&&this.formationSettled(u))this.turnFacing(u,u.braceDir.x,u.braceDir.y,dt);
       const stagger=(u.knockT||0)>0;if(kind==='cavalry'&&(mode!=='attack'||stagger&&u.charging))this.stopCharge(u);
       if(!u.target&&u.hit===0&&u.hp<u.maxHp){const recovery=this.recoveryRate(u,mode);if(this.tileAt(u.x,u.y)?.owner===u.team||u.houseAura&&(team.sigil==='bear'||team.sigil==='fish'))u.hp=Math.min(u.maxHp,u.hp+u.maxHp*recovery*dt);}
@@ -2552,6 +2567,10 @@ export class Game {
         if(preciseSlot&&tx===order.x&&ty===order.y){
           speed=Math.min(speed,len/dt);
           if(mode==='advance'&&order.forward)speed=Math.min(speed,len*9);
+          else if(following){
+            const lag=Math.max(0,len-order.advanceSpeed*dt);
+            speed=Math.min(speed,order.advanceSpeed+lag*9);
+          }
         }
         mx=dx/len*speed;my=dy/len*speed;
       }

@@ -54,6 +54,7 @@ function makeRun(flank){
   };
   function state(){
     return {ticks,pikes:count(pikes),riders:count(horses),pikeDamage:loss(pikes),riderDamage:loss(horses),
+      clear:horses.filter(u=>u.hp>0&&local(u).a < -5).length,
       depth:+depth.toFixed(2),crossed:reached.size,impacts:g.stats.chargeImpacts,braces,firstHit,charges:gallop.size,
       ready:pikes.filter(u=>u.hp>0&&u.spearState==='braced').length};
   }
@@ -67,7 +68,12 @@ function makeRun(flank){
       }
     }
   }
-  return {g,step,state};
+  function withdraw(){
+    const goal=place(-12,0),survivors=horses.filter(u=>u.hp>0);
+    g.command(ids(survivors),goal.x,goal.y,'move','line');
+    assert.ok(survivors.every(u=>u.order?.mode==='move'&&!u.charging));
+  }
+  return {g,step,state,withdraw};
 }
 test('the same tap-A charge hits a 90 degree flank harder than a planted pike front',()=>{
   const frontal=makeRun(false),flank=makeRun(true);
@@ -84,4 +90,17 @@ test('the same tap-A charge hits a 90 degree flank harder than a planted pike fr
   assert.ok(b.pikes<a.pikes&&b.riders>a.riders);
   assert.ok(b.riders<40,'the exposed side still fights back');
   console.log(JSON.stringify({frontal:a,flank:b}));
+});
+
+test('pulling riders out after the first flank impact saves a reserve at the cost of damage',()=>{
+  const press=makeRun(true),recall=makeRun(true);
+  for(let i=0;i<135;i++){press.step();recall.step();}
+  assert.deepEqual(press.state(),recall.state());
+  assert.ok(recall.state().impacts>0);
+  recall.withdraw();
+  for(let i=0;i<135;i++){press.step();recall.step();}
+  const a=press.state(),b=recall.state();
+  assert.ok(b.riders>a.riders&&b.clear>a.clear,'count living riders at least five tiles back from center');
+  assert.ok(b.pikes>a.pikes&&b.pikeDamage<a.pikeDamage);
+  console.log(JSON.stringify({press:a,recall:b}));
 });

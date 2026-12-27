@@ -628,6 +628,8 @@ FREE FOLK — Fast foot raids
 
 CAVALRY CHARGES
 Give cavalry a Conquer or Attack order with roughly three clear tiles for a straight run-up. Charges deal impact damage, throw exposed enemies backward and sideways, and carry riders through several ranks while momentum lasts.
+Side impacts add 20% damage against unshielded troops or 4% against shielded troops. Each side hit costs 25% less momentum. A rear hit gains up to 45% damage and costs 55% less momentum.
+Order a Move back to open ground to preserve riders after impact. Leave them fighting to clear more of the enemy formation at higher risk.
 Tyrell Thorn Lancers, trained at Garden Stables, hit harder, scatter unbraced enemies farther and retain more momentum through a formation.
 Bolton Dread Pikes and Frey Bridge Wardens are dedicated spearmen. Hold them still with H for about half a second, facing the approach, to stop a frontal charge and retaliate. The brace keeps its facing: moving, flanked or rear-attacked spearmen cannot stop the charge. Living braced spears can also stop Thorn Lancers.
 Other houses must deny the run-up, use forests and fortifications, focus missile fire, flank the cavalry or surround riders after momentum is spent. Ordinary swordsmen can resist impact but do not copy the spearwall hard stop. Stark held infantry still benefits from its knockback resistance.
