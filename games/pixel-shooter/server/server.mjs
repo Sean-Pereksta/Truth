@@ -103,7 +103,7 @@ function connect(socket, arena) {
     catch { return reject('Invalid game message.'); }
     if (!socket.playerId) {
       if (packet?.type !== 'join') return reject('Join the lobby first.');
-      const welcome = arena.join(packet.name);
+      const welcome = arena.join(packet.name, packet.waitForRender === true);
       if (!welcome) return reject('The server is full or between rounds. Try again shortly.');
       clearTimeout(handshake);
       socket.playerId = welcome.id;
@@ -181,7 +181,7 @@ export async function start({ packRoot, signal, onFailure } = {}) {
       // its receive queue with hundreds of obsolete positions. Resume the
       // full 30 Hz immediately when that client starts sending controls.
       if (!changed && arena.phase === 'playing' && now - peer.lastInput > 500 && now - peer.lastSnapshot < 300) continue;
-      if (peer.bufferedAmount < 65536) {
+      if (peer.bufferedAmount < 8192) {
         peer.send(state);
         peer.lastSnapshot = now;
       }

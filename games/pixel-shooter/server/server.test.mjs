@@ -15,7 +15,7 @@ async function client(t, host, options = {}) {
 }
 
 async function read(socket, matches) {
-  const signal = AbortSignal.timeout(3000);
+  const signal = AbortSignal.timeout(5500);
   for (;;) {
     const [data] = await once(socket, 'message', { signal });
     const packet = JSON.parse(data.toString());
@@ -77,8 +77,10 @@ test('two clients share match state and movement while diagnostics stay count-on
   const status = await (await fetch(host.origin + '/health')).json();
   assert.deepEqual(status, { phase: 'playing', capacity: 8, players: 2, joinable: true });
   assert.deepEqual(host.getRoster().map(p => p.name), ['Jay', 'Guest']);
+  await read(guest, p => p.phase === 'playing' && p.countdown === 0);
   jay.send(JSON.stringify({ type: 'input', seq: 72, x: 1, z: 0, yaw: 0, pitch: 0, fire: true }));
-  const state = await read(guest, p => p.players?.[0].seq === 72);
+  jay.send(JSON.stringify({ type: 'input', seq: 73, x: 1, z: 0, yaw: 0, pitch: 0, fire: false }));
+  const state = await read(guest, p => p.players?.[0].seq === 73);
   assert.equal(state.players[0].shot, 1);
   assert.ok(state.players[0].x > -17);
   jay.close();
@@ -109,6 +111,7 @@ test('loading peers get fewer snapshots until controls resume', async t => {
   loading.on('message', () => slow++);
   await new Promise(resolve => setTimeout(resolve, 800));
   assert.ok(slow > 0 && fast > slow * 2);
+  await read(loading, p => p.countdown === 0);
   loading.send(JSON.stringify({type:'input', seq:2, x:0, z:0, yaw:0, pitch:0}));
   await read(loading, p => p.players[1].seq === 2);
   slow = 0;
