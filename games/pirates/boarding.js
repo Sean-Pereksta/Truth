@@ -488,13 +488,19 @@ export function awardPrize(g,f){
 export function commissionPrize(g,b,flag,raiders){
  clearPosts(b,g.t)
  flyColors(g,b,b.color,raiders)
- delete b.guard;delete b.raid
+ delete b.guard;delete b.raid;delete b.withdraw;delete b.conflict
  if(b.kind===19)g.bossDead=true
  finishHunt(g,b,true)
  if(b.assignments?.automatic)delete b.assignments
  if(g.captains)b.owner=g.seat
  b.faction=0;b.color=flag.color;b.mission='Follow';b.order='Repair'
  delete b.training;delete b.squads;delete b.task;delete b.orderTarget
+ if(b.consignment){
+  g.gold+=b.consignment.value
+  g.note?.('Cargo seized · +'+b.consignment.value+' g')
+  delete b.consignment;delete b.merchant
+ }
+ delete b.convoyGuard
  b.prize=true;b.survivors=b.crew
  b.assault=0;b.musketeers=0;b.watchSide=0;b.musketOrder='Deck'
  // The captured hull keeps its breaches, fire, damaged guns and steering.

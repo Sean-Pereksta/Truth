@@ -64,6 +64,7 @@ export function stageBattle(g,count=30,center,port){
   e.ships.push(s.id)
  }
  e.count=e.ships.length
+ e.initial=flags.map(flag=>g.ships.filter(s=>s.conflict===e.id&&s.faction===flag).length)
  e.crew=g.ships.reduce((n,s)=>n+(s.conflict===e.id?s.crew+s.musketeers+s.assault:0),0)
  ;(g.conflicts??=[]).push(e)
  return e
@@ -90,22 +91,57 @@ function capital(g){
  return g.ports.filter(p=>!p.owned&&p.level===5&&p.faction>=1&&p.faction<=4&&p.fort>0&&
   enemy(g,p,{faction:rival[p.faction]})).sort((a,b)=>Number(hostile(g,b))-Number(hostile(g,a))||dist(f,a)-dist(f,b))[0]
 }
+// A rout requires both catastrophic hull losses and a decisive local
+// disadvantage. A lone heavy ship can still fight off a group of cutters.
+const force=s=>(6+s.guns+.14*s.crew)*clamp(s.hp/s.max)*clamp(s.crew/8)
+function breakOff(g,e,ships,note){
+ if(e.retreating||e.ended!=null||!e.flags?.length)return
+ for(const [index,flag] of e.flags.entries()){
+  const initial=e.initial?.[index]??Math.ceil(e.ships.length/2)
+  const left=ships.filter(s=>s.faction===flag)
+  if(initial<4||!left.length||left.length>initial*.35)continue
+  const x=left.reduce((v,s)=>v+s.x,0)/left.length,z=left.reduce((v,s)=>v+s.z,0)/left.length
+  let threat=0,dx=0,dz=0
+  for(const b of g.ships){
+   if(!active(b)||!enemy(g,left[0],b)||(b.x-x)**2+(b.z-z)**2>625**2)continue
+   const k=force(b)
+   dx+=(x-b.x)*k;dz+=(z-b.z)*k;threat+=k
+  }
+  if(!threat||threat<2.2*left.reduce((v,b)=>v+force(b),0))continue
+  const bearing=Math.hypot(dx,dz)>1?Math.atan2(dx,dz):index?Math.PI/2:-Math.PI/2
+  for(const s of left){
+   if(s.guard!=null||s.major||s.legend||s.kind===19)continue
+   const a=bearing+((s.wing||0)%5-2)*.088
+   s.withdraw={x:s.x+2100*Math.sin(a),z:s.z+2100*Math.cos(a)}
+   delete s.focusId
+  }
+  if(!left.some(s=>s.withdraw))continue
+  e.retreating=flag
+  if(left.some(s=>dist(s,flagship(g))<900))note?.(e.name+' · '+left.length+' survivors breaking away')
+  return
+ }
+}
+const pursued=(g,s)=>(g.captains||[g]).some(v=>s.id===v.target||s.id===v.link||s.id===v.launchRaid||s.id===v.cutOff||
+ v.course?.ship===s.id||s.warrant&&v.course?.warrant===s.warrant||dist(flagship(v),s)<=1250)||
+ g.ships.some(b=>!b.faction&&active(b)&&(b.orderTarget===s.id||dist(b,s)<550))
 export function tickConflicts(g,note){
  if(g.t<(g.nextDispatch??12))return
  g.nextDispatch=g.t+2
- const f=flagship(g),byId=new Map(g.ships.map(s=>[s.id,s]))
+ const byId=new Map(g.ships.map(s=>[s.id,s]))
  const keep=[],departing=new Set()
  for(const e of g.conflicts||[]){
   const ships=e.ships.map(id=>byId.get(id)).filter(s=>s&&s.faction&&active(s)&&s.conflict===e.id)
   if(!ships.length)continue
-  if(ships.every(s=>s.faction===ships[0].faction)||g.t-e.start>520||e.port!=null&&g.ports[e.port]?.owned)e.ended??=g.t
+  breakOff(g,e,ships,note)
+  const escaped=e.retreating&&ships.every(s=>s.faction!==e.retreating||
+   !ships.some(b=>s.faction!==b.faction&&dist(b,s)<490))
+  if(escaped||ships.every(s=>s.faction===ships[0].faction)||g.t-e.start>520||e.port!=null&&g.ports[e.port]?.owned)e.ended??=g.t
   if(e.ended!=null&&g.t-e.ended>30){
    for(const s of ships){
     // A player following the survivors can still board them. Retire the
     // detachment only when offscreen, out of combat and no longer targeted.
-    if(dist(f,s)>1250&&s.id!==g.target&&s.id!==g.link&&!s.moored&&g.t-(s.lastHit??-99)>45&&
-     !(s.warrant&&(g.course?.warrant===s.warrant||g.council?.captains.some(a=>a.mission?.warrant===s.warrant)))&&
-     !g.ships.some(b=>!b.faction&&active(b)&&dist(b,s)<550))departing.add(s.id)
+    if(!s.moored&&g.t-(s.lastHit??-99)>45&&!pursued(g,s)&&
+     !(s.warrant&&g.council?.captains.some(a=>a.mission?.warrant===s.warrant)))departing.add(s.id)
    }
    if(ships.every(s=>departing.has(s.id)))continue
   }
@@ -130,6 +166,18 @@ export function tickConflicts(g,note){
  if(!g.link&&g.dock==null)note(event.name+' · '+event.ships.length+' sails reported on the chart')
 }
 
+// Protect both views of a shared sea, including a launch or scoped captain
+// watching from a different deck. Only remote batteries use aggregate hits.
+function outOfView(g,s,f){
+ const focus=g.observer||g.launchBoat||f
+ const radius=g.scoutingScope?Math.max(620,g.sightRange||0):430
+ return (s.x-f.x)**2+(s.z-f.z)**2>radius**2&&
+  (focus===f||(s.x-focus.x)**2+(s.z-focus.z)**2>radius**2)
+}
+export function remoteShip(g,s,f){
+ if(!outOfView(g,s,f))return false
+ return !g.captains||g.captains.every(p=>p===g||outOfView(p,s,flagship(p)))
+}
 // Captains well outside sight expend a volley against a real, aligned
 // target. Carry over crew, rig, fire, flooding, HP and battery timestamps.
 export function strategicVolley(g,s,b,side){

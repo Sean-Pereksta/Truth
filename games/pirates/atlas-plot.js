@@ -6,6 +6,42 @@ import {seaLayer} from './atlas-sea.js'
 import {chartLabels} from './chart-labels.js'
 import {disk,legend,line,vessel,rose,insignia,colorsOf,mint,ink,gold,amber} from './engraving.js'
 
+function wake(c,x,y,s,scale){
+ c.save();c.translate(x,y);c.rotate(-s.a);c.scale(scale,scale)
+ for(const sign of [-1,1]){
+  line(c,[[sign*6,12],[sign*13,28],[sign*29,52]],'#d6fff874',1.4)
+  line(c,[[sign*5,16],[sign*11,33],[sign*22,47]],'#bcfff947',2.4)
+ }
+ c.restore()
+}
+// Draw tactical information on the live canvas, keeping the painted
+// islands cached while patrols, cargo and distant battles move.
+function chartTraffic(c,g,v){
+ c.save()
+ for(const s of g.ships)if(s.consignment&&active(s)){
+  const q=s.consignment
+  const route=[s,...q.legs,g.ports[q.returning?q.from:q.to]].map(w=>project(v,w)).map(a=>[a.x,a.y])
+  line(c,route,'#022337ba',4)
+  c.setLineDash([8,6]);c.lineDashOffset=-g.t*8
+  line(c,route,s.faction?'#ffce77':mint,1.9)
+  c.setLineDash([])
+ }
+ for(const p of g.ports){
+  const op=g.operations?.find(o=>o.port===p.id),hot=p.alarm?.until>g.t
+  if(!op&&!hot&&!p.owned)continue
+  const {x,y}=project(v,p),r=Math.max(12,p.r*v.k*1.2+10)
+  if(x< -r||x>v.width+r||y< -r||y>v.height+r)continue
+  const tint=hot?'#ff7458':op?'#ffd87c':'#78ffdb'
+  c.setLineDash(hot||op?[6,4]:[2,6]);c.lineDashOffset=-g.t*5
+  disk(c,x,y,r,null,tint,hot||op?2:1.4)
+  c.setLineDash([])
+  if(op?.kind==='Blockade'){
+   c.beginPath();c.arc(x,y,r+5,-Math.PI/2,-Math.PI/2+Math.max(0,op.supply)*Math.PI/50)
+   c.strokeStyle=gold;c.lineWidth=3;c.stroke()
+  }
+ }
+ c.restore()
+}
 const stock={}
 function art(name,invalidate){
  const img=stock[name]??=new Image()
@@ -106,14 +142,29 @@ export function plot(canvas,invalidate){
   c.resetTransform();c.drawImage(base,Math.round(dx*ratio),Math.round(dy*ratio))
   c.setTransform(ratio,0,0,ratio,0,0);c.lineJoin='round'
   for(const a of lands)Object.assign(a,project(v,a.p))
-  chartLabels(c,g,v,lands,selected)
+  chartTraffic(c,g,v)
   const k=v.k,world=k<.16,groups=new Map(),ports=new Set(lands.map(l=>l.p.id))
   marks=[]
   const dispatch=reports.find(r=>r.key===reading)
   if(dispatch)path(c,v,flagship(g),[],dispatch,amber,null)
   for(const row of rows){
    const picked=chosen.has(row.key)
-   if(picked&&plan?.paths&&!plan.error){
+   if(picked&&plan?.preview){
+    const ships=row.ships.filter(s=>!division||division.has(s.id))
+    const tint=['Defend','Patrol'].includes(plan.kind)?mint:amber
+    c.save()
+    for(const s of ships.slice(0,8)){
+     const a=project(v,s),b=project(v,plan.port)
+     const angle=Math.atan2(b.y-a.y,b.x-a.x)
+     c.setLineDash([6,7]);c.lineDashOffset=-g.t*3
+     line(c,[[a.x,a.y],[b.x,b.y]],tint+'a6',1.45)
+     if(plan.kind==='Port'||plan.kind==='Starboard'){
+      c.beginPath();c.moveTo(a.x,a.y);c.arc(a.x,a.y,Math.min(235*k,108),angle-.38,angle+.38)
+      c.closePath();c.fillStyle='#fbb65638';c.fill()
+     }
+    }
+    c.restore()
+   }else if(picked&&plan?.paths&&!plan.error){
     const ship=row.ships.find(s=>plan.paths[s.id])
     if(ship)route(c,v,{...row,ship},plan)
    }
@@ -135,8 +186,23 @@ export function plot(canvas,invalidate){
    marks.push(a)
   }
   for(const s of g.ships){
-   if(!s.faction||!active(s))continue
+   if(!active(s)||!s.faction&&!s.consignment&&!s.convoyGuard)continue
    const {x,y}=project(v,s),picked=s===quarry
+   if(s.consignment){
+    if(!inside(v,x,y,60))continue
+    const tint=s.faction?gold:mint
+    if(!world&&s.speed>1)wake(c,x,y,s,.74)
+    vessel(c,x,y,s,s.faction?'#973816':'#0b866d',world?.44:.81,picked)
+    const tx=world?x:x+21,ty=world?y:y-19
+    disk(c,tx,ty,world?6:10,'#553217',tint,2)
+    if(!world){
+     legend(c,'$',tx,ty,tint,13)
+     legend(c,s.consignment.value+' g',x,y+35,tint,13)
+    }
+    marks.push({x,y,target:s,cargo:true})
+    if(!world)marks.push({x:tx,y:ty,target:s})
+    continue
+   }
    if(!inside(v,x,y,44)||!picked&&(world||s.guard!=null&&(!ports.has(s.guard)||!knownPort(g,g.ports[s.guard]))))continue
    const r=clamp(k*20,5,14)
    if(k>.82||picked||dispatch?.hulls.has(s.id))vessel(c,x,y,s,colorsOf(s.color),k>.82||picked?.65:clamp(k*.86,.38,.59),picked)
@@ -148,23 +214,32 @@ export function plot(canvas,invalidate){
    marks.push({x,y,target:s})
   }
   marks.sort((a,b)=>Number(!!a.picked)-Number(!!b.picked))
-  const labels=[]
+  const labels=[],hulls=[]
+  for(const m of marks)if(m.s||m.target)hulls.push({x:m.x,r:m.s?21:12,top:m.y-24,bottom:m.y+24})
+  const free=chartLabels(c,g,v,lands,selected,hulls)
+  const seen=new Set()
   for(const m of marks){
    if(!m.s)continue
    const {x,y,s,picked,row}=m
    const scale=world?.48:clamp(k*1.33,.57,1.06)*(row.lead?1.21:1)
+   if(!world&&s.speed>1.2)wake(c,x,y,s,scale)
    vessel(c,x,y,s,row.lead?'#0d9685':'#167582',scale,picked)
    if(s.id===spot){disk(c,x,y,35*scale,null,mint,2.1);legend(c,s.name,x,y-36*scale-10,mint,15)}
-   if(s===row.ship&&(picked||row.lead)&&!world&&(!plan||v.width>600))labels.push({row,x,y:y+34*scale+8,scale})
+   if(!seen.has(row)&&(picked||row.lead)&&!world&&(!plan||v.width>600)){
+    labels.push({row,x,y,scale});seen.add(row)
+   }
    if(!world&&k<.34&&!picked&&row.ships.length>1)legend(c,row.ships.length,x+17,y+6,mint,13)
   }
-  for(const label of labels){
-   const {row,x,scale}=label
-   for(const m of marks)if(m.row===row&&m.s&&Math.abs(x-m.x)<84)
-    label.y=Math.max(label.y,m.y+34*scale+9)
-   for(const a of lands)if(Math.abs(x-a.x)<a.r+63&&label.y>a.y-a.top-10&&label.y<a.y+a.bottom+10)
-    label.y=Math.min(label.y+28,a.y+a.bottom+13)
-   legend(c,row.lead?row.ship.name:row.title,x,label.y,'#fff6ce',15)
+  const placed=[]
+  for(const {row,x,y,scale} of labels.reverse()){
+   const title=row.lead?row.ship.name:row.title
+   c.font='bold 15px Georgia'
+   const r=c.measureText(title).width/2+6,h=34*scale+11
+   for(const [u,w] of [[0,h],[0,-h],[r+26,0],[-r-26,0],[0,h+25],[0,-h-25]]){
+    if(!free(x+u,y+w,r,11)||placed.some(a=>Math.abs(x+u-a.x)<a.r+r&&Math.abs(y+w-a.y)<23))continue
+    legend(c,title,x+u,y+w,'#fff6ce',15)
+    placed.push({x:x+u,y:y+w,r});break
+   }
   }
   if(mark){
    const {x,y}=project(v,mark)
@@ -208,7 +283,7 @@ export function plot(canvas,invalidate){
   for(const m of marks){
    const d=Math.hypot(x-m.x,y-m.y)
    if(m.report&&d<20)return m
-   if(d<=(m.target?14:23)&&d<=delta){best=m;delta=d}
+   if(d<=(m.cargo?23:m.target?14:23)&&d<=delta){best=m;delta=d}
   }
   return best||islandAt(x,y)
  }

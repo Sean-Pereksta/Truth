@@ -71,12 +71,35 @@ export function harborRoute(ports,p,s,i,count){
   if(route)return route
  }
 }
+// Reuse a surveyed channel for a nearby ship with the same turning
+// circle. Each joining vessel must still pass its own keel and approach
+// checks, and receives independent waypoints and an exact distance.
+function convoyRoute(ports,s,end,channels){
+ const channel=channels.get(s.length)
+ if(channel&&dist(s,channel.start)<115&&channel.end.x===end.x&&channel.end.z===end.z){
+  const need=draft(s)
+  if(!Number.isFinite(need)||speed(s)<.5||soundKeel(ports,s).depth<need||
+   soundKeel(ports,{...s,...end}).depth<need)return
+  // A clear direct line always wins, including from across a headland.
+  if(!blocker(ports,s,s,end))return {points:[end],length:dist(s,end)}
+  for(let i=channel.points.length-2;i>=0;i--){
+   const join=channel.points[i]
+   if(blocker(ports,s,s,join))continue
+   const points=channel.points.slice(i).map(p=>({...p}))
+   const length=points.reduce((sum,p,j)=>sum+dist(j?points[j-1]:s,p),0)
+   return {points,length}
+  }
+ }
+ const route=passage(ports,s,end)
+ if(route?.points.length>1)channels.set(s.length,{start:s,points:route.points,end})
+ return route
+}
 export function planPassage(g,ships,p,kind,{flank=kind==='Invade',radius=320,pursuit=500}={}){
- const paths={}
+ const paths={},channels=new Map()
  let eta=0
  for(const [i,s] of ships.entries()){
   const route=kind==='Defend'&&ships.length>1?harborRoute(g.ports,p,s,i,ships.length):
-   passage(g.ports,s,anchorage(p,s,kind,flank))
+   convoyRoute(g.ports,s,anchorage(p,s,kind,flank),channels)
   if(!route)return {error:'No safe route for '+s.name+' · check flooding, rigging or reefs'}
   paths[s.id]=route.points
   eta=Math.max(eta,Math.ceil(route.length/Math.max(.5,speed(s)*.8)))

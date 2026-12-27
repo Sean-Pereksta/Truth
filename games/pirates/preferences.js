@@ -42,12 +42,13 @@ const commands={
  '[':'Lower barrel / shorten range',']':'Raise barrel / extend range','\\':'Reset to waterline',
  attack:'Attack / fire',guard:'Guard / aim broadside',bayonet:'Bayonet thrust',brace:'Bayonet guard',
  r:'Reload / repair / anchor',f:'Helm / cannon',x:'Cycle weapon',v:'Camera',g:'Lines',t:'Prepare boarding / call sailors',b:'Cross',n:'Recall / swim away',
- j:'Down / firing pattern',u:'Up',k:'Lookout',l:'Ammunition',i:'Inventory',c:'Crew orders',o:'Ship orders',h:'Dock / lifeboat',m:'Chart',tab:'Fleet','.':'Battle near me'
+ j:'Down / firing pattern',u:'Up',k:'Lookout',l:'Ammunition',i:'Inventory',c:'Crouch / hold for crew orders',o:'Ship orders',h:'Dock / lifeboat',m:'Chart',tab:'Fleet','.':'Battle near me'
 }
 const standard={attack:'mouse1',guard:'mouse2',bayonet:'z',brace:'control'}
 const names={' ':'Space',alt:'Alt',shift:'Shift',mouse1:'LMB',mouse2:'RMB',control:'Ctrl',tab:'Tab'}
 export function keyLabel(g,k){
  if(k==='aim')k='guard'
+ if(k==='crouch')k='c'
  const key=g.bindings?.[k]||standard[k]||k
  return names[key]||key.toUpperCase()
 }

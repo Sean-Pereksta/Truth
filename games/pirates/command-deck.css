@@ -1,0 +1,145 @@
+#pad-writing{
+ position:fixed;inset:0;z-index:120;pointer-events:auto;background:#001725e8;
+ text-align:center;color:#ffe6b0;overflow:auto;padding:3vh 3vw;font:18px Georgia
+}
+#pad-writing output{display:block;color:#aefde7;padding:9px;min-height:42px}
+#pad-writing div{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;max-width:690px;margin:auto}
+#pad-writing button{padding:6px;min-width:0;min-height:40px;font:700 clamp(9px,2vw,16px) system-ui}
+#pad-writing .pad-focus{background:#ffdc8d;color:#071a24;outline:3px solid #ffefd3}
+#pad-writing small{display:block;margin:13px;font:600 13px system-ui}
+#pad-writing>button{min-width:100px;margin:0 6px}
+#hud #siege-menu{
+ position:absolute;pointer-events:auto;top:clamp(74px,12vh,122px);left:50%;transform:translateX(-50%);
+ color:#ffeac1;min-width:225px;max-width:min(335px,96vw);z-index:6;font:14px system-ui
+}
+#hud #siege-menu.open{
+ padding:7px;background:linear-gradient(#14394bf5,#041825fc);border:2px solid #cfaa68;
+ border-radius:11px;box-shadow:0 8px 24px #00131f99;max-height:74vh;overflow:auto
+}
+#hud #siege-menu button{
+ display:flex;align-items:center;gap:9px;background:#072635ed;border:1px solid #f6d59388;
+ color:#fff0c7;padding:5px 11px;width:100%;text-align:left;min-height:36px;font:600 13px/1.2 system-ui
+}
+#hud #siege-menu button:first-child{border-color:#d5af66;border-radius:8px}
+#hud #siege-menu button+button{margin-top:4px}
+#hud #siege-menu button span{flex:1}
+#hud #siege-menu b{font:bold 17px Georgia}
+#hud #siege-menu .medallion{width:29px}
+#hud #siege-menu small{display:block;font:600 11px system-ui;color:#b4ebe2}
+#hud #siege-menu button:is(.selected,:hover){background:#0b595b;border-color:#ffe7a2}
+#hud #siege-menu p{font:13px/1.35 system-ui;margin:9px 3px}
+#hud #siege-menu kbd{font:700 11px system-ui;background:#00121fa1;border:1px solid #ffd58777;padding:4px;border-radius:4px}
+@media(max-height:550px){#hud #siege-menu.open{top:2%;max-height:96vh}}
+/* A brass compass with six fixed signal positions and a central cancel. */
+#navigation #chart-sea{container-type:size}
+#navigation .chart-tools kbd{
+ display:inline-block;min-width:20px;padding:3px 4px;border:1px solid #ffe3a380;
+ border-radius:5px;font:700 10px system-ui;color:#ffebc6;background:#00162288
+}
+#navigation .chart-tools [data-map=home]{display:flex;align-items:center;gap:5px}
+@container (max-width:730px){#navigation:not(.using-pad) .chart-tools kbd{display:none}}
+@container (max-width:490px){
+ #navigation.using-pad #find-island{display:none}
+ #navigation .chart-tools [data-map=home]{gap:3px}
+ #navigation .chart-zoom button{width:31px}
+}
+#navigation .general-attack{
+ position:absolute;top:66px;left:119px;display:flex;align-items:center;gap:6px;border-radius:20px;
+ background:linear-gradient(#813827,#52201a);border:1px solid #d6ac66;color:#ffeabc;padding:5px 11px 5px 6px
+}
+#navigation .general-attack kbd{font:700 12px system-ui;padding:1px 5px;border:1px solid #fae0b087;border-radius:5px}
+#navigation .general-attack .medallion{width:29px}
+#navigation:has(.calling) .general-attack,#navigation:has(.chart-review) .general-attack{display:none}
+@container (max-width:660px){
+ #navigation .general-attack{top:54px;left:102px;font-size:12px;min-height:32px}
+}
+#navigation .dial-trigger{
+ position:absolute;left:14px;top:66px;display:flex;align-items:center;gap:6px;
+ border:1px solid #dcb372;border-radius:20px;background:linear-gradient(#155061,#092b3a);
+ color:#ffe7a4;padding:5px 13px 5px 6px;box-shadow:0 3px 8px #00132166
+}
+#navigation .dial-trigger .medallion{width:29px}
+#navigation #orders-veil{position:absolute;inset:0;z-index:10;background:radial-gradient(#001f2d00,#00142244);touch-action:none}
+#navigation #orders-veil[hidden]{display:none}
+#navigation .orders-dial{
+ --dial:min(490px,95cqw,93cqh);width:var(--dial);aspect-ratio:1;
+ position:absolute;transform:translate(-50%,-50%);isolation:isolate;
+ font-size:calc(var(--dial)*.031);filter:drop-shadow(0 7px 15px #00121f99)
+}
+.orders-dial:before,.orders-dial:after,.dial-rays{
+ position:absolute;inset:8%;content:'';border-radius:50%;border:4px double #fdd98c;
+ background:radial-gradient(#194753fa 10%,#042137ef 53%,#063545d6 67%,#072231f5 68%);
+ box-shadow:0 0 0 3px #052333,inset 0 0 12px #0009
+}
+.orders-dial:after{inset:22%;border:1px solid #f6d79288;background:transparent;pointer-events:none;box-shadow:none}
+.dial-rays{inset:10%;background:repeating-conic-gradient(#ffdf9190 0deg .4deg,transparent .4deg 4deg);
+ mask:radial-gradient(transparent 65%,#000 65%);border:0;box-shadow:none}
+#navigation .orders-dial button{
+ position:absolute;transform:translate(-50%,-50%);width:27%;aspect-ratio:1;
+ padding:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ gap:.24em;border:3px double #eac982;border-radius:50%;z-index:2;
+ background:radial-gradient(ellipse at 50% 18%,#245464,#061c2c 78%);
+ color:#ffeabe;font:inherit;box-shadow:0 0 0 2px #061f2a,0 4px 12px #0007,inset 0 0 0 3px #efc6761a
+}
+#navigation .orders-dial button .medallion{width:42%;height:42%;margin-top:-3%}
+#navigation .orders-dial button strong{font:bold 1.07em/1.1 Georgia,serif;letter-spacing:0}
+#navigation .orders-dial kbd{font:700 .79em/1 system-ui;letter-spacing:.04em;padding:.22em .65em;border-radius:1em;background:#001622b5;color:#c8e9df;border:1px solid #78b1b88a}
+#navigation .orders-dial button:is(:hover,:focus-visible){background:radial-gradient(#136f70,#073944);box-shadow:0 0 0 2px #ffdf9b,0 4px 12px #0005}
+#navigation .orders-dial .dial-hub{
+ top:50%;left:50%;width:36%;background:radial-gradient(#fff2ca,#dfb57b);
+ border:5px double #663a1b;color:#602b13;gap:.48em;padding:.6em;box-shadow:0 0 0 2px #ffdfa6,inset 0 0 13px #99531e99
+}
+#navigation .orders-dial .dial-hub:hover{background:radial-gradient(#fff2ca,#dfb57b);filter:none}
+#navigation .orders-dial .dial-hub small{color:#653d22}
+#navigation:has(#orders-veil:not([hidden])) :is(.chart-hint,#chart-pad-hint){display:none}
+#navigation .orders-dial .dial-hub b{font:bold italic 1.52em/1.05 Georgia;overflow-wrap:anywhere;max-width:100%}
+#navigation .orders-dial .dial-hub small{font:750 .73em system-ui;letter-spacing:.15em;text-transform:uppercase}
+#navigation .orders-dial .dial-hub kbd{background:#8d511122;color:#602b13;border-color:#9d6b33a1}
+#navigation #chart-card.calling{
+ width:min(360px,48%);padding:14px;max-height:calc(100% - 92px);
+ background:radial-gradient(ellipse at top,#ffecc3,#edcf9c 85%);
+ border-color:#745030;scroll-padding-block:8px 86px
+}
+#navigation #chart-card .muster .chart-close{width:27px;min-height:27px}
+.roll-title{display:flex;align-items:center;gap:10px;padding-right:20px;margin-bottom:6px}
+#chart-card .roll-title>.port-badge,#chart-card .roll-title>.medallion{width:62px;min-width:62px;height:62px}
+#chart-card .roll-title small{margin:0;font:800 10px system-ui;text-transform:uppercase;letter-spacing:.14em;color:#7b4524}
+.roll-title strong{font:bold italic 25px/1.07 Georgia;color:#612615}
+#chart-card .roll-modes{display:flex;gap:5px;padding:7px 0;border-top:1px solid #ab743d66}
+#navigation #chart-card .roll-modes button{padding:3px;display:grid;place-items:center;min-height:38px}
+#navigation #chart-card .roll-modes .medallion{width:36px}
+#navigation #chart-card .roll-modes [aria-pressed=true]{background:#104553;box-shadow:inset 0 0 0 2px #e2ba73}
+.muster>b{font:700 16px Georgia;color:#552816}
+#chart-card .roll-filter{display:flex;align-items:center;gap:5px;margin:10px 0 5px}
+.roll-filter b{flex:1;font:700 15px Georgia}
+#navigation #chart-card .roll-filter button{font:600 12px system-ui;flex:0 0 auto;min-height:28px;padding:4px 9px}
+#chart-card .roll-crew{margin:5px 0;border:1px solid #ab784566;border-radius:6px;overflow:hidden}
+#navigation #chart-card .roll-crew button{
+ display:flex;align-items:center;text-align:left;width:100%;gap:8px;border:0;border-radius:0;padding:5px 8px;background:#ffedc270
+}
+#navigation #chart-card .roll-crew button+button{border-top:1px solid #a5773f44}
+#navigation #chart-card .roll-crew .roll-captain{background:#d4b074}
+#navigation #chart-card .roll-crew button[aria-pressed=true]{background:#bee0c1}
+#navigation #chart-card .roll-crew .roll-captain[aria-pressed=true]{background:#9bc6a5}
+#navigation #chart-card .roll-crew button:hover{background:#fff4ca}
+#chart-card .roll-crew .medallion{width:35px;height:35px;margin-inline:5px}
+#chart-card .roll-crew .ship-plate{width:45px;height:34px;aspect-ratio:auto}
+#chart-card .roll-crew span{min-width:0;flex:1}
+#chart-card .roll-crew b{display:block;font:700 15px Georgia;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chart-card .roll-crew small{margin:0;font:530 11.5px system-ui}
+#chart-card .roll-crew i:last-child{display:grid;place-items:center;width:18px;height:18px;font:700 13px system-ui;border:1px solid #845735;border-radius:5px}
+#chart-card .roll-crew button:not([aria-pressed=false]) i:last-child{color:white;background:#135544;border-color:#145849}
+#chart-card .roll-footer{position:sticky;bottom:-14px;text-align:center;background:#edcf9c;box-shadow:0 0 7px 5px #edcf9c;padding:2px 0 8px}
+#chart-card .roll-footer small{font-weight:680}
+#navigation #chart-card .roll-footer button{width:100%;min-height:42px}
+#navigation #chart-report{z-index:11;pointer-events:none}
+@container (max-width:660px){
+ #navigation .dial-trigger{top:54px;left:7px;font-size:12px;min-height:32px}
+ #navigation #chart-card.calling{left:auto;right:6px;width:min(350px,94%);bottom:6px;max-height:calc(100% - 65px)}
+}
+@container (max-height:400px){
+ #navigation .orders-dial{--dial:min(98cqh,90cqw)}
+ #navigation .orders-dial button .medallion{width:34%;height:34%}
+ #navigation .orders-dial button strong{font-size:1.17em}
+ #navigation #chart-card.calling{max-height:95%}
+}

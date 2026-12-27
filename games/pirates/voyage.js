@@ -224,14 +224,15 @@ function offshoreGuard(g,id,kind){
    return
   }
 }
-export const flagship=g=>g.ships.find(s=>s.id===g.flag),fleet=g=>g.ships.filter(s=>!s.faction&&!s.sinking&&(g.seat==null||g.seat===(s.owner??0)))
-export const hostile=(g,s)=>s&&g.war.includes(s.faction)
+export const flagship=g=>g.ships.find(s=>s.id===g.flag),fleet=g=>g.ships.filter(s=>!s.faction&&!s.consignment&&!s.convoyGuard&&!s.sinking&&(g.seat==null||g.seat===(s.owner??0)))
+export const hostile=(g,s)=>s&&!(s.safeConduct>g.t)&&g.war.includes(s.faction)
 // A shore visit opens local services without anchoring or protecting the flagship.
 export function visitingPort(g){
  const p=g.ports?.[g.shoreVisit??g.dock]
  return p&&!hostile(g,p)?p:null
 }
 export function enemy(g,s,b){
+ if(s.safeConduct>g.t||b.safeConduct>g.t)return false
  if(g.captains){
   const owner=o=>g.captains[o.owner??g.ships.find(v=>v.id===o.source)?.owner??g.seat]
   if(!s.faction)return hostile(owner(s),b)

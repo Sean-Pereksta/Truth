@@ -1,3 +1,4 @@
+import {canDuck} from './stance.js'
 import {nearbyFire} from './hull-damage.js'
 import {nearLaunch} from './landfall.js'
 import {ammo,dist,hostile,rate,canDock,visitingPort} from './voyage.js'
@@ -184,7 +185,7 @@ export function commands({g,s,p,b,l,aiming,hero,fight,crossing,defence,boatTarge
   const dock=near?(hostile(g,p)?guards(g,p).length?p.fort?'Guards':'Invade':'Claim':'Dock'):'Find port'
   bind('h',3,dock==='Claim'?'claim':'dock',dock)
   if(g.loot.some(q=>q.collected==null&&dist(q,s)<500))bind('y',15,'chest','Loot')
-  if(g.course)
+  if(g.course&&!g.course.operation&&!g.course.lineSide)
    bind('6',10,'sail',g.fast?'Slow':g.course.departing?'Stay slow':'Sail ×5')
   else if(!g.course&&g.pausedBattle)bind('6',10,'sail','Resume')
   view()
@@ -198,6 +199,7 @@ export function commands({g,s,p,b,l,aiming,hero,fight,crossing,defence,boatTarge
   if(!map[10])bind('shift',10,'walk','Sprint',0,true,null)
   if(launch)bind('h',map[5]?15:5,'sail','Lifeboat',wait)
   if(!map[15]&&!fight&&!hero.host.r&&!l&&!hero.level)bind('y',15,'orders','Gunners')
+  if(canDuck(hero))bind('crouch',map[12]?'stance':12,'down',hero.duck?.on?'Stand':'Crouch')
  }
  return {actions,tools,map,role,mark}
 }

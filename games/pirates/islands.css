@@ -1,0 +1,96 @@
+/* The council uses the same illustrated harbor and equipment plates as
+   the chart. All figures and progress are live campaign data. */
+#panel .territory{container-type:inline-size}
+.estate-head{
+ display:grid;grid-template-columns:minmax(230px,1.65fr) repeat(4,1fr);gap:12px;
+ align-items:center;padding:22px 24px;border:1px solid #ecc47377;border-radius:9px;
+ background:linear-gradient(105deg,#05233266,#042032ef 72%),url("chart-water.webp") center/cover;
+ box-shadow:inset 0 0 0 3px #03162655,0 3px 9px #03111e35
+}
+.estate-head>div:not(:first-child){display:flex;gap:10px;align-items:center}
+.estate-head .medallion{width:38px}
+.estate-head b,.land-figures b{color:#ffda90;font:700 20px Georgia;font-variant-numeric:tabular-nums}
+.estate-head strong{font:italic 700 30px/1.1 Georgia;color:#ffe6b5;display:block}
+#panel .estate-head small{display:block;font-size:12px;color:#b9deda}
+#panel .estate-head>div:first-child small{
+ font:700 10px system-ui;letter-spacing:.2em;text-transform:uppercase;color:#93ebd3;margin-bottom:4px
+}
+.land-filter,.harbor-return{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:14px 0}
+.harbor-return{margin-top:0;justify-content:space-between}
+#panel .land-filter button{font:600 13px system-ui;min-height:34px;padding:5px 12px}
+.land-filter b{display:inline-block;border-radius:10px;background:#062133a1;color:#b9e2dc;padding:1px 6px;margin-left:5px;font-size:11px}
+.island-row{
+ display:grid;align-items:center;grid-template-columns:1.38fr 1fr 1.23fr minmax(142px,.73fr);
+ gap:14px;padding:13px 16px 13px 10px;border-radius:9px;margin-block:8px;
+ background:linear-gradient(103deg,#164957bb,#082638e6 40%,#0b2a3fe6);
+ border:1px solid #70b3b348;box-shadow:0 2px 6px #0002
+}
+.island-row.attacked{border-color:#fbad7e9c;background:linear-gradient(103deg,#662921cc,#172737 60%,#331e26)}
+.land-title{display:flex;gap:8px;align-items:center}
+#panel .cc .island-row .port-badge{width:clamp(74px,10cqw,112px);height:auto;aspect-ratio:118/87}
+.land-title strong{display:block;font:700 21px/1.2 Georgia;color:#fff1c9;margin-block:2px}
+#panel .land-title small{font-weight:600;font-size:11px;color:#bdd9d8}
+.land-title span{font:650 12px system-ui;color:#8eedcf}
+.land-title .at-risk{color:#ffb992}
+.land-figures{display:grid;gap:4px;border-left:1px solid #bdd5c833;padding-left:16px}
+.land-figures b{font-size:18px}
+#panel article .cc .land-figures b small{display:inline;font:550 12px system-ui}
+.land-figures span{color:#c1d9de;font:500 12px/1.28 system-ui}
+.land-buttons,.land-routes{display:grid;gap:5px}
+#panel article .cc .land-buttons button,#panel article .cc .land-routes button{
+ display:flex;gap:7px;align-items:center;justify-content:center;min-height:36px;padding:6px 9px
+}
+#panel article .cc .land-routes button{justify-content:flex-start;text-align:left}
+#panel article .cc .island-row .medallion,.harbor-return .medallion{width:23px}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc .territory .land-routes button{
+ background:#06202d90;color:#caede7;border-color:#8bd5cc36;box-shadow:none
+}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc .territory .land-routes button:hover{background:#1c4755}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc .distress{
+ background:linear-gradient(#a9482f,#731f17);border-color:#f4ba65;color:#ffedc3
+}
+.land-progress{height:5px;overflow:hidden;background:#041726cc;border-radius:3px}
+.land-progress i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#49bbad,#93f4cb)}
+#panel article .cc .waterfront-work{padding-inline:8px}
+.waterfront-work>.medallion{width:43px}
+.waterfront-work>div,.cc-item>div:has(.land-progress){flex:1;min-width:155px}
+.cc-item .land-progress{margin-top:6px}
+#panel .cc .domain-tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
+#panel .cc .domain-tabs .medallion{width:32px}
+#panel:not(.chart-open):not([data-page=Tavern]) article .cc .domain-tabs button{
+ min-height:46px;gap:6px;padding:5px;font-size:15px
+}
+@media(max-width:960px){
+ #panel .cc .domain-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:940px){
+ .estate-head{gap:8px;padding:16px;grid-template-columns:minmax(245px,1.6fr) repeat(4,1fr)}
+ .estate-head strong{font-size:24px}
+ .estate-head .medallion{width:27px}
+ .estate-head b{font-size:17px}
+ .island-row{grid-template-columns:1.25fr .95fr 1.08fr 146px;padding-inline:8px;gap:7px}
+ .land-figures{padding-left:9px}
+}
+@container (max-width:787px){
+ .estate-head{grid-template-columns:repeat(4,1fr)}
+ .estate-head>div:first-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+ .island-row{grid-template-columns:1.24fr 1fr;gap:9px;padding:10px}
+ .land-filter{gap:4px}
+ #panel .land-filter button{padding:5px 7px;font-size:12px}
+ .land-buttons,.land-routes{align-self:end}
+ .land-title strong{font-size:19px}
+}
+@container (max-width:510px){
+ .estate-head{grid-template-columns:1fr 1fr;padding:12px}
+ .estate-head>div:first-child{display:block}
+ .land-figures{padding-left:7px}
+ .land-figures span,.land-title small{font-size:11px}
+ #panel .cc .island-row .port-badge{width:55px}
+ .land-title{gap:5px;flex-wrap:wrap}
+ .land-title strong{font-size:17px}
+ .land-buttons button,.land-routes button{min-height:43px}
+}
+@media(max-width:520px){
+ #panel:not(.chart-open):not([data-page=Tavern]) article .cc .domain-tabs button{font-size:12px}
+ #panel .cc .domain-tabs .medallion{width:23px}
+}

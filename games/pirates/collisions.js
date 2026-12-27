@@ -167,6 +167,9 @@ export function avoidTraffic(g,s,near,dt,initial,steps=pace(g,s)){
  const travel=!s.faction&&plotting(g,s)
  if(travel)coasting.set(s,g.t+1)
  if(s.backing||s.groundLock>0||s.moored)return
+ // The approaching ship yields to a stopped gun line. Turning a stationary
+ // hull away from passing traffic would continuously spoil its firing arc.
+ if(!s.sail&&Math.abs(s.speed)<.8&&(s.task==='Port'||s.task==='Starboard'||s.id===g.flag&&g.course?.lineSide))return
  const full=speed(s),horizon=3.9+s.length*.033,drive=Math.max(0,s.speed,s.sail*full*.68)
  const scan=s.length*.7+72+horizon*(drive+17)
  // Reserve room for the stern to swing as a travelling hull turns back.

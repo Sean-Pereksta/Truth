@@ -102,12 +102,12 @@ export function tickYards(g,dt,note=()=>{}){
       const ship=spawn(owner,job.kind,at.x,at.z)
       restockBoats(ship)
       p.yard.shift()
-      if(job.remote){
+      if(job.remote&&!job.follow){
         ship.mission='Patrol';ship.patrol=p.id
         if(job.officer!=null)ship.commodore=job.officer
       }
       const notify=owner.note||note
-      notify(ship.name+' launched at '+p.name+' · '+ship.crew+' hands · '+(job.remote?'Patrolling home waters':'Following you'))
+      notify(ship.name+' launched at '+p.name+' · '+ship.crew+' hands · '+(job.remote&&!job.follow?'Patrolling home waters':'Following you'))
     }
   }
 }

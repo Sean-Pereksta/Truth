@@ -1,6 +1,8 @@
-import {active,classes,clamp,dist,enemy,flagship,hostile,houses,speed} from './voyage.js'
+import {active,classes,clamp,dist,enemy,flagship,fleet,hostile,houses,speed} from './voyage.js'
 import {guards} from './empire.js'
-import {charterFleet,charterQuote,purchase,rebuildCost} from './harbor.js'
+import {delegated,nextProject,projects,standing,startBuilding} from './development.js'
+import {freightFee,sendShipment} from './shipping.js'
+import {charterFleet,charterQuote,purchase,rebuildCost,yardTier} from './harbor.js'
 import {resetTactics} from './tactics.js'
 import {distress,gunsReady,privateerTick} from './privateering.js'
 import {council,dispatchLog,foreignShipyards,infamy,settleWarrants,warrantShips,recordImpact} from './notoriety.js'
@@ -90,7 +92,7 @@ export const province=p=>{
  return p.province??={founding,people:founding,order:75,loyalty:70,happiness:70,wealth:50,
   tax:1,budget:0,guardGoal:20,reserve:2000,autonomy:'Manual',governor:null}
 }
-export const eligible=(s,g)=>s&&(!g.captains||s.owner===g.seat)&&!s.faction&&active(s)&&s.id!==g.flag&&s.crew>0&&!s.detached&&!s.moored&&!s.landing&&!s.freight
+export const eligible=(s,g)=>s&&(!g.captains||s.owner===g.seat)&&!s.faction&&active(s)&&s.id!==g.flag&&s.crew>0&&!s.detached&&!s.consignment&&!s.convoyGuard&&!s.moored&&!s.landing&&!s.freight
 export function recruit(g,i){
  const c=council(g),offer=candidates[i]
  if(!offer||c.captains.some(a=>a.id===i)||!Number.isInteger(i))return 'Officer unavailable'
@@ -115,9 +117,40 @@ export function build(g,p,kinds,a){
  return kinds.length+' hulls ordered at '+p.name
 }
 
+// A target counts live ships and all outstanding orders across our islands.
+// Manual orders always keep their berth, including during a change of plan.
+export function fleetPlan(g,p){
+ const v=province(p),kind=v.fleetKind??2,goal=v.fleetGoal??3
+ const officer=council(g).captains.find(a=>a.id===v.fleetOfficer)
+ const live=officer?squadron(g,officer).length:fleet(g).filter(s=>active(s)&&s.id!==g.flag).length
+ const queued=officer?reserved(g,officer):g.ports.reduce((n,h)=>n+(h.yard?.filter(j=>j.owner===g.seat||g.seat==null).length||0),0)
+ const tier=yardTier(kind),order=charterQuote(g,p,[kind])
+ const total=order?.total??classes[kind]?.cost
+ const target=Math.min(goal,officer?slots(officer):60)
+ const reason=!v.governor?'Appoint a governor':!delegated(v,'fleet')?'Awaiting authorization':
+  v.fleetOfficer!=null&&!officer?'Select a captain':live+queued>=target?'Target met':
+  p.alarm?.until>g.t||p.battle||p.occupation?'Harbor under attack':
+  p.yard?.length?'Yard busy':tier>p.level?'Requires tier '+tier:!order?'Yard unavailable':
+  total>v.budget?'Raise the spending cap':total>g.gold-v.reserve?'Protecting gold reserve':''
+ return {kind,officer,live,queued,target,total,reason}
+}
+function commission(g,p,cash){
+ const v=province(p)
+ if(!delegated(v,'fleet')||p.yard?.length)return false
+ const {kind,officer,total,reason}=fleetPlan(g,p)
+ if(reason||total>cash||!charterFleet(g,p,[kind],officer?.id))return false
+ const job=p.yard[0]
+ job.governor=true
+ job.follow=!officer
+ v.commissioned=(v.commissioned||0)+1
+ v.lastOrder={kind,paid:job.paid,at:g.t,officer:officer?.name}
+ dispatchLog(g,p.name+' · '+classes[kind].name+' commissioned',v.governor+' spent '+total+' g · '+(officer?.name||'Flagship escort'),null,p.id)
+ return true
+}
 const bounded=n=>clamp(n,0,100)
 function develop(g,p){
  const v=province(p),marshal=v.governor==='Marshal',steward=v.governor==='Steward'
+ if(standing(p,3))p.stock[13]=Math.min(90,p.stock[13]+6)
  const short=p.stock[13]<4
  const food=Math.min(p.stock[13],Math.max(1,Math.ceil(v.people/440)))
  p.stock[13]-=food
@@ -135,21 +168,34 @@ function develop(g,p){
  const defensive=c.priority==='Defensive'||marshal||pressure
  const cost=rebuildCost(p),tier=300+250*p.level
  const guards=(p.guardBonus||0)<Math.min(150,v.guardGoal)
- const request=cost&&cost<=cash&&(defensive||p.fort<50)?'rebuild':
-   guards&&cash>=650&&(defensive||v.autonomy==='Full')?'guard':
-   p.level<5&&cash>=tier&&v.autonomy==='Full'?'expand':null
- if(request){
-  const before=g.gold,detail=purchase(g,p,request)
-  if(g.gold<before)dispatchLog(g,p.name+' · '+detail,(before-g.gold)+' g spent by the governor',null,p.id)
+ const build=delegated(v,'construction'),site=build?nextProject(p,cash):-1
+ const request=delegated(v,'repairs')&&cost&&cost<=cash&&(defensive||p.fort<50||v.duties?.repairs)?'rebuild':
+   delegated(v,'guards')&&guards&&cash>=650&&(defensive||v.autonomy==='Full'||v.duties?.guards)?'guard':
+   site>=0?'build':
+   build&&p.level<5&&cash>=tier?'expand':null
+ const before=g.gold
+ // Prioritize urgent defenses, then the fleet, then peaceful development.
+ const military=request==='guard'||request==='rebuild'
+ function doWorks(){
+  const funds=g.gold
+  const detail=request==='build'?startBuilding(g,p,site):purchase(g,p,request)
+  if(g.gold<funds)dispatchLog(g,p.name+' · '+detail,(funds-g.gold)+' g spent by the governor',null,p.id)
  }
+ if(military)doWorks()
+ if(!pressure)commission(g,p,cash-(before-g.gold))
+ if(request&&!military&&(request==='build'?projects[site].price:tier)<=cash-(before-g.gold))doWorks()
+ // Ship orders, sailing fees and works share one spending ceiling and gold reserve.
+ if(!pressure&&delegated(v,'shipping')&&cash-(before-g.gold)>=freightFee)sendShipment(g,p)
+ v.lastSpend=before-g.gold
  if(v.autonomy==='Full'&&!pressure)p.policy=defensive?'Defence':v.governor==='Shipwright'?'Industry':'Trade'
 }
 function maintain(g,p){
  const plan=p.replacements
  if(!plan||!p.owned||hostile(g,p)||p.yard?.length)return
  const a=council(g).captains.find(a=>a.id===plan.officer)
- if(!a||squadron(g,a).length>=slots(a))return
+ if(!a||squadron(g,a).length+reserved(g,a)>=slots(a))return
  const roster=squadron(g,a).map(s=>s.kind)
+ for(const port of g.ports)for(const job of port.yard||[])if(job.officer===a.id)roster.push(job.kind)
  for(const kind of plan.kinds){
   const index=roster.indexOf(kind)
   if(index>=0){roster.splice(index,1);continue}

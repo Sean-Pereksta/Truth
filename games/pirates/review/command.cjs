@@ -1,0 +1,55 @@
+// Drive the real input loop with a virtual standard-layout pad. Run as
+// described in review/README.md with the same local asset allow-list.
+const {browserTest}=require('./lab.cjs')
+const assert=require('node:assert/strict')
+browserTest(async({load})=>{
+ const page=await load({width:1440,height:884})
+ const result=await page.evaluate(async()=>{
+  const {g,ship,show,input}=game,f=ship()
+  const p={id:'Xbox',index:0,connected:true,buttons:Array.from({length:16},()=>({pressed:false})),axes:[0,0,0,0]}
+  Object.defineProperty(navigator,'getGamepads',{value:()=>[p]})
+  window.drive=(ids,axes=[],n=1)=>{
+   p.buttons.forEach((b,i)=>b.pressed=ids.includes(i))
+   p.axes=p.axes.map((a,i)=>axes[i]||0)
+   for(let t=0;t<n;t++)input(1/30)
+  }
+  window.tap=(...ids)=>{drive(ids);drive([])}
+  const $=s=>document.querySelector(s)
+  window.check=(ok,msg)=>{if(!ok)throw Error(msg+' · '+(document.activeElement?.outerHTML||'').slice(0,140))}
+  Object.assign(g,{t:115,gold:38000,engaged:true})
+  const extra=v.spawn(g,7,f.x-125,f.z-105)
+  window.destination=g.ports.find(p=>p.faction===3)
+  show('Chart');drive([])
+  tap(10);check($('#chart-card .chart-caption')&&$('[data-map=battles]').getAttribute('aria-pressed')==='true','Battles shortcut')
+  tap(11);check($('[data-map=battles]').getAttribute('aria-pressed')==='true','Reports own right stick click')
+  tap(1);tap(11);check($('#chart-card').textContent.includes(f.name),'Flagship shortcut')
+  tap(1);tap(12);check(extra.task==='Free','General attack')
+  tap(14);tap(2);check(!$('#pad-writing').hidden,'Fleet search')
+  tap(0);tap(10);tap(11);tap(9)
+  check($('#fleet-search').value==='A','Submit text')
+  tap(2);tap(2);tap(9);tap(1)
+  drive([2],[],12);drive([])
+  check(!$('#orders-veil').hidden,'Hold X wheel')
+  tap(10);tap(11);check(!$('#orders-veil').hidden,'Wheel owns both stick clicks')
+  tap(1);check($('#orders-veil').hidden,'Close wheel')
+  game.chart.muster('Siege',destination)
+  drive([])
+  tap(10);tap(11);tap(12)
+  check($('#chart-card .muster'),'Muster owns input')
+  const pick=$('[data-map="pick:h'+extra.id+'"]')
+  for(let i=0;document.activeElement!==pick&&i<20;i++)tap(13)
+  check(document.activeElement===pick,'Focus ship in manifest')
+  tap(0);check(document.activeElement.dataset.map==='pick:h'+extra.id,'Restore focus after render')
+  tap(2);check(document.activeElement.dataset.map==='commitCall','Review siege')
+  tap(0);check(g.operations?.length&&g.operations[0].ships.length===2,'Send siege fleet '+$('#chart-report')?.textContent+' '+JSON.stringify(g.operations))
+  drive([8]);drive([8,1]);drive([])
+  check($('#siege-menu.open'),'Open siege orders')
+  tap(10);tap(11)
+  check($('#siege-menu.open')&&!game.panel,'Siege commands own input')
+  tap(13);tap(13);tap(0)
+  check(g.operations[0].kind==='Blockade','Change approach')
+  return [g.operations[0].kind,g.operations[0].ships.length]
+ })
+ assert.deepEqual(result,['Blockade',2])
+ console.log('Chart, shortcuts, keyboard, picker, controller overlays, siege orders passed.')
+})

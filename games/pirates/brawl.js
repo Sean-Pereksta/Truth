@@ -1,5 +1,7 @@
+import {chestHeight,headHeight,lowered} from './stance.js'
 import {raiseColors,wallAt} from './fort.js'
 import {firearmReload,infantryReload as loadSeconds} from './armory.js'
+import {assaultGoal,frontStep} from './fronts.js'
 import {organize,volleyReady} from './drill.js'
 import {dutyCounts,fallenHand} from './duties.js'
 // Self-contained boarding and shore-party simulation. All positions are local
@@ -116,13 +118,57 @@ export function begin(host,flag,hero,island=false,opponent=host,staging=false){
 function sameDeck(u,v){
   return v?.hp>0&&!v.swimming&&!v.swing&&!v.entering&&u.host===v.host&&(v.level||0)===(u.level||0);
 }
+// Lists live for one simulation step. Keep actor order for target ties
+// and reuse the same neighborhood for crowd avoidance and area weapons.
+const battleLines=new WeakMap();
+function musterLines(f){
+  if(f.units.length<32){battleLines.delete(f);return;}
+  let lines=battleLines.get(f);
+  if(!lines){lines={sides:[[],[]],groups:new Map(),cells:new Map()};battleLines.set(f,lines);}
+  lines.sides[0].length=lines.sides[1].length=0;
+  lines.groups.clear();
+  for(const u of f.units)if(u.hp>0&&!u.entering&&!u.swimming&&!u.swing)lines.sides[+!!u.foe].push(u);
+  lines.ready=false;
+}
+const cellId=u=>floor(u.x*.2)+1024*floor(u.z*.2);
+function neighbors(f,u){
+  const lines=battleLines.get(f);
+  if(!lines)return f.units;
+  const {cells}=lines;
+  if(!lines.ready){
+    for(const c of cells.values()){c.units.length=0;c.list.length=0;}
+    for(const v of f.units)if(v.hp>0&&!v.entering){
+      const key=cellId(v);
+      if(!cells.has(key))cells.set(key,{units:[],list:[]});
+      cells.get(key).units.push(v);
+    }
+    lines.ready=true;
+  }
+  const key=cellId(u),c=cells.get(key);
+  if(!c)return f.units;
+  if(!c.list.length)for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+    const bin=cells.get(key+i+j*1024);
+    if(bin)for(const other of bin.units)c.list.push(other);
+  }
+  return c.list;
+}
+function cluster(f,v){
+  const groups=battleLines.get(f)?.groups;
+  if(groups?.has(v))return groups.get(v);
+  let n=1;
+  for(const m of neighbors(f,v)){
+    if(m!==v&&m.foe===v.foe&&sameDeck(v,m)&&(m.x-v.x)**2+(m.z-v.z)**2<2.55**2&&++n===3)break;
+  }
+  groups?.set(v,n);
+  return n;
+}
 function closest(f,u,reach=Infinity){
   const order=u.orders;
   if(order==='focus'&&sameDeck(u,f.focus)&&f.focus.foe!==u.foe&&dist(u,f.focus)<reach)return f.focus;
   let found=null,best=Infinity;
   function compare(v){
     if(!sameDeck(u,v)||v.foe===u.foe)return;
-    const d=dist(u,v);if(d>reach)return;
+    const d=Math.sqrt((u.x-v.x)**2+(u.z-v.z)**2);if(d>reach)return;
     let score=d;
     // Nearby attackers take precedence over a distant valuable target.
     if(d>2.3){
@@ -132,16 +178,12 @@ function closest(f,u,reach=Infinity){
       }
       if(u.style==='aggressive'&&v.hp<(v.max||100)*.4)score*=.67;
       if(u.style==='marine'&&u.leader&&dist(v,u.leader)<4)score*=.47;
-      if(u.role?.pellets||u.role?.blast){
-        let group=1;
-        for(const other of f.units)if(other!==v&&other.foe===v.foe&&sameDeck(v,other)&&dist(other,v)<2.55)group++;
-        score/=Math.min(3,group);
-      }
+      if(u.role?.pellets||u.role?.blast)score/=cluster(f,v);
     }
     if(score<best){best=score;found=v;}
   }
   compare(f.hero);
-  for(const v of f.units)compare(v);
+  for(const v of battleLines.get(f)?.sides[u.foe?0:1]||f.units)compare(v);
   if(order==='focus')f.focus=found;
   return found;
 }
@@ -183,6 +225,19 @@ function lineOfFire(f,u,v,height=1.24,endHeight=height){
     if(terrain(f.host,x,z)>=y||wallAt(f.host,x,z,y)||buildingAt(f.host,x,z,y))return false;
   }
   return true;
+}
+// Reuse a recent sighting only to decide whether to stop and shoulder
+// the musket. The actual shot always tests current geometry and allies.
+const aimChecks=new WeakMap();
+function hasSight(f,u,v){
+  if(!f.siege||f.units.length<32)return lineOfFire(f,u,v);
+  let a=aimChecks.get(u);
+  if(a&&a.v===v&&a.until>f.t&&a.revision===f.host.townRevision&&a.wall===f.host.wallRevision&&
+     abs(u.x-a.x)+abs(u.z-a.z)+abs(v.x-a.vx)+abs(v.z-a.vz)<.62)return a.clear;
+  if(!a){a={};aimChecks.set(u,a);}
+  a.v=v;a.x=u.x;a.z=u.z;a.vx=v.x;a.vz=v.z;a.until=f.t+.12+(u.variant%4)*.018;
+  a.wall=f.host.wallRevision;a.revision=f.host.townRevision;
+  return a.clear=lineOfFire(f,u,v);
 }
 function windup(u,v,shot,power){
   // Both the captain and bots commit to a heading before the weapon moves.
@@ -458,7 +513,7 @@ function musketAI(f,u,v,d,dt,emit){
   if(u.orders==='hold'||u.orders==='cover'){
     u.aimAt=null;u.aimTime=0;return true;
   }
-  if(d>range||!u.clearShot&&!lineOfFire(f,u,v)){
+  if(d>range||!u.clearShot&&!hasSight(f,u,v)){
     u.aimAt=null;u.aimTime=0;
     return false;
   }
@@ -475,10 +530,10 @@ function musketAI(f,u,v,d,dt,emit){
     for(const axis of ['x','y','z'])sight[axis]+=(v[axis]-sight[axis])*k;
   }
   u.action='aim';u.a=bearing(u,sight)+sight.yaw;
-  const distance=dist(u,sight),y=sight.y+1.18+distance*sight.rise;
+  const distance=dist(u,sight),y=sight.y+chestHeight(v)+distance*sight.rise;
   u.pitch=Math.atan2(u.y+1.44-y,distance);
   if(u.phase===1){
-    if(friendInPath(f,u,v)){
+    if(f.siege&&!lineOfFire(f,u,v)||friendInPath(f,u,v)){
       u.aimAt=null;u.aimTime=0;
       if(u.orders!=='stay'){
         step(f,u,cos(u.a)*dt*u.side*3,-sin(u.a)*dt*u.side*3);
@@ -534,7 +589,7 @@ function sweep(f,u,a,previous,emit){
       for(let k=0;k<=n;k++){
         const t=k/n,bx=x+dx*t,bz=z+dz*t;
         const px=u.x+forward*bx+left*bz,pz=u.z-left*bx+forward*bz;
-        const py=u.y+y+(part(4)-y)*t;
+        const py=u.y+y+(part(4)-y)*t-lowered(u);
         if(f.island?ground(f.host,px,pz)==null:solid.some(b=>
           abs(px-b.x)<b.w*.5+.02&&abs(pz-b.z)<b.d*.5+.02&&py<u.host.deck-(u.level||0)*2.65+b.h)){
           u.recovery=.17+a.recovery;u.attack=null;u.action='hurt';u.phase=.2;u.stun=.13;
@@ -548,8 +603,8 @@ function sweep(f,u,a,previous,emit){
       const rx=forward*vx-left*vz-x,rz=left*vx+forward*vz-z;
       const along=clamp((rx*dx+rz*dz)/(dx*dx+dz*dz));
       if((rx-along*dx)**2+(rz-along*dz)**2>.43**2)continue;
-      const height=y+(part(4)-y)*along,level=u.y+height-v.y;
-      if(level<.04||level>1.9||!lineOfFire(f,u,v,height,level))continue;
+      const height=y+(part(4)-y)*along-lowered(u),level=u.y+height-v.y;
+      if(level<.04||level>headHeight(v)||!lineOfFire(f,u,v,height,level))continue;
       hurt(f,u,v,a.power*(a.struck.size?.6:1),false,emit);
       a.struck.add(v);
       if(!u.attack||a.struck.size===stop)return;
@@ -569,7 +624,7 @@ function pistol(f,u,a,emit){
     if(along<=0||abs(cross)>.39)continue;
     const d=max(0,along-Math.sqrt(.39**2-cross**2));
     const h=u.y+1.42+d*a.slope-v.y;
-    if(d>=nearest||h<.04||h>1.89)continue;
+    if(d>=nearest||h<.04||h>headHeight(v))continue;
     nearest=d;hit=v;
   }
   if(!hit||u.foe===hit.foe)return;
@@ -641,9 +696,11 @@ function think(f,u){
     u.path=null;
   }
   incoming(f,u);
-  u.leader=f.units.find(v=>v!==u&&v.foe===u.foe&&v.officer&&sameDeck(u,v));
+  const roster=f.siege&&u.foe&&f.leaders||f.units;
+  u.leader=roster.find(v=>v!==u&&v.foe===u.foe&&v.officer&&sameDeck(u,v));
   u.target=closest(f,u);
-  u.thinkAt=f.t+.27-.06*(u.foe?(f.difficulty??1):1)+.017*(u.variant%5);
+  const distant=f.siege&&f.units.length>50&&(!u.target||dist(u,u.target)>15);
+  u.thinkAt=f.t+(distant?.46:.27)-.06*(u.foe?(f.difficulty??1):1)+.017*(u.variant%5);
   u.goal=null;
   const v=u.target;if(!v)return;
   const d=dist(u,v);
@@ -682,13 +739,13 @@ function think(f,u){
 function march(f,u,dt){
   const p=f.host,zone=f.zones[0],v=u.target;
   const threatened=f.t<(f.suppressed||0);
-  let goal=u.foe?u.marchPost:zone;
+  let goal=u.foe?u.marchPost:assaultGoal(f,u);
   const forming=u.foe&&u.drilled&&f.ordered&&goal&&dist(u,goal)>1.65;
   if(v){
     const distance=dist(u,v);
     if(distance<5)return false;
     if((!threatened||!u.foe)&&(!forming||distance<10)){
-      if(u.marksman&&distance<(u.role?.sniper?69:39)&&lineOfFire(f,u,v)){
+      if(u.marksman&&distance<(u.role?.sniper?69:39)&&hasSight(f,u,v)){
         u.clearShot=true;return false;
       }
       if(u.foe&&distance<14&&goal!==zone)return false;
@@ -697,14 +754,21 @@ function march(f,u,dt){
   if(!u.foe&&u.orders==='stay')goal=u.post;
   if(!u.foe&&u.orders==='follow'&&f.hero.hp)goal=f.hero;
   if(!goal)return true;
-  if(goal===zone)goal={x:Math.sin(u.variant*2.4)*2.45,z:zone.z+Math.cos(u.variant*2.4)*2.45};
-  const towards=Math.sign(goal.z-u.z);
-  if(!u.foe&&u.z>p.r*.72&&Math.abs(u.x)>2)goal={x:u.side*1.2,z:Math.max(p.r*.73,u.z-1)};
-  else for(const z of [p.r*.64,p.r*.42]){
-    if((goal.z-z)*towards<=0||(z-u.z)*towards<-.9||z===p.r*.42&&p.level<3)continue;
-    let x=1.18*u.side;
-    for(const c of f.breaches)if(c.z===z&&Math.abs(c.x-u.x)<Math.abs(x-u.x))x=c.x;
-    goal={x,z:z+(Math.abs(u.x-x)>.56?-1.7:2)*towards};break;
+  const front=f.fronts&&u.wing&&(goal===zone||goal===u.flankPost||goal===f.fronts[u.wing+1]);
+  const waypoint=front&&dist(u,goal)>5?frontStep(f,u,goal):null;
+  if(waypoint)goal=waypoint;
+  else if(goal===zone)goal={x:Math.sin(u.variant*2.4)*2.45,z:zone.z+Math.cos(u.variant*2.4)*2.45};
+  if(!front){
+    const towards=Math.sign(goal.z-u.z);
+    if(f.fronts&&!u.foe&&u.wing===0&&u.z>p.r*.7&&u.orders!=='stay'&&u.orders!=='follow'){
+      goal={x:Math.sign(u.x)*p.r*(.066+(u.variant%6)*.018),z:p.r*.68};
+    }else if(!u.foe&&u.z>p.r*.72&&Math.abs(u.x)>2)goal={x:u.side*1.2,z:Math.max(p.r*.73,u.z-1)};
+    else for(const z of [p.r*.64,p.r*.42]){
+      if((goal.z-z)*towards<=0||(z-u.z)*towards<-.9||z===p.r*.42&&p.level<3)continue;
+      let x=1.18*u.side;
+      for(const c of f.breaches)if(c.z===z&&Math.abs(c.x-u.x)<Math.abs(x-u.x))x=c.x;
+      goal={x,z:z+(Math.abs(u.x-x)>.56?-1.7:2)*towards};break;
+    }
   }
   const d=dist(u,goal);
   if(d<.36){
@@ -713,7 +777,20 @@ function march(f,u,dt){
   }
   const k=Math.min(1,(u.role?.speed||3.36)*dt/d);
   u.a=bearing(u,goal);u.move=1;u.action='idle';
-  step(f,u,(goal.x-u.x)*k,(goal.z-u.z)*k);
+  let dx=(goal.x-u.x)*k,dz=(goal.z-u.z)*k;
+  if(f.fronts){
+    let sx=0,sz=0;
+    for(const m of neighbors(f,u)){
+      if(m===u||u.foe!==m.foe||!sameDeck(u,m))continue;
+      const x=u.x-m.x,z=u.z-m.z,r=x*x+z*z;
+      if(r>1.32)continue;
+      const pressure=(1.32-r)/max(.16,Math.sqrt(r));
+      sx+=x*pressure;sz+=z*pressure;
+    }
+    const push=dt*min(1.8,2.35/max(.1,hypot(sx,sz)));
+    dx+=sx*push;dz+=sz*push;
+  }
+  step(f,u,dx,dz);
   return true;
 }
 function ai(f,u,dt,emit){
@@ -727,6 +804,7 @@ function ai(f,u,dt,emit){
     u.path=null;
   }
   if(animate(f,u,dt,emit))return;
+  if(u.disrupted>f.t){u.action='guard';u.a+=dt*u.side*.64;return;}
   if(u.target&&!sameDeck(u,u.target)||f.t>=u.thinkAt||!u.orders||u.orders!==((u.origin||(u.foe?f.opponent:f.flag)).soldierOrder||'free'))think(f,u);
   if(u.evading>0&&u.evadeX!=null){
     u.evading=max(0,u.evading-dt);
@@ -830,9 +908,11 @@ function ai(f,u,dt,emit){
     if(!f.island&&flank&&!clearLine(host,level,u,{x:u.x-sin(u.a+flank)*.55,z:u.z-cos(u.a+flank)*.55}))flank=0;
     dx=-sin(u.a+flank)*speed;dz=-cos(u.a+flank)*speed;
   }
-  for(const m of f.units){
+  for(const m of neighbors(f,u)){
     if(m===u||!sameDeck(u,m))continue;
-    const r=dist(u,m);
+    const r2=(u.x-m.x)**2+(u.z-m.z)**2;
+    if(r2>9)continue;
+    const r=Math.sqrt(r2);
     if(r<3&&u.foe===m.foe&&m.aimAt&&sin(m.a)*(m.x-u.x)+cos(m.a)*(m.z-u.z)>0){
       const across=(u.x-m.x)*cos(m.a)-(u.z-m.z)*sin(m.a);
       if(abs(across)<.58){dx+=cos(m.a)*2*u.side;dz-=sin(m.a)*2*u.side;}
@@ -851,7 +931,7 @@ export function fightTick(f,dt,emit=silent){
   if(boarding&&!f.landed&&!f.sent)return '';
   const h=f.hero;
   cool(f,dt);updateCaptain(f,dt,emit);
-  if(f.siege)organize(f);
+  if(f.siege){organize(f);musterLines(f);}
   for(const u of f.units)if(u.hp>0&&!u.swimming&&!u.swing)ai(f,u,dt,emit);
   if(f.siege){
     f.foes=f.units.filter(u=>u.foe&&u.hp>0).length;

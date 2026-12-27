@@ -11,6 +11,7 @@ import {launchSeats} from './launch.js'
 import {surrender,deliverChest} from './empire.js'
 import {alarm,square} from './fort.js'
 import {advanceCollapse} from './collapse.js'
+import {deploy,landingSite} from './fronts.js'
 import {muster,postRanks} from './drill.js'
 import {passengers,leaveSeat,berthCrew,boatFalls,fallPoint,fallTime} from './boat-combat.js'
 
@@ -36,7 +37,7 @@ function place(f,m){
  const r=role(m.job),marksman=m.team==='musketeers',hp=m.hp??r?.hp??72
  const u={host:f.host,foe:m.foe,x:m.x,z:m.z,y:ground(f.host,m.x,m.z)??floor(f.host,m.x,m.z),hp,max:r?.hp??72,
   job:m.job,team:m.team,originId:m.originId,grade:m.grade||1,role:r,style:r?.style||'defensive',
-  officer:m.officer,marksman,musket:marksman,specialist:marksman,assault:m.team==='assault',
+  officer:m.officer,wing:m.wing,marksman,musket:marksman,specialist:marksman,assault:m.team==='assault',
   variant:m.variant,color:m.foe?f.host.color:f.flag.color,a:m.foe?Math.PI:0,move:0,
   action:marksman?'musket':'idle',phase:0,stun:0,turn:0,brace:0,reload:0,recoil:0,aimTime:0,
   next:f.t+.7,ready:f.t+.65,pistol:Infinity,side:m.variant%2?1:-1,postAt:m.postAt,entry:m.entry}
@@ -62,6 +63,7 @@ export function joinBattle(g,p,h){
    delete p.outpost;delete p.dormant
   }else defenders(f,([0,10,20,36,54,78][p.level]||12)+(p.guardBonus||0))
   postRanks(f)
+  if(f.units.some(u=>!u.foe&&u.wing!=null))deploy(f)
  }
  const f=p.battle
  if(h){f.flag=flagship(g);f.hero=h;h.foe=false;alarm(g,p,g.flag,0)}
@@ -69,7 +71,7 @@ export function joinBattle(g,p,h){
 }
 function snapshot(f){
  return {hold:f.hold,units:f.units.filter(u=>u.hp>0).map(
-  ({x,z,job,team,hp,foe,grade,variant,postAt,entry,originId,officer})=>({x,z,job,team,hp,foe,grade,variant,postAt,entry,originId,officer}))}
+  ({x,z,job,team,hp,foe,grade,variant,postAt,entry,originId,officer,wing})=>({x,z,job,team,hp,foe,grade,variant,postAt,entry,originId,officer,wing}))}
 }
 export function archive(g){
  return g.ports.map(p=>p.battle?{...p,outpost:snapshot(p.battle)}:p)
@@ -81,7 +83,7 @@ function unload(f,b,x,z,from){
  const t=b.team,k=t.musketeers?'musketeers':t.assault?'assault':'crew'
  const i=--t[k],job=t.squads?.[k]?.[i],grade=t.training?.[k]?.[i]
  const passenger=leaveSeat(b,k,true)
- place(f,{x,z,job,grade,hp:passenger?.hp<70?passenger.hp:undefined,team:k,variant:f.units.length,originId:b.source,foe:false,
+ place(f,{x,z,job,grade,hp:passenger?.hp<70?passenger.hp:undefined,team:k,variant:f.units.length,originId:b.source,foe:false,wing:b.wing,
   entry:{x,z,from,t:0,duration:b.dock?2.35:1.45}})
 }
 function embark(g,s,p,limit,rescue=false,dock=false,loot=null){
@@ -104,8 +106,12 @@ function embark(g,s,p,limit,rescue=false,dock=false,loot=null){
  const pos=dock?{x:p.x,z:p.z+p.r+29}:point(s,side*(s.beam*.5+2),z)
  const ordinal=(g.boatSerial=(g.boatSerial||0)+1)
  const x=p?beachSlots[ordinal%10]*p.r*.081:0
+ const flank=!!p&&s.flankPort===p.id,stealth=!!s.landing?.stealth
+ const spread=p&&!dock&&!flank&&(s.siegeCall||s.assaultPlan||s.landing?.spread||boats.filter(b=>b.goal===p.id&&!b.returning).length>=3)
+ const wing=stealth?Math.sign(beachPoint(p).x):spread?(ordinal%3)-1:undefined
  boats.push(berthCrew({...pos,id:ordinal,slot,source:s.id,faction:s.faction,color:s.color,team,hp:80,a:s.a,y:s.deck,
-  lower:dock?0:1,dock,goal:p?.id,rescue,flank:!!p&&s.flankPort===p.id,beach:p?s.flankPort===p.id?beachPoint(p,(ordinal%5)-2):{x,z:Math.sqrt((p.r*.91)**2-x*x)}:null,
+  lower:dock?0:1,dock,goal:p?.id,rescue,flank,stealth,wing,
+  beach:!p?null:flank?beachPoint(p,(ordinal%5)-2):spread?landingSite(p,wing,ordinal):{x,z:Math.sqrt((p.r*.91)**2-x*x)},
   next:g.t+(dock?.2:2),fire:g.t+2+ordinal%4}))
  return n
 }
@@ -137,11 +143,11 @@ export function sendBoats(g,p,all=false,dock=false,limit=Infinity){
  if(!p||!hostile(g,p))return 0
  let total=0
  for(const s of g.ships){
-  if(!active(s)||s.faction||s.moored||s.detached||g.captains&&s.owner!==g.seat||(!all&&s.id!==g.flag)||s.id===g.link)continue
+  if(!active(s)||s.faction||s.moored||s.detached||s.consignment||s.convoyGuard||g.captains&&s.owner!==g.seat||(!all&&s.id!==g.flag)||s.id===g.link)continue
   const quota=Math.min(limit,ready(s))
   if(!quota)continue
   if(dist(p,s)>p.r+355){
-   if(all){s.landing={port:p.id,left:quota};total+=quota}
+   if(all){s.landing={port:p.id,left:quota,spread:true};total+=quota}
    continue
   }
   let left=quota,n
@@ -226,7 +232,8 @@ function tickBoat(g,b,dt,note){
   if(s&&active(s))transfer(b.team,s,8)
   return true
  }
- if(!b.rescue&&!b.returning&&p&&hostile(g,p))alarm(g,p,b.source,b.faction)
+ if(b.stealth&&p&&(dist(p,b)<p.r+17||p.alarm?.until>g.t||g.ships.some(v=>active(v)&&v.faction===p.faction&&dist(v,b)<48)))b.stealth=false
+ if(!b.stealth&&!b.rescue&&!b.returning&&p&&hostile(g,p))alarm(g,p,b.source,b.faction)
  if(b.lower>0){
   b.lower=Math.max(0,b.lower-dt*.58)
   b.y=b.lower*(s?.deck||4)
@@ -244,7 +251,7 @@ function tickBoat(g,b,dt,note){
   if(d<=5)b.speed=0
   return false
  }
- if(!b.dock&&b.team.musketeers&&g.t>b.fire){
+ if(!b.stealth&&!b.dock&&b.team.musketeers&&g.t>b.fire){
   b.fire=g.t+firearmReload(5)
   const v=(g.cuttings||[]).find(v=>enemy(g,b,v)&&v.hp>0&&dist(b,v)<67)||
    g.ships.find(v=>enemy(g,b,v)&&active(v)&&dist(b,v)<70)
@@ -258,14 +265,15 @@ function tickBoat(g,b,dt,note){
  }
  if(b.rescue||!p||!hostile(g,p)||b.returning)return rescueBoat(g,b,s,dt)
  const f=joinBattle(g,p)
+ if(b.wing!=null&&!b.stealth)deploy(f)
  if(!b.dock&&!b.beached){
   let dest={x:p.x+b.beach.x,z:p.z+b.beach.z}
   // Round the headland outside the reef. A flank landing lines up with
   // the surveyed cove instead of steering back across the central guns.
   if(!b.approach){
-   const a=Math.atan2(b.x-p.x,b.z-p.z),bearing=b.flank?Math.atan2(b.beach.x,b.beach.z):0
+   const a=Math.atan2(b.x-p.x,b.z-p.z),bearing=b.flank||b.wing?Math.atan2(b.beach.x,b.beach.z):0
    const error=wrap(a-bearing)
-   if(b.flank?Math.abs(error)<.23:b.z>p.z+p.r*.89&&Math.abs(b.x-p.x)<p.r*.79)b.approach=true
+   if(b.flank||b.wing?Math.abs(error)<.23:b.z>p.z+p.r*.89&&Math.abs(b.x-p.x)<p.r*.79)b.approach=true
    else{
     const next=a-Math.sign(error)*Math.min(.42,Math.abs(error))
     dest={x:p.x+Math.sin(next)*(p.r+19),z:p.z+Math.cos(next)*(p.r+19)}
@@ -315,7 +323,7 @@ export function shoreFire(g,p,f,dt){
  let vessels,shots=0
  for(const u of f.units){
   if(!u.foe||!u.marksman)continue
-  if(!u.hp||u.target||u.attack||u.reload>0||u.recoil>0||u.stun>0||u.move>.05||!u.marchPost||dist(u,u.marchPost)>.52||
+  if(!u.hp||u.target||u.attack||u.disrupted>f.t||u.reload>0||u.recoil>0||u.stun>0||u.move>.05||!u.marchPost||dist(u,u.marchPost)>.52||
      u.shoreReady>g.t||f.shakenUntil>f.t||f.suppressed>f.t||f.lastStand||u.entering){
    if(u.seaAim)standDownRifle(u)
    continue
@@ -324,7 +332,7 @@ export function shoreFire(g,p,f,dt){
   const range=u.role?.sniper?155:Math.min(u.role?.range||88,88)
   const start={x:p.x+u.x,z:p.z+u.z,y:u.y+1.47}
   if(!u.seaAim){
-   vessels??=[...(g.cuttings||[]),...g.ships].filter(b=>!b.dock&&active(b)&&enemy(g,p,b)&&dist(p,b)<p.r+160)
+   vessels??=[...(g.cuttings||[]),...g.ships].filter(b=>!b.dock&&!b.stealth&&active(b)&&enemy(g,p,b)&&dist(p,b)<p.r+160)
    const v=vessels.find(b=>dist(b,start)<range&&clearShore(p,u,b))
    if(!v)continue
    u.seaAim={v,held:0};u.aimAt=null;u.aimTime=0;u.musket=true
