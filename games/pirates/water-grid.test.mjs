@@ -1,3 +1,5 @@
+import {newGame} from './voyage.js'
+import {surfField,beachDistance} from './surf.js'
 import {waterGrid,frameWater} from './water-grid.js'
 import {PerspectiveCamera,Vector3,Mesh} from '../stonefall/three.module.js'
 import assert from 'node:assert/strict'
@@ -75,4 +77,38 @@ test('Elevated views skip only the rings below the lower edge, including rolled 
   }
   assert.equal(seen.size,bands.length)
  }
+})
+
+// Check the rendered triangles as well as the analytic function. Put
+// sampled triangle centers at different real coasts and vary the camera
+// bearing, distance, weather and phase against the physical water level.
+test('High water keeps near-shore crests close to the physical surface between vertices',()=>{
+ const ports=newGame().ports,field=surfField(ports,10)
+ const g=waterGrid(2),pos=g.attributes.position,indices=g.index.array
+ const buckets=[[],[],[]]
+ let j=0
+ for(let i=0;i<g.drawRange.count;i+=21){
+  const a=indices[i],b=indices[i+1],c=indices[i+2]
+  const cx=(pos.getX(a)+pos.getX(b)+pos.getX(c))/3
+  const cz=(pos.getZ(a)+pos.getZ(b)+pos.getZ(c))/3
+  const dist=Math.hypot(cx,cz)
+  if(dist>65)continue
+  const p=ports[j%ports.length],angle=j*2.39996323
+  const dx=Math.cos(angle),dz=Math.sin(angle)
+  const radius=p.r-beachDistance(p,p.r*dx,p.r*dz)+.5+j%21
+  const x=p.x+radius*dx,z=p.z+radius*dz
+  const time=(j%119)*.124,storm=.22+.74*(j%97)/96
+  const vertex=k=>field.sample(x+pos.getX(k)-cx,z+pos.getZ(k)-cz,time,storm)
+  const rendered=(vertex(a)+vertex(b)+vertex(c))/3
+  const error=Math.abs(rendered-field.sample(x,z,time,storm))
+  buckets[dist<12?0:dist<36?1:2].push(error)
+  j++
+ }
+ const limits=[.015,.04,.10]
+ buckets.forEach((errors,i)=>{
+  assert.ok(errors.length>500)
+  errors.sort((a,b)=>a-b)
+  const p95=errors[Math.floor(.95*errors.length)]
+  assert.ok(p95<limits[i],'95th percentile error '+p95+' m at band '+i)
+ })
 })

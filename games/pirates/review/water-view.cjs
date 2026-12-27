@@ -38,7 +38,7 @@ browserTest(async({load})=>{
      const delta=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))
      changed+=delta>20;max=Math.max(max,delta);total+=delta
     }
-    samples.push({full:full/3,draw:count/3,inner:bands.findLast(v=>start>=v.first).radius,
+    samples.push({quality:g.graphics.water,full:full/3,draw:count/3,inner:bands.findLast(v=>start>=v.first).radius,
      changed,max,mean:total/(a.length/4)})
    }
    for(const quality of [0,1,2,3]){
@@ -60,7 +60,7 @@ browserTest(async({load})=>{
    return samples
   })
   console.log(width,height,'views',results.length,'changed pixels',results.map(r=>r.changed),
-    'High triangles',results.filter(r=>r.full===76832).map(r=>r.draw))
+    'High triangles',results.filter(r=>r.quality===2).map(r=>r.draw))
   assert.equal(results.length,24)
   assert.ok(results.every(r=>r.mean<.02&&r.changed<24),JSON.stringify(results.filter(r=>r.mean>=.02||r.changed>=24)))
   assert.ok(results.some(r=>r.inner>20)&&results.some(r=>r.inner===0))

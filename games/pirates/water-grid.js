@@ -4,8 +4,11 @@ const tau=2*Math.PI
 // Keep the spokes fixed in world space. A camera turn changes the draw
 // range without rotating the triangles beneath a ship or a landing boat.
 export function waterGrid(quality){
- const spokes=[104,152,224,288][quality]
- const inner=[50,70,105,132][quality],outer=[44,54,67,82][quality]
+ // Balance radial and tangential spacing near the player. Overlapping
+ // subpixel triangles run the whole reef shader in many 2x2 pixel quads.
+ // High keeps ~2.1 m steps at 76 m and sub-metre sampling at arm's reach.
+ const spokes=[96,136,176,240][quality]
+ const inner=[39,50,61,96][quality],outer=[36,45,55,76][quality]
  const rings=inner+outer,stride=(2*rings-1)*3
  const points=new Float32Array(3*(rings*spokes+1))
  // Three views of the same vertices. High cameras can omit whole
@@ -23,7 +26,7 @@ export function waterGrid(quality){
   for(let i=0;i<rings;i++){
    const u=i*spokes+j+1,v=i*spokes+(j+1)%spokes+1
    const a=(i+1)/inner,b=(i+1-inner)/outer
-   const r=i<inner?a*(22+54*a):76+39*(Math.exp(4.15*b)-1)
+   const r=i<inner?a*(22+54*a):76+27*(Math.exp(4.51*b)-1)
    points[3*u]=x*r;points[3*u+2]=z*r
    indices[cursor++]=i?u-spokes:0
    indices[cursor++]=v

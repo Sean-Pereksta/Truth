@@ -42,7 +42,11 @@ function weatherMap() {
     image[4*i+2] = pack(cloud[i]*1.08);
     image[4*i+3] = pack(.43 - Math.abs(h(x,y))*2.9);
   }
-  const map = new T.DataTexture(image,N,N);
+  return tile(image,N);
+}
+
+function tile(bytes,N){
+  const map = new T.DataTexture(bytes,N,N);
   map.wrapS = map.wrapT = T.RepeatWrapping;
   map.magFilter = T.LinearFilter;
   map.minFilter = T.LinearMipmapLinearFilter;
@@ -79,15 +83,23 @@ function seabedMap() {
     image[k+2]=171+56*sin(ripple)+18*sin(2*ripple+.7)+39*(random()-.5);
     image[k+3]=255/(1+50*edge*edge);
   }
-  const tex=new T.DataTexture(new Uint8Array(image.buffer),N,N);
-  tex.wrapS=tex.wrapT=T.RepeatWrapping;
-  tex.magFilter=T.LinearFilter;
-  tex.minFilter=T.LinearMipmapLinearFilter;
-  tex.generateMipmaps=tex.needsUpdate=true;
-  return tex;
+  return tile(new Uint8Array(image.buffer),N);
 }
 
-
+// A breaking wave pushes the short ripples and bubbles together. Carry
+// the bubble mask in the alpha of the existing fine ripple sample. The
+// longer swells keep the weather field's original noise in that channel.
+function fineRipples(field,seabed){
+  const {width,data}=field.image,small=data.slice(),bed=seabed.image;
+  const scale=bed.width/width;
+  for(let j=0;j<width;j++){
+    const row=Math.floor(j*scale)*bed.width;
+    for(let i=0;i<width;i++){
+      small[4*(j*width+i)+3]=bed.data[4*(row+Math.floor(i*scale))+3];
+    }
+  }
+  return tile(small,width);
+}
 
 const shared = `
 uniform vec3 lightDir, lightTint, horizon, zenith;
@@ -235,7 +247,7 @@ void main() {
 const surfaceShader = shared + depthGLSL + `
 uniform vec3 deep, shelf, foamColor;
 uniform vec4 reefs[${reefCount}];
-uniform sampler2D seabed, coralBed;
+uniform sampler2D seabed, coralBed, ripples;
 uniform vec3 breach[3];
 uniform float reefReady, waterDetail;
 uniform float amplitude;
@@ -258,18 +270,18 @@ void main() {
   mat2 spin = mat2(.8,.6,-.6,.8);
   vec4 a = texture2D(field,p*.023+t*.28);
   vec4 b = texture2D(field,spin*p*.057-t*.74);
-  vec4 c = texture2D(field,p*.146+t+(b.rg-.5)*.021);
+  vec2 flow=p*.146+t+(b.rg-.5)*.021-.158*outflow*roller.w;
+  vec4 c = texture2D(ripples,flow);
   float fade = 1.-smoothstep(28.,210.,range);
   vec2 micro = (a.rg-.5)*.22+((b.rg-.5)*spin)*.16+(c.rg-.5)*.14*fade;
   float agitation=max(coast.z,contact);
-  // Wind-swept facets are anchored in world coordinates. They perturb
-  // shading only, keeping the swell identical to the hull and shot model.
-  vec2 grid=mat2(.14,.04,-.047,.22)*(p+vec2(1.1,-.6)*clockTime);
-  vec2 cell=floor(grid);
-  float corner=step(1.,dot(fract(grid),vec2(1.)));
-  vec3 facet=texture2D(field,(cell+vec2(.5+corner*4.,.5))*vec2(.0367,.0521)).rgb-.5;
-  float faceted=1.-smoothstep(120.,360.,range);
-  vec2 ripple=mix(micro,facet.rg*.24,faceted*.34);
+  // The low-frequency cloud sample carries two unused slope channels.
+  // Reuse them for continuous wind bands. Sampling a fixed colour per
+  // triangle would leave moving diagonal seams in near reflections.
+  vec4 shadow=texture2D(field,p*.0027+t*.029);
+  float windFade=1.-smoothstep(120.,360.,range);
+  vec3 windBand=vec3(mix(shadow.gr,b.rg,.32),mix(shadow.a,a.b,.54))-.5;
+  vec2 ripple=mix(micro,windBand.rg*.24,windFade*.34);
   vec2 chop = vec2(0.);
   if(range<110.&&waterDetail>0.){
     vec2 sheet=mat2(.085,.041,-.071,.32)*p;
@@ -292,12 +304,11 @@ void main() {
   float peak = world.y/amplitude;
   float shelfLight=exp(-.098*depth);
   // Cloud shadows and moving light streaks cut across the long swell.
-  vec4 shadow=texture2D(field,p*.0027+t*.029);
   float shaft=smoothstep(.31,.72,shadow.b+.25*(a.b-.5));
   vec3 body=mix(deep,shelf*vec3(.22,.97,.85),shelfLight);
   body+=shelf*vec3(.012,.054,.22)*exp(-.022*depth);
-  body*=.64+.23*a.b+.26*b.b+.42*peak+facet.b*.38*faceted+.34*shaft;
-  body+=shelf*vec3(.018,.105,.17)*smoothstep(.04,.33,a.b-.35+facet.g*.43)*faceted;
+  body*=.64+.23*a.b+.26*b.b+.42*peak+windBand.b*.38*windFade+.34*shaft;
+  body+=shelf*vec3(.018,.105,.17)*smoothstep(.04,.33,a.b-.35+windBand.g*.43)*windFade;
   // Refract the eye ray onto the floor. Red light dies out first, leaving
   // pale sand, clear turquoise, jade, then the blue of the deeper water.
   float clearWater=waterDetail>0.?241.:116.;
@@ -385,7 +396,7 @@ void main() {
   vec3 col = mix(body,reflection,(.012+.45*glide)*(1.-coast.w*.65));
   float glitter = .115*pow(sun,28.)+.85*pow(sun,172.)+3.8*pow(sun,780.);
   float sliver=smoothstep(.29,.64,peak+dot(chop,vec2(2.,6.))+.24*(a.b-.5));
-  float rim=smoothstep(.47,.77,b.a)*smoothstep(.48,.81,c.b+.33*facet.g);
+  float rim=smoothstep(.47,.77,b.a)*smoothstep(.48,.81,c.b+.33*windBand.g);
   glitter+=sliver*rim*dayLight*(.11+.8*pow(sun,8.))*(1.-smoothstep(87.,205.,range));
   col+=vec3(.01,.046,.064)*sliver*(.3+.75*dayLight)*(1.-coast.w);
   col += lightTint*glitter*(1.-storm*.84)*(1.-coast.w);
@@ -420,7 +431,7 @@ void main() {
   // White water peels off the moving windward face. A little light
   // scatters through the tips before they topple into threads of foam.
   float pitch=dot(slope.xz,vec2(.41,.91))/amplitude;
-  float lip=peak+.13*storm+.6*pitch+.24*(a.b-.5)+.17*(b.b-.5)+.09*facet.b;
+  float lip=peak+.13*storm+.6*pitch+.24*(a.b-.5)+.17*(b.b-.5)+.09*windBand.b;
   float breaking=smoothstep(.39,.8,lip);
   // A narrow windward lip leaves ragged streaks in its lee. Derive the
   // wind shear from existing samples rather than another ocean texture.
@@ -437,21 +448,12 @@ void main() {
   }
   whitecap*=1.-.84*coastWeight;
   float froth=max(whitecap,max(surf,max(contact,min(1.15,coast.y*.91+coast.z*.93))));
-  float lace=a.a*.33+b.a*.39+c.a*.28;
   if(froth>.09) {
-    vec2 drift=vec2(.031,-.023)*clockTime-.158*outflow*coastWeight;
-    vec2 gust=vec2(dot(p,vec2(.91,-.41)),dot(p,vec2(.41,.91)))*vec2(.082,.203);
-    vec2 warp=.077*a.rg+.033*b.rg;
-    vec2 seaFoam=gust-vec2(.012,.174)*clockTime+warp;
-    vec2 wash=p*.135+drift+warp;
-    // Blend samples in the short transition, never entire world coordinates.
-    vec4 fizz=texture2D(seabed,coastWeight>.995?wash:seaFoam);
-    if(coastWeight>.005 && coastWeight<=.995)
-      fizz=mix(fizz,texture2D(seabed,wash),coastWeight);
-    float cells=fizz.a;
+    float cells=c.a;
+    float lace=a.a*.37+b.a*.42+.21*c.b;
     float drag=smoothstep(.13,.54,coast.y+.48*contact+.5*coast.z);
-    col=mix(col,foamColor*.67,drag*(.16+.33*fizz.r)*(.48+.72*b.b));
-    float film=froth*(.52+.33*c.a+.46*cells)+lace*.53;
+    col=mix(col,foamColor*.67,drag*(.16+.33*cells*cells)*(.48+.72*b.b));
+    float film=froth*(.49+.32*c.b+.46*cells)+lace*.53;
     film+=.17*(cells-.5)*(1.-coastWeight)*smoothstep(.18,.69,whitecap);
     float foam=smoothstep(.52,1.16,film)*smoothstep(.09,.41,froth);
     float fizzEdge=smoothstep(.26,.85,cells+.56*(b.b-.5));
@@ -597,12 +599,14 @@ export function createSea(scene,renderer,islands) {
   reef.wrapS=reef.wrapT=T.RepeatWrapping
   reef.colorSpace=T.SRGBColorSpace
   const holds=dryHolds(),surf=surfField(islands,reefCount);
+  const field=weatherMap(),seabed=seabedMap();
   const uniforms = {
     ...holds.uniforms,intact:value([0,0]),
     tidelines:value(surf.bank),banked:value(0),localReefs:value(0),reefLength:value(0),wakeLength:value(0),
     waterDetail:value(low?1:2),coralBed:value(reef),reefReady:value(0),
     breach:value(Array.from({length:3},()=>new T.Vector3(1e5,1e5,-1))),
-    field:value(weatherMap()), seabed:value(seabedMap()), clockTime:value(0), amplitude:value(1), dayLight:value(1),
+    field:value(field), seabed:value(seabed), ripples:value(fineRipples(field,seabed)),
+    clockTime:value(0), amplitude:value(1), dayLight:value(1),
     storm:value(0), flash:value(0), mist:value(fog.density),
     lightDir:value(new T.Vector3()), lightTint:value(new T.Color()), horizon:value(fog.color),
     zenith:value(new T.Color()), deep:value(new T.Color()), shelf:value(new T.Color()),
