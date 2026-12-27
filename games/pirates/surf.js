@@ -1,13 +1,13 @@
 import * as T from '../stonefall/three.module.js'
 import {floor} from './terrain.js'
 import {hasRedoubt} from './headlands.js'
-import {height} from './swell.js'
+import {height,waveGLSL} from './swell.js'
 
 // One polar contour per island, taken from the actual triangulated beach.
 // Store radius in two bytes, and the outward sand normal in two more.
 // Linear filtering wraps across the seam. This replaces any per-pixel
 // search for a bank, including irregular cliff faces and tiny inlets.
-export const samples=256
+export const samples=256,reefCount=10
 const tau=Math.PI*2,profiles=new WeakMap()
 export function tideline(p){
  const old=profiles.get(p)
@@ -68,15 +68,23 @@ export function surfHeight(h,x,z,d,t,storm){
 export function surfField(ports,count){
  const bins=new Map(),bytes=new Uint8Array(samples*count*4)
  const key=(i,j)=>i*65536+j
- for(const p of ports){
-  const extent=p.r*1.14+43
-  for(let i=Math.floor((p.x-extent)/384);i<=Math.floor((p.x+extent)/384);i++)
-   for(let j=Math.floor((p.z-extent)/384);j<=Math.floor((p.z+extent)/384);j++){
-    const id=key(i,j)
-    if(!bins.has(id))bins.set(id,[])
-    bins.get(id).push(p)
-   }
+ // A restored voyage and a second helm replace the objects inside
+ // the existing ports array. Never retain the title screen's coastline.
+ let first,size
+ function indexPorts(){
+  first=ports[0];size=ports.length
+  bins.clear()
+  for(const p of ports){
+   const extent=p.r*1.14+43
+   for(let i=Math.floor((p.x-extent)/384);i<=Math.floor((p.x+extent)/384);i++)
+    for(let j=Math.floor((p.z-extent)/384);j<=Math.floor((p.z+extent)/384);j++){
+     const id=key(i,j)
+     if(!bins.has(id))bins.set(id,[])
+     bins.get(id).push(p)
+    }
+  }
  }
+ indexPorts()
  const bank=new T.DataTexture(bytes,samples,count)
  bank.needsUpdate=true
  bank.wrapS=T.RepeatWrapping
@@ -97,6 +105,7 @@ export function surfField(ports,count){
   return n
  }
  function sample(x,z,t,storm){
+  if(first!==ports[0]||size!==ports.length)indexPorts()
   const h=height(x,z,t,storm)
   const local=bins.get(key(Math.floor(x/384),Math.floor(z/384)))
   if(local)for(const p of local){
@@ -172,3 +181,110 @@ float surf(vec2 p,float d,float t,float storm,float h,vec2 across,inout vec3 slo
  return mix(h,lift+.08+.17*h,strength);
 }
 `
+
+// Shared by bow droplets and cannon splashes. A ring can straddle a
+// crest, so evaluate at each moving point rather than shifting the whole
+// effect by one water height. Skip the texture entirely out at sea.
+export const sprayGLSL=surfGLSL(reefCount)+`
+uniform int banked;
+uniform vec4 reefs[${reefCount}];
+uniform float storm;
+float sprayWave(vec2 p,float t,float h,inout vec3 slope){
+ for(int i=0;i<${reefCount};i++){
+  if(i>=banked)break;
+  float radius=reefs[i].z;
+  vec2 v=p-reefs[i].xy;
+  float reach=radius*1.14+43.;
+  float r2=dot(v,v);
+  if(r2>reach*reach || r2<radius*radius*.2025)continue;
+  vec2 outward;
+  float d=beach(v,radius,float(i),outward);
+  if(d<43.)return surf(p,d,t,storm,h,outward,slope);
+ }
+ return h;
+}
+`
+
+// Tiny drops in the wind above a breaking wave. Fixed seeds keep the
+// launch positions anchored to the coast as the camera moves. Solve the
+// launch height at the start of each short flight and let gravity pull
+// the spray back down. The CPU only picks the closest visible bank.
+export function shoreSpray(scene,uniforms){
+ const n=2048,geometry=new T.BufferGeometry()
+ const pos=new Float32Array(3*n),seed=new Float32Array(4*n)
+ let state=37281
+ const random=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296)
+ for(let i=0;i<n;i++){
+  const a=i*.61803398875%1
+  pos.set([Math.cos(tau*a),Math.sin(tau*a),1+random()*16],3*i)
+  seed.set([a,random(),random(),random()],4*i)
+ }
+ geometry.setAttribute('position',new T.BufferAttribute(pos,3))
+ geometry.setAttribute('seed',new T.BufferAttribute(seed,4))
+ const bank={value:new T.Vector4()},pixels={value:0}
+ const mat=new T.ShaderMaterial({
+  uniforms:{...uniforms,bank,pixels},transparent:true,depthWrite:false,
+  vertexShader:waveGLSL+surfGLSL(reefCount)+`
+   attribute vec4 seed;
+   uniform vec4 bank;
+   uniform float pixels,clockTime,amplitude,storm;
+   varying float opacity;
+   void main(){
+    vec4 profile=texture2D(tidelines,vec2(seed.x+${.5/samples},bank.w));
+    float r=bank.z*(.65+.5*dot(profile.xy,vec2(256.,1.))/257.);
+    vec2 p=bank.xy+position.xy*(r+position.z);
+    float dist=distance(cameraPosition.xz,p);
+    gl_PointSize=1.;
+    gl_Position=vec4(0.,0.,2.,1.);
+    if(dist>87.)return;
+    vec2 normalXZ=profile.zw*2.-1.;
+    float life=.56+.28*seed.w;
+    float t=mod(clockTime+seed.y,life),start=clockTime-t;
+    vec3 slope=vec3(0.);
+    float h=surf(p,position.z,start,storm,waveY(p,start,amplitude),normalXZ,slope);
+    float lip=smoothstep(.61,.94,roller.x+.16*roller.y);
+    float power=lip*smoothstep(.47,.94,roller.z)*(1.-smoothstep(7.,19.,position.z));
+    if(power<.09)return;
+    vec2 drift=normalXZ*(-2.-1.6*power)+vec2(.87,-.42)*(.7+storm);
+    float lift=1.48+.94*seed.z+power*(.87+1.56*storm);
+    vec3 world=vec3(p.x,h+.082+t*(lift-4.905*t),p.y);
+    world.xz+=t*drift;
+    vec4 mv=viewMatrix*vec4(world,1.);
+    float mist=step(.68,seed.w);
+    float age=t/life;
+    float width=mix(.041+.081*power,.5+age*1.14,mist);
+    gl_PointSize=clamp(pixels*projectionMatrix[1][1]*width/max(.1,-mv.z),1.,46.);
+    gl_Position=projectionMatrix*mv;
+    opacity=power*(.66+.32*storm)*(1.-.72*mist)*smoothstep(0.,.16,age)
+     *(1.-smoothstep(.24,.93,age))*(1.-smoothstep(32.,87.,dist))*smoothstep(.8,4.,-mv.z);
+   }`,
+  fragmentShader:`
+   uniform vec3 foamColor;
+   varying float opacity;
+   void main(){
+    vec2 q=gl_PointCoord*2.-1.;
+    float a=max(0.,1.-dot(q,q));
+    gl_FragColor=vec4(foamColor*1.12,a*a*opacity);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`
+ })
+ const drops=new T.Points(geometry,mat)
+ drops.renderOrder=5;drops.frustumCulled=false;drops.visible=false
+ drops.name='Breaking surf'
+ scene.add(drops)
+ return (camera,quality,height=720)=>{
+  drops.visible=false
+  if(!quality||camera.position.y>86)return
+  const {x,z}=camera.position
+  for(let i=0;i<uniforms.banked.value;i++){
+   const p=uniforms.reefs.value[i]
+   if((x-p.x)**2+(z-p.y)**2>(p.z*1.14+104)**2)continue
+   bank.value.set(p.x,p.y,p.z,(i+.5)/reefCount)
+   pixels.value=height*.5
+   geometry.setDrawRange(0,[0,512,1536,n][quality])
+   drops.visible=true
+   return
+  }
+ }
+}

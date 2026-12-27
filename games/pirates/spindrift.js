@@ -1,9 +1,10 @@
 // A pool of impacts in one draw. The inner jet, outward crown and foam
 // ring are independent surfaces, so they read at water level and overhead.
 import * as T from '../stonefall/three.module.js'
+import {sprayGLSL} from './surf.js'
 import {swell,waveGLSL} from './swell.js'
 
-const vertexShader=waveGLSL+`
+const vertexShader=coast=>waveGLSL+(coast?sprayGLSL:'')+`
  attribute vec4 splash, flight;
  uniform float clockTime,amplitude;
  varying vec4 color,plume;
@@ -60,6 +61,7 @@ const vertexShader=waveGLSL+`
    color=vec4(.79,1.02,1.14,(1.-smoothstep(.22,2.6,t))*.86);
   }
   float water=waveY(point,clockTime,amplitude);
+  ${coast?'vec3 slope=vec3(0.);water=sprayWave(point,clockTime,water,slope);':''}
   float y=water+(kind>1.5?.13:(jet*radius*h-.059));
   plume=vec4(h,t,kind,flutes);
   vec4 mvPosition=viewMatrix*vec4(point.x,y,point.y,1.);
@@ -122,13 +124,14 @@ function sheets(){
  geometry.setIndex(index)
  return geometry
 }
-export function spindrift(scene,g,noiseMap){
+export function spindrift(scene,g,noiseMap,coast){
  const geometry=sheets(),max=64
  const data=new Float32Array(max*8)
  const buffer=new T.InstancedInterleavedBuffer(data,8).setUsage(T.DynamicDrawUsage)
  geometry.setAttribute('splash',new T.InterleavedBufferAttribute(buffer,4,0))
  geometry.setAttribute('flight',new T.InterleavedBufferAttribute(buffer,4,4))
- const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:{
+ const mat=new T.ShaderMaterial({vertexShader:vertexShader(coast),fragmentShader,uniforms:{
+  ...coast,
   ...T.UniformsUtils.clone(T.UniformsLib.fog),noiseMap:{value:noiseMap},clockTime:{value:0},
   amplitude:{value:1},brightness:{value:1}
  },transparent:true,depthWrite:false,fog:true,side:T.DoubleSide,forceSinglePass:true})

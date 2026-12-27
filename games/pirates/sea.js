@@ -7,7 +7,7 @@ import {depthGLSL} from './depth.js';
 import {waterGrid,frameWater} from './water-grid.js'
 
 import {waves,swell} from './swell.js'
-import {surfField,surfGLSL,beachLight} from './surf.js'
+import {surfField,surfGLSL,beachLight,sprayGLSL,reefCount,shoreSpray} from './surf.js'
 
 // Periodic noise with two slope channels, a cloud field and a foam mask.
 // Built once, mipmapped, then advected independently at different scales.
@@ -141,7 +141,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-const wakeCount = 7, reefCount = 10;
+const wakeCount = 7;
 const dropsPerShip = low => low ? 96 : 196;
 const waveVector = i => 'vec4(' + waves.map(w => w[i]).join(',') + ')';
 const waveField = `
@@ -186,7 +186,7 @@ void main() {
     float reach=radius+215.;
     if(dot(delta,delta)>reach*reach)continue;
     float d=length(delta)-radius;
-    if(i<banked && d<66. && d>-.55*radius){
+    if(i<banked && d<43.+.14*radius && d>-.55*radius){
       vec2 outward;
       d=beach(delta,radius,float(i),outward);
       if(d<43.)h=surf(p,d,clockTime,storm,h,outward,slope);
@@ -422,7 +422,10 @@ void main() {
   float pitch=dot(slope.xz,vec2(.41,.91))/amplitude;
   float lip=peak+.13*storm+.6*pitch+.24*(a.b-.5)+.17*(b.b-.5)+.09*facet.b;
   float breaking=smoothstep(.39,.8,lip);
-  float whitecap=breaking*(.43+.29*storm+.23*b.a+.16*c.b);
+  // A narrow windward lip leaves ragged streaks in its lee. Derive the
+  // wind shear from existing samples rather than another ocean texture.
+  float shoulder=smoothstep(-.081,.081,pitch+.049*(a.g-.5));
+  float whitecap=breaking*(.47+.29*storm+.23*b.a+.16*c.b)*(.48+.57*shoulder);
   float fray=smoothstep(.4,.64,lip)*(1.-smoothstep(.62,.8,lip));
   whitecap+=fray*smoothstep(.51,.83,a.b+.31*(c.a-.5))*.36;
   col+=shelf*vec3(.084,.146,.17)*(1.-coastWeight)*smoothstep(.21,.63,peak+.87*pitch);
@@ -437,12 +440,19 @@ void main() {
   float lace=a.a*.33+b.a*.39+c.a*.28;
   if(froth>.09) {
     vec2 drift=vec2(.031,-.023)*clockTime-.158*outflow*coastWeight;
-    vec2 bubbles=p*.135+drift+.06*a.rg+.031*b.rg;
-    vec4 fizz=texture2D(seabed,bubbles);
+    vec2 gust=vec2(dot(p,vec2(.91,-.41)),dot(p,vec2(.41,.91)))*vec2(.082,.203);
+    vec2 warp=.077*a.rg+.033*b.rg;
+    vec2 seaFoam=gust-vec2(.012,.174)*clockTime+warp;
+    vec2 wash=p*.135+drift+warp;
+    // Blend samples in the short transition, never entire world coordinates.
+    vec4 fizz=texture2D(seabed,coastWeight>.995?wash:seaFoam);
+    if(coastWeight>.005 && coastWeight<=.995)
+      fizz=mix(fizz,texture2D(seabed,wash),coastWeight);
     float cells=fizz.a;
     float drag=smoothstep(.13,.54,coast.y+.48*contact+.5*coast.z);
     col=mix(col,foamColor*.67,drag*(.16+.33*fizz.r)*(.48+.72*b.b));
-    float film=froth*(.57+.33*c.a+.39*cells)+lace*.53;
+    float film=froth*(.52+.33*c.a+.46*cells)+lace*.53;
+    film+=.17*(cells-.5)*(1.-coastWeight)*smoothstep(.18,.69,whitecap);
     float foam=smoothstep(.52,1.16,film)*smoothstep(.09,.41,froth);
     float fizzEdge=smoothstep(.26,.85,cells+.56*(b.b-.5));
     float streak=max(runup*.55,curl*.69)+fan*(.11+.31*fizzEdge);
@@ -471,7 +481,7 @@ function makeSpray(uniforms,low){
   geometry.setAttribute('drop',new T.InstancedBufferAttribute(seeds,4));
   const mat=new T.ShaderMaterial({
     uniforms,transparent:true,depthWrite:false,
-    vertexShader:waveField+`
+    vertexShader:waveField+sprayGLSL+`
       attribute vec4 drop;
       varying vec2 coord;
       varying float alpha, haze;
@@ -491,6 +501,7 @@ function makeSpray(uniforms,low){
         vec2 launch=keel.xy+(z+t*speed)*keel.zw+outward*(x+.12);
         vec3 slope;
         float h=waveAt(launch,clockTime-t,slope);
+        h=sprayWave(launch,clockTime-t,h,slope);
         float slap=smoothstep(-.35,.59,h/amplitude+dot(slope.xz,outward));
         float bow=1.-smoothstep(-.48,-.13,z/ship.x);
         float drive=(.38+.62*bow)*(.63*force+.35*slap*amplitude);
@@ -608,6 +619,7 @@ export function createSea(scene,renderer,islands) {
   water.name='Open water'
   water.frustumCulled = false;
   water.renderOrder = 4;
+  const breakers=shoreSpray(scene,uniforms);
   const clouds=cloudBanks(scene);
   const animals=wildlife(scene,uniforms,surf.sample);
   const sky = new T.Mesh(new T.SphereGeometry(1,32,20),new T.ShaderMaterial({
@@ -628,13 +640,12 @@ export function createSea(scene,renderer,islands) {
   const wakes=new WeakMap();
   const nearest = Array(wakeCount).fill(null);
   const distances = new Float64Array(wakeCount);
-  let coasts = [], nextSort = -Infinity, lastX = 1e5, lastZ = 1e5;
+  let coasts = [], firstPort, nextSort = -Infinity, lastX = 1e5, lastZ = 1e5;
   function update(camera,time,weather,day,ships,focus,flagship,allowFlash=true) {
     // At the helm of a citadel the distant chase camera can be hundreds
     // of metres astern. Resolve wakes and reefs around the hull.
     const {x,z} = focus||camera.position;
     water.position.set(x,0,z);
-    frameWater(water,camera)
     rain.visible = weather>.54;
     const u = uniforms, tau = Math.PI*2, smooth = T.MathUtils.smoothstep;
     const phase = (day-.25)*tau, altitude = Math.sin(phase);
@@ -662,7 +673,9 @@ export function createSea(scene,renderer,islands) {
     beachLight(time,weather,fog.color);
     u.zenith.value.copy(color(0x040f2c)).lerp(color(0x1267c0),light)
       .lerp(color(0x4e527e),dusk*.75).multiplyScalar(1.-weather*.74);
-    if (time>=nextSort || time<nextSort-2 || Math.abs(x-lastX)+Math.abs(z-lastZ)>70) {
+    if (time>=nextSort || time<nextSort-2 || Math.abs(x-lastX)+Math.abs(z-lastZ)>70 ||
+        firstPort!==islands[0] || coasts.length!==islands.length) {
+      firstPort=islands[0]
       const d2 = p => (p.x-x)**2+(p.z-z)**2;
       coasts = [...islands].sort((a,b)=>d2(a)-d2(b));
       u.banked.value=surf.update(coasts,x,z)
@@ -713,7 +726,9 @@ export function createSea(scene,renderer,islands) {
       }
       distances[n] = d2; nearest[n] = ship;
     }
-    let sprays=0;
+    // Wave table and the breaking train each peak below 3.15 m. Allow
+    // for all seven wakes lifting a single vertex at once.
+    let sprays=0,peak=3.15;
     for(let i=0;i<wakeCount;i++){
       const s = nearest[i];
       if(i<2)u.intact.value[i]=s?.49*Math.max(0,1-(s.sinking||0)*.5):0;
@@ -725,6 +740,7 @@ export function createSea(scene,renderer,islands) {
       u.keels.value[i].set(s.x,s.z,Math.sin(s.a),Math.cos(s.a));
       if(distances[i]<240*240)sprays=i+1;
       u.dimensions.value[i].set(s.length,s.beam,Math.abs(s.speed||0)*Math.max(0,1.-(s.sinking||0)*.5));
+      peak+=.13*u.amplitude.value+1.36*Math.min(1,u.dimensions.value[i].z*.08)
       u.profiles.value[i].set(...hullProfile(s));
       const track=wakes.get(s)||{bearing:s.a,at:time}
       const elapsed=Math.max(0,time-track.at)
@@ -734,9 +750,11 @@ export function createSea(scene,renderer,islands) {
       u.bend.value[i]=T.MathUtils.clamp(-turn,-.53,.53)
     }
     u.wakeLength.value=nearest[wakeCount-1]?wakeCount:nearest.indexOf(null)
+    frameWater(water,camera,peak)
     animals(time,light,weather,coasts,flagship||ships[0],quality)
     spray.geometry.instanceCount=sprays*dropsPerShip(low);
     spray.visible=sprays>0;
+    breakers(camera,quality,renderer.domElement?.height);
   }
   let quality=low?1:2;
   function detail(next){
@@ -748,5 +766,6 @@ export function createSea(scene,renderer,islands) {
     rain.material.visible=quality>0;
     sun.shadow.radius=quality===3?2:1;
   }
-  return {update,height:surf.sample,detail};
+  const {tidelines,banked,reefs,storm}=uniforms
+  return {update,height:surf.sample,detail,coast:{tidelines,banked,reefs,storm}};
 }

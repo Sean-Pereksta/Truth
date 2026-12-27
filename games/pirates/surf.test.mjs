@@ -71,6 +71,19 @@ test('A breaking crest advances toward the sand, then recedes through the next t
  }
 })
 
+test('Loading a voyage or joining a second helm replaces the title islands in the water lookup',()=>{
+ const sampleAt=(field,p)=>field.sample(p.x+p.r+6,p.z,18,.35)
+ const a={id:2,x:20,z:20,r:66},b={id:6,x:-1420,z:-250,r:84}
+ const ports=[a],field=surfField(ports,10)
+ assert.equal(sampleAt(field,a),sampleAt(surfField([a],10),a))
+ ports.splice(0,ports.length,b)
+ assert.equal(sampleAt(field,b),sampleAt(surfField([b],10),b))
+ assert.notEqual(sampleAt(field,b),height(b.x+b.r+6,b.z,18,.35))
+ assert.equal(sampleAt(field,a),height(a.x+a.r+6,a.z,18,.35))
+ ports.length=0
+ assert.equal(sampleAt(field,b),height(b.x+b.r+6,b.z,18,.35))
+})
+
 test('The shore texture uploads only when the set or order of active contours changes',()=>{
  const a={id:2,x:20,z:50,r:60},b={id:6,x:450,z:50,r:90},c={id:5,x:910,z:50,r:90}
  const {bank,update}=surfField([a,b,c],3)
