@@ -57,7 +57,7 @@ function enlist(g,s,c,troops){
     finishRecovery(u);
     const previous=getCompany(s,u.companyId);
     if(previous){
-      if(u.id===previous.bearer){delete u.pennant;previous.bearer=null;}
+      if(u.id===previous.bearer){u.pennant=undefined;previous.bearer=null;}
       previous.living=Math.max(0,previous.living-1);
     }
     u.companyId=c.id;
@@ -189,7 +189,7 @@ export function command(g,ids,action,data,team,defs){
     const c=getCompany(s,data.id);
     if(!c)return invalid('Choose one of your companies.');
     if(action==='disband'){
-      for(const u of members(g,s,c)){finishRecovery(u);delete u.companyId;delete u.pennant;delete u.spirit;delete u.integrity;}
+      for(const u of members(g,s,c)){finishRecovery(u);u.companyId=undefined;u.pennant=undefined;u.spirit=undefined;u.integrity=undefined;}
       s.companies.splice(s.companies.indexOf(c),1);
       return success('Company released. Troops remain under your command.');
     }
@@ -391,7 +391,7 @@ export function onHit(g,target,source,dealt,defs){
 function finishRecovery(u){
   if(!u?.previousBannerOrder)return;
   if(u.order?.recoverBanner)u.order=u.previousBannerOrder;
-  delete u.previousBannerOrder;
+  u.previousBannerOrder=undefined;
 }
 function updateStandard(g,c,troops){
   const bearer=g.byId.get(c.bearer);

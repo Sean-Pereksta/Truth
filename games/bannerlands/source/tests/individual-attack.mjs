@@ -56,6 +56,37 @@ test('Scattered troops choose their own nearest building or troop even with enem
   assert.equal(g.attackNearest([left.id,right.id]).count,2);targetPoint(left,post);targetPoint(right,enemy);
 });
 
+test('Mass attack matches a brute-force search including distance ties, fog memory and different teams',()=>{
+  const g=fixture();
+  const troops=Array.from({length:280},(_,i)=>g.addUnit(i%2,'infantry',4+g.random()*88,3+g.random()*80));
+  const foes=Array.from({length:550},(_,i)=>g.addUnit(2+i%2,'archer',4+g.random()*90,4+g.random()*80));
+  Object.assign(troops[0],{x:100,y:32});
+  const winner=g.addUnit(2,'archer',101,32);
+  foes.push(winner,g.addUnit(3,'archer',99,32));
+  const memory={...g.addBuilding(2,'barracks',100,34),remembered:true};
+  Object.assign(troops[1],{x:100,y:34});
+  // Each side knows a different subset. A live enemy on top of the first
+  // soldier is hidden, and the observed barracks has moved since discovery.
+  g.addUnit(3,'archer',100,32);
+  g.byId.get(memory.id).x=25;
+  g.config.fogOfWar=true;
+  g.knownUnits=team=>team?foes.filter(e=>e.team===2):foes;
+  g.knownBuildings=team=>team?[memory]:[];
+  const report=g.attackNearest(troops.map(u=>u.id));
+  assert.equal(report.count,troops.length);
+  assert.equal(troops[0].target,winner);
+  assert.equal(troops[1].target,null);
+  for(const u of troops){
+    let best=null,distance=Infinity;
+    for(const e of [...g.knownUnits(u.team),...g.knownBuildings(u.team)]){
+      const d=(u.x-e.x)**2+(u.y-e.y)**2;
+      if(d<distance||d===distance&&e.id<best.id){distance=d;best=e;}
+    }
+    assert.equal(u.target,best.remembered?null:best);
+    targetPoint(u,best);
+  }
+});
+
 const advance=(g,seconds,inspect)=>{
   for(let i=0;i<Math.round(seconds*30);i++){
     g.time+=1/30;g.navigation.beginUpdate();g.hash.rebuild(g.units);
