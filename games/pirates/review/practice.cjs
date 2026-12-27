@@ -42,8 +42,10 @@ async function measure({seconds,q}){
  }
  const saved=!!localStorage.getItem('pirates.meridian.1')
  frames.sort((a,b)=>a-b)
+ const gl=gpu.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info')
  const times=[.5,.95,.99].map(k=>+frames[Math.floor(k*frames.length)].toFixed(1))
  return {event:event.title,initial,quality:g.graphics.preset,width:gpu.domElement.width,height:gpu.domElement.height,
+  renderer:gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL||gl.RENDERER),fps:+(1000*frames.length/live).toFixed(2),
   times,slow:frames.filter(n=>n>50).length,frames:frames.length,live:+(live/1000).toFixed(1),
   sim:+(g.t-first).toFixed(1),peak,pause,saved}
 }
