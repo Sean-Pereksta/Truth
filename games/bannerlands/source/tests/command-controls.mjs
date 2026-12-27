@@ -86,7 +86,11 @@ function fixture({house=0,realMenu=false}={}){
   const blurLine=source.split('\n').find(line=>line.startsWith("window.addEventListener('blur'"));vm.runInContext(blurLine,context);
   const patrolLine=source.split('\n').find(line=>line.startsWith("$('patrolButton').onclick="));assert.ok(patrolLine);vm.runInContext(patrolLine,context);
   const advanceLine=source.split('\n').find(line=>line.startsWith("$('advanceButton').onclick="));assert.ok(advanceLine);vm.runInContext(advanceLine,context);
-  for(const id of ['recruitList','buildList']){const line=source.split('\n').find(line=>line.startsWith("$('"+id+"').addEventListener('click'"));assert.ok(line);vm.runInContext(line,context);}
+  for(const id of ['recruitList','buildList']){
+    const start=source.indexOf("$('"+id+"').addEventListener('click'");
+    assert.ok(start>=0);
+    vm.runInContext(source.slice(start,source.indexOf('});',start)+3),context);
+  }
   const refreshMenu=()=>{
     actions.clear();const rows={};
     for(const [id,kind]of [['recruitList','recruit'],['buildList','build']]){
@@ -188,6 +192,20 @@ test('A + right-click issues just the marked attack, even if A comes up before t
   f.win.dispatch('keydown',f.event({key:'A',shiftKey:true}));f.win.dispatch('keyup',key());
   assert.equal(f.actions.get('[data-build="range"]').clicks,1);
   assert.ok(!f.effects.includes('attackNearest'));
+});
+
+test('Held A focuses the clicked enemy and a long empty hold cancels',()=>{
+ const f=fixture(),u=f.game.addUnit(0,'infantry',24,30),enemy=f.game.addUnit(1,'infantry',30,30);
+ f.ui.selected.add(u.id);
+ const key=()=>f.event({key:'a',code:'KeyA'});
+ f.win.dispatch('keydown',key());
+ f.canvas.dispatch('pointerdown',f.event({button:0}));
+ f.win.dispatch('keyup',key());
+ f.canvas.dispatch('pointerup',f.event({button:0}));
+ assert.equal(u.order.targetId,enemy.id);
+ f.win.dispatch('keydown',key());f.context.performance.now=()=>500;
+ f.win.dispatch('keyup',key());
+ assert.ok(!f.effects.includes('attackNearest'));
 });
 
 test('T expands once, while Shift+T builds and text editing cannot issue orders',()=>{
@@ -422,8 +440,8 @@ test('All sixteen houses have matching recruitment, structures and keyboard shor
       continue;
     }
     assert.deepEqual(rows.recruit.map(button=>button.dataset.recruit),['infantry','archer','cavalry',sigil==='sun'?'sun_horse_archer':'siege',original.unit,...regimentsForHouse(sigil).filter(type=>type!=='sun_horse_archer'),...Object.keys(SIEGE_TRAIN)].filter(type=>houseCanRecruit(type,sigil)));
-    assert.deepEqual(rows.build.map(button=>button.dataset.build),['barracks','range','stables','tower',sigil==='sun'?'sunbow_corral':'workshop',original.building,...regimentBuildingsForHouse(sigil).filter(type=>type!=='sunbow_corral')].filter(type=>houseCanBuild(type,sigil)));
-    assert.equal(rows.recruit.length,(regiment?6:5)+Object.keys(SIEGE_TRAIN).length);assert.equal(rows.build.length,regiment?7:6);
+    assert.deepEqual(rows.build.map(button=>button.dataset.build),['barracks','range','stables','tower',sigil==='sun'?'sunbow_corral':'workshop',original.building,...regimentBuildingsForHouse(sigil).filter(type=>type!=='sunbow_corral'),...(['bridge','beacon'].includes(sigil)?['barricade']:[])].filter(type=>houseCanBuild(type,sigil)));
+    assert.equal(rows.recruit.length,(regiment?6:5)+Object.keys(SIEGE_TRAIN).length);assert.equal(rows.build.length,(regiment?7:6)+Number(['bridge','beacon'].includes(sigil)));
     assert.equal(rows.recruit[4].attributes.has('data-special-recruit'),true);assert.equal(rows.build[5].attributes.has('data-special-build'),true);
     assert.equal(rows.recruit[4].getAttribute('aria-keyshortcuts'),'Shift+5');assert.equal(rows.build[5].getAttribute('aria-keyshortcuts'),'Shift+H');
     f.context.showTab('army');assert.ok(f.element('menuShortcutHint').textContent.startsWith('Shift+1–'+(regiment?6:5)));

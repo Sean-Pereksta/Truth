@@ -3,8 +3,27 @@ export function createBattleHud({navigate,onOpen=()=>{},onClose=()=>{}}){
  const $=id=>document.getElementById(id),panel=$('commandPanel');
  const titles={build:'Build',army:'Muster',orders:'Orders',map:'Map',council:'Council',realm:'Realm & objectives',settings:'Settings'};
  const keys={build:'B',army:'U',orders:'O',map:'M',council:'C'};
+ // Keep the battlefield and every sibling dock out of the tab and pointer order.
+ const suspended=[];
+ function isolateBuild(active){
+  if(active){
+   panel.setAttribute('role','dialog');
+   panel.setAttribute('aria-modal','true');
+   for(const sibling of panel.parentElement?.children||[]){
+    if(sibling===panel||sibling.inert)continue;
+    sibling.inert=true;
+    suspended.push(sibling);
+   }
+  }else{
+   for(const sibling of suspended)sibling.inert=false;
+   suspended.length=0;
+   panel.removeAttribute?.('role');
+   panel.removeAttribute?.('aria-modal');
+  }
+ }
  let pane=null,touchSelect=false;
  function sync(){
+  isolateBuild(pane==='build');
   panel.hidden=pane===null;
   document.body.classList.toggle('drawer-open',pane!==null);
   document.body.classList.toggle('build-open',pane==='build');
@@ -49,7 +68,7 @@ export function createBattleHud({navigate,onOpen=()=>{},onClose=()=>{}}){
   $('touchModeButton').setAttribute('aria-pressed',String(touchSelect));
  });
  sync();
- return {open,close,get isOpen(){return pane!==null;},get touchSelect(){return touchSelect;},syncSelection(kind,count){
+ return {open,close,get building(){return pane==='build';},get isOpen(){return pane!==null;},get touchSelect(){return touchSelect;},syncSelection(kind,count){
   const state=document.body.dataset,has=String(count>0);
   if(state.hasSelection!==has)state.hasSelection=has;
   if(state.selectionKind!==kind)state.selectionKind=kind;

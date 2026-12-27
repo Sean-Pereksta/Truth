@@ -20,8 +20,8 @@ import {WarVision} from './vision.js';
 import {evaluateRivals,observedStrength,campaignRoute} from './rival-intelligence.js';
 import {BattleAftermath} from './aftermath.js';
 import {startFormationAdvance,updateFormationAdvances} from './formation-advance.js';
-import {compactFiles} from './company-geometry.js';
-import {accessibleSlot,assignFormationSlots,marchSlot} from './formation-placement.js';
+
+import {accessibleSlot,assignFormationSlots,marchColumns,marchSlot} from './formation-placement.js';
 import {registerRegiments,regimentForHouse,regimentAllowed,regimentRequiredBuilding,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,houseCanRecruit,houseCanBuild,shieldFacingMultiplier,migrateLegacyRegiments,REGIMENT_SCHEMA,FREE_FOLK,FREE_FOLK_BUILDINGS,TREBUCHET_TIMES,trebuchetAnchored,trebuchetOrderLocked} from './regiments.js';
 export const HOUSES = [
   {name:'House Stark',motto:'Winter is coming',sigil:'wolf',color:'#8ac9e8',dark:'#234c61',trait:'Steadfast in the North'},
@@ -58,7 +58,7 @@ const HOUSE_IDENTITIES={
  frog:{playstyle:'Forest ambushes',advantages:['Archers in forests gain 1 extra cell of range and fire 15% faster.','Use woodland paths for fast, uninterrupted flanking marches.'],power:{name:'Hidden Paths',description:'For 12 seconds, selected troops ignore forest penalties, gain 30% forest movement speed, and march through forest capture points without stopping.',cooldown:45,cost:0}},
  beacon:{playstyle:'A siege production network',advantages:['Siege workshops train catapults 25% faster.','Call engineers to repair workshops and deploy an extra siege company.'],power:{name:'Engineering Corps',description:'Spend 120 gold and 5 Manpower to deploy 2 catapults at a siege workshop and repair your workshops by 20%. Requires 2 free supply.',cooldown:65,cost:120,manpowerCost:5}},
  huntsman:{playstyle:'Disciplined infantry advances',advantages:['Swordsmen in Line formation attack 15% faster.','Advance and strike without breaking the march.'],power:{name:'Disciplined Advance',description:'For 10 seconds, selected infantry attacks while advancing along its order and captures without stopping.',cooldown:45,cost:0}},
- bone:{playstyle:'Fast foot raids',advantages:['Spearmen in animal hides screen fast slingers and long-range archers.','Paid spear, sling and bow companies bring 2 extra warriors.','Farms and villages produce 25% more Manpower.'],power:{name:'Wild Muster',description:'Spend 150 gold and 10 Manpower to muster 20 Hide Spearmen at your main recruitment post. Requires 20 free supply.',cooldown:60,cost:150,manpowerCost:10}}
+ bone:{playstyle:'Fast foot raids',advantages:['Spearmen, slingers and archers move 12% faster on move orders and deal 15% extra damage from the side or rear.','Paid spear, sling and bow companies bring 2 extra warriors.','Farms and villages produce 25% more Manpower.'],power:{name:'Wild Muster',description:'Spend 150 gold and 10 Manpower to muster 20 Hide Spearmen at your main recruitment post. Requires 20 free supply.',cooldown:60,cost:150,manpowerCost:10}}
 };
 const HOUSE_WEAKNESSES={wolf:['Cavalry needs 25% more time to prepare a charge.'],lion:['Automatic recruitment runs 10% slower.'],dragon:['Paid catapult companies cost 25% more.'],stag:['Paid cavalry companies cost 15% more.'],rose:['Automatic catapult training runs 25% slower.'],sun:['Paid infantry companies cost 15% more.','Cannot build siege works or recruit catapults; horse archers are poor against fortifications.'],kraken:['Passive recovery on owned ground is 50% slower.'],falcon:['Paid catapult companies cost 20% more.'],flayed:['Paid archer companies cost 20% more.'],bridge:['Paid cavalry companies cost 20% more.'],bear:['All paid reinforcement companies cost 10% more.'],fish:['Weapons upgrades cost 15% more.'],frog:['Automatic catapult training runs 20% slower.'],beacon:['Paid cavalry companies cost 20% more.'],huntsman:['Automatic archer training runs 15% slower.'],bone:['Armor upgrades cost 20% more.']};
 HOUSE_WEAKNESSES.bone.push('Lightly protected. No cavalry or siege engines. Send giants against strongholds.');
@@ -190,6 +190,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ds=(a,b)=> (a.x-b.x)**2+(a.y-b.y)**2;
 const MAX_UNIT_RADIUS=Math.max(...Object.values(UNIT_DEFS).map(unit=>unit.radius||0));
 const REGULAR_UNIT_RADIUS=Math.max(...Object.values(UNIT_DEFS).filter(unit=>!unit.unique).map(unit=>unit.radius||0));
+const isRaider=type=>type==='freefolk_spear'||type==='freefolk_slinger'||type==='freefolk_archer';
 const ALLY_CLEARANCE=.57;
 const ALLY_BODY_CLEARANCE=.46;
 const ALLY_BODY_GAP=.10;
@@ -260,7 +261,7 @@ class SpatialHash {
   rebuild(units){
     // Large worlds are mostly empty. Reset only buckets populated on the last
     // pass, preserving insertion order for identical combat and separation.
-    for(const b of this.occupied){b.length=0;if(b.riders)b.riders.length=0;}
+    for(const b of this.occupied){b.length=0;if(b.riders)b.riders.length=0;if(b.guards)b.guards.length=0;}
     this.occupied.length=0;this.hasRiders=false;
     let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
     for(const u of units)if(u.hp>0){
@@ -273,6 +274,9 @@ class SpatialHash {
       if(u.type==='cavalry'||UNIT_DEFS[u.type]?.class==='cavalry'){
         this.hasRiders=true;(bucket.riders??=[]).push(u);
       }
+      // Only spears and infantry shields can intercept a rider. Retain bucket order.
+      const kit=UNIT_DEFS[u.type];
+      if(kit?.spearBrace||kit?.shieldType)(bucket.guards??=[]).push(u);
       if(u.radius>REGULAR_UNIT_RADIUS){
         minX=Math.min(minX,u.x);maxX=Math.max(maxX,u.x);
         minY=Math.min(minY,u.y);maxY=Math.max(maxY,u.y);
@@ -306,19 +310,24 @@ class SpatialHash {
         if(pairsOnly?o.id<=u.id:o===u)continue;
         const dx=u.x-o.x,dy=u.y-o.y,dd=dx*dx+dy*dy;
         if(dd>=maxContact2||o.hp<=0||o.onWall)continue;
-        const body=radius+UNIT_DEFS[o.type].radius,clearance=Math.max(spacing,body+ALLY_BODY_GAP);
-        if(dd<clearance*clearance)contact(o,dx,dy,dd,body,clearance);
+        const body=radius+o.radius,clearance=Math.max(spacing,body+ALLY_BODY_GAP);
+        if(dd>=clearance*clearance)continue;
+        // Assigned files need only physical clearance. Skip the terrain and
+        // alliance work for neighbors that already have enough space.
+        const minimum=pairsOnly?body*.92:body+.055;
+        if(dd>=minimum*minimum&&sameFormation(u.order,o.order))continue;
+        contact(o,dx,dy,dd,body,clearance);
       }
     }
   }
-  visit(x,y,r,fn,excludedTeam=-1,ridersOnly=false){
+  visit(x,y,r,fn,excludedTeam=-1,ridersOnly=false,guardsOnly=false){
     if(ridersOnly&&!this.hasRiders)return;
     const x0=clamp(Math.floor((x-r)/this.size),0,this.w-1),x1=clamp(Math.floor((x+r)/this.size),0,this.w-1);
     const y0=clamp(Math.floor((y-r)/this.size),0,this.h-1),y1=clamp(Math.floor((y+r)/this.size),0,this.h-1);
     for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++){
       const bucket=this.buckets[yy*this.w+xx];
       if(bucket.onlyTeam===excludedTeam)continue;
-      const list=ridersOnly?bucket.riders:bucket;
+      const list=ridersOnly?bucket.riders:guardsOnly?bucket.guards:bucket;
       if(list)for(let i=0;i<list.length;i++)fn(list[i]);
     }
   }
@@ -409,8 +418,8 @@ export class Game {
         if(this.units.some(u=>ds(u,slot)<(u.team===t?.5:12)**2))return;
         if(slots.some(p=>ds(p,slot)<.48**2))return;slots.push(slot);
       };
-      for(let row=0;row<22;row++)for(let col=0;col<24;col++){
-        const lateral=(Math.floor(col/2)+.5)*.5*(col%2===0?1:-1),forward=5.2-row*.5;
+      for(let row=0;row<22&&slots.length<composition.length;row++)for(let col=0;col<24&&slots.length<composition.length;col++){
+        const lateral=(Math.floor(col/2)+.5)*.62*(col%2===0?1:-1),forward=5.2-row*.62;
         accept({x:home.x+fx*forward+sideX*lateral,y:home.y+fy*forward+sideY*lateral});
       }
       // Deterministic fallback makes malformed or future placement changes safe.
@@ -659,7 +668,10 @@ export class Game {
       case 'frog':return tile?.terrain==='forest'?1.2*(UNIT_DEFS[u.type].forestBonus||1):1;
       case 'beacon':return kind==='siege'?1.14:1;
       case 'huntsman':return ['infantry','archer'].includes(kind)&&u.order?.formation==='line'?1.12:1;
-      case 'bone':return tile&&['forest','hill'].includes(tile.terrain)?1.15:1;
+      case 'bone':{
+        const terrain=tile?.terrain==='forest'||tile?.terrain==='hill'?1.15:1;
+        return mode==='move'&&isRaider(u.type)?terrain*1.12:terrain;
+      }
       default:return 1;
     }
   }
@@ -790,11 +802,22 @@ export class Game {
     return (dx*u.facingX+dy*u.facingY)/length>(UNIT_DEFS[u.type].spearBrace?.35:0);
   }
   facingDamageMultiplier(target,source){
-    if(this.unitDefinition(target)?.shieldType)return 1;
+    const shield=this.unitDefinition(target)?.shieldType;
+    const raider=isRaider(source.type)&&this.teams[source.team]?.sigil==='bone';
+    if(shield&&!raider)return 1;
     if(!UNIT_DEFS[target.type]||source.secondary||source.impactKind!=='weapon'||!Number.isFinite(source.originX)||!Number.isFinite(source.originY))return 1;
-    const dx=source.originX-target.x,dy=source.originY-target.y,length=Math.hypot(dx,dy);if(length<.001)return 1;
+    const dx=Number.isFinite(source.travelX)?-source.travelX:source.originX-target.x;
+    const dy=Number.isFinite(source.travelY)?-source.travelY:source.originY-target.y;
+    const length=Math.hypot(dx,dy);if(length<.001)return 1;
     const facing=target.braceDir||{x:target.facingX||0,y:target.facingY||0};if(Math.hypot(facing.x,facing.y)<.5)return 1;const dot=(dx*facing.x+dy*facing.y)/length,kind=this.unitClass(source),missile=source.projectileType==='arrow'||source.projectileType==='bolt'||source.projectileType==='axe'||source.projectileType==='sling';
-    if(!missile&&['infantry','cavalry','hero'].includes(kind)){if(dot<-.5)return 1.3;if(Math.abs(dot)<.35)return 1.12;}
+    // Shield defense resolves separately. Crossing the front arc removes the raid bonus.
+    const raid=raider&&dot<.35?1.15:1;
+    if(shield)return raid;
+    if(!missile&&['infantry','cavalry','hero'].includes(kind)){
+      if(dot<-.5)return 1.3*raid;
+      if(Math.abs(dot)<.35)return 1.12*raid;
+    }
+    if(dot<.35)return raid;
     const guarded=this.unitClass(target)==='infantry'&&target.order?.formation!=='spread'&&(target.order?.mode==='hold'||this.hasFacingOrder(target))&&this.formationSettled(target)&&!(target.knockT>0)&&!UNIT_DEFS[target.type].spearBrace;
     if(guarded&&dot>.5&&!UNIT_DEFS[target.type].shieldBearer)return missile?.65:.7;
     return 1;
@@ -825,7 +848,7 @@ export class Game {
     // Keep ranged fighters at the rear instead of collapsing the whole army onto one point.
     const rank=u=>this.unitClass(u)==='siege'?4:this.unitClass(u)==='archer'?3:UNIT_DEFS[u.type].spearBrace?0:UNIT_DEFS[u.type].shieldBearer?.5:1;
     arr.sort((a,b)=>rank(a)-rank(b)||a.id-b.id);
-    const cols=formation==='column'||formation==='dense'?compactFiles(arr.length,formation):Math.max(3,Math.ceil(Math.sqrt(arr.length)*1.45));
+    const cols=marchColumns(arr.length,formation);
     const slots=arr.map((_,i)=>marchSlot(i,arr.length,cols,formation));
     // Keep nearby soldiers in nearby files so a fresh order does not send
     // both sides of the line through one another as they get underway.
@@ -1153,7 +1176,8 @@ export class Game {
     const origin=this.recruitmentOrigin(team,type),incubation=type==='dragon'&&origin?this.productionStatus(origin):null;
     const remaining=incubation?.remaining??(d.musterSeconds?Math.max(0,origin?.musterCooldown||0):0);
     multiplier*=heroRecruitmentMultiplier(this,team,origin);
-    return {...d,cost:Math.max(0,Math.ceil(d.cost*multiplier-1e-9)),batch,requiredBuilding,unlocked,remaining,manpowerCost:batch*manpowerCost(type),supplyRequired:batch*(d.supply||1),blocked:incubation?.blocked||''};
+    const field=type==='engineers'&&['beacon','bridge'].includes(s.sigil);
+    return {...d,...(field?{label:'Field Engineers',role:'Repair and build barricades · L then Shift-click · '+BUILD_DEFS.barricade.cost+' gold each'}:{}),cost:Math.max(0,Math.ceil(d.cost*multiplier-1e-9)),batch,requiredBuilding,unlocked,remaining,manpowerCost:batch*manpowerCost(type),supplyRequired:batch*(d.supply||1),blocked:incubation?.blocked||''};
   }
   recruit(type,team=0){
     const s=this.teams[team],d=this.recruitDetails(type,team);if(!s||!s.alive||!d||this.unitClass(type)==='hero')return result(false,'Choose a regiment to recruit.');
@@ -1258,7 +1282,14 @@ export class Game {
     const tiles=this.teams[team]?.tiles||0;
     return {count:this.buildings.filter(b=>b.hp>0&&b.team===team&&!b.fort).length,cap:16+Math.floor(tiles/8),nextTiles:8-tiles%8};
   }
-  build(type,x,y,team=0){
+  barricadeSite(x,y,team=this.playerTeam??0,commit=false){
+    x=Math.floor(x)+.5;y=Math.floor(y)+.5;
+    const t=this.tileAt(x,y);
+    if(!isPassableTile(t)||farmFootprint(this,x,y)||!this.isVisibleTo(team,{x,y}))return result(false,'Choose visible, solid ground outside a farm.');
+    return Forts.fieldBarricade(this,team,x,y,commit);
+  }
+  build(type,x,y,team=this.playerTeam??0){
+    if(type==='barricade')return this.barricadeSite(x,y,team,true);
     const s=this.teams[team],d=BUILD_DEFS[type],tile=this.tileAt(x,y);if(d?.fortification)return result(false,'Select a keep and open Fortifications.');if(!s?.alive||!d||type==='keep')return result(false,'Choose a building.');
     if(type==='siege_camp')return result(false,'Select an army near a hostile castle and choose Lay siege.');
     if(d.house&&d.house!==s.sigil)return result(false,'Only this house can build its specialist production structure.');
@@ -1984,7 +2015,7 @@ export class Game {
       if(!presented)return;
       const contact=sweptWeaponContact({x:oldX,y:oldY},horse,e,d.weaponReach||d.range,horse.radius+.055);
       if(contact&&this.spearLaneClear(e,contact))hits.push({e,contact,full});
-    });
+    },horse.team,false,true);
     hits.sort((a,b)=>a.contact.t-b.contact.t||a.e.id-b.e.id);
     for(const {e,contact,full}of hits){
       if(horse.hp<=0)break;
@@ -2218,10 +2249,11 @@ export class Game {
     this.updateExpansionOrders();this.updatePatrolOrders();this.updateSpecialists(dt);updateFormationAdvances(this,dt,UNIT_DEFS);
     const collisionBuildings=this.buildingCollisionGrid(),emptyBuildings=[];
     for(const u of this.units)if(u.hp>0&&u.standardAction&&(u.knockT>0||u.shockUntil>this.time||u.stunUntil>this.time))BattleStandards.cancelStandard(this,u.id,true,'The standard interaction was interrupted.');
-    const capturePresentation=this.captureUnitPresentation;
-    for(const u of this.units){
-      if(u.hp<=0)continue;
-      if(capturePresentation){
+    for(const u of this.units)if(u.hp>0)this.stepSoldier(u,dt,collisionBuildings,emptyBuildings);
+    this.resolveUnitContacts(dt);
+  }
+  stepSoldier(u,dt,collisionBuildings,emptyBuildings){
+      if(this.captureUnitPresentation){
         u.previousRenderX=u.x;u.previousRenderY=u.y;u.previousRenderPhase=u.phase;
       }
       if(u.onWall||u.order?.postId)Forts.advanceGuard(this,u,dt);
@@ -2259,8 +2291,8 @@ export class Game {
         const drift=Math.hypot(u.x-(u.setupX??u.x),u.y-(u.setupY??u.y)),moving=Math.hypot(u.vx||0,u.vy||0)>.03||u.knockT>0||drift>.003;
         u.setupProgress=moving?0:Math.min(d.setupSeconds,(u.setupProgress||0)+dt*heroActionRate(this,u,'setup'));u.setupX=u.x;u.setupY=u.y;
       }
-      if(u.poisonUntil>this.time&&this.hostile(u.poisonTeam,u.team)){this.damage(u,3*dt,{team:u.poisonTeam});if(u.hp<=0)continue;}if(u.resolveUntil>this.time)u.hp=Math.min(u.maxHp,u.hp+u.maxHp*.008*dt);
-      if(u.canoe&&updateRiverCrossing(this,u,dt))continue;
+      if(u.poisonUntil>this.time&&this.hostile(u.poisonTeam,u.team)){this.damage(u,3*dt,{team:u.poisonTeam});if(u.hp<=0)return;}if(u.resolveUntil>this.time)u.hp=Math.min(u.maxHp,u.hp+u.maxHp*.008*dt);
+      if(u.canoe&&updateRiverCrossing(this,u,dt))return;
       const flight=u.dragonPanicUntil>this.time&&!u.onWall&&this.dragonBurns?.get(u.id)?.flight;
       if(!flight&&d.spearBrace&&!this.isHuman(u.team)){
         // Rival spear factions prepare a line against an approaching gallop;
@@ -2369,14 +2401,14 @@ export class Game {
       // Give allied files room to pass and fight on open ground. Troops in
       // the same formation use their slots for spacing, while troops at a
       // choke use body clearance so the rear can follow through the gap.
-      if(u.onWall)continue;
+      if(u.onWall)return;
       if(!trebuchetLocked){
         const tightGround=tightFormationGround(this,u);
         const anchored=this.unitClass(u)==='infantry'&&order.formation!=='spread'&&this.formationSettled(u)&&!stagger;
         let pushX=0,pushY=0;
         this.hash.visitBodies(u,d.radius,ALLY_CLEARANCE,false,(o,dx,dy,dd,body,allyClearance)=>{
           if(isSailing(o))return;
-          const friendlyRoom=!tightGround&&this.allied(u.team,o.team)&&!sameFormation(order,o.order)&&!tightFormationGround(this,o);
+          const friendlyRoom=!tightGround&&!sameFormation(order,o.order)&&this.allied(u.team,o.team)&&!tightFormationGround(this,o);
           // Preserve the spacing of a held line or soldiers following the
           // same march order, including when the first ranks have arrived.
           const widen=friendlyRoom&&!keepingAssignedSpacing(u,o);
@@ -2438,16 +2470,17 @@ export class Game {
         }
         u.charge=u.momentum;u.chargeSpeed=u.charging?actual:0;
       }
-      if(mode==='move'&&!order.canoe&&u.order===order&&Math.hypot(u.x-order.x,u.y-order.y)<(preciseSlot?.08:.22)){if(order.setupOnArrival){this.beginTrebuchetTransition(u,true);continue;}order.mode=locked||order.placementId!=null||order.postId?'hold':'idle';u.aggroAnchor=null;u.seek=0;u.target=null;}
-    }
+      if(mode==='move'&&!order.canoe&&u.order===order&&Math.hypot(u.x-order.x,u.y-order.y)<(preciseSlot?.08:.22)){if(order.setupOnArrival){this.beginTrebuchetTransition(u,true);return;}order.mode=locked||order.placementId!=null||order.postId?'hold':'idle';u.aggroAnchor=null;u.seek=0;u.target=null;}
+  }
+  resolveUnitContacts(dt){
     // Symmetric positional relaxation prevents front ranks from occupying the same ground.
     this.hash.rebuild(this.units);
     for(const u of this.units){
       if(u.hp<=0||isSailing(u))continue;
-      const tightGround=tightFormationGround(this,u),radius=UNIT_DEFS[u.type].radius;
+      const radius=u.radius;
       this.hash.visitBodies(u,radius,ALLY_BODY_CLEARANCE,true,(o,dx,dy,dd,body,allyBodyClearance)=>{
       if(isSailing(o))return;
-      const friendlyRoom=!tightGround&&this.allied(u.team,o.team)&&!sameFormation(u.order,o.order)&&!tightFormationGround(this,o);
+      const friendlyRoom=!sameFormation(u.order,o.order)&&this.allied(u.team,o.team)&&!tightFormationGround(this,u)&&!tightFormationGround(this,o);
       const min=friendlyRoom?(keepingAssignedSpacing(u,o)?body+.055:allyBodyClearance):body*.92;
       if(dd>=min*min)return;
       if(dd<.0000001){dx=.0001*Math.cos(u.id);dy=.0001*Math.sin(u.id);dd=dx*dx+dy*dy;}

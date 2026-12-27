@@ -174,3 +174,15 @@ assert.ok(dragonLift(hovering,{time:2.3})>dragonLift(dragon,{time:2.3}),'dives o
 assert.equal(dragonLift({...hovering,order:{bannerOrder:'hold'}},{time:3}),0);
 assert.equal(atlasPose({...hovering,hitVisual:{at:1.9}},{time:2},false),'hit');
 assert.equal(dragonLift({...hovering,hp:0},{time:3}),0);
+
+// Bearings between atlas rows must turn the actual timber frame.
+// Travel rotates the spokes even while the chassis holds the same heading.
+for(const type of ['siege','trebuchet']){
+  const model=(angle,phase,height)=>{
+    const unit={id:7,type,hp:100,maxHp:100,trebuchetState:type==='trebuchet'?'settingUp':undefined};
+    return trace(c=>drawTrain(c,unit,HOUSES[0],{x:20,y:24},3,false,false,angle,phase,null,crewActivity(unit,3,height)));
+  };
+  assert.notEqual(model(.12,0,1),model(.13,0,1));
+  assert.notEqual(model(.12,0,1),model(.12,.3,1));
+  if(type==='trebuchet')assert.notEqual(model(.12,0,.2),model(.12,0,.8));
+}
