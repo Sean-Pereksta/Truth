@@ -1,31 +1,43 @@
 // The host owns the map, clock, weapons, damage and scores. Guests send only
 // local-space movement and aim. Coordinates follow Godot (+Y up, -Z forward).
 export const HZ = 60;
-const CAPACITY = 8, ROUND = 300 * HZ, INTERMISSION = 8 * HZ;
+const CAPACITY = 8, GOAL = 15, ROUND = 300 * HZ, INTERMISSION = 8 * HZ;
 const SIZE = 40, RADIUS = 0.35, EDGE = SIZE / 2 - RADIUS;
 const MAGAZINE = 30, RELOAD = Math.round(1.8 * HZ), RESPAWN = 3 * HZ;
-const boxes = [{ x: 0, z: 0, w: 6.5, d: 2.65, h: 2.9 }];
+// Use the same dimensions as the Godot cargo container and crate meshes.
+const cargo = (x, z, alongZ = false) => ({ x, z, w: alongZ ? 2.65 : 6.5, d: alongZ ? 6.5 : 2.65, h: 2.9 });
+const crate = (x, z, stacked = true) => ({ x, z, w: 2, d: 2, h: stacked ? 2.62 : 1.31 });
+const pier = [cargo(0, 0)], cross = [], yard = [];
 const spawns = [];
 for (const sx of [-1, 1]) {
   spawns.push([sx * 17, 0], [0, sx * 17]);
-  boxes.push({ x: sx * 8, z: 0, w: 2, d: 2, h: 1.31 });
+  pier.push(crate(sx * 8, 0, false));
+  cross.push(crate(0, sx * 10), crate(sx * 10, 0));
+  // Staggered freight rows create alternating lanes with short crossovers.
+  yard.push(cargo(0, sx * 8, true), cargo(sx * 5, sx * 2, true), cargo(sx * 11, -sx * 2, true),
+    cargo(sx * 9, -sx * 12), crate(sx * 6, sx * 9), crate(sx * 14, sx * 7), crate(sx * 4, -sx * 7, false));
   for (const sz of [-1, 1]) {
     spawns.push([sx * 17, sz * 17]);
-    boxes.push(
-      { x: sx * 6, z: sz * 6, w: 2, d: 2, h: 2.62 },
-      { x: sx * 13, z: sz * 6, w: 2.65, d: 6.5, h: 2.9 },
-      { x: sx * 7, z: sz * 13, w: 6.5, d: 2.65, h: 2.9 }
-    );
+    pier.push(crate(sx * 6, sz * 6), cargo(sx * 13, sz * 6, true), cargo(sx * 7, sz * 13));
+    // Four cargo bays open onto the central crossing.
+    cross.push(cargo(sx * 5, sz * 7, true), cargo(sx * 11, sz * 5), crate(sx * 11, sz * 12, false));
   }
 }
+const maps = [
+  { id: 'pier17', name: 'Pier 17', boxes: pier },
+  { id: 'crossdock', name: 'Cross Dock', boxes: cross },
+  { id: 'yard', name: 'Switchyard', boxes: yard }
+];
 
-const walls = boxes.map(b => ({ left: b.x - (b.w/2 + RADIUS), right: b.x + (b.w/2 + RADIUS),
-  back: b.z - (b.d/2 + RADIUS), front: b.z + (b.d/2 + RADIUS) }));
+function wallsFor(map) {
+  return map.boxes.map(b => ({ left: b.x - (b.w/2 + RADIUS), right: b.x + (b.w/2 + RADIUS),
+    back: b.z - (b.d/2 + RADIUS), front: b.z + (b.d/2 + RADIUS) }));
+}
 function inside(p, wall) {
   return p.x > wall.left && p.x < wall.right && p.z > wall.back && p.z < wall.front;
 }
 
-function move(p, input) {
+function move(p, input, walls) {
   const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
   const step = 6 / HZ / Math.max(1, Math.hypot(input.x, input.z));
   const dx = (c * input.x + s * input.z) * step;
@@ -55,7 +67,7 @@ function rayDistance(origin, direction, x, z, w, d, h) {
   return near;
 }
 
-function fire(p, players) {
+function fire(p, players, boxes, mode) {
   p.shot++;
   p.cooldown = Math.ceil(0.14 * HZ);
   if (--p.ammo === 0) p.reload = RELOAD;
@@ -69,16 +81,16 @@ function fire(p, players) {
     const distance = rayDistance(origin, direction, other.x, other.z, 2 * RADIUS, 2 * RADIUS, 1.8);
     if (distance < best) { target = other; best = distance; }
   }
-  if (target) {
-    p.hit++;
-    target.hp -= 25;
-    if (!target.hp) {
-      target.deaths++;
-      target.respawn = RESPAWN;
-      target.reload = 0;
-      p.kills++;
-    }
-  }
+  // Teammates stop a shot without taking damage or awarding a hit.
+  if (!target || (p.team && target.team === p.team)) return false;
+  p.hit++;
+  target.hp = mode === 'oneshot' ? 0 : Math.max(0, target.hp - 25);
+  if (target.hp) return false;
+  target.deaths++;
+  target.respawn = RESPAWN;
+  target.reload = 0;
+  p.kills++;
+  return true;
 }
 
 const round = value => Math.round(value * 10000) / 10000;
@@ -87,8 +99,44 @@ export class Arena {
   players = new Map();
   nextId = 1;
   phase = 'waiting';
+  mode = 'ffa';
+  scores = [0, 0];
   remaining = ROUND;
   winner = '';
+  level = maps[0];
+
+  // Map iteration preserves arrival order, including after the leader leaves.
+  get leaderId() { return this.players.keys().next().value ?? 0; }
+
+  balanceTeams() {
+    const seats = [...this.players.values()];
+    if (this.phase === 'waiting') {
+      seats.forEach((p, i) => { p.team = this.mode === 'tdm' ? (i % 2 ? 'blue' : 'red') : ''; });
+      return;
+    }
+    if (this.mode !== 'tdm' || this.phase !== 'playing') return;
+    const red = seats.filter(p => p.team === 'red');
+    const blue = seats.filter(p => p.team === 'blue');
+    const smaller = red.length <= blue.length ? 'red' : 'blue';
+    const newcomer = seats.find(p => !p.team);
+    if (newcomer) newcomer.team = smaller;
+    else if (Math.abs(red.length - blue.length) > 1) {
+      // A disconnect unbalanced the match. Transfer only the most recent
+      // arrival on the larger team; points stay on the side that earned them.
+      const moved = (smaller === 'red' ? blue : red).at(-1);
+      moved.team = smaller;
+      if (moved.hp) this.spawn(moved);
+    }
+  }
+
+  selectedMap() {
+    const counts = new Map(maps.map(m => [m.id, 0]));
+    for (const p of this.players.values()) if (p.vote) counts.set(p.vote, counts.get(p.vote) + 1);
+    const best = Math.max(...counts.values());
+    const leaderVote = this.players.get(this.leaderId)?.vote;
+    const tied = maps.filter(m => counts.get(m.id) === best);
+    return tied.find(m => m.id === leaderVote) ?? tied[0];
+  }
 
   status() {
     return { phase: this.phase, capacity: CAPACITY, players: this.players.size,
@@ -104,16 +152,19 @@ export class Arena {
     const taken = new Set([...this.players.values()].map(p => p.name.toLowerCase()));
     let display = base;
     for (let n = 2; taken.has(display.toLowerCase()); n++) display = base + ' #' + n;
-    const p = { id, name: display,
+    const p = { id, name: display, vote: '', team: '',
       shot: 0, hit: 0, seq: 0, spawn: 0, kills: 0, deaths: 0 };
     this.players.set(id, p);
-    if (this.players.size === 2) this.reset();
-    else this.spawn(p);
-    return { type: 'welcome', id, size: SIZE, boxes };
+    this.balanceTeams();
+    this.spawn(p);
+    return { type: 'welcome', id, size: SIZE, boxes: pier, maps };
   }
 
   leave(id) {
-    if (this.players.delete(id) && this.players.size < 2) this.reset();
+    if (!this.players.delete(id)) return;
+    if (!this.players.size) this.mode = 'ffa';
+    if (this.players.size < 2 && this.phase !== 'waiting') this.reset();
+    else this.balanceTeams();
   }
 
   spawn(p) {
@@ -128,19 +179,44 @@ export class Arena {
       ammo: MAGAZINE, respawn: 0, reload: 0, cooldown: 0, input: null, tap: false, reloadTap: false });
   }
 
-  reset() {
-    this.phase = this.players.size >= 2 ? 'playing' : 'waiting';
+  reset(level = null) {
+    this.phase = level ? 'playing' : 'waiting';
+    this.level = level ?? maps[0];
+    this.walls = wallsFor(this.level);
     this.remaining = ROUND;
     this.winner = '';
-    for (const p of this.players.values()) p.hp = p.kills = p.deaths = 0;
+    this.scores = [0, 0];
+    if (!level) this.balanceTeams();
+    for (const p of this.players.values()) {
+      p.hp = p.kills = p.deaths = 0;
+      p.vote = '';
+    }
     for (const p of this.players.values()) this.spawn(p);
   }
 
   input(id, data) {
     const p = this.players.get(id);
-    if (!p || data?.type !== 'input' || ![data.x, data.z, data.yaw, data.pitch].every(Number.isFinite) ||
+    if (!p) return false;
+    // Lobby commands may arrive late. Only the sending socket's seat
+    // votes, and only the current leader can lock the result for this round.
+    if (data?.type === 'vote') {
+      if (this.phase === 'waiting' && maps.some(m => m.id === data.map)) p.vote = data.map;
+      return true;
+    }
+    if (data?.type === 'mode') {
+      if (this.phase === 'waiting' && id === this.leaderId && ['ffa', 'tdm', 'oneshot'].includes(data.mode)) {
+        this.mode = data.mode;
+        this.balanceTeams();
+      }
+      return true;
+    }
+    if (data?.type === 'start') {
+      if (this.phase === 'waiting' && this.players.size >= 2 && id === this.leaderId) this.reset(this.selectedMap());
+      return true;
+    }
+    if (data?.type !== 'input' || ![data.x, data.z, data.yaw, data.pitch].every(Number.isFinite) ||
         Math.abs(data.x) > 1.001 || Math.abs(data.z) > 1.001) return false;
-    if (p.hp && this.phase !== 'finished') {
+    if (p.hp && this.phase === 'playing') {
       // A quick press and release can arrive together over a tunnel.
       p.tap ||= data.fire === true;
       p.reloadTap ||= data.reload === true;
@@ -153,6 +229,7 @@ export class Arena {
   }
 
   step() {
+    if (this.phase === 'waiting') return;
     if (this.phase === 'finished') {
       if (--this.remaining === 0) this.reset();
       return;
@@ -169,32 +246,41 @@ export class Arena {
       p.yaw = input.yaw;
       p.pitch = input.pitch;
       p.seq = input.seq;
-      move(p, input);
+      move(p, input, this.walls);
       if (p.reloadTap && p.ammo < MAGAZINE && !p.reload) p.reload = RELOAD;
       p.reloadTap = false;
     }
     // Process fire after all players have moved to the same simulation tick.
+    let reachedGoal = false;
     for (const p of this.players.values()) {
       if (!p.input) continue;
-      if (p.hp && (p.tap || p.input.fire) && !p.reload && !p.cooldown) fire(p, this.players.values());
+      if (p.hp && (p.tap || p.input.fire) && !p.reload && !p.cooldown &&
+          fire(p, this.players.values(), this.level.boxes, this.mode)) {
+        const points = this.mode === 'tdm' ? ++this.scores[p.team === 'red' ? 0 : 1] : p.kills;
+        if (points >= GOAL) { reachedGoal = true; break; }
+      }
       p.tap = false;
       if (--p.input.ttl === 0) p.input = null;
-      if (p.kills >= 15) break;
     }
-    if (this.phase !== 'playing') return;
-    this.remaining--;
-    const scores = [...this.players.values()].sort((a, b) => b.kills - a.kills);
-    if (this.remaining === 0 || scores[0].kills >= 15) {
-      this.phase = 'finished';
-      this.remaining = INTERMISSION;
-      this.winner = scores[0].kills === scores[1].kills ? '' : scores[0].name;
+    if (--this.remaining > 0 && !reachedGoal) return;
+    this.phase = 'finished';
+    this.remaining = INTERMISSION;
+    if (this.mode === 'tdm') {
+      const [red, blue] = this.scores;
+      this.winner = red === blue ? '' : red > blue ? 'Red team' : 'Blue team';
+    } else {
+      const [first, second] = [...this.players.values()].sort((a, b) => b.kills - a.kills);
+      this.winner = first.kills === second.kills ? '' : first.name;
     }
   }
 
   state() {
     return { type: 'state', phase: this.phase, time: Math.ceil(this.remaining / HZ), winner: this.winner,
+      mode: this.mode, scores: [...this.scores],
+      leaderId: this.leaderId, map: (this.phase === 'waiting' ? this.selectedMap() : this.level).id,
       players: [...this.players.values()].map(p => ({
-        id: p.id, name: p.name, x: round(p.x), y: 0, z: round(p.z), yaw: round(p.yaw), pitch: round(p.pitch),
+        id: p.id, name: p.name, team: p.team, vote: p.vote,
+        x: round(p.x), y: 0, z: round(p.z), yaw: round(p.yaw), pitch: round(p.pitch),
         hp: p.hp, kills: p.kills, deaths: p.deaths, spawn: p.spawn, respawn: round(p.respawn / HZ),
         shot: p.shot, hit: p.hit, ammo: p.ammo, reload: round(p.reload / HZ), seq: p.seq
       })) };

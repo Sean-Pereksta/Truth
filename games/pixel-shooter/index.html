@@ -6,6 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>Pixel Shooter · By Jay</title>
   <link rel="icon" href="data:,">
+  <link rel="preload" href="./index.js" as="script">
   <link rel="stylesheet" href="./play.css">
   <script defer src="./managed-servers.js"></script>
   <script defer src="./play.js"></script>
@@ -26,14 +27,21 @@
         <a class="host" href="https://catnmice.com/hub/download.html">Host a lobby with Windows Game Hub ↗</a>
       </div>
       <form id="admit" hidden>
-        <p>Free-for-all · 2–8 players<br>First to 15 kills or highest score after five minutes.</p>
+        <p>2–8 players · Three maps<br>Vote for a map in the lobby. The first player picks the mode and can start once two players are in.</p>
         <label>Player name<input id="name" maxlength="22" autocomplete="nickname" placeholder="Player"></label>
-        <button>Join match</button>
+        <div class="actions">
+          <button type="submit">Join lobby</button>
+          <a href="https://sean-pereksta.github.io/Truth/games/pixel-shooter/?online=1">Back to servers</a>
+        </div>
       </form>
       <div id="loading" hidden>
         <p id="status" role="status">Loading Pixel Shooter…</p>
-        <progress aria-label="Download progress"></progress>
         <button id="retry" hidden>Try again</button>
+        <a class="host" id="cancel" hidden href="https://sean-pereksta.github.io/Truth/games/pixel-shooter/?online=1">Back to servers</a>
+      </div>
+      <div id="graphics">
+        <span id="graphics-label">Loading graphics…</span>
+        <progress aria-label="Download progress"></progress>
       </div>
       <noscript>Enable JavaScript to play Pixel Shooter.</noscript>
     </section>

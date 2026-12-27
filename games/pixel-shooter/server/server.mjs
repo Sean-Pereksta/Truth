@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -40,6 +41,35 @@ async function serve(req, res, publicRoot, arena) {
   await pipeline(createReadStream(target), res);
 }
 
+const PING_MS = 4000;
+const LOAD_GRACE_MS = 90000;
+
+function beginLoading(peer, now) {
+  peer.lastInput = now;
+  peer.loadUntil = now + LOAD_GRACE_MS;
+  peer.lastSnapshot = -Infinity;
+}
+
+function ping(socket) {
+  const token = randomBytes(8);
+  socket.probe = { token, sent: performance.now() };
+  socket.ping(token);
+}
+
+function roster(arena, sockets) {
+  const peers = new Map([...sockets.clients].map(s => [s.playerId, s]));
+  const now = performance.now();
+  return [...arena.players.values()].map(p => {
+    const row = { name: p.name, connected: true, transport: 'websocket', host: p.id === arena.leaderId };
+    const sample = peers.get(p.id)?.latency;
+    if (sample && now - sample.at < 3 * PING_MS) {
+      row.rttMs = sample.rtt;
+      row.latencyAgeMs = Math.floor(now - sample.at);
+    }
+    return row;
+  });
+}
+
 function connect(socket, arena) {
   let count = 0, since = performance.now();
   socket.lastSeen = since;
@@ -54,7 +84,15 @@ function connect(socket, arena) {
     clearTimeout(handshake);
     arena.leave(socket.playerId);
   });
-  socket.on('pong', () => { socket.lastSeen = performance.now(); });
+  socket.on('pong', data => {
+    const probe = socket.probe;
+    if (!probe || !probe.token.equals(data)) return;
+    socket.probe = null;
+    const now = performance.now(), rtt = now - probe.sent;
+    if (rtt < 0 || rtt > PING_MS) return;
+    socket.lastSeen = now;
+    socket.latency = { at: now, rtt: Math.round(rtt * 10) / 10 };
+  });
   socket.on('message', (data, binary) => {
     if (socket.readyState !== WebSocket.OPEN) return;
     const now = performance.now();
@@ -69,10 +107,14 @@ function connect(socket, arena) {
       if (!welcome) return reject('The server is full or between rounds. Try again shortly.');
       clearTimeout(handshake);
       socket.playerId = welcome.id;
+      if (arena.phase === 'playing') beginLoading(socket, now);
       socket.send(JSON.stringify(welcome));
       socket.send(JSON.stringify(arena.state()));
+      ping(socket);
     } else if (!arena.input(socket.playerId, packet)) {
       return reject('Invalid player input.');
+    } else if (packet.type === 'input' && arena.phase === 'playing') {
+      socket.lastInput = now;
     }
     socket.lastSeen = now;
   });
@@ -108,8 +150,7 @@ export async function start({ packRoot, signal, onFailure } = {}) {
     }
     sockets.handleUpgrade(req, client, head, peer => sockets.emit('connection', peer));
   });
-  const rate = 20;
-  let last = performance.now(), elapsed = 0, ticks = 0;
+  let last = performance.now(), elapsed = 0, ticks = 0, lastPhase = arena.phase;
   const gameLoop = setInterval(() => {
     const now = performance.now();
     // Integrate at the same fixed timestep despite OS timer jitter. Never
@@ -122,20 +163,37 @@ export async function start({ packRoot, signal, onFailure } = {}) {
       elapsed -= 1000 / HZ;
       ticks++;
     }
-    if (ticks < HZ / rate) return;
-    ticks %= HZ / rate;
+    // Publish phase changes immediately. Lobby and score screens need fewer
+    // updates than live combat, where a frame goes out every two ticks.
+    const interval = HZ / (arena.phase === 'playing' ? 30 : 5);
+    if (lastPhase === arena.phase && ticks < interval) return;
+    const changed = lastPhase !== arena.phase;
+    ticks = lastPhase === arena.phase ? ticks % interval : 0;
+    lastPhase = arena.phase;
     const state = JSON.stringify(arena.state());
     for (const peer of sockets.clients) {
-      if (peer.playerId && peer.readyState === WebSocket.OPEN && peer.bufferedAmount < 65536) peer.send(state);
+      if (!peer.playerId || peer.readyState !== WebSocket.OPEN) continue;
+      if (changed) {
+        if (arena.phase === 'playing') beginLoading(peer, now);
+        else peer.loadUntil = 0;
+      }
+      // Shader compilation can block a browser's main thread. Don't fill
+      // its receive queue with hundreds of obsolete positions. Resume the
+      // full 30 Hz immediately when that client starts sending controls.
+      if (!changed && arena.phase === 'playing' && now - peer.lastInput > 500 && now - peer.lastSnapshot < 300) continue;
+      if (peer.bufferedAmount < 65536) {
+        peer.send(state);
+        peer.lastSnapshot = now;
+      }
     }
   }, 1000 / HZ);
   const heartbeat = setInterval(() => {
     const now = performance.now();
     for (const peer of sockets.clients) {
-      if (now - peer.lastSeen > 25000) peer.terminate();
-      else if (peer.readyState === WebSocket.OPEN) peer.ping();
+      if (now - peer.lastSeen > 25000 && !(peer.loadUntil > now)) peer.terminate();
+      else if (peer.playerId && peer.readyState === WebSocket.OPEN) ping(peer);
     }
-  }, 10000);
+  }, PING_MS);
   let stopping;
   function close() {
     if (stopping) return stopping;
@@ -151,7 +209,7 @@ export async function start({ packRoot, signal, onFailure } = {}) {
   signal?.addEventListener('abort', close, { once: true });
   if (signal?.aborted) { await close(); signal.throwIfAborted(); }
   return { origin, joinPath: () => '/index.html?server=1', getStatus: () => arena.status(),
-    getRoster: () => [...arena.players.values()].map(p => ({ name: p.name, connected: true, transport: 'websocket' })),
+    getRoster: () => roster(arena, sockets),
     close };
 }
 

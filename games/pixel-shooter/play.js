@@ -36,36 +36,62 @@ window.pixelShooterLobby = () => {
   }
 };
 
+// Warm up the renderer and load the game's assets while the player is
+// choosing a server or a name. Only the explicit join starts a match socket.
+async function prepareGame() {
+  await new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.onload = resolve;
+    script.onerror = () => reject(Error('The game engine could not load.'));
+    script.src = './index.js';
+    document.head.append(script);
+  });
+  const missing = Engine.getMissingFeatures({ threads: false });
+  if (missing.length) throw Error('Required browser features missing: ' + missing.join(', '));
+  const progress = document.querySelector('progress');
+  const label = byId('graphics-label');
+  const engine = new Engine({
+    canvas:byId('canvas'), executable:'index', canvasResizePolicy:2, focusCanvas:true,
+    onProgress(current, total) {
+      if (progress.hidden) return;
+      if (total > 0) { progress.max = total; progress.value = current; }
+      label.textContent = 'Loading graphics · ' + (current / 1048576).toFixed(1) + ' MB';
+    },
+    onExit() { location.replace(isServer ? 'https://sean-pereksta.github.io/Truth/games/pixel-shooter/?online=1' : location.pathname); }
+  });
+  await Promise.all([engine.init('index'), engine.preloadFile('index.pck', 'index.pck')]);
+  progress.hidden = true;
+  label.textContent = 'Graphics ready';
+  return engine;
+}
+
+// Retain the result when preloading completes before the player clicks Play.
+const prepared = prepareGame().then(engine => ({engine}), error => {
+  byId('graphics-label').textContent = 'Graphics could not load. Refresh to try again.';
+  document.querySelector('progress').hidden = true;
+  return {error};
+});
+
 async function launch() {
   if (started) return;
   started = true;
   byId('choices').hidden = byId('admit').hidden = true;
   byId('loading').hidden = false;
-  const progress = document.querySelector('progress');
+  if (isServer) {
+    byId('status').textContent = 'Opening the lobby…';
+    byId('cancel').hidden = false;
+  }
   try {
-    await new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.onload = resolve;
-      script.onerror = () => reject(Error('The game engine could not load.'));
-      script.src = './index.js';
-      document.head.append(script);
-    });
-    const missing = Engine.getMissingFeatures({ threads: false });
-    if (missing.length) throw Error('Required browser features missing: ' + missing.join(', '));
+    const {engine,error} = await prepared;
+    if (error) throw error;
     const canvas = byId('canvas');
     canvas.hidden = false;
-    const engine = new Engine({canvas, executable:'index', canvasResizePolicy:2, focusCanvas:true});
-    await engine.startGame({
-      onProgress(current, total) {
-        if (total > 0) { progress.max = total; progress.value = current; }
-      },
-      onExit() { location.replace(location.pathname); }
-    });
+    await engine.start({args:['--main-pack','index.pck']});
     byId('menu').hidden = true;
     canvas.focus();
   } catch (error) {
     byId('status').textContent = error.message || 'The game could not start. Check your connection and try again.';
-    progress.hidden = true;
+    byId('graphics').hidden = true;
     byId('retry').hidden = false;
   }
 }

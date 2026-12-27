@@ -22,6 +22,8 @@ button:hover,#local:hover{background:#fff2d5;color:#112234}
 label,input,progress,.host{display:block}
 input{width:100%;margin:5px 0 15px}
 progress{accent-color:#ffad48;width:100%}
+#graphics{margin-top:16px;color:#d3e1eb;font-size:.85rem;font-weight:600}
+#graphics progress{display:block;height:9px;margin-top:5px}
 .host{font-size:.88rem;font-weight:600;margin-top:20px}
 dialog::backdrop{background:#050911b8}
 #invite{background:#152332;color:#fff7e9;border:1px solid #758797;border-radius:8px;max-width:min(92vw,410px);padding:24px}
