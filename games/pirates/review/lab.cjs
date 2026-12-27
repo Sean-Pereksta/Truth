@@ -20,7 +20,8 @@ window.mod=name=>import('./'+name+'.js')
 async function browserTest(run){
  const launch=process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'}
  const browser=await chromium.launch({...launch,headless:true,args:[
-  '--enable-webgl','--disable-background-timer-throttling','--disable-renderer-backgrounding',
+  '--enable-webgl',...(process.env.PIRATES_D3D11==='1'?['--enable-gpu','--use-angle=d3d11']:[]),
+  '--disable-background-timer-throttling','--disable-renderer-backgrounding',
   '--mute-audio','--js-flags=--expose-gc']})
  const errors=[]
  try{

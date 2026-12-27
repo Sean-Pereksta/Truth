@@ -7,7 +7,10 @@ const assert=require('node:assert/strict')
 const {browserTest}=require('./lab.cjs')
 const file=process.argv[2]||'practice.jsonl'
 const seconds=+(process.env.SECONDS||60),runs=+(process.env.RUNS||3)
-const setups=[['grand',60,'High'],['siege',36,'High'],['clash',18,'High'],['grand',60,'Medium']]
+const entries=[['grand',60,'High'],['siege',36,'High'],['clash',18,'High'],['grand',60,'Medium']]
+const only=process.argv.slice(3)
+const setups=only.length?entries.filter(([mode,,q])=>only.includes(mode+q)):entries
+if(only.length&&only.length!==setups.length)throw Error('Choose from grandHigh, siegeHigh, clashHigh, grandMedium')
 const prior=fs.existsSync(file)?fs.readFileSync(file,'utf8').trim().split(/\r?\n/).filter(Boolean).map(s=>JSON.parse(s)):[]
 async function measure({seconds,q}){
  const {g,show,action}=game
