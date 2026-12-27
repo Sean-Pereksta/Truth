@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
-import {Game,HOUSES} from '../../core.js';
+import {createHash} from 'node:crypto';
+import {defenseModel} from '../../defense-art.js';
+import {drawWorks,worksPortrait,worksBounds} from '../../works-art.js';
+import {deckHeights} from '../../city-art.js';
+import {BUILD_DEFS,Game,HOUSES} from '../../core.js';
 import {planDistrict} from '../../city-districts.js';
 import {farmLots,cropland,standardSocket,keepModel,campfire} from '../../site-art.js';
 import {installMaterials,texture} from '../../materials.js';
@@ -59,6 +63,31 @@ test('textured courts, animated fire and low-detail coals reuse baked surfaces',
       assert.equal(tile.width,64);
       const pixels=tile.getContext('2d').getImageData(0,0,64,64).data;
       assert.ok(new Set(new Uint32Array(pixels.buffer)).size>120,name);
+    }
+    const art=canvas.createCanvas(240,240),ctx=art.getContext('2d');
+    const icon=canvas.createCanvas(96,96);
+    const models=new Set(),icons=new Set(),hash=a=>createHash('sha256').update(a.toBuffer('image/png')).digest('hex');
+    for(const [type,def] of Object.entries(BUILD_DEFS)){
+      if(type==='keep')continue;
+      const team=HOUSES.find(t=>t.sigil===def.house)||HOUSES[0];
+      const fort=Object.hasOwn(deckHeights,type);
+      const paint=lift=>{
+        ctx.setTransform(2,0,0,2,120,175);ctx.clearRect(-60,-88,120,122);
+        assert.ok(fort?defenseModel(ctx,type,team,lift):drawWorks(ctx,type,team),type);
+        return hash(art);
+      };
+      const digest=paint(0),warm=allocations;
+      assert.equal(paint(0),digest,type);
+      assert.equal(allocations,warm,'cached '+type);
+      assert.ok(!models.has(digest),'distinct model for '+type);models.add(digest);
+      if(!fort){
+        assert.ok(worksBounds(type));
+        assert.ok(worksPortrait(icon,type,team));
+        const portrait=hash(icon);
+        assert.ok(!icons.has(portrait),'distinct portrait for '+type);icons.add(portrait);
+      }
+      if(type.endsWith('gatehouse')||type==='drawbridge')
+        assert.equal(new Set([digest,paint(.5),paint(1)]).size,3,'working mechanism for '+type);
     }
     const c=canvas.createCanvas(360,360).getContext('2d');
     c.translate(180,240);

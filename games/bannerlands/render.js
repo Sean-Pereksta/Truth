@@ -10,7 +10,10 @@ import {TurnArt} from './turn-art.js';
 import {LevyRenderer,levyKit,drawFolkPortrait} from './levy-art.js';
 import {folkKit} from './folk-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
-import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew,drawEngineLivery,crewActivity} from './siege-art.js';
+import {drawTrain,trainPortrait,drawTimberFall,drawEngineCrew,drawEngineLivery,crewActivity} from './siege-art.js';
+import {worksBounds,drawWorks,worksPortrait} from './works-art.js';
+import {campfire} from './site-art.js';
+import {sitePlate} from './map-labels.js';
 import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonLift,dragonWing,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
 import {flightFrames} from './dragon-flight.js';
@@ -1632,60 +1635,36 @@ export class Renderer{
   wallLift(g,u){return wallFoot(g,u,{y:0});}
   building(c,b,g){
     if((this.cityDistricts??=new CityDistricts()).drawStructure(c,this,b,g))return;
-    if(b.type==='siege_camp')return drawCamp(c,b,g,iso(b.x,b.y));
-    const team=g.teams[b.team];if(!team)return;const keep=b.type==='keep',tower=b.type==='tower',artType=b.restoredCastle&&this.conquestArtReady?'restored_castle':b.type,level=keep||tower?clamp(b.level||1,1,3):1,f=this.getStructureFrame(artType,team.sigil,level);if(!f)return;
-    const p=iso(b.x,b.y),color=team.color,sprite=this.structureSprite(artType,color,team.sigil,level),t=g.time,w=f.drawWidth,h=f.drawHeight;
-    const size=keep&&!f.campaign?[0,.85,1,1.16][level]:b.type==='range'||b.type==='barracks'?.72:1;
-    c.save();c.translate(p.x,p.y);c.save();c.scale(size,size);
-    const foundation=this.sliceDetails?.foundation;
-    if(keep&&foundation&&['riverlands','highlands'].includes(g.landscape?.id)){
-      const fw=w*1.08,fh=fw*foundation.height/foundation.width;
-      c.drawImage(foundation, -fw*.5, 12-fh*.76,fw,fh);
+    const team=g.teams[b.team],level=b.level||1,size=worksBounds(b.type,level);
+    if(!team||!size)return;
+    const p=iso(b.x,b.y),t=b.remembered?(b.lastSeen||0):g.time;
+    const health=clamp(b.hp/b.maxHp,0,1),camp=b.type==='siege_camp';
+    const {drawWidth:w,drawHeight:h}=size;
+    c.save();c.translate(p.x,p.y);
+    c.save();
+    if(camp&&b.progress<1)c.scale(1,.16+.84*b.progress);
+    drawWorks(c,b.type,team,level);c.restore();
+    if(camp){
+      c.save();c.translate(18,6);c.scale(.62,.62);campfire(c,t,!this.lowDetail&&!b.remembered);c.restore();
     }
-    // A contact shadow and a shallow, bevelled stone apron seat each post on the ground.
-    if(sprite){
-      const reach=Math.min(42,h*.34);
-      polygon(c,[[-w*.35,4],[reach-w*.12,9+reach*.27],[w*.4+reach,5+reach*.22],[w*.36,-7]],'#18212252');
-    }
-    if(sprite&&!this.lowDetail){
-      const rx=Math.min(w*.40,keep?62:tower?29:41),ry=rx*.39;
-      ellipse(c,3,8,rx+5,ry+2,'rgba(21,24,16,.28)');
-      polygon(c,[[-rx,5],[0,5-ry],[rx,5],[rx,9],[0,9+ry],[-rx,9]],'#494436');
-      polygon(c,[[-rx,5],[0,5-ry],[rx,5],[0,5+ry]],'#85775c');
-      line(c,-rx,5,0,5+ry,'#c0a77b',1.6);
-      line(c,0,5+ry,rx,5,'#9d8963',1.3);
-      for(let i=1;i<5;i++){
-        const x=rx*i/5,y=5+ry*(1-i/5);
-        line(c,-x,y,-x,y+4,'#413c32',.85);
-        line(c,x,y,x,y+4,'#413c32',.85);
+    if(!this.lowDetail&&!b.remembered&&['workshop','stormbreaker_forge','dragonfire_foundry','hightower_siege_yard','dread_siege_yard'].includes(b.type)){
+      for(let k=0;k<3;k++){
+        const z=(t*.33+k/3)%1;
+        c.save();c.globalAlpha*=(1-z)*.26;
+        ellipse(c,-7+z*8+Math.sin(t+k)*1.7,-46-z*24,1.5+z*4,2+z*4,'#adc0bc');c.restore();
       }
     }
-    if(sprite){if(f.campaign)c.drawImage(sprite,-w/2,12-h,w,h);else c.drawImage(sprite,-70,-134,140,160);}
-    // The painted structure is a genuine PNG; lightweight overlays animate its life.
-    const flagPin={keep:[.045,.84,.65],barracks:[.15,.76,.43],spear_camp:[-.08,.8,.4],range:[.11,.8,.42],stables:[-.15,.68,.35],tower:[0,.84,.56],workshop:[-.25,.65,.35]}[b.type]||[.12,.83,.4];
-    if(!f.campaign&&b.type!=='dragonspire')this.flag(c,w*flagPin[0],12-h*flagPin[1],team.teamColor||color,t,flagPin[2]);
-    else this.houseBadge(c,team,-w*.34,3-h*.12,keep?15:11);
-    const pulse=.72+Math.sin(t*10.5+(b.id||0)*.7)*.12+Math.sin(t*17.3)*.08;
-    if(b.type==='keep'||b.type==='tower'){
-      const tx=w*.22,ty=12-h*.36;c.save();c.globalAlpha*=pulse;
-      ellipse(c,tx,ty,4.4,3.6,'rgba(246,165,55,.14)');
-      ellipse(c,tx,ty,1.1,2.3,'#e4a14a');ellipse(c,tx,ty-1.2,.7,1.7,'#f3d18a');c.restore();
-    }
-    if(b.type==='workshop'){
-      const chimneyX=w*.14,chimneyY=12-h*.87;
-      for(let k=0;k<(this.lowDetail?2:4);k++){const z=(t*.33+k*.25)%1;c.save();c.globalAlpha*=(1-z)*.23;ellipse(c,chimneyX+Math.sin(t*.7+k)*4,chimneyY-z*25,2+z*5,2.5+z*4,'#a5afa2');c.restore();}
-      c.save();c.globalAlpha*=pulse;ellipse(c,-w*.14,12-h*.23,6,3.4,'rgba(245,137,42,.16)');ellipse(c,-w*.14,12-h*.23,1.3,1.7,'#e5b361');c.restore();
-    }
     if(!b.remembered&&(b.dragonBurnUntil||g.dragonBurns?.size))this.drawBurningVictim(c,g,b,0,12-h*.28,true);
-    const health=clamp(b.hp/b.maxHp,0,1);
     if(health<.78)damagedFacade(c,b,t,w,h,this.lowDetail);
-    if(health<.45){for(let k=0;k<(this.lowDetail?1:3);k++){const z=(t*.42+k*.32)%1;c.save();c.globalAlpha*=(1-z)*.32;ellipse(c,Math.sin(t+k)*5,12-h*.55-z*26,2+z*7,3+z*6,'#4b4e49');c.restore();}}
-    c.restore();
-    if(keep||tower){const bw=keep?52+level*8:66,y=f.campaign?20:level>1?42:24;
-      c.fillStyle='rgba(12,31,33,.93)';c.fillRect(-bw/2-3,y-2,bw+6,20);c.strokeStyle=team.teamColor||color;c.lineWidth=.8;c.strokeRect(-bw/2-3,y-2,bw+6,20);
-      c.fillStyle='#29403d';c.fillRect(-bw/2,y+12,bw,3);c.fillStyle=(g.allied?.(b.team,(g.playerTeam??0))??b.team===(g.playerTeam??0))?'#a8d3ad':'#e2a080';c.fillRect(-bw/2,y+12,bw*health,3);
-      c.textAlign='center';c.font='bold 8px Segoe UI';c.fillStyle='#efe0b2';c.fillText(`${(keep?['','HALL I','KEEP II','CITADEL III']:['','WATCH I','GUARD II','ROYAL III'])[level]} · ${Math.ceil(Math.max(0,b.hp))}`,0,y+7);
-    }else if(health<1){const bw=35;c.fillStyle='#10292a';c.fillRect(-bw/2,15,bw,3);c.fillStyle=(g.allied?.(b.team,(g.playerTeam??0))??b.team===(g.playerTeam??0))?'#a2c8a1':'#d39b7f';c.fillRect(-bw/2,15,bw*health,3);}
+    if(b.type==='tower'){
+      const zoom=this.cityDistricts.zoom||1;
+      c.translate(0,5-h);c.scale(1/zoom,1/zoom);
+      sitePlate(c,['','WATCH I','GUARD II','ROYAL III'][level]+' · '+Math.ceil(Math.max(0,b.hp)),team.teamColor||team.color,'keep',level,health);
+    }else if(health<1||camp){
+      c.fillStyle='#10292a';c.fillRect(-18,19,36,3);
+      c.fillStyle=(g.allied?.(b.team,(g.playerTeam??0))??b.team===(g.playerTeam??0))?'#a2c8a1':'#d39b7f';
+      c.fillRect(-18,19,36*health,3);
+    }
     c.restore();
   }
   drawFortPortrait(canvas,type,team){
@@ -1708,7 +1687,7 @@ export class Renderer{
       const label=status.blocked==='stopped'?'STOPPED':status.blocked==='reserve'?'RESERVED':
         status.blocked==='manpower'?'NEED '+status.manpowerCost+' MP':status.blocked==='supply'?'SUPPLY FULL':
         status.blocked==='unique'?'DRAGON AFIELD':ready?'READY':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
-      const h=this.getStructureFrame(b.type,g.teams[b.team].sigil,b.level)?.drawHeight||70;
+      const h=this.cityHitbox(b,this.getStructureFrame(b.type,g.teams[b.team].sigil,b.level))?.drawHeight||70;
       c.save();c.translate(p.x,p.y+12-h);c.scale(1/v.zoom,1/v.zoom);
       c.font='bold 10px Segoe UI';c.textAlign='center';
       const w=c.measureText(label).width+12;
@@ -1730,10 +1709,8 @@ export class Renderer{
       this.drawHouseCrest(c,team,0,-width*.111,width*.103);
       c.restore();return;
     }
-    const f=this.getStructureFrame(type,team.sigil,level);if(!f)return;const c=canvas.getContext('2d'),width=canvas.width||96,height=canvas.height||96,scale=Math.min((width-8)/f.drawWidth,(height-8)/f.drawHeight),w=f.drawWidth*scale,h=f.drawHeight*scale;
-    c.clearRect(0,0,width,height);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';const sprite=this.structureSprite(type,team.color,team.sigil,level);if(!sprite)return;
-    if(f.campaign)c.drawImage(sprite,(width-w)/2,(height-h)/2,w,h);
-    else c.drawImage(sprite,(70-f.drawWidth/2)*2,(146-f.drawHeight)*2,f.drawWidth*2,f.drawHeight*2,(width-w)/2,(height-h)/2,w,h);
+    if(worksPortrait(canvas,type,team,level))return;
+    if(this.cityDistricts?.portrait)this.cityDistricts.portrait(canvas,type,team);
   }
   houseBadge(c,team,x,y,size){
     c.save();c.translate(x,y);polygon(c,[[-size*.45,-size*.55],[size*.45,-size*.55],[size*.4,size*.18],[0,size*.55],[-size*.4,size*.18]],team.teamColor||team.color,'#e2c686');

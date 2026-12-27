@@ -518,34 +518,7 @@ export function trainPortrait(canvas,type,team,palette){
   const sample={type,id:0,hp:1,maxHp:1};
   drawTrain(c,sample,team,{x:0,y:0},0,false,true,undefined,0,palette,type==='trebuchet'||type==='siege'?crewActivity(sample,0,1):null);c.restore();
 }
-export function drawCamp(c,b,g,p){
-  const team=g.teams[b.team],rise=b.progress??1;
-  c.save();c.translate(p.x,p.y);
-  c.fillStyle='#342a23a0';c.beginPath();c.ellipse(0,0,40,16,0,0,tau);c.fill();
-  for(const [x,y] of [[-17,-6],[14,-3],[-6,9]]){
-    c.fillStyle='#161d2055';c.beginPath();c.ellipse(x+8*rise,y+3,18,6,0,0,tau);c.fill();
-  }
-  for(const [x,y,h] of [[-17,-6,25],[14,-3,32],[-6,9,22]]){
-    c.save();c.translate(x,y);
-    for(let i=0;i<6;i++){
-      const a=i*tau/6,v=a+tau/6;
-      c.beginPath();c.moveTo(0,-h*rise);c.lineTo(Math.cos(a)*17,Math.sin(a)*7);c.lineTo(Math.cos(v)*17,Math.sin(v)*7);
-      c.fillStyle=['#cdb48a',team.color,'#f4dfb7','#ae9470',team.dark,'#f5e4c2'][i];c.fill();c.strokeStyle='#362c24';c.stroke();
-    }
-    for(const side of [-1,1]){
-      c.beginPath();c.moveTo(0,-h*rise);c.lineTo(side*20,6);
-      c.strokeStyle='#e5ca928c';c.lineWidth=.85;c.stroke();
-      c.fillStyle='#493121';c.fillRect(side*20-1,4,2,4);
-    }
-    c.fillStyle='#302324';c.beginPath();c.moveTo(-3,6);c.lineTo(-4,-12*rise);c.lineTo(5,6);c.fill();c.restore();
-  }
-  c.fillStyle=team.color;c.fillRect(-22,-43,44,3);c.fillStyle='#fae3a9';c.fillRect(-22,-43,44*b.hp/b.maxHp,2);
-  c.fillStyle='#451f14';c.fillRect(23,5,8,3);
-  for(let i=0;i<4;i++){
-    c.fillStyle=i%2?'#fdaf38':'#ffdc81';c.fillRect(24+i*1.7,6,1.8,-6-Math.sin(g.time*10+i)*3);
-  }
-  c.restore();
-}
+
 export function drawTimberFall(c,p,f){
   const progress=1-f.life/f.maxLife;
   c.save();c.translate(p.x,p.y);c.globalAlpha*=Math.min(1,f.life*2);

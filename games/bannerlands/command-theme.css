@@ -361,3 +361,11 @@ dialog:is(#helpDialog,#housesDialog,#companyEditor)::backdrop {background:#050e1
   }
   #menuOverlay .menu-panel-heading small {font-size:10px;padding:3px 7px}
 }
+@media (orientation:landscape) and (pointer:coarse) and (max-height:510px) and (max-width:1100px) {
+  #menuOverlay .house-selection-panel {order:-2}
+  #menuOverlay .campaign-menu-body {padding-top:7px}
+  #menuOverlay .house-selection-footer {gap:4px;min-height:44px}
+  #menuOverlay #compareHousesButton {min-height:44px}
+  #menuOverlay .house-choice {line-height:1.1}
+  #menuOverlay .campaign-menu-header:before {background:linear-gradient(0deg,#0d1a2b 20%,#102032ce 75%,#0f1e3054)}
+}

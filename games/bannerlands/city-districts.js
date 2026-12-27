@@ -1,4 +1,6 @@
 import {sitePlate} from './map-labels.js';
+import {defenseModel} from './defense-art.js';
+import {worksBounds} from './works-art.js';
 import {farmFootprint} from './farms.js';
 import {keepModel,standardSocket,dwelling,civicProp,campfire} from './site-art.js';
 import {texture} from './materials.js';
@@ -10,20 +12,18 @@ const iso=(x,y)=>({x:(x-y)*HW,y:(x+y)*HH});
 const square=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
 const clamp=x=>Math.max(0,Math.min(1,x));
 const districtRadius=[0,3.5,4.25,5.25,6.45];
-const dimensions=[0,76,88,98,108];
+const dimensions=[0,76,86,94,100];
 const names=['','VILLAGE','TOWNSHIP','BOROUGH','CITY','CAPITAL'];
 const cityRadius=b=>districtRadius[b.appearance?.stage||b.stage||1]+((b.appearance?.city||b.cityLevel||1)-1)*.15;
-const keepSize=b=>dimensions[b.appearance?.stage||b.stage||1]+((b.appearance?.city||b.cityLevel||1)-1)*4;
+const keepSize=b=>dimensions[b.appearance?.stage||b.stage||1]+((b.appearance?.city||b.cityLevel||1)-1)*2;
 const royalCourt=['monument','fountain','market','forge','hall','garden','market','house','hall'];
 const groundOkay=t=>t&&!t.feature&&!['mountain','water','forest'].includes(t.terrain);
 const gates=new Set(['gatehouse','great_gatehouse','drawbridge']);
 const sharedYards=['market','house','house','garden','tent','hall','house','forge','market','watch','house'];
 const armedYards=['tent','crates','picket','tent','watch','picket','paddock'];
-const siteYards={
-  spear_camp:['picket','tent'],warband_camp:['target','crates'],
-  range:['target','crates'],barracks:['tent','crates'],stables:['paddock','crates'],
-  workshop:['forge','crates'],tower:['fire','crates'],dragonspire:['fire','forge']
-};
+// The targets, stalls, training gear and forges now live on their own
+// building pads. No additional version is placed underneath or in front.
+const siteYards={tower:['crates'],siege_camp:[]};
 const nearby=(p,a,b)=>{
   const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1));
   return (p.x-a.x-t*dx)**2+(p.y-a.y-t*dy)**2;
@@ -71,7 +71,8 @@ export function planDistrict(g,k,buildings){
     if(Math.abs(px)<width*.54+11&&py<=0&&py>-width*1.13-7)return false;
     // Protect the visible silhouette as well as the ground footprint.
     // In this camera a watchtower directly behind a range reads as its roof.
-    if(type==='fire'&&plots.some(a=>a.type==='fire'&&square(a,p)<5))return false;
+    if(type==='fire'&&(plots.some(a=>a.type==='fire')||
+      posts.some(b=>square(b,p)<1.55**2)))return false;
     const tall=!['fire','garden','target','crates'].includes(type);
     if(tall&&posts.some(b=>Math.abs((p.x-b.x-p.y+b.y)*HW)<30+15*scale&&
         Math.abs((p.x-b.x+p.y-b.y)*HH)<33))return false;
@@ -86,7 +87,7 @@ export function planDistrict(g,k,buildings){
   }
   // Keep military and trade props attached to the building that earns them.
   for(const b of posts){
-    const types=siteYards[b.type]||(/stabl|paddock|corral/.test(b.type)?['paddock']:['crates']);
+    const types=siteYards[b.type]||['crates'];
     for(const [index,type] of types.entries())for(let j=0;j<9;j++){
       const angle=(j+1+(b.id%2)*3+index*2)*Math.PI/4;
       const p={x:b.x+Math.cos(angle)*1.08,y:b.y+Math.sin(angle)*1.08};
@@ -209,16 +210,18 @@ function horse(c,t){
   line(c,-4,-2,-6,2+Math.sin(t),'#34261f',1.65);c.restore();
 }
 function flame(c,x,y,t,scale=1){
-  const h=(5+Math.sin(t*12)+Math.cos(t*19))*scale;
+  const h=6+Math.sin(t*12)+Math.cos(t*19),lean=Math.sin(t*7);
   glow(c,x,y-1,12*scale,'#ff831ea1');
-  oval(c,x,y-h*.4,2.4*scale,h*.58,'#f17b20');
-  oval(c,x+.35,y-h*.37,1.15*scale,h*.48,'#fff29b');
+  c.save();c.translate(x,y);c.scale(scale,scale);
+  poly(c,[[-2,0],[-2.8,-3],[-1.6,-2],[-1.1,-5],[lean,-h-1],[1,-3],[2.4,-5],[2.1,-1],[1,.6]],'#ed631a',null);
+  poly(c,[[-1.8,0],[-1,-2],[lean*.6,-h*.78],[1,-3],[1.3,-1.4],[1,.4]],'#ffcd44',null);
+  oval(c,0,-.5,.91,1.53,'#fff4c1');c.restore();
 }
 function smoke(c,x,y,t,dark=false){
   c.save();const alpha=c.globalAlpha;
   for(let i=0;i<5;i++){
     const f=(t*.42+i*.2)%1;
-    c.globalAlpha=alpha*(1-f)*.45;
+    c.globalAlpha=alpha*(1-f)*.26;
     oval(c,x+f*f*13+Math.sin(t*2+f*8)*1.7,y-24*f,1.5+5*f,2+6*f,dark?'#3a302c':'#d7cabc');
   }
   c.restore();
@@ -310,9 +313,16 @@ export class CityDistricts{
     this.drawList=[];this.workers=0;this.night=0;this.far=false;
   }
   portrait(canvas,type,team){
-    const cell=this.atlas.get(team,type),c=canvas.getContext('2d');
+    const c=canvas.getContext('2d');
     const {width:w,height:h}=canvas;
     c.clearRect(0,0,w,h);
+    if(texture('stone')&&Object.hasOwn(deckHeights,type)){
+      const top=deckHeights[type]+(type==='drawbridge'?24:type.endsWith('tower')||type==='inner_keep'?17:11);
+      const scale=Math.min((w-4)/48,(h-4)/(top+16));
+      c.save();c.translate(w/2,h/2+(top-15)*scale/2);c.scale(scale,scale);
+      defenseModel(c,type,team);c.restore();return;
+    }
+    const cell=this.atlas.get(team,type);
     c.imageSmoothingQuality='high';
     if(cell.image){
       const {image,left,top,width,height}=cell,s=Math.min((w-8)/width,(h-8)/height);
@@ -408,7 +418,7 @@ export class CityDistricts{
         for(const b of visible)if(b.hp>0)occupied.add(cell(b.x,b.y));
         for(const item of this.drawList)if(item.plot)occupied.add(cell(item.plot.x,item.plot.y));
         for(const b of posts){
-          const types=siteYards[b.type]||(/stabl|paddock|corral/.test(b.type)?['paddock']:['crates']);
+          const types=siteYards[b.type]||['crates'];
           for(const [index,type]of types.entries()){
             for(let i=0;i<4;i++){
               const angle=(i+index+b.id%4)*Math.PI*.5;
@@ -478,9 +488,10 @@ export class CityDistricts{
     if(progress<1){
       // Grow to the actual finial, so tall roofs never pop in at completion.
       const cell=this.atlas.frame(team,b.type,!!b.open);
-      const top=cell?cell.ay/3:h+25;
+      const top=texture('stone')?h+23:cell?cell.ay/3:h+25;
       c.beginPath();c.rect(-32,12-progress*(top+12),64,110);c.clip();
     }else if(h>4)damagedOutline(c,b,32,h+8,4);
+    let lift=b.open?1:0;
     if((b.type==='drawbridge'||b.type.endsWith('gatehouse'))&&active){
       let state=this.transitions.get(b.id);
       if(!state||state.open!==b.open){
@@ -489,14 +500,10 @@ export class CityDistricts{
         this.transitions.set(b.id,state);
       }
       const f=clamp((t-state.at)/.52);
-      if(f<1){
-        // The leaf rises about the hinge while the old aperture fades out.
-        c.save();c.globalAlpha*=1-f;
-        if(b.type==='drawbridge')c.transform(1,b.open?f*.53:-f*.53,0,1,0,-f*3);
-        paintCell(c,this.atlas.get(team,b.type,!b.open));c.restore();c.globalAlpha*=f;
-      }
+      if(f<1)lift=b.open?f:1-f;
     }
-    paintCell(c,this.atlas.get(team,b.type,!!b.open));c.restore();
+    if(!defenseModel(c,b.type,team,lift))paintCell(c,this.atlas.get(team,b.type,!!b.open));
+    c.restore();
     if((progress>.14&&progress<1)||b.repairing||b.upgrading){
       const worker=active&&this.workers>0;
       scaffold(c,Math.max(7,(h+6)*progress),t+b.id,worker);
@@ -505,7 +512,7 @@ export class CityDistricts{
     if(progress>=1&&h>4)damagedFacade(c,b,t,31,h,this.low);
     if(active&&progress===1){
       if(b.type==='signal_tower')flame(c,0,-h-5,t,1.7);
-      if(b.type==='repair_yard')smoke(c,8,-23,t);
+      if(b.type==='repair_yard')smoke(c,7,-26,t);
       if(b.type.endsWith('gatehouse')||b.type==='guard_tower'){
         flame(c,-10,-h*.45-5,t,.68);
         if(this.night>.1)glow(c,-10,-h*.45-5,21,'rgba(255,161,57,'+this.night*.58+')');
@@ -579,8 +586,7 @@ export class CityDistricts{
 export function cityHitbox(b,frame){
   if(Object.hasOwn(deckHeights,b.type))return {drawWidth:b.type.endsWith('gatehouse')?40:33,drawHeight:deckHeights[b.type]+(b.type==='inner_keep'?28:25)};
   if(b.type==='keep')return {drawWidth:keepSize(b),drawHeight:keepSize(b)*1.1};
-  if(frame&&(b.type==='range'||b.type==='barracks'))return {drawWidth:frame.drawWidth*.72,drawHeight:frame.drawHeight*.72};
-  return frame;
+  return worksBounds(b.type,b.level)||frame;
 }
 export function wallFoot(g,u,p){
   const lift=battlementLift(g,u);

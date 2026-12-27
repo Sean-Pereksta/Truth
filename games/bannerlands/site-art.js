@@ -3,10 +3,10 @@ import {dice,oval,line,poly,cityStyle} from './city-art.js';
 
 // Site geometry uses the same 2:1 ground projection as the campaign. Sizes
 // are in world pixels. Render into small reusable layers, never per soldier.
-const P=(x,y,z=0)=>[x-y,(x+y)*.5-z];
+export const P=(x,y,z=0)=>[x-y,(x+y)*.5-z];
 const ink='#35251fd9',light='#ffdfa0bd';
 const edge=(c,p,q,color,width)=>line(c,...p,...q,color,width);
-function block(c,x,y,z,w,d,h,kind,cap=kind,shade=0){
+export function block(c,x,y,z,w,d,h,kind,cap=kind,shade=0){
   const a=x-w/2,b=x+w/2,l=y-d/2,r=y+d/2,t=z+h;
   surface(c,[P(a,r,t),P(b,r,t),P(b,r,z),P(a,r,z)],kind,.08+shade,ink);
   surface(c,[P(b,r,t),P(b,l,t),P(b,l,z),P(b,r,z)],kind,.4+shade,ink);
@@ -16,13 +16,13 @@ function block(c,x,y,z,w,d,h,kind,cap=kind,shade=0){
 function yard(c,x,y,w,d,z,kind,shade=0){
   surface(c,[P(x,y,z),P(x+w,y,z),P(x+w,y+d,z),P(x,y+d,z)],kind,shade,null);
 }
-function softShadow(c,x,y,w,h,opacity=.62){
+export function softShadow(c,x,y,w,h,opacity=.62){
   c.save();c.translate(x,y);c.scale(w,h);
   const g=c.createRadialGradient(0,0,.13,0,0,1);
   g.addColorStop(0,'rgba(23,17,20,'+opacity+')');g.addColorStop(1,'rgba(31,20,12,0)');
   c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();
 }
-function timber(c,p,q,width=1.1){
+export function timber(c,p,q,width=1.1){
   const dx=q[0]-p[0],dy=q[1]-p[1],len=Math.hypot(dx,dy);
   if(len<.01)return;
   c.save();c.translate(...p);c.rotate(Math.atan2(dy,dx));
@@ -32,7 +32,7 @@ function timber(c,p,q,width=1.1){
   else{c.fillStyle='#9a6846';c.fillRect(0,-width*.5,len,width);}
   c.fillStyle=light;c.fillRect(0,-width*.5,len,.28);c.restore();
 }
-function gate(c,x,y,width,height,slope,lit=false){
+export function gate(c,x,y,width,height,slope,lit=false){
   c.save();c.translate(x,y);c.transform(1,slope,0,1,0,0);
   const r=width/2;
   c.beginPath();c.moveTo(-r,0);c.lineTo(-r,-height+r);
@@ -94,8 +94,8 @@ function hall(c,roof){
 
 // Tapered cylinders project to six visible stone facets. Each carries
 // its own blocks horizontally instead of wrapping mortar around the silhouette.
-const arcPoint=(i,r,z)=>[Math.cos(i*Math.PI/6)*r,Math.sin(i*Math.PI/6)*r*.5-z];
-function roundWall(c,r1,r2,z1,z2,kind){
+export const arcPoint=(i,r,z)=>[Math.cos(i*Math.PI/6)*r,Math.sin(i*Math.PI/6)*r*.5-z];
+export function roundWall(c,r1,r2,z1,z2,kind){
   for(let i=0;i<6;i++){
     const a=arcPoint(i,r2,z2),b=arcPoint(i+1,r2,z2);
     const d=arcPoint(i,r1,z1),e=arcPoint(i+1,r1,z1);
@@ -334,14 +334,14 @@ export function villageSquare(c,level,variant,mask){
 // These layers have fixed model coordinates. A growth transition changes only
 // their drawing scale and never populates the cache with intermediate sizes.
 const courts=new Map(),dwellings=new Map();
-function stamp(w,h,x,y,paint,scale=3){
+export function stamp(w,h,x,y,paint,scale=3){
   const a=document.createElement('canvas');
   a.width=w*scale;a.height=h*scale;
   const c=a.getContext('2d');c.scale(scale,scale);c.translate(x,y);c.lineJoin='round';c.lineCap='round';
   paint(c);return a;
 }
 
-function bastion(c,x,y,r,h,tall){
+export function bastion(c,x,y,r,h,tall){
   c.save();c.translate(x,y);softShadow(c,2,2,r*1.85,r*.78);
   roundWall(c,r+1.6,r,0,4,'stone');
   roundWall(c,r,r*.94,4,h-3,'stone');
@@ -448,7 +448,7 @@ function facade(c,a,b,h,tone,parapet=true,material='stone'){
     edge(c,p(r,h),p(r,h+3.2),'#332521',.64);
   }
 }
-function standard(c,x,y,width,h,team){
+export function standard(c,x,y,width,h,team){
   c.save();c.translate(x,y);const w=width*.5;
   const color=team.teamColor||team.color||'#5477a0';
   const g=c.createLinearGradient(-w,0,w,0);
@@ -564,7 +564,7 @@ function citadel(c,team,stage,defense,city){
   }
 }
 export function keepModel(c,width,team,stage,defense,city){
-  const key=[team.sigil,team.color,team.teamColor,stage,defense,city>=4].join('/');
+  const key=[team.sigil,team.color,team.teamColor,stage,defense,city>=4,!!texture('stone')].join('/');
   let image=courts.get(key);
   if(!image){
     image=stamp(160,160,80,120,d=>{
