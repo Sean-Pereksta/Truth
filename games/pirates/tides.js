@@ -39,6 +39,7 @@ import {lootNearby} from './salvage.js'
 import {wireTactics,issueBoarding} from './command.js'
 import {boardingHint,changeDeck,runningLeap,cutLine,leaveNetwork,enlist,prizeDesk,managePrize} from './flotilla.js'
 import {climbRoute,climbStep,splash,swim} from './traversal.js'
+import {autoResolution} from './resolution.js'
 import {initPreferences,graphicsPanel,changeGraphics,bindKey,logicalKey,controlsPanel} from './preferences.js'
 import {quartermaster} from './callouts.js'
 import {renderOrders,setFireOrder} from './orders.js'
@@ -66,6 +67,14 @@ import {capacity,commission,nearestBreach,newGame,classes,houses,flagship,orders
 
 const $=s=>document.querySelector(s),canvas=$('#ocean'),sound=new Sound(),saveKey='pirates.meridian.1'
 const keys=new Set(),g=newGame(),w=world(canvas,g)
+let adaptive=false,pixels=autoResolution()
+const resolution=()=>adaptive?pixels.scale:quality
+function setResolution(choice){
+ adaptive=choice==='auto'
+ quality=adaptive?1:+choice
+ pixels=autoResolution()
+ w.size(resolution())
+}
 const c={title:true,yaw:-.72,pitch:.21,zoom:1.31,walkRange:4.6,shake:0,first:false}
 const ship=()=>flagship(g),near=(ls,at=ship())=>ls.reduce((a,b)=>!a||dist(b,at)<dist(a,at)?b:a,null)
 const port=()=>near(g.ports),linked=()=>g.ships.find(s=>s.id===g.link)
@@ -108,7 +117,7 @@ function note(text){
 function saveNow(show=true){
  if(helmFrame||hosting||g.quickBattle)return
  if(c.title||fight||g.link||ship().sinking){if(show)note('Finish the encounter before saving');return}
- try{localStorage.setItem(saveKey,JSON.stringify({...g,ports:archive(g),launchAfloat:undefined,launchBoat:undefined,atLaunch:launchSave(hero),shoreVisit:undefined,dock:null,settings:{music,effects,quality}}));if(show)note('Voyage saved on this device');return true}
+ try{localStorage.setItem(saveKey,JSON.stringify({...g,ports:archive(g),launchAfloat:undefined,launchBoat:undefined,atLaunch:launchSave(hero),shoreVisit:undefined,dock:null,settings:{music,effects,quality,adaptive}}));if(show)note('Voyage saved on this device');return true}
  catch{note('Cannot save in this browser')}
 }
 function listenerAt(){
@@ -152,14 +161,14 @@ function launch(resume,practice=null){
   save.hasMusket??=true
   let ports=g.ports;ports.splice(0,ports.length,...save.ports)
   Object.assign(g,save,{ports})
-  if(save.settings){({music=.68,effects=.72,quality=1}=save.settings)}
+  if(save.settings){({music=.68,effects=.72,quality=1,adaptive=false}=save.settings)}
  }else{
   Object.assign(g,{t:0,ships:newGame().ships})
   commission(g)
   if(practice&&save){
    // Carry accessibility and input choices into practice, never progress.
    for(const key of ['graphics','view','bindings','difficulty','voices','assist'])if(save[key]!=null)g[key]=structuredClone(save[key])
-   if(save.settings)({music=.68,effects=.72,quality=1}=save.settings)
+   if(save.settings)({music=.68,effects=.72,quality=1,adaptive=false}=save.settings)
   }
  }
  initPreferences(g,quality);initLook(g)
@@ -182,7 +191,7 @@ function launch(resume,practice=null){
   note(g.quickBattle.title+' · '+g.quickBattle.ships+' ships · Steer to take over')
  }
  $('#title').hidden=true;$('#hud').hidden=false
- sound.start();sound.volume(music,effects);w.size(quality)
+ sound.start();sound.volume(music,effects);w.size(resolution())
  if(resume&&g.atLaunch){
   const {boat,hp,ashore}=g.atLaunch
   if(ashore){
@@ -941,7 +950,8 @@ function content(tab,s,p){
  row('Crew voices','Spoken alerts with captions',btn(g.voices?'On':'Off','graphics:voices'))+
  row('Difficulty','Enemy timing and coordination',['Apprentice','Captain','Veteran'].map((name,i)=>btn(name,'graphics:difficulty:'+i,g.difficulty===i?'on':'')).join(''))+
  row('Trajectory guide','Dotted gun sights · Aim at the helm on any difficulty',btn(g.assist===false?'Off':'On','assist'))+
- row('Resolution','Reduce for large fleet engagements',[.55,.8,1].map((q,i)=>btn(['Low','Medium','High'][i],'quality:'+q,quality===q?'on':'')).join(''))+
+ row('Resolution',adaptive?'Auto · Scene at '+Math.round(100*pixels.scale)+'% · Menus stay sharp':'Auto adjusts scene resolution in busy fights and ports.',
+  [.55,.8,1,'auto'].map((q,i)=>btn(['Low','Medium','High','Auto'][i],'quality:'+q,(adaptive?'auto':quality)===q?'on':'')).join(''))+
  row('Display','Press Esc to leave fullscreen',btn('Fullscreen','full'))+(g.quickBattle?'':helmFrame?btn('End split screen','endLocal'):btn('Return to title','exit'))
 }
 function show(tab,keep=false,book=false){
@@ -1104,7 +1114,7 @@ function action(data){
  if(what==='locker'||what==='harbor'&&a==='musket')return locker()
  if(what==='bind')return bindKey(g,a,()=>show('Controls',true))
  if(what==='assist'){g.assist=g.assist===false;return show(panel,true)}
- if(what==='graphics'){changeGraphics(g,a,n);w.size(quality);return show(panel,true)}
+ if(what==='graphics'){changeGraphics(g,a,n);w.size(resolution());return show(panel,true)}
  if(what==='practice'&&c.title){
   if(a==='back'){welcome();$('[data-do="practice:open"]')?.focus();return}
   if(a==='open'){
@@ -1136,7 +1146,7 @@ function action(data){
  if(what==='full')return (helmFrame?parent.document:document).documentElement.requestFullscreen?.().catch(()=>note('Fullscreen unavailable'))
  if(what==='exit'&&g.quickBattle)return location.reload()
  if(what==='exit'){if(fight||g.link||ship().sinking)return note('Finish the encounter first');if(saveNow(false))location.reload();return}
- if(what==='quality'){quality=+a;w.size(quality)}
+ if(what==='quality'){setResolution(a);return show(panel,true)}
  const town=fight?null:visitingPort(g)
  if((what==='tradeRoute'||what==='crewRoute')&&town){
   const destination=g.ports[+a]
@@ -1424,7 +1434,7 @@ addEventListener('keyup',e=>{
 })
 addEventListener('blur',()=>{if(hosting)return;clearInput();if(helmFrame)return;if(lockerOpen()||wheelOpen())return;if(audition){audition=false;show('Voyage',true)}else if(!c.title&&!panel)show('Voyage')})
 addEventListener('pagehide',()=>saveNow(false))
-addEventListener('resize',()=>{if(!hosting)w.size(quality)})
+addEventListener('resize',()=>{if(!hosting)w.size(resolution())})
 canvas.addEventListener('contextmenu',e=>{e.preventDefault()})
 canvas.addEventListener('wheel',e=>{
  if(panel||c.title||lockerOpen()||wheelOpen()||!e.deltaY)return
@@ -1875,6 +1885,7 @@ function ocean(dt){
 function after(){afterOcean(prior)}
 function paint(dt,now){
  w.activate()
+ if(adaptive&&pixels.sample(now,!chart&&!paused&&!document.hidden))w.rescale(pixels.scale)
  if(!chart&&(!paused||helmFrame&&panel!=='Tavern')){
    let actors=[...(hero?[hero]:[]),...(party?party.members.filter(u=>u.hp>0):fight?fight.units.filter(u=>u.hp>0):locals)]
    for(const p of g.ports)if(p.battle&&p.battle!==fight&&dist(p,hero?.launch||hero?.host||ship())<p.r+420){
@@ -1934,7 +1945,7 @@ if(helmFrame){
   burst(kind,p,d,k){if(dist(listenerAt(),p)<=620)w.burst(kind,p,d,k)},ready(other){
   peer=other
   if(g.seat===1){music=0;sound.volume(0,effects)}
-  quality=.8;w.size(quality)
+  setResolution(.8)
   controller.read(readPad(),[])
   refresh();note('Player '+(g.seat+1)+' · '+houses[g.league])
  }})

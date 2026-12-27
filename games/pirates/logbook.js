@@ -77,7 +77,7 @@ const destinations=[
  ['Shipyards','council:tab:yards','dock','build hull queue blueprint construct'],
  ['Wanted fleets','council:tab:wanted','claim','hunt bounties warrants'],
  ['Reports','council:tab:reports','orders','log dispatches journal results'],
- ['Game & sound','show:Voyage','sliders','save settings audio music effects volume voices difficulty fullscreen title'],
+ ['Game & sound','show:Voyage','sliders','save settings audio music effects volume voices difficulty fullscreen title resolution auto performance'],
  ['Controls','show:Controls','helm','keyboard mouse pad remap controller camera bindings sensitivity guide help'],
  ['Graphics','show:Graphics','eye','video performance rendering resolution reduced shake flash bob quality']
 ]

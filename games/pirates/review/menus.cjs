@@ -87,6 +87,11 @@ browserTest(async({load})=>{
   check(document.querySelectorAll('.island-row').length===1,'Delegated fleet filter')
   choose('council:fleetPlan:0')
   check(focus().dataset.do==='council:duty:4','Direct fleet control')
+  show('Voyage')
+  choose('quality:auto')
+  check($('#panel [data-do="quality:auto"].on'),'Select Auto with the controller')
+  choose('quality:1')
+  check($('#panel [data-do="quality:1"].on'),'Return to a fixed resolution')
   for(const tab of ['Voyage','Controls','Graphics','Market','Shipyard','Refit','Governor','Armament','Tavern','Invasion']){
    show(tab);check(game.panel===tab,'Open '+tab);traverse()
   }
