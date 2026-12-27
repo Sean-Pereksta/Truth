@@ -73,7 +73,15 @@ const game=sigil=>({teams:[{...house(sigil),alliance:0}],time:30,unitClass:u=>UN
 const drawUnit=(type,sigil,extra={})=>{const c=canvas(200,180),ctx=c.getContext('2d');ctx.translate(100,115);r.unit(ctx,unit(type,extra),game(sigil),{selected:new Set([1])},1);return c;};
 test('Battlefield units forward their own house and use actual generated pictures',()=>{
   const calls=[],original=r.soldierSprite.bind(r);r.soldierSprite=(...args)=>{calls.push(args);return original(...args);};
-  try{for(const [type,sigil]of units){const c=drawUnit(type,sigil);assert.ok(visible(c)>180);assert.equal(calls.at(-1)[0],type);assert.equal(calls.at(-1)[6],sigil);}}
+  try{for(const [type,sigil]of units){
+    calls.length=0;
+    const c=drawUnit(type,sigil);assert.ok(visible(c)>180);
+    if(type==='trebuchet'){
+      assert.equal(calls.length,0,'The old flat trebuchet must not be drawn under the moving engine.');
+      continue;
+    }
+    assert.equal(calls.at(-1)[0],type);assert.equal(calls.at(-1)[6],sigil);
+  }}
   finally{r.soldierSprite=original;}
 });
 test('Trebuchet packed and deployed states draw different machines and setup feedback',()=>{
@@ -93,7 +101,7 @@ test('Ruined castles expose distinct destroyed states and visible contested capt
   for(const c of [initial,destroyed,contested])assert.ok(visible(c)>9000);
   assert.notEqual(digest(initial),digest(destroyed));assert.notEqual(digest(destroyed),digest(contested));
 });
-test('A rebuilt keep draws the generated restored castle in the battlefield',()=>{
+test('A rebuilt keep uses the same dimensional house model as the home keep',()=>{
   const c=canvas(280,260),ctx=c.getContext('2d');ctx.translate(140,165);
   r.building(ctx,{id:1,type:'keep',restoredCastle:true,level:1,x:0,y:0,team:0,hp:2500,maxHp:2500},game('fish'));assert.ok(visible(c)>7000);
 });

@@ -396,8 +396,10 @@ export class Game {
       }
       for(let yy=Math.floor(home.y)-3;yy<=Math.floor(home.y)+3;yy++)for(let xx=Math.floor(home.x)-3;xx<=Math.floor(home.x)+3;xx++){const tile=this.tileAt(xx+.5,yy+.5);if(isPassableTile(tile)){tile.owner=t;tile.value=1;}}
       this.addBuilding(t,'keep',home.x,home.y);
-      this.addBuilding(t,team.sigil==='bone'?'warband_camp':'barracks',home.x+1.65,home.y+.2);
-      this.addBuilding(t,'range',home.x-.2,home.y+1.65);
+      // Opposite corners keep both garrison yards clear of the entrance.
+      // Stay inside the same three-tile perimeter and home reservation.
+      this.addBuilding(t,team.sigil==='bone'?'warband_camp':'barracks',home.x+1.82,home.y-1.76);
+      this.addBuilding(t,'range',home.x-1.76,home.y+1.82);
       if(team.sigil==='bone')this.addBuilding(t,'spear_camp',home.x+1.65,home.y+1.82);
     }
     // All buildings exist before any soldiers are placed, so a later house can

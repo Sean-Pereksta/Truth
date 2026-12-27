@@ -1,4 +1,5 @@
 import {farmFootprint} from './farms.js';
+import {dwelling} from './site-art.js';
 import {forestDepth} from './lands.js';
 // The sky follows campaign time, including pauses and reconnections. Settings
 // are private to the display. Nothing here mutates a tile or advances game RNG.
@@ -160,7 +161,7 @@ function cartRoute(g,x,y,axis){
 export function prepareWorld(g,fields,surface){
   const chunks=new Map(),seed=g.config?.seed||0,map=g.landscape?.id;
   const anchor=(kind,x,y,variant,scale=1,route=null)=>{
-    if((kind==='farm'||kind==='fold'||kind==='ruin')&&farmFootprint(g,x+.5,y+.5))return;
+    if((kind==='farm'||kind==='fold'||kind==='ruin')&&farmFootprint(g,x+.5,y+.5,true))return;
     const key=(x>>4)+(y>>4)*256;
     if(!chunks.has(key))chunks.set(key,[]);
     const phase=hash(x,y,seed+22)*40;
@@ -224,13 +225,17 @@ const activeAt=(effects,point)=>effects.some(({f})=>(f.x-point.x)**2+(f.y-point.
 
 function farmland(c,atlas,p,X,Y,time,sky,level,visible,alarmed){
   const {variant,scale}=p;
-  blit(c,atlas,variant,X,Y,96*scale);
+  if(variant===14)blit(c,atlas,variant,X,Y,96*scale);
+  else{
+    dwelling(c,variant,X+9*scale,Y-5*scale,scale*1.12);
+    dwelling(c,variant===0?3:2,X-13*scale,Y+2*scale,scale*.77);
+  }
   if(variant===14){
     // Windmill axle is fixed on the tower. Only the sails rotate.
     c.save();c.translate(X,Y-34*scale);c.rotate((visible?time*.72:0)+p.phase);
     blit(c,atlas,15,0,27*scale*.78,96*scale*.78);c.restore();
   }else if(visible&&level>0){
-    const sx=X+(variant===0?-8:3),sy=Y-(variant===0?23:20);
+    const sx=X+20*scale,sy=Y-34*scale;
     if(!alarmed)for(let j=0;j<4;j++){
       const f=(time*.24+j/4)%1;
       dot(c,'rgba(224,212,190,'+(.26*(1-f))+')',sx+f*(7+sky.wind*15),sy-f*17,1.2+f*3,1.1+f*3);

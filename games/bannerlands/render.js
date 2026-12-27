@@ -1,6 +1,7 @@
 import {FORMATION_SPACING,marchSlot,marchColumns} from './formation-placement.js';
-import {farmGround,farmMill,farmMap,installFarmArt} from './farm-art.js';
+import {farmGround,farmMill,farmMap} from './farm-art.js';
 import {forestDepth} from './lands.js';
+import {keepModel} from './site-art.js';
 import {farmFootprint} from './farms.js';
 import {FLAG_PERKS} from './flag-economy.js';
 import {loadPortraitAtlas} from './portrait-atlas.js';
@@ -518,7 +519,7 @@ export class Renderer{
       const image=new Image();
       image.onload=()=>{
         const ready=district.atlas.install(image,citySheets);
-        if(ready)installFarmArt(district.atlas);
+
         resolve(ready);
       };
       image.onerror=()=>resolve(false);
@@ -1721,14 +1722,13 @@ export class Renderer{
   }
   drawStructurePortrait(canvas,type,team,level=1,stage=2){
     if(!canvas||!team)return;
-    if(type==='keep'&&this.houseKeepFrames?.[team.sigil]){
-      const frame=(stage===1&&this.cityDistricts?.atlas.frame(team,'outpost'))||this.houseKeepFrames[team.sigil];
-      const c=canvas.getContext('2d'),scale=Math.min((canvas.width-8)/frame.width,(canvas.height-8)/frame.height);
-      const w=frame.width*scale,h=frame.height*scale;
+    if(type==='keep'){
+      const c=canvas.getContext('2d'),width=Math.min(canvas.width,canvas.height)*.69;
       c.clearRect(0,0,canvas.width,canvas.height);
-      c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
-      c.drawImage(frame.image,frame.left,frame.top,frame.width,frame.height,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
-      return;
+      c.save();c.translate(canvas.width*.5,canvas.height*.72);
+      keepModel(c,width,team,stage,level,level);
+      this.drawHouseCrest(c,team,0,-width*.111,width*.103);
+      c.restore();return;
     }
     const f=this.getStructureFrame(type,team.sigil,level);if(!f)return;const c=canvas.getContext('2d'),width=canvas.width||96,height=canvas.height||96,scale=Math.min((width-8)/f.drawWidth,(height-8)/f.drawHeight),w=f.drawWidth*scale,h=f.drawHeight*scale;
     c.clearRect(0,0,width,height);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';const sprite=this.structureSprite(type,team.color,team.sigil,level);if(!sprite)return;

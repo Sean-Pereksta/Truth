@@ -33,7 +33,7 @@
     "benchmark:multiplayer": "node source/tests/multiplayer-performance.mjs",
     "test:multiplayer-latency": "node source/tests/multiplayer-latency.mjs",
     "test:battlefield-slice": "node source/tests/battlefield-slice.mjs",
-    "test:sieges": "node source/tests/age-of-sieges.mjs && node source/tests/banner-companies.mjs && node source/tests/fortifications.mjs && node source/tests/levy-art.mjs && node source/tests/turns.mjs && node source/tests/living-world.mjs && node source/tests/city-districts.mjs && node source/tests/hero-poses.mjs && node source/tests/siege-strategy.mjs && node source/tests/portrait-atlas.mjs",
+    "test:sieges": "node source/tests/age-of-sieges.mjs && node source/tests/banner-companies.mjs && node source/tests/fortifications.mjs && node source/tests/levy-art.mjs && node source/tests/turns.mjs && node source/tests/living-world.mjs && node source/tests/city-districts.mjs && node source/tests/site-art.mjs && node source/tests/hero-poses.mjs && node source/tests/siege-strategy.mjs && node source/tests/portrait-atlas.mjs",
     "test:sieges-browser": "node source/tests/banner-companies-browser.mjs && node source/tests/siege-browser.mjs && node source/tests/soundscape-browser.mjs && node source/tests/mobile-sieges.mjs",
     "benchmark:sieges": "node source/tests/age-of-sieges-benchmark.mjs"
   },
