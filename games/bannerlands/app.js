@@ -775,8 +775,11 @@ $('locateSelection').onclick=()=>{
      rx=Math.max(rx,Math.abs(center.x-p.x));
      ry=Math.max(ry,Math.abs(center.y-p.y));
    }
+   // In landscape, keep a lane on either side of the ranks for a ground
+   // order. Account for the tap radius and leave the command rows clear.
    // Distant detachments must not zoom the player out to the whole map.
-   zoom=Math.min(zoom,Math.max(.72,Math.min((view.w-100)/(2*rx+152),(view.h-108)/(2*ry+96))));
+   const fitWidth=.58*view.w/(2*rx+96),fitHeight=(view.h-108)/(2*ry+96);
+   zoom=Math.min(zoom,Math.max(.72,Math.min(fitWidth,fitHeight)));
  }
  focusPoint(x,y,zoom);
 };
