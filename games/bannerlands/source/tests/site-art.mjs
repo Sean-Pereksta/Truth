@@ -114,6 +114,13 @@ test('textured courts, animated fire and low-detail coals reuse baked surfaces',
       if(!fort){
         assert.ok(worksBounds(type));
         assert.ok(worksPortrait(icon,type,team));
+        const pixels=icon.getContext('2d').getImageData(0,0,96,96).data;
+        for(let i=0;i<96;i++){
+          for(const p of [i,i+95*96,i*96,i*96+95])assert.ok(pixels[4*p+3]<120,'unclipped '+type);
+        }
+        const size=worksBounds(type),top=175-Math.ceil((size.drawHeight-(type==='tower'?10:19)+1)*2);
+        if(top>0)assert.ok(!ctx.getImageData(0,0,240,top).data.some((v,i)=>i%4===3&&v>150),
+          'nothing floating above '+type);
         const portrait=hash(icon);
         assert.ok(!icons.has(portrait),'distinct portrait for '+type);icons.add(portrait);
       }
@@ -153,6 +160,16 @@ test('textured courts, animated fire and low-detail coals reuse baked surfaces',
       tintLevyPixels(reference.data,6,6,parseInt(color.slice(1),16));
       assert.deepEqual(f.pixels.data,reference.data);
     }
+    // Large armies bypass staging. Every color, alpha value and anchor
+    // must agree with the small-company renderer, even on a cache miss.
+    const staged=artist.pending.at(-1),waiting=artist.pending.length;
+    data.cache.delete(staged.key);artist.packing=true;
+    const prepared=artist.prepare(renderer,{id:0,type:'infantry',hp:100},{time:2},'#74a6d2',null,false,0,0,null,'wolf');
+    artist.packing=false;
+    const packed=prepared.f;
+    assert.equal(artist.pending.length,waiting);assert.equal(packed.stage,null);
+    assert.deepEqual([packed.ax,packed.ay,packed.sw,packed.sh],[staged.ax,staged.ay,staged.sw,staged.sh]);
+    assert.deepEqual(packed.page.ctx.getImageData(packed.x,packed.y,packed.w,packed.h).data,staged.pixels.data);
     assert.equal(artist.uniforms.size,1,'one neutral source per pose');
     assert.ok(artist.uniformBytes>0&&artist.uniformBytes<=8*1024*1024);
     const c=canvas.createCanvas(360,360).getContext('2d');

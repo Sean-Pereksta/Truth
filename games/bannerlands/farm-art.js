@@ -1,6 +1,7 @@
 import {sitePlate} from './map-labels.js';
+import {surface} from './materials.js';
 import {dice,poly,oval,line} from './city-art.js';
-import {paintFarm,dwelling,homestead,canvasWings,millStandard,villageSquare} from './site-art.js';
+import {block,softShadow,timber,paintFarm,millRuin,homestead,canvasWings,millStandard,villageSquare} from './site-art.js';
 import {farmView,farmVillages,RECOVERY_SECONDS,SUPPLY_GRACE_SECONDS} from './farms.js';
 import {HALF_TILE_WIDTH as HW,HALF_TILE_HEIGHT as HH} from './projectile-flight.js';
 
@@ -99,59 +100,65 @@ function festival(c,x,y,village){
 }
 
 function bakeRuins(){
-  const r=dice(2241),field=layer(200,106,100,53,2),farm=layer(104,88,52,69,2);
+  const r=dice(2241),field=layer(200,106,100,53,3),farm=layer(104,88,52,69,3);
   const c=field.c;
-  poly(c,[[0,-45],[90,0],[0,45],[-90,0]],'#695439','#453427',2);
+  surface(c,[[0,-44],[88,0],[0,44],[-88,0]],'earth',.24,'#4b3427',1.5);
   c.save();c.transform(1,.5,-1,.5,0,-43);
   for(let x=1;x<83;x+=43)for(let y=1;y<83;y+=43){
-    c.fillStyle='#483933';c.fillRect(x,y,40,40);
-    for(let i=0;i<40;i+=4){
-      line(c,x+i,y,x+i,y+39,'#342c28',2.8);
-      for(let j=0;j<39;j+=3)line(c,x+i,y+j,x+i-1,y+j-1,r()<.4?'#967b5c':'#604f41',1.3);
+    surface(c,[[x,y],[x+40,y],[x+40,y+40],[x,y+40]],'earth',.38,null);
+    for(let i=1;i<40;i+=3){
+      line(c,x+i,y,x+i,y+39,'#251e1daa',2);
+      line(c,x+i-.95,y,x+i-.95,y+39,'#a8865760',.55);
+      for(let j=1;j<39;j+=1.55){
+        const a=x+i+r(),b=y+j;
+        line(c,a,b,a-.5-r(),b-r()*2,r()<.35?'#ae925e':'#5a4333',.62);
+      }
     }
   }
   c.restore();
-  for(let i=0;i<85;i++){
-    const x=(r()-.5)*126,y=(r()-.5)*(74-Math.abs(x));
-    oval(c,x,y,3+r()*9,1+r()*4,i%5?'#211d1c88':'#beb1a265');
-    if(i%4===0)line(c,x,y,x-3,y-1,'#f1773c',.9);
+  block(c,0,-4,-1,39,34,1.4,'stone','paving',.31);
+  for(let i=0;i<125;i++){
+    const x=(r()-.5)*141,y=(r()-.5)*(72-Math.abs(x)*.85);
+    softShadow(c,x,y,4+r()*14,2+r()*6,.42);
+    if(i%3===0){
+      const z=r()*.85+.32;
+      oval(c,x,y,z*1.7,z*.71,r()<.38?'#b2a396':'#423836');
+      if(i%5===0)oval(c,x,y,z*.9,z*.48,'#f8863d');
+    }
   }
-  for(const sign of [-1,1])for(let n=0;n<=9;n++){
-    const x=n*sign*9,y=43-n*4.5;
-    if(n===4||n===7)continue;
-    const h=r()*5+3;
-    line(c,x,y,x,y-h,'#2a221c',2.8);
-    line(c,x-.6,y-1,x-.6,y-h,'#997453',.8);
-    line(c,x,y-3,x+sign*9,y-(n%3?7.5:1),'#39271f',2);
+  for(const back of [true,false])for(const sign of [-1,1]){
+    const p=(i,h)=>[sign*i*88/9,(back?-1:1)*(44-i*44/9)-h];
+    for(let i=0;i<9;i++){
+      if(r()<.78){
+        timber(c,p(i,2),p(i+1,2),1.18);
+        timber(c,p(i,4.7),p(i+1,r()<.6?4.7:.6),1.04);
+      }
+      c.save();c.translate(...p(i,0));
+      if(i%3===0)block(c,0,0,0,2.35,2.35,5+r(),'stone','slate',.25);
+      else timber(c,[0,0],[r()-.5,-2-4*r()],1.36);
+      c.restore();
+    }
+  }
+  for(const sign of [-1,1])for(let n=0;n<6;n++){
+    const x=sign*(12+r()*35),y=Math.max(1,26-Math.abs(x)*.33)+r()*4;
+    const d=r()*9-4;
+    timber(c,[x,y],[x+5+d,y+4-d],1.83);
+    if(r()<.3)oval(c,x,y,1.2,.57,'#fa7538');
   }
   const m=farm.c;
-  oval(m,0,0,40,8,'#211a1980');
-  m.save();m.translate(10,4);
-  dwelling(m,3,0,0,.84);
-  m.fillStyle='#251d1aa6';m.globalCompositeOperation='source-atop';m.fillRect(-25,-34,50,51);
-  m.restore();
-  poly(m,[[-30,0],[-27,-32],[-22,-31],[-20,-23],[-16,-27],[-9,-25],[-4,0],[-15,4]],'#55483e','#241917',1.5);
-  poly(m,[[-30,0],[-27,-32],[-22,-31],[-19,-14],[-18,3]],'#98816c',null);
-  for(let i=0;i<35;i++){
-    const x=r()*14-25,y=r()*23-24;
-    line(m,x,y,x+3,y,'#31262266',1);
-  }
-  for(const s of [-1,1])line(m,-17,-20,-17+s*13,-6,'#2e211d',2.8);
-  line(m,-17,-20,-11,-26,'#2e211d',2.8);
-  oval(m,-17,-20,3,3,'#1a1615');oval(m,-18,-21,1.7,1.7,'#b28a60');
-  for(let n=0;n<22;n++){
-    const x=r()*70-35,y=r()*11-4;
-    line(m,x,y,x+7,y+r()*4-2,'#362822',2.8);
-    line(m,x,y-1,x+7,y-1,r()<.16?'#ff9544':'#b59d82',.7);
-  }
+  millRuin(m);
   const small=layer(100,66,50,38,1);
   small.c.drawImage(field.a,-50,-26.5,100,53);
   small.c.drawImage(farm.a,-26,-34.5,52,44);
   // One fading stamp of woodsmoke, independent of the combat fire system.
   const plume=layer(68,82,16,80,2);
-  for(let i=0;i<28;i++){
-    const t=i/28,x=30*t+7*r()-4,y=-63*t-6,w=t*11+5;
-    oval(plume.c,x,y,w,w*.85,i%3?'#2d262327':'#cab69938');
+  for(let i=0;i<34;i++){
+    const t=i/34,x=t*28+Math.sin(t*11)*3+6*r()-3,y=-t*58-5,w=5+t*11;
+    const gradient=plume.c.createRadialGradient(x,y,w*.08,x,y,w);
+    gradient.addColorStop(0,i%4?'#28252949':'#c7b0905c');
+    gradient.addColorStop(1,'#6a584100');
+    plume.c.globalAlpha=1-.7*t;plume.c.fillStyle=gradient;
+    plume.c.fillRect(x-w,y-w,w*2,w*2);
   }
   smoke=plume.a;
   return ashes={field:field.a,farm:farm.a,small:small.a};
@@ -242,7 +249,8 @@ function smokeStamp(c,g,x,y,f){
   const remaining=(f.recoveryUntil-g.time)*(f.recoveryBoosted?2:1);
   if(remaining<=RECOVERY_SECONDS-18)return;
   c.save();c.globalAlpha=Math.min(1,(remaining-RECOVERY_SECONDS+18)/18);
-  c.drawImage(smoke,x-16,y-80,68,82);c.restore();
+  const drift=Math.sin(g.time*1.08+(f.id||0))*4;
+  c.drawImage(smoke,x-16+drift,y-80,68,82);c.restore();
 }
 
 // One shared timber frame for rebuilding sites. Double speed halves the time
@@ -416,7 +424,7 @@ export function farmMill(c,g,item,zoom,low){
 
   c.drawImage(art.farm,-52,-69,104,88);
   if(burnt){
-    if(!low)smokeStamp(c,g,-14,-18,info);
+    if(!low||zoom>=1.4)smokeStamp(c,g,-14,-18,info);
     if(!info.village)reconstruction(c,0,0,rebuildProgress(g,info));
   }else{
     c.save();c.translate(-19,-31);c.scale(.89,1);

@@ -43,6 +43,42 @@ function drain(){
   }
 }
 
+// An Image decoded for display can still synchronously decode again when
+// copied to a bitmap for CPU reads. Give the browser the compressed bytes
+// directly, using the same request and decode slots as the rest of the art.
+export function loadSpriteBitmap(source,loadImage){
+  if(!globalThis.createImageBitmap||!globalThis.fetch||!globalThis.AbortController||
+    (globalThis.location?.protocol==='file:'&&!source.startsWith('data:')))return loadImage(source);
+  return new Promise((resolve,reject)=>{
+    requests.push(async()=>{
+      const start=performance.now(),controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),30000);
+      try{
+        const response=await fetch(requestSource(source),{signal:controller.signal});
+        if(!response.ok)throw Error('Unable to fetch troop sheet.');
+        const bytes=await response.blob();
+        decodes.push(async()=>{
+          const tick=performance.now();
+          try{
+            const bitmap=await globalThis.createImageBitmap(bytes);
+            timings.loaded++;
+            resolve(bitmap);
+          }catch(error){reject(error);}
+          finally{
+            timings.decodeMs+=performance.now()-tick;
+            activeDecodes--;drain();
+          }
+        });
+      }catch(error){reject(error);}
+      finally{
+        clearTimeout(timer);timings.requestMs+=performance.now()-start;
+        activeRequests--;drain();
+      }
+    });
+    drain();
+  }).catch(()=>loadImage(source));
+}
+
 export function queueArtwork(image,source){
   const loaded=image.onload,failed=image.onerror;
   let attempts=0;

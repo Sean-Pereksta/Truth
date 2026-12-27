@@ -37,7 +37,10 @@ export function surface(c,points,name,shade=0,edge='#322920',weight=.45,origin=p
   c.beginPath();c.moveTo(...points[0]);
   for(let i=1;i<points.length;i++)c.lineTo(...points[i]);
   c.closePath();
-  const tile=texture(name);
+  // A merlon seen exactly edge-on has no face to texture. Feeding a
+  // singular transform to Canvas can leave stray strokes above a roof.
+  const area=(right[0]-origin[0])*(bottom[1]-origin[1])-(right[1]-origin[1])*(bottom[0]-origin[0]);
+  const tile=Math.abs(area)>1e-6&&texture(name);
   if(tile){
     c.save();c.clip();
     c.transform(right[0]-origin[0],right[1]-origin[1],bottom[0]-origin[0],bottom[1]-origin[1],...origin);

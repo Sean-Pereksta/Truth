@@ -21,7 +21,7 @@ import {DirectionalPalette} from './directional-palette.js';
 import {prepareFireArt,drawGroundFire,drawDragonBreath,createScorchBed,createGroundFlameFrame,drawPackedFlame} from './dragon-flame.js';
 import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
 import {spearCampFrame} from './city-art.js';
-import {queueArtwork} from './asset-loader.js';
+import {queueArtwork,loadSpriteBitmap} from './asset-loader.js';
 import {drawImpact,validImpactSheet,drawBurst,drawStrike,drawChargeWake} from './battle-effects.js';
 import {citySheets} from './city-sheets.js';
 import {BUILD_DEFS,UNIT_DEFS} from './core.js';
@@ -217,9 +217,10 @@ export class Renderer{
     this.directionalRows=new Map();
     this.directionalFacings=new WeakMap();
     this.motion=new TroopMotion();
-    this.turnArt=new TurnArt(loadBattlefieldSheet);
+    const loadKit=src=>loadSpriteBitmap(src,loadBattlefieldSheet);
+    this.turnArt=new TurnArt(loadKit);
     this.directionalPalette=new DirectionalPalette();
-    this.levies=new LevyRenderer(loadBattlefieldSheet,this.directionalPalette);
+    this.levies=new LevyRenderer(loadKit,this.directionalPalette);
     for(const [id,d] of Object.entries(directionalSheets)){
       const poses=atlasPoses(d.kit,id.startsWith('hero-'));
       this.directionalRows.set(id,{...d,columns:new Map(poses.map((pose,i)=>[pose,i]))});
@@ -505,16 +506,14 @@ export class Renderer{
     this.troopAtlasInfo={source,width,height,columns:8,rows:5,frames:40,format:'RGBA',walkColumns:[0,1,2,3],attackColumns:[4,5,6,7],classes:types};
     this.rasterSpritesReady=true;this.assetError=null;return this.troopAtlasInfo;
   }
-  loadBattleEffects(src){
-    return new Promise(resolve=>{
-      const image=new Image();
-      image.onload=()=>{
-        this.impactAtlas=validImpactSheet(image)?image:null;
-        resolve(!!this.impactAtlas);
-      };
-      image.onerror=()=>{this.impactAtlas=null;resolve(false);};
-      queueArtwork(image,src);
-    });
+  async loadBattleEffects(src){
+    // Keep these frames resident. A first catapult strike can otherwise
+    // block an entire battle while a purged atlas is decoded on demand.
+    const image=await loadSpriteBitmap(src,loadBattlefieldSheet).catch(()=>null);
+    this.impactAtlas?.close?.();
+    this.impactAtlas=image&&validImpactSheet(image)?image:null;
+    if(!this.impactAtlas)image?.close?.();
+    return !!this.impactAtlas;
   }
   loadCityArt(src){
     const district=this.cityDistricts??=new CityDistricts();
@@ -1633,7 +1632,7 @@ export class Renderer{
   }
   cityHitbox(b,frame){return cityHitbox(b,frame);}
   wallLift(g,u){return wallFoot(g,u,{y:0});}
-  building(c,b,g){
+  building(c,b,g,ui){
     if((this.cityDistricts??=new CityDistricts()).drawStructure(c,this,b,g))return;
     const team=g.teams[b.team],level=b.level||1,size=worksBounds(b.type,level);
     if(!team||!size)return;
@@ -1656,7 +1655,11 @@ export class Renderer{
     }
     if(!b.remembered&&(b.dragonBurnUntil||g.dragonBurns?.size))this.drawBurningVictim(c,g,b,0,12-h*.28,true);
     if(health<.78)damagedFacade(c,b,t,w,h,this.lowDetail);
-    if(b.type==='tower'){
+    // An idle watch can sit just downstage of a farm or the citadel.
+    // Keep the skyline clear. A damaged post retains its health bar.
+    const inspect=ui?.selectedBuildings?.has(b.id)||ui?.hover&&
+      Math.abs(ui.hover.x-b.x)<.85&&Math.abs(ui.hover.y-b.y)<.85;
+    if(b.type==='tower'&&inspect){
       const zoom=this.cityDistricts.zoom||1;
       c.translate(0,5-h);c.scale(1/zoom,1/zoom);
       sitePlate(c,['','WATCH I','GUARD II','ROYAL III'][level]+' · '+Math.ceil(Math.max(0,b.hp)),team.teamColor||team.color,'keep',level,health);
@@ -1835,12 +1838,42 @@ export class Renderer{
     }
     c.drawImage(this.groundShadowSprite,x-rx,y-ry,rx*2,ry*2);
   }
-  unit(c,u,g,ui,zoom,markers=null,point=null,worldX=u.x,worldY=u.y,phase=u.phase,shadows=false){
+  sampleUnit(u,g,ui,zoom,phase,unitClass,definition,vx,vy){
+    const speed2=vx*vx+vy*vy;
+    const dragon=u.type==='dragon',mounted=unitClass==='cavalry'||u.type==='sun_horse_archer';
+    const planted=u.spearState==='braced'||u.spearState==='lowering';
+    const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
+    const pose=zoom>=.5?combatPose(u,g,definition,speed2>.07**2):null;
+    const motion=u.hp>0?this.motion?.sample(u,g,ui.localPoseMix,dragon?attackFacing(u,g,direction):direction,speed2,phase,mounted,pose?.windup):null;
+    const sailing=u.canoe?.phase==='sailing',buildingCanoe=u.canoe?.phase==='building';
+    const moving=!sailing&&(motion?.moving??(speed2>.07**2));
+    return {dragon,mounted,planted,direction,pose,motion,sailing,buildingCanoe,moving,sprite:null};
+  }
+  // Write the crowded field's new uniforms together, before any of them
+  // are drawn. This avoids a scratch canvas and a second upload per pose.
+  prepareRanks(items,g,ui,zoom){
+    this.levies.packing=true;
+    try{
+      for(const it of items){
+        if(it.kind!==2)continue;
+        const u=it.obj,team=g.teams[u.team];
+        if(!team)continue;
+        const kit=levyKit(u,team.sigil);
+        if(!kit)continue;
+        const definition=UNIT_DEFS[u.type],kind=g.unitClass?.(u)||definition?.class||u.type;
+        const vx=Number.isFinite(u.motionVX)?u.motionVX:(u.vx||0),vy=Number.isFinite(u.motionVY)?u.motionVY:(u.vy||0);
+        const sample=it.sample=this.sampleUnit(u,g,ui,zoom,it.phase,kind,definition,vx,vy);
+        sample.sprite=this.levies.prepare(this,u,g,team.color,sample.direction,sample.moving,
+          sample.pose?.windup,sample.motion?.phase??it.phase,sample.motion,team.sigil,kit);
+      }
+    }finally{this.levies.packing=false;}
+  }
+  unit(c,u,g,ui,zoom,markers=null,point=null,worldX=u.x,worldY=u.y,phase=u.phase,shadows=false,sample=null){
     if(!this.directionalRows&&!this.heroArtReady&&!this.paintedArtReady&&!this.rasterSpritesReady&&!this.houseArtReady&&!this.regimentArtReady&&!this.conquestArtReady&&!this.reinforcementArtReady)return;
     const p=point??iso(worldX,worldY),team=g.teams[u.team];if(!team)return;
     const definition=UNIT_DEFS[u.type],unitClass=g.unitClass?.(u)||definition?.class||u.type;
     const vx=Number.isFinite(u.motionVX)?u.motionVX:(u.vx||0),vy=Number.isFinite(u.motionVY)?u.motionVY:(u.vy||0);
-    const selected=ui.selected?.has(u.id),speed2=vx*vx+vy*vy;
+    const selected=ui.selected?.has(u.id);
     // At full-map scale an infantryman is just a few pixels high. Use
     // formation colours without sampling animation or touching the atlas.
     if(zoom<.21&&u.hp>0&&unitClass!=='hero'&&unitClass!=='siege'&&u.type!=='dragon'&&!definition?.train){
@@ -1851,13 +1884,8 @@ export class Renderer{
       c.fillRect(p.x-width*.5,p.y-15*unit,width,13*unit);
       return;
     }
-    const dragon=u.type==='dragon',mounted=unitClass==='cavalry'||u.type==='sun_horse_archer';
-    const planted=u.spearState==='braced'||u.spearState==='lowering';
-    const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
-    const pose=zoom>=.5?combatPose(u,g,definition,speed2>.07**2):null;
-    const motion=u.hp>0?this.motion?.sample(u,g,ui.localPoseMix,dragon?attackFacing(u,g,direction):direction,speed2,phase,mounted,pose?.windup):null;
-    const sailing=u.canoe?.phase==='sailing',buildingCanoe=u.canoe?.phase==='building';
-    const moving=!sailing&&(motion?.moving??(speed2>.07**2));
+    const {dragon,mounted,planted,direction,pose,motion,sailing,buildingCanoe,moving}=
+      sample||this.sampleUnit(u,g,ui,zoom,phase,unitClass,definition,vx,vy);
     if(this.bridgeArtwork?.spanReady)p.y-=this.bridgeArtwork.deckLift(g,worldX,worldY);
     if(dragon){
       this.flushBurns(c);
@@ -1912,7 +1940,12 @@ export class Renderer{
       const job=crewActivity(u,time,progress);
       drawTrain(c,u,team,p,time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,job,this.fieldBatteries&&(!selected||ui.selected.size>6),this.armyScale);
     }
-    const fieldArt=engine||(!train||levyKit(u))&&this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.crossbow?pose.dx:pose?.hitX,dragon?0:pose?.crossbow?pose.dy:pose?.hitY,motion);
+    const sprite=sample?.sprite;
+    // Atlas pages can rotate while a particularly varied army is prepared.
+    // Resolve any evicted cell through the ordinary staged path.
+    const ready=sprite&&sprite.f.sheet.cache.get(sprite.f.key)===sprite.f;
+    if(ready)this.levies.paint(c,sprite,p,pose?.crossbow?pose.dx:pose?.hitX,pose?.crossbow?pose.dy:pose?.hitY);
+    const fieldArt=engine||ready||(!train||levyKit(u))&&this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.crossbow?pose.dx:pose?.hitX,dragon?0:pose?.crossbow?pose.dy:pose?.hitY,motion);
     if(train&&!fieldArt)drawTrain(c,u,team,p,g.time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,null,false,this.armyScale);
     const drawn=train||fieldArt;
     // Keep tags above each silhouette. A fixed height per role prevents
@@ -2418,6 +2451,8 @@ export class Renderer{
     const density=visibleTroops.length*1e6/Math.max(400000,v.w*v.h);
     this.armyScale=1-.225*clamp((density-125)/505,0,1)*clamp((2.12-v.zoom)/.84,0,1);
     this.fieldBatteries=fieldEngines>=12&&this.directionalDisplayScale<=1.35;
+    if(lowDetail&&v.zoom>=.21&&this.directionalDisplayScale<=1.35&&visibleTroops.length>=220&&this.levies?.prepare)
+      this.prepareRanks(items,g,ui,v.zoom);
     const selectionMarkers=this.selectionMarkers(visibleTroops,ui.selected,v.zoom);
     const shadows=!lowDetail&&v.zoom>=.75&&visibleTroops.length<=[0,70,140,210,320][level];
     for(const it of items){if(it.kind===0){
@@ -2437,7 +2472,7 @@ export class Renderer{
         c.globalAlpha=overSelection?.42:1;
         c.drawImage(image,-48*s,-100*s,96*s,112*s);c.restore();
       }else c.drawImage(image,p.x-48*s,p.y-100*s,96*s,112*s);
-    }else if(it.kind===22)farmMill(c,g,it,v.zoom,lowDetail);else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
+    }else if(it.kind===22)farmMill(c,g,it,v.zoom,lowDetail);else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g,ui);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows,it.sample);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
     this.flushBurns(c);
     (this.formationBannerLayer??=new FormationBannerLayer()).draw(c,visibleTroops,g.teams,{source:g,time:g.time,zoom:v.zoom,bounds,selected:ui.selected,lowDetail,visible:u=>!g.config?.fogOfWar||g.isVisibleTo((g.playerTeam??0),u),drawCrest:(ctx,team,x,y,size)=>this.drawHouseCrest(ctx,team,x,y,size)});
     c.imageSmoothingEnabled=smoothing;

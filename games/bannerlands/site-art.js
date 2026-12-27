@@ -155,6 +155,51 @@ export function homestead(c,variant){
   wheatStack(c,-3,-1.5);wheatStack(c,4,-1);wheatStack(c,0,1);wheatStack(c,0,-4.7);c.restore();
   c.save();c.translate(...P(9,8));block(c,-1,0,0,4,4,5,'oak');block(c,3,-1,0,3,3,3,'oak');c.restore();
 }
+// Leave the mill and barn on the same foundations after a raid. The empty
+// roof, broken vanes and scorched rafters share the intact site's materials.
+export function millRuin(c){
+  c.save();c.translate(...P(2,-13.5));
+  softShadow(c,0,2,29,12);
+  block(c,0,0,-1.6,33,21,4,'stone','earth',.2);
+  block(c,0,-8.6,2,30,2.8,7,'stone','slate',.17);
+  block(c,-14,0,2,2,17,12,'stone','slate',.3);
+  for(const x of [-14,-7,0,7,14]){
+    timber(c,P(x,-9,5),P(x,0,x<0?20:10),1.7);
+    timber(c,P(x,0,x<0?20:10),P(x,9,5),1.7);
+  }
+  const roof=[P(-16,0,21),P(-3,0,18),P(-5,11,7),P(-16,11,7)];
+  surface(c,roof,'slate',.4,ink);
+  for(const x of [-11,-8,-5,2,5,11,14]){
+    const y=x%2?5:-3;
+    timber(c,P(x-2,y,3),P(x+3,8,4),1.7);
+  }
+  for(const x of [-13,3,10,14])block(c,x,9,2,4,2,4+x%3,'stone','stone',.32);
+  block(c,14,-8,2,4,4,19,'stone','iron',.3);
+  block(c,14,-8,21,5,5,2,'stone','iron',.3);
+  c.restore();
+  c.save();c.translate(-16,-2);
+  softShadow(c,0,3,22,10);
+  roundWall(c,14.3,13.2,0,4,'stone');
+  roundWall(c,13.2,11.1,4,17,'stone');
+  oval(c,0,-17,11.2,5.55,'#211c1a');
+  for(let j=6;j<18;j++){
+    const h=[4,7,9,10,6,3,1,0,2,2,3,2][j-6];
+    const a=arcPoint(j,11,17),b=arcPoint(j+1,11,17);
+    const u=[a[0],a[1]-h-1],v=[b[0],b[1]-h-1];
+    surface(c,[u,v,b,a],'stone',j<12?.2:.36,ink,.36);
+    edge(c,u,v,'#afa18b',1.12);
+  }
+  gate(c,-3,6.6,5.7,9,.13);
+  timber(c,[-11,-17],[7,-23],1.6);
+  timber(c,[-9,-18],[5,-1],1.8);
+  timber(c,[1,-17],[-15,-6],2.3);
+  oval(c,-3,-15,2.7,2.55,'#231c1a');oval(c,-3.4,-15.4,1.45,1.4,'#b28a60');
+  c.restore();
+  c.save();c.globalCompositeOperation='source-atop';
+  const soot=c.createLinearGradient(0,-31,0,3);
+  soot.addColorStop(0,'#17161ae6');soot.addColorStop(1,'#38261e4a');
+  c.fillStyle=soot;c.fillRect(-49,-42,98,61);c.restore();
+}
 export function canvasWings(c){
   for(let i=0;i<4;i++){
     c.rotate(Math.PI/2);

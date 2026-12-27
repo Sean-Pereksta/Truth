@@ -5,6 +5,10 @@ const crestTroopHeights={giant:58,trebuchet:55,lance_champion:56,hornhill_halber
 const bannerPoint=(x,y)=>({x:(x-y)*BANNER_HW,y:(x+y)*BANNER_HH});
 const bannerDirections=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
 const bannerClamp=(value,low,high)=>Math.max(low,Math.min(high,value));
+// All campaign maps fit in 12 bits per cell coordinate. Keep the unusual
+// custom-scale case collision-free too. Neighbour checks allocate no strings.
+const cellKey=(team,x,y)=>x>=-2048&&x<2048&&y>=-2048&&y<2048?
+  team*16777216+(x+2048)*4096+y+2048:team+':'+x+':'+y;
 const formationCues=new Map([
   ['column',[-3,-3,-3,3,3,-3,3,3]],
   ['dense',[-5,-2,5,-2,-5,2,5,2]],
@@ -22,16 +26,24 @@ export function collectFormationBanners(units,teams,options={}){
     if(!(unit.hp>0)||!Number.isFinite(unit.x)||!Number.isFinite(unit.y)||!teams[unit.team]||teams[unit.team].alive===false||visible&&!visible(unit))continue;
     const p=bannerPoint(unit.x,unit.y);
     if(bounds&&(p.x<bounds.left-90||p.x>bounds.right+90||p.y<bounds.top-65||p.y>bounds.bottom+65))continue;
-    const bx=Math.floor(unit.x/cellSize),by=Math.floor(unit.y/cellSize),key=`${unit.team}:${bx}:${by}`;
+    const bx=Math.floor(unit.x/cellSize),by=Math.floor(unit.y/cellSize),key=cellKey(unit.team,bx,by);
     let bucket=buckets.get(key);
-    if(!bucket){bucket={index:buckets.size,team:unit.team,bx,by,count:0,x:0,y:0,id:unit.id??0,selected:false,height:0,members:options.includeMembers?[]:null,extremes:Array(8).fill(null),scores:Array(8).fill(-Infinity)};buckets.set(key,bucket);}
+    if(!bucket){bucket={index:buckets.size,team:unit.team,bx,by,count:0,x:0,y:0,id:unit.id??0,selected:false,height:0,members:options.includeMembers?[]:null,first:unit,extremes:null,scores:null};buckets.set(key,bucket);}
     bucket.members?.push(unit);
     bucket.height=Math.max(bucket.height,options.troopHeight?.(unit)??crestTroopHeights[unit.type]??35);
     bucket.count++;bucket.x+=unit.x;bucket.y+=unit.y;bucket.id=Math.min(bucket.id,unit.id??0);bucket.selected||=!!selected?.has(unit.id);
     // All points in one cell are at most linkDistance apart. Eight extremal
     // representatives bound the work between neighboring cells even when
     // thousands of overlapping troops share one square.
-    for(let k=0;k<8;k++){const direction=bannerDirections[k],score=unit.x*direction[0]+unit.y*direction[1];if(score>bucket.scores[k]){bucket.scores[k]=score;bucket.extremes[k]=unit;}}
+    if(bucket.count===1)continue;
+    if(bucket.count===2){
+      bucket.extremes=Array(8).fill(bucket.first);
+      bucket.scores=bannerDirections.map(d=>bucket.first.x*d[0]+bucket.first.y*d[1]);
+    }
+    for(let k=0;k<8;k++){
+      const direction=bannerDirections[k],score=unit.x*direction[0]+unit.y*direction[1];
+      if(score>bucket.scores[k]){bucket.scores[k]=score;bucket.extremes[k]=unit;}
+    }
   }
   const cells=[...buckets.values()],parents=cells.map((_,i)=>i);
   const find=i=>{while(parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i];}return i;};
@@ -40,9 +52,15 @@ export function collectFormationBanners(units,teams,options={}){
   for(const cell of cells){
     for(let dy=0;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
       if(dy===0&&dx<=0)continue;
-      const other=buckets.get(`${cell.team}:${cell.bx+dx}:${cell.by+dy}`);if(!other||find(cell.index)===find(other.index))continue;
+      const other=buckets.get(cellKey(cell.team,cell.bx+dx,cell.by+dy));if(!other||find(cell.index)===find(other.index))continue;
       let connected=false;
-      for(const a of cell.extremes){for(const b of other.extremes)if((a.x-b.x)**2+(a.y-b.y)**2<=distance2){connected=true;break;}if(connected)break;}
+      for(let i=0;i<(cell.extremes?8:1)&&!connected;i++){
+        const a=cell.extremes?cell.extremes[i]:cell.first;
+        for(let j=0;j<(other.extremes?8:1);j++){
+          const b=other.extremes?other.extremes[j]:other.first;
+          if((a.x-b.x)**2+(a.y-b.y)**2<=distance2){connected=true;break;}
+        }
+      }
       if(connected)join(cell.index,other.index);
     }
   }

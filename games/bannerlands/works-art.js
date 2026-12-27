@@ -1,4 +1,4 @@
-import {P,block,softShadow,timber,gate,bastion,roundWall,arcPoint,standard,stamp} from './site-art.js';
+import {P,block,softShadow,timber,gate,bastion,roundWall,arcPoint,standard,stamp,campfire} from './site-art.js';
 import {texture,surface} from './materials.js';
 import {line,oval,poly} from './city-art.js';
 
@@ -184,12 +184,23 @@ function armory(c,roofKind,mark,color){
   rail(c,-13,12,5,12,4,5);
   for(let i=0;i<3;i++)shield(c,...P(-10+i*6,12,5),i===1?'#9a342a':color,3.2);
   if(pikes)spears(c,1,11,4,18,mark==='halberds');
+  if(mark==='halberds')horns(c,-7,-22);
+  if(mark==='spikes')for(let i=0;i<5;i++){
+    const x=i*4-9,y=-35+i*2;
+    poly(c,[[x-1.6,y],[x,y-8],[x+1.4,y]],'#6d686a',ink,.72);
+    line(c,x-.33,y-5,x-.92,y-1,steel,.51);
+  }
 }
 function archery(c,roofKind,mark,color){
   longhouse(c,-4,-7,21,12,15,roofKind,{logs:true,open:true,pitch:9});
-  fabric(c,-15,-.6,22,9,15,'#307768');
+  const shade=mark==='scope'?'#993e32':mark==='waterwheel'?'#315579':mark==='antlers'?'#698243':'#307768';
+  fabric(c,-15,-.6,22,9,15,shade);
   rail(c,-14,13,-5,13,2,4.2);
   // Layered straw targets and fletching are visible even at low zoom.
+  if(mark==='scope'){
+    for(const x of [15,21])timber(c,[x,-1],[x,-14],1.36);
+    timber(c,[14,-8],[22,-8],1.22);target(c,18,-9,5.8);
+  }
   target(c,-9,10,5.1);target(c,3,12,5.9);target(c,15,6,6.6);
   const r=mark==='targets'?4:3;
   for(let i=0;i<r;i++){
@@ -199,10 +210,23 @@ function archery(c,roofKind,mark,color){
   }
   block(c,14,-10,0,6,5,6,'oak');
   if(mark==='waterwheel')wheel(c,-20,-4,9,true);
-  if(mark==='antlers')horns(c,7,-20);
+  if(mark==='antlers'){
+    // Split tines sit above the ridge like the rack of a stag.
+    for(const side of [-1,1])set(c,5,-25,1,()=>{
+      const horn=[[0,0],[4,-2],[9,-6],[12,-13],[11,-6],[16,-9],[10,-3],[3,1]];
+      poly(c,horn,'#e9ce94',ink,.69);
+      poly(c,[[3,-1],[5,-9],[6,-4],[9,-8],[7,-2]],'#d9c68a',ink,.53);
+    },side===-1);
+  }
   if(mark==='scope'){
-    for(let j=0;j<3;j++)line(c,-20+j*5,-3+j*2,-8+j*5,-18+j*2,ink,2.5);
-    target(c,19,-10,5.8);
+    // A roof-mounted arbalest. The cord and stock read against the clay.
+    timber(c,[3,-22],[3,-34],2.4);
+    const bow=[[-11,-31],[-4,-36],[3,-37],[10,-36],[17,-31]];
+    for(let i=0;i<4;i++)timber(c,bow[i],bow[i+1],2.3);
+    for(const end of [bow[0],bow[4]])segment(c,end,[3,-24],rim,1);
+    timber(c,[3,-23],[3,-40],2.15);
+    poly(c,[[.55,-39],[3,-45],[5.45,-39]],steel,ink,.73);
+    oval(c,3,-36,1.65,1.65,rim,ink,.72);
   }
 }
 function horse(c,x,y,brown){
@@ -219,6 +243,29 @@ function horse(c,x,y,brown){
   for(let i=0;i<6;i++)line(c,x-2,y-13+i*1.8,x-4.3,y-10+i*1.6,i%2?'#332322':'#64412d',.68);
   oval(c,x+1.6,y-11,.76,.82,ink);oval(c,x+5.4,y-6.7,.65,.51,ink);
 }
+function roseGate(c,x,y,scale){
+  set(c,x,y,scale,()=>{
+    softShadow(c,.2,.2,12,4);
+    for(const s of [-1,1]){
+      timber(c,[s*6,0],[s*6,-11],1.8);
+      timber(c,[s*6,-11],[0,-16],1.7);
+      timber(c,[s*6,-6],[s*3,-13],.82);
+    }
+    for(let j=-8;j<=8;j++){
+      const x=Math.sign(j)*Math.min(6,Math.abs(j)*1.6),y=-16+Math.abs(j)*1.62;
+      for(let k=0;k<3;k++){
+        const a=j*3.32+k*2,px=x+Math.cos(a)*1.4,py=y+Math.sin(a)*1.35;
+        oval(c,px,py,1.8,1.4,['#28422e','#486237','#85934b'][k],ink,.28);
+        line(c,px-.84,py-.4,px+.1,py-.73,'#b8bf61',.35);
+      }
+      if((j&1)===0){
+        oval(c,x,y,1.76,1.72,'#922935',ink,.43);
+        oval(c,x-.48,y-.52,1.3,1.14,'#e26665');
+        oval(c,x-.33,y-.39,.54,.54,'#ffe58c');
+      }
+    }
+  });
+}
 function stable(c,kind,mark,color){
   const pitch=mark==='falcon'?16:9;
   longhouse(c,-4,-6,24,16,15,kind,{open:true,wide:true,logs:true,pitch});
@@ -231,13 +278,16 @@ function stable(c,kind,mark,color){
   c.restore();
   horse(c,-12,6,true);horse(c,-2,10,false);
   rail(c,-12,13,12,13,4);rail(c,12,13,14,2,2);
-  if(mark==='garden')for(let j=0;j<25;j++)oval(c,-20+Math.sin(j)*5,5+Math.cos(j*.6)*3,1.76,1.6,j%4?'#416639':'#d36879');
+  if(mark==='garden')roseGate(c,-18,6,1.18);
   else if(mark==='targets')target(c,19,6,5.2);
   else if(mark==='shoe')block(c,14,-8,0,6,7,6,'wheat');
   else{
     spears(c,22,1,3,24);
-    standard(c,22,-21,6,10,{color});
-    if(mark==='bolt')poly(c,[[19,-19],[24,-20],[21,-16],[24,-16],[18,-10],[20,-15],[18,-15]],'#f3d780',ink,.5);
+    if(mark==='bolt'){
+      timber(c,[19,2],[19,-37],1.36);
+      standard(c,19,-35,12,19,{color:'#3f495c'});
+      poly(c,[[18,-33],[23,-33],[20,-28],[24,-28],[16,-20],[19,-26],[15,-26]],'#ffd577',ink,.58);
+    }else standard(c,22,-21,6,10,{color});
     if(mark==='falcon')bastion(c,-22,-2,5.8,23,true);
     if(mark==='claw')shield(c,-21,3,color);
   }
@@ -267,7 +317,10 @@ function foundry(c,kind,mark,color){
   }
   longhouse(c,-6,-3,14,21,14,kind,{masonry:true,pitch:7});
   if(!forge)crane(c,13,3,mark==='counterweight'||mark==='beacon');
-  if(mark==='beacon')bastion(c,-20,-2,5.4,26,true);
+  if(mark==='beacon'){
+    bastion(c,-19,-1,6.7,32,false);
+    set(c,-19,-34,.55,()=>campfire(c,0,false));
+  }
   if(mark==='counterweight'){
     for(let i=0;i<3;i++)oval(c,18+i*3,4-(i%2)*3,3,2.9,'#766b62',ink,.72);
     spears(c,-19,-5,4,23);
@@ -295,9 +348,17 @@ function horns(c,x,y){
 function lodge(c,material,mark,color){
   const snow=mark==='wolf';
   if(mark==='spears')spears(c,20,0,5,31);
-  if(mark==='reeds')for(let j=0;j<13;j++){
-    const x=-22+Math.cos(j*2)*5,y=Math.sin(j)*3;
-    line(c,x,y,x+Math.sin(j)*1.3,y-12+j%5,'#758540',1.2);
+  if(mark==='axes'){
+    // A spar and reefed, two-tone sail at the boathouse.
+    timber(c,[-24,0],[-24,-37.2],1.78);
+    timber(c,[-24,-36],[-20,-39],1.43);
+    timber(c,[-30,-32],[-10,-38],1.49);
+    for(let i=0;i<5;i++){
+      const u=-29+i*3.5,v=-31-i;
+      stripe(c,[[u,v],[u+3.5,v-1],[u+4,v+12],[u+2,v+17],[u-1.5,v+14]],i%2?'#91342a':'#eee1b8');
+    }
+    oval(c,-20,-39,1,1,rim,ink,.5);
+    timber(c,[-27,1],[-24,-7],1.22);
   }
   longhouse(c,-2,-4,25,18,snow?20:16,material,{logs:!snow,masonry:snow,pitch:mark==='prow'?16:12,snow});
   if(mark==='prow')for(const s of [-1,1]){
@@ -310,7 +371,7 @@ function lodge(c,material,mark,color){
     for(const side of [-1,1])blade(c,-9,-11,side,mark==='axes');
     shield(c,-9,-10,color,4.1);
   }
-  if(mark==='claw'||mark==='reeds')horns(c,15,-14);
+  if(mark==='claw')horns(c,15,-14);
   if(snow)bastion(c,-20,-1,7.2,24,true);
   for(let i=0;i<3;i++){
     const x=-14+6*i,y=4+3*i;
@@ -320,6 +381,26 @@ function lodge(c,material,mark,color){
     }else if(i===1)block(c,4,11,0,5.6,6,6,'oak');
   }
   if(mark==='claw')for(const i of [-3,0,3])line(c,i-10,-17,i-14,-10,'#e3d1a9',1.4);
+  if(mark==='reeds'){
+    for(let j=0;j<21;j++){
+      const x=-21+Math.cos(j*2)*5,y=2+Math.sin(j)*2;
+      const tip=[x+Math.sin(j)*3,y-18+j%8];
+      line(c,x,y,...tip,j%2?'#485426':'#a4aa51',.76);
+      if(j%3===0){
+        line(c,...tip,tip[0]-.5,tip[1]-3,'#623a23',1.62);
+        line(c,tip[0]-.35,tip[1],tip[0]-.8,tip[1]-3,'#dfa550',.63);
+      }
+    }
+    // A dugout is beached beside the reeds.
+    set(c,-9,8,.91,()=>{
+      c.rotate(.4);softShadow(c,2,0,15,3.5);
+      surface(c,[[-14,-6],[-6,-1],[9,-2],[15,-6],[10,1],[-7,2]],'oak',.15,ink,.68,[-14,-6],[15,-6],[-14,2]);
+      poly(c,[[-14,-6],[-4,-7],[9,-6],[15,-6],[8,-2],[-6,-1]],'#35281c','#d8995a',1);
+      for(const x of [-5,4])timber(c,[x,-2],[x+1,-6],1.5);
+      timber(c,[2,1],[11,-11],1.2);
+      poly(c,[[8,-10],[12,-15],[15,-13],[11,-8]],'#a65e34',ink,.5);
+    });
+  }
   if(mark==='spears'){rail(c,-14,11,11,11,5);spears(c,-11,3,4,19);}
 }
 function guild(c,material,mark,color){
@@ -399,7 +480,10 @@ function camp(c,kind,mark,color){
   const giant=mark==='skull';
   if(!giant)marquee(c,-12,-6,10,mark==='siege'?23:18,color,'lime');
   marquee(c,giant?0:7,-3,giant?22:14,giant?39:29,color,kind);
-  if(mark==='siege')marquee(c,-7,8,9,18,color,'lime');
+  if(mark==='siege'){
+    marquee(c,-7,5,9,18,color,'lime');
+    set(c,13,5,.79,()=>{block(c,0,0,0,8,6,6,'oak');wheel(c,1,-3,6);});
+  }
   if(mark==='spears')spears(c,-15,4,6,25);
   if(mark==='drums'){
     for(let j=0;j<2;j++)set(c,-16+9*j,3+j*4,1,()=>{
@@ -413,7 +497,7 @@ function court(c,kind,mark,color){
   marquee(c,0,-6,17,32,rose?'#37674c':'#b54d29','lime');
   for(const s of [-1,1]){
     if(rose){
-      for(let j=0;j<24;j++)oval(c,s*17+Math.sin(j)*5,4+Math.cos(j*.67)*2,1.7,1.9,j%4?'#4f7938':'#be5b63');
+      roseGate(c,s*17,4,.97);
     }else spears(c,s*18,3,3,mark==='lances'?30:17);
   }
   if(mark==='sun')wheel(c,0,-20,6.2,true);
@@ -454,7 +538,8 @@ trades.watch=watch;
 export function worksBounds(type,level=1){
   const plan=Object.hasOwn(plans,type)&&plans[type];if(!plan)return null;
   const size=type==='tower'?[46,66+level*5]:type==='dragonspire'?[80,94]:
-    ['barracks','range','spear_camp','warband_camp'].includes(type)?[61,57]:[73,70];
+    type==='falcon_roost'?[73,84]:['dragonfire_foundry','stormbreaker_forge'].includes(type)?[73,81]:
+    type==='dreadfort_yard'?[73,75]:['barracks','range','spear_camp','warband_camp'].includes(type)?[61,57]:[73,70];
   return {drawWidth:size[0],drawHeight:size[1]};
 }
 function bake(type,team,level){

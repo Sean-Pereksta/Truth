@@ -56,7 +56,7 @@ export class TurnArt{
     this.used+=bytes;sheet.loading=true;
     this.sheets.set(id,sheet);
     sheet.ready=this.load(data.src).then(async img=>{
-      if(img.width!==data.w||img.height!==data.h)throw Error('Invalid turn sheet: '+id);
+      if(img.width!==data.w||img.height!==data.h){img.close?.();throw Error('Invalid turn sheet: '+id);}
       let next=img;
       if(compact){
         try{
@@ -65,8 +65,8 @@ export class TurnArt{
         }catch{
           next=document.createElement('canvas');next.width=width;next.height=height;
           next.getContext('2d').drawImage(img,0,0,width,height);
-        }
-      }else if(globalThis.createImageBitmap){
+        }finally{img.close?.();}
+      }else if(globalThis.createImageBitmap&&!(globalThis.ImageBitmap&&img instanceof ImageBitmap)){
         try{next=await globalThis.createImageBitmap(img);}catch{/* Use the decoded image directly. */}
       }
       this.used-=sheet.bytes;

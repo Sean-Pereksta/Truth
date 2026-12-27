@@ -173,20 +173,25 @@ function stagePose(artist,sheet,key,pixels,color,worn,sw,sh,ax,ay){
   const {width:w,height:h}=pixels;
   if(color!==null)tintLevyPixels(pixels.data,w,h,color,worn);
   const palette=artist.palette,page=palette.allocate(w,h),x=page.x,y=page.y;
-  // Reading a page while adding the next pose forces a full-page copy on
-  // software compositors. Stage this tick's new poses on small reusable
-  // canvases, then upload the batch once, before the following draw pass.
-  const stage=artist.pool.pop()||document.createElement('canvas');
-  if(stage.width<w||stage.height<h||stage.height===150){
-    stage.width=Math.ceil(w/32)*32;stage.height=Math.ceil(h/32)*32;
+  const cell={page,x,y,w,h,sw,sh,ax,ay,stage:null,key,sheet,pixels:null};
+  if(artist.packing){
+    page.ctx.putImageData(pixels,x,y);
+  }else{
+    // Reading a page while adding the next pose forces a full-page copy on
+    // software compositors. Stage this tick's new poses on small reusable
+    // canvases, then upload the batch once, before the following draw pass.
+    const stage=artist.pool.pop()||document.createElement('canvas');
+    if(stage.width<w||stage.height<h||stage.height===150){
+      stage.width=Math.ceil(w/32)*32;stage.height=Math.ceil(h/32)*32;
+    }
+    const staging=stage.getContext('2d');
+    // Clear the previous pose's edge pixels before resampling this scratch
+    // canvas at a fractional camera zoom.
+    staging.clearRect(0,0,w+1,h+1);
+    staging.putImageData(pixels,0,0);
+    cell.stage=stage;cell.pixels=pixels;
+    artist.pending.push(cell);
   }
-  const staging=stage.getContext('2d');
-  // Clear the previous pose's edge pixels before resampling this scratch
-  // canvas at a fractional camera zoom.
-  staging.clearRect(0,0,w+1,h+1);
-  staging.putImageData(pixels,0,0);
-  const cell={page,x,y,w,h,sw,sh,ax,ay,stage,key,sheet,pixels};
-  artist.pending.push(cell);
   sheet.cache.set(key,cell);
   page.entries.push([sheet.cache,key]);
   page.x+=w+2;page.line=Math.max(page.line,h);page.last=++palette.clock;
@@ -246,7 +251,7 @@ export class LevyRenderer{
   constructor(load,palette){
     this.load=load;this.palette=palette;
     this.sheets=new Map();
-    this.trails=[];this.pending=[];this.pool=[];
+    this.trails=[];this.pending=[];this.pool=[];this.packing=false;
     this.footfalls=new WeakMap();
     this.uniforms=new Set();this.uniformBytes=0;
     this.lastFolkKey=new WeakMap();this.bakeBudget=9;
@@ -261,7 +266,8 @@ export class LevyRenderer{
     }
     const sheet={...levySheets[kit],kit,cache:new Map(),sx:1,sy:1};
     sheet.ready=this.load(sheet.src).then(async img=>{
-      if(img.width!==sheet.w||img.height!==sheet.h)throw Error('Invalid levy artwork: '+kit);
+      if(img.width!==sheet.w||img.height!==sheet.h){img.close?.();throw Error('Invalid levy artwork: '+kit);}
+      if(globalThis.ImageBitmap&&img instanceof ImageBitmap){sheet.img=img;return;}
       // Keep a decoded frame source, even on browsers that otherwise decode
       // a large WebP again on every cropped readback.
       try{sheet.img=await globalThis.createImageBitmap(img);}catch{sheet.img=img;}
@@ -280,8 +286,7 @@ export class LevyRenderer{
     }
     await Promise.all([...selected].map(kit=>this.request(kit).ready));
   }
-  draw(renderer,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY,motion,sigil){
-    const kit=levyKit(u,sigil);
+  prepare(renderer,u,g,color,direction,moving,windup,phase,motion,sigil,kit=levyKit(u,sigil)){
     if(!kit)return false;
     let sheet=this.request(kit);
     if(!sheet.img&&Array.isArray(sets[u.type]))sheet=this.sheets.get(sets[u.type][0])||sheet;
@@ -326,8 +331,17 @@ export class LevyRenderer{
     const f=sheet.procedural?
       northernPose(this,sheet,u,frame,frame>=CUT?(motion?.action??angle*2)*2:motion?.step??angle*4,rgb,divisor,worn):
       tint(this,sheet,index,rgb,divisor,worn);
+    return {f,scale,mounted,aflame};
+  }
+  paint(c,{f,scale},p,hitX=0,hitY=0){
     c.drawImage(f.stage||f.page.canvas,f.stage?0:f.x,f.stage?0:f.y,f.w,f.h,p.x+hitX-f.ax*scale,p.y+hitY-f.ay*scale,f.sw*scale,f.sh*scale);
-    if(!reduced&&!aflame&&u.hp>0&&renderer.directionalDisplayScale>=.95){
+  }
+  draw(renderer,c,u,g,color,p,direction,moving,windup,phase,hitX,hitY,motion,sigil){
+    const sprite=this.prepare(renderer,u,g,color,direction,moving,windup,phase,motion,sigil);
+    if(!sprite)return false;
+    const {aflame,mounted}=sprite;
+    this.paint(c,sprite,p,hitX,hitY);
+    if(!renderer.lowDetail&&!aflame&&u.hp>0&&renderer.directionalDisplayScale>=.95){
       if(moving&&u.onWall==null)this.track(renderer,u,g,p,mounted,phase);
       if(u.hitVisual)this.sparks(c,u,g,p,mounted);
     }
