@@ -3,7 +3,7 @@
 export const HZ = 60;
 const CAPACITY = 8, GOAL = 15, ROUND = 300 * HZ, INTERMISSION = 8 * HZ;
 const SIZE = 40, RADIUS = 0.35, EDGE = SIZE / 2 - RADIUS;
-const MAGAZINE = 30, RELOAD = Math.round(1.8 * HZ), RESPAWN = 3 * HZ;
+const MAGS = [12, 30, 30], RELOAD = Math.round(1.8 * HZ), RESPAWN = 3 * HZ;
 // Use the same dimensions as the Godot cargo container and crate meshes.
 const cargo = (x, z, alongZ = false) => ({ x, z, w: alongZ ? 2.65 : 6.5, d: alongZ ? 6.5 : 2.65, h: 2.9 });
 const crate = (x, z, stacked = true) => ({ x, z, w: 2, d: 2, h: stacked ? 2.62 : 1.31 });
@@ -39,9 +39,19 @@ function inside(p, wall) {
 
 function move(p, input, walls) {
   const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
-  const step = 6 / HZ / Math.max(1, Math.hypot(input.x, input.z));
-  const dx = (c * input.x + s * input.z) * step;
-  const dz = (c * input.z - s * input.x) * step;
+  const running = input.sprint && input.z < -0.1 && !input.low;
+  if (input.low && p.running && !p.slideLock && !p.air && input.z < -0.1) {
+    p.slide = 33;
+    p.slideLock = HZ;
+    p.slideYaw = p.yaw;
+  }
+  if (!input.low) p.slide = 0;
+  p.low = input.low;
+  p.running = running;
+  const speed = p.slide ? 7 + 5 * p.slide / 33 : p.low ? 3 : running ? (input.tactical ? 10 : 8.5) : 6;
+  const step = speed / HZ / Math.max(1, Math.hypot(input.x, input.z));
+  const dx = p.slide ? -Math.sin(p.slideYaw) * speed / HZ : (c * input.x + s * input.z) * step;
+  const dz = p.slide ? -Math.cos(p.slideYaw) * speed / HZ : (c * input.z - s * input.x) * step;
   // Resolve each axis independently so a runner can slide along a wall.
   p.x = Math.max(-EDGE, Math.min(EDGE, p.x + dx));
   for (const wall of walls) if (inside(p, wall)) p.x = dx > 0 ? wall.left : wall.right;
@@ -69,22 +79,22 @@ function rayDistance(origin, direction, x, z, w, d, h) {
 
 function fire(p, players, boxes, mode) {
   p.shot++;
-  p.cooldown = Math.ceil(0.14 * HZ);
+  p.cooldown = [14, 9, 7][p.weapon];
   if (--p.ammo === 0) p.reload = RELOAD;
-  const origin = [p.x, 1.6, p.z], horizontal = Math.cos(p.pitch);
+  const origin = [p.x, p.y + (p.low ? 1 : 1.6), p.z], horizontal = Math.cos(p.pitch);
   const direction = [-Math.sin(p.yaw) * horizontal, Math.sin(p.pitch), -Math.cos(p.yaw) * horizontal];
   let best = Infinity, target;
   for (const b of boxes)
     best = Math.min(best, rayDistance(origin, direction, b.x, b.z, b.w, b.d, b.h));
   for (const other of players) {
     if (other === p || !other.hp) continue;
-    const distance = rayDistance(origin, direction, other.x, other.z, 2 * RADIUS, 2 * RADIUS, 1.8);
+    const distance = rayDistance([origin[0], origin[1] - other.y, origin[2]], direction, other.x, other.z, 2 * RADIUS, 2 * RADIUS, other.low ? 1.2 : 1.8);
     if (distance < best) { target = other; best = distance; }
   }
   // Teammates stop a shot without taking damage or awarding a hit.
   if (!target || (p.team && target.team === p.team)) return false;
   p.hit++;
-  target.hp = mode === 'oneshot' ? 0 : Math.max(0, target.hp - 25);
+  target.hp = mode === 'oneshot' ? 0 : Math.max(0, target.hp - [34, 25, 20][p.weapon]);
   if (target.hp) return false;
   target.deaths++;
   target.respawn = RESPAWN;
@@ -101,6 +111,8 @@ export class Arena {
   phase = 'waiting';
   mode = 'ffa';
   scores = [0, 0];
+  countdown = 0;
+  loadBudget = 0;
   remaining = ROUND;
   winner = '';
   level = maps[0];
@@ -143,7 +155,7 @@ export class Arena {
       joinable: this.phase !== 'finished' && this.players.size < CAPACITY };
   }
 
-  join(name) {
+  join(name, waitForRender = false) {
     if (!this.status().joinable) return null;
     const id = this.nextId++;
     const clean = typeof name === 'string' ? name.replace(/[\p{Cc}\p{Cf}\p{Cs}<>\[\]]/gu, '').trim() : '';
@@ -152,7 +164,7 @@ export class Arena {
     const taken = new Set([...this.players.values()].map(p => p.name.toLowerCase()));
     let display = base;
     for (let n = 2; taken.has(display.toLowerCase()); n++) display = base + ' #' + n;
-    const p = { id, name: display, vote: '', team: '',
+    const p = { id, waitForRender, name: display, vote: '', team: '',
       shot: 0, hit: 0, seq: 0, spawn: 0, kills: 0, deaths: 0 };
     this.players.set(id, p);
     this.balanceTeams();
@@ -176,11 +188,14 @@ export class Arena {
       if (nearest > best) { p.x = x; p.z = z; best = nearest; }
     }
     Object.assign(p, { hp: 100, yaw: Math.atan2(p.x, p.z), pitch: 0, spawn: p.spawn + 1,
-      ammo: MAGAZINE, respawn: 0, reload: 0, cooldown: 0, input: null, tap: false, reloadTap: false });
+      weapon: 1, magazines: [...MAGS], ammo: MAGS[1], low: false, running: false,
+      slide: 0, slideLock: 0, air: 0, y: 0, jumpTap: false, respawn: 0, reload: 0, cooldown: 0, input: null, tap: false, reloadTap: false });
   }
 
   reset(level = null) {
     this.phase = level ? 'playing' : 'waiting';
+    this.countdown = level ? 3 * HZ : 0;
+    this.loadBudget = level ? 20 * HZ : 0;
     this.level = level ?? maps[0];
     this.walls = wallsFor(this.level);
     this.remaining = ROUND;
@@ -188,6 +203,7 @@ export class Arena {
     this.scores = [0, 0];
     if (!level) this.balanceTeams();
     for (const p of this.players.values()) {
+      p.loading = !!level && p.waitForRender;
       p.hp = p.kills = p.deaths = 0;
       p.vote = '';
     }
@@ -216,13 +232,17 @@ export class Arena {
     }
     if (data?.type !== 'input' || ![data.x, data.z, data.yaw, data.pitch].every(Number.isFinite) ||
         Math.abs(data.x) > 1.001 || Math.abs(data.z) > 1.001) return false;
-    if (p.hp && this.phase === 'playing') {
+    if (p.loading && data.rendered === p.spawn) p.loading = false;
+    if (p.hp && this.phase === 'playing' && !this.countdown) {
       // A quick press and release can arrive together over a tunnel.
+      p.jumpTap ||= data.jump === true;
       p.tap ||= data.fire === true;
       p.reloadTap ||= data.reload === true;
       p.input = { x: data.x, z: data.z, yaw: data.yaw % (2 * Math.PI),
         pitch: Math.max(-Math.PI/2, Math.min(Math.PI/2, data.pitch)),
         seq: Number.isSafeInteger(data.seq) ? data.seq : 0,
+        low: data.low === true, sprint: data.sprint === true, tactical: data.tactical === true,
+        weapon: [0, 1, 2].includes(data.weapon) ? data.weapon : p.weapon,
         fire: data.fire === true, ttl: HZ / 4 };
     }
     return true;
@@ -230,6 +250,12 @@ export class Arena {
 
   step() {
     if (this.phase === 'waiting') return;
+    // Give browsers a bounded first-frame warmup, independent of game time.
+    if (this.loadBudget) {
+      if ([...this.players.values()].some(p => p.loading)) { this.loadBudget--; return; }
+      this.loadBudget = 0;
+    }
+    if (this.countdown) { this.countdown--; return; }
     if (this.phase === 'finished') {
       if (--this.remaining === 0) this.reset();
       return;
@@ -240,14 +266,29 @@ export class Arena {
         continue;
       }
       if (p.cooldown) p.cooldown--;
-      if (p.reload && --p.reload === 0) p.ammo = MAGAZINE;
+      if (p.reload && --p.reload === 0) p.ammo = MAGS[p.weapon];
+      if (p.slideLock) p.slideLock--;
+      if (p.slide) p.slide--;
+      if (p.jumpTap && !p.air && !p.input?.low) p.air = 36;
+      p.jumpTap = false;
+      if (p.air) {
+        const t = --p.air / 36;
+        p.y = 4 * t * (1 - t);
+      }
       if (!p.input) continue;
       const input = p.input;
+      if (input.weapon !== p.weapon) {
+        p.magazines[p.weapon] = p.ammo;
+        p.weapon = input.weapon;
+        p.ammo = p.magazines[p.weapon];
+        p.reload = p.ammo ? 0 : RELOAD;
+        p.cooldown = Math.max(p.cooldown, 10);
+      }
       p.yaw = input.yaw;
       p.pitch = input.pitch;
       p.seq = input.seq;
       move(p, input, this.walls);
-      if (p.reloadTap && p.ammo < MAGAZINE && !p.reload) p.reload = RELOAD;
+      if (p.reloadTap && p.ammo < MAGS[p.weapon] && !p.reload) p.reload = RELOAD;
       p.reloadTap = false;
     }
     // Process fire after all players have moved to the same simulation tick.
@@ -260,7 +301,7 @@ export class Arena {
         if (points >= GOAL) { reachedGoal = true; break; }
       }
       p.tap = false;
-      if (--p.input.ttl === 0) p.input = null;
+      if (--p.input.ttl === 0) { p.input = null; p.running = false; p.slide = 0; }
     }
     if (--this.remaining > 0 && !reachedGoal) return;
     this.phase = 'finished';
@@ -275,12 +316,13 @@ export class Arena {
   }
 
   state() {
-    return { type: 'state', phase: this.phase, time: Math.ceil(this.remaining / HZ), winner: this.winner,
+    return { type: 'state', preparing: this.loadBudget > 0 && [...this.players.values()].some(p => p.loading), countdown: Math.ceil(this.countdown / HZ), phase: this.phase, time: Math.ceil(this.remaining / HZ), winner: this.winner,
       mode: this.mode, scores: [...this.scores],
       leaderId: this.leaderId, map: (this.phase === 'waiting' ? this.selectedMap() : this.level).id,
       players: [...this.players.values()].map(p => ({
         id: p.id, name: p.name, team: p.team, vote: p.vote,
-        x: round(p.x), y: 0, z: round(p.z), yaw: round(p.yaw), pitch: round(p.pitch),
+        weapon: p.weapon, low: p.low, slide: p.slide, running: p.running,
+        x: round(p.x), y: round(p.y), z: round(p.z), yaw: round(p.yaw), pitch: round(p.pitch),
         hp: p.hp, kills: p.kills, deaths: p.deaths, spawn: p.spawn, respawn: round(p.respawn / HZ),
         shot: p.shot, hit: p.hit, ammo: p.ammo, reload: round(p.reload / HZ), seq: p.seq
       })) };

@@ -31,6 +31,7 @@ test('only the lobby leader chooses a valid mode, retained until the room emptie
   a.input(2, mode('oneshot'));
   assert.deepEqual(teams(a), ['', '']);
   a.input(2, start);
+  if (a.countdown) advance(a, a.countdown);
   a.input(2, mode('ffa'));
   assert.equal(a.state().mode, 'oneshot');
   a.leave(3);
@@ -45,6 +46,7 @@ test('one shot kills from full health, with individual scoring and respawn', () 
   a.join('Jay'); a.join('Guest');
   a.input(1, mode('oneshot'));
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   const [p, q] = a.players.values();
   Object.assign(q, { x: p.x, z: p.z - 4 });
   advance(a, 1, { fire: true });
@@ -62,6 +64,7 @@ test('friendly fire is blocked, late joins balance sides and points survive a ch
   a.join('Jay'); a.join('Guest'); a.join('Ally');
   a.input(1, mode('tdm'));
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   const [p, q, r] = a.players.values();
   Object.assign(r, { x: p.x, z: p.z - 2 });
   Object.assign(q, { x: p.x, z: p.z - 4 });
@@ -90,6 +93,7 @@ test('team rounds end at 15 combined kills or a tie on time', () => {
   for (let i = 1; i <= 4; i++) a.join('Player ' + i);
   a.input(1, mode('tdm'));
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   const [target, shooter, , ally] = a.players.values();
   a.scores[1] = ally.kills = 14;
   Object.assign(shooter, { x: -17, z: 4 });
@@ -99,6 +103,7 @@ test('team rounds end at 15 combined kills or a tie on time', () => {
   assert.deepEqual([a.phase, shooter.kills, a.state().scores, a.winner], ['finished', 1, [0, 15], 'Blue team']);
   advance(a, 8 * HZ);
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   advance(a, 300 * HZ);
   assert.deepEqual([a.phase, a.winner], ['finished', '']);
 });
@@ -109,6 +114,7 @@ test('the first joiner starts a round with at least two seats; leaving hands off
   assert.equal(welcome.size, 40);
   assert.equal(a.state().leaderId, 1);
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   assert.equal(a.status().phase, 'waiting');
   a.join('Two');
   a.input(2, { ...start, leaderId: 2 });
@@ -119,6 +125,7 @@ test('the first joiner starts a round with at least two seats; leaving hands off
   assert.equal(a.state().leaderId, 2);
   a.input(2, vote('crossdock'));
   a.input(2, start);
+  if (a.countdown) advance(a, a.countdown);
   assert.equal(a.phase, 'playing');
   for (let i = 4; i <= 9; i++) assert.equal(a.join('Guest ' + i).id, i);
   assert.deepEqual(a.status(), { capacity: 8, joinable: false, phase: 'playing', players: 8 });
@@ -135,6 +142,7 @@ test('the first joiner starts a round with at least two seats; leaving hands off
   a.join('New guest');
   assert.equal(a.phase, 'waiting');
   a.input(3, start);
+  if (a.countdown) advance(a, a.countdown);
   assert.equal(a.phase, 'playing');
 });
 
@@ -156,9 +164,10 @@ test('one vote per player, majority wins, leader breaks ties, then map order', (
   a.leave(2);
   assert.equal(a.state().map, 'crossdock');
   a.input(1, { ...start, map: 'yard' });
-  advance(a, HZ);
+  advance(a, 4 * HZ);
   a.input(1, vote('yard'));
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   assert.deepEqual([a.state().map, a.state().time], ['crossdock', 299]);
   assert.ok(a.state().players.every(p => p.vote === ''));
 });
@@ -175,6 +184,7 @@ test('three selectable cargo layouts have eight unobstructed spawns and distinct
     for (let i = 2; i <= 8; i++) a.join('Guest ' + i);
     a.input(1, vote(id));
     a.input(1, start);
+    if (a.countdown) advance(a, a.countdown);
     assert.equal(a.state().map, id);
     assert.ok(!('boxes' in a.state()) && !('maps' in a.state()));
     const map = welcome.maps.find(m => m.id === id);
@@ -199,6 +209,7 @@ test('local input is speed-limited, expires, collides and cannot award points', 
   a.join('Jay');
   a.join('Rival');
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   const p = a.players.get(1);
   assert.equal(a.input(1, { ...neutral, yaw: Infinity }), false);
   assert.equal(a.input(1, { ...neutral, x: 999 }), false);
@@ -220,6 +231,7 @@ test('duplicate names are distinct and a coalesced tap still fires once', () => 
   const a = new Arena();
   a.join('Jay'); a.join('Jay'); a.join('Jay');
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   assert.deepEqual(a.state().players.map(p => p.name), ['Jay', 'Jay #2', 'Jay #3']);
   a.input(1, { ...neutral, fire: true });
   a.input(1, { ...neutral, fire: false });
@@ -235,6 +247,7 @@ test('cover blocks hits, low crates allow clear shots, nearest living player tak
   const a = new Arena();
   a.join('Jay'); a.join('Two'); a.join('Three');
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   const [p, q, r] = a.players.values();
   Object.assign(q, { x: 5, z: 0 });
   Object.assign(r, { x: 6, z: 0 });
@@ -258,6 +271,7 @@ test('automatic reload, victory, timed tie and intermission return to voting', (
   a.join('Jay'); a.join('Rival');
   a.input(1, vote('yard'));
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   const [p, q] = a.players.values();
   advance(a, 262, { fire: true, pitch: 1 });
   assert.deepEqual([p.ammo, p.shot, a.state().players[0].reload], [0, 30, 1.8]);
@@ -272,12 +286,83 @@ test('automatic reload, victory, timed tie and intermission return to voting', (
   advance(a, 8 * HZ - 1);
   assert.equal(a.phase, 'finished');
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   advance(a, 1);
   assert.deepEqual([a.phase, a.state().time, p.kills, q.hp], ['waiting', 300, 0, 100]);
   assert.ok(a.state().players.every(p => p.vote === ''));
   assert.equal(a.state().map, 'pier17');
   a.input(1, start);
+  if (a.countdown) advance(a, a.countdown);
   advance(a, HZ * 300);
   assert.equal(a.phase, 'finished');
   assert.equal(a.winner, '');
+});
+
+test('shared countdown locks movement, weapons, damage and the match clock', () => {
+  const a = new Arena();
+  a.join('A'); a.join('B');
+  a.input(1, start);
+  const p = a.players.get(1);
+  for (const remaining of [3, 2, 1]) {
+    assert.equal(a.state().countdown, remaining);
+    advance(a, HZ, { fire: true, weapon: 0, x: 1, jump: true });
+    assert.deepEqual([p.x, p.y, p.shot, p.weapon, a.remaining], [-17, 0, 0, 1, 300 * HZ]);
+  }
+  assert.equal(a.state().countdown, 0);
+  a.step();
+  assert.equal(p.shot, 0);
+  advance(a, 1, { x: 1, fire: true });
+  assert.equal(p.shot, 1);
+  assert.ok(p.x > -17);
+});
+
+test('sprint into a slide, crouch below a shot and keep separate magazines', () => {
+  const a = new Arena();
+  a.join('A'); a.join('B');
+  a.input(1, start);
+  advance(a, 3 * HZ);
+  const [p, q] = a.players.values();
+  advance(a, 6, { z: -1, sprint: true });
+  assert.ok(Math.abs(p.z + .85) < .001);
+  advance(a, 1, { z: -1, low: true });
+  assert.ok(p.slide > 0 && p.low);
+  Object.assign(q, { x: p.x, z: p.z + 3 });
+  a.input(2, { ...neutral, fire: true });
+  a.step();
+  assert.equal(p.hp, 100);
+  advance(a, 35, { low: true });
+  assert.equal(p.slide, 0);
+  advance(a, 1, { jump: true, weapon: 0 });
+  assert.ok(p.y > 0 && !p.low);
+  assert.equal(p.ammo, 12);
+  advance(a, 10, { weapon: 0, fire: true });
+  assert.equal(p.ammo, 11);
+  advance(a, 1, { weapon: 2 });
+  assert.equal(p.ammo, 30);
+  advance(a, 1, { weapon: 0 });
+  assert.equal(p.ammo, 11);
+  advance(a, 1, { weapon: 900, low: 'false' });
+  assert.equal(p.weapon, 0);
+  assert.equal(p.low, false);
+});
+
+test('browser warmup waits for the current spawn and cannot stall the room indefinitely', () => {
+  const a = new Arena();
+  a.join('A', true); a.join('B', true);
+  a.input(1, start);
+  a.input(1, { ...neutral, rendered: 2 });
+  a.input(2, { ...neutral, rendered: 1 });
+  advance(a, 5 * HZ);
+  assert.equal(a.state().preparing, true);
+  assert.equal(a.state().countdown, 3);
+  a.input(2, { ...neutral, rendered: 2 });
+  advance(a, HZ);
+  assert.equal(a.state().preparing, false);
+  assert.equal(a.state().countdown, 2);
+  a.leave(2);
+  a.join('C', true);
+  a.input(1, start);
+  advance(a, 23 * HZ);
+  assert.equal(a.state().countdown, 0);
+  assert.equal(a.remaining, 300 * HZ);
 });
