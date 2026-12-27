@@ -1826,25 +1826,87 @@ export class Renderer{
     }
     return markers;
   }
-  allianceMark(c,p,team,rider){
+  // Avoid switching textures twice per soldier at army zoom. Add space
+  // for the alliance mark around the original crop while preserving its
+  // source pixels, world dimensions and foot anchor.
+  rankWithMark(sprite,team,rider){
+    const {f,scale}=sprite;
+    if(!f||f.stage||!f.page||f.sheet.cache.get(f.key)!==f)return null;
+    const a=this.markedRanks;
+    const old=a.cells.get(f),disk=this.teamDisk(team,rider);
+    if(old&&old.disk===disk&&old.scale===scale)return old;
+    if(a.budget<=0||a.full)return null;
+    const sx=f.sw*scale/f.w,sy=f.sh*scale/f.h;
+    const ax=f.ax*scale,ay=f.ay*scale;
+    const left=Math.max(0,Math.ceil((12-ax)/sx));
+    const top=Math.max(0,Math.ceil((3-ay)/sy));
+    const w=left+Math.max(f.w,Math.ceil((ax+12)/sx));
+    const h=top+Math.max(f.h,Math.ceil((ay+7)/sy));
+    if(w>128||h>128)return null;
+    if(a.x+w>=a.image.width){a.x=1;a.y+=a.row+2;a.row=0;}
+    if(a.y+h>=a.image.height){a.full=true;return null;}
+    const {ctx,x,y}=a,dx=left*sx+ax,dy=top*sy+ay;
+    ctx.drawImage(disk,x+(dx-12)/sx,y+(dy-3)/sy,24/sx,10/sy);
+    ctx.drawImage(f.page.canvas,f.x,f.y,f.w,f.h,x+left,y+top,f.w,f.h);
+    const cell={image:a.image,x,y,w,h,dx,dy,width:w*sx,height:h*sy,scale,disk};
+    a.x+=w+2;a.row=Math.max(a.row,h);a.budget--;a.cells.set(f,cell);
+    return cell;
+  }
+  repeatingRanks(items){
+    // A melee can have a different kit, heading or strike for nearly every
+    // soldier. Stop counting once a single page is unlikely to hold them.
+    const cells=new Set();
+    let soldiers=0;
+    for(const it of items){
+      const frame=it.sample?.sprite?.f;
+      if(!frame)continue;
+      soldiers++;
+      cells.add(frame);
+      if(cells.size>384)return false;
+    }
+    return soldiers>=220&&soldiers>=cells.size*3;
+  }
+  prepareMarks(items,g){
+    // Populate only after uniform uploads finish. Recycle a single 4 MiB
+    // page between frames and draw separate layers while it fills.
+    let a=this.markedRanks;
+    if(!a||a.full){
+      const image=a?.image||makeCanvas(1024,1024);
+      const ctx=image.getContext('2d');
+      ctx.clearRect(0,0,image.width,image.height);
+      a=this.markedRanks={image,ctx,cells:new WeakMap(),x:1,y:1,row:0,full:false};
+    }
+    a.budget=16;
+    for(const it of items){
+      const sample=it.sample,u=it.obj;
+      if(!sample?.sprite||sample.sailing||sample.buildingCanoe||u.elite||u.saltwindSprintUntil>g.time)continue;
+      // Selection rings, hoof dust and hit reactions must retain their
+      // own ordering and offsets relative to the ground.
+      if(sample.mounted&&(u.charging||u.momentum>.28))continue;
+      const pose=sample.pose;
+      if(pose&&(pose.crossbow?pose.dx||pose.dy:pose.hitX||pose.hitY))continue;
+      sample.alliancePose=this.rankWithMark(sample.sprite,g.teams[u.team],sample.cavalry);
+    }
+  }
+  drawDisk(c,x,y,ground,color,rider){
+    c.globalAlpha=.55;ellipse(c,x,y,rider?11:8,rider?5:3.3,ground);
+    c.globalAlpha=.95;polygon(c,[[x-2,y],[x,y+2],[x+2,y],[x,y-2]],color);
+  }
+  teamDisk(team,rider){
     const ground=team.teamColor||team.color,color=team.color;
-    let x=p.x,y=p.y+2,ctx=c,entry;
-    // The same two shapes repeat below every ally. Keep two small stamps
-    // per team at field zoom, with vector edges for close inspection.
+    const marks=this.teamMarks??=[],key=team.id*2+(rider?1:0);
+    const old=marks[key];
+    if(old&&old.ground===ground&&old.color===color)return old.image;
+    const image=makeCanvas(48,20),ctx=image.getContext('2d');
+    ctx.scale(2,2);this.drawDisk(ctx,12,5,ground,color,rider);
+    marks[key]={ground,color,image};return image;
+  }
+  allianceMark(c,p,team,rider){
     if(this.packMarks&&c.globalAlpha===1){
-      const marks=this.teamMarks??=[];
-      const key=team.id*2+(rider?1:0);
-      entry=marks[key];
-      if(entry&&entry.ground===ground&&entry.color===color){
-        c.drawImage(entry.image,x-12,y-5,24,10);return;
-      }
-      entry=marks[key]={ground,color,image:makeCanvas(48,20)};
-      ctx=entry.image.getContext('2d');ctx.scale(2,2);x=12;y=5;
-    }else ctx.save();
-    ctx.globalAlpha=.55;ellipse(ctx,x,y,rider?11:8,rider?5:3.3,ground);
-    ctx.globalAlpha=.95;polygon(ctx,[[x-2,y],[x,y+2],[x+2,y],[x,y-2]],color);
-    if(entry)c.drawImage(entry.image,p.x-12,p.y-3,24,10);
-    else ctx.restore();
+      c.drawImage(this.teamDisk(team,rider),p.x-12,p.y-3,24,10);
+    }else{
+      c.save();this.drawDisk(c,p.x,p.y+2,team.teamColor||team.color,team.color,rider);c.restore();
+    }
   }
   groundShadow(c,x,y,rx,ry){
     if(!this.groundShadowSprite){
@@ -1867,7 +1929,8 @@ export class Renderer{
     const motion=u.hp>0?this.motion?.sample(u,g,ui.localPoseMix,dragon?attackFacing(u,g,direction):direction,speed2,phase,mounted,pose?.windup):null;
     const sailing=u.canoe?.phase==='sailing',buildingCanoe=u.canoe?.phase==='building';
     const moving=!sailing&&(motion?.moving??(speed2>.07**2));
-    return {dragon,mounted,planted,direction,pose,motion,sailing,buildingCanoe,moving,sprite:null};
+    return {dragon,mounted,planted,direction,pose,motion,sailing,buildingCanoe,moving,sprite:null,
+      cavalry:unitClass==='cavalry',alliancePose:null};
   }
   // Write the crowded field's new uniforms together, before any of them
   // are drawn. This avoids a scratch canvas and a second upload per pose.
@@ -1887,6 +1950,8 @@ export class Renderer{
           sample.pose?.windup,sample.motion?.phase??it.phase,sample.motion,team.sigil,kit);
       }
     }finally{this.levies.packing=false;}
+    // Combine only when troop scale is constant during zoom and pan.
+    if(this.combineMarks&&this.repeatingRanks(items))this.prepareMarks(items,g);
   }
   unit(c,u,g,ui,zoom,markers=null,point=null,worldX=u.x,worldY=u.y,phase=u.phase,shadows=false,sample=null){
     if(!this.directionalRows&&!this.heroArtReady&&!this.paintedArtReady&&!this.rasterSpritesReady&&!this.houseArtReady&&!this.regimentArtReady&&!this.conquestArtReady&&!this.reinforcementArtReady)return;
@@ -1917,7 +1982,9 @@ export class Renderer{
     }else if(shadows&&!sailing){
       this.groundShadow(c,p.x,p.y+1,mounted?13:unitClass==='siege'?17:8,mounted?5:unitClass==='siege'?7:3.5);
     }
-    if(g.mode?.teams&&zoom>.32)this.allianceMark(c,p,team,unitClass==='cavalry');
+    const marked=selected&&(dragon||!markers||markers.has(u.id));
+    const combined=!marked&&sample?.alliancePose&&c.globalAlpha===1?sample.alliancePose:null;
+    if(!combined&&g.mode?.teams&&zoom>.32)this.allianceMark(c,p,team,unitClass==='cavalry');
     if(u.elite){
       c.beginPath();c.ellipse(p.x,p.y+1,mounted?11:8,mounted?5:3.8,0,0,TAU);
       c.strokeStyle='#f4d785';c.lineWidth=1.4;c.stroke();
@@ -1936,7 +2003,6 @@ export class Renderer{
         ellipse(c,p.x-dx*distance,p.y-dy*distance-beat*3,2.5+beat*4,1.3+beat*1.7,dust);c.restore();
       }
     }
-    const marked=selected&&(dragon||!markers||markers.has(u.id));
     if(u.saltwindSprintUntil>g.time&&moving&&zoom>.45)drawSaltwindSprint(c,p,vx,vy,g.time,u.id);
     if(marked){
       const rx=dragon?35:unitClass==='cavalry'?11:8,ry=dragon?15:unitClass==='cavalry'?5:3.8;
@@ -1963,8 +2029,11 @@ export class Renderer{
     const sprite=sample?.sprite;
     // Atlas pages can rotate while a particularly varied army is prepared.
     // Resolve any evicted cell through the ordinary staged path.
-    const ready=sprite&&sprite.f.sheet.cache.get(sprite.f.key)===sprite.f;
-    if(ready)this.levies.paint(c,sprite,p,pose?.crossbow?pose.dx:pose?.hitX,pose?.crossbow?pose.dy:pose?.hitY);
+    const ready=combined||sprite&&sprite.f.sheet.cache.get(sprite.f.key)===sprite.f;
+    if(combined){
+      const {image,x,y,w,h,dx,dy,width,height}=combined;
+      c.drawImage(image,x,y,w,h,p.x-dx,p.y-dy,width,height);
+    }else if(ready)this.levies.paint(c,sprite,p,pose?.crossbow?pose.dx:pose?.hitX,pose?.crossbow?pose.dy:pose?.hitY);
     const fieldArt=engine||ready||(!train||levyKit(u))&&this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.crossbow?pose.dx:pose?.hitX,dragon?0:pose?.crossbow?pose.dy:pose?.hitY,motion);
     if(train&&!fieldArt)drawTrain(c,u,team,p,g.time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,null,false,this.armyScale);
     const drawn=train||fieldArt;
@@ -2469,7 +2538,9 @@ export class Renderer{
     // painted footprint as a full army fills the viewport. Use only
     // visible troops, and always show original proportions up close.
     const density=visibleTroops.length*1e6/Math.max(400000,v.w*v.h);
-    this.armyScale=1-.225*clamp((density-125)/505,0,1)*clamp((2.12-v.zoom)/.84,0,1);
+    const packed=clamp((density-125)/505,0,1)*clamp((2.12-v.zoom)/.84,0,1);
+    this.armyScale=1-.225*packed;
+    this.combineMarks=packed===1&&g.mode?.teams&&v.zoom>.32&&this.directionalDisplayScale<=1;
     this.packMarks=visibleTroops.length>=220&&this.directionalDisplayScale<=1.35;
     this.fieldBatteries=fieldEngines>=12&&this.directionalDisplayScale<=1.35;
     if(lowDetail&&v.zoom>=.21&&this.directionalDisplayScale<=1.35&&visibleTroops.length>=220&&this.levies?.prepare)

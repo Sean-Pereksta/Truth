@@ -146,7 +146,20 @@ The first command checks the march. The second continues through 809 updates wit
 
 With the same test script in Node 24.19, the sampled unit digest was `024ca6c7bb929f04faa9` before and after the last changes to marching cost and alliance markers. Both runs ended with 855 soldiers. Chrome finished with 849 both with and without drawing. Within Chrome, all 82 sampled states agreed, including the initial state, every tenth tick and the last tick. Compare traces within the same runtime. Small differences between engines can change the end of a long melee.
 
-We also measured the overhead of alliance markings at 0.67 zoom with all 2,000 troops visible in low detail. Chrome drew one frame per update and we measured ticks 55–163 in three runs per version. Compared with `1522495`, reusing the small alliance marks and reducing repeated march calculations lowered the median draw from 22.0 to 18.8 ms. The p95 draw increased from 34.8 to 38.0 ms. Median frame intervals were almost identical (49.8 and 49.9 ms) with p95 at 66.7 ms in both versions. The change saved some drawing work but did not improve frame cadence in this check. The recorded demonstration advances at a fixed 30 Hz independent of the time required to draw each frame.
+We also measured the overhead of alliance markings at 0.67 zoom with all 2,000 troops visible in low detail. Chrome drew one frame per update and we measured ticks 55–163 in three runs per version. Compared with `1522495`, `0d7b787` reused the small alliance marks, reduced repeated march calculations and lowered the median draw from 22.0 to 18.8 ms. The p95 draw increased from 34.8 to 38.0 ms. Median frame intervals were almost identical (49.8 and 49.9 ms) with p95 at 66.7 ms in both versions. The change saved some drawing work but did not improve frame cadence in this check. The recorded demonstration advances at a fixed 30 Hz independent of the time required to draw each frame.
+
+The last drawing pass combines a regular marching pose and its alliance mark in one draw call. This applies only at the fixed, crowded army scale and at or below 1× display scale. The renderer requires at least 220 eligible soldiers, averaging at least three soldiers per distinct pose with a maximum of 384 distinct poses. Close views, reactions with a weapon or body offset, selection rings and charging dust keep independent layers. A single 4 MiB page accepts up to 16 new poses per frame. The original pose remains available while the page fills. Run `node source/tests/alliance-marks.mjs` with the same canvas dependency as the other rendering tests to check anchors, colors, selection, effects and page reuse.
+
+Before adding the check for repeated poses, we used the same 2,000 visible troops and alternated separate and combined drawing over four more runs, switching the order in the middle two. Within each run, each method drew two of every four frames from tick 55 through 163. Median draw times fell 18–24% in the paired comparison. The machine was under heavier load during these runs, so use the two columns within each row for comparison. Timing covers the draw call only. A long update can still delay presentation.
+
+| Run | Separate p50 | Combined p50 | Separate p95 | Combined p95 |
+|---:|---:|---:|---:|---:|
+| 1 | 41.7 ms | 31.5 ms | 77.7 ms | 65.6 ms |
+| 2 | 39.9 ms | 31.4 ms | 60.7 ms | 55.5 ms |
+| 3 | 40.6 ms | 33.2 ms | 66.6 ms | 57.1 ms |
+| 4 | 29.5 ms | 23.2 ms | 42.1 ms | 31.7 ms |
+
+The guard prevents a slowdown when most of the poses are unique. Across 118 frames of a separate 16-house Riverlands fight with 2,000 starting troops and many different attack headings, the renderer kept the original layers for all 118 frames and never created the page. The same march above used roughly 280 different poses for 1,968 eligible soldiers. Two more alternating runs with the guard enabled gave median draw times of 15.6 → 11.9 ms and 15.3 → 12.7 ms. Their p95 draw times were 29.7 → 25.5 ms and 22.6 → 21.4 ms. These comparisons do not include simulation time.
 
 ## Earlier validation and campaign observations
 
