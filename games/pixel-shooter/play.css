@@ -1,0 +1,30 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:#101923;color:#fff7e9;margin:0;font:16px/1.45 system-ui,sans-serif}
+#canvas,#menu,.backdrop{position:fixed;inset:0;width:100%;height:100%}
+#canvas{outline:none;display:block}
+#menu{display:flex;flex-direction:column;overflow:auto;isolation:isolate;padding:clamp(18px,4vh,52px) 6vw}
+.backdrop{background:linear-gradient(90deg,#0a1421f7 2%,#101928c7 33%,#10192800 72%),linear-gradient(0deg,#0d1323b8,transparent 26%),url("./cover.webp") center/cover;z-index:-1}
+header,footer,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between;font-size:.86rem;font-weight:700}
+header span{background:#121b27df;padding:.4em 1em;border-radius:3px;color:#ffcb6e}
+a{color:inherit;text-underline-offset:4px}
+a:hover{color:#ffae51}
+section{margin:auto 0;padding:24px 0;width:min(405px,100%)}
+h1{margin:0 0 .22em;text-transform:uppercase;font:400 clamp(62px,min(13vh,9.7vw),148px)/.86 Impact,"Arial Narrow",sans-serif;letter-spacing:.012em;transform:skew(-6deg);width:max-content}
+em{color:#ffad48;font-style:normal}
+p{font-size:clamp(15px,1.5vw,19px);font-weight:500;text-wrap:pretty}
+button,input{font:inherit;min-height:48px;padding:10px 19px;border-radius:4px;border:2px solid transparent}
+button{color:#161921;background:#ffad48;font-weight:800;cursor:pointer}
+#local,input{color:white;background:#152332ed;border-color:#b4c4cf}
+button:hover,#local:hover{background:#fff2d5;color:#112234}
+:focus-visible{outline:3px solid #fff;outline-offset:4px}
+label,input,progress,.host{display:block}
+input{width:100%;margin:5px 0 15px}
+progress{accent-color:#ffad48;width:100%}
+.host{font-size:.88rem;font-weight:600;margin-top:20px}
+dialog::backdrop{background:#050911b8}
+#invite{background:#152332;color:#fff7e9;border:1px solid #758797;border-radius:8px;max-width:min(92vw,410px);padding:24px}
+#invite h2{margin:0}#invite .actions{justify-content:space-between}#invite a{font-weight:800;color:#ffad48}
+@media(max-width:690px){.backdrop{background:linear-gradient(0deg,#09141ff7 26%,#09141fb5 55%,transparent 90%),url("./cover.webp") 70% top/auto 60% no-repeat,#101923}section{margin:auto 0 0;padding:25vh 0 32px}header a{background:#131b28cc;padding:6px 12px}h1{font-size:min(17vw,80px)}button{padding:10px 13px}.actions button{flex:auto}}
+@media(max-height:500px){section{padding:15px 0}h1{font-size:44px}h1 br{display:none}h1 em{margin-left:.16em}p{margin:8px 0}.host{margin-top:10px}}

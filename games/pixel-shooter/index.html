@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>Pixel Shooter · By Jay</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./play.css">
+  <script defer src="./managed-servers.js"></script>
+  <script defer src="./play.js"></script>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0" aria-label="Pixel Shooter" hidden></canvas>
+  <main id="menu">
+    <div class="backdrop" aria-hidden="true"></div>
+    <header><a href="https://catnmice.com/" target="_top">← Catnmice</a><span>By Jay</span></header>
+    <section>
+      <h1>Pixel<br><em>Shooter</em></h1>
+      <div id="choices">
+        <p>Practice on the range, fight bots and zombies, or take on up to seven rivals online.</p>
+        <div class="actions">
+          <button id="local">Local play</button>
+          <button id="online">Online servers</button>
+        </div>
+        <a class="host" href="https://catnmice.com/hub/download.html">Host a lobby with Windows Game Hub ↗</a>
+      </div>
+      <form id="admit" hidden>
+        <p>Free-for-all · 2–8 players<br>First to 15 kills or highest score after five minutes.</p>
+        <label>Player name<input id="name" maxlength="22" autocomplete="nickname" placeholder="Player"></label>
+        <button>Join match</button>
+      </form>
+      <div id="loading" hidden>
+        <p id="status" role="status">Loading Pixel Shooter…</p>
+        <progress aria-label="Download progress"></progress>
+        <button id="retry" hidden>Try again</button>
+      </div>
+      <noscript>Enable JavaScript to play Pixel Shooter.</noscript>
+    </section>
+    <footer><span>Keyboard &amp; mouse or controller</span><a href="./licenses.txt" target="_blank" rel="noopener">Licenses</a></footer>
+  </main>
+  <dialog id="invite" aria-labelledby="invite-title">
+    <h2 id="invite-title">Private match</h2>
+    <p>Open the match in a new tab so your code works on the host’s server.</p>
+    <div class="actions">
+      <a target="_blank" rel="noopener noreferrer">Open match ↗</a>
+      <button>Cancel</button>
+    </div>
+  </dialog>
+</body>
+</html>
