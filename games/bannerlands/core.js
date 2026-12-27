@@ -308,16 +308,23 @@ class SpatialHash {
     // Large worlds are mostly empty. Reset only buckets populated on the last
     // pass, preserving insertion order for identical combat and separation.
     for(const b of this.occupied){
-      this.flags[b.cell]=0;b.length=0;
-      if(b.riders)b.riders.length=0;
-      if(b.guards)b.guards.length=0;
+      // Most occupied cells hold one or two soldiers. Empty these short
+      // lists in place and keep their storage for the second sweep.
+      this.flags[b.cell]=0;
+      while(b.length)b.pop();
+      if(b.riders)while(b.riders.length)b.riders.pop();
+      if(b.guards)while(b.guards.length)b.guards.pop();
     }
     this.occupied.length=0;this.hasRiders=false;
     let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
     for(const u of units)if(u.hp>0){
       const x=clamp(Math.floor(u.x/this.size),0,this.w-1),y=clamp(Math.floor(u.y/this.size),0,this.h-1);
       const index=y*this.w+x,bucket=this.buckets[index];
-      if(!bucket.length){this.occupied.push(bucket);bucket.cell=index;}
+      if(!bucket.length){
+        this.occupied.push(bucket);
+        // Give occupied bins one layout, regardless of which class arrives first.
+        if(bucket.cell===undefined){bucket.cell=index;bucket.riders=null;bucket.guards=null;}
+      }
       bucket.push(u);
       const kit=UNIT_DEFS[u.type];
       let flags=1<<u.team;
@@ -847,7 +854,17 @@ export class Game {
       championRegroup:undefined,championCyclePending:undefined,shieldBraceUntil:undefined,crossbowAim:undefined,
       previousRenderX:undefined,previousRenderY:undefined,previousRenderPhase:undefined,knockDuration:undefined,
       companyId:undefined,pennant:undefined,spirit:undefined,integrity:undefined,previousBannerOrder:undefined,
-      shieldLowerUntil:undefined,championChargeHit:undefined,chargeEnd:undefined,spearContacts:undefined
+      shieldLowerUntil:undefined,championChargeHit:undefined,chargeEnd:undefined,spearContacts:undefined,
+      // The first crossbow volley and house powers otherwise fragment the
+      // common layout again as soon as several different houses make contact.
+      reload:undefined,reloading:undefined,crossbowState:undefined,reloadX:undefined,reloadY:undefined,
+      boltRecoil:undefined,boltRecoilUntil:undefined,stationaryTime:undefined,onWall:undefined,
+      heroProfile:undefined,standardId:undefined,heroMode:undefined,standardAction:undefined,standardVisual:undefined,
+      nextStandardAI:undefined,standardBlocked:undefined,standardResumeOrder:undefined,standardRetreatAt:undefined,
+      harvestUntil:undefined,resolveUntil:undefined,pathsUntil:undefined,venomUntil:undefined,bearUntil:undefined,
+      auraAt:undefined,houseAura:undefined,stormUntil:undefined,poisonUntil:undefined,poisonTeam:undefined,
+      disciplineUntil:undefined,rushUntil:undefined,shockUntil:undefined,snaredUntil:undefined,
+      spearThreatAt:undefined,spearResumeOrder:undefined,spawnOriginId:undefined,weaponSwings:undefined
     };
     this.bound(u);if(!this.isWalkable(u.x,u.y))Object.assign(u,this.navigation.nearestPassable(u));this.units.push(u);this.byId.set(u.id,u);s.count+=d.supply||1;if(d.setupSeconds){
       if(this.isHuman(team))u.trebuchetState='packed';

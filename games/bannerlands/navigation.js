@@ -146,7 +146,17 @@ export class LandsNavigation {
       if(origin>=0){if(this.root.fieldWorkRemaining<=0){this.stats.fieldBudgetStops++;return field;}this.root.fieldWorkRemaining--;}
       this.stats.fieldSteps++;
       const i=heap.pop(),base=distance[i];if(settled[i]||heap.score>base+1e-4)continue;settled[i]=1;
-      const offset=i*8;for(let d=0;d<8;d++){const neighbor=this.neighbors[offset+d];if(neighbor<0)continue;const cost=base+neighborLength[d]*(values[i]+values[neighbor])*.5;if(cost<distance[neighbor]-1e-5){distance[neighbor]=cost;next[neighbor]=i;heap.push(neighbor,distance[neighbor]);}}
+      const offset=i*8,travel=values[i];
+      for(let d=0;d<8;d++){
+        const neighbor=this.neighbors[offset+d];
+        // All movement costs are positive. A finalized cell cannot be
+        // improved by traversing the same edge in the opposite direction.
+        if(neighbor<0||settled[neighbor])continue;
+        const cost=base+neighborLength[d]*(travel+values[neighbor])*.5;
+        if(cost<distance[neighbor]-1e-5){
+          distance[neighbor]=cost;next[neighbor]=i;heap.push(neighbor,distance[neighbor]);
+        }
+      }
       if(i===origin)return field;
     }
     field.complete=true;field.heap=null;return field;

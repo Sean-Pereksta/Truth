@@ -1,5 +1,5 @@
 // Reproducible, bounded simulation-only workloads. Run with
-// node source/tests/age-of-sieges-benchmark.mjs [infantry|mixed|cavalry|sieges|bridge|campaign|endurance]
+// node source/tests/age-of-sieges-benchmark.mjs [infantry|mixed|cavalry|sieges|bridge|campaign|endurance|realm]
 // No rendering, network transport or frame throttling is included.
 import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
@@ -215,6 +215,19 @@ function campaign(seconds=120){
 const cases={infantry:()=>field('infantry',100),mixed:()=>field('mixed',500),cavalry:()=>field('cavalry',100),sieges,bridge,campaign};
 const requested=process.argv.slice(2).filter(arg=>arg!=='--trace');
 if(requested.includes('endurance'))cases.endurance=()=>campaign(300);
+// Opt in to a full-size, autonomous campaign. Use when tuning simulation
+// costs that only show up once houses have different powers and wall crews.
+if(requested.includes('realm'))cases.realm=()=>{
+  const seed=44277;
+  const g=new Game({scale:'continent',landscape:'riverlands',enemies:15,seed,difficulty:'conqueror',fogOfWar:true,humanTeams:[]});
+  g.captureUnitPresentation=true;
+  let peak=0;
+  const timing=simulate(g,100,()=>{peak=Math.max(peak,g.units.length);});
+  assert.ok(g.teams.every(s=>!g.isHuman(s.id)&&s.aiPlan));
+  assert.ok(g.stats.battles>0&&peak>1100);
+  return {kind:'realm',seed,...timing,peak,units:g.units.length,attacks:g.stats.battles,
+    structures:g.buildings.filter(b=>b.hp>0).length,recovery:g.farms.filter(f=>f.recoveryUntil>g.time).length};
+};
 console.log(JSON.stringify({runtime:process.version,seed,simulationHz:30,includesColdTicks:true,rendering:false}));
 for(const id of requested.length?requested:Object.keys(cases)){
   assert.ok(Object.hasOwn(cases,id),'Unknown benchmark case');

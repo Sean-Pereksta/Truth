@@ -176,7 +176,16 @@ function perimeter(g,k,parts,action,kind){
  let desired=minimum;
  for(const b of g.buildings)if(!b.fort&&b.hp>0&&b.team===k.team&&radius(k,b)<6)desired=Math.max(desired,Math.ceil(radius(k,b)+1.15));
  const radii=[];
- for(let r=minimum;r<=9;r++)radii.push(r);
+ const maxRadius=9;
+ for(let r=minimum;r<=maxRadius;r++)radii.push(r);
+ // Each candidate ring is centered on the same keep. Cull once across
+ // the largest possible ring, including the half-tile centering offset.
+ // Validate exact distance, ownership and sight for each candidate below.
+ const near=(b,r)=>Math.abs(b.x-k.x)<=maxRadius+.5+r&&Math.abs(b.y-k.y)<=maxRadius+.5+r;
+ const nearby={
+  buildings:g.buildings.filter(b=>b.hp>0&&near(b,g.buildingRadius(b)+.49)),
+  units:g.units.filter(u=>u.hp>0&&near(u,1)&&g.hostile(k.team,u.team))
+ };
  radii.sort((a,b)=>Math.abs(a-desired)-Math.abs(b-desired));
  let best=null;
  for(const r of radii){
@@ -190,7 +199,7 @@ function perimeter(g,k,parts,action,kind){
     list.push({x:center(x),y:center(y),axis,type});
    }
   }
-  const plan=checkPlan(g,k,parts,list);
+  const plan=checkPlan(g,k,parts,list,nearby);
   if(!best||plan.invalid<best.invalid||plan.invalid===best.invalid&&plan.sites.length>best.sites.length)best=plan;
   if(!plan.invalid&&plan.sites.length)break;
  }
@@ -216,7 +225,7 @@ function polyline(points,kind){
  }
  return Array.from(out.values());
 }
-function checkPlan(g,k,parts,list){
+function checkPlan(g,k,parts,list,nearby=g){
  const sites=[],byCell=new Map(parts.map(b=>[cell(g,b),b]));
  let invalid=0;
  for(const p of list){
@@ -226,8 +235,8 @@ function checkPlan(g,k,parts,list){
   if(!t||!isPassableTile(t)||['bridge','ford','pass'].includes(t.feature)||t.feature==='road'&&!FORTS[p.type].gate)p.reason='Keep terrain and crossings clear';
   else if(t.owner!==k.team)p.reason='Claim this territory first';
   else if(farmFootprint(g,p.x,p.y)||g.castles.some(c=>c.ruined&&near2(c,p)<3)||g.objectives.some(o=>near2(o,p)<1.5))p.reason='Leave objectives clear';
-  else if(g.buildings.some(b=>b.hp>0&&b.id!==p.replace&&near2(p,b)<(g.buildingRadius(b)+.49)**2))p.reason='Obstructed building';
-  else if(g.units.some(u=>u.hp>0&&g.hostile(k.team,u.team)&&near2(u,p)<1&&g.isVisibleTo(k.team,u)))p.reason='Enemy present';
+  else if(nearby.buildings.some(b=>b.hp>0&&b.id!==p.replace&&near2(p,b)<(g.buildingRadius(b)+.49)**2))p.reason='Obstructed building';
+  else if(nearby.units.some(u=>u.hp>0&&g.hostile(k.team,u.team)&&near2(u,p)<1&&g.isVisibleTo(k.team,u)))p.reason='Enemy present';
   if(p.reason)invalid++;
   sites.push(p);
  }
@@ -452,7 +461,7 @@ function descend(g,u,goal){
  }
  const p=best||g.navigation.nearestPassable(u);
  if(p){u.x=p.x;u.y=p.y;}
- delete u.onWall;
+ u.onWall=undefined;
 }
 function assignPost(g,u,b,slot){
  let route=walkRoute(g,u,b);
