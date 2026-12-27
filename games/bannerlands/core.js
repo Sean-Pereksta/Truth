@@ -781,7 +781,7 @@ export class Game {
   unitClass(value){const type=typeof value==='string'?value:value?.type;return UNIT_DEFS[type]?.class||type;}
   isRanged(value){return this.unitClass(value)==='archer'||!!this.unitDefinition(value)?.ranged;}
   nearCommander(point,team,radius){let nearby=false;this.hash.visit(point.x,point.y,radius,u=>{if(u.team===team&&this.unitClass(u)==='hero'&&u.hp>0&&ds(u,point)<radius*radius)nearby=true;});return nearby;}
-  nearBuilding(point,team,radius,predicate){return this.buildings.some(b=>b.team===team&&b.hp>0&&predicate(b)&&ds(b,point)<radius*radius);}
+  nearBuilding(point,team,radius,predicate){return this.buildings.some(b=>b.team===team&&b.hp>0&&ds(b,point)<radius*radius&&predicate(b));}
   movementMultiplier(u){return this.houseMovementMultiplier(u)*heroMovementMultiplier(this,u)*Companies.movement(u)*(u.type==='river_ranger'?riverSpeed(this,u):1);}
   houseMovementMultiplier(u){
     const s=this.teams[u.team],tile=this.tileAt(u.x,u.y),kind=this.unitClass(u),mode=u.order?.mode;
@@ -2226,13 +2226,13 @@ export class Game {
     if(!options.length)return target;
     const point=options[0];u.tacticalFlank={x:point.x,y:point.y,targetId:target.id,until:this.time+2};return u.tacticalFlank;
   }
-  updateDefensiveReadiness(u,dt){
-    const d=this.unitDefinition(u);if(!d.spearBrace&&!d.shieldType||u.standardAction?.phase==='handling')return;
+  updateDefensiveReadiness(u,dt,d=this.unitDefinition(u)){
+    if(!d.spearBrace&&!d.shieldType||u.standardAction?.phase==='handling')return;
     const o=u.order||{},speed=Math.hypot(u.vx||0,u.vy||0),drift=Math.hypot(u.x-(u.readinessX??u.x),u.y-(u.readinessY??u.y));
     const disrupted=u.knockT>0||u.shockUntil>this.time||u.dragonPanicUntil>this.time||drift>.1;
     const desired=this.hasFacingOrder(u)?{x:o.facingX,y:o.facingY}:d.spearBrace&&u.braceDir;
     const aligned=!desired||(u.facingX*desired.x+u.facingY*desired.y)>.985;
-    const planted=this.formationSettled(u)&&speed<.18&&aligned&&!disrupted;
+    const planted=speed<.18&&aligned&&!disrupted&&this.formationSettled(u);
     if(d.spearBrace){
       if(disrupted){u.braceTime=0;u.spearState='disrupted';}
       else if(!aligned){u.braceTime=0;u.spearState='turning';}
@@ -2517,7 +2517,7 @@ export class Game {
           (!trebuchetLocked||this.trebuchetTargetInRange(u,explicit)))u.target=explicit;
         else{delete order.targetId;u.target=null;u.seek=0;}
       }else if(u.seek<=0){u.target=this.findTarget(u);u.seek=.2+((u.id%7)*.018);}
-      if(d.spearBrace&&this.formationSettled(u)&&!u.braceDir&&u.target){const dx=locked?u.facingX:u.target.x-u.x,dy=locked?u.facingY:u.target.y-u.y,length=Math.hypot(dx,dy)||1;u.braceDir={x:dx/length,y:dy/length};}
+      if(d.spearBrace&&u.target&&!u.braceDir&&this.formationSettled(u)){const dx=locked?u.facingX:u.target.x-u.x,dy=locked?u.facingY:u.target.y-u.y,length=Math.hypot(dx,dy)||1;u.braceDir={x:dx/length,y:dy/length};}
       let tx=u.x,ty=u.y,moving=false,target=this.fortObstacles?Forts.interceptWall(this,u,u.target):u.target;
       if(!locked&&target&&(kind!=='cavalry'||d.ranged)&&!(d.spearBrace&&u.braceDir))this.turnFacing(u,target.x-u.x,target.y-u.y,dt);
       if(target){const distance=Math.sqrt(ds(u,target)),extra=BUILD_DEFS[target.type]?this.buildingRadius(target):.07;
@@ -2532,7 +2532,7 @@ export class Game {
       if(!target&&order){const goal=u.aggroAnchor?.returning?u.aggroAnchor:order,distance=Math.hypot(goal.x-u.x,goal.y-u.y);if(distance>arrival){tx=goal.x;ty=goal.y;moving=true;}}
       // A facing order is a deliberate formation march, never an invitation to
       // chase a flank target away from the ordered line or orderly withdrawal.
-      if(locked&&order&&mode!=='hold'&&Math.hypot(order.x-u.x,order.y-u.y)>arrival){tx=order.x;ty=order.y;moving=true;}
+      if(locked&&mode!=='hold'&&(target||u.aggroAnchor?.returning)&&Math.hypot(order.x-u.x,order.y-u.y)>arrival){tx=order.x;ty=order.y;moving=true;}
       if(team.sigil==='sun'&&ranged&&mode==='attack'){let danger=null,nearest=1.7**2;this.hash.visit(u.x,u.y,1.7,e=>{if(this.hostile(e.team,u.team)&&e.hp>0&&this.isVisibleTo(u.team,e)&&this.unitClass(e)!=='archer'&&this.unitClass(e)!=='siege'){const dd=ds(u,e);if(dd<nearest){nearest=dd;danger=e;}}},u.team);if(danger){const away=Math.sqrt(nearest)||1;tx=u.x+(u.x-danger.x)/away;ty=u.y+(u.y-danger.y)/away;moving=true;}}
       if(u.disciplineUntil>this.time&&mode==='attack'&&order&&Math.hypot(order.x-u.x,order.y-u.y)>.16){tx=order.x;ty=order.y;moving=true;}
       if(u.charging){tx=u.x+u.chargeDir.x;ty=u.y+u.chargeDir.y;moving=true;}
@@ -2645,7 +2645,11 @@ export class Game {
     }
     // Resolve reload work after every physical displacement, including the
     // final collision pass, so a shove cannot complete a stationary reload.
-    for(const u of this.units)if(u.hp>0){this.updateDefensiveReadiness(u,dt);if(this.unitDefinition(u).crossbow){this.updateCrossbowReload(u,dt);this.updateCrossbowAim(u,dt);}}
+    for(const u of this.units)if(u.hp>0){
+      const d=this.unitDefinition(u);
+      this.updateDefensiveReadiness(u,dt,d);
+      if(d.crossbow){this.updateCrossbowReload(u,dt);this.updateCrossbowAim(u,dt);}
+    }
   }
 
   relaxContact(u,o,dx,dy,dd,min){

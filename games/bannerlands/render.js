@@ -1826,6 +1826,26 @@ export class Renderer{
     }
     return markers;
   }
+  allianceMark(c,p,team,rider){
+    const ground=team.teamColor||team.color,color=team.color;
+    let x=p.x,y=p.y+2,ctx=c,entry;
+    // The same two shapes repeat below every ally. Keep two small stamps
+    // per team at field zoom, with vector edges for close inspection.
+    if(this.packMarks&&c.globalAlpha===1){
+      const marks=this.teamMarks??=[];
+      const key=team.id*2+(rider?1:0);
+      entry=marks[key];
+      if(entry&&entry.ground===ground&&entry.color===color){
+        c.drawImage(entry.image,x-12,y-5,24,10);return;
+      }
+      entry=marks[key]={ground,color,image:makeCanvas(48,20)};
+      ctx=entry.image.getContext('2d');ctx.scale(2,2);x=12;y=5;
+    }else ctx.save();
+    ctx.globalAlpha=.55;ellipse(ctx,x,y,rider?11:8,rider?5:3.3,ground);
+    ctx.globalAlpha=.95;polygon(ctx,[[x-2,y],[x,y+2],[x+2,y],[x,y-2]],color);
+    if(entry)c.drawImage(entry.image,p.x-12,p.y-3,24,10);
+    else ctx.restore();
+  }
   groundShadow(c,x,y,rx,ry){
     if(!this.groundShadowSprite){
       const sprite=makeCanvas(32,32),ctx=sprite.getContext('2d');
@@ -1897,7 +1917,7 @@ export class Renderer{
     }else if(shadows&&!sailing){
       this.groundShadow(c,p.x,p.y+1,mounted?13:unitClass==='siege'?17:8,mounted?5:unitClass==='siege'?7:3.5);
     }
-    if(g.mode?.teams&&zoom>.32){const color=team.teamColor||team.color;c.save();c.globalAlpha=.55;ellipse(c,p.x,p.y+2,unitClass==='cavalry'?8:5,unitClass==='cavalry'?3.3:2.2,color);c.globalAlpha=.95;polygon(c,[[p.x-2,p.y+2],[p.x,p.y+4],[p.x+2,p.y+2],[p.x,p.y]],team.color);c.restore();}
+    if(g.mode?.teams&&zoom>.32)this.allianceMark(c,p,team,unitClass==='cavalry');
     if(u.elite){
       c.beginPath();c.ellipse(p.x,p.y+1,mounted?11:8,mounted?5:3.8,0,0,TAU);
       c.strokeStyle='#f4d785';c.lineWidth=1.4;c.stroke();
@@ -2450,6 +2470,7 @@ export class Renderer{
     // visible troops, and always show original proportions up close.
     const density=visibleTroops.length*1e6/Math.max(400000,v.w*v.h);
     this.armyScale=1-.225*clamp((density-125)/505,0,1)*clamp((2.12-v.zoom)/.84,0,1);
+    this.packMarks=visibleTroops.length>=220&&this.directionalDisplayScale<=1.35;
     this.fieldBatteries=fieldEngines>=12&&this.directionalDisplayScale<=1.35;
     if(lowDetail&&v.zoom>=.21&&this.directionalDisplayScale<=1.35&&visibleTroops.length>=220&&this.levies?.prepare)
       this.prepareRanks(items,g,ui,v.zoom);

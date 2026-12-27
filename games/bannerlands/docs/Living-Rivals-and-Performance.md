@@ -2,7 +2,7 @@
 
 This update gives rival houses a campaign assessment and an adaptable intent on top of their existing army plans. The assessment separates a dangerous rival from a tempting invasion and from an attack that needs an immediate response. House zero uses the same scoring rules as other houses.
 
-**Report scope:** implementation, measured workloads, completed checks and observed limitations. Natural campaign observations cover the first 120 simulation seconds, not a complete campaign.
+This report covers the simulation, timed comparisons and campaign observations. Recent four-house raids were tracked for 295 simulated seconds. Earlier campaign observations below cover 120 seconds.
 
 ## Campaign judgments and actions
 
@@ -45,14 +45,110 @@ Difficulty changes preparation, coordination and response. Starting armies and g
 | Normal (`standard`) | 2.5 s | 8 s | 38 s | 30 s | 24 s | 1 |
 | Hard (`veteran`) | 1.4 s | 5 s | 30 s | 26 s | 18 s | 1 |
 | Warlord (`warlord`) | 0.9 s | 3.5 s | 22 s | 24 s | 14 s | Up to 2 |
+| Conqueror (`conqueror`) | 0.75 s | 3 s | 16 s | 20 s | 11 s | Up to 2 |
 
-These are base parameters, not promised attack times. House tendencies, initial staggering, available soldiers, defense requirements, travel, objectives and scouting can delay an offensive. Survival can override a commitment. Hard and Warlord use lower thresholds for noticing a developing threat or a clear opening; they do not gain secret vision or free units.
+These are starting values. House tactics, available forces, travel, objectives and scouting can delay an attack. Immediate threats can interrupt a commitment. Hard, Warlord and Conqueror have lower thresholds for detecting threats and openings. All use the same sight rules as the player.
 
 Castle Conquest and Dominion retain their castle and territory priorities. Bannerfall and Blitz Flags prioritize captures; Crown Control prioritizes the central standard and its public cumulative score. The team versions preserve alliance objectives and allied coordination. Defend the King retains protected, irreplaceable kings, central reinforcement flags and hunting of observed enemy kings. A king is not absorbed into an ordinary offensive company. Allies are excluded from invasion candidates, and an observed target becoming allied invalidates the attack.
 
 Explicit player orders, local engagement and pursuit limits, unit combat behavior, formation controls and legal crossings remain part of the existing command and movement systems.
 
-## Focused validation and campaign observations
+### Scouting and raiding
+
+Easy sends one fewer scout than Normal. Hard revisits districts, checks both flanks and breaks off a raid when the response is too strong. A defensive house keeps its border screen while other scouts travel farther.
+
+Warlord considers watched crossings and woodland cover. It can send a second force against exposed production once its main column has set out. Conqueror follows up on observed farms, compares wider approaches and looks for gaps in the sight network. It can send a separate force while preserving a full main column, the home guard and troops already committed to other tasks. A threatened castle or an allied call can recall that force.
+
+A suspected opening can trigger an early attack only if the post is still visible. At least three previously seen guards, accounting for at least 40% of the observed garrison, must be seen 13 or more tiles away within 24 seconds. A soldier who simply disappears into trees does not count as a departure.
+
+With fog enabled, player and AI troops can see a tile in woodland at 60% of normal range or in dense forest at 35%, with a minimum contact radius of two tiles. Firing from cover reveals the firing tile to the defending alliance for 1.5 seconds. The campaign setup defaults to scouting. Choosing Off gives everyone full sight.
+
+#### Four-house Crownlands runs
+
+Each row covers 295 simulated seconds of Conquest at 30 ticks per second. All four houses played independently with fog enabled. Farm destinations count assigned targets, including follow-ups. Production losses count distinct transitions to recovery for an estate or a whole village, including opportunistic raids by passing troops. A secondary launch records a separate company dispatched to a building. The company may still fail to reach that target.
+
+| Seed | Difficulty | Farm destinations | Via flank | Production losses | Of which villages | Secondary launches |
+|---|---|---:|---:|---:|---:|---:|
+| 4828 | Warlord | 8 | 0 | 3 | 2 | 0 |
+| 4828 | Conqueror | 16 | 4 | 4 | 2 | 4 |
+| 44277 | Warlord | 4 | 0 | 2 | 1 | 0 |
+| 44277 | Conqueror | 18 | 2 | 6 | 4 | 5 |
+| 9371 | Warlord | 5 | 0 | 3 | 1 | 0 |
+| 9371 | Conqueror | 13 | 4 | 5 | 3 | 5 |
+
+The Conqueror matches had 15 production interruptions compared with eight on Warlord. Conqueror also issued 14 separate building raids. These runs measure early pressure. They do not establish a win rate or late-game balance.
+
+```sh
+node source/tests/raid-planning.mjs
+node source/tests/campaign-soak.mjs --seconds 295 --seeds 4828,44277,9371 --difficulties warlord,conqueror --enemies 3 --all-ai true --scale standard --landscape crownlands --fog true --output raid-comparison.json
+```
+
+## Formation movement and cavalry
+
+Rough ground should slow a formation as a group. Individual soldiers were alternating full steps with stops. A soldier could get closer to a moving slot than the stopping tolerance, then start bracing between steps. Soldiers now track the pace of moving slots and make small corrections. Horses brake toward that pace and settle when their destination stops. Fixed orders, attack contact, obstructions and ranged firing still allow a halt.
+
+In the four-house engagement on a Continent open map, seed 78639, a deployed 14-file, 12-rank Stark pike block received a directed advance on tick 39. We measured displacement for each of the 168 soldiers on every tick from 48 through 163 at 30 Hz. Speed below 0.009 tiles per second counted as stopped. Across 19,488 samples, the old block stopped 8,402 times (43.1%). The corrected block had zero such samples and advanced at approximately 0.56 tiles per second. This result concerns that unobstructed stretch. Run `node source/tests/formation-advance.mjs` for the fixed 30 Hz and 60 Hz movement checks, including arrival and re-bracing.
+
+Side charge impacts now have a 1.20 multiplier on unshielded targets (previously 1.15) or 1.04 on shielded targets (previously 1). Front and rear multipliers, momentum costs, regular attacks and spear interception rules remain unchanged. The example uses a flat lane, a settled 10 by 10 square of Winter Pikemen, 40 ordinary cavalry, eight tiles of initial run-up and a single tap of A. The defending block faces the attack or turns 90 degrees. Each run lasts nine simulated seconds, seed 158. The third run also issues a Move order back at 4.5 seconds.
+
+| Approach | Pikemen killed | Riders alive | Riders back clear | Pike health lost | Peak entry in tiles |
+|---|---:|---:|---:|---:|---:|
+| Front | 0 | 0 | 0 | 789 | 0 |
+| Flank, stay in combat | 40 | 6 | 0 | 13,724 | 4.54 |
+| Flank, withdraw | 24 | 16 | 16 | 9,664 | 3.92 |
+
+Entry uses the original bounds of the pike block. A rider counts as clear once alive at the end and more than five tiles back from the original center along the approach. The earlier flank result under the same conditions was 39 kills, seven surviving riders and 13,078 pike health lost. More damage can change who fights whom, so survivors and penetration do not necessarily increase. This example covers one engagement. `node --test source/tests/flank-charge.mjs` checks the comparison, and `node source/tests/cavalry.mjs` checks the individual multipliers and counters.
+
+## Large battles
+
+The two timing comparisons below isolate simulation changes during development. Each uses the same scenario script on both revisions with Node 24.19, 30 updates per simulated second, cold ticks included. Each column shows the median of the corresponding per-run statistic. Values in milliseconds measure `Game.update` only. Tracing occurs outside the timed region. Changes to cavalry balance and directed advances came later and can change combat outcomes.
+
+| Workload | Revision | Runs | Mean | p50 | p95 | Steps over 33 ms |
+|---|---|---:|---:|---:|---:|---:|
+| 1,000 mixed troops | `2616b92` | 5 | 16.59 | 14.06 | 32.36 | 11 / 240 |
+| 1,000 mixed troops | `2c9307e` | 5 | 9.54 | 7.19 | 23.28 | 3 / 240 |
+| 16 AI houses | `7b5376a` | 3 | 19.43 | 17.39 | 37.39 | 202 / 3,000 |
+| 16 AI houses | `cff0f95` | 3 | 14.41 | 13.35 | 25.88 | 59 / 3,000 |
+
+- The mixed engagement ran eight seconds on seed 4828. Spatial queries reuse nearby units and skip irrelevant cells. The median update time fell about 49%. The same runs yielded p50 values of 2.20 → 1.10 ms for infantry, 1.92 → 1.11 ms for cavalry and 1.39 → 0.85 ms for a crossing.
+- The AI workload ran 100 seconds with 16 Conqueror houses on Continent Riverlands, fog enabled, seed 44277. It ended with 1,496 troops, 184 structures and 1,568 attacks. Stable fields on units, early culling of distant fortifications and reduced navigation work lowered the p95 by about 31%. Heavy steps remain possible.
+- Unit samples taken every tenth tick and at completion matched across each pair. The mixed digest started with `882043fd6ee72379d7c1` and the realm digest with `a50612efc0d6cae331f9`. The samples cover identity, health, position, phase, facing and selected combat state. The digests accumulate in scenario order. For each comparison, use the later revision's benchmark on both versions.
+
+```sh
+node source/tests/age-of-sieges-benchmark.mjs --trace mixed infantry cavalry bridge
+node source/tests/age-of-sieges-benchmark.mjs --trace realm
+```
+
+### Browser drawing and animation
+
+The crowded-field check uses Chrome 159 on Windows with integrated AMD Radeon graphics and a 1280 × 800 viewport at 1× pixel density. A fixed Riverlands field starts with 1,500 units from 16 houses. On automatic quality at 0.82 zoom, it draws 45 warm-up and 105 sampled frames, advancing one 30 Hz tick every other frame. Combat, navigation and separation run. AI order replacement, recruitment and victory checks are held back. All runs finished with 1,400 surviving soldiers, 912 in the viewport. The same test harness and assets were used for three runs per version in the sequence A B B A A B.
+
+| Rendering workload | Median draw | p95 draw | Median frame interval | p95 interval | Frames over 80 ms |
+|---|---:|---:|---:|---:|---:|
+| A · `2616b92` game modules | 84.9 ms | 126.1 ms | 100 ms | 149.9 ms | 82 / 105 |
+| B · `1522495` game modules | 39.3 ms | 55.2 ms | 50.1 ms | 83.6 ms | 18 / 105 |
+
+These are medians across the three runs. The updated renderer shares uniform masks, batches new poses on atlas pages, reuses siege artwork at field zoom and decodes art before large impacts. All eight walk poses remain available at this zoom. In a separate correctness run, the prepared and unprepared paths issued the same 1,017 soldier sprite draws. The two isolated layers matched pixel for pixel. Three decoded sheets matched across all 12,065,120 pixels. The simulation also uses CPU time, and heavy scenes still overshoot a 33 ms frame budget.
+
+```sh
+node source/tests/directional-crowd-browser.mjs --units 1500 --warmup 45 --frames 105 --zoom .82
+node source/tests/directional-crowd-browser.mjs --units 1500 --warmup 38 --frames 66 --zoom .82 --verify-ranks
+```
+
+### Replaying 1,000 versus 1,000
+
+```sh
+node source/tests/giant-battle.mjs
+node source/tests/giant-battle.mjs --clash --trace
+```
+
+The first command checks the march. The second continues through 809 updates with four scripted human seats and normal combat. Each house fields two infantry blocks, 96 missile troops, 60 mounted troops in a wedge and eight siege engines. The wings use an attack route (hold A and right-click) before the bowmen, outer infantry, engines and center break ranks in turn.
+
+With the same test script in Node 24.19, the sampled unit digest was `024ca6c7bb929f04faa9` before and after the last changes to marching cost and alliance markers. Both runs ended with 855 soldiers. Chrome finished with 849 both with and without drawing. Within Chrome, all 82 sampled states agreed, including the initial state, every tenth tick and the last tick. Compare traces within the same runtime. Small differences between engines can change the end of a long melee.
+
+We also measured the overhead of alliance markings at 0.67 zoom with all 2,000 troops visible in low detail. Chrome drew one frame per update and we measured ticks 55–163 in three runs per version. Compared with `1522495`, reusing the small alliance marks and reducing repeated march calculations lowered the median draw from 22.0 to 18.8 ms. The p95 draw increased from 34.8 to 38.0 ms. Median frame intervals were almost identical (49.8 and 49.9 ms) with p95 at 66.7 ms in both versions. The change saved some drawing work but did not improve frame cadence in this check. The recorded demonstration advances at a fixed 30 Hz independent of the time required to draw each frame.
+
+## Earlier validation and campaign observations
 
 The new intelligence suite covers comparable dominant player and AI houses; weak-house opportunities; immediate defense versus a distant threat; hidden-state invariance; frozen cached observations; mobile memory decay and rescouting; known elite strength; allied sight; public versus private objective state; observed and hidden conquests; and the risk of another visible war.
 
@@ -84,7 +180,7 @@ The near-keep count includes living non-assault/raid/pressure troops physically 
 
 The raw run's last periodic snapshots were at 91 seconds: 16 living houses in every case, 2010/1947/1959 living troops, and 497/335/362 troops assigned to objective missions for Normal/Hard/Warlord. The original periodic snapshot gate missed the exact final boundary because summing 3600 floating-point steps produced slightly less than 120. Final integrated metrics, kills and scores still cover the full run. The reusable harness now uses an epsilon-safe gate and records an explicit final state.
 
-## Performance investigation and bounded claims
+## Earlier performance investigation
 
 The comparison baseline is commit **`9a43126837d1b1bd4abbee7c90ec5ef250ab9eed`** (`9a43126`). Measurements use the same machine: AMD Ryzen 7 5825U, 16 logical processors, Windows build 10.0.26200, Node 24.19, and Edge 157. Browser comparisons use **1400 × 900**, device pixel ratio **1**, and **High** graphics. Seeds, scenarios, warm-up and sample counts must accompany each final result.
 

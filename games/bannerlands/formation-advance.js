@@ -115,8 +115,14 @@ function fitPassage(g,c,members){
 
 function advancePace(g,members,defs,c){
   if(c?.paceAt>g.time&&c.paceCount===members.length)return c.pace;
+  // Directed orders only need the slowest file, recalculated whenever
+  // they move. Reserve the speed array for percentile-based drills.
+  if(!c){
+    let slowest=Infinity;
+    for(const u of members)slowest=Math.min(slowest,defs[u.type].speed*g.movementMultiplier(u)*g.specialistSpeed(u));
+    return slowest*.7;
+  }
   const speeds=members.map(u=>defs[u.type].speed*g.movementMultiplier(u)*g.specialistSpeed(u));
-  if(!c)return Math.min(...speeds)*.7;
   // An isolated snared soldier or a single siege engine can catch up to
   // the main body. A predominantly slow formation still marches together.
   speeds.sort((a,b)=>a-b);
