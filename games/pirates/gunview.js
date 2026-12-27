@@ -1,7 +1,7 @@
 import * as T from '../stonefall/three.module.js'
 import {plotBattery} from './battery-aim.js'
 import {approachGun} from './relief-path.js'
-import {makePirate,pose} from './crew.js'
+import {watchHand,pose} from './crew.js'
 import {assigned,deckGuns,gunLine,gunnerPost,patterns} from './mounts.js'
 import {freePoint} from './traversal.js'
 import {broadPath,mountPath,flightTime,gunRange,siegeAim,siegeTarget} from './battle.js'
@@ -11,6 +11,9 @@ import {flagship} from './voyage.js'
 const iron=0x3d495c,oak=0x72351b,honey=0xc06a2c,gold=0xefad43,black=0x101325
 const geometry=new Map(),steel=new T.MeshStandardMaterial({vertexColors:true,roughness:.36,metalness:.32})
 steel.userData.shared=true
+// Coloured barrels, plain carriages and solid rotary guns use distinct
+// shader variants. Let the renderer keep their bindings across volleys.
+const barrelSteel=steel.clone(),rotarySteel=steel.clone()
 
 // Merge castings and brass details once. Three instanced draws per ship
 // regardless of armament, with independent barrel pitch and loading motion.
@@ -240,17 +243,17 @@ function casting(type){
  return g
 }
 const built=new WeakMap()
-function install(root,s,level){
+function install(root,s,level,batched){
  const guns=deckGuns(s),group=new T.Group()
  root.add(group);group.name='Upper battery'
- function set(type){
-  const mesh=new T.InstancedMesh(casting(type),steel,guns.length)
+ function set(type,material=steel){
+  const mesh=new T.InstancedMesh(casting(type),material,guns.length)
   mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=level===2
   group.add(mesh)
   return mesh
  }
  const siege=s.kind===20
- const carriage=set(siege?'siegeBed':level===2?'pedestal':'farTruck'),barrels=set(siege?'siegeBore':level===2?'barrel':'farBarrel'),staff=set('rammer')
+ const carriage=set(siege?'siegeBed':level===2?'pedestal':'farTruck'),barrels=set(siege?'siegeBore':level===2?'barrel':'farBarrel',barrelSteel),staff=set('rammer')
  const helper=new T.Object3D(),operators=[]
  for(const [i,v] of guns.entries()){
   helper.position.set(v.x,s.deck,v.z)
@@ -258,15 +261,14 @@ function install(root,s,level){
   helper.updateMatrix()
   carriage.setMatrixAt(i,helper.matrix)
   if(level===2||s.faction&&level===1){
-   const actor=makePirate(s.color,false,3+i,true)
-   actor.children[0].castShadow=actor.children[0].receiveShadow=level===2
+   const actor=watchHand(s.color,false,3+i,level,batched)
    group.add(actor)
    operators.push({actor,mount:v,level:0,index:60+i,hp:100,variant:i})
   }
  }
  const watch=root.userData.gunners=[]
  Object.defineProperty(s,'gunWatch',{value:watch,configurable:true})
- const state={guns,group,siege,carriage,barrels,staff,operators,helper,watch,rotaries:new Map()}
+ const state={ship:s,guns,group,siege,carriage,barrels,staff,operators,helper,watch,rotaries:new Map()}
  built.set(root,state)
  return state
 }
@@ -275,7 +277,7 @@ function barrelScale(type){
  return type==='mortar'?1.58:type==='light'||type==='repeater'?.78:type==='carronade'?1.29:1
 }
 export function renderOrdnance(root,s,time,level,compact=false,batched=false){
- const state=built.get(root)||install(root,s,level)
+ const state=built.get(root)||install(root,s,level,batched)
  const {guns,group,barrels,staff,operators,helper,watch}=state
  group.visible=!s.split
  if(level===2&&s.kind!==20&&compact!==state.compact){
@@ -318,7 +320,7 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
   if(spec.drum){
    let mount=state.rotaries.get(v)
    if(!mount){
-    const base=new T.Mesh(casting('cradle'),steel),rotor=new T.Mesh(casting('rotor'),steel)
+    const base=new T.Mesh(casting('cradle'),rotarySteel),rotor=new T.Mesh(casting('rotor'),rotarySteel)
     base.name='Tempest Gatling';rotor.name='Six rotating barrels'
     base.add(rotor);group.add(base)
     mount={base,rotor};state.rotaries.set(v,mount)
@@ -381,17 +383,49 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
  }
 }
 
+// From high above a closed deck only the outer barrels can be seen.
+// Reorder the index once so recoil, elevation and damage still animate
+// the original vertex ranges. The close-up reopens all carriage detail.
+function framePorts(data,s,eye,scale){
+ if(!data.guns?.length||data.wreck)return
+ const dx=Math.max(0,Math.abs(eye.x)-s.beam*.5-1)
+ const dz=Math.max(0,Math.abs(eye.z)-s.length*.5)
+ const dy=eye.y-s.deck
+ // Leave room to see inside an open breach even from the next deck.
+ const torn=s.holes?.some(h=>!h.patched)
+ const range=torn?(data.outer?64:76):(data.outer?22:29)
+ const outside=dy>2&&dx*dx+dy*dy+dz*dz>(range*scale)**2&&!s.sinking&&!s.split
+ if(!!data.outer===outside)return
+ data.outer=outside
+ for(const row of data.guns){
+  if(!row.bank)continue
+  const g=row.bank.geometry
+  if(!g.index){
+   const n=g.attributes.position.count
+   const order=n>=65535?new Uint32Array(n):new Uint16Array(n)
+   let k=0
+   for(const seg of row.segments)for(let i=seg.first;i<seg.exteriorEnd;i++)order[k++]=i
+   row.exposed=k
+   for(const seg of row.segments)for(let i=seg.exteriorEnd;i<seg.end;i++)order[k++]=i
+   g.setIndex(new T.BufferAttribute(order,1))
+  }
+  g.setDrawRange(0,outside?row.exposed:Infinity)
+ }
+}
+
 // Upper guns are instanced in mounting order. Keep those matrices as the
 // authoritative set and split their draws only when a camera is on deck.
 // Each viewport chooses independently after zoom, aim and ship roll.
 const eye=new T.Vector3(),copy=new T.Matrix4(),paint=new T.Color()
 export function frameBattery(root,camera,pixels=720){
  const state=built.get(root)
- if(!state?.group.visible||state.compact||state.siege||!state.guns.length)return
- const {carriage,barrels,guns}=state
- const tiers=state.tiers??=new Uint8Array(guns.length)
+ if(!state?.group.visible)return
  root.worldToLocal(eye.copy(camera.position))
  const scale=Math.max(1,pixels/800)*Math.max(1,56/camera.fov)
+ framePorts(root.userData,state.ship,eye,scale)
+ if(state.compact||state.siege||!state.guns.length)return
+ const {carriage,barrels,guns}=state
+ const tiers=state.tiers??=new Uint8Array(guns.length)
  let near=0
  for(let i=0;i<guns.length;i++){
   const {x,z}=guns[i],height=carriage.instanceMatrix.array[16*i+13]+1.36
@@ -407,8 +441,8 @@ export function frameBattery(root,camera,pixels=720){
   barrels.geometry=casting(near?'barrel':'railBarrel')
   return
  }
- const groups=state.groups??=[['pedestal','barrel'],['railTruck','railBarrel']].map(pair=>pair.map(type=>{
-  const m=new T.InstancedMesh(casting(type),steel,guns.length)
+ const groups=state.groups??=[['pedestal','barrel'],['railTruck','railBarrel']].map(pair=>pair.map((type,i)=>{
+  const m=new T.InstancedMesh(casting(type),i?barrelSteel:steel,guns.length)
   m.name=type;m.receiveShadow=m.castShadow=true;m.frustumCulled=false
   m.instanceMatrix.setUsage(T.DynamicDrawUsage)
   state.group.add(m)
@@ -441,9 +475,14 @@ export function batteryBatch(scene){
   const geo=node.geometry
   let group=batches.get(geo)
   if(node.count&&!group){
-   group=new T.InstancedMesh(geo,steel,1536)
+   group=new T.InstancedMesh(geo,node.material,1536)
    group.name='Fleet battery'
    group.count=0;group.frustumCulled=false;group.receiveShadow=true
+   group.instanceMatrix.setUsage(T.DynamicDrawUsage)
+   if(node.instanceColor){
+    group.setColorAt(0,ink)
+    group.instanceColor.setUsage(T.DynamicDrawUsage)
+   }
    batches.set(geo,group)
    scene.add(group)
   }

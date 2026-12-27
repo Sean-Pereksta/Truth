@@ -69,8 +69,14 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
  const dispatchButton=one('[data-map="battles"]')
  const reticle=one('#chart-cursor')
  const selected=()=>selection(rows,chosen,division)
+ let padLabels
  function hotkeys(names){
-  for(const n of root.querySelectorAll('[data-short]'))n.textContent=names?.[+n.dataset.short]||({10:'B',11:'F',12:'G'}[n.dataset.short])
+  padLabels=names
+  for(const n of root.querySelectorAll('[data-short]'))n.textContent=names?.[+n.dataset.short]||({7:'T',10:'B',11:'F',12:'G'}[n.dataset.short])
+ }
+ function destinationTravel(){
+  return !call&&!reading&&!plan&&(port||target&&active(target)&&hostile(g,target))&&
+   selected().some(r=>r.lead)&&clearToTravel(g)
  }
  function shortcut(e){
   if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.target.closest?.('input,textarea,select,[contenteditable]'))return
@@ -78,7 +84,12 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
   if(options){
    e.preventDefault();e.stopPropagation()
    if(key==='escape')button('dismiss')
-   if(/^[1-6]$/.test(key)&&!e.repeat)fireSignal(+key-1)
+   if(/^[1-7]$/.test(key)&&!e.repeat)fireSignal(+key-1)
+   return
+  }
+  if(key==='t'&&!root.classList.contains('roster-open')&&destinationTravel()){
+   e.preventDefault();e.stopPropagation()
+   if(!e.repeat)button('travel:fast')
    return
   }
   if(!['b','f','g'].includes(key)||call||reading||plan||radial||port||target||mark||root.classList.contains('roster-open'))return
@@ -161,8 +172,12 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
   dispatchButton.setAttribute('aria-pressed',String(!!reading))
   if(!port?.owned||!expanded||plan)radial=false
   if(radial){
-   const menu=portWheel(port,selected().some(r=>!r.lead))
-   if(wheel._template!==menu)wheel.innerHTML=wheel._template=menu
+   const group=selected()
+   const menu=portWheel(port,group.some(r=>!r.lead),group.some(r=>r.lead)&&clearToTravel(g))
+   if(wheel._template!==menu){
+    wheel.innerHTML=wheel._template=menu
+    if(padLabels)hotkeys(padLabels)
+   }
   }
   wheel.hidden=!radial
   const html=call?manifest(g,call,rows,port||target,port&&termsPrice(port)):reading?battleSheet(g,reports,reading,blocked(),live):expanded&&!radial?card(g,selected(),port,target,mark,plan,detail.querySelector('details')?.open,clearToTravel(g)):''
@@ -170,6 +185,7 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
    const scroll=detail.scrollTop,focus=detail.contains(document.activeElement)&&document.activeElement.dataset.map
    const act=detail.contains(document.activeElement)&&document.activeElement.dataset.do
    detail.innerHTML=rendered=html
+   if(padLabels)hotkeys(padLabels)
    detail.scrollTop=scroll
    if(previous!==reading&&(act||focus)){
     const first=detail.querySelector('.dispatch-mark[aria-pressed=true], [data-do="clock"]')
@@ -443,7 +459,8 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
   case 'order':order(arg);break
   case 'travel':
    if(arg==='fast'&&selected().some(r=>r.lead)&&!clearToTravel(g))return tell('Fast travel unavailable during combat')
-   plan=prepareOrder(g,selected(),'Move',{port,mark,fast:arg==='fast'})
+   radial=false
+   plan=prepareOrder(g,selected(),'Move',{port,mark,target,fast:arg==='fast'})
    if(plan.error||plan.risk){update();framePlan()}else execute()
    break
   case 'pace':if(plan){plan.fast=!plan.fast;update()}break
@@ -568,7 +585,7 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
    width:Math.abs(b.x-a.x)+'px',height:Math.abs(b.y-a.y)+'px'})
  }
  const pad=chartPad({
-  canvas,reticle,box,showBox,detail,wheel,list,root,v,button,drawer,dirty,canFocus,hotkeys,
+  canvas,reticle,box,showBox,detail,wheel,list,root,v,button,drawer,dirty,canFocus,hotkeys,destinationTravel,
   header:article.closest?.('#panel')?.querySelector('header'),hint:one('#chart-pad-hint'),
   state:()=>({expanded,radial,plan,reading,port,target,mark,multi,disposed,drag,options,call}),
   openDial:names=>openDial(v.width/2,v.height/2,names,true),
@@ -576,8 +593,10 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
   fast(){
    if(!selected().some(r=>r.lead)||!clearToTravel(g))return tell('Select the flagship outside combat to fast travel')
    if(id){cancelAnimationFrame(id);draw()}
-   const destination=port||map.pick(v.width/2,v.height/2,true)?.p,point=mark
-   resetPoint();port=destination;mark=port?null:point||{x:v.x,z:v.z};expanded=true
+   const hit=map.pick(v.width/2,v.height/2)
+   const ship=hit?.target&&hostile(g,hit.target)?hit.target:null
+   const destination=ship?null:map.pick(v.width/2,v.height/2,true)?.p
+   resetPoint();port=destination;target=ship;mark=port||target?null:{x:v.x,z:v.z};expanded=true
    button('travel:fast')
   },
   search(ships,names,done){

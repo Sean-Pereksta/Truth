@@ -34,22 +34,31 @@ browserTest(async({load})=>{
   let prior=[],visible,missing=0,skips=0
   const delta=[]
   for(let i=0;i<100;i++){
-   const version=panels[0].attr.version
+   const phase=panels[0].billow.x
    g.t+=step
    s.x-=Math.sin(s.a)*9*step;s.z-=Math.cos(s.a)*9*step
    seen.clear()
    w.draw(step,c,[])
    if(!i)visible=new Set(seen)
    for(const id of visible)if(!seen.has(id))missing++
-   if(panels[0].attr.version===version)skips++
+   if(panels.some(p=>p.billow.x===phase||p.attr.version!==0))skips++
    ctx.drawImage(gpu.domElement,0,0)
    const pixels=ctx.getImageData(0,0,width,height).data
    const row=[]
-   for(const {attr,mesh} of panels){
-    const a=attr.array
+   // Project the *animated* triangles. The uploaded positions now stay
+   // in their rest pose while the wind advances on the GPU.
+   for(const {attr,mesh,billow} of panels){
+    const drop=mesh.geometry.attributes.dropLength
+    const {x:t,y:scale,z:at,w:fore}=billow
     for(let j=0;j<attr.count;j+=12){
-     const k=j*3
-     p.set((a[k]+a[k+3]+a[k+6])/3,(a[k+1]+a[k+4]+a[k+7])/3,(a[k+2]+a[k+5]+a[k+8])/3)
+     p.set(0,0,0)
+     for(let k=j;k<j+3;k++){
+      const x=attr.getX(k),y=attr.getY(k),z=attr.getZ(k),h=drop.getX(k),span=z-at
+      p.x+=x+span*.026*Math.sin(t*1.9+span*.28+y*.31)*scale*fore
+      p.y+=y+h*(1-scale)
+      p.z+=z+.035*Math.sin(t*2+x+h)*h*scale
+     }
+     p.multiplyScalar(1/3)
      p.applyMatrix4(mesh.matrixWorld).project(cam)
      const x=Math.round((.5+.5*p.x)*width),y=Math.round((.5-.5*p.y)*height)
      if(x<1||x>=width-1||y<1||y>=height-1){row.push(null);continue}

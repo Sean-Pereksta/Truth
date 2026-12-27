@@ -31,6 +31,22 @@ test('A rolling ship outside the wake selection keeps its own ocean exclusion vo
  assert.equal(a.some(Boolean),false)
 })
 
+test('Open water skips the hull grid until a nearby ship returns',()=>{
+ const g={serial:0,ships:[]}
+ const s=spawn(g,4,-7,19,2)
+ s.a=-1.24
+ const {uniforms:u,update}=dryHolds(),center={x:0,z:0}
+ update([s],center)
+ const box=u.holdBounds.value
+ assert.ok(box.x<s.x&&box.z>s.x&&box.y<s.z&&box.w>s.z)
+ const version=u.holdCells.value.version
+ update([s],{x:7000,z:3500})
+ assert.ok(box.x>box.z)
+ assert.equal(u.holdCells.value.version,version)
+ update([s],center)
+ assert.ok(u.holdCells.value.version>version&&box.x<box.z)
+})
+
 test('The hold remains dry. One flooded compartment uses one animated draw, then pumps dry',()=>{
  const ship=spawn({ships:[],serial:0},10,0,0)
  const root=new Group(),update=()=>updateBilge(root,ship,4,z=>hullHalf(ship,z))

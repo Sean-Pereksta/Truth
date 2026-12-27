@@ -69,13 +69,16 @@ browserTest(async({load})=>{
  await type('')
  await p.keyboard.press('ArrowDown')
  const pad=async(b,xy=[0,0])=>p.evaluate(([b,xy])=>game.chart.pad(b===null?[]:[b],i=>xy[i]||0,.1),[b,xy])
+ // Enter the roster first. On the chart the shoulder buttons zoom.
+ await pad(14)
+ assert.equal(await list.evaluate(l=>document.activeElement===l),true)
  for(let k=0;k<22;k++)await pad(5)
  assert.equal((await state()).last,'130')
  await pad(12);await pad(0);await pad(null,[.9,-.25])
  assert.equal(await p.locator('#chart-cursor').isVisible(),true)
  await pad(4);await pad(5)
  await p.setViewportSize({width:390,height:844})
- await pad(2)
+ await pad(14)
  assert.ok(await list.isVisible())
  const client=await p.context().newCDPSession(p)
  const swipe=async points=>{

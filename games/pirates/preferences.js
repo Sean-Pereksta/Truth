@@ -28,7 +28,7 @@ export function changeGraphics(g,key,v){
 const button=(title,id,on)=>'<button data-do="'+id+'" class="'+(on?'on':'')+'">'+title+'</button>'
 export function graphicsPanel(g){
  const q=g.graphics
- let html='<h3>Battle detail · '+q.preset+'</h3><p>Pick a preset or tune individual options for a custom profile. Resolution is in Voyage.</p>'+
+ let html='<h3>Battle detail · '+q.preset+'</h3><p>Pick a preset or tune individual options. Choose Auto or a fixed resolution under Game &amp; sound.</p>'+
  presets.map(name=>button(name,'graphics:preset:'+name,q.preset===name)).join('')
  for(const [k,[label,...choices]] of Object.entries(labels)){
   const unit=['smoke','debris','particles'].includes(k)?'%':['crewRange','shipDetail','distance'].includes(k)?' m':''

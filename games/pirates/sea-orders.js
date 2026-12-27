@@ -19,12 +19,28 @@ function standDown(g,s,note,reason){
 export function nextLeg(g,s,dt){
  const legs=s.passage
  if(!legs?.length)return false
+ // Keep the last escort station relative to the tracked hull. Once the
+ // captain takes the helm, rejoin the flagship instead of pursuing alone.
+ const station=s.station
+ if(station?.approach!=null){
+  const course=g.course
+  if(course?.hunt!==station.approach){
+   resetTactics(s);s.mission='Follow'
+   return false
+  }
+  const end=legs.at(-1)
+  station.x=end.x=course.x+station.dx;station.z=end.z=course.z+station.dz
+ }
  // A defender can take up its watch from any point inside the ring.
  // Never wait in line for a waypoint while raiders fire on the port.
  const watch=s.guardStation,p=watch&&g.ports[watch.port]
  if(p&&dist(s,p)<=watch.radius)legs.length=0
  const turn=Math.max(24,s.length*.51)
- while(legs.length&&dist(s,legs[0])<(legs.length===1?20:turn))legs.shift()
+ while(legs.length>1&&dist(s,legs[0])<turn)legs.shift()
+ if(legs.length===1&&dist(s,legs[0])<20){
+  if(station?.approach!=null){s.sail=0;return true}
+  legs.shift()
+ }
  if(!legs.length){delete s.passage;delete s.fastPassage;return false}
  navigate(g,s,legs[0],dt,8)
  return true

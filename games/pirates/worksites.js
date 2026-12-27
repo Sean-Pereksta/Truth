@@ -3,9 +3,9 @@ import {projects,lotKey,phase} from './development.js'
 
 // Build on the flanks of the sea wall, leaving the gate and landing
 // lanes open. The high plinth extends down into the sloping shoreline.
-export function addSites(p,lots){
+export function addSites(p,lots,reserve=false){
  for(const [i,spec] of projects.entries()){
-  if(!p.estates?.[i]&&p.project?.index!==i)continue
+  if(!reserve&&!p.estates?.[i]&&p.project?.index!==i)continue
   const x=p.r*(i%2?1:-1)*(i<2?.315:.51),z=p.r*(i<2?.737:.696)
   const stage=p.project?.index===i?phase(p):3
   const base=Math.max(2.1,height(p,x,z))

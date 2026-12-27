@@ -440,9 +440,12 @@ class Sailor extends T.Group{
     return
    }
   }
+  // A viewport may have changed from the shared draw to a close-up
+  // between pose ticks. Attach a body only if it can actually be seen.
+  const rig=proximity&&activeRig(this)
   super.updateMatrixWorld(force)
   if(!proximity)return
-  const rig=rigs.get(this),m=this.matrixWorld.elements
+  const m=this.matrixWorld.elements
   const d2=(m[12]-proximity.x)**2+(m[13]+1-proximity.y)**2+(m[14]-proximity.z)**2
   // Hysteresis prevents a wave from toggling the cut of a uniform.
   const small=d2>(profileDistance+(rig.small===2?0:5))**2?2:
@@ -454,38 +457,59 @@ class Sailor extends T.Group{
   if(collectWatch&&small===2&&rig.ambient&&rig.body.visible&&rig.body.castShadow&&rig.body.receiveShadow)collectWatch(rig.body)
  }
 }
-function sailor(color,captain,variant,ambient,specialist=false,grade=1,role=null,detailed=false){
+function sailor(color,captain,variant,ambient,specialist=false,grade=1,role=null,detailed=false,defer=false){
   const group=new Sailor(),v=Math.abs(variant|0)%6;
   const small=detailed==='profile'?2:ambient&&!detailed;
-  const body=new T.SkinnedMesh(outfit(color,captain,v,small,specialist,grade,role),cloth);
-  body.castShadow=body.receiveShadow=!ambient||detailed===true;
+  const rig={captain,ambient,variant,role,grade,small,armed:!ambient,shoulder:{},
+    shadow:!ambient||detailed===true}
+  rig.uniform=()=>outfit(color,captain,v,rig.small,specialist,rig.grade,rig.role,rig.helmet)
+  rig.dress=()=>{if(rig.body)rig.body.geometry=rig.uniform()}
+  if(captain)group.userData.helmet=on=>{rig.helmet=on;rig.dress()}
+  rigs.set(group,rig)
+  if(!defer)activeRig(group)
+  return group
+}
+
+// A watch drawn with fleet instances still owns every station, target,
+// shoulder lift and reload. Defer the uniform and 24 bones until the first
+// close view, firing solution or explicit muzzle query for this sailor.
+export function watchHand(color,captain,variant,detail,batched,specialist=false,grade=1,role=null){
+  const actor=sailor(color,captain,variant,true,specialist,grade,role,false,detail===1&&batched)
+  if(detail===2)actor.children[0].castShadow=actor.children[0].receiveShadow=true
+  return actor
+}
+function activeRig(group){
+  const rig=rigs.get(group)
+  if(!rig||rig.body)return rig
+  const body=rig.body=new T.SkinnedMesh(rig.uniform(),cloth)
+  body.castShadow=body.receiveShadow=rig.shadow
   body.onBeforeShadow=castSilhouette;
   body.onAfterShadow=restoreUniform;
   body.boundingSphere=new T.Sphere(new T.Vector3(0,1,0),2.24);
-  const bones=joints.map(([,x,y,z])=>{
+  const bones=rig.bones=joints.map(([,x,y,z])=>{
     const bone=new T.Bone();bone.position.set(x,y,z);return bone;
   });
   for(let i=1;i<bones.length;i++)bones[joints[i][0]].add(bones[i]);
   body.add(bones[0]);
   body.bind(new T.Skeleton(bones));
-  group.add(body);
-  const rig={bones,body,captain,ambient,variant,role,grade,small,armed:!ambient}
-  rig.dress=()=>{body.geometry=outfit(color,captain,v,rig.small,specialist,rig.grade,rig.role,rig.helmet)}
-  if(captain)group.userData.helmet=on=>{rig.helmet=on;rig.dress()}
-  rigs.set(group,rig);
-  pose(group,0,0);
-  return group;
+  bones[16].userData=rig.shoulder
+  group.add(body)
+  pose(group,0,0)
+  return rig
 }
 
 export function grip(group,out,hand=0){
-  return rigs.get(group).bones[hand?8:5].getWorldPosition(out)
+  return activeRig(group).bones[hand?8:5].getWorldPosition(out)
 }
 export function muzzle(group,out=new T.Vector3()){
-  return (group.userData.weaponMuzzle||rigs.get(group).bones[17]).getWorldPosition(out)
+  return (group.userData.weaponMuzzle||activeRig(group).bones[17]).getWorldPosition(out)
 }
 export function watchLine(actor){
-  const bones=rigs.get(actor).bones
-  const tip=muzzle(actor),stock=bones[16].getWorldPosition(new T.Vector3())
+  const bones=activeRig(actor).bones
+  // Reading the barrel tip also updates the stock directly above it.
+  const tip=muzzle(actor),stock=new T.Vector3()
+  if(actor.userData.weaponMuzzle)bones[16].getWorldPosition(stock)
+  else stock.setFromMatrixPosition(bones[16].matrixWorld)
   return {tip,dir:tip.clone().sub(stock).normalize()}
 }
 // Two-link inverse kinematics in the space of the shirt. Keep both hands on
@@ -513,8 +537,7 @@ function ramp(x,a,b){
 }
 // The shoulder lift is part of the firing solution. Advance it even when
 // this viewport only needs a distant silhouette, without solving both arms.
-function raiseStock(b,action,f,time){
-  const shoulder=b[16].userData;
+function raiseStock(shoulder,action,f,time){
   const dt=Math.min(.08,Math.max(0,time-(shoulder.last??time)));
   shoulder.last=time;
   shoulder.raise=action==='reload'?1-ramp(f,0,.1):action==='fire'?1:
@@ -523,13 +546,13 @@ function raiseStock(b,action,f,time){
 }
 function trackStock(actor,time,action,phase=0){
   const rig=rigs.get(actor)
-  raiseStock(rig.bones,action,Math.min(1,Math.max(phase,0)),time+rig.variant*2.13)
+  raiseStock(rig.shoulder,action,Math.min(1,Math.max(phase,0)),time+rig.variant*2.13)
 }
 function musketPose(b,action,f,pitch,time,moving){
   const firing=action==='fire',loading=action==='reload';
   const kick=firing?Math.sin(Math.min(1,f*3.8)*pi)*.91+sin(f*pi)*.09:0;
   const stand=loading?ramp(f,0,.17)*(1-ramp(f,.79,1)):0;
-  const aim=raiseStock(b,action,f,time);
+  const aim=raiseStock(b[16].userData,action,f,time);
   const sway=sin(time*2.6)*.009+moving*sin(time*10.9)*.026;
   const rifle=b[16],flash=b[17],rod=b[18],paper=b[19];
   b[0].rotation.y=0;
@@ -566,7 +589,7 @@ function musketPose(b,action,f,pitch,time,moving){
   reachGrip(b,3,leftHand);reachGrip(b,6,rightHand);
 }
 export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
-  const rig=rigs.get(group);
+  const rig=activeRig(group);
   if(!rig)return;
   const drop=lowered(unit);
   if(drop)move*=1-drop*1.35;
@@ -782,7 +805,7 @@ const sprawls=[
   [.51,1.32,.44], [.24,.45,1.72], [.79,1.95,.54]
 ];
 export function poseFallen(group,elapsed,variant=0){
-  const rig=rigs.get(group);
+  const rig=activeRig(group);
   if(!rig)return;
   const b=rig.bones,v=Math.abs(variant|0),style=v%3,lead=v%2?-1:1;
   const [knee,wide,narrow]=sprawls[style];
@@ -998,7 +1021,7 @@ function specialists(w,s,time,dt,detail,budget,batched){
   w.lanes??=firingLine(s);
   function remove(id){
     const {actor}=w.line.get(id);
-    w.line.delete(id);w.crew.remove(actor);rigs.get(actor).body.skeleton.dispose();
+    w.line.delete(id);w.crew.remove(actor);rigs.get(actor).body?.skeleton.dispose();
   }
   for(const [id,m] of w.line)if(!m.actor.visible)remove(id);
   // Trim the tail when distant detail shrinks. Keep every surviving
@@ -1014,8 +1037,7 @@ function specialists(w,s,time,dt,detail,budget,batched){
     // discarding a second skinned model for every specialist.
     const roster=w.line.size;
     const grade=gradeAt(s,'musketeers',roster),role=roleAt(s,'musketeers',roster);
-    const actor=sailor(s.color,false,i,true,true,grade,role);
-    actor.children[0].castShadow=actor.children[0].receiveShadow=detail===2;
+    const actor=watchHand(s.color,false,i,detail,batched,true,grade,role);
     actor.scale.setScalar(.93+.018*(i%5));w.crew.add(actor);
     w.line.set(id,{actor,level:0,specialist:true,grade,role});
   }
@@ -1261,20 +1283,19 @@ function advance(m,s,dt,time,batched=false){
   const goal=changing?landing(s,dir):target;
   if(m.returning&&!m.path)m.path=pathTo(s,m.level,p,goal)||[];
   const next=m.path?.[0]||goal;
-  const dx=next.x-p.x,dz=next.z-p.z,d=Math.hypot(dx,dz);
-  let moving=false;
+  const dx=next.x-p.x,dz=next.z-p.z,d=Math.sqrt(dx*dx+dz*dz);
+  let moving=false,yaw=actor.rotation.y;
   if(d>.02){
     const k=Math.min(1,dt*(target.hole?5.1:3.5)/d);
     p.x+=dx*k;p.z+=dz*k;
     if(k===1&&m.path?.length)m.path.shift();
-    actor.rotation.y=Math.atan2(-dx,-dz);moving=true;
+    yaw=Math.atan2(-dx,-dz);moving=true;
   }else if(m.path?.length>1){
     m.path.shift();moving=true;
   }else if(changing){
     m.stair={dir,progress:0};moving=true;
   }else{
-    m.returning=false;m.path=null;
-    actor.rotation.y=target.yaw;
+    m.returning=false;m.path=null;yaw=target.yaw;
   }
   m.onPost=!moving;
   m.ready=!moving&&target.action==='musket';
@@ -1284,11 +1305,12 @@ function advance(m,s,dt,time,batched=false){
     const age=m.volley==null?Infinity:time-m.volley;
     const cycle=watchCycle(m);
     if(age<cycle||time<m.cue.until){
-      actor.rotation.y=m.cue.yaw;pitch=m.cue.pitch;
+      yaw=m.cue.yaw;pitch=m.cue.pitch;
       action=age<.4?'fire':age<cycle?'reload':'aim';
       phase=age<.4?age/.4:age<cycle?(age-.4)/(cycle-.4):0;
     }else{m.cue=null;m.volley=null}
   }
+  if(actor.rotation.y!==yaw)actor.rotation.y=yaw
   if(!moving&&target.gun){
     const status=s.batteries?.[target.gun.id]
     action='swab'
@@ -1311,7 +1333,7 @@ function advance(m,s,dt,time,batched=false){
       m.shockSide=Math.sign((cue.x-p.x)*cos(actor.rotation.y)-(cue.z-p.z)*sin(actor.rotation.y))
     }
   }
-  const idle=m.ready&&!m.cue&&!m.flinch&&action==='musket'&&!actor.children[0].castShadow;
+  const idle=!batched&&m.ready&&!m.cue&&!m.flinch&&action==='musket'&&!actor.children[0]?.castShadow;
   // The distant watch has its own animated draw. Let the trigger solve
   // its true muzzle pose, and catch up immediately when an eye zooms in.
   if(batched){
@@ -1367,14 +1389,13 @@ export function deckCrew(group,s,time,dt,detail,budget=Infinity,batched=false){
   watch.site=site;
   watch.order=order;watch.holes=holes;watch.defending=defending;
   while(people.length>count){
-    const {actor}=people.pop();watch.crew.remove(actor);rigs.get(actor).body.skeleton.dispose();
+    const {actor}=people.pop();watch.crew.remove(actor);rigs.get(actor).body?.skeleton.dispose();
   }
   let hands=0,available=0;
   for(let i=0;i<count;i++){
     let m=people[i];
     if(!m){
-      const actor=sailor(s.color,i===2||i===3,i,true,false);
-      actor.children[0].castShadow=actor.children[0].receiveShadow=detail===2;
+      const actor=watchHand(s.color,i===2||i===3,i,detail,batched);
       actor.scale.setScalar(.916+.024*(i%5));watch.crew.add(actor);
       const t=station(s,i,'Battle',[]);
       actor.position.set(t.x,s.deck-2.65*t.level,t.z);

@@ -157,7 +157,7 @@ function cluster(f,v){
   if(groups?.has(v))return groups.get(v);
   let n=1;
   for(const m of neighbors(f,v)){
-    if(m!==v&&m.foe===v.foe&&sameDeck(v,m)&&(m.x-v.x)**2+(m.z-v.z)**2<2.55**2&&++n===3)break;
+    if(m!==v&&m.foe===v.foe&&(m.x-v.x)**2+(m.z-v.z)**2<2.55**2&&sameDeck(v,m)&&++n===3)break;
   }
   groups?.set(v,n);
   return n;
@@ -166,24 +166,31 @@ function closest(f,u,reach=Infinity){
   const order=u.orders;
   if(order==='focus'&&sameDeck(u,f.focus)&&f.focus.foe!==u.foe&&dist(u,f.focus)<reach)return f.focus;
   let found=null,best=Infinity;
-  function compare(v){
-    if(!sameDeck(u,v)||v.foe===u.foe)return;
-    const d=Math.sqrt((u.x-v.x)**2+(u.z-v.z)**2);if(d>reach)return;
+  const roster=battleLines.get(f)?.sides[u.foe?0:1]||f.units;
+  const officers=order==='officers'||u.role?.sniper,aggressive=u.style==='aggressive';
+  const marine=u.style==='marine'&&u.leader,area=u.role?.pellets||u.role?.blast;
+  // Keep hero-first and muster order for ties. Only reject a farther
+  // target before scoring if no priority or group bonus can promote it.
+  const ordinary=!officers&&!aggressive&&!marine&&!area;
+  for(let i=-1;i<roster.length;i++){
+    const v=i<0?f.hero:roster[i];
+    if(!v||v.foe===u.foe)continue;
+    const d2=(u.x-v.x)**2+(u.z-v.z)**2;
+    if(ordinary&&d2>best*best||!sameDeck(u,v))continue;
+    const d=Math.sqrt(d2);if(d>reach)continue;
     let score=d;
     // Nearby attackers take precedence over a distant valuable target.
     if(d>2.3){
-      if(order==='officers'||u.role?.sniper){
+      if(officers){
         if(v.officer||v.hero)score*=.32;
         else if(v.gun||v.marksman)score*=.66;
       }
-      if(u.style==='aggressive'&&v.hp<(v.max||100)*.4)score*=.67;
-      if(u.style==='marine'&&u.leader&&dist(v,u.leader)<4)score*=.47;
-      if(u.role?.pellets||u.role?.blast)score/=cluster(f,v);
+      if(aggressive&&v.hp<(v.max||100)*.4)score*=.67;
+      if(marine&&dist(v,marine)<4)score*=.47;
+      if(area)score/=cluster(f,v);
     }
     if(score<best){best=score;found=v;}
   }
-  compare(f.hero);
-  for(const v of battleLines.get(f)?.sides[u.foe?0:1]||f.units)compare(v);
   if(order==='focus')f.focus=found;
   return found;
 }
@@ -571,8 +578,15 @@ function sweep(f,u,a,previous,emit){
   if(previous>=.58||u.phase<.36||a.struck.size>=stop)return;
   const first=max(0,(previous-.36)*50),last=min(arc.length-1,(u.phase-.36)*50);
   const left=sin(a.heading),forward=cos(a.heading);
-  const nearby=[f.hero,...f.units].filter(v=>v.hp&&u.foe!==v.foe&&!v.swimming&&!v.swing&&
-    v.host===u.host&&(u.level||0)===(v.level||0)&&!a.struck.has(v)&&dist(u,v)<(a.reach||1.72)+.5);
+  // A swing may span several ticks. Avoid copying the entire landing
+  // party each time. Entering actors can still intercept a weapon.
+  const nearby=[],radius=(a.reach||1.72)+.5;
+  for(let i=-1;i<f.units.length;i++){
+    const v=i<0?f.hero:f.units[i];
+    if(v.foe===u.foe||!v.hp||abs(v.x-u.x)>=radius||abs(v.z-u.z)>=radius)continue;
+    if(!v.swimming&&!v.swing&&v.host===u.host&&(u.level||0)===(v.level||0)&&
+       !a.struck.has(v)&&dist(u,v)<radius)nearby.push(v);
+  }
   const solid=a.weapon&&!f.island?deckObstacles(u.host,u.level||0):null;
   // Limit tip travel per sample to about .15 m even on a long frame.
   const steps=max(1,ceil((last-first)*(a.reach>2?6:3)));
@@ -909,9 +923,10 @@ function ai(f,u,dt,emit){
     dx=-sin(u.a+flank)*speed;dz=-cos(u.a+flank)*speed;
   }
   for(const m of neighbors(f,u)){
-    if(m===u||!sameDeck(u,m))continue;
     const r2=(u.x-m.x)**2+(u.z-m.z)**2;
-    if(r2>9)continue;
+    if(r2>9||m===u)continue;
+    if(r2>1.05**2&&(!m.aimAt||m.foe!==u.foe))continue;
+    if(!sameDeck(u,m))continue;
     const r=Math.sqrt(r2);
     if(r<3&&u.foe===m.foe&&m.aimAt&&sin(m.a)*(m.x-u.x)+cos(m.a)*(m.z-u.z)>0){
       const across=(u.x-m.x)*cos(m.a)-(u.z-m.z)*sin(m.a);
@@ -934,8 +949,9 @@ export function fightTick(f,dt,emit=silent){
   if(f.siege){organize(f);musterLines(f);}
   for(const u of f.units)if(u.hp>0&&!u.swimming&&!u.swing)ai(f,u,dt,emit);
   if(f.siege){
-    f.foes=f.units.filter(u=>u.foe&&u.hp>0).length;
-    f.allies=f.units.filter(u=>!u.foe&&u.hp>0).length;
+    let foes=0,allies=0;
+    for(const u of f.units)if(u.hp>0){if(u.foe)foes++;else allies++;}
+    f.foes=foes;f.allies=allies;
     if(h.host&&!h.hp)return 'lose';
     return raiseColors(f,dt)?'win':'';
   }

@@ -1,9 +1,10 @@
 // A pool of impacts in one draw. The inner jet, outward crown and foam
 // ring are independent surfaces, so they read at water level and overhead.
 import * as T from '../stonefall/three.module.js'
+import {sprayGLSL} from './surf.js'
 import {swell,waveGLSL} from './swell.js'
 
-const vertexShader=waveGLSL+`
+const vertexShader=coast=>waveGLSL+(coast?sprayGLSL:'')+`
  attribute vec4 splash, flight;
  uniform float clockTime,amplitude;
  varying vec4 color,plume;
@@ -14,6 +15,12 @@ const vertexShader=waveGLSL+`
   float radius=splash.z;
   float t=splash.w;
   float kind=position.z,angle=position.x*6.2831853,h=position.y;
+  // The foam circle outlives its two jets. Stop solving those surfaces
+  // as soon as their fade has reached zero.
+  if((kind<.5 && t>=1.18)||(kind>.5 && kind<1.5 && t>=.81)){
+   gl_Position=vec4(0.,0.,2.,1.);
+   return;
+  }
   vec2 spoke=vec2(cos(angle),sin(angle));
   float seed=flight.z;
   float flutes=.46*sin(9.*angle+seed)+.35*sin(17.*angle+1.73*seed)+.24*cos(5.*angle-1.12*seed);
@@ -54,6 +61,7 @@ const vertexShader=waveGLSL+`
    color=vec4(.79,1.02,1.14,(1.-smoothstep(.22,2.6,t))*.86);
   }
   float water=waveY(point,clockTime,amplitude);
+  ${coast?'vec3 slope=vec3(0.);water=sprayWave(point,clockTime,water,slope);':''}
   float y=water+(kind>1.5?.13:(jet*radius*h-.059));
   plume=vec4(h,t,kind,flutes);
   vec4 mvPosition=viewMatrix*vec4(point.x,y,point.y,1.);
@@ -116,13 +124,14 @@ function sheets(){
  geometry.setIndex(index)
  return geometry
 }
-export function spindrift(scene,g,noiseMap){
+export function spindrift(scene,g,noiseMap,coast){
  const geometry=sheets(),max=64
  const data=new Float32Array(max*8)
  const buffer=new T.InstancedInterleavedBuffer(data,8).setUsage(T.DynamicDrawUsage)
  geometry.setAttribute('splash',new T.InterleavedBufferAttribute(buffer,4,0))
  geometry.setAttribute('flight',new T.InterleavedBufferAttribute(buffer,4,4))
- const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:{
+ const mat=new T.ShaderMaterial({vertexShader:vertexShader(coast),fragmentShader,uniforms:{
+  ...coast,
   ...T.UniformsUtils.clone(T.UniformsLib.fog),noiseMap:{value:noiseMap},clockTime:{value:0},
   amplitude:{value:1},brightness:{value:1}
  },transparent:true,depthWrite:false,fog:true,side:T.DoubleSide,forceSinglePass:true})
@@ -147,20 +156,31 @@ export function spindrift(scene,g,noiseMap){
   const spread=v.shot?1.49-.71*(v.steep||0):.11
   a.dx=v.x*spread;a.dz=v.z*spread
   a.seed=(serial++*2.39963)%79
+  // Includes crest, expanding foam, drift, and the highest point of
+  // a heavy ball's spray. Update ages even outside this frame's view.
+  a.extent=3.4+r*(Math.max(10.2,8*plume)+1.66*Math.hypot(a.dx,a.dz))
   a.strength=plume
   a.rate=1/Math.sqrt(Math.max(.22,r))
  }
- function update(dt,t){
+ const bounds=new T.Sphere()
+ function update(dt,t,frustum){
   let n=0
   for(const a of hits){
    if(a.age>2.6)continue
    a.age+=dt*a.rate
+   if(frustum){
+    bounds.center.set(a.x,0,a.z)
+    bounds.radius=a.extent
+    if(!frustum.intersectsSphere(bounds))continue
+   }
    data[n++]=a.x;data[n++]=a.z;data[n++]=a.r;data[n++]=a.age
    data[n++]=a.dx;data[n++]=a.dz;data[n++]=a.seed;data[n++]=a.strength
   }
   mesh.visible=n>0
   geometry.instanceCount=n/8
   if(!n)return
+  buffer.clearUpdateRanges()
+  buffer.addUpdateRange(0,n)
   buffer.needsUpdate=true
   mat.uniforms.clockTime.value=t
   mat.uniforms.amplitude.value=swell(g.weather||0)

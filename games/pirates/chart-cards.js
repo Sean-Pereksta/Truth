@@ -9,15 +9,19 @@ export const go=(act,label,style='')=>'<button class="'+style+'" data-do="'+act+
 const sub=text=>'<small>'+safe(text)+'</small>'
 const heading=(title,caption)=>'<div class="chart-caption">'+sub(caption)+'<b>'+safe(title)+'</b></div>'
 const command=(id,title,style='')=>key('order:'+id,title||orderTitle(id),style)
-export function portWheel(p,group){
+const fastKey='<kbd data-short="7">T</kbd>'
+export function portWheel(p,group,fast=false){
  const links=[
-  ['Shipyard','dock','yards'],['Defenses','shield','defenses'],['Governor','crew','governor'],
-  ['Defend','fort',null,'muster:Defend'],
-  ['Inspect','eye',null,'detail'],['Develop','hammer','economy']
+  ['Shipyard','yard','yards'],['Defenses','fort','defenses'],['Governor','crown','governor'],
+  ['Defend','flags',null,'muster:Defend'],
+  ['Inspect','island',null,'detail'],['Develop','mallet','economy']
  ]
+ if(fast)links.push(['Fast travel ×5','compass',null,'travel:fast'])
  return links.map(([label,image,pane,fn],i)=>{
-  const data=pane?'data-do="council:harbor:'+p.id+':'+pane+'"':fn?'data-map="'+fn+'"':'data-do="cmd:course:'+p.id+'"'
-  return '<button '+data+' class="port-petal p'+i+'">'+badge(['yard','fort','crown','flags','island','mallet'][i])+'<b>'+label+'</b></button>'
+  const data=pane?'data-do="council:harbor:'+p.id+':'+pane+'"':'data-map="'+fn+'"'
+  const a=i*Math.PI*2/links.length
+  return '<button '+data+' class="port-petal p'+i+'" style="left:'+(50+45*Math.sin(a))+'%;top:'+(50-45*Math.cos(a))+'%">'+
+   badge(image)+'<b>'+label+'</b>'+(fn==='travel:fast'?fastKey:'')+'</button>'
  }).join('')+'<button data-map="orders" class="port-center" title="Harbor details"><strong>'+safe(p.name)+'</strong>'+sub('Tier '+p.level+' · '+Math.round(p.fort)+'% fort')+sub(group?'Fleet orders':'Travel & orders')+'</button>'
 }
 export function fleetButton(row,term,selected,i){
@@ -47,10 +51,15 @@ export function card(g,rows,port,target,mark,plan,open,clear=true){
  const flag=port?port.owned?'Your territory':(foe?'Hostile':'At peace')+' · '+houses[port.faction]:target?houses[target.faction]:mark?'Chart mark':row?.name||'Combined fleet'
  const stats='<div class="chart-stats">'+stat(ships.length,'Ships')+stat(guns,'Guns')+stat(troops,'Landing')+stat(condition+'%','Hull')+'</div>'
  let html=key('clear','×','chart-close')+heading(place,flag)
+ const approach=withFlag&&!plan&&(port||target&&active(target)&&hostile(g,target))
+ const passage=approach?'<div class="chart-actions passage-actions">'+key('travel:normal','Travel')+
+  '<button data-map="travel:fast"'+(fast?'':' disabled title="Fast travel unavailable during combat"')+'>'+
+  badge('compass')+'Fast travel ×5'+fastKey+'</button></div>':''
  if(port){
   const q=headland(port)
   html+=sub(q.name+' · '+(intel?intel.guns.length+' guns · '+intel.garrison+' troops · '+intel.guards+' guards':'Uncharted defenses'))
   if(intel&&!plan)html+=sub(q.intel)
+  html+=passage
   if(!plan)html+='<div class="chart-actions">'+(foe?key('muster:Siege','Call for siege','seal'):key('muster:Defend','Call to defend','seal'))+key('detail','Inspect coast')+key('post','Set fleet post')+(port.owned?go('council:port:'+port.id,'Govern'):'')+'</div>'
  }else if(target)html+=sub((active(target)?Math.round(100*target.hp/target.max)+'% hull · '+target.guns+' guns':'Lost contact'))
  if(target?.consignment){
@@ -58,6 +67,7 @@ export function card(g,rows,port,target,mark,plan,open,clear=true){
   html+=sub(q.crates+' '+goods[q.product]+' · '+g.ports[q.from].name+' → '+g.ports[q.to].name)+
    sub((target.faction?'Cargo value':'On delivery')+' · '+q.value+' g')
  }
+ if(target)html+=passage
  if(!lead&&(port||target||mark)&&rows.length)html+='<div class="chart-owner">'+(row?safe(group)+' · ':'')+hullCount(ships.length)+' selected · '+troops+' troops</div>'
  if(mixed)html+=sub('Travel includes the flagship. Other orders go to escorts only.')
  if(plan){
@@ -107,8 +117,8 @@ export function card(g,rows,port,target,mark,plan,open,clear=true){
    if(captain)actions+=command('Scout')
    actions+=command('Salvage')
   }
-  if(ships.length)actions+=travel
-  else actions+=go('council:tab:captains','Assign ships')
+  if(!ships.length)actions+=go('council:tab:captains','Assign ships')
+  else if(!withFlag)actions+=travel
   if(!foe&&!port.owned)actions+=go('show:Factions','Diplomacy')
  }
  if(target){

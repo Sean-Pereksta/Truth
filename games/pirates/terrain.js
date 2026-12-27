@@ -58,13 +58,36 @@ function corner(p,grid,i,j){
   if(Number.isFinite(current))return current;
   return grid.heights[slot]=height(p,i*grid.step,j*grid.step);
 }
-export function floor(p,x,z) {
+function terrainGrid(p){
   let grid=grids.get(p);
   if(!grid||grid.radius!==p.r||grid.region!==p.region||grid.id!==p.id||grid.redoubt!==hasRedoubt(p)){
     grid={redoubt:hasRedoubt(p),id:p.id,region:p.region,radius:p.r,step:2.28*p.r/N,heights:new Float64Array(stride**2).fill(NaN)};
     grids.set(p,grid);
   }
+  return grid;
+}
+function surface(p,grid,x,z){
   const a=x/grid.step,b=z/grid.step,i=Math.floor(a),j=Math.floor(b),u=a-i,v=b-j;
+  // Most probes share resident triangles with another footstep or shot.
+  // Only take the slower bounds and height path for a cold corner.
+  if(i>=-N/2&&i<N/2&&j>=-N/2&&j<N/2){
+    const k=(j+N/2)*stride+i+N/2,H=grid.heights;
+    const y=u+v<1?(1-u-v)*H[k]:(u+v-1)*H[k+1+stride];
+    const h=y+min(u,1-v)*H[k+1]+min(v,1-u)*H[k+stride];
+    if(Number.isFinite(h))return h;
+  }
   return (u+v<1?(1-u-v)*corner(p,grid,i,j):(u+v-1)*corner(p,grid,i+1,j+1))+
     min(u,1-v)*corner(p,grid,i+1,j)+min(v,1-u)*corner(p,grid,i,j+1);
+}
+export function floor(p,x,z){
+  return surface(p,terrainGrid(p),x,z);
+}
+// Share the island lookup across all three slope probes. Inside 80%
+// radius the largest inlet (.073) and all coastline noise (.092) still
+// leave the point inland of the .977 cutoff.
+export function footing(p,x,z){
+  if(x*x+z*z>(p.r*.8)**2&&shore(p,x,z)>.977)return null;
+  const grid=terrainGrid(p),y=surface(p,grid,x,z);
+  if(y<.18||abs(y-surface(p,grid,x+1,z))>1.04||abs(y-surface(p,grid,x,z+1))>1.04)return null;
+  return y;
 }

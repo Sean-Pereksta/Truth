@@ -53,6 +53,7 @@ export function chartPad(ui){
   else if(next==='roster'){focus(list);ui.focusRow(0)}
   else{
    const all=fields()
+   if(next==='actions'&&!preferred&&state().plan?.fast)preferred='confirm:fast'
    const pick=all.find(n=>preferred&&n.dataset.map===preferred)||
     all.find(n=>next==='header'&&n.dataset.do==='show:Chart')||
     all.find(n=>next==='actions'&&n.dataset.map?.startsWith('confirm'))||
@@ -83,11 +84,12 @@ export function chartPad(ui){
   if(plan||reading)return enter('actions',reading?'report:'+reading:undefined)
   if(send&&expanded&&(port||target)){
    const choices=[...detail.querySelectorAll('button:enabled')].map(n=>n.dataset.map)
-   const first=['order:Defend','order:Attack','travel:normal','defendAll','lock'].find(k=>choices.includes(k))
+   const first=(target?['order:Attack','lock']:['order:Defend','travel:normal','defendAll']).find(k=>choices.includes(k))
    return enter('actions',first)
   }
   if(radial)return enter('actions','orders')
-  if(target||port)return enter('actions',target?'muster:Capture':'muster:Siege')
+  if(target)return enter('actions','muster:Capture')
+  if(port)return enter('actions',detail.querySelector('[data-map="muster:Siege"]')?'muster:Siege':'muster:Defend')
   enter('map')
  }
  function direction(axis,dt){
@@ -221,6 +223,13 @@ export function chartPad(ui){
    return true
   }
   if(mode==='map'){mapInput(id,axis,dt,held);return true}
+  // Only the destination itself owns this trigger. Orders, reports and
+  // confirmations keep their navigation, even above the same ship or port.
+  if(mode==='actions'&&id===7&&ui.destinationTravel?.()){
+   button('travel:fast')
+   if(!state().disposed)enter('actions')
+   return true
+  }
   if(id==null)id=direction(axis,dt)
   if(mode==='roster'){
    if(id===0){ui.pickRow();enter(state().multi?'roster':'map')}

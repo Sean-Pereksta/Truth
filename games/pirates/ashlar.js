@@ -35,7 +35,7 @@ export function block(town,x,y,z,width,height,depth,color,seed,wear=0,detail=tru
  // Continuous texture coordinates on the octagonal bed, so pieces look
  // like parts of the same course even in a split-second freeze frame.
  for(const f of sides){
-  const pts=f>0?a:d,start=town.pos.length/3
+  const pts=f>0?a:d,start=town.count
   for(const [u,v,w0] of pts){
    const value=.91+.086*(v-y)/height+.067*grain(4)
    town.v(u,v,w0,color,value,.22+.21*(u-x)/width+.133*(grain(6)-.5),

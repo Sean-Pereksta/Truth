@@ -1,5 +1,6 @@
 import * as T from '../stonefall/three.module.js'
 import {firingLine,watchPoses,crewCamera} from './crew.js'
+import {fleetHulls} from './fleet-hulls.js'
 import {renderGunRoom} from './reserve.js'
 import {watchDraw} from './watch-draw.js'
 import {batteryBatch,frameBattery} from './gunview.js'
@@ -64,10 +65,17 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
     updateShip(root,s,time,wind)
     root.userData.detailTick=pending
    }
+   if(visible.length>8&&!s.sinking)horizon.hulls?.collect(root,frustum)
    if(root.userData.detail===2)frameBattery(root,camera,renderer.domElement?.height)
    if(root.userData.detail===1)renderGunRoom(root,s,time,gunRoom?camera.position:null)
    if(visible.length>8&&root.userData.detail===1)horizon.batteries?.draw(root,hidden,frustum)
-   if(distant)horizon.draw(root,s,time,null,frustum)
+   if(distant){
+    horizon.draw(root,s,time,null,frustum)
+    // The far-deck pass already includes the gun crews at their mounts.
+    for(const u of s.gunWatch||[])if(u.actor?.visible){
+     u.actor.visible=false;hidden.push(u.actor)
+    }
+   }
    if(batch){
     const watch=root.userData.watchNode
     const crew=watchPoses(s,rows)
@@ -80,17 +88,21 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
    }
   }
   horizon.finish()
+  horizon.hulls?.draw(hidden)
   crewCamera(camera,frustum,hidden,renderer.domElement?.height,combine?watch.collect:null)
   // Assemble the watch between Three's matrix update and its render list.
   // The matrices must be evaluated exactly once even in split screen.
   if(combine){
    scene.updateMatrixWorld()
+   if(visible.length>8)horizon.colours?.prepare(visible,frustum,hidden)
    scene.matrixWorldAutoUpdate=false
   }
   watch?.prepare(hidden)
   renderer.render(scene,camera)
  }finally{
   if(combine)scene.matrixWorldAutoUpdate=true
+  horizon.hulls?.finish()
+  horizon.colours?.finish()
   watch?.finish()
   crewCamera(null)
   for(const node of hidden)node.visible=true
@@ -100,34 +112,51 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
 // Beyond individual combat range draw the actual surviving ranks in two
 // shared batches, including raised muskets, belts and hats in faction colors.
 function silhouettes(rifle,seated=false){
- const vertices=[],colors=[]
- function form(x,y,z,h,a,b,aspect,tint,angle=0,n=5){
-  const mesh=new T.CylinderGeometry(a,b,h,n).toNonIndexed()
-  mesh.scale(1,1,aspect).rotateX(angle).translate(x,y,z)
-  const c=new T.Color(tint)
-  vertices.push(...mesh.attributes.position.array)
-  for(let i=0;i<mesh.attributes.position.count;i++)colors.push(c.r,c.g,c.b)
-  mesh.dispose()
+ const vertices=[],colors=[],index=[]
+ // Keep a flat normal per face, but share the two corners common to
+ // both triangles. Trim the hidden ends of sleeves, belts and joints.
+ function form(x,y,z,h,a,b,aspect,tint,angle=0,n=5,top=true,bottom=true){
+  const shape=new T.CylinderGeometry(a,b,h,n,1,true)
+  shape.scale(1,1,aspect).rotateX(angle).translate(x,y,z)
+  const c=new T.Color(tint),p=shape.attributes.position
+  function point(i){
+   vertices.push(p.getX(i),p.getY(i),p.getZ(i))
+   colors.push(c.r,c.g,c.b)
+  }
+  for(let i=0;i<n;i++){
+   const start=vertices.length/3
+   point(i);point(i+n+1);point(i+n+2);point(i+1)
+   index.push(start,start+1,start+3,start+1,start+2,start+3)
+  }
+  function end(first,step){
+   const start=vertices.length/3
+   for(let i=0;i<n;i++)point(first+step*i)
+   for(let i=2;i<n;i++)index.push(start,start+i-1,start+i)
+  }
+  if(top)end(0,1)
+  if(bottom)end(2*n,-1)
+  shape.dispose()
  }
  const offset=seated?-.44:0
  for(const side of [-1,1]){
-  if(!seated)form(side*.13,.38,side*.044,.76,.141,.081,.95,0x423641,.094*side)
-  form(side*.257,1.16+offset,-.088,.42,.103,.08,1,0xe4c79d,rifle?1.37:.81,4)
+  if(!seated)form(side*.13,.38,side*.044,.76,.141,.081,.95,0x423641,.094*side,4,false)
+  form(side*.257,1.16+offset,-.088,.42,.103,.08,1,0xe4c79d,rifle?1.37:.81,4,true,false)
  }
  form(0,1.1+offset,0,.62,.306,.22,.67,0xffffff)
- form(0,.86+offset,0,.13,.258,.25,.79,0xd28f50)
- form(0,1.56+offset,-.035,.335,.174,.138,1,0xffd0a0)
+ form(0,.86+offset,0,.13,.258,.25,.79,0xd28f50,0,5,true,false)
+ form(0,1.56+offset,-.035,.335,.174,.138,1,0xffd0a0,0,5,false,false)
  form(0,1.762+offset,0,.164,.166,.285,.96,rifle?0x27192b:0xffe9bc)
  if(rifle)form(.158,1.297+offset,-.55,1.48,.046,.087,1,0x43261c,Math.PI*.52,4)
  const geo=new T.BufferGeometry()
  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ geo.setIndex(index)
  geo.computeVertexNormals()
  return geo
 }
 export function distantWatch(scene){
  const batteries=batteryBatch(scene)
- const helper=new T.Object3D(),color=new T.Color()
+ const helper=new T.Object3D(),color=new T.Color(),white=new T.Color(0xffffff)
  const material=new T.MeshLambertMaterial({vertexColors:true})
  const groups=Array.from({length:4},(_,index)=>{
   const rifle=!!(index&1),seated=index>1
@@ -135,6 +164,8 @@ export function distantWatch(scene){
   mesh.name=seated?(rifle?'Distant boat rifles':'Distant rowers'):rifle?'Distant musketeers':'Distant sailors'
   mesh.frustumCulled=false;mesh.count=0
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  mesh.setColorAt(0,white)
+  mesh.instanceColor.setUsage(T.DynamicDrawUsage)
   scene.add(mesh);return mesh
  })
  // A mast can be visible while the deck is off screen. Allow for the
@@ -186,7 +217,6 @@ export function distantWatch(scene){
    place(true,line[i].x*side,line[i].z,side,i,roleAt(s,'musketeers',i)?.coat||s.color)
   }
  }
- const white=new T.Color(0xffffff)
  // Shore ranks share the same mesh batches. World transforms stay in
  // actor data, so shots, orders and AI still see each soldier.
  function infantry(a,t){
@@ -212,9 +242,11 @@ export function distantWatch(scene){
   group.count++
   return true
  }
- return {draw,gunner,infantry,seat,batteries,watch:watchDraw(scene),begin(){batteries.begin();for(const group of groups)group.count=0},finish(){
+ return {draw,gunner,infantry,seat,batteries,hulls:fleetHulls(scene),watch:watchDraw(scene),begin(){batteries.begin();for(const group of groups)group.count=0},finish(){
   batteries.finish()
-  for(const group of groups)if(group.count){
+  for(const group of groups){
+   group.visible=group.count>0
+   if(!group.visible)continue
    for(const attr of [group.instanceMatrix,group.instanceColor]){
     attr.clearUpdateRanges?.()
     attr.addUpdateRange?.(0,group.count*attr.itemSize)

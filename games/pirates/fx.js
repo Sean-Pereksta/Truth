@@ -121,7 +121,7 @@ const CLOUD=0, DROP=1, EMBER=2, FLAME=3, FOAM=4, GLOW=5, SALT=6, POWDER=7;
 let fxSeed=0xaf1273
 const rand=()=>((fxSeed=(Math.imul(fxSeed,1664525)+1013904223)>>>0)/4294967296),signed=()=>rand()*2-1;
 const spray=0xacf2ff, foam=0xfaffff;
-export function createFX(scene,g={}) {
+export function createFX(scene,g={},coast) {
   const skipped={};
   const fraction=key=>(g.graphics?.[key]??100)/100;
   const flash=new T.PointLight(0xffa03a,0,12,1.6);
@@ -140,7 +140,7 @@ export function createFX(scene,g={}) {
     vertexShader,fragmentShader,transparent:true,depthWrite:false,fog:true,
     blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor
   });
-  const waves=spindrift(scene,g,material.uniforms.noiseMap.value)
+  const waves=spindrift(scene,g,material.uniforms.noiseMap.value,coast)
   const mist=new T.Mesh(geometry,material);
   // A raw split end catches the light as the planks tumble. All splinters
   // use the same jagged wedge and one instance stream, including wreckage.
@@ -154,6 +154,7 @@ export function createFX(scene,g={}) {
   shard.computeVertexNormals();shard.setAttribute('color',new T.Float32BufferAttribute(shades,3));
   const chips=new T.InstancedMesh(shard,new T.MeshLambertMaterial({vertexColors:true}),maxChips);
   chips.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  chips.setColorAt(0,new T.Color());
   mist.name='Salt spray and gunpowder';
   chips.name='Broken planking';
   mist.renderOrder=6;
@@ -517,7 +518,7 @@ export function createFX(scene,g={}) {
       view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     }
     dt=Math.min(.12,dt);
-    waves.update(dt,time)
+    waves.update(dt,time,camera&&view)
     if(dt>0) hazards(dt,time,ships);
     flash.intensity*=Math.exp(-dt*16);
     if(g.view?.flash===false)flash.intensity=0;

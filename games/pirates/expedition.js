@@ -1,4 +1,4 @@
-import {active,flagship,hostile,pier,dist,speed} from './voyage.js'
+import {active,flagship,hostile,pier,dist,speed,bearing} from './voyage.js'
 import {conclude,dispatch,estimate,squadron,eligible} from './campaign.js'
 import {assign,resetTactics,fleetMark,fleetSpacing} from './tactics.js'
 import {release,issue} from './command.js'
@@ -48,6 +48,16 @@ export function beachLane(p,index=0){
  const b=beachPoint(p,index)
  return ground(p,b.x,b.z)!=null?b:null
 }
+// Plot to the edge of the engagement, leaving the moving contact to
+// the helm. A guard against a quay may only be reachable from one side.
+function approachShip(g,f,ship){
+ const heading=bearing(f,ship),range=Math.min(195,dist(f,ship))
+ for(const turn of [0,.78,-.78,1.57,-1.57,2.36,-2.36,Math.PI]){
+  const a=heading+turn
+  const route=passage(g.ports,f,{x:ship.x+Math.sin(a)*range,z:ship.z+Math.cos(a)*range})
+  if(route)return route
+ }
+}
 export function prepareOrder(g,rows,kind,{port,mark,target,...opts}={}){
  const cap=rows.length===1?rows[0].captain:null
  const ships=rows.flatMap(r=>r.ships).filter(s=>kind==='Move'||s.id!==g.flag)
@@ -74,20 +84,30 @@ export function prepareOrder(g,rows,kind,{port,mark,target,...opts}={}){
  if(ships.some(s=>s.landing||s.freight))return block('Recall the landing party or trader before rerouting')
  if(requiresTarget.includes(kind)&&(!active(target||{})||!hostile(g,target)))return block('Select a hostile vessel')
  if(kind==='Move'){
-  if(!mark&&!port)return block('Mark a destination on open water')
   const f=flagship(g),escorts=ships.filter(s=>s!==f)
+  let intercept
+  if(target){
+   if(!active(target)||!hostile(g,target))return block('Target lost')
+   if(!ships.includes(f))return block('Select the flagship to approach a ship')
+   intercept=approachShip(g,f,target)
+   if(!intercept)return block('No safe approach to '+target.name)
+   plan.mark=mark=intercept.points.at(-1)
+  }
+  if(!mark&&!port)return block('Mark a destination on open water')
   plan.paths={};plan.eta=0;plan.distance=0
   const withFlag=ships.includes(f),spacing=fleetSpacing(ships)
+  const heading=target?{a:bearing(mark,target)}:f
   let slot=0
   for(const s of ships){
    // The pier has its own dredged approach in navigate(). Other ships
    // wait offshore, leaving a clear lane for the player to dock.
    let path
-   if(s===f&&port){
+   if(s===f&&intercept)path=intercept
+   else if(s===f&&port){
     const end=pier(port)
     path={points:[end],length:dist(s,end)}
    }else if(port)path=harborRoute(g.ports,port,s,slot++,escorts.length)
-   else path=passage(g.ports,s,s===f?mark:fleetMark(f,mark,escorts,slot++,spacing,withFlag))
+   else path=passage(g.ports,s,s===f?mark:fleetMark(heading,mark,escorts,slot++,spacing,withFlag))
    if(!path)return block('No safe route to this mark for '+s.name)
    plan.paths[s.id]=path.points
    plan.distance=Math.max(plan.distance,path.length)
@@ -169,15 +189,17 @@ export function sendOrder(g,rows,seen,note){
   for(const s of ships)message=issue(g,'Loot',s.id)
  }else if(kind==='Move'){
   const f=flagship(g)
+  const name=port?.name||target?.name||'Chart mark'
   if(ships.length)assign(g,'Move',release,mark||port,false,ships)
   if(paths[f.id]){
    const via=paths[f.id].slice()
-   g.course={...via.pop(),name:port?.name||'Chart mark',via}
+   g.course={...via.pop(),name,via}
+   if(target)Object.assign(g.course,{hunt:target.id,x:target.x,z:target.z})
    if(port){g.course.portId=port.id;g.route=port.id}
    else if(next.fast)g.course.departing=true
    g.fast=next.fast
   }
-  message=(next.fast?'Fast travel':'Travel')+' · '+hullCount(next.roster.length)+' · '+(port?.name||'Chart mark')
+  message=(next.fast?'Fast travel':'Travel')+' · '+hullCount(next.roster.length)+' · '+name
  }else{
   if(target)g.target=target.id
   if(kind==='Protect')g.ward=g.flag
@@ -187,7 +209,10 @@ export function sendOrder(g,rows,seen,note){
   if(paths){
    s.passage=paths[s.id].map(p=>({...p}))
    if(next.fast)s.fastPassage=true
-   if(kind==='Move')s.station={...s.passage.at(-1)}
+   if(kind==='Move'){
+    s.station={...s.passage.at(-1)}
+    if(target)Object.assign(s.station,{approach:target.id,dx:s.station.x-target.x,dz:s.station.z-target.z})
+   }
   }
   if(kind==='Invade')s.assaultPlan={stage:{...paths[s.id].at(-1)},flank,hold}
   if(flank)s.flankPort=port.id

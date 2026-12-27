@@ -82,6 +82,7 @@ export function makeMarks(scene){
   }`
  })
  const mesh=new T.InstancedMesh(new T.PlaneGeometry(1,1),material,capacity)
+ mesh.setColorAt(0,new T.Color())
  mesh.frustumCulled=false;mesh.name='Black powder impacts'
  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
  const world=new T.Matrix4(),color=new T.Color()

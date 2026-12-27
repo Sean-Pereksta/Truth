@@ -247,6 +247,11 @@ function helmStep(g,f,world,near,dt,note){
   }else if(g.course?.operation)siegeHelm(g,f,world,near,dt,note,g.course)
   else if(g.course){
    const course=g.course,hunt=world.byId.get(course.hunt),event=world.events.get(course.conflict)
+   if(course.hunt!=null&&(!hunt||!active(hunt)||!hostile(g,hunt))){
+    g.course=null;g.fast=false;f.sail=0
+    note('Target lost · Take the helm')
+    continue
+   }
    if(battleEnded(g,course,event)){
     g.course=null;g.fast=false;f.sail=0
     note(course.name+' has ended · Take the helm')
@@ -262,7 +267,7 @@ function helmStep(g,f,world,near,dt,note){
     b.conflict===event.id&&b.faction&&active(b)&&dist(f,b)<(event.port!=null||event.ships.length>=24?335:215))
    const initial=f.a
    while(course.via?.length&&dist(f,course.via[0])<Math.max(24,f.length*.51))course.via.shift()
-   navigate(g,f,course.via?.[0]||course,dt,hunt?185:course.chest!=null?1:10)
+   navigate(g,f,course.via?.[0]||course,dt,hunt&&!course.via?.length?185:course.chest!=null?1:10)
    avoidTraffic(g,f,near,dt,initial,g.fast?5:1)
    if(contact||course.chest==null&&(course.portId!=null?canDock(f,g.ports[course.portId]):dist(f,course)<(hunt?210:event?190:course.relief!=null?65:21))){
     note('Arrived at '+course.name)

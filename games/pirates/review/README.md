@@ -6,6 +6,21 @@ For a campaign, press **M → Battles**. The chart lists live engagements, landi
 
 Under fire the player gets the helm back and the destination stays marked. Press **6**, click the **left stick** or tap **Resume** to follow the report at normal speed. You can also choose **Resume course** on the map. The helm can use ×5 again after the danger has passed and leaks are sealed. A later attack can interrupt the trip again. The approach stops at the near battle line. In a siege or a battle with at least 24 ships, the helm aims to hand back control within launch range of a participant. Check which flag that ship flies before choosing a target.
 
+## Living shores
+
+| Tortuga surf | Harbor battle |
+|---|---|
+| ![Foam reaches the palm beach](surf.webp) | ![Sixty ships off Tortuga](harbor-battle.webp) |
+
+Sail just outside Tortuga’s piers. Look along the beach to see successive breakers curl around the headland, run up onto the sand and leave streaks of foam as the water drains back. Watch the hull rise in the same swell. Farther out, try a hard turn under sail or follow a broadside across a wake. Whitecaps follow the wind, spray rises from the breaking face and the water reveals lighter sand and darker reef in the shallows. Low keeps the rolling water and foam. Medium and above add windblown spray at the beach.
+
+Try **Ship → Settings → Game & sound → Resolution → Auto** on a slower device. Auto starts at High resolution. It scales the 3D scene between 60% and 100% of that size after sustained slow frames, and returns to full size in steps as performance recovers. It ignores pauses and single spikes and backs out an ineffective change on a frame-capped display. The aiming mark, map, menus and input stay at screen size. The choice persists with the voyage. **Low**, **Medium** and **High** still lock the resolution. Use **Graphics → Water quality** to choose the density of the waves independently.
+
+In a grand battle, check the closest crews and sails through the scope. Shoot through one member of a matched pair of ships, break its rigging and follow it as it sinks. The sister ship should keep its own planks, flag and crew. At a port, start construction, order a ship, bombard a wall and change the island’s flag. Each job updates its part of the harbor. Normal sailing gives the game time to prepare the next view in small pieces. Jumping straight to an unprepared island or putting a player ashore can still require a full build.
+
+
+[See the performance measurements and test setup](shore-performance.md) for the fleet, shore and water changes.
+
 ## Islands and fleet orders
 
 Open **Council → Islands** for the territory overview. Filter for attacks, construction, shipments, vacancies or fleet orders. **Call to defend** opens the chart with the island selected. Check a captain to include a squadron, then uncheck individual ships to keep them home.
@@ -26,12 +41,22 @@ These are the default Xbox labels. The wheel shows the active layout under each 
 | Battle reports / flagship | B / F | Click left stick / right stick |
 | Select a group | Drag a box | Hold A and move the stick. LT toggles multi-select. |
 | Open wheel | Hold right mouse | Hold X |
-| Pick a command | Click or press 1–6 | Press the button shown under the order |
+| Pick a command | Click or press the displayed number, 1–7 | Press the button shown under the order |
 | General attack | G or the chart button | D-pad up |
-| Fast travel | Select flagship and choose ×5 on the wheel | Select flagship, pan to destination, press RT out of combat |
+| Fast travel | With flagship selected, click an enemy ship or island and press T | Select the flagship, choose the destination with A, then press RT outside combat |
 | Fleet list / signals / orders | Click the corresponding control | D-pad left / down / right |
 | Change an active siege at the helm | F2 | View + B |
 | Crouch or stand on foot | Tap C | View + Y |
+
+| Travel to a moving ship | Raid, capture or travel |
+|---|---|
+| ![A hostile merchant offers fast travel, a raid and capture](ship-travel.webp) | ![Ship orders with fast travel and six tactical commands](ship-wheel.webp) |
+
+Select the flagship, then click a hostile ship or any island. Use **Fast travel ×5** beside the other orders, press **T** or pull **RT**. An island you own puts it on its harbor wheel with Shipyard, Defenses, Governor, Defend, Inspect and Develop. A hostile ship keeps Capture, Mark target and Fleet signals. A merchant also offers Raid shipment.
+
+On the **orders wheel**, the buttons printed on the orders take priority. For a hostile ship use **D-pad up / 7** to fast travel. **RT / 3** still raids. For an island use **RT / 3** to fast travel. Fleet post moves to **D-pad up / 7** while travel is available. Press **B** on a controller or **Escape** on a keyboard to close the current overlay.
+
+Fast travel requires a clear departure. It follows a moving ship, slows near danger and returns the helm about 210 m from the contact. It leaves the choice to attack or capture with you. Selected escorts travel to offset positions and regroup on handoff. If your target sinks or becomes friendly the pursuit ends. For an island the destination is the pier. Orders that would interrupt a captain’s mission still ask for confirmation.
 
 General attack breaks formation for the selected ships. With no selection it releases available escorts within 500 m. Use **Follow me** to regroup. On a hostile ship, **Port** and **Starboard** turn your ships across the enemy's bearing. **Capture** lets you send only the checked ships to board.
 
@@ -73,13 +98,16 @@ For the chart, controller, campaign and stance checks, run the following at the 
 
 ```powershell
 node games/pirates/review/command.cjs
+node games/pirates/review/travel.cjs
 node games/pirates/review/chart-size.cjs
 node games/pirates/review/menus.cjs
 node games/pirates/review/campaign-save.cjs
 node games/pirates/review/stance.cjs
 ```
 
-### Battle timing with the island update
+[Shoreline and fleet measurements](shore-performance.md) include live 60-ship and 36-ship tests, CPU benchmarks and GPU timings.
+
+### Earlier battle timing with the island update
 
 The table compares revision `1426e0a` with the island update on the same machine. Each number is the median of five runs' average milliseconds per step, alternating which revision ran first. Lower is better. There was substantial variation between runs. These Node.js measurements include no GPU work and do not predict a particular frame rate.
 
@@ -113,6 +141,9 @@ Use a new output prefix for each full performance comparison. The paired and pra
 
 | Browser check | Coverage |
 |---|---|
+| command, travel, chart-size | Mouse, touch and gamepad destinations, shortcuts, seven signal choices, viewport fitting and overlay priority |
+| coast, water-view, cloth, harbor | Breaker heights, water visibility, GPU sail and shadow accuracy, 60-ship harbor draw counts |
+| resolution, menus, campaign-save, stance | Auto scaling, menu navigation, governors, construction, shipments, saving and crouching |
 | quick | Three practice encounters, leaving for the title and continuing an untouched voyage |
 | dispatch, dispatch-start | Empty chart, watching for a real first report, simultaneous 60 and 36 ship engagements, speed and steering |
 | approach | New campaign, two patrol interruptions, real repair and gunnery orders, resuming and handing back the helm at the siege |
@@ -125,7 +156,7 @@ Use a new output prefix for each full performance comparison. The paired and pra
 | masks, retire | Independent breaches, repairs, releasing graphics, gun crews and targets after three visits |
 | combined, silhouettes, helm | Skinned draws, gun and shadow geometry budgets, full-detail image comparisons and a 100-frame moving helm with shadows |
 
-## Checks on the updated game
+## Earlier capture and sailing results
 
 - 521 Node tests passed, with zero failures, skips or cancellations. These include collision and avoidance checks, boarding, launch defense, real barrel elevation, capture and defense, seepage, relief and port loss.
 - All 16 browser checks in `checks.cjs` passed in Chrome. Input tests use the browser’s mouse and keyboard, emulated touch in both orientations and a simulated standard gamepad. The roster test had 130 captains. Split-screen tests ran side by side and stacked. The shared world produced one splash per view and a range change in just the intended seat.
@@ -142,7 +173,7 @@ In the `approach` run pictured above, the first dispatch listed a 36-ship siege 
 
 The same siege still had 22 ships fighting when the helm handed control back 334 m from the nearest participant. The Meridian retained about 88% of its hull. A second replay had 17 ships and about 80% hull remaining at the same handoff distance. The script advances all simulation steps, samples the renderer every ninth step during sailing and checks for arrival at the active engagement. It never repositions the ship or sets the world clock. The companion offline build also completed a real-time check through the first attack, saving with the course paused, reloading, resuming and steering to take over.
 
-## Measurement method
+## Earlier measurement method
 
 The 36 paired runs compare the original game at 6537b18 with the updated game at 80c3758. Another twelve runs measure the new Quick battle choices on 80c3758. Timing preceded the Resume shortcut, handoff at the near battle line and changes to the helm layout. The functional checks above include those changes. Each of six scenarios alternates revision order for three pairs. Each run starts from the same earlier save with 161 ships, a fixed random seed and identical camera instructions. The fixture suppresses the twelve extra admiral patrols on the new build for a like-sized world. The separate migration check removes that marker. The fixture is generated for testing and contains no player data.
 
@@ -190,7 +221,7 @@ The next table gives medians, except for effects, which show the maximum across 
 - The harbor median changed by 0.1 ms but p99 rose from 33.6 to 50.1 ms. The share above 50 ms rose in the harbor and assault tests. The harbor also submitted more than twice as many actors at the median. The updated game misses a steady 60 FPS there.
 - JS heap after leaving the live 60-ship battle rose from 126 to 170 MB. The scope, harbor and landing samples also used more memory. The repeated stationary test above checks whether the renderer releases the crews when they leave view. Longer sessions may expose further issues.
 
-## Quick battle measurements
+## Earlier quick battle measurements
 
 The [12 opening runs](quick-results.jsonl) use the updated game at 80c3758 on the same computer. The script selects the encounter through its title button and runs the actual game loop at the opening helm view. It leaves the automatically plotted approach alone. The only ships are the encounter plus the player. The campaign comparisons above use a populated save, extra staged action and a turning camera.
 

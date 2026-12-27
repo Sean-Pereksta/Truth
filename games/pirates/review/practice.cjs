@@ -7,7 +7,10 @@ const assert=require('node:assert/strict')
 const {browserTest}=require('./lab.cjs')
 const file=process.argv[2]||'practice.jsonl'
 const seconds=+(process.env.SECONDS||60),runs=+(process.env.RUNS||3)
-const setups=[['grand',60,'High'],['siege',36,'High'],['clash',18,'High'],['grand',60,'Medium']]
+const entries=[['grand',60,'High'],['siege',36,'High'],['clash',18,'High'],['grand',60,'Medium']]
+const only=process.argv.slice(3)
+const setups=only.length?entries.filter(([mode,,q])=>only.includes(mode+q)):entries
+if(only.length&&only.length!==setups.length)throw Error('Choose from grandHigh, siegeHigh, clashHigh, grandMedium')
 const prior=fs.existsSync(file)?fs.readFileSync(file,'utf8').trim().split(/\r?\n/).filter(Boolean).map(s=>JSON.parse(s)):[]
 async function measure({seconds,q}){
  const {g,show,action}=game
@@ -39,8 +42,10 @@ async function measure({seconds,q}){
  }
  const saved=!!localStorage.getItem('pirates.meridian.1')
  frames.sort((a,b)=>a-b)
+ const gl=gpu.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info')
  const times=[.5,.95,.99].map(k=>+frames[Math.floor(k*frames.length)].toFixed(1))
  return {event:event.title,initial,quality:g.graphics.preset,width:gpu.domElement.width,height:gpu.domElement.height,
+  renderer:gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL||gl.RENDERER),fps:+(1000*frames.length/live).toFixed(2),
   times,slow:frames.filter(n=>n>50).length,frames:frames.length,live:+(live/1000).toFixed(1),
   sim:+(g.t-first).toFixed(1),peak,pause,saved}
 }

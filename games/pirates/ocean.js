@@ -1,4 +1,6 @@
+import {prepareBattle} from './battle-shaders.js'
 import {taproom} from './tavern.js'
+import {harborKey,harborStream} from './harbor-stream.js'
 import {animateBanner,drawLandings} from './siege-view.js'
 import {lowered} from './stance.js'
 import {detailAt,distantWatch,crewRadius,drawFleet,sightCone} from './horizon.js'
@@ -10,8 +12,8 @@ import {fallenCrew} from './fallen.js'
 import {rigging} from './rigging.js'
 import {renderReserve} from './reserve.js'
 import {createSea} from './sea.js'
-import {makeIsland,ramparts} from './islands.js'
-import {makeShip,updateShip,ensignColor,deckObstacles,hullHalf} from './ship.js'
+import {makeIsland,ramparts,refreshIsland,refreshRamparts,frameIsland} from './islands.js'
+import {makeShip,updateShip,fleetColours,ensignColor,deckObstacles,hullHalf} from './ship.js'
 import {createMusketFX} from './musketfx.js'
 import {createTracers} from './tracers.js'
 import * as sailors from './crew.js'
@@ -63,23 +65,26 @@ function clipLaunchView(near,start,end){
   }
  }
 }
-function remove(group,obj){
+function remove(group,obj,hulls){
+ hulls.release(group)
  if(group.userData.watchNode||group.userData.gunners)sailors.retireWatch(obj,group)
  group.removeFromParent()
  group.traverse(m=>{
   if(m.isSkinnedMesh){m.skeleton.dispose();return}
   if(!m.isMesh)return
   if(m.isInstancedMesh)m.dispose()
+  m.customDepthMaterial?.dispose()
   if(!m.geometry.userData.shared)m.geometry.dispose()
   if(!m.material.userData.shared){m.material.alphaMap?.dispose();if(m===group.userData.plate)m.material.map?.dispose();m.material.dispose()}
  })
 }
 export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})){
  const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
- const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene,g)
+ const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene,g,sea.coast)
  const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene),tracers=createTracers(scene,g)
  const ropes=rigging(scene)
- const horizon=distantWatch(scene)
+ const horizon=distantWatch(scene),stream=harborStream(),hulls=horizon.hulls
+ horizon.colours=fleetColours(scene)
  const models=new Map(),crew=new Map()
  const height=(x,z,time=g.t)=>sea.height(x,z,time,g.weather)
  const fallen=fallenCrew({height,splash:p=>g.emit?.('water',p,{x:0,y:-1,z:0},.52)})
@@ -87,11 +92,15 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  let launch=null
  const ladder=boardingLadders()
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0xffffff}),500)
+ shells.setColorAt(0,new T.Color())
  shells.frustumCulled=false;scene.add(shells)
  const lantern=new T.PointLight(0xffb656,0,13);scene.add(lantern)
  const ladderTurn=new T.Quaternion(),shotOrigin=new V(),shotAngle=new T.Quaternion()
  let lastVault=-Infinity,lastVaultActor
  const offset=new V(),at=new V(),upAxis=new V(0,1,0)
+ function rescale(q){
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.45)*q)
+ }
  function size(q=1){
   renderer.shadowMap.enabled=(g.graphics?!!g.graphics.shadows:q>=.95)&&innerWidth>850
   if(g.graphics)sea.detail(g.graphics.water)
@@ -100,13 +109,14 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   // shadows from the previous hull position over today's sails and hands.
   renderer.shadowMap.autoUpdate=true
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.45)*q)
+  rescale(q)
   renderer.setSize(innerWidth,innerHeight,false)
  }
  size()
+ let finishBattle=prepareBattle(renderer,scene,camera)
  function model(o,id,key,create){
   let entry=models.get(id)
-  if(entry&&(entry.key!==key||entry.obj!==o)){remove(entry.node,entry.obj);entry=null}
+  if(entry&&(entry.key!==key||entry.obj!==o)){remove(entry.node,entry.obj,hulls);entry=null}
   if(!entry){
    entry={node:create(),key,obj:o}
    if(key.startsWith('2,'))entry.node.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
@@ -154,15 +164,28 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(a.swing?.target)attended.add(a.swing.target)
    if(a.boardClimb?.target)attended.add(a.boardClimb.target)
   }
-  for(let p of g.ports){
-   let d=dist(p,focus)
-   if(d>quality.distance+220&&!attended.has(p))continue
-   let level=+(d<365)
-   const job=level&&p.yard?.[0],stage=job?job.kind+'-'+Math.ceil(6*(1-job.left/job.duration)):''
-   const root=model(p,'p'+p.id,[level,p.level,p.color,p.fort>0,stage,p.townRevision].join(),()=>makeIsland(p,level))
+  stream.begin(focus)
+  const towns=[]
+  for(const p of g.ports){
+   const d=dist(p,focus),id='p'+p.id,last=models.get(id)
+   const previous=last?.node.userData.detail
+   const occupied=attended.has(p)
+   stream.plan(p,d,previous,quality.distance)
+   if(d>quality.distance+(last?275:220)&&!occupied)continue
+   let level=+(occupied||d<(previous?407:365))
+   if(!occupied&&previous!=null&&level!==previous&&d>295&&d<490&&!stream.ready(p,level))level=previous
+   let prepared
+   const root=model(p,id,harborKey(p,level),()=>{
+    prepared=stream.take(p,level)
+    return prepared?.root||makeIsland(p,level)
+   })
+   root.userData.detail=level
    root.position.set(p.x,0,p.z)
-   const wall=model(root.userData,'works'+p.id,[level,p.wallRevision,p.fort>0].join(),()=>ramparts(p,level))
+   refreshIsland(root,p)
+   if(level)towns.push(p)
+   const wall=model(root.userData,'works'+p.id,'wall',()=>prepared?.wall||ramparts(p,level))
    wall.position.copy(root.position)
+   refreshRamparts(wall,p)
    animateBanner(root,p,f,t,g.wind)
   }
   // Spend the visible watch budget nearest first. Keep every occupied deck
@@ -184,7 +207,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    const sharp=aimed?.(s,d)
    const level=Math.max(sharp||d<=215?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
    const ensign=ensignColor(s,g.captains&&!s.faction?flagship(g.captains[s.owner||0]):f)
-   let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name,s.refit].join(),()=>makeShip(s,level,ensign))
+   let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name,s.refit].join(),()=>makeShip(s,level,ensign,hulls))
    entry.root=m
    let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
    let sink=s.sinking
@@ -243,7 +266,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(d<320)near.push(s)
   }
   const liveActors=new Set(actors)
-  for(let [id,e] of models)if(!e.used){remove(e.node,e.obj);models.delete(id);if(e.obj.view===e.node)delete e.obj.view}
+  for(let [id,e] of models)if(!e.used){remove(e.node,e.obj,hulls);models.delete(id);if(e.obj.view===e.node)delete e.obj.view}
   ladder(climb,actors,g.cuttings)
   for(let m of crew.values())m.visible=false
   fallen.draw(t,focus,duel||actors.find(a=>a.hero&&a.host?.r)?.host)
@@ -407,6 +430,18 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   if(hero&&camera.view?.enabled)camera.clearViewOffset()
   if(!g.view?.shake&&g.view)c.shake=0
   if(c.shake>.001){camera.position.y+=Math.sin(t*83)*c.shake;c.shake*=Math.exp(-dt*6)}
+  // Bridge the dismount to the regular follow view, with immediate
+  // priority for first person, weapons and reduced motion.
+  if(hero&&(ceremony||climb||hero.swing||hero.swimming?.climbing)&&!c.first&&g.view?.bob!==false){
+   shotOrigin.copy(camera.position);shotAngle.copy(camera.quaternion)
+   lastVault=t;lastVaultActor=hero
+  }else if(hero&&hero===lastVaultActor&&t-lastVault<.32&&!c.first&&!hero.aiming&&!hero.mount&&!hero.attack&&
+    !hero.launch&&!hero.swimming&&camera.position.distanceToSquared(shotOrigin)<88){
+   const weight=1-T.MathUtils.smoothstep(t-lastVault,0,.32)
+   camera.position.lerp(shotOrigin,weight)
+   camera.quaternion.slerp(shotAngle,weight)
+  }else lastVaultActor=null
+  for(const p of towns)frameIsland(models.get('p'+p.id).node,p,camera,renderer.domElement?.height)
   sea.update(camera,t,g.weather,g.day,near,!hero&&f.role==='citadel'?f:null,f,g.view?.flash!==false)
   salvage(camera,free?{x:free.x,z:free.z,deck:free.y||0}:focus,g)
   smallArms(g,dt,camera,hero)
@@ -422,21 +457,12 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    shells.instanceMatrix.needsUpdate=true
   }
   drawSight(scene,g,hero,c)
-  // Bridge the dismount to the regular follow view, with immediate
-  // priority for first person, weapons and reduced motion.
-  if(hero&&(ceremony||climb||hero.swing||hero.swimming?.climbing)&&!c.first&&g.view?.bob!==false){
-   shotOrigin.copy(camera.position);shotAngle.copy(camera.quaternion)
-   lastVault=t;lastVaultActor=hero
-  }else if(hero&&hero===lastVaultActor&&t-lastVault<.32&&!c.first&&!hero.aiming&&!hero.mount&&!hero.attack&&
-    !hero.launch&&!hero.swimming&&camera.position.distanceToSquared(shotOrigin)<88){
-   const weight=1-T.MathUtils.smoothstep(t-lastVault,0,.32)
-   camera.position.lerp(shotOrigin,weight)
-   camera.quaternion.slerp(shotAngle,weight)
-  }else lastVaultActor=null
   if(optic&&crew.has(hero))crew.get(hero).visible=false
   firstPersonWeapon(camera,scene,c.first&&!ceremony&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
   fx.update(dt,t,near,camera)
+  if(finishBattle){finishBattle();finishBattle=null}
   drawFleet(renderer,scene,camera,visible,horizon,t,g.wind)
+  stream.advance(visible.length>24?.8:1.25)
  }
  function project(obj,height){
   let v=new V(obj.x,height,obj.z).project(camera)
@@ -487,7 +513,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   }
   return best
  }
- return {draw,activate,size,project,locate,height,islandAt,dispose:()=>{horizon.watch.dispose();renderer.dispose();renderer.forceContextLoss()},tavern:time=>(interior??=taproom(renderer))(time),fall:(u,source)=>{if(!afloat(u))fallen.fall(u,g.t,source,u.actor||crew.get(u))},
+ return {draw,activate,size,rescale,project,locate,height,islandAt,dispose:()=>{horizon.watch.dispose();renderer.dispose();renderer.forceContextLoss()},tavern:time=>(interior??=taproom(renderer))(time),fall:(u,source)=>{if(!afloat(u))fallen.fall(u,g.t,source,u.actor||crew.get(u))},
   aim:()=>({x:camera.position.x,y:camera.position.y,z:camera.position.z,dir:camera.getWorldDirection(new V())}),
   muzzleOf:a=>crew.get(a)?sailors.muzzle?.(crew.get(a),new V())??null:null,
   burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k,d)}

@@ -27,7 +27,8 @@ browserTest(async({load})=>{
   return game.chart.live
  })
  assert.ok(live)
- const sail=p.locator('#chart-card [data-do^="cmd:intercept"]')
+ const sail=p.locator('#chart-card .sail-report[data-do^="cmd:intercept:"]')
+ await p.locator('#chart-card [data-do^="cmd:intercept:"][data-do$=":normal"]').waitFor()
  await sail.waitFor()
  assert.ok(await p.locator('.dispatch').count()>=2)
  assert.match(await p.locator('.dispatch.reading').innerText(),/Siege|Invasion/)
