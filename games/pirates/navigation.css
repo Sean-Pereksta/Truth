@@ -157,7 +157,7 @@
 #navigation .find-fleet span{transform:none;display:grid;place-items:center}
 #navigation .find-fleet svg{width:18px;height:18px}
 #port-compass{
- --radius:clamp(212px,min(68dvh,32vw),316px);
+ --radius:clamp(212px,min(68dvh,32vw),316px);z-index:2;
  position:absolute;left:50%;top:calc(50% + min(27px,5%));transform:translate(-50%,-50%);
  width:var(--radius);aspect-ratio:1;pointer-events:none;border-radius:50%;border:3px double #dcac56;
  box-shadow:0 0 0 3px #002036,0 14px 50px #021728b8,inset 0 0 0 8px #00182fa8;
@@ -174,12 +174,24 @@
 #navigation #port-compass .port-petal{width:33%;aspect-ratio:1}
 #navigation #port-compass button:is(:hover,:focus-visible){background:#106466;color:#fff8c6;border-color:#ffe794}
 #navigation #port-compass .port-petal svg.helm-icon{width:32%;height:32%;max-height:none;max-width:none;filter:drop-shadow(0 2px 2px #0b1223aa)}
-#port-compass .p0{left:50%;top:5%}
-#port-compass .p1{left:89%;top:27.5%}
-#port-compass .p2{left:89%;top:72.5%}
-#port-compass .p3{left:50%;top:95%}
-#port-compass .p4{left:11%;top:72.5%}
-#port-compass .p5{left:11%;top:27.5%}
+#navigation #port-compass [data-map="travel:fast"],#navigation #chart-card .passage-actions [data-map="travel:fast"]{
+ background:linear-gradient(#136661,#06444a);color:#fff3c4;box-shadow:inset 0 0 0 2px #dcba72,0 2px 4px #061a2855
+}
+#navigation :is(#port-compass,#chart-card) [data-map="travel:fast"]:is(:hover,:focus-visible):enabled{background:#197269}
+#navigation #port-compass [data-map="travel:fast"] b{font-size:.94em;max-width:94%;line-height:1.02}
+#navigation #port-compass [data-map="travel:fast"] .medallion{width:34%}
+#navigation .passage-actions{display:grid;grid-template-columns:minmax(65px,1fr) minmax(157px,2.4fr);gap:6px}
+#navigation #chart-card .passage-actions button{padding:4px 6px;font:700 15px Georgia;display:flex;align-items:center;justify-content:center;gap:5px}
+#navigation .passage-actions .medallion{width:25px}
+#navigation [data-map="travel:fast"] kbd{
+ display:inline-block;font:750 11px/1.25 system-ui;letter-spacing:.02em;color:#fff5ca;padding:1px 5px;
+ background:#012d38a8;border:1px solid #ebcc83a6;border-radius:6px
+}
+@media(max-width:780px),(max-height:500px){
+ #navigation #port-compass [data-map="travel:fast"] .medallion{display:none}
+ #navigation #port-compass .port-petal{font-size:11px}
+ #navigation #chart-card .passage-actions button{font-size:14px}
+}
 #navigation #port-compass .port-center{
  left:50%;top:50%;width:50%;aspect-ratio:1;background:radial-gradient(#fff7d8,#f7d49b 73%,#875735);
  color:#53281d;border-color:#704226;box-shadow:0 0 0 2px #ffdc94;gap:4px
@@ -192,8 +204,9 @@
  #port-compass{--radius:min(69vw,57dvh)}
 }
 @media(max-height:500px){
- #port-compass{--radius:min(66vw,58dvh)}
- #navigation #port-compass .port-petal{width:38%;font-size:11px}
+ #port-compass{--radius:min(66vw,63dvh);top:50%}
+ #navigation:has(#port-compass:not([hidden])) :is(.chart-tools,.general-attack,.dial-trigger,#chart-pad-hint){visibility:hidden}
+ #navigation #port-compass .port-petal{width:36%;font-size:11px}
  #navigation #port-compass .port-center small{display:none}
  #navigation .chart-foot button{min-height:32px;padding-block:3px}
 }

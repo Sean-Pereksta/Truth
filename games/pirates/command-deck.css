@@ -30,7 +30,7 @@
 #hud #siege-menu p{font:13px/1.35 system-ui;margin:9px 3px}
 #hud #siege-menu kbd{display:inline-block;font:700 11px system-ui;background:#00121fa1;border:1px solid #ffd58777;padding:4px;border-radius:4px}
 @media(max-height:550px){#hud #siege-menu.open{top:2%;max-height:96vh}}
-/* A brass compass with six fixed signal positions and a central cancel. */
+/* A brass compass with a central cancel. A seventh spoke preserves existing commands. */
 #navigation #chart-sea{container-type:size}
 #navigation .chart-tools kbd{
  display:inline-block;min-width:20px;padding:3px 4px;border:1px solid #ffe3a380;

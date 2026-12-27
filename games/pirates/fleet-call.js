@@ -8,7 +8,7 @@ import {padNames} from './controls.js'
 
 // The order of the spokes stays clockwise. Physical buttons and the
 // displayed legends come from the same table, including non-Xbox layouts.
-export const signalKeys=[3,5,7,0,6,4]
+export const signalKeys=[3,5,7,0,6,4,12]
 export function clearToTravel(g){
  const f=flagship(g)
  return !!f&&active(f)&&!g.link&&!g.invasion&&!(f.struckAt>g.t-8)&&!(f.underFireUntil>g.t)&&
@@ -22,13 +22,14 @@ export function signals(g,group,port,target){
  if(target&&hostile(g,target))return [
   ['muster:Capture','Capture','hook'],['muster:Starboard','Starboard','gun'],
   ['muster:Raid','Raid','chest'],['lock','Mark target','spyglass'],
-  ['muster:Attack','Attack','swords'],['muster:Port','Port','gun']]
+  ['muster:Attack','Attack','swords'],['muster:Port','Port','gun'],...(fast?[fast]:[])]
  if(target)return [more,['clear','Dismiss','helm']]
  if(port){
-  const foe=hostile(g,port)
+  const foe=hostile(g,port),post=['post','Fleet post','anchor']
   return [foe?['muster:Siege','Call siege','flags']:['muster:Defend','Call defense','fort'],
-   foe?['muster:Bombard','Bombard','gun']:['detail','Inspect','spyglass'],fast||['post','Fleet post','anchor'],
-   sail,more,foe?['muster:Blockade','Blockade','anchor']:port.owned?['govern','Govern','crown']:['muster:Patrol','Patrol','flags']]
+   foe?['muster:Bombard','Bombard','gun']:['detail','Inspect','spyglass'],fast||post,
+   sail,more,foe?['muster:Blockade','Blockade','anchor']:port.owned?['govern','Govern','crown']:['muster:Patrol','Patrol','flags'],
+   ...(fast?[post]:[])]
  }
  return [sail,escorts?['order:Advance','Attack move','swords']:['all','All escorts','flags'],
   fast||['lootNearby','Loot nearby','chest'],['follow','Recall nearby','anchor'],

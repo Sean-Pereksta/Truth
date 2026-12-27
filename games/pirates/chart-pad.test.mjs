@@ -121,6 +121,19 @@ test('X uses the chosen travel speed across live refreshes, never a replacement 
  assert.deepEqual(clicks,['confirm:fast'])
 })
 
+test('a replacement order keeps the requested speed and consumes the trigger until confirmed',()=>{
+ const {press,state,card,focus,clicks}=setup()
+ Object.assign(state,{target:{},plan:{fast:true,risk:true}})
+ card('undo','confirm:normal','confirm:fast')
+ press(null)
+ assert.equal(focus().dataset.map,'confirm:fast')
+ press(7)
+ assert.equal(focus().dataset.map,'undo')
+ assert.deepEqual(clicks,[])
+ press(14);press(0)
+ assert.deepEqual(clicks,['confirm:fast'])
+})
+
 test('Island send prioritizes Defend over Travel and switching input cancels a drag',()=>{
  const {press,state,card,focus,pad,box,reticle,hint,points}=setup()
  state.port={owned:true}
