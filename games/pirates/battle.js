@@ -663,14 +663,24 @@ function coastalCells(ports){
  return cells
 }
 const fleetIndices=new WeakMap()
-function fleetCells(g){
+function fleetCells(g,dt){
  let state=fleetIndices.get(g)
  if(!state){state={cells:new Map(),pool:[]};fleetIndices.set(g,state)}
  const {cells,pool}=state
  cells.clear()
+ // A volley in one harbor need not index every hull in the world. Bound
+ // the entire step, including both ends of every swept shot and a full
+ // cell of clearance for a hull overlapping the outermost occupied cell.
+ let west=Infinity,east=-Infinity,north=Infinity,south=-Infinity
+ for(const b of g.balls){
+  const x=b.x+b.vx*dt,z=b.z+b.vz*dt
+  west=Math.min(west,b.x,x);east=Math.max(east,b.x,x)
+  north=Math.min(north,b.z,z);south=Math.max(south,b.z,z)
+ }
  for(const s of g.ships){
   if(!active(s))continue
   const radius=Math.max(.54*s.length,s.length*.5+3)
+  if(s.x<west-radius-64||s.x>east+radius+64||s.z<north-radius-64||s.z>south+radius+64)continue
   for(let i=Math.floor((s.x-radius)/64);i<=Math.floor((s.x+radius)/64);i++)
    for(let j=Math.floor((s.z-radius)/64);j<=Math.floor((s.z+radius)/64);j++){
     const id=sector(i,j)
@@ -704,7 +714,7 @@ export function shots(g,dt,emit=noop){
   // hull into adjacent cells so crossing a boundary never drops a hit.
   const coast=coastalCells(g.ports)
   const boats=boatGrid(g)
-  const cells=g.ships.length>18&&g.balls.length>7?fleetCells(g):null
+  const cells=g.ships.length>18&&g.balls.length>7?fleetCells(g,dt):null
   let keep=0
   const from={x:0,y:0,z:0},start=new Vector3(),body=new Vector3()
   for(const b of g.balls){

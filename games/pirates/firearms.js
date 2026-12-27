@@ -1,3 +1,4 @@
+import {chestHeight,headHeight,shotHeight,lowered,stability} from './stance.js'
 import {approach,seatAim,shipFrame,reportRail} from './boat-aim.js'
 import {safeLane} from './fire-lane.js'
 import {roleName,stationMessage} from './watch-bill.js'
@@ -47,9 +48,9 @@ const worldPoint=(host,v,h=0,out=new V())=>{
  return out.applyAxisAngle(new V(0,1,0),host.a||0).add(new V(host.x,0,host.z))
 }
 const between=(v,a,b)=>v>=a&&v<=b
-// Swept projectile against a standing body, in world metres. Sampling only at
+// Swept projectile against a moving body, in world metres. Sampling only at
 // the end of a frame would let a musket ball travel right through a target.
-export function rayBody(a,b,feet,r=.39){
+export function rayBody(a,b,feet,r=.39,height=1.89){
  const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z
  const k=(feet.x-a.x)*x+(feet.z-a.z)*z
  const t=clamp(k/(x*x+z*z||1))
@@ -57,9 +58,9 @@ export function rayBody(a,b,feet,r=.39){
  if(d>r*r)return Infinity
  let lo=0,hi=1
  if(Math.abs(y)>.0001){
-  const t0=(feet.y+.04-a.y)/y,t1=(feet.y+1.89-a.y)/y
+  const t0=(feet.y+.04-a.y)/y,t1=(feet.y+height-a.y)/y
   lo=Math.max(0,Math.min(t0,t1));hi=Math.min(1,Math.max(t0,t1))
- }else if(!between(a.y,feet.y+.04,feet.y+1.89))return Infinity
+ }else if(!between(a.y,feet.y+.04,feet.y+height))return Infinity
  if(lo>hi)return Infinity
  const u=clamp(t,lo,hi)
  return (a.x+x*u-feet.x)**2+(a.z+z*u-feet.z)**2<=r*r?u:Infinity
@@ -159,7 +160,7 @@ function closestHit(targets,a,b,shot,wide=false,rider=null){
   const p=target.feet
   if(p.x<x1||p.x>x2||p.z<z1||p.z>z2||p.y<y1||p.y>y2)continue
   if(target.dead||!shot.against(target))continue
-  const at=rayBody(a,b,p,r)
+  const at=rayBody(a,b,p,r,headHeight(target.unit))
   if(at<t){t=at;best=target}
  }
  return best?{target:best,t}:null
@@ -358,7 +359,7 @@ export function firearms(g,w,c,fx,melee,note){
    if(shooter.hero)shooter.hitMark=.32
    const report=t.foe&&t.dead&&t.watch?stationMessage(u,t.host,g.t):null
    if(report&&shooter.hero)note(report)
-   const label=report||(t.foe&&t.dead?(head?'Headshot · Kill':u.officer?'Officer down':undefined):undefined)
+   const label=report||(t.foe&&t.dead?(u.officer&&t.host.r?'Officer down · Line disrupted':head?'Headshot · Kill':u.officer?'Officer down':undefined):undefined)
    impact(g,point||t.feet,amount,kind,{ball,kills:+!!t.dead,label})
   }
   if(t.watch){
@@ -455,7 +456,7 @@ export function firearms(g,w,c,fx,melee,note){
  }
  g.exposed=s=>targets.some(t=>!t.dead&&t.host===s&&t.feet.y>s.deck-.85)
  function launch(u,host,from,dest,foe,watch=false,pistol=0,trigger=null){
-  const eye=worldPoint(host,u,1.46)
+  const eye=worldPoint(host,u,shotHeight(u))
   const source=from.distanceTo(eye)<2.15?from:eye
   const direction=dest.clone().sub(source).normalize()
   const weapon=u.hero?u.weapon:null,role=pistol?null:u.role
@@ -551,7 +552,7 @@ export function firearms(g,w,c,fx,melee,note){
   }
   // The over-shoulder camera can see past a spar that blocks the muzzle.
   // Don't mark that as a clear shot or pull the shot backwards into the camera.
-  from??=w.muzzleOf(h)||worldPoint(h.host,h,1.46)
+  from??=w.muzzleOf(h)||worldPoint(h.host,h,shotHeight(h))
   if(target.clone().sub(from).dot(aim.dir)<=0){
    target.copy(from).addScaledVector(aim.dir,68)
    role=''
@@ -563,7 +564,7 @@ export function firearms(g,w,c,fx,melee,note){
    // same host, clear aperture and gun. The actual aim and shot stay put.
    const endOfProbe=gun?target.clone().add(target.clone().sub(from).setLength(.01)):target
    const obstruction=barrier(cover,from,endOfProbe)
-   if(firstBlock(cover,worldPoint(h.host,h,1.46),from)||
+   if(firstBlock(cover,worldPoint(h.host,h,shotHeight(h)),from)||
       (gun?(!obstruction||obstruction.host!==block.host||portHit(obstruction)!==gun):obstruction))role=''
   }
   // A gap seen over a shoulder is not sufficient. Keep the crosshair
@@ -582,15 +583,16 @@ export function firearms(g,w,c,fx,melee,note){
   return target
  }
  function shoot(h){
-  const from=w.muzzleOf(h)||worldPoint(h.host,h,1.46)
+  const from=w.muzzleOf(h)||worldPoint(h.host,h,shotHeight(h))
   const target=sight(h,from)
   const d=target.distanceTo(from)
   const weapon=h.weapon
   target.y+=.5*gravityOf(weapon)*(d/(weapon?.velocity||ballSpeed))**2
   if(weapon){
    const walk=h.move||0,settle=1-(h.steady||0)
-   const spread=d*((1-weapon.accuracy)*.037+settle*.016+walk*.022+(h.aiming?0:.029)+(h.sprinting?.072:0))
-   const sway=weapon.type==='musket'?d*(weapon.scope?.0017:.0034)*weapon.sway*(h.holdingBreath?.12:1):0
+   const rest=stability(h)
+   const spread=d*rest*((1-weapon.accuracy)*.037+settle*.016+walk*.022+(h.aiming?0:.029)+(h.sprinting?.072:0))
+   const sway=weapon.type==='musket'?d*rest*(weapon.scope?.0017:.0034)*weapon.sway*(h.holdingBreath?.12:1):0
    const horizontal=(Math.random()-.5)*spread+sway*Math.sin(g.t*1.9)
    target.x+=Math.cos(c.yaw)*horizontal;target.z-=Math.sin(c.yaw)*horizontal
    target.y+=(Math.random()-.5)*spread+sway*Math.sin(g.t*2.6)
@@ -697,17 +699,17 @@ export function firearms(g,w,c,fx,melee,note){
     if(t<=0||t>1)continue
     const z=a.z+(h.z-a.z)/t-u.z,y=a.y+(h.y-a.y)/t-u.y
     if(Math.abs(z)>.42+1.3*h.size/t||y<-.02-h.size/t||y>1.9+h.size/t)continue
-    const chest=worldPoint(s,u,1.18)
+    const chest=worldPoint(s,u,chestHeight(u))
     if(!firstBlock(cover,from,chest))return chest
-    const point=worldPoint(s,{x:u.x,z:u.z+clamp(z,-.26,.26),y:u.y},clamp(y,.23,1.73))
+    const point=worldPoint(s,{x:u.x,z:u.z+clamp(z,-.26,.26),y:u.y},clamp(y,.23,1.73-lowered(u)))
     if(!firstBlock(cover,from,point))return point
    }
    return
   }
-  const chest=worldPoint(s,u,1.18)
+  const chest=worldPoint(s,u,chestHeight(u))
   if(!firstBlock(cover,from,chest))return chest
   // A head can clear a high stern gallery even with the chest obscured.
-  const high=worldPoint(s,u,1.72)
+  const high=worldPoint(s,u,1.72-lowered(u))
   if(!firstBlock(cover,from,high))return high
   const low=worldPoint(s,u,.62)
   if(!firstBlock(cover,from,low))return low
@@ -983,7 +985,7 @@ export function firearms(g,w,c,fx,melee,note){
     const speed=Math.hypot(b.vx,b.vz)||1
     fx('water',end,{x:b.vx/speed,y:1,z:b.vz/speed,shot:true,rifle:true},.255);b.life=0
    }else if(hit){
-    const height=end.y-hit.target.feet.y
+    const height=end.y-hit.target.feet.y+lowered(hit.target.unit)
     const falloff=b.ordinary?1-.33*clamp((b.travel-24)/61):1
     const damage=b.damage?b.damage*hitScale(height)*falloff:undefined
     if(wound(hit.target,b.shooter,false,damage,b.weapon,end,height>=1.52,undefined,b)){

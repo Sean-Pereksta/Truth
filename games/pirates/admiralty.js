@@ -18,13 +18,17 @@ import {active,dist,hostile,flagship,fleet,local,navigate,move,clamp,damageContr
 import {collideShips,driftShip,towGrapple,avoidTraffic} from './collisions.js'
 import {linkedPair,towFleet} from './flotilla.js'
 import {ranks} from './tactics.js'
-import {tickConflicts} from './conflicts.js'
-import {manoeuvre,quarry,autoBroadsides} from './captains.js'
+import {tickConflicts,remoteShip} from './conflicts.js'
+import {manoeuvre,quarry,autoBroadsides,presentGuns,bombard} from './captains.js'
+import {updateOperations} from './operations.js'
+import {ready} from './shore-war.js'
 import {relieveGunners} from './stations.js'
 import {shots} from './battle.js'
 import {tradeAim} from './command.js'
 import {recordLoss,infamy} from './notoriety.js'
 import {tickCampaign} from './campaign.js'
+import {commerce,steerMerchant,escortPost} from './shipping.js'
+import {standing} from './development.js'
 export const objective=g=>[
  'Set sail and travel 100 m',
  'Sink or capture a hostile ship',
@@ -59,15 +63,26 @@ function economy(g,note){
  }
 }
 // Small sea sectors keep distant fleets out of each captain's scan.
-export function sectors(ships){
+const sectorIndex=new WeakMap()
+const seaCell=s=>Math.floor(s.x/500)+Math.floor(s.z/500)*1048576
+export function sectors(ships,sea){
+ // Preserve encounter order and reuse the contact lists until a vessel
+ // crosses a sector boundary, launches, sinks or changes its position in
+ // the roster. The lists hold live objects, never stale hull coordinates.
+ let index=sea&&sectorIndex.get(sea)
+ if(index&&ships.length===index.members.length){
+  let i=0
+  while(i<ships.length&&ships[i]===index.members[i]&&seaCell(ships[i])===index.cells[i])i++
+  if(i===ships.length)return index.neighbors
+ }
  const bins=new Map(),key=(x,z)=>x+z*1048576
  for(const s of ships){
-  let k=key(Math.floor(s.x/500),Math.floor(s.z/500))
+  const k=seaCell(s)
   if(!bins.has(k))bins.set(k,[])
   bins.get(k).push(s)
  }
  const nearby=new Map()
- return s=>{
+ const neighbors=s=>{
   let x=Math.floor(s.x/500),z=Math.floor(s.z/500),k=key(x,z)
   if(!nearby.has(k)){
    let list=[]
@@ -78,11 +93,36 @@ export function sectors(ships){
   }
   return nearby.get(k)
  }
+ if(sea)sectorIndex.set(sea,{members:ships.slice(),cells:ships.map(seaCell),neighbors})
+ return neighbors
 }
 function captain(g,s,f,dt,neighbors,note,world){
  const ally=!s.faction
+ if(s.consignment){steerMerchant(g,s,dt,world,g.note||note);return}
+ if(s.convoyGuard){
+  const {target,station}=escortPost(g,s,world,neighbors)
+  if(!s.crew||!station){s.sail=0;return}
+  if(target&&dist(s,station)<285)manoeuvre(g,s,f,null,target,dt,neighbors,world)
+  else navigate(g,s,station,dt,12)
+  return
+ }
  if(s.crew<=0){s.sail=0;return}
+ if(s.faction&&s.withdraw){
+  s.order='Repair'
+  navigate(g,s,s.withdraw,dt,12)
+  return
+ }
+ if(s.safeConduct>g.t){
+  const destination=g.ports[s.departure]
+  if(destination)navigate(g,s,destination,dt,destination.r+90)
+  else s.sail=1
+  return
+ }
  if(ally&&chartHelm(g,s,f,dt,neighbors,note,world))return
+ if(ally&&s.siegeCall&&s.flankPort!=null&&s.deckOrder==='Hold'){
+  if(!(g.ports[s.flankPort]?.alarm?.until>g.t)){s.sail=0;return}
+  s.deckOrder=s.previousDeckOrder||'Defend';delete s.previousDeckOrder
+ }
  const help=ally&&(s.campaignOrder||s.task||s.landing)?null:relief(g,s,world.alerts)
  if(help){
   const {p,attacker}=help
@@ -105,9 +145,9 @@ function captain(g,s,f,dt,neighbors,note,world){
      gunsOnSide(s,local(s,p).x<0?-1:1).some(v=>gunManned(s,v))){
    s.bombarded=g.t;alarm(g,p,s.id,s.faction)
    infamy(g,s,1,'shellings')
-   p.fort=Math.max(0,p.fort-7/(1+(p.guardBonus||0)/65))
+   p.fort=Math.max(0,p.fort-(standing(p,1)?4.5:7)/(1+(p.guardBonus||0)/65))
    // Fort batteries must still be able to repel a raid on a defended port.
-   s.hp-=s.max*((p.policy==='Defence'?.125:.027)+p.level*.004)
+   s.hp-=s.max*((p.policy==='Defence'?.125:.027)+p.level*.004+(standing(p,1)?.035:0))
    const from={x:s.x,y:s.deck,z:s.z},to={x:p.x,y:4,z:p.z+.28*p.r}
    const range=Math.hypot(to.x-s.x,to.z-s.z)||1
    g.emit('cannon',from,{x:(to.x-s.x)/range,y:(to.y-s.deck)/range,z:(to.z-s.z)/range},1)
@@ -162,11 +202,49 @@ export function checkTravel(g,note){
  if(g.fast&&course)note(course.departing?'Normal speed · ×5 once clear':'Travel interrupted · Normal speed')
  g.fast=false
 }
+function siegeHelm(g,f,world,near,dt,note,course){
+ const op=g.operations?.find(o=>o.id===course.operation),p=op&&g.ports[op.port]
+ if(!p||!hostile(g,p)){g.course=null;f.sail=0;return}
+ while(course.via?.length&&dist(f,course.via[0])<Math.max(24,f.length*.51))course.via.shift()
+ if(course.via?.length||dist(f,p)>p.r+148){
+  navigate(g,f,course.via?.[0]||course,dt,10)
+  return
+ }
+ f.sail=0
+ if(op.kind==='Blockade')return
+ if(op.kind==='Invade'){
+  const foe=guards(g,p).sort((a,b)=>dist(a,f)-dist(b,f))[0]
+  if(foe){
+   presentGuns(g,f,f,foe,local(f,foe).x<0?-1:1,near,dt,true)
+   return
+  }
+ }
+ if(op.kind!=='Land'&&p.fort>0&&!course.landed){
+  course.initialFort??=p.fort
+  if(op.kind==='Bombard'||p.fort>=course.initialFort){
+   bombard(g,f,p,f,dt);return
+  }
+ }
+ if(op.kind==='Bombard'||course.landed)return
+ if(!ready(f)){course.landed=true;note('No troops available on the flagship');return}
+ course.landed=true
+ if(op.kind==='Land')f.flankPort=p.id
+ f.landing={port:p.id,left:ready(f),stealth:op.kind==='Land',operation:op.id}
+ note(p.name+' · Launching landing boats')
+}
 function helmStep(g,f,world,near,dt,note){
  checkTravel(g,note)
- if(f.sideOrders)autoBroadsides(g,f,near)
+ if(f.sideOrders&&f.siegeHold==null)autoBroadsides(g,f,near)
  for(let i=0;i<(g.fast?5:1);i++){
   if(g.dock!=null)f.sail=f.speed=f.spin=f.slip=0
+  else if(g.course?.lineSide){
+   const b=world.byId.get(g.course.hunt)
+   if(!b||!active(b)||!hostile(g,b)){g.course=null;f.sail=0;note('Target lost · Take the helm')}
+   else{
+    g.course.x=b.x;g.course.z=b.z
+    presentGuns(g,f,f,b,g.course.lineSide,near,dt)
+   }
+  }else if(g.course?.operation)siegeHelm(g,f,world,near,dt,note,g.course)
   else if(g.course){
    const course=g.course,hunt=world.byId.get(course.hunt),event=world.events.get(course.conflict)
    if(battleEnded(g,course,event)){
@@ -230,8 +308,8 @@ export function resolveTraffic(g,neighbors,pairs,dt){
   for(const a of g.ships){
    if(!active(a))continue
    const A=contactRows.get(a),near=neighbors(a)
-   // Each sector list belongs to just this tick. Preserve its encounter
-   // order so a ship pushed sideways can still strike the next ship.
+   // Refresh each row above. Preserve encounter order so a ship pushed
+   // sideways can still strike the next ship.
    const rows=near.contacts??=near.map(s=>contactRows.get(s))
    for(let i=0;i<rows.length;i++){
     const B=rows[i]
@@ -258,6 +336,40 @@ export function resolveTraffic(g,neighbors,pairs,dt){
   if(!touched)break
  }
 }
+// A distant helm can hold its last rudder between decisions. Only the
+// lookout, destination and avoidance decisions are staggered. Movement,
+// keel checks, hull contact, projectiles and damage still run every tick.
+// Weak state keeps a saved game independent of the render frame rate.
+const helmOrders=new WeakMap()
+function aiStep(g,s,f,dt,near,note,world,steps){
+ // In a crowded formation, the middle ranks can hold a rudder for
+ // two frames. Keep both players, their targets and close action live.
+ const npc=s.faction&&s.kind<19&&s.id!==g.target&&!g.captains?.some(p=>p.target===s.id)
+ const distant=npc&&remoteShip(g,s,f)
+ const stagger=distant||npc&&s.conflict&&near.length>=24&&remoteShip(g,s,f,120)
+ let order=stagger&&helmOrders.get(s)
+ if(order&&order.until>g.t&&order.crew===s.crew&&order.hp===s.hp&&
+    order.withdraw===s.withdraw&&order.distant===distant&&!s.groundLock&&!s.spin&&
+    !(g.t-s.struckAt<.6)){
+  s.turnRate=order.rudder
+  s.a+=order.rudder*dt
+  s.backing=order.backing
+  return
+ }
+ const initial=s.a
+ captain(g,s,f,dt,near,note,world)
+ if(!s.moored)avoidTraffic(g,s,near,dt,initial,s.fastPassage?steps:1)
+ if(!stagger||s.raid!=null||s.consignment||s.convoyGuard||s.bountyHunter||
+    s.safeConduct>g.t||s.detached||s.groundLock||s.recoil>0||s.moored||s.backing||
+    g.t-s.struckAt<.6||g.t-s.lastHit<2)return
+ if(!order){order={};helmOrders.set(s,order)}
+ order.distant=distant
+ const interval=!distant?s.avoidUntil>g.t?.034:.065:s.avoidUntil>g.t?.074:s.conflict||near.length>9?.126:.32
+ const phase=s.id*.618
+ order.until=(Math.floor(g.t/interval+phase)+1-phase)*interval
+ order.crew=s.crew;order.hp=s.hp;order.withdraw=s.withdraw
+ order.rudder=s.turnRate||0;order.backing=s.backing
+}
 export function simulate(g,dt,note,sound,launch){
  const players=g.captains||[g],f=flagship(g)
  if(players.some(v=>flagship(v).sail||v.course||v.link))g.engaged=true
@@ -265,12 +377,14 @@ export function simulate(g,dt,note,sound,launch){
  g.t+=dt;g.day=(.39+g.t/1020)%1;g.wind=.5+g.t*.002
  g.weather=clamp(.15+.71*Math.sin(g.t*.024)**4+.13*Math.sin(g.t*.073),.04,.99)
  tickYards(g,dt,note)
+ commerce(g,note)
  for(const player of players)tickDiplomacy(player,dt,player.note||note)
+ for(const player of players)updateOperations(player,dt,player.note||note)
  tickCampaign(g,note)
  tickConflicts(g,note)
  if(Math.floor(g.t/60)>Math.floor((g.t-dt)/60))economy(g,note)
  assignLoot(g,launch)
- const neighbors=sectors(g.ships)
+ const neighbors=sectors(g.ships,g)
  for(const player of players)watchGrapples(player,neighbors(flagship(player)),player.note||note)
  const formation=players.length===1?ranks(g,f,g.ships):new Map(players.flatMap(v=>[...ranks(v,flagship(v),fleet(v))]))
  const world={alerts:g.ports.filter(p=>p.alarm?.until>g.t),byId:new Map(),ranks:formation,events:new Map((g.conflicts||[]).map(e=>[e.id,e])),leaders:new Map()}
@@ -311,10 +425,9 @@ export function simulate(g,dt,note,sound,launch){
    // collide and take damage independently while the decks are contested.
    s.sail=0
   }else if(s!==f){
-   const initial=s.a,near=neighbors(s),steps=fastSteps(g,s,near)
-   captain(g,s,f,dt,near,note,world)
+   const near=neighbors(s),steps=fastSteps(g,s,near)
+   aiStep(g,s,f,dt,near,note,world,steps)
    if(s.moored)continue
-   avoidTraffic(g,s,near,dt,initial,s.fastPassage?steps:1)
    if(steps>1&&s.fastPassage){
     driftShip(s,dt);move(g,s,dt,g.note||note)
     for(let i=1;i<steps&&s.fastPassage&&!s.groundLock;i++){
@@ -386,7 +499,7 @@ export function simulate(g,dt,note,sound,launch){
  for(const player of players)checkTravel(player,player.note||note)
  updateLandings(g,dt,note)
  salvage(g,dt,note,sound,launch)
- g.ships=g.ships.filter(s=>s.sinking<11||helms.some(v=>v.f===s))
+ g.ships=g.ships.filter(s=>!s.delivered&&s.sinking<11||helms.some(v=>v.f===s))
  for(const {g,f,away} of helms)if(!away&&f.sinking>5&&(!g.swimmerUntil||g.t>=g.swimmerUntil)){
   let next=fleet(g)[0]
   if(!next){next=spawn(g,2,g.ports[0].x,g.ports[0].z+g.ports[0].r+62);g.gold=Math.floor(g.gold*.65)}

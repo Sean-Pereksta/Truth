@@ -1,3 +1,4 @@
+import {addSites,waterfront} from './worksites.js'
 import {caldera,chimneys} from './caldera.js'
 import {thicket,outcrop,herb,occlusion} from './gardens.js'
 import {terraces,belfry,balconies,developed,dock} from './settlement.js'
@@ -39,7 +40,7 @@ const layouts=new WeakMap();
 // and the AI, even when the port has never been streamed into the scene.
 export function townLots(p){
   const old=layouts.get(p);
-  if(old&&old.level===p.level&&old.radius===p.r)return old.lots;
+  if(old&&old.level===p.level&&old.radius===p.r&&old.revision===p.townRevision)return old.lots;
   const lots=[],r=p.r;
   function lot(key,x,z,w,d,h,kind,hp){
     const base=height(p,x,z)-.3;
@@ -59,11 +60,12 @@ export function townLots(p){
   }
   if(p.level>=2)lot(32,.71*r,.26*r,8.74,8.74,17.7+p.level*2,'beacon',1350);
   terraces(p,lots)
-  layouts.set(p,{radius:r,level:p.level,lots});
+  addSites(p,lots)
+  layouts.set(p,{radius:r,level:p.level,revision:p.townRevision,lots});
   return lots;
 }
 export function structureAt(p,x,z,y){
-  if(abs(x)<12||abs(x)>p.r*.82||z>p.r*.56+14||z< -5)return;
+  if(abs(x)<12||abs(x)>p.r*.82||z>p.r*.79+4||z< -5)return;
   for(const lot of townLots(p)){
     const {w,d,base,h,key,kind}=lot;
     const pad=y==null?.31:0;
@@ -389,7 +391,10 @@ export function makeIsland(p,detail){
       for(let i=-5;i<=5;i++)box(x+i*w*.1,y+4.37,front+1,.095,1,.11,oak);
     }
   }
-  for(const lot of lots)if(lot!==beacon)cottage(lot);
+  for(const lot of lots)if(lot!==beacon){
+    if(lot.site!=null)waterfront(p,lot,town,detail,flag)
+    else cottage(lot)
+  }
   for (const s of [-1,1]){
     const x=s*6.87, z=r*.53, y=height(p,x,z);
     const stripe=s>0?0x178c8a:0xc84a30;

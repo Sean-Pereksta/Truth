@@ -34,14 +34,16 @@ export function prompts(id){
 }
 const jobs=['Select · Jump · Volley','Back · Deck / use','Send · Reload · Grapple · Board','Menus · Dock · Cross',
  'Port battery · Dodge · Previous tab','Starboard battery · Send · Next tab','Aim · Block · Pattern','Fire · Strike · Sail',
- 'Chart · Inventory','Voyage menu','Sprint · Travel speed','Change view','Orders · Raise gun','Fleet · Lower gun',
+ 'Chart · Inventory','Voyage menu','Sprint · Resume · Battles','Change view · Flagship','Orders · Raise gun · General attack','Fleet · Lower gun',
  'Change ammo / weapon','Recover · Recall']
 export function padPanel(){
  const pad=assignedPad(),names=prompts(pad?.id||'')
  return '<h3>Controller · '+(pad?'Pad '+(1+pad.index):fixed===-1?'Keyboard seat':'Press a button to connect')+'</h3>'+
   '<p>Choose a control and press its new button to swap. At the helm, hold '+names[6]+' and tilt the '+(mapping.swap?'left':'right')+' stick up or down to set both broadsides in 25 m steps. Use the D-pad to fine-tune one battery.</p>'+
-  '<p>Hold '+names[8]+' and use '+names[12]+' / '+names[13]+' for gun range, '+names[14]+' / '+names[15]+' for targets or weapons, '+names[0]+' for quick actions, '+names[2]+' for loot boats, '+names[3]+' for island travel, or '+names[5]+' for landing boats. In menus use '+names[4]+' / '+names[5]+' for tabs and '+names[6]+' / '+names[7]+' for previous / next field.</p>'+
-  '<p>On the map, pan with the '+(mapping.swap?'right':'left')+' stick and fine-tune with the other. '+names[0]+' selects a ship or destination. Hold it and pan to box-select. '+names[2]+' sends orders. '+names[14]+' opens fleets, '+names[13]+' opens signals and '+names[15]+' opens selected orders. '+names[3]+' jumps to the other menus. Use '+names[8]+' to return to the map.</p>'+
+  '<p>Hold '+names[8]+' and use '+names[12]+' / '+names[13]+' for gun range, '+names[14]+' / '+names[15]+' for targets or weapons, '+names[0]+' for quick actions, '+names[2]+' for loot boats, '+names[3]+' for island travel at the helm or crouch on foot, '+names[1]+' for active siege orders, or '+names[5]+' for landing boats.</p>'+
+  '<p>In menus use '+names[4]+' / '+names[5]+' for tabs, '+names[6]+' / '+names[7]+' to reach each control, '+names[3]+' for the menu bar and '+names[1]+' to go back. Use left and right on sliders and island lists. '+names[0]+' in a search field opens the keyboard.</p>'+
+  '<h3>Map shortcuts</h3><p>Click '+names[10]+' for battles or '+names[11]+' for your flagship. Press '+names[12]+' for General attack. Pan with the '+(mapping.swap?'right':'left')+' stick and fine-tune with the other. Tap '+names[0]+' to select or hold it and pan to select a box. '+names[6]+' toggles multiple selection.</p>'+
+  '<p>Hold '+names[2]+' for the command wheel, then press the button under your order. Tap '+names[2]+' for a quick order. With your flagship selected and out of combat, press '+names[7]+' for fast travel. '+names[14]+' opens fleets, '+names[13]+' opens signals and '+names[15]+' opens selected orders. Use '+names[8]+' to return to the map.</p>'+
   '<div class="pad-grid">'+jobs.map((job,i)=>'<button data-do="remap:'+i+'"><b>'+names[i]+'</b>'+job+'</button>').join('')+
   '</div><button data-do="remap:sticks">Move / look sticks · '+(mapping.swap?'Swapped':'Normal')+'</button> <button data-do="remap:reset">Restore defaults</button>'
 }

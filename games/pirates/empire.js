@@ -1,4 +1,5 @@
 import {patterns} from './mounts.js'
+import {standing} from './development.js'
 import {launchSeats} from './launch.js'
 import {manifest,unpack} from './spoils.js'
 import {active,classes,gunWatch,hullStrength,dist,flagship,hostile,income,local,newGame,pier,point,stationFleet,stationCitadels,stationAdmirals,shipRank} from './voyage.js'
@@ -79,7 +80,7 @@ export function territoryIncome(g,p){
  const city=p.province
  const tax=city?[.75,1,1.38][city.tax]:1
  const commerce=city?(city.governor==='Merchant'?1.24:1)*(.65+city.wealth*.004+city.order*.002)*Math.min(1.4,city.people/city.founding):1
- return Math.round(income(p)*(n===12?1.5:n>=7?1.25:1)*tax*commerce)
+ return Math.round(income(p)*(standing(p,0)?1.25:1)*(n===12?1.5:n>=7?1.25:1)*tax*commerce)
 }
 export function surrender(g,p,note,assault=false){
  if(!hostile(g,p)||p.owned||(!assault&&guards(g,p).length))return false
@@ -98,14 +99,17 @@ export function surrender(g,p,note,assault=false){
 
 // Split each prize across visible crates. All fleet ships can recover them, including patrols.
 export function wreck(g,s,note){
- if(!s.faction)return
+ if(!s.faction){
+  if(s.consignment)note(s.name+' lost at sea · cargo lost')
+  return
+ }
  // In a shared sea the nearest player may have a treaty with the quarry.
  // Attribute the kill to the helm whose escort struck the hostile hull.
  const striker=g.captains&&g.ships.find(v=>v.id===s.lastStriker&&!v.faction)
  const helm=g.captains?.[striker?.owner]||g
  const credited=hostile(helm,s)&&s.lastHit!=null&&g.t-s.lastHit<100
  if(!credited&&dist(flagship(g),s)>450)return
- const rank=shipRank(s),count=rank<4?1:rank<12?2:3,total=165+rank*43
+ const rank=shipRank(s),count=rank<4?1:rank<12?2:3,total=165+rank*43+Math.floor((s.consignment?.value||0)*.7)
  if(credited){g.kills++;flagship(helm).xp++}
  g.loot??=[]
  for(let i=0;i<count;i++){
@@ -139,7 +143,7 @@ export function salvage(g,dt,note,sound,launch){
   const boat=[launch,g.captains?.[1].launchBoat,...(g.cuttings||[])].find(b=>b&&!b.raid&&b.hp>0&&!b.faction&&!b.dock&&!b.lower&&!b.lowering&&(!b.salvaging||!b.cargo&&b.search?.chest===chest.id)&&dist(b,chest)<=5)
   let collector=boat
   if(!boat)for(const s of g.ships){
-   if(s.faction||!active(s)||Math.abs(s.x-chest.x)>s.length)continue
+   if(s.faction||s.consignment||s.convoyGuard||!active(s)||Math.abs(s.x-chest.x)>s.length)continue
    const v=local(s,chest)
    if(Math.hypot(v.x,Math.max(0,Math.abs(v.z)-s.length*.32))>s.beam*.5+9)continue
    collector=s

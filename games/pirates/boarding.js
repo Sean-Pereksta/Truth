@@ -8,7 +8,7 @@ import {pathTo,landing,swingRoute,swingSample,freePoint,rescueParty} from './tra
 import {decorateSoldier} from './soldiers.js'
 import {gradeAt,fighterSkill} from './volunteers.js'
 import {dutyCounts} from './duties.js'
-import {flyColors} from './colors.js'
+import {flyColors,prizeGold} from './colors.js'
 import {climbTime} from './defenses.js'
 
 // Each member belongs to a particular ship and berth throughout the action.
@@ -488,17 +488,21 @@ export function awardPrize(g,f){
 export function commissionPrize(g,b,flag,raiders){
  clearPosts(b,g.t)
  flyColors(g,b,b.color,raiders)
- delete b.guard;delete b.raid
+ delete b.guard;delete b.raid;delete b.withdraw;delete b.conflict
  if(b.kind===19)g.bossDead=true
  finishHunt(g,b,true)
  if(b.assignments?.automatic)delete b.assignments
  if(g.captains)b.owner=g.seat
  b.faction=0;b.color=flag.color;b.mission='Follow';b.order='Repair'
  delete b.training;delete b.squads;delete b.task;delete b.orderTarget
+ const reward=prizeGold(b)
+ if(b.consignment){delete b.consignment;delete b.merchant}
+ delete b.convoyGuard
  b.prize=true;b.survivors=b.crew
  b.assault=0;b.musketeers=0;b.watchSide=0;b.musketOrder='Deck'
  // The captured hull keeps its breaches, fire, damaged guns and steering.
  // Repair orders above put the surviving hands to work immediately.
- g.prizes++;g.gold+=240
+ g.prizes++;g.gold+=reward
  if(g.target===b.id)g.target=null
+ return reward
 }

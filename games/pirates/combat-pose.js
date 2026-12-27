@@ -1,4 +1,5 @@
 import * as T from '../stonefall/three.module.js'
+import {lowered} from './stance.js'
 import {captainArm} from './tailor.js'
 import {weaponModel,wearGear,sightHeight} from './gear.js'
 import {bladePose,cut} from './fencing.js'
@@ -129,7 +130,7 @@ export function combatPose(group,h,b,reachGrip,t){
  const draw=smooth((h.draw||0)/.21)
  if(!blade){
   gunPose(model,h,t)
-  model.position.y-=.27*draw;model.rotation.x-=.57*draw
+  model.position.y-=lowered(h)+.27*draw;model.rotation.x-=.57*draw
   const right=new V(.014,-.074,.015).applyQuaternion(model.quaternion).add(model.position)
   const left=new V(-.015,-.072,w.type==='pistol'?-.042:-.28).applyQuaternion(model.quaternion).add(model.position)
   if(h.action==='reload'){
@@ -137,18 +138,18 @@ export function combatPose(group,h,b,reachGrip,t){
    if(w.clip){
     // Keep the trigger hand planted while the other hand seats the clip.
     const feed=new V(0,-.142-w.capacity*.012,-.155).applyQuaternion(model.quaternion).add(model.position)
-    const pickup=new V(-.24,.91,-.19).lerp(feed,smooth((f-.32)/.34))
+    const pickup=new V(-.24,.91-lowered(h),-.19).lerp(feed,smooth((f-.32)/.34))
     left.lerp(pickup,smooth(f/.32)*(1-smooth((f-.8)/.2)))
    }else{
     const paper=smooth(f/.12)*(1-smooth((f-.72)/.2))
-    right.lerp(new V(.22,1+sin(f*PI)*.61,-.31-.13*sin(f*PI*5)),paper)
+    right.lerp(new V(.22,1-lowered(h)+sin(f*PI)*.61,-.31-.13*sin(f*PI*5)),paper)
    }
   }
   animateArms(b,6,reachGrip,right);animateArms(b,3,reachGrip,left)
  }else{
   const [x,y,z,X,Y,Z]=gesture(h,t)
   direction.set(X-x,Y-y,Z-z).normalize()
-  model.position.set(x,y-draw*.17,z+draw*.2)
+  model.position.set(x,y-draw*.17-lowered(h),z+draw*.2)
   model.quaternion.setFromUnitVectors(w.capacity?forward:down,direction)
   const grip=h.attack?.side===-1||h.charging&&cut(h).side===-1?6:3
   const two=w.style==='great'||w.id==='pike'||w.id==='spear'||w.weight>=5||w.capacity
@@ -162,6 +163,7 @@ export function combatPose(group,h,b,reachGrip,t){
   if(state.second){
    if(w.style==='fist')state.second.position.set(grip===3?.18:-.18,h.guarding?1.54:1.32,-.29)
    else state.second.position.set(grip===3?.36:-.36,1.14,-.39)
+   state.second.position.y-=lowered(h)
    state.second.rotation.set(1.61,.1,grip===3?.27:-.27)
    animateArms(b,grip===3?6:3,reachGrip,state.second.position)
   }

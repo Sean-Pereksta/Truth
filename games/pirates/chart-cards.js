@@ -1,6 +1,6 @@
 import {badge} from './ship-plate.js'
 import {icon} from './icons.js'
-import {active,hostile,houses} from './voyage.js'
+import {active,hostile,houses,goods} from './voyage.js'
 import {headland} from './headlands.js'
 import {assessment,defenses,duration,hullCount,orderTitle,normalize,huntBrief,lootBrief} from './flotillas.js'
 export const safe=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -12,13 +12,13 @@ const command=(id,title,style='')=>key('order:'+id,title||orderTitle(id),style)
 export function portWheel(p,group){
  const links=[
   ['Shipyard','dock','yards'],['Defenses','shield','defenses'],['Governor','crew','governor'],
-  [group?'Orders':'Travel',group?'fleet':'helm',null,'orders'],
+  ['Defend','fort',null,'muster:Defend'],
   ['Inspect','eye',null,'detail'],['Develop','hammer','economy']
  ]
  return links.map(([label,image,pane,fn],i)=>{
   const data=pane?'data-do="council:harbor:'+p.id+':'+pane+'"':fn?'data-map="'+fn+'"':'data-do="cmd:course:'+p.id+'"'
-  return '<button '+data+' class="port-petal p'+i+'">'+badge(['yard','fort','crown',group?'flags':'sails','island','mallet'][i])+'<b>'+label+'</b></button>'
- }).join('')+'<button data-map="orders" class="port-center" title="Harbor details"><strong>'+safe(p.name)+'</strong>'+sub('Tier '+p.level+' · '+Math.round(p.fort)+'% fort')+sub((p.yard?.length||0)+' in queue')+'</button>'
+  return '<button '+data+' class="port-petal p'+i+'">'+badge(['yard','fort','crown','flags','island','mallet'][i])+'<b>'+label+'</b></button>'
+ }).join('')+'<button data-map="orders" class="port-center" title="Harbor details"><strong>'+safe(p.name)+'</strong>'+sub('Tier '+p.level+' · '+Math.round(p.fort)+'% fort')+sub(group?'Fleet orders':'Travel & orders')+'</button>'
 }
 export function fleetButton(row,term,selected,i){
  const q=normalize(term)
@@ -32,13 +32,14 @@ export function fleetButton(row,term,selected,i){
   '<span><b>'+safe(title)+'</b>'+sub(detail)+sub(orders)+(match?'<em>'+safe(match.name)+'</em>':'')+'</span></button>'
 }
 function stat(value,label){return '<span><b>'+safe(value)+'</b>'+safe(label)+'</span>'}
-export function card(g,rows,port,target,mark,plan,open){
+export function card(g,rows,port,target,mark,plan,open,clear=true){
  const lead=rows.length===1&&rows[0].lead
  const row=rows.length===1?rows[0]:null
  const captain=row?.captain,mission=captain?.mission
  const hunting=mission?.kind==='Privateer'
  const ships=rows.flatMap(r=>r.ships)
- const mixed=rows.some(r=>r.lead)&&!lead
+ const withFlag=rows.some(r=>r.lead),mixed=withFlag&&!lead
+ const fast=!withFlag||clear
  const {guns,condition,troops,eta}=assessment(ships,mission&&row.end)
  const foe=port&&hostile(g,port),intel=port&&defenses(g,port)
  const group=row?.title||hullCount(ships.length)+' selected'
@@ -50,8 +51,13 @@ export function card(g,rows,port,target,mark,plan,open){
   const q=headland(port)
   html+=sub(q.name+' · '+(intel?intel.guns.length+' guns · '+intel.garrison+' troops · '+intel.guards+' guards':'Uncharted defenses'))
   if(intel&&!plan)html+=sub(q.intel)
-  if(!plan)html+='<div class="chart-actions">'+key('detail','Inspect coast')+key('post','Set fleet post')+(port.owned?go('council:port:'+port.id,'Govern'):'')+'</div>'
+  if(!plan)html+='<div class="chart-actions">'+(foe?key('muster:Siege','Call for siege','seal'):key('muster:Defend','Call to defend','seal'))+key('detail','Inspect coast')+key('post','Set fleet post')+(port.owned?go('council:port:'+port.id,'Govern'):'')+'</div>'
  }else if(target)html+=sub((active(target)?Math.round(100*target.hp/target.max)+'% hull · '+target.guns+' guns':'Lost contact'))
+ if(target?.consignment){
+  const q=target.consignment
+  html+=sub(q.crates+' '+goods[q.product]+' · '+g.ports[q.from].name+' → '+g.ports[q.to].name)+
+   sub((target.faction?'Cargo value':'On delivery')+' · '+q.value+' g')
+ }
  if(!lead&&(port||target||mark)&&rows.length)html+='<div class="chart-owner">'+(row?safe(group)+' · ':'')+hullCount(ships.length)+' selected · '+troops+' troops</div>'
  if(mixed)html+=sub('Travel includes the flagship. Other orders go to escorts only.')
  if(plan){
@@ -61,9 +67,9 @@ export function card(g,rows,port,target,mark,plan,open){
   if(plan.paths){
    if(kind==='Move'&&!error){
     html+=sub(Math.round(plan.distance)+' m · '+duration(plan.eta)+' at normal speed')
-    html+=sub('Fast travel slows near danger.')
+    html+=sub(fast?'Fast travel slows near danger.':'Fast travel unavailable during combat.')
     return html+'</div><div class="chart-actions travel-actions">'+key('undo','Back')+
-     key('confirm:normal','Travel')+key('confirm:fast','Fast travel ×5','seal')+'</div>'
+     key('confirm:normal','Travel')+key('confirm:fast','Fast travel ×5','seal',!fast)+'</div>'
    }
    if(plan.eta!=null)html+=sub('ETA ≈ '+duration(plan.eta)+' at normal speed · Fallback to '+plan.fallback)
    if(!error)html+=key('pace',plan.fast?'Fast travel ×5 in clear water':'Travel at normal speed')
@@ -78,7 +84,7 @@ export function card(g,rows,port,target,mark,plan,open){
   return html+'</div><div class="chart-actions">'+key('undo','Back')+key('confirm','Confirm '+orderTitle(kind),'seal',!!error)+'</div>'
  }
  let actions=''
- const travel=key('travel:normal','Travel')+key('travel:fast','Fast travel ×5')
+ const travel=key('travel:normal','Travel')+key('travel:fast','Fast travel ×5','',!fast)
  if(!port&&!target&&!mark){
   html+=stats
   if(row){
@@ -107,9 +113,11 @@ export function card(g,rows,port,target,mark,plan,open){
  }
  if(target){
   if(hostile(g,target)){
-   actions+=key('lock','Mark target','seal')
+   if(target.consignment)actions+=key('muster:Raid','Raid shipment','seal')
+   actions+=key('muster:Capture','Capture ship','seal')+key('signal','Fleet signals')+key('lock','Mark target')
    if(!lead&&ships.length)actions+=command('Attack')+command('Grapple','Board together')+command('Capture','Take prize')+command('Raid','Send raiders')
-  }else actions+=go('show:Factions','Diplomacy')
+  }else if(target.consignment&&!target.faction)actions+=go('council:harbor:'+target.consignment.from+':shipping','Trade route')
+  else actions+=go('show:Factions','Diplomacy')
  }
  if(mark&&ships.length)actions+=travel+(!lead?command('Guard','Guard')+command('Advance','Attack move'):'')
  if(!lead&&ships.length&&(!hunting||port||target||mark))actions+=command('Recall','Recall')

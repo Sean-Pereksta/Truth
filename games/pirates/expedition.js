@@ -10,7 +10,7 @@ import {complement} from './shore-war.js'
 
 export const expeditions=['Invade','Defend','Patrol','Scout','Bombard','Blockade','Salvage','Land']
 const offensive=['Invade','Bombard','Blockade','Land']
-const requiresTarget=['Focus','Attack','Grapple','Capture','Raid','Assault','Screen']
+const requiresTarget=['Port','Starboard','Focus','Attack','Grapple','Capture','Raid','Assault','Screen']
 export const signalRange=500
 export function availableShips(g,rows,nearby=false){
  const f=flagship(g),ids=new Set()
@@ -18,6 +18,24 @@ export function availableShips(g,rows,nearby=false){
   if(eligible(s,g)&&(!nearby||dist(s,f)<=signalRange))ids.add(s.id)
  }
  return ids
+}
+export function generalAttack(g,picked,note){
+ const explicit=picked.some(r=>!r.lead&&r.ships.length)
+ const rows=explicit?picked:roster(g)
+ const f=flagship(g),ids=new Set()
+ for(const r of rows)for(const s of r.ships){
+  if(!eligible(s,g))continue
+  // A local blanket signal must not strip an island's patrol or convoy.
+  if(!explicit&&(dist(f,s)>signalRange||s.campaignOrder||s.guardStation||s.siegeCall||
+   s.task==='Protect'||['Trade','Siege','Patrol'].includes(s.mission)))continue
+  ids.add(s.id)
+ }
+ if(!ids.size)return 'No free escorts · select ships to redirect them'
+ const group=selection(rows,new Set(rows.filter(r=>r.ships.length).map(r=>r.key)),ids)
+ const plan=prepareOrder(g,group,'Free')
+ if(plan.error)return plan.error
+ sendOrder(g,group,plan,note)
+ return 'General attack · '+hullCount(ids.size)+' breaking formation'
 }
 export function followNearby(g,note){
  const rows=roster(g),ids=availableShips(g,rows,true)
@@ -123,7 +141,7 @@ export function sendOrder(g,rows,seen,note){
  const captains=rows.filter(r=>r.captain&&r.ships.length).map(r=>r.captain)
  const campaign=cap&&expeditions.includes(kind)&&kind!=='Land'
  let message
- if(kind==='Defend'){
+ if(kind==='Defend'||captains.length&&rows.length>1&&['Invade','Bombard','Blockade','Patrol'].includes(kind)){
   const assigned=new Set()
   for(const a of captains){
    const response=dispatch(g,a,kind,port.id,next)
@@ -131,9 +149,10 @@ export function sendOrder(g,rows,seen,note){
    for(const id of a.mission.ships)assigned.add(id)
   }
   for(const s of ships)if(!assigned.has(s.id)){
-   release(g,s);resetTactics(s);s.patrol=port.id;s.mission='Patrol'
+   release(g,s);resetTactics(s);s.patrol=port.id;s.mission=kind==='Invade'?'Siege':'Patrol'
+   if(kind==='Bombard'||kind==='Blockade')s.task=kind
   }
-  message='Defending '+port.name+' · '+hullCount(ships.length)+' until recalled'
+  message=kind==='Defend'?'Defending '+port.name+' · '+hullCount(ships.length)+' until recalled':kind+' · '+port.name
  }else if(campaign){
   message=dispatch(g,cap,kind,port.id,next)
   if(!cap.mission)return message

@@ -7,7 +7,7 @@ import {councilPanel,councilAction,councilTabs} from './council.js'
 import {initLook,lookPanel,toggleView,freeLook,sensitivity,mouseFilter} from './look.js'
 import {storesPanel,sellStore} from './spoils.js'
 import {targetChest} from './salvage.js'
-import {showPrize} from './colors.js'
+import {showPrize,prizeGold} from './colors.js'
 import {prizeColors} from './fort.js'
 import {fitGatling,fitIncendiary} from './mounts.js'
 import {loads,fittingRoom,refitGuns} from './batteries.js'
@@ -30,6 +30,9 @@ import {hookRange,haulTime,capital,clearAdvantage} from './grapple-watch.js'
 import {cutSpeed} from './defenses.js'
 import {raidActors} from './raid-boats.js'
 import {seaTags} from './sea-tags.js'
+import {canDuck,crouch,stanceStep} from './stance.js'
+import {padWriting} from './pad-writing.js'
+import {siegeMenu} from './siege-menu.js'
 import {mountChart,chartPage} from './navigator.js'
 import {followNearby} from './expedition.js'
 import {lootNearby} from './salvage.js'
@@ -75,6 +78,7 @@ const btn=(text,doit,cls='')=>'<button class="'+cls+'" data-do="'+doit+'">'+text
 const row=(a,b,act)=>'<div class="row"><span>'+a+'<small>'+b+'</small></span>'+act+'</div>'
 const put=(sel,html)=>{let node=$(sel);if(node._html!==html){node.innerHTML=html;node._html=html}}
 import {quickDeck} from './quick.js'
+const writing=padWriting()
 const quick=quickDeck($('#quick'),act)
 const ord=createOrdnance(g,c,fx,note)
 const battery=batteryAim(g,c,fx,note,quarry,$('#battery-aim'))
@@ -88,7 +92,11 @@ g.manOverboard=(s,side)=>{
  const u={host:s,hp:65,x:0,z:0,color:s.color,a:0,y:s.deck,phase:0,move:1}
  splash(u,side);swimmers.push(u);s.crew--
 }
-let audition=false,orderDetail=''
+let audition=false,orderDetail='',scoreMode
+function score(){
+ if(!scoreMode||!panel&&!modal&&!siege.open)scoreMode=voyageMusic(g,hero?.ashore?hero.host:hero?.launch||ship(),fight,false)
+ return audition?'audition':scoreMode
+}
 let panel='',hero=null,fight=null,down=0,quality=1,music=.68,effects=.72,timer,flash=0,pointer,auto=0,lastUI=-1,lastTime=0
 let save=null
 try{save=JSON.parse(localStorage.getItem(saveKey))}catch{}
@@ -136,6 +144,7 @@ function melee(kind,a,target){
  }
 }
 function launch(resume,practice=null){
+ scoreMode=null
  if(resume){
   // Keep the coast array referenced by the sea shader.
   upgradeVoyage(save)
@@ -286,7 +295,7 @@ function approach(target,onArrival){
 }
 function takePrize(){
  const f=ship(),b=fight.opponent,defended=g.ports[b.guard]
- const taken=awardPrize(g,fight)
+ const gold=prizeGold(b),taken=awardPrize(g,fight)
  f.order='Battle'
  const aboard=hero.host===b,captain=hero,view={yaw:c.yaw,pitch:c.pitch,first:c.first}
  helm()
@@ -297,7 +306,7 @@ function takePrize(){
  }
  if(!taken)return note('Boarding ended without a prize')
  const reward=g.reward(capital(b)?'legend':(b.rank??b.kind)>=12?'elite':'captain','ship:'+b.id)
- note(b.name+' joins your fleet  ·  +240 gold'+(reward?' · '+reward:'')+(defended&&!guards(g,defended).length?'  ·  Invade '+defended.name:''))
+ note(b.name+' joins your fleet  ·  +'+gold+' gold'+(gold>240?' with cargo':'')+(reward?' · '+reward:'')+(defended&&!guards(g,defended).length?'  ·  Invade '+defended.name:''))
 }
 function goAshore(site){
  if(!site)return note('Bring the lifeboat close to a beach or pier')
@@ -563,7 +572,7 @@ function walk(dt,x,z){
  const d=Math.hypot(u,v)
  h.strafe=x;h.forward=z;h.heading=yaw
  h.sprinting=!!d&&activeKey('shift')&&!h.charging&&!h.guarding&&!h.aiming&&!h.attack
- let speed=(h.sprinting?9:5.7)*dt/Math.max(d,1)*(h.weapon?.movement||1)*(h.gear?.speed||1)
+ let speed=(h.sprinting?9:h.duck?.on?2.85:5.7)*dt/Math.max(d,1)*(h.weapon?.movement||1)*(h.gear?.speed||1)
  speed*=h.mount||h.evade||h.stun>0?0:h.charging?.76:h.guarding?.65:h.attack?.5:1
  if(h.musket)speed*=h.aiming?.44:1
  h.move=h.mount?0:Math.min(d,1)
@@ -677,7 +686,7 @@ function equip(key){
  refresh()
 }
 function act(k,trigger){
- if(!k||panel||c.title||lockerOpen()||wheelOpen()||crossing)return
+ if(!k||panel||c.title||lockerOpen()||wheelOpen()||siege.open||crossing)return
  const s=ship()
  if(fight?.raising||hero?.gangway)return
  if((k==='8'||k==='9')&&!fight&&!g.link&&!hero?.mount){
@@ -730,6 +739,10 @@ function act(k,trigger){
  else if(ord.key(hero,k,true))return
  if(k==='escape'||k==='p'){show('Ship');return}
  if(hero?.stair||hero?.onSteps||hero?.mount)return
+ if(hero&&(k==='crouch'||k==='brace'&&hero.weapon?.style!=='bayonet')){
+  if(crouch(hero))refresh()
+  return
+ }
  if(hero?.ashore){
   if(k==='f'||k==='n'&&fight||k==='e'&&nearLaunch(hero)&&!fight)return pushOff()
   if(k==='h'&&!fight)return dock()
@@ -839,6 +852,7 @@ function act(k,trigger){
   checkTravel(g,note)
  }
  else if(k==='6'&&g.course&&!hero){
+  if(g.course.operation||g.course.lineSide)return note('Steer to resume manual control')
   if(g.fast||g.course.departing){
    g.fast=false;delete g.course.departing;delete g.course.nextCheck;delete g.course.resuming
    note('Normal sailing speed')
@@ -871,6 +885,12 @@ function act(k,trigger){
 let tavernTab='Hire',candidate=0
 const tavernTabs=['Hire','Hands','News','Work']
 function back(){
+ if(panel==='Council'&&$('.harbor-return')&&!$('nav [data-do="council:tab:yards"].on')){
+  const port=$('#harbor-select')?.value
+  action('council:tab:islands')
+  if(names&&port)selectField($('[data-do="council:harbor:'+port+':economy"]'))
+  return
+ }
  if(panel==='Find')return show(lastPanel)
  if(register)return show('Chart')
  if(panel==='Tavern')return show('Market')
@@ -927,6 +947,7 @@ function content(tab,s,p){
 function show(tab,keep=false,book=false){
  const p=fight?null:visitingPort(g),inport=harbors.includes(tab)||tab==='Armament'
  if(inport&&!p)return note('Visit a friendly port first')
+ writing.close(false);siege.close()
  chart?.close();chart=null
  if(!book&&(!keep||tab!==panel))register=''
  if(book)register=tab
@@ -966,10 +987,11 @@ function show(tab,keep=false,book=false){
     if(hero||g.dock!=null)helm()
     if(c.battery)battery.close()
     show('');note(message);checkTravel(g,note)
-   })
+   },writing)
   if(names)chart.activatePad(names)
   return
  }
+ if(names&&tab!=='Find')selectField($('nav .on')||$('header .selected')||availableFields()[0])
  if(tab==='Fleet')wireTactics(g,$('article'),()=>show('Fleet',true),note,(ids,point,island)=>{
   show('Chart');chart.direct(ids,point,island)
  })
@@ -986,6 +1008,12 @@ function action(data){
   lastPanel=panel||'Ship';return show('Find')
  }
  if(what==='battles'){show('Chart');return chart?.battles()}
+ if(what==='muster'){show('Chart');return chart?.muster(a,g.ports[+n])}
+ if(what==='shipment'){
+  const s=g.ships.find(s=>s.id===+a&&s.consignment&&active(s))
+  if(!s)return note('Shipment no longer at sea')
+  show('Chart');return chart.track(s)
+ }
  if(what==='register')return show(a,false,true)
  if(what==='clock'&&chart){
   chart.setLive(!chart.live)
@@ -1006,13 +1034,6 @@ function action(data){
   if(a==='reset'||a==='sticks'){remapPad(a);return show('Controls',true)}
   if(!readPad())return note('Connect a controller to this seat first')
   remapping=+a;note('Press a new button · Esc cancels')
-  return
- }
- if(what==='letter'){
-  const field=$('#hull-name')
-  if(a==='erase')field.value=field.value.slice(0,-1)
-  else if(a==='done')$('.type-pad').remove()
-  else if(field.value.length<28)field.value+=a==='space'?' ':a
   return
  }
  if(what==='back')return back()
@@ -1038,7 +1059,7 @@ function action(data){
   const msg=councilAction(g,...data.split(':').slice(1))
   if(msg)note(msg)
   if(a==='track'&&g.course?.warrant===+n)return show('')
-  return show('Council',!['tab','notices','port','officer','harbor','focus','yardFor','plan'].includes(a))
+  return show('Council',!['tab','notices','port','officer','harbor','fleetPlan','focus','yardFor','plan'].includes(a))
  }
  if(what==='vision'){toggleView(g,a);return show('Controls',true)}
  if(what==='sellStore'){
@@ -1108,7 +1129,7 @@ function action(data){
  if(what==='testMusic'){
   audition=!audition
   sound.start()
-  sound.update(g.t,audition?'audition':'pause',g.weather,ship().speed)
+  sound.update(g.t,score(),g.weather,ship().speed)
   show('Voyage',true);return
  }
  if(what==='save')return saveNow()
@@ -1207,6 +1228,7 @@ function sendRelease(){
  const order=sendPress;sendPress=null
  if(order&&!panel&&!c.title)dispatchTarget(performance.now()-order.at>=1000,order.p)
 }
+const siege=siegeMenu($('#siege-menu'),g,note,()=>{releaseCursor();clearInput();chooseIsland(null)})
 const sendButton=$('#send-boats')
 sendButton.onpointerdown=e=>{sendButton.setPointerCapture(e.pointerId);pressSend()}
 sendButton.onpointerup=sendRelease
@@ -1224,6 +1246,7 @@ function refresh(){
  if(destination&&(hero||g.link||panel))chooseIsland(null)
  if(c.title)return
  const ctx=context(),{s,b,l}=ctx
+ siege.render(names)
  const goal=landingTarget()
  sendButton.hidden=!goal
  if(goal){
@@ -1302,7 +1325,7 @@ document.addEventListener('input',e=>{
  sound.volume(music,effects)
 })
 const filterMouse=mouseFilter()
-function canLook(){return freeLook(hero)&&!c.title&&!panel&&!lockerOpen()&&!wheelOpen()&&!quick.open}
+function canLook(){return !siege.open&&freeLook(hero)&&!c.title&&!panel&&!lockerOpen()&&!wheelOpen()&&!quick.open}
 function releaseCursor(){
  if(document.pointerLockElement===canvas)document.exitPointerLock()
 }
@@ -1371,7 +1394,17 @@ addEventListener('keydown',e=>{
   return
  }
  if(['tab',' ','w','a','s','d','alt','guard','attack','brace','bayonet'].includes(k))e.preventDefault()
+ if(!e.repeat&&siege.key(k)||siege.open){e.preventDefault();return}
  if(k==='7'&&!g.link&&landingTarget()){pressSend();return}
+ // Tap the existing crew key on foot to crouch. Holding it still opens
+ // orders where there is a crew to command.
+ if(k==='c'&&canDuck(hero)&&!crossing){
+  if(!e.repeat){
+   if(hero.ashore||g.launchRaid||fight?.cutOff)act('crouch')
+   else holdOrders({code:e.code})
+  }
+  return
+ }
  keys.add(k);if(!e.repeat)act(k,k==='c'?{code:e.code}:undefined)
 })
 function lift(k){
@@ -1384,7 +1417,11 @@ function lift(k){
  }
  if(k==='attack'||k==='bayonet'||k==='j'&&fight||k==='e')captainAction(hero,fight,'release',melee)
 }
-addEventListener('keyup',e=>{if(!hosting)lift(logicalKey(g,norm(e.key.toLowerCase())))})
+addEventListener('keyup',e=>{
+ if(hosting)return
+ if(crewPress?.code&&crewPress.code===e.code){cancelCrewPress();act('crouch')}
+ lift(logicalKey(g,norm(e.key.toLowerCase())))
+})
 addEventListener('blur',()=>{if(hosting)return;clearInput();if(helmFrame)return;if(lockerOpen()||wheelOpen())return;if(audition){audition=false;show('Voyage',true)}else if(!c.title&&!panel)show('Voyage')})
 addEventListener('pagehide',()=>saveNow(false))
 addEventListener('resize',()=>{if(!hosting)w.size(quality)})
@@ -1419,7 +1456,7 @@ addEventListener('mouseup',e=>{
 document.addEventListener('pointerdown',e=>{
  let el=e.target.closest('button')
  if(e.pointerType==='touch'&&!touch){touch=true;setMode(names)}
- if(hosting||c.title||panel||lockerOpen()||wheelOpen())return
+ if(hosting||c.title||panel||lockerOpen()||wheelOpen()||siege.open)return
  if(el){
   let k=el.dataset.key||el.dataset.do?.split(':')[1]
   if(el.dataset.do==='key:o'||el.dataset.do==='key:c'){
@@ -1502,7 +1539,7 @@ function viewRange(p,dt){
   act(dir>0?']':'[')
  }
 }
-const availableFields=()=>[...document.querySelectorAll('#panel button:enabled,#panel input:enabled,#panel summary')].filter(n=>n.offsetWidth)
+const availableFields=()=>[...document.querySelectorAll('#panel button:enabled,#panel input:enabled,#panel select:enabled,#panel summary')].filter(n=>n.offsetWidth)
 function selectField(n){
  if(!n)return
  $('#panel .pad-focus')?.classList.remove('pad-focus')
@@ -1515,18 +1552,35 @@ function menuPad(i){
  if(i===8)return chart?back():show('Chart')
  if(i===3)return selectField($('header .selected')||$('header button'))
  const choices=availableFields()
- let selected=$('#panel .pad-focus')||(choices.includes(document.activeElement)?document.activeElement:choices[0])
+ const focused=$('#panel .pad-focus')
+ let selected=choices.includes(focused)?focused:choices.includes(document.activeElement)?document.activeElement:choices[0]
  if(!selected)return
  if(i===6||i===7)return selectField(choices[(choices.indexOf(selected)+choices.length+(i===6?-1:1))%choices.length])
+ if(selected.tagName==='SELECT'&&(i===0||i===14||i===15)){
+  selected.selectedIndex=(selected.selectedIndex+selected.length+(i===14?-1:1))%selected.length
+  selected.dispatchEvent(new Event('input',{bubbles:true}))
+  return selectField(document.getElementById(selected.id))
+ }
  if(i===0){
-  if(selected.id==='hull-name'){
-   if(!$('.type-pad'))selected.parentNode.insertAdjacentHTML('afterend','<div class="type-pad">'+[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789','space','erase','done'].map(ch=>btn(ch,'letter:'+ch)).join('')+'</div>')
-   return selectField($('.type-pad button'))
+  if(selected.matches('input[type="text"],input:not([type]),input[type=search]')){
+   writing.open(selected,names,save=>{
+    const first=save&&selected.id==='book-search'&&$('[data-find]:not([hidden]) button:enabled')
+    selectField(first||selected)
+   })
+   return
   }
   const action=selected.dataset.do
   if(selected.tagName==='SUMMARY'){selected.click();return selectField(selected)}
-  if(selected.tagName==='BUTTON')selected.click()
-  if(panel&&!chart&&!lockerOpen())selectField(availableFields().find(n=>action&&n.dataset.do===action)||$('nav .on')||availableFields()[0])
+  if(selected.matches('button,input[type=checkbox],input[type=radio]'))selected.click()
+  if(panel&&!chart&&!lockerOpen()&&!writing.active){
+   const updated=availableFields()
+   const matching=updated.find(n=>action&&n.dataset.do===action)
+   const section=action?.startsWith('council:harbor:')||action?.startsWith('council:fleetPlan:')
+   const office=action?.startsWith('council:fleetPlan:')&&$('article [data-do="council:duty:4"]:enabled')||
+    section&&$('article .domain-tabs .active')
+   const first=panel==='Find'&&$('#book-search')
+   selectField(first||office||matching||$('nav .on')||updated[0])
+  }
   return
  }
  if(i===4||i===5){
@@ -1574,7 +1628,7 @@ function pad(dt){
   cancelCrewPress()
   if(p){act('8');return [0,0]}
  }
- if(!p){viewPending=false;remapping=null;if(sendPress?.pad)sendPress=null;return [0,0]}
+ if(!p){viewPending=false;remapping=null;if(sendPress?.pad)sendPress=null;writing.close(false);return [0,0]}
  if(remapping!=null){
   if(pressed.length){
    remapPad(remapping,pressed[0]);remapping=null;noteClear()
@@ -1585,7 +1639,8 @@ function pad(dt){
  }
  const axis=i=>Math.abs(p.axes[i])>.17?p.axes[i]:0
  if(panel){
-  if(chart?.pad(pressed,axis,dt,p.buttons[0]?.pressed,layout))return [0,0]
+  if(writing.input(pressed,axis))return [0,0]
+  if(chart?.pad(pressed,axis,dt,p.buttons[0]?.pressed,layout,p.buttons[2]?.pressed))return [0,0]
   if(pressed.length)menuPad(pressed[0])
   else if(performance.now()-lastMenuMove>175){
    const x=axis(0),z=axis(1)
@@ -1599,6 +1654,7 @@ function pad(dt){
   else if(panel&&axis(3))$('article').scrollTop+=axis(3)*dt*410
   return [0,0]
  }
+ if(siege.pad(pressed,axis)){viewPending=false;return [0,0]}
  if(quick.open||destination){
   viewPending=false
   const list=Array.from(document.querySelectorAll(quick.open?'#deck-actions button':'.destination button'))
@@ -1619,7 +1675,9 @@ function pad(dt){
   viewRange(p,dt)
   for(const i of pressed)if(i!==8&&i!==12&&i!==13){
    viewPending=false
-   if(i===3&&!hero&&!g.link)chooseIsland(w.islandAt(innerWidth/2,innerHeight/2)||port())
+   if(i===1&&g.operations?.length)siege.toggle()
+   else if(i===3&&hero)act('crouch')
+   else if(i===3&&!hero&&!g.link)chooseIsland(w.islandAt(innerWidth/2,innerHeight/2)||port())
    else if((i===14||i===15)&&!hero&&!g.link){
     const choices=g.ships.filter(s=>active(s)&&hostile(g,s)&&dist(ship(),s)<480).sort((a,b)=>dist(ship(),a)-dist(ship(),b))
     if(!choices.length){note('No hostile sails nearby');continue}
@@ -1678,6 +1736,9 @@ function tick(dt,x,z){
  const piloting=!!hero?.launch
  if(piloting)pilot(dt,x,z)
  g.scoutingScope=!!(hero?.aiming&&hero.weapon?.scope)
+ g.sightRange=g.scoutingScope?hero.weapon.range+20:0
+ const observer=hero?.launch||hero?.swimming||hero?.host
+ g.observer=observer?{x:observer.x,z:observer.z}:null
  muskets.prepare(hero,fight)
  if(hero){
   if(hero.mount){
@@ -1685,6 +1746,7 @@ function tick(dt,x,z){
    if(x||pitch)ord.look(hero,x*dt*620,-clamp(pitch,-1,1)*dt*215)
   }
   if(!piloting)walk(dt,hero.mount?0:x,hero.mount?0:z)
+  stanceStep(hero,dt,hero?.sprinting)
   if(hero&&!fight&&!hero.launch)captainTick(hero,dt,melee)
   fightStep(dt)
   sound.foley?.step(hero,g.t)
@@ -1787,7 +1849,7 @@ function input(dt){
  if(modal){
   controller.read(readPad(),[]);x=z=0;viewPending=false
  }else [x,z]=pad(dt)
- paused=!!panel&&!chart?.live||modal||lockerOpen()||wheelOpen()
+ paused=!!panel&&!chart?.live||modal||lockerOpen()||wheelOpen()||siege.open
  if(chart){x=z=0;return}
  if(paused||!lost.hidden){x=z=0;return}
  x=clamp(x+Number(keys.has('d'))-Number(keys.has('a')),-1,1)
@@ -1831,7 +1893,7 @@ function paint(dt,now){
    if(now-lastUI>115){herald.update(hero,fight);refresh();lastUI=now}
    flash=Math.max(0,flash-dt*1.6);$('#injury').style.opacity=g.view?.flash===false?flash*.24:flash
   }
-  sound.update(g.t,audition?'audition':voyageMusic(g,hero?.ashore?hero.host:hero?.launch||ship(),fight,panel||modal),g.weather,hero?.launch?.speed??ship().speed)
+  sound.update(g.t,score(),g.weather,hero?.launch?.speed??ship().speed)
   if(panel==='Tavern')w.tavern(now*.001)
   if(panel==='Voyage'){
    const status=$('#music-status')

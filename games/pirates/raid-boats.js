@@ -332,11 +332,11 @@ function tickDeck(g,t,dt,note){
   }
   const flag=flagship(g)
   if(!flag)return
-  commissionPrize(g,t,flag,q.units)
+  const gold=commissionPrize(g,t,flag,q.units)
   enlistSurvivors(g,t,q)
   flag.xp++
   g.reward?.(t.prizeOnly?'legend':shipRank(t)>=12?'elite':'captain','ship:'+t.id)
-  note(t.name+' captured · '+q.units.length+' surviving raiders · +240 gold')
+  note(t.name+' captured · '+q.units.length+' surviving raiders · +'+gold+' gold'+(gold>240?' with cargo':''))
  }
 }
 export function tickRaids(g,dt,note,rowTo){

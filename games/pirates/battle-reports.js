@@ -39,7 +39,9 @@ export function battleReports(g){
   const ships=(e.ships||[]).map(id=>byId.get(id)).filter(s=>s?.faction&&s.conflict===e.id)
   const flags=[...new Set(ships.map(s=>s.faction))]
   if(flags.length<2)continue
-  list.push(report(g,f,e,'e'+e.id,e.name,p,e.flags||flags,ships))
+  const r=report(g,f,e,'e'+e.id,e.name,p,e.flags||flags,ships)
+  if(e.retreating)r.sides[e.flags.indexOf(e.retreating)]+=' · Withdrawing'
+  list.push(r)
   if(p)seen.add(p.id)
  }
  for(const p of g.ports){

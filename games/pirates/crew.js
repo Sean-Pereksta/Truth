@@ -1,5 +1,6 @@
 /* Crown of the Tides — articulated sailors. One skinned draw per sailor.
    Coordinates are ship-local. All orders use the same hatch as the captain. */
+import {lowered} from './stance.js'
 import {approachGun} from './relief-path.js'
 import {distantUniform} from './watch-profile.js'
 import {loseStation,relieveWatch,watchSize} from './watch-bill.js'
@@ -567,14 +568,16 @@ function musketPose(b,action,f,pitch,time,moving){
 export function pose(group,time,move=0,action='idle',phase=0,pitch=0,unit=null){
   const rig=rigs.get(group);
   if(!rig)return;
+  const drop=lowered(unit);
+  if(drop)move*=1-drop*1.35;
   const b=rig.bones,t=time+rig.variant*2.13,step=t*10.9,breath=sin(t*2.31),swing=sin(step)*move;
   const hit=action==='slash',hurt=action==='hurt',aim=action==='shoot',guard=action==='guard';
   const fix=action==='repair',pumping=action==='pump',work=action==='load'||action==='sail'||pumping;
   const f=Math.min(1,Math.max(phase,0)),weight=sin(f*pi);
   const reach=sin(t*3.4),hammer=sin(t*9.2);
-  const crouch=fix?.55:pumping?.42+.19*reach:work?.34+.09*reach:guard?.29:hit?.27*weight:0;
+  const crouch=drop?Math.acos(1-drop/.822):fix?.55:pumping?.42+.19*reach:work?.34+.09*reach:guard?.29:hit?.27*weight:0;
   const sweep=hit?weight*cos(f*pi*1.65-.76):0;
-  b[0].position.set(0,.885-.038*swing*swing-.397*crouch*crouch,0);
+  b[0].position.set(0,.885-.038*swing*swing-(drop||.397*crouch*crouch),0);
   b[0].rotation.set(0,-swing*.13,0);
   b[1].rotation.set(hurt?.58*weight:fix?-.49:work?-.45-reach*.14:-.017+.022*breath-.092*move-.22*crouch,
     .25*swing+.87*sweep, hurt?.32*weight:.045*swing);

@@ -5,9 +5,10 @@ const colors=['#fff6dd','#fff6dd','#b6fff1','#ffb187',gold]
 
 // Lay out names in viewport space independently of the cached ocean.
 // Maintain clickable bounds even when a name moves below its port.
-export function chartLabels(c,g,v,lands,selected){
+export function chartLabels(c,g,v,lands,selected,hulls=[]){
  const {width,height,k}=v,small=width<640||height<435
  const occupied=lands.map(a=>({x:a.x,r:a.r+4,top:a.y-a.top,bottom:a.y+a.bottom}))
+ occupied.push(...hulls)
  if(height>320)occupied.push({x:0,r:small?94:149,top:height-(small?100:154),bottom:height})
  if(height>250)occupied.push({x:width,r:small?110:155,top:50,bottom:99})
  if(width>960&&height>430)occupied.push({x:width/2,r:280,top:height-46,bottom:height})
@@ -69,4 +70,5 @@ export function chartLabels(c,g,v,lands,selected){
   }
  }
  c.restore()
+ return free
 }

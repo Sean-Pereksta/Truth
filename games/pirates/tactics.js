@@ -68,16 +68,16 @@ export function areaTarget(g,s,f,world){
  cache.set(key,chosen)
  return chosen
 }
-export const orderName=s=>s.guardStation?'Defend':orders.get(s.task)||(s.task==='Move'?'Move to mark':s.mission)
+export const orderName=s=>s.task==='Port'||s.task==='Starboard'?s.task+' broadside':s.guardStation?'Defend':orders.get(s.task)||(s.task==='Move'?'Move to mark':s.mission)
 const escorts=g=>fleet(g).filter(s=>s.id!==g.flag&&active(s))
 const selected=g=>escorts(g).filter(s=>g.fleetIds?g.fleetIds.includes(s.id):!s.campaignOrder)
 const byId=(g,id)=>g.ships.find(s=>s.id===id&&active(s))
 for(const [key,label] of Object.entries({Raid:'Send raiders',Assault:'Full assault',Grapple:'Grapple & board',Screen:'Cover assault'}))orders.set(key,label)
-const targetSignals=new Set(['Attack','Focus','Sails','Board','Capture','Raid','Assault','Grapple','Screen'])
+const targetSignals=new Set(['Port','Starboard','Attack','Focus','Sails','Board','Capture','Raid','Assault','Grapple','Screen'])
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 
 export function resetTactics(s){
- delete s.passage;delete s.fastPassage;delete s.guardStation;delete s.flankPort;delete s.assaultPlan;delete s.landedOn
+ delete s.siegeCall;delete s.stealthPost;delete s.passage;delete s.fastPassage;delete s.guardStation;delete s.flankPort;delete s.assaultPlan;delete s.landedOn
  if(s.landing&&(s.landing.chart||s.campaignOrder||s.assaultedPort!=null))delete s.landing
  delete s.assaultedPort;delete s.area;delete s.waypoints;delete s.campaignOrder;delete s.search
  if(s.previousDeckOrder!=null){s.deckOrder=s.previousDeckOrder;delete s.previousDeckOrder}

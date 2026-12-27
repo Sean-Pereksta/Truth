@@ -8,14 +8,14 @@ import {capital,hookRange} from './grapple-watch.js'
 import {sendRaid,raidsOn} from './raid-boats.js'
 import {bestRange} from './volunteers.js'
 import {grappleFleet} from './flotilla.js'
-import {personality,strategicVolley} from './conflicts.js'
+import {personality,strategicVolley,remoteShip} from './conflicts.js'
 import {resetTactics,station,areaTarget} from './tactics.js'
 import {coast} from './regions.js'
 
 const standOff={Hunter:114,Brawler:83,Marksman:221,Boarder:96,Destroyer:126,Raider:92,Admiral:171,Defensive:141,Coward:155,Veteran:172}
 const estimates=new WeakMap()
 const threatened=s=>s.hp<s.max*.22||s.flood>.61||s.fire>.54
-const attackOrders=new Set(['Attack','Focus','Sails','Capture','Board','Raid','Assault','Screen','Grapple'])
+const attackOrders=new Set(['Port','Starboard','Attack','Focus','Sails','Capture','Board','Raid','Assault','Screen','Grapple'])
 const passive=new Set(['Disengage','Repair','Regroup','Move'])
 
 // The lookout's estimate is an ID and a short-lived bearing, never a copy
@@ -161,21 +161,36 @@ function ballisticLead(s,b,d,role){
   x:b.x+(Math.sin(s.a)*s.speed-Math.sin(b.a)*b.speed)*t*factor,
   z:b.z+(Math.cos(s.a)*s.speed-Math.cos(b.a)*b.speed)*t*factor}
 }
-function broadsideOrder(g,s,f,b,d,near,role){
- s.aiAmmo=ammunition(s,b,d,role)
+function broadsideOrder(g,s,f,b,d,near,role,requested=0){
+ if(s!==f)s.aiAmmo=ammunition(s,b,d,role)
  const aim=ballisticLead(s,b,d,role)
  const {side,aligned}=broadside(s,aim)
  s.watchSide=side
- const hold=!s.faction&&(s.task==='Screen'||s.task==='Raid'||s.task==='Assault'||b.id===g.link||raidsOn(g,b))
+ const hold=(requested&&side!==requested)||!s.faction&&(s.task==='Screen'||s.task==='Raid'||s.task==='Assault'||b.id===g.link||raidsOn(g,b))
  if(!hold&&aligned&&sideMode(s,side)!=='hold'&&d<265&&g.t>9&&!(b===f&&g.dock!=null)&&
   g.t-s[side<0?'lastPort':'lastStarboard']>=rate(s)&&clearShot(s,b,near,g)){
   const officer=s.campaignOrder&&g.council?.captains.find(a=>a.id===s.commodore)
   const step=officer?Math.max(2,Math.round((110-officer.gunnery)*.16)):capital(s)&&s.kind>=21?3:role==='Marksman'||role==='Veteran'?5:role==='Admiral'?12:25
   s.gunRange=Math.max(50,step*Math.round(dist(s,aim)/step))
-  if(dist(s,f)>430&&dist(b,f)>430)strategicVolley(g,s,b,side)
+  if(remoteShip(g,s,f)&&remoteShip(g,b,f))strategicVolley(g,s,b,side)
   else fire(g,s,side,b,g.emit)
  }
- return bearing(s,aim)+side*Math.PI/2
+ return bearing(s,aim)+(requested||side)*Math.PI/2
+}
+
+// Keep the chosen rail facing the moving target even when the opposite
+// side was initially closer. The flagship retains its own gun controls.
+export function presentGuns(g,s,f,b,side,near,dt,cover=false){
+ const d=dist(s,b)
+ if(s.kind===20){trainKraken(g,s,f,b,dt,near);return}
+ if(d>226){navigate(g,s,b,dt,165);return}
+ // A coordinated invasion explicitly calls for covering fire. Plain
+ // heading orders still leave the flagship's triggers to its captain.
+ const auto=cover&&manualBattery.get(g)!==side
+ const heading=s===f&&!auto?bearing(s,b)+side*Math.PI/2:broadsideOrder(g,s,f,b,d,near,'Veteran',side)
+ s.watchSide=side
+ turn(s,heading,dt)
+ s.sail=0
 }
 
 // The outer reef can extend 54 metres past the beach. A long hull can
@@ -338,6 +353,10 @@ function nextWaypoint(s){
 export function manoeuvre(g,s,f,rank,b,dt,near,world){
  const ally=!s.faction,task=ally&&s.task,role=s.faction?personality(s):'Veteran'
  const d=b?dist(s,b):Infinity
+ if(b&&s.orderTarget===b.id&&(task==='Port'||task==='Starboard')){
+  presentGuns(g,s,f,b,task==='Port'?-1:1,near,dt)
+  return true
+ }
  const event=s.conflict&&world.events.get(s.conflict)
  const port=g.ports[ally?s.patrol:event?.port]
  const invasion=event&&!event.ended&&port&&s.faction&&s.faction!==port.faction&&enemy(g,s,port)
@@ -492,7 +511,7 @@ export function manoeuvre(g,s,f,rank,b,dt,near,world){
  }
  if(s.kind===20){navigate(g,s,b,dt,37);return true}
  const heading=broadsideOrder(g,s,f,b,d,near,role)
- if(ally&&rank?.shape===4&&s.encircleId===b.id&&!board){
+ if(ally&&task!=='Free'&&rank?.shape===4&&s.encircleId===b.id&&!board){
   const aim=station(g,s,f,rank)
   if(dist(s,aim)>29){navigate(g,s,aim,dt,12);return true}
  }

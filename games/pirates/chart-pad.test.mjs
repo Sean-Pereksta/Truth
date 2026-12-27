@@ -20,7 +20,8 @@ function setup(){
   v,root,canvas,reticle,hint,box,list,detail,wheel,header,state:()=>state,
   dirty(){},drawer(){},clearPoint(){},focusRow:by=>row+=by,pickRow:()=>{clicks.push(row);card('huntGold','lootNearby')},
   showBox(){box.hidden=false},selectBox:(a,b)=>boxes.push([a,b]),point:send=>points.push([v.x,v.z,send]),
-  button(m){clicks.push(m);if(m==='multi')state.multi=!state.multi}
+  button(m){clicks.push(m);if(m==='multi')state.multi=!state.multi
+   if(m==='clear')Object.assign(state,{port:null,target:null,plan:null,expanded:false})}
  })
  const press=(id,axes=[],held=false)=>pad.input(id==null?[]:[id],i=>axes[i]||0,.1,held)
  pad.activate()
@@ -127,7 +128,9 @@ test('Island send prioritizes Defend over Travel and switching input cancels a d
  press(2)
  assert.equal(focus().dataset.map,'order:Defend')
  press(1)
+ assert.equal(state.port,null)
  press(0,[1],true)
+ assert.equal(box.hidden,false)
  pad.pointer()
  press(null)
  assert.equal(reticle.hidden,true)

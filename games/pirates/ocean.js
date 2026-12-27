@@ -1,5 +1,6 @@
 import {taproom} from './tavern.js'
 import {animateBanner,drawLandings} from './siege-view.js'
+import {lowered} from './stance.js'
 import {detailAt,distantWatch,crewRadius,drawFleet,sightCone} from './horizon.js'
 import {drawStowed,makeLaunch,poseLaunch} from './launch-view.js'
 import {renderOrdnance,gunCamera,renderShot,drawSight} from './gunview.js'
@@ -211,7 +212,8 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    // Never remove a firing position to satisfy a cosmetic detail budget.
    // All actors in musket range remain targetable even on Low.
    const visibleCrew=sharp||level===2||d<=Math.max(215,quality.crewRange)
-   const cadence=animated>=quality.sailors?Math.min(10,quality.animation):quality.animation
+   const cadence=busy&&batch?Math.min(quality.animation,d<120?12:8):
+    animated>=quality.sailors?Math.min(10,quality.animation):quality.animation
    const old=m.userData.watchTime
    // Ships often enter view together. Spread background watch poses
    // over their existing animation interval, preserving real elapsed
@@ -359,7 +361,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    camera.rotation.set(-c.pitch,c.yaw,0,'YXZ')
    if(g.day<.24||g.day>.76){lantern.position.copy(at);lantern.intensity=13}
   }else if(hero){
-   at.copy(crew.get(hero).position);at.y+=c.first?1.62:1.44;hero.host.view.localToWorld(at)
+   at.copy(crew.get(hero).position);at.y+=(c.first?1.62:1.44)-lowered(hero);hero.host.view.localToWorld(at)
    let inside=!hero.swimming&&!hero.swing&&hero.host.deck>hero.y+1
    if(inside||g.day<.24||g.day>.76){lantern.position.copy(at);lantern.position.y+=.62;lantern.intensity=7.2}
    let range=c.first||hero.onSteps||hero.stair?0:inside?1.3:clamp(c.walkRange,2,7)

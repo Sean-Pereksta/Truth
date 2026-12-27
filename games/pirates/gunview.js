@@ -291,6 +291,8 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
  if(!group.visible)return
  state.updated=time
  staff.count=0
+ const poses=state.poses??=[]
+ let dirty=false
  for(let i=0;i<guns.length;i++){
   const v=guns[i],spec=patterns[v.type],broken=v.damage>=1
   const recoil=v.fired==null?0:Math.max(0,1-(time-v.fired)/.62)**2
@@ -302,6 +304,15 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
    state.carriage.setMatrixAt(i,helper.matrix);state.carriage.instanceMatrix.needsUpdate=true
    ;(state.headings??=[])[i]=v.yaw
   }
+  // Idle barrels stay in ship space as the hull pitches and rolls.
+  // Upload only when a mount changed, recoiled or is being swabbed.
+  const loading=v.ready>time&&!broken&&v.loading!=null&&time-v.loading>.38
+  const prior=poses[i]??={}
+  if(!spec.drum&&!loading&&prior.type===v.type&&prior.yaw===v.yaw&&prior.elevation===v.elevation&&
+    prior.broken===broken&&prior.recoil===recoil&&prior.height===v.height)continue
+  prior.type=v.type;prior.yaw=v.yaw;prior.elevation=v.elevation
+  prior.broken=broken;prior.recoil=recoil;prior.height=v.height
+  dirty=true
   helper.position.set(v.x,s.deck+(broken?(siege?1.51:.66):v.height||1.36),v.z)
   helper.rotation.set(broken?(siege?-.13:-.82):v.elevation,v.yaw,0,'YXZ')
   if(spec.drum){
@@ -326,15 +337,17 @@ export function renderOrdnance(root,s,time,level,compact=false,batched=false){
   helper.updateMatrix()
   barrels.setMatrixAt(i,helper.matrix)
   barrels.setColorAt(i,broken?charcoal:v.type==='fire'||v.type==='repeater'?copper:unworn)
-  if(v.ready>time&&!broken&&v.loading!=null&&time-v.loading>.38){
+  if(loading){
    helper.scale.setScalar(siege?2.24:1)
    helper.translateZ(-spec.length-.46-.37*Math.sin(time*6.25))
    helper.updateMatrix()
    staff.setMatrixAt(staff.count++,helper.matrix)
   }
  }
- barrels.instanceMatrix.needsUpdate=true
- if(barrels.instanceColor)barrels.instanceColor.needsUpdate=true
+ if(dirty){
+  barrels.instanceMatrix.needsUpdate=true
+  if(barrels.instanceColor)barrels.instanceColor.needsUpdate=true
+ }
  if(staff.count)staff.instanceMatrix.needsUpdate=true
  for(const u of operators){
   const {mount:v,actor}=u

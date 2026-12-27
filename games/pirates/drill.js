@@ -55,13 +55,20 @@ export function organize(f){
  f.watchRevision=p.wallRevision
  if(revision||!f.breaches)f.breaches=works(p).filter(c=>!c.keep&&!integrity(p,c,0)&&!integrity(p,c,1))
  const alive=f.units.filter(u=>u.foe&&u.hp>0)
- const officers=alive.filter(u=>u.officer).length
+ const leaders=alive.filter(u=>u.officer),officers=leaders.length
  if(f.officers>officers){
   f.shakenUntil=f.t+3.2
-  for(const u of alive)if(u.drilled){
-   u.aimAt=null;u.aimTime=0;u.ready=f.t+.55+(u.variant%5)*.18
+  const lost=f.leaders?.filter(o=>o.hp<=0)||[]
+  for(const u of alive){
+   if(u.drilled){u.aimAt=null;u.aimTime=0;u.ready=f.t+.55+(u.variant%5)*.18}
+   if(!lost.some(o=>(u.x-o.x)**2+(u.z-o.z)**2<20**2))continue
+   // Nearby files lose a firing cycle, then reacquire independently.
+   u.disrupted=f.t+1.45+(u.variant%6)*.25
+   u.thinkAt=u.disrupted;u.target=u.seaAim=u.aimAt=null;u.aimTime=0;u.brace=0
+   u.ready=Math.max(u.disrupted,u.ready||0)
   }
  }
+ f.leaders=leaders
  f.officers=officers
  f.ordered=officers>0&&!(f.shakenUntil>f.t)
  const inside=v=>v.hp>0&&!v.entering&&Math.hypot(court.x-v.x,court.z-v.z)<9
@@ -71,7 +78,7 @@ export function organize(f){
  let relief=0
  const cover=f.suppressed>f.t?works(p).filter(c=>integrity(p,c,1)>0&&!c.keep):null
  for(const u of alive){
-  let post=u.linePost||u.postAt
+  let post=u.flankPost||u.linePost||u.postAt
   if(f.lastStand)post=court
   else if(cover?.length){
    // Do this once per squad decision, never sort a whole wall per fighter per frame.
