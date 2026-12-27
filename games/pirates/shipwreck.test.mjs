@@ -212,6 +212,39 @@ test('A cask can break or be rebuilt under a sailor without trapping them',()=>{
  assert.ok(h.x<p.x-1.5)
  assert.equal(h.y,s.deck)
 })
+test('Close sails move and cast the same shadow without rewriting their vertices, then bake on a split',()=>{
+ const previous=globalThis.document
+ globalThis.document={createElement:canvasStub}
+ try{
+  const s=spawn({ships:[],serial:0},10,0,0),group=makeShip(s,2)
+  const sails=group.userData.sails.slice()
+  assert.ok(sails.length)
+  const originals=sails.map(c=>c.attr.array.slice())
+  s.sail=.8
+  updateShip(group,s,4,.1)
+  let disposed=0
+  for(const [i,{mesh,attr,billow}] of sails.entries()){
+   assert.equal(mesh.customDepthMaterial.onBeforeCompile,mesh.material.onBeforeCompile)
+   mesh.customDepthMaterial.addEventListener('dispose',()=>disposed++)
+   assert.equal(billow.x,4)
+   assert.ok(billow.y>.75)
+   assert.deepEqual(attr.array,originals[i])
+   assert.equal(attr.version,0)
+  }
+  s.split=1;s.sinking=.4
+  updateShip(group,s,4.1,.1)
+  assert.equal(disposed,sails.length)
+  for(const [i,{mesh,attr}] of sails.entries()){
+   assert.equal(mesh.customDepthMaterial,undefined)
+   assert.ok(attr.array.some((v,j)=>Math.abs(v-originals[i][j])>.001))
+   assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite))
+  }
+ }finally{
+  if(previous===undefined)delete globalThis.document
+  else globalThis.document=previous
+ }
+})
+
 test('Rigging damage tears holes in the canvas and repairs restore the full cloth in place',()=>{
  const previous=globalThis.document
  globalThis.document={createElement:canvasStub}

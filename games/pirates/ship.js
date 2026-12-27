@@ -506,12 +506,11 @@ function heraldry(s){
   }));
   return crests.get(s.kind);
 }
-// Medium distance rigs are outside the shadow pass. Upload their rest
-// coordinates once and run the same billow equations on the GPU. Close
-// rigs keep the CPU path so the animated cloth casts precise shadows.
-function windCloth(mesh,fall,fore,aft){
+// Use the same vertex deformation for the sail and its directional
+// shadow. Furling only changes a uniform. Tears change the index.
+function windCloth(mesh,fall,fore,aft,close){
  const settings={value:new T.Vector4(0,0,fore,aft)}
- mesh.geometry.setAttribute('dropLength',new T.Float32BufferAttribute(fall,1))
+ mesh.geometry.setAttribute('dropLength',new T.BufferAttribute(fall,1))
  mesh.material.onBeforeCompile=shader=>{
   shader.uniforms.billow=settings
   shader.vertexShader='attribute float dropLength; uniform vec4 billow;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -522,7 +521,29 @@ function windCloth(mesh,fall,fore,aft){
    float span=position.z-billow.z;
    transformed.x+=span*.026*sin(billow.x*1.9+span*.28+position.y*.31)*billow.y*billow.w;`)
  }
+ if(close){
+  const depth=mesh.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide})
+  depth.onBeforeCompile=mesh.material.onBeforeCompile
+ }
  return settings.value
+}
+// A snapped ship changes coordinate systems. Bake the last position
+// of the canvas once before clipping it into the two drifting halves.
+function freezeCloth({mesh,attr,billow}){
+ const {x:t,y:sail,z:fore,w:aft}=billow
+ const drop=mesh.geometry.attributes.dropLength
+ for(let k=0;k<attr.count;k++){
+  const x=attr.getX(k),y=attr.getY(k),z=attr.getZ(k),d=drop.getX(k),span=z-fore
+  attr.setXYZ(k,x+span*.026*sin(t*1.9+span*.28+y*.31)*sail*aft,
+    y+d*(1-sail),z+.035*sin(t*2+x+d)*d*sail)
+ }
+ attr.needsUpdate=true
+ // The wreck retains the geometry until disposal, including the
+ // uploaded drop attribute, even when the cut misses the entire sail.
+ delete mesh.material.onBeforeCompile
+ mesh.material.needsUpdate=true
+ mesh.customDepthMaterial?.dispose()
+ mesh.customDepthMaterial=undefined
 }
 function windFlag(m){
  const paint=m.material.onBeforeCompile,clock={value:0}
@@ -1688,13 +1709,13 @@ export function makeShip(s,detail=2,ensign=ensignColor(s),hulls){
       if(!mesh)continue;
       mesh.position.z=-z;
       const attr=mesh.geometry.attributes.position;
-      const base=attr.array.slice(),ceiling=[];
+      const fall=new Float32Array(attr.count)
       for(let k=0;k<attr.count;k++){
-        const level=max(1,Math.ceil((attr.getY(k)-D-4.35)*tiers/(H-6)));
-        ceiling.push(type==='S'?D+4.35+level*(H-6)/tiers:attr.getY(k)+min(1.25,(attr.getY(k)-D-3)*.18));
+        const y=attr.getY(k),level=max(1,Math.ceil((y-D-4.35)*tiers/(H-6)))
+        fall[k]=type==='S'?D+4.35+level*(H-6)/tiers-y:min(1.25,(y-D-3)*.18)
       }
-      const billow=close?null:windCloth(mesh,ceiling.map((y,k)=>y-base[k*3+1]),z,+(type!=='S'))
-      data.sails.push({mast,mesh,attr,base,ceiling,at,type,billow});
+      const billow=windCloth(mesh,fall,z,+(type!=='S'),close)
+      data.sails.push({mast,mesh,attr,at,billow});
     }
     if(i===masts.length-1)data.flag=hoist(pivot,0,H,0,B*.62,ensign,s);
   });
@@ -2067,6 +2088,7 @@ function breakApart(group,s){
     delete group.userData.bilge;
   }
   bow.name='Broken bow';stern.name='Broken stern';
+  for(const cloth of group.userData.sails||[])freezeCloth(cloth)
   // Actor rigs stay attached to the original root, outside the fracture.
   group.traverse(m=>{if(m.isMesh&&!m.isSkinnedMesh&&!m.isInstancedMesh&&!m.userData.dropped)meshes.push(m)});
   for(const m of meshes){
@@ -2254,9 +2276,9 @@ export function updateShip(group,s,time,wind,aim=null){
       attr.needsUpdate=true;
     }
   }
-  for(const {mast,mesh,attr,base,ceiling,at,type,billow} of d.sails){
+  const holes=Math.floor(max(s.parts?.rigging||0,1-rig)*12)
+  for(const {mast,mesh,attr,at,billow} of d.sails){
     mast.rotation.y=.088*sin(wind-group.rotation.y)+.009*sin(time+at);
-    const holes=Math.floor(max(s.parts?.rigging||0,1-rig)*12);
     if(holes!==(mesh.userData.tears||0)){
       mesh.userData.tears=holes;
       // Stable missing panels, with triangular tears at their edges.
@@ -2273,18 +2295,7 @@ export function updateShip(group,s,time,wind,aim=null){
       geo.index.needsUpdate=true;
       geo.setDrawRange(0,count);
     }
-    if(billow){billow.x=time;billow.y=sail;continue}
-    const square=type==='S';
-    for(let k=0;k<attr.count;k++){
-      const u=k*3,y=ceiling[k],v=y-base[u+1];
-      attr.setY(k,y-v*sail);
-      attr.setZ(k,base[u+2]+.035*sin(time*2+base[u]+v)*v*sail);
-      if(!square){
-        const reach=base[u+2]-at*s.length;
-        attr.setX(k,base[u]+reach*(.026*sin(time*1.9+reach*.28+base[u+1]*.31)*sail));
-      }
-    }
-    attr.needsUpdate=true;
+    billow.x=time;billow.y=sail
   }
   const breeze=.23*sin(wind-group.rotation.y);
   const change=colorsAt(s,time),p=change?(time-change.start)*.25:0

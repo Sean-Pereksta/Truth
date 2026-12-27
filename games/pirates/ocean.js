@@ -73,6 +73,7 @@ function remove(group,obj,hulls){
   if(m.isSkinnedMesh){m.skeleton.dispose();return}
   if(!m.isMesh)return
   if(m.isInstancedMesh)m.dispose()
+  m.customDepthMaterial?.dispose()
   if(!m.geometry.userData.shared)m.geometry.dispose()
   if(!m.material.userData.shared){m.material.alphaMap?.dispose();if(m===group.userData.plate)m.material.map?.dispose();m.material.dispose()}
  })
@@ -97,6 +98,9 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  const ladderTurn=new T.Quaternion(),shotOrigin=new V(),shotAngle=new T.Quaternion()
  let lastVault=-Infinity,lastVaultActor
  const offset=new V(),at=new V(),upAxis=new V(0,1,0)
+ function rescale(q){
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.45)*q)
+ }
  function size(q=1){
   renderer.shadowMap.enabled=(g.graphics?!!g.graphics.shadows:q>=.95)&&innerWidth>850
   if(g.graphics)sea.detail(g.graphics.water)
@@ -105,7 +109,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   // shadows from the previous hull position over today's sails and hands.
   renderer.shadowMap.autoUpdate=true
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.45)*q)
+  rescale(q)
   renderer.setSize(innerWidth,innerHeight,false)
  }
  size()
@@ -509,7 +513,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   }
   return best
  }
- return {draw,activate,size,project,locate,height,islandAt,dispose:()=>{horizon.watch.dispose();renderer.dispose();renderer.forceContextLoss()},tavern:time=>(interior??=taproom(renderer))(time),fall:(u,source)=>{if(!afloat(u))fallen.fall(u,g.t,source,u.actor||crew.get(u))},
+ return {draw,activate,size,rescale,project,locate,height,islandAt,dispose:()=>{horizon.watch.dispose();renderer.dispose();renderer.forceContextLoss()},tavern:time=>(interior??=taproom(renderer))(time),fall:(u,source)=>{if(!afloat(u))fallen.fall(u,g.t,source,u.actor||crew.get(u))},
   aim:()=>({x:camera.position.x,y:camera.position.y,z:camera.position.z,dir:camera.getWorldDirection(new V())}),
   muzzleOf:a=>crew.get(a)?sailors.muzzle?.(crew.get(a),new V())??null:null,
   burst:(type,p,d,k)=>fx.burst(type,new V(p.x,p.y,p.z),new V(d.x,d.y,d.z),k,d)}
