@@ -1,7 +1,7 @@
 import * as T from '../stonefall/three.module.js'
 import {plotBattery} from './battery-aim.js'
 import {approachGun} from './relief-path.js'
-import {makePirate,pose} from './crew.js'
+import {watchHand,pose} from './crew.js'
 import {assigned,deckGuns,gunLine,gunnerPost,patterns} from './mounts.js'
 import {freePoint} from './traversal.js'
 import {broadPath,mountPath,flightTime,gunRange,siegeAim,siegeTarget} from './battle.js'
@@ -240,7 +240,7 @@ function casting(type){
  return g
 }
 const built=new WeakMap()
-function install(root,s,level){
+function install(root,s,level,batched){
  const guns=deckGuns(s),group=new T.Group()
  root.add(group);group.name='Upper battery'
  function set(type){
@@ -258,8 +258,7 @@ function install(root,s,level){
   helper.updateMatrix()
   carriage.setMatrixAt(i,helper.matrix)
   if(level===2||s.faction&&level===1){
-   const actor=makePirate(s.color,false,3+i,true)
-   actor.children[0].castShadow=actor.children[0].receiveShadow=level===2
+   const actor=watchHand(s.color,false,3+i,level,batched)
    group.add(actor)
    operators.push({actor,mount:v,level:0,index:60+i,hp:100,variant:i})
   }
@@ -275,7 +274,7 @@ function barrelScale(type){
  return type==='mortar'?1.58:type==='light'||type==='repeater'?.78:type==='carronade'?1.29:1
 }
 export function renderOrdnance(root,s,time,level,compact=false,batched=false){
- const state=built.get(root)||install(root,s,level)
+ const state=built.get(root)||install(root,s,level,batched)
  const {guns,group,barrels,staff,operators,helper,watch}=state
  group.visible=!s.split
  if(level===2&&s.kind!==20&&compact!==state.compact){

@@ -64,7 +64,8 @@ function clipLaunchView(near,start,end){
   }
  }
 }
-function remove(group,obj){
+function remove(group,obj,hulls){
+ hulls.release(group)
  if(group.userData.watchNode||group.userData.gunners)sailors.retireWatch(obj,group)
  group.removeFromParent()
  group.traverse(m=>{
@@ -80,7 +81,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene,g)
  const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene),tracers=createTracers(scene,g)
  const ropes=rigging(scene)
- const horizon=distantWatch(scene),stream=harborStream()
+ const horizon=distantWatch(scene),stream=harborStream(),hulls=horizon.hulls
  const models=new Map(),crew=new Map()
  const height=(x,z,time=g.t)=>sea.height(x,z,time,g.weather)
  const fallen=fallenCrew({height,splash:p=>g.emit?.('water',p,{x:0,y:-1,z:0},.52)})
@@ -107,7 +108,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  size()
  function model(o,id,key,create){
   let entry=models.get(id)
-  if(entry&&(entry.key!==key||entry.obj!==o)){remove(entry.node,entry.obj);entry=null}
+  if(entry&&(entry.key!==key||entry.obj!==o)){remove(entry.node,entry.obj,hulls);entry=null}
   if(!entry){
    entry={node:create(),key,obj:o}
    if(key.startsWith('2,'))entry.node.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
@@ -196,7 +197,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    const sharp=aimed?.(s,d)
    const level=Math.max(sharp||d<=215?1:0,detailAt(d,s,quality,s===f||duel===s||attended.has(s),models.get(s.id)?.node.userData.detail))
    const ensign=ensignColor(s,g.captains&&!s.faction?flagship(g.captains[s.owner||0]):f)
-   let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name,s.refit].join(),()=>makeShip(s,level,ensign))
+   let m=model(s,s.id,[level,s.faction,s.color,ensign,s.name,s.refit].join(),()=>makeShip(s,level,ensign,hulls))
    entry.root=m
    let p=point(s,0,-s.length*.32),r=point(s,0,s.length*.32),h=sea.height(p.x,p.z,t,g.weather),b=sea.height(r.x,r.z,t,g.weather)
    let sink=s.sinking
@@ -255,7 +256,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(d<320)near.push(s)
   }
   const liveActors=new Set(actors)
-  for(let [id,e] of models)if(!e.used){remove(e.node,e.obj);models.delete(id);if(e.obj.view===e.node)delete e.obj.view}
+  for(let [id,e] of models)if(!e.used){remove(e.node,e.obj,hulls);models.delete(id);if(e.obj.view===e.node)delete e.obj.view}
   ladder(climb,actors,g.cuttings)
   for(let m of crew.values())m.visible=false
   fallen.draw(t,focus,duel||actors.find(a=>a.hero&&a.host?.r)?.host)

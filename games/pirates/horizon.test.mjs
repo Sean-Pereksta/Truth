@@ -82,6 +82,46 @@ test('Batched ship faces retain the lighting normals of the original triangles',
  assert.ok(original.every((n,i)=>Math.abs(n-reference[i])<1e-6))
 })
 
+test('A distant watch builds only the shooting skeleton and keeps the same aim on promotion',()=>{
+ const make=batch=>{
+  const s=spawn({ships:[],serial:0},10,0,0),root=new Group()
+  root.userData.detail=1
+  root.position.set(41,.3,150)
+  root.rotation.set(.12,-.7,.09)
+  s.musketeers=6
+  const line=()=>watchTargets(s).filter(v=>v.specialist)
+  for(let j=0;j<8;j++){
+   deckCrew(root,s,1+j*.05,.05,1,Infinity,batch)
+   assert.ok(aimWatch(s,line()[0],'aim',-.15,1.4,true))
+  }
+  return {s,root,line}
+ }
+ const far=make(true),near=make(false)
+ const initial=far.line()
+ assert.equal(initial.length,6)
+ assert.ok(watchTargets(far.s).every(v=>!v.actor.children.length))
+ for(const {s,line} of [far,near])assert.ok(aimWatch(s,line()[0],'aim',-.15,1.4))
+ assert.equal(watchTargets(far.s).filter(v=>v.actor.children.length).length,1)
+ const tip=w=>muzzle(w.line()[0].actor)
+ assert.ok(tip(far).distanceTo(tip(near))<1e-8)
+ for(const {s,line} of [far,near])assert.ok(aimWatch(s,line()[0],'fire',-.15,1.4))
+ for(const {s,root} of [far,near])deckCrew(root,s,1.43,.08,1,Infinity,false)
+ assert.ok(tip(far).distanceTo(tip(near))<1e-8)
+ assert.ok(far.line()[0].reloading)
+ assert.ok(far.line().every((v,i)=>v.actor===initial[i].actor&&v.actor.children[0].isSkinnedMesh))
+})
+
+test('Losing distant hands can retire an entire watch before it ever needs bones',()=>{
+ const s=spawn({ships:[],serial:0},10,0,0),root=new Group()
+ s.musketeers=7
+ deckCrew(root,s,1,.05,1,Infinity,true)
+ assert.ok(watchTargets(s).length>7)
+ s.musketeers=0;s.crew=0
+ deckCrew(root,s,1.05,.05,1,Infinity,true)
+ assert.equal(watchTargets(s).length,0)
+ assert.equal(root.userData.watchNode.children.length,0)
+})
+
 test('Batched sailors skip bone traversal but retain live muzzles, aim and reload',()=>{
  const scene=new Scene(),camera=new PerspectiveCamera(56,1,.06,2500)
  const s=spawn({ships:[],serial:0},10,0,0),root=new Group()

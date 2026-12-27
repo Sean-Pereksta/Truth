@@ -517,7 +517,7 @@ export function createFX(scene,g={}) {
       view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     }
     dt=Math.min(.12,dt);
-    waves.update(dt,time)
+    waves.update(dt,time,camera&&view)
     if(dt>0) hazards(dt,time,ships);
     flash.intensity*=Math.exp(-dt*16);
     if(g.view?.flash===false)flash.intensity=0;

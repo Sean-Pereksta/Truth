@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,Vector3,Raycaster} from '../stonefall/three.module.js'
+import {fleetHulls} from './fleet-hulls.js'
 import {spawn} from './voyage.js'
 import {makeShip,updateShip,deckObstacles,openGunport,openBreach,mastLocations} from './ship.js'
 import {clearLine,knockedOverboard,walkDeck,landing,pathTo} from './traversal.js'
@@ -225,6 +226,112 @@ test('Fresh planks hinge inward in stages, scatter and disappear without changin
   else globalThis.document=previous
  }
 })
+test('Sister ships share intact hulls without sharing casualties, tears, colour changes or wrecks',()=>{
+ const previous=globalThis.document
+ globalThis.document={createElement:canvasStub}
+ try{
+  for(const level of [0,1]){
+   const pool=fleetHulls(),g={ships:[],serial:0}
+   const spawnOne=()=>spawn(g,4,0,0,3)
+   const s=spawnOne(),t=spawnOne()
+   const make=s=>makeShip(s,level,undefined,pool)
+   const a=make(s),b=make(t),scene=new Group()
+   scene.add(a,b)
+   const timber=node=>node.userData.fittings.mesh.geometry
+   const shared=timber(a)
+   assert.equal(shared,timber(b))
+   let disposed=0
+   shared.addEventListener('dispose',()=>disposed++)
+   const altered=spawnOne()
+   altered.refit[0]++
+   const plated=make(altered)
+   assert.notEqual(timber(plated),shared)
+   pool.release(plated)
+   const rail=scenery(s).find(v=>v.kind==='rail')
+   s.sceneryDamage={[rail.id]:1};s.sceneryRevision=1
+   s.parts={fore:.75,rigging:.6}
+   s.holes=[{x:-4,z:1,y:1.98,size:.64,patched:false,progress:0}]
+   s.hoisted=0xafa132
+   const clean=b.userData.jib?.geometry.attributes.position.array.slice()
+   updateShip(a,s,2,1)
+   updateShip(b,t,2,1)
+   assert.notEqual(timber(a),shared)
+   assert.ok(timber(a).drawRange.count<shared.attributes.position.count)
+   assert.equal(shared.index,null)
+   assert.equal(b.userData.fittings.fragments,undefined)
+   if(level){
+    const A=a.userData,B=b.userData
+    assert.equal(A.masks[0].m.geometry,B.masks[0].m.geometry)
+    assert.ok(A.masks[0].m.material.alphaMap)
+    assert.equal(B.masks[0].m.material.alphaMap,null)
+    assert.notEqual(A.jib.geometry,B.jib.geometry)
+    assert.deepEqual(B.jib.geometry.attributes.position.array,clean)
+    assert.notEqual(A.flag.geometry,B.flag.geometry)
+    assert.notEqual(A.flag.userData.tint,B.flag.userData.tint)
+    assert.ok(A.sails[0].mesh.geometry.index)
+    assert.equal(B.sails[0].mesh.geometry.index,null)
+   }
+   s.split=true;s.sinking=.2
+   updateShip(a,s,3,1)
+   assert.ok(a.userData.wreck&&!b.userData.wreck)
+   pool.release(a)
+   assert.equal(disposed,0)
+   assert.equal(timber(b),shared)
+   const c=make(spawnOne())
+   assert.equal(timber(c),shared)
+   pool.release(c);pool.release(b);pool.release(b)
+   assert.equal(disposed,1)
+  }
+ }finally{
+  if(previous===undefined)delete globalThis.document
+  else globalThis.document=previous
+ }
+})
+
+test('Shared hull draws use the current viewport, roll and damage and release the last batch',()=>{
+ const previous=globalThis.document
+ globalThis.document={createElement:canvasStub}
+ try{
+  const scene=new Group(),pool=fleetHulls(scene),g={ships:[],serial:0}
+  const a=spawn(g,4,55,0,3),b=spawn(g,4,50,0,3)
+  const x=makeShip(a,1,undefined,pool),y=makeShip(b,1,undefined,pool)
+  x.position.set(a.x,.31,-102);x.rotation.set(.071,1.54,.21)
+  y.position.set(b.x,.45,-30);y.rotation.set(-.031,-1.23,-.09)
+  scene.add(x,y)
+  const draw=onlyOne=>{
+   const view={intersectsSphere:s=>!onlyOne||s.center.z<-70}
+   pool.collect(x,view);pool.collect(y,view)
+   const hidden=[]
+   pool.draw(hidden)
+   const batch=scene.children.filter(n=>n.isInstancedMesh&&n.visible)
+   for(const mesh of batch){
+    assert.equal(mesh.count,2)
+    for(const [i,ship] of [x,y].entries()){
+     const actual=ship.matrix.clone()
+     mesh.getMatrixAt(i,actual)
+     assert.ok(actual.elements.every((n,k)=>Math.abs(n-ship.matrix.elements[k])<1e-5))
+    }
+   }
+   pool.finish()
+   for(const m of hidden)m.visible=true
+   return batch.map(m=>m.geometry)
+  }
+  const all=draw(false)
+  assert.ok(all.includes(y.userData.fittings.mesh.geometry))
+  assert.equal(draw(true).length,0)
+  a.sceneryDamage={[scenery(a)[0].id]:1};a.sceneryRevision=1
+  updateShip(x,a,2,1)
+  const remaining=draw(false)
+  assert.equal(remaining.length,all.length-1)
+  assert.ok(!remaining.includes(y.userData.fittings.mesh.geometry))
+  pool.release(x);pool.release(y)
+  assert.equal(scene.children.length,2)
+ }finally{
+  if(previous===undefined)delete globalThis.document
+  else globalThis.document=previous
+ }
+})
+
 test('A ram splits both detailed and distant geometry once in the rolling ship frame',()=>{
  const previous=globalThis.document
  globalThis.document={createElement:canvasStub}

@@ -1,6 +1,7 @@
 import {patrolRigs,patrolSeal,patrolProw} from './admiral-art.js';
 import {firstAdmiral} from './prize-fleet.js';
 import * as T from '../stonefall/three.module.js';
+import {privateGeometry} from './fleet-hulls.js'
 import {colorsAt} from './colors.js';
 import {updateBilge} from './bilge.js';
 import {jaggedRim,throughTimber,tornPlanks} from './splinter.js';
@@ -359,7 +360,7 @@ function faceNormals(geometry){
   geometry.setAttribute('normal',new T.BufferAttribute(n,3));
 }
 // Reuse materials across the fleet so the renderer can keep the lights,
-// maps and uniforms bound between draws. Geometry stays local. A damaged
+// maps and uniforms bound between draws. A damaged
 // skin gets a private material before it accepts a breach mask.
 const bySurface=new Map()
 function staticSurface(map,lit){
@@ -761,7 +762,6 @@ function fitScenery(s,group,kit=batch(),finish){
   finish?.();
   const mesh=kit.baked(group,data.detail?timber:null);
   data.fittings={mesh,ranges,offset,tail};
-  refreshScenery(group,s);
 }
 function refreshScenery(group,s){
   const f=group.userData.fittings;
@@ -769,13 +769,14 @@ function refreshScenery(group,s){
   const key=sceneryKey(s);
   if(f.key===key)return;
   f.key=key;
-  const geo=f.mesh.geometry;
+  let geo=f.mesh.geometry;
   if(f.fragments){
     f.fragments.removeFromParent();f.fragments.geometry.dispose();f.fragments.material.dispose();
     f.fragments=null;
   }
   if(!geo.index){
     if(!f.ranges.some(r=>broken(s,r.p.id)))return;
+    geo=privateGeometry(f.mesh);
     const n=geo.attributes.position.count;
     geo.setIndex(new T.BufferAttribute(n>65535?new Uint32Array(n):new Uint16Array(n),1));
     for(let i=0;i<f.offset;i++)geo.index.array[i]=i;
@@ -871,9 +872,9 @@ class ShipGroup extends T.Group{
 }
 // At long range draw each vessel in a single call. Keep rows, faction colour,
 // bowsprit and the full sail silhouette so the class reads on the horizon.
-function distant(s,ensign){
+function distant(s,ensign,group){
   const L=s.length,B=s.beam,D=s.deck, w=z=>hullHalf(s,z),
-    group=new ShipGroup(),kit=batch(),{quad,rod}=kit;
+    kit=batch(),{quad,rod}=kit;
   group.userData.detail=0;
   for(let j=0;j<8;j++){
     const a=L*(j/8-.5),b=a+L/8;
@@ -948,15 +949,11 @@ function distant(s,ensign){
   fitScenery(s,group,kit,()=>quad(prev,[B*.29,y,z+B*.55],[B*.29,y-B*.29,z+B*.55],[0,y-B*.29,z],ensign));
   return group;
 }
-export function makeShip(s,detail=2,ensign=ensignColor(s)){
-  if(!detail)return distant(s,ensign);
-  surfaces();
-  const group=new ShipGroup(), data=group.userData, L=s.length,B=s.beam,D=s.deck,
+function buildHull(group,s,detail,half){
+  const data=group.userData, L=s.length,B=s.beam,D=s.deck,
     mid=detail>=1, close=detail>=2, paint=s.color||0x215876,
-    half=(z,y=D)=>hullHalf(s,z,y),
     kit=batch(), lights=batch(), {box,rod,quad}=kit, sides=[-1,1],
     step=close?44:mid?20:10, end=L*.5;
-  data.detail=detail;data.masks=[];data.guns=[];data.sails=[];data.masts=[];
   const keel=-B*.29;
   const zs=Array.from({length:step+1},(_,i)=>L*(i/step-.5));
   function skin(b,side,z,Z,y,Y,n){
@@ -1186,7 +1183,6 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
   const staffY=D+2.1+fly*.475;
   rod([staffX,D+.5,staffZ],[staffX,staffY+.1,staffZ],.084,oak,.055,7);
   rod([staffX,staffY+.1,staffZ],[staffX,staffY+.32,staffZ],.135,brass,.022,7);
-  data.sternFlag=hoist(group,staffX,staffY,staffZ,fly,ensign,s);
   for(const side of sides){
     for(const u of [-.32,.06,.315]){
       const z=L*u,x=side*half(z);
@@ -1346,7 +1342,6 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     rod([0,D-1,-L*.485],[0,D+.61,-L*.56],.18,brass,.14);
   }
   const masts=mastLocations(s);
-  let prev=s.kind===20?null:tip;
   // Flying jib and staysail curve in opposite planes to the square sails.
   const forward=masts[0]*L, height=sparHeight(s,masts[0]);
   const jib=batch();
@@ -1363,133 +1358,6 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     rod(panel(1,0),[0,D+.52,forward],.027,rope,.027,3);
   }
   data.jib=jib.baked(group,canvas);
-  // Keep each mast's sails together for rigging damage, furling and wind response.
-  masts.forEach((at,i)=>{
-    const sparsKit=batch(),{rod}=sparsKit;
-    const z=L*at,H=sparHeight(s,at), width=B*1.72*design(s)[3]*(at>.12?.72:1),
-          tiers=s.kind===22?5:L>61?4:L>29?3:2, top=[0,D+H,z],rad=spars(s),type=cut(s,i);
-    rod([0,D+ (close?-2.65*s.rows:0),z],top,rad,0x874025,.058,mid?14:5);
-    const stay=prev&&{start:sparsKit.count(),at:prev[2]}
-    if(prev){rod(prev,top,.029,tar);stay.end=sparsKit.count()}
-    prev=top;
-    const lookout=D+H*.56;
-    if(mid){
-      rod([0,lookout-.44,z],[0,lookout,z],.39,tar,1.02,10);
-      rod([0,lookout,z],[0,lookout+.22,z],1.02,brass,1.02,10);
-      if(close){
-        for(let j=0;j<12;j++){
-          const p=(k,h)=>[.98*cos(k*TAU/12),lookout+h,z+.98*sin(k*TAU/12)];
-          rod(p(j,.21),p(j,.91),.035,tar);
-          if(j!==1)rod(p(j,.91),p(j+1,.91),.047,honey);
-        }
-        for(const d of sides)rod([.64+d*.28,D,z+.64],[.64+d*.28,lookout,z+.64],.047,rope);
-        for(let y=D+.35;y<lookout;y+=.36)rod([.34,y,z+.64],[.94,y,z+.64],.036,honey);
-      }
-      for(const [h,c] of [[.045,eb],[.234,oak],[.92,brass],[1.076,brass],[3.02,tar]]){
-        rod([0,D+h,z],[0,D+h+.125,z],rad*1.14,c,rad*1.14,12)
-      }
-      if(close){
-        for(let k=0;k<12;k++){
-          const a=k*TAU/12,p=d=>[d*rad*cos(a),D+1.052,z+d*rad*sin(a)]
-          rod(p(1.08),p(1.225),.045,0xffd979,.028,7)
-        }
-        for(const side of sides){
-          const loop=t=>[side*(rad+.059+.006*t),D+.56+.36*cos(t),z+.29*sin(t)]
-          for(let n=0;n<36;n++)rod(loop(n*.52),loop((n+1)*.52),.037,0xe5b774,.036,5)
-        }
-      }
-      for(let side of sides){
-        const foot=side*half(z)*.95;
-        for(let j=-1;j<=1;j++){
-          const a=z+j*1.3
-          rod([foot,D+.45,a],[0,lookout,z],.039,tar,.024,4)
-          if(close){
-            const block=(x,h)=>[foot+side*x-h*foot/(lookout-D),D+h,a-h*j*1.3/(lookout-D)]
-            for(const y of [.61,1.04]){
-              rod(block(-.072,y),block(.072,y),.14,tar,.14,9)
-              rod(block(-.074,y),block(-.075,y),.14,honey,.001,9)
-              rod(block(.073,y),block(.074,y),.14,honey,.001,9)
-            }
-            for(const l of [-1,0,1])rod(block(l*.055,.61),block(l*.055,1.04),.022,bone,.022,4)
-          }
-        }
-        if(close)for(let j=.68;j<H*.47;j+=.43){
-          const u=1-j/(lookout-D);
-          rod([foot*u,D+j,z-1.3*u],[foot*u,D+j,z+1.3*u],.022,rope,.022,3);
-        }
-        rod([foot,D+.38,z+.84],top,.028,tar,.018,4);
-      }
-    }
-    const cloth=batch(), emblem=batch();
-    if(type!=='S'){
-      const p=foreAndAft(s,at,type), a=close?14:8,b=close?10:6;
-      for(let u=0;u<a;u++)for(let v=0;v<b;v++){
-        const stripe=type==='F'?v%4===2:type==='L'?u===0:v===0;
-        cloth.quad(p(u/a,v/b),p((u+1)/a,v/b),p((u+1)/a,(v+1)/b),p(u/a,(v+1)/b),
-          stripe?ensign:design(s)[7],1/a,-1/b,u/a,1-v/b);
-      }
-      for(let u=0;u<a;u++){
-        rod(p(u/a,0),p((u+1)/a,0),rad*.43,oak,rad*.43,5);
-        if(type!=='L')rod(p(u/a,1),p((u+1)/a,1),rad*.33,oak,rad*.33,5);
-      }
-      if(type==='F')for(let j=1;j<7;j++)rod(p(0,j/7),p(1,j/7),.095,tar,.07,5);
-      for(let u of [0,1])rod(p(u,0),top,.028,rope,.028,3);
-    }else for(let j=0;j<tiers;j++){
-      const y=D+4.35+(H-6)*(j+1)/tiers, h=(H-6)/tiers*.92,
-            w=width*.5*(1-.58*j/tiers), a=close?16:8,b=close?8:5;
-      const sail=j===0&&i===(s.major?design(s)[1].indexOf('S'):Math.floor(masts.length/2))?emblem:cloth;
-      const paintSail=tint(s,j,tiers,ensign);
-      rod([-w*1.1,y,z],[w*1.1,y,z],rad*.55,oak,rad*.55,mid?7:4);
-      if(mid)for(let side of sides){
-        if(close){
-          for(const j of [.27,.66,.966,1.045]){
-            const X=w*side*j,r=rad*.617
-            rod([X,y,z],[X+side*.128,y,z],r,j===.966?tar:brass,r,8)
-          }
-          for(let j=1;j<=8;j++){
-            const X=w*side*j/9,r=rad*.588
-            rod([X,y,z],[X+side*.081,y,z],r,0xc79e6a,r,7)
-          }
-        }
-        rod([w*side*1.07,y,z],[0,y+1.42,z],.024,tar,.024,3);
-        rod([w*side*1.07,y,z],[side*half(z)*.96,D+.61,z+1.3],.021,rope,.021,3);
-      }
-      function p(u,v){
-        const x=u*2-1;
-        return [x*w*(1+.117*v-.074*sin(v*3.14)),y-v*(h-.206*h*(1-x*x))-.061,
-          z-.18-h*(.189+.218*(1-x*x)+.014*cos(21*x))*sin(v*2.78)];
-      }
-      for(let u=0;u<a;u++)for(let v=0;v<b;v++)
-        sail.quad(p(u/a,v/b),p((u+1)/a,v/b),p((u+1)/a,(v+1)/b),p(u/a,(v+1)/b),
-          j===tiers-1&&s.kind!==19&&s.kind<20&&v>(s.refit?.[2]||0)*.49?design(s)[7]:paintSail,1/a,-1/b,u/a,1-v/b);
-      if(close){
-        for(let side of sides)rod(p(side<0?0:1,1),[side*half(z)*.92,D+.72,z+.62],.026,rope,.026,3);
-      }
-    }
-    const pivot=new T.Group(),mast=new T.Group();
-    group.add(pivot);pivot.position.set(0,D,z);pivot.add(mast);mast.position.y=-D;
-    const spar=sparsKit.baked(pivot);
-    spar.position.set(0,-D,-z);
-    if(stay){
-      stay.attr=spar.geometry.attributes.position
-      stay.base=stay.attr.array.slice(3*stay.start,3*stay.end)
-    }
-    data.masts.push({pivot,stay,part:mastPart(s,i)});
-    for(const [c,texture] of [[cloth,design(s)[1].includes('F')||s.kind>=13?battens:canvas],[emblem,heraldry(s)]]){
-      const mesh=c.mesh(mast,texture);
-      if(!mesh)continue;
-      mesh.position.z=-z;
-      const attr=mesh.geometry.attributes.position;
-      const base=attr.array.slice(),ceiling=[];
-      for(let k=0;k<attr.count;k++){
-        const level=max(1,Math.ceil((attr.getY(k)-D-4.35)*tiers/(H-6)));
-        ceiling.push(type==='S'?D+4.35+level*(H-6)/tiers:attr.getY(k)+min(1.25,(attr.getY(k)-D-3)*.18));
-      }
-      const billow=close?null:windCloth(mesh,ceiling.map((y,k)=>y-base[k*3+1]),z,+(type!=='S'))
-      data.sails.push({mast,mesh,attr,base,ceiling,at,type,billow});
-    }
-    if(i===masts.length-1)data.flag=hoist(pivot,0,H,0,B*.62,ensign,s);
-  });
   // Each silhouette has its own use for the outer rails. Keep additions
   // outboard so they do not close the main passage or pierce the gun decks.
   if(s.role==='gunship'||s.role==='raider'){
@@ -1638,6 +1506,155 @@ export function makeShip(s,detail=2,ensign=ensignColor(s)){
     rod([x,y+.98,z],[x,y+1.38,z-.63],.066,oak,.033,5)
   }
   kit.baked(group);lights.baked(group,null,false);
+}
+
+export function makeShip(s,detail=2,ensign=ensignColor(s),hulls){
+  const group=new ShipGroup(),data=group.userData,L=s.length,B=s.beam,D=s.deck
+  const close=detail>=2,mid=detail>=1,half=(z,y=D)=>hullHalf(s,z,y)
+  data.detail=detail
+  if(detail){
+    surfaces()
+    data.masks=[];data.guns=[];data.sails=[];data.masts=[]
+  }
+  const construct=()=>detail?buildHull(group,s,detail,half):distant(s,ensign,group)
+  if(hulls)hulls.build(group,s,detail,ensign,construct)
+  else construct()
+  if(!detail){
+    refreshScenery(group,s)
+    return group
+  }
+  // Cloth, colours, stays and yards respond to each ship independently.
+  const W=half(L*.5)*2,fly=max(3.17,min(6.25,B*.472))
+  data.sternFlag=hoist(group,-.205*W,D+2.1+fly*.475,L*.5+.21,fly,ensign,s)
+  const masts=mastLocations(s),sides=[-1,1]
+  let prev=s.kind===20?null:[0,D+L*.071,-L*.677]
+  // Keep each mast's sails together for rigging damage, furling and wind response.
+  masts.forEach((at,i)=>{
+    const sparsKit=batch(),{rod}=sparsKit;
+    const z=L*at,H=sparHeight(s,at), width=B*1.72*design(s)[3]*(at>.12?.72:1),
+          tiers=s.kind===22?5:L>61?4:L>29?3:2, top=[0,D+H,z],rad=spars(s),type=cut(s,i);
+    rod([0,D+ (close?-2.65*s.rows:0),z],top,rad,0x874025,.058,mid?14:5);
+    const stay=prev&&{start:sparsKit.count(),at:prev[2]}
+    if(prev){rod(prev,top,.029,tar);stay.end=sparsKit.count()}
+    prev=top;
+    const lookout=D+H*.56;
+    if(mid){
+      rod([0,lookout-.44,z],[0,lookout,z],.39,tar,1.02,10);
+      rod([0,lookout,z],[0,lookout+.22,z],1.02,brass,1.02,10);
+      if(close){
+        for(let j=0;j<12;j++){
+          const p=(k,h)=>[.98*cos(k*TAU/12),lookout+h,z+.98*sin(k*TAU/12)];
+          rod(p(j,.21),p(j,.91),.035,tar);
+          if(j!==1)rod(p(j,.91),p(j+1,.91),.047,honey);
+        }
+        for(const d of sides)rod([.64+d*.28,D,z+.64],[.64+d*.28,lookout,z+.64],.047,rope);
+        for(let y=D+.35;y<lookout;y+=.36)rod([.34,y,z+.64],[.94,y,z+.64],.036,honey);
+      }
+      for(const [h,c] of [[.045,eb],[.234,oak],[.92,brass],[1.076,brass],[3.02,tar]]){
+        rod([0,D+h,z],[0,D+h+.125,z],rad*1.14,c,rad*1.14,12)
+      }
+      if(close){
+        for(let k=0;k<12;k++){
+          const a=k*TAU/12,p=d=>[d*rad*cos(a),D+1.052,z+d*rad*sin(a)]
+          rod(p(1.08),p(1.225),.045,0xffd979,.028,7)
+        }
+        for(const side of sides){
+          const loop=t=>[side*(rad+.059+.006*t),D+.56+.36*cos(t),z+.29*sin(t)]
+          for(let n=0;n<36;n++)rod(loop(n*.52),loop((n+1)*.52),.037,0xe5b774,.036,5)
+        }
+      }
+      for(let side of sides){
+        const foot=side*half(z)*.95;
+        for(let j=-1;j<=1;j++){
+          const a=z+j*1.3
+          rod([foot,D+.45,a],[0,lookout,z],.039,tar,.024,4)
+          if(close){
+            const block=(x,h)=>[foot+side*x-h*foot/(lookout-D),D+h,a-h*j*1.3/(lookout-D)]
+            for(const y of [.61,1.04]){
+              rod(block(-.072,y),block(.072,y),.14,tar,.14,9)
+              rod(block(-.074,y),block(-.075,y),.14,honey,.001,9)
+              rod(block(.073,y),block(.074,y),.14,honey,.001,9)
+            }
+            for(const l of [-1,0,1])rod(block(l*.055,.61),block(l*.055,1.04),.022,bone,.022,4)
+          }
+        }
+        if(close)for(let j=.68;j<H*.47;j+=.43){
+          const u=1-j/(lookout-D);
+          rod([foot*u,D+j,z-1.3*u],[foot*u,D+j,z+1.3*u],.022,rope,.022,3);
+        }
+        rod([foot,D+.38,z+.84],top,.028,tar,.018,4);
+      }
+    }
+    const cloth=batch(), emblem=batch();
+    if(type!=='S'){
+      const p=foreAndAft(s,at,type), a=close?14:8,b=close?10:6;
+      for(let u=0;u<a;u++)for(let v=0;v<b;v++){
+        const stripe=type==='F'?v%4===2:type==='L'?u===0:v===0;
+        cloth.quad(p(u/a,v/b),p((u+1)/a,v/b),p((u+1)/a,(v+1)/b),p(u/a,(v+1)/b),
+          stripe?ensign:design(s)[7],1/a,-1/b,u/a,1-v/b);
+      }
+      for(let u=0;u<a;u++){
+        rod(p(u/a,0),p((u+1)/a,0),rad*.43,oak,rad*.43,5);
+        if(type!=='L')rod(p(u/a,1),p((u+1)/a,1),rad*.33,oak,rad*.33,5);
+      }
+      if(type==='F')for(let j=1;j<7;j++)rod(p(0,j/7),p(1,j/7),.095,tar,.07,5);
+      for(let u of [0,1])rod(p(u,0),top,.028,rope,.028,3);
+    }else for(let j=0;j<tiers;j++){
+      const y=D+4.35+(H-6)*(j+1)/tiers, h=(H-6)/tiers*.92,
+            w=width*.5*(1-.58*j/tiers), a=close?16:8,b=close?8:5;
+      const sail=j===0&&i===(s.major?design(s)[1].indexOf('S'):Math.floor(masts.length/2))?emblem:cloth;
+      const paintSail=tint(s,j,tiers,ensign);
+      rod([-w*1.1,y,z],[w*1.1,y,z],rad*.55,oak,rad*.55,mid?7:4);
+      if(mid)for(let side of sides){
+        if(close){
+          for(const j of [.27,.66,.966,1.045]){
+            const X=w*side*j,r=rad*.617
+            rod([X,y,z],[X+side*.128,y,z],r,j===.966?tar:brass,r,8)
+          }
+          for(let j=1;j<=8;j++){
+            const X=w*side*j/9,r=rad*.588
+            rod([X,y,z],[X+side*.081,y,z],r,0xc79e6a,r,7)
+          }
+        }
+        rod([w*side*1.07,y,z],[0,y+1.42,z],.024,tar,.024,3);
+        rod([w*side*1.07,y,z],[side*half(z)*.96,D+.61,z+1.3],.021,rope,.021,3);
+      }
+      function p(u,v){
+        const x=u*2-1;
+        return [x*w*(1+.117*v-.074*sin(v*3.14)),y-v*(h-.206*h*(1-x*x))-.061,
+          z-.18-h*(.189+.218*(1-x*x)+.014*cos(21*x))*sin(v*2.78)];
+      }
+      for(let u=0;u<a;u++)for(let v=0;v<b;v++)
+        sail.quad(p(u/a,v/b),p((u+1)/a,v/b),p((u+1)/a,(v+1)/b),p(u/a,(v+1)/b),
+          j===tiers-1&&s.kind!==19&&s.kind<20&&v>(s.refit?.[2]||0)*.49?design(s)[7]:paintSail,1/a,-1/b,u/a,1-v/b);
+      if(close){
+        for(let side of sides)rod(p(side<0?0:1,1),[side*half(z)*.92,D+.72,z+.62],.026,rope,.026,3);
+      }
+    }
+    const pivot=new T.Group(),mast=new T.Group();
+    group.add(pivot);pivot.position.set(0,D,z);pivot.add(mast);mast.position.y=-D;
+    const spar=sparsKit.baked(pivot);
+    spar.position.set(0,-D,-z);
+    if(stay){
+      stay.attr=spar.geometry.attributes.position
+      stay.base=stay.attr.array.slice(3*stay.start,3*stay.end)
+    }
+    data.masts.push({pivot,stay,part:mastPart(s,i)});
+    for(const [c,texture] of [[cloth,design(s)[1].includes('F')||s.kind>=13?battens:canvas],[emblem,heraldry(s)]]){
+      const mesh=c.mesh(mast,texture);
+      if(!mesh)continue;
+      mesh.position.z=-z;
+      const attr=mesh.geometry.attributes.position;
+      const base=attr.array.slice(),ceiling=[];
+      for(let k=0;k<attr.count;k++){
+        const level=max(1,Math.ceil((attr.getY(k)-D-4.35)*tiers/(H-6)));
+        ceiling.push(type==='S'?D+4.35+level*(H-6)/tiers:attr.getY(k)+min(1.25,(attr.getY(k)-D-3)*.18));
+      }
+      const billow=close?null:windCloth(mesh,ceiling.map((y,k)=>y-base[k*3+1]),z,+(type!=='S'))
+      data.sails.push({mast,mesh,attr,base,ceiling,at,type,billow});
+    }
+    if(i===masts.length-1)data.flag=hoist(pivot,0,H,0,B*.62,ensign,s);
+  });
   data.half=half;
   data.wounds=new T.Group();group.add(data.wounds);
   if(!close){windFlag(data.flag);windFlag(data.sternFlag)}
@@ -1965,7 +1982,7 @@ function splitMesh(mesh,bow,stern){
     }
     (j?stern:bow).add(part);
   }
-  g.dispose();
+  if(!g.userData.shared)g.dispose();
 }
 
 function tornFrames(part,s,side,detail){
@@ -2010,7 +2027,7 @@ function breakApart(group,s){
   for(const m of meshes){
     if(m.parent!==group)group.attach(m);
     if(m.position.lengthSq()||m.quaternion.w!==1){
-      m.updateMatrix();m.geometry.applyMatrix4(m.matrix);
+      m.updateMatrix();privateGeometry(m).applyMatrix4(m.matrix);
       m.position.set(0,0,0);m.quaternion.identity();m.scale.setScalar(1);
     }
     splitMesh(m,bow,stern);
@@ -2098,7 +2115,7 @@ export function updateShip(group,s,time,wind,aim=null){
     const angle=d.masts[0].pivot.rotation.z
     if(angle!==(jib.userData.heel||0)){
       jib.userData.heel=angle
-      const attr=jib.geometry.attributes.position
+      const attr=privateGeometry(jib).attributes.position
       const base=jib.userData.flat??=attr.array.slice()
       for(let i=0;i<attr.count;i++){
         const y=base[i*3+1]-s.deck,x=base[3*i]
