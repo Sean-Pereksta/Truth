@@ -1,7 +1,7 @@
 import {orderRiverCrossing,updateRiverCrossing,riverSpeed,isOpenWater,isSailing} from './river-crossing.js';
 import {flagSite,hasFlagPerk,updateFlag,chooseFlag} from './flag-economy.js';
 import {farmFootprint,placeFarms,updateFarms,recountManpower,trainingFactor,improveFarm,refreshManpowerRate} from './farms.js';
-import {sendForagers,manageDistricts,castleHarvest} from './farm-strategy.js';
+import {sendForagers,manageDistricts,castleHarvest,scoutedDistricts} from './farm-strategy.js';
 import {CASTLE_RECRUITS,CASTLE_RECRUIT_COOLDOWN} from './settlement.js';
 import * as Companies from './companies.js';
 import {manpowerCost,refreshRecruitment,queueCompany,trainQueuedCompanies,MAX_RESERVE,RECRUIT_POLICIES} from './recruitment.js';
@@ -17,7 +17,8 @@ import {generateLands,isPassableTile,tileTravelCost} from './lands.js';
 import {LandsNavigation} from './navigation.js';
 import {CombatTerrain} from './cover.js';
 import {WarVision} from './vision.js';
-import {evaluateRivals,observedStrength,campaignRoute} from './rival-intelligence.js';
+import {evaluateRivals,observedStrength,campaignRoute,terrainSurvey} from './rival-intelligence.js';
+import {scoutingRules,scoutLeads,scoutVantage,isolatedWatch,raidApproach,dispatchRaid,advanceRaid,raidOvermatched} from './raid-planning.js';
 import {BattleAftermath} from './aftermath.js';
 import {startFormationAdvance,updateFormationAdvances} from './formation-advance.js';
 
@@ -253,7 +254,8 @@ export const AI_DIFFICULTIES={
   relaxed:{decision:4.6,opening:12,firstAssault:65,assaultEvery:40,force:.48,minArmy:72,squad:10,danger:1.15,frontiers:50,review:12,commitment:38,threatThreshold:65,opportunityThreshold:76,fronts:1,recovery:32},
   standard:{decision:2.5,opening:7,firstAssault:38,assaultEvery:24,force:.62,minArmy:60,squad:12,danger:.7,frontiers:80,review:8,commitment:30,threatThreshold:57,opportunityThreshold:65,fronts:1,recovery:24},
   veteran:{decision:1.4,opening:4.5,firstAssault:30,assaultEvery:20,force:.7,minArmy:52,squad:14,danger:.5,frontiers:100,review:5,commitment:26,threatThreshold:49,opportunityThreshold:57,fronts:1,recovery:18},
-  warlord:{decision:.9,opening:2.5,firstAssault:22,assaultEvery:15,force:.78,minArmy:48,squad:16,danger:.4,frontiers:120,review:3.5,commitment:24,threatThreshold:43,opportunityThreshold:53,fronts:2,recovery:14}
+  warlord:{decision:.9,opening:2.5,firstAssault:22,assaultEvery:15,force:.78,minArmy:48,squad:16,danger:.4,frontiers:120,review:3.5,commitment:24,threatThreshold:43,opportunityThreshold:53,fronts:2,recovery:14},
+  conqueror:{decision:.75,opening:1.5,firstAssault:16,assaultEvery:11,force:.84,minArmy:42,squad:18,danger:.35,frontiers:132,review:3,commitment:20,threatThreshold:38,opportunityThreshold:48,fronts:2,recovery:11}
 };
 
 // A tap of A may compare a thousand selected troops with thousands of
@@ -436,7 +438,7 @@ export class Game {
     this.config={house:0,enemies:3,difficulty:'standard',scale:'epic',seed:44277,mode:'conquest',landscape:'crownlands',fogOfWar:false,...config};
     if(!GAME_MODES[this.config.mode])this.config.mode='conquest';
     this.mode={...GAME_MODES[this.config.mode]};this.teamOrders=[];this.nextTeamOrder=1;this.objectives=[];this.objectiveScores=[];this.castles=[];this.victoryReason='';
-    if(!AI_DIFFICULTIES[this.config.difficulty])this.config.difficulty='standard';
+    if(!Object.hasOwn(AI_DIFFICULTIES,this.config.difficulty))this.config.difficulty='standard';
     this.aiRules=AI_DIFFICULTIES[this.config.difficulty];
     this.config.enemies=clamp(Math.floor(+this.config.enemies||3),1,15);
     if(this.mode.fixedArmies)this.config.enemies=this.mode.fixedArmies-1;
@@ -2797,43 +2799,57 @@ export class Game {
     }
   }
   aiPressureFront(s,plan,army,committed,garrison,emergency=false){
-    const existing=plan.secondary;
-    if(!existing&&(emergency||this.aiRules.fronts<2||plan.phase!=='advance'||army.length<90||this.time<(plan.pressureAt||0)||this.time<(plan.rebuildUntil||0)))return;
+    const current=plan.secondary,top=this.config.difficulty==='conqueror';
+    const window=plan.phase==='advance'||top&&['muster','objective','regroup'].includes(plan.phase);
+    if(!current&&(emergency||this.aiRules.fronts<2||!window||army.length<(top?56:90)||
+      this.time<Math.max(plan.pressureAt||0,plan.rebuildUntil||0,this.aiRules.firstAssault)))return;
     const known=this.config.fogOfWar?new Map(this.knownBuildings(s.id).map(b=>[b.id,b])):this.byId;
-    if(existing){
-      const force=existing.cohort.map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&this.aiTaskOf(u)==='pressure'),target=known.get(existing.targetId);
-      let near=0;
-      if(force.length)this.hash.visit(force[0].x,force[0].y,9,u=>{
-        if(u.hp>0&&this.hostile(s.id,u.team)&&ds(u,force[0])<81&&this.isVisibleTo(s.id,u))near++;
-      },s.id);
-      const depleted=force.length<existing.initial*.55||this.time<(plan.rebuildUntil||0);
-      if(emergency||!target||target.hp<=0||!this.hostile(s.id,target.team)||near>force.length*1.5||
-         this.time>existing.until||depleted&&!this.aiFieldAdvantage(s,force,target)){
-        this.aiIssue(force,s.home,'move','muster');plan.secondary=null;plan.pressureAt=this.time+plan.rest;
-      }
+    if(current){
+      const force=current.cohort.map(id=>this.byId.get(id))
+        .filter(u=>u?.hp>0&&this.aiTaskOf(u)==='pressure'&&!committed.has(u.id));
+      const target=known.get(current.targetId);
+      const depleted=force.length<current.initial*.55||this.time<(plan.rebuildUntil||0);
+      const lost=!target||target.hp<=0||!this.hostile(s.id,target.team);
+      const overwhelmed=!lost&&raidOvermatched(this,s,force,target,current);
+      if(emergency||lost||overwhelmed||this.time>current.until||!force.length||depleted&&!this.aiFieldAdvantage(s,force,target)){
+        this.aiIssue(force,s.home,'move','muster');plan.secondary=null;
+        plan.pressureAt=this.time+(top&&!emergency?9:plan.rest);
+        if(overwhelmed)plan.avoidPost={id:target.id,until:this.time+24};
+      }else advanceRaid(this,force,target,'pressure',current);
       for(const u of force)committed.add(u.id);
+      return;
     }
-    if(plan.secondary||emergency||this.aiRules.fronts<2||plan.phase!=='advance'||army.length<90||this.time<(plan.pressureAt||0)||this.time<(plan.rebuildUntil||0))return;
-    // A second front should disrupt enemy reinforcements, not blindly send
-    // riders at the first production building a full army could defeat.
+    // Keep the garrison and a full main column in reserve. A relief call,
+    // a royal escort or a committed scout always has first claim.
     plan.pressureAt=this.time+this.aiRules.review;
-    const force=army.filter(u=>!committed.has(u.id)&&!garrison.includes(u)&&this.aiTaskOf(u)!=='forage'&&u.hp>=u.maxHp*.8&&['cavalry','infantry','archer'].includes(this.unitClass(u))&&ds(u,s.home)<225).sort((a,b)=>(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||a.id-b.id).slice(0,Math.min(18,Math.floor(army.length*.14)));
-    if(force.length<12)return;
+    const ready=army.filter(u=>!committed.has(u.id)&&!garrison.includes(u)&&!u.target&&!u.isKing&&
+      !u.onWall&&!u.standardAction&&!u.championRegroup&&[undefined,'muster'].includes(this.aiTaskOf(u))&&
+      u.hp>=u.maxHp*.8&&['cavalry','infantry','archer'].includes(this.unitClass(u))&&ds(u,s.home)<225);
+    const saved=['regroup','muster'].includes(plan.phase)?Math.ceil(Math.max(plan.min,this.aiRules.minArmy*.55)):0;
+    const size=Math.min(top?16:18,Math.floor(army.length*(top?.17:.14)),ready.length-saved);
+    if(size<(top?7:12))return;
+    const force=ready.sort((a,b)=>(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||a.id-b.id).slice(0,size);
     const power=force.reduce((n,u)=>n+observedStrength(this,u),0);
     let choice=null,best=-Infinity;
     for(const rival of this.aiCampaignAssessment(s,plan).rivals)for(const t of rival.targets){
       const b=known.get(t.target.id);
-      if(!b||b.hp<=0||b.id===plan.targetId||b.team!==t.team||b.type==='keep'||!t.feasible||t.invasionOpportunity<55||
-         b.remembered&&this.time-b.lastSeen>35||power<t.expectedResistance+t.reserves*.5)continue;
+      if(!b||b.hp<=0||b.id===plan.targetId&&plan.phase==='advance'||b.team!==t.team||b.type==='keep'||
+         plan.avoidPost?.id===b.id&&plan.avoidPost.until>this.time||!t.feasible||t.invasionOpportunity<(top?48:55)||
+         b.remembered&&this.time-b.lastSeen>(top?22:35)||power<t.expectedResistance+t.reserves*.5)continue;
       const priority=b.type==='dragonspire'||b.type==='workshop'||BUILD_DEFS[b.type]?.house;
-      const score=t.invasionOpportunity-t.costRisk*.3+(priority?12:0)+(b.team===plan.targetTeam?15:0);
+      const opening=!b.remembered&&t.departed>0;
+      const score=t.invasionOpportunity-t.costRisk*.3+(priority?12:0)+(b.team===plan.targetTeam?15:0)+
+        (opening?30:0)+(1-b.hp/b.maxHp)*10;
       if(score>best){choice=t;best=score;}
     }
+    if(!choice&&top)choice=isolatedWatch(this,s,plan,power);
     if(!choice)return;
-    this.aiIssue(force,choice.target,'attack','pressure',{aiTarget:choice.target.id});
+    const path=raidApproach(this,s,s.home,choice.target,'cavalry',choice.route);
+    const mission=plan.secondary={targetId:choice.target.id,cohort:force.map(u=>u.id),initial:force.length,
+      until:this.time+Math.min(230,30+path.cost*1.8)};
+    dispatchRaid(this,force,choice.target,'pressure',mission,path);
     for(const u of force)committed.add(u.id);
-    plan.secondary={targetId:choice.target.id,cohort:force.map(u=>u.id),initial:force.length,until:this.time+Math.min(100,30+choice.route.cost*2)};
-    plan.pressureAt=this.time+35;
+    plan.pressureAt=this.time+(top?20:35);
   }
   aiIncursion(s){
     const advanced=this.aiRules.review<=5,radius=advanced?(this.aiRules.fronts>1?16:14):11;
@@ -2985,6 +3001,28 @@ export class Game {
     this.aiIssue(force,s.home,'move','muster');
     Object.assign(plan,{phase:'regroup',startedAt:this.time,nextAttackAt:this.time+plan.rest,cohort:[]});
   }
+  aiLaunchStrike(s,plan,target,pool,strike){
+    const force=this.aiStrikeCompany(s,plan,pool,target,strike),home=s.home,distance=Math.sqrt(ds(home,target));
+    const raid=target.type!=='keep';
+    Object.assign(plan,{phase:'advance',targetId:target.id,targetCastleId:target.castleId??null,targetTeam:target.team,
+      role:plan.role==='counterweight'?'counterweight':raid?'raider':plan.style==='siege'?'siege':'invader',
+      roleUntil:this.time+this.aiRules.commitment,attackKind:raid?'raid':'assault',cohort:force.map(u=>u.id),
+      initialSize:force.length,startedAt:this.time,timeout:70+(strike.route?.cost||distance)*2.5,stage:'strike'});
+    if(plan.style==='raider'||raid){
+      let approach;
+      if(scoutingRules(this).sides){
+        approach=raidApproach(this,s,home,target,'cavalry',strike.route);
+      }else{
+        const nav=terrainSurvey(this),dx=(target.x-home.x)/(distance||1),dy=(target.y-home.y)/(distance||1);
+        const bend=Math.min(14,distance*.2)*(s.id%2?1:-1);
+        const waypoint=nav.nearestPassable({x:home.x+(target.x-home.x)*.58-dy*bend,y:home.y+(target.y-home.y)*.58+dx*bend});
+        const route=nav.route(home,waypoint,'cavalry');
+        if(route.reachable&&nav.route(waypoint,target,'cavalry').reachable)approach={waypoint,flankTimeout:15+route.cost*2.2};
+      }
+      dispatchRaid(this,force,target,'raid',plan,approach);
+    }else this.aiIssue(force,target,'attack','assault',{aiTarget:target.id});
+    s.assault=this.time;
+  }
   aiAdvanceMission(s,plan,committed){
     const force=plan.cohort.map(id=>this.byId.get(id)).filter(u=>u?.hp>0&&['assault','raid'].includes(this.aiTaskOf(u)));
     for(const u of force)committed.add(u.id);
@@ -3011,8 +3049,12 @@ export class Game {
       }
       if(expired){plan.lastPush={start:plan.startedAt,hp:target.hp};plan.timeout+=40;}
     }
-    if(plan.stage==='flank'&&(force.filter(u=>ds(u,plan.waypoint)<49).length>=force.length*.5||this.time-plan.stageAt>plan.flankTimeout)){
-      this.aiIssue(force,target,'attack','raid',{aiTarget:target.id});plan.stage='strike';
+    if(plan.attackKind==='raid'||plan.stage==='flank'){
+      if(plan.attackKind==='raid'&&raidOvermatched(this,s,force,target,plan)){
+        plan.avoidPost={id:target.id,until:this.time+24};
+        this.aiFinishMission(s,plan,force);return;
+      }
+      advanceRaid(this,force,target,'raid',plan);
     }
     if(!this.aiReconsiderAttack(s,plan,target,force))this.aiEscortSiege(s,plan,force);
   }
@@ -3071,7 +3113,8 @@ export class Game {
   }
   aiStrikePlan(s,plan,pool){
     const rules=this.aiRules,normal=Math.max(plan.min,rules.minArmy*.55);
-    if(plan.phase!=='muster'||this.time<plan.nextAttackAt||this.time<(plan.rebuildUntil||0))return null;
+    const top=this.config.difficulty==='conqueror',early=this.time<plan.nextAttackAt;
+    if(plan.phase!=='muster'||early&&(!top||this.time<this.aiRules.firstAssault)||this.time<(plan.rebuildUntil||0))return null;
     if(rules.review>5)return pool.length>=normal?{}:null;
     const warlord=rules.fronts>1,urgent=this.mode.flagPriority||this.mode.objectiveGoal;
     if(pool.length<Math.ceil(normal*(warlord?.62:.78)))return null;
@@ -3085,6 +3128,7 @@ export class Game {
     let best=-Infinity,choice=null;
     for(const rival of report.rivals)for(const entry of rival.targets){
       const b=visible.get(entry.target.id);
+      if(b&&(b.id===plan.secondary?.targetId||b.id===plan.avoidPost?.id&&plan.avoidPost.until>this.time))continue;
       if(!entry.feasible||!b||b.hp<=0||b.team!==rival.team||!this.hostile(s.id,b.team))continue;
       if(b.remembered&&this.time-b.lastSeen>45){
         if(!plan.uncertainTarget)plan.uncertainTarget={x:b.x,y:b.y,id:b.id};
@@ -3100,17 +3144,19 @@ export class Game {
       const retaliate=plan.counterattackTeam===b.team&&this.time-s.lastThreat<30;
       const cutOff=!keep&&(b.type==='workshop'||b.type==='dragonspire'||BUILD_DEFS[b.type]?.house);
       const finish=keep&&rival.knownKeeps===1;
-      const exploit=!!(!urgent&&exposed&&(health<.65||retaliate||
+      const opening=top&&exposed&&entry.departed>0;
+      const exploit=!!(!urgent&&exposed&&(opening||health<.65||retaliate||
         entry.route.cost<(warlord?65:48)&&(keep||cutOff||plan.style==='raider')));
-      if(pool.length<normal&&!exploit)continue;
+      if(early&&!(exploit&&opening)||pool.length<normal&&!exploit)continue;
       const score=entry.invasionOpportunity-entry.costRisk*.42-need/Math.max(1,power)*25+
-        (exposed?12:0)+(1-health)*18+(retaliate?16:0)+
+        (exposed?12:0)+(opening?35:0)+(1-health)*18+(retaliate?16:0)+
         (plan.role==='counterweight'&&plan.intentTeam===b.team?20:0)+
         (keep?(finish?27:18)+(guns&&entry.towers?5:0)+castleHarvest(this,s,b.castleId):
           (cutOff?10:0)+(plan.style==='raider'?20:0));
       if(score>best){best=score;choice={advanced:true,target:b,need,exploit,route:entry.route};}
     }
     if(!choice){
+      if(early)return null;
       plan.preparationReason='Assemble enough healthy troops to overcome the garrison and nearby reserves.';
       return pool.length>=normal?{advanced:true}:null;
     }
@@ -3220,45 +3266,87 @@ export class Game {
     plan.watchSiteAt=this.time+5;plan.watchSite=best;return best;
   }
   aiFogScoutGoal(s,plan,scout,index=0){
-    const explored=this.vision?.exploredFor(s.id),visible=this.vision?.gridFor(s.id),visits=plan.scoutVisits||{},style=plan.scoutStyle,candidates=[];let best=null;
-    const points=[];for(let y=5;y<this.H-4;y+=8)for(let x=5;x<this.W-4;x+=8)points.push({x:x+.5,y:y+.5});
-    if(plan.uncertainTarget)points.push({...plan.uncertainTarget,investigate:true});
-    // A village's location is public. Ownership and defenses must be scouted.
-    if(this.aiRules.fronts>1&&index===0)for(const f of this.farms)if(f.village&&
-      (explored?.[Math.floor(f.cy)*this.W+Math.floor(f.cx)]||0)===0&&
-      this.farms[f.id-1]?.village!==f.village)points.push({x:f.cx,y:f.cy,investigate:true});
-    if(style==='crossing survey')for(const l of this.landmarks||[])if(['bridge','ford','pass'].includes(l.kind))points.push({x:l.x,y:l.y,landmark:true});
+    const explored=this.vision?.exploredFor(s.id),visible=this.vision?.gridFor(s.id);
+    const visits=plan.scoutVisits??={},style=plan.scoutStyle,candidates=[];
+    const {revisit}=scoutingRules(this),nav=terrainSurvey(this);
+    const points=revisit?scoutLeads(this,s,plan,scoutedDistricts(this,s),index):[];
+    for(let y=5;y<this.H-4;y+=8)for(let x=5;x<this.W-4;x+=8)points.push({x:x+.5,y:y+.5});
+    if(plan.uncertainTarget)points.push({...plan.uncertainTarget,interest:78,inspect:!!revisit});
+    if(style==='crossing survey'||this.aiRules.fronts>1&&index===2)
+      for(const l of this.landmarks||[])if(['bridge','ford','pass'].includes(l.kind))points.push({x:l.x,y:l.y,interest:25});
+    const others=revisit?this.group(s.id).filter(u=>u.id!==scout.id&&this.aiTaskOf(u)==='scout'&&u.order?.mode!=='patrol').map(u=>u.order):[];
     for(const p of points){
-      if(!this.isWalkable(p.x,p.y)||ds(p,scout)<16)continue;const tile=this.tileAt(p.x,p.y),i=tile.y*this.W+tile.x;if(visible?.[i])continue;
-      const distance=Math.sqrt(ds(p,scout)),homeDistance=Math.sqrt(ds(p,s.home)),angle=Math.atan2(p.y-s.home.y,p.x-s.home.x),sector=Math.cos(angle-(s.id+index)*2.399963),last=visits[i]??-1e6;
-      const value=(explored?.[i]?0:35)+(p.investigate?60:0)+Math.min(18,(this.time-last)*.05)+(style==='deep probes'?homeDistance*.16:style==='crossing survey'&&p.landmark?25:sector*12)-distance*(style==='deep probes'?.3:style==='cautious survey'?1:.65);
-      candidates.push({point:p,score:value});
+      if(!this.isWalkable(p.x,p.y)||ds(p,scout)<16)continue;
+      const i=nav.index(p);
+      if(i<0||visible?.[i]||p.deep&&explored?.[i])continue;
+      const distance=Math.sqrt(ds(p,scout)),homeDistance=Math.sqrt(ds(p,s.home)),angle=Math.atan2(p.y-s.home.y,p.x-s.home.x);
+      const sector=Math.cos(angle-(s.id+index)*2.399963),elapsed=this.time-(visits[i]??-1e6);
+      if(revisit&&(elapsed<revisit||others.some(q=>ds(q,p)<100)))continue;
+      const priority=(explored?.[i]?0:35)+(p.interest||0)+Math.min(18,elapsed*.05);
+      const value=priority+(style==='deep probes'?homeDistance*.16:sector*12)-
+        distance*(p.deep?.18:style==='deep probes'?.3:style==='cautious survey'?.9:.65);
+      candidates.push({point:p,score:value,index:i});
     }
-    // Rank public geography cheaply, then route only a bounded shortlist.
-    // Large maps must not run a path search for every improving candidate.
+    // Bound the number of A* searches. Candidate ranking uses public terrain
+    // and reports only, including when an enemy gate changes out of sight.
     candidates.sort((a,b)=>b.score-a.score);
-    for(const candidate of candidates.slice(0,8))if(this.navigation.route(scout,candidate.point,this.unitClass(scout)).reachable){best=candidate.point;break;}
-    if(best){const tile=this.tileAt(best.x,best.y);plan.scoutVisits={...visits,[tile.y*this.W+tile.x]:this.time};}
-    return best;
+    for(const candidate of candidates.slice(0,8)){
+      const spot=scoutVantage(this,scout,candidate.point);
+      if(!nav.route(scout,spot,this.unitClass(scout),{maxVisited:revisit?6000:undefined}).reachable)continue;
+      visits[candidate.index]=this.time;
+      return {x:spot.x,y:spot.y};
+    }
+    return null;
   }
   aiFogScouts(s,plan,army,committed,danger=false){
-    const styles={defensive:'border screen',raider:'deep probes',objective:'crossing survey',siege:'cautious survey',mass:'fan sweep'};plan.scoutStyle=this.mode.kingSurvival?'royal reconnaissance':styles[plan.style]||'fan sweep';
-    let scouts=army.filter(u=>this.aiTaskOf(u)==='scout');for(const u of scouts)committed.add(u.id);
+    const styles={defensive:'border screen',raider:'deep probes',objective:'crossing survey',siege:'cautious survey',mass:'fan sweep'};
+    plan.scoutStyle=this.mode.kingSurvival?'royal reconnaissance':styles[plan.style]||'fan sweep';
+    const scouts=army.filter(u=>this.aiTaskOf(u)==='scout');
+    for(const u of scouts)committed.add(u.id);
     if(danger)return;
-    const desired=(plan.style==='defensive'?2:plan.style==='raider'?4:3)+(this.aiRules.fronts>1?1:0);
+    const {extra,revisit}=scoutingRules(this);
+    const desired=Math.max(1,(plan.style==='defensive'?2:plan.style==='raider'?4:3)+extra);
+    const send=(unit,index)=>{
+      const point=this.aiFogScoutGoal(s,plan,unit,index);
+      if(!point)return false;
+      this.aiIssue([unit],point,'move','scout',{surveyAt:this.time,surveyDistance:ds(unit,point)});
+      return true;
+    };
     if(scouts.length<desired&&this.time>=(plan.scoutAt||0)){
-      const candidates=army.filter(u=>!committed.has(u.id)&&u.hp>u.maxHp*.65&&['cavalry','infantry'].includes(this.unitClass(u))&&!['assault','raid','objective','team','pressure','forage','retreat'].includes(this.aiTaskOf(u))).sort((a,b)=>(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||a.id-b.id).slice(0,desired-scouts.length);
+      const candidates=army.filter(u=>!committed.has(u.id)&&!u.onWall&&!u.isKing&&!u.standardAction&&
+        !u.championRegroup&&u.hp>u.maxHp*.65&&['cavalry','infantry'].includes(this.unitClass(u))&&
+        !['assault','raid','objective','team','pressure','forage','retreat','castleGuard','defend'].includes(this.aiTaskOf(u)))
+        .sort((a,b)=>(this.unitClass(a)==='cavalry'?0:1)-(this.unitClass(b)==='cavalry'?0:1)||a.id-b.id).slice(0,desired-scouts.length);
       for(const u of candidates){
-        if(plan.style==='defensive'&&!this.mode.kingSurvival&&this.patrol&&this.unitClass(u)==='cavalry'&&!(plan.uncertainTarget&&scouts.length===0)){const result=this.patrol([u.id],s.id);if(result?.ok&&u.order)u.order.aiTask='scout';else continue;}
-        else{const point=this.aiFogScoutGoal(s,plan,u,scouts.length);if(!point)continue;this.aiIssue([u],point,'move','scout');}
+        const screen=!revisit||!scouts.some(v=>v.order?.mode==='patrol');
+        if(plan.style==='defensive'&&screen&&!this.mode.kingSurvival&&this.patrol&&this.unitClass(u)==='cavalry'&&!(plan.uncertainTarget&&!scouts.length)){
+          const result=this.patrol([u.id],s.id);
+          if(result?.ok&&u.order)u.order.aiTask='scout';else continue;
+        }else if(!send(u,scouts.length))continue;
         committed.add(u.id);scouts.push(u);
-      }plan.scoutAt=this.time+Math.max(8,this.aiRules.review*1.5);
+      }
+      plan.scoutAt=this.time+Math.max(5,this.aiRules.review*1.5);
     }
-    const enemies=this.knownUnits(s.id).filter(u=>u.hp>0&&this.hostile(s.id,u.team));
     for(let i=0;i<scouts.length;i++){
-      const u=scouts[i];if(u.hp<u.maxHp*.4||enemies.filter(e=>ds(e,u)<25).length>=4){this.aiIssue([u],s.home,'move','retreat');continue;}
-      if(u.order?.mode==='patrol')continue;
-      if(ds(u,u.order||u)<2.25||u.order?.mode==='hold'){const point=this.aiFogScoutGoal(s,plan,u,i);if(point)this.aiIssue([u],point,'move','scout');}
+      const u=scouts[i],order=u.order;
+      let nearby=0;
+      this.hash.visit(u.x,u.y,5,e=>{
+        if(e.hp>0&&this.hostile(s.id,e.team)&&ds(e,u)<25&&this.isVisibleTo(s.id,e))nearby++;
+      },s.id);
+      if(u.hp<u.maxHp*(revisit?.58:.4)||nearby>=(revisit?2:4)){
+        this.aiIssue([u],s.home,'move','retreat',{withdrawUntil:this.time+Math.min(12,Math.sqrt(ds(u,s.home))*.6)});
+        continue;
+      }
+      if(order?.mode==='patrol'||order?.mode==='hold'&&order.aiTask==='spearBrace'||this.time<(order?.retryAt||0))continue;
+      const remaining=ds(u,order||u);
+      let stalled=false;
+      if(revisit&&this.time>=(order.surveyAt??0)+8){
+        stalled=remaining>=(order.surveyDistance??Infinity)-1;
+        order.surveyAt=this.time;order.surveyDistance=remaining;
+      }
+      if(stalled||remaining<1||order.mode==='hold'||order.mode==='idle'){
+        if(!send(u,i))order.retryAt=this.time+3;
+      }
     }
     plan.scouting={style:plan.scoutStyle,count:scouts.length};
   }
@@ -3478,7 +3566,10 @@ export class Game {
     this.aiEconomy(s,plan,army,danger);army=this.group(s.id);this.aiHousePower(s,army);if(!army.length)return;
     const committed=new Set(army.filter(u=>u.championRegroup||u.order?.siegeKeep||u.order?.defendId).map(u=>u.id));
     const wounded=army.filter(u=>u.hp<u.maxHp*(u.type==='dragon'?.4:.25)&&this.aiTaskOf(u)!=='retreat');this.aiIssue(wounded,home,'move','retreat');
-    for(const u of army){if(this.aiTaskOf(u)==='retreat'&&u.hp<u.maxHp*.6)committed.add(u.id);else if(this.aiTaskOf(u)==='retreat')this.idle([u.id]);}
+    for(const u of army)if(this.aiTaskOf(u)==='retreat'){
+      if(u.hp<u.maxHp*.6||this.time<(u.order.withdrawUntil||0)&&ds(u,home)>36)committed.add(u.id);
+      else this.idle([u.id]);
+    }
     this.aiGuardCastles(s,plan,army,committed);
     const emergency=this.aiRecallNeeded(s,plan,threatenedKeep,threats,army);
     this.aiFogScouts(s,plan,army,committed,!!threatenedKeep);
@@ -3510,7 +3601,7 @@ export class Game {
     }
     if(!coordinated&&plan.phase==='advance')this.aiAdvanceMission(s,plan,committed);
     if(!coordinated&&plan.phase==='objective')this.aiObjectiveMission(s,plan,committed);
-    this.aiPressureFront(s,plan,army,committed,garrison,!!threatenedKeep);
+    this.aiPressureFront(s,plan,army,committed,garrison,!!threatenedKeep||!!coordinated);
     this.aiObjectiveDefense(s,plan,army,committed);
     sendForagers(this,s,plan,army,committed,garrison,!!threatenedKeep||coordinated);
     if(plan.phase==='regroup'&&this.time>=plan.nextAttackAt)plan.phase='muster';
@@ -3527,10 +3618,7 @@ export class Game {
       else if(!strike.exploit&&flags.length&&(this.mode.flagPriority||plan.style==='objective'||plan.style==='raider'||plan.role==='objective'||this.mode.objectiveGoal||s.gold<150)){
         const flag=chooseFlag(this,s,flags,o=>campaignRoute(this,home,o).cost),force=pool.slice(0,Math.max(plan.min,Math.floor(pool.length*.82)));this.aiIssue(force,flag,'attack','objective');Object.assign(plan,{phase:'objective',objectiveKind:'flag',objectiveId:flag.id,cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time});
       }else if(target){
-        const force=this.aiStrikeCompany(s,plan,pool,target,strike),distance=Math.sqrt(ds(home,target));
-        Object.assign(plan,{phase:'advance',targetId:target.id,targetCastleId:target.castleId??null,targetTeam:target.team,role:plan.role==='counterweight'?'counterweight':target.type!=='keep'?'raider':plan.style==='siege'?'siege':'invader',roleUntil:this.time+this.aiRules.commitment,attackKind:target.type!=='keep'?'raid':'assault',cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time,timeout:70+(plan.targetRoute?.cost||distance)*2.5,stage:'strike'});
-        if(plan.style==='raider'||plan.attackKind==='raid'){const dx=(target.x-home.x)/(distance||1),dy=(target.y-home.y)/(distance||1),side=s.id%2?1:-1,bend=Math.min(14,distance*.2),waypoint=this.navigation.nearestPassable(this.bound({x:home.x+(target.x-home.x)*.58-dy*bend*side,y:home.y+(target.y-home.y)*.58+dx*bend*side})),route=this.navigation.route(home,waypoint,'cavalry');if(route.reachable&&this.navigation.route(waypoint,target,'cavalry').reachable){Object.assign(plan,{waypoint,stage:'flank',stageAt:this.time,flankTimeout:15+route.cost*2.2});this.aiIssue(force,waypoint,'attack','raid',{aiTarget:target.id});}else this.aiIssue(force,target,'attack','raid',{aiTarget:target.id});}
-        else this.aiIssue(force,target,'attack','assault',{aiTarget:target.id});s.assault=this.time;
+        this.aiLaunchStrike(s,plan,target,pool,strike);
       }
     }else if(!coordinated&&!threatenedKeep&&['muster','regroup'].includes(plan.phase)){const strays=available.filter(u=>ds(u,home)>64&&this.aiTaskOf(u)!=='muster');this.aiIssue(strays,home,'move','muster');}
     if(!threatenedKeep){const strays=garrison.filter(u=>ds(u,home)>49&&this.aiTaskOf(u)!=='muster');this.aiIssue(strays,home,'move','muster');}
@@ -3631,7 +3719,7 @@ export class Game {
     const coordinated=activeOrder&&!emergencyDefense;
     if(!coordinated&&plan.phase==='advance')this.aiAdvanceMission(s,plan,committed);
     if(!coordinated&&plan.phase==='objective')this.aiObjectiveMission(s,plan,committed);
-    this.aiPressureFront(s,plan,army,committed,garrison,!!threatenedKeep);
+    this.aiPressureFront(s,plan,army,committed,garrison,!!threatenedKeep||!!coordinated);
     this.aiObjectiveDefense(s,plan,army,committed);
     sendForagers(this,s,plan,army,committed,garrison,!!threatenedKeep||coordinated);
     if(plan.phase==='regroup'&&this.time>=plan.nextAttackAt)plan.phase='muster';
@@ -3662,14 +3750,8 @@ export class Game {
       }else{
         const target=strike.advanced?strike.target:this.aiPreparedTarget(s,plan,this.aiTarget(s,plan),pool);
         if(target){
-          const force=this.aiStrikeCompany(s,plan,pool,target,strike);
-          const distance=Math.sqrt(ds(home,target));Object.assign(plan,{phase:'advance',targetId:target.id,targetCastleId:target.castleId??null,targetTeam:target.team,role:plan.role==='counterweight'?'counterweight':target.type!=='keep'?'raider':plan.style==='siege'?'siege':'invader',roleUntil:this.time+this.aiRules.commitment,attackKind:target.type!=='keep'?'raid':'assault',cohort:force.map(u=>u.id),initialSize:force.length,startedAt:this.time,timeout:70+(plan.targetRoute?.cost||distance)*2.5,stage:'strike'});
-          if(plan.style==='raider'||plan.attackKind==='raid'){
-            const dx=(target.x-home.x)/(distance||1),dy=(target.y-home.y)/(distance||1),side=(s.id%2?1:-1),bend=Math.min(14,distance*.2);
-            const waypoint=this.navigation.nearestPassable(this.bound({x:home.x+(target.x-home.x)*.58-dy*bend*side,y:home.y+(target.y-home.y)*.58+dx*bend*side})),approach=this.navigation.route(home,waypoint,'cavalry');
-            if(approach.reachable&&this.navigation.route(waypoint,target,'cavalry').reachable){Object.assign(plan,{waypoint,stage:'flank',stageAt:this.time,flankTimeout:15+approach.cost*2.2});this.aiIssue(force,waypoint,'attack','raid',{aiTarget:target.id});}else this.aiIssue(force,target,'attack','raid',{aiTarget:target.id});
-          }else this.aiIssue(force,target,'attack','assault',{aiTarget:target.id});
-          s.assault=this.time;this.event(`${s.name}: ${plan.label.toLowerCase()} advances on ${this.teams[target.team].name}.`,s.id);
+          this.aiLaunchStrike(s,plan,target,pool,strike);
+          this.event(`${s.name}: ${plan.label.toLowerCase()} advances on ${this.teams[target.team].name}.`,s.id);
           if(this.mode?.teams&&this.time>=(s.assaultCallAt||0)&&this.teams.some(t=>t.alive&&t.id!==s.id&&this.allied(t.id,s.id))){this.callTeamOrder('assault',target.x,target.y,s.id);s.assaultCallAt=this.time+90;}
         }
       }

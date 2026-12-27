@@ -255,7 +255,13 @@ $('houseChoices').addEventListener('keydown',e=>{
  $('houseChoices').querySelector('.active')?.focus();
 });
 const roleLabels={invader:'Opportunistic invader',counterweight:'Counterweight',expansionist:'Expansionist',raider:'Raider',siege:'Siege commander',defender:'Defender & counterattacker',objective:'Objective commander',rebuild:'Rebuilding'};
-const difficultyDescriptions={relaxed:'Easy · Later, less coordinated plans give you time to prepare.',standard:'Normal · Rivals defend, pursue objectives and exploit clear openings.',veteran:'Hard · Rivals assess developing powers sooner, scout weak fronts and prepare stronger attacks.',warlord:'Warlord · Sustained adaptive pressure, with coordinated fronts when troops and defenses permit. Equal resources and the same fog rules.'};
+const difficultyDescriptions={
+ relaxed:'Easy · Later attacks and smaller scouting parties give you time to prepare.',
+ standard:'Normal · Rivals protect their homes, contest flags and raid nearby farms.',
+ veteran:'Hard · Scouts revisit exposed districts. Raiders compare approaches and pull back from strong defenders.',
+ warlord:'Warlord · Rivals probe defended crossings and coordinate a second front with their main army.',
+ conqueror:'Conqueror · Scouts watch for departing guards. Fast raiders use cover, strike exposed workshops and break off when help arrives. Same gold, supply and fog rules.'
+};
 function updateDifficultyDescription(){$('difficultyDescription').textContent=difficultyDescriptions[$('difficultySelect').value]||difficultyDescriptions.standard;}
 $('difficultySelect').addEventListener('change',updateDifficultyDescription);updateDifficultyDescription();
 const modeDescriptions={conquest:'Conquest · Destroy every enemy castle. Ruins become new strongholds.',bannerfall:'Bannerfall · Reach 5 flag captures, or defeat every enemy castle. Flags grant Royal Guard.',dominion:'Dominion · Unite 65% of the realm after 90 seconds, or eliminate every enemy castle.','defend-king':'Defend the King · Four independent armies, one king each. Lose your king and your army falls. Capture central flags for 12 reinforcements beside your king; a new wave arrives every 45 seconds.','crown-control':'Crown Control · Hold the central crown for 120 cumulative uncontested seconds to win. Contested or empty ground pauses the clock.','blitz-flags':'Blitz Flags · First to 3 flag captures wins. Secure each flag in 10 seconds; captured flags reopen after 12 seconds.'};

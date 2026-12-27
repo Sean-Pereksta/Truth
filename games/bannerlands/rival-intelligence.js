@@ -3,9 +3,30 @@
 const clamp=(n,min=0,max=100)=>Math.max(min,Math.min(max,n));
 const distance2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
 const histories=new WeakMap();
+const sentries=new WeakMap();
+
+// A missing unit could be concealed, dead or elsewhere. Only confirm a
+// departure when scouts can identify the same guard away from its post.
+// Reports contain IDs and times only, never live hostile references.
+function watchGarrison(posts,target,nearby,visible,time){
+  if(!posts||target.remembered)return 0;
+  let post=posts.get(target.id);
+  if(!post||post.team!==target.team){
+    post={team:target.team,guards:new Map()};posts.set(target.id,post);
+  }
+  for(const id of nearby)post.guards.set(id,time);
+  let away=0;
+  for(const [id,at] of post.guards){
+    if(time-at>24){post.guards.delete(id);continue;}
+    const guard=visible.get(id);
+    if(guard&&guard.hp>0&&distance2(target,guard)>=13**2)away++;
+  }
+  post.seen=time;
+  return away>=3&&away>=post.guards.size*.4?away:0;
+}
 const routeSurveys=new WeakMap();
 const terrainSurveys=new WeakMap();
-function terrainSurvey(game){
+export function terrainSurvey(game){
   if(!game.fortObstacles)return game.navigation;
   // Strategic planning sees the public terrain even when a hidden faction has
   // shut its gates. Only on contact can the army respond to a real obstruction.
@@ -101,6 +122,12 @@ export function evaluateRivals(game,teamOrState,plan={}){
   const units=fog&&game.vision?.campaignUnits?game.vision.campaignUnits(team).map(u=>observed.get(u.id)||u):visible;
   const buildings=game.knownBuildings(team).map(b=>!fog||game.allied(team,b.team)||b.remembered?b:Object.freeze({...game.vision.buildingSnapshot(b),remembered:false}));
   const territory=fog?game.vision.campaignTerritory(team):game.teams.map(t=>t.tiles||0),events=visibleEvents(game,team,game.knownCastleSites(team),territory);
+  let posts;
+  if(game.config.difficulty==='conqueror'){
+    posts=sentries.get(state);
+    if(!posts){posts=new Map();sentries.set(state,posts);}
+    for(const [id,p] of posts)if(time-p.seen>24)posts.delete(id);
+  }
   const powerById=new Map(),crossingRisk=new Map(),enemyBuckets=new Map();
   for(let index=0;index<units.length;index++){const u=units[index];if(u.hp<=0)continue;const power=observedStrength(game,u)*confidence(u,time,true);powerById.set(u.id,power);if(game.hostile(team,u.team)){const key=Math.floor(u.x/6)+','+Math.floor(u.y/6);let bucket=enemyBuckets.get(key);if(!bucket){bucket=[];enemyBuckets.set(key,bucket);}bucket.push({unit:u,index,power});}}
   const power=u=>powerById.get(u.id)??0;
@@ -143,10 +170,11 @@ export function evaluateRivals(game,teamOrState,plan={}){
       const production=target.type!=='keep';
       if(production&&!game.productionUnit(target))continue;
       const route=campaignRoute(game,state.home,target,movement);if(!route.reachable)continue;
+      const nearby=posts&&!target.remembered?[]:null;
       let guards=0,reserves=0;
       for(const ally of game.teams)if(game.allied(opponent.id,ally.id))for(const u of byTeam[ally.id].units){
         const d=distance2(u,target);
-        if(d<100)guards+=power(u);
+        if(d<100){guards+=power(u);if(nearby&&!u.remembered)nearby.push(u.id);}
         else if(d<15**2)reserves+=power(u)*(225-d)/125;
       }
       const towers=forts.filter(b=>b.type==='tower'&&game.allied(opponent.id,b.team)&&distance2(b,target)<81).reduce((n,b)=>n+confidence(b,time),0);
@@ -160,7 +188,8 @@ export function evaluateRivals(game,teamOrState,plan={}){
       const costRisk=clamp(travelRisk+expectedResistance/Math.max(12,availableStrength)*36+defenseLoad+immediateDanger*.15);
       const feasible=availableStrength>=Math.max(8,expectedResistance*.9)&&costRisk<80;
       const invasionOpportunity=clamp(62+(availableStrength-expectedResistance)/Math.max(16,availableStrength)*34-travelRisk*.65-defenseLoad*.5-immediateDanger*.2+(production&&plan.style==='raider'?10:0)-(1-targetConfidence)*16);
-      const entry={team:opponent.id,target,route,guards,reserves,towers,expectedResistance,costRisk,invasionOpportunity,confidence:targetConfidence,feasible};targets.push(entry);
+      const departed=watchGarrison(posts,target,nearby,observed,time);
+      const entry={team:opponent.id,target,route,guards,reserves,towers,expectedResistance,costRisk,invasionOpportunity,confidence:targetConfidence,feasible,departed};targets.push(entry);
       if(fog&&(target.remembered||expectedResistance>availableStrength*.8))scoutTargets.push({x:target.x,y:target.y,team:opponent.id,targetId:target.id,priority:strategicThreat+(1-targetConfidence)*25,confidence:targetConfidence});
     }
     targets.sort((a,b)=>b.invasionOpportunity-a.invasionOpportunity||a.target.id-b.target.id);
