@@ -419,6 +419,17 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   if(hero&&camera.view?.enabled)camera.clearViewOffset()
   if(!g.view?.shake&&g.view)c.shake=0
   if(c.shake>.001){camera.position.y+=Math.sin(t*83)*c.shake;c.shake*=Math.exp(-dt*6)}
+  // Bridge the dismount to the regular follow view, with immediate
+  // priority for first person, weapons and reduced motion.
+  if(hero&&(ceremony||climb||hero.swing||hero.swimming?.climbing)&&!c.first&&g.view?.bob!==false){
+   shotOrigin.copy(camera.position);shotAngle.copy(camera.quaternion)
+   lastVault=t;lastVaultActor=hero
+  }else if(hero&&hero===lastVaultActor&&t-lastVault<.32&&!c.first&&!hero.aiming&&!hero.mount&&!hero.attack&&
+    !hero.launch&&!hero.swimming&&camera.position.distanceToSquared(shotOrigin)<88){
+   const weight=1-T.MathUtils.smoothstep(t-lastVault,0,.32)
+   camera.position.lerp(shotOrigin,weight)
+   camera.quaternion.slerp(shotAngle,weight)
+  }else lastVaultActor=null
   sea.update(camera,t,g.weather,g.day,near,!hero&&f.role==='citadel'?f:null,f,g.view?.flash!==false)
   salvage(camera,free?{x:free.x,z:free.z,deck:free.y||0}:focus,g)
   smallArms(g,dt,camera,hero)
@@ -434,17 +445,6 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    shells.instanceMatrix.needsUpdate=true
   }
   drawSight(scene,g,hero,c)
-  // Bridge the dismount to the regular follow view, with immediate
-  // priority for first person, weapons and reduced motion.
-  if(hero&&(ceremony||climb||hero.swing||hero.swimming?.climbing)&&!c.first&&g.view?.bob!==false){
-   shotOrigin.copy(camera.position);shotAngle.copy(camera.quaternion)
-   lastVault=t;lastVaultActor=hero
-  }else if(hero&&hero===lastVaultActor&&t-lastVault<.32&&!c.first&&!hero.aiming&&!hero.mount&&!hero.attack&&
-    !hero.launch&&!hero.swimming&&camera.position.distanceToSquared(shotOrigin)<88){
-   const weight=1-T.MathUtils.smoothstep(t-lastVault,0,.32)
-   camera.position.lerp(shotOrigin,weight)
-   camera.quaternion.slerp(shotAngle,weight)
-  }else lastVaultActor=null
   if(optic&&crew.has(hero))crew.get(hero).visible=false
   firstPersonWeapon(camera,scene,c.first&&!ceremony&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
   fx.update(dt,t,near,camera)

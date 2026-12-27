@@ -1,3 +1,4 @@
+import {wetSand} from './surf.js'
 import {harborNormals,joinDamage} from './harbor-mesh.js'
 import {addSites,waterfront} from './worksites.js'
 import {caldera,chimneys} from './caldera.js'
@@ -137,7 +138,7 @@ function material(town){
     mat.userData.shared=true;
     return mat;
   };
-  groundMaterial=surface(bytes,S);
+  groundMaterial=wetSand(surface(bytes,S));
   townMaterial=surface(new Uint8Array(atlas.buffer),2*S);
   return town?townMaterial:groundMaterial;
 }
