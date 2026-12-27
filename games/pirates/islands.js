@@ -153,7 +153,10 @@ function tint(c){
 }
 class Batch {
   index=[];count=0;
-  constructor(capacity=128){
+  constructor(capacity=128,trim=false){
+    // Detail like window frames shares the draw and vertex buffers.
+    // Pack fine faces last so zoom only changes the draw range.
+    this.fine=trim?[]:null
     this.pos=new Float32Array(3*capacity)
     this.col=new Float32Array(3*capacity)
     this.uv=new Float32Array(2*capacity)
@@ -174,24 +177,35 @@ class Batch {
     this.uv[n*2]=u;this.uv[n*2+1]=v
     return n
   }
-  face(a,b,c,d,t,s=1){
+  face(a,b,c,d,t,s=1,fine=false){
+    const index=fine&&this.fine||this.index
     const slot=wood.has(t)?1:t===0xc8b495?2:tile.has(t)?3:0;
     const u=(slot%2)*.5+.005,v=(slot>>1)*.5+.005;
     const vert=slot===1 && abs(c[1]-b[1])>abs(b[0]-a[0])+abs(b[2]-a[2]);
     const color=tint(t)
     const i=this.v(a[0],a[1],a[2],color,s*.91,u,v);
     this.v(b[0],b[1],b[2],color,s*.91,u+(vert?0:.49),v+(vert?.49:0));this.v(c[0],c[1],c[2],color,s,u+.49,v+.49);
-    this.index.push(i,i+1,i+2);
-    if(d){this.v(d[0],d[1],d[2],color,s,u+(vert?.49:0),v+(vert?0:.49));this.index.push(i,i+2,i+3)}
+    index.push(i,i+1,i+2);
+    if(d){this.v(d[0],d[1],d[2],color,s,u+(vert?.49:0),v+(vert?0:.49));index.push(i,i+2,i+3)}
+  }
+  flag(a,b,c,d,color){
+    // Track only the cloth faces that belong to the owner of the island.
+    this.flags??=[]
+    this.flags.push([this.count,d?4:3])
+    this.face(a,b,c,d,color)
   }
   box(x,y,z,w,h,d,t){
     const l=x-w/2,r=x+w/2,b=y-h/2,u=y+h/2,n=z-d/2,f=z+d/2;
-    this.face([l,b,f],[r,b,f],[r,u,f],[l,u,f],t);
-    this.face([r,b,n],[l,b,n],[l,u,n],[r,u,n],t);
-    this.face([r,b,f],[r,b,n],[r,u,n],[r,u,f],t,.89);
-    this.face([l,b,n],[l,b,f],[l,u,f],[l,u,n],t,.89);
-    this.face([l,u,f],[r,u,f],[r,u,n],[l,u,n],t,1.08);
-    this.face([r,b,f],[l,b,f],[l,b,n],[r,b,n],t,.65);
+    // Retain broad faces and the colours of shutters, planks and trim.
+    // Only their narrow edges (or a tiny bud) disappear across the bay.
+    const post=max(w,h,d)>1.9&&((w<.24&&h<.24)||(w<.24&&d<.24)||(h<.24&&d<.24))
+    const X=!post&&w<.24,Y=!post&&h<.24,Z=!post&&d<.24
+    this.face([l,b,f],[r,b,f],[r,u,f],[l,u,f],t,1,X||Y);
+    this.face([r,b,n],[l,b,n],[l,u,n],[r,u,n],t,1,X||Y);
+    this.face([r,b,f],[r,b,n],[r,u,n],[r,u,f],t,.89,Y||Z);
+    this.face([l,b,n],[l,b,f],[l,u,f],[l,u,n],t,.89,Y||Z);
+    this.face([l,u,f],[r,u,f],[r,u,n],[l,u,n],t,1.08,X||Z);
+    this.face([r,b,f],[l,b,f],[l,b,n],[r,b,n],t,.65,X||Z);
   }
   tube(a,b,r,R,c,n=6) {
     const Y=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
@@ -210,12 +224,19 @@ class Batch {
   }
   *assemble(crags=false){
     const g=new T.BufferGeometry()
+    if(this.flags)g.userData.flags=this.flags
     for(const [name,array,width] of [['position',this.pos,3],['color',this.col,3],['uv',this.uv,2]]){
       const length=this.count*width
       g.setAttribute(name,new T.BufferAttribute(array.length===length?array:array.slice(0,length),width))
       if(length>65536)yield
     }
-    const ids=this.count>=65535?new Uint32Array(this.index):new Uint16Array(this.index)
+    const Index=this.count>=65535?Uint32Array:Uint16Array
+    const ids=new Index(this.index.length+(this.fine?.length||0))
+    ids.set(this.index)
+    if(this.fine?.length){
+      ids.set(this.fine,this.index.length)
+      g.userData.coarse=this.index.length
+    }
     g.setIndex(new T.BufferAttribute(ids,1))
     yield* harborNormals(g)
     if(!crags)return g
@@ -251,7 +272,7 @@ function pennant(p,detail,town){
     for(let i=0;i<5;i++){
       const a=i/5,b=(i+1)/5;
       const pt=(f,d)=>[x+w*f,y+h-d*w+sin(f*4)*.21,z+.45*sin(f*5)];
-      face(pt(a,.53),pt(b,.53),pt(b,.03),pt(a,.03),p.color??0xb7342d);
+      town.flag(pt(a,.53),pt(b,.53),pt(b,.03),pt(a,.03),p.color??0xb7342d);
       if(detail)face(pt(a,.53),pt(b,.53),pt(b,.48),pt(a,.48),gold);
     }
   }
@@ -397,11 +418,31 @@ function finish(steps){
   do part=steps.next();while(!part.done)
   return part.value
 }
+function repaintFlags(mesh,color){
+  const g=mesh?.geometry
+  if(!g?.userData.flags)return
+  const c=tint(color),attr=g.attributes.color
+  for(const [start,count] of g.userData.flags){
+    for(let j=0;j<count;j++){
+      const shade=j<2?.91:1
+      attr.setXYZ(start+j,c.r*shade,c.g*shade,c.b*shade)
+    }
+    attr.addUpdateRange(3*start,3*count)
+  }
+  attr.needsUpdate=true
+}
+function keepPlan(p){
+  const intact=p.fort>0
+  return {intact,wall:p.r*.28-3.1,base:3.45,h:intact?5.9+p.level*.54:2.15}
+}
 export function refreshIsland(root,p){
   const state=districts.get(root)
-  if(state.blocked){
-    indexTown(p,state.blocked)
-    state.blocked=null
+  if(state.detail&&state.intact!==(p.fort>0)){
+    const {intact,wall,base,h}=keepPlan(p),boxes=state.blocked.slice()
+    boxes.push([0,wall,1.32,1.82,base+h,'stone'])
+    if(intact)boxes.push([0,wall-4,5.82,3.32,base+h*1.49,'stone'])
+    indexTown(p,boxes)
+    state.intact=intact
   }
   const job=state.detail&&p.yard?.[0]
   const stage=job?job.kind*8+Math.ceil(6*(1-job.left/job.duration)):-1
@@ -412,6 +453,26 @@ export function refreshIsland(root,p){
     state.stage=stage
   }
   if(state.revision!==p.townRevision)finish(districtSteps(root,p,state))
+  if(state.color!==p.color){
+    for(const m of [state.townMesh,state.district,state.buildings])repaintFlags(m,p.color)
+    root.userData.colors.material.color.setHex(p.color)
+    state.color=p.color
+  }
+}
+// Distance is from the final camera to the nearest coast, not from
+// the flagship. Moving ashore or using a scope restores all fine faces.
+export function frameIsland(root,p,camera,pixels=720){
+  const state=districts.get(root)
+  if(!state?.detail)return
+  const dx=camera.position.x-p.x,dz=camera.position.z-p.z
+  const magnification=max(1,pixels/800)*max(1,56/camera.fov)
+  const threshold=p.r*1.14+(state.distant?149:171)*magnification
+  state.distant=dx*dx+dz*dz>threshold*threshold
+  const select=({geometry:g})=>{
+    g.setDrawRange(0,state.distant?g.userData.coarse??Infinity:Infinity)
+  }
+  select(state.townMesh)
+  if(state.district)select(state.district)
 }
 function* districtSteps(root,p,state){
   state.revision=p.townRevision
@@ -424,7 +485,7 @@ function* districtSteps(root,p,state){
     else sites+=l.site+'-'+l.stage+'-'+wear+';'
   }
   if(state.facade!==facade){
-    const batch=new Batch(state.detail?32768:2048)
+    const batch=new Batch(state.detail?32768:2048,state.detail)
     const flues=yield* houses(p,state.detail,batch,lots)
     yield
     if(state.district){
@@ -464,7 +525,7 @@ export function makeIsland(p,detail){
   return root
 }
 function* islandSteps(p,detail){
-  const root=new T.Group(),coast=new Batch(detail?(N+1)**2:529),town=new Batch(detail?98304:8192),blocked=[];
+  const root=new T.Group(),coast=new Batch(detail?(N+1)**2:529),town=new Batch(detail?98304:8192,detail),blocked=[];
   const rng=random(p.id), r=p.r, n=detail?N:22, step=r*2.28/n;
   const palette=[
     [0x7eaf40,0x998b83,0xffdfa2],[0x798644,0x4e3d42,0x76666a],
@@ -544,18 +605,7 @@ function* islandSteps(p,detail){
   dock(p,town,detail)
   yield
   const flag=pennant(p,detail,town)
-  // A central keep, two gun towers and a flagged governor's hall.
-  const gateZ=.28*r-1.7, base=3.45, intact=p.fort>0, h=intact?5.9+p.level*.54:2.15;
-  const wall=gateZ-1.4;
-  box(0,base+h*.5,wall,2,h,3,stone);block(0,wall,2,3,base+h,'stone');
-  if(intact){
-    box(0,base+h*.25,wall-4,11,h*.52,6,stone);
-    box(0,base+h,wall-4,11,h*.98,6,cream);
-    box(0,base+h*1.49,wall-4,11.7,.5,6.8,0xaf4b32);
-    block(0,wall-4,11,6,base+h*1.49,'stone');
-    for(let i=-2;i<=2;i++)box(i*2,base+h*1.23,wall-1,.84,1.58,.17,iron);
-  }
-  flag(0,base+(intact?h*1.49:h),wall-3,7);
+  const gateZ=.28*r-1.7,base=3.45;
   box(0,base+1.93,gateZ+.13,4.45,4,.28,tar);
   if(detail){
     for(let i=-3;i<=3;i++)box(i*.52,base+1.7,gateZ+.3,.48,3.4,.16,oak);
@@ -590,7 +640,9 @@ function* islandSteps(p,detail){
       const a=i*.72,b=a+.72;
       tube(line(a),line(b),.028,.028,tar,3);
       const mid=line(a+.35);mid[1]-=.78;
-      face(line(a+.085),line(b-.085),mid,null,[gold,p.color,cream,0xb83f2a][(i+8)%4]);
+      const dye=(i+8)%4
+      if(dye===1)town.flag(line(a+.085),line(b-.085),mid,null,p.color)
+      else face(line(a+.085),line(b-.085),mid,null,[gold,0,cream,0xb83f2a][dye]);
     }
     for(let z=r*.31,j=0;z<r*.62;z+=1.12,j++){
       for(let i=-2;i<=2;i++){
@@ -639,7 +691,7 @@ function* islandSteps(p,detail){
           const edge=(u,s,f)=>pt(u,s*width*(.061+sin(u*3.13))*f,.267*f)
           for(const s of [-1,1]){
             face(pt(a,0,0),pt(b,0,0),edge(b,s,1.09),edge(a,s,.84),color,s>0?1.12:.78)
-            if(j>0&&j<4)face(edge(a-.01,s,.7),edge(a+.053,s,1.13),edge(b-.018,s,1.27),null,color,1.14)
+            if(j>0&&j<4)face(edge(a-.01,s,.7),edge(a+.053,s,1.13),edge(b-.018,s,1.27),null,color,1.14,true)
           }
         }
       } else face(pt(.03,0,0),pt(.46,-.88,.2),pt(1,0,0),pt(.46,.88,.2),color);
@@ -796,8 +848,8 @@ function* islandSteps(p,detail){
   banner.userData.top=banner.position.y;
   if(p.id===3)caldera(p,root,town,detail)
   yield
-  yield* town.attach(root,true)
-  const state={detail,blocked:detail?blocked:null}
+  const townMesh=yield* town.attach(root,true)
+  const state={detail,townMesh,blocked:detail?blocked:null}
   districts.set(root,state)
   yield
   yield* districtSteps(root,p,state)
@@ -805,11 +857,28 @@ function* islandSteps(p,detail){
 }
 
 
+// Include the keep in the wall batch so disabling the fort only changes
+// this building and the gun positions. The gate and quay stay in the town.
+function keep(p,detail,town){
+  const {intact,wall,base,h}=keepPlan(p)
+  const box=town.box.bind(town),stone=0xc8b495,cream=0xffefcb,iron=0x282c31
+  box(0,base+h*.5,wall,2,h,3,stone)
+  if(intact){
+    box(0,base+h*.25,wall-4,11,h*.52,6,stone)
+    box(0,base+h,wall-4,11,h*.98,6,cream)
+    box(0,base+h*1.49,wall-4,11.7,.5,6.8,0xaf4b32)
+    for(let i=-2;i<=2;i++)box(i*2,base+h*1.23,wall-1,.84,1.58,.17,iron)
+  }
+  pennant(p,detail,town)(0,base+(intact?h*1.49:h),wall-3,7)
+}
+
 // The main curtain stays in one draw. When a column changes, retire
 // only its old triangle span. Group the affected columns in one patch.
 const curtains=new WeakMap()
 function condition(p,c){
-  let key=''
+  if(!c)return (p.fort>0)+'/'+p.color
+  let key=c.gun||c.signal?(p.fort>0)+'/':''
+  if(c.signal||c.outer)key+=p.color+'/'
   for(let i=0;i<c.rows;i++)key+=integrity(p,c,i)+'/'
   return key
 }
@@ -817,9 +886,9 @@ export function ramparts(p,detail){
   return finish(wallSteps(p,detail))
 }
 function* wallSteps(p,detail){
-  const revision=p.wallRevision
   const root=new T.Group(),town=new Batch(detail?32768:2048),columns=[]
-  for(const c of works(p)){
+  // The keep has no individual courses. Treat it as a single patch.
+  for(const c of [...works(p),null]){
     yield
     const start=town.index.length
     wallColumn(p,detail,town,c)
@@ -827,13 +896,18 @@ function* wallSteps(p,detail){
   }
   const mesh=yield* town.attach(root,true)
   mesh.name='Curtain wall'
-  curtains.set(root,{columns,mesh,detail,revision})
+  // The first refresh also catches hits or a transfer of ownership
+  // while the incoming wall was being streamed in the background.
+  curtains.set(root,{columns,mesh,detail})
   return root
 }
 export function refreshRamparts(root,p){
   const wall=curtains.get(root)
-  if(wall.revision===p.wallRevision)return
+  const intact=p.fort>0
+  if(wall.revision===p.wallRevision&&wall.intact===intact&&wall.color===p.color)return
   wall.revision=p.wallRevision
+  wall.intact=intact
+  wall.color=p.color
   const index=wall.mesh.geometry.index
   let rebuild=false
   for(const part of wall.columns){
@@ -866,6 +940,7 @@ export function refreshRamparts(root,p){
   }
 }
 function wallColumn(p,detail,town,c){
+  if(!c)return keep(p,detail,town)
   const box=town.box.bind(town),tube=town.tube.bind(town)
   const oak=0x835132,tar=0x452c22,iron=0x282c31,gold=0xedb756,stone=0xc8b495
   // Rusticated courses, darker footings, lime joints and exposed rubble.

@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newGame} from './voyage.js'
-import {makeIsland,ramparts,refreshIsland,refreshRamparts,townLots} from './islands.js'
+import {makeIsland,ramparts,refreshIsland,refreshRamparts,townLots,frameIsland,buildingAt,ground} from './islands.js'
 import {works} from './fort.js'
 import {startBuilding,buildingStep} from './development.js'
-import {harborStream} from './harbor-stream.js'
+import {harborKey,harborStream} from './harbor-stream.js'
 
 function shore(){
  const g=newGame(),p=g.ports[0]
@@ -51,6 +51,33 @@ test('Harbor work updates just the relevant meshes and keeps collision lots curr
  assert.notEqual(part(root,'Harbor district'),houses)
  assert.equal(root.children[0],ground)
 })
+test('Fine edges return on zoom, approach and a second view without rebuilding the port',()=>{
+ const {p}=shore(),root=makeIsland(p,1)
+ const camera={position:{x:p.x,z:p.z+p.r+290},fov:56}
+ const town=root.children.filter(m=>m.geometry?.userData.coarse!=null)
+ assert.equal(town.length,2)
+ const initial=town.map(m=>m.geometry.index)
+ for(const [fov,d,far] of [[56,290,true],[7,290,false],[56,290,true],[56,18,false]]){
+  camera.fov=fov;camera.position.z=p.z+p.r+d
+  frameIsland(root,p,camera,720)
+  for(const [i,m] of town.entries()){
+   const g=m.geometry,count=g.drawRange.count
+   assert.equal(g.index,initial[i])
+   assert.ok(g.userData.coarse>0&&g.userData.coarse<g.index.count)
+   assert.equal(count,far?g.userData.coarse:Infinity)
+   assert.equal(g.userData.coarse%3,0)
+  }
+ }
+ const house=townLots(p).find(l=>l.kind==='timber')
+ p.buildingDamage={[house.key]:house.hp};p.townRevision++
+ refreshIsland(root,p)
+ camera.position.z=p.z+p.r+290
+ frameIsland(root,p,camera)
+ const changed=part(root,'Harbor district').geometry
+ assert.ok(changed.drawRange.count<changed.index.count)
+ frameIsland(root,p,camera,2160)
+ assert.equal(changed.drawRange.count,Infinity)
+})
 function triangles(group){
  let count=0
  for(const mesh of group.children){
@@ -77,6 +104,37 @@ test('Successive hits, collapse and repairs match the intact wall builder in at 
  refreshRamparts(wall,p)
  assert.equal(triangles(wall),triangles(ramparts(p,1)))
 })
+test('Falling, repaired and captured forts change the keep, batteries, collision and cloth in place',()=>{
+ const {p}=shore()
+ const root=makeIsland(p,1),wall=ramparts(p,1),key=harborKey(p,1)
+ const original=root.children.slice(),originalWall=wall.children[0]
+ const z=p.r*.28-7.1
+ assert.equal(buildingAt(p,2,z,8),'stone')
+ assert.equal(ground(p,2,z),null)
+ const cloth=r=>r.children.filter(m=>m.geometry?.userData.flags).map(m=>{
+  const {userData,attributes}=m.geometry
+  return userData.flags.flatMap(([start,n])=>Array.from(attributes.color.array.slice(start*3,(start+n)*3)))
+ })
+ assert.ok(cloth(root).length>=2)
+ for(const [fort,color] of [[0,p.color],[35,0x267148],[100,0x922513],[0,0x9018ae]]){
+  // No wallRevision bump on a policy repair or a change of allegiance.
+  Object.assign(p,{fort,color})
+  refreshIsland(root,p);refreshRamparts(wall,p)
+  assert.equal(harborKey(p,1),key)
+  assert.equal(root.children.length,original.length)
+  assert.ok(original.every(m=>m.parent===root))
+  assert.equal(originalWall,wall.children[0])
+  assert.ok(wall.children.length<=2)
+  assert.equal(buildingAt(p,2,z,8),fort?'stone':undefined)
+  if(!fort)assert.ok(ground(p,2,z)!=null)
+  assert.equal(root.userData.colors.material.color.getHex(),color)
+  assert.deepEqual(cloth(root),cloth(makeIsland({...p},1)))
+  assert.equal(triangles(wall),triangles(ramparts(p,1)))
+  const patch=wall.children[1]
+  refreshIsland(root,p);refreshRamparts(wall,p)
+  assert.equal(wall.children[1],patch)
+ }
+})
 test('Approach builds stay private, apply late shipyard and wall changes, and reject a stale island',()=>{
  const {p}=shore(),stream=harborStream()
  const approach=d=>{stream.begin({x:p.x,z:p.z+d});stream.plan(p,d,0,960)}
@@ -88,9 +146,12 @@ test('Approach builds stay private, apply late shipyard and wall changes, and re
  assert.equal(JSON.stringify(p),initial)
  p.yard=[{kind:4,duration:60,left:14}]
  p.masonry={'0/0':26};p.wallRevision=1
+ p.fort=0;p.color=0x34a28b
  const {root,wall}=stream.take(p,1)
  refreshIsland(root,p);refreshRamparts(wall,p)
  assert.ok(part(root,'Shipyard'))
+ assert.equal(root.userData.colors.material.color.getHex(),p.color)
+ assert.equal(buildingAt(p,2,p.r*.28-7.1,8),undefined)
  assert.equal(triangles(wall),triangles(ramparts(p,1)))
  approach(510);stream.advance(Infinity)
  p.level++

@@ -29,6 +29,7 @@ export function outcrop(t,x,y,z,w,h,d,col,k=7,island){
 function crown(t,x,y,z,w,h,d,color,angle,k){
  // Offset a rounded cap over a tucked-in, self-shadowed skirt. Angle
  // each facet separately so the sun catches the edges in broad patches.
+ const fine=w<.36
  const base=[x,y-h*.86,z]
  const top=[x+.25*w*cos(angle),y+h,z+.2*d*sin(angle)]
  const ring=[],cap=[]
@@ -40,9 +41,9 @@ function crown(t,x,y,z,w,h,d,color,angle,k){
  for(let i=0;i<k;i++){
   const j=(i+1)%k
   const tint=.88+.18*cos(tau*i/k+angle)+.106*sin(i*1.93+x)
-  t.face(base,ring[i],ring[j],null,color,tint*.55)
-  t.face(ring[j],ring[i],cap[i],cap[j],color,tint*.87)
-  t.face(cap[j],cap[i],top,null,color,tint*1.38)
+  t.face(base,ring[i],ring[j],null,color,tint*.55,fine)
+  t.face(ring[j],ring[i],cap[i],cap[j],color,tint*.87,fine)
+  t.face(cap[j],cap[i],top,null,color,tint*1.38,fine)
  }
 }
 export function thicket(t,x,y,z,w,detail,flower=0){

@@ -53,13 +53,28 @@ for(let i=0;i<18;i++){
   if(i%3===2){buildingStep(p,80);draw()}
  }
 }
+for(let i=0;i<6;i++){
+ // Surrender, repair and changes of allegiance are independent of masonry.
+ p.fort=i%2?100:0
+ draw('fort')
+ p.color=i%2?0x922513:0x267148
+ draw('capture')
+}
 for(let i=0;i<24;i++){
  // Typical boundary jitter while turning at the marked approach.
  f.z=p.z+365+(i%2?3:-3)
  draw('boundary')
 }
+// Approach a busy port, then cross the detail boundary at speed.
+f.z=p.z+584
+for(let i=0;i<12;i++)draw()
+for(let i=1;i<=320;i++){
+ f.z=p.z+584-(584-206)*i/320
+ draw('approach')
+}
+console.log('event frames meanMs p95Ms worstMs')
 for(const [label,list] of Object.entries(stats)){
  list.sort((a,b)=>a-b)
  const mean=list.reduce((a,b)=>a+b,0)/list.length
- console.log(label,list.length,mean.toFixed(3),list[Math.floor(list.length*.95)].toFixed(3))
+ console.log(label,list.length,mean.toFixed(3),list[Math.floor(list.length*.95)].toFixed(3),list.at(-1).toFixed(3))
 }

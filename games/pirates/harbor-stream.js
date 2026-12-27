@@ -3,7 +3,7 @@ import {prepareIsland} from './islands.js'
 // Build the next model a little at a time as a ship sails toward a
 // detail boundary. Keep the last complete model visible until the next
 // one is ready. A teleport or an occupied island always takes priority.
-export const harborKey=(p,detail)=>[detail,p.level,p.color,p.fort>0,p.r,p.region].join()
+export const harborKey=(p,detail)=>[detail,p.level,p.r,p.region].join()
 export function harborStream(){
  const queue=new Map()
  let x,z,dx,dz,frame=0
