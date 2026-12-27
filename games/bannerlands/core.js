@@ -511,19 +511,44 @@ export class Game {
       // A broad, center-facing mustering field keeps troops outside the capital.
       // Every point stays inside a six-cell reservation; adjacent enemy
       // reservations have at least twelve completely empty cells between them.
+      const yards=this.buildings.filter(b=>b.team===t);
       const accept=slot=>{
         if(slot.x<1.4||slot.y<1.4||slot.x>this.W-1.4||slot.y>this.H-1.4||ds(slot,home)>36||!this.isWalkable(slot.x,slot.y))return;
         if(this.buildings.some(b=>ds(b,slot)<(this.buildingRadius(b)+.46)**2))return;
         if(this.units.some(u=>ds(u,slot)<(u.team===t?.5:12)**2))return;
+        // Leave the gate and the doorways readable. In the isometric
+        // projection even a unit outside the building can stand in front
+        // of its entrance, or disappear behind a roof.
+        if(slot.forward!=null&&yards.some(b=>{
+          const x=slot.x-b.x,y=slot.y-b.y,keep=b.type==='keep';
+          return Math.abs(x-y)<(keep?1.3:.88)&&x+y>(keep?-3.55:-2.55)&&x+y<(keep?4.05:2.95);
+        }))return;
         if(slots.some(p=>ds(p,slot)<.48**2))return;slots.push(slot);
       };
-      for(let row=0;row<22&&slots.length<composition.length;row++)for(let col=0;col<24&&slots.length<composition.length;col++){
-        const lateral=(Math.floor(col/2)+.5)*.62*(col%2===0?1:-1),forward=5.2-row*.62;
-        accept({x:home.x+fx*forward+sideX*lateral,y:home.y+fy*forward+sideY*lateral});
+      // Offset alternate ranks by half a file. Units in the second rank
+      // show between the front soldiers at the isometric camera angle.
+      for(let row=0;row<16&&slots.length<composition.length;row++)for(let col=0;col<17&&slots.length<composition.length;col++){
+        const file=row%2?Math.floor(col/2)+.5:Math.ceil(col/2);
+        const lateral=file*.81*(col%2===0?1:-1),forward=5.56-row*.9;
+        accept({x:home.x+fx*forward+sideX*lateral,y:home.y+fy*forward+sideY*lateral,lateral,forward});
       }
       // Deterministic fallback makes malformed or future placement changes safe.
       if(slots.length<composition.length)for(let yy=-11;yy<=11;yy++)for(let xx=-11;xx<=11;xx++)accept({x:home.x+xx*.5,y:home.y+yy*.5});
       if(slots.length<composition.length)throw new Error('The map could not reserve a safe opening army field.');
+      // Mounts need a clear run-up. Give them four files on each flank
+      // while preserving recruitment order and the seeded troop roster.
+      if(composition.includes('cavalry')){
+        const field=slots.slice(1,composition.length),wings=[];
+        for(const side of [-1,1]){
+          const outboard=field.filter(p=>p.lateral*side>0&&p.forward>0);
+          outboard.sort((a,b)=>side*(b.lateral-a.lateral)||b.forward-a.forward);
+          wings.push(...outboard.slice(0,4));
+        }
+        if(wings.length===8){
+          const riders=new Set(wings),foot=field.filter(p=>!riders.has(p));
+          for(let i=1;i<composition.length;i++)slots[i]=composition[i]==='cavalry'?wings.shift():foot.shift();
+        }
+      }
       for(let i=0;i<composition.length;i++){
         const slot=slots[i],u=this.addUnit(t,composition[i],slot.x,slot.y);this.idle([u.id]);
         if(this.mode.kingSurvival&&u.type==='hero'){u.isKing=true;u.maxHp*=1.5;u.hp=u.maxHp;this.teams[t].kingId=u.id;this.hold([u.id]);}

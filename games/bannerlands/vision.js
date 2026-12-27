@@ -127,9 +127,7 @@ export class WarVision {
         // death or movement elsewhere cannot update the observation.
         if(g.time-memory.lastSeen>120||visible(memory)&&(!current||!visible(current)||g.teams[current.team]?.alliance===alliance))data.units.delete(id);
       }
-      for(const u of units.values())if(g.teams[u.team]?.alliance!==alliance&&visible(u))data.units.set(u.id,this.unitSnapshot(u));
       for(const [id,memory]of data.buildings)if(visible(memory)&&(!buildings.has(id)||g.teams[buildings.get(id).team]?.alliance===alliance))data.buildings.delete(id);
-      for(const b of buildings.values())if(g.teams[b.team]?.alliance!==alliance&&visible(b))data.buildings.set(b.id,this.buildingSnapshot(b));
       for(const [id,memory]of data.castles)if(visible(memory)&&!castles.has(id))data.castles.delete(id);
       for(const site of castles.values())if(visible(site)){
         const previous=data.castleOwners.get(site.id);
@@ -142,9 +140,36 @@ export class WarVision {
       for(const value of objectives.values())if(visible(value))data.objectives.set(value.id,Object.freeze({...value,progress:Object.freeze([...(value.progress||[])])}));else if(!data.objectives.has(value.id))data.objectives.set(value.id,Object.freeze(publicFlag(value)));
       data.campaignEvents=data.campaignEvents.filter(event=>g.time-event.time<=120).slice(-256);
     }
+    // A crowded battle can be visible to many alliances. Make one frozen
+    // observation per entity, then file it only for the alliances that saw
+    // that tile. Updating a report replaces it, never mutates old intel.
+    for(const live of [units,buildings]){
+      const field=live===units?'units':'buildings';
+      for(const entity of live.values()){
+        const x=Math.floor(entity.x),y=Math.floor(entity.y);
+        if(x<0||y<0||x>=g.W||y>=g.H)continue;
+        let observers=this.seenBy[y*g.W+x];
+        const own=g.teams[entity.team]?.alliance;
+        if(own!=null)observers&=~(1<<own);
+        if(!observers)continue;
+        const record=live===units?this.unitSnapshot(entity):this.buildingSnapshot(entity);
+        for(;observers;observers&=observers-1){
+          const alliance=31-Math.clz32(observers&-observers);
+          this.alliances.get(alliance)[field].set(entity.id,record);
+        }
+      }
+    }
     this.revision++;
   }
-  knownUnits(team){this.update();return this.game.units.filter(u=>u.hp>0&&(this.game.allied(team,u.team)||this.isVisible(team,u.x,u.y)));}
+  knownUnits(team){
+    if(!this.enabled)return this.game.units.filter(u=>u.hp>0);
+    this.update();
+    const g=this.game,grid=this.dataFor(team).current;
+    // Positions keep changing between vision refreshes. Re-test the live
+    // position instead of keeping a list that could follow units into cover.
+    return g.units.filter(u=>u.hp>0&&(g.allied(team,u.team)||
+      u.x>=0&&u.y>=0&&u.x<g.W&&u.y<g.H&&grid[Math.floor(u.y)*g.W+Math.floor(u.x)]));
+  }
   // Campaign estimates may use stale reports. Combat acquisition deliberately
   // continues to use knownUnits(), which includes current sight only.
   campaignUnits(team){

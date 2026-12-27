@@ -4,12 +4,43 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {defenseModel} from '../../defense-art.js';
+import {drawTrain,crewActivity} from '../../siege-art.js';
+import {LevyRenderer,tintLevyPixels} from '../../levy-art.js';
+import {DirectionalPalette} from '../../directional-palette.js';
 import {drawWorks,worksPortrait,worksBounds} from '../../works-art.js';
 import {deckHeights} from '../../city-art.js';
 import {BUILD_DEFS,Game,HOUSES} from '../../core.js';
 import {planDistrict} from '../../city-districts.js';
 import {farmLots,cropland,standardSocket,keepModel,campfire} from '../../site-art.js';
 import {installMaterials,texture} from '../../materials.js';
+
+test('opening ranks show the gate and split cavalry between the flanks on every map size',()=>{
+  for(const scale of ['standard','epic','continent']){
+    const g=new Game({scale,enemies:15,seed:71932});
+    for(const team of g.teams){
+      const force=g.group(team.id),home=team.home;
+      const yaw=Math.atan2(g.H/2-home.y,g.W/2-home.x);
+      const yards=g.buildings.filter(b=>b.team===team.id);
+      const wings=[0,0];
+      assert.equal(force.length,70);
+      for(let i=0;i<force.length;i++){
+        const u=force[i];
+        assert.ok(Math.hypot(u.x-home.x,u.y-home.y)<=g.spawnSafety.armyRadius);
+        for(let j=0;j<i;j++)assert.ok(Math.hypot(u.x-force[j].x,u.y-force[j].y)>.8);
+        for(const b of yards){
+          const x=u.x-b.x,y=u.y-b.y,keep=b.type==='keep';
+          assert.ok(Math.abs(x-y)>=(keep?1.3:.88)||x+y<=(keep?-3.55:-2.55)||x+y>=(keep?4.05:2.95));
+        }
+        if(u.type==='cavalry'){
+          const side=(u.y-home.y)*Math.cos(yaw)-(u.x-home.x)*Math.sin(yaw);
+          assert.ok(Math.abs(side)>4);
+          wings[Number(side>0)]++;
+        }
+      }
+      assert.deepEqual(wings,team.sigil==='bone'?[0,0]:[4,4]);
+    }
+  }
+});
 
 test('wheat stays out of every work yard, improvement lot and gate',()=>{
   for(let level=1;level<=5;level++)for(let mask=0;mask<32;mask++){
@@ -89,6 +120,41 @@ test('textured courts, animated fire and low-detail coals reuse baked surfaces',
       if(type.endsWith('gatehouse')||type==='drawbridge')
         assert.equal(new Set([digest,paint(.5),paint(1)]).size,3,'working mechanism for '+type);
     }
+    // The same field hull must animate and take a different livery without
+    // allocating another set of wheels or painting the previous house on top.
+    const engine=(type,house,phase,age)=>{
+      const u={id:1,type,hp:100,maxHp:100,attackVisual:{at:3-age,cycle:5},cooldown:4};
+      ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,240,240);
+      drawTrain(ctx,u,house,{x:120,y:158},3,false,false,.38,phase,null,crewActivity(u,3,1),true);
+      return hash(art);
+    };
+    for(const type of ['siege','trebuchet']){
+      const frame=engine(type,HOUSES[0],0,0),count=allocations;
+      assert.notEqual(frame,engine(type,HOUSES[0],.25,0),'wheel spin');
+      assert.notEqual(frame,engine(type,HOUSES[1],0,0),'house colour');
+      assert.equal(allocations,count,'the underlying hull is shared');
+      assert.notEqual(frame,engine(type,HOUSES[0],0,.2),'firing arm');
+      assert.equal(frame,engine(type,HOUSES[0],0,0));
+    }
+    // Verify every colour channel against the full recolour path.
+    const palette=new DirectionalPalette(),artist=new LevyRenderer(null,palette);
+    const src=canvas.createCanvas(18,18),srcCtx=src.getContext('2d');
+    srcCtx.fillStyle='#1844b6';srcCtx.fillRect(0,0,18,18);
+    srcCtx.fillStyle='#deb065';srcCtx.fillRect(0,0,9,9);
+    const data={img:src,cache:new Map(),frames:[0,0,18,18,9,17],sx:1,sy:1,kit:'blade0'};
+    artist.sheets.set('blade0',data);
+    const renderer={lowDetail:true,directionalDisplayScale:.8,directionalFacing:()=>0};
+    for(const color of ['#c92a57','#23864a','#74a6d2']){
+      artist.draw(renderer,ctx,{id:0,type:'infantry',hp:100},{time:2},color,{x:32,y:32},null,false,0,0,0,0,null,'wolf');
+      const f=artist.pending.at(-1),reference=srcCtx.createImageData(6,6);
+      for(let y=0;y<6;y++)for(let x=0;x<6;x++){
+        reference.data.set(x<3&&y<3?[222,176,101,255]:[24,68,182,255],(y*6+x)*4);
+      }
+      tintLevyPixels(reference.data,6,6,parseInt(color.slice(1),16));
+      assert.deepEqual(f.pixels.data,reference.data);
+    }
+    assert.equal(artist.uniforms.size,1,'one neutral source per pose');
+    assert.ok(artist.uniformBytes>0&&artist.uniformBytes<=8*1024*1024);
     const c=canvas.createCanvas(360,360).getContext('2d');
     c.translate(180,240);
     const draw=t=>{

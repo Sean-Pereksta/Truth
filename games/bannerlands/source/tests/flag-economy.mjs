@@ -55,8 +55,12 @@ for(const [number,duration] of [[1,12],[5,7],[10,5],[20,3.5],[50,3.5]]){
 {
   const {g,f,occupy,run}=fixture({fogOfWar:true});
   const troops=occupy(0);run(12);leave(troops);
+  const border={x:f.x+10,y:f.y},tile=g.tileAt(border.x,border.y);
+  tile.terrain='forest';tile.feature=null;
   f.perk='watch';g.vision.update(true);
-  assert.equal(g.isVisibleTo(0,{x:f.x+10,y:f.y}),true);
+  assert.equal(g.isVisibleTo(0,border),false,'The Watch cannot reveal a distant unit under canopy');
+  tile.terrain='grass';g.vision.update(true);
+  assert.equal(g.isVisibleTo(0,border),true,'The Watch sees across ten tiles in the open');
   const unseen=g.knownObjectives(1).find(o=>o.id===f.id);
   assert.equal(unseen.ownerAlliance,undefined);assert.equal(unseen.reward,f.reward);
   f.perk='supply';g.vision.update(true);assert.equal(g.isVisibleTo(0,{x:f.x+10,y:f.y}),false);

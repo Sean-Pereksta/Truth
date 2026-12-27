@@ -127,7 +127,35 @@ function drawCarrier(c,palette,x,y,size,color,angle,phase,moving,bend=0){
   return true;
 }
 
-// Reuse the expensive woodwork, cloth and metal, with a ceiling of 6 MiB.
+// Dense batteries at field zoom share textured projections. Keep paint,
+// crews and rolling wheels separate so one set works for every house.
+// 32 headings and 9 arm positions use at most 12 MiB of hull pixels.
+const battery=new Map(),wheelBands=[];
+let batteryBytes=0;
+function fieldHull(c,key,paint,tall){
+  let tile=battery.get(key);
+  if(tile)battery.delete(key);
+  else{
+    const height=tall?80:56,bytes=84*height*1.5*4;
+    while(batteryBytes+bytes>12*1024*1024){
+      const oldest=battery.keys().next().value,old=battery.get(oldest);
+      battery.delete(oldest);
+      batteryBytes-=old.width*old.height*4;
+      if(old.height===height*1.5)tile=old;
+    }
+    if(!tile){
+      tile=document.createElement('canvas');tile.width=84;tile.height=height*1.5;
+    }
+    const ctx=tile.getContext('2d');
+    ctx.setTransform(1.5,0,0,1.5,42,tile.height-18);
+    ctx.clearRect(-28,12-height,56,height);
+    ctx.lineJoin='round';ctx.lineCap='round';paint(ctx);
+    batteryBytes+=bytes;
+  }
+  battery.set(key,tile);
+  c.drawImage(tile,-28,12-tile.height/1.5,56,tile.height/1.5);
+}
+// Reuse the expensive full-resolution woodwork, cloth and metal (13 MiB).
 // Wheels, people and flags keep moving independently of the chassis.
 const hulls=new Map();
 let spokes;
@@ -153,10 +181,13 @@ function drawHull(c,key,paint){
 }
 
 const onFoot=type=>type==='engineers'||type==='siege_escort';
-export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase=u.phase||0,palette,engine=null){
+export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase=u.phase||0,palette,engine=null,compact=false,armyScale=1){
   const type=u.type;
-  const scale=portrait?1:(type==='siege_tower'?1.14:1.34)*Math.min(1,.7+Math.max(0,t-(u.spawn??t-1))*1.5);
-  const angle=portrait?-.42:bearing??(Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4);
+  const scale=portrait?1:armyScale*(type==='siege_tower'?1.14:1.34)*Math.min(1,.7+Math.max(0,t-(u.spawn??t-1))*1.5);
+  const bearingAngle=portrait?-.42:bearing??(Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4);
+  compact=!!(compact&&engine&&!engine.working&&globalThis.document&&texture('oak'));
+  const row=Math.round(bearingAngle*32/tau)&31;
+  const angle=compact?row*tau/32:bearingAngle;
   const a=Math.cos(angle),b=Math.sin(angle),flip=a<0?-1:1;
   const heading=Math.round(angle*4096/tau)&4095;
   const step=moving?Math.sin(phase*2):0;
@@ -277,8 +308,7 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
     function wheels(y){
       if(engine){
         const spin=phase*(28*Math.SQRT2)/(9*scale*5),face=spokeWheel();
-        for(const x of [-10,10]){
-          const [px,py]=P(x,y,5);
+        const drawWheel=(px,py,spin)=>{
           c.save();c.translate(px,py);
           // Keep the thickness of the iron tyre visible when edge-on.
           const side=Math.abs(b),width=5.35*Math.abs(a)+1.26*side;
@@ -305,6 +335,26 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
           c.restore();
           stud([-b*flip*.92,a*flip*.45],1.1);
           c.restore();
+        };
+        if(compact){
+          // Each eighth-turn repeats the spoke pattern. Sample wheel travel
+          // at 64 steps per revolution, independent of the firing animation.
+          let band=wheelBands[row];
+          if(!band){
+            const main=c;
+            band=wheelBands[row]=document.createElement('canvas');
+            band.width=256;band.height=32;c=band.getContext('2d');
+            c.scale(2,2);
+            for(let frame=0;frame<8;frame++)drawWheel(8+16*frame,8,tau*frame/64);
+            c=main;
+          }
+          const frame=Math.round(spin*64/tau)&7;
+          for(const x of [-10,10]){
+            const [px,py]=P(x,y,5);
+            c.drawImage(band,frame*32,0,32,32,px-8,py-8,16,16);
+          }
+        }else for(const x of [-10,10]){
+          const [px,py]=P(x,y,5);drawWheel(px,py,spin);
         }
         return;
       }
@@ -336,17 +386,20 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
     if(type!=='trebuchet')for(const y of [-9,9])if(-20*b+y*a<0)crew(-20,y);
     wheels(-flip*9);
     const dynamic=type==='ram'?attack>0:type!=='supply_wagon'&&deploy>0&&deploy<1;
-    const key=engine
-      ? engine.working||engine.firing||engine.recovery?null:[type,dye[1],heading,engine.height].join('/')
+    const pullValue=engine?.firing?Math.min(1,engine.age/.23):engine?.recovery?Math.min(1,(1-engine.reload)*1.12):0;
+    const frame=Math.round(pullValue*8);
+    const key=compact?row+(frame<<5)+(type==='trebuchet'?512:0)+(engine.height===0?1024:0):engine
+      ? engine.working||engine.firing||engine.recovery?null:[type,dye[0],dye[1],heading,engine.height].join('/')
       : dynamic?null:[type,dye[0],dye[1],heading,deploy].join('/');
     const field=c;
-    drawHull(field,key,target=>{
+    const compose=compact?fieldHull:drawHull;
+    compose(field,key,target=>{
       c=target;
       box(0,0,5,29,16,3);
       if(engine){
         const tall=type==='trebuchet',rise=engine.height;
         const pivot=tall?13+18*rise:15;
-        const pull=engine.firing?Math.min(1,engine.age/.23):engine.recovery?Math.min(1,(1-engine.reload)*1.12):0;
+        const pull=compact?frame/8:pullValue;
         const pitch=tall?.08+rise*(.48+pull*1.47):.26+pull*1.55;
         const length=tall?17+6*rise:18;
         const tip=[-Math.cos(pitch)*length,0,pivot+Math.sin(pitch)*length];
@@ -411,7 +464,7 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
         }
         stud(P(0,flip*8,pivot),1.3);
         box(0,flip*7.6,5,13,1,3);
-        box(0,flip*8,5,4.6,.65,3.1,dye);
+        if(!compact)box(0,flip*8,5,4.6,.65,3.1,dye);
         for(const x of [-4.2,4.2]){
           beam([x,flip*8.25,5],[x,flip*8.25,8.2],1.32,iron);
           stud(P(x,flip*8.33,6.55),.58);
@@ -491,7 +544,12 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
         }
       }
       c=field;
-    });
+    },type==='trebuchet');
+    if(compact){
+      const side=flip*8;
+      path([P(-2.3,side,6.5),P(2.3,side,6.5)],null,dye[1],2.45);
+      stud(P(0,flip*8.3,6.5),1.17);
+    }
     if(type==='supply_wagon')pennon(-12,-6,21);
     else if(type==='siege_tower')pennon(-10,-7,39+deploy*7);
     else if(type==='ram')pennon(-10,0,25);
@@ -546,14 +604,14 @@ export function crewActivity(u,now,progress){
   return {height,working,folding,packed,firing,recovery,reload,beat,recoil,age};
 }
 
-export function drawEngineCrew(c,u,team,p,time,moving,progress,lowDetail,bearing,phase=u.phase||0,palette){
+export function drawEngineCrew(c,u,team,p,time,moving,progress,lowDetail,bearing,phase=u.phase||0,palette,armyScale=1){
   const job=crewActivity(u,time,progress);
   const advance=job.height;
   const color=team.color||'#bfbc97',dark=team.dark||'#26374c';
   const angle=bearing??(Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4);
   const across=Math.abs(Math.cos(angle));
   const span=19+across*9+advance*5;
-  c.save();c.translate(p.x,p.y);c.lineJoin='round';c.lineCap='round';
+  c.save();c.translate(p.x,p.y);if(armyScale!==1)c.scale(armyScale,armyScale);c.lineJoin='round';c.lineCap='round';
   function line(x,y,a,b,w,col){
     c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.strokeStyle=col;c.lineWidth=w;c.stroke();
   }

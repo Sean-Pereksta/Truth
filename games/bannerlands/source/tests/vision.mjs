@@ -72,6 +72,26 @@ test('Shared territory scan respects all 16 observers, owner knowledge, event or
   }
 });
 
+test('Each sighting is recorded once and diverges independently when an observer leaves',()=>{
+  const g=fixture({enemies:15});
+  const spotters=g.teams.slice(0,15).map(s=>g.addUnit(s.id,'cavalry',28.5,30.5));
+  const target=g.addUnit(15,'archer',29.5,30.5),tower=g.addBuilding(15,'tower',30.5,30.5);
+  refresh(g);
+  const intel=g.vision.dataFor(0),report=intel.units.get(target.id),fort=intel.buildings.get(tower.id);
+  assert.ok(Object.isFrozen(report)&&Object.isFrozen(fort));
+  for(const scout of spotters){
+    assert.equal(g.vision.dataFor(scout.team).units.get(target.id),report);
+    assert.equal(g.vision.dataFor(scout.team).buildings.get(tower.id),fort);
+  }
+  assert.ok(!g.vision.dataFor(15).units.has(target.id));
+  spotters[0].x=75;target.x+=1;tower.hp-=150;g.time++;refresh(g);
+  assert.equal(intel.units.get(target.id).x,29.5);
+  assert.equal(intel.buildings.get(tower.id).hp,tower.maxHp);
+  assert.equal(g.vision.dataFor(1).units.get(target.id).x,target.x);
+  assert.equal(g.vision.dataFor(1).buildings.get(tower.id).hp,tower.hp);
+  assert.ok(!g.knownUnits(0).includes(target));
+});
+
 test('Factions only see enemies inside their own sight and cavalry scouts see farther',()=>{
   const g=fixture(),foot=g.addUnit(0,'infantry',20.5,20.5),enemy=g.addUnit(1,'infantry',27.5,20.5);refresh(g);
   assert.equal(g.isVisibleTo(0,enemy),false);assert.equal(g.isVisibleTo(1,foot),false);assert.equal(g.knownUnits(0).some(u=>u.id===enemy.id),false);

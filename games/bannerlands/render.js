@@ -1910,10 +1910,10 @@ export class Renderer{
         clamp((u.setupProgress||0)/UNIT_DEFS.trebuchet.setupSeconds,0,1);
       const time=g.time+(ui.localPoseMix==null?0:(ui.localPoseMix-1)/30);
       const job=crewActivity(u,time,progress);
-      drawTrain(c,u,team,p,time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,job);
+      drawTrain(c,u,team,p,time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,job,this.fieldBatteries&&(!selected||ui.selected.size>6),this.armyScale);
     }
     const fieldArt=engine||(!train||levyKit(u))&&this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.crossbow?pose.dx:pose?.hitX,dragon?0:pose?.crossbow?pose.dy:pose?.hitY,motion);
-    if(train&&!fieldArt)drawTrain(c,u,team,p,g.time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette);
+    if(train&&!fieldArt)drawTrain(c,u,team,p,g.time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,null,false,this.armyScale);
     const drawn=train||fieldArt;
     // Keep tags above each silhouette. A fixed height per role prevents
     // them bobbing with a plume or stretching up with a raised arm.
@@ -1958,7 +1958,7 @@ export class Renderer{
       const remaining=state?u.trebuchetRemaining||0:duration-(u.setupProgress||0);
       const ready=state?state==='deployed':remaining<=0;
       const progress=clamp(1-remaining/duration,0,1);
-      const crew=drawEngineCrew(c,u,team,p,g.time,moving,progress,this.lowDetail,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette);
+      const crew=drawEngineCrew(c,u,team,p,g.time,moving,progress,this.lowDetail,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,this.armyScale);
       if(!packed){
         c.fillStyle='#142c2c';c.fillRect(p.x-20,p.y-97,40,4);
         c.fillStyle=ready?'#b8d4a0':'#d6b773';
@@ -2352,7 +2352,7 @@ export class Renderer{
     for(const p of rallies.values()){c.save();c.strokeStyle='#f4d38b';c.lineWidth=1.8/v.zoom;c.beginPath();c.ellipse(p.x,p.y,13,6,0,0,TAU);c.stroke();this.flag(c,p.x,p.y-2,'#e8c377',g.time,.7);c.restore();}
     if(ui.orderMarker){const m=ui.orderMarker,wall=globalThis.performance?.now()??Date.now(),age=g.remote?(wall-(m.wallStartedAt??=wall))/1000:g.time-m.time;if(age<1.7&&age>=0){const p=iso(m.x,m.y),a=1-age/1.7;c.globalAlpha=a;c.beginPath();c.ellipse(p.x,p.y,13+age*9,6+age*4,0,0,TAU);c.strokeStyle=m.mode==='move'?'#c2e0ce':'#edca78';c.lineWidth=2;if(m.pending)c.setLineDash([4/v.zoom,4/v.zoom]);c.stroke();c.setLineDash([]);line(c,p.x-4,p.y,p.x+4,p.y,'#ead89c',1.5);line(c,p.x,p.y-4,p.x,p.y+4,'#ead89c',1.5);c.globalAlpha=1;}}
     if(ui.facingPreview)this.facingPreview(c,g,ui.facingPreview,v.zoom);
-    const visibleTroops=[];
+    const visibleTroops=[];let fieldEngines=0;
     this.hoofCells?.clear();
     this.meleeArcs=0;
     const selectedColumns=new Map();
@@ -2382,13 +2382,14 @@ export class Renderer{
       // The larger margin covers engines, command banners and elevated
       // troops. Rank-and-file troops have a smaller horizontal footprint.
       const compact=!u.onWall&&!u.pennant&&!ui.selected?.has(u.id)&&
-        (u.type==='infantry'||u.type==='archer'||u.type==='cavalry'||u.type.startsWith('freefolk_'));
+        (u.type==='infantry'||u.type==='archer'||u.type==='cavalry'||u.type?.startsWith('freefolk_'));
       const side=compact?-76:pad,top=compact?-48:pad;
       if(p.x>bounds.left-side&&p.x<bounds.right+side&&p.y>bounds.top-top&&p.y<bounds.bottom+pad){
         const unitDepth=p.y+(u.onWall?9:0)+(u.type==='dragon'?this.mapH+512:0);
         if(u.onWall)wallFoot(g,u,p);
         items.push({depth:unitDepth,kind:2,obj:u,p,x,y,phase:unitPresentationPhase(g,u,mix)});
         visibleTroops.push(u);
+        if(u.type==='siege'||u.type==='trebuchet')fieldEngines++;
         if(layerScenery&&ui.selected?.has(u.id)){
           const column=Math.floor(p.x/48);
           if(!selectedColumns.has(column))selectedColumns.set(column,[]);
@@ -2411,6 +2412,12 @@ export class Renderer{
     items.sort((a,b)=>a.depth-b.depth||a.kind-b.kind);
     const smoothing=c.imageSmoothingEnabled;
     if(lowDetail&&this.directionalDisplayScale<1)c.imageSmoothingEnabled=false;
+    // Preserve contact points, facing and weapon timing. Ease back the
+    // painted footprint as a full army fills the viewport. Use only
+    // visible troops, and always show original proportions up close.
+    const density=visibleTroops.length*1e6/Math.max(400000,v.w*v.h);
+    this.armyScale=1-.225*clamp((density-125)/505,0,1)*clamp((2.12-v.zoom)/.84,0,1);
+    this.fieldBatteries=fieldEngines>=12&&this.directionalDisplayScale<=1.35;
     const selectionMarkers=this.selectionMarkers(visibleTroops,ui.selected,v.zoom);
     const shadows=!lowDetail&&v.zoom>=.75&&visibleTroops.length<=[0,70,140,210,320][level];
     for(const it of items){if(it.kind===0){
