@@ -197,10 +197,12 @@ export function alarm(g,p,source,faction){
 export function raiseColors(f,dt){
  const zone=f.zones[0]
  let present=false,contested=false
- for(const u of [f.hero,...f.units]){
-  if(!(u.hp>0)||u.entering||Math.hypot(u.x-zone.x,u.z-zone.z)>zone.radius)continue
+ for(let i=-1;i<f.units.length;i++){
+  const u=i<0?f.hero:f.units[i]
+  if(!(u.hp>0)||u.entering||Math.abs(u.z-zone.z)>zone.radius||Math.hypot(u.x-zone.x,u.z-zone.z)>zone.radius)continue
   if(u.foe)contested=true
   else present=true
+  if(present&&contested)break
  }
  f.contested=contested&&present
  f.hold=present&&!contested?Math.min(10,(f.hold||0)+dt):0

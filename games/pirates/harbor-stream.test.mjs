@@ -89,6 +89,7 @@ function triangles(group){
 test('Successive hits, collapse and repairs match the intact wall builder in at most two draws',()=>{
  const {p}=shore(),wall=ramparts(p,1),original=wall.children[0]
  normals(original)
+ const originalIndices=original.geometry.index.array.slice()
  p.masonry={}
  for(const c of works(p).slice(0,5)){
   p.masonry[c.key+'/0']=42
@@ -103,11 +104,21 @@ test('Successive hits, collapse and repairs match the intact wall builder in at 
  delete p.masonry;p.wallRevision++
  refreshRamparts(wall,p)
  assert.equal(triangles(wall),triangles(ramparts(p,1)))
+ assert.equal(wall.children.length,1)
+ assert.deepEqual(original.geometry.index.array,originalIndices)
+ // Disable every battery and restore it without touching masonry.
+ const hp=p.fort
+ p.fort=0;refreshRamparts(wall,p)
+ assert.equal(triangles(wall),triangles(ramparts(p,1)))
+ p.fort=hp;refreshRamparts(wall,p)
+ assert.equal(wall.children.length,1)
+ assert.deepEqual(original.geometry.index.array,originalIndices)
 })
 test('Falling, repaired and captured forts change the keep, batteries, collision and cloth in place',()=>{
  const {p}=shore()
  const root=makeIsland(p,1),wall=ramparts(p,1),key=harborKey(p,1)
  const original=root.children.slice(),originalWall=wall.children[0]
+ const flags=p.color,defence=p.fort,ids=originalWall.geometry.index.array.slice()
  const z=p.r*.28-7.1
  assert.equal(buildingAt(p,2,z,8),'stone')
  assert.equal(ground(p,2,z),null)
@@ -134,6 +145,10 @@ test('Falling, repaired and captured forts change the keep, batteries, collision
   refreshIsland(root,p);refreshRamparts(wall,p)
   assert.equal(wall.children[1],patch)
  }
+ Object.assign(p,{fort:defence,color:flags})
+ refreshRamparts(wall,p)
+ assert.equal(wall.children.length,1)
+ assert.deepEqual(originalWall.geometry.index.array,ids)
 })
 test('Approach builds stay private, apply late shipyard and wall changes, and reject a stale island',()=>{
  const {p}=shore(),stream=harborStream()

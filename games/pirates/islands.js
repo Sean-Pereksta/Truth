@@ -6,7 +6,7 @@ import {thicket,outcrop,herb,occlusion} from './gardens.js'
 import {terraces,belfry,balconies,developed,dock} from './settlement.js'
 import {block as ashlar,stoneTint,dressTower,weatherStone} from './ashlar.js'
 import {hasRedoubt,landmark} from './headlands.js'
-import {height,shore,floor,N} from './terrain.js'
+import {height,shore,floor,footing,N} from './terrain.js'
 export {floor,shore} from './terrain.js'
 import {works,integrity,wallAt,square,mounted} from './fort.js'
 import * as T from '../stonefall/three.module.js';
@@ -91,9 +91,8 @@ export function ground(p,x,z) {
     if(abs(x)>min(20,p.r*.23)-6.11&&abs(z+.24-p.r-.6)<.91)return null
     return 2.124
   }
-  if(shore(p,x,z)>.977) return null;
-  const y=floor(p,x,z);
-  if(y<.18||abs(y-floor(p,x+1,z))>1.04||abs(y-floor(p,x,z+1))>1.04)return null;
+  const y=footing(p,x,z);
+  if(y==null)return null;
   const town=neighborhood(p,x,z);
   if(town)for(const [a,b,w,d] of town) if(abs(a-x)<w&&abs(b-z)<d)return null;
   return max(y,rubbleTop(p,x,z));
@@ -878,7 +877,8 @@ const curtains=new WeakMap()
 function condition(p,c){
   if(!c)return (p.fort>0)+'/'+p.color
   let key=c.gun||c.signal?(p.fort>0)+'/':''
-  if(c.signal||c.outer)key+=p.color+'/'
+  // Only the signal tower carries the owner's cloth.
+  if(c.signal)key+=p.color+'/'
   for(let i=0;i<c.rows;i++)key+=integrity(p,c,i)+'/'
   return key
 }
@@ -913,15 +913,29 @@ export function refreshRamparts(root,p){
   for(const part of wall.columns){
     const state=condition(p,part.c)
     if(state===part.state)continue
-    if(!part.changed&&part.start<part.end){
-      index.array.fill(0,part.start,part.end)
-      index.addUpdateRange?.(part.start,part.end-part.start)
-      index.needsUpdate=true
+    // Keep the original indices only for altered sections. A repair
+    // that matches the resident mesh can bring its faces back directly,
+    // including the guns. The last repair retires the patch draw.
+    const {start,end,saved}=part,restore=saved?.state===state
+    if(!saved||restore){
+      if(restore){
+        index.array.set(saved.indices,start)
+        part.saved=null
+      }else{
+        part.saved={state:part.state,indices:index.array.slice(start,end)}
+        index.array.fill(0,start,end)
+      }
+      if(start<end){
+        index.addUpdateRange(start,end-start)
+        index.needsUpdate=true
+      }
     }
-    const piece=new Batch()
-    wallColumn(p,wall.detail,piece,part.c)
-    part.changed=true
-    part.geometry=piece.index.length?piece.geometry():null
+    if(restore)part.geometry=null
+    else{
+      const piece=new Batch()
+      wallColumn(p,wall.detail,piece,part.c)
+      part.geometry=piece.index.length?piece.geometry():null
+    }
     part.state=state
     rebuild=true
   }
