@@ -8,7 +8,7 @@ import {worldToScreen,screenToWorld} from '../../render.js';
 import {unitPresentationMix} from '../../local-presentation.js';
 import {regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked} from '../../regiments.js';
 import {MAX_RANKS} from '../../company-geometry.js';
-import {FORMATION_PRESETS,fitQuickFormation,formationPreview,formationRole,placeFormation} from '../../formation-placement.js';
+import {FORMATION_PRESETS,marchSpacing,fitQuickFormation,formationPreview,formationRole,placeFormation} from '../../formation-placement.js';
 import {HERO_PROFILES,heroProfile} from '../../heroes.js';
 import {createTroopSelectionFilter,troopFilterShortcut} from '../../troop-selection.js';
 import {structureQuote,farmAt} from '../../field-wheel.js';
@@ -60,7 +60,7 @@ function fixture({house=0,realMenu=false}={}){
   const canvas=element('battleCanvas'),win=new Element('window'),ui={selected:new Set(),selectedBuildings:new Set(),formation:'line',formationOptions:{ranks:2,width:null,lockFacing:false},formMode:false,formPreview:null,advanceMode:false,buildMode:null,rallyMode:false,teamOrderMode:null,facingMode:false,facingPreview:null,drag:null,hover:null};
   element('resultOverlay').hidden=true;
   element('mobileOptionsMenu').hidden=true;
-  const context={console,MAX_RANKS,FORMATION_PRESETS,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,houseRoster,houseBuildings,structureQuote,farmAt,farmVillages,farmView,manpowerCost,
+  const context={console,MAX_RANKS,FORMATION_PRESETS,marchSpacing,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,houseRoster,houseBuildings,structureQuote,farmAt,farmVillages,farmView,manpowerCost,
     fieldWheel:{open:false,close(){},show(){}},fortPanel:{fold(){},cancel(){},key:()=>false,tap:()=>false},bannerBar:{key:()=>false,tap:()=>false,hit:()=>false},HERO_PROFILES,heroProfile,UNIT_DEFS,BUILD_DEFS,isPassableTile,worldToScreen,screenToWorld,unitPresentationMix,regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked,fitQuickFormation,formationPreview,formationRole,placeFormation,game,canvas,window:win,performance:{now:()=>100},standardTapBlock:null,
     troopFilter:createTroopSelectionFilter(),troopFilterShortcut,isLivingSelectedUnit:id=>{const u=game.byId.get(id);return !!(u&&u.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type]);},
     ui,view:{x:0,y:840,w:800,h:600,zoom:1},battleHud:{open(){},close(){},isOpen:false,touchSelect:false,syncSelection(){}},started:true,menuOpen:false,orderMode:'attack',tab:'army',allSelected:false,allBuildingsSelected:false,
@@ -255,7 +255,7 @@ test('Advance waits for a battlefield point and uses only selected living owned 
 test('Right-drag issues one order at the pressed destination with normalized world-space facing',()=>{
   const f=fixture(),u=f.game.addUnit(0,'infantry',28.5,30.5);f.ui.selected.add(u.id);
   f.canvas.dispatch('pointerdown',f.event());f.canvas.dispatch('pointermove',f.event({clientX:484,clientY:342}));
-  assert.ok(f.ui.facingPreview);assert.equal(f.ui.facingPreview.x,30);assert.equal(f.ui.facingPreview.y,30);assert.ok(Math.abs(f.ui.facingPreview.faceX-1)<1e-9);assert.ok(Math.abs(f.ui.facingPreview.faceY)<1e-9);assert.equal(f.commands.length,0);
+  assert.ok(f.ui.facingPreview);assert.equal(f.ui.facingPreview.spacing,.62);assert.equal(f.ui.facingPreview.x,30);assert.equal(f.ui.facingPreview.y,30);assert.ok(Math.abs(f.ui.facingPreview.faceX-1)<1e-9);assert.ok(Math.abs(f.ui.facingPreview.faceY)<1e-9);assert.equal(f.commands.length,0);
   assert.equal(f.context.view.x,0);assert.equal(f.context.view.y,840,'A formation-facing drag must not pan the camera.');
   f.canvas.dispatch('pointerup',f.event({clientX:484,clientY:342}));assert.equal(f.commands.length,1);
   const [,x,y,mode,formation,facing]=f.commands[0];assert.equal(x,30);assert.equal(y,30);assert.equal(mode,'move');assert.equal(formation,'line');assert.ok(Math.abs(facing.x-1)<1e-9);assert.ok(Math.abs(facing.y)<1e-9);

@@ -17,7 +17,7 @@ normal range. Deep forest cuts this to 35%, with at least two tiles of close
 contact. The penalty applies when looking into trees. Fire from cover and the
 opposing alliance sees the firing tile for 1.5 seconds. Move after a volley.
 Scouts and bots follow the same rules. Enemy military observations fade with age.
-last-seen buildings remain estimates until scouted again. Hidden movement, damage,
+Last-seen buildings remain estimates until scouted again. Hidden movement, damage,
 recruitment and construction do not become new intelligence. Scores already public
 in the selected victory mode can influence priorities. Enemy plans remain hidden
 from the roster under fog; friendly and otherwise known plans show their current role.
@@ -168,7 +168,7 @@ BANNERLANDS — THE WAR OF CROWNS
 
 Play the self-contained Bannerlands.html by double-clicking it. All troop, structure and terrain artwork is embedded, so it works offline without installation.
 
-Source version: run `node server.mjs`, then open http://127.0.0.1:4173. Source requires Node; the standalone game does not.
+For the source version, run `node source/server.mjs` from games/bannerlands and open http://127.0.0.1:4173. The standalone game runs directly in a browser.
 
 COMMAND YOUR ARMY
 Drag to select soldiers. Shift-click/drag adds to the selection.
@@ -310,7 +310,7 @@ HOUSE ARRYN
 
 HOUSE BOLTON
   Specialist: Dread Pikes — Spearmen.
-  Battlefield effect — Hooked Pike Brace: After holding still for 0.45 seconds, living Dread Pikes stop frontal cavalry charges, retaliate and snare riders for 0.9 seconds. Flank, rear and moving pikes cannot brace.
+  Hooked Pike Brace — A frontal brace normally takes 0.5 seconds to settle. Dread Pikes stop frontal cavalry charges, retaliate and snare riders for 0.9 seconds. Ride around a planted rank or catch the pikes while they move.
   Production: Dreadfort Yard (370 gold); automatically trains 3 every 35 seconds before bonuses.
   Castle: The Dreadfort — distinct house architecture and colors.
   Movement: Attack-ordered troops above half health move 10% faster.
@@ -318,7 +318,7 @@ HOUSE BOLTON
 
 HOUSE FREY
   Specialist: Bridge Wardens — Spearmen.
-  Battlefield effect — Spearwall: After holding still for 0.45 seconds, living Bridge Wardens stop frontal cavalry charges and retaliate. While holding, protect nearby allies from 15% of direct hit damage; only the strongest guard aura applies. Flank or outmaneuver their spears.
+  Spearwall — A frontal brace normally takes 0.5 seconds to settle. Bridge Wardens stop frontal cavalry charges and retaliate. While holding, they protect nearby allies from 15% of direct hit damage. Only the strongest guard aura applies.
   Production: Twin Guardhouse (350 gold); automatically trains 3 every 34 seconds before bonuses.
   Castle: The Twins — distinct house architecture and colors.
   Movement: Troops within 4 tiles of a production building move 12% faster.
@@ -365,12 +365,10 @@ HOUSE TARLY
   Recruitment: Huntsman Lodges train 15% faster after both weapons and armor reach level 1.
 
 FREE FOLK
-  Specialist: Free Folk Berserkers — Frontline infantry.
-  Battlefield effect — Blood Fury: Below 40% health, gains 30% melee damage and 15% movement speed. A melee kill sustains this fury for 4 seconds without stacking.
-  Production: Warband Camp (300 gold); automatically trains 4 every 32 seconds before bonuses.
-  Castle: Free Folk Stronghold — distinct house architecture and colors.
-  Movement: Troops move 15% faster in forests and hills.
-  Recruitment: Paid Berserker companies gain 2 additional warriors while you own fewer than 100 tiles.
+  Stone Slingers are quick skirmishers with a short range. Move them around a shield wall, fire from the flank, then pull them back before the defenders turn.
+  A Warband Camp costs 210 gold and trains 4 Stone Slingers every 22 seconds at full speed.
+  Spear Camps and the Free Folk Stronghold train Hide Spearmen. A settled front brace absorbs 40% of a cavalry charge. Archery ranges train Hunter Archers.
+  Troops move 15% faster in forests and hills. Hide Spearmen, Stone Slingers and Hunter Archers move an extra 12% faster on Move orders and deal 15% more damage from the side or rear.
 
 MENU ICONS AND HOTKEYS
 Build shows the same models used on the battlefield. Look for shields and crossed swords at the barracks, straw targets at the archery range, a horseshoe at the stables and a lifting crane at the siege works.
@@ -619,14 +617,14 @@ HOUSE TARLY — Disciplined infantry advances
   Power: Disciplined Advance. For 10 seconds, selected infantry attacks while advancing along its order and captures without stopping.
   Cost: 0 gold. Cooldown: 45 seconds.
 
-FREE FOLK — Massed war bands
+FREE FOLK — Fast foot raids
   BONUSES
-  + Paid infantry and archer companies contain 2 additional soldiers.
-  + Muster a large war band to overwhelm a front.
-  WEAKNESSES
+  + Paid spear, sling and bow companies bring two extra warriors.
+  + Farms and villages produce 25% more Manpower.
+  + Use Move to gain speed and hit from a flank. Spears, slings and bows gain 15% extra damage from the side or rear.
+  WEAKNESS
   - Armor upgrades cost 20% more.
-  Power: Wild Muster. Spend 150 gold to muster 20 swordsmen at your main recruitment post. Requires 20 free supply.
-  Cost: 150 gold. Cooldown: 60 seconds.
+  Wild Muster spends 150 gold and 10 Manpower to raise 20 Hide Spearmen at your main recruitment post. Keep 20 supply free. The cooldown is 60 seconds.
 
 CAVALRY CHARGES
 Give cavalry a Conquer or Attack order with roughly three clear tiles for a straight run-up. Charges deal impact damage, throw exposed enemies backward and sideways, and carry riders through several ranks while momentum lasts.

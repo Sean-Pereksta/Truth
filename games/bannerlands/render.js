@@ -1,4 +1,4 @@
-import {FORMATION_SPACING,marchSlot,marchColumns} from './formation-placement.js';
+import {marchSpacing,marchSlot,marchColumns} from './formation-placement.js';
 import {farmGround,farmMill,farmMap} from './farm-art.js';
 import {forestDepth} from './lands.js';
 import {keepModel} from './site-art.js';
@@ -2048,12 +2048,12 @@ export class Renderer{
   }
   facingPreview(c,g,preview,zoom){
     const {x,y,faceX,faceY}=preview,length=Math.hypot(faceX,faceY);if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(length)||length<.001)return;
-    const fx=faceX/length,fy=faceY/length,sx=-fy,sy=fx,count=Math.max(1,Math.min(100000,Number.isFinite(preview.count)?Math.floor(preview.count):1)),spacing=FORMATION_SPACING[preview.formation==='spread'?'loose':preview.formation]??FORMATION_SPACING.line,cols=marchColumns(count,preview.formation),rows=Math.ceil(count/cols),shown=Math.min(36,count),color='#e9cd8b';
+    const fx=faceX/length,fy=faceY/length,sx=-fy,sy=fx,count=Math.max(1,Math.min(100000,Number.isFinite(preview.count)?Math.floor(preview.count):1)),spacing=preview.spacing??marchSpacing(preview.formation),cols=marchColumns(count,preview.formation),rows=Math.ceil(count/cols),shown=Math.min(36,count),color='#e9cd8b';
     c.save();c.lineWidth=1.2/zoom;c.strokeStyle=color;c.fillStyle=color;c.globalAlpha=.85;
     // Sample a bounded number of slots while preserving the commanded width.
     for(let sample=0;sample<shown;sample++){
       const i=shown===1?0:Math.round(sample*(count-1)/(shown-1));
-      const {side,back}=marchSlot(i,count,cols,preview.formation);
+      const {side,back}=marchSlot(i,count,cols,preview.formation,spacing);
 
       const wx=x+sx*side-fx*back,wy=y+sy*side-fy*back,p=iso(wx,wy);
       if(g.isWalkable?.(wx,wy)!==false){c.beginPath();c.ellipse(p.x,p.y,4.5,2.3,0,0,TAU);c.fill();}

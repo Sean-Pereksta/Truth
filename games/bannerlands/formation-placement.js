@@ -45,8 +45,18 @@ export const FORMATION_PRESETS=Object.freeze({line:'Line',pike:'Pike Block',shie
 export const FORMATION_SPACING=Object.freeze({line:.62,pike:.52,shield:.48,wedge:.64,loose:.88,dense:.48,column:.52});
 export const marchColumns=(count,formation)=>formation==='column'||formation==='dense'
   ?compactFiles(count,formation):Math.max(3,Math.ceil(Math.sqrt(count)*1.45));
-export function marchSlot(index,count,columns,formation){
-  const spacing=FORMATION_SPACING[formation==='spread'?'loose':formation]??FORMATION_SPACING.line,rank=Math.floor(index/columns),rows=Math.ceil(count/columns);
+// Leave space for wheels, crews and the arm of the next engine when a
+// battery is ordered together. An infantry escort keeps its own close files.
+function batteryGap(troops,preset){
+  if(!(troops?.length>1&&troops.every(u=>u.type==='siege'||u.type==='trebuchet')))return 0;
+  return preset==='loose'||preset==='spread'?1.9:preset==='column'||preset==='dense'?1.16:1.5;
+}
+export function marchSpacing(formation,troops){
+  const preset=formation==='spread'?'loose':formation;
+  return batteryGap(troops,preset)||(Object.hasOwn(FORMATION_SPACING,preset)?FORMATION_SPACING[preset]:FORMATION_SPACING.line);
+}
+export function marchSlot(index,count,columns,formation,spacing=marchSpacing(formation)){
+  const rank=Math.floor(index/columns),rows=Math.ceil(count/columns);
   if(formation==='wedge'&&count>1){
     const side=(index%columns-(columns-1)/2)*spacing;
     return {rank,side,back:Math.abs(side)*.7+rank*spacing-rows*spacing*.45};
@@ -54,9 +64,9 @@ export function marchSlot(index,count,columns,formation){
   const inRank=Math.min(columns,count-rank*columns);
   return {rank,side:(index%columns-(inRank-1)/2)*spacing,back:(rank-(rows-1)/2)*spacing};
 }
-export function formationSettings(count,options={}){
+export function formationSettings(count,options={},minSpacing=0){
   const preset=Object.hasOwn(FORMATION_PRESETS,options.preset)?options.preset:options.preset==='spread'?'loose':'line';
-  const spacing=FORMATION_SPACING[preset],n=Math.max(1,count|0);
+  const spacing=Math.max(minSpacing,FORMATION_SPACING[preset]),n=Math.max(1,count|0);
   const rowWidths=!Number.isFinite(options.width)&&!options.ranks&&!options.files&&!options.depth&&!options.standardAnchor&&
     (!options.drill||options.drill===preset)&&battleRanks(n,preset);
   if(rowWidths){
@@ -245,9 +255,10 @@ export function formationCenter(g,troops){
   return best||nav.nearestPassable(center)||center;
 }
 export function formationPreview(g,troops,options={},defs={}){
-  const settings=formationSettings(troops.length,options),angle=Number.isFinite(options.angle)?options.angle:0,fx=Math.cos(angle),fy=Math.sin(angle);
+  const minSpacing=batteryGap(troops,options.preset);
+  const settings=formationSettings(troops.length,options,minSpacing),angle=Number.isFinite(options.angle)?options.angle:0,fx=Math.cos(angle),fy=Math.sin(angle);
   const center={x:options.x??0,y:options.y??0},slots=[];
-  const bannerSlots=companyGeometry(g,troops,options,settings);
+  const bannerSlots=companyGeometry(g,troops,options,settings,minSpacing);
   const planningTeam=troops[0]?.team??g.playerTeam??0;
   // A footprint may avoid observed and remembered structures, but cannot use
   // a hidden enemy post as a placement oracle. Physical collision still uses

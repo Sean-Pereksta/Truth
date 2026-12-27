@@ -18,7 +18,7 @@ import {regimentForHouse,regimentRequiredBuilding,trebuchetOrderLocked} from './
 import {createBattleHud} from './hud.js';
 import {createFortPanel} from './fortification-ui.js';
 import {MAX_RANKS} from './company-geometry.js';
-import {formationCenter,sortFormationTroops,FORMATION_PRESETS,fitQuickFormation,formationPreview,formationRole,placeFormation,formationStatus,drawFormationGround} from './formation-placement.js';
+import {formationCenter,sortFormationTroops,FORMATION_PRESETS,marchSpacing,fitQuickFormation,formationPreview,formationRole,placeFormation,formationStatus,drawFormationGround} from './formation-placement.js';
 import {HERO_PROFILES,heroProfile} from './heroes.js';
 import {setupMultiplayer} from './multiplayer/menu.js';
 import {lastArtworkFailure,queueArtwork} from './asset-loader.js';
@@ -1137,7 +1137,13 @@ canvas.addEventListener('pointermove',e=>{
  if(gesture.pan&&gesture.moved&&gesture.beforePan){gesture.beforePan();gesture.beforePan=null;}
  if(gesture.flick){ui.flickPreview=flickFootprint(gesture,p);return;}
  if(gesture.form){if(gesture.button!==2)pendingFormPoint=p;return;}
- if(gesture.facing){if(gesture.moved){const end=screenToWorld(p.x,p.y,view),dx=end.x-gesture.anchor.x,dy=end.y-gesture.anchor.y,length=Math.hypot(dx,dy);if(length>.001)ui.facingPreview={...gesture.anchor,faceX:dx/length,faceY:dy/length,formation:ui.formation,count:selected().length};}}
+ if(gesture.facing&&gesture.moved){
+  const end=screenToWorld(p.x,p.y,view),dx=end.x-gesture.anchor.x,dy=end.y-gesture.anchor.y,length=Math.hypot(dx,dy);
+  if(length>.001){
+    const troops=selected();
+    ui.facingPreview={...gesture.anchor,faceX:dx/length,faceY:dy/length,formation:ui.formation,count:troops.length,spacing:marchSpacing(ui.formation,troops)};
+  }
+ }
  else if(gesture.button===1||gesture.pan){if(gesture.moved){view.x=gesture.camX-(p.x-gesture.x0)/view.zoom;view.y=gesture.camY-(p.y-gesture.y0)/view.zoom;boundCamera();}}else if(gesture.moved&&!gesture.advance&&!gesture.directed){ui.drag={x0:gesture.x0,y0:gesture.y0,x1:p.x,y1:p.y};}
 });
 function buildingAt(p,enemy=false,precision=false){

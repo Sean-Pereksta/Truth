@@ -22,7 +22,7 @@ import {scoutingRules,scoutLeads,scoutVantage,isolatedWatch,raidApproach,dispatc
 import {BattleAftermath} from './aftermath.js';
 import {startFormationAdvance,updateFormationAdvances} from './formation-advance.js';
 
-import {accessibleSlot,assignFormationSlots,marchColumns,marchSlot} from './formation-placement.js';
+import {accessibleSlot,assignFormationSlots,marchColumns,marchSlot,marchSpacing} from './formation-placement.js';
 import {registerRegiments,regimentForHouse,regimentAllowed,regimentRequiredBuilding,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,houseCanRecruit,houseCanBuild,shieldFacingMultiplier,migrateLegacyRegiments,REGIMENT_SCHEMA,FREE_FOLK,FREE_FOLK_BUILDINGS,TREBUCHET_TIMES,trebuchetAnchored,trebuchetOrderLocked} from './regiments.js';
 export const HOUSES = [
   {name:'House Stark',motto:'Winter is coming',sigil:'wolf',color:'#8ac9e8',dark:'#234c61',trait:'Steadfast in the North'},
@@ -993,8 +993,8 @@ export class Game {
     // Keep ranged fighters at the rear instead of collapsing the whole army onto one point.
     const rank=u=>this.unitClass(u)==='siege'?4:this.unitClass(u)==='archer'?3:UNIT_DEFS[u.type].spearBrace?0:UNIT_DEFS[u.type].shieldBearer?.5:1;
     arr.sort((a,b)=>rank(a)-rank(b)||a.id-b.id);
-    const cols=marchColumns(arr.length,formation);
-    const slots=arr.map((_,i)=>marchSlot(i,arr.length,cols,formation));
+    const cols=marchColumns(arr.length,formation),spacing=marchSpacing(formation,arr);
+    const slots=arr.map((_,i)=>marchSlot(i,arr.length,cols,formation,spacing));
     // Keep nearby soldiers in nearby files so a fresh order does not send
     // both sides of the line through one another as they get underway.
     const ordered=arr.length>1&&(mode==='move'||mode==='attack')?assignFormationSlots(this,arr,slots,center,angle,UNIT_DEFS):arr;
