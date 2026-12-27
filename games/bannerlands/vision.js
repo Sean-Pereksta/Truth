@@ -1,4 +1,5 @@
 import {heroSightMultiplier} from './hero-benefits.js';
+import {forestDepth} from './lands.js';
 import {markFarmWatches} from './farms.js';
 // Keep the map legend public while withholding ownership, the purse and timers.
 function publicFlag({id,name,x,y,radius,required,expiresAt,wave,kind,perk,reward,stipend}){
@@ -11,6 +12,8 @@ export class WarVision {
     this.game=game;this.revision=0;this.nextUpdate=-Infinity;this.alliances=new Map();
     // One bit for each of the sixteen possible observers of a tile.
     this.seenBy=new Uint16Array(game.W*game.H);
+    this.canopy=new Uint8Array(this.seenBy.length);
+    this.flashes=new Map();
   }
   get enabled(){return !!this.game.config.fogOfWar;}
   alliance(team){return this.game.teams[team]?.alliance??team;}
@@ -40,14 +43,28 @@ export class WarVision {
     if(!this.enabled)return true;this.update();const xx=Math.floor(x),yy=Math.floor(y);
     return Number.isFinite(xx)&&Number.isFinite(yy)&&xx>=0&&yy>=0&&xx<this.game.W&&yy<this.game.H&&!!this.dataFor(team).current[yy*this.game.W+xx];
   }
+  // Reveal the occupied firing tile to the attacked alliance, never a unit
+  // reference. Falling back after a volley can break contact again.
+  giveAwayPosition(source,team){
+    const g=this.game,i=Math.floor(source.y)*g.W+Math.floor(source.x);
+    if(!this.enabled||!this.canopy[i]||!g.teams[team])return;
+    const alliance=this.alliance(team);
+    if(!this.flashes.has(alliance))this.flashes.set(alliance,new Map());
+    this.flashes.get(alliance).set(i,g.time+1.5);
+  }
   mark(data,entity,bit){
     const g=this.game,r=this.sightRadius(entity),rr=r*r,x0=Math.max(0,Math.floor(entity.x-r)),x1=Math.min(g.W-1,Math.floor(entity.x+r)),y0=Math.max(0,Math.floor(entity.y-r)),y1=Math.min(g.H-1,Math.floor(entity.y+r));
-    const {current,explored}=data,seen=this.seenBy;
+    const {current,explored}=data,seen=this.seenBy,canopy=this.canopy;
+    // Close contact is always visible. Scouts and high watches retain
+    // their range advantage. Cover affects looking in, not looking out.
+    const woods=Math.max(4,rr*.36),deep=Math.max(4,rr*.1225);
     for(let y=y0;y<=y1;y++){
       const row=y*g.W,dy2=(y+.5-entity.y)**2;
       for(let x=x0;x<=x1;x++){
         const i=row+x;
-        if(!current[i]&&(x+.5-entity.x)**2+dy2<=rr){
+        if(current[i])continue;
+        const d=(x+.5-entity.x)**2+dy2;
+        if(d<=rr&&(!canopy[i]||d<=(canopy[i]===2?deep:woods))){
           current[i]=explored[i]=1;seen[i]|=bit;
         }
       }
@@ -59,12 +76,24 @@ export class WarVision {
   update(force=false){
     if(!this.enabled)return;const g=this.game;if(!force&&g.time<this.nextUpdate)return;this.nextUpdate=g.time+.2;
     for(const s of g.teams)this.dataFor(s.id);
+    if(force||this.canopyTiles!==g.tiles||this.canopyVersion!==g.navigation?.version){
+      for(let i=0;i<g.tiles.length;i++)this.canopy[i]=forestDepth(g,g.tiles[i]);
+      this.canopyTiles=g.tiles;this.canopyVersion=g.navigation?.version;
+    }
     this.seenBy.fill(0);
     for(const data of this.alliances.values())data.current.fill(0);
     for(const flag of g.objectives)if(flag.ownerAlliance!=null&&this.alliances.has(flag.ownerAlliance)){
       this.mark(this.alliances.get(flag.ownerAlliance),flag,1<<flag.ownerAlliance);
     }
     if(g.farms?.length)markFarmWatches(g,this);
+    for(const [alliance,shots] of this.flashes){
+      const data=this.alliances.get(alliance);
+      for(const [i,until] of shots){
+        if(until<=g.time||!data){shots.delete(i);continue;}
+        data.current[i]=data.explored[i]=1;this.seenBy[i]|=1<<alliance;
+      }
+      if(!shots.size)this.flashes.delete(alliance);
+    }
     const units=new Map(),buildings=new Map();
     for(const list of [g.units,g.buildings]){
       const live=list===g.units?units:buildings;
@@ -98,9 +127,7 @@ export class WarVision {
         // death or movement elsewhere cannot update the observation.
         if(g.time-memory.lastSeen>120||visible(memory)&&(!current||!visible(current)||g.teams[current.team]?.alliance===alliance))data.units.delete(id);
       }
-      for(const u of units.values())if(g.teams[u.team]?.alliance!==alliance&&visible(u))data.units.set(u.id,this.unitSnapshot(u));
       for(const [id,memory]of data.buildings)if(visible(memory)&&(!buildings.has(id)||g.teams[buildings.get(id).team]?.alliance===alliance))data.buildings.delete(id);
-      for(const b of buildings.values())if(g.teams[b.team]?.alliance!==alliance&&visible(b))data.buildings.set(b.id,this.buildingSnapshot(b));
       for(const [id,memory]of data.castles)if(visible(memory)&&!castles.has(id))data.castles.delete(id);
       for(const site of castles.values())if(visible(site)){
         const previous=data.castleOwners.get(site.id);
@@ -113,9 +140,36 @@ export class WarVision {
       for(const value of objectives.values())if(visible(value))data.objectives.set(value.id,Object.freeze({...value,progress:Object.freeze([...(value.progress||[])])}));else if(!data.objectives.has(value.id))data.objectives.set(value.id,Object.freeze(publicFlag(value)));
       data.campaignEvents=data.campaignEvents.filter(event=>g.time-event.time<=120).slice(-256);
     }
+    // A crowded battle can be visible to many alliances. Make one frozen
+    // observation per entity, then file it only for the alliances that saw
+    // that tile. Updating a report replaces it, never mutates old intel.
+    for(const live of [units,buildings]){
+      const field=live===units?'units':'buildings';
+      for(const entity of live.values()){
+        const x=Math.floor(entity.x),y=Math.floor(entity.y);
+        if(x<0||y<0||x>=g.W||y>=g.H)continue;
+        let observers=this.seenBy[y*g.W+x];
+        const own=g.teams[entity.team]?.alliance;
+        if(own!=null)observers&=~(1<<own);
+        if(!observers)continue;
+        const record=live===units?this.unitSnapshot(entity):this.buildingSnapshot(entity);
+        for(;observers;observers&=observers-1){
+          const alliance=31-Math.clz32(observers&-observers);
+          this.alliances.get(alliance)[field].set(entity.id,record);
+        }
+      }
+    }
     this.revision++;
   }
-  knownUnits(team){this.update();return this.game.units.filter(u=>u.hp>0&&(this.game.allied(team,u.team)||this.isVisible(team,u.x,u.y)));}
+  knownUnits(team){
+    if(!this.enabled)return this.game.units.filter(u=>u.hp>0);
+    this.update();
+    const g=this.game,grid=this.dataFor(team).current;
+    // Positions keep changing between vision refreshes. Re-test the live
+    // position instead of keeping a list that could follow units into cover.
+    return g.units.filter(u=>u.hp>0&&(g.allied(team,u.team)||
+      u.x>=0&&u.y>=0&&u.x<g.W&&u.y<g.H&&grid[Math.floor(u.y)*g.W+Math.floor(u.x)]));
+  }
   // Campaign estimates may use stale reports. Combat acquisition deliberately
   // continues to use knownUnits(), which includes current sight only.
   campaignUnits(team){

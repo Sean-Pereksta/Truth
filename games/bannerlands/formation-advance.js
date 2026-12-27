@@ -1,6 +1,6 @@
 // Cohorts share a destination, front and pace. Individual soldiers retain their
 // slot and may strike nearby enemies, but never choose where the cohort turns.
-import {accessibleSlot,formationCenter,formationNavigation,formationObstacles,assignFormationSlots,formationPreview,formationRole,sortFormationTroops,marchSlot,releaseFormationSlots,fillFormationGaps,updatePlacedFormations} from './formation-placement.js';
+import {accessibleSlot,formationCenter,formationNavigation,formationObstacles,assignFormationSlots,formationPreview,formationRole,sortFormationTroops,marchSlot,marchSpacing,releaseFormationSlots,fillFormationGaps,updatePlacedFormations} from './formation-placement.js';
 import {BATTLE_FORMS} from './company-geometry.js';
 import {trebuchetOrderLocked} from './regiments.js';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -115,8 +115,14 @@ function fitPassage(g,c,members){
 
 function advancePace(g,members,defs,c){
   if(c?.paceAt>g.time&&c.paceCount===members.length)return c.pace;
+  // Directed orders only need the slowest file, recalculated whenever
+  // they move. Reserve the speed array for percentile-based drills.
+  if(!c){
+    let slowest=Infinity;
+    for(const u of members)slowest=Math.min(slowest,defs[u.type].speed*g.movementMultiplier(u)*g.specialistSpeed(u));
+    return slowest*.7;
+  }
   const speeds=members.map(u=>defs[u.type].speed*g.movementMultiplier(u)*g.specialistSpeed(u));
-  if(!c)return Math.min(...speeds)*.7;
   // An isolated snared soldier or a single siege engine can catch up to
   // the main body. A predominantly slow formation still marches together.
   speeds.sort((a,b)=>a-b);
@@ -252,7 +258,8 @@ export function startFormationAdvance(g,ids,formation,defs,options={},point){
         cohort.x=placed.x;cohort.y=placed.y;
       }
     }
-    const slots=placed?members.map(u=>placed.slots[u.order.slotIndex]):assigned?.slots||members.map((_,i)=>marchSlot(i,cohort.count,cohort.columns,formation));
+    const spacing=layout?.spacing??marchSpacing(formation,members);
+    const slots=placed?members.map(u=>placed.slots[u.order.slotIndex]):assigned?.slots||members.map((_,i)=>marchSlot(i,cohort.count,cohort.columns,formation,spacing));
     const ordered=!placed&&(destination||!useSettings||cohort.forward)?assignFormationSlots(g,members,slots,center,angle,defs,formation):members;
     g.command(cohort.members,center.x,center.y,'advance',formation,{x:Math.cos(angle),y:Math.sin(angle)});
     cohort.slots=ordered.map((u,i)=>{

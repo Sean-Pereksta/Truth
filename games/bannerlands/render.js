@@ -1,5 +1,7 @@
-import {FORMATION_SPACING,marchSlot,marchColumns} from './formation-placement.js';
-import {farmGround,farmMill,farmMap,installFarmArt} from './farm-art.js';
+import {marchSpacing,marchSlot,marchColumns} from './formation-placement.js';
+import {farmGround,farmMill,farmMap} from './farm-art.js';
+import {forestDepth} from './lands.js';
+import {keepModel} from './site-art.js';
 import {farmFootprint} from './farms.js';
 import {FLAG_PERKS} from './flag-economy.js';
 import {loadPortraitAtlas} from './portrait-atlas.js';
@@ -8,7 +10,10 @@ import {TurnArt} from './turn-art.js';
 import {LevyRenderer,levyKit,drawFolkPortrait} from './levy-art.js';
 import {folkKit} from './folk-art.js';
 import {addBiomes,prepareWorld,worldClimate,drawWorldSurface,drawWorldSky,updateQuality} from './living-world.js';
-import {drawTrain,drawCamp,trainPortrait,drawTimberFall,drawEngineCrew,drawEngineLivery,crewActivity} from './siege-art.js';
+import {drawTrain,trainPortrait,drawTimberFall,drawEngineCrew,drawEngineLivery,crewActivity} from './siege-art.js';
+import {worksBounds,drawWorks,worksPortrait} from './works-art.js';
+import {campfire} from './site-art.js';
+import {sitePlate} from './map-labels.js';
 import {atlasPose,atlasPoses,facingRow,stableFacingRow,attackFacing,attackFacingRow,directionalAnchor,dragonLift,dragonWing,dragonBreathAge,DRAGON_BREATH_SECONDS} from './directional-art.js';
 import {directionalSheets} from './directional-sheets.js';
 import {flightFrames} from './dragon-flight.js';
@@ -16,7 +21,7 @@ import {DirectionalPalette} from './directional-palette.js';
 import {prepareFireArt,drawGroundFire,drawDragonBreath,createScorchBed,createGroundFlameFrame,drawPackedFlame} from './dragon-flame.js';
 import {CityDistricts,cityHitbox,wallFoot,damagedFacade} from './city-districts.js';
 import {spearCampFrame} from './city-art.js';
-import {queueArtwork} from './asset-loader.js';
+import {queueArtwork,loadSpriteBitmap} from './asset-loader.js';
 import {drawImpact,validImpactSheet,drawBurst,drawStrike,drawChargeWake} from './battle-effects.js';
 import {citySheets} from './city-sheets.js';
 import {BUILD_DEFS,UNIT_DEFS} from './core.js';
@@ -212,9 +217,10 @@ export class Renderer{
     this.directionalRows=new Map();
     this.directionalFacings=new WeakMap();
     this.motion=new TroopMotion();
-    this.turnArt=new TurnArt(loadBattlefieldSheet);
+    const loadKit=src=>loadSpriteBitmap(src,loadBattlefieldSheet);
+    this.turnArt=new TurnArt(loadKit);
     this.directionalPalette=new DirectionalPalette();
-    this.levies=new LevyRenderer(loadBattlefieldSheet,this.directionalPalette);
+    this.levies=new LevyRenderer(loadKit,this.directionalPalette);
     for(const [id,d] of Object.entries(directionalSheets)){
       const poses=atlasPoses(d.kit,id.startsWith('hero-'));
       this.directionalRows.set(id,{...d,columns:new Map(poses.map((pose,i)=>[pose,i]))});
@@ -500,16 +506,14 @@ export class Renderer{
     this.troopAtlasInfo={source,width,height,columns:8,rows:5,frames:40,format:'RGBA',walkColumns:[0,1,2,3],attackColumns:[4,5,6,7],classes:types};
     this.rasterSpritesReady=true;this.assetError=null;return this.troopAtlasInfo;
   }
-  loadBattleEffects(src){
-    return new Promise(resolve=>{
-      const image=new Image();
-      image.onload=()=>{
-        this.impactAtlas=validImpactSheet(image)?image:null;
-        resolve(!!this.impactAtlas);
-      };
-      image.onerror=()=>{this.impactAtlas=null;resolve(false);};
-      queueArtwork(image,src);
-    });
+  async loadBattleEffects(src){
+    // Keep these frames resident. A first catapult strike can otherwise
+    // block an entire battle while a purged atlas is decoded on demand.
+    const image=await loadSpriteBitmap(src,loadBattlefieldSheet).catch(()=>null);
+    this.impactAtlas?.close?.();
+    this.impactAtlas=image&&validImpactSheet(image)?image:null;
+    if(!this.impactAtlas)image?.close?.();
+    return !!this.impactAtlas;
   }
   loadCityArt(src){
     const district=this.cityDistricts??=new CityDistricts();
@@ -517,7 +521,7 @@ export class Renderer{
       const image=new Image();
       image.onload=()=>{
         const ready=district.atlas.install(image,citySheets);
-        if(ready)installFarmArt(district.atlas);
+
         resolve(ready);
       };
       image.onerror=()=>resolve(false);
@@ -1084,15 +1088,15 @@ export class Renderer{
     // Keep the painted crowns distinct in the isometric view. This index
     // lives only during map preparation. Soldiers still use the cover grid.
     const crowns=new Map();
-    function plant(x,y,variant,scale){
+    function plant(x,y,variant,scale,dense){
       const p=iso(x,y),broad=variant%3===0;
-      const width=(broad?23:17)*scale;
+      const width=(broad?23:17)*scale*(dense?.78:1);
       const cx=Math.floor(p.x/64),cy=Math.floor(p.y/64);
       for(let j=cy-1;j<=cy+1;j++)for(let i=cx-1;i<=cx+1;i++){
         const neighbors=crowns.get(j*65536+i);
         if(!neighbors)continue;
         for(const q of neighbors){
-          if(((q.x-p.x)/(q.width+width))**2+((q.y-p.y)/34)**2<1)return false;
+          if(((q.x-p.x)/(q.width+width))**2+((q.y-p.y)/(dense?25:34))**2<1)return false;
         }
       }
       const key=cy*65536+cx;
@@ -1110,15 +1114,22 @@ export class Renderer{
         continue;
       }
       if(t.terrain==='forest'){
-        if(r>.17){
+        const dense=forestDepth(g,t)===2;
+        if(dense)miniData.data.set([28,51,34],i);
+        if(dense||r>.17){
           // Group oak and pine by grove. The forest floor still shows the
           // exact cover boundary, including the gaps between painted crowns.
           const grove=hash(Math.floor(t.x/4),Math.floor(t.y/4)),oak=river?grove>.28:grove>.86;
           const variant=river||highland?(oak?(r>.6?3:0):r>.6?1:2):Math.floor(r*6);
           const x=t.x+.18+hash(t.x*2,t.y)*.64,y=t.y+.15+hash(t.x,t.y*3)*.68;
-          const scale=.87+grove*.12+hash(t.x*3,t.y)*.19;
-          if(!farmFootprint(g,x,y,true)&&plant(x,y,variant,scale))
-            this.decor.push({x,y,kind:'tree',variant,scale});
+          const scale=.87+grove*.12+hash(t.x*3,t.y)*.19+(dense?.055:0);
+          if(!farmFootprint(g,x,y,true)&&plant(x,y,variant,scale,dense))
+            this.decor.push({x,y,kind:'tree',variant,scale,dense});
+          else if(dense){
+            const bx=t.x+1-(x-t.x),by=t.y+1-(y-t.y);
+            if(!farmFootprint(g,bx,by,true)&&plant(bx,by,2,.96,true))
+              this.decor.push({x:bx,y:by,kind:'tree',variant:2,scale:.96,dense});
+          }
         }
       }else if(t.terrain==='hill'){
         if(r>(crags ? .87 : .58))this.decor.push({x:t.x+.2,y:t.y+.15,kind:'rock',variant:Math.floor(r*3),scale:.48+r*.45});
@@ -1621,62 +1632,42 @@ export class Renderer{
   }
   cityHitbox(b,frame){return cityHitbox(b,frame);}
   wallLift(g,u){return wallFoot(g,u,{y:0});}
-  building(c,b,g){
+  building(c,b,g,ui){
     if((this.cityDistricts??=new CityDistricts()).drawStructure(c,this,b,g))return;
-    if(b.type==='siege_camp')return drawCamp(c,b,g,iso(b.x,b.y));
-    const team=g.teams[b.team];if(!team)return;const keep=b.type==='keep',tower=b.type==='tower',artType=b.restoredCastle&&this.conquestArtReady?'restored_castle':b.type,level=keep||tower?clamp(b.level||1,1,3):1,f=this.getStructureFrame(artType,team.sigil,level);if(!f)return;
-    const p=iso(b.x,b.y),color=team.color,sprite=this.structureSprite(artType,color,team.sigil,level),t=g.time,w=f.drawWidth,h=f.drawHeight;
-    const size=keep&&!f.campaign?[0,.85,1,1.16][level]:b.type==='range'||b.type==='barracks'?.72:1;
-    c.save();c.translate(p.x,p.y);c.save();c.scale(size,size);
-    const foundation=this.sliceDetails?.foundation;
-    if(keep&&foundation&&['riverlands','highlands'].includes(g.landscape?.id)){
-      const fw=w*1.08,fh=fw*foundation.height/foundation.width;
-      c.drawImage(foundation, -fw*.5, 12-fh*.76,fw,fh);
+    const team=g.teams[b.team],level=b.level||1,size=worksBounds(b.type,level);
+    if(!team||!size)return;
+    const p=iso(b.x,b.y),t=b.remembered?(b.lastSeen||0):g.time;
+    const health=clamp(b.hp/b.maxHp,0,1),camp=b.type==='siege_camp';
+    const {drawWidth:w,drawHeight:h}=size;
+    c.save();c.translate(p.x,p.y);
+    c.save();
+    if(camp&&b.progress<1)c.scale(1,.16+.84*b.progress);
+    drawWorks(c,b.type,team,level);c.restore();
+    if(camp){
+      c.save();c.translate(18,6);c.scale(.62,.62);campfire(c,t,!this.lowDetail&&!b.remembered);c.restore();
     }
-    // A contact shadow and a shallow, bevelled stone apron seat each post on the ground.
-    if(sprite){
-      const reach=Math.min(42,h*.34);
-      polygon(c,[[-w*.35,4],[reach-w*.12,9+reach*.27],[w*.4+reach,5+reach*.22],[w*.36,-7]],'#18212252');
-    }
-    if(sprite&&!this.lowDetail){
-      const rx=Math.min(w*.40,keep?62:tower?29:41),ry=rx*.39;
-      ellipse(c,3,8,rx+5,ry+2,'rgba(21,24,16,.28)');
-      polygon(c,[[-rx,5],[0,5-ry],[rx,5],[rx,9],[0,9+ry],[-rx,9]],'#494436');
-      polygon(c,[[-rx,5],[0,5-ry],[rx,5],[0,5+ry]],'#85775c');
-      line(c,-rx,5,0,5+ry,'#c0a77b',1.6);
-      line(c,0,5+ry,rx,5,'#9d8963',1.3);
-      for(let i=1;i<5;i++){
-        const x=rx*i/5,y=5+ry*(1-i/5);
-        line(c,-x,y,-x,y+4,'#413c32',.85);
-        line(c,x,y,x,y+4,'#413c32',.85);
+    if(!this.lowDetail&&!b.remembered&&['workshop','stormbreaker_forge','dragonfire_foundry','hightower_siege_yard','dread_siege_yard'].includes(b.type)){
+      for(let k=0;k<3;k++){
+        const z=(t*.33+k/3)%1;
+        c.save();c.globalAlpha*=(1-z)*.26;
+        ellipse(c,-7+z*8+Math.sin(t+k)*1.7,-46-z*24,1.5+z*4,2+z*4,'#adc0bc');c.restore();
       }
     }
-    if(sprite){if(f.campaign)c.drawImage(sprite,-w/2,12-h,w,h);else c.drawImage(sprite,-70,-134,140,160);}
-    // The painted structure is a genuine PNG; lightweight overlays animate its life.
-    const flagPin={keep:[.045,.84,.65],barracks:[.15,.76,.43],spear_camp:[-.08,.8,.4],range:[.11,.8,.42],stables:[-.15,.68,.35],tower:[0,.84,.56],workshop:[-.25,.65,.35]}[b.type]||[.12,.83,.4];
-    if(!f.campaign&&b.type!=='dragonspire')this.flag(c,w*flagPin[0],12-h*flagPin[1],team.teamColor||color,t,flagPin[2]);
-    else this.houseBadge(c,team,-w*.34,3-h*.12,keep?15:11);
-    const pulse=.72+Math.sin(t*10.5+(b.id||0)*.7)*.12+Math.sin(t*17.3)*.08;
-    if(b.type==='keep'||b.type==='tower'){
-      const tx=w*.22,ty=12-h*.36;c.save();c.globalAlpha*=pulse;
-      ellipse(c,tx,ty,4.4,3.6,'rgba(246,165,55,.14)');
-      ellipse(c,tx,ty,1.1,2.3,'#e4a14a');ellipse(c,tx,ty-1.2,.7,1.7,'#f3d18a');c.restore();
-    }
-    if(b.type==='workshop'){
-      const chimneyX=w*.14,chimneyY=12-h*.87;
-      for(let k=0;k<(this.lowDetail?2:4);k++){const z=(t*.33+k*.25)%1;c.save();c.globalAlpha*=(1-z)*.23;ellipse(c,chimneyX+Math.sin(t*.7+k)*4,chimneyY-z*25,2+z*5,2.5+z*4,'#a5afa2');c.restore();}
-      c.save();c.globalAlpha*=pulse;ellipse(c,-w*.14,12-h*.23,6,3.4,'rgba(245,137,42,.16)');ellipse(c,-w*.14,12-h*.23,1.3,1.7,'#e5b361');c.restore();
-    }
     if(!b.remembered&&(b.dragonBurnUntil||g.dragonBurns?.size))this.drawBurningVictim(c,g,b,0,12-h*.28,true);
-    const health=clamp(b.hp/b.maxHp,0,1);
     if(health<.78)damagedFacade(c,b,t,w,h,this.lowDetail);
-    if(health<.45){for(let k=0;k<(this.lowDetail?1:3);k++){const z=(t*.42+k*.32)%1;c.save();c.globalAlpha*=(1-z)*.32;ellipse(c,Math.sin(t+k)*5,12-h*.55-z*26,2+z*7,3+z*6,'#4b4e49');c.restore();}}
-    c.restore();
-    if(keep||tower){const bw=keep?52+level*8:66,y=f.campaign?20:level>1?42:24;
-      c.fillStyle='rgba(12,31,33,.93)';c.fillRect(-bw/2-3,y-2,bw+6,20);c.strokeStyle=team.teamColor||color;c.lineWidth=.8;c.strokeRect(-bw/2-3,y-2,bw+6,20);
-      c.fillStyle='#29403d';c.fillRect(-bw/2,y+12,bw,3);c.fillStyle=(g.allied?.(b.team,(g.playerTeam??0))??b.team===(g.playerTeam??0))?'#a8d3ad':'#e2a080';c.fillRect(-bw/2,y+12,bw*health,3);
-      c.textAlign='center';c.font='bold 8px Segoe UI';c.fillStyle='#efe0b2';c.fillText(`${(keep?['','HALL I','KEEP II','CITADEL III']:['','WATCH I','GUARD II','ROYAL III'])[level]} · ${Math.ceil(Math.max(0,b.hp))}`,0,y+7);
-    }else if(health<1){const bw=35;c.fillStyle='#10292a';c.fillRect(-bw/2,15,bw,3);c.fillStyle=(g.allied?.(b.team,(g.playerTeam??0))??b.team===(g.playerTeam??0))?'#a2c8a1':'#d39b7f';c.fillRect(-bw/2,15,bw*health,3);}
+    // An idle watch can sit just downstage of a farm or the citadel.
+    // Keep the skyline clear. A damaged post retains its health bar.
+    const inspect=ui?.selectedBuildings?.has(b.id)||ui?.hover&&
+      Math.abs(ui.hover.x-b.x)<.85&&Math.abs(ui.hover.y-b.y)<.85;
+    if(b.type==='tower'&&inspect){
+      const zoom=this.cityDistricts.zoom||1;
+      c.translate(0,5-h);c.scale(1/zoom,1/zoom);
+      sitePlate(c,['','WATCH I','GUARD II','ROYAL III'][level]+' · '+Math.ceil(Math.max(0,b.hp)),team.teamColor||team.color,'keep',level,health);
+    }else if(health<1||camp){
+      c.fillStyle='#10292a';c.fillRect(-18,19,36,3);
+      c.fillStyle=(g.allied?.(b.team,(g.playerTeam??0))??b.team===(g.playerTeam??0))?'#a2c8a1':'#d39b7f';
+      c.fillRect(-18,19,36*health,3);
+    }
     c.restore();
   }
   drawFortPortrait(canvas,type,team){
@@ -1699,7 +1690,7 @@ export class Renderer{
       const label=status.blocked==='stopped'?'STOPPED':status.blocked==='reserve'?'RESERVED':
         status.blocked==='manpower'?'NEED '+status.manpowerCost+' MP':status.blocked==='supply'?'SUPPLY FULL':
         status.blocked==='unique'?'DRAGON AFIELD':ready?'READY':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
-      const h=this.getStructureFrame(b.type,g.teams[b.team].sigil,b.level)?.drawHeight||70;
+      const h=this.cityHitbox(b,this.getStructureFrame(b.type,g.teams[b.team].sigil,b.level))?.drawHeight||70;
       c.save();c.translate(p.x,p.y+12-h);c.scale(1/v.zoom,1/v.zoom);
       c.font='bold 10px Segoe UI';c.textAlign='center';
       const w=c.measureText(label).width+12;
@@ -1713,19 +1704,16 @@ export class Renderer{
   }
   drawStructurePortrait(canvas,type,team,level=1,stage=2){
     if(!canvas||!team)return;
-    if(type==='keep'&&this.houseKeepFrames?.[team.sigil]){
-      const frame=(stage===1&&this.cityDistricts?.atlas.frame(team,'outpost'))||this.houseKeepFrames[team.sigil];
-      const c=canvas.getContext('2d'),scale=Math.min((canvas.width-8)/frame.width,(canvas.height-8)/frame.height);
-      const w=frame.width*scale,h=frame.height*scale;
+    if(type==='keep'){
+      const c=canvas.getContext('2d'),width=Math.min(canvas.width,canvas.height)*.69;
       c.clearRect(0,0,canvas.width,canvas.height);
-      c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
-      c.drawImage(frame.image,frame.left,frame.top,frame.width,frame.height,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
-      return;
+      c.save();c.translate(canvas.width*.5,canvas.height*.72);
+      keepModel(c,width,team,stage,level,level);
+      this.drawHouseCrest(c,team,0,-width*.111,width*.103);
+      c.restore();return;
     }
-    const f=this.getStructureFrame(type,team.sigil,level);if(!f)return;const c=canvas.getContext('2d'),width=canvas.width||96,height=canvas.height||96,scale=Math.min((width-8)/f.drawWidth,(height-8)/f.drawHeight),w=f.drawWidth*scale,h=f.drawHeight*scale;
-    c.clearRect(0,0,width,height);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';const sprite=this.structureSprite(type,team.color,team.sigil,level);if(!sprite)return;
-    if(f.campaign)c.drawImage(sprite,(width-w)/2,(height-h)/2,w,h);
-    else c.drawImage(sprite,(70-f.drawWidth/2)*2,(146-f.drawHeight)*2,f.drawWidth*2,f.drawHeight*2,(width-w)/2,(height-h)/2,w,h);
+    if(worksPortrait(canvas,type,team,level))return;
+    if(this.cityDistricts?.portrait)this.cityDistricts.portrait(canvas,type,team);
   }
   houseBadge(c,team,x,y,size){
     c.save();c.translate(x,y);polygon(c,[[-size*.45,-size*.55],[size*.45,-size*.55],[size*.4,size*.18],[0,size*.55],[-size*.4,size*.18]],team.teamColor||team.color,'#e2c686');
@@ -1838,6 +1826,88 @@ export class Renderer{
     }
     return markers;
   }
+  // Avoid switching textures twice per soldier at army zoom. Add space
+  // for the alliance mark around the original crop while preserving its
+  // source pixels, world dimensions and foot anchor.
+  rankWithMark(sprite,team,rider){
+    const {f,scale}=sprite;
+    if(!f||f.stage||!f.page||f.sheet.cache.get(f.key)!==f)return null;
+    const a=this.markedRanks;
+    const old=a.cells.get(f),disk=this.teamDisk(team,rider);
+    if(old&&old.disk===disk&&old.scale===scale)return old;
+    if(a.budget<=0||a.full)return null;
+    const sx=f.sw*scale/f.w,sy=f.sh*scale/f.h;
+    const ax=f.ax*scale,ay=f.ay*scale;
+    const left=Math.max(0,Math.ceil((12-ax)/sx));
+    const top=Math.max(0,Math.ceil((3-ay)/sy));
+    const w=left+Math.max(f.w,Math.ceil((ax+12)/sx));
+    const h=top+Math.max(f.h,Math.ceil((ay+7)/sy));
+    if(w>128||h>128)return null;
+    if(a.x+w>=a.image.width){a.x=1;a.y+=a.row+2;a.row=0;}
+    if(a.y+h>=a.image.height){a.full=true;return null;}
+    const {ctx,x,y}=a,dx=left*sx+ax,dy=top*sy+ay;
+    ctx.drawImage(disk,x+(dx-12)/sx,y+(dy-3)/sy,24/sx,10/sy);
+    ctx.drawImage(f.page.canvas,f.x,f.y,f.w,f.h,x+left,y+top,f.w,f.h);
+    const cell={image:a.image,x,y,w,h,dx,dy,width:w*sx,height:h*sy,scale,disk};
+    a.x+=w+2;a.row=Math.max(a.row,h);a.budget--;a.cells.set(f,cell);
+    return cell;
+  }
+  repeatingRanks(items){
+    // A melee can have a different kit, heading or strike for nearly every
+    // soldier. Stop counting once a single page is unlikely to hold them.
+    const cells=new Set();
+    let soldiers=0;
+    for(const it of items){
+      const frame=it.sample?.sprite?.f;
+      if(!frame)continue;
+      soldiers++;
+      cells.add(frame);
+      if(cells.size>384)return false;
+    }
+    return soldiers>=220&&soldiers>=cells.size*3;
+  }
+  prepareMarks(items,g){
+    // Populate only after uniform uploads finish. Recycle a single 4 MiB
+    // page between frames and draw separate layers while it fills.
+    let a=this.markedRanks;
+    if(!a||a.full){
+      const image=a?.image||makeCanvas(1024,1024);
+      const ctx=image.getContext('2d');
+      ctx.clearRect(0,0,image.width,image.height);
+      a=this.markedRanks={image,ctx,cells:new WeakMap(),x:1,y:1,row:0,full:false};
+    }
+    a.budget=16;
+    for(const it of items){
+      const sample=it.sample,u=it.obj;
+      if(!sample?.sprite||sample.sailing||sample.buildingCanoe||u.elite||u.saltwindSprintUntil>g.time)continue;
+      // Selection rings, hoof dust and hit reactions must retain their
+      // own ordering and offsets relative to the ground.
+      if(sample.mounted&&(u.charging||u.momentum>.28))continue;
+      const pose=sample.pose;
+      if(pose&&(pose.crossbow?pose.dx||pose.dy:pose.hitX||pose.hitY))continue;
+      sample.alliancePose=this.rankWithMark(sample.sprite,g.teams[u.team],sample.cavalry);
+    }
+  }
+  drawDisk(c,x,y,ground,color,rider){
+    c.globalAlpha=.55;ellipse(c,x,y,rider?11:8,rider?5:3.3,ground);
+    c.globalAlpha=.95;polygon(c,[[x-2,y],[x,y+2],[x+2,y],[x,y-2]],color);
+  }
+  teamDisk(team,rider){
+    const ground=team.teamColor||team.color,color=team.color;
+    const marks=this.teamMarks??=[],key=team.id*2+(rider?1:0);
+    const old=marks[key];
+    if(old&&old.ground===ground&&old.color===color)return old.image;
+    const image=makeCanvas(48,20),ctx=image.getContext('2d');
+    ctx.scale(2,2);this.drawDisk(ctx,12,5,ground,color,rider);
+    marks[key]={ground,color,image};return image;
+  }
+  allianceMark(c,p,team,rider){
+    if(this.packMarks&&c.globalAlpha===1){
+      c.drawImage(this.teamDisk(team,rider),p.x-12,p.y-3,24,10);
+    }else{
+      c.save();this.drawDisk(c,p.x,p.y+2,team.teamColor||team.color,team.color,rider);c.restore();
+    }
+  }
   groundShadow(c,x,y,rx,ry){
     if(!this.groundShadowSprite){
       const sprite=makeCanvas(32,32),ctx=sprite.getContext('2d');
@@ -1850,12 +1920,45 @@ export class Renderer{
     }
     c.drawImage(this.groundShadowSprite,x-rx,y-ry,rx*2,ry*2);
   }
-  unit(c,u,g,ui,zoom,markers=null,point=null,worldX=u.x,worldY=u.y,phase=u.phase,shadows=false){
+  sampleUnit(u,g,ui,zoom,phase,unitClass,definition,vx,vy){
+    const speed2=vx*vx+vy*vy;
+    const dragon=u.type==='dragon',mounted=unitClass==='cavalry'||u.type==='sun_horse_archer';
+    const planted=u.spearState==='braced'||u.spearState==='lowering';
+    const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
+    const pose=zoom>=.5?combatPose(u,g,definition,speed2>.07**2):null;
+    const motion=u.hp>0?this.motion?.sample(u,g,ui.localPoseMix,dragon?attackFacing(u,g,direction):direction,speed2,phase,mounted,pose?.windup):null;
+    const sailing=u.canoe?.phase==='sailing',buildingCanoe=u.canoe?.phase==='building';
+    const moving=!sailing&&(motion?.moving??(speed2>.07**2));
+    return {dragon,mounted,planted,direction,pose,motion,sailing,buildingCanoe,moving,sprite:null,
+      cavalry:unitClass==='cavalry',alliancePose:null};
+  }
+  // Write the crowded field's new uniforms together, before any of them
+  // are drawn. This avoids a scratch canvas and a second upload per pose.
+  prepareRanks(items,g,ui,zoom){
+    this.levies.packing=true;
+    try{
+      for(const it of items){
+        if(it.kind!==2)continue;
+        const u=it.obj,team=g.teams[u.team];
+        if(!team)continue;
+        const kit=levyKit(u,team.sigil);
+        if(!kit)continue;
+        const definition=UNIT_DEFS[u.type],kind=g.unitClass?.(u)||definition?.class||u.type;
+        const vx=Number.isFinite(u.motionVX)?u.motionVX:(u.vx||0),vy=Number.isFinite(u.motionVY)?u.motionVY:(u.vy||0);
+        const sample=it.sample=this.sampleUnit(u,g,ui,zoom,it.phase,kind,definition,vx,vy);
+        sample.sprite=this.levies.prepare(this,u,g,team.color,sample.direction,sample.moving,
+          sample.pose?.windup,sample.motion?.phase??it.phase,sample.motion,team.sigil,kit);
+      }
+    }finally{this.levies.packing=false;}
+    // Combine only when troop scale is constant during zoom and pan.
+    if(this.combineMarks&&this.repeatingRanks(items))this.prepareMarks(items,g);
+  }
+  unit(c,u,g,ui,zoom,markers=null,point=null,worldX=u.x,worldY=u.y,phase=u.phase,shadows=false,sample=null){
     if(!this.directionalRows&&!this.heroArtReady&&!this.paintedArtReady&&!this.rasterSpritesReady&&!this.houseArtReady&&!this.regimentArtReady&&!this.conquestArtReady&&!this.reinforcementArtReady)return;
     const p=point??iso(worldX,worldY),team=g.teams[u.team];if(!team)return;
     const definition=UNIT_DEFS[u.type],unitClass=g.unitClass?.(u)||definition?.class||u.type;
     const vx=Number.isFinite(u.motionVX)?u.motionVX:(u.vx||0),vy=Number.isFinite(u.motionVY)?u.motionVY:(u.vy||0);
-    const selected=ui.selected?.has(u.id),speed2=vx*vx+vy*vy;
+    const selected=ui.selected?.has(u.id);
     // At full-map scale an infantryman is just a few pixels high. Use
     // formation colours without sampling animation or touching the atlas.
     if(zoom<.21&&u.hp>0&&unitClass!=='hero'&&unitClass!=='siege'&&u.type!=='dragon'&&!definition?.train){
@@ -1866,13 +1969,8 @@ export class Renderer{
       c.fillRect(p.x-width*.5,p.y-15*unit,width,13*unit);
       return;
     }
-    const dragon=u.type==='dragon',mounted=unitClass==='cavalry'||u.type==='sun_horse_archer';
-    const planted=u.spearState==='braced'||u.spearState==='lowering';
-    const direction=(planted&&u.braceDir)||(Number.isFinite(u.facingX)&&Number.isFinite(u.facingY)?{x:u.facingX,y:u.facingY}:{x:vx,y:vy});
-    const pose=zoom>=.5?combatPose(u,g,definition,speed2>.07**2):null;
-    const motion=u.hp>0?this.motion?.sample(u,g,ui.localPoseMix,dragon?attackFacing(u,g,direction):direction,speed2,phase,mounted,pose?.windup):null;
-    const sailing=u.canoe?.phase==='sailing',buildingCanoe=u.canoe?.phase==='building';
-    const moving=!sailing&&(motion?.moving??(speed2>.07**2));
+    const {dragon,mounted,planted,direction,pose,motion,sailing,buildingCanoe,moving}=
+      sample||this.sampleUnit(u,g,ui,zoom,phase,unitClass,definition,vx,vy);
     if(this.bridgeArtwork?.spanReady)p.y-=this.bridgeArtwork.deckLift(g,worldX,worldY);
     if(dragon){
       this.flushBurns(c);
@@ -1884,7 +1982,9 @@ export class Renderer{
     }else if(shadows&&!sailing){
       this.groundShadow(c,p.x,p.y+1,mounted?13:unitClass==='siege'?17:8,mounted?5:unitClass==='siege'?7:3.5);
     }
-    if(g.mode?.teams&&zoom>.32){const color=team.teamColor||team.color;c.save();c.globalAlpha=.55;ellipse(c,p.x,p.y+2,unitClass==='cavalry'?8:5,unitClass==='cavalry'?3.3:2.2,color);c.globalAlpha=.95;polygon(c,[[p.x-2,p.y+2],[p.x,p.y+4],[p.x+2,p.y+2],[p.x,p.y]],team.color);c.restore();}
+    const marked=selected&&(dragon||!markers||markers.has(u.id));
+    const combined=!marked&&sample?.alliancePose&&c.globalAlpha===1?sample.alliancePose:null;
+    if(!combined&&g.mode?.teams&&zoom>.32)this.allianceMark(c,p,team,unitClass==='cavalry');
     if(u.elite){
       c.beginPath();c.ellipse(p.x,p.y+1,mounted?11:8,mounted?5:3.8,0,0,TAU);
       c.strokeStyle='#f4d785';c.lineWidth=1.4;c.stroke();
@@ -1903,7 +2003,6 @@ export class Renderer{
         ellipse(c,p.x-dx*distance,p.y-dy*distance-beat*3,2.5+beat*4,1.3+beat*1.7,dust);c.restore();
       }
     }
-    const marked=selected&&(dragon||!markers||markers.has(u.id));
     if(u.saltwindSprintUntil>g.time&&moving&&zoom>.45)drawSaltwindSprint(c,p,vx,vy,g.time,u.id);
     if(marked){
       const rx=dragon?35:unitClass==='cavalry'?11:8,ry=dragon?15:unitClass==='cavalry'?5:3.8;
@@ -1925,10 +2024,18 @@ export class Renderer{
         clamp((u.setupProgress||0)/UNIT_DEFS.trebuchet.setupSeconds,0,1);
       const time=g.time+(ui.localPoseMix==null?0:(ui.localPoseMix-1)/30);
       const job=crewActivity(u,time,progress);
-      drawTrain(c,u,team,p,time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,job);
+      drawTrain(c,u,team,p,time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,job,this.fieldBatteries&&(!selected||ui.selected.size>6),this.armyScale);
     }
-    const fieldArt=engine||(!train||levyKit(u))&&this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.crossbow?pose.dx:pose?.hitX,dragon?0:pose?.crossbow?pose.dy:pose?.hitY,motion);
-    if(train&&!fieldArt)drawTrain(c,u,team,p,g.time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette);
+    const sprite=sample?.sprite;
+    // Atlas pages can rotate while a particularly varied army is prepared.
+    // Resolve any evicted cell through the ordinary staged path.
+    const ready=combined||sprite&&sprite.f.sheet.cache.get(sprite.f.key)===sprite.f;
+    if(combined){
+      const {image,x,y,w,h,dx,dy,width,height}=combined;
+      c.drawImage(image,x,y,w,h,p.x-dx,p.y-dy,width,height);
+    }else if(ready)this.levies.paint(c,sprite,p,pose?.crossbow?pose.dx:pose?.hitX,pose?.crossbow?pose.dy:pose?.hitY);
+    const fieldArt=engine||ready||(!train||levyKit(u))&&this.drawDirectional(c,u,g,team.sigil,team.color,p,direction,moving,pose?.windup,motion?.phase??phase,dragon?0:pose?.crossbow?pose.dx:pose?.hitX,dragon?0:pose?.crossbow?pose.dy:pose?.hitY,motion);
+    if(train&&!fieldArt)drawTrain(c,u,team,p,g.time,moving,false,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,null,false,this.armyScale);
     const drawn=train||fieldArt;
     // Keep tags above each silhouette. A fixed height per role prevents
     // them bobbing with a plume or stretching up with a raised arm.
@@ -1973,7 +2080,7 @@ export class Renderer{
       const remaining=state?u.trebuchetRemaining||0:duration-(u.setupProgress||0);
       const ready=state?state==='deployed':remaining<=0;
       const progress=clamp(1-remaining/duration,0,1);
-      const crew=drawEngineCrew(c,u,team,p,g.time,moving,progress,this.lowDetail,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette);
+      const crew=drawEngineCrew(c,u,team,p,g.time,moving,progress,this.lowDetail,motion?this.motion.radians(motion):undefined,phase,this.directionalPalette,this.armyScale);
       if(!packed){
         c.fillStyle='#142c2c';c.fillRect(p.x-20,p.y-97,40,4);
         c.fillStyle=ready?'#b8d4a0':'#d6b773';
@@ -2030,12 +2137,12 @@ export class Renderer{
   }
   facingPreview(c,g,preview,zoom){
     const {x,y,faceX,faceY}=preview,length=Math.hypot(faceX,faceY);if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(length)||length<.001)return;
-    const fx=faceX/length,fy=faceY/length,sx=-fy,sy=fx,count=Math.max(1,Math.min(100000,Number.isFinite(preview.count)?Math.floor(preview.count):1)),spacing=FORMATION_SPACING[preview.formation==='spread'?'loose':preview.formation]??FORMATION_SPACING.line,cols=marchColumns(count,preview.formation),rows=Math.ceil(count/cols),shown=Math.min(36,count),color='#e9cd8b';
+    const fx=faceX/length,fy=faceY/length,sx=-fy,sy=fx,count=Math.max(1,Math.min(100000,Number.isFinite(preview.count)?Math.floor(preview.count):1)),spacing=preview.spacing??marchSpacing(preview.formation),cols=marchColumns(count,preview.formation),rows=Math.ceil(count/cols),shown=Math.min(36,count),color='#e9cd8b';
     c.save();c.lineWidth=1.2/zoom;c.strokeStyle=color;c.fillStyle=color;c.globalAlpha=.85;
     // Sample a bounded number of slots while preserving the commanded width.
     for(let sample=0;sample<shown;sample++){
       const i=shown===1?0:Math.round(sample*(count-1)/(shown-1));
-      const {side,back}=marchSlot(i,count,cols,preview.formation);
+      const {side,back}=marchSlot(i,count,cols,preview.formation,spacing);
 
       const wx=x+sx*side-fx*back,wy=y+sy*side-fy*back,p=iso(wx,wy);
       if(g.isWalkable?.(wx,wy)!==false){c.beginPath();c.ellipse(p.x,p.y,4.5,2.3,0,0,TAU);c.fill();}
@@ -2367,7 +2474,7 @@ export class Renderer{
     for(const p of rallies.values()){c.save();c.strokeStyle='#f4d38b';c.lineWidth=1.8/v.zoom;c.beginPath();c.ellipse(p.x,p.y,13,6,0,0,TAU);c.stroke();this.flag(c,p.x,p.y-2,'#e8c377',g.time,.7);c.restore();}
     if(ui.orderMarker){const m=ui.orderMarker,wall=globalThis.performance?.now()??Date.now(),age=g.remote?(wall-(m.wallStartedAt??=wall))/1000:g.time-m.time;if(age<1.7&&age>=0){const p=iso(m.x,m.y),a=1-age/1.7;c.globalAlpha=a;c.beginPath();c.ellipse(p.x,p.y,13+age*9,6+age*4,0,0,TAU);c.strokeStyle=m.mode==='move'?'#c2e0ce':'#edca78';c.lineWidth=2;if(m.pending)c.setLineDash([4/v.zoom,4/v.zoom]);c.stroke();c.setLineDash([]);line(c,p.x-4,p.y,p.x+4,p.y,'#ead89c',1.5);line(c,p.x,p.y-4,p.x,p.y+4,'#ead89c',1.5);c.globalAlpha=1;}}
     if(ui.facingPreview)this.facingPreview(c,g,ui.facingPreview,v.zoom);
-    const visibleTroops=[];
+    const visibleTroops=[];let fieldEngines=0;
     this.hoofCells?.clear();
     this.meleeArcs=0;
     const selectedColumns=new Map();
@@ -2397,13 +2504,14 @@ export class Renderer{
       // The larger margin covers engines, command banners and elevated
       // troops. Rank-and-file troops have a smaller horizontal footprint.
       const compact=!u.onWall&&!u.pennant&&!ui.selected?.has(u.id)&&
-        (u.type==='infantry'||u.type==='archer'||u.type==='cavalry'||u.type.startsWith('freefolk_'));
+        (u.type==='infantry'||u.type==='archer'||u.type==='cavalry'||u.type?.startsWith('freefolk_'));
       const side=compact?-76:pad,top=compact?-48:pad;
       if(p.x>bounds.left-side&&p.x<bounds.right+side&&p.y>bounds.top-top&&p.y<bounds.bottom+pad){
         const unitDepth=p.y+(u.onWall?9:0)+(u.type==='dragon'?this.mapH+512:0);
         if(u.onWall)wallFoot(g,u,p);
         items.push({depth:unitDepth,kind:2,obj:u,p,x,y,phase:unitPresentationPhase(g,u,mix)});
         visibleTroops.push(u);
+        if(u.type==='siege'||u.type==='trebuchet')fieldEngines++;
         if(layerScenery&&ui.selected?.has(u.id)){
           const column=Math.floor(p.x/48);
           if(!selectedColumns.has(column))selectedColumns.set(column,[]);
@@ -2425,7 +2533,18 @@ export class Renderer{
     if(this.bridgeArtwork?.spanReady)this.bridgeArtwork.queueParapets(items,visibleTroops,g);
     items.sort((a,b)=>a.depth-b.depth||a.kind-b.kind);
     const smoothing=c.imageSmoothingEnabled;
-    if(lowDetail&&this.directionalDisplayScale<1)c.imageSmoothingEnabled=false;
+    if(lowDetail&&this.directionalDisplayScale<.54)c.imageSmoothingEnabled=false;
+    // Preserve contact points, facing and weapon timing. Ease back the
+    // painted footprint as a full army fills the viewport. Use only
+    // visible troops, and always show original proportions up close.
+    const density=visibleTroops.length*1e6/Math.max(400000,v.w*v.h);
+    const packed=clamp((density-125)/505,0,1)*clamp((2.12-v.zoom)/.84,0,1);
+    this.armyScale=1-.225*packed;
+    this.combineMarks=packed===1&&g.mode?.teams&&v.zoom>.32&&this.directionalDisplayScale<=1;
+    this.packMarks=visibleTroops.length>=220&&this.directionalDisplayScale<=1.35;
+    this.fieldBatteries=fieldEngines>=12&&this.directionalDisplayScale<=1.35;
+    if(lowDetail&&v.zoom>=.21&&this.directionalDisplayScale<=1.35&&visibleTroops.length>=220&&this.levies?.prepare)
+      this.prepareRanks(items,g,ui,v.zoom);
     const selectionMarkers=this.selectionMarkers(visibleTroops,ui.selected,v.zoom);
     const shadows=!lowDetail&&v.zoom>=.75&&visibleTroops.length<=[0,70,140,210,320][level];
     for(const it of items){if(it.kind===0){
@@ -2445,7 +2564,7 @@ export class Renderer{
         c.globalAlpha=overSelection?.42:1;
         c.drawImage(image,-48*s,-100*s,96*s,112*s);c.restore();
       }else c.drawImage(image,p.x-48*s,p.y-100*s,96*s,112*s);
-    }else if(it.kind===22)farmMill(c,g,it,v.zoom,lowDetail);else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
+    }else if(it.kind===22)farmMill(c,g,it,v.zoom,lowDetail);else if(it.kind===21)cityDistricts.prop(c,it,g,selectedColumns);else if(it.kind===6)this.bridgeArtwork.drawParapet(c,it);else if(it.kind===1){if(it.obj.remembered)this.rememberedBuilding(c,it.obj,g);else this.building(c,it.obj,g,ui);}else if(it.kind===2)this.unit(c,it.obj,g,ui,v.zoom,selectionMarkers,it.p,it.x,it.y,it.phase,shadows,it.sample);else if(it.kind===4)this.castleRuin(c,it.obj,g,v.zoom);else if(it.kind===5)this.battleStandard(c,it.obj,g);else this.objectiveFlag(c,it.obj,g,v.zoom);}
     this.flushBurns(c);
     (this.formationBannerLayer??=new FormationBannerLayer()).draw(c,visibleTroops,g.teams,{source:g,time:g.time,zoom:v.zoom,bounds,selected:ui.selected,lowDetail,visible:u=>!g.config?.fogOfWar||g.isVisibleTo((g.playerTeam??0),u),drawCrest:(ctx,team,x,y,size)=>this.drawHouseCrest(ctx,team,x,y,size)});
     c.imageSmoothingEnabled=smoothing;

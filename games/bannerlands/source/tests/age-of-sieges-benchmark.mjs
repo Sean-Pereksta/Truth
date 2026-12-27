@@ -1,10 +1,14 @@
 // Reproducible, bounded simulation-only workloads. Run with
-// node source/tests/age-of-sieges-benchmark.mjs [infantry|mixed|cavalry|sieges|bridge|campaign|endurance]
+// node source/tests/age-of-sieges-benchmark.mjs [infantry|mixed|cavalry|sieges|bridge|campaign|endurance|realm]
 // No rendering, network transport or frame throttling is included.
 import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
+import {createHash} from 'node:crypto';
 import {Game} from '../../core.js';
 
+// Optional sample digest is computed outside the measured interval. Compare
+// the same ordered scenarios on both revisions, using the same JS runtime.
+const trace=process.argv.includes('--trace')?createHash('sha256'):null;
 const seed=4828,dt=1/30;
 const fix=x=>Math.round(x*100)/100;
 const ids=list=>list.map(u=>u.id);
@@ -16,6 +20,9 @@ function simulate(g,seconds,observe=()=>{}){
     const before=performance.now();
     g.update(dt);
     samples.push(performance.now()-before);
+    if(trace&&(tick%10===0||tick===ticks-1)){
+      trace.update(JSON.stringify(g.units.map(u=>[u.id,u.type,u.hp,u.x,u.y,u.phase,u.charge,u.cooldown,u.facingX,u.facingY,u.order?.mode,u.target?.id])));
+    }
     if(tick%6===0)observe(tick);
   }
   assert.ok(Math.abs(g.time-start-seconds)<1e-6,'Match must run for the full window');
@@ -28,7 +35,7 @@ function simulate(g,seconds,observe=()=>{}){
   }
   const sorted=samples.slice().sort((a,b)=>a-b);
   const pct=p=>fix(sorted[Math.ceil(ticks*p)-1]);
-  return {seconds,ticks,meanMs:fix(samples.reduce((a,b)=>a+b)/ticks),
+  return {trace:trace?.copy().digest('hex').slice(0,20),seconds,ticks,meanMs:fix(samples.reduce((a,b)=>a+b)/ticks),
     p50Ms:pct(.5),p95Ms:pct(.95),maxMs:pct(1),over33ms:samples.filter(x=>x>1000*dt).length};
 }
 function field(kind,count){
@@ -206,8 +213,21 @@ function campaign(seconds=120){
 }
 
 const cases={infantry:()=>field('infantry',100),mixed:()=>field('mixed',500),cavalry:()=>field('cavalry',100),sieges,bridge,campaign};
-const requested=process.argv.slice(2);
+const requested=process.argv.slice(2).filter(arg=>arg!=='--trace');
 if(requested.includes('endurance'))cases.endurance=()=>campaign(300);
+// Opt in to a full-size, autonomous campaign. Use when tuning simulation
+// costs that only show up once houses have different powers and wall crews.
+if(requested.includes('realm'))cases.realm=()=>{
+  const seed=44277;
+  const g=new Game({scale:'continent',landscape:'riverlands',enemies:15,seed,difficulty:'conqueror',fogOfWar:true,humanTeams:[]});
+  g.captureUnitPresentation=true;
+  let peak=0;
+  const timing=simulate(g,100,()=>{peak=Math.max(peak,g.units.length);});
+  assert.ok(g.teams.every(s=>!g.isHuman(s.id)&&s.aiPlan));
+  assert.ok(g.stats.battles>0&&peak>1100);
+  return {kind:'realm',seed,...timing,peak,units:g.units.length,attacks:g.stats.battles,
+    structures:g.buildings.filter(b=>b.hp>0).length,recovery:g.farms.filter(f=>f.recoveryUntil>g.time).length};
+};
 console.log(JSON.stringify({runtime:process.version,seed,simulationHz:30,includesColdTicks:true,rendering:false}));
 for(const id of requested.length?requested:Object.keys(cases)){
   assert.ok(Object.hasOwn(cases,id),'Unknown benchmark case');

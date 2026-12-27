@@ -9,18 +9,25 @@ Their house tendency still shapes massed hosts, raids, siege columns, bastions a
 banner guards. Their current role can change to opportunistic invader, counterweight,
 expansionist, raider, siege commander, defender, objective commander or rebuilder.
 They keep committed armies on viable missions, retain guards, retreat after losses,
-and scout uncertain targets. Warlord may open a secondary front when its spare force
-and home defenses support one. A capital emergency takes priority over ambition.
+and scout uncertain targets. Warlord and Conqueror can split off a second force when
+enough troops remain at home. A capital emergency takes priority over a raid.
 
-With Fog of War on, allies share sight. Enemy military observations fade with age;
-last-seen buildings remain estimates until scouted again. Hidden movement, damage,
+With Fog of War on, allies share sight. A woodland tile is visible at 60% of
+normal range. Deep forest cuts this to 35%, with at least two tiles of close
+contact. The penalty applies when looking into trees. Fire from cover and the
+opposing alliance sees the firing tile for 1.5 seconds. Move after a volley.
+Scouts and bots follow the same rules. Enemy military observations fade with age.
+Last-seen buildings remain estimates until scouted again. Hidden movement, damage,
 recruitment and construction do not become new intelligence. Scores already public
 in the selected victory mode can influence priorities. Enemy plans remain hidden
 from the roster under fog; friendly and otherwise known plans show their current role.
 
 Easy allows more preparation and less coordination. Normal exploits clear openings.
-Hard reassesses sooner and prepares stronger responses. Warlord sustains pressure
-and coordinates additional fronts when feasible, using the same economy and rules.
+Hard revisits districts, compares flanks and withdraws from strong relief forces.
+Warlord probes crossings and can split off a second front during an advance.
+Conqueror also checks sighted farms and watches for a lightly defended approach.
+It can act early if scouts actually see guards leaving an exposed post. Keep a
+reserve near your production buildings or lure raiders into a wooded approach.
 
 CAMPAIGN SETUP
 Choose from all sixteen painted house emblems, inspect your house profile, and
@@ -161,13 +168,13 @@ BANNERLANDS — THE WAR OF CROWNS
 
 Play the self-contained Bannerlands.html by double-clicking it. All troop, structure and terrain artwork is embedded, so it works offline without installation.
 
-Source version: run `node server.mjs`, then open http://127.0.0.1:4173. Source requires Node; the standalone game does not.
+For the source version, run `node source/server.mjs` from games/bannerlands and open http://127.0.0.1:4173. The standalone game runs directly in a browser.
 
 COMMAND YOUR ARMY
 Drag to select soldiers. Shift-click/drag adds to the selection.
 Right-click ground to force selected troops to move immediately, overriding combat, charge and reload orders. Troops turn toward travel for a fast retreat. Right-drag keeps an explicit facing and its slower backward march. They can defend again after reaching the destination.
 Right-click a visible enemy building to focus selected troops on that structure until it becomes invalid or you give another order.
-Left-click empty ground uses your selected Conquer/Move mode. W opens Advance targeting. A breaks formation and charges.
+Left-click open ground to use your Conquer or Move mode. W aims an advance. Tap A to break formation and charge.
 Conquer orders fight enemies and secure connected grid spaces along the route.
 Move orders march directly. Hold defends the current position. Retreat returns to your keep.
 Q selects your entire army; F selects and centers your commander.
@@ -175,8 +182,10 @@ H holds; V retreats; R selects all buildings; X switches Conquer/Move.
 E activates your house's signature power on the selected troops. The always-visible House power button shows readiness; Council explains its effects and cost.
 Tap Form or double-tap open ground and hold the second touch. Choose Shield Wall, Assault Column or Wedge, then tap the direction to face. Advance marches forward, steering toward enemy groups within a 60-degree sector. Hold stops the march.
 Press W or use Advance to point in Orders, then click or tap a point on the battlefield. The formation faces toward that point and advances in ranks. It holds at the destination or when its front melee rank reaches an enemy. Troops can fight in reach while holding their places. Escape or Cancel dismisses targeting.
-A breaks formation and gives each selected soldier its own attack-move order toward the nearest known living enemy troop or building by distance. Spread-out troops engage separate local fronts. With fog enabled, remembered enemy buildings are valid destinations without revealing hidden changes. Normal local combat targeting continues along the way. Press A again to choose from current known enemy positions. The Break & charge button gives the same order.
-Ctrl+1 through Ctrl+9 saves a group; 1 through 9 recalls it.
+Tap A to break formation. Each soldier heads for its own nearest known enemy or building. Under fog, the last known location of a building can serve as a destination. Tap A again to refresh the orders.
+Hold A and left-click an enemy to focus it. Hold A and click open ground to attack along a route. Releasing a held A without a click cancels the order. Use W when you want to keep ranks instead.
+Use Z to set a formation and choose your goal. Right-drag to move and set the direction your troops will face when they arrive.
+Ctrl+1 through Ctrl+9 saves the group and its formation settings. Press the number to recall survivors. Double-tap the number to center the camera.
 Ctrl+Shift+1 through 9 adds selected soldiers to an existing group.
 Use Line, Wedge, or Spread to position troops. Spread limits artillery losses.
 
@@ -301,7 +310,7 @@ HOUSE ARRYN
 
 HOUSE BOLTON
   Specialist: Dread Pikes — Spearmen.
-  Battlefield effect — Hooked Pike Brace: After holding still for 0.45 seconds, living Dread Pikes stop frontal cavalry charges, retaliate and snare riders for 0.9 seconds. Flank, rear and moving pikes cannot brace.
+  Hooked Pike Brace — A frontal brace normally takes 0.5 seconds to settle. Dread Pikes stop frontal cavalry charges, retaliate and snare riders for 0.9 seconds. Ride around a planted rank or catch the pikes while they move.
   Production: Dreadfort Yard (370 gold); automatically trains 3 every 35 seconds before bonuses.
   Castle: The Dreadfort — distinct house architecture and colors.
   Movement: Attack-ordered troops above half health move 10% faster.
@@ -309,7 +318,7 @@ HOUSE BOLTON
 
 HOUSE FREY
   Specialist: Bridge Wardens — Spearmen.
-  Battlefield effect — Spearwall: After holding still for 0.45 seconds, living Bridge Wardens stop frontal cavalry charges and retaliate. While holding, protect nearby allies from 15% of direct hit damage; only the strongest guard aura applies. Flank or outmaneuver their spears.
+  Spearwall — A frontal brace normally takes 0.5 seconds to settle. Bridge Wardens stop frontal cavalry charges and retaliate. While holding, they protect nearby allies from 15% of direct hit damage. Only the strongest guard aura applies.
   Production: Twin Guardhouse (350 gold); automatically trains 3 every 34 seconds before bonuses.
   Castle: The Twins — distinct house architecture and colors.
   Movement: Troops within 4 tiles of a production building move 12% faster.
@@ -356,15 +365,14 @@ HOUSE TARLY
   Recruitment: Huntsman Lodges train 15% faster after both weapons and armor reach level 1.
 
 FREE FOLK
-  Specialist: Free Folk Berserkers — Frontline infantry.
-  Battlefield effect — Blood Fury: Below 40% health, gains 30% melee damage and 15% movement speed. A melee kill sustains this fury for 4 seconds without stacking.
-  Production: Warband Camp (300 gold); automatically trains 4 every 32 seconds before bonuses.
-  Castle: Free Folk Stronghold — distinct house architecture and colors.
-  Movement: Troops move 15% faster in forests and hills.
-  Recruitment: Paid Berserker companies gain 2 additional warriors while you own fewer than 100 tiles.
+  Stone Slingers are quick skirmishers with a short range. Move them around a shield wall, fire from the flank, then pull them back before the defenders turn.
+  A Warband Camp costs 210 gold and trains 4 Stone Slingers every 22 seconds at full speed.
+  Spear Camps and the Free Folk Stronghold train Hide Spearmen. A settled front brace absorbs 40% of a cavalry charge. Archery ranges train Hunter Archers.
+  Troops move 15% faster in forests and hills. Hide Spearmen, Stone Slingers and Hunter Archers move an extra 12% faster on Move orders and deal 15% more damage from the side or rear.
 
 MENU ICONS AND HOTKEYS
-The Build menu shows the actual painted artwork for every building. Common structures take house colors; specialist structures have their own house artwork.
+Build shows the same models used on the battlefield. Look for shields and crossed swords at the barracks, straw targets at the archery range, a horseshoe at the stables and a lifting crane at the siege works.
+While Build is open, choose a card or its shortcut. Tab and Shift+Tab cycle through controls. Escape or B closes the panel. Map selection and troop orders are blocked until you close it or choose a plan.
 U opens Muster (unit recruitment). B opens Build. C opens Council.
 Shift+numbers activates the labeled Muster or Council item. Buildings use
 Shift+letters. Seven eligible houses also have a sixth Muster item and a new
@@ -373,6 +381,7 @@ Each item displays its shortcut; the up-arrow symbol means Shift.
 
 Muster: Shift+1 swordsmen; Shift+2 archers; Shift+3 cavalry; Shift+4 catapults; Shift+5 original house specialist; Shift+6 shield bearer or lance champion for eligible houses.
 Build: Shift+B barracks; Shift+A archery range; Shift+S stables; Shift+T watchtower; Shift+W siege works; Shift+H original house specialist structure; Shift+J new shield/champion facility for eligible houses. Click owned land to place. Escape or right-click cancels; Shift-click places multiple buildings.
+Hightower and Frey can muster Field Engineers through their siege facility. Move an engineer within four tiles of the work. Press L and click a clear tile. Hold Shift and click each additional tile for a continuous line. Every successful segment costs 4 gold. Field barricades block movement until destroyed, so leave a route for your own troops.
 Council: Shift+1 house power; Shift+2 weapons; Shift+3 armor; Shift+4 economy; Shift+5 complete house guide; Shift+6 town hall upgrade.
 E also activates your house power. Q selects your entire army; F selects your commander.
 1 through 9 recalls a group; Ctrl+1 through Ctrl+9 saves it.
@@ -381,7 +390,7 @@ Menu shortcuts work while paused. Unavailable items cannot be activated, and hol
 CAMERA
 Scroll or use +/− to zoom toward the cursor.
 Right-drag orders selected troops to move and face; middle-drag or arrow keys
-pan. Right-drag never pans, even with no troops selected. Press W and choose a point to advance in formation. A breaks formation and charges each troop's nearest known enemy troop or building.
+pan. Right-drag never pans, even with no troops selected. Use W to advance in formation. Tap A for individual charges or hold A and click to choose a target or route.
 Tab fits the whole map; Home returns to your keep.
 Click or drag the minimap to navigate. G toggles the grid.
 Touch: drag to pan, pinch to zoom, hold then drag to select, or double-tap a
@@ -395,7 +404,8 @@ DIFFICULTY
 Easy gives you more time to expand and prepare.
 Normal combines balanced expansion, defenses, and coordinated attacks.
 Hard reacts quickly and organizes stronger attacks.
-Warlord keeps pressure across multiple fronts.
+Warlord can coordinate a second front with its main assault.
+Conqueror looks for exposed districts, gaps in tower coverage and departing guards.
 Difficulty changes strategic decisions. Starting resources stay equal, while every house keeps its own listed advantages and powers.
 
 CONQUEST
@@ -428,7 +438,7 @@ Troops have about 25% more base health: swordsmen 132, archers 80, cavalry 175, 
 Build forward production and watchtowers. Every Council upgrade has 500 levels, with steadily increasing prices; Free Folk armor costs 20% more.
 Your commander returns after 35 seconds while a keep survives.
 Enemies expand in parties, defend their capitals, counter troop mixes, retreat and launch coordinated assaults.
-Difficulty changes decision frequency, not enemy combat statistics.
+Difficulty changes command decisions and timing. Enemy combat statistics stay the same.
 Choose Castle Conquest, Bannerfall or Dominion, each with a team version. See the update guide above for victory rules.
 Losing your last castle wipes your faction and ends your campaign.
 
@@ -443,10 +453,10 @@ No external asset downloads or connections are needed to play the standalone gam
 Your original Desktop HTML file was preserved.
 
 STRUCTURE ARTWORK
-The six original building sprites are retained in assets/structures-atlas.png. House keeps and specialist production buildings use their new dedicated artwork atlases.
-Three columns by two rows: Keep, Barracks, Archery range; Stables, Watchtower, Siege workshop.
-Common roofs and banners take your house colors. New house castles and specialist buildings use their own painted palettes. Flags, torchlight, forge smoke, and damage smoke animate during play.
-All common and house troop, castle, and production-building PNGs are embedded in the self-contained game.
+The castle, windmill, military buildings and defenses use isometric models with shared stone, timber, iron, paving, crop and roof textures.
+A military building has the same outline and equipment in Build and in the field. Tier changes reshape the castle and its district.
+Keep banners fly from a tower. Select a watchtower or hover over it to inspect its level and health.
+The standalone game embeds the art needed for offline play.
 
 LARGER MAPS AND SAFE STARTS
 Standard: 112 x 96 grid spaces. Epic: 160 x 128. Continent: 224 x 176.
@@ -464,8 +474,9 @@ DIFFICULTY
 Easy: slower decisions, cautious expansion, later and smaller assaults.
 Normal: balanced expansion, defense, and coordinated attacks.
 Hard: faster decisions and earlier, larger attacks.
-Warlord: rapid decisions, relentless expansion, and frequent large assaults.
-All four levels use identical starting armies and gold. House advantages apply equally to human and AI houses on every difficulty.
+Warlord plans coordinated attacks and uses spare troops to disrupt production.
+Conqueror watches for a garrison to leave, tries wider routes under cover and raids exposed watches.
+All five levels use identical starting armies and gold. House advantages apply equally to human and AI houses on every difficulty.
 
 HOUSE STRATEGIES AND POWERS
 Choose a house in the menu to see its operational advantages and signature power. Compare all 16 houses opens the complete guide; rival names also show their advantages on hover.
@@ -606,17 +617,19 @@ HOUSE TARLY — Disciplined infantry advances
   Power: Disciplined Advance. For 10 seconds, selected infantry attacks while advancing along its order and captures without stopping.
   Cost: 0 gold. Cooldown: 45 seconds.
 
-FREE FOLK — Massed war bands
+FREE FOLK — Fast foot raids
   BONUSES
-  + Paid infantry and archer companies contain 2 additional soldiers.
-  + Muster a large war band to overwhelm a front.
-  WEAKNESSES
+  + Paid spear, sling and bow companies bring two extra warriors.
+  + Farms and villages produce 25% more Manpower.
+  + Use Move to gain speed and hit from a flank. Spears, slings and bows gain 15% extra damage from the side or rear.
+  WEAKNESS
   - Armor upgrades cost 20% more.
-  Power: Wild Muster. Spend 150 gold to muster 20 swordsmen at your main recruitment post. Requires 20 free supply.
-  Cost: 150 gold. Cooldown: 60 seconds.
+  Wild Muster spends 150 gold and 10 Manpower to raise 20 Hide Spearmen at your main recruitment post. Keep 20 supply free. The cooldown is 60 seconds.
 
 CAVALRY CHARGES
 Give cavalry a Conquer or Attack order with roughly three clear tiles for a straight run-up. Charges deal impact damage, throw exposed enemies backward and sideways, and carry riders through several ranks while momentum lasts.
+Side impacts add 20% damage against unshielded troops or 4% against shielded troops. Each side hit costs 25% less momentum. A rear hit gains up to 45% damage and costs 55% less momentum.
+Order a Move back to open ground to preserve riders after impact. Leave them fighting to clear more of the enemy formation at higher risk.
 Tyrell Thorn Lancers, trained at Garden Stables, hit harder, scatter unbraced enemies farther and retain more momentum through a formation.
 Bolton Dread Pikes and Frey Bridge Wardens are dedicated spearmen. Hold them still with H for about half a second, facing the approach, to stop a frontal charge and retaliate. The brace keeps its facing: moving, flanked or rear-attacked spearmen cannot stop the charge. Living braced spears can also stop Thorn Lancers.
 Other houses must deny the run-up, use forests and fortifications, focus missile fire, flank the cavalry or surround riders after momentum is spent. Ordinary swordsmen can resist impact but do not copy the spearwall hard stop. Stark held infantry still benefits from its knockback resistance.

@@ -2,6 +2,7 @@
 export function createBattleHud({navigate,onOpen=()=>{},onClose=()=>{}}){
  const $=id=>document.getElementById(id),panel=$('commandPanel');
  const titles={build:'Build',army:'Muster',orders:'Orders',map:'Map',council:'Council',realm:'Realm & objectives',settings:'Settings'};
+ const captions={build:'Construction',army:'Recruitment',orders:'Battlefield',map:'Reconnaissance',council:'Your house',realm:'Campaign',settings:'Preferences'};
  const keys={build:'B',army:'U',orders:'O',map:'M',council:'C'};
  // Keep the battlefield and every sibling dock out of the tab and pointer order.
  const suspended=[];
@@ -33,6 +34,7 @@ export function createBattleHud({navigate,onOpen=()=>{},onClose=()=>{}}){
   }
   if(pane){
    panel.dataset.pane=pane;$('drawerTitle').textContent=titles[pane];
+   $('drawerCaption').textContent=captions[pane];
    $('drawerKey').hidden=!keys[pane];$('drawerKey').textContent=keys[pane]||'';
    $('drawerArt').className='command-art art-'+(pane==='realm'?'map':pane==='settings'?'council':pane);
   }

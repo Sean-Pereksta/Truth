@@ -52,7 +52,7 @@ export function battleRanks(n,preset){
 }
 const DEPTH={shield:1.8,line:2.2,pike:1.03,spear:1.32,dense:1,wedge:1.5,loose:1.7,firing:2.1,stagger:1.5,escort:1.3,infantry:1.5,reserve:1};
 const SPACING={shield:.46,pike:.49,column:.52,dense:.48,loose:.84,stagger:.66,firing:.65,wedge:.62};
-export function companyGeometry(g,troops,options,settings){
+export function companyGeometry(g,troops,options,settings,minSpacing=0){
   const n=troops.length,kind=options.drill;
   if(settings.rowWidths&&n){
     const points=[],spacing=settings.spacing;
@@ -64,7 +64,7 @@ export function companyGeometry(g,troops,options,settings){
     return points;
   }
   if(!kind||!n)return null;
-  const spacing=(SPACING[kind]||.56)*(options.spacing||1);
+  const spacing=Math.max(minSpacing,(SPACING[kind]||.56)*(options.spacing||1));
   const columns=fit(options.files||(options.depth?Math.ceil(n/options.depth):kind==='column'||kind==='dense'?compactFiles(n,kind):Math.ceil(Math.sqrt(n)*(DEPTH[kind]||1.45))),1,n);
   const rows=Math.ceil(n/columns),points=[];
   for(let i=0;i<n;i++){

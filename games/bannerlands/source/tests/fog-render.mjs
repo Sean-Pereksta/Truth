@@ -42,7 +42,9 @@ const draw=g=>{r.draw(g,view,ui);return digest(r.canvas);};
 const mini=g=>{const c=canvas(360,220);r.drawMinimap(g,c,view);return c;};
 
 test('Battlefield rendering excludes unseen armies and structures while retaining visible enemies',()=>{
-  const {g,visible,hidden,unseen}=fixture(),units=[],buildings=[],originalUnit=r.unit,originalBuilding=r.building;
+  const {g,scout,visible,hidden,unseen}=fixture(),units=[],buildings=[],originalUnit=r.unit,originalBuilding=r.building;
+  assert.ok(!r.fogScene(g).units.includes(visible),'The forest conceals the infantry five tiles from a scout.');
+  scout.x=16.5;refresh(g);
   r.unit=function(c,u,...rest){units.push(u.id);return originalUnit.call(this,c,u,...rest);};
   r.building=function(c,b,...rest){buildings.push(b.id);return originalBuilding.call(this,c,b,...rest);};
   try{draw(g);}finally{r.unit=originalUnit;r.building=originalBuilding;}

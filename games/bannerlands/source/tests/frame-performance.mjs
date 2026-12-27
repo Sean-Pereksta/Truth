@@ -73,7 +73,7 @@ test('Battlefield commands skip hidden drawers, but direct shortcuts recheck the
 test('Center-pointer frames avoid DOM hit tests and edge scrolling still respects overlays',()=>{
   let tests=0,overlay=false;
   const canvas={getBoundingClientRect:()=>({left:20,top:40,width:800,height:600})};
-  const context={canvas,edgeMouse:{clientX:420,clientY:340},started:true,menuOpen:false,fieldWheel:{},ui:{},
+  const context={canvas,edgeMouse:{clientX:420,clientY:340},started:true,menuOpen:false,battleHud:{isOpen:false},fieldWheel:{},ui:{},
     gesture:null,pinch:null,pointers:new Map(),miniDragging:false,$:()=>({hidden:true}),
     document:{hasFocus:()=>true,elementFromPoint(){tests++;return overlay?{}:canvas;}}};
   vm.createContext(context);vm.runInContext(productionFunction('mousePan'),context);
@@ -81,12 +81,15 @@ test('Center-pointer frames avoid DOM hit tests and edge scrolling still respect
   assert.equal(tests,0);
   context.edgeMouse.clientX=36;assert.equal(context.mousePan().x,-.5);
   overlay=true;assert.equal(context.mousePan().x,0);assert.equal(tests,2);
+  overlay=false;context.battleHud.isOpen=true;
+  assert.equal(context.mousePan().x,0);assert.equal(tests,2,'A menu captures the pointer before map hit testing');
 });
 
 function fixture({speed=1,tickCost=0}={}){
   const elements=new Map(),calls={ticks:[],resizes:0,draws:0,minimaps:0,hud:0,frames:0};
   const context={
     battlefieldPixelRatio,window:{devicePixelRatio:1},resize(){calls.resizes++;},console,Math,Map,Set,WeakMap,performance:{now:()=>context.clock},clock:0,tickCost,
+    battleHud:{isOpen:false,building:false},pendingFormPoint:null,gesture:null,
     lastNow:0,frameMs:16.7,fps:60,ui:{quality:'auto'},menuOpen:false,started:true,
     speed,accumulator:0,view:{x:0,y:0,dpr:1,w:1000,h:700,zoom:1},keys:new Set(),edgeMouse:null,
     sound:false,soundscape:null,lastBattle:0,lastSfx:0,lastEvent:0,lastHud:0,lastMini:0,toastUntil:0,
@@ -101,6 +104,20 @@ function fixture({speed=1,tickCost=0}={}){
   vm.createContext(context);vm.runInContext(frameSource,context,{filename:'app.js:frame'});
   return {context,calls,frame(now){context.clock=now;context.frame(now);}};
 }
+
+test('The Build overlay throttles background drawing without slowing the campaign',()=>{
+  const f=fixture();
+  f.context.battleHud.building=true;
+  for(let i=1;i<=60;i++)f.frame(i*1000/60);
+  assert.ok(f.calls.draws>=10&&f.calls.draws<=13);
+  assert.ok(f.calls.ticks.length>=29);
+  assert.equal(f.calls.minimaps,0);
+  const draws=f.calls.draws;
+  f.context.battleHud.building=false;
+  f.frame(1017);f.frame(1034);
+  assert.equal(f.calls.draws,draws+2);
+  assert.equal(f.calls.minimaps,1);
+});
 
 test('Adaptive scaling resizes only on density changes and keeps logical dimensions',()=>{
   const f=fixture();f.context.window.devicePixelRatio=3;f.context.ui.qualityLevel=1;

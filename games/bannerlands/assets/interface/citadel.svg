@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 392 90" fill="none" stroke="#f4d089" stroke-linejoin="round" stroke-width="1">
+  <defs>
+    <g id="spire">
+      <path d="M0 68V28l-3-5h26l-3 5v40m-23-45L10 1l13 22M10 1v-7M-1 25h22M0 30h20M5 21l5-20 5 20"/>
+      <path d="M5 40v-6m10 6v-6M5 55v-7m10 7v-7M0 45h20M3 28V68m14-40v40" opacity=".75"/>
+    </g>
+    <g id="wing">
+      <path d="M0 80V53l13-9 13 9v27m-28-27 15-12 15 12M6 80V58h14v22M31 80V34h5v5h6v-5h5v5h6v-5h5v46M31 43h27M33 47h23M37 65V54m6 11V54m7 11V54"/>
+      <use href="#spire" x="60" y="14"/>
+      <path d="M79 60h32m-32 3h32M79 56h4v-6h4v6h5v-6h5v6h5v-6h5v6h4m-26 24V68m9 12V68m9 12V68"/>
+    </g>
+  </defs>
+  <g opacity=".32">
+    <circle cx="219" cy="86" r="76"/><circle cx="219" cy="86" r="71"/><path d="M99 86h240M219 0v86m-65-66 65 66 66-66"/>
+    <path d="M1 76l72-42 23 17 53-29 18 23M275 52l41-31 21 13 31-18 24 14M0 85l55-17 17 4 26-7m227 4 37-17 34 14"/>
+  </g>
+  <path d="M72 82h300M56 86h333"/>
+  <use href="#wing" x="86"/><use href="#wing" transform="translate(352,0) scale(-1,1)"/>
+  <path d="M197 82V26h6v5h5v-5h7v5h8v-5h7v5h5v-5h6v56M197 36h44m-44 4h44M205 53v-8m9 8v-8m10 8v-8m9 8v-8m-27 37V67q13-21 26 0v15m-22 0V68q9-14 18 0v14m-9 0V59M219 26V0l22 4-6 5 6 4-22-2"/>
+</svg>

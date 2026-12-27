@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {Game} from '../../core.js';
+import {forestDepth} from '../../lands.js';
+import {snapshotWorld} from '../../multiplayer/snapshot.js';
 import {WarVision} from '../../vision.js';
 
 let cases=0;
@@ -12,6 +14,37 @@ function fixture(config={}){
   g.navigation.invalidate();g.hash.rebuild(g.units);g.vision=new WarVision(g);return g;
 }
 const refresh=g=>{g.hash.rebuild(g.units);g.vision.update(true);};
+
+test('Woodland ambushes work against a player or a bot and firing reveals only a location',()=>{
+  for(const team of [0,1]){
+    const g=fixture(),shooter=g.addUnit(team,'archer',24.5,20.5),victim=g.addUnit(1-team,'archer',21.5,20.5);
+    assert.equal(g.isHuman(1),false);
+    refresh(g);
+    assert.ok(g.isVisibleTo(victim.team,shooter));
+    const tile=g.tileAt(shooter.x,shooter.y);
+    tile.terrain='forest';refresh(g);
+    assert.equal(forestDepth(g,tile),1);
+    assert.ok(g.isVisibleTo(victim.team,shooter),'Sparse trees still allow a three-tile sighting');
+    victim.x=20.5;refresh(g);assert.ok(!g.isVisibleTo(victim.team,shooter));
+    victim.x=21.5;
+    for(let y=19;y<=21;y++)for(let x=23;x<=26;x++)g.tileAt(x,y).terrain='forest';
+    refresh(g);
+    assert.equal(forestDepth(g,tile),2);
+    assert.ok(g.isVisibleTo(team,victim));assert.ok(!g.isVisibleTo(victim.team,shooter));
+    assert.ok(!g.knownUnits(victim.team).includes(shooter));
+    assert.equal(g.findTarget(victim),null);
+    assert.equal(g.attackTarget([victim.id],shooter.id).ok,false);
+    assert.ok(!snapshotWorld(g,victim.team,{initial:true}).units.some(u=>u.id===shooter.id));
+    g.attack(shooter,victim);assert.equal(g.projectiles.length,1);g.time=.25;g.vision.update();
+    assert.ok(g.isVisibleTo(victim.team,shooter));assert.ok(!g.isVisibleTo(2,shooter));
+    assert.equal(g.attackTarget([victim.id],shooter.id).ok,true);
+    shooter.x=25.5;g.time=.5;g.vision.update();
+    assert.ok(g.isVisibleTo(victim.team,tile));assert.ok(!g.isVisibleTo(victim.team,shooter));
+    g.updateUnits(.01);assert.equal(victim.target,null);
+    g.time=2;g.vision.update();assert.ok(!g.isVisibleTo(victim.team,tile));
+    victim.x=23.5;victim.y=20.5;refresh(g);assert.ok(g.isVisibleTo(victim.team,shooter));
+  }
+});
 
 test('Fog is optional and disabled games retain complete combat and structure knowledge',()=>{
   const g=fixture({fogOfWar:false}),u=g.addUnit(1,'infantry',70.5,70.5),b=g.addBuilding(1,'keep',75.5,75.5);
@@ -37,6 +70,26 @@ test('Shared territory scan respects all 16 observers, owner knowledge, event or
     assert.equal(d.territoryCounts[15],u.team===15?2:u.team?1:0);
     assert.deepEqual(d.campaignEvents.map(e=>e.team),u.team?[15,3]:[]);
   }
+});
+
+test('Each sighting is recorded once and diverges independently when an observer leaves',()=>{
+  const g=fixture({enemies:15});
+  const spotters=g.teams.slice(0,15).map(s=>g.addUnit(s.id,'cavalry',28.5,30.5));
+  const target=g.addUnit(15,'archer',29.5,30.5),tower=g.addBuilding(15,'tower',30.5,30.5);
+  refresh(g);
+  const intel=g.vision.dataFor(0),report=intel.units.get(target.id),fort=intel.buildings.get(tower.id);
+  assert.ok(Object.isFrozen(report)&&Object.isFrozen(fort));
+  for(const scout of spotters){
+    assert.equal(g.vision.dataFor(scout.team).units.get(target.id),report);
+    assert.equal(g.vision.dataFor(scout.team).buildings.get(tower.id),fort);
+  }
+  assert.ok(!g.vision.dataFor(15).units.has(target.id));
+  spotters[0].x=75;target.x+=1;tower.hp-=150;g.time++;refresh(g);
+  assert.equal(intel.units.get(target.id).x,29.5);
+  assert.equal(intel.buildings.get(tower.id).hp,tower.maxHp);
+  assert.equal(g.vision.dataFor(1).units.get(target.id).x,target.x);
+  assert.equal(g.vision.dataFor(1).buildings.get(tower.id).hp,tower.hp);
+  assert.ok(!g.knownUnits(0).includes(target));
 });
 
 test('Factions only see enemies inside their own sight and cavalry scouts see farther',()=>{

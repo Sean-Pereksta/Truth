@@ -8,7 +8,7 @@ import {worldToScreen,screenToWorld} from '../../render.js';
 import {unitPresentationMix} from '../../local-presentation.js';
 import {regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked} from '../../regiments.js';
 import {MAX_RANKS} from '../../company-geometry.js';
-import {FORMATION_PRESETS,fitQuickFormation,formationPreview,formationRole,placeFormation} from '../../formation-placement.js';
+import {FORMATION_PRESETS,marchSpacing,fitQuickFormation,formationPreview,formationRole,placeFormation} from '../../formation-placement.js';
 import {HERO_PROFILES,heroProfile} from '../../heroes.js';
 import {createTroopSelectionFilter,troopFilterShortcut} from '../../troop-selection.js';
 import {structureQuote,farmAt} from '../../field-wheel.js';
@@ -60,7 +60,7 @@ function fixture({house=0,realMenu=false}={}){
   const canvas=element('battleCanvas'),win=new Element('window'),ui={selected:new Set(),selectedBuildings:new Set(),formation:'line',formationOptions:{ranks:2,width:null,lockFacing:false},formMode:false,formPreview:null,advanceMode:false,buildMode:null,rallyMode:false,teamOrderMode:null,facingMode:false,facingPreview:null,drag:null,hover:null};
   element('resultOverlay').hidden=true;
   element('mobileOptionsMenu').hidden=true;
-  const context={console,MAX_RANKS,FORMATION_PRESETS,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,houseRoster,houseBuildings,structureQuote,farmAt,farmVillages,farmView,manpowerCost,
+  const context={console,MAX_RANKS,FORMATION_PRESETS,marchSpacing,clearTimeout,setTimeout,Math,Map,Set,String,Array,HOUSES,SIEGE_TRAIN,houseRoster,houseBuildings,structureQuote,farmAt,farmVillages,farmView,manpowerCost,
     fieldWheel:{open:false,close(){},show(){}},fortPanel:{fold(){},cancel(){},key:()=>false,tap:()=>false},bannerBar:{key:()=>false,tap:()=>false,hit:()=>false},HERO_PROFILES,heroProfile,UNIT_DEFS,BUILD_DEFS,isPassableTile,worldToScreen,screenToWorld,unitPresentationMix,regimentForHouse,regimentBuildingForHouse,regimentsForHouse,regimentBuildingsForHouse,regimentRequiredBuilding,houseCanBuild,houseCanRecruit,trebuchetOrderLocked,fitQuickFormation,formationPreview,formationRole,placeFormation,game,canvas,window:win,performance:{now:()=>100},standardTapBlock:null,
     troopFilter:createTroopSelectionFilter(),troopFilterShortcut,isLivingSelectedUnit:id=>{const u=game.byId.get(id);return !!(u&&u.team===(game.playerTeam??0)&&u.hp>0&&UNIT_DEFS[u.type]);},
     ui,view:{x:0,y:840,w:800,h:600,zoom:1},battleHud:{open(){},close(){},isOpen:false,touchSelect:false,syncSelection(){}},started:true,menuOpen:false,orderMode:'attack',tab:'army',allSelected:false,allBuildingsSelected:false,
@@ -255,7 +255,7 @@ test('Advance waits for a battlefield point and uses only selected living owned 
 test('Right-drag issues one order at the pressed destination with normalized world-space facing',()=>{
   const f=fixture(),u=f.game.addUnit(0,'infantry',28.5,30.5);f.ui.selected.add(u.id);
   f.canvas.dispatch('pointerdown',f.event());f.canvas.dispatch('pointermove',f.event({clientX:484,clientY:342}));
-  assert.ok(f.ui.facingPreview);assert.equal(f.ui.facingPreview.x,30);assert.equal(f.ui.facingPreview.y,30);assert.ok(Math.abs(f.ui.facingPreview.faceX-1)<1e-9);assert.ok(Math.abs(f.ui.facingPreview.faceY)<1e-9);assert.equal(f.commands.length,0);
+  assert.ok(f.ui.facingPreview);assert.equal(f.ui.facingPreview.spacing,.62);assert.equal(f.ui.facingPreview.x,30);assert.equal(f.ui.facingPreview.y,30);assert.ok(Math.abs(f.ui.facingPreview.faceX-1)<1e-9);assert.ok(Math.abs(f.ui.facingPreview.faceY)<1e-9);assert.equal(f.commands.length,0);
   assert.equal(f.context.view.x,0);assert.equal(f.context.view.y,840,'A formation-facing drag must not pan the camera.');
   f.canvas.dispatch('pointerup',f.event({clientX:484,clientY:342}));assert.equal(f.commands.length,1);
   const [,x,y,mode,formation,facing]=f.commands[0];assert.equal(x,30);assert.equal(y,30);assert.equal(mode,'move');assert.equal(formation,'line');assert.ok(Math.abs(facing.x-1)<1e-9);assert.ok(Math.abs(facing.y)<1e-9);
@@ -485,6 +485,7 @@ await testAsync('Play Solo waits for critical art and a load failure offers a re
   for(const failed of [null,'loadDirectionalSheets','loadDragonArt','loadRegimentArt','loadRegimentBuildings','loadConquestArt','loadReinforcementArt','loadHouseEmblems','loadBridgeArt','loadPaintedBridge','loadCavalryCharge','loadBattlefieldProjectiles','loadPaintedTroops','loadPikeBuildings','loadPaintedHeroes']){
     const f=fixture({realMenu:true}),loads=[],errors=[],effects=[];
     f.context.console={warn(){},error:(...args)=>errors.push(args)};f.context.renderer={};f.context.lastArtworkFailure=()=>null;
+    f.context.loadMaterials=src=>{loads.push({method:'loadMaterials',args:[src]});return Promise.resolve(true);};
     f.context.renderer.refreshLandscape=()=>{assert.equal(f.context.renderer.deferLandscapeRefresh,false);effects.push('landscape');};
     for(const method of ['loadTroops','loadDirectionalSheets','loadDragonArt','loadStructures','loadCityArt','loadBattleEffects','loadCampaignArt','loadTerrain','loadHouseArt','loadRegimentArt','loadRegimentBuildings','loadConquestArt','loadReinforcementArt','loadHouseEmblems','loadBridgeArt','loadPaintedBridge','loadCavalryCharge','loadBattlefieldProjectiles','loadPaintedTroops','loadPikeBuildings','loadPaintedHeroes','loadLandsArt','loadCountryArt','loadLandsGround','loadRiverMaterials','loadHighlandCrags','loadCartway','loadBattlefieldArt'])f.context.renderer[method]=(...args)=>{loads.push({method,args});return method===failed?Promise.reject(new Error('Missing test artwork')):Promise.resolve();};
     for(const name of ['paintBuildingIcons','paintHousePreview','paintTownHall','fitMap','updateHud'])f.context[name]=()=>effects.push(name);
@@ -497,6 +498,7 @@ await testAsync('Play Solo waits for critical art and a load failure offers a re
     assert.equal(loads.find(load=>load.method==='loadRegimentBuildings')?.args[0],'assets/regiments/production-buildings.png');
     assert.equal(loads.find(load=>load.method==='loadBattleEffects')?.args[0],'assets/world/impacts.webp');
     assert.equal(loads.find(load=>load.method==='loadCityArt')?.args[0],'assets/world/cities.webp');
+    assert.equal(loads.find(load=>load.method==='loadMaterials')?.args[0],'assets/world/materials.webp');
     assert.deepEqual(loads.find(load=>load.method==='loadDragonArt')?.args,['assets/dragon/dragonspire.webp','assets/dragon/dragon-icon.webp','assets/dragon/fire-breath.webp']);
     assert.equal(Object.keys(loads.find(load=>load.method==='loadPaintedHeroes')?.args[0]||{}).length,16);
     if(failed){assert.equal(f.element('startButton').disabled,false);assert.equal(f.element('startButton').textContent,'RETRY BATTLE ART');assert.equal(typeof f.element('startButton').onclick,'function');assert.equal(errors.length,1);assert.equal(effects.includes('frame'),false);}

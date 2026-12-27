@@ -107,6 +107,9 @@ console.log('PASS One draw per visible burning unit within the crowd cap, with f
 const {directionalSheets}=await import('../../directional-sheets.js');
 const {atlasPoses,dragonLift}=await import('../../directional-art.js');
 const definition=directionalSheets.dragon;
+// This isolated renderer bypasses loadDirectionalSheets, which supplies
+// the compact flight atlas at boot.
+renderer.dragonFlightSource='assets/dragon/dragon-flight.webp';
 const poses=atlasPoses('dragon');
 const columns=new Map(poses.map((pose,i)=>[pose,i]));
 const detailRequests=[];

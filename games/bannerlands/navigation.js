@@ -48,7 +48,7 @@ export class LandsNavigation {
   }
   beginUpdate(workBudget=this.fieldWorkBudget){this.fieldWorkRemaining=Math.max(1,workBudget);this.fieldWorkTime=this.game.time;}
   invalidate(){
-    this.version++;this.fields.clear();this.routes.clear();this.costs=new Map();
+    this.version++;this.lastField=null;this.fields.clear();this.routes.clear();this.costs=new Map();
     this.walkable=Uint8Array.from(this.game.tiles,tile=>isPassableTile(tile)?1:0);
     // No terrain mutations. The same grid drives swept motion and routing.
     this.gates=null;
@@ -122,11 +122,19 @@ export class LandsNavigation {
   }
   field(goal,kind,origin=-1){
     const target=this.index(goal);if(target<0||!this.walkable[target])return null;
-    kind=this.kind(kind);const key=`${this.alliance}:${kind}:${target}`;
-    let field=this.root.fields.get(key);
-    if(field){this.stats.fieldHits++;this.remember(this.root.fields,key,field,this.maxFields);}else{
-      field=this.createField(target,kind,origin);if(!field)return null;
-      this.remember(this.root.fields,key,field,this.maxFields);
+    // Consecutive files of a formation usually share the last flow field.
+    // Reuse the most recent entry without churning the LRU map on each hit.
+    kind=this.kind(kind);
+    const root=this.root;
+    let field=root.lastField;
+    if(field&&field.target===target&&field.kind===kind&&root.lastGrid===this.alliance)this.stats.fieldHits++;
+    else{
+      const key=`${this.alliance}:${kind}:${target}`;
+      field=root.fields.get(key);
+      if(field)this.stats.fieldHits++;
+      else{field=this.createField(target,kind,origin);if(!field)return null;}
+      this.remember(root.fields,key,field,this.maxFields);
+      root.lastField=field;root.lastGrid=this.alliance;
     }
     if(field.complete||origin>=0&&field.settled[origin])return field;
     // Expand only as far as this company needs, preserving the heap for the next
@@ -138,7 +146,17 @@ export class LandsNavigation {
       if(origin>=0){if(this.root.fieldWorkRemaining<=0){this.stats.fieldBudgetStops++;return field;}this.root.fieldWorkRemaining--;}
       this.stats.fieldSteps++;
       const i=heap.pop(),base=distance[i];if(settled[i]||heap.score>base+1e-4)continue;settled[i]=1;
-      const offset=i*8;for(let d=0;d<8;d++){const neighbor=this.neighbors[offset+d];if(neighbor<0)continue;const cost=base+neighborLength[d]*(values[i]+values[neighbor])*.5;if(cost<distance[neighbor]-1e-5){distance[neighbor]=cost;next[neighbor]=i;heap.push(neighbor,distance[neighbor]);}}
+      const offset=i*8,travel=values[i];
+      for(let d=0;d<8;d++){
+        const neighbor=this.neighbors[offset+d];
+        // All movement costs are positive. A finalized cell cannot be
+        // improved by traversing the same edge in the opposite direction.
+        if(neighbor<0||settled[neighbor])continue;
+        const cost=base+neighborLength[d]*(travel+values[neighbor])*.5;
+        if(cost<distance[neighbor]-1e-5){
+          distance[neighbor]=cost;next[neighbor]=i;heap.push(neighbor,distance[neighbor]);
+        }
+      }
       if(i===origin)return field;
     }
     field.complete=true;field.heap=null;return field;
@@ -214,10 +232,11 @@ export class LandsNavigation {
     const destination=this.nearestPassable(goal);if(!destination)return {x:unit.x,y:unit.y,blocked:true};
     const originIndex=this.index(unit);if(originIndex<0||!this.walkable[originIndex])return this.nearestPassable(unit)||{x:unit.x,y:unit.y,blocked:true};
     const distance=Math.hypot(destination.x-unit.x,destination.y-unit.y),order=unit.order,radius=Math.min(.44,unit.radius||.1);
-    const followsOrder=order&&Number.isFinite(order.groupX)&&Number.isFinite(order.groupY)&&Math.hypot(goal.x-order.x,goal.y-order.y)<.2;
+
     // Keep marching directly toward a clear slot instead of turning back
     // to a company center behind the soldier or inside a sealed courtyard.
     if(distance<8&&this.clearSegment(unit,destination,radius))return destination;
+    const followsOrder=order&&Number.isFinite(order.groupX)&&Number.isFinite(order.groupY)&&Math.hypot(goal.x-order.x,goal.y-order.y)<.2;
     let shared=destination;
     if(followsOrder){
       const cx=order.groupX-unit.x,cy=order.groupY-unit.y;

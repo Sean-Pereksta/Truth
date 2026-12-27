@@ -1,8 +1,10 @@
 import {farmView,farmVillages,FARM_UPGRADES,RECOVERY_SECONDS,settlementMultiplier} from './farms.js';
 import {settlementQuote,settlementTier} from './settlement.js';
+import {terrainSurvey} from './rival-intelligence.js';
+import {raidApproach,dispatchRaid,advanceRaid,raidOvermatched} from './raid-planning.js';
 
 const dist=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
-const expert=g=>g.config.difficulty==='warlord';
+const expert=g=>g.aiRules.fronts>1;
 const advanced=g=>expert(g)||g.config.difficulty==='veteran';
 const center=f=>f.village?{x:f.cx,y:f.cy}:f;
 const known=new WeakMap();
@@ -56,6 +58,8 @@ function survey(g,s){
   }
   return intel;
 }
+
+export function scoutedDistricts(g,s){return survey(g,s).sites;}
 
 // Small enough that a distant rich province cannot outweigh an undefended
 // keep on our doorstep. Applies equally to ruins and enemy strongholds.
@@ -260,7 +264,9 @@ function preserveEstate(g,s,plan){
 }
 
 function selectRaid(g,s,plan,sites,from,size,defense,preserve){
-  const hard=advanced(g);
+  const hard=advanced(g),top=g.config.difficulty==='conqueror';
+  const watches=hard&&!defense?g.knownBuildings(s.id).filter(b=>b.hp>0&&g.hostile(s.id,b.team)&&
+    (b.type==='keep'||b.type.includes('tower'))):[];
   let best=null,score=-Infinity;
   for(const f of sites.values()){
     const own=f.ownerAlliance===s.alliance;
@@ -268,7 +274,7 @@ function selectRaid(g,s,plan,sites,from,size,defense,preserve){
     if(!own&&preserve!=null&&preserve===f.castleId)continue;
     if(own?!f.contested:f.contested||plan.lastForage===f.id&&plan.retryFarmAt>g.time)continue;
     const p=center(f),d=Math.sqrt(dist(p,from));
-    if(!own&&d>(expert(g)?95:hard?72:36))continue;
+    if(!own&&d>(top?135:expert(g)?95:hard?72:g.config.difficulty==='relaxed'?25:36))continue;
     // A successful raid destroys all levels and local improvements. Losing
     // a built-up estate is now more costly than losing an untouched hamlet.
     let value=(f.village?14:4)+f.value*(hard?1.8:1.2)-d;
@@ -278,6 +284,14 @@ function selectRaid(g,s,plan,sites,from,size,defense,preserve){
       if(f.palisade)value-=6;
       if(f.watch)value-=12;
       if(f.cut||f.excess)value-=9;
+      for(const b of watches)if(dist(b,p)<81)value-=b.remembered?9:18;
+      if(top){
+        // Draw defenders off the main axis. Never raid an estate whose
+        // owner or value has yet to be observed.
+        if(plan.secondary&&plan.phase!=='advance')value+=f.village?10:0;
+        if(!f.watch&&!f.palisade)value+=10;
+        value-=Math.min(18,(g.time-f.at)*.5);
+      }
     }
     if(value<=score)continue;
     let enemies=0,threat;
@@ -329,19 +343,24 @@ export function sendForagers(g,s,plan,army,committed,garrison,emergency){
   const preserve=mission&&!emergency?preserveEstate(g,s,plan):null;
   if(mission){
     const troops=assigned(g,mission,committed),f=sites.get(mission.id);
-    const done=f?.recoveryUntil>g.time||f?.ownerAlliance==null||f.ownerAlliance===s.alliance||
-      preserve!=null&&preserve===f.castleId;
-    if(emergency||done||troops.length<2||g.time>=mission.until){
+    // An expired report tells us nothing about a hidden change of hands.
+    const done=f&&(f.recoveryUntil>g.time||f.ownerAlliance==null||f.ownerAlliance===s.alliance||
+      preserve!=null&&preserve===f.castleId);
+    const repelled=!done&&raidOvermatched(g,s,troops,mission,mission);
+    if(emergency||done||repelled||troops.length<2||g.time>=mission.until){
       plan.lastForage=mission.id;plan.retryFarmAt=g.time+22;
       const next=!emergency&&done&&hard&&troops.length>=4&&
         mission.stops<(expert(g)?2:1)&&selectRaid(g,s,plan,sites,mission,troops.length,false,preserve);
-      if(next&&dist(mission,next)<26**2){
+      const route=next&&dist(mission,next)<26**2&&raidApproach(g,s,troops[0],next,g.unitClass(troops[0]));
+      if(route){
         Object.assign(mission,next,{stops:mission.stops+1,until:g.time+58+next.hold,retry:g.time+6});
-        g.aiIssue(troops,next,'attack','forage');
+        dispatchRaid(g,troops,next,'forage',mission,route);
       }else{
         g.aiIssue(troops,s.home,'move','muster');
         plan.foraging=null;plan.nextForage=g.time+(hard?6:15);
       }
+    }else if(mission.stage==='flank'){
+      advanceRaid(g,troops,mission,'forage',mission);
     }else if(g.time>mission.retry){
       const strays=troops.filter(u=>!u.target&&dist(u,mission)>6&&['idle','hold'].includes(u.order?.mode));
       if(strays.length)g.aiIssue(strays,mission,'attack','forage');
@@ -349,21 +368,25 @@ export function sendForagers(g,s,plan,army,committed,garrison,emergency){
     }
   }
   // Preserve the force needed to launch the next planned assault.
-  const size=Math.min(expert(g)?12:hard?10:7,Math.floor(army.length*(hard?.13:.1)));
+  const top=g.config.difficulty==='conqueror';
+  const size=Math.min(top?14:expert(g)?12:hard?10:7,Math.floor(army.length*(hard?.13:.1)));
   answerAlarm(g,s,plan,army,committed,sites,emergency,size);
   connectFields(g,s,plan,army,committed,sites,emergency||!!plan.relief);
   if(mission||emergency||plan.relief||army.length<45||g.time<(plan.rebuildUntil||0))return;
   if(g.time<(plan.nextForage??g.aiRules.firstAssault))return;
   const ready=army.reduce((n,u)=>n+(!committed.has(u.id)&&!u.target&&dist(u,s.home)<225?1:0),0);
-  if(plan.phase!=='advance'&&ready-size<Math.max(plan.min||0,g.aiRules.minArmy*.55))return;
-  plan.nextForage=g.time+(hard?6:14);
+  const deployed=plan.phase==='advance'||top&&plan.phase==='objective';
+  if(!deployed&&ready-size<Math.max(plan.min||0,g.aiRules.minArmy*.55))return;
+  plan.nextForage=g.time+(top?3:hard?6:14);
   const goal=selectRaid(g,s,plan,sites,s.home,size,false,preserveEstate(g,s,plan));
   if(!goal)return;
   const party=chooseTroops(g,army,committed,goal,size,true);
   if(party.length<3)return;
-  const route=g.navigation.route(party[0],goal,g.unitClass(party[0]),{maxVisited:3600});
-  if(!route.reachable)return;
-  g.aiIssue(party,goal,'attack','forage');
+  const from=party[0],kind=g.unitClass(from);
+  const direct=terrainSurvey(g).route(from,goal,kind,{maxVisited:top?8500:3600});
+  if(!direct.reachable)return;
+  const route=raidApproach(g,s,from,goal,kind,direct);
   for(const u of party)committed.add(u.id);
   plan.foraging={...goal,ids:party.map(u=>u.id),stops:0,until:g.time+23+goal.hold+route.cost*2,retry:g.time+5};
+  dispatchRaid(g,party,goal,'forage',plan.foraging,route);
 }

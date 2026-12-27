@@ -72,7 +72,7 @@ for(const [name,module]of modules){
 }
 
 const assetURL=/url\(\s*['"]?(?:\.{1,2}\/)?(assets\/[\w./-]+\.(?:png|webp|svg))['"]?\s*\)/g;
-const css=[read('style.css'),read('hud.css'),read('multiplayer/lobby.css')].join('\n')
+const css=[read('style.css'),read('hud.css'),read('multiplayer/lobby.css'),read('command-theme.css')].join('\n')
   .replace(assetURL,(_,name)=>'url("'+imageData(name)+'")');
 const script=('const __modules=Object.create(null);\n'+compiled.join('\n')).replaceAll('</script','<\\/script');
 const html=read('index.html')
@@ -82,6 +82,7 @@ const html=read('index.html')
   .replace('<link rel="stylesheet" href="style.css">',()=>`<style>${css}</style>`)
   .replace('<link rel="stylesheet" href="hud.css">','')
   .replace('<link rel="stylesheet" href="multiplayer/lobby.css">','')
+  .replace('<link rel="stylesheet" href="command-theme.css">','')
   .replace('href="assets/bannerlands.ico"',()=>`href="${imageData('assets/bannerlands.ico')}"`)
   .replace('<script type="module" src="app.js"></script>',()=>`<script type="module">\n${script}\n</script>`);
 if(html.includes('<script type="module" src="app.js">'))throw new Error('Standalone entry was not replaced.');

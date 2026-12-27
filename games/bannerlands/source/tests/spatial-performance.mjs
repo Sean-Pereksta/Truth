@@ -15,6 +15,8 @@ const test=(name,fn)=>{fn();cases++;console.log('PASS '+name);};
 test('Sparse rebuilds preserve every local query and combat insertion order through movement, death and spawning',()=>{
   const actual=new Hash(360,280),reference=new Hash(360,280);
   reference.rebuild=fullRebuild;
+  // Disable all occupancy shortcuts on the independently rebuilt reference.
+  reference.flags.fill(0xffff);
   const troops=Array.from({length:1400},(_,id)=>({id,hp:100,x:random()*360,y:random()*280}));
   for(let frame=0;frame<16;frame++){
     for(const u of troops){u.x+=(random()-.5)*8;u.y+=(random()-.5)*8;if(random()<.03)u.hp=0;}
@@ -23,6 +25,8 @@ test('Sparse rebuilds preserve every local query and combat insertion order thro
     for(let query=0;query<100;query++){
       const x=random()*360,y=random()*280,r=random()*12,a=[],b=[];
       actual.visit(x,y,r,u=>a.push(u.id));reference.visit(x,y,r,u=>b.push(u.id));
+      const cells=[],count=actual.queryBuckets(x,y,r,cells);
+      assert.deepEqual(cells.slice(0,count).flat().map(u=>u.id),b);
       assert.deepEqual(a,b,'Broad-phase candidates retain the full-scan order.');
     }
   }
@@ -41,13 +45,15 @@ test('A sparse continent clears at most one bucket per previously living troop',
 
 test('Hostile queries skip friendly-only buckets and keep mixed bucket order',()=>{
   const hash=new Hash(32,32);
-  const troops=[0,0,1,2,0].map((team,id)=>({id,team,hp:100,x:id<2?2:4,y:3}));
-  for(const foe of [0,1,2]){
+  const troops=[0,0,1,2,0,15].map((team,id)=>({id,team,hp:100,x:id<2?2:4,y:3}));
+  for(const foe of [0,1,2,15]){
     hash.rebuild(troops);
     const all=[],filtered=[];
     hash.visit(3,3,4,u=>{if(u.team!==foe)all.push(u.id);});
     hash.visit(3,3,4,u=>{if(u.team!==foe)filtered.push(u.id);},foe);
     assert.deepEqual(filtered,all);
+    const cells=[],count=hash.queryBuckets(3,3,4,cells,foe);
+    assert.deepEqual(cells.slice(0,count).flat().filter(u=>u.team!==foe).map(u=>u.id),all);
     troops[2].x=2;troops[3].hp=0;
   }
 });

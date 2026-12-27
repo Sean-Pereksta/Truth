@@ -14,6 +14,26 @@ function fixture(){
 const company=(g,n=24,type='winter_pikeman')=>Array.from({length:n},(_,i)=>{const u=g.addUnit(0,type,30-Math.floor(i/6)*.48,40+(i%6-2.5)*.48);u.facingX=1;u.facingY=0;return u;});
 const tick=(g,seconds)=>{for(let i=0;i<Math.ceil(seconds*60);i++)g.update(1/60);};
 
+test('a battery reserves room for crews in the preview, move, placement and directed advance',()=>{
+ const g=fixture(),guns=[...company(g,6,'siege'),...company(g,2,'trebuchet')],ids=guns.map(u=>u.id);
+ const options={x:40,y:40,preset:'loose',ranks:1,angle:0};
+ const shape=formationPreview(g,guns,options,UNIT_DEFS);
+ assert.equal(shape.spacing,1.9);assert.equal(shape.blocked,0);
+ const first=shape.slots[0].y;
+ assert.ok(Math.abs(shape.slots.at(-1).y-first-7*1.9)<1e-6);
+ assert.equal(formationPreview(g,guns,{...options,drill:'escort'},UNIT_DEFS).spacing,1.9);
+ g.command(ids,40,40,'move','line',{x:1,y:0});
+ const row=guns.filter(u=>u.order.x===guns[0].order.x).sort((u,v)=>u.order.y-v.order.y);
+ assert.ok(row.length>1);assert.equal(row[1].order.y-row[0].order.y,1.5);
+ assert.ok(placeFormation(g,ids,options,UNIT_DEFS).ok);
+ const cohort=g.placedFormations.get(guns[0].order.placementId);
+ assert.deepEqual(cohort.slots.map(s=>s.side),shape.slots.map(s=>s.side));
+ assert.ok(g.advance(ids,'loose',{}, {x:56,y:40}).ok);
+ const advance=g.formationAdvances.get(guns[0].order.advanceId);
+ assert.deepEqual(advance.slots.map(s=>s.side).sort((a,b)=>a-b),shape.slots.map(s=>s.side));
+ const escort=company(g,8,'infantry');
+ assert.equal(formationPreview(g,[...guns,...escort],options,UNIT_DEFS).spacing,.88);
+});
 test('Seven presets and up to 32 ranks preserve count and derive consistent width/depth',()=>{
  assert.deepEqual(Object.keys(FORMATION_PRESETS),['line','pike','shield','wedge','loose','dense','column']);
  for(const ranks of [1,2,3,4]){const s=formationSettings(24,{ranks});assert.equal(s.ranks,ranks);assert.equal(s.columns*ranks,24);assert.equal(s.width,(s.columns-1)*s.spacing);}

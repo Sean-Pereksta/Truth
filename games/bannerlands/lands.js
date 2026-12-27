@@ -35,6 +35,19 @@ function noise(x,y,seed){
   return (mix(ix,iy,seed)*(1-sx)+mix(ix+1,iy,seed)*sx)*(1-sy)+(mix(ix,iy+1,seed)*(1-sx)+mix(ix+1,iy+1,seed)*sx)*sy;
 }
 
+// Both the renderer and the host read the same public terrain. The inner
+// canopy needs a continuous stand, so a roadside tree never counts as deep woods.
+export function forestDepth(g,tile){
+  if(tile?.terrain!=='forest'||tile.feature)return 0;
+  const {x,y}=tile,w=g.W;
+  if(x===0||y===0||x>=w-1||y>=g.H-1)return 1;
+  let cover=0;
+  for(let j=y-1;j<=y+1;j++)for(let i=j*w+x-1;i<=j*w+x+1;i++){
+    const n=g.tiles[i];if(n.terrain==='forest'&&!n.feature)cover++;
+  }
+  return cover>=8&&noise(x/8,y/8,0x45a73ed1)>.32?2:1;
+}
+
 class MinHeap{
   constructor(){this.items=[];}
   push(index,score){const a=this.items;let i=a.length;a.push({index,score});while(i){const p=(i-1)>>1;if(a[p].score<=score)break;a[i]=a[p];i=p;}a[i]={index,score};}

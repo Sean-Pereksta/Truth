@@ -73,8 +73,8 @@ test('Fog of War is an explicit campaign setting with visible instructions and d
   const campaign=html.match(/<section id="menuCampaignPanel"[\s\S]*?<\/section>/)?.[0];assert.ok(campaign);
   const label=campaign.match(/<label for="fogSelect"[^>]*>([\s\S]*?)<\/label>/)?.[1];assert.ok(label,'Fog must be labeled in the campaign setup, outside optional details.');
   assert.match(label,/<strong>Fog of War<\/strong>/);
-  assert.match(label,/<option value="off" selected>Off · full map<\/option>/);
-  assert.match(label,/<option value="on">On · scouting<\/option>/);
+  assert.match(label,/<option value="off">Off · full map<\/option>/);
+  assert.match(label,/<option value="on" selected>On · scouting<\/option>/);
   assert.match(label,/aria-describedby="fogHelp"/);
   assert.match(label,/<small id="fogHelp">[^<]*enemy armies[^<]*last-seen buildings[^<]*rivals use the same rules\./);
   assert.doesNotMatch(label,/\bhidden\b/);
@@ -193,7 +193,7 @@ test('Revisiting a landscape reuses its raster preview without constructing anot
   const f=fixture(),preview=f.element('landscapePreview');let constructions=0,rasterId=0,lastRestored=null;
   preview.width=20;preview.height=10;
   preview.getContext=()=>({fillRect(){},beginPath(){},arc(){},fill(){},stroke(){},getImageData:()=>({id:++rasterId,width:preview.width,height:preview.height}),putImageData:value=>{lastRestored=value;}});
-  f.context.LAND_MAPS=LAND_MAPS;f.context.landscapePreviewCache=new Map();
+  f.context.LAND_MAPS=LAND_MAPS;f.context.landscapePreviewCache=new Map();f.context.drawLandscape=()=>{};
   f.context.Game=class{constructor(){constructions++;this.W=2;this.H=2;this.tiles=[{x:0,y:0,terrain:'grass'}];this.teams=[{home:{x:.5,y:.5}}];}};
   vm.runInContext(extract('updateLandscapeDescription'),f.context);
   const draw=id=>{f.element('landscapeSelect').value=id;f.context.updateLandscapeDescription();};

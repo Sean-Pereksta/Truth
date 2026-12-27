@@ -98,6 +98,10 @@ function settlement(fog=false){
  const raider=g.addUnit(1,'infantry',k.x+8,k.y);
  raider.hp=raider.maxHp=1e4;
  g.addUnit(0,'archer',k.x-1,k.y+1);g.hash.rebuild(g.units);g.vision.update(true);
+ // A defender must see the raid before the castellan closes the gates.
+ assert.equal(g.isVisibleTo(0,raider),false);
+ run(2.2);assert.ok(!k.threatened);
+ g.addUnit(0,'cavalry',raider.x-1.8,raider.y);g.hash.rebuild(g.units);g.vision.update(true);
  run(2.2);assert.ok(k.threatened);assert.ok(gates().every(b=>!b.open));
  assert.ok(order('open').ok);run(5);assert.ok(gates().every(b=>b.open));
  const before=g.teams[1].gold;

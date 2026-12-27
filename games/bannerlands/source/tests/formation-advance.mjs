@@ -34,6 +34,43 @@ test('Advance wheels onto the chosen bearing and holds at the destination',()=>{
   assert.deepEqual([c.x,c.y,c.angle],stopped);
 });
 
+test('moving slots keep a continuous stride until the order to stop, including slow pike files',()=>{
+  for(const [type,preset,count,width,hz] of [
+    ['winter_pikeman','pike',168,13*.52,30],
+    ['bridge_warden','pike',24,5*.52,60],
+    ['archer','loose',20,4*.88,30],
+    ['siege','loose',8,7*1.9,30],
+    ['cavalry','line',16,7*.62,30]
+  ]){
+    const g=fixture(),troops=company(g,0,count,32,40,type),ids=troops.map(u=>u.id);
+    const spot={preset,x:32,y:40,width,angle:0,lockFacing:true};
+    assert.ok(placeFormation(g,ids,spot,UNIT_DEFS).ok);
+    for(const u of troops){u.x=u.order.x;u.y=u.order.y;}
+    g.hash.rebuild(g.units);
+    assert.ok(g.advance(ids,preset,{lockFacing:true},{x:39,y:40}).ok);
+    let samples=0,elapsed=0;
+    const c=[...g.formationAdvances.values()][0];
+    for(let frame=0;frame<20*hz;frame++){
+      g.update(1/hz);
+      if(c.status==='Holding')break;
+      if(c.status!=='Advancing'||++elapsed<hz/4)continue;
+      for(const u of troops){
+        assert.ok(u.vx>.05,type+' stopped inside a moving rank');
+        // Horses accelerate and close the small gap to their files before
+        // matching rank speed. There should be no stopped frames meanwhile.
+        if(elapsed>=1.5*hz)assert.ok(Math.abs(u.vx-u.order.advanceSpeed)<.03,type+' lost its marching pace');
+        assert.ok(!['lowering','braced'].includes(u.spearState),type+' planted a spear in motion');
+      }
+      samples++;
+    }
+    assert.ok(samples>=hz,type+' must demonstrate a sustained advance');
+    assert.equal(c.status,'Holding',type);
+    step(g,1);
+    assert.ok(troops.every(u=>Math.hypot(u.vx,u.vy)<.01),type+' must settle once the destination is fixed');
+    if(UNIT_DEFS[type].spearBrace)assert.ok(troops.every(u=>u.spearState==='braced'),type+' must brace again after stopping');
+  }
+});
+
 test('Advance stops on front melee contact while both ranks retain their slots',()=>{
   const g=fixture(),pikes=company(g,0,12,30,40),archers=company(g,0,6,28,40,'river_ranger'),troops=[...pikes,...archers];
   const foes=Array.from({length:12},(_,i)=>g.addUnit(1,'infantry',38,40+(i-5.5)*.46));

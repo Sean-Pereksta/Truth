@@ -1,4 +1,5 @@
 import {queueArtwork} from './asset-loader.js';
+import {texture,surface} from './materials.js';
 
 // Timber, iron, linen and house-coloured liveries. Model-space coordinates
 // are projected from the soldier's facing so wheels, poles and crews turn as
@@ -6,33 +7,79 @@ import {queueArtwork} from './asset-loader.js';
 const tau=2*Math.PI;
 const oak=['#43291f','#83563f','#ca9864'],iron=['#22252c','#52545c','#b7b8b1'];
 const timber=new Map();
-// Model-space textures. Align grain with the length of the beam and
-// give iron and stone short, pitted surfaces instead of long fibres.
-function material(c,kind){
-  const base={oak:'#99613a',iron:'#56565d',stone:'#777372'}[kind];
-  if(!globalThis.document||!c.createPattern)return base;
-  if(timber.has(kind))return timber.get(kind);
-  const tile=document.createElement('canvas');tile.width=96;tile.height=48;
-  const ctx=tile.getContext('2d'),pixels=ctx.createImageData(96,48);
-  let seed=9173;
-  const noise=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296-.5);
-  const tone=parseInt(base.slice(1),16);
-  for(let y=0;y<48;y++)for(let x=0;x<96;x++){
-    const i=(y*96+x)*4,dx=x-43,dy=y-22;
-    const knot=Math.exp(-dx*dx/147-dy*dy/41);
-    const band=y+Math.sin(x*Math.PI/48+y*.11)*1.1+dy*knot*2;
-    const fibre=Math.sin(band*1.31)+.73*Math.sin(band*3.34+x*.07);
-    const v=kind==='oak'?24*fibre+noise()*26-45*knot:
-      kind==='iron'?noise()*36+12*Math.sin(y*1.5)+7*Math.cos(x*.9):
-      noise()*65+noise()*39+15*Math.sin(.5*x+.7*y);
-    for(let j=0;j<3;j++)pixels.data[i+j]=((tone>>(16-j*8))&255)+v;
-    pixels.data[i+3]=255;
+// The same UV strips are reused for both siege engines. Grain runs down
+// the length of each separate timber even as its projection foreshortens.
+const strips=new Map();
+function strut(c,len,width,metal,variant){
+  const kind=metal?'iron':'oak',tile=texture(kind);
+  if(!tile)return false;
+  const key=kind+variant;
+  let strip=strips.get(key);
+  if(!strip){
+    strip=document.createElement('canvas');strip.width=100;strip.height=20;
+    const d=strip.getContext('2d');
+    d.save();d.filter='contrast(135%) saturate(68%)';
+    d.drawImage(tile,0,variant*16+1,64,14,0,0,100,20);d.restore();
+    if(!metal){
+      // Broader split grain stays legible once the arm is only six pixels wide.
+      for(let i=0;i<3;i++){
+        const x=8+i*31,y=3+((variant+i)*7)%8;
+        d.fillStyle='#462012c5';d.beginPath();d.moveTo(x-5,y);d.lineTo(x+9,y+4);
+        d.lineTo(x+24,y+1);d.lineTo(x+8,y+.6);d.fill();
+        d.fillStyle='#ffcf7fcb';d.fillRect(x,y+3,14,1.6);
+      }
+      d.beginPath();d.ellipse(26+variant*13,8,6.6,3.5,.15,0,tau);
+      d.fillStyle='#3e2115d6';d.fill();d.strokeStyle='#ffcd83be';d.lineWidth=1.3;d.stroke();
+    }
+    const shade=d.createLinearGradient(0,0,0,20);
+    shade.addColorStop(0,metal?'#eeebd9e8':'#ffe3a7ba');
+    shade.addColorStop(.16,metal?'#abb3bf99':'#ffcd8033');
+    shade.addColorStop(.24,'#38252525');shade.addColorStop(.66,'#29161344');
+    shade.addColorStop(.7,'#2b1922ac');shade.addColorStop(1,'#1c1614df');
+    d.fillStyle=shade;d.fillRect(0,0,100,20);
+    // Irregular sapwood chips, with the cut edge lit on the underside.
+    if(!metal)for(let i=0;i<7;i++){
+      const x=(i*57+variant*29)%93,y=(i*7+variant*5)%12+2;
+      d.fillStyle='#35251e85';d.fillRect(x,y,3+i,1.5);
+      d.fillStyle='#ffe19a7f';d.fillRect(x+1,y+1.5,3+i,1);
+    }
+    strips.set(key,strip);
   }
-  ctx.putImageData(pixels,0,0);
-  const texture=c.createPattern(tile,'repeat');
-  if(!texture)return base;
-  if(globalThis.DOMMatrix&&texture.setTransform)texture.setTransform(new DOMMatrix().scale(.31));
-  timber.set(kind,texture);return texture;
+  c.drawImage(strip,0,-width*.55,len,width*1.08);
+  return true;
+}
+
+let wheelFace;
+// A single transparent, layered wheel face rotates in the true wheel plane.
+// Empty spaces between spokes show the undercarriage and far wheels.
+function spokeWheel(){
+  if(wheelFace)return wheelFace;
+  const oak=texture('oak'),iron=texture('iron');
+  if(!oak||!iron)return null;
+  const a=document.createElement('canvas');a.width=a.height=80;
+  const c=a.getContext('2d');c.translate(40,40);
+  const disk=(r,fill)=>{c.beginPath();c.arc(0,0,r,0,tau);c.fillStyle=fill;c.fill();};
+  function band(r,inner,img){
+    c.save();c.beginPath();c.arc(0,0,r,0,tau);c.arc(0,0,inner,0,tau,true);
+    c.clip();c.drawImage(img,-r,-r,r*2,r*2);c.restore();
+    for(const radius of [r,inner]){
+      c.beginPath();c.arc(0,0,radius,0,tau);c.lineWidth=2.2;c.strokeStyle='#261f1c';c.stroke();
+    }
+  }
+  for(let i=0;i<8;i++){
+    c.rotate(tau/8);c.fillStyle='#35231f';c.fillRect(0,-4,31,8);
+    c.drawImage(oak,0,i%4*16,64,16,0,-2.9,31,5.8);
+    c.fillStyle='#f8d8a2c2';c.fillRect(8,-2.8,17,1.35);
+  }
+  band(35,26,oak);band(38,33,iron);
+  for(let i=0;i<8;i++){
+    c.rotate(tau/8);
+    c.fillStyle='#20181bc4';c.fillRect(26,-1,10,2);
+    c.fillStyle='#f4d092';c.fillRect(28,-1.6,2.9,2.7);
+    c.beginPath();c.arc(0,0,32,.08,.55);c.strokeStyle='#f1d3a477';c.lineWidth=1.4;c.stroke();
+  }
+  disk(12,'#291b17');disk(10,'#90562e');band(9,3,iron);
+  return wheelFace=a;
 }
 // Small repeating, deterministic wood grain. Reuse it across projected
 // boards so the wall of a tower does not need a draw call for every streak.
@@ -80,7 +127,35 @@ function drawCarrier(c,palette,x,y,size,color,angle,phase,moving,bend=0){
   return true;
 }
 
-// Reuse the expensive woodwork, cloth and metal, with a ceiling of 6 MiB.
+// Dense batteries at field zoom share textured projections. Keep paint,
+// crews and rolling wheels separate so one set works for every house.
+// 32 headings and 9 arm positions use at most 12 MiB of hull pixels.
+const battery=new Map(),wheelBands=[];
+let batteryBytes=0;
+function fieldHull(c,key,paint,tall){
+  let tile=battery.get(key);
+  if(tile)battery.delete(key);
+  else{
+    const height=tall?80:56,bytes=84*height*1.5*4;
+    while(batteryBytes+bytes>12*1024*1024){
+      const oldest=battery.keys().next().value,old=battery.get(oldest);
+      battery.delete(oldest);
+      batteryBytes-=old.width*old.height*4;
+      if(old.height===height*1.5)tile=old;
+    }
+    if(!tile){
+      tile=document.createElement('canvas');tile.width=84;tile.height=height*1.5;
+    }
+    const ctx=tile.getContext('2d');
+    ctx.setTransform(1.5,0,0,1.5,42,tile.height-18);
+    ctx.clearRect(-28,12-height,56,height);
+    ctx.lineJoin='round';ctx.lineCap='round';paint(ctx);
+    batteryBytes+=bytes;
+  }
+  battery.set(key,tile);
+  c.drawImage(tile,-28,12-tile.height/1.5,56,tile.height/1.5);
+}
+// Reuse the expensive full-resolution woodwork, cloth and metal (13 MiB).
 // Wheels, people and flags keep moving independently of the chassis.
 const hulls=new Map();
 let spokes;
@@ -106,10 +181,13 @@ function drawHull(c,key,paint){
 }
 
 const onFoot=type=>type==='engineers'||type==='siege_escort';
-export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase=u.phase||0,palette,engine=null){
+export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase=u.phase||0,palette,engine=null,compact=false,armyScale=1){
   const type=u.type;
-  const scale=portrait?1:(type==='siege_tower'?1.14:1.34)*Math.min(1,.7+Math.max(0,t-(u.spawn??t-1))*1.5);
-  const angle=portrait?-.42:bearing??(Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4);
+  const scale=portrait?1:armyScale*(type==='siege_tower'?1.14:1.34)*Math.min(1,.7+Math.max(0,t-(u.spawn??t-1))*1.5);
+  const bearingAngle=portrait?-.42:bearing??(Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4);
+  compact=!!(compact&&engine&&!engine.working&&globalThis.document&&texture('oak'));
+  const row=Math.round(bearingAngle*32/tau)&31;
+  const angle=compact?row*tau/32:bearingAngle;
   const a=Math.cos(angle),b=Math.sin(angle),flip=a<0?-1:1;
   const heading=Math.round(angle*4096/tau)&4095;
   const step=moving?Math.sin(phase*2):0;
@@ -131,20 +209,23 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
   };
   const beam=(p1,p2,width=2,palette=wood)=>{
     const q=[P(...p1),P(...p2)];
-    if(engine&&palette===wood){
+    if(engine||palette===wood&&width>1.5){
       const [[x,y],[x2,y2]]=q,dx=x2-x,dy=y2-y,len=Math.hypot(dx,dy);
       if(len<.01)return;
       c.save();c.translate(x,y);c.rotate(Math.atan2(dy,dx));
-      const top=-width*.55;
-      c.fillStyle='#32201b';c.fillRect(-.38,top-.4,len+.76,width+1.2);
-      c.fillStyle=material(c,'oak');c.fillRect(0,top,len,width);
-      c.fillStyle='#f6ce8e';c.fillRect(0,top,len,.32);
-      c.fillStyle='#583520';c.fillRect(0,top+width-.41,len,.46);
-      if(width>=2&&len>12){
-        for(const start of [1.1,len-2.4]){
-          c.fillStyle=material(c,'iron');c.fillRect(start,top-.2,1.35,width+.4);
-          c.fillStyle='#c9bc97';c.fillRect(start,top,.3,width*.72);
-          dot([start+.75,0],.33,'#e3c08f');
+      const metal=palette===iron,top=-width*.55;
+      c.fillStyle=metal?'#1b1a22':'#30201a';c.fillRect(-.25,top-.26,len+.5,width*1.1+.62);
+      if(!strut(c,len,width,metal,Math.abs(Math.round(p1[0]+p1[1]+p2[2]))%4)){
+        c.fillStyle=palette[1];c.fillRect(0,top,len,width);
+        c.fillStyle=palette[2];c.fillRect(0,top,len,.36);
+      }
+      if(!metal&&width>=2&&len>9){
+        for(const start of [1.1,len-2.6]){
+          c.fillStyle='#251e20';c.fillRect(start-.19,top-.29,1.9,width*1.08+.58);
+          const ironTile=texture('iron',24);
+          if(ironTile)c.drawImage(ironTile,start,top-.15,1.52,width*1.08+.3);
+          c.fillStyle='#ccbea48a';c.fillRect(start,top,1.5,.39);
+          stud([start+.73,-.12],.56);
         }
       }
       c.restore();return;
@@ -155,9 +236,15 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
   const box=(x,y,z,l,w,h,colors=wood)=>{
     const left=x-l/2,right=x+l/2,back=y-w/2,front=y+w/2;
     const end=b>0?right:left,side=a>0?front:back;
-    path([P(end,back,z),P(end,front,z),P(end,front,z+h),P(end,back,z+h)],colors[0]);
-    path([P(left,side,z),P(right,side,z),P(right,side,z+h),P(left,side,z+h)],colors[1]);
-    path([P(left,back,z+h),P(right,back,z+h),P(right,front,z+h),P(left,front,z+h)],colors[2]);
+    const faces=[
+      [P(end,back,z+h),P(end,front,z+h),P(end,front,z),P(end,back,z)],
+      [P(left,side,z+h),P(right,side,z+h),P(right,side,z),P(left,side,z)],
+      [P(left,back,z+h),P(right,back,z+h),P(right,front,z+h),P(left,front,z+h)]
+    ];
+    for(let i=0;i<3;i++){
+      if(colors===wood||colors===iron)surface(c,faces[i],colors===wood?'oak':'iron',[.41,.22,-.08][i]);
+      else path(faces[i],colors[i]);
+    }
   };
   const pennon=(x,y,z)=>{
     beam([x,y,z],[x,y,z+13],1.1);
@@ -220,28 +307,54 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
   }else{
     function wheels(y){
       if(engine){
-        // Project the vertical wheel plane. Phase advances by nine per world
-        // tile, or 28√2 pixels on the uncompressed ground plane.
-        const spin=phase*(28*Math.SQRT2)/(9*scale*5);
-        for(const x of [-10,10]){
-          const [px,py]=P(x,y,5);
+        const spin=phase*(28*Math.SQRT2)/(9*scale*5),face=spokeWheel();
+        const drawWheel=(px,py,spin)=>{
           c.save();c.translate(px,py);
-          dot([0,0],Math.abs(a)*5+1.2,'#352820',5.3);
-          c.transform(a,b*.49,0,-1,0,0);
-          dot([0,0],5.38,'#221d1d');dot([0,0],5.12,material(c,'iron'));
-          dot([0,0],4.66,'#d0a875');dot([0,0],4.48,material(c,'oak'));dot([0,0],3.71,'#302422');
-          for(let k=0;k<8;k++){
-            const phi=k*Math.PI/4-spin;
-            dot([4.9*Math.cos(phi),4.9*Math.sin(phi)],.21,'#dbc59a');
+          // Keep the thickness of the iron tyre visible when edge-on.
+          const side=Math.abs(b),width=5.35*Math.abs(a)+1.26*side;
+          if(side>.04){
+            dot([0,0],width,'#221e20',5.3);
+            const metal=texture('iron',24);
+            if(metal){
+              c.save();c.beginPath();c.ellipse(0,0,width*.94,5,0,0,tau);c.clip();
+              c.drawImage(metal,-width,-5,width*2,10);c.restore();
+            }
           }
-          c.beginPath();
-          for(let i=0;i<4;i++){
-            const phi=i*Math.PI/4-spin,dx=4.4*Math.cos(phi),dy=4.4*Math.sin(phi);
-            c.moveTo(-dx,-dy);c.lineTo(dx,dy);
+          c.save();c.translate(-b*flip*.92,a*flip*.45);
+          if(Math.abs(a)>.012){
+            c.transform(a,b*.49,0,-1,0,0);c.rotate(-spin);
+            if(face)c.drawImage(face,-5.6,-5.6,11.2,11.2);
+            else{
+              dot([0,0],5,iron[0]);dot([0,0],4.5,oak[1]);dot([0,0],3.8,'#302422');
+              for(let i=0;i<4;i++){
+                const dx=4.2*Math.cos(i*tau/8-spin),dy=4.2*Math.sin(i*tau/8-spin);
+                path([[-dx,-dy],[dx,dy]],null,oak[2],.8);
+              }
+            }
           }
-          c.strokeStyle=material(c,'oak');c.lineWidth=1.15;c.stroke();
-          c.strokeStyle='#dca961';c.lineWidth=.35;c.stroke();
-          c.restore();dot([px,py],1.85,iron[0]);dot([px,py],1.5,material(c,'iron'));stud([px,py],1.05);
+          c.restore();
+          stud([-b*flip*.92,a*flip*.45],1.1);
+          c.restore();
+        };
+        if(compact){
+          // Each eighth-turn repeats the spoke pattern. Sample wheel travel
+          // at 64 steps per revolution, independent of the firing animation.
+          let band=wheelBands[row];
+          if(!band){
+            const main=c;
+            band=wheelBands[row]=document.createElement('canvas');
+            band.width=256;band.height=32;c=band.getContext('2d');
+            c.scale(2,2);
+            for(let frame=0;frame<8;frame++)drawWheel(8+16*frame,8,tau*frame/64);
+            c=main;
+          }
+          const frame=Math.round(spin*64/tau)&7;
+          for(const x of [-10,10]){
+            const [px,py]=P(x,y,5);
+            c.drawImage(band,frame*32,0,32,32,px-8,py-8,16,16);
+          }
+        }else for(const x of [-10,10]){
+          const [px,py]=P(x,y,5);drawWheel(px,py,spin);
         }
         return;
       }
@@ -273,17 +386,20 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
     if(type!=='trebuchet')for(const y of [-9,9])if(-20*b+y*a<0)crew(-20,y);
     wheels(-flip*9);
     const dynamic=type==='ram'?attack>0:type!=='supply_wagon'&&deploy>0&&deploy<1;
-    const key=engine
-      ? engine.working||engine.firing||engine.recovery?null:[type,dye[1],heading,engine.height].join('/')
+    const pullValue=engine?.firing?Math.min(1,engine.age/.23):engine?.recovery?Math.min(1,(1-engine.reload)*1.12):0;
+    const frame=Math.round(pullValue*8);
+    const key=compact?row+(frame<<5)+(type==='trebuchet'?512:0)+(engine.height===0?1024:0):engine
+      ? engine.working||engine.firing||engine.recovery?null:[type,dye[0],dye[1],heading,engine.height].join('/')
       : dynamic?null:[type,dye[0],dye[1],heading,deploy].join('/');
     const field=c;
-    drawHull(field,key,target=>{
+    const compose=compact?fieldHull:drawHull;
+    compose(field,key,target=>{
       c=target;
       box(0,0,5,29,16,3);
       if(engine){
         const tall=type==='trebuchet',rise=engine.height;
         const pivot=tall?13+18*rise:15;
-        const pull=engine.firing?Math.min(1,engine.age/.23):engine.recovery?Math.min(1,(1-engine.reload)*1.12):0;
+        const pull=compact?frame/8:pullValue;
         const pitch=tall?.08+rise*(.48+pull*1.47):.26+pull*1.55;
         const length=tall?17+6*rise:18;
         const tip=[-Math.cos(pitch)*length,0,pivot+Math.sin(pitch)*length];
@@ -299,18 +415,31 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
         for(let x=-12;x<=12;x+=4)beam([x,-7,8],[x,7,8],1.25);
         const shot=(pos,radius)=>{
           const [x,y]=P(...pos);
-          dot([x,y],radius+.35,'#282426');dot([x,y],radius,material(c,'stone'));
+          dot([x,y],radius+.32,'#282426');
+          const stone=texture('iron',24);
+          if(stone){
+            c.save();c.beginPath();c.arc(x,y,radius,0,tau);c.clip();
+            c.drawImage(stone,x-radius,y-radius,radius*2,radius*2);c.restore();
+          }else dot([x,y],radius,'#787273');
           path([[x-radius*.82,y],[x-radius*.58,y-radius*.65],[x,y-radius*.9],[x+radius*.4,y-radius*.65],[x,y-radius*.54]],'#c6bba4a6',null);
           path([[x-radius*.8,y+radius*.42],[x+radius*.35,y+radius*.3],[x+radius*.92,y-radius*.1],[x+radius*.52,y+radius*.73],[x,y+radius*.94]],'#15192399',null);
         };
         trestle(-flip*6);
         beam([0,-8,pivot],[0,8,pivot],2.6,iron);
-        beam(heel,tip,2.6);
+        beam(heel,tip,tall?3.02:3.46);
+        for(let i=0;i<3;i++){
+          const t=.62+i*.032,x=heel[0]+(tip[0]-heel[0])*t,z=heel[2]+(tip[2]-heel[2])*t;
+          const lashing=[P(x-.3,flip,z-1.64),P(x+.3,flip,z+1.61)];
+          path(lashing,null,'#4d331e',.98);path(lashing,null,'#e8bc79',.52);
+        }
         if(tall){
           box(heel[0],0,heel[2]-6,6,7,6,iron);
           beam([heel[0],-4,heel[2]-3],[heel[0],4,heel[2]-3],1.25);
           const sling=[tip[0]-4+pull*8,0,tip[2]-rise*(14-10*pull)];
-          for(const side of [-1,1])path([P(...tip),P(sling[0],side*2,sling[2])],null,'#d9bc83',.86);
+          for(const side of [-1,1]){
+            const rope=[P(...tip),P(sling[0],side*2,sling[2])];
+            path(rope,null,'#38271e',1.1);path(rope,null,'#dfbd86',.56);
+          }
           dot(P(...sling),3.5,'#422b20',1.9);
           if(pull<.5)shot([sling[0],0,sling[2]+1.5],2.5);
         }else{
@@ -318,6 +447,15 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
           if(pull<.5)shot([tip[0],0,tip[2]+3],3);
           for(const y of [-5,5])beam([8,y,8],[8,y,19],2);
           beam([8,-6,19],[8,6,19],2.6);
+          beam([8,flip*4,8],[8,flip*4,17.9],2.4);
+          // Windlass and the taut draw rope take up the load under the arm.
+          beam([-10,-7,10],[-10,7,10],2.55);
+          const anchor=P(-10,flip*2,10),eye=P(tip[0]*.82,flip*.6,pivot+(tip[2]-pivot)*.82);
+          if(pull<.25){
+            path([anchor,eye],null,'#402919',1.05);
+            path([anchor,eye],null,'#d5b37a',.5);
+          }
+          for(let i=0;i<4;i++)path([P(6.85,flip*5,16+i*.63),P(9.2,flip*5,16+i*.63)],null,i%2?'#7e502d':'#dec38a',.68);
         }
         trestle(flip*6);
         for(let i=-3;i<=3;i++){
@@ -325,7 +463,12 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
           path([P(x-.2,y,pivot-1.45),P(x+.3,y,pivot+1.48)],null,i%2?'#a77b49':'#ecc389',.67);
         }
         stud(P(0,flip*8,pivot),1.3);
-        box(0,flip*7.6,5,12,1,3,dye);
+        box(0,flip*7.6,5,13,1,3);
+        if(!compact)box(0,flip*8,5,4.6,.65,3.1,dye);
+        for(const x of [-4.2,4.2]){
+          beam([x,flip*8.25,5],[x,flip*8.25,8.2],1.32,iron);
+          stud(P(x,flip*8.33,6.55),.58);
+        }
         stud(P(0,flip*8.3,6.5),1.35);
       }else if(type==='supply_wagon'){
         for(let i=0;i<3;i++)box(0,0,8+i*2,27,16,2);
@@ -401,7 +544,12 @@ export function drawTrain(c,u,team,p,t,moving=false,portrait=false,bearing,phase
         }
       }
       c=field;
-    });
+    },type==='trebuchet');
+    if(compact){
+      const side=flip*8;
+      path([P(-2.3,side,6.5),P(2.3,side,6.5)],null,dye[1],2.45);
+      stud(P(0,flip*8.3,6.5),1.17);
+    }
     if(type==='supply_wagon')pennon(-12,-6,21);
     else if(type==='siege_tower')pennon(-10,-7,39+deploy*7);
     else if(type==='ram')pennon(-10,0,25);
@@ -425,36 +573,10 @@ export function trainPortrait(canvas,type,team,palette){
   const c=canvas.getContext('2d'),size=Math.min(canvas.width,canvas.height)/96*(type==='siege_tower'?1.21:onFoot(type)?2.86:1.52);
   c.clearRect(0,0,canvas.width,canvas.height);
   c.save();c.translate(canvas.width/2,canvas.height*.84);c.scale(size,size);
-  drawTrain(c,{type,id:0,hp:1,maxHp:1},team,{x:0,y:0},0,false,true,undefined,0,palette);c.restore();
+  const sample={type,id:0,hp:1,maxHp:1};
+  drawTrain(c,sample,team,{x:0,y:0},0,false,true,undefined,0,palette,type==='trebuchet'||type==='siege'?crewActivity(sample,0,1):null);c.restore();
 }
-export function drawCamp(c,b,g,p){
-  const team=g.teams[b.team],rise=b.progress??1;
-  c.save();c.translate(p.x,p.y);
-  c.fillStyle='#342a23a0';c.beginPath();c.ellipse(0,0,40,16,0,0,tau);c.fill();
-  for(const [x,y] of [[-17,-6],[14,-3],[-6,9]]){
-    c.fillStyle='#161d2055';c.beginPath();c.ellipse(x+8*rise,y+3,18,6,0,0,tau);c.fill();
-  }
-  for(const [x,y,h] of [[-17,-6,25],[14,-3,32],[-6,9,22]]){
-    c.save();c.translate(x,y);
-    for(let i=0;i<6;i++){
-      const a=i*tau/6,v=a+tau/6;
-      c.beginPath();c.moveTo(0,-h*rise);c.lineTo(Math.cos(a)*17,Math.sin(a)*7);c.lineTo(Math.cos(v)*17,Math.sin(v)*7);
-      c.fillStyle=['#cdb48a',team.color,'#f4dfb7','#ae9470',team.dark,'#f5e4c2'][i];c.fill();c.strokeStyle='#362c24';c.stroke();
-    }
-    for(const side of [-1,1]){
-      c.beginPath();c.moveTo(0,-h*rise);c.lineTo(side*20,6);
-      c.strokeStyle='#e5ca928c';c.lineWidth=.85;c.stroke();
-      c.fillStyle='#493121';c.fillRect(side*20-1,4,2,4);
-    }
-    c.fillStyle='#302324';c.beginPath();c.moveTo(-3,6);c.lineTo(-4,-12*rise);c.lineTo(5,6);c.fill();c.restore();
-  }
-  c.fillStyle=team.color;c.fillRect(-22,-43,44,3);c.fillStyle='#fae3a9';c.fillRect(-22,-43,44*b.hp/b.maxHp,2);
-  c.fillStyle='#451f14';c.fillRect(23,5,8,3);
-  for(let i=0;i<4;i++){
-    c.fillStyle=i%2?'#fdaf38':'#ffdc81';c.fillRect(24+i*1.7,6,1.8,-6-Math.sin(g.time*10+i)*3);
-  }
-  c.restore();
-}
+
 export function drawTimberFall(c,p,f){
   const progress=1-f.life/f.maxLife;
   c.save();c.translate(p.x,p.y);c.globalAlpha*=Math.min(1,f.life*2);
@@ -482,14 +604,14 @@ export function crewActivity(u,now,progress){
   return {height,working,folding,packed,firing,recovery,reload,beat,recoil,age};
 }
 
-export function drawEngineCrew(c,u,team,p,time,moving,progress,lowDetail,bearing,phase=u.phase||0,palette){
+export function drawEngineCrew(c,u,team,p,time,moving,progress,lowDetail,bearing,phase=u.phase||0,palette,armyScale=1){
   const job=crewActivity(u,time,progress);
   const advance=job.height;
   const color=team.color||'#bfbc97',dark=team.dark||'#26374c';
   const angle=bearing??(Math.atan2(u.facingY??0,u.facingX??1)+Math.PI/4);
   const across=Math.abs(Math.cos(angle));
   const span=19+across*9+advance*5;
-  c.save();c.translate(p.x,p.y);c.lineJoin='round';c.lineCap='round';
+  c.save();c.translate(p.x,p.y);if(armyScale!==1)c.scale(armyScale,armyScale);c.lineJoin='round';c.lineCap='round';
   function line(x,y,a,b,w,col){
     c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.strokeStyle=col;c.lineWidth=w;c.stroke();
   }

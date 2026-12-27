@@ -23,6 +23,26 @@ const pikes=fixture({enemy:'dread_pike',held:true}).step(),wardens=fixture({enem
 const rear=fixture({enemy:'dread_pike',held:true,rear:true}).step(),moving=fixture({enemy:'dread_pike',playerSpears:true}).step(),swords=fixture({held:true}).step(),aiSpears=fixture({enemy:'dread_pike'}).step();
 console.log(JSON.stringify({ordinary,regular,archers,pikes,wardens,rear,moving,swords,aiSpears},null,2));
 if(!process.argv.includes('--baseline')){
+ // Isolate the angular multiplier at equal momentum, before armor and shield reductions.
+ function impact(enemy,x,y){
+   const {g,horse,foes:[foe]}=fixture({rider:'cavalry',enemy,rows:1});
+   Object.assign(horse,{x:45.9,y:40,chargeDir:{x:1,y:0},momentum:1});
+   Object.assign(foe,{braceDir:null,facingX:x,facingY:y,shieldGuard:'lowered'});
+   g.hash.rebuild(g.units);g.beginCharge(horse,foe);
+   let raw=0;
+   const damage=g.damage;
+   g.damage=function(unit,n,source){
+     if(unit===foe&&source.impactKind==='charge')raw=n;
+     return damage.call(this,unit,n,source);
+   };
+   g.chargeContact(horse,45.4,40,1/30);
+   assert.ok(raw>0,'charge reaches the defender');
+   return raw;
+ }
+ const front=impact('archer',-1,0);
+ for(const y of [-1,1])assert.ok(Math.abs(impact('archer',0,y)/front-1.2)<1e-8,'both unshielded flanks');
+ assert.ok(Math.abs(impact('archer',1,0)/front-1.45)<1e-8,'rear bonus is unchanged');
+ assert.ok(Math.abs(impact('infantry',0,1)/impact('infantry',-1,0)-1.04)<1e-8,'shields temper flank impacts');
  assert(ordinary.charging&&ordinary.hits>=4,'Thorn Lancer must charge through at least four ranks');
  assert(ordinary.shove>1.2,'Unbraced troops must visibly scatter by more than a tile');
  assert(regular.hits>=3,'Regular cavalry must punch through multiple unbraced ranks');

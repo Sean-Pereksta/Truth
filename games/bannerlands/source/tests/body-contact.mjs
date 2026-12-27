@@ -2,12 +2,25 @@ import assert from 'node:assert/strict';
 import {Game,HOUSES,UNIT_DEFS} from '../../core.js';
 
 // Reference path executes the original general-purpose neighborhood scan.
-function reference(u,radius,spacing,pairsOnly,contact){
+function reference(game,u,radius,spacing,pairsOnly,order,anchored,pulling){
+  this.pushX=this.pushY=0;
   this.visit(u.x,u.y,Math.max(spacing,radius+this.bodyRadiusNear(u.x,u.y)+.10),o=>{
     if((pairsOnly?o.id<=u.id:o===u)||o.hp<=0||o.onWall||u.onWall)return;
-    const dx=u.x-o.x,dy=u.y-o.y,dd=dx*dx+dy*dy;
+    let dx=u.x-o.x,dy=u.y-o.y,dd=dx*dx+dy*dy;
     const body=radius+UNIT_DEFS[o.type].radius,clearance=Math.max(spacing,body+.10);
-    if(dd<clearance**2)contact(o,dx,dy,dd,body,clearance);
+    // This reference field is open grass, with no held slots, ships,
+    // or formation memberships. Retain the original contact equations.
+    const friendly=game.allied(u.team,o.team);
+    const min=friendly?clearance:pairsOnly?body*.92:body+.055;
+    if(dd>=min*min)return;
+    if(pairsOnly)return game.relaxContact(u,o,dx,dy,dd,min);
+    if(dd<.000001){
+      const angle=Math.min(u.id,o.id)*2.399963+Math.max(u.id,o.id),side=u.id<o.id?1:-1;
+      dx=Math.cos(angle)*side*.001;dy=Math.sin(angle)*side*.001;dd=.000001;
+    }
+    const distance=Math.sqrt(dd);
+    const force=(min-distance)/min*(friendly?4.5:2.6)*(u.charging&&!friendly?.12:pulling?.4:anchored?.3:1);
+    this.pushX+=dx/distance*force;this.pushY+=dy/distance*force;
   });
 }
 function battle(){
