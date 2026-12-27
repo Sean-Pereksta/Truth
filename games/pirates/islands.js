@@ -1,3 +1,4 @@
+import {harborNormals,joinDamage} from './harbor-mesh.js'
 import {addSites,waterfront} from './worksites.js'
 import {caldera,chimneys} from './caldera.js'
 import {thicket,outcrop,herb,occlusion} from './gardens.js'
@@ -150,19 +151,37 @@ function tint(c){
   return colors.get(c);
 }
 class Batch {
-  pos=[];col=[];uv=[];index=[];
+  index=[];count=0;
+  constructor(capacity=128){
+    this.pos=new Float32Array(3*capacity)
+    this.col=new Float32Array(3*capacity)
+    this.uv=new Float32Array(2*capacity)
+  }
+  grow(){
+    const expand=previous=>{
+      const next=new Float32Array(previous.length*2)
+      next.set(previous)
+      return next
+    }
+    this.pos=expand(this.pos);this.col=expand(this.col);this.uv=expand(this.uv)
+  }
   v(x,y,z,c,s=1,u=x*.22,v=z*.22){
-    const t=tint(c);this.pos.push(x,y,z);this.col.push(t.r*s,t.g*s,t.b*s);this.uv.push(u,v);
-    return this.pos.length/3-1;
+    const n=this.count++,i=3*n,t=tint(c)
+    if(i===this.pos.length)this.grow()
+    this.pos[i]=x;this.pos[i+1]=y;this.pos[i+2]=z
+    this.col[i]=t.r*s;this.col[i+1]=t.g*s;this.col[i+2]=t.b*s
+    this.uv[n*2]=u;this.uv[n*2+1]=v
+    return n
   }
   face(a,b,c,d,t,s=1){
     const slot=wood.has(t)?1:t===0xc8b495?2:tile.has(t)?3:0;
     const u=(slot%2)*.5+.005,v=(slot>>1)*.5+.005;
     const vert=slot===1 && abs(c[1]-b[1])>abs(b[0]-a[0])+abs(b[2]-a[2]);
-    const i=this.v(...a,t,s*.91,u,v);
-    this.v(...b,t,s*.91,u+(vert?0:.49),v+(vert?.49:0));this.v(...c,t,s,u+.49,v+.49);
+    const color=tint(t)
+    const i=this.v(a[0],a[1],a[2],color,s*.91,u,v);
+    this.v(b[0],b[1],b[2],color,s*.91,u+(vert?0:.49),v+(vert?.49:0));this.v(c[0],c[1],c[2],color,s,u+.49,v+.49);
     this.index.push(i,i+1,i+2);
-    if(d){this.v(...d,t,s,u+(vert?.49:0),v+(vert?0:.49));this.index.push(i,i+2,i+3)}
+    if(d){this.v(d[0],d[1],d[2],color,s,u+(vert?.49:0),v+(vert?0:.49));this.index.push(i,i+2,i+3)}
   }
   box(x,y,z,w,h,d,t){
     const l=x-w/2,r=x+w/2,b=y-h/2,u=y+h/2,n=z-d/2,f=z+d/2;
@@ -174,116 +193,58 @@ class Batch {
     this.face([r,b,f],[l,b,f],[l,b,n],[r,b,n],t,.65);
   }
   tube(a,b,r,R,c,n=6) {
-    const A=new T.Vector3(...a), B=new T.Vector3(...b),Y=B.clone().sub(A).normalize();
+    const Y=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
     const X=Y.clone().cross(abs(Y.y)<.8?new T.Vector3(0,1,0):new T.Vector3(1,0,0)).normalize(),Z=X.clone().cross(Y);
-    const rim=(o,r,i)=>o.clone().addScaledVector(X,r*cos(i*TAU/n)).addScaledVector(Z,r*sin(i*TAU/n)).toArray();
-    for(let i=0;i<n;i++){
-      let a0=rim(A,r,i),a1=rim(A,r,i+1),b0=rim(B,R,i),b1=rim(B,R,i+1);
+    const rim=(o,r,i)=>{
+      const u=r*cos(i*TAU/n),v=r*sin(i*TAU/n)
+      return [o[0]+X.x*u+Z.x*v,o[1]+X.y*u+Z.y*v,o[2]+X.z*u+Z.z*v]
+    }
+    let a0=rim(a,r,0),b0=R?rim(b,R,0):b
+    for(let i=1;i<=n;i++){
+      const a1=rim(a,r,i),b1=R?rim(b,R,i):b
       this.face(a1,a0,b0,R?b1:null,c);
       if(R)this.face(b0,b1,b,null,c);
+      a0=a1;b0=b1
     }
   }
-  geometry(crags=false){
-    const g=new T.BufferGeometry();
-    g.setAttribute('position',new T.Float32BufferAttribute(this.pos,3));
-    g.setAttribute('color',new T.Float32BufferAttribute(this.col,3));
-    g.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2));
-    g.setIndex(this.index);g.computeVertexNormals();
+  *assemble(crags=false){
+    const g=new T.BufferGeometry()
+    for(const [name,array,width] of [['position',this.pos,3],['color',this.col,3],['uv',this.uv,2]]){
+      const length=this.count*width
+      g.setAttribute(name,new T.BufferAttribute(array.length===length?array:array.slice(0,length),width))
+      if(length>65536)yield
+    }
+    const ids=this.count>=65535?new Uint32Array(this.index):new Uint16Array(this.index)
+    g.setIndex(new T.BufferAttribute(ids,1))
+    yield* harborNormals(g)
     if(!crags)return g
     const rock=g.toNonIndexed()
-    const before=rock.attributes.normal.array.slice()
-    rock.computeVertexNormals()
+    const before=rock.attributes.normal.array
+    yield* harborNormals(rock)
     const n=rock.attributes.normal
     for(let i=0;i<n.count;i++){
       const j=3*i,a=.16+.79*ease(.96,.62,Math.abs(n.getY(i)))
       const x=before[j]*(1-a)+a*n.getX(i),y=before[j+1]*(1-a)+a*n.getY(i),z=before[j+2]*(1-a)+a*n.getZ(i)
-      const l=hypot(x,y,z)||1
+      if(i%4096===4095)yield
+      const l=Math.sqrt(x*x+y*y+z*z)||1
       n.setXYZ(i,x/l,y/l,z/l)
     }
     g.dispose()
     return rock
   }
-  add(root,shadow,crags=false){
-    const mesh=new T.Mesh(this.geometry(crags),material(shadow));
+  geometry(){return finish(this.assemble())}
+  add(root,shadow){return finish(this.attach(root,shadow))}
+  *attach(root,shadow,crags=false){
+    const geometry=yield* this.assemble(crags)
+    const mesh=new T.Mesh(geometry,material(shadow));
     mesh.castShadow=shadow;mesh.receiveShadow=true;root.add(mesh);
+    return mesh
   }
 }
 
-export function makeIsland(p,detail){
-  const root=new T.Group(), coast=new Batch(), town=new Batch(), blocked=[];
-  const rng=random(p.id), r=p.r, n=detail?N:22, step=r*2.28/n;
-  const palette=[
-    [0x7eaf40,0x998b83,0xffdfa2],[0x798644,0x4e3d42,0x76666a],
-    [0x487f45,0x5f6851,0xd2ac66],[0x80a34e,0xdacfb2,0xffedc0],
-    [0xbe9349,0xb86e43,0xf6c575],[0x57784a,0x888188,0xcebf98],
-    [0x84b453,0xc58975,0xffdbbf],[0x444c52,0x413745,0x857a85]
-  ][p.region]||[0x659c44,0x9a8d85,0xffdfa2];
-  const ash=p.region===1||p.region===7||p.id===3,dry=p.region===4,pine=p.region===5||p.region===7;
-  if(p.id===3)palette.splice(0,3,0x697f37,0x694645,0xc98557)
-  if(p.id===5)palette.splice(0,3,0x427738,0x9c885f,0xd9c372)
-  if(p.id===6)palette.splice(0,3,0x89b547,0xcfa580,0xffe8bb)
-  const lots=townLots(p)
-  const [grass,rock,sand]=palette.map(tint),path=tint(0xe5b976);
-  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
-    const x=(i-n/2)*step,z=(j-n/2)*step,y=height(p,x,z),d=shore(p,x,z);
-    const steep=hypot(height(p,x+1,z)-y,height(p,x,z+1)-y);
-    const t=grass.clone().lerp(rock,ease(.36,1,steep)).lerp(sand,ease(.68,.84,d+sin(x)*.025));
-    const veins=sin(x*.14+z*.05)*cos(.17*z)+.51*sin(x*.408-z*.415);
-    if(steep>.46&&y>4){
-      const layer=sin(.32*x+.09*z+.08*y)+.59*cos(.41*x-.21*z+.14*y)
-      const shade=ash?0x493449:dry?0xa56040:0x625875
-      t.lerp(tint(shade),ease(.6,1.32,steep)*(.37-.19*layer))
-      t.lerp(tint(ash?0x925049:0xfedabc),ease(.44,1.3,layer)*.45)
-      t.multiplyScalar(.97+.123*layer)
-    }
-    t.multiplyScalar(.99+.13*veins);
-    if(ash&&y>.28*r)t.lerp(tint(0x453640),ease(.28,.47,y/r));
-    if(p.id===3){
-      const rim=hypot(x/r+.136,z/r+.43)
-      t.lerp(tint(0xff6425),ease(.157,.09,rim))
-      t.multiplyScalar(.91+.17*sin(Math.atan2(x+.136*r,z+.43*r)*24+y*.165))
-    }
-    if(p.region===5)t.lerp(tint(0xe4edfa),ease(.39,.57,y/r+.08*veins));
-    const road=max(ease(5.5,2.8,abs(x))*ease(.13,.24,z/r)*ease(.81,.74,z/r),ease(7,2,abs(z-.53*r))*ease(.67,.32,abs(x)/r));
-    t.lerp(path,road*.95);
-    if(d<.82&&z>0){
-      let edge=1000
-      for(const lot of lots){
-        if(p.buildingDamage?.[lot.key]>=lot.hp)continue
-        const a=abs(x-lot.x)-lot.w*.5,b=abs(z-lot.z)-lot.d*.5
-        edge=min(edge,max(a,b))
-      }
-      const sandpath=ease(4.4,1.14,edge)
-      t.lerp(path,sandpath*.87)
-      t.multiplyScalar(1-.48*ease(2.8,-.96,edge))
-    }
-    if(hasRedoubt(p)){
-      const at=landmark(p)
-      const under=max(abs(x-at.x)-(p.id===4?16:14),abs(z-at.z)-6)
-      t.multiplyScalar(1-.58*ease(3.69,-.59,under))
-    }
-    const a=coast.v(x,y,z,t,(.86+.21*rng()+sin(x*.6)*sin(z*.7)*.05)*(.6+.4*ease(-.5,.8,y)));
-    if(i<n&&j<n&&d<1.15+2/n)coast.index.push(a,a+n+1,a+1,a+1,a+n+1,a+n+2);
-  }
-  const shadow=occlusion(coast,step,n)
-  const box=town.box.bind(town),tube=town.tube.bind(town),face=town.face.bind(town);
-  const oak=0x835132, tar=0x452c22, iron=0x282c31, cream=0xffefcb, gold=0xedb756, stone=0xc8b495;
-  const block=(x,z,w,d,top=height(p,x,z)+4,surface='wood')=>blocked.push([x,z,w/2+.32,d/2+.32,top,surface]);
-  // Quay runs all the way to the terrace. Leave the approach clear of props.
-  const start=r*.77,end=r+27, count=detail?Math.ceil((end-start)/.43):1, plank=(end-start)/count;
-  box(0,QUAY-.37,(start+end)/2,5.66,.46,end-start,tar);
-  for(let i=0;i<count;i++) box(0,QUAY-.09,start+(i+.5)*plank,5.85,.18,plank-.018,timber[(i*i+3*i+Math.floor(i/4))%4]);
-  for(let s of [-1,1])for(let z=end-.45;z>start;z-=detail?4:10){
-    const x=s*2.76;
-    box(x,.3,z,.35,5.55,.35,oak);
-    if(detail){
-      box(x,2.96,z,.39,.14,.39,tar);
-      box(x,2.67,z,.37,.18,.37,0xd6bc87);
-      if(z-4>start&&z<end-4)for(const q of [0,1])tube([x,2.85-.33*q,z-2*q],[x,2.52+.33*q,z-2-2*q],.044,.044,0xd5ac70,4);
-    }
-  }
-  dock(p,town,detail)
-  function flag(x,y,z,h){
+function pennant(p,detail,town){
+  const tube=town.tube.bind(town),face=town.face.bind(town),tar=0x452c22,gold=0xedb756
+  return function flag(x,y,z,h){
     tube([x,y,z],[x,y+h,z],.12,.07,tar,5);
     const w=min(5,h*.68);
     for(let i=0;i<5;i++){
@@ -293,25 +254,15 @@ export function makeIsland(p,detail){
       if(detail)face(pt(a,.53),pt(b,.53),pt(b,.48),pt(a,.48),gold);
     }
   }
-  // A central keep, two gun towers and a flagged governor's hall.
-  const gateZ=.28*r-1.7, base=3.45, intact=p.fort>0, h=intact?5.9+p.level*.54:2.15;
-  const wall=gateZ-1.4;
-  box(0,base+h*.5,wall,2,h,3,stone);block(0,wall,2,3,base+h,'stone');
-  if(intact){
-    box(0,base+h*.25,wall-4,11,h*.52,6,stone);
-    box(0,base+h,wall-4,11,h*.98,6,cream);
-    box(0,base+h*1.49,wall-4,11.7,.5,6.8,0xaf4b32);
-    block(0,wall-4,11,6,base+h*1.49,'stone');
-    for(let i=-2;i<=2;i++)box(i*2,base+h*1.23,wall-1,.84,1.58,.17,iron);
-  }
-  flag(0,base+(intact?h*1.49:h),wall-3,7);
-  box(0,base+1.93,gateZ+.13,4.45,4,.28,tar);
-  if(detail){
-    for(let i=-3;i<=3;i++)box(i*.52,base+1.7,gateZ+.3,.48,3.4,.16,oak);
-    for(let y of [.62,2.55])box(0,base+y,gateZ+.39,3.75,.21,.12,iron);
-  }
+}
+
+function* houses(p,detail,town,lots){
+  const r=p.r,dry=p.region===4,pine=p.region===5||p.region===7
+  const flag=pennant(p,detail,town)
+  const box=town.box.bind(town),tube=town.tube.bind(town),face=town.face.bind(town);
+  const oak=0x835132, tar=0x452c22, iron=0x282c31, cream=0xffefcb, gold=0xedb756, stone=0xc8b495;
   // The beacon marks the starboard headland of developed ports.
-  const beacon=townLots(p).find(v=>v.kind==='beacon');
+  const beacon=lots.find(v=>v.kind==='beacon');
   if(beacon&&(p.buildingDamage?.[beacon.key]||0)<beacon.hp){
     const x=.71*r,z=.26*r,y=height(p,x,z),h=11+p.level*2,k=detail?12:7;
     tube([x,y-6,z],[x,y+1,z],5.35,4.52,stone,k);
@@ -391,9 +342,223 @@ export function makeIsland(p,detail){
       for(let i=-5;i<=5;i++)box(x+i*w*.1,y+4.37,front+1,.095,1,.11,oak);
     }
   }
-  for(const lot of lots)if(lot!==beacon){
-    if(lot.site!=null)waterfront(p,lot,town,detail,flag)
-    else cottage(lot)
+  for(const lot of lots)if(lot!==beacon&&lot.site==null){
+    cottage(lot)
+    if(detail)yield
+  }
+  return flues
+}
+
+function shipyard(p,town){
+  const r=p.r,oak=0x835132,tar=0x452c22
+  const box=town.box.bind(town),tube=town.tube.bind(town),face=town.face.bind(town);
+  // Staging stands to port of the quay. Frames gain planking as work proceeds.
+  const job=p.yard[0],progress=1-job.left/job.duration;
+  const w=5.7+job.kind*.22,l=w*2.74,x=-10-w*.5,z=r+13;
+  for(let i=-1;i<=1;i+=2)box(x+i*.32*w,1.7,z,.5,.55,l+2,oak);
+  for(let i=0;i<=12;i++){
+    const a=i/12-.5,span=w*(.49-1.54*a*a),Z=z+l*a;
+    box(x,1,Z,w+1,.52,.46,oak);
+    for(let s of [-1,1]){
+      tube([x,1.2,Z],[x+s*span,4.3,Z],.2,.16,oak,5);
+      if(i===12)continue;
+      const b=(i+1)/12-.5,W=w*(.49-1.54*b*b),q=Z+l/12;
+      for(let j=0;j<Math.ceil(progress*6);j++){
+        const rib=(t,z,h)=>[x+s*t*h,1.2+3.1*h,z],u=j/6,v=(j+.96)/6;
+        face(rib(span,Z,u),rib(W,q,u),rib(W,q,v),rib(span,Z,v),timber[j%4]);
+      }
+    }
+  }
+  for(let s of [-1,1]){
+    const a=x+s*(w*.5+.4);
+    for(let i of [-1,1])box(a,4.6,z+i*l*.26,.4,10,.4,tar);
+    box(a,8.35,z,.48,.43,l*.68,oak);
+  }
+  box(x,9.59,z,w+2,.45,.45,oak);
+  tube([x,9.56,z],[x,6,z],.083,.083,0xd6bc87,5);
+}
+
+// Keep the terrain, planting, quay and gate resident when a district
+// changes. The renderer owns these batches. No meshes go into a save.
+const districts=new WeakMap()
+function replaceBatch(root,previous,batch,label){
+  if(previous){
+    previous.removeFromParent()
+    previous.geometry.dispose()
+  }
+  if(!batch.index.length)return null
+  const mesh=batch.add(root,true)
+  mesh.name=label
+  return mesh
+}
+function finish(steps){
+  let part
+  do part=steps.next();while(!part.done)
+  return part.value
+}
+export function refreshIsland(root,p){
+  const state=districts.get(root)
+  if(state.blocked){
+    indexTown(p,state.blocked)
+    state.blocked=null
+  }
+  const job=state.detail&&p.yard?.[0]
+  const stage=job?job.kind*8+Math.ceil(6*(1-job.left/job.duration)):-1
+  if(state.stage!==stage){
+    const batch=new Batch()
+    if(job)shipyard(p,batch)
+    state.yard=replaceBatch(root,state.yard,batch,'Shipyard')
+    state.stage=stage
+  }
+  if(state.revision!==p.townRevision)finish(districtSteps(root,p,state))
+}
+function* districtSteps(root,p,state){
+  state.revision=p.townRevision
+  const lots=townLots(p)
+  let facade='',sites=''
+  for(const l of lots){
+    const damage=(p.buildingDamage?.[l.key]||0)/l.hp
+    const wear=damage>=1?2:damage>.5?1:0
+    if(l.site==null)facade+=wear
+    else sites+=l.site+'-'+l.stage+'-'+wear+';'
+  }
+  if(state.facade!==facade){
+    const batch=new Batch(state.detail?32768:2048)
+    const flues=yield* houses(p,state.detail,batch,lots)
+    yield
+    if(state.district){
+      state.district.removeFromParent()
+      state.district.geometry.dispose()
+    }
+    state.district=yield* batch.attach(root,true)
+    state.district.name='Harbor district'
+    state.facade=facade
+    const old=root.userData.hearth?.smoke
+    if(old){
+      old.removeFromParent()
+      old.geometry.dispose();old.material.dispose();old.dispose()
+      delete root.userData.hearth
+    }
+    if(state.detail)chimneys(root,flues)
+  }
+  if(state.sites!==sites){
+    const batch=new Batch(),flag=pennant(p,state.detail,batch)
+    for(const l of lots)if(l.site!=null)waterfront(p,l,batch,state.detail,flag)
+    state.buildings=replaceBatch(root,state.buildings,batch,'Waterfront works')
+    state.sites=sites
+  }
+}
+
+// Stream a detail transition while the ship approaches. Nothing is
+// attached to the live island or its collision grid until activation.
+export function* prepareIsland(p,detail){
+  const root=yield* islandSteps(p,detail)
+  yield
+  const wall=yield* wallSteps(p,detail)
+  return {root,wall}
+}
+export function makeIsland(p,detail){
+  const root=finish(islandSteps(p,detail))
+  refreshIsland(root,p)
+  return root
+}
+function* islandSteps(p,detail){
+  const root=new T.Group(),coast=new Batch(detail?(N+1)**2:529),town=new Batch(detail?98304:8192),blocked=[];
+  const rng=random(p.id), r=p.r, n=detail?N:22, step=r*2.28/n;
+  const palette=[
+    [0x7eaf40,0x998b83,0xffdfa2],[0x798644,0x4e3d42,0x76666a],
+    [0x487f45,0x5f6851,0xd2ac66],[0x80a34e,0xdacfb2,0xffedc0],
+    [0xbe9349,0xb86e43,0xf6c575],[0x57784a,0x888188,0xcebf98],
+    [0x84b453,0xc58975,0xffdbbf],[0x444c52,0x413745,0x857a85]
+  ][p.region]||[0x659c44,0x9a8d85,0xffdfa2];
+  const ash=p.region===1||p.region===7||p.id===3,dry=p.region===4,pine=p.region===5||p.region===7;
+  if(p.id===3)palette.splice(0,3,0x697f37,0x694645,0xc98557)
+  if(p.id===5)palette.splice(0,3,0x427738,0x9c885f,0xd9c372)
+  if(p.id===6)palette.splice(0,3,0x89b547,0xcfa580,0xffe8bb)
+  const lots=townLots(p).filter(l=>l.site==null)
+  // Keep future wharves clear. Starting a building must not randomly
+  // move the palm trees, rocks and collision boxes around a landing.
+  const reserved=lots.slice()
+  addSites(p,reserved,true)
+  const [grass,rock,sand]=palette.map(tint),path=tint(0xe5b976);
+  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+    if(!i)yield
+    const x=(i-n/2)*step,z=(j-n/2)*step,y=height(p,x,z),d=shore(p,x,z);
+    const steep=hypot(height(p,x+1,z)-y,height(p,x,z+1)-y);
+    const t=grass.clone().lerp(rock,ease(.36,1,steep)).lerp(sand,ease(.68,.84,d+sin(x)*.025));
+    const veins=sin(x*.14+z*.05)*cos(.17*z)+.51*sin(x*.408-z*.415);
+    if(steep>.46&&y>4){
+      const layer=sin(.32*x+.09*z+.08*y)+.59*cos(.41*x-.21*z+.14*y)
+      const shade=ash?0x493449:dry?0xa56040:0x625875
+      t.lerp(tint(shade),ease(.6,1.32,steep)*(.37-.19*layer))
+      t.lerp(tint(ash?0x925049:0xfedabc),ease(.44,1.3,layer)*.45)
+      t.multiplyScalar(.97+.123*layer)
+    }
+    t.multiplyScalar(.99+.13*veins);
+    if(ash&&y>.28*r)t.lerp(tint(0x453640),ease(.28,.47,y/r));
+    if(p.id===3){
+      const rim=hypot(x/r+.136,z/r+.43)
+      t.lerp(tint(0xff6425),ease(.157,.09,rim))
+      t.multiplyScalar(.91+.17*sin(Math.atan2(x+.136*r,z+.43*r)*24+y*.165))
+    }
+    if(p.region===5)t.lerp(tint(0xe4edfa),ease(.39,.57,y/r+.08*veins));
+    const road=max(ease(5.5,2.8,abs(x))*ease(.13,.24,z/r)*ease(.81,.74,z/r),ease(7,2,abs(z-.53*r))*ease(.67,.32,abs(x)/r));
+    t.lerp(path,road*.95);
+    if(d<.82&&z>0){
+      let edge=1000
+      for(const lot of lots){
+        const a=abs(x-lot.x)-lot.w*.5,b=abs(z-lot.z)-lot.d*.5
+        edge=min(edge,max(a,b))
+      }
+      const sandpath=ease(4.4,1.14,edge)
+      t.lerp(path,sandpath*.87)
+      t.multiplyScalar(1-.48*ease(2.8,-.96,edge))
+    }
+    if(hasRedoubt(p)){
+      const at=landmark(p)
+      const under=max(abs(x-at.x)-(p.id===4?16:14),abs(z-at.z)-6)
+      t.multiplyScalar(1-.58*ease(3.69,-.59,under))
+    }
+    const a=coast.v(x,y,z,t,(.86+.21*rng()+sin(x*.6)*sin(z*.7)*.05)*(.6+.4*ease(-.5,.8,y)));
+    if(i<n&&j<n&&d<1.15+2/n)coast.index.push(a,a+n+1,a+1,a+1,a+n+1,a+n+2);
+  }
+  yield
+  const shadow=occlusion(coast,step,n)
+  const box=town.box.bind(town),tube=town.tube.bind(town),face=town.face.bind(town);
+  const oak=0x835132, tar=0x452c22, iron=0x282c31, cream=0xffefcb, gold=0xedb756, stone=0xc8b495;
+  const block=(x,z,w,d,top=height(p,x,z)+4,surface='wood')=>blocked.push([x,z,w/2+.32,d/2+.32,top,surface]);
+  // Quay runs all the way to the terrace. Leave the approach clear of props.
+  const start=r*.77,end=r+27, count=detail?Math.ceil((end-start)/.43):1, plank=(end-start)/count;
+  box(0,QUAY-.37,(start+end)/2,5.66,.46,end-start,tar);
+  for(let i=0;i<count;i++) box(0,QUAY-.09,start+(i+.5)*plank,5.85,.18,plank-.018,timber[(i*i+3*i+Math.floor(i/4))%4]);
+  for(let s of [-1,1])for(let z=end-.45;z>start;z-=detail?4:10){
+    const x=s*2.76;
+    box(x,.3,z,.35,5.55,.35,oak);
+    if(detail){
+      box(x,2.96,z,.39,.14,.39,tar);
+      box(x,2.67,z,.37,.18,.37,0xd6bc87);
+      if(z-4>start&&z<end-4)for(const q of [0,1])tube([x,2.85-.33*q,z-2*q],[x,2.52+.33*q,z-2-2*q],.044,.044,0xd5ac70,4);
+    }
+  }
+  dock(p,town,detail)
+  yield
+  const flag=pennant(p,detail,town)
+  // A central keep, two gun towers and a flagged governor's hall.
+  const gateZ=.28*r-1.7, base=3.45, intact=p.fort>0, h=intact?5.9+p.level*.54:2.15;
+  const wall=gateZ-1.4;
+  box(0,base+h*.5,wall,2,h,3,stone);block(0,wall,2,3,base+h,'stone');
+  if(intact){
+    box(0,base+h*.25,wall-4,11,h*.52,6,stone);
+    box(0,base+h,wall-4,11,h*.98,6,cream);
+    box(0,base+h*1.49,wall-4,11.7,.5,6.8,0xaf4b32);
+    block(0,wall-4,11,6,base+h*1.49,'stone');
+    for(let i=-2;i<=2;i++)box(i*2,base+h*1.23,wall-1,.84,1.58,.17,iron);
+  }
+  flag(0,base+(intact?h*1.49:h),wall-3,7);
+  box(0,base+1.93,gateZ+.13,4.45,4,.28,tar);
+  if(detail){
+    for(let i=-3;i<=3;i++)box(i*.52,base+1.7,gateZ+.3,.48,3.4,.16,oak);
+    for(let y of [.62,2.55])box(0,base+y,gateZ+.39,3.75,.21,.12,iron);
   }
   for (const s of [-1,1]){
     const x=s*6.87, z=r*.53, y=height(p,x,z);
@@ -431,32 +596,6 @@ export function makeIsland(p,detail){
         const x=i*1.18+.22*sin(j*Math.PI*.5)
         box(x,floor(p,x,z)-.04,z,1.15,.105,1.09,j%3===i?0xb9a379:0xd0b28b);
       }
-    }
-    if(p.yard?.length){
-      // Staging stands to port of the quay. Frames gain planking as work proceeds.
-      const job=p.yard[0],progress=1-job.left/job.duration;
-      const w=5.7+job.kind*.22,l=w*2.74,x=-10-w*.5,z=r+13;
-      for(let i=-1;i<=1;i+=2)box(x+i*.32*w,1.7,z,.5,.55,l+2,oak);
-      for(let i=0;i<=12;i++){
-        const a=i/12-.5,span=w*(.49-1.54*a*a),Z=z+l*a;
-        box(x,1,Z,w+1,.52,.46,oak);
-        for(let s of [-1,1]){
-          tube([x,1.2,Z],[x+s*span,4.3,Z],.2,.16,oak,5);
-          if(i===12)continue;
-          const b=(i+1)/12-.5,W=w*(.49-1.54*b*b),q=Z+l/12;
-          for(let j=0;j<Math.ceil(progress*6);j++){
-            const rib=(t,z,h)=>[x+s*t*h,1.2+3.1*h,z],u=j/6,v=(j+.96)/6;
-            face(rib(span,Z,u),rib(W,q,u),rib(W,q,v),rib(span,Z,v),timber[j%4]);
-          }
-        }
-      }
-      for(let s of [-1,1]){
-        const a=x+s*(w*.5+.4);
-        for(let i of [-1,1])box(a,4.6,z+i*l*.26,.4,10,.4,tar);
-        box(a,8.35,z,.48,.43,l*.68,oak);
-      }
-      box(x,9.59,z,w+2,.45,.45,oak);
-      tube([x,9.56,z],[x,6,z],.083,.083,0xd6bc87,5);
     }
     // Casks and quay lamps keep the working waterfront legible up close.
     for(let s of [-1,1]){
@@ -516,10 +655,11 @@ export function makeIsland(p,detail){
     shadow(x,z,w*1.38,d*1.38,.39)
   }
   const volcanic=(x,y,z)=>p.id===3&&(y>.203*r||hypot(x+.136*r,z+.43*r)<r*.38)
-  const inside=(x,z,w)=>lots.some(q=>abs(x-q.x)<w+q.w*.5&&abs(z-q.z)<q.d*.5+w)
+  const inside=(x,z,w)=>reserved.some(q=>abs(x-q.x)<w+q.w*.5&&abs(z-q.z)<q.d*.5+w)
   const fort=hasRedoubt(p)?landmark(p):null
   const atop=(x,z)=>fort&&abs(x-fort.x)<(p.id===4?19:16)&&abs(z-fort.z)<9.7
   for(let i=0;i<(detail?115:27);i++){
+    if(!(i%4))yield
     const a=rng()*TAU,d=.54+.42*rng(),x=cos(a)*d*r,z=sin(a)*d*r;
     const y=height(p,x,z);
     if(y<.33 || atop(x,z)||volcanic(x,y,z)||inside(x,z,r*.06)||(abs(x)<.5*r && z>0) || (z>0&&z<r*.59&&abs(x)<r*.7)
@@ -537,6 +677,7 @@ export function makeIsland(p,detail){
     palm(x,height(p,x,z)-.48,z,8.8+sign*.9,sign);
   }
   for(let i=0;i<(detail?45:15);i++){
+    if(!(i%3))yield
     const a=rng()*TAU,d=.61+.31*rng(),x=cos(a)*r*d,z=sin(a)*r*d,y=height(p,x,z);
     if(y<.53 || atop(x,z)||volcanic(x,y,z)||inside(x,z,1.12)||abs(x)<7 || (z>0 && z<.59*r && abs(x)<.69*r)
       || (p.level>=2 && hypot(x-.71*r,z-.26*r)<7))continue;
@@ -557,6 +698,7 @@ export function makeIsland(p,detail){
   }
   const grove=random(1328+p.id)
   if(!dry&&!pine)for(let i=0;i<(detail?104:34);i++){
+    if(!(i%3))yield
     const a=grove()*3.28-.07,d=.16+.69*grove(),x=cos(a)*d*r,z=-sin(a)*d*r
     const y=height(p,x,z),w=r*(.019+grove()*.037)
     if(y<1||ash&&y>r*.26||atop(x,z)||volcanic(x,y,z))continue
@@ -568,6 +710,7 @@ export function makeIsland(p,detail){
   // shorter shrubs and beach flowers don't obstruct a marching column.
   if(!dry&&!pine){
     for(let i=0;i<(detail?55:16);i++){
+      if(!(i%6))yield
       const sign=i%2?1:-1,a=plant()*.96+.29,d=r*(.713+.17*plant())
       const x=sign*sin(a)*d,z=cos(a)*d,y=floor(p,x,z)
       if(abs(x)<r*.37||inside(x,z,1.71)||y<.9||y>r*.18)continue
@@ -579,7 +722,8 @@ export function makeIsland(p,detail){
       }
     }
     if(detail)for(const a of lots){
-      if(a.kind==='beacon'||p.buildingDamage?.[a.key]>=a.hp)continue
+      yield
+      if(a.kind==='beacon')continue
       const sign=a.x<0?-1:1
       for(const r of [a.w*.5,-a.w*.47]){
         const x=a.x+sign*r,z=a.z+a.d*.5+.76
@@ -635,8 +779,9 @@ export function makeIsland(p,detail){
       }
     }
   }
-  coast.add(root,false,detail)
-  if(detail)indexTown(p,blocked);
+  yield
+  yield* coast.attach(root,false,detail)
+  yield
   const court=square(p),pole=floor(p,0,court.z);
   tube([0,pole,court.z],[0,pole+10,court.z],.14,.09,oak,8);
   box(0,pole+10,court.z,.31,.35,.31,gold);
@@ -649,91 +794,150 @@ export function makeIsland(p,detail){
   banner.position.set(2,pole+8.7,court.z);
   banner.userData.top=banner.position.y;
   if(p.id===3)caldera(p,root,town,detail)
-  if(detail)chimneys(root,flues)
-  town.add(root,true);
+  yield
+  yield* town.attach(root,true)
+  const state={detail,blocked:detail?blocked:null}
+  districts.set(root,state)
+  yield
+  yield* districtSteps(root,p,state)
   return root;
 }
 
 
+// The main curtain stays in one draw. When a column changes, retire
+// only its old triangle span. Group the affected columns in one patch.
+const curtains=new WeakMap()
+function condition(p,c){
+  let key=''
+  for(let i=0;i<c.rows;i++)key+=integrity(p,c,i)+'/'
+  return key
+}
 export function ramparts(p,detail){
-  const root=new T.Group(),town=new Batch()
+  return finish(wallSteps(p,detail))
+}
+function* wallSteps(p,detail){
+  const revision=p.wallRevision
+  const root=new T.Group(),town=new Batch(detail?32768:2048),columns=[]
+  for(const c of works(p)){
+    yield
+    const start=town.index.length
+    wallColumn(p,detail,town,c)
+    columns.push({c,start,end:town.index.length,state:condition(p,c)})
+  }
+  const mesh=yield* town.attach(root,true)
+  mesh.name='Curtain wall'
+  curtains.set(root,{columns,mesh,detail,revision})
+  return root
+}
+export function refreshRamparts(root,p){
+  const wall=curtains.get(root)
+  if(wall.revision===p.wallRevision)return
+  wall.revision=p.wallRevision
+  const index=wall.mesh.geometry.index
+  let rebuild=false
+  for(const part of wall.columns){
+    const state=condition(p,part.c)
+    if(state===part.state)continue
+    if(!part.changed&&part.start<part.end){
+      index.array.fill(0,part.start,part.end)
+      index.addUpdateRange?.(part.start,part.end-part.start)
+      index.needsUpdate=true
+    }
+    const piece=new Batch()
+    wallColumn(p,wall.detail,piece,part.c)
+    part.changed=true
+    part.geometry=piece.index.length?piece.geometry():null
+    part.state=state
+    rebuild=true
+  }
+  if(!rebuild)return
+  const patch=joinDamage(wall.columns.map(v=>v.geometry).filter(Boolean))
+  if(wall.patch){
+    wall.patch.removeFromParent()
+    wall.patch.geometry.dispose()
+    wall.patch=null
+  }
+  if(patch){
+    const mesh=wall.patch=new T.Mesh(patch,wall.mesh.material)
+    mesh.name='Damaged curtain'
+    mesh.castShadow=mesh.receiveShadow=true
+    root.add(mesh)
+  }
+}
+function wallColumn(p,detail,town,c){
   const box=town.box.bind(town),tube=town.tube.bind(town)
   const oak=0x835132,tar=0x452c22,iron=0x282c31,gold=0xedb756,stone=0xc8b495
   // Rusticated courses, darker footings, lime joints and exposed rubble.
-  for(const c of works(p)){
-    const {x,z,rows,base,stone:cut}=c;
-    for(let j=0;j<rows;j++){
-      const hp=integrity(p,c,j),y=base+(j+.5)*1.22;
-      if(!hp)continue
-      const shade=cut?stoneTint(c,j):oak
-      const face=hp<26?0x806049:hp<51?0xaa8a6f:shade;
-      if(cut){
-        const foot=detail&&c.turret&&j<2
-        ashlar(town,x,y,z,foot?2.034:2,1.224,foot?2.04:1.733,face,c.key*37+j,(100-hp)/100,detail,true)
-        if(detail&&c.turret){
-          if(j===2&&rows>=4)box(x,y-.53,z,2.072,.159,2.12,0xe3cda7)
-          if(rows>=5&&j===rows-3){
-            box(x,y+.38,z,2.056,.145,1.87,0xab865f)
-            box(x,y+.49,z,2.143,.17,1.98,0xf8daad)
+  const {x,z,rows,base,stone:cut}=c;
+  for(let j=0;j<rows;j++){
+    const hp=integrity(p,c,j),y=base+(j+.5)*1.22;
+    if(!hp)continue
+    const shade=cut?stoneTint(c,j):oak
+    const face=hp<26?0x806049:hp<51?0xaa8a6f:shade;
+    if(cut){
+      const foot=detail&&c.turret&&j<2
+      ashlar(town,x,y,z,foot?2.034:2,1.224,foot?2.04:1.733,face,c.key*37+j,(100-hp)/100,detail,true)
+      if(detail&&c.turret){
+        if(j===2&&rows>=4)box(x,y-.53,z,2.072,.159,2.12,0xe3cda7)
+        if(rows>=5&&j===rows-3){
+          box(x,y+.38,z,2.056,.145,1.87,0xab865f)
+          box(x,y+.49,z,2.143,.17,1.98,0xf8daad)
+        }
+      }
+    }
+    else box(x,y,z,1.98,1.19,1.59,face)
+    if(detail){
+      if(cut)weatherStone(town,c,j,y)
+      else for(let n=-1;n<=1;n+=2)box(x+n*.497,y,z+.815,.967,1.13,.08,face);
+      if(hp<100){
+        const scar=(100-hp)/100;
+        const x0=x+.3*sin(c.key+j),y0=y+.15*cos(c.key-j);
+        for(const side of [-1,1]){
+          const plane=z+side*(cut?(detail&&c.turret&&j<2?1.025:.885):.872);
+          tube([x0,y0,plane],[x0,y0,plane+.01*side],.15+.24*scar,.12+.15*scar,0x392b23,7);
+          for(let n=0;n<2+Math.floor(4*scar);n++){
+            const a=n*2.38+j,d=.19+.43*scar;
+            const elbow=[x0+d*.58*cos(a+.27),y0+d*.43*sin(a+.27),plane];
+            tube([x0,y0,plane],elbow,.035+.04*scar,.028,0x372923,3);
+            tube(elbow,[x0+d*cos(a),y0+d*.77*sin(a),plane],.028,.006,0x372923,3);
           }
         }
       }
-      else box(x,y,z,1.98,1.19,1.59,face)
-      if(detail){
-        if(cut)weatherStone(town,c,j,y)
-        else for(let n=-1;n<=1;n+=2)box(x+n*.497,y,z+.815,.967,1.13,.08,face);
-        if(hp<100){
-          const scar=(100-hp)/100;
-          const x0=x+.3*sin(c.key+j),y0=y+.15*cos(c.key-j);
-          for(const side of [-1,1]){
-            const plane=z+side*(cut?(detail&&c.turret&&j<2?1.025:.885):.872);
-            tube([x0,y0,plane],[x0,y0,plane+.01*side],.15+.24*scar,.12+.15*scar,0x392b23,7);
-            for(let n=0;n<2+Math.floor(4*scar);n++){
-              const a=n*2.38+j,d=.19+.43*scar;
-              const elbow=[x0+d*.58*cos(a+.27),y0+d*.43*sin(a+.27),plane];
-              tube([x0,y0,plane],elbow,.035+.04*scar,.028,0x372923,3);
-              tube(elbow,[x0+d*cos(a),y0+d*.77*sin(a),plane],.028,.006,0x372923,3);
-            }
-          }
-        }
-        if(!cut)box(x,y+.35,z+.89,1.98,.13,.1,iron);
-      }
-    }
-    const crown=base+rows*1.22
-    if(c.hill&&integrity(p,c,rows-1)>0){
-      box(x,crown-.123,z,2.12,.25,1.84,0xffe4b3)
-      box(x,crown-.36,z,2.07,.108,1.8,0xb39274)
-      if(c.outer&&integrity(p,c,rows-2)>0){
-        dressTower(town,c,crown,p.color,detail)
-      }
-      if(c.signal&&p.fort>0){
-        tube([x,crown,z],[x,crown+8.3,z],.13,.074,tar,6)
-        tube([x,crown+8.27,z],[x,crown+8.6,z],.22,.02,gold,6)
-        const flag=t=>[x+6.9*t,crown+8.19+.25*sin(7*t)-.55*t,z+.79*sin(t*7)]
-        const foot=t=>{const p=flag(t);p[1]-=3-.54*t*t;return p}
-        for(let i=0;i<12;i++){
-          const a=i/12,b=(i+1)/12
-          town.face(flag(a),foot(a),foot(b),flag(b),p.color||0xbe2d1f)
-        }
-      }
-      if(c.tower){
-        tube([x,crown,z],[x,crown+1.16,z],1.72,1.09,0xcd5032,10)
-        tube([x,crown+1.16,z],[x,crown+1.73,z],1.09,.075,0xe6753c,10)
-        tube([x,crown+1.66,z],[x,crown+2.21,z],.13,.012,gold,7)
-        box(x,crown-1.48,z+.842,.84,1.52,.091,tar)
-        continue
-      }
-    }
-    if(mounted(p,c)){
-      const y=base+rows*1.22;
-      battery(town,x,y+.58,z);
-    }else if(c.keep&&integrity(p,c,rows-1)>0){
-      ashlar(town,x,crown+.33,z,1.1,.66,1.43,0xe6c99c,c.key,.18,detail)
-      if(c.hill)box(x,crown+.663,z,1.19,.106,1.52,0xf0ddba)
+      if(!cut)box(x,y+.35,z+.89,1.98,.13,.1,iron);
     }
   }
-  town.add(root,true)
-  return root
+  const crown=base+rows*1.22
+  if(c.hill&&integrity(p,c,rows-1)>0){
+    box(x,crown-.123,z,2.12,.25,1.84,0xffe4b3)
+    box(x,crown-.36,z,2.07,.108,1.8,0xb39274)
+    if(c.outer&&integrity(p,c,rows-2)>0){
+      dressTower(town,c,crown,p.color,detail)
+    }
+    if(c.signal&&p.fort>0){
+      tube([x,crown,z],[x,crown+8.3,z],.13,.074,tar,6)
+      tube([x,crown+8.27,z],[x,crown+8.6,z],.22,.02,gold,6)
+      const flag=t=>[x+6.9*t,crown+8.19+.25*sin(7*t)-.55*t,z+.79*sin(t*7)]
+      const foot=t=>{const p=flag(t);p[1]-=3-.54*t*t;return p}
+      for(let i=0;i<12;i++){
+        const a=i/12,b=(i+1)/12
+        town.face(flag(a),foot(a),foot(b),flag(b),p.color||0xbe2d1f)
+      }
+    }
+    if(c.tower){
+      tube([x,crown,z],[x,crown+1.16,z],1.72,1.09,0xcd5032,10)
+      tube([x,crown+1.16,z],[x,crown+1.73,z],1.09,.075,0xe6753c,10)
+      tube([x,crown+1.66,z],[x,crown+2.21,z],.13,.012,gold,7)
+      box(x,crown-1.48,z+.842,.84,1.52,.091,tar)
+      return
+    }
+  }
+  if(mounted(p,c)){
+    const y=base+rows*1.22;
+    battery(town,x,y+.58,z,detail);
+  }else if(c.keep&&integrity(p,c,rows-1)>0){
+    ashlar(town,x,crown+.33,z,1.1,.66,1.43,0xe6c99c,c.key,.18,detail)
+    if(c.hill)box(x,crown+.663,z,1.19,.106,1.52,0xf0ddba)
+  }
 }
 let debrisBlock
 export function fallingStones(capacity){
@@ -750,7 +954,13 @@ function debrisMaterial(){
   m.userData.shared=false
   return m
 }
-function battery(town,x,y,z){
+function battery(town,x,y,z,detail=true){
+  if(!detail){
+    // Preserve the carriage and projecting muzzle in a far silhouette.
+    town.box(x,y-.22,z,1.48,.79,1.69,0x673b24)
+    town.tube([x,y-.05,z-1],[x,y+.1,z+2],.39,.25,0x242836,6)
+    return
+  }
   town.box(x,y-.32,z,1.35,.48,1.48,0x513222);
   for(const sign of [-1,1]){
     town.box(x+sign*.49,y-.08,z-.08,.17,.46,1.18,0x965123);

@@ -1,4 +1,5 @@
 import {taproom} from './tavern.js'
+import {harborKey,harborStream} from './harbor-stream.js'
 import {animateBanner,drawLandings} from './siege-view.js'
 import {lowered} from './stance.js'
 import {detailAt,distantWatch,crewRadius,drawFleet,sightCone} from './horizon.js'
@@ -10,7 +11,7 @@ import {fallenCrew} from './fallen.js'
 import {rigging} from './rigging.js'
 import {renderReserve} from './reserve.js'
 import {createSea} from './sea.js'
-import {makeIsland,ramparts} from './islands.js'
+import {makeIsland,ramparts,refreshIsland,refreshRamparts} from './islands.js'
 import {makeShip,updateShip,ensignColor,deckObstacles,hullHalf} from './ship.js'
 import {createMusketFX} from './musketfx.js'
 import {createTracers} from './tracers.js'
@@ -79,7 +80,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene,g)
  const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene),tracers=createTracers(scene,g)
  const ropes=rigging(scene)
- const horizon=distantWatch(scene)
+ const horizon=distantWatch(scene),stream=harborStream()
  const models=new Map(),crew=new Map()
  const height=(x,z,time=g.t)=>sea.height(x,z,time,g.weather)
  const fallen=fallenCrew({height,splash:p=>g.emit?.('water',p,{x:0,y:-1,z:0},.52)})
@@ -154,15 +155,26 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(a.swing?.target)attended.add(a.swing.target)
    if(a.boardClimb?.target)attended.add(a.boardClimb.target)
   }
-  for(let p of g.ports){
-   let d=dist(p,focus)
-   if(d>quality.distance+220&&!attended.has(p))continue
-   let level=+(d<365)
-   const job=level&&p.yard?.[0],stage=job?job.kind+'-'+Math.ceil(6*(1-job.left/job.duration)):''
-   const root=model(p,'p'+p.id,[level,p.level,p.color,p.fort>0,stage,p.townRevision].join(),()=>makeIsland(p,level))
+  stream.begin(focus)
+  for(const p of g.ports){
+   const d=dist(p,focus),id='p'+p.id,last=models.get(id)
+   const previous=last?.node.userData.detail
+   const occupied=attended.has(p)
+   stream.plan(p,d,previous,quality.distance)
+   if(d>quality.distance+(last?275:220)&&!occupied)continue
+   let level=+(occupied||d<(previous?407:365))
+   if(!occupied&&previous!=null&&level!==previous&&d>295&&d<490&&!stream.ready(p,level))level=previous
+   let prepared
+   const root=model(p,id,harborKey(p,level),()=>{
+    prepared=stream.take(p,level)
+    return prepared?.root||makeIsland(p,level)
+   })
+   root.userData.detail=level
    root.position.set(p.x,0,p.z)
-   const wall=model(root.userData,'works'+p.id,[level,p.wallRevision,p.fort>0].join(),()=>ramparts(p,level))
+   refreshIsland(root,p)
+   const wall=model(root.userData,'works'+p.id,'wall',()=>prepared?.wall||ramparts(p,level))
    wall.position.copy(root.position)
+   refreshRamparts(wall,p)
    animateBanner(root,p,f,t,g.wind)
   }
   // Spend the visible watch budget nearest first. Keep every occupied deck
@@ -437,6 +449,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   firstPersonWeapon(camera,scene,c.first&&!ceremony&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
   fx.update(dt,t,near,camera)
   drawFleet(renderer,scene,camera,visible,horizon,t,g.wind)
+  stream.advance(visible.length>24?.8:1.25)
  }
  function project(obj,height){
   let v=new V(obj.x,height,obj.z).project(camera)
