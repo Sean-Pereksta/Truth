@@ -1,3 +1,4 @@
+import {sitePlate} from './map-labels.js';
 import {farmFootprint} from './farms.js';
 import {keepModel,standardSocket,dwelling,civicProp,campfire} from './site-art.js';
 import {texture} from './materials.js';
@@ -558,13 +559,10 @@ export class CityDistricts{
     if(b.repairing)scaffold(c,h*.45,t,!this.low);
     if(!b.remembered&&(b.dragonBurnUntil||g.dragonBurns?.size))r.drawBurningVictim(c,g,b,0,10-h*.34,true);
     if(!this.far){
-      const y=-h-(stage===4?50:42);
-      c.fillStyle='#10202cec';c.fillRect(-44,y,88,16);
-      c.textAlign='center';c.font='bold 8px Segoe UI';c.fillStyle='#fae4ae';
-      c.fillText(names[b.cityLevel||1]+' · '+Math.ceil(b.hp),-5,y+9);
-      poly(c,[[29,y+2],[41,y+2],[40,y+9],[35,y+12],[30,y+9]],'#253745','#edcf8c',.9);
-      c.fillStyle='#fff6d9';c.fillText(b.defenseLevel||1,35,y+9);
-      c.fillStyle='#55372a';c.fillRect(-43,y+13,86,2);c.fillStyle=color;c.fillRect(-43,y+13,86*health,2);
+      const zoom=this.zoom||1,scale=Math.min(1.14,Math.max(.71,Math.sqrt(zoom)))/zoom;
+      c.translate(0,-w*(.93+stage*.055)-7*scale);
+      c.scale(scale,scale);
+      sitePlate(c,names[b.cityLevel||1]+' · '+Math.ceil(b.hp),color,'keep',b.defenseLevel||1,health);
     }
     c.restore();
   }

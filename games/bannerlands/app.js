@@ -12,6 +12,7 @@ import {Renderer,worldToScreen,screenToWorld} from './render.js';
 import {BattleAudio} from './battle-audio.js';
 import {readSoundSettings,wireSoundSettings} from './sound-settings.js';
 import {loadMaterials} from './materials.js';
+import {drawLandscape} from './landscape-preview.js';
 import {LAND_MAPS,isPassableTile,tileTravelCost,forestDepth} from './lands.js';
 import {regimentForHouse,regimentRequiredBuilding,trebuchetOrderLocked} from './regiments.js';
 import {createBattleHud} from './hud.js';
@@ -274,10 +275,8 @@ function updateLandscapeDescription(){
  const map=LAND_MAPS.find(m=>m.id===$('landscapeSelect').value)||LAND_MAPS[0];$('landscapeDescription').textContent=map.description;
  const preview=$('landscapePreview'),c=preview.getContext('2d'),key=map.id+':'+preview.width+'x'+preview.height,cached=landscapePreviewCache.get(key);$('landscapePreviewName').textContent=map.label;
  if(cached){c.putImageData(cached,0,0);return;}
- const sample=new Game({landscape:map.id,scale:'standard',enemies:3,seed:628410}),sx=preview.width/sample.W,sy=preview.height/sample.H;
- c.fillStyle='#182b2e';c.fillRect(0,0,preview.width,preview.height);
- for(const t of sample.tiles){c.fillStyle=t.feature==='bridge'?'#e4c995':t.feature==='ford'?'#a4b5a3':t.feature==='road'?'#bfa676':t.feature==='pass'?'#b9b39a':t.terrain==='water'?'#397a88':t.terrain==='mountain'?'#8b8c80':t.terrain==='forest'?'#34543d':t.terrain==='hill'?'#797b54':'#67805a';c.fillRect(t.x*sx,t.y*sy,Math.ceil(sx),Math.ceil(sy));}
- for(const s of sample.teams){c.beginPath();c.arc(s.home.x*sx,s.home.y*sy,3.5,0,Math.PI*2);c.fillStyle='#ead7a5';c.fill();c.strokeStyle='#21322c';c.lineWidth=1.5;c.stroke();}
+ const sample=new Game({landscape:map.id,scale:'standard',enemies:3,seed:628410});
+ drawLandscape(c,sample,preview.width,preview.height);
  landscapePreviewCache.set(key,c.getImageData(0,0,preview.width,preview.height));
 }
 $('landscapeSelect').innerHTML=LAND_MAPS.map(m=>'<option value="'+escapeHTML(m.id)+'">'+escapeHTML(m.label)+'</option>').join('');$('landscapeSelect').value='crownlands';$('landscapeSelect').addEventListener('change',updateLandscapeDescription);updateLandscapeDescription();
@@ -335,7 +334,8 @@ function buildDescription(type){
  if(!d.unit)return d.role;
  if(d.unit==='dragon')return d.role+' · '+manpowerCost('dragon')+' Manpower';
  const team=game.playerTeam??0,unit=game.productionUnit({type,team}),base=game.trainingRate({type,team,x:-999,y:-999});
- return `${d.batch} ${UNIT_DEFS[unit].label} every ${Math.ceil(d.interval/base)}s · ${d.batch*manpowerCost(unit)} Manpower per batch before local bonuses`;
+ const label=d.batch===1&&unit==='siege'?'Catapult':UNIT_DEFS[unit].label;
+ return `${d.batch} ${label} every ${Math.ceil(d.interval/base)}s · ${d.batch*manpowerCost(unit)} manpower`;
 }
 function buildActionLists(){
  const house=game.houseContent((game.playerTeam??0)),sigil=game.teams[game.playerTeam??0].sigil;
@@ -343,7 +343,7 @@ function buildActionLists(){
  $('recruitList').innerHTML=houseRoster(sigil).map(type=>{const d=type==='engineers'?game.recruitDetails(type,game.playerTeam??0):UNIT_DEFS[type],special=type===house.unit,drawn=special||d.regiment;return `<button class="action-card${drawn?' house-special-card':''}" data-recruit="${type}"${special?' data-special-recruit':''}${d.regiment?(type==='sun_horse_archer'?' data-horse-recruit':' data-regiment-recruit'):''} title="${escapeHTML(specialistTooltip(type))}"><span class="building-art" aria-hidden="true"><canvas data-unit-icon="${type}" width="96" height="96"></canvas></span><span class="action-copy"><span class="action-title"><b>${d.label}<span id="recruitBatch-${type}" class="recruit-batch"> ×${d.batch}</span></b></span><small>${special?`Requires ${BUILD_DEFS[house.building].label}`:d.regiment?`Requires ${BUILD_DEFS[regimentRequiredBuilding(type,sigil)].label}`:d.role}</small></span><span class="cost" id="recruitCost-${type}">${d.automatic?d.supply:d.cost}<small>${d.automatic?'SUPPLY':'GOLD'}</small></span></button>`;}).join('');
  const plans=houseBuildings(sigil);
  if(['beacon','bridge'].includes(sigil))plans.push('barricade');
- $('buildList').innerHTML=plans.map(type=>{const d=BUILD_DEFS[type];return `<button class="action-card building-card${type===house.building||(d.regimentBuilding||d.conquestBuilding||d.frontierBuilding)?' house-special-card':''}" data-build="${type}"${type===house.building?' data-special-build':''}${(d.regimentBuilding||d.conquestBuilding||d.frontierBuilding)?(type==='sunbow_corral'?' data-horse-build':' data-regiment-build'):''} title="${escapeHTML(buildDescription(type))}"><span class="building-art" aria-hidden="true"><canvas data-building-icon="${type}" width="96" height="96"></canvas></span><span class="action-copy"><span class="action-title"><b>${d.label}</b></span><small>${escapeHTML(buildDescription(type))}</small></span><span class="cost">${d.cost}<small>GOLD</small></span></button>`;}).join('');
+ $('buildList').innerHTML=plans.map(type=>{const d=BUILD_DEFS[type];return `<button class="action-card building-card${type===house.building||(d.regimentBuilding||d.conquestBuilding||d.frontierBuilding)?' house-special-card':''}" data-build="${type}"${type===house.building?' data-special-build':''}${(d.regimentBuilding||d.conquestBuilding||d.frontierBuilding)?(type==='sunbow_corral'?' data-horse-build':' data-regiment-build'):''} title="${escapeHTML(buildDescription(type))}"><span class="building-art" aria-hidden="true"><canvas data-building-icon="${type}" width="96" height="96"></canvas></span><span class="action-copy"><span class="build-kind">${type==='barricade'?'Engineer':type===house.building||d.regimentBuilding||d.conquestBuilding||d.frontierBuilding?'House specialty':!d.unit?'Defense':'Training'}</span><span class="action-title"><b>${d.label}</b></span><small>${escapeHTML(buildDescription(type))}</small></span><span class="cost">${d.cost}<small>GOLD</small></span></button>`;}).join('');
  $('upgradeList').innerHTML=[['weapons','Tempered steel'],['armor','Reinforced armor'],['economy','Royal treasury']].map(([type,label])=>`<button class="action-card" data-upgrade="${type}">${icon(icons[type])}<span class="action-copy"><span class="action-title"><b>${label}</b></span><small id="upgradeEffect-${type}">${upgradeSummary(type,game.upgradeDetails(type,(game.playerTeam??0)))}</small></span><span class="cost" id="cost-${type}">200<small>0 / 500</small></span></button>`).join('');
  MENU_ACTIONS.army=['[data-recruit="infantry"]','[data-recruit="archer"]','[data-recruit="cavalry"]',sigil==='sun'?'[data-horse-recruit]':'[data-recruit="siege"]','[data-special-recruit]','[data-regiment-recruit]'];
  MENU_ACTIONS.build=['[data-build="barracks"]','[data-build="range"]','[data-build="stables"]','[data-build="tower"]',sigil==='sun'?'[data-horse-build]':'[data-build="workshop"]','[data-special-build]','[data-regiment-build]'];
@@ -1070,7 +1070,13 @@ window.addEventListener('keydown',function isolateBuildKeys(e){
  e.stopImmediatePropagation();
  if(e.ctrlKey||e.metaKey||e.altKey)return;
  const k=e.key.toLowerCase();
- if(k==='escape'||k==='b'&&!e.shiftKey){
+ if(k==='tab'){
+  const choices=[...$('commandPanel').querySelectorAll('#closeDrawer, [data-build]:enabled')];
+  const first=choices[0],last=choices.at(-1);
+  if(e.shiftKey&&document.activeElement===first||!e.shiftKey&&document.activeElement===last){
+   e.preventDefault();(e.shiftKey?last:first).focus();
+  }
+ }else if(k==='escape'||k==='b'&&!e.shiftKey){
   e.preventDefault();if(!e.repeat)battleHud.close(true);
  }else if(k==='l'){
   e.preventDefault();if(!e.repeat)document.querySelector('[data-build="barricade"]')?.click();
@@ -1570,8 +1576,11 @@ function updateBuildHud(s){
  const structures=game.buildingStatus((game.playerTeam??0)),atStructureLimit=structures.count>=structures.cap;
  const nextStructureSlot=`Capture ${structures.nextTiles} more land ${structures.nextTiles===1?'tile':'tiles'} to unlock another structure slot.`;
  $('structureCapacity').textContent=`${num(structures.count)} / ${num(structures.cap)} STRUCTURES`;
+ const meter=$('buildCapacityMeter'),ratio=Math.min(1,structures.count/Math.max(1,structures.cap));
+ if(meter)meter.style.transform='scaleX('+ratio+')';
+ if($('buildTreasury'))$('buildTreasury').textContent=num(s.gold);
  $('structureCapacity').title=`16 base slots + 1 per 8 owned tiles, including your keep. ${nextStructureSlot} No fixed ceiling.`;
- $('structureHint').textContent=structures.count>structures.cap?'Land lost: existing structures stay. Reclaim land or lose structures before building more.':atStructureLimit?nextStructureSlot:'16 base slots + 1 per 8 owned tiles. No fixed ceiling. Build on your land; leave room between structures.';
+ $('structureHint').textContent=structures.count>structures.cap?'Land lost: existing structures stay. Reclaim land or lose structures before building more.':atStructureLimit?nextStructureSlot:'16 base slots + 1 per 8 owned tiles. No fixed ceiling. Build on your land and leave room between structures.';
  $('structureHint').hidden=!atStructureLimit;
  document.querySelectorAll('[data-build]').forEach(b=>{
    const type=b.dataset.build;

@@ -1,0 +1,363 @@
+/* Shared ink, vellum and heraldry for the campaign and the live field.
+   No backdrop filters over the animated canvas. HUD dimensions and safe
+   areas stay in hud.css, including the landscape touch controls. */
+:root {
+  --navy:#0b1726;
+  --paper:#f7eedb;
+  --gold:#f0c785;
+  --mist:#b6c8d4;
+  --sea:#8cdbd4;
+  --hairline:#93abc541;
+  --panel:linear-gradient(155deg,#1d3348f9,#0b1726fb 70%);
+  --card:linear-gradient(118deg,#20384c,#142638);
+  --sheen:inset 0 1px 0 #eff4ff19,0 5px 14px #040a1240,0 1px 4px #040a1229;
+  --keyline:1px solid #869db16b;
+  --ui:'Segoe UI',system-ui,sans-serif;
+}
+#gameShell {
+  --hud-ink:var(--paper);--hud-muted:var(--mist);--hud-brass:var(--gold);
+  --hud-surface:#0c1b2bf7;--hud-border:#889fb46b;--hud-rule:var(--hairline);
+  --hud-choice:#26445e;
+}
+#gameShell :is(button,select,input,summary):focus-visible,
+#menuOverlay :is(button,a,select,summary):focus-visible {
+  outline:2px solid #ffe4a6;outline-offset:-3px;
+}
+#gameShell :is(#topbar,#companyToggle,#companyRoster,#minimapDock,#selectionDock,#fieldArmyControls,
+  #gameplayDock,#quickStandardOrders,#trebuchetOrders,#fortQuick,#fortPanel,#siegeOrders,#mobileOptionsMenu),
+#gameShell #commandPanel,#gameShell #formationSheet,
+dialog:is(#helpDialog,#housesDialog,#companyEditor),#resultOverlay>div {
+  color:var(--paper);border:var(--keyline);background:var(--panel);box-shadow:var(--sheen);border-radius:13px;
+}
+#gameShell #topbar {
+  background:linear-gradient(100deg,#172b3df9,#0c1b2cf9);
+  font-variant-numeric:tabular-nums;border-color:#a5b8c96b;
+}
+#topbar .resource small,#topbar #fieldObjective small,#topbar #heroHudHealth {
+  font-weight:500;letter-spacing:.02em;color:var(--mist);
+}
+#topbar .resource svg {color:#b9d4ed;opacity:1}
+#topbar .resource.hud-territory svg {color:var(--gold)}
+#topbar #manpowerButton svg {color:var(--sea);stroke:none;fill:currentColor}
+#topbar .gold small {color:#edc889}
+#topbar .resource b i {color:#c5d3e2}
+#topbar #heroHudPortrait {
+  border-radius:50%;border:1px solid #e5bb76a3;
+  background:radial-gradient(#485d71,#151a22);
+}
+#topbar #heroHudHealthBar {background:#040e1a;border-radius:4px;height:4px}
+#topbar #heroHudHealthFill {background:linear-gradient(90deg,#4fac9d,#9de5ac)}
+#topbar :is(#heroHudButton,#fieldObjective) {border-color:var(--hairline)}
+#gameShell #topbar #campaignMenuButton {color:var(--gold)}
+#topbar .crown-menu {display:none}
+#topbar .top-actions button {border-radius:9px}
+#gameShell #topbar .top-actions button:enabled:hover {background:#c0dafe19}
+#gameShell #minimapDock {border-color:#c9ac7775;padding:5px 7px 7px}
+#minimapDock .section-label {
+  display:flex;align-items:center;justify-content:flex-start;gap:5px;
+  color:var(--gold);letter-spacing:.15em;text-transform:uppercase;
+}
+#minimapDock .section-label:after {content:"";height:1px;background:linear-gradient(90deg,#c9ac7787,transparent);flex:1}
+#minimapDock .map-rose {width:14px;height:14px}
+#minimapDock #minimap {border:1px solid var(--hairline);border-radius:7px}
+#gameShell #companyToggle {border-left:3px solid var(--gold);color:var(--gold)}
+#gameShell #companyToggle span {color:var(--paper)}
+#fieldCommands #gameplayDock {gap:2px;padding:3px}
+#fieldCommands #gameplayDock button {
+  background:radial-gradient(ellipse at 50% 36%,#41628161,transparent 80%);
+  border:1px solid transparent;border-radius:9px;box-shadow:none;
+}
+#fieldCommands #gameplayDock button>span {
+  color:#f5ead4;font:600 12px/1.15 var(--ui);letter-spacing:.015em;
+}
+#fieldCommands #gameplayDock kbd,#drawerKey,#commandPanel .menu-hotkey,#formationSheet kbd {
+  color:#c5d2dd;background:#0713219e;border:1px solid #b2c8d440;padding:2px 4px;
+  font:600 10px/1.2 var(--ui);letter-spacing:0;border-radius:4px;box-shadow:0 1px #05111c8a;
+}
+#fieldCommands #gameplayDock kbd {right:3px;top:2px;padding:1px 3px;font-size:9px}
+#gameShell .command-art {filter:drop-shadow(0 1px 1px #030812aa)}
+#fieldCommands #gameplayDock button[aria-expanded=true],#gameShell #fieldArmyControls button[aria-pressed=true],
+#gameShell #formationSheet #formShapes button[aria-pressed=true],#gameShell #drawerNav .active,
+#gameShell #companyRoster button[aria-pressed=true],#commandPanel #commandGroups button.active {
+  color:#fff1ce;border-color:#e1b572b5;background:linear-gradient(135deg,#76593785,#4e422b8c);
+  box-shadow:inset 0 -2px 0 #f4c982;
+}
+#fieldCommands #fieldArmyControls {border-radius:11px}
+#fieldCommands #fieldArmyControls button {border-radius:7px}
+#fieldCommands #quickFormationOrders button {border:1px solid transparent;background:#273e556b}
+#fieldCommands #fieldArmyControls svg {stroke-width:1.6}
+#fieldCommands #quickAdvanceButton svg {color:var(--sea)}
+#fieldCommands #quickFormButton svg {color:#e9c890}
+#fieldCommands #quickRetreatButton svg {color:#e9a697}
+#fieldCommands #fieldSelection {color:var(--paper)}
+#fieldCommands #fieldFormation,#fieldCommands #fieldTypes {color:var(--sea)}
+#gameShell :is(#buildBanner,#attackCue,#directionCue,#toast,#battleAlert,#orderReceipt,#connectionStatus) {
+  border:1px solid #849bb36b;border-radius:12px;background:linear-gradient(120deg,#1e3449f7,#0c1a29fa);
+  color:var(--paper);box-shadow:var(--sheen);
+}
+#gameShell :is(#attackCue,#battleAlert) {border-left:3px solid #ffa584}
+#gameShell :is(#buildBanner,#directionCue,#orderReceipt) {border-left:3px solid var(--gold)}
+#gameShell :is(#buildBanner,#directionCue) button {border-radius:7px;border-color:#a4b9c857}
+#gameShell #directionCue button[aria-pressed=true] {color:var(--sea);background:#1b4a50;border-color:#60a8a1}
+#gameShell input:is([type=range],[type=checkbox]) {accent-color:var(--gold)}
+@media (pointer:fine) and (min-width:1000px) {
+  #gameShell #topbar {gap:11px;padding-inline:14px 4px}
+  #topbar .top-stats {gap:17px}
+  #topbar #campaignMenuButton .crown-menu {display:inline-block;color:var(--gold);width:16px;height:17px;vertical-align:middle;margin-right:6px}
+  #gameShell #companyToggle {min-width:72px}
+}
+@media (pointer:fine) and (orientation:portrait) and (max-width:600px) {
+  #gameShell #minimapDock {bottom:calc(var(--hud-bottom) + 72px)}
+  body[data-has-selection=true] #gameShell #minimapDock {bottom:calc(var(--hud-bottom) + 184px)}
+  #gameShell #fieldCommands {width:calc(100% - 16px)}
+  #gameShell #fieldArmyControls {width:100%;flex-wrap:wrap}
+  #gameShell #fieldArmyControls #compactTroopSelection {flex:1 1 100%;max-width:100%}
+  #gameShell #fieldArmyControls #fieldSelection {min-width:0;flex:1}
+  #gameShell #fieldArmyControls #fieldTypes {white-space:nowrap;display:block;max-width:100%;text-overflow:ellipsis;overflow:hidden}
+  #gameShell #fieldArmyControls #quickFormationOrders {flex:1;gap:1px}
+  #gameShell #fieldArmyControls :is(#quickFormationOrders,#mobileTroopControls) button {min-width:0;flex:1;padding:3px 1px;font-size:10px}
+  #gameShell #fieldArmyControls #mobileTroopControls {flex:0 0 auto;gap:2px}
+  #gameShell #fieldArmyControls #mobileTroopControls>button {flex:0 0 40px;min-width:40px}
+  #gameShell #fieldArmyControls #mobileOptions {width:42px}
+  #gameShell #quickStandardOrders {bottom:calc(var(--hud-bottom) + 179px)}
+  #topbar .resource i {font-size:10px}
+  #topbar .resource small {font-size:9px}
+  #topbar #fieldObjective {display:none}
+}
+@media (max-width:400px) {
+  #gameShell #topbar .top-stats {gap:7px}
+  #fieldCommands #gameplayDock kbd {display:none}
+}
+
+/* Construction, orders and the campaign ledger. */
+#gameShell #commandPanel {background:#0e1d2d;box-shadow:0 14px 42px #03071580;border-color:#8daabb87}
+#gameShell #drawerHeader,body.build-open #gameShell #drawerHeader,#formationSheet header {
+  position:relative;isolation:isolate;overflow:hidden;
+  background:linear-gradient(102deg,#283f56,#182b40);border-bottom:1px solid #dab57a61;
+}
+#gameShell #drawerHeader {min-height:66px;gap:10px;padding:6px 9px 6px 16px}
+#drawerHeader:before,#formationSheet header:before,#resultOverlay>div:before {
+  content:"";position:absolute;z-index:-1;inset:0 18px 0 0;pointer-events:none;
+  background:url('assets/interface/citadel.svg') right bottom / auto 100% no-repeat;opacity:.22;
+}
+#drawerHeader .drawer-heading {display:grid;gap:2px;min-width:0}
+#gameShell #drawerHeader #drawerArt {width:39px;height:39px}
+#drawerCaption,#commandPanel .build-kind {
+  font:700 10px/1.25 var(--ui);letter-spacing:.15em;text-transform:uppercase;color:var(--gold);
+}
+#drawerHeader #drawerTitle {font:normal 25px/1.12 Georgia,serif;color:var(--paper);margin:0}
+#drawerHeader #drawerKey {margin-right:auto}
+#drawerHeader #closeDrawer {margin-left:auto;border:1px solid #9ab0c44f;background:#0e2033cd;color:#f3dfbc;border-radius:10px}
+#gameShell #drawerNav,#companyEditor header,#companyEditor footer {background:#172a3e;border-color:var(--hairline)}
+#gameShell #drawerNav button {border-radius:8px;color:var(--mist)}
+#gameShell #commandScroll {scrollbar-color:#637990 #091626;scrollbar-width:thin;padding:14px}
+#gameShell #commandPanel .section-label {color:var(--gold);letter-spacing:.1em;font-weight:650}
+#gameShell #commandPanel :is(.townhall-card,.power-card,.house-card,#heroPanel,#ordersSelectionSummary,
+  #farmHelp,.building-timer,.army-selection,#buildingOrders,.alliance-card,#selectedTowerUpgrade,.castle-item) {
+  background:linear-gradient(125deg,#1d3449,#132438);border:1px solid var(--hairline);
+  border-radius:10px;padding:11px;
+}
+#gameShell #commandPanel :is(.action-card,.building-card),
+#gameShell #commandPanel #buildList .building-card {
+  padding:9px;gap:12px;background:var(--card);border:1px solid var(--hairline);border-radius:11px;
+  min-width:0;box-shadow:inset 0 1px #ffffff08;text-align:left;margin:0;
+}
+#gameShell #commandPanel :is(#recruitList,#upgradeList) {display:grid;gap:7px}
+#gameShell #commandPanel .action-card .action-title {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#gameShell #commandPanel .action-card .action-title b {font:600 16px/1.2 var(--ui);color:#f8f2e6}
+#gameShell #commandPanel .action-copy>small {font:12px/1.35 var(--ui);color:#c0d1de;margin:3px 0 0}
+#gameShell #commandPanel .cost {
+  background:none;color:#ffcf7e;font:700 16px/1.3 var(--ui);
+  text-align:right;padding:0 2px;min-width:37px;font-variant-numeric:tabular-nums;
+}
+#gameShell #commandPanel .cost small {font:600 9px/1.4 var(--ui);letter-spacing:.06em;color:var(--mist)}
+#gameShell #commandPanel .action-card .building-art {
+  width:62px;height:62px;flex:0 0 62px;background:radial-gradient(ellipse at 50% 66%,#415973,#0b1929 80%);
+  border-radius:9px;border:1px solid #95b2c938;
+}
+#gameShell #commandPanel .action-card:disabled {opacity:.76;filter:none;background:#122338}
+#gameShell #commandPanel .short-gold .cost {color:#ffa288}
+#gameShell #commandPanel .action-card:disabled .building-art {filter:saturate(.6)}
+#gameShell #commandPanel .action-card.house-special-card {border-color:#b08d5a8a}
+#gameShell #commandPanel .build-kind {display:block;letter-spacing:.09em;font-size:9px;color:var(--sea);margin-bottom:2px}
+#gameShell #commandPanel .house-special-card .build-kind {color:var(--gold)}
+body.build-open #gameShell #commandPanel {
+  left:50%;right:auto;transform:translateX(-50%);width:min(800px,calc(100vw - 26px));
+  top:max(calc(var(--hud-top) + 56px),calc((100dvh - 534px)/2));
+  bottom:max(calc(var(--hud-bottom) + 70px),calc((100dvh - 534px)/2));
+  max-height:none;border-color:#d3b277a1;border-radius:16px;background:#0d1a29;
+  box-shadow:0 0 0 120vmax #030d1ab8,0 20px 65px #000a;
+}
+body.build-open #gameShell #commandScroll {padding:0 17px 13px}
+body.build-open #gameShell #drawerHeader {background:linear-gradient(106deg,#2b455d,#18293e)}
+body.build-open #gameShell #drawerHeader:before {opacity:.49;right:52px}
+body.build-open #gameShell #drawerTitle {font-size:26px}
+body.build-open #gameShell #buildList {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+body.build-open #gameShell #buildTab {padding:0}
+#buildTab .stock-line {display:flex;align-items:center;justify-content:space-between;gap:14px;margin:13px 0}
+#buildTab .stock-cap {display:grid;grid-template-columns:auto minmax(40px,150px);align-items:center;gap:12px}
+#buildTab .stock-meter {height:6px;background:#040c17;border-radius:6px;overflow:hidden}
+#buildCapacityMeter {display:block;height:100%;background:linear-gradient(90deg,#559b9d,#a2e5db);transform-origin:left;border-radius:8px}
+body.build-open #gameShell #structureCapacity {font:650 11px/1.2 var(--ui);letter-spacing:.06em;color:#cedeec;margin:0}
+#buildTab .stock-gold {display:flex;align-items:center;gap:4px;color:#f6d18c;font:500 13px/1 var(--ui);white-space:nowrap}
+#buildTab #buildTreasury {font-weight:700}
+#buildTab .stock-gold .command-art {width:22px;height:22px}
+#buildTab .construction-note {font:12px/1.5 var(--ui);color:var(--mist);margin:12px 0 0}
+#commandPanel #commandGroups button {background:#112031;border-color:var(--hairline);border-radius:7px}
+#commandPanel #commandGroups button.populated {background:#23505b;color:#d1ffed;border-color:#62a3ad}
+#gameShell #commandPanel :is(select,input:not([type=checkbox],[type=range])),#companyEditor :is(select,input:not([type=checkbox])) {
+  background:#102539;color:var(--paper);border-color:#748ea595;border-radius:7px;
+}
+@media(max-width:740px) {
+  body.build-open #gameShell #commandPanel {width:min(460px,calc(100vw - 18px));top:calc(var(--hud-top) + 56px);bottom:calc(var(--hud-bottom) + 70px)}
+  body.build-open #gameShell #buildList {grid-template-columns:minmax(0,1fr)}
+  body.build-open #gameShell #commandScroll {padding:0 10px 10px}
+  #gameShell #drawerHeader {min-height:56px;padding:4px 7px 4px 10px}
+  #drawerHeader:before,body.build-open #gameShell #drawerHeader:before {right:15px;opacity:.17}
+  #buildTab .stock-meter {display:none}
+  #buildTab .stock-cap {display:block}
+  #buildTab .stock-line {margin:9px 0}
+  #gameShell #commandPanel #buildList .building-card {gap:8px;padding:7px}
+  #gameShell #commandPanel .action-card .building-art {width:50px;height:50px;flex-basis:50px}
+  #gameShell #commandPanel .action-card .action-title b {font-size:14px}
+  #gameShell #commandPanel .action-copy>small {font-size:11px}
+}
+@media(max-height:500px) {
+  #gameShell #drawerHeader,body.build-open #gameShell #drawerHeader {min-height:46px;padding:0 4px 0 10px}
+  #drawerCaption {display:none}
+  body.build-open #gameShell #commandPanel {top:calc(var(--hud-top) + 48px);bottom:calc(var(--hud-bottom) + 52px)}
+}
+
+/* Formation wheel, command sheets and alerts. */
+#gameShell #fieldWheel {--wheel-rim:#d6b77c;--wheel-ink:var(--paper)}
+#fieldWheel[data-mode=formation]::before {
+  content:"";position:absolute;inset:-84px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(closest-side,#07152540,#091a2d82 97%,#d1b070b3 99%,transparent);
+  border:1px dashed #e1c693a8;box-shadow:0 0 0 5px #0f182845;
+}
+#gameShell #fieldWheel i {
+  background:radial-gradient(circle at 38% 26%,#35536e,#102137 77%);
+  box-shadow:inset 0 0 0 3px #101e2f,inset 0 0 0 4px #9cb4bc69,0 4px 10px #020c1680;
+  color:#f9d69d;
+}
+#gameShell #fieldWheel :is(strong,span,small) {background:#0c1c2df7;border-color:#c6cfd95e;color:var(--paper)}
+#gameShell #fieldWheel small {color:var(--gold)}
+#gameShell #fieldWheel button[aria-pressed=true] i,
+#gameShell #fieldWheel button:enabled:is(:hover,:focus-visible) i {
+  background:linear-gradient(135deg,#427b85,#163948);
+  color:#caf5ed;border-color:#a8e6dd;
+}
+#gameShell #fieldWheel button[data-choice=stop] i {color:#ffad91}
+#gameShell #formationSheet {padding:10px;background:#0f1e30;border:1px solid #c8a67299}
+#gameShell #formationSheet header {margin:-10px -10px 9px;padding:4px 8px 4px 12px}
+#gameShell #formationSheet header>b {font:400 21px Georgia,serif;color:var(--paper)}
+#gameShell #formationSheet #formShapes button {background:var(--card);color:#e4eff9;border:var(--keyline);border-radius:7px}
+#gameShell #formationSheet :is(button,select),#gameShell #recruitReserve {
+  color:#e4eefa;background:#192f45;border-color:var(--hairline);border-radius:8px;
+}
+#gameShell #formationSheet #formShapes button[aria-pressed=true] {background:#214854;border-color:#78c6bd;color:#d9faf2}
+#gameShell #formationSheet #formAdvanceButton {background:#1c514f;border:1px solid #5ab29e;color:#dafbef}
+#gameShell #formationSheet :is(p,label),#gameShell #formationSheet .form-settings label {color:var(--mist)}
+#gameShell #formPreviewStatus {color:#9be2d4}
+#gameShell #formationSheet #formConfirmButton,#resultOverlay .primary,
+#menuOverlay #resumeButton,#menuOverlay #resumeButton[hidden]+#startButton {
+  color:#211d19;background:linear-gradient(115deg,#ffdf9b,#efbf70);
+  box-shadow:inset 0 1px #fff1cd9c,0 3px 10px #0b121d55;
+  border:1px solid #f7d699;text-shadow:none;
+}
+#gameShell #formConfirmButton kbd {background:#4b38221a;color:#312515;border-color:#45331147}
+dialog:is(#helpDialog,#housesDialog,#companyEditor)::backdrop {background:#050e1bc7}
+#gameShell :is(#fortPanel,#companyRoster,#siegeOrders,#fortQuick) button {border-radius:7px}
+#resultOverlay>div {position:relative;isolation:isolate;overflow:auto}
+#resultOverlay>div:before {background-size:100% auto;opacity:.12}
+#resultOverlay,body:has(#helpDialog[open]) #gameShell {backdrop-filter:none}
+@media(hover:hover) {
+  #fieldCommands #gameplayDock button:enabled:hover,#gameShell #fieldArmyControls button:enabled:hover,
+  #gameShell #commandPanel .action-card:enabled:is(:hover,:focus-visible),
+  #gameShell #commandPanel #buildList .building-card:enabled:is(:hover,:focus-visible),
+  #gameShell #drawerHeader #closeDrawer:hover {
+    background:linear-gradient(118deg,#2d4a60,#1b354a);border-color:#d7b87c;color:var(--paper);
+  }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #fieldCommands #gameplayDock button,#gameShell #commandPanel .action-card,#menuOverlay .house-choice {
+    transition:background-color .14s,border-color .14s,box-shadow .14s;
+  }
+}
+
+/* Campaign entrance. The selected banner colours its own gallery. */
+#menuOverlay {--muted:var(--mist);--brass:var(--gold);--paper:#f7eedb;--rule:var(--hairline);background:#0b1626}
+#menuOverlay .campaign-menu {
+  background:radial-gradient(ellipse at 51% 47%,#223c54,transparent 63%),#0b1726;
+}
+#menuOverlay .campaign-menu-header::before {
+  background:linear-gradient(0deg,#0c1929 0%,#0e1d2e73 22%,transparent 50%),
+    linear-gradient(95deg,#081423f5 0%,#0a172ac9 29%,#0e1e2e28 55%,transparent 74%);
+}
+#menuOverlay .campaign-subtitle {color:#ffdb99;letter-spacing:.33em}
+#menuOverlay .campaign-menu-actions button {
+  border-radius:9px;background:#102338ed;border-color:#afc1cd6b;
+  box-shadow:inset 0 1px #d3e7ed13,0 3px 9px #06142332;
+}
+#menuOverlay .menu-utilities :is(a,button) {background:#081a2dda;color:var(--paper);border-color:#e8d19d59}
+#menuOverlay .campaign-setup-bar {border-color:#859faf55}
+#menuOverlay .campaign-menu-tabs button[aria-selected=true] {color:var(--gold);box-shadow:inset 0 -3px var(--gold)}
+#menuOverlay .menu-panel-heading small {
+  color:#c3d6e7;background:#18334d;border:1px solid #8bacbf3a;
+  border-radius:12px;padding:3px 10px;font-size:11px;white-space:nowrap;
+}
+#menuOverlay .house-choice,#menuOverlay .army-ranks button {
+  background:linear-gradient(144deg,#233a50c9,#102037cc);
+  border:1px solid #839eb53d;border-radius:10px;box-shadow:inset 0 1px #ffffff09;
+}
+#menuOverlay .house-choice {
+  background:radial-gradient(ellipse at 50% 0,color-mix(in srgb,var(--color) 20%,#1b3146),#0e1f34);
+}
+#menuOverlay .house-choice .house-sigil-art {filter:drop-shadow(0 3px 4px #0008)}
+#menuOverlay .house-choice.active,#menuOverlay .army-ranks button[aria-pressed=true] {
+  background:radial-gradient(ellipse at 45% 10%,color-mix(in srgb,var(--banner-color) 50%,#172f46),#182b41 86%);
+  border-color:#f4ce87;color:#fff0d3;box-shadow:inset 0 -3px #f4ce87,0 2px 8px #050d1a54;
+}
+#menuOverlay .house-choice.active:after {box-shadow:none;background:var(--gold)}
+#menuOverlay .army-ranks button.house-regiment:not([aria-pressed=true]) {border-color:#d2ac676e}
+#menuOverlay .house-choice:hover,#menuOverlay .army-ranks button:hover {border-color:#f7dfae}
+#menuOverlay .selected-house-profile {
+  border-color:#e4c48796;border-radius:16px;
+  background:radial-gradient(ellipse at 50% 12%,color-mix(in srgb,var(--banner-color) 30%,#10233a),transparent 58%),#0e1f33;
+  box-shadow:inset 0 1px #ffebba4f,0 10px 24px #050d1c52;
+}
+#menuOverlay .selected-house-profile:before {
+  content:"";pointer-events:none;position:absolute;z-index:-1;inset:0;border-radius:inherit;opacity:.22;
+  background:url('assets/interface/citadel.svg') 50% 41% / auto 27% no-repeat;
+}
+#menuOverlay .selected-house-heading button {border-radius:8px;background:#0b1b2f52}
+#menuOverlay .commander-power {border-color:#9ab1c451}
+#menuOverlay .commander-caption b {color:#ffe5ab}
+#menuOverlay .army-catalog #armyRosterDetail,#menuOverlay .campaign-mode-summary {
+  border:1px solid var(--hairline);border-left:3px solid var(--banner-color);border-radius:9px;background:#0d1e30;
+}
+#menuOverlay .config-grid select {
+  background:#182d42;color:#f3f6f9;border:1px solid #99b3c060;
+  border-radius:8px;box-shadow:inset 0 1px 4px #06101c33;
+}
+#menuOverlay .landscape-preview {border-radius:12px;border-color:#d1b27b73}
+#menuOverlay .landscape-preview>span {color:#ffedce}
+@media(min-width:1151px) and (min-height:680px) {
+  #menuOverlay .campaign-menu-header {min-height:clamp(205px,28vh,360px)}
+  #menuOverlay .campaign-frontispiece {padding:17px 0 7px}
+  #menuOverlay h1 {font-size:clamp(60px,5.9vw,96px);margin-bottom:12px;letter-spacing:.028em}
+  #menuOverlay .menu-house-panel {grid-template-columns:minmax(0,1fr) minmax(264px,.74fr) minmax(0,1.13fr)}
+  #menuOverlay .house-choice {min-height:74px}
+  #menuOverlay .menu-panel h2 {font-size:clamp(22px,1.8vw,30px)}
+  #menuOverlay .menu-panel-heading {margin-bottom:13px}
+  #menuOverlay .campaign-settings-columns {gap:34px}
+  #menuOverlay .campaign-menu-actions button {min-height:48px}
+  #menuOverlay .army-ranks {gap:7px}
+  #menuOverlay .commander-stage {margin-top:8px}
+}
+@media(max-width:770px) {
+  #menuOverlay .campaign-menu-header::before {
+    background:linear-gradient(0deg,#0c1929,#0d1d32cc 22%,transparent 85%),linear-gradient(92deg,#0a162ac9,transparent);
+  }
+  #menuOverlay .menu-panel-heading small {font-size:10px;padding:3px 7px}
+}

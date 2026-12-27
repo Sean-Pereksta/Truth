@@ -1,3 +1,4 @@
+import {sitePlate} from './map-labels.js';
 import {dice,poly,oval,line} from './city-art.js';
 import {paintFarm,dwelling,homestead,canvasWings,millStandard,villageSquare} from './site-art.js';
 import {farmView,farmVillages,RECOVERY_SECONDS,SUPPLY_GRACE_SECONDS} from './farms.js';
@@ -338,11 +339,9 @@ function villageLabel(c,g,item,zoom){
   const status=outputLabel(g,info),short=zoom<.9||status.length>12;
   const burnt=info.recoveryUntil>g.time;
   const caption=burnt?status:rankLabel(g,info)+(!status||info.unseen?site.name:short?status:site.name+'  '+status);
-  const w=burnt?128:!status||short?116:164;
-  c.fillStyle='#142526ed';c.fillRect(-w/2,-9,w,19);
-  c.textAlign='center';c.font='bold 11px Segoe UI';c.fillStyle='#ffebaa';
-  c.fillText(caption,0,4,w-7);
-  c.fillStyle=color;c.fillRect(-w/2,9,w,3);
+  c.translate(0,11);
+  const w=sitePlate(c,caption,color,'village');
+  c.translate(0,-11);
   if(burnt)recoveryBar(c,g,info,-w/2,12,w);
   if(info.capture){
     c.fillStyle='#2f221b';c.fillRect(-w/2,12,w,4);
@@ -435,12 +434,8 @@ export function farmMill(c,g,item,zoom,low){
     const scale=1/zoom;
     c.translate(0,-71);c.scale(scale,scale);
     const status=outputLabel(g,info);
-    const caption=burnt?status:rankLabel(g,info)+(status.length>8||info.capture?status:'FARM  '+status);
-    const w=caption.length>17?116:100;
-    c.fillStyle='#142526ed';c.fillRect(-w/2,-16,w,17);
-    c.textAlign='center';c.font='bold 10px Segoe UI';c.fillStyle='#fff0ba';
-    c.fillText(caption,0,-5,w-6);
-    c.fillStyle=color;c.fillRect(-w/2,0,w,1.7);
+    const caption=burnt?status:rankLabel(g,info)+'Farm'+(status?' · '+status:'');
+    const w=sitePlate(c,caption,color,'farm');
     if(burnt)recoveryBar(c,g,info,-w/2,2,w);
     if(info.capture){
       c.fillStyle='#2f221b';c.fillRect(-36,1,72,4);

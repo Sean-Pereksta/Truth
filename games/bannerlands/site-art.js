@@ -146,7 +146,7 @@ function wheatStack(c,x,y){
   for(let i=0;i<6;i++)edge(c,arcPoint(i,5.7,3),arcPoint(i+1,5.7,3),'#60371a',.65);
   c.restore();
 }
-function homestead(c,variant){
+export function homestead(c,variant){
   c.save();c.translate(...P(2,-13.5));
   hall(c,['slate','clay','slate'][variant]);c.restore();
   c.save();c.translate(-16,-2);mill(c,variant===2?'clay':'slate');c.restore();
@@ -155,7 +155,7 @@ function homestead(c,variant){
   wheatStack(c,-3,-1.5);wheatStack(c,4,-1);wheatStack(c,0,1);wheatStack(c,0,-4.7);c.restore();
   c.save();c.translate(...P(9,8));block(c,-1,0,0,4,4,5,'oak');block(c,3,-1,0,3,3,3,'oak');c.restore();
 }
-function canvasWings(c){
+export function canvasWings(c){
   for(let i=0;i<4;i++){
     c.rotate(Math.PI/2);
     surface(c,[[.3,-21],[5.3,-21],[3.5,-5],[.3,-5]],'lime',.06,ink,.73);
@@ -281,7 +281,6 @@ export function paintFarm(fieldLayer,variant,level,mask){
   field(fieldLayer,variant,lots,mask);
   for(const lot of lots)if(lot.x+lot.y>=13)outbuilding(fieldLayer,lot);
 }
-export {homestead,canvasWings};
 
 // Farm ownership is attached to the mill's finial or the lookout's spire.
 export function millStandard(c,color,hasWatch){

@@ -193,7 +193,7 @@ test('Revisiting a landscape reuses its raster preview without constructing anot
   const f=fixture(),preview=f.element('landscapePreview');let constructions=0,rasterId=0,lastRestored=null;
   preview.width=20;preview.height=10;
   preview.getContext=()=>({fillRect(){},beginPath(){},arc(){},fill(){},stroke(){},getImageData:()=>({id:++rasterId,width:preview.width,height:preview.height}),putImageData:value=>{lastRestored=value;}});
-  f.context.LAND_MAPS=LAND_MAPS;f.context.landscapePreviewCache=new Map();
+  f.context.LAND_MAPS=LAND_MAPS;f.context.landscapePreviewCache=new Map();f.context.drawLandscape=()=>{};
   f.context.Game=class{constructor(){constructions++;this.W=2;this.H=2;this.tiles=[{x:0,y:0,terrain:'grass'}];this.teams=[{home:{x:.5,y:.5}}];}};
   vm.runInContext(extract('updateLandscapeDescription'),f.context);
   const draw=id=>{f.element('landscapeSelect').value=id;f.context.updateLandscapeDescription();};

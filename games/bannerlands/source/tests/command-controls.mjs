@@ -485,6 +485,7 @@ await testAsync('Play Solo waits for critical art and a load failure offers a re
   for(const failed of [null,'loadDirectionalSheets','loadDragonArt','loadRegimentArt','loadRegimentBuildings','loadConquestArt','loadReinforcementArt','loadHouseEmblems','loadBridgeArt','loadPaintedBridge','loadCavalryCharge','loadBattlefieldProjectiles','loadPaintedTroops','loadPikeBuildings','loadPaintedHeroes']){
     const f=fixture({realMenu:true}),loads=[],errors=[],effects=[];
     f.context.console={warn(){},error:(...args)=>errors.push(args)};f.context.renderer={};f.context.lastArtworkFailure=()=>null;
+    f.context.loadMaterials=src=>{loads.push({method:'loadMaterials',args:[src]});return Promise.resolve(true);};
     f.context.renderer.refreshLandscape=()=>{assert.equal(f.context.renderer.deferLandscapeRefresh,false);effects.push('landscape');};
     for(const method of ['loadTroops','loadDirectionalSheets','loadDragonArt','loadStructures','loadCityArt','loadBattleEffects','loadCampaignArt','loadTerrain','loadHouseArt','loadRegimentArt','loadRegimentBuildings','loadConquestArt','loadReinforcementArt','loadHouseEmblems','loadBridgeArt','loadPaintedBridge','loadCavalryCharge','loadBattlefieldProjectiles','loadPaintedTroops','loadPikeBuildings','loadPaintedHeroes','loadLandsArt','loadCountryArt','loadLandsGround','loadRiverMaterials','loadHighlandCrags','loadCartway','loadBattlefieldArt'])f.context.renderer[method]=(...args)=>{loads.push({method,args});return method===failed?Promise.reject(new Error('Missing test artwork')):Promise.resolve();};
     for(const name of ['paintBuildingIcons','paintHousePreview','paintTownHall','fitMap','updateHud'])f.context[name]=()=>effects.push(name);
@@ -497,6 +498,7 @@ await testAsync('Play Solo waits for critical art and a load failure offers a re
     assert.equal(loads.find(load=>load.method==='loadRegimentBuildings')?.args[0],'assets/regiments/production-buildings.png');
     assert.equal(loads.find(load=>load.method==='loadBattleEffects')?.args[0],'assets/world/impacts.webp');
     assert.equal(loads.find(load=>load.method==='loadCityArt')?.args[0],'assets/world/cities.webp');
+    assert.equal(loads.find(load=>load.method==='loadMaterials')?.args[0],'assets/world/materials.webp');
     assert.deepEqual(loads.find(load=>load.method==='loadDragonArt')?.args,['assets/dragon/dragonspire.webp','assets/dragon/dragon-icon.webp','assets/dragon/fire-breath.webp']);
     assert.equal(Object.keys(loads.find(load=>load.method==='loadPaintedHeroes')?.args[0]||{}).length,16);
     if(failed){assert.equal(f.element('startButton').disabled,false);assert.equal(f.element('startButton').textContent,'RETRY BATTLE ART');assert.equal(typeof f.element('startButton').onclick,'function');assert.equal(errors.length,1);assert.equal(effects.includes('frame'),false);}

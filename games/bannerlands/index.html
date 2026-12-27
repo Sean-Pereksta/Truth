@@ -6,7 +6,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101b20"><meta name="description" content="Command armies, conquer the grid, and unite the realm. An animated isometric strategy game.">
 <title>Bannerlands · War of Crowns — The Age of Sieges</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="hud.css">
-<link rel="stylesheet" href="multiplayer/lobby.css"><link rel="icon" href="assets/bannerlands.ico"></head>
+<link rel="stylesheet" href="multiplayer/lobby.css"><link rel="stylesheet" href="command-theme.css"><link rel="icon" href="assets/bannerlands.ico"></head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
  <symbol id="i-upgrade" viewBox="0 0 24 24"><path d="m4 11 8-8 8 8M4 20l8-8 8 8"/></symbol>
@@ -56,7 +56,7 @@
   <div class="resource hud-territory" title="Territory held"><svg aria-hidden="true"><use href="#i-flag"/></svg><span><b id="fieldTerritory">0%</b><small>Territory</small></span></div>
   <button id="heroHudButton" hidden aria-keyshortcuts="F" aria-label="Select and find your hero"><canvas id="heroHudPortrait" width="96" height="96" aria-hidden="true"></canvas><span class="hero-hud-copy"><b id="heroHudName">Faction hero</b><span id="heroHudHealthBar" role="meter" aria-label="Hero health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="heroHudHealthFill"></i></span><small id="heroHudHealth"></small></span></button>
   <button id="fieldObjective" title="Open realm objectives"><small id="flagSummary">Objective</small><b id="fieldGoal">Take castles</b></button>
-  <div class="top-actions"><button id="campaignMenuButton" title="Pause and open the campaign menu">Menu</button><button id="pauseButton" title="Pause · Space" aria-label="Pause game">Ⅱ</button></div>
+  <div class="top-actions"><button id="campaignMenuButton" title="Pause and open the campaign menu"><svg class="crown-menu" aria-hidden="true"><use href="#i-crown"/></svg>Menu</button><button id="pauseButton" title="Pause · Space" aria-label="Pause game">Ⅱ</button></div>
  </header>
  <main id="battlefield" aria-label="Battlefield">
   <canvas id="battleCanvas" tabindex="0" aria-label="Isometric battlefield. Drag to select troops. Right click ground to move or an enemy building to target it. Right drag to move and face. Middle drag to pan. Press W, then click or tap a destination to advance and face it. Tap A to charge the nearest enemy. Hold A and click an enemy to focus it, or click ground to attack along a route. T expands territory. N patrols with cavalry."></canvas>
@@ -68,7 +68,7 @@
   <section id="formationSheet" hidden aria-labelledby="formationSheetTitle">
    <header><b id="formationSheetTitle">Form up</b><button id="formCancelButton" aria-label="Cancel formation placement">× <kbd>Esc</kbd></button></header>
    <div id="formShapes" role="group" aria-label="Quick formations"></div>
-   <p>Tap to place. Drag the arrow to turn or a square to resize. Advance attacks facing the march direction. After confirming, double-tap ground and flick to reuse this shape.</p>
+   <p>Choose a shape and tap your destination. Drag the arrow to turn or a corner to resize. Advance attacks on the march.</p>
    <details id="formDetails" open><summary>More shapes &amp; fine tuning</summary>
    <div class="form-settings"><label>Preset<select id="formPreset"><option value="line">Line</option><option value="pike">Pike Block</option><option value="shield">Shield Wall</option><option value="wedge">Wedge</option><option value="loose">Loose</option><option value="dense">Block</option><option value="column">Column</option></select></label><label>Ranks<select id="formRanks"><option value="">Auto</option></select></label></div>
    <label class="form-width">Width <output id="formWidthValue"></output><input type="range" id="formWidth" min="1" max="24" value="12" aria-label="Formation width in soldiers"></label>
@@ -88,7 +88,7 @@
   <div class="map-hint"><kbd>Right drag</kbd> move &amp; face <span>·</span> <kbd>Middle drag / edge</kbd> pan <span>·</span> <kbd>Scroll</kbd> zoom <span>·</span> <kbd>Space</kbd> pause</div>
  </main>
  <aside id="commandPanel" hidden aria-labelledby="drawerTitle">
-  <header id="drawerHeader"><i id="drawerArt" class="command-art" aria-hidden="true"></i><h2 id="drawerTitle">Commands</h2><kbd id="drawerKey" aria-hidden="true" hidden></kbd><button id="closeDrawer" aria-label="Close panel">×</button></header>
+  <header id="drawerHeader"><i id="drawerArt" class="command-art" aria-hidden="true"></i><div class="drawer-heading"><small id="drawerCaption">War council</small><h2 id="drawerTitle">Commands</h2></div><kbd id="drawerKey" aria-hidden="true" hidden></kbd><button id="closeDrawer" aria-label="Close panel">×</button></header>
   <nav id="drawerNav" aria-label="More panels" hidden><button data-drawer-section="orders">Orders</button><button data-drawer-section="council">Council</button><button data-drawer-section="realm">Realm</button><button data-drawer-section="settings">Settings</button></nav>
   <div id="commandScroll">
   <div data-hud-pane="council" hidden>
@@ -122,7 +122,12 @@
   </div>
   <div class="panel-tabs" id="panelTabs" role="tablist"><button data-tab="army" class="active" role="tab" aria-selected="true" aria-keyshortcuts="U" title="Open unit recruitment · U">Muster <kbd>U</kbd></button><button data-tab="build" role="tab" aria-selected="false" aria-keyshortcuts="B" title="Open building selection · B">Build <kbd>B</kbd></button><button data-tab="council" role="tab" aria-selected="false" aria-keyshortcuts="C" title="Open Council · C">Council <kbd>C</kbd></button></div><p class="menu-shortcuts" id="menuShortcutHint">Shift+1–5: recruit companies · ⇧ means Shift</p>
   <section id="armyTab" data-hud-pane="army" class="tab-content" hidden><div id="recruitReserve"></div><div id="recruitList"></div></section>
-  <section id="buildTab" data-hud-pane="build" class="tab-content" hidden><div class="section-label" id="structureCapacity">0 / 16 STRUCTURES</div><div id="buildList"></div><p class="panel-note" id="structureHint">Build on your land; leave room between structures.</p></section>
+  <section id="buildTab" data-hud-pane="build" class="tab-content" hidden><div class="stock-line">
+   <div class="stock-cap"><div class="section-label" id="structureCapacity">0 / 16 STRUCTURES</div><div class="stock-meter" aria-hidden="true"><i id="buildCapacityMeter"></i></div></div>
+   <div class="stock-gold"><i class="command-art art-gold" aria-hidden="true"></i><span id="buildTreasury"></span> gold</div>
+  </div>
+  <div id="buildList"></div>
+  <p class="construction-note">Production times include your upgrades. Nearby bonuses can speed up training. Hold Shift while placing to build again.</p><p class="panel-note" id="structureHint">Build on your land and leave room between structures.</p></section>
   <section id="councilTab" data-hud-pane="council" class="tab-content" hidden><section class="townhall-card"><div class="townhall-heading"><canvas id="townHallArt" width="96" height="96" aria-hidden="true"></canvas><div><span class="section-label">YOUR TOWN HALL</span><b id="townHallName">Keep · Level 1 / 3</b><small id="townHallStats"></small></div></div><div class="townhall-health" role="progressbar" aria-label="Town hall health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span id="townHallHealth"></span></div><p id="townHallUpgradeDetail"></p><button id="townHallUpgradeButton"><span id="townHallUpgradeLabel">Upgrade town hall</span><b id="townHallUpgradeCost"></b></button><small class="capital-rule" id="capitalRule">Base supply is 280. Additional castles, cities, farms and villages raise it. Your faction survives while one castle stands.</small></section><button id="housePowerButton" class="house-power-button"><span class="house-power-heading"><b id="housePowerName">House power</b><strong id="housePowerCooldown">Ready · E</strong></span><span id="housePowerDescription"></span><small id="housePowerCost">No gold cost</small></button><details class="house-details"><summary>House abilities &amp; bonuses</summary><div id="housePassives" class="house-passives"></div></details><button id="compareHousesCouncilButton" class="compare-houses-link">Compare houses →</button><div class="section-label council-upgrades-heading">UPGRADES</div><div id="upgradeList"></div></section>
   <div data-hud-pane="orders" hidden>
   <section id="teamCommandSection" class="team-command-section" hidden><div class="section-label">ALLIANCE COMMAND <span id="allianceName"></span></div><div class="team-command-buttons"><button id="teamAssaultButton" title="Mark a target. Allied bots gather, then launch together after 8 seconds.">Call assault</button><button id="teamDefendButton" title="Mark a position. Allied bots dispatch defenders immediately.">Call defense</button></div><p id="teamOrderStatus" class="team-order-status">Choose an order, then click the battlefield.</p></section>
@@ -163,7 +168,7 @@
  </aside>
  <div id="touchControls"><button id="touchModeButton" aria-pressed="false" title="Switch between dragging the map and box-selecting soldiers">Drag: Pan</button></div>
 
- <aside id="minimapDock" aria-label="Minimap">  <section class="minimap-section"><div class="section-label">MINIMAP <span>CLICK TO NAVIGATE · M</span></div><button id="touchMapDetails" title="Open map details">Map details</button><canvas id="minimap" aria-label="Minimap. Click to navigate."></canvas><div class="terrain-legend" aria-label="Terrain legend"><span><i class="legend-water"></i>River</span><span><i class="legend-road"></i>Road</span><span><i class="legend-bridge"></i>Crossing</span><span><i class="legend-mountain"></i>Peaks</span></div><div class="mini-footer"><span><i class="key-dot"></i> Your house</span><span id="campaignLabel">EPIC CONQUEST</span></div></section></aside>
+ <aside id="minimapDock" aria-label="Minimap">  <section class="minimap-section"><div class="section-label"><svg class="map-rose" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="10" fill="none" stroke="currentColor"/><path fill="currentColor" d="M14 0l3 11 11 3-11 3-3 11-3-11-11-3 11-3z"/><path d="M14 5v9h-2zm0 18v-9h2z" fill="#132735"/></svg>Minimap <span>CLICK TO NAVIGATE · M</span></div><button id="touchMapDetails" title="Open map details">Map details</button><canvas id="minimap" aria-label="Minimap. Click to navigate."></canvas><div class="terrain-legend" aria-label="Terrain legend"><span><i class="legend-water"></i>River</span><span><i class="legend-road"></i>Road</span><span><i class="legend-bridge"></i>Crossing</span><span><i class="legend-mountain"></i>Peaks</span></div><div class="mini-footer"><span><i class="key-dot"></i> Your house</span><span id="campaignLabel">EPIC CONQUEST</span></div></section></aside>
  <div id="fieldCommands">
   <div id="trebuchetOrders" role="group" aria-label="Selected trebuchets" hidden>
    <button id="trebuchetSetupButton" type="button" title="Set up here, or Shift-click to set up at the move destination">Set up <small>10s</small></button>
@@ -291,7 +296,7 @@
     <p id="modeDescription" class="mode-note campaign-mode-summary" aria-live="polite"></p>
     <details class="campaign-note-details"><summary>Victory &amp; difficulty details</summary><p id="difficultyDescription" class="difficulty-note"></p></details>
     </div><div class="campaign-map">
-    <section class="landscape-preview"><canvas id="landscapePreview" width="336" height="144" aria-label="Landscape preview"></canvas><span id="landscapePreviewName"></span></section>
+    <section class="landscape-preview"><canvas id="landscapePreview" width="840" height="360" aria-label="Landscape preview"></canvas><span id="landscapePreviewName"></span></section>
     <p id="landscapeDescription" class="landscape-description"></p>
     </div></div>
    </section>
