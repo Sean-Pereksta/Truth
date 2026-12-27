@@ -7,7 +7,7 @@ import {councilPanel,councilAction,councilTabs} from './council.js'
 import {initLook,lookPanel,toggleView,freeLook,sensitivity,mouseFilter} from './look.js'
 import {storesPanel,sellStore} from './spoils.js'
 import {targetChest} from './salvage.js'
-import {showPrize} from './colors.js'
+import {showPrize,prizeGold} from './colors.js'
 import {prizeColors} from './fort.js'
 import {fitGatling,fitIncendiary} from './mounts.js'
 import {loads,fittingRoom,refitGuns} from './batteries.js'
@@ -295,7 +295,7 @@ function approach(target,onArrival){
 }
 function takePrize(){
  const f=ship(),b=fight.opponent,defended=g.ports[b.guard]
- const taken=awardPrize(g,fight)
+ const gold=prizeGold(b),taken=awardPrize(g,fight)
  f.order='Battle'
  const aboard=hero.host===b,captain=hero,view={yaw:c.yaw,pitch:c.pitch,first:c.first}
  helm()
@@ -306,7 +306,7 @@ function takePrize(){
  }
  if(!taken)return note('Boarding ended without a prize')
  const reward=g.reward(capital(b)?'legend':(b.rank??b.kind)>=12?'elite':'captain','ship:'+b.id)
- note(b.name+' joins your fleet  ·  +240 gold'+(reward?' · '+reward:'')+(defended&&!guards(g,defended).length?'  ·  Invade '+defended.name:''))
+ note(b.name+' joins your fleet  ·  +'+gold+' gold'+(gold>240?' with cargo':'')+(reward?' · '+reward:'')+(defended&&!guards(g,defended).length?'  ·  Invade '+defended.name:''))
 }
 function goAshore(site){
  if(!site)return note('Bring the lifeboat close to a beach or pier')
@@ -885,7 +885,12 @@ function act(k,trigger){
 let tavernTab='Hire',candidate=0
 const tavernTabs=['Hire','Hands','News','Work']
 function back(){
- if(panel==='Council'&&$('.harbor-return')&&!$('nav [data-do="council:tab:yards"].on'))return action('council:tab:islands')
+ if(panel==='Council'&&$('.harbor-return')&&!$('nav [data-do="council:tab:yards"].on')){
+  const port=$('#harbor-select')?.value
+  action('council:tab:islands')
+  if(names&&port)selectField($('[data-do="council:harbor:'+port+':economy"]'))
+  return
+ }
  if(panel==='Find')return show(lastPanel)
  if(register)return show('Chart')
  if(panel==='Tavern')return show('Market')
@@ -986,6 +991,7 @@ function show(tab,keep=false,book=false){
   if(names)chart.activatePad(names)
   return
  }
+ if(names&&tab!=='Find')selectField($('nav .on')||$('header .selected')||availableFields()[0])
  if(tab==='Fleet')wireTactics(g,$('article'),()=>show('Fleet',true),note,(ids,point,island)=>{
   show('Chart');chart.direct(ids,point,island)
  })
@@ -1566,7 +1572,15 @@ function menuPad(i){
   const action=selected.dataset.do
   if(selected.tagName==='SUMMARY'){selected.click();return selectField(selected)}
   if(selected.matches('button,input[type=checkbox],input[type=radio]'))selected.click()
-  if(panel&&!chart&&!lockerOpen())selectField(availableFields().find(n=>action&&n.dataset.do===action)||$('nav .on')||availableFields()[0])
+  if(panel&&!chart&&!lockerOpen()&&!writing.active){
+   const updated=availableFields()
+   const matching=updated.find(n=>action&&n.dataset.do===action)
+   const section=action?.startsWith('council:harbor:')||action?.startsWith('council:fleetPlan:')
+   const office=action?.startsWith('council:fleetPlan:')&&$('article [data-do="council:duty:4"]:enabled')||
+    section&&$('article .domain-tabs .active')
+   const first=panel==='Find'&&$('#book-search')
+   selectField(first||office||matching||$('nav .on')||updated[0])
+  }
   return
  }
  if(i===4||i===5){
@@ -1614,7 +1628,7 @@ function pad(dt){
   cancelCrewPress()
   if(p){act('8');return [0,0]}
  }
- if(!p){viewPending=false;remapping=null;if(sendPress?.pad)sendPress=null;return [0,0]}
+ if(!p){viewPending=false;remapping=null;if(sendPress?.pad)sendPress=null;writing.close(false);return [0,0]}
  if(remapping!=null){
   if(pressed.length){
    remapPad(remapping,pressed[0]);remapping=null;noteClear()

@@ -199,7 +199,7 @@ export function commands({g,s,p,b,l,aiming,hero,fight,crossing,defence,boatTarge
   if(!map[10])bind('shift',10,'walk','Sprint',0,true,null)
   if(launch)bind('h',map[5]?15:5,'sail','Lifeboat',wait)
   if(!map[15]&&!fight&&!hero.host.r&&!l&&!hero.level)bind('y',15,'orders','Gunners')
-  if(canDuck(hero))bind('crouch',map[12]?'stance':12,'down',hero.duck?.on?'Stand':'Crouch')
+  if(canDuck(hero))bind('crouch',!fight||map[12]?'stance':12,'down',hero.duck?.on?'Stand':'Crouch')
  }
  return {actions,tools,map,role,mark}
 }

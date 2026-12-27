@@ -3,10 +3,11 @@
 import {shipPlate,badge} from './ship-plate.js'
 const captures=new WeakMap(),latest=new WeakMap()
 const duration=4
+export const prizeGold=s=>240+(s.consignment?.value||0)
 export function flyColors(g,s,old,crew){
  const automatic=!!crew
  const show={s,old,crew:automatic?crew.filter(u=>u.hp>0&&!u.joined).slice(0,24):[],
-  start:g.t,automatic}
+  start:g.t,automatic,gold:prizeGold(s)}
  captures.set(s,show)
  latest.set(g,show)
 }
@@ -36,7 +37,7 @@ export function showPrize(g,fight,el){
  const key=s.id+'-'+phase
  if(el.dataset.phase!==key){
   const status=phase===2?'Prize taken':phase===1?'Hoisting our colors':live&&fight.surrendered?'They surrender':'Striking enemy colors'
-  const detail=phase===2?s.guns+' guns  ·  '+Math.ceil(s.hp*100/s.max)+'% hull  ·  +240 gold':''
+  const detail=phase===2?s.guns+' guns  ·  '+Math.ceil(s.hp*100/s.max)+'% hull  ·  +'+(live?prizeGold(s):display.gold)+' gold':''
   el.dataset.phase=key
   el.innerHTML=shipPlate(s.kind)+'<div><small>'+status+'</small><strong></strong>'+
    (detail?'<span>'+detail+'</span>':'<i><b></b></i>')+'</div>'+badge(phase===2?'coins':'flags')

@@ -6,6 +6,39 @@ For a campaign, press **M → Battles**. The chart lists live engagements, landi
 
 Under fire the player gets the helm back and the destination stays marked. Press **6**, click the **left stick** or tap **Resume** to follow the report at normal speed. You can also choose **Resume course** on the map. The helm can use ×5 again after the danger has passed and leaks are sealed. A later attack can interrupt the trip again. The approach stops at the near battle line. In a siege or a battle with at least 24 ships, the helm aims to hand back control within launch range of a participant. Check which flag that ship flies before choosing a target.
 
+## Islands and fleet orders
+
+Open **Council → Islands** for the territory overview. Filter for attacks, construction, shipments, vacancies or fleet orders. **Call to defend** opens the chart with the island selected. Check a captain to include a squadron, then uncheck individual ships to keep them home.
+
+- **Governor** sets the authority, spending cap per minute and protected gold balance. Limited starts with repairs and recruitment. Full adds construction and shipping. Override individual duties after choosing an authority level. Changing authority resets those overrides.
+- **Plan fleet** lets a governor order a crewed hull for your fleet or a named captain. Choose a hull, a target strength and **Delegate fleet**. Ship orders require explicit permission even under Full. Whole fleet counts active escorts and queued ships across all your ports, excluding your flagship. Captain targets respect command slots. Each idle yard can commission one hull per minute until the target is met, including replacements after losses. **Pause orders** leaves paid work intact.
+- Repairs and garrison purchases get first use of that island's budget, then fleet orders, construction and shipping. The fleet panel explains delays such as an attack, a full yard, a low tier or a protected reserve. A Shipwright accelerates building work. Any governor can build ships.
+- **Build** shows the progress of real, destructible waterfront buildings. A customs house raises income, a provision store grows food and cargo capacity, a signal tower helps protect the harbor and an escort wharf sends a guard sloop with each shipment.
+- **Trade** uses local stock and costs 85 gold per sailing. An outbound merchant earns its cargo value on delivery. For a quick prize, capture an enemy merchant intact to collect the cargo value and normal capture reward. A sinking cargo ship leaves salvage.
+
+## Chart and siege controls
+
+These are the default Xbox labels. The wheel shows the active layout under each choice. Close the frontmost card, wheel or prompt before using a chart shortcut.
+
+| Action | Keyboard and mouse | Controller |
+|---|---|---|
+| Open chart | M | Tap View |
+| Battle reports / flagship | B / F | Click left stick / right stick |
+| Select a group | Drag a box | Hold A and move the stick. LT toggles multi-select. |
+| Open wheel | Hold right mouse | Hold X |
+| Pick a command | Click or press 1–6 | Press the button shown under the order |
+| General attack | G or the chart button | D-pad up |
+| Fast travel | Select flagship and choose ×5 on the wheel | Select flagship, pan to destination, press RT out of combat |
+| Fleet list / signals / orders | Click the corresponding control | D-pad left / down / right |
+| Change an active siege at the helm | F2 | View + B |
+| Crouch or stand on foot | Tap C | View + Y |
+
+General attack breaks formation for the selected ships. With no selection it releases available escorts within 500 m. Use **Follow me** to regroup. On a hostile ship, **Port** and **Starboard** turn your ships across the enemy's bearing. **Capture** lets you send only the checked ships to board.
+
+Select a hostile island and choose **Call for siege**. Select commanders or individual ships and one approach. Bombardment engages shore guns. A blockade starves the garrison of supplies. A stealth landing approaches the flank quietly. A coordinated invasion spreads the attack across the beach. Watch for officers whose defeat briefly disrupts nearby defenders. Negotiated surrender requires a second confirmation, pays the former owners and leaves their forces and stores intact.
+
+In menus use the D-pad or stick to navigate, A to choose and B to back out. Bumpers change tabs where available. Text fields have a controller keyboard. Open a menu while sailing and again under fire to check that the music holds its previous state.
+
 ## Controls to try
 
 - At the helm, hold **View** and tap D-pad up or down to add or remove 25 m of cannon range. Hold to repeat. A tap of View on its own still opens the chart.
@@ -35,6 +68,29 @@ These images come from the live 3D renderer. Most camera angles and encounters w
 ## Reproduce the checks
 
 The game has no new build step. The review scripts use Node.js 24.19.0, Playwright Core 1.66.1 and an installed Chrome with WebGL 2. Set `CHROME_PATH` to use another local Chrome binary. Install Playwright Core in an ancestor directory of this checkout, for example `npm install --no-save playwright-core@1.66.1` in a disposable workspace containing both checkouts. The harness uses a temporary browser profile and serves the local game files through request interception. Its deterministic seed and inspection helpers are never imported by the game.
+
+For the chart, controller, campaign and stance checks, run the following at the repository root. These checks create their own scenario and need no baseline checkout.
+
+```powershell
+node games/pirates/review/command.cjs
+node games/pirates/review/chart-size.cjs
+node games/pirates/review/menus.cjs
+node games/pirates/review/campaign-save.cjs
+node games/pirates/review/stance.cjs
+```
+
+### Battle timing with the island update
+
+The table compares revision `1426e0a` with the island update on the same machine. Each number is the median of five runs' average milliseconds per step, alternating which revision ran first. Lower is better. There was substantial variation between runs. These Node.js measurements include no GPU work and do not predict a particular frame rate.
+
+| Scenario | Before | Update | Command from games/pirates |
+|---|---:|---:|---|
+| 60 ships, simulation only | 3.29 | 2.95 | `node fleet-bench.mjs` |
+| 118 people ashore | 3.58 | 1.72 | `node shore-bench.mjs` |
+| 60 ships nearby, simulation and scene | 20.58 | 16.11 | `node battle-scene-bench.mjs 60 0` |
+| 60 ships at distance, simulation and scene | 6.15 | 4.10 | `node battle-scene-bench.mjs 60 2500` |
+
+### Earlier capture and sailing checks
 
 Run these commands in PowerShell at the repository root. For the fixture, create a second checkout of the original revision 6537b18 at a new path. The baseline needs `games/pirates` and `games/stonefall/three.module.js`. Keep the generated save and browser logs local.
 

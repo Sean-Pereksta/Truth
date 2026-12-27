@@ -25,7 +25,7 @@ const pictures={chart:'map',crew:'captain',fleet:'flags',orders:'scroll',menu:'s
 function shortcut(item,names,g){
  const art=item.label==='Volley'?'powder':item.label==='Inventory'?'coat':item.label==='Lifeboat'||item.label==='Embark'?'boat':item.label==='Lookout'?'spyglass':item.label==='Reload'?'ammo':pictures[item.glyph]
  const {key,glyph,label,cool,button,held}=item
- const hot=key&&names?(button==='stance'?names[8]+'+'+names[3]:names[button]):key?keyLabel(g,key):''
+ const hot=key&&names?(button==='stance'?names[8]+'+'+names[3]:names[button]):key?(key==='c'?'Hold ':'')+keyLabel(g,key):''
  const description=(held?'Hold ':'')+(hot?hot+' · ':'')+label+(cool?' in '+cool+' seconds':'')+(key==='o'?' · Hold for crew orders':'')
  const cap=hot&&'<kbd class="cap'+(names?' pad-key pad-'+button:'')+'">'+hot+'</kbd>'
  return '<button type="button" class="cmd'+(cool?' charging':'')+'" title="'+description+'" aria-label="'+description+'" data-do="'+(item.action||'key:'+key)+'"'+(held?' data-hold="true"':'')+'>'+

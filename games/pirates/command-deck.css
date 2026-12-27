@@ -28,7 +28,7 @@
 #hud #siege-menu small{display:block;font:600 11px system-ui;color:#b4ebe2}
 #hud #siege-menu button:is(.selected,:hover){background:#0b595b;border-color:#ffe7a2}
 #hud #siege-menu p{font:13px/1.35 system-ui;margin:9px 3px}
-#hud #siege-menu kbd{font:700 11px system-ui;background:#00121fa1;border:1px solid #ffd58777;padding:4px;border-radius:4px}
+#hud #siege-menu kbd{display:inline-block;font:700 11px system-ui;background:#00121fa1;border:1px solid #ffd58777;padding:4px;border-radius:4px}
 @media(max-height:550px){#hud #siege-menu.open{top:2%;max-height:96vh}}
 /* A brass compass with six fixed signal positions and a central cancel. */
 #navigation #chart-sea{container-type:size}
@@ -47,7 +47,7 @@
  position:absolute;top:66px;left:119px;display:flex;align-items:center;gap:6px;border-radius:20px;
  background:linear-gradient(#813827,#52201a);border:1px solid #d6ac66;color:#ffeabc;padding:5px 11px 5px 6px
 }
-#navigation .general-attack kbd{font:700 12px system-ui;padding:1px 5px;border:1px solid #fae0b087;border-radius:5px}
+#navigation .general-attack kbd{display:inline-block;font:700 12px system-ui;padding:1px 5px;border:1px solid #fae0b087;border-radius:5px}
 #navigation .general-attack .medallion{width:29px}
 #navigation:has(.calling) .general-attack,#navigation:has(.chart-review) .general-attack{display:none}
 @container (max-width:660px){
@@ -83,7 +83,7 @@
 }
 #navigation .orders-dial button .medallion{width:42%;height:42%;margin-top:-3%}
 #navigation .orders-dial button strong{font:bold 1.07em/1.1 Georgia,serif;letter-spacing:0}
-#navigation .orders-dial kbd{font:700 .79em/1 system-ui;letter-spacing:.04em;padding:.22em .65em;border-radius:1em;background:#001622b5;color:#c8e9df;border:1px solid #78b1b88a}
+#navigation .orders-dial kbd{display:inline-block;font:700 max(10px,.79em)/1 system-ui;letter-spacing:.04em;padding:.22em .65em;border-radius:1em;background:#001622b5;color:#c8e9df;border:1px solid #78b1b88a}
 #navigation .orders-dial button:is(:hover,:focus-visible){background:radial-gradient(#136f70,#073944);box-shadow:0 0 0 2px #ffdf9b,0 4px 12px #0005}
 #navigation .orders-dial .dial-hub{
  top:50%;left:50%;width:36%;background:radial-gradient(#fff2ca,#dfb57b);
@@ -137,9 +137,17 @@
  #navigation .dial-trigger{top:54px;left:7px;font-size:12px;min-height:32px}
  #navigation #chart-card.calling{left:auto;right:6px;width:min(350px,94%);bottom:6px;max-height:calc(100% - 65px)}
 }
+@container (max-width:420px){
+ #navigation .orders-dial button .medallion{width:34%;height:34%}
+ #navigation .general-attack{padding:4px 7px}
+}
+@container (max-width:352px){
+ #navigation .general-attack .medallion{display:none}
+ #navigation .general-attack{left:98px;gap:4px}
+}
 @container (max-height:400px){
  #navigation .orders-dial{--dial:min(98cqh,90cqw)}
  #navigation .orders-dial button .medallion{width:34%;height:34%}
- #navigation .orders-dial button strong{font-size:1.17em}
+ #navigation .orders-dial button strong{font-size:1.07em}
  #navigation #chart-card.calling{max-height:95%}
 }

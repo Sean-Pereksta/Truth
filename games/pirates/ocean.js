@@ -212,7 +212,8 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    // Never remove a firing position to satisfy a cosmetic detail budget.
    // All actors in musket range remain targetable even on Low.
    const visibleCrew=sharp||level===2||d<=Math.max(215,quality.crewRange)
-   const cadence=animated>=quality.sailors?Math.min(10,quality.animation):quality.animation
+   const cadence=busy&&batch?Math.min(quality.animation,d<120?12:8):
+    animated>=quality.sailors?Math.min(10,quality.animation):quality.animation
    const old=m.userData.watchTime
    // Ships often enter view together. Spread background watch poses
    // over their existing animation interval, preserving real elapsed

@@ -7,7 +7,7 @@ export function chartPad(ui){
  const {canvas,root,reticle,hint,v,box,button,drawer,detail,wheel,header,list,state}=ui
  let mode='',names=padNames(),field=null,anchor=null,repeat=0,lastDir=0,xTime=null
  const center=()=>({x:v.width/2,y:v.height/2})
- const clearBox=()=>{if(anchor){box.hidden=true;anchor=null}}
+ const clearBox=()=>{box.hidden=true;anchor=null}
  function focus(n){
   field?.classList.remove('pad-focus')
   field=n
@@ -57,7 +57,7 @@ export function chartPad(ui){
     all.find(n=>next==='header'&&n.dataset.do==='show:Chart')||
     all.find(n=>next==='actions'&&n.dataset.map?.startsWith('confirm'))||
     all.find(n=>next==='actions'&&n.dataset.map?.startsWith('strategy:')&&n.getAttribute?.('aria-pressed')==='true')||
-    all.find(n=>n.dataset.map!=='clear'&&n.dataset.map!=='undo')||all[0]
+    all.find(n=>!['clear','undo','cancelCall'].includes(n.dataset.map))||all[0]
    if(!pick)return enter('map')
    focus(pick)
   }
@@ -127,7 +127,7 @@ export function chartPad(ui){
   if(map==='drawer')return enter('roster')
   if(!expanded||map==='all'||map==='follow'||map==='confirm'||map?.startsWith('confirm:'))return enter('map')
   if(plan||reading||mode==='actions'){
-   const keep=map?.startsWith('pick:')||map?.startsWith('strategy:')||map==='pace'||map==='after'||map==='beach'||map?.startsWith('report:')
+   const keep=map==='commitCall'||map?.startsWith('pick:')||map?.startsWith('strategy:')||map==='pace'||map==='after'||map==='beach'||map?.startsWith('report:')
    enter('actions',keep?map:undefined)
   }else enter('map')
  }
@@ -183,8 +183,10 @@ export function chartPad(ui){
    if(!overlay&&mode==='map')return false
    id=1
   }
-  if(mode==='map'&&(call||reading||radial))enter('actions')
-  if((id===10||id===11)&&(overlay||mode!=='map'))return true
+  // A card can be opened by mouse, touch or a Council shortcut while
+  // the pad is idle. Never let a returning stick move the chart behind it.
+  if(mode==='map'&&(call||reading||radial||overlay&&id!==2))enter('actions')
+  if((id===10||id===11)&&(overlay||mode!=='map'||anchor))return true
   if(overlay&&mode==='map'&&id===12){enter('actions');return true}
   if(call&&id===2){enter('actions','commitCall');return true}
   if(id===2&&signalHeld&&!anchor&&(mode==='map'||mode==='actions')&&!(call||plan||reading))xTime=0
@@ -197,7 +199,7 @@ export function chartPad(ui){
    }
    xTime=null;id=2
   }
-  if(id===3){if(!overlay)enter(mode==='header'?'map':'header');return true}
+  if(id===3){if(!overlay&&!anchor)enter(mode==='header'?'map':'header');return true}
   if(id===10){
    button('battles')
    enter(state().reading?'actions':'map',state().reading?'report:'+state().reading:undefined)

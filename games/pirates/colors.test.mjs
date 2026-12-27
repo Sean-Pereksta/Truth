@@ -37,6 +37,23 @@ test('A victorious boat party finishes climbing without a second simulation or a
  assert.equal(g.gold,240)
 })
 
+test('Taking a merchant by launch pays the manifest once and reports the full prize',()=>{
+ const g={war:[3],ships:[],ports:[],serial:0,t:18,prizes:0,gold:70,flag:1}
+ const s=spawn(g,10,0,0),t=spawn(g,10,44,0,3),events=[]
+ Object.assign(s,{assault:18,raidBoat:2})
+ Object.assign(t,{crew:4,assault:1,musketeers:0,musketOrder:'Hold',merchant:true,consignment:{value:465}})
+ assert.equal(sendRaid(g,s,t,true),2)
+ for(let i=0;i<600;i++){
+  g.t+=.05
+  updateLandings(g,.05,message=>events.push(message))
+ }
+ assert.equal(t.faction,0)
+ assert.ok(!t.consignment&&!t.merchant)
+ assert.equal(g.gold,70+240+465)
+ assert.equal(g.prizes,1)
+ assert.equal(events.filter(s=>s.includes('+705 gold with cargo')).length,1)
+})
+
 test('An aimed ship wins a contested marker slot and never overlaps a salvage button',()=>{
  for(const [w,h] of [[390,844],[844,390],[1440,810]]){
   const place=tagLayout(w,h,true),point={x:w/2,y:h*.51}

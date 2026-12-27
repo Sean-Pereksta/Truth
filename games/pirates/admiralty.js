@@ -215,7 +215,7 @@ function siegeHelm(g,f,world,near,dt,note,course){
  if(op.kind==='Invade'){
   const foe=guards(g,p).sort((a,b)=>dist(a,f)-dist(b,f))[0]
   if(foe){
-   presentGuns(g,f,f,foe,local(f,foe).x<0?-1:1,near,dt)
+   presentGuns(g,f,f,foe,local(f,foe).x<0?-1:1,near,dt,true)
    return
   }
  }
@@ -234,7 +234,7 @@ function siegeHelm(g,f,world,near,dt,note,course){
 }
 function helmStep(g,f,world,near,dt,note){
  checkTravel(g,note)
- if(f.sideOrders)autoBroadsides(g,f,near)
+ if(f.sideOrders&&f.siegeHold==null)autoBroadsides(g,f,near)
  for(let i=0;i<(g.fast?5:1);i++){
   if(g.dock!=null)f.sail=f.speed=f.spin=f.slip=0
   else if(g.course?.lineSide){
@@ -342,10 +342,15 @@ export function resolveTraffic(g,neighbors,pairs,dt){
 // Weak state keeps a saved game independent of the render frame rate.
 const helmOrders=new WeakMap()
 function aiStep(g,s,f,dt,near,note,world,steps){
- const distant=s.faction&&s.id!==g.target&&s.kind<19&&remoteShip(g,s,f)
- let order=distant&&helmOrders.get(s)
+ // In a crowded formation, the middle ranks can hold a rudder for
+ // two frames. Keep both players, their targets and close action live.
+ const npc=s.faction&&s.kind<19&&s.id!==g.target&&!g.captains?.some(p=>p.target===s.id)
+ const distant=npc&&remoteShip(g,s,f)
+ const stagger=distant||npc&&s.conflict&&near.length>=24&&remoteShip(g,s,f,120)
+ let order=stagger&&helmOrders.get(s)
  if(order&&order.until>g.t&&order.crew===s.crew&&order.hp===s.hp&&
-    order.withdraw===s.withdraw&&!s.groundLock&&!s.spin){
+    order.withdraw===s.withdraw&&order.distant===distant&&!s.groundLock&&!s.spin&&
+    !(g.t-s.struckAt<.6)){
   s.turnRate=order.rudder
   s.a+=order.rudder*dt
   s.backing=order.backing
@@ -354,11 +359,12 @@ function aiStep(g,s,f,dt,near,note,world,steps){
  const initial=s.a
  captain(g,s,f,dt,near,note,world)
  if(!s.moored)avoidTraffic(g,s,near,dt,initial,s.fastPassage?steps:1)
- if(!distant||s.raid!=null||s.consignment||s.convoyGuard||s.bountyHunter||
+ if(!stagger||s.raid!=null||s.consignment||s.convoyGuard||s.bountyHunter||
     s.safeConduct>g.t||s.detached||s.groundLock||s.recoil>0||s.moored||s.backing||
     g.t-s.struckAt<.6||g.t-s.lastHit<2)return
  if(!order){order={};helmOrders.set(s,order)}
- const interval=s.avoidUntil>g.t?.074:s.conflict||near.length>9?.126:.32
+ order.distant=distant
+ const interval=!distant?s.avoidUntil>g.t?.034:.065:s.avoidUntil>g.t?.074:s.conflict||near.length>9?.126:.32
  const phase=s.id*.618
  order.until=(Math.floor(g.t/interval+phase)+1-phase)*interval
  order.crew=s.crew;order.hp=s.hp;order.withdraw=s.withdraw

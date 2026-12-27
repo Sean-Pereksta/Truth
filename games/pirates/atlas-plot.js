@@ -82,7 +82,7 @@ function route(c,v,row,plan){
 function scale(c,v){
  const k=v.k,width=v.width
  const d=[10,20,50,100,200,500,1000,2000,5000,10000].filter(x=>x*k<(width<600?75:118)).at(-1)||10
- c.save();c.translate(width-24-d*k,69)
+ c.save();c.translate(width-24-d*k,width<=570?110:69)
  line(c,[[0,0],[d*k,0]],ink,6);line(c,[[0,0],[d*k,0]],gold,2.5)
  for(let i=0;i<=4;i++)line(c,[[i*d*k/4,-4],[i*d*k/4,4]],gold,1.7)
  legend(c,d>=1000?d/1000+' km':d+' m',d*k/2,15,'#f4ebd3',13)
@@ -208,7 +208,7 @@ export function plot(canvas,invalidate){
    if(k>.82||picked||dispatch?.hulls.has(s.id))vessel(c,x,y,s,colorsOf(s.color),k>.82||picked?.65:clamp(k*.86,.38,.59),picked)
    else{
     c.save();c.translate(x,y);c.rotate(-s.a)
-    line(c,[[0,-r*1.3],[-r*.64,r],[0,.55*r],[r*.64,r]],hostile(g,s)?'#ffdbb4':'#091e2b',1.4,colorsOf(s.color))
+    line(c,[[0,-r*1.3],[-r*.64,r],[0,.55*r],[r*.64,r]],hostile(g,s)?'#ffdbb4':'#9fddf3',1.4,colorsOf(s.color))
     c.restore()
    }
    marks.push({x,y,target:s})

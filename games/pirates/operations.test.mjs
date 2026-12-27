@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newGame,spawn,flagship,local,hostile} from './voyage.js'
-import {recruit,attach} from './campaign.js'
+import {recruit,attach,tickCampaign} from './campaign.js'
 import {simulate} from './admiralty.js'
 import {callOrders,switchSiege,updateOperations,termsPrice} from './operations.js'
 import {clearToTravel,beginCall,changeCall,signals,compassHTML} from './fleet-call.js'
@@ -47,6 +47,9 @@ test('picker commits a whole commander, a division and no unselected ships',()=>
  assert.ok(!callOrders(g,order,p).error)
  assert.deepEqual(g.operations[0].ships,ships.slice(0,3).map(s=>s.id))
  assert.equal(ships[3].siegeCall,undefined)
+ assert.equal(ships[0].campaignOrder,g.council.captains[0].mission.token)
+ assert.equal(ships[2].campaignOrder,undefined)
+ assert.equal(g.council.captains[1].mission,undefined)
  assert.ok(ships[0].assaultPlan)
  assert.equal(switchSiege(g,g.operations[0],'Blockade',quiet).error,undefined)
  updateOperations(g,.1,quiet)
@@ -101,6 +104,50 @@ test('target capture and stale checks do not redirect the flagship or remaining 
  ships[1].moored=true
  assert.ok(call(g,'Port',ships,null,b).error)
  assert.equal(ships[0].task,'Capture')
+})
+test('siege changes stop only queued launches and rejected commands keep the current waves',()=>{
+ const {g,f,p,ships:[s]}=setup()
+ f.deckOrder='Crew'
+ assert.ok(!call(g,'Siege',[f,s],p,null,'Land').error)
+ const op=g.operations[0]
+ assert.equal(f.deckOrder,'Hold')
+ f.landing={port:p.id,operation:op.id,left:20}
+ s.landing={port:p.id,chart:true,left:5}
+ const boat={source:f.id,goal:p.id,hp:90}
+ g.cuttings=[boat]
+ assert.match(switchSiege(g,op,'Terms',quiet).error,/Recall troops/)
+ assert.equal(f.landing.left,20);assert.equal(s.landing.left,5)
+ assert.ok(!switchSiege(g,op,'Blockade',quiet).error)
+ assert.equal(g.operations.length,1)
+ assert.equal(f.deckOrder,'Crew')
+ assert.equal(f.landing,undefined);assert.equal(s.landing,undefined)
+ assert.equal(g.cuttings[0],boat)
+ assert.ok(!switchSiege(g,g.operations[0],'Land',quiet).error)
+ f.landing={operation:g.operations[0].id,port:p.id,left:4}
+ assert.ok(!switchSiege(g,g.operations[0],'Recall',quiet).error)
+ assert.equal(g.course,null);assert.equal(f.landing,undefined)
+ assert.equal(g.operations.length,0);assert.equal(f.deckOrder,'Crew')
+})
+test('a commander waits for the next siege order after silencing the guns',()=>{
+ const {g,p,ships}=setup()
+ assert.ok(!call(g,'Siege',ships.slice(0,2),p,null,'Bombard').error)
+ p.fort=0
+ tickCampaign(g,quiet)
+ updateOperations(g,1,quiet)
+ assert.equal(g.operations.length,1)
+ assert.match(g.council.captains[0].mission.phase,/awaiting orders/)
+ assert.ok(!switchSiege(g,g.operations[0],'Terms',quiet).error)
+ assert.ok(p.owned);assert.equal(g.operations.length,0)
+})
+test('a coordinated invasion can engage a guard using the flagship alone',()=>{
+ const {g,f,p}=setup()
+ g.ships=[f]
+ const b=spawn(g,4,p.x+55,p.z+p.r+50,3)
+ Object.assign(b,{guard:p.id,moored:true,hp:5000,max:5000})
+ assert.ok(!call(g,'Siege',[f],p,null,'Invade').error)
+ Object.assign(f,{x:g.course.x,z:g.course.z})
+ run(g,6)
+ assert.ok(Math.max(f.lastStarboard,f.lastPort)>15)
 })
 test('fast travel requires a selected flagship and a clear approach, with real layout labels',()=>{
  const {g,f,p}=setup(),rows=roster(g)

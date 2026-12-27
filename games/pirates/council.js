@@ -1,4 +1,4 @@
-import {territory,buildingPane,routePane,delegatedPane,defendButton} from './territory.js'
+import {filters,territory,buildingPane,routePane,delegatedPane,defendButton} from './territory.js'
 import {duties,delegated,startBuilding} from './development.js'
 import {sendShipment} from './shipping.js'
 import {legendPanel,patrolPanel} from './legends.js'
@@ -9,7 +9,7 @@ import {classes,hullStrength,shipRank,dist,flagship,hostile,houses,active} from 
 import {territoryIncome} from './empire.js'
 import {charterQuote,purchase,rebuildCost,yardTier} from './harbor.js'
 import {council,bountyValue,stars,warrantShips,actionDetail} from './notoriety.js'
-import {policies,candidates,governorships,templates,missions,province,fleetPlan,recruit,attach,build,dispatch,conclude,recommendation,squadron,reserved,slots,ranks,hands,eligible,estimate,contracts,acceptContract,huntForGold} from './campaign.js'
+import {policies,candidates,governorships,templates,missions,province,fleetPlan,canCommand,recruit,attach,build,dispatch,conclude,recommendation,squadron,reserved,slots,ranks,hands,eligible,estimate,contracts,acceptContract,huntForGold} from './campaign.js'
 import {lootNearby} from './salvage.js'
 import {huntBrief,lootBrief,orderTitle} from './flotillas.js'
 
@@ -173,10 +173,12 @@ function fleetOffice(g,p,v){
  const {live,queued,kind,target,total,officer,reason}=fleetPlan(g,p)
  const hull=classes[kind],on=delegated(v,'fleet'),last=v.lastOrder
  const name=officer?.name||'Whole fleet'
+ const helm=g.captains?.[v.fleetOwner]||g
+ const recipient=g.captains?' · Player '+(helm.seat+1):''
  const status=reason||'Ready to commission'
- const staff=council(g).captains.map(a=>btn(a.name,'fleetLead:'+a.id,officer===a?'active':'')).join('')
+ const staff=council(g).captains.map(a=>btn(a.name,'fleetLead:'+a.id,officer===a?'active':'',!canCommand(helm,a))).join('')
  return harborHead(g,p,'governor')+
-  item('Governor’s fleet orders · '+(v.governor||'Vacant'),status+' · '+name+' · '+live+' sailing, '+queued+' building · Target '+target,
+  item('Governor’s fleet orders · '+(v.governor||'Vacant'),status+' · '+name+recipient+' · '+live+' sailing, '+queued+' building · Target '+target,
    btn('Governor','harbor:'+p.id+':governor')+btn(on?'Pause orders':'Delegate fleet','duty:'+duties.findIndex(d=>d[0]==='fleet'),on?'active':'gold',!v.governor||v.autonomy==='Manual'))+
   (!v.governor||v.autonomy==='Manual'?note('Appoint a governor and choose Limited or Full authority to delegate ship orders.'):'')+
   '<div class="cc-item fleet-pick">'+shipPlate(kind)+'<div><b>'+esc(hull.name)+' · '+gold(total)+'</b><small>Tier '+yardTier(kind)+' · '+hull.guns+' guns · '+hull.crew+' hands included</small></div>'+
@@ -282,7 +284,7 @@ export function councilAction(g,cmd,arg,extra){
  const {c,v,p,a}=context(g)
  const i=Number(arg),j=Number(extra)
  if(cmd==='tab'&&Object.hasOwn(tabs,arg)){v.tab=arg;v.page=0;if(arg==='islands')v.section=null;return}
- if(cmd==='filter'&&Number.isInteger(i)&&i>=0&&i<5){v.filter=i;return}
+ if(cmd==='filter'&&Number.isInteger(i)&&i>=0&&i<filters.length){v.filter=i;return}
  if(cmd==='notices'&&['admirals','legends','warrants'].includes(arg)){v.tab='wanted';v.notices=arg;return}
  if(cmd==='fleetPlan'&&g.ports[i]?.owned){v.port=i;v.tab='islands';v.section='fleet';return}
  if(cmd==='harbor'&&Object.hasOwn(divisions,extra)){
@@ -345,6 +347,10 @@ export function councilAction(g,cmd,arg,extra){
  if(cmd==='duty'&&duties[i]&&city.governor&&city.autonomy!=='Manual'){
   const [name]=duties[i]
   ;(city.duties??={})[name]=!delegated(city,name)
+  if(name==='fleet'&&g.captains){
+   if(city.duties[name])city.fleetOwner=g.seat
+   else delete city.fleetOwner
+  }
   return
  }
  if(cmd==='fleetHull'&&Math.abs(i)===1){
@@ -353,7 +359,7 @@ export function councilAction(g,cmd,arg,extra){
  }
  if(cmd==='fleetLead'){
   if(arg==='none')delete city.fleetOfficer
-  else if(c.captains.some(a=>a.id===i)){
+  else if(c.captains.some(a=>a.id===i&&canCommand(g.captains?.[city.fleetOwner]||g,a))){
    city.fleetOfficer=i;city.fleetGoal=fleetPlan(g,p).target
   }
   return
@@ -367,7 +373,7 @@ export function councilAction(g,cmd,arg,extra){
  if(Object.hasOwn(settings,cmd)){
   const [key,list]=settings[cmd]
   if(list[i]!=null){
-   if(key==='autonomy'&&city.autonomy!==list[i])delete city.duties
+   if(key==='autonomy'&&city.autonomy!==list[i]){delete city.duties;delete city.fleetOwner}
    city[key]=list[i]
   }
   return
@@ -401,7 +407,7 @@ export function councilAction(g,cmd,arg,extra){
   if(!kinds.length)return 'Assign a buildable hull first'
   if(cmd==='replace'){
    for(const port of g.ports)if(port.replacements?.officer===office.id)delete port.replacements
-   p.replacements={kinds,officer:office.id,budget:5000}
+   p.replacements={kinds,officer:office.id,budget:5000,owner:g.seat}
    return 'Replacement program funded up to 5,000 g'
   }
   ;(c.custom??=[]).push([office.name+' · '+kinds.length+' hulls',kinds])

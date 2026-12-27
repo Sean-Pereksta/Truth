@@ -1,7 +1,7 @@
 import {active,dist,goods,hostile} from './voyage.js'
 import {territoryIncome} from './empire.js'
 import {badge,portBadge} from './ship-plate.js'
-import {province} from './campaign.js'
+import {province,fleetPlan} from './campaign.js'
 import {projects,duties,standing,delegated,projectPhase,progress} from './development.js'
 import {freightFee,partners,merchantShips,quote,outbound} from './shipping.js'
 import {safe} from './chart-cards.js'
@@ -12,7 +12,7 @@ const local=(key,label,style,off)=>button('council:'+key,label,style,off)
 const visit=(p,k,label)=>local('harbor:'+p.id+':'+k,label)
 export const defendButton=(p,urgent=false)=>button('muster:Defend:'+p.id,badge('fort')+'Call to defend',urgent?'distress':'')
 const progressBar=p=>'<div class="land-progress"><i style="width:'+progress(p)+'%"></i></div>'
-const filters=['All islands','At risk','Building','At sea','No governor']
+export const filters=['All islands','At risk','Building','At sea','No governor','Fleet orders']
 const underAttack=(g,p)=>p.alarm?.until>g.t||p.occupation||g.ships.some(s=>s.raid===p.id&&active(s)&&hostile(g,s)&&dist(s,p)<(standing(p,1)?850:500))
 export function territory(g,v,ports){
  const traffic=merchantShips(g),routes=new Map(traffic.map(s=>[s.consignment.from,s]))
@@ -21,7 +21,7 @@ export function territory(g,v,ports){
   const risk=raid||p.fort<50||p.stock[13]<4
   return {p,gov,income,s,raid,risk}
  }).sort((a,b)=>Number(b.raid)-Number(a.raid)||Number(b.risk)-Number(a.risk)||b.income-a.income)
- const matches=r=>[true,r.risk,!!r.p.project||!!r.p.yard?.length,!!r.s,!r.gov.governor]
+ const matches=r=>[true,r.risk,!!r.p.project||!!r.p.yard?.length,!!r.s,!r.gov.governor,delegated(r.gov,'fleet')]
  const index=v.filter||0
  const shown=ledger.filter(r=>matches(r)[index])
  const total=ledger.reduce((n,r)=>n+r.income,0)
@@ -30,11 +30,14 @@ export function territory(g,v,ports){
  const summary=(icon,n,label)=>'<div>'+badge(icon)+'<span><b>'+n+'</b><small>'+label+'</small></span></div>'
  function row({p,gov,income,s,raid,risk}){
   const job=p.project,packet=s?.consignment
+  const fleet=delegated(gov,'fleet')&&fleetPlan(g,p)
+  const order=fleet?'Fleet · '+fleet.live+' / '+fleet.target+(fleet.queued?' + '+fleet.queued+' building':''):'Plan fleet'
+  const manage=gov.governor?local('fleetPlan:'+p.id,order,'land-office'):local('harbor:'+p.id+':governor','Appoint governor','land-office')
   const state=raid?'Under attack':p.fort<50?'Fort damaged':p.stock[13]<4?'Food low':gov.governor?gov.governor:'No governor'
   const trade=packet?'To '+g.ports[packet.to].name+' · '+fmt(packet.value)+' g':'Open trade route'
   return '<div class="island-row'+(raid?' attacked':'')+'">'+
    '<div class="land-title">'+portBadge(p)+'<div><small>'+safe(g.regions[p.region].name)+' · Tier '+p.level+'</small><strong>'+safe(p.name)+'</strong>'+
-    '<span class="'+(risk?'at-risk':'')+'">'+safe(state)+'</span></div></div>'+
+    '<span class="'+(risk?'at-risk':'')+'">'+safe(state)+'</span>'+manage+'</div></div>'+
    '<div class="land-figures"><b>'+fmt(income)+' g <small>/ min</small></b><span>Fort '+Math.ceil(p.fort)+'% · '+fmt(gov.people)+' residents</span>'+
     '<span>'+fmt(p.guardBonus||0)+' reserves · '+p.stock[13]+' food</span>'+
     (p.yard?.length?'<span>'+p.yard.length+' ship'+(p.yard.length>1?'s':'')+' building</span>':'')+'</div>'+

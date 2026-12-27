@@ -351,6 +351,15 @@ export function createFX(scene,g={}) {
       emit(EMBER,position,cone(1,2,1),.59,0xffc142,.058,.18,1.1,-.4)
       return
     }
+    if(type==='cannon'&&impact.distant){
+      emit(GLOW,position,aim,.21,0xffb157,11*s,6*s,1.48)
+      for(let i=0;i<3;i++){
+        offset.copy(position)
+        offset.x+=(i-1)*aim.z*5*s;offset.z-=(i-1)*aim.x*5*s
+        emit(CLOUD,offset,cone(4,1,1),2.34,0xe9dfce,4*s,3*s,.66,2.7,1,2)
+      }
+      return
+    }
     if(type==='cannon'&&impact.rotary){
       // Nine shots a second. A narrow jet and a little smoke keep the sights open.
       const heat=impact.burn?0xff3c09:0xffe5ab;

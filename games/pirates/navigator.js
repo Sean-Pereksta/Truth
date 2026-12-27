@@ -165,7 +165,7 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
    if(wheel._template!==menu)wheel.innerHTML=wheel._template=menu
   }
   wheel.hidden=!radial
-  const html=call?manifest(g,call,rows,port||target,port&&termsPrice(port)):reading?battleSheet(g,reports,reading,blocked(),live):expanded&&!radial?card(g,selected(),port,target,mark,plan,detail.querySelector('details')?.open):''
+  const html=call?manifest(g,call,rows,port||target,port&&termsPrice(port)):reading?battleSheet(g,reports,reading,blocked(),live):expanded&&!radial?card(g,selected(),port,target,mark,plan,detail.querySelector('details')?.open,clearToTravel(g)):''
   if(html!==rendered){
    const scroll=detail.scrollTop,focus=detail.contains(document.activeElement)&&document.activeElement.dataset.map
    const act=detail.contains(document.activeElement)&&document.activeElement.dataset.do
@@ -342,6 +342,9 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
   if(!call)return
   if(blocked())return tell('Finish boarding first')
   if(call.ids.has(g.flag)&&!canSail())return tell('Climb aboard to command your flagship')
+  if(call.kind==='Siege'&&call.approach==='Terms'&&call.quote!==termsPrice(port)){
+   call.quote=termsPrice(port);update();return tell('Confirm payment to the former governor')
+  }
   const result=callOrders(g,call,port,target,note)
   if(result.error)return tell(result.error)
   const ids=call.ids
@@ -390,8 +393,8 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
   case 'spoke':fireSignal(+arg);break
   case 'govern':update();if(port)one('[data-do="council:port:'+port.id+'"]')?.click();break
   case 'muster':muster(arg);break
-  case 'pick':if(call){changeCall(g,call,rows,arg);update()}break
-  case 'strategy':if(call){call.approach=arg;update()}break
+  case 'pick':if(call){changeCall(g,call,rows,arg);delete call.quote;update()}break
+  case 'strategy':if(call){call.approach=arg;delete call.quote;update()}break
   case 'commitCall':dispatchCall();break
   case 'cancelCall':call=null;detail.scrollTop=0;update();break
   case 'report':battles(arg);break
@@ -439,7 +442,7 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
   case 'post':if(port)tell(issue(g,'post',port.id));break
   case 'order':order(arg);break
   case 'travel':
-   if(arg==='fast'&&(!selected().some(r=>r.lead)||!clearToTravel(g)))return tell('Select the flagship outside combat to fast travel')
+   if(arg==='fast'&&selected().some(r=>r.lead)&&!clearToTravel(g))return tell('Fast travel unavailable during combat')
    plan=prepareOrder(g,selected(),'Move',{port,mark,fast:arg==='fast'})
    if(plan.error||plan.risk){update();framePlan()}else execute()
    break
@@ -572,6 +575,7 @@ export function mountChart(g,article,note,blocked,canSail=()=>true,onSail=note,w
   spoke:id=>fireSignal(signalKeys.indexOf(id)),
   fast(){
    if(!selected().some(r=>r.lead)||!clearToTravel(g))return tell('Select the flagship outside combat to fast travel')
+   if(id){cancelAnimationFrame(id);draw()}
    const destination=port||map.pick(v.width/2,v.height/2,true)?.p,point=mark
    resetPoint();port=destination;mark=port?null:point||{x:v.x,z:v.z};expanded=true
    button('travel:fast')

@@ -11,7 +11,8 @@ import {padNames} from './controls.js'
 export const signalKeys=[3,5,7,0,6,4]
 export function clearToTravel(g){
  const f=flagship(g)
- return !!f&&active(f)&&!g.link&&!(f.underFireUntil>g.t)&&voyageMusic(g,f,false,false)!=='battle'
+ return !!f&&active(f)&&!g.link&&!g.invasion&&!(f.struckAt>g.t-8)&&!(f.underFireUntil>g.t)&&
+  voyageMusic(g,f,false,false)!=='battle'
 }
 export function signals(g,group,port,target){
  const flag=group.some(r=>r.lead),escorts=group.some(r=>!r.lead&&r.ships.length)
@@ -109,5 +110,5 @@ export function manifest(g,call,rows,destination,price){
   rows.filter(r=>r.ships.length).map(line).join('')+
   '<div class="roll-footer"><small>'+(!same?'Fleet changed · clear and reselect':!ready?'Choose ships to send':
    hullCount(ships.length)+' · '+guns+' guns · '+troops+' troops')+'</small>'+
-  key('commitCall',!ready?'Select ships':money&&g.gold<price?'Insufficient gold':titles[kind]+cost,'seal',!ready||money&&g.gold<price)+'</div></div>'
+  key('commitCall',!ready?'Select ships':money&&g.gold<price?'Insufficient gold':money?(call.quote===price?'Confirm terms':'Offer terms')+cost:titles[kind],'seal',!ready||money&&g.gold<price)+'</div></div>'
 }

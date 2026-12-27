@@ -162,7 +162,7 @@ function ballisticLead(s,b,d,role){
   z:b.z+(Math.cos(s.a)*s.speed-Math.cos(b.a)*b.speed)*t*factor}
 }
 function broadsideOrder(g,s,f,b,d,near,role,requested=0){
- s.aiAmmo=ammunition(s,b,d,role)
+ if(s!==f)s.aiAmmo=ammunition(s,b,d,role)
  const aim=ballisticLead(s,b,d,role)
  const {side,aligned}=broadside(s,aim)
  s.watchSide=side
@@ -180,11 +180,14 @@ function broadsideOrder(g,s,f,b,d,near,role,requested=0){
 
 // Keep the chosen rail facing the moving target even when the opposite
 // side was initially closer. The flagship retains its own gun controls.
-export function presentGuns(g,s,f,b,side,near,dt){
+export function presentGuns(g,s,f,b,side,near,dt,cover=false){
  const d=dist(s,b)
  if(s.kind===20){trainKraken(g,s,f,b,dt,near);return}
  if(d>226){navigate(g,s,b,dt,165);return}
- const heading=s===f?bearing(s,b)+side*Math.PI/2:broadsideOrder(g,s,f,b,d,near,'Veteran',side)
+ // A coordinated invasion explicitly calls for covering fire. Plain
+ // heading orders still leave the flagship's triggers to its captain.
+ const auto=cover&&manualBattery.get(g)!==side
+ const heading=s===f&&!auto?bearing(s,b)+side*Math.PI/2:broadsideOrder(g,s,f,b,d,near,'Veteran',side)
  s.watchSide=side
  turn(s,heading,dt)
  s.sail=0

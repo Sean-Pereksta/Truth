@@ -168,15 +168,15 @@ export function tickConflicts(g,note){
 
 // Protect both views of a shared sea, including a launch or scoped captain
 // watching from a different deck. Only remote batteries use aggregate hits.
-function outOfView(g,s,f){
+function outOfView(g,s,f,range){
  const focus=g.observer||g.launchBoat||f
- const radius=g.scoutingScope?Math.max(620,g.sightRange||0):430
+ const radius=g.scoutingScope?Math.max(range,620,g.sightRange||0):range
  return (s.x-f.x)**2+(s.z-f.z)**2>radius**2&&
   (focus===f||(s.x-focus.x)**2+(s.z-focus.z)**2>radius**2)
 }
-export function remoteShip(g,s,f){
- if(!outOfView(g,s,f))return false
- return !g.captains||g.captains.every(p=>p===g||outOfView(p,s,flagship(p)))
+export function remoteShip(g,s,f,range=430){
+ if(!outOfView(g,s,f,range))return false
+ return !g.captains||g.captains.every(p=>p===g||outOfView(p,s,flagship(p),range))
 }
 // Captains well outside sight expend a volley against a real, aligned
 // target. Carry over crew, rig, fire, flooding, HP and battery timestamps.
@@ -189,6 +189,13 @@ export function strategicVolley(g,s,b,side){
  const officer=s.campaignOrder&&g.council?.captains.find(a=>a.id===s.commodore)
  const training=officer?(.65+officer.gunnery*.003+officer.discipline*.0015):1
  const power=staffed*clamp(1.2-dist(s,b)/370,.22,.88)*training
+ // One flash and smoke bank marks a distant broadside. No physical
+ // projectiles, hit tests or secondary point lights for a simulated salvo.
+ if(g.emit&&!remoteShip(g,s,flagship(g),620)){
+  const muzzle=point(s,side*s.beam*.5,0)
+  muzzle.y=s.deck-1
+  g.emit('cannon',muzzle,{x:side*Math.cos(s.a),y:.04,z:-side*Math.sin(s.a),distant:true},clamp(.62+staffed*.048,.7,1.65))
+ }
  if(s.aiAmmo===1||s.aiAmmo===6)b.rig=clamp(b.rig-power*.014,.14,1)
  if(s.aiAmmo===3){
   // Distant volleys have no physical balls. Resolve their combined chance

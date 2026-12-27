@@ -12,6 +12,17 @@ const approaches=['Invade','Bombard','Land','Blockade','Terms']
 export const siegeShips=(g,op)=>g.ships.filter(s=>active(s)&&!s.faction&&op.ships.includes(s.id)&&
  s.siegeCall===op.id)
 const failed=error=>({error})
+// Cancel only future waves. Boats at sea and soldiers on the island
+// remain real units and never return to the crew count by changing orders.
+function standDownFlag(g,id){
+ const f=flagship(g)
+ if(g.course?.operation===id){g.course=null;f.sail=0}
+ if(f.landing?.operation===id)delete f.landing
+ if(f.siegeCall===id){
+  if(f.siegeHold!=null&&f.deckOrder==='Hold')f.deckOrder=f.siegeHold
+  delete f.siegeHold;delete f.siegeCall;delete f.flankPort
+ }
+}
 function cede(g,p,gold,note){
  const old=p.faction,ships=guards(g,p),bank=council(g)
  const next=g.ports.filter(q=>q!==p&&!q.owned&&q.faction===old).sort((a,b)=>dist(p,a)-dist(p,b))[0]
@@ -49,7 +60,9 @@ export function callOrders(g,call,port,target,note=()=>{}){
    return failed('Recall troops before offering terms')
   const price=termsPrice(port)
   if(g.gold<price)return failed('Terms require '+price+' gold')
-  return cede(g,port,price,note)
+  const result=cede(g,port,price,note)
+  updateOperations(g,0,note)
+  return result
  }
  if(action==='Bombard'&&!port.fort)return failed('Shore guns already disabled')
  if(['Land','Invade'].includes(action)&&!ships.some(s=>complement(s)>(s.boatsLost||0)&&assessment([s]).troops))
@@ -67,12 +80,15 @@ export function callOrders(g,call,port,target,note=()=>{}){
   message=kind+' guns to bear · '+target.name
  }
  if(siege){
+  if(flag&&f.siegeCall)standDownFlag(g,f.siegeCall)
   const id=++council(g).serial
   const op={id,port:port.id,kind:action,ships:[...ids],started:g.t,supply:100}
   ;(g.operations??=[]).unshift(op)
   for(const s of ships){
    s.siegeCall=id
-   if(s!==f&&action==='Land'){
+   if(s===f&&action==='Land'){
+    f.siegeHold=f.deckOrder||'Defend';f.deckOrder='Hold'
+   }else if(action==='Land'){
     delete s.landing
     s.stealthPost=port.id
     s.previousDeckOrder=s.deckOrder||'Defend';s.deckOrder='Hold'
@@ -97,22 +113,33 @@ export function switchSiege(g,op,kind,note){
    if(plan.error)return plan
    sendOrder(g,group,plan,note)
   }
-  if(g.course?.operation===op.id){g.course=null;flagship(g).sail=0}
-  if(flagship(g).siegeCall===op.id){delete flagship(g).siegeCall;delete flagship(g).flankPort}
+  standDownFlag(g,op.id)
   g.operations.splice(g.operations.indexOf(op),1)
   return {message:'Fleet recalled · '+port.name}
  }
  if(kind===op.kind)return failed('Already under way')
- return callOrders(g,{kind:'Siege',approach:kind,ids:new Set(ships.map(s=>s.id))},port,null,note)
+ // A rejected change must not cancel the pending launch.
+ const pending=ships.filter(s=>s.landing?.port===op.port).map(s=>[s,s.landing])
+ for(const [s] of pending)delete s.landing
+ const result=callOrders(g,{kind:'Siege',approach:kind,ids:new Set(ships.map(s=>s.id))},port,null,note)
+ if(result.error)for(const [s,order] of pending)s.landing=order
+ else if(g.operations.includes(op))g.operations.splice(g.operations.indexOf(op),1)
+ return result
 }
 export function updateOperations(g,dt,note){
  if(!g.operations?.length)return
  for(let i=g.operations.length-1;i>=0;i--){
   const op=g.operations[i],p=g.ports[op.port],ships=siegeShips(g,op)
   if(p&&hostile(g,p)&&ships.length){
-   if(op.kind==='Land')for(const s of ships)if(s.stealthPost===p.id&&!s.passage?.length){
-    s.landing={port:p.id,left:assessment([s]).troops,chart:true,stealth:true}
-    delete s.stealthPost
+   if(op.kind==='Land')for(const s of ships){
+    if(s.siegeHold!=null&&p.alarm?.until>g.t){
+     if(s.deckOrder==='Hold')s.deckOrder=s.siegeHold
+     delete s.siegeHold
+    }
+    if(s.stealthPost===p.id&&!s.passage?.length){
+     s.landing={port:p.id,left:assessment([s]).troops,chart:true,stealth:true}
+     delete s.stealthPost
+    }
    }
    if(op.kind==='Blockade'){
     const on=ships.filter(s=>dist(s,p)<p.r+225).length
@@ -122,11 +149,8 @@ export function updateOperations(g,dt,note){
    if(!p.owned)continue
   }
   for(const s of ships){
+   if(s.id===g.flag){standDownFlag(g,op.id);continue}
    delete s.siegeCall
-   if(s.id===g.flag){
-    if(g.course?.operation===op.id){g.course=null;s.sail=0}
-    delete s.flankPort;continue
-   }
    if(!s.campaignOrder){
     resetTactics(s);s.mission=p?.owned?'Patrol':'Follow'
    }

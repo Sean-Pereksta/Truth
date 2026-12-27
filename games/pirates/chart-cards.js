@@ -32,13 +32,14 @@ export function fleetButton(row,term,selected,i){
   '<span><b>'+safe(title)+'</b>'+sub(detail)+sub(orders)+(match?'<em>'+safe(match.name)+'</em>':'')+'</span></button>'
 }
 function stat(value,label){return '<span><b>'+safe(value)+'</b>'+safe(label)+'</span>'}
-export function card(g,rows,port,target,mark,plan,open){
+export function card(g,rows,port,target,mark,plan,open,clear=true){
  const lead=rows.length===1&&rows[0].lead
  const row=rows.length===1?rows[0]:null
  const captain=row?.captain,mission=captain?.mission
  const hunting=mission?.kind==='Privateer'
  const ships=rows.flatMap(r=>r.ships)
- const mixed=rows.some(r=>r.lead)&&!lead
+ const withFlag=rows.some(r=>r.lead),mixed=withFlag&&!lead
+ const fast=!withFlag||clear
  const {guns,condition,troops,eta}=assessment(ships,mission&&row.end)
  const foe=port&&hostile(g,port),intel=port&&defenses(g,port)
  const group=row?.title||hullCount(ships.length)+' selected'
@@ -66,9 +67,9 @@ export function card(g,rows,port,target,mark,plan,open){
   if(plan.paths){
    if(kind==='Move'&&!error){
     html+=sub(Math.round(plan.distance)+' m · '+duration(plan.eta)+' at normal speed')
-    html+=sub('Fast travel slows near danger.')
+    html+=sub(fast?'Fast travel slows near danger.':'Fast travel unavailable during combat.')
     return html+'</div><div class="chart-actions travel-actions">'+key('undo','Back')+
-     key('confirm:normal','Travel')+key('confirm:fast','Fast travel ×5','seal')+'</div>'
+     key('confirm:normal','Travel')+key('confirm:fast','Fast travel ×5','seal',!fast)+'</div>'
    }
    if(plan.eta!=null)html+=sub('ETA ≈ '+duration(plan.eta)+' at normal speed · Fallback to '+plan.fallback)
    if(!error)html+=key('pace',plan.fast?'Fast travel ×5 in clear water':'Travel at normal speed')
@@ -83,7 +84,7 @@ export function card(g,rows,port,target,mark,plan,open){
   return html+'</div><div class="chart-actions">'+key('undo','Back')+key('confirm','Confirm '+orderTitle(kind),'seal',!!error)+'</div>'
  }
  let actions=''
- const travel=key('travel:normal','Travel')+key('travel:fast','Fast travel ×5')
+ const travel=key('travel:normal','Travel')+key('travel:fast','Fast travel ×5','',!fast)
  if(!port&&!target&&!mark){
   html+=stats
   if(row){

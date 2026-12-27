@@ -6,7 +6,8 @@ import {sendShipment,quote,freightFee,merchantShips,outbound} from './shipping.j
 import {territoryIncome,wreck} from './empire.js'
 import {councilAction,councilPanel} from './council.js'
 import {simulate} from './admiralty.js'
-import {province,tickCampaign,recruit,fleetPlan} from './campaign.js'
+import {shareSea} from './local.js'
+import {province,tickCampaign,recruit,fleetPlan,canCommand} from './campaign.js'
 import {tickYards,charterFleet} from './harbor.js'
 import {townLots,structureAt} from './islands.js'
 import {commissionPrize} from './boarding.js'
@@ -96,6 +97,10 @@ test('governors commission real escorts only when enabled, with shared budget, r
  assert.equal(p.yard[0].kind,2)
  assert.ok(p.yard[0].governor)
  assert.match(councilPanel(g),/Last commission/)
+ councilAction(g,'tab','islands')
+ councilAction(g,'filter','5')
+ assert.match(councilPanel(g),/Fleet · 0 \/ 1 \+ 1 building/)
+ assert.match(councilPanel(g),/data-do="council:fleetPlan:0"/)
  const save=JSON.parse(JSON.stringify(g))
  tickYards(save,200,quiet)
  const s=fleet(save).find(s=>s.id!==save.flag)
@@ -143,13 +148,36 @@ test('fleet plans observe the same spending cap as garrison and exports, and sto
  tickYards(g,200,quiet);review(g)
  assert.equal(p.yard.length,0)
 })
+test('a shared treasury sends new ships to the helm that delegated them',()=>{
+ const {g,p}=fixture(),v=province(p),other=newGame()
+ shareSea(g,other,[0,0])
+ Object.assign(v,{governor:'Shipwright',autonomy:'Limited',budget:1500,reserve:2000,guardGoal:0})
+ councilAction(other,'fleetPlan','0')
+ councilAction(other,'duty','4')
+ councilAction(other,'fleetSize','0')
+ review(g)
+ assert.equal(p.yard[0].owner,1)
+ assert.equal(fleetPlan(g,p).queued,1)
+ tickYards(g,200,quiet);review(g)
+ assert.equal(fleet(other).length,2);assert.equal(fleet(g).length,1)
+ assert.equal(p.yard.length,0)
+ recruit(g,0)
+ councilAction(other,'fleetLead','0')
+ review(g)
+ const captain=g.council.captains[0]
+ assert.equal(p.yard[0].owner,1);assert.equal(p.yard[0].officer,captain.id)
+ assert.ok(!canCommand(g,captain));assert.ok(canCommand(other,captain))
+ tickYards(g,200,quiet)
+ assert.ok(!canCommand(g,captain))
+ assert.equal(fleet(other).at(-1).commodore,captain.id)
+})
 test('merchant cargo transfers to a prize crew or recovered crates, never both',()=>{
  const {g,p,f}=fixture()
  g.war=[3]
  const b=spawn(g,8,p.x,p.z+255,3)
  b.consignment={value:625};b.merchant=true
  const cash=g.gold
- commissionPrize(g,b,f,[])
+ assert.equal(commissionPrize(g,b,f,[]),625+240)
  assert.equal(g.gold,cash+625+240)
  assert.equal(b.consignment,undefined)
  assert.ok(fleet(g).includes(b))

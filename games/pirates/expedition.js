@@ -141,7 +141,7 @@ export function sendOrder(g,rows,seen,note){
  const captains=rows.filter(r=>r.captain&&r.ships.length).map(r=>r.captain)
  const campaign=cap&&expeditions.includes(kind)&&kind!=='Land'
  let message
- if(kind==='Defend'||captains.length>1&&['Invade','Bombard','Blockade'].includes(kind)){
+ if(kind==='Defend'||captains.length&&rows.length>1&&['Invade','Bombard','Blockade','Patrol'].includes(kind)){
   const assigned=new Set()
   for(const a of captains){
    const response=dispatch(g,a,kind,port.id,next)

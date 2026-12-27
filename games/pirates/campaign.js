@@ -102,16 +102,24 @@ export function recruit(g,i){
  c.captains.push({id:i,name,trait,navigation,gunnery,discipline,retreat,rank:1,xp:0,infamy:0,wins:0,volunteer:false})
  return name+' commissioned'
 }
+// A two-player voyage shares the admiralty and gold, but a squadron
+// cannot take orders from two helms. Include ships yet to be launched.
+export const canCommand=(g,a)=>!g.captains||(
+ (a.mission?.owner==null||a.mission.owner===g.seat)&&
+ squadron(g,a).every(s=>(s.owner??0)===g.seat)&&
+ !g.ports.some(p=>p.yard?.some(j=>j.officer===a.id&&(j.owner??0)!==g.seat)))
 export function attach(g,a,id){
  const s=g.ships.find(s=>s.id===id)
  if(!eligible(s,g)||a.mission||s.campaignOrder)return 'Vessel on duty or unavailable'
  if(s.commodore===a.id){delete s.commodore;return 'Vessel released'}
  if(s.commodore!=null)return 'Already serving another commander'
+ if(!canCommand(g,a))return 'Another player commands this squadron'
  if(squadron(g,a).length+reserved(g,a)>=slots(a))return 'Command full · promote the captain or release a vessel'
  s.commodore=a.id
  return s.name+' now serves '+a.name
 }
 export function build(g,p,kinds,a){
+ if(a&&!canCommand(g,a))return 'Another player commands this squadron'
  if(a&&squadron(g,a).length+reserved(g,a)+kinds.length>slots(a))return 'Not enough command slots'
  if(!charterFleet(g,p,kinds,a?.id))return 'Check funds, shipyard tier and queue space'
  return kinds.length+' hulls ordered at '+p.name
@@ -121,14 +129,16 @@ export function build(g,p,kinds,a){
 // Manual orders always keep their berth, including during a change of plan.
 export function fleetPlan(g,p){
  const v=province(p),kind=v.fleetKind??2,goal=v.fleetGoal??3
+ const helm=g.captains?.[v.fleetOwner]||g
  const officer=council(g).captains.find(a=>a.id===v.fleetOfficer)
- const live=officer?squadron(g,officer).length:fleet(g).filter(s=>active(s)&&s.id!==g.flag).length
- const queued=officer?reserved(g,officer):g.ports.reduce((n,h)=>n+(h.yard?.filter(j=>j.owner===g.seat||g.seat==null).length||0),0)
- const tier=yardTier(kind),order=charterQuote(g,p,[kind])
+ const live=officer?squadron(helm,officer).length:fleet(helm).filter(s=>active(s)&&s.id!==helm.flag).length
+ const queued=officer?reserved(helm,officer):g.ports.reduce((n,h)=>n+(h.yard?.filter(j=>j.owner===helm.seat||helm.seat==null).length||0),0)
+ const tier=yardTier(kind),order=charterQuote(helm,p,[kind])
  const total=order?.total??classes[kind]?.cost
  const target=Math.min(goal,officer?slots(officer):60)
  const reason=!v.governor?'Appoint a governor':!delegated(v,'fleet')?'Awaiting authorization':
-  v.fleetOfficer!=null&&!officer?'Select a captain':live+queued>=target?'Target met':
+  v.fleetOfficer!=null&&!officer?'Select a captain':officer&&!canCommand(helm,officer)?'Another player commands this squadron':
+  live+queued>=target?'Target met':
   p.alarm?.until>g.t||p.battle||p.occupation?'Harbor under attack':
   p.yard?.length?'Yard busy':tier>p.level?'Requires tier '+tier:!order?'Yard unavailable':
   total>v.budget?'Raise the spending cap':total>g.gold-v.reserve?'Protecting gold reserve':''
@@ -138,7 +148,8 @@ function commission(g,p,cash){
  const v=province(p)
  if(!delegated(v,'fleet')||p.yard?.length)return false
  const {kind,officer,total,reason}=fleetPlan(g,p)
- if(reason||total>cash||!charterFleet(g,p,[kind],officer?.id))return false
+ const helm=g.captains?.[v.fleetOwner]||g
+ if(reason||total>cash||!charterFleet(helm,p,[kind],officer?.id))return false
  const job=p.yard[0]
  job.governor=true
  job.follow=!officer
@@ -193,7 +204,7 @@ function maintain(g,p){
  const plan=p.replacements
  if(!plan||!p.owned||hostile(g,p)||p.yard?.length)return
  const a=council(g).captains.find(a=>a.id===plan.officer)
- if(!a||squadron(g,a).length+reserved(g,a)>=slots(a))return
+ if(!a||!canCommand(g,a)||squadron(g,a).length+reserved(g,a)>=slots(a))return
  const roster=squadron(g,a).map(s=>s.kind)
  for(const port of g.ports)for(const job of port.yard||[])if(job.officer===a.id)roster.push(job.kind)
  for(const kind of plan.kinds){
@@ -257,7 +268,7 @@ export function dispatch(g,a,kind,id,plan={}){
  const home=homePort(g,ships,kind==='Trade'?p:null)
  if(!home&&kind==='Trade')return 'No other friendly trading partner'
  const {eta}=estimate(g,a,kind,p)
- const m=a.mission={token:++c.serial,kind,name:warrant?.name||p.name,started:g.t,
+ const m=a.mission={token:++c.serial,owner:g.seat,kind,name:warrant?.name||p.name,started:g.t,
   home:home?.id,port:warrant?null:id,warrant:warrant?.id,deadline:g.t+Math.max(480,3*eta+240),
   ships:ships.map(s=>s.id),men:hands(ships),earned:0,kills:0,phase:'Under way'}
  if(kind==='Defend'){
@@ -398,12 +409,18 @@ function execute(g,a,note){
    if(g.t-m.failedAt>9)return end('Retreated',' · Landing repelled')
   }else delete m.failedAt
  }
- if(m.kind==='Bombard'&&!p.fort)return end(arrived?'Complete':'Stood down')
+ // Keep the siege menu and command intact between silencing the
+ // batteries and the player's next order. Standalone contracts still end.
+ const siege=ships.some(s=>s.siegeCall)
+ if(m.kind==='Bombard'&&!p.fort){
+  if(!siege)return end(arrived?'Complete':'Stood down')
+  m.phase='Batteries silenced · awaiting orders'
+ }
  if(m.kind==='Scout'&&arrived)return end('Complete',' · '+Math.round(p.fort)+'% fort · '+guards(g,p).length+' guard ships · '+(p.guardBonus||0)+' reserve troops')
  if(['Patrol','Blockade'].includes(m.kind)&&arrived){
   m.onStation=(m.onStation||0)+Math.min(1.5,g.t-(m.last||g.t))
-  m.phase='On station · '+Math.floor(m.onStation)+'/90 s'
-  if(m.onStation>=90)return end('Complete')
+  m.phase=siege?'Maintaining blockade':'On station · '+Math.floor(m.onStation)+'/90 s'
+  if(!siege&&m.onStation>=90)return end('Complete')
  }
  if(m.kind==='Salvage'&&arrived){
   const chests=(g.loot||[]).filter(ch=>ch.collected==null&&dist(ch,p)<p.r+400&&ch.age<300)
@@ -435,7 +452,10 @@ export function recommendation(g,a){
 }
 function strategicReview(g,note){
  const c=council(g)
- for(const p of g.ports)if(p.owned){develop(g,p);maintain(g,p)}
+ for(const p of g.ports)if(p.owned){
+  develop(g,p)
+  maintain(g.captains?.[p.replacements?.owner]||g,p)
+ }
  foreignShipyards(g,note)
  for(const a of c.captains)if(a.volunteer&&!a.mission&&c.priority!=='Isolationist'){
   const task=recommendation(g,a)
