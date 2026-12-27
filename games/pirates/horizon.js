@@ -94,6 +94,7 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
   // The matrices must be evaluated exactly once even in split screen.
   if(combine){
    scene.updateMatrixWorld()
+   if(visible.length>8)horizon.colours?.prepare(visible,frustum,hidden)
    scene.matrixWorldAutoUpdate=false
   }
   watch?.prepare(hidden)
@@ -101,6 +102,7 @@ export function drawFleet(renderer,scene,camera,visible,horizon,time,wind){
  }finally{
   if(combine)scene.matrixWorldAutoUpdate=true
   horizon.hulls?.finish()
+  horizon.colours?.finish()
   watch?.finish()
   crewCamera(null)
   for(const node of hidden)node.visible=true
@@ -154,7 +156,7 @@ function silhouettes(rifle,seated=false){
 }
 export function distantWatch(scene){
  const batteries=batteryBatch(scene)
- const helper=new T.Object3D(),color=new T.Color()
+ const helper=new T.Object3D(),color=new T.Color(),white=new T.Color(0xffffff)
  const material=new T.MeshLambertMaterial({vertexColors:true})
  const groups=Array.from({length:4},(_,index)=>{
   const rifle=!!(index&1),seated=index>1
@@ -162,6 +164,8 @@ export function distantWatch(scene){
   mesh.name=seated?(rifle?'Distant boat rifles':'Distant rowers'):rifle?'Distant musketeers':'Distant sailors'
   mesh.frustumCulled=false;mesh.count=0
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  mesh.setColorAt(0,white)
+  mesh.instanceColor.setUsage(T.DynamicDrawUsage)
   scene.add(mesh);return mesh
  })
  // A mast can be visible while the deck is off screen. Allow for the
@@ -213,7 +217,6 @@ export function distantWatch(scene){
    place(true,line[i].x*side,line[i].z,side,i,roleAt(s,'musketeers',i)?.coat||s.color)
   }
  }
- const white=new T.Color(0xffffff)
  // Shore ranks share the same mesh batches. World transforms stay in
  // actor data, so shots, orders and AI still see each soldier.
  function infantry(a,t){
@@ -241,7 +244,9 @@ export function distantWatch(scene){
  }
  return {draw,gunner,infantry,seat,batteries,hulls:fleetHulls(scene),watch:watchDraw(scene),begin(){batteries.begin();for(const group of groups)group.count=0},finish(){
   batteries.finish()
-  for(const group of groups)if(group.count){
+  for(const group of groups){
+   group.visible=group.count>0
+   if(!group.visible)continue
    for(const attr of [group.instanceMatrix,group.instanceColor]){
     attr.clearUpdateRanges?.()
     attr.addUpdateRange?.(0,group.count*attr.itemSize)

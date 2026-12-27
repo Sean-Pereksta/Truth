@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Group,Vector3,Raycaster} from '../stonefall/three.module.js'
+import {frameBattery,renderOrdnance} from './gunview.js'
+import {Group,Vector3,Raycaster,PerspectiveCamera} from '../stonefall/three.module.js'
 import {fleetHulls} from './fleet-hulls.js'
 import {spawn} from './voyage.js'
-import {makeShip,updateShip,deckObstacles,openGunport,openBreach,mastLocations} from './ship.js'
+import {makeShip,updateShip,fleetColours,deckObstacles,openGunport,openBreach,mastLocations} from './ship.js'
 import {clearLine,knockedOverboard,walkDeck,landing,pathTo} from './traversal.js'
 import {deckGuns,gunnerPost} from './mounts.js'
 import {scenery,hitScenery,repairScenery,repairSection} from './scenery.js'
@@ -66,6 +67,60 @@ test('A siege breach follows its hull side and its patch independently of open g
  assert.ok(!openBreach(s,1,wound.z+3,wound.y))
  wound.patched=true
  assert.ok(!openBreach(s,1,wound.z,wound.y))
+})
+test('Chase views omit hidden carriage detail and restore it for deck, scope, breach and split views',()=>{
+ const previous=globalThis.document
+ globalThis.document={createElement:canvasStub}
+ try{
+  const s=spawn({ships:[],serial:0},10,0,0,3),model=makeShip(s,2)
+  renderOrdnance(model,s,1,2,true,true)
+  const cam=new PerspectiveCamera(56,1,.06,2500)
+  cam.position.set(0,52,80)
+  frameBattery(model,cam)
+  const rows=model.userData.guns
+  assert.ok(rows.length>=2)
+  for(const {bank,segments} of rows){
+   const g=bank.geometry,n=g.attributes.position.count
+   assert.equal(g.index.count,n)
+   assert.equal(new Set(g.index.array).size,n)
+   assert.equal(g.drawRange.count,segments.reduce((a,b)=>a+b.exteriorEnd-b.first,0))
+   assert.ok(g.drawRange.count>0&&g.drawRange.count<n)
+  }
+  const {bank,segments}=rows[0],g=bank.geometry,attr=g.attributes.position
+  const a=segments[2],b=segments[0],x=attr.getX(a.first)
+  s.batteries={[a.id]:{fired:1,ready:5}}
+  updateShip(model,s,1,0)
+  assert.notEqual(attr.getX(a.first),x)
+  assert.deepEqual(attr.updateRanges,[{start:a.first*3,count:3*(a.end-a.first)}])
+  s.batteries[b.id]={damage:1}
+  updateShip(model,s,1.1,0)
+  assert.deepEqual(attr.updateRanges,[{start:b.first*3,count:3*(a.end-b.first)}])
+  cam.fov=6
+  frameBattery(model,cam)
+  assert.equal(g.drawRange.count,Infinity)
+  cam.fov=56
+  frameBattery(model,cam)
+  assert.ok(Number.isFinite(g.drawRange.count))
+  cam.position.y=s.deck-1
+  frameBattery(model,cam)
+  assert.equal(g.drawRange.count,Infinity)
+  cam.position.y=52
+  frameBattery(model,cam)
+  cam.position.set(0,38,68)
+  s.holes=[{x:1,y:1,z:1,size:1}]
+  frameBattery(model,cam)
+  assert.equal(g.drawRange.count,Infinity)
+  s.holes[0].patched=true
+  frameBattery(model,cam)
+  assert.ok(Number.isFinite(g.drawRange.count))
+  s.split=true;s.sinking=.2
+  updateShip(model,s,1.2,0)
+  assert.ok(model.userData.wreck)
+  assert.equal(g.drawRange.count,Infinity)
+ }finally{
+  if(previous===undefined)delete globalThis.document
+  else globalThis.document=previous
+ }
 })
 function breakFitting(g,s,id){
  const prop=scenery(s).find(v=>v.id===id)
@@ -282,6 +337,49 @@ test('Sister ships share intact hulls without sharing casualties, tears, colour 
    pool.release(c);pool.release(b);pool.release(b)
    assert.equal(disposed,1)
   }
+ }finally{
+  if(previous===undefined)delete globalThis.document
+  else globalThis.document=previous
+ }
+})
+
+test('Fleet flags keep individual cloth sizes, halyards and tints and skip fallen masts and special crests',()=>{
+ const previous=globalThis.document
+ globalThis.document={createElement:canvasStub}
+ try{
+  const g={serial:0,ships:[]},scene=new Group(),flags=fleetColours(scene)
+  const fleet=[5,10,22].map((kind,i)=>{
+   const s=spawn(g,kind,0,-52,3),root=makeShip(s,1)
+   root.position.set(i*17,.3,-52);root.rotation.y=1.3
+   s.hoisted=[0xaa3116,0x26a5f1,0x785559][i];s.lowerColors=.4
+   updateShip(root,s,5,1.4)
+   scene.add(root)
+   return {root,s}
+  })
+  const batch=scene.getObjectByName('Fleet colours')
+  const a=fleet[0].root.userData,b=fleet[1].root.userData
+  a.flag.parent.visible=false
+  scene.updateMatrixWorld()
+  const hidden=[]
+  flags.prepare(fleet,{intersectsObject:()=>true},hidden)
+  assert.equal(batch.count,3)
+  assert.deepEqual(hidden,[a.sternFlag,b.flag,b.sternFlag])
+  assert.ok(fleet[2].root.userData.flag.visible)
+  for(const [i,m] of hidden.entries()){
+   const actual=m.matrixWorld.clone()
+   batch.getMatrixAt(i,actual)
+   assert.ok(actual.elements.every((n,k)=>Math.abs(n-m.matrixWorld.elements[k])<1e-5))
+   const p=batch.geometry.attributes.pennant
+   assert.ok(Math.abs(p.getX(i)-m.userData.flagWidth)<1e-5)
+   assert.equal(p.getY(i),Math.fround(m.userData.breeze.value))
+   const dye=m.geometry.attributes.color
+   assert.equal(batch.instanceColor.getX(i),dye.getX(0))
+   assert.equal(batch.instanceColor.getZ(i),dye.getZ(0))
+  }
+  flags.finish()
+  for(const m of hidden)m.visible=true
+  flags.prepare(fleet,{intersectsObject:()=>false},[])
+  assert.ok(!batch.visible&&batch.count===0)
  }finally{
   if(previous===undefined)delete globalThis.document
   else globalThis.document=previous

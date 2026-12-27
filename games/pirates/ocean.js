@@ -1,3 +1,4 @@
+import {prepareBattle} from './battle-shaders.js'
 import {taproom} from './tavern.js'
 import {harborKey,harborStream} from './harbor-stream.js'
 import {animateBanner,drawLandings} from './siege-view.js'
@@ -11,8 +12,8 @@ import {fallenCrew} from './fallen.js'
 import {rigging} from './rigging.js'
 import {renderReserve} from './reserve.js'
 import {createSea} from './sea.js'
-import {makeIsland,ramparts,refreshIsland,refreshRamparts} from './islands.js'
-import {makeShip,updateShip,ensignColor,deckObstacles,hullHalf} from './ship.js'
+import {makeIsland,ramparts,refreshIsland,refreshRamparts,frameIsland} from './islands.js'
+import {makeShip,updateShip,fleetColours,ensignColor,deckObstacles,hullHalf} from './ship.js'
 import {createMusketFX} from './musketfx.js'
 import {createTracers} from './tracers.js'
 import * as sailors from './crew.js'
@@ -78,10 +79,11 @@ function remove(group,obj,hulls){
 }
 export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})){
  const camera=new T.PerspectiveCamera(56,innerWidth/innerHeight,.06,2500)
- const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene,g)
+ const scene=new T.Scene(),sea=createSea(scene,renderer,g.ports),fx=createFX(scene,g,sea.coast)
  const salvage=salvageView(scene,sea),smallArms=createMusketFX(scene),tracers=createTracers(scene,g)
  const ropes=rigging(scene)
  const horizon=distantWatch(scene),stream=harborStream(),hulls=horizon.hulls
+ horizon.colours=fleetColours(scene)
  const models=new Map(),crew=new Map()
  const height=(x,z,time=g.t)=>sea.height(x,z,time,g.weather)
  const fallen=fallenCrew({height,splash:p=>g.emit?.('water',p,{x:0,y:-1,z:0},.52)})
@@ -89,6 +91,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
  let launch=null
  const ladder=boardingLadders()
  const shells=new T.InstancedMesh(new T.SphereGeometry(.24,7,5),new T.MeshBasicMaterial({color:0xffffff}),500)
+ shells.setColorAt(0,new T.Color())
  shells.frustumCulled=false;scene.add(shells)
  const lantern=new T.PointLight(0xffb656,0,13);scene.add(lantern)
  const ladderTurn=new T.Quaternion(),shotOrigin=new V(),shotAngle=new T.Quaternion()
@@ -106,6 +109,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   renderer.setSize(innerWidth,innerHeight,false)
  }
  size()
+ let finishBattle=prepareBattle(renderer,scene,camera)
  function model(o,id,key,create){
   let entry=models.get(id)
   if(entry&&(entry.key!==key||entry.obj!==o)){remove(entry.node,entry.obj,hulls);entry=null}
@@ -157,6 +161,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    if(a.boardClimb?.target)attended.add(a.boardClimb.target)
   }
   stream.begin(focus)
+  const towns=[]
   for(const p of g.ports){
    const d=dist(p,focus),id='p'+p.id,last=models.get(id)
    const previous=last?.node.userData.detail
@@ -173,6 +178,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    root.userData.detail=level
    root.position.set(p.x,0,p.z)
    refreshIsland(root,p)
+   if(level)towns.push(p)
    const wall=model(root.userData,'works'+p.id,'wall',()=>prepared?.wall||ramparts(p,level))
    wall.position.copy(root.position)
    refreshRamparts(wall,p)
@@ -431,6 +437,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
    camera.position.lerp(shotOrigin,weight)
    camera.quaternion.slerp(shotAngle,weight)
   }else lastVaultActor=null
+  for(const p of towns)frameIsland(models.get('p'+p.id).node,p,camera,renderer.domElement?.height)
   sea.update(camera,t,g.weather,g.day,near,!hero&&f.role==='citadel'?f:null,f,g.view?.flash!==false)
   salvage(camera,free?{x:free.x,z:free.z,deck:free.y||0}:focus,g)
   smallArms(g,dt,camera,hero)
@@ -449,6 +456,7 @@ export function world(canvas,g,renderer=new T.WebGLRenderer({canvas,antialias:tr
   if(optic&&crew.has(hero))crew.get(hero).visible=false
   firstPersonWeapon(camera,scene,c.first&&!ceremony&&!optic&&!climb&&!step&&!hero?.mount&&(!boat||hero.musket)?hero:null,t)
   fx.update(dt,t,near,camera)
+  if(finishBattle){finishBattle();finishBattle=null}
   drawFleet(renderer,scene,camera,visible,horizon,t,g.wind)
   stream.advance(visible.length>24?.8:1.25)
  }

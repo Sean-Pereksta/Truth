@@ -506,7 +506,10 @@ export function muzzle(group,out=new T.Vector3()){
 }
 export function watchLine(actor){
   const bones=activeRig(actor).bones
-  const tip=muzzle(actor),stock=bones[16].getWorldPosition(new T.Vector3())
+  // Reading the barrel tip also updates the stock directly above it.
+  const tip=muzzle(actor),stock=new T.Vector3()
+  if(actor.userData.weaponMuzzle)bones[16].getWorldPosition(stock)
+  else stock.setFromMatrixPosition(bones[16].matrixWorld)
   return {tip,dir:tip.clone().sub(stock).normalize()}
 }
 // Two-link inverse kinematics in the space of the shirt. Keep both hands on
@@ -1280,20 +1283,19 @@ function advance(m,s,dt,time,batched=false){
   const goal=changing?landing(s,dir):target;
   if(m.returning&&!m.path)m.path=pathTo(s,m.level,p,goal)||[];
   const next=m.path?.[0]||goal;
-  const dx=next.x-p.x,dz=next.z-p.z,d=Math.hypot(dx,dz);
-  let moving=false;
+  const dx=next.x-p.x,dz=next.z-p.z,d=Math.sqrt(dx*dx+dz*dz);
+  let moving=false,yaw=actor.rotation.y;
   if(d>.02){
     const k=Math.min(1,dt*(target.hole?5.1:3.5)/d);
     p.x+=dx*k;p.z+=dz*k;
     if(k===1&&m.path?.length)m.path.shift();
-    actor.rotation.y=Math.atan2(-dx,-dz);moving=true;
+    yaw=Math.atan2(-dx,-dz);moving=true;
   }else if(m.path?.length>1){
     m.path.shift();moving=true;
   }else if(changing){
     m.stair={dir,progress:0};moving=true;
   }else{
-    m.returning=false;m.path=null;
-    actor.rotation.y=target.yaw;
+    m.returning=false;m.path=null;yaw=target.yaw;
   }
   m.onPost=!moving;
   m.ready=!moving&&target.action==='musket';
@@ -1303,11 +1305,12 @@ function advance(m,s,dt,time,batched=false){
     const age=m.volley==null?Infinity:time-m.volley;
     const cycle=watchCycle(m);
     if(age<cycle||time<m.cue.until){
-      actor.rotation.y=m.cue.yaw;pitch=m.cue.pitch;
+      yaw=m.cue.yaw;pitch=m.cue.pitch;
       action=age<.4?'fire':age<cycle?'reload':'aim';
       phase=age<.4?age/.4:age<cycle?(age-.4)/(cycle-.4):0;
     }else{m.cue=null;m.volley=null}
   }
+  if(actor.rotation.y!==yaw)actor.rotation.y=yaw
   if(!moving&&target.gun){
     const status=s.batteries?.[target.gun.id]
     action='swab'

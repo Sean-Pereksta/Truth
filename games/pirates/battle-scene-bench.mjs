@@ -56,8 +56,11 @@ g.emit=w.burst
 const arms=firearms(g,w,c,w.burst,quiet,quiet)
 const guns=createOrdnance(g,c,w.burst,quiet)
 const samples=[]
-let peakBalls=0,peakTargets=0
+let peakBalls=0,peakTargets=0,firstMs=0,worstMs=0,firstRigs=0
 for(let i=0;i<240;i++){
+ // Drawing a new hull or skeleton also consumes random UUIDs. Start
+ // each physics tick on the same stream when comparing renderers.
+ seed=(71237+Math.imul(7919,i))>>>0
  const start=performance.now()
  arms.prepare(null,null)
  guns.update(null,dt,null)
@@ -66,11 +69,17 @@ for(let i=0;i<240;i++){
  const draw=performance.now()
  w.draw(dt,c,[])
  const end=performance.now()
+ if(!i){
+  firstMs=+(end-start).toFixed(2)
+  for(const s of g.ships)s.view?.traverse(m=>{if(m.isSkinnedMesh)firstRigs++})
+ }
+ if(i>=30)worstMs=Math.max(worstMs,end-start)
  if(i>=30)samples.push([end-start,draw-start,end-draw,meshes,skinned,powder,batteries])
  peakBalls=Math.max(peakBalls,g.balls?.length||0)
  peakTargets=Math.max(peakTargets,g.ships.reduce((n,s)=>n+watchTargets(s).length,0))
 }
 console.log({ships:event.count,crew:event.crew,peakBalls,peakTargets,frames:samples.length})
+console.log({firstMs,firstRigs,worstMs:+worstMs.toFixed(3)})
 const summary={}
 for(const [i,name] of ['cpuMs','simulationMs','sceneMs','meshes','skinned','powder','batteries'].entries()){
  const x=samples.map(s=>s[i]).sort((a,b)=>a-b)

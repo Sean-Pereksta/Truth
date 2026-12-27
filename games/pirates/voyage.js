@@ -63,7 +63,7 @@ const names='Vesper|Golden Hour|Rosalind|Lantern|Belladonna|Tern|Black Pearl Div
 export const ammo=['Round','Chain','Grape','Heated','Heavy','Shell','Bar','Piercing','Mortar','Canister','Shrapnel']
 export const castTime=.48
 export const orders=['Battle','Sail','Repair','Board','Pumps']
-export const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+export const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n)),dist=(a,b)=>Math.sqrt((a.x-b.x)**2+(a.z-b.z)**2)
 export const bearing=(a,b)=>Math.atan2(a.x-b.x,a.z-b.z),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 export function local(s,b){let dx=b.x-s.x,dz=b.z-s.z,c=Math.cos(s.a),n=Math.sin(s.a);return {x:c*dx-n*dz,z:n*dx+c*dz}}
 export function point(s,x,z){return {x:s.x+x*Math.cos(s.a)+z*Math.sin(s.a),z:s.z+z*Math.cos(s.a)-x*Math.sin(s.a)}}

@@ -1,5 +1,5 @@
 import {chestHeight,headHeight,shotHeight,lowered,stability} from './stance.js'
-import {approach,seatAim,shipFrame,reportRail} from './boat-aim.js'
+import {approach,seatAim,reportRail} from './boat-aim.js'
 import {safeLane} from './fire-lane.js'
 import {roleName,stationMessage} from './watch-bill.js'
 import {wetAt,surface as waveSurface} from './swell.js'
@@ -300,10 +300,12 @@ export function firearms(g,w,c,fx,melee,note){
    bounds.x1=m[12]-dx;bounds.x2=m[12]+dx;bounds.z1=m[14]-dz;bounds.z2=m[14]+dz
    cover.push(hull)
    const foe=enemy(g,own,s)
+   hull.first=targets.length
    for(const u of watchTargets(s,watchRows,watchCache)){
     add(u,s,foe,true)
     if(u.specialist||u.musket)watched.add(s)
    }
+   hull.end=targets.length
    if(s.holes?.length&&!s.detached&&s!==f?.host&&s!==f?.opponent)exposedGuns(s,foe,add)
   }
   seen.clear()
@@ -656,12 +658,16 @@ export function firearms(g,w,c,fx,melee,note){
   }
  }
  function battlefield(s){
-  const deck=[],guns=[]
+  const deck=[],guns=[],{left,right,near,far,inverse}=hulls.get(s)
   // Watchmen are contiguous in the original contact list. Check each
   // owner's allegiance once per run and preserve all tie breaks.
   let owner,opposed
   for(const v of targets){
    if(v.dead||v.enclosed&&s!==v.host)continue
+   // A ship's whole line shares this conservative rectangle. The exact
+   // range and line of sight are still checked for each individual shot.
+   const {x,z}=v.feet
+   if(x<left||x>right||z<near||z>far)continue
    if(v.owner!==owner){owner=v.owner;opposed=owner&&enemy(g,s,owner)}
    if(opposed)deck.push(v)
   }
@@ -670,7 +676,7 @@ export function firearms(g,w,c,fx,melee,note){
   const priority=ordered&&guns.some(v=>v.host.id===s.orderTarget)?s.orderTarget:null
   const launches=approach(g,s),repel=launches&&(s.soldierOrder==='boats'||s.defense==='repel'||launches.near<48)
   if(repel)repelWatch(s,launches.side,g.t)
-  return {deck,guns,claims:new Map(),focus:null,priority,launches,repel,frame:launches?.inverse||shipFrame(s)}
+  return {deck,guns,claims:new Map(),focus:null,priority,launches,repel,frame:launches?.inverse||inverse}
  }
  function cluster(v){
   if(v.cluster!=null)return v.cluster
@@ -715,10 +721,9 @@ export function firearms(g,w,c,fx,melee,note){
   if(!firstBlock(cover,from,low))return low
  }
  const alternatives=[]
- function deckTarget(t,field,skill,last){
+ function deckTarget(t,field,from,last){
   let best=Infinity,victim,point
-  const from=worldPoint(t.host,t.unit,1.46)
-  const range=t.unit.specialist?skill.range:83
+  const range=t.range
   const order=t.host.soldierOrder,officers=order==='officers'||t.unit.role?.sniper
   const spread=t.unit.role?.blast||t.unit.role?.pellets
   const repel=t.host.defense==='repel',gunship=t.host.role==='gunship'
@@ -768,9 +773,9 @@ export function firearms(g,w,c,fx,melee,note){
   }
  }
  const localShooter=new V()
- function gunTarget(t,field,skill,last){
+ function gunTarget(t,field,from,last){
   let best=Infinity,target
-  const from=worldPoint(t.host,t.unit,1.46)
+  const skill=t.skill
   for(const {host:s,inverse} of field.guns){
    if(field.priority!=null&&s.id!==field.priority)continue
    const p=localShooter.copy(t.feet).applyMatrix4(inverse),side=p.x<0?-1:1
@@ -797,10 +802,10 @@ export function firearms(g,w,c,fx,melee,note){
  // Keep a ship's entire firing line together for focus and shared claims.
  // Offset different ships in a crowded engagement so a fleet doesn't
  // perform every sight trace, trigger solve and reload on a single tick.
- const nextLook=new WeakMap(),due=new Set(),scanPeriod=.16
+ const nextLook=new WeakMap(),due=[],scanPeriod=.16
  function volley(){
   if(!hero?.launch&&!fight?.solo&&(!g.engaged&&!g.cuttings?.length||g.t<6||g.dock!=null))return
-  due.clear()
+  due.length=0
   for(const s of watched){
    if(g.controlsShip&&!g.controlsShip(s))continue
    let next=nextLook.get(s)
@@ -811,33 +816,41 @@ export function firearms(g,w,c,fx,melee,note){
     nextLook.set(s,next)
    }
    if(g.t<next)continue
-   due.add(s)
    // Preserve phase across fractional steps. After a pause, do one
    // current scan and skip expired slots rather than replaying a backlog.
    // In a skirmish keep the actual time between aims, including a
    // fractional frame, so lead on fast launches stays in sync.
    nextLook.set(s,watched.size<6?g.t+scanPeriod:
     next+scanPeriod*(1+Math.floor((g.t-next)/scanPeriod)))
-  }
-  if(!due.size)return
-  const fields=new Map()
-  for(const t of targets){
-   const u=t.unit,s=t.host
-   if(!t.watch||!due.has(s))continue
-   if(!u.musket||u.reloading||t.dead){aiming.delete(u.actor);continue}
-   if(g.t<s.disruptedUntil||s.musketOrder==='Hold'||s.soldierOrder==='hold'||s.soldierOrder==='cover'){aiming.delete(u.actor);continue}
-   let field=fields.get(s)
-   if(!field){
-    if(!fields.size)firingContacts()
-    field=battlefield(s);fields.set(s,field)
+   const hold=g.t<s.disruptedUntil||s.musketOrder==='Hold'||s.soldierOrder==='hold'||s.soldierOrder==='cover'
+   const row=hulls.get(s)
+   row.left=row.near=Infinity;row.right=row.far=-Infinity
+   // Contacts are contiguous by ship in prepare(). Visit just the watches
+   // whose scan is due, retaining ship and station order for focus fire.
+   for(let i=row.first;i<row.end;i++){
+    const t=targets[i],u=t.unit
+    if(hold||!u.musket||u.reloading||t.dead){aiming.delete(u.actor);continue}
+    const skill=t.skill=marksProfile(s,u)
+    const r=t.range=u.specialist?skill.range:83
+    const {x,z}=t.feet
+    row.left=Math.min(row.left,x-r);row.right=Math.max(row.right,x+r)
+    row.near=Math.min(row.near,z-r);row.far=Math.max(row.far,z+r)
+    due.push(t)
    }
+  }
+  if(!due.length)return
+  firingContacts()
+  let field,previous
+  for(const t of due){
+   const {unit:u,host:s,skill}=t
+   if(s!==previous){field=battlefield(s);previous=s}
    const ports=s.defense!=='repel'&&(s.musketOrder==='Ports'||u.role?.sniper&&s.soldierOrder!=='officers')
-   const prior=aiming.get(u.actor),skill=marksProfile(s,u)
+   const prior=aiming.get(u.actor),from=worldPoint(s,u,1.46)
    const last=prior?.epoch===s.fireEpoch?prior:null
-   const towards=field.launches&&seatAim(g,s,field.launches,worldPoint(s,u,1.46),
-    Math.sign(u.x),u.specialist?skill.range:83,last,ballSpeed,.79+.21*skill.lead)
-   const aim=field.repel&&towards||(ports?gunTarget(t,field,skill,last)||deckTarget(t,field,skill,last):
-    deckTarget(t,field,skill,last)||gunTarget(t,field,skill,last))||towards
+   const towards=field.launches&&seatAim(g,s,field.launches,from,
+    Math.sign(u.x),t.range,last,ballSpeed,.79+.21*skill.lead)
+   const aim=field.repel&&towards||(ports?gunTarget(t,field,from,last)||deckTarget(t,field,from,last):
+    deckTarget(t,field,from,last)||gunTarget(t,field,from,last))||towards
    if(!aim){aiming.delete(u.actor);continue}
    const p=aim.point,d=t.feet.distanceTo(p)
    const lead=aim.host===hero?.launch?(.75+.25*skill.lead):skill.lead

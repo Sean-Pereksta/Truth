@@ -59,18 +59,21 @@ test('A culled ship keeps its rolling hit frame and returns on the next camera t
  root.rotation.set(.14,.8,-.2)
  draw()
  assert.equal(root.userData.detailTick,undefined)
-  assert.equal(root.matrixWorld.elements[14],300)
+ assert.equal(root.matrixWorld.elements[14],300)
  assert.equal(child.matrixWorld.elements[14],0)
  const local=new Vector3(2,4,1)
  const hit=deckLocal(s,local.clone().applyMatrix4(root.matrix))
  assert.ok(local.distanceTo(hit)<1e-9)
  assert.equal(scene.getObjectByName('Distant sailors').count,0)
+ assert.equal(scene.getObjectByName('Distant sailors').visible,false)
  camera.rotation.y=Math.PI
  draw()
  assert.deepEqual(shown,[false,true])
-  assert.equal(root.userData.detailTick,8)
+ assert.equal(root.userData.detailTick,8)
  assert.equal(child.matrixWorld.elements[14],300)
  assert.ok(scene.getObjectByName('Distant sailors').count>0)
+ assert.equal(scene.getObjectByName('Distant sailors').visible,true)
+ assert.equal(scene.getObjectByName('Distant rowers').visible,false)
 })
 
 test('Batched ship faces retain the lighting normals of the original triangles',()=>{

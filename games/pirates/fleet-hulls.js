@@ -12,6 +12,15 @@ export function privateGeometry(mesh){
  return mesh.geometry
 }
 
+// Changing a material between ordinary and instanced meshes makes
+// Three reconsider its shader and uniform bindings for every switch.
+// Keep one matching instance variant per immutable surface.
+const paints=new WeakMap()
+function instanced(material){
+ let copy=paints.get(material)
+ if(!copy){copy=material.clone();paints.set(material,copy)}
+ return copy
+}
 export function fleetHulls(scene){
  const stock=new Map(),leases=new WeakMap(),pending=[]
  const sphere=new T.Sphere()
@@ -76,7 +85,7 @@ export function fleetHulls(scene){
    if(!mesh||visible.length>mesh.instanceMatrix.count){
     if(mesh){mesh.removeFromParent();mesh.dispose()}
     const capacity=Math.max(4,2**Math.ceil(Math.log2(visible.length)))
-    mesh=piece.batch=new T.InstancedMesh(geometry,material,capacity)
+    mesh=piece.batch=new T.InstancedMesh(geometry,instanced(material),capacity)
     mesh.name='Fleet hulls'
     mesh.receiveShadow=true;mesh.frustumCulled=false
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)

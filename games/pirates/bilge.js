@@ -25,6 +25,11 @@ function surface(s,half){
  geometry.setAttribute('position',new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage))
  geometry.setAttribute('uv',new T.BufferAttribute(uv,2).setUsage(T.DynamicDrawUsage))
  geometry.boundingSphere=new T.Sphere(new T.Vector3(0,s.deck*.5,0),s.length*.7)
+ const m=new T.Mesh(geometry,bilgeMaterial())
+ m.renderOrder=3;m.name='Flooded gun decks'
+ return m
+}
+export function bilgeMaterial(){
  const material=new T.ShaderMaterial({
   uniforms:{clock:{value:0}},
   transparent:true,depthWrite:false,side:T.DoubleSide,
@@ -65,9 +70,7 @@ function surface(s,half){
    }`
  })
  material.forceSinglePass=true
- const m=new T.Mesh(geometry,material)
- m.renderOrder=3;m.name='Flooded gun decks'
- return m
+ return material
 }
 
 export function waterDepth(s,index){

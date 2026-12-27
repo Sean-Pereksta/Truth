@@ -530,16 +530,19 @@ function windFlag(m){
  m.material.customProgramCacheKey=()=>key+'-flag'
  m.material.onBeforeCompile=(shader,renderer)=>{
   paint.call(m.material,shader,renderer)
-  shader.uniforms.pennantTime=clock
-  shader.vertexShader='uniform float pennantTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  const fleet=m.isInstancedMesh
+  if(!fleet)shader.uniforms.pennantTime=clock
+  const input=fleet?'attribute vec2 pennant;\n':'uniform float pennantTime;\n'
+  shader.vertexShader=input+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
-   float fl=pennantTime*4.3-position.z*1.98;
-   transformed.x+=position.z*(.097*sin(fl)+.018*sin(fl*2.1-.16*position.y));
-   transformed.y+=position.z*(.041*sin(fl*.82)+.014*cos(fl*1.29)-.028);`)
+   ${fleet?'transformed*=pennant.x;float pennantTime=pennant.y;':''}
+   float fl=pennantTime*4.3-transformed.z*1.98;
+   transformed.x+=transformed.z*(.097*sin(fl)+.018*sin(fl*2.1-.16*transformed.y));
+   transformed.y+=transformed.z*(.041*sin(fl*.82)+.014*cos(fl*1.29)-.028);`)
  }
  m.userData.breeze=clock
 }
-function hoist(group,x,y,z,width,ensign,s){
+function hoist(group,x,y,z,width,ensign,s,instances=0){
   const cloth=batch(),height=width*.475;
   const n=24
   for(let j=0;j<n;j++){
@@ -548,9 +551,10 @@ function hoist(group,x,y,z,width,ensign,s){
     const left=tail(j/n)*height,right=tail((j+1)/n)*height;
     cloth.quad([0,-left,a],[0,-right,b],[0,right-height,b],[0,left-height,a],ensign,1/n,-1,j/n,1);
   }
-  const m=cloth.mesh(group,heraldry(s),false);
+  const m=cloth.mesh(group,heraldry(s),false,{},instances);
   if(s.kind<19||!s.prizeOnly){
     // A gold lozenge painted into the flag itself. It folds with the cloth.
+    m.userData.flagWidth=width
     m.material.map=canvas;
     m.material.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
@@ -568,6 +572,44 @@ function hoist(group,x,y,z,width,ensign,s){
   m.userData.top=y;m.userData.tint=m.userData.normalTint=ensign;
   m.userData.edges=m.geometry.attributes.position.array.slice()
   return m;
+}
+// A single cut of cloth can carry the ordinary fleet's colours. The
+// individual rig still moves the flag, lowers it and changes allegiance.
+// Leave special crests, close flags and falling wreckage on their own rigs.
+export function fleetColours(scene){
+  surfaces()
+  const capacity=512,mesh=hoist(scene,0,0,0,1,0xffffff,{kind:0},capacity)
+  const data=new T.InstancedBufferAttribute(new Float32Array(capacity*2),2)
+  windFlag(mesh)
+  mesh.name='Fleet colours';mesh.frustumCulled=false;mesh.visible=false
+  mesh.geometry.setAttribute('pennant',data)
+  mesh.setColorAt(0,new T.Color())
+  for(const attr of [mesh.instanceMatrix,mesh.instanceColor,data])attr.setUsage(T.DynamicDrawUsage)
+  function add(m,view,hidden){
+    if(!m?.visible||!m.parent?.visible||!m.userData.flagWidth||mesh.count>=capacity)return
+    if(!view.intersectsObject(m))return
+    const i=mesh.count++
+    mesh.setMatrixAt(i,m.matrixWorld)
+    mesh.setColorAt(i,color(m.userData.tint))
+    data.setXY(i,m.userData.flagWidth,m.userData.breeze.value)
+    m.visible=false;hidden.push(m)
+  }
+  function prepare(visible,view,hidden){
+    mesh.count=0
+    for(const {root,s} of visible){
+      const d=root.userData
+      if(d.detail!==1||!root.visible||d.wreck||s.sinking)continue
+      add(d.flag,view,hidden)
+      add(d.sternFlag,view,hidden)
+    }
+    if(!mesh.count)return
+    for(const attr of [mesh.instanceMatrix,mesh.instanceColor,data]){
+      attr.clearUpdateRanges();attr.addUpdateRange(0,attr.itemSize*mesh.count)
+      attr.needsUpdate=true
+    }
+    mesh.visible=true
+  }
+  return {prepare,finish(){mesh.visible=false}}
 }
 function runHalyard(m,lower,tint,drop){
   const {top,normalTint}=m.userData
@@ -1014,6 +1056,7 @@ function buildHull(group,s,detail,half){
         guns.rod(axis(.8),axis(.802),.226,0x788394,.147,close?16:10);
         guns.rod(axis(.802),axis(.803),.147,0x090c16,.001,close?16:10);
         if(close){
+          const exteriorEnd=guns.count()
           for(const [a,r] of [[-1.78,.284],[-1.53,.277],[-1.17,.263],[-.66,.245],[.38,.212]]){
             guns.rod(axis(a),axis(a+.054),r,0x253340,r,14)
             guns.rod(axis(a+.054),axis(a+.074),r,0x727c89,r,14)
@@ -1038,7 +1081,7 @@ function buildHull(group,s,detail,half){
               guns.rod(at(.348,.683),at(.384,.683),.038,brass,.001,7)
             }
           }
-          segments.push({id:[side,level,k].join('/'),first,tubeEnd,end:guns.count(),x,y});
+          segments.push({id:[side,level,k].join('/'),first,exteriorEnd,tubeEnd,end:guns.count(),x,y});
         }
       }
       cuts.sort((a,b)=>a-b);
@@ -2015,6 +2058,8 @@ function tornFrames(part,s,side,detail){
   frame.name='Broken frames';frame.castShadow=!!detail;
 }
 function breakApart(group,s){
+  // A cut exposes the gun room, even after an overhead camera pass.
+  for(const {bank} of group.userData.guns||[])bank?.geometry.setDrawRange(0,Infinity)
   const bow=new T.Group(),stern=new T.Group(),meshes=[];
   const flood=group.userData.bilge
   if(flood){
@@ -2174,6 +2219,14 @@ export function updateShip(group,s,time,wind,aim=null){
           for(let i=seg.first;i<seg.end;i++)attr.array[i*3]+=offset;
         }
       }
+      // A single aiming change should not resend a first rate's
+      // entire battery. Include any pending edits from a culled frame.
+      const range=attr.updateRanges[0],start=3*seg.first,end=3*seg.end
+      if(range){
+        const last=max(end,range.start+range.count)
+        range.start=min(start,range.start)
+        range.count=last-range.start
+      }else attr.addUpdateRange(start,end-start)
       attr.needsUpdate=true;
     }
   }

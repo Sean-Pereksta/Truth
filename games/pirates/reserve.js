@@ -85,6 +85,7 @@ export function reserveHands(s){
  // Bake a relaxed pose once, discarding stowed props and skin weights.
  // The shader shifts each person's gaze and shoulders independently.
 const clock={value:0},impact={value:new T.Vector4(0,0,0,-50)},cloth=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+export {cloth as reserveCloth}
 cloth.userData.shared=true
 cloth.onBeforeCompile=program=>{
  program.uniforms.watchTime=clock
