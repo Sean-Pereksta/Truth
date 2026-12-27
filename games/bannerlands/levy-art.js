@@ -298,7 +298,10 @@ export class LevyRenderer{
     // through both wear thresholds at once. Reuse clean poses while flames
     // cover the cloth instead of reading and tinting each wear level anew.
     const aflame=u.hp>0&&(u.dragonPanicUntil>g.time||u.dragonBurnUntil>g.time||u.hit>0&&g.dragonBurns?.has(u.id));
-    let frame=levyPose(u,g,moving,windup,phase,reduced&&renderer.directionalDisplayScale<.9||aflame&&renderer.compactFire);
+    // Slow pikes take over a second per stride. Dropping alternate poses at
+    // battle zoom makes every file appear to hop, even at a steady speed.
+    const distant=renderer.directionalDisplayScale<(moving ? .54 : .9);
+    let frame=levyPose(u,g,moving,windup,phase,reduced&&distant||aflame&&renderer.compactFire);
     // At headings only present on the finer grid, a breathing cycle would
     // turn a stationary soldier back and forth for no change of orders.
     if((motion?.step&1)&&(frame===BREATHE||frame===LOOK))frame=IDLE;

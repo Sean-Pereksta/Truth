@@ -170,7 +170,18 @@ try{
         bitmap.close();
         decoded.push({name,pixels:width*height,different});
       }
-      comparison={prepared,sprites:packed.length,identical,changed,maxDelta,decoded};
+      // Slow pikes must keep every footfall at the crowded-field zoom.
+      const marcher={id:7,type:'winter_pikeman',hp:100,maxHp:100,team:0,order:{mode:'advance'}};
+      const savedScale=r.directionalDisplayScale;
+      r.directionalDisplayScale=.82;
+      await r.levies.request('winter2').ready;
+      const gait=new Set();
+      for(let i=0;i<8;i++){
+        const sprite=r.levies.prepare(r,marcher,g,'#77ccff',{x:1,y:0},true,0,i*Math.PI/4+.01,{row:0,step:0},'wolf');
+        gait.add(sprite.f.key);
+      }
+      r.directionalDisplayScale=savedScale;
+      comparison={prepared,sprites:packed.length,identical,changed,maxDelta,decoded,marchPoses:gait.size};
     }
     const gl=document.createElement('canvas').getContext('webgl'),ext=gl?.getExtension('WEBGL_debug_renderer_info');
     return {comparison,seed:44277,viewport:[1280,800],quality:focusDragon?'mobile':'auto',browser:navigator.userAgent,
@@ -185,6 +196,7 @@ try{
     await fs.writeFile(picture,Buffer.from(png,'base64'));
   }
   if(config.verifyRanks){
+    assert.equal(result.comparison.marchPoses,8,'A slow advance needs all eight walking poses');
     assert.ok(result.comparison.prepared>100,'Choose a packed scene at field zoom');
     assert.equal(result.comparison.identical,true,JSON.stringify(result.comparison));
     assert.equal(result.comparison.changed,0,JSON.stringify(result.comparison));

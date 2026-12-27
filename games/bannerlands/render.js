@@ -2444,7 +2444,7 @@ export class Renderer{
     if(this.bridgeArtwork?.spanReady)this.bridgeArtwork.queueParapets(items,visibleTroops,g);
     items.sort((a,b)=>a.depth-b.depth||a.kind-b.kind);
     const smoothing=c.imageSmoothingEnabled;
-    if(lowDetail&&this.directionalDisplayScale<1)c.imageSmoothingEnabled=false;
+    if(lowDetail&&this.directionalDisplayScale<.54)c.imageSmoothingEnabled=false;
     // Preserve contact points, facing and weapon timing. Ease back the
     // painted footprint as a full army fills the viewport. Use only
     // visible troops, and always show original proportions up close.
