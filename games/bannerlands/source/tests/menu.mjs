@@ -73,8 +73,8 @@ test('Fog of War is an explicit campaign setting with visible instructions and d
   const campaign=html.match(/<section id="menuCampaignPanel"[\s\S]*?<\/section>/)?.[0];assert.ok(campaign);
   const label=campaign.match(/<label for="fogSelect"[^>]*>([\s\S]*?)<\/label>/)?.[1];assert.ok(label,'Fog must be labeled in the campaign setup, outside optional details.');
   assert.match(label,/<strong>Fog of War<\/strong>/);
-  assert.match(label,/<option value="off" selected>Off · full map<\/option>/);
-  assert.match(label,/<option value="on">On · scouting<\/option>/);
+  assert.match(label,/<option value="off">Off · full map<\/option>/);
+  assert.match(label,/<option value="on" selected>On · scouting<\/option>/);
   assert.match(label,/aria-describedby="fogHelp"/);
   assert.match(label,/<small id="fogHelp">[^<]*enemy armies[^<]*last-seen buildings[^<]*rivals use the same rules\./);
   assert.doesNotMatch(label,/\bhidden\b/);

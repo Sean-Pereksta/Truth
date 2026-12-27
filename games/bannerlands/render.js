@@ -1,5 +1,6 @@
 import {FORMATION_SPACING,marchSlot,marchColumns} from './formation-placement.js';
 import {farmGround,farmMill,farmMap,installFarmArt} from './farm-art.js';
+import {forestDepth} from './lands.js';
 import {farmFootprint} from './farms.js';
 import {FLAG_PERKS} from './flag-economy.js';
 import {loadPortraitAtlas} from './portrait-atlas.js';
@@ -1084,15 +1085,15 @@ export class Renderer{
     // Keep the painted crowns distinct in the isometric view. This index
     // lives only during map preparation. Soldiers still use the cover grid.
     const crowns=new Map();
-    function plant(x,y,variant,scale){
+    function plant(x,y,variant,scale,dense){
       const p=iso(x,y),broad=variant%3===0;
-      const width=(broad?23:17)*scale;
+      const width=(broad?23:17)*scale*(dense?.78:1);
       const cx=Math.floor(p.x/64),cy=Math.floor(p.y/64);
       for(let j=cy-1;j<=cy+1;j++)for(let i=cx-1;i<=cx+1;i++){
         const neighbors=crowns.get(j*65536+i);
         if(!neighbors)continue;
         for(const q of neighbors){
-          if(((q.x-p.x)/(q.width+width))**2+((q.y-p.y)/34)**2<1)return false;
+          if(((q.x-p.x)/(q.width+width))**2+((q.y-p.y)/(dense?25:34))**2<1)return false;
         }
       }
       const key=cy*65536+cx;
@@ -1110,15 +1111,22 @@ export class Renderer{
         continue;
       }
       if(t.terrain==='forest'){
-        if(r>.17){
+        const dense=forestDepth(g,t)===2;
+        if(dense)miniData.data.set([28,51,34],i);
+        if(dense||r>.17){
           // Group oak and pine by grove. The forest floor still shows the
           // exact cover boundary, including the gaps between painted crowns.
           const grove=hash(Math.floor(t.x/4),Math.floor(t.y/4)),oak=river?grove>.28:grove>.86;
           const variant=river||highland?(oak?(r>.6?3:0):r>.6?1:2):Math.floor(r*6);
           const x=t.x+.18+hash(t.x*2,t.y)*.64,y=t.y+.15+hash(t.x,t.y*3)*.68;
-          const scale=.87+grove*.12+hash(t.x*3,t.y)*.19;
-          if(!farmFootprint(g,x,y,true)&&plant(x,y,variant,scale))
-            this.decor.push({x,y,kind:'tree',variant,scale});
+          const scale=.87+grove*.12+hash(t.x*3,t.y)*.19+(dense?.055:0);
+          if(!farmFootprint(g,x,y,true)&&plant(x,y,variant,scale,dense))
+            this.decor.push({x,y,kind:'tree',variant,scale,dense});
+          else if(dense){
+            const bx=t.x+1-(x-t.x),by=t.y+1-(y-t.y);
+            if(!farmFootprint(g,bx,by,true)&&plant(bx,by,2,.96,true))
+              this.decor.push({x:bx,y:by,kind:'tree',variant:2,scale:.96,dense});
+          }
         }
       }else if(t.terrain==='hill'){
         if(r>(crags ? .87 : .58))this.decor.push({x:t.x+.2,y:t.y+.15,kind:'rock',variant:Math.floor(r*3),scale:.48+r*.45});

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {Game} from '../../core.js';
+import {forestDepth} from '../../lands.js';
+import {snapshotWorld} from '../../multiplayer/snapshot.js';
 import {WarVision} from '../../vision.js';
 
 let cases=0;
@@ -12,6 +14,37 @@ function fixture(config={}){
   g.navigation.invalidate();g.hash.rebuild(g.units);g.vision=new WarVision(g);return g;
 }
 const refresh=g=>{g.hash.rebuild(g.units);g.vision.update(true);};
+
+test('Woodland ambushes work against a player or a bot and firing reveals only a location',()=>{
+  for(const team of [0,1]){
+    const g=fixture(),shooter=g.addUnit(team,'archer',24.5,20.5),victim=g.addUnit(1-team,'archer',21.5,20.5);
+    assert.equal(g.isHuman(1),false);
+    refresh(g);
+    assert.ok(g.isVisibleTo(victim.team,shooter));
+    const tile=g.tileAt(shooter.x,shooter.y);
+    tile.terrain='forest';refresh(g);
+    assert.equal(forestDepth(g,tile),1);
+    assert.ok(g.isVisibleTo(victim.team,shooter),'Sparse trees still allow a three-tile sighting');
+    victim.x=20.5;refresh(g);assert.ok(!g.isVisibleTo(victim.team,shooter));
+    victim.x=21.5;
+    for(let y=19;y<=21;y++)for(let x=23;x<=26;x++)g.tileAt(x,y).terrain='forest';
+    refresh(g);
+    assert.equal(forestDepth(g,tile),2);
+    assert.ok(g.isVisibleTo(team,victim));assert.ok(!g.isVisibleTo(victim.team,shooter));
+    assert.ok(!g.knownUnits(victim.team).includes(shooter));
+    assert.equal(g.findTarget(victim),null);
+    assert.equal(g.attackTarget([victim.id],shooter.id).ok,false);
+    assert.ok(!snapshotWorld(g,victim.team,{initial:true}).units.some(u=>u.id===shooter.id));
+    g.attack(shooter,victim);assert.equal(g.projectiles.length,1);g.time=.25;g.vision.update();
+    assert.ok(g.isVisibleTo(victim.team,shooter));assert.ok(!g.isVisibleTo(2,shooter));
+    assert.equal(g.attackTarget([victim.id],shooter.id).ok,true);
+    shooter.x=25.5;g.time=.5;g.vision.update();
+    assert.ok(g.isVisibleTo(victim.team,tile));assert.ok(!g.isVisibleTo(victim.team,shooter));
+    g.updateUnits(.01);assert.equal(victim.target,null);
+    g.time=2;g.vision.update();assert.ok(!g.isVisibleTo(victim.team,tile));
+    victim.x=23.5;victim.y=20.5;refresh(g);assert.ok(g.isVisibleTo(victim.team,shooter));
+  }
+});
 
 test('Fog is optional and disabled games retain complete combat and structure knowledge',()=>{
   const g=fixture({fogOfWar:false}),u=g.addUnit(1,'infantry',70.5,70.5),b=g.addBuilding(1,'keep',75.5,75.5);

@@ -11,7 +11,8 @@ import {unitPresentationMix} from './local-presentation.js';
 import {Renderer,worldToScreen,screenToWorld} from './render.js';
 import {BattleAudio} from './battle-audio.js';
 import {readSoundSettings,wireSoundSettings} from './sound-settings.js';
-import {LAND_MAPS,isPassableTile,tileTravelCost} from './lands.js';
+import {loadMaterials} from './materials.js';
+import {LAND_MAPS,isPassableTile,tileTravelCost,forestDepth} from './lands.js';
 import {regimentForHouse,regimentRequiredBuilding,trebuchetOrderLocked} from './regiments.js';
 import {createBattleHud} from './hud.js';
 import {createFortPanel} from './fortification-ui.js';
@@ -295,7 +296,10 @@ function terrainDescription(t){
  if(t.feature==='ford')return label+' · slow crossing · exposed troops';
  if(t.feature==='pass')return label+' · the route through impassable peaks';
  if(t.feature==='road')return label+' · faster march · all houses';
- if(t.terrain==='forest')return label+' · 25% cover against arrows and bolts · slower march';
+ if(t.terrain==='forest'){
+   const deep=forestDepth(game,t)===2;
+   return (deep?'Dense forest':'Forest')+(game.config?.fogOfWar?(deep?' · 35% sight into cover':' · 60% sight into cover'):'')+' · 25% missile cover · slower march';
+ }
  if(t.terrain==='hill')return label+' · archers gain 0.6 range · slower climb';
  const foot=tileTravelCost(t,'infantry'),horse=tileTravelCost(t,'cavalry');return label+(horse>foot+.1?' · cavalry moves slower':' · passable');
 }
@@ -1775,6 +1779,7 @@ async function boot(){
    renderer.loadDirectionalSheets(game,'assets/dragon/dragon-flight.webp'),
    renderer.loadDragonArt('assets/dragon/dragonspire.webp','assets/dragon/dragon-icon.webp','assets/dragon/fire-breath.webp'),
    renderer.loadStructures('assets/structures-atlas.png'),
+   loadMaterials('assets/world/materials.webp'),
    renderer.loadCityArt('assets/world/cities.webp'),
    renderer.loadBattleEffects('assets/world/impacts.webp'),
    renderer.loadTerrain('assets/ground-textures.png','assets/terrain-props.png'),

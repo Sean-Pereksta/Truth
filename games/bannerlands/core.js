@@ -1771,6 +1771,7 @@ export class Game {
     if(u.type==='hero'&&d.ranged){const dx=target.x-u.x,dy=target.y-u.y,l=Math.hypot(dx,dy)||1;if((dx*u.facingX+dy*u.facingY)/l<.9||Math.hypot(u.vx||0,u.vy||0)>.03)return;}
     if(d.crossbow&&!release){u.crossbowAim??={targetId:target.id,elapsed:0};u.crossbowState='aiming';return;}
     if(d.crossbow){if(!u.crossbowAim)return;u.crossbowAim=null;}
+    if(this.config.fogOfWar)this.vision.giveAwayPosition(u,target.team);
     const s=this.teams[u.team],heroWeapon=this.isRanged(u)||this.unitClass(u)==='siege'?heroWeaponMultiplier(this,u,target,{projectile:true}):1;let amount=d.damage*this.upgradeMultiplier('weapons',s.upgrades.weapons)*(u.elite?1.35:1)*heroWeapon,counter=1;this.stats.battles++;
     if(this.unitClass(u)==='infantry'&&this.unitClass(target)==='cavalry')counter=d.spearBrace?(d.weaponKind==='pike'?2.5:u.type==='bridge_warden'?2.15:2):d.spearWeapon?2:1.55;
     if(this.isRanged(u)&&!d.crossbow&&this.unitClass(target)==='infantry'){

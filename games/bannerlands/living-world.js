@@ -1,4 +1,5 @@
 import {farmFootprint} from './farms.js';
+import {forestDepth} from './lands.js';
 // The sky follows campaign time, including pauses and reconnections. Settings
 // are private to the display. Nothing here mutates a tile or advances game RNG.
 const forecasts={
@@ -112,8 +113,8 @@ export function addBiomes(surface,g,frames){
       // The canopy shades the ground. Warm the open edge facing the same
       // northwest light as the roofs, leaving roads and water untouched.
       const wooded=g.tiles[i].terrain==='forest';
-      const shelter=wooded&&x>0&&y>0&&g.tiles[i-1].terrain==='forest'&&g.tiles[i-g.W].terrain==='forest';
-      const exposure=v+(wooded?(shelter?-.29:.08):0);
+      const shelter=wooded&&forestDepth(g,g.tiles[i])===2;
+      const exposure=v+(wooded?(shelter?-.46:-.06):0);
       const light=exposure>0;
       pixels.data[i*4]=light?243:22;
       pixels.data[i*4+1]=light?211:42;
